@@ -9,7 +9,6 @@ public import LeanQbe.T.LeanLCNF.Sem.RcCheck
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.LExprSem
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-meta import Lean.Elab.Tactic
 
 /-!
 # Shared `LeanLCNF.Sem` `[scoped grind]` Pack & `LM` Stepping Tactic (`Sem.GrindAttr`)
@@ -43,11 +42,11 @@ public section
 
 @[scoped grind =] theorem pValEnv_set_self (ρ : PValEnv) (x : Nat) (v : PVal) :
     (ρ.set x v) x = some v := by
-  simp [PValEnv.set]
+  dsimp only [PValEnv.set]; rw [ite_eq_left rfl]
 
 @[scoped grind =] theorem pValEnv_set_ne (ρ : PValEnv) {x y : Nat} (hne : y ≠ x) (v : PVal) :
     (ρ.set x v) y = ρ y := by
-  simp [PValEnv.set, hne]
+  dsimp only [PValEnv.set]; rw [ite_eq_right hne]
 
 @[scoped grind =] theorem pValEnv_evalArg_erased (ρ : PValEnv) :
     ρ.evalArg .erased = some .erased := rfl
@@ -79,12 +78,12 @@ public section
 
 @[scoped grind =] theorem pJEnv_set_self (J : PJEnv) (j : Nat) (Jj : List PVal → Prop) :
     (J.set j Jj) j = Jj := by
-  simp [PJEnv.set]
+  dsimp only [PJEnv.set]; rw [ite_eq_left rfl]
 
 @[scoped grind =] theorem pJEnv_set_ne (J : PJEnv) {j i : Nat} (hne : i ≠ j)
     (Jj : List PVal → Prop) :
     (J.set j Jj) i = J i := by
-  simp [PJEnv.set, hne]
+  dsimp only [PJEnv.set]; rw [ite_eq_right hne]
 
 /-! ## 1b. `VEnv`, `JEnv`, and `LCtx` `[scoped grind =]` Pack -/
 
@@ -116,33 +115,33 @@ private theorem castListTy_self' {L : List Ty → Type} (ts : List Ty) (l : L ts
 @[scoped grind =] theorem c0VEnv_get_set_self (ρ : Frontend.C0.VEnv) (id : Nat) (t : Ty)
     (v : Val t) :
     (ρ.set id t v).get id t = some v := by
-  simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, ↓reduceIte]
+  dsimp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set]; rw [ite_eq_left rfl]
   exact castTy_self' t v
 
 @[scoped grind =] theorem c0VEnv_get_set_ne (ρ : Frontend.C0.VEnv) {id id' : Nat} (hne : id ≠ id')
     (t u : Ty) (v : Val t) :
     (ρ.set id' t v).get id u = ρ.get id u := by
-  simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, hne, ↓reduceIte]
+  dsimp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set]; rw [ite_eq_right hne]
 
 @[scoped grind =] theorem LArg.eval_vArg_set_self (ρ : Frontend.C0.VEnv) (v : Frontend.C0.LVar)
     (val : Val v.ty) :
     LArg.eval (ρ.set v.id v.ty val) v.ty (vArg v) = some val := by
-  simp only [LArg.eval, vArg, ↓reduceIte]
+  dsimp only [LArg.eval, vArg]; rw [ite_eq_left rfl]
   exact c0VEnv_get_set_self ρ v.id v.ty val
 
 @[scoped grind =] theorem LArg.eval_imm_self (ρ : Frontend.C0.VEnv) (t : Ty) (v : Val t) :
     LArg.eval ρ t (.imm t v) = some v := by
-  simp only [LArg.eval, ↓reduceDIte]
+  dsimp only [LArg.eval]; rw [dite_eq_left rfl]
 
 @[scoped grind =] theorem JEnv.get_set_self (J : JEnv) (lid : Nat) (ts : List Ty) (k : Cont ts) :
     (J.set lid ts k).get lid ts = some k := by
-  simp only [JEnv.get, JEnv.set, ↓reduceIte]
+  dsimp only [JEnv.get, JEnv.set]; rw [ite_eq_left rfl]
   exact castListTy_self' ts k
 
 @[scoped grind =] theorem JEnv.get_set_ne (J : JEnv) {lid lid' : Nat} (hne : lid ≠ lid')
     (ts us : List Ty) (k : Cont ts) :
     (J.set lid' ts k).get lid us = J.get lid us := by
-  simp only [JEnv.get, JEnv.set, hne, ↓reduceIte]
+  dsimp only [JEnv.get, JEnv.set]; rw [ite_eq_right hne]
 
 @[scoped grind =] theorem lCtx_bind_rt (c : LCtx) (x : Nat) (a : LArg) (t : LcTy) :
     (c.bind x a t).rt = c.rt := rfl
@@ -155,12 +154,12 @@ private theorem castListTy_self' {L : List Ty → Type} (ts : List Ty) (l : L ts
 
 @[scoped grind =] theorem lCtx_vars_lookup_bind_self (c : LCtx) (x : Nat) (a : LArg) (t : LcTy) :
     (c.bind x a t).vars.lookup x = some (a, t) := by
-  simp [LCtx.bind]
+  dsimp only [LCtx.bind, List.lookup]; rw [beq_self_eq_true]
 
 @[scoped grind =] theorem lCtx_vars_lookup_bind_ne (c : LCtx) {x y : Nat} (hne : y ≠ x)
     (a : LArg) (t : LcTy) :
     (c.bind x a t).vars.lookup y = c.vars.lookup y := by
-  simp [LCtx.bind, List.lookup, beq_false_of_ne hne]
+  dsimp only [LCtx.bind, List.lookup]; rw [beq_false_of_ne hne]
 
 /-! ## 2. `RcCtx` & `RcVar` `[scoped grind]` Pack -/
 
@@ -345,36 +344,26 @@ theorem RcCtx.get?_mem {ctx : RcCtx} {x : Nat} {v : RcVar} (h : ctx.get? x = som
 
 @[scoped grind →] theorem rcVar_isLive_of_noRc {v : RcVar} (h : v.noRc = true) :
     v.isLive = true := by
-  simp [RcVar.isLive, h]
+  dsimp only [RcVar.isLive]; simp only [h, Bool.true_or]
 
 @[scoped grind →] theorem rcVar_isLive_of_persistent {v : RcVar} (h : v.persistent = true) :
     v.isLive = true := by
-  simp [RcVar.isLive, h]
+  dsimp only [RcVar.isLive]; simp only [h, Bool.or_true, Bool.true_or]
 
 @[scoped grind →] theorem rcVar_isLive_of_owned {v : RcVar} (h : 0 < v.owned) :
     v.isLive = true := by
-  simp [RcVar.isLive, h]
+  dsimp only [RcVar.isLive]; simp only [decide_eq_true h, Bool.or_true, Bool.true_or]
 
 @[scoped grind →] theorem rcVar_isLive_of_borrowed {v : RcVar} (h : v.borrowed = true) :
     v.isLive = true := by
-  simp [RcVar.isLive, h]
+  dsimp only [RcVar.isLive]; simp only [h, Bool.or_true, Bool.true_or]
 
 @[scoped grind →] theorem rcVar_isLive_of_resetTok {v : RcVar} (h : v.resetTok = true) :
     v.isLive = true := by
-  simp [RcVar.isLive, h]
+  dsimp only [RcVar.isLive]; simp only [h, Bool.or_true]
 
-attribute [scoped grind =]
-  List.count_replicate
-  LArg.eval_vArg_set_self LArg.eval_imm_self
-  JEnv.get_set_self JEnv.get_set_ne
-  RcCtx.put_mem_iff RcCtx.mem_get?_iff RcCtx.put_get?
-  RcCtx.get?_put_self RcCtx.get?_put_ne
-
-attribute [scoped grind →]
-  RcCtx.get?_mem_vars RcCtx.get?_id
-
-attribute [scoped grind ←]
-  RcCtx.put_nodup
+attribute [scoped grind =] List.count_replicate
+attribute [scoped grind ←] RcCtx.put_nodup
 
 /-! ## 3. `LcTy`, `Nodup` Uniqueness, `Option`/`Except`/`ite`, `splitDot`, Tagged Helpers -/
 
@@ -383,11 +372,11 @@ attribute [scoped grind ←]
 
 @[scoped grind →] theorem lcTy_width_eq_64_of_not_isScalar {t : LcTy}
     (h : t.isScalar = false) : t.width = 64 := by
-  cases t <;> simp [LcTy.isScalar, LcTy.width] at h ⊢
+  cases t <;> first | rfl | cases h
 
 @[scoped grind →] theorem lcTy_width_eq_64_of_bang_isScalar {t : LcTy}
     (h : (!t.isScalar) = true) : t.width = 64 := by
-  cases t <;> simp [LcTy.isScalar, LcTy.width] at h ⊢
+  cases t <;> first | rfl | cases h
 
 theorem lcTy_width_le_64 (t : LcTy) : t.width ≤ 64 := by
   cases t <;> decide
@@ -566,21 +555,24 @@ theorem tag_le_244_ne_special {t : Nat} (ht : t ≤ 244) :
 theorem sem_lm_pure_run {α : Type} (a : α) (n : Nat) {r : α × Nat} :
     (pure a : LM α).run n = .ok r ↔ a = r.1 ∧ n = r.2 := by
   rcases r with ⟨a', n'⟩
-  simp [Pure.pure, StateT.pure, Except.pure, StateT.run]
+  dsimp only [Pure.pure, StateT.pure, Except.pure, StateT.run]
+  simp only [Except.ok.injEq, Prod.mk.injEq]
 
 theorem sem_lm_fresh_run (n : Nat) {r : Nat × Nat} :
     LeanLCNF.fresh.run n = .ok r ↔ n = r.1 ∧ n + 1 = r.2 := by
   rcases r with ⟨a', n'⟩
-  simp [LeanLCNF.fresh, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, StateT.run,
+  dsimp only [LeanLCNF.fresh, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, StateT.run,
     Pure.pure, Except.pure]
+  simp only [Except.ok.injEq, Prod.mk.injEq]
 
 theorem sem_lm_freshVar_run (t : Ty) (n : Nat) {r : LVar × Nat} :
     (LeanLCNF.freshVar t).run n = .ok r ↔
       { id := n, name := "", ty := t } = r.1 ∧ n + 1 = r.2 := by
   rcases r with ⟨v', n'⟩
-  simp [LeanLCNF.freshVar, LeanLCNF.fresh, Bind.bind, StateT.bind, Except.bind,
+  dsimp only [LeanLCNF.freshVar, LeanLCNF.fresh, Bind.bind, StateT.bind, Except.bind,
     Pure.pure, StateT.pure, Except.pure, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
     StateT.run]
+  simp only [Except.ok.injEq, Prod.mk.injEq]
 
 theorem sem_lm_bind_run {α β : Type} (m : LM α) (f : α → LM β) (n : Nat) {r : β × Nat} :
     (m >>= f).run n = .ok r ↔ ∃ a n1, m.run n = .ok (a, n1) ∧ (f a).run n1 = .ok r := by
@@ -601,10 +593,7 @@ theorem sem_fresh_bind_run {β : Type} (f : Nat → LM β) (n : Nat) {r : β × 
 
 theorem sem_freshVar_bind_run {β : Type} (t : Ty) (f : LVar → LM β) (n : Nat) {r : β × Nat} :
     (LeanLCNF.freshVar t >>= f).run n = .ok r ↔
-      (f { id := n, name := "", ty := t }).run (n + 1) = .ok r := by
-  simp [LeanLCNF.freshVar, LeanLCNF.fresh, Bind.bind, StateT.bind, Except.bind,
-    Pure.pure, StateT.pure, Except.pure, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    StateT.run]
+      (f { id := n, name := "", ty := t }).run (n + 1) = .ok r := Iff.rfl
 
 theorem sem_lm_bind_pure_run {α β : Type} (m : LM α) (g : α → β) (n : Nat) {b : β} {n' : Nat} :
     (m >>= fun x => pure (g x)).run n = .ok (b, n') ↔
@@ -685,72 +674,74 @@ theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Boo
   · rw [dite_eq_left hc] at h; exact ht hc h
   · rw [dite_eq_right hc] at h; exact he hc h
 
+fc_simp_set! lmPeelSet := [sem_freshVar_bind_run, sem_fresh_bind_run, sem_pure_bind_run]
+fc_simp_set! lmStepSet extends lmPeelSet := [
+  sem_lm_pure_run, sem_lm_fresh_run, sem_lm_freshVar_run
+]
+
+fc_recipe! lmStepR (h) := "fsimp [lmStepSet] at $h"
+fc_recipe! lmBindR (h a n1 ha) := "
+  try fsimp [lmPeelSet] at $h
+  rw [sem_lm_bind_run] at $h
+  rcases $h with ⟨$a, $n1, $ha, $h⟩"
+fc_recipe! lmBindPureR (h a ha) := "
+  try fsimp [lmPeelSet] at $h
+  rw [sem_lm_bind_pure_run] at $h
+  rcases $h with ⟨$a, $ha, $h⟩
+  try subst $h"
+fc_recipe! lmPureR (h) := "
+  rw [sem_lm_pure_run] at $h
+  rcases $h with ⟨$h, _lm_n_eq⟩
+  try subst $h"
+
 /-- Simplify `fresh`/`freshVar`/`pure` chains in an `LM` run hypothesis. -/
-syntax "lm_step" " at " ident : tactic
+syntax (name := lmStepTac) "lm_step" " at " ident : tactic
 
 /-- Peel leading `fresh`/`freshVar`/`pure` binds then destruct `(m >>= f).run = .ok _`, keeping
 the remaining continuation in the same hypothesis `h`. -/
-syntax "lm_bind " ident " => " ident ppSpace ident ppSpace ident : tactic
+syntax (name := lmBindTac) "lm_bind " ident " => " ident ppSpace ident ppSpace ident : tactic
 
 /-- Peel leading `fresh`/`freshVar`/`pure` binds then destruct `(m >>= fun x => pure (g x)).run =
 .ok (e, n')`, substituting `e := g a` when `e` is a variable. -/
-syntax "lm_bind_pure " ident " => " ident ppSpace ident : tactic
+syntax (name := lmBindPureTac) "lm_bind_pure " ident " => " ident ppSpace ident : tactic
 
 /-- Simplify `(pure e).run n = .ok (ek, n')`, substituting `ek := e` when `ek` is an `FVar`. -/
-syntax "lm_pure " ident : tactic
+syntax (name := lmPureTac) "lm_pure " ident : tactic
 
-macro_rules
-  | `(tactic| lm_step at $h:ident) =>
-    `(tactic|
-      simp only [sem_freshVar_bind_run, sem_fresh_bind_run, sem_pure_bind_run,
-        sem_lm_pure_run, sem_lm_fresh_run, sem_lm_freshVar_run] at $h:ident)
+end
 
-elab_rules : tactic
-  | `(tactic| lm_bind $h:ident => $a:ident $n1:ident $ha:ident) => do
-    Lean.Elab.Tactic.evalTactic
-      (← `(tactic|
-        try simp only [sem_freshVar_bind_run, sem_fresh_bind_run, sem_pure_bind_run] at $h:ident))
-    Lean.Elab.Tactic.evalTactic (← `(tactic| rw [sem_lm_bind_run] at $h:ident))
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let g' ← g.withContext do
-      let decl ← Lean.Meta.getLocalDeclFromUserName h.getId
-      let #[sg1] ← g.cases decl.fvarId #[{ varNames := [a.getId, h.getId] }]
-        | throwError "lm_bind: expected ∃ a, ..."
-      let #[sg2] ← sg1.mvarId.cases sg1.fields[1]!.fvarId! #[{ varNames := [n1.getId, h.getId] }]
-        | throwError "lm_bind: expected ∃ n1, ..."
-      let #[sg3] ← sg2.mvarId.cases sg2.fields[1]!.fvarId! #[{ varNames := [ha.getId, h.getId] }]
-        | throwError "lm_bind: expected _ ∧ _"
-      pure sg3.mvarId
-    Lean.Elab.Tactic.replaceMainGoal [g']
-  | `(tactic| lm_bind_pure $h:ident => $a:ident $ha:ident) => do
-    Lean.Elab.Tactic.evalTactic
-      (← `(tactic|
-        try simp only [sem_freshVar_bind_run, sem_fresh_bind_run, sem_pure_bind_run] at $h:ident))
-    Lean.Elab.Tactic.evalTactic (← `(tactic| rw [sem_lm_bind_pure_run] at $h:ident))
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let g' ← g.withContext do
-      let decl ← Lean.Meta.getLocalDeclFromUserName h.getId
-      let #[sg1] ← g.cases decl.fvarId #[{ varNames := [a.getId, h.getId] }]
-        | throwError "lm_bind_pure: expected ∃ a, ..."
-      let #[sg2] ← sg1.mvarId.cases sg1.fields[1]!.fvarId! #[{ varNames := [ha.getId, h.getId] }]
-        | throwError "lm_bind_pure: expected _ ∧ _"
-      let eqFvar := sg2.fields[1]!.fvarId!
-      match ← Lean.observing? (Lean.Meta.subst sg2.mvarId eqFvar) with
-      | some m' => pure m'
-      | none => pure sg2.mvarId
-    Lean.Elab.Tactic.replaceMainGoal [g']
-  | `(tactic| lm_pure $h:ident) => do
-    Lean.Elab.Tactic.evalTactic (← `(tactic| rw [sem_lm_pure_run] at $h:ident))
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let g' ← g.withContext do
-      let decl ← Lean.Meta.getLocalDeclFromUserName h.getId
-      let #[sg] ← g.cases decl.fvarId #[{ varNames := [h.getId, `_lm_n_eq] }]
-        | throwError "lm_pure: expected _ ∧ _"
-      let valEq := sg.fields[0]!.fvarId!
-      match ← Lean.observing? (Lean.Meta.subst sg.mvarId valEq) with
-      | some m' => pure m'
-      | none => pure sg.mvarId
-    Lean.Elab.Tactic.replaceMainGoal [g']
+public meta section
+
+open Lean Meta Elab Tactic
+
+/-- Backtracking boolean combinator shared across `Sem` direct-`MetaM` tactics. -/
+def semTry {m : Type → Type} {s : Type} [Monad m] [MonadExceptOf Exception m]
+    [MonadBacktrack s m] (act : m Bool) : m Bool := do
+  let st ← saveState
+  try if ← act then return true catch _ => pure ()
+  restoreState st; return false
+
+/-- Close `g` via `mkDecideProof`, restoring state on failure. -/
+def semDecideGoal (g : MVarId) : MetaM Bool :=
+  g.withContext <| semTry do
+    g.assign (← mkDecideProof (← instantiateMVars (← g.getType)))
+    return true
+
+/-- Execute a registered `fc_recipe!` by fully-qualified name without syntax quotations. -/
+def semRunRecipe (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent nm) args
+
+@[tactic lmStepTac] def evalLmStep : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lmStepR #[stx[2]]
+
+@[tactic lmBindTac] def evalLmBind : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lmBindR #[stx[1], stx[3], stx[4], stx[5]]
+
+@[tactic lmBindPureTac] def evalLmBindPure : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lmBindPureR #[stx[1], stx[3], stx[4]]
+
+@[tactic lmPureTac] def evalLmPure : Tactic := fun stx =>
+  semRunRecipe `LeanQbe.T.LeanLCNF.Sem.lmPureR #[stx[1]]
 
 end
 

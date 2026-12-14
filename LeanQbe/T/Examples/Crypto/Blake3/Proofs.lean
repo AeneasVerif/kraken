@@ -10,6 +10,7 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Functional Correctness & DOIT Constant-Time Proofs for `blake3_compress`
@@ -196,7 +197,7 @@ private theorem finalizePairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   dsimp only [lift2]
   refine storeWordK_spec (lo ^^^ hiW) (by omega) hm fun m1 hm1 => ?_
   have hm1Cv : (array (t := i32) cvP cv.toList ⋆
-      (array (t := i32) out (outWords.set idx (lo ^^^ hiW)) ⋆ R)) m1 := sep_ac hm1
+      (array (t := i32) out (outWords.set idx (lo ^^^ hiW)) ⋆ R)) m1 := by fperm hm1
   refine loadWordK_spec (by simp [CV.toList, hi]) hm1Cv ?_
   dsimp only [wp, op2, Op.wp, OpCode.wp, vals, Arg.val, i32, Ty.hasFloat,
     Bool.false_eq_true, ↓reduceIte]
@@ -239,15 +240,15 @@ public theorem blake3Compress_correct (Γ : Env) :
   dsimp only [Func.spec, Func.wp, blake3Compress]
   have hmCv : (array (t := i32) cvP cv.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) blkP blk.toList ⋆
-        array (t := i32) mtP mt.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) mtP mt.toList ⋆ R)) m := by fperm hm
   have hmMt : (array (t := i32) mtP mt.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) cvP cv.toList ⋆
-        array (t := i32) blkP blk.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) blkP blk.toList ⋆ R)) m := by fperm hm
   have hmBlk : (array (t := i32) blkP blk.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) cvP cv.toList ⋆
-        array (t := i32) mtP mt.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) mtP mt.toList ⋆ R)) m := by fperm hm
   have hmFin : (array (t := i32) out old ⋆ (array (t := i32) cvP cv.toList ⋆
-      (array (t := i32) blkP blk.toList ⋆ array (t := i32) mtP mt.toList ⋆ R))) m := sep_ac hm
+      (array (t := i32) blkP blk.toList ⋆ array (t := i32) mtP mt.toList ⋆ R))) m := by fperm hm
   refine loadWordK_spec (idx := 0) (by simp [CV.toList]) hmCv ?_
   refine loadWordK_spec (idx := 1) (by simp [CV.toList]) hmCv ?_
   refine loadWordK_spec (idx := 2) (by simp [CV.toList]) hmCv ?_
@@ -293,7 +294,7 @@ public theorem blake3Compress_correct (Γ : Env) :
   refine finalizeK_spec hold hmFin _ fun m' hm' => ?_
   dsimp only [wp, vals, Arg.val]
   rw [← compress_unrolled cv blk mt] at hm'
-  exact hQ m' (sep_ac hm')
+  exact hQ m' (by fperm hm')
 
 /-- Functional correctness of the 6-arg `FastInterp` wrapper `blake3_compress_fi`. -/
 public theorem blake3CompressFi_correct :
@@ -707,7 +708,7 @@ memory contents! Contains zero `.branch` events and zero `.call` events. -/
 (never a prefetch, branch, call, or exit). -/
 @[expose] public def LeakEvent.isMemOnly : LeakEvent → Bool
   | .load _ _ | .store _ _ => true
-  | .prefetch _ | .branch _ | .call _ | .exit _ => false
+  | _ => false
 
 private theorem roundLeak_memOnly (blkP : BitVec 64)
     (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 : Nat) :
@@ -851,7 +852,7 @@ private theorem finalizePairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : Pos
     Bool.false_eq_true, ↓reduceIte]
   refine storeWordK_ct (lo ^^^ hiW) (by omega) hm fun m1 hm1 => ?_
   have hm1Cv : (array (t := i32) cvP cv.toList ⋆
-      (array (t := i32) out (outWords.set idx (lo ^^^ hiW)) ⋆ R)) m1 := sep_ac hm1
+      (array (t := i32) out (outWords.set idx (lo ^^^ hiW)) ⋆ R)) m1 := by fperm hm1
   refine loadWordK_ct (by simp [CV.toList, hi]) hm1Cv ?_
   rw [wpGen]
   refine ⟨rfl, ?_⟩
@@ -920,15 +921,15 @@ public theorem blake3Compress_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, blake3Compress]
   have hmCv : (array (t := i32) cvP cv.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) blkP blk.toList ⋆
-        array (t := i32) mtP mt.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) mtP mt.toList ⋆ R)) m := by fperm hm
   have hmMt : (array (t := i32) mtP mt.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) cvP cv.toList ⋆
-        array (t := i32) blkP blk.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) blkP blk.toList ⋆ R)) m := by fperm hm
   have hmBlk : (array (t := i32) blkP blk.toList ⋆
       (array (t := i32) out old ⋆ array (t := i32) cvP cv.toList ⋆
-        array (t := i32) mtP mt.toList ⋆ R)) m := sep_ac hm
+        array (t := i32) mtP mt.toList ⋆ R)) m := by fperm hm
   have hmFin : (array (t := i32) out old ⋆ (array (t := i32) cvP cv.toList ⋆
-      (array (t := i32) blkP blk.toList ⋆ array (t := i32) mtP mt.toList ⋆ R))) m := sep_ac hm
+      (array (t := i32) blkP blk.toList ⋆ array (t := i32) mtP mt.toList ⋆ R))) m := by fperm hm
   refine loadWordK_ct (idx := 0) (by simp [CV.toList]) hmCv ?_
   refine loadWordK_ct (idx := 1) (by simp [CV.toList]) hmCv ?_
   refine loadWordK_ct (idx := 2) (by simp [CV.toList]) hmCv ?_

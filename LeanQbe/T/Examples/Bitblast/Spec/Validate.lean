@@ -4,19 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.Base
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate_node
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Canonical Upward-Only Specification Hub for `Validate` (`Spec.Validate`)
+# Canonical Upward-Only Specification Module for `Validate` (`Spec.Validate`)
 
-Re-exports all `4` per-function `Validate` contracts and defines `specs`, `specs_nodup`,
-`specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` matching
-`Src.Validate.fns` 1-to-1.
+Defines all `4` per-function `Validate` contracts together with `specs` matching
+`Src.Validate.fns` 1-to-1 (`0` theorems, `0` cross-Spec imports, `P-Spec = 0`).
 -/
 
 set_option autoImplicit false
@@ -25,7 +21,48 @@ public section
 
 namespace LeanQbe.T.Examples.Bitblast.Spec.Validate
 
+open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.Examples.Bitblast.Spec
+
+/-- Canonical spec for `bv_read_u32(prog_ptr, idx)`. -/
+@[expose] def bvReadU32Spec : Spec [i64, i64] [i32] :=
+  fun ⟨progPtr, idx, ⟨⟩⟩ m Q _X =>
+    ∃ (progBytes : List UInt8) (R : Mem 64 → Prop),
+      progPtr.toNat + progBytes.length < 2 ^ 64 ∧
+      4 * (idx.toNat + 1) ≤ progBytes.length ∧
+      (bytes progPtr progBytes ⋆ R) m ∧
+      Q (BitVec.ofNat 32 (u32At progBytes idx.toNat), ⟨⟩) m
+
+/-- Canonical spec for `bv_count_atoms(prog_ptr, n_vars)`. -/
+@[expose] def bvCountAtomsSpec : Spec [i64, i32] [i64] :=
+  fun ⟨progPtr, nVars, ⟨⟩⟩ m Q _X =>
+    ∃ (progBytes : List UInt8) (R : Mem 64 → Prop),
+      progPtr.toNat + progBytes.length < 2 ^ 64 ∧
+      4 * (8 + 2 * nVars.toNat) ≤ progBytes.length ∧
+      (bytes progPtr progBytes ⋆ R) m ∧
+      Q (BitVec.ofNat 64 (countAtoms progBytes nVars.toNat), ⟨⟩) m
+
+/-- Canonical spec for `bv_validate_node(prog_ptr, nodes_w, n_vars, n_cwords, i)`. -/
+@[expose] def bvValidateNodeSpec : Spec [i64, i64, i32, i32, i32] [.bool] :=
+  fun ⟨progPtr, nodesW, nVars, nCwords, idx, ⟨⟩⟩ m Q _X =>
+    ∃ (progBytes : List UInt8) (R : Mem 64 → Prop),
+      progPtr.toNat + progBytes.length < 2 ^ 64 ∧
+      nodesW.toNat = nodesOff nVars.toNat nCwords.toNat ∧
+      4 * (nodesW.toNat + 5 * (idx.toNat + 1)) ≤ progBytes.length ∧
+      (bytes progPtr progBytes ⋆ R) m ∧
+      Q (validNodeAt progBytes nVars.toNat nCwords.toNat idx.toNat, ⟨⟩) m
+
+/-- Canonical spec for `bv_validate(prog_ptr, prog_len)`. -/
+@[expose] def bvValidateSpec : Spec [i64, i64] [.bool] :=
+  fun ⟨progPtr, progLen, ⟨⟩⟩ m Q _X =>
+    ∃ (progBytes : List UInt8) (R : Mem 64 → Prop),
+      progLen.toNat = progBytes.length ∧
+      (bytes progPtr progBytes ⋆ R) m ∧
+      ∀ r : Bool,
+        (r = true ↔ progPtr ≠ 0#64 ∧ progPtr.toNat + progBytes.length < 2 ^ 64 ∧
+          ValidBVP1 progBytes) →
+        Q (r, ⟨⟩) m
 
 /-- Canonical `4`-row `SpecEntry` table matching `Src.Validate.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -34,50 +71,6 @@ open LeanQbe.T
   , ⟨"bv_validate_node", [i64, i64, i32, i32, i32], [.bool], bvValidateNodeSpec, true⟩
   , ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩ ]
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
-  intro e he
-  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with
-    rfl | rfl | rfl | rfl
-  · exact bvReadU32Spec_xfree
-  · exact bvCountAtomsSpec_xfree
-  · exact bvValidateNodeSpec_xfree
-  · exact bvValidateSpec_xfree
-
-theorem mem_bv_read_u32 :
-    ⟨"bv_read_u32", [i64, i64], [i32], bvReadU32Spec, true⟩ ∈ specs :=
-  List.mem_cons_self
-
-theorem has_bv_read_u32 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_read_u32" bvReadU32Spec :=
-  Env.Sat.has h mem_bv_read_u32 bvReadU32Spec_xfree
-
-theorem mem_bv_count_atoms :
-    ⟨"bv_count_atoms", [i64, i32], [i64], bvCountAtomsSpec, true⟩ ∈ specs :=
-  .tail _ List.mem_cons_self
-
-theorem has_bv_count_atoms {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_count_atoms" bvCountAtomsSpec :=
-  Env.Sat.has h mem_bv_count_atoms bvCountAtomsSpec_xfree
-
-theorem mem_bv_validate_node :
-    ⟨"bv_validate_node", [i64, i64, i32, i32, i32], [.bool], bvValidateNodeSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ List.mem_cons_self)
-
-theorem has_bv_validate_node {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_validate_node" bvValidateNodeSpec :=
-  Env.Sat.has h mem_bv_validate_node bvValidateNodeSpec_xfree
-
-theorem mem_bv_validate :
-    ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ List.mem_cons_self))
-
-theorem has_bv_validate {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "bv_validate" bvValidateSpec :=
-  Env.Sat.has h mem_bv_validate bvValidateSpec_xfree
-
 end LeanQbe.T.Examples.Bitblast.Spec.Validate
+
+end

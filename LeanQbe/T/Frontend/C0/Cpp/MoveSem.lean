@@ -343,7 +343,6 @@ def moveHooks : ResolveHooks := {
         ty := base
         isLVal := false
         isMemBacked := false
-        fromConstPtrInt := ti.fromConstPtrInt
       })
     | _ => pure none
 

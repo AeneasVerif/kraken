@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSub
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Arith
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Functional Correctness, Aliasing, `ModuleOk`, & DOIT CT for P-256 Add/Sub/Opp/Select
@@ -516,25 +517,26 @@ public theorem p256_selectznz_correct (Γ : Env) :
     ∀ args m Q X, p256SelectznzSpec args m Q X → Func.spec Γ p256Selectznz args m Q X := by
   refine Spec.impl_or ?_ (Spec.impl_or ?_ (Spec.impl_or ?_ ?_))
   · rintro ⟨out, cond, pa, pb, ⟨⟩⟩ m Q X ⟨as, bs, out0, R, has, hbs, hout0, hm, hQ⟩
+    obtain ⟨_, hmA⟩ : ∃ F, (array64 pa as ⋆ F) m := ⟨_, by fperm hm⟩
+    obtain ⟨_, hmB⟩ : ∃ F, (array64 pb bs ⋆ F) m := ⟨_, by fperm hm⟩
     exact p256_selectznz_core_wp Γ out cond pa pb as bs out0 (array64 pa as ⋆ array64 pb bs ⋆ R)
-      m Q X has hbs hout0
-      (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ array64 pb bs ⋆ R)
-        (has ▸ hi) (sep_ac hm))
-      (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ array64 pa as ⋆ R)
-        (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (sep_ac hm'))
+      m Q X has hbs hout0 (fun _ hi => loadVal_array64 (has ▸ hi) hmA)
+      (fun _ hi => loadVal_array64 (hbs ▸ hi) hmB)
+      (by fperm hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (by fperm hm'))
   · rintro ⟨out, cond, pa, pb, ⟨⟩⟩ m Q X ⟨rfl, as, bs, R, has, hbs, hm, hQ⟩
+    obtain ⟨_, hmA⟩ : ∃ F, (array64 out as ⋆ F) m := ⟨_, by fperm hm⟩
+    obtain ⟨_, hmB⟩ : ∃ F, (array64 pb bs ⋆ F) m := ⟨_, by fperm hm⟩
     exact p256_selectznz_core_wp Γ out cond out pb as bs as (array64 pb bs ⋆ R)
-      m Q X has hbs has
-      (fun i hi => loadVal_array64 (i := i) (R := array64 pb bs ⋆ R) (has ▸ hi) (sep_ac hm))
-      (fun i hi => loadVal_array64 (i := i) (R := array64 out as ⋆ R) (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (sep_ac hm'))
+      m Q X has hbs has (fun _ hi => loadVal_array64 (has ▸ hi) hmA)
+      (fun _ hi => loadVal_array64 (hbs ▸ hi) hmB)
+      (by fperm hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (by fperm hm'))
   · rintro ⟨out, cond, pa, pb, ⟨⟩⟩ m Q X ⟨rfl, as, bs, R, has, hbs, hm, hQ⟩
+    obtain ⟨_, hmA⟩ : ∃ F, (array64 pa as ⋆ F) m := ⟨_, by fperm hm⟩
+    obtain ⟨_, hmB⟩ : ∃ F, (array64 out bs ⋆ F) m := ⟨_, by fperm hm⟩
     exact p256_selectznz_core_wp Γ out cond pa out as bs bs (array64 pa as ⋆ R)
-      m Q X has hbs hbs
-      (fun i hi => loadVal_array64 (i := i) (R := array64 out bs ⋆ R) (has ▸ hi) (sep_ac hm))
-      (fun i hi => loadVal_array64 (i := i) (R := array64 pa as ⋆ R) (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (sep_ac hm'))
+      m Q X has hbs hbs (fun _ hi => loadVal_array64 (has ▸ hi) hmA)
+      (fun _ hi => loadVal_array64 (hbs ▸ hi) hmB)
+      (by fperm hm) (fun rs m' hrs hrel hm' => hQ rs m' hrs hrel (by fperm hm'))
   · rintro ⟨out, cond, pa, pb, ⟨⟩⟩ m Q X ⟨hout, hpb, as, R, has, hm, hQ⟩
     subst hout; subst hpb
     exact p256_selectznz_core_wp Γ pb cond pb pb as as as R m Q X has has has
@@ -627,10 +629,10 @@ public theorem p256Add_isCT (Γ : WpEnvG LeakTrace) :
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
   dsimp only [Func.wpGen, p256Add]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256AddCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ _ => ?_
+  refine store4K_ct hout (by fperm hm) fun _ _ => ?_
   dsimp only [wpGen, p256ASBinLeak]; simp only [List.append_assoc]
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p256_sub`. -/
@@ -648,10 +650,10 @@ public theorem p256Sub_isCT (Γ : WpEnvG LeakTrace) :
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
   dsimp only [Func.wpGen, p256Sub]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256SubCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ _ => ?_
+  refine store4K_ct hout (by fperm hm) fun _ _ => ?_
   dsimp only [wpGen, p256ASBinLeak]; simp only [List.append_assoc]
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p256_opp`. -/
@@ -668,9 +670,9 @@ public theorem p256Opp_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only at has hout hm
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   dsimp only [Func.wpGen, p256Opp]
-  refine load4K_ct (R := array64 out out0 ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256SubCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ R) (sep_ac hm) fun _ _ => ?_
+  refine store4K_ct hout (by fperm hm) fun _ _ => ?_
   dsimp only [wpGen, p256ASUnaryLeak]; simp only [List.append_assoc]
 
 /-- Semantic DOIT constant-time contract (`Func.IsCT`) for `p256_selectznz`: BOTH `cond` and
@@ -689,10 +691,10 @@ public theorem p256Selectznz_isCT (Γ : WpEnvG LeakTrace) :
   obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
   obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
   dsimp only [Func.wpGen, p256Selectznz]
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
-  refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
+  refine load4K_ct (by fperm hm) ?_
+  refine load4K_ct (by fperm hm) ?_
   refine p256SelectznzCoreK_ct _ _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
-  refine store4K_ct hout (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ _ => ?_
+  refine store4K_ct hout (by fperm hm) fun _ _ => ?_
   dsimp only [wpGen, p256ASBinLeak]; simp only [List.append_assoc]
 
 /-- Five-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa ∨ out=pb ∨ out=pa=pb ∨

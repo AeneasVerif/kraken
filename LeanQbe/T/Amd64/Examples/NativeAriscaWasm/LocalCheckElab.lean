@@ -42,8 +42,9 @@ def emitX64CheckShardLocal (chkNm : Name) (rcE progE : Lean.Expr)
   let ((pc0, br0, li0), (pc1, br1, li1)) ← checkShardRange "x64_check_shard_local" starts idx
   let (labelsC, nLabelsC, textC) :=
     (mkConst (metaNm ++ `labels), mkConst (metaNm ++ `nLabels), mkConst (imgNm ++ `textNat))
+  let rawVal ← natOf "x64_check_shard_local" "chunk rawNat" (mkConst (encNm ++ `rawNat))
   let (chunkC, hintsC, symsC) :=
-    (mkConst (encNm ++ `rawNat), mkConst (encNm ++ `hints), mkConst (encNm ++ `syms))
+    (lit rawVal, mkConst (encNm ++ `hints), mkConst (encNm ++ `syms))
   let natTy := mkConst ``Nat
   let pairTy := mkPairTy (mkConst ``String) natTy
   let chunkLhs := mkApp3 (mkConst ``natSlice) textC (lit pc0) (lit (pc1 - pc0))

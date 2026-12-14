@@ -9,25 +9,17 @@ public import LeanQbe.T.Examples.Vibesat.Sbva.Src
 public import LeanQbe.T.Examples.Vibesat.Sbva.Spec
 public import LeanQbe.T.Examples.Vibesat.Sbva.ProofsVig
 public import LeanQbe.T.Examples.Vibesat.Sbva.ProofsTryLit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_connect_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
-import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
+import LeanQbe.T.Examples.Kissat.Spec.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
@@ -134,38 +126,39 @@ private inductive DropUnbumpBlocksRel :
       DropUnbumpBlocksRel (.cons b₁ bs₁) (.cons b₂ bs₂)
 end
 
-mutual
-private theorem closed_dropUnbump {Γ : Env} {X : XPost} :
-    ∀ {rs bss} {bs₁ bs₂ : Blocks Val Cont rs bss} {Q : Post rs} {Js : Tup Cont bss},
-      DropUnbumpBlocksRel bs₁ bs₂ → Closed Γ Q X bs₂ Js → Closed (simEnv Γ) Q X bs₁ Js
-  | _, [], .nil, .nil, _, (), .nil, _ => trivial
-  | _, _ :: _, .cons _ _, .cons _ _, _, (_, _), .cons hb hbs, hcl =>
-    ⟨fun xs m hm => hcl.1 xs m (wp_dropUnbump (hb xs) hm), closed_dropUnbump hbs hcl.2⟩
-
-private theorem wp_dropUnbump {Γ : Env} {X : XPost} :
-    ∀ {rs} {e₁ e₂ : Expr Val Cont rs}, DropUnbumpRel e₁ e₂ →
-      ∀ {Q : Post rs} {m : Mem 64}, wp (simEnv Γ) Q X e₁ m → wp Γ Q X e₂ m
-  | _, _, _, .ret _, _, _, h | _, _, _, .hlt, _, _, h | _, _, _, .jump _ _, _, _, h => h
-  | _, _, _, .let_ _ hk, _, _, h => Op.wp_mono (fun r hr => wp_dropUnbump (hk r) hr) h
-  | _, _, _, .load _ hk, _, _, ⟨v, hv, h⟩ => ⟨v, hv, wp_dropUnbump (hk v) h⟩
-  | _, _, _, .store _ _ hk, _, _, ⟨hs, h⟩ => ⟨hs, wp_dropUnbump hk h⟩
-  | _, _, _, .jnz _ ht he, _, _, ⟨h1, h2⟩ =>
-    ⟨fun hc => wp_dropUnbump ht (h1 hc), fun hc => wp_dropUnbump he (h2 hc)⟩
-  | _, _, _, .group hbs he, _, _, h =>
-    fun Js hcl => wp_dropUnbump (he Js) (h Js (closed_dropUnbump (hbs Js) hcl))
-  | _, _, _, .call f _ hne1 hne2 hk, _, _, ⟨P, E, hcall, hP, hE⟩ =>
-    ⟨P, E, by simpa [simEnv, hne1, hne2] using hcall,
-      fun r m' hp => wp_dropUnbump (hk r) (hP r m' hp), hE⟩
-  | _, _, _, .rename_try_lit _ hk, _, _, ⟨P, E, hcall, hP, hE⟩ =>
-    ⟨P, E, by simpa [simEnv] using hcall,
-      fun r m' hp => wp_dropUnbump (hk r) (hP r m' hp), hE⟩
-  | _, _, _, .drop_bubble_down _ _ hk, _, _, h => by
+private theorem wp_dropUnbump {Γ : Env} {X : XPost} {rs : List Ty} {e₁ e₂ : Expr Val Cont rs}
+    (hrel : DropUnbumpRel e₁ e₂) {Q : Post rs} {m : Mem 64}
+    (h : wp (simEnv Γ) Q X e₁ m) : wp Γ Q X e₂ m := by
+  refine DropUnbumpRel.rec
+    (motive_1 := fun {rs} e₁ e₂ _ =>
+      ∀ {Q : Post rs} {m : Mem 64}, wp (simEnv Γ) Q X e₁ m → wp Γ Q X e₂ m)
+    (motive_2 := fun {rs bss} bs₁ bs₂ _ =>
+      ∀ {Q : Post rs} {Js : Tup Cont bss}, Closed Γ Q X bs₂ Js → Closed (simEnv Γ) Q X bs₁ Js)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hrel h
+  · intro _ _ _ _ h; exact h
+  · intro _ _ _ h; exact h
+  · intro _ _ _ _ _ _ ih _ _ h; exact Op.wp_mono (fun r hr => ih r hr) h
+  · intro _ _ _ _ _ _ ih _ _ ⟨v, hv, h⟩; exact ⟨v, hv, ih v h⟩
+  · intro _ _ _ _ _ _ _ ih _ _ ⟨hs, h⟩; exact ⟨hs, ih h⟩
+  · intro _ _ _ _ _ _ _ _ iht ihe _ _ ⟨h1, h2⟩
+    exact ⟨fun hc => iht (h1 hc), fun hc => ihe (h2 hc)⟩
+  · intro _ _ _ _ _ _ h; exact h
+  · intro _ _ _ _ _ _ _ _ ihbs ihe _ _ h Js hcl
+    exact ihe Js (h Js (ihbs Js hcl))
+  · intro _ _ _ _ _ _ _ hne1 hne2 _ ih _ _ ⟨P, E, hcall, hP, hE⟩
+    exact ⟨P, E, by simpa [simEnv, hne1, hne2] using hcall, fun r m' hp => ih r (hP r m' hp), hE⟩
+  · intro _ _ _ _ _ ih _ _ ⟨P, E, hcall, hP, hE⟩
+    exact ⟨P, E, by simpa [simEnv] using hcall, fun r m' hp => ih r (hP r m' hp), hE⟩
+  · intro _ _ _ _ _ _ ih _ _ h
     dsimp only [wp, Op.wp, OpCode.wp, lift1, vals, Arg.val] at h
     rcases h with ⟨P, E, hcall, hP, _⟩
     simp only [simEnv] at hcall
     rcases hcall with ⟨_, hp, ps, _, _, _, hm, hpost⟩
-    exact wp_dropUnbump hk (hP () _ (hpost hp ps _ rfl rfl hm))
-end
+    exact ih (hP () _ (hpost hp ps _ rfl rfl hm))
+  · intro _ _ _ _; trivial
+  · intro _ _ _ _ _ _ _ _ _ ihb ihbs _ Js hcl
+    rcases Js with ⟨J, Js'⟩
+    exact ⟨fun xs m hm => hcl.1 xs m (ihb xs hm), ihbs hcl.2⟩
 
 private theorem sbva_factor_rel (hp budget : BitVec 64) :
     DropUnbumpRel (Kissat.Src.Factor.kissat_factor_body Val Cont (hp, budget, ()))
@@ -225,6 +218,11 @@ private abbrev FlagMem (hp : BitVec 64) (h1 : FullHdr) (ext1 : List (BitVec 64))
       ArrSet h1 (probeArrs.filter (· ∉ [.values, .flags])) vs1 ⋆ swpSchedRegion h1 ⋆ R)
 fc_unfold FlagMem
 
+local fc_simp_set! flagArrSimp := [ArrSet.cons, ArrSet.nil, sep_emp]
+
+local fc_grind_recipe! flag_keep :=
+  "ftactic => exact ⟨_, ‹_›, by first | fperm [FlagMem] | framecalc⟩"
+
 private theorem probeDenseInv_set_flags {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
     {fl' : List (BitVec 32)} (hdn : ProbeDenseInv F0 h vs) :
     ProbeDenseInv F0 h (vs.set .flags fl') :=
@@ -241,7 +239,7 @@ private theorem norm_post_hm {hp : BitVec 64} {h h1 : FullHdr} {ext1 : List (Bit
     (hm : (Eq (h1.At hp) ⋆ (array64 (hp - 2304#64) ext1 ⋆
       (ArrSet h1 probeArrs vs0 ⋆ (swpSchedRegion h ⋆ R)))) m) :
     (ProbeMem hp h1 ext1 vs1 ⋆ R) m := by
-  subst hv; rw [← swpSchedRegion_cfgEq hc] at hm; unfold ProbeMem; framecalc using hm
+  subst hv; rw [← swpSchedRegion_cfgEq hc] at hm; fperm [ProbeMem] hm
 
 private theorem bind_wp_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (h : ∀ m', m' = m → wp Γ Q X e m') : wp Γ Q X e m :=
@@ -263,11 +261,7 @@ public theorem vibesat_sbva_preprocess_wp (Γ : Env)
   unfold Func.wp vibesat_sbva_preprocess_body; sym =>
     fsteps_nogrp
     · ftactic => exact hret20 hc
-    · ftactic => exact hret1
-    · ftactic => exact hret1
-    · ftactic => exact hret1
-    · ftactic => exact hret1
-    · ftactic => exact hret1
+    all_goals try (ftactic => exact hret1)
     · fjoin0! (fun m_fin => ∃ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals),
         M6Geom hp ext' ∧ h.CfgEq h' ∧ ProbeHdrBounds h' ∧ ArrLensOk h' probeArrs vs' ∧
         h'.fuel.toNat ≤ h.fuel.toNat ∧ ProbeSparseInv F0 h' vs' ∧
@@ -305,26 +299,26 @@ public theorem vibesat_sbva_preprocess_wp (Γ : Env)
           · fsteps_nogrp; · ftactic =>
               refine ⟨Nat.zero_le _, vs1.flags, rfl, ?_⟩
               unfold ProbeMem at hm; fcarve [.values, .flags] at hm
-              simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm; framecalc using hm
+              fsimp [flagArrSimp] at hm; simp only [arrset_simp] at hm; fperm [FlagMem] hm
           · fsteps_nogrp
             · fjoin0! (fun m3 =>
                 ∃ fl3, fl3.length = vs1.flags.length ∧ FlagMem hp h1 ext1 vs1 R fl3 m3)
               · fsteps_nogrp
                 · ftactic => c0_grind
-                · ftactic => exact ⟨by c0_grind, _, ‹_›, by framecalc⟩
+                · ftactic => exact ⟨by c0_grind, _, ‹_›, by first | fperm [FlagMem] | framecalc⟩
               · fsteps_nogrp
-                · ftactic => refine ⟨_, ?_, by framecalc⟩; c0_grind
-                · ftactic => exact ⟨_, ‹_›, by framecalc⟩
-                · ftactic => exact ⟨_, ‹_›, by framecalc⟩
+                · ftactic =>
+                    refine ⟨_, ?_, by first | fperm [FlagMem] | framecalc⟩; c0_grind
+                all_goals frecipe flag_keep
             · funbox_ctx hctx => [hdn1, hb1, hlen1]; ftactic =>
                 refine bind_wp_mem fun m2 hm2_eq => ?_; subst hm2_eq
                 have hfl2_len := ‹List.length _ = vs1.flags.length›; let fl2 := lenList hfl2_len
                 have hm2_p : (ProbeMem hp h1 ext1 (vs1.set .flags fl2) ⋆ R) m2 := by
                   unfold ProbeMem; fcarve [.values, .flags]
-                  rw [show ArrSet h1 (probeArrs.filter (· ∉ [.values,
-                    .flags])) (vs1.set .flags fl2) =
+                  rw [show ArrSet h1 (probeArrs.filter (· ∉ [.values, .flags]))
+                      (vs1.set .flags fl2) =
                     ArrSet h1 (probeArrs.filter (· ∉ [.values, .flags])) vs1 by arr_congr]
-                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; framecalc
+                  fsimp [flagArrSimp]; simp only [arrset_simp]; fperm [FlagMem]
                 refine wp_call_of_spec _ _ (hFactor (hp, budget, ()) m2 _ X
                   (Kissat.Proofs.Full.probe_factor_le (hp, budget, ()) m2 _ X
                     ⟨F0, h1, ext1, _, R, ‹M6Geom hp ext1›, hb1,
@@ -427,8 +421,8 @@ public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs)
       (sat_at hDeps 10 rfl (by unfold extGet64Spec; xfree))
       (sat_at hDeps 11 rfl (by unfold extSet64Spec; xfree))⟩,
     ⟨⟨rfl, rfl, rfl⟩, vibesat_sbva_preprocess_wp Γ
-      (sat_at hDeps 12 rfl enterDenseModeExtendedSpec_xfree)
-      (sat_at hSelf 6 rfl factorSpec_xfree) (sat_at hDeps 13 rfl resumeSparseNosortSpec_xfree)⟩,
+      (sat_at hDeps 12 rfl (fun _ _ _ _ _ h => h))
+      (sat_at hSelf 6 rfl factorSpec_xfree) (sat_at hDeps 13 rfl (fun _ _ _ _ _ h => h))⟩,
     trivial⟩
 
 end LeanQbe.T.Examples.Vibesat.Sbva.Proofs

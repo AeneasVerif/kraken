@@ -47,6 +47,35 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 /-! ## Private `atanh` & `log` Pure Bounds Helpers -/
 
+private theorem wp_load64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {R : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
+    (hm : (cell64 p v ⋆ R) m) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m :=
+  ⟨v, loadVal_cell64 hm, hk⟩
+
+private theorem wp_ctx_loads {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx scrPtr scrCap : BitVec 64} {R : Mem 64 → Prop}
+    {k : BitVec 64 → BitVec 64 → Expr Val Cont rs}
+    (hm : (cell64 (ctx + 8#64) scrPtr ⋆ cell64 (ctx + 16#64) scrCap ⋆ R) m)
+    (hk : wp Γ Q X (k scrPtr scrCap) m) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .load i64 (Arg.var p1.1) fun v1 =>
+      .let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+      .load i64 (Arg.var p2.1) fun v2 => k v1 v2) m := by
+  fsteps_straight; refine wp_load64 (fperm% hm) ?_
+  fsteps_straight; exact wp_load64 (fperm% hm) hk
+
+private theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
+    (h1 : storeOk m i64 (ctx + 8#64))
+    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
+    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
+        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
+  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
+
 private abbrev toArbSlotL := @arbTrans_arbAt_to_slot_sep
 private abbrev toMagSlotL := @arbTrans_magAt_to_slot_sep
 private abbrev monoArbL := @arbTrans_arbAt_mono_sep
@@ -59,16 +88,16 @@ private abbrev binLeftL := @arbTrans_arbBinRest_self_left_sep
 private theorem arbSlot_ne_arbAt_l {st : PoolState} {p q : BitVec 64} {v : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbSlot p ⋆ ArbAt st q v ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
-  have hs := arb_slot_unpack (by framecalc using hm : (ArbSlot p ⋆ _) m)
-  obtain ⟨_, _, _, ha⟩ := arb_at_unpack (by framecalc using hs : (ArbAt st p v ⋆ _) m)
-  obtain ⟨_, _, _, hu⟩ := arfSlot_unpack (by framecalc using ha : (ArfSlot p ⋆ _) m)
-  obtain ⟨_, _, _, _, hv⟩ := arfAt_unpack (by framecalc using hu : (ArfAt st p _ ⋆ _) m)
-  exact arbTrans_sep_cell64_disjoint (by framecalc using hv : (cell64 p _ ⋆ cell64 p _ ⋆ _) m)
+  have hs := arb_slot_unpack (fperm% hm)
+  obtain ⟨_, _, _, ha⟩ := arb_at_unpack (fperm% hs : (ArbAt st p v ⋆ _) m)
+  obtain ⟨u0, _, _, hu⟩ := arfSlot_unpack (fperm% ha : (ArfSlot p ⋆ _) m)
+  obtain ⟨v0, _, _, _, hv⟩ := arfAt_unpack (fperm% hu : (ArfAt st p _ ⋆ _) m)
+  exact arbTrans_sep_cell64_disjoint (fperm% hv : (cell64 p u0 ⋆ cell64 p v0 ⋆ _) m)
 
 private theorem arbAt_ne_arbAt_l {st : PoolState} {p q : BitVec 64} {vp vq : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbAt st p vp ⋆ ArbAt st q vq ⋆ R) m) : p ≠ q := by
-  have h := toArbSlotL (by framecalc using hm : (ArbAt st p vp ⋆ _) m)
-  exact arbSlot_ne_arbAt_l (by framecalc using h : (ArbSlot p ⋆ ArbAt st q vq ⋆ _) m)
+  have h := toArbSlotL (fperm% hm : (ArbAt st p vp ⋆ _) m)
+  exact arbSlot_ne_arbAt_l (fperm% h : (ArbSlot p ⋆ ArbAt st q vq ⋆ _) m)
 
 private theorem atanhPartialSum_one (m : Rat) : atanhPartialSum m 1 = m := by
   unfold atanhPartialSum; simp only [ratSum, Nat.mul_zero, Nat.zero_add, Rat.pow_one]
@@ -283,12 +312,12 @@ private theorem atanhSmallSlots_to_region (mw w : BitVec 64) {P : Mem 64 → Pro
       ArbSlot (w + 120#64) ⋆ ArbSlot (w + 160#64) ⋆ P) m') :
     (region mw 128 ⋆ region w 200 ⋆ P) m' := by
   have h1 := arbTrans_magSlots_to_region_sep 8 (by decide)
-    (by simp only [arbTrans_magSlots, BitVec.add_assoc]; framecalc using hm' :
+    (by simp only [arbTrans_magSlots, BitVec.add_assoc]; fperm hm' :
       (arbTrans_magSlots mw 8 ⋆ _) m')
   have h2 := arbTrans_arbSlots_to_region_sep 5 (by decide)
-    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; framecalc using h1 :
+    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; fperm h1 :
       (arbTrans_arbSlots w 5 ⋆ _) m')
-  framecalc using h2
+  fperm h2
 
 private abbrev AtanhSmallPost (Q : Post [i64]) (ctx poolPtr scrPtr res x : BitVec 64)
     (st : PoolState) (scrCap : Nat) (bx : RatBall) (R : Mem 64 → Prop) : Prop :=
@@ -389,33 +418,30 @@ private theorem atanh_small_mul_fail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hQ : AtanhSmallPost Q ctx poolPtr scrPtr res x st scrCap bx R) :
     wp Γ Q X eStart m9 := by
   refine heStart m9 ?_
-  refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by framecalc using hm9))
-    (MagReads.of_magAt (by framecalc using hm9)) (by framecalc using hm9) fun vm2 m10 _ hm10 => ?_
+  refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by fperm hm9))
+    (MagReads.of_magAt (by fperm hm9)) (by fperm hm9) fun vm2 m10 _ hm10 => ?_
   refine hk1 m10 ?_
   have hw40 : w + 160#64 ≠ w :=
-    arbSlot_ne_arbAt_l (by framecalc using hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
+    arbSlot_ne_arbAt_l (fperm% hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
   have hm10S := arbUnaryPre_of_disj hw40
-    (by framecalc using hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
+    (fperm% hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
   refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, by framecalc using hm10S, fun m11 hm11 => ?_⟩
+  refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, fperm% hm10S, fun m11 hm11 => ?_⟩
   dsimp only; refine hk2 m11 ?_
-  have hm11u := restDisjL hw40 (by framecalc using hm11 :
+  have hm11u := restDisjL hw40 (fperm% hm11 :
     (ArbUnaryRest st0 (w + 160#64) w _ ⋆ _) m11)
   have hw20 : w + 80#64 ≠ w :=
-    arbSlot_ne_arbAt_l (by framecalc using hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
+    arbSlot_ne_arbAt_l (fperm% hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
   have hm11S := arbUnaryPre_of_disj hw20
-    (by framecalc using hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
+    (fperm% hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
   refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, by framecalc using hm11S, fun m12 hm12 => ?_⟩
+  refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, fperm% hm11S, fun m12 hm12 => ?_⟩
   dsimp only; refine hk3 m12 ?_
-  have h := restDisjL hw20 (by framecalc using hm12 : (ArbUnaryRest st0 (w + 80#64) w _ ⋆ _) m12)
-  have h := toMagSlotL (by framecalc using h : (MagAt scrPtr _ ⋆ _) m12)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) m12)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 64#64) _ ⋆ _) m12)
-  have h := toArbSlotL (by framecalc using h : (ArbAt st0 w _ ⋆ _) m12)
-  have h := toArbSlotL (by framecalc using h : (ArbAt st0 (w + 80#64) _ ⋆ _) m12)
-  have h := toArbSlotL (by framecalc using h : (ArbAt st0 (w + 160#64) _ ⋆ _) m12)
-  have hm12R := atanhSmallSlots_to_region scrPtr w m12 (by framecalc using h)
+  have h := restDisjL hw20 (fperm% hm12 : (ArbUnaryRest st0 (w + 80#64) w _ ⋆ _) m12)
+  fsep_apply [toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 48#64)),
+    toMagSlotL (p := (scrPtr + 64#64)), toArbSlotL (p := w), toArbSlotL (p := (w + 80#64)),
+    toArbSlotL (p := (w + 160#64))] at h
+  have hm12R := atanhSmallSlots_to_region scrPtr w m12 (fperm% h)
   refine wp_join_vars2 (fun okB _ mB => okB = 0#64 ∧
       (ArbCtxPtrs ctx poolPtr st0 (scrPtr + 328#64) (scrCap - 328) ⋆
         region scrPtr 128 ⋆ region w 200 ⋆ ArbSlot res ⋆
@@ -426,9 +452,9 @@ private theorem atanh_small_mul_fail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           region scrPtr 128 ⋆ region w 200 ⋆ ArbSlot res ⋆
           ArbUnaryRest st0 res x (.ball bx) ⋆ R) ml) ?_ ?_
     · rintro _ _ ⟨ok, k, ⟨⟩⟩ ml _ ⟨hok0, hml⟩; subst hok0; dsimp only [Blocks.get_here]
-      fbranch h0' hne; · exact absurd rfl h0'
-      wp_unfold; exact hJbrk 0#64 k ml ⟨rfl, hml⟩
-    · intro _ hL; wp_unfold; exact hL 0 (0#64, 1#64, ()) m12 ⟨rfl, by framecalc using hm12R⟩
+      fguard
+      fsteps_straight; exact hJbrk 0#64 k ml ⟨rfl, hml⟩
+    · intro _ hL; fsteps_straight; exact hL 0 (0#64, 1#64, ()) m12 ⟨rfl, fperm% hm12R⟩
   intro _ okB _ mB ⟨hokB0, hmB⟩; subst hokB0; dsimp only [Blocks.get_here]
   refine wp_join_vars1 (fun okF mF => okF = 0#64 ∧
       (ArbCtxPtrs ctx poolPtr st0 (scrPtr + 328#64) (scrCap - 328) ⋆
@@ -438,13 +464,14 @@ private theorem atanh_small_mul_fail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       subst hokF0; dsimp only [Blocks.get_here]
       rw [hw] at hmF
       obtain ⟨hok1, hok2, hctxF⟩ := arb_ctx_restore_two (sz1 := 128) (sz2 := 200)
-        hcap58 hscrPos hscrFit h328Le (by framecalc using hmF :
+        hcap58 hscrPos hscrFit h328Le (fperm% hmF :
           (ArbCtxPtrs ctx poolPtr st0 (scrPtr + 328#64) (scrCap - 328) ⋆
             region scrPtr 128 ⋆ region (scrPtr + 128#64) 200 ⋆ _) mF)
-      wp_unfold; exact ⟨hok1, hok2, (hQ 0#64 st0 .indet _ (Or.inl rfl) hwf0 hExt0).2
-        rfl (by framecalc using hctxF)⟩) ?_
-  intro _ hJf; fbranch h0' hne; · exact absurd rfl h0'
-  wp_unfold; exact hJf 0#64 mB ⟨rfl, hmB⟩
+      refine wp_store2 hok1 hok2 ?_; fsteps_straight
+      exact (hQ 0#64 st0 .indet _ (Or.inl rfl) hwf0 hExt0).2
+        rfl (fperm% hctxF)) ?_
+  intro _ hJf; fguard
+  fsteps_straight; exact hJf 0#64 mB ⟨rfl, hmB⟩
 
 private theorem atanh_small_cont_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {st0 stL st1 : PoolState} {ctx poolPtr scrPtr w res x wp_ k maxK d : BitVec 64}
@@ -503,7 +530,7 @@ private theorem atanh_small_cont_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         ArbCtxPtrs ctx poolPtr stN (scrPtr + 328#64) (scrCap - 328) ⋆
         ArbSlot res ⋆ ArbUnaryRest stN res x (.ball bx) ⋆ R) mN)
     (fun _ okN mN ⟨stN, vsum', hwfN, hExtN, hokN01, hsum'In, hmN⟩ => by
-      dsimp only [Blocks.get_here]; wp_unfold
+      dsimp only [Blocks.get_here]; fsteps_straight
       refine hBack (maxK.toNat + 1 - (k + 1#64).toNat) (okN, k + 1#64, ()) mN
         (by rw [hk1Lt]; omega) ⟨stN, vpwr1, vsum', hwfN,
           PoolState.Extends.trans hExtL (PoolState.Extends.trans hExt1 hExtN), hokN01,
@@ -514,26 +541,26 @@ private theorem atanh_small_cont_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X
             by dsimp only; rw [hk1Lt]; exact hsum'In h1⟩, hmN⟩) ?_
   intro Js hJn; refine heDiv (Js, ()) mL2 ?_
   have hw32 : w + 120#64 ≠ w + 80#64 := arbSlot_ne_arbAt_l
-    (by framecalc using hmL2C : (ArbSlot (w + 120#64) ⋆ ArbAt st1 (w + 80#64) vpwr1 ⋆ _) mL2)
+    (fperm% hmL2C : (ArbSlot (w + 120#64) ⋆ ArbAt st1 (w + 80#64) vpwr1 ⋆ _) mL2)
   have hmDivU := arbUnaryPre_of_disj hw32
-    (by framecalc using hmL2C : (ArbSlot (w + 120#64) ⋆ ArbAt st1 (w + 80#64) vpwr1 ⋆ _) mL2)
+    (fperm% hmL2C : (ArbSlot (w + 120#64) ⋆ ArbAt st1 (w + 80#64) vpwr1 ⋆ _) mL2)
   refine wp_call_spec hDivSi ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, st1, scrCap - 328, vpwr1, _, hwf1,
-    by framecalc using hmDivU, fun ok2 st2 vterm mL3 _ hwf2 hExt2 => ?_⟩
+    fperm% hmDivU, fun ok2 st2 vterm mL3 _ hwf2 hExt2 => ?_⟩
   constructor
-  · intro h1 hdiv hmL3; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
+  · intro h1 hdiv hmL3; subst h1; dsimp only; fguard
     have h := restDisjL hw32
-      (by framecalc using hmL3 : (ArbUnaryRest st2 (w + 120#64) (w + 80#64) vpwr1 ⋆ _) mL3)
-    have h := monoArbL hExt2 (by framecalc using h : (ArbAt st1 (w + 40#64) _ ⋆ _) mL3)
-    have h := monoArbL hExt2 (by framecalc using h : (ArbAt st1 (w + 160#64) _ ⋆ _) mL3)
-    have hmL3r := monoRestL hExt2 (by framecalc using h : (ArbUnaryRest st1 res x _ ⋆ _) mL3)
+      (fperm% hmL3 : (ArbUnaryRest st2 (w + 120#64) (w + 80#64) vpwr1 ⋆ _) mL3)
+    fsep_apply [monoArbL hExt2 (p := (w + 40#64)), monoArbL hExt2 (p := (w + 160#64)),
+      monoRestL hExt2] at h
+    have hmL3r := h
     have htermIn : vterm.contains (CReal.ofRat (bx.mid ^ (2 * k.toNat + 1) /
         ((2 * k.toNat + 1 : Nat) : Rat))) := by
       have h := hdiv _ hpwr1In (by omega)
       have hdN' : d.toInt = ((2 * k.toNat + 1 : Nat) : Int) := by omega
       rw [hdN', Rat.intCast_natCast, ← CReal.ofRat_div] at h; exact h
     have hw43 : w + 160#64 ≠ w + 120#64 := arbAt_ne_arbAt_l
-      (by framecalc using hmL3r :
+      (fperm% hmL3r :
         (ArbAt st2 (w + 160#64) vsum ⋆ ArbAt st2 (w + 120#64) vterm ⋆ _) mL3)
     have hmBin : (ArbBinPre st2 (w + 160#64) (w + 160#64) (w + 120#64) vsum vterm ⋆
         ArbCtxPtrs ctx poolPtr st2 (scrPtr + 328#64) (scrCap - 328) ⋆
@@ -542,55 +569,44 @@ private theorem atanh_small_cont_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         MagAt (scrPtr + 80#64) vtb ⋆ MagSlot (scrPtr + 16#64) ⋆ MagSlot (scrPtr + 32#64) ⋆
         MagSlot (scrPtr + 96#64) ⋆ MagSlot (scrPtr + 112#64) ⋆ ArbSlot w ⋆
         ArbSlot res ⋆ ArbUnaryRest st2 res x (.ball bx) ⋆ R) mL3 := by
-      unfold ArbBinPre; simp only [↓reduceIte, hw43]; framecalc using hmL3r
+      unfold ArbBinPre; simp only [↓reduceIte, hw43]; fperm hmL3r
     refine heAdd (Js, ()) mL3 ?_; refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 328#64, st2, scrCap - 328, vsum, vterm, _, hwf2,
-      by framecalc using hmBin, fun ok3 st3 vsum' mL4 _ hwf3 hExt3 => ?_⟩
+      fperm% hmBin, fun ok3 st3 vsum' mL4 _ hwf3 hExt3 => ?_⟩
     have hExt13 := PoolState.Extends.trans hExt2 hExt3
     constructor
-    · intro h1 hadd _ hmL4; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-      have h := binLeftL hw43 (by framecalc using hmL4 :
+    · intro h1 hadd _ hmL4; subst h1; dsimp only; fguard
+      have h := binLeftL hw43 (fperm% hmL4 :
         (ArbBinRest st3 (w + 160#64) (w + 160#64) (w + 120#64) vsum vterm ⋆ _) mL4)
-      have h := monoArbL hExt3 (by framecalc using h : (ArbAt st2 (w + 40#64) _ ⋆ _) mL4)
-      have h := monoArbL hExt3 (by framecalc using h : (ArbAt st2 (w + 80#64) _ ⋆ _) mL4)
-      have h := monoRestL hExt3 (by framecalc using h : (ArbUnaryRest st2 res x _ ⋆ _) mL4)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 80#64) _ ⋆ _) mL4)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st3 (w + 120#64) _ ⋆ _) mL4)
-      wp_unfold; refine hJn 1#64 mL4 ⟨st3, vsum', hwf3, hExt13, Or.inr rfl, fun _ => ?_,
-        by simp only [↓reduceIte]; framecalc using h⟩
+      fsep_apply [monoArbL hExt3 (p := (w + 40#64)), monoArbL hExt3 (p := (w + 80#64)),
+        monoRestL hExt3, toMagSlotL (p := (scrPtr + 80#64)), toArbSlotL (p := (w + 120#64))] at h
+      fsteps_straight; refine hJn 1#64 mL4 ⟨st3, vsum', hwf3, hExt13, Or.inr rfl, fun _ => ?_,
+        by simp only [↓reduceIte]; fperm h⟩
       rw [atanhPartialSum_succ, CReal.ofRat_add]; exact hadd _ _ hsumIn htermIn trivial
-    · intro h0 hmL4; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-      have h := binLeftL hw43 (by framecalc using hmL4 :
+    · intro h0 hmL4; subst h0; dsimp only; fguard
+      have h := binLeftL hw43 (fperm% hmL4 :
         (ArbBinRest st3 (w + 160#64) (w + 160#64) (w + 120#64) vsum vterm ⋆ _) mL4)
-      have h := monoRestL hExt3 (by framecalc using h : (ArbUnaryRest st2 res x _ ⋆ _) mL4)
-      have h := toMagSlotL (by framecalc using h : (MagAt scrPtr _ ⋆ _) mL4)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) mL4)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 64#64) _ ⋆ _) mL4)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 80#64) _ ⋆ _) mL4)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st2 (w + 40#64) _ ⋆ _) mL4)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st2 (w + 80#64) _ ⋆ _) mL4)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st3 (w + 120#64) _ ⋆ _) mL4)
-      wp_unfold; exact hJn 0#64 mL4 ⟨st3, .indet, hwf3, hExt13, Or.inl rfl,
+      fsep_apply [monoRestL hExt3, toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 48#64)),
+        toMagSlotL (p := (scrPtr + 64#64)), toMagSlotL (p := (scrPtr + 80#64)),
+        toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+        toArbSlotL (p := (w + 120#64))] at h
+      fsteps_straight; exact hJn 0#64 mL4 ⟨st3, .indet, hwf3, hExt13, Or.inl rfl,
         fun h => absurd h (by decide), by
           simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-          have hc := atanhSmallSlots_to_region scrPtr w mL4 (by framecalc using h)
-          framecalc using hc⟩
-  · intro h0 hmL3; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
+          have hc := atanhSmallSlots_to_region scrPtr w mL4 (fperm% h)
+          fperm hc⟩
+  · intro h0 hmL3; subst h0; dsimp only; fguard
     have h := restDisjL hw32
-      (by framecalc using hmL3 : (ArbUnaryRest st2 (w + 120#64) (w + 80#64) vpwr1 ⋆ _) mL3)
-    have h := monoRestL hExt2 (by framecalc using h : (ArbUnaryRest st1 res x _ ⋆ _) mL3)
-    have h := toMagSlotL (by framecalc using h : (MagAt scrPtr _ ⋆ _) mL3)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) mL3)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 64#64) _ ⋆ _) mL3)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 80#64) _ ⋆ _) mL3)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 40#64) _ ⋆ _) mL3)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st2 (w + 80#64) _ ⋆ _) mL3)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 160#64) _ ⋆ _) mL3)
-    wp_unfold; exact hJn 0#64 mL3 ⟨st2, .indet, hwf2, hExt2, Or.inl rfl,
+      (fperm% hmL3 : (ArbUnaryRest st2 (w + 120#64) (w + 80#64) vpwr1 ⋆ _) mL3)
+    fsep_apply [monoRestL hExt2, toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 48#64)),
+      toMagSlotL (p := (scrPtr + 64#64)), toMagSlotL (p := (scrPtr + 80#64)),
+      toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+      toArbSlotL (p := (w + 160#64))] at h
+    fsteps_straight; exact hJn 0#64 mL3 ⟨st2, .indet, hwf2, hExt2, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := atanhSmallSlots_to_region scrPtr w mL3 (by framecalc using h)
-        framecalc using hc⟩
+        have hc := atanhSmallSlots_to_region scrPtr w mL3 (fperm% h)
+        fperm hc⟩
 
 private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st0 stL : PoolState} {ctx poolPtr scrPtr w res x prec wp_ k maxK stopExp : BitVec 64}
@@ -681,7 +697,7 @@ private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X eIter ml := by
   refine heIter ml ?_
   have hpwNeX2 : w + 80#64 ≠ w + 40#64 := arbAt_ne_arbAt_l
-    (by framecalc using hml : (ArbAt stL (w + 80#64) vpwr ⋆ ArbAt stL (w + 40#64) vx2 ⋆ _) ml)
+    (fperm% hml : (ArbAt stL (w + 80#64) vpwr ⋆ ArbAt stL (w + 40#64) vx2 ⋆ _) ml)
   have hmMul : (ArbBinPre stL (w + 80#64) (w + 80#64) (w + 40#64) vpwr vx2 ⋆
       ArbCtxPtrs ctx poolPtr stL (scrPtr + 328#64) (scrCap - 328) ⋆
       ArbAt stL (w + 160#64) vsum ⋆ MagAt scrPtr (some qam) ⋆ MagAt (scrPtr + 48#64) vrprop ⋆
@@ -689,26 +705,25 @@ private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
       MagSlot (scrPtr + 80#64) ⋆ MagSlot (scrPtr + 96#64) ⋆ MagSlot (scrPtr + 112#64) ⋆
       ArbSlot w ⋆ ArbSlot (w + 120#64) ⋆ ArbSlot res ⋆
       ArbUnaryRest stL res x (.ball bx) ⋆ R) ml := by
-    unfold ArbBinPre; simp only [↓reduceIte, hpwNeX2]; framecalc using hml
+    unfold ArbBinPre; simp only [↓reduceIte, hpwNeX2]; fperm hml
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, stL, scrCap - 328, vpwr, vx2, _, hwfL,
-    by framecalc using hmMul, fun ok1 st1 vpwr1 mL1 _ hwf1 hExt1 => ?_⟩
+    fperm% hmMul, fun ok1 st1 vpwr1 mL1 _ hwf1 hExt1 => ?_⟩
   constructor
-  · intro h1 hmulP _ hmL1; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-    have h := binLeftL hpwNeX2 (by framecalc using hmL1 :
+  · intro h1 hmulP _ hmL1; subst h1; dsimp only; fguard
+    have h := binLeftL hpwNeX2 (fperm% hmL1 :
       (ArbBinRest st1 (w + 80#64) (w + 80#64) (w + 40#64) vpwr vx2 ⋆ _) mL1)
-    have h := monoArbL hExt1 (by framecalc using h : (ArbAt stL (w + 160#64) _ ⋆ _) mL1)
-    have hmL1r := monoRestL hExt1 (by framecalc using h : (ArbUnaryRest stL res x _ ⋆ _) mL1)
+    fsep_apply [monoArbL hExt1 (p := (w + 160#64)), monoRestL hExt1] at h
+    have hmL1r := h
     have hpwr1In : vpwr1.contains (CReal.ofRat (bx.mid ^ (2 * k.toNat + 1))) := by
       have h := hmulP _ _ hpwrIn hx2In trivial; dsimp only at h
       rw [← CReal.ofRat_mul, rat_pow_add_two_l bx.mid hk1] at h; exact h
-    obtain ⟨_, _, _, hmL1U⟩ := arbCtxPtrs_unpack (by framecalc using hmL1r :
-      (ArbCtxPtrs ctx poolPtr st1 (scrPtr + 328#64) (scrCap - 328) ⋆ _) mL1)
-    refine heAfterMul mL1 ?_; wp_unfold
-    refine ⟨poolPtr, loadVal_cell64 (by framecalc using hmL1U), hkAfterLoad poolPtr mL1 ?_⟩
-    refine wp_arb_bound_abs hGetMag hMagAdd hwf1 hpwr1In (by framecalc using hmL1U)
+    obtain ⟨_, _, _, hmL1U⟩ := arbCtxPtrs_unpack (fperm% hmL1r)
+    refine heAfterMul mL1 ?_; fsteps_straight; rw [wp_load]; dsimp only [Arg.val]
+    refine ⟨poolPtr, loadVal_cell64 (fperm% hmL1U), hkAfterLoad poolPtr mL1 ?_⟩
+    refine wp_arb_bound_abs hGetMag hMagAdd hwf1 hpwr1In (by fperm hmL1U)
       hkMid fun vtb mL2 _ _ hmL2 => ?_
-    have hmL2C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (by framecalc using hmL2 :
+    have hmL2C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (fperm% hmL2 :
       (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 328#64) ⋆
         cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 328)) ⋆
         BiPool.At poolPtr st1 ⋆ region (scrPtr + 328#64) (scrCap - 328) ⋆ _) mL2)
@@ -719,31 +734,31 @@ private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hdI : (2#64 * k + 1#64).toInt = (2 * k.toNat + 1 : Int) := by
       rw [bv64_toInt_eq_toNat_of_lt (by omega), hdN]; omega
     obtain ⟨tbm, tbe, _, _, hldTb0, hldTb1⟩ := MagReads.load_pair
-      (MagReads.of_magAt (by framecalc using hmL2C : (MagAt (scrPtr + 80#64) vtb ⋆ _) mL2))
+      (MagReads.of_magAt (fperm% hmL2C : (MagAt (scrPtr + 80#64) vtb ⋆ _) mL2))
     refine hkAfterMag mL2 ?_; refine wp_join0_same True ?_ ?_
     · intro _ _; dsimp only [Blocks.get_here]; refine heStop mL2 ?_
       obtain ⟨m2m, m2e, hwfM2, hvalM2, hldM20, hldM21⟩ := MagReads.load_pair
-        (MagReads.of_magAt (by framecalc using hmL2C : (MagAt (scrPtr + 64#64) vm2 ⋆ _) mL2))
+        (MagReads.of_magAt (fperm% hmL2C : (MagAt (scrPtr + 64#64) vm2 ⋆ _) mL2))
       refine wp_call_spec hMagGeom ?_; dsimp only [vals, Arg.val]
-      refine ⟨m2m, m2e, _, hldM20, hldM21, hwfM2, by framecalc using hmL2C,
+      refine ⟨m2m, m2e, _, hldM20, hldM21, hwfM2, fperm% hmL2C,
         fun vgs1 mL3 hgs1 hmL3 => ?_⟩
       dsimp only; rw [hvalM2] at hgs1; refine hkSt1 mL3 ?_
-      refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by framecalc using hmL3))
-        (MagReads.of_magAt (by framecalc using hmL3))
-        (toMagSlotL (by framecalc using hmL3 : (MagAt (scrPtr + 96#64) vgs1 ⋆ _) mL3))
+      refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by fperm hmL3))
+        (MagReads.of_magAt (by fperm hmL3))
+        (toMagSlotL (by fperm hmL3 : (MagAt (scrPtr + 96#64) vgs1 ⋆ _) mL3))
         fun vgs2 mL4 hgs2 hmL4 => ?_
       refine hkSt2 mL4 ?_; refine wp_call_spec hMagUiLo ?_; dsimp only [vals, Arg.val]
-      refine ⟨_, by framecalc using hmL4, fun vden mL5 hden hmL5 => ?_⟩
+      refine ⟨_, fperm% hmL4, fun vden mL5 hden hmL5 => ?_⟩
       dsimp only; refine hkSt3 mL5 ?_
-      have hdenNn := magWord_val_nonneg_opt (by framecalc using hmL5 :
+      have hdenNn := magWord_val_nonneg_opt (fperm% hmL5 :
         (MagAt (scrPtr + 112#64) vden ⋆ _) mL5)
-      refine wp_mag_div_reads hMagDiv (MagReads.of_magAt (by framecalc using hmL5))
-        (MagReads.of_magAt (by framecalc using hmL5))
-        (toMagSlotL (by framecalc using hmL5 : (MagAt (scrPtr + 96#64) vgs2 ⋆ _) mL5))
+      refine wp_mag_div_reads hMagDiv (MagReads.of_magAt (by fperm hmL5))
+        (MagReads.of_magAt (by fperm hmL5))
+        (toMagSlotL (by fperm hmL5 : (MagAt (scrPtr + 96#64) vgs2 ⋆ _) mL5))
         fun vgs3 mL6 hgs3 hmL6 => ?_
       refine hkSt4 mL6 ?_
-      refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by framecalc using hmL6))
-        (by framecalc using hmL6) fun vsum' mL7 hadd hnone hind hmL7 => ?_
+      refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by fperm hmL6))
+        (by fperm hmL6) fun vsum' mL7 hadd hnone hind hmL7 => ?_
       have hremGe := atanh_tail_mag_ge hmidHalf ham hm2 hgs1 hgs2 (by rwa [hdN] at hden) hdenNn hgs3
       have htail := cAtanhHalf_ofRat_tail_staged hmidHalf hk1
       have hsumAtanh : vsum'.contains (cAtanh (CReal.ofRat bx.mid)) := by
@@ -756,15 +771,14 @@ private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hle := (CReal.ofRat_le_iff _ _).mpr hremGe
             exact ⟨by rw [CReal.ofRat_neg]; grind, by grind⟩)
         rwa [arbTrans_creal_add_sub] at h
-      have h := toMagSlotL (by framecalc using hmL7 : (MagAt scrPtr _ ⋆ _) mL7)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 64#64) _ ⋆ _) mL7)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 80#64) _ ⋆ _) mL7)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 96#64) _ ⋆ _) mL7)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 112#64) _ ⋆ _) mL7)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 40#64) _ ⋆ _) mL7)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 80#64) _ ⋆ _) mL7)
-      wp_unfold; exact hJbrk 1#64 k mL7 ⟨st1, vsum', hwf1, PoolState.Extends.trans hExtL hExt1,
-        Or.inr rfl, fun _ => hsumAtanh, by simp only [↓reduceIte]; framecalc using h⟩
+      fsep_apply [toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 64#64)),
+        toMagSlotL (p := (scrPtr + 80#64)), toMagSlotL (p := (scrPtr + 96#64)),
+        toMagSlotL (p := (scrPtr + 112#64)), toArbSlotL (p := (w + 40#64)),
+        toArbSlotL (p := (w + 80#64))] at hmL7
+      have h := hmL7
+      fsteps_straight
+      exact hJbrk 1#64 k mL7 ⟨st1, vsum', hwf1, PoolState.Extends.trans hExtL hExt1,
+        Or.inr rfl, fun _ => hsumAtanh, by simp only [↓reduceIte]; fperm h⟩
     intro Js hJstop; refine heCheck (Js, ()) mL2 ?_
     refine ⟨tbm, hldTb0, fun _ => hJstop trivial, fun _ =>
       ⟨tbe, hldTb1, fun _ => hJstop trivial, fun _ =>
@@ -773,21 +787,18 @@ private theorem atanh_small_loop_iter {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hnot : ¬ maxK.toNat ≤ k.toNat := fun hle => by
         rw [BitVec.ule_iff_le.mpr hle] at hule; cases hule
       omega
-    exact hCont st1 vpwr1 vtb mL2 hkLt hdI hwf1 hExt1 hpwr1In (by framecalc using hmL2C)
-  · intro h0 hmL1; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-    have h := binLeftL hpwNeX2 (by framecalc using hmL1 :
+    exact hCont st1 vpwr1 vtb mL2 hkLt hdI hwf1 hExt1 hpwr1In (fperm% hmL2C)
+  · intro h0 hmL1; subst h0; dsimp only; fguard
+    have h := binLeftL hpwNeX2 (fperm% hmL1 :
       (ArbBinRest st1 (w + 80#64) (w + 80#64) (w + 40#64) vpwr vx2 ⋆ _) mL1)
-    have h := monoRestL hExt1 (by framecalc using h : (ArbUnaryRest stL res x _ ⋆ _) mL1)
-    have h := toMagSlotL (by framecalc using h : (MagAt scrPtr _ ⋆ _) mL1)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) mL1)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 64#64) _ ⋆ _) mL1)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 40#64) _ ⋆ _) mL1)
-    have h := toArbSlotL (by framecalc using h : (ArbAt stL (w + 160#64) _ ⋆ _) mL1)
-    wp_unfold; exact hJbrk 0#64 k mL1 ⟨st1, .indet, hwf1, PoolState.Extends.trans hExtL hExt1,
+    fsep_apply [monoRestL hExt1, toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 48#64)),
+      toMagSlotL (p := (scrPtr + 64#64)), toArbSlotL (p := (w + 40#64)),
+      toArbSlotL (p := (w + 160#64))] at h
+    fsteps_straight; exact hJbrk 0#64 k mL1 ⟨st1, .indet, hwf1, PoolState.Extends.trans hExtL hExt1,
       Or.inl rfl, fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := atanhSmallSlots_to_region scrPtr w mL1 (by framecalc using h)
-        framecalc using hc⟩
+        have hc := atanhSmallSlots_to_region scrPtr w mL1 (fperm% h)
+        fperm hc⟩
 
 private theorem atanh_small_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st st0 : PoolState} {ctx poolPtr scrPtr w res x prec okB : BitVec 64}
@@ -833,47 +844,46 @@ private theorem atanh_small_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (fun _ okF mF ⟨stF, vres, hwfF, hExtF, hokF01, hincDom, hmF⟩ => by
       dsimp only [Blocks.get_here]; rw [hw] at hmF
       obtain ⟨hok1, hok2, hctxF⟩ := arb_ctx_restore_two (sz1 := 128) (sz2 := 200)
-        hcap58 hscrPos hscrFit h328Le (by framecalc using hmF :
+        hcap58 hscrPos hscrFit h328Le (fperm% hmF :
           (ArbCtxPtrs ctx poolPtr stF (scrPtr + 328#64) (scrCap - 328) ⋆
             region scrPtr 128 ⋆ region (scrPtr + 128#64) 200 ⋆ _) mF)
       have hExtAll := PoolState.Extends.trans hExtAll0 hExtF
-      wp_unfold; refine ⟨hok1, hok2, ?_⟩
+      refine wp_store2 hok1 hok2 ?_; fsteps_straight
       rcases hokF01 with rfl | rfl
       · simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hctxF
-        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (by framecalc using hctxF)
+        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (fperm% hctxF)
       · simp only [↓reduceIte] at hctxF
         exact (hQ 1#64 stF vres _ (Or.inr rfl) hwfF hExtAll).1 rfl
           (fun r hr _ => (hincDom rfl).1 r hr) (fun _ hfin r hr => (hincDom rfl).2 hfin r hr)
-          (by framecalc using hctxF)) ?_
+          (fperm% hctxF)) ?_
   intro Js hJf; fbranch hokNz hok0; rotate_left
   · change okB = 0#64 at hok0; subst hok0
     simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmB
-    wp_unfold; exact hJf 0#64 mB ⟨stB, .indet, hwfB, PoolState.Extends.refl stB, Or.inl rfl,
+    fsteps_straight; exact hJf 0#64 mB ⟨stB, .indet, hwfB, PoolState.Extends.refl stB, Or.inl rfl,
       fun h => absurd h (by decide),
-      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; framecalc using hmB⟩
+      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; fperm hmB⟩
   have hok1 : okB = 1#64 := hokB01.resolve_left hokNz; subst hok1; simp only [↓reduceIte] at hmB
   refine heThen (Js, ()) mB ?_
-  refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by framecalc using hmB))
-    (by framecalc using hmB) fun vsumW mC hadd hnone hind hmC => ?_
+  refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by fperm hmB))
+    (by fperm hmB) fun vsumW mC hadd hnone hind hmC => ?_
   have hresNeS : res ≠ w + 160#64 := arbSlot_ne_arbAt_l
-    (by framecalc using hmC : (ArbSlot res ⋆ ArbAt stB (w + 160#64) vsumW ⋆ _) mC)
+    (fperm% hmC : (ArbSlot res ⋆ ArbAt stB (w + 160#64) vsumW ⋆ _) mC)
   have hmU := arbUnaryPre_of_disj hresNeS
-    (by framecalc using hmC : (ArbSlot res ⋆ ArbAt stB (w + 160#64) vsumW ⋆ _) mC)
+    (fperm% hmC : (ArbSlot res ⋆ ArbAt stB (w + 160#64) vsumW ⋆ _) mC)
   refine wp_call_spec hSetRnd ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, stB, scrCap - 328, vsumW, _, hwfB,
-    by framecalc using hmU, fun okF stF vres mF _ hwfF hExtF => ?_⟩
+    fperm% hmU, fun okF stF vres mF _ hwfF hExtF => ?_⟩
   constructor
   · intro h1 hrnd hfinImp hmF; subst h1; dsimp only
     have h := restDisjL hresNeS
-      (by framecalc using hmF : (ArbUnaryRest stF res (w + 160#64) vsumW ⋆ _) mF)
-    have h := monoRestL hExtF (by framecalc using h : (ArbUnaryRest stB res x _ ⋆ _) mF)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) mF)
-    have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 160#64) _ ⋆ _) mF)
-    wp_unfold; refine hJf 1#64 mF ⟨stF, vres, hwfF, hExtF, Or.inr rfl,
+      (fperm% hmF : (ArbUnaryRest stF res (w + 160#64) vsumW ⋆ _) mF)
+    fsep_apply [monoRestL hExtF, toMagSlotL (p := (scrPtr + 48#64)),
+      toArbSlotL (p := (w + 160#64))] at h
+    fsteps_straight; refine hJf 1#64 mF ⟨stF, vres, hwfF, hExtF, Or.inr rfl,
       fun _ => ⟨fun r hr => ?_, fun hfin r hr => ?_⟩, by
         simp only [↓reduceIte]
-        have hc := atanhSmallSlots_to_region scrPtr w mF (by framecalc using h)
-        framecalc using hc⟩
+        have hc := atanhSmallSlots_to_region scrPtr w mF (fperm% h)
+        fperm hc⟩
     · refine hrnd _ ?_
       have h' := arb_widen_ball_rad (hsumAtanh rfl) hadd hnone hind
         (δ := cAtanh r - cAtanh (CReal.ofRat bx.mid)) (fun qr hqr => (hDomLip qr hqr).2 r hr)
@@ -884,15 +894,14 @@ private theorem atanh_small_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       | some qr => exact (hDomLip qr hvr).1 r hr
   · intro h0 hmF; subst h0; dsimp only
     have h := restDisjL hresNeS
-      (by framecalc using hmF : (ArbUnaryRest stF res (w + 160#64) vsumW ⋆ _) mF)
-    have h := monoRestL hExtF (by framecalc using h : (ArbUnaryRest stB res x _ ⋆ _) mF)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) mF)
-    have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 160#64) _ ⋆ _) mF)
-    wp_unfold; exact hJf 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
+      (fperm% hmF : (ArbUnaryRest stF res (w + 160#64) vsumW ⋆ _) mF)
+    fsep_apply [monoRestL hExtF, toMagSlotL (p := (scrPtr + 48#64)),
+      toArbSlotL (p := (w + 160#64))] at h
+    fsteps_straight; exact hJf 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := atanhSmallSlots_to_region scrPtr w mF (by framecalc using h)
-        framecalc using hc⟩
+        have hc := atanhSmallSlots_to_region scrPtr w mF (fperm% h)
+        fperm hc⟩
 
 private theorem atanh_zero_mid_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st : PoolState} {ctx poolPtr scrPtr w res x : BitVec 64} {scrCap : Nat}
@@ -923,31 +932,31 @@ private theorem atanh_zero_mid_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (.ret (Arg.imm 1#64, ())))) m8 → wp Γ Q X (k ()) m8)
     (hQ : AtanhSmallPost Q ctx poolPtr scrPtr res x st scrCap bx R) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "arf_zero" (Arg.var res, ()) k) m7 := by
-  have hm7S := (arbUnaryPre_extract (by framecalc using hm7C : (ArbUnaryPre st res x _ ⋆ _) m7)).2
-  have hm7Sp := arb_slot_unpack (by framecalc using hm7S : (ArbSlot res ⋆ _) m7)
+  have hm7S := (arbUnaryPre_extract (fperm% hm7C)).2
+  have hm7Sp := arb_slot_unpack (p := res) (fperm% hm7S)
   refine wp_call_spec hArfZero ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, _, hwf, by framecalc using hm7Sp, fun m8 hm8 => ?_⟩; dsimp only; refine hk m8 ?_
+  refine ⟨st, _, hwf, fperm% hm7Sp, fun m8 hm8 => ?_⟩; dsimp only; refine hk m8 ?_
   obtain ⟨rm8, re8, hwf8, hval8, hld80, hld81⟩ := MagReads.load_pair
-    (MagReads.of_magAt (by framecalc using hm8 : (MagAt (scrPtr + 48#64) vrprop ⋆ _) m8))
+    (MagReads.of_magAt (fperm% hm8 : (MagAt (scrPtr + 48#64) vrprop ⋆ _) m8))
   refine wp_call_spec hMagSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨rm8, re8, _, hld80, hld81, hwf8, by framecalc using hm8, fun m9 hm9 => ?_⟩
+  refine ⟨rm8, re8, _, hld80, hld81, hwf8, fperm% hm8, fun m9 hm9 => ?_⟩
   dsimp only; rw [hval8] at hm9
-  obtain ⟨vres, hrel, hm9a⟩ := arbAt_pack_auto (by framecalc using hm9 :
+  obtain ⟨vres, hrel, hm9a⟩ := arbAt_pack_auto (fperm% hm9 :
     (ArfAt st res (.finite 0) ⋆ MagAt (res + 24#64) vrprop ⋆ _) m9)
-  have h := toMagSlotL (by framecalc using hm9a : (MagAt scrPtr _ ⋆ _) m9)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 16#64) _ ⋆ _) m9)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) m9)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 48#64) _ ⋆ _) m9)
-  have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 96#64) _ ⋆ _) m9)
-  have hm9R := atanhSmallSlots_to_region scrPtr w m9 (by framecalc using h)
+  fsep_apply [toMagSlotL (p := scrPtr), toMagSlotL (p := (scrPtr + 16#64)),
+    toMagSlotL (p := (scrPtr + 32#64)), toMagSlotL (p := (scrPtr + 48#64)),
+    toMagSlotL (p := (scrPtr + 96#64))] at hm9a
+  have h := hm9a
+  have hm9R := atanhSmallSlots_to_region scrPtr w m9 (fperm% h)
   rw [hw] at hm9R
   obtain ⟨hok1, hok2, hctxF⟩ := arb_ctx_restore_two (sz1 := 128) (sz2 := 200)
-    hcap58 hscrPos hscrFit h328Le (by framecalc using hm9R :
+    hcap58 hscrPos hscrFit h328Le (fperm% hm9R :
       (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆
         region scrPtr 128 ⋆ region (scrPtr + 128#64) 200 ⋆ _) m9)
-  wp_unfold; refine ⟨hok1, hok2, (hQ 1#64 st vres _ (Or.inr rfl) hwf
+  refine wp_store2 hok1 hok2 ?_; fsteps_straight
+  refine (hQ 1#64 st vres _ (Or.inr rfl) hwf
     (PoolState.Extends.refl st)).1 rfl (fun r hr _ => ?_) (fun _ hfin r hr => ?_)
-    (by framecalc using hctxF)⟩
+    (fperm% hctxF)
   · cases vres with
     | indet => trivial
     | ball br =>
@@ -980,27 +989,27 @@ private theorem atanh_small_indet_exit {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Expr.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16#64)) fun a16 =>
         Expr.store (t := i64) (Arg.var (BitVec.ofNat 64 scrCap)) (Arg.var a16.1)
           (.ret (Arg.imm 1#64, ())))) m := by
-  have hmC := arbCtxPtrs_pack hcap2 hpos2 hfit2 (by framecalc using hm :
+  have hmC := arbCtxPtrs_pack hcap2 hpos2 hfit2 (fperm% hm :
     (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 328#64) ⋆
       cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 328)) ⋆
       BiPool.At poolPtr st ⋆ region (scrPtr + 328#64) (scrCap - 328) ⋆ _) m)
-  have hmS := (arbUnaryPre_extract (by framecalc using hmC : (ArbUnaryPre st res x _ ⋆ _) m)).2
+  have hmS := (arbUnaryPre_extract (fperm% hmC)).2
   refine wp_call_spec hIndet ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, _, hwf, by framecalc using hmS, fun m4 hm4 => by
+  refine ⟨st, _, hwf, fperm% hmS, fun m4 hm4 => by
     dsimp only
     obtain ⟨hok1, hok2, hctxF⟩ := arb_ctx_restore_two (sz1 := 128) (sz2 := 200)
-      hcap58 hscrPos hscrFit h328Le (by framecalc using hm4 :
+      hcap58 hscrPos hscrFit h328Le (fperm% hm4 :
         (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆
           region scrPtr 128 ⋆ region (scrPtr + 128#64) 200 ⋆ _) m4)
-    wp_unfold; exact ⟨hok1, hok2, (hQ 1#64 st .indet _ (Or.inr rfl) hwf
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 1#64 st .indet _ (Or.inr rfl) hwf
       (PoolState.Extends.refl st)).1 rfl (fun _ _ _ => trivial) (fun _ h => by cases h)
-      (by framecalc using hctxF)⟩⟩
+      (fperm% hctxF)⟩
 
 public section
 
 /-! ## 1. `arb_atanh_small_wp` (`38`) -/
 
-set_option maxHeartbeats 400000 in
 theorem arb_atanh_small_wp (Γ : Env)
     (hFin : Γ.Has "arb_is_finite" arbIsFiniteFullSpec)
     (hIndet : Γ.Has "arb_indeterminate" arbIndeterminateSpec)
@@ -1020,133 +1029,127 @@ theorem arb_atanh_small_wp (Γ : Env)
   have hprec : prec.toNat ≤ 2 ^ 28 := hprec _ rfl
   dsimp only [Func.wp, arb_atanh_small, arb_atanh_small_body]
   obtain ⟨hrx, hmSlot0⟩ :=
-    arbUnaryPre_extract (by framecalc using hm : (ArbUnaryPre st res x vx ⋆ _) m)
+    arbUnaryPre_extract (fperm% hm)
   refine wp_call_spec hFin ?_; dsimp only [vals, Arg.val]; refine ⟨st, vx, hwf, hrx, ?_⟩; dsimp only
   fbranch hnf hf
   · refine wp_call_spec hIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, ArbCtxPtrs ctx poolPtr st scrPtr scrCap ⋆ ArbUnaryRest st res x vx ⋆ R,
-      hwf, by framecalc using hmSlot0, fun m1 hm1 => by
-        dsimp only; wp_unfold
+      hwf, fperm% hmSlot0, fun m1 hm1 => by
+        fsteps_straight
         exact (hQ 1#64 st .indet m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1
-          rfl (fun _ _ _ => trivial) (fun _ h => by cases h) (by framecalc using hm1)⟩
+          rfl (fun _ _ _ => trivial) (fun _ h => by cases h) (fperm% hm1)⟩
   obtain ⟨bx, rfl⟩ : ∃ bx, vx = .ball bx := by
     cases vx with | ball b => exact ⟨b, rfl⟩ | indet => simp [ArbVal.isFinite] at hf
   obtain ⟨hcap58, hscrPos, hscrFit, hmU⟩ :=
-    arbCtxPtrs_unpack (by framecalc using hm : (ArbCtxPtrs ctx poolPtr st scrPtr scrCap ⋆ _) m)
-  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]; rw [wp_load]
-  dsimp only [Ty.hasFloat, ite_false, Arg.val]
-  refine ⟨scrPtr, loadVal_cell64 (by framecalc using hmU), ?_⟩
-  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]; rw [wp_load]
-  dsimp only [Ty.hasFloat, ite_false, Arg.val]
-  refine ⟨BitVec.ofNat 64 scrCap, loadVal_cell64 (by framecalc using hmU), ?_⟩
+    arbCtxPtrs_unpack (fperm% hm)
+  refine wp_ctx_loads (fperm% hmU) ?_
   rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
   refine wp_arb_alloc_two_or_fail hAlloc (sz1 := 128) (sz2 := 200) (n2 := 5#64) ?_ (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by framecalc using hm) ?_ ?_
+    (fperm% hm) ?_ ?_
   · decide
   · intro mF hmF
-    have hmS := (arbUnaryPre_extract (by framecalc using hmF : (ArbUnaryPre st res x _ ⋆ _) mF)).2
-    wp_unfold; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hmS)
+    have hmS := (arbUnaryPre_extract (fperm% hmF)).2
+    fsteps_straight; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hmS)
   intro m2 _ _ _ h328Le _ _ hm2; let mw := scrPtr; let w := scrPtr + 128#64
   have hm2M := arbTrans_region_to_magSlots_sep 8 (by decide)
-    (by framecalc using hm2 : (region mw 128 ⋆ _) m2)
+    (fperm% hm2 : (region mw 128 ⋆ _) m2)
   have hm2A := arbTrans_region_to_arbSlots_sep 5 (by decide)
-    (by framecalc using hm2M : (region w 200 ⋆ _) m2)
+    (fperm% hm2M : (region w 200 ⋆ _) m2)
   simp only [arbTrans_magSlots, arbTrans_arbSlots, BitVec.add_assoc, BitVec.reduceAdd] at hm2A
-  obtain ⟨hcap2, hpos2, hfit2, hm2U⟩ := arbCtxPtrs_unpack
-    (by framecalc using hm2A : (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆ _) m2)
+  obtain ⟨hcap2, hpos2, hfit2, hm2U⟩ := arbCtxPtrs_unpack (fperm% hm2A)
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, hrfx2, _⟩, _⟩ :=
-    arbUnaryPre_extract (by framecalc using hm2U : (ArbUnaryPre st res x _ ⋆ _) m2)
-  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
-  rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
-  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
-  rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
-  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-  rw [wp_load]; dsimp only [Ty.hasFloat, ite_false, Arg.val]
-  rw [show BitVec.signExtend 64 (2 : BitVec 32) * (40 : BitVec 64) = 80#64 by decide,
-    show BitVec.signExtend 64 (4 : BitVec 32) * (40 : BitVec 64) = 160#64 by decide]
-  refine ⟨poolPtr, loadVal_cell64 (by framecalc using hm2U), ?_⟩
+    arbUnaryPre_extract (fperm% hm2U)
+  fsteps_straight; rw [show (2#64 : BitVec 64) * 40 = 80#64 from rfl,
+    show (4#64 : BitVec 64) * 40 = 160#64 from rfl, wp_load]; dsimp only [Arg.val]
+  refine ⟨poolPtr, loadVal_cell64 (fperm% hm2U), ?_⟩
   refine wp_call_spec hGetMag ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, .finite bx.mid, _, hwf, hrfx2, by framecalc using hm2U, fun vam m3 ham _ hm3 => ?_⟩
+  refine ⟨st, .finite bx.mid, _, hwf, hrfx2, fperm% hm2U, fun vam m3 ham _ hm3 => ?_⟩
   dsimp only
   obtain ⟨amM, amE, hwfAm, hvalAm, hldAm0, hldAm1⟩ := MagReads.load_pair
-    (MagReads.of_magAt (by framecalc using hm3 : (MagAt mw vam ⋆ _) m3))
+    (MagReads.of_magAt (fperm% hm3 : (MagAt mw vam ⋆ _) m3))
   refine wp_join0_same (amM = 0#64 ∨ amE.toInt < 0 ∨ (amE.toInt = 0 ∧ amM.toNat ≤ magLimbMin))
     ?_ ?_; rotate_left
-  · intro _ hJok; wp_unfold; refine ⟨amM, hldAm0, ?_⟩
-    fbranch hmNz hm0; rotate_left; · exact hJok (Or.inl hm0)
+  · intro _ hJok; fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨amM, hldAm0, ?_⟩
+    fbranch hmNz hm0; rotate_left; · fsteps_straight; exact hJok (Or.inl hm0)
     refine wp_join0_same True ?_ ?_
     · intro _ _; dsimp only [Blocks.get_here]
-      have hm3s := toMagSlotL (by framecalc using hm3 : (MagAt mw _ ⋆ _) m3)
-      have hm3R := atanhSmallSlots_to_region mw w m3 (by framecalc using hm3s)
+      have hm3s := toMagSlotL (fperm% hm3 : (MagAt mw _ ⋆ _) m3)
+      have hm3R := atanhSmallSlots_to_region mw w m3 (fperm% hm3s)
       exact atanh_small_indet_exit hIndet hcap58 hscrPos hscrFit h328Le hcap2 hpos2 hfit2 hwf
-        (by framecalc using hm3R) hQ
+        (fperm% hm3R) hQ
     intro _ hJbig1
     have h0sext : (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 := by decide
-    wp_unfold; refine ⟨amE, hldAm1, ?_⟩; fbranch hePos heLe0; · exact hJbig1 trivial
-    refine ⟨amE, hldAm1, ?_⟩; fbranch heEq0 heNe0; rotate_left
+    fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨amE, hldAm1, ?_⟩
+    fbranch hePos heLe0; · fsteps_straight; exact hJbig1 trivial
+    fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨amE, hldAm1, ?_⟩
+    fbranch heEq0 heNe0; rotate_left
     · have hne0 : amE.toInt ≠ 0 := fun h => heNe0 (BitVec.eq_of_toInt_eq (h.trans h0sext.symm))
-      exact hJok (Or.inr (Or.inl (by omega)))
-    refine ⟨amM, hldAm0, ?_⟩; fbranch hmGt hmLe; · exact hJbig1 trivial
-    · exact hJok (Or.inr (Or.inr ⟨by rw [heEq0]; exact h0sext, hmLe⟩))
+      fsteps_straight; exact hJok (Or.inr (Or.inl (by omega)))
+    fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨amM, hldAm0, ?_⟩
+    fbranch hmGt hmLe; · fsteps_straight; exact hJbig1 trivial
+    · fsteps_straight; exact hJok (Or.inr (Or.inr ⟨by rw [heEq0]; exact h0sext, hmLe⟩))
   intro _ hAmHalf; dsimp only [Blocks.get_here]
   obtain ⟨qam, hqamVal, hqamLe⟩ := magWord_le_half_of_check hwfAm hAmHalf
   have hvamEq : vam = some qam := hvalAm.symm.trans hqamVal; subst hvamEq
   have hmidHalf : bx.mid.abs ≤ 1 / 2 := Rat.le_trans ham hqamLe
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, _, hrmx3⟩, _⟩ :=
-    arbUnaryPre_extract (by framecalc using hm3 : (ArbUnaryPre st res x _ ⋆ _) m3)
-  wp_unfold; rw [show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 by decide]
-  refine wp_mag_add_reads hMagAdd (MagReads.of_magAt (by framecalc using hm3)) hrmx3
-    (by framecalc using hm3) fun vbhi m4 hbhi hm4 => ?_
-  have hbhiNn := magWord_val_nonneg_opt (by framecalc using hm4 : (MagAt (mw + 16#64) vbhi ⋆ _) m4)
-  wp_unfold; rw [show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 by decide,
-    show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 by decide]
-  refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by framecalc using hm4))
-    (MagReads.of_magAt (by framecalc using hm4)) (by framecalc using hm4) fun vb2 m5 hb2 hm5 => ?_
+    arbUnaryPre_extract (fperm% hm3)
+  fsteps_straight; rw [show (1#64 : BitVec 64) * 16 = 16#64 from rfl]
+  refine wp_mag_add_reads hMagAdd (MagReads.of_magAt (by fperm hm3)) hrmx3
+    (by fperm hm3) fun vbhi m4 hbhi hm4 => ?_
+  have hbhiNn := magWord_val_nonneg_opt (fperm% hm4 : (MagAt (mw + 16#64) vbhi ⋆ _) m4)
+  fsteps_straight; rw [show (2#64 : BitVec 64) * 16 = 32#64 from rfl,
+    show (1#64 : BitVec 64) * 16 = 16#64 from rfl]
+  refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by fperm hm4))
+    (MagReads.of_magAt (by fperm hm4)) (by fperm hm4) fun vb2 m5 hb2 hm5 => ?_
   obtain ⟨b1m, b1e, _, _, hldb10, hldb11⟩ := MagReads.load_pair
-    (MagReads.of_magAt (by framecalc using hm5 : (MagAt (mw + 16#64) vbhi ⋆ _) m5))
+    (MagReads.of_magAt (fperm% hm5 : (MagAt (mw + 16#64) vbhi ⋆ _) m5))
   obtain ⟨b2m, b2e, _, _, hldb20, hldb21⟩ := MagReads.load_pair
-    (MagReads.of_magAt (by framecalc using hm5 : (MagAt (mw + 32#64) vb2 ⋆ _) m5))
+    (MagReads.of_magAt (fperm% hm5 : (MagAt (mw + 32#64) vb2 ⋆ _) m5))
   refine wp_join0_same True ?_ ?_
   · intro _ _; dsimp only [Blocks.get_here]
-    have h := toMagSlotL (by framecalc using hm5 : (MagAt mw _ ⋆ _) m5)
-    have h := toMagSlotL (by framecalc using h : (MagAt (mw + 16#64) _ ⋆ _) m5)
-    have h := toMagSlotL (by framecalc using h : (MagAt (mw + 32#64) _ ⋆ _) m5)
-    have hm5R := atanhSmallSlots_to_region mw w m5 (by framecalc using h)
+    fsep_apply [toMagSlotL (p := mw), toMagSlotL (p := (mw + 16#64)),
+      toMagSlotL (p := (mw + 32#64))] at hm5
+    have h := hm5
+    have hm5R := atanhSmallSlots_to_region mw w m5 (fperm% h)
     exact atanh_small_indet_exit hIndet hcap58 hscrPos hscrFit h328Le hcap2 hpos2 hfit2 hwf
-      (by framecalc using hm5R) hQ
+      (fperm% hm5R) hQ
   intro _ hJbig2
   refine wp_join0_same True ?_ ?_; rotate_left
-  · intro _ hJchk2; wp_unfold
-    rw [show BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 by decide]
-    refine ⟨b1m, hldb10, ?_⟩; fbranch hb1Nz hb1Z; rotate_left; · exact hJchk2 trivial
-    refine ⟨b1e, hldb11, ?_⟩; fbranch hb1Hi hb1Lo; · exact hJbig2 trivial
-    exact hJchk2 trivial
+  · intro _ hJchk2; fsteps_straight; rw [show (1#64 : BitVec 64) * 16 = 16#64 from rfl, wp_load]
+    dsimp only [Arg.val]; refine ⟨b1m, hldb10, ?_⟩
+    fbranch hb1Nz hb1Z; rotate_left; · fsteps_straight; exact hJchk2 trivial
+    fsteps_straight; rw [show (1#64 : BitVec 64) * 16 = 16#64 from rfl, wp_load]
+    dsimp only [Arg.val]; refine ⟨b1e, hldb11, ?_⟩
+    fbranch hb1Hi hb1Lo; · fsteps_straight; exact hJbig2 trivial
+    fsteps_straight; exact hJchk2 trivial
   intro _ _; dsimp only [Blocks.get_here]
   refine wp_join0_same True ?_ ?_; rotate_left
-  · intro _ hJok2; wp_unfold
-    rw [show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 by decide]
-    refine ⟨b2m, hldb20, ?_⟩; fbranch hb2Nz hb2Z; rotate_left; · exact hJok2 trivial
-    refine ⟨b2e, hldb21, ?_⟩; fbranch hb2Hi hb2Lo; · exact hJbig2 trivial
-    exact hJok2 trivial
+  · intro _ hJok2; fsteps_straight; rw [show (2#64 : BitVec 64) * 16 = 32#64 from rfl, wp_load]
+    dsimp only [Arg.val]; refine ⟨b2m, hldb20, ?_⟩
+    fbranch hb2Nz hb2Z; rotate_left; · fsteps_straight; exact hJok2 trivial
+    fsteps_straight; rw [show (2#64 : BitVec 64) * 16 = 32#64 from rfl, wp_load]
+    dsimp only [Arg.val]; refine ⟨b2e, hldb21, ?_⟩
+    fbranch hb2Hi hb2Lo; · fsteps_straight; exact hJbig2 trivial
+    fsteps_straight; exact hJok2 trivial
   intro _ _; dsimp only [Blocks.get_here]
   obtain ⟨b2m', b2e', hwfB2', hvalB2', hldb20', hldb21'⟩ := MagReads.load_pair
-    (MagReads.of_magAt (by framecalc using hm5 : (MagAt (mw + 32#64) vb2 ⋆ _) m5))
-  wp_unfold; rw [show BitVec.signExtend 64 (6 : BitVec 32) * (16 : BitVec 64) = 96#64 by decide,
-    show BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 by decide]
+    (MagReads.of_magAt (fperm% hm5 : (MagAt (mw + 32#64) vb2 ⋆ _) m5))
+  fsteps_straight; rw [show (6#64 : BitVec 64) * 16 = 96#64 from rfl,
+    show (2#64 : BitVec 64) * 16 = 32#64 from rfl]
   refine wp_call_spec hMagGeom ?_; dsimp only [vals, Arg.val]
-  refine ⟨b2m', b2e', _, hldb20', hldb21', hwfB2', by framecalc using hm5,
+  refine ⟨b2m', b2e', _, hldb20', hldb21', hwfB2', fperm% hm5,
     fun vgs0 m6 hgs0 hm6 => ?_⟩
   dsimp only; rw [hvalB2'] at hgs0
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, _, hrmx6⟩, _⟩ :=
-    arbUnaryPre_extract (by framecalc using hm6 : (ArbUnaryPre st res x _ ⋆ _) m6)
-  wp_unfold; rw [show BitVec.signExtend 64 (3 : BitVec 32) * (16 : BitVec 64) = 48#64 by decide,
-    show BitVec.signExtend 64 (6 : BitVec 32) * (16 : BitVec 64) = 96#64 by decide]
-  refine wp_mag_mul_reads hMagMul hrmx6 (MagReads.of_magAt (by framecalc using hm6))
-    (by framecalc using hm6) fun vrprop m7 hrprop hm7 => ?_
-  have hrpNn := magWord_val_nonneg_opt (by framecalc using hm7 : (MagAt (mw + 48#64) vrprop ⋆ _) m7)
+    arbUnaryPre_extract (fperm% hm6)
+  fsteps_straight; rw [show (3#64 : BitVec 64) * 16 = 48#64 from rfl,
+    show (6#64 : BitVec 64) * 16 = 96#64 from rfl]
+  refine wp_mag_mul_reads hMagMul hrmx6 (MagReads.of_magAt (by fperm hm6))
+    (by fperm hm6) fun vrprop m7 hrprop hm7 => ?_
+  have hrpNn := magWord_val_nonneg_opt (fperm% hm7 : (MagAt (mw + 48#64) vrprop ⋆ _) m7)
   have hDomLip : ∀ qr, vrprop = some qr →
       (∀ r : CReal, CReal.inBall r bx → -(1 : CReal) < r ∧ r < 1) ∧
       (∀ r : CReal, CReal.inBall r bx →
@@ -1154,69 +1157,69 @@ theorem arb_atanh_small_wp (Γ : Env)
         cAtanh r - cAtanh (CReal.ofRat bx.mid) ≤ CReal.ofRat qr) :=
     fun qr h => atanh_small_dom_and_lip hmidHalf ham hbhi hb2 hgs0 hrprop hbhiNn h (hrpNn qr h)
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, hrfx7, _⟩, _⟩ :=
-    arbUnaryPre_extract (by framecalc using hm7 : (ArbUnaryPre st res x _ ⋆ _) m7)
+    arbUnaryPre_extract (fperm% hm7)
   refine wp_call_spec hArfZeroCheck ?_; dsimp only [vals, Arg.val]
   refine ⟨st, .finite bx.mid, hwf, hrfx7, ?_⟩; dsimp only; fbranch hmid0 hmidNz
   · have hbm0 : bx.mid = 0 := by
       by_cases h : bx.mid = 0; · exact h
       · simp only [ArfVal.finite.injEq, h, ↓reduceIte] at hmid0; exact absurd rfl hmid0
-    have hm7C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (by framecalc using hm7 :
+    have hm7C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (fperm% hm7 :
       (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 328#64) ⋆
         cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 328)) ⋆
         BiPool.At poolPtr st ⋆ region (scrPtr + 328#64) (scrCap - 328) ⋆ _) m7)
     exact atanh_zero_mid_wp (w := w) hArfZero hMagSet rfl hcap58 hscrPos hscrFit h328Le
-      hwf hbm0 hDomLip (by framecalc using hm7C) (fun _ h => by
-        wp_unfold; rw [show BitVec.signExtend 64 (3 : BitVec 32) * 16 = 48#64 by decide]
+      hwf hbm0 hDomLip (fperm% hm7C) (fun _ h => by
+        fsteps_straight; rw [show (3#64 : BitVec 64) * 16 = 48#64 from rfl]
         exact h) hQ
   -- Non-zero midpoint: Taylor loop with geometric tail bound
-  have hm7C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (by framecalc using hm7 :
+  have hm7C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (fperm% hm7 :
     (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 328#64) ⋆
       cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 328)) ⋆
       BiPool.At poolPtr st ⋆ region (scrPtr + 328#64) (scrCap - 328) ⋆ _) m7)
-  have h := toMagSlotL (by framecalc using hm7C : (MagAt (mw + 16#64) _ ⋆ _) m7)
-  have h := toMagSlotL (by framecalc using h : (MagAt (mw + 32#64) _ ⋆ _) m7)
-  have hm7d := toMagSlotL (by framecalc using h : (MagAt (mw + 96#64) _ ⋆ _) m7)
-  wp_unfold; refine wp_arb_copy_mid_to_fresh hArfSet hMagZero hwf
-    (by framecalc using hm7d) fun m8 hm8 => ?_
+  fsep_apply [toMagSlotL (p := (mw + 16#64)), toMagSlotL (p := (mw + 32#64)),
+    toMagSlotL (p := (mw + 96#64))] at hm7C
+  have hm7d := hm7C
+  fsteps_straight; refine wp_arb_copy_mid_to_fresh hArfSet hMagZero hwf
+    (by fperm hm7d) fun m8 hm8 => ?_
   have hw10 : w + 40#64 ≠ w := arbSlot_ne_arbAt_l
-    (by framecalc using hm8 : (ArbSlot (w + 40#64) ⋆ ArbAt st w _ ⋆ _) m8)
-  have hm8Mul := arbTrans_arbBinPre_self_disj_sep hw10 (by framecalc using hm8 :
+    (fperm% hm8 : (ArbSlot (w + 40#64) ⋆ ArbAt st w _ ⋆ _) m8)
+  have hm8Mul := arbTrans_arbBinPre_self_disj_sep hw10 (fperm% hm8 :
     (ArbSlot (w + 40#64) ⋆ ArbAt st w (.ball (RatBall.point bx.mid)) ⋆ _) m8)
-  wp_unfold; rw [show BitVec.signExtend 64 (1 : BitVec 32) * (40 : BitVec 64) = 40#64 by decide]
+  fsteps_straight; rw [show (1#64 : BitVec 64) * 40 = 40#64 from rfl]
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, st, scrCap - 328, .ball (RatBall.point bx.mid),
-    .ball (RatBall.point bx.mid), _, hwf, by framecalc using hm8Mul,
+    .ball (RatBall.point bx.mid), _, hwf, fperm% hm8Mul,
     fun ok0 st0 vx2 m9 _ hwf0 hExt0 => ?_⟩
   constructor
   · intro h1 hmul _ hm9; subst h1; dsimp only
     have h := arbTrans_arbBinRest_self_disj_sep hw10
-      (by framecalc using hm9 : (ArbBinRest st0 (w + 40#64) w w _ _ ⋆ _) m9)
-    have hm9r := monoRestL hExt0 (by framecalc using h : (ArbUnaryRest st res x _ ⋆ _) m9)
+      (fperm% hm9 : (ArbBinRest st0 (w + 40#64) w w _ _ ⋆ _) m9)
+    have hm9r := monoRestL hExt0 (fperm% h : (ArbUnaryRest st res x _ ⋆ _) m9)
     have hvx2 : vx2.contains (CReal.ofRat (bx.mid * bx.mid)) := by
       have h := hmul _ _ (CReal.inBall_point bx.mid) (CReal.inBall_point bx.mid) trivial
       dsimp only at h; rwa [← CReal.ofRat_mul] at h
-    wp_unfold; rw [show BitVec.signExtend 64 (4 : BitVec 32) * (16 : BitVec 64) = 64#64 by decide]
-    refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by framecalc using hm9r))
-      (MagReads.of_magAt (by framecalc using hm9r)) (by framecalc using hm9r)
+    fsteps_straight; rw [show (4#64 : BitVec 64) * 16 = 64#64 from rfl]
+    refine wp_mag_mul_reads hMagMul (MagReads.of_magAt (by fperm hm9r))
+      (MagReads.of_magAt (by fperm hm9r)) (by fperm hm9r)
       fun vm2 m10 hm2 hm10 => ?_
     have hw40 : w + 160#64 ≠ w := arbSlot_ne_arbAt_l
-      (by framecalc using hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
+      (fperm% hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
     have hm10S4 := arbUnaryPre_of_disj hw40
-      (by framecalc using hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
+      (fperm% hm10 : (ArbSlot (w + 160#64) ⋆ ArbAt st0 w _ ⋆ _) m10)
     refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-    refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, by framecalc using hm10S4,
+    refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, fperm% hm10S4,
       fun m11 hm11 => ?_⟩; dsimp only
     have hm11u := restDisjL hw40
-      (by framecalc using hm11 : (ArbUnaryRest st0 (w + 160#64) w _ ⋆ _) m11)
+      (fperm% hm11 : (ArbUnaryRest st0 (w + 160#64) w _ ⋆ _) m11)
     have hw20 : w + 80#64 ≠ w := arbSlot_ne_arbAt_l
-      (by framecalc using hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
+      (fperm% hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
     have hm11S2 := arbUnaryPre_of_disj hw20
-      (by framecalc using hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
+      (fperm% hm11u : (ArbSlot (w + 80#64) ⋆ ArbAt st0 w _ ⋆ _) m11)
     refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-    refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, by framecalc using hm11S2,
+    refine ⟨st0, .ball (RatBall.point bx.mid), _, hwf0, fperm% hm11S2,
       fun m12 hm12 => ?_⟩; dsimp only
     have hm12u := restDisjL hw20
-      (by framecalc using hm12 : (ArbUnaryRest st0 (w + 80#64) w _ ⋆ _) m12)
+      (fperm% hm12 : (ArbUnaryRest st0 (w + 80#64) w _ ⋆ _) m12)
     let maxK : BitVec 64 := 2#64 * prec + 32#64
     have hmaxKN : maxK.toNat = 2 * prec.toNat + 32 := by
       dsimp only [maxK]; rw [BitVec.toNat_add, BitVec.toNat_mul,
@@ -1236,39 +1239,51 @@ theorem arb_atanh_small_wp (Γ : Env)
         dsimp only [Blocks.get_here]; fbranch hokNz hok0; rotate_left
         · change ok = 0#64 at hok0; subst hok0
           simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hml
-          wp_unfold; exact hJbrk 0#64 k ml ⟨stL, .indet, hwfL, hExtL, Or.inl rfl,
+          fsteps_straight; exact hJbrk 0#64 k ml ⟨stL, .indet, hwfL, hExtL, Or.inl rfl,
             fun h => absurd h (by decide),
             by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; exact hml⟩
         have hok1 : ok = 1#64 := hok01.resolve_left hokNz; subst hok1; simp only [↓reduceIte] at hml
         obtain ⟨_, hpwrIn, hsumIn⟩ := hinvL rfl
-        have hs1_40 : BitVec.signExtend 64 (1 : BitVec 32) * (40 : BitVec 64) = 40#64 := by decide
-        have hs3_40 : BitVec.signExtend 64 (3 : BitVec 32) * (40 : BitVec 64) = 120#64 := by decide
-        have hs4_16 : BitVec.signExtend 64 (4 : BitVec 32) * (16 : BitVec 64) = 64#64 := by decide
-        have hs5_16 : BitVec.signExtend 64 (5 : BitVec 32) * (16 : BitVec 64) = 80#64 := by decide
-        have hs6_16 : BitVec.signExtend 64 (6 : BitVec 32) * (16 : BitVec 64) = 96#64 := by decide
-        have hs7_16 : BitVec.signExtend 64 (7 : BitVec 32) * (16 : BitVec 64) = 112#64 := by decide
+        have hs1_40 : (1#64 : BitVec 64) * 40 = 40#64 := rfl
+        have hs3_40 : (3#64 : BitVec 64) * 40 = 120#64 := rfl
+        have hs4_16 : (4#64 : BitVec 64) * 16 = 64#64 := rfl
+        have hs5_16 : (5#64 : BitVec 64) * 16 = 80#64 := rfl
+        have hs6_16 : (6#64 : BitVec 64) * 16 = 96#64 := rfl
+        have hs7_16 : (7#64 : BitVec 64) * 16 = 112#64 := rfl
         refine atanh_small_loop_iter (w := w) (wp_ := prec + 20#64) (k := k)
-          (stopExp := BitVec.signExtend 64 (0 : BitVec 32) - (prec + 12#64))
+          (stopExp := 0#64 - (prec + 12#64))
           hMul hGetMag hMagAdd hMagGeom hMagMul hMagUiLo hMagDiv
           hmidHalf ham hm2 hprec hcap2 hpos2 hfit2 hmaxKN hwfL hExtL hk1 hkLe hvx2 hpwrIn hsumIn
           hml hJbrk
-          (fun _ h => by wp_unfold; rw [hs1_40]; exact h) (fun _ h => h)
-          (fun _ _ h => by wp_unfold; rw [hs5_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs5_16]; exact h) (fun _ h => by wp_unfold; exact h)
-          (fun _ _ h => by wp_unfold; rw [hs5_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs6_16, hs4_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs6_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs7_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs6_16, hs7_16]; exact h)
-          (fun _ h => by wp_unfold; rw [hs6_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs1_40]; exact h) (fun _ h => h)
+          (fun _ _ h => by fsteps_straight; rw [hs5_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs5_16]; exact h)
+          (fun _ h => by fsteps_straight; exact h)
+          (fun _ _ h => by
+            obtain ⟨v, hv, h0, hnz⟩ := h
+            fsteps_straight; rw [hs5_16, wp_load]; refine ⟨v, hv, ?_⟩
+            fsteps_straight; rw [wp_jnz]
+            refine ⟨fun h1 => by fsteps_straight; exact h0 (by simpa [evalBool_eq_beq] using h1),
+              fun h1 => ?_⟩
+            obtain ⟨v', hv', hle, hgt⟩ := hnz (by simpa [evalBool_eq_beq] using h1)
+            fsteps_straight; rw [hs5_16, wp_load]; refine ⟨v', hv', ?_⟩
+            fsteps_straight; rw [wp_jnz]
+            refine ⟨fun h2 => by fsteps_straight; exact hle h2, fun h2 => ?_⟩
+            fsteps_straight; rw [wp_jnz]
+            exact ⟨fun h3 => by fsteps_straight; exact (hgt h2).1 h3, (hgt h2).2⟩)
+          (fun _ h => by fsteps_straight; rw [hs6_16, hs4_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs6_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs7_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs6_16, hs7_16]; exact h)
+          (fun _ h => by fsteps_straight; rw [hs6_16]; exact h)
           (fun st1 vpwr1 vtb mL2 hkLt hdI hwf1 hExt1 hpwr1In hmL2C =>
             atanh_small_cont_step (w := w) (prec_toNat := prec.toNat) hDivSi hAdd
               hk1 hkLt hmaxKN hprec hdI hwf1 hExtL hExt1 hvx2 hpwr1In hsumIn hmL2C hBack
               (fun _ h => h)
-              (fun _ _ h => by wp_unfold; rw [hs3_40]; exact h)
-              (fun _ _ h => by wp_unfold; rw [hs3_40]; exact h))
-      · intro L hL; wp_unfold
-        have hm12s := toArbSlotL (by framecalc using hm12u : (ArbAt st0 w _ ⋆ _) m12)
+              (fun _ _ h => by fsteps_straight; rw [hs3_40]; exact h)
+              (fun _ _ h => by fsteps_straight; rw [hs3_40]; exact h))
+      · intro L hL; fsteps_straight
+        have hm12s := toArbSlotL (fperm% hm12u : (ArbAt st0 w _ ⋆ _) m12)
         exact hL maxK.toNat (1#64, 1#64, ()) m12 ⟨st0, .ball (RatBall.point bx.mid),
           .ball (RatBall.point bx.mid), hwf0, PoolState.Extends.refl st0, Or.inr rfl,
           by decide, by dsimp only; rw [hmaxKN, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega,
@@ -1278,30 +1293,21 @@ theorem arb_atanh_small_wp (Γ : Env)
                exact CReal.inBall_point _,
             by dsimp only; rw [show (1#64 : BitVec 64).toNat = 1 from rfl, atanhPartialSum_one]
                exact CReal.inBall_point _⟩,
-          by simp only [↓reduceIte]; framecalc using hm12s⟩
+          by simp only [↓reduceIte]; fperm hm12s⟩
     intro _ okB _kB mB hBrk; dsimp only [Blocks.get_here]
     exact atanh_small_exit_wp (w := w) hMagAdd hSetRnd rfl hcap58 hscrPos hscrFit h328Le hExt0
       hDomLip hBrk (fun _ _ h => by
-        wp_unfold; rw [show BitVec.signExtend 64 (3 : BitVec 32) * 16 = 48#64 by decide]
+        fsteps_straight; rw [show (3#64 : BitVec 64) * 16 = 48#64 from rfl]
         exact h) hQ
   · intro h0 hm9; subst h0; dsimp only
     have h := arbTrans_arbBinRest_self_disj_sep hw10
-      (by framecalc using hm9 : (ArbBinRest st0 (w + 40#64) w w _ _ ⋆ _) m9)
-    have hm9r := monoRestL hExt0 (by framecalc using h : (ArbUnaryRest st res x _ ⋆ _) m9)
+      (fperm% hm9 : (ArbBinRest st0 (w + 40#64) w w _ _ ⋆ _) m9)
+    have hm9r := monoRestL hExt0 (fperm% h : (ArbUnaryRest st res x _ ⋆ _) m9)
     exact atanh_small_mul_fail_wp (w := w) hMagMul hSet rfl hcap58 hscrPos hscrFit h328Le
-      hwf0 hExt0 (by framecalc using hm9r)
-      (fun _ h => by
-        rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
-        rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
-        rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-        rw [show BitVec.signExtend 64 (4 : BitVec 32) * 16 = 64#64 by decide]; exact h)
+      hwf0 hExt0 (fperm% hm9r)
+      (fun _ h => by fsteps_straight; rw [show (4#64 : BitVec 64) * 16 = 64#64 from rfl]; exact h)
       (fun _ h => h) (fun _ h => h)
-      (fun _ h => by
-        rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-        rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
-        rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]
-        rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
-        rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]; exact h) hQ
+      (fun _ h => by fsteps_straight; exact h) hQ
 
 /-! ## 2. `arb_const_log2_wp` (`39`) -/
 
@@ -1335,30 +1341,30 @@ private theorem log2_machin_term_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     wp Γ Q X eDiv m := by
   refine heDiv m ?_
   have hmU0 := arbUnaryPre_of_eq
-    (by framecalc using hm : (ArbAt st scrPtr (.ball (RatBall.point 1)) ⋆ _) m)
+    (fperm% hm : (ArbAt st scrPtr (.ball (RatBall.point 1)) ⋆ _) m)
   refine wp_call_spec hDivSi ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 160#64, st, scrCap - 160, .ball (RatBall.point 1), _, hwf,
-    by framecalc using hmU0, fun ok0 st0 va m1 _ hwf0 hExt0 => ?_⟩
+    fperm% hmU0, fun ok0 st0 va m1 _ hwf0 hExt0 => ?_⟩
   constructor
-  · intro h1 hdiv hm1; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-    have h := restEqL (by framecalc using hm1 : (ArbUnaryRest st0 scrPtr scrPtr _ ⋆ _) m1)
+  · intro h1 hdiv hm1; subst h1; dsimp only; fguard
+    have h := restEqL (fperm% hm1 : (ArbUnaryRest st0 scrPtr scrPtr _ ⋆ _) m1)
     have hm1m := sep_mono (P' := Rest st0) (fun _ => hRestMono hExt0)
-      (by framecalc using h : (Rest st ⋆ _) m1)
+      (fperm% h : (Rest st ⋆ _) m1)
     have hne : dst ≠ scrPtr := arbSlot_ne_arbAt_l
-      (by framecalc using hm1m : (ArbSlot dst ⋆ ArbAt st0 scrPtr va ⋆ _) m1)
+      (fperm% hm1m : (ArbSlot dst ⋆ ArbAt st0 scrPtr va ⋆ _) m1)
     have hmU1 := arbUnaryPre_of_disj hne
-      (by framecalc using hm1m : (ArbSlot dst ⋆ ArbAt st0 scrPtr va ⋆ _) m1)
+      (fperm% hm1m : (ArbSlot dst ⋆ ArbAt st0 scrPtr va ⋆ _) m1)
     refine heAtanh m1 ?_; refine wp_call_spec hAtanhSmall ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 160#64, st0, scrCap - 160, va, _, hwf0,
-      (fun _ h => by cases h; exact hwpLe), by framecalc using hmU1,
+      (fun _ h => by cases h; exact hwpLe), fperm% hmU1,
       fun ok1 st1 vt m2 _ hwf1 hExt1 => ?_⟩
     have hExt01 := PoolState.Extends.trans hExt0 hExt1
     constructor
-    · intro h1 hatanh _ hm2; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-      have h := restDisjL hne (by framecalc using hm2 : (ArbUnaryRest st1 dst scrPtr va ⋆ _) m2)
+    · intro h1 hatanh _ hm2; subst h1; dsimp only; fguard
+      have h := restDisjL hne (fperm% hm2 : (ArbUnaryRest st1 dst scrPtr va ⋆ _) m2)
       have h := sep_mono (P' := Rest st1) (fun _ => hRestMono hExt1)
-        (by framecalc using h : (Rest st0 ⋆ _) m2)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1 scrPtr va ⋆ _) m2)
+        (fperm% h : (Rest st0 ⋆ _) m2)
+      have h := toArbSlotL (fperm% h : (ArbAt st1 scrPtr va ⋆ _) m2)
       have h1d : va.contains (CReal.ofRat (1 / (d.toInt : Rat))) := by
         have h' := hdiv (CReal.ofRat 1) (CReal.inBall_point 1) (by omega)
         rwa [← CReal.ofRat_div] at h'
@@ -1377,24 +1383,24 @@ private theorem log2_machin_term_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         exact ⟨by rw [← CReal.ofRat_one, ← CReal.ofRat_neg]
                   exact (CReal.ofRat_lt_iff _ _).mpr (by grind),
           by rw [← CReal.ofRat_one]; exact (CReal.ofRat_lt_iff _ _).mpr hqLt1⟩
-      wp_unfold; exact hOk st1 vt m2 hwf1 hExt01 (hatanh _ h1d hdom) (by framecalc using h)
-    · intro h0 hm2; subst h0; dsimp only; fbranch h0' hne'; rotate_left; · exact absurd rfl hne'
-      have h := restDisjL hne (by framecalc using hm2 : (ArbUnaryRest st1 dst scrPtr va ⋆ _) m2)
+      fsteps_straight; exact hOk st1 vt m2 hwf1 hExt01 (hatanh _ h1d hdom) (fperm% h)
+    · intro h0 hm2; subst h0; dsimp only; fguard
+      have h := restDisjL hne (fperm% hm2 : (ArbUnaryRest st1 dst scrPtr va ⋆ _) m2)
       have h := sep_mono (P' := Rest st1) (fun _ => hRestMono hExt1)
-        (by framecalc using h : (Rest st0 ⋆ _) m2)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1 scrPtr va ⋆ _) m2)
-      wp_unfold; exact hFail st1 m2 hwf1 hExt01 (by framecalc using h)
-  · intro h0 hm1; subst h0; dsimp only; fbranch h0' hne'; rotate_left; · exact absurd rfl hne'
-    have h := restEqL (by framecalc using hm1 : (ArbUnaryRest st0 scrPtr scrPtr _ ⋆ _) m1)
+        (fperm% h : (Rest st0 ⋆ _) m2)
+      have h := toArbSlotL (fperm% h : (ArbAt st1 scrPtr va ⋆ _) m2)
+      fsteps_straight; exact hFail st1 m2 hwf1 hExt01 (fperm% h)
+  · intro h0 hm1; subst h0; dsimp only; fguard
+    have h := restEqL (fperm% hm1 : (ArbUnaryRest st0 scrPtr scrPtr _ ⋆ _) m1)
     have h := sep_mono (P' := Rest st0) (fun _ => hRestMono hExt0)
-      (by framecalc using h : (Rest st ⋆ _) m1)
-    wp_unfold; exact hFail st0 m1 hwf0 hExt0 (by framecalc using h)
+      (fperm% h : (Rest st ⋆ _) m1)
+    fsteps_straight; exact hFail st0 m1 hwf0 hExt0 (fperm% h)
 
 private theorem log2Slots_to_region (w : BitVec 64) {P : Mem 64 → Prop} (m' : Mem 64)
     (hm' : (ArbSlot w ⋆ ArbSlot (w + 40#64) ⋆ ArbSlot (w + 80#64) ⋆
       ArbSlot (w + 120#64) ⋆ P) m') : (region w 160 ⋆ P) m' :=
   arbTrans_arbSlots_to_region_sep 4 (by decide)
-    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; framecalc using hm' :
+    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; fperm hm' :
       (arbTrans_arbSlots w 4 ⋆ _) m')
 
 theorem arb_const_log2_wp (Γ : Env)
@@ -1408,29 +1414,28 @@ theorem arb_const_log2_wp (Γ : Env)
   rintro ⟨ctx, res, prec, ⟨⟩⟩ m Q X ⟨poolPtr, scrPtr, st, scrCap, R, hwf, hprec, hm, hQ⟩
   dsimp only [Func.wp, arb_const_log2, arb_const_log2_body]
   obtain ⟨hcap58, hscrPos, hscrFit, hmU⟩ :=
-    arbCtxPtrs_unpack (by framecalc using hm : (ArbCtxPtrs ctx poolPtr st scrPtr scrCap ⋆ _) m)
-  wp_unfold; refine ⟨scrPtr, loadVal_cell64 (by framecalc using hmU),
-    BitVec.ofNat 64 scrCap, loadVal_cell64 (by framecalc using hmU), ?_⟩
+    arbCtxPtrs_unpack (fperm% hm)
+  refine wp_ctx_loads (fperm% hmU) ?_
   refine arbTrans_ctx_alloc_one_wp hAlloc (sz := 160) (by decide) (by decide)
-    (by decide) (by decide) (by framecalc using hm)
+    (by decide) (by decide) (fperm% hm)
     (fun mF hmF => by
-      fbranch h0 hne; rotate_left; · exact absurd rfl hne
-      wp_unfold; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf (PoolState.Extends.refl st)).2
-        rfl (by framecalc using hmF))
+      fguard
+      fsteps_straight; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf (PoolState.Extends.refl st)).2
+        rfl (fperm% hmF))
     fun m1 _ _ _ h160Le hscrNz hm1 => ?_
-  fbranch h0 hne; · exact absurd h0 hscrNz
+  fguard
   let w := scrPtr
   have hm1A := arbTrans_region_to_arbSlots_sep 4 (by decide)
-    (by framecalc using hm1 : (region w 160 ⋆ _) m1)
+    (fperm% hm1 : (region w 160 ⋆ _) m1)
   simp only [arbTrans_arbSlots, BitVec.add_assoc] at hm1A
   have hwpLe : (prec + 24#64).toNat ≤ 2 ^ 28 := by
     rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
       Nat.mod_eq_of_lt (by omega)]; omega
-  have hs1 : BitVec.signExtend 64 (1 : BitVec 32) * (40 : BitVec 64) = 40#64 := by decide
-  have hs2 : BitVec.signExtend 64 (2 : BitVec 32) * (40 : BitVec 64) = 80#64 := by decide
-  have hs3 : BitVec.signExtend 64 (3 : BitVec 32) * (40 : BitVec 64) = 120#64 := by decide
-  wp_unfold; rw [hs1, hs2, hs3]; refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, _, hwf, by framecalc using hm1A, fun m2 hm2 => ?_⟩; dsimp only
+  have hs1 : (1#64 : BitVec 64) * 40 = 40#64 := rfl
+  have hs2 : (2#64 : BitVec 64) * 40 = 80#64 := rfl
+  have hs3 : (3#64 : BitVec 64) * 40 = 120#64 := rfl
+  fsteps_straight; rw [hs1, hs2, hs3]; refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
+  refine ⟨st, _, hwf, fperm% hm1A, fun m2 hm2 => ?_⟩; dsimp only
   refine wp_join_vars1 (fun ok1 mA => ∃ (st1 : PoolState) (vt1 : ArbVal),
       st1.Wf ∧ st.Extends st1 ∧ (ok1 = 0#64 ∨ ok1 = 1#64) ∧
       (ok1 = 1#64 → vt1.contains (CReal.ofRat 18 * cAtanh (CReal.ofRat (1 / 26)))) ∧
@@ -1446,63 +1451,61 @@ theorem arb_const_log2_wp (Γ : Env)
         _ := fun stF mF hwfF hExtF hmF =>
       hJ1 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl, fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := log2Slots_to_region w mF (by framecalc using hmF); framecalc using hc⟩
-    have hm2U := arbUnaryPre_of_eq (by framecalc using hm2 : (ArbAt st w _ ⋆ _) m2)
-    wp_unfold; refine wp_call_spec hDivSi ?_; dsimp only [vals, Arg.val]
+        have hc := log2Slots_to_region w mF (fperm% hmF); fperm hc⟩
+    have hm2U := arbUnaryPre_of_eq (fperm% hm2 : (ArbAt st w _ ⋆ _) m2)
+    fsteps_straight; refine wp_call_spec hDivSi ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 160#64, st, scrCap - 160, .ball (RatBall.point 1), _, hwf,
-      by framecalc using hm2U, fun ok0 st0 va m3 _ hwf0 hExt0 => ?_⟩
+      fperm% hm2U, fun ok0 st0 va m3 _ hwf0 hExt0 => ?_⟩
     constructor
-    · intro h1 hdiv hm3; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-      have hm3u := restEqL (by framecalc using hm3 : (ArbUnaryRest st0 w w _ ⋆ _) m3)
+    · intro h1 hdiv hm3; subst h1; dsimp only; fguard
+      have hm3u := restEqL (fperm% hm3 : (ArbUnaryRest st0 w w _ ⋆ _) m3)
       have hw10 : w + 40#64 ≠ w := arbSlot_ne_arbAt_l
-        (by framecalc using hm3u : (ArbSlot (w + 40#64) ⋆ ArbAt st0 w va ⋆ _) m3)
+        (fperm% hm3u : (ArbSlot (w + 40#64) ⋆ ArbAt st0 w va ⋆ _) m3)
       have hm3U := arbUnaryPre_of_disj hw10
-        (by framecalc using hm3u : (ArbSlot (w + 40#64) ⋆ ArbAt st0 w va ⋆ _) m3)
+        (fperm% hm3u : (ArbSlot (w + 40#64) ⋆ ArbAt st0 w va ⋆ _) m3)
       refine wp_call_spec hAtanhSmall ?_; dsimp only [vals, Arg.val]
       refine ⟨poolPtr, scrPtr + 160#64, st0, scrCap - 160, va, _, hwf0,
-        (fun _ h => by cases h; exact hwpLe), by framecalc using hm3U,
+        (fun _ h => by cases h; exact hwpLe), fperm% hm3U,
         fun ok1a st1a vt1a m4 _ hwf1a hExt1a => ?_⟩
       have hExt01a := PoolState.Extends.trans hExt0 hExt1a
       constructor
-      · intro h1 hat _ hm4; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-        have h := restDisjL hw10 (by framecalc using hm4 :
+      · intro h1 hat _ hm4; subst h1; dsimp only; fguard
+        have h := restDisjL hw10 (fperm% hm4 :
           (ArbUnaryRest st1a (w + 40#64) w va ⋆ _) m4)
-        have hm4s := toArbSlotL (by framecalc using h : (ArbAt st1a w _ ⋆ _) m4)
+        have hm4s := toArbSlotL (fperm% h : (ArbAt st1a w _ ⋆ _) m4)
         have hm4U := arbUnaryPre_of_eq
-          (by framecalc using hm4s : (ArbAt st1a (w + 40#64) vt1a ⋆ _) m4)
-        wp_unfold; refine wp_call_spec hMulSi ?_; dsimp only [vals, Arg.val]
+          (fperm% hm4s : (ArbAt st1a (w + 40#64) vt1a ⋆ _) m4)
+        fsteps_straight; refine wp_call_spec hMulSi ?_; dsimp only [vals, Arg.val]
         refine ⟨poolPtr, scrPtr + 160#64, st1a, scrCap - 160, vt1a, _, hwf1a,
-          by framecalc using hm4U, fun ok1 st1 vt1 m5 _ hwf1 hExt1 => ?_⟩
+          fperm% hm4U, fun ok1 st1 vt1 m5 _ hwf1 hExt1 => ?_⟩
         have hExt01 := PoolState.Extends.trans hExt01a hExt1
         constructor
-        · intro h1 hmul hm5; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-          have hm5u := restEqL (by framecalc using hm5 :
+        · intro h1 hmul hm5; subst h1; dsimp only; fguard
+          have hm5u := restEqL (fperm% hm5 :
             (ArbUnaryRest st1 (w + 40#64) (w + 40#64) vt1a ⋆ _) m5)
           have h126 : va.contains (CReal.ofRat (1 / 26)) := by
             have h := hdiv (CReal.ofRat 1) (CReal.inBall_point 1) (by decide)
-            rwa [← CReal.ofRat_div,
-              show (BitVec.signExtend 64 (26 : BitVec 32)).toInt = 26 by decide] at h
+            rwa [← CReal.ofRat_div, show (26#64 : BitVec 64).toInt = 26 from rfl] at h
           have hdom : -(1 : CReal) < CReal.ofRat (1 / 26) ∧ CReal.ofRat (1 / 26) < 1 :=
             ⟨by rw [← CReal.ofRat_one, ← CReal.ofRat_neg]
                 exact (CReal.ofRat_lt_iff _ _).mpr (by grind),
               by rw [← CReal.ofRat_one]; exact (CReal.ofRat_lt_iff _ _).mpr (by grind)⟩
           have h18 := hmul _ (hat _ h126 hdom)
-          rw [show (BitVec.signExtend 64 (18 : BitVec 32)).toInt = 18 by decide,
-            CReal.mul_comm] at h18
-          wp_unfold; exact hJ1 1#64 m5 ⟨st1, vt1, hwf1, hExt01, Or.inr rfl, fun _ => h18,
-            by simp only [↓reduceIte]; framecalc using hm5u⟩
-        · intro h0 hm5; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-          have h := restEqL (by framecalc using hm5 :
+          rw [show (18#64 : BitVec 64).toInt = 18 from rfl, CReal.mul_comm] at h18
+          fsteps_straight; exact hJ1 1#64 m5 ⟨st1, vt1, hwf1, hExt01, Or.inr rfl, fun _ => h18,
+            by simp only [↓reduceIte]; fperm hm5u⟩
+        · intro h0 hm5; subst h0; dsimp only; fguard
+          have h := restEqL (fperm% hm5 :
             (ArbUnaryRest st1 (w + 40#64) (w + 40#64) vt1a ⋆ _) m5)
-          wp_unfold; exact hFail1 st1 m5 hwf1 hExt01 (by framecalc using h)
-      · intro h0 hm4; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-        have h := restDisjL hw10 (by framecalc using hm4 :
+          fsteps_straight; exact hFail1 st1 m5 hwf1 hExt01 (fperm% h)
+      · intro h0 hm4; subst h0; dsimp only; fguard
+        have h := restDisjL hw10 (fperm% hm4 :
           (ArbUnaryRest st1a (w + 40#64) w va ⋆ _) m4)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st1a w _ ⋆ _) m4)
-        wp_unfold; exact hFail1 st1a m4 hwf1a hExt01a (by framecalc using h)
-    · intro h0 hm3; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-      have h := restEqL (by framecalc using hm3 : (ArbUnaryRest st0 w w _ ⋆ _) m3)
-      wp_unfold; exact hFail1 st0 m3 hwf0 hExt0 (by framecalc using h)
+        have h := toArbSlotL (fperm% h : (ArbAt st1a w _ ⋆ _) m4)
+        fsteps_straight; exact hFail1 st1a m4 hwf1a hExt01a (fperm% h)
+    · intro h0 hm3; subst h0; dsimp only; fguard
+      have h := restEqL (fperm% hm3 : (ArbUnaryRest st0 w w _ ⋆ _) m3)
+      fsteps_straight; exact hFail1 st0 m3 hwf0 hExt0 (fperm% h)
   -- Stage 2: `t2 = atanh(1/4801)`
   intro _ ok1 mA ⟨st1, vt1, hwf1, hExt1, hok101, hvt1In, hmA⟩; dsimp only [Blocks.get_here]
   refine wp_join_vars1 (fun ok2 mB => ∃ (st2 : PoolState) (vt2 : ArbVal),
@@ -1517,33 +1520,33 @@ theorem arb_const_log2_wp (Γ : Env)
   · intro J2 hJ2; fbranch hok1Nz hok10; rotate_left
     · change ok1 = 0#64 at hok10; subst hok10
       simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmA
-      wp_unfold; exact hJ2 0#64 mA ⟨st1, .indet, hwf1, PoolState.Extends.refl st1, Or.inl rfl,
+      fsteps_straight; exact hJ2 0#64 mA ⟨st1, .indet, hwf1, PoolState.Extends.refl st1, Or.inl rfl,
         fun h => absurd h (by decide),
         by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; exact hmA⟩
     have h1 := hok101.resolve_left hok1Nz; subst h1; simp only [↓reduceIte] at hmA
     refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
-    refine ⟨st1, _, hwf1, by framecalc using hmA, fun mB1 hmB1 => ?_⟩; dsimp only
+    refine ⟨st1, _, hwf1, fperm% hmA, fun mB1 hmB1 => ?_⟩; dsimp only
     refine wp_join_group (fun xs ml => J2 xs ml)
-      (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h) fun _ hJ2p => ?_
+      (fun _ _ _ h => by dsimp only [Blocks.get_here]; fsteps_straight; exact h) fun _ hJ2p => ?_
     have hd4801 : (BitVec.signExtend 64 (4801 : BitVec 32)).toInt = 4801 := by decide
     refine log2_machin_term_wp (dst := w + 80#64) (d := BitVec.signExtend 64 (4801 : BitVec 32))
       (wp_ := prec + 24#64)
       (Rest := fun st' => ArbAt st' (w + 40#64) vt1 ⋆ ArbSlot (w + 120#64) ⋆ ArbSlot res ⋆ R)
       hDivSi hAtanhSmall hwf1 (by omega) hwpLe
       (fun {stA stB m'} hExt h => by
-        have h1 := monoArbL hExt (by framecalc using h : (ArbAt stA (w + 40#64) vt1 ⋆ _) m')
-        framecalc using h1)
-      (by framecalc using hmB1) (fun _ h => by wp_unfold; exact h) (fun _ h => h)
+        have h1 := monoArbL hExt (fperm% h : (ArbAt stA (w + 40#64) vt1 ⋆ _) m')
+        fperm h1)
+      (fperm% hmB1) (fun _ h => by fsteps_straight; exact h) (fun _ h => h)
       (fun st2 vt2 mB3 hwf2 hExt12 hvt2 hmB3 =>
         hJ2p (1#64, ()) mB3 (hJ2 1#64 mB3 ⟨st2, vt2, hwf2, hExt12, Or.inr rfl,
           fun _ => ⟨hvt1In rfl, by rw [hd4801] at hvt2; exact hvt2⟩,
-          by simp only [↓reduceIte]; framecalc using hmB3⟩))
+          by simp only [↓reduceIte]; fperm hmB3⟩))
       (fun st2 mB3 hwf2 hExt12 hmB3 => by
-        have h := toArbSlotL (by framecalc using hmB3 : (ArbAt st2 (w + 40#64) vt1 ⋆ _) mB3)
+        have h := toArbSlotL (fperm% hmB3 : (ArbAt st2 (w + 40#64) vt1 ⋆ _) mB3)
         exact hJ2p (0#64, ()) mB3 (hJ2 0#64 mB3 ⟨st2, .indet, hwf2, hExt12, Or.inl rfl,
           fun h => absurd h (by decide), by
             simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-            have hc := log2Slots_to_region w mB3 (by framecalc using h); framecalc using hc⟩))
+            have hc := log2Slots_to_region w mB3 (fperm% h); fperm hc⟩))
   -- Stage 3: `t2 *= 2; t3 = atanh(1/8749)`
   intro _ ok2 mB ⟨st2, vt2, hwf2, hExt2, hok201, hvt12In, hmB⟩; dsimp only [Blocks.get_here]
   have hExt12 := PoolState.Extends.trans hExt1 hExt2
@@ -1560,46 +1563,46 @@ theorem arb_const_log2_wp (Γ : Env)
   · intro J3 hJ3; fbranch hok2Nz hok20; rotate_left
     · change ok2 = 0#64 at hok20; subst hok20
       simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmB
-      wp_unfold; exact hJ3 0#64 mB ⟨st2, .indet, .indet, hwf2, PoolState.Extends.refl st2,
+      fsteps_straight; exact hJ3 0#64 mB ⟨st2, .indet, .indet, hwf2, PoolState.Extends.refl st2,
         Or.inl rfl, fun h => absurd h (by decide),
         by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; exact hmB⟩
     have h2 := hok201.resolve_left hok2Nz; subst h2; simp only [↓reduceIte] at hmB
-    have hmU2 := arbUnaryPre_of_eq (by framecalc using hmB : (ArbAt st2 (w + 80#64) vt2 ⋆ _) mB)
-    wp_unfold; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
+    have hmU2 := arbUnaryPre_of_eq (fperm% hmB : (ArbAt st2 (w + 80#64) vt2 ⋆ _) mB)
+    fsteps_straight; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
     refine ⟨st2, vt2, _, hwf2, hmU2, fun vt2s mC1 hsc2 _ _ hmC1 => ?_⟩
-    dsimp only; have hmC1u := restEqL (by framecalc using hmC1 :
+    dsimp only; have hmC1u := restEqL (fperm% hmC1 :
       (ArbUnaryRest st2 (w + 80#64) (w + 80#64) vt2 ⋆ _) mC1)
     have hvt2sIn : vt2s.contains (CReal.ofRat 2 * cAtanh (CReal.ofRat (1 / 4801))) := by
       have h := hsc2 _ (hvt12In rfl).2
-      have hd : dyadicVal 1 (BitVec.signExtend 64 (1 : BitVec 32)).toInt = 2 := by
-        rw [show (BitVec.signExtend 64 (1 : BitVec 32)).toInt = 1 by decide]
+      have hd : dyadicVal 1 (1#64 : BitVec 64).toInt = 2 := by
+        rw [show (1#64 : BitVec 64).toInt = 1 from rfl]
         unfold dyadicVal; simp [Rat.pow_succ, Rat.pow_zero]
       rw [hd, CReal.mul_comm] at h; exact h
     refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
-    refine ⟨st2, _, hwf2, by framecalc using hmC1u, fun mC2 hmC2 => ?_⟩; dsimp only
+    refine ⟨st2, _, hwf2, fperm% hmC1u, fun mC2 hmC2 => ?_⟩; dsimp only
     refine wp_join_group (fun xs ml => J3 xs ml)
-      (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h) fun _ hJ3p => ?_
+      (fun _ _ _ h => by dsimp only [Blocks.get_here]; fsteps_straight; exact h) fun _ hJ3p => ?_
     have hd8749 : (BitVec.signExtend 64 (8749 : BitVec 32)).toInt = 8749 := by decide
     refine log2_machin_term_wp (dst := w + 120#64) (d := BitVec.signExtend 64 (8749 : BitVec 32))
       (wp_ := prec + 24#64)
       (Rest := fun st' => ArbAt st' (w + 40#64) vt1 ⋆ ArbAt st' (w + 80#64) vt2s ⋆ ArbSlot res ⋆ R)
       hDivSi hAtanhSmall hwf2 (by omega) hwpLe
       (fun {stA stB m'} hExt h => by
-        have h1 := monoArbL hExt (by framecalc using h : (ArbAt stA (w + 40#64) vt1 ⋆ _) m')
-        have h2 := monoArbL hExt (by framecalc using h1 : (ArbAt stA (w + 80#64) vt2s ⋆ _) m')
-        framecalc using h2)
-      (by framecalc using hmC2) (fun _ h => by wp_unfold; exact h) (fun _ h => h)
+        fsep_apply [monoArbL hExt (p := (w + 40#64)), monoArbL hExt (p := (w + 80#64))] at h
+        have h2 := h
+        fperm h2)
+      (fperm% hmC2) (fun _ h => by fsteps_straight; exact h) (fun _ h => h)
       (fun st3 vt3 mC4 hwf3 hExt23 hvt3 hmC4 =>
         hJ3p (1#64, ()) mC4 (hJ3 1#64 mC4 ⟨st3, vt2s, vt3, hwf3, hExt23, Or.inr rfl,
           fun _ => ⟨(hvt12In rfl).1, hvt2sIn, by rw [hd8749] at hvt3; exact hvt3⟩,
-          by simp only [↓reduceIte]; framecalc using hmC4⟩))
+          by simp only [↓reduceIte]; fperm hmC4⟩))
       (fun st3 mC4 hwf3 hExt23 hmC4 => by
-        have h := toArbSlotL (by framecalc using hmC4 : (ArbAt st3 (w + 40#64) vt1 ⋆ _) mC4)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st3 (w + 80#64) vt2s ⋆ _) mC4)
+        fsep_apply [toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64))] at hmC4
+        have h := hmC4
         exact hJ3p (0#64, ()) mC4 (hJ3 0#64 mC4 ⟨st3, .indet, .indet, hwf3, hExt23, Or.inl rfl,
           fun h => absurd h (by decide), by
             simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-            have hc := log2Slots_to_region w mC4 (by framecalc using h); framecalc using hc⟩))
+            have hc := log2Slots_to_region w mC4 (fperm% h); fperm hc⟩))
   -- Stage 4: `t3 *= 8; t1 = t1 - t2; res = t1 + t3`
   intro _ ok3 mC ⟨st3, vt2s, vt3, hwf3, hExt3, hok301, h123In, hmC⟩; dsimp only [Blocks.get_here]
   have hExt13 := PoolState.Extends.trans hExt12 hExt3
@@ -1611,96 +1614,93 @@ theorem arb_const_log2_wp (Γ : Env)
     (fun _ okF mF ⟨stF, vres, hwfF, hExtF, hokF01, hl2, hmF⟩ => by
       dsimp only [Blocks.get_here]
       obtain ⟨hok1, hok2, hctxF⟩ := arbCtxPtrs_restore_after_sub (sz := 160) hcap58 hscrPos
-        hscrFit h160Le (by framecalc using hmF :
+        hscrFit h160Le (fperm% hmF :
           (ArbCtxPtrs ctx poolPtr stF (scrPtr + 160#64) (scrCap - 160) ⋆ region scrPtr 160 ⋆ _) mF)
       have hExtAll := PoolState.Extends.trans hExt13 hExtF
-      wp_unfold; refine ⟨hok1, hok2, ?_⟩
+      refine wp_store2 hok1 hok2 ?_; fsteps_straight
       rcases hokF01 with rfl | rfl
       · simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hctxF
-        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (by framecalc using hctxF)
+        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (fperm% hctxF)
       · simp only [↓reduceIte] at hctxF
         exact (hQ 1#64 stF vres _ (Or.inr rfl) hwfF hExtAll).1 rfl (hl2 rfl)
-          (by framecalc using hctxF)) ?_
+          (fperm% hctxF)) ?_
   intro Jf hJf; fbranch hok3Nz hok30; rotate_left
   · change ok3 = 0#64 at hok30; subst hok30
     simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmC
-    wp_unfold; exact hJf 0#64 mC ⟨st3, .indet, hwf3, PoolState.Extends.refl st3, Or.inl rfl,
+    fsteps_straight; exact hJf 0#64 mC ⟨st3, .indet, hwf3, PoolState.Extends.refl st3, Or.inl rfl,
       fun h => absurd h (by decide),
-      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; framecalc using hmC⟩
+      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; fperm hmC⟩
   have h3 := hok301.resolve_left hok3Nz; subst h3; simp only [↓reduceIte] at hmC
-  have hmU3 := arbUnaryPre_of_eq (by framecalc using hmC : (ArbAt st3 (w + 120#64) vt3 ⋆ _) mC)
-  wp_unfold; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
+  have hmU3 := arbUnaryPre_of_eq (fperm% hmC : (ArbAt st3 (w + 120#64) vt3 ⋆ _) mC)
+  fsteps_straight; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨st3, vt3, _, hwf3, hmU3, fun vt3s mD1 hsc3 _ _ hmD1 => ?_⟩
-  dsimp only; have hmD1u := restEqL (by framecalc using hmD1 :
+  dsimp only; have hmD1u := restEqL (fperm% hmD1 :
     (ArbUnaryRest st3 (w + 120#64) (w + 120#64) vt3 ⋆ _) mD1)
   have hvt3sIn : vt3s.contains (CReal.ofRat 8 * cAtanh (CReal.ofRat (1 / 8749))) := by
     have h := hsc3 _ (h123In rfl).2.2
-    have hd : dyadicVal 1 (BitVec.signExtend 64 (3 : BitVec 32)).toInt = 8 := by
-      rw [show (BitVec.signExtend 64 (3 : BitVec 32)).toInt = 3 by decide]
+    have hd : dyadicVal 1 (3#64 : BitVec 64).toInt = 8 := by
+      rw [show (3#64 : BitVec 64).toInt = 3 from rfl]
       unfold dyadicVal; simp [Rat.pow_succ, Rat.pow_zero]; grind
     rw [hd, CReal.mul_comm] at h; exact h
   refine wp_join_group (fun xs ml => Jf xs ml)
-    (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h) fun _ hJfp => ?_
+    (fun _ _ _ h => by dsimp only [Blocks.get_here]; fsteps_straight; exact h) fun _ hJfp => ?_
   have h12 : w + 40#64 ≠ w + 80#64 := arbAt_ne_arbAt_l
-    (by framecalc using hmD1u : (ArbAt st3 (w + 40#64) vt1 ⋆ ArbAt st3 (w + 80#64) vt2s ⋆ _) mD1)
+    (fperm% hmD1u : (ArbAt st3 (w + 40#64) vt1 ⋆ ArbAt st3 (w + 80#64) vt2s ⋆ _) mD1)
   have hmSub : (ArbBinPre st3 (w + 40#64) (w + 40#64) (w + 80#64) vt1 vt2s ⋆
       ArbCtxPtrs ctx poolPtr st3 (scrPtr + 160#64) (scrCap - 160) ⋆
       ArbAt st3 (w + 120#64) vt3s ⋆ ArbSlot w ⋆ ArbSlot res ⋆ R) mD1 := by
-    unfold ArbBinPre; simp only [↓reduceIte, h12]; framecalc using hmD1u
+    unfold ArbBinPre; simp only [↓reduceIte, h12]; fperm hmD1u
   refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 160#64, st3, scrCap - 160, vt1, vt2s, _, hwf3,
-    by framecalc using hmSub, fun ok4 st4 vt12 mD2 _ hwf4 hExt4 => ?_⟩
+    fperm% hmSub, fun ok4 st4 vt12 mD2 _ hwf4 hExt4 => ?_⟩
   constructor
-  · intro h1 hsub _ hmD2; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-    have h := binLeftL h12 (by framecalc using hmD2 :
+  · intro h1 hsub _ hmD2; subst h1; dsimp only; fguard
+    have h := binLeftL h12 (fperm% hmD2 :
       (ArbBinRest st4 (w + 40#64) (w + 40#64) (w + 80#64) vt1 vt2s ⋆ _) mD2)
-    have hmD2t := monoArbL hExt4 (by framecalc using h : (ArbAt st3 (w + 120#64) _ ⋆ _) mD2)
+    have hmD2t := monoArbL hExt4 (fperm% h : (ArbAt st3 (w + 120#64) _ ⋆ _) mD2)
     have hr1 : res ≠ w + 40#64 := arbSlot_ne_arbAt_l
-      (by framecalc using hmD2t : (ArbSlot res ⋆ ArbAt st4 (w + 40#64) vt12 ⋆ _) mD2)
+      (fperm% hmD2t : (ArbSlot res ⋆ ArbAt st4 (w + 40#64) vt12 ⋆ _) mD2)
     have hr3 : res ≠ w + 120#64 := arbSlot_ne_arbAt_l
-      (by framecalc using hmD2t : (ArbSlot res ⋆ ArbAt st4 (w + 120#64) vt3s ⋆ _) mD2)
+      (fperm% hmD2t : (ArbSlot res ⋆ ArbAt st4 (w + 120#64) vt3s ⋆ _) mD2)
     have h13 : w + 40#64 ≠ w + 120#64 := arbAt_ne_arbAt_l
-      (by framecalc using hmD2t : (ArbAt st4 (w + 40#64) _ ⋆ ArbAt st4 (w + 120#64) _ ⋆ _) mD2)
+      (fperm% hmD2t : (ArbAt st4 (w + 40#64) _ ⋆ ArbAt st4 (w + 120#64) _ ⋆ _) mD2)
     have hmAdd : (ArbBinPre st4 res (w + 40#64) (w + 120#64) vt12 vt3s ⋆
         ArbCtxPtrs ctx poolPtr st4 (scrPtr + 160#64) (scrCap - 160) ⋆
         ArbAt st4 (w + 80#64) vt2s ⋆ ArbSlot w ⋆ R) mD2 := by
-      unfold ArbBinPre; simp only [hr1, hr3, h13, ↓reduceIte]; framecalc using hmD2t
+      unfold ArbBinPre; simp only [hr1, hr3, h13, ↓reduceIte]; fperm hmD2t
     refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 160#64, st4, scrCap - 160, vt12, vt3s, _, hwf4,
-      by framecalc using hmAdd, fun okF stF vres mF _ hwfF hExtF => ?_⟩
+      fperm% hmAdd, fun okF stF vres mF _ hwfF hExtF => ?_⟩
     have hExt3F := PoolState.Extends.trans hExt4 hExtF
     constructor
-    · intro h1 hadd _ hmF; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
+    · intro h1 hadd _ hmF; subst h1; dsimp only; fguard
       have h := binDisjL hr1 hr3 h13
-        (by framecalc using hmF : (ArbBinRest stF res (w + 40#64) (w + 120#64) vt12 vt3s ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 40#64) _ ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st4 (w + 80#64) _ ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 120#64) _ ⋆ _) mF)
-      wp_unfold; refine hJfp (1#64, ()) mF (hJf 1#64 mF ⟨stF, vres, hwfF, hExt3F, Or.inr rfl,
+        (fperm% hmF : (ArbBinRest stF res (w + 40#64) (w + 120#64) vt12 vt3s ⋆ _) mF)
+      fsep_apply [toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+        toArbSlotL (p := (w + 120#64))] at h
+      fsteps_straight; refine hJfp (1#64, ()) mF (hJf 1#64 mF ⟨stF, vres, hwfF, hExt3F, Or.inr rfl,
         fun _ => ?_, by
           simp only [↓reduceIte]
-          have hc := log2Slots_to_region w mF (by framecalc using h); framecalc using hc⟩)
+          have hc := log2Slots_to_region w mF (fperm% h); fperm hc⟩)
       rw [cLog2_atanh_machin]
       exact hadd _ _ (hsub _ _ (h123In rfl).1 (h123In rfl).2.1 trivial) hvt3sIn trivial
-    · intro h0 hmF; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
+    · intro h0 hmF; subst h0; dsimp only; fguard
       have h := binDisjL hr1 hr3 h13
-        (by framecalc using hmF : (ArbBinRest stF res (w + 40#64) (w + 120#64) vt12 vt3s ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 40#64) _ ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st4 (w + 80#64) _ ⋆ _) mF)
-      have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 120#64) _ ⋆ _) mF)
-      wp_unfold; exact hJfp (0#64, ()) mF (hJf 0#64 mF ⟨stF, .indet, hwfF, hExt3F, Or.inl rfl,
+        (fperm% hmF : (ArbBinRest stF res (w + 40#64) (w + 120#64) vt12 vt3s ⋆ _) mF)
+      fsep_apply [toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+        toArbSlotL (p := (w + 120#64))] at h
+      fsteps_straight; exact hJfp (0#64, ()) mF (hJf 0#64 mF ⟨stF, .indet, hwfF, hExt3F, Or.inl rfl,
         fun h => absurd h (by decide), by
           simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-          have hc := log2Slots_to_region w mF (by framecalc using h); framecalc using hc⟩)
-  · intro h0 hmD2; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-    have h := binLeftL h12 (by framecalc using hmD2 :
+          have hc := log2Slots_to_region w mF (fperm% h); fperm hc⟩)
+  · intro h0 hmD2; subst h0; dsimp only; fguard
+    have h := binLeftL h12 (fperm% hmD2 :
       (ArbBinRest st4 (w + 40#64) (w + 40#64) (w + 80#64) vt1 vt2s ⋆ _) mD2)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st4 (w + 80#64) _ ⋆ _) mD2)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st3 (w + 120#64) _ ⋆ _) mD2)
-    wp_unfold; exact hJfp (0#64, ()) mD2 (hJf 0#64 mD2 ⟨st4, .indet, hwf4, hExt4, Or.inl rfl,
+    fsep_apply [toArbSlotL (p := (w + 80#64)), toArbSlotL (p := (w + 120#64))] at h
+    fsteps_straight; exact hJfp (0#64, ()) mD2 (hJf 0#64 mD2 ⟨st4, .indet, hwf4, hExt4, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := log2Slots_to_region w mD2 (by framecalc using h); framecalc using hc⟩)
+        have hc := log2Slots_to_region w mD2 (fperm% h); fperm hc⟩)
 
 /-! ## 3. `arb_log_wp` (`42`) -/
 
@@ -1763,12 +1763,12 @@ private theorem logSlots_to_region (mw w : BitVec 64) {P : Mem 64 → Prop} (m' 
       ArbSlot (w + 160#64) ⋆ ArbSlot (w + 200#64) ⋆ ArbSlot (w + 240#64) ⋆ P) m') :
     (region mw 48 ⋆ region w 280 ⋆ P) m' := by
   have h1 := arbTrans_magSlots_to_region_sep 3 (by decide)
-    (by simp only [arbTrans_magSlots, BitVec.add_assoc]; framecalc using hm' :
+    (by simp only [arbTrans_magSlots, BitVec.add_assoc]; fperm hm' :
       (arbTrans_magSlots mw 3 ⋆ _) m')
   have h2 := arbTrans_arbSlots_to_region_sep 7 (by decide)
-    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; framecalc using h1 :
+    (by simp only [arbTrans_arbSlots, BitVec.add_assoc]; fperm h1 :
       (arbTrans_arbSlots w 7 ⋆ _) m')
-  framecalc using h2
+  fperm h2
 
 private theorem log_atanh_chain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {st : PoolState} {ctx poolPtr scrPtr w res x wp_ : BitVec 64} {scrCap : Nat}
@@ -1816,11 +1816,11 @@ private theorem log_atanh_chain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X e0 m6 := by
   refine he0 m6 ?_
   have hw20 : w + 80#64 ≠ w := arbSlot_ne_arbAt_l
-    (by framecalc using hm6 : (ArbSlot (w + 80#64) ⋆ ArbAt st w vy ⋆ _) m6)
+    (fperm% hm6 : (ArbSlot (w + 80#64) ⋆ ArbAt st w vy ⋆ _) m6)
   have hw21 : w + 80#64 ≠ w + 40#64 := arbSlot_ne_arbAt_l
-    (by framecalc using hm6 : (ArbSlot (w + 80#64) ⋆ ArbAt st (w + 40#64) _ ⋆ _) m6)
+    (fperm% hm6 : (ArbSlot (w + 80#64) ⋆ ArbAt st (w + 40#64) _ ⋆ _) m6)
   have hw01 : w ≠ w + 40#64 := arbAt_ne_arbAt_l
-    (by framecalc using hm6 : (ArbAt st w vy ⋆ ArbAt st (w + 40#64) _ ⋆ _) m6)
+    (fperm% hm6 : (ArbAt st w vy ⋆ ArbAt st (w + 40#64) _ ⋆ _) m6)
   have hFailL : ∀ (stF : PoolState) (mF : Mem 64), stF.Wf → st.Extends stF →
       (MagSlot scrPtr ⋆ MagSlot (scrPtr + 16#64) ⋆ MagSlot (scrPtr + 32#64) ⋆ ArbSlot w ⋆
         ArbSlot (w + 40#64) ⋆ ArbSlot (w + 80#64) ⋆ ArbSlot (w + 120#64) ⋆
@@ -1828,86 +1828,83 @@ private theorem log_atanh_chain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         ArbCtxPtrs ctx poolPtr stF (scrPtr + 328#64) (scrCap - 328) ⋆
         ArbSlot res ⋆ ArbUnaryRest stF res x (.ball bx) ⋆ R) mF →
       wp Γ Q X (.jump J (Arg.imm 0#64, ())) mF := fun stF mF hwfF hExtF hmF => by
-    wp_unfold; exact hJ1 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
+    fsteps_straight; exact hJ1 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := logSlots_to_region scrPtr w mF (by framecalc using hmF); framecalc using hc⟩
+        have hc := logSlots_to_region scrPtr w mF (fperm% hmF); fperm hc⟩
   have hmSub : (ArbBinPre st (w + 80#64) w (w + 40#64) vy (.ball (RatBall.point 1)) ⋆
       ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆
       ArbSlot (w + 120#64) ⋆ ArbSlot (w + 160#64) ⋆ ArbSlot (w + 200#64) ⋆
       ArbSlot (w + 240#64) ⋆ MagAt (scrPtr + 32#64) vrprop ⋆ MagSlot scrPtr ⋆
       MagSlot (scrPtr + 16#64) ⋆ ArbSlot res ⋆ ArbUnaryRest st res x (.ball bx) ⋆ R) m6 := by
-    unfold ArbBinPre; simp only [hw20, hw21, hw01, ↓reduceIte]; framecalc using hm6
+    unfold ArbBinPre; simp only [hw20, hw21, hw01, ↓reduceIte]; fperm hm6
   refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, st, scrCap - 328, vy, .ball (RatBall.point 1), _, hwf,
-    by framecalc using hmSub, fun ok1a st1a vnum m7 _ hwf1a hExt1a => ?_⟩
+    fperm% hmSub, fun ok1a st1a vnum m7 _ hwf1a hExt1a => ?_⟩
   constructor
-  · intro h1 hsub _ hm7; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
+  · intro h1 hsub _ hm7; subst h1; dsimp only; fguard
     have h := binDisjL hw20 hw21 hw01
-      (by framecalc using hm7 : (ArbBinRest st1a (w + 80#64) w (w + 40#64) _ _ ⋆ _) m7)
-    have hm7r := monoRestL hExt1a (by framecalc using h : (ArbUnaryRest st res x _ ⋆ _) m7)
+      (fperm% hm7 : (ArbBinRest st1a (w + 80#64) w (w + 40#64) _ _ ⋆ _) m7)
+    have hm7r := monoRestL hExt1a (fperm% h : (ArbUnaryRest st res x _ ⋆ _) m7)
     have hw30 : w + 120#64 ≠ w := arbSlot_ne_arbAt_l
-      (by framecalc using hm7r : (ArbSlot (w + 120#64) ⋆ ArbAt st1a w vy ⋆ _) m7)
+      (fperm% hm7r : (ArbSlot (w + 120#64) ⋆ ArbAt st1a w vy ⋆ _) m7)
     have hw31 : w + 120#64 ≠ w + 40#64 := arbSlot_ne_arbAt_l
-      (by framecalc using hm7r : (ArbSlot (w + 120#64) ⋆ ArbAt st1a (w + 40#64) _ ⋆ _) m7)
+      (fperm% hm7r : (ArbSlot (w + 120#64) ⋆ ArbAt st1a (w + 40#64) _ ⋆ _) m7)
     have hmAdd : (ArbBinPre st1a (w + 120#64) w (w + 40#64) vy (.ball (RatBall.point 1)) ⋆
         ArbCtxPtrs ctx poolPtr st1a (scrPtr + 328#64) (scrCap - 328) ⋆
         ArbAt st1a (w + 80#64) vnum ⋆ ArbSlot (w + 160#64) ⋆ ArbSlot (w + 200#64) ⋆
         ArbSlot (w + 240#64) ⋆ MagAt (scrPtr + 32#64) vrprop ⋆ MagSlot scrPtr ⋆
         MagSlot (scrPtr + 16#64) ⋆ ArbSlot res ⋆ ArbUnaryRest st1a res x (.ball bx) ⋆ R) m7 := by
-      unfold ArbBinPre; simp only [hw30, hw31, hw01, ↓reduceIte]; framecalc using hm7r
+      unfold ArbBinPre; simp only [hw30, hw31, hw01, ↓reduceIte]; fperm hm7r
     refine he1 m7 ?_; refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 328#64, st1a, scrCap - 328, vy, .ball (RatBall.point 1), _, hwf1a,
-      by framecalc using hmAdd, fun ok1b st1b vden m8 _ hwf1b hExt1b => ?_⟩
+      fperm% hmAdd, fun ok1b st1b vden m8 _ hwf1b hExt1b => ?_⟩
     have hExt1ab := PoolState.Extends.trans hExt1a hExt1b
     constructor
-    · intro h1 hadd _ hm8; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
+    · intro h1 hadd _ hm8; subst h1; dsimp only; fguard
       have h := binDisjL hw30 hw31 hw01
-        (by framecalc using hm8 : (ArbBinRest st1b (w + 120#64) w (w + 40#64) _ _ ⋆ _) m8)
-      have h := monoArbL hExt1b (by framecalc using h : (ArbAt st1a (w + 80#64) _ ⋆ _) m8)
-      have hm8r := monoRestL hExt1b (by framecalc using h : (ArbUnaryRest st1a res x _ ⋆ _) m8)
+        (fperm% hm8 : (ArbBinRest st1b (w + 120#64) w (w + 40#64) _ _ ⋆ _) m8)
+      fsep_apply [monoArbL hExt1b (p := (w + 80#64)), monoRestL hExt1b] at h
+      have hm8r := h
       have hw42 : w + 160#64 ≠ w + 80#64 := arbSlot_ne_arbAt_l
-        (by framecalc using hm8r : (ArbSlot (w + 160#64) ⋆ ArbAt st1b (w + 80#64) vnum ⋆ _) m8)
+        (fperm% hm8r : (ArbSlot (w + 160#64) ⋆ ArbAt st1b (w + 80#64) vnum ⋆ _) m8)
       have hw43 : w + 160#64 ≠ w + 120#64 := arbSlot_ne_arbAt_l
-        (by framecalc using hm8r : (ArbSlot (w + 160#64) ⋆ ArbAt st1b (w + 120#64) vden ⋆ _) m8)
+        (fperm% hm8r : (ArbSlot (w + 160#64) ⋆ ArbAt st1b (w + 120#64) vden ⋆ _) m8)
       have hw23 : w + 80#64 ≠ w + 120#64 := arbAt_ne_arbAt_l
-        (by framecalc using hm8r : (ArbAt st1b (w + 80#64) _ ⋆ ArbAt st1b (w + 120#64) _ ⋆ _) m8)
+        (fperm% hm8r : (ArbAt st1b (w + 80#64) _ ⋆ ArbAt st1b (w + 120#64) _ ⋆ _) m8)
       have hmDiv : (ArbBinPre st1b (w + 160#64) (w + 80#64) (w + 120#64) vnum vden ⋆
           ArbCtxPtrs ctx poolPtr st1b (scrPtr + 328#64) (scrCap - 328) ⋆
           ArbAt st1b w vy ⋆ ArbAt st1b (w + 40#64) (.ball (RatBall.point 1)) ⋆
           ArbSlot (w + 200#64) ⋆ ArbSlot (w + 240#64) ⋆ MagAt (scrPtr + 32#64) vrprop ⋆
           MagSlot scrPtr ⋆ MagSlot (scrPtr + 16#64) ⋆ ArbSlot res ⋆
           ArbUnaryRest st1b res x (.ball bx) ⋆ R) m8 := by
-        unfold ArbBinPre; simp only [hw42, hw43, hw23, ↓reduceIte]; framecalc using hm8r
+        unfold ArbBinPre; simp only [hw42, hw43, hw23, ↓reduceIte]; fperm hm8r
       refine he2 m8 ?_; refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
       refine ⟨poolPtr, scrPtr + 328#64, st1b, scrCap - 328, vnum, vden, _, hwf1b,
-        by framecalc using hmDiv, fun ok1c st1c vu m9 _ hwf1c hExt1c => ?_⟩
+        fperm% hmDiv, fun ok1c st1c vu m9 _ hwf1c hExt1c => ?_⟩
       have hExt1abc := PoolState.Extends.trans hExt1ab hExt1c
       constructor
-      · intro h1 hdiv _ hm9; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-        have h := binDisjL hw42 hw43 hw23 (by framecalc using hm9 :
+      · intro h1 hdiv _ hm9; subst h1; dsimp only; fguard
+        have h := binDisjL hw42 hw43 hw23 (fperm% hm9 :
           (ArbBinRest st1c (w + 160#64) (w + 80#64) (w + 120#64) _ _ ⋆ _) m9)
-        have hm9r := monoRestL hExt1c (by framecalc using h : (ArbUnaryRest st1b res x _ ⋆ _) m9)
+        have hm9r := monoRestL hExt1c (fperm% h : (ArbUnaryRest st1b res x _ ⋆ _) m9)
         have hw54 : w + 200#64 ≠ w + 160#64 := arbSlot_ne_arbAt_l
-          (by framecalc using hm9r : (ArbSlot (w + 200#64) ⋆ ArbAt st1c (w + 160#64) vu ⋆ _) m9)
+          (fperm% hm9r : (ArbSlot (w + 200#64) ⋆ ArbAt st1c (w + 160#64) vu ⋆ _) m9)
         have hmAt := arbUnaryPre_of_disj hw54
-          (by framecalc using hm9r : (ArbSlot (w + 200#64) ⋆ ArbAt st1c (w + 160#64) vu ⋆ _) m9)
+          (fperm% hm9r : (ArbSlot (w + 200#64) ⋆ ArbAt st1c (w + 160#64) vu ⋆ _) m9)
         refine he3 m9 ?_; refine wp_call_spec hAtanhSmall ?_; dsimp only [vals, Arg.val]
         refine ⟨poolPtr, scrPtr + 328#64, st1c, scrCap - 328, vu, _, hwf1c,
-          (fun _ h => by cases h; exact hwpLe), by framecalc using hmAt,
+          (fun _ h => by cases h; exact hwpLe), fperm% hmAt,
           fun ok1 st1 vly m10 _ hwf1 hExt1 => ?_⟩
         have hExt1all := PoolState.Extends.trans hExt1abc hExt1
         constructor
         · intro h1 hat _ hm10; subst h1; dsimp only; fbranch h0' hne'
           · exact absurd h0' (by decide)
           have h := restDisjL hw54
-            (by framecalc using hm10 : (ArbUnaryRest st1 (w + 200#64) (w + 160#64) vu ⋆ _) m10)
-          have h := monoRestL hExt1 (by framecalc using h : (ArbUnaryRest st1c res x _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1b w _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1b (w + 40#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 80#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 120#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 160#64) _ ⋆ _) m10)
+            (fperm% hm10 : (ArbUnaryRest st1 (w + 200#64) (w + 160#64) vu ⋆ _) m10)
+          fsep_apply [monoRestL hExt1, toArbSlotL (p := w), toArbSlotL (p := (w + 40#64)),
+            toArbSlotL (p := (w + 80#64)), toArbSlotL (p := (w + 120#64)),
+            toArbSlotL (p := (w + 160#64))] at h
           have hyp1Pos : (0 : CReal) < yR + 1 := by have := CReal.zero_lt_one; grind
           have hnumIn : vnum.contains (yR - 1) := by
             have h' := hsub yR (CReal.ofRat 1) hvyIn (CReal.inBall_point 1) trivial
@@ -1936,46 +1933,34 @@ private theorem log_atanh_chain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                 rw [CReal.div_eq_mul_inv]; grind
               rw [heq]; exact creal_mul_pos (by have := CReal.zero_lt_one; grind) hinvPos
             grind
-          wp_unfold; exact hJ1 1#64 m10 ⟨st1, vly, hwf1, hExt1all, Or.inr rfl,
-            fun _ => hat _ huIn huDom, by simp only [↓reduceIte]; framecalc using h⟩
-        · intro h0 hm10; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
+          fsteps_straight; exact hJ1 1#64 m10 ⟨st1, vly, hwf1, hExt1all, Or.inr rfl,
+            fun _ => hat _ huIn huDom, by simp only [↓reduceIte]; fperm h⟩
+        · intro h0 hm10; subst h0; dsimp only; fguard
           have h := restDisjL hw54
-            (by framecalc using hm10 : (ArbUnaryRest st1 (w + 200#64) (w + 160#64) vu ⋆ _) m10)
-          have h := monoRestL hExt1 (by framecalc using h : (ArbUnaryRest st1c res x _ ⋆ _) m10)
-          have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1b w _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1b (w + 40#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 80#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 120#64) _ ⋆ _) m10)
-          have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 160#64) _ ⋆ _) m10)
-          exact hFailL st1 m10 hwf1 hExt1all (by framecalc using h)
-      · intro h0 hm9; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-        have h := binDisjL hw42 hw43 hw23 (by framecalc using hm9 :
+            (fperm% hm10 : (ArbUnaryRest st1 (w + 200#64) (w + 160#64) vu ⋆ _) m10)
+          fsep_apply [monoRestL hExt1, toMagSlotL (p := (scrPtr + 32#64)), toArbSlotL (p := w),
+            toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+            toArbSlotL (p := (w + 120#64)), toArbSlotL (p := (w + 160#64))] at h
+          exact hFailL st1 m10 hwf1 hExt1all (fperm% h)
+      · intro h0 hm9; subst h0; dsimp only; fguard
+        have h := binDisjL hw42 hw43 hw23 (fperm% hm9 :
           (ArbBinRest st1c (w + 160#64) (w + 80#64) (w + 120#64) _ _ ⋆ _) m9)
-        have h := monoRestL hExt1c (by framecalc using h : (ArbUnaryRest st1b res x _ ⋆ _) m9)
-        have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) m9)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st1b w _ ⋆ _) m9)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st1b (w + 40#64) _ ⋆ _) m9)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 80#64) _ ⋆ _) m9)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st1c (w + 120#64) _ ⋆ _) m9)
-        exact hFailL st1c m9 hwf1c hExt1abc (by framecalc using h)
-    · intro h0 hm8; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
+        fsep_apply [monoRestL hExt1c, toMagSlotL (p := (scrPtr + 32#64)), toArbSlotL (p := w),
+          toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64)),
+          toArbSlotL (p := (w + 120#64))] at h
+        exact hFailL st1c m9 hwf1c hExt1abc (fperm% h)
+    · intro h0 hm8; subst h0; dsimp only; fguard
       have h := binDisjL hw30 hw31 hw01
-        (by framecalc using hm8 : (ArbBinRest st1b (w + 120#64) w (w + 40#64) _ _ ⋆ _) m8)
-      have h := monoRestL hExt1b (by framecalc using h : (ArbUnaryRest st1a res x _ ⋆ _) m8)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) m8)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1b w _ ⋆ _) m8)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1b (w + 40#64) _ ⋆ _) m8)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st1a (w + 80#64) _ ⋆ _) m8)
-      exact hFailL st1b m8 hwf1b hExt1ab (by framecalc using h)
-  · intro h0 hm7; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
+        (fperm% hm8 : (ArbBinRest st1b (w + 120#64) w (w + 40#64) _ _ ⋆ _) m8)
+      fsep_apply [monoRestL hExt1b, toMagSlotL (p := (scrPtr + 32#64)), toArbSlotL (p := w),
+        toArbSlotL (p := (w + 40#64)), toArbSlotL (p := (w + 80#64))] at h
+      exact hFailL st1b m8 hwf1b hExt1ab (fperm% h)
+  · intro h0 hm7; subst h0; dsimp only; fguard
     have h := binDisjL hw20 hw21 hw01
-      (by framecalc using hm7 : (ArbBinRest st1a (w + 80#64) w (w + 40#64) _ _ ⋆ _) m7)
-    have h := monoRestL hExt1a (by framecalc using h : (ArbUnaryRest st res x _ ⋆ _) m7)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) m7)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1a w _ ⋆ _) m7)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1a (w + 40#64) _ ⋆ _) m7)
-    exact hFailL st1a m7 hwf1a hExt1a (by framecalc using h)
+      (fperm% hm7 : (ArbBinRest st1a (w + 80#64) w (w + 40#64) _ _ ⋆ _) m7)
+    fsep_apply [monoRestL hExt1a, toMagSlotL (p := (scrPtr + 32#64)), toArbSlotL (p := w),
+      toArbSlotL (p := (w + 40#64))] at h
+    exact hFailL st1a m7 hwf1a hExt1a (fperm% h)
 
 private theorem log_add_klog2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {st1 : PoolState} {ctx poolPtr scrPtr w res x prec k uk : BitVec 64} {scrCap : Nat}
@@ -2038,70 +2023,67 @@ private theorem log_add_klog2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         ArbCtxPtrs ctx poolPtr stF (scrPtr + 328#64) (scrCap - 328) ⋆
         ArbSlot res ⋆ ArbUnaryRest stF res x (.ball bx) ⋆ R) mF →
       wp Γ Q X (.jump Js (Arg.imm 0#64, ())) mF := fun stF mF hwfF hExtF hmF => by
-    wp_unfold; exact hJ2' 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
+    fsteps_straight; exact hJ2' 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := logSlots_to_region scrPtr w mF (by framecalc using hmF); framecalc using hc⟩
+        have hc := logSlots_to_region scrPtr w mF (fperm% hmF); fperm hc⟩
   refine heL2 mB1 ?_; refine wp_call_spec hLog2 ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, st1, scrCap - 328, _, hwf1, hl2Prec,
-    by framecalc using hmB1, fun ok2a st2a vln2 mB2 _ hwf2a hExt2a => ?_⟩
+    fperm% hmB1, fun ok2a st2a vln2 mB2 _ hwf2a hExt2a => ?_⟩
   constructor
-  · intro h1 hl2 hmB2; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-    have h := monoArbL hExt2a (by framecalc using hmB2 : (ArbAt st1 (w + 200#64) _ ⋆ _) mB2)
-    have hmB2r := monoRestL hExt2a (by framecalc using h : (ArbUnaryRest st1 res x _ ⋆ _) mB2)
-    have hmU6 := arbUnaryPre_of_eq (by framecalc using hmB2r : (ArbAt st2a (w + 240#64) _ ⋆ _) mB2)
+  · intro h1 hl2 hmB2; subst h1; dsimp only; fguard
+    fsep_apply [monoArbL hExt2a (p := (w + 200#64)), monoRestL hExt2a] at hmB2
+    have hmB2r := hmB2
+    have hmU6 := arbUnaryPre_of_eq (fperm% hmB2r : (ArbAt st2a (w + 240#64) _ ⋆ _) mB2)
     refine heMul mB2 ?_; refine wp_call_spec hMulSi ?_; dsimp only [vals, Arg.val]
     refine ⟨poolPtr, scrPtr + 328#64, st2a, scrCap - 328, vln2, _, hwf2a,
-      by framecalc using hmU6, fun ok2b st2b vkln2 mB3 _ hwf2b hExt2b => ?_⟩
+      fperm% hmU6, fun ok2b st2b vkln2 mB3 _ hwf2b hExt2b => ?_⟩
     have hExt1b := PoolState.Extends.trans hExt2a hExt2b
     constructor
-    · intro h1 hmulK hmB3; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-      have h := restEqL (by framecalc using hmB3 :
+    · intro h1 hmulK hmB3; subst h1; dsimp only; fguard
+      have h := restEqL (fperm% hmB3 :
         (ArbUnaryRest st2b (w + 240#64) (w + 240#64) vln2 ⋆ _) mB3)
-      have h := monoArbL hExt2b (by framecalc using h : (ArbAt st2a (w + 200#64) _ ⋆ _) mB3)
-      have hmB3r := monoRestL hExt2b (by framecalc using h : (ArbUnaryRest st2a res x _ ⋆ _) mB3)
+      fsep_apply [monoArbL hExt2b (p := (w + 200#64)), monoRestL hExt2b] at h
+      have hmB3r := h
       have hw56 : w + 200#64 ≠ w + 240#64 := arbAt_ne_arbAt_l
-        (by framecalc using hmB3r : (ArbAt st2b (w + 200#64) _ ⋆ ArbAt st2b (w + 240#64) _ ⋆ _) mB3)
+        (fperm% hmB3r : (ArbAt st2b (w + 200#64) _ ⋆ ArbAt st2b (w + 240#64) _ ⋆ _) mB3)
       have hmAdd : (ArbBinPre st2b (w + 200#64) (w + 200#64) (w + 240#64) vly2 vkln2 ⋆
           ArbCtxPtrs ctx poolPtr st2b (scrPtr + 328#64) (scrCap - 328) ⋆
           MagAt (scrPtr + 32#64) vrprop ⋆ MagSlot scrPtr ⋆ MagSlot (scrPtr + 16#64) ⋆
           ArbSlot w ⋆ ArbSlot (w + 40#64) ⋆ ArbSlot (w + 80#64) ⋆ ArbSlot (w + 120#64) ⋆
           ArbSlot (w + 160#64) ⋆ ArbSlot res ⋆ ArbUnaryRest st2b res x (.ball bx) ⋆ R) mB3 := by
-        unfold ArbBinPre; simp only [↓reduceIte, hw56]; framecalc using hmB3r
+        unfold ArbBinPre; simp only [↓reduceIte, hw56]; fperm hmB3r
       refine heAdd mB3 ?_; refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
       refine ⟨poolPtr, scrPtr + 328#64, st2b, scrCap - 328, vly2, vkln2, _, hwf2b,
-        by framecalc using hmAdd, fun ok2 st2 vlyF mB4 _ hwf2 hExt2 => ?_⟩
+        fperm% hmAdd, fun ok2 st2 vlyF mB4 _ hwf2 hExt2 => ?_⟩
       have hExt12 := PoolState.Extends.trans hExt1b hExt2
       constructor
-      · intro h1 hadd _ hmB4; subst h1; dsimp only; fbranch h0' hne'; · exact absurd h0' (by decide)
-        have h := binLeftL hw56 (by framecalc using hmB4 :
+      · intro h1 hadd _ hmB4; subst h1; dsimp only; fguard
+        have h := binLeftL hw56 (fperm% hmB4 :
           (ArbBinRest st2 (w + 200#64) (w + 200#64) (w + 240#64) vly2 vkln2 ⋆ _) mB4)
-        have h := monoRestL hExt2 (by framecalc using h : (ArbUnaryRest st2b res x _ ⋆ _) mB4)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st2 (w + 240#64) _ ⋆ _) mB4)
+        fsep_apply [monoRestL hExt2, toArbSlotL (p := (w + 240#64))] at h
         have hkln2 : vkln2.contains (CReal.ofRat (k.toInt : Rat) * cLog2) := by
           have h' := hmulK _ hl2; rwa [CReal.mul_comm] at h'
-        wp_unfold; refine hJ2' 1#64 mB4 ⟨st2, vlyF, hwf2, hExt12, Or.inr rfl, fun _ => ?_,
-          by simp only [↓reduceIte]; framecalc using h⟩
+        fsteps_straight; refine hJ2' 1#64 mB4 ⟨st2, vlyF, hwf2, hExt12, Or.inr rfl, fun _ => ?_,
+          by simp only [↓reduceIte]; fperm h⟩
         rw [hlogEq]; exact hadd _ _ hvly2In hkln2 trivial
-      · intro h0 hmB4; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-        have h := binLeftL hw56 (by framecalc using hmB4 :
+      · intro h0 hmB4; subst h0; dsimp only; fguard
+        have h := binLeftL hw56 (fperm% hmB4 :
           (ArbBinRest st2 (w + 200#64) (w + 200#64) (w + 240#64) vly2 vkln2 ⋆ _) mB4)
-        have h := monoRestL hExt2 (by framecalc using h : (ArbUnaryRest st2b res x _ ⋆ _) mB4)
-        have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) mB4)
-        have h := toArbSlotL (by framecalc using h : (ArbAt st2 (w + 240#64) _ ⋆ _) mB4)
-        exact hFailK st2 mB4 hwf2 hExt12 (by framecalc using h)
-    · intro h0 hmB3; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-      have h := restEqL (by framecalc using hmB3 :
+        fsep_apply [monoRestL hExt2, toMagSlotL (p := (scrPtr + 32#64)),
+          toArbSlotL (p := (w + 240#64))] at h
+        exact hFailK st2 mB4 hwf2 hExt12 (fperm% h)
+    · intro h0 hmB3; subst h0; dsimp only; fguard
+      have h := restEqL (fperm% hmB3 :
         (ArbUnaryRest st2b (w + 240#64) (w + 240#64) vln2 ⋆ _) mB3)
-      have h := monoRestL hExt2b (by framecalc using h : (ArbUnaryRest st2a res x _ ⋆ _) mB3)
-      have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) mB3)
-      have h := toArbSlotL (by framecalc using h : (ArbAt st2a (w + 200#64) _ ⋆ _) mB3)
-      exact hFailK st2b mB3 hwf2b hExt1b (by framecalc using h)
-  · intro h0 hmB2; subst h0; dsimp only; fbranch h0' hne; rotate_left; · exact absurd rfl hne
-    have h := monoRestL hExt2a (by framecalc using hmB2 : (ArbUnaryRest st1 res x _ ⋆ _) mB2)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) mB2)
-    have h := toArbSlotL (by framecalc using h : (ArbAt st1 (w + 200#64) _ ⋆ _) mB2)
-    exact hFailK st2a mB2 hwf2a hExt2a (by framecalc using h)
+      fsep_apply [monoRestL hExt2b, toMagSlotL (p := (scrPtr + 32#64)),
+        toArbSlotL (p := (w + 200#64))] at h
+      exact hFailK st2b mB3 hwf2b hExt1b (fperm% h)
+  · intro h0 hmB2; subst h0; dsimp only; fguard
+    fsep_apply [monoRestL hExt2a, toMagSlotL (p := (scrPtr + 32#64)),
+      toArbSlotL (p := (w + 200#64))] at hmB2
+    have h := hmB2
+    exact hFailK st2a mB2 hwf2a hExt2a (fperm% h)
 
 private theorem log_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {st st2 : PoolState} {ctx poolPtr scrPtr w res x prec ok2 : BitVec 64} {scrCap : Nat}
@@ -2161,58 +2143,56 @@ private theorem log_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (fun _ okF mF ⟨stF, vres, hwfF, hExtF, hokF01, hinc, hmF⟩ => by
       dsimp only [Blocks.get_here]; rw [hw] at hmF
       obtain ⟨hok1, hok2, hctxF⟩ := arb_ctx_restore_two (sz1 := 48) (sz2 := 280)
-        hcap58 hscrPos hscrFit h328Le (by framecalc using hmF :
+        hcap58 hscrPos hscrFit h328Le (fperm% hmF :
           (ArbCtxPtrs ctx poolPtr stF (scrPtr + 328#64) (scrCap - 328) ⋆
             region scrPtr 48 ⋆ region (scrPtr + 48#64) 280 ⋆ _) mF)
       have hExtAll := PoolState.Extends.trans hExt12 hExtF
-      wp_unfold; refine ⟨hok1, hok2, ?_⟩
+      refine wp_store2 hok1 hok2 ?_; fsteps_straight
       rcases hokF01 with rfl | rfl
       · simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hctxF
-        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (by framecalc using hctxF)
+        exact (hQ 0#64 stF .indet _ (Or.inl rfl) hwfF hExtAll).2 rfl (fperm% hctxF)
       · simp only [↓reduceIte] at hctxF
         exact (hQ 1#64 stF vres _ (Or.inr rfl) hwfF hExtAll).1 rfl
-          (fun r hr _ => hinc rfl r hr) (fun _ _ r hr => hdom r hr) (by framecalc using hctxF)) ?_
+          (fun r hr _ => hinc rfl r hr) (fun _ _ r hr => hdom r hr) (fperm% hctxF)) ?_
   intro Js hJf; fbranch hokNz hok0; rotate_left
   · change ok2 = 0#64 at hok0; subst hok0
     simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmB
-    wp_unfold; exact hJf 0#64 mB ⟨st2, .indet, hwf2, PoolState.Extends.refl st2, Or.inl rfl,
+    fsteps_straight; exact hJf 0#64 mB ⟨st2, .indet, hwf2, PoolState.Extends.refl st2, Or.inl rfl,
       fun h => absurd h (by decide),
-      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; framecalc using hmB⟩
+      by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; fperm hmB⟩
   have hok1 : ok2 = 1#64 := hok201.resolve_left hokNz; subst hok1; simp only [↓reduceIte] at hmB
   refine heThen (Js, ()) mB ?_
-  refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by framecalc using hmB))
-    (by framecalc using hmB) fun vsumW mC hadd hnone hind hmC => ?_
+  refine wp_arb_widen_rad hMagAdd (MagReads.of_magAt (by fperm hmB))
+    (by fperm hmB) fun vsumW mC hadd hnone hind hmC => ?_
   have hresNeS : res ≠ w + 200#64 := arbSlot_ne_arbAt_l
-    (by framecalc using hmC : (ArbSlot res ⋆ ArbAt st2 (w + 200#64) vsumW ⋆ _) mC)
+    (fperm% hmC : (ArbSlot res ⋆ ArbAt st2 (w + 200#64) vsumW ⋆ _) mC)
   have hmU := arbUnaryPre_of_disj hresNeS
-    (by framecalc using hmC : (ArbSlot res ⋆ ArbAt st2 (w + 200#64) vsumW ⋆ _) mC)
+    (fperm% hmC : (ArbSlot res ⋆ ArbAt st2 (w + 200#64) vsumW ⋆ _) mC)
   refine hkRnd (Js, ()) mC ?_; refine wp_call_spec hSetRnd ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 328#64, st2, scrCap - 328, vsumW, _, hwf2,
-    by framecalc using hmU, fun okF stF vres mF _ hwfF hExtF => ?_⟩
+    fperm% hmU, fun okF stF vres mF _ hwfF hExtF => ?_⟩
   constructor
   · intro h1 hrnd _ hmF; subst h1; dsimp only
     have h := restDisjL hresNeS
-      (by framecalc using hmF : (ArbUnaryRest stF res (w + 200#64) vsumW ⋆ _) mF)
-    have h := monoRestL hExtF (by framecalc using h : (ArbUnaryRest st2 res x _ ⋆ _) mF)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) mF)
-    have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 200#64) _ ⋆ _) mF)
-    wp_unfold; refine hJf 1#64 mF ⟨stF, vres, hwfF, hExtF, Or.inr rfl, fun _ r hr => ?_, by
+      (fperm% hmF : (ArbUnaryRest stF res (w + 200#64) vsumW ⋆ _) mF)
+    fsep_apply [monoRestL hExtF, toMagSlotL (p := (scrPtr + 32#64)),
+      toArbSlotL (p := (w + 200#64))] at h
+    fsteps_straight; refine hJf 1#64 mF ⟨stF, vres, hwfF, hExtF, Or.inr rfl, fun _ r hr => ?_, by
       simp only [↓reduceIte]
-      have hc := logSlots_to_region scrPtr w mF (by framecalc using h); framecalc using hc⟩
+      have hc := logSlots_to_region scrPtr w mF (fperm% h); fperm hc⟩
     refine hrnd _ ?_
     have h' := arb_widen_ball_rad (hvlyFIn rfl) hadd hnone hind
       (δ := cLog r - cLog (CReal.ofRat bx.mid)) (fun qr hqr => hlipLog qr hqr r hr)
     rwa [arbTrans_creal_add_sub] at h'
   · intro h0 hmF; subst h0; dsimp only
     have h := restDisjL hresNeS
-      (by framecalc using hmF : (ArbUnaryRest stF res (w + 200#64) vsumW ⋆ _) mF)
-    have h := monoRestL hExtF (by framecalc using h : (ArbUnaryRest st2 res x _ ⋆ _) mF)
-    have h := toMagSlotL (by framecalc using h : (MagAt (scrPtr + 32#64) _ ⋆ _) mF)
-    have h := toArbSlotL (by framecalc using h : (ArbAt stF (w + 200#64) _ ⋆ _) mF)
-    wp_unfold; exact hJf 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
+      (fperm% hmF : (ArbUnaryRest stF res (w + 200#64) vsumW ⋆ _) mF)
+    fsep_apply [monoRestL hExtF, toMagSlotL (p := (scrPtr + 32#64)),
+      toArbSlotL (p := (w + 200#64))] at h
+    fsteps_straight; exact hJf 0#64 mF ⟨stF, .indet, hwfF, hExtF, Or.inl rfl,
       fun h => absurd h (by decide), by
         simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]
-        have hc := logSlots_to_region scrPtr w mF (by framecalc using h); framecalc using hc⟩
+        have hc := logSlots_to_region scrPtr w mF (fperm% h); fperm hc⟩
 
 theorem arb_log_wp (Γ : Env)
     (hPos : Γ.Has "arb_is_positive" arbIsPositiveFullSpec)
@@ -2236,49 +2216,47 @@ theorem arb_log_wp (Γ : Env)
   have hprec : prec.toNat ≤ 2 ^ 26 := hprec _ rfl
   dsimp only [Func.wp, arb_log, arb_log_body]
   obtain ⟨hrx, hmSlot0⟩ :=
-    arbUnaryPre_extract (by framecalc using hm : (ArbUnaryPre st res x vx ⋆ _) m)
+    arbUnaryPre_extract (fperm% hm)
   obtain ⟨hcap58, hscrPos, hscrFit, hmU⟩ :=
-    arbCtxPtrs_unpack (by framecalc using hm : (ArbCtxPtrs ctx poolPtr st scrPtr scrCap ⋆ _) m)
-  wp_unfold; refine ⟨poolPtr, loadVal_cell64 (by framecalc using hmU), ?_⟩
+    arbCtxPtrs_unpack (fperm% hm)
+  fsteps_straight; refine wp_load64 (v := poolPtr) (fperm% hmU) ?_; fsteps_straight
   refine wp_call_spec hPos ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vx, _, hwf, hrx, by framecalc using hmU, fun rc h01 h1iff hposSound => ?_⟩
+  refine ⟨st, vx, _, hwf, hrx, fperm% hmU, fun rc h01 h1iff hposSound => ?_⟩
   dsimp only; fbranch hnp hp
   · refine wp_call_spec hIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, ArbCtxPtrs ctx poolPtr st scrPtr scrCap ⋆ ArbUnaryRest st res x vx ⋆ R,
-      hwf, by framecalc using hmSlot0, fun m1 hm1 => by
-        dsimp only; wp_unfold
+      hwf, fperm% hmSlot0, fun m1 hm1 => by
+        fsteps_straight
         exact (hQ 1#64 st .indet m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1
-          rfl (fun _ _ _ => trivial) (fun _ h => by cases h) (by framecalc using hm1)⟩
+          rfl (fun _ _ _ => trivial) (fun _ h => by cases h) (fperm% hm1)⟩
   have hrc1 : rc = 1#64 := h01.resolve_left hp
   obtain ⟨bx, rfl, hradLt⟩ := h1iff.mp hrc1
   have hdom : ∀ r : CReal, CReal.inBall r bx → (0 : CReal) < r := hposSound hrc1
   have hmidPos : 0 < bx.mid := by have := bx.rad_nonneg; grind
-  wp_unfold; refine ⟨scrPtr, loadVal_cell64 (by framecalc using hmU),
-    BitVec.ofNat 64 scrCap, loadVal_cell64 (by framecalc using hmU), ?_⟩
+  refine wp_ctx_loads (fperm% hmU) ?_
   refine wp_arb_alloc_two_or_fail hAlloc (sz1 := 48) (sz2 := 280) (n2 := 7#64) ?_ (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by framecalc using hm) ?_ ?_
+    (fperm% hm) ?_ ?_
   · decide
   · intro mF hmF
-    have hmS := (arbUnaryPre_extract (by framecalc using hmF : (ArbUnaryPre st res x _ ⋆ _) mF)).2
-    wp_unfold; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hmS)
+    have hmS := (arbUnaryPre_extract (fperm% hmF)).2
+    fsteps_straight; exact (hQ 0#64 st .indet mF (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hmS)
   intro m2 _ _ _ h328Le _ _ hm2; let mw := scrPtr; let w := scrPtr + 48#64
   have hm2M := arbTrans_region_to_magSlots_sep 3 (by decide)
-    (by framecalc using hm2 : (region mw 48 ⋆ _) m2)
+    (fperm% hm2 : (region mw 48 ⋆ _) m2)
   have hm2A := arbTrans_region_to_arbSlots_sep 7 (by decide)
-    (by framecalc using hm2M : (region w 280 ⋆ _) m2)
+    (fperm% hm2M : (region w 280 ⋆ _) m2)
   simp only [arbTrans_magSlots, arbTrans_arbSlots, BitVec.add_assoc, BitVec.reduceAdd] at hm2A
-  obtain ⟨hcap2, hpos2, hfit2, hm2U⟩ := arbCtxPtrs_unpack
-    (by framecalc using hm2A : (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆ _) m2)
-  have hm1_16 : BitVec.signExtend 64 (1 : BitVec 32) * (16 : BitVec 64) = 16#64 := by decide
-  have hm2_16 : BitVec.signExtend 64 (2 : BitVec 32) * (16 : BitVec 64) = 32#64 := by decide
-  have hw1_40 : BitVec.signExtend 64 (1 : BitVec 32) * (40 : BitVec 64) = 40#64 := by decide
-  have hw2_40 : BitVec.signExtend 64 (2 : BitVec 32) * (40 : BitVec 64) = 80#64 := by decide
-  have hw3_40 : BitVec.signExtend 64 (3 : BitVec 32) * (40 : BitVec 64) = 120#64 := by decide
-  have hw4_40 : BitVec.signExtend 64 (4 : BitVec 32) * (40 : BitVec 64) = 160#64 := by decide
-  have hw5_40 : BitVec.signExtend 64 (5 : BitVec 32) * (40 : BitVec 64) = 200#64 := by decide
-  have hw6_40 : BitVec.signExtend 64 (6 : BitVec 32) * (40 : BitVec 64) = 240#64 := by decide
+  obtain ⟨hcap2, hpos2, hfit2, hm2U⟩ := arbCtxPtrs_unpack (fperm% hm2A)
+  have hm1_16 : (1#64 : BitVec 64) * 16 = 16#64 := rfl
+  have hm2_16 : (2#64 : BitVec 64) * 16 = 32#64 := rfl
+  have hw1_40 : (1#64 : BitVec 64) * 40 = 40#64 := rfl
+  have hw2_40 : (2#64 : BitVec 64) * 40 = 80#64 := rfl
+  have hw3_40 : (3#64 : BitVec 64) * 40 = 120#64 := rfl
+  have hw4_40 : (4#64 : BitVec 64) * 40 = 160#64 := rfl
+  have hw5_40 : (5#64 : BitVec 64) * 40 = 200#64 := rfl
+  have hw6_40 : (6#64 : BitVec 64) * 40 = 240#64 := rfl
   -- Step 1: compute `rprop` (`mw + 2`)
   refine wp_join0 (fun m3 => ∃ vrprop : Option Rat,
       (∀ qr, vrprop = some qr → ∀ r, CReal.inBall r bx →
@@ -2291,56 +2269,57 @@ theorem arb_log_wp (Γ : Env)
         ArbUnaryPre st res x (.ball bx) ⋆ R) m3) ?_ ?_; rotate_left
   · intro _ hJrp
     obtain ⟨⟨_, _, ⟨rfl, rfl⟩, hrfx2, ⟨Rm2, hm2Rm⟩⟩, _⟩ :=
-      arbUnaryPre_extract (by framecalc using hm2U : (ArbUnaryPre st res x _ ⋆ _) m2)
-    wp_unfold; refine wp_call_spec hMagIsZero ?_; dsimp only [vals, Arg.val]
+      arbUnaryPre_extract (fperm% hm2U)
+    fsteps_straight; refine wp_call_spec hMagIsZero ?_; dsimp only [vals, Arg.val]
     refine ⟨some bx.rad, Rm2, hm2Rm, ?_⟩; dsimp only; fbranch hrz1 hrz0
     · have hrad0 : bx.rad = 0 := by
         by_cases h : bx.rad = 0; · exact h
         · simp only [Option.some.injEq, h, ↓reduceIte] at hrz1; exact absurd rfl hrz1
-      wp_unfold; rw [hm2_16]; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
-      refine ⟨_, by framecalc using hm2A, fun m3 hm3 => by
-        dsimp only; wp_unfold; exact hJrp m3 ⟨some 0,
+      fsteps_straight; rw [hm2_16]; refine wp_call_spec hMagZero ?_; dsimp only [vals, Arg.val]
+      refine ⟨_, fperm% hm2A, fun m3 hm3 => by
+        fsteps_straight; exact hJrp m3 ⟨some 0,
           fun _ h => log_rprop_lip (vmlo := none) (vrho := none) hmidPos (Or.inl ⟨hrad0, rfl⟩) h,
-          by framecalc using hm3⟩⟩
+          fperm% hm3⟩⟩
     · have hradNz : bx.rad ≠ 0 := fun h => by
         simp only [h, ↓reduceIte] at hrz0; exact absurd hrz0 (by decide)
-      wp_unfold; refine ⟨poolPtr, loadVal_cell64 (by framecalc using hm2U), ?_⟩
+      fsteps_straight; refine wp_load64 (v := poolPtr) (fperm% hm2U) ?_; fsteps_straight
       refine wp_call_spec hGetMagLo ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, .finite bx.mid, _, hwf, hrfx2, by framecalc using hm2U,
+      refine ⟨st, .finite bx.mid, _, hwf, hrfx2, fperm% hm2U,
         fun vmlo m3a hmlo hm3a => ?_⟩
       dsimp only
-      have hmloNn := magWord_val_nonneg_opt (by framecalc using hm3a : (MagAt mw vmlo ⋆ _) m3a)
+      have hmloNn := magWord_val_nonneg_opt (fperm% hm3a : (MagAt mw vmlo ⋆ _) m3a)
       obtain ⟨⟨_, _, ⟨rfl, rfl⟩, _, hrmx3a⟩, _⟩ :=
-        arbUnaryPre_extract (by framecalc using hm3a : (ArbUnaryPre st res x _ ⋆ _) m3a)
-      wp_unfold; rw [hm1_16]
-      refine wp_mag_div_reads hMagDiv hrmx3a (MagReads.of_magAt (by framecalc using hm3a))
-        (by framecalc using hm3a) fun vrho m3b hrho hm3b => ?_
+        arbUnaryPre_extract (fperm% hm3a)
+      fsteps_straight; rw [hm1_16]
+      refine wp_mag_div_reads hMagDiv hrmx3a (MagReads.of_magAt (by fperm hm3a))
+        (by fperm hm3a) fun vrho m3b hrho hm3b => ?_
       obtain ⟨rm, re, hwfr, hvalr, hldr0, hldr1⟩ := MagReads.load_pair
-        (MagReads.of_magAt (by framecalc using hm3b : (MagAt (mw + 16#64) vrho ⋆ _) m3b))
-      wp_unfold; rw [hm2_16, hm1_16]; refine wp_call_spec hMagGeom ?_; dsimp only [vals, Arg.val]
-      refine ⟨rm, re, _, hldr0, hldr1, hwfr, by framecalc using hm3b,
+        (MagReads.of_magAt (fperm% hm3b : (MagAt (mw + 16#64) vrho ⋆ _) m3b))
+      fsteps_straight; rw [hm2_16, hm1_16]
+      refine wp_call_spec hMagGeom ?_; dsimp only [vals, Arg.val]
+      refine ⟨rm, re, _, hldr0, hldr1, hwfr, fperm% hm3b,
         fun vrprop m3 hgeom hm3 => ?_⟩
       dsimp only; rw [hvalr] at hgeom
-      have hm3C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (by framecalc using hm3 :
+      have hm3C := arbCtxPtrs_pack hcap2 hpos2 hfit2 (fperm% hm3 :
         (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 328#64) ⋆
           cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 328)) ⋆
           BiPool.At poolPtr st ⋆ region (scrPtr + 328#64) (scrCap - 328) ⋆ _) m3)
-      have h := toMagSlotL (by framecalc using hm3C : (MagAt mw _ ⋆ _) m3)
-      have h := toMagSlotL (by framecalc using h : (MagAt (mw + 16#64) _ ⋆ _) m3)
-      wp_unfold; exact hJrp m3 ⟨vrprop,
+      fsep_apply [toMagSlotL (p := mw), toMagSlotL (p := (mw + 16#64))] at hm3C
+      have h := hm3C
+      fsteps_straight; exact hJrp m3 ⟨vrprop,
         fun qr hqr => log_rprop_lip hmidPos (Or.inr ⟨hradNz, hmlo, hmloNn, hrho, hgeom⟩) hqr,
-        by framecalc using h⟩
+        fperm% h⟩
   intro _ m3 ⟨vrprop, hlipLog, hm3⟩; dsimp only [Blocks.get_here]
   -- Step 2: compute exponent reduction `k`
-  obtain ⟨_, _, _, hm3U⟩ := arbCtxPtrs_unpack
-    (by framecalc using hm3 : (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆ _) m3)
+  obtain ⟨_, _, _, hm3U⟩ := arbCtxPtrs_unpack (fperm% hm3)
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, ⟨xm, xe, _, hwfX, hldx0, hldx1, _⟩, _⟩, _⟩ :=
-    arbUnaryPre_extract (by framecalc using hm3U : (ArbUnaryPre st res x _ ⋆ _) m3)
+    arbUnaryPre_extract (fperm% hm3U)
   obtain ⟨_, zx, hdx, _, helo, hehi, hqx⟩ := hwfX
   have hzxNe : zx ≠ 0 := fun h0 => by rw [h0, dyadicVal_zero_mant] at hqx; grind
-  wp_unfold; refine ⟨poolPtr, loadVal_cell64 (by framecalc using hm3U), xm, hldx0, ?_⟩
+  fsteps_straight; refine wp_load64 (v := poolPtr) (fperm% hm3U) ?_
+  fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨xm, hldx0, ?_⟩
   refine wp_call_spec hBitlen ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, zx, _, hwf, hdx, by framecalc using hm3U, ?_⟩; dsimp only
+  refine ⟨st, zx, _, hwf, hdx, fperm% hm3U, ?_⟩; dsimp only
   let bl : BitVec 64 := BitVec.ofNat 64 (natBitLen zx.natAbs)
   have hnaMax := BigInt.Denotes.biLimbs_lt_max hdx
   have hblLt : natBitLen zx.natAbs < 64 * biMaxLimbs := by
@@ -2350,10 +2329,11 @@ theorem arb_log_wp (Γ : Env)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold biMaxLimbs at hblLt; omega)]
   have hblI : bl.toInt = (bl.toNat : Int) :=
     bv64_toInt_eq_toNat_of_lt (by rw [hblN]; unfold biMaxLimbs at hblLt; omega)
-  wp_unfold; refine ⟨xe, hldx1, poolPtr, loadVal_cell64 (by framecalc using hm3U), xm, hldx0, ?_⟩
+  fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨xe, hldx1, ?_⟩
+  fsteps_straight; refine wp_load64 (v := poolPtr) (fperm% hm3U) ?_
+  fsteps_straight; rw [wp_load]; dsimp only [Arg.val]; refine ⟨xm, hldx0, ?_⟩
   refine wp_call_spec hTop64 ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, zx, _, hwf, hdx, by framecalc using hm3U, fun top _ _ _ => ?_⟩; dsimp only
-  have h1sext : (BitVec.signExtend 64 (1 : BitVec 32)) = 1#64 := by decide
+  refine ⟨st, zx, _, hwf, hdx, fperm% hm3U, fun top _ _ _ => ?_⟩; dsimp only
   have h1I : (1#64 : BitVec 64).toInt = 1 := by decide
   have hk0Bnd : -arfExpBound - 2 ≤ (xe + bl - 1#64).toInt ∧
       (xe + bl - 1#64).toInt ≤ arfExpBound + 64 * biMaxLimbs := by
@@ -2369,31 +2349,30 @@ theorem arb_log_wp (Γ : Env)
   fjoin_vars (inv := fun k m4 => m3 = m4 ∧ -(2 ^ 60 : Int) ≤ k.toInt ∧ k.toInt ≤ 2 ^ 60)
   rotate_left
   · fbranch htopGt htopLe
-    · wp_unfold; rw [h1sext]
+    · fsteps_straight
       have hk1 : (xe + BitVec.ofNat 64 (natBitLen zx.natAbs) - 1#64 + 1#64).toInt =
           (xe + BitVec.ofNat 64 (natBitLen zx.natAbs) - 1#64).toInt + 1 := by
         rw [bv64_toInt_add_small (by rw [h1I]; unfold arfExpBound biMaxLimbs at *; omega)
           (by rw [h1I]; unfold arfExpBound biMaxLimbs at *; omega), h1I]
       exact hJ _ m3 ⟨rfl, by rw [hk1]; unfold arfExpBound biMaxLimbs at *; omega,
         by rw [hk1]; unfold arfExpBound biMaxLimbs at *; omega⟩
-    · wp_unfold; rw [h1sext]
+    · fsteps_straight
       exact hJ _ m3 ⟨rfl, by unfold arfExpBound biMaxLimbs at *; omega,
         by unfold arfExpBound biMaxLimbs at *; omega⟩
   rintro ⟨rfl, hkLo, hkHi⟩
-  have hnegK : (BitVec.signExtend 64 (0 : BitVec 32) - k).toInt = -k.toInt := by
-    rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide,
-      bv64_toInt_sub_small (by rw [bv64_zero_toInt]; omega) (by rw [bv64_zero_toInt]; omega),
+  have hnegK : (0#64 - k).toInt = -k.toInt := by
+    rw [bv64_toInt_sub_small (by rw [bv64_zero_toInt]; omega) (by rw [bv64_zero_toInt]; omega),
       bv64_zero_toInt]; omega
   -- Step 3: `y = x->mid * 2^(-k)`, `ly = 2 * atanh((y-1)/(y+1)) + k * ln2`
   have hwpLe28 : (prec + 24#64).toNat ≤ 2 ^ 28 := by
     rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
       Nat.mod_eq_of_lt (by omega)]; omega
-  wp_unfold; refine wp_arb_copy_mid_to_fresh hArfSet hMagZero hwf
-    (by framecalc using hm3) fun m4 hm4 => ?_
-  have hmU4 := arbUnaryPre_of_eq (by framecalc using hm4 : (ArbAt st w _ ⋆ _) m4)
-  wp_unfold; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
+  fsteps_straight; refine wp_arb_copy_mid_to_fresh hArfSet hMagZero hwf
+    (by fperm hm3) fun m4 hm4 => ?_
+  have hmU4 := arbUnaryPre_of_eq (fperm% hm4 : (ArbAt st w _ ⋆ _) m4)
+  fsteps_straight; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨st, .ball (RatBall.point bx.mid), _, hwf, hmU4, fun vy m5 hvySc _ _ hm5 => ?_⟩
-  dsimp only; have hm5u := restEqL (by framecalc using hm5 : (ArbUnaryRest st w w _ ⋆ _) m5)
+  dsimp only; have hm5u := restEqL (fperm% hm5 : (ArbUnaryRest st w w _ ⋆ _) m5)
   let yR : CReal := CReal.ofRat bx.mid * CReal.ofRat (dyadicVal 1 (-k.toInt))
   have hyPos : (0 : CReal) < yR := by
     have hdp : (0 : Rat) < dyadicVal 1 (-k.toInt) := (dyadicVal_gt_zero_iff 1 _).mpr (by omega)
@@ -2401,8 +2380,8 @@ theorem arb_log_wp (Γ : Env)
       (by rw [← CReal.ofRat_zero]; exact (CReal.ofRat_lt_iff 0 _).mpr hdp)
   have hvyIn : vy.contains yR := by
     have h := hvySc (CReal.ofRat bx.mid) (CReal.inBall_point bx.mid); rwa [hnegK] at h
-  wp_unfold; rw [hw1_40]; refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, _, hwf, by framecalc using hm5u, fun m6 hm6 => ?_⟩; dsimp only
+  fsteps_straight; rw [hw1_40]; refine wp_call_spec hOne ?_; dsimp only [vals, Arg.val]
+  refine ⟨st, _, hwf, fperm% hm5u, fun m6 hm6 => ?_⟩; dsimp only
   refine wp_join_vars1 (fun ok1 mA => ∃ (st1 : PoolState) (vly : ArbVal),
       st1.Wf ∧ st.Extends st1 ∧ (ok1 = 0#64 ∨ ok1 = 1#64) ∧
       (ok1 = 1#64 → vly.contains (cAtanh ((yR - 1) / (yR + 1)))) ∧
@@ -2415,11 +2394,11 @@ theorem arb_log_wp (Γ : Env)
         ArbSlot res ⋆ ArbUnaryRest st1 res x (.ball bx) ⋆ R) mA) ?_ ?_; rotate_left
   · intro _ hJ1
     exact log_atanh_chain_wp (w := w) (wp_ := prec + 24#64) hSub hAdd hDiv hAtanhSmall
-      hwf hwpLe28 hyPos hvyIn (by framecalc using hm6)
-      (fun _ h => by wp_unfold; rw [hw2_40, hw1_40]; exact h)
-      (fun _ h => by wp_unfold; rw [hw3_40, hw1_40]; exact h)
-      (fun _ h => by wp_unfold; rw [hw4_40, hw2_40, hw3_40]; exact h)
-      (fun _ h => by wp_unfold; rw [hw5_40, hw4_40]; exact h) hJ1
+      hwf hwpLe28 hyPos hvyIn (fperm% hm6)
+      (fun _ h => by fsteps_straight; rw [hw2_40, hw1_40]; exact h)
+      (fun _ h => by fsteps_straight; rw [hw3_40, hw1_40]; exact h)
+      (fun _ h => by fsteps_straight; rw [hw4_40, hw2_40, hw3_40]; exact h)
+      (fun _ h => by fsteps_straight; rw [hw5_40, hw4_40]; exact h) hJ1
   -- Step 4: `ly *= 2; if (k != 0) ly += k * ln2`
   intro _ ok1 mA ⟨st1, vly, hwf1, hExt1, hok101, hvlyIn, hmA⟩; dsimp only [Blocks.get_here]
   refine wp_join_vars1 (fun ok2 mB => ∃ (st2 : PoolState) (vlyF : ArbVal),
@@ -2435,52 +2414,52 @@ theorem arb_log_wp (Γ : Env)
   · intro J2 hJ2; fbranch hok1Nz hok10; rotate_left
     · change ok1 = 0#64 at hok10; subst hok10
       simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte] at hmA
-      wp_unfold; exact hJ2 0#64 mA ⟨st1, .indet, hwf1, PoolState.Extends.refl st1, Or.inl rfl,
+      fsteps_straight; exact hJ2 0#64 mA ⟨st1, .indet, hwf1, PoolState.Extends.refl st1, Or.inl rfl,
         fun h => absurd h (by decide),
         by simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte]; exact hmA⟩
     have h1 := hok101.resolve_left hok1Nz; subst h1; simp only [↓reduceIte] at hmA
-    have hmU5 := arbUnaryPre_of_eq (by framecalc using hmA : (ArbAt st1 (w + 200#64) vly ⋆ _) mA)
-    wp_unfold; rw [hw5_40]; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
+    have hmU5 := arbUnaryPre_of_eq (fperm% hmA : (ArbAt st1 (w + 200#64) vly ⋆ _) mA)
+    fsteps_straight; rw [hw5_40]; refine wp_call_spec hMul2 ?_; dsimp only [vals, Arg.val]
     refine ⟨st1, vly, _, hwf1, hmU5, fun vly2 mB1 hsc _ _ hmB1 => ?_⟩
-    dsimp only; have hmB1u := restEqL (by framecalc using hmB1 :
+    dsimp only; have hmB1u := restEqL (fperm% hmB1 :
       (ArbUnaryRest st1 (w + 200#64) (w + 200#64) vly ⋆ _) mB1)
     have hvly2In : vly2.contains (CReal.ofRat 2 * cAtanh ((yR - 1) / (yR + 1))) := by
       have h := hsc _ (hvlyIn rfl)
-      have hd : dyadicVal 1 (BitVec.signExtend 64 (1 : BitVec 32)).toInt = 2 := by
-        rw [show (BitVec.signExtend 64 (1 : BitVec 32)).toInt = 1 by decide]
+      have hd : dyadicVal 1 (1#64 : BitVec 64).toInt = 2 := by
+        rw [show (1#64 : BitVec 64).toInt = 1 from rfl]
         unfold dyadicVal; simp [Rat.pow_succ, Rat.pow_zero]
       rw [hd, CReal.mul_comm] at h; exact h
     have hlogEq := cLog_mul_pow2_eq
       (by rw [← CReal.ofRat_zero]; exact (CReal.ofRat_lt_iff 0 _).mpr hmidPos) k.toInt
     refine wp_join_group (fun xs ml => J2 xs ml)
-      (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h) fun J2' hJ2p => ?_
-    wp_unfold; fbranch hkNz hk0; rotate_left
+      (fun _ _ _ h => by dsimp only [Blocks.get_here]; fsteps_straight; exact h) fun J2' hJ2p => ?_
+    fsteps_straight; fbranch hkNz hk0; rotate_left
     · have hkI0 : k.toInt = 0 := by rw [hk0]; decide
-      refine hJ2p (1#64, ()) mB1 (hJ2 1#64 mB1 ⟨st1, vly2, hwf1,
+      fsteps_straight; refine hJ2p (1#64, ()) mB1 (hJ2 1#64 mB1 ⟨st1, vly2, hwf1,
         PoolState.Extends.refl st1, Or.inr rfl, fun _ => ?_,
-        by simp only [↓reduceIte]; framecalc using hmB1u⟩)
+        by simp only [↓reduceIte]; fperm hmB1u⟩)
       rw [hlogEq, hkI0, Rat.intCast_zero, CReal.ofRat_zero, CReal.zero_mul, CReal.add_zero]
       dsimp only [yR] at hvly2In; rw [hkI0, Int.neg_zero] at hvly2In; exact hvly2In
     fjoin_vars (inv := fun uk mB2 => mB1 = mB2); rotate_left
     · fbranch hkN hkNn
-      · wp_unfold; exact hJ (0#64 - k) mB1 rfl
-      · wp_unfold; exact hJ k mB1 rfl
-    rintro rfl; wp_unfold
+      · fsteps_straight; exact hJ (0#64 - k) mB1 rfl
+      · fsteps_straight; exact hJ k mB1 rfl
+    rintro rfl; fsteps_straight
     refine wp_join_group (fun xs ml => J2' xs ml)
-      (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h) fun _ hJ2pp => ?_
+      (fun _ _ _ h => by dsimp only [Blocks.get_here]; fsteps_straight; exact h) fun _ hJ2pp => ?_
     exact log_add_klog2_wp (w := w) (uk := uk) hLog2 hMulSi hAdd hprec hmidPos hwf1 hvly2In
-      (by framecalc using hmB1u)
-      (fun _ h => by wp_unfold; rw [hw6_40]; exact h)
-      (fun _ h => by wp_unfold; rw [hw6_40]; exact h)
-      (fun _ h => by wp_unfold; rw [hw5_40, hw6_40]; exact h)
+      (fperm% hmB1u)
+      (fun _ h => by fsteps_straight; rw [hw6_40]; exact h)
+      (fun _ h => by fsteps_straight; rw [hw6_40]; exact h)
+      (fun _ h => by fsteps_straight; rw [hw5_40, hw6_40]; exact h)
       (fun ok2 mB hInv => hJ2pp (ok2, ()) mB (hJ2p (ok2, ()) mB (hJ2 ok2 mB hInv)))
   -- Step 5: widen `ly` by `rprop`, round into `res`, restore scratch!
   intro _ ok2 mB ⟨st2, vlyF, hwf2, hExt2, hok201, hvlyFIn, hmB⟩; dsimp only [Blocks.get_here]
   have hExt12 := PoolState.Extends.trans hExt1 hExt2
   exact log_exit_wp (w := w) hMagAdd hSetRnd rfl hcap58 hscrPos hscrFit h328Le hwf2 hExt12
     hok201 hdom hvlyFIn hlipLog hmB
-    (fun _ _ h => by wp_unfold; rw [hw5_40, hm2_16]; exact h)
-    (fun _ _ h => by wp_unfold; rw [hw5_40]; exact h) hQ
+    (fun _ _ h => by fsteps_straight; rw [hw5_40, hm2_16]; exact h)
+    (fun _ _ h => by fsteps_straight; rw [hw5_40]; exact h) hQ
 
 end
 

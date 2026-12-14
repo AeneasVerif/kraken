@@ -470,6 +470,40 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_linear_array(
     return mod;
 }
 
+std::shared_ptr<SolidModelVerified> SolidModelVerified::create_polar_array(
+        const SolidModelVerified &src, double px, double py, double pz, double ax, double ay, double az,
+        uint32_t count, int32_t offset_num, int32_t step_num, uint32_t angle_den, BrepCtx &ctx, uint64_t flags)
+{
+    auto mod = std::make_shared<SolidModelVerified>();
+    BrepBigRat pt[3]{}, dir[3]{};
+    brep_common::init_coord_rat(&pt[0], px);
+    brep_common::init_coord_rat(&pt[1], py);
+    brep_common::init_coord_rat(&pt[2], pz);
+    brep_common::init_coord_rat(&dir[0], ax);
+    brep_common::init_coord_rat(&dir[1], ay);
+    brep_common::init_coord_rat(&dir[2], az);
+
+    auto t0 = std::chrono::steady_clock::now();
+    u64 rc = brep_make_polar_array_rat(&ctx, &mod->m_shell_acc, &src.m_shell_acc, pt, dir, count, offset_num, step_num,
+                                       angle_den, flags);
+    auto t1 = std::chrono::steady_clock::now();
+    for (int c = 0; c < 3; c++) {
+        br_clear(&pt[c]);
+        br_clear(&dir[c]);
+    }
+    if (rc != BREP_OK || mod->m_shell_acc.n_faces == 0) {
+        brep_shell_free(&mod->m_shell_acc);
+        return nullptr;
+    }
+    mod->m_has_acc = true;
+    brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
+    mod->m_has_shell = true;
+    mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    mod->m_stats.cert_rc = (int)BREP_OK;
+    mod->triangulate_and_find_edges(ctx);
+    return mod;
+}
+
 std::shared_ptr<SolidModelVerified> SolidModelVerified::create_mirror_plane(
         const SolidModelVerified &src, double px, double py, double pz, double nx, double ny, double nz,
         bool include_original, BrepCtx &ctx, uint64_t flags)

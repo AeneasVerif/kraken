@@ -72,6 +72,21 @@ public theorem MpzCanon.wf {o : LcnfObj} (h : MpzCanon o) : o.Wf := by
   · simp [htag, closureTag, arrayTag, sarrayTag, stringTag, mpzTag]
     exact ⟨hl, hcap, by omega⟩
 
+public theorem utf8DecodeStepAt_pos {bs : List UInt8} {idx : Nat} (h : idx < bs.length) :
+    1 ≤ utf8DecodeStepAt bs idx ∧ idx + utf8DecodeStepAt bs idx ≤ bs.length := by
+  unfold utf8DecodeStepAt
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
+  dsimp only
+  split
+  · omega
+  · split
+    · split <;> omega
+    · split
+      · split <;> omega
+      · split
+        · split <;> omega
+        · omega
+
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

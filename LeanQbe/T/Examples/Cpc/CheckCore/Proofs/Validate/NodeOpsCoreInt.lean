@@ -714,251 +714,239 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
             refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, fun hne => bne_iff_ne.mpr hne,
               hhm.elim, ?_⟩
-            c0_hstraight
-            refine wp_jnz_split (fun _ => ?_) (fun hcntRaw => ?_)
-            · c0_hstraight; exact herrB.elim
-            · have hcntPos : 1 ≤ rawOpCnt nr := by
-                have hne0 : (cnt : BitVec 32) ≠ 0#32 := beq_eq_false_iff_ne.mp hcntRaw
-                have hneNat : cnt.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
-                dsimp only at hcnt
-                omega
-              clear hcntRaw
-              rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0) hcntPos with
-                ⟨har1, har3, h3Imp0, _, hc0B, hc0S⟩
-              rcases rawOpChildren_pos_cons t.1 (t.2.1 / 4) nr hcntPos with ⟨rest, hcons, hrestLen⟩
-              let c0 := (rawOpChildAt t.1 (t.2.1 / 4) (nr.op_ar >>> 16) nr.a0 nr.a1 0).toNat
-              obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  clear hmN Rn
-                  obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
-                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
-                  refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
-                    t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1, har3, h3Imp0,
-                      hmBuf, ?_⟩
-                  clear hmBuf Rbuf
-                  try c0_hstraight
-                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
-                  refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S, hhm.elim, ?_⟩
-                  dsimp only
-                  c0_hstraight
-                  refine wp_jnz_split (fun _ => ?_) (fun hbv0Raw => ?_)
-                  · c0_hstraight; exact herrB.elim
-                  · have hbv0 : (rawNodeSpack in0 cert c0 >>> 32) = 3#64 := by
-                      dsimp only [Arg.val] at hbv0Raw
-                      exact bne_eq_false_iff_eq.mp hbv0Raw
-                    clear hbv0Raw
+            fsteps_straight
+            fguard_ok herrB.elim => hcntNe0
+            have hcntPos : 1 ≤ rawOpCnt nr := by
+              have hneNat : cnt.toNat ≠ 0 := fun h => hcntNe0 (BitVec.eq_of_toNat_eq h)
+              dsimp only at hcnt; omega
+            rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0) hcntPos with
+              ⟨har1, har3, h3Imp0, _, hc0B, hc0S⟩
+            rcases rawOpChildren_pos_cons t.1 (t.2.1 / 4) nr hcntPos with ⟨rest, hcons, hrestLen⟩
+            let c0 := (rawOpChildAt t.1 (t.2.1 / 4) (nr.op_ar >>> 16) nr.a0 nr.a1 0).toNat
+            obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                clear hmN Rn
+                obtain ⟨Rbuf, hmBuf⟩ := hlpBB.elim.2.2.2.2.2.2 hhm.elim
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hChildAt
+                refine ⟨if (isCertW != 0#32) then certPtr else in0Ptr,
+                  t.1, t.2.1 / 4, Rbuf, hlpBB.elim.2.2.1, hlpBB.elim.1, har1, har3, h3Imp0,
+                    hmBuf, ?_⟩
+                clear hmBuf Rbuf; fsteps_straight
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
+                refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S, hhm.elim, ?_⟩
+                dsimp only; fguard_ok herrB.elim => hbv0
+                refine wp_join_same (ts := [])
+                  (fun () => op = 0x0040#32 ∨ op = 0x0041#32)
+                  (fun _ () hG1 => ?_)
+                  (fun _j1 hJ1 => ?_)
+                · frecipe c0_op_nb
+                  have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
+                  have hrNil : rest = [] :=
+                    List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
+                  exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
+                    ⟨c0, rest, hcons, hbv0, Or.inl ⟨hG1, hrNil,
+                      by first | assumption | (symm; assumption)⟩⟩
+                · c0_hfast_nogrp_nobound
+                  · apply hJ1; exact Or.inl (by wnf_omega)
+                  · apply hJ1; exact Or.inr (by wnf_omega)
+                  · -- Group 2 (`0x0042`):
+                    have hG2 : op = 0x0042#32 := by wnf_omega
+                    frecipe c0_op_nb
+                    have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
+                    have hrNil : rest = [] :=
+                      List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
+                    exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
+                      ⟨c0, rest, hcons, hbv0, Or.inr (Or.inl ⟨hG2, hrNil, by wnf_omega⟩)⟩
+                  · -- Group 3 (`0x006C | 0x006D | 0x006E`):
                     refine wp_join_same (ts := [])
-                      (fun () => op = 0x0040#32 ∨ op = 0x0041#32)
-                      (fun _ () hG1 => ?_)
-                      (fun _j1 hJ1 => ?_)
+                      (fun () => op = 0x006C#32 ∨ op = 0x006D#32 ∨ op = 0x006E#32)
+                      (fun _ () hG3 => ?_)
+                      (fun _j3 hJ3 => ?_)
                     · frecipe c0_op_nb
                       have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                       have hrNil : rest = [] :=
                         List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
                       exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
-                        ⟨c0, rest, hcons, hbv0, Or.inl ⟨hG1, hrNil,
-                          by first | assumption | (symm; assumption)⟩⟩
+                        ⟨c0, rest, hcons, hbv0,
+                          Or.inr (Or.inr (Or.inl ⟨hG3, hrNil, by wnf_omega⟩))⟩
                     · c0_hfast_nogrp_nobound
-                      · apply hJ1; exact Or.inl (by wnf_omega)
-                      · apply hJ1; exact Or.inr (by wnf_omega)
-                      · -- Group 2 (`0x0042`):
-                        have hG2 : op = 0x0042#32 := by wnf_omega
-                        frecipe c0_op_nb
-                        have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
-                        have hrNil : rest = [] :=
-                          List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
-                        exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
-                          ⟨c0, rest, hcons, hbv0, Or.inr (Or.inl ⟨hG2, hrNil, by wnf_omega⟩)⟩
-                      · -- Group 3 (`0x006C | 0x006D | 0x006E`):
+                      · apply hJ3; exact Or.inl (by wnf_omega)
+                      · apply hJ3; exact Or.inr (Or.inl (by wnf_omega))
+                      · apply hJ3; exact Or.inr (Or.inr (by wnf_omega))
+                      · -- Group 4 (`0x0043 | 0x0044 | 0x0045 | 0x0049 | 0x004B`):
                         refine wp_join_same (ts := [])
-                          (fun () => op = 0x006C#32 ∨ op = 0x006D#32 ∨ op = 0x006E#32)
-                          (fun _ () hG3 => ?_)
-                          (fun _j3 hJ3 => ?_)
+                          (fun () => op = 0x0043#32 ∨ op = 0x0044#32 ∨ op = 0x0045#32 ∨
+                            op = 0x0049#32 ∨ op = 0x004B#32)
+                          (fun _ () hG4 => ?_)
+                          (fun _j4 hJ4 => ?_)
                         · frecipe c0_op_nb
-                          have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
-                          have hrNil : rest = [] :=
-                            List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
-                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
-                            ⟨c0, rest, hcons, hbv0,
-                              Or.inr (Or.inr (Or.inl ⟨hG3, hrNil, by wnf_omega⟩))⟩
+                          have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
+                          have hrNe : rest ≠ [] := fun h => by
+                            have := congrArg List.length h; simp [hrestLen] at this; omega
+                          have hdEq : declSp = rawNodeSpack in0 cert c0 :=
+                            by first | assumption | (symm; assumption)
+                          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
+                          refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
+                            fun r hr01 hr1 => ?_⟩
+                          c0_hfast_nobound
+                          apply hQB.elim r hr01; intro h1
+                          have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
+                              rawNodeSpack in0 cert c = rawNodeSpack in0 cert c0 := by
+                            have h' := hr1 h1
+                            cases (isCertW != 0#32) <;> exact h'
+                          exact ⟨c0, rest, hcons, hbv0,
+                            Or.inr (Or.inr (Or.inr (Or.inl ⟨hG4, hrNe, hdEq, hall⟩)))⟩
                         · c0_hfast_nogrp_nobound
-                          · apply hJ3; exact Or.inl (by wnf_omega)
-                          · apply hJ3; exact Or.inr (Or.inl (by wnf_omega))
-                          · apply hJ3; exact Or.inr (Or.inr (by wnf_omega))
-                          · -- Group 4 (`0x0043 | 0x0044 | 0x0045 | 0x0049 | 0x004B`):
+                          · apply hJ4; exact Or.inl (by wnf_omega)
+                          · apply hJ4; exact Or.inr (Or.inl (by wnf_omega))
+                          · apply hJ4; exact Or.inr (Or.inr (Or.inl (by wnf_omega)))
+                          · apply hJ4; exact Or.inr (Or.inr (Or.inr (Or.inl (by wnf_omega))))
+                          · apply hJ4; exact Or.inr (Or.inr (Or.inr (Or.inr (by wnf_omega))))
+                          · -- Group 5 (`[0x46..0x48] | 0x4A | [0x4C..0x53]`):
                             refine wp_join_same (ts := [])
-                              (fun () => op = 0x0043#32 ∨ op = 0x0044#32 ∨ op = 0x0045#32 ∨
-                                op = 0x0049#32 ∨ op = 0x004B#32)
-                              (fun _ () hG4 => ?_)
-                              (fun _j4 hJ4 => ?_)
+                              (fun () => (0x0046 ≤ op.toNat ∧ op.toNat ≤ 0x0048) ∨
+                                op = 0x004A#32 ∨ (0x004C ≤ op.toNat ∧ op.toNat ≤ 0x0053))
+                              (fun _ () hG5 => ?_)
+                              (fun _j5 hJ5 => ?_)
                             · frecipe c0_op_nb
-                              have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
-                              have hrNe : rest ≠ [] := fun h => by
-                                have := congrArg List.length h; simp [hrestLen] at this; omega
+                              have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
                               have hdEq : declSp = rawNodeSpack in0 cert c0 :=
                                 by first | assumption | (symm; assumption)
-                              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAllSp
-                              refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
-                                fun r hr01 hr1 => ?_⟩
-                              c0_hfast_nobound
-                              apply hQB.elim r hr01; intro h1
-                              have hall : ∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
-                                  rawNodeSpack in0 cert c = rawNodeSpack in0 cert c0 := by
-                                have h' := hr1 h1
-                                cases (isCertW != 0#32) <;> exact h'
-                              exact ⟨c0, rest, hcons, hbv0,
-                                Or.inr (Or.inr (Or.inr (Or.inl ⟨hG4, hrNe, hdEq, hall⟩)))⟩
-                            · c0_hfast_nogrp_nobound
-                              · apply hJ4; exact Or.inl (by wnf_omega)
-                              · apply hJ4; exact Or.inr (Or.inl (by wnf_omega))
-                              · apply hJ4; exact Or.inr (Or.inr (Or.inl (by wnf_omega)))
-                              · apply hJ4; exact Or.inr (Or.inr (Or.inr (Or.inl (by wnf_omega))))
-                              · apply hJ4; exact Or.inr (Or.inr (Or.inr (Or.inr (by wnf_omega))))
-                              · -- Group 5 (`[0x46..0x48] | 0x4A | [0x4C..0x53]`):
-                                refine wp_join_same (ts := [])
-                                  (fun () => (0x0046 ≤ op.toNat ∧ op.toNat ≤ 0x0048) ∨
-                                    op = 0x004A#32 ∨ (0x004C ≤ op.toNat ∧ op.toNat ≤ 0x0053))
-                                  (fun _ () hG5 => ?_)
-                                  (fun _j5 hJ5 => ?_)
-                                · frecipe c0_op_nb
+                              rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
+                                ⟨_, hch2, _, _, ha1B, ha1S⟩
+                              have hrest1 : rest = [nr.a1.toNat] := by
+                                rw [hch2] at hcons
+                                exact (List.cons.inj hcons).2.symm
+                              obtain ⟨Rn2,
+                                hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  clear hmN2 Rn2
+                                  apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                                  apply hNodeSp
+                                  refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B,
+                                    ha1S,
+                                    hhm.elim, ?_⟩
+                                  frecipe c0_op_nb
+                                  exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
+                                    ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
+                                      (Or.inl ⟨hG5, nr.a1.toNat, hrest1, hdEq,
+                                        by first | assumption | (symm; assumption)⟩))))⟩
+                            · -- Tail: G5 + G6 (`0x54`) + G7 (`0x55`) + G8 (`[0x5C..0x6A]`)
+                              dsimp only
+                              refine wp_join_same (ts := []) (fun () => True)
+                                (fun _ () _ => ?_)
+                                (fun _j5a hJ5a => by
+                                  c0_hfast_nogrp_nobound
+                                  · apply hJ5; wnf_omega
+                                  · exact hJ5a () trivial
+                                  · exact hJ5a () trivial)
+                              c0_hfast_nogrp_nobound
+                              · apply hJ5; wnf_omega
+                              · refine wp_join_same (ts := []) (fun () => True)
+                                  (fun _ () _ => ?_)
+                                  (fun _j5b hJ5b => by
+                                    c0_hfast_nogrp_nobound
+                                    · apply hJ5; wnf_omega
+                                    · exact hJ5b () trivial
+                                    · exact hJ5b () trivial)
+                                frecipe c0_op_nb
+                                · -- Group 6 (`0x0054`):
+                                  have hG6 : op = 0x0054#32 := by wnf_omega
                                   have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
-                                  have hdEq : declSp = rawNodeSpack in0 cert c0 :=
-                                    by first | assumption | (symm; assumption)
+                                  have hdEq : declSp =
+                                      (3#64 <<< 32) ||| BitVec.ofNat 64 1 := by wnf_omega
                                   rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
                                     ⟨_, hch2, _, _, ha1B, ha1S⟩
                                   have hrest1 : rest = [nr.a1.toNat] := by
                                     rw [hch2] at hcons
                                     exact (List.cons.inj hcons).2.symm
                                   obtain ⟨Rn2,
-                                    hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
+                                    hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
+                                    hhm.elim
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
                                       clear hmN2 Rn2
                                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
                                       apply hNodeSp
-                                      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B,
-                                        ha1S,
+                                      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
+                                        ha1B, ha1S,
                                         hhm.elim, ?_⟩
                                       frecipe c0_op_nb
                                       exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                         ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
-                                          (Or.inl ⟨hG5, nr.a1.toNat, hrest1, hdEq,
-                                            by first | assumption | (symm; assumption)⟩))))⟩
-                                · -- Tail: G5 + G6 (`0x54`) + G7 (`0x55`) + G8 (`[0x5C..0x6A]`)
-                                  dsimp only
-                                  refine wp_join_same (ts := []) (fun () => True)
-                                    (fun _ () _ => ?_)
-                                    (fun _j5a hJ5a => by
-                                      c0_hfast_nogrp_nobound
-                                      · apply hJ5; wnf_omega
-                                      · exact hJ5a () trivial
-                                      · exact hJ5a () trivial)
-                                  c0_hfast_nogrp_nobound
-                                  · apply hJ5; wnf_omega
-                                  · refine wp_join_same (ts := []) (fun () => True)
-                                      (fun _ () _ => ?_)
-                                      (fun _j5b hJ5b => by
-                                        c0_hfast_nogrp_nobound
-                                        · apply hJ5; wnf_omega
-                                        · exact hJ5b () trivial
-                                        · exact hJ5b () trivial)
-                                    frecipe c0_op_nb
-                                    · -- Group 6 (`0x0054`):
-                                      have hG6 : op = 0x0054#32 := by wnf_omega
-                                      have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
-                                      have hdEq : declSp =
-                                          (3#64 <<< 32) ||| BitVec.ofNat 64 1 := by wnf_omega
-                                      rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
-                                        ⟨_, hch2, _, _, ha1B, ha1S⟩
-                                      have hrest1 : rest = [nr.a1.toNat] := by
-                                        rw [hch2] at hcons
-                                        exact (List.cons.inj hcons).2.symm
-                                      obtain ⟨Rn2,
-                                        hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
-                                        hhm.elim
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          clear hmN2 Rn2
-                                          apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                          apply hNodeSp
-                                          refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
-                                            ha1B, ha1S,
-                                            hhm.elim, ?_⟩
-                                          frecipe c0_op_nb
-                                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
-                                            ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
-                                              (Or.inr (Or.inl ⟨hG6, nr.a1.toNat, hrest1, hdEq,
-                                                by first | assumption | (symm; assumption)⟩)))))⟩
-                                    · -- Group 7 (`0x0055`):
-                                      have hG7 : op = 0x0055#32 := by wnf_omega
+                                          (Or.inr (Or.inl ⟨hG6, nr.a1.toNat, hrest1, hdEq,
+                                            by first | assumption | (symm; assumption)⟩)))))⟩
+                                · -- Group 7 (`0x0055`):
+                                  have hG7 : op = 0x0055#32 := by wnf_omega
+                                  apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                                  apply hSumBv
+                                  refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
+                                    fun tw htw => ?_⟩
+                                  frecipe c0_op_nb
+                                  have htwNe : tw ≠ 0#64 := by wnf_omega
+                                  have htwProps :
+                                      2 ≤ (rawOpChildren t.1 (t.2.1 / 4) nr).length ∧
+                                      (∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
+                                        (rawNodeSpack in0 cert c >>> 32) = 3#64) ∧
+                                      tw.toNat =
+                                        ((rawOpChildren t.1 (t.2.1 / 4) nr).map fun c =>
+                                          (BitVec.setWidth 32
+                                            (rawNodeSpack in0 cert c)).toNat).sum ∧
+                                      1 ≤ tw.toNat ∧ tw.toNat < maxBvWidth := by
+                                    have hp := htw htwNe
+                                    cases (isCertW != 0#32) <;> exact hp
+                                  rcases htwProps with ⟨hlen2, hbvAll, htwSum, htw1, htwMax⟩
+                                  have hrNe : rest ≠ [] := fun h => by
+                                    rw [hcons, h] at hlen2; simp at hlen2
+                                  have htwOfNat : BitVec.ofNat 64 tw.toNat = tw := by
+                                    apply BitVec.eq_of_toNat_eq
+                                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt tw.isLt]
+                                  have hdEq : declSp = (3#64 <<< 32) |||
+                                      BitVec.ofNat 64
+                                        ((rawOpChildren t.1 (t.2.1 / 4) nr).map fun c =>
+                                          (BitVec.setWidth 32
+                                            (rawNodeSpack in0 cert c)).toNat).sum := by
+                                    rw [← htwSum, htwOfNat]
+                                    (first | assumption | (symm; assumption))
+                                  exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
+                                    ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
+                                      (Or.inr (Or.inr (Or.inl ⟨hG7, hrNe, hbvAll,
+                                        by rw [← htwSum]; exact htw1,
+                                        by rw [← htwSum]; exact htwMax,
+                                        hdEq⟩))))))⟩
+                                · -- Group 8 (`0x005C .. 0x006A`):
+                                  have hG8 : 0x005C ≤ op.toNat ∧ op.toNat ≤ 0x006A := by
+                                    wnf_omega
+                                  have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
+                                  have hdB : declSp = 0#64 := by wnf_omega
+                                  rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
+                                    ⟨_, hch2, _, _, ha1B, ha1S⟩
+                                  have hrest1 : rest = [nr.a1.toNat] := by
+                                    rw [hch2] at hcons
+                                    exact (List.cons.inj hcons).2.symm
+                                  obtain ⟨Rn2,
+                                    hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
+                                    hhm.elim
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      clear hmN2 Rn2
                                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                      apply hSumBv
-                                      refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
-                                        fun tw htw => ?_⟩
+                                      apply hNodeSp
+                                      refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
+                                        ha1B, ha1S,
+                                        hhm.elim, ?_⟩
                                       frecipe c0_op_nb
-                                      have htwNe : tw ≠ 0#64 := by wnf_omega
-                                      have htwProps :
-                                          2 ≤ (rawOpChildren t.1 (t.2.1 / 4) nr).length ∧
-                                          (∀ c ∈ rawOpChildren t.1 (t.2.1 / 4) nr,
-                                            (rawNodeSpack in0 cert c >>> 32) = 3#64) ∧
-                                          tw.toNat =
-                                            ((rawOpChildren t.1 (t.2.1 / 4) nr).map fun c =>
-                                              (BitVec.setWidth 32
-                                                (rawNodeSpack in0 cert c)).toNat).sum ∧
-                                          1 ≤ tw.toNat ∧ tw.toNat < maxBvWidth := by
-                                        have hp := htw htwNe
-                                        cases (isCertW != 0#32) <;> exact hp
-                                      rcases htwProps with ⟨hlen2, hbvAll, htwSum, htw1, htwMax⟩
-                                      have hrNe : rest ≠ [] := fun h => by
-                                        rw [hcons, h] at hlen2; simp at hlen2
-                                      have htwOfNat : BitVec.ofNat 64 tw.toNat = tw := by
-                                        apply BitVec.eq_of_toNat_eq
-                                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt tw.isLt]
-                                      have hdEq : declSp = (3#64 <<< 32) |||
-                                          BitVec.ofNat 64
-                                            ((rawOpChildren t.1 (t.2.1 / 4) nr).map fun c =>
-                                              (BitVec.setWidth 32
-                                                (rawNodeSpack in0 cert c)).toNat).sum := by
-                                        rw [← htwSum, htwOfNat]
-                                        (first | assumption | (symm; assumption))
                                       exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                         ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
-                                          (Or.inr (Or.inr (Or.inl ⟨hG7, hrNe, hbvAll,
-                                            by rw [← htwSum]; exact htw1,
-                                            by rw [← htwSum]; exact htwMax,
-                                            hdEq⟩))))))⟩
-                                    · -- Group 8 (`0x005C .. 0x006A`):
-                                      have hG8 : 0x005C ≤ op.toNat ∧ op.toNat ≤ 0x006A := by
-                                        wnf_omega
-                                      have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
-                                      have hdB : declSp = 0#64 := by wnf_omega
-                                      rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with
-                                        ⟨_, hch2, _, _, ha1B, ha1S⟩
-                                      have hrest1 : rest = [nr.a1.toNat] := by
-                                        rw [hch2] at hcons
-                                        exact (List.cons.inj hcons).2.symm
-                                      obtain ⟨Rn2,
-                                        hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1
-                                        hhm.elim
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
-                                          clear hmN2 Rn2
-                                          apply wp_call_of_spec; dsimp only [vals, Arg.val]
-                                          apply hNodeSp
-                                          refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
-                                            ha1B, ha1S,
-                                            hhm.elim, ?_⟩
-                                          frecipe c0_op_nb
-                                          exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
-                                            ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
-                                              (Or.inr (Or.inr (Or.inr ⟨hG8.1, hG8.2, nr.a1.toNat,
-                                                hrest1, hdB,
-                                                  by first | assumption | (symm; assumption)⟩))))))⟩
+                                          (Or.inr (Or.inr (Or.inr ⟨hG8.1, hG8.2, nr.a1.toNat,
+                                            hrest1, hdB,
+                                              by first | assumption | (symm; assumption)⟩))))))⟩
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)

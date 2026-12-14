@@ -4,10 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shrink_to_clausal_core
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas

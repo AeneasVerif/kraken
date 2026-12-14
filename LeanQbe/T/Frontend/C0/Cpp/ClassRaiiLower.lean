@@ -965,21 +965,26 @@ where
         let op := if isInc then BinOp.add else BinOp.sub
         return (hlv ++ [.assign lv' none (.binary op rd (.intLit 1 .none true))], ctx)
       pure (hlv ++ [.incDec lv' isInc], ctx)
-    | .exprStmt e =>
+    | .exprStmt e0 =>
+      let rec stripVoidCast : CppExpr → CppExpr
+        | .cast ty sub => if ty.ty == .void then stripVoidCast sub else .cast ty sub
+        | .staticCast ty sub => if ty.ty == .void then stripVoidCast sub else .staticCast ty sub
+        | other => other
+      let e := stripVoidCast e0
       match e with
       | .methodCall obj meth args =>
         let (h, e') ← lowerMethodCallExpr ctx obj meth false args true
-        match e' with
+        match stripVoidCast e' with
         | .call fn isG as => pure (h ++ [.callStmt [] fn isG as], ctx)
         | _ => pure (h, ctx)
       | .arrowMethodCall ptr meth args =>
         let (h, e') ← lowerMethodCallExpr ctx ptr meth true args true
-        match e' with
+        match stripVoidCast e' with
         | .call fn isG as => pure (h ++ [.callStmt [] fn isG as], ctx)
         | _ => pure (h, ctx)
       | _ =>
         let (h, e') ← lowerSroaExpr ctx e
-        match e' with
+        match stripVoidCast e' with
         | .call fn isG as => pure (h ++ [.callStmt [] fn isG as], ctx)
         | _ => pure (h, ctx)
     | .callStmt tgts [fn] isG args =>
@@ -1846,25 +1851,18 @@ public def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
     pure (structDecls ++ sortedHelpers ++ bodyDecls)
   let (decls', _) ← runLower.run {}
   let mut byMangled := sym.fnByMangled
-  let baseStem (nm : String) : String :=
-    if nm.endsWith "__cval" || nm.endsWith "__sroa" then (nm.dropEnd 6).toString
-    else if nm.endsWith "__val" || nm.endsWith "__mem" then (nm.dropEnd 5).toString
-    else nm
   for d in decls' do
     if let .fnDecl fd := d then
-      let inhDirty := (byMangled.get? (baseStem fd.name)).any (·.hasMutableReinterpret)
       if let some prev := byMangled.get? fd.name then
         byMangled := byMangled.insert fd.name {
           prev with
           retTy := fd.retTy, params := fd.params
-          hasMutableReinterpret := prev.hasMutableReinterpret || inhDirty
         }
       else
         byMangled := byMangled.insert fd.name {
           mangledName := fd.name, stem := fd.name, rawName := fd.name
           retTy := fd.retTy, params := fd.params, isExternC := fd.isExternC
           isStatic := fd.isStatic, isInline := fd.isInline, hasDef := fd.body.isSome
-          hasMutableReinterpret := inhDirty
         }
   pure ({ decls := decls' }, { sym with fnByMangled := byMangled })
 

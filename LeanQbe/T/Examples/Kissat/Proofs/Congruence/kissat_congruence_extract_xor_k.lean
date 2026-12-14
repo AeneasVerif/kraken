@@ -4,10 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_xor_k
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_has_clause_k
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_emit_xor4
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_sort_u32
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
@@ -46,33 +44,27 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
-local macro "step_exk" : tactic =>
-  `(tactic| (
-    repeat (first
-      | rw [wp_let_add_eq] | rw [wp_let_sub_eq] | rw [wp_let_mul_eq]
-      | rw [wp_let_zext_eq] | rw [wp_let_sext_eq] | rw [wp_let_trunc_eq]
-      | rw [wp_let_and_eq] | rw [wp_let_or_eq] | rw [wp_let_xor_eq]
-      | rw [wp_let_shl_eq] | rw [wp_let_lshr_eq] | rw [wp_let_cmp_eq _ _ rfl])
-    try dsimp only [Arg.val, vals, cast_eq, lift1, lift2, liftCmp, CmpOp.evalBits,
-      i64, i32, i8, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-    repeat (first
-      | refine ⟨by decide, ?_⟩
-      | rw [ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true)])
-    try rw [show (BitVec.signExtend 64 32).toNat % 64 = 32 from by decide]))
+local fc_recipe! exkS := "(repeat (first | rw [wp_let_add_eq] | rw [wp_let_sub_eq] \
+  | rw [wp_let_mul_eq] | rw [wp_let_zext_eq] | rw [wp_let_sext_eq] | rw [wp_let_trunc_eq] \
+  | rw [wp_let_and_eq] | rw [wp_let_or_eq] | rw [wp_let_xor_eq] | rw [wp_let_shl_eq] \
+  | rw [wp_let_lshr_eq] | rw [wp_let_cmp_eq _ _ rfl])); \
+  (try dsimp only [Arg.val, vals, cast_eq, lift1, lift2, liftCmp, CmpOp.evalBits, i64, i32, i8, \
+    Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]); \
+  (repeat (first | refine ⟨by decide, ?_⟩ \
+    | rw [ite_eq_right_of_eq_false _ _ (eq_false Bool.false_ne_true)])); \
+  (try rw [show (BitVec.signExtend 64 32).toNat % 64 = 32 from by decide])"
 
-local macro "exk_dsimp_cmp" h:ident : tactic =>
-  `(tactic| dsimp only [Arg.val, vals, cast_eq, liftCmp, CmpOp.evalBits, CmpOp.evalBool,
-    i32, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at $h:ident)
+local fc_recipe! exkCmp (h) := "dsimp only [Arg.val, vals, cast_eq, liftCmp, CmpOp.evalBits, \
+  CmpOp.evalBool, i32, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at $h"
 
-local macro "exk_split" h:ident : tactic =>
-  `(tactic| (rw [Blocks.get_here]; step_exk; refine ⟨fun $h:ident => ?_, fun $h:ident => ?_⟩))
+local fc_recipe! exkSplit (h) :=
+  "rw [Blocks.get_here]; frecipe exkS; refine ⟨fun $h => ?_, fun $h => ?_⟩"
 
-local macro "exk_ult_t" h:ident : tactic =>
-  `(tactic| (dsimp only [Arg.val] at $h:ident; rw [BitVec.ult, decide_eq_true_eq] at $h:ident))
+local fc_recipe! exkUltT (h) :=
+  "dsimp only [Arg.val] at $h; rw [BitVec.ult, decide_eq_true_eq] at $h"
 
-local macro "exk_ult_f" h:ident : tactic =>
-  `(tactic| (dsimp only [Arg.val] at $h:ident
-             rw [BitVec.ult, decide_eq_false_iff_not] at $h:ident))
+local fc_recipe! exkUltF (h) :=
+  "dsimp only [Arg.val] at $h; rw [BitVec.ult, decide_eq_false_iff_not] at $h"
 
 private theorem exk_carve_ws2 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -864,7 +856,7 @@ private theorem exk_p5_sort_copy {Γ : Env} {Q : Post [i64]} {X : XPost}
         by simp [scr_h, hscr5l], fun _ _ => rfl, fun _ _ => rfl,
         fun _ h => by simp at h, by fperm hm5b⟩)
     (fun J5b (q, ()) m5c ⟨hq_le, scr_q, hscrl_q, hpres_q, hpres_q_hi, hcov_q, hm5c⟩ ih5b => ?_)
-  rw [Blocks.get_here]; step_exk
+  rw [Blocks.get_here]; frecipe exkS
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · dsimp only [Arg.val] at hc; rw [BitVec.ult, decide_eq_true_eq] at hc
     have hq_lt : q.toNat < k.toNat - 1 := by rw [← hkm1]; exact hc
@@ -874,16 +866,16 @@ private theorem exk_p5_sort_copy {Γ : Env} {Q : Post [i64]} {X : XPost}
     have : i.toNat * (k.toNat + 1) + (k.toNat + 1) ≤ k.toNat * (k.toNat + 1) := by
       rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
     have hq_scr : (cur_g + 2#64 + q.setWidth 64).toNat < scr_q.length := by omega
-    clear hc; step_exk
+    clear hc; frecipe exkS
     refine exk_load32 rfl hq_tmp (exk_sep_ab_6 hm5c) ?_
     refine exk_store32 rfl hq_scr (exk_sep_swap2 (exk_sep_ab_6 hm5c)) fun m hm => ?_
-    step_exk
+    frecipe exkS
     refine ih5b (q + 1#32, ()) m (by dsimp only; rw [hq1]; omega)
       ⟨by omega, _, by simp [hscrl_q], hp_q, hp_q_hi, hc_q, by
         rw [show (2#64 : BitVec 64) = 2 from rfl]; fperm hm⟩
   · dsimp only [Arg.val] at hc; rw [BitVec.ult, decide_eq_false_iff_not] at hc
     have hi1 : (i + 1#32).toNat = i.toNat + 1 := by bv_alg
-    step_exk
+    frecipe exkS
     refine ih5 (cur_g + 2#64 + (k - 1#32).setWidth 64, i + 1#32, ()) m5c
       (by dsimp only; omega)
       (exk_p5_outer_next hmax4 hk3 hk5 hkcv hcv_le hmx hi_lt
@@ -1085,20 +1077,20 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs4 ⋆ R)) m4 := by
     rw [exk_carve_ws2] at hm4; fperm hm4
   unfold exkAfterPhase4Expr
-  step_exk
+  frecipe exkS
   refine ⟨fun hc => ?_, fun _ => ?_⟩
   · dsimp only [Arg.val] at hc; rw [decide_eq_true_eq] at hc
     have hk4 : k.toNat = 4 := congrArg BitVec.toNat hc
     have hg20 : g_len.toNat + 20 ≤ g_cap.toNat := by rw [hk4] at hcap_k; omega
-    clear hc; step_exk
+    clear hc; frecipe exkS
     refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
-      h0_4 hm4_ws2 ?_; step_exk
+      h0_4 hm4_ws2 ?_; frecipe exkS
     refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
-      h1_4 hm4_ws2 ?_; step_exk
+      h1_4 hm4_ws2 ?_; frecipe exkS
     refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
-      h2_4 hm4_ws2 ?_; step_exk
+      h2_4 hm4_ws2 ?_; frecipe exkS
     refine exk_load32 (by dsimp only [Arg.val]; exact congrArg (h.work_stk2 + ·) (by decide))
-      h3_4 hm4_ws2 ?_; step_exk
+      h3_4 hm4_ws2 ?_; frecipe exkS
     rw [exk_k4_ws_idx hws2l hws24 (by omega) 0 (by omega) h0_4,
       exk_k4_ws_idx hws2l hws24 (by omega) 1 (by omega) h1_4,
       exk_k4_ws_idx hws2l hws24 (by omega) 2 (by omega) h2_4,
@@ -1108,7 +1100,7 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · have hkm1 : (k - 1#32).toNat = k.toNat - 1 := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ k.toNat; omega))]; rfl
     have hscr4_eq : vs4.scratch_buf = vs.scratch_buf := hfr4 .scratch_buf (by decide) (by decide)
-    step_exk
+    frecipe exkS
     refine LeanQbe.T.wp_loop_inv (ts := [i64, i32])
       (fun (cur_g, i, ()) m5 => ExkPhase5Inv maxA hp h vs F_cur k g_len g_cap R cur_g i m5)
       (fun (_cur_g, i, ()) _ => k.toNat - i.toNat)
@@ -1125,8 +1117,8 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have htmp5l : vs5.tmp_lits.length = h.max_vars.toNat := hl5 .tmp_lits (by decide)
     change vs5.scratch_buf.length = h.scratch_cap.toNat at hscr5l
     change vs5.tmp_lits.length = h.max_vars.toNat at htmp5l
-    exk_split hc
-    · exk_ult_t hc
+    frecipe exkSplit hc
+    · frecipe exkUltT hc
       have hi_lt : i.toNat < k.toNat := hc
       have hi_ws2 : (i.setWidth 64).toNat < vs5.work_stk2.length := by
         rw [cg_bv_zext32_toNat, hws25]; omega
@@ -1164,18 +1156,18 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               fperm hm_p1⟩)
         (fun J5a (cnt, j, ()) m5a ⟨hj_le, hcnt_j, hcnt_km1, hgt, hle, tmp_j, htmpl_j,
           hperm_j, hm5a⟩ ih5a => ?_)
-      exk_split hc
-      · exk_ult_t hc
+      frecipe exkSplit hc
+      · frecipe exkUltT hc
         have hj_lt : j.toNat < k.toNat := hc
         have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
-        clear hc; step_exk
+        clear hc; frecipe exkS
         refine LeanQbe.T.wp_join_group (ts := [i32])
           (fun (cnt', ()) m5a' => ExkPhase5aInv hp h vs vs5 scr_h k i R cnt' (j + 1#32) m5a')
           (fun _ ⟨cnt', ⟨⟩⟩ m5a' h' => by
-            rw [Blocks.get_here]; step_exk
+            rw [Blocks.get_here]; frecipe exkS
             exact ih5a (cnt', j + 1#32, ()) m5a' (by dsimp only; omega) h') ?_
         intro Jj hJj; refine ⟨fun hc => ?_, fun hc => ?_⟩
-        · exk_dsimp_cmp hc
+        · frecipe exkCmp hc
           have hne : j.toNat ≠ i.toNat := fun heq => by
             rw [BitVec.eq_of_toNat_eq heq] at hc; simp at hc
           have hcnt_lt : cnt.toNat < k.toNat - 1 := by
@@ -1185,9 +1177,9 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [cg_bv_zext32_toNat]; omega
           have hj_ws2 : (j.setWidth 64).toNat < vs5.work_stk2.length := by
             rw [cg_bv_zext32_toNat, hws25]; omega
-          clear hc; step_exk
-          refine exk_load32 rfl hj_ws2 (exk_sep_c_of_a_bcd hm5a) ?_; step_exk
-          refine exk_store32 rfl hcnt_tmp hm5a fun m hm => ?_; step_exk
+          clear hc; frecipe exkS
+          refine exk_load32 rfl hj_ws2 (exk_sep_c_of_a_bcd hm5a) ?_; frecipe exkS
+          refine exk_store32 rfl hcnt_tmp hm5a fun m hm => ?_; frecipe exkS
           dsimp only [Arg.val, vals, cast_eq, lift1, lift2, i32,
             Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hm
           have hm_step : (array (t := i32) h.tmp_lits
@@ -1199,14 +1191,14 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [show (1#32 : BitVec 32) = 1 from rfl]; fperm hm
           refine hJj (cnt + 1#32, ()) m (exk_p5a_step_inv hk5 hkcv hcv_le hws2l hws25
             hi_lt hj_lt hj_le hcnt_km1 hgt hle htmpl_j hperm_j hne hcnt_tmp hj_ws2 hm_step)
-        · exk_dsimp_cmp hc
+        · frecipe exkCmp hc
           have heq : j.toNat = i.toNat := congrArg BitVec.toNat (by simpa using hc)
           refine hJj (cnt, ()) m5a ⟨by rw [hj1]; omega, by rw [hj1]; omega,
             hcnt_km1, fun _ => by rw [hj1]; have := hle (by omega); omega,
             fun h => by rw [hj1] at h; omega, tmp_j, htmpl_j, ?_, by fperm hm5a⟩
           rw [hj1, List.range_succ, List.filter_append, List.filter_cons, List.filter_nil]
           simpa [heq] using hperm_j
-      · exk_ult_f hc
+      · frecipe exkUltF hc
         have hj_eq : j.toNat = k.toNat := by omega
         have hcnt_eq : cnt.toNat = k.toNat - 1 := by
           have := hgt (by rw [hj_eq]; exact hi_lt); omega
@@ -1218,7 +1210,7 @@ private theorem exk_after_phase4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hodd hnp_par hi_ws2 hpres5 hpres5_hi hseq5 hkm1 hk1_len
           (by simpa [hcnt_eq, hj_eq] using hperm_j) hm5a ih5
         }
-    · exk_ult_f hc
+    · frecipe exkUltF hc
       have hi_eq5 : i.toNat = k.toNat := by omega
       have hcongr5 : ArrSet h congExtractXorKArrs vs5 = ArrSet h congExtractXorKArrs
           (((vs.set .tmp_lits vs5.tmp_lits).set .lit_mark vs5.lit_mark).set
@@ -1261,7 +1253,7 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
   rintro ⟨hp, k_neg, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
   dsimp only [congExtractXorKSpec] at hSpec
   unfold Func.wp kissat_congruence_extract_xor_k_body
-  step_exk
+  frecipe exkS
   generalize hk_eq : BitVec.setWidth 32 k_neg = k at *
   generalize hnp_eq : BitVec.setWidth 32 (k_neg >>> 32) = neg_p at *
   clear hk_eq hnp_eq
@@ -1273,9 +1265,9 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
   obtain ⟨hmx, hsc, hcv_le, hwvl, hws1l, hws2l, hscrl, htrjl, mkWs2⟩ :=
     exk_init_bounds_carve hwb hcb hlen hm0
   refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ, fun _ => ?_⟩
-  step_exk
+  frecipe exkS
   refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ, fun _ => ?_⟩
-  step_exk
+  frecipe exkS
   sym =>
     fsteps_nogrp
     · ftactic => exact exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk hm0 hQ
@@ -1297,19 +1289,19 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
     (fun Jl (mx, i, ()) mi ⟨hm_i, hi_le, hdist_i⟩ ihl => ?_)
   have hm_ws2_i : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ (Eq (h.toBytes.At hp) ⋆
       ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R)) mi := hm_i ▸ hm0_ws2
-  exk_split hc
-  · exk_ult_t hc
+  frecipe exkSplit hc
+  · frecipe exkUltT hc
     have hi_lt : i.toNat < k.toNat := hc
     have hi_ws2 : (i.setWidth 64).toNat < vs.work_stk2.length := by rw [cg_bv_zext32_toNat]; omega
     let li := vs.work_stk2[(i.setWidth 64).toNat]'hi_ws2
     have hi1 : (i + 1#32).toNat = i.toNat + 1 := by bv_alg
-    clear hc; step_exk
+    clear hc; frecipe exkS
     refine exk_load32 rfl hi_ws2 hm_ws2_i ?_
     refine LeanQbe.T.wp_join_group (ts := [i32]) (fun (_next_mx, ()) mj => mj = m0) ?_ ?_
     · rintro _ ⟨next_mx, ⟨⟩⟩ mj hmj
       have hm_ws2_j : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ (Eq (h.toBytes.At hp) ⋆
           ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R)) mj := hmj ▸ hm0_ws2
-      rw [Blocks.get_here]; step_exk
+      rw [Blocks.get_here]; frecipe exkS
       refine LeanQbe.T.wp_loop_inv (ts := [i32])
         (fun (j, ()) mk => mk = m0 ∧ j.toNat ≤ i.toNat ∧
           ∀ a < j.toNat, (vs.work_stk2[a]?.getD 0#32).toNat / 2 ≠ li.toNat / 2)
@@ -1319,38 +1311,38 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
         (fun J2 (j, ()) mk ⟨hmk', hj_le, hdist_j⟩ ihj => ?_)
       have hm_ws2_k : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ (Eq (h.toBytes.At hp) ⋆
           ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R)) mk := hmk' ▸ hm0_ws2
-      exk_split hc
-      · exk_ult_t hc
+      frecipe exkSplit hc
+      · frecipe exkUltT hc
         have hj_lt : j.toNat < i.toNat := hc
         have hj_ws2 : (j.setWidth 64).toNat < vs.work_stk2.length := by
           rw [cg_bv_zext32_toNat]; omega
         have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
-        clear hc; step_exk
+        clear hc; frecipe exkS
         refine exk_load32 rfl hj_ws2 hm_ws2_k ?_
-        step_exk
+        frecipe exkS
         refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk
             (hmk' ▸ hm0) hQ, fun hc => ?_⟩
         dsimp only [Arg.val] at hc; rw [decide_eq_false_iff_not] at hc
-        step_exk
+        frecipe exkS
         refine ihj (j + 1#32, ()) mk (by dsimp only; omega)
           ⟨hmk', by omega, by
             rw [hj1]; exact xorK_distinct_j_step hj_ws2 (by omega) hdist_j (by
               simpa [li, cg_bv_zext32_toNat, Nat.mod_eq_of_lt (by omega : j.toNat < 2 ^ 64),
                 Nat.mod_eq_of_lt (by omega : i.toNat < 2 ^ 64)] using hc)⟩
-      · exk_ult_f hc
+      · frecipe exkUltF hc
         have hj_ge : ¬ j.toNat < i.toNat := hc
-        step_exk
+        frecipe exkS
         refine ihl (next_mx, i + 1#32, ()) mk (by dsimp only; omega)
           ⟨hmk', by omega, by
             rw [hi1]; exact xorK_distinct_i_step hi_ws2 (by omega) hdist_i
               (fun a ha => hdist_j a (by omega))⟩
-    · intro J1 hJ1; step_exk
+    · intro J1 hJ1; frecipe exkS
       exact ⟨fun _ => hJ1 (_, ()) mi hm_i, fun _ => hJ1 (_, ()) mi hm_i⟩
-  · exk_ult_f hc
+  · frecipe exkUltF hc
     have hi_eq : i.toNat = k.toNat := by omega
     have hws2_nodup : ∀ a b, a < b → b < k.toNat → (vs.work_stk2[a]?.getD 0#32).toNat / 2 ≠
         (vs.work_stk2[b]?.getD 0#32).toNat / 2 := by simpa [hi_eq] using hdist_i
-    clear hc; step_exk
+    clear hc; frecipe exkS
     -- Phase 2: parity / max-literal polarity check
     refine LeanQbe.T.wp_loop_inv (ts := [i32]) (fun (i2, ()) m2 => m2 = m0 ∧ i2.toNat ≤ k.toNat)
       (fun (i2, ()) _ => k.toNat - i2.toNat)
@@ -1358,22 +1350,22 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
       (fun J2 (i2, ()) m2 ⟨hm2, hi2_le⟩ ih2 => ?_)
     have hm_ws2_2 : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ (Eq (h.toBytes.At hp) ⋆
         ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs ⋆ R)) m2 := hm2 ▸ hm0_ws2
-    rw [Blocks.get_here]; step_exk
+    rw [Blocks.get_here]; frecipe exkS
     refine ⟨fun hc => ?_, fun _ => ?_⟩
-    · exk_ult_t hc
+    · frecipe exkUltT hc
       have hi2_lt : i2.toNat < k.toNat := hc
       have hi2_ws2 : (i2.setWidth 64).toNat < vs.work_stk2.length := by
         rw [cg_bv_zext32_toNat]; omega
       have hi2_1 : (i2 + 1#32).toNat = i2.toNat + 1 := by bv_alg
-      clear hc; step_exk
+      clear hc; frecipe exkS
       refine exk_load32 rfl hi2_ws2 hm_ws2_2 ?_
       refine LeanQbe.T.wp_join_group (ts := []) (fun _ m2' => m2' = m0)
         (fun _ ⟨⟩ m2' hm2' => by
-          rw [Blocks.get_here]; step_exk
+          rw [Blocks.get_here]; frecipe exkS
           exact ih2 (i2 + 1#32, ()) m2' (by dsimp only; omega) ⟨hm2', by omega⟩)
         (fun Jskip hJskip => by
-          step_exk; refine ⟨fun _ => ?_, fun _ => hJskip () m2 hm2⟩
-          step_exk
+          frecipe exkS; refine ⟨fun _ => ?_, fun _ => hJskip () m2 hm2⟩
+          frecipe exkS
           exact ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen (fun _ _ _ => rfl) hmk
             (hm2 ▸ hm0) hQ, fun _ => hJskip () m2 hm2⟩)
     · have hm_p3 : (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i32) h.work_stk1
@@ -1381,7 +1373,7 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
           ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2, .work_stk1, .tarjan_reach]))
             vs ⋆ R)) m2 := by
         have hm0_p3 := hm2 ▸ hm0; rw [exk_carve_p3] at hm0_p3; fperm hm0_p3
-      step_exk
+      frecipe exkS
       -- Phase 3: occurrence count / binary count lower-bound check
       refine LeanQbe.T.wp_loop_inv (ts := [i32]) (fun (i3, ()) m3 => m3 = m0 ∧ i3.toNat ≤ k.toNat)
         (fun (i3, ()) _ => k.toNat - i3.toNat)
@@ -1392,27 +1384,27 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
           array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congExtractXorKArrs.filter
             (· ∉ [.work_stk2, .work_stk1, .tarjan_reach])) vs ⋆ R)) m3 := hm3 ▸ hm2 ▸ hm_p3
-      rw [Blocks.get_here]; step_exk
+      rw [Blocks.get_here]; frecipe exkS
       refine ⟨fun hc => ?_, fun _ => ?_⟩
-      · exk_ult_t hc
+      · frecipe exkUltT hc
         have hi3_lt : i3.toNat < k.toNat := hc
         have ⟨hi3_ws2, hw1_x1', hw1_o1', htrj_pos', htrj_neg'⟩ :=
           exk_p3_bounds hi3_lt hkcv hcv_le hwvl hws1l hws2l htrjl hws2_lt
         have hi3_1 : (i3 + 1#32).toNat = i3.toNat + 1 := by bv_alg
         have hm_p3_r := exk_sep_l2r2 hm_p3_3
-        clear hc; step_exk
-        refine exk_load32 rfl hi3_ws2 hm_p3_r ?_; step_exk
-        refine exk_load32 rfl htrj_pos' (exk_sep_swap3 hm_p3_r) ?_; step_exk
-        refine exk_load32 rfl htrj_neg' (exk_sep_swap3 hm_p3_r) ?_; step_exk
+        clear hc; frecipe exkS
+        refine exk_load32 rfl hi3_ws2 hm_p3_r ?_; frecipe exkS
+        refine exk_load32 rfl htrj_pos' (exk_sep_swap3 hm_p3_r) ?_; frecipe exkS
+        refine exk_load32 rfl htrj_neg' (exk_sep_swap3 hm_p3_r) ?_; frecipe exkS
         refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen
-            (fun _ _ _ => rfl) hmk (hm3 ▸ hm0) hQ, fun _ => ?_⟩; step_exk
+            (fun _ _ _ => rfl) hmk (hm3 ▸ hm0) hQ, fun _ => ?_⟩; frecipe exkS
         refine ⟨fun _ => exk_ret_noop hscrl hg_le hseq0 hlen
-            (fun _ _ _ => rfl) hmk (hm3 ▸ hm0) hQ, fun _ => ?_⟩; step_exk
+            (fun _ _ _ => rfl) hmk (hm3 ▸ hm0) hQ, fun _ => ?_⟩; frecipe exkS
         exact ih3 (i3 + 1#32, ()) m3 (by dsimp only; omega) ⟨hm3, by omega⟩
       · have hlim_shl : ((1 : BitVec 32) <<< (k.toNat % 32)).toNat = 2 ^ k.toNat := by
           rcases (by omega : k.toNat = 3 ∨ k.toNat = 4 ∨ k.toNat = 5) with hk | hk | hk <;>
             simp [hk]
-        step_exk
+        frecipe exkS
         -- Phase 4: verify all 2^(k-1) even-parity clauses exist
         refine LeanQbe.T.wp_loop_inv (ts := [i32])
           (fun (mask, ()) m4 => ExkPhase4Inv hp h vs F_cur k R mask m4)
@@ -1428,11 +1420,11 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
           (fun J4 (mask, ()) m4 ⟨hm_ge1, hm_le, vs4, hl4, hfr4, hmk4, heven_i, hm4⟩ ih4 => ?_)
         have hws24 : vs4.work_stk2 = vs.work_stk2 := hfr4 .work_stk2 (by decide) (by decide)
         have hws24_len : vs4.work_stk2.length = 2 * h.max_vars.toNat := by rw [hws24, hws2l]
-        exk_split hc
-        · exk_ult_t hc
+        frecipe exkSplit hc
+        · frecipe exkUltT hc
           have hm_lt : mask.toNat < 2 ^ k.toNat := by rw [← hlim_shl]; exact hc
           have hm1 : (mask + 1#32).toNat = mask.toNat + 1 := by bv_alg
-          clear hc; step_exk
+          clear hc; frecipe exkS
           refine LeanQbe.T.wp_loop_inv (ts := [i32, i32])
             (fun (odd, j, ()) m4a =>
               m4a = m4 ∧ j.toNat ≤ k.toNat ∧ odd.toNat = xorKBitParity j.toNat mask.toNat)
@@ -1440,19 +1432,19 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
             (fun J4a hJ4a => by
               dsimp only [wp, vals, Arg.val]; exact hJ4a (0#32, 0#32, ()) m4 ⟨rfl, by simp, rfl⟩)
             (fun J4a (odd, j, ()) m4a ⟨hm4a, hj_le, hodd_eq⟩ ih4a => ?_)
-          exk_split hc
-          · exk_ult_t hc
+          frecipe exkSplit hc
+          · frecipe exkUltT hc
             have hj_lt : j.toNat < k.toNat := hc
             have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
-            clear hc; step_exk
+            clear hc; frecipe exkS
             refine ih4a (odd ^^^ ((mask >>> (j.toNat % 32)) &&& 1), j + 1#32, ()) m4a
               (by dsimp only; omega) ⟨hm4a, by omega, ?_⟩
             rw [hj1, xorKBitParity, BitVec.toNat_xor, BitVec.toNat_and,
               show (1 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ushiftRight,
               Nat.mod_eq_of_lt (by omega), hodd_eq]
-          · exk_ult_f hc
+          · frecipe exkUltF hc
             have hj_eq : j.toNat = k.toNat := by omega
-            clear hc; step_exk
+            clear hc; frecipe exkS
             refine LeanQbe.T.wp_join_group (ts := [i32])
               (fun _ m4b => ∃ vs5 : ArrVals, ArrLensOk h congExtractXorKArrs vs5 ∧
                 (∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs5.get t = vs.get t) ∧
@@ -1461,15 +1453,15 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                   (cnfClause (xorKClause vs.work_stk2 k.toNat mask.toNat))) ∧
                 (Eq (h.At hp) ⋆ ArrSet h congExtractXorKArrs vs5 ⋆ R) m4b) ?_ ?_
             · rintro _ ⟨_, ⟨⟩⟩ m4b ⟨vs5, hl5, hfr5, hmk5, hnew, hm5⟩
-              rw [Blocks.get_here]; step_exk
+              rw [Blocks.get_here]; frecipe exkS
               refine ih4 (mask + 1#32, ()) m4b (by dsimp only; omega)
                 ⟨by omega, by omega, vs5, hl5, hfr5, hmk5, fun mc hmc hpar => by
                   by_cases hmeq : mc = mask.toNat
                   · subst hmeq; exact hnew hpar
                   · exact heven_i mc (by omega) hpar, hm5⟩
-            · intro Jnext hJnext; step_exk
+            · intro Jnext hJnext; frecipe exkS
               refine ⟨fun hc => ?_, fun hc => ?_⟩
-              · exk_dsimp_cmp hc; rw [decide_eq_true_eq] at hc
+              · frecipe exkCmp hc; rw [decide_eq_true_eq] at hc
                 have hpar0 : xorKBitParity k.toNat mask.toNat = 0 := by
                   rw [← hj_eq, ← hodd_eq]; exact congrArg BitVec.toNat hc
                 clear hc
@@ -1479,7 +1471,7 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                       ArrSet h ((congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)).filter
                         (· ∉ [.work_stk2])) vs4 ⋆ R)) m4 := by
                   have h4 := hm4; rw [exk_carve_hck_tmp_ws2] at h4; fperm h4
-                step_exk
+                frecipe exkS
                 refine LeanQbe.T.wp_loop_inv (ts := [i32])
                   (fun (q, ()) m4c => ExkPhase4bInv hp h vs vs4 k mask R q m4c)
                   (fun (q, ()) _ => k.toNat - q.toNat)
@@ -1488,8 +1480,8 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                     exact hJ4b (0#32, ()) m4a ⟨Nat.zero_le _, vs4.tmp_lits,
                       hl4 .tmp_lits (by decide), fun _ hr => by simp at hr, hm4a ▸ hm4_t⟩)
                   (fun J4b (q, ()) m4c ⟨hq_le, tmp_q, htmpl_q, hcov_q, hm4c⟩ ih4b => ?_)
-                exk_split hc
-                · exk_ult_t hc
+                frecipe exkSplit hc
+                · frecipe exkUltT hc
                   have hq_lt : q.toNat < k.toNat := hc
                   have hq_ws2 : (q.setWidth 64).toNat < vs4.work_stk2.length := by
                     rw [cg_bv_zext32_toNat, hws24]; omega
@@ -1497,13 +1489,13 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                     rw [cg_bv_zext32_toNat]; omega
                   have ⟨hq1, hcov_q'⟩ := exk_p4b_step_cov hk5 hkcv hcv_le hws2l hws24 hq_lt
                     htmpl_q hcov_q hq_ws2 hq_tmp
-                  clear hc; step_exk
-                  refine exk_load32 rfl hq_ws2 (exk_sep_swap2 (exk_sep_l2r hm4c)) ?_; step_exk
-                  refine exk_store32 rfl hq_tmp (exk_sep_l2r hm4c) fun m hm => ?_; step_exk
+                  clear hc; frecipe exkS
+                  refine exk_load32 rfl hq_ws2 (exk_sep_swap2 (exk_sep_l2r hm4c)) ?_; frecipe exkS
+                  refine exk_store32 rfl hq_tmp (exk_sep_l2r hm4c) fun m hm => ?_; frecipe exkS
                   refine ih4b (q + 1#32, ()) m (by dsimp only; rw [hq1]; omega) ⟨by omega, _,
                     by simp [htmpl_q], hcov_q', by
                       rw [show (1#32 : BitVec 32) = 1 from rfl]; fperm hm⟩
-                · exk_ult_f hc
+                · frecipe exkUltF hc
                   have h_mask : q.toNat = k.toNat := by omega
                   have ⟨htmp_lt, htmp_nd⟩ := xorK_tmp_bounds (fun r hr => hcov_q r (by omega))
                     hws2_lt hws2_nodup
@@ -1512,7 +1504,7 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                         ArrSet h (congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)) vs4 ⋆
                         R)) m4c := by
                     rw [← exk_merge_ws2_rest h vs4]; fperm hm4c
-                  clear hc; step_exk
+                  clear hc; frecipe exkS
                   refine exk_call_hasClK hHasClK hwb hcb hl4 hfr4 har hnd hwt hvdom hvf hext hmk4
                     hcl0 hht hk3 hk5 hkcv htmpl_q htmp_lt htmp_nd hm4c'
                     fun ok vs5 m5 hl5 hfr5 hmk5 hent5 hm5 => ?_
@@ -1521,12 +1513,12 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
                   refine hJnext (_, ()) m5 ⟨vs5, hl5, hfr5, hmk5, fun _ => by
                     rw [← xorK_clause_map_eq (fun r hr => hcov_q r (by omega))]
                     exact hent5 hc, hm5⟩
-              · exk_dsimp_cmp hc; rw [decide_eq_false_iff_not] at hc
+              · frecipe exkCmp hc; rw [decide_eq_false_iff_not] at hc
                 have hne0 : xorKBitParity k.toNat mask.toNat ≠ 0 := fun hpar => by
                   apply hc; apply BitVec.eq_of_toNat_eq; rw [hodd_eq, hj_eq]; exact hpar
                 exact hJnext (_, ()) m4a ⟨vs4, hl4, hfr4, hmk4,
                   fun h => absurd h hne0, hm4a ▸ hm4⟩
-        · exk_ult_f hc
+        · frecipe exkUltF hc
           have hm_eq : mask.toNat = 2 ^ k.toNat := by rw [hlim_shl] at hc; omega
           exact exk_after_phase4_wp hEmitXor4 hSort hmax4 hmax64 hk3 hk5 hkcv hcv_le hmx hsc
             hg_le hg_cap hcap_k hws2l hws2_lt hnp_par hseq0 hl4 hfr4 hmk4

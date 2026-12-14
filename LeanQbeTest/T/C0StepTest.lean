@@ -110,7 +110,7 @@ def svBacktrackSpec : Spec [i64, i64, i64] [] := fun (sp, arr, tgt, ()) m Q _ =>
 theorem sv_get_wp (Γ : Env) : ∀ a m Q X, svGetSpec a m Q X → Func.wp Γ sv_get_body a m Q X := by
   rintro ⟨arr, i, ⟨⟩⟩ m Q X ⟨xs, R, hi, hm, hQ⟩
   unfold Func.wp sv_get_body
-  try c0_hstraight
+  try fsteps_straight
   refine FC.Head.head_wp_load rfl (c0_load_array hm hi rfl (by decide)) ?_
   c0_hsteps
   exact hQ
@@ -177,33 +177,33 @@ theorem sv_backtrack_wp (Γ : Env) :
       c0_hsteps
       exact hJ _ () m ⟨s, xs, rfl, .refl _ _, Nat.le_refl _, by omega, rfl, fun _ _ => rfl, hm⟩)
   dsimp only [Blocks.get, Member.here]
-  try c0_hstraight
+  try fsteps_straight
   refine FC.Head.head_wp_load rfl
     (Solver.load_len (m := m) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
   c0_hsplit
   · have hlt_tgt : tgt.toNat < s'.len.toNat := by simpa [BitVec.ult] using hc
-    try c0_hstraight
+    try fsteps_straight
     refine FC.Head.head_wp_load rfl
       (Solver.load_len (m := m) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
-    try c0_hstraight
+    try fsteps_straight
     refine FC.Head.head_wp_store rfl rfl
       (Solver.store_len (m := m) _ (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
     intro m1 hm1
     dsimp only [Arg.val_var, OfNat.ofNat] at hm1
-    try c0_hstraight
+    try fsteps_straight
     refine FC.Head.head_wp_load rfl
       (Solver.load_len (m := m1) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
-    try c0_hstraight
+    try fsteps_straight
     have hi_arr : (s'.len - 1#64).toNat < ys.length := by wnf_omega
     refine FC.Head.head_wp_store rfl rfl
       (c0_store_array (m := m1) 0#64 (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)
         hi_arr rfl (by decide)) ?_
     intro m2 hm2
     dsimp only [Arg.val_var, OfNat.ofNat] at hm2
-    try c0_hstraight
+    try fsteps_straight
     refine FC.Head.head_wp_load rfl
       (Solver.load_steps (m := m2) (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
-    try c0_hstraight
+    try fsteps_straight
     refine FC.Head.head_wp_store rfl rfl
       (Solver.store_steps (m := m2) _ (by dsimp only [Arg.val_var, OfNat.ofNat]; framecalc)) ?_
     intro m3 hm3

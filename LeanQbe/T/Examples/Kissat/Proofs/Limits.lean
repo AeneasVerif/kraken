@@ -55,12 +55,17 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert Spec.Float64.specs Src.Limits.fns Spec.Limits.specs := by
   intro Γ hdeps hrows
-  have hFromU64 := Spec.Float64.has_f64u_from_u64 hdeps
-  have hAdd := Spec.Float64.has_f64u_add hdeps
-  have hSub := Spec.Float64.has_f64u_sub hdeps
-  have hMul := Spec.Float64.has_f64u_mul hdeps
-  have hToU64 := Spec.Float64.has_f64u_to_u64 hdeps
-  have hLog10 := Spec.Float64.has_f64u_log10_u64 hdeps
+  have hFromU64 : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
+    SpecTable.has_at hdeps 8 rfl (by xfree)
+  have hAdd : Γ.Has "f64u_add" Spec.Float64.f64uAddSpec :=
+    SpecTable.has_at hdeps 3 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
+    SpecTable.has_at hdeps 4 rfl (by xfree)
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec := SpecTable.has_at hdeps 5 rfl (by xfree)
+  have hToU64 : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
+    SpecTable.has_at hdeps 9 rfl (by xfree)
+  have hLog10 : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
+    SpecTable.has_at hdeps 12 rfl (by xfree)
   have hMax : Γ.Has "kissat_max_u64" maxU64Spec := SpecTable.has_at hrows 8 rfl (by xfree)
   have hGet64 : Γ.Has "kissat_ext_get64" extGet64Spec := SpecTable.has_at hrows 11 rfl (by xfree)
   have hSet64 : Γ.Has "kissat_ext_set64" extSet64Spec := SpecTable.has_at hrows 12 rfl (by xfree)

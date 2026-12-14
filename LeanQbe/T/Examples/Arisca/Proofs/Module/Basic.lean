@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
 public import LeanQbe.T.Examples.Arisca.Spec.Module.Base
 public import LeanQbe.T.LinkLfp
 import LeanQbe.T.Wasm.BulkSafety
@@ -721,3 +722,9 @@ public theorem ariscaCircuitProp_two_slices_eq (ag : Aig) (ρ : Nat → Bool) {w
   rwa [ha, hb] at heq
 
 end LeanQbe.T.Examples.Arisca.Proofs.Module
+
+namespace LeanQbe.T.Examples.Arisca.Spec.Lib
+
+public theorem wasmSolveAigSpec_xfree : LeanQbe.T.Spec.XFree wasmSolveAigSpec := by xfree
+
+end LeanQbe.T.Examples.Arisca.Spec.Lib

@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!

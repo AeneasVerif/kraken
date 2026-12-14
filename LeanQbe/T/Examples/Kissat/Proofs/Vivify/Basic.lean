@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
@@ -1168,3 +1167,115 @@ public theorem viv_nodup_len_le {α : Type} [DecidableEq α] :
     simp only [List.length_cons]; omega
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Vivify
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
+
+public theorem vivUnreasonArrs_nodup : vivUnreasonArrs.Nodup := by decide
+
+public theorem vivMarkGarbArrs_nodup : vivMarkGarbArrs.Nodup := by decide
+
+public theorem vivBestImpliedArrs_nodup : vivBestImpliedArrs.Nodup := by decide
+
+public theorem vivReestablishArrs_nodup : vivReestablishArrs.Nodup := by decide
+
+public theorem vivSiftCountsArrs_nodup : vivSiftCountsArrs.Nodup := by decide
+
+public theorem vivCollectArrs_nodup : vivCollectArrs.Nodup := by decide
+
+public theorem vivSortScheduleArrs_nodup : vivSortScheduleArrs.Nodup := by decide
+
+public theorem vivSortSiftArrs_nodup : vivSortSiftArrs.Nodup := by decide
+
+public theorem vivSimplifyArrs_nodup : vivSimplifyArrs.Nodup := by decide
+
+public theorem vivCommitArrs_nodup : vivCommitArrs.Nodup := by decide
+
+public theorem vivDeduceArrs_nodup : vivDeduceArrs.Nodup := by decide
+
+public theorem vivFullArrs_nodup : vivFullArrs.Nodup := by decide
+
+namespace VivMetaPres
+
+public theorem refl (h : FullHdr) : VivMetaPres h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr} (h₁₂ : VivMetaPres h₁ h₂) (h₂₃ : VivMetaPres h₂ h₃) :
+    VivMetaPres h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible,
+   h₂₃.probing.trans h₁₂.probing, h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
+   h₂₃.wlen.trans h₁₂.wlen, h₂₃.inconsistent.trans h₁₂.inconsistent, h₂₃.oom.trans h₁₂.oom,
+   h₂₃.tmp_len.trans h₁₂.tmp_len, h₂₃.min_clr_len.trans h₁₂.min_clr_len,
+   h₂₃.extend_len.trans h₁₂.extend_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
+   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val⟩
+
+end VivMetaPres
+
+/-- Project `VivDeduceCoreOk` from `CoreWitnessInv`. -/
+public theorem vivDeduceCoreOk_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) :
+    VivDeduceCoreOk F0 F_cur h vs :=
+  { ext_sound := hw.ext_sound
+    inconsistent_sound := hw.inconsistent_sound
+    arena := hw.arena
+    cur_level_le := hw.cur_level_le
+    trail_lits_lt := hw.trail_lits_lt
+    trail_vars_nodup := hw.trail_vars_nodup
+    vals_domain := hw.vals_domain
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := hw.vals_pos_on_trail
+    vals_lvl_le := hw.vals_lvl_le
+    dec_earliest := hw.dec_earliest
+    levels_inhabited := hw.levels_inhabited
+    vals_level0_sound := hw.vals_level0_sound
+    trail_pos_inv := hw.trail_pos_inv
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
+    frame_trail_lt := hw.frame_trail_lt
+    frame_trail_mono := hw.frame_trail_mono
+    frame_trail_before_lt := hw.frame_trail_before_lt
+    reason_inv := hw.reason_inv
+    reason_lit_mem := hw.reason_lit_mem
+    srch_ok := hw.srch_ok }
+
+/-- Rebuild `CoreWitnessInv` from `VivDeduceCoreOk` and `ModeWatchesInv`. -/
+public theorem coreWitnessInv_of_vivDeduceCoreOk {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hd : VivDeduceCoreOk F0 F_cur h vs)
+    (hw : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      h.dense_mode vs.arena vs.watch_vec vs.watch_stk) :
+    CoreWitnessInv F0 F_cur h vs :=
+  { ext_sound := hd.ext_sound
+    inconsistent_sound := hd.inconsistent_sound
+    arena := hd.arena
+    watches := hw
+    cur_level_le := hd.cur_level_le
+    trail_lits_lt := hd.trail_lits_lt
+    trail_vars_nodup := hd.trail_vars_nodup
+    vals_domain := hd.vals_domain
+    vals_neg_iff := hd.vals_neg_iff
+    trail_vals_true := hd.trail_vals_true
+    vals_pos_on_trail := hd.vals_pos_on_trail
+    vals_lvl_le := hd.vals_lvl_le
+    dec_earliest := hd.dec_earliest
+    levels_inhabited := hd.levels_inhabited
+    vals_level0_sound := hd.vals_level0_sound
+    trail_pos_inv := hd.trail_pos_inv
+    vals_level0_rsn_none := hd.vals_level0_rsn_none
+    frame_trail_lt := hd.frame_trail_lt
+    frame_trail_mono := hd.frame_trail_mono
+    frame_trail_before_lt := hd.frame_trail_before_lt
+    reason_inv := hd.reason_inv
+    reason_lit_mem := hd.reason_lit_mem
+    srch_ok := hd.srch_ok }
+
+end LeanQbe.T.Examples.Kissat.Spec.Vivify

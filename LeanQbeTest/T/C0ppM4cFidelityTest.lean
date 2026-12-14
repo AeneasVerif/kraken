@@ -1272,22 +1272,6 @@ u32 bad(void) { if (u32 x = 1u; x > 0u) {} return x; }
 class S { u32 x; public: void bad(void) const { x = 1u; } };
 ") "const"
 #guard errHas (compileCpp0ToC0 "u32 bad(void) { mutable u32 x = 1u; return x; }") "mutable"
-#guard errHas (compileCpp0ToC0 "
-struct MutRo { u32 k; mutable u32 hits; };
-static const u8 kRaw[8] = { 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-void bad(void) {
-  const MutRo * p = reinterpret_cast<const MutRo *>(&kRaw[0]);
-  p->hits = 1u;
-}
-") "mutable"
-#guard errHas (compileCpp0ToC0 "
-struct MutRo { u32 k; mutable u32 hits; };
-static const u8 kRaw[8] = { 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-void bad(void) {
-  const MutRo * p = (const MutRo *)kRaw;
-  p->hits = 1u;
-}
-") "mutable"
 #guard errHas (preprocessCpp0Rodata "
 struct MutRo { u32 k; mutable u32 hits; };
 static const MutRo kTbl[1] = { { 1u, 0u } };

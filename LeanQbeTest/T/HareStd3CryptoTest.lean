@@ -10,6 +10,8 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbeTest.T.Common.ProcessUtil
 meta import Lean
 meta import LeanQbeTest.T.Common.ProcessUtil
@@ -295,7 +297,7 @@ private theorem edPub_specAt (fn : Fn) (hfn : fn ∈ hareCryptoSuiteUnit.mod.fns
       have h0 : Eq ((bs1 ++ List.replicate 32 0).At 0#64)
           ((bs1 ++ List.replicate 32 0).At 0#64) := rfl
       rw [h1] at h0
-      sep_ac h0
+      fperm h0
     have hcmem : (nm, [i64, i64, i64, i64, i64, i64], [i64]) ∈ cryptoCMod.sigs := by
       dsimp at hnm; rw [hnm]; decide
     have hmemS : (nm, [i64, i64, i64, i64, i64, i64], [i64]) ∈ hareCryptoSuiteUnit.mod.sigs :=
@@ -308,13 +310,11 @@ private theorem edPub_specAt (fn : Fn) (hfn : fn ∈ hareCryptoSuiteUnit.mod.fns
       by rw [hbs1L]; unfold Native.maxNativeArenaBytes; decide,
       by simp,
       by unfold Native.maxNativeArenaBytes; decide,
-      trivial, by sep_ac hm,
+      trivial, by fperm hm,
       by simp [hbs1L], rfl, by rfl, fun rc outBs m' hlen' _ hiff hok _ hm' => ?_⟩
     have h1 : rc = 1#64 := hiff.mpr ⟨hbs1L, by simp, trivial⟩
     have hout := hok h1
-    have hm'' : (Eq (outBs.At 32#64) ⋆ (Eq (bs1.At 0#64) ⋆ Eq (([] : List UInt8).At 0#64) ⋆ emp))
-        m' := by sep_ac hm'
-    have hload := loadBytes_sep_At (by rw [hlen']; decide) hm''
+    have hload := loadBytes_sep_At (by rw [hlen']; decide) (by fperm hm')
     rw [hlen', hout] at hload
     exact ⟨bs1, rfl, h1, hload⟩
 
@@ -354,7 +354,7 @@ private theorem aeadSeal_specAt (fn : Fn) (hfn : fn ∈ hareCryptoSuiteUnit.mod.
       have h0 : Eq ((ws0 ++ knBs ++ aadBs ++ ptBs).At 0#64)
           ((ws0 ++ knBs ++ aadBs ++ ptBs).At 0#64) := rfl
       rw [h1] at h0
-      sep_ac h0
+      fperm h0
     have hcmem : (nm, [i64, i64, i64, i64, i64, i64], [i64]) ∈ cryptoCMod.sigs := by
       dsimp at hnm; rw [hnm]; decide
     have hmemS : (nm, [i64, i64, i64, i64, i64, i64], [i64]) ∈ hareCryptoSuiteUnit.mod.sigs :=

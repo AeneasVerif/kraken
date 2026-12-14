@@ -40,7 +40,7 @@ meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.DefEq
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 
 /-!
-# `LK-3a.3` Full Lean 4.37.0 `TypeChecker` Parity, ASan/UBSan, & Live `libleanshared.so` Oracle
+# `LK-3a.3` Full Lean 4.38.0 `TypeChecker` Parity, ASan/UBSan, & Live `libleanshared.so` Oracle
 
 Architecture-free (`0` X64 / Arm64 imports, `Init` + `Std` + `Lean` + `LeanQbe` ONLY, NO Mathlib!):
 1. **Structural & `PrintC` guards** for both `lkTcEnginePureClosedMod` (`0` `callInd`) and
@@ -51,7 +51,7 @@ Architecture-free (`0` X64 / Arm64 imports, `Init` + `Std` + `Lean` + `LeanQbe` 
      `let` dead-binder removal, `Nat.*` size bounds, hostile error codes (`FUN_EXPECTED`,
      `TYPE_EXPECTED`, `LET_TYPE_MISMATCH`, `APP_TYPE_MISMATCH`, `UNKNOWN_CONSTANT`,
      `DEEP_RECURSION`, `FUEL`, `NAT_TOO_BIG`), and asserts `rt->live_objs == 0ULL`!
-3. **Live `libleanshared.so` (`v4.37.0`) Differential Oracle**:
+3. **Live `libleanshared.so` (`v4.38.0`) Differential Oracle**:
    - Imports REAL `Init.Prelude`, `Init.Data.Nat.Basic`, `Std.Data.HashMap.Basic`, and
      `Lean.Data.Name` via `l_Lean_importModules`, attaches `Kernel.Environment` via
      `lk_env_attach_upstream`, and differentially checks **hundreds of real declarations**
@@ -472,6 +472,17 @@ private def lk3aTcLiveOracleC1 : String :=
   "  lean_object *e = lean_expr_mk_const(mk_name_dotted(s), ls);\n" ++
   "  lean_mark_persistent(e); return e;\n" ++
   "}\n" ++
+  "static lean_object *mk_c3(const char *s, lean_object *l0, lean_object *l1,\n" ++
+  "                          lean_object *l2) {\n" ++
+  "  lean_object *t2 = lean_alloc_ctor(1, 2, 0);\n" ++
+  "  lean_ctor_set(t2, 0, l2); lean_ctor_set(t2, 1, lean_box(0));\n" ++
+  "  lean_object *t1 = lean_alloc_ctor(1, 2, 0);\n" ++
+  "  lean_ctor_set(t1, 0, l1); lean_ctor_set(t1, 1, t2);\n" ++
+  "  lean_object *ls = lean_alloc_ctor(1, 2, 0);\n" ++
+  "  lean_ctor_set(ls, 0, l0); lean_ctor_set(ls, 1, t1);\n" ++
+  "  lean_object *e = lean_expr_mk_const(mk_name_dotted(s), ls);\n" ++
+  "  lean_mark_persistent(e); return e;\n" ++
+  "}\n" ++
   "static lean_object *mk_nlit(uint64_t n) {\n" ++
   "  lean_object *lit = lean_alloc_ctor(0, 1, 0);\n" ++
   "  lean_ctor_set(lit, 0, lean_uint64_to_nat(n));\n" ++
@@ -643,9 +654,10 @@ private def lk3aTcLiveOracleC1 : String :=
   "    lk_dec(rt, ty_sort);\n"
 
 private def lk3aTcLiveOracleC2 : String :=
-  "    /* Check value for defnInfo (1) and thmInfo (2) */\n" ++
+  "    /* Check value for defnInfo (1) and thmInfo (2) (4.38.0 needs allow_opaque=1u) */\n" ++
   "    if (kind == 1u || kind == 2u) {\n" ++
-  "      uint64_t val = lk_cinfo_value_or_null(ci, 0u);\n" ++
+  "      uint64_t val = lk_cinfo_value_or_null(ci, 1u);\n" ++
+  "      if (val == 0ULL) { fprintf(stderr, \"null val %s\\n\", line); return 11; }\n" ++
   "      uint64_t vty = lk_tc_check(tc, val, lps);\n" ++
   "      if (vty == 0ULL || tc_err(tc) != 0u) {\n" ++
   "        fprintf(stderr, \"FAIL val check %s err=%u\\n\", line, tc_err(tc)); return 11;\n" ++
@@ -893,6 +905,52 @@ private def lk3aTcLiveOracleC2 : String :=
   "  lk_tc_init(tc2, st, 1u, 4096ULL, 1ULL, 0ULL);\n" ++
   "  if (lk_tc_check(tc2, p2u(natRec3), 0ULL) != 0ULL || tc_err(tc2) != 17u) return 63;\n" ++
   "  lk_tc_destroy(tc2);\n\n" ++
+  "  /* B9: Lean 4.38.0 fidelity: theorem opacity, partial-rec eta-iota, Exists.2 */\n" ++
+  "  lean_object *cThm = mk_c0(\"Bool.and_eq_internalAnd\");\n" ++
+  "  if (!diff_whnf(rt, tc, lenv, lctx, cThm, \"thm_opaque_438\")) return 64;\n" ++
+  "  uint64_t wThm = lk_tc_whnf(tc, p2u(cThm));\n" ++
+  "  if (wThm == 0ULL || lean_expr_eqv(u2p(wThm), cThm) != 1) return 65;\n" ++
+  "  lk_dec(rt, wThm);\n" ++
+  "  /* Non-lambda partial `Eq.rec`, distinct motives -> eta_expand_iota_reduce_recursor */\n" ++
+  "  lean_object *l2 = lean_level_mk_succ(l1); lean_mark_persistent(l2);\n" ++
+  "  lean_object *s1 = lean_expr_mk_sort(l1); lean_mark_persistent(s1);\n" ++
+  "  lean_object *natMotT = lean_expr_mk_lambda(mk_name_dotted(\"n\"), cNat, s1, 0);\n" ++
+  "  lean_object *natStepT = lean_expr_mk_lambda(mk_name_dotted(\"k\"), cNat,\n" ++
+  "    lean_expr_mk_lambda(mk_name_dotted(\"ih\"), s1, cNat, 0), 0);\n" ++
+  "  lean_object *motiveEq2 = lean_expr_mk_lambda(mk_name_dotted(\"x\"), cNat,\n" ++
+  "    lean_expr_mk_lambda(mk_name_dotted(\"h\"),\n" ++
+  "      mk_app1(mk_app2(mk_c1(\"Eq\", l1), cNat, n5), b0),\n" ++
+  "      mk_app2(mk_app2(mk_c1(\"Nat.rec\", l2), natMotT, cNat), natStepT, b1), 0), 0);\n" ++
+  "  lean_object *eqRecPart1 = mk_app2(mk_app1(mk_app2(mk_c2(\"Eq.rec\", l1, l1),\n" ++
+  "    cNat, n5), motiveEq), n8, n5);\n" ++
+  "  lean_object *eqRecPart2 = mk_app2(mk_app1(mk_app2(mk_c2(\"Eq.rec\", l1, l1),\n" ++
+  "    cNat, n5), motiveEq2), n8, n5);\n" ++
+  "  lean_mark_persistent(eqRecPart1); lean_mark_persistent(eqRecPart2);\n" ++
+  "  if (!diff_check(rt, tc, lenv, lctx, eqRecPart1, 0ULL, 1, \"eq_rec_p1\")) return 66;\n" ++
+  "  if (!diff_check(rt, tc, lenv, lctx, eqRecPart2, 0ULL, 1, \"eq_rec_p2\")) return 67;\n" ++
+  "  if (!diff_defeq(tc, lenv, lctx, eqRecPart1, eqRecPart2, 1, \"eta_iota_eq\")) return 68;\n" ++
+  "  /* Partial `Prod.rec` vs `Prod.fst` and vs distinct minor (`has_eta` path) */\n" ++
+  "  lean_object *cProdRec = mk_c3(\"Prod.rec\", l1, l0, l0);\n" ++
+  "  lean_object *pMot = lean_expr_mk_lambda(mk_name_dotted(\"p\"), pNN, cNat, 0);\n" ++
+  "  lean_mark_persistent(pMot);\n" ++
+  "  lean_object *pMin1 = lean_expr_mk_lambda(mk_name_dotted(\"a\"), cNat,\n" ++
+  "    lean_expr_mk_lambda(mk_name_dotted(\"b\"), cNat, b1, 0), 0);\n" ++
+  "  lean_object *pMin2 = lean_expr_mk_lambda(mk_name_dotted(\"a\"), cNat,\n" ++
+  "    lean_expr_mk_lambda(mk_name_dotted(\"b\"), cNat, b0, 0), 0);\n" ++
+  "  lean_object *pRec1 = mk_app2(mk_app2(cProdRec, cNat, cNat), pMot, pMin1);\n" ++
+  "  lean_object *pRec2 = mk_app2(mk_app2(cProdRec, cNat, cNat), pMot, pMin2);\n" ++
+  "  lean_object *pFstNN = mk_app2(mk_c2(\"Prod.fst\", l0, l0), cNat, cNat);\n" ++
+  "  lean_mark_persistent(pRec1); lean_mark_persistent(pRec2);\n" ++
+  "  lean_mark_persistent(pFstNN);\n" ++
+  "  if (!diff_defeq(tc, lenv, lctx, pRec1, pFstNN, 1, \"eta_iota_prod\")) return 69;\n" ++
+  "  if (!diff_defeq(tc, lenv, lctx, pRec1, pRec2, 0, \"eta_iota_prod_ne\")) return 70;\n" ++
+  "  /* `Exists.2` (idx = 1) rejected in 4.38.0 (`hasProjections = false`, err = 11) */\n" ++
+  "  lean_object *badProj2 = lean_expr_mk_proj(mk_name_dotted(\"Exists\"),\n" ++
+  "    lean_box(1), exWit);\n" ++
+  "  lean_mark_persistent(badProj2);\n" ++
+  "  if (!diff_check(rt, tc, lenv, lctx, badProj2, 0ULL, 0, \"exists_proj2_438\")) return 71;\n" ++
+  "  if (lk_tc_check(tc, p2u(badProj2), 0ULL) != 0ULL || tc_err(tc) != 11u) return 72;\n" ++
+  "  lk_tc_clear_err(tc);\n\n" ++
   "  lk_tc_destroy(tc); lk_tc_state_destroy(st); lk_env_destroy(rt, env);\n" ++
   "  if (rt_live(rt) != 0ULL) {\n" ++
   "    fprintf(stderr, \"FINAL LEAK: live_objs=%llu\\n\", (unsigned long long)rt_live(rt));\n" ++

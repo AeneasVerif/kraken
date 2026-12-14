@@ -13,6 +13,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
@@ -41,9 +42,8 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
 
-local macro "step_call" : tactic => `(tactic| (
-  apply wp_call_direct
-  simp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]))
+local fc_simp_set! callS := [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
+local fc_recipe! sc := "apply wp_call_direct; fsimp (failIfUnchanged := false) [callS]"
 
 /-! ## 1. Config Marshaling & 96-Byte Stack Workspace Helpers -/
 
@@ -459,7 +459,7 @@ private theorem chacha20XorCore_inplace_tail_wp {Q : Post []} {X : XPost}
       rcases Nat.eq_zero_or_pos remIn.length with h0' | hp
       · exact False.elim (hhasRem (by rw [h0']; rfl))
       · exact hp
-    step_call
+    frecipe sc
     refine ⟨ksCur, keyBs, nonceBs,
       Eq (preOut.At out) ⋆ Eq (remIn.At (out + BitVec.ofNat 64 off)) ⋆ R,
       hksCurL, hkeyL, hnonceL, by fperm hm1, fun m2 hm2 => ?_⟩
@@ -573,7 +573,7 @@ private theorem chacha20XorCore_inplace_block64_wp {Q : Post []} {X : XPost}
   have hremInDef : inBs.drop preOut.length = remIn := rfl
   rw [hremInDef] at hremGe64 hstreamEq
   have hremInL : remIn.length = inBs.length - off := List.length_drop
-  step_call
+  frecipe sc
   refine ⟨ksCur, keyBs, nonceBs,
     Eq (preOut.At out) ⋆ Eq (remIn.At (out + BitVec.ofNat 64 off)) ⋆ R,
     hksCurL, hkeyL, hnonceL, by fperm hmB, fun mC hmC => ?_⟩
@@ -922,7 +922,7 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
         hks0L, hk, hn, hptLt, rfl, by dsimp only [Fxor]; fperm hmAll,
         fun ks1 m1 hks1L hm1 => ⟨ks1, hks1L, by dsimp only [ctBs, Fxor] at hm1 ⊢; fperm hm1⟩⟩
   · dsimp only [Fxor] at hm1
-    step_call
+    frecipe sc
     refine ⟨ks1, key32, nonce12,
       Eq (ctBs.At out) ⋆ Eq (outTag.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
         Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64)) ⋆
@@ -934,7 +934,7 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
     let otk := aeadPoly1305Key key32 nonce12
     let scr40 := (chacha20BlockBytes key32 0#32 nonce12).drop 32 ++ ws8
     obtain ⟨hotkL, hscr40L, hAtWs72⟩ := bssl_ws72_otk_eq ws72 key32 nonce12 ws8 hws8L
-    step_call
+    frecipe sc
     refine ⟨outTag, otk, scr40, aadBs, ctBs,
       Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64)) ⋆
         Eq (key32.At cfg60) ⋆ Eq (nonce12.At (cfg60 + 32)) ⋆
@@ -957,7 +957,7 @@ private theorem aeadChaChaBsslSealWork_gen_wp {Q : Post [i64]} {X : XPost}
       bssl_ws88_of_otk_scr_calc ws72 otk scr40' calc0 hotkL hscr40'L hcalc0L
     let tagBs := poly1305_mac otk (aeadMacData aadBs ctBs)
     have htagL : tagBs.length = 16 := poly1305_mac_length _ _
-    step_call
+    frecipe sc
     refine ⟨otk ++ scr40' ++ calc0,
       Eq (ctBs.At out) ⋆ Eq (tagBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
         Eq (outRem.At (out + BitVec.ofNat 64 ptBs.length + 16#64)) ⋆
@@ -1076,7 +1076,7 @@ private theorem aeadChaChaBsslSeal_wp :
   dsimp only [Func.wp, aeadChaChaBsslSealBody]; wp_unfold
   refine ⟨BitVec.ofNat 64 nonceLen, by simpa using loadVal_array64 (i := 0) (by simp) hmN,
     BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
-  step_call
+  frecipe sc
   rw [bsslEnv_check_alias]
   dsimp only [chachaCheckAliasSpec]
   wp_unfold
@@ -1091,7 +1091,7 @@ private theorem aeadChaChaBsslSeal_wp :
     refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
     refine wp_join_group (fun () m' => m' = m)
       (fun _ () m' hm' => by
-        subst hm'; wp_unfold; step_call
+        subst hm'; wp_unfold; frecipe sc
         refine ⟨oldOut, Eq ((chachaBsslCfg key32 nonce12 nonceLen maxOutLen).At cfg60) ⋆ R,
           by omega, by rw [houtL], by fperm hm,
           fun m1 hm1 => by rw [houtL] at hm1; exact hQ m1 (by fperm hm1)⟩)
@@ -1196,7 +1196,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   have hmAll := sep_eq_m_elim hm hm_all
   rw [hAtStack, hAtOldOut, hAtCtTag, hcfgSp] at hmAll
   wp_unfold
-  step_call
+  frecipe sc
   refine ⟨ks0, key32, nonce12,
     Eq (outCt.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen)) ⋆
       array64 (cfg60 + 44#64) [BitVec.ofNat 64 12] ⋆
@@ -1208,7 +1208,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   let otk := aeadPoly1305Key key32 nonce12
   let scr40 := (chacha20BlockBytes key32 0#32 nonce12).drop 32 ++ ws8
   obtain ⟨hotkL, hscr40L, hAtWs72⟩ := bssl_ws72_otk_eq ws72 key32 nonce12 ws8 hws8L
-  step_call
+  frecipe sc
   refine ⟨calc0, otk, scr40, aadBs, ctBs,
     Eq (outCt.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen)) ⋆
       Eq (key32.At cfg60) ⋆ Eq (nonce12.At (cfg60 + 32)) ⋆
@@ -1229,7 +1229,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
     fun scr40' m2 hscr40'L hm2 => ?_⟩
   let expTag := poly1305_mac otk (aeadMacData aadBs ctBs)
   have hexpTagL : expTag.length = 16 := poly1305_mac_length _ _
-  step_call
+  frecipe sc
   refine ⟨tagIn, expTag,
     Eq (outCt.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen)) ⋆
       Eq (otk.At ws72) ⋆ Eq (scr40'.At (ws72 + 32#64)) ⋆
@@ -1240,7 +1240,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
       Eq (pad8.At (ws72 + 88#64)) ⋆ R,
     htagInL, hexpTagL, by fperm hm2, fun m3 hm3 => ?_⟩
   obtain ⟨hks1L, htail8L, hAtKs1⟩ := bssl_ws72_to_64_8 ws72 otk scr40' hotkL hscr40'L
-  step_call
+  frecipe sc
   refine Or.inl ⟨outCt, otk ++ scr40'.take 32, ctBs, key32, nonce12,
     Eq (outRem.At (out + BitVec.ofNat 64 ctLen)) ⋆ Eq ((scr40'.drop 32).At (ws72 + 64#64)) ⋆
       Eq (expTag.At (ws72 + 72#64)) ⋆ Eq (tagIn.At (ct_tag + BitVec.ofNat 64 ctLen)) ⋆
@@ -1268,7 +1268,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   have hAtCurOut : Eq ((ptRaw ++ outRem).At out) =
       (Eq (ptRaw.At out) ⋆ Eq (outRem.At (out + BitVec.ofNat 64 ctLen))) := by
     rw [eq_append_At out ptRaw outRem (by rw [hptRawL, List.length_drop, houtL]; omega), hptRawL]
-  step_call
+  frecipe sc
   refine ⟨ptRaw ++ outRem,
     Eq (ks2.At ws72) ⋆ Eq ((scr40'.drop 32).At (ws72 + 64#64)) ⋆
       Eq (expTag.At (ws72 + 72#64)) ⋆
@@ -1280,7 +1280,7 @@ private theorem aeadChaChaBsslOpenWork_disjoint_wp {Q : Post [i64]} {X : XPost}
   rw [hkeepEq, hcurOutL] at hm5
   obtain ⟨hws88L, hAtWs88⟩ := bssl_ws88_of_64_8_16 ws72 ks2 (scr40'.drop 32) expTag
     hks2L htail8L hexpTagL
-  step_call
+  frecipe sc
   refine ⟨ks2 ++ scr40'.drop 32 ++ expTag,
     Eq ((if okBool then ptRaw ++ outRem else List.replicate maxOutLen 0).At out) ⋆
       Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆
@@ -1355,7 +1355,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
   have hmAll := sep_eq_m_elim hm hm_all
   rw [hAtStack, hAtBuf, hcfgSp] at hmAll
   wp_unfold
-  step_call
+  frecipe sc
   refine ⟨ks0, key32, nonce12,
     Eq (ctBs.At out) ⋆ Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
       Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64)) ⋆
@@ -1367,7 +1367,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
   let otk := aeadPoly1305Key key32 nonce12
   let scr40 := (chacha20BlockBytes key32 0#32 nonce12).drop 32 ++ ws8
   obtain ⟨hotkL, hscr40L, hAtWs72⟩ := bssl_ws72_otk_eq ws72 key32 nonce12 ws8 hws8L
-  step_call
+  frecipe sc
   refine ⟨calc0, otk, scr40, aadBs, ctBs,
     Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
       Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64)) ⋆
@@ -1389,7 +1389,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
     fun scr40' m2 hscr40'L hm2 => ?_⟩
   let expTag := poly1305_mac otk (aeadMacData aadBs ctBs)
   have hexpTagL : expTag.length = 16 := poly1305_mac_length _ _
-  step_call
+  frecipe sc
   refine ⟨tagIn, expTag,
     Eq (ctBs.At out) ⋆ Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64)) ⋆
       Eq (otk.At ws72) ⋆ Eq (scr40'.At (ws72 + 32#64)) ⋆
@@ -1399,7 +1399,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
       Eq (pad8.At (ws72 + 88#64)) ⋆ R,
     htagInL, hexpTagL, by fperm hm2, fun m3 hm3 => ?_⟩
   obtain ⟨hks1L, htail8L, hAtKs1⟩ := bssl_ws72_to_64_8 ws72 otk scr40' hotkL hscr40'L
-  step_call
+  frecipe sc
   refine Or.inr ⟨rfl, otk ++ scr40'.take 32, ctBs, key32, nonce12,
     Eq (tagIn.At (out + BitVec.ofNat 64 ctLen)) ⋆
       Eq (extraOut.At (out + BitVec.ofNat 64 ctLen + 16#64)) ⋆
@@ -1450,7 +1450,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
       conv => lhs; rw [← List.take_append_drop maxOutLen fullDec]
       rw [eq_append_At out curMax remAfter (by rw [hcurMaxL, List.length_drop]; omega), hcurMaxL]
     rw [← h1, h2]
-  step_call
+  frecipe sc
   refine ⟨curMax,
     Eq (remAfter.At (out + BitVec.ofNat 64 maxOutLen)) ⋆
       Eq (ks2.At ws72) ⋆ Eq ((scr40'.drop 32).At (ws72 + 64#64)) ⋆
@@ -1471,7 +1471,7 @@ private theorem aeadChaChaBsslOpenWork_inplace_wp {Q : Post [i64]} {X : XPost}
   rw [hkeepEq, hcurMaxL] at hm5
   obtain ⟨hws88L, hAtWs88⟩ := bssl_ws88_of_64_8_16 ws72 ks2 (scr40'.drop 32) expTag
     hks2L htail8L hexpTagL
-  step_call
+  frecipe sc
   refine ⟨ks2 ++ scr40'.drop 32 ++ expTag,
     Eq ((if okBool then curMax else List.replicate maxOutLen 0).At out) ⋆
       Eq (remAfter.At (out + BitVec.ofNat 64 maxOutLen)) ⋆
@@ -1543,7 +1543,7 @@ private theorem aeadChaChaBsslOpen_wp :
   dsimp only [Func.wp, aeadChaChaBsslOpenBody]; wp_unfold
   refine ⟨BitVec.ofNat 64 nonceLen, by simpa using loadVal_array64 (i := 0) (by simp) hmN,
     BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
-  step_call
+  frecipe sc
   rw [bsslEnv_check_alias]
   dsimp only [chachaCheckAliasSpec]
   wp_unfold
@@ -1560,7 +1560,7 @@ private theorem aeadChaChaBsslOpen_wp :
     refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
     refine wp_join_group (fun () m' => m' = m)
       (fun _ () m' hm' => by
-        subst hm'; wp_unfold; step_call
+        subst hm'; wp_unfold; frecipe sc
         refine ⟨oldOut, Eq ((chachaBsslCfg key32 nonce12 nonceLen maxOutLen).At cfg60) ⋆ R,
           by omega, by rw [houtL], by fperm hm,
           fun m1 hm1 => by rw [houtL] at hm1; exact hQ m1 (by fperm hm1)⟩)
@@ -1646,11 +1646,11 @@ private theorem aeadChaChaInplaceOpenEntry_wp :
       hk, hn, hctTagL, holdL, hctLeMax, hmaxLeCt, haadLt, hctMax, rfl, rfl, hm, hQ⟩
   have hctTagLt : ctLen + 16 < 2 ^ 64 := by dsimp [aeadMaxPtLen] at hctMax; omega
   dsimp only [Func.wp, aeadChaChaInplaceOpenEntryBody]
-  step_call
+  frecipe sc
   refine ⟨oldBuf, ctTagBs,
     Eq ((chachaBsslCfg key32 nonce12 12 maxOutLen).At cfg60) ⋆ Eq (aadBs.At aad) ⋆ R,
     holdL.trans hctTagL.symm, by omega, by rw [hctTagL], by fperm hm, fun m1 hm1 => ?_⟩
-  step_call
+  frecipe sc
   refine ⟨key32, nonce12, 12, maxOutLen,
     Eq (ctTagBs.At buf) ⋆ Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At src_ct_tag) ⋆ R,
     hk, hn, by decide, by omega, by fperm hm1,

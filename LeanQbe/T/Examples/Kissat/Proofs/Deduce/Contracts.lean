@@ -4,15 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_reset_analyzed
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_analyze_reason
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_on_the_fly_subsume
-public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 

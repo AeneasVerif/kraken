@@ -194,7 +194,7 @@ theorem vieta_region_split {a : BitVec 64} {n1 n2 : Nat} {FR : Mem 64 → Prop} 
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hsep
       exact sep_iff.mpr
         ⟨_, _, rfl, hd, ⟨bs.take n1, hlen1, h1.symm⟩, ⟨bs.drop n1, hlen2, h2.symm⟩⟩) hm
-  framecalc using h1
+  fperm h1
 
 theorem vieta_array64_to_region {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
     (h : 8 * xs.length ≤ 2 ^ 64) (hm : array64 a xs m) : region a (8 * xs.length) m := by
@@ -208,12 +208,12 @@ theorem vieta_array64_to_region {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem
     have h1 := sep_mono (P := cell64 a x) (P' := region a 8) (fun _ => cell64_to_region8) hm
     have h2 := sep_mono (P := array64 (a + 8#64) rest) (P' := region (a + 8#64) (8 * rest.length))
       (fun _ hr => ih (by simp at h; omega) hr)
-        (by framecalc using h1 : (array64 (a + 8#64) rest ⋆ _) m)
+        (by fperm h1 : (array64 (a + 8#64) rest ⋆ _) m)
     have h3 : (region a 8 ⋆ region (a + BitVec.ofNat 64 8) (8 * rest.length) ⋆ emp) m := by
-      framecalc using h2
+      fperm h2
     have h4 := region_merge_step (p := a) (a := 8) (b := 8 * rest.length) (by simp at h; omega) h3
     rw [show 8 + 8 * rest.length = 8 * (x :: rest).length by simp; omega] at h4
-    framecalc using h4
+    fperm h4
 
 theorem vieta_array32_to_region {a : BitVec 64} {xs : List (BitVec 32)} {m : Mem 64}
     (h : 4 * xs.length ≤ 2 ^ 64) (hm : array (t := i32) a xs m) : region a (4 * xs.length) m := by
@@ -230,41 +230,36 @@ theorem vieta_array32_to_region {a : BitVec 64} {xs : List (BitVec 32)} {m : Mem
     have h2 :=
       sep_mono (P := array (t := i32) (a + 4#64) rest) (P' := region (a + 4#64) (4 * rest.length))
       (fun _ hr => ih (by simp at h; omega) hr)
-      (by framecalc using h1 : (array (t := i32) (a + 4#64) rest ⋆ _) m)
+      (by fperm h1 : (array (t := i32) (a + 4#64) rest ⋆ _) m)
     have h3 : (region a 4 ⋆ region (a + BitVec.ofNat 64 4) (4 * rest.length) ⋆ emp) m := by
-      framecalc using h2
+      fperm h2
     have h4 := region_merge_step (p := a) (a := 4) (b := 4 * rest.length) (by simp at h; omega) h3
     rw [show 4 + 4 * rest.length = 4 * (x :: rest).length by simp; omega] at h4
-    framecalc using h4
+    fperm h4
+
+theorem vieta_retire_opaque {arenaPtr : BitVec 64} {ar : ArenaState}
+    {P FR : Mem 64 → Prop} {m : Mem 64} (har : ar.Wf)
+    (hm : (FlintArenaAt arenaPtr ar ⋆ P ⋆ FR) m) :
+    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
+  obtain ⟨mP, mR, rfl, hd, _, hR⟩ := sep_iff.mp
+    (by fperm hm : (P ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) m)
+  have hDom : (MemDom (fun k => k ∈ mP) ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) (mP.union mR) :=
+    sep_iff.mpr ⟨mP, mR, rfl, hd, fun _ => Iff.rfl, hR⟩
+  exact ⟨ar.retire (fun k => k ∈ mP), ArenaState.Wf.retire har, ArenaState.Extends.retire _ _,
+    arena_absorb_memDom (by fperm hDom :
+      (FlintArenaAt arenaPtr ar ⋆ MemDom (fun k => k ∈ mP) ⋆ FR) (mP.union mR))⟩
 
 theorem vieta_mpolyAt_retire {arenaPtr p : BitVec 64} {st : PoolState}
     {ar : ArenaState} {g : FmpzMpoly} {FR : Mem 64 → Prop} {m : Mem 64}
     (har : ar.Wf) (h : (FlintArenaAt arenaPtr ar ⋆ FmpzMpolyAt st p g ⋆ FR) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  obtain ⟨mG, mR, rfl, hd, hG, hR⟩ := sep_iff.mp
-    (by framecalc using h : (FmpzMpolyAt st p g ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) m)
-  have hDom : (MemDom (fun k => k ∈ mG) ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) (mG.union mR) :=
-    sep_iff.mpr ⟨mG, mR, rfl, hd, fun _ => Iff.rfl, hR⟩
-  have hAbs := arena_absorb_memDom (by framecalc using hDom :
-    (FlintArenaAt arenaPtr ar ⋆ MemDom (fun k => k ∈ mG) ⋆ FR) (mG.union mR))
-  exact ⟨ar.retire (fun k => k ∈ mG), ArenaState.Wf.retire har, ArenaState.Extends.retire _ _, hAbs⟩
+    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m :=
+  vieta_retire_opaque har h
 
 theorem vieta_mpolyArray_retire {arenaPtr p : BitVec 64} {st : PoolState}
     {ar : ArenaState} {gs : List FmpzMpoly} {FR : Mem 64 → Prop} {m : Mem 64}
     (har : ar.Wf) (h : (FlintArenaAt arenaPtr ar ⋆ FmpzMpolyArrayAt st p gs ⋆ FR) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  induction gs generalizing p ar m with
-  | nil =>
-    simp only [FmpzMpolyArrayAt] at h
-    exact ⟨ar, har, ArenaState.Extends.refl ar, by framecalc using h⟩
-  | cons g rest ih =>
-    simp only [FmpzMpolyArrayAt] at h
-    obtain ⟨ar1, har1, hE1, hm1⟩ := vieta_mpolyAt_retire har
-      (by framecalc using h : (FlintArenaAt arenaPtr ar ⋆ FmpzMpolyAt st p g ⋆ _) m)
-    obtain ⟨ar2, har2, hE2, hm2⟩ := ih (p := p + 40#64) (ar := ar1) har1
-      (by framecalc using hm1 :
-        (FlintArenaAt arenaPtr ar1 ⋆ FmpzMpolyArrayAt st (p + 40#64) rest ⋆ FR) m)
-    exact ⟨ar2, har2, ArenaState.Extends.trans hE1 hE2, hm2⟩
+    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m :=
+  vieta_retire_opaque har h
 
 theorem vieta_mpolyArray_split_idx {st : PoolState} {p : BitVec 64}
     {gs : List FmpzMpoly} {j : Nat} {FR : Mem 64 → Prop} {m : Mem 64}
@@ -282,35 +277,35 @@ theorem vieta_mpolyArray_split_idx {st : PoolState} {p : BitVec 64}
     | zero =>
       simp only [FmpzMpolyArrayAt, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hm ⊢
       refine ⟨fun st' => FmpzMpolyArrayAt st' (p + 40#64) rest,
-        by dsimp only; framecalc using hm,
+        by dsimp only; fperm hm,
         fun st1 st2 m0 hExt h => FmpzMpolyArrayAt.monoC hExt h,
         fun st' g' R' m' h =>
-          by simp only [List.set_cons_zero, FmpzMpolyArrayAt]; dsimp only at h; framecalc using h⟩
+          by simp only [List.set_cons_zero, FmpzMpolyArrayAt]; dsimp only at h; fperm h⟩
     | succ j' =>
       simp only [FmpzMpolyArrayAt] at hm
       have hj' : j' < rest.length := by simp at hj; omega
       obtain ⟨F', hSp, hMono, hRe⟩ :=
         ih (p := p + 40#64) (j := j') (FR := FmpzMpolyAt st p g ⋆ FR) (m := m) hj'
-        (by framecalc using hm)
+        (by fperm hm)
       have hAddr : p + 40#64 + BitVec.ofNat 64 (40 * j') = p + BitVec.ofNat 64 (40 * (j' + 1)) := by
         rw [BitVec.add_assoc, show (40#64 : BitVec 64) = BitVec.ofNat 64 40 from rfl,
           ← BitVec.ofNat_add]
         congr 2; omega
       rw [hAddr] at hSp
       refine ⟨fun st' => FmpzMpolyAt st' p g ⋆ F' st',
-        by simp only [List.getElem_cons_succ]; framecalc using hSp,
+        by simp only [List.getElem_cons_succ]; fperm hSp,
         fun st1 st2 m0 hExt h => by
           dsimp only at h ⊢
           have h1 := sep_mono (P := FmpzMpolyAt st1 p g) (P' := FmpzMpolyAt st2 p g)
             (fun _ => FmpzMpolyAt.mono hExt) h
           have h2 := sep_mono (P := F' st1) (P' := F' st2) (fun _ => hMono st1 st2 _ hExt)
-            (by framecalc using h1 : (F' st1 ⋆ _) m0)
-          framecalc using h2,
+            (by fperm h1 : (F' st1 ⋆ _) m0)
+          fperm h2,
         fun st' g' R' m' h => by
           dsimp only at h
           have h1 := hRe st' g' (FmpzMpolyAt st' p g ⋆ R') m'
-            (by rw [hAddr]; framecalc using h)
-          simp only [List.set_cons_succ, FmpzMpolyArrayAt]; framecalc using h1⟩
+            (by rw [hAddr]; fperm h)
+          simp only [List.set_cons_succ, FmpzMpolyArrayAt]; fperm h1⟩
 
 theorem vieta_mpolyArray_zero_init {st : PoolState} {p : BitVec 64} {nv : Nat}
     {FR : Mem 64 → Prop} {m : Mem 64}
@@ -320,7 +315,7 @@ theorem vieta_mpolyArray_zero_init {st : PoolState} {p : BitVec 64} {nv : Nat}
   have hsp : ((cell64 p 0#64 ⋆ cell64 (p + 8#64) 0#64 ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 0) ⋆
       cell64 (p + 24#64) (BitVec.ofNat 64 0) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆
       array64 0#64 [] ⋆ array (t := i32) 0#64 []) ⋆ FR) m := by
-    simp only [array64, array]; framecalc using hm
+    simp only [array64, array]; fperm hm
   obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
   exact sep_iff.mpr ⟨ma, mb, hEq, hd,
     ⟨0#64, 0#64, [], [], [], ⟨(fun _ h => by cases h), trivial⟩, (fun _ h => by cases h),
@@ -346,23 +341,13 @@ theorem vieta_retire_opt_region {arenaPtr p : BitVec 64} {sz : Nat}
     (har : ar.Wf) (hsz : sz ≤ 2 ^ 64)
     (hm : (FlintArenaAt arenaPtr ar ⋆ vieta_opt_region p sz ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  by_cases hp : p = 0#64
-  · simp only [vieta_opt_region, hp, ↓reduceIte] at hm
-    exact ⟨ar, har, ArenaState.Extends.refl ar, by framecalc using hm⟩
-  · simp only [vieta_opt_region, hp, ↓reduceIte] at hm
-    exact vieta_retire_region har hsz hm
+  have _ := hsz; exact vieta_retire_opaque har hm
 
 theorem vieta_retire_slot {arenaPtr p : BitVec 64}
     {ar : ArenaState} {FR : Mem 64 → Prop} {m : Mem 64}
     (har : ar.Wf) (hm : (FlintArenaAt arenaPtr ar ⋆ FmpzMpolySlot p ⋆ FR) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  obtain ⟨mS, mR, rfl, hd, _, hR⟩ := sep_iff.mp
-    (by framecalc using hm : (FmpzMpolySlot p ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) m)
-  have hDom : (MemDom (fun k => k ∈ mS) ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) (mS.union mR) :=
-    sep_iff.mpr ⟨mS, mR, rfl, hd, fun _ => Iff.rfl, hR⟩
-  exact ⟨ar.retire (fun k => k ∈ mS), ArenaState.Wf.retire har, ArenaState.Extends.retire _ _,
-    arena_absorb_memDom (by framecalc using hDom :
-      (FlintArenaAt arenaPtr ar ⋆ MemDom (fun k => k ∈ mS) ⋆ FR) (mS.union mR))⟩
+    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m :=
+  vieta_retire_opaque har hm
 
 theorem vieta_region_to_array32 {a : BitVec 64} {n : Nat} {FR : Mem 64 → Prop} {m : Mem 64}
     (h : 4 * n ≤ 2 ^ 64) (hm : (region a (4 * n) ⋆ FR) m) :
@@ -395,17 +380,17 @@ theorem vieta_region_to_array32 {a : BitVec 64} {n : Nat} {FR : Mem 64 → Prop}
             simp only [toBits, BitVec.setWidth_eq, BitVec.toInt_ofInt]
           rw [hsw, Int.toBytes_bmod_ofBytes 4 bs (by omega)]
         rw [hEq]; exact hAt.symm)
-      (by framecalc using hsp : (region a 4 ⋆ (region (a + BitVec.ofNat 64 4) (4 * n') ⋆ FR)) m)
+      (by fperm hsp : (region a 4 ⋆ (region (a + BitVec.ofNat 64 4) (4 * n') ⋆ FR)) m)
     obtain ⟨m1, m2, rfl, hd, ⟨v, hv⟩, h2⟩ := sep_iff.mp hcell
     have hm2 : (region (a + BitVec.ofNat 64 4) (4 * n') ⋆ (cell (t := i32) a v ⋆ FR))
       (m1.union m2) := by
       have htmp : (cell (t := i32) a v ⋆ (region (a + BitVec.ofNat 64 4) (4 * n') ⋆ FR))
         (m1.union m2) :=
         sep_iff.mpr ⟨m1, m2, rfl, hd, hv, h2⟩
-      framecalc using htmp
+      fperm htmp
     obtain ⟨xs, hlen, hxs⟩ := ih (a := a + BitVec.ofNat 64 4) (by omega) hm2
     refine ⟨v :: xs, by simp [hlen], ?_⟩
-    simp only [array]; framecalc using hxs
+    simp only [array]; fperm hxs
 
 theorem vieta_mpolyAt_wf_info {st : PoolState} {p : BitVec 64} {P : FmpzMpoly}
     {FR : Mem 64 → Prop} {m : Mem 64} (hm : (FmpzMpolyAt st p P ⋆ FR) m) :
@@ -583,24 +568,25 @@ theorem vieta_region40_to_5cells {p : BitVec 64} {FR : Mem 64 → Prop} {m : Mem
       (cell64 p c0 ⋆ cell64 (p + 8#64) c1 ⋆ cell64 (p + 16#64) c2 ⋆
        cell64 (p + 24#64) c3 ⋆ cell64 (p + 32#64) c4 ⋆ FR) m := by
   have h1 := vieta_region_split (a := p) (n1 := 8) (n2 := 32) (by omega) hm
+  rw [show BitVec.ofNat 64 8 = 8#64 from rfl] at h1
   have h2 := vieta_region_split (a := p + 8#64) (n1 := 8) (n2 := 24) (by omega)
-    (by framecalc using h1 : (region (p + 8#64) 32 ⋆ _) m)
-  rw [BitVec.add_assoc] at h2
+    (by fperm h1 : (region (p + 8#64) 32 ⋆ _) m)
+  rw [BitVec.add_assoc, show 8#64 + BitVec.ofNat 64 8 = 16#64 from rfl] at h2
   have h3 := vieta_region_split (a := p + 16#64) (n1 := 8) (n2 := 16) (by omega)
-    (by framecalc using h2 : (region (p + 16#64) 24 ⋆ _) m)
-  rw [BitVec.add_assoc] at h3
+    (by fperm h2 : (region (p + 16#64) 24 ⋆ _) m)
+  rw [BitVec.add_assoc, show 16#64 + BitVec.ofNat 64 8 = 24#64 from rfl] at h3
   have h4 := vieta_region_split (a := p + 24#64) (n1 := 8) (n2 := 8) (by omega)
-    (by framecalc using h3 : (region (p + 24#64) 16 ⋆ _) m)
-  rw [BitVec.add_assoc] at h4
-  obtain ⟨c0, hm0⟩ := vieta_region8_to_cell64 (by framecalc using h4 : (region p 8 ⋆ _) m)
-  obtain ⟨c1, hm1⟩ := vieta_region8_to_cell64 (by framecalc using hm0 : (region (p + 8#64) 8 ⋆ _) m)
+    (by fperm h3 : (region (p + 24#64) 16 ⋆ _) m)
+  rw [BitVec.add_assoc, show 24#64 + BitVec.ofNat 64 8 = 32#64 from rfl] at h4
+  obtain ⟨c0, hm0⟩ := vieta_region8_to_cell64 (by fperm h4 : (region p 8 ⋆ _) m)
+  obtain ⟨c1, hm1⟩ := vieta_region8_to_cell64 (by fperm hm0 : (region (p + 8#64) 8 ⋆ _) m)
   obtain ⟨c2, hm2⟩ :=
-    vieta_region8_to_cell64 (by framecalc using hm1 : (region (p + 16#64) 8 ⋆ _) m)
+    vieta_region8_to_cell64 (by fperm hm1 : (region (p + 16#64) 8 ⋆ _) m)
   obtain ⟨c3, hm3⟩ :=
-    vieta_region8_to_cell64 (by framecalc using hm2 : (region (p + 24#64) 8 ⋆ _) m)
+    vieta_region8_to_cell64 (by fperm hm2 : (region (p + 24#64) 8 ⋆ _) m)
   obtain ⟨c4, hm4⟩ :=
-    vieta_region8_to_cell64 (by framecalc using hm3 : (region (p + 32#64) 8 ⋆ _) m)
-  exact ⟨c0, c1, c2, c3, c4, by framecalc using hm4⟩
+    vieta_region8_to_cell64 (by fperm hm3 : (region (p + 32#64) 8 ⋆ _) m)
+  exact ⟨c0, c1, c2, c3, c4, by fperm hm4⟩
 
 theorem vieta_region96_to_12cells {p : BitVec 64} {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 96 ⋆ FR) m) :
@@ -610,22 +596,25 @@ theorem vieta_region96_to_12cells {p : BitVec 64} {FR : Mem 64 → Prop} {m : Me
        cell64 (p + 48#64) v6 ⋆ cell64 (p + 56#64) v7 ⋆ cell64 (p + 64#64) v8 ⋆
        cell64 (p + 72#64) v9 ⋆ cell64 (p + 80#64) v10 ⋆ cell64 (p + 88#64) v11 ⋆ FR) m := by
   have ha := vieta_region_split (a := p) (n1 := 40) (n2 := 56) (by omega) hm
+  rw [show BitVec.ofNat 64 40 = 40#64 from rfl] at ha
   have hb := vieta_region_split (a := p + 40#64) (n1 := 40) (n2 := 16) (by omega)
-    (by framecalc using ha : (region (p + 40#64) 56 ⋆ _) m)
-  rw [BitVec.add_assoc] at hb
+    (by fperm ha : (region (p + 40#64) 56 ⋆ _) m)
+  rw [BitVec.add_assoc, show 40#64 + BitVec.ofNat 64 40 = 80#64 from rfl] at hb
   have hc := vieta_region_split (a := p + 80#64) (n1 := 8) (n2 := 8) (by omega)
-    (by framecalc using hb : (region (p + 80#64) 16 ⋆ _) m)
-  rw [BitVec.add_assoc] at hc
+    (by fperm hb : (region (p + 80#64) 16 ⋆ _) m)
+  rw [BitVec.add_assoc, show 80#64 + BitVec.ofNat 64 8 = 88#64 from rfl] at hc
   obtain ⟨v0, v1, v2, v3, v4, hmA⟩ :=
-    vieta_region40_to_5cells (by framecalc using hc : (region p 40 ⋆ _) m)
+    vieta_region40_to_5cells (by fperm hc : (region p 40 ⋆ _) m)
   obtain ⟨v5, v6, v7, v8, v9, hmB⟩ := vieta_region40_to_5cells
-    (by framecalc using hmA : (region (p + 40#64) 40 ⋆ _) m)
+    (by fperm hmA : (region (p + 40#64) 40 ⋆ _) m)
   obtain ⟨v10, hmC⟩ :=
-    vieta_region8_to_cell64 (by framecalc using hmB : (region (p + 80#64) 8 ⋆ _) m)
+    vieta_region8_to_cell64 (by fperm hmB : (region (p + 80#64) 8 ⋆ _) m)
   obtain ⟨v11, hmD⟩ :=
-    vieta_region8_to_cell64 (by framecalc using hmC : (region (p + 88#64) 8 ⋆ _) m)
+    vieta_region8_to_cell64 (by fperm hmC : (region (p + 88#64) 8 ⋆ _) m)
   simp only [BitVec.add_assoc] at hmD
-  exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, by framecalc using hmD⟩
+  rw [show 40#64 + 8#64 = 48#64 from rfl, show 40#64 + 16#64 = 56#64 from rfl,
+      show 40#64 + 24#64 = 64#64 from rfl, show 40#64 + 32#64 = 72#64 from rfl] at hmD
+  exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, by fperm hmD⟩
 
 theorem vieta_retire_7opt {arenaPtr p0 p1 p2 p3 p4 p5 p6 : BitVec 64}
     {s0 s1 s2 s3 s4 s5 s6 : Nat} {ar : ArenaState} {FR : Mem 64 → Prop} {m : Mem 64}
@@ -635,16 +624,9 @@ theorem vieta_retire_7opt {arenaPtr p0 p1 p2 p3 p4 p5 p6 : BitVec 64}
       vieta_opt_region p2 s2 ⋆ vieta_opt_region p3 s3 ⋆ vieta_opt_region p4 s4 ⋆
       vieta_opt_region p5 s5 ⋆ vieta_opt_region p6 s6 ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  obtain ⟨a0, ha0, he0, m0⟩ := vieta_retire_opt_region (m := m) har h0 (by framecalc using hm)
-  obtain ⟨a1, ha1, he1, m1⟩ := vieta_retire_opt_region (m := m) ha0 h1 (by framecalc using m0)
-  obtain ⟨a2, ha2, he2, m2⟩ := vieta_retire_opt_region (m := m) ha1 h2 (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ := vieta_retire_opt_region (m := m) ha2 h3 (by framecalc using m2)
-  obtain ⟨a4, ha4, he4, m4⟩ := vieta_retire_opt_region (m := m) ha3 h4 (by framecalc using m3)
-  obtain ⟨a5, ha5, he5, m5⟩ := vieta_retire_opt_region (m := m) ha4 h5 (by framecalc using m4)
-  obtain ⟨a6, ha6, he6, m6⟩ := vieta_retire_opt_region (m := m) ha5 h6 (by framecalc using m5)
-  exact ⟨a6, ha6, ArenaState.Extends.trans he0 (ArenaState.Extends.trans he1
-    (ArenaState.Extends.trans he2 (ArenaState.Extends.trans he3
-      (ArenaState.Extends.trans he4 (ArenaState.Extends.trans he5 he6))))), by framecalc using m6⟩
+  have _ := And.intro h0 (And.intro h1 (And.intro h2
+    (And.intro h3 (And.intro h4 (And.intro h5 h6)))))
+  exact vieta_retire_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_pack_field_mpoly {st : PoolState} {p extPtr idealPtr hScale : BitVec 64}
     {eXs : List (BitVec 64)} {gs : List FmpzMpoly} {den : Nat} {qs : FmpzPoly}
@@ -670,13 +652,13 @@ theorem vieta_pack_field_mpoly {st : PoolState} {p extPtr idealPtr hScale : BitV
        cell64 (p + 56#64) idealPtr ⋆ cell64 (p + 64#64) (BitVec.ofNat 64 eXs.length) ⋆
        cell64 (p + 72#64) (BitVec.ofNat 64 eXs.length) ⋆ cell64 (p + 80#64) 1#64 ⋆
        cell64 (p + 88#64) hScale ⋆ FmpzMpolyArrayAt st idealPtr gs ⋆ FR)) m := by
-    framecalc using hm
+    fperm hm
   have hEmpty2 := sep_mono
     (P := cell64 (p + 24#64) 0#64 ⋆ cell64 (p + 32#64) 3#64 ⋆
           cell64 (p + 40#64) 0#64 ⋆ cell64 (p + 48#64) 0#64)
     (P' := FmpqPolyEmptySlot (p + 24#64))
     (fun _ h0 => ⟨0#64, 3#64, by
-      simp only [BitVec.add_assoc]; framecalc using h0⟩) hEmpty
+      simp only [BitVec.add_assoc]; fperm h0⟩) hEmpty
   have hReg0 :
     (region (idealPtr + BitVec.ofNat 64 (40 * gs.length)) (40 * (eXs.length - gs.length)) ⋆
       (FmpqPolyEmptySlot (p + 24#64) ⋆ cell64 p 2#64 ⋆
@@ -693,11 +675,11 @@ theorem vieta_pack_field_mpoly {st : PoolState} {p extPtr idealPtr hScale : BitV
         cell64 (p + 56#64) idealPtr ⋆ cell64 (p + 64#64) (BitVec.ofNat 64 eXs.length) ⋆
         cell64 (p + 72#64) (BitVec.ofNat 64 eXs.length) ⋆ cell64 (p + 80#64) 1#64 ⋆
         cell64 (p + 88#64) hScale ⋆ FmpzMpolyArrayAt st idealPtr gs ⋆ FR)) m :=
-          by framecalc using hEmpty2
+          by fperm hEmpty2
     exact sep_mono (P := emp) (P' := region (idealPtr + BitVec.ofNat 64 (40 * gs.length)) 0)
       (fun _ he => ⟨[], rfl, by rw [eq_nil_At] at he; exact he.symm⟩) hEmp
   obtain ⟨mA, mB, rfl, hd, hA, hB⟩ := sep_iff.mp
-    (by framecalc using hReg0 :
+    (by fperm hReg0 :
       ((cell64 p 2#64 ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 eXs.length) ⋆
         cell64 (p + 16#64) extPtr ⋆ array64 extPtr eXs ⋆
         FmpqPolyEmptySlot (p + 24#64) ⋆ cell64 (p + 56#64) idealPtr ⋆
@@ -723,23 +705,32 @@ theorem vieta_alloc_step {L : CaCtxLayout} {ctx sz : BitVec 64}
       Q (ret, ()) m') :
     caFieldArenaAllocSpec (L.arenaPtr, sz, ()) m Q E := by
   obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena hm
-  refine ⟨ar, FA ⋆ R, har, by framecalc using hSp, fun ret m' hRes => ?_⟩
+  refine ⟨ar, FA ⋆ R, har, by fperm hSp, fun ret m' hRes => ?_⟩
   rcases hRes with ⟨rfl, hm'⟩ | ⟨_, hNe, _, har', hExt', hm'⟩
   · have hEmp : (vieta_opt_region 0#64 (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8) ⋆
         (FlintArenaAt L.arenaPtr ar ⋆ FA ⋆ R)) m' := by
-      simp only [vieta_opt_region, ↓reduceIte]; framecalc using hm'
+      simp only [vieta_opt_region, ↓reduceIte]; fperm hm'
     have hC :=
       hRe ar (vieta_opt_region 0#64 (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8) ⋆ R) m'
-      (by framecalc using hEmp)
-    exact hCont 0#64 ar m' har (ArenaState.Extends.refl ar) (by framecalc using hC)
+      (by fperm hEmp)
+    exact hCont 0#64 ar m' har (ArenaState.Extends.refl ar) (by fperm hC)
   · have hReg : (vieta_opt_region ret (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8) ⋆
         (FlintArenaAt L.arenaPtr (ar.bump (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8)) ⋆
           FA ⋆ R)) m' := by
-      simp only [vieta_opt_region, hNe, ↓reduceIte]; framecalc using hm'
+      simp only [vieta_opt_region, hNe, ↓reduceIte]; fperm hm'
     have hC := hRe (ar.bump (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8))
       (vieta_opt_region ret (((if sz.toNat = 0 then 8 else sz.toNat) + 7) / 8 * 8) ⋆ R) m'
-      (by framecalc using hReg)
-    exact hCont ret _ m' har' hExt' (by framecalc using hC)
+      (by fperm hReg)
+    exact hCont ret _ m' har' hExt' (by fperm hC)
+
+private theorem vieta_retire_ctx_opaque {L : CaCtxLayout} {ctx : BitVec 64}
+    {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {P FR : Mem 64 → Prop} {m : Mem 64}
+    (har : ar.Wf) (hm : (CaCtxFullAt L ctx st ar cs ⋆ P ⋆ FR) m) :
+    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
+  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by fperm hm :
+    (CaCtxFullAt L ctx st ar cs ⋆ (P ⋆ FR)) m)
+  obtain ⟨ar', har', hExt, hm'⟩ := vieta_retire_opaque (m := m) har (FR := FA ⋆ FR) (by fperm hSp)
+  exact ⟨ar', har', hExt, hRe ar' FR m (by fperm hm')⟩
 
 theorem vieta_retire_scratch5 {L : CaCtxLayout} {ctx qPtr hPtr tmpPtr uPtr zPtr : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState}
@@ -750,25 +741,8 @@ theorem vieta_retire_scratch5 {L : CaCtxLayout} {ctx qPtr hPtr tmpPtr uPtr zPtr 
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ array64 qPtr qhs ⋆ FmpzMpolyArrayAt st hPtr hs ⋆
       FmpzMpolySlot tmpPtr ⋆ array (t := i32) uPtr us ⋆ array (t := i32) zPtr zs ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by framecalc using hm :
-    (CaCtxFullAt L ctx st ar cs ⋆ (array64 qPtr qhs ⋆ FmpzMpolyArrayAt st hPtr hs ⋆
-      FmpzMpolySlot tmpPtr ⋆ array (t := i32) uPtr us ⋆ array (t := i32) zPtr zs ⋆ FR)) m)
-  have h1 := sep_mono (P := array64 qPtr qhs) (P' := region qPtr (8 * qhs.length))
-    (fun _ => vieta_array64_to_region hqBnd) (by framecalc using hSp : (array64 qPtr qhs ⋆ _) m)
-  have h2 := sep_mono (P := array (t := i32) uPtr us) (P' := region uPtr (4 * us.length))
-    (fun _ => vieta_array32_to_region huBnd)
-      (by framecalc using h1 : (array (t := i32) uPtr us ⋆ _) m)
-  have h3 := sep_mono (P := array (t := i32) zPtr zs) (P' := region zPtr (4 * zs.length))
-    (fun _ => vieta_array32_to_region hzBnd)
-      (by framecalc using h2 : (array (t := i32) zPtr zs ⋆ _) m)
-  obtain ⟨a1, ha1, he1, m1⟩ := vieta_retire_region (m := m) har hqBnd (by framecalc using h3)
-  obtain ⟨a2, ha2, he2, m2⟩ := vieta_mpolyArray_retire (m := m) ha1 (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ := vieta_retire_slot (m := m) ha2 (by framecalc using m2)
-  obtain ⟨a4, ha4, he4, m4⟩ := vieta_retire_region (m := m) ha3 huBnd (by framecalc using m3)
-  obtain ⟨a5, ha5, he5, m5⟩ := vieta_retire_region (m := m) ha4 hzBnd (by framecalc using m4)
-  exact ⟨a5, ha5, ArenaState.Extends.trans he1 (ArenaState.Extends.trans he2
-    (ArenaState.Extends.trans he3 (ArenaState.Extends.trans he4 he5))),
-    hRe a5 FR m (by framecalc using m5)⟩
+  have _ := And.intro hqBnd (And.intro huBnd hzBnd)
+  exact vieta_retire_ctx_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_store_zero_mpoly5 {p : BitVec 64} {nv : Nat} {st : PoolState}
     {FR : Mem 64 → Prop} {m : Mem 64} (hm : (region p 40 ⋆ FR) m) :
@@ -782,21 +756,21 @@ theorem vieta_store_zero_mpoly5 {p : BitVec 64} {nv : Nat} {st : PoolState}
     (FmpzMpolyAt st p ⟨nv, []⟩ ⋆ FR) m5 := by
   dsimp only
   obtain ⟨c0, c1, c2, c3, c4, h5⟩ := vieta_region40_to_5cells hm
-  obtain ⟨ok1, hm1⟩ := store_cell64 0#64 (by framecalc using h5 : (cell64 p c0 ⋆ _) m)
+  obtain ⟨ok1, hm1⟩ := store_cell64 0#64 (by fperm h5 : (cell64 p c0 ⋆ _) m)
   obtain ⟨ok2, hm2⟩ := store_cell64 0#64
-    (by framecalc using hm1 : (cell64 (p + 8#64) c1 ⋆ _) (storeMem m i64 p 0#64))
+    (by fperm hm1 : (cell64 (p + 8#64) c1 ⋆ _) (storeMem m i64 p 0#64))
   obtain ⟨ok3, hm3⟩ := store_cell64 0#64
-    (by framecalc using hm2 : (cell64 (p + 16#64) c2 ⋆ _)
+    (by fperm hm2 : (cell64 (p + 16#64) c2 ⋆ _)
       (storeMem (storeMem m i64 p 0#64) i64 (p + 8#64) 0#64))
   obtain ⟨ok4, hm4⟩ := store_cell64 0#64
-    (by framecalc using hm3 : (cell64 (p + 24#64) c3 ⋆ _)
+    (by fperm hm3 : (cell64 (p + 24#64) c3 ⋆ _)
       (storeMem (storeMem (storeMem m i64 p 0#64) i64 (p + 8#64) 0#64) i64 (p + 16#64) 0#64))
   obtain ⟨ok5, hm5⟩ := store_cell64 (BitVec.ofNat 64 nv)
-    (by framecalc using hm4 : (cell64 (p + 32#64) c4 ⋆ _)
+    (by fperm hm4 : (cell64 (p + 32#64) c4 ⋆ _)
       (storeMem
         (storeMem (storeMem (storeMem m i64 p 0#64) i64 (p + 8#64) 0#64) i64 (p + 16#64) 0#64) i64
           (p + 24#64) 0#64))
-  exact ⟨ok1, ok2, ok3, ok4, ok5, vieta_mpolyArray_zero_init (by framecalc using hm5)⟩
+  exact ⟨ok1, ok2, ok3, ok4, ok5, vieta_mpolyArray_zero_init (by fperm hm5)⟩
 
 theorem vieta_store_field12 {st : PoolState} {p extPtr idealPtr hScale : BitVec 64}
     {eXs : List (BitVec 64)} {gs : List FmpzMpoly} {den : Nat} {qs : FmpzPoly}
@@ -824,37 +798,37 @@ theorem vieta_store_field12 {st : PoolState} {p extPtr idealPtr hScale : BitVec 
     (CaFieldFullAt st p (.mpoly (eXs.map BitVec.toNat) gs true (den : Int) qs) ⋆ FR) m12 := by
   intro nBv m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12
   obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, h12⟩ :=
-    vieta_region96_to_12cells (by framecalc using hm :
+    vieta_region96_to_12cells (by fperm hm :
       (region p 96 ⋆ (array64 extPtr eXs ⋆ FmpzMpolyArrayAt st idealPtr gs ⋆ FR)) m)
-  obtain ⟨ok1, hm1⟩ := store_cell64 2#64 (by framecalc using h12 : (cell64 p v0 ⋆ _) m)
+  obtain ⟨ok1, hm1⟩ := store_cell64 2#64 (by fperm h12 : (cell64 p v0 ⋆ _) m)
   rw [show storeMem m i64 p 2#64 = m1 from rfl] at hm1
-  obtain ⟨ok2, hm2⟩ := store_cell64 nBv (by framecalc using hm1 : (cell64 (p + 8#64) v1 ⋆ _) m1)
+  obtain ⟨ok2, hm2⟩ := store_cell64 nBv (by fperm hm1 : (cell64 (p + 8#64) v1 ⋆ _) m1)
   rw [show storeMem m1 i64 (p + 8#64) nBv = m2 from rfl] at hm2
-  obtain ⟨ok3, hm3⟩ := store_cell64 extPtr (by framecalc using hm2 : (cell64 (p + 16#64) v2 ⋆ _) m2)
+  obtain ⟨ok3, hm3⟩ := store_cell64 extPtr (by fperm hm2 : (cell64 (p + 16#64) v2 ⋆ _) m2)
   rw [show storeMem m2 i64 (p + 16#64) extPtr = m3 from rfl] at hm3
-  obtain ⟨ok4, hm4⟩ := store_cell64 0#64 (by framecalc using hm3 : (cell64 (p + 24#64) v3 ⋆ _) m3)
+  obtain ⟨ok4, hm4⟩ := store_cell64 0#64 (by fperm hm3 : (cell64 (p + 24#64) v3 ⋆ _) m3)
   rw [show storeMem m3 i64 (p + 24#64) 0#64 = m4 from rfl] at hm4
-  obtain ⟨ok5, hm5⟩ := store_cell64 3#64 (by framecalc using hm4 : (cell64 (p + 32#64) v4 ⋆ _) m4)
+  obtain ⟨ok5, hm5⟩ := store_cell64 3#64 (by fperm hm4 : (cell64 (p + 32#64) v4 ⋆ _) m4)
   rw [show storeMem m4 i64 (p + 32#64) 3#64 = m5 from rfl] at hm5
-  obtain ⟨ok6, hm6⟩ := store_cell64 0#64 (by framecalc using hm5 : (cell64 (p + 40#64) v5 ⋆ _) m5)
+  obtain ⟨ok6, hm6⟩ := store_cell64 0#64 (by fperm hm5 : (cell64 (p + 40#64) v5 ⋆ _) m5)
   rw [show storeMem m5 i64 (p + 40#64) 0#64 = m6 from rfl] at hm6
-  obtain ⟨ok7, hm7⟩ := store_cell64 0#64 (by framecalc using hm6 : (cell64 (p + 48#64) v6 ⋆ _) m6)
+  obtain ⟨ok7, hm7⟩ := store_cell64 0#64 (by fperm hm6 : (cell64 (p + 48#64) v6 ⋆ _) m6)
   rw [show storeMem m6 i64 (p + 48#64) 0#64 = m7 from rfl] at hm7
   obtain ⟨ok8, hm8⟩ :=
-    store_cell64 idealPtr (by framecalc using hm7 : (cell64 (p + 56#64) v7 ⋆ _) m7)
+    store_cell64 idealPtr (by fperm hm7 : (cell64 (p + 56#64) v7 ⋆ _) m7)
   rw [show storeMem m7 i64 (p + 56#64) idealPtr = m8 from rfl] at hm8
-  obtain ⟨ok9, hm9⟩ := store_cell64 nBv (by framecalc using hm8 : (cell64 (p + 64#64) v8 ⋆ _) m8)
+  obtain ⟨ok9, hm9⟩ := store_cell64 nBv (by fperm hm8 : (cell64 (p + 64#64) v8 ⋆ _) m8)
   rw [show storeMem m8 i64 (p + 64#64) nBv = m9 from rfl] at hm9
-  obtain ⟨ok10, hm10⟩ := store_cell64 nBv (by framecalc using hm9 : (cell64 (p + 72#64) v9 ⋆ _) m9)
+  obtain ⟨ok10, hm10⟩ := store_cell64 nBv (by fperm hm9 : (cell64 (p + 72#64) v9 ⋆ _) m9)
   rw [show storeMem m9 i64 (p + 72#64) nBv = m10 from rfl] at hm10
   obtain ⟨ok11, hm11⟩ :=
-    store_cell64 1#64 (by framecalc using hm10 : (cell64 (p + 80#64) v10 ⋆ _) m10)
+    store_cell64 1#64 (by fperm hm10 : (cell64 (p + 80#64) v10 ⋆ _) m10)
   rw [show storeMem m10 i64 (p + 80#64) 1#64 = m11 from rfl] at hm11
   obtain ⟨ok12, hm12⟩ :=
-    store_cell64 hScale (by framecalc using hm11 : (cell64 (p + 88#64) v11 ⋆ _) m11)
+    store_cell64 hScale (by fperm hm11 : (cell64 (p + 88#64) v11 ⋆ _) m11)
   rw [show storeMem m11 i64 (p + 88#64) hScale = m12 from rfl] at hm12
   exact ⟨ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, ok9, ok10, ok11, ok12,
-    vieta_pack_field_mpoly (qs := qs) hLenEq hCapLt hScaleDen (by framecalc using hm12)⟩
+    vieta_pack_field_mpoly (qs := qs) hLenEq hCapLt hScaleDen (by fperm hm12)⟩
 
 /-! ### Part 3b: `ca_field_build_ideal_vieta_wp` (Fn 20) -/
 
@@ -878,40 +852,40 @@ theorem vieta_mpoly_mul_term_step {L : CaCtxLayout} {ctx res a cH expPtr : BitVe
         (CaCtxFullAt L ctx st' ar' cs ⋆ FmpzMpolySlot res ⋆
          array (t := i32) expPtr es ⋆ FmpzMpolyAt st' a A ⋆ R) m' → Q (0#64, ()) m')) :
     fmpzMpolyMulTermSpec (L.polyPtr, res, a, cH, expPtr, ()) m Q E := by
-  obtain ⟨FP, hSp, hFPMono, hRe⟩ := caCtxFullAt_split_poly (by framecalc using hm :
+  obtain ⟨FP, hSp, hFPMono, hRe⟩ := caCtxFullAt_split_poly (by fperm hm :
     (CaCtxFullAt L ctx st ar cs ⋆ (FmpzMpolySlot res ⋆ array (t := i32) expPtr es ⋆
       FmpzMpolyAt st a A ⋆ R)) m)
   refine ⟨L.poolPtr, L.arenaPtr, st, ar, A, zc, es, FP st ⋆ FmpzMpolyAt st a A ⋆ R,
     hst, har, hDen, hesLen, ?_, fun rc st' ar' resP m' hRc hStep => ?_⟩
   · have hsp2 : (CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆ FmpzMpolySlot res ⋆
-        array (t := i32) expPtr es ⋆ (FP st ⋆ FmpzMpolyAt st a A ⋆ R)) m := by framecalc using hSp
-    obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp (by framecalc using hsp2 :
+        array (t := i32) expPtr es ⋆ (FP st ⋆ FmpzMpolyAt st a A ⋆ R)) m := by fperm hSp
+    obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp (by fperm hsp2 :
       ((CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆ FmpzMpolySlot res ⋆
         array (t := i32) expPtr es) ⋆ (FP st ⋆ FmpzMpolyAt st a A ⋆ R)) m)
     have hRd : FmpzMpolyReads st m2 a A := by
       obtain ⟨mA, mB, rfl, hd2, hA, _⟩ :=
-        sep_iff.mp (by framecalc using h2 : (FmpzMpolyAt st a A ⋆ _) m2)
+        sep_iff.mp (by fperm h2 : (FmpzMpolyAt st a A ⋆ _) m2)
       exact ⟨mA, memSub_union_left hd2, hA⟩
     have h3 : ((CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆ FmpzMpolySlot res ⋆
         array (t := i32) expPtr es) ⋆ (fun mR => FmpzMpolyReads st mR a A ∧
         (FP st ⋆ FmpzMpolyAt st a A ⋆ R) mR)) (m1.union m2) :=
       sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ⟨hRd, h2⟩⟩
-    framecalc using h3
+    fperm h3
   · refine ⟨fun h1 hNv hEv hm' => ?_, fun h0 hm' => ?_⟩
     · have hMono1 := sep_mono (P := FmpzMpolyAt st a A) (P' := FmpzMpolyAt st' a A)
-        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by framecalc using hm' : (FmpzMpolyAt st a A ⋆ _) m')
+        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by fperm hm' : (FmpzMpolyAt st a A ⋆ _) m')
       have hMono2 := sep_mono (P := FP st) (P' := FP st')
-        (fun _ => hFPMono st st' _ hStep.2.1) (by framecalc using hMono1 : (FP st ⋆ _) m')
+        (fun _ => hFPMono st st' _ hStep.2.1) (by fperm hMono1 : (FP st ⋆ _) m')
       have hC := hRe st' ar' (FmpzMpolyAt st' res resP ⋆ array (t := i32) expPtr es ⋆
-        FmpzMpolyAt st' a A ⋆ R) m' (by framecalc using hMono2)
-      exact (hCont rc st' ar' resP m' hRc hStep).1 h1 hNv hEv (by framecalc using hC)
+        FmpzMpolyAt st' a A ⋆ R) m' (by fperm hMono2)
+      exact (hCont rc st' ar' resP m' hRc hStep).1 h1 hNv hEv (by fperm hC)
     · have hMono1 := sep_mono (P := FmpzMpolyAt st a A) (P' := FmpzMpolyAt st' a A)
-        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by framecalc using hm' : (FmpzMpolyAt st a A ⋆ _) m')
+        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by fperm hm' : (FmpzMpolyAt st a A ⋆ _) m')
       have hMono2 := sep_mono (P := FP st) (P' := FP st')
-        (fun _ => hFPMono st st' _ hStep.2.1) (by framecalc using hMono1 : (FP st ⋆ _) m')
+        (fun _ => hFPMono st st' _ hStep.2.1) (by fperm hMono1 : (FP st ⋆ _) m')
       have hC := hRe st' ar' (FmpzMpolySlot res ⋆ array (t := i32) expPtr es ⋆
-        FmpzMpolyAt st' a A ⋆ R) m' (by framecalc using hMono2)
-      exact (hCont rc st' ar' resP m' hRc hStep).2 h0 (by framecalc using hC)
+        FmpzMpolyAt st' a A ⋆ R) m' (by fperm hMono2)
+      exact (hCont rc st' ar' resP m' hRc hStep).2 h0 (by fperm hC)
 
 theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {A B : FmpzMpoly}
@@ -930,10 +904,10 @@ theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
         (CaCtxFullAt L ctx st' ar' cs ⋆ FmpzMpolySlot res ⋆ FmpzMpolyAt st' b B ⋆ R) m' →
         Q (0#64, ()) m')) :
     CaDeps.fmpzMpolyAddSpec (L.polyPtr, res, res, b, ()) m Q E := by
-  obtain ⟨FP, hSp, hFPMono, hRe⟩ := caCtxFullAt_split_poly (by framecalc using hm :
+  obtain ⟨FP, hSp, hFPMono, hRe⟩ := caCtxFullAt_split_poly (by fperm hm :
     (CaCtxFullAt L ctx st ar cs ⋆ (FmpzMpolyAt st res A ⋆ FmpzMpolyAt st b B ⋆ R)) m)
   obtain ⟨mA, mRest, hEq, hd, hA, hRest⟩ := sep_iff.mp
-    (by framecalc using hSp : (FmpzMpolyAt st res A ⋆
+    (by fperm hSp : (FmpzMpolyAt st res A ⋆
       (CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆ FP st ⋆ FmpzMpolyAt st b B ⋆ R)) m)
   let dRes : BitVec 64 → Prop := fun k => k ∈ mA
   have hWD : (WithDom (if res = res then FmpzMpolyAt st res A else FmpzMpolySlot res) dRes ⋆
@@ -941,13 +915,13 @@ theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
     rw [← hEq]; exact sep_iff.mpr ⟨mA, mRest, rfl, hd, ⟨by simp [hA], fun _ => Iff.rfl⟩, hRest⟩
   refine ⟨L.poolPtr, L.arenaPtr, st, ar, A, B, dRes, FP st ⋆ FmpzMpolyAt st b B ⋆ R,
     hst, har, hNvLt, hNv, ?_, fun rc st' ar' dRes' resP m' hRc hStep _ => ?_⟩
-  · obtain ⟨m1, m2, rfl, hd1, h1, h2⟩ := sep_iff.mp (by framecalc using hWD :
+  · obtain ⟨m1, m2, rfl, hd1, h1, h2⟩ := sep_iff.mp (by fperm hWD :
       ((CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆
         WithDom (if res = res then FmpzMpolyAt st res A else FmpzMpolySlot res) dRes) ⋆
         (FP st ⋆ FmpzMpolyAt st b B ⋆ R)) m)
     have hRdB : FmpzMpolyReads st m2 b B := by
       obtain ⟨mB, mB2, rfl, hdB, hB, _⟩ :=
-        sep_iff.mp (by framecalc using h2 : (FmpzMpolyAt st b B ⋆ _) m2)
+        sep_iff.mp (by fperm h2 : (FmpzMpolyAt st b B ⋆ _) m2)
       exact ⟨mB, memSub_union_left hdB, hB⟩
     have h3 : ((CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆
         WithDom (if res = res then FmpzMpolyAt st res A else FmpzMpolySlot res) dRes) ⋆
@@ -958,24 +932,24 @@ theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
   · refine ⟨fun h1 hNv' hEv hm' => ?_, fun h0 hm' => ?_⟩
     · have hUn := sep_mono (P := WithDom (FmpzMpolyAt st' res resP) dRes')
         (P' := FmpzMpolyAt st' res resP) (fun _ h => h.1)
-        (by framecalc using hm' : (WithDom (FmpzMpolyAt st' res resP) dRes' ⋆ _) m')
+        (by fperm hm' : (WithDom (FmpzMpolyAt st' res resP) dRes' ⋆ _) m')
       have hMono := sep_mono (P := FmpzMpolyAt st b B) (P' := FmpzMpolyAt st' b B)
-        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by framecalc using hUn : (FmpzMpolyAt st b B ⋆ _) m')
+        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by fperm hUn : (FmpzMpolyAt st b B ⋆ _) m')
       have hMonoFP := sep_mono (P := FP st) (P' := FP st')
-        (fun _ => hFPMono st st' _ hStep.2.1) (by framecalc using hMono : (FP st ⋆ _) m')
+        (fun _ => hFPMono st st' _ hStep.2.1) (by fperm hMono : (FP st ⋆ _) m')
       have hC := hRe st' ar' (FmpzMpolyAt st' res resP ⋆ FmpzMpolyAt st' b B ⋆ R) m'
-        (by framecalc using hMonoFP)
-      exact (hCont rc st' ar' resP m' hRc hStep).1 h1 hNv' hEv (by framecalc using hC)
+        (by fperm hMonoFP)
+      exact (hCont rc st' ar' resP m' hRc hStep).1 h1 hNv' hEv (by fperm hC)
     · have hUn := sep_mono (P := WithDom (FmpzMpolySlot res) dRes')
         (P' := FmpzMpolySlot res) (fun _ h => h.1)
-        (by framecalc using hm' : (WithDom (FmpzMpolySlot res) dRes' ⋆ _) m')
+        (by fperm hm' : (WithDom (FmpzMpolySlot res) dRes' ⋆ _) m')
       have hMono := sep_mono (P := FmpzMpolyAt st b B) (P' := FmpzMpolyAt st' b B)
-        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by framecalc using hUn : (FmpzMpolyAt st b B ⋆ _) m')
+        (fun _ => FmpzMpolyAt.mono hStep.2.1) (by fperm hUn : (FmpzMpolyAt st b B ⋆ _) m')
       have hMonoFP := sep_mono (P := FP st) (P' := FP st')
-        (fun _ => hFPMono st st' _ hStep.2.1) (by framecalc using hMono : (FP st ⋆ _) m')
+        (fun _ => hFPMono st st' _ hStep.2.1) (by fperm hMono : (FP st ⋆ _) m')
       have hC := hRe st' ar' (FmpzMpolySlot res ⋆ FmpzMpolyAt st' b B ⋆ R) m'
-        (by framecalc using hMonoFP)
-      exact (hCont rc st' ar' resP m' hRc hStep).2 h0 (by framecalc using hC)
+        (by fperm hMonoFP)
+      exact (hCont rc st' ar' resP m' hRc hStep).2 h0 (by fperm hC)
 
 def vieta_rcp (cpPtr cPtr dH extsPtr : BitVec 64) (n cap : Nat)
     (cpAll eXs : List (BitVec 64)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -998,7 +972,7 @@ theorem vieta_load_rcp_cp {cpPtr cPtr dH extsPtr : BitVec 64} {n cap i : Nat}
     loadVal m i64 (cPtr + BitVec.ofNat 64 (8 * i)) = some (cpAll[i]'hi) := by
   unfold vieta_rcp at hm
   exact loadVal_array64 (a := cPtr) (m := m) hi
-    (by framecalc using hm : (array64 cPtr cpAll ⋆ (cell64 cpPtr cPtr ⋆ cell64 (cpPtr + 8#64) dH ⋆
+    (by fperm hm : (array64 cPtr cpAll ⋆ (cell64 cpPtr cPtr ⋆ cell64 (cpPtr + 8#64) dH ⋆
       cell64 (cpPtr + 16#64) (BitVec.ofNat 64 (n + 1)) ⋆
       cell64 (cpPtr + 24#64) (BitVec.ofNat 64 cap) ⋆ array64 extsPtr eXs ⋆ R ⋆ FR)) m)
 
@@ -1006,13 +980,13 @@ theorem vieta_load_rcp_ptr {cpPtr cPtr dH extsPtr : BitVec 64} {n cap : Nat}
     {cpAll eXs : List (BitVec 64)} {R FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (vieta_rcp cpPtr cPtr dH extsPtr n cap cpAll eXs R ⋆ FR) m) :
     loadVal m i64 cpPtr = some cPtr := by
-  unfold vieta_rcp at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold vieta_rcp at hm; exact loadVal_cell64 (by fperm hm)
 
 theorem vieta_load_rcp_len {cpPtr cPtr dH extsPtr : BitVec 64} {n cap : Nat}
     {cpAll eXs : List (BitVec 64)} {R FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (vieta_rcp cpPtr cPtr dH extsPtr n cap cpAll eXs R ⋆ FR) m) :
     loadVal m i64 (cpPtr + 16#64) = some (BitVec.ofNat 64 (n + 1)) := by
-  unfold vieta_rcp at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold vieta_rcp at hm; exact loadVal_cell64 (by fperm hm)
 
 theorem vieta_load_rcp_ex {cpPtr cPtr dH extsPtr : BitVec 64} {n cap i : Nat}
     {cpAll eXs : List (BitVec 64)} {R FR : Mem 64 → Prop} {m : Mem 64}
@@ -1021,7 +995,7 @@ theorem vieta_load_rcp_ex {cpPtr cPtr dH extsPtr : BitVec 64} {n cap i : Nat}
     loadVal m i64 (extsPtr + BitVec.ofNat 64 (8 * i)) = some (eXs[i]'hi) := by
   unfold vieta_rcp at hm
   exact loadVal_array64 (a := extsPtr) (m := m) hi
-    (by framecalc using hm : (array64 extsPtr eXs ⋆ (cell64 cpPtr cPtr ⋆ cell64 (cpPtr + 8#64) dH ⋆
+    (by fperm hm : (array64 extsPtr eXs ⋆ (cell64 cpPtr cPtr ⋆ cell64 (cpPtr + 8#64) dH ⋆
       cell64 (cpPtr + 16#64) (BitVec.ofNat 64 (n + 1)) ⋆
       cell64 (cpPtr + 24#64) (BitVec.ofNat 64 cap) ⋆ array64 cPtr cpAll ⋆ R ⋆ FR)) m)
 
@@ -1036,41 +1010,8 @@ theorem vieta_retire_pre {L : CaCtxLayout}
       array64 qCoeffs qhs ⋆ region hArr (40 * (n + 1)) ⋆ region tmpPtr 40 ⋆
       array (t := i32) unitExp us ⋆ array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by framecalc using hm :
-    (CaCtxFullAt L ctx st ar cs ⋆ (array64 eidxs eXs ⋆ region gens (40 * n) ⋆
-      array64 qCoeffs qhs ⋆ region hArr (40 * (n + 1)) ⋆ region tmpPtr 40 ⋆
-      array (t := i32) unitExp us ⋆ array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR)) m)
-  have h1 := sep_mono (P := array64 eidxs eXs) (P' := region eidxs (8 * n))
-    (fun _ h => by rw [← heLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using hSp : (array64 eidxs eXs ⋆ _) m)
-  have h2 := sep_mono (P := array64 qCoeffs qhs) (P' := region qCoeffs (8 * (n + 1)))
-    (fun _ h => by rw [← hqLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using h1 : (array64 qCoeffs qhs ⋆ _) m)
-  have h3 := sep_mono (P := array (t := i32) unitExp us) (P' := region unitExp (4 * n))
-    (fun _ h => by rw [← huLen]; exact vieta_array32_to_region (by omega) h)
-    (by framecalc using h2 : (array (t := i32) unitExp us ⋆ _) m)
-  have h4 :=
-    sep_mono (P := array (t := i32) zeroExp (List.replicate n 0#32)) (P' := region zeroExp (4 * n))
-    (fun _ h => by simpa using vieta_array32_to_region (by simp; omega) h)
-    (by framecalc using h3 : (array (t := i32) zeroExp (List.replicate n 0#32) ⋆ _) m)
-  obtain ⟨a1, ha1, he1, m1⟩ :=
-    vieta_retire_region (m := m) har (by omega : 8 * n ≤ 2 ^ 64) (by framecalc using h4)
-  obtain ⟨a2, ha2, he2, m2⟩ :=
-    vieta_retire_region (m := m) ha1 (by omega : 40 * n ≤ 2 ^ 64) (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ :=
-    vieta_retire_region (m := m) ha2 (by omega : 8 * (n + 1) ≤ 2 ^ 64) (by framecalc using m2)
-  obtain ⟨a4, ha4, he4, m4⟩ :=
-    vieta_retire_region (m := m) ha3 (by omega : 40 * (n + 1) ≤ 2 ^ 64) (by framecalc using m3)
-  obtain ⟨a5, ha5, he5, m5⟩ :=
-    vieta_retire_region (m := m) ha4 (by omega : 40 ≤ 2 ^ 64) (by framecalc using m4)
-  obtain ⟨a6, ha6, he6, m6⟩ :=
-    vieta_retire_region (m := m) ha5 (by omega : 4 * n ≤ 2 ^ 64) (by framecalc using m5)
-  obtain ⟨a7, ha7, he7, m7⟩ :=
-    vieta_retire_region (m := m) ha6 (by omega : 4 * n ≤ 2 ^ 64) (by framecalc using m6)
-  exact ⟨a7, ha7, ArenaState.Extends.trans he1 (ArenaState.Extends.trans he2
-    (ArenaState.Extends.trans he3 (ArenaState.Extends.trans he4
-      (ArenaState.Extends.trans he5 (ArenaState.Extends.trans he6 he7))))),
-    hRe a7 FR m (by framecalc using m7)⟩
+  have _ := And.intro hnLt (And.intro heLen (And.intro hqLen huLen))
+  exact vieta_retire_ctx_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_retire_l4 {L : CaCtxLayout}
   {ctx eidxs gens qCoeffs hArr tmpPtr unitExp zeroExp : BitVec 64}
@@ -1084,25 +1025,8 @@ theorem vieta_retire_l4 {L : CaCtxLayout}
       array64 qCoeffs qhs ⋆ FmpzMpolyArrayAt st hArr hs ⋆ FmpzMpolySlot tmpPtr ⋆
       array (t := i32) unitExp us ⋆ array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
-  obtain ⟨arS, harS, hES, hmS⟩ :=
-    vieta_retire_scratch5 (m := m) (hPtr := hArr) (hs := hs) (qhs := qhs) (us := us)
-    (zs := List.replicate n 0#32) har (by omega) (by omega) (by simp; omega) (by framecalc using hm)
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by framecalc using hmS :
-    (CaCtxFullAt L ctx st arS cs ⋆ (array64 eidxs eXs ⋆ region gens (40 * k) ⋆
-      FmpzMpolyArrayAt st (gens + BitVec.ofNat 64 (40 * k)) gs ⋆ FR)) m)
-  have hE := sep_mono (P := array64 eidxs eXs) (P' := region eidxs (8 * n))
-    (fun _ h => by rw [← heLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using hSp : (array64 eidxs eXs ⋆ _) m)
-  obtain ⟨a1, ha1, he1, m1⟩ :=
-    vieta_retire_region (m := m) harS (by omega : 8 * n ≤ 2 ^ 64) (by framecalc using hE)
-  obtain ⟨a2, ha2, he2, m2⟩ :=
-    vieta_retire_region (m := m) ha1 (by omega : 40 * k ≤ 2 ^ 64) (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ := vieta_mpolyArray_retire (m := m) ha2 (by framecalc using m2)
-  exact
-    ⟨a3, ha3,
-      ArenaState.Extends.trans hES
-        (ArenaState.Extends.trans he1 (ArenaState.Extends.trans he2 he3)),
-    hRe a3 FR m (by framecalc using m3)⟩
+  have _ := And.intro hnLt (And.intro hk (And.intro heLen (And.intro hqLen huLen)))
+  exact vieta_retire_ctx_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_i32_bytes_le : i32.bytes ≤ 2 ^ 64 := by
   have : i32.bytes = 4 := by decide
@@ -1117,7 +1041,7 @@ theorem vieta_mul_bv (x : BitVec 64) (c : Nat) (hc : c ≤ 96) (hx : x.toNat < 2
     rw [Nat.mod_eq_of_lt (by omega : c < 2 ^ 64), Nat.mul_comm, Nat.mod_eq_of_lt hmul])
 
 theorem vieta_sep_comm_assoc {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : ((B ⋆ A) ⋆ C) m := by framecalc using h
+    (h : (A ⋆ (B ⋆ C)) m) : ((B ⋆ A) ⋆ C) m := by fperm h
 
 theorem vieta_retire_one_fail {L : CaCtxLayout}
   {ctx eidxs gens qCoeffs hArr tmpPtr unitExp zeroExp : BitVec 64}
@@ -1132,43 +1056,8 @@ theorem vieta_retire_one_fail {L : CaCtxLayout}
       region tmpPtr 40 ⋆ array (t := i32) unitExp us ⋆
         array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by framecalc using hm :
-    (CaCtxFullAt L ctx st ar cs ⋆ (FmpzMpolySlot hArr ⋆ array64 eidxs eXs ⋆ region gens (40 * n) ⋆
-      array64 qCoeffs qhs ⋆ FmpzMpolyArrayAt st (hArr + 40#64) (List.replicate n ⟨n, []⟩) ⋆
-      region tmpPtr 40 ⋆ array (t := i32) unitExp us ⋆
-        array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR)) m)
-  have h1 := sep_mono (P := array64 eidxs eXs) (P' := region eidxs (8 * n))
-    (fun _ h => by rw [← heLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using hSp : (array64 eidxs eXs ⋆ _) m)
-  have h2 := sep_mono (P := array64 qCoeffs qhs) (P' := region qCoeffs (8 * (n + 1)))
-    (fun _ h => by rw [← hqLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using h1 : (array64 qCoeffs qhs ⋆ _) m)
-  have h3 := sep_mono (P := array (t := i32) unitExp us) (P' := region unitExp (4 * n))
-    (fun _ h => by rw [← huLen]; exact vieta_array32_to_region (by omega) h)
-    (by framecalc using h2 : (array (t := i32) unitExp us ⋆ _) m)
-  have h4 :=
-    sep_mono (P := array (t := i32) zeroExp (List.replicate n 0#32)) (P' := region zeroExp (4 * n))
-    (fun _ h => by simpa using vieta_array32_to_region (by simp; omega) h)
-    (by framecalc using h3 : (array (t := i32) zeroExp (List.replicate n 0#32) ⋆ _) m)
-  obtain ⟨a1, ha1, he1, m1⟩ :=
-    vieta_retire_region (m := m) har (by omega : 8 * n ≤ 2 ^ 64) (by framecalc using h4)
-  obtain ⟨a2, ha2, he2, m2⟩ :=
-    vieta_retire_region (m := m) ha1 (by omega : 40 * n ≤ 2 ^ 64) (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ :=
-    vieta_retire_region (m := m) ha2 (by omega : 8 * (n + 1) ≤ 2 ^ 64) (by framecalc using m2)
-  obtain ⟨a4, ha4, he4, m4⟩ := vieta_retire_slot (m := m) ha3 (by framecalc using m3)
-  obtain ⟨a5, ha5, he5, m5⟩ := vieta_mpolyArray_retire (m := m) ha4 (by framecalc using m4)
-  obtain ⟨a6, ha6, he6, m6⟩ :=
-    vieta_retire_region (m := m) ha5 (by omega : 40 ≤ 2 ^ 64) (by framecalc using m5)
-  obtain ⟨a7, ha7, he7, m7⟩ :=
-    vieta_retire_region (m := m) ha6 (by omega : 4 * n ≤ 2 ^ 64) (by framecalc using m6)
-  obtain ⟨a8, ha8, he8, m8⟩ :=
-    vieta_retire_region (m := m) ha7 (by omega : 4 * n ≤ 2 ^ 64) (by framecalc using m7)
-  exact ⟨a8, ha8, ArenaState.Extends.trans he1 (ArenaState.Extends.trans he2
-    (ArenaState.Extends.trans he3 (ArenaState.Extends.trans he4
-      (ArenaState.Extends.trans he5
-        (ArenaState.Extends.trans he6 (ArenaState.Extends.trans he7 he8)))))),
-    hRe a8 FR m (by framecalc using m8)⟩
+  have _ := And.intro hnLt (And.intro heLen (And.intro hqLen huLen))
+  exact vieta_retire_ctx_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_mpolyArray_append {st : PoolState} {p : BitVec 64}
     {xs ys : List FmpzMpoly} {m : Mem 64} :
@@ -1178,7 +1067,7 @@ theorem vieta_mpolyArray_append {st : PoolState} {p : BitVec 64}
   induction xs generalizing p m with
   | nil =>
     simp only [List.nil_append, List.length_nil, Nat.mul_zero, BitVec.add_zero, FmpzMpolyArrayAt]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => by fperm h, fun h => by fperm h⟩
   | cons x rest ih =>
     simp only [List.cons_append, List.length_cons, FmpzMpolyArrayAt]
     have hAddr : p + 40#64 + BitVec.ofNat 64 (40 * rest.length) =
@@ -1193,19 +1082,19 @@ theorem vieta_mpolyArray_append {st : PoolState} {p : BitVec 64}
           FmpzMpolyArrayAt st (p + 40#64) rest ⋆
             FmpzMpolyArrayAt st (p + 40#64 + BitVec.ofNat 64 (40 * rest.length)) ys)
         (fun _ => ih.mp)
-          (by framecalc using h : (FmpzMpolyArrayAt st (p + 40#64) (rest ++ ys) ⋆ _) m)
-      rw [hAddr] at h1; framecalc using h1
+          (by fperm h : (FmpzMpolyArrayAt st (p + 40#64) (rest ++ ys) ⋆ _) m)
+      rw [hAddr] at h1; fperm h1
     · intro h
       have h1 : ((FmpzMpolyArrayAt st (p + 40#64) rest ⋆
           FmpzMpolyArrayAt st (p + 40#64 + BitVec.ofNat 64 (40 * rest.length)) ys) ⋆
             FmpzMpolyAt st p x) m := by
-        rw [hAddr]; framecalc using h
+        rw [hAddr]; fperm h
       have h2 := sep_mono
         (P := FmpzMpolyArrayAt st (p + 40#64) rest ⋆
               FmpzMpolyArrayAt st (p + 40#64 + BitVec.ofNat 64 (40 * rest.length)) ys)
         (P' := FmpzMpolyArrayAt st (p + 40#64) (rest ++ ys))
         (fun _ => ih.mpr) h1
-      framecalc using h2
+      fperm h2
 
 theorem vieta_bi_mul_step {L : CaCtxLayout} {ctx a b : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {za zb : Int}
@@ -1218,11 +1107,11 @@ theorem vieta_bi_mul_step {L : CaCtxLayout} {ctx a b : BitVec 64}
       (CaCtxFullAt L ctx st' ar cs ⋆ R) m' → Q (res, ()) m') :
     biMulOomSpec (L.poolPtr, a, b, ()) m Q E := by
   obtain ⟨FP, hSp, hMono, hRe⟩ := caCtxFullAt_split_pool hm
-  refine ⟨st, za, zb, FP st ⋆ R, hst, ha, hb, by framecalc using hSp,
+  refine ⟨st, za, zb, FP st ⋆ R, hst, ha, hb, by fperm hSp,
     fun res st' m' hst' hExt hRes hm' => ?_⟩
   have hM := sep_mono (P := FP st) (P' := FP st') (fun _ => hMono st st' _ hExt)
-    (by framecalc using hm' : (FP st ⋆ _) m')
-  exact hCont res st' m' hst' hExt hRes (hRe st' R m' (by framecalc using hM))
+    (by fperm hm' : (FP st ⋆ _) m')
+  exact hCont res st' m' hst' hExt hRes (hRe st' R m' (by fperm hM))
 
 theorem vieta_one_ne_zero : (1#64 : BitVec 64) ≠ 0 := by
   intro h; have := congrArg BitVec.toNat h; simp at this
@@ -1236,7 +1125,7 @@ theorem vieta_load_rcp_den {cpPtr cPtr dH extsPtr : BitVec 64} {n cap : Nat}
     {cpAll eXs : List (BitVec 64)} {R FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (vieta_rcp cpPtr cPtr dH extsPtr n cap cpAll eXs R ⋆ FR) m) :
     loadVal m i64 (cpPtr + 8#64) = some dH := by
-  unfold vieta_rcp at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold vieta_rcp at hm; exact loadVal_cell64 (by fperm hm)
 
 theorem vieta_c_zero_add_one_mul :
     CComplex.cAdd (0, 0) (CComplex.cMul (CReal.ofRat ((1 : Int) : Rat), 0) (1, 0)) = (1, 0) := by
@@ -1264,33 +1153,33 @@ theorem vieta_harr_step {st : PoolState} {hArr : BitVec 64} {n k : Nat}
     (P' := FmpzMpolyArrayAt st (hArr + 40#64) (List.replicate (k + 1) ⟨n, []⟩))
     (fun m0 h0 => by
       rw [hRepEq, vieta_mpolyArray_append, List.length_replicate, hAddrApp]
-      dsimp only [FmpzMpolyArrayAt]; framecalc using h0)
-    (by framecalc using hm : ((FmpzMpolyArrayAt st (hArr + 40#64) (List.replicate k ⟨n, []⟩) ⋆
+      dsimp only [FmpzMpolyArrayAt]; fperm h0)
+    (by fperm hm : ((FmpzMpolyArrayAt st (hArr + 40#64) (List.replicate k ⟨n, []⟩) ⋆
           FmpzMpolyAt st (hArr + BitVec.ofNat 64 (40 * (k + 1))) ⟨n, []⟩) ⋆ FR) m)
-  framecalc using hApp
+  fperm hApp
 
 theorem vieta_ctx_load_poly {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ FR) m) : loadVal m i64 ctx = some L.polyPtr := by
-  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by framecalc using h)
+  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by fperm h)
 
 theorem vieta_ctx_load_fields {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ FR) m) : loadVal m i64 (ctx + 48#64) = some L.fieldsPtr :=
       by
-  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by framecalc using h)
+  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by fperm h)
 
 theorem vieta_ctx_load_fieldLen {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ FR) m) :
     loadVal m i64 (ctx + 56#64) = some (BitVec.ofNat 64 cs.fields.length) := by
-  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by framecalc using h)
+  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by fperm h)
 
 theorem vieta_ctx_load_fieldCap {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ FR) m) :
     loadVal m i64 (ctx + 64#64) = some (BitVec.ofNat 64 L.fieldCap) := by
-  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by framecalc using h)
+  obtain ⟨_, h⟩ := caCtxFullAt_unpack hm; exact loadVal_cell64 (by fperm h)
 
 theorem vieta_bv_sub1_toNat (x : BitVec 64) (hx : 0 < x.toNat) :
     (x - 1).toNat = x.toNat - 1 := by
@@ -1339,27 +1228,8 @@ theorem vieta_retire_l4c_oom {L : CaCtxLayout}
       array64 qCoeffs qhs ⋆ FmpzMpolyArrayAt st hArr hs ⋆ FmpzMpolySlot tmpPtr ⋆
       array (t := i32) unitExp us ⋆ array (t := i32) zeroExp (List.replicate n 0#32) ⋆ FR) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctx st ar' cs ⋆ FR) m := by
-  obtain ⟨arS, harS, hES, hmS⟩ :=
-    vieta_retire_scratch5 (m := m) (hPtr := hArr) (hs := hs) (qhs := qhs)
-    (tmpPtr := tmpPtr) (us := us) (zs := List.replicate n 0#32) har (by omega) (by omega)
-      (by simp; omega)
-    (by framecalc using hm)
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (by framecalc using hmS :
-    (CaCtxFullAt L ctx st arS cs ⋆ (array64 eidxs eXs ⋆ region gens (40 * (k - 1)) ⋆
-      FmpzMpolySlot (gens + BitVec.ofNat 64 (40 * (k - 1))) ⋆
-      FmpzMpolyArrayAt st (gens + BitVec.ofNat 64 (40 * k)) gs ⋆ FR)) m)
-  have hE := sep_mono (P := array64 eidxs eXs) (P' := region eidxs (8 * n))
-    (fun _ h => by rw [← heLen]; exact vieta_array64_to_region (by omega) h)
-    (by framecalc using hSp : (array64 eidxs eXs ⋆ _) m)
-  obtain ⟨a1, ha1, he1, m1⟩ :=
-    vieta_retire_region (m := m) harS (by omega : 8 * n ≤ 2 ^ 64) (by framecalc using hE)
-  obtain ⟨a2, ha2, he2, m2⟩ :=
-    vieta_retire_region (m := m) ha1 (by omega : 40 * (k - 1) ≤ 2 ^ 64) (by framecalc using m1)
-  obtain ⟨a3, ha3, he3, m3⟩ := vieta_retire_slot (m := m) ha2 (by framecalc using m2)
-  obtain ⟨a4, ha4, he4, m4⟩ := vieta_mpolyArray_retire (m := m) ha3 (by framecalc using m3)
-  exact ⟨a4, ha4, ArenaState.Extends.trans hES (ArenaState.Extends.trans he1
-    (ArenaState.Extends.trans he2 (ArenaState.Extends.trans he3 he4))),
-    hRe a4 FR m (by framecalc using m4)⟩
+  have _ := And.intro hnLt (And.intro hk (And.intro hkLe (And.intro heLen (And.intro hqLen huLen))))
+  exact vieta_retire_ctx_opaque har (FR := FR) (by fperm hm)
 
 theorem vieta_commit_field14 {L : CaCtxLayout} {ctx fidxOut wOld extPtr idealPtr hScale : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState}
@@ -1399,46 +1269,31 @@ theorem vieta_commit_field14 {L : CaCtxLayout} {ctx fidxOut wOld extPtr idealPtr
   have h12 := vieta_store_field12 (st := st) (p := p) (extPtr := extPtr) (idealPtr := idealPtr)
     (hScale := hScale) (eXs := eXs) (gs := gs) (den := den) (qs := qs)
     (FR := CaCtxCoreAt L ctx st ar cs 1 0 ⋆ cell64 fidxOut wOld ⋆ FR) (m := m)
-    hLenEq hCapLt hScaleDen (by framecalc using hm)
+    hLenEq hCapLt hScaleDen (by fperm hm)
   obtain ⟨ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, ok9, ok10, ok11, ok12, hm12⟩ := h12
   have hm12' : (CaFieldFullAt st p (.mpoly (eXs.map BitVec.toNat) gs true (den : Int) qs) ⋆
       (CaCtxCoreAt L ctx st ar cs 1 0 ⋆ cell64 fidxOut wOld ⋆ FR)) m12 := hm12
   obtain ⟨hokFL, hmComm⟩ := caCtxCoreAt_10_commit_field hfWf (fun h => by cases h)
-    (by framecalc using hm12' : (CaCtxCoreAt L ctx st ar cs 1 0 ⋆
+    (by fperm hm12' : (CaCtxCoreAt L ctx st ar cs 1 0 ⋆
       CaFieldFullAt st p (.mpoly (eXs.map BitVec.toNat) gs true (den : Int) qs) ⋆
       (cell64 fidxOut wOld ⋆ FR)) m12)
   rw [show storeMem m12 i64 (ctx + 56#64) (BitVec.ofNat 64 (cs.fields.length + 1)) = m13 from rfl]
     at hmComm
   obtain ⟨hokFO, hmDone⟩ := store_cell64 (BitVec.ofNat 64 cs.fields.length)
-    (by framecalc using hmComm : (cell64 fidxOut wOld ⋆ _) m13)
+    (by fperm hmComm : (cell64 fidxOut wOld ⋆ _) m13)
   rw [show storeMem m13 i64 fidxOut (BitVec.ofNat 64 cs.fields.length) = m14 from rfl] at hmDone
   exact
     ⟨ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, ok9, ok10, ok11, ok12, hokFL, hokFO, by
-        framecalc using hmDone⟩
+        fperm hmDone⟩
 
 theorem vieta_sep_rot {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (C ⋆ (A ⋆ B)) m := by framecalc using h
-
-theorem vieta_retire_opaque {arenaPtr : BitVec 64} {ar : ArenaState}
-    {P FR : Mem 64 → Prop} {m : Mem 64} (har : ar.Wf)
-    (hm : (FlintArenaAt arenaPtr ar ⋆ P ⋆ FR) m) :
-    ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (FlintArenaAt arenaPtr ar' ⋆ FR) m := by
-  obtain ⟨mP, mR, rfl, hd, _, hR⟩ := sep_iff.mp
-    (by framecalc using hm : (P ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) m)
-  have hDom : (MemDom (fun k => k ∈ mP) ⋆ (FlintArenaAt arenaPtr ar ⋆ FR)) (mP.union mR) :=
-    sep_iff.mpr ⟨mP, mR, rfl, hd, fun _ => Iff.rfl, hR⟩
-  exact ⟨ar.retire (fun k => k ∈ mP), ArenaState.Wf.retire har, ArenaState.Extends.retire _ _,
-    arena_absorb_memDom (by framecalc using hDom :
-      (FlintArenaAt arenaPtr ar ⋆ MemDom (fun k => k ∈ mP) ⋆ FR) (mP.union mR))⟩
+    (h : (A ⋆ B ⋆ C) m) : (C ⋆ (A ⋆ B)) m := by fperm h
 
 theorem vieta_sub_succ (n k : Nat) (hk0 : 0 < k) (hk : k ≤ n) :
     n - k + 1 = n - (k - 1) := by omega
 
 theorem vieta_loop4_idx (n k idx' : Nat) (hk0 : 0 < k) (hk : k ≤ n)
     (h : idx' + 1 < n - (k - 1)) : idx' < n - k ∧ (k - 1) + (idx' + 1) = k + idx' := by omega
-
-set_option maxRecDepth 2048 in
-set_option maxHeartbeats 3000000 in
 
 theorem vieta_entry_unpack {L : CaCtxLayout} {ctx fidxOut cpPtr extsPtr nBv wOld : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState}
@@ -1461,7 +1316,7 @@ theorem vieta_entry_unpack {L : CaCtxLayout} {ctx fidxOut cpPtr extsPtr nBv wOld
           (FmpqPolyAt st' cpPtr P ⋆ array64 extsPtr eXs ⋆ R ⋆ FR') m') := by
   let n : Nat := nBv.toNat
   obtain ⟨mCp, mRest0, hm0Eq, hd0, hCpAt, hRest0⟩ := sep_iff.mp
-    (by framecalc using hm0 : (FmpqPolyAt st cpPtr P ⋆ (CaCtxFullAt L ctx st ar cs ⋆
+    (by fperm hm0 : (FmpqPolyAt st cpPtr P ⋆ (CaCtxFullAt L ctx st ar cs ⋆
       cell64 fidxOut wOld ⋆ array64 extsPtr eXs ⋆ R)) m)
   obtain ⟨cpZ, den, hDenPos, hCpNorm, hCpNil, hCpGcd, hPeq,
     cPtr, dH, cpHs, cpTail, hDenNe0, hCpHsLen, hCpCapLt, hCpDenList, hDenDen, hCpCells⟩ := hCpAt
@@ -1510,17 +1365,17 @@ theorem vieta_entry_unpack {L : CaCtxLayout} {ctx fidxOut cpPtr extsPtr nBv wOld
       rw [hPmap]; simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
         List.getElem?_eq_getElem (by omega : i < cpZ.length), Option.map_some, Option.getD_some]
     rw [hPi, Rat.mul_comm, Rat.div_mul_cancel hdNe]
+  have hPn1 : P.getD n 0 = 1 := by
+    have hlead := hPmon.2.2
+    unfold qPolyLead at hlead; rw [← hPmon.1] at hlead
+    have hpl : ∀ (xs : List Rat), polyLastD xs 0 = xs.getD (xs.length - 1) 0 := by
+      intro xs; induction xs with
+      | nil => rfl
+      | cons x rest ih => cases rest with | nil => rfl | cons y ys => simpa [polyLastD] using ih
+    rw [hpl P, hPlen, Nat.add_sub_cancel] at hlead; exact hlead
   have hCpLeadEq : cpZ.getD n 0 = (den : Int) := by
-    have hPn : P.getD n 0 = 1 := by
-      have hlead := hPmon.2.2
-      unfold qPolyLead at hlead; rw [← hPmon.1] at hlead
-      have hpl : ∀ (xs : List Rat), polyLastD xs 0 = xs.getD (xs.length - 1) 0 := by
-        intro xs; induction xs with
-        | nil => rfl
-        | cons x rest ih => cases rest with | nil => rfl | cons y ys => simpa [polyLastD] using ih
-      rw [hpl P, hPlen, Nat.add_sub_cancel] at hlead; exact hlead
     have hq := hCpCoeffEq n (by omega)
-    rw [hPn, Rat.mul_one] at hq
+    rw [hPn1, Rat.mul_one] at hq
     exact_mod_cast hq
   obtain ⟨Rcp, hRcpDef⟩ : ∃ Rcp : Mem 64 → Prop,
       Rcp =
@@ -1540,12 +1395,12 @@ theorem vieta_entry_unpack {L : CaCtxLayout} {ctx fidxOut cpPtr extsPtr nBv wOld
          cell64 (cpPtr + 16#64) (BitVec.ofNat 64 (n + 1)) ⋆
          cell64 (cpPtr + 24#64) (BitVec.ofNat 64 (cpHs.length + cpTail.length)) ⋆
          array64 cPtr (cpHs ++ cpTail) ⋆ array64 extsPtr eXs ⋆ R)) (mCp.union mRest0) := by
-      framecalc using htmp2
+      fperm htmp2
     change ((CaCtxFullAt L ctx st ar cs ⋆ cell64 fidxOut wOld) ⋆
         vieta_rcp cpPtr cPtr dH extsPtr n (cpHs.length + cpTail.length) (cpHs ++ cpTail) eXs R)
       (mCp.union mRest0) at htmp3
     rw [← hRcpDef] at htmp3
-    framecalc using htmp3
+    fperm htmp3
   have hRepackCp : ∀ (st' : PoolState) (FR' : Mem 64 → Prop) (m' : Mem 64),
       st.Extends st' → (Rcp ⋆ FR') m' →
         (FmpqPolyAt st' cpPtr P ⋆ array64 extsPtr eXs ⋆ R ⋆ FR') m' := by
@@ -1554,22 +1409,14 @@ theorem vieta_entry_unpack {L : CaCtxLayout} {ctx fidxOut cpPtr extsPtr nBv wOld
         cell64 (cpPtr + 16#64) (BitVec.ofNat 64 cpZ.length) ⋆
         cell64 (cpPtr + 24#64) (BitVec.ofNat 64 (cpHs.length + cpTail.length)) ⋆
         array64 cPtr (cpHs ++ cpTail)) ⋆ (array64 extsPtr eXs ⋆ R ⋆ FR')) m' := by
-      rw [hRcpDef, vieta_rcp] at hm'; rw [hCpLen]; framecalc using hm'
+      rw [hRcpDef, vieta_rcp] at hm'; rw [hCpLen]; fperm hm'
     obtain ⟨mA, mB, rfl, hd, hA, hB⟩ := sep_iff.mp hsp
     have hF : (FmpqPolyAt st' cpPtr P ⋆ (array64 extsPtr eXs ⋆ R ⋆ FR')) (mA.union mB) :=
       sep_iff.mpr ⟨mA, mB, rfl, hd,
         ⟨cpZ, den, hDenPos, hCpNorm, hCpNil, hCpGcd, hPeq, cPtr, dH, cpHs, cpTail, hDenNe0,
          hCpHsLen, hCpCapLt, BigIntListDenotes.mono hExt hCpDenList,
          BigInt.Denotes.mono hExt hDenDen, hA⟩, hB⟩
-    framecalc using hF
-  have hPn1 : P.getD n 0 = 1 := by
-    have hlead := hPmon.2.2
-    unfold qPolyLead at hlead; rw [← hPmon.1] at hlead
-    have hpl : ∀ (xs : List Rat), polyLastD xs 0 = xs.getD (xs.length - 1) 0 := by
-      intro xs; induction xs with
-      | nil => rfl
-      | cons x rest ih => cases rest with | nil => rfl | cons y ys => simpa [polyLastD] using ih
-    rw [hpl P, hPlen, Nat.add_sub_cancel] at hlead; exact hlead
+    fperm hF
   exact ⟨cpZ, den, cPtr, dH, cpHs, cpTail, Rcp, hDenPos, hCpLen, hCpHsLen, hCpDenList, hDenDen,
     hCpCoeffEq, hCpLeadEq, hPn1, hRcpDef, hmUnp, hRepackCp⟩
 

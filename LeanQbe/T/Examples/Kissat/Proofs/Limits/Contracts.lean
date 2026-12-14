@@ -4,20 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_tick_reluctant
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_update_smooth
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_lcg_next
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas

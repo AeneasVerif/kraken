@@ -6,40 +6,60 @@ module
 
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 public import LeanQbe.T.Examples.Arisca.Build.GuestFlatS08
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_0
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_1
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_2
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_3
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_4
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_5
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_6
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_7
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08_8
+import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
+meta import Lean
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 /-! # Amd64 Guest Cert Shard G08 (`GuestFlatS08`, `12` fns) -/
 
 set_option autoImplicit false
+set_option maxRecDepth 2048
 
 public section
 
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08
 
 open LeanQbe.T LeanQbe.T.Examples.Arisca.Build
-open LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
+open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
+open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
-noncomputable abbrev f0 := CertG08_0.f0
-noncomputable abbrev f1 := CertG08_1.f1
-noncomputable abbrev f2 := CertG08_2.f2
-noncomputable abbrev f3 := CertG08_2.f3
-noncomputable abbrev f4 := CertG08_3.f4
-noncomputable abbrev f5 := CertG08_4.f5
-noncomputable abbrev f6 := CertG08_4.f6
-noncomputable abbrev f7 := CertG08_5.f7
-noncomputable abbrev f8 := CertG08_5.f8
-noncomputable abbrev f9 := CertG08_6.f9
-noncomputable abbrev f10 := CertG08_7.f10
-noncomputable abbrev f11 := CertG08_8.f11
+guest_o0_cert! f0 GuestFlatS08.flat.f0
+  (hints := live) (ext := ext_wasm_fn_91)
+
+guest_o0_cert! f1 GuestFlatS08.flat.f1
+  (hints := live) (ext := ext_wasm_fn_94)
+
+guest_o0_cert! f2 GuestFlatS08.flat.f2
+  (hints := live) (ext := ext_wasm_fn_101)
+
+guest_o0_cert! f3 GuestFlatS08.flat.f3
+  (hints := live) (ext := ext_wasm_fn_100)
+
+guest_o0_cert! f4 GuestFlatS08.flat.f4
+  (hints := live) (ext := ext_wasm_fn_84)
+
+guest_o0_cert! f5 GuestFlatS08.flat.f5
+  (hints := live) (ext := ext_wasm_fn_99)
+
+guest_o0_cert! f6 GuestFlatS08.flat.f6
+  (hints := live) (ext := ext_wasm_fn_103)
+
+guest_o0_cert! f7 GuestFlatS08.flat.f7
+  (hints := live) (ext := ext_wasm_fn_93)
+
+guest_o0_cert! f8 GuestFlatS08.flat.f8
+  (hints := live) (ext := ext_wasm_fn_90)
+
+guest_o0_cert! f9 GuestFlatS08.flat.f9
+  (hints := live) (ext := ext_wasm_fn_92)
+
+guest_o0_cert! f10 GuestFlatS08.flat.f10
+  (hints := live) (ext := ext_wasm_fn_102)
+
+guest_o0_cert! f11 GuestFlatS08.flat.f11
+  (hints := live) (ext := ext_wasm_fn_85)
 
 @[expose] noncomputable def certs : List GuestFnCert :=
   [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11]

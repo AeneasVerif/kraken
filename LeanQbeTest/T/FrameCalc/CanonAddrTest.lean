@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Module
-import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
+import LeanQbe.T.Examples.Kissat.Spec.Heap
 import LeanQbe.T.Examples.Kissat.Src.Heap
-import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+import LeanQbe.T.Examples.Kissat.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Src.Arena
 import LeanQbe.T.Examples.Kissat.Src.Header
 import LeanQbe.T.Examples.Kissat.Src.HeaderElab

@@ -13,30 +13,8 @@ public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Cert
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Meta
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Lit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk0
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk3
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk4
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk5
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk6
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Sk7
 import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk0
 import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk1
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk2
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk3
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk4
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk5
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk6
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk7
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk8
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk9
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk10
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk11
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk12
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk13
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk14
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk15
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -46,20 +24,6 @@ meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Meta
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Lit
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk0
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk1
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk2
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk3
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk4
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk5
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk6
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk7
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk8
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk9
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk10
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk11
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk12
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk13
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk14
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Chk15
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -67,7 +31,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `flintQqbarX64Cert`: sharded SysV x86-64 `LinkedCert` over all `289` functions
-  of `flintQqbarUnit.mod` (`82` parallel `Seg*` shards).
+  of `flintQqbarUnit.mod` (`82` slices in `8` `SBatch*` batches).
 * `flintQqbarImg`: kernel-validated relocation-free code image assembled from `16`
   multi-file `ImageCheck` shards exporting `18` symbol(s).
 * `@[native_realization] flintQqbarReal : Realization byteSem flintQqbarUnit`
@@ -90,7 +54,6 @@ x64_chain_image flintQqbarImg := flintQqbarX64Cert.code
     [chk0, chk1, chk2, chk3, chk4, chk5, chk6, chk7, chk8, chk9, chk10, chk11, chk12, chk13, chk14,
       chk15]
   using flintQqbarMeta
-  (sorted := flintQqbarMetaSorted)
   proof flintQqbarCode_eq_flatten
 
 public theorem flintQqbar_abiClean : abiClean flintQqbarX64Cert.code = true := by

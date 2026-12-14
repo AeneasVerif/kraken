@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

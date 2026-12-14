@@ -1,0 +1,52 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.NumOpt",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "Slvs1Krawczyk",
+      "enabled": true,
+      "stem": "slvs1Krawczyk",
+      "build_ns": "LeanQbe.T.Examples.NumOpt.Slvs.Build.KrawczykCheck",
+      "native_name": "NativeSlvs1Krawczyk",
+      "src_mod": "LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck",
+      "src_mod_sym": "slvs1KrawczykMod",
+      "unit_mod": "LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit",
+      "unit_sym": "slvs1KrawczykUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.NumOpt.Slvs.Proofs"
+      ],
+      "fn_count": 33,
+      "fn_weights": [
+        24, 248, 84, 52, 64, 228, 232, 340, 348,
+        44, 104, 56, 96, 108, 120, 140, 240,
+        164, 52, 324, 332, 268, 56, 160, 116,
+        268, 140, 72, 112, 112, 340, 68, 500
+      ],
+      "est_dirs_x64": 5800,
+      "est_dirs_arm64": 5400,
+      "max_bound": 2048,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 8,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 200,
+      "staged_fn_dirs": 165,
+      "image_shards": 6,
+      "multi_file_image": true,
+      "sk_files": 2,
+      "enc_files": 2,
+      "chk_files": 3,
+      "x64_sort_shards": 2,
+      "exports": [
+        "slvs1_expected_bytes",
+        "slvs1_scratch_bytes",
+        "slvs1_check_krawczyk_iv64"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}

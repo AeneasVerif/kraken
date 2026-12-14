@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryCarve
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.CarveStages
-import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
-import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Vibesat Carving-Prelude Stepping (`Vibesat.DetReloc.BoundaryStep`)
@@ -117,37 +117,28 @@ private theorem vibesat_solve_bytes_step_prelude {Γ : Env}
   have hpad0 : alignPad workPtr = 0 := by
     unfold alignPad; have := hbuf.workAlign64; omega
   unfold Func.wp vibesat_solve_bytes_body
-  c0_hstraight
-  refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq])
-    (fun h => absurd h hfl0) fun _ => ?_
-  c0_hstraight
-  refine wp_jnz_iff (inPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
-    (fun h => absurd h hbuf.inNe0) fun _ => ?_
-  c0_hstraight
-  refine wp_jnz_iff (workPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
-    (fun h => absurd h hbuf.2.1) fun _ => ?_
-  c0_hstraight
+  fguard_split h => exact absurd h hfl0
+  fguard_split h => exact absurd h hbuf.inNe0
+  fguard_split h => exact absurd h hbuf.2.1
+  fsteps_straight
   refine wp_jnz_false (by
     rw [hclen]
-    exact bv64_ugt_sub_allOnes_false inPtr (BitVec.ofNat 64 cnfBytes.length)
+    exact Proofs.Search.bv64_ugt_sub_allOnes_false inPtr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hbuf.in_fit)) ?_
-  c0_hstraight
-  refine wp_jnz_false (bv64_ugt_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)
+  fsteps_straight
+  refine wp_jnz_false (Proofs.Search.bv64_ugt_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hbuf.work_fit)) ?_
-  c0_hstraight
-  refine wp_jnz_iff (wlen < alignPad workPtr + 3456) ?_
-    (fun hlt => by rw [hpad0] at hlt; omega) fun _ => ?_
-  · dsimp only [Arg.val]; rw [align_pad_bv_eq workPtr]
-    change decide (BitVec.ofNat 64 wlen < BitVec.ofNat 64 (alignPad workPtr) + 3456#64) = true ↔ _
-    rw [decide_eq_true_eq, BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_ofNat,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
-      Nat.mod_eq_of_lt (by have := alignPad_lt8 workPtr; omega),
-      Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by have := alignPad_lt8 workPtr; omega)]
-  · c0_hstraight
-    rw [align_pad_bv_eq workPtr, hpad0, show BitVec.ofNat 64 0 = 0#64 from rfl,
-      BitVec.add_zero, BitVec.sub_zero]
-    exact hk
+  have hpad_bv : (8#64 - (workPtr &&& 7#64) &&& 7#64) = 0#64 :=
+    (align_pad_bv_eq workPtr).trans (by rw [hpad0])
+  fguard_split hlt, _ =>
+    exfalso
+    rw [hpad_bv, BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt,
+      show (3456#64 : BitVec 64).toNat = 3456 from rfl] at hlt
+    omega
+  fsteps_straight
+  rw [align_pad_bv_eq workPtr, hpad0, show BitVec.ofNat 64 0 = 0#64 from rfl,
+    BitVec.add_zero, BitVec.sub_zero]
+  exact hk
 
 theorem vibesat_solve_bytes_step_lt1m_eq {wm : WModule} {topoMod : Module} {wf : WFunc}
     (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
@@ -199,14 +190,11 @@ theorem vibesat_solve_bytes_step_lt1m_eq {wm : WModule} {topoMod : Module} {wf :
           r = resW.1 ∧ m'' = resW.2)
         hModOk.nodup (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hrun_w' ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
-      rintro r m' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
+      rintro r m' ⟨rfl, rfl⟩; fsteps_straight; exact ⟨rfl, rfl⟩
     · intro Jpar hJpar
-      c0_hstraight
-      refine wp_jnz_false (by
-        dsimp only [Arg.val]; unfold BitVec.ule; rw [decide_eq_false_iff_not,
-          show (1048576 : BitVec 64).toNat = 1048576 from by decide,
-          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; omega) ?_
-      c0_hstraight
+      fguard_split hle, _ =>
+        exfalso; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt] at hle; omega
+      fsteps_straight
       exact hJpar (BitVec.ofNat 64 wlen, 0#64, ()) m ⟨rfl, rfl⟩
   haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
     ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
@@ -267,13 +255,13 @@ private theorem vibesat_solve_bytes_step_ge1m_prelude {Γ : Env}
   refine wp_join_group Inv ?_ ?_
   · intro _ xs m' hxs; exact hJpar xs m' hxs
   · intro Jpar hJpar
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_true (by
       dsimp only [Arg.val]
       rw [BitVec.ule_iff_le, BitVec.le_def, BitVec.toNat_ofNat,
         show (1048576 : BitVec 64).toNat = 1048576 from by decide,
         Nat.mod_eq_of_lt hw_lt]; omega) ?_
-    c0_hstraight
+    fsteps_straight
     have ⟨hvm_eq, hwb_eq, hwm_eq⟩ :=
       carve_geom_bv64 (workPtr := workPtr) (wlen := wlen)
         hbuf.workAlign64 hbuf.work_fit h1m
@@ -299,10 +287,10 @@ private theorem vibesat_solve_bytes_step_ge1m_prelude {Γ : Env}
       intro mb rfl
       rw [hvm_bv, hwb_bv]
       unfold vibesatCarveBodyExpr
-      c0_hstraight
+      fsteps_straight
       refine wp_join_group Inv
-        (fun _ xs m' hp => by c0_hstraight; exact hJpar xs m' hp) fun Js1 hJs1 => ?_
-      c0_hstraight
+        (fun _ xs m' hp => by fsteps_straight; exact hJpar xs m' hp) fun Js1 hJs1 => ?_
+      fsteps_straight
       have hvm_nat : vmCtx.toNat = workPtr.toNat + vibesatVmBaseOff wlen := by
         dsimp only [vmCtx]; rw [BitVec.toNat_add, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -321,55 +309,51 @@ private theorem vibesat_solve_bytes_step_ge1m_prelude {Γ : Env}
       refine wp_jnz_true (by
         dsimp only [Arg.val]; unfold BitVec.ult
         rw [decide_eq_true_eq, hp17_nat, hvm_nat]; omega) ?_
-      c0_hstraight
+      fsteps_straight
       rw [hwm_bv]
       refine wp_join_group Inv
-        (fun _ xs m' hp => by c0_hstraight; exact hJs1 xs m' hp) fun Js2 hJs2 => ?_
-      c0_hstraight
+        (fun _ xs m' hp => by fsteps_straight; exact hJs1 xs m' hp) fun Js2 hJs2 => ?_
+      fsteps_straight
       refine wp_jnz_true (by
         dsimp only [Arg.val]
         rw [BitVec.ule_iff_le, BitVec.le_def, h68992_nat, hwm_nat]; omega) ?_
-      c0_hstraight
+      fsteps_straight
       refine wp_jnz_true (by
         dsimp only [Arg.val]
         rw [BitVec.ule_iff_le, BitVec.le_def, BitVec.toNat_add, hwm_nat,
           hwb_nat, hvm_nat, Nat.mod_eq_of_lt (by omega)]; omega) ?_
-      c0_hstraight
+      fsteps_straight
       refine wp_join_group Inv
-        (fun _ xs m' hp => by c0_hstraight; exact hJs2 xs m' hp) fun Js3 hJs3 => ?_
-      c0_hstraight
+        (fun _ xs m' hp => by fsteps_straight; exact hJs2 xs m' hp) fun Js3 hJs3 => ?_
+      fsteps_straight
       exact hk Js3 hJs3
     let m1Bv := if mem0 < 524288#64 then 524288#64 else mem0
     have hwasm_eq : (if 16777216#64 < m1Bv then 16777216#64 else m1Bv) =
         wasmBytesBv := by
-      by_cases h1 : mem0 < 524288#64
-      · simp [m1Bv, wasmBytesBv, h1]
-      · simp [m1Bv, wasmBytesBv, h1]
+      by_cases h1 : mem0 < 524288#64 <;> simp [m1Bv, wasmBytesBv, h1]
     refine wp_join_group (fun ys m' => ys = (m1Bv, ()) ∧ m' = m) ?_ ?_
     · intro _ ys m' ⟨hys, hm'⟩
       cases hys; cases hm'
-      c0_hstraight
+      fsteps_straight
       refine wp_join_group (fun zs m'' => zs = (wasmBytesBv, ()) ∧ m'' = m) ?_ ?_
       · intro _ zs m'' ⟨hzs, hm''⟩
         cases hzs; cases hm''
         exact step_clamp wasmBytesBv rfl
       · intro Js2 hJs2
-        c0_hstraight
-        by_cases hgt : 16777216#64 < m1Bv
-        · refine wp_jnz_true (by dsimp only [Arg.val]; exact decide_eq_true hgt) ?_
-          · c0_hstraight
-            exact hJs2 (16777216#64, ()) m
-              ⟨by rw [← hwasm_eq]; simp [hgt], rfl⟩
-        · refine wp_jnz_false (by dsimp only [Arg.val]; exact decide_eq_false hgt) ?_
-          · c0_hstraight
-            exact hJs2 (m1Bv, ()) m ⟨by rw [← hwasm_eq]; simp [hgt], rfl⟩
+        fguard_split hgt, hle =>
+          exact hJs2 (16777216#64, ()) m
+            ⟨by rw [← hwasm_eq]; simp [BitVec.lt_def, hgt], rfl⟩
+        fsteps_straight
+        exact hJs2 (m1Bv, ()) m
+          ⟨by rw [← hwasm_eq]; simp [BitVec.lt_def, show ¬ 16777216 < m1Bv.toNat by omega], rfl⟩
     · intro Js1 hJs1
-      c0_hstraight
-      by_cases hlt : mem0 < 524288#64
-      · refine wp_jnz_true (by dsimp only [Arg.val]; exact decide_eq_true hlt) ?_
-        · c0_hstraight; exact hJs1 (524288#64, ()) m ⟨by simp [m1Bv, hlt], rfl⟩
-      · refine wp_jnz_false (by dsimp only [Arg.val]; exact decide_eq_false hlt) ?_
-        · c0_hstraight; exact hJs1 (mem0, ()) m ⟨by simp [m1Bv, hlt], rfl⟩
+      fguard_split hlt, hge =>
+        exact hJs1 (524288#64, ()) m
+          ⟨by simp [m1Bv, BitVec.lt_def, show mem0.toNat < 524288 from hlt], rfl⟩
+      fsteps_straight
+      exact hJs1 (mem0, ()) m
+        ⟨by simp [m1Bv, BitVec.lt_def, show ¬ mem0.toNat < 524288 by
+          change 524288 ≤ mem0.toNat at hge; omega], rfl⟩
 
 theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Module}
     {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
@@ -426,7 +410,7 @@ theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Mod
           r = resW.1 ∧ m'' = resW.2)
           hModOk.nodup (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hrun_w' ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
-      rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; c0_hstraight; exact ⟨rfl, rfl⟩
+      rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; fsteps_straight; exact ⟨rfl, rfl⟩
     · intro Js3 hJs3
       have hph_v' : interpFn (vibesatLinkedMod topoMod) f_ph Src.Dimacs.fns[5]
           (vals (.var inPtr, .var (inPtr + BitVec.ofNat 64 cnfBytes.length),
@@ -436,9 +420,7 @@ theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Mod
           hModOk.nodup (fnMem_parseHeader_v (topoMod := topoMod)) hph_v' ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
       rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''
-      c0_hstraight
-      refine wp_jnz_false rfl ?_
-      c0_hstraight
+      fguard; fsteps_straight
       exact hJs3 (BitVec.ofNat 64 wlen, 0#64, ()) m_ph ⟨rfl, rfl⟩
   haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
     ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
@@ -850,7 +832,7 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
           r = resW.1 ∧ m'' = resW.2)
           hModOk.nodup (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hrun_w' ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
-      rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; c0_hstraight; exact ⟨rfl, rfl⟩
+      rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; fsteps_straight; exact ⟨rfl, rfl⟩
     · intro Js3 hJs3
       have hph_v' : interpFn (vibesatLinkedMod topoMod) f_ph Src.Dimacs.fns[5]
           (vals (.var inPtr, .var (inPtr + BitVec.ofNat 64 cnfBytes.length),
@@ -861,29 +843,28 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
           hModOk.nodup (fnMem_parseHeader_v (topoMod := topoMod)) hph_v' ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨hr, hm''⟩; cases hr; cases hm''
-      c0_hstraight
-      refine wp_jnz_true rfl ?_
+      fguard
       refine ⟨BitVec.ofNat 64 mv, hld_mv, ?_⟩
-      c0_hstraight
+      fsteps_straight
       refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
-      c0_hstraight
+      fsteps_straight
       refine ⟨_, _, runEnv_vibesat_call_intro
           (P := fun r m'' =>
             r = (BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv), ()) ∧ m'' = m_ph)
           hModOk.nodup fnMem_fixedBytes_bnd hfb_v ⟨rfl, rfl⟩,
         ?_, fun _ _ _ _ h => h⟩
       rintro _ _ ⟨hr, hm''⟩; cases hr; cases hm''
-      c0_hstraight
+      fsteps_straight
       rw [hba_sub]
       refine wp_join_group (fun xs m' =>
           xs = (BitVec.ofNat 64 offW, workPtr + BitVec.ofNat 64 offV, ()) ∧ m' = mPost)
-        (fun _ xs m' hp => by c0_hstraight; exact hJs3 xs m' hp) fun Js4 hJs4 => ?_
-      c0_hstraight
+        (fun _ xs m' hp => by fsteps_straight; exact hJs3 xs m' hp) fun Js4 hJs4 => ?_
+      fsteps_straight
       have hule1 : BitVec.ule (BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv))
           (BitVec.ofNat 64 (offW - 2304)) = true := by
         rw [BitVec.ule_iff_le, BitVec.le_def, hfb_nat, hba_nat]; exact hw_sub.1
       refine wp_jnz_true (by simp only [Arg.val]; exact hule1) ?_
-      c0_hstraight
+      fsteps_straight
       have hle_sub : BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv) ≤
           BitVec.ofNat 64 (offW - 2304) := by
         rw [BitVec.le_def, hfb_nat, hba_nat]; exact hw_sub.1
@@ -895,73 +876,55 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
       refine wp_jnz_true (by simp only [Arg.val]; exact hule2) ?_
       unfold vibesatCarveZeroExpr
       refine zero_wasm_loop_zeros_wp hm_ph_split fun m2 hm2 => ?_
-      c0_hstraight
-      have hm2_vm : (region (workPtr + BitVec.ofNat 64 offV) 24 ⋆
-          (bytes (workPtr + BitVec.ofNat 64 offW) (List.replicate 16384 0) ⋆
-           (bytes inPtr cnfBytes ⋆ bytes workPtr (wAfterHdr.take offW) ⋆
-            bytes (workPtr + BitVec.ofNat 64 (offW + 16384))
-              ((wAfterHdr.drop (offW + 16384)).take (offV - (offW + 16384))) ⋆
-            bytes (workPtr + BitVec.ofNat 64 (offV + 24)) (wAfterHdr.drop (offV + 24))))) m2 := by
-        rw [sep_assoc (bytes inPtr cnfBytes ⋆ _ ⋆ _) (region (workPtr + BitVec.ofNat 64 offV) 24)
-            (bytes (workPtr + BitVec.ofNat 64 (offV + 24)) _),
-          sep_comm (region (workPtr + BitVec.ofNat 64 offV) 24)
-            (bytes (workPtr + BitVec.ofNat 64 (offV + 24)) _),
-          ← sep_assoc (bytes inPtr cnfBytes ⋆ _ ⋆ _)
-            (bytes (workPtr + BitVec.ofNat 64 (offV + 24)) _)
-            (region (workPtr + BitVec.ofNat 64 offV) 24),
-          sep_comm _ (region (workPtr + BitVec.ofNat 64 offV) 24),
-          sep_left_comm (bytes (workPtr + BitVec.ofNat 64 offW) (List.replicate 16384 0))] at hm2
-        exact hm2
+      fsteps_straight
+      let Rrest : Mem 64 → Prop :=
+        bytes (workPtr + BitVec.ofNat 64 offW) (List.replicate 16384 0) ⋆
+        bytes inPtr cnfBytes ⋆ bytes workPtr (wAfterHdr.take offW) ⋆
+        bytes (workPtr + BitVec.ofNat 64 (offW + 16384))
+          ((wAfterHdr.drop (offW + 16384)).take (offV - (offW + 16384))) ⋆
+        bytes (workPtr + BitVec.ofNat 64 (offV + 24)) (wAfterHdr.drop (offV + 24))
+      have hm2_vm : (region (workPtr + BitVec.ofNat 64 offV) 24 ⋆ Rrest) m2 := by
+        dsimp only [Rrest]; fperm hm2
       have h24_to_cells := sep_mono (fun _ hr => region24_to_cells3 hr) hm2_vm
       simp only [sep_ex_l] at h24_to_cells
       rcases h24_to_cells with ⟨v0, v1, v2, hm2_c⟩
-      rw [sep_assoc] at hm2_c
-      rw [sep_assoc (cell64 (workPtr + BitVec.ofNat 64 offV) _)] at hm2_c
+      have hm2_c' : (cell64 (workPtr + BitVec.ofNat 64 offV) v0 ⋆
+          (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) v1 ⋆
+           cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) v2 ⋆ Rrest)) m2 := by
+        fperm hm2_c
       have hmul0 : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 0) * 8 : BitVec 64) = 0 := by
         decide
       have hadd0 : (workPtr + BitVec.ofNat 64 offV + 0 : BitVec 64) =
           workPtr + BitVec.ofNat 64 offV :=
         BitVec.add_zero _
       rw [hmul0, hadd0]
-      refine ⟨(store_cell64 (workPtr + BitVec.ofNat 64 offW) hm2_c).1, ?_⟩
-      c0_hstraight
+      refine ⟨(store_cell64 (workPtr + BitVec.ofNat 64 offW) hm2_c').1, ?_⟩
+      fsteps_straight
       have hmul1 : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 1) * 8 : BitVec 64) = 8#64 := by
         decide
       rw [hmul1]
-      have hm3 := (store_cell64 (workPtr + BitVec.ofNat 64 offW) hm2_c).2
-      rw [sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV) _)] at hm3
+      let m3 := storeMem m2 i64 (workPtr + BitVec.ofNat 64 offV) (workPtr + BitVec.ofNat 64 offW)
+      have hm3 : (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) v1 ⋆
+          (cell64 (workPtr + BitVec.ofNat 64 offV) (workPtr + BitVec.ofNat 64 offW) ⋆
+           cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) v2 ⋆ Rrest)) m3 := by
+        fperm (store_cell64 (workPtr + BitVec.ofNat 64 offW) hm2_c').2
       refine ⟨(store_cell64 (BitVec.ofNat 64 wb) hm3).1, ?_⟩
-      c0_hstraight
+      fsteps_straight
       have hmul2 : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 2) * 8 : BitVec 64) = 16#64 := by
         decide
       rw [hmul2]
-      have hm4 := (store_cell64 (BitVec.ofNat 64 wb) hm3).2
-      rw [sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV) _),
-        sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _),
-        sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _)] at hm4
+      let m4 := storeMem m3 i64 (workPtr + BitVec.ofNat 64 offV + 8#64) (BitVec.ofNat 64 wb)
+      have hm4 : (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) v2 ⋆
+          (cell64 (workPtr + BitVec.ofNat 64 offV) (workPtr + BitVec.ofNat 64 offW) ⋆
+           cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) (BitVec.ofNat 64 wb) ⋆ Rrest)) m4 := by
+        fperm (store_cell64 (BitVec.ofNat 64 wb) hm3).2
       refine ⟨(store_cell64 (BitVec.ofNat 64 wb) hm4).1, ?_⟩
-      have hm5 := (store_cell64 (BitVec.ofNat 64 wb) hm4).2
-      rw [sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV) _),
-        sep_left_comm (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _),
-        ← sep_assoc (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _),
-        ← sep_assoc (cell64 (workPtr + BitVec.ofNat 64 offV) _),
-        ← sep_assoc (cell64 (workPtr + BitVec.ofNat 64 offV) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _)
-          (cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _),
-        ← sep_assoc (cell64 (workPtr + BitVec.ofNat 64 offV) _
-          ⋆ cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) _
-          ⋆ cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) _)
-          (bytes (workPtr + BitVec.ofNat 64 offW) (List.replicate 16384 0)),
-        ← sep_assoc _ _ (bytes (workPtr + BitVec.ofNat 64 (offV + 24)) _),
-        ← sep_assoc _ _ (bytes (workPtr + BitVec.ofNat 64 (offW + 16384)) _),
-        ← sep_assoc _ (bytes inPtr cnfBytes) (bytes workPtr (wAfterHdr.take offW))] at hm5
-      have hm_end := (hm_post_eq _ hm5).symm
+      have hm5 : (cell64 (workPtr + BitVec.ofNat 64 offV) (workPtr + BitVec.ofNat 64 offW) ⋆
+          cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) (BitVec.ofNat 64 wb) ⋆
+          cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) (BitVec.ofNat 64 wb) ⋆ Rrest)
+          (storeMem m4 i64 (workPtr + BitVec.ofNat 64 offV + 16#64) (BitVec.ofNat 64 wb)) := by
+        fperm (store_cell64 (BitVec.ofNat 64 wb) hm4).2
+      have hm_end := (hm_post_eq _ (by dsimp only [Rrest] at hm5; fperm hm5)).symm
       have hadd_sub_w : workPtr + BitVec.ofNat 64 offW - workPtr = BitVec.ofNat 64 offW := by
         have hge_w : workPtr ≤ workPtr + BitVec.ofNat 64 offW := by
           rw [BitVec.le_def, BitVec.toNat_add, BitVec.toNat_ofNat,
@@ -1255,7 +1218,7 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
             r = resW.1 ∧ m'' = resW.2)
             hModOk.nodup (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hrun_w' ⟨rfl, rfl⟩,
           ?_, fun _ _ _ _ h => h⟩
-        rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; c0_hstraight; exact ⟨rfl, rfl⟩
+        rintro r m'' ⟨hr, hm''⟩; cases hr; cases hm''; fsteps_straight; exact ⟨rfl, rfl⟩
       · intro Js3 hJs3
         have hph_v' : interpFn (vibesatLinkedMod topoMod) f_ph Src.Dimacs.fns[5]
             (vals (.var inPtr, .var (inPtr + BitVec.ofNat 64 cnfBytes.length),
@@ -1265,49 +1228,34 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
             hModOk.nodup (fnMem_parseHeader_v (topoMod := topoMod)) hph_v' ⟨rfl, rfl⟩,
           ?_, fun _ _ _ _ h => h⟩
         rintro _ _ ⟨hr, hm''⟩; cases hr; cases hm''
-        c0_hstraight
-        refine wp_jnz_true rfl ?_
+        fguard
         refine ⟨BitVec.ofNat 64 mv, hld_mv, ?_⟩
-        c0_hstraight
+        fsteps_straight
         refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
-        c0_hstraight
+        fsteps_straight
         refine ⟨_, _, runEnv_vibesat_call_intro
             (P := fun r m'' =>
               r = (BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv), ()) ∧ m'' = m_ph)
             hModOk.nodup fnMem_fixedBytes_bnd hfb_v ⟨rfl, rfl⟩,
           ?_, fun _ _ _ _ h => h⟩
         rintro _ _ ⟨hr, hm''⟩; cases hr; cases hm''
-        c0_hstraight
+        fsteps_straight
         rw [hba_sub]
         refine wp_join_group
           (fun xs m' => xs = (BitVec.ofNat 64 wInit.length, 0#64, ()) ∧ m' = m_ph)
-          (fun _ xs m' hp => by c0_hstraight; exact hJs3 xs m' hp) fun Js4 hJs4 => ?_
-        c0_hstraight
-        by_cases hf0 :
-            Kissat.Spec.Internal.fullFixedBytes mv ≤ vibesatWasmMemOff wInit.length - 2304
-        · have hule1 : BitVec.ule (BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv))
-              (BitVec.ofNat 64 (vibesatWasmMemOff wInit.length - 2304)) = true := by
-            rw [BitVec.ule_iff_le, BitVec.le_def, hfb_nat, hba_nat]; exact hf0
-          refine wp_jnz_true (by simp only [Arg.val]; exact hule1) ?_
-          c0_hstraight
+          (fun _ xs m' hp => by fsteps_straight; exact hJs3 xs m' hp) fun Js4 hJs4 => ?_
+        fguard_split hge1 hlt1
+        · rw [hfb_nat, hba_nat] at hge1
           have hle_sub : BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv) ≤
               BitVec.ofNat 64 (vibesatWasmMemOff wInit.length - 2304) := by
-            rw [BitVec.le_def, hfb_nat, hba_nat]; exact hf0
-          have hule2 : BitVec.ule (BitVec.ofNat 64 nc * 40#64 + 136#64)
-              (BitVec.ofNat 64 (vibesatWasmMemOff wInit.length - 2304) -
-                BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv)) = false := by
-            unfold BitVec.ule; rw [decide_eq_false_iff_not,
-              BitVec.toNat_sub_of_le hle_sub, hba_nat, hfb_nat, hcl_nat]
-            intro h2; exact hfail_cond ⟨hf0, h2⟩
-          refine wp_jnz_false (by simp only [Arg.val]; exact hule2) ?_
-          c0_hstraight
+            rw [BitVec.le_def, hfb_nat, hba_nat]; exact hge1
+          fguard_split hge2, _ =>
+            exfalso
+            rw [hcl_nat, BitVec.toNat_sub_of_le hle_sub, hba_nat, hfb_nat] at hge2
+            exact hfail_cond ⟨hge1, hge2⟩
+          fsteps_straight
           exact hJs4 (BitVec.ofNat 64 wInit.length, 0#64, ()) m_ph ⟨rfl, rfl⟩
-        · have hule1 : BitVec.ule (BitVec.ofNat 64 (Kissat.Spec.Internal.fullFixedBytes mv))
-              (BitVec.ofNat 64 (vibesatWasmMemOff wInit.length - 2304)) = false := by
-            unfold BitVec.ule; rw [decide_eq_false_iff_not, hfb_nat, hba_nat]
-            exact hf0
-          refine wp_jnz_false (by simp only [Arg.val]; exact hule1) ?_
-          c0_hstraight
+        · fsteps_straight
           exact hJs4 (BitVec.ofNat 64 wInit.length, 0#64, ()) m_ph ⟨rfl, rfl⟩
     haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
       ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)

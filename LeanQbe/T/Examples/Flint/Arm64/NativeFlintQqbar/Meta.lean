@@ -7,27 +7,13 @@ module
 
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk1
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk2
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk3
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk4
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk5
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk6
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk7
+import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Cert
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk0
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk1
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk2
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk3
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk4
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk5
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk6
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Sk7
+meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Cert
 
 /-!
-# Image Metadata & Label Table (Arm64 `NativeFlintQqbar`, `16` Shards)
+# Pass-1 Meta & Global Label Table (Arm64 `NativeFlintQqbar`, `16` Shards)
 -/
 
 set_option autoImplicit false
@@ -35,6 +21,23 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
+
+arm64_meta_shard sk0 := ds0
+arm64_meta_shard sk1 := ds1
+arm64_meta_shard sk2 := ds2
+arm64_meta_shard sk3 := ds3
+arm64_meta_shard sk4 := ds4
+arm64_meta_shard sk5 := ds5
+arm64_meta_shard sk6 := ds6
+arm64_meta_shard sk7 := ds7
+arm64_meta_shard sk8 := ds8
+arm64_meta_shard sk9 := ds9
+arm64_meta_shard sk10 := ds10
+arm64_meta_shard sk11 := ds11
+arm64_meta_shard sk12 := ds12
+arm64_meta_shard sk13 := ds13
+arm64_meta_shard sk14 := ds14
+arm64_meta_shard sk15 := ds15
 
 arm64_img_meta flintQqbarMeta :=
   [sk0, sk1, sk2, sk3, sk4, sk5, sk6, sk7, sk8, sk9, sk10, sk11, sk12, sk13, sk14, sk15]

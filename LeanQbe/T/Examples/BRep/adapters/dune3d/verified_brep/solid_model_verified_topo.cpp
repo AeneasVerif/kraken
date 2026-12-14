@@ -1151,8 +1151,49 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
 
     brep_mesh_free(&mesh);
 
+    /* When Tier 2 deferred OCCT ops are present, preserve viewport/mesh/volume fidelity by
+     * replaying the combined shape fail-closed and meshing/computing volume from it! */
+    m_stats.deferred_replay_ok = true;
+    if (!m_deferred_occ_ops.empty()) {
+        m_stats.isolated_from_occ = true;
+        m_stats.commuted_occ_count = (uint32_t)m_deferred_occ_ops.size();
+        const TopoDS_Shape &combined = get_occ_shape_acc();
+        double comb_vol = 0.0;
+        face::Faces comb_faces;
+        std::map<unsigned int, std::vector<glm::dvec3>> comb_edges;
+        bool rep_ok = !combined.IsNull()
+                      && verified_detail::populate_faces_and_edges_from_occ(combined, m_color, comb_faces, comb_edges,
+                                                                            comb_vol);
+        m_stats.deferred_replay_ok = rep_ok;
+        if (rep_ok) {
+            m_faces = std::move(comb_faces);
+            m_edges = std::move(comb_edges);
+            m_edge_toponames.clear();
+            m_stats.volume = comb_vol;
+            m_stats.exact_volume = comb_vol;
+            uint32_t nt = 0;
+            for (const auto &df : m_faces)
+                nt += (uint32_t)df.triangle_indices.size();
+            m_stats.n_tris = nt;
+            m_stats.n_edges = (uint32_t)m_edges.size();
+        }
+        else {
+            m_faces.clear();
+            m_edges.clear();
+            m_edge_toponames.clear();
+            m_stats.x64_watertight_ok = false;
+        }
+    }
+
     std::ostringstream oss;
-    oss << "VERIFIED (CERT OK · " << m_stats.verified_x64_calls << " x64)";
+    oss << "VERIFIED (CERT OK · " << m_stats.verified_x64_calls << " x64";
+    if (m_stats.isolated_from_occ) {
+        oss << " · ISOLATED commuted=" << m_stats.commuted_occ_count;
+    }
+    if (m_stats.reingested_from_occ) {
+        oss << " · REINGESTED";
+    }
+    oss << ")";
     m_status_string = oss.str();
 }
 
@@ -1198,6 +1239,13 @@ void SolidModelVerified::export_step(const std::filesystem::path &path) const
 {
     if (!m_has_acc)
         throw std::runtime_error("SolidModelVerified::export_step: no verified shell");
+    if (!m_deferred_occ_ops.empty()) {
+        const auto &occ_shape = get_occ_shape_acc();
+        if (occ_shape.IsNull())
+            throw std::runtime_error("SolidModelVerified::export_step: deferred OCCT replay failed");
+        SolidModel::export_step(path);
+        return;
+    }
     const std::string stem = path.stem().string();
     const char *pname = stem.empty() ? "SolidModelVerified" : stem.c_str();
     u64 rc = brep_common::export_step_ap214(&m_shell_acc, path_to_string(path).c_str(), pname);

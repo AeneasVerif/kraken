@@ -4,8 +4,13 @@ Portable `TTIHP27a` (`ihp-sg13cmos5l`, 4-Metal `Metal1-Metal4`) Stage-C Tapeout 
 
 Enforces every physical, timing, PDN/IR, precheck, and GLS tapeout gate:
   - `ClampedM4DRT` (`clamped_m4_drt.tcl`: destroys stale dbGroups/dbRegions, clips user M4 obs
-    around PG stripes, `-ratio_margin 20`, unconditional `global_connect` + `u_sram`
-    `VDD!/VDDARRAY!/VSS!`, ZERO `TopMetal1` / `Metal5`).
+    around PG stripes, `[R88-C1]` Part-A Pre-DRT `FIRM` decap reservation with `DPL-0036` catch
+    fallback, `-ratio_margin 20`, unconditional `global_connect` + `u_sram` `VDD!/VDDARRAY!/VSS!`,
+    ZERO `TopMetal1` / `Metal5`).
+  - `M1SafeFillInsertion` (`m1_safe_fill.py`, `[R88-C1]`/`[R90-C1]`/`[R90-M2]`): replaces
+    `OpenROAD.FillInsertion` with two-pass M1-wire-aware decap/fill placement (`halo_dbu = 250`,
+    DEF `RECT` parser) and hard-gates BOTH `decap_m1_comb_overlap == 0` AND
+    `left_decap_nom_pf >= 12.0 pF` inside `all_gates_pass`.
   - `KLAYOUT_DRC_DEFINES = {"no_recommended": "false", "RECOMMENDED": "true", "run_mode": "deep"}`.
   - `ERROR_ON_TR_DRC = True`, `ERROR_ON_KLAYOUT_DRC = True`, `ERROR_ON_LVS_ERROR = True`.
   - `design__xor_difference__count == 0`, `non_sram_drt_0418 == 0`, `#macroNoAp == 0`,
@@ -46,6 +51,7 @@ DEFAULT_SRAM_EX = os.environ.get("TTIHP_SRAM_EXAMPLE", "")
 DEFAULT_GDSTK_PY = os.environ.get("GDSTK_PYTHON", "")
 DEFAULT_SDC = SIGNOFF_DIR / "signoff_cmos5l_20ns.sdc"
 DEFAULT_DRT_TCL = SIGNOFF_DIR / "clamped_m4_drt.tcl"
+DEFAULT_M1_SAFE_FILL_PY = SIGNOFF_DIR / "m1_safe_fill.py"
 DEFAULT_GLS_DRIVER = TOOLS_DIR / "verify/unified_gls_driver.py"
 
 DEFAULT_SRAM_LOC = (433.92, 4.41)
@@ -492,7 +498,7 @@ def run_m4_pdn_ir_audit(run_dir: Path, sdc_path: Path, pdk_cmos5l: Path, eda_she
     def_path = run_dir / f"final/def/{top_module}.def"
     pnl_path = run_dir / f"final/pnl/{top_module}.pnl.v"
     spef_cands = sorted(run_dir.glob("final/spef/**/*.spef"))
-    odb_cands = sorted(run_dir.glob(f"*-openroad-fillinsertion/{top_module}.odb"))
+    odb_cands = sorted(run_dir.glob(f"*-openroad-*fillinsertion/{top_module}.odb"))
     if not odb_cands:
         odb_cands = sorted(run_dir.glob(f"*-odb-*/{top_module}.odb"))
     if not odb_cands:
@@ -1044,6 +1050,7 @@ def run_full_signoff(args):
     sram_ex = Path(args.sram_example_dir).expanduser().resolve() if args.sram_example_dir else None
     sdc_base = Path(args.sdc).resolve()
     drt_tcl = Path(args.drt_tcl).resolve()
+    m1_safe_fill_py = Path(args.m1_safe_fill_py).resolve()
     nl_path = Path(args.nl).resolve()
     stage2_dir = Path(args.stage2_dir).resolve()
     gls_driver = Path(args.gls_driver).resolve()
@@ -1096,10 +1103,10 @@ exit
     drv = wd / "run_signoff_ll31.py"
     if not args.audit_only:
         drv.write_text(f"""
-import json, time
+import json, os, time
 from pathlib import Path
 from librelane.flows.classic import Classic
-from librelane.steps.openroad import DetailedRouting
+from librelane.steps.openroad import DetailedRouting, FillInsertion
 from librelane.steps.step import Step
 from librelane.state import State, DesignFormat
 from librelane.common import Path as LLPath
@@ -1107,11 +1114,36 @@ from librelane.common import Path as LLPath
 @Step.factory.register()
 class ClampedM4DRT(DetailedRouting):
     id = "OpenROAD.ClampedM4DRT"
-    name = "Strictly Clamped 4-Metal (Metal1-Metal4) Detailed Routing"
+    name = "Strictly Clamped 4-Metal (Metal1-Metal4) Detailed Routing (Pre-DRT FIRM Decap)"
     def get_script_path(self) -> str:
         return {str(drt_tcl)!r}
 
-steps = [ClampedM4DRT if s.id == "OpenROAD.DetailedRouting" else s for s in Classic.Steps]
+@Step.factory.register()
+class M1SafeFillInsertion(FillInsertion):
+    id = "OpenROAD.M1SafeFillInsertion"
+    name = "M1-Safe Two-Pass Decap & Fill Insertion (R88-C1)"
+    def get_script_path(self) -> str:
+        return {str(m1_safe_fill_py)!r}
+    def get_command(self):
+        metrics_path = os.path.join(self.step_dir, "or_metrics_out.json")
+        return [
+            self.get_openroad_path(),
+            "-exit",
+            "-no_splash",
+            "-metrics",
+            metrics_path,
+            "-python",
+            self.get_script_path(),
+        ]
+
+steps = []
+for s in Classic.Steps:
+    if s.id == "OpenROAD.DetailedRouting":
+        steps.append(ClampedM4DRT)
+    elif s.id == "OpenROAD.FillInsertion":
+        steps.append(M1SafeFillInsertion)
+    else:
+        steps.append(s)
 Cmos5lSignoffFlow = type("Cmos5lSignoffFlow", (Classic,), {{"Steps": steps}})
 cfg = json.loads({json.dumps(cfg)!r})
 init_dict = {{
@@ -1252,6 +1284,25 @@ Path({str(wd / 'll_status.json')!r}).write_text(json.dumps({{"status": status, "
         and gls_tot.get("vvp_stops") == 0
         and gls_tot.get("fatal_hits") == 0
     )
+    # Review #88 [R88-C1] + Review #90 [R90-M2]:
+    # Hard-gate BOTH decap_m1_comb_overlap == 0 AND left_decap_ok (decap_nom_pf_left >= 12.0 pF).
+    m1_fill_audit = None
+    m1_audit_cands = sorted(run_dir.glob("*-openroad-*fillinsertion/m1_safe_fill_audit.json"))
+    if m1_audit_cands:
+        m1_fill_audit = json.loads(m1_audit_cands[-1].read_text())
+    decap_m1_comb_overlap = (
+        m1_fill_audit.get("decap_m1_comb_overlap")
+        if isinstance(m1_fill_audit, dict)
+        else metrics.get("design__decap_m1_comb_overlap__count")
+    )
+    m1_fill_ok = (decap_m1_comb_overlap == 0)
+    left_decap_nom_pf = (
+        m1_fill_audit.get("decap_nom_pf_left")
+        if isinstance(m1_fill_audit, dict)
+        else metrics.get("design__decap__left_nom_pf")
+    )
+    left_decap_ok = isinstance(left_decap_nom_pf, (int, float)) and left_decap_nom_pf >= 12.0
+
     all_gates_pass = (
         st.get("status") == "OK"
         and metrics.get("route__drc_errors") == 0
@@ -1268,8 +1319,10 @@ Path({str(wd / 'll_status.json')!r}).write_text(json.dumps({{"status": status, "
         and m5_def == 0
         and psm_ok
         and post_ant_fo_ok
+        and m1_fill_ok
         and ir_ok
         and decap_ok
+        and left_decap_ok
         and pre_ok
         and sta_ok
         and gls_ok
@@ -1308,6 +1361,11 @@ Path({str(wd / 'll_status.json')!r}).write_text(json.dumps({{"status": status, "
         "m5_def_refs": m5_def,
         "psm_hard_gate_pass": psm_ok,
         "post_antenna_odb_fo_gt8_pass": post_ant_fo_ok,
+        "decap_m1_comb_overlap": decap_m1_comb_overlap,
+        "decap_m1_comb_overlap_0_pass": m1_fill_ok,
+        "left_decap_nom_pf": left_decap_nom_pf,
+        "left_decap_ge12pf_pass": left_decap_ok,
+        "m1_safe_fill_audit": m1_fill_audit,
         "ir_all_regimes_lt1pct_pass": ir_ok,
         "est_on_die_decap_pf": decap_pf,
         "psp103_slow_decap_pf": psp103_slow_decap_pf,
@@ -1324,7 +1382,8 @@ Path({str(wd / 'll_status.json')!r}).write_text(json.dumps({{"status": status, "
     print(
         f"=== SIGNOFF DONE [{args.name}] status={summary['status']} ALL_GATES={all_gates_pass} ({dt}s) | "
         f"DRT={summary['drt_drc']} DRT0418={drt_0418} Ant={summary['antenna_nets']} XOR={summary['klayout_xor']} "
-        f"KL_DRC={kl_total} LVS={summary['lvs_errors']} TM1={tm1_def} PSM_OK={psm_ok} PRE_OK={pre_ok} ===",
+        f"KL_DRC={kl_total} LVS={summary['lvs_errors']} TM1={tm1_def} M1_OVL={decap_m1_comb_overlap} "
+        f"LEFT_DECAP={left_decap_nom_pf}pF PSM_OK={psm_ok} PRE_OK={pre_ok} ===",
         flush=True,
     )
     return summary
@@ -1355,6 +1414,7 @@ def main():
     ap.add_argument("--gdstk-python", default=DEFAULT_GDSTK_PY, help="Optional Python binary with gdstk for upstream pin_check")
     ap.add_argument("--sdc", default=str(DEFAULT_SDC))
     ap.add_argument("--drt-tcl", default=str(DEFAULT_DRT_TCL))
+    ap.add_argument("--m1-safe-fill-py", default=str(DEFAULT_M1_SAFE_FILL_PY))
     ap.add_argument("--gls-driver", default=str(DEFAULT_GLS_DRIVER))
     ap.add_argument("--gls-tb-dir", default="", help="Optional testbench directory passed to unified_gls_driver.py")
     ap.add_argument("--gls-hex-dir", default="", help="Optional hex directory passed to unified_gls_driver.py")

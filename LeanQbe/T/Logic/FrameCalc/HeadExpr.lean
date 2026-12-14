@@ -330,15 +330,18 @@ def assignHead2 (g : MVarId) (lem : Name) (prefixArgs : Array Lean.Expr) :
   g.assign (Lean.mkAppN (Lean.mkConst lem) ((prefixArgs.push hSide).push hk))
   return (hSide.mvarId!, hk.mvarId!)
 
-def proveClosedDecide? (p : Lean.Expr) : TacticM (Option Lean.Expr) := do
-  let s ← saveState
+def proveClosedDecide? (p : Lean.Expr) : MetaM (Option Lean.Expr) := do
   try
-    let m ← mkFreshExprSyntheticOpaqueMVar p
-    setGoals [m.mvarId!]
-    evalTactic (← `(tactic| first | rfl | decide))
-    if (← getUnsolvedGoals).isEmpty then return some (← instantiateMVars m)
-    s.restore; return none
-  catch _ => s.restore; return none
+    let p ← instantiateMVars p
+    if p.hasMVar then return none
+    if let some (_, a, b) := p.eq? then
+      if ← isDefEq a b then return some (← mkEqRefl a)
+    let p ← if p.hasFVar then zetaReduce p else pure p
+    if p.hasFVar then return none
+    let pf ← mkDecideProof p
+    if ← isTypeCorrect pf then return some pf
+    return none
+  catch _ => return none
 
 /-- Unwrap outer `MData` from `g`'s target with zero `isDefEq` overhead. -/
 def unwrapOuterMData (g : MVarId) : TacticM (MVarId × Lean.Expr) := do

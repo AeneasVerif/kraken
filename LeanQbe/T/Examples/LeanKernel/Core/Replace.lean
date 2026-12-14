@@ -252,10 +252,7 @@ u64 lk_rep_cache_insert(LkRuntime *rt, LkReplaceCache *c, u64 key, u32 off, u64 
       return 1ULL;
     }
     if (k == key && es[idx].offset == off) {
-      lk_inc(val);
-      u64 old_v = es[idx].val;
-      es[idx].val = val;
-      (void)lk_dec(rt, old_v);
+      /* Upstream `replace_fn.h:85-86`: inserting an existing `(key, off)` keeps the old value. */
       return 1ULL;
     }
     idx = (idx + 1ULL) & mask;

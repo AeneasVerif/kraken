@@ -43,6 +43,21 @@ LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit LeanQbe.T.Examples.BRep.Proofs.b
 LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath LeanQbe.T.Examples.BRep.Proofs.minkowski_offset_cert_sound
 LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath LeanQbe.T.Examples.BRep.Proofs.minkBounds_shell_cavity_clearance
 LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiCertMod_ok
+LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath LeanQbe.T.Examples.BRep.Proofs.arc2d_exact_circle_sound
+LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath LeanQbe.T.Examples.BRep.Proofs.householder_restored_preserves_det
+LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath LeanQbe.T.Examples.BRep.Proofs.mirror_det_flip_sound
+LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath LeanQbe.T.Examples.BRep.Proofs.edge_lineage_tnp_immune
+LeanQbe.T.Examples.BRep.Proofs.ProfilesCertWp LeanQbe.T.Examples.BRep.Proofs.brepProfilesCertMod_ok
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayleyArcPt_on_circle
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayleyArc_anchored_start_on_circle
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.mkCayleyArc2DCert_ok
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayley_arc_cert_exact_sound
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayleyArcPt_snap_component_bound
+LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayley_sweep_ccw_pos
+LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_bicubic_bernstein_convex_hull
+LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_c1_join_sound
+LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.lathe_pinch_guard_sound
+LeanQbe.T.Examples.BRep.Proofs.BezierCertWp LeanQbe.T.Examples.BRep.Proofs.brepBezierCertUnit
 
 # B-Rep Query PHOAS v0.2 wp/Wp, DecomposeSound, & BarrierTheory
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query.Proofs.wp_iff_Wp
@@ -56,6 +71,12 @@ LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamplesV02 LeanQbe.T.Examples.BRep.Qu
 LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DProofs LeanQbe.T.Examples.BRep.Query.Proofs.validMap2DCert_sound
 LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.validMap2DCertMod_ok
 LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge LeanQbe.T.Examples.BRep.Query.Proofs.vm2d_cover_all_offgrid_validAt2D
+
+# Proof-Carrying RUR Root & D5 Number-Field Verifier (339-fn QbeUnit bridged to Flint.Proofs.RurCert)
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckSegCert
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckUnit
+LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit LeanQbe.T.Examples.BRep.Query.Proofs.brepRurCheckUnit_root_sound_rurCert
 
 # Closed dual-arch Amd64 + Arm64 byteSem realizations & lifted end-to-end soundness theorems
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal
@@ -74,3 +95,7 @@ LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Amd64
 LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert.validMap2DCertImg_ok
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert.brepMinkowskiCertReal
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert.brepProfilesCertReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert.brepProfilesCertReal
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert.brepBezierCertReal

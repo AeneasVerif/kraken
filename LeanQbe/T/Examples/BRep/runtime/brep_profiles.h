@@ -69,14 +69,43 @@ void brep_prof_seg_set_arc_rat(BrepProfSeg2D *seg,
                                bool ccw, u64 face_entity);
 
 /* Snap floating-point arc endpoints & center to exact rationals while enforcing
- * exact algebraic equidistance |P0 - C|^2 === |P1 - C|^2 (projecting C onto the
- * exact rational perpendicular bisector of P0-P1 without moving P0 or P1!). */
+ * exact algebraic equidistance |P0 - C|^2 === |P1 - C|^2 and pure-Q rational radius
+ * (sf_d == 1, deg == 1) via Cayley / stereographic rational parameterization
+ * P(t) = (cu + R*(1-t^2)/(1+t^2), cv + R*(2t)/(1+t^2)).
+ * Fast path preserves exact endpoints untouched when they already yield sf_d == 1
+ * (e.g. 90-deg cardinal or 3-4-5 Pythagorean arcs). */
 bool brep_prof_snap_arc_f64(BrepProfSeg2D *seg,
                             double u0, double v0,
                             double u1, double v1,
                             double cu, double cv,
                             bool ccw, u64 face_entity,
                             i64 max_den, double tol);
+
+/* Unconditional Cayley / rational stereographic arc snap: snaps (cu, cv, R) in Q^3
+ * and half-angle tangents t_i in Q (|t_i| <= 1, pole-free via half-plane sign) so
+ * P(t_i) in Q^2 satisfies |P(t_i) - C|^2 === R^2 identically with sf_d == 1 in pure Q. */
+bool brep_prof_snap_arc_cayley_f64(BrepProfSeg2D *seg,
+                                   double u0, double v0,
+                                   double u1, double v1,
+                                   double cu, double cv,
+                                   bool ccw, u64 face_entity,
+                                   i64 max_den, double tol);
+
+/* Anchor-preserving Cayley arc snap for arc-to-arc sewing: keeps exact start point
+ * (u0_exact, v0_exact) in Q^2 untouched, snaps radius R in Q and Cayley unit vectors
+ * e0, e1 in Q^2 so C = P0 + R*e0 and P1 = C + R*e1 satisfy |P0-C|^2 === |P1-C|^2 === R^2
+ * identically with sf_d == 1 in pure Q! */
+bool brep_prof_snap_arc_anchored_start_f64(BrepProfSeg2D *seg,
+                                           const BrepBigRat *u0_exact,
+                                           const BrepBigRat *v0_exact,
+                                           double u1, double v1,
+                                           double cu, double cv,
+                                           bool ccw, u64 face_entity,
+                                           i64 max_den, double tol);
+
+/* Sew adjacent LINE segment endpoints in a closed 2D segment loop so every line
+ * incident to a Cayley-snapped arc shares bit-identical rational vertices with the arc! */
+bool brep_prof_sew_loop_segments(BrepProfSeg2D *segs, u32 n_segs);
 
 void brep_prof_loop_init(BrepProfLoop2D *loop, BrepProfLoopKind kind, bool is_hole);
 void brep_prof_loop_clear(BrepProfLoop2D *loop);
@@ -118,6 +147,9 @@ void brep_revolve_angle_init(BrepRevolveAngle *ang);
 void brep_revolve_angle_clear(BrepRevolveAngle *ang);
 bool brep_revolve_angle_from_deg(BrepRevolveAngle *ang, double deg,
                                  i64 max_den, double tol);
+/* Pure-Q Cayley rational revolve angle (stays in deg=1 even for 30/45/60/120 deg bends!). */
+bool brep_revolve_angle_cayley_from_deg(BrepRevolveAngle *ang, double deg,
+                                        i64 max_den, double tol);
 
 /* Exact revolution (full 360-deg lathe or partial angle with exact planar start/end
  * caps) of arbitrary closed 2D profile(s) in the (r >= 0, z) half-plane around
@@ -179,6 +211,65 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
                               const BrepVec3Nf *plane_n,
                               bool include_original,
                               u64 flags);
+
+/* ============================================================================
+ * 3b. Native Arbitrary-n Exact `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg <= 16)
+ * ============================================================================ */
+
+/* Initialize canonical real field Q(theta) containing exact cos(2*pi/q) & sin(2*pi/q)
+ * for any q >= 1 with phi(lcm(4, q))/2 <= BREP_NF_MAX_DEG (16):
+ *   q in {1, 2, 4}   -> BREP_NF_Q           (deg 1)
+ *   q = 8            -> BREP_NF_SQRT2       (deg 2)
+ *   q in {3, 6, 12}  -> BREP_NF_SQRT3       (deg 2)
+ *   q = 24           -> BREP_NF_SQRT2_SQRT3 (deg 4)
+ *   General q (5, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 28,
+ *              30, 32, 34, 36, 40, 42, 44, 48, 52, 56, 60, 64, 68, 72, 80, 84,
+ *              96, 120)
+ *                    -> BREP_NF_PRIMITIVE  (exact irreducible minpoly of tan(pi/q))
+ * Returns BREP_ERR_UNSUPPORTED if required algebraic degree exceeds 16. */
+u64 brep_init_cyclotomic_field(BrepNumField *nf_out, u32 q,
+                               BrepNfElem *cos_step_out, BrepNfElem *sin_step_out);
+
+/* Exact binary trig powering: (cos_k + i*sin_k) = (cos_1 + i*sin_1)^k in nf. */
+void brep_cyclotomic_trig_pow(const BrepNumField *nf,
+                              const BrepNfElem *cos_1, const BrepNfElem *sin_1,
+                              i32 k,
+                              BrepNfElem *cos_k_out, BrepNfElem *sin_k_out);
+
+/* Exact polar array of `count` rotated copies around arbitrary rational axis
+ * (axis_origin, axis_dir), with instance j (0 <= j < count) rotated by exact angle
+ * 2*pi * (offset_num + j * step_num) / angle_den. */
+u64 brep_make_polar_array_rat(BrepCtx *ctx,
+                              BrepShell *out,
+                              const BrepShell *src,
+                              const BrepBigRat axis_origin[3],
+                              const BrepBigRat axis_dir[3],
+                              u32 count,
+                              i32 offset_num,
+                              i32 step_num,
+                              u32 angle_den,
+                              u64 flags);
+
+/* Convenience full-circle n-fold polar array (count = n, offset = 0, step = 2*pi/n). */
+u64 brep_make_polar_array_n_rat(BrepCtx *ctx,
+                                BrepShell *out,
+                                const BrepShell *src,
+                                const BrepBigRat axis_origin[3],
+                                const BrepBigRat axis_dir[3],
+                                u32 n,
+                                u64 flags);
+
+/* Exact polar array around a unit axis (axis_origin, axis_unit) already in src->nf. */
+u64 brep_make_polar_array_nf(BrepCtx *ctx,
+                             BrepShell *out,
+                             const BrepShell *src,
+                             const BrepVec3Nf *axis_origin,
+                             const BrepVec3Nf *axis_unit,
+                             u32 count,
+                             i32 offset_num,
+                             i32 step_num,
+                             u32 angle_den,
+                             u64 flags);
 
 /* ============================================================================
  * 4. ISO 10303-214 AP214 STEP Root Export Helper

@@ -4,13 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_ensure_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_tier_limits_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_and_set_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -525,3 +519,11 @@ public theorem drInitCall_of_spec {Γ : Env}
   exact hQ h ext' m' rfl hgeom' hi' hpres hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Tiers
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Tiers
+
+public theorem has_kissat_tiers_init {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_tiers_init" tiersInitSpec :=
+  Env.Sat.has h (List.mem_of_getElem? (i := 0) rfl) (fun _ _ _ _ _ h => h)
+
+end LeanQbe.T.Examples.Kissat.Spec.Tiers

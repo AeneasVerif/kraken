@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas

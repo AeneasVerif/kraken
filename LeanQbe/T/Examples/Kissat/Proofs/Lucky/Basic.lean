@@ -4,19 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_order
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_polar
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky_scan
-public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Lucky
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 
 /-!
 # Shared Pure Helpers, Invariants & Callee Contracts for `Proofs.Lucky` (`Proofs.Lucky.Basic`)
@@ -36,6 +31,126 @@ Provides:
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Lucky
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Spec.Reduce
+
+public theorem LuckyPolarOk.toArenaOk {h : FullHdr} {vals : List (BitVec 8)}
+    {fl ar wvec wstk : List (BitVec 32)}
+    (hok : LuckyPolarOk h vals fl ar wvec wstk) : ArenaOk h ar :=
+  { len_le := hok.arena_len_le
+    cap := hok.ar_len
+    cap_lt := by have := hok.arena_cap_lt; unfold dimacsBound at this; omega }
+
+public theorem luckyArrays_nodup : luckyArrays.Nodup := by decide
+
+public theorem LuckyLengthsOk.toLuckyOrderOk {h : FullHdr} {vs : ArrVals}
+    (hl : LuckyLengthsOk h vs) :
+    LuckyOrderOk h vs.tarjan_reach vs.tarjan_mark vs.extend_stk := by
+  have hmv := hl.max_vars_lt
+  have hec := hl.extend_cap_lt
+  unfold dimacsBound at hmv hec
+  have hord := hl.tarjan_reach_len
+  have htmk := hl.tarjan_mark_len
+  have hext := hl.extend_stk_len
+  exact
+    { max_vars_lt := hl.max_vars_lt
+      extend_cap_lt := hl.extend_cap_lt
+      cur_vars_le := hl.cur_vars_le
+      ord_len := by omega
+      ord_lt := by omega
+      tmk_len := by omega
+      tmk_lt := by omega
+      ext_len := by omega
+      ext_lt := by omega }
+
+public theorem LuckyLengthsOk.toLuckyPolarOk {h : FullHdr} {vs : ArrVals}
+    (hl : LuckyLengthsOk h vs) :
+    LuckyPolarOk h vs.values vs.flags vs.arena vs.watch_vec vs.watch_stk :=
+  { max_vars_lt := hl.max_vars_lt
+    arena_cap_lt := hl.arena_cap_lt
+    wcap_lt := hl.wcap_lt
+    cur_vars_le := hl.cur_vars_le
+    arena_len_le := hl.arena_len_le
+    wlen_le := hl.wlen_le
+    vals_len := hl.values_len
+    fl_len := hl.flags_len
+    ar_len := hl.arena_len_arr
+    wvec_len := hl.watch_vec_len
+    wstk_len := hl.watch_stk_len }
+
+public theorem LuckyLengthsOk.set_probing {h : FullHdr} {vs : ArrVals}
+    (hl : LuckyLengthsOk h vs) (v : BitVec 64) :
+    LuckyLengthsOk (h.set_probing v) vs :=
+  ⟨⟨⟨⟨hl.max_vars_lt, hl.arena_cap_lt, hl.wcap_lt, hl.delayed_cap_lt, hl.scratch_cap_lt,
+      hl.cur_vars_le, hl.arena_len_le, hl.wlen_le, hl.trail_end_le, hl.propagated_le,
+      hl.values_len, hl.flags_len, hl.level_len, hl.reason_len, hl.trail_len, hl.trail_pos_len,
+      hl.frame_trail_len, hl.watch_vec_len, hl.arena_len_arr, hl.watch_stk_len, hl.phases_len,
+      hl.phases_target_len, hl.phases_best_len, hl.heap_len_arr, hl.pos_len, hl.q_prev_len,
+      hl.q_next_len, hl.q_stamp_len, hl.wsort_len, hl.score_len, hl.glue_used_len,
+      hl.last_learned_len, hl.delayed_len_arr, hl.scratch_buf_len⟩,
+     hl.red_cap_lt, hl.extend_cap_lt, hl.extend_len_le, hl.mv_le_max, hl.bva_cap_eq,
+     hl.frame_dec_len, hl.walk_best_len, hl.work_stk1_len, hl.work_stk2_len, hl.red_refs_len,
+     hl.extend_stk_len⟩,
+    hl.tmp_len_le, hl.lit_mark_len, hl.tmp_lits_len⟩,
+   hl.min_clr_len_le, hl.mark_len, hl.min_clr_len_arr, hl.repr_len, hl.shrink_stk_len,
+   hl.tarjan_mark_len, hl.tarjan_reach_len⟩
+
+public theorem LuckySparseInvW.toInv {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hinv : LuckySparseInvW F0 F_cur hp h ext vs) :
+    LuckySparseInv F0 hp h ext vs :=
+  ⟨F_cur, hinv⟩
+
+public theorem LuckySparseInvW.toReduceInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hinv : LuckySparseInvW F0 F_cur hp h ext vs) :
+    ReduceInvW F0 F_cur hp h ext vs :=
+  ⟨hinv.m6, hinv.lengths.toLearnClauseLengthsOk.toReduceLengthsOk, hinv.core, hinv.frame_dec_ok,
+   hinv.first_red_ok⟩
+
+public theorem LuckySparseInvW.set_probing {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hinv : LuckySparseInvW F0 F_cur hp h ext vs) (v : BitVec 64) :
+    LuckySparseInvW F0 F_cur hp (h.set_probing v) ext vs := by
+  have hslice : ∀ {lit p rem},
+      SparseWatchSliceOk F_cur h vs.arena vs.watch_stk lit p rem →
+      SparseWatchSliceOk F_cur (h.set_probing v) vs.arena vs.watch_stk lit p rem := by
+    intro lit p rem hs
+    induction hs with
+    | empty => exact .empty
+    | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 h4 h5 ih
+    | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 h5 ih
+  have hc := hinv.core
+  exact ⟨hinv.m6, hinv.lengths.set_probing v,
+    ⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero,
+     ⟨hc.arena.len_ok, hc.arena.refs_wf, hc.arena.shrk_term, hc.arena.lits_lt, hc.arena.entails⟩,
+     hc.arena_nodup,
+     ⟨hc.watches.bounds, hc.watches.pos_off, hc.watches.disjoint, hc.watches.no_sentinel,
+      fun l hl => hslice (hc.watches.slices l hl), hc.watches.srch_ok,
+      hc.watches.large_pairs_ok⟩,
+     hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
+     hc.vals_neg_iff, hc.trail_vals_true, hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest,
+     hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
+     hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
+     hc.reason_lit_mem⟩,
+    hinv.first_red_ok, hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
+
+public theorem LuckySparseInv.set_probing {F0 : CNF Nat} {hp : BitVec 64}
+    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hinv : LuckySparseInv F0 hp h ext vs) (v : BitVec 64) :
+    LuckySparseInv F0 hp (h.set_probing v) ext vs :=
+  let ⟨F_cur, hw⟩ := hinv
+  ⟨F_cur, hw.set_probing v⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Lucky
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lucky
 

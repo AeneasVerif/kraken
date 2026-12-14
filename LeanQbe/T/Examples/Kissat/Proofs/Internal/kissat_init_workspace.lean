@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_state
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_init
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
@@ -264,28 +263,21 @@ public theorem kissat_init_workspace_wp_gen (Γ : Env)
               (@Expr.ret Val Cont [i64] ((Arg.imm 0 : Arg Val i64), PUnit.unit))) .auto) m) :
     Func.wp Γ kissat_init_workspace_body (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X := by
   unfold Func.wp kissat_init_workspace_body
-  c0_hstraight
-  rw [show (avail.ult (3456 : BitVec 64)) = decide (avail.toNat < 3456) by grind [BitVec.ult]]
-  refine wp_jnz_of (fun hlt => ?_) (fun hnot_lt => ?_)
-  · exact hTooSmall (of_decide_eq_true hlt)
-  · have hav3456 : 3456 ≤ avail.toNat := Nat.le_of_not_lt (of_decide_eq_false hnot_lt)
-    c0_hstraight
-    rw [show (((18446744073709551615 : BitVec 64) - avail).ult work_base) = false by
-      grind [BitVec.ult]]
-    refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
-    c0_hstraight
-    let hp := work_base + 2304
-    have hhp_to : hp.toNat = work_base.toNat + 2304 := by grind
-    have hrem_to : (avail - 2304).toNat = avail.toNat - 2304 := by grind
-    have hreg : region work_base avail.toNat =
-        (region work_base 2304 ⋆ region hp (avail - 2304).toNat) := by
-      rw [show avail.toNat = 2304 + (avail - 2304).toNat by grind]
-      dsimp only [hp]
-      exact region_split (by grind)
-    have hsp : (bytes cnf_ptr cnfBytes ⋆ region hp (avail - 2304).toNat ⋆
-        (region work_base 2304 ⋆ R)) m := by
-      rw [hreg] at hm; fperm hm
-    exact hTail hav3456 hhp_to hrem_to hreg hsp
+  fguard_split hlt, hav3456 => exact hTooSmall hlt
+  fguard_split hov => grind
+  fsteps_straight
+  let hp := work_base + 2304
+  have hhp_to : hp.toNat = work_base.toNat + 2304 := by grind
+  have hrem_to : (avail - 2304).toNat = avail.toNat - 2304 := by grind
+  have hreg : region work_base avail.toNat =
+      (region work_base 2304 ⋆ region hp (avail - 2304).toNat) := by
+    rw [show avail.toNat = 2304 + (avail - 2304).toNat by grind]
+    dsimp only [hp]
+    exact region_split (by grind)
+  have hsp : (bytes cnf_ptr cnfBytes ⋆ region hp (avail - 2304).toNat ⋆
+      (region work_base 2304 ⋆ R)) m := by
+    rw [hreg] at hm; fperm hm
+  exact hTail hav3456 hhp_to hrem_to hreg hsp
 
 /-- WP soundness proof for `kissat_init_workspace`. -/
 public theorem kissat_init_workspace_wp (Γ : Env)
@@ -301,7 +293,7 @@ public theorem kissat_init_workspace_wp (Γ : Env)
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
-    refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
+    fguard; fsteps_straight
     have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
       rw [hreg]; fperm hm'
     exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
@@ -310,8 +302,8 @@ public theorem kissat_init_workspace_wp (Γ : Env)
       exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
-    refine wp_jnz_of (fun _ => init_ws_tiers_ok hTiers hav3456 dynArr hsOk hm' hOk)
-      (fun h => Bool.noConfusion h)
+    fguard
+    exact init_ws_tiers_ok hTiers hav3456 dynArr hsOk hm' hOk
 
 /-- Full-array WP soundness proof for `kissat_init_workspace` against
 `kissatInitWorkspaceFullSpec`. -/
@@ -328,7 +320,7 @@ public theorem kissat_init_workspace_full_wp (Γ : Env)
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
-    refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
+    fguard; fsteps_straight
     have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
       rw [hreg]; fperm hm'
     exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
@@ -337,7 +329,7 @@ public theorem kissat_init_workspace_full_wp (Γ : Env)
       exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
-    refine wp_jnz_of (fun _ => init_ws_tiers_full hTiers hav3456 dynArr hsOk hm' hOk)
-      (fun h => Bool.noConfusion h)
+    fguard
+    exact init_ws_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

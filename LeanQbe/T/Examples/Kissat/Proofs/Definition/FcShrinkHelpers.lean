@@ -5,11 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_pick_random
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_shrink_and_shuffle
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers

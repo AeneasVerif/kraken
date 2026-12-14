@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.cec_fill_gate_lits
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc

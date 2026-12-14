@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_apply_core
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit

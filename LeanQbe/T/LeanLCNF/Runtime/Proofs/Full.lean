@@ -85,40 +85,50 @@ public theorem rtC0CoreEnv_sat_containers : rtC0CoreEnv.Sat Runtime.Spec.Contain
 public theorem rtC0CoreEnv_sat_strings : rtC0CoreEnv.Sat Runtime.Spec.Strings.specs :=
   rtC0CoreEnv_sat.right
 
+private theorem has_at {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {f : Sym} {as bs : List Ty} {S : Spec as bs}
+    (he : ts[i]? = some ⟨f, as, bs, S, false⟩) :
+    Γ.Has f S :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? he) rfl
+
 public theorem rtC0CoreEnv_lcnf_alloc {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (h : lcnfAllocRemSpec xs m Q X) :
     rtC0CoreEnv "lcnf_alloc" [i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_alloc rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 0 rfl) xs m Q X h
 
 public theorem rtC0CoreEnv_lcnf_alloc_rem {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (h : lcnfAllocRemSpec xs m Q X) :
     rtC0CoreEnv "lcnf_alloc" [i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_alloc rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 0 rfl) xs m Q X h
 
 public theorem rtC0CoreEnv_lcnf_alloc_basic {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (h : lcnfAllocSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_alloc" [i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_alloc_basic rtC0CoreEnv_sat_rt xs m Q X h
+    rtC0CoreEnv "lcnf_alloc" [i64, i64] [i64] xs m Q X := by
+  rcases xs with ⟨rt, sz, ⟨⟩⟩
+  rcases h with ⟨st, R, h1, h2, h3, h4, hm, hk⟩
+  exact (has_at rtC0CoreEnv_sat_rt 0 rfl) (rt, sz, ()) m Q X
+    ⟨st, R, h1, h2, h3, h4, hm, fun p st' m' hp0 hp8 hpr hle _ hm' =>
+      hk p st' m' hp0 hp8 hpr hle hm'⟩
 
 public theorem rtC0CoreEnv_lcnf_free_obj {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post []} {X : XPost} (h : lcnfFreeObjSpec xs m Q X) :
     rtC0CoreEnv "lcnf_free_obj" [i64, i64] [] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_free_obj rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 1 rfl) xs m Q X h
 
 public theorem rtC0CoreEnv_lcnf_dec_ref_cold {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post []} {X : XPost} (h : lcnfDecRefColdSpec xs m Q X) :
     rtC0CoreEnv "lcnf_dec_ref_cold" [i64, i64] [] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_dec_ref_cold rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 2 rfl) xs m Q X h
 
 public theorem rtC0CoreEnv_lcnf_mark_persistent {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post []} {X : XPost} (h : lcnfMarkPersistentSpec xs m Q X) :
     rtC0CoreEnv "lcnf_mark_persistent" [i64, i64] [] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_mark_persistent rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 3 rfl) xs m Q X h
 
 public theorem rtC0CoreEnv_lcnf_clo_under {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (h : lcnfCloUnderSpec xs m Q X) :
     rtC0CoreEnv "lcnf_clo_under" [i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.Rt.has_lcnf_clo_under rtC0CoreEnv_sat_rt xs m Q X h
+  (has_at rtC0CoreEnv_sat_rt 4 rfl) xs m Q X h
 
 /-! ## 2. Unified `Mem 64` Runtime State Invariant (`LcnfC0FullInv`) -/
 
@@ -144,8 +154,8 @@ private theorem sat_bn_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs) :
   intro e he xs m Q X hs
   simp only [Runtime.Spec.BigNum.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · exact Runtime.Spec.Rt.has_lcnf_alloc hRt xs m Q X hs
-  · exact Runtime.Spec.Rt.has_lcnf_dec_ref_cold hRt xs m Q X hs
+  · exact (has_at hRt 0 rfl) xs m Q X hs
+  · exact (has_at hRt 2 rfl) xs m Q X hs
 
 private theorem sat_c_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs) :
     Γ.Sat Runtime.Spec.Containers.externSpecs := by
@@ -154,10 +164,10 @@ private theorem sat_c_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs) :
   simp only [Runtime.Spec.Containers.externSpecs, List.mem_cons, List.not_mem_nil,
     or_false] at he
   rcases he with rfl | rfl | rfl | rfl
-  · exact Runtime.Spec.Rt.mem_lcnf_alloc
-  · exact Runtime.Spec.Rt.mem_lcnf_free_obj
-  · exact Runtime.Spec.Rt.mem_lcnf_dec_ref_cold
-  · exact Runtime.Spec.Rt.mem_lcnf_mark_persistent
+  · exact List.mem_of_getElem? (i := 0) rfl
+  · exact List.mem_of_getElem? (i := 1) rfl
+  · exact List.mem_of_getElem? (i := 2) rfl
+  · exact List.mem_of_getElem? (i := 3) rfl
 
 private theorem sat_s_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs)
     (hC : Γ.Sat Runtime.Spec.Containers.specs) :
@@ -165,16 +175,16 @@ private theorem sat_s_externs {Γ : Env} (hRt : Γ.Sat Runtime.Spec.Rt.specs)
   intro e he
   simp only [Runtime.Spec.Strings.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact hRt _ Runtime.Spec.Rt.mem_lcnf_alloc
-  · exact hRt _ Runtime.Spec.Rt.mem_lcnf_free_obj
-  · exact hRt _ Runtime.Spec.Rt.mem_lcnf_dec_ref_cold
-  · exact hRt _ Runtime.Spec.Rt.mem_lcnf_mark_persistent
-  · exact hC _ Runtime.Spec.Containers.mem_r2_inc_obj
-  · exact hC _ Runtime.Spec.Containers.mem_r2_dec_obj
-  · exact hC _ Runtime.Spec.Containers.mem_r2_mem_copy_bytes
-  · exact hC _ Runtime.Spec.Containers.mem_r2_cmp_byte_slices
-  · exact hC _ Runtime.Spec.Containers.mem_r2_alloc_sarray
-  · exact hC _ Runtime.Spec.Containers.mem_r2_alloc_array
+  · exact hRt _ (List.mem_of_getElem? (i := 0) rfl)
+  · exact hRt _ (List.mem_of_getElem? (i := 1) rfl)
+  · exact hRt _ (List.mem_of_getElem? (i := 2) rfl)
+  · exact hRt _ (List.mem_of_getElem? (i := 3) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 0) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 1) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 2) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 3) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 5) rfl)
+  · exact hC _ (List.mem_of_getElem? (i := 14) rfl)
 
 /-- `Γ`-parametric segment certificate composition across all `80` core runtime functions. -/
 public theorem rtC0Core_cert :
@@ -322,9 +332,9 @@ public theorem nv_full_str_alloc_then_array_replicate :
     have h : rtC0CoreMod.fns = rtR0Mod.fns ++ rtR1Mod.fns ++ rtR2Mod.fns ++ rtR2bMod.fns := rfl
     rw [h, h2b]; simp
   have hStr := @fn_sound_core lcnf_str_alloc hsMem lcnfStrAllocSpec
-    (has_lcnf_str_alloc rtC0CoreEnv_sat_strings)
+    (has_at rtC0CoreEnv_sat_strings 6 rfl)
   have hArr := @fn_sound_core lcnf_array_replicate haMem lcnfArrayReplicateSpec
-    (has_lcnf_array_replicate rtC0CoreEnv_sat_strings)
+    (has_at rtC0CoreEnv_sat_strings 17 rfl)
   apply hStr
   dsimp only [lcnfStrAllocSpec]
   rw [ite_eq_right (by decide)]
@@ -430,7 +440,7 @@ public theorem nv_full_dec_ref_cold :
     have h : rtC0CoreMod.fns = rtR0Mod.fns ++ rtR1Mod.fns ++ rtR2Mod.fns ++ rtR2bMod.fns := rfl
     rw [h]; simp [rtR0Mod, rtR0_fns]
   apply @fn_sound_core lcnf_dec_ref_cold hmemFn lcnfDecRefColdSpec
-    (Runtime.Spec.Rt.has_lcnf_dec_ref_cold rtC0CoreEnv_sat_rt)
+    (has_at rtC0CoreEnv_sat_rt 2 rfl)
   refine ⟨by decide, nvRtState, nvDagObjs, emp, by decide,
     by rw [sep_emp]; exact nvDagMem_ok, ⟨nvObjA, by simp [nvDagObjs], rfl, rfl⟩,
     nvDagObjs_wf, nvDagObjs_closed, nvDagObjs_rcSound, fun st' objs' m' hmeta hrem hrel hm' => ?_⟩
@@ -454,7 +464,7 @@ public theorem nv_lcnf_clo_under :
     (by
       have h : rtC0CoreMod.fns = rtR0Mod.fns ++ rtR1Mod.fns ++ rtR2Mod.fns ++ rtR2bMod.fns := rfl
       rw [h]; simp [rtR0Mod, rtR0_fns])
-    lcnfCloUnderSpec (Runtime.Spec.Rt.has_lcnf_clo_under rtC0CoreEnv_sat_rt)
+    lcnfCloUnderSpec (has_at rtC0CoreEnv_sat_rt 4 rfl)
 
 /-- Concrete address immediately after `nvBnObjs` for a 24-byte single-limb MPZ witness. -/
 @[expose] public def nvMpz24Addr : BitVec 64 := nvBnHeapBase + 128#64

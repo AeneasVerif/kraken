@@ -1,15 +1,15 @@
 // =============================================================================
 // Track 9 Demo 1: PS/2 Mouse Host + PS/2 Keyboard Device (bootPort = 2'b01 Split Quad!)
-// Target: Locked 1,259-FF TV0Bio-Harvard @ 48.0 MHz (EXACT 20.833 ns/cyc)
+// Target: Locked 1,264-FF TV0Bio-Harvard (Pass-5D) @ 48.0 MHz (EXACT 20.833 ns/cyc)
 //
-// First showcase of bootPort = 2'b01 (Split Quad Flash):
+// First showcase of bootPort = 2'b01 (Split Quad Flash) with ZERO ui_in jumpers:
 //   - ui_in[7:6] = 2'b01 (crt0.S auto-switches Flash to Quad 0xEB!)
 //   - uo_out[0] = Flash CS0#, uo_out[1] = Flash SCK, uio[3:0] = Flash SD[3:0]
 //   - uo_out[4] = HW UART TX (uoFunc = 1, 8N1, baudDiv = 8)
 //   - uio[7:4]  = FREE bidirectional BIO-Light pins (effUioBioEn = uioBioEn & 0xF0)
-//   - uio[4]    = PS2_CLK  (strict open-drain wired-AND: bioOut = 0, drive via bioDir!)
+//   - uio[4]    = PS2_CLK  (strict open-drain wired-AND: bioOut = 0, drive via bioDir!;
+//                 Pass-5D QWAIT_UIO_HIGH 0xF + edgeSrcUio=1 QWAIT_UI_EDGE directly on uio[4]!)
 //   - uio[5]    = PS2_DATA (strict open-drain wired-AND: bioOut = 0, drive via bioDir!)
-//   - ui_in[1]  = PS2_CLK tap for hardware QWAIT_UI_EDGE (0x3) / QWAIT_UI_RISE (0xB)
 //
 // I-Cache Architecture (512 B = 4 x 128 B direct-mapped I-Cache, QSPI_PREF_DIS=1):
 //   - Self-warming 2-pass (live=0 dry-run -> live=1 active) inside each wire primitive
@@ -33,7 +33,6 @@
 
 #define PS2_CLK_BIT    (1u << 4) // uio[4]
 #define PS2_DATA_BIT   (1u << 5) // uio[5]
-#define PS2_CLK_UI     (1u << 1) // ui_in[1] = wired-AND PS2_CLK
 
 // Odd parity bit via Zbb CPOP: (popcount(b) + parity) is odd
 static inline uint32_t ps2_odd_parity(uint8_t b) {
@@ -110,8 +109,9 @@ static void ps2_dev_tx_byte(uint8_t b) {
 // =============================================================================
 __attribute__((section(".text.ps2a"), noinline))
 static void ps2_wait_clk(uint32_t want_hi) {
-  uint32_t mode = want_hi ? QWAIT_UI_RISE : QWAIT_UI_EDGE;
-  while (((bio_read_ui() >> 1) & 1u) != want_hi) {
+  // Pass-5D D0 + D1: QWAIT_UIO_HIGH (0xF, bioMask=PS2_CLK_BIT) & edgeSrcUio=1 QWAIT_UI_EDGE (0x3)!
+  uint32_t mode = want_hi ? QWAIT_UIO_HIGH : QWAIT_UI_EDGE;
+  while (((bio_read_in() >> 4) & 1u) != want_hi) {
     bio_qwait(mode);
   }
 }
@@ -188,15 +188,18 @@ int main(void) {
   // Keep Quad 0xEB + RX_LATE, disable sequential prefetcher so hot lines stay resident!
   QSPI_CACHE_CFG = (QSPI_CACHE_CFG & ~QSPI_BUSY_BIT) | QSPI_PREF_DIS;
 
-  // Enable HW UART TX (uoFunc=1), BIO-Light on uio[7:4] (0xF0), bioInSrc=1 (uio_in)
-  IO_CFG = io_cfg_make(1u, 0xF0u, 1u, 0u, 0u, 0u);
+  // Enable HW UART TX (uoFunc=1), BIO-Light on uio[7:4] (0xF0), bioInSrc=1,
+  // and Pass-5D edgeSrcUio=1 (ZERO ui_in jumpers on bootPort=01 Split Quad!)
+  IO_CFG = io_cfg_make_p5d(1u, 0xF0u, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
-  bio_write(0x00u);   // Open-drain invariant: bioOut ALWAYS 0!
-  bio_set_dir(0x00u); // Release PS2_CLK & PS2_DATA idle HIGH
+  bio_write(0x00u);          // Open-drain invariant: bioOut ALWAYS 0!
+  bio_set_dir(0x00u);        // Release PS2_CLK & PS2_DATA idle HIGH
+  bio_set_mask(PS2_CLK_BIT); // Mask Pass-5D QWAIT_UIO_HIGH (0xF) strictly to uio[4] (PS2_CLK)!
 
-  // Arm hardware QWAIT_UI_EDGE / QWAIT_UI_RISE on ui_in[1] = PS2_CLK
-  wfe_arm_pin_wait(PS2_CLK_UI);
-  delay_cycles(64u);
+  // Settle edgeSrcUio synchronizer and arm hardware QWAIT_UI_EDGE directly on uio[4] = PS2_CLK
+  delay_cycles(8u);
+  wfe_arm_pin_wait(PS2_CLK_BIT);
+  delay_cycles(56u);
 
   // ===========================================================================
   // PART A: PS/2 Host <-> External PS/2 Mouse Model

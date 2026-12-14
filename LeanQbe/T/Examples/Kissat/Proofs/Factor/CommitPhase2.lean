@@ -6,12 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitAllocHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc

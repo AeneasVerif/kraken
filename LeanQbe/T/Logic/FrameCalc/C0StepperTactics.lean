@@ -8,6 +8,7 @@ public meta import Lean.Meta.Sym.Simp
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 
 /-!
 # `framecalc` hybrid C0 stepper tactic engine (`C0StepperTactics`)
@@ -1393,15 +1394,13 @@ private def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none)
   if ty0.isAppOf ``LeanQbe.T.Func.wpRo && ty0.getAppNumArgs ≥ 5 then
     let parent := (← g.mvarId.getDecl).lctx
     if let some c := (ty0.getArg! 4).consumeMData.getAppFn.constName? then
-      let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
-        unfold LeanQbe.T.Func.wpRo $(mkIdent c):ident)))
-      return .stepped (← childGoals g parent gs)
+      let m1 ← Meta.unfoldTarget g.mvarId ``LeanQbe.T.Func.wpRo
+      return .stepped (← childGoals g parent [← Meta.unfoldTarget m1 c])
   if ty0.isAppOf ``LeanQbe.T.Func.wpRoInd && ty0.getAppNumArgs ≥ 6 then
     let parent := (← g.mvarId.getDecl).lctx
     if let some c := (ty0.getArg! 5).consumeMData.getAppFn.constName? then
-      let gs ← Tactic.run g.mvarId (evalTactic (← `(tactic|
-        unfold LeanQbe.T.Func.wpRoInd $(mkIdent c):ident)))
-      return .stepped (← childGoals g parent gs)
+      let m1 ← Meta.unfoldTarget g.mvarId ``LeanQbe.T.Func.wpRoInd
+      return .stepped (← childGoals g parent [← Meta.unfoldTarget m1 c])
   -- SLRO `wpRo` / `wpRoInd` stepping (active when `WpRoHeadRules` is imported)
   if (← getEnv).contains `FC.Head.head_wpRo_roAddr then
     let roMatch? ← g.mvarId.withContext do
@@ -1759,6 +1758,602 @@ public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit
   if let some (qFv, Q) := hoistedQ? then
     todo ← todo.mapM (unhoistWpPostAtExit · qFv Q)
   Elab.Tactic.Grind.setGoals (done ++ todo)
+
+/-! ## `fsteps_straight` (in `sym =>`) & Pure-`MetaM` Guard Tactics (`fguard*`) -/
+
+/-- Run `fsteps_straight` inside `sym =>`, updating the Grind goal without rebuilding the E-graph
+when the local context is unchanged. -/
+public def runGrindFstepsStraightImpl (strict : Bool := false) : GrindTacticM Unit := do
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let parent := (← g.mvarId.getDecl).lctx
+  let gs ← Tactic.run g.mvarId (FC.HeadCore.runFstepsStraight strict 10000)
+  let gs' ← gs.mapM fun m => do
+    let d ← m.getDecl
+    if d.lctx.size == parent.size &&
+        parent.foldl (fun ok x => ok && d.lctx.contains x.fvarId) true then
+      pure { g with mvarId := m }
+    else
+      childGoal g parent m
+  Elab.Tactic.Grind.replaceMainGoal gs'
+
+private def mkBoolNotEq (b : Expr) (isTrue : Bool) (pf : Expr) : MetaM (Expr × Expr) := do
+  if isTrue then
+    let ty ← mkEq b (mkConst ``Bool.false)
+    let p ← mkAppM ``Bool.not_eq_true' #[b]
+    return (ty, mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) ty p pf)
+  else
+    let ty ← mkEq b (mkConst ``Bool.true)
+    let p ← mkAppM ``Bool.not_eq_false' #[b]
+    return (ty, mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) ty p pf)
+
+/-- Evaluate a closed `BitVec.toNat` literal term to its `Nat` numeral expression if defeq. -/
+private def simplifyClosedBvToNatSide (e : Expr) : MetaM Expr := do
+  let e0 := e.consumeMData
+  if e0.isAppOfArity ``BitVec.toNat 2 then
+    if let some (_, val) := FC.Head.bvLitVal? (e0.getArg! 1) then
+      let lit := mkNatLit val
+      if ← withNewMCtxDepth (withDefault (isDefEq e0 lit)) then
+        return lit
+  return e
+
+/-- Rewrite closed `(lit : BitVec w).toNat` operands on a `Nat` `<` / `≤` relation via `Eq.refl`
+(zero proof nodes via `mkExpectedTypeHint`). -/
+private def cleanNatRelBvLits (ty pf : Expr) : MetaM (Expr × Expr) := do
+  let ty0 := ty.consumeMData
+  if (ty0.isAppOfArity ``LT.lt 4 || ty0.isAppOfArity ``LE.le 4) &&
+      (ty0.getArg! 0).consumeMData.isConstOf ``Nat then
+    let a := ty0.getArg! 2
+    let b := ty0.getArg! 3
+    let a' ← simplifyClosedBvToNatSide a
+    let b' ← simplifyClosedBvToNatSide b
+    if a' != a || b' != b then
+      let ty' := mkAppN ty0.getAppFn #[ty0.getArg! 0, ty0.getArg! 1, a', b']
+      if ← withNewMCtxDepth (withDefault (isDefEq ty' ty0)) then
+        return (ty', ← mkExpectedTypeHint pf ty')
+  return (ty, pf)
+
+/-- Normalize a raw `CmpOp.evalBits` / `liftCmp` / `Arg.val` boolean term into standard
+`BEq`/`bne`/`BitVec.ult`/`BitVec.ule`/`BitVec.slt`/`BitVec.sle` form. -/
+private def peelCmpEvalBits (e0 : Expr) : Expr :=
+  let e := (FC.Head.reduceSmall e0).consumeMData.headBeta.consumeMData
+  if e.isAppOfArity ``LeanQbe.T.liftCmp 5 then
+    let o := (e.getArg! 0).consumeMData
+    let t := (e.getArg! 1).consumeMData
+    let a := FC.Head.reduceSmall (e.getArg! 3)
+    let b := FC.Head.reduceSmall (e.getArg! 4)
+    if let some (wE, _) := FC.Head.tyBitsWidthExpr? t then
+      mkApp4 (mkConst ``LeanQbe.T.CmpOp.evalBits) o wE a b
+    else e
+  else e
+
+public def unwrapNe? (e : Expr) : Option (Expr × Expr × Expr) :=
+  let e := e.consumeMData
+  if e.isAppOfArity ``Ne 3 then
+    some (e.getArg! 0, e.getArg! 1, e.getArg! 2)
+  else if let some inner := e.not? then
+    inner.consumeMData.eq?
+  else none
+
+private def normalizeEqValType (ty pf : Expr) : MetaM (Expr × Expr) := do
+  let ty0 := ty.consumeMData
+  if let some (eqTy, a, b) := ty0.eq? then
+    if eqTy.isAppOfArity ``LeanQbe.T.Val 1 then
+      if let some (wE, _) := FC.Head.tyBitsWidthExpr? eqTy.appArg! then
+        let bvTy := mkApp (mkConst ``BitVec) wE
+        let ty' := mkApp3 (mkConst ``Eq [Level.one]) bvTy a b
+        if ← withNewMCtxDepth (withDefault (isDefEq ty' ty0)) then
+          return (ty', ← mkExpectedTypeHint pf ty')
+  if let some (eqTy, a, b) := unwrapNe? ty0 then
+    if eqTy.isAppOfArity ``LeanQbe.T.Val 1 then
+      if let some (wE, _) := FC.Head.tyBitsWidthExpr? eqTy.appArg! then
+        let bvTy := mkApp (mkConst ``BitVec) wE
+        let ty' := mkApp3 (mkConst ``Ne [Level.one]) bvTy a b
+        if ← withNewMCtxDepth (withDefault (isDefEq ty' ty0)) then
+          return (ty', ← mkExpectedTypeHint pf ty')
+  return (ty, pf)
+
+/-- Pure-`MetaM` `O(1)` normalizer for a branch condition `pf : ty` (`vc = true` or `vc = false`),
+turning `Arg.val`/`CmpOp.evalBits`/`BEq`/`bne`/`ult`/`ule`/`slt`/`sle`/`decide`/`!` into clean
+`=`/`≠`/`<`/`≤` propositions with closed `BitVec.toNat` literals evaluated. -/
+public partial def normGuardCondProof (ty0 pf0 : Expr) (fuel : Nat := 6) :
+    MetaM (Expr × Expr) := do
+  if fuel == 0 then return (ty0, pf0)
+  let ty := ty0.consumeMData.headBeta.consumeMData
+  let some (eqTy, lhs0, rhs0) := ty.eq? | return (ty0, pf0)
+  unless eqTy.consumeMData.isConstOf ``Bool do return (ty0, pf0)
+  let rhs := rhs0.consumeMData
+  let isTrue ← if rhs.isConstOf ``Bool.true then pure true
+    else if rhs.isConstOf ``Bool.false then pure false
+    else return (ty0, pf0)
+  let lhs1 := peelCmpEvalBits lhs0
+  let (lhs, pf) ← if lhs1 != lhs0 then
+      let ty1 ← mkEq lhs1 rhs
+      if ← withNewMCtxDepth (withDefault (isDefEq ty1 ty)) then
+        pure (lhs1, ← mkExpectedTypeHint pf0 ty1)
+      else pure (lhs0.consumeMData, pf0)
+    else pure (lhs1.consumeMData, pf0)
+  -- `CmpOp.evalBits o w a b = true/false`
+  if lhs.isAppOfArity ``LeanQbe.T.CmpOp.evalBits 4 then
+    let oNm := (lhs.getArg! 0).consumeMData.getAppFn.constName?
+    let w := lhs.getArg! 1; let a := lhs.getArg! 2; let b := lhs.getArg! 3
+    let lem? : Option Name := match oNm with
+      | some ``LeanQbe.T.CmpOp.eq  => some ``LeanQbe.T.evalBits_eq_beq
+      | some ``LeanQbe.T.CmpOp.ne  => some ``LeanQbe.T.evalBits_ne_bne
+      | some ``LeanQbe.T.CmpOp.ult => some ``LeanQbe.T.evalBits_ult_eq
+      | some ``LeanQbe.T.CmpOp.ule => some ``LeanQbe.T.evalBits_ule_eq
+      | some ``LeanQbe.T.CmpOp.ugt => some ``LeanQbe.T.evalBits_ugt_eq
+      | some ``LeanQbe.T.CmpOp.uge => some ``LeanQbe.T.evalBits_uge_eq
+      | some ``LeanQbe.T.CmpOp.slt => some ``LeanQbe.T.evalBits_slt_eq
+      | some ``LeanQbe.T.CmpOp.sle => some ``LeanQbe.T.evalBits_sle_eq
+      | some ``LeanQbe.T.CmpOp.sgt => some ``LeanQbe.T.evalBits_sgt_eq
+      | some ``LeanQbe.T.CmpOp.sge => some ``LeanQbe.T.evalBits_sge_eq
+      | _ => none
+    if let some lem := lem? then
+      try
+        let hEv := mkApp3 (mkConst lem) w a b
+        let some (_, _, lhs') := (← inferType hEv).eq? | pure ()
+        let hEq ← mkCongrFun
+          (← mkCongrArg (mkApp (mkConst ``Eq [Level.one]) (mkConst ``Bool)) hEv) rhs
+        let ty' ← mkEq lhs' rhs
+        let pf' := mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) ty' hEq pf
+        return ← normGuardCondProof ty' pf' (fuel - 1)
+      catch _ => pure ()
+  -- `(!b) = true/false`
+  if lhs.isAppOfArity ``Bool.not 1 then
+    try
+      let (ty', pf') ← mkBoolNotEq lhs.appArg! isTrue pf
+      return ← normGuardCondProof ty' pf' (fuel - 1)
+    catch _ => pure ()
+  -- `(a == b) = true/false`
+  if lhs.isAppOfArity ``BEq.beq 4 then
+    let α := lhs.getArg! 0; let inst := lhs.getArg! 1
+    let a := lhs.getArg! 2; let b := lhs.getArg! 3
+    try
+      if isTrue then
+        let iff ← mkAppOptM ``beq_iff_eq #[some α, some inst, none, some a, some b]
+        let pf' ← mkAppM ``Iff.mp #[iff, pf]
+        return ← normalizeEqValType (← inferType pf') pf'
+      else
+        let iff ← mkAppOptM ``beq_eq_false_iff_ne #[some α, some inst, none, some a, some b]
+        let pf' ← mkAppM ``Iff.mp #[iff, pf]
+        return ← normalizeEqValType (← inferType pf') pf'
+    catch _ => pure ()
+  -- `(a != b) = true/false`
+  if lhs.isAppOfArity ``bne 4 then
+    let α := lhs.getArg! 0; let inst := lhs.getArg! 1
+    let a := lhs.getArg! 2; let b := lhs.getArg! 3
+    try
+      if isTrue then
+        let iff ← mkAppOptM ``bne_iff_ne #[some α, some inst, none, some a, some b]
+        let pf' ← mkAppM ``Iff.mp #[iff, pf]
+        return ← normalizeEqValType (← inferType pf') pf'
+      else
+        let iff ← mkAppOptM ``bne_eq_false_iff_eq #[some α, some inst, none, some a, some b]
+        let pf' ← mkAppM ``Iff.mp #[iff, pf]
+        return ← normalizeEqValType (← inferType pf') pf'
+    catch _ => pure ()
+  -- `a.ult b = true/false`
+  if lhs.isAppOfArity ``BitVec.ult 3 then
+    let w := lhs.getArg! 0; let a := lhs.getArg! 1; let b := lhs.getArg! 2
+    try
+      if isTrue then
+        let hEq := mkApp3 (mkConst ``LeanQbe.T.bv_c0_ult_true) w a b
+        let some (_, _, resTy) := (← inferType hEq).eq? | return (ty, pf)
+        let pf' := mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) resTy hEq pf
+        return ← cleanNatRelBvLits resTy pf'
+      else
+        let hEq := mkApp3 (mkConst ``LeanQbe.T.bv_c0_ult_false) w a b
+        let some (_, _, notTy) := (← inferType hEq).eq? | return (ty, pf)
+        let pfNot := mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) notTy hEq pf
+        let pfLe ← mkAppM ``Nat.le_of_not_lt #[pfNot]
+        return ← cleanNatRelBvLits (← inferType pfLe) pfLe
+    catch _ => pure ()
+  -- `a.ule b = true/false`
+  if lhs.isAppOfArity ``BitVec.ule 3 then
+    let w := lhs.getArg! 0; let a := lhs.getArg! 1; let b := lhs.getArg! 2
+    try
+      if isTrue then
+        let hEq := mkApp3 (mkConst ``LeanQbe.T.bv_c0_ule_true) w a b
+        let some (_, _, resTy) := (← inferType hEq).eq? | return (ty, pf)
+        let pf' := mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) resTy hEq pf
+        return ← cleanNatRelBvLits resTy pf'
+      else
+        let hEq := mkApp3 (mkConst ``LeanQbe.T.bv_c0_ule_false) w a b
+        let some (_, _, notTy) := (← inferType hEq).eq? | return (ty, pf)
+        let pfNot := mkApp4 (mkConst ``Eq.mp [Level.zero]) (← inferType pf) notTy hEq pf
+        let pfLt ← mkAppM ``Nat.lt_of_not_le #[pfNot]
+        return ← cleanNatRelBvLits (← inferType pfLt) pfLt
+    catch _ => pure ()
+  -- `a.slt b = true/false` and `a.sle b = true/false`
+  if lhs.isAppOfArity ``BitVec.slt 3 || lhs.isAppOfArity ``BitVec.sle 3 then
+    let isSlt := lhs.isAppOfArity ``BitVec.slt 3
+    let a := lhs.getArg! 1; let b := lhs.getArg! 2
+    try
+      let aI ← mkAppM ``BitVec.toInt #[a]
+      let bI ← mkAppM ``BitVec.toInt #[b]
+      let rel ← if isSlt then mkAppM ``LT.lt #[aI, bI] else mkAppM ``LE.le #[aI, bI]
+      let decE ← mkAppM ``decide #[rel]
+      let decEq ← mkEq decE rhs
+      if ← withNewMCtxDepth (withDefault (isDefEq decEq (← inferType pf))) then
+        let pfDec ← mkExpectedTypeHint pf decEq
+        if isTrue then
+          let pf' ← mkAppM ``of_decide_eq_true #[pfDec]
+          return (← inferType pf', pf')
+        else
+          let pfNot ← mkAppM ``of_decide_eq_false #[pfDec]
+          let iff ← if isSlt then mkAppM ``Int.not_lt #[aI, bI]
+            else mkAppM ``Int.not_le #[aI, bI]
+          let pf' ← mkAppM ``Iff.mp #[iff, pfNot]
+          return (← inferType pf', pf')
+    catch _ => pure ()
+  -- `decide p = true/false`
+  if lhs.isAppOfArity ``decide 2 then
+    try
+      if isTrue then
+        let pf' ← mkAppM ``of_decide_eq_true #[pf]
+        return ← cleanNatRelBvLits (← inferType pf') pf'
+      else
+        let pfNot ← mkAppM ``of_decide_eq_false #[pf]
+        let notTy ← inferType pfNot
+        if let some inner := notTy.not? then
+          let inner0 := inner.consumeMData
+          if inner0.isAppOfArity ``LT.lt 4 && (inner0.getArg! 0).consumeMData.isConstOf ``Nat then
+            let pfLe ← mkAppM ``Nat.le_of_not_lt #[pfNot]
+            return ← cleanNatRelBvLits (← inferType pfLe) pfLe
+          if inner0.isAppOfArity ``LE.le 4 && (inner0.getArg! 0).consumeMData.isConstOf ``Nat then
+            let pfLt ← mkAppM ``Nat.lt_of_not_le #[pfNot]
+            return ← cleanNatRelBvLits (← inferType pfLt) pfLt
+        return (notTy, pfNot)
+    catch _ => pure ()
+  return (ty, pf)
+
+/-- Canonicalize `@OfNat.ofNat (BitVec w) n _` (and `Val (.bits w)`) literals to `BitVec.ofNat w n`
+at zero proof cost (`rfl`), matching `n#w` in specs and `AC.lean` `SepCtx` reducible equality. -/
+public def canonBvOfNat (e : Expr) : MetaM Expr :=
+  Meta.transform e (pre := fun sub => do
+    if sub.isAppOfArity ``OfNat.ofNat 3 && !sub.hasLooseBVars then
+      let ty := sub.getArg! 0
+      if let some w := FC.Head.bvTypeWidth? ty then
+        return .done (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (sub.getArg! 1))
+    return .continue)
+
+/-- Normalize a freshly introduced guard hypothesis `hcId` in place (replacing `hcId` with the
+normalized hypothesis of the same userName). -/
+public def normGuardCondHyp (g : MVarId) (hcId : FVarId) : MetaM (MVarId × FVarId × Expr) := do
+  let res? ← g.withContext do
+    let d ← hcId.getDecl
+    let ty0 ← instantiateMVars d.type
+    let (ty1, pf1) ← normGuardCondProof ty0 (.fvar hcId)
+    let ty2 ← canonBvOfNat ty1
+    let (tyFin, pfFin) ←
+      if ty2 != ty1 then
+        if ← withNewMCtxDepth (withDefault (isDefEq ty2 ty1)) then
+          pure (ty2, ← mkExpectedTypeHint pf1 ty2)
+        else pure (ty1, pf1)
+      else pure (ty1, pf1)
+    if tyFin == ty0 then return none
+    return some (d.userName, tyFin, pfFin)
+  match res? with
+  | none =>
+    let ty ← g.withContext do instantiateMVars (← hcId.getType)
+    return (g, hcId, ty)
+  | some (nm, ty1, pf1) =>
+    let gAss ← g.assert nm ty1 pf1
+    let (newId, gInt) ← gAss.intro1P
+    let gClr ← gInt.tryClear hcId
+    return (gClr, newId, ty1)
+
+private def withBoundedGuardHeartbeats {α : Type} (budget : Nat) (x : MetaM α) :
+    MetaM (Option α) := do
+  let saved ← saveState
+  let cur ← IO.getNumHeartbeats
+  let c ← readThe Core.Context
+  let budgetRaw := budget * 1000
+  let rem := if c.maxHeartbeats == 0 then budgetRaw
+    else c.maxHeartbeats - min c.maxHeartbeats (cur - c.initHeartbeats)
+  let cap := min rem budgetRaw
+  if cap == 0 then return none
+  try
+    some <$> withTheReader Core.Context
+      (fun ctx => { ctx with initHeartbeats := cur, maxHeartbeats := cap }) x
+  catch e =>
+    restoreState saved
+    if e.isInterrupt then throw e
+    return none
+
+private def assignFalseElim (arm : MVarId) (pfFalse : Expr) : MetaM Unit := arm.withContext do
+  let tgt ← instantiateMVars (← arm.getType)
+  arm.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfFalse)
+
+/-- Kernel-checked `O(1)` prover for a closed decidable `Prop` (no `Meta.Grind`, no unsound
+unchecked `mkDecideProof`). -/
+public def proveClosedDecideKernel? (p : Expr) : MetaM (Option Expr) := do
+  if p.hasFVar || p.hasMVar then return none
+  try
+    let inst ← synthInstance (mkApp (mkConst ``Decidable) p)
+    let dec ← instantiateMVars (mkApp2 (mkConst ``decide) p inst)
+    if dec.hasFVar || dec.hasMVar then return none
+    if Lean.Kernel.isDefEqGuarded (← getEnv) {} dec (mkConst ``Bool.true) then
+      let hRefl := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
+      return some (mkApp3 (mkConst ``of_decide_eq_true) p inst hRefl)
+    return none
+  catch _ => return none
+
+/-- Pure-`MetaM` dead-branch pruner (ZERO `Meta.Grind` spinup):
+- Tier 0 (`O(1)`): `False`, `Bool.noConfusion`, `a ≠ a`, closed `decide`, direct `lctx` contra.
+- Tier 1 (`FastPropBv` / `Wnf.tryCloseGoalTier1`): interval arithmetic & `BitVec.toNat` literal
+  contradiction.
+- Tier 2 (bounded `Wnf.runOmegaWithBounds` at 25k heartbeats): linear `Nat`/`Int`/`BitVec`
+  contradiction. -/
+public def tryPruneDeadGuardArm (arm : MVarId) (hcId : FVarId) (hcTy0 : Expr) : MetaM Bool := do
+  let saved ← saveState
+  try
+    let ok ← arm.withContext do
+      let hcTy := (← instantiateMVars hcTy0).consumeMData
+      let hc := Expr.fvar hcId
+      -- Tier 0a: `False`
+      if hcTy.isConstOf ``False then
+        assignFalseElim arm hc; return true
+      -- Tier 0b: `true = false` / `false = true`
+      if let some (eqTy, la, ra) := hcTy.eq? then
+        if eqTy.consumeMData.isConstOf ``Bool then
+          if (la.isConstOf ``Bool.true && ra.isConstOf ``Bool.false) ||
+             (la.isConstOf ``Bool.false && ra.isConstOf ``Bool.true) then
+            let tgt ← instantiateMVars (← arm.getType)
+            arm.assign (← mkAppOptM ``Bool.noConfusion #[some tgt, none, none, some hc])
+            return true
+      -- Tier 0c: `a ≠ a` / `¬ (a = a)`
+      if let some (_, la, ra) := unwrapNe? hcTy then
+        let same ← if la == ra then pure true
+          else if !la.hasFVar && !ra.hasFVar && !la.hasMVar && !ra.hasMVar then
+            withNewMCtxDepth (withDefault (isDefEq la ra))
+          else withNewMCtxDepth (withReducible (isDefEq la ra))
+        if same then
+          assignFalseElim arm (mkApp hc (← mkEqRefl la)); return true
+      -- Tier 0d: closed `Prop` contradiction via kernel-checked `decide`
+      if let some hNot ← proveClosedDecideKernel? (mkNot hcTy) then
+        assignFalseElim arm (mkApp hNot hc); return true
+      -- Tier 0e: direct `lctx` contradiction (`P` vs `¬ P`, `a = b` vs `a ≠ b`/`b ≠ a`)
+      let lctx ← getLCtx
+      for d in lctx do
+        if d.isImplementationDetail || d.isAuxDecl || d.fvarId == hcId then continue
+        let dTy := (← instantiateMVars d.type).consumeMData
+        if dTy.hasExprMVar then continue
+        if let some (_, la, ra) := unwrapNe? hcTy then
+          if let some (_, lb, rb) := dTy.eq? then
+            if (← withNewMCtxDepth (withReducible (isDefEq la lb))) &&
+               (← withNewMCtxDepth (withReducible (isDefEq ra rb))) then
+              assignFalseElim arm (mkApp hc d.toExpr); return true
+            if (← withNewMCtxDepth (withReducible (isDefEq la rb))) &&
+               (← withNewMCtxDepth (withReducible (isDefEq ra lb))) then
+              assignFalseElim arm (mkApp hc (← mkEqSymm d.toExpr)); return true
+        else if let some (_, la, ra) := hcTy.eq? then
+          if let some (_, lb, rb) := unwrapNe? dTy then
+            if (← withNewMCtxDepth (withReducible (isDefEq la lb))) &&
+               (← withNewMCtxDepth (withReducible (isDefEq ra rb))) then
+              assignFalseElim arm (mkApp d.toExpr hc); return true
+            if (← withNewMCtxDepth (withReducible (isDefEq la rb))) &&
+               (← withNewMCtxDepth (withReducible (isDefEq ra lb))) then
+              assignFalseElim arm (mkApp d.toExpr (← mkEqSymm hc)); return true
+        if let some inner := hcTy.not? then
+          if ← withNewMCtxDepth (withReducible (isDefEq inner dTy)) then
+            assignFalseElim arm (mkApp hc d.toExpr); return true
+        if let some inner := dTy.not? then
+          if ← withNewMCtxDepth (withReducible (isDefEq inner hcTy)) then
+            assignFalseElim arm (mkApp d.toExpr hc); return true
+      -- Tier 1 & Tier 2: pure `Wnf` interval + bounded `runOmegaWithBounds` (ZERO `Meta.Grind`)
+      let isArith := hcTy.eq?.isSome || (unwrapNe? hcTy).isSome ||
+        hcTy.isAppOfArity ``LT.lt 4 || hcTy.isAppOfArity ``LE.le 4
+      if isArith && !hcTy.hasExprMVar then
+        let decl ← arm.getDecl
+        let mFalse ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
+          .syntheticOpaque
+        -- If `hc : x = lit` on `BitVec w`, expose `x.toNat = val` for interval / `omega`.
+        let mut gF := mFalse.mvarId!
+        if let some (eqTy, la, ra) := hcTy.eq? then
+          let w? := FC.Head.bvTypeWidth? eqTy <|>
+            FC.FastPropBv.bitVecWidth? (← withReducible (whnf eqTy))
+          if let some w := w? then
+            let natEq? ← match FC.Head.bvLitVal? ra, FC.Head.bvLitVal? la with
+              | some (_, v), _ =>
+                let lhsN := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit w) la
+                let pfN ← mkAppM ``congrArg #[mkApp (mkConst ``BitVec.toNat) (mkNatLit w), hc]
+                let propN ← mkEq lhsN (mkNatLit v)
+                if ← withNewMCtxDepth (withDefault (isDefEq propN (← inferType pfN))) then
+                  pure (some (propN, ← mkExpectedTypeHint pfN propN))
+                else pure none
+              | none, some (_, v) =>
+                let rhsN := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit w) ra
+                let pfN ← mkAppM ``congrArg #[mkApp (mkConst ``BitVec.toNat) (mkNatLit w), hc]
+                let propN ← mkEq (mkNatLit v) rhsN
+                if ← withNewMCtxDepth (withDefault (isDefEq propN (← inferType pfN))) then
+                  pure (some (propN, ← mkExpectedTypeHint pfN propN))
+                else pure none
+              | none, none => pure none
+            if let some (propN, pfN) := natEq? then
+              let gAss ← gF.assert `_hc_toNat propN pfN
+              gF := (← gAss.intro1P).2
+        -- Tier 1a: direct 3-node `Nat.not_le_of_gt`/`Nat.not_lt_of_ge` via `Wnf.tryCloseGoalTier1`
+        -- (avoids 3k-node `Lean.Omega` proof terms on simple `a ≤ b` vs `b < a` guards!).
+        if hcTy.isAppOfArity ``LE.le 4 && (hcTy.getArg! 0).consumeMData.isConstOf ``Nat then
+          let a := hcTy.getArg! 2; let b := hcTy.getArg! 3
+          let gtTy ← mkAppM ``LT.lt #[b, a]
+          let mGt ← mkFreshExprMVarAt decl.lctx decl.localInstances gtTy .syntheticOpaque
+          if ← FC.Wnf.tryCloseGoalTier1 mGt.mvarId! then
+            let pfGt ← instantiateMVars mGt
+            if !pfGt.hasSyntheticSorry && !pfGt.hasExprMVar then
+              let pfNot ← mkAppM ``Nat.not_le_of_gt #[pfGt]
+              assignFalseElim arm (mkApp pfNot hc); return true
+        if hcTy.isAppOfArity ``LT.lt 4 && (hcTy.getArg! 0).consumeMData.isConstOf ``Nat then
+          let a := hcTy.getArg! 2; let b := hcTy.getArg! 3
+          let geTy ← mkAppM ``LE.le #[b, a]
+          let mGe ← mkFreshExprMVarAt decl.lctx decl.localInstances geTy .syntheticOpaque
+          if ← FC.Wnf.tryCloseGoalTier1 mGe.mvarId! then
+            let pfGe ← instantiateMVars mGe
+            if !pfGe.hasSyntheticSorry && !pfGe.hasExprMVar then
+              let pfNot ← mkAppM ``Nat.not_lt_of_ge #[pfGe]
+              assignFalseElim arm (mkApp pfNot hc); return true
+        -- Tier 1b: `Wnf.tryCloseGoalTier1` on `¬ hcTy`
+        let mNot ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkNot hcTy) .syntheticOpaque
+        if ← FC.Wnf.tryCloseGoalTier1 mNot.mvarId! then
+          let pfNot ← instantiateMVars mNot
+          if !pfNot.hasSyntheticSorry && !pfNot.hasExprMVar then
+            assignFalseElim arm (mkApp pfNot hc); return true
+        -- Tier 2: bounded `Wnf.runOmegaWithBounds` on `gF : False`
+        let solved? ← withBoundedGuardHeartbeats 25000 do
+          FC.Wnf.runOmegaWithBounds gF
+          return true
+        if solved?.isSome then
+          let pfFalse ← instantiateMVars mFalse
+          if !pfFalse.hasSyntheticSorry && !pfFalse.hasExprMVar then
+            assignFalseElim arm pfFalse; return true
+      return false
+    unless ok do restoreState saved
+    return ok
+  catch e =>
+    restoreState saved
+    if e.isInterrupt then throw e
+    return false
+
+/-- Split a `wp … (.jnz c e1 e2) m` (or already-unfolded `(_ → _) ∧ (_ → _)`) goal into its
+two branch subgoals `(hTrue, hFalse)` in `O(1)` after running `fsteps_straight` (and unrolling any
+non-recursive single-block `Expr.group` wrapping short-circuit `||`/`&&` guards). -/
+public def splitGuardJnz (g0 : MVarId) : TacticM (MVarId × MVarId) := do
+  setGoals [g0]
+  let _ ← FC.HeadCore.headStepsLoop
+    { unrollGroup := true, splitJnz := false, stepMem := false } 10000
+  let g ← getMainGoal
+  let ty ← g.withContext do
+    return (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+  if ty.isAppOfArity ``LeanQbe.T.wp 6 then
+    let wpArgs := ty.getAppArgs
+    let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
+    if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
+      let Γ := wpArgs[0]!; let rs := wpArgs[1]!; let Q := wpArgs[2]!
+      let X := wpArgs[3]!; let m := wpArgs[5]!
+      let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
+      let vc := FC.Head.reduceArgVal (mkConst ``LeanQbe.T.Ty.bool) c
+      return ← g.withContext <| FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
+        #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (mkConst ``Bool) vc]
+    throwError "fguard: expected `Expr.jnz` after `fsteps_straight`, got head `{e.getAppFn}`"
+  if ty.isAppOfArity ``And 2 then
+    match ← g.apply (mkConst ``And.intro) with
+    | [h1, h2] => return (h1, h2)
+    | _ => throwError "fguard: failed to split conjunction guard"
+  throwError "fguard: goal is neither `wp … (.jnz …)` nor a guard conjunction:{indentExpr ty}"
+
+private def introAndNormArm (arm : MVarId) (nm? : Option Ident) :
+    TacticM (MVarId × FVarId × Expr) := do
+  let (useName, clearAfter) := match nm? with
+    | some id => (id.getId, id.raw.isOfKind ``Lean.Parser.Term.hole)
+    | none => (`hc, false)
+  let _ := clearAfter
+  let (hcId0, arm1) ← arm.intro useName
+  arm1.withContext do
+    normGuardCondHyp arm1 hcId0
+
+/-- `fguard` (optional `=> hT hF`): step straight-line `wp`, split `Expr.jnz`, normalize
+`Arg.val`/`CmpOp.evalBits`/`BitVec` conditions, and prune dead branch(es) via `Wnf`/`FastPropBv`
+with ZERO `Meta.Grind` spinup. -/
+public def runFguardImpl (hT? hF? : Option Ident) : TacticM Unit := do
+  let gs0 ← getUnsolvedGoals
+  let some g0 := gs0.head? | throwNoGoalsToBeSolved
+  let restGoals := gs0.tail
+  let (h1, h2) ← splitGuardJnz g0
+  let process (arm : MVarId) (nm? : Option Ident) : TacticM (Option MVarId) := do
+    let (arm1, hcId, hcTy) ← introAndNormArm arm nm?
+    if ← tryPruneDeadGuardArm arm1 hcId hcTy then
+      return none
+    let arm2 ← if nm?.isNone then
+        if hcTy.isConstOf ``True then arm1.tryClear hcId else pure arm1
+      else pure arm1
+    return some (← FC.Head.normStoppedGoal arm2)
+  let mut out : Array MVarId := #[]
+  if let some a1 ← process h1 hT? then out := out.push a1
+  if let some a2 ← process h2 hF? then out := out.push a2
+  setGoals (out.toList ++ restGoals)
+
+/-- `fguard_ok herr (=> h)`: step straight-line `wp`, split `Expr.jnz`, close the TRUE (error)
+branch via `fsteps_straight; exact herr`, and leave the FALSE (ok) continuation with normalized
+branch hypothesis `h`. -/
+public def runFguardOkImpl (herrStx : Term) (hOk? : Option Ident) : TacticM Unit := do
+  let gs0 ← getUnsolvedGoals
+  let some g0 := gs0.head? | throwNoGoalsToBeSolved
+  let restGoals := gs0.tail
+  let (h1, h2) ← splitGuardJnz g0
+  -- Close true (error) branch
+  let (armT, hcTId, _) ← introAndNormArm h1 none
+  setGoals [armT]
+  FC.HeadCore.runFstepsStraight false 10000
+  let hcTName ← (← getMainGoal).withContext do return (← hcTId.getDecl).userName
+  let tryExact (t : Syntax) : TacticM Bool := do
+    let s ← saveState
+    try closeMainGoalUsing `exact fun type _ => elabTermEnsuringType t type; return true
+    catch _ => s.restore; return false
+  unless ← tryExact herrStx do
+    unless ← tryExact (Syntax.mkApp herrStx #[mkIdent hcTName]) do
+      evalApplyLikeTactic (fun g e => g.apply e (term? := some m!"`{e}`")) herrStx
+  let errRem ← getUnsolvedGoals
+  -- Normalize false (ok) branch
+  let (armF, hcFId, hcFTy) ← introAndNormArm h2 hOk?
+  let armF' ← match hOk? with
+    | none =>
+      if hcFTy.isConstOf ``True then armF.tryClear hcFId else pure armF
+    | some _ => pure armF
+  let armF'' ← FC.Head.normStoppedGoal armF'
+  setGoals (errRem ++ [armF''] ++ restGoals)
+
+/-- `fguard_split hT (, hF)? => tac`: step straight-line `wp`, split `Expr.jnz`, intro & normalize
+`hT` + run `fsteps_straight` + execute `tac` on the TRUE branch, and leave the FALSE branch with
+normalized `hF` (or pruned if dead!). -/
+public def runFguardSplitTacImpl (hT : Ident) (hF? : Option Ident)
+    (tac : TSyntax ``Parser.Tactic.tacticSeq) : TacticM Unit := do
+  let gs0 ← getUnsolvedGoals
+  let some g0 := gs0.head? | throwNoGoalsToBeSolved
+  let restGoals := gs0.tail
+  let (h1, h2) ← splitGuardJnz g0
+  let (armT, _, _) ← introAndNormArm h1 (some hT)
+  setGoals [armT]
+  FC.HeadCore.runFstepsStraight false 10000
+  evalTactic tac
+  let trueRem ← getUnsolvedGoals
+  let (armF, hcFId, hcFTy) ← introAndNormArm h2 hF?
+  let falseGoals ←
+    if ← tryPruneDeadGuardArm armF hcFId hcFTy then
+      pure []
+    else
+      let armF' ← if hF?.isNone then armF.tryClear hcFId else pure armF
+      pure [← FC.Head.normStoppedGoal armF']
+  setGoals (trueRem ++ falseGoals ++ restGoals)
+
+/-- Run a guard tactic inside `sym =>` mode, reusing the ambient E-graph cleanly. -/
+public def runGrindGuardTac (tac : TacticM Unit) : GrindTacticM Unit := do
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let parent := (← g.mvarId.getDecl).lctx
+  let gs ← Tactic.run g.mvarId tac
+  Elab.Tactic.Grind.replaceMainGoal (← gs.mapM (childGoal g parent))
+
+/-- Helper for `fcall!` OOM postprocessing: step straight-line `let_`s to `jnz`, split, and
+prune the dead arm (returning the single surviving live arm). -/
+public def stepOomGuardPrune? (g0 : MVarId) : TacticM (Option MVarId) := do
+  let saved ← saveState
+  try
+    let (h1, h2) ← splitGuardJnz g0
+    let (a1, id1, ty1) ← introAndNormArm h1 none
+    let dead1 ← tryPruneDeadGuardArm a1 id1 ty1
+    let (a2, id2, ty2) ← introAndNormArm h2 none
+    let dead2 ← tryPruneDeadGuardArm a2 id2 ty2
+    if dead1 && !dead2 then
+      let live ← a2.tryClear id2
+      return some (← FC.Head.normStoppedGoal live)
+    if dead2 && !dead1 then
+      let live ← a1.tryClear id1
+      return some (← FC.Head.normStoppedGoal live)
+    restoreState saved
+    return none
+  catch _ =>
+    restoreState saved
+    return none
 
 end FC.C0Stepper
 

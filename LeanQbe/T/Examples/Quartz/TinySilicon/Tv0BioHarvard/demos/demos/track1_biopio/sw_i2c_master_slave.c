@@ -2,13 +2,12 @@
 // Track 1 Demo 3: Pure-Firmware Open-Drain SW I2C Master + SW I2C Slave
 //                 with LIVE CLOCK-STRETCHING in BOTH Directions! @ 48.0 MHz
 // =============================================================================
-// Hardware: Locked 1,259-FF TV0Bio-Harvard (Pass-5BC) @ 48.0 MHz, bootPort=2'b10
+// Hardware: Locked 1,264-FF TV0Bio-Harvard (Pass-5D) @ 48.0 MHz, bootPort=2'b10
 //           (48.0 MHz avoids 50/62.5/75 MHz package LC PDN resonance notches!)
 // Open-Drain Pinout (bioOut ALWAYS 0x00; toggle bioDir for open-drain LOW/Hi-Z):
-//   - uio[0]:    SCL (open-drain, external pull-up)
+//   - uio[0]:    SCL (open-drain, external pull-up; Pass-5D QWAIT_UIO_HIGH 0xF
+//                waits directly on uio[0] with bioMask=I2C_SCL — ZERO ui_in jumpers!)
 //   - uio[1]:    SDA (open-drain, external pull-up)
-//   - ui_in[1]:  SCL_BUS (wired to SCL bus so QWAIT_UI_RISE 0xB waits cleanly
-//                for external slave clock-stretching release!)
 //   - uo_out[4]: HW UART TX (0x52 marker between Part A and Part B, 0xAA PASS)
 // I-Cache Layout (BOTH active phases individually <= 512B -> 0 mid-phase Flash misses!):
 //   - sw_i2c_slave_part_b:  .text.hot (<= 512B), self-warming -> 0 Flash misses!
@@ -18,7 +17,6 @@
 
 #define I2C_SCL      (1u << 0)
 #define I2C_SDA      (1u << 1)
-#define I2C_SCL_UI   (1u << 1) // ui_in[1] = SCL_BUS
 
 // 4-byte compressed spin delay (~3 cycles/iter @ 48.0 MHz):
 //   I2C_QTR_SPIN=9 (~27 cyc), I2C_HALF_SPIN=18 (~54 cyc) -> ~400 kHz Fast-Mode I2C!
@@ -60,7 +58,7 @@ static inline void spin_dly(uint32_t iters) {
 // -----------------------------------------------------------------------------
 // Part A: Self-Warming Leaf SW I2C Master (<= 512 B, 128B-aligned, 0 misses!)
 //   - Unified START/STOP/TX/RX bit engine -> SINGLE copy of SMBus timeout escape
-//     via wfe_arm_pin_wait_timeout(I2C_SCL_UI, I2C_SCL_TIMEOUT_CYC)!
+//     via Pass-5D QWAIT_UIO_HIGH (0xF) directly on uio[0] (bioMask = I2C_SCL)!
 //   - If SCL stays stuck LOW past I2C_SCL_TIMEOUT_CYC, releases bus & returns -2!
 // -----------------------------------------------------------------------------
 __attribute__((noinline, minsize, section(".text.i2ca"), aligned(128)))
@@ -92,10 +90,10 @@ static int sw_i2c_master_part_a(uint32_t n_ops) {
         spin_dly(qtr);
         bio_set_dir(sda_d & lmsk); // Release SCL
         spin_dly(live ? 3u : 1u);
-        if (live && ((bio_read_ui() & I2C_SCL_UI) == 0u)) {
-          wfe_arm_pin_wait_timeout(I2C_SCL_UI, I2C_SCL_TIMEOUT_CYC);
-          if ((bio_read_ui() & I2C_SCL_UI) == 0u) bio_qwait(QWAIT_UI_RISE);
-          if ((bio_read_ui() & I2C_SCL_UI) == 0u) {
+        if (live && ((bio_read_in() & I2C_SCL) == 0u)) {
+          wfe_arm_pin_wait_timeout(0u, I2C_SCL_TIMEOUT_CYC);
+          bio_qwait(QWAIT_UIO_HIGH); // Pass-5D D0: waits directly on uio[0] (bioMask=I2C_SCL) || timer!
+          if ((bio_read_in() & I2C_SCL) == 0u) {
             bio_set_dir(0u); // Stuck-LOW SMBus recovery: release both SCL & SDA!
             return I2C_ERR_SCL_TIMEOUT;
           }
@@ -241,10 +239,12 @@ static int sw_i2c_slave_part_b(uint32_t n_txns) {
 }
 
 int main(void) {
-  IO_CFG = io_cfg_make(1u, 0x03u, 1u, 0u, 0u, 0u);
+  // Pass-5D: uioBioEn=0x03 (SCL=uio[0], SDA=uio[1]), bioInSrc=1, edgeSrcUio=1 (zero jumpers!)
+  IO_CFG = io_cfg_make_p5d(1u, 0x03u, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
-  bio_write(0x00u);   // Open-drain: bioOut ALWAYS 0
-  bio_set_dir(0x00u); // Idle HIGH
+  bio_write(0x00u);      // Open-drain: bioOut ALWAYS 0
+  bio_set_dir(0x00u);    // Idle HIGH
+  bio_set_mask(I2C_SCL); // Mask Pass-5D QWAIT_UIO_HIGH (0xF) strictly to SCL (uio[0])!
 
   uint32_t n = 0;
   master_ops[n++] = OP_START;

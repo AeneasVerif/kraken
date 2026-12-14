@@ -46,16 +46,13 @@ open scoped LeanQbe.T.FC
 private theorem ct_evalBits_ugt_eq {n : Nat} (a b : BitVec n) :
     CmpOp.ugt.evalBits a b = b.ult a := rfl
 
-local macro "ct_step_pure" : tactic => `(tactic|
-  repeat (
-    rw [wpGen_ct_let_eq]
-    dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, lift3, liftCmp,
-      Ty.hasFloat, Ty.isFloatTree]
-    try simp only [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, cast_eq,
-      show (8 : Nat) ≤ 64 ↔ True by decide, show (16 : Nat) ≤ 64 ↔ True by decide,
-      show (32 : Nat) ≤ 64 ↔ True by decide, true_and,
-      evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq, ct_evalBits_ugt_eq]
-    refine ⟨by first | rfl | decide, ?_⟩))
+private theorem ct_le16_64 : ((16 : Nat) ≤ 64) = True :=
+  propext ⟨fun _ => trivial, fun _ => by decide⟩
+local fc_recipe! csp := "repeat (rw [wpGen_ct_let_eq]; dsimp only [Op.wp, OpCode.wp, vals, \
+  Arg.val, lift1, lift2, lift3, liftCmp, Ty.hasFloat, Ty.isFloatTree]; (try simp only \
+  [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, cast_eq, le_8_64_iff, ct_le16_64, le_32_64_iff, \
+  true_and, evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq, \
+  ct_evalBits_ugt_eq]); refine ⟨by first | rfl | decide, ?_⟩)"
 
 private theorem sep_eq_m_region {P : Mem 64 → Prop} {p : BitVec 64} {bs : List UInt8} {sz : Nat}
     {m m_all : Mem 64} (hbs : bs.length = sz) (hm : P m) (hall : (Eq m ⋆ bytes p bs) m_all) :
@@ -339,7 +336,7 @@ private theorem chachaCopyBytes_ct_sound (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ chachaCopyBytesBody args m tr Q X := by
   rintro ⟨dst, src, len, ⟨⟩⟩ m tr₀ Q X ⟨n, R, hnLt, rfl, hm, hQ⟩
   dsimp only [Func.wpGen, chachaCopyBytesBody]
-  ct_step_pure
+  frecipe csp
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rcases Nat.eq_zero_or_pos n with rfl | hpos
   · refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -365,7 +362,7 @@ private theorem chachaCopyBytes_ct_sound (Γ : WpEnvG LeakTrace) :
         dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
         refine hL (n - 1) (0#64, ()) m (tr₀ ++ [.branch false])
           ⟨0, hpos, by omega, rfl, hm, by simp [chachaCopyBytesLeak, hnB0, List.append_assoc]⟩)
-    subst hi; simp only [Blocks.get_here]; ct_step_pure
+    subst hi; simp only [Blocks.get_here]; frecipe csp
     have hi8 : i8.bytes = 1 := rfl
     have hm1S : (region src n ⋆ (region dst n ⋆ R)) m1 := by fperm hm1
     have hm1D : (region dst n ⋆ (region src n ⋆ R)) m1 := by fperm hm1
@@ -373,7 +370,7 @@ private theorem chachaCopyBytes_ct_sound (Γ : WpEnvG LeakTrace) :
       (Nat.le_of_lt hnLt) fun _ => ?_
     refine wpGen_ct_store_region (Or.inl rfl) hm1D (off := k) rfl (by rw [hi8]; omega)
       (Nat.le_of_lt hnLt) fun m2 hm2 => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hi1, hult⟩ := bv64_cultl_decide1 hnLt hk
     rw [show BitVec.ofNat 64 k + (1 : BitVec 64) = BitVec.ofNat 64 (k + 1) from hi1,
       show (BitVec.ofNat 64 (k + 1)).ult (BitVec.ofNat 64 n) = decide (k + 1 < n) from hult]
@@ -479,7 +476,7 @@ private theorem aeadChaChaBsslSealWork_gen_ct {Q : PostG LeakTrace [i64]} {X : X
   dsimp only [aeadChaChaBsslSealWorkK]
   refine ⟨⟨by decide, by decide, by decide⟩, fun ws72 bs _ hbs m_all hm_all done hdone => ?_⟩
   have hmAll := sep_eq_m_region hbs hm hm_all
-  ct_step_pure
+  frecipe csp
   let Fxor := region (out + BitVec.ofNat 64 ptLen) 16 ⋆
     region (out + BitVec.ofNat 64 ptLen + 16#64) (maxOutLen - ptLen - 16) ⋆
     array64 (cfg60 + 44#64) [12#64] ⋆ array64 (cfg60 + 52#64) [BitVec.ofNat 64 maxOutLen] ⋆
@@ -578,7 +575,7 @@ public theorem aeadChaChaBsslSeal_ct_sound :
       Func.wpGen ObsSem.ct chaChaPolyBsslCtEnv aeadChaChaBsslSealBody
         (out, cfg60, aad, BitVec.ofNat 64 aadLen, pt, BitVec.ofNat 64 ptLen, ()) m tr₀ Q X := by
     intro ptReg hptMode halias hm hQ
-    dsimp only [Func.wpGen, aeadChaChaBsslSealBody]; ct_step_pure
+    dsimp only [Func.wpGen, aeadChaChaBsslSealBody]; frecipe csp
     have hmN : (array64 (cfg60 + 44#64) [12#64] ⋆
         (region out maxOutLen ⋆ region cfg60 44 ⋆
           array64 (cfg60 + 52#64) [BitVec.ofNat 64 maxOutLen] ⋆
@@ -587,19 +584,19 @@ public theorem aeadChaChaBsslSeal_ct_sound :
         (region out maxOutLen ⋆ region cfg60 44 ⋆ array64 (cfg60 + 44#64) [12#64] ⋆
           region aad aadLen ⋆ ptReg ⋆ R)) m := by fperm hm
     refine ⟨12#64, by simpa using loadVal_array64 (i := 0) (by simp) hmN, ?_⟩
-    dsimp only; ct_step_pure
+    dsimp only; frecipe csp
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]; try simp only [BitVec.ofNat_eq_ofNat]
     rw [bsslCtEnv_check_alias]; dsimp only [chachaCheckAliasCtSpec]
     rw [halias]; simp only [↓reduceIte]
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine wpGen_join_group (fun () _ _ => False) (fun _ _ _ _ hf => False.elim hf) fun _ _ => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine aeadChaChaBsslSealWork_gen_ct haadLt hptLt hneed hmo hptMode hm fun ws72 m' hm' => ?_
     simpa only [aeadChaChaBsslSealWorkLeak, List.append_assoc, List.cons_append,
@@ -668,7 +665,7 @@ private theorem aeadChaChaBsslOpenWork_ct {Q : PostG LeakTrace [i64]} {X : XPost
       have h1 := region_split (a := out) (n1 := maxOutLen) (n2 := bufLen - maxOutLen) (by omega)
       rwa [show maxOutLen + (bufLen - maxOutLen) = bufLen by omega] at h1
     have hmAll := sep_eq_m_region hbs hm hm_all
-    ct_step_pure
+    frecipe csp
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨region out bufLen ⋆ array64 (cfg60 + 44#64) [12#64] ⋆
@@ -710,7 +707,7 @@ private theorem aeadChaChaBsslOpenWork_ct {Q : PostG LeakTrace [i64]} {X : XPost
       hctLt, rfl,
       by rw [region72_of_64_8 ws72] at hm3; fperm hm3,
       fun m4 hm4 => ?_⟩
-    dsimp only; ct_step_pure
+    dsimp only; frecipe csp
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨maxOutLen,
@@ -760,7 +757,7 @@ private theorem aeadChaChaBsslOpenWork_ct {Q : PostG LeakTrace [i64]} {X : XPost
       have h1 := region_split (a := out) (n1 := ctLen) (n2 := maxOutLen - ctLen) (by omega)
       rwa [show ctLen + (maxOutLen - ctLen) = maxOutLen by omega] at h1
     have hmAll := sep_eq_m_region hbs hm hm_all
-    ct_step_pure
+    frecipe csp
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨region out maxOutLen ⋆ array64 (cfg60 + 44#64) [12#64] ⋆
@@ -802,7 +799,7 @@ private theorem aeadChaChaBsslOpenWork_ct {Q : PostG LeakTrace [i64]} {X : XPost
       hctLt, rfl,
       by rw [region72_of_64_8 ws72, hregOut] at hm3; fperm hm3,
       fun m4 hm4 => ?_⟩
-    dsimp only; ct_step_pure
+    dsimp only; frecipe csp
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     refine ⟨maxOutLen,
@@ -859,7 +856,7 @@ public theorem aeadChaChaBsslOpen_ct_sound :
   have hnotShortOut : ((BitVec.ofNat 64 maxOutLen).ult (BitVec.ofNat 64 ctLen)) = false := by
     rw [bv64_ult_const_iff maxOutLen ctLen hmo hctLt]; exact decide_eq_false (by omega)
   dsimp only [Func.wpGen, aeadChaChaBsslOpenBody]
-  ct_step_pure
+  frecipe csp
   rcases hmode with ⟨halias, hm, hQ⟩ | ⟨rfl, bufLen, hct16Buf, hmaxBuf, hbufLe64, hm, hQ⟩
   · have hmN : (array64 (cfg60 + 44#64) [12#64] ⋆
         (region out maxOutLen ⋆ region cfg60 44 ⋆
@@ -869,23 +866,23 @@ public theorem aeadChaChaBsslOpen_ct_sound :
         (region out maxOutLen ⋆ region cfg60 44 ⋆ array64 (cfg60 + 44#64) [12#64] ⋆
           region aad aadLen ⋆ region ct_tag (ctLen + 16) ⋆ R)) m := by fperm hm
     refine ⟨12#64, by simpa using loadVal_array64 (i := 0) (by simp) hmN, ?_⟩
-    dsimp only; ct_step_pure
+    dsimp only; frecipe csp
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [halias]; simp only [↓reduceIte]
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine wpGen_join_group (fun () _ _ => False) (fun _ _ _ _ hf => False.elim hf) fun _ _ => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [hsub16, wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
+    frecipe csp; rw [hsub16, wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShortOut]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShortOut]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine aeadChaChaBsslOpenWork_ct haadLt hctLt hctTagLt hctLeMax hmo
       (Or.inr ⟨hm, fun rc ws72 m' hm' => ?_⟩)
@@ -900,23 +897,23 @@ public theorem aeadChaChaBsslOpen_ct_sound :
         (region out bufLen ⋆ region cfg60 44 ⋆ array64 (cfg60 + 44#64) [12#64] ⋆
           region aad aadLen ⋆ R)) m := by fperm hm
     refine ⟨12#64, by simpa using loadVal_array64 (i := 0) (by simp) hmN, ?_⟩
-    dsimp only; ct_step_pure
+    dsimp only; frecipe csp
     refine ⟨BitVec.ofNat 64 maxOutLen, by simpa using loadVal_array64 (i := 0) (by simp) hmM, ?_⟩
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
     rw [bsslCtEnv_check_alias]
     dsimp only [chachaCheckAliasCtSpec]
     rw [chachaCheckAliasB_same]; simp only [↓reduceIte]
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine wpGen_join_group (fun () _ _ => False) (fun _ _ _ _ hf => False.elim hf) fun _ _ => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShort]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [hsub16, wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
+    frecipe csp; rw [hsub16, wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotLong]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShortOut]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]; rw [hnotShortOut]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine aeadChaChaBsslOpenWork_ct haadLt hctLt hctTagLt hctLeMax hmo
       (Or.inl ⟨rfl, bufLen, hct16Buf, hmaxBuf, hbufLe64, hm, fun rc ws72 m' hm' => ?_⟩)

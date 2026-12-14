@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.Base
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
 public import LeanQbe.T.Examples.Cec.Model.Strash
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 

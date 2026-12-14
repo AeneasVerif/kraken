@@ -8,7 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.SharedSpine
@@ -39,7 +39,6 @@ and composes `cecFd19Reducer_moduleOk`, `cecFd19Pair_moduleOk`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full

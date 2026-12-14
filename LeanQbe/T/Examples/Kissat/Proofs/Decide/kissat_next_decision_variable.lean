@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Decide
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

@@ -22,12 +22,32 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 /-!
 # Segment Certificate Hub for `Bitblast.Src.OpsDivCpop` (`Proofs.OpsDivCpop`)
 
-Upward-only hub establishing `specs_sigs` and
-`SegCert deps Src.OpsDivCpop.fns Spec.OpsDivCpop.specs` from the `9` per-function leaf WP
+Upward-only hub establishing `Spec.OpsDivCpop.{specs_nodup,specs_noExit,specs_xfree}`, `specs_sigs`,
+and `SegCert deps Src.OpsDivCpop.fns Spec.OpsDivCpop.specs` from the `9` per-function leaf WP
 proofs under `Proofs/OpsDivCpop/*.lean`.
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+
+open LeanQbe.T
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+end LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
@@ -49,21 +69,21 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert deps Src.OpsDivCpop.fns Spec.OpsDivCpop.specs := fun Γ hDeps hSat => by
   dsimp only [deps, opsDivCpopDeps] at hDeps
-  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps bvMkAndSpec_xfree
-  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps bvAigNotSpec_xfree
-  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps bvAigOrSpec_xfree
-  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps bvAigXorSpec_xfree
-  obtain ⟨hIte, hDeps⟩ := dep_cons hDeps bvAigIteSpec_xfree
-  obtain ⟨hMark, hDeps⟩ := dep_cons hDeps bvLitsMarkSpec_xfree
-  obtain ⟨hRel, hDeps⟩ := dep_cons hDeps bvLitsReleaseSpec_xfree
-  obtain ⟨hAlloc, hDeps⟩ := dep_cons hDeps bvLitsAllocSpec_xfree
-  obtain ⟨hSliceOk, hDeps⟩ := dep_cons hDeps bvSliceOkSpec_xfree
-  obtain ⟨hBlastEq, _⟩ := dep_cons hDeps bvBlastEqSpec_xfree
-  have hIteInto := Spec.OpsDivCpop.has_bv_blast_ite_into hSat
-  have hSub := Spec.OpsDivCpop.has_bv_blast_sub_with_borrow hSat
-  have hUdivUmod := Spec.OpsDivCpop.has_bv_blast_udiv_umod hSat
-  have hAddInto := Spec.OpsDivCpop.has_bv_blast_add_into hSat
-  have hCpopLayer := Spec.OpsDivCpop.has_bv_blast_cpop_layer hSat
+  obtain ⟨hMkAnd, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hNot, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hOr, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hXor, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hIte, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hMark, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hRel, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hAlloc, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hSliceOk, hDeps⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  obtain ⟨hBlastEq, _⟩ := dep_cons hDeps (fun _ _ _ _ _ h => h)
+  have hIteInto := own_has hSat 0 rfl
+  have hSub := own_has hSat 2 rfl
+  have hUdivUmod := own_has hSat 3 rfl
+  have hAddInto := own_has hSat 6 rfl
+  have hCpopLayer := own_has hSat 7 rfl
   simp only [Src.OpsDivCpop.fns, Src.OpsDivCpop.opsDivCpopFns,
     Src.OpsDivCpop.ops_div_cpop_fns, Spec.OpsDivCpop.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_blast_ite_into_wp Γ hSliceOk hIte⟩,

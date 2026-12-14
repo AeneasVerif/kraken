@@ -45,11 +45,20 @@ syntax "(" &"guard" " := " term ")" : fcSimpOpt
 declare_syntax_cat fcSimpItem
 syntax ("↓" <|> "↑")? (unicode("← ", "<- "))? ident : fcSimpItem
 
+declare_syntax_cat fcRecipeBracketItem
+syntax "*" : fcRecipeBracketItem
+syntax "-" ident : fcRecipeBracketItem
+syntax ("↓" <|> "↑")? (unicode("← ", "<- "))? term : fcRecipeBracketItem
+
 declare_syntax_cat fcRecipeArg
 syntax ident : fcRecipeArg
+syntax "_" : fcRecipeArg
 syntax num : fcRecipeArg
 syntax str : fcRecipeArg
 syntax "(" term ")" : fcRecipeArg
+syntax "⟨" Lean.Parser.Tactic.rcasesPatLo,* "⟩" : fcRecipeArg
+syntax "at " (ident <|> "*") (" ⊢")? : fcRecipeArg
+syntax "[" fcRecipeBracketItem,* "]" : fcRecipeArg
 
 /-- Declare a zero-quotation named simp/leaf set stored in a `SimpleScopedEnvExtension`. -/
 syntax (name := fcSimpSetCmd)

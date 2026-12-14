@@ -13,8 +13,10 @@ public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 import LeanQbe.T.Examples.Native.CecProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # CEC v2 & Front-Door FastInterp Base-0 Wrapper Proofs (`FastInterp.CecFiLemmas`)
@@ -167,8 +169,8 @@ public theorem cec_check_fi_wp (Γ : Env)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs2']
   have hm_in :
       (region (fiAlign64Bv po') (n'.toNat - fiAlign64PadNat po'.toNat) ⋆
-        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m' :=
-    sep_cast hm' (by ac_rfl)
+        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m' := by
+    fperm hm'
   obtain ⟨workBs, hworkBs_len, hm_work⟩ := region_sep_elim hm_in
   have hpay_len_nat : (FiHdr.payload bs1').length = bs1'.length - 16 := by
     simp [FiHdr.payload, fiHdrSize]
@@ -177,9 +179,7 @@ public theorem cec_check_fi_wp (Γ : Env)
         bytesMem (fiAlign64Bv po') workBs ⋆ R') m' := by
     rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2' _ (by omega),
       bytesMem_eq_bytes (fiAlign64Bv po') workBs (by have := n'.isLt; omega)]
-    have hm_work' : (bytes (fiAlign64Bv po') workBs ⋆
-        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m' := hm_work
-    exact sep_cast hm_work' (by ac_rfl)
+    fperm [bytes] hm_work
   have hpay_len : (FiHdr.payload bs1').length = (BitVec.ofNat 64 (bs1'.length - 16)).toNat := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hpay_len_nat]
   have hcap_nat : (BitVec.ofNat 64 (n'.toNat - fiAlign64PadNat po'.toNat)).toNat =
@@ -192,16 +192,10 @@ public theorem cec_check_fi_wp (Γ : Env)
   rw [hcap_nat] at hwl
   rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2' _ (by omega),
     bytesMem_eq_bytes (fiAlign64Bv po') workBs' (by have := n'.isLt; omega)] at hm''
-  have hm'_reg :
-      (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆
-        region (fiAlign64Bv po') (n'.toNat - fiAlign64PadNat po'.toNat) ⋆ R') m'' := by
-    have hm_rot : (bytes (fiAlign64Bv po') workBs' ⋆
-        (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m'' :=
-      sep_cast hm'' (by ac_rfl)
-    have hm_r := sep_mono (fun _ hb => by
-      have hr := bytes_to_region hb; rwa [hwl] at hr) hm_rot
-    exact sep_cast hm_r (by ac_rfl)
-  exact hQ' res m'' ⟨hdom, h20, h10⟩ hm'_reg
+  have hm_r := sep_mono (fun _ hb => by have hr := bytes_to_region hb; rwa [hwl] at hr)
+    (by fperm hm'' : (bytes (fiAlign64Bv po') workBs' ⋆
+      (bytes fiInnerInPtr (FiHdr.payload bs1') ⋆ bytes p2' bs2' ⋆ R')) m'')
+  exact hQ' res m'' ⟨hdom, h20, h10⟩ (by fperm hm_r)
 
 /-- Parametric closed `ModuleOk` for `cecFiModOf (cecLinkedModOf K)` via `moduleOk_linkEntry`,
 never unfolding `K` or the 556-fn linked module. -/
@@ -340,13 +334,9 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
     ⟨Or.inr (Or.inr rfl), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
   change Func.wp Γ cec_fd_check_fi_body _ m Q X
   unfold Func.wp cec_fd_check_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
+  fguard_ok (hQ 0#64 m hzero) => hge16
+  have h16 : 16 ≤ bs1.length := by rw [hlen1] at hge16; omega
+  fsteps_straight
   have hpay_len_nat : (FiHdr.payload bs1).length = bs1.length - 16 := by
     simp [FiHdr.payload, fiHdrSize]
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
@@ -362,8 +352,7 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
     rw [bytes_zero_split16 h16 (by omega)] at hm
     rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega), bytesMem_eq_bytes p2 _ (by omega),
       bytesMem_eq_bytes po _ (by rw [List.length_replicate]; have := n.isLt; omega)]
-    unfold fiInnerInPtr
-    exact sep_cast hm (by ac_rfl)
+    fperm [fiInnerInPtr] hm
   refine ⟨fun rs m' => CecFdFiPostOf
       (fun packBs => ∃ a0 a1 rmBs, parseFdPairPack packBs = some (a0, a1, rmBs) ∧
         FdStepEquiv a0 a1 rmBs)
@@ -383,7 +372,7 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
     intro res _ hdom h20 h10
     exact ⟨hdom, h20, h10⟩
   · rintro ⟨r, ⟨⟩⟩ m' hpost
-    c0_hstraight
+    fsteps_straight
     exact hQ r m' hpost
 
 private theorem cec_fd_check_fi_fresh : "cec_fd_check_fi" ∉ cecFdMod.names := by
@@ -512,5 +501,14 @@ public theorem cec_fd_check_fi_base0_detOutcome (bs1 bs2 : List UInt8) (n : Nat)
     linkEntry_noStackAlloc cec_fd_check_fi cecFdCheckBytesExtern (by t_kernel_rfl)
   exact detOutcome_spec cecFdFiMod_moduleOk rfl (cecFdFiModOf_entry_mem cecFdMod)
     (linkEntryEnv_entry (cecFdFiSpec_of_base0 _ _ bs1 bs2 n hfit))
+
+private theorem cecFiLemmas_std3_bundle : True := by
+  let _ := @cec_check_fi_wp; let _ := @cecPlanFiMod_moduleOk
+  let _ := @cec_check_fi_base0_wp; let _ := @cec_check_fi_base0_detOutcome
+  let _ := @cec_fd_check_fi_wp; let _ := @cecFdFiMod_moduleOk
+  let _ := @cec_fd_check_fi_base0_wp; let _ := @cec_fd_check_fi_base0_detOutcome
+  trivial
+
+#assert_std3 cecFiLemmas_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.Native.NativeRealizationCommon
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free `LratBytes` Realization & Concrete `Returns` Witnesses (`NativeLratBytesCommon`)
@@ -59,13 +60,7 @@ public theorem lrat_exact_callSpec (cnfBytes prfBytes : List UInt8) (workLen : N
           dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
           have hreg : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ arenaMem inRest)) ⋆
               region p2 b2.length) m := sep_mono_r (fun _ hf => ⟨b2, rfl, hf.symm⟩) hm
-          have hassoc : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ arenaMem inRest)) ⋆
-              region p2 b2.length) =
-              ((Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ region p2 b2.length) ⋆ arenaMem inRest) := by
-            rw [sep_assoc (Eq (b0.At p0)), sep_assoc (Eq (b1.At p1)),
-                sep_comm (arenaMem inRest) (region p2 b2.length)]
-            simp only [sep_assoc]
-          exact sep_cast hreg hassoc
+          fperm hreg
         exact lratCheckBytes_exact lratBytesEnv
           (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
           (nativeArgs ((p0, b0) :: (p1, b1) :: inRest) [(p2, b2)] (lratAbi workLen).args.toList)

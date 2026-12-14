@@ -55,9 +55,12 @@ Baochip-1x BIO subsystem (`qBioBdmaSiliconWrap`):
 ## Explicit BIO Trusted Computing Base (TCB) & Scope
 
 Every consumer of `BioZeroGapCert` should account for the following explicit TCB boundaries:
-- **`VSP1` (`ByteSpanNetlistSat`) is syntactic, not a full Verilog semantic parser:** it checks
-  contiguous byte coverage of SHA-256-pinned `bio_netlist_redacted.v`, span-anchored instances,
-  and structural port/flop/cut tables, leaving `BioElab` and `BioCells` in the front-end TCB
+- **`VSP1` (`ByteSpanNetlistSat`) is a byte-span/ELAG consistency check, not a Verilog parser:**
+  it checks contiguous byte-span partitioning of SHA-256-pinned `bio_netlist_redacted.v` and
+  internal structural consistency of `(w, v)` against `ELAG` (it does not parse Verilog syntax,
+  require every statement to have a `VSP1` record, or semantically bind `instIdx` to `v.spans`;
+  see `VerilogSpanNative.Spec`). The Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`,
+  `Elab`, `BioElab`, `emitElabAigWitness`) and `BioCells` therefore remain in the front-end TCB
   (cross-checked end-to-end against `qBioBdmaSiliconWrap` via CEC and ARiSCA).
 - **`D-MB-CDN` async-reset modeling (`3,348` FFs):** multi-bit `MB2`/`MB4` composite wrappers
   (`3,348` of `3,845` async FFs: `3,713` async-clear + `132` async-preset) follow the documented

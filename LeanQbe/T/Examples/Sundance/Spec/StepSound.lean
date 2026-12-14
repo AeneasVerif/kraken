@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CC.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems
 import Init.Omega
 
 /-!

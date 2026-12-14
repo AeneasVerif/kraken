@@ -586,7 +586,7 @@ theorem lk_cinfo_can_unfold_wp (Γ : Env)
         rw [ite_eq_right hsc_ne]
         refine ⟨hdr, R, hm, ?_⟩
         by_cases h1 : hdr.tag = 1#8
-        · rw [ite_eq_left (Or.inl h1)] at hbr
+        · rw [ite_eq_left h1] at hbr
           rcases hbr with ⟨vp, cv, lp, n1, n2, R1, R2, R3, hc1, hc2, hc3, hch1, hch2, hQ⟩
           have ht1 : hdr.tag.setWidth 32 = 1#32 := by rw [h1]; rfl
           sym =>
@@ -607,30 +607,7 @@ theorem lk_cinfo_can_unfold_wp (Γ : Env)
                       beq_false_of_ne heq
                     rw [hbf] at hQ; sym => fsteps
         · have htne1 : hdr.tag.setWidth 32 ≠ 1#32 := fun he => h1 ((bv8_sw32_eq_iff _ _).mp he)
-          by_cases h2 : hdr.tag = 2#8
-          · rw [ite_eq_left (Or.inr h2)] at hbr
-            rcases hbr with ⟨vp, cv, lp, n1, n2, R1, R2, R3, hc1, hc2, hc3, hch1, hch2, hQ⟩
-            have ht2 : hdr.tag.setWidth 32 = 2#32 := by rw [h2]; rfl
-            sym =>
-              fsteps
-              ftactic =>
-                apply wp_call_of_spec; apply hNumLp
-                dsimp only [vals, Arg.val, lkCinfoNumLParamsSpec]
-                refine ⟨vp, cv, lp, n1, R1, R2, R3, hc1, hc2, hc3, hch1, ?_⟩
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    apply wp_call_of_spec; apply hLen
-                    dsimp only [vals, Arg.val, lkListLengthSpec]
-                    refine ⟨n2, hch2, ?_⟩
-                    by_cases heq : BitVec.ofNat 64 n1 = BitVec.ofNat 64 n2
-                    · simp only [heq, beq_self_eq_true, ↓reduceIte] at hQ; sym => fsteps
-                    · have hbf : (BitVec.ofNat 64 n1 == BitVec.ofNat 64 n2) = false :=
-                        beq_false_of_ne heq
-                      rw [hbf] at hQ; sym => fsteps
-          · have htne2 : hdr.tag.setWidth 32 ≠ 2#32 := fun he => h2 ((bv8_sw32_eq_iff _ _).mp he)
-            have hn12 : ¬ (hdr.tag = 1#8 ∨ hdr.tag = 2#8) := fun h => h.elim h1 h2
-            rw [ite_eq_right hn12] at hbr; sym => fsteps
+          rw [ite_eq_right h1] at hbr; sym => fsteps
 
 theorem lk_whnf_cache_init_wp (Γ : Env) :
     ∀ xs m Q X, lkWhnfCacheInitSpec xs m Q X → Func.wp Γ lk_whnf_cache_init.body xs m Q X := by

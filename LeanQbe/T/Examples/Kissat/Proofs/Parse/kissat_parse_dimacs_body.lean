@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_parse_dimacs_body_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Src.Parse
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

@@ -952,6 +952,236 @@ theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32im
       exact ⟨by rw [hMemEn, hDisj hOp_Jal hOp_Ld (by decide) hJal1,
         hDisj hOp_Jal hOp_St (by decide) hJal1]; decide, Or.inl hBC⟩
 
+private theorem rsUse_of_bits
+    (iLd iSt iOpi iOpr iM iLui iAui iJal iJlr iBr iFnc iFncD f3_2 f3_1 b28 b27 : BitVec 1)
+    {r1 r2 mul div mem wr : BitVec 1} {s1 : Src1Ctrl} {s2 : Src2Ctrl} {br : BranchCtrl}
+    (hLeg : ((iLd ||| (iSt ||| (iOpi ||| (iOpr ||| (iM ||| (0#1 ||| (0#1 ||| (0#1 ||| (0#1 |||
+      (0#1 ||| (0#1 ||| (iLui ||| (iAui ||| (iJal ||| (iJlr ||| (iBr ||| (0#1 ||| (0#1 |||
+      (0#1 ||| 0#1))))))))))))))))))) ||| (iFnc ||| iFncD)) = 1#1)
+    (hR1 : r1 = iLd ||| (iSt ||| ((iOpi ||| iOpr) ||| (iM ||| (0#1 |||
+      ((0#1 ||| 0#1) ||| (0#1 ||| (iBr ||| (iJlr ||| (iFncD |||
+        (0#1 &&& BitVec.ofBool (f3_2 == 0#1))))))))))))
+    (hR2 : r2 = iSt ||| (iOpr ||| (iM ||| (0#1 ||| (0#1 ||| (0#1 ||| iBr))))))
+    (hS1 : s1 = Src1Ctrl.ofQ (
+      if ((0#1 &&& f3_2) != 0#1) = true then Src1Ctrl.urs1.toQ
+      else if (((iJal ||| iJlr) ||| ((iFnc ||| iFncD) |||
+          (((0#1 ||| 0#1) ||| 0#1) &&& BitVec.ofBool (f3_1 == 0#1)))) != 0#1) = true then
+        Src1Ctrl.pcInc.toQ
+      else if ((iLui ||| iAui) != 0#1) = true then Src1Ctrl.imu.toQ
+      else Src1Ctrl.rs1.toQ))
+    (hS2 : s2 = Src2Ctrl.ofQ (
+      if (((iLui ||| iAui) ||| ((iJal ||| iJlr) ||| ((0#1 ||| 0#1) |||
+          (0#1 ||| (iFnc ||| iFncD))))) != 0#1) = true then Src2Ctrl.pc.toQ
+      else if (iSt != 0#1) = true then Src2Ctrl.ims.toQ
+      else if ((iLd ||| iOpi) != 0#1) = true then Src2Ctrl.imi.toQ
+      else Src2Ctrl.rs2.toQ))
+    (hBr : br = BranchCtrl.ofQ (
+      if (iJlr != 0#1) = true then BranchCtrl.jalr.toQ
+      else if (iJal != 0#1) = true then BranchCtrl.jal.toQ
+      else if (iBr != 0#1) = true then BranchCtrl.b.toQ
+      else BranchCtrl.inc.toQ))
+    (hMul : mul = iM &&& BitVec.ofBool (f3_2 == 0#1))
+    (hDiv : div = iM &&& f3_2)
+    (hMem : mem = iLd ||| (iSt ||| ((0#1 ||| 0#1) ||| 0#1)))
+    (hWr : wr = iSt ||| (0#1 ||| (0#1 ||| (iOpr ||| (iM ||| (0#1 ||| (iLui |||
+      (iBr ||| (iJlr ||| ((0#1 ||| (0#1 ||| (0#1 ||| (0#1 ||| (0#1 ||| 0#1))))) |||
+      (iJal &&& (BitVec.ofBool (b28 == 0#1) ||| b27))))))))))))
+    (hLdDisj : iLd = 1#1 →
+      iSt = 0#1 ∧ iOpr = 0#1 ∧ iM = 0#1 ∧ iLui = 0#1 ∧ iBr = 0#1 ∧ iJlr = 0#1 ∧ iJal = 0#1) :
+    (s1 = .rs1 → r1 = 1#1) ∧ (s2 = .rs2 → r2 = 1#1) ∧ (br = .jalr → r1 = 1#1) ∧
+    (mul = 1#1 → r1 = 1#1 ∧ r2 = 1#1) ∧ (div = 1#1 → r1 = 1#1 ∧ r2 = 1#1) ∧
+    (mem = 1#1 → wr = 1#1 → r2 = 1#1) := by
+  subst hR1 hR2 hS1 hS2 hBr hMul hDiv hMem hWr
+  simp only [bv1_zero_or, bv1_or_zero, bv1_zero_and,
+    show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte] at hLeg ⊢
+  have hOr0 : ∀ {a b : BitVec 1}, (a ||| b) = 0#1 → a = 0#1 ∧ b = 0#1 := by decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro h1
+    have hJM0 : ((iJal ||| iJlr) ||| (iFnc ||| iFncD)) = 0#1 := by
+      rcases bv1_cases ((iJal ||| iJlr) ||| (iFnc ||| iFncD)) with h0 | h2; exact h0
+      rw [h2] at h1; simp at h1; exact absurd h1 (by decide)
+    rw [hJM0] at h1
+    have hU0 : (iLui ||| iAui) = 0#1 := by
+      rcases bv1_cases (iLui ||| iAui) with h0 | h2; exact h0
+      rw [h2] at h1; simp at h1; exact absurd h1 (by decide)
+    obtain ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩ := And.imp hOr0 hOr0 (hOr0 hJM0)
+    obtain ⟨rfl, rfl⟩ := hOr0 hU0
+    simp only [bv1_zero_or, bv1_or_zero] at hLeg ⊢
+    exact (by decide : ∀ a b c d e f : BitVec 1,
+      (a ||| (b ||| (c ||| (d ||| (e ||| f))))) = 1#1 →
+      (a ||| (b ||| ((c ||| d) ||| (e ||| f)))) = 1#1) _ _ _ _ _ _ hLeg
+  · intro h2
+    have hA0 : ((iLui ||| iAui) ||| ((iJal ||| iJlr) ||| (iFnc ||| iFncD))) = 0#1 := by
+      rcases bv1_cases ((iLui ||| iAui) ||| ((iJal ||| iJlr) ||| (iFnc ||| iFncD))) with h0 | h1
+      · exact h0
+      · rw [h1] at h2; simp at h2; exact absurd h2 (by decide)
+    rw [hA0] at h2
+    have hSt0 : iSt = 0#1 := by
+      rcases bv1_cases iSt with h0 | h1; exact h0
+      rw [h1] at h2; simp at h2; exact absurd h2 (by decide)
+    rw [hSt0] at h2
+    have hLI0 : (iLd ||| iOpi) = 0#1 := by
+      rcases bv1_cases (iLd ||| iOpi) with h0 | h1; exact h0
+      rw [h1] at h2; simp at h2; exact absurd h2 (by decide)
+    obtain ⟨⟨rfl, rfl⟩, ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩ :=
+      And.imp hOr0 (fun h => And.imp hOr0 hOr0 (hOr0 h)) (hOr0 hA0)
+    obtain ⟨rfl, rfl⟩ := hOr0 hLI0
+    subst hSt0
+    simp only [bv1_zero_or, bv1_or_zero] at hLeg ⊢
+    exact hLeg
+  · intro hJ
+    have hJlr1 : iJlr = 1#1 := by
+      rcases bv1_cases iJlr with h0 | h1
+      · rw [h0] at hJ
+        rcases bv1_cases iJal with rfl | rfl <;> rcases bv1_cases iBr with rfl | rfl <;>
+          exact absurd hJ (by decide)
+      · exact h1
+    rw [hJlr1]; simp [bv1_one_or, bv1_or_one]
+  · intro hM
+    have hM1 : iM = 1#1 := ((bv1_and_eq_one_iff _ _).mp hM).1
+    rw [hM1]; exact ⟨by simp [bv1_one_or, bv1_or_one], by simp [bv1_one_or, bv1_or_one]⟩
+  · intro hD
+    have hM1 : iM = 1#1 := ((bv1_and_eq_one_iff _ _).mp hD).1
+    rw [hM1]; exact ⟨by simp [bv1_one_or, bv1_or_one], by simp [bv1_one_or, bv1_or_one]⟩
+  · intro hEn hW
+    have hSt1 : iSt = 1#1 := by
+      rcases bv1_cases iSt with h0 | h1
+      · rw [h0, bv1_or_zero] at hEn
+        obtain ⟨_, hOpr, hM, hLui, hBr, hJlr, hJal⟩ := hLdDisj hEn
+        rw [h0, hOpr, hM, hLui, hBr, hJlr, hJal] at hW
+        simp at hW
+      · exact h1
+    rw [hSt1]; simp [bv1_one_or]
+
+set_option maxHeartbeats 400000 in
+/-- Bare-M-mode RV32IM operand-usage soundness: every datapath consumer of `rs1`/`rs2`
+implies `rs1Use = 1#1` / `rs2Use = 1#1`. -/
+theorem rv32Decode_bareMMode_rsUse (inst : BitVec 32) (hBare : IsBareMModeRv32imInst inst) :
+    let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
+    let c := d.ctrl
+    (c.src1Ctrl = .rs1 → d.rs1Use = 1#1) ∧
+    (c.src2Ctrl = .rs2 → d.rs2Use = 1#1) ∧
+    (c.branchCtrl = .jalr → d.rs1Use = 1#1) ∧
+    (c.isMul = 1#1 → d.rs1Use = 1#1 ∧ d.rs2Use = 1#1) ∧
+    (c.isDiv = 1#1 → d.rs1Use = 1#1 ∧ d.rs2Use = 1#1) ∧
+    (c.memEn = 1#1 → c.memWr = 1#1 → d.rs2Use = 1#1) := by
+  have hLeg : rv32LegalOfClassEval (rv32ClassifyEval inst) = 1#1 :=
+    rv32LegalEval_of_decode_legal inst hBare.2.1
+  have hEq := rv32Decode_legal_eq_ctrlOf_full inst hLeg
+  have hOps := rv32ClassifyEval_op_facts inst
+  have hZ := rv32ClassifyEval_bare_zeros inst hBare
+  dsimp only
+  rw [hEq]
+  generalize rv32ClassifyEval inst = cls at hLeg hOps hZ ⊢
+  rcases cls with ⟨iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
+    iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ⟨⟩⟩
+  dsimp only [Decode.Rv32ClassRec.ofQ] at hOps hZ
+  obtain ⟨hOp_Lui, _, hOp_Jal, hOp_Jlr, hOp_Br, hOp_Ld, hOp_St, _, hOp_Opr, hOp_M, _⟩ := hOps
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hZ
+  have hDisj : ∀ {a b : BitVec 1} {op1 op2 : BitVec 7},
+      (a = 1#1 → inst.extractLsb' 0 7 = op1) → (b = 1#1 → inst.extractLsb' 0 7 = op2) →
+      op1 ≠ op2 → a = 1#1 → b = 0#1 := by
+    intro a b op1 op2 ha hb hne h1
+    rcases bv1_cases b with h0 | h2; exact h0; exact absurd ((ha h1).symm.trans (hb h2)) hne
+  exact rsUse_of_bits iLd iSt iOpi iOpr iM iLui iAui iJal iJlr iBr iFnc iFncD
+    ((inst.extractLsb' 12 3).extractLsb' 2 1) ((inst.extractLsb' 12 3).extractLsb' 1 1)
+    (inst.extractLsb' 28 1) (inst.extractLsb' 27 1) hLeg
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h1 =>
+      ⟨hDisj hOp_Ld hOp_St (by decide) h1, hDisj hOp_Ld (fun h => (hOp_Opr h).1) (by decide) h1,
+       hDisj hOp_Ld (fun h => (hOp_M h).1) (by decide) h1, hDisj hOp_Ld hOp_Lui (by decide) h1,
+       hDisj hOp_Ld hOp_Br (by decide) h1, hDisj hOp_Ld hOp_Jlr (by decide) h1,
+       hDisj hOp_Ld hOp_Jal (by decide) h1⟩)
+
+private theorem srcPluginFn_rs1_indep (pc rs1 rs1' rs2 : BitVec 32) (instHi : BitVec 25)
+    (s1c : Src1Ctrl) (s2c : BitVec 2) (fz lu us : BitVec 1) (hNe : s1c ≠ .rs1) :
+    evalQFns AluBranchShift.srcPluginFn (0#1, rs1, rs2, pc, instHi, s1c.toQ, s2c, fz, lu, us, ()) =
+    evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1', rs2, pc, instHi, s1c.toQ, s2c, fz, lu, us, ()) := by
+  cases s1c with
+  | rs1 => exact absurd rfl hNe
+  | imu => rfl
+  | pcInc => rfl
+  | urs1 => rfl
+
+private theorem srcPluginFn_rs2_indep (pc rs1 rs2 rs2' : BitVec 32) (instHi : BitVec 25)
+    (s1c : BitVec 2) (s2c : Src2Ctrl) (fz lu us : BitVec 1) (hNe : s2c ≠ .rs2) :
+    evalQFns AluBranchShift.srcPluginFn (0#1, rs1, rs2, pc, instHi, s1c, s2c.toQ, fz, lu, us, ()) =
+    evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1, rs2', pc, instHi, s1c, s2c.toQ, fz, lu, us, ()) := by
+  cases s2c with
+  | rs2 => exact absurd rfl hNe
+  | imi => rfl
+  | ims => rfl
+  | pc => rfl
+
+/-- `AluBranchShift.srcPluginFn` is invariant under unused `rs1`/`rs2` for bare M-mode RV32IM. -/
+theorem srcPluginFn_eq_of_rsUse (inst pc rs1 rs1' rs2 rs2' : BitVec 32)
+    (hBare : IsBareMModeRv32imInst inst)
+    (h1 : (DecodeSpecs.rv32DecodeEval inst).2.1 = 1#1 → rs1 = rs1')
+    (h2 : (DecodeSpecs.rv32DecodeEval inst).2.2.1 = 1#1 → rs2 = rs2') :
+    let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+    evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1, rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+       c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) =
+    evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1', rs2', pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+       c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) := by
+  have hUse := rv32Decode_bareMMode_rsUse inst hBare
+  dsimp only
+  have hStep1 :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      evalQFns AluBranchShift.srcPluginFn
+        (0#1, rs1, rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+         c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) =
+      evalQFns AluBranchShift.srcPluginFn
+        (0#1, rs1', rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+         c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) := by
+    by_cases hS1 :
+        (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.src1Ctrl = .rs1
+    · rw [h1 (hUse.1 hS1)]
+    · exact srcPluginFn_rs1_indep _ _ _ _ _ _ _ _ _ _ hS1
+  have hStep2 :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      evalQFns AluBranchShift.srcPluginFn
+        (0#1, rs1', rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+         c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) =
+      evalQFns AluBranchShift.srcPluginFn
+        (0#1, rs1', rs2', pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+         c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ()) := by
+    by_cases hS2 :
+        (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.src2Ctrl = .rs2
+    · rw [h2 (hUse.2.1 hS2)]
+    · exact srcPluginFn_rs2_indep _ _ _ _ _ _ _ _ _ _ hS2
+  exact hStep1.trans hStep2
+
+private theorem branchUnitFn_rs1_indep (pcHi : BitVec 31) (rs1 rs1' : BitVec 32)
+    (instHi : BitVec 25) (bc : BranchCtrl) (pr : BitVec 1)
+    (src : AluBranchShift.SrcOut.qtype.interp) (hNe : bc ≠ .jalr) :
+    evalQFns AluBranchShift.branchUnitFn (bc.toQ, pr, 0#1, rs1, pcHi, instHi, src, ()) =
+    evalQFns AluBranchShift.branchUnitFn (bc.toQ, pr, 0#1, rs1', pcHi, instHi, src, ()) := by
+  cases bc with
+  | inc => rfl
+  | b => rfl
+  | jal => rfl
+  | jalr => exact absurd rfl hNe
+
+/-- `AluBranchShift.branchUnitFn` is invariant under unused `rs1` for bare M-mode RV32IM. -/
+theorem branchUnitFn_eq_of_rs1Use (inst : BitVec 32) (pcHi : BitVec 31)
+    (rs1 rs1' : BitVec 32) (src : AluBranchShift.SrcOut.qtype.interp)
+    (hBare : IsBareMModeRv32imInst inst)
+    (h1 : (DecodeSpecs.rv32DecodeEval inst).2.1 = 1#1 → rs1 = rs1') :
+    let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+    evalQFns AluBranchShift.branchUnitFn
+      (c.branchCtrl.toQ, c.predBranched, 0#1, rs1, pcHi, inst.extractLsb' 7 25, src, ()) =
+    evalQFns AluBranchShift.branchUnitFn
+      (c.branchCtrl.toQ, c.predBranched, 0#1, rs1', pcHi, inst.extractLsb' 7 25, src, ()) := by
+  have hUse := rv32Decode_bareMMode_rsUse inst hBare
+  dsimp only
+  by_cases hB :
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.branchCtrl = .jalr
+  · rw [h1 (hUse.2.2.1 hB)]
+  · exact branchUnitFn_rs1_indep _ _ _ _ _ _ _ hB
+
 end
 
 private theorem bv32_lo1_zero_of_even (x : BitVec 32) (h : x.getLsbD 0 = false) :

@@ -8,9 +8,10 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
-public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
@@ -27,28 +28,22 @@ set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Sls.Proofs
 
 open Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.Wasm
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Arena
-open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Vibesat.Spec
-open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-open LeanQbe.T.Examples.Vibesat.Sls.Src
-open LeanQbe.T.Examples.Vibesat.Sls.Spec
+open LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Sls.Src LeanQbe.T.Examples.Vibesat.Sls.Spec
 open Kraken.Bedrock2.Test
 
-/-! ## 0. Compatibility Helper & Memory Footprint -/
+/-! ## 0. Compatibility Helper, Memory Footprint, & FrameCalc V2.9 Recipes -/
 
 public theorem bv64_shl1_toNat (a : BitVec 64) (h : 2 * a.toNat < 2 ^ 64) :
     (a <<< 1#64).toNat = 2 * a.toNat := by c0_grind
@@ -61,21 +56,23 @@ private abbrev SlsExpMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
 
 fc_unfold SlsExpMem
 
+local fc_simp_set! slsArrSetSimp := [
+  slsExportArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp
+]
+
 private theorem slsExpMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {memBase : BitVec 64} {wmem : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h slsExportArrs vs ⋆ bytes memBase wmem ⋆ R) m) :
     SlsExpMem hp h vs memBase wmem R m := by
-  unfold SlsExpMem
-  simp only [slsExportArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
-  framecalc using hm
+  fsimp [slsArrSetSimp] at hm
+  fperm [SlsExpMem] hm
 
 private theorem slsExpMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {memBase : BitVec 64} {wmem : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : SlsExpMem hp h vs memBase wmem R m) :
     (Eq (h.At hp) ⋆ ArrSet h slsExportArrs vs ⋆ bytes memBase wmem ⋆ R) m := by
-  unfold SlsExpMem at hm
-  simp only [slsExportArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
-  framecalc using hm
+  fsimp [slsArrSetSimp]
+  fperm [SlsExpMem] hm
 
 private theorem slsExp_arrLens {h : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h slsExportArrs vs) :
@@ -98,6 +95,22 @@ private theorem slsLoopInv_of {hp memBase memBytes lim pos : BitVec 64}
     (hp_le : pos.toNat ≤ lim.toNat) :
     SlsLoopInv hp h vs memBase memBytes lim R pos m :=
   ⟨w, hw, hp_le, hm⟩
+
+local fc_grind_recipe! sls_inv := "
+  ftactic =>
+    exact slsLoopInv_of (by first | fperm [SlsExpMem] | framecalc) (by omega) (by c0_grind)
+"
+
+local fc_grind_recipe! sls_retF :=
+  "ftactic => exact hretF _ _ (by first | fperm [SlsExpMem] | framecalc) (by omega)"
+
+local fc_grind_recipe! sls_wstep := "
+  ftactic => refine ⟨_, ?_, by c0_grind, by first | fperm [SlsExpMem] | framecalc⟩; omega
+"
+
+local fc_grind_recipe! sls_winit := "
+  ftactic => refine ⟨_, ?_, Nat.zero_le _, by first | fperm [SlsExpMem] | framecalc⟩; omega
+"
 
 /-! ## 1. Sub-Expression Split & Phase WP Proofs -/
 
@@ -136,15 +149,15 @@ private theorem sls_exp_epilogue_wp {Γ : Env}
       fsteps_nogrp; fcall! hWr32; fsteps_nogrp; fcall! hWr32; fsteps_nogrp; fcall! hWr32
       fsteps_nogrp; fcall! hWr32; fsteps_nogrp; fcall! hWr32; fsteps_nogrp; fcall! hWr32
       fsteps_nogrp
-      · ftactic => exact hretF _ _ (by framecalc) (by omega)
-      · ftactic => exact hretF _ _ (by framecalc) (by omega)
+      · frecipe sls_retF
+      · frecipe sls_retF
       · ftactic =>
-          refine hQ true _ 4096#32 _ _ ?_ (slsExpMem_to_arrSet (by framecalc))
+          refine hQ true _ 4096#32 _ _ ?_
+            (slsExpMem_to_arrSet (by first | fperm [SlsExpMem] | framecalc))
           omega
     · fsteps_nogrp
       · ftactic => exact hretF w5 m5 hm5 hw5
-      · ftactic => exact ⟨w5, hw5, hm5⟩
-      · ftactic => exact ⟨w5, hw5, hm5⟩
+      all_goals (ftactic => exact ⟨w5, hw5, hm5⟩)
 
 private theorem sls_exp_bins_wp {Γ : Env}
     (hWr32 : Γ.Has "vg_wr32" vgWr32Spec) (hWr16 : Γ.Has "vg_wr16" vgWr16Spec)
@@ -190,14 +203,15 @@ private theorem sls_exp_bins_wp {Γ : Env}
       · fjoin! (fun (pos5a, _nbins5a, ()) m5a => Inv pos5a m5a)
         · fsteps_nogrp
           · ftactic => c0_grind
-          · ftactic => exact ⟨by c0_grind, slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
+          · ftactic =>
+              exact ⟨by c0_grind, slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
         · fsteps_nogrp
           · ftactic =>
               have h2l0_lt : 2 * l0.toNat < vs.watch_vec.length := by c0_grind
               have h2l0_1_lt : 2 * l0.toNat + 1 < vs.watch_vec.length := by c0_grind
             fsteps_nogrp
             fjoin! (fun (pos5j, _nbins5j, ()) m5j => Inv pos5j m5j)
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+            · frecipe sls_inv
             · fsteps_nogrp
               · ftactic =>
                   let offV : BitVec 64 := BitVec.setWidth 64 (vs.watch_vec[2 * l0.toNat]'h2l0_lt)
@@ -212,7 +226,7 @@ private theorem sls_exp_bins_wp {Γ : Env}
                 · fsteps_nogrp
                   · ftactic =>
                       exact ⟨by dsimp only [offV]; c0_grind,
-                        slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
+                        slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
                 · fsteps_nogrp
                   · ftactic =>
                       have hp5_lt : p5.toNat < offV.toNat + wszV.toNat := by
@@ -224,36 +238,28 @@ private theorem sls_exp_bins_wp {Γ : Env}
                         q5c.toNat ≤ offV.toNat + wszV.toNat + 1 ∧ Inv p5c m5c)
                     · ftactic => omega
                     · ftactic =>
-                        exact ⟨by omega, slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
+                        exact ⟨by omega,
+                          slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
                     · fsteps_nogrp
                       · fjoin! (fun (p5d, _nb5d, ()) m5d => Inv p5d m5d)
                         · fsteps_nogrp
                           · ftactic =>
                               exact ⟨by c0_grind, by c0_grind,
-                                slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
+                                slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
                         · fsteps_nogrp
-                          · ftactic => exact hretF _ _ (by framecalc) (by omega)
-                          · fcall! hWr32
-                            fsteps_nogrp
-                            fcall! hWr32
-                            fsteps_nogrp
-                            · ftactic =>
-                                exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-                          · ftactic =>
-                              exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-                          · ftactic =>
-                              exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-                          · ftactic =>
-                              exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+                          · frecipe sls_retF
+                          · fcall! hWr32; fsteps_nogrp; fcall! hWr32; fsteps_nogrp
+                            · frecipe sls_inv
+                          all_goals frecipe sls_inv
                       · ftactic =>
                           exact ⟨by c0_grind, by c0_grind,
-                            slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
-                  · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-              · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-              · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-          · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+                            slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
+                  · frecipe sls_inv
+              all_goals frecipe sls_inv
+          · frecipe sls_inv
       · ftactic =>
-          exact sls_exp_epilogue_wp hWr32 hWr16 hmb_lt h16k (hm5 := by framecalc) (by omega) hQ
+          exact sls_exp_epilogue_wp hWr32 hWr16 hmb_lt h16k
+            (hm5 := by fperm [SlsExpMem]) (by omega) hQ
 
 private theorem sls_exp_arena_wp {Γ : Env}
     (hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec)
@@ -297,7 +303,7 @@ private theorem sls_exp_arena_wp {Γ : Env}
     fjoin! (fun (pos4, _ncls4, _cref4, ()) m4 => Inv pos4 m4)
     · ftactic =>
         exact sls_exp_bins_wp hWr32 hWr16 hb hlen hmb_lt hmv_le64k hmv_le_max h16k hlim_hi
-          (hm4 := by framecalc) (by omega) (by c0_grind) hQ
+          (hm4 := by fperm [SlsExpMem]) (by omega) (by c0_grind) hQ
     · floop_inv
         (inv := fun (pos4, _ncls4, cref4, ()) m4 => cref4.toNat < 2 ^ 32 ∧ Inv pos4 m4)
         (μ := fun (_, _, cref4, ()) => h.arena_len.toNat + 1 - cref4.toNat)
@@ -313,10 +319,10 @@ private theorem sls_exp_arena_wp {Γ : Env}
           fsteps_nogrp
           fjoin! (fun (pos4a, _ncls4a, ()) m4a => Inv pos4a m4a)
           · fsteps_nogrp
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+            · frecipe sls_inv
             · ftactic => c0_grind
             · ftactic =>
-                exact ⟨by c0_grind, slsLoopInv_of (by framecalc) (by omega) (by c0_grind)⟩
+                exact ⟨by c0_grind, slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)⟩
           · fsteps_nogrp
             · ftactic =>
                 let sz32 : BitVec 32 := vs.arena[cref4.toNat + 2]'hcref2_ar
@@ -325,10 +331,10 @@ private theorem sls_exp_arena_wp {Γ : Env}
                   dsimp only [sz32]; c0_grind
               fjoin_same
               · fjoin! (fun (pos4g, _ncls4g, ()) m4g => Inv pos4g m4g)
-                · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+                · frecipe sls_inv
                 · fsteps_nogrp
-                  · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-                  · ftactic => exact hretF _ _ (by framecalc) (by omega)
+                  · frecipe sls_inv
+                  · frecipe sls_retF
                   · ftactic =>
                       have hpn_le : pos4.toNat + 4 * (1 + sz32.toNat) ≤ lim.toNat := by
                         dsimp only [sz32] at *; c0_grind
@@ -339,9 +345,7 @@ private theorem sls_exp_arena_wp {Γ : Env}
                         k4.toNat ≤ sz32.toNat ∧ SlsExpMem hp h vs memBase w4k R m4k)
                       (μ := fun (k4, ()) => sz32.toNat - k4.toNat)
                     · fsteps_nogrp
-                      · ftactic =>
-                          refine ⟨_, ?_, Nat.zero_le _, by framecalc⟩
-                          omega
+                      · frecipe sls_winit
                     · fsteps_nogrp
                       · ftactic =>
                           have hk4_lt : k4.toNat < sz32.toNat := by dsimp only [sz32]; c0_grind
@@ -352,11 +356,9 @@ private theorem sls_exp_arena_wp {Γ : Env}
                         fcall! hWr32
                         fsteps_nogrp
                         · ftactic => dsimp only [sz32] at *; c0_grind
-                        · ftactic =>
-                            refine ⟨_, ?_, by c0_grind, by framecalc⟩
-                            omega
+                        · frecipe sls_wstep
                       · ftactic =>
-                          exact slsLoopInv_of (by framecalc) (by omega)
+                          exact slsLoopInv_of (by fperm [SlsExpMem]) (by omega)
                             (by dsimp only [sz32] at *; c0_grind)
               · floop_inv
                   (inv := fun (j4, ()) => j4.toNat ≤ sz32.toNat)
@@ -364,13 +366,9 @@ private theorem sls_exp_arena_wp {Γ : Env}
                 · fsteps_nogrp
                   · ftactic => exact Nat.zero_le _
                 · fsteps_nogrp
-                  · ftactic => dsimp only [sz32] at *; c0_grind
-                  · ftactic => dsimp only [sz32] at *; c0_grind
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-            · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
-        · ftactic => exact slsLoopInv_of (by framecalc) (by omega) (by c0_grind)
+                  all_goals (ftactic => dsimp only [sz32] at *; c0_grind)
+            all_goals frecipe sls_inv
+        · frecipe sls_inv
 
 public theorem vibesat_sls_export_vsl1_wp (Γ : Env)
     (hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec)
@@ -401,8 +399,7 @@ public theorem vibesat_sls_export_vsl1_wp (Γ : Env)
         let clsOff : BitVec 64 := valsOff + vpBytes
         let lim : BitVec 64 := (clsOff + ((memBytes - clsOff) >>> 2#64)) &&& ~~~7#64
         have hvp_b : 3 * h.cur_vars.toNat ≤ vpBytes.toNat ∧
-            vpBytes.toNat ≤ 3 * h.cur_vars.toNat + 3 := by
-          dsimp only [vpBytes, nlits]; c0_grind
+            vpBytes.toNat ≤ 3 * h.cur_vars.toNat + 3 := by dsimp only [vpBytes, nlits]; c0_grind
         have hclsOff : clsOff.toNat = 16416 + vpBytes.toNat := by
           dsimp only [clsOff, valsOff]; c0_grind
         have hcls_lt : clsOff.toNat + 8192 < memBytes.toNat := by
@@ -420,56 +417,41 @@ public theorem vibesat_sls_export_vsl1_wp (Γ : Env)
             have hvi_lt : vi.toNat < 2 * h.cur_vars.toNat := by c0_grind
             have hoff1 : (valsOff + vi).toNat + 1 ≤ memBytes.toNat := by
               dsimp only [valsOff]; c0_grind
-          fsteps_nogrp
-          fcall! hWr8
-          fsteps_nogrp
+          fsteps_nogrp; fcall! hWr8; fsteps_nogrp
           · ftactic => c0_grind
-          · ftactic =>
-              refine ⟨_, ?_, by c0_grind, by framecalc⟩
-              omega
+          · frecipe sls_wstep
         · floop_inv
             (inv := fun (pi, ()) m2 => ∃ w2, w2.length = memBytes.toNat ∧
               pi.toNat ≤ h.cur_vars.toNat ∧ SlsExpMem hp h vs memBase w2 R m2)
             (μ := fun (pi, ()) => h.cur_vars.toNat - pi.toNat)
           · fsteps_nogrp
-            · ftactic =>
-                refine ⟨_, ?_, Nat.zero_le _, by framecalc⟩
-                omega
+            · frecipe sls_winit
           · fsteps_nogrp
             · ftactic =>
                 have hpi_lt : pi.toNat < h.cur_vars.toNat := by c0_grind
                 have hoff2 : (valsOff + nlits + pi).toNat + 1 ≤ memBytes.toNat := by
                   dsimp only [valsOff, nlits]; c0_grind
-              fsteps_nogrp
-              fcall! hWr8
-              fsteps_nogrp
+              fsteps_nogrp; fcall! hWr8; fsteps_nogrp
               · ftactic => c0_grind
-              · ftactic =>
-                  refine ⟨_, ?_, by c0_grind, by framecalc⟩
-                  omega
+              · frecipe sls_wstep
             · floop_inv
                 (inv := fun (padI, ()) m3 => ∃ w3, w3.length = memBytes.toNat ∧
                   padI.toNat ≤ vpBytes.toNat ∧ SlsExpMem hp h vs memBase w3 R m3)
                 (μ := fun (padI, ()) => vpBytes.toNat - padI.toNat)
               · fsteps_nogrp
-                · ftactic =>
-                    refine ⟨_, ?_, by c0_grind, by framecalc⟩
-                    omega
+                · frecipe sls_wstep
               · fsteps_nogrp
                 · ftactic =>
                     have hpad_lt : padI.toNat < vpBytes.toNat := by
                       dsimp only [vpBytes, nlits]; c0_grind
                     have hoff3 : (valsOff + padI).toNat + 1 ≤ memBytes.toNat := by
                       dsimp only [valsOff]; c0_grind
-                  fcall! hWr8
-                  fsteps_nogrp
+                  fcall! hWr8; fsteps_nogrp
                   · ftactic => c0_grind
-                  · ftactic =>
-                      refine ⟨_, ?_, by c0_grind, by framecalc⟩
-                      omega
+                  · frecipe sls_wstep
                 · ftactic =>
                     exact sls_exp_arena_wp hArenaNext hWr32 hWr16 hb hlen hmb_lt hmv_le64k
                       hmv_le_max (by c0_grind) (by c0_grind) (by c0_grind)
-                      (hm3 := by framecalc) (by omega) hQ
+                      (hm3 := by fperm [SlsExpMem]) (by omega) hQ
 
 end LeanQbe.T.Examples.Vibesat.Sls.Proofs

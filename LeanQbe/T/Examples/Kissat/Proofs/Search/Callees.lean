@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0

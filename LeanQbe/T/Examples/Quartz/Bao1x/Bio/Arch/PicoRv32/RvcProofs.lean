@@ -807,6 +807,34 @@ private abbrev aiSlli : PicoInstrAluImm := ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1,
 private abbrev aiSrli : PicoInstrAluImm := ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1⟩
 private abbrev aiSrai : PicoInstrAluImm := ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1⟩
 
+private def instrTrapOf (fl : PicoInstrFlow) (dm : PicoInstrMem)
+    (ai : PicoInstrAluImm) (ar : PicoInstrAluReg) : BitVec 1 :=
+  let anyFlow :=
+    (fl.instr_lui != 0#1) || (fl.instr_auipc != 0#1) || (fl.instr_jal != 0#1) ||
+    (fl.instr_jalr != 0#1) || (fl.instr_beq != 0#1) || (fl.instr_bne != 0#1) ||
+    (fl.instr_blt != 0#1) || (fl.instr_bge != 0#1) || (fl.instr_bltu != 0#1) ||
+    (fl.instr_bgeu != 0#1) || (fl.instr_fence != 0#1)
+  let anyMem :=
+    (dm.instr_lb != 0#1) || (dm.instr_lh != 0#1) || (dm.instr_lw != 0#1) ||
+    (dm.instr_lbu != 0#1) || (dm.instr_lhu != 0#1) ||
+    (dm.instr_sb != 0#1) || (dm.instr_sh != 0#1) || (dm.instr_sw != 0#1)
+  let anyAi :=
+    (ai.instr_addi != 0#1) || (ai.instr_slti != 0#1) || (ai.instr_sltiu != 0#1) ||
+    (ai.instr_xori != 0#1) || (ai.instr_ori != 0#1) || (ai.instr_andi != 0#1) ||
+    (ai.instr_slli != 0#1) || (ai.instr_srli != 0#1) || (ai.instr_srai != 0#1)
+  let anyAr :=
+    (ar.instr_add != 0#1) || (ar.instr_sub != 0#1) || (ar.instr_sll != 0#1) ||
+    (ar.instr_slt != 0#1) || (ar.instr_sltu != 0#1) || (ar.instr_xor != 0#1) ||
+    (ar.instr_srl != 0#1) || (ar.instr_sra != 0#1) || (ar.instr_or != 0#1) ||
+    (ar.instr_and != 0#1)
+  BitVec.ofBool (!(anyFlow || anyMem || anyAi || anyAr))
+
+private theorem instrTrapLive_eq_of {d : PicoDecState}
+    {fl : PicoInstrFlow} {dm : PicoInstrMem} {ai : PicoInstrAluImm} {ar : PicoInstrAluReg}
+    (hFl : d.flow = fl) (hMem : d.mem = dm) (hAi : d.aluImm = ai) (hAr : d.aluReg = ar) :
+    instrTrapLive d = instrTrapOf fl dm ai ar := by
+  rw [instrTrapLive_eq, hFl, hMem, hAi, hAr]; rfl
+
 private theorem rvc_agrees_of_const {decC dec32 : PicoDecState}
     (fl : PicoInstrFlow) (dm : PicoInstrMem) (ai : PicoInstrAluImm) (ar : PicoInstrAluReg)
     (laj ld sh jai st br cai car trap : BitVec 1)
@@ -825,7 +853,7 @@ private theorem rvc_agrees_of_const {decC dec32 : PicoDecState}
     (h3Br : dec32.cls.is_beq_bne_blt_bge_bltu_bgeu = br)
     (hCCAi : decC.cls.is_alu_reg_imm = cai) (h3CAi : dec32.cls.is_alu_reg_imm = cai)
     (hCCAr : decC.cls.is_alu_reg_reg = car) (h3CAr : dec32.cls.is_alu_reg_reg = car)
-    (hCTr : instrTrapLive decC = trap) (h3Tr : instrTrapLive dec32 = trap)
+    (hTrap : instrTrapOf fl dm ai ar = trap := by rfl)
     (hRd : (st = 0#1 ∧ br = 0#1 ∧ trap = 0#1) → decC.decoded_rd = dec32.decoded_rd)
     (hRs1 : (laj = 0#1 ∧ trap = 0#1) → decC.decoded_rs1 = dec32.decoded_rs1)
     (hRs2 : (st = 1#1 ∨ br = 1#1 ∨ car = 1#1 ∨ sh = 1#1) → decC.decoded_rs2 = dec32.decoded_rs2)
@@ -833,6 +861,8 @@ private theorem rvc_agrees_of_const {decC dec32 : PicoDecState}
       decC.decoded_imm = dec32.decoded_imm)
     (hImmJ : fl.instr_jal = 1#1 → decC.decoded_imm_j_hi = dec32.decoded_imm_j_hi) :
     RvcDecAgrees decC dec32 := by
+  have hCTr : instrTrapLive decC = trap := (instrTrapLive_eq_of hCFl hCMem hCAi hCAr).trans hTrap
+  have h3Tr : instrTrapLive dec32 = trap := (instrTrapLive_eq_of h3Fl h3Mem h3Ai h3Ar).trans hTrap
   refine ⟨hCCmp, h3Cmp, hCFl.trans h3Fl.symm, hCMem.trans h3Mem.symm, hCAi.trans h3Ai.symm,
     hCAr.trans h3Ar.symm, hCLaj.trans h3Laj.symm, hCLd.trans h3Ld.symm, hCSh.trans h3Sh.symm,
     hCJai.trans h3Jai.symm, hCSt.trans h3St.symm, hCBr.trans h3Br.symm, hCCAi.trans h3CAi.symm,
@@ -843,6 +873,445 @@ private theorem rvc_agrees_of_const {decC dec32 : PicoDecState}
   · intro h; rw [h3Laj, h3Ld, h3St, h3Br, h3Jai] at h; exact hImm h
   · intro h; rw [h3Fl] at h; exact hImmJ h
 
+private theorem mq_i_hyps (imm12 : BitVec 12) (hi c : BitVec 16) (f3 : BitVec 3)
+    (hq : c.extractLsb' 0 2 ≠ 3#2) (h9 : c.extractLsb' 0 2 ≠ 2#2 ∨ f3 ≠ 1#3) :
+    let mq := imm12 ++ ((hi ++ c).extractLsb' 15 5 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+    (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+    (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+    mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 20 12 = imm12 := by
+  let mq := imm12 ++ ((hi ++ c).extractLsb' 15 5 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+  have ⟨hlo2, hmf3, hmimm⟩ :=
+    mq_i_fields imm12 ((hi ++ c).extractLsb' 15 5) f3 ((hi ++ c).extractLsb' 0 12)
+  rw [base_lo2_12] at hlo2
+  have ⟨h73, h0f, _⟩ := lo2_ne_op mq (by rw [hlo2]; exact hq)
+  have h9002 : (mq.extractLsb' 0 16 == 0x9002#16) = false := by
+    rcases h9 with h2 | hf
+    · exact lo16_ne_9002_of_lo2 mq (by rw [hlo2]; exact h2)
+    · exact lo16_ne_9002_of_f3 mq (by rw [hmf3]; exact hf)
+  exact ⟨h73, h0f, h9002, hmf3, hmimm⟩
+
+private theorem mq_r_hyps (f7 : BitVec 7) (hi c : BitVec 16) (f3 : BitVec 3)
+    (hq : c.extractLsb' 0 2 ≠ 3#2)
+    (h9 : ((f7 ++ ((hi ++ c).extractLsb' 15 10 ++
+      (f3 ++ (hi ++ c).extractLsb' 0 12))).extractLsb' 0 16 == 0x9002#16) = false) :
+    let mq := f7 ++ ((hi ++ c).extractLsb' 15 10 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+    (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+    (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+    mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 25 7 = f7 := by
+  let mq := f7 ++ ((hi ++ c).extractLsb' 15 10 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+  have ⟨hlo2, hmf3, _, hmf7⟩ :=
+    mq_r_fields f7 ((hi ++ c).extractLsb' 15 10) f3 ((hi ++ c).extractLsb' 0 12)
+  rw [base_lo2_12] at hlo2
+  have ⟨h73, h0f, _⟩ := lo2_ne_op mq (by rw [hlo2]; exact hq)
+  exact ⟨h73, h0f, h9, hmf3, hmf7⟩
+
+private theorem mq_r_hyps_lo2 (f7 : BitVec 7) (hi c : BitVec 16) (f3 : BitVec 3)
+    (hq : c.extractLsb' 0 2 ≠ 3#2) (hq2 : c.extractLsb' 0 2 ≠ 2#2) :
+    let mq := f7 ++ ((hi ++ c).extractLsb' 15 10 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+    (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+    (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+    mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 25 7 = f7 := by
+  let mq := f7 ++ ((hi ++ c).extractLsb' 15 10 ++ (f3 ++ (hi ++ c).extractLsb' 0 12))
+  have hlo2 := (mq_r_fields f7 ((hi ++ c).extractLsb' 15 10) f3 ((hi ++ c).extractLsb' 0 12)).1
+  rw [base_lo2_12] at hlo2
+  exact mq_r_hyps f7 hi c f3 hq (lo16_ne_9002_of_lo2 mq (by rw [hlo2]; exact hq2))
+
+private theorem mq_s_hyps (imm12 : BitVec 12) (hi c : BitVec 16)
+    (hq : c.extractLsb' 0 2 ≠ 3#2) :
+    let mq := imm12.extractLsb' 5 7 ++ ((hi ++ c).extractLsb' 15 10 ++
+      (2#3 ++ (imm12.extractLsb' 0 5 ++ (hi ++ c).extractLsb' 0 7)))
+    (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+    (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+    mq.extractLsb' 12 3 = 2#3 ∧ mq.extractLsb' 25 7 ++ mq.extractLsb' 7 5 = imm12 := by
+  let mq := imm12.extractLsb' 5 7 ++ ((hi ++ c).extractLsb' 15 10 ++
+    (2#3 ++ (imm12.extractLsb' 0 5 ++ (hi ++ c).extractLsb' 0 7)))
+  have ⟨hlo2, hm75, hmf3, hm25⟩ := mq_s_fields (imm12.extractLsb' 5 7)
+    ((hi ++ c).extractLsb' 15 10) 2#3 (imm12.extractLsb' 0 5) ((hi ++ c).extractLsb' 0 7)
+  rw [base_lo2_7] at hlo2
+  have ⟨h73, h0f, _⟩ := lo2_ne_op mq (by rw [hlo2]; exact hq)
+  have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
+  exact ⟨h73, h0f, h9002, hmf3, by rw [hm25, hm75, bv_split_12]⟩
+
+private theorem rvc_agrees_aluImm (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd rs1 : BitVec 5) (f3 : BitVec 3) (imm12 : BitVec 12) (hf3 : f3 = 0#3 ∨ f3 = 7#3)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 1#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_rs1 = rs1)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 20 12 = imm12) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encI imm12 rs1 f3 rd opImm)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmimm⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  have ⟨hop, hrd3, hf3', hrs13, himm3, _, _⟩ := encI_fields imm12 rs1 f3 rd opImm
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, h73, h0f, h9002, hmf3, hmimm,
+    Bool.false_and, Bool.or_false] at hpC
+  simp only [hop, hrd3, hf3', hrs13, himm3] at hp32
+  rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  let ai : PicoInstrAluImm := if f3 = 0#3 then aiAddi else aiAndi
+  rcases hf3 with rfl | rfl <;>
+    exact rvc_agrees_of_const flZero memZero ai arZero
+      0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
+      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
+      (fun h => by rcases h with h | h | h | h <;> cases h)
+      (fun _ => eq_via (imm12.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
+      (fun h => by cases h)
+
+private theorem rvc_agrees_load (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd rs1 : BitVec 5) (imm12 : BitVec 12)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 1#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_rs1 = rs1)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = 2#3 ∧ mq.extractLsb' 20 12 = imm12) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encI imm12 rs1 2#3 rd opLoad)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmimm⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, h73, h0f, h9002, hmf3, hmimm,
+    Bool.false_and, Bool.or_false] at hpC
+  have ⟨hop, hrd3, hf3', hrs13, himm3, _, _⟩ := encI_fields imm12 rs1 2#3 rd opLoad
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hop, hrd3, hf3', hrs13, himm3] at hp32
+  rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  exact rvc_agrees_of_const flZero memLw aiZero arZero
+    0#1 1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
+    (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+    (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+    (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+    (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+    (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+    (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+    (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
+    (fun h => by rcases h with h | h | h | h <;> cases h)
+    (fun _ => eq_via (imm12.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
+    (fun h => by cases h)
+
+private theorem rvc_agrees_store (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rs1 rs2 : BitVec 5) (imm12 : BitVec 12)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 1#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rs1 = rs1 ∧ s.decoded_rs2 = rs2)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = 2#3 ∧ mq.extractLsb' 25 7 ++ mq.extractLsb' 7 5 = imm12) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encS imm12 rs2 rs1 2#3 opStore)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRs1, hRs2⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmimm⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRs1, hRs2, h73, h0f, h9002, hmf3, hmimm,
+    Bool.false_and, Bool.or_false] at hpC
+  have ⟨hop, hf3', hrs13, hrs23, himmS⟩ := encS_fields imm12 rs2 rs1 2#3 opStore
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hop, hf3', hrs13, hrs23, himmS] at hp32
+  rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  exact rvc_agrees_of_const flZero memSw aiZero arZero
+    0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
+    (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+    (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+    (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+    (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+    (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+    (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+    (fun h => by cases h.1) (fun _ => hCRs1.trans h3Rs1.symm)
+    (fun _ => hCRs2.trans h3Rs2.symm)
+    (fun _ => eq_via (imm12.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
+    (fun h => by cases h)
+
+private theorem rvc_agrees_lui (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd : BitVec 5) (imm20 : BitVec 20)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 1#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧ s.decoded_rd = rd)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧ mq.extractLsb' 12 20 = imm20) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encU imm20 rd opLui)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmimm⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, h73, h0f, h9002, hmimm,
+    Bool.false_and, Bool.or_false] at hpC
+  have ⟨hop, hrd3, himm3⟩ := encU_fields imm20 rd opLui
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hop, hrd3, himm3] at hp32
+  rcases hpC with ⟨_, hCRd, _, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, _, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  exact rvc_agrees_of_const flLui memZero aiZero arZero
+    1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
+    (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+    (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+    (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+    (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+    (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+    (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+    (fun _ => hCRd.trans h3Rd.symm) (fun h => by cases h.1)
+    (fun h => by rcases h with h | h | h | h <;> cases h)
+    (fun _ => eq_via (imm20 ++ 0#12) (hCImm.trans rfl) (h3Imm.trans rfl))
+    (fun h => by cases h)
+
+private theorem rvc_agrees_shift (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd rs1 sh : BitVec 5) (f3 : BitVec 3) (f7 : BitVec 7)
+    (hf : (f3 = 1#3 ∧ f7 = 0#7) ∨ (f3 = 5#3 ∧ f7 = 0#7) ∨ (f3 = 5#3 ∧ f7 = 0x20#7))
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 1#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_rs1 = rs1 ∧ s.decoded_rs2 = sh)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 25 7 = f7) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encI (f7 ++ sh) rs1 f3 rd opImm)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, hRs2⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmf7⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  have ⟨hop, hrd3, hf3', hrs13, _, hrs23, hf7'⟩ := encI_fields (f7 ++ sh) rs1 f3 rd opImm
+  rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self] at hrs23
+  rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 5 - 5 = 0 by rfl,
+    bv_extract_self] at hf7'
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, hRs2, h73, h0f, h9002,
+    hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
+  simp only [hop, hrd3, hf3', hrs13, hrs23, hf7'] at hp32
+  rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  let ai : PicoInstrAluImm := if f3 = 1#3 then aiSlli else if f7 = 0#7 then aiSrli else aiSrai
+  rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    exact rvc_agrees_of_const flZero memZero ai arZero
+      0#1 0#1 1#1 0#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
+      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
+      (fun _ => hCRs2.trans h3Rs2.symm)
+      (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+
+private theorem rvc_agrees_aluReg (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd rs1 rs2 : BitVec 5) (f3 : BitVec 3) (f7 : BitVec 7)
+    (hf : (f3 = 0#3 ∧ f7 = 0#7) ∨ (f3 = 0#3 ∧ f7 = 0x20#7) ∨
+          (f3 = 4#3 ∧ f7 = 0#7) ∨ (f3 = 6#3 ∧ f7 = 0#7) ∨ (f3 = 7#3 ∧ f7 = 0#7))
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 1#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_rs1 = rs1 ∧ s.decoded_rs2 = rs2)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = f3 ∧ mq.extractLsb' 25 7 = f7) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encR f7 rs2 rs1 f3 rd opReg)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, hRs2⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmf7⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  have ⟨hop, hrd3, hf3', hrs13, hrs23, hf7'⟩ := encR_fields f7 rs2 rs1 f3 rd opReg
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, hRs2, h73, h0f, h9002,
+    hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
+  simp only [hop, hrd3, hf3', hrs13, hrs23, hf7'] at hp32
+  rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  let ar : PicoInstrAluReg :=
+    if f7 = 0x20#7 then ⟨0#1, 1#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩
+    else if f3 = 0#3 then arAdd
+    else if f3 = 4#3 then ⟨0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1, 0#1, 0#1, 0#1⟩
+    else if f3 = 6#3 then ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1⟩
+    else ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1⟩
+  rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    exact rvc_agrees_of_const flZero memZero aiZero ar
+      0#1 0#1 0#1 0#1 0#1 0#1 0#1 1#1 0#1 hCCmp h3Cmp
+      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
+      (fun _ => hCRs2.trans h3Rs2.symm)
+      (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+
+private theorem rvc_agrees_jal (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd : BitVec 5) (j11 : BitVec 11)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 1#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_imm_j_hi = j11.signExtend 31)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq
+                   (encJ ((j11 ++ 0#1 : BitVec 12).signExtend 21) rd)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hImmJ⟩
+  rcases hMq with ⟨h73, h0f, h9002⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hImmJ, h73, h0f, h9002,
+    Bool.false_and, Bool.or_false] at hpC
+  have ⟨hop, hrd3, himmJ3⟩ := encJ_fields ((j11 ++ 0#1 : BitVec 12).signExtend 21) rd
+  rw [bv_sext_extract_hi20 j11] at himmJ3
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hop, hrd3, himmJ3] at hp32
+  rw [bv_sext_idemp j11 (by decide) (by decide) (by decide)] at hp32
+  rcases hpC with ⟨_, hCRd, _, _, hCImm, hCImmJ, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, _, _, h3Imm, h3ImmJ, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  exact rvc_agrees_of_const flJal memZero aiZero arZero
+    1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
+    (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+    (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+    (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+    (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+    (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+    (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+    (fun _ => hCRd.trans h3Rd.symm) (fun h => by cases h.1)
+    (fun h => by rcases h with h | h | h | h <;> cases h)
+    (fun _ => eq_via (j11.signExtend 31 ++ 0#1) (hCImm.trans rfl) (h3Imm.trans rfl))
+    (fun _ => hCImmJ.trans h3ImmJ.symm)
+
+private theorem rvc_agrees_jalr (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rd rs1 : BitVec 5)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 1#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rd = rd ∧ s.decoded_rs1 = rs1)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = 0#3 ∧ mq.extractLsb' 20 12 = 0#12) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq (encI 0#12 rs1 0#3 rd opJalr)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hmimm⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRd, hRs1, h73, h0f, h9002, hmf3, hmimm,
+    Bool.false_and, Bool.or_false] at hpC
+  have ⟨hop, hrd3, hf3', hrs13, himm3, _, _⟩ := encI_fields 0#12 rs1 0#3 rd opJalr
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hop, hrd3, hf3', hrs13, himm3] at hp32
+  rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  exact rvc_agrees_of_const flJalr memZero aiZero arZero
+    0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
+    (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+    (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+    (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+    (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+    (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+    (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+    (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
+    (fun h => by rcases h with h | h | h | h <;> cases h)
+    (fun _ => eq_via 0#32 (hCImm.trans rfl) (h3Imm.trans rfl)) (fun h => by cases h)
+
+private theorem rvc_agrees_br (dec0 : PicoDecState) (pcpi0 curMq wC : BitVec 32)
+    (rs1 : BitVec 5) (f3 : BitVec 3) (b8 : BitVec 8) (hf3 : f3 = 0#3 ∨ f3 = 1#3)
+    (hS1 : let s := decodeStage1Live wC
+      s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+      s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 1#1 ∧
+      s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+      s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 0#1 ∧
+      s.decoded_rs1 = rs1 ∧ s.decoded_rs2 = 0#5)
+    (hMq : let mq := expandRvcMemLive curMq wC 1#1 1#1 1#1
+      let cb12 := b8.signExtend 12
+      (mq.extractLsb' 0 7 == 0x73#7) = false ∧ (mq.extractLsb' 0 7 == 0x0f#7) = false ∧
+      (mq.extractLsb' 0 16 == 0x9002#16) = false ∧
+      mq.extractLsb' 12 3 = f3 ∧
+      mq.extractLsb' 7 1 = cb12.extractLsb' 10 1 ∧ mq.extractLsb' 8 4 = cb12.extractLsb' 0 4 ∧
+      mq.extractLsb' 25 6 = cb12.extractLsb' 4 6 ∧ mq.extractLsb' 31 1 = cb12.extractLsb' 11 1) :
+    RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq wC).dec
+                 (decodePipe2 dec0 pcpi0 curMq
+                   (encB ((b8 ++ 0#1 : BitVec 9).signExtend 13) 0#5 rs1 f3)).dec := by
+  rcases hS1 with ⟨hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRs1, hRs2⟩
+  rcases hMq with ⟨h73, h0f, h9002, hmf3, hm7, hm8, hm25, hm31⟩
+  have hpC := decodePipe2_eq dec0 pcpi0 curMq wC; dsimp only at hpC
+  rw [decodeStage2Live_eq] at hpC; dsimp only [mkStage1Dec] at hpC
+  have ⟨hop, hf3', hrs13, hrs23, himmB⟩ :=
+    encB_fields ((b8 ++ 0#1 : BitVec 9).signExtend 13) 0#5 rs1 f3
+  have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl); dsimp only at hp32
+  simp only [hCmp, h1, h2, h3, h4, h5, h6, h7, h8, h9, hRs1, hRs2, h73, h0f, h9002, hmf3,
+    hm7, hm8, hm25, hm31, Bool.false_and, Bool.or_false] at hpC
+  simp only [hop, hf3', hrs13, hrs23, himmB] at hp32
+  rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
+    hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
+  rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
+    h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
+  let fl : PicoInstrFlow := if f3 = 0#3 then flBeq else flBne
+  rcases hf3 with rfl | rfl <;>
+    exact rvc_agrees_of_const fl memZero aiZero arZero
+      0#1 0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 hCCmp h3Cmp
+      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
+      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
+      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
+      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
+      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
+      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
+      (fun h => by cases h.2.1) (fun _ => hCRs1.trans h3Rs1.symm)
+      (fun _ => hCRs2.trans h3Rs2.symm)
+      (fun _ => by rw [hCImm, h3Imm]; exact bv_sext12_branch b8) (fun h => by cases h)
+
 private theorem rvc_agrees_q0 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     (hi c : BitVec 16) (w32 : BitVec 32) (hq : c.extractLsb' 0 2 = 0#2)
     (hExp : Kraken.RISCV.expandRvc .RV32 c = some w32) :
@@ -850,131 +1319,45 @@ private theorem rvc_agrees_q0 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
   unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
   rw [hq] at hExp
-  have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-  rw [expandRvc_q0 curMq hi c hq, stage1_q0 hi c hq, decodeStage2Live_eq] at hpC
-  dsimp only [mkStage1Dec] at hpC
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
+  have hqNe2 : c.extractLsb' 0 2 ≠ 2#2 := by rw [hq]; decide
   rcases bv3_cases (c.extractLsb' 13 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
-  · -- f3 = 0: C.ADDI4SPN
-    rw [hf3] at hExp hpC
+  · rw [hf3] at hExp
     by_cases hnz : (c.extractLsb' 5 8 != 0#8) = true
     · simp only [hnz, show (0#2 == 0#2) = true from rfl, show (0#3 == 0#3) = true from rfl,
         Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      simp only [hnz, show (0#3 == 0#3) = true from rfl, ↓reduceIte] at hpC
-      let imm := 0#2 ++ (c.extractLsb' 7 4 ++ (c.extractLsb' 11 2 ++ (c.extractLsb' 5 1 ++
-        (c.extractLsb' 6 1 ++ 0#2))))
-      have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields imm
-        ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      dsimp only [imm] at h73 h0f h9002 hmf3 hmimm
-      simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-        encI_fields imm 2#5 0#3 (1#2 ++ c.extractLsb' 2 3) opImm
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiAddi arZero
-        0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun h => by rcases h with h | h | h | h <;> cases h)
-        (fun _ => eq_via (imm.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-        (fun h => by cases h)
+      refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) _ 2#5 0#3 _ (Or.inl rfl) ?_ ?_
+      · rw [stage1_q0 hi c hq]; dsimp only; rw [hf3, hnz]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q0 curMq hi c hq]; dsimp only; rw [hf3]
+        exact mq_i_hyps _ hi c 0#3 hqNe3 (Or.inl hqNe2)
     · simp only [hnz, show (0#2 == 0#2) = true from rfl, show (0#3 == 0#3) = true from rfl,
         Bool.not_false, ↓reduceIte, reduceCtorEq] at hExp
   · rw [hf3] at hExp; cases hExp
-  · -- f3 = 2: C.LW
-    rw [hf3] at hExp hpC
+  · rw [hf3] at hExp
     simp only [show (0#2 == 0#2) = true from rfl, show (2#3 == 0#3) = false from rfl,
       show (2#3 == 2#3) = true from rfl, Bool.false_eq_true, Bool.true_or, Bool.not_true,
       ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    simp only [show (2#3 == 0#3) = false from rfl, show (2#3 == 2#3) = true from rfl,
-      Bool.false_eq_true, ↓reduceIte] at hpC
-    let lsw := 0#5 ++ (c.extractLsb' 5 1 ++ (c.extractLsb' 10 3 ++ (c.extractLsb' 6 1 ++ 0#2)))
-    have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields lsw
-      ((hi ++ c).extractLsb' 15 5) 2#3 ((hi ++ c).extractLsb' 0 12)
-    rw [base_lo2_12, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [lsw] at h73 h0f h9002 hmf3 hmimm
-    simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-      encI_fields lsw (1#2 ++ c.extractLsb' 7 3) 2#3 (1#2 ++ c.extractLsb' 2 3) opLoad
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-    rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memLw aiZero arZero
-      0#1 1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (lsw.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
+    refine rvc_agrees_load dec0 pcpi0 curMq (hi ++ c) _ _ _ ?_ ?_
+    · rw [stage1_q0 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q0 curMq hi c hq]; dsimp only; rw [hf3]
+      exact mq_i_hyps _ hi c 2#3 hqNe3 (Or.inl hqNe2)
   · rw [hf3] at hExp; cases hExp
   · rw [hf3] at hExp; cases hExp
   · rw [hf3] at hExp; cases hExp
-  · -- f3 = 6: C.SW
-    rw [hf3] at hExp hpC
+  · rw [hf3] at hExp
     simp only [show (0#2 == 0#2) = true from rfl, show (6#3 == 0#3) = false from rfl,
       show (6#3 == 2#3) = false from rfl, show (6#3 == 6#3) = true from rfl,
       Bool.false_eq_true, Bool.false_or, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    simp only [show (6#3 == 0#3) = false from rfl, show (6#3 == 2#3) = false from rfl,
-      show (6#3 == 6#3) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hpC
-    let lsw := 0#5 ++ (c.extractLsb' 5 1 ++ (c.extractLsb' 10 3 ++ (c.extractLsb' 6 1 ++ 0#2)))
-    have ⟨hlo2, hm75, hmf3, hm25⟩ := mq_s_fields (lsw.extractLsb' 5 7)
-      ((hi ++ c).extractLsb' 15 10) 2#3 (lsw.extractLsb' 0 5) ((hi ++ c).extractLsb' 0 7)
-    rw [base_lo2_7, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    have hsp := bv_split_12 lsw
-    dsimp only [lsw] at h73 h0f h9002 hm75 hmf3 hm25 hsp
-    simp only [h73, h0f, h9002, hm75, hmf3, hm25, hsp, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hf3', hrs1, hrs2, himmS⟩ :=
-      encS_fields lsw (1#2 ++ c.extractLsb' 2 3) (1#2 ++ c.extractLsb' 7 3) 2#3 opStore
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hf3', hrs1, hrs2, himmS] at hp32
-    rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memSw aiZero arZero
-      0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun h => by cases h.1) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun _ => hCRs2.trans h3Rs2.symm)
-      (fun _ => eq_via (lsw.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
+    refine rvc_agrees_store dec0 pcpi0 curMq (hi ++ c) _ _ _ ?_ ?_
+    · rw [stage1_q0 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q0 curMq hi c hq]; dsimp only; rw [hf3]
+      exact mq_s_hyps _ hi c hqNe3
   · rw [hf3] at hExp; cases hExp
 
 -- Quadrant 1, f3 = 3: C.ADDI16SP / C.LUI.
@@ -986,53 +1369,23 @@ private theorem rvc_agrees_q1_f33 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
   unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
   rw [hq, hf3] at hExp
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
+  have hqNe2 : c.extractLsb' 0 2 ≠ 2#2 := by rw [hq]; decide
   by_cases hnz : ((c.extractLsb' 12 1 ++ c.extractLsb' 2 5) != 0#6) = true
   · have hnz' : ((c.extractLsb' 12 1 != 0#1) || (c.extractLsb' 2 5 != 0#5)) = true := by
       rw [c_b12_bne, ← c_immNz_eq]; exact hnz
-    have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-    rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-    dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
     by_cases hrd2 : (c.extractLsb' 7 5 == 2#5) = true
     · have hrd2' : c.extractLsb' 7 5 = 2#5 := eq_of_beq hrd2
       simp only [hnz, hrd2, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
         show (3#3 == 0#3) = false from rfl, show (3#3 == 1#3) = false from rfl,
         show (3#3 == 2#3) = false from rfl, show (3#3 == 3#3) = true from rfl,
         Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
-      subst hExp
-      simp only [hnz', hrd2', beq_self_eq_true, show (3#3 == 0#3) = false from rfl,
-        show (3#3 == 2#3) = false from rfl,
-        Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
-      let a16 := (c.extractLsb' 12 1 ++ (c.extractLsb' 3 2 ++ (c.extractLsb' 5 1 ++
-        (c.extractLsb' 2 1 ++ (c.extractLsb' 6 1 ++ 0#4))))).signExtend 12
-      have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields a16
-        ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      dsimp only [a16] at h73 h0f h9002 hmf3 hmimm
-      simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-      rw [bv_addi16_eq c]
-      have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ := encI_fields a16 2#5 0#3 2#5 opImm
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiAddi arZero
-        0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun h => by rcases h with h | h | h | h <;> cases h)
-        (fun _ => eq_via (a16.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-        (fun h => by cases h)
+      subst hExp; rw [bv_addi16_eq c]
+      refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) 2#5 2#5 0#3 _ (Or.inl rfl) ?_ ?_
+      · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hnz', hrd2']
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hrd2']
+        exact mq_i_hyps _ hi c 0#3 hqNe3 (Or.inl hqNe2)
     · have hrd2f : (c.extractLsb' 7 5 == 2#5) = false := Bool.eq_false_iff.mpr hrd2
       have hrd2ne : (c.extractLsb' 7 5 != 2#5) = true := by
         simp only [bne_iff_ne, ne_eq]; exact fun h => hrd2 (beq_iff_eq.mpr h)
@@ -1042,37 +1395,15 @@ private theorem rvc_agrees_q1_f33 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         show (3#3 == 3#3) = true from rfl, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      simp only [hnz', hrd2f, hrd2ne, show (3#3 == 0#3) = false from rfl,
-        show (3#3 == 2#3) = false from rfl, show (3#3 == 3#3) = true from rfl,
-        Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
-      let cluiImm := (c.extractLsb' 12 1 ++ c.extractLsb' 2 5).signExtend 20
-      have ⟨hlo2, hmimm⟩ := mq_u_fields cluiImm ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      dsimp only [cluiImm] at h73 h0f h9002 hmimm
-      simp only [h73, h0f, h9002, hmimm, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, himm⟩ := encU_fields cluiImm (c.extractLsb' 7 5) opLui
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, himm] at hp32
-      rcases hpC with ⟨_, hCRd, _, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, _, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flLui memZero aiZero arZero
-        1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun h => by cases h.1)
-        (fun h => by rcases h with h | h | h | h <;> cases h)
-        (fun _ => eq_via (cluiImm ++ 0#12) (hCImm.trans rfl) (h3Imm.trans rfl))
-        (fun h => by cases h)
+      refine rvc_agrees_lui dec0 pcpi0 curMq (hi ++ c) _ _ ?_ ?_
+      · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hnz', hrd2f, hrd2ne]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hrd2f]
+        have ⟨hlo2, hmimm⟩ := mq_u_fields ((c.extractLsb' 12 1 ++ c.extractLsb' 2 5).signExtend 20)
+          ((hi ++ c).extractLsb' 0 12)
+        rw [base_lo2_12, hq] at hlo2
+        have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
+        exact ⟨h73, h0f, lo16_ne_9002_of_lo2_eq hlo2 (by decide), hmimm⟩
   · simp only [hnz, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
       show (3#3 == 3#3) = true from rfl, Bool.false_eq_true, Bool.not_false,
       ↓reduceIte, reduceCtorEq] at hExp
@@ -1086,9 +1417,8 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
   unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
   rw [hq, hf3] at hExp
-  have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-  rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-  dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
+  have hqNe2 : c.extractLsb' 0 2 ≠ 2#2 := by rw [hq]; decide
   have h103 : c.extractLsb' 10 3 = c.extractLsb' 12 1 ++ c.extractLsb' 10 2 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi'
     have hc : i < 2 ∨ i = 2 := by omega
@@ -1097,8 +1427,7 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         show i < 3 by omega, decide_true, Bool.true_and]
     · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; rfl
   rcases bv2_cases (c.extractLsb' 10 2) with hsub | hsub | hsub | hsub
-  · -- sub = 0: C.SRLI
-    have hb11 : c.extractLsb' 11 1 = 0#1 := by
+  · have hb11 : c.extractLsb' 11 1 = 0#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
     rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
@@ -1110,44 +1439,15 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         show (0#2 == 0#2) = true from rfl, Bool.false_eq_true, Bool.false_or, Bool.not_false,
         Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      simp only [hsub, hb11, hb12, h103, show (4#3 == 0#3) = false from rfl,
-        show (4#3 == 2#3) = false from rfl, show (4#3 == 3#3) = false from rfl,
-        show (4#3 == 4#3) = true from rfl, show (0#2 == 0#2) = true from rfl,
-        Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
-      have ⟨hlo2, hmf3, _, hmf7⟩ := mq_r_fields
-        0#7 ((hi ++ c).extractLsb' 15 10) 5#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, _, hrs2, hf7'⟩ := encI_fields
-        (0#7 ++ c.extractLsb' 2 5) (1#2 ++ c.extractLsb' 7 3) 5#3 (1#2 ++ c.extractLsb' 7 3) opImm
-      rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self] at hrs2
-      rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 5 - 5 = 0 by rfl,
-        bv_extract_self] at hf7'
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2, hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiSrli arZero
-        0#1 0#1 1#1 0#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+      refine rvc_agrees_shift dec0 pcpi0 curMq (hi ++ c) _ _ _ 5#3 0#7
+        (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_ ?_
+      · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hsub, hb11, hb12, h103, hb12, hsub]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hsub]
+        exact mq_r_hyps_lo2 0#7 hi c 5#3 hqNe3 hqNe2
     · have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12] at hExp; cases hExp
-  · -- sub = 1: C.SRAI
-    have hb11 : c.extractLsb' 11 1 = 0#1 := by
+  · have hb11 : c.extractLsb' 11 1 = 0#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
     rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
@@ -1159,45 +1459,15 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         Bool.false_eq_true, Bool.false_or, Bool.not_false, Bool.not_true,
         ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      simp only [hsub, hb11, hb12, h103, show (4#3 == 0#3) = false from rfl,
-        show (4#3 == 2#3) = false from rfl, show (4#3 == 3#3) = false from rfl,
-        show (4#3 == 4#3) = true from rfl, show (1#2 == 0#2) = false from rfl,
-        show (1#2 == 1#2) = true from rfl, Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
-      have ⟨hlo2, hmf3, _, hmf7⟩ := mq_r_fields
-        0x20#7 ((hi ++ c).extractLsb' 15 10) 5#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, _, hrs2, hf7'⟩ := encI_fields
-        (0x20#7 ++ c.extractLsb' 2 5) (1#2 ++ c.extractLsb' 7 3) 5#3
-        (1#2 ++ c.extractLsb' 7 3) opImm
-      rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self] at hrs2
-      rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 5 - 5 = 0 by rfl,
-        bv_extract_self] at hf7'
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2, hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiSrai arZero
-        0#1 0#1 1#1 0#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+      refine rvc_agrees_shift dec0 pcpi0 curMq (hi ++ c) _ _ _ 5#3 0x20#7
+        (Or.inr (Or.inr ⟨rfl, rfl⟩)) ?_ ?_
+      · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hsub, hb11, hb12, h103, hb12, hsub]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hsub]
+        exact mq_r_hyps_lo2 0x20#7 hi c 5#3 hqNe3 hqNe2
     · have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12] at hExp; cases hExp
-  · -- sub = 2: C.ANDI
-    have hb11 : c.extractLsb' 11 1 = 1#1 := by
+  · have hb11 : c.extractLsb' 11 1 = 1#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
     simp only [hsub, show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
@@ -1207,46 +1477,14 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
       show (2#2 == 1#2) = false from rfl, show (2#2 == 2#2) = true from rfl,
       Bool.false_eq_true, Bool.true_or, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    simp only [hsub, hb11, h103, show (4#3 == 0#3) = false from rfl,
-      show (4#3 == 2#3) = false from rfl, show (4#3 == 3#3) = false from rfl,
-      show (4#3 == 4#3) = true from rfl, show (2#2 == 0#2) = false from rfl,
-      show (2#2 == 1#2) = false from rfl, show (2#2 == 2#2) = true from rfl,
-      Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
     have h103ne : ((c.extractLsb' 12 1 ++ 2#2 : BitVec 3) == 3#3) = false := by
       rcases bv1_cases' (c.extractLsb' 12 1) with h | h <;> (rw [h]; rfl)
-    simp only [h103ne] at hpC
-    let ciImm := (c.extractLsb' 12 1 ++ c.extractLsb' 2 5).signExtend 12
-    have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields ciImm
-      ((hi ++ c).extractLsb' 15 5) 7#3 ((hi ++ c).extractLsb' 0 12)
-    rw [base_lo2_12, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [ciImm] at h73 h0f h9002 hmf3 hmimm
-    simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-      encI_fields ciImm (1#2 ++ c.extractLsb' 7 3) 7#3 (1#2 ++ c.extractLsb' 7 3) opImm
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-    rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memZero aiAndi arZero
-      0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (ciImm.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
-  · -- sub = 3: C.SUB / C.XOR / C.OR / C.AND
-    have hb11 : c.extractLsb' 11 1 = 1#1 := by
+    refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) _ _ 7#3 _ (Or.inr rfl) ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hsub, hb11, h103, hsub, h103ne]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hsub]
+      exact mq_i_hyps _ hi c 7#3 hqNe3 (Or.inl hqNe2)
+  · have hb11 : c.extractLsb' 11 1 = 1#1 := by
       have := congrArg (BitVec.extractLsb' 1 1) hsub
       rw [bv_extract_extract c (by decide)] at this; exact this
     rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
@@ -1259,71 +1497,24 @@ private theorem rvc_agrees_q1_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         Bool.false_eq_true, Bool.false_or, Bool.not_false, Bool.not_true,
         ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      simp only [hsub, hb11, hb12, h103, show (4#3 == 0#3) = false from rfl,
-        show (4#3 == 2#3) = false from rfl, show (4#3 == 3#3) = false from rfl,
-        show (4#3 == 4#3) = true from rfl, show (3#2 == 0#2) = false from rfl,
-        show (3#2 == 1#2) = false from rfl, show (3#2 == 2#2) = false from rfl,
-        show ((0#1 ++ 3#2 : BitVec 3) == 3#3) = true from rfl,
-        Bool.false_eq_true, Bool.or_false, ↓reduceIte] at hpC
-      let caF7 : BitVec 7 := if c.extractLsb' 5 2 == 0#2 then 0x20#7 else 0#7
-      let caF3 : BitVec 3 :=
-        if c.extractLsb' 5 2 == 0#2 then 0#3 else if c.extractLsb' 5 2 == 1#2 then 4#3
-        else if c.extractLsb' 5 2 == 2#2 then 6#3 else 7#3
-      have ⟨hlo2, hmf3, _, hmf7⟩ := mq_r_fields
-        caF7 ((hi ++ c).extractLsb' 15 10) caF3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-      dsimp only [caF7, caF3] at h73 h0f h9002 hmf3 hmf7
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, hrs2, hf7'⟩ := encR_fields caF7
-        (1#2 ++ c.extractLsb' 2 3) (1#2 ++ c.extractLsb' 7 3) caF3 (1#2 ++ c.extractLsb' 7 3) opReg
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2, hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      have ⟨ar, hCAr', h3Ar', hCTr', h3Tr'⟩ : ∃ ar,
-          (decodePipe2 dec0 pcpi0 curMq (hi ++ c)).dec.aluReg = ar ∧
-          (decodePipe2 dec0 pcpi0 curMq (encR caF7 (1#2 ++ c.extractLsb' 2 3)
-            (1#2 ++ c.extractLsb' 7 3) caF3 (1#2 ++ c.extractLsb' 7 3) opReg)).dec.aluReg = ar ∧
-          instrTrapLive (decodePipe2 dec0 pcpi0 curMq (hi ++ c)).dec = 0#1 ∧
-          instrTrapLive (decodePipe2 dec0 pcpi0 curMq (encR caF7 (1#2 ++ c.extractLsb' 2 3)
-            (1#2 ++ c.extractLsb' 7 3) caF3 (1#2 ++ c.extractLsb' 7 3) opReg)).dec = 0#1 := by
-        rcases bv2_cases (c.extractLsb' 5 2) with h52 | h52 | h52 | h52
-        · exact ⟨⟨0#1, 1#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩,
-            by rw [hCAr, h52]; rfl, by rw [h3Ar]; dsimp only [caF3, caF7]; rw [h52]; rfl,
-            by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr, h52]; rfl,
-            by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; dsimp only [caF3, caF7]
-               rw [h52]; rfl⟩
-        · exact ⟨⟨0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1, 0#1, 0#1, 0#1⟩,
-            by rw [hCAr, h52]; rfl, by rw [h3Ar]; dsimp only [caF3, caF7]; rw [h52]; rfl,
-            by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr, h52]; rfl,
-            by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; dsimp only [caF3, caF7]
-               rw [h52]; rfl⟩
-        · exact ⟨⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1⟩,
-            by rw [hCAr, h52]; rfl, by rw [h3Ar]; dsimp only [caF3, caF7]; rw [h52]; rfl,
-            by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr, h52]; rfl,
-            by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; dsimp only [caF3, caF7]
-               rw [h52]; rfl⟩
-        · exact ⟨⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1⟩,
-            by rw [hCAr, h52]; rfl, by rw [h3Ar]; dsimp only [caF3, caF7]; rw [h52]; rfl,
-            by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr, h52]; rfl,
-            by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; dsimp only [caF3, caF7]
-               rw [h52]; rfl⟩
-      exact rvc_agrees_of_const flZero memZero aiZero ar
-        0#1 0#1 0#1 0#1 0#1 0#1 0#1 1#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) hCAr' h3Ar'
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        hCTr' h3Tr'
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+      have hS1 : let s := decodeStage1Live (hi ++ c)
+          s.compressed_instr = 1#1 ∧ s.instr_lui = 0#1 ∧ s.instr_auipc = 0#1 ∧
+          s.instr_jal = 0#1 ∧ s.instr_jalr = 0#1 ∧ s.is_beq_bne_blt_bge_bltu_bgeu = 0#1 ∧
+          s.is_lb_lh_lw_lbu_lhu = 0#1 ∧ s.is_sb_sh_sw = 0#1 ∧
+          s.is_alu_reg_imm = 0#1 ∧ s.is_alu_reg_reg = 1#1 ∧
+          s.decoded_rd = 1#2 ++ c.extractLsb' 7 3 ∧
+          s.decoded_rs1 = 1#2 ++ c.extractLsb' 7 3 ∧
+          s.decoded_rs2 = 1#2 ++ c.extractLsb' 2 3 := by
+        rw [stage1_q1 hi c hq]; dsimp only; rw [hf3, hsub, hb11, hb12, h103, hb12, hsub]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      rcases bv2_cases (c.extractLsb' 5 2) with h52 | h52 | h52 | h52 <;> (
+        rw [h52]
+        refine rvc_agrees_aluReg dec0 pcpi0 curMq (hi ++ c) _ _ _ _ _ ?_ hS1 ?_
+        · first | exact Or.inr (Or.inl ⟨rfl, rfl⟩) | exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))
+                | exact Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))
+                | exact Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩)))
+        · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3, hsub, h103, hb12, hsub, h52]
+          exact mq_r_hyps_lo2 _ hi c _ hqNe3 hqNe2)
     · have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
       simp only [hsub, hgb12] at hExp; cases hExp
 
@@ -1338,9 +1529,6 @@ private theorem rvc_agrees_q1_jal (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
   let j11 : BitVec 11 :=
     c.extractLsb' 12 1 ++ (c.extractLsb' 8 1 ++ (c.extractLsb' 9 2 ++ (c.extractLsb' 6 1 ++
     (c.extractLsb' 7 1 ++ (c.extractLsb' 2 1 ++ (c.extractLsb' 11 1 ++ c.extractLsb' 3 3))))))
-  have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-  rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-  dsimp only [mkStage1Dec] at hpC
   have hlo2' : (hi ++ c).extractLsb' 0 2 = 1#2 := by
     rw [DecodeProofs.bv_extract_append_lo_le hi c (by decide)]; exact hq
   have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2' (by decide)
@@ -1352,36 +1540,12 @@ private theorem rvc_agrees_q1_jal (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
       show (1#3 == 3#3) = false from rfl, show (1#3 == 4#3) = false from rfl,
       show (1#3 == 0#3) = false from rfl, show (1#3 == 1#3) = true from rfl,
       Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
-    subst hExp
-    rw [hf3] at hpC
-    simp only [show (1#3 == 0#3) = false from rfl, show (1#3 == 2#3) = false from rfl,
-      show (1#3 == 3#3) = false from rfl, show (1#3 == 4#3) = false from rfl,
-      show (1#3 == 6#3) = false from rfl, show (1#3 == 7#3) = false from rfl,
-      Bool.false_eq_true, Bool.or_false, ↓reduceIte, h73, h0f, h9002, Bool.false_and] at hpC
-    rw [← bv_j11_eq c]
-    have ⟨hop, hrd, himmJ⟩ := encJ_fields ((j11 ++ 0#1 : BitVec 12).signExtend 21) 1#5
-    rw [bv_sext_extract_hi20 j11] at himmJ
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, himmJ] at hp32
-    rw [bv_sext_idemp j11 (by decide) (by decide) (by decide)] at hp32
-    rcases hpC with ⟨_, hCRd, _, _, hCImm, hCImmJ, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, _, _, h3Imm, h3ImmJ, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flJal memZero aiZero arZero
-      1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun h => by cases h.1)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (j11.signExtend 31 ++ 0#1) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun _ => hCImmJ.trans h3ImmJ.symm)
+    subst hExp; rw [← bv_j11_eq c]
+    refine rvc_agrees_jal dec0 pcpi0 curMq (hi ++ c) 1#5 j11 ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      exact ⟨h73, h0f, h9002⟩
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     simp only [show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
@@ -1389,36 +1553,12 @@ private theorem rvc_agrees_q1_jal (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
       show (5#3 == 0#3) = false from rfl, show (5#3 == 1#3) = false from rfl,
       show (5#3 == 2#3) = false from rfl, show (5#3 == 5#3) = true from rfl,
       Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
-    subst hExp
-    rw [hf3] at hpC
-    simp only [show (5#3 == 0#3) = false from rfl, show (5#3 == 2#3) = false from rfl,
-      show (5#3 == 3#3) = false from rfl, show (5#3 == 4#3) = false from rfl,
-      show (5#3 == 6#3) = false from rfl, show (5#3 == 7#3) = false from rfl,
-      Bool.false_eq_true, Bool.or_false, ↓reduceIte, h73, h0f, h9002, Bool.false_and] at hpC
-    rw [← bv_j11_eq c]
-    have ⟨hop, hrd, himmJ⟩ := encJ_fields ((j11 ++ 0#1 : BitVec 12).signExtend 21) 0#5
-    rw [bv_sext_extract_hi20 j11] at himmJ
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, himmJ] at hp32
-    rw [bv_sext_idemp j11 (by decide) (by decide) (by decide)] at hp32
-    rcases hpC with ⟨_, hCRd, _, _, hCImm, hCImmJ, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, _, _, h3Imm, h3ImmJ, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flJal memZero aiZero arZero
-      1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun h => by cases h.1)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (j11.signExtend 31 ++ 0#1) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun _ => hCImmJ.trans h3ImmJ.symm)
+    subst hExp; rw [← bv_j11_eq c]
+    refine rvc_agrees_jal dec0 pcpi0 curMq (hi ++ c) 0#5 j11 ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      exact ⟨h73, h0f, h9002⟩
 
 -- Quadrant 1, f3 = 6 (C.BEQZ) or f3 = 7 (C.BNEZ).
 private theorem rvc_agrees_q1_br (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
@@ -1432,9 +1572,6 @@ private theorem rvc_agrees_q1_br (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     c.extractLsb' 12 1 ++ (c.extractLsb' 5 2 ++ (c.extractLsb' 2 1 ++
     (c.extractLsb' 10 2 ++ c.extractLsb' 3 2)))
   let cb12 : BitVec 12 := b8.signExtend 12
-  have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-  rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-  dsimp only [mkStage1Dec] at hpC
   rcases hf3 with hf3 | hf3
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
@@ -1444,41 +1581,17 @@ private theorem rvc_agrees_q1_br (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       show (6#3 == 4#3) = false from rfl, show (6#3 == 5#3) = false from rfl,
       Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    rw [hf3] at hpC
-    simp only [show (6#3 == 0#3) = false from rfl, show (6#3 == 2#3) = false from rfl,
-      show (6#3 == 3#3) = false from rfl, show (6#3 == 4#3) = false from rfl,
-      show (6#3 == 6#3) = true from rfl, Bool.false_eq_true, Bool.true_or, Bool.or_false,
-      ↓reduceIte] at hpC
-    have ⟨hlo2, hm7, hm8, hmf3, hm25, hm31⟩ := mq_br_fields
-      (cb12.extractLsb' 11 1) (cb12.extractLsb' 4 6) ((hi ++ c).extractLsb' 15 10)
-      0#3 (cb12.extractLsb' 0 4) (cb12.extractLsb' 10 1) ((hi ++ c).extractLsb' 0 7)
-    rw [base_lo2_7, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [cb12, b8] at h73 h0f h9002 hm7 hm8 hmf3 hm25 hm31
-    simp only [h73, h0f, h9002, hm7, hm8, hmf3, hm25, hm31, Bool.false_and, Bool.or_false] at hpC
     rw [← bv_b8_eq c, show BitVec.zeroExtend 3 ((6#3).extractLsb' 0 1) = 0#3 from rfl]
-    have ⟨hop, hf3', hrs1, hrs2, himmB⟩ :=
-      encB_fields ((b8 ++ 0#1 : BitVec 9).signExtend 13) 0#5 (1#2 ++ c.extractLsb' 7 3) 0#3
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hf3', hrs1, hrs2, himmB] at hp32
-    rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flBeq memZero aiZero arZero
-      0#1 0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun h => by cases h.2.1) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun _ => hCRs2.trans h3Rs2.symm)
-      (fun _ => by rw [hCImm, h3Imm]; exact bv_sext12_branch b8) (fun h => by cases h)
+    refine rvc_agrees_br dec0 pcpi0 curMq (hi ++ c) _ 0#3 b8 (Or.inl rfl) ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      have ⟨hlo2, hm7, hm8, hmf3, hm25, hm31⟩ := mq_br_fields
+        (cb12.extractLsb' 11 1) (cb12.extractLsb' 4 6) ((hi ++ c).extractLsb' 15 10)
+        0#3 (cb12.extractLsb' 0 4) (cb12.extractLsb' 10 1) ((hi ++ c).extractLsb' 0 7)
+      rw [base_lo2_7, hq] at hlo2
+      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
+      exact ⟨h73, h0f, lo16_ne_9002_of_lo2_eq hlo2 (by decide), hmf3, hm7, hm8, hm25, hm31⟩
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     simp only [show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
@@ -1487,95 +1600,40 @@ private theorem rvc_agrees_q1_br (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       show (7#3 == 4#3) = false from rfl, show (7#3 == 5#3) = false from rfl,
       Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    rw [hf3] at hpC
-    simp only [show (7#3 == 0#3) = false from rfl, show (7#3 == 2#3) = false from rfl,
-      show (7#3 == 3#3) = false from rfl, show (7#3 == 4#3) = false from rfl,
-      show (7#3 == 6#3) = false from rfl, show (7#3 == 7#3) = true from rfl,
-      Bool.false_eq_true, Bool.false_or, Bool.or_false, ↓reduceIte] at hpC
-    have ⟨hlo2, hm7, hm8, hmf3, hm25, hm31⟩ := mq_br_fields
-      (cb12.extractLsb' 11 1) (cb12.extractLsb' 4 6) ((hi ++ c).extractLsb' 15 10)
-      1#3 (cb12.extractLsb' 0 4) (cb12.extractLsb' 10 1) ((hi ++ c).extractLsb' 0 7)
-    rw [base_lo2_7, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [cb12, b8] at h73 h0f h9002 hm7 hm8 hmf3 hm25 hm31
-    simp only [h73, h0f, h9002, hm7, hm8, hmf3, hm25, hm31, Bool.false_and, Bool.or_false] at hpC
     rw [← bv_b8_eq c, show BitVec.zeroExtend 3 ((7#3).extractLsb' 0 1) = 1#3 from rfl]
-    have ⟨hop, hf3', hrs1, hrs2, himmB⟩ :=
-      encB_fields ((b8 ++ 0#1 : BitVec 9).signExtend 13) 0#5 (1#2 ++ c.extractLsb' 7 3) 1#3
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hf3', hrs1, hrs2, himmB] at hp32
-    rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flBne memZero aiZero arZero
-      0#1 0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun h => by cases h.2.1) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun _ => hCRs2.trans h3Rs2.symm)
-      (fun _ => by rw [hCImm, h3Imm]; exact bv_sext12_branch b8) (fun h => by cases h)
+    refine rvc_agrees_br dec0 pcpi0 curMq (hi ++ c) _ 1#3 b8 (Or.inr rfl) ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      have ⟨hlo2, hm7, hm8, hmf3, hm25, hm31⟩ := mq_br_fields
+        (cb12.extractLsb' 11 1) (cb12.extractLsb' 4 6) ((hi ++ c).extractLsb' 15 10)
+        1#3 (cb12.extractLsb' 0 4) (cb12.extractLsb' 10 1) ((hi ++ c).extractLsb' 0 7)
+      rw [base_lo2_7, hq] at hlo2
+      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
+      exact ⟨h73, h0f, lo16_ne_9002_of_lo2_eq hlo2 (by decide), hmf3, hm7, hm8, hm25, hm31⟩
 
 private theorem rvc_agrees_q1 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     (hi c : BitVec 16) (w32 : BitVec 32) (hq : c.extractLsb' 0 2 = 1#2)
     (hExp : Kraken.RISCV.expandRvc .RV32 c = some w32) :
     RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq (hi ++ c)).dec
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
+  have hqNe2 : c.extractLsb' 0 2 ≠ 2#2 := by rw [hq]; decide
   rcases bv3_cases (c.extractLsb' 13 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
-  · -- f3 = 0: C.NOP / C.ADDI
-    unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
+  · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     simp only [show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
       show (0#3 == 3#3) = false from rfl, show (0#3 == 4#3) = false from rfl,
       show (0#3 == 0#3) = true from rfl, Bool.false_eq_true, Bool.not_true,
       ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-    rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-    dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
-    simp only [show (0#3 == 0#3) = true from rfl, show (0#3 == 1#3) = false from rfl,
-      show (0#3 == 3#3) = false from rfl, show (0#3 == 5#3) = false from rfl,
-      Bool.true_or, Bool.false_and, Bool.false_or, ↓reduceIte] at hpC
-    let ciImm := (c.extractLsb' 12 1 ++ c.extractLsb' 2 5).signExtend 12
-    have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields ciImm
-      ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-    rw [base_lo2_12, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [ciImm] at h73 h0f h9002 hmf3 hmimm
-    simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-      encI_fields ciImm (c.extractLsb' 7 5) 0#3 (c.extractLsb' 7 5) opImm
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-    rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memZero aiAddi arZero
-      0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (ciImm.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
+    refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) _ _ 0#3 _ (Or.inl rfl) ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      exact mq_i_hyps _ hi c 0#3 hqNe3 (Or.inl hqNe2)
   · exact rvc_agrees_q1_jal dec0 pcpi0 curMq hi c w32 hq (Or.inl hf3) hExp
-  · -- f3 = 2: C.LI
-    unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
+  · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     simp only [show (1#2 == 0#2) = false from rfl, show (1#2 == 1#2) = true from rfl,
       show (2#3 == 3#3) = false from rfl, show (2#3 == 4#3) = false from rfl,
@@ -1583,42 +1641,11 @@ private theorem rvc_agrees_q1 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       show (2#3 == 2#3) = true from rfl, Bool.false_eq_true, Bool.not_true,
       ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-    rw [expandRvc_q1 curMq hi c hq, stage1_q1 hi c hq, decodeStage2Live_eq] at hpC
-    dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
-    simp only [show (2#3 == 0#3) = false from rfl, show (2#3 == 1#3) = false from rfl,
-      show (2#3 == 2#3) = true from rfl, show (2#3 == 3#3) = false from rfl,
-      show (2#3 == 5#3) = false from rfl, Bool.false_and, Bool.false_or, ↓reduceIte] at hpC
-    let ciImm := (c.extractLsb' 12 1 ++ c.extractLsb' 2 5).signExtend 12
-    have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields ciImm
-      ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-    rw [base_lo2_12, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_lo2_eq hlo2 (by decide)
-    dsimp only [ciImm] at h73 h0f h9002 hmf3 hmimm
-    simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-      encI_fields ciImm 0#5 0#3 (c.extractLsb' 7 5) opImm
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-    rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memZero aiAddi arZero
-      0#1 0#1 0#1 1#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun h => by rcases h with h | h | h | h <;> cases h)
-      (fun _ => eq_via (ciImm.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
+    refine rvc_agrees_aluImm dec0 pcpi0 curMq (hi ++ c) _ 0#5 0#3 _ (Or.inl rfl) ?_ ?_
+    · rw [stage1_q1 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q1 curMq hi c hq]; dsimp only; rw [hf3]
+      exact mq_i_hyps _ hi c 0#3 hqNe3 (Or.inl hqNe2)
   · exact rvc_agrees_q1_f33 dec0 pcpi0 curMq hi c w32 hq hf3 hExp
   · exact rvc_agrees_q1_f34 dec0 pcpi0 curMq hi c w32 hq hf3 hExp
   · exact rvc_agrees_q1_jal dec0 pcpi0 curMq hi c w32 hq (Or.inr hf3) hExp
@@ -1634,14 +1661,11 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
   unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
   rw [hq, hf3] at hExp
-  have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-  rw [expandRvc_q2 curMq hi c hq, stage1_q2 hi c hq, decodeStage2Live_eq] at hpC
-  dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
   rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
   · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
     by_cases hrs2 : (c.extractLsb' 2 5 == 0#5) = true
-    · -- C.JR
-      have hrs2' : c.extractLsb' 2 5 = 0#5 := eq_of_beq hrs2
+    · have hrs2' : c.extractLsb' 2 5 = 0#5 := eq_of_beq hrs2
       by_cases hrd0 : (c.extractLsb' 7 5 == 0#5) = true
       · have hrd0' : c.extractLsb' 7 5 = 0#5 := eq_of_beq hrd0
         simp only [hgb12, hrs2', hrd0'] at hExp; cases hExp
@@ -1655,39 +1679,12 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
           Bool.false_eq_true, Bool.false_or, Bool.not_true, ↓reduceIte,
           Option.some.injEq] at hExp
         subst hExp
-        simp only [hb12, hrs2', hrdNz, show (4#3 == 0#3) = false from rfl,
-          show (4#3 == 2#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
-          show (0#1 != 0#1) = false from rfl, show (0#5 == 0#5) = true from rfl,
-          Bool.not_false, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hpC
-        have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields
-          0#12 ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-        rw [base_lo2_12, hq] at hlo2
-        have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-        have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-        simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-        have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-          encI_fields 0#12 (c.extractLsb' 7 5) 0#3 0#5 opJalr
-        have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-        dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-        rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-          hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-        rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-          h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-        exact rvc_agrees_of_const flJalr memZero aiZero arZero
-          0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-          (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-          (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-          (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-          (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-          (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-          (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-          (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-          (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-          (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-          (fun h => by rcases h with h | h | h | h <;> cases h)
-          (fun _ => eq_via 0#32 (hCImm.trans rfl) (h3Imm.trans rfl)) (fun h => by cases h)
-    · -- C.MV
-      have hrs2f : (c.extractLsb' 2 5 == 0#5) = false := Bool.eq_false_iff.mpr hrs2
+        refine rvc_agrees_jalr dec0 pcpi0 curMq (hi ++ c) 0#5 _ ?_ ?_
+        · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hb12, hrs2', hrdNz]
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3, hb12, hrs2']
+          exact mq_i_hyps 0#12 hi c 0#3 hqNe3 (Or.inr (by decide))
+    · have hrs2f : (c.extractLsb' 2 5 == 0#5) = false := Bool.eq_false_iff.mpr hrs2
       have hrs2Nz : (c.extractLsb' 2 5 != 0#5) = true := by
         simp only [bne_iff_ne, ne_eq]; exact fun h => hrs2 (beq_iff_eq.mpr h)
       simp only [hgb12, hb12, hrs2f, hrs2Nz, show (2#2 == 0#2) = false from rfl,
@@ -1697,45 +1694,20 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         Bool.false_eq_true, Bool.false_or, Bool.true_or, Bool.not_true, ↓reduceIte,
         Option.some.injEq] at hExp
       subst hExp
-      simp only [hb12, hrs2f, hrs2Nz, show (4#3 == 0#3) = false from rfl,
-        show (4#3 == 2#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
-        show (0#1 != 0#1) = false from rfl,
-        Bool.not_false, Bool.true_and, Bool.false_and, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte] at hpC
-      have ⟨hlo2, hmf3, _, hmf7⟩ := mq_r_fields
-        0#7 ((hi ++ c).extractLsb' 15 10) 0#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, hrs2', hf7'⟩ :=
-        encR_fields 0#7 (c.extractLsb' 2 5) 0#5 0#3 (c.extractLsb' 7 5) opReg
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2', hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiZero arAdd
-        0#1 0#1 0#1 0#1 0#1 0#1 0#1 1#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
-  · -- b12 = 1: C.EBREAK / C.JALR / C.ADD
-    have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
+      refine rvc_agrees_aluReg dec0 pcpi0 curMq (hi ++ c) _ 0#5 _ 0#3 0#7 (Or.inl ⟨rfl, rfl⟩) ?_ ?_
+      · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hb12, hrs2f, hrs2Nz]
+        refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl⟩ <;>
+          (simp only [Bool.and_false]; rfl)
+      · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3, hb12, hrs2f]
+        simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        have hmf3 :=
+          (mq_r_fields 0#7 ((hi ++ c).extractLsb' 15 10) 0#3 ((hi ++ c).extractLsb' 0 12)).2.1
+        exact mq_r_hyps 0#7 hi c 0#3 hqNe3 (lo16_ne_9002_of_f3_eq hmf3 (by decide))
+  · have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
     by_cases hrs2 : (c.extractLsb' 2 5 == 0#5) = true
     · have hrs2' : c.extractLsb' 2 5 = 0#5 := eq_of_beq hrs2
       by_cases hrd0 : (c.extractLsb' 7 5 == 0#5) = true
-      · -- C.EBREAK (c = 0x9002#16)
-        have hrd0' : c.extractLsb' 7 5 = 0#5 := eq_of_beq hrd0
+      · have hrd0' : c.extractLsb' 7 5 = 0#5 := eq_of_beq hrd0
         have hc9002 : c = 0x9002#16 := by
           apply BitVec.eq_of_getLsbD_eq; intro i hi'
           have hc : i < 2 ∨ (2 ≤ i ∧ i < 7) ∨ (7 ≤ i ∧ i < 12) ∨ i = 12 ∨
@@ -1770,11 +1742,16 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         have hlo2' : (hi ++ 0x9002#16).extractLsb' 0 2 = 2#2 := by
           rw [DecodeProofs.bv_extract_append_lo_le hi _ (by decide)]; rfl
         have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2' (by decide)
-        simp only [show (4#3 == 0#3) = false from rfl, show (4#3 == 2#3) = false from rfl,
-          show (4#3 == 4#3) = true from rfl, show (4#3 == 6#3) = false from rfl,
+        have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ 0x9002#16); dsimp only at hpC
+        rw [expandRvc_q2 curMq hi 0x9002#16 rfl, stage1_q2 hi 0x9002#16 rfl,
+          decodeStage2Live_eq] at hpC
+        dsimp only [mkStage1Dec] at hpC
+        simp only [show (0x9002#16 : BitVec 16).extractLsb' 13 3 = 4#3 from rfl,
           show (0x9002#16 : BitVec 16).extractLsb' 12 1 = 1#1 from rfl,
           show (0x9002#16 : BitVec 16).extractLsb' 7 5 = 0#5 from rfl,
           show (0x9002#16 : BitVec 16).extractLsb' 2 5 = 0#5 from rfl,
+          show (4#3 == 0#3) = false from rfl, show (4#3 == 2#3) = false from rfl,
+          show (4#3 == 4#3) = true from rfl, show (4#3 == 6#3) = false from rfl,
           show (1#1 != 0#1) = true from rfl, show (0#5 == 0#5) = true from rfl,
           show (0#5 != 0#5) = false from rfl, Bool.not_true, Bool.true_and, Bool.false_and,
           Bool.and_false, Bool.or_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
@@ -1784,8 +1761,6 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
           hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
         rcases hp32 with ⟨_, _, _, _, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
           h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-        have h3Trap : instrTrapLive (decodePipe2 dec0 pcpi0 curMq 0x00100073#32).dec = 1#1 :=
-          (decode_ebreak_traps dec0 pcpi0 curMq).1
         exact rvc_agrees_of_const
           ⟨0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1, 1#1, 0#1⟩
           memZero aiZero arZero 0#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 1#1 hCCmp h3Cmp
@@ -1794,13 +1769,11 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
           (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
           (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
           (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-          (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-          (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl) h3Trap
+          (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl) rfl
           (fun h => by cases h.2.2) (fun h => by cases h.2)
           (fun h => by rcases h with h | h | h | h <;> cases h)
           (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
-      · -- C.JALR
-        have hrd0f : (c.extractLsb' 7 5 == 0#5) = false := Bool.eq_false_iff.mpr hrd0
+      · have hrd0f : (c.extractLsb' 7 5 == 0#5) = false := Bool.eq_false_iff.mpr hrd0
         have hrdNz : (c.extractLsb' 7 5 != 0#5) = true := by
           simp only [bne_iff_ne, ne_eq]; exact fun h => hrd0 (beq_iff_eq.mpr h)
         simp only [hgb12, hb12, hrs2', hrdNz, show (2#2 == 0#2) = false from rfl,
@@ -1810,40 +1783,12 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
           show (1#1 != 0#1) = true from rfl, Bool.false_eq_true, Bool.true_or, Bool.not_true,
           ↓reduceIte, Option.some.injEq] at hExp
         subst hExp
-        simp only [hb12, hrs2', hrd0f, hrdNz, show (4#3 == 0#3) = false from rfl,
-          show (4#3 == 2#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
-          show (1#1 != 0#1) = true from rfl, show (0#5 == 0#5) = true from rfl,
-          Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
-          Bool.false_eq_true, ↓reduceIte] at hpC
-        have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields
-          0#12 ((hi ++ c).extractLsb' 15 5) 0#3 ((hi ++ c).extractLsb' 0 12)
-        rw [base_lo2_12, hq] at hlo2
-        have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-        have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-        simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-        have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-          encI_fields 0#12 (c.extractLsb' 7 5) 0#3 1#5 opJalr
-        have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-        dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-        rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-          hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-        rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-          h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-        exact rvc_agrees_of_const flJalr memZero aiZero arZero
-          0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-          (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-          (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-          (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-          (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-          (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-          (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-          (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-          (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-          (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-          (fun h => by rcases h with h | h | h | h <;> cases h)
-          (fun _ => eq_via 0#32 (hCImm.trans rfl) (h3Imm.trans rfl)) (fun h => by cases h)
-    · -- C.ADD
-      have hrs2f : (c.extractLsb' 2 5 == 0#5) = false := Bool.eq_false_iff.mpr hrs2
+        refine rvc_agrees_jalr dec0 pcpi0 curMq (hi ++ c) 1#5 _ ?_ ?_
+        · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hb12, hrs2', hrdNz]
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3, hb12, hrs2', hrd0f]
+          exact mq_i_hyps 0#12 hi c 0#3 hqNe3 (Or.inr (by decide))
+    · have hrs2f : (c.extractLsb' 2 5 == 0#5) = false := Bool.eq_false_iff.mpr hrs2
       have hrs2Nz : (c.extractLsb' 2 5 != 0#5) = true := by
         simp only [bne_iff_ne, ne_eq]; exact fun h => hrs2 (beq_iff_eq.mpr h)
       simp only [hgb12, hb12, hrs2f, hrs2Nz, show (2#2 == 0#2) = false from rfl,
@@ -1853,47 +1798,24 @@ private theorem rvc_agrees_q2_f34 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32
         Bool.false_eq_true, Bool.true_or, Bool.not_true, ↓reduceIte,
         Option.some.injEq] at hExp
       subst hExp
-      simp only [hb12, hrs2f, hrs2Nz, show (4#3 == 0#3) = false from rfl,
-        show (4#3 == 2#3) = false from rfl, show (4#3 == 4#3) = true from rfl,
-        show (1#1 != 0#1) = true from rfl,
-        Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte] at hpC
-      have ⟨hlo2, hmf3, _, hmf7⟩ := mq_r_fields
-        0#7 ((hi ++ c).extractLsb' 15 10) 0#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, hrs2', hf7'⟩ :=
-        encR_fields 0#7 (c.extractLsb' 2 5) (c.extractLsb' 7 5) 0#3 (c.extractLsb' 7 5) opReg
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2', hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiZero arAdd
-        0#1 0#1 0#1 0#1 0#1 0#1 0#1 1#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+      refine rvc_agrees_aluReg dec0 pcpi0 curMq (hi ++ c) _ _ _ 0#3 0#7 (Or.inl ⟨rfl, rfl⟩) ?_ ?_
+      · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hb12, hrs2f, hrs2Nz]
+        refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl⟩ <;>
+          (simp only [Bool.and_false]; rfl)
+      · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3, hb12, hrs2f]
+        simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        have hmf3 :=
+          (mq_r_fields 0#7 ((hi ++ c).extractLsb' 15 10) 0#3 ((hi ++ c).extractLsb' 0 12)).2.1
+        exact mq_r_hyps 0#7 hi c 0#3 hqNe3 (lo16_ne_9002_of_f3_eq hmf3 (by decide))
 
 private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
     (hi c : BitVec 16) (w32 : BitVec 32) (hq : c.extractLsb' 0 2 = 2#2)
     (hExp : Kraken.RISCV.expandRvc .RV32 c = some w32) :
     RvcDecAgrees (decodePipe2 dec0 pcpi0 curMq (hi ++ c)).dec
                  (decodePipe2 dec0 pcpi0 curMq w32).dec := by
+  have hqNe3 : c.extractLsb' 0 2 ≠ 3#2 := by rw [hq]; decide
   rcases bv3_cases (c.extractLsb' 13 3) with hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3 | hf3
-  · -- f3 = 0: C.SLLI
-    unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
+  · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     rcases bv1_cases' (c.extractLsb' 12 1) with hb12 | hb12
     · have hgb12 : c.getLsbD 12 = false := by rw [← c_b12_bne, hb12]; rfl
@@ -1902,52 +1824,24 @@ private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
         Bool.false_eq_true, Bool.not_false, Bool.not_true, ↓reduceIte,
         Option.some.injEq] at hExp
       subst hExp
-      have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-      rw [expandRvc_q2 curMq hi c hq, stage1_q2 hi c hq, decodeStage2Live_eq] at hpC
-      dsimp only [mkStage1Dec] at hpC; rw [hf3, hb12] at hpC
-      simp only [show (0#3 == 0#3) = true from rfl, ↓reduceIte] at hpC
-      have ⟨hlo2, hmf3, hmb15, hmf7⟩ := mq_r_fields
-        0#7 ((hi ++ c).extractLsb' 15 10) 1#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have hmb15' : (0#7 ++ ((hi ++ c).extractLsb' 15 10 ++ (1#3 ++
-          (hi ++ c).extractLsb' 0 12))).extractLsb' 15 1 = 0#1 := by
-        rw [hmb15, bv_extract_extract (hi ++ c) (by decide),
-          DecodeProofs.bv_extract_append_lo_le hi c (by decide)]
-        have := congrArg (BitVec.extractLsb' 2 1) hf3
-        rw [bv_extract_extract c (by decide)] at this; exact this
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_bit15 _ hmb15'
-      simp only [h73, h0f, h9002, hmf3, hmf7, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, _, hrs2, hf7'⟩ := encI_fields
-        (0#7 ++ c.extractLsb' 2 5) (c.extractLsb' 7 5) 1#3 (c.extractLsb' 7 5) opImm
-      rw [DecodeProofs.bv_extract_append_lo _ _ (by decide), bv_extract_self] at hrs2
-      rw [DecodeProofs.bv_extract_append_hi _ _ (by decide), show 5 - 5 = 0 by rfl,
-        bv_extract_self] at hf7'
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, hrs2, hf7'] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, hCRs2, _, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, h3Rs2, _, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memZero aiSlli arZero
-        0#1 0#1 1#1 0#1 0#1 0#1 1#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun _ => hCRs2.trans h3Rs2.symm)
-        (fun h => by rcases h with h | h | h | h | h <;> cases h) (fun h => by cases h)
+      refine rvc_agrees_shift dec0 pcpi0 curMq (hi ++ c) _ _ _ 1#3 0#7 (Or.inl ⟨rfl, rfl⟩) ?_ ?_
+      · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hb12]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3]
+        have hmb15 :=
+          (mq_r_fields 0#7 ((hi ++ c).extractLsb' 15 10) 1#3 ((hi ++ c).extractLsb' 0 12)).2.2.1
+        have hmb15' : (0#7 ++ ((hi ++ c).extractLsb' 15 10 ++ (1#3 ++
+            (hi ++ c).extractLsb' 0 12))).extractLsb' 15 1 = 0#1 := by
+          rw [hmb15, bv_extract_extract (hi ++ c) (by decide),
+            DecodeProofs.bv_extract_append_lo_le hi c (by decide)]
+          have := congrArg (BitVec.extractLsb' 2 1) hf3
+          rw [bv_extract_extract c (by decide)] at this; exact this
+        exact mq_r_hyps 0#7 hi c 1#3 hqNe3 (lo16_ne_9002_of_bit15 _ hmb15')
     · have hgb12 : c.getLsbD 12 = true := by rw [← c_b12_bne, hb12]; rfl
       simp only [hgb12] at hExp; cases hExp
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp; cases hExp
-  · -- f3 = 2: C.LWSP
-    unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
+  · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     by_cases hrdNz : (c.extractLsb' 7 5 != 0#5) = true
     · simp only [hrdNz, show (2#2 == 0#2) = false from rfl, show (2#2 == 1#2) = false from rfl,
@@ -1955,42 +1849,11 @@ private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
         show (2#3 == 2#3) = true from rfl, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.some.injEq] at hExp
       subst hExp
-      have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-      rw [expandRvc_q2 curMq hi c hq, stage1_q2 hi c hq, decodeStage2Live_eq] at hpC
-      dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
-      simp only [hrdNz, show (2#3 == 0#3) = false from rfl, show (2#3 == 2#3) = true from rfl,
-        Bool.false_eq_true, ↓reduceIte] at hpC
-      let lwsp := 0#4 ++ (c.extractLsb' 2 2 ++ (c.extractLsb' 12 1 ++
-        (c.extractLsb' 4 3 ++ 0#2)))
-      have ⟨hlo2, hmf3, hmimm⟩ := mq_i_fields lwsp
-        ((hi ++ c).extractLsb' 15 5) 2#3 ((hi ++ c).extractLsb' 0 12)
-      rw [base_lo2_12, hq] at hlo2
-      have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-      have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-      dsimp only [lwsp] at h73 h0f h9002 hmf3 hmimm
-      simp only [h73, h0f, h9002, hmf3, hmimm, Bool.false_and, Bool.or_false] at hpC
-      have ⟨hop, hrd, hf3', hrs1, himm, _, _⟩ :=
-        encI_fields lwsp 2#5 2#3 (c.extractLsb' 7 5) opLoad
-      have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-      dsimp only at hp32; simp only [hop, hrd, hf3', hrs1, himm] at hp32
-      rcases hpC with ⟨_, hCRd, hCRs1, _, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-        hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-      rcases hp32 with ⟨_, h3Rd, h3Rs1, _, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-        h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-      exact rvc_agrees_of_const flZero memLw aiZero arZero
-        0#1 1#1 0#1 0#1 0#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-        (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-        (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-        (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-        (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-        (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-        (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-        (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-        (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-        (fun _ => hCRd.trans h3Rd.symm) (fun _ => hCRs1.trans h3Rs1.symm)
-        (fun h => by rcases h with h | h | h | h <;> cases h)
-        (fun _ => eq_via (lwsp.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-        (fun h => by cases h)
+      refine rvc_agrees_load dec0 pcpi0 curMq (hi ++ c) _ 2#5 _ ?_ ?_
+      · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3, hrdNz]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3]
+        exact mq_i_hyps _ hi c 2#3 hqNe3 (Or.inr (by decide))
     · simp only [hrdNz, show (2#2 == 0#2) = false from rfl, show (2#2 == 1#2) = false from rfl,
         show (2#2 == 2#2) = true from rfl, show (2#3 == 0#3) = false from rfl,
         show (2#3 == 2#3) = true from rfl, Bool.false_eq_true, Bool.not_false,
@@ -2000,8 +1863,7 @@ private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
   · exact rvc_agrees_q2_f34 dec0 pcpi0 curMq hi c w32 hq hf3 hExp
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp; cases hExp
-  · -- f3 = 6: C.SWSP
-    unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
+  · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp
     simp only [show (2#2 == 0#2) = false from rfl, show (2#2 == 1#2) = false from rfl,
       show (2#2 == 2#2) = true from rfl, show (6#3 == 0#3) = false from rfl,
@@ -2009,43 +1871,11 @@ private theorem rvc_agrees_q2 (dec0 : PicoDecState) (pcpi0 curMq : BitVec 32)
       show (6#3 == 6#3) = true from rfl, Bool.false_eq_true, Bool.not_true,
       ↓reduceIte, Option.some.injEq] at hExp
     subst hExp
-    have hpC := decodePipe2_eq dec0 pcpi0 curMq (hi ++ c); dsimp only at hpC
-    rw [expandRvc_q2 curMq hi c hq, stage1_q2 hi c hq, decodeStage2Live_eq] at hpC
-    dsimp only [mkStage1Dec] at hpC; rw [hf3] at hpC
-    simp only [show (6#3 == 0#3) = false from rfl, show (6#3 == 2#3) = false from rfl,
-      show (6#3 == 4#3) = false from rfl, show (6#3 == 6#3) = true from rfl,
-      Bool.false_eq_true, ↓reduceIte] at hpC
-    let swsp := 0#4 ++ (c.extractLsb' 7 2 ++ (c.extractLsb' 9 4 ++ 0#2))
-    have ⟨hlo2, hm75, hmf3, hm25⟩ := mq_s_fields (swsp.extractLsb' 5 7)
-      ((hi ++ c).extractLsb' 15 10) 2#3 (swsp.extractLsb' 0 5) ((hi ++ c).extractLsb' 0 7)
-    rw [base_lo2_7, hq] at hlo2
-    have ⟨h73, h0f, _⟩ := lo2_ne_op_of_eq hlo2 (by decide)
-    have h9002 := lo16_ne_9002_of_f3_eq hmf3 (by decide)
-    have hsp := bv_split_12 swsp
-    dsimp only [swsp] at h73 h0f h9002 hm75 hmf3 hm25 hsp
-    simp only [h73, h0f, h9002, hm75, hmf3, hm25, hsp, Bool.false_and, Bool.or_false] at hpC
-    have ⟨hop, hf3', hrs1, hrs2, himmS⟩ :=
-      encS_fields swsp (c.extractLsb' 2 5) 2#5 2#3 opStore
-    have hp32 := decodePipe2_word32 dec0 pcpi0 curMq _ (op_lo2_32 hop rfl)
-    dsimp only at hp32; simp only [hop, hf3', hrs1, hrs2, himmS] at hp32
-    rcases hpC with ⟨_, _, hCRs1, hCRs2, hCImm, _, _, _, hCCmp, hCFl, hCMem, hCAi, hCAr,
-      hCLaj, hCLd, hCSh, hCJai, hCSt, hCBr, hCCAi, hCCAr⟩
-    rcases hp32 with ⟨_, _, h3Rs1, h3Rs2, h3Imm, _, h3Cmp, h3Fl, h3Mem, h3Ai, h3Ar,
-      h3Laj, h3Ld, h3Sh, h3Jai, h3St, h3Br, h3CAi, h3CAr⟩
-    exact rvc_agrees_of_const flZero memSw aiZero arZero
-      0#1 0#1 0#1 0#1 1#1 0#1 0#1 0#1 0#1 hCCmp h3Cmp
-      (hCFl.trans rfl) (h3Fl.trans rfl) (hCMem.trans rfl) (h3Mem.trans rfl)
-      (hCAi.trans rfl) (h3Ai.trans rfl) (hCAr.trans rfl) (h3Ar.trans rfl)
-      (hCLaj.trans rfl) (h3Laj.trans rfl) (hCLd.trans rfl) (h3Ld.trans rfl)
-      (hCSh.trans rfl) (h3Sh.trans rfl) (hCJai.trans rfl) (h3Jai.trans rfl)
-      (hCSt.trans rfl) (h3St.trans rfl) (hCBr.trans rfl) (h3Br.trans rfl)
-      (hCCAi.trans rfl) (h3CAi.trans rfl) (hCCAr.trans rfl) (h3CAr.trans rfl)
-      (by rw [instrTrapLive_eq, hCFl, hCMem, hCAi, hCAr]; rfl)
-      (by rw [instrTrapLive_eq, h3Fl, h3Mem, h3Ai, h3Ar]; rfl)
-      (fun h => by cases h.1) (fun _ => hCRs1.trans h3Rs1.symm)
-      (fun _ => hCRs2.trans h3Rs2.symm)
-      (fun _ => eq_via (swsp.signExtend 32) (hCImm.trans rfl) (h3Imm.trans rfl))
-      (fun h => by cases h)
+    refine rvc_agrees_store dec0 pcpi0 curMq (hi ++ c) 2#5 _ _ ?_ ?_
+    · rw [stage1_q2 hi c hq]; dsimp only; rw [hf3]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [expandRvc_q2 curMq hi c hq]; dsimp only; rw [hf3]
+      exact mq_s_hyps _ hi c hqNe3
   · unfold Kraken.RISCV.expandRvc Kraken.RISCV.rvcLegal at hExp; dsimp only at hExp
     rw [hq, hf3] at hExp; cases hExp
 

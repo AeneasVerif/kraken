@@ -266,7 +266,7 @@ u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
   return 1ULL;
 }
 
-u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
+u64 lk_env_find_raw(BiPool *pool, LkEnv *env, u64 name) {
   if ((u64)env == 0ULL || name == 0ULL) {
     return 0ULL;
   }
@@ -298,8 +298,13 @@ u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
   return 0ULL;
 }
 
+u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
+  u64 r = lk_env_find_raw(pool, env, name);
+  return (r == LK_UP_FIND_UNFORCED) ? 0ULL : r;
+}
+
 u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name) {
-  return (lk_env_find(pool, env, name) != 0ULL) ? 1u : 0u;
+  return (lk_env_find_raw(pool, env, name) != 0ULL) ? 1u : 0u;
 }
 
 u64 lk_env_find_kind(BiPool *pool, LkEnv *env, u64 name, u32 expected_tag) {
@@ -318,7 +323,7 @@ u64 lk_env_find_delta(BiPool *pool, LkEnv *env, u64 name) {
   u64 ci = lk_env_find(pool, env, name);
   if (ci != 0ULL) {
     u32 k = lk_cinfo_kind(ci);
-    if (k == LK_CINFO_DEFN || k == LK_CINFO_THM) {
+    if (k == LK_CINFO_DEFN) {
       return ci;
     }
   }
@@ -494,30 +499,152 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
 }
 "
 
-/-- All `Environment` C0 functions (`22` functions). -/
+lk_c0! lkEnvRtSrc "
+#include \"c0_growable_alloc.h\"
+#include \"c0_std_bignum.h\"
+#include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
+#include \"lk_decl.h\"
+#include \"lk_upstream_env.h\"
+#include \"lk_env.h\"
+
+extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u64 lk_name_hash(u64 n);
+extern u32 lk_name_eq(BiPool *pool, u64 a, u64 b);
+extern u64 lk_up_import_obj(LkRuntime *rt, u64 foreign_o);
+extern u64 lk_up_env_find_map2_raw(BiPool *pool, u64 kenv, u64 name);
+extern u64 lk_up_env_find_rt(LkRuntime *rt, BiPool *pool, u64 kenv, u64 name);
+extern u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+
+/* P1-11: `LkRuntime *` + `BiPool *` threaded lookup with O(d) upstream trie traversal
+ * and on-demand `lk_up_import_obj` + `LkEnv` caching for non-persistent `upstream_env.map₂`. */
+u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
+  if ((u64)env == 0ULL || name == 0ULL) {
+    return 0ULL;
+  }
+  u64 cap = env->cap;
+  LkEnvEntry *es = env->entries;
+  if (cap != 0ULL && (u64)es != 0ULL) {
+    u64 h = lk_name_hash(name);
+    u64 mask = cap - 1ULL;
+    u64 idx = h & mask;
+    u64 step = 0ULL;
+    while (step < cap) {
+      u64 st = es[idx].state;
+      if (st == LK_SLOT_EMPTY) {
+        break;
+      }
+      if (st == LK_SLOT_USED && es[idx].hash == h) {
+        u64 kn = es[idx].name;
+        if (kn == name || lk_name_eq(pool, kn, name) != 0u) {
+          return es[idx].cinfo;
+        }
+      }
+      idx = (idx + 1ULL) & mask;
+      step = step + 1ULL;
+    }
+  }
+  if (env->upstream_env != 0ULL) {
+    u64 r = lk_up_env_find_rt(rt, pool, env->upstream_env, name);
+    if (r == LK_UP_FIND_NONPERSISTENT) {
+      if ((u64)rt == 0ULL) {
+        return 0ULL;
+      }
+      u64 raw_loc = lk_up_env_find_map2_raw(pool, env->upstream_env, name);
+      if (raw_loc == 0ULL) {
+        return 0ULL;
+      }
+      u64 imp = lk_up_import_obj(rt, raw_loc);
+      if (imp == 0ULL) {
+        return 0ULL;
+      }
+      u32 rc = lk_env_set_const(rt, pool, env, imp);
+      (void)lk_dec(rt, imp);
+      if (rc != LK_ENV_OK) {
+        return 0ULL;
+      }
+      return imp;
+    }
+    return (r == LK_UP_FIND_UNFORCED) ? 0ULL : r;
+  }
+  return 0ULL;
+}
+
+/* P1-11: `LkRuntime *` + `BiPool *` threaded containment check (fail-closed on unforced
+ * `ImportedTree.lazy` and non-persistent `map₂` entries). */
+u32 lk_env_contains_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
+  if ((u64)env == 0ULL || name == 0ULL) {
+    return 0u;
+  }
+  u64 cap = env->cap;
+  LkEnvEntry *es = env->entries;
+  if (cap != 0ULL && (u64)es != 0ULL) {
+    u64 h = lk_name_hash(name);
+    u64 mask = cap - 1ULL;
+    u64 idx = h & mask;
+    u64 step = 0ULL;
+    while (step < cap) {
+      u64 st = es[idx].state;
+      if (st == LK_SLOT_EMPTY) {
+        break;
+      }
+      if (st == LK_SLOT_USED && es[idx].hash == h) {
+        u64 kn = es[idx].name;
+        if (kn == name || lk_name_eq(pool, kn, name) != 0u) {
+          return 1u;
+        }
+      }
+      idx = (idx + 1ULL) & mask;
+      step = step + 1ULL;
+    }
+  }
+  if (env->upstream_env != 0ULL) {
+    return (lk_up_env_find_rt(rt, pool, env->upstream_env, name) != 0ULL) ? 1u : 0u;
+  }
+  return 0u;
+}
+"
+
+/-- Core certified `Environment` C0 functions (`23` functions, pinned by `Env/Cert` &
+`TypeChecker/EngineWpState2`). -/
 @[expose] def lkEnv_fns : List Fn :=
   lkEnvCore_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining `lkUpstreamEnvMod` + `lkEnv_fns`. -/
+/-- Runtime- & pool-threaded `Environment` lookup helpers (`lk_env_find_rt`,
+`lk_env_contains_rt`, `2` functions, closing `P1-11`). -/
+@[expose] def lkEnvRt_fns : List Fn :=
+  lkEnvRtSrc_fns
+
+/-- Closed acyclic `LeanQbe.T.Module` combining `lkUpstreamEnvMod` + `lkEnv_fns` +
+`lkEnvRt_fns`. -/
 @[expose] def lkEnvMod : LeanQbe.T.Module :=
-  { fns := lkUpstreamEnvMod.fns ++ lkEnv_fns, externs := [], exits := [] }
+  { fns := lkUpstreamEnvMod.fns ++ lkEnv_fns ++ lkEnvRt_fns, externs := [], exits := [] }
 
 end
 
-#guard lkEnv_fns.length == 22
+#guard lkEnv_fns.length == 23
+#guard lkEnvRt_fns.length == 2
 #guard (lkEnvMod.fns.map Fn.name).eraseDups.length == lkEnvMod.fns.length
 #guard lkEnvMod.checkAcyclicTrie == true
 #guard lkEnv_fns.all (fun f => f.as.length <= 5)
+#guard lkEnvRt_fns.all (fun f => f.as.length <= 4)
 
 public section
 
 theorem lkEnvMod_checkAcyclic : lkEnvMod.checkAcyclicTrie = true := by t_kernel_rfl
 
+theorem lkEnvRt_fns_wf : ∀ f ∈ lkEnvRt_fns, f.Wf := by
+  intro f hf
+  simp only [lkEnvRt_fns, lkEnvRtSrc_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl
+  · exact lk_env_find_rt_wf
+  · exact lk_env_contains_rt_wf
+
 theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   intro f hf
   simp only [lkEnv_fns, lkEnvCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_env_init_wf
   · exact lk_env_attach_upstream_wf
   · exact lk_env_detach_upstream_wf
@@ -527,6 +654,7 @@ theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   · exact lk_env_trust_level_wf
   · exact lk_env_destroy_wf
   · exact lk_env_rehash_wf
+  · exact lk_env_find_raw_wf
   · exact lk_env_find_wf
   · exact lk_env_contains_wf
   · exact lk_env_find_kind_wf

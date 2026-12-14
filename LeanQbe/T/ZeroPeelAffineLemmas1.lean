@@ -26,12 +26,6 @@ open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 /-! ## Section 1: Syntactic Well-Scopedness (`widenAffine_wf`) & `CallsOk` -/
 
@@ -149,7 +143,7 @@ public theorem argToSymAff_var (is32 : Bool) (env : Array SymAff) {t : Ty} (idx 
       else .other := by
   cases t with
   | bool | float _ | pair _ _ => rfl
-  | bits w => peel_w64 w <;> rfl
+  | bits w => frecipe peelW64R w <;> rfl
 
 public theorem argToSymAff_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Array SymAff}
     (hwf : SymAffEnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
@@ -159,7 +153,7 @@ public theorem argToSymAff_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Arr
   | imm _ =>
     cases t with
     | bool | float _ | pair _ _ => trivial
-    | bits w => peel_w64 w <;> trivial
+    | bits w => frecipe peelW64R w <;> trivial
   | var idx =>
     rw [argToSymAff_var]; dsimp only [K] at idx ha
     by_cases hlt : idx < env.size

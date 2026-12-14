@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_arena
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.ArenaInv
 public import LeanQbe.T.Examples.Kissat.Src.Compact
@@ -14,7 +14,6 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb

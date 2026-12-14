@@ -10,7 +10,6 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.Rules
 
 meta import Lean
 meta import LeanQbe.T.Interp.Spec
@@ -210,12 +209,12 @@ def c0DivEnv : Env
 private theorem c0Div_wp (Γ : Env) (a b : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (hQ : ∀ rc : BitVec 64, (rc = 1#64 → b.toNat ≠ 0 ∧ a.toNat % b.toNat = 0) → Q (rc, ()) m) :
     Func.wp Γ c0_check_divisible.body (a, b, ()) m Q X := by
-  dsimp only [Func.wp, c0_check_divisible, c0_check_divisible_body]
-  t_wp_unfold
+  dsimp only [Func.wp, c0_check_divisible, c0_check_divisible_body, wp, Op.wp, OpCode.wp, vals,
+    Arg.val, liftCmp, CmpOp.evalBits]
   refine ⟨fun _ => hQ 0#64 (fun h => by cases h), fun hb0 => ?_⟩
-  dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits]
-  have hbnz : b.toNat ≠ 0 := fun hz => hb0 (BitVec.eq_of_toNat_eq hz)
-  refine ⟨hb0, fun hrem => hQ 1#64 (fun _ => ⟨hbnz, ?_⟩),
+  have hbne : b ≠ 0#64 := of_decide_eq_false hb0
+  have hbnz : b.toNat ≠ 0 := fun hz => hbne (BitVec.eq_of_toNat_eq hz)
+  refine ⟨hbne, fun hrem => hQ 1#64 (fun _ => ⟨hbnz, ?_⟩),
     fun _ => hQ 0#64 (fun h => by cases h)⟩
   simpa [BitVec.toNat_umod] using congrArg BitVec.toNat (beq_iff_eq.mp hrem)
 

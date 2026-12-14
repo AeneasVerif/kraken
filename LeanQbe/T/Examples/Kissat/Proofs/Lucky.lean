@@ -48,16 +48,20 @@ public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   have hAn : Γ.Sat Spec.Analyze.specs := hDeps.left.right
   have hExt := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
-  have hAna := Spec.Analyze.has_kissat_analyze hAn
+  have hAna : Γ.Has "kissat_analyze" Spec.Analyze.analyzeSpec :=
+    SpecTable.has_at hAn 4 rfl Spec.Analyze.analyzeSpec_xfree
   have hAssign : Γ.Has "kissat_assign" luckyAssignSpec :=
     SpecTable.has_at hExt 0 rfl luckyAssignSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" luckyBacktrackSpec :=
     SpecTable.has_at hExt 1 rfl luckyBacktrackSpec_xfree
   have hProp : Γ.Has "kissat_search_propagate" luckyPropagateSpec :=
     SpecTable.has_at hExt 2 rfl luckyPropagateSpec_xfree
-  have hOrd := Spec.Lucky.has_kissat_lucky_order hOwn
-  have hScan := Spec.Lucky.has_kissat_lucky_scan hOwn
-  have hPolar := Spec.Lucky.has_kissat_lucky_polar hOwn
+  have hOrd : Γ.Has "kissat_lucky_order" Spec.Lucky.luckyOrderSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hScan : Γ.Has "kissat_lucky_scan" Spec.Lucky.luckyScanSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hPolar : Γ.Has "kissat_lucky_polar" Spec.Lucky.luckyPolarSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
   simp only [Src.Lucky.fns, Spec.Lucky.specs]
   refine ⟨?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_order_wp Γ⟩
@@ -65,7 +69,9 @@ public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_polar_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_lucky_wp Γ hPolar hScan hAssign hBt hProp⟩
 
+public theorem specs_noExit : Spec.Lucky.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Lucky.fns, Spec.Lucky.specs, deps, specs_sigs, Spec.Lucky.specs_noExit, cert⟩
+  ⟨Src.Lucky.fns, Spec.Lucky.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Lucky

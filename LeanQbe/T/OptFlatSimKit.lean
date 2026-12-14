@@ -6,6 +6,7 @@ Authors: LeanQbe Contributors
 module
 
 public import LeanQbe.T.OptFlatPlanKitLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # `OptFlatSimKit`: Shared Simulation Combinators & Corollary Helpers for `OptFlat*`
@@ -122,10 +123,14 @@ theorem trieRelMatch_singleton {α : Type} {f₁ f₂ : α → Type}
     OptFlatPlanKit.TrieRelMatch R (d + 1) (env.insert d ⟨a, x₁⟩) (⟨a, x₂⟩ :: vs) :=
   OptFlatPlanKit.TrieRelMatch.cons hm hr
 
+local fc_recipe! wfAnd2R (fn) := "dsimp only [$fn] at h; rwa [Bool.and_eq_true] at h"
+local fc_recipe! wfAnd3R :=
+  "dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h; exact ⟨h.1.1, h.1.2, h.2⟩"
+
 theorem wf_let {rs ts : List Ty} {Γ Δ} {op : Op K ts} {k : TFlat rs}
     (h : (TFlat.let_ op k).wfCheck Γ Δ = true) :
     checkArgs Γ op.args = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_roAddr {rs : List Ty} {Γ Δ} {sym : Sym} {k : TFlat rs}
     (h : (TFlat.roAddr sym k).wfCheck Γ Δ = true) :
@@ -138,63 +143,59 @@ theorem wf_fnAddr {rs : List Ty} {Γ Δ} {sym : Sym} {k : TFlat rs}
 theorem wf_load {rs : List Ty} {Γ Δ} {t : Ty} {a : Arg K i64} {k : TFlat rs}
     (h : (TFlat.load t a k).wfCheck Γ Δ = true) :
     checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_store {rs : List Ty} {t : Ty} {Γ Δ} {v : Arg K t} {a : Arg K i64} {k : TFlat rs}
     (h : (TFlat.store v a k).wfCheck Γ Δ = true) :
     checkArg Γ t v = true ∧ checkArg Γ i64 a = true ∧ k.wfCheck Γ Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  frecipe wfAnd3R
 
 theorem wf_call {rs as : List Ty} {Γ Δ} {f : Sym} {bs : List Ty} {hint : InlineHint}
     {args : Tup (Arg K) as} {k : TFlat rs}
     (h : (TFlat.call f bs (hint := hint) args k).wfCheck Γ Δ = true) :
     checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_callTable {rs as : List Ty} {Γ Δ} {tbl : CallTable} {bs : List Ty}
     {idx : Arg K i32} {args : Tup (Arg K) as} {k : TFlat rs}
     (h : (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true) :
     checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  frecipe wfAnd3R
 
 theorem wf_callInd {rs as : List Ty} {Γ Δ} {fn : Arg K i64} {bs : List Ty}
     {args : Tup (Arg K) as} {k : TFlat rs}
     (h : (TFlat.callInd fn bs args k).wfCheck Γ Δ = true) :
     checkArg Γ i64 fn = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  frecipe wfAnd3R
 
 theorem wf_stackalloc {rs : List Ty} {Γ Δ} {size align : Nat} {ts : List Ty} {body k : TFlat rs}
     (h : (TFlat.stackalloc size align ts body k).wfCheck Γ Δ = true) :
     body.wfCheck (i64 :: Γ) [ts] = true ∧ k.wfCheck (pushTypes ts Γ) Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_jnz {rs : List Ty} {Γ Δ} {c : Arg K .bool} {t e : TFlat rs}
     (h : (TFlat.jnz c t e).wfCheck Γ Δ = true) :
     checkArg Γ .bool c = true ∧ t.wfCheck Γ Δ = true ∧ e.wfCheck Γ Δ = true := by
-  dsimp only [TFlat.wfCheck] at h; simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  frecipe wfAnd3R
 
 theorem wf_jump {rs ts : List Ty} {Γ Δ} {j : Nat} {args : Tup (Arg K) ts}
     (h : (TFlat.jump (rs := rs) j args).wfCheck Γ Δ = true) :
     (match listGet? Δ j with
       | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
       | none => false) = true ∧ checkArgs Γ args = true := by
-  dsimp only [TFlat.wfCheck] at h; rw [Bool.and_eq_true] at h; exact h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_group {rs : List Ty} {sig : List (List Ty)} {Γ Δ}
     {bodies : TBlocks rs sig} {k : TFlat rs}
     (h : (TFlat.group bodies k).wfCheck Γ Δ = true) :
     bodies.wfCheck Γ (pushTypes sig Δ) = true ∧ k.wfCheck Γ (pushTypes sig Δ) = true := by
-  dsimp only [TFlat.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TFlat.wfCheck
 
 theorem wf_cons {rs ts : List Ty} {sig : List (List Ty)} {Γ Δ}
     {b : TFlat rs} {bs : TBlocks rs sig}
     (h : (TBlocks.cons (ts := ts) b bs).wfCheck Γ Δ = true) :
     b.wfCheck (pushTypes ts Γ) Δ = true ∧ bs.wfCheck Γ Δ = true := by
-  dsimp only [TBlocks.wfCheck] at h; simpa only [Bool.and_eq_true] using h
+  frecipe wfAnd2R TBlocks.wfCheck
 
 /-! ## 2. Corollary Helpers & Pipeline Stage Composition -/
 
@@ -307,10 +308,9 @@ theorem FlatStage.run_denoteFunc {as rs : List Ty} :
       FlatStage.runPhoas rest (st.phoas (denoteFunc (as := as) tf))
     rw [FlatStage.run_denoteFunc rest (st.flat tf) (st.wf tf hwf), st.denote_eq tf hwf]
 
-/-- Generate `denoteFunc_*`, `*_wfCheck`, `*Fn_toFn`, and `*Fn_wfCheck` from `*_eq`. -/
-macro "flat_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
-    eqThm:ident "," denoteThm:ident "," wfThm:ident ","
-    fnFlat:term "," fnToFnThm:ident "," fnWfThm:ident : command => `(
+/-- Generate `denoteFunc_*` and `*_wfCheck` from `*_eq`. -/
+macro "flat_pass_corollaries_base" flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," denoteThm:ident "," wfThm:ident : command => `(
   theorem $denoteThm {as rs : List Ty} (tf : TFlat rs)
       (hwf : tf.wfCheck (pushTypes as []) [] = true) :
       denoteFunc (as := as) ($flat as tf) = $phoas (denoteFunc (as := as) tf) :=
@@ -322,6 +322,13 @@ macro "flat_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
       ($flat as tf).wfCheck (pushTypes as []) [] = true :=
     LeanQbe.T.OptFlatSimKit.wfCheck_of_flat_eq
       (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
+)
+
+/-- Generate `denoteFunc_*`, `*_wfCheck`, `*Fn_toFn`, and `*Fn_wfCheck` from `*_eq`. -/
+macro "flat_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," denoteThm:ident "," wfThm:ident ","
+    fnFlat:term "," fnToFnThm:ident "," fnWfThm:ident : command => `(
+  flat_pass_corollaries_base $flat, $phoas, $phoasWf, $eqThm, $denoteThm, $wfThm
 
   theorem $fnToFnThm (f : TFlatFn) (hwf : f.wfCheck = true) :
       ($fnFlat f).toFn = ⟨f.name, f.as, f.rs, $phoas f.toFn.body⟩ :=
@@ -335,78 +342,10 @@ macro "flat_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
     $wfThm f.body hwf
 )
 
-/-- Peel nested `congrArg (TFlat.let_ _)` constructors and close the tail equality with `k`. -/
-syntax "t_congr_let " term : tactic
-macro_rules
-  | `(tactic| t_congr_let $k) =>
-    `(tactic| first | exact $k | (refine congrArg (TFlat.let_ _) ?_; t_congr_let $k))
-
-/-- Shared step tactic for unary/binary plan validators (`OptFlatBranchLemmas0` &
-`OptFlatSimplifyGroupLemmas`). -/
-macro "t_plan_val_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule "," e:term "," next:tactic : tactic => `(tactic| (
-  obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 $e
-  dsimp only [denote]; rw [h]; dsimp only
-  cases $p with
-  | node1 _ => rw [$eq1, $eq2]; dsimp only; $next
-  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]))
-
-/-- Shared `ret` proof term for plan validators. -/
-macro "t_plan_val_ret" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan vs' hΓ _ _ _ hwf => by
-    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
-    dsimp only [denote]; rw [h]; dsimp only
-    cases plan <;> rw [$eq1, $eq2])
-
-/-- Shared `exit` proof term for plan validators. -/
-macro "t_plan_val_exit" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan _ args hΓ _ _ _ hwf => by
-    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
-    dsimp only [denote]; rw [h]; dsimp only
-    cases plan <;> rw [$eq1, $eq2])
-
-/-- Shared step tactic for unary/binary plan rewriters (`OptFlatBranchLemmas0` &
-`OptFlatSimplifyGroupLemmas`). -/
-macro "t_plan_rw_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule "," rw_a:Lean.Parser.Tactic.rwRule "," ctor:term ","
-    next:tactic : tactic => `(tactic| (
-  dsimp only [denote]; rw [$rw_a]; dsimp only
-  cases $p with
-  | node1 _ =>
-    rw [$eq1, $eq2]; dsimp only [flattenOp, toTFlat]
-    refine congrArg $ctor ?_; $next
-  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]; rfl))
-
-/-- Shared `ret` proof term for plan rewriters. -/
-macro "t_plan_rw_ret" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan vs' hΓ _ hmV _ hwf => by
-    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; dsimp only
-    cases plan <;> rw [$eq1, $eq2] <;> rfl)
-
-/-- Shared `exit` proof term for plan rewriters. -/
-macro "t_plan_rw_exit" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan _ args hΓ _ hmV _ hwf => by
-    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; dsimp only
-    cases plan <;> rw [$eq1, $eq2] <;> rfl)
-
 /-- Generate `denoteFunc_*`, `*_wfCheck`, and `*_toFn` (`reifyFunc` roundtrip) from `*_eq`. -/
 macro "flat_pass_corollaries_tofn" flat:term "," phoas:term "," phoasWf:term ","
     eqThm:ident "," wfThm:ident "," denoteThm:ident "," toFnThm:ident : command => `(
-  theorem $wfThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      ($flat as tf).wfCheck (pushTypes as []) [] = true :=
-    LeanQbe.T.OptFlatSimKit.wfCheck_of_flat_eq
-      (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
-
-  theorem $denoteThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      denoteFunc (as := as) ($flat as tf) = $phoas (denoteFunc (as := as) tf) :=
-    LeanQbe.T.OptFlatSimKit.denoteFunc_of_flat_eq
-      (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
+  flat_pass_corollaries_base $flat, $phoas, $phoasWf, $eqThm, $denoteThm, $wfThm
 
   theorem $toFnThm (f : TFlatFn) (hwf : f.wfCheck = true) :
       reifyFunc ($phoas f.toFn.body) = $flat f.as f.body :=
@@ -1266,6 +1205,24 @@ structure SweepSim {W : Ty → Type} {S : Type} (sw : OptFlatPlanKit.SweepKL W S
     phoasB s outD (.cons b bs) =
       .cons (fun xs => phoasE s (outD + ts.length) (b (bindTup ts outD xs))) (phoasB s outD bs)
 
+local fc_recipe! swAddrArm (wfThm pEq ctor) := "
+  have hk := $wfThm hwf
+  simp only [denote]; dsimp only [OptFlatPlanKit.SweepKL.run]
+  rw [sp.$pEq, sp.mkW_eq i64 inD _]; simp only [toTFlat]; rw [sp.bindSingle_eq]
+  exact congrArg ($ctor sym) (ih s (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk)"
+
+local fc_recipe! swCallTail (pEq ctor) := "
+  dsimp only [OptFlatPlanKit.SweepKL.run]
+  rw [sp.$pEq, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
+  exact congrArg $ctor
+    (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
+      (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk)"
+
+local fc_recipe! swTermArm (args pEq) := "
+  simp only [denote]
+  rw [OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm $args hwf sw.dflt]
+  dsimp only [OptFlatPlanKit.SweepKL.run]; rw [sp.$pEq]; rfl"
+
 /-- Derive `SweepKL` mutual simulation from `SweepSim`, `.let_`, and `.jnz` obligations. -/
 theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.SweepKL W S}
     (sp : SweepSim sw)
@@ -1308,21 +1265,11 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
     fun s op k hΓ hΔ hll hm hwf ih => by
       have ⟨ha, hk⟩ := wf_let hwf
       exact hLet s op k hΓ hΔ hll hm ha hk ih,
-    @fun _ _ _ _ _ inD _ _ s sym k hΓ _ _ hm hwf ih => by
-      have hk := wf_roAddr hwf
-      simp only [denote]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.roAddr_p, sp.mkW_eq i64 inD _]; simp only [toTFlat]; rw [sp.bindSingle_eq]
-      exact congrArg (TFlat.roAddr sym)
-        (ih s (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk),
-    @fun _ _ _ _ _ inD _ _ s sym k hΓ _ _ hm hwf ih => by
-      have hk := wf_fnAddr hwf
-      simp only [denote]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.fnAddr_p, sp.mkW_eq i64 inD _]; simp only [toTFlat]; rw [sp.bindSingle_eq]
-      exact congrArg (TFlat.fnAddr sym)
-        (ih s (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk),
-    @fun _ _ _ _ _ inD _ _ s t a k hΓ _ _ hm hwf ih => by
+    @fun _ _ _ _ _ inD _ _ s sym _ hΓ _ _ hm hwf ih => by
+      frecipe swAddrArm wf_roAddr roAddr_p TFlat.roAddr,
+    @fun _ _ _ _ _ inD _ _ s sym _ hΓ _ _ hm hwf ih => by
+      frecipe swAddrArm wf_fnAddr fnAddr_p TFlat.fnAddr,
+    @fun _ _ _ _ _ inD _ _ s t a _ hΓ _ _ hm hwf ih => by
       have ⟨ha, hk⟩ := wf_load hwf
       simp only [denote]
       rw [OptFlatPlanKit.denoteArg_eq_some_resolveEnvArg hΓ hm a ha sw.dflt]
@@ -1330,7 +1277,7 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
       rw [sp.load_p, sp.mkW_eq t inD _]; simp only [toTFlat]; rw [sp.bindSingle_eq]
       exact congrArg (TFlat.load t _)
         (ih s (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk),
-    fun s v a k hΓ _ _ hm hwf ih => by
+    fun s v a _ hΓ _ _ hm hwf ih => by
       have ⟨hv, ha, hk⟩ := wf_store hwf
       simp only [denote]
       rw [OptFlatPlanKit.denoteArg_eq_some_resolveEnvArg hΓ hm v hv sw.dflt,
@@ -1338,35 +1285,20 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
       dsimp only [OptFlatPlanKit.SweepKL.run]
       rw [sp.store_p]; simp only [toTFlat]
       exact congrArg (TFlat.store _ _) (ih s hΓ hm hk),
-    @fun _ _ _ _ _ _ _ _ _ hint s f bs args k hΓ _ _ hm hwf ih => by
-      have ⟨ha, hk⟩ := wf_call hwf
-      simp only [denote]
+    @fun _ _ _ _ _ _ _ _ _ hint s f bs args _ hΓ _ _ hm hwf ih => by
+      have ⟨ha, hk⟩ := wf_call hwf; simp only [denote]
       rw [OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.call_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
-      exact congrArg (TFlat.call f bs _ · hint)
-        (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
-          (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
-    fun s tbl bs idx args k hΓ _ _ hm hwf ih => by
-      have ⟨hi, ha, hk⟩ := wf_callTable hwf
-      simp only [denote]
+      frecipe swCallTail call_p (TFlat.call f bs _ · hint),
+    fun s tbl bs idx args _ hΓ _ _ hm hwf ih => by
+      have ⟨hi, ha, hk⟩ := wf_callTable hwf; simp only [denote]
       rw [OptFlatPlanKit.denoteArg_eq_some_resolveEnvArg hΓ hm idx hi sw.dflt,
           OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.callTable_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
-      exact congrArg (TFlat.callTable tbl bs _ _)
-        (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
-          (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
-    fun s fn bs args k hΓ _ _ hm hwf ih => by
-      have ⟨hf, ha, hk⟩ := wf_callInd hwf
-      simp only [denote]
+      frecipe swCallTail callTable_p (TFlat.callTable tbl bs _ _),
+    fun s fn bs args _ hΓ _ _ hm hwf ih => by
+      have ⟨hf, ha, hk⟩ := wf_callInd hwf; simp only [denote]
       rw [OptFlatPlanKit.denoteArg_eq_some_resolveEnvArg hΓ hm fn hf sw.dflt,
           OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.callInd_p, sp.outArgs_eq s _, sp.freshTup_eq]; simp only [toTFlat]
-      exact congrArg (TFlat.callInd _ bs _)
-        (ih s (OptFlatPlanKit.ctxTypes_pushTup_rev _ hΓ)
-          (OptFlatPlanKit.trieCtxMatch_insertTupEnv hm _) hk),
+      frecipe swCallTail callInd_p (TFlat.callInd _ bs _),
     @fun _ _ _ _ _ inD _ _ s size align ts body k hΓ _ _ hm hwf ihb ihk => by
       have ⟨hb, hk⟩ := wf_stackalloc hwf
       simp only [denote]
@@ -1391,16 +1323,8 @@ theorem sweepKLSim_mutual {W : Ty → Type} {S : Type} {sw : OptFlatPlanKit.Swee
       rw [hlvl, OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha sw.dflt]
       dsimp only [OptFlatPlanKit.SweepKL.run]
       rw [sp.jump_p]; simp only [toTFlat]; rw [hidx],
-    fun s vs' hΓ _ _ hm hwf => by
-      simp only [denote]
-      rw [OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm vs' hwf sw.dflt]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.ret_p]; rfl,
-    fun s f args hΓ _ _ hm hwf => by
-      simp only [denote]
-      rw [OptFlatPlanKit.denoteArgs_eq_some_resolveEnvArgs hΓ hm args hwf sw.dflt]
-      dsimp only [OptFlatPlanKit.SweepKL.run]
-      rw [sp.exit_p]; rfl,
+    fun s vs' hΓ _ _ hm hwf => by frecipe swTermArm vs' ret_p,
+    fun s _ args hΓ _ _ hm hwf => by frecipe swTermArm args exit_p,
     fun s _ _ _ _ _ => by
       simp only [denote]; dsimp only [OptFlatPlanKit.SweepKL.run]; rw [sp.hlt_p]; rfl,
     fun s bodies k _ hΔ hll _ hwf ihB ihK => by

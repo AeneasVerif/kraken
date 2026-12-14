@@ -12,10 +12,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
@@ -382,7 +381,7 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
             p0]
       refine wp_join_state_pure (ts := [i64]) (α := Unit)
         (proj := fun _ => (BitVec.ofNat 64 (arenaNextOff ar h.arena_len.toNat cref.toNat), ()))
-        (Inv := fun _ => True) (fun _ _ _ => by c0_hsteps_nogrp; exact hQ) (fun Jshrk hJshrk => ?_)
+        (Inv := fun _ => True) (fun _ _ _ => by fsteps_straight; exact hQ) (fun Jshrk hJshrk => ?_)
       sym =>
       fsteps_nogrp
       · ftactic =>
@@ -405,7 +404,7 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
               arenaSkipShrk ar h.arena_len.toNat p (h.arena_len.toNat - p) =
                 arenaSkipShrk ar h.arena_len.toNat p0 (h.arena_len.toNat - p0))
             (fun J hLoop => ?_) (fun J p ⟨hple, hskip⟩ hLoop => ?_)
-          · c0_hsteps_nogrp; rw [hp0_bv]; exact hLoop p0 ⟨hlep, rfl⟩
+          · fsteps_straight; rw [hp0_bv]; exact hLoop p0 ⟨hlep, rfl⟩
           · have hplt_lt64 : p < 2 ^ 64 := by omega
             sym =>
               fsteps
@@ -416,9 +415,9 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
                     (c0_load_array hm_arr (hi := by
                       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplt_lt64]; exact hpar)
                       rfl (by decide)) ?_
-                  c0_hstraight; c0_hsplit
+                  fguard_split hne' heq_sent'
                   · have hne : ar[p]'hpar ≠ 0xFFFFFFFF#32 := by
-                      simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
+                      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplt_lt64] at hne'; exact hne'
                     have hstep :
                       arenaSkipShrk ar h.arena_len.toNat (p + 1) (h.arena_len.toNat - (p + 1)) =
                         arenaSkipShrk ar h.arena_len.toNat p (h.arena_len.toNat - p) := by
@@ -426,21 +425,25 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
                         omega
                       conv => rhs; rw [hs]; unfold arenaSkipShrk
                       simp [hplt, List.getElem?_eq_getElem hpar, hne]
-                    c0_hstraight; rw [bv64_add_ofNat1]
+                    fsteps_straight; rw [bv64_add_ofNat1]
                     exact hLoop (p + 1) (by omega) ⟨by omega, by rw [hstep, hskip]⟩
                   · have heq_sent : ar[p]'hpar = 0xFFFFFFFF#32 := by
-                      simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
+                      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplt_lt64] at heq_sent'
+                      exact heq_sent'
                     have hstep :
                       arenaSkipShrk ar h.arena_len.toNat p (h.arena_len.toNat - p) = p + 1 := by
                       have hs : h.arena_len.toNat - p = (h.arena_len.toNat - (p + 1)) + 1 := by
                         omega
                       conv => lhs; rw [hs]; unfold arenaSkipShrk
                       simp [hplt, List.getElem?_eq_getElem hpar, heq_sent]
-                    c0_hsteps
-                    rw [bv64_add_ofNat1,
-                      show p + 1 = arenaNextOff ar h.arena_len.toNat cref.toNat by
-                      rw [hnext_eq, ← hskip, hstep]]
-                    exact hJshrk () trivial
+                    fguard_split _ hge
+                    · fsteps_straight
+                      rw [bv64_add_ofNat1,
+                        show p + 1 = arenaNextOff ar h.arena_len.toNat cref.toNat by
+                        rw [hnext_eq, ← hskip, hstep]]
+                      exact hJshrk () trivial
+                    · exact False.elim (Nat.not_le_of_gt hplt
+                        (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplt_lt64] at hge))
               · ftactic =>
                   have hge := mod64_le_r hc hplt_lt64; have hpe : p = h.arena_len.toNat := by omega
                   have hstep :
@@ -505,7 +508,7 @@ theorem kissat_export_trail_units_wp (Γ : Env)
             i32) h.trail vs.trail ⋆ bytes out (writeSlice buf pos0 (trailPrefixBytes vs i)) ⋆
             cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq (h.At hp) ⋆ R)) m1)
         (fun J hLoop => ?_) (fun J i m1 ⟨hile, hm1⟩ hLoop => ?_)
-      · c0_hsteps_nogrp
+      · fsteps_straight
         have h0 := hLoop 0 m
           ⟨Nat.zero_le _, by rw [trailPrefixBytes_zero, writeSlice_nil]; framecalc using hm⟩
         simpa [trailPrefixBytes_zero] using h0
@@ -530,7 +533,7 @@ theorem kissat_export_trail_units_wp (Γ : Env)
             dsimp only [Arg.val] at hm2 ⊢
             refine call_emit_zero_nl_wp hByte rfl (by dsimp only [Arg.val])
               hcap (by simp only [List.length_append, hlit_bv]; omega) hm2 fun m4 hm4 => ?_
-            c0_hsteps_nogrp
+            fsteps_straight
             have hpre_eq : trailPrefixBytes vs i ++
                 emitDimacsLitBytes ((vs.trail[i]'hi_trl).setWidth 64).toNat ++ [48, 10] =
                 trailPrefixBytes vs (i + 1) := by rw [hlit_bv, hpre_succ, List.append_assoc]
@@ -602,7 +605,7 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
               ⋆
             cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq (h.At hp) ⋆ R)) m1)
         (fun J hLoop => ?_) (fun J l0 m1 ⟨hl0_le, hm1⟩ hLoop => ?_)
-      · c0_hsteps_nogrp
+      · fsteps_straight
         have h0 := hLoop 0 m ⟨Nat.zero_le _, by
           rw [binPrefixClauses_zero, List.flatMap_nil, writeSlice_nil]; framecalc using hm⟩
         simpa [binPrefixClauses_zero] using h0
@@ -670,15 +673,14 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
                       emitDimacsClauseBytes)) ⋆
                     cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq (h.At hp) ⋆ R))) mi)
                 (fun Ji hIn => ?_) (fun Ji ⟨p, rem, doneCls⟩ mi ⟨hpr, hsl, hsplit, hmi⟩ hIn => ?_)
-              · c0_hsteps_nogrp
+              · fsteps_straight
                 have h0 := hIn (off0, sz0, []) m1
                   ⟨rfl, hslice0, rfl, by dsimp only [pre0]; framecalc using hm1⟩
                 simpa [pre0] using h0
               · clear hm1; have hp_lt64 : p < 2 ^ 64 := by omega
-                dsimp only; c0_hstraight; refine wp_jnz_of ?_ ?_
-                · intro hc; simp only [Arg.val, BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat] at hc
-                  have hp_lt := mod64_lt_elim hc hp_lt64 hend_lt64; have hrem_pos : 0 < rem := by
-                    omega
+                dsimp only; fguard_split hc hge_raw
+                · have hp_lt := mod64_lt_elim hc hp_lt64 hend_lt64
+                  have hrem_pos : 0 < rem := by omega
                   have hp_wstk : p < vs.watch_stk.length := by omega
                   obtain ⟨w0, hw0_get, hbin_st, hlg_st⟩ := modeWatchSlice_step hsl hrem_pos
                   have hw0_at : vs.watch_stk[p]'hp_wstk = w0 := by
@@ -746,7 +748,7 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
                         refine call_emit_zero_nl_wp hByte rfl (by dsimp only [Arg.val])
                           hcap (by simp only [List.length_append, hl0_arg, hw0_at',
                             hl1_arg]; omega) hm3 fun m5 hm5 => ?_
-                        c0_hsteps_nogrp; let newCl := [l0, l1]
+                        fsteps_straight; let newCl := [l0, l1]
                         have hbytes_eq : (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
                             emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
                             emitDimacsLitBytes ((vs.watch_stk[(BitVec.ofNat 64 p * 4#64).toNat /
@@ -805,17 +807,14 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
                         rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv_add_ofNat]
                         exact hIn (p + 2, rem - 2, doneCls) mi (by dsimp only; omega)
                           ⟨by omega, hrest_sl, hsplit, hmi⟩
-                · intro hc; simp only [Arg.val] at hc
-                  have hge : end0 ≤ p := Nat.le_of_not_lt fun hlt => by
-                    apply Bool.eq_false_iff.mp hc
-                    rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt hp_lt64, Nat.mod_eq_of_lt hend_lt64]; exact hlt
+                · have hge : end0 ≤ p :=
+                    mod64_le_elim (Nat.not_lt_of_ge hge_raw) hend_lt64 hp_lt64
                   have hrem0 : rem = 0 := by omega
                   subst hrem0
                   simp only [exportBinSliceClauses, List.append_nil] at hsplit
                   have hnext_pre : pre0 ++ doneCls = binPrefixClauses vs (l0 + 1) := by
                     rw [hsplit, binPrefixClauses_succ]
-                  c0_hsteps_nogrp; rw [bv64_add_ofNat1]; rw [hnext_pre] at hmi
+                  fsteps_straight; rw [bv64_add_ofNat1]; rw [hnext_pre] at hmi
                   have hres := hLoop (l0 + 1) mi (by omega) ⟨by omega, by framecalc using hmi⟩
                   dsimp only at hres; rwa [← hnext_pre] at hres
         · ftactic =>
@@ -883,7 +882,7 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
             bytes out (writeSlice buf pos0 (doneCls.flatMap emitDimacsClauseBytes)) ⋆
             cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq (h.At hp) ⋆ R)) m1)
         (fun J hLoop => ?_) (fun J ⟨cref, doneCls⟩ m1 ⟨hcref_le, hsub, hsplit, hm1⟩ hLoop => ?_)
-      · c0_hsteps_nogrp
+      · fsteps_straight
         have h0 := hLoop (0, []) m ⟨Nat.zero_le _, fun _ hr => hr,
           by simp [arenaScanClauses, exportArenaClauses, arenaClauseRefs],
           by rw [List.flatMap_nil, writeSlice_nil]; framecalc using hm⟩
@@ -950,15 +949,14 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                       cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R, rfl, hb, har_len,
                     by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcref_lt64]; exact hcref_le,
                     by framecalc using hm2, ?_⟩)
-                c0_hsteps_nogrp
+                fsteps_straight
                 rw [show arenaNextOff vs.arena h.arena_len.toNat (BitVec.ofNat 64 cref).toNat =
                     nxt by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcref_lt64]]
                 exact hLoop (nxt, doneCls') m2 (by dsimp only; omega)
                   ⟨hnxt_bd.2, hsub_nxt, hsplit', hm2⟩
-              · c0_hstraight; refine wp_jnz_of ?_ ?_
-                · intro hc; simp only [Arg.val, beq_iff_eq] at hc
-                  have hlive : fullArenaClauseIrredLiveCore vs.arena cref = true := by
-                    simpa [fullArenaClauseIrredLiveCore] using hc
+              · fguard_split hc hne_live
+                · have hlive : fullArenaClauseIrredLiveCore vs.arena cref = true :=
+                    beq_iff_eq.mpr hc
                   have hscan_step : arenaScanClauses h vs cref (h.arena_len.toNat - cref) =
                       arenaClauseLits vs.arena cref :: arenaScanClauses h vs nxt (h.arena_len.toNat
                         - nxt) := by
@@ -982,7 +980,7 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                       rw [← hsplit]; simp
                     omega
                   have hsz_lt64 : sz < 2 ^ 64 := by omega
-                  c0_hstraight; rw [hsz_bv]
+                  fsteps_straight; rw [hsz_bv]
                   refine wp_while_state (ts := [i64, i64]) (α := Nat)
                     (proj := fun i =>
                       (BitVec.ofNat 64 (pos0 + (doneCls.flatMap emitDimacsClauseBytes ++
@@ -994,7 +992,7 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                           arenaLitPrefixBytes vs cref i)) ⋆
                         cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq (h.At hp) ⋆ R)) mi)
                     (fun Ji hIn => ?_) (fun Ji i mi ⟨hile, hmi⟩ hIn => ?_)
-                  · c0_hsteps_nogrp
+                  · fsteps_straight
                     have h0 := hIn 0 m1 ⟨Nat.zero_le _, by
                       rw [arenaLitPrefixBytes_zero, List.append_nil]; framecalc using hm1⟩
                     simpa [arenaLitPrefixBytes_zero] using h0
@@ -1027,7 +1025,7 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                         refine call_emit_lit_at hLit hcap
                           (by simp only [List.length_append, hlit_bv]; omega)
                           hmi' fun m2 hm2 => ?_
-                        c0_hsteps_nogrp
+                        fsteps_straight
                         have hpre_eq :
                           doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes vs cref i ++
                             emitDimacsLitBytes ((vs.arena[cref + 3 + i]'hi_ar).setWidth 64).toNat =
@@ -1048,7 +1046,7 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                                 framecalc using hmi
                         refine call_emit_zero_nl_wp hByte rfl (by dsimp only [Arg.val])
                           hcap (by simp only [List.length_append]; omega) hmi' fun m3 hm3 => ?_
-                        c0_hsteps_nogrp; let newCl := arenaClauseLits vs.arena cref
+                        fsteps_straight; let newCl := arenaClauseLits vs.arena cref
                         have hbytes_eq :
                           doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes vs cref sz ++
                             [48, 10] =
@@ -1065,13 +1063,12 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
                           cnt0 + (doneCls ++ [newCl]).length by simp [Nat.add_assoc]]
                         exact hJif (doneCls ++ [newCl]) m3 ⟨by simpa [newCl,
                           List.append_assoc] using hsplit, by framecalc using hm3⟩
-                · intro hc; simp only [Arg.val] at hc
-                  have hnlive : fullArenaClauseIrredLiveCore vs.arena cref = false :=
-                    beq_false_of_ne (by simpa [beq_iff_eq] using Bool.eq_false_iff.mp hc)
+                · have hnlive : fullArenaClauseIrredLiveCore vs.arena cref = false :=
+                    beq_false_of_ne hne_live
                   have hscan_step : arenaScanClauses h vs cref (h.arena_len.toNat - cref) =
                       arenaScanClauses h vs nxt (h.arena_len.toNat - nxt) := by
                     unfold arenaScanClauses; rw [hrefs_step, List.filter_cons, hnlive]; simp
-                  rw [hscan_step] at hsplit; c0_hsteps_nogrp; exact hJif doneCls m1 ⟨hsplit, hm1⟩
+                  rw [hscan_step] at hsplit; fsteps_straight; exact hJif doneCls m1 ⟨hsplit, hm1⟩
         · ftactic =>
             have hgt3 : ¬ (cref + 3 ≤ h.arena_len.toNat) := Nat.not_le_of_gt (mod64_lt_r
               (by simpa [show BitVec.toNat (3 : BitVec 64) = 3 from rfl] using hc) hcref3_lt64)
@@ -1306,7 +1303,7 @@ theorem kissat_export_cnf_bytes_wp (Γ : Env)
         have hm5_s : (cell64 out_len_ptr 12#64 ⋆ (Eq (h1.At hp) ⋆ ArrSet h1 preprocessArrs vs1 ⋆
             bytes out (exportStateBytes h1 vs1 ++ buf.drop 12) ⋆ R)) m5 := by framecalc using hm5
         refine wp_store_sep (store_cell64 (a := out_len_ptr) 12#64 hm5_s) fun m6 hm6 => ?_
-        c0_hsteps_nogrp; rw [← hes_len] at hcap_ge12
+        fsteps_straight; rw [← hes_len] at hcap_ge12
         exact hemit_ok hcap_ge12 (by omega) (by simp [exportStateMv, hinc_ne, dimacsBound])
           (by simp [exportStateClauses, hinc_ne, dimacsBound])
           (by rw [hes_len]; framecalc using hm6)
@@ -1427,7 +1424,7 @@ theorem kissat_export_cnf_bytes_wp (Γ : Env)
                 refine wp_store_sep (store_cell64 (a := out_len_ptr)
                     (BitVec.ofNat 64 (exportStateBytes h1 vs1).length) (by framecalc using hm12))
                   fun m13 hm13 => ?_
-                c0_hsteps_nogrp
+                fsteps_straight
                 exact hemit_ok hneed_le (by omega) (by rw [hmv_eq]; exact hmv_lt)
                   (by rw [← hclauseCnt_eq]; exact hcnt_lt) (by framecalc using hm13)
   · intro Jbt hJbt
@@ -1445,7 +1442,7 @@ theorem kissat_export_cnf_bytes_wp (Γ : Env)
         refine Proofs.Full.backtrack_cw_le preprocessArrs_nodup hbt_sub hmv_lt31
           hb.cur_vars_le hb.trail_end_le hb.propagated_le hlen hw hm_h
           fun h1 vs1 m1 bm hlen1 hw1 hun hm1 => ?_
-        c0_hsteps_nogrp
+        fsteps_straight
         have hcl0 : h1.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
           have hc1 := bm.cl_min
           rw [show BitVec.toNat (0 : BitVec 64) = 0 by decide, Nat.min_zero] at hc1; exact hc1)

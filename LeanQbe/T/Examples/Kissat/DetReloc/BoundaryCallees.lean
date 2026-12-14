@@ -332,7 +332,7 @@ private theorem cal_parse_header {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_parse_header", [i64, i64, i64], [.bool], kissatParseHeaderSpec, true⟩)
     (fullSpecs_mem_dimacs (by simp [Spec.Dimacs.specs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatParseHeaderSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨c₁, e₁, d₁, ⟨⟩⟩
   rcases xs with ⟨c, e, d, ⟨⟩⟩
   rcases hargs with ⟨hc, he, hd, _⟩
@@ -366,7 +366,7 @@ private theorem cal_fixed_bytes {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩)
     (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatFixedBytesSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨mv, ⟨⟩⟩; rcases xs with ⟨mv2, ⟨⟩⟩
   rcases hargs with ⟨hmv, _⟩
   rcases hmv with ⟨rfl, _⟩
@@ -385,7 +385,7 @@ private theorem cal_calc_max_vars {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], kissatCalcMaxVarsSpec, true⟩)
     (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatCalcMaxVarsSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨a1, a2, a3, a4, ⟨⟩⟩; rcases xs with ⟨b1, b2, b3, b4, ⟨⟩⟩
   rcases hargs with ⟨⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, _⟩
   exact ⟨fun _ _ => True, fullEnv_has_calc_max_vars _ _ _ _
@@ -424,7 +424,7 @@ private theorem cal_init_header {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_init_header", [i64, i64, i64, i64], [], kissatInitHeaderSpec, true⟩)
     (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-    kissatInitHeaderSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨hp₁, mv₁, mx₁, fl₁, ⟨⟩⟩; rcases xs with ⟨hp, mv, mx, fl, ⟨⟩⟩
   rcases hargs with ⟨hhp, ⟨rfl, _⟩, ⟨rfl, _⟩, ⟨rfl, _⟩, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
@@ -445,7 +445,7 @@ private theorem cal_tiers_init {ρ₁ ρ₂ : Placement}
   have hspec := ofTable_extract
     (e := ⟨"kissat_tiers_init", [i64], [], tiersInitSpec, true⟩)
     (fullSpecs_mem_tiers (by simp [Spec.Tiers.specs])) Proofs.Full.fullSpecs_nodup rfl
-    tiersInitSpec_xfree hfull
+    (fun _ _ _ _ _ h => h) hfull
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
   rcases hargs with ⟨hhp, _⟩
   obtain ⟨rfl, rfl⟩ := kHdr_eq hhp
@@ -870,7 +870,7 @@ private theorem cal_init_arenas {ρ₁ ρ₂ : Placement}
     exact ⟨fun h => ofTable_extract
       (e := ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], kissatInitArenasSpec, true⟩)
       (fullSpecs_mem_internal (by simp [Spec.Internal.fullSpecs])) Proofs.Full.fullSpecs_nodup rfl
-      kissatInitArenasSpec_xfree h,
+      (fun _ _ _ _ _ h => h) h,
       fun h => fullEnv_has_init_arenas xs m Q X h⟩
   exact kissat_init_arenas_calleeBoundary (kissatDetModuleOk ρ₁) rfl hSpec fnInitArenas_mem hvp
     hcarve₁ hcarve₂

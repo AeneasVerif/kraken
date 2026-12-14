@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 // =============================================================================
-// TV0Bio-Harvard (Locked 1,259-FF Pass-5BC) Hardware Memory Map & MMIO
+// TV0Bio-Harvard (Locked 1,264-FF Pass-5D) Hardware Memory Map & MMIO
 // =============================================================================
 #define FLASH_BASE      0x00000000u
 #define PSRAM_BASE      0x00400000u
@@ -13,6 +13,8 @@
 #define DTCM_BASE       0x20000000u
 
 #define REG32(addr)     (*(volatile uint32_t *)(addr))
+#define REG16(addr)     (*(volatile uint16_t *)(addr))
+#define REG8(addr)      (*(volatile uint8_t  *)(addr))
 
 #define UART_DATA       REG32(MMIO_BASE + 0x00u)
 #define UART_CTRL       REG32(MMIO_BASE + 0x04u)
@@ -22,24 +24,28 @@
 #define QSPI_CACHE_CFG  REG32(MMIO_BASE + 0x20u)
 #define IO_CFG          REG32(MMIO_BASE + 0x24u)
 #define RAW_SPI         REG32(MMIO_BASE + 0x28u)
+#define RAW_SPI8        REG8(MMIO_BASE + 0x28u)   // Pass-5D A2: sb -> 8-bit RAW_SPI when rawCsHold=1
+#define RAW_SPI16       REG16(MMIO_BASE + 0x28u)  // Pass-5D A2: sh -> 16-bit LE RAW_SPI when rawCsHold=1
+#define RAW_SPI32       REG32(MMIO_BASE + 0x28u)  // Pass-5D A2: sw -> 32-bit LE RAW_SPI when rawCsHold=1
 #define WDT_CFG         REG32(MMIO_BASE + 0x2Cu)
 #define DAC_PWM_CFG     REG32(MMIO_BASE + 0x30u)
 #define ADC_CFG_RES     REG32(MMIO_BASE + 0x34u)
 #define EXTI_PEND       REG32(MMIO_BASE + 0x38u)
 #define SIM_ROI_CTRL    REG32(MMIO_BASE + 0x3Cu)
 
-// QSPI_CACHE_CFG bit fields
-#define QSPI_QUAD_EN    (1u << 0)
-#define QSPI_SLOW_DIV   (1u << 1)
-#define QSPI_RAW_EN     (1u << 2)
-#define QSPI_RAW_CS2    (1u << 3)
-#define QSPI_RAW_CPOL   (1u << 4)
-#define QSPI_RAW_CPHA   (1u << 5)
-#define QSPI_IC_MODE(m) (((uint32_t)(m) & 3u) << 6)
-#define QSPI_IC_FREEZE  (1u << 8)
-#define QSPI_PREF_DIS   (1u << 9)
-#define QSPI_BUSY_BIT   (1u << 10)
-#define QSPI_RX_LATE    (1u << 11)
+// QSPI_CACHE_CFG bit fields (Pass-5D: bit 12 = rawCsHold, bit 11 = rxLate incl. RAW_SPI CPHA=0)
+#define QSPI_QUAD_EN     (1u << 0)
+#define QSPI_SLOW_DIV    (1u << 1)
+#define QSPI_RAW_EN      (1u << 2)
+#define QSPI_RAW_CS2     (1u << 3)
+#define QSPI_RAW_CPOL    (1u << 4)
+#define QSPI_RAW_CPHA    (1u << 5)
+#define QSPI_IC_MODE(m)  (((uint32_t)(m) & 3u) << 6)
+#define QSPI_IC_FREEZE   (1u << 8)
+#define QSPI_PREF_DIS    (1u << 9)
+#define QSPI_BUSY_BIT    (1u << 10)
+#define QSPI_RX_LATE     (1u << 11)
+#define QSPI_RAW_CS_HOLD (1u << 12)  // Pass-5D A1+A2: hold CS1#/CS2# LOW + sb/sh/sw width select
 
 // WFE_CFG bit fields
 #define WFE_SLEEP_REQ   (1u << 0)
@@ -49,21 +55,30 @@
 #define WFE_PIN_MASK(m) (((uint32_t)(m) & 0xFFu) << 4)
 #define WFE_PERIOD(p)   (((uint32_t)(p) & 0xFFFFFu) << 12)
 
-// Generalized x20 qwait modes
+// Generalized x20 qwait modes (Pass-5D: 0xF = WAIT_UIO_HIGH; 0x3/0xB follow edgeSrcUio!)
 #define QWAIT_ALIGN16       0x1u
 #define QWAIT_ALIGN256      0x2u
 #define QWAIT_UART_TX_READY 0x4u
 #define QWAIT_UART_RX_VALID 0x8u
-#define QWAIT_UI_EDGE       0x3u  // waits for ((uiSync2 ^ uiPrev) & wakePinMask) != 0 || wakeCause[0]
+#define QWAIT_UI_EDGE       0x3u  // waits for ((edgeCur ^ uiPrev) & wakePinMask) != 0 || wakeCause[0]
 #define QWAIT_UIO_LOW       0x7u  // waits for (~uioSync2 & effUioBioEn & bioMask) != 0 || wakeCause[0]
-#define QWAIT_UI_RISE       0xBu  // waits for ((uiSync2 & ~uiPrev) & wakePinMask) != 0 || wakeCause[0]
+#define QWAIT_UI_RISE       0xBu  // waits for ((edgeCur & ~uiPrev) & wakePinMask) != 0 || wakeCause[0]
+#define QWAIT_UIO_HIGH      0xFu  // Pass-5D D0: waits for (uioSync2 & effUioBioEn & bioMask) != 0 || wakeCause[0]
 
-// IO_CFG bit fields
+// IO_CFG bit fields (Pass-5D: bit 26 = edgeSrcUio, bit 27 = bioHiEn for BIO-10/BIO-11)
 #define IO_CFG_ADC_FB_EN    (1u << 21)
 #define IO_CFG_DAC_PWM_EN   (1u << 22)
 #define IO_CFG_BIO9_EN      (1u << 23)
 #define IO_CFG_UIO_IRQ_EN   (1u << 24)
 #define IO_CFG_UIO_WAKE_EN  (1u << 25)
+#define IO_CFG_EDGE_SRC_UIO (1u << 26)  // Pass-5D D1: route uio_in[7:0] to WfePatAon edge & qwait
+#define IO_CFG_BIO_HI_EN    (1u << 27)  // Pass-5D C: route bioOut[9]->uo_out[6], bioOut[10]->uo_out[7]
+
+// Dedicated unmasked BIO-9 / BIO-10 / BIO-11 strobe bits in x21/x22/x23 (Pass-5D C)
+#define BIO9_BIT            (1u << 8)   // uo_out[5] when IO_CFG_BIO9_EN=1
+#define BIO10_BIT           (1u << 9)   // uo_out[6] when IO_CFG_BIO_HI_EN=1 && adcFbEn=0
+#define BIO11_BIT           (1u << 10)  // uo_out[7] when IO_CFG_BIO_HI_EN=1 && dacPwmEn=0
+#define BIO_HI_KEEP_MASK    0x700u      // preserve BIO-9..11 when clearing bioOut[7:0] via bio_clr()
 
 // DAC_PWM_CFG (+0x30) & ADC_CFG_RES (+0x34) helpers
 #define DAC_MODE_SD         0u  // 10b 1st-order Sigma-Delta PDM (best <= 12 MHz or RF carrier)
@@ -85,17 +100,24 @@
 //   uoFunc:     0=BIO[7:0], 1=BIO+UART_TX(uo[4]), 2=Status+BIO, 3=UART_TX+Status
 //   uartRxSel:  ui_in bit for HW UART RX (default 4)
 //   faultInSel: ui_in bit for HW faultIn (default 5)
-//   uioBioEn:   bitmask enabling BIO-Light on uio[7:0] (subject to bootPort safety mask)
+//   uioBioEn:   bitmask enabling BIO-Light on uio[7:0] (subject to bootPort safety mask;
+//               [R87-M1] on bootPort == 00, enable uioBioEn[6]/[7] ONLY when the corresponding
+//               PSRAM chip on CS1#/CS2# is unpopulated or jumper-disconnected!)
 //   bioInSrc:   0=ui_in[7:0], 1=uio_in[7:0] in x21[7:0] (x21[15:8] is ALWAYS uiSync2!)
-//   adcFbEn:    1=route qAdcAssist fbOut onto uo_out[6]
-//   dacPwmEn:   1=route qDacPwm10 outQ onto uo_out[7]
-//   bio9En:     1=route bioOut[8] onto uo_out[5]
+//   adcFbEn:    1=route qAdcAssist fbOut onto uo_out[6] (priority over BIO-10)
+//   dacPwmEn:   1=route qDacPwm10 outQ onto uo_out[7] (priority over BIO-11)
+//   bio9En:     1=route bioOut[8] (BIO-9) onto uo_out[5]
 //   uioIrqEn:   1=route EXTI_PEND!=0 onto IRQ2 (mie[2])
 //   uioWakeEn:  1=route uioLowSync2&extiMask onto AON WFE wake
-static inline uint32_t io_cfg_make_ex(uint32_t uoFunc, uint32_t uioBioEn,
-                                      uint32_t bioInSrc, uint32_t adcFbEn,
-                                      uint32_t dacPwmEn, uint32_t bio9En,
-                                      uint32_t uioIrqEn, uint32_t uioWakeEn) {
+//   edgeSrcUio: 1=route uio_in[7:0] into WfePatAon edge & qwait ([R87-M2]: after toggling
+//               edgeSrcUio with wakePinMask != 0, write WFE_CFG |= WFE_CLEAR_CAUSE >= 1 cycle
+//               later so the 1-cycle ui/uio bank switch never latches sticky wakeCause[1]=1!)
+//   bioHiEn:    1=route bioOut[9]->uo_out[6] (BIO-10) & bioOut[10]->uo_out[7] (BIO-11)
+static inline uint32_t io_cfg_make_p5d(uint32_t uoFunc, uint32_t uioBioEn,
+                                       uint32_t bioInSrc, uint32_t adcFbEn,
+                                       uint32_t dacPwmEn, uint32_t bio9En,
+                                       uint32_t uioIrqEn, uint32_t uioWakeEn,
+                                       uint32_t edgeSrcUio, uint32_t bioHiEn) {
   return (uoFunc & 3u) | (4u << 3) | (5u << 6) |
          ((uioBioEn & 0xFFu) << 9) |
          ((bioInSrc & 1u) << 17) |
@@ -103,13 +125,46 @@ static inline uint32_t io_cfg_make_ex(uint32_t uoFunc, uint32_t uioBioEn,
          ((dacPwmEn & 1u) << 22) |
          ((bio9En & 1u) << 23) |
          ((uioIrqEn & 1u) << 24) |
-         ((uioWakeEn & 1u) << 25);
+         ((uioWakeEn & 1u) << 25) |
+         ((edgeSrcUio & 1u) << 26) |
+         ((bioHiEn & 1u) << 27);
+}
+
+static inline uint32_t io_cfg_make_ex(uint32_t uoFunc, uint32_t uioBioEn,
+                                      uint32_t bioInSrc, uint32_t adcFbEn,
+                                      uint32_t dacPwmEn, uint32_t bio9En,
+                                      uint32_t uioIrqEn, uint32_t uioWakeEn) {
+  return io_cfg_make_p5d(uoFunc, uioBioEn, bioInSrc, adcFbEn, dacPwmEn, bio9En,
+                         uioIrqEn, uioWakeEn, 0u, 0u);
 }
 
 static inline uint32_t io_cfg_make(uint32_t uoFunc, uint32_t uioBioEn,
                                    uint32_t bioInSrc, uint32_t bio9En,
                                    uint32_t uioIrqEn, uint32_t uioWakeEn) {
-  return io_cfg_make_ex(uoFunc, uioBioEn, bioInSrc, 0u, 0u, bio9En, uioIrqEn, uioWakeEn);
+  return io_cfg_make_p5d(uoFunc, uioBioEn, bioInSrc, 0u, 0u, bio9En,
+                         uioIrqEn, uioWakeEn, 0u, 0u);
+}
+
+// Pass-5D A1+A2+F RAW_SPI CS#-hold helpers (call from cached .text.hot so no Flash refill
+// overwrites qspi.dataReg between store and load!).
+//   rawCsHold=1: sb -> 8-bit, sh -> 16-bit LE, sw -> 32-bit LE (byte 0 in [7:0] first on wire!)
+static inline uint8_t raw_spi_xfer8(uint8_t b) {
+  RAW_SPI8 = b;
+  return (uint8_t)RAW_SPI32;
+}
+
+static inline uint16_t raw_spi_xfer16(uint16_t h) {
+  RAW_SPI16 = h;
+  return (uint16_t)RAW_SPI32;
+}
+
+static inline uint32_t raw_spi_xfer32(uint32_t w) {
+  RAW_SPI32 = w;
+  return RAW_SPI32;
+}
+
+static inline void raw_spi_cs_release(uint32_t base_qspi_cfg) {
+  QSPI_CACHE_CFG = base_qspi_cfg & ~(QSPI_BUSY_BIT | QSPI_RAW_CS_HOLD);
 }
 
 // Pause next-line I-Cache prefetcher before cycle-exact real-time hot loops so Flash CS0#
@@ -163,12 +218,12 @@ static inline void uart_tx_flush(void) {
 }
 
 // =============================================================================
-// BIO-Light Single-Cycle Register Access (x20..x25)
+// BIO-Light Single-Cycle Register Access (x20..x25, Pass-5D 11-bit bioOut[10:0])
 //   x20 (20): R = cycleCnt[31:0], W = qwait(val[3:0])
 //   x21 (21): R = {extiPend[7:0], uiSync2[7:0], pinBioIn[7:0]},
-//             W = masked bioOut[7:0] + UNMASKED bioOut[8] (BIO-9)
-//   x22 (22): R = bioOut[8:0], W = masked OR-set [7:0] + UNMASKED OR-set [8]
-//   x23 (23): R = bioOut[8:0], W = masked AND-keep [7:0] + UNMASKED AND-keep [8]
+//             W = masked bioOut[7:0] + UNMASKED bioOut[10:8] (BIO-11/10/9)
+//   x22 (22): R = bioOut[10:0], W = masked OR-set [7:0] + UNMASKED OR-set [10:8]
+//   x23 (23): R = bioOut[10:0], W = masked AND-keep [7:0] + UNMASKED AND-keep [10:8]
 //   x24 (24): R/W = bioDir[7:0]
 //   x25 (25): R/W = bioMask[7:0] (also masks EXTI trigger bits)
 // =============================================================================
@@ -183,21 +238,21 @@ static inline void bio_qwait(uint32_t mode4) {
   __asm__ volatile(".word 0x00050a33" :: "r"(v) : "memory");
 }
 
-static inline void bio_write(uint32_t val9) {
-  register uint32_t v __asm__("a0") = val9;
+static inline void bio_write(uint32_t val11) {
+  register uint32_t v __asm__("a0") = val11;
   __asm__ volatile(".word 0x00050ab3" :: "r"(v) : "memory");
 }
 
-static inline void bio_set(uint32_t mask9) {
-  register uint32_t v __asm__("a0") = mask9;
+static inline void bio_set(uint32_t mask11) {
+  register uint32_t v __asm__("a0") = mask11;
   __asm__ volatile(".word 0x00050b33" :: "r"(v) : "memory");
 }
 
-// Note: bioOut[8] (BIO-9) is AND-kept by bit 8 of keep_mask9!
-// Pass 0x100 | (~clr_lo8 & 0xFF) to preserve BIO-9 while clearing low bits,
-// or 0x0FF to clear BIO-9 while preserving low bits!
-static inline void bio_clr(uint32_t keep_mask9) {
-  register uint32_t v __asm__("a0") = keep_mask9;
+// [R87-L2] Note: bioOut[10:8] (BIO-11/10/9) are UNMASKED and AND-kept by bits [10:8] of keep_mask11!
+// Pass BIO_HI_KEEP_MASK | (~clr_lo8 & 0xFFu) to preserve BIO-9..11 while clearing low bits,
+// or (BIO_HI_KEEP_MASK & ~clr_hi) | 0xFFu to clear specific BIO-9..11 bits while preserving [7:0]!
+static inline void bio_clr(uint32_t keep_mask11) {
+  register uint32_t v __asm__("a0") = keep_mask11;
   __asm__ volatile(".word 0x00050bb3" :: "r"(v) : "memory");
 }
 

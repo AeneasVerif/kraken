@@ -42,6 +42,34 @@ def kwhnf (cmd : String) (e : Lean.Expr) : MetaM Lean.Expr := do
   | .ok w => return w.consumeMData
   | .error _ => throwError "{cmd}: kernel reduction failed on{indentExpr e}"
 
+/-- Reduce `es` to WHNF in parallel using pure thread-safe `Kernel.whnf` across `BaseIO.asTask`
+workers, preserving element order and failing closed on any reduction error. -/
+def parKwhnfBatch (cmd : String) (es : Array Lean.Expr) (maxWorkers : Nat := 8) :
+    MetaM (Array Lean.Expr) := do
+  if es.size ≤ 16 then
+    return ← es.mapM (kwhnf cmd)
+  Core.checkSystem cmd
+  let env ← getEnv
+  let lctx ← getLCtx
+  let nw := min maxWorkers ((es.size + 15) / 16)
+  let sz := (es.size + nw - 1) / nw
+  let tks ← (Array.range nw).mapM fun k => do
+    let lo := k * sz
+    let hi := min es.size (lo + sz)
+    (BaseIO.asTask do
+      let mut out : Array Lean.Expr := Array.mkEmpty (hi - lo)
+      for j in [lo:hi] do
+        match Lean.Kernel.whnf env lctx es[j]! with
+        | .ok w => out := out.push w.consumeMData
+        | .error _ => return Except.error es[j]!
+      return Except.ok out : BaseIO _)
+  let mut out : Array Lean.Expr := Array.mkEmpty es.size
+  for tk in tks do
+    match tk.get with
+    | .ok chunk => out := out ++ chunk
+    | .error badE => throwError "{cmd}: kernel reduction failed on{indentExpr badE}"
+  return out
+
 /-- Associated unexposed compiled `Syntax` payload declaration name. -/
 def synMetaName (declNm : Name) : Name := declNm ++ `_synMeta
 
@@ -198,7 +226,9 @@ def decodeHexUInt64List (cmd what s : String) : MetaM (List UInt64) := do
 
 /-- Extract a `Nat` literal from `e` via kernel WHNF (with `_synMeta` / `Meta.evalNat` fallback). -/
 def natOf (cmd what : String) (e : Lean.Expr) : MetaM Nat := do
-  let w ← kwhnf cmd e
+  let c := e.consumeMData
+  if let .lit (.natVal n) := c then return n
+  let w ← kwhnf cmd c
   match w with
   | .lit (.natVal n) => return n
   | _ =>
@@ -210,18 +240,24 @@ def natOf (cmd what : String) (e : Lean.Expr) : MetaM Nat := do
 
 /-- Extract a `String` literal from `e` via kernel WHNF. -/
 def strOfExpr (cmd what : String) (e : Lean.Expr) : MetaM String := do
-  match ← kwhnf cmd e with
+  let c := e.consumeMData
+  if let .lit (.strVal s) := c then return s
+  match ← kwhnf cmd c with
   | .lit (.strVal s) => return s
   | w => throwError "{cmd}: {what} is not a string literal:{indentExpr w}"
 
 /-- Extract element expressions of a kernel-reducible `List` literal. -/
 def exprListOf (cmd what : String) (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
-  let mut cur ← kwhnf cmd e
+  let c0 := e.consumeMData
+  let mut cur ← if c0.isAppOfArity ``List.cons 3 || c0.isAppOfArity ``List.nil 1 then pure c0
+    else kwhnf cmd c0
   let mut acc : Array Lean.Expr := #[]
   while cur.isAppOfArity ``List.cons 3 do
     Core.checkSystem cmd
     acc := acc.push (cur.getArg! 1)
-    cur ← kwhnf cmd (cur.getArg! 2)
+    let tl := (cur.getArg! 2).consumeMData
+    cur ← if tl.isAppOfArity ``List.cons 3 || tl.isAppOfArity ``List.nil 1 then pure tl
+      else kwhnf cmd tl
   unless cur.isAppOfArity ``List.nil 1 do
     throwError "{cmd}: {what} does not reduce to a list literal:{indentExpr cur}"
   return acc

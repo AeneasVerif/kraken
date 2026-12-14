@@ -8,14 +8,14 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.Flat
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0a
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0b
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0cPre
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0Mp
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0cPost
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0d
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH0e
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 /-! # Amd64 Host Cert Shard H0 (`ariscaModule`, `24 + 1 + 20 = 45` fns, `0` `movups`) -/
 
@@ -30,12 +30,55 @@ open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Build
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
+open scoped LeanQbe.T
+
+set_option maxRecDepth 2048 in
+seg_cert! segA x64Target x64Layout x64LegalTarget x64LabelClean
+  (ariscaFlatMod.fns.take 9)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! segB x64Target x64Layout x64LegalTarget x64LabelClean
+  ((ariscaFlatMod.fns.drop 9).take 9)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! segCPre x64Target x64Layout x64LegalTarget x64LabelClean
+  ((ariscaFlatMod.fns.drop 18).take 6)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! segCPost x64Target x64Layout x64LegalTarget x64LabelClean
+  ((ariscaFlatMod.fns.drop 25).take 2)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! segD x64Target x64Layout x64LegalTarget x64LabelClean
+  ((ariscaFlatMod.fns.drop 27).take 9)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! segE x64Target x64Layout x64LegalTarget x64LabelClean
+  (ariscaFlatMod.fns.drop 36)
+  (hints := live)
+  (ext := Bounds.extH0)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 32768) (pruneExt := true) (staged := true)
 
 @[expose] noncomputable def segPre : SegChunks x64Target x64LegalTarget [] 0 32768 :=
-  SegChunks.ofList [CertH0a.seg, CertH0b.seg, CertH0cPre.seg]
+  SegChunks.ofList [segA, segB, segCPre]
 
 @[expose] noncomputable def segPost : SegChunks x64Target x64LegalTarget [] 0 32768 :=
-  SegChunks.ofList [CertH0cPost.seg, CertH0d.seg, CertH0e.seg]
+  SegChunks.ofList [segCPost, segD, segE]
 
 theorem fns_pre_eq : ariscaModule.fns.take 24 = segPre.fns := by
   rw [← ariscaFlatMod_fns_eq]

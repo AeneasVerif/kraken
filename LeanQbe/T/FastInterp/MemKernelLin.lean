@@ -1188,6 +1188,494 @@ private theorem withAddrRangeU64D_eq {α : Type} {sz : UInt64} {w : MemWidth}
       · exact hF _
     · exact hF _
   · split; exact withAddrRangeAfterD_eq hF hT; exact hF _
+/-- Non-CPS zero-allocation Mode C (`u32_u32_count`) loop returning the updated frame `ByteArray`
+directly (`hi` unchanged iff fallback). -/
+def indU32U32CountHiFast (sIdx sAcc : Slot)
+    (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hiSz : Nat) (hlim : hiSz < USize.size)
+    (hsIdx : sIdx.toNat * 8 + 7 < hiSz) (hsAcc : sAcc.toNat * 8 + 7 < hiSz)
+    (hi : ByteArray) (hhiSz : hi.size = hiSz) (i acc : UInt64) : ByteArray :=
+  let a1 := indU32Addr base1 (off1 + i)
+  if h1 : indAddr4Ok sz a1 then
+    let c := ld4 mem a1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h1)) hsz
+    if c < bound then
+      let a2 := indU32Addr base2 (off2 + c)
+      if h2 : indAddr4Ok sz a2 then
+        let w := ld4 mem a2.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h2)) hsz
+        let acc1 := if w == imm then (acc + 1) &&& maskAcc else acc
+        if hnw : i < 0xffffffffffffffff then
+          let i1 := i + 1
+          if i1 < lim then
+            indU32U32CountHiFast sIdx sAcc base1 off1 bound base2 off2 imm maskAcc lim sz
+              mem hsz hszEq hiSz hlim hsIdx hsAcc hi hhiSz i1 acc1
+          else
+            let r1 := indSetSz hiSz hlim hi hhiSz sIdx i1 hsIdx
+            (indSetSz hiSz hlim r1.1 r1.2 sAcc acc1 hsAcc).1
+        else hi
+      else hi
+    else
+      if hnw : i < 0xffffffffffffffff then
+        let i1 := i + 1
+        if i1 < lim then
+          indU32U32CountHiFast sIdx sAcc base1 off1 bound base2 off2 imm maskAcc lim sz
+            mem hsz hszEq hiSz hlim hsIdx hsAcc hi hhiSz i1 acc
+        else
+          let r1 := indSetSz hiSz hlim hi hhiSz sIdx i1 hsIdx
+          (indSetSz hiSz hlim r1.1 r1.2 sAcc acc hsAcc).1
+      else hi
+  else hi
+termination_by lim.toNat - i.toNat
+decreasing_by all_goals exact ind_u64_add1_dec hnw (by assumption)
+/-- Constructive specification of `indU32U32CountHiFast`. -/
+@[expose] def IndU32U32CountHiSpec (sIdx sAcc : Slot)
+    (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hiSz : Nat) (hlim : hiSz < USize.size)
+    (hsIdx : sIdx.toNat * 8 + 7 < hiSz) (hsAcc : sAcc.toNat * 8 + 7 < hiSz)
+    (hi : ByteArray) (hhiSz : hi.size = hiSz) (i0 i acc : UInt64)
+    (hi' : ByteArray) (hsz' : hi'.size = hiSz) : Prop :=
+  let iF := Frame.get hi' sIdx (by unfold Frame.SlotOk; rw [hsz']; exact hsIdx)
+    (by rw [hsz']; exact hlim)
+  (iF = i0 → hi' = hi ∧
+    indU32U32CountCore base1 off1 bound base2 off2 imm maskAcc lim mem hsz i acc = none) ∧
+  (iF ≠ i0 → indAddr4Ok sz (indU32Addr base1 (off1 + (iF - 1))) = true) ∧
+  (iF ≠ i0 → ∀ (h1 : indAddr4Ok sz (indU32Addr base1 (off1 + (iF - 1))) = true),
+    let c := ld4 mem (indU32Addr base1 (off1 + (iF - 1))).toUSize
+      (indAddr4Ok_lt hsz (hszEq ▸ h1)) hsz
+    let hit := decide (c < bound)
+    match indU32U32CountCore base1 off1 bound base2 off2 imm maskAcc lim mem hsz i acc with
+    | none => False
+    | some (hitC, iC, accC) =>
+      hitC = hit ∧
+      hi' = (indSetSz hiSz hlim (indSetSz hiSz hlim hi hhiSz sIdx iC hsIdx).1
+        (indSetSz hiSz hlim hi hhiSz sIdx iC hsIdx).2 sAcc accC hsAcc).1)
+/-- Non-CPS zero-allocation specialized Mode D1 (`kitten_propagate`) loop returning the updated
+frame `ByteArray` directly (`Frame.get hi' d.sVis == vis0` iff fallback). -/
+def indLink32U8D1HiFast (d : @& IndLink32U8Desc) (sBv sPv sBvv : Slot)
+    (link tbl sz : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hiSz : Nat) (hlim : hiSz < USize.size)
+    (hsW : d.sW.toNat * 8 + 7 < hiSz) (hsPrev : d.sPrev.toNat * 8 + 7 < hiSz)
+    (hsVis : d.sVis.toNat * 8 + 7 < hiSz) (hsNxt : d.sNxt.toNat * 8 + 7 < hiSz)
+    (hsWb : d.sWb.toNat * 8 + 7 < hiSz) (hsP0 : d.sP0.toNat * 8 + 7 < hiSz)
+    (hsP1 : d.sP1.toNat * 8 + 7 < hiSz) (hsBv : sBv.toNat * 8 + 7 < hiSz)
+    (hsPv : sPv.toNat * 8 + 7 < hiSz) (hsBvv : sBvv.toNat * 8 + 7 < hiSz)
+    (hi : ByteArray) (hhiSz : hi.size = hiSz)
+    (fuel : UInt32) (w prev vis : UInt64) : ByteArray :=
+  if h0 : fuel == 0 then hi
+  else
+    let wp0 := (w <<< 1) &&& 0xffffffff
+    let p0 := link + (wp0 <<< 2)
+    if h0a : indAddr4Ok sz p0 then
+      let nxt := ld4 mem p0.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h0a)) hsz
+      let wp1 := (wp0 + 1) &&& 0xffffffff
+      let p1 := link + (wp1 <<< 2)
+      if h1a : indAddr4Ok sz p1 then
+        let wb := ld4 mem p1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h1a)) hsz
+        let vis1 := vis + 1
+        let bv := wb &&& d.mask
+        let pv := tbl + bv
+        if h2a : indAddr1Ok sz pv then
+          let bvv := ld1 mem pv.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h2a))
+          if bvv == d.imm && nxt != d.sent then
+            indLink32U8D1HiFast d sBv sPv sBvv link tbl sz mem hsz hszEq hiSz hlim
+              hsW hsPrev hsVis hsNxt hsWb hsP0 hsP1 hsBv hsPv hsBvv hi hhiSz
+              (fuel - 1) nxt w vis1
+          else
+            let r1 := indSetSz hiSz hlim hi hhiSz d.sW w hsW
+            let r2 := indSetSz hiSz hlim r1.1 r1.2 d.sPrev prev hsPrev
+            let r3 := indSetSz hiSz hlim r2.1 r2.2 d.sVis vis1 hsVis
+            let r4 := indSetSz hiSz hlim r3.1 r3.2 d.sNxt nxt hsNxt
+            let r5 := indSetSz hiSz hlim r4.1 r4.2 d.sWb wb hsWb
+            let r6 := indSetSz hiSz hlim r5.1 r5.2 d.sP0 p0 hsP0
+            let r7 := indSetSz hiSz hlim r6.1 r6.2 d.sP1 p1 hsP1
+            let r8 := indSetSz hiSz hlim r7.1 r7.2 sBv bv hsBv
+            let r9 := indSetSz hiSz hlim r8.1 r8.2 sPv pv hsPv
+            (indSetSz hiSz hlim r9.1 r9.2 sBvv bvv hsBvv).1
+        else hi
+      else hi
+    else hi
+termination_by fuel.toNat
+decreasing_by have := ind_u32_sub1_eq h0; omega
+
+@[expose] def IndLink32U8D1HiSpec (d : IndLink32U8Desc) (sBv sPv sBvv : Slot)
+    (link tbl : UInt64) (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hiSz : Nat) (hlim : hiSz < USize.size)
+    (hsW : d.sW.toNat * 8 + 7 < hiSz) (hsPrev : d.sPrev.toNat * 8 + 7 < hiSz)
+    (hsVis : d.sVis.toNat * 8 + 7 < hiSz) (hsNxt : d.sNxt.toNat * 8 + 7 < hiSz)
+    (hsWb : d.sWb.toNat * 8 + 7 < hiSz) (hsP0 : d.sP0.toNat * 8 + 7 < hiSz)
+    (hsP1 : d.sP1.toNat * 8 + 7 < hiSz) (hsBv : sBv.toNat * 8 + 7 < hiSz)
+    (hsPv : sPv.toNat * 8 + 7 < hiSz) (hsBvv : sBvv.toNat * 8 + 7 < hiSz)
+    (hi : ByteArray) (hhiSz : hi.size = hiSz)
+    (vis0 : UInt64) (fuel : UInt32) (w prev vis : UInt64)
+    (hi' : ByteArray) (hsz' : hi'.size = hiSz) : Prop :=
+  let visF := Frame.get hi' d.sVis (by unfold Frame.SlotOk; rw [hsz']; exact hsVis)
+    (by rw [hsz']; exact hlim)
+  let bvvF := Frame.get hi' sBvv (by unfold Frame.SlotOk; rw [hsz']; exact hsBvv)
+    (by rw [hsz']; exact hlim)
+  (visF = vis0 → hi' = hi ∧
+    indLink32U8Core false link tbl d.mask d.imm d.sent none mem hsz fuel.toNat w prev vis =
+      none) ∧
+  (visF ≠ vis0 →
+    match indLink32U8Core false link tbl d.mask d.imm d.sent none mem hsz fuel.toNat w prev vis with
+    | none => False
+    | some r =>
+      r.isEnd = (bvvF == d.imm) ∧
+      let r1 := indSetSz hiSz hlim hi hhiSz d.sW r.w hsW
+      let r2 := indSetSz hiSz hlim r1.1 r1.2 d.sPrev r.prev hsPrev
+      let r3 := indSetSz hiSz hlim r2.1 r2.2 d.sVis r.vis hsVis
+      let r4 := indSetSz hiSz hlim r3.1 r3.2 d.sNxt r.nxt hsNxt
+      let r5 := indSetSz hiSz hlim r4.1 r4.2 d.sWb r.wb hsWb
+      let r6 := indSetSz hiSz hlim r5.1 r5.2 d.sP0 r.p0 hsP0
+      let r7 := indSetSz hiSz hlim r6.1 r6.2 d.sP1 r.p1 hsP1
+      let r8 := indSetSz hiSz hlim r7.1 r7.2 sBv r.bv hsBv
+      let r9 := indSetSz hiSz hlim r8.1 r8.2 sPv r.pv hsPv
+      hi' = (indSetSz hiSz hlim r9.1 r9.2 sBvv r.bvv hsBvv).1)
+
+/-- Zero-allocation pure-`USize` CPS executor for Mode C2 (`IndWatchCountDesc`). -/
+@[always_inline] def execIndWatchCountHiCPS {α : Type} (d : @& IndWatchCountDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat ex ∧ execIndWatchCountHi d hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execIndWatchCountHi d hi mem hhi = .fallback hi' mem' → α) : α :=
+  if hsz : mem.size < USize.size then
+    withIndSlotU hi hhi d.sIdx
+      (fun h => kFail hi mem (by unfold execIndWatchCountHi; simp only [hsz, h, ↓reduceDIte]))
+      fun i0 hsIdx hi0 =>
+    withIndSlotU hi hhi d.sLim
+      (fun h => kFail hi mem (by
+        unfold execIndWatchCountHi; simp only [hsz, hsIdx, h, ↓reduceDIte])) fun lim hsLim hlim =>
+    withIndSlotU hi hhi d.sBase
+      (fun h => kFail hi mem (by
+        unfold execIndWatchCountHi; simp only [hsz, hsIdx, hsLim, h, ↓reduceDIte]))
+      fun base hsBase hbase =>
+    withIndSlotU hi hhi d.sCnt
+      (fun h => kFail hi mem (by
+        unfold execIndWatchCountHi; simp only [hsz, hsIdx, hsLim, hsBase, h, ↓reduceDIte]))
+      fun cnt0 hsCnt hcnt0 =>
+    let szU := mem.usize.toUInt64
+    have hszEq : szU = mem.size.toUInt64 := ind_usize_toUInt64 hsz
+    if hrg : i0 < lim && base ≤ szU && lim ≤ ((szU - base) >>> 2) then
+      have hrg' : (i0 < lim && base ≤ mem.size.toUInt64 &&
+          lim ≤ ((mem.size.toUInt64 - base) >>> 2)) = true := hszEq ▸ hrg
+      have hfit : base.toNat + lim.toNat * 4 ≤ mem.size :=
+        indWatchRange4_fit hsz (by simp only [Bool.and_eq_true] at hrg' ⊢; exact ⟨hrg'.1.2, hrg'.2⟩)
+      let hi' := indWatchCountHiFast d.sIdx d.sCnt base d.maskBit d.maskCnt lim mem hsz hfit
+        hi hhi hsIdx hsCnt i0 cnt0
+      kOk (USize.ofNat d.exitOff) hi' mem ⟨d.exitOff, rfl, by
+        unfold execIndWatchCountHi
+        simp only [hsz, hsIdx, hsLim, hsBase, hsCnt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← hcnt0]
+        rw [dite_eq_left hrg']⟩
+    else kFail hi mem (by
+      have hrgF : ¬ (i0 < lim && base ≤ mem.size.toUInt64 &&
+          lim ≤ ((mem.size.toUInt64 - base) >>> 2)) = true := hszEq ▸ hrg
+      unfold execIndWatchCountHi
+      simp only [hsz, hsIdx, hsLim, hsBase, hsCnt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← hcnt0]
+      exact dite_eq_right hrgF)
+  else kFail hi mem (by unfold execIndWatchCountHi; simp only [hsz, ↓reduceDIte])
+
+@[inline] private def indMaxSlot (a b : Slot) : Slot := if a ≤ b then b else a
+
+@[inline] private def indMax10 (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot) : Slot :=
+  indMaxSlot (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
+    (indMaxSlot (indMaxSlot s4 s5) (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)))
+
+private theorem indMaxSlot_le (a b : Slot) :
+    a.toNat ≤ (indMaxSlot a b).toNat ∧ b.toNat ≤ (indMaxSlot a b).toNat := by
+  unfold indMaxSlot; split
+  · rename_i h; exact ⟨h, Nat.le_refl _⟩
+  · rename_i h; have : ¬ a.toNat ≤ b.toNat := h; exact ⟨Nat.le_refl _, by omega⟩
+
+private theorem indMaxSlot_or (a b : Slot) :
+    (indMaxSlot a b).toNat = a.toNat ∨ (indMaxSlot a b).toNat = b.toNat := by
+  unfold indMaxSlot
+  split
+  · exact Or.inr rfl
+  · exact Or.inl rfl
+
+private theorem indMax10_ok {hi : ByteArray} {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot}
+    (h : (indMax10 s0 s1 s2 s3 s4 s5 s6 s7 s8 s9).toNat * 8 + 7 < hi.size) :
+    s0.toNat * 8 + 7 < hi.size ∧ s1.toNat * 8 + 7 < hi.size ∧ s2.toNat * 8 + 7 < hi.size ∧
+    s3.toNat * 8 + 7 < hi.size ∧ s4.toNat * 8 + 7 < hi.size ∧ s5.toNat * 8 + 7 < hi.size ∧
+    s6.toNat * 8 + 7 < hi.size ∧ s7.toNat * 8 + 7 < hi.size ∧ s8.toNat * 8 + 7 < hi.size ∧
+    s9.toNat * 8 + 7 < hi.size := by
+  unfold indMax10 at h
+  have hA := indMaxSlot_le (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
+    (indMaxSlot (indMaxSlot s4 s5) (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)))
+  have h12 := indMaxSlot_le (indMaxSlot s0 s1) (indMaxSlot s2 s3)
+  have h345 := indMaxSlot_le (indMaxSlot s4 s5)
+    (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9))
+  have h45 := indMaxSlot_le (indMaxSlot s6 s7) (indMaxSlot s8 s9)
+  have h01 := indMaxSlot_le s0 s1; have h23 := indMaxSlot_le s2 s3
+  have h45a := indMaxSlot_le s4 s5; have h67 := indMaxSlot_le s6 s7
+  have h89 := indMaxSlot_le s8 s9
+  exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega⟩
+
+private theorem indMax10_of_all {hi : ByteArray} {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot}
+    (h0 : s0.toNat * 8 + 7 < hi.size) (h1 : s1.toNat * 8 + 7 < hi.size)
+    (h2 : s2.toNat * 8 + 7 < hi.size) (h3 : s3.toNat * 8 + 7 < hi.size)
+    (h4 : s4.toNat * 8 + 7 < hi.size) (h5 : s5.toNat * 8 + 7 < hi.size)
+    (h6 : s6.toNat * 8 + 7 < hi.size) (h7 : s7.toNat * 8 + 7 < hi.size)
+    (h8 : s8.toNat * 8 + 7 < hi.size) (h9 : s9.toNat * 8 + 7 < hi.size) :
+    (indMax10 s0 s1 s2 s3 s4 s5 s6 s7 s8 s9).toNat * 8 + 7 < hi.size := by
+  unfold indMax10
+  rcases indMaxSlot_or (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
+      (indMaxSlot (indMaxSlot s4 s5)
+        (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9))) with hA | hA
+  · rw [hA]; rcases indMaxSlot_or (indMaxSlot s0 s1) (indMaxSlot s2 s3) with hB | hB
+    · rw [hB]; rcases indMaxSlot_or s0 s1 with hC | hC <;> rw [hC] <;> assumption
+    · rw [hB]; rcases indMaxSlot_or s2 s3 with hC | hC <;> rw [hC] <;> assumption
+  · rw [hA]
+    rcases indMaxSlot_or (indMaxSlot s4 s5)
+        (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)) with hB | hB
+    · rw [hB]; rcases indMaxSlot_or s4 s5 with hC | hC <;> rw [hC] <;> assumption
+    · rw [hB]; rcases indMaxSlot_or (indMaxSlot s6 s7) (indMaxSlot s8 s9) with hC | hC
+      · rw [hC]; rcases indMaxSlot_or s6 s7 with hD | hD <;> rw [hD] <;> assumption
+      · rw [hC]; rcases indMaxSlot_or s8 s9 with hD | hD <;> rw [hD] <;> assumption
+
+private theorem indWatch_dite11_eq {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 : Prop} [Decidable p1]
+    [Decidable p2] [Decidable p3] [Decidable p4] [Decidable p5] [Decidable p6] [Decidable p7]
+    [Decidable p8] [Decidable p9] [Decidable p10] [Decidable p11] {α : Type} {f : α}
+    {t : p1 → p2 → p3 → p4 → p5 → p6 → p7 → p8 → p9 → p10 → p11 → α}
+    (h1 : p1) (h2 : p2) (h3 : p3) (h4 : p4) (h5 : p5) (h6 : p6)
+    (h7 : p7) (h8 : p8) (h9 : p9) (h10 : p10) (h11 : p11) :
+    (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then if h5 : p5 then
+     if h6 : p6 then if h7 : p7 then if h8 : p8 then if h9 : p9 then if h10 : p10 then
+     if h11 : p11 then t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+     else f else f else f else f else f else f else f else f else f else f else f) =
+    t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 := by
+  rw [dite_eq_left h1, dite_eq_left h2, dite_eq_left h3, dite_eq_left h4, dite_eq_left h5,
+    dite_eq_left h6, dite_eq_left h7, dite_eq_left h8, dite_eq_left h9, dite_eq_left h10,
+    dite_eq_left h11]
+private theorem indWatch_dite11_fail {p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 : Prop} [Decidable p1]
+    [Decidable p2] [Decidable p3] [Decidable p4] [Decidable p5] [Decidable p6] [Decidable p7]
+    [Decidable p8] [Decidable p9] [Decidable p10] [Decidable p11] {α : Type} {f : α}
+    {t : p1 → p2 → p3 → p4 → p5 → p6 → p7 → p8 → p9 → p10 → p11 → α}
+    (h1 : p1) (hnot : ¬ (p2 ∧ p3 ∧ p4 ∧ p5 ∧ p6 ∧ p7 ∧ p8 ∧ p9 ∧ p10 ∧ p11)) :
+    (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then if h5 : p5 then
+     if h6 : p6 then if h7 : p7 then if h8 : p8 then if h9 : p9 then if h10 : p10 then
+     if h11 : p11 then t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+     else f else f else f else f else f else f else f else f else f else f else f) = f := by
+  rw [dite_eq_left h1]
+  by_cases h2 : p2; rotate_left; exact dite_eq_right h2; rw [dite_eq_left h2]
+  by_cases h3 : p3; rotate_left; exact dite_eq_right h3; rw [dite_eq_left h3]
+  by_cases h4 : p4; rotate_left; exact dite_eq_right h4; rw [dite_eq_left h4]
+  by_cases h5 : p5; rotate_left; exact dite_eq_right h5; rw [dite_eq_left h5]
+  by_cases h6 : p6; rotate_left; exact dite_eq_right h6; rw [dite_eq_left h6]
+  by_cases h7 : p7; rotate_left; exact dite_eq_right h7; rw [dite_eq_left h7]
+  by_cases h8 : p8; rotate_left; exact dite_eq_right h8; rw [dite_eq_left h8]
+  by_cases h9 : p9; rotate_left; exact dite_eq_right h9; rw [dite_eq_left h9]
+  by_cases h10 : p10; rotate_left; exact dite_eq_right h10; rw [dite_eq_left h10]
+  by_cases h11 : p11; rotate_left; exact dite_eq_right h11
+  exact absurd ⟨h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hnot
+
+/-- Zero-allocation pure-`USize` CPS executor for Mode B3 (`IndWatchSkipDesc`, `kl`-anchored).
+Uses a single `indMax10` slot-bounds check and 100% linear `mem` ownership (all `st4` writes occur
+strictly after all fallback guards succeed). -/
+@[always_inline] def execIndWatchSkipHiCPS {α : Type} (d : @& IndWatchSkipDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat ex ∧ execIndWatchSkipHi d hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execIndWatchSkipHi d hi mem hhi = .fallback hi' mem' → α) : α :=
+  if hsz : mem.size < USize.size then
+    let mA := indMax10 d.sP d.sQ d.sEnd d.sWstk d.sVals d.sW0 d.sCref d.sBlk d.sVptr d.sBv
+    if hMaxU : indSlotByteOkU hi.usize mA.toUSize then
+      have ⟨hsP, hsQ, hsEnd, hsWstk, hsVals, hsW0, hsCref, hsBlk, hsVptr, hsBv⟩ :=
+        indMax10_ok ((indSlotByteOkU_iff hhi).mp hMaxU)
+      let p0 := Frame.get hi d.sP hsP hhi
+      let q0 := Frame.get hi d.sQ hsQ hhi
+      let endV := Frame.get hi d.sEnd hsEnd hhi
+      let wstk := Frame.get hi d.sWstk hsWstk hhi
+      let vals := Frame.get hi d.sVals hsVals hhi
+      let w0In := Frame.get hi d.sW0 hsW0 hhi
+      let crefIn := Frame.get hi d.sCref hsCref hhi
+      let szU := mem.usize.toUInt64
+      have hszEq : szU = mem.size.toUInt64 := ind_usize_toUInt64 hsz
+      if hrg : q0 < p0 && q0 + 1 < p0 && p0 ≤ endV && wstk ≤ szU &&
+          endV ≤ ((szU - wstk) >>> 2) then
+        have hrgP : q0 < p0 ∧ q0 + 1 < p0 ∧ p0 ≤ endV ∧ wstk ≤ mem.size.toUInt64 ∧
+            endV ≤ ((mem.size.toUInt64 - wstk) >>> 2) := by
+          have hrg' : (q0 < p0 && q0 + 1 < p0 && p0 ≤ endV && wstk ≤ mem.size.toUInt64 &&
+              endV ≤ ((mem.size.toUInt64 - wstk) >>> 2)) = true := hszEq ▸ hrg
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hrg'
+          exact ⟨hrg'.1.1.1.1, hrg'.1.1.1.2, hrg'.1.1.2, hrg'.1.2, hrg'.2⟩
+        have hfit : wstk.toNat + endV.toNat * 4 ≤ mem.size :=
+          indWatchRange4_fit hsz
+            (Bool.and_eq_true _ _ |>.mpr
+              ⟨decide_eq_true hrgP.2.2.2.1, decide_eq_true hrgP.2.2.2.2⟩)
+        have hklB := indWatchKl_bounds hsz hfit hrgP.1 hrgP.2.1 hrgP.2.2.1
+        let q1 := q0 + 2
+        if hltP : p0 < endV then
+          let wLo := indU32Addr wstk q0
+          let wLen := (endV - q0) <<< 2
+          let pF := indWatchSkipScanFast wstk vals wLo wLen endV d.binMask d.litMask szU
+            true mem hsz hszEq hfit p0
+          if hltF : pF < endV then
+            let w0 := ld4 mem (indU32Addr wstk pF).toUSize (indWatchAddr4_ok hfit hsz hltF) hsz
+            if hbin : (w0 &&& d.binMask) != 0 then
+              let blk := w0 &&& d.litMask
+              let vptr := vals + blk
+              if h1 : indAddr1Ok szU vptr then
+                let bv := ld1 mem vptr.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
+                let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
+                  (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
+                let p1 := pF + 1
+                let nCopy := p1 - p0
+                let qF := q1 + nCopy
+                let mem' := if hcp : q1 < p0 && p0 ≤ p1 && p1 ≤ endV then
+                  have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
+                    (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp; exact hcp.1.2)
+                    (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp; exact hcp.2)
+                  indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
+                    nCopy.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
+                  else m2.1
+                let r1 := indSetSz hi.size hhi hi rfl d.sP p1 hsP
+                let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qF hsQ
+                let r3 := indSetSz hi.size hhi r2.1 r2.2 d.sBlk blk hsBlk
+                let r4 := indSetSz hi.size hhi r3.1 r3.2 d.sVptr vptr hsVptr
+                let r5 := indSetSz hi.size hhi r4.1 r4.2 d.sBv bv hsBv
+                kOk (USize.ofNat d.binUnsatOff) r5.1 mem' ⟨d.binUnsatOff, rfl,
+                  (indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+                    hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                      ((dite_eq_left hltF).trans ((ite_eq_left hbin).trans (dite_eq_left h1)))))⟩
+              else kFail hi mem
+                ((indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+                  hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                    ((dite_eq_left hltF).trans ((ite_eq_left hbin).trans (dite_eq_right h1))))))
+            else if hlt1 : pF + 1 < endV then
+              let cref := ld4 mem (indU32Addr wstk (pF + 1)).toUSize
+                (indWatchAddr4_ok hfit hsz hlt1) hsz
+              let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
+                (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
+              let nPre := pF - p0
+              let qMid := q1 + nPre
+              let mem' := if hcp : q1 < p0 && p0 < pF then
+                have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
+                  (UInt64.le_of_lt (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp
+                                       exact hcp.2))
+                  (UInt64.le_of_lt hltF)
+                indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
+                  nPre.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
+                else m2.1
+              let r1 := indSetSz hi.size hhi hi rfl d.sP (pF + 2) hsP
+              let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qMid hsQ
+              let r3 := indSetSz hi.size hhi r2.1 r2.2 d.sW0 w0 hsW0
+              let r4 := indSetSz hi.size hhi r3.1 r3.2 d.sCref cref hsCref
+              kOk (USize.ofNat d.largeUnsatOff) r4.1 mem' ⟨d.largeUnsatOff, rfl,
+                (indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+                  hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                    ((dite_eq_left hltF).trans ((ite_eq_right hbin).trans (dite_eq_left hlt1)))))⟩
+            else kFail hi mem
+              ((indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+                hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                  ((dite_eq_left hltF).trans ((ite_eq_right hbin).trans (dite_eq_right hlt1))))))
+          else if heqE : pF == endV then
+            let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
+              (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
+            let nCopy := endV - p0
+            let qF := q1 + nCopy
+            let mem' := if q1 < p0 then
+              have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
+                (UInt64.le_of_lt hltP) (UInt64.le_refl endV)
+              indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
+                nCopy.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
+              else m2.1
+            let r1 := indSetSz hi.size hhi hi rfl d.sP endV hsP
+            let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qF hsQ
+            kOk (USize.ofNat d.endOff) r2.1 mem' ⟨d.endOff, rfl,
+              (indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+                hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                  ((dite_eq_right hltF).trans (ite_eq_left heqE))))⟩
+          else kFail hi mem
+            ((indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+              hsVptr hsBv).trans ((dite_eq_left hrg).trans ((dite_eq_left hltP).trans
+                ((dite_eq_right hltF).trans (ite_eq_right heqE)))))
+        else
+          let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
+            (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
+          let r1 := indSetSz hi.size hhi hi rfl d.sQ q1 hsQ
+          kOk (USize.ofNat d.endOff) r1.1 m2.1 ⟨d.endOff, rfl,
+            (indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+              hsVptr hsBv).trans ((dite_eq_left hrg).trans (dite_eq_right hltP))⟩
+      else kFail hi mem
+        ((indWatch_dite11_eq hsz hsP hsQ hsEnd hsWstk hsVals hsW0 hsCref hsBlk
+          hsVptr hsBv).trans (dite_eq_right hrg))
+    else kFail hi mem
+      (indWatch_dite11_fail hsz fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ =>
+        hMaxU ((indSlotByteOkU_iff hhi).mpr (indMax10_of_all h1 h2 h3 h4 h5 h6 h7 h8 h9 h10)))
+  else kFail hi mem (by unfold execIndWatchSkipHi; rw [dite_eq_right hsz])
+
+/-- Non-CPS zero-allocation Mode B1 (`i32_abs_i8_scan`) loop returning a single unboxed `UInt64`
+pointer `pF` (`0xffffffffffffffff` -> fallback; otherwise final-step pointer `pF`). -/
+def indI32AbsScanPtrFast (vb sz : UInt64) (hasUnit : Bool) (unitVal : UInt64)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (fuel : UInt32) (p lit32 : UInt64) : UInt64 :=
+  if h0 : fuel == 0 then 0xffffffffffffffff
+  else
+    let lit := indSext32 lit32
+    let sign := indAshr63 lit
+    let idx := vb + ((lit ^^^ sign) - sign)
+    if h1 : indAddr1Ok sz idx then
+      let raw := ld1 mem idx.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
+      let valOut := (indSext8 raw ^^^ sign) - sign
+      if indIsNeg64 valOut then
+        if hasUnit && unitVal == 0 - lit then p
+        else
+          let p1 := p + 4
+          if h4 : indAddr4Ok sz p1 then
+            let nxt := ld4 mem p1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz
+            if nxt != 0 then
+              indI32AbsScanPtrFast vb sz hasUnit unitVal mem hsz hszEq (fuel - 1) p1 nxt
+            else p
+          else 0xffffffffffffffff
+      else p
+    else 0xffffffffffffffff
+termination_by fuel.toNat
+decreasing_by have := ind_u32_sub1_eq h0; omega
+/-- Constructive specification of `indI32AbsScanPtrFast` when `p + 4 * fuel ≤ 0xfffffffffff80000`.
+-/
+@[expose] def IndI32AbsScanPtrSpec (vb sz : UInt64) (hasUnit : Bool) (unitVal : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (fuel : UInt32) (p0 lit320 p lit32 pF : UInt64) : Prop :=
+  (pF = 0xffffffffffffffff →
+    indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz fuel.toNat p lit32 =
+      none) ∧
+  (pF ≠ 0xffffffffffffffff → pF ≠ p0 → indAddr4Ok sz pF = true) ∧
+  (pF ≠ 0xffffffffffffffff → ∀ (h4 : pF ≠ p0 → indAddr4Ok sz pF = true),
+    let lit32F := if hpeq : pF == p0 then lit320
+      else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz
+    let lit := indSext32 lit32F
+    let sign := indAshr63 lit
+    let idx := vb + ((lit ^^^ sign) - sign)
+    indAddr1Ok sz idx = true) ∧
+  (pF ≠ 0xffffffffffffffff → ∀ (h4 : pF ≠ p0 → indAddr4Ok sz pF = true)
+    (h1 : indAddr1Ok sz (vb + ((indSext32 (if hpeq : pF == p0 then lit320
+        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz) ^^^
+        indAshr63 (indSext32 (if hpeq : pF == p0 then lit320
+        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz))) -
+        indAshr63 (indSext32 (if hpeq : pF == p0 then lit320
+        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz)))) =
+      true),
+    let lit32F := if hpeq : pF == p0 then lit320
+      else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz
+    let lit := indSext32 lit32F
+    let sign := indAshr63 lit
+    let idx := vb + ((lit ^^^ sign) - sign)
+    let raw := ld1 mem idx.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
+    let valOut := (indSext8 raw ^^^ sign) - sign
+    let p1 := pF + 4
+    indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz fuel.toNat p lit32 =
+      if indIsNeg64 valOut then
+        if hasUnit && unitVal == 0 - lit then
+          some (.fail, p1, 0 - lit, lit, sign, idx, valOut)
+        else
+          some (.zero, p1, 0, lit, sign, idx, valOut)
+      else
+        some (.nonNeg, p1, lit32F, lit, sign, idx, valOut))
 public theorem execMemKernelHiCPS_eq {α : Type} (desc : MemKernelDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (hi' mem' : ByteArray) → execMemKernelHi desc hi mem hhi = .ok () hi' mem' → α)
@@ -1269,49 +1757,6 @@ public theorem execMemKernelHiCPS_eq {α : Type} (desc : MemKernelDesc)
     · exact hFl _
   · exact hFl _
 
-end
-
-public section
-
-/-- Non-CPS zero-allocation Mode C (`u32_u32_count`) loop returning the updated frame `ByteArray`
-directly (`hi` unchanged iff fallback). -/
-def indU32U32CountHiFast (sIdx sAcc : Slot)
-    (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
-    (mem : @& ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
-    (hiSz : Nat) (hlim : hiSz < USize.size)
-    (hsIdx : sIdx.toNat * 8 + 7 < hiSz) (hsAcc : sAcc.toNat * 8 + 7 < hiSz)
-    (hi : ByteArray) (hhiSz : hi.size = hiSz) (i acc : UInt64) : ByteArray :=
-  let a1 := indU32Addr base1 (off1 + i)
-  if h1 : indAddr4Ok sz a1 then
-    let c := ld4 mem a1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h1)) hsz
-    if c < bound then
-      let a2 := indU32Addr base2 (off2 + c)
-      if h2 : indAddr4Ok sz a2 then
-        let w := ld4 mem a2.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h2)) hsz
-        let acc1 := if w == imm then (acc + 1) &&& maskAcc else acc
-        if hnw : i < 0xffffffffffffffff then
-          let i1 := i + 1
-          if i1 < lim then
-            indU32U32CountHiFast sIdx sAcc base1 off1 bound base2 off2 imm maskAcc lim sz
-              mem hsz hszEq hiSz hlim hsIdx hsAcc hi hhiSz i1 acc1
-          else
-            let r1 := indSetSz hiSz hlim hi hhiSz sIdx i1 hsIdx
-            (indSetSz hiSz hlim r1.1 r1.2 sAcc acc1 hsAcc).1
-        else hi
-      else hi
-    else
-      if hnw : i < 0xffffffffffffffff then
-        let i1 := i + 1
-        if i1 < lim then
-          indU32U32CountHiFast sIdx sAcc base1 off1 bound base2 off2 imm maskAcc lim sz
-            mem hsz hszEq hiSz hlim hsIdx hsAcc hi hhiSz i1 acc
-        else
-          let r1 := indSetSz hiSz hlim hi hhiSz sIdx i1 hsIdx
-          (indSetSz hiSz hlim r1.1 r1.2 sAcc acc hsAcc).1
-      else hi
-  else hi
-termination_by lim.toNat - i.toNat
-decreasing_by all_goals exact ind_u64_add1_dec hnw (by assumption)
 public theorem indU32U32CountHiFast_size (sIdx sAcc : Slot)
     (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
@@ -1340,29 +1785,6 @@ public theorem indU32U32CountHiFast_size (sIdx sAcc : Slot)
   · exact hhiSz
 termination_by lim.toNat - i.toNat
 decreasing_by all_goals exact ind_u64_add1_dec (by assumption) (by assumption)
-/-- Constructive specification of `indU32U32CountHiFast`. -/
-@[expose] def IndU32U32CountHiSpec (sIdx sAcc : Slot)
-    (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
-    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
-    (hiSz : Nat) (hlim : hiSz < USize.size)
-    (hsIdx : sIdx.toNat * 8 + 7 < hiSz) (hsAcc : sAcc.toNat * 8 + 7 < hiSz)
-    (hi : ByteArray) (hhiSz : hi.size = hiSz) (i0 i acc : UInt64)
-    (hi' : ByteArray) (hsz' : hi'.size = hiSz) : Prop :=
-  let iF := Frame.get hi' sIdx (by unfold Frame.SlotOk; rw [hsz']; exact hsIdx)
-    (by rw [hsz']; exact hlim)
-  (iF = i0 → hi' = hi ∧
-    indU32U32CountCore base1 off1 bound base2 off2 imm maskAcc lim mem hsz i acc = none) ∧
-  (iF ≠ i0 → indAddr4Ok sz (indU32Addr base1 (off1 + (iF - 1))) = true) ∧
-  (iF ≠ i0 → ∀ (h1 : indAddr4Ok sz (indU32Addr base1 (off1 + (iF - 1))) = true),
-    let c := ld4 mem (indU32Addr base1 (off1 + (iF - 1))).toUSize
-      (indAddr4Ok_lt hsz (hszEq ▸ h1)) hsz
-    let hit := decide (c < bound)
-    match indU32U32CountCore base1 off1 bound base2 off2 imm maskAcc lim mem hsz i acc with
-    | none => False
-    | some (hitC, iC, accC) =>
-      hitC = hit ∧
-      hi' = (indSetSz hiSz hlim (indSetSz hiSz hlim hi hhiSz sIdx iC hsIdx).1
-        (indSetSz hiSz hlim hi hhiSz sIdx iC hsIdx).2 sAcc accC hsAcc).1)
 public theorem indU32U32CountHiFast_spec (sIdx sAcc : Slot) (hneS : sIdx ≠ sAcc)
     (base1 off1 bound base2 off2 imm maskAcc lim sz : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
@@ -1492,55 +1914,6 @@ termination_by lim.toNat - i.toNat
 decreasing_by all_goals exact ind_u64_add1_dec hnw hlt
 
 
-/-- Non-CPS zero-allocation specialized Mode D1 (`kitten_propagate`) loop returning the updated
-frame `ByteArray` directly (`Frame.get hi' d.sVis == vis0` iff fallback). -/
-def indLink32U8D1HiFast (d : @& IndLink32U8Desc) (sBv sPv sBvv : Slot)
-    (link tbl sz : UInt64) (mem : @& ByteArray)
-    (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
-    (hiSz : Nat) (hlim : hiSz < USize.size)
-    (hsW : d.sW.toNat * 8 + 7 < hiSz) (hsPrev : d.sPrev.toNat * 8 + 7 < hiSz)
-    (hsVis : d.sVis.toNat * 8 + 7 < hiSz) (hsNxt : d.sNxt.toNat * 8 + 7 < hiSz)
-    (hsWb : d.sWb.toNat * 8 + 7 < hiSz) (hsP0 : d.sP0.toNat * 8 + 7 < hiSz)
-    (hsP1 : d.sP1.toNat * 8 + 7 < hiSz) (hsBv : sBv.toNat * 8 + 7 < hiSz)
-    (hsPv : sPv.toNat * 8 + 7 < hiSz) (hsBvv : sBvv.toNat * 8 + 7 < hiSz)
-    (hi : ByteArray) (hhiSz : hi.size = hiSz)
-    (fuel : UInt32) (w prev vis : UInt64) : ByteArray :=
-  if h0 : fuel == 0 then hi
-  else
-    let wp0 := (w <<< 1) &&& 0xffffffff
-    let p0 := link + (wp0 <<< 2)
-    if h0a : indAddr4Ok sz p0 then
-      let nxt := ld4 mem p0.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h0a)) hsz
-      let wp1 := (wp0 + 1) &&& 0xffffffff
-      let p1 := link + (wp1 <<< 2)
-      if h1a : indAddr4Ok sz p1 then
-        let wb := ld4 mem p1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h1a)) hsz
-        let vis1 := vis + 1
-        let bv := wb &&& d.mask
-        let pv := tbl + bv
-        if h2a : indAddr1Ok sz pv then
-          let bvv := ld1 mem pv.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h2a))
-          if bvv == d.imm && nxt != d.sent then
-            indLink32U8D1HiFast d sBv sPv sBvv link tbl sz mem hsz hszEq hiSz hlim
-              hsW hsPrev hsVis hsNxt hsWb hsP0 hsP1 hsBv hsPv hsBvv hi hhiSz
-              (fuel - 1) nxt w vis1
-          else
-            let r1 := indSetSz hiSz hlim hi hhiSz d.sW w hsW
-            let r2 := indSetSz hiSz hlim r1.1 r1.2 d.sPrev prev hsPrev
-            let r3 := indSetSz hiSz hlim r2.1 r2.2 d.sVis vis1 hsVis
-            let r4 := indSetSz hiSz hlim r3.1 r3.2 d.sNxt nxt hsNxt
-            let r5 := indSetSz hiSz hlim r4.1 r4.2 d.sWb wb hsWb
-            let r6 := indSetSz hiSz hlim r5.1 r5.2 d.sP0 p0 hsP0
-            let r7 := indSetSz hiSz hlim r6.1 r6.2 d.sP1 p1 hsP1
-            let r8 := indSetSz hiSz hlim r7.1 r7.2 sBv bv hsBv
-            let r9 := indSetSz hiSz hlim r8.1 r8.2 sPv pv hsPv
-            (indSetSz hiSz hlim r9.1 r9.2 sBvv bvv hsBvv).1
-        else hi
-      else hi
-    else hi
-termination_by fuel.toNat
-decreasing_by have := ind_u32_sub1_eq h0; omega
-
 public theorem indLink32U8D1HiFast_size (d : IndLink32U8Desc) (sBv sPv sBvv : Slot)
     (link tbl sz : UInt64) (mem : ByteArray)
     (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
@@ -1570,40 +1943,6 @@ public theorem indLink32U8D1HiFast_size (d : IndLink32U8Desc) (sBv sPv sBvv : Sl
     · exact hhiSz
 termination_by fuel.toNat
 decreasing_by have := ind_u32_sub1_eq h0; omega
-
-@[expose] def IndLink32U8D1HiSpec (d : IndLink32U8Desc) (sBv sPv sBvv : Slot)
-    (link tbl : UInt64) (mem : ByteArray) (hsz : mem.size < USize.size)
-    (hiSz : Nat) (hlim : hiSz < USize.size)
-    (hsW : d.sW.toNat * 8 + 7 < hiSz) (hsPrev : d.sPrev.toNat * 8 + 7 < hiSz)
-    (hsVis : d.sVis.toNat * 8 + 7 < hiSz) (hsNxt : d.sNxt.toNat * 8 + 7 < hiSz)
-    (hsWb : d.sWb.toNat * 8 + 7 < hiSz) (hsP0 : d.sP0.toNat * 8 + 7 < hiSz)
-    (hsP1 : d.sP1.toNat * 8 + 7 < hiSz) (hsBv : sBv.toNat * 8 + 7 < hiSz)
-    (hsPv : sPv.toNat * 8 + 7 < hiSz) (hsBvv : sBvv.toNat * 8 + 7 < hiSz)
-    (hi : ByteArray) (hhiSz : hi.size = hiSz)
-    (vis0 : UInt64) (fuel : UInt32) (w prev vis : UInt64)
-    (hi' : ByteArray) (hsz' : hi'.size = hiSz) : Prop :=
-  let visF := Frame.get hi' d.sVis (by unfold Frame.SlotOk; rw [hsz']; exact hsVis)
-    (by rw [hsz']; exact hlim)
-  let bvvF := Frame.get hi' sBvv (by unfold Frame.SlotOk; rw [hsz']; exact hsBvv)
-    (by rw [hsz']; exact hlim)
-  (visF = vis0 → hi' = hi ∧
-    indLink32U8Core false link tbl d.mask d.imm d.sent none mem hsz fuel.toNat w prev vis =
-      none) ∧
-  (visF ≠ vis0 →
-    match indLink32U8Core false link tbl d.mask d.imm d.sent none mem hsz fuel.toNat w prev vis with
-    | none => False
-    | some r =>
-      r.isEnd = (bvvF == d.imm) ∧
-      let r1 := indSetSz hiSz hlim hi hhiSz d.sW r.w hsW
-      let r2 := indSetSz hiSz hlim r1.1 r1.2 d.sPrev r.prev hsPrev
-      let r3 := indSetSz hiSz hlim r2.1 r2.2 d.sVis r.vis hsVis
-      let r4 := indSetSz hiSz hlim r3.1 r3.2 d.sNxt r.nxt hsNxt
-      let r5 := indSetSz hiSz hlim r4.1 r4.2 d.sWb r.wb hsWb
-      let r6 := indSetSz hiSz hlim r5.1 r5.2 d.sP0 r.p0 hsP0
-      let r7 := indSetSz hiSz hlim r6.1 r6.2 d.sP1 r.p1 hsP1
-      let r8 := indSetSz hiSz hlim r7.1 r7.2 sBv r.bv hsBv
-      let r9 := indSetSz hiSz hlim r8.1 r8.2 sPv r.pv hsPv
-      hi' = (indSetSz hiSz hlim r9.1 r9.2 sBvv r.bvv hsBvv).1)
 
 public theorem indLink32U8D1HiFast_spec (d : IndLink32U8Desc) (sBv sPv sBvv : Slot)
     (hVisNe : d.sVis ≠ d.sNxt ∧ d.sVis ≠ d.sWb ∧ d.sVis ≠ d.sP0 ∧ d.sVis ≠ d.sP1 ∧
@@ -1743,49 +2082,6 @@ private theorem ind_dite_eq_const {p : Prop} [Decidable p] {α : Type} {x : α}
   · rw [dite_eq_left h]; exact ht h
   · rw [dite_eq_right h]; exact he h
 
-/-- Zero-allocation pure-`USize` CPS executor for Mode C2 (`IndWatchCountDesc`). -/
-@[always_inline] def execIndWatchCountHiCPS {α : Type} (d : @& IndWatchCountDesc)
-    (hi mem : ByteArray) (hhi : hi.size < USize.size)
-    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
-      (∃ ex, exitOffU = USize.ofNat ex ∧ execIndWatchCountHi d hi mem hhi = .ok ex hi' mem') → α)
-    (kFail : (hi' mem' : ByteArray) →
-      execIndWatchCountHi d hi mem hhi = .fallback hi' mem' → α) : α :=
-  if hsz : mem.size < USize.size then
-    withIndSlotU hi hhi d.sIdx
-      (fun h => kFail hi mem (by unfold execIndWatchCountHi; simp only [hsz, h, ↓reduceDIte]))
-      fun i0 hsIdx hi0 =>
-    withIndSlotU hi hhi d.sLim
-      (fun h => kFail hi mem (by
-        unfold execIndWatchCountHi; simp only [hsz, hsIdx, h, ↓reduceDIte])) fun lim hsLim hlim =>
-    withIndSlotU hi hhi d.sBase
-      (fun h => kFail hi mem (by
-        unfold execIndWatchCountHi; simp only [hsz, hsIdx, hsLim, h, ↓reduceDIte]))
-      fun base hsBase hbase =>
-    withIndSlotU hi hhi d.sCnt
-      (fun h => kFail hi mem (by
-        unfold execIndWatchCountHi; simp only [hsz, hsIdx, hsLim, hsBase, h, ↓reduceDIte]))
-      fun cnt0 hsCnt hcnt0 =>
-    let szU := mem.usize.toUInt64
-    have hszEq : szU = mem.size.toUInt64 := ind_usize_toUInt64 hsz
-    if hrg : i0 < lim && base ≤ szU && lim ≤ ((szU - base) >>> 2) then
-      have hrg' : (i0 < lim && base ≤ mem.size.toUInt64 &&
-          lim ≤ ((mem.size.toUInt64 - base) >>> 2)) = true := hszEq ▸ hrg
-      have hfit : base.toNat + lim.toNat * 4 ≤ mem.size :=
-        indWatchRange4_fit hsz (by simp only [Bool.and_eq_true] at hrg' ⊢; exact ⟨hrg'.1.2, hrg'.2⟩)
-      let hi' := indWatchCountHiFast d.sIdx d.sCnt base d.maskBit d.maskCnt lim mem hsz hfit
-        hi hhi hsIdx hsCnt i0 cnt0
-      kOk (USize.ofNat d.exitOff) hi' mem ⟨d.exitOff, rfl, by
-        unfold execIndWatchCountHi
-        simp only [hsz, hsIdx, hsLim, hsBase, hsCnt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← hcnt0]
-        rw [dite_eq_left hrg']⟩
-    else kFail hi mem (by
-      have hrgF : ¬ (i0 < lim && base ≤ mem.size.toUInt64 &&
-          lim ≤ ((mem.size.toUInt64 - base) >>> 2)) = true := hszEq ▸ hrg
-      unfold execIndWatchCountHi
-      simp only [hsz, hsIdx, hsLim, hsBase, hsCnt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← hcnt0]
-      exact dite_eq_right hrgF)
-  else kFail hi mem (by unfold execIndWatchCountHi; simp only [hsz, ↓reduceDIte])
-
 public theorem execIndWatchCountHiCPS_eq {α : Type} (d : IndWatchCountDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
@@ -1803,248 +2099,6 @@ public theorem execIndWatchCountHiCPS_eq {α : Type} (d : IndWatchCountDesc) (hi
     withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
     withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
     ind_dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _)
-
-@[inline] private def indMaxSlot (a b : Slot) : Slot := if a ≤ b then b else a
-
-@[inline] private def indMax10 (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot) : Slot :=
-  indMaxSlot (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
-    (indMaxSlot (indMaxSlot s4 s5) (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)))
-
-private theorem indMaxSlot_le (a b : Slot) :
-    a.toNat ≤ (indMaxSlot a b).toNat ∧ b.toNat ≤ (indMaxSlot a b).toNat := by
-  unfold indMaxSlot; split
-  · rename_i h; exact ⟨h, Nat.le_refl _⟩
-  · rename_i h; have : ¬ a.toNat ≤ b.toNat := h; exact ⟨Nat.le_refl _, by omega⟩
-
-private theorem indMaxSlot_or (a b : Slot) :
-    (indMaxSlot a b).toNat = a.toNat ∨ (indMaxSlot a b).toNat = b.toNat := by
-  unfold indMaxSlot
-  split
-  · exact Or.inr rfl
-  · exact Or.inl rfl
-
-private theorem indMax10_ok {hi : ByteArray} {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot}
-    (h : (indMax10 s0 s1 s2 s3 s4 s5 s6 s7 s8 s9).toNat * 8 + 7 < hi.size) :
-    s0.toNat * 8 + 7 < hi.size ∧ s1.toNat * 8 + 7 < hi.size ∧ s2.toNat * 8 + 7 < hi.size ∧
-    s3.toNat * 8 + 7 < hi.size ∧ s4.toNat * 8 + 7 < hi.size ∧ s5.toNat * 8 + 7 < hi.size ∧
-    s6.toNat * 8 + 7 < hi.size ∧ s7.toNat * 8 + 7 < hi.size ∧ s8.toNat * 8 + 7 < hi.size ∧
-    s9.toNat * 8 + 7 < hi.size := by
-  unfold indMax10 at h
-  have hA := indMaxSlot_le (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
-    (indMaxSlot (indMaxSlot s4 s5) (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)))
-  have h12 := indMaxSlot_le (indMaxSlot s0 s1) (indMaxSlot s2 s3)
-  have h345 := indMaxSlot_le (indMaxSlot s4 s5)
-    (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9))
-  have h45 := indMaxSlot_le (indMaxSlot s6 s7) (indMaxSlot s8 s9)
-  have h01 := indMaxSlot_le s0 s1; have h23 := indMaxSlot_le s2 s3
-  have h45a := indMaxSlot_le s4 s5; have h67 := indMaxSlot_le s6 s7
-  have h89 := indMaxSlot_le s8 s9
-  exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
-    by omega, by omega⟩
-
-private theorem indMax10_of_all {hi : ByteArray} {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 : Slot}
-    (h0 : s0.toNat * 8 + 7 < hi.size) (h1 : s1.toNat * 8 + 7 < hi.size)
-    (h2 : s2.toNat * 8 + 7 < hi.size) (h3 : s3.toNat * 8 + 7 < hi.size)
-    (h4 : s4.toNat * 8 + 7 < hi.size) (h5 : s5.toNat * 8 + 7 < hi.size)
-    (h6 : s6.toNat * 8 + 7 < hi.size) (h7 : s7.toNat * 8 + 7 < hi.size)
-    (h8 : s8.toNat * 8 + 7 < hi.size) (h9 : s9.toNat * 8 + 7 < hi.size) :
-    (indMax10 s0 s1 s2 s3 s4 s5 s6 s7 s8 s9).toNat * 8 + 7 < hi.size := by
-  unfold indMax10
-  rcases indMaxSlot_or (indMaxSlot (indMaxSlot s0 s1) (indMaxSlot s2 s3))
-      (indMaxSlot (indMaxSlot s4 s5)
-        (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9))) with hA | hA
-  · rw [hA]; rcases indMaxSlot_or (indMaxSlot s0 s1) (indMaxSlot s2 s3) with hB | hB
-    · rw [hB]; rcases indMaxSlot_or s0 s1 with hC | hC <;> rw [hC] <;> assumption
-    · rw [hB]; rcases indMaxSlot_or s2 s3 with hC | hC <;> rw [hC] <;> assumption
-  · rw [hA]
-    rcases indMaxSlot_or (indMaxSlot s4 s5)
-        (indMaxSlot (indMaxSlot s6 s7) (indMaxSlot s8 s9)) with hB | hB
-    · rw [hB]; rcases indMaxSlot_or s4 s5 with hC | hC <;> rw [hC] <;> assumption
-    · rw [hB]; rcases indMaxSlot_or (indMaxSlot s6 s7) (indMaxSlot s8 s9) with hC | hC
-      · rw [hC]; rcases indMaxSlot_or s6 s7 with hD | hD <;> rw [hD] <;> assumption
-      · rw [hC]; rcases indMaxSlot_or s8 s9 with hD | hD <;> rw [hD] <;> assumption
-
-/-- Zero-allocation pure-`USize` CPS executor for Mode B3 (`IndWatchSkipDesc`, `kl`-anchored).
-Uses a single `indMax10` slot-bounds check and 100% linear `mem` ownership (all `st4` writes occur
-strictly after all fallback guards succeed). -/
-@[always_inline] def execIndWatchSkipHiCPS {α : Type} (d : @& IndWatchSkipDesc)
-    (hi mem : ByteArray) (hhi : hi.size < USize.size)
-    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
-      (∃ ex, exitOffU = USize.ofNat ex ∧ execIndWatchSkipHi d hi mem hhi = .ok ex hi' mem') → α)
-    (kFail : (hi' mem' : ByteArray) →
-      execIndWatchSkipHi d hi mem hhi = .fallback hi' mem' → α) : α :=
-  if hsz : mem.size < USize.size then
-    let mA := indMax10 d.sP d.sQ d.sEnd d.sWstk d.sVals d.sW0 d.sCref d.sBlk d.sVptr d.sBv
-    if hMaxU : indSlotByteOkU hi.usize mA.toUSize then
-      have ⟨hsP, hsQ, hsEnd, hsWstk, hsVals, hsW0, hsCref, hsBlk, hsVptr, hsBv⟩ :=
-        indMax10_ok ((indSlotByteOkU_iff hhi).mp hMaxU)
-      let p0 := Frame.get hi d.sP hsP hhi
-      let q0 := Frame.get hi d.sQ hsQ hhi
-      let endV := Frame.get hi d.sEnd hsEnd hhi
-      let wstk := Frame.get hi d.sWstk hsWstk hhi
-      let vals := Frame.get hi d.sVals hsVals hhi
-      let w0In := Frame.get hi d.sW0 hsW0 hhi
-      let crefIn := Frame.get hi d.sCref hsCref hhi
-      let szU := mem.usize.toUInt64
-      have hszEq : szU = mem.size.toUInt64 := ind_usize_toUInt64 hsz
-      if hrg : q0 < p0 && q0 + 1 < p0 && p0 ≤ endV && wstk ≤ szU &&
-          endV ≤ ((szU - wstk) >>> 2) then
-        have hrgP : q0 < p0 ∧ q0 + 1 < p0 ∧ p0 ≤ endV ∧ wstk ≤ mem.size.toUInt64 ∧
-            endV ≤ ((mem.size.toUInt64 - wstk) >>> 2) := by
-          have hrg' : (q0 < p0 && q0 + 1 < p0 && p0 ≤ endV && wstk ≤ mem.size.toUInt64 &&
-              endV ≤ ((mem.size.toUInt64 - wstk) >>> 2)) = true := hszEq ▸ hrg
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hrg'
-          exact ⟨hrg'.1.1.1.1, hrg'.1.1.1.2, hrg'.1.1.2, hrg'.1.2, hrg'.2⟩
-        have hfit : wstk.toNat + endV.toNat * 4 ≤ mem.size :=
-          indWatchRange4_fit hsz
-            (Bool.and_eq_true _ _ |>.mpr
-              ⟨decide_eq_true hrgP.2.2.2.1, decide_eq_true hrgP.2.2.2.2⟩)
-        have hklB := indWatchKl_bounds hsz hfit hrgP.1 hrgP.2.1 hrgP.2.2.1
-        let q1 := q0 + 2
-        if hltP : p0 < endV then
-          let wLo := indU32Addr wstk q0
-          let wLen := (endV - q0) <<< 2
-          let pF := indWatchSkipScanFast wstk vals wLo wLen endV d.binMask d.litMask szU
-            true mem hsz hszEq hfit p0
-          if hltF : pF < endV then
-            let w0 := ld4 mem (indU32Addr wstk pF).toUSize (indWatchAddr4_ok hfit hsz hltF) hsz
-            if hbin : (w0 &&& d.binMask) != 0 then
-              let blk := w0 &&& d.litMask
-              let vptr := vals + blk
-              if h1 : indAddr1Ok szU vptr then
-                let bv := ld1 mem vptr.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
-                let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
-                  (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
-                let p1 := pF + 1
-                let nCopy := p1 - p0
-                let qF := q1 + nCopy
-                let mem' := if hcp : q1 < p0 && p0 ≤ p1 && p1 ≤ endV then
-                  have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
-                    (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp; exact hcp.1.2)
-                    (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp; exact hcp.2)
-                  indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
-                    nCopy.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
-                  else m2.1
-                let r1 := indSetSz hi.size hhi hi rfl d.sP p1 hsP
-                let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qF hsQ
-                let r3 := indSetSz hi.size hhi r2.1 r2.2 d.sBlk blk hsBlk
-                let r4 := indSetSz hi.size hhi r3.1 r3.2 d.sVptr vptr hsVptr
-                let r5 := indSetSz hi.size hhi r4.1 r4.2 d.sBv bv hsBv
-                kOk (USize.ofNat d.binUnsatOff) r5.1 mem' ⟨d.binUnsatOff, rfl, by
-                  unfold execIndWatchSkipHi; dsimp only
-                  rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-                    dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-                    dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-                    dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_left hltF,
-                    ite_eq_left hbin, dite_eq_left h1]⟩
-              else kFail hi mem (by
-                unfold execIndWatchSkipHi; dsimp only
-                rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-                  dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-                  dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-                  dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_left hltF,
-                  ite_eq_left hbin, dite_eq_right h1])
-            else if hlt1 : pF + 1 < endV then
-              let cref := ld4 mem (indU32Addr wstk (pF + 1)).toUSize
-                (indWatchAddr4_ok hfit hsz hlt1) hsz
-              let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
-                (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
-              let nPre := pF - p0
-              let qMid := q1 + nPre
-              let mem' := if hcp : q1 < p0 && p0 < pF then
-                have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
-                  (UInt64.le_of_lt (by simp only [Bool.and_eq_true, decide_eq_true_eq] at hcp
-                                       exact hcp.2))
-                  (UInt64.le_of_lt hltF)
-                indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
-                  nPre.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
-                else m2.1
-              let r1 := indSetSz hi.size hhi hi rfl d.sP (pF + 2) hsP
-              let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qMid hsQ
-              let r3 := indSetSz hi.size hhi r2.1 r2.2 d.sW0 w0 hsW0
-              let r4 := indSetSz hi.size hhi r3.1 r3.2 d.sCref cref hsCref
-              kOk (USize.ofNat d.largeUnsatOff) r4.1 mem' ⟨d.largeUnsatOff, rfl, by
-                unfold execIndWatchSkipHi; dsimp only
-                rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-                  dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-                  dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-                  dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_left hltF,
-                  ite_eq_right hbin, dite_eq_left hlt1]⟩
-            else kFail hi mem (by
-              unfold execIndWatchSkipHi; dsimp only
-              rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-                dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-                dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-                dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_left hltF,
-                ite_eq_right hbin, dite_eq_right hlt1])
-          else if heqE : pF == endV then
-            let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
-              (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
-            let nCopy := endV - p0
-            let qF := q1 + nCopy
-            let mem' := if q1 < p0 then
-              have hf := indWatchCopy_fits (m2.2.symm ▸ hsz) (m2.2.symm ▸ hfit) hklB.2.2
-                (UInt64.le_of_lt hltP) (UInt64.le_refl endV)
-              indWatchCopyLoop (indU32Addr wstk q1).toUSize (indU32Addr wstk p0).toUSize
-                nCopy.toUSize m2.1 (m2.2.symm ▸ hsz) hf.1 hf.2
-              else m2.1
-            let r1 := indSetSz hi.size hhi hi rfl d.sP endV hsP
-            let r2 := indSetSz hi.size hhi r1.1 r1.2 d.sQ qF hsQ
-            kOk (USize.ofNat d.endOff) r2.1 mem' ⟨d.endOff, rfl, by
-              unfold execIndWatchSkipHi; dsimp only
-              rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-                dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-                dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-                dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_right hltF,
-                ite_eq_left heqE]⟩
-          else kFail hi mem (by
-            unfold execIndWatchSkipHi; dsimp only
-            rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-              dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-              dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-              dite_eq_left hsBv, dite_eq_left hrg, dite_eq_left hltP, dite_eq_right hltF,
-              ite_eq_right heqE])
-        else
-          let m2 := indWatchStoreKl wstk q0 w0In crefIn mem hsz
-            (indWatchAddr4_ok hfit hsz hklB.1) (indWatchAddr4_ok hfit hsz hklB.2.1)
-          let r1 := indSetSz hi.size hhi hi rfl d.sQ q1 hsQ
-          kOk (USize.ofNat d.endOff) r1.1 m2.1 ⟨d.endOff, rfl, by
-            unfold execIndWatchSkipHi; dsimp only
-            rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-              dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-              dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-              dite_eq_left hsBv, dite_eq_left hrg, dite_eq_right hltP]⟩
-      else kFail hi mem (by
-        unfold execIndWatchSkipHi; dsimp only
-        rw [dite_eq_left hsz, dite_eq_left hsP, dite_eq_left hsQ, dite_eq_left hsEnd,
-          dite_eq_left hsWstk, dite_eq_left hsVals, dite_eq_left hsW0,
-          dite_eq_left hsCref, dite_eq_left hsBlk, dite_eq_left hsVptr,
-          dite_eq_left hsBv, dite_eq_right hrg])
-    else kFail hi mem (by
-      unfold execIndWatchSkipHi; dsimp only; rw [dite_eq_left hsz]
-      by_cases h1 : d.sP.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h1
-      by_cases h2 : d.sQ.toNat * 8 + 7 < hi.size; rotate_left
-      · rw [dite_eq_left h1]; exact dite_eq_right h2
-      by_cases h3 : d.sEnd.toNat * 8 + 7 < hi.size; rotate_left
-      · rw [dite_eq_left h1, dite_eq_left h2]; exact dite_eq_right h3
-      by_cases h4 : d.sWstk.toNat * 8 + 7 < hi.size; rotate_left
-      · rw [dite_eq_left h1, dite_eq_left h2, dite_eq_left h3]; exact dite_eq_right h4
-      by_cases h5 : d.sVals.toNat * 8 + 7 < hi.size; rotate_left
-      · rw [dite_eq_left h1, dite_eq_left h2, dite_eq_left h3, dite_eq_left h4]
-        exact dite_eq_right h5
-      rw [dite_eq_left h1, dite_eq_left h2, dite_eq_left h3, dite_eq_left h4, dite_eq_left h5]
-      by_cases h6 : d.sW0.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h6
-      rw [dite_eq_left h6]
-      by_cases h7 : d.sCref.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h7
-      rw [dite_eq_left h7]
-      by_cases h8 : d.sBlk.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h8
-      rw [dite_eq_left h8]
-      by_cases h9 : d.sVptr.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h9
-      rw [dite_eq_left h9]
-      by_cases h10 : d.sBv.toNat * 8 + 7 < hi.size; rotate_left; exact dite_eq_right h10
-      exact absurd ((indSlotByteOkU_iff hhi).mpr
-        (indMax10_of_all h1 h2 h3 h4 h5 h6 h7 h8 h9 h10)) hMaxU)
-  else kFail hi mem (by unfold execIndWatchSkipHi; rw [dite_eq_right hsz])
 
 public theorem execIndWatchSkipHiCPS_eq {α : Type} (d : IndWatchSkipDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size)
@@ -2064,73 +2118,6 @@ public theorem execIndWatchSkipHiCPS_eq {α : Type} (d : IndWatchSkipDesc) (hi m
     | exact hFl _
     | refine ind_dite_eq_const (fun _ => ?_) (fun _ => ?_)
 
-/-- Non-CPS zero-allocation Mode B1 (`i32_abs_i8_scan`) loop returning a single unboxed `UInt64`
-pointer `pF` (`0xffffffffffffffff` -> fallback; otherwise final-step pointer `pF`). -/
-def indI32AbsScanPtrFast (vb sz : UInt64) (hasUnit : Bool) (unitVal : UInt64)
-    (mem : @& ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
-    (fuel : UInt32) (p lit32 : UInt64) : UInt64 :=
-  if h0 : fuel == 0 then 0xffffffffffffffff
-  else
-    let lit := indSext32 lit32
-    let sign := indAshr63 lit
-    let idx := vb + ((lit ^^^ sign) - sign)
-    if h1 : indAddr1Ok sz idx then
-      let raw := ld1 mem idx.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
-      let valOut := (indSext8 raw ^^^ sign) - sign
-      if indIsNeg64 valOut then
-        if hasUnit && unitVal == 0 - lit then p
-        else
-          let p1 := p + 4
-          if h4 : indAddr4Ok sz p1 then
-            let nxt := ld4 mem p1.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4)) hsz
-            if nxt != 0 then
-              indI32AbsScanPtrFast vb sz hasUnit unitVal mem hsz hszEq (fuel - 1) p1 nxt
-            else p
-          else 0xffffffffffffffff
-      else p
-    else 0xffffffffffffffff
-termination_by fuel.toNat
-decreasing_by have := ind_u32_sub1_eq h0; omega
-/-- Constructive specification of `indI32AbsScanPtrFast` when `p + 4 * fuel ≤ 0xfffffffffff80000`.
--/
-@[expose] def IndI32AbsScanPtrSpec (vb sz : UInt64) (hasUnit : Bool) (unitVal : UInt64)
-    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
-    (fuel : UInt32) (p0 lit320 p lit32 pF : UInt64) : Prop :=
-  (pF = 0xffffffffffffffff →
-    indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz fuel.toNat p lit32 =
-      none) ∧
-  (pF ≠ 0xffffffffffffffff → pF ≠ p0 → indAddr4Ok sz pF = true) ∧
-  (pF ≠ 0xffffffffffffffff → ∀ (h4 : pF ≠ p0 → indAddr4Ok sz pF = true),
-    let lit32F := if hpeq : pF == p0 then lit320
-      else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz
-    let lit := indSext32 lit32F
-    let sign := indAshr63 lit
-    let idx := vb + ((lit ^^^ sign) - sign)
-    indAddr1Ok sz idx = true) ∧
-  (pF ≠ 0xffffffffffffffff → ∀ (h4 : pF ≠ p0 → indAddr4Ok sz pF = true)
-    (h1 : indAddr1Ok sz (vb + ((indSext32 (if hpeq : pF == p0 then lit320
-        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz) ^^^
-        indAshr63 (indSext32 (if hpeq : pF == p0 then lit320
-        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz))) -
-        indAshr63 (indSext32 (if hpeq : pF == p0 then lit320
-        else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz)))) =
-      true),
-    let lit32F := if hpeq : pF == p0 then lit320
-      else ld4 mem pF.toUSize (indAddr4Ok_lt hsz (hszEq ▸ h4 (by simpa using hpeq))) hsz
-    let lit := indSext32 lit32F
-    let sign := indAshr63 lit
-    let idx := vb + ((lit ^^^ sign) - sign)
-    let raw := ld1 mem idx.toUSize (indAddr1Ok_lt hsz (hszEq ▸ h1))
-    let valOut := (indSext8 raw ^^^ sign) - sign
-    let p1 := pF + 4
-    indI32AbsScanCore vb (if hasUnit then some unitVal else none) mem hsz fuel.toNat p lit32 =
-      if indIsNeg64 valOut then
-        if hasUnit && unitVal == 0 - lit then
-          some (.fail, p1, 0 - lit, lit, sign, idx, valOut)
-        else
-          some (.zero, p1, 0, lit, sign, idx, valOut)
-      else
-        some (.nonNeg, p1, lit32F, lit, sign, idx, valOut))
 public theorem indI32AbsScanPtrFast_spec (vb sz : UInt64) (hasUnit : Bool) (unitVal : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
     (fuel : UInt32) (p0 lit320 p lit32 : UInt64)

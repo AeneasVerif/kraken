@@ -8,7 +8,7 @@ public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.Cec.Model.CutArt

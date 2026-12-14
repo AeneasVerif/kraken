@@ -18,10 +18,10 @@ meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.Flat
 /-!
 # Plan-Inlined `TFlatFn` Data Leaf for `bwenL0CardCheckerAvx512Mod`
 
-Materializes the `21` EVEX-512 `L0C1` proof-tree checker functions (`[18..39)` of
+Materializes the `26` EVEX-512 `L0C1` proof-tree checker functions (`[18..44)` of
 `bwenL0CardCheckerAvx512Mod.inlinePlan l0c1Avx512InlPlan`, reusing the `18`-function `iv64.h`
-plan-inlined prefix `DualShardAvx512.{fnSlice0,fnSlice1}` verbatim) into `12` exposed
-noncomputable `TFlatFn` slices (`fnSlice0..fnSlice11`) with per-function kernel `rfl` bridges.
+plan-inlined prefix `DualShardAvx512.{fnSlice0,fnSlice1}` verbatim) into `14` exposed
+noncomputable `TFlatFn` slices (`fnSlice0..fnSlice13`) with per-function kernel `rfl` bridges.
 -/
 
 set_option autoImplicit false
@@ -100,12 +100,12 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, newFnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if srcArr.size != 39 || newFnConsts.length != 21 then
+  if srcArr.size != 44 || newFnConsts.length != 26 then
     throwError "L0CardCheckerAvx512.Flat: sizes src={srcArr.size} new={newFnConsts.length}"
   let flatArr := flatConsts.toArray
   let newFnArr := newFnConsts.toArray
   let ivPfx : Name := `LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.ds512FlatMod.fn
-  let mut fnArr : Array Lean.Expr := Array.mkEmpty 39
+  let mut fnArr : Array Lean.Expr := Array.mkEmpty 44
   for i in [:18] do
     fnArr := fnArr.push (Lean.mkConst (ivPfx ++ Name.mkSimple s!"f{i}"))
   for e in newFnArr do
@@ -114,7 +114,8 @@ run_cmd do
     #[
       (0, 1), (1, 4), (4, 7), (7, 8),
       (8, 10), (10, 11), (11, 12), (12, 13),
-      (13, 14), (14, 16), (16, 18), (18, 21)]
+      (13, 15), (15, 17), (17, 19), (19, 21),
+      (21, 23), (23, 26)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr :=
@@ -129,9 +130,9 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
-    let mut candsArr : Array Lean.Expr := Array.mkEmpty 40
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 45
     let mut curCands := nilFnE
-    for i in [:39] do
+    for i in [:44] do
       candsArr := candsArr.push curCands
       curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
     candsArr := candsArr.push curCands
@@ -147,8 +148,8 @@ run_cmd do
     let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut restOut := nilFnE
     let mut restSrc := nilFnE
-    for revK in [:39] do
-      let i := 38 - revK
+    for revK in [:44] do
+      let i := 43 - revK
       let fFlatE := fnArr[i]!
       let fSrcE := srcArr[i]!
       let candsE := candsArr[i]!

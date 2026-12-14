@@ -652,7 +652,7 @@ private theorem validate_csc_groups_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
        else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
             array (t := i32) ps.pGroupKind pb.gKindWs ⋆
             array64 ps.pGroupW pb.gWws) ⋆ Rsh) mem := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm (by fperm)
   clear hRshDef hm
   by_cases hng0 : ps.nGroups = 0#64
   · have hngN0 : ps.nGroups.toNat = 0 := by rw [hng0]; rfl
@@ -794,7 +794,7 @@ private theorem validate_csc_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       array64 ps.pVals pb.valsWs ⋆
       array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
       array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆ Rsh) mem := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm (by fperm)
   clear hRshDef hm
   refine wp_loop_inv_same (ts := [i64])
     (fun (j, ()) => j.toNat ≤ ps.p.toNat ∧
@@ -956,7 +956,7 @@ public theorem bwen_csc_validate_prob_wp (Γ : Env) :
       ps.pVals, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
       ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pColPtr pb.colPtrWs ⋆ array64 ps.pY pb.yWs ⋆ Rsh) mem := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm (by fperm)
   clear hRshDef hm
   sym =>
     fsteps
@@ -1068,7 +1068,7 @@ public theorem bwen_csc_coord_conj_hi_wp (Γ : Env)
       ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
       array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆ Rsh) mem := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm (by fperm)
   clear hRshDef hm
   have hPpMax : P.p ≤ bwenMaxDim := P.hp.2
   have hj58 : j.toNat < 2 ^ 58 := by unfold bwenMaxDim at hPpMax; omega
@@ -1327,7 +1327,7 @@ public theorem bwen_csc_group_is_pure_wp (Γ : Env) :
       ps.pVals, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
       ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆ Rsh) mem := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm (by fperm)
   clear hRshDef hm
   sym =>
     fsteps

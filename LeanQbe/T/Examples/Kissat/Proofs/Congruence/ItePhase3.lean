@@ -4,11 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_copy_condbin
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_condeq
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_merge_condeq
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers

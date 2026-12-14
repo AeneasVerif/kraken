@@ -251,8 +251,8 @@ private theorem b32Oct_match_elim {isHex : Bool} {a0 a1 a2 a3 a4 a5 a6 a7 : UInt
   rcases h with ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, v7, h7, rfl⟩
   exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, h0, h1, h2, h3, h4, h5, h6, h7, rfl⟩
 
-local macro "lt_c" : tactic =>
-  `(tactic| (simp only [List.length_cons, List.length_nil]; omega))
+local fc_simp_set! ltCSimp := [List.length_cons, List.length_nil]
+local fc_recipe! lt_c := "fsimp [ltCSimp]; omega"
 
 private theorem b64DecodeBytes_ne_nil_lt (isUrl usePad : Bool) :
     ∀ s out : List UInt8, s ≠ [] → b64DecodeBytes isUrl usePad s = some out →
@@ -262,12 +262,12 @@ private theorem b64DecodeBytes_ne_nil_lt (isUrl usePad : Bool) :
   | [_, _], _, _, h => by
       dsimp only [b64DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; lt_c
+      · obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; frecipe lt_c
       · cases h
   | [_, _, _], _, _, h => by
       dsimp only [b64DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; lt_c
+      · obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; frecipe lt_c
       · cases h
   | a0 :: a1 :: a2 :: a3 :: rest, out, _, h => by
       dsimp only [b64DecodeBytes] at h
@@ -276,7 +276,7 @@ private theorem b64DecodeBytes_ne_nil_lt (isUrl usePad : Bool) :
           Option.some.injEq] at h
         rcases h with ⟨_, _, _, _, _, _, _, _, tl, hr, rfl⟩
         cases rest with
-        | nil => dsimp only [b64DecodeBytes] at hr; cases hr; lt_c
+        | nil => dsimp only [b64DecodeBytes] at hr; cases hr; frecipe lt_c
         | cons x xs =>
             have ih := b64DecodeBytes_ne_nil_lt isUrl usePad (x :: xs) tl
               (List.cons_ne_nil _ _) hr
@@ -284,13 +284,13 @@ private theorem b64DecodeBytes_ne_nil_lt (isUrl usePad : Bool) :
       · simp only [hcond, ↓reduceIte] at h
         by_cases hp2 : (a2 == 61 && a3 == 61) = true
         · simp only [hp2, ↓reduceIte] at h
-          obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; lt_c
+          obtain ⟨_, _, _, _, rfl⟩ := b64Dec2_match_elim h; frecipe lt_c
         · simp only [Bool.eq_false_iff.mpr hp2, Bool.false_eq_true, ↓reduceIte] at h
           by_cases hp1 : (a2 != 61 && a3 == 61) = true
           · simp only [hp1, ↓reduceIte] at h
-            obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; lt_c
+            obtain ⟨_, _, _, _, _, _, rfl⟩ := b64Dec3_match_elim h; frecipe lt_c
           · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
-            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b64Dec4_match_elim h; lt_c
+            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b64Dec4_match_elim h; frecipe lt_c
 
 private theorem b32DecodeBytes_ne_nil_lt (isHex usePad : Bool) :
     ∀ s out : List UInt8, s ≠ [] → b32DecodeBytes isHex usePad s = some out →
@@ -301,22 +301,22 @@ private theorem b32DecodeBytes_ne_nil_lt (isHex usePad : Bool) :
   | [_, _], _, _, h => by
       dsimp only [b32DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; lt_c
+      · obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; frecipe lt_c
       · cases h
   | [_, _, _, _], _, _, h => by
       dsimp only [b32DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; lt_c
+      · obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; frecipe lt_c
       · cases h
   | [_, _, _, _, _], _, _, h => by
       dsimp only [b32DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; lt_c
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; frecipe lt_c
       · cases h
   | [_, _, _, _, _, _, _], _, _, h => by
       dsimp only [b32DecodeBytes] at h
       cases hp : usePad <;> simp only [hp, Bool.false_eq_true, ↓reduceIte] at h
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; lt_c
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; frecipe lt_c
       · cases h
   | a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest, out, _, h => by
       dsimp only [b32DecodeBytes] at h
@@ -325,32 +325,34 @@ private theorem b32DecodeBytes_ne_nil_lt (isHex usePad : Bool) :
           Option.some.injEq] at h
         rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, tl, hr, rfl⟩
         cases rest with
-        | nil => dsimp only [b32DecodeBytes] at hr; cases hr; lt_c
+        | nil => dsimp only [b32DecodeBytes] at hr; cases hr; frecipe lt_c
         | cons x xs =>
             have ih := b32DecodeBytes_ne_nil_lt isHex usePad (x :: xs) tl
               (List.cons_ne_nil _ _) hr
             simp only [List.length_cons] at ih ⊢; omega
       · simp only [hcond, ↓reduceIte] at h
         by_cases hp6 : (a2 == 61 && a3 == 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
-        · simp only [hp6, ↓reduceIte] at h; obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; lt_c
+        · simp only [hp6, ↓reduceIte] at h
+          obtain ⟨_, _, _, _, rfl⟩ := b32Dec1_some_elim h; frecipe lt_c
         · simp only [Bool.eq_false_iff.mpr hp6, Bool.false_eq_true, ↓reduceIte] at h
           by_cases hp4 :
               (a2 != 61 && a3 != 61 && a4 == 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
           · simp only [hp4, ↓reduceIte] at h
-            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; lt_c
+            obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := b32Dec2_some_elim h; frecipe lt_c
           · simp only [Bool.eq_false_iff.mpr hp4, Bool.false_eq_true, ↓reduceIte] at h
             by_cases hp3 :
                 (a2 != 61 && a3 != 61 && a4 != 61 && a5 == 61 && a6 == 61 && a7 == 61) = true
             · simp only [hp3, ↓reduceIte] at h
-              obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; lt_c
+              obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec3_some_elim h; frecipe lt_c
             · simp only [Bool.eq_false_iff.mpr hp3, Bool.false_eq_true, ↓reduceIte] at h
               by_cases hp1 :
                   (a2 != 61 && a3 != 61 && a4 != 61 && a5 != 61 && a6 != 61 && a7 == 61) = true
               · simp only [hp1, ↓reduceIte] at h
-                obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h; lt_c
+                obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := b32Dec4_some_elim h
+                frecipe lt_c
               · simp only [Bool.eq_false_iff.mpr hp1, Bool.false_eq_true, ↓reduceIte] at h
                 obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
-                  b32Oct_match_elim h; lt_c
+                  b32Oct_match_elim h; frecipe lt_c
 
 private def b64SufShape (isUrl : Bool) (t suf : List UInt8) : Prop :=
   suf = [] ∨

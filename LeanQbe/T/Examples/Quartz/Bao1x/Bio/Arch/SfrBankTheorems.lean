@@ -138,6 +138,86 @@ private theorem updAsr_wr_hit {w : Nat} (addr : BitVec 12) (pwdata : BitVec 32)
       { sfrdatarr := pwdata.extractLsb' 0 w, ar := 0#1 } := by
   simp [updAsr, updReg]
 
+private theorem rdReg_updReg_ne {w : Nat} (rd : Bool) {a1 a2 : BitVec 12} (hne : a1 ≠ a2)
+    (a : BitVec 12) (pwdata : BitVec 32) (cur : BitVec w) :
+    rdReg rd a2 a (updReg 1#1 true a1 a pwdata cur) = rdReg rd a2 a cur := by
+  by_cases h : a2 = a
+  · subst h; rw [updReg_ne true hne]
+  · rw [rdReg_ne rd h, rdReg_ne rd h]
+
+private theorem rdReg_updAcr_ne {w : Nat} (rd : Bool) {a1 a2 : BitVec 12} (hne : a1 ≠ a2)
+    (a : BitVec 12) (pwdata : BitVec 32) (cur : ApbAcrState w) :
+    rdReg rd a2 a (updAcr 1#1 true a1 a pwdata cur).sfrdatarr = rdReg rd a2 a cur.sfrdatarr :=
+  rdReg_updReg_ne rd hne a pwdata cur.sfrdatarr
+
+private theorem rdReg_updAc2r_ne (rd : Bool) {a1 a2 : BitVec 12} (hne : a1 ≠ a2)
+    (a : BitVec 12) (pwdata : BitVec 32) (sc : BitVec 1) (cur : ApbAc2rState) :
+    rdReg rd a2 a ((updAc2r 1#1 true a1 a pwdata sc cur).regularBits.extractLsb' 0 4) =
+      rdReg rd a2 a (cur.regularBits.extractLsb' 0 4) := by
+  by_cases h : a2 = a
+  · subst h; dsimp only [updAc2r]; rw [updReg_ne true hne]
+  · rw [rdReg_ne rd h, rdReg_ne rd h]
+
+private def nodupB : List (BitVec 12) → Bool
+  | [] => true
+  | a :: as => !as.contains a && nodupB as
+
+private theorem contains_eq_true_iff {a : BitVec 12} {l : List (BitVec 12)} :
+    l.contains a = true ↔ a ∈ l := List.elem_iff
+
+private theorem nodup_of_nodupB : ∀ {l : List (BitVec 12)}, nodupB l = true → l.Nodup
+  | [], _ => List.nodup_nil
+  | a :: as, h => by
+    simp only [nodupB, Bool.and_eq_true, Bool.not_eq_true'] at h
+    exact List.nodup_cons.mpr
+      ⟨fun hm => (by rw [contains_eq_true_iff.mpr hm] at h; cases h.1), nodup_of_nodupB h.2⟩
+
+private theorem allIn_of_allB {xs ys : List (BitVec 12)}
+    (h : xs.all (fun a => ys.contains a) = true) : ∀ a ∈ xs, a ∈ ys := fun a ha =>
+  contains_eq_true_iff.mp (List.all_eq_true.mp h a ha)
+
+private theorem allNotIn_of_allB {xs ys : List (BitVec 12)}
+    (h : xs.all (fun a => !ys.contains a) = true) : ∀ a ∈ xs, a ∉ ys := fun a ha hm => by
+  have hc := List.all_eq_true.mp h a ha
+  rw [contains_eq_true_iff.mpr hm] at hc; cases hc
+
+private def AllNe (pa : BitVec 12) : List (BitVec 12) → Prop
+  | [] => True
+  | a :: as => pa ≠ a ∧ AllNe pa as
+
+private theorem allNe_of_forall {pa : BitVec 12} :
+    ∀ (l : List (BitVec 12)), (∀ a ∈ l, pa ≠ a) → AllNe pa l
+  | [], _ => trivial
+  | a :: as, h =>
+    ⟨h a (List.mem_cons_self ..),
+     allNe_of_forall as (fun x hx => h x (List.mem_cons_of_mem a hx))⟩
+
+private def foldRd (rd : Bool) (pa : BitVec 12) : List (BitVec 12 × BitVec 32) → BitVec 32
+  | [] => 0#32
+  | (a, v) :: rest => (if rd && (pa == a) then v else 0#32) ||| foldRd rd pa rest
+
+private theorem foldRd_zero_of_not_mem (rd : Bool) (pa : BitVec 12) :
+    ∀ (tbl : List (BitVec 12 × BitVec 32)), pa ∉ tbl.map Prod.fst → foldRd rd pa tbl = 0#32
+  | [], _ => rfl
+  | (a, v) :: rest, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    simp only [foldRd, beq_false_of_ne h.1, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+      foldRd_zero_of_not_mem rd pa rest h.2, BitVec.or_zero]
+
+private theorem foldRd_lookup (pa : BitVec 12) :
+    ∀ (tbl : List (BitVec 12 × BitVec 32)), (tbl.map Prod.fst).Nodup →
+      ∀ {v : BitVec 32}, (pa, v) ∈ tbl → foldRd true pa tbl = v
+  | [], _, _, h => by cases h
+  | (a, u) :: rest, hnd, v, hmem => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp hmem with heq | hrest
+    · cases heq
+      simp only [foldRd, beq_self_eq_true, Bool.and_true, ↓reduceIte,
+        foldRd_zero_of_not_mem true pa rest hnd.1, BitVec.or_zero]
+    · have hne : pa ≠ a := fun h => hnd.1 (h ▸ List.mem_map.mpr ⟨(pa, v), hrest, rfl⟩)
+      simp only [foldRd, beq_false_of_ne hne, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        BitVec.zero_or, foldRd_lookup pa rest hnd.2 hrest]
+
 private theorem mainSfrOut_toQ_ofQ (o : MainSfrOut) : MainSfrOut.ofQ (MainSfrOut.toQ o) = o :=
   MainSfrOut.ofQ_toQ o
 
@@ -198,8 +278,13 @@ theorem mainAddrLists_partition_check :
     (mainRwReadbackList.map Prod.fst).Nodup ∧
     mainStatusAddrs.Nodup ∧
     (∀ p ∈ mainRwReadbackList, p.1 ∈ mainSfrReadableAddrs ∧ p.1 ∉ mainStatusAddrs) ∧
-    (∀ a ∈ mainStatusAddrs, a ∈ mainSfrAllAddrs) := by
-  decide
+    (∀ a ∈ mainStatusAddrs, a ∈ mainSfrAllAddrs) :=
+  ⟨rfl, rfl, nodup_of_nodupB (by decide), nodup_of_nodupB (by decide),
+   fun p hp =>
+     have hp' : p.1 ∈ mainRwReadbackList.map Prod.fst := List.mem_map.mpr ⟨p, hp, rfl⟩
+     ⟨allIn_of_allB (xs := mainRwReadbackList.map Prod.fst) (by decide) p.1 hp',
+      allNotIn_of_allB (xs := mainRwReadbackList.map Prod.fst) (by decide) p.1 hp'⟩,
+   allIn_of_allB (by decide)⟩
 
 /-- Equality of every functional control-register storage bit in `MainSfrState`
 (excluding only the dead `sfrdatarr` flops inside `apb_sr`/`apb_asr` status registers and
@@ -335,6 +420,104 @@ theorem qBioSfrBank_reset_clears_all (st : BioSfrBankState) (inp : BioSfrBankIn)
   subst hrst
   rfl
 
+private def mainReadTable (st : MainSfrState) (inp : MainSfrIn) : List (BitVec 12 × BitVec 32) :=
+  let flevelSr : BitVec 16 := inp.pclkRegfifoLevel.getD 0#4 3 ++ (inp.pclkRegfifoLevel.getD 0#4 2 ++
+    (inp.pclkRegfifoLevel.getD 0#4 1 ++ inp.pclkRegfifoLevel.getD 0#4 0))
+  let dTxf := ApbAcrState.mk 0#32 0#1
+  [ (BitVec.ofNat 12 addrCtrl, (st.coreFifo.ctrl.regularBits.extractLsb' 0 4).setWidth 32)
+  , (BitVec.ofNat 12 addrCfginfo, cfginfoConstBv.setWidth 32)
+  , (BitVec.ofNat 12 addrConfig, st.coreFifo.config.setWidth 32)
+  , (BitVec.ofNat 12 addrFlevel, flevelSr.setWidth 32)
+  , (BitVec.ofNat 12 addrTxf0, (st.coreFifo.txf.getD dTxf 0).sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrTxf1, (st.coreFifo.txf.getD dTxf 1).sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrTxf2, (st.coreFifo.txf.getD dTxf 2).sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrTxf3, (st.coreFifo.txf.getD dTxf 3).sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrRxf0, (inp.fdout.getD 0#32 0).setWidth 32)
+  , (BitVec.ofNat 12 addrRxf1, (inp.fdout.getD 0#32 1).setWidth 32)
+  , (BitVec.ofNat 12 addrRxf2, (inp.fdout.getD 0#32 2).setWidth 32)
+  , (BitVec.ofNat 12 addrRxf3, (inp.fdout.getD 0#32 3).setWidth 32)
+  , (BitVec.ofNat 12 addrElevel, st.coreFifo.elevel.setWidth 32)
+  , (BitVec.ofNat 12 addrEtype, st.coreFifo.etype.setWidth 32)
+  , (BitVec.ofNat 12 addrEventSet, st.coreFifo.eventSet.sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrEventClr, st.coreFifo.eventClr.sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrEventStatus, inp.pclkEventStatus.setWidth 32)
+  , (BitVec.ofNat 12 addrExtclock, st.coreFifo.extclock.setWidth 32)
+  , (BitVec.ofNat 12 addrFifoClr, st.coreFifo.fifoClr.sfrdatarr.setWidth 32)
+  , (BitVec.ofNat 12 addrQdiv0, (st.qdivIoIrq.qdiv.getD 0#32 0).setWidth 32)
+  , (BitVec.ofNat 12 addrQdiv1, (st.qdivIoIrq.qdiv.getD 0#32 1).setWidth 32)
+  , (BitVec.ofNat 12 addrQdiv2, (st.qdivIoIrq.qdiv.getD 0#32 2).setWidth 32)
+  , (BitVec.ofNat 12 addrQdiv3, (st.qdivIoIrq.qdiv.getD 0#32 3).setWidth 32)
+  , (BitVec.ofNat 12 addrSyncBypass, st.qdivIoIrq.syncBypass.setWidth 32)
+  , (BitVec.ofNat 12 addrIoOeInv, st.qdivIoIrq.ioOeInv.setWidth 32)
+  , (BitVec.ofNat 12 addrIoOInv, st.qdivIoIrq.ioOInv.setWidth 32)
+  , (BitVec.ofNat 12 addrIoIInv, st.qdivIoIrq.ioIInv.setWidth 32)
+  , (BitVec.ofNat 12 addrIrqmask0, (st.qdivIoIrq.irqmask.getD 0#32 0).setWidth 32)
+  , (BitVec.ofNat 12 addrIrqmask1, (st.qdivIoIrq.irqmask.getD 0#32 1).setWidth 32)
+  , (BitVec.ofNat 12 addrIrqmask2, (st.qdivIoIrq.irqmask.getD 0#32 2).setWidth 32)
+  , (BitVec.ofNat 12 addrIrqmask3, (st.qdivIoIrq.irqmask.getD 0#32 3).setWidth 32)
+  , (BitVec.ofNat 12 addrIrqEdge, st.qdivIoIrq.irqEdge.setWidth 32)
+  , (BitVec.ofNat 12 addrDbg0, (inp.trap.extractLsb' 0 1 ++ inp.dbgPc.getD 0#12 0).setWidth 32)
+  , (BitVec.ofNat 12 addrDbg1, (inp.trap.extractLsb' 1 1 ++ inp.dbgPc.getD 0#12 1).setWidth 32)
+  , (BitVec.ofNat 12 addrDbg2, (inp.trap.extractLsb' 2 1 ++ inp.dbgPc.getD 0#12 2).setWidth 32)
+  , (BitVec.ofNat 12 addrDbg3, (inp.trap.extractLsb' 3 1 ++ inp.dbgPc.getD 0#12 3).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqMap + 20), (st.dmaFilter.dmareqMap.getD 0#32 5).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqMap + 16), (st.dmaFilter.dmareqMap.getD 0#32 4).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqMap + 12), (st.dmaFilter.dmareqMap.getD 0#32 3).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqMap + 8), (st.dmaFilter.dmareqMap.getD 0#32 2).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqMap + 4), (st.dmaFilter.dmareqMap.getD 0#32 1).setWidth 32)
+  , (BitVec.ofNat 12 addrDmareqMap, (st.dmaFilter.dmareqMap.getD 0#32 0).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqStat + 20), (inp.srEvstat.getD 0#32 5).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqStat + 16), (inp.srEvstat.getD 0#32 4).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqStat + 12), (inp.srEvstat.getD 0#32 3).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqStat + 8), (inp.srEvstat.getD 0#32 2).setWidth 32)
+  , (BitVec.ofNat 12 (addrDmareqStat + 4), (inp.srEvstat.getD 0#32 1).setWidth 32)
+  , (BitVec.ofNat 12 addrDmareqStat, (inp.srEvstat.getD 0#32 0).setWidth 32) ]
+
+private def mainReadTableAddrs : List (BitVec 12) :=
+  [ addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3
+  , addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr
+  , addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3
+  , addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv
+  , addrIrqmask0, addrIrqmask1, addrIrqmask2, addrIrqmask3
+  , addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3
+  , addrDmareqMap + 20, addrDmareqMap + 16, addrDmareqMap + 12
+  , addrDmareqMap + 8, addrDmareqMap + 4, addrDmareqMap
+  , addrDmareqStat + 20, addrDmareqStat + 16, addrDmareqStat + 12
+  , addrDmareqStat + 8, addrDmareqStat + 4, addrDmareqStat ].map (BitVec.ofNat 12)
+
+private theorem mainReadTable_keys (st : MainSfrState) (inp : MainSfrIn) :
+    (mainReadTable st inp).map Prod.fst = mainReadTableAddrs := rfl
+
+private theorem mainReadTableAddrs_nodup : mainReadTableAddrs.Nodup :=
+  nodup_of_nodupB (by decide)
+
+private theorem pureMainSfrStep_prdata_eq_foldRd (st : MainSfrState) (inp : MainSfrIn) :
+    (pureMainSfrStep st inp).2.apbx.prdata =
+      foldRd (isApbRd inp.apbs) inp.apbs.paddr (mainReadTable st inp) := by
+  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep,
+    mainReadTable, foldRd, rdReg]
+  simp only [BitVec.or_assoc, BitVec.zero_or, BitVec.or_zero]
+
+private theorem pureMainSfrStep_prdata_lookup (st : MainSfrState) (inp : MainSfrIn)
+    (addr : BitVec 12) (v : BitVec 32) (hapb : inp.apbs = apbReadAccessRec addr)
+    (hmem : (addr, v) ∈ mainReadTable st inp) :
+    (pureMainSfrStep st inp).2.apbx.prdata = v := by
+  rw [pureMainSfrStep_prdata_eq_foldRd, hapb]
+  exact foldRd_lookup addr (mainReadTable st inp)
+    (mainReadTable_keys st inp ▸ mainReadTableAddrs_nodup) hmem
+
+private theorem pureMainSfrStep_apbx_of_prdata (st : MainSfrState) (inp : MainSfrIn)
+    (v : BitVec 32) (h : (pureMainSfrStep st inp).2.apbx.prdata = v) :
+    (pureMainSfrStep st inp).2.apbx = { prdata := v, pready := 1#1, pslverr := 0#1 } := by
+  cases hOut : (pureMainSfrStep st inp).2.apbx with
+  | mk pr prdy perr =>
+    have h1 : pr = v := by simpa [hOut] using h
+    have h2 : prdy = 1#1 ∧ perr = 0#1 := by
+      have : (pureMainSfrStep st inp).2.apbx.pready = 1#1 ∧
+             (pureMainSfrStep st inp).2.apbx.pslverr = 0#1 := ⟨rfl, rfl⟩
+      simpa [hOut] using this
+    subst h1; rcases h2 with ⟨rfl, rfl⟩; rfl
+
 /-- `sfr_cfginfo` (`0x004`) always reads as the constant `{16'd4096, 8'd4, 8'd8} = 0x10000408`
 (`pready = 1`, `pslverr = 0`), regardless of bank state or other inputs. -/
 theorem qBioMainSfrBank_cfginfo_const (st : MainSfrState) (inp : MainSfrIn)
@@ -343,16 +526,8 @@ theorem qBioMainSfrBank_cfginfo_const (st : MainSfrState) (inp : MainSfrIn)
     out.apbx = { prdata := 0x10000408#32, pready := 1#1, pslverr := 0#1 } ∧
     (4096#16 ++ 4#8 ++ 8#8 : BitVec 32) = 0x10000408#32 := by
   rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-  refine ⟨?_, by decide⟩
-  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-  rw [hapb]
-  simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, cfginfoConstBv,
-    addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-    addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-    addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-    addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1, addrIrqmask2,
-    addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3, addrDmareqMap,
-    addrDmareqStat]
+  refine ⟨pureMainSfrStep_apbx_of_prdata st inp _ ?_, by decide⟩
+  exact pureMainSfrStep_prdata_lookup st inp _ _ hapb (List.mem_of_getElem? (i := 1) rfl)
 
 /-- APB setup-phase cycle (`penable = 0#1`, `resetn = 1#1`) does not modify any control register,
 clears all 12 action `_ar` pulses to `0`, and drives `prdata = 0#32`. -/
@@ -382,62 +557,75 @@ theorem qBioMainSfrBank_unmapped_read_zero (st : MainSfrState) (inp : MainSfrIn)
     let out := MainSfrOut.ofQ (qBioMainSfrBank.stepFn (MainSfrState.toQ st) (MainSfrIn.toQ inp)).2
     out.apbx = { prdata := 0#32, pready := 1#1, pslverr := 0#1 } := by
   rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-  have hne : ∀ a : BitVec 12, a ∈ mainSfrReadableAddrs → inp.apbs.paddr ≠ a :=
-    fun a ha heq => hunm (heq ▸ ha)
-  have hRd : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrReadableAddrs →
-      ∀ (v : BitVec w), rdReg (isApbRd inp.apbs) inp.apbs.paddr a v = 0#32 :=
-    fun a ha v => rdReg_ne _ (hne a ha) v
-  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-  simp only [
-    hRd (BitVec.ofNat 12 addrCtrl) (by decide),
-    hRd (BitVec.ofNat 12 addrCfginfo) (by decide),
-    hRd (BitVec.ofNat 12 addrConfig) (by decide),
-    hRd (BitVec.ofNat 12 addrFlevel) (by decide),
-    hRd (BitVec.ofNat 12 addrTxf0) (by decide),
-    hRd (BitVec.ofNat 12 addrTxf1) (by decide),
-    hRd (BitVec.ofNat 12 addrTxf2) (by decide),
-    hRd (BitVec.ofNat 12 addrTxf3) (by decide),
-    hRd (BitVec.ofNat 12 addrRxf0) (by decide),
-    hRd (BitVec.ofNat 12 addrRxf1) (by decide),
-    hRd (BitVec.ofNat 12 addrRxf2) (by decide),
-    hRd (BitVec.ofNat 12 addrRxf3) (by decide),
-    hRd (BitVec.ofNat 12 addrElevel) (by decide),
-    hRd (BitVec.ofNat 12 addrEtype) (by decide),
-    hRd (BitVec.ofNat 12 addrEventSet) (by decide),
-    hRd (BitVec.ofNat 12 addrEventClr) (by decide),
-    hRd (BitVec.ofNat 12 addrEventStatus) (by decide),
-    hRd (BitVec.ofNat 12 addrExtclock) (by decide),
-    hRd (BitVec.ofNat 12 addrFifoClr) (by decide),
-    hRd (BitVec.ofNat 12 addrQdiv0) (by decide),
-    hRd (BitVec.ofNat 12 addrQdiv1) (by decide),
-    hRd (BitVec.ofNat 12 addrQdiv2) (by decide),
-    hRd (BitVec.ofNat 12 addrQdiv3) (by decide),
-    hRd (BitVec.ofNat 12 addrSyncBypass) (by decide),
-    hRd (BitVec.ofNat 12 addrIoOeInv) (by decide),
-    hRd (BitVec.ofNat 12 addrIoOInv) (by decide),
-    hRd (BitVec.ofNat 12 addrIoIInv) (by decide),
-    hRd (BitVec.ofNat 12 addrIrqmask0) (by decide),
-    hRd (BitVec.ofNat 12 addrIrqmask1) (by decide),
-    hRd (BitVec.ofNat 12 addrIrqmask2) (by decide),
-    hRd (BitVec.ofNat 12 addrIrqmask3) (by decide),
-    hRd (BitVec.ofNat 12 addrIrqEdge) (by decide),
-    hRd (BitVec.ofNat 12 addrDbg0) (by decide),
-    hRd (BitVec.ofNat 12 addrDbg1) (by decide),
-    hRd (BitVec.ofNat 12 addrDbg2) (by decide),
-    hRd (BitVec.ofNat 12 addrDbg3) (by decide),
-    hRd (BitVec.ofNat 12 addrDmareqMap) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqMap + 4)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqMap + 8)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqMap + 12)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqMap + 16)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqMap + 20)) (by decide),
-    hRd (BitVec.ofNat 12 addrDmareqStat) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqStat + 4)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqStat + 8)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqStat + 12)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqStat + 16)) (by decide),
-    hRd (BitVec.ofNat 12 (addrDmareqStat + 20)) (by decide),
-    BitVec.or_zero]
+  refine pureMainSfrStep_apbx_of_prdata st inp 0#32 ?_
+  rw [pureMainSfrStep_prdata_eq_foldRd]
+  have hsub : ∀ a ∈ mainReadTableAddrs, a ∈ mainSfrReadableAddrs := allIn_of_allB (by decide)
+  exact foldRd_zero_of_not_mem _ _ _ (fun h => hunm (hsub _ (mainReadTable_keys st inp ▸ h)))
+
+private def mainCtrlWriteAddrs : List (BitVec 12) :=
+  [ BitVec.ofNat 12 addrCtrl, BitVec.ofNat 12 addrConfig
+  , BitVec.ofNat 12 addrTxf0, BitVec.ofNat 12 addrTxf1
+  , BitVec.ofNat 12 addrTxf2, BitVec.ofNat 12 addrTxf3
+  , BitVec.ofNat 12 addrElevel, BitVec.ofNat 12 addrEtype
+  , BitVec.ofNat 12 addrEventSet, BitVec.ofNat 12 addrEventClr
+  , BitVec.ofNat 12 addrExtclock, BitVec.ofNat 12 addrFifoClr
+  , BitVec.ofNat 12 addrQdiv0, BitVec.ofNat 12 addrQdiv1
+  , BitVec.ofNat 12 addrQdiv2, BitVec.ofNat 12 addrQdiv3
+  , BitVec.ofNat 12 addrSyncBypass, BitVec.ofNat 12 addrIoOeInv
+  , BitVec.ofNat 12 addrIoOInv, BitVec.ofNat 12 addrIoIInv
+  , BitVec.ofNat 12 addrIrqmask0, BitVec.ofNat 12 addrIrqmask1
+  , BitVec.ofNat 12 addrIrqmask2, BitVec.ofNat 12 addrIrqmask3
+  , BitVec.ofNat 12 addrIrqEdge, BitVec.ofNat 12 addrMemGutter, BitVec.ofNat 12 addrPeriGutter
+  , BitVec.ofNat 12 addrDmareqMap, BitVec.ofNat 12 (addrDmareqMap + 4)
+  , BitVec.ofNat 12 (addrDmareqMap + 8), BitVec.ofNat 12 (addrDmareqMap + 12)
+  , BitVec.ofNat 12 (addrDmareqMap + 16), BitVec.ofNat 12 (addrDmareqMap + 20)
+  , BitVec.ofNat 12 addrFilterBase0, BitVec.ofNat 12 addrFilterBase1
+  , BitVec.ofNat 12 addrFilterBase2, BitVec.ofNat 12 addrFilterBase3
+  , BitVec.ofNat 12 addrFilterBounds0, BitVec.ofNat 12 addrFilterBounds1
+  , BitVec.ofNat 12 addrFilterBounds2, BitVec.ofNat 12 addrFilterBounds3 ]
+
+private theorem pureMainSfrStep_ctrl_noop (st : MainSfrState) (inp : MainSfrIn)
+    (hrst : inp.resetn = 1#1) (hno : ∀ a ∈ mainCtrlWriteAddrs, inp.apbs.paddr ≠ a)
+    (hrxf : isApbRd inp.apbs = false ∨
+      ∀ a ∈ [BitVec.ofNat 12 addrRxf0, BitVec.ofNat 12 addrRxf1,
+             BitVec.ofNat 12 addrRxf2, BitVec.ofNat 12 addrRxf3], inp.apbs.paddr ≠ a) :
+    sameMainControlRegs (pureMainSfrStep st inp).1 st ∧
+    allMainArZero (pureMainSfrStep st inp).1 := by
+  rcases allNe_of_forall mainCtrlWriteAddrs hno with
+    ⟨hCtrl, hCfg, hT0, hT1, hT2, hT3, hEl, hEt, hEs, hEc, hEx, hFc,
+     hQ0, hQ1, hQ2, hQ3, hSb, hOe, hOo, hOi, hI0, hI1, hI2, hI3, hIe,
+     hMg, hPg, hD0, hD1, hD2, hD3, hD4, hD5, hB0, hB1, hB2, hB3, hN0, hN1, hN2, hN3, _⟩
+  have hCtrlEq :
+      (updAc2r 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr (BitVec.ofNat 12 addrCtrl)
+        inp.apbs.pwdata inp.ctlActionSyncAck st.coreFifo.ctrl).regularBits =
+        st.coreFifo.ctrl.regularBits ∧
+      (updAc2r 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr (BitVec.ofNat 12 addrCtrl)
+        inp.apbs.pwdata inp.ctlActionSyncAck st.coreFifo.ctrl).ar = 0#1 := by
+    simp [updAc2r, updReg, beq_false_of_ne hCtrl]
+  have hRxfAr : ∀ i, i ∈ [BitVec.ofNat 12 addrRxf0, BitVec.ofNat 12 addrRxf1,
+      BitVec.ofNat 12 addrRxf2, BitVec.ofNat 12 addrRxf3] → ∀ (c : ApbAsrState 32),
+      (updAsr 1#1 (isApbRd inp.apbs) (isApbWr inp.apbs 0#1) inp.apbs.paddr i
+        inp.apbs.pwdata c).ar = 0#1 := by
+    intro a ha c; rcases hrxf with hrd | hne
+    · simp [updAsr, hrd]
+    · simp [updAsr, beq_false_of_ne (hne a ha)]
+  dsimp only [sameMainControlRegs, allMainArZero, pureMainSfrStep, pureMainCoreFifoStep,
+    pureMainQdivIoIrqStep, pureMainDmaFilterStep]
+  simp only [hrst, hCtrlEq.1, hCtrlEq.2, QVec.getD,
+    updReg_ne _ hCfg, updAcr_ne _ hT0, updAcr_ne _ hT1, updAcr_ne _ hT2, updAcr_ne _ hT3,
+    hRxfAr (BitVec.ofNat 12 addrRxf0) (List.mem_of_getElem? (i := 0) rfl),
+    hRxfAr (BitVec.ofNat 12 addrRxf1) (List.mem_of_getElem? (i := 1) rfl),
+    hRxfAr (BitVec.ofNat 12 addrRxf2) (List.mem_of_getElem? (i := 2) rfl),
+    hRxfAr (BitVec.ofNat 12 addrRxf3) (List.mem_of_getElem? (i := 3) rfl),
+    updReg_ne _ hEl, updReg_ne _ hEt, updAcr_ne _ hEs, updAcr_ne _ hEc, updReg_ne _ hEx,
+    updAcr_ne _ hFc, updReg_ne _ hQ0, updReg_ne _ hQ1, updReg_ne _ hQ2, updReg_ne _ hQ3,
+    updReg_ne _ hSb, updReg_ne _ hOe, updReg_ne _ hOo, updReg_ne _ hOi,
+    updReg_ne _ hI0, updReg_ne _ hI1, updReg_ne _ hI2, updReg_ne _ hI3, updReg_ne _ hIe,
+    updReg_ne _ hMg, updReg_ne _ hPg, updReg_ne _ hD0, updReg_ne _ hD1, updReg_ne _ hD2,
+    updReg_ne _ hD3, updReg_ne _ hD4, updReg_ne _ hD5,
+    updReg_ne _ hB0, updReg_ne _ hB1, updReg_ne _ hB2, updReg_ne _ hB3,
+    updReg_ne _ hN0, updReg_ne _ hN1, updReg_ne _ hN2, updReg_ne _ hN3,
+    qvec4_eta, qvec6_eta, and_self]
 
 /-- Any main-bus write to an unmapped address (`paddr ∉ mainSfrAllAddrs`, `resetn = 1#1`) leaves
 every single `sfrdatarr` register unchanged (even dead status flops!) and clears all 12 `_ar`
@@ -455,93 +643,23 @@ theorem qBioMainSfrBank_unmapped_write_noop (st : MainSfrState) (inp : MainSfrIn
     st'.qdivIoIrq.dbg = st.qdivIoIrq.dbg ∧
     st'.dmaFilter.dmareqStat = st.dmaFilter.dmareqStat := by
   rw [qBioMainSfrBank_stepFn_eq, mainSfrState_ofQ_toQ]
-  have hne : ∀ a : BitVec 12, a ∈ mainSfrAllAddrs → inp.apbs.paddr ≠ a :=
-    fun a ha heq => hunm (heq ▸ ha)
-  have hU : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrAllAddrs →
-      ∀ (cur : BitVec w),
-        updReg 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr a inp.apbs.pwdata cur = cur :=
-    fun a ha cur => updReg_ne _ (hne a ha) _ cur
-  have hAcr : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrAllAddrs →
-      ∀ (cur : ApbAcrState w),
-        updAcr 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr a inp.apbs.pwdata cur =
-        { sfrdatarr := cur.sfrdatarr, ar := 0#1 } :=
-    fun a ha cur => updAcr_ne _ (hne a ha) _ cur
-  have hAsr : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrAllAddrs →
-      ∀ (cur : ApbAsrState w),
-        updAsr 1#1 (isApbRd inp.apbs) (isApbWr inp.apbs 0#1) inp.apbs.paddr a inp.apbs.pwdata cur =
-        { sfrdatarr := cur.sfrdatarr, ar := 0#1 } :=
-    fun a ha cur => updAsr_ne _ _ (hne a ha) _ cur
-  have hCtrl :
-      (updAc2r 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr (BitVec.ofNat 12 addrCtrl)
-        inp.apbs.pwdata inp.ctlActionSyncAck st.coreFifo.ctrl).regularBits =
-        st.coreFifo.ctrl.regularBits ∧
-      (updAc2r 1#1 (isApbWr inp.apbs 0#1) inp.apbs.paddr (BitVec.ofNat 12 addrCtrl)
-        inp.apbs.pwdata inp.ctlActionSyncAck st.coreFifo.ctrl).ar = 0#1 := by
-    simp [updAc2r, updReg, beq_false_of_ne (hne (BitVec.ofNat 12 addrCtrl) (by decide))]
-  dsimp only [sameMainControlRegs, allMainArZero, pureMainSfrStep, pureMainCoreFifoStep,
-    pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-  simp only [hrst, hCtrl.1, hCtrl.2,
-    hU (BitVec.ofNat 12 addrCfginfo) (by decide),
-    hU (BitVec.ofNat 12 addrConfig) (by decide),
-    hU (BitVec.ofNat 12 addrFlevel) (by decide),
-    hAcr (BitVec.ofNat 12 addrTxf0) (by decide),
-    hAcr (BitVec.ofNat 12 addrTxf1) (by decide),
-    hAcr (BitVec.ofNat 12 addrTxf2) (by decide),
-    hAcr (BitVec.ofNat 12 addrTxf3) (by decide),
-    hAsr (BitVec.ofNat 12 addrRxf0) (by decide),
-    hAsr (BitVec.ofNat 12 addrRxf1) (by decide),
-    hAsr (BitVec.ofNat 12 addrRxf2) (by decide),
-    hAsr (BitVec.ofNat 12 addrRxf3) (by decide),
-    hU (BitVec.ofNat 12 addrElevel) (by decide),
-    hU (BitVec.ofNat 12 addrEtype) (by decide),
-    hAcr (BitVec.ofNat 12 addrEventSet) (by decide),
-    hAcr (BitVec.ofNat 12 addrEventClr) (by decide),
-    hU (BitVec.ofNat 12 addrEventStatus) (by decide),
-    hU (BitVec.ofNat 12 addrExtclock) (by decide),
-    hAcr (BitVec.ofNat 12 addrFifoClr) (by decide),
-    hU (BitVec.ofNat 12 addrQdiv0) (by decide),
-    hU (BitVec.ofNat 12 addrQdiv1) (by decide),
-    hU (BitVec.ofNat 12 addrQdiv2) (by decide),
-    hU (BitVec.ofNat 12 addrQdiv3) (by decide),
-    hU (BitVec.ofNat 12 addrSyncBypass) (by decide),
-    hU (BitVec.ofNat 12 addrIoOeInv) (by decide),
-    hU (BitVec.ofNat 12 addrIoOInv) (by decide),
-    hU (BitVec.ofNat 12 addrIoIInv) (by decide),
-    hU (BitVec.ofNat 12 addrIrqmask0) (by decide),
-    hU (BitVec.ofNat 12 addrIrqmask1) (by decide),
-    hU (BitVec.ofNat 12 addrIrqmask2) (by decide),
-    hU (BitVec.ofNat 12 addrIrqmask3) (by decide),
-    hU (BitVec.ofNat 12 addrIrqEdge) (by decide),
-    hU (BitVec.ofNat 12 addrDbgPadout) (by decide),
-    hU (BitVec.ofNat 12 addrDbgPadoe) (by decide),
-    hU (BitVec.ofNat 12 addrDbg0) (by decide),
-    hU (BitVec.ofNat 12 addrDbg1) (by decide),
-    hU (BitVec.ofNat 12 addrDbg2) (by decide),
-    hU (BitVec.ofNat 12 addrDbg3) (by decide),
-    hU (BitVec.ofNat 12 addrMemGutter) (by decide),
-    hU (BitVec.ofNat 12 addrPeriGutter) (by decide),
-    hU (BitVec.ofNat 12 addrDmareqMap) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqMap + 4)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqMap + 8)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqMap + 12)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqMap + 16)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqMap + 20)) (by decide),
-    hU (BitVec.ofNat 12 addrDmareqStat) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqStat + 4)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqStat + 8)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqStat + 12)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqStat + 16)) (by decide),
-    hU (BitVec.ofNat 12 (addrDmareqStat + 20)) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBase0) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBase1) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBase2) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBase3) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBounds0) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBounds1) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBounds2) (by decide),
-    hU (BitVec.ofNat 12 addrFilterBounds3) (by decide),
-    QVec.getD, qvec4_eta, qvec6_eta]
-  simp
+  have hsubC : ∀ a ∈ mainCtrlWriteAddrs, a ∈ mainSfrAllAddrs := allIn_of_allB (by decide)
+  have hsubS : ∀ a ∈ mainStatusAddrs, a ∈ mainSfrAllAddrs := allIn_of_allB (by decide)
+  have hsubRxf : ∀ a ∈ [BitVec.ofNat 12 addrRxf0, BitVec.ofNat 12 addrRxf1,
+      BitVec.ofNat 12 addrRxf2, BitVec.ofNat 12 addrRxf3], a ∈ mainStatusAddrs :=
+    allIn_of_allB (by decide)
+  have hCtrl := pureMainSfrStep_ctrl_noop st inp hrst
+    (fun a ha (heq : inp.apbs.paddr = a) => hunm (heq ▸ hsubC a ha))
+    (Or.inr fun a ha (heq : inp.apbs.paddr = a) => hunm (heq ▸ hsubS a (hsubRxf a ha)))
+  rcases allNe_of_forall mainStatusAddrs
+      (fun a ha (heq : inp.apbs.paddr = a) => hunm (heq ▸ hsubS a ha)) with
+    ⟨hCi, hFl, _, _, _, _, hEs, hDp, hDo, hD0, hD1, hD2, hD3, hS0, hS1, hS2, hS3, hS4, hS5, _⟩
+  refine ⟨hCtrl.1, hCtrl.2, ?_⟩
+  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
+  simp only [hrst, updReg_ne _ hCi, updReg_ne _ hFl, updReg_ne _ hEs,
+    updReg_ne _ hDp, updReg_ne _ hDo, updReg_ne _ hD0, updReg_ne _ hD1, updReg_ne _ hD2,
+    updReg_ne _ hD3, updReg_ne _ hS0, updReg_ne _ hS1, updReg_ne _ hS2, updReg_ne _ hS3,
+    updReg_ne _ hS4, updReg_ne _ hS5, qvec4_eta, qvec6_eta, and_self]
 
 /-! ## 5. Control-Register Read-Back & Write-Only Control Register Effects -/
 
@@ -554,24 +672,59 @@ private theorem pureMainSfrStep_rw_readback (addr : BitVec 12) (dw : Nat)
     (hrdApb : rIn.apbs = apbReadAccessRec addr) :
     let st1 := (pureMainSfrStep st wIn).1
     (pureMainSfrStep st1 rIn).2.apbx.prdata = (wdata.extractLsb' 0 dw).setWidth 32 := by
+  intro st1
+  refine pureMainSfrStep_prdata_lookup st1 rIn addr _ hrdApb ?_
   simp only [mainRwReadbackList, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+  have h1 : wIn.apbs.paddr = addr := by rw [hwrApb]; rfl
+  have h2 : wIn.apbs.pwdata = wdata := by rw [hwrApb]; rfl
+  have h3 : isApbWr wIn.apbs 0#1 = true := by rw [hwrApb]; rfl
+  have hhit : ∀ (k : Nat),
+      (mainReadTable st1 rIn)[k]? = some (addr, (wdata.extractLsb' 0 dw).setWidth 32) →
+      (addr, (wdata.extractLsb' 0 dw).setWidth 32) ∈ mainReadTable st1 rIn :=
+    fun _ h => List.mem_of_getElem? h
   rcases hmem with
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
     ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-  · dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [hwrRst, hwrApb, hrdApb]
-    simp [apbWriteAccessRec, apbReadAccessRec, apbAccessRec, isApbRd, isApbWr,
-      updReg, updAcr, rdReg, QVec.getD,
-      addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-      addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-      addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-      addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1, addrIrqmask2,
-      addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3, addrDmareqMap,
-      addrDmareqStat]
+    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  apply hhit 2;  rotate_left
+  apply hhit 4;  rotate_left
+  apply hhit 5;  rotate_left
+  apply hhit 6;  rotate_left
+  apply hhit 7;  rotate_left
+  apply hhit 12; rotate_left
+  apply hhit 13; rotate_left
+  apply hhit 14; rotate_left
+  apply hhit 15; rotate_left
+  apply hhit 17; rotate_left
+  apply hhit 18; rotate_left
+  apply hhit 19; rotate_left
+  apply hhit 20; rotate_left
+  apply hhit 21; rotate_left
+  apply hhit 22; rotate_left
+  apply hhit 23; rotate_left
+  apply hhit 24; rotate_left
+  apply hhit 25; rotate_left
+  apply hhit 26; rotate_left
+  apply hhit 27; rotate_left
+  apply hhit 28; rotate_left
+  apply hhit 29; rotate_left
+  apply hhit 30; rotate_left
+  apply hhit 31; rotate_left
+  apply hhit 41; rotate_left
+  apply hhit 40; rotate_left
+  apply hhit 39; rotate_left
+  apply hhit 38; rotate_left
+  apply hhit 37; rotate_left
+  apply hhit 36; rotate_left
+  all_goals (
+    dsimp only [mainReadTable, List.getElem?_cons_succ, List.getElem?_cons_zero]
+    dsimp only [st1, pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep,
+      pureMainDmaFilterStep, QVec.getD]
+    rw [hwrRst, h1, h2, h3]
+    first | rw [updReg_hit] | rw [updAcr_hit])
 
 /-- Universal read-back theorem over all 30 readable RW control word addresses of
 `qBioMainSfrBank` (`mainRwReadbackList`): an APB write of `wdata` followed by an APB read
@@ -589,15 +742,8 @@ theorem qBioMainSfrBank_rw_write_then_read (addr : BitVec 12) (dw : Nat)
                    pready := 1#1, pslverr := 0#1 } := by
   dsimp only
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-  have hpr := pureMainSfrStep_rw_readback addr dw hmem st wIn rIn wdata hwrRst hwrApb hrdApb
-  cases hOut : (pureMainSfrStep (pureMainSfrStep st wIn).1 rIn).2.apbx with
-  | mk pr prdy perr =>
-    have h1 : pr = (wdata.extractLsb' 0 dw).setWidth 32 := by simpa [hOut] using hpr
-    have h2 : prdy = 1#1 ∧ perr = 0#1 := by
-      have : (pureMainSfrStep (pureMainSfrStep st wIn).1 rIn).2.apbx.pready = 1#1 ∧
-             (pureMainSfrStep (pureMainSfrStep st wIn).1 rIn).2.apbx.pslverr = 0#1 := ⟨rfl, rfl⟩
-      simpa [hOut] using this
-    subst h1; rcases h2 with ⟨rfl, rfl⟩; rfl
+  exact pureMainSfrStep_apbx_of_prdata _ _ _
+    (pureMainSfrStep_rw_readback addr dw hmem st wIn rIn wdata hwrRst hwrApb hrdApb)
 
 /-- `sfr_ctrl` (`0x000`, `apb_ac2r`) write-then-read returns ONLY bits `[3:0]` (`en`): bits `[11:4]`
 read back as `0` (`assign prdata32 = prdata[3:0] | 32'h0`). -/
@@ -612,20 +758,12 @@ theorem qBioMainSfrBank_ctrl_write_then_read (st : MainSfrState) (wIn rIn : Main
                    pready := 1#1, pslverr := 0#1 } := by
   dsimp only
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-  rw [hwrRst, hwrApb, hrdApb]
+  refine pureMainSfrStep_apbx_of_prdata _ _ _ (pureMainSfrStep_prdata_lookup _ _ _ _ hrdApb ?_)
   have hext : (wdata.extractLsb' 0 12).extractLsb' 0 4 = wdata.extractLsb' 0 4 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp [hi]
-  simp [apbWriteAccessRec, apbReadAccessRec, apbAccessRec, isApbRd, isApbWr,
-    updReg, updAc2r, rdReg, hext,
-    addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-    addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-    addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-    addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1, addrIrqmask2,
-    addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3, addrDmareqMap,
-    addrDmareqStat]
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  apply List.mem_cons.mpr; left
+  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, updAc2r]
+  rw [hwrRst, hwrApb]; simp [apbWriteAccessRec, apbAccessRec, isApbWr, updReg, hext]
 
 /-- The 10 `prdata`-omitted `apb_cr` registers (`sfr_mem_gutter` `0x0A0`, `sfr_peri_gutter`
 `0x0A4`, `sfr_filter_base_0..3` `0x0E0/E8/F0/F8`, `sfr_filter_bounds_0..3` `0x0E4/EC/F4/FC`) are
@@ -733,74 +871,12 @@ theorem qBioMainSfrBank_status_write_preserves_control_and_reads
         (qBioMainSfrBank.stepFn (MainSfrState.toQ st) (MainSfrIn.toQ rIn)).2).apbx.prdata) := by
   dsimp only
   rw [qBioMainSfrBank_stepFn_eq, mainSfrState_ofQ_toQ]
-  have hnotCtrl : ∀ a : BitVec 12, a ∈ mainSfrAllAddrs → a ∉ mainStatusAddrs → addr ≠ a :=
-    fun a _ hns heq => hns (heq ▸ hstat)
-  have hU : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrAllAddrs → a ∉ mainStatusAddrs →
-      ∀ (cur : BitVec w), updReg 1#1 true addr a wdata cur = cur :=
-    fun a ha hns cur => updReg_ne true (hnotCtrl a ha hns) wdata cur
-  have hAcr : ∀ {w : Nat} (a : BitVec 12), a ∈ mainSfrAllAddrs → a ∉ mainStatusAddrs →
-      ∀ (cur : ApbAcrState w),
-        updAcr 1#1 true addr a wdata cur = { sfrdatarr := cur.sfrdatarr, ar := 0#1 } :=
-    fun a ha hns cur => updAcr_ne true (hnotCtrl a ha hns) wdata cur
-  have hCtrl :
-      (updAc2r 1#1 true addr (BitVec.ofNat 12 addrCtrl) wdata wIn.ctlActionSyncAck
-        st.coreFifo.ctrl).regularBits = st.coreFifo.ctrl.regularBits ∧
-      (updAc2r 1#1 true addr (BitVec.ofNat 12 addrCtrl) wdata wIn.ctlActionSyncAck
-        st.coreFifo.ctrl).ar = 0#1 := by
-    have hne : addr ≠ BitVec.ofNat 12 addrCtrl :=
-      hnotCtrl _ (by decide) (by decide)
-    simp [updAc2r, updReg, beq_false_of_ne hne]
+  have hdisj : ∀ a ∈ mainCtrlWriteAddrs, a ∉ mainStatusAddrs := allNotIn_of_allB (by decide)
   have hSame : sameMainControlRegs (pureMainSfrStep st wIn).1 st ∧
-               allMainArZero (pureMainSfrStep st wIn).1 := by
-    dsimp only [sameMainControlRegs, allMainArZero, pureMainSfrStep, pureMainCoreFifoStep,
-      pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [hwrRst, hwrApb]
-    simp only [isApbRd_wrAcc, isApbWr_wrAcc,
-      show (apbWriteAccessRec addr wdata).paddr = addr from rfl,
-      show (apbWriteAccessRec addr wdata).pwdata = wdata from rfl, Bool.false_and,
-      hCtrl.1, hCtrl.2,
-      hU (BitVec.ofNat 12 addrConfig) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrTxf0) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrTxf1) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrTxf2) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrTxf3) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrElevel) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrEtype) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrEventSet) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrEventClr) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrExtclock) (by decide) (by decide),
-      hAcr (BitVec.ofNat 12 addrFifoClr) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrQdiv0) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrQdiv1) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrQdiv2) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrQdiv3) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrSyncBypass) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIoOeInv) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIoOInv) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIoIInv) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIrqmask0) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIrqmask1) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIrqmask2) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIrqmask3) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrIrqEdge) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrMemGutter) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrPeriGutter) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrDmareqMap) (by decide) (by decide),
-      hU (BitVec.ofNat 12 (addrDmareqMap + 4)) (by decide) (by decide),
-      hU (BitVec.ofNat 12 (addrDmareqMap + 8)) (by decide) (by decide),
-      hU (BitVec.ofNat 12 (addrDmareqMap + 12)) (by decide) (by decide),
-      hU (BitVec.ofNat 12 (addrDmareqMap + 16)) (by decide) (by decide),
-      hU (BitVec.ofNat 12 (addrDmareqMap + 20)) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBase0) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBase1) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBase2) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBase3) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBounds0) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBounds1) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBounds2) (by decide) (by decide),
-      hU (BitVec.ofNat 12 addrFilterBounds3) (by decide) (by decide),
-      updAsr, QVec.getD, qvec4_eta, qvec6_eta]
-    simp
+               allMainArZero (pureMainSfrStep st wIn).1 :=
+    pureMainSfrStep_ctrl_noop st wIn hwrRst
+      (fun a ha heq => hdisj a ha (by rw [← heq, hwrApb]; exact hstat))
+      (Or.inl (by rw [hwrApb]; rfl))
   refine ⟨hSame.1, hSame.2, fun rIn => ?_⟩
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
   exact pureMainSfrStep_prdata_of_sameControl hSame.1 rIn
@@ -827,60 +903,36 @@ theorem qBioMainSfrBank_status_reads (st : MainSfrState) (inp : MainSfrIn) :
       inp.apbs = apbReadAccessRec (BitVec.ofNat 12 (addrDmareqStat + 4 * i.1)) →
       out.apbx.prdata = inp.srEvstat.getD 0#32 i.1) := by
   dsimp only
+  have hEq : ∀ (k : Nat) (a : BitVec 12) (v : BitVec 32), inp.apbs = apbReadAccessRec a →
+      (mainReadTable st inp)[k]? = some (a, v.setWidth 32) →
+      (pureMainSfrStep st inp).2.apbx.prdata = v := fun _ a v h hm =>
+    (pureMainSfrStep_prdata_lookup st inp a _ h (List.mem_of_getElem? hm)).trans
+      (BitVec.setWidth_eq _)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    dsimp only [pureMainSfrStep, pureMainCoreFifoStep,
-      pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [h]; simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-      addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-      addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-      addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-      addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-      addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-      addrDmareqMap, addrDmareqStat]
+    exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 3) rfl)
   · intro i h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
-    · dsimp only [pureMainSfrStep, pureMainCoreFifoStep,
-        pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-      rw [h]; simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-        addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-        addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-        addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-        addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-        addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-        addrDmareqMap, addrDmareqStat]
+    rcases fin4_cases i with rfl | rfl | rfl | rfl
+    · exact hEq 8 _ _ h rfl
+    · exact hEq 9 _ _ h rfl
+    · exact hEq 10 _ _ h rfl
+    · exact hEq 11 _ _ h rfl
   · intro h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    dsimp only [pureMainSfrStep, pureMainCoreFifoStep,
-      pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [h]; simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-      addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-      addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-      addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-      addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-      addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-      addrDmareqMap, addrDmareqStat]
+    exact hEq 16 _ _ h rfl
   · intro i h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
-    · dsimp only [pureMainSfrStep, pureMainCoreFifoStep,
-        pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-      rw [h]; simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-        addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-        addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-        addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-        addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-        addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-        addrDmareqMap, addrDmareqStat]
+    rcases fin4_cases i with rfl | rfl | rfl | rfl
+    · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 32) rfl)
+    · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 33) rfl)
+    · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 34) rfl)
+    · exact pureMainSfrStep_prdata_lookup st inp _ _ h (List.mem_of_getElem? (i := 35) rfl)
   · intro i h; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ]
-    rcases fin6_cases i with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    · dsimp only [pureMainSfrStep, pureMainCoreFifoStep,
-        pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-      rw [h]; simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-        addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-        addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-        addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-        addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-        addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-        addrDmareqMap, addrDmareqStat]
+    rcases fin6_cases i with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact hEq 47 _ _ h rfl
+    · exact hEq 46 _ _ h rfl
+    · exact hEq 45 _ _ h rfl
+    · exact hEq 44 _ _ h rfl
+    · exact hEq 43 _ _ h rfl
+    · exact hEq 42 _ _ h rfl
 
 /-! ## 7. Action (`ar`), FIFO (`txf`/`rxf`), & `sfr_ctrl` (`apb_ac2r`) Side-Effect Theorems -/
 
@@ -980,18 +1032,14 @@ theorem qBioMainSfrBank_rxf_read_pulse (i : Fin 4) (st : MainSfrState)
     o0.apbx.prdata = rIn.fdout.getD 0#32 i.1 ∧
     o1.pull = (1#4 <<< i.1) ∧ o2.pull = 0#4 := by
   dsimp only
+  refine ⟨(qBioMainSfrBank_status_reads st rIn).2.1 i hrdApb, ?_⟩
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq,
-      mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
+      mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
   rcases fin4_cases i with rfl | rfl | rfl | rfl <;>
-  · dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
+  · dsimp only [pureMainSfrStep, pureMainCoreFifoStep]
     rw [hrdRst, hrdApb, hidlRst, hidlApb]
-    simp [apbReadAccessRec, apbAccessRec, apbIdleRec, isApbRd, isApbWr, updAsr, updReg, rdReg,
-      QVec.getD, addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2,
-      addrTxf3, addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet,
-      addrEventClr, addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2,
-      addrQdiv3, addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-      addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-      addrDmareqMap, addrDmareqStat]
+    simp [apbReadAccessRec, apbAccessRec, apbIdleRec, isApbRd, isApbWr, updAsr, updReg,
+      QVec.getD, addrRxf0, addrRxf1, addrRxf2, addrRxf3]
 
 /-- Action+control side effects for `sfr_event_set` (`0x038`), `sfr_event_clr` (`0x03C`), and
 `sfr_fifo_clr` (`0x048`): writing `wdata` updates the masked register value and asserts an exact
@@ -1046,32 +1094,16 @@ theorem qBioMainSfrBank_write_no_alias (a1 a2 : BitVec 12) (dw1 : Nat)
     (MainSfrOut.ofQ
       (qBioMainSfrBank.stepFn (MainSfrState.toQ st) (MainSfrIn.toQ rIn)).2).apbx.prdata := by
   dsimp only
+  have _ := h1
   rw [qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq, qBioMainSfrBank_stepFn_eq,
       mainSfrOut_toQ_ofQ, mainSfrOut_toQ_ofQ]
-  simp only [mainRwReadbackList, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h1
-  rcases h1 with
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-    ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-  · dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [hwrRst, hwrApb, hrdApb]
-    have hne' : a2 ≠ _ := hne.symm
-    simp only [addrConfig, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-      addrElevel, addrEtype, addrEventSet, addrEventClr, addrExtclock, addrFifoClr,
-      addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3, addrSyncBypass, addrIoOeInv,
-      addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1, addrIrqmask2, addrIrqmask3,
-      addrIrqEdge, addrDmareqMap] at hne'
-    simp [apbWriteAccessRec, apbReadAccessRec, apbAccessRec, isApbRd, isApbWr,
-      updReg, updAcr, updAc2r, rdReg, QVec.getD,
-      addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-      addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrElevel, addrEtype, addrEventSet, addrEventClr,
-      addrEventStatus, addrExtclock, addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3,
-      addrSyncBypass, addrIoOeInv, addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1,
-      addrIrqmask2, addrIrqmask3, addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3,
-      addrDmareqMap, addrDmareqStat, hne']
+  dsimp only [pureMainSfrStep, pureMainCoreFifoStep, pureMainQdivIoIrqStep, pureMainDmaFilterStep]
+  rw [hwrRst, hwrApb, hrdApb]
+  simp only [isApbWr_wrAcc, isApbRd_rdAcc,
+    show (apbWriteAccessRec a1 wdata).paddr = a1 from rfl,
+    show (apbWriteAccessRec a1 wdata).pwdata = wdata from rfl,
+    show (apbReadAccessRec a2).paddr = a2 from rfl,
+    QVec.getD, rdReg_updReg_ne _ hne, rdReg_updAcr_ne _ hne, rdReg_updAc2r_ne _ hne]
 
 private theorem alias_pageOff_txf (p : Fin 4) :
     BitVec.ofNat 12 addrTxf0 + (0#8 ++ (BitVec.ofNat 2 p.1 ++ 0#2)) =
@@ -1081,6 +1113,15 @@ private theorem alias_pageOff_txf (p : Fin 4) :
 private theorem alias_pageOff_rxf (p : Fin 4) :
     BitVec.ofNat 12 addrRxf0 + (0#8 ++ (BitVec.ofNat 2 p.1 ++ 0#2)) =
     BitVec.ofNat 12 (addrAliasRxf p.1) := by
+  rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
+
+private theorem alias_addrs_mem (p : Fin 4) :
+    BitVec.ofNat 12 addrFlevel ∈ aliasSfrAllAddrs p.1 ∧
+    BitVec.ofNat 12 (addrAliasTxf p.1) ∈ aliasSfrAllAddrs p.1 ∧
+    BitVec.ofNat 12 (addrAliasRxf p.1) ∈ aliasSfrAllAddrs p.1 ∧
+    BitVec.ofNat 12 addrEventSet ∈ aliasSfrAllAddrs p.1 ∧
+    BitVec.ofNat 12 addrEventClr ∈ aliasSfrAllAddrs p.1 ∧
+    BitVec.ofNat 12 addrEventStatus ∈ aliasSfrAllAddrs p.1 := by
   rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
 
 /-- Per-core alias page unmapped read returns `0#32`: any address outside `aliasSfrAllAddrs p`
@@ -1094,31 +1135,11 @@ theorem qBioAliasSfrBank_unmapped_read_zero (p : Fin 4) (st : AliasSfrState) (in
   rw [qBioAliasSfrBank_stepFn_eq, aliasSfrOut_toQ_ofQ]
   dsimp only [pureAliasSfrStep]
   rw [alias_pageOff_txf p, alias_pageOff_rxf p]
-  have hne : ∀ a : BitVec 12, a ∈ aliasSfrAllAddrs p.1 → inp.apbsFifo.paddr ≠ a :=
-    fun a ha heq => hunm (heq ▸ ha)
   have hRd : ∀ {w : Nat} (a : BitVec 12), a ∈ aliasSfrAllAddrs p.1 →
       ∀ (v : BitVec w), rdReg (isApbRd inp.apbsFifo) inp.apbsFifo.paddr a v = 0#32 :=
-    fun a ha v => rdReg_ne _ (hne a ha) v
-  have hFl  : BitVec.ofNat 12 addrFlevel ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hTxf : BitVec.ofNat 12 (addrAliasTxf p.1) ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hRxf : BitVec.ofNat 12 (addrAliasRxf p.1) ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEs  : BitVec.ofNat 12 addrEventSet ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEc  : BitVec.ofNat 12 addrEventClr ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEv  : BitVec.ofNat 12 addrEventStatus ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  simp only [
-    hRd (BitVec.ofNat 12 addrFlevel) hFl,
-    hRd (BitVec.ofNat 12 (addrAliasTxf p.1)) hTxf,
-    hRd (BitVec.ofNat 12 (addrAliasRxf p.1)) hRxf,
-    hRd (BitVec.ofNat 12 addrEventSet) hEs,
-    hRd (BitVec.ofNat 12 addrEventClr) hEc,
-    hRd (BitVec.ofNat 12 addrEventStatus) hEv,
-    BitVec.or_zero]
+    fun a ha v => rdReg_ne _ (fun (heq : inp.apbsFifo.paddr = a) => hunm (heq ▸ ha)) v
+  rcases alias_addrs_mem p with ⟨hFl, hTxf, hRxf, hEs, hEc, hEv⟩
+  simp only [hRd _ hFl, hRd _ hTxf, hRd _ hRxf, hRd _ hEs, hRd _ hEc, hRd _ hEv, BitVec.or_zero]
 
 /-- Per-core alias page unmapped write is a complete no-op (`resetn = 1#1`): leaves all 6 storage
 registers unchanged and clears all 4 `_ar` pulses to `0#1`. -/
@@ -1135,43 +1156,11 @@ theorem qBioAliasSfrBank_unmapped_write_noop (p : Fin 4) (st : AliasSfrState) (i
   rw [qBioAliasSfrBank_stepFn_eq, AliasSfrState.ofQ_toQ]
   dsimp only [pureAliasSfrStep]
   rw [hrst, alias_pageOff_txf p, alias_pageOff_rxf p]
-  have hne : ∀ a : BitVec 12, a ∈ aliasSfrAllAddrs p.1 → inp.apbsFifo.paddr ≠ a :=
-    fun a ha heq => hunm (heq ▸ ha)
-  have hU : ∀ {w : Nat} (a : BitVec 12), a ∈ aliasSfrAllAddrs p.1 →
-      ∀ (c : BitVec w),
-        updReg 1#1 (isApbWr inp.apbsFifo 0#1) inp.apbsFifo.paddr a inp.apbsFifo.pwdata c = c :=
-    fun a ha c => updReg_ne _ (hne a ha) _ c
-  have hAcr : ∀ {w : Nat} (a : BitVec 12), a ∈ aliasSfrAllAddrs p.1 →
-      ∀ (c : ApbAcrState w),
-        updAcr 1#1 (isApbWr inp.apbsFifo 0#1) inp.apbsFifo.paddr a inp.apbsFifo.pwdata c =
-        { sfrdatarr := c.sfrdatarr, ar := 0#1 } :=
-    fun a ha c => updAcr_ne _ (hne a ha) _ c
-  have hAsr : ∀ {w : Nat} (a : BitVec 12), a ∈ aliasSfrAllAddrs p.1 →
-      ∀ (c : ApbAsrState w),
-        updAsr 1#1 (isApbRd inp.apbsFifo) (isApbWr inp.apbsFifo 0#1)
-          inp.apbsFifo.paddr a inp.apbsFifo.pwdata c =
-        { sfrdatarr := c.sfrdatarr, ar := 0#1 } :=
-    fun a ha c => updAsr_ne _ _ (hne a ha) _ c
-  have hFl  : BitVec.ofNat 12 addrFlevel ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hTxf : BitVec.ofNat 12 (addrAliasTxf p.1) ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hRxf : BitVec.ofNat 12 (addrAliasRxf p.1) ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEs  : BitVec.ofNat 12 addrEventSet ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEc  : BitVec.ofNat 12 addrEventClr ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  have hEv  : BitVec.ofNat 12 addrEventStatus ∈ aliasSfrAllAddrs p.1 := by
-    rcases fin4_cases p with rfl | rfl | rfl | rfl <;> decide
-  simp only [
-    hU (BitVec.ofNat 12 addrFlevel) hFl,
-    hAcr (BitVec.ofNat 12 (addrAliasTxf p.1)) hTxf,
-    hAsr (BitVec.ofNat 12 (addrAliasRxf p.1)) hRxf,
-    hAcr (BitVec.ofNat 12 addrEventSet) hEs,
-    hAcr (BitVec.ofNat 12 addrEventClr) hEc,
-    hU (BitVec.ofNat 12 addrEventStatus) hEv]
-  simp
+  have hne : ∀ a, a ∈ aliasSfrAllAddrs p.1 → inp.apbsFifo.paddr ≠ a :=
+    fun a ha (heq : inp.apbsFifo.paddr = a) => hunm (heq ▸ ha)
+  rcases alias_addrs_mem p with ⟨hFl, hTxf, hRxf, hEs, hEc, hEv⟩
+  simp only [updReg_ne _ (hne _ hFl), updAcr_ne _ (hne _ hTxf), updAsr_ne _ _ (hne _ hRxf),
+    updAcr_ne _ (hne _ hEs), updAcr_ne _ (hne _ hEc), updReg_ne _ (hne _ hEv), and_self]
 
 /-- Per-core alias page functional effects: `txf_alias` write-then-read + 1-cycle `pushAlias`
 pulse, and `rxf_alias` read + 1-cycle `pullAlias` pulse. -/
@@ -1246,17 +1235,40 @@ theorem qBioSfrBank_alias_exact_match (p : Fin 4) (st : BioSfrBankState) (inp : 
           pclkEventStatus := inp.pclkEventStatus, gpioOut := inp.gpioOut,
           gpioDir := inp.gpioDir, trap := inp.trap, dbgPc := inp.dbgPc,
           srEvstat := inp.srEvstat }).2.apbx := by
-    dsimp only [pureAliasSfrStep, pureMainSfrStep, pureMainCoreFifoStep,
-      pureMainQdivIoIrqStep, pureMainDmaFilterStep]
-    rw [hMain, hPage, alias_pageOff_txf p, alias_pageOff_rxf p]
-    rcases hAddr with rfl | rfl | rfl <;> rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
-      simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg,
-        addrCtrl, addrCfginfo, addrConfig, addrFlevel, addrTxf0, addrTxf1, addrTxf2, addrTxf3,
-        addrRxf0, addrRxf1, addrRxf2, addrRxf3, addrAliasTxf, addrAliasRxf,
-        addrElevel, addrEtype, addrEventSet, addrEventClr, addrEventStatus, addrExtclock,
-        addrFifoClr, addrQdiv0, addrQdiv1, addrQdiv2, addrQdiv3, addrSyncBypass, addrIoOeInv,
-        addrIoOInv, addrIoIInv, addrIrqmask0, addrIrqmask1, addrIrqmask2, addrIrqmask3,
-        addrIrqEdge, addrDbg0, addrDbg1, addrDbg2, addrDbg3, addrDmareqMap, addrDmareqStat]
+    have hMainOut : (pureMainSfrStep st.main
+        { resetn := inp.resetn, apbs := inp.apbs, ctlActionSyncAck := inp.ctlActionSyncAck,
+          pclkRegfifoLevel := inp.pclkRegfifoLevel, fdout := inp.fdout,
+          pclkEventStatus := inp.pclkEventStatus, gpioOut := inp.gpioOut,
+          gpioDir := inp.gpioDir, trap := inp.trap, dbgPc := inp.dbgPc,
+          srEvstat := inp.srEvstat }).2.apbx =
+        { prdata := (pureAliasSfrStep (BitVec.ofNat 2 p.1)
+            (st.pages.getD (AliasSfrState.ofQ (QType.default AliasSfrState.qtype)) p.1)
+            { resetn := inp.resetn, apbsFifo := inp.apbsFifo.getD apbIdleRec p.1,
+              pclkRegfifoLevel := inp.pclkRegfifoLevel, fdout := inp.fdout.getD 0#32 p.1,
+              pclkEventStatus := inp.pclkEventStatus }).2.apbxFifo.prdata,
+          pready := 1#1, pslverr := 0#1 } := by
+      refine pureMainSfrStep_apbx_of_prdata _ _ _ ?_
+      have hSr := qBioMainSfrBank_status_reads st.main
+        { resetn := inp.resetn, apbs := inp.apbs, ctlActionSyncAck := inp.ctlActionSyncAck,
+          pclkRegfifoLevel := inp.pclkRegfifoLevel, fdout := inp.fdout,
+          pclkEventStatus := inp.pclkEventStatus, gpioOut := inp.gpioOut,
+          gpioDir := inp.gpioDir, trap := inp.trap, dbgPc := inp.dbgPc, srEvstat := inp.srEvstat }
+      dsimp only at hSr; rw [qBioMainSfrBank_stepFn_eq, mainSfrOut_toQ_ofQ] at hSr
+      dsimp only [pureAliasSfrStep]; rw [hPage, alias_pageOff_txf p, alias_pageOff_rxf p]
+      rcases hAddr with rfl | rfl | rfl
+      · rw [hSr.1 hMain]
+        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+          simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
+            addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
+      · rw [hSr.2.1 p hMain]
+        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+          simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
+            addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
+      · rw [hSr.2.2.1 hMain]
+        rcases fin4_cases p with rfl | rfl | rfl | rfl <;>
+          simp [apbReadAccessRec, apbAccessRec, isApbRd, rdReg, addrFlevel, addrAliasTxf,
+            addrAliasRxf, addrTxf0, addrRxf0, addrEventSet, addrEventClr, addrEventStatus]
+    rw [hMainOut]; rfl
   rcases fin4_cases p with rfl | rfl | rfl | rfl <;> simpa [QVec.getD] using hPr
 
 /-- 5-port isolation in `qBioSfrBank`: activity on `apbsFifo[0..3]` never affects the main bank's

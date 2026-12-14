@@ -19,11 +19,43 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
 /-!
 # Segment Certificate Hub for `Bitblast.Src.Tseitin` (`Proofs.Tseitin`)
 
-Upward-only hub establishing `specs_sigs` and `SegCert [] Src.Tseitin.fns Spec.Tseitin.specs`
-from the `8` per-function leaf WP proofs under `Proofs/Tseitin/*.lean`.
+Upward-only hub establishing `Spec.Tseitin.{specs_nodup,specs_noExit,specs_xfree}`, `specs_sigs`,
+and `SegCert [] Src.Tseitin.fns Spec.Tseitin.specs` from the `8` per-function leaf WP proofs
+under `Proofs/Tseitin/*.lean`.
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+
+open LeanQbe.T
+
+public theorem bvCoiMarkSpec_xfree : bvCoiMarkSpec.XFree := fun _ _ _ _ _ h => h
+
+public theorem bvDimacsWriteSpec_xfree : bvDimacsWriteSpec.XFree := fun _ _ _ _ _ h => h
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+public theorem has_bv_coi_mark {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "bv_coi_mark" bvCoiMarkSpec :=
+  own_has h 0 rfl
+
+public theorem has_bv_dimacs_write {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "bv_dimacs_write" bvDimacsWriteSpec :=
+  own_has h 7 rfl
+
+end LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
@@ -38,12 +70,12 @@ public theorem specs_sigs :
 /-- Canonical segment certificate for `Bitblast.Src.Tseitin` (`8` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) Src.Tseitin.fns Spec.Tseitin.specs := fun Γ _ hSat => by
-  have hDecLen := Spec.Tseitin.has_bv_dec_len hSat
-  have hLitBytes := Spec.Tseitin.has_bv_lit_bytes hSat
-  have hWriteDec := Spec.Tseitin.has_bv_write_dec hSat
-  have hWriteLit := Spec.Tseitin.has_bv_write_lit hSat
-  have hWriteHdr := Spec.Tseitin.has_bv_write_dimacs_hdr hSat
-  have hWriteEnd := Spec.Tseitin.has_bv_write_clause_end hSat
+  have hDecLen := own_has hSat 1 rfl
+  have hLitBytes := own_has hSat 2 rfl
+  have hWriteDec := own_has hSat 3 rfl
+  have hWriteLit := own_has hSat 4 rfl
+  have hWriteHdr := own_has hSat 5 rfl
+  have hWriteEnd := own_has hSat 6 rfl
   simp only [Src.Tseitin.fns, Src.Tseitin.tseitin_fns, Spec.Tseitin.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_coi_mark_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bv_dec_len_wp Γ⟩,

@@ -117,9 +117,7 @@ set_option genSizeOf false in set_option genSizeOfSpec false in set_option genIn
    bare-M-mode RV32IM instruction matching `env.codeMem.readWord32 decodePc`.
 2. `decAccessOk`: decoded memory ops are aligned M2 accesses, and non-memory ops have aligned
    `nextPc` (no misaligned-instruction trap).
-3. `decUnusedRegNoUnbypConflict`: unused `rs1`/`rs2` fields (`rs1Use = 0` or `rs2Use = 0`) do not
-   collide with unbypassable writes in `ex`/`mem` (matching `ExStageSpec.nonSpecMatch`).
-4. `noSubwordStoreLoadAlias`: same-word store-to-load pairs have overlapping byte masks
+3. `noSubwordStoreLoadAlias`: same-word store-to-load pairs have overlapping byte masks
    (trivially implied when all stores are full-word `SW`). -/
 structure PipeStepSideConds (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvState)
     (g : PipeGhost) : Prop where
@@ -147,25 +145,6 @@ structure PipeStepSideConds (s : CoreBridge.CoreWithRams) (env : Bao1xBusEnvStat
       InM2Addr srcOut.2.2.1) ∧
     (c.memEn = 0#1 → brOut.branchDo = 1#1 →
       (BitVec.cast (by decide : 31 + 1 = 32) (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2)
-  decUnusedRegNoUnbypConflict :
-    (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
-    qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
-    let inst := qget((icDecode (cpuICache s.1)) .fetchData)
-    let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
-    let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
-    let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem
-    (d.rs1Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 15 5 →
-        ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 → mem.inst.rd = inst.extractLsb' 15 5 →
-        mem.ctrl.bypMem = 1#1)) ∧
-    (d.rs2Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 20 5 →
-        ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 → mem.inst.rd = inst.extractLsb' 20 5 →
-        mem.ctrl.bypMem = 1#1))
   noSubwordStoreLoadAlias :
     ∀ w, g.wbG = some w → w.ctrl.memEn = 1#1 → w.ctrl.memWr = 1#1 →
       (∀ m, g.memG = some m → m.ctrl.memEn = 1#1 → m.ctrl.memWr = 0#1 →
@@ -1524,7 +1503,8 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     hNoTagErr,
     fun hWr1 => ⟨(hDecP.2.2.2.1 hMem1).2.2.2.2.2 hWr1,
       (hAux.storeDataDef w' (Or.inr hWG')).1,
-      by rw [hWbNext.2.2.2.2.2, hMs.stageMatch.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+      by have hRs2 := (rv32Decode_bareMMode_rsUse w'.inst hMs.execMatch.1).2.2.2.2.2 hMem1 hWr1
+         rw [hWbNext.2.2.2.2.2, hMs.stageMatch.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hRs2]
          exact (hAux.storeDataDef w' (Or.inr hWG')).1.symm,
       by rw [v.hDc.1]
          exact hDcP.2.1 (by rw [v.hDc.2.2.2.1]; exact hLdr0)

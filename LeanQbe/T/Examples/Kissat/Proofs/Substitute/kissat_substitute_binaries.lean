@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
-public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteBinsLoops

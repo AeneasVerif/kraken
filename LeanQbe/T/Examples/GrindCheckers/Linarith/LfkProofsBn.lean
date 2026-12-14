@@ -9,7 +9,7 @@ import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
 import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -311,6 +311,18 @@ public theorem unsplit_bn_work (workPtr : BitVec 64)
 
 /-! ## 2. `lfk_bn_add_acc_wp` -/
 
+local fc_recipe! bn_call (h spec) := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+  apply $h
+  dsimp only [$spec, vals, Tup.map, Arg.val]
+"
+
+local fc_recipe! bn_hload (hld) := "
+  c0_hsteps_nogrp
+  refine FC.Head.head_wp_load rfl $hld ?_
+"
+
 /-- `lfk_bn_add_acc` satisfies `lfkBnAddAccSpec`. -/
 public theorem lfk_bn_add_acc_wp (Γ : Env)
     (hAdd : Γ.Has "bn_add" bnAddSpec)
@@ -320,7 +332,7 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
     ⟨accWs, prodWs, sumWs, R, hm, haccl, hsuml, hlenLe, hplenLe, hplenFit, hcapFit, hQ⟩
   change BitVec 64 at accPtr accLen accCap prodPtr prodLen sumPtr
   unfold Func.wp lfk_bn_add_acc_body
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_tup (fun (mv : Tup Val [i64]) m' => m' = mem ∧
     mv.1.toNat = max accLen.toNat prodLen.toNat)
   · rintro ⟨mv, ⟨⟩⟩ m1 ⟨hm1, hmv⟩; subst m1
@@ -336,10 +348,7 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
     have hm1_le : max accLen.toNat prodLen.toNat + 1 ≤ accCap.toNat := by
       have h1 : (mv + 1).toNat ≤ accCap.toNat := hfit
       rwa [hmv1, hmv] at h1
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hAdd
-    dsimp only [bnAddSpec, vals, Tup.map, Arg.val]
+    frecipe bn_call hAdd bnAddSpec
     refine ⟨accWs, prodWs, sumWs, R, haccl.symm ▸ hlenLe, hplenLe, hsuml.symm ▸ hm1_le,
       Nat.lt_trans (Nat.succ_lt_succ hmax58) (by decide : 2 ^ 58 + 1 < 2 ^ 64), hm,
       fun sumWs' m2 hsl' htn hval hm2 => ?_⟩
@@ -350,10 +359,7 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
       Nat.lt_of_le_of_lt htn_cap (Nat.lt_trans hcapFit (by decide : 2 ^ 58 < 2 ^ 64))
     have htn_eq : (BitVec.ofNat 64 tn).toNat = tn := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hCopy
-    dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
+    frecipe bn_call hCopy bnCopySpec
     refine ⟨accWs, sumWs', _, by rw [htn_eq, haccl]; exact htn_cap,
       by rw [htn_eq, hsl', hsuml]; exact htn_cap, by fperm hm2, fun m3 hm3_raw => ?_⟩
     c0_hsteps
@@ -718,7 +724,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     ha_coeff, ha_prod, ha_sum⟩ :=
     lfk_bn_hyp_meta_ptrs workPtr metaWord wdesc rfl rfl rfl rfl hnvLe hcapLe
   unfold Func.wp lfk_accum_hyp_bn_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (t, ()) ml => ∃ posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' : List (BitVec 64),
       t.toNat ≤ nt.toNat ∧
@@ -756,10 +762,8 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     have h2t1_lt : 2 * t.toNat + 1 < ts.length := by omega
     let vW := ts[2 * t.toNat]'h2t_lt
     let cW := ts[2 * t.toNat + 1]'h2t1_lt
-    c0_hstraight
-    refine FC.Head.head_wp_load rfl hld0 ?_
-    c0_hstraight
-    refine FC.Head.head_wp_load rfl hld1 ?_
+    frecipe bn_hload hld0
+    frecipe bn_hload hld1
     fbranch hv_bad hv_lt_raw
     · c0_hsteps
       exact hQ 0#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
@@ -767,7 +771,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     have hv_lt : vW.toNat < nVars := by
       change vW.toNat < metaWord.toNat % 2 ^ 32
       rw [← hnvBv]; exact hv_lt_raw
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (_ : Tup Val []) m' =>
       ∃ posWs1 negWs1 plenWs1 nlenWs1 coeffWs1 prodWs1 sumWs1 : List (BitVec 64),
         posWs1.length = nvCap ∧ negWs1.length = nvCap ∧
@@ -809,7 +813,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
       · fbranch hcw_nz hcw_z
         · let cneg := cW >>> (63 : BitVec 64)
           have hcneg : cneg = 0#64 ∨ cneg = 1#64 := bv_shr63_eq cW
-          c0_hstraight
+          c0_hsteps_nogrp
           fjoin_tup (fun (cm : Tup Val [i64]) m' => m' = ml ∧
             cm.1 = (if cneg ≠ 0#64 then 0#64 - cW else cW))
           · rintro ⟨cmag, ⟨⟩⟩ m_cm ⟨hm_cm, hcmag⟩; subst m_cm
@@ -843,7 +847,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                   exact absurd hcoeffl' (Nat.ne_of_gt (by
                     rw [List.length_cons, List.length_cons]
                     exact Nat.succ_lt_succ (Nat.zero_lt_succ _)))
-            c0_hstraight
+            c0_hsteps_nogrp
             have hml_cf := hml
             rw [← hptr_cf, ← hptr_pr] at hml_cf
             clear hml
@@ -852,10 +856,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
               (by fperm hml_cf) fun m_cf hm_cf => ?_
             dsimp only [Arg.val] at hm_cf
             have hwlimbs_of : (wdesc >>> OfNat.ofNat 1).toNat = wlimbs := hwlimbsBv
-            c0_hstraight
-            apply wp_call_of_spec
-            apply hMul
-            dsimp only [bnMulSpec, vals, Tup.map, Arg.val]
+            frecipe bn_call hMul bnMulSpec
             refine ⟨wWs, coeffWs1, prodWs', _,
               hwlimbsBv ▸ hwl,
               by rw [show (1 : BitVec 64).toNat = 1 from rfl, hcf1_len]
@@ -901,7 +902,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
               dsimp only [plenBv]
               rw [hwlimbs_of, show (1 : BitVec 64).toNat = 1 from rfl, hcf1_val]
             rw [hplen_eq]
-            c0_hstraight
+            c0_hsteps_nogrp
             fjoin_tup (fun (_ : Tup Val []) m' => Jskip () m')
             · rintro _ m' h; c0_hsteps; exact h
             · intro ⟨Jp, ⟨⟩⟩ hJp
@@ -931,7 +932,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                     if true then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
                     else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
                   rw [hsgn_all]; simp only [eq_true (hpsign_eq.mp hps0), ↓reduceIte]
-                c0_hstraight
+                c0_hsteps_nogrp
                 exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
                   hposl' hplenl' hpr1l hsuml' (hacc vW.toNat hv_lt).1
                   hplen_le hprod_val
@@ -973,7 +974,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
                     else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
                   rw [hsgn_all]
                   simp only [eq_false hwne, Bool.false_eq_true, ↓reduceIte]
-                c0_hstraight
+                c0_hsteps_nogrp
                 exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
                   hnegl' hnlenl' hpr1l hsuml' (hacc vW.toNat hv_lt).2.1
                   hplen_le hprod_val
@@ -1069,7 +1070,7 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
   have hfit8 : 8 * nvCap ≤ 2 ^ 64 := Nat.le_trans (Nat.mul_le_mul_left 8 hnvCap_le) (by decide)
   have hnv64 : nVars.toNat < 2 ^ 64 := Nat.lt_trans hnv_lt58 (by decide)
   unfold Func.wp lfk_check_eq_bn_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (v, ()) ml => ml = mem ∧ v.toNat ≤ nVars.toNat ∧
       (∀ u < v.toNat, accValBn posWs negWs plenWs nlenWs u accCap.toNat = 0))
@@ -1123,18 +1124,15 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
       have hm1 := hm
       rw [hpsl, hnsl] at hm1
       fperm hm1
-    c0_hstraight
+    c0_hsteps_nogrp
     have hm_ld : (array64 workPtr posWs ⋆ array64 negPtr negWs ⋆
         array64 plenPtr plenWs ⋆ array64 nlenPtr nlenWs ⋆ R) ml := hm
     rw [← ha_nlen, ← ha_plen] at hm_ld
     refine wp_load_array64 (i := v.toNat) (Common.addr_mul8_var _ v) hv_pl (by fperm hm_ld) ?_
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_array64 (i := v.toNat) (Common.addr_mul8_var _ v) hv_nl (by fperm hm_ld) ?_
-    c0_hstraight
     rw [← hptr_p, ← hptr_n] at hm_cmp
-    apply wp_call_of_spec
-    apply hCmp
-    dsimp only [bnCmpSpec, vals, Tup.map, Arg.val]
+    frecipe bn_call hCmp bnCmpSpec
     refine ⟨_, _, _,
       by rw [lfk_getElem_getD0]
          exact Nat.le_trans (hlenOk v.toNat hv_lt).1

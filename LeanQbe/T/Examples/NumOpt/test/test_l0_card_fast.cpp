@@ -1331,6 +1331,213 @@ static bool test_track_c1_regressions(void) {
   return true;
 }
 
+static f64 el0ps_solve_subset(u64 n, u64 p, const f64 *X, const f64 *y,
+                              const f64 *lo, const f64 *hi, const f64 *lp,
+                              const f64 *ln, const f64 *rho, const f64 *lam0,
+                              const std::vector<u32> &supp, std::vector<f64> &bf) {
+  bf.assign(p, 0.0);
+  size_t m = supp.size();
+  if (m == 0) {
+    f64 y2 = 0.0;
+    for (u64 i = 0; i < n; ++i) y2 += y[i] * y[i];
+    return 0.5 * y2;
+  }
+  std::vector<f64> G(m * m, 0.0), b(m, 0.0), x(m, 0.0);
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a];
+    f64 s = 0.0;
+    for (u64 i = 0; i < n; ++i) s += X[ca * n + i] * y[i];
+    b[a] = s;
+    for (size_t c = 0; c < m; ++c) {
+      u32 cc = supp[c];
+      f64 g = 0.0;
+      for (u64 i = 0; i < n; ++i) g += X[ca * n + i] * X[cc * n + i];
+      G[a * m + c] = g;
+    }
+    G[a * m + a] += rho[ca];
+  }
+  for (int it = 0; it < 3000; ++it) {
+    f64 md = 0.0;
+    for (size_t a = 0; a < m; ++a) {
+      u32 ca = supp[a];
+      f64 g = b[a];
+      for (size_t c = 0; c < m; ++c) if (c != a) g -= G[a * m + c] * x[c];
+      f64 d = G[a * m + a], nx = 0.0;
+      if (g > lp[ca] && hi[ca] > 0.0) {
+        nx = (d > 0.0) ? std::min(hi[ca], (g - lp[ca]) / d) : hi[ca];
+      } else if (g < -ln[ca] && lo[ca] < 0.0) {
+        nx = (d > 0.0) ? std::max(lo[ca], (g + ln[ca]) / d) : lo[ca];
+      }
+      md = std::max(md, std::abs(nx - x[a]));
+      x[a] = nx;
+    }
+    if (md < 1e-15) break;
+  }
+  for (size_t a = 0; a < m; ++a) bf[supp[a]] = x[a];
+  std::vector<f64> r(y, y + n);
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a];
+    for (u64 i = 0; i < n; ++i) r[i] -= X[ca * n + i] * x[a];
+  }
+  f64 obj = 0.0;
+  for (u64 i = 0; i < n; ++i) obj += 0.5 * r[i] * r[i];
+  for (size_t a = 0; a < m; ++a) {
+    u32 ca = supp[a]; f64 v = x[a];
+    if (v != 0.0) {
+      obj += 0.5 * rho[ca] * v * v + lam0[ca];
+      obj += (v > 0.0) ? lp[ca] * v : ln[ca] * (-v);
+    }
+  }
+  return obj;
+}
+
+struct El0psBfCand { f64 obj; std::vector<u32> supp; };
+
+static std::vector<El0psBfCand> el0ps_bf_oracle(
+    u64 n, u64 p, u64 K, bool exact_k, bool allow_eps, const u32 *comp_id, f64 dmin,
+    const f64 *X, const f64 *y, const f64 *lo, const f64 *hi,
+    const f64 *lp, const f64 *ln, const f64 *rho, const f64 *lam0) {
+  std::vector<El0psBfCand> raw;
+  for (u64 mask = 0; mask < (1ULL << p); ++mask) {
+    u64 pop = (u64)__builtin_popcountll(mask);
+    if (pop > K || (exact_k && pop != K)) continue;
+    std::vector<u32> s; bool cd_ok = true;
+    for (u64 j = 0; j < p; ++j) {
+      if (mask & (1ULL << j)) {
+        if (comp_id) {
+          for (u32 prev : s) if (comp_id[prev] == comp_id[j]) { cd_ok = false; break; }
+        }
+        s.push_back((u32)j);
+      }
+    }
+    if (!cd_ok) continue;
+    std::vector<f64> bf;
+    f64 obj = el0ps_solve_subset(n, p, X, y, lo, hi, lp, ln, rho, lam0, s, bf);
+    if (dmin > 0.0) {
+      bool ok = true;
+      for (u32 cj : s) if (std::abs(bf[cj]) < dmin) { ok = false; break; }
+      if (!ok) continue;
+    }
+    std::vector<u32> nz;
+    for (u64 j = 0; j < p; ++j) if (std::abs(bf[j]) > 1e-13) nz.push_back((u32)j);
+    if (exact_k && nz.size() != K) {
+      if (dmin > 0.0) continue;
+      nz = s; bool all_nz = true;
+      for (u32 cj : s) {
+        if (bf[cj] == 0.0) {
+          if (hi[cj] > 0.0 || lo[cj] < 0.0) obj += lam0[cj]; else all_nz = false;
+        }
+      }
+      if (!all_nz) continue;
+    }
+    raw.push_back({obj, nz});
+    if (!exact_k && allow_eps && dmin == 0.0 && nz.size() < s.size()) {
+      f64 eobj = obj; bool all_nz = true;
+      for (u32 cj : s) {
+        if (std::abs(bf[cj]) <= 1e-13) {
+          if (hi[cj] > 0.0 || lo[cj] < 0.0) eobj += lam0[cj]; else all_nz = false;
+        }
+      }
+      if (all_nz) raw.push_back({eobj, s});
+    }
+  }
+  std::sort(raw.begin(), raw.end(), [](const El0psBfCand &a, const El0psBfCand &b) {
+    return (a.obj != b.obj) ? (a.obj < b.obj) : (a.supp < b.supp);
+  });
+  std::vector<El0psBfCand> dedup;
+  std::set<std::vector<u32>> seen;
+  for (auto &c : raw) if (seen.insert(c.supp).second) dedup.push_back(c);
+  return dedup;
+}
+
+static bool run_el0ps_bf_case(const char *name, u64 n, u64 p, u64 K, u64 M,
+                              bool exact_k, bool signed_box, bool unb, bool use_comp,
+                              f64 rho_val, f64 lam0_val, f64 lam1_val, f64 dmin, u64 seed) {
+  std::mt19937_64 rng(seed);
+  std::normal_distribution<f64> nd(0.0, 1.0);
+  std::vector<f64> X(n * p), y(n, 0.0);
+  std::vector<f64> lo(p, signed_box ? (unb ? iv_ninf() : -4.0) : 0.0);
+  std::vector<f64> hi(p, unb ? iv_pinf() : 4.0);
+  std::vector<f64> lp(p, lam1_val), ln(p, lam1_val), rho(p, rho_val), lam0(p, lam0_val);
+  std::vector<u32> comp_id(p);
+  for (u64 j = 0; j < p; ++j) {
+    comp_id[j] = (u32)(j / 3ULL);
+    if (use_comp && (j % 3ULL) != 0ULL) {
+      u64 b = j - (j % 3ULL);
+      f64 noise = ((j % 3ULL) == 1ULL) ? 0.04 : 0.25;
+      for (u64 i = 0; i < n; ++i) X[j * n + i] = X[b * n + i] + noise * nd(rng);
+    } else {
+      for (u64 i = 0; i < n; ++i) X[j * n + i] = nd(rng);
+    }
+  }
+  for (u64 i = 0; i < n; ++i) {
+    y[i] = 2.4 * X[i] + (signed_box ? -1.7 : 1.7) * X[std::min<u64>(3, p - 1) * n + i];
+    if (p > 6) y[i] += 0.9 * X[6 * n + i];
+    y[i] += 0.15 * nd(rng);
+  }
+  auto bf0 = el0ps_bf_oracle(n, p, K, exact_k, false, use_comp ? comp_id.data() : nullptr,
+                             dmin, X.data(), y.data(), lo.data(), hi.data(),
+                             lp.data(), ln.data(), rho.data(), lam0.data());
+  if (bf0.empty()) return false;
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  f64 tol = (dmin > 0.0) ? 1e-7 : 1e-8;
+  const u64 cfg_bits[5] = {
+    L0_CARD_FAST_FLAG_NO_EL0PS,
+    L0_CARD_FAST_FLAG_NO_EL0PS | L0_CARD_FAST_FLAG_EL0PS1,
+    L0_CARD_FAST_FLAG_NO_EL0PS | L0_CARD_FAST_FLAG_EL0PS2,
+    L0_CARD_FAST_FLAG_NO_EL0PS | L0_CARD_FAST_FLAG_EL0PS4,
+    0ULL /* default = EL0PS-1 + guarded EL0PS-2 + EL0PS-4 */
+  };
+  for (int ci = 0; ci < 5; ++ci) {
+    for (int em = 0; em <= 1; ++em) {
+      u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+               (exact_k ? L0_CARD_FAST_FLAG_EXACT_K : 0ULL) |
+               (use_comp ? L0_CARD_FAST_FLAG_COMP_DISTINCT : 0ULL) |
+               ((dmin > 0.0) ? L0_CARD_FAST_FLAG_MIN_EFFECT : 0ULL) |
+               (em ? L0_CARD_FAST_FLAG_EMIT_L0C1 : 0ULL) | cfg_bits[ci];
+      size_t csz = L0_CARD_FAST_CFG_HDR + p * 8 + (use_comp ? bwen_align8(p * 4ULL) : 0ULL);
+      std::vector<u8> cbuf(csz, 0);
+      wr_f64(cbuf, 0, tol); wr_u64(cbuf, 8, 50000ULL); wr_u64(cbuf, 16, fl);
+      wr_u64(cbuf, 24, K); wr_u64(cbuf, 32, M); wr_u64(cbuf, 40, 0ULL);
+      if (dmin > 0.0) wr_f64(cbuf, 48, dmin);
+      std::memcpy(cbuf.data() + L0_CARD_FAST_CFG_HDR, lam0.data(), p * 8);
+      if (use_comp) std::memcpy(cbuf.data() + L0_CARD_FAST_CFG_HDR + p * 8, comp_id.data(), p * 4);
+      u64 base_wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+      std::vector<u8> work(base_wb + (em ? (4ULL * 1024ULL * 1024ULL) : 64ULL), 0);
+      u64 rc = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                                             work.data(), em ? work.size() : base_wb);
+      f64 d_lo = 0.0, p_hi = 0.0;
+      std::memcpy(&d_lo, work.data() + 8, 8);
+      std::memcpy(&p_hi, work.data() + 16, 8);
+      if (rc != 1ULL || !(d_lo <= bf0[0].obj + 1e-7) ||
+          std::abs(p_hi - bf0[0].obj) > 2.0 * tol + 1e-7) {
+        std::printf("FAIL el0ps_bf %s [ci=%d em=%d]: rc=%llu d_lo=%.12g p_true=%.12g p_hi=%.12g\n",
+                    name, ci, em, (unsigned long long)rc, d_lo, bf0[0].obj, p_hi);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+static bool test_el0ps_bruteforce_matrix(void) {
+  bool ok = true;
+  ok &= run_el0ps_bf_case("bf_nnls_le_K3_M1",       24, 10, 3, 1,  false, false, true,  false, 1e-4, 0.0,  0.0,  0.0,  7001);
+  ok &= run_el0ps_bf_case("bf_nnls_eq_K3_M1",       24, 10, 3, 1,  true,  false, false, false, 1e-4, 0.05, 0.0,  0.0,  7002);
+  ok &= run_el0ps_bf_case("bf_signed_unb_K3_M1",    28, 10, 3, 1,  false, true,  true,  false, 1e-3, 0.0,  0.0,  0.0,  7003);
+  ok &= run_el0ps_bf_case("bf_signed_box_l1_K3_M5", 26,  9, 3, 5,  false, true,  false, false, 1e-3, 0.08, 0.04, 0.0,  7004);
+  ok &= run_el0ps_bf_case("bf_pure_bss_rho0_box",   24,  9, 3, 3,  false, false, false, false, 0.0,  0.02, 0.01, 0.0,  7005);
+  ok &= run_el0ps_bf_case("bf_topm10_nnls_K3",      28,  9, 3, 10, false, false, false, false, 1e-4, 0.03, 0.0,  0.0,  7006);
+  ok &= run_el0ps_bf_case("bf_comp_dist_M1_K3",     32, 12, 3, 1,  false, false, true,  true,  1e-4, 0.0,  0.0,  0.0,  7007);
+  ok &= run_el0ps_bf_case("bf_comp_dist_M6_K3",     32, 12, 3, 6,  false, false, false, true,  1e-4, 0.0,  0.0,  0.0,  7008);
+  ok &= run_el0ps_bf_case("bf_comp_dist_signed_eq", 30, 12, 3, 3,  true,  true,  false, true,  1e-3, 0.05, 0.02, 0.0,  7009);
+  ok &= run_el0ps_bf_case("bf_min_effect_M4_K2",    26, 10, 2, 4,  false, false, false, false, 1e-3, 0.0,  0.0,  0.05, 7010);
+  ok &= run_el0ps_bf_case("bf_comp_min_eff_M3_K2",  30, 12, 2, 3,  false, false, false, true,  1e-4, 0.0,  0.0,  0.08, 7011);
+  if (ok) std::printf("PASS el0ps_bruteforce_matrix (11 matrices x 5 configs x emit={0,1})\n");
+  return ok;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
@@ -1352,6 +1559,7 @@ int main(void) {
   all &= test_r104_regressions();
   all &= test_rf1_regressions();
   all &= test_track_c1_regressions();
+  all &= test_el0ps_bruteforce_matrix();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }

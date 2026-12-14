@@ -285,8 +285,14 @@ public theorem bwenL0VerifiedSolverX64_archimedean_global_opt {R : Type u} [Arch
       bytes64 cws = ins[1] ∧
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.length = 3 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧
-      ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
       betaWs.length = P.p ∧
       (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -296,8 +302,9 @@ public theorem bwenL0VerifiedSolverX64_archimedean_global_opt {R : Type u} [Arch
       ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
         L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
   obtain ⟨outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, hl0, _, htolEq, _, _, _, _, hows0, hows2, _, hbl, hfin,
-    hbox, hobj, hglob⟩ := l0_vsolv_global_opt_sound_arena workLen outLen hout hi hpBytes hdecP
+    houts, hcws, hows, hbb, hl0, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin, hbox, hobj, hglob⟩ :=
+    l0_vsolv_global_opt_sound_arena workLen outLen hout hi hpBytes hdecP
       houtFit (bwenL0VerifiedSolverReal.returns
         (P := bwenL0VerifiedSolverArenaProc workLen outLen hout)
         (List.mem_cons_of_mem _ List.mem_cons_self) hdom hret) hrc
@@ -306,7 +313,8 @@ public theorem bwenL0VerifiedSolverX64_archimedean_global_opt {R : Type u} [Arch
   have hboxL : L.BoxFeas β_best :=
     (P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv _).mpr hbox
   refine ⟨outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin,
+    houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin,
     (L.toBwenProblem.boxFeasR_ofRat_iff β_best).mpr hboxL,
     by rw [L.objR_ofRat]; exact ofRat_le hobj, fun β' hβ' => ?_⟩
   have hlift := L.lift_rat_l0_opt_to_archimedean (R := R)
@@ -345,8 +353,14 @@ public theorem bwenL0VerifiedSolverX64_total_archimedean_global_opt
         bytes64 cws = ins[1] ∧
         bytes64 ows = outBs.take bwenOutHdrBytes ∧
         bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+        cws.length = 3 + P.p ∧
         cws.getD 0 0#64 = tolBit ∧
-        ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+        f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+        (∀ j : Fin P.p,
+          f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+          f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+        ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+        f64IsFinite pHiBit = true ∧
         betaWs.length = P.p ∧
         (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
         let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -385,8 +399,13 @@ public theorem bwenL0VerifiedSolverX64_spec_global_opt_archimedean (workLen outL
             obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
             bytes64 ows = outBs.take bwenOutHdrBytes ∧
             bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-            betaWs.length = P.p ∧
+            cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+            f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+            (∀ j : Fin P.p,
+              f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+              f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+            ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
             (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -420,8 +439,13 @@ public theorem bwenL0VerifiedSolverX64_spec_rho_pos_archimedean (workLen outLen 
             obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
             bytes64 ows = outBs.take bwenOutHdrBytes ∧
             bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-            betaWs.length = P.p ∧
+            cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+            f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+            (∀ j : Fin P.p,
+              f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+              f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+            ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
             (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -454,8 +478,13 @@ public theorem bwenL0VerifiedSolverX64_spec_rho0_box_archimedean (workLen outLen
             obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
             bytes64 ows = outBs.take bwenOutHdrBytes ∧
             bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-            betaWs.length = P.p ∧
+            cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+            f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+            (∀ j : Fin P.p,
+              f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+              f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+            ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
             (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -488,8 +517,13 @@ public theorem bwenL0VerifiedSolverX64_spec_rsc_archimedean (workLen outLen : Na
             obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
             bytes64 ows = outBs.take bwenOutHdrBytes ∧
             bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-            betaWs.length = P.p ∧
+            cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+            f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+            (∀ j : Fin P.p,
+              f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+              f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+            ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
             (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -502,9 +536,9 @@ public theorem bwenL0VerifiedSolverX64_spec_rsc_archimedean (workLen outLen : Na
       h hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit (Or.inr (Or.inr hPre)))
     (bwenL0VerifiedSolverX64_spec_global_opt_archimedean.{u} workLen outLen hout)
 
-/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`)
-Global Exact `ℓ₀`-Optimality over ANY `[ArchimedeanField R]` (`<= std3`):**
-Zero box constraint on `β' : Fin P.p → R`! -/
+/-- **Universal Total `Wp` (`img.Spec byteSem`) — Regime (c): Finite Coercive Box
+`[-B, B]^p ⊆ [lo, hi]^p` Certifying Unconstrained (`[-∞, +∞]^p`) Global Exact `ℓ₀`-Optimality
+over ANY `[ArchimedeanField R]` (`<= std3`):** Zero box constraint on `β' : Fin P.p → R`! -/
 public theorem bwenL0VerifiedSolverX64_spec_coercive_unbounded_archimedean (workLen outLen : Nat)
     (hout : outLen ≤ workLen := by omega) :
     bwenL0VerifiedSolverImg.Spec byteSem (bwenL0VerifiedSolverDom workLen outLen)
@@ -525,8 +559,13 @@ public theorem bwenL0VerifiedSolverX64_spec_coercive_unbounded_archimedean (work
             obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
             bytes64 ows = outBs.take bwenOutHdrBytes ∧
             bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-            cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-            betaWs.length = P.p ∧
+            cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+            f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+            (∀ j : Fin P.p,
+              f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+              f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+            ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+            f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
             (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
             ∀ {R : Type u} [ArchimedeanField R],
               let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -578,8 +617,13 @@ public theorem bwenL0VerifiedSolverX64_wp_global_opt_archimedean (workLen outLen
           bytes64 cws = ins[1] ∧
           bytes64 ows = outBs.take bwenOutHdrBytes ∧
           bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-          betaWs.length = P.p ∧
+          cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          (∀ j : Fin P.p,
+            f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+            f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
           (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
           ∀ {R : Type u} [ArchimedeanField R],
             let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
@@ -596,11 +640,13 @@ public theorem bwenL0VerifiedSolverX64_wp_global_opt_archimedean (workLen outLen
   exact eventually_weaken _ _ _ _
     (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ => by
       obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-        hO, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+        hO, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+        howsLen, hows0, hows2, hpHiF, hbl, hfin, hArch⟩ :=
         hq hi pws P loVal hiVal hlo hhi hcurv hpBytes hdecP houtFit hPre
       dsimp only at hO; rw [hO] at houts
       exact ⟨hpc, hcal, hsp, hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-        houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩)
+        houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+        howsLen, hows0, hows2, hpHiF, hbl, hfin, hArch⟩)
     hev
 
 /-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Regime (a):
@@ -634,8 +680,14 @@ public theorem bwenL0VerifiedSolverX64_wp_rho0_box_archimedean (workLen outLen :
             (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
           bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
           bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          (∀ j : Fin P.p,
+            f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+            f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
           ∀ {R : Type u} [ArchimedeanField R],
             let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
             let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
@@ -678,8 +730,14 @@ public theorem bwenL0VerifiedSolverX64_wp_rsc_archimedean (workLen outLen : Nat)
             (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
           bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
           bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          (∀ j : Fin P.p,
+            f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+            f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
           ∀ {R : Type u} [ArchimedeanField R],
             let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
             let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
@@ -692,8 +750,9 @@ public theorem bwenL0VerifiedSolverX64_wp_rsc_archimedean (workLen outLen : Nat)
     s ra Rframe hconf
 
 /-- **Unfolded Machine-Level Omnisemantic Total `Wp` (`Eventually byteStep1`) — Regime (c):
-Coercive Unbounded-Box (`[-∞, +∞]^p`) Global Exact `ℓ₀`-Optimality over ANY `[ArchimedeanField R]`
-(`<= std3`, ZERO box constraint on `β'`, ZERO `Host`, ZERO `hRun`!):** -/
+Finite Coercive Box `[-B, B]^p ⊆ [lo, hi]^p` Certifying Unconstrained (`[-∞, +∞]^p`) Global Exact
+`ℓ₀`-Optimality over ANY `[ArchimedeanField R]` (`<= std3`, ZERO box constraint on `β'`, ZERO
+`Host`, ZERO `hRun`!):** -/
 public theorem bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean (workLen outLen : Nat)
     (hout : outLen ≤ workLen := by omega)
     {ins : Array (List UInt8)} (hi : 1 < ins.size)
@@ -725,8 +784,14 @@ public theorem bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean (workLe
             (bwenL0VerifiedSolverAbi workLen outLen).outs #[outBs] ∧
           bytes64 cws = ins[1] ∧ bytes64 ows = outBs.take bwenOutHdrBytes ∧
           bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-          cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-          betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          (∀ j : Fin P.p,
+            f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+            f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+          f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
           ∀ {R : Type u} [ArchimedeanField R],
             let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
             let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
@@ -741,11 +806,13 @@ public theorem bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean (workLe
   exact eventually_weaken _ _ _ _
     (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ => by
       obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-        hO, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+        hO, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+        howsLen, hows0, hows2, hpHiF, hbl, hfin, hArch⟩ :=
         hq hi pws P loVal hiVal B hlo hhi hcurv hpBytes hdecP houtFit hPre hCoerc
       dsimp only at hO; rw [hO] at houts
       exact ⟨hpc, hcal, hsp, hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-        houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩)
+        houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+        howsLen, hows0, hows2, hpHiF, hbl, hfin, hArch⟩)
     hev
 
 #assert_std3 bwenL0VerifiedSolverReal

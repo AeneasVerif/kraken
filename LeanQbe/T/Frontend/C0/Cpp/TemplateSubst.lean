@@ -78,9 +78,6 @@ def SubstEnv.shadowTemplateParam (env : SubstEnv) (tp : TemplateParam) : SubstEn
   | .nonTypeParam _ nm _ | .nonTypePackParam _ nm =>
     (env.shadowType nm).shadowVal nm
 
-def SubstEnv.shadowTemplateParams (env : SubstEnv) (tps : List TemplateParam) : SubstEnv :=
-  tps.foldl SubstEnv.shadowTemplateParam env
-
 /-- Lookup the length of any bound parameter pack (`exprPack`, `typePack`, or `valPack`). -/
 def SubstEnv.lookupPackLen? (env : SubstEnv) (nm : String) : Option Nat :=
   if let some es := env.exprPackMap.get? nm then some es.length

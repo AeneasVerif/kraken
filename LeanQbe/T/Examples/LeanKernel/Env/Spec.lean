@@ -161,15 +161,22 @@ structure LkQuotVal where
   deriving DecidableEq, Repr
 
 structure LkInductiveVal where
-  toConstantVal : LkConstantVal
-  numParams     : Nat
-  numIndices    : Nat
-  all           : List LkName
-  ctors         : List LkName
-  numNested     : Nat
-  isRec         : Bool
-  isUnsafe      : Bool
-  isReflexive   : Bool
+  toConstantVal   : LkConstantVal
+  numParams       : Nat
+  numIndices      : Nat
+  all             : List LkName
+  ctors           : List LkName
+  numNested       : Nat
+  isRec           : Bool
+  isUnsafe        : Bool
+  isImpredicative : Bool := false
+  isK             : Bool := false
+  hasProjections  : Bool := false
+  hasEta          : Bool := false
+  hasLargeElim    : Bool := false
+  /-- Legacy 4.37.0 model-only field retained for read-only `Spec/` compatibility
+  (not serialized in the Lean `4.38.0` binary layout; pinned `false` by `Realizes`). -/
+  isReflexive     : Bool := false
   deriving DecidableEq, Repr
 
 structure LkConstructorVal where
@@ -236,19 +243,19 @@ inductive LkConstInfo where
   ci.toConstantVal.levelParams
 @[expose] def LkConstInfo.type (ci : LkConstInfo) : LkExpr := ci.toConstantVal.type
 
-/-- Upstream kernel `src/kernel/declaration.h:447-449`:
-`is_theorem() || is_definition() || (allow_opaque && is_opaque())`. -/
+/-- Upstream Lean `4.38.0` kernel `src/kernel/declaration.h:474-476`:
+`is_definition() || (allow_opaque && (is_theorem() || is_opaque()))`. -/
 @[expose] def LkConstInfo.hasValue (ci : LkConstInfo) (allowOpaque : Bool := false) : Bool :=
   match ci with
-  | .defnInfo _ | .thmInfo _ => true
-  | .opaqueInfo _ => allowOpaque
+  | .defnInfo _ => true
+  | .thmInfo _ | .opaqueInfo _ => allowOpaque
   | _ => false
 
 @[expose] def LkConstInfo.value? (ci : LkConstInfo) (allowOpaque : Bool := false) :
     Option LkExpr :=
   match ci with
   | .defnInfo v => some v.value
-  | .thmInfo v => some v.value
+  | .thmInfo v => if allowOpaque then some v.value else none
   | .opaqueInfo v => if allowOpaque then some v.value else none
   | _ => none
 
@@ -273,7 +280,6 @@ inductive LkConstInfo where
 @[expose] def LkConstInfo.canUnfold (ci : LkConstInfo) (us : List LkLevel) : Bool :=
   match ci with
   | .defnInfo v => v.toConstantVal.levelParams.length == us.length
-  | .thmInfo v => v.toConstantVal.levelParams.length == us.length
   | _ => false
 
 structure LkConstructor where
@@ -282,9 +288,14 @@ structure LkConstructor where
   deriving DecidableEq, Repr
 
 structure LkInductiveType where
-  name  : LkName
-  type  : LkExpr
-  ctors : List LkConstructor
+  name            : LkName
+  type            : LkExpr
+  ctors           : List LkConstructor
+  isImpredicative : Bool := false
+  isK             : Bool := false
+  hasProjections  : Bool := false
+  hasEta          : Bool := false
+  hasLargeElim    : Bool := false
   deriving DecidableEq, Repr
 
 /-- Pure model of all **7** upstream Lean `4.37.0` `Declaration` constructors (`0..6`). -/
@@ -791,10 +802,14 @@ inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
 
 @[expose] def LkInductiveVal.Realizes (H : LkHeapMap) (P : LkPersistMap) :
     LkInductiveVal → BitVec 64 → Prop
-  | ⟨cv, np, ni, all, ctors, nn, ir, iu, irefl⟩, p =>
+  | ⟨cv, np, ni, all, ctors, nn, ir, iu, imp, ik, hp, he, hle, irefl⟩, p =>
+    irefl = false ∧
     ∃ cvp npp nip ap cp nnp : BitVec 64,
       LkTwoZoneCtor H P p 0 [cvp, npp, nip, ap, cp, nnp]
-        [if ir then 1 else 0, if iu then 1 else 0, if irefl then 1 else 0] ∧
+        [if ir then 1 else 0, if iu then 1 else 0,
+         if imp then 1 else 0, if ik then 1 else 0,
+         if hp then 1 else 0, if he then 1 else 0,
+         if hle then 1 else 0] ∧
       cv.Realizes H P cvp ∧ LkNatTwoZone H P npp np ∧ LkNatTwoZone H P nip ni ∧
       LkListRealizes H P (LkName.Realizes H P) all ap ∧
       LkListRealizes H P (LkName.Realizes H P) ctors cp ∧ LkNatTwoZone H P nnp nn
@@ -845,9 +860,12 @@ inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
 
 @[expose] def LkInductiveType.Realizes (H : LkHeapMap) (P : LkPersistMap) :
     LkInductiveType → BitVec 64 → Prop
-  | ⟨nm, ty, cs⟩, p =>
+  | ⟨nm, ty, cs, imp, ik, hp, he, hle⟩, p =>
     ∃ np tp cp : BitVec 64,
-      LkTwoZoneCtor H P p 0 [np, tp, cp] [] ∧
+      LkTwoZoneCtor H P p 0 [np, tp, cp]
+        [if imp then 1 else 0, if ik then 1 else 0,
+         if hp then 1 else 0, if he then 1 else 0,
+         if hle then 1 else 0] ∧
       nm.Realizes H P np ∧ ty.Realizes H P tp ∧
       LkListRealizes H P (LkConstructor.Realizes H P) cs cp
 
@@ -1070,8 +1088,8 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     lkObjTagSpec (ci, ()) m
       (fun (k, ()) m' =>
         let r : BitVec 32 :=
-          if k = 1#32 ∨ k = 2#32 then 1#32
-          else if k = 3#32 then (if allowOpaque ≠ 0#32 then 1#32 else 0#32)
+          if k = 1#32 then 1#32
+          else if k = 2#32 ∨ k = 3#32 then (if allowOpaque ≠ 0#32 then 1#32 else 0#32)
           else 0#32
         Q (r, ()) m')
       (fun _ _ _ _ => False)
@@ -1081,7 +1099,7 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     isTaggedScalar ci = false ∧
     ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
       (LeanObjHdr.bytesRep.atPtr ci hdr ⋆ R) m ∧
-      if hdr.tag = 1#8 ∨ hdr.tag = 2#8 ∨ (allowOpaque ≠ 0#32 ∧ hdr.tag = 3#8) then
+      if hdr.tag = 1#8 ∨ (allowOpaque ≠ 0#32 ∧ (hdr.tag = 2#8 ∨ hdr.tag = 3#8)) then
         ∃ (vp val : BitVec 64) (R1 R2 : Mem 64 → Prop),
           (cell64 (ci + 8#64) vp ⋆ R1) m ∧ (cell64 (vp + 16#64) val ⋆ R2) m ∧ Q (val, ()) m
       else
@@ -1252,7 +1270,7 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
         (LeanObjHdr.bytesRep.atPtr ci hdr ⋆ R) m ∧
-        if hdr.tag = 1#8 ∨ hdr.tag = 2#8 then
+        if hdr.tag = 1#8 then
           ∃ (vp cv lp : BitVec 64) (n1 n2 : Nat) (R1 R2 R3 : Mem 64 → Prop),
             (cell64 (ci + 8#64) vp ⋆ R1) m ∧ (cell64 (vp + 8#64) cv ⋆ R2) m ∧
             (cell64 (cv + 16#64) lp ⋆ R3) m ∧

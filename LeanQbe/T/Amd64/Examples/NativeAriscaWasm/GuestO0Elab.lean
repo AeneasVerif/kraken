@@ -13,15 +13,16 @@ public meta import LeanQbe.T.MainCertFlatDecode
 public meta import LeanQbe.T.MainCertInlineMeta
 public meta import LeanQbe.T.Amd64.Isa
 public meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
+public meta import LeanQbe.T.MainHints
 
 /-!
 # Fast `-O0` / `simplifyGroup` Guest Certificate Elaborator (`NativeAriscaWasm.GuestO0Elab`)
 
 Declarative command elaborators for `NativeAriscaWasm.GuestO0Core.GuestFnCert` with **zero**
-`evalExpr`, **zero** `Spill`/`Live` imports, and **zero** `BlockLayout` reduction:
-* `guest_o0_cert! certId flatFnExpr (hints := hExpr) (ext := extExpr)`:
+`evalExpr` and **zero** `BlockLayout` reduction:
+* `guest_o0_cert! certId flatFnExpr (hints := hExpr|live) (ext := extExpr)`:
   verifies a single `TFlatFn` under `OptConfig.o0` + `x64RawIsa` (`legalFlat` + `Rega.lowerFlatFn`).
-* `guest_sg_cert! certId flatFnExpr (hints := hExpr) (ext := extExpr)`:
+* `guest_sg_cert! certId flatFnExpr (hints := hExpr|live) (ext := extExpr)`:
   verifies a single `TFlatFn` under `guestCfgSg` + `x64RawIsa`
   (`simplifyGroup` + `Rega.lowerFlatFn`).
 -/
@@ -392,6 +393,11 @@ private def defFactToE : DefFact → Lean.Expr
   | .ofBoolVar w b => mkApp2 (Lean.mkConst ``DefFact.ofBoolVar) (mkNatLit w) (mkNatLit b)
   | .vecConst w c =>
     mkApp2 (Lean.mkConst ``DefFact.vecConst) (Lean.toExpr w) (Lean.toExpr c)
+  | .fcmpF64 o av? ai bv? bi =>
+    let natTy := Lean.mkConst ``Nat
+    mkApp5 (Lean.mkConst ``DefFact.fcmpF64) (fcmpOpToExpr o)
+      (optToE natTy mkNatLit av?) (Lean.toExpr ai)
+      (optToE natTy mkNatLit bv?) (Lean.toExpr bi)
 
 private def flagFactToE : FlagFact → Lean.Expr
   | .cmp w l r eqNe =>
@@ -627,7 +633,7 @@ private partial def proveExpr (env : LowerEnv) (plan : ExprPlan env.rs)
     mkAppN (Lean.mkConst ``lowerFlatExpr)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, tfC,
         vdE, veE', leE', nvE, nlE, ipE, stE', ftE', fwdE', tgtsE',
-        nilTblE, Lean.mkConst ``Bool.false]
+        nilTblE, Lean.mkConst ``Bool.false, mkNatLit 0]
   match plan with
   | .leaf tf tfC =>
     let .ok (c, nv1, nl1, ip1) :=
@@ -836,7 +842,7 @@ private partial def proveBlocks (env : LowerEnv) {sig : List (List Ty)}
     mkAppN (Lean.mkConst ``lowerFlatBlocks)
       #[env.rawIsaC, env.hC, env.extC, env.fnE, env.rsE, sigE, bsC,
         mkNatLit lid, mkNatLit vd, veE, leE, mkNatLit nv, mkNatLit nl, mkNatLit ip,
-        defsE, vwE, ftE, fwdE, fwdTgtsE, nilTblE, Lean.mkConst ``Bool.false]
+        defsE, vwE, ftE, fwdE, fwdTgtsE, nilTblE, Lean.mkConst ``Bool.false, mkNatLit 0]
   match sig, plan with
   | _, .leaf bs bsC =>
     let .ok (c, nv1, nl1, ip1) :=
@@ -962,13 +968,17 @@ private def proveLowerFlatFnChunked (auxNs : Name) (mf : TFlatFn)
     (mkApp4 (Lean.mkConst ``LeanQbe.T.Rega.lowerFlatFn) rawIsaC hC extC mfC) okCodeE
   addPrivThm (auxNs ++ `h_low) lowTy pfVal
 
+private def isLiveHintsTerm (t : Term) : Bool :=
+  t.raw.isIdent && t.raw.getId.eraseMacroScopes == `live
+
 private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm extTerm : Term) :
     CommandElabM Unit :=
   withScope (fun sc => { sc with opts := Elab.async.set sc.opts false }) do
   let ns ← getCurrNamespace
   let certNm := ns ++ certId.getId
   let auxNs := certNm
-  let (flatFnE, f, h, extIn) ← liftTermElabM do
+  let liveHints := isLiveHintsTerm hintsTerm
+  let (flatFnE, f, hOpt, extIn) ← liftTermElabM do
     let flatFnE ← Term.elabTerm flatTerm (some (Lean.mkConst ``LeanQbe.T.TFlatFn))
     Term.synthesizeSyntheticMVarsNoPostponing
     let flatFnE ← instantiateMVars flatFnE
@@ -978,15 +988,19 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
       (mkApp (Lean.mkConst ``List.nil [.one]) fnTy)
     let some ([f], _, _) ← decodeFlatSliceExpr oneFnList
       | throwError "guest_o0_cert!: failed to decode TFlatFn {flatFnE}"
-    let hTy := mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) (Lean.mkConst ``x64Isa)
-    let hE ← Term.elabTerm hintsTerm (some hTy)
-    Term.synthesizeSyntheticMVarsNoPostponing
-    let h ← decOracleHintsPure (← instantiateMVars hE)
+    let hOpt ←
+      if liveHints then
+        pure none
+      else
+        let hTy := mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) (Lean.mkConst ``x64Isa)
+        let hE ← Term.elabTerm hintsTerm (some hTy)
+        Term.synthesizeSyntheticMVarsNoPostponing
+        pure (some (← decOracleHintsPure (← instantiateMVars hE)))
     let tys := mkCertTypes
     let extE ← Term.elabTerm extTerm (some tys.listExtTy)
     Term.synthesizeSyntheticMVarsNoPostponing
     let extIn ← decListPure decExtEntry (← instantiateMVars extE)
-    return (flatFnE, f, h, extIn)
+    return (flatFnE, f, hOpt, extIn)
   if !f.wfCheck then throwError "{f.name}: flat wfCheck failed"
   if !f.supportsSource x64LegalTarget then throwError "{f.name}: supportsSource failed"
   let as' := x64LegalTarget.legalSig f.as
@@ -1007,15 +1021,29 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
   let mf : TFlatFn := ⟨f.name, as', rs', mFinal⟩
   let ext := TFlat.ext mf.body
   let rawIsa : Isa := { x64Isa with postPair? := none }
-  let hRaw : Hints Reg64 RegMm CondCode := h
-  let code : List _root_.Directive ← match Rega.lowerFlatFn rawIsa hRaw ext mf with
-    | .ok c => pure c
-    | .error e => throwError "{f.name}: lowerFlatFn failed: {e}"
+  let (hRaw, code) : Hints Reg64 RegMm CondCode × List _root_.Directive ←
+    match hOpt with
+    | some h =>
+      let hRaw : Hints Reg64 RegMm CondCode := h
+      match Rega.lowerFlatFn rawIsa hRaw ext mf with
+      | .ok c => pure (hRaw, c)
+      | .error e => throwError "{f.name}: lowerFlatFn failed: {e}"
+    | none =>
+      let h0 : Hints Reg64 RegMm CondCode := spillHintsFn rawIsa mf.toFn
+      match Rega.lowerFlatFn rawIsa h0 ext mf with
+      | .ok c => pure (h0, c)
+      | .error e0 =>
+        let h1 : Hints Reg64 RegMm CondCode :=
+          Spill.hints rawIsa mf.toFn (cfg := Spill.Cfg.legacy)
+        match Rega.lowerFlatFn rawIsa h1 ext mf with
+        | .ok c => pure (h1, c)
+        | .error e1 => throwError "{f.name}: lowerFlatFn failed (live: {e0}; legacy: {e1})"
   let some bnd := checkAndBoundExt rawIsa 8 [] 0 extIn hRaw ext
     | throwError "{f.name}: checkAndBoundExt failed"
   if bnd > 30720 then throwError "{f.name}: bound {bnd} > 30720"
   let sig : SigEntry := (f.name, as', rs')
-  let hListE := Lean.toExpr [h]
+  let hX64 : x64Isa.Hints := hRaw
+  let hListE := Lean.toExpr [hX64]
   if !hListE.isAppOfArity ``List.cons 3 then
     throwError "guest_o0_cert!: expected singleton hints list"
   let hLit := hListE.getArg! 1

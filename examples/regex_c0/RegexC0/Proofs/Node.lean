@@ -4,6 +4,7 @@ public import RegexC0.Specs
 import RegexC0.Lemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
@@ -209,19 +210,50 @@ private theorem append_post {c : BitVec 64} {R : Mem 64 → Prop}
   exact hQ k _ _ _ m' h1 h2 (hk ▸ h3) (fun _ => hk ▸ h4) (by unfold ctxMem; framecalc using hm')
 
 /-- `bv_omega` on the goal only (the stepped contexts carry large continuation hypotheses). -/
-local macro "bvo" : tactic =>
-  `(tactic| ((try simp -implicitDefEqProofs only [bitvec_to_nat]) <;> omega))
+local fc_recipe! bvoR := "(try simp -implicitDefEqProofs only [bitvec_to_nat]) <;> omega"
 
--- Captures caller hypotheses: mem, Q, cx, ws, hts, hinv, ht7, hbin, hun, hm, hQ, and fsteps' hc.
-set_option hygiene false in
-/-- The proof of `rx_node_wp` for a fixed tag (so `fsteps` prunes the nullable `if`s). -/
-local macro "node_proof" nul:tacticSeq : tactic => `(tactic| (
-  have hwl := hinv.arena.len
-  have htl := hinv.htlen
-  have hle := hinv.arena.le_cap
-  have hcap := hinv.arena.cap_lt
-  have hmk := hinv.hmask_lt
-  have hn2 := hinv.arena.two_le
+private theorem ht_hit_post {c : BitVec 64} {cx : RxCtx} {ws hts : List (BitVec 64)}
+    {tag a b s : BitVec 64} {R : Mem 64 → Prop} {Q : BitVec 64 × PUnit → Mem 64 → Prop}
+    {m : Mem 64} (hinv : Inv cx ws hts) (hm : ctxMem c cx ws hts R m) (hsl : s.toNat ≤ hmaskOf cx)
+    (hQ : ∀ (k : BitVec 64) (cx' : RxCtx) (ws' hts' : List (BitVec 64)) (m' : Mem 64),
+      Inv cx' ws' hts' → Grows cx ws cx' ws' → k.toNat < nOf cx' →
+        (oomOf cx' = 0 → den ws' k.toNat = nodeRE tag.toNat a.toNat b.toNat (den ws)) →
+          ctxMem c cx' ws' hts' R m' → Q (k, PUnit.unit) m')
+    {hs hs' hi0 hi1 hi2}
+    (hkn : (2 ^ 64 - BitVec.toNat (1 : BitVec 64) +
+        (hts[s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'hs').toNat) % 2 ^ 64 < cx.h.n.toNat)
+    (h0 : ws[4 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 +
+        (hts[s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'hs').toNat) % 2 ^ 64) % 2 ^ 64 *
+        (8 % 2 ^ 64) % 2 ^ 64 / 8]'hi0 = tag)
+    (h1 : ws[(4 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 +
+        (hts[s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'hs').toNat) % 2 ^ 64) + 1) % 2 ^ 64 *
+        (8 % 2 ^ 64) % 2 ^ 64 / 8]'hi1 = a)
+    (h2 : ws[(4 % 2 ^ 64 * ((2 ^ 64 - 1 % 2 ^ 64 +
+        (hts[s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'hs').toNat) % 2 ^ 64) + 2) % 2 ^ 64 *
+        (8 % 2 ^ 64) % 2 ^ 64 / 8]'hi2 = b) :
+    Q (hts[(s * 8#64).toNat / 8]'hs - 1, ()) m := by
+  have hle := hinv.arena.le_cap; have hcap := hinv.arena.cap_lt; have hmk := hinv.hmask_lt
+  have hsi : s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = s.toNat := by omega
+  have hsi' : (s * 8#64).toNat / 8 = s.toNat := by bv_omega
+  simp only [hsi, hsi'] at hkn h0 h1 h2 ⊢
+  have hk' : (hts[s.toNat]'(by omega) - 1).toNat < nOf cx := by
+    have h1n : BitVec.toNat (1 : BitVec 64) = 1 := rfl
+    rw [h1n] at hkn; simp -implicitDefEqProofs only [bitvec_to_nat]; change _ < cx.h.n.toNat; omega
+  have hkv : (2 ^ 64 - 1 % 2 ^ 64 + (hts[s.toNat]'(by omega)).toNat) % 2 ^ 64 =
+      (hts[s.toNat]'(by omega) - 1).toNat := by
+    simp -implicitDefEqProofs only [bitvec_to_nat]; omega
+  have g0 := getD_of_getElem h0 (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat) (by omega)
+  have g1 := getD_of_getElem h1 (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat + 1) (by omega)
+  have g2 := getD_of_getElem h2 (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat + 2) (by omega)
+  refine hQ _ cx ws hts m hinv (Grows.refl _ _) hk' (fun _ => ?_) hm
+  rw [den_of_record ws _ (hinv.arena.nodes _ hk')]; simp only [wd, g0, g1, g2]
+
+/-- Zero-quotation FrameCalc V2.9 proof recipe for `rx_node_wp` at any fixed tag `2..7`. -/
+local fc_recipe! nodeProofR := "
+  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
+  have hwl := hinv.arena.len; have htl := hinv.htlen
+  have hle := hinv.arena.le_cap; have hcap := hinv.arena.cap_lt
+  have hmk := hinv.hmask_lt; have hn2 := hinv.arena.two_le
   have hn0 : cx.h.n.toNat = nOf cx := rfl
   have hc2 : cx.h.cap.toNat = capOf cx := rfl
   have hm3 : cx.h.hmask.toNat = hmaskOf cx := rfl
@@ -238,99 +270,64 @@ local macro "node_proof" nul:tacticSeq : tactic => `(tactic| (
               (fun (s, p, ()) ml => ml = mem ∧ s.toNat ≤ hmaskOf cx ∧ p.toNat ≤ hmaskOf cx + 1)
               (fun (_, p, ()) _ => hmaskOf cx + 1 - p.toNat) (fun J' hJ' => ?_)
               (fun J' (s, p, ()) ml hi ih => ?_)
-            · sym =>
-                fsteps
-                tactic => exact ⟨rfl, hm3 ▸ toNat_and_le _ _, Nat.zero_le _⟩
+            · sym => fsteps; tactic => exact ⟨rfl, hm3 ▸ toNat_and_le _ _, Nat.zero_le _⟩
             · rcases hi with ⟨rfl, hsl, hpl⟩
               sym =>
                 fsteps
                 all_goals tactic =>
                   first
                     | rfl
-                    | exact ⟨rfl, hm3 ▸ toNat_and_le _ _, by bvo⟩
-                    | bvo
-                    | (rename_i hpm hne _ _ hkn _ _ h0 h1
-                       have hsi : s.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = s.toNat := by omega
-                       have hsi' : (s * 8#64).toNat / 8 = s.toNat := by bv_omega
-                       simp only [hsi, hsi'] at hne hkn h0 h1 hc ⊢
-                       have hE := (hts[s.toNat]'(by omega)).isLt
-                       have hne' : (hts[s.toNat]'(by omega)).toNat ≠ 0 := fun h =>
-                         hne (BitVec.eq_of_toNat_eq (by simpa using h))
-                       have hkk : (hts[s.toNat]'(by omega) - 1).toNat =
-                           (hts[s.toNat]'(by omega)).toNat - 1 := by bvo
-                       have hk' : (hts[s.toNat]'(by omega) - 1).toNat < nOf cx := by
-                         simp -implicitDefEqProofs only [bitvec_to_nat] at hkn; omega
-                       have g0 := getD_of_getElem h0 (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat)
-                         (by omega)
-                       have g1 := getD_of_getElem h1
-                         (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat + 1) (by omega)
-                       have g2 := getD_of_getElem hc
-                         (j := 4 * (hts[s.toNat]'(by omega) - 1).toNat + 2) (by omega)
-                       refine hQ _ cx ws hts ml hinv (Grows.refl _ _) hk' (fun _ => ?_) hm
-                       rw [den_of_record ws _ (hinv.arena.nodes _ hk')]
-                       simp only [wd, g0, g1, g2])
+                    | exact ⟨rfl, hm3 ▸ toNat_and_le _ _, by frecipe bvoR⟩
+                    | frecipe bvoR
+                    | (rename_i _ _ hkn h0 h1; exact ht_hit_post hinv hm hsl hQ hkn h0 h1 hc)
       · subst hi
         sym =>
           fsteps
           · tactic =>
-              subst_vars
-              rename_i hmf
-              obtain ⟨i1, g1, e0, o1⟩ := oom_post hinv
-              exact hQ _ _ _ _ _ i1 g1 (by rw [e0]; bvo) (fun h => absurd h o1)
+              subst_vars; rename_i hmf; obtain ⟨i1, g1, e0, o1⟩ := oom_post hinv
+              exact hQ _ _ _ _ _ i1 g1 (by rw [e0]; frecipe bvoR) (fun h => absurd h o1)
                 (by framecalc using hmf)
           all_goals tactic =>
-            subst_vars
-            apply append_post hinv ht7 hbin hun hQ
+            subst_vars; apply append_post hinv ht7 hbin hun hQ
             case hm' => assumption
             case hcx => rfl
             case hk => exact hn0
             case hlt => omega
-            case hv => bvo
-            case hi0 => bvo
-            case hi1 => bvo
-            case hi2 => bvo
-            case hi3 => bvo
+            case hv | hi0 | hi1 | hi2 | hi3 => frecipe bvoR
             case htl => first | rfl | simp
-            case hnul => $nul))
+            case hnul =>
+              first
+              | (simp [nodeRE, RE.nullable]; done)
+              | exact (nul_and hinv.arena (hbin (by decide)).1 (hbin (by decide)).2).trans
+                  (by simp [nodeRE, RE.nullable])
+              | exact (nul_or hinv.arena (hbin (by decide)).1 (hbin (by decide)).2).trans
+                  (by simp [nodeRE, RE.nullable])
+              | exact (nul_not hinv.arena (hun (by decide))).trans
+                  (by simp [nodeRE, RE.nullable])"
 
 private theorem rx_node_wp_2 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 2#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 2#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (simp [nodeRE, RE.nullable])
+      Func.wp Γ rx_node_body (c, 2#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 private theorem rx_node_wp_3 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 3#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 3#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (exact (nul_and hinv.arena (hbin (by decide)).1 (hbin (by decide)).2).trans
-                      (by simp [nodeRE, RE.nullable]))
+      Func.wp Γ rx_node_body (c, 3#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 private theorem rx_node_wp_4 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 4#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 4#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (exact (nul_or hinv.arena (hbin (by decide)).1 (hbin (by decide)).2).trans
-                      (by simp [nodeRE, RE.nullable]))
+      Func.wp Γ rx_node_body (c, 4#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 private theorem rx_node_wp_5 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 5#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 5#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (exact (nul_and hinv.arena (hbin (by decide)).1 (hbin (by decide)).2).trans
-                      (by simp [nodeRE, RE.nullable]))
+      Func.wp Γ rx_node_body (c, 5#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 private theorem rx_node_wp_6 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 6#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 6#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (exact (nul_not hinv.arena (hun (by decide))).trans (by simp [nodeRE, RE.nullable]))
+      Func.wp Γ rx_node_body (c, 6#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 private theorem rx_node_wp_7 (Γ : Env) (c a b : BitVec 64) :
     ∀ m Q X, nodeSpec (c, 7#64, a, b, ()) m Q X →
-      Func.wp Γ rx_node_body (c, 7#64, a, b, ()) m Q X := by
-  rintro mem Q X ⟨cx, ws, hts, R, hinv, ht2, ht7, hbin, hun, hm, hQ⟩
-  node_proof (simp [nodeRE, RE.nullable])
+      Func.wp Γ rx_node_body (c, 7#64, a, b, ()) m Q X := by frecipe nodeProofR
 
 public theorem rx_node_wp (Γ : Env) :
     ∀ xs m Q X, nodeSpec xs m Q X → Func.wp Γ rx_node_body xs m Q X := by

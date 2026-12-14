@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.Native.Machine
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free Byte-Fetching Semantics & Trace Bridge (`LeanQbe.T.Native.ByteSemCommon`)
@@ -103,15 +105,13 @@ public theorem stackZeros_split_bound (sp0 : BitVec 64) (tail : List UInt8) (b :
     have e := Mem.At_append_sep (stackZeros maxNativeStack) tail
       (sp0 - BitVec.ofNat 64 maxNativeStack) (by rw [hzs]; exact hlen)
     rwa [hzs, BitVec.sub_add_cancel] at e
-  have hbase : ((Eq (tail.At sp0) ⋆ Eq (stkTop.At (sp0 - BitVec.ofNat 64 b))) ⋆
-      Eq (stkRem.At (sp0 - BitVec.ofNat 64 maxNativeStack)))
+  have htop : ∀ f, Eq (stkTop.At (sp0 - BitVec.ofNat 64 b)) f →
+      region (sp0 - BitVec.ofNat 64 b) b f := fun _ hm => ⟨stkTop, htopLen, hm.symm⟩
+  have h0 : ((Eq (stkRem.At (sp0 - BitVec.ofNat 64 maxNativeStack)) ⋆
+      Eq (stkTop.At (sp0 - BitVec.ofNat 64 b))) ⋆ Eq (tail.At sp0))
       ((stackZeros maxNativeStack ++ tail).At (sp0 - BitVec.ofNat 64 maxNativeStack)) := by
-    have h0 : ((Eq (stkRem.At (sp0 - BitVec.ofNat 64 maxNativeStack)) ⋆
-        Eq (stkTop.At (sp0 - BitVec.ofNat 64 b))) ⋆ Eq (tail.At sp0))
-        ((stackZeros maxNativeStack ++ tail).At (sp0 - BitVec.ofNat 64 maxNativeStack)) := by
-      rw [← hsplit, ← h1]
-    sep_ac h0
-  exact sep_mono (fun _ hL => sep_mono_r (fun _ hm => ⟨stkTop, htopLen, hm.symm⟩) hL) hbase
+    rw [← hsplit, ← h1]
+  sep_frame h0 using [htop]
 
 /-- SysV x86-64 specialization splitting stack reservation + return-address cell + arena payload. -/
 public theorem stackZeros_ra_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : List UInt8)
@@ -131,7 +131,7 @@ public theorem stackZeros_ra_split_bound (sp0 : BitVec 64) (ra : Int64) (bs : Li
     have e := Mem.At_append_sep raBytes bs sp0
       (by rw [hraLen]; unfold maxNativeArenaBytes at *; omega)
     rwa [hraLen] at e
-  rw [h2] at hbase; sep_ac hbase
+  rw [h2] at hbase; fperm hbase
 
 /-- Shared PC/offset bounds for any positive-size directive at index `k` of a loaded executable. -/
 public theorem instr_pc_bounds_of_size {Instr Const : Type}

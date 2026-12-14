@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Native.Portable
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.WPLemmas
 
 /-!
@@ -26,7 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Exec
 
-open LeanQbe.T LeanQbe.T.Native Std.ExtHashMap LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.Native Std.ExtHashMap
 
 /-! ## 1. Declarative ABI Specs & `ByteArray` Domain Check -/
 
@@ -236,7 +238,7 @@ theorem arenaUnpack_1_1 {ins : NativeInputs} {scr0 : Nat}
     have hlen0 : b0.length ≤ maxNativeArenaBytes := by
       rw [hb0]; exact array_elem_length_le_of_sum_le (by omega) (by omega)
     have hm' : (Eq (b0.At p0) ⋆ Eq ((List.replicate scr0 0).At ps) ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hbs] at hm; exact sep_ac hm
+      dsimp only [arenaMem] at hm; rw [hbs] at hm; fperm hm
     exact ⟨p0, b0, inRest, ps, bs, rfl, rfl, hlen0, by omega, ⟨hins, hb0⟩, hbs, hm'⟩
 
 /-- Unpack `2` input buffers + `1` scratch buffer from an `arenaMem` invariant. -/
@@ -267,7 +269,7 @@ theorem arenaUnpack_2_1 {ins : NativeInputs} {scr0 : Nat}
       rw [hb1]; exact array_elem_length_le_of_sum_le (by omega) (by omega)
     have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq ((List.replicate scr0 0).At ps) ⋆
         arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hbs] at hm; exact sep_ac hm
+      dsimp only [arenaMem] at hm; rw [hbs] at hm; fperm hm
     exact ⟨p0, b0, p1, b1, inRest, ps, bs, rfl, rfl, hlen0, hlen1, by omega,
       ⟨by omega, hb0, hb1⟩, hbs, hm'⟩
 
@@ -304,7 +306,7 @@ theorem arenaUnpack_3_1 {ins : NativeInputs} {scr0 : Nat}
       rw [hb2]; exact array_elem_length_le_of_sum_le (by omega) (by omega)
     have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆
         Eq ((List.replicate scr0 0).At ps) ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hbs] at hm; exact sep_ac hm
+      dsimp only [arenaMem] at hm; rw [hbs] at hm; fperm hm
     exact ⟨p0, b0, p1, b1, p2, b2, inRest, ps, bs, rfl, rfl, hlen0, hlen1, hlen2, by omega,
       ⟨by omega, hb0, hb1, hb2⟩, hbs, hm'⟩
 
@@ -319,11 +321,9 @@ theorem arenaReadsOuts_prefix {m' : Mem 64} {ps : BitVec 64} {bs outBs tailBs : 
     {R : Mem 64 → Prop} (htot : outBs.length + tailBs.length ≤ 2 ^ 64)
     (hm' : (Eq ((outBs ++ tailBs).At ps) ⋆ R) m') :
     ArenaReadsOuts m' [(ps, bs)] #[(0, outBs.length)] #[outBs] := by
-  have hmSplit : (Eq (outBs.At ps) ⋆
-      (Eq (tailBs.At (ps + BitVec.ofNat 64 outBs.length)) ⋆ R)) m' := by
-    rw [eq_append_At ps outBs tailBs htot] at hm'
-    exact sep_ac hm'
-  exact arenaReadsOuts_at (by omega) hmSplit
+  exact arenaReadsOuts_at (by omega)
+    (by rw [eq_append_At ps outBs tailBs htot] at hm'; fperm hm' :
+      (Eq (outBs.At ps) ⋆ (Eq (tailBs.At (ps + BitVec.ofNat 64 outBs.length)) ⋆ R)) m')
 
 private theorem qbeCallSpec_ofBuf2ScratchOut_core
     {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
@@ -618,10 +618,7 @@ theorem QbeCallSpec.ofOut1Scr1
   obtain ⟨ps0, bs0, ps1, bs1, rfl, hbs0, hbs1⟩ := arenaMatchesScratch_two hscr
   have hm' : (Eq ((List.replicate outLen 0).At ps0) ⋆
       Eq ((List.replicate scrLen 0).At ps1) ⋆ arenaMem inBufs) m := by
-    have hm1 : (arenaMem inBufs ⋆ (Eq ((List.replicate outLen 0).At ps0) ⋆
-        Eq ((List.replicate scrLen 0).At ps1))) m := by
-      simpa [arenaMem, sep_emp, hbs0, hbs1] using hm
-    exact sep_ac hm1
+    dsimp only [arenaMem] at hm; rw [hbs0, hbs1] at hm; fperm hm
   have htriple := hwp hdom ps0 ps1 (arenaMem inBufs) m (by omega) hm'
   have hargs : nativeArgs inBufs [(ps0, bs0), (ps1, bs1)]
       (NativeAbi.out1Scr1 outLen scrLen).args.toList = ⟨ps0, ps1, ()⟩ := by
@@ -682,7 +679,7 @@ theorem QbeCallSpec.ofBuf1_2Scr
       array_elem_length_le_of_sum_le (by omega) (by omega)
     have hm' : (Eq ((ins[0]).At p0) ⋆ Eq ((List.replicate scr0Len 0).At ps0) ⋆
         Eq ((List.replicate scr1Len 0).At ps1) ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hbs0, hbs1] at hm; exact sep_ac hm
+      dsimp only [arenaMem] at hm; rw [hbs0, hbs1] at hm; fperm hm
     have htriple := hwp hdom (by omega) p0 ps0 ps1 (arenaMem inRest) m hlen0 (by omega) hm'
     have hargs : nativeArgs ((p0, ins[0]) :: inRest) [(ps0, bs0), (ps1, bs1)]
         (NativeAbi.buf1_2Scr scr0Len scr1Len outLen).args.toList =
@@ -752,7 +749,7 @@ theorem QbeCallSpec.ofBuf2_2Scr
     have hm' : (Eq ((ins[0]).At p0) ⋆ Eq ((ins[1]).At p1) ⋆
         Eq ((List.replicate scr0Len 0).At ps0) ⋆ Eq ((List.replicate scr1Len 0).At ps1) ⋆
         arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hbs0, hbs1] at hm; exact sep_ac hm
+      dsimp only [arenaMem] at hm; rw [hbs0, hbs1] at hm; fperm hm
     have htriple := hwp hdom (by omega) p0 p1 ps0 ps1 (arenaMem inRest) m hlen0 hlen1
       (by omega) hm'
     have hargs : nativeArgs ((p0, ins[0]) :: (p1, ins[1]) :: inRest) [(ps0, bs0), (ps1, bs1)]

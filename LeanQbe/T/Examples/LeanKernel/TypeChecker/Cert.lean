@@ -463,6 +463,11 @@ theorem lkTcFullMod_wpRoInd_ok (ro : RoState) (Ψ : CodeSpecEnv) :
         refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
           (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
         repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
+        refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (full_has_entry Ψ (by
         dsimp only [lkTcEntrySpecs]
         repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
@@ -480,6 +485,11 @@ theorem lkTcFullMod_wpRoInd_ok (ro : RoState) (Ψ : CodeSpecEnv) :
       (full_has_helper Ψ (by
         dsimp only [lkTcHelpersSpecs, lkTcWhnfBridgeSpecs]
         refine List.mem_append_left _ (List.mem_append_right _ ?_)
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
+        refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
         repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (full_has_helper Ψ (by
         dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
@@ -970,7 +980,10 @@ theorem nv_lk_tc_accel_end_to_end :
       framecalc using hm2a⟩, ?_⟩
   rw [ite_eq_right (by decide : ¬ lkDataIsGround 0x4444#64 = false)]
   intro m2b hm2b
-  rw [ite_eq_left (by decide : pRes ≠ 0#64), ite_eq_right (by decide : pCtx ≠ 0#64)]
+  rw [ite_eq_right (by decide : pCtx ≠ 0#64)]
+  refine ⟨0#32, _, by dsimp only [PObjs, PSync] at hm2b; framecalc using hm2b, ?_⟩
+  rw [ite_eq_right (by intro h; exact h rfl), ite_eq_left (by decide : pRes ≠ 0#64),
+    ite_eq_right (by decide : pCtx ≠ 0#64)]
   refine ⟨1#32, _, by framecalc using hm2b, ?_⟩
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
   dsimp only [lkCpp0WhnfCachePutGroundSpec]
@@ -1606,6 +1619,12 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
       refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHasDec : (lkTcFullEnv Ψ).Has "lk_dec" lkDecCoreSpec :=
+    full_has_helper Ψ (by
+      dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hHasTry : (lkTcFullEnv Ψ).Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ) :=
     full_has_entry Ψ (by
       dsimp only [lkTcEntrySpecs]
@@ -1629,7 +1648,7 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
     rw [show (1#64 : BitVec 64) - 1#64 = 0#64 from rfl, BitVec.and_zero]; rfl
   have hSound :=
     lk_cpp0_whnf_core_accel_sound RoState.empty (lkTcFullEnv Ψ) Ψ
-      hHasLookup hHasInc hHasTry hHasPut lctx
+      hHasLookup hHasInc hHasDec hHasTry hHasPut lctx
       (fbCb := 0#64) (fbCtx := 0#64)
       (CbMem := nvCbMem) (FbMem := nvCbMem) (Rc := _) (Rwc := _) (Rh := nvRh) (Re := _)
       (m := m) (m_in := mTZ)
@@ -1698,6 +1717,8 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
           · by_cases h2 : r = 0x4140#64
             · exact Or.inr h2
             · simp [h1, h2] at hpo
+        refine ⟨0#32, _, by dsimp only [nvRh, pCtx] at hmB ⊢; framecalc using hmB,
+          fun hne => absurd rfl hne, fun _ => ?_⟩
         refine ⟨1#32, _, by dsimp only [nvRh, pCtx] at hmB ⊢; framecalc using hmB, fun _ => ?_⟩
         have hputCore : ∀ (rHdr : LeanObjHdr) (rData : BitVec 64),
             lkExprObjDataAt r rHdr rData mB → lkDataIsGround rData = true →

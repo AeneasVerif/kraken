@@ -370,7 +370,7 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
   let abiAt (fi : FnInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
     match pty.ty with
     | .ref inner =>
-      some (fnParamRefAbiForSig sym fi.hasMutableReinterpret fi.retTy fi.params idx inner)
+      some (fnParamRefAbiForSig sym false fi.retTy fi.params idx inner)
     | _ => none
   let (viable, winners, undom) :=
     selectOverloadCandidates sym cands (·.params) abiAt targs enclosingCls?
@@ -788,9 +788,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain .bool
       })
     | "at", [idx] =>
-      if idx.fromConstPtrInt then
-        throw ("cannot index span::at with integer derived from 'const' pointer " ++
-          "(breaks immutable safety)")
       let it := unwrapUnscopedEnumTy ctx.sym idx.ty.stripRef.ty
       if !isIntOnlyTy it then
         throw s!"span::at index must be an integer type, got '{ppQualType idx.ty}'"
@@ -799,9 +796,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := elem, isLVal := true, isMemBacked := true
       })
     | "subspan", [off] =>
-      if off.fromConstPtrInt then
-        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
-          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       if !isIntOnlyTy ot then
         throw s!"span::subspan offset must be an integer type, got '{ppQualType off.ty}'"
@@ -811,9 +805,6 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain (.span elem)
       })
     | "subspan", [off, cnt] =>
-      if off.fromConstPtrInt || cnt.fromConstPtrInt then
-        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
-          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       let ct := unwrapUnscopedEnumTy ctx.sym cnt.ty.stripRef.ty
       if !isIntOnlyTy ot || !isIntOnlyTy ct then
@@ -1172,9 +1163,6 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .assign (.index arr idx) op? rhs =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     -- `sp[i] = rhs` / `sp[i] += rhs` on mutable `span<T>`
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
@@ -1204,9 +1192,6 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .incDec (.index arr idx) isInc =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
         throw s!"cannot modify element of read-only 'span<{ppQualType elem}>'"
@@ -1337,7 +1322,7 @@ private def resolveStdArgClassMethodRanked? (extra : ResolveHooks) (chk : CheckE
     | .ref inner =>
       let fullPs := methodFullParamsStd ctx.sym declCi m
       let fullIdx := if m.isStatic then idx else idx + 1
-      some (fnParamRefAbiForSig ctx.sym m.hasMutableReinterpret m.retTy fullPs fullIdx inner)
+      some (fnParamRefAbiForSig ctx.sym false m.retTy fullPs fullIdx inner)
     | _ => none
   let thisCmp (mA mB : MethodInfo) : ParamCmp :=
     if !recvIsConst && !mA.isStatic && !mB.isStatic then
@@ -1389,7 +1374,7 @@ private def resolveStdArgClassMethodRanked? (extra : ResolveHooks) (chk : CheckE
     let fullIdx := if winner.isStatic then idx else idx + 1
     let abi? := match p.ty.ty with
       | .ref inner =>
-        some (fnParamRefAbiForSig ctx.sym winner.hasMutableReinterpret winner.retTy
+        some (fnParamRefAbiForSig ctx.sym false winner.retTy
           fullSigParams fullIdx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{declCls}::{meth}'" abi?
@@ -1600,7 +1585,7 @@ public partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks :
           let abiAt (f : FnInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
             match pty.ty with
             | .ref inner =>
-              some (fnParamRefAbiForSig ctx.sym f.hasMutableReinterpret f.retTy f.params idx inner)
+              some (fnParamRefAbiForSig ctx.sym false f.retTy f.params idx inner)
             | _ => none
           op0 == .unaryLognot &&
             (rankCandidateParams ctx.sym fi (·.params) abiAt [ts] ctx.enclosingClass).isSome
@@ -1609,9 +1594,6 @@ public partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks :
     resolveUserOperator? ctx ovOp opStr [ts]
 
   resolveIndex := fun ctx ta ti => do
-    if ta.fromConstPtrInt || ti.fromConstPtrInt then
-      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
-        "(breaks immutable safety)")
     match ta.ty.stripRef.ty with
     | .span elem =>
       let it := unwrapUnscopedEnumTy ctx.sym ti.ty.stripRef.ty
@@ -1733,7 +1715,7 @@ public def compileCpp0OverloadStd (src : String) (headers : Std.HashMap String S
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
   let (unit1b, sym1b) ← collectOperators unit1 sym1
   let unit2 ← expandSugar sym1b unit1b
-  let sym1b := populateAliasReinterpretInfo sym1b unit2
+  let sym1b := finalizeMethodThisAndDeleted sym1b unit2
   let hooks := extraHooks.compose (mkOverloadHooks extraHooks)
   let unit3 ← checkAndResolveBodies hooks sym1b unit2
   let (unit5, sym5) ← lowerStdTypesWithSym sym1b unit3

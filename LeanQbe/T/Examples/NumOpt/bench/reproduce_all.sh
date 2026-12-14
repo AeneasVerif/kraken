@@ -87,16 +87,16 @@ if [ "$SKIP_LEAN" -eq 0 ]; then
     (cd "$REPO_ROOT/tier1" && lake build --wfail numopt_bench l0_card_bench)
   fi
   if [ "$MODE" = "quick" ]; then
-    "$NUMOPT_BENCH_BIN" --ref "$BIN_DIR/bwen_ref" --mode check --no-interp --reps-check 2 \
+    "$NUMOPT_BENCH_BIN" --ref "$BIN_DIR/bwen_ref" --mode twostage --no-interp --reps-check 2 \
       --tmp-dir "$CACHE_DIR/numopt_bench_tmp" | tee "$RES_DIR/numopt_bench.txt"
     FIRST_BWN1="$(head -n 1 "$TASKS_TSV" | cut -f11)"
-    "$L0CARD_BENCH_BIN" --bwn1 "$FIRST_BWN1" --mode ext3 --K 3 --M 5 --reps 1 \
+    "$L0CARD_BENCH_BIN" --bwn1 "$FIRST_BWN1" --mode ext3 --K 3 --M 5 --reps 1 --verify \
       | tee "$RES_DIR/l0_card_bench.txt"
   else
-    "$NUMOPT_BENCH_BIN" --ref "$BIN_DIR/bwen_ref" --no-interp \
+    "$NUMOPT_BENCH_BIN" --ref "$BIN_DIR/bwen_ref" --mode twostage --no-interp \
       --tmp-dir "$CACHE_DIR/numopt_bench_tmp" | tee "$RES_DIR/numopt_bench.txt"
     FIRST_BWN1="$(head -n 1 "$TASKS_TSV" | cut -f11)"
-    "$L0CARD_BENCH_BIN" --bwn1 "$FIRST_BWN1" --mode ext3 --K 3 --M 10 --reps 3 \
+    "$L0CARD_BENCH_BIN" --bwn1 "$FIRST_BWN1" --mode ext3 --K 3 --M 10 --reps 3 --verify \
       | tee "$RES_DIR/l0_card_bench.txt"
   fi
 else

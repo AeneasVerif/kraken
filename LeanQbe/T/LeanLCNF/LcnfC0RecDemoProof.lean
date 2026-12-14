@@ -207,22 +207,18 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
   cases xs with
   | nil =>
     obtain ⟨rfl, _⟩ := sep_pure_l.mp hm
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
       (inv := fun tag m' => tag = 0#64 ∧ m' = m)
     · next tag m' htag hm' =>
       obtain rfl := htag; obtain rfl := hm'
       dsimp only [tagBlk]
-      c0_hstraight
-      rw [wp_jnz]
-      refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-      rw [wp_ret]
+      c0_hsteps_nogrp
       exact hq
     · next J hJ =>
-      rw [wp_jnz]
-      refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-      c0_hstraight
-      exact hJ _ m ⟨by decide, rfl⟩
+      c0_hsteps_nogrp
+      · exact hJ _ m ⟨by decide, rfl⟩
+      · exact absurd hc (by decide)
   | cons x rest =>
     obtain ⟨hp0, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨nxt, hmNode⟩ := sep_ex_l.mp hm1
@@ -236,19 +232,16 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
     obtain ⟨hfastBit, hfastUlt, hfastEq⟩ := boxNat_add_fast (by rw [hsumDef] at hsum; exact hsum)
     have hrestBit : ((boxNat (RecDemo.listSum rest) &&& 1#64) != 0#64) = true := by
       rw [boxNat_and_one hsumRest]; decide
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
       (inv := fun tag m' => tag = 1#64 ∧ m' = m)
     · next tag m' h =>
       obtain ⟨rfl, hm'⟩ := h
       subst m'
       dsimp only [tagBlk]
-      c0_hstraight
-      rw [wp_jnz]
-      refine ⟨fun h => absurd h (by simp [Arg.val_var]), fun _ => ?_⟩
-      c0_hstraight
+      c0_hsteps_nogrp
       refine wp_load_of (v := boxNat x) (by simpa [Arg.val_var] using hldHd) ?_
-      c0_hstraight
+      c0_hsteps_nogrp
       refine wp_load_of (v := nxt) (by simpa [Arg.val_var] using hldTl) ?_
       let Pcall : Post [i64] := fun r m'' => r = (boxNat (RecDemo.listSum rest), ()) ∧ m'' = m
       have hCall : Γcall recDemoListSumName [i64, i64] [i64] (rt, nxt, ()) m Pcall X :=
@@ -259,14 +252,14 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
       rintro ⟨rVal, ⟨⟩⟩ m'' ⟨hrEq, hm''⟩
       subst m''
       obtain rfl : rVal = boxNat (RecDemo.listSum rest) := (Prod.ext_iff.mp hrEq).1
-      c0_hstraight
+      c0_hsteps_nogrp
       fjoin_state (proj := fun s : BitVec 64 => (s, ()))
         (inv := fun s m''' => s = boxNat (x + RecDemo.listSum rest) ∧ m''' = m)
       · next s m''' h =>
         obtain ⟨rfl, hm'''⟩ := h
         subst m'''
         dsimp only [sumBlk]
-        c0_hstraight
+        c0_hsteps_nogrp
         fjoin0 (fun (m4 : Mem 64) => m4 = m)
         · next m4 hm4 =>
           subst m4
@@ -280,17 +273,14 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
       · next Jsum hJsum =>
         rw [wp_jnz]
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hfastBit])⟩
-        c0_hstraight
-        rw [wp_jnz]
-        refine ⟨fun h => absurd h (by simp [Arg.val_var, hfastUlt]), fun _ => ?_⟩
-        rw [wp_jump]
+        c0_hsteps_nogrp
         exact hJsum _ m ⟨hfastEq, rfl⟩
     · next J hJ =>
       rw [wp_jnz]
       refine ⟨fun h => absurd h (by simp [Arg.val_var, hp0]), fun _ => ?_⟩
-      c0_hstraight
+      c0_hsteps_nogrp
       refine wp_load_of (v := 1#8) (by simpa [Arg.val_var] using hldTag) ?_
-      c0_hstraight
+      c0_hsteps_nogrp
       exact hJ 1#64 m ⟨rfl, rfl⟩
 
 /-- Budget-indexed `BudgetEnv.semScc` soundness for `RecDemo.listSum` at any depth `d` and

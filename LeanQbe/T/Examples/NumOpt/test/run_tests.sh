@@ -58,13 +58,26 @@ TESTS=(
   test_l0_card_verified
 )
 
-echo "== NumOpt C++17 ASan+UBSan+-Werror Test Suite (${#TESTS[@]} targets) =="
+HAS_AVX512F=0
+if [ -r /proc/cpuinfo ] && grep -qw avx512f /proc/cpuinfo; then
+  HAS_AVX512F=1
+fi
+
+echo "== NumOpt C++17 ASan+UBSan+-Werror Test Suite (${#TESTS[@]} targets, avx512f=${HAS_AVX512F}) =="
 PASS=0
 for t in "${TESTS[@]}"; do
   src="$SCRIPT_DIR/${t}.cpp"
   bin="$TMP_BIN/$t"
+  extra_cxx=()
   extra_libs=(-lm)
   run_args=()
+  case "$t" in
+    *_avx512)
+      if [ "$HAS_AVX512F" -eq 1 ]; then
+        extra_cxx+=(-mavx512f -mavx512dq -mavx512vl -mfma)
+      fi
+      ;;
+  esac
   case "$t" in
     test_bwen_shard|test_bwen_dual_shard|test_bwen_dual_shard_avx512)
       extra_libs+=(-lpthread)
@@ -78,7 +91,7 @@ for t in "${TESTS[@]}"; do
   esac
 
   echo "--- [${t}] compile & run ---"
-  "$CXX" "${CXXFLAGS[@]}" "${INC_FLAGS[@]}" "$src" -o "$bin" "${extra_libs[@]}"
+  "$CXX" "${CXXFLAGS[@]}" "${extra_cxx[@]}" "${INC_FLAGS[@]}" "$src" -o "$bin" "${extra_libs[@]}"
   "$bin" "${run_args[@]}"
   PASS=$((PASS + 1))
 done

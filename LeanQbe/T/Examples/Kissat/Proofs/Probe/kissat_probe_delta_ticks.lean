@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe_delta_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Src.Probe

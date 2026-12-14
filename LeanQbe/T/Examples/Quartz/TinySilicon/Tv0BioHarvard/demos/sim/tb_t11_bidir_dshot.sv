@@ -5,8 +5,8 @@
 // Strictly 8-port Tiny Tapeout blackbox interface (RTL & Post-GRT SDF GLS ready!)
 //   Clock:    48.0 MHz (20.833333 ns/cyc)
 //   bootPort: 2'b10 (1-bit SPI Flash on uo[3:0]+ui[0], ALL uio[7:0] FREE!)
-//   uio[0]:   Single-wire half-duplex DShot600 ESC signal (pull-up idle HIGH,
-//             jumpered externally to ui_in[1] for QWAIT_UI_EDGE lock!)
+//   uio[0]:   Single-wire half-duplex DShot600 ESC signal (pull-up idle HIGH;
+//             Pass-5D edgeSrcUio=1 locks QWAIT_UI_EDGE directly on uio[0], ZERO ui_in jumpers!)
 //   uo_out[4]: HW UART TX (8N1, baudDiv=8 -> 6B eRPM_us telemetry + 0xAA PASS)
 //
 // Wire Spec @ 48.0 MHz:
@@ -45,9 +45,9 @@ module tb_t11_bidir_dshot;
   wire dut_out = (uio_out[0] === 1'b1);
   wire dshot_bus = dut_oe ? dut_out : (esc_oe ? esc_out : 1'b1);
 
-  // ui_in[7:6]=2'b10 (bootPort=10 static!), [5]=0 (no fault), [4]=1 (UART RX idle),
-  // [1]=dshot_bus (jumpered from uio[0]!), [0]=fl_miso
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, 2'b00, dshot_bus, fl_miso};
+  // ui_in[7:6]=2'b10 (bootPort=10 static!), ui_in[5:1]=5'b00000 (Pass-5D ZERO-JUMPER proof!),
+  // ui_in[0]=fl_miso
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_miso};
   wire [7:0] uio_in = {7'b1111111, dshot_bus};
 
   qspi_flash_model #(

@@ -1,12 +1,8 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Tiers
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_update
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

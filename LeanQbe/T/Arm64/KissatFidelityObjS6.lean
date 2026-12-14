@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefKittenCo
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefKittenShrinkAndShuffle
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefKittenExtractAndSolve
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainChunkHints
 
 /-!
 # Kissat Hint-Equality Shard `S6` for `Arm64.KissatFidelityObj`
@@ -29,111 +30,9 @@ public section
 namespace LeanQbe.T.Arm64.KissatFidelityObjS6
 
 open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T.MainChunkHints
 open LeanQbe.T.Examples.Kissat.Build
 open LeanQbe.T.Examples.Kissat.Build.Arm64
-
-private theorem chunksHints_append {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX : Nat} :
-    ∀ (cs₁ cs₂ : List (CompiledChunk T lt exits nX)),
-      chunksHints (cs₁ ++ cs₂) = chunksHints cs₁ ++ chunksHints cs₂
-  | [], _ => rfl
-  | c :: cs₁, cs₂ => by
-    show c.hints ++ chunksHints (cs₁ ++ cs₂) = (c.hints ++ chunksHints cs₁) ++ chunksHints cs₂
-    rw [chunksHints_append cs₁ cs₂, List.append_assoc]
-
-private theorem chunksHints_allChunks_nil {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} :
-    chunksHints (SegChunks.allChunks ([] : List (SegChunks T lt exits nX maxB))) = [] := rfl
-
-private theorem chunksHints_allChunks_cons {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} (s : SegChunks T lt exits nX maxB)
-    (ss : List (SegChunks T lt exits nX maxB)) :
-    chunksHints (SegChunks.allChunks (s :: ss)) =
-      chunksHints s.chunks ++ chunksHints (SegChunks.allChunks ss) := by
-  change chunksHints (s.chunks ++ SegChunks.allChunks ss) = _
-  exact chunksHints_append s.chunks (SegChunks.allChunks ss)
-
-private theorem hints_singleton_eq {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a : List T.Hints} {s : SegChunks T lt exits nX maxB}
-    (ha : a = chunksHints s.chunks) :
-    a = chunksHints (SegChunks.allChunks [s]) := by
-  rw [chunksHints_allChunks_cons, chunksHints_allChunks_nil, List.append_nil, ha]
-
-private theorem hints_cons_eq {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a b : List T.Hints} {s : SegChunks T lt exits nX maxB}
-    {ss : List (SegChunks T lt exits nX maxB)}
-    (ha : a = chunksHints s.chunks)
-    (hb : b = chunksHints (SegChunks.allChunks ss)) :
-    a ++ b = chunksHints (SegChunks.allChunks (s :: ss)) := by
-  rw [chunksHints_allChunks_cons, ha, hb]
-
-private theorem hints_append_allChunks {T : Target} {lt : LegalTarget} {exits : List Sym}
-    {nX maxB : Nat} {a b : List T.Hints} {ss₁ ss₂ : List (SegChunks T lt exits nX maxB)}
-    (ha : a = chunksHints (SegChunks.allChunks ss₁))
-    (hb : b = chunksHints (SegChunks.allChunks ss₂)) :
-    a ++ b = chunksHints (SegChunks.allChunks (ss₁ ++ ss₂)) := by
-  rw [SegChunks.allChunks_append, chunksHints_append, ha, hb]
-
-private theorem h_Definition_0 :
-    [Oracle.Arm64.Definition.hint_kissat_def_certify_unit] =
-      chunksHints Arm64.Definition.KissatDefCertifyUnit.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_1 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_max_vars,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_add_ticks,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_watch,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_assign,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_mtf,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_backtrack] =
-      chunksHints Arm64.Definition.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_2 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_propagate] =
-      chunksHints Arm64.Definition.KissatDefKittenPropagate.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_3 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_analyze_clause] =
-      chunksHints Arm64.Definition.KissatDefKittenAnalyzeClause.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_4 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_analyze] =
-      chunksHints Arm64.Definition.KissatDefKittenAnalyze.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_5 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_solve] =
-      chunksHints Arm64.Definition.KissatDefKittenSolve.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_6 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_core] =
-      chunksHints Arm64.Definition.KissatDefKittenCore.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_7 :
-    [Oracle.Arm64.Definition.hint_kissat_def_pick_random] =
-      chunksHints Arm64.Definition.cert.part1.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_8 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_shrink_and_shuffle] =
-      chunksHints Arm64.Definition.KissatDefKittenShrinkAndShuffle.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_9 :
-    [Oracle.Arm64.Definition.hint_kissat_def_kitten_extract_and_solve] =
-      chunksHints Arm64.Definition.KissatDefKittenExtractAndSolve.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Definition_10 :
-    [Oracle.Arm64.Definition.hint_kissat_find_definition_dir,
-      Oracle.Arm64.Definition.hint_kissat_find_gates_dir] =
-      chunksHints Arm64.Definition.cert.part2.chunks := by
-  t_kernel_rfl
 
 theorem h_sub_Definition :
     Oracle.Arm64.Definition.hints =
@@ -146,45 +45,16 @@ theorem h_sub_Definition :
         Arm64.Definition.KissatDefKittenCore.cert, Arm64.Definition.cert.part1,
         Arm64.Definition.KissatDefKittenShrinkAndShuffle.cert,
         Arm64.Definition.KissatDefKittenExtractAndSolve.cert, Arm64.Definition.cert.part2]) := by
-  change
-    [Oracle.Arm64.Definition.hint_kissat_def_certify_unit] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_max_vars,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_add_ticks,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_watch,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_assign,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_mtf,
-      Oracle.Arm64.Definition.hint_kissat_def_kitten_backtrack] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_propagate] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_analyze_clause] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_analyze] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_solve] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_core] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_pick_random] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_shrink_and_shuffle] ++
-    ([Oracle.Arm64.Definition.hint_kissat_def_kitten_extract_and_solve] ++
-    [Oracle.Arm64.Definition.hint_kissat_find_definition_dir,
-      Oracle.Arm64.Definition.hint_kissat_find_gates_dir]
-    ))))))))) = _
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_0
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_1
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_2
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_3
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_4
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_5
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_6
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_7
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_8
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Definition_9
-  exact hints_singleton_eq (T := armTarget) h_Definition_10
+  refine hints_take_drop_cons armTarget 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 1 6 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 7 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 8 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 9 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 10 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 11 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 12 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 13 1 ?_ ?_; t_kernel_rfl
+  refine hints_drop_cons armTarget 14 1 ?_ ?_; t_kernel_rfl
+  refine hints_singleton_eq (T := armTarget) ?_; t_kernel_rfl
 
 end LeanQbe.T.Arm64.KissatFidelityObjS6

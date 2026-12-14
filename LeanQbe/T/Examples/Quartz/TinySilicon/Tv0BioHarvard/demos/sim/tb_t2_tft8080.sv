@@ -4,8 +4,8 @@
 // External Tiny Tapeout pins ONLY (RTL & Post-GRT SDF GLS compatible!).
 //   bootPort = 2'b10 (1-bit SPI Flash on uo_out[0,1,3] & ui_in[0]), 48.0 MHz
 //   uio[7:0]  = 8-bit parallel data bus D[7:0] (uio_oe == 8'hFF)
-//   uo_out[5] = WR# active-low strobe (Pass-5C BIO-9, latches on rising edge!)
-//   uo_out[7] = D/C# (0=Command, 1=Data, driven by HW DAC_PWM static rail!)
+//   uo_out[5] = WR# active-low strobe (Pass-5D BIO-9, latches on rising edge!)
+//   uo_out[7] = D/C# (0=Command, 1=Data, native 1-cycle Pass-5D BIO-11!)
 //   uo_out[4] = HW UART TX (8N1, baudDiv=8 -> expects 0xAA on PASS)
 //   Optional +SAFE_MUX=1 checks Safe TT-Mux Silicon mode (min_wrl >= 4 cyc = 83.3 ns).
 // =============================================================================

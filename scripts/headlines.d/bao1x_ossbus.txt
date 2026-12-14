@@ -1,0 +1,107 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x open-source BIO-simulation bus (Path 1 pxbar + 9x qBioChannel, Path 2 Daric OSS
+# bridges, universal unmodified AmbaBus refinement & gate-level netlist transfer seam) <= std3.
+# Covers all 11 OssBus modules (Artifacts, Ahb2Apb, Axi2Ahb, BioChannel, DaricOssBridge,
+# PxbarCore, PxbarLeaves, Pxbar, RefinesSched, RefinesPath1, RefinesAmbaBus).
+
+# 1. Provenance, Yosys 0.65 Synthesis Pins & M1-M9 Quirk Catalog (Artifacts)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.allOssRepoPins_count
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.allOssSynthPins_count
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.allOssBusQuirks_count
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.canonicalOssBusQuirks_count
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.allOssSynthPins_sha256_len64
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts.allOssRepoPins_sha_len40
+
+# 2. Migen AHB2APB Bridge & M1/M3/M4 Quirk Witnesses (Ahb2Apb, 84 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.qAhb2Apb_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.stepAhb2Apb_eq_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_reset_step
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_write_txn
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_read_txn
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_quirk_m1_hsize1_pstrb
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_quirk_m3_read_phantom_psel
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb.ahb2Apb_quirk_m4_write_ignores_pready
+
+# 3. Provartec AXI2AHB Bridge & M2/M5/M6 Quirk Witnesses (Axi2Ahb, 2,428 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.qAxi2Ahb_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.stepAxi2Ahb_eq_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_reset_reaches_idle
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_write_body_6cyc
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_single_write_from_read0
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_single_write_from_read1
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_read_body_7cyc
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_single_read_from_read1
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_quirk_m2_ignores_wstrb
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_quirk_m5_resp_full_drops_bvalid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.axi2Ahb_quirk_m6_cmd_pop_clears_err
+
+# 4. Composed Two-Clock BIO Channel axil_cdc + axi2ahb + AHB2APB (BioChannel, 2,842 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioChannel_flop_accounting
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.qBioChannel_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.stepBioChannel_split
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioChannel_reset_reaches_inv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioPort_ahb2ApbInRange
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioChannel_cdc_trace_safety
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.pBridge_write_body_6cyc
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.pBridge_read_body_7cyc
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioChannel_write_refines_apb
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.bioChannel_read_refines_apb
+
+# 5. Path 2 Daric OSS Replacement Bridges (DaricOssBridge, 56 FF / 83 FF / 91 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.daricOssBridge_dims
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToApb_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qApbMux16_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToApbBioMux_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToAhbSyncB0_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToAhbSync_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.decodeBioPort_apbIdx_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToApbBioMux_write_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToApbBioMux_read_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToAhbSync_single_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.DaricOssBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssAhbToAhbSyncB0_single_exact
+
+# 6. Path 1 pxbar Crossbar Models, Decomposition & Exact BIO Routing (PxbarCore, PxbarLeaves, Pxbar)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar_exact_flop_counts
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar1x9State_size
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar2x9State_size
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar2x15State_size
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar1x9Bio_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x9Bio_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioPortPxbar15Slot_eq_add2
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.decodeBioPort_pxbar_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_step_decomposes
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_outAt_decomposes
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15FullRd_step_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15FullWr_step_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar2x15ReadyState_idleInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Pxbar LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_bio_read_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Pxbar LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_bio_write_exact
+
+# 7. Universal Two-Clock Input Discipline & Channel Refinement (RefinesSched, RefinesPath1)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesSched LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbarCleanWriteInputs_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesSched LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbarCleanReadInputs_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesSched LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChannel_idle_pad_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChannel_write_clean_apb
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChannel_read_clean_apb
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChanCleanWriteSched_canon
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChanCleanWriteSched_padded
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChanCleanReadSched_canon
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesPath1 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.bioChanCleanReadSched_padded
+
+# 8. Universal Unmodified AmbaBus Refinement, Gate-Level Netlist Transfer & Non-Vacuity (RefinesAmbaBus)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ambaBus_store_commit_aligned
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ambaBus_load_of_bioApbReadSpec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBioBus_path1_write_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBioBus_path1_read_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBioBus_path1_trace_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossPath1FabricFaithful_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.daricOssBridge_path2_write_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.daricOssBridge_path2_read_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossPath2FabricFaithful_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlistStepEquiv_postState
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlist_path1_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlist_path2_refines_ambaBus
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBus_refines_ambaBus_nonvacuous

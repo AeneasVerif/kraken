@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -58,16 +57,23 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
     SpecTable.has_at hExt 1 rfl (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
-  have hRec := Spec.Tiers.has_kissat_record_glue_used hTr
+  have hRec : Γ.Has "kissat_record_glue_used" Spec.Tiers.recordGlueUsedSpec :=
+    SpecTable.has_at hTr 7 rfl (by xfree)
   have hDefrag := has_kissat_defrag_vectors hWt
   have hPush := has_kissat_push_watch hWt
   have hUnw := has_kissat_unwatch_large hWt
-  have hLit := Spec.Deduce.has_kissat_analyze_literal hOwn
-  have hRsn := Spec.Deduce.has_kissat_analyze_reason hOwn
-  have hClr := Spec.Deduce.has_kissat_reset_analyzed hOwn
-  have hLarge := Spec.Deduce.has_kissat_large_on_the_fly_strengthen hOwn
-  have hBin := Spec.Deduce.has_kissat_binary_on_the_fly_strengthen hOwn
-  have hSub := Spec.Deduce.has_kissat_on_the_fly_subsume hOwn
+  have hLit : Γ.Has "kissat_analyze_literal" Spec.Deduce.analyzeLiteralSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hRsn : Γ.Has "kissat_analyze_reason" Spec.Deduce.analyzeReasonSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hClr : Γ.Has "kissat_reset_analyzed" Spec.Deduce.resetAnalyzedSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hLarge : Γ.Has "kissat_large_on_the_fly_strengthen" Spec.Deduce.largeOtfsSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hBin : Γ.Has "kissat_binary_on_the_fly_strengthen" Spec.Deduce.binaryOtfsSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.Deduce.otfsSubsumeSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
   unfold Src.Deduce.fns Spec.Deduce.specs
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_analyze_literal_wp Γ⟩
@@ -79,7 +85,9 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_on_the_fly_subsume_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_deduce_first_uip_clause_wp Γ hLit hRsn hClr hLarge hBin hSub⟩
 
+public theorem specs_noExit : Spec.Deduce.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Deduce.fns, Spec.Deduce.specs, deps, specs_sigs, Spec.Deduce.specs_noExit, cert⟩
+  ⟨Src.Deduce.fns, Spec.Deduce.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

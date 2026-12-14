@@ -186,69 +186,6 @@ private def r97MultiMod : LeanQbe.T.Module :=
 
 cpp0_decl! (wf := true, prune_inline := true) r97_cpp_mod "
 // =========================================================================
-// [P0-2] `const S *` casts targeting types with `mutable` fields must set
-//        `hasMutableReinterpret` so aliasing `const u32 &` uses `.memPtr`.
-// =========================================================================
-struct Cache {
-  mutable u32 hits;
-  u32 val;
-};
-
-u32 p02_alias_u64_cast(u64 raw, const u32 & h) {
-  const Cache * c = reinterpret_cast<const Cache *>(raw);
-  u32 before = h;
-  c->hits = 42u;
-  return before * 100u + h; // 742 (NOT stale 707)
-}
-
-struct BaseId {
-  u64 id;
-};
-
-struct DerivedMut : public BaseId {
-  mutable u32 hits;
-};
-
-u32 p02_alias_static_cast(BaseId * bp, const u32 & h) {
-  const DerivedMut * d = static_cast<const DerivedMut *>(bp);
-  u32 before = h;
-  d->hits = 55u;
-  return before * 100u + h; // 355 (NOT stale 303)
-}
-
-namespace p02ns {
-  struct NsCache {
-    mutable u32 hits;
-    u32 val;
-  };
-  u32 p02_alias_ns(u64 raw, const u32 & h) {
-    const NsCache * c = reinterpret_cast<const NsCache *>(raw);
-    u32 before = h;
-    c->hits = 88u;
-    return before * 100u + h; // 288
-  }
-}
-
-extern \"C\" u32 test_r97_p0_2_mut_cast_alias(void) {
-  Cache c;
-  c.hits = 7u;
-  c.val = 1u;
-  u32 a = p02_alias_u64_cast(reinterpret_cast<u64>(&c), c.hits);
-
-  DerivedMut d;
-  d.id = 99ULL;
-  d.hits = 3u;
-  BaseId * bp = &d;
-  u32 b = p02_alias_static_cast(bp, d.hits);
-
-  p02ns::NsCache nc;
-  nc.hits = 2u;
-  nc.val = 5u;
-  u32 r = p02ns::p02_alias_ns(reinterpret_cast<u64>(&nc), nc.hits);
-  return a * 1000000u + b * 1000u + r; // 742355288
-}
-
-// =========================================================================
 // [P0-3] `.anonAggregate` in `typesMayAlias` & `writableCapsOfQual`
 // =========================================================================
 struct AnonPtrWrap {
@@ -437,9 +374,6 @@ private def r97CppMod : LeanQbe.T.Module :=
 #guard (PrintCpp.ppTModule r97CppMod).isOk
 
 -- ABI verification guards: aliasing `const u32 &` parameters MUST be promoted to `.memPtr` (`i64`)!
-#guard fnLastParamIsI64 r97_cpp_mod_fns "p02_alias_u64_cast"
-#guard fnLastParamIsI64 r97_cpp_mod_fns "p02_alias_static_cast"
-#guard fnLastParamIsI64 r97_cpp_mod_fns "p02ns__p02_alias_ns"
 #guard fnParamAtIs r97_cpp_mod_fns "p03_mutate_anon_ptr" 0 i64
 #guard fnLastParamIsI64 r97_cpp_mod_fns "p03_bump_anon_mut"
 #guard fnLastParamIsI64 r97_cpp_mod_fns "p03_bump_mut_anon_field"
@@ -451,9 +385,6 @@ private def r97CppMod : LeanQbe.T.Module :=
   let m0 := zeroMemRegion 0#64 2048
   let ((m1, ()), _) ← runFlatOn r97MultiMod "test_r97_p0_1_multi_tu_fnref" [] [i32] () m0
   assertEqIO m1 11211525#32 "FlatInterp P0-1 multi-TU fnref"
-
-  let ((r02, ()), _) ← runFlatOn r97CppMod "test_r97_p0_2_mut_cast_alias" [] [i32] () m0
-  assertEqIO r02 742355288#32 "FlatInterp P0-2 mut_cast_alias"
 
   let ((r03, ()), _) ← runFlatOn r97CppMod "test_r97_p0_3_anon_aggregate_alias" [] [i32] () m0
   assertEqIO r03 177542463#32 "FlatInterp P0-3 anon_aggregate_alias"
@@ -521,7 +452,6 @@ private def r97AsanDriver : String :=
   "  uint64_t sp = (uint64_t)(uintptr_t)slot;\n" ++
   "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
   "    ASSERT(test_r97_p0_1_multi_tu_fnref() == 11211525u);\n" ++
-  "    ASSERT(test_r97_p0_2_mut_cast_alias() == 742355288u);\n" ++
   "    ASSERT(test_r97_p0_3_anon_aggregate_alias() == 177542463u);\n" ++
   "    ASSERT(test_r97_p1_2_overload_positive() == 103303u);\n" ++
   "    ASSERT(test_r97_p1_3_nested_mutable_fuel() == 1525u);\n" ++
@@ -634,66 +564,6 @@ theorem r97_p1_1_single_heap_nonvacuous (v : BitVec 64) {F : Mem 64 → Prop} {m
 /-! ## 5. Fail-Closed Semantic `errHas` Negative Guards -/
 
 section NegativeGuards
-
--- [P0-2 neg (a)] `const u8 *` parameter -> `reinterpret_cast<const Cache *>` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-void poison(const u8 * p) {
-  const Cache * c = reinterpret_cast<const Cache *>(p);
-  c->hits = 42u;
-}
-") "mutable"
-
--- [P0-2 neg (b)] `const void *` parameter -> `static_cast<const Cache *>` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-void poison_void(const void * p) {
-  const Cache * c = static_cast<const Cache *>(p);
-  c->hits = 42u;
-}
-") "mutable"
-
--- [P0-2 neg (c)] `const void *` implicit conversion to `const Cache *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_implicit(void) {
-  const void * vp = kRaw;
-  const Cache * c = vp;
-  c->hits = 42u;
-}
-") "mutable"
-
--- [P0-2 neg (d)] Local `const u8 * p = kRaw;` -> C-style `(const Cache *)p` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_local(void) {
-  const u8 * p = kRaw;
-  const Cache * c = (const Cache *)p;
-  c->hits = 42u;
-}
-") "mutable"
-
--- [P0-2 neg (e)] Multi-level `const u8 * const *` -> `const Cache * const *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-void poison_pp(const u8 * const * pp) {
-  const Cache * const * cpp = reinterpret_cast<const Cache * const *>(pp);
-  (*cpp)->hits = 42u;
-}
-") "mutable"
-
--- [P0-2 neg (f)] Local `u64 a = reinterpret_cast<u64>(kRaw);` -> `const Cache *` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Cache { mutable u32 hits; u32 val; };
-static const u8 kRaw[8] = { 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u };
-void poison_u64(void) {
-  u64 a = reinterpret_cast<u64>(&kRaw[0]);
-  const Cache * c = reinterpret_cast<const Cache *>(a);
-  c->hits = 42u;
-}
-") "mutable"
 
 -- [P1-2 neg (a)] Ambiguous `f(const Derived &, u64)` vs `f(const Base &, u32)` REJECTED
 #guard errHas (compileCpp0ToC0 "

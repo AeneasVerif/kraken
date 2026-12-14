@@ -13,12 +13,7 @@ public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Cert
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Lit
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Meta
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Sk0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Sk1
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk1
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk2
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -27,9 +22,6 @@ meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Cert
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Meta
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Lit
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk0
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk1
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk2
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Chk3
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `flintArfArm64Cert`: sharded AAPCS64 Arm64 `LinkedCert` over all `102` functions
-  of `flintArfUnit.mod` (`19` parallel `Seg*` shards).
+  of `flintArfUnit.mod` (`19` slices in `2` `SBatch*` batches).
 * `flintArfImg`: kernel-validated relocation-free code image assembled from `7`
   multi-file `ImageCheck` shards exporting `14` symbol(s).
 * `@[native_realization] flintArfReal : Realization byteSem flintArfUnit`

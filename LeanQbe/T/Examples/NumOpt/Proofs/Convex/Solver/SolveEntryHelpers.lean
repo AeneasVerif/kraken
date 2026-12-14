@@ -464,13 +464,13 @@ public theorem bwenVsolvCfgMem_eq_cells (cfgPtr : BitVec 64) (cfg : BwenVsolvCfg
       (cell64 (cfgPtr + 8#64 + 8#64) (u32PairToU64 cfg.enableScreen cfg.checkFreq) ⋆
         (cell64 (cfgPtr + 8#64 + 8#64 + 8#64) (u32PairToU64 cfg.warmStart cfg.reserved) ⋆
           emp)))) = _
-  rw [show cfgPtr + 8#64 + 8#64 = cfgPtr + 16#64 by bv_omega,
-      show cfgPtr + 16#64 + 8#64 = cfgPtr + 24#64 by bv_omega,
+  rw [show cfgPtr + 8#64 + 8#64 = cfgPtr + 16#64 by wnf_omega,
+      show cfgPtr + 16#64 + 8#64 = cfgPtr + 24#64 by wnf_omega,
       ← cell_i32_pair_eq_cell64 (cfgPtr + 16#64) cfg.enableScreen cfg.checkFreq,
       ← cell_i32_pair_eq_cell64 (cfgPtr + 24#64) cfg.warmStart cfg.reserved,
-      show cfgPtr + 16#64 + 4 = cfgPtr + 20#64 by bv_omega,
-      show cfgPtr + 24#64 + 4 = cfgPtr + 28#64 by bv_omega, sep_emp]
-  ac_rfl
+      show cfgPtr + 16#64 + 4 = cfgPtr + 20#64 by wnf_omega,
+      show cfgPtr + 24#64 + 4 = cfgPtr + 28#64 by wnf_omega, sep_emp]
+  fperm
 
 public theorem bwenVsolvStateMem_split_cert (stPtr : BitVec 64) (st : BwenVsolvStateStruct) :
     BwenVsolvStateMem stPtr st =
@@ -776,14 +776,14 @@ public theorem finish_solve_and_check {probPtr plen auxPtr alen workPtr wlen : B
         BwenVsolvCfgMem (workPtr + BitVec.ofNat 64 (hdrAndOut + 104)) cfg ⋆
         VsolvStateMem (workPtr + BitVec.ofNat 64 (hdrAndOut + 104 + 32)) st' sb' ⋆
         Rtail ⋆ bytes auxPtr ab ⋆ R)) m' := by
-    dsimp only [hdrAndOut, hdrWs'] at hm' ⊢; exact sep_cast hm' (by ac_rfl)
+    dsimp only [hdrAndOut, hdrWs'] at hm' ⊢; exact sep_cast hm' (by fperm)
   have hm2 := sep_mono hFromProb hm1
   rw [sep_emp] at hm2
   have hm3 : ((array64 workPtr hdrWs' ⋆ BwenProbMem (workPtr + BitVec.ofNat 64 hdrAndOut) ps ⋆
       BwenVsolvCfgMem (workPtr + BitVec.ofNat 64 (hdrAndOut + 104)) cfg ⋆
       VsolvStateMem (workPtr + BitVec.ofNat 64 (hdrAndOut + 104 + 32)) st' sb' ⋆ Rtail) ⋆
       (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m' := by
-    dsimp only [hdrAndOut, hdrWs'] at hm2 ⊢; exact sep_cast hm2 (by ac_rfl)
+    dsimp only [hdrAndOut, hdrWs'] at hm2 ⊢; exact sep_cast hm2 (by fperm)
   obtain ⟨⟨wb', hwbL, htake, hbeta⟩, hmWb⟩ := sep_map_exists
     (P' := fun (s : { wb' : List UInt8 // wb'.length = wwsZ.length * 8 ∧
         wb'.take bwenOutHdrBytes = bytes64 hdrWs' ∧
@@ -796,7 +796,7 @@ public theorem finish_solve_and_check {probPtr plen auxPtr alen workPtr wlen : B
   have hrc01 : (if finalCert then 1#64 else 0#64) = 0#64 ∨
       (if finalCert then 1#64 else 0#64) = 1#64 := by cases finalCert <;> simp
   refine hQ (if finalCert then 1#64 else 0#64) wb' m' (by omega) hrc01
-    (sep_cast hmWb (by ac_rfl)) ?_ ?_ ?_
+    (sep_cast hmWb (by fperm)) ?_ ?_ ?_
   · intro hrc1
     have hfc : finalCert = true := by
       cases finalCert
@@ -892,7 +892,7 @@ public theorem vsolv_split_screen (stPtr : BitVec 64) (st : BwenVsolvStateStruct
     array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
     array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
     array64 st.pRTmp sb.rTmpWs, fun scrBs' out' => ?_⟩
-  unfold VsolvStateMem; rw [bwenVsolvStateMem_split_cert]; dsimp only [stTailArr]; ac_rfl
+  unfold VsolvStateMem; rw [bwenVsolvStateMem_split_cert]; dsimp only [stTailArr]; fperm
 
 public theorem vsolv_split_checkVal (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -904,7 +904,7 @@ public theorem vsolv_split_checkVal (stPtr : BitVec 64) (st : BwenVsolvStateStru
     array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆
     array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
     array64 st.pRTmp sb.rTmpWs, fun w2nWs' out' => ?_⟩
-  unfold VsolvStateMem; rw [bwenVsolvStateMem_split_cert]; dsimp only [stTailArr]; ac_rfl
+  unfold VsolvStateMem; rw [bwenVsolvStateMem_split_cert]; dsimp only [stTailArr]; fperm
 
 public theorem vsolv_split_refr (stPtr : BitVec 64) (st : BwenVsolvStateStruct) (sb : VsolvBufs) :
     ∃ Rf : Mem 64 → Prop, ∀ (rWs' : List (BitVec 64)),
@@ -915,7 +915,7 @@ public theorem vsolv_split_refr (stPtr : BitVec 64) (st : BwenVsolvStateStruct) 
     array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆
     array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
     array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs, fun rWs' => ?_⟩
-  unfold VsolvStateMem; ac_rfl
+  unfold VsolvStateMem; fperm
 
 public theorem vsolv_split_rescale (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -930,7 +930,7 @@ public theorem vsolv_split_rescale (stPtr : BitVec 64) (st : BwenVsolvStateStruc
     array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs, fun thWs' out' => ?_⟩
   unfold VsolvStateMem; dsimp only; rw [bwenVsolvStateMem_split_cert]
   conv => lhs; rw [array64_split_null st.pBeta sb.betaWs]
-  dsimp only [stTailArr]; ac_rfl
+  dsimp only [stTailArr]; fperm
 
 public theorem vsolv_split_bprev_scr (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -942,7 +942,7 @@ public theorem vsolv_split_bprev_scr (stPtr : BitVec 64) (st : BwenVsolvStateStr
     array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆
     array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
     array64 st.pRTmp sb.rTmpWs, fun bpWs scrBs => ?_⟩
-  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; fperm
 
 public theorem vsolv_split_rollback (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -954,7 +954,7 @@ public theorem vsolv_split_rollback (stPtr : BitVec 64) (st : BwenVsolvStateStru
     array64 st.pColNorm2 sb.cn2Ws ⋆ array64 st.pColNormHi sb.cnhWs ⋆
     array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
     array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs, fun betaWs' => ?_⟩
-  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; fperm
 
 public theorem vsolv_split_beta (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -966,7 +966,7 @@ public theorem vsolv_split_beta (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
     array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
     array64 st.pRTmp sb.rTmpWs, fun betaWs' => ?_⟩
-  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; fperm
 
 public theorem vsolv_split_theta (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -978,7 +978,7 @@ public theorem vsolv_split_theta (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
     array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs ⋆
     array64 st.pRTmp sb.rTmpWs, fun thWs' => ?_⟩
-  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; fperm
 
 public theorem vsolv_split_theta_rtmp (stPtr : BitVec 64) (st : BwenVsolvStateStruct)
     (sb : VsolvBufs) :
@@ -991,7 +991,7 @@ public theorem vsolv_split_theta_rtmp (stPtr : BitVec 64) (st : BwenVsolvStateSt
     array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
     array64 st.pBetaPrev sb.betaPrevWs ⋆ array64 st.pBetaTmp sb.betaTmpWs,
     fun thWs' rTmpWs' => ?_⟩
-  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame; rw [vsolv_st_words_eq]; fperm
 
 @[expose] public def PostSolveInv (workPtr auxPtr probPtrW cfgPtrW stPtrW : BitVec 64)
     (ab : List UInt8) (ps : BwenProbStruct) (pbP : ProbBufs) (cfg : BwenVsolvCfgStruct)
@@ -1050,7 +1050,7 @@ public theorem vsolv_open_hdr (stPtr : BitVec 64) (st : BwenVsolvStateStruct) (s
     array64 st.pColNormHi sb.cnhWs ⋆ array64 st.pGrpFrob sb.gfrobWs ⋆ array64 st.pR sb.rWs ⋆
     array64 st.pWork2n sb.w2nWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
     array64 st.pBetaTmp sb.betaTmpWs ⋆ array64 st.pRTmp sb.rTmpWs, ?_⟩
-  unfold VsolvStateMem OpaqueFrame stWords; rw [vsolv_st_words_eq]; ac_rfl
+  unfold VsolvStateMem OpaqueFrame stWords; rw [vsolv_st_words_eq]; fperm
 
 public theorem vsolv_open_st_rd {stPtr : BitVec 64} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
     {R1 R2 R3 : Mem 64 → Prop} {m : Mem 64}
@@ -1058,7 +1058,7 @@ public theorem vsolv_open_st_rd {stPtr : BitVec 64} {st : BwenVsolvStateStruct} 
     ∃ Rf : Mem 64 → Prop, (array64 stPtr (stWords st) ⋆ OpaqueFrame Rf) m := by
   obtain ⟨Rs, hO⟩ := vsolv_open_hdr stPtr st sb
   exact ⟨R1 ⋆ R2 ⋆ OpaqueFrame Rs ⋆ R3,
-    by rw [hO] at hm; unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)⟩
+    by rw [hO] at hm; unfold OpaqueFrame at hm ⊢; exact sep_cast hm (by fperm)⟩
 
 public theorem vsolv_open_cfg_st_rd {cfgPtr stPtr : BitVec 64} {cfg : BwenVsolvCfgStruct}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
@@ -1071,14 +1071,14 @@ public theorem vsolv_open_cfg_st_rd {cfgPtr stPtr : BitVec 64} {cfg : BwenVsolvC
     cell (t := i32) (cfgPtr + 20#64) cfg.checkFreq ⋆
     cell (t := i32) (cfgPtr + 24#64) cfg.warmStart ⋆
     cell (t := i32) (cfgPtr + 28#64) cfg.reserved ⋆ OpaqueFrame Rs ⋆ R2, ?_⟩
-  rw [bwenVsolvCfgMem_eq_cells, hO] at hm; unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
+  rw [bwenVsolvCfgMem_eq_cells, hO] at hm; unfold OpaqueFrame at hm ⊢; exact sep_cast hm (by fperm)
 
 public theorem vsolv_open_st_cfg_rd {cfgPtr stPtr : BitVec 64} {cfg : BwenVsolvCfgStruct}
     {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
     (hm : (R1 ⋆ VsolvStateMem stPtr st sb ⋆ (BwenVsolvCfgMem cfgPtr cfg ⋆ R2)) m) :
     ∃ Rf : Mem 64 → Prop,
       (cell64 cfgPtr cfg.tol ⋆ array64 stPtr (stWords st) ⋆ OpaqueFrame Rf) m :=
-  vsolv_open_cfg_st_rd (R1 := R1) (R2 := R2) (sep_cast hm (by ac_rfl))
+  vsolv_open_cfg_st_rd (R1 := R1) (R2 := R2) (sep_cast hm (by fperm))
 
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.SolveEntry

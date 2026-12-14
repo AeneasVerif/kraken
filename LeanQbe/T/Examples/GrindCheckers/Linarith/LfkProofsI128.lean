@@ -8,9 +8,8 @@ public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
 import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -280,6 +279,28 @@ private theorem lfk_i128_side_post (termsPtr workPtr : BitVec 64) (ts ws ws' : L
   rw [← hprod] at hacc
   exact hacc
 
+local fc_recipe! i128_load64 (idx addr hlt hm) := "
+  c0_hsteps_nogrp
+  refine wp_load_array64 (i := $idx) $addr $hlt (by fperm $hm) ?_
+"
+
+local fc_recipe! i128_hload (hld) := "
+  c0_hsteps_nogrp
+  refine FC.Head.head_wp_load rfl $hld ?_
+"
+
+local fc_recipe! i128_call (h spec) := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+  apply $h
+  dsimp only [$spec, vals, Tup.map, Arg.val]
+"
+
+local fc_recipe! i128_err (h1 h2 err) := "
+  fbranch $h1 $h2
+  · c0_hsteps; exact $err
+"
+
 /-- `lfk_add128_pair` satisfies `lfkAdd128PairSpec`. -/
 public theorem lfk_add128_pair_wp (Γ : Env) :
     ∀ xs m Q X, lfkAdd128PairSpec xs m Q X → Func.wp Γ lfk_add128_pair_body xs m Q X := by
@@ -298,7 +319,7 @@ public theorem lfk_check_eq_i128_wp (Γ : Env) :
   rintro ⟨workPtr, nVars, ⟨⟩⟩ mem Q X ⟨ws, R, hm, hnv, hwfit, hnv32, hQ⟩
   change BitVec 64 at workPtr nVars
   unfold Func.wp lfk_check_eq_i128_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64])
     (fun (v, b, ()) ml => ml = mem ∧ v.toNat ≤ nVars.toNat ∧ b.toNat = 4 * v.toNat ∧
       (∀ u < v.toNat, accVal128 ws u = 0))
@@ -334,19 +355,12 @@ public theorem lfk_check_eq_i128_wp (Γ : Env) :
     have hb2_64 : b.toNat + (2#64 : BitVec 64).toNat < 2 ^ 64 :=
       Nat.lt_trans (Nat.add_lt_add_left (by decide : 2 < 3) b.toNat) hb_fit64
     have hb3_64 : b.toNat + (3#64 : BitVec 64).toNat < 2 ^ 64 := hb_fit64
-    c0_hstraight
-    refine wp_load_array64 (i := b.toNat) (Common.addr_mul8_var workPtr b) hws0 (by fperm hm) ?_
-    c0_hstraight
-    refine wp_load_array64 (i := b.toNat + 2)
-      (Common.addr_add_mul8 workPtr b 2#64 hb2_64) hws2 (by fperm hm) ?_
+    frecipe i128_load64 b.toNat (Common.addr_mul8_var workPtr b) hws0 hm
+    frecipe i128_load64 (b.toNat + 2) (Common.addr_add_mul8 workPtr b 2#64 hb2_64) hws2 hm
     fbranch hne02 h02_raw
     · c0_hsteps; exact hQ 0#64 (fun h => absurd h (by decide))
-    c0_hstraight
-    refine wp_load_array64 (i := b.toNat + 1)
-      (Common.addr_add_mul8 workPtr b 1#64 hb1_64) hws1 (by fperm hm) ?_
-    c0_hstraight
-    refine wp_load_array64 (i := b.toNat + 3)
-      (Common.addr_add_mul8 workPtr b 3#64 hb3_64) hws3 (by fperm hm) ?_
+    frecipe i128_load64 (b.toNat + 1) (Common.addr_add_mul8 workPtr b 1#64 hb1_64) hws1 hm
+    frecipe i128_load64 (b.toNat + 3) (Common.addr_add_mul8 workPtr b 3#64 hb3_64) hws3 hm
     fbranch hne13 h13_raw
     · c0_hsteps; exact hQ 0#64 (fun h => absurd h (by decide))
     c0_hsteps
@@ -376,7 +390,7 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
   have htmLen : terms.length = nt.toNat := decodeTerms_length ts 0 nt.toNat
   have hw8fit : 8 * ws.length ≤ 2 ^ 64 := mul8_le_2p64 hwfit
   unfold Func.wp lfk_accum_hyp_i128_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (t, ()) ml => ∃ ws' : List (BitVec 64),
       ws'.length = ws.length ∧ t.toNat ≤ nt.toNat ∧
@@ -403,13 +417,11 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
     have h2t1_lt : 2 * t.toNat + 1 < ts.length := by omega
     let vWBv := ts[2 * t.toNat]'h2t_lt
     let cW := ts[2 * t.toNat + 1]'h2t1_lt
-    c0_hstraight
-    refine FC.Head.head_wp_load rfl hld0 ?_
-    c0_hstraight
-    refine FC.Head.head_wp_load rfl hld1 ?_
+    frecipe i128_hload hld0
+    frecipe i128_hload hld1
     fbranch hv_bad hv_lt
     · c0_hsteps; exact hQ 0#64 ws' ml hwl hml (fun h => absurd h (by decide))
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (_ : Tup Val []) m' => ∃ ws1 : List (BitVec 64),
       ws1.length = ws.length ∧
       (array64 termsPtr ts ⋆ array64 workPtr ws1 ⋆ R) m' ∧
@@ -434,7 +446,7 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
       · fbranch hcnz hcz
         · let cneg := cW >>> (63 : BitVec 64)
           have hcneg : cneg = 0#64 ∨ cneg = 1#64 := bv_shr63_eq cW
-          c0_hstraight
+          c0_hsteps_nogrp
           fjoin_tup (fun (cm : Tup Val [i64]) m' => m' = ml ∧
             cm.1 = (if cneg ≠ 0#64 then 0#64 - cW else cW))
           · rintro ⟨cmag, ⟨⟩⟩ m1 ⟨hm1_eq, hcmag⟩; subst m1
@@ -442,7 +454,7 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
             dsimp only at hcmag
             have hcRaw : signedMag cmag.toNat cneg = cW.toInt := by
               rw [hcmag]; exact signedMag_of_raw cW
-            c0_hstraight
+            c0_hsteps_nogrp
             let plo := wmag * cmag
             let phi := BitVec.ofNat 64 (wmag.toNat * cmag.toNat / 2 ^ 64)
             have hmul : plo.toNat + 2 ^ 64 * phi.toNat = wmag.toNat * cmag.toNat := by
@@ -489,10 +501,7 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
               · have hml_sl := lfk_i128_side_pre termsPtr workPtr ts ws' R ml vWBv.toNat 0
                   h4vw2 hw'fit hml
                 rw [Nat.add_zero, ← hptr0] at hml_sl
-                c0_hstraight
-                apply wp_call_of_spec
-                apply hAddPair
-                dsimp only [lfkAdd128PairSpec, vals, Tup.map, Arg.val]
+                frecipe i128_call hAddPair lfkAdd128PairSpec
                 refine ⟨_, _, _, hml_sl, fun st lo' hi' m1 hm1_sl hst => ?_⟩
                 c0_hsteps
                 rw [hptr0, ← Nat.add_zero (4 * vWBv.toNat)] at hm1_sl
@@ -507,10 +516,7 @@ public theorem lfk_accum_hyp_i128_wp (Γ : Env)
               · have hml_sl := lfk_i128_side_pre termsPtr workPtr ts ws' R ml vWBv.toNat 2
                   h4nv hw'fit hml
                 rw [← hptr2] at hml_sl
-                c0_hstraight
-                apply wp_call_of_spec
-                apply hAddPair
-                dsimp only [lfkAdd128PairSpec, vals, Tup.map, Arg.val]
+                frecipe i128_call hAddPair lfkAdd128PairSpec
                 refine ⟨_, _, _, hml_sl, fun st lo' hi' m1 hm1_sl hst => ?_⟩
                 c0_hsteps
                 rw [hptr2] at hm1_sl
@@ -629,18 +635,13 @@ public theorem lfk_accum_i128_wp (Γ : Env)
   have h4eq : (4 * nVarsBv).toNat = 4 * nVarsBv.toNat :=
     bv64_mul4_toNat nVarsBv (mul4_lt_2p64 hnv32)
   unfold Func.wp lfk_accum_i128_body
-  c0_hstraight
-  refine wp_load_array64 (i := 0) (Common.addr_mul8_imm probPtr 0) hp0 (by fperm hm) ?_
-  c0_hstraight
-  refine wp_load_array64 (i := 1) (Common.addr_mul8_imm probPtr 1) hp1 (by fperm hm) ?_
+  frecipe i128_load64 0 (Common.addr_mul8_imm probPtr 0) hp0 hm
+  frecipe i128_load64 1 (Common.addr_mul8_imm probPtr 1) hp1 hm
   fbranch hwlen_bad hwlen_ok
   · c0_hsteps; exact hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
   have h4nv : 4 * nVarsBv.toNat ≤ wws.length := by
     rw [← h4eq, ← hwl]; exact hwlen_ok
-  c0_hstraight
-  apply wp_call_of_spec
-  apply hZero
-  dsimp only [bnZeroSpec, vals, Tup.map, Arg.val]
+  frecipe i128_call hZero bnZeroSpec
   refine ⟨wws, _, show (4 * (pws[0] >>> 32)).toNat ≤ wws.length from h4eq ▸ h4nv,
     by fperm hm, fun m0 hm0_raw => ?_⟩
   have hm0 : (array64 probPtr pws ⋆ array64 certPtr cws ⋆
@@ -651,7 +652,7 @@ public theorem lfk_accum_i128_wp (Γ : Env)
   have hz := lfk_i128_zero_post wws nVarsBv.toNat h4nv
   rw [← h4eq] at hz
   rcases hz with ⟨hwws0_len, hwws0_zero⟩
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (h, pIdx, hasStrict, ()) ml =>
       ∃ (wws' : List (BitVec 64)) (hs : List LinHyp) (ws : List Int),
@@ -676,10 +677,10 @@ public theorem lfk_accum_i128_wp (Γ : Env)
   change BitVec 64 at h pIdx hasStrict
   rcases hi with ⟨wws', hs, ws, hwl', hhl, hpl', hml, hdec, hhsl, hwsl, hvars, hnn, hst01,
     hst1, hacc⟩
+  have hfailL : Q (0#64, ()) ml := hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
   fbranch hh_lt_raw hh_ge_raw
   · have hh_lt' : h.toNat < nHypsBv.toNat := hh_lt_raw
-    fbranch hp_bad hp_ok
-    · c0_hsteps; exact hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
+    frecipe i128_err hp_bad hp_ok hfailL
     have hp_lt : pIdx.toNat < pws.length := hpl ▸ hp_ok
     let hw := pws[pIdx.toNat]'hp_lt
     let kindBv := hw &&& 255#64
@@ -688,16 +689,10 @@ public theorem lfk_accum_i128_wp (Γ : Env)
       rw [hcl_eq, ← hnh_nat]; exact Nat.add_lt_add_left hh_lt' 2
     have h2h_fit : (2#64 : BitVec 64).toNat + h.toNat < 2 ^ 64 :=
       Nat.lt_trans h2h_lt (Nat.lt_trans hcfit (by decide : 2 ^ 58 < 2 ^ 64))
-    c0_hstraight
-    refine wp_load_array64 (i := pIdx.toNat) (Common.addr_mul8_var probPtr pIdx)
-      hp_lt (by fperm hml) ?_
-    fbranch hkind_bad hkind_le
-    · c0_hsteps; exact hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
-    fbranch hnt_bad hnt_le
-    · c0_hsteps; exact hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
-    c0_hstraight
-    refine wp_load_array64 (i := 2 + h.toNat) (Common.addr_add_mul8 certPtr 2#64 h h2h_fit)
-      h2h_lt (by fperm hml) ?_
+    frecipe i128_load64 pIdx.toNat (Common.addr_mul8_var probPtr pIdx) hp_lt hml
+    frecipe i128_err hkind_bad hkind_le hfailL
+    frecipe i128_err hnt_bad hnt_le hfailL
+    frecipe i128_load64 (2 + h.toNat) (Common.addr_add_mul8 certPtr 2#64 h h2h_fit) h2h_lt hml
     have hkind_ok : BitVec.ult 2 kindBv = false := by
       rw [BitVec.ult_eq_decide]
       exact decide_eq_false (Nat.not_lt_of_ge hkind_le)
@@ -711,7 +706,7 @@ public theorem lfk_accum_i128_wp (Γ : Env)
     let wraw := cws[2 + h.toNat]'h2h_lt
     let wneg := wraw >>> (63 : BitVec 64)
     have hwneg : wneg = 0#64 ∨ wneg = 1#64 := bv_shr63_eq wraw
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin_tup (fun (wm : Tup Val [i64]) m' => m' = ml ∧
       wm.1 = (if wneg ≠ 0#64 then 0#64 - wraw else wraw))
     · rintro ⟨wmag, ⟨⟩⟩ m_wm ⟨hm_wm, hwmag⟩; subst m_wm
@@ -719,11 +714,11 @@ public theorem lfk_accum_i128_wp (Γ : Env)
       dsimp only at hwmag
       have hwVal : signedMag wmag.toNat wneg = wraw.toInt :=
         hwmag ▸ signedMag_of_raw wraw
-      c0_hstraight
+      c0_hsteps_nogrp
       fjoin_tup (fun (_ : Tup Val []) m' => m' = ml ∧
         (kindBv ≠ 2#64 → wneg = 0#64))
       · rintro _ m_nn ⟨hm_nn, hnn_cur⟩; subst m_nn
-        c0_hstraight
+        c0_hsteps_nogrp
         fjoin_tup (fun (hs' : Tup Val [i64]) m' => m' = ml ∧
           (hs'.1 = 0#64 ∨ hs'.1 = 1#64) ∧
           (hs'.1 = 1#64 → hasStrict = 1#64 ∨ (kindBv = 1#64 ∧ wmag ≠ 0#64)))
@@ -741,10 +736,7 @@ public theorem lfk_accum_i128_wp (Γ : Env)
             rw [hptr_t]
             exact lfk_i128_hyp_slice probPtr certPtr workPtr pws cws wws' R ml
               (pIdx.toNat + 1) ntBv.toNat hnt_fit hp8 hml
-          c0_hstraight
-          apply wp_call_of_spec
-          apply hHyp
-          dsimp only [lfkAccumHypI128Spec, vals, Tup.map, Arg.val]
+          frecipe i128_call hHyp lfkAccumHypI128Spec
           refine ⟨termsSlice, wws', _, hm_call,
             hts_len, hwl' ▸ h4nv, hts58, hwl' ▸ hwfit, hnv32, hwneg,
             fun st wws1 m1 hwl1_raw hm1_sl hst => ?_⟩
@@ -817,15 +809,10 @@ public theorem lfk_accum_i128_wp (Γ : Env)
         have heq' : wneg = 0#64 := heq
         simp only [heq', ne_eq, not_true_eq_false, ↓reduceIte]
   · have hh_eq : h.toNat = nHypsBv.toNat := Nat.le_antisymm hhl hh_ge_raw
-    fbranch hbad1 hok1
-    · c0_hsteps; exact hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
-    fbranch hbad2 hst_nz
-    · c0_hsteps; exact hQ 0#64 wws' ml hwl' hml (fun h => absurd h (by decide))
+    frecipe i128_err hbad1 hok1 hfailL
+    frecipe i128_err hbad2 hst_nz hfailL
     have hst_eq1 : hasStrict = 1#64 := hst01.resolve_left hst_nz
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hEq
-    dsimp only [lfkCheckEqI128Spec, vals, Tup.map, Arg.val]
+    frecipe i128_call hEq lfkCheckEqI128Spec
     refine ⟨wws', _, by fperm hml, hwl' ▸ h4nv, hwl' ▸ hwfit, hnv32, fun rc hrc => ?_⟩
     c0_hsteps
     exact hQ rc wws' ml hwl' hml fun h1 =>

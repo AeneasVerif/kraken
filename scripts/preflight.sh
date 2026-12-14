@@ -409,6 +409,7 @@ TARGETED_EXACT = frozenset(
         "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
         "tier1/Bench/GrindCheckers/Common/MetaBench.lean",
         "tier1/Examples/PolyDenote/bench/Bench.lean",
+        "tier1/Bao1xNetlist/AuditObsNegativeTest.lean",
     }
 )
 TARGETED_PREFIXES = ("native/", "attest/", "LeanQbe/T/Native/")

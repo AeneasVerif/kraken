@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_run_ctx
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_check_empty_hints
-public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_exec_hint_op
+public import LeanQbe.T.Examples.Cec.Spec.Driver
 public import LeanQbe.T.Examples.Cec.Src.Driver
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes

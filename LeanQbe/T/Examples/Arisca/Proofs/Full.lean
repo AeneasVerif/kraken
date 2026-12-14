@@ -104,20 +104,9 @@ public theorem ariscaSpecTable_nodup : (ariscaSpecTable.map SpecEntry.name).Nodu
     "arisca_check_aig", "ar_check_main", "arisca_check_bytes"] : List String).Nodup
   decide
 
-private theorem specTable_noExit_append {a b : List SpecEntry}
-    (ha : ∀ e ∈ a, e.noExit = true) (hb : ∀ e ∈ b, e.noExit = true) :
-    ∀ e ∈ a ++ b, e.noExit = true :=
-  fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
-
 /-- Every entry in `ariscaSpecTable` has `noExit = true`. -/
 public theorem ariscaSpecTable_noExit : ∀ e ∈ ariscaSpecTable, e.noExit = true :=
-  specTable_noExit_append
-    (specTable_noExit_append
-      (specTable_noExit_append
-        (List.all_eq_true.mp Spec.Header.specs_noExit)
-        (List.all_eq_true.mp Spec.Parse.specs_noExit))
-      (List.all_eq_true.mp Spec.Poly.specs_noExit))
-    (List.all_eq_true.mp Spec.Driver.specs_noExit)
+  List.all_eq_true.mp (rfl : ariscaSpecTable.all SpecEntry.noExit = true)
 
 /-- Any `noExit = true` call in `ariscaEnv` holds for any exit postcondition `X'`. -/
 public theorem ariscaEnv_noExit :

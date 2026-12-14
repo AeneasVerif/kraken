@@ -49,6 +49,8 @@ private structure CliOpts where
   tmpDir : System.FilePath := "/tmp/numopt_bench_ref"
   bwn1Files : Array String := #[]
   bwn1Tol : Float := 1e-10
+  scaleTol : Bool := false
+  numaPin : Bool := true
   deriving Inhabited
 
 private def parseCliOpts (args : List String) : IO CliOpts := do
@@ -89,6 +91,10 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
     | "--tol" :: tStr :: tl =>
       let t := if tStr == "1e-6" then 1e-6 else if tStr == "1e-8" then 1e-8 else 1e-10
       opts := { opts with bwn1Tol := t }; rest := tl
+    | "--scale-tol" :: tl =>
+      opts := { opts with scaleTol := true }; rest := tl
+    | "--no-numa-pin" :: tl =>
+      opts := { opts with numaPin := false }; rest := tl
     | "--help" :: _ | "-h" :: _ =>
       IO.println
         ("Usage: numopt_bench [--ref <bwen_ref>] [--mode all|check|solve] " ++
@@ -497,8 +503,35 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
     summary := summary.push s!"{tag}(rc=0,err={wantErr})"
   IO.println s!"Adversarial sanity checks: OK [{String.intercalate ", " summary.toList}]"
 
+private def detectSock0CpuList : IO (Nat × String) := do
+  try
+    let raw ← IO.FS.readFile "/sys/devices/system/node/node0/cpulist"
+    let s := raw.trimAscii.toString
+    if s.isEmpty then return (1, "")
+    let mut cnt := 0
+    for tok in s.splitOn "," do
+      match tok.trimAscii.toString.splitOn "-" with
+      | [a] => if a.toNat?.isSome then cnt := cnt + 1
+      | [a, b] =>
+        if let (some lo, some hi) := (a.toNat?, b.toNat?) then
+          if hi >= lo then cnt := cnt + (hi - lo + 1)
+      | _ => pure ()
+    return (max 1 cnt, s)
+  catch _ => return (1, "")
+
+private def pinLiveToSock0 (cpuList : String) : IO Bool := do
+  if cpuList.isEmpty then return false
+  try
+    let stat ← IO.FS.readFile "/proc/self/stat"
+    let some pidTok := (stat.splitOn " ").head? | return false
+    let out ← IO.Process.output { cmd := "taskset", args := #["-apc", cpuList, pidTok] }
+    return out.exitCode == 0
+  catch _ => return false
+
 public def main (args : List String) : IO UInt32 := do
   let opts ← parseCliOpts args
+  let (sock0Log, sock0List) ← detectSock0CpuList
+  let pinned ← if opts.numaPin then pinLiveToSock0 sock0List else pure false
   let (bwenCheckerImg, chkCode, chkOff, chkJit) ←
     loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod "bwen_check_bytes"
   let (bwenSolverImg, solCode, solOff, solJit) ←
@@ -531,6 +564,8 @@ public def main (args : List String) : IO UInt32 := do
   IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, solver={solIvMs} ms " ++
     "(FastInterp=UNSUPPORTED(f64))")
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
+  let pinStr := if pinned then s!"pinned({sock0List})" else "unpinned"
+  IO.println s!"- C-NUMA Socket-0 policy: node0_cpus={sock0Log}, {pinStr}"
   IO.println ""
   if !opts.bwn1Files.isEmpty then
     IO.println ("## Table 3: Real Academic & External `.bwn1` Datasets " ++
@@ -545,7 +580,8 @@ public def main (args : List String) : IO UInt32 := do
       let n := (Bench.NumOpt.Cases.readU64LE probBA 16).toNat
       let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
       let ng := (Bench.NumOpt.Cases.readU64LE probBA 32).toNat
-      let auxBA := encodeBwenAuxBytes opts.bwn1Tol 10000 5
+      let effTol := if opts.scaleTol then bwn1ScaleNormTol probBA opts.bwn1Tol else opts.bwn1Tol
+      let auxBA := encodeBwenAuxBytes effTol 10000 5
       let sw := bwenSolverWorkBytes n p ng 5 + 8 * (8 * n + 10000)
       let abi := NativeAbi.buf2Out sw 64
       let reps := opts.repsSolveOverride?.getD 3

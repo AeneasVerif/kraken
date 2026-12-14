@@ -297,6 +297,7 @@ public import LeanQbe.T.Live
 public import LeanQbe.T.LiveW62
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.BvBitCoreTactics
 public import LeanQbe.T.Logic.BvBitTactics
 public import LeanQbe.T.Logic.BvBits
 public import LeanQbe.T.Logic.BvBitsTactics
@@ -334,6 +335,8 @@ public import LeanQbe.T.Logic.FrameCalc.HeadLet
 public import LeanQbe.T.Logic.FrameCalc.HeadOpRules
 public import LeanQbe.T.Logic.FrameCalc.HeadRules
 public import LeanQbe.T.Logic.FrameCalc.Heap
+public import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
+public import LeanQbe.T.Logic.FrameCalc.HypFrameTactics
 public import LeanQbe.T.Logic.FrameCalc.KStep
 public import LeanQbe.T.Logic.FrameCalc.Lemmas
 public import LeanQbe.T.Logic.FrameCalc.Match
@@ -396,6 +399,8 @@ public import LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas
 public import LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax
 public import LeanQbe.T.Logic.FrameCalcExt.SubExprTactics
 public import LeanQbe.T.Logic.LimbGrind
+public import LeanQbe.T.Logic.LimbGrindSyntax
+public import LeanQbe.T.Logic.LimbGrindTactics
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
@@ -448,6 +453,7 @@ public import LeanQbe.T.MainCertSegElab
 public import LeanQbe.T.MainCertSegFlat
 public import LeanQbe.T.MainCertSegStaged
 public import LeanQbe.T.MainCertSlices
+public import LeanQbe.T.MainChunkHints
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainFlatLemmas
 public import LeanQbe.T.MainGen
@@ -485,6 +491,7 @@ public import LeanQbe.T.Native.CtMem
 public import LeanQbe.T.Native.CtSemCommon
 public import LeanQbe.T.Native.CtTrace
 public import LeanQbe.T.Native.EffectsSem
+public import LeanQbe.T.Native.ExampleKit
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.ExecConfigElab
 public import LeanQbe.T.Native.Image

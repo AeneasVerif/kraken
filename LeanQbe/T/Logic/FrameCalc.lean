@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Std
+public import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 public import LeanQbe.T.Logic.FrameCalc.FcFields
 public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 

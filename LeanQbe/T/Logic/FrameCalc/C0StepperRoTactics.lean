@@ -183,23 +183,9 @@ public def stepWpRoNonMem (g : MVarId) (roArgs : Array Expr) (e : Expr)
     let vc := FC.Head.reduceArgVal (mkConst ``LeanQbe.T.Ty.bool) c
     let (h1, h2) ← FC.Head.assignHead2 g (lem `FC.Head.head_wpRo_jnz `FC.Head.head_wpRoInd_jnz)
       (pfx ++ #[c, vc, e1, e2, FC.Head.mkRefl0 (mkConst ``Bool) vc])
-    let processArm (arm : MVarId) : TacticM (Option MVarId) := do
-      let (_, arm') ← arm.intro `hc
-      setGoals [arm']
-      let hc := mkIdent `hc
-      evalTactic (← `(tactic| (try simp only [bv_c0, decide_eq_true_eq,
-        decide_eq_false_iff_not, Bool.not_eq_true, Bool.not_eq_false, beq_iff_eq,
-        bne_iff_ne, ne_eq] at $hc:ident)))
-      evalTactic (← `(tactic| try (first
-        | exact ($hc).elim | exact absurd rfl $hc | exact $hc rfl
-        | exact absurd trivial $hc)))
-      if !(← getUnsolvedGoals).isEmpty then
-        let sPrune ← saveState
-        try evalTactic (← `(tactic| exfalso)); FC.Head.runHeadBound catch _ => sPrune.restore
-      return (← getUnsolvedGoals).head?
     let mut out : Array MVarId := #[]
-    if let some a1 ← processArm h1 then out := out.push a1
-    if let some a2 ← processArm h2 then out := out.push a2
+    if let some a1 ← FC.HeadCore.processJnzArm true h1 then out := out.push a1
+    if let some a2 ← FC.HeadCore.processJnzArm true h2 then out := out.push a2
     setGoals out.toList; return true
   | some ``LeanQbe.T.Expr.jump =>
     if e.getAppNumArgs != 6 then return false
@@ -249,13 +235,9 @@ public def stepWpRoNonMem (g : MVarId) (roArgs : Array Expr) (e : Expr)
               #[hdisjM, mkFVar fvs[6], mkFVar fvs[4]]
             return (← gBody.note `hdisjRoAll pf).2
         return gBody
-    let s ← saveState
-    try
-      setGoals [hOk]
-      evalTactic (← `(tactic| refine ⟨by decide, by decide, by decide⟩))
-      if (← getUnsolvedGoals).isEmpty then setGoals [← introBody hBody]; return true
-      s.restore; setGoals [hOk, ← introBody hBody]; return true
-    catch _ => s.restore; setGoals [hOk, ← introBody hBody]; return true
+    if ← FC.HeadCore.proveDecideAnd3 hOk then setGoals [← introBody hBody]
+    else setGoals [hOk, ← introBody hBody]
+    return true
   | some ``LeanQbe.T.Expr.group =>
     if unrollGroup && e.getAppNumArgs == 6 then
       if let .lam _ _ b _ := (e.getArg! 4).consumeMData then

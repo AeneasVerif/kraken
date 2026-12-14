@@ -181,8 +181,8 @@ private theorem assignSig_raw_eq (ts : List Ty) (gs : List Reg64) (vs : List Reg
 private theorem x64RawTarget_fnSpec_iff {host : _root_.Host} {sym : Sym} {as bs : List Ty}
     {spec : Spec as bs} {n nX : Nat} :
     x64RawTarget.FnSpec host sym spec n nX ↔ x64Target.FnSpec host sym spec n nX := by
-  unfold Target.FnSpec Target.ArgsIn Target.Entry Target.Exit Target.Restored Target.RetsIn
-    Target.Defined Isa.assignArgs Isa.assignRets
+  unfold Target.FnSpec Target.FnSpecGen Target.FnSpecAtStep Target.ArgsIn Target.Entry
+    Target.Exit Target.Restored Target.RetsIn Target.Defined Isa.assignArgs Isa.assignRets
   simp only [x64RawTarget, x64Target, assignSig_raw_eq]
 
 /-- Generic single-function `x64Target.FnSpec` from a `GuestFnCert` under any environment `Γ`

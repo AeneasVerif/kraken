@@ -5,16 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
 
 /-!
-# Canonical Upward-Only Specification Hub for `Heap` (`Spec.Heap`)
+# Canonical Upward-Only Specification Module for `Heap` (`Spec.Heap`)
 
-Re-exports all per-function `Heap` contracts and defines `specs`, `specs_nodup`,
-`specs_noExit`, `mem_*`, and `has_*` (zero `Src.*` imports).
+Coalesced specification module defining `Heap` contracts and `specs` matching
+`Src.Heap.fns` 1-to-1 (`0` `Src.*` / `Proof.*` imports, `1` protected-caller projection).
 -/
 
 set_option autoImplicit false
@@ -24,6 +20,41 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Heap
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Specification of `kissat_bubble_down(h, v)`: preserves `h` and `score`, mutates only `heap`
+and `pos` while keeping their lengths. -/
+@[expose] def bubbleDownSpec : Spec [i64, i32] [] := fun (p, _v, ()) m Q _ =>
+  ∃ (h : FullHdr) (hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop),
+    HeapOk h hp ps sc ∧ (HeapMem p h hp ps sc ⋆ R) m ∧
+    ∀ hp' ps' m', hp'.length = hp.length → ps'.length = ps.length →
+      (HeapMem p h hp' ps' sc ⋆ R) m' → Q () m'
+
+/-- Specification of `kissat_push_heap(h, v)`: updates only `h.heap_len`, `heap`, and `pos`
+while preserving array lengths. -/
+@[expose] def pushHeapSpec : Spec [i64, i32] [] := fun (p, _v, ()) m Q _ =>
+  ∃ (h : FullHdr) (hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop),
+    HeapOk h hp ps sc ∧ (HeapMem p h hp ps sc ⋆ R) m ∧
+    ∀ hl' hp' ps' m', hp'.length = hp.length → ps'.length = ps.length →
+      (HeapMem p (h.set_heap_len hl') hp' ps' sc ⋆ R) m' → Q () m'
+
+/-- Specification of `kissat_bubble_up(h, v)`: preserves `h` and `score`, mutates only `heap`
+and `pos` while keeping their lengths. -/
+@[expose] def bubbleUpSpec : Spec [i64, i32] [] := fun (p, _v, ()) m Q _ =>
+  ∃ (h : FullHdr) (hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop),
+    HeapOk h hp ps sc ∧ (HeapMem p h hp ps sc ⋆ R) m ∧
+    ∀ hp' ps' m', hp'.length = hp.length → ps'.length = ps.length →
+      (HeapMem p h hp' ps' sc ⋆ R) m' → Q () m'
+
+/-- Specification of `kissat_pop_heap(h)`: updates only `h.heap_len`, `heap`, and `pos` while
+preserving array lengths, returning `0xFFFFFFFF#64` or a variable index `< h.cur_vars`. -/
+@[expose] def popHeapSpec : Spec [i64] [i64] := fun (p, ()) m Q _ =>
+  ∃ (h : FullHdr) (hp ps : List (BitVec 32)) (sc : List (BitVec 64)) (R : Mem 64 → Prop),
+    HeapOk h hp ps sc ∧ (HeapMem p h hp ps sc ⋆ R) m ∧
+    ∀ r hl' hp' ps' m', (r = 0xFFFFFFFF#64 ∨ r.toNat < h.cur_vars.toNat) →
+      (0 < h.heap_len.toNat ∧ h.heap_len.toNat ≤ h.cur_vars.toNat → hl' = h.heap_len - 1#64) →
+      hp'.length = hp.length → ps'.length = ps.length →
+      (HeapMem p (h.set_heap_len hl') hp' ps' sc ⋆ R) m' → Q (r, ()) m'
 
 /-- Canonical `SpecEntry` table matching `Src.Heap.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
@@ -32,40 +63,8 @@ open LeanQbe.T
   , ⟨"kissat_push_heap", [i64, i32], [], pushHeapSpec, true⟩
   , ⟨"kissat_pop_heap", [i64], [i64], popHeapSpec, true⟩ ]
 
-theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
-
-theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
-
-theorem mem_kissat_bubble_up :
-    ⟨"kissat_bubble_up", [i64, i32], [], bubbleUpSpec, true⟩ ∈ specs :=
-  List.mem_cons_self
-
-theorem mem_kissat_bubble_down :
-    ⟨"kissat_bubble_down", [i64, i32], [], bubbleDownSpec, true⟩ ∈ specs :=
-  .tail _ List.mem_cons_self
-
-theorem mem_kissat_push_heap :
-    ⟨"kissat_push_heap", [i64, i32], [], pushHeapSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ List.mem_cons_self)
-
-theorem mem_kissat_pop_heap :
-    ⟨"kissat_pop_heap", [i64], [i64], popHeapSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ List.mem_cons_self))
-
-theorem has_kissat_bubble_up {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_bubble_up" bubbleUpSpec :=
-  Env.Sat.has h mem_kissat_bubble_up bubbleUpSpec_xfree
-
-theorem has_kissat_bubble_down {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_bubble_down" bubbleDownSpec :=
-  Env.Sat.has h mem_kissat_bubble_down bubbleDownSpec_xfree
-
 theorem has_kissat_push_heap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_push_heap" pushHeapSpec :=
-  Env.Sat.has h mem_kissat_push_heap pushHeapSpec_xfree
-
-theorem has_kissat_pop_heap {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_pop_heap" popHeapSpec :=
-  Env.Sat.has h mem_kissat_pop_heap popHeapSpec_xfree
+  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[2]? = some _)) (fun _ _ _ _ _ h => h)
 
 end LeanQbe.T.Examples.Kissat.Spec.Heap

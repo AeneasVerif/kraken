@@ -14,8 +14,6 @@ Proves `bv_blast_umod_wp` (`bvBlastUmodSpec.Le (Func.wp Γ bv_blast_umod_body)`)
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 

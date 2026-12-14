@@ -35,7 +35,6 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Cec.MulCutNative
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-set_option maxHeartbeats 800000 in
 qbe_realize mulCutUnit
   exports ["mul_cut_check", "mul_cut_link_check"]
   (name := mulCut) (chunkSize := 2) (imageShards := 16)

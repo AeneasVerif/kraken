@@ -29,21 +29,20 @@ module tb_t1_sw_spi;
   // Part B DUT Slave MISO pin
   wire dut_s_miso = uio_oe[3] ? uio_out[3] : 1'bz;
 
-  // TB-driven signals (with 28 ns realistic TT shuttle-mux round-trip delay on Part A MISO!)
+  // TB-driven signals on unified uio[3:0] (ZERO ui_in jumpers via Pass-5D edgeSrcUio=1!)
   reg  part_b_en     = 1'b0;
-  reg  tb_s_miso     = 1'b0; // Part A: TB Slave -> DUT Master MISO on ui_in[1]
+  reg  tb_s_miso     = 1'b0; // Part A: TB Slave -> DUT Master MISO on uio_in[3]
   reg  tb_s_miso_mux = 1'b0;
   always @(tb_s_miso) tb_s_miso_mux <= #28.0 tb_s_miso;
-  reg  tb_m_sclk     = 1'b0; // Part B: TB Master -> DUT Slave SCLK on ui_in[1]
-  reg  tb_m_mosi     = 1'b0; // Part B: TB Master -> DUT Slave MOSI on ui_in[2]
-  reg  tb_m_cs_n     = 1'b1; // Part B: TB Master -> DUT Slave CS#  on ui_in[3]
+  reg  tb_m_sclk     = 1'b0; // Part B: TB Master -> DUT Slave SCLK on uio_in[1]
+  reg  tb_m_mosi     = 1'b0; // Part B: TB Master -> DUT Slave MOSI on uio_in[2]
+  reg  tb_m_cs_n     = 1'b1; // Part B: TB Master -> DUT Slave CS#  on uio_in[0]
 
-  wire ui1 = part_b_en ? tb_m_sclk : tb_s_miso_mux;
-  wire ui2 = part_b_en ? tb_m_mosi : 1'b0;
-  wire ui3 = part_b_en ? tb_m_cs_n : 1'b1;
-
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, ui3, ui2, ui1, fl_sd_out[1]};
-  wire [7:0] uio_in = 8'hFF;
+  // Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000!
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_sd_out[1]};
+  wire [7:0] uio_in = part_b_en
+                      ? {4'b1111, 1'b1, tb_m_mosi, tb_m_sclk, tb_m_cs_n}
+                      : {4'b1111, tb_s_miso_mux, 3'b111};
 
   qspi_flash_model u_flash (
     .rst_n(rst_n), .cs_n(fl_cs_n), .sck(fl_sck),

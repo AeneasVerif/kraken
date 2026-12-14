@@ -98,9 +98,13 @@ private theorem collatzCheck_wp (Γ : Env) (n fuel : BitVec 64) (m : Mem 64)
   refine wp_loop_group (fun k xs m' => m' = m ∧ xs.2.1.toNat = k ∧
     ∀ rc : BitVec 64, (rc = 1#64 → collatzReachesOne xs.2.1.toNat xs.1.toNat) →
       Q (rc, ()) m) ?_ (fun J hJ => by
-    t_wp_unfold; exact hJ fuel.toNat (n, fuel, ()) m ⟨rfl, rfl, hQ⟩)
+    dsimp only [wp, vals, Arg.val]; exact hJ fuel.toNat (n, fuel, ()) m ⟨rfl, rfl, hQ⟩)
   intro J k ⟨x, f, ⟨⟩⟩ m' hlt ⟨hm, hfk, hxQ⟩
-  subst hm; dsimp only [Blocks.get_here] at *; t_wp_unfold
+  subst hm; dsimp only [Blocks.get_here] at *
+  simp only [wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq, wp_let_and_eq, wp_let_lshr_eq,
+    wp_let_cmp_eq, wp_jnz, wp_jump, wp_ret, vals_nil, vals_cons, Arg.val_var, Arg.val_imm,
+    evalBits_eq_beq, evalBits_ne_bne, evalBits_ugt_eq, lift2, liftCmp, cast_eq, beq_iff_eq,
+    bne_iff_ne, ne_eq, beq_eq_false_iff_ne, bne_eq_false_iff_eq, BitVec.reduceToNat, Nat.reduceMod]
   refine ⟨fun hx1 => hxQ 1#64 (fun _ => by simp [hx1, collatzReachesOne]), fun hx1 => ?_⟩
   refine ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hx0 => ?_⟩
   refine ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hf0 => ?_⟩

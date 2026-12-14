@@ -381,7 +381,7 @@ private def tryMatchCache (cache : Array (Lean.Expr × Lean.Expr)) (mvar : MVarI
                 mvar.assign prf; return true
     return false
 
-private def framePresSimpConsts : Array Name := #[
+private def framePresSimpConsts : List Name := [
   ``List.length_set, ``List.length_append, ``List.length_cons, ``List.length_nil,
   ``List.length_map, ``List.length_take, ``List.length_drop, ``List.length_replicate,
   ``Array.size_set, ``Array.size_push

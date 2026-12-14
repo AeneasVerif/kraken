@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH1
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH2
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertH3
 
-/-! # Host Program Slices (`ds144..ds150`, `7` slices, `13178` dirs, `0` `movups`) -/
+/-! # Host Program Slices (`ds144..ds150`, `7` slices, `0` `movups`) -/
 
 set_option autoImplicit false
 
@@ -21,25 +21,25 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 open LeanQbe.T LeanQbe.T.Amd64
 
 @[expose] noncomputable def ds144 : _root_.Program :=
-  chunksCode (CertH0a.seg.chunks ++ CertH0b.seg.chunks)
+  chunksCode (CertH0.segA.chunks ++ CertH0.segB.chunks)
 
 @[expose] noncomputable def ds145 : _root_.Program :=
-  chunksCode CertH0cPre.seg.chunks ++ CertH0Mp.f_mp.code ++ chunksCode CertH0cPost.seg.chunks
+  chunksCode CertH0.segCPre.chunks ++ CertH0Mp.f_mp.code ++ chunksCode CertH0.segCPost.chunks
 
 @[expose] noncomputable def ds146 : _root_.Program :=
-  chunksCode CertH0d.seg.chunks
+  chunksCode CertH0.segD.chunks
 
 @[expose] noncomputable def ds147 : _root_.Program :=
-  chunksCode (CertH0e.seg.chunks ++ CertH1a.seg.chunks ++ CertH1b.seg.chunks)
+  chunksCode (CertH0.segE.chunks ++ CertH1.segA.chunks ++ CertH1.segB.chunks)
 
 @[expose] noncomputable def ds148 : _root_.Program :=
-  chunksCode (CertH2a.seg.chunks ++ CertH2b.seg.chunks ++ CertH2c.seg.chunks)
+  chunksCode (CertH2.segA.chunks ++ CertH2.segB.chunks ++ CertH2.segC.chunks)
 
 @[expose] noncomputable def ds149 : _root_.Program :=
-  chunksCode (CertH2d.seg.chunks ++ CertH2e.seg.chunks)
+  chunksCode (CertH2.segD.chunks ++ CertH2.segE.chunks)
 
 @[expose] noncomputable def ds150 : _root_.Program :=
-  chunksCode (CertH2f.seg.chunks ++ CertH3.sArt.chunks ++ CertH3.sNat.chunks)
+  chunksCode (CertH2.segF.chunks ++ CertH3.sArt.chunks ++ CertH3.sNat.chunks)
 
 theorem hostCode_eq_flatten :
     chunksCode (SegChunks.allChunks [CertH0.segPre]) ++

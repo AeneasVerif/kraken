@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Logic.CanonicalEnv

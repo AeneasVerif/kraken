@@ -265,7 +265,9 @@ theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
        | true => have hcf₂ := hcf rfl; subst hcf₂; exact h)
     | (cases p₁ with
        | U => cases h
-       | M => have hp₂ := hp rfl; subst hp₂; exact h)
+       | M =>
+         obtain ⟨hp₂, hc_m⟩ := hp rfl
+         subst hp₂; subst hc_m; exact h)
     | (cases z₁ with
        | false => cases h
        | true =>
@@ -276,7 +278,7 @@ theorem Operation.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
          cases acc with
          | false => cases h
          | true =>
-           rw [csrAccessible_mono hp _ _ hacc]
+           rw [csrAccessible_mono (fun h => (hp h).1) _ _ hacc]
            exact h)
     | (cases zbb₁ with
        | false => cases h

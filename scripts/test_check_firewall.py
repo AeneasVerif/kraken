@@ -6,6 +6,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest import mock
 
@@ -404,8 +405,6 @@ class TestPurityFirewalls(unittest.TestCase):
             set(cf.PURITY_REF_GF_THEOREMS),
             {
                 "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean",
-                "LeanQbe/T/Examples/Bitblast/Ref/BVProg.lean",
-                "LeanQbe/T/Examples/Bitblast/Ref/Tseitin.lean",
             },
         )
         for rel, gf_thms in sorted(cf.PURITY_REF_GF_THEOREMS.items()):
@@ -487,7 +486,10 @@ class TestPurityFirewalls(unittest.TestCase):
             self.assertRegex(rel, cf.PURITY_SPEC_PATH_RE)
 
         gf_rel = "LeanQbe/T/Examples/Arisca/Spec/Module/arisca_full_solve_and_check_aig.lean"
-        with tempfile.TemporaryDirectory() as tmp:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.dict(cf.PURITY_SPEC_GF_MAX_VIOLS, {gf_rel: 1}),
+        ):
             root = Path(tmp)
             gf_p = root / gf_rel
             new_p = root / "LeanQbe/T/Examples/Arisca/Spec/Module/ar_new_fn.lean"

@@ -369,59 +369,42 @@ end
 
 /-! ## 3. Well-Formedness (`asn1Mod_wf`) -/
 
-local macro "hare_wf_asn1" : tactic =>
-  `(tactic| (
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.mkTagged, Expr.break_,
-      derMkInv, derMkTr])
-    repeat
-      first
-      | exact sliceEqConstExpr_wf
-          (by dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail)) _
-      | exact ExprList.Wf.nil
-      | refine ExprList.Wf.cons ?_ ?_
-      | exact ExprFields.Wf.nil
-      | refine ExprFields.Wf.cons ?_ ?_
-      | exact Expr.Wf.const _
-      | refine Expr.Wf.unop _ ?_
-      | refine Expr.Wf.binop _ ?_ ?_
-      | refine Expr.Wf.cast _ ?_
-      | refine Expr.tryProp_wf _ ?_
-      | refine Expr.Wf.mkTuple ?_
-      | refine Expr.Wf.projTuple _ ?_
-      | refine Expr.Wf.mkStruct _ _ ?_
-      | refine Expr.Wf.projStruct _ ?_
-      | refine Expr.Wf.sliceLen ?_
-      | refine Expr.Wf.sliceIndex ?_ ?_
-      | refine Expr.Wf.subslice ?_ ?_ ?_
-      | refine Expr.Wf.let_ ?_ (fun _ _ => ?_)
-      | refine Expr.Wf.if_ ?_ ?_ ?_
-      | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
-      | refine Expr.Wf.jump (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
-      | refine Expr.Wf.call (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
-      | (refine Expr.Wf.var ?_;
-         dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail))))
+local fc_recipe! hare_wf_asn1 := "
+  (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.mkTagged, Expr.break_, derMkInv, derMkTr])
+  repeat first
+    | exact sliceEqConstExpr_wf
+        (by dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail)) _
+    | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
+    | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
+    | exact Expr.Wf.const _ | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_
+    | refine Expr.Wf.cast _ ?_ | refine Expr.tryProp_wf _ ?_
+    | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
+    | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
+    | refine Expr.Wf.sliceLen ?_ | refine Expr.Wf.sliceIndex ?_ ?_
+    | refine Expr.Wf.subslice ?_ ?_ ?_ | refine Expr.Wf.let_ ?_ (fun _ _ => ?_)
+    | refine Expr.Wf.if_ ?_ ?_ ?_ | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
+    | refine Expr.Wf.jump (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
+    | refine Expr.Wf.call (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
+    | (refine Expr.Wf.var ?_;
+       dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail))"
 
 public theorem asn1Mod_wf : asn1Mod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂; unfold asn1Mod
-  refine Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derNextTlvBody; hare_wf_asn1)
+  refine Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derNextTlvBody; frecipe hare_wf_asn1)
       fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateIntBody; hare_wf_asn1)
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateIntBody; frecipe hare_wf_asn1)
       fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derReadU64Body; hare_wf_asn1) fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateOidBody; hare_wf_asn1)
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derReadU64Body; frecipe hare_wf_asn1)
       fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateBitStrBody; hare_wf_asn1)
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateOidBody; frecipe hare_wf_asn1)
       fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateOctetStrBody; hare_wf_asn1)
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateBitStrBody; frecipe hare_wf_asn1)
       fun _ _ =>
-    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derParseSpkiBody; hare_wf_asn1) fun _ _ =>
-    Module.Wf.export_ (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
-      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail)) .nil)))))))
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ =>
+        by unfold derValidateOctetStrBody; frecipe hare_wf_asn1)
+      fun _ _ =>
+    Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derParseSpkiBody; frecipe hare_wf_asn1)
+      fun _ _ => by hare_export_wf
 
 /-! ## 4. Shared WP Helpers & Per-Function WP Proofs (`A := False`, `<= std3`) -/
 

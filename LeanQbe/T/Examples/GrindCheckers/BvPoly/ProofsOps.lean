@@ -9,9 +9,8 @@ import LeanQbe.T.Examples.GrindCheckers.BvPoly.ProofsParse
 import LeanQbe.T.Examples.GrindCheckers.Common.GrindMergeSortKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
@@ -35,6 +34,48 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Copy-Range & Bottom-Up Merge-Sort WP Proofs -/
+
+local fc_simp_set! bvZeroSliceSimp := [
+  Nat.sub_self, termsSlice, List.range_zero, List.map_nil, List.append_nil
+]
+
+local fc_recipe! bvp_load64 (idx addr hlt hm) := "
+  c0_hsteps_nogrp
+  refine wp_load_array (t := i64) (i := $idx) i64_bytes_le $addr $hlt (by fperm $hm) ?_
+"
+
+local fc_recipe! bvp_store64 (idx addr hlt hm m hm') := "
+  c0_hsteps_nogrp
+  refine wp_store_array (t := i64) (i := $idx) i64_bytes_le $addr $hlt $hm fun $m $hm' => ?_
+  dsimp only [Arg.val] at $hm'
+"
+
+local fc_recipe! bvp_store64_now (idx addr hlt hm m hm') := "
+  refine wp_store_array (t := i64) (i := $idx) i64_bytes_le $addr $hlt $hm fun $m $hm' => ?_
+  dsimp only [Arg.val] at $hm'
+"
+
+local fc_recipe! bvp_call (h spec) := "
+  c0_hsteps_nogrp
+  apply wp_call_of_spec
+  apply $h
+  dsimp only [$spec, vals, Tup.map, Arg.val]
+"
+
+local fc_grind_recipe! bvp_cz_fail := "
+  · tactic => exact Or.inl rfl
+  · tactic => intro h; exact absurd h (by decide)
+"
+
+local fc_grind_recipe! bvp_cz_reset := "
+  · tactic => rw [hi1']; exact Nat.sub_succ_lt_self _ _ (by wnf_omega)
+  · tactic =>
+      have hiLt : i.toNat < n.toNat := by wnf_omega
+      refine ⟨rfl, h1ile, hi1' ▸ hiLt, fun env => ?_⟩
+      rw [check_zero_reset_step hvw hmask hc hi1' heval env,
+        getElem_eq_getD0 ws _ rfl, getElem_eq_getD0 ws _ rfl,
+        getElem_eq_getD0 ws _ rfl]
+"
 
 private theorem i64_bytes_le : i64.bytes ≤ 2 ^ 64 := by decide
 
@@ -79,13 +120,22 @@ private theorem merge_o_lt_cap {lo mid hi p q o cap : Nat}
   have h1 : o < hi := by omega
   exact Nat.lt_of_lt_of_le h1 hhic
 
-private abbrev termsSliceOps (cap : Nat) : MergeSliceOps (List (BitVec 64)) BvTerm where
+private noncomputable abbrev termsSliceOps (cap : Nat) :
+    MergeSliceOps (List (BitVec 64)) BvTerm where
   getSlice := fun ws lo len => termsSlice ws cap lo len
   atElem := fun ws i => termAt ws cap i
   slice_zero := fun _ _ => by simp [termsSlice]
   slice_snoc := fun ws lo n => termsSlice_snoc ws cap lo n
   slice_append := fun ws lo n1 n2 => termsSlice_append ws cap lo n1 n2
   slice_sub_of_eq := fun hle h => termsSlice_sub_of_eq hle h
+
+private theorem soa3_set_getD (ds ss : List (BitVec 64)) (cap d s : Nat)
+    (h0 : s < ss.length) (h1 : cap + s < ss.length) (h2 : 2 * cap + s < ss.length) :
+    ((ds.set d (ss[s]'h0)).set (cap + d) (ss[cap + s]'h1)).set (2 * cap + d) (ss[2 * cap + s]'h2) =
+      ((ds.set d (ss.getD s 0#64)).set (cap + d) (ss.getD (cap + s) 0#64)).set
+        (2 * cap + d) (ss.getD (2 * cap + s) 0#64) := by
+  rw [getD0_eq_getElem ss s h0, getD0_eq_getElem ss (cap + s) h1,
+    getD0_eq_getElem ss (2 * cap + s) h2]
 
 /-- `bvpoly_copy_range` satisfies `copyRangeSpec`. -/
 public theorem bvpoly_copy_range_wp (Γ : Env) :
@@ -94,7 +144,7 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
     ⟨ss, ds, R, hm, hsl, hdl, hsle, hsendc, hdcap, hcapLt, hQ⟩
   change BitVec 64 at src dst cap srcI srcEnd dstI
   unfold Func.wp bvpoly_copy_range_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (s, d, rem, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ srcI.toNat ≤ s.toNat ∧ s.toNat ≤ srcEnd.toNat ∧
@@ -109,8 +159,7 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
       c0_hsteps
       exact hJ (srcI, dstI, srcEnd - srcI, ()) mem
         ⟨ds, rfl, Nat.le_refl _, hsle, BitVec.toNat_sub_of_le hsle,
-          by rw [Nat.sub_self, Nat.add_zero], rfl,
-          by simp only [Nat.sub_self, termsSlice, List.range_zero, List.map_nil], hm⟩)
+          by rw [Nat.sub_self, Nat.add_zero], rfl, by fsimp [bvZeroSliceSimp], hm⟩)
     (fun J (s, d, rem, ()) ml hinv ih => ?_)
   change BitVec 64 at s d rem
   rcases hinv with ⟨ds', hd'l, hs1, hs2, hremEq, hdEq, hpre, hcopied, hml⟩
@@ -121,45 +170,33 @@ public theorem bvpoly_copy_range_wp (Γ : Env) :
   · have hsLt : s.toNat < srcEnd.toNat := Nat.lt_of_sub_pos (hremEq ▸ hremGt0)
     have hsCap : s.toNat < cap.toNat := Nat.lt_of_lt_of_le hsLt hsendc
     have hdCap : d.toNat < cap.toNat := copy_d_lt_cap hs1 hsLt hdcap hdEq
-    c0_hstraight
-    refine wp_load_array (t := i64) (i := s.toNat) i64_bytes_le
-      (Common.addr_mul8_var src s) (idx0_lt hsCap hsl) (by fperm hml) ?_
-    refine wp_store_array (t := i64) (i := d.toNat) i64_bytes_le
-      (Common.addr_mul8_var dst d) (idx0_lt hdCap hds'l3) (by fperm hml) fun m1 hm1 => ?_
-    dsimp only [Arg.val] at hm1
-    c0_hstraight
-    refine wp_load_array (t := i64) (i := cap.toNat + s.toNat) i64_bytes_le
-      (addr_cap_mul8 src cap s hcapLt hsCap) (idx1_lt hsCap hsl) (by fperm hm1) ?_
-    refine wp_store_array (t := i64) (i := cap.toNat + d.toNat) i64_bytes_le
-      (addr_cap_mul8 dst cap d hcapLt hdCap)
-      (by simp only [List.length_set]; exact idx1_lt hdCap hds'l3) hm1 fun m2 hm2 => ?_
-    dsimp only [Arg.val] at hm2
-    c0_hstraight
-    refine wp_load_array (t := i64) (i := 2 * cap.toNat + s.toNat) i64_bytes_le
-      (addr_cap2_mul8 src cap s hcapLt hsCap) (idx2_lt hsCap hsl) (by fperm hm2) ?_
-    refine wp_store_array (t := i64) (i := 2 * cap.toNat + d.toNat) i64_bytes_le
-      (addr_cap2_mul8 dst cap d hcapLt hdCap)
-      (by simp only [List.length_set]; exact idx2_lt hdCap hds'l3) hm2 fun m3 hm3 => ?_
-    dsimp only [Arg.val] at hm3
+    frecipe bvp_load64 s.toNat (Common.addr_mul8_var src s) (idx0_lt hsCap hsl) hml
+    frecipe bvp_store64_now d.toNat (Common.addr_mul8_var dst d) (idx0_lt hdCap hds'l3)
+      (by fperm hml) m1 hm1
+    frecipe bvp_load64 (cap.toNat + s.toNat) (addr_cap_mul8 src cap s hcapLt hsCap)
+      (idx1_lt hsCap hsl) hm1
+    frecipe bvp_store64_now (cap.toNat + d.toNat) (addr_cap_mul8 dst cap d hcapLt hdCap)
+      (set_lt (idx1_lt hdCap hds'l3)) hm1 m2 hm2
+    frecipe bvp_load64 (2 * cap.toNat + s.toNat) (addr_cap2_mul8 src cap s hcapLt hsCap)
+      (idx2_lt hsCap hsl) hm2
+    frecipe bvp_store64_now (2 * cap.toNat + d.toNat) (addr_cap2_mul8 dst cap d hcapLt hdCap)
+      (set_lt (set_lt (idx2_lt hdCap hds'l3))) hm2 m3 hm3
     c0_hsteps
     have hrem1 : (rem - (1 : BitVec 64)).toNat = rem.toNat - 1 := bv64_sub1_pos hremGt0
     let pk := ((ds'.set d.toNat (ss[s.toNat]'(idx0_lt hsCap hsl))).set (cap.toNat + d.toNat)
       (ss[cap.toNat + s.toNat]'(idx1_lt hsCap hsl))).set (2 * cap.toNat + d.toNat)
       (ss[2 * cap.toNat + s.toNat]'(idx2_lt hsCap hsl))
-    have hpk0 : pk = ((ds'.set d.toNat (ss.getD s.toNat 0#64)).set
-        (cap.toNat + d.toNat) (ss.getD (cap.toNat + s.toNat) 0#64)).set
-        (2 * cap.toNat + d.toNat) (ss.getD (2 * cap.toNat + s.toNat) 0#64) := by
-      dsimp only [pk]
-      rw [getD0_eq_getElem ss s.toNat (idx0_lt hsCap hsl),
-        getD0_eq_getElem ss (cap.toNat + s.toNat) (idx1_lt hsCap hsl),
-        getD0_eq_getElem ss (2 * cap.toNat + s.toNat) (idx2_lt hsCap hsl)]
+    have hpk0 := soa3_set_getD ds' ss cap.toNat d.toNat s.toNat
+      (idx0_lt hsCap hsl) (idx1_lt hsCap hsl) (idx2_lt hsCap hsl)
     have hr := (termsSliceOps cap.toNat).copy_step (pk := pk) hs1 hsLt hsendc
       hdcap hcapLt hremEq hdEq hpre hcopied
-      (fun hlo hlt => by rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
-      (fun hlt => by rw [hpk0, hdEq]; exact termsSlice_write_snoc _ _ _ _ _ _ _ hlt h3ds)
+      (fun hlo hlt => by
+        rw [show pk = _ from hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+      (fun hlt => by
+        rw [show pk = _ from hpk0, hdEq]; exact termsSlice_write_snoc _ _ _ _ _ _ _ hlt h3ds)
     exact ih (s + 1, d + 1, rem - 1, ()) m3
       (by dsimp only; rw [hrem1]; exact Nat.sub_succ_lt_self _ _ hremGt0)
-      ⟨pk, by dsimp only [pk]; simp only [List.length_set, hd'l],
+      ⟨pk, len_set (len_set (len_set hd'l)),
         hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2.1, hr.2.2.2.2.2,
         by dsimp only [pk]; fperm hm3⟩
   · c0_hsteps
@@ -240,7 +277,7 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
     ⟨ss, ds, R, hm, hsl, hdl, hlom, hmhi, hhic, hcapLt, hQ⟩
   change BitVec 64 at src dst cap lo mid hi
   unfold Func.wp bvpoly_merge_run_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (p, q, o, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ lo.toNat ≤ p.toNat ∧ p.toNat ≤ mid.toNat ∧
@@ -257,8 +294,7 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
       exact hJ (lo, mid, lo, ()) mem
         ⟨ds, rfl, Nat.le_refl _, hlom, Nat.le_refl _, hmhi,
           (Nat.sub_self mid.toNat).symm ▸ (Nat.add_zero lo.toNat).symm, rfl,
-          by simp only [Nat.sub_self, termsSlice, List.range_zero, List.map_nil,
-            List.append_nil]; exact List.Perm.nil, hm⟩)
+          by fsimp [bvZeroSliceSimp]; exact List.Perm.nil, hm⟩)
     (fun J (p, q, o, ()) ml hinv ih => ?_)
   change BitVec 64 at p q o
   rcases hinv with ⟨ds', hd'l, hlp, hpm, hmq, hqh, hoEq, hpre, hperm, hml⟩
@@ -266,7 +302,7 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
   have hds'l3 : ds'.length = 3 * cap.toNat := hd'l.trans hdl
   have h3ds : 3 * cap.toNat ≤ ds'.length := Nat.le_of_eq hds'l3.symm
   have hloO : lo.toNat + (o.toNat - lo.toNat) = o.toNat := by omega
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_tup (fun (_ : Tup Val []) m => m = ml)
   · rintro _ m hmEq; subst m
     exact merge_run_drain_wp hCR hsl hdl hd'l hlp hpm hmq hqh
@@ -281,19 +317,15 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
           merge_o_lt_cap hlp hpm hmq hqh hhic hoEq (Or.inl hpmLt)
         have hp1 : (p + (1 : BitVec 64)).toNat = p.toNat + 1 := by wnf_omega
         have hq1 : (q + (1 : BitVec 64)).toNat = q.toNat + 1 := by wnf_omega
-        c0_hstraight
-        refine wp_load_array (t := i64) (i := cap.toNat + p.toNat) i64_bytes_le
-          (addr_cap_mul8 src cap p hcapLt hpCap) (idx1_lt hpCap hsl) (by fperm hml) ?_
-        c0_hstraight
-        refine wp_load_array (t := i64) (i := 2 * cap.toNat + p.toNat) i64_bytes_le
-          (addr_cap2_mul8 src cap p hcapLt hpCap) (idx2_lt hpCap hsl) (by fperm hml) ?_
-        c0_hstraight
-        refine wp_load_array (t := i64) (i := cap.toNat + q.toNat) i64_bytes_le
-          (addr_cap_mul8 src cap q hcapLt hqCap) (idx1_lt hqCap hsl) (by fperm hml) ?_
-        c0_hstraight
-        refine wp_load_array (t := i64) (i := 2 * cap.toNat + q.toNat) i64_bytes_le
-          (addr_cap2_mul8 src cap q hcapLt hqCap) (idx2_lt hqCap hsl) (by fperm hml) ?_
-        c0_hstraight
+        frecipe bvp_load64 (cap.toNat + p.toNat) (addr_cap_mul8 src cap p hcapLt hpCap)
+          (idx1_lt hpCap hsl) hml
+        frecipe bvp_load64 (2 * cap.toNat + p.toNat) (addr_cap2_mul8 src cap p hcapLt hpCap)
+          (idx2_lt hpCap hsl) hml
+        frecipe bvp_load64 (cap.toNat + q.toNat) (addr_cap_mul8 src cap q hcapLt hqCap)
+          (idx1_lt hqCap hsl) hml
+        frecipe bvp_load64 (2 * cap.toNat + q.toNat) (addr_cap2_mul8 src cap q hcapLt hqCap)
+          (idx2_lt hqCap hsl) hml
+        c0_hsteps_nogrp
         fjoin_tup (fun (pq : Tup Val [i64, i64]) m' => ∃ ds'' : List (BitVec 64),
           ds''.length = ds.length ∧ lo.toNat ≤ pq.1.toNat ∧ pq.1.toNat ≤ mid.toNat ∧
           mid.toNat ≤ pq.2.1.toNat ∧ pq.2.1.toNat ≤ hi.toNat ∧
@@ -316,87 +348,57 @@ public theorem bvpoly_merge_run_wp (Γ : Env)
           apply hML
           intro r
           fbranch _hrNz _hrZ
-          · c0_hstraight
-            refine wp_load_array (t := i64) (i := p.toNat) i64_bytes_le
-              (Common.addr_mul8_var src p) (idx0_lt hpCap hsl) (by fperm hml) ?_
-            refine wp_store_array (t := i64) (i := o.toNat) i64_bytes_le
-              (Common.addr_mul8_var dst o) (idx0_lt hoCap hds'l3) (by fperm hml) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1
-            c0_hstraight
-            refine wp_store_array (t := i64) (i := cap.toNat + o.toNat) i64_bytes_le
-              (addr_cap_mul8 dst cap o hcapLt hoCap)
-              (by simp only [List.length_set]; exact idx1_lt hoCap hds'l3) hm1 fun m2 hm2 => ?_
-            dsimp only [Arg.val] at hm2
-            c0_hstraight
-            refine wp_store_array (t := i64) (i := 2 * cap.toNat + o.toNat) i64_bytes_le
-              (addr_cap2_mul8 dst cap o hcapLt hoCap)
-              (by simp only [List.length_set]; exact idx2_lt hoCap hds'l3) hm2 fun m3 hm3 => ?_
-            dsimp only [Arg.val] at hm3
+          · frecipe bvp_load64 p.toNat (Common.addr_mul8_var src p) (idx0_lt hpCap hsl) hml
+            frecipe bvp_store64_now o.toNat (Common.addr_mul8_var dst o) (idx0_lt hoCap hds'l3)
+              (by fperm hml) m1 hm1
+            frecipe bvp_store64 (cap.toNat + o.toNat) (addr_cap_mul8 dst cap o hcapLt hoCap)
+              (set_lt (idx1_lt hoCap hds'l3)) hm1 m2 hm2
+            frecipe bvp_store64 (2 * cap.toNat + o.toNat) (addr_cap2_mul8 dst cap o hcapLt hoCap)
+              (set_lt (set_lt (idx2_lt hoCap hds'l3))) hm2 m3 hm3
             c0_hsteps
             let pk := ((ds'.set o.toNat (ss[p.toNat]'(idx0_lt hpCap hsl))).set
               (cap.toNat + o.toNat) (ss[cap.toNat + p.toNat]'(idx1_lt hpCap hsl))).set
               (2 * cap.toNat + o.toNat) (ss[2 * cap.toNat + p.toNat]'(idx2_lt hpCap hsl))
-            have hpk0 : pk = ((ds'.set o.toNat (ss.getD p.toNat 0#64)).set
-                (cap.toNat + o.toNat) (ss.getD (cap.toNat + p.toNat) 0#64)).set
-                (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + p.toNat) 0#64) := by
-              dsimp only [pk]
-              rw [getD0_eq_getElem ss p.toNat (idx0_lt hpCap hsl),
-                getD0_eq_getElem ss (cap.toNat + p.toNat) (idx1_lt hpCap hsl),
-                getD0_eq_getElem ss (2 * cap.toNat + p.toNat) (idx2_lt hpCap hsl)]
+            have hpk0 := soa3_set_getD ds' ss cap.toNat o.toNat p.toNat
+              (idx0_lt hpCap hsl) (idx1_lt hpCap hsl) (idx2_lt hpCap hsl)
             have hs := (termsSliceOps cap.toNat).stepP_perm (pk := pk) hlp hpmLt hmq hqh
               hhic hcapLt hoEq hpre hperm
               (fun hlo hlt => by
-                rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+                rw [show pk = _ from hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
               (fun hlt => by
                 have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat
                   (o.toNat - lo.toNat) (ss.getD p.toNat 0#64)
                   (ss.getD (cap.toNat + p.toNat) 0#64)
                   (ss.getD (2 * cap.toNat + p.toNat) 0#64) hlt h3ds
-                rw [hloO] at hws; rw [hpk0]; exact hws)
-            exact hJs (p + 1, q, ()) m3 ⟨pk,
-              by dsimp only [pk]; simp only [List.length_set, hd'l],
+                rw [hloO] at hws; rw [show pk = _ from hpk0]; exact hws)
+            exact hJs (p + 1, q, ()) m3 ⟨pk, len_set (len_set (len_set hd'l)),
               hs.1, hs.2.1, hmq, hqh, hs.2.2.2.2.1,
               by rw [hp1]; exact Nat.add_lt_add_right (Nat.sub_succ_lt_self _ _ hpmLt) _,
               hs.2.2.2.2.2.1, hs.2.2.2.2.2.2, by dsimp only [pk]; fperm hm3⟩
-          · c0_hstraight
-            refine wp_load_array (t := i64) (i := q.toNat) i64_bytes_le
-              (Common.addr_mul8_var src q) (idx0_lt hqCap hsl) (by fperm hml) ?_
-            refine wp_store_array (t := i64) (i := o.toNat) i64_bytes_le
-              (Common.addr_mul8_var dst o) (idx0_lt hoCap hds'l3) (by fperm hml) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1
-            c0_hstraight
-            refine wp_store_array (t := i64) (i := cap.toNat + o.toNat) i64_bytes_le
-              (addr_cap_mul8 dst cap o hcapLt hoCap)
-              (by simp only [List.length_set]; exact idx1_lt hoCap hds'l3) hm1 fun m2 hm2 => ?_
-            dsimp only [Arg.val] at hm2
-            c0_hstraight
-            refine wp_store_array (t := i64) (i := 2 * cap.toNat + o.toNat) i64_bytes_le
-              (addr_cap2_mul8 dst cap o hcapLt hoCap)
-              (by simp only [List.length_set]; exact idx2_lt hoCap hds'l3) hm2 fun m3 hm3 => ?_
-            dsimp only [Arg.val] at hm3
+          · frecipe bvp_load64 q.toNat (Common.addr_mul8_var src q) (idx0_lt hqCap hsl) hml
+            frecipe bvp_store64_now o.toNat (Common.addr_mul8_var dst o) (idx0_lt hoCap hds'l3)
+              (by fperm hml) m1 hm1
+            frecipe bvp_store64 (cap.toNat + o.toNat) (addr_cap_mul8 dst cap o hcapLt hoCap)
+              (set_lt (idx1_lt hoCap hds'l3)) hm1 m2 hm2
+            frecipe bvp_store64 (2 * cap.toNat + o.toNat) (addr_cap2_mul8 dst cap o hcapLt hoCap)
+              (set_lt (set_lt (idx2_lt hoCap hds'l3))) hm2 m3 hm3
             c0_hsteps
             let pk := ((ds'.set o.toNat (ss[q.toNat]'(idx0_lt hqCap hsl))).set
               (cap.toNat + o.toNat) (ss[cap.toNat + q.toNat]'(idx1_lt hqCap hsl))).set
               (2 * cap.toNat + o.toNat) (ss[2 * cap.toNat + q.toNat]'(idx2_lt hqCap hsl))
-            have hpk0 : pk = ((ds'.set o.toNat (ss.getD q.toNat 0#64)).set
-                (cap.toNat + o.toNat) (ss.getD (cap.toNat + q.toNat) 0#64)).set
-                (2 * cap.toNat + o.toNat) (ss.getD (2 * cap.toNat + q.toNat) 0#64) := by
-              dsimp only [pk]
-              rw [getD0_eq_getElem ss q.toNat (idx0_lt hqCap hsl),
-                getD0_eq_getElem ss (cap.toNat + q.toNat) (idx1_lt hqCap hsl),
-                getD0_eq_getElem ss (2 * cap.toNat + q.toNat) (idx2_lt hqCap hsl)]
+            have hpk0 := soa3_set_getD ds' ss cap.toNat o.toNat q.toNat
+              (idx0_lt hqCap hsl) (idx1_lt hqCap hsl) (idx2_lt hqCap hsl)
             have hs := (termsSliceOps cap.toNat).stepQ_perm (pk := pk) hlp hpm hmq hqhLt
               hhic hcapLt hoEq hpre hperm
               (fun hlo hlt => by
-                rw [hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
+                rw [show pk = _ from hpk0]; exact termsSlice_write_lt _ _ _ _ _ _ _ _ hlo hlt)
               (fun hlt => by
                 have hws := termsSlice_write_snoc ds' cap.toNat lo.toNat
                   (o.toNat - lo.toNat) (ss.getD q.toNat 0#64)
                   (ss.getD (cap.toNat + q.toNat) 0#64)
                   (ss.getD (2 * cap.toNat + q.toNat) 0#64) hlt h3ds
-                rw [hloO] at hws; rw [hpk0]; exact hws)
-            exact hJs (p, q + 1, ()) m3 ⟨pk,
-              by dsimp only [pk]; simp only [List.length_set, hd'l],
+                rw [hloO] at hws; rw [show pk = _ from hpk0]; exact hws)
+            exact hJs (p, q + 1, ()) m3 ⟨pk, len_set (len_set (len_set hd'l)),
               hlp, hpm, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1,
               by rw [hq1]; exact Nat.add_lt_add_left (Nat.sub_succ_lt_self _ _ hqhLt) _,
               hs.2.2.2.2.2.1, hs.2.2.2.2.2.2, by dsimp only [pk]; fperm hm3⟩
@@ -445,7 +447,7 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
     ⟨ss, ds, R, hm, hsl, hdl, hncap, hwPos, hwLt, hcapLt, hQ⟩
   change BitVec 64 at src dst cap n width
   unfold Func.wp bvpoly_merge_pass_body
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (lo, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ lo.toNat ≤ n.toNat ∧
@@ -461,13 +463,13 @@ public theorem bvpoly_merge_pass_wp (Γ : Env)
   change BitVec 64 at lo
   rcases hinv with ⟨ds', hd'l, hlon, hperm, hml⟩
   fbranch hltNat hge
-  · c0_hstraight
+  · c0_hsteps_nogrp
     fjoin_tup (fun (mid : Tup Val [i64]) m1 => m1 = ml ∧ lo.toNat ≤ mid.1.toNat ∧
       mid.1.toNat ≤ n.toNat ∧ mid.1.toNat ≤ lo.toNat + width.toNat)
     · rintro ⟨mid, ⟨⟩⟩ m1 ⟨hm1, hlom, hmn, hmle⟩; subst m1
       change BitVec 64 at mid
       dsimp only at hlom hmn hmle
-      c0_hstraight
+      c0_hsteps_nogrp
       fjoin_tup (fun (hi : Tup Val [i64]) m2 => m2 = ml ∧ mid.toNat ≤ hi.1.toNat ∧
         hi.1.toNat ≤ n.toNat ∧ lo.toNat < hi.1.toNat)
       · rintro ⟨hi, ⟨⟩⟩ m2 ⟨hm2, hmhi, hhn, hlohi⟩; subst m2
@@ -507,7 +509,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
   obtain ⟨h3le, htkL, hdrL, hmSplit, hrejoin⟩ :=
     array64_split_soa3_sort work cap ws R hwl hcapLt hm
   have h0n : 0 + n.toNat ≤ cap.toNat := Nat.zero_add _ ▸ hncap
-  c0_hstraight
+  c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (width, ()) ml => ∃ (a b : List (BitVec 64)),
       a.length = 3 * cap.toNat ∧ b.length = 3 * cap.toNat ∧
@@ -526,17 +528,11 @@ public theorem bvpoly_sort_wp (Γ : Env)
   fbranch hwnNat hwnGe
   · have hwLt30 : width.toNat < 2 ^ 30 :=
       Nat.lt_of_lt_of_le hwnNat (Nat.le_trans hncap (Nat.le_of_lt hcapLt))
-    c0_hstraight
-    apply wp_call_of_spec
-    apply hMP
-    dsimp only [mergePassSpec, vals, Tup.map, Arg.val]
+    frecipe bvp_call hMP mergePassSpec
     refine ⟨a, b, R, hml, hal, hbl, hncap, hwPos, hwLt30, hcapLt,
       fun b1 ml1 hb1l hperm1 hm1 => ?_⟩
     fbranch hw2n hw2Ge
-    · c0_hstraight
-      apply wp_call_of_spec
-      apply hMP
-      dsimp only [mergePassSpec, vals, Tup.map, Arg.val]
+    · frecipe bvp_call hMP mergePassSpec
       refine ⟨b1, a, R, by fperm hm1, hb1l.trans hbl, hal, hncap,
         by wnf_omega, by wnf_omega, hcapLt, fun a2 ml2 ha2l hperm2 hm2 => ?_⟩
       c0_hsteps
@@ -544,10 +540,7 @@ public theorem bvpoly_sort_wp (Γ : Env)
         (by dsimp only; wnf_omega)
         ⟨a2, b1, ha2l.trans hal, hb1l.trans hbl, by wnf_omega, by wnf_omega,
           hperm2.trans (hperm1.trans hperm), by fperm hm2⟩
-    · c0_hstraight
-      apply wp_call_of_spec
-      apply hCR
-      dsimp only [copyRangeSpec, vals, Tup.map, Arg.val]
+    · frecipe bvp_call hCR copyRangeSpec
       refine ⟨b1, a, R, by fperm hm1, hb1l.trans hbl, hal, Nat.zero_le _, hncap,
         by rw [show (0 : BitVec 64).toNat = 0 from rfl]; omega, hcapLt,
         fun a2 ml2 ha2l _ hcopy hm2 => ?_⟩
@@ -663,26 +656,11 @@ public theorem bvpoly_check_zero_wp (Γ : Env) :
                       assumption
                     rw [hm0', hm1', evalTerm_add_same_monom hwLe64 env,
                       ← getElem_eq_getD0 ws _ rfl]
-                · tactic => exact Or.inl rfl
-                · tactic => intro h; exact absurd h (by decide)
-                · tactic => rw [hi1']; exact Nat.sub_succ_lt_self _ _ (by wnf_omega)
-                · tactic =>
-                    have hiLt : i.toNat < n.toNat := by wnf_omega
-                    refine ⟨rfl, h1ile, hi1' ▸ hiLt, fun env => ?_⟩
-                    rw [check_zero_reset_step hvw hmask hc hi1' heval env,
-                      getElem_eq_getD0 ws _ rfl, getElem_eq_getD0 ws _ rfl,
-                      getElem_eq_getD0 ws _ rfl]
-                · tactic => exact Or.inl rfl
-                · tactic => intro h; exact absurd h (by decide)
-                · tactic => rw [hi1']; exact Nat.sub_succ_lt_self _ _ (by wnf_omega)
-                · tactic =>
-                    have hiLt : i.toNat < n.toNat := by wnf_omega
-                    refine ⟨rfl, h1ile, hi1' ▸ hiLt, fun env => ?_⟩
-                    rw [check_zero_reset_step hvw hmask hc hi1' heval env,
-                      getElem_eq_getD0 ws _ rfl, getElem_eq_getD0 ws _ rfl,
-                      getElem_eq_getD0 ws _ rfl]
-                · tactic => exact Or.inl rfl
-                · tactic => intro h; exact absurd h (by decide)
+                frecipe bvp_cz_fail
+                frecipe bvp_cz_reset
+                frecipe bvp_cz_fail
+                frecipe bvp_cz_reset
+                frecipe bvp_cz_fail
                 · tactic => exact Or.inr rfl
                 · tactic =>
                     intro _ env

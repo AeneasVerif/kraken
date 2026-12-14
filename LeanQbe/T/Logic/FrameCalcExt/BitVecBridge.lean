@@ -271,7 +271,7 @@ private def bvToIntLitProc : Simp.Simproc := fun e => do
   let pf ← mkExpectedTypeHint (← mkEqRefl zE) (← mkEq e zE)
   return .done { expr := zE, proof? := some pf }
 
-private def bvNormThms : Array Name := #[
+private def bvNormThms : List Name := [
   ``beq_iff_eq, ``beq_eq_false_iff_ne, ``bne_iff_ne, ``LeanQbe.T.FC.Ext.bne_eq_false_iff_eq_bv,
   ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``Bool.not_eq_true, ``Bool.not_eq_false,
   ``LeanQbe.T.FC.Ext.bv_ult_true_iff, ``LeanQbe.T.FC.Ext.bv_ult_false_iff,
@@ -313,16 +313,15 @@ private def runBvNormOn (g : MVarId) (fvars : Array FVarId) (simpTarget : Bool) 
   return some cur
 
 @[tactic tacBvNorm] public def evalTacBvNorm : Tactic := fun stx => do
-  let `(tactic| bv_norm $[at $h?]?) := stx | throwUnsupportedSyntax
   let g ← getMainGoal
-  let res? ← match h? with
-    | some hId =>
+  let res? ← if !stx[1].isNone then
+      let hNm := stx[1][1].getId
       let fv ← g.withContext do
-        match (← getLCtx).findFromUserName? hId.getId with
+        match (← getLCtx).findFromUserName? hNm with
         | some d => pure d.fvarId
-        | none => throwError "bv_norm: unknown hypothesis `{hId.getId}`"
+        | none => throwError "bv_norm: unknown hypothesis `{hNm}`"
       runBvNormOn g #[fv] false
-    | none =>
+    else
       let fvs ← g.withContext do
         let mut arr : Array FVarId := #[]
         for d in (← getLCtx) do
@@ -334,21 +333,13 @@ private def runBvNormOn (g : MVarId) (fvars : Array FVarId) (simpTarget : Bool) 
   | none => replaceMainGoal []
   | some g' => replaceMainGoal [g']
 
-/-- Step ONLY head `Expr.let_` nodes in `O(1)` via `FC.Head.stepLetHead` until `Expr.jnz`,
-split via `FC.Head.head_wp_jnz` (NEVER recursively unfolding sub-branches!), intro branch
-hypotheses, and normalize `BitVec` comparisons into `Nat`/`Int` inequalities via `bv_norm`.
-Also accepts an already-unfolded `(_ → _) ∧ (_ → _)` goal directly. -/
-@[tactic tacFbranch] public def evalTacFbranch : Tactic := fun stx => do
-  let `(tactic| fbranch $[$h1 $h2]?) := stx | throwUnsupportedSyntax
-  let (n1, n2) := match h1, h2 with
-    | some i1, some i2 => (i1, i2)
-    | _, _ => (mkIdent `hT, mkIdent `hF)
-  let mut g ← getMainGoal
+/-- Step up to 32 head `Expr.let_` nodes in `O(1)` via `FC.Head.stepLetHead` and split
+`Expr.jnz` via `FC.Head.head_wp_jnz` (falling back to `runWpUnfold` + `And.intro`). -/
+public def stepLetsToJnzSplit (g0 : MVarId) (errTag : String) : TacticM (MVarId × MVarId) := do
+  let mut g := g0
   let mut ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
-  -- Step only head `Expr.let_` nodes (and closed `Nat` side-conditions) until `Expr.jnz`
-  let mut fuel : Nat := 32
-  while fuel > 0 && ty.isAppOfArity ``LeanQbe.T.wp 6 do
-    fuel := fuel - 1
+  for _ in [:32] do
+    unless ty.isAppOfArity ``LeanQbe.T.wp 6 do break
     let wpArgs := ty.getAppArgs
     let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
     if e.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
@@ -358,54 +349,58 @@ Also accepts an already-unfolded `(_ → _) ∧ (_ → _)` goal directly. -/
         g := gNext
         ty ← g.withContext do return (← instantiateMVars (← g.getType)).consumeMData.headBeta
       | _ => s.restore; break
-    else
-      break
-  -- Split `Expr.jnz` in O(1) via `FC.Head.head_wp_jnz`, or `And.intro` if already unfolded
-  let (gT, gF) ←
-    if ty.isAppOfArity ``LeanQbe.T.wp 6 then
-      let wpArgs := ty.getAppArgs
-      let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
-      if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
-        let Γ := wpArgs[0]!; let rs := wpArgs[1]!; let Q := wpArgs[2]!
-        let X := wpArgs[3]!; let m := wpArgs[5]!
-        let c := e.getArg! 3; let e1 := e.getArg! 4; let e2 := e.getArg! 5
-        let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
-        g.withContext <| FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
-          #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
-      else
-        setGoals [g]
-        try evalTactic (← `(tactic| wp_unfold)) catch _ => pure ()
-        let g' ← getMainGoal
-        match ← g'.apply (mkConst ``And.intro) with
-        | [a, b] => pure (a, b)
-        | _ => throwError "fbranch: expected `Expr.jnz` or `(_ → _) ∧ (_ → _)`"
-    else
-      match ← g.apply (mkConst ``And.intro) with
-      | [a, b] => pure (a, b)
-      | _ => throwError "fbranch: expected `Expr.jnz` or `(_ → _) ∧ (_ → _)`"
-  let (fvT, gT1) ← gT.intro n1.getId
-  let gsT ← try
-      match ← runBvNormOn gT1 #[fvT] false with
-      | none => pure []
-      | some g' => pure [g']
-    catch _ => pure [gT1]
-  let (fvF, gF1) ← gF.intro n2.getId
-  let gsF ← try
-      match ← runBvNormOn gF1 #[fvF] false with
-      | none => pure []
-      | some g' => pure [g']
-    catch _ => pure [gF1]
-  setGoals (gsT ++ gsF)
+    else break
+  if ty.isAppOfArity ``LeanQbe.T.wp 6 then
+    let wpArgs := ty.getAppArgs
+    let e ← g.withContext (FC.Head.whnfHeadExpr wpArgs[4]!)
+    if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
+      let c := e.getArg! 3
+      let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
+      return ← g.withContext <| FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
+        #[wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!, c, vc,
+          e.getArg! 4, e.getArg! 5, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
+    setGoals [g]
+    try FC.HeadCore.runWpUnfold catch _ => pure ()
+    g ← getMainGoal
+  match ← g.apply (mkConst ``And.intro) with
+  | [a, b] => return (a, b)
+  | _ => throwError "{errTag}: expected `Expr.jnz` or `(_ → _) ∧ (_ → _)`"
+
+/-- Step ONLY head `Expr.let_` nodes in `O(1)` via `FC.Head.stepLetHead` until `Expr.jnz`,
+split via `FC.Head.head_wp_jnz` (NEVER recursively unfolding sub-branches!), intro branch
+hypotheses, and normalize `BitVec` comparisons into `Nat`/`Int` inequalities via `bv_norm`.
+Also accepts an already-unfolded `(_ → _) ∧ (_ → _)` goal directly. -/
+@[tactic tacFbranch] public def evalTacFbranch : Tactic := fun stx => do
+  let (n1, n2) := if stx[1].isNone then (`hT, `hF) else (stx[1][0].getId, stx[1][1].getId)
+  let (gT, gF) ← stepLetsToJnzSplit (← getMainGoal) "fbranch"
+  let normArm (gArm : MVarId) (nm : Name) : MetaM (List MVarId) := do
+    let (fv, g1) ← gArm.intro nm
+    try match ← runBvNormOn g1 #[fv] false with | none => pure [] | some g' => pure [g']
+    catch _ => pure [g1]
+  setGoals ((← normArm gT n1) ++ (← normArm gF n2))
 
 /-- Bundle inert spatial frame atoms into an opaque `let name : Mem 64 → Prop := pred` and
 normalize `hm` once via `framecalc`, preventing 5+-atom frame explosion in loops. -/
 @[tactic tacBundleFrame] public def evalTacBundleFrame : Tactic := fun stx => do
-  let `(tactic| bundle_frame $rName := $predStx on $headStx using $hmId) := stx
-    | throwUnsupportedSyntax
-  let rTerm : TSyntax `term := rName
-  evalTactic (← `(tactic| let $rName : Mem 64 → Prop := $predStx))
-  evalTactic (← `(tactic|
-    have $hmId : ($headStx ⋆ $rName) _ := by dsimp only [$rTerm:term]; framecalc using $hmId))
+  let (rName, predStx, headStx, hmId) := (stx[1].getId, stx[3], stx[5], stx[7])
+  let g0 ← getMainGoal
+  let mem64 := mkApp (mkConst ``Mem) (mkNatLit 64)
+  let memPredTy := Lean.Expr.forallE `_ mem64 (mkSort .zero) .default
+  let predE ← g0.withContext do
+    let e ← Term.elabTerm predStx (some memPredTy)
+    Term.synthesizeSyntheticMVarsNoPostponing; instantiateMVars e
+  let (rFv, g1) ← (← g0.define rName memPredTy predE).intro1P
+  let (newTy, pf) ← g1.withContext do
+    let headE ← Term.elabTerm headStx (some memPredTy)
+    Term.synthesizeSyntheticMVarsNoPostponing; let headE ← instantiateMVars headE
+    let mMv ← mkFreshExprMVar (some mem64)
+    let mPf ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp (← mkAppM ``Std.ExtHashMap.sep #[headE, predE]) mMv)
+    unless (← FC.frameMeta [mPf.mvarId!] (← FC.elabConfig (some ⟨hmId⟩) none)).isEmpty do
+      throwError "bundle_frame: `framecalc` failed to close frame goal"
+    let sepTy := mkApp (← mkAppM ``Std.ExtHashMap.sep #[headE, mkFVar rFv]) mMv
+    return (← instantiateMVars sepTy, ← instantiateMVars mPf)
+  replaceMainGoal [(← (← g1.assert hmId.getId newTy pf).intro1P).2]
 
 end
 

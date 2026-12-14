@@ -219,7 +219,7 @@ public theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
     have hoom_ρ : hdr_ρ.oom = 0#32 := hoom1
     refine ⟨_, (env_ofModule_bbCore_has_row
       (e := ⟨"bv_eval_program", [i64], [.bool], bvEvalProgramAtSpec, true⟩)
-      (by simp [bbCoreSpecTable, bbDriverAtSpecs]) bvEvalProgramAtSpec_xfree
+      (by simp [bbCoreSpecTable, bbDriverAtSpecs]) (fun _ _ _ _ _ h => h)
       ⟨ρ.base 1, ()⟩ m (fun _ _ => True) _ ⟨cfg_ρ, ρ.base 0, progBytes, vars, cwords, nodes, prog,
         hdr_ρ, g, ab, so, aw, ht, lp, emp, trivial, hoom_ρ, hinv_r, by framecalc using hm_r',
         fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩).2⟩
@@ -237,7 +237,7 @@ public theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
       (fun _ _ _ _ => False) :=
     (env_ofModule_bbCore_has_row
       (e := ⟨"bv_eval_program", [i64], [.bool], bvEvalProgramAtSpec, true⟩)
-      (by simp [bbCoreSpecTable, bbDriverAtSpecs]) bvEvalProgramAtSpec_xfree
+      (by simp [bbCoreSpecTable, bbDriverAtSpecs]) (fun _ _ _ _ _ h => h)
       ⟨ρ₁.base 1, ()⟩ m₁ P1 _ ⟨cfg₁, ρ₁.base 0, progBytes, vars, cwords, nodes, prog, hdr₁, g,
         ab, so, aw, ht, lp, emp, trivial, hoom1, hinv1, by framecalc using hm1,
         fun ret hdr' g' so' aw' ht' lp' m' hok haig hg hrt hret _ hm' =>
@@ -410,7 +410,7 @@ public theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
       unfold bvCoiMemDataAt at htr_m; rw [hap_ρ, hmp_ρ]; fperm htr_m
     refine ⟨_, (env_ofModule_bbCore_has_row
       (e := ⟨"bv_coi_mark", [i64, i32], [], bvCoiMarkSpec, true⟩)
-      (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvCoiMarkSpec_xfree
+      (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
       ⟨ρ.base 1, root, ()⟩ m (fun _ _ => True) _ ⟨hdr_ρ, g, aigUsed, marks0, _,
         hwf, hnum, hlen, hbd, haig_w, haig_l, hms_l, hmp_ρ_ne, hmp_ρ_fit, hm_split,
         fun _ _ _ _ _ => trivial⟩).2⟩
@@ -434,7 +434,7 @@ public theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
       (fun _ _ _ _ => False) :=
     (env_ofModule_bbCore_has_row
       (e := ⟨"bv_coi_mark", [i64, i32], [], bvCoiMarkSpec, true⟩)
-      (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvCoiMarkSpec_xfree
+      (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
       ⟨ρ₁.base 1, root, ()⟩ m₁ P1 _ ⟨hdr₁, g, aigUsed, marks0, _,
         hwf, hnum, hlen, hbd, haig_w, haig_l, hms_l, hmp ▸ hmptr_ne, hmptr1_fit, hm1_split,
         fun marks1 m' hm1_len hm1_bool hm' => by
@@ -829,19 +829,19 @@ public theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
   obtain ⟨hptrs, _, _⟩ := memRel_bvHdr_extract (Or.inr rfl) hvp hsz1 hm hm1_hdr
   have hDecLen := env_ofModule_bbCore_has_row
     (e := ⟨"bv_dec_len", [i32], [i64], bvDecLenSpec, true⟩)
-    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvDecLenSpec_xfree
+    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hLitBytes := env_ofModule_bbCore_has_row
     (e := ⟨"bv_lit_bytes", [i32], [i64], bvLitBytesSpec, true⟩)
-    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvLitBytesSpec_xfree
+    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteLit := env_ofModule_bbCore_has_row
     (e := ⟨"bv_write_lit", [i64, i32], [i64], bvWriteLitSpec, true⟩)
-    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteLitSpec_xfree
+    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteHdr := env_ofModule_bbCore_has_row
     (e := ⟨"bv_write_dimacs_hdr", [i64, i32, i32], [i64], bvWriteDimacsHdrSpec, true⟩)
-    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteDimacsHdrSpec_xfree
+    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hWriteEnd := env_ofModule_bbCore_has_row
     (e := ⟨"bv_write_clause_end", [i64], [i64], bvWriteClauseEndSpec, true⟩)
-    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) bvWriteClauseEndSpec_xfree
+    (by simp [bbCoreSpecTable, bbTseitinAtSpecs, Spec.Tseitin.specs]) (fun _ _ _ _ _ h => h)
   have hrun1 : ∃ (f₁ : Nat) (ret₁ : Bool) (hdr₁' : BVHdrState) (m₁' : Mem 64),
       interpFn bbCoreModule f₁ Tseitin.fns[7] ⟨ρ₁.base 1, root, ()⟩ m₁ = .ok (ret₁, ()) m₁' ∧
       (ret₁ = true →

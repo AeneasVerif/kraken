@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
@@ -534,3 +534,20 @@ public theorem walk_decide_assign {F0 : CNF Nat} {F_cur : List (List Nat)} {h : 
       congr 1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Walk
+
+public theorem walkFitCbvalArrs_nodup : walkFitCbvalArrs.Nodup := by decide
+public theorem walkInitValsArrs_nodup : walkInitValsArrs.Nodup := by decide
+public theorem walkCollectArrs_nodup : walkCollectArrs.Nodup := by decide
+public theorem walkConnectArrs_nodup : walkConnectArrs.Nodup := by decide
+public theorem walkBreakArrs_nodup : walkBreakArrs.Nodup := by decide
+public theorem walkPickArrs_nodup : walkPickArrs.Nodup := by decide
+public theorem walkFlipArrs_nodup : walkFlipArrs.Nodup := by decide
+public theorem walkSaveMinArrs_nodup : walkSaveMinArrs.Nodup := by decide
+public theorem walkEnterDenseArrs_nodup : walkEnterDenseArrs.Nodup := by decide
+public theorem walkRunArrs_nodup : walkRunArrs.Nodup := by decide
+public theorem walkWarmupArrs_nodup : walkWarmupArrs.Nodup := by decide
+public theorem walkArrs_nodup : walkArrs.Nodup := by decide
+
+end LeanQbe.T.Examples.Kissat.Spec.Walk

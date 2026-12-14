@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers

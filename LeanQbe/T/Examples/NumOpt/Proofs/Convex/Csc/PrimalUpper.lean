@@ -553,9 +553,9 @@ private theorem cscPuMem_split_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitV
   have hm1 : (BwenCertOutMem outPtr outS ⋆
       (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆
         CscProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ R)) m := by
-    unfold CscPuMem at hm; exact sep_cast hm (by ac_rfl)
+    unfold CscPuMem at hm; exact sep_cast hm (by fperm)
   rw [bwenCertOutMem_split_tmp] at hm1
-  exact sep_cast hm1 (by ac_rfl)
+  exact sep_cast hm1 (by fperm)
 
 private theorem cscPuMem_join_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitVec 64}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {betaWs rWs aWs : List (BitVec 64)}
@@ -571,22 +571,22 @@ private theorem cscPuMem_join_tmp {probPtr betaPtr work2nPtr aPtr outPtr : BitVe
       (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆
         CscProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ R)) m := by
     rw [← bwenCertOutMem_join_tmp outPtr outS lo' hi']
-    exact sep_cast hm (by ac_rfl)
-  unfold CscPuMem; exact sep_cast hm1 (by ac_rfl)
+    exact sep_cast hm (by fperm)
+  unfold CscPuMem; exact sep_cast hm1 (by fperm)
 
 private theorem cscPuMem_view_r_a {work2nPtr aPtr : BitVec 64} {rWs aWs : List (BitVec 64)}
     {Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ Rest) m) :
     (∃ Ra, (array64 work2nPtr rWs ⋆ Ra) m) ∧ (∃ Rb, (array64 aPtr aWs ⋆ Rb) m) :=
-  ⟨⟨array64 aPtr aWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩,
-   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩⟩
+  ⟨⟨array64 aPtr aWs ⋆ Rest, sep_cast hm (by fperm)⟩,
+   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩⟩
 
 private theorem cscPuMem_view_a_a {work2nPtr aPtr : BitVec 64} {rWs aWs : List (BitVec 64)}
     {Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ Rest) m) :
     (∃ Ra, (array64 aPtr aWs ⋆ Ra) m) ∧ (∃ Rb, (array64 aPtr aWs ⋆ Rb) m) :=
-  ⟨⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩,
-   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by ac_rfl)⟩⟩
+  ⟨⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩,
+   ⟨array64 work2nPtr rWs ⋆ Rest, sep_cast hm (by fperm)⟩⟩
 
 private theorem pu_normSq_dim {n n' : Nat} (heq : n' = n) (ws : List (BitVec 64)) :
     normSq (fun i : Fin n' => f64ValRat (ws.getD i.val 0#64)) =
@@ -661,7 +661,7 @@ private theorem csc_pu_grp_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
       array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
       array64 ps.pRho pb.rhoWs ⋆ array64 betaPtr betaWs ⋆ Rsh) m3 := by
-    rw [hRshDef]; unfold Shield; exact sep_cast hm4 (by ac_rfl)
+    rw [hRshDef]; unfold Shield; exact sep_cast hm4 (by fperm)
   clear hRshDef hm4
   refine wp_loop_inv_same (ts := [i64, f64, f64, f64])
     (fun (j5a, regC, l1Hi, l2sqHi, ()) =>
@@ -1608,7 +1608,7 @@ private theorem csc_pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     intro rW aW m hm
     rw [hRshDef]; unfold Shield
     unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords at hm
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   have hPack : ∀ rW aW m,
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.nnz, ps.pColPtr, ps.pRowIdx,
         ps.pVals, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
@@ -1620,7 +1620,7 @@ private theorem csc_pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     intro rW aW m hm
     rw [hRshDef] at hm; unfold Shield at hm
     unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   have hmU0 := hUnpack rWs0 aWs0 m0 hm0
   clear hm0
   refine wp_loop_inv_mu (ts := [i64, i64])
@@ -1729,7 +1729,7 @@ private theorem csc_pu_res_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           have hnext := cscScatterRowInv_step hMn hMp hMv hX hjLt hkGe hkLt hSc
                             hbjV hkNNZ hpk hrNew haNew
                           refine ⟨by rw [hk1]; omega, by rw [hk1]; omega,
-                            rLst, aLst, ?_, sep_cast hm2 (by ac_rfl)⟩
+                            rLst, aLst, ?_, sep_cast hm2 (by fperm)⟩
                           rw [hrLstEq, haLstEq, hrkEq, hk1]
                           exact hnext
                 · fsteps
@@ -1788,7 +1788,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
     have hsp := array64_split_at work2nPtr w2nWs P.n (by omega)
     rw [(addr_mul8 work2nPtr ps.n P.n hPn).symm] at hsp
     rw [hsp] at hm
-    exact sep_cast hm (by ac_rfl)
+    exact sep_cast hm (by fperm)
   clear hm
   have hmPre := hmSplit0
   unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords at hmPre
@@ -1810,7 +1810,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
           (by simp [hrL, haL]; omega) ?_ (fun h => nomatch h)
         unfold CscPuMem at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       have hRetTrue : ∀ (rWs aWs : List (BitVec 64)) (outS : BwenCertOutStruct)
           (pHi : BitVec 64) (m' : Mem 64),
           rWs.length = P.n → aWs.length = P.n →
@@ -1825,7 +1825,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
           (by simp [hrL, haL]; omega) ?_ (fun _ => hres)
         unfold CscPuMem at hm'
         rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by ac_rfl)
+        exact sep_cast hm' (by fperm)
       obtain ⟨R1, hR1Def⟩ : ∃ R1 : Mem 64 → Prop, R1 = Shield (
           array64 ps.pColPtr pb.colPtrWs ⋆ array (t := i32) ps.pRowIdx pb.rowIdxWs ⋆
           array64 ps.pVals pb.valsWs ⋆ array64 ps.pY pb.yWs ⋆
@@ -1846,7 +1846,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
         rw [hR1Def]; unfold Shield
         unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
           BwenCertOutMem BwenCertOutStruct.toWords at hmSplit
-        exact sep_cast hmSplit (by ac_rfl)
+        exact sep_cast hmSplit (by fperm)
       refine wp_loop_inv_same (ts := [i64])
         (fun (j, ()) => j.toNat ≤ P.p ∧
           ∀ c : Fin P.p, c.val < j.toNat →
@@ -1917,7 +1917,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
                 array64 ps.pY pb.yWs ⋆ array64 work2nPtr rWs0 ⋆ array64 aPtr aWs0 ⋆ R2) mem := by
               rw [hR2Def]; unfold Shield
               unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords at hmSplit
-              exact sep_cast hmSplit (by ac_rfl)
+              exact sep_cast hmSplit (by fperm)
             clear hmSplit
             refine wp_loop_inv_mu (ts := [i64])
               (fun (i, ()) ml => i.toNat ≤ P.n ∧
@@ -1969,7 +1969,7 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
                       out0 R ml := by
                     rw [hR2Def] at hml; unfold Shield at hml
                     unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
-                    exact sep_cast hml (by ac_rfl)
+                    exact sep_cast hml (by fperm)
                   fsplit_wp (csc_pu_res_wp hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm hVal
                     hbetaL hBetaFin hBoxFeas hInitAll hmlP hRetFalse hRetTrue)
 

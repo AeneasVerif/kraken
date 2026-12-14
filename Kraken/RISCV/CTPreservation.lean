@@ -726,9 +726,16 @@ private theorem directives_stepCTDelta_mono_config [Labels] {cfg₁ cfg₂ : Con
       | succ _ => exact hsafe.elim
     | instr i =>
       dsimp only [Directives.stepCTDelta]
+      have hmret : i.op = .MRET → cfg₁.priv = .M := fun hmr => by
+        have hen := Operation.interp_all_implies_isEnabled cfg₁ i.op
+          ⟨pc, pc + Int64.ofNat sz⟩ s hsafe
+        rw [hmr] at hen
+        cases p₁ with | U => cases hen | M => rfl
       have hleak :
           i.leakEvents cfg₁ prof ⟨pc, pc + Int64.ofNat sz⟩ s =
-            i.leakEvents cfg₂ prof ⟨pc, pc + Int64.ofNat sz⟩ s := rfl
+            i.leakEvents cfg₂ prof ⟨pc, pc + Int64.ofNat sz⟩ s :=
+        congrArg (LeakEvent.execPc pc :: ·)
+          (Operation.leakEvents_mono_config hsubCopy prof i.op ⟨pc, pc + Int64.ofNat sz⟩ s hmret)
       cases ds with
       | nil => exact hleak
       | cons d₂ ds' =>
@@ -757,8 +764,8 @@ private theorem directives_stepCTDelta_mono_config [Labels] {cfg₁ cfg₂ : Con
           have hrun₁' : effectsEval? (i.interp cfg₁ s ⟨pc, pc + Int64.ofNat sz⟩
               (fun s' => .done ⟨s', pc + Int64.ofNat sz⟩) (fun a s' => .done ⟨s', a⟩)) =
               some ms₂ := hrun₁
-          rw [hrun₁', hrun₂]
-          exact congrArg (i.leakEvents cfg₁ prof ⟨pc, pc + Int64.ofNat sz⟩ s ++ ·)
+          rw [hrun₁', hrun₂]; dsimp only; rw [hleak]
+          exact congrArg (i.leakEvents cfg₂ prof ⟨pc, pc + Int64.ofNat sz⟩ s ++ ·)
             (ih (pc + Int64.ofNat sz) ms₂.data hnext)
 
 /-- **One-Step Config Monotonicity (`stepCT_mono_config`, `<= std3`).** -/

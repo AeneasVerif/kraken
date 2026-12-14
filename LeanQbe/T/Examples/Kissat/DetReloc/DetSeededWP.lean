@@ -6,12 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
-public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
+public import LeanQbe.T.Examples.Kissat.Spec.Extend
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
@@ -886,10 +886,8 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
-  c0_hstraight
-  refine wp_jnz_false ?_ ?_
-  · simp only [Arg.val, liftCmp, CmpOp.evalBits]
-    exact decide_eq_false hne0
+  unfold solveBytesAfterInitExpr
+  fguard
   rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
     ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm'
   have hm_pb : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h0 ext0 vs0) ⋆

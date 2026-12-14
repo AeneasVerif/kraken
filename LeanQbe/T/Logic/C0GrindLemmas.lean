@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.LimbGrind
 
 /-!
 # `C0Grind` Pure `List.getD` & `BitVec` Lemmas (`Logic.C0GrindLemmas`)

@@ -6,9 +6,9 @@ module
 
 public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Cec.Spec.Core
-public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
+public import LeanQbe.T.Examples.Cec.Spec.ConeSat
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge

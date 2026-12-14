@@ -334,7 +334,8 @@ private partial def monoRootDecls (curNs : List String) (inExternC : Bool) (decl
 /-- Pass 0.6 entry point: monomorphize all user-defined class, function, member, and alias
 templates (including explicit/partial specializations, variadic packs, fold expressions,
 lazy class methods, and intrinsic C++17 type traits), and erase all template AST nodes. -/
-public def monomorphizeTemplates (unit : CppUnit) (realFnPtr : Bool := true) : Except String CppUnit
+public def monomorphizeTemplates (unit : CppUnit) (realFnPtr : Bool := true)
+    (contextParam? : Option (String × QualType) := none) : Except String CppUnit
     := do
   if !unit.decls.any declNeedsMono then
     return unit
@@ -345,7 +346,7 @@ public def monomorphizeTemplates (unit : CppUnit) (realFnPtr : Bool := true) : E
     let st ← get
     let allDecls := attachLateMemberMethods st st.extraClassMethods [] (decls1 ++ remCls ++ remFns)
     pure { decls := allDecls }
-  let (outUnit, _) ← run.run { constEnv := { realFnPtr } }
+  let (outUnit, _) ← run.run { constEnv := { realFnPtr }, contextParam := contextParam? }
   pure outUnit
 
 end LeanQbe.T.Frontend.C0.Cpp

@@ -80,12 +80,35 @@ private theorem ld_ch_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m
     wp Γ Q X (.load i32 a k) m :=
   wp_load_hdr64_u32 off hm ha ch.toBytes_length hb hs hk
 
-private theorem r_eq_one_of_zero64_false {r : BitVec 64}
-    (hr01 : r = 0#64 ∨ r = 1#64)
-    (hf : (Arg.var (t := .bool) ((r == 0#64 : Bool), ()).fst).val = false) : r = 1#64 := by
-  rcases hr01 with rfl | rfl
-  · dsimp only [Arg.val] at hf; simp at hf
-  · rfl
+local fc_recipe! top_ld_ph (hmPh ph) := "
+  repeat (
+    fsteps_straight
+    (first
+      | refine ld_ph_off 8 $hmPh $ph.slice_n_sorts ?_
+      | refine ld_ph_off 12 $hmPh $ph.slice_n_syms ?_
+      | refine ld_ph_off 16 $hmPh $ph.slice_n_nodes ?_
+      | refine ld_ph_off 20 $hmPh $ph.slice_n_pool ?_
+      | refine ld_ph_off 24 $hmPh $ph.slice_n_lit ?_
+      | refine ld_ph_off 28 $hmPh $ph.slice_n_asserts ?_
+      | refine ld_ph_off 32 $hmPh $ph.slice_n_lemmas ?_))
+  fsteps_straight"
+
+local fc_recipe! top_ld_ph_ch (hmPh ph hmCh ch) := "
+  repeat (
+    fsteps_straight
+    (first
+      | refine ld_ph_off 8 $hmPh $ph.slice_n_sorts ?_
+      | refine ld_ph_off 12 $hmPh $ph.slice_n_syms ?_
+      | refine ld_ph_off 16 $hmPh $ph.slice_n_nodes ?_
+      | refine ld_ph_off 20 $hmPh $ph.slice_n_pool ?_
+      | refine ld_ph_off 24 $hmPh $ph.slice_n_lit ?_
+      | refine ld_ph_off 28 $hmPh $ph.slice_n_asserts ?_
+      | refine ld_ph_off 32 $hmPh $ph.slice_n_lemmas ?_
+      | refine ld_ch_off 8 $hmCh $ch.slice_n_sorts_x ?_
+      | refine ld_ch_off 12 $hmCh $ch.slice_n_syms_x ?_
+      | refine ld_ch_off 16 $hmCh $ch.slice_n_nodes_x ?_
+      | refine ld_ch_off 20 $hmCh $ch.slice_n_pool_x ?_))
+  fsteps_straight"
 
 private theorem bv64_table_offs (nS nSy nN : BitVec 32) :
     let sortE : BitVec 64 := 64#64
@@ -238,12 +261,12 @@ public theorem cpc_validate_prob_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 m (Or.inl rfl) hm (fun h => absurd h (by decide))
   unfold Func.wp cpc_validate_prob_body
-  try c0_hstraight
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
-  refine ⟨in0, R, hin0Len, hm, fun rH hrH01 hrHOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrH1 => ?_)
-  rcases hrHOk (r_eq_one_of_zero64_false hrH01 hrH1) with ⟨hin0Fit, hpf, hdt0⟩
-  clear hrH01 hrHOk hrH1
+  refine ⟨in0, R, hin0Len, hm, fun rH hrH01 hrHOk => ?_⟩
+  fguard_ok herr0 => hrHNe
+  rcases hrHOk (hrH01.resolve_left hrHNe) with ⟨hin0Fit, hpf, hdt0⟩
+  clear hrH01 hrHOk hrHNe
   have hmPh := bytes_focus_probHdr hpf.1 (by omega) hm
   have hpb := probLayout_bounds hpf; dsimp only at hpb
   rcases prob_all_offs_bv hpf with ⟨hsortB, hsymB, hpoolB, hassB, hlemB⟩
@@ -263,79 +286,45 @@ public theorem cpc_validate_prob_wp (Γ : Env)
   have hnAEq : ph.n_asserts.toNat = ph.toWire.nAsserts.toNat := rfl
   have hnLEq : ph.n_lemmas.toNat = ph.toWire.nLemmas.toNat := rfl
   -- 1. `cpc_check_sort_table`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_))
-  try c0_hstraight; dsimp only [Val, i64, i32]
+  frecipe top_ld_ph hmPh ph; dsimp only [Val, i64, i32]
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSort
   refine ⟨in0Ptr, in0, ph.toWire.layout.sortOff, R, by rw [hsortB], hin0Fit,
     by change 0 + ph.n_sorts.toNat < _; rw [Nat.zero_add, hnSEq]; exact hnSMax,
-    by omega, hm, fun rS hrS01 hrSOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrS1 => ?_)
+    by omega, hm, fun rS hrS01 hrSOk => ?_⟩
+  fguard_ok herr0 => hrSNe
   have hSortOk : RawSortTableOk in0 (probHdrAt in0).toWire.layout.sortOff
       (probHdrAt in0).toWire.nSorts.toNat 0 := by
-    rw [hphEq, ← hnSEq]; exact hrSOk (r_eq_one_of_zero64_false hrS01 hrS1)
-  clear hrS01 hrSOk hrS1
+    rw [hphEq, ← hnSEq]; exact hrSOk (hrS01.resolve_left hrSNe)
+  clear hrS01 hrSOk hrSNe
   -- 2. `cpc_check_sym_table`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_))
-  try c0_hstraight; dsimp only [Val, i64, i32]
+  frecipe top_ld_ph hmPh ph; dsimp only [Val, i64, i32]
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSym
   refine ⟨in0Ptr, in0, ph.toWire.layout.symOff, ph.toWire.layout.poolOff / 4, R,
     by rw [hsymB], by rw [hpoolB]; congr 1; congr 1; omega, hin0Fit,
     by change 0 + ph.n_syms.toNat < _; rw [Nat.zero_add, hnSyEq]; exact hnSyMax,
-    by omega, by omega, hm,
-    fun rSy hrSy01 hrSyOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrSy1 => ?_)
+    by omega, by omega, hm, fun rSy hrSy01 hrSyOk => ?_⟩
+  fguard_ok herr0 => hrSyNe
   have hSymOk : RawSymTableOk in0 (probHdrAt in0).toWire.layout.symOff
       (probHdrAt in0).toWire.nSyms.toNat 0 (probHdrAt in0).toWire.nSorts.toNat
       ((probHdrAt in0).toWire.layout.poolOff / 4) (probHdrAt in0).toWire.nPool.toNat := by
-    rw [hphEq, ← hnSyEq, ← hnSEq, ← hnPEq]
-    exact hrSyOk (r_eq_one_of_zero64_false hrSy01 hrSy1)
-  clear hrSy01 hrSyOk hrSy1
+    rw [hphEq, ← hnSyEq, ← hnSEq, ← hnPEq]; exact hrSyOk (hrSy01.resolve_left hrSyNe)
+  clear hrSy01 hrSyOk hrSyNe
   -- 3. `cpc_check_node_table`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_))
-  try c0_hstraight
+  frecipe top_ld_ph hmPh ph
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNode
   refine ⟨in0, [], R, hdagF, hSortOk, hSymOk, by simp [hphEq, hnNEq], hm,
-    fun rN hrN01 hrNOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrN1 => ?_)
+    fun rN hrN01 hrNOk => ?_⟩
+  fguard_ok herr0 => hrNNe
   have hNodeOk : RawNodePrefixOk false in0 [] (probHdrAt in0).toWire.nNodes.toNat := by
-    rw [hphEq, ← hnNEq]; simpa using hrNOk (r_eq_one_of_zero64_false hrN01 hrN1)
-  clear hrN01 hrNOk hrN1
+    rw [hphEq, ← hnNEq]; simpa using hrNOk (hrN01.resolve_left hrNNe)
+  clear hrN01 hrNOk hrNNe
   have hNodeSorts : ∀ i < (probHdrAt in0).toWire.nNodes.toNat,
       (rawNodeRec in0 [] i).sort_id.toNat < (probHdrAt in0).toWire.nSorts.toNat := by
     intro i hi; have h1 := hNodeOk i hi; simpa [RawNodePrefixOk, rawSortBound] using h1.1
   -- 4. `cpc_check_bool_ids` on `asserts`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_))
-  try c0_hstraight; dsimp only [Val, i64, i32]
+  frecipe top_ld_ph hmPh ph; dsimp only [Val, i64, i32]
   (try simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl])
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBool
@@ -343,22 +332,14 @@ public theorem cpc_validate_prob_wp (Γ : Env)
     simpa [noneId] using show ph.n_asserts.toNat < 4294967295 by omega
   refine ⟨in0, ph.toWire.layout.assertOff / 4, R, hdagF, hNodeSorts,
     by rw [hphEq, hnNEq], by rw [hassB]; congr 1; congr 1; omega,
-    hnAMax, by omega, hm, fun rA hrA01 hrAOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrA1 => ?_)
+    hnAMax, by omega, hm, fun rA hrA01 hrAOk => ?_⟩
+  fguard_ok herr0 => hrANe
   have hAssOk : RawBoolIdsOk in0 ((probHdrAt in0).toWire.layout.assertOff / 4)
       (probHdrAt in0).toWire.nAsserts.toNat (probHdrAt in0).toWire.nNodes.toNat := by
-    rw [hphEq, ← hnAEq, ← hnNEq]; exact hrAOk (r_eq_one_of_zero64_false hrA01 hrA1)
-  clear hrA01 hrAOk hrA1
+    rw [hphEq, ← hnAEq, ← hnNEq]; exact hrAOk (hrA01.resolve_left hrANe)
+  clear hrA01 hrAOk hrANe
   -- 5. `cpc_check_bool_ids` on `lemmas`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_))
-  try c0_hstraight; dsimp only [Val, i64, i32]
+  frecipe top_ld_ph hmPh ph; dsimp only [Val, i64, i32]
   (try simp only [show (OfNat.ofNat 7 : BitVec 64) = 7#64 from rfl])
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBool
@@ -366,12 +347,12 @@ public theorem cpc_validate_prob_wp (Γ : Env)
     simpa [noneId] using show ph.n_lemmas.toNat < 4294967295 by omega
   refine ⟨in0, ph.toWire.layout.lemmaOff / 4, R, hdagF, hNodeSorts,
     by rw [hphEq, hnNEq], by rw [hlemB]; congr 1; congr 1; omega,
-    hnLMax, by omega, hm, fun rL hrL01 hrLOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrL1 => ?_)
+    hnLMax, by omega, hm, fun rL hrL01 hrLOk => ?_⟩
+  fguard_ok herr0 => hrLNe
   have hLemOk : RawBoolIdsOk in0 ((probHdrAt in0).toWire.layout.lemmaOff / 4)
       (probHdrAt in0).toWire.nLemmas.toNat (probHdrAt in0).toWire.nNodes.toNat := by
-    rw [hphEq, ← hnLEq, ← hnNEq]; exact hrLOk (r_eq_one_of_zero64_false hrL01 hrL1)
-  c0_hfast_nogrp_nobound
+    rw [hphEq, ← hnLEq, ← hnNEq]; exact hrLOk (hrL01.resolve_left hrLNe)
+  fsteps_straight
   have hvProb : RawProbValid in0 := ⟨hpf, hSortOk, hSymOk, hNodeOk, hAssOk, hLemOk, hdt0⟩
   exact hQ 1#64 m (Or.inr rfl) hm (fun _ => ⟨hin0Fit, hvProb, probValid_bridge hvProb⟩)
 
@@ -388,12 +369,12 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
     hQ 0#64 m (Or.inl rfl) hm (fun h => absurd h (by decide))
   have hmCertFront : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by fperm hm
   unfold Func.wp cpc_validate_cert_core_body
-  try c0_hstraight
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hHdr
-  refine ⟨cert, _, hcertLen, hmCertFront, fun rH hrH01 hrHOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrH1 => ?_)
-  rcases hrHOk (r_eq_one_of_zero64_false hrH01 hrH1) with ⟨hcertFit, hcf⟩
-  clear hrH01 hrHOk hrH1
+  refine ⟨cert, _, hcertLen, hmCertFront, fun rH hrH01 hrHOk => ?_⟩
+  fguard_ok herr0 => hrHNe
+  rcases hrHOk (hrH01.resolve_left hrHNe) with ⟨hcertFit, hcf⟩
+  clear hrH01 hrHOk hrHNe
   rcases hvProb with ⟨hpf, hPSort, hPSym, hPNode, hPAss, hPLem, hdt0⟩
   have hmPh : (bytes in0Ptr (probHdrAt in0).toBytes ⋆
       (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ (bytes certPtr cert ⋆ R))) m :=
@@ -414,29 +395,18 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
   have hpNSy : ph.n_syms.toNat = (probHdrAt in0).toWire.nSyms.toNat := by rw [hphEq]; rfl
   have hpNN : ph.n_nodes.toNat = (probHdrAt in0).toWire.nNodes.toNat := by rw [hphEq]; rfl
   -- 3 total-count `< CPC_NONE_ID` checks
-  try c0_hstraight
-  refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_; try c0_hstraight
-  refine ld_ch_off 8 hmCh ch.slice_n_sorts_x ?_; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun htotSB => ?_)
-  try c0_hstraight
-  refine ld_ph_off 12 hmPh ph.slice_n_syms ?_; try c0_hstraight
-  refine ld_ch_off 12 hmCh ch.slice_n_syms_x ?_; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun htotSyB => ?_)
-  try c0_hstraight
-  refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_; try c0_hstraight
-  refine ld_ch_off 16 hmCh ch.slice_n_nodes_x ?_; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun htotNB => ?_)
+  fsteps_straight; refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_
+  fsteps_straight; refine ld_ch_off 8 hmCh ch.slice_n_sorts_x ?_; fguard_ok herr0 => htotSB
+  fsteps_straight; refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
+  fsteps_straight; refine ld_ch_off 12 hmCh ch.slice_n_syms_x ?_; fguard_ok herr0 => htotSyB
+  fsteps_straight; refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_
+  fsteps_straight; refine ld_ch_off 16 hmCh ch.slice_n_nodes_x ?_; fguard_ok herr0 => htotNB
   have hsumLt {a b : BitVec 32}
-      (hf : (Arg.var (t := .bool)
-        ((BitVec.ule 0xFFFFFFFF#64 (BitVec.setWidth 64 a + BitVec.setWidth 64 b) : Bool),
-          ()).fst).val = false) :
+      (hf : (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat < 4294967295) :
       a.toNat + b.toNat < noneId.toNat := by
-    dsimp only [Arg.val] at hf
     have ha := a.isLt; have hb := b.isLt
-    have hadd : (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-      rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega),
-        bv32_setWidth64_toNat, bv32_setWidth64_toNat]
-    simp only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le, hadd] at hf
+    rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega),
+      bv32_setWidth64_toNat, bv32_setWidth64_toNat] at hf
     simpa [noneId] using hf
   have htotSBnd : (probHdrAt in0).toWire.nSorts.toNat + (certHdrAt cert).toWire.nSortsX.toNat <
       noneId.toNat := by rw [hchEq, ← hpNS, ← hcNS]; exact hsumLt htotSB
@@ -458,43 +428,19 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
     rw [BitVec.add_assoc certPtr, BitVec.add_assoc certPtr, BitVec.add_assoc certPtr, hpoolXB]
     congr 1; congr 1; omega
   -- 1. `cpc_check_sort_table(sort_x_base, ch->n_sorts_x, ph->n_sorts)`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_
-      | refine ld_ch_off 8 hmCh ch.slice_n_sorts_x ?_
-      | refine ld_ch_off 12 hmCh ch.slice_n_syms_x ?_
-      | refine ld_ch_off 16 hmCh ch.slice_n_nodes_x ?_
-      | refine ld_ch_off 20 hmCh ch.slice_n_pool_x ?_))
-  try c0_hstraight; (try dsimp only [Val, i64, i32])
+  frecipe top_ld_ph_ch hmPh ph hmCh ch; (try dsimp only [Val, i64, i32])
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSort
   refine ⟨certPtr, cert, ch.toWire.layout.sortXOff, _, by rw [hsortX], hcertFit,
     by rw [hpNS, hcNS, ← hchEq]; exact htotSBnd, by omega, hmCertFront,
-    fun rS hrS01 hrSOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrS1 => ?_)
+    fun rS hrS01 hrSOk => ?_⟩
+  fguard_ok herr0 => hrSNe
   have hSortXOk : RawSortTableOk cert (certHdrAt cert).toWire.layout.sortXOff
       (certHdrAt cert).toWire.nSortsX.toNat (probHdrAt in0).toWire.nSorts.toNat := by
-    rw [hchEq, ← hcNS, ← hpNS]; exact hrSOk (r_eq_one_of_zero64_false hrS01 hrS1)
-  clear hrS01 hrSOk hrS1
+    rw [hchEq, ← hcNS, ← hpNS]; exact hrSOk (hrS01.resolve_left hrSNe)
+  clear hrS01 hrSOk hrSNe
   -- 2. `cpc_check_sym_table`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_
-      | refine ld_ch_off 8 hmCh ch.slice_n_sorts_x ?_
-      | refine ld_ch_off 12 hmCh ch.slice_n_syms_x ?_
-      | refine ld_ch_off 16 hmCh ch.slice_n_nodes_x ?_
-      | refine ld_ch_off 20 hmCh ch.slice_n_pool_x ?_))
-  try c0_hstraight; (try dsimp only [Val, i64, i32])
+  frecipe top_ld_ph_ch hmPh ph hmCh ch; (try dsimp only [Val, i64, i32])
   (try simp only [show (OfNat.ofNat 64 : BitVec 64) = 64#64 from rfl])
   have htotSNat : (ph.n_sorts + ch.n_sorts_x).toNat =
       (probHdrAt in0).toWire.nSorts.toNat + (certHdrAt cert).toWire.nSortsX.toNat := by
@@ -506,38 +452,25 @@ public theorem cpc_validate_cert_core_wp (Γ : Env)
   refine ⟨certPtr, cert, ch.toWire.layout.symXOff, ch.toWire.layout.poolXOff / 4, _,
     hsymXPtr, by rw [hpoolXPtr]; congr 1; congr 1; omega, hcertFit,
     by rw [hpNSy, hcNSy, ← hchEq]; exact htotSyBnd, by omega, by omega,
-    hmCertFront, fun rSy hrSy01 hrSyOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrSy1 => ?_)
+    hmCertFront, fun rSy hrSy01 hrSyOk => ?_⟩
+  fguard_ok herr0 => hrSyNe
   have hSymXOk : RawSymTableOk cert (certHdrAt cert).toWire.layout.symXOff
       (certHdrAt cert).toWire.nSymsX.toNat (probHdrAt in0).toWire.nSyms.toNat
       ((probHdrAt in0).toWire.nSorts.toNat + (certHdrAt cert).toWire.nSortsX.toNat)
       ((certHdrAt cert).toWire.layout.poolXOff / 4) (certHdrAt cert).toWire.nPoolX.toNat := by
-    have h1 := hrSyOk (r_eq_one_of_zero64_false hrSy01 hrSy1)
-    rw [htotSNat, hpNSy, hcNSy, hcNP, ← hchEq] at h1
-    exact h1
-  clear hrSy01 hrSyOk hrSy1
+    have h1 := hrSyOk (hrSy01.resolve_left hrSyNe)
+    rw [htotSNat, hpNSy, hcNSy, hcNP, ← hchEq] at h1; exact h1
+  clear hrSy01 hrSyOk hrSyNe
   -- 3. `cpc_check_node_table(in0_ptr, cert_ptr, 1u, ch->n_nodes_x)`
-  repeat (
-    (try c0_hstraight)
-    (first
-      | refine ld_ph_off 8 hmPh ph.slice_n_sorts ?_ | refine ld_ph_off 12 hmPh ph.slice_n_syms ?_
-      | refine ld_ph_off 16 hmPh ph.slice_n_nodes ?_ | refine ld_ph_off 20 hmPh ph.slice_n_pool ?_
-      | refine ld_ph_off 24 hmPh ph.slice_n_lit ?_
-      | refine ld_ph_off 28 hmPh ph.slice_n_asserts ?_
-      | refine ld_ph_off 32 hmPh ph.slice_n_lemmas ?_
-      | refine ld_ch_off 8 hmCh ch.slice_n_sorts_x ?_
-      | refine ld_ch_off 12 hmCh ch.slice_n_syms_x ?_
-      | refine ld_ch_off 16 hmCh ch.slice_n_nodes_x ?_
-      | refine ld_ch_off 20 hmCh ch.slice_n_pool_x ?_))
-  try c0_hstraight
+  frecipe top_ld_ph_ch hmPh ph hmCh ch
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNode
   refine ⟨in0, cert, R, hdagT, hPSort, hPSym,
     ⟨by rw [hchEq]; exact hcNN, hPNode, hSortXOk, hSymXOk⟩, hm,
-    fun rN hrN01 hrNOk => ?_⟩; c0_hstraight
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrN1 => ?_)
+    fun rN hrN01 hrNOk => ?_⟩
+  fguard_ok herr0 => hrNNe
   have hNodeXOk : RawNodePrefixOk true in0 cert (certHdrAt cert).toWire.nNodesX.toNat := by
-    rw [hchEq, ← hcNN]; simpa using hrNOk (r_eq_one_of_zero64_false hrN01 hrN1)
-  c0_hfast_nogrp_nobound
+    rw [hchEq, ← hcNN]; simpa using hrNOk (hrN01.resolve_left hrNNe)
+  fsteps_straight
   have hvCert : RawCertTablesValid in0 cert :=
     ⟨⟨hpf, hPSort, hPSym, hPNode, hPAss, hPLem, hdt0⟩, hcf, htotSBnd, htotSyBnd, htotNBnd,
      hSortXOk, hSymXOk, hNodeXOk⟩
@@ -556,22 +489,18 @@ public theorem cpc_validate_cert_wp (Γ : Env)
   rintro ⟨in0Ptr, in0Len, certPtr, certLen, ⟨⟩⟩ m Q X
     ⟨in0, cert, R, hin0Len, hcertLen, hm, hQ⟩
   unfold Func.wp cpc_validate_cert_body
-  try c0_hstraight
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hProb
   refine ⟨in0, bytes certPtr cert ⋆ R, hin0Len, (by fperm hm),
-    fun rP m1 hrP01 hm1 hrPOk => ?_⟩; c0_hstraight
+    fun rP m1 hrP01 hm1 hrPOk => ?_⟩
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R) m1 := by fperm hm1
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m1 (Or.inl rfl) hm1' (fun h => absurd h (by decide)))
-    (fun hrP1 => ?_)
-  rcases hrPOk (r_eq_one_of_zero64_false hrP01 hrP1) with ⟨hin0Fit, hvProb, _⟩
-  try c0_hstraight
+  fguard_ok (hQ 0#64 m1 (Or.inl rfl) hm1' (fun h => absurd h (by decide))) => hrPNe
+  rcases hrPOk (hrP01.resolve_left hrPNe) with ⟨hin0Fit, hvProb, _⟩
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCore
   refine ⟨in0, cert, R, hin0Len, hcertLen, hin0Fit, hvProb, hm1',
     fun rC m2 hrC01 hm2 hrCOk => ?_⟩
-  c0_hfast_nogrp_nobound
+  fsteps_straight
   refine hQ rC m2 hrC01 hm2 fun h1 => ?_
   rcases hrCOk h1 with ⟨_, _, p, rom, c, _, _, _, hsp, hdc, hpwf, hvt, hsb, hqf⟩
   exact ⟨p, rom, c, hsp, hdc, hpwf, by rw [hvt]; rfl, hsb, hqf⟩
@@ -586,58 +515,42 @@ public theorem cpc_validate_dag_wp (Γ : Env)
   rintro ⟨in0Ptr, in0Len, certPtr, certLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨in0, cert, R, hin0Len, hcertLen, hm, hQ⟩
   unfold Func.wp cpc_validate_dag_body
-  try c0_hstraight
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hProb
   refine ⟨in0, bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R, hin0Len,
-    (by fperm hm), fun rP m1 hrP01 hm1 hrPOk => ?_⟩; c0_hstraight
+    (by fperm hm), fun rP m1 hrP01 hm1 hrPOk => ?_⟩
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R) m1 :=
     (by fperm hm1)
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m1 (Or.inl rfl) (fun _ => hm1') (fun h => absurd h (by decide)))
-    (fun hrP1 => ?_)
-  rcases hrPOk (r_eq_one_of_zero64_false hrP01 hrP1) with ⟨hin0Fit, hvProb, _⟩
-  try c0_hstraight
+  fguard_ok (hQ 0#64 m1 (Or.inl rfl) (fun _ => hm1') (fun h => absurd h (by decide))) => hrPNe
+  rcases hrPOk (hrP01.resolve_left hrPNe) with ⟨hin0Fit, hvProb, _⟩
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCore
   refine ⟨in0, cert, region workPtr workLen.toNat ⋆ R, hin0Len, hcertLen, hin0Fit, hvProb,
-    (by fperm hm1'), fun rC m2 hrC01 hm2 hrCOk => ?_⟩; c0_hstraight
+    (by fperm hm1'), fun rC m2 hrC01 hm2 hrCOk => ?_⟩
   have hm2' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R) m2 :=
     (by fperm hm2)
-  refine wp_jnz_split'
-    (fun _ => by
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m2 (Or.inl rfl) (fun _ => hm2') (fun h => absurd h (by decide)))
-    (fun hrC1 => ?_)
-  rcases hrCOk (r_eq_one_of_zero64_false hrC01 hrC1) with
+  fguard_ok (hQ 0#64 m2 (Or.inl rfl) (fun _ => hm2') (fun h => absurd h (by decide))) => hrCNe
+  rcases hrCOk (hrC01.resolve_left hrCNe) with
     ⟨hcertFit, hvCert, p, rom, c, aS, aSy, aN, hsp, hdc, hpwf, hvt, hsb, hqf⟩
   have hdagT : RawDagFramed true in0Ptr in0 certPtr cert :=
     ⟨hvCert.1.1, hin0Fit, by simp only [↓reduceIte]; exact
       ⟨hvCert.2.1, hcertFit, hvCert.2.2.1, hvCert.2.2.2.1, hvCert.2.2.2.2.1⟩⟩
-  try c0_hstraight
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCarve
   refine ⟨in0, cert, p, rom, c, R, hin0Len, hcertLen, hdagT, hsp, hdc, hm2',
-    fun rW m3 hrW01 hW0 hW1 => ?_⟩; c0_hstraight
-  refine wp_jnz_split'
-    (fun hzB => by
-      have hz : rW = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hzB; exact hzB)
-      rw [hW0 hz]; c0_hfast_nogrp_nobound
-      exact hQ 0#64 m2 (Or.inl rfl) (fun _ => hm2') (fun h => absurd h (by decide)))
-    (fun hnzB => ?_)
-  have hmReady3 := hW1 (r_eq_one_of_zero64_false hrW01 hnzB)
-  try c0_hstraight
+    fun rW m3 hrW01 hW0 hW1 => ?_⟩
+  fguard_split hz, hrWNe =>
+    rw [hW0 hz]; exact hQ 0#64 m2 (Or.inl rfl) (fun _ => hm2') (fun h => absurd h (by decide))
+  have hmReady3 := hW1 (hrW01.resolve_left hrWNe)
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSteps
   refine ⟨in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
     aS, aSy, aN, R, hdagT, hvCert, hsp, hdc, hvt, hmReady3,
-    fun rS m4 hrS01 hS0 hS1 => ?_⟩; c0_hstraight
-  refine wp_jnz_split'
-    (fun hzB => by
-      have hz : rS = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hzB; exact hzB)
-      c0_hfast_nogrp_nobound
-      exact hQ 0#64 m4 (Or.inl rfl) (fun _ => hS0 hz) (fun h => absurd h (by decide)))
-    (fun hnzB => ?_)
-  rcases hS1 (r_eq_one_of_zero64_false hrS01 hnzB) with ⟨hstepsOk, hmReady4⟩
-  c0_hfast_nogrp_nobound
+    fun rS m4 hrS01 hS0 hS1 => ?_⟩
+  fguard_split hz, hrSNe =>
+    exact hQ 0#64 m4 (Or.inl rfl) (fun _ => hS0 hz) (fun h => absurd h (by decide))
+  rcases hS1 (hrS01.resolve_left hrSNe) with ⟨hstepsOk, hmReady4⟩
+  fsteps_straight
   have hdwf := dagView_wf_of_tables_and_steps hvt hstepsOk
   exact hQ 1#64 m4 (Or.inr rfl) (fun h => absurd h (by decide))
     (fun _ => ⟨p, rom, c, hsp, hdc, hpwf, hdwf, ⟨hdwf, hsb⟩, hqf, ⟨hdagT, hvCert⟩, hmReady4⟩)

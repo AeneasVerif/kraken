@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
@@ -62,7 +62,8 @@ public theorem specs_noExit :
 /-- Canonical upward-only segment certificate for `Kissat.Src.Clause`. -/
 public theorem cert : SegCert deps fns Clause.specs := by
   intro Γ hDeps hRows
-  have hAlloc := Arena.has_kissat_allocate_clause hDeps.left
+  have hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec :=
+    SpecTable.has_at hDeps.left 1 rfl (by xfree)
   have hExt := hDeps.right
   have hHasBin : Γ.Has "kissat_has_binary" hasBinSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)

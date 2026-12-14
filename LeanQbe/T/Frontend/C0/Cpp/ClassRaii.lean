@@ -318,10 +318,9 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
   let abiAt (c : CtorInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
     match pty.ty with
     | .ref inner =>
-      let ctorMut := ctorHasMutableReinterpret ctx.sym c.mangledName
       let fullPs := ctorFullParams ci isMemInit c.params
       let fullIdx := if isMemInit then idx + 1 else idx
-      some (fnParamRefAbiForSig ctx.sym ctorMut (QualType.plain .void) fullPs fullIdx inner)
+      some (fnParamRefAbiForSig ctx.sym false (QualType.plain .void) fullPs fullIdx inner)
     | _ => none
   let (viable, winners, _) :=
     selectOverloadCandidates ctx.sym ci.ctors (·.params) abiAt targs ctx.enclosingClass
@@ -351,7 +350,6 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     let defCtx := { ctx with curNs := ci.nsPath, curUsings := clsScopeUsings ctx.sym ci }
     let td ← chk defCtx defE
     finalArgs := finalArgs ++ [td]
-  let ctorMut := ctorHasMutableReinterpret ctx.sym ctor.mangledName
   let fullCtorParams := ctorFullParams ci isMemInit ctor.params
   let mut outExprs : List CppExpr := []
   for idx in [:ctor.params.length] do
@@ -360,7 +358,7 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     let fullIdx := if isMemInit then idx + 1 else idx
     let abi? := match p.ty.ty with
       | .ref inner =>
-        some (fnParamRefAbiForSig ctx.sym ctorMut (QualType.plain .void)
+        some (fnParamRefAbiForSig ctx.sym false (QualType.plain .void)
           fullCtorParams fullIdx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'" abi?
@@ -399,7 +397,7 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
     | .ref inner =>
       let fullPs := methodFullParams ctx.sym ci m
       let fullIdx := if m.isStatic then idx else idx + 1
-      some (fnParamRefAbiForSig ctx.sym m.hasMutableReinterpret m.retTy fullPs fullIdx inner)
+      some (fnParamRefAbiForSig ctx.sym false m.retTy fullPs fullIdx inner)
     | _ => none
   let thisCmp (mA mB : MethodInfo) : ParamCmp :=
     if !recvIsConst && !mA.isStatic && !mB.isStatic then
@@ -443,7 +441,7 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
     let fullIdx := if winner.isStatic then idx else idx + 1
     let abi? := match p.ty.ty with
       | .ref inner =>
-        some (fnParamRefAbiForSig ctx.sym winner.hasMutableReinterpret winner.retTy
+        some (fnParamRefAbiForSig ctx.sym false winner.retTy
           fullSigParams fullIdx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'" abi?
@@ -1062,11 +1060,10 @@ private def mkMethodInitLocals (sym : SymbolTable) (fnDesc : String) (params : L
           let fullIdx := if isStatic then idx else idx + 1
           fnParamRefAbiAt sym mi.mangledName fullIdx inner == .memPtr
         | none, some (ci, ciCtor) =>
-          let ctorMut := ctorHasMutableReinterpret sym ciCtor.mangledName
           let useMemSig := ci.kind == .memOnly
           let fullPs := ctorFullParams ci useMemSig ciCtor.params
           let fullIdx := if useMemSig then idx + 1 else idx
-          fnParamRefAbiForSig sym ctorMut (QualType.plain .void) fullPs fullIdx inner == .memPtr
+          fnParamRefAbiForSig sym false (QualType.plain .void) fullPs fullIdx inner == .memPtr
         | none, none => refAbiOf sym inner.isConst false inner.ty == .memPtr
       | _ => isPromotableLocalQualTy sym p.ty && addrTaken.contains pnm
     let lv : LocalVarInfo := {
@@ -2283,7 +2280,7 @@ public def compileCpp0ClassRaii (src : String) (headers : Std.HashMap String Str
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
   let (unit1m, sym1h, plan) ← buildClassHierarchies unit1 sym1
   let sym2 ← collectClassesWithPlan plan unit1m sym1h
-  let sym2 := populateAliasReinterpretInfo sym2 unit1m
+  let sym2 := finalizeMethodThisAndDeleted sym2 unit1m
   let hooks := ResolveHooks.compose classHooks extraHooks
   let unit3a ← checkAndResolveBodies hooks sym2 unit1m
   let unit3b ← checkClassBodies hooks sym2 unit3a

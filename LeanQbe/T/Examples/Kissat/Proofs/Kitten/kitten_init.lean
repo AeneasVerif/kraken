@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
@@ -238,6 +237,7 @@ private theorem k2i_wp_store_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   rw [← haddr] at h1 h2
   exact ⟨h1, hk _ h2⟩
 
+private theorem k2iEntrySub_eq : True := trivial
 private c0_subexpr_slice! k2iEntrySub from kitten_init_body at []
   cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_group]]
 
@@ -324,36 +324,33 @@ private theorem k2i_mv_mc_phase {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
         have hE : E.Valid := ⟨hL, hmv_lo, hmv_hi, hmv_ev⟩
         have hE_mv32 : mv = E.mv32 := BitVec.eq_of_toNat_eq (by rw [kittenSub_mv32_toNat hE])
         rw [hE_mv32]
-        c0_hstraight
+        fsteps_straight
         refine wp_join_state (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
           (fun mc m' => mc = E.mc32 ∧ m = m') ?_ ?_
         · rintro _ _ m3 ⟨rfl, rfl⟩
           rw [Blocks.get_here]
           exact hcont E rfl hE hnv_mv
         · intro Jmc hJmc
-          c0_hstraight; c0_hstep_np
-          · c0_hstraight; exact hJmc _ m ⟨k2i_mc_clamp_gt hE (by assumption), rfl⟩
-          · c0_hstraight; exact hJmc _ m ⟨k2i_mc_clamp_le hE (by assumption), rfl⟩
+          fguard => hgt hle
+          · fsteps_straight; exact hJmc _ m ⟨k2i_mc_clamp_gt hE hgt, rfl⟩
+          · fsteps_straight; exact hJmc _ m ⟨k2i_mc_clamp_le hE (Nat.not_lt_of_ge hle), rfl⟩
       · intro Jmv hJmv
-        c0_hstraight; c0_hstep_np
-        · c0_hstraight
+        fguard => _ hle_cap
+        · fsteps_straight
           refine hJmv L.mv32 m ?_
           rw [hmv_cap_toNat]
           exact ⟨by omega, Nat.le_refl _, hL.2.2.2.2.1, hnv_le, rfl⟩
-        · have hle_cap : ¬ L.mv32.toNat < mv0.toNat := by assumption
-          c0_hstraight
+        · fsteps_straight
           exact hJmv mv0 m ⟨hlo0, by rw [hmv_cap_toNat] at hle_cap; omega, hev0, hge_nv0, rfl⟩
     · intro Js hJs
-      c0_hstraight; c0_hstep_np
-      · c0_hstraight; c0_hstep_np
-        · have hlt_cap : mv0.toNat < L.mv32.toNat := by assumption
-          rw [hmv_cap_toNat] at hlt_cap
-          have hshl := k2i_shl1_bv32 mv0 (by omega)
-          c0_hstraight
-          exact ih_mv (mv0 <<< (1#32 : BitVec 32)) m (by omega)
-            ⟨by omega, by omega, by omega, rfl⟩
-        · c0_hstraight; exact hJs m ⟨by rw [hmv_cap_toNat] at *; omega, rfl⟩
-      · c0_hstraight; exact hJs m ⟨by omega, rfl⟩
+      fguard => _ hge_nv
+      · fguard => hlt_cap _
+        rw [hmv_cap_toNat] at hlt_cap
+        have hshl := k2i_shl1_bv32 mv0 (by omega)
+        fsteps_straight
+        exact ih_mv (mv0 <<< (1#32 : BitVec 32)) m (by omega)
+          ⟨by omega, by omega, by omega, rfl⟩
+      · fsteps_straight; exact hJs m ⟨by omega, rfl⟩
 
 private noncomputable def k2iHwmUpdateExpr (guPtr : BitVec 64) (nv mv prev_mv hw : BitVec 32) :
     Expr Val Cont [] :=
@@ -435,7 +432,7 @@ private theorem k2i_hwm_update_phase {Γ : Env} {Q : Post []} {X : XPost} {m : M
       (array (t := i32) guPtr gu' ⋆ Rest) mF → Q () mF) :
     wp Γ Q X (k2iHwmUpdateExpr guPtr nv mv prev_mv hw) m := by
   unfold k2iHwmUpdateExpr
-  c0_hstraight
+  fsteps_straight
   refine k2i_wp_store_i32 (i := 5) rfl (by rw [hgu_len]; decide) hm fun m5 hm5 => ?_
   let gu1 := gu.set 5 0#32
   change (array (t := i32) guPtr gu1 ⋆ Rest) m5 at hm5
@@ -451,35 +448,31 @@ private theorem k2i_hwm_update_phase {Γ : Env} {Q : Post []} {X : XPost} {m : M
     fun x i _ h5 h33 => by
       rw [List.getElem?_set_ne (Ne.symm h33), List.getElem?_set_ne (Ne.symm h5)]
   refine wp_unroll_group fun _ hJ0 => ?_
-  c0_hstraight; c0_hstep_np
-  · have h1 : nv = mv := by assumption
-    c0_hstraight
+  fguard => h1 h1
+  · fsteps_straight
     refine k2i_wp_store_i32 (i := 33) rfl (by rw [hgu1_len]; decide) hm5 fun mF hmF => ?_
-    c0_hstraight
+    fsteps_straight
     exact hgo (gu1.set 33 0#32) mF (by simp [hgu1_len]) (hgu1_oth 0#32)
       (hgu1_set5 0#32) (by rw [hgu1_set]; simp [h1]) hmF
-  · have h1 : nv ≠ mv := by assumption
-    refine wp_unroll_group fun _ hJ1 => ?_
-    c0_hstraight; c0_hstep_np
-    · have h2 : prev_mv ≠ mv := by assumption
-      c0_hstraight
+  · refine wp_unroll_group fun _ hJ1 => ?_
+    fguard => h2 h2
+    · fsteps_straight
       refine k2i_wp_store_i32 (i := 33) rfl (by rw [hgu1_len]; decide) hm5 fun mF hmF => ?_
-      c0_hstraight
+      fsteps_straight
       exact hgo (gu1.set 33 0xFFFFFFFF#32) mF (by simp [hgu1_len])
         (hgu1_oth 0xFFFFFFFF#32) (hgu1_set5 0xFFFFFFFF#32)
         (by rw [hgu1_set]; simp [h1, h2]) hmF
-    · have h2 : prev_mv = mv := by assumption
-      refine wp_unroll_group fun _ hJ2 => ?_
-      c0_hstraight; c0_hstep_np
-      · have h3 : hw.ult nv = true := decide_eq_true (by assumption)
-        c0_hstraight
+    · refine wp_unroll_group fun _ hJ2 => ?_
+      fguard => hlt hle
+      · have h3 : hw.ult nv = true := decide_eq_true hlt
+        fsteps_straight
         refine k2i_wp_store_i32 (i := 33) rfl (by rw [hgu1_len]; decide) hm5 fun mF hmF => ?_
-        c0_hstraight
+        fsteps_straight
         exact hgo (gu1.set 33 nv) mF (by simp [hgu1_len]) (hgu1_oth nv)
           (hgu1_set5 nv) (by rw [hgu1_set]; simp [h1, h2, h3]) hmF
       · have h3 : hw.ult nv = false := Bool.eq_false_iff.mpr fun hc =>
-          (by assumption : ¬ hw.toNat < nv.toNat) (decide_eq_true_iff.mp hc)
-        c0_hstraight
+          Nat.not_lt_of_ge hle (decide_eq_true_iff.mp hc)
+        fsteps_straight
         exact hgo gu1 m5 hgu1_len
           (fun _ _ h5 _ => List.getElem?_set_ne (Ne.symm h5)) hgu1_5
           (by rw [hgu1_33]; simp [h1, h2, h3]) hm5
@@ -685,19 +678,17 @@ private theorem k2i_qhdr_branch_phase {Γ : Env} {Q : Post []} {X : XPost} {m : 
                 (k2iStoreIdx kPtr 10 (Arg.var nv) (Expr.jump Jsc ())))))) m := by
   unfold k2iStoreIdx k2iStoreSub1
   have hmid_len : (k2iHdrMid E nv).length = 32 := rfl
-  c0_hstraight; c0_hstep_np
-  · have hnv0 : nv = 0#32 := by assumption
-    c0_hstraight; refine k2i_wp_store_i32 (i := 7) rfl (by rw [hmid_len]; decide) hm fun m hm => ?_
-    c0_hstraight; refine k2i_wp_store_i32 (i := 8) rfl (by simp [hmid_len]) hm fun m hm => ?_
-    c0_hstraight; refine k2i_wp_store_i32 (i := 9) rfl (by simp [hmid_len]) hm fun m hm_f => ?_
-    c0_hstraight
+  fguard => hnv0 hnv_nz
+  · fsteps_straight; refine k2i_wp_store_i32 (i := 7) rfl (by simp [hmid_len]) hm fun m hm => ?_
+    fsteps_straight; refine k2i_wp_store_i32 (i := 8) rfl (by simp [hmid_len]) hm fun m hm => ?_
+    fsteps_straight; refine k2i_wp_store_i32 (i := 9) rfl (by simp [hmid_len]) hm fun m hm_f => ?_
+    fsteps_straight
     exact hJsc m (by rw [← k2i_hdr_mid_nv0 (ks0 := ks0) hnv0]; exact hm_f)
-  · have hnv_nz : nv ≠ 0#32 := by assumption
-    c0_hstraight; refine k2i_wp_store_i32 (i := 7) rfl (by rw [hmid_len]; decide) hm fun m hm => ?_
-    c0_hstraight; refine k2i_wp_store_i32 (i := 8) rfl (by simp [hmid_len]) hm fun m hm => ?_
-    c0_hstraight; refine k2i_wp_store_i32 (i := 9) rfl (by simp [hmid_len]) hm fun m hm => ?_
-    c0_hstraight; refine k2i_wp_store_i32 (i := 10) rfl (by simp [hmid_len]) hm fun m hm_f => ?_
-    c0_hstraight
+  · fsteps_straight; refine k2i_wp_store_i32 (i := 7) rfl (by simp [hmid_len]) hm fun m hm => ?_
+    fsteps_straight; refine k2i_wp_store_i32 (i := 8) rfl (by simp [hmid_len]) hm fun m hm => ?_
+    fsteps_straight; refine k2i_wp_store_i32 (i := 9) rfl (by simp [hmid_len]) hm fun m hm => ?_
+    fsteps_straight; refine k2i_wp_store_i32 (i := 10) rfl (by simp [hmid_len]) hm fun m hm_f => ?_
+    fsteps_straight
     exact hJsc m (by rw [← k2i_hdr_mid_nvnz (ks0 := ks0) hnv_nz]; exact hm_f)
 
 private theorem k2i_entry_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -719,24 +710,19 @@ private theorem k2i_entry_wp {Γ : Env} {Q : Post []} {X : XPost}
     ftactic =>
       apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       dsimp only [kittenMaxVarsSpec]
-      c0_hstraight; c0_hstep_np
-      · c0_hstraight
+      fguard => hz hmv_nz
+      · fsteps_straight
         refine hbad (Or.inl (Nat.lt_of_not_ge fun hmin => ?_))
         have := k2i_maxV_pos hmin; have := k2i_maxV_le h.scratch_cap.toNat
-        have hz : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = 0#32 :=
-          by assumption
-        bv_alg
-      · c0_hstraight; c0_hstep_np
-        · c0_hstraight
-          exact hbad (Or.inr (by have := k2i_maxV_le h.scratch_cap.toNat; bv_alg))
-        · have hmv_nz :
-              (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 ≠ 0#32 :=
-            by assumption
-          have hm_pos : kittenMaxVars h.scratch_cap.toNat ≠ 0 := fun h0 =>
+        wnf_omega
+      · fguard => hgt hle
+        · fsteps_straight
+          exact hbad (Or.inr (by have := k2i_maxV_le h.scratch_cap.toNat; wnf_omega))
+        · have hm_pos : kittenMaxVars h.scratch_cap.toNat ≠ 0 := fun h0 =>
             hmv_nz (BitVec.eq_of_toNat_eq (by simp [h0]))
           have hge := k2i_minScr_of_maxV_pos hm_pos
           have _ := k2i_maxV_le h.scratch_cap.toNat
-          have hnv_le : nv.toNat ≤ kittenMaxVars h.scratch_cap.toNat := by bv_alg
+          have hnv_le : nv.toNat ≤ kittenMaxVars h.scratch_cap.toNat := by wnf_omega
           rw [kittenHdr_mv32_eq hge]
           exact hCont hge hnv_le (kittenLayoutOfCap_valid hge hscr_lt)
 
@@ -772,20 +758,16 @@ private theorem k2i_kptr_lim_wp {Γ : Env} {Q : Post []} {X : XPost}
         rw [Blocks.get_here]; dsimp only
         exact hCont
       · intro Jlim hJlim
-        c0_hstraight; c0_hstep_np
-        · have h1 : nv = E.mv32 := by assumption
-          c0_hstraight; c0_hstep_np
-          · have h2 : ks0.max_v = E.mv32 := by assumption
-            c0_hstraight; c0_hstep_np
-            · have h3 : hw.ult E.mv32 = true := decide_eq_true (by assumption)
-              c0_hstraight; exact hJlim hw m ⟨by dsimp only [lim0]; simp [h1, h2, h3], rfl⟩
+        fguard => h1 h1
+        · fguard => h2 h2
+          · fguard => hlt hle
+            · have h3 : hw.ult E.mv32 = true := decide_eq_true hlt
+              fsteps_straight; exact hJlim hw m ⟨by dsimp only [lim0]; simp [h1, h2, h3], rfl⟩
             · have h3 : hw.ult E.mv32 = false := Bool.eq_false_iff.mpr fun hc =>
-                (by assumption : ¬ hw.toNat < E.mv32.toNat) (decide_eq_true_iff.mp hc)
-              c0_hstraight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h1, h2, h3], rfl⟩
-          · have h2 : ks0.max_v ≠ E.mv32 := by assumption
-            c0_hstraight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h2], rfl⟩
-        · have h1 : nv ≠ E.mv32 := by assumption
-          c0_hstraight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h1], rfl⟩
+                Nat.not_lt_of_ge hle (decide_eq_true_iff.mp hc)
+              fsteps_straight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h1, h2, h3], rfl⟩
+          · fsteps_straight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h2], rfl⟩
+        · fsteps_straight; exact hJlim nv m ⟨by dsimp only [lim0]; simp [h1], rfl⟩
 
 private theorem k2i_hdr_init_wp {Γ : Env} {Q : Post []} {X : XPost}
     {h : FullHdr} {hp : BitVec 64} {E : KittenSub} {ks0 : KittenState}
@@ -808,14 +790,14 @@ private theorem k2i_hdr_init_wp {Γ : Env} {Q : Post []} {X : XPost}
   rw [k2i_zero_hdr_eq (hhdr0_len.trans hkh0) hhdr0_zero] at hm_hdr
   have hmax_orig := k2i_max_orig_eq hE
   have hacap_eq := k2i_acap_eq hE hL_scr
-  c0_hstraight
+  fsteps_straight
   refine k2i_wp_store_i32 (i := 0) rfl (by decide) hm_hdr fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 5) rfl (by simp) hm fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 12) rfl (by simp) hm fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 26) rfl (by simp) hm fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 21) rfl (by simp) hm fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 22) rfl (by simp) hm fun m hm => ?_
-  c0_hstraight; refine k2i_wp_store_i32 (i := 23) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 5) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 12) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 26) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 21) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 22) rfl (by simp) hm fun m hm => ?_
+  fsteps_straight; refine k2i_wp_store_i32 (i := 23) rfl (by simp) hm fun m hm => ?_
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -846,7 +828,7 @@ private theorem k2i_var_ptrs_wp {Γ : Env} {Q : Post []} {X : XPost}
       (kPtr + BitVec.ofNat 64 (4 * E.oFlags))) m) :
     wp Γ Q X (k2iVarPtrsSub E.mv32 kPtr cont) m := by
   unfold k2iVarPtrsSub
-  c0_hstraight
+  fsteps_straight
   rw [show kPtr + BitVec.ofNat 64 32 * 4 = kPtr + BitVec.ofNat 64 (4 * E.oLvl) from rfl,
     k1_ptr_rsn kPtr hE, k1_ptr_qprev kPtr hE, k1_ptr_qnext kPtr hE,
     k1_ptr_qstamp kPtr hE, k1_ptr_flags kPtr hE]
@@ -875,9 +857,8 @@ private theorem k2i_vars_init_wp {Γ : Env} {Q : Post []} {X : XPost}
     exact hCont m2 hpost
   · intro Jv hJv
     dsimp only [K2InitMem] at hm1
-    c0_hstraight; c0_hstep_np
-    · have hpos_lim : 0 < lim0.toNat := by assumption
-      rw [k2i_pull1] at hm1
+    fguard => hpos_lim hle_lim
+    · rw [k2i_pull1] at hm1
       refine k2i_fill_i32_loop (limArg := Arg.var lim0) (valArg := Arg.imm 0)
         (by dsimp only [Arg.val]; rw [hsh0.lvlArr_len]; omega)
         (by dsimp only [Arg.val]; omega) hm1 ?_
@@ -906,7 +887,7 @@ private theorem k2i_vars_init_wp {Γ : Env} {Q : Post []} {X : XPost}
       rw [hsh0.qstampArr_len] at hql
       rw [← k2i_pull5, k2i_pull3] at hm_q
       have hqp0_len : 0 < ks0.qprev.length := by rw [hsh0.qprev_len]; omega
-      c0_hstraight
+      fsteps_straight
       refine k2i_wp_store_i32 (i := 0) rfl hqp0_len hm_q fun m_p1 hm_p1 => ?_
       dsimp only [Arg.val] at hm_p1
       refine k2i_ramp_i32_loop (i0 := 1#32) (lim := lim0)
@@ -922,34 +903,29 @@ private theorem k2i_vars_init_wp {Γ : Env} {Q : Post []} {X : XPost}
       rw [hsh0.qnext_len] at hnl
       clear hm_p hm_p1 hm_q hm_f hm_r hm_l hm1
       refine wp_unroll_group fun _ hJn => ?_
-      c0_hstraight; c0_hstep_np
-      · c0_hstraight; c0_hstep_np
-        · have hnv1_lt : (nv - 1#32).toNat < qnext'.length := by
-            have hc : (nv - 1#32).toNat < lim0.toNat := by assumption
-            omega
-          c0_hstraight
+      fguard
+      · fguard => hc _
+        · have hnv1_lt : (nv - 1#32).toNat < qnext'.length := by wnf_omega
+          fsteps_straight
           refine k2i_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (nv - 1#32)) hnv1_lt hm_n fun
-            m_n1
-            hm_n1 => ?_
+            m_n1 hm_n1 => ?_
           dsimp only [Arg.val] at hm_n1
           rw [← k2i_pull4] at hm_n1
-          c0_hstraight
+          fsteps_straight
           exact hJv _ m_n1 ⟨lvl', rsn', qprev',
             qnext'.set (nv - 1#32).toNat 0xFFFFFFFF#32,
             qst', flags', hll, hrl, hpl, by simp [hnl],
             hql, hfl, hlvl_p, hlvl_t, hrsn_p, hrsn_t, hfl_p, hfl_t, hm_n1⟩
         · rw [← k2i_pull4] at hm_n
-          c0_hstraight
+          fsteps_straight
           exact hJv _ m_n ⟨lvl', rsn', qprev', qnext', qst', flags',
             hll, hrl, hpl, hnl, hql, hfl, hlvl_p, hlvl_t, hrsn_p, hrsn_t, hfl_p, hfl_t, hm_n⟩
       · rw [← k2i_pull4] at hm_n
-        c0_hstraight
+        fsteps_straight
         exact hJv _ m_n ⟨lvl', rsn', qprev', qnext', qst', flags',
           hll, hrl, hpl, hnl, hql, hfl, hlvl_p, hlvl_t, hrsn_p, hrsn_t, hfl_p, hfl_t, hm_n⟩
-    · have hlim0 : lim0 = 0#32 := BitVec.eq_of_toNat_eq (by
-        have hc : ¬ (0#32 : BitVec 32).toNat < lim0.toNat := by assumption
-        simp at hc; exact hc)
-      c0_hstraight
+    · have hlim0 : lim0 = 0#32 := by wnf_omega
+      fsteps_straight
       exact hJv _ m1 ⟨ks0.lvlArr, ks0.rsn, ks0.qprev, ks0.qnext,
         ks0.qstampArr, ks0.flags, hsh0.lvlArr_len, hsh0.rsn_len,
         hsh0.qprev_len, hsh0.qnext_len, hsh0.qstampArr_len, hsh0.flags_len,
@@ -968,7 +944,7 @@ private theorem k2i_lit_ptrs_wp {Γ : Env} {Q : Post []} {X : XPost}
       (lim0 <<< (1#32 : BitVec 32))) m) :
     wp Γ Q X (k2iLitPtrsSub E.mv32 E.mc32 kPtr lim0 cont) m := by
   unfold k2iLitPtrsSub
-  c0_hstraight
+  fsteps_straight
   rw [k1_ptr_vals kPtr hE, k1_ptr_whead kPtr hE, k2i_ptr_wtail_of_whead kPtr hE]
   exact hCont
 

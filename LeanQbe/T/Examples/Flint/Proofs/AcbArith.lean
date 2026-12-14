@@ -47,6 +47,29 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.AcbArbDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_store2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx v1 v2 : BitVec 64} {k : Expr Val Cont rs}
+    (h1 : storeOk m i64 (ctx + 8#64))
+    (h2 : storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64))
+    (hk : wp Γ Q X k (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
+        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+        .store (t := i64) (Arg.var v2) (Arg.var p2.1) k)) m := by
+  fsteps_straight; exact ⟨h1, by fsteps_straight; exact ⟨h2, hk⟩⟩
+
+private theorem wp_acb_ctx_loads {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {ctx pool scr : BitVec 64} {st : PoolState} {cap : Nat} {R : Mem 64 → Prop}
+    {k : BitVec 64 → BitVec 64 → Expr Val Cont rs}
+    (hm : (AcbCtxPtrs ctx pool st scr cap ⋆ R) m)
+    (hk : wp Γ Q X (k scr (BitVec.ofNat 64 cap)) m) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
+      .load i64 (Arg.var p1.1) fun v1 =>
+      .let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
+      .load i64 (Arg.var p2.1) fun v2 => k v1 v2) m := by
+  fsteps_straight; rw [wp_load]; refine ⟨scr, acbCtxPtrs_load_scr hm, ?_⟩
+  fsteps_straight; rw [wp_load]; exact ⟨BitVec.ofNat 64 cap, acbCtxPtrs_load_cap hm, hk⟩
+
 public section
 
 /-! ## 1. `acb_add_wp` & `acb_sub_wp` (Fns 17–18, All 5 Aliasing Modes) -/
@@ -57,51 +80,49 @@ theorem acb_add_wp (Γ : Env)
   refine acb_bin_spec_of_core fun mode ctx pool scr res x y prec cap st vx vy R m Q X
       hwfM hwf hcap hpos hfit hm hQ => ?_
   dsimp only [Func.wp, acb_add, acb_add_body]
-  have hmu := acbBinPre_unpack_arb (by framecalc using hm : (AcbBinPre mode st res x y vx vy ⋆ _) m)
+  have hmu := acbBinPre_unpack_arb (fperm% hm)
   refine wp_call_arbBin_mode (mode := mode) (vx := vx.1) (vy := vy.1) hArbAdd hwf hcap hpos hfit
     (by cases mode <;> dsimp only [AcbBinMode.wf] at hwfM ⊢ <;> first
       | trivial | exact hwfM | exact ⟨hwfM.1, congrArg Prod.fst hwfM.2⟩
       | exact ⟨hwfM.1, hwfM.2.1, congrArg Prod.fst hwfM.2.2⟩)
-    (by framecalc using hmu) fun rc1 st1 vr1 m1 _ hwf1' hExt1 => ⟨fun h1 hvr1 hm1 => ?_,
+    (by fperm hmu) fun rc1 st1 vr1 m1 _ hwf1' hExt1 => ⟨fun h1 hvr1 hm1 => ?_,
       fun h0 hm1 => ?_⟩
-  · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
+  · subst h1; fguard
     have hm1m := arbBinPre_mono hExt1
-      (by framecalc using hm1 : (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆
+      (fperm% hm1 : (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆
         _) m1)
-    wp_unfold
+    fsteps_straight
     refine wp_call_arbBin_mode (mode := mode) (vx := vx.2) (vy := vy.2) hArbAdd hwf1' hcap hpos hfit
       (by cases mode <;> dsimp only [AcbBinMode.wf] at hwfM ⊢ <;> first
         | trivial | exact congrArg (· + 40#64) hwfM
         | exact ⟨congrArg (· + 40#64) hwfM.1, congrArg Prod.snd hwfM.2⟩
         | exact ⟨congrArg (· + 40#64) hwfM.1, congrArg (· + 40#64) hwfM.2.1,
             congrArg Prod.snd hwfM.2.2⟩)
-      (by framecalc using hm1m) fun rc2 st2 vr2 m2 _ hwf2' hExt2 => ⟨fun h2 hvr2 hm2 => ?_,
+      (by fperm hm1m) fun rc2 st2 vr2 m2 _ hwf2' hExt2 => ⟨fun h2 hvr2 hm2 => ?_,
         fun h0 hm2 => ?_⟩
-    · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
-      wp_unfold
+    · subst h2; fguard
+      fsteps_straight
       have hm2m := arbBinPost_mono hExt2
-        (by framecalc using hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2)
-      have hp := acbBinPost_pack_arb (m := m2) (by framecalc using hm2m)
+        (fperm% hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2)
+      have hp := acbBinPost_pack_arb (m := m2) (fperm% hm2m)
       exact (hQ 1#64 st2 (vr1, vr2) m2 (Or.inr rfl) hwf2' (PoolState.Extends.trans hExt1 hExt2)).1
         rfl (fun u v hu hv _ => ⟨hvr1 u.1 v.1 hu.1 hv.1 trivial, hvr2 u.2 v.2 hu.2 hv.2 trivial⟩)
-        (by framecalc using hp)
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have hm2m := arbBinPost_to_fail (arbBinPost_mono hExt2
-          (by framecalc using hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2))
-        have hp := acbBinFail_pack_arb (m := m2) (by framecalc using hm2m)
-        exact (hQ 0#64 st2 (.indet, .indet) m2 (Or.inl rfl) hwf2'
-          (PoolState.Extends.trans hExt1 hExt2)).2 rfl (by framecalc using hp)
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have hm1m := arbBinPre_to_fail (arbBinPre_mono hExt1
-        (by framecalc using hm1 :
-          (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆ _) m1))
-      have hp := acbBinFail_pack_arb (m := m1) (by framecalc using hm1m)
-      exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1' hExt1).2 rfl
-        (by framecalc using hp)
-    · exact absurd rfl hbad
+        (fperm% hp)
+    · subst h0; fguard
+      fsteps_straight
+      have hm2m := arbBinPost_to_fail (arbBinPost_mono hExt2
+        (fperm% hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2))
+      have hp := acbBinFail_pack_arb (m := m2) (fperm% hm2m)
+      exact (hQ 0#64 st2 (.indet, .indet) m2 (Or.inl rfl) hwf2'
+        (PoolState.Extends.trans hExt1 hExt2)).2 rfl (fperm% hp)
+  · subst h0; fguard
+    fsteps_straight
+    have hm1m := arbBinPre_to_fail (arbBinPre_mono hExt1
+      (fperm% hm1 :
+        (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆ _) m1))
+    have hp := acbBinFail_pack_arb (m := m1) (fperm% hm1m)
+    exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1' hExt1).2 rfl
+      (fperm% hp)
 
 theorem acb_sub_wp (Γ : Env)
     (hArbSub : Γ.Has "arb_sub" AcbArbDeps.arbSubFullSpec) :
@@ -109,51 +130,49 @@ theorem acb_sub_wp (Γ : Env)
   refine acb_bin_spec_of_core fun mode ctx pool scr res x y prec cap st vx vy R m Q X
       hwfM hwf hcap hpos hfit hm hQ => ?_
   dsimp only [Func.wp, acb_sub, acb_sub_body]
-  have hmu := acbBinPre_unpack_arb (by framecalc using hm : (AcbBinPre mode st res x y vx vy ⋆ _) m)
+  have hmu := acbBinPre_unpack_arb (fperm% hm)
   refine wp_call_arbBin_mode (mode := mode) (vx := vx.1) (vy := vy.1) hArbSub hwf hcap hpos hfit
     (by cases mode <;> dsimp only [AcbBinMode.wf] at hwfM ⊢ <;> first
       | trivial | exact hwfM | exact ⟨hwfM.1, congrArg Prod.fst hwfM.2⟩
       | exact ⟨hwfM.1, hwfM.2.1, congrArg Prod.fst hwfM.2.2⟩)
-    (by framecalc using hmu) fun rc1 st1 vr1 m1 _ hwf1' hExt1 => ⟨fun h1 hvr1 hm1 => ?_,
+    (by fperm hmu) fun rc1 st1 vr1 m1 _ hwf1' hExt1 => ⟨fun h1 hvr1 hm1 => ?_,
       fun h0 hm1 => ?_⟩
-  · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
+  · subst h1; fguard
     have hm1m := arbBinPre_mono hExt1
-      (by framecalc using hm1 : (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆
+      (fperm% hm1 : (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆
         _) m1)
-    wp_unfold
+    fsteps_straight
     refine wp_call_arbBin_mode (mode := mode) (vx := vx.2) (vy := vy.2) hArbSub hwf1' hcap hpos hfit
       (by cases mode <;> dsimp only [AcbBinMode.wf] at hwfM ⊢ <;> first
         | trivial | exact congrArg (· + 40#64) hwfM
         | exact ⟨congrArg (· + 40#64) hwfM.1, congrArg Prod.snd hwfM.2⟩
         | exact ⟨congrArg (· + 40#64) hwfM.1, congrArg (· + 40#64) hwfM.2.1,
             congrArg Prod.snd hwfM.2.2⟩)
-      (by framecalc using hm1m) fun rc2 st2 vr2 m2 _ hwf2' hExt2 => ⟨fun h2 hvr2 hm2 => ?_,
+      (by fperm hm1m) fun rc2 st2 vr2 m2 _ hwf2' hExt2 => ⟨fun h2 hvr2 hm2 => ?_,
         fun h0 hm2 => ?_⟩
-    · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
-      wp_unfold
+    · subst h2; fguard
+      fsteps_straight
       have hm2m := arbBinPost_mono hExt2
-        (by framecalc using hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2)
-      have hp := acbBinPost_pack_arb (m := m2) (by framecalc using hm2m)
+        (fperm% hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2)
+      have hp := acbBinPost_pack_arb (m := m2) (fperm% hm2m)
       exact (hQ 1#64 st2 (vr1, vr2) m2 (Or.inr rfl) hwf2' (PoolState.Extends.trans hExt1 hExt2)).1
         rfl (fun u v hu hv _ => ⟨hvr1 u.1 v.1 hu.1 hv.1 trivial, hvr2 u.2 v.2 hu.2 hv.2 trivial⟩)
-        (by framecalc using hp)
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have hm2m := arbBinPost_to_fail (arbBinPost_mono hExt2
-          (by framecalc using hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2))
-        have hp := acbBinFail_pack_arb (m := m2) (by framecalc using hm2m)
-        exact (hQ 0#64 st2 (.indet, .indet) m2 (Or.inl rfl) hwf2'
-          (PoolState.Extends.trans hExt1 hExt2)).2 rfl (by framecalc using hp)
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have hm1m := arbBinPre_to_fail (arbBinPre_mono hExt1
-        (by framecalc using hm1 :
-          (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆ _) m1))
-      have hp := acbBinFail_pack_arb (m := m1) (by framecalc using hm1m)
-      exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1' hExt1).2 rfl
-        (by framecalc using hp)
-    · exact absurd rfl hbad
+        (fperm% hp)
+    · subst h0; fguard
+      fsteps_straight
+      have hm2m := arbBinPost_to_fail (arbBinPost_mono hExt2
+        (fperm% hm2 : (ArbBinPost mode st1 res x y vx.1 vy.1 vr1 ⋆ _) m2))
+      have hp := acbBinFail_pack_arb (m := m2) (fperm% hm2m)
+      exact (hQ 0#64 st2 (.indet, .indet) m2 (Or.inl rfl) hwf2'
+        (PoolState.Extends.trans hExt1 hExt2)).2 rfl (fperm% hp)
+  · subst h0; fguard
+    fsteps_straight
+    have hm1m := arbBinPre_to_fail (arbBinPre_mono hExt1
+      (fperm% hm1 :
+        (ArbBinPre mode st (res + 40#64) (x + 40#64) (y + 40#64) vx.2 vy.2 ⋆ _) m1))
+    have hp := acbBinFail_pack_arb (m := m1) (fperm% hm1m)
+    exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1' hExt1).2 rfl
+      (fperm% hp)
 
 /-! ## 3. `acb_mul_wp` & `acb_mul_arb_wp` (Fns 19–20) -/
 
@@ -171,33 +190,31 @@ theorem acb_mul_wp (Γ : Env)
   dsimp only [Func.wp, acb_mul, acb_mul_body]
   refine wp_join0_same True ?_ ?_
   · intro _ _; dsimp only [Blocks.get_here]
-    have hf := acbBinPre_to_fail (by framecalc using hm : (AcbBinPre mode st res x y vx vy ⋆ _) m)
+    have hf := acbBinPre_to_fail (fperm% hm)
     unfold AcbBinFail at hf
     refine wp_call_spec hAcbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ AcbBinRest mode st x y vx vy ⋆ R, hwf,
-      by framecalc using hf, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold
+      fperm% hf, fun m1 hm1 => ?_⟩
+    fsteps_straight
     exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-      (fun u v _ _ _ => acbVal_contains_indet _) (by unfold AcbBinPost; framecalc using hm1)
+      (fun u v _ _ _ => acbVal_contains_indet _) (by unfold AcbBinPost; fperm hm1)
   intro Jind hJind
-  obtain ⟨Rx, hmx, _, _⟩ := acbBinPre_extract_x hwfM (by framecalc using hm :
+  obtain ⟨Rx, hmx, _, _⟩ := acbBinPre_extract_x hwfM (fperm% hm :
     (AcbBinPre mode st res x y vx vy ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vx, Rx st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmx, ?_⟩
+  refine ⟨st, vx, Rx st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmx, ?_⟩
   dsimp only
-  fbranch _hx0 _hxNz; · wp_unfold; exact hJind trivial
-  obtain ⟨Ry, hmy, _, _⟩ := acbBinPre_extract_y hwfM (by framecalc using hm :
+  fbranch _hx0 _hxNz; · fsteps_straight; exact hJind trivial
+  obtain ⟨Ry, hmy, _, _⟩ := acbBinPre_extract_y hwfM (fperm% hm :
     (AcbBinPre mode st res x y vx vy ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmy, ?_⟩
+  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmy, ?_⟩
   dsimp only
-  fbranch _hy0 _hyNz; · wp_unfold; exact hJind trivial
-  wp_unfold
-  refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-    acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+  fbranch _hy0 _hyNz; · fsteps_straight; exact hJind trivial
+  refine wp_acb_ctx_loads (fperm% hm) ?_
   have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := pool) (s0 := scr) (c0 := cap)
     (R := BiPool.At pool st ⋆ (AcbBinPre mode st res x y vx vy ⋆ R))
-    (by unfold AcbCtxPtrs at hm; framecalc using hm)
+    (by unfold AcbCtxPtrs at hm; fperm hm)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht0 fun t1 ok1 m1 h1T h1F ht1 => ?_
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
@@ -207,24 +224,25 @@ theorem acb_mul_wp (Γ : Env)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht3 fun ri ok4 m4 h4T h4F ht4 => ?_
   refine wp_join0_same (ok4 = false) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; wp_unfold
+  · intro _ _; dsimp only [Blocks.get_here]
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap ht4
-    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m4) (by framecalc using hmF)
-    have hf := acbBinPre_to_fail (by framecalc using hctx :
+    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m4) (fperm% hmF)
+    have hf := acbBinPre_to_fail (fperm% hctx :
       (AcbBinPre mode st res x y vx vy ⋆ _)
         (storeMem (storeMem m4 i64 (ctx + 8#64) scr) i64 (ctx + 16#64) (BitVec.ofNat 64 cap)))
-    exact ⟨hok1, hok2, (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hf)⟩
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hf)
   intro Jaf hJaf
   fbranch h1z h1nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok4; rfl; exact absurd h1z (h1T (h2T (h3T (h4T rfl).1).1).1).2.2)
   fbranch h2z h2nz
-  · wp_unfold; exact hJaf (by cases ok4; rfl; exact absurd h2z (h2T (h3T (h4T rfl).1).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok4; rfl; exact absurd h2z (h2T (h3T (h4T rfl).1).1).2.2)
   fbranch h3z h3nz
-  · wp_unfold; exact hJaf (by cases ok4; rfl; exact absurd h3z (h3T (h4T rfl).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok4; rfl; exact absurd h3z (h3T (h4T rfl).1).2.2)
   fbranch h4z h4nz
-  · wp_unfold; exact hJaf (by cases ok4; rfl; exact absurd h4z (h4T rfl).2.2)
+  · fsteps_straight; exact hJaf (by cases ok4; rfl; exact absurd h4z (h4T rfl).2.2)
   have hok4T : ok4 = true := by
     cases h : ok4
     · exfalso
@@ -242,145 +260,135 @@ theorem acb_mul_wp (Γ : Env)
   have hm4c : (AcbCtxPtrs ctx pool st (scr + 160#64) (cap - 160) ⋆
       ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbSlot (scr + 80#64) ⋆ ArbSlot (scr + 120#64) ⋆
       AcbBinPre mode st res x y vx vy ⋆ R) m4 := by
-    have hc := acb_carve4_arb (by framecalc using hm4 : (region scr 160 ⋆ _) m4)
-    unfold AcbCtxPtrs; framecalc using hc
-  wp_unfold
+    have hc := acb_carve4_arb (fperm% hm4)
+    unfold AcbCtxPtrs; fperm hc
+  fsteps_straight
   refine wp_join0 (fun mF => ∃ stF : PoolState, stF.Wf ∧ st.Extends stF ∧
       (AcbCtxPtrs ctx pool stF (scr + 160#64) (cap - 160) ⋆
         ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbSlot (scr + 80#64) ⋆ ArbSlot (scr + 120#64) ⋆
         AcbBinFail mode stF res x y vx vy ⋆ R) mF) ?_ ?_
-  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]; wp_unfold
-    obtain ⟨hok1, hok2, hctx⟩ := acb_restore4_arb h160Le hcap (m := mF) (by framecalc using hmF)
-    exact ⟨hok1, hok2, (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
-      (by framecalc using hctx)⟩
+  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]
+    obtain ⟨hok1, hok2, hctx⟩ := acb_restore4_arb h160Le hcap (m := mF) (fperm% hmF)
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
+      (fperm% hctx)
   intro Jcf hJcf
   refine wp_call_arbMul_from_acbBin false false hArbMul hwf hcapSub hposSub hfitSub hwfM
-    (by framecalc using hm4c) fun _ st1 vt1 mA _ hwf1 hExt1 => ⟨fun h1 ht1 hmA => ?_, fun h0 hmA =>
+    (by fperm hm4c) fun _ st1 vt1 mA _ hwf1 hExt1 => ⟨fun h1 ht1 hmA => ?_, fun h0 hmA =>
       ?_⟩
-  · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
-    wp_unfold
+  · subst h1; fguard
+    fsteps_straight
     refine wp_call_arbMul_from_acbBin true true hArbMul hwf1 hcapSub hposSub hfitSub hwfM
-      (by framecalc using hmA) fun _ st2 vt2 mB _ hwf2 hExt2 => ⟨fun h2 ht2 hmB => ?_, fun h0 hmB =>
+      (by fperm hmA) fun _ st2 vt2 mB _ hwf2 hExt2 => ⟨fun h2 ht2 hmB => ?_, fun h0 hmB =>
         ?_⟩
-    · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
+    · subst h2; fguard
       have hExt02 := PoolState.Extends.trans hExt1 hExt2
       have hmBt1 := sep_mono (P' := ArbAt st2 scr vt1) (fun _ h => ArbAt.mono hExt2 h)
-        (by framecalc using hmB : (ArbAt st1 scr vt1 ⋆ _) mB)
+        (fperm% hmB : (ArbAt st1 scr vt1 ⋆ _) mB)
       refine wp_call_spec hArbSub ?_; dsimp only [vals, Arg.val]
       refine ⟨pool, scr + 160#64, cap - 160, st2, vt1, vt2,
         ArbSlot (scr + 120#64) ⋆ AcbBinPre mode st2 res x y vx vy ⋆ R,
-        hwf2, hcapSub, hposSub, hfitSub, by framecalc using hmBt1,
+        hwf2, hcapSub, hposSub, hfitSub, fperm% hmBt1,
         fun _ st3 vrr mC _ hwf3 hExt3 => ⟨fun h3 hrr hmC => ?_, fun h0 hmC => ?_⟩⟩
-      · subst h3; fbranch hbad _h; · exact absurd hbad (by decide)
+      · subst h3; fguard
         have hExt03 := PoolState.Extends.trans hExt02 hExt3
-        have hmC1 := arbAt_to_slot_sep (by framecalc using hmC : (ArbAt st3 scr vt1 ⋆ _) mC)
-        have hmC2 := arbAt_to_slot_sep (by framecalc using hmC1 : (ArbAt st3 (scr + 40#64) vt2 ⋆
-          _) mC)
-        have hmC3 := acbBinPre_mono hExt3 (by framecalc using hmC2 :
+        fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64))] at hmC
+        have hmC2 := hmC
+        have hmC3 := acbBinPre_mono hExt3 (fperm% hmC2 :
           (AcbBinPre mode st2 res x y vx vy ⋆ _) mC)
-        wp_unfold
+        fsteps_straight
         refine wp_call_arbMul_from_acbBin false true hArbMul hwf3 hcapSub hposSub hfitSub hwfM
-          (by framecalc using hmC3) fun _ st4 vt3 mD _ hwf4 hExt4 => ⟨fun h4 ht3 hmD => ?_,
+          (by fperm hmC3) fun _ st4 vt3 mD _ hwf4 hExt4 => ⟨fun h4 ht3 hmD => ?_,
             fun h0 hmD => ?_⟩
-        · subst h4; fbranch hbad _h; · exact absurd hbad (by decide)
+        · subst h4; fguard
           have hExt04 := PoolState.Extends.trans hExt03 hExt4
-          wp_unfold
+          fsteps_straight
           refine wp_call_arbMul_from_acbBin true false hArbMul hwf4 hcapSub hposSub hfitSub hwfM
-            (by framecalc using hmD) fun _ st5 vt4 mE _ hwf5 hExt5 => ⟨fun h5 ht4' hmE => ?_,
+            (by fperm hmD) fun _ st5 vt4 mE _ hwf5 hExt5 => ⟨fun h5 ht4' hmE => ?_,
               fun h0 hmE => ?_⟩
-          · subst h5; fbranch hbad _h; · exact absurd hbad (by decide)
+          · subst h5; fguard
             have hExt05 := PoolState.Extends.trans hExt04 hExt5
             have hmEt3 := sep_mono (P' := ArbAt st5 scr vt3) (fun _ h => ArbAt.mono hExt5 h)
-              (by framecalc using hmE : (ArbAt st4 scr vt3 ⋆ _) mE)
+              (fperm% hmE : (ArbAt st4 scr vt3 ⋆ _) mE)
             refine wp_call_spec hArbAdd ?_; dsimp only [vals, Arg.val]
             refine ⟨pool, scr + 160#64, cap - 160, st5, vt3, vt4,
               ArbAt st3 (scr + 80#64) vrr ⋆ AcbBinPre mode st5 res x y vx vy ⋆ R,
-              hwf5, hcapSub, hposSub, hfitSub, by framecalc using hmEt3,
+              hwf5, hcapSub, hposSub, hfitSub, fperm% hmEt3,
               fun _ st6 vri mF _ hwf6 hExt6 => ⟨fun h6 hri hmF => ?_, fun h0 hmF => ?_⟩⟩
-            · subst h6; fbranch hbad _h; · exact absurd hbad (by decide)
+            · subst h6; fguard
               have hExt06 := PoolState.Extends.trans hExt05 hExt6
               have hExt36 := PoolState.Extends.trans hExt4 (PoolState.Extends.trans hExt5 hExt6)
-              have hmFa := acbBinPre_to_fail (acbBinPre_mono hExt6 (by framecalc using hmF :
+              have hmFa := acbBinPre_to_fail (acbBinPre_mono hExt6 (fperm% hmF :
                 (AcbBinPre mode st5 res x y vx vy ⋆ _) mF))
               unfold AcbBinFail at hmFa
-              have hmFb := acbSlot_unpack (by framecalc using hmFa : (AcbSlot res ⋆ _) mF)
+              have hmFb := acbSlot_unpack (fperm% hmFa)
               have hmFc := sep_mono (P' := ArbAt st6 (scr + 80#64) vrr) (fun _ h =>
                 ArbAt.mono hExt36 h)
-                (by framecalc using hmFb : (ArbAt st3 (scr + 80#64) vrr ⋆ _) mF)
+                (fperm% hmFb : (ArbAt st3 (scr + 80#64) vrr ⋆ _) mF)
               refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
-              refine ⟨st6, vrr, _, hwf6, by framecalc using hmFc, fun mG hmG => ?_⟩
-              dsimp only; wp_unfold
+              refine ⟨st6, vrr, _, hwf6, fperm% hmFc, fun mG hmG => ?_⟩
+              fsteps_straight
               refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
-              refine ⟨st6, vri, _, hwf6, by framecalc using hmG, fun mH hmH => ?_⟩
-              dsimp only; wp_unfold
-              have hresP := acbAt_pack (by framecalc using hmH :
-                (ArbAt st6 res vrr ⋆ ArbAt st6 (res + 40#64) vri ⋆ _) mH)
-              have hs1 := arbAt_to_slot_sep (by framecalc using hresP : (ArbAt st6 scr vt3 ⋆ _) mH)
-              have hs2 := arbAt_to_slot_sep (by framecalc using hs1 : (ArbAt st6 (scr + 40#64) vt4 ⋆
-                _) mH)
-              have hs3 := arbAt_to_slot_sep (by framecalc using hs2 : (ArbAt st6 (scr + 80#64) vrr ⋆
-                _) mH)
-              have hs4 := arbAt_to_slot_sep (by framecalc using hs3 :
-                (ArbAt st6 (scr + 120#64) vri ⋆ _) mH)
+              refine ⟨st6, vri, _, hwf6, fperm% hmG, fun mH hmH => ?_⟩
+              fsteps_straight
+              have hresP := acbAt_pack (p := res) (fperm% hmH)
+              fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64)),
+                arbAt_to_slot_sep (p := (scr + 80#64)),
+                arbAt_to_slot_sep (p := (scr + 120#64))] at hresP
+              have hs4 := hresP
               obtain ⟨hok1, hok2, hctx⟩ :=
-                acb_restore4_arb h160Le hcap (m := mH) (by framecalc using hs4)
-              refine ⟨hok1, hok2, (hQ 1#64 st6 (vrr, vri) _ (Or.inr rfl) hwf6 hExt06).1 rfl
+                acb_restore4_arb h160Le hcap (m := mH) (fperm% hs4)
+              refine wp_store2 hok1 hok2 ?_; fsteps_straight
+              refine (hQ 1#64 st6 (vrr, vri) _ (Or.inr rfl) hwf6 hExt06).1 rfl
                 (fun u v hu hv _ =>
                   ⟨hrr _ _ (ht1 u.1 v.1 hu.1 hv.1) (ht2 u.2 v.2 hu.2 hv.2) trivial,
                   hri _ _ (ht3 u.1 v.2 hu.1 hv.2) (ht4' u.2 v.1 hu.2 hv.1) trivial⟩)
-                (by unfold AcbBinPost; framecalc using hctx)⟩
-            · subst h0; fbranch _h hbad
-              · wp_unfold
-                have h1' := arbAt_to_slot_sep (by framecalc using hmF : (ArbAt st6 scr vt3 ⋆ _) mF)
-                have h2' := arbAt_to_slot_sep (by framecalc using h1' :
-                  (ArbAt st6 (scr + 40#64) vt4 ⋆ _) mF)
-                have h3' := arbAt_to_slot_sep (by framecalc using h2' :
-                  (ArbAt st3 (scr + 80#64) vrr ⋆ _) mF)
-                have h4' := acbBinPre_to_fail (acbBinPre_mono hExt6 (by framecalc using h3' :
-                  (AcbBinPre mode st5 res x y vx vy ⋆ _) mF))
-                exact hJcf mF ⟨st6, hwf6, PoolState.Extends.trans hExt05 hExt6,
-                  by framecalc using h4'⟩
-              · exact absurd rfl hbad
-          · subst h0; fbranch _h hbad
-            · wp_unfold
-              have h1' := arbAt_to_slot_sep (by framecalc using hmE : (ArbAt st4 scr vt3 ⋆ _) mE)
-              have h2' := arbAt_to_slot_sep (by framecalc using h1' : (ArbAt st3 (scr + 80#64) vrr ⋆
-                _) mE)
-              have h3' := acbBinPre_to_fail (by framecalc using h2' :
-                (AcbBinPre mode st5 res x y vx vy ⋆ _) mE)
-              exact hJcf mE ⟨st5, hwf5, PoolState.Extends.trans hExt04 hExt5,
-                by framecalc using h3'⟩
-            · exact absurd rfl hbad
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have h1' := arbAt_to_slot_sep (by framecalc using hmD : (ArbAt st3 (scr + 80#64) vrr ⋆
-              _) mD)
-            have h2' := acbBinPre_to_fail (by framecalc using h1' :
-              (AcbBinPre mode st4 res x y vx vy ⋆ _) mD)
-            exact hJcf mD ⟨st4, hwf4, PoolState.Extends.trans hExt03 hExt4, by framecalc using h2'⟩
-          · exact absurd rfl hbad
-      · subst h0; fbranch _h hbad
-        · wp_unfold
-          have h1' := arbAt_to_slot_sep (by framecalc using hmC : (ArbAt st3 scr vt1 ⋆ _) mC)
-          have h2' := arbAt_to_slot_sep (by framecalc using h1' : (ArbAt st3 (scr + 40#64) vt2 ⋆
-            _) mC)
-          have h3' := acbBinPre_to_fail (acbBinPre_mono hExt3 (by framecalc using h2' :
-            (AcbBinPre mode st2 res x y vx vy ⋆ _) mC))
-          exact hJcf mC ⟨st3, hwf3, PoolState.Extends.trans hExt02 hExt3, by framecalc using h3'⟩
-        · exact absurd rfl hbad
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have h1' := arbAt_to_slot_sep (by framecalc using hmB : (ArbAt st1 scr vt1 ⋆ _) mB)
-        have h2' := acbBinPre_to_fail (by framecalc using h1' :
-          (AcbBinPre mode st2 res x y vx vy ⋆ _) mB)
-        exact hJcf mB ⟨st2, hwf2, PoolState.Extends.trans hExt1 hExt2, by framecalc using h2'⟩
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have h1' := acbBinPre_to_fail (by framecalc using hmA :
-        (AcbBinPre mode st1 res x y vx vy ⋆ _) mA)
-      exact hJcf mA ⟨st1, hwf1, hExt1, by framecalc using h1'⟩
-    · exact absurd rfl hbad
+                (by unfold AcbBinPost; fperm hctx)
+            · subst h0; fguard
+              fsteps_straight
+              have h1' := arbAt_to_slot_sep (fperm% hmF : (ArbAt st6 scr vt3 ⋆ _) mF)
+              have h2' := arbAt_to_slot_sep (fperm% h1' :
+                (ArbAt st6 (scr + 40#64) vt4 ⋆ _) mF)
+              have h3' := arbAt_to_slot_sep (fperm% h2' :
+                (ArbAt st3 (scr + 80#64) vrr ⋆ _) mF)
+              have h4' := acbBinPre_to_fail (acbBinPre_mono hExt6 (fperm% h3' :
+                (AcbBinPre mode st5 res x y vx vy ⋆ _) mF))
+              exact hJcf mF ⟨st6, hwf6, PoolState.Extends.trans hExt05 hExt6,
+                fperm% h4'⟩
+          · subst h0; fguard
+            fsteps_straight
+            have h1' := arbAt_to_slot_sep (fperm% hmE : (ArbAt st4 scr vt3 ⋆ _) mE)
+            have h2' := arbAt_to_slot_sep (fperm% h1' : (ArbAt st3 (scr + 80#64) vrr ⋆
+              _) mE)
+            have h3' := acbBinPre_to_fail (fperm% h2' :
+              (AcbBinPre mode st5 res x y vx vy ⋆ _) mE)
+            exact hJcf mE ⟨st5, hwf5, PoolState.Extends.trans hExt04 hExt5,
+              fperm% h3'⟩
+        · subst h0; fguard
+          fsteps_straight
+          have h1' := arbAt_to_slot_sep (fperm% hmD : (ArbAt st3 (scr + 80#64) vrr ⋆
+            _) mD)
+          have h2' := acbBinPre_to_fail (fperm% h1' :
+            (AcbBinPre mode st4 res x y vx vy ⋆ _) mD)
+          exact hJcf mD ⟨st4, hwf4, PoolState.Extends.trans hExt03 hExt4, fperm% h2'⟩
+      · subst h0; fguard
+        fsteps_straight
+        have h1' := arbAt_to_slot_sep (fperm% hmC : (ArbAt st3 scr vt1 ⋆ _) mC)
+        have h2' := arbAt_to_slot_sep (fperm% h1' : (ArbAt st3 (scr + 40#64) vt2 ⋆
+          _) mC)
+        have h3' := acbBinPre_to_fail (acbBinPre_mono hExt3 (fperm% h2' :
+          (AcbBinPre mode st2 res x y vx vy ⋆ _) mC))
+        exact hJcf mC ⟨st3, hwf3, PoolState.Extends.trans hExt02 hExt3, fperm% h3'⟩
+    · subst h0; fguard
+      fsteps_straight
+      have h1' := arbAt_to_slot_sep (fperm% hmB : (ArbAt st1 scr vt1 ⋆ _) mB)
+      have h2' := acbBinPre_to_fail (fperm% h1' :
+        (AcbBinPre mode st2 res x y vx vy ⋆ _) mB)
+      exact hJcf mB ⟨st2, hwf2, PoolState.Extends.trans hExt1 hExt2, fperm% h2'⟩
+  · subst h0; fguard
+    fsteps_straight
+    have h1' := acbBinPre_to_fail (fperm% hmA)
+    exact hJcf mA ⟨st1, hwf1, hExt1, fperm% h1'⟩
 
 private theorem acb_mul_arb_core_wp (Γ : Env)
     (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
@@ -403,12 +411,10 @@ private theorem acb_mul_arb_core_wp (Γ : Env)
           ArbAt st' c vc ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ acb_mul_arb.body (ctx, res, x, c, prec, ()) m Q X := by
   dsimp only [Func.wp, acb_mul_arb, acb_mul_arb_body]
-  wp_unfold
-  refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-    acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+  refine wp_acb_ctx_loads (fperm% hm) ?_
   refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scr, cap, BiPool.At pool st ⋆ AcbUnPre mode st res x vx ⋆ ArbAt st c vc ⋆ R,
-    hcap, hpos, hfit, by unfold AcbCtxPtrs at hm; framecalc using hm, fun cc m1 hcc => ?_⟩
+    hcap, hpos, hfit, by unfold AcbCtxPtrs at hm; fperm hm, fun cc m1 hcc => ?_⟩
   dsimp only
   have hal :
       (((if BitVec.toNat (40 : BitVec 64) = 0 then 8 else BitVec.toNat (40 : BitVec 64)) + 7) /
@@ -416,24 +422,24 @@ private theorem acb_mul_arb_core_wp (Γ : Env)
   rw [hal] at hcc
   rcases hcc with ⟨rfl, hm1⟩ | ⟨hccEq, hccNz, h40Le, hm1⟩
   · fbranch _h hbad
-    · wp_unfold
+    · fsteps_straight
       have hctx : (AcbCtxPtrs ctx pool st scr cap ⋆ AcbUnFail mode st res x vx ⋆
           ArbAt st c vc ⋆ R) m1 := by
-        have hf := acbUnPre_to_fail (by framecalc using hm1 : (AcbUnPre mode st res x vx ⋆ _) m1)
-        unfold AcbCtxPtrs; framecalc using hf
+        have hf := acbUnPre_to_fail (fperm% hm1)
+        unfold AcbCtxPtrs; fperm hf
       exact (hQ 0#64 st (.indet, .indet) m1 (Or.inl rfl) hwf (PoolState.Extends.refl st)).2 rfl hctx
     · exact absurd rfl hbad
   · rcases hccEq.symm with rfl
-    fbranch hbad _h; · exact absurd hbad hccNz
+    fguard
     obtain ⟨hcapSub, hposSub, hfitSub⟩ := acbCtxPtrs_sub_bounds hcap hpos hfit h40Le
     have hm1s : (AcbCtxPtrs ctx pool st (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
         AcbUnPre mode st res x vx ⋆ ArbAt st c vc ⋆ R) m1 := by
       have h1 := sep_mono (P' := ArbSlot scr) (fun _ h => region40_to_arbSlot h)
-        (by framecalc using hm1 : (region scr 40 ⋆ _) m1)
-      unfold AcbCtxPtrs; framecalc using h1
+        (fperm% hm1 : (region scr 40 ⋆ _) m1)
+      unfold AcbCtxPtrs; fperm h1
     refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, vc, AcbCtxPtrs ctx pool st (scr + 40#64) (cap - 40) ⋆
-      AcbUnPre mode st res x vx ⋆ R, hwf, by framecalc using hm1s, fun m2 hm2 => ?_⟩
+      AcbUnPre mode st res x vx ⋆ R, hwf, fperm% hm1s, fun m2 hm2 => ?_⟩
     dsimp only
     let bmode : AcbBinMode := match mode with | .disj => .disj | .inplace => .inplaceL
     fjoin_vars (inv := fun ok mF => ∃ (stF : PoolState) (vr : AcbVal),
@@ -445,134 +451,134 @@ private theorem acb_mul_arb_core_wp (Γ : Env)
         (ok = 0#64 →
           (AcbCtxPtrs ctx pool stF (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
             AcbUnFail mode stF res x vx ⋆ ArbAt stF c vc ⋆ R) mF))
-    · rintro ⟨stF, vr, hok, hwfF, hExtF, h1F, h0F⟩; wp_unfold
+    · rintro ⟨stF, vr, hok, hwfF, hExtF, h1F, h0F⟩; fsteps_straight
       rcases hok with rfl | rfl
       · have hm0 := h0F rfl
         obtain ⟨hok1, hok2, hctx⟩ :=
-          acb_restore1_arb h40Le hcap (m := mF) (by framecalc using hm0)
-        exact ⟨hok1, hok2, (hQ 0#64 stF vr _ (Or.inl rfl) hwfF hExtF).2 rfl
-          (by framecalc using hctx)⟩
+          acb_restore1_arb h40Le hcap (m := mF) (fperm% hm0)
+        refine wp_store2 hok1 hok2 ?_; fsteps_straight
+        exact (hQ 0#64 stF vr _ (Or.inl rfl) hwfF hExtF).2 rfl
+          (fperm% hctx)
       · obtain ⟨hvr, hmOk⟩ := h1F rfl
-        obtain ⟨hok1, hok2, hctx⟩ := acb_restore1_arb h40Le hcap (m := mF) (by framecalc using hmOk)
-        exact ⟨hok1, hok2, (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExtF).1 rfl hvr
-          (by framecalc using hctx)⟩
+        obtain ⟨hok1, hok2, hctx⟩ := acb_restore1_arb h40Le hcap (m := mF) (fperm% hmOk)
+        refine wp_store2 hok1 hok2 ?_; fsteps_straight
+        exact (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExtF).1 rfl hvr
+          (fperm% hctx)
     · have hm2p : (AcbCtxPtrs ctx pool st (scr + 40#64) (cap - 40) ⋆
           ArbBinPre bmode st res x scr vx.1 vc ⋆
           (match mode with
            | .disj => ArbSlot (res + 40#64) ⋆ ArbAt st (x + 40#64) vx.2
            | .inplace => ArbAt st (res + 40#64) vx.2) ⋆ ArbAt st c vc ⋆ R) m2 := by
         cases mode <;> dsimp only [bmode, AcbUnPre, ArbBinPre] at hm2 ⊢
-        · have a := acbSlot_unpack (by framecalc using hm2 : (AcbSlot res ⋆ _) m2)
-          have b := acbAt_unpack (by framecalc using a : (AcbAt st x vx ⋆ _) m2)
-          framecalc using b
-        · have a := acbAt_unpack (by framecalc using hm2 : (AcbAt st res vx ⋆ _) m2)
-          framecalc using a
+        · have a := acbSlot_unpack (fperm% hm2)
+          have b := acbAt_unpack (fperm% a)
+          fperm b
+        · have a := acbAt_unpack (fperm% hm2)
+          fperm a
       refine wp_call_arbBin_mode (mode := bmode) (vx := vx.1) (vy := vc)
         hArbMul hwf hcapSub hposSub hfitSub
         (by cases mode <;> dsimp only [bmode, AcbUnMode.wf] at hwfM ⊢ <;> assumption)
-        (by framecalc using hm2p) fun _ st1 vr1 m3 _ hwf1 hExt1 => ⟨fun h1 hvr1 hm3 => ?_,
+        (by fperm hm2p) fun _ st1 vr1 m3 _ hwf1 hExt1 => ⟨fun h1 hvr1 hm3 => ?_,
           fun h0 hm3 => ?_⟩
-      · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
+      · subst h1; fguard
         have hm3p : (AcbCtxPtrs ctx pool st1 (scr + 40#64) (cap - 40) ⋆
             ArbBinPre bmode st1 (res + 40#64) (x + 40#64) scr vx.2 vc ⋆
             (match mode with
              | .disj => ArbAt st1 res vr1 ⋆ ArbAt st1 x vx.1
              | .inplace => ArbAt st1 res vr1) ⋆ ArbAt st1 c vc ⋆ R) m3 := by
           have hc1 := sep_mono (P' := ArbAt st1 c vc) (fun _ h => ArbAt.mono hExt1 h)
-            (by framecalc using hm3 : (ArbAt st c vc ⋆ _) m3)
+            (fperm% hm3 : (ArbAt st c vc ⋆ _) m3)
           cases mode <;> dsimp only [bmode, ArbBinPost, ArbBinPre] at hc1 ⊢
           · have hx2 := sep_mono (P' := ArbAt st1 (x + 40#64) vx.2) (fun _ h => ArbAt.mono hExt1 h)
-              (by framecalc using hc1 : (ArbAt st (x + 40#64) vx.2 ⋆ _) m3)
-            framecalc using hx2
+              (fperm% hc1 : (ArbAt st (x + 40#64) vx.2 ⋆ _) m3)
+            fperm hx2
           · have hx2 := sep_mono (P' := ArbAt st1 (res + 40#64) vx.2) (fun _ h =>
               ArbAt.mono hExt1 h)
-              (by framecalc using hc1 : (ArbAt st (res + 40#64) vx.2 ⋆ _) m3)
-            framecalc using hx2
-        wp_unfold
+              (fperm% hc1 : (ArbAt st (res + 40#64) vx.2 ⋆ _) m3)
+            fperm hx2
+        fsteps_straight
         refine wp_call_arbBin_mode (mode := bmode) (vx := vx.2) (vy := vc)
           hArbMul hwf1 hcapSub hposSub hfitSub
           (by cases mode <;> dsimp only [bmode, AcbUnMode.wf] at hwfM ⊢ <;>
               first | trivial | exact congrArg (· + 40#64) hwfM)
-          (by framecalc using hm3p) fun _ st2 vr2 m4 _ hwf2 hExt2 => ⟨fun h2 hvr2 hm4 => ?_,
+          (by fperm hm3p) fun _ st2 vr2 m4 _ hwf2 hExt2 => ⟨fun h2 hvr2 hm4 => ?_,
             fun h0 hm4 => ?_⟩
-        · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
-          wp_unfold
+        · subst h2; fguard
+          fsteps_straight
           have hExt02 := PoolState.Extends.trans hExt1 hExt2
           have hm4p : (AcbCtxPtrs ctx pool st2 (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
               AcbUnPost mode st2 res x vx (vr1, vr2) ⋆ ArbAt st2 c vc ⋆ R) m4 := by
             have hc2 := sep_mono (P' := ArbAt st2 c vc) (fun _ h => ArbAt.mono hExt2 h)
-              (by framecalc using hm4 : (ArbAt st1 c vc ⋆ _) m4)
+              (fperm% hm4 : (ArbAt st1 c vc ⋆ _) m4)
             cases mode <;> dsimp only [bmode, ArbBinPost, AcbUnPost, AcbUnRest] at hc2 ⊢
             · have hr1 := sep_mono (P' := ArbAt st2 res vr1) (fun _ h => ArbAt.mono hExt2 h)
-                (by framecalc using hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
+                (fperm% hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
               have hx1 := sep_mono (P' := ArbAt st2 x vx.1) (fun _ h => ArbAt.mono hExt2 h)
-                (by framecalc using hr1 : (ArbAt st1 x vx.1 ⋆ _) m4)
-              have hs := arbAt_to_slot_sep (by framecalc using hx1 : (ArbAt st2 scr vc ⋆ _) m4)
-              have hp1 := acbAt_pack (by framecalc using hs : (ArbAt st2 res vr1 ⋆
+                (fperm% hr1 : (ArbAt st1 x vx.1 ⋆ _) m4)
+              have hs := arbAt_to_slot_sep (fperm% hx1 : (ArbAt st2 scr vc ⋆ _) m4)
+              have hp1 := acbAt_pack (fperm% hs : (ArbAt st2 res vr1 ⋆
                 ArbAt st2 (res + 40#64) vr2 ⋆ _) m4)
-              have hp2 := acbAt_pack (by framecalc using hp1 : (ArbAt st2 x vx.1 ⋆
+              have hp2 := acbAt_pack (fperm% hp1 : (ArbAt st2 x vx.1 ⋆
                 ArbAt st2 (x + 40#64) vx.2 ⋆ _) m4)
-              framecalc using hp2
+              fperm hp2
             · have hr1 := sep_mono (P' := ArbAt st2 res vr1) (fun _ h => ArbAt.mono hExt2 h)
-                (by framecalc using hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
-              have hs := arbAt_to_slot_sep (by framecalc using hr1 : (ArbAt st2 scr vc ⋆ _) m4)
-              have hp1 := acbAt_pack (by framecalc using hs : (ArbAt st2 res vr1 ⋆
+                (fperm% hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
+              have hs := arbAt_to_slot_sep (fperm% hr1 : (ArbAt st2 scr vc ⋆ _) m4)
+              have hp1 := acbAt_pack (fperm% hs : (ArbAt st2 res vr1 ⋆
                 ArbAt st2 (res + 40#64) vr2 ⋆ _) m4)
-              framecalc using hp1
+              fperm hp1
           exact hJ 1#64 m4 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2, hExt02,
             fun _ => ⟨fun u r hu hr => ⟨hvr1 u.1 r hu.1 hr trivial, hvr2 u.2 r hu.2 hr trivial⟩,
               hm4p⟩,
             fun h => absurd h (by decide)⟩
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have hExt02 := PoolState.Extends.trans hExt1 hExt2
-            have hm4f : (AcbCtxPtrs ctx pool st2 (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
-                AcbUnFail mode st2 res x vx ⋆ ArbAt st2 c vc ⋆ R) m4 := by
-              have hc2 := sep_mono (P' := ArbAt st2 c vc) (fun _ h => ArbAt.mono hExt2 h)
-                (by framecalc using hm4 : (ArbAt st1 c vc ⋆ _) m4)
-              cases mode <;> dsimp only [bmode, ArbBinFail, AcbUnFail, AcbUnRest] at hc2 ⊢
-              · have hr1 := arbAt_to_slot_sep (by framecalc using hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
-                have hx1 := sep_mono (P' := ArbAt st2 x vx.1) (fun _ h => ArbAt.mono hExt2 h)
-                  (by framecalc using hr1 : (ArbAt st1 x vx.1 ⋆ _) m4)
-                have hs := arbAt_to_slot_sep (by framecalc using hx1 : (ArbAt st2 scr vc ⋆ _) m4)
-                have hp1 := acbSlot_pack (by framecalc using hs : (ArbSlot res ⋆
-                  ArbSlot (res + 40#64) ⋆ _) m4)
-                have hp2 := acbAt_pack (by framecalc using hp1 : (ArbAt st2 x vx.1 ⋆
-                  ArbAt st2 (x + 40#64) vx.2 ⋆ _) m4)
-                framecalc using hp2
-              · have hr1 := arbAt_to_slot_sep (by framecalc using hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
-                have hs := arbAt_to_slot_sep (by framecalc using hr1 : (ArbAt st2 scr vc ⋆ _) m4)
-                have hp1 := acbSlot_pack (by framecalc using hs : (ArbSlot res ⋆
-                  ArbSlot (res + 40#64) ⋆ _) m4)
-                framecalc using hp1
-            exact hJ 0#64 m4 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2, hExt02,
-              fun h => absurd h (by decide), fun _ => hm4f⟩
-          · exact absurd rfl hbad
-      · subst h0; fbranch _h hbad
-        · wp_unfold
-          have hm3f : (AcbCtxPtrs ctx pool st1 (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
-              AcbUnFail mode st1 res x vx ⋆ ArbAt st1 c vc ⋆ R) m3 := by
-            have hc1 := sep_mono (P' := ArbAt st1 c vc) (fun _ h => ArbAt.mono hExt1 h)
-              (by framecalc using hm3 : (ArbAt st c vc ⋆ _) m3)
-            cases mode <;> dsimp only [bmode, ArbBinFail, AcbUnFail, AcbUnRest] at hc1 ⊢
-            · have hx2 := sep_mono (P' := ArbAt st1 (x + 40#64) vx.2) (fun _ h =>
-                ArbAt.mono hExt1 h)
-                (by framecalc using hc1 : (ArbAt st (x + 40#64) vx.2 ⋆ _) m3)
-              have hs := arbAt_to_slot_sep (by framecalc using hx2 : (ArbAt st1 scr vc ⋆ _) m3)
-              have hp1 := acbSlot_pack (by framecalc using hs : (ArbSlot res ⋆
-                ArbSlot (res + 40#64) ⋆ _) m3)
-              have hp2 := acbAt_pack (by framecalc using hp1 : (ArbAt st1 x vx.1 ⋆
-                ArbAt st1 (x + 40#64) vx.2 ⋆ _) m3)
-              framecalc using hp2
-            · have hx2 := arbAt_to_slot_sep (by framecalc using hc1 : (ArbAt st (res + 40#64) vx.2 ⋆
-                _) m3)
-              have hs := arbAt_to_slot_sep (by framecalc using hx2 : (ArbAt st1 scr vc ⋆ _) m3)
-              have hp1 := acbSlot_pack (by framecalc using hs : (ArbSlot res ⋆
-                ArbSlot (res + 40#64) ⋆ _) m3)
-              framecalc using hp1
-          exact hJ 0#64 m3 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
-            fun h => absurd h (by decide), fun _ => hm3f⟩
-        · exact absurd rfl hbad
+        · subst h0; fguard
+          fsteps_straight
+          have hExt02 := PoolState.Extends.trans hExt1 hExt2
+          have hm4f : (AcbCtxPtrs ctx pool st2 (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
+              AcbUnFail mode st2 res x vx ⋆ ArbAt st2 c vc ⋆ R) m4 := by
+            have hc2 := sep_mono (P' := ArbAt st2 c vc) (fun _ h => ArbAt.mono hExt2 h)
+              (fperm% hm4 : (ArbAt st1 c vc ⋆ _) m4)
+            cases mode <;> dsimp only [bmode, ArbBinFail, AcbUnFail, AcbUnRest] at hc2 ⊢
+            · have hr1 := arbAt_to_slot_sep (fperm% hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
+              have hx1 := sep_mono (P' := ArbAt st2 x vx.1) (fun _ h => ArbAt.mono hExt2 h)
+                (fperm% hr1 : (ArbAt st1 x vx.1 ⋆ _) m4)
+              have hs := arbAt_to_slot_sep (fperm% hx1 : (ArbAt st2 scr vc ⋆ _) m4)
+              have hp1 := acbSlot_pack (fperm% hs : (ArbSlot res ⋆
+                ArbSlot (res + 40#64) ⋆ _) m4)
+              have hp2 := acbAt_pack (fperm% hp1 : (ArbAt st2 x vx.1 ⋆
+                ArbAt st2 (x + 40#64) vx.2 ⋆ _) m4)
+              fperm hp2
+            · have hr1 := arbAt_to_slot_sep (fperm% hc2 : (ArbAt st1 res vr1 ⋆ _) m4)
+              have hs := arbAt_to_slot_sep (fperm% hr1 : (ArbAt st2 scr vc ⋆ _) m4)
+              have hp1 := acbSlot_pack (fperm% hs : (ArbSlot res ⋆
+                ArbSlot (res + 40#64) ⋆ _) m4)
+              fperm hp1
+          exact hJ 0#64 m4 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2, hExt02,
+            fun h => absurd h (by decide), fun _ => hm4f⟩
+      · subst h0; fguard
+        fsteps_straight
+        have hm3f : (AcbCtxPtrs ctx pool st1 (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
+            AcbUnFail mode st1 res x vx ⋆ ArbAt st1 c vc ⋆ R) m3 := by
+          have hc1 := sep_mono (P' := ArbAt st1 c vc) (fun _ h => ArbAt.mono hExt1 h)
+            (fperm% hm3 : (ArbAt st c vc ⋆ _) m3)
+          cases mode <;> dsimp only [bmode, ArbBinFail, AcbUnFail, AcbUnRest] at hc1 ⊢
+          · have hx2 := sep_mono (P' := ArbAt st1 (x + 40#64) vx.2) (fun _ h =>
+              ArbAt.mono hExt1 h)
+              (fperm% hc1 : (ArbAt st (x + 40#64) vx.2 ⋆ _) m3)
+            have hs := arbAt_to_slot_sep (fperm% hx2 : (ArbAt st1 scr vc ⋆ _) m3)
+            have hp1 := acbSlot_pack (fperm% hs : (ArbSlot res ⋆
+              ArbSlot (res + 40#64) ⋆ _) m3)
+            have hp2 := acbAt_pack (fperm% hp1 : (ArbAt st1 x vx.1 ⋆
+              ArbAt st1 (x + 40#64) vx.2 ⋆ _) m3)
+            fperm hp2
+          · have hx2 := arbAt_to_slot_sep (fperm% hc1 : (ArbAt st (res + 40#64) vx.2 ⋆
+              _) m3)
+            have hs := arbAt_to_slot_sep (fperm% hx2 : (ArbAt st1 scr vc ⋆ _) m3)
+            have hp1 := acbSlot_pack (fperm% hs : (ArbSlot res ⋆
+              ArbSlot (res + 40#64) ⋆ _) m3)
+            fperm hp1
+        exact hJ 0#64 m3 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
+          fun h => absurd h (by decide), fun _ => hm3f⟩
 
 theorem acb_mul_arb_wp (Γ : Env)
     (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
@@ -582,21 +588,21 @@ theorem acb_mul_arb_wp (Γ : Env)
   Spec.impl_or (fun ⟨ctx, res, x, c, prec, ⟨⟩⟩ m Q X
       ⟨pool, scr, cap, st, vx, vc, R, hwf, hcap, hpos, hfit, hm, hQ⟩ =>
       acb_mul_arb_core_wp Γ hAlloc hArbSet hArbMul .disj ctx pool scr res x c prec cap st vx vc
-        R m Q X trivial hwf hcap hpos hfit (by dsimp only [AcbUnPre]; framecalc using hm)
+        R m Q X trivial hwf hcap hpos hfit (by dsimp only [AcbUnPre]; fperm hm)
         fun rc st' vr m' hrc hwf' hExt' =>
           ⟨fun h1 hvr hm' => (hQ rc st' vr m' hrc hwf' hExt').1 h1 hvr
-            (by dsimp only [AcbUnPost, AcbUnRest] at hm'; framecalc using hm'),
+            (by dsimp only [AcbUnPost, AcbUnRest] at hm'; fperm hm'),
            fun h0 hm' => (hQ rc st' vr m' hrc hwf' hExt').2 h0
-            (by dsimp only [AcbUnFail, AcbUnRest] at hm'; framecalc using hm')⟩)
+            (by dsimp only [AcbUnFail, AcbUnRest] at hm'; fperm hm')⟩)
     (fun ⟨ctx, res, x, c, prec, ⟨⟩⟩ m Q X
       ⟨pool, scr, cap, st, vx, vc, R, hrx, hwf, hcap, hpos, hfit, hm, hQ⟩ =>
       acb_mul_arb_core_wp Γ hAlloc hArbSet hArbMul .inplace ctx pool scr res x c prec cap st vx vc
-        R m Q X hrx hwf hcap hpos hfit (by dsimp only [AcbUnPre]; framecalc using hm)
+        R m Q X hrx hwf hcap hpos hfit (by dsimp only [AcbUnPre]; fperm hm)
         fun rc st' vr m' hrc hwf' hExt' =>
           ⟨fun h1 hvr hm' => (hQ rc st' vr m' hrc hwf' hExt').1 h1 hvr
-            (by dsimp only [AcbUnPost, AcbUnRest] at hm'; framecalc using hm'),
+            (by dsimp only [AcbUnPost, AcbUnRest] at hm'; fperm hm'),
            fun h0 hm' => (hQ rc st' vr m' hrc hwf' hExt').2 h0
-            (by dsimp only [AcbUnFail, AcbUnRest] at hm'; framecalc using hm')⟩)
+            (by dsimp only [AcbUnFail, AcbUnRest] at hm'; fperm hm')⟩)
 
 /-! ## 4. `acb_inv_wp` (Fn 21, Aliasing-Safe) -/
 
@@ -619,31 +625,31 @@ theorem acb_inv_wp (Γ : Env)
   dsimp only [Func.wp, acb_inv, acb_inv_body]
   refine wp_join0_same True ?_ ?_
   · intro _ _; dsimp only [Blocks.get_here]
-    have hf := acbUnPre_to_fail (by framecalc using hm : (AcbUnPre mode st res z vz ⋆ _) m)
+    have hf := acbUnPre_to_fail (fperm% hm)
     unfold AcbUnFail at hf
     refine wp_call_spec hAcbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ AcbUnRest mode st z vz ⋆ R, hwf,
-      by framecalc using hf, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold
+      fperm% hf, fun m1 hm1 => ?_⟩
+    fsteps_straight
     exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-      (fun _ _ _ => acbVal_contains_indet _) (by unfold AcbUnPost; framecalc using hm1)
+      (fun _ _ _ => acbVal_contains_indet _) (by unfold AcbUnPost; fperm hm1)
   intro Jind hJind
-  obtain ⟨Rz, hmz, hrepackZ⟩ := acbUnPre_has_z hwfM (by framecalc using hm :
+  obtain ⟨Rz, hmz, hrepackZ⟩ := acbUnPre_has_z hwfM (fperm% hm :
     (AcbUnPre mode st res z vz ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmz, ?_⟩
+  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmz, ?_⟩
   dsimp only
-  fbranch _hf0 _hfNz; · wp_unfold; exact hJind trivial
-  wp_unfold
-  refine ⟨pool, acbCtxPtrs_load_pool (by framecalc using hm), ?_⟩
+  fbranch _hf0 _hfNz; · fsteps_straight; exact hJind trivial
+  fsteps_straight; rw [wp_load]; dsimp only [Arg.val]
+  refine ⟨pool, acbCtxPtrs_load_pool (fperm% hm), ?_⟩
   refine wp_call_spec hAcbCz ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vz, cell64 ctx pool ⋆ cell64 (ctx + 8#64) scr ⋆
     cell64 (ctx + 16#64) (BitVec.ofNat 64 cap) ⋆ region scr cap ⋆ Rz ⋆ R, hwf,
-    by unfold AcbCtxPtrs at hmz; framecalc using hmz, fun rcz _ hcz0 => ?_⟩
+    by unfold AcbCtxPtrs at hmz; fperm hmz, fun rcz _ hcz0 => ?_⟩
   dsimp only
-  fbranch _hczNz hczZ; · wp_unfold; exact hJind trivial
+  fbranch _hczNz hczZ; · fsteps_straight; exact hJind trivial
   refine wp_call_spec hAcbReal ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmz, ?_⟩
+  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmz, ?_⟩
   dsimp only
   fbranch hrealNz _hrealZ
   · have hreal : vz.isReal = true := by
@@ -652,32 +658,28 @@ theorem acb_inv_wp (Γ : Env)
       · rfl
     refine wp_call_arbUn_real_mode hArbInv hwfM hwf hcap hpos hfit hm
       fun _ st1 vr1 m1 _ hwf1 hExt1 => ⟨fun h1 hvr1 hm1 => ?_, fun h0 hm1 => ?_⟩
-    · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
-      wp_unfold
+    · subst h1; fguard
+      fsteps_straight
       refine wp_call_spec hArbZero ?_; dsimp only [vals, Arg.val]
       refine ⟨st1, AcbCtxPtrs ctx pool st1 scr cap ⋆ ArbAt st1 res vr1 ⋆
-        AcbUnRest mode st1 z vz ⋆ R, hwf1, by framecalc using hm1, fun m2 hm2 => ?_⟩
-      dsimp only; wp_unfold
-      have hp := acbAt_pack (by framecalc using hm2 :
-        (ArbAt st1 res vr1 ⋆ ArbAt st1 (res + 40#64) (.ball (RatBall.point 0)) ⋆ _) m2)
+        AcbUnRest mode st1 z vz ⋆ R, hwf1, fperm% hm1, fun m2 hm2 => ?_⟩
+      fsteps_straight
+      have hp := acbAt_pack (fperm% hm2)
       refine (hQ 1#64 st1 (vr1, .ball (RatBall.point 0)) m2 (Or.inr rfl) hwf1 hExt1).1 rfl
-        (fun w hw hwne => ?_) (by unfold AcbUnPost; framecalc using hp)
+        (fun w hw hwne => ?_) (by unfold AcbUnPost; fperm hp)
       have hw2 : w.2 = 0 := acbVal_im_eq_zero_of_isReal hreal hw
       have hw1ne : w.1 ≠ 0 := fun h0 => hwne (Prod.ext h0 hw2)
       have hinv := cComplexInv_real_eq hw1ne
       have hweq : w = (w.1, 0) := Prod.ext rfl hw2
       rw [hweq, hinv]
       exact ⟨hvr1 w.1 hw.1 hw1ne, arbVal_contains_zero_point⟩
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1 hExt1).2 rfl hm1
-      · exact absurd rfl hbad
-  wp_unfold
-  refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-    acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+    · subst h0; fguard
+      fsteps_straight
+      exact (hQ 0#64 st1 (.indet, .indet) m1 (Or.inl rfl) hwf1 hExt1).2 rfl hm1
+  refine wp_acb_ctx_loads (fperm% hm) ?_
   have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := pool) (s0 := scr) (c0 := cap)
     (R := BiPool.At pool st ⋆ AcbAt st z vz ⋆ Rz ⋆ R)
-    (by unfold AcbCtxPtrs at hmz; framecalc using hmz)
+    (by unfold AcbCtxPtrs at hmz; fperm hmz)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht0 fun a2 ok1 m1 h1T h1F ht1 => ?_
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
@@ -691,30 +693,31 @@ theorem acb_inv_wp (Γ : Env)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht5 fun ri ok6 m6 h6T h6F ht6 => ?_
   refine wp_join0_same (ok6 = false) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; wp_unfold
+  · intro _ _; dsimp only [Blocks.get_here]
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap ht6
-    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m6) (by framecalc using hmF)
+    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m6) (fperm% hmF)
     have hp := acbUnPre_to_fail (hrepackZ
       (m' := storeMem (storeMem m6 i64 (ctx + 8#64) scr) i64 (ctx + 16#64) (BitVec.ofNat 64 cap))
-      (by framecalc using hctx))
-    exact ⟨hok1, hok2, (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hp)⟩
+      (fperm% hctx))
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hp)
   intro Jaf hJaf
   fbranch h1z h1nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok6; rfl; exact absurd h1z (h1T (h2T (h3T (h4T (h5T (h6T rfl).1).1).1).1).1).2.2)
   fbranch h2z h2nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok6; rfl; exact absurd h2z (h2T (h3T (h4T (h5T (h6T rfl).1).1).1).1).2.2)
   fbranch h3z h3nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok6; rfl; exact absurd h3z (h3T (h4T (h5T (h6T rfl).1).1).1).2.2)
   fbranch h4z h4nz
-  · wp_unfold; exact hJaf (by cases ok6; rfl; exact absurd h4z (h4T (h5T (h6T rfl).1).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok6; rfl; exact absurd h4z (h4T (h5T (h6T rfl).1).1).2.2)
   fbranch h5z h5nz
-  · wp_unfold; exact hJaf (by cases ok6; rfl; exact absurd h5z (h5T (h6T rfl).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok6; rfl; exact absurd h5z (h5T (h6T rfl).1).2.2)
   fbranch h6z h6nz
-  · wp_unfold; exact hJaf (by cases ok6; rfl; exact absurd h6z (h6T rfl).2.2)
+  · fsteps_straight; exact hJaf (by cases ok6; rfl; exact absurd h6z (h6T rfl).2.2)
   have hok6T : ok6 = true := by
     cases h : ok6
     · exfalso
@@ -736,50 +739,51 @@ theorem acb_inv_wp (Γ : Env)
       ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbSlot (scr + 80#64) ⋆
       ArbSlot (scr + 120#64) ⋆ ArbSlot (scr + 160#64) ⋆ ArbSlot (scr + 200#64) ⋆
       ArbAt st z vz.1 ⋆ ArbAt st (z + 40#64) vz.2 ⋆ Rz ⋆ R) m6 := by
-    have hc := acb_carve6_arb (by framecalc using hm6 : (region scr 240 ⋆ _) m6)
-    have hz := acbAt_unpack (by framecalc using hc : (AcbAt st z vz ⋆ _) m6)
-    unfold AcbCtxPtrs; framecalc using hz
-  wp_unfold
+    have hc := acb_carve6_arb (fperm% hm6)
+    have hz := acbAt_unpack (fperm% hc)
+    unfold AcbCtxPtrs; fperm hz
+  fsteps_straight
   refine wp_join0 (fun mF => ∃ stF : PoolState, stF.Wf ∧ st.Extends stF ∧
       (AcbCtxPtrs ctx pool stF (scr + 240#64) (cap - 240) ⋆
         ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbSlot (scr + 80#64) ⋆
         ArbSlot (scr + 120#64) ⋆ ArbSlot (scr + 160#64) ⋆ ArbSlot (scr + 200#64) ⋆
         AcbUnFail mode stF res z vz ⋆ R) mF) ?_ ?_
-  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]; wp_unfold
-    obtain ⟨hok1, hok2, hctx⟩ := acb_restore6_arb h240Le hcap (m := mF) (by framecalc using hmF)
-    exact ⟨hok1, hok2, (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
-      (by framecalc using hctx)⟩
+  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]
+    obtain ⟨hok1, hok2, hctx⟩ := acb_restore6_arb h240Le hcap (m := mF) (fperm% hmF)
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
+      (fperm% hctx)
   intro Jcf hJcf
   refine wp_call_spec hArbSqr ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scr + 240#64, cap - 240, st, vz.1, _, hwf, hcapSub, hposSub, hfitSub,
-    by framecalc using hm6c, fun _ st1 va2 mA _ hwf1 hExt1 => ⟨fun h1 ha2 hmA => ?_, fun h0 hmA =>
+    fperm% hm6c, fun _ st1 va2 mA _ hwf1 hExt1 => ⟨fun h1 ha2 hmA => ?_, fun h0 hmA =>
       ?_⟩⟩
-  · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
+  · subst h1; fguard
     have hA2 := sep_mono (P' := ArbAt st1 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt1 h)
-      (by framecalc using hmA : (ArbAt st (z + 40#64) vz.2 ⋆ _) mA)
-    wp_unfold
+      (fperm% hmA : (ArbAt st (z + 40#64) vz.2 ⋆ _) mA)
+    fsteps_straight
     refine wp_call_spec hArbSqr ?_; dsimp only [vals, Arg.val]
     refine ⟨pool, scr + 240#64, cap - 240, st1, vz.2, _, hwf1, hcapSub, hposSub, hfitSub,
-      by framecalc using hA2, fun _ st2 vb2 mB _ hwf2 hExt2 => ⟨fun h2 hb2 hmB => ?_, fun h0 hmB =>
+      fperm% hA2, fun _ st2 vb2 mB _ hwf2 hExt2 => ⟨fun h2 hb2 hmB => ?_, fun h0 hmB =>
         ?_⟩⟩
-    · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
+    · subst h2; fguard
       have hExt02 := PoolState.Extends.trans hExt1 hExt2
       have hBa2 := sep_mono (P' := ArbAt st2 scr va2) (fun _ h => ArbAt.mono hExt2 h)
-        (by framecalc using hmB : (ArbAt st1 scr va2 ⋆ _) mB)
+        (fperm% hmB : (ArbAt st1 scr va2 ⋆ _) mB)
       refine wp_call_spec hArbAdd ?_; dsimp only [vals, Arg.val]
       refine ⟨pool, scr + 240#64, cap - 240, st2, va2, vb2, _, hwf2, hcapSub, hposSub, hfitSub,
-        by framecalc using hBa2, fun _ st3 vden mC _ hwf3 hExt3 => ⟨fun h3 hden hmC => ?_,
+        fperm% hBa2, fun _ st3 vden mC _ hwf3 hExt3 => ⟨fun h3 hden hmC => ?_,
           fun h0 hmC => ?_⟩⟩
-      · subst h3; fbranch hbad _h; · exact absurd hbad (by decide)
+      · subst h3; fguard
         have hExt03 := PoolState.Extends.trans hExt02 hExt3
         have hCz2 := sep_mono (P' := ArbAt st3 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt3 h)
-          (by framecalc using hmC : (ArbAt st2 (z + 40#64) vz.2 ⋆ _) mC)
-        wp_unfold
-        refine ⟨pool, acbCtxPtrs_load_pool (by framecalc using hCz2), ?_⟩
+          (fperm% hmC : (ArbAt st2 (z + 40#64) vz.2 ⋆ _) mC)
+        fsteps_straight; rw [wp_load]; dsimp only [Arg.val]
+        refine ⟨pool, acbCtxPtrs_load_pool (fperm% hCz2), ?_⟩; fsteps_straight
         refine wp_call_spec hArbNeg ?_; dsimp only [vals, Arg.val]
-        refine ⟨st3, vz.2, _, hwf3, by unfold AcbCtxPtrs at hCz2; framecalc using hCz2,
+        refine ⟨st3, vz.2, _, hwf3, by unfold AcbCtxPtrs at hCz2; fperm hCz2,
           fun _ st4 vnb mD _ hwf4 hExt4 => ⟨fun h4 ⟨_, hnb⟩ hmD => ?_, fun h0 hmD => ?_⟩⟩
-        · subst h4; fbranch hbad _h; · exact absurd hbad (by decide)
+        · subst h4; fguard
           have hExt04 := PoolState.Extends.trans hExt03 hExt4
           have hDctx : (AcbCtxPtrs ctx pool st4 (scr + 240#64) (cap - 240) ⋆
               ArbAt st4 z vz.1 ⋆ ArbAt st4 (scr + 80#64) vden ⋆ ArbAt st4 (scr + 120#64) vnb ⋆
@@ -789,161 +793,137 @@ theorem acb_inv_wp (Γ : Env)
             have d1 := sep_mono (P' := ArbAt st4 z vz.1)
               (fun _ h =>
                 ArbAt.mono (PoolState.Extends.trans hExt2 (PoolState.Extends.trans hExt3 hExt4)) h)
-              (by framecalc using hmD : (ArbAt st1 z vz.1 ⋆ _) mD)
+              (fperm% hmD : (ArbAt st1 z vz.1 ⋆ _) mD)
             have d2 := sep_mono (P' := ArbAt st4 (scr + 80#64) vden) (fun _ h => ArbAt.mono hExt4 h)
-              (by framecalc using d1 : (ArbAt st3 (scr + 80#64) vden ⋆ _) mD)
-            have d3 := arbAt_to_slot_sep (by framecalc using d2 : (ArbAt st3 scr va2 ⋆ _) mD)
-            have d4 := arbAt_to_slot_sep (by framecalc using d3 : (ArbAt st3 (scr + 40#64) vb2 ⋆
-              _) mD)
-            unfold AcbCtxPtrs; framecalc using d4
+              (fperm% d1 : (ArbAt st3 (scr + 80#64) vden ⋆ _) mD)
+            fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64))] at d2
+            have d4 := d2
+            unfold AcbCtxPtrs; fperm d4
           refine wp_call_spec hArbDiv ?_; dsimp only [vals, Arg.val]
           refine ⟨pool, scr + 240#64, cap - 240, st4, vz.1, vden, _, hwf4, hcapSub, hposSub,
             hfitSub,
-            by framecalc using hDctx, fun _ st5 vrr mE _ hwf5 hExt5 => ⟨fun h5 hrr hmE => ?_,
+            fperm% hDctx, fun _ st5 vrr mE _ hwf5 hExt5 => ⟨fun h5 hrr hmE => ?_,
               fun h0 hmE => ?_⟩⟩
-          · subst h5; fbranch hbad _h; · exact absurd hbad (by decide)
+          · subst h5; fguard
             have hExt05 := PoolState.Extends.trans hExt04 hExt5
             have hEnb := sep_mono (P' := ArbAt st5 (scr + 120#64) vnb) (fun _ h =>
               ArbAt.mono hExt5 h)
-              (by framecalc using hmE : (ArbAt st4 (scr + 120#64) vnb ⋆ _) mE)
+              (fperm% hmE : (ArbAt st4 (scr + 120#64) vnb ⋆ _) mE)
             refine wp_call_spec hArbDiv ?_; dsimp only [vals, Arg.val]
             refine ⟨pool, scr + 240#64, cap - 240, st5, vnb, vden, _, hwf5, hcapSub, hposSub,
               hfitSub,
-              by framecalc using hEnb, fun _ st6 vri mF _ hwf6 hExt6 => ⟨fun h6 hri hmF => ?_,
+              fperm% hEnb, fun _ st6 vri mF _ hwf6 hExt6 => ⟨fun h6 hri hmF => ?_,
                 fun h0 hmF => ?_⟩⟩
-            · subst h6; fbranch hbad _h; · exact absurd hbad (by decide)
+            · subst h6; fguard
               have hExt06 := PoolState.Extends.trans hExt05 hExt6
               have hFz1 := sep_mono (P' := ArbAt st6 z vz.1) (fun _ h => ArbAt.mono hExt6 h)
-                (by framecalc using hmF : (ArbAt st5 z vz.1 ⋆ _) mF)
+                (fperm% hmF : (ArbAt st5 z vz.1 ⋆ _) mF)
               have hFz2 := sep_mono (P' := ArbAt st6 (z + 40#64) vz.2)
                 (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt5 hExt6) h)
-                (by framecalc using hFz1 : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mF)
+                (fperm% hFz1 : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mF)
               have hFzp := acbUnPre_to_fail (hrepackZ (m' := mF) (by
-                have p := acbAt_pack (by framecalc using hFz2 :
-                  (ArbAt st6 z vz.1 ⋆ ArbAt st6 (z + 40#64) vz.2 ⋆ _) mF)
-                framecalc using p))
+                have p := acbAt_pack (p := z) (fperm% hFz2)
+                fperm p))
               unfold AcbUnFail at hFzp
-              have hFrs := acbSlot_unpack (by framecalc using hFzp : (AcbSlot res ⋆ _) mF)
+              have hFrs := acbSlot_unpack (fperm% hFzp)
               have hFrr := sep_mono (P' := ArbAt st6 (scr + 160#64) vrr) (fun _ h =>
                 ArbAt.mono hExt6 h)
-                (by framecalc using hFrs : (ArbAt st5 (scr + 160#64) vrr ⋆ _) mF)
+                (fperm% hFrs : (ArbAt st5 (scr + 160#64) vrr ⋆ _) mF)
               refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
-              refine ⟨st6, vrr, _, hwf6, by framecalc using hFrr, fun mG hmG => ?_⟩
-              dsimp only; wp_unfold
+              refine ⟨st6, vrr, _, hwf6, fperm% hFrr, fun mG hmG => ?_⟩
+              fsteps_straight
               refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
-              refine ⟨st6, vri, _, hwf6, by framecalc using hmG, fun mH hmH => ?_⟩
-              dsimp only; wp_unfold
-              have hresP := acbAt_pack (by framecalc using hmH :
-                (ArbAt st6 res vrr ⋆ ArbAt st6 (res + 40#64) vri ⋆ _) mH)
-              have hs3 := arbAt_to_slot_sep (by framecalc using hresP :
-                (ArbAt st6 (scr + 80#64) vden ⋆ _) mH)
-              have hs4 := arbAt_to_slot_sep (by framecalc using hs3 :
-                (ArbAt st6 (scr + 120#64) vnb ⋆ _) mH)
-              have hs5 := arbAt_to_slot_sep (by framecalc using hs4 :
-                (ArbAt st6 (scr + 160#64) vrr ⋆ _) mH)
-              have hs6 := arbAt_to_slot_sep (by framecalc using hs5 :
-                (ArbAt st6 (scr + 200#64) vri ⋆ _) mH)
+              refine ⟨st6, vri, _, hwf6, fperm% hmG, fun mH hmH => ?_⟩
+              fsteps_straight
+              have hresP := acbAt_pack (p := res) (fperm% hmH)
+              fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)),
+                arbAt_to_slot_sep (p := (scr + 120#64)), arbAt_to_slot_sep (p := (scr + 160#64)),
+                arbAt_to_slot_sep (p := (scr + 200#64))] at hresP
+              have hs6 := hresP
               obtain ⟨hok1, hok2, hctx⟩ :=
-                acb_restore6_arb h240Le hcap (m := mH) (by framecalc using hs6)
-              refine ⟨hok1, hok2, (hQ 1#64 st6 (vrr, vri) _ (Or.inr rfl) hwf6 hExt06).1 rfl
-                (fun w hw hwne => ?_) (by unfold AcbUnPost; framecalc using hctx)⟩
+                acb_restore6_arb h240Le hcap (m := mH) (fperm% hs6)
+              refine wp_store2 hok1 hok2 ?_; fsteps_straight
+              refine (hQ 1#64 st6 (vrr, vri) _ (Or.inr rfl) hwf6 hExt06).1 rfl
+                (fun w hw hwne => ?_) (by unfold AcbUnPost; fperm hctx)
               have hn2ne := cComplex_normSq_ne_zero hwne
               have hd : vden.contains (w.1 * w.1 + w.2 * w.2) :=
                 hden _ _ (ha2 w.1 hw.1 trivial) (hb2 w.2 hw.2 trivial) trivial
               exact ⟨hrr w.1 _ hw.1 hd hn2ne, hri (-w.2) _ (hnb w.2 hw.2) hd hn2ne⟩
-            · subst h0; fbranch _h hbad
-              · wp_unfold
-                have hExt06 := PoolState.Extends.trans hExt05 hExt6
-                have hFz1 := sep_mono (P' := ArbAt st6 z vz.1) (fun _ h => ArbAt.mono hExt6 h)
-                  (by framecalc using hmF : (ArbAt st5 z vz.1 ⋆ _) mF)
-                have hFz2 := sep_mono (P' := ArbAt st6 (z + 40#64) vz.2)
-                  (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt5 hExt6) h)
-                  (by framecalc using hFz1 : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mF)
-                have hFzp := acbUnPre_to_fail (hrepackZ (m' := mF) (by
-                  have p := acbAt_pack (by framecalc using hFz2 :
-                    (ArbAt st6 z vz.1 ⋆ ArbAt st6 (z + 40#64) vz.2 ⋆ _) mF)
-                  framecalc using p))
-                have hs3 := arbAt_to_slot_sep (by framecalc using hFzp :
-                  (ArbAt st6 (scr + 80#64) vden ⋆ _) mF)
-                have hs4 := arbAt_to_slot_sep (by framecalc using hs3 :
-                  (ArbAt st6 (scr + 120#64) vnb ⋆ _) mF)
-                have hs5 := arbAt_to_slot_sep (by framecalc using hs4 :
-                  (ArbAt st5 (scr + 160#64) vrr ⋆ _) mF)
-                exact hJcf mF ⟨st6, hwf6, hExt06, by framecalc using hs5⟩
-              · exact absurd rfl hbad
-          · subst h0; fbranch _h hbad
-            · wp_unfold
-              have hExt05 := PoolState.Extends.trans hExt04 hExt5
-              have hEz2 := sep_mono (P' := ArbAt st5 (z + 40#64) vz.2) (fun _ h =>
-                ArbAt.mono hExt5 h)
-                (by framecalc using hmE : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mE)
-              have hEzp := acbUnPre_to_fail (hrepackZ (m' := mE) (by
-                have p := acbAt_pack (by framecalc using hEz2 :
-                  (ArbAt st5 z vz.1 ⋆ ArbAt st5 (z + 40#64) vz.2 ⋆ _) mE)
-                framecalc using p))
-              have hs3 := arbAt_to_slot_sep (by framecalc using hEzp :
-                (ArbAt st5 (scr + 80#64) vden ⋆ _) mE)
-              have hs4 := arbAt_to_slot_sep (by framecalc using hs3 :
-                (ArbAt st4 (scr + 120#64) vnb ⋆ _) mE)
-              exact hJcf mE ⟨st5, hwf5, hExt05, by framecalc using hs4⟩
-            · exact absurd rfl hbad
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have hExt04 := PoolState.Extends.trans hExt03 hExt4
-            have hDz1 := sep_mono (P' := ArbAt st4 z vz.1)
-              (fun _ h =>
-                ArbAt.mono (PoolState.Extends.trans hExt2 (PoolState.Extends.trans hExt3 hExt4)) h)
-              (by framecalc using hmD : (ArbAt st1 z vz.1 ⋆ _) mD)
-            have hDzp := acbUnPre_to_fail (hrepackZ (m' := mD) (by
-              have p := acbAt_pack (by framecalc using hDz1 :
-                (ArbAt st4 z vz.1 ⋆ ArbAt st4 (z + 40#64) vz.2 ⋆ _) mD)
-              framecalc using p))
-            have hs1 := arbAt_to_slot_sep (by framecalc using hDzp : (ArbAt st3 scr va2 ⋆ _) mD)
-            have hs2 := arbAt_to_slot_sep (by framecalc using hs1 : (ArbAt st3 (scr + 40#64) vb2 ⋆
-              _) mD)
-            have hs3 := arbAt_to_slot_sep (by framecalc using hs2 : (ArbAt st3 (scr + 80#64) vden ⋆
-              _) mD)
-            exact hJcf mD ⟨st4, hwf4, hExt04, by unfold AcbCtxPtrs; framecalc using hs3⟩
-          · exact absurd rfl hbad
-      · subst h0; fbranch _h hbad
-        · wp_unfold
-          have hExt03 := PoolState.Extends.trans hExt02 hExt3
-          have hCz1 := sep_mono (P' := ArbAt st3 z vz.1)
-            (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt2 hExt3) h)
-            (by framecalc using hmC : (ArbAt st1 z vz.1 ⋆ _) mC)
-          have hCz2 := sep_mono (P' := ArbAt st3 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt3 h)
-            (by framecalc using hCz1 : (ArbAt st2 (z + 40#64) vz.2 ⋆ _) mC)
-          have hCzp := acbUnPre_to_fail (hrepackZ (m' := mC) (by
-            have p := acbAt_pack (by framecalc using hCz2 :
-              (ArbAt st3 z vz.1 ⋆ ArbAt st3 (z + 40#64) vz.2 ⋆ _) mC)
-            framecalc using p))
-          have hs1 := arbAt_to_slot_sep (by framecalc using hCzp : (ArbAt st3 scr va2 ⋆ _) mC)
-          have hs2 := arbAt_to_slot_sep (by framecalc using hs1 : (ArbAt st3 (scr + 40#64) vb2 ⋆
-            _) mC)
-          exact hJcf mC ⟨st3, hwf3, hExt03, by framecalc using hs2⟩
-        · exact absurd rfl hbad
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have hExt02 := PoolState.Extends.trans hExt1 hExt2
-        have hBz1 := sep_mono (P' := ArbAt st2 z vz.1) (fun _ h => ArbAt.mono hExt2 h)
-          (by framecalc using hmB : (ArbAt st1 z vz.1 ⋆ _) mB)
-        have hBzp := acbUnPre_to_fail (hrepackZ (m' := mB) (by
-          have p := acbAt_pack (by framecalc using hBz1 :
-            (ArbAt st2 z vz.1 ⋆ ArbAt st2 (z + 40#64) vz.2 ⋆ _) mB)
-          framecalc using p))
-        have hs1 := arbAt_to_slot_sep (by framecalc using hBzp : (ArbAt st1 scr va2 ⋆ _) mB)
-        exact hJcf mB ⟨st2, hwf2, hExt02, by framecalc using hs1⟩
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have hAz2 := sep_mono (P' := ArbAt st1 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt1 h)
-        (by framecalc using hmA : (ArbAt st (z + 40#64) vz.2 ⋆ _) mA)
-      have hAzp := acbUnPre_to_fail (hrepackZ (m' := mA) (by
-        have p := acbAt_pack (by framecalc using hAz2 :
-          (ArbAt st1 z vz.1 ⋆ ArbAt st1 (z + 40#64) vz.2 ⋆ _) mA)
-        framecalc using p))
-      exact hJcf mA ⟨st1, hwf1, hExt1, by framecalc using hAzp⟩
-    · exact absurd rfl hbad
+            · subst h0; fguard
+              fsteps_straight
+              have hExt06 := PoolState.Extends.trans hExt05 hExt6
+              have hFz1 := sep_mono (P' := ArbAt st6 z vz.1) (fun _ h => ArbAt.mono hExt6 h)
+                (fperm% hmF : (ArbAt st5 z vz.1 ⋆ _) mF)
+              have hFz2 := sep_mono (P' := ArbAt st6 (z + 40#64) vz.2)
+                (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt5 hExt6) h)
+                (fperm% hFz1 : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mF)
+              have hFzp := acbUnPre_to_fail (hrepackZ (m' := mF) (by
+                have p := acbAt_pack (p := z) (fperm% hFz2)
+                fperm p))
+              fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)),
+                arbAt_to_slot_sep (p := (scr + 120#64)),
+                arbAt_to_slot_sep (p := (scr + 160#64))] at hFzp
+              have hs5 := hFzp
+              exact hJcf mF ⟨st6, hwf6, hExt06, fperm% hs5⟩
+          · subst h0; fguard
+            fsteps_straight
+            have hExt05 := PoolState.Extends.trans hExt04 hExt5
+            have hEz2 := sep_mono (P' := ArbAt st5 (z + 40#64) vz.2) (fun _ h =>
+              ArbAt.mono hExt5 h)
+              (fperm% hmE : (ArbAt st4 (z + 40#64) vz.2 ⋆ _) mE)
+            have hEzp := acbUnPre_to_fail (hrepackZ (m' := mE) (by
+              have p := acbAt_pack (p := z) (fperm% hEz2)
+              fperm p))
+            fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)),
+              arbAt_to_slot_sep (p := (scr + 120#64))] at hEzp
+            have hs4 := hEzp
+            exact hJcf mE ⟨st5, hwf5, hExt05, fperm% hs4⟩
+        · subst h0; fguard
+          fsteps_straight
+          have hExt04 := PoolState.Extends.trans hExt03 hExt4
+          have hDz1 := sep_mono (P' := ArbAt st4 z vz.1)
+            (fun _ h =>
+              ArbAt.mono (PoolState.Extends.trans hExt2 (PoolState.Extends.trans hExt3 hExt4)) h)
+            (fperm% hmD : (ArbAt st1 z vz.1 ⋆ _) mD)
+          have hDzp := acbUnPre_to_fail (hrepackZ (m' := mD) (by
+            have p := acbAt_pack (p := z) (fperm% hDz1)
+            fperm p))
+          fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64)),
+            arbAt_to_slot_sep (p := (scr + 80#64))] at hDzp
+          have hs3 := hDzp
+          exact hJcf mD ⟨st4, hwf4, hExt04, by unfold AcbCtxPtrs; fperm hs3⟩
+      · subst h0; fguard
+        fsteps_straight
+        have hExt03 := PoolState.Extends.trans hExt02 hExt3
+        have hCz1 := sep_mono (P' := ArbAt st3 z vz.1)
+          (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt2 hExt3) h)
+          (fperm% hmC : (ArbAt st1 z vz.1 ⋆ _) mC)
+        have hCz2 := sep_mono (P' := ArbAt st3 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt3 h)
+          (fperm% hCz1 : (ArbAt st2 (z + 40#64) vz.2 ⋆ _) mC)
+        have hCzp := acbUnPre_to_fail (hrepackZ (m' := mC) (by
+          have p := acbAt_pack (p := z) (fperm% hCz2)
+          fperm p))
+        fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64))] at hCzp
+        have hs2 := hCzp
+        exact hJcf mC ⟨st3, hwf3, hExt03, fperm% hs2⟩
+    · subst h0; fguard
+      fsteps_straight
+      have hExt02 := PoolState.Extends.trans hExt1 hExt2
+      have hBz1 := sep_mono (P' := ArbAt st2 z vz.1) (fun _ h => ArbAt.mono hExt2 h)
+        (fperm% hmB : (ArbAt st1 z vz.1 ⋆ _) mB)
+      have hBzp := acbUnPre_to_fail (hrepackZ (m' := mB) (by
+        have p := acbAt_pack (p := z) (fperm% hBz1)
+        fperm p))
+      have hs1 := arbAt_to_slot_sep (fperm% hBzp : (ArbAt st1 scr va2 ⋆ _) mB)
+      exact hJcf mB ⟨st2, hwf2, hExt02, fperm% hs1⟩
+  · subst h0; fguard
+    fsteps_straight
+    have hAz2 := sep_mono (P' := ArbAt st1 (z + 40#64) vz.2) (fun _ h => ArbAt.mono hExt1 h)
+      (fperm% hmA : (ArbAt st (z + 40#64) vz.2 ⋆ _) mA)
+    have hAzp := acbUnPre_to_fail (hrepackZ (m' := mA) (by
+      have p := acbAt_pack (p := z) (fperm% hAz2)
+      fperm p))
+    exact hJcf mA ⟨st1, hwf1, hExt1, fperm% hAzp⟩
 
 /-! ## 4. `acb_div_wp` (Fn 22, All 5 Aliasing Modes) -/
 
@@ -970,56 +950,56 @@ private theorem acbBinPre_for_div_real {mode : AcbBinMode} {st : PoolState} {r x
   cases mode with
   | disj =>
     refine ⟨trivial, fun s => AcbAt s y vy,
-      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; framecalc using hm,
+      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; fperm hm,
       fun hExt h => sep_mono (fun _ hx => AcbAt.mono hExt hx) h,
       fun h => by
         dsimp only [divDMode, AcbUnPost, AcbUnRest, AcbBinPost, AcbBinRest] at h ⊢
-        framecalc using h,
+        fperm h,
       fun h => by
         dsimp only [divDMode, AcbUnFail, AcbUnRest, AcbBinFail, AcbBinRest] at h ⊢
-        framecalc using h⟩
+        fperm h⟩
   | inplaceL =>
     refine ⟨hwfM, fun s => AcbAt s y vy,
-      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; framecalc using hm,
+      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; fperm hm,
       fun hExt h => sep_mono (fun _ hx => AcbAt.mono hExt hx) h,
       fun h => by
         dsimp only [divDMode, AcbUnPost, AcbUnRest, AcbBinPost, AcbBinRest] at h ⊢
-        framecalc using h,
+        fperm h,
       fun h => by
         dsimp only [divDMode, AcbUnFail, AcbUnRest, AcbBinFail, AcbBinRest] at h ⊢
-        framecalc using h⟩
+        fperm h⟩
   | inplaceR =>
     have h1 := acbAt_to_slot_sep
-      (by dsimp only [AcbBinPre] at hm; framecalc using hm : (AcbAt st r vy ⋆ _) m)
-    refine ⟨trivial, fun _ => emp, by dsimp only [divDMode, AcbUnPre]; framecalc using h1,
+      (by dsimp only [AcbBinPre] at hm; fperm hm : (AcbAt st r vy ⋆ _) m)
+    refine ⟨trivial, fun _ => emp, by dsimp only [divDMode, AcbUnPre]; fperm h1,
       fun _ h => h,
       fun h => by
         dsimp only [divDMode, AcbUnPost, AcbUnRest, AcbBinPost, AcbBinRest] at h ⊢
-        framecalc using h,
+        fperm h,
       fun h => by
         dsimp only [divDMode, AcbUnFail, AcbUnRest, AcbBinFail, AcbBinRest] at h ⊢
-        framecalc using h⟩
+        fperm h⟩
   | eqArgs =>
     refine ⟨trivial, fun _ => emp,
-      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; framecalc using hm,
+      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; fperm hm,
       fun _ h => h,
       fun h => by
         dsimp only [divDMode, AcbUnPost, AcbUnRest, AcbBinPost, AcbBinRest] at h ⊢
-        framecalc using h,
+        fperm h,
       fun h => by
         dsimp only [divDMode, AcbUnFail, AcbUnRest, AcbBinFail, AcbBinRest] at h ⊢
-        framecalc using h⟩
+        fperm h⟩
   | sq =>
     obtain ⟨hrx, _, _⟩ := hwfM
     refine ⟨hrx, fun _ => emp,
-      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; framecalc using hm,
+      by dsimp only [divDMode, AcbBinPre, AcbUnPre] at hm ⊢; fperm hm,
       fun _ h => h,
       fun h => by
         dsimp only [divDMode, AcbUnPost, AcbUnRest, AcbBinPost, AcbBinRest] at h ⊢
-        framecalc using h,
+        fperm h,
       fun h => by
         dsimp only [divDMode, AcbUnFail, AcbUnRest, AcbBinFail, AcbBinRest] at h ⊢
-        framecalc using h⟩
+        fperm h⟩
 
 private def ArbUnPre (d : AcbUnMode) (st : PoolState) (r x : BitVec 64) (vx : ArbVal) :
     Mem 64 → Prop :=
@@ -1055,21 +1035,21 @@ private theorem wp_call_arbDiv_unMode {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   | disj =>
     dsimp only [ArbUnPre] at hm
     refine wp_call_spec (hArbDiv.of_le Spec.le_or_left) ?_; dsimp only [vals, Arg.val]
-    exact ⟨pool, scr, cap, st, vx, vy, R, hwf, hcap, hpos, hfit, by framecalc using hm,
+    exact ⟨pool, scr, cap, st, vx, vy, R, hwf, hcap, hpos, hfit, fperm% hm,
       fun rc st1 vr m1 hrc hwf1 hExt1 =>
         ⟨fun h1 hvr hm1 => (hk rc st1 vr m1 hrc hwf1 hExt1).1 h1 hvr
-          (by dsimp only [ArbUnPost]; framecalc using hm1),
+          (by dsimp only [ArbUnPost]; fperm hm1),
          fun h0 hm1 => (hk rc st1 vr m1 hrc hwf1 hExt1).2 h0
-          (by dsimp only [ArbUnFail]; framecalc using hm1)⟩⟩
+          (by dsimp only [ArbUnFail]; fperm hm1)⟩⟩
   | inplace =>
     dsimp only [ArbUnPre] at hm
     refine wp_call_spec (hArbDiv.of_le Spec.le_or_right) ?_; dsimp only [vals, Arg.val]
-    exact ⟨pool, scr, cap, st, vx, vy, R, hwfD, hwf, hcap, hpos, hfit, by framecalc using hm,
+    exact ⟨pool, scr, cap, st, vx, vy, R, hwfD, hwf, hcap, hpos, hfit, fperm% hm,
       fun rc st1 vr m1 hrc hwf1 hExt1 =>
         ⟨fun h1 hvr hm1 => (hk rc st1 vr m1 hrc hwf1 hExt1).1 h1 hvr
-          (by dsimp only [ArbUnPost]; framecalc using hm1),
+          (by dsimp only [ArbUnPost]; fperm hm1),
          fun h0 hm1 => (hk rc st1 vr m1 hrc hwf1 hExt1).2 h0
-          (by dsimp only [ArbUnFail]; framecalc using hm1)⟩⟩
+          (by dsimp only [ArbUnFail]; fperm hm1)⟩⟩
 
 private theorem acb_div_dmode_unpack {dmode : AcbUnMode} {st : PoolState} {res x : BitVec 64}
     {vx : AcbVal} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1077,9 +1057,9 @@ private theorem acb_div_dmode_unpack {dmode : AcbUnMode} {st : PoolState} {res x
     (ArbUnPre dmode st res x vx.1 ⋆
      ArbUnPre dmode st (res + 40#64) (x + 40#64) vx.2 ⋆ R) m := by
   cases dmode <;> dsimp only [AcbUnPre, ArbUnPre] at hm ⊢
-  · have a := acbSlot_unpack (by framecalc using hm : (AcbSlot res ⋆ _) m)
-    have b := acbAt_unpack (by framecalc using a : (AcbAt st x vx ⋆ _) m); framecalc using b
-  · have a := acbAt_unpack hm; framecalc using a
+  · have a := acbSlot_unpack (fperm% hm)
+    have b := acbAt_unpack (fperm% a); fperm b
+  · have a := acbAt_unpack hm; fperm a
 
 private theorem acb_div_dmode_step {dmode : AcbUnMode} {st st1 : PoolState} {res x : BitVec 64}
     {vx : AcbVal} {R : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st1)
@@ -1087,7 +1067,7 @@ private theorem acb_div_dmode_step {dmode : AcbUnMode} {st st1 : PoolState} {res
     (ArbUnPre dmode st1 (res + 40#64) (x + 40#64) vx.2 ⋆ R) m := by
   cases dmode <;> dsimp only [ArbUnPre] at hm ⊢
   · have a := sep_mono (P' := ArbAt st1 (x + 40#64) vx.2) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hm : (ArbAt st (x + 40#64) vx.2 ⋆ _) m); framecalc using a
+      (fperm% hm : (ArbAt st (x + 40#64) vx.2 ⋆ _) m); fperm a
   · exact sep_mono (fun _ h => ArbAt.mono hExt h) hm
 
 private theorem acb_div_dmode_post {dmode : AcbUnMode} {st1 st2 : PoolState} {res x : BitVec 64}
@@ -1097,19 +1077,19 @@ private theorem acb_div_dmode_post {dmode : AcbUnMode} {st1 st2 : PoolState} {re
     (AcbUnPost dmode st2 res x vx (vr1, vr2) ⋆ R) m := by
   cases dmode <;> dsimp only [AcbUnPost, AcbUnRest, ArbUnPost] at hm ⊢
   · have hr1 := sep_mono (P' := ArbAt st2 res vr1) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hm : (ArbAt st1 res vr1 ⋆ _) m)
+      (fperm% hm : (ArbAt st1 res vr1 ⋆ _) m)
     have hx1 := sep_mono (P' := ArbAt st2 x vx.1) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hr1 : (ArbAt st1 x vx.1 ⋆ _) m)
-    have p1 := acbAt_pack (by framecalc using hx1 : (ArbAt st2 res vr1 ⋆
+      (fperm% hr1 : (ArbAt st1 x vx.1 ⋆ _) m)
+    have p1 := acbAt_pack (fperm% hx1 : (ArbAt st2 res vr1 ⋆
       ArbAt st2 (res + 40#64) vr2 ⋆ _) m)
-    have p2 := acbAt_pack (by framecalc using p1 : (ArbAt st2 x vx.1 ⋆ ArbAt st2 (x + 40#64) vx.2 ⋆
+    have p2 := acbAt_pack (fperm% p1 : (ArbAt st2 x vx.1 ⋆ ArbAt st2 (x + 40#64) vx.2 ⋆
       _) m)
-    framecalc using p2
+    fperm p2
   · have hr1 := sep_mono (P' := ArbAt st2 res vr1) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hm : (ArbAt st1 res vr1 ⋆ _) m)
-    have p1 := acbAt_pack (by framecalc using hr1 : (ArbAt st2 res vr1 ⋆
+      (fperm% hm : (ArbAt st1 res vr1 ⋆ _) m)
+    have p1 := acbAt_pack (fperm% hr1 : (ArbAt st2 res vr1 ⋆
       ArbAt st2 (res + 40#64) vr2 ⋆ _) m)
-    framecalc using p1
+    fperm p1
 
 private theorem acb_div_dmode_fail2 {dmode : AcbUnMode} {st1 st2 : PoolState} {res x : BitVec 64}
     {vx : AcbVal} {vr1 : ArbVal} {R : Mem 64 → Prop} {m : Mem 64} (hExt : st1.Extends st2)
@@ -1117,16 +1097,16 @@ private theorem acb_div_dmode_fail2 {dmode : AcbUnMode} {st1 st2 : PoolState} {r
       ArbUnFail dmode st2 (res + 40#64) (x + 40#64) vx.2 ⋆ R) m) :
     (AcbUnFail dmode st2 res x vx ⋆ R) m := by
   cases dmode <;> dsimp only [AcbUnFail, AcbUnRest, ArbUnPost, ArbUnFail] at hm ⊢
-  · have hr1 := arbAt_to_slot_sep (by framecalc using hm : (ArbAt st1 res vr1 ⋆ _) m)
+  · have hr1 := arbAt_to_slot_sep (fperm% hm : (ArbAt st1 res vr1 ⋆ _) m)
     have hx1 := sep_mono (P' := ArbAt st2 x vx.1) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hr1 : (ArbAt st1 x vx.1 ⋆ _) m)
-    have p1 := acbSlot_pack (by framecalc using hx1 : (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) m)
-    have p2 := acbAt_pack (by framecalc using p1 : (ArbAt st2 x vx.1 ⋆ ArbAt st2 (x + 40#64) vx.2 ⋆
+      (fperm% hr1 : (ArbAt st1 x vx.1 ⋆ _) m)
+    have p1 := acbSlot_pack (fperm% hx1)
+    have p2 := acbAt_pack (fperm% p1 : (ArbAt st2 x vx.1 ⋆ ArbAt st2 (x + 40#64) vx.2 ⋆
       _) m)
-    framecalc using p2
-  · have hr1 := arbAt_to_slot_sep (by framecalc using hm : (ArbAt st1 res vr1 ⋆ _) m)
-    have p1 := acbSlot_pack (by framecalc using hr1 : (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) m)
-    framecalc using p1
+    fperm p2
+  · have hr1 := arbAt_to_slot_sep (fperm% hm : (ArbAt st1 res vr1 ⋆ _) m)
+    have p1 := acbSlot_pack (fperm% hr1)
+    fperm p1
 
 private theorem acb_div_dmode_fail1 {dmode : AcbUnMode} {st st1 : PoolState} {res x : BitVec 64}
     {vx : AcbVal} {R : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st1)
@@ -1135,14 +1115,14 @@ private theorem acb_div_dmode_fail1 {dmode : AcbUnMode} {st st1 : PoolState} {re
     (AcbUnFail dmode st1 res x vx ⋆ R) m := by
   cases dmode <;> dsimp only [AcbUnFail, AcbUnRest, ArbUnFail, ArbUnPre] at hm ⊢
   · have hx2 := sep_mono (P' := ArbAt st1 (x + 40#64) vx.2) (fun _ h => ArbAt.mono hExt h)
-      (by framecalc using hm : (ArbAt st (x + 40#64) vx.2 ⋆ _) m)
-    have p1 := acbSlot_pack (by framecalc using hx2 : (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) m)
-    have p2 := acbAt_pack (by framecalc using p1 : (ArbAt st1 x vx.1 ⋆ ArbAt st1 (x + 40#64) vx.2 ⋆
+      (fperm% hm : (ArbAt st (x + 40#64) vx.2 ⋆ _) m)
+    have p1 := acbSlot_pack (fperm% hx2)
+    have p2 := acbAt_pack (fperm% p1 : (ArbAt st1 x vx.1 ⋆ ArbAt st1 (x + 40#64) vx.2 ⋆
       _) m)
-    framecalc using p2
-  · have hx2 := arbAt_to_slot_sep (by framecalc using hm : (ArbAt st (res + 40#64) vx.2 ⋆ _) m)
-    have p1 := acbSlot_pack (by framecalc using hx2 : (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) m)
-    framecalc using p1
+    fperm p2
+  · have hx2 := arbAt_to_slot_sep (fperm% hm : (ArbAt st (res + 40#64) vx.2 ⋆ _) m)
+    have p1 := acbSlot_pack (fperm% hx2)
+    fperm p1
 
 private theorem acb_alloc7_arb_carve {ctx pool scr : BitVec 64} {st : PoolState} {cap : Nat}
     {P : Mem 64 → Prop} {m : Mem 64} {p1 p2 p3 p4 p5 p6 p7 : BitVec 64}
@@ -1187,8 +1167,8 @@ private theorem acb_alloc7_arb_carve {ctx pool scr : BitVec 64} {st : PoolState}
   obtain ⟨u7, h280Le, hu7Eq, hm7⟩ := ht7; have hu7 : u7 = 280 := hu7Eq hok7T
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hp1
   subst hu7
-  have hc := acb_carve7_arb (by framecalc using hm7 : (region scr 280 ⋆ _) m)
-  exact ⟨h280Le, hp1, hp2, hp3, hp4, hp5, hp6, hp7, by unfold AcbCtxPtrs; framecalc using hc⟩
+  have hc := acb_carve7_arb (fperm% hm7 : (region scr 280 ⋆ _) m)
+  exact ⟨h280Le, hp1, hp2, hp3, hp4, hp5, hp6, hp7, by unfold AcbCtxPtrs; fperm hc⟩
 
 private theorem acb_div_repack_y_fail {mode : AcbBinMode} {s1 s2 s3 sF : PoolState}
     {res x y : BitVec 64} {vx vy : AcbVal} {Ry2 : PoolState → Mem 64 → Prop} {P : Mem 64 → Prop}
@@ -1200,13 +1180,12 @@ private theorem acb_div_repack_y_fail {mode : AcbBinMode} {s1 s2 s3 sF : PoolSta
     (hm : (ArbAt s1 y vy.1 ⋆ ArbAt s2 (y + 40#64) vy.2 ⋆ Ry2 s3 ⋆ P) m) :
     (AcbBinFail mode sF res x y vx vy ⋆ P) m := by
   have cy1 := sep_mono (P' := ArbAt sF y vy.1) (fun _ h => ArbAt.mono he1 h)
-    (by framecalc using hm : (ArbAt s1 y vy.1 ⋆ _) m)
+    (fperm% hm : (ArbAt s1 y vy.1 ⋆ _) m)
   have cy2 := sep_mono (P' := ArbAt sF (y + 40#64) vy.2) (fun _ h => ArbAt.mono he2 h)
-    (by framecalc using cy1 : (ArbAt s2 (y + 40#64) vy.2 ⋆ _) m)
-  have cRy := hRyMono he3 (by framecalc using cy2 : (Ry2 s3 ⋆ _) m)
-  have cyP := acbAt_pack (by framecalc using cRy :
-    (ArbAt sF y vy.1 ⋆ ArbAt sF (y + 40#64) vy.2 ⋆ _) m)
-  exact acbBinPre_to_fail (hRyPack (by framecalc using cyP))
+    (fperm% cy1 : (ArbAt s2 (y + 40#64) vy.2 ⋆ _) m)
+  have cRy := hRyMono he3 (fperm% cy2 : (Ry2 s3 ⋆ _) m)
+  have cyP := acbAt_pack (fperm% cRy)
+  exact acbBinPre_to_fail (hRyPack (fperm% cyP))
 
 private theorem acb_div_general_math {vx vy : AcbVal}
     {vc2 vd2 vden vt1 vt2 vnr vt3 vt4 vni vr1 vr2 : ArbVal}
@@ -1238,12 +1217,11 @@ private theorem acb_div_fail_pack4 {mode : AcbBinMode} {s1 s2 s3 s4 sF : PoolSta
       AcbBinPre mode sF res x y vx vy ⋆ P) m) :
     (ArbSlot p1 ⋆ ArbSlot p2 ⋆ ArbSlot p3 ⋆ ArbSlot p4 ⋆
       AcbBinFail mode sF res x y vx vy ⋆ P) m := by
-  have a := arbAt_to_slot_sep (by framecalc using hm : (ArbAt s1 p1 v1 ⋆ _) m)
-  have b := arbAt_to_slot_sep (by framecalc using a : (ArbAt s2 p2 v2 ⋆ _) m)
-  have c := arbAt_to_slot_sep (by framecalc using b : (ArbAt s3 p3 v3 ⋆ _) m)
-  have d := arbAt_to_slot_sep (by framecalc using c : (ArbAt s4 p4 v4 ⋆ _) m)
-  have e := acbBinPre_to_fail (by framecalc using d : (AcbBinPre mode sF res x y vx vy ⋆ _) m)
-  framecalc using e
+  fsep_apply [arbAt_to_slot_sep (p := p1), arbAt_to_slot_sep (p := p2),
+    arbAt_to_slot_sep (p := p3), arbAt_to_slot_sep (p := p4)] at hm
+  have d := hm
+  have e := acbBinPre_to_fail (fperm% d)
+  fperm e
 
 private theorem acb_div_fail_pack3 {mode : AcbBinMode} {s1 s2 s3 sF : PoolState}
     {res x y p1 p2 p3 : BitVec 64} {vx vy : AcbVal} {v1 v2 v3 : ArbVal}
@@ -1251,21 +1229,21 @@ private theorem acb_div_fail_pack3 {mode : AcbBinMode} {s1 s2 s3 sF : PoolState}
     (hm : (ArbAt s1 p1 v1 ⋆ ArbAt s2 p2 v2 ⋆ ArbAt s3 p3 v3 ⋆
       AcbBinPre mode sF res x y vx vy ⋆ P) m) :
     (ArbSlot p1 ⋆ ArbSlot p2 ⋆ ArbSlot p3 ⋆ AcbBinFail mode sF res x y vx vy ⋆ P) m := by
-  have a := arbAt_to_slot_sep (by framecalc using hm : (ArbAt s1 p1 v1 ⋆ _) m)
-  have b := arbAt_to_slot_sep (by framecalc using a : (ArbAt s2 p2 v2 ⋆ _) m)
-  have c := arbAt_to_slot_sep (by framecalc using b : (ArbAt s3 p3 v3 ⋆ _) m)
-  have d := acbBinPre_to_fail (by framecalc using c : (AcbBinPre mode sF res x y vx vy ⋆ _) m)
-  framecalc using d
+  fsep_apply [arbAt_to_slot_sep (p := p1), arbAt_to_slot_sep (p := p2),
+    arbAt_to_slot_sep (p := p3)] at hm
+  have c := hm
+  have d := acbBinPre_to_fail (fperm% c)
+  fperm d
 
 private theorem acb_div_fail_pack2 {mode : AcbBinMode} {s1 s2 sF : PoolState}
     {res x y p1 p2 : BitVec 64} {vx vy : AcbVal} {v1 v2 : ArbVal}
     {P : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbAt s1 p1 v1 ⋆ ArbAt s2 p2 v2 ⋆ AcbBinPre mode sF res x y vx vy ⋆ P) m) :
     (ArbSlot p1 ⋆ ArbSlot p2 ⋆ AcbBinFail mode sF res x y vx vy ⋆ P) m := by
-  have a := arbAt_to_slot_sep (by framecalc using hm : (ArbAt s1 p1 v1 ⋆ _) m)
-  have b := arbAt_to_slot_sep (by framecalc using a : (ArbAt s2 p2 v2 ⋆ _) m)
-  have c := acbBinPre_to_fail (by framecalc using b : (AcbBinPre mode sF res x y vx vy ⋆ _) m)
-  framecalc using c
+  fsep_apply [arbAt_to_slot_sep (p := p1), arbAt_to_slot_sep (p := p2)] at hm
+  have b := hm
+  have c := acbBinPre_to_fail (fperm% b)
+  fperm c
 
 private theorem acb_div_final_pair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {mode : AcbBinMode} {ctx pool scr res x y prec : BitVec 64} {cap : Nat}
@@ -1322,63 +1300,53 @@ private theorem acb_div_final_pair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             (.ret (Arg.imm 1#64, ())))))) mI := by
   refine wp_call_spec hArbDiv ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scr + 280#64, cap - 280, st9, vnr, vden, _, hwf9, hcapSub, hposSub, hfitSub,
-    by framecalc using hIp, fun _ st10 vr1 mJ _ hwf10 hExt10 =>
+    fperm% hIp, fun _ st10 vr1 mJ _ hwf10 hExt10 =>
     ⟨fun h10 hvr1 hmJ => ?_, fun h0 hmJ => ?_⟩⟩
-  · subst h10; fbranch hbad _h; · exact absurd hbad (by decide)
+  · subst h10; fguard
     have hExt010 := PoolState.Extends.trans hExt09 hExt10
     have hJni := sep_mono (P' := ArbAt st10 (scr + 240#64) vni) (fun _ h => ArbAt.mono hExt10 h)
-      (by framecalc using hmJ : (ArbAt st9 (scr + 240#64) vni ⋆ _) mJ)
-    wp_unfold
+      (fperm% hmJ : (ArbAt st9 (scr + 240#64) vni ⋆ _) mJ)
+    fsteps_straight
     refine wp_call_spec hArbDiv ?_; dsimp only [vals, Arg.val]
     refine ⟨pool, scr + 280#64, cap - 280, st10, vni, vden, _, hwf10, hcapSub, hposSub, hfitSub,
-      by framecalc using hJni, fun _ st11 vr2 mK _ hwf11 hExt11 =>
+      fperm% hJni, fun _ st11 vr2 mK _ hwf11 hExt11 =>
       ⟨fun h11 hvr2 hmK => ?_, fun h0 hmK => ?_⟩⟩
-    · subst h11; fbranch hbad _h; · exact absurd hbad (by decide)
-      wp_unfold
+    · subst h11; fguard
+      fsteps_straight
       have hK1 := sep_mono (P' := ArbAt st11 res vr1) (fun _ h => ArbAt.mono hExt11 h)
-        (by framecalc using hmK : (ArbAt st10 res vr1 ⋆ _) mK)
+        (fperm% hmK : (ArbAt st10 res vr1 ⋆ _) mK)
       have hKrest := acbBinRest_mono (PoolState.Extends.trans hExt10 hExt11)
-        (by framecalc using hK1 : (AcbBinRest mode st9 x y vx vy ⋆ _) mK)
-      have hKresP := acbAt_pack (by framecalc using hKrest :
-        (ArbAt st11 res vr1 ⋆ ArbAt st11 (res + 40#64) vr2 ⋆ _) mK)
-      have s3 := arbAt_to_slot_sep (by framecalc using hKresP :
-        (ArbAt st11 (scr + 80#64) vden ⋆ _) mK)
-      have s6 := arbAt_to_slot_sep (by framecalc using s3 : (ArbAt st10 (scr + 200#64) vnr ⋆ _) mK)
-      have s7 := arbAt_to_slot_sep (by framecalc using s6 : (ArbAt st11 (scr + 240#64) vni ⋆ _) mK)
-      obtain ⟨hok1, hok2, hctx⟩ := acb_restore7_arb h280Le hcap (m := mK) (by framecalc using s7)
-      exact ⟨hok1, hok2, hQ st11 (vr1, vr2) _ hwf11 (PoolState.Extends.trans hExt010 hExt11)
-        (hMath vr1 vr2 hvr1 hvr2) (by dsimp only [AcbBinPost]; framecalc using hctx)⟩
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have hK1 := arbAt_to_slot_sep (by framecalc using hmK : (ArbAt st10 res vr1 ⋆ _) mK)
-        have hKrest := acbBinRest_mono (PoolState.Extends.trans hExt10 hExt11)
-          (by framecalc using hK1 : (AcbBinRest mode st9 x y vx vy ⋆ _) mK)
-        have hKresS := acbSlot_pack (by framecalc using hKrest :
-          (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) mK)
-        have s3 := arbAt_to_slot_sep (by framecalc using hKresS :
-          (ArbAt st11 (scr + 80#64) vden ⋆ _) mK)
-        have s6 := arbAt_to_slot_sep (by framecalc using s3 :
-          (ArbAt st10 (scr + 200#64) vnr ⋆ _) mK)
-        have s7 := arbAt_to_slot_sep (by framecalc using s6 :
-          (ArbAt st11 (scr + 240#64) vni ⋆ _) mK)
-        exact hJcf mK ⟨st11, hwf11, PoolState.Extends.trans hExt010 hExt11,
-          by unfold AcbBinFail; framecalc using s7⟩
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have hJrest := acbBinRest_mono hExt10 (by framecalc using hmJ :
-        (AcbBinRest mode st9 x y vx vy ⋆ _) mJ)
-      have hJresS := acbSlot_pack (by framecalc using hJrest :
-        (ArbSlot res ⋆ ArbSlot (res + 40#64) ⋆ _) mJ)
-      have s3 := arbAt_to_slot_sep (by framecalc using hJresS :
-        (ArbAt st10 (scr + 80#64) vden ⋆ _) mJ)
-      have s6 := arbAt_to_slot_sep (by framecalc using s3 :
-        (ArbAt st10 (scr + 200#64) vnr ⋆ _) mJ)
-      have s7 := arbAt_to_slot_sep (by framecalc using s6 :
-        (ArbAt st9 (scr + 240#64) vni ⋆ _) mJ)
-      exact hJcf mJ ⟨st10, hwf10, PoolState.Extends.trans hExt09 hExt10,
-        by unfold AcbBinFail; framecalc using s7⟩
-    · exact absurd rfl hbad
+        (fperm% hK1 : (AcbBinRest mode st9 x y vx vy ⋆ _) mK)
+      have hKresP := acbAt_pack (fperm% hKrest)
+      fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)), arbAt_to_slot_sep (p := (scr + 200#64)),
+        arbAt_to_slot_sep (p := (scr + 240#64))] at hKresP
+      have s7 := hKresP
+      obtain ⟨hok1, hok2, hctx⟩ := acb_restore7_arb h280Le hcap (m := mK) (fperm% s7)
+      refine wp_store2 hok1 hok2 ?_; fsteps_straight
+      exact hQ st11 (vr1, vr2) _ hwf11 (PoolState.Extends.trans hExt010 hExt11)
+        (hMath vr1 vr2 hvr1 hvr2) (by dsimp only [AcbBinPost]; fperm hctx)
+    · subst h0; fguard
+      fsteps_straight
+      have hK1 := arbAt_to_slot_sep (fperm% hmK : (ArbAt st10 res vr1 ⋆ _) mK)
+      have hKrest := acbBinRest_mono (PoolState.Extends.trans hExt10 hExt11)
+        (fperm% hK1 : (AcbBinRest mode st9 x y vx vy ⋆ _) mK)
+      have hKresS := acbSlot_pack (p := res) (fperm% hKrest)
+      fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)),
+        arbAt_to_slot_sep (p := (scr + 200#64)),
+        arbAt_to_slot_sep (p := (scr + 240#64))] at hKresS
+      have s7 := hKresS
+      exact hJcf mK ⟨st11, hwf11, PoolState.Extends.trans hExt010 hExt11,
+        by unfold AcbBinFail; fperm s7⟩
+  · subst h0; fguard
+    fsteps_straight
+    have hJrest := acbBinRest_mono hExt10 (fperm% hmJ :
+      (AcbBinRest mode st9 x y vx vy ⋆ _) mJ)
+    have hJresS := acbSlot_pack (p := res) (fperm% hJrest)
+    fsep_apply [arbAt_to_slot_sep (p := (scr + 80#64)), arbAt_to_slot_sep (p := (scr + 200#64)),
+      arbAt_to_slot_sep (p := (scr + 240#64))] at hJresS
+    have s7 := hJresS
+    exact hJcf mJ ⟨st10, hwf10, PoolState.Extends.trans hExt09 hExt10,
+      by unfold AcbBinFail; fperm s7⟩
 
 theorem acb_div_wp (Γ : Env)
     (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
@@ -1398,77 +1366,75 @@ theorem acb_div_wp (Γ : Env)
   dsimp only [Func.wp, acb_div, acb_div_body]
   refine wp_join0_same True ?_ ?_
   · intro _ _; dsimp only [Blocks.get_here]
-    have hf := acbBinPre_to_fail (by framecalc using hm : (AcbBinPre mode st res x y vx vy ⋆ _) m)
+    have hf := acbBinPre_to_fail (fperm% hm)
     unfold AcbBinFail at hf
     refine wp_call_spec hAcbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ AcbBinRest mode st x y vx vy ⋆ R, hwf,
-      by framecalc using hf, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold
+      fperm% hf, fun m1 hm1 => ?_⟩
+    fsteps_straight
     exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-      (fun _ _ _ _ _ => acbVal_contains_indet _) (by unfold AcbBinPost; framecalc using hm1)
+      (fun _ _ _ _ _ => acbVal_contains_indet _) (by unfold AcbBinPost; fperm hm1)
   intro Jind hJind
-  obtain ⟨Rx, hmx, _, _⟩ := acbBinPre_extract_x hwfM (by framecalc using hm :
+  obtain ⟨Rx, hmx, _, _⟩ := acbBinPre_extract_x hwfM (fperm% hm :
     (AcbBinPre mode st res x y vx vy ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vx, Rx st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmx, ?_⟩
-  dsimp only; fbranch _hx0 _hxNz; · wp_unfold; exact hJind trivial
-  obtain ⟨Ry, hmy, hRyMono, hRyPack⟩ := acbBinPre_extract_y hwfM (by framecalc using hm :
+  refine ⟨st, vx, Rx st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmx, ?_⟩
+  dsimp only; fbranch _hx0 _hxNz; · fsteps_straight; exact hJind trivial
+  obtain ⟨Ry, hmy, hRyMono, hRyPack⟩ := acbBinPre_extract_y hwfM (fperm% hm :
     (AcbBinPre mode st res x y vx vy ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmy, ?_⟩
-  dsimp only; fbranch _hy0 _hyNz; · wp_unfold; exact hJind trivial
-  wp_unfold
-  refine ⟨pool, acbCtxPtrs_load_pool (by framecalc using hm), ?_⟩
+  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmy, ?_⟩
+  dsimp only; fbranch _hy0 _hyNz; · fsteps_straight; exact hJind trivial
+  fsteps_straight; rw [wp_load]; dsimp only [Arg.val]
+  refine ⟨pool, acbCtxPtrs_load_pool (fperm% hm), ?_⟩
   refine wp_call_spec hAcbCz ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vy, cell64 ctx pool ⋆ cell64 (ctx + 8#64) scr ⋆
     cell64 (ctx + 16#64) (BitVec.ofNat 64 cap) ⋆ region scr cap ⋆ Ry st ⋆ R, hwf,
-    by unfold AcbCtxPtrs at hmy; framecalc using hmy, fun _ _ _ => ?_⟩
-  dsimp only; fbranch _hczNz _hczZ; · wp_unfold; exact hJind trivial
+    by unfold AcbCtxPtrs at hmy; fperm hmy, fun _ _ _ => ?_⟩
+  dsimp only; fbranch _hczNz _hczZ; · fsteps_straight; exact hJind trivial
   refine wp_call_spec hAcbReal ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmy, ?_⟩
+  refine ⟨st, vy, Ry st ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmy, ?_⟩
   dsimp only
   fbranch hrealNz _hrealZ
   · have hreal : vy.isReal = true := bool_true_of_ite64_ne_zero hrealNz
-    wp_unfold
-    refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-      acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+    refine wp_acb_ctx_loads (fperm% hm) ?_
     refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
     refine ⟨pool, scr, cap, BiPool.At pool st ⋆ AcbBinPre mode st res x y vx vy ⋆ R,
-      hcap, hpos, hfit, by unfold AcbCtxPtrs at hm; framecalc using hm, fun yr m1 hyr => ?_⟩
+      hcap, hpos, hfit, by unfold AcbCtxPtrs at hm; fperm hm, fun yr m1 hyr => ?_⟩
     dsimp only
     have hal : (((if BitVec.toNat (40 : BitVec 64) = 0 then 8 else BitVec.toNat (40 : BitVec 64)) +
         7) / 8) * 8 = 40 := by decide
     rw [hal] at hyr
     rcases hyr with ⟨rfl, hm1⟩ | ⟨hyrEq, hyrNz, h40Le, hm1⟩
     · fbranch _h hbad
-      · wp_unfold
-        have hf := acbBinPre_to_fail (by framecalc using hm1 : (AcbBinPre mode st res x y vx vy ⋆
+      · fsteps_straight
+        have hf := acbBinPre_to_fail (fperm% hm1 : (AcbBinPre mode st res x y vx vy ⋆
           _) m1)
         exact (hQ 0#64 st (.indet, .indet) m1 (Or.inl rfl) hwf (PoolState.Extends.refl st)).2 rfl
-          (by unfold AcbCtxPtrs; framecalc using hf)
+          (by unfold AcbCtxPtrs; fperm hf)
       · exact absurd rfl hbad
     · rcases hyrEq.symm with rfl
-      fbranch hbad _h; · exact absurd hbad hyrNz
+      fguard
       obtain ⟨hcapSub, hposSub, hfitSub⟩ := acbCtxPtrs_sub_bounds hcap hpos hfit h40Le
       have hm1s : (AcbCtxPtrs ctx pool st (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
           AcbBinPre mode st res x y vx vy ⋆ R) m1 := by
         have h1 := sep_mono (P' := ArbSlot scr) (fun _ h => region40_to_arbSlot h)
-          (by framecalc using hm1 : (region scr 40 ⋆ _) m1)
-        unfold AcbCtxPtrs; framecalc using h1
+          (fperm% hm1 : (region scr 40 ⋆ _) m1)
+        unfold AcbCtxPtrs; fperm h1
       obtain ⟨Ry1, hm1y, _, hRy1Pack⟩ := acbBinPre_extract_y hwfM
-        (by framecalc using hm1s : (AcbBinPre mode st res x y vx vy ⋆ _) m1)
-      have hm1yu := acbAt_unpack (by framecalc using hm1y : (AcbAt st y vy ⋆ _) m1)
+        (fperm% hm1s : (AcbBinPre mode st res x y vx vy ⋆ _) m1)
+      have hm1yu := acbAt_unpack (fperm% hm1y)
       refine wp_call_spec hArbSet ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, vy.1, _, hwf, by framecalc using hm1yu, fun m2 hm2 => ?_⟩
+      refine ⟨st, vy.1, _, hwf, fperm% hm1yu, fun m2 hm2 => ?_⟩
       dsimp only
       have hm2p : (AcbCtxPtrs ctx pool st (scr + 40#64) (cap - 40) ⋆ ArbAt st scr vy.1 ⋆
           AcbBinPre mode st res x y vx vy ⋆ R) m2 := by
-        have hyP := acbAt_pack (by framecalc using hm2 : (ArbAt st y vy.1 ⋆
+        have hyP := acbAt_pack (fperm% hm2 : (ArbAt st y vy.1 ⋆
           ArbAt st (y + 40#64) vy.2 ⋆ _) m2)
-        have hbp := hRy1Pack (m' := m2) (by framecalc using hyP)
-        framecalc using hbp
+        have hbp := hRy1Pack (m' := m2) (fperm% hyP)
+        fperm hbp
       obtain ⟨hwfD, Extra, hm2d, hExMono, hExPost, hExFail⟩ := acbBinPre_for_div_real hwfM
-        (by framecalc using hm2p : (AcbBinPre mode st res x y vx vy ⋆ _) m2)
+        (fperm% hm2p : (AcbBinPre mode st res x y vx vy ⋆ _) m2)
       let dmode : AcbUnMode := divDMode mode
       have hwfD2 : dmode.wf (res + 40#64) (x + 40#64) := by
         cases mode <;> dsimp only [dmode, divDMode, AcbUnMode.wf] <;>
@@ -1483,76 +1449,74 @@ theorem acb_div_wp (Γ : Env)
           (ok = 0#64 →
             (AcbCtxPtrs ctx pool stF (scr + 40#64) (cap - 40) ⋆ ArbSlot scr ⋆
               AcbBinFail mode stF res x y vx vy ⋆ R) mF))
-      · rintro ⟨stF, vr, hok, hwfF, hExtF, h1F, h0F⟩; wp_unfold
+      · rintro ⟨stF, vr, hok, hwfF, hExtF, h1F, h0F⟩; fsteps_straight
         rcases hok with rfl | rfl
         · have hm0 := h0F rfl
           obtain ⟨hok1, hok2, hctx⟩ :=
-            acb_restore1_arb h40Le hcap (m := mF) (by framecalc using hm0)
-          exact ⟨hok1, hok2, (hQ 0#64 stF vr _ (Or.inl rfl) hwfF hExtF).2 rfl
-            (by framecalc using hctx)⟩
+            acb_restore1_arb h40Le hcap (m := mF) (fperm% hm0)
+          refine wp_store2 hok1 hok2 ?_; fsteps_straight
+          exact (hQ 0#64 stF vr _ (Or.inl rfl) hwfF hExtF).2 rfl
+            (fperm% hctx)
         · obtain ⟨hvr, hmOk⟩ := h1F rfl
           obtain ⟨hok1, hok2, hctx⟩ :=
-            acb_restore1_arb h40Le hcap (m := mF) (by framecalc using hmOk)
-          exact ⟨hok1, hok2, (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExtF).1 rfl hvr
-            (by framecalc using hctx)⟩
+            acb_restore1_arb h40Le hcap (m := mF) (fperm% hmOk)
+          refine wp_store2 hok1 hok2 ?_; fsteps_straight
+          exact (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExtF).1 rfl hvr
+            (fperm% hctx)
       · have hm2u := acb_div_dmode_unpack (dmode := dmode)
-          (by framecalc using hm2d : (AcbUnPre dmode st res x vx ⋆ _) m2)
+          (fperm% hm2d : (AcbUnPre dmode st res x vx ⋆ _) m2)
         refine wp_call_arbDiv_unMode (dmode := dmode) (vx := vx.1) (vy := vy.1)
           hArbDiv hwf hcapSub hposSub hfitSub hwfD
-          (by framecalc using hm2u) fun _ st1 vr1 m3 _ hwf1 hExt1 =>
+          (by fperm hm2u) fun _ st1 vr1 m3 _ hwf1 hExt1 =>
           ⟨fun h1 hvr1 hm3 => ?_, fun h0 hm3 => ?_⟩
-        · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
-          have hm3e := hExMono hExt1 (by framecalc using hm3 : (Extra st ⋆ _) m3)
+        · subst h1; fguard
+          have hm3e := hExMono hExt1 (fperm% hm3 : (Extra st ⋆ _) m3)
           have hm3p := acb_div_dmode_step (dmode := dmode) hExt1 (m := m3)
-            (by framecalc using hm3e)
-          wp_unfold
+            (fperm% hm3e)
+          fsteps_straight
           refine wp_call_arbDiv_unMode (dmode := dmode) (vx := vx.2) (vy := vy.1)
             hArbDiv hwf1 hcapSub hposSub hfitSub hwfD2
-            (by framecalc using hm3p) fun _ st2 vr2 m4 _ hwf2 hExt2 =>
+            (by fperm hm3p) fun _ st2 vr2 m4 _ hwf2 hExt2 =>
             ⟨fun h2 hvr2 hm4 => ?_, fun h0 hm4 => ?_⟩
-          · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
-            wp_unfold
+          · subst h2; fguard
+            fsteps_straight
             have hExt02 := PoolState.Extends.trans hExt1 hExt2
-            have hm4e := hExMono hExt2 (by framecalc using hm4 : (Extra st1 ⋆ _) m4)
-            have hm4s := arbAt_to_slot_sep (by framecalc using hm4e : (ArbAt st2 scr vy.1 ⋆ _) m4)
+            have hm4e := hExMono hExt2 (fperm% hm4 : (Extra st1 ⋆ _) m4)
+            have hm4s := arbAt_to_slot_sep (fperm% hm4e : (ArbAt st2 scr vy.1 ⋆ _) m4)
             have hm4u := acb_div_dmode_post (dmode := dmode) hExt2 (m := m4)
-              (by framecalc using hm4s)
-            have hm4b := hExPost (m1 := m4) (by framecalc using hm4u)
+              (fperm% hm4s)
+            have hm4b := hExPost (m1 := m4) (fperm% hm4u)
             refine hJ 1#64 m4 ⟨st2, (vr1, vr2), Or.inr rfl, hwf2, hExt02,
-              fun _ => ⟨fun u v hu hv hvne => ?_, by framecalc using hm4b⟩,
+              fun _ => ⟨fun u v hu hv hvne => ?_, fperm% hm4b⟩,
               fun h => absurd h (by decide)⟩
             have hv2 : v.2 = 0 := acbVal_im_eq_zero_of_isReal hreal hv
             have hv1ne : v.1 ≠ 0 := fun h0 => hvne (Prod.ext h0 hv2)
             rw [show v = (v.1, 0) from Prod.ext rfl hv2, cComplexDiv_real_eq hv1ne]
             exact ⟨hvr1 u.1 v.1 hu.1 hv.1 hv1ne, hvr2 u.2 v.1 hu.2 hv.1 hv1ne⟩
-          · subst h0; fbranch _h hbad
-            · wp_unfold
-              have hExt02 := PoolState.Extends.trans hExt1 hExt2
-              have hm4e := hExMono hExt2 (by framecalc using hm4 : (Extra st1 ⋆ _) m4)
-              have hm4s := arbAt_to_slot_sep (by framecalc using hm4e : (ArbAt st2 scr vy.1 ⋆ _) m4)
-              have hm4u := acb_div_dmode_fail2 (dmode := dmode) hExt2 (m := m4)
-                (by framecalc using hm4s)
-              have hm4f := hExFail (m1 := m4) (by framecalc using hm4u)
-              exact hJ 0#64 m4 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2, hExt02,
-                fun h => absurd h (by decide), fun _ => by framecalc using hm4f⟩
-            · exact absurd rfl hbad
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have hm3e := hExMono hExt1 (by framecalc using hm3 : (Extra st ⋆ _) m3)
-            have hm3s := arbAt_to_slot_sep (by framecalc using hm3e : (ArbAt st1 scr vy.1 ⋆ _) m3)
-            have hm3u := acb_div_dmode_fail1 (dmode := dmode) hExt1 (m := m3)
-              (by framecalc using hm3s)
-            have hm3f := hExFail (m1 := m3) (by framecalc using hm3u)
-            exact hJ 0#64 m3 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
-              fun h => absurd h (by decide), fun _ => by framecalc using hm3f⟩
-          · exact absurd rfl hbad
+          · subst h0; fguard
+            fsteps_straight
+            have hExt02 := PoolState.Extends.trans hExt1 hExt2
+            have hm4e := hExMono hExt2 (fperm% hm4 : (Extra st1 ⋆ _) m4)
+            have hm4s := arbAt_to_slot_sep (fperm% hm4e : (ArbAt st2 scr vy.1 ⋆ _) m4)
+            have hm4u := acb_div_dmode_fail2 (dmode := dmode) hExt2 (m := m4)
+              (fperm% hm4s)
+            have hm4f := hExFail (m1 := m4) (fperm% hm4u)
+            exact hJ 0#64 m4 ⟨st2, (.indet, .indet), Or.inl rfl, hwf2, hExt02,
+              fun h => absurd h (by decide), fun _ => fperm% hm4f⟩
+        · subst h0; fguard
+          fsteps_straight
+          have hm3e := hExMono hExt1 (fperm% hm3 : (Extra st ⋆ _) m3)
+          have hm3s := arbAt_to_slot_sep (fperm% hm3e : (ArbAt st1 scr vy.1 ⋆ _) m3)
+          have hm3u := acb_div_dmode_fail1 (dmode := dmode) hExt1 (m := m3)
+            (fperm% hm3s)
+          have hm3f := hExFail (m1 := m3) (fperm% hm3u)
+          exact hJ 0#64 m3 ⟨st1, (.indet, .indet), Or.inl rfl, hwf1, hExt1,
+            fun h => absurd h (by decide), fun _ => fperm% hm3f⟩
   -- General path: allocate 7 `arb_t`s (`c2, d2, den, t1, t2, nr, ni`)
-  wp_unfold
-  refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-    acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+  refine wp_acb_ctx_loads (fperm% hm) ?_
   have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := pool) (s0 := scr) (c0 := cap)
     (R := BiPool.At pool st ⋆ (AcbBinPre mode st res x y vx vy ⋆ R))
-    (by unfold AcbCtxPtrs at hm; framecalc using hm)
+    (by unfold AcbCtxPtrs at hm; fperm hm)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht0 fun c2 ok1 m1 h1T h1F ht1 => ?_
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
@@ -1568,146 +1532,146 @@ theorem acb_div_wp (Γ : Env)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 40) (by decide) (by decide) (by decide)
     ht6 fun ni ok7 m7 h7T h7F ht7 => ?_
   refine wp_join0_same (ok7 = false) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; wp_unfold
+  · intro _ _; dsimp only [Blocks.get_here]
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap ht7
-    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m7) (by framecalc using hmF)
-    have hf := acbBinPre_to_fail (by framecalc using hctx :
+    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m7) (fperm% hmF)
+    have hf := acbBinPre_to_fail (fperm% hctx :
       (AcbBinPre mode st res x y vx vy ⋆ _)
         (storeMem (storeMem m7 i64 (ctx + 8#64) scr) i64 (ctx + 16#64) (BitVec.ofNat 64 cap)))
-    exact ⟨hok1, hok2, (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hf)⟩
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hf)
   intro Jaf hJaf
   fbranch h1z h1nz
-  · wp_unfold; exact hJaf (by
+  · fsteps_straight; exact hJaf (by
       cases ok7; rfl
       exact absurd h1z (h1T (h2T (h3T (h4T (h5T (h6T (h7T rfl).1).1).1).1).1).1).2.2)
   fbranch h2z h2nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok7; rfl; exact absurd h2z (h2T (h3T (h4T (h5T (h6T (h7T rfl).1).1).1).1).1).2.2)
   fbranch h3z h3nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok7; rfl; exact absurd h3z (h3T (h4T (h5T (h6T (h7T rfl).1).1).1).1).2.2)
   fbranch h4z h4nz
-  · wp_unfold; exact hJaf
+  · fsteps_straight; exact hJaf
       (by cases ok7; rfl; exact absurd h4z (h4T (h5T (h6T (h7T rfl).1).1).1).2.2)
   fbranch h5z h5nz
-  · wp_unfold; exact hJaf (by cases ok7; rfl; exact absurd h5z (h5T (h6T (h7T rfl).1).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok7; rfl; exact absurd h5z (h5T (h6T (h7T rfl).1).1).2.2)
   fbranch h6z h6nz
-  · wp_unfold; exact hJaf (by cases ok7; rfl; exact absurd h6z (h6T (h7T rfl).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok7; rfl; exact absurd h6z (h6T (h7T rfl).1).2.2)
   fbranch h7z h7nz
-  · wp_unfold; exact hJaf (by cases ok7; rfl; exact absurd h7z (h7T rfl).2.2)
+  · fsteps_straight; exact hJaf (by cases ok7; rfl; exact absurd h7z (h7T rfl).2.2)
   obtain ⟨h280Le, h1eq, rfl, rfl, rfl, rfl, rfl, rfl, hm7c⟩ :=
     acb_alloc7_arb_carve h1T h1F h2T h2F h3T h3F h4T h4F h5T h5F h6T h6F h7T h7F
       h1nz h2nz h3nz h4nz h5nz h6nz h7nz ht7
   rcases h1eq.symm with rfl
   obtain ⟨hcapSub, hposSub, hfitSub⟩ := acbCtxPtrs_sub_bounds hcap hpos hfit h280Le
-  wp_unfold
+  fsteps_straight
   refine wp_join0 (fun mF => ∃ stF : PoolState, stF.Wf ∧ st.Extends stF ∧
       (AcbCtxPtrs ctx pool stF (scr + 280#64) (cap - 280) ⋆
         ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbSlot (scr + 80#64) ⋆ ArbSlot (scr + 120#64) ⋆
         ArbSlot (scr + 160#64) ⋆ ArbSlot (scr + 200#64) ⋆ ArbSlot (scr + 240#64) ⋆
         AcbBinFail mode stF res x y vx vy ⋆ R) mF) ?_ ?_
-  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]; wp_unfold
-    obtain ⟨hok1, hok2, hctx⟩ := acb_restore7_arb h280Le hcap (m := mF) (by framecalc using hmF)
-    exact ⟨hok1, hok2, (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
-      (by framecalc using hctx)⟩
+  · intro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]
+    obtain ⟨hok1, hok2, hctx⟩ := acb_restore7_arb h280Le hcap (m := mF) (fperm% hmF)
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExtF).2 rfl
+      (fperm% hctx)
   intro Jcf hJcf
   obtain ⟨Ry2, hm7y, hRy2Mono, hRy2Pack⟩ := acbBinPre_extract_y hwfM
-    (by framecalc using hm7c : (AcbBinPre mode st res x y vx vy ⋆ _) m7)
-  have hm7yu := acbAt_unpack (by framecalc using hm7y : (AcbAt st y vy ⋆ _) m7)
+    (fperm% hm7c : (AcbBinPre mode st res x y vx vy ⋆ _) m7)
+  have hm7yu := acbAt_unpack (fperm% hm7y)
   refine wp_call_spec hArbSqr ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, scr + 280#64, cap - 280, st, vy.1, _, hwf, hcapSub, hposSub, hfitSub,
-    by framecalc using hm7yu, fun _ st1 vc2 mA _ hwf1 hExt1 => ⟨fun h1 hc2 hmA => ?_, fun h0 hmA =>
+    fperm% hm7yu, fun _ st1 vc2 mA _ hwf1 hExt1 => ⟨fun h1 hc2 hmA => ?_, fun h0 hmA =>
       ?_⟩⟩
-  · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
+  · subst h1; fguard
     have hAy2 := sep_mono (P' := ArbAt st1 (y + 40#64) vy.2) (fun _ h => ArbAt.mono hExt1 h)
-      (by framecalc using hmA : (ArbAt st (y + 40#64) vy.2 ⋆ _) mA)
-    wp_unfold
+      (fperm% hmA : (ArbAt st (y + 40#64) vy.2 ⋆ _) mA)
+    fsteps_straight
     refine wp_call_spec hArbSqr ?_; dsimp only [vals, Arg.val]
     refine ⟨pool, scr + 280#64, cap - 280, st1, vy.2, _, hwf1, hcapSub, hposSub, hfitSub,
-      by framecalc using hAy2, fun _ st2 vd2 mB _ hwf2 hExt2 => ⟨fun h2 hd2 hmB => ?_, fun h0 hmB =>
+      fperm% hAy2, fun _ st2 vd2 mB _ hwf2 hExt2 => ⟨fun h2 hd2 hmB => ?_, fun h0 hmB =>
         ?_⟩⟩
-    · subst h2; fbranch hbad _h; · exact absurd hbad (by decide)
+    · subst h2; fguard
       have hExt02 := PoolState.Extends.trans hExt1 hExt2
       have hBc2 := sep_mono (P' := ArbAt st2 scr vc2) (fun _ h => ArbAt.mono hExt2 h)
-        (by framecalc using hmB : (ArbAt st1 scr vc2 ⋆ _) mB)
+        (fperm% hmB : (ArbAt st1 scr vc2 ⋆ _) mB)
       refine wp_call_spec hArbAdd ?_; dsimp only [vals, Arg.val]
       refine ⟨pool, scr + 280#64, cap - 280, st2, vc2, vd2, _, hwf2, hcapSub, hposSub, hfitSub,
-        by framecalc using hBc2, fun _ st3 vden mC _ hwf3 hExt3 => ⟨fun h3 hden hmC => ?_,
+        fperm% hBc2, fun _ st3 vden mC _ hwf3 hExt3 => ⟨fun h3 hden hmC => ?_,
           fun h0 hmC => ?_⟩⟩
-      · subst h3; fbranch hbad _h; · exact absurd hbad (by decide)
+      · subst h3; fguard
         have hExt03 := PoolState.Extends.trans hExt02 hExt3
         have hCp : (AcbCtxPtrs ctx pool st3 (scr + 280#64) (cap - 280) ⋆
             ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆ ArbAt st3 (scr + 80#64) vden ⋆
             ArbSlot (scr + 120#64) ⋆ ArbSlot (scr + 160#64) ⋆ ArbSlot (scr + 200#64) ⋆
             ArbSlot (scr + 240#64) ⋆ AcbBinPre mode st3 res x y vx vy ⋆ R) mC := by
-          have c1 := arbAt_to_slot_sep (by framecalc using hmC : (ArbAt st3 scr vc2 ⋆ _) mC)
-          have c2 := arbAt_to_slot_sep (by framecalc using c1 : (ArbAt st3 (scr + 40#64) vd2 ⋆
-            _) mC)
+          fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64))] at hmC
+          have c2 := hmC
           have cy1 := sep_mono (P' := ArbAt st3 y vy.1)
             (fun _ h => ArbAt.mono (PoolState.Extends.trans hExt2 hExt3) h)
-            (by framecalc using c2 : (ArbAt st1 y vy.1 ⋆ _) mC)
+            (fperm% c2 : (ArbAt st1 y vy.1 ⋆ _) mC)
           have cy2 := sep_mono (P' := ArbAt st3 (y + 40#64) vy.2) (fun _ h => ArbAt.mono hExt3 h)
-            (by framecalc using cy1 : (ArbAt st2 (y + 40#64) vy.2 ⋆ _) mC)
-          have cRy := hRy2Mono hExt03 (by framecalc using cy2 : (Ry2 st ⋆ _) mC)
-          have cyP := acbAt_pack (by framecalc using cRy : (ArbAt st3 y vy.1 ⋆
+            (fperm% cy1 : (ArbAt st2 (y + 40#64) vy.2 ⋆ _) mC)
+          have cRy := hRy2Mono hExt03 (fperm% cy2 : (Ry2 st ⋆ _) mC)
+          have cyP := acbAt_pack (fperm% cRy : (ArbAt st3 y vy.1 ⋆
             ArbAt st3 (y + 40#64) vy.2 ⋆ _) mC)
-          have cbp := hRy2Pack (m' := mC) (by framecalc using cyP)
-          framecalc using cbp
+          have cbp := hRy2Pack (m' := mC) (fperm% cyP)
+          fperm cbp
         refine wp_call_arbMul_from_acbBin false false hArbMul hwf3 hcapSub hposSub hfitSub hwfM
-          (by framecalc using hCp) fun _ st4 vt1 mD _ hwf4 hExt4 => ⟨fun h4 ht1 hmD => ?_,
+          (by fperm hCp) fun _ st4 vt1 mD _ hwf4 hExt4 => ⟨fun h4 ht1 hmD => ?_,
             fun h0 hmD => ?_⟩
-        · subst h4; fbranch hbad _h; · exact absurd hbad (by decide)
+        · subst h4; fguard
           have hExt04 := PoolState.Extends.trans hExt03 hExt4
-          wp_unfold
+          fsteps_straight
           refine wp_call_arbMul_from_acbBin true true hArbMul hwf4 hcapSub hposSub hfitSub hwfM
-            (by framecalc using hmD) fun _ st5 vt2 mE _ hwf5 hExt5 => ⟨fun h5 ht2 hmE => ?_,
+            (by fperm hmD) fun _ st5 vt2 mE _ hwf5 hExt5 => ⟨fun h5 ht2 hmE => ?_,
               fun h0 hmE => ?_⟩
-          · subst h5; fbranch hbad _h; · exact absurd hbad (by decide)
+          · subst h5; fguard
             have hExt05 := PoolState.Extends.trans hExt04 hExt5
             have hEt1 := sep_mono (P' := ArbAt st5 (scr + 120#64) vt1) (fun _ h =>
               ArbAt.mono hExt5 h)
-              (by framecalc using hmE : (ArbAt st4 (scr + 120#64) vt1 ⋆ _) mE)
+              (fperm% hmE : (ArbAt st4 (scr + 120#64) vt1 ⋆ _) mE)
             refine wp_call_spec hArbAdd ?_; dsimp only [vals, Arg.val]
             refine ⟨pool, scr + 280#64, cap - 280, st5, vt1, vt2, _, hwf5, hcapSub, hposSub,
               hfitSub,
-              by framecalc using hEt1, fun _ st6 vnr mF _ hwf6 hExt6 => ⟨fun h6 hnr hmF => ?_,
+              fperm% hEt1, fun _ st6 vnr mF _ hwf6 hExt6 => ⟨fun h6 hnr hmF => ?_,
                 fun h0 hmF => ?_⟩⟩
-            · subst h6; fbranch hbad _h; · exact absurd hbad (by decide)
+            · subst h6; fguard
               have hExt06 := PoolState.Extends.trans hExt05 hExt6
               have hFp : (AcbCtxPtrs ctx pool st6 (scr + 280#64) (cap - 280) ⋆
                   ArbSlot (scr + 120#64) ⋆ ArbSlot (scr + 160#64) ⋆ ArbAt st6 (scr + 200#64) vnr ⋆
                   ArbAt st3 (scr + 80#64) vden ⋆ ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆
                   ArbSlot (scr + 240#64) ⋆ AcbBinPre mode st6 res x y vx vy ⋆ R) mF := by
-                have f1 := arbAt_to_slot_sep (by framecalc using hmF :
-                  (ArbAt st6 (scr + 120#64) vt1 ⋆ _) mF)
-                have f2 := arbAt_to_slot_sep (by framecalc using f1 :
-                  (ArbAt st6 (scr + 160#64) vt2 ⋆ _) mF)
-                have f3 := acbBinPre_mono hExt6 (by framecalc using f2 :
+                fsep_apply [arbAt_to_slot_sep (p := (scr + 120#64)),
+                  arbAt_to_slot_sep (p := (scr + 160#64))] at hmF
+                have f2 := hmF
+                have f3 := acbBinPre_mono hExt6 (fperm% f2 :
                   (AcbBinPre mode st5 res x y vx vy ⋆ _) mF)
-                framecalc using f3
-              wp_unfold
+                fperm f3
+              fsteps_straight
               refine wp_call_arbMul_from_acbBin true false hArbMul hwf6 hcapSub hposSub hfitSub hwfM
-                (by framecalc using hFp) fun _ st7 vt3 mG _ hwf7 hExt7 => ⟨fun h7 ht3 hmG => ?_,
+                (by fperm hFp) fun _ st7 vt3 mG _ hwf7 hExt7 => ⟨fun h7 ht3 hmG => ?_,
                   fun h0 hmG => ?_⟩
-              · subst h7; fbranch hbad _h; · exact absurd hbad (by decide)
+              · subst h7; fguard
                 have hExt07 := PoolState.Extends.trans hExt06 hExt7
-                wp_unfold
+                fsteps_straight
                 refine wp_call_arbMul_from_acbBin false true hArbMul hwf7 hcapSub hposSub hfitSub
                   hwfM
-                  (by framecalc using hmG) fun _ st8 vt4 mH _ hwf8 hExt8 => ⟨fun h8 ht4 hmH => ?_,
+                  (by fperm hmG) fun _ st8 vt4 mH _ hwf8 hExt8 => ⟨fun h8 ht4 hmH => ?_,
                     fun h0 hmH => ?_⟩
-                · subst h8; fbranch hbad _h; · exact absurd hbad (by decide)
+                · subst h8; fguard
                   have hExt08 := PoolState.Extends.trans hExt07 hExt8
                   have hHt3 := sep_mono (P' := ArbAt st8 (scr + 120#64) vt3) (fun _ h =>
                     ArbAt.mono hExt8 h)
-                    (by framecalc using hmH : (ArbAt st7 (scr + 120#64) vt3 ⋆ _) mH)
+                    (fperm% hmH : (ArbAt st7 (scr + 120#64) vt3 ⋆ _) mH)
                   refine wp_call_spec hArbSub ?_; dsimp only [vals, Arg.val]
                   refine ⟨pool, scr + 280#64, cap - 280, st8, vt3, vt4, _, hwf8, hcapSub, hposSub,
                     hfitSub,
-                    by framecalc using hHt3, fun _ st9 vni mI _ hwf9 hExt9 => ⟨fun h9 hni hmI => ?_,
+                    fperm% hHt3, fun _ st9 vni mI _ hwf9 hExt9 => ⟨fun h9 hni hmI => ?_,
                       fun h0 hmI => ?_⟩⟩
-                  · subst h9; fbranch hbad _h; · exact absurd hbad (by decide)
+                  · subst h9; fguard
                     have hExt09 := PoolState.Extends.trans hExt08 hExt9
                     have hExt39 := PoolState.Extends.trans hExt4 (PoolState.Extends.trans hExt5
                       (PoolState.Extends.trans hExt6 (PoolState.Extends.trans hExt7
@@ -1720,21 +1684,20 @@ theorem acb_div_wp (Γ : Env)
                         ArbAt st9 (scr + 80#64) vden ⋆ ArbSlot scr ⋆ ArbSlot (scr + 40#64) ⋆
                         ArbSlot (scr + 120#64) ⋆ ArbSlot (scr + 160#64) ⋆
                         AcbBinRest mode st9 x y vx vy ⋆ R) mI := by
-                      have i1 := arbAt_to_slot_sep (by framecalc using hmI :
-                        (ArbAt st9 (scr + 120#64) vt3 ⋆ _) mI)
-                      have i2 := arbAt_to_slot_sep (by framecalc using i1 :
-                        (ArbAt st9 (scr + 160#64) vt4 ⋆ _) mI)
+                      fsep_apply [arbAt_to_slot_sep (p := (scr + 120#64)),
+                        arbAt_to_slot_sep (p := (scr + 160#64))] at hmI
+                      have i2 := hmI
                       have i3 := sep_mono (P' := ArbAt st9 (scr + 80#64) vden) (fun _ h =>
                         ArbAt.mono hExt39 h)
-                        (by framecalc using i2 : (ArbAt st3 (scr + 80#64) vden ⋆ _) mI)
+                        (fperm% i2 : (ArbAt st3 (scr + 80#64) vden ⋆ _) mI)
                       have i4 := sep_mono (P' := ArbAt st9 (scr + 200#64) vnr) (fun _ h =>
                         ArbAt.mono hExt69 h)
-                        (by framecalc using i3 : (ArbAt st6 (scr + 200#64) vnr ⋆ _) mI)
-                      have i5 := acbBinPre_to_fail (acbBinPre_mono hExt9 (by framecalc using i4 :
+                        (fperm% i3 : (ArbAt st6 (scr + 200#64) vnr ⋆ _) mI)
+                      have i5 := acbBinPre_to_fail (acbBinPre_mono hExt9 (fperm% i4 :
                         (AcbBinPre mode st8 res x y vx vy ⋆ _) mI))
                       unfold AcbBinFail at i5
-                      have i6 := acbSlot_unpack (by framecalc using i5 : (AcbSlot res ⋆ _) mI)
-                      framecalc using i6
+                      have i6 := acbSlot_unpack (fperm% i5)
+                      fperm i6
                     exact acb_div_final_pair_wp (hArbDiv.of_le Spec.le_or_left) h280Le hcap hcapSub
                       hposSub hfitSub hwf9 hExt09
                       (fun vr1 vr2 hvr1 hvr2 => acb_div_general_math
@@ -1744,76 +1707,65 @@ theorem acb_div_wp (Γ : Env)
                         (fun a b ha hb => hni a b ha hb trivial) hvr1 hvr2)
                       hIp hJcf (fun st' vr' m' hwf' hExt' hc hm' =>
                         (hQ 1#64 st' vr' m' (Or.inr rfl) hwf' hExt').1 rfl hc hm')
-                  · subst h0; fbranch _h hbad
-                    · wp_unfold
-                      have hpre := acbBinPre_mono hExt9 (by framecalc using hmI :
-                        (AcbBinPre mode st8 res x y vx vy ⋆ _) mI)
-                      have hf := acb_div_fail_pack4 (m := mI) (p1 := scr + 80#64)
-                        (p2 := scr + 120#64) (p3 := scr + 160#64) (p4 := scr + 200#64)
-                        (by framecalc using hpre)
-                      exact hJcf mI ⟨st9, hwf9, PoolState.Extends.trans hExt08 hExt9,
-                        by framecalc using hf⟩
-                    · exact absurd rfl hbad
-                · subst h0; fbranch _h hbad
-                  · wp_unfold
-                    have hf := acb_div_fail_pack3 (m := mH) (p1 := scr + 80#64)
-                      (p2 := scr + 120#64) (p3 := scr + 200#64) (by framecalc using hmH)
-                    exact hJcf mH ⟨st8, hwf8, PoolState.Extends.trans hExt07 hExt8,
-                      by framecalc using hf⟩
-                  · exact absurd rfl hbad
-              · subst h0; fbranch _h hbad
-                · wp_unfold
-                  have hf := acb_div_fail_pack2 (m := mG) (p1 := scr + 80#64)
-                    (p2 := scr + 200#64) (by framecalc using hmG)
-                  exact hJcf mG ⟨st7, hwf7, PoolState.Extends.trans hExt06 hExt7,
-                    by framecalc using hf⟩
-                · exact absurd rfl hbad
-            · subst h0; fbranch _h hbad
-              · wp_unfold
-                have hpre := acbBinPre_mono hExt6 (by framecalc using hmF :
-                  (AcbBinPre mode st5 res x y vx vy ⋆ _) mF)
-                have hf := acb_div_fail_pack3 (m := mF) (p1 := scr + 80#64)
-                  (p2 := scr + 120#64) (p3 := scr + 160#64) (by framecalc using hpre)
-                exact hJcf mF ⟨st6, hwf6, PoolState.Extends.trans hExt05 hExt6,
-                  by framecalc using hf⟩
-              · exact absurd rfl hbad
-          · subst h0; fbranch _h hbad
-            · wp_unfold
-              have hf := acb_div_fail_pack2 (m := mE) (p1 := scr + 80#64)
-                (p2 := scr + 120#64) (by framecalc using hmE)
-              exact hJcf mE ⟨st5, hwf5, PoolState.Extends.trans hExt04 hExt5,
-                by framecalc using hf⟩
-            · exact absurd rfl hbad
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have d1 := arbAt_to_slot_sep (by framecalc using hmD : (ArbAt st3 (scr + 80#64) vden ⋆
-              _) mD)
-            have d2 := acbBinPre_to_fail (by framecalc using d1 :
-              (AcbBinPre mode st4 res x y vx vy ⋆ _) mD)
-            exact hJcf mD ⟨st4, hwf4, PoolState.Extends.trans hExt03 hExt4, by framecalc using d2⟩
-          · exact absurd rfl hbad
-      · subst h0; fbranch _h hbad
-        · wp_unfold
-          have c1 := arbAt_to_slot_sep (by framecalc using hmC : (ArbAt st3 scr vc2 ⋆ _) mC)
-          have c2 := arbAt_to_slot_sep (by framecalc using c1 : (ArbAt st3 (scr + 40#64) vd2 ⋆
-            _) mC)
-          have cbp := acb_div_repack_y_fail (m := mC) (PoolState.Extends.trans hExt2 hExt3) hExt3
-            (PoolState.Extends.trans hExt02 hExt3) hRy2Mono hRy2Pack (by framecalc using c2)
-          exact hJcf mC ⟨st3, hwf3, PoolState.Extends.trans hExt02 hExt3, by framecalc using cbp⟩
-        · exact absurd rfl hbad
-    · subst h0; fbranch _h hbad
-      · wp_unfold
-        have b1 := arbAt_to_slot_sep (by framecalc using hmB : (ArbAt st1 scr vc2 ⋆ _) mB)
-        have bbp := acb_div_repack_y_fail (m := mB) hExt2 (PoolState.Extends.refl st2)
-          (PoolState.Extends.trans hExt1 hExt2) hRy2Mono hRy2Pack (by framecalc using b1)
-        exact hJcf mB ⟨st2, hwf2, PoolState.Extends.trans hExt1 hExt2, by framecalc using bbp⟩
-      · exact absurd rfl hbad
-  · subst h0; fbranch _h hbad
-    · wp_unfold
-      have abp := acb_div_repack_y_fail (m := mA) (PoolState.Extends.refl st1) hExt1 hExt1
-        hRy2Mono hRy2Pack (by framecalc using hmA)
-      exact hJcf mA ⟨st1, hwf1, hExt1, by framecalc using abp⟩
-    · exact absurd rfl hbad
+                  · subst h0; fguard
+                    fsteps_straight
+                    have hpre := acbBinPre_mono hExt9 (fperm% hmI :
+                      (AcbBinPre mode st8 res x y vx vy ⋆ _) mI)
+                    have hf := acb_div_fail_pack4 (m := mI) (p1 := scr + 80#64)
+                      (p2 := scr + 120#64) (p3 := scr + 160#64) (p4 := scr + 200#64)
+                      (fperm% hpre)
+                    exact hJcf mI ⟨st9, hwf9, PoolState.Extends.trans hExt08 hExt9,
+                      fperm% hf⟩
+                · subst h0; fguard
+                  fsteps_straight
+                  have hf := acb_div_fail_pack3 (m := mH) (p1 := scr + 80#64)
+                    (p2 := scr + 120#64) (p3 := scr + 200#64) (fperm% hmH)
+                  exact hJcf mH ⟨st8, hwf8, PoolState.Extends.trans hExt07 hExt8,
+                    fperm% hf⟩
+              · subst h0; fguard
+                fsteps_straight
+                have hf := acb_div_fail_pack2 (m := mG) (p1 := scr + 80#64)
+                  (p2 := scr + 200#64) (fperm% hmG)
+                exact hJcf mG ⟨st7, hwf7, PoolState.Extends.trans hExt06 hExt7,
+                  fperm% hf⟩
+            · subst h0; fguard
+              fsteps_straight
+              have hpre := acbBinPre_mono hExt6 (fperm% hmF :
+                (AcbBinPre mode st5 res x y vx vy ⋆ _) mF)
+              have hf := acb_div_fail_pack3 (m := mF) (p1 := scr + 80#64)
+                (p2 := scr + 120#64) (p3 := scr + 160#64) (fperm% hpre)
+              exact hJcf mF ⟨st6, hwf6, PoolState.Extends.trans hExt05 hExt6,
+                fperm% hf⟩
+          · subst h0; fguard
+            fsteps_straight
+            have hf := acb_div_fail_pack2 (m := mE) (p1 := scr + 80#64)
+              (p2 := scr + 120#64) (fperm% hmE)
+            exact hJcf mE ⟨st5, hwf5, PoolState.Extends.trans hExt04 hExt5,
+              fperm% hf⟩
+        · subst h0; fguard
+          fsteps_straight
+          have d1 := arbAt_to_slot_sep (fperm% hmD : (ArbAt st3 (scr + 80#64) vden ⋆
+            _) mD)
+          have d2 := acbBinPre_to_fail (fperm% d1)
+          exact hJcf mD ⟨st4, hwf4, PoolState.Extends.trans hExt03 hExt4, fperm% d2⟩
+      · subst h0; fguard
+        fsteps_straight
+        fsep_apply [arbAt_to_slot_sep (p := scr), arbAt_to_slot_sep (p := (scr + 40#64))] at hmC
+        have c2 := hmC
+        have cbp := acb_div_repack_y_fail (m := mC) (PoolState.Extends.trans hExt2 hExt3) hExt3
+          (PoolState.Extends.trans hExt02 hExt3) hRy2Mono hRy2Pack (fperm% c2)
+        exact hJcf mC ⟨st3, hwf3, PoolState.Extends.trans hExt02 hExt3, fperm% cbp⟩
+    · subst h0; fguard
+      fsteps_straight
+      have b1 := arbAt_to_slot_sep (fperm% hmB : (ArbAt st1 scr vc2 ⋆ _) mB)
+      have bbp := acb_div_repack_y_fail (m := mB) hExt2 (PoolState.Extends.refl st2)
+        (PoolState.Extends.trans hExt1 hExt2) hRy2Mono hRy2Pack (fperm% b1)
+      exact hJcf mB ⟨st2, hwf2, PoolState.Extends.trans hExt1 hExt2, fperm% bbp⟩
+  · subst h0; fguard
+    fsteps_straight
+    have abp := acb_div_repack_y_fail (m := mA) (PoolState.Extends.refl st1) hExt1 hExt1
+      hRy2Mono hRy2Pack (fperm% hmA)
+    exact hJcf mA ⟨st1, hwf1, hExt1, fperm% abp⟩
 
 /-! ## 5. `acb_pow_ui_wp` (Fn 23, Aliasing-Safe) -/
 
@@ -1843,54 +1795,53 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
   dsimp only [Func.wp, acb_pow_ui, acb_pow_ui_body]
   fbranch he0 heNz
   · have heN : e.toNat = 0 := bv64_eq_zero_toNat he0
-    have hf := acbUnPre_to_fail (by framecalc using hm : (AcbUnPre mode st res z vz ⋆ _) m)
+    have hf := acbUnPre_to_fail (fperm% hm)
     unfold AcbUnFail at hf
     refine wp_call_spec hAcbOne ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ AcbUnRest mode st z vz ⋆ R, hwf,
-      by framecalc using hf, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold
+      fperm% hf, fun m1 hm1 => ?_⟩
+    fsteps_straight
     exact (hQ 1#64 st (.ball (RatBall.point 1), .ball (RatBall.point 0)) m1 (Or.inr rfl) hwf
       (PoolState.Extends.refl st)).1 rfl
       (fun w _ => by rw [heN, cComplexPow_zero]; exact acbVal_contains_one_point)
-      (by unfold AcbUnPost; framecalc using hm1)
-  obtain ⟨Rz, hmz, hrepackZ⟩ := acbUnPre_has_z hwfM (by framecalc using hm :
+      (by unfold AcbUnPost; fperm hm1)
+  obtain ⟨Rz, hmz, hrepackZ⟩ := acbUnPre_has_z hwfM (fperm% hm :
     (AcbUnPre mode st res z vz ⋆ _) m)
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, by framecalc using hmz, ?_⟩
+  refine ⟨st, vz, Rz ⋆ AcbCtxPtrs ctx pool st scr cap ⋆ R, hwf, fperm% hmz, ?_⟩
   dsimp only
   fbranch _hf0 _hfNz
-  · have hf := acbUnPre_to_fail (by framecalc using hm : (AcbUnPre mode st res z vz ⋆ _) m)
+  · have hf := acbUnPre_to_fail (fperm% hm)
     unfold AcbUnFail at hf
     refine wp_call_spec hAcbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ AcbUnRest mode st z vz ⋆ R, hwf,
-      by framecalc using hf, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold
+      fperm% hf, fun m1 hm1 => ?_⟩
+    fsteps_straight
     exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-      (fun _ _ => acbVal_contains_indet _) (by unfold AcbUnPost; framecalc using hm1)
-  wp_unfold
-  refine ⟨scr, acbCtxPtrs_load_scr (by framecalc using hm), BitVec.ofNat 64 cap,
-    acbCtxPtrs_load_cap (by framecalc using hm), ?_⟩
+      (fun _ _ => acbVal_contains_indet _) (by unfold AcbUnPost; fperm hm1)
+  refine wp_acb_ctx_loads (fperm% hm) ?_
   have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := pool) (s0 := scr) (c0 := cap)
     (R := BiPool.At pool st ⋆ AcbAt st z vz ⋆ Rz ⋆ R)
-    (by unfold AcbCtxPtrs at hmz; framecalc using hmz)
+    (by unfold AcbCtxPtrs at hmz; fperm hmz)
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 80) (by decide) (by decide) (by decide)
     ht0 fun acc ok1 m1 h1T h1F ht1 => ?_
   refine allocTrack_step hAlloc hcap hpos hfit (sz := 80) (by decide) (by decide) (by decide)
     ht1 fun base ok2 m2 h2T h2F ht2 => ?_
   refine wp_join0_same (ok2 = false) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; wp_unfold
+  · intro _ _; dsimp only [Blocks.get_here]
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap ht2
-    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m2) (by framecalc using hmF)
+    obtain ⟨hok1, hok2, hctx⟩ := acbCtxPtrs_restore_hdr (m := m2) (fperm% hmF)
     have hp := acbUnPre_to_fail (hrepackZ
       (m' := storeMem (storeMem m2 i64 (ctx + 8#64) scr) i64 (ctx + 16#64) (BitVec.ofNat 64 cap))
-      (by framecalc using hctx))
-    exact ⟨hok1, hok2, (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
-      (PoolState.Extends.refl st)).2 rfl (by framecalc using hp)⟩
+      (fperm% hctx))
+    refine wp_store2 hok1 hok2 ?_; fsteps_straight
+    exact (hQ 0#64 st (.indet, .indet) _ (Or.inl rfl) hwf
+      (PoolState.Extends.refl st)).2 rfl (fperm% hp)
   intro Jaf hJaf
   fbranch h1z h1nz
-  · wp_unfold; exact hJaf (by cases ok2; rfl; exact absurd h1z (h1T (h2T rfl).1).2.2)
+  · fsteps_straight; exact hJaf (by cases ok2; rfl; exact absurd h1z (h1T (h2T rfl).1).2.2)
   fbranch h2z h2nz
-  · wp_unfold; exact hJaf (by cases ok2; rfl; exact absurd h2z (h2T rfl).2.2)
+  · fsteps_straight; exact hJaf (by cases ok2; rfl; exact absurd h2z (h2T rfl).2.2)
   have hok2T : ok2 = true := by
     cases h : ok2
     · exfalso
@@ -1904,20 +1855,20 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
   obtain ⟨hcapSub, hposSub, hfitSub⟩ := acbCtxPtrs_sub_bounds hcap hpos hfit h160Le
   have hm2c : (AcbCtxPtrs ctx pool st (scr + 160#64) (cap - 160) ⋆
       AcbSlot scr ⋆ AcbSlot (scr + 80#64) ⋆ AcbAt st z vz ⋆ Rz ⋆ R) m2 := by
-    have hc := acb_carve2_acb (by framecalc using hm2 : (region scr 160 ⋆ _) m2)
-    unfold AcbCtxPtrs; framecalc using hc
-  wp_unfold
+    have hc := acb_carve2_acb (fperm% hm2 : (region scr 160 ⋆ _) m2)
+    unfold AcbCtxPtrs; fperm hc
+  fsteps_straight
   refine wp_call_spec hAcbOne ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, _, hwf, by framecalc using hm2c, fun m3 hm3 => ?_⟩
+  refine ⟨st, _, hwf, fperm% hm2c, fun m3 hm3 => ?_⟩
   dsimp only
   refine wp_call_spec hAcbSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vz, _, hwf, by framecalc using hm3, fun m4 hm4 => ?_⟩
+  refine ⟨st, vz, _, hwf, fperm% hm3, fun m4 hm4 => ?_⟩
   dsimp only
   have hm4f : (AcbCtxPtrs ctx pool st (scr + 160#64) (cap - 160) ⋆
       AcbAt st scr (.ball (RatBall.point 1), .ball (RatBall.point 0)) ⋆
       AcbAt st (scr + 80#64) vz ⋆ AcbSlot res ⋆ AcbUnRest mode st z vz ⋆ R) m4 := by
-    have hp := acbUnPre_to_fail (hrepackZ (m' := m4) (by framecalc using hm4))
-    unfold AcbUnFail at hp; framecalc using hp
+    have hp := acbUnPre_to_fail (hrepackZ (m' := m4) (fperm% hm4))
+    unfold AcbUnFail at hp; fperm hp
   have hMulL := (hAcbMul.of_le Spec.le_or_right).of_le Spec.le_or_left
   have hMulSq :=
     ((((hAcbMul.of_le Spec.le_or_right).of_le Spec.le_or_right).of_le Spec.le_or_right).of_le
@@ -1946,7 +1897,7 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
               AcbAt stA scr vacc' ⋆ AcbAt stA (scr + 80#64) vbase ⋆
               AcbSlot res ⋆ AcbUnRest mode stA z vz ⋆ R) mA) ?_ ?_
       · intro _ mA ⟨stA, accExp', vacc', hwfA, hExtA, hExpA, hAccA, hmA⟩
-        dsimp only [Blocks.get_here]; wp_unfold
+        dsimp only [Blocks.get_here]
         refine wp_join0 (fun mNext =>
             ∃ (stN : PoolState) (baseExp' : Nat) (vbase' : AcbVal),
               stN.Wf ∧ st.Extends stN ∧
@@ -1956,7 +1907,7 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
                 AcbAt stN scr vacc' ⋆ AcbAt stN (scr + 80#64) vbase' ⋆
                 AcbSlot res ⋆ AcbUnRest mode stN z vz ⋆ R) mNext) ?_ ?_
         · intro _ mN ⟨stN, baseExp', vbase', hwfN, hExtN, hExpN, hBaseN, hmN⟩
-          dsimp only [Blocks.get_here]; wp_unfold
+          dsimp only [Blocks.get_here]
           exact hBack (cur >>> 1#64) mN (by rw [hShr]; omega)
             ⟨stN, accExp', baseExp', vacc', vbase', hwfN, hExtN, hExpN, hAccA, hBaseN, hmN⟩
         intro J2 hJ2
@@ -1964,31 +1915,31 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
         · refine wp_call_spec hMulSq ?_; dsimp only [vals, Arg.val]
           refine ⟨pool, scr + 160#64, cap - 160, stA, vbase,
             AcbAt stA scr vacc' ⋆ AcbSlot res ⋆ AcbUnRest mode stA z vz ⋆ R,
-            rfl, rfl, hwfA, hcapSub, hposSub, hfitSub, by framecalc using hmA,
+            rfl, rfl, hwfA, hcapSub, hposSub, hfitSub, fperm% hmA,
             fun _ stB vbase' mB _ hwfB hExtB => ⟨fun h1 hvb' hmB => ?_, fun h0 hmB => ?_⟩⟩
-          · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
-            wp_unfold
+          · subst h1; fguard
+            fsteps_straight
             have hExt0B := PoolState.Extends.trans hExtA hExtB
             have hB1 := sep_mono (P' := AcbAt stB scr vacc') (fun _ h => AcbAt.mono hExtB h)
-              (by framecalc using hmB : (AcbAt stA scr vacc' ⋆ _) mB)
-            have hB2 := acbUnRest_mono hExtB (by framecalc using hB1 :
+              (fperm% hmB : (AcbAt stA scr vacc' ⋆ _) mB)
+            have hB2 := acbUnRest_mono hExtB (fperm% hB1 :
               (AcbUnRest mode stA z vz ⋆ _) mB)
             refine hJ2 mB ⟨stB, 2 * baseExp, vbase', hwfB, hExt0B, hExpA,
-              fun w hw => ?_, by framecalc using hB2⟩
+              fun w hw => ?_, fperm% hB2⟩
             rw [show 2 * baseExp = baseExp + baseExp by omega, cComplexPow_add]
             exact hvb' _ _ (hBaseC w hw) (hBaseC w hw) trivial
-          · subst h0; fbranch _h hbad
-            · wp_unfold
-              have hExt0B := PoolState.Extends.trans hExtA hExtB
-              have hB1 := acbAt_to_slot_sep (by framecalc using hmB : (AcbAt stA scr vacc' ⋆ _) mB)
-              have hB2 := acbUnRest_mono hExtB (by framecalc using hB1 :
-                (AcbUnRest mode stA z vz ⋆ _) mB)
-              obtain ⟨hok1, hok2, hctx⟩ :=
-                acb_restore2_acb h160Le hcap (m := mB) (by framecalc using hB2)
-              exact ⟨hok1, hok2, (hQ 0#64 stB (.indet, .indet) _ (Or.inl rfl) hwfB hExt0B).2 rfl
-                (by unfold AcbUnFail; framecalc using hctx)⟩
-            · exact absurd rfl hbad
-        · wp_unfold
+          · subst h0; fguard
+            fsteps_straight
+            have hExt0B := PoolState.Extends.trans hExtA hExtB
+            have hB1 := acbAt_to_slot_sep (fperm% hmB : (AcbAt stA scr vacc' ⋆ _) mB)
+            have hB2 := acbUnRest_mono hExtB (fperm% hB1 :
+              (AcbUnRest mode stA z vz ⋆ _) mB)
+            obtain ⟨hok1, hok2, hctx⟩ :=
+              acb_restore2_acb h160Le hcap (m := mB) (fperm% hB2)
+            refine wp_store2 hok1 hok2 ?_; fsteps_straight
+            exact (hQ 0#64 stB (.indet, .indet) _ (Or.inl rfl) hwfB hExt0B).2 rfl
+              (by unfold AcbUnFail; fperm hctx)
+        · fsteps_straight
           have hdiv0 : (cur >>> 1#64).toNat = 0 := bv64_eq_zero_toNat hnext0
           exact hJ2 mA ⟨stA, baseExp, vbase, hwfA, hExtA, by rw [hdiv0] at hExpA ⊢; omega,
             hBaseC, hmA⟩
@@ -2004,39 +1955,39 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
         refine wp_call_spec hMulL ?_; dsimp only [vals, Arg.val]
         refine ⟨pool, scr + 160#64, cap - 160, stL, vacc, vbase,
           AcbSlot res ⋆ AcbUnRest mode stL z vz ⋆ R, rfl, hwfL, hcapSub, hposSub, hfitSub,
-          by framecalc using hml,
+          fperm% hml,
           fun _ stA vacc' mA _ hwfA hExtA => ⟨fun h1 hva' hmA => ?_, fun h0 hmA => ?_⟩⟩
-        · subst h1; fbranch hbad _h; · exact absurd hbad (by decide)
-          wp_unfold
+        · subst h1; fguard
+          fsteps_straight
           have hExt0A := PoolState.Extends.trans hExtL hExtA
-          have hAr := acbUnRest_mono hExtA (by framecalc using hmA : (AcbUnRest mode stL z vz ⋆
+          have hAr := acbUnRest_mono hExtA (fperm% hmA : (AcbUnRest mode stL z vz ⋆
             _) mA)
           have hExpA : accExp + baseExp + (cur >>> 1#64).toNat * (2 * baseExp) = e.toNat := by
             have hd : cur.toNat = 2 * (cur.toNat / 2) + 1 := by omega
             rw [hShr]; rw [hd] at hExpEq; grind
           refine hJ1 mA ⟨stA, accExp + baseExp, vacc', hwfA, hExt0A,
-            hExpA, fun w hw => ?_, by framecalc using hAr⟩
+            hExpA, fun w hw => ?_, fperm% hAr⟩
           rw [cComplexPow_add]
           exact hva' _ _ (hAccC w hw) (hBaseC w hw) trivial
-        · subst h0; fbranch _h hbad
-          · wp_unfold
-            have hExt0A := PoolState.Extends.trans hExtL hExtA
-            have hBs := acbAt_to_slot_sep (by framecalc using hmA : (AcbAt stA (scr + 80#64) vbase ⋆
-              _) mA)
-            have hAr := acbUnRest_mono hExtA (by framecalc using hBs : (AcbUnRest mode stL z vz ⋆
-              _) mA)
-            obtain ⟨hok1, hok2, hctx⟩ :=
-              acb_restore2_acb h160Le hcap (m := mA) (by framecalc using hAr)
-            exact ⟨hok1, hok2, (hQ 0#64 stA (.indet, .indet) _ (Or.inl rfl) hwfA hExt0A).2 rfl
-              (by unfold AcbUnFail; framecalc using hctx)⟩
-          · exact absurd rfl hbad
+        · subst h0; fguard
+          fsteps_straight
+          have hExt0A := PoolState.Extends.trans hExtL hExtA
+          have hBs := acbAt_to_slot_sep (fperm% hmA : (AcbAt stA (scr + 80#64) vbase ⋆
+            _) mA)
+          have hAr := acbUnRest_mono hExtA (fperm% hBs : (AcbUnRest mode stL z vz ⋆
+            _) mA)
+          obtain ⟨hok1, hok2, hctx⟩ :=
+            acb_restore2_acb h160Le hcap (m := mA) (fperm% hAr)
+          refine wp_store2 hok1 hok2 ?_; fsteps_straight
+          exact (hQ 0#64 stA (.indet, .indet) _ (Or.inl rfl) hwfA hExt0A).2 rfl
+            (by unfold AcbUnFail; fperm hctx)
       · have hmod0 : cur.toNat % 2 = 0 := by
           have h1 : (cur &&& (1 : BitVec 64)).toNat = cur.toNat % 2 := by
             rw [BitVec.toNat_and, show (1 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
               Nat.and_two_pow_sub_one_eq_mod]
           have h0 := congrArg BitVec.toNat heven
           rw [h1] at h0; exact h0
-        wp_unfold
+        fsteps_straight
         have hExpA : accExp + (cur >>> 1#64).toNat * (2 * baseExp) = e.toNat := by
           have hd : cur.toNat = 2 * (cur.toNat / 2) := by omega
           rw [hShr]; rw [hd] at hExpEq; grind
@@ -2047,30 +1998,32 @@ private theorem acb_pow_ui_core_wp (Γ : Env)
       refine wp_call_spec hAcbRnd ?_; dsimp only [vals, Arg.val]
       refine ⟨pool, scr + 160#64, cap - 160, stL, vacc,
         AcbAt stL (scr + 80#64) vbase ⋆ AcbUnRest mode stL z vz ⋆ R,
-        hwfL, hcapSub, hposSub, hfitSub, by framecalc using hml,
+        hwfL, hcapSub, hposSub, hfitSub, fperm% hml,
         fun _ stF vr mF _ hwfF hExtF => ⟨fun h1 hvr hmF => ?_, fun h0 hmF => ?_⟩⟩
-      · subst h1; wp_unfold
+      · subst h1; fsteps_straight
         have hExt0F := PoolState.Extends.trans hExtL hExtF
-        have hF1 := acbAt_to_slot_sep (by framecalc using hmF : (AcbAt stF scr vacc ⋆ _) mF)
-        have hF2 := acbAt_to_slot_sep (by framecalc using hF1 : (AcbAt stL (scr + 80#64) vbase ⋆
+        have hF1 := acbAt_to_slot_sep (fperm% hmF : (AcbAt stF scr vacc ⋆ _) mF)
+        have hF2 := acbAt_to_slot_sep (fperm% hF1 : (AcbAt stL (scr + 80#64) vbase ⋆
           _) mF)
-        have hFr := acbUnRest_mono hExtF (by framecalc using hF2 : (AcbUnRest mode stL z vz ⋆ _) mF)
+        have hFr := acbUnRest_mono hExtF (fperm% hF2 : (AcbUnRest mode stL z vz ⋆ _) mF)
         obtain ⟨hok1, hok2, hctx⟩ :=
-          acb_restore2_acb h160Le hcap (m := mF) (by framecalc using hFr)
-        exact ⟨hok1, hok2, (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExt0F).1 rfl
+          acb_restore2_acb h160Le hcap (m := mF) (fperm% hFr)
+        refine wp_store2 hok1 hok2 ?_; fsteps_straight
+        exact (hQ 1#64 stF vr _ (Or.inr rfl) hwfF hExt0F).1 rfl
           (fun w hw => hvr _ (haccEq ▸ hAccC w hw) trivial)
-          (by unfold AcbUnPost; framecalc using hctx)⟩
-      · subst h0; wp_unfold
+          (by unfold AcbUnPost; fperm hctx)
+      · subst h0; fsteps_straight
         have hExt0F := PoolState.Extends.trans hExtL hExtF
-        have hF1 := acbAt_to_slot_sep (by framecalc using hmF : (AcbAt stF scr vacc ⋆ _) mF)
-        have hF2 := acbAt_to_slot_sep (by framecalc using hF1 : (AcbAt stL (scr + 80#64) vbase ⋆
+        have hF1 := acbAt_to_slot_sep (fperm% hmF : (AcbAt stF scr vacc ⋆ _) mF)
+        have hF2 := acbAt_to_slot_sep (fperm% hF1 : (AcbAt stL (scr + 80#64) vbase ⋆
           _) mF)
-        have hFr := acbUnRest_mono hExtF (by framecalc using hF2 : (AcbUnRest mode stL z vz ⋆ _) mF)
+        have hFr := acbUnRest_mono hExtF (fperm% hF2 : (AcbUnRest mode stL z vz ⋆ _) mF)
         obtain ⟨hok1, hok2, hctx⟩ :=
-          acb_restore2_acb h160Le hcap (m := mF) (by framecalc using hFr)
-        exact ⟨hok1, hok2, (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExt0F).2 rfl
-          (by unfold AcbUnFail; framecalc using hctx)⟩
-  · wp_unfold
+          acb_restore2_acb h160Le hcap (m := mF) (fperm% hFr)
+        refine wp_store2 hok1 hok2 ?_; fsteps_straight
+        exact (hQ 0#64 stF (.indet, .indet) _ (Or.inl rfl) hwfF hExt0F).2 rfl
+          (by unfold AcbUnFail; fperm hctx)
+  · fsteps_straight
     refine hJ e m4 ⟨st, 0, 1, (.ball (RatBall.point 1), .ball (RatBall.point 0)), vz,
       hwf, PoolState.Extends.refl st, by omega,
       fun w _ => by rw [cComplexPow_zero]; exact acbVal_contains_one_point,
@@ -2089,20 +2042,20 @@ theorem acb_pow_ui_wp (Γ : Env)
       ⟨pool, scr, cap, st, vz, R, hwf, hcap, hpos, hfit, hm, hQ⟩ =>
       acb_pow_ui_core_wp Γ hAlloc hAcbFin hAcbOne hAcbIndet hAcbSet hAcbMul hAcbRnd .disj
         ctx pool scr res z e prec cap st vz R m Q X trivial hwf hcap hpos hfit
-        (by dsimp only [AcbUnPre]; framecalc using hm) fun rc st' vr m' hrc hwf' hExt' =>
+        (by dsimp only [AcbUnPre]; fperm hm) fun rc st' vr m' hrc hwf' hExt' =>
         ⟨fun h1 hvr hm' => (hQ rc st' vr m' hrc hwf' hExt').1 h1 hvr
-          (by dsimp only [AcbUnPost, AcbUnRest] at hm'; framecalc using hm'),
+          (by dsimp only [AcbUnPost, AcbUnRest] at hm'; fperm hm'),
          fun h0 hm' => (hQ rc st' vr m' hrc hwf' hExt').2 h0
-          (by dsimp only [AcbUnFail, AcbUnRest] at hm'; framecalc using hm')⟩)
+          (by dsimp only [AcbUnFail, AcbUnRest] at hm'; fperm hm')⟩)
     (fun ⟨ctx, res, z, e, prec, ⟨⟩⟩ m Q X
       ⟨pool, scr, cap, st, vz, R, hrz, hwf, hcap, hpos, hfit, hm, hQ⟩ =>
       acb_pow_ui_core_wp Γ hAlloc hAcbFin hAcbOne hAcbIndet hAcbSet hAcbMul hAcbRnd .inplace
         ctx pool scr res z e prec cap st vz R m Q X hrz hwf hcap hpos hfit
-        (by dsimp only [AcbUnPre]; framecalc using hm) fun rc st' vr m' hrc hwf' hExt' =>
+        (by dsimp only [AcbUnPre]; fperm hm) fun rc st' vr m' hrc hwf' hExt' =>
         ⟨fun h1 hvr hm' => (hQ rc st' vr m' hrc hwf' hExt').1 h1 hvr
-          (by dsimp only [AcbUnPost, AcbUnRest] at hm'; framecalc using hm'),
+          (by dsimp only [AcbUnPost, AcbUnRest] at hm'; fperm hm'),
          fun h0 hm' => (hQ rc st' vr m' hrc hwf' hExt').2 h0
-          (by dsimp only [AcbUnFail, AcbUnRest] at hm'; framecalc using hm')⟩)
+          (by dsimp only [AcbUnFail, AcbUnRest] at hm'; fperm hm')⟩)
 
 end
 

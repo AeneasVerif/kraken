@@ -133,13 +133,13 @@ u32 lk_is_prop_sort(u64 e) {
   return ((u & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
 }
 
-/* Upstream kernel `declaration.h:447`, `type_checker.cpp:548`: unfold `defnInfo` OR `thmInfo`. */
+/* Upstream Lean 4.38.0 kernel `declaration.h:474`, `type_checker.cpp:558`:
+ * theorems are opaque (`has_value(false)` is `is_definition()` only). */
 u32 lk_cinfo_can_unfold(u64 ci, u64 us) {
   if (ci == 0ULL || (ci & LK_SCALAR_MASK) != 0ULL) {
     return 0u;
   }
-  u32 k = lk_cinfo_kind(ci);
-  if (k != LK_CINFO_DEFN && k != LK_CINFO_THM) {
+  if (lk_cinfo_kind(ci) != LK_CINFO_DEFN) {
     return 0u;
   }
   return (lk_cinfo_num_lparams(ci) == lk_list_length(us)) ? 1u : 0u;

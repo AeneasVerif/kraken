@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_move_to_front
-public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_sift
-public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
+public import LeanQbe.T.Examples.Kissat.Spec.Reorder
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas

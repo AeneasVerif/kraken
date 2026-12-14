@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Bounds
 
 /-!
-# `BRepPureGprFull` SysV x86-64 Cert Shard `Seg02` (`[2..3)`, `1` fns)
+# `BRepPureGprFull` SysV x86-64 Cert Shard `Seg02` (`[14..16)`, `2` fns)
 -/
 
 set_option autoImplicit false

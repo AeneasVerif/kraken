@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
-public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepInfer
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
@@ -29,6 +28,142 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
+
+/-! ## 0. Shared Field-Chain & Strict-Aliasing Helpers -/
+
+/-- Return the root local variable name if `e` is `nm` or a field chain `nm.f1.f2`. -/
+public partial def rootVarOfFieldChain? : CppExpr → Option String
+  | .var nm => some nm
+  | .field b _ => rootVarOfFieldChain? b
+  | _ => none
+
+/-- Return all root local variable names across field chains and ternary `c ? a : b` branches. -/
+public partial def rootVarsOfFieldChain : CppExpr → List String
+  | .var nm => [nm]
+  | .field b _ => rootVarsOfFieldChain b
+  | .ternary _ t f => rootVarsOfFieldChain t ++ rootVarsOfFieldChain f
+  | _ => []
+
+private def unwrapScalarAlias (sym : SymbolTable) : Nat → CppType → CppType
+  | 0, t => t
+  | d + 1, t =>
+    match t with
+    | .enumTag p _ | .named p _ =>
+      let nm := manglePath p
+      match sym.enums.get? nm with
+      | some ei => unwrapScalarAlias sym d ei.baseTy.ty
+      | none =>
+        match sym.typedefs.get? nm with
+        | some tgt => unwrapScalarAlias sym d tgt.ty
+        | none => t
+    | _ => t
+
+private def isCharOrVoidAlias (sym : SymbolTable) (t : CppType) : Bool :=
+  match unwrapScalarAlias sym 8 t with
+  | .void | .int false 8 | .int true 8 => true
+  | _ => false
+
+private def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
+  let a := unwrapScalarAlias sym 8 a
+  let b := unwrapScalarAlias sym 8 b
+  if a == b then true
+  else match a, b with
+    | .int _ w1, .int _ w2 => w1 == w2
+    | .ptr _, .ptr _ => true
+    | _, _ => false
+
+/-- Symmetric strict-aliasing and aggregate-subobject containment check: returns `true`
+if writing to an lvalue of type `writeTy` may alias an object of type `readTy`. -/
+public def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
+  if isCharOrVoidAlias sym readTy || isCharOrVoidAlias sym writeTy then true
+  else
+    let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
+      match depth with
+      | 0 => true
+      | d + 1 =>
+        if sameScalarAlias sym haystack needle then true
+        else match haystack with
+          | .array elem _ | .span elem | .optional elem
+          | .boringArray elem | .inplaceVector elem _ =>
+            contain d elem.ty needle
+          | .tuple ts => ts.any (fun t => contain d t.ty needle)
+          | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
+          | .expected ok err => contain d ok.ty needle || contain d err.ty needle
+          | .structTag p _ | .unionTag p _ | .named p _ =>
+            let nm := manglePath p
+            match sym.classes.get? nm with
+            | some ci =>
+              ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
+              (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
+                subCi.ancestors.contains nm &&
+                subCi.fields.any (fun fi => contain d fi.ty.ty needle))
+            | none =>
+              match sym.typedefs.get? nm with
+              | some tgt => contain d tgt.ty needle
+              | none => false
+          | _ => false
+    contain 12 readTy writeTy || contain 12 writeTy readTy
+
+/-- Collect all types writable through pointers/references reachable from parameter type `qt`
+(treating `mutable` fields as writable even through `const` aggregates). -/
+public def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
+  let rec go (depth : Nat) (seen : List String) (t : QualType) : List CppType :=
+    match depth with
+    | 0 => [CppType.void]
+    | d + 1 =>
+      match t.ty with
+      | .ptr inner | .ref inner | .rvalRef inner =>
+        (if !inner.isConst then [inner.ty] else []) ++ go d seen inner
+      | .span elem | .uniquePtr elem =>
+        (if !elem.isConst then [elem.ty] else []) ++ go d seen elem
+      | .boringArray elem =>
+        let eff := { elem with isConst := t.isConst || elem.isConst }
+        (if !eff.isConst then [elem.ty] else []) ++ go d seen eff
+      | .array elem _ | .optional elem | .inplaceVector elem _ =>
+        go d seen { elem with isConst := t.isConst || elem.isConst }
+      | .expected ok err =>
+        go d seen { ok with isConst := t.isConst || ok.isConst } ++
+        go d seen { err with isConst := t.isConst || err.isConst }
+      | .tuple ts =>
+        ts.foldl (fun acc x => acc ++ go d seen { x with isConst := t.isConst || x.isConst }) []
+      | .anonAggregate _ flds =>
+        flds.foldl (fun acc fi =>
+          let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+          let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+          acc ++ mutCap ++ go d seen { fi.ty with isConst := effConst }) []
+      | .structTag p _ | .unionTag p _ | .named p _ =>
+        let nm := manglePath p
+        if seen.contains nm then []
+        else match sym.classes.get? nm with
+          | some ci =>
+            let isBoringHeapCls :=
+              nm.startsWith "bssl_UniquePtr_" || nm.startsWith "bssl_Array_"
+            let ownCaps := ci.fields.foldl (fun acc fi =>
+              if isBoringHeapCls && fi.name == "m_heap" then acc
+              else
+                let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+                let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+                acc ++ mutCap ++ go d (nm :: seen) { fi.ty with isConst := effConst }) []
+            let polyCaps :=
+              if !ci.isPolymorphic then []
+              else sym.classes.toList.foldl (fun acc (subNm, subCi) =>
+                if subCi.ancestors.contains nm && !seen.contains subNm then
+                  let subSelf := if !t.isConst then [CppType.structTag [subNm] false] else []
+                  let subFlds := subCi.fields.foldl (fun a fi =>
+                    let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+                    let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+                    a ++ mutCap ++
+                      go d (subNm :: nm :: seen) { fi.ty with isConst := effConst }) []
+                  acc ++ subSelf ++ subFlds
+                else acc) []
+            ownCaps ++ polyCaps
+          | none =>
+            match sym.typedefs.get? nm with
+            | some tgt =>
+              go d (nm :: seen) { tgt with isConst := t.isConst || tgt.isConst }
+            | none => []
+      | _ => []
+  go 10 [] qt
 
 /-! ## 1. Address-Taken & Reference-Bound Local Scanner -/
 
@@ -256,13 +391,13 @@ private def constRefMayBePromotedBySiblings (sym : SymbolTable) (retTy : QualTyp
     j != idx && (writableCapsOfQual sym pj.ty).any (typesMayAlias sym inner.ty)
 
 private def markRefCallArgs (sym : SymbolTable) (sc : PrepScope) (includeFnRef : Bool)
-    (hasMutReinterp : Bool) (retTy : QualType) (acc0 : Std.HashSet String)
+    (retTy : QualType) (acc0 : Std.HashSet String)
     (params : List ParamDecl) (args : List CppExpr) : Std.HashSet String :=
   ((List.range params.length).zip (params.zip args)).foldl (fun acc (idx, (p, a)) =>
     let needsMemArg :=
       match p.ty.ty with
       | .ref inner =>
-        !inner.isConst || hasMutReinterp || constRefNeedsMemBacking sym sc 8 inner ||
+        !inner.isConst || constRefNeedsMemBacking sym sc 8 inner ||
           constRefMayBePromotedBySiblings sym retTy params idx inner ||
           (includeFnRef && ((isFnRefType? inner).isSome || isFnRefStructQual inner))
       | _ => includeFnRef && ((isFnRefType? p.ty).isSome || isFnRefStructQual p.ty)
@@ -277,12 +412,12 @@ private def markCallArgsForCallableTy (sym : SymbolTable) (sc : PrepScope)
     (args : List CppExpr) : Std.HashSet String :=
   let mkPs (pts : List QualType) : List ParamDecl := pts.map fun ty => { ty }
   if let some (_, rt, pts) := lookupFnRefSig? sym calleeTy then
-    markRefCallArgs sym sc includeFnRef false rt acc0 (mkPs pts) args
+    markRefCallArgs sym sc includeFnRef rt acc0 (mkPs pts) args
   else if let some (rt, pts) := isFnRefType? calleeTy.stripRef then
-    markRefCallArgs sym sc includeFnRef false rt acc0 (mkPs pts) args
+    markRefCallArgs sym sc includeFnRef rt acc0 (mkPs pts) args
   else match calleeTy.stripRef.ty with
   | .fnPtr rt pts =>
-    markRefCallArgs sym sc includeFnRef false rt acc0 (mkPs pts) args
+    markRefCallArgs sym sc includeFnRef rt acc0 (mkPs pts) args
   | _ =>
     match lookupClassOfQualInScope? sym sc calleeTy with
     | some ci =>
@@ -290,14 +425,13 @@ private def markCallArgsForCallableTy (sym : SymbolTable) (sc : PrepScope)
       | some (_, _, mis) =>
         mis.foldl (fun a mi =>
           if mi.isStatic then
-            markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a
-              mi.params args
+            markRefCallArgs sym sc includeFnRef mi.retTy a mi.params args
           else
             let thisInner : QualType :=
               { ty := .structTag [ci.canonName] false, isConst := mi.isConst }
             let thisP : ParamDecl :=
               { ty := QualType.plain (.ptr thisInner), name := some "c0_this" }
-            markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a
+            markRefCallArgs sym sc includeFnRef mi.retTy a
               (thisP :: mi.params) (.nullptr :: args)) acc0
       | none => acc0
     | none => acc0
@@ -310,11 +444,9 @@ private def markCtorRefCallArgs (sym : SymbolTable) (sc : PrepScope) (includeFnR
     { ty := QualType.plain (.ptr (QualType.plain (.structTag [ci.canonName] false)))
       name := some "c0_this" }
   ci.ctors.foldl (fun a ctor =>
-    let ctorMut := ctorHasMutableReinterpret sym ctor.mangledName
-    let a1 := markRefCallArgs sym sc includeFnRef ctorMut (QualType.plain .void) a
-      ctor.params args
+    let a1 := markRefCallArgs sym sc includeFnRef (QualType.plain .void) a ctor.params args
     if useMem then
-      markRefCallArgs sym sc includeFnRef ctorMut (QualType.plain .void) a1
+      markRefCallArgs sym sc includeFnRef (QualType.plain .void) a1
         (thisP :: ctor.params) (.thisExpr :: args)
     else a1) acc0
 
@@ -332,7 +464,7 @@ private def scanRefCallCallee (sym : SymbolTable) (sc : PrepScope)
         match lookupFnRefSig? sym (QualType.plain (.structTag [cls] false)) with
         | some (_, rt, pts) =>
           let ps := pts.map fun ty => { ty : ParamDecl }
-          markRefCallArgs sym sc includeFnRef false rt acc0 ps args.tail
+          markRefCallArgs sym sc includeFnRef rt acc0 ps args.tail
         | none => acc0
       else acc0
     | _ => acc0
@@ -349,10 +481,9 @@ private def scanRefCallCallee (sym : SymbolTable) (sc : PrepScope)
       let thisInner : QualType := { ty := .structTag [cls] false, isConst := mi.isConst }
       let thisP : ParamDecl :=
         { ty := QualType.plain (.ptr thisInner), name := some "c0_this" }
-      markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a
-        (thisP :: mi.params) (recv :: args)
+      markRefCallArgs sym sc includeFnRef mi.retTy a (thisP :: mi.params) (recv :: args)
     | _, _ =>
-      markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a mi.params args
+      markRefCallArgs sym sc includeFnRef mi.retTy a mi.params args
   let stem := manglePath fn
   let directCands : List FnInfo := match sym.fnByMangled.get? stem with
     | some fi => [fi]
@@ -360,8 +491,7 @@ private def scanRefCallCallee (sym : SymbolTable) (sc : PrepScope)
   let accFns :=
     if !directCands.isEmpty then
       directCands.foldl (fun a fi =>
-        markRefCallArgs sym sc includeFnRef fi.hasMutableReinterpret fi.retTy a
-          fi.params args) accLoc
+        markRefCallArgs sym sc includeFnRef fi.retTy a fi.params args) accLoc
     else
       match resolveFnStemInScope sym sc.curNs sc.curUsings fn false with
       | .ok (some s) =>
@@ -369,14 +499,12 @@ private def scanRefCallCallee (sym : SymbolTable) (sc : PrepScope)
         let cands := if !ovs.isEmpty then ovs
           else match sym.fnByMangled.get? s with | some fi => [fi] | none => []
         cands.foldl (fun a fi =>
-          markRefCallArgs sym sc includeFnRef fi.hasMutableReinterpret fi.retTy a
-            fi.params args) accLoc
+          markRefCallArgs sym sc includeFnRef fi.retTy a fi.params args) accLoc
       | _ =>
         let ovs := sym.fnOverloads.getD stem []
         if !ovs.isEmpty then
           ovs.foldl (fun a fi =>
-            markRefCallArgs sym sc includeFnRef fi.hasMutableReinterpret fi.retTy a
-              fi.params args) accLoc
+            markRefCallArgs sym sc includeFnRef fi.retTy a fi.params args) accLoc
         else match fn with
           | [raw] =>
             match sc.enclosingCls?.bind (lookupMethodsInHierarchyPrep sym · raw) with
@@ -444,14 +572,13 @@ private partial def scanRefCallExpr (sym : SymbolTable) (sc : PrepScope)
         let markWithCi (a : Std.HashSet String) (ci : ClassInfo) (mi : MethodInfo) :
             Std.HashSet String :=
           if mi.isStatic then
-            markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a mi.params args
+            markRefCallArgs sym sc includeFnRef mi.retTy a mi.params args
           else
             let thisInner : QualType :=
               { ty := .structTag [ci.canonName] false, isConst := mi.isConst }
             let thisP : ParamDecl :=
               { ty := QualType.plain (.ptr thisInner), name := some "c0_this" }
-            markRefCallArgs sym sc includeFnRef mi.hasMutableReinterpret mi.retTy a
-              (thisP :: mi.params) (obj :: args)
+            markRefCallArgs sym sc includeFnRef mi.retTy a (thisP :: mi.params) (obj :: args)
         let aM := match recvCls? with
           | some rci =>
             match lookupMethodsInHierarchyPrep sym rci.canonName meth with

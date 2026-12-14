@@ -159,7 +159,7 @@ def run_openroad_ir(
     out_dir.mkdir(parents=True, exist_ok=True)
     odb_cands = sorted(run_dir.glob(f"*-odb-cellfrequencytables/{top_module}.odb"))
     if not odb_cands:
-        odb_cands = sorted(run_dir.glob(f"*-openroad-fillinsertion/{top_module}.odb"))
+        odb_cands = sorted(run_dir.glob(f"*-openroad-*fillinsertion/{top_module}.odb"))
     if not odb_cands:
         odb_cands = sorted(run_dir.glob(f"final/odb/{top_module}.odb"))
     if not odb_cands:

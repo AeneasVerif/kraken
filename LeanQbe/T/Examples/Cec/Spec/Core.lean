@@ -382,4 +382,77 @@ public structure CecBufs where
   OutPairsInv s b.outW outs ∧
   LocalClearInv s.new_cap.toNat b.n2l
 
+namespace Header
+
+/-- Pure stream read from `(pos, endPtr)` backing buffer `bs` starting at `bufBase`. -/
+@[expose] public def StreamReadable (bufBase pos endPtr : BitVec 64) (bs : List UInt8) : Prop :=
+  bufBase.toNat ≤ pos.toNat ∧
+  pos.toNat ≤ endPtr.toNat ∧
+  endPtr.toNat = bufBase.toNat + bs.length
+
+end Header
+
+namespace ConeSat
+
+/-- Bijective partial cone map `[0, nv) ↔ {nd | n2l[nd] ≠ CEC_NONE}` inside `[0, newLen)`. -/
+@[expose] public def ConePartialMap (newLen newCap nv : Nat)
+    (n2l l2n : List (BitVec 32)) : Prop :=
+  n2l.length = newCap ∧
+  l2n.length = newCap ∧
+  nv ≤ newLen ∧
+  newLen ≤ newCap ∧
+  (∀ k, k < nv → ∃ nd, l2n[k]? = some nd ∧ nd.toNat < newLen ∧
+    n2l[nd.toNat]? = some (BitVec.ofNat 32 k)) ∧
+  (∀ k1 k2, k1 < nv → k2 < nv → k1 ≠ k2 → l2n[k1]? ≠ l2n[k2]?) ∧
+  (∀ nd, nd < newCap → (∀ k, k < nv → l2n[k]? ≠ some (BitVec.ofNat 32 nd)) →
+    n2l[nd]? = some cecNone32)
+
+/-- Full `ConeSat` memory slice (`cecArenaMem` excluding `orig_aig` / `out_pairs` when framed). -/
+@[expose] public def coneSatMem (s : CecCtxState) (newW : List (BitVec 64))
+    (n2l l2n cone lits : List (BitVec 32)) (dimBs : List UInt8) : Mem 64 → Prop :=
+  cecCtxMem s.work_base s ⋆
+  array64 s.new_aig newW ⋆
+  array (t := i32) s.node_to_local n2l ⋆
+  array (t := i32) s.local_to_node l2n ⋆
+  array (t := i32) s.cone_buf cone ⋆
+  array (t := i32) s.lits_buf lits ⋆
+  bytesMem s.dimacs_buf dimBs ⋆
+  cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
+    (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat
+
+/-- Minimal `ConeSat` buffer shape invariants (`l2n`, `cone`, `lits`, `dimacs_buf`, `sub_work`). -/
+@[expose] public def ConeSatBufsOk (s : CecCtxState)
+    (l2n cone lits : List (BitVec 32)) (dimBs : List UInt8) : Prop :=
+  l2n.length = s.new_cap.toNat ∧
+  cone.length = s.new_cap.toNat ∧
+  lits.length = 4 ∧
+  64 ≤ s.dimacs_cap.toNat ∧
+  s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
+  dimBs.length = s.dimacs_cap.toNat ∧
+  s.sub_work.toNat ≤ s.work_end.toNat
+
+end ConeSat
+
+namespace Driver
+
+/-- Full runtime state invariant maintained across `cec_init_ctx` and `cec_exec_hint_op`. -/
+@[expose] public def CecExecInv (s : CecCtxState) (b : CecBufs)
+    (probBs hintsBs : List UInt8) (orig ng : Aig) (outs : List (UInt32 × UInt32)) : Prop :=
+  CecModelInv s b orig ng outs ∧
+  SubstOk orig ng (b.sub.map UInt32.ofBitVec).toArray s.cur.toNat ∧
+  parseCecProb probBs = some ⟨orig, outs⟩ ∧
+  s.prob_ptr.toNat + probBs.length = s.prob_end.toNat ∧
+  (if hintsBs.isEmpty then s.hints_ptr = 0#64 ∧ s.hints_end = 0#64
+   else Header.StreamReadable s.hints_ptr s.hints_pos s.hints_end hintsBs) ∧
+  (s.out_ok ≠ 0#32 → MiterEquiv ⟨orig, outs⟩) ∧
+  (s.cex_found ≠ 0#32 → MiterNonEquiv ⟨orig, outs⟩) ∧
+  s.orig_len.toNat ≤ s.new_cap.toNat
+
+/-- Combined problem + hints + work arena separation-logic footprint. -/
+@[expose] public def cecFullMem (s : CecCtxState) (b : CecBufs)
+    (probBs hintsBs : List UInt8) : Mem 64 → Prop :=
+  cecArenaMem s b ⋆ bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs
+
+end Driver
+
 end LeanQbe.T.Examples.Cec.Spec

@@ -37,11 +37,16 @@ private theorem band_intro {a b : Bool} (ha : a = true) (hb : b = true) : (a && 
 private theorem add_succ_right_comm (a b : Nat) : a + (b + 1) = a + 1 + b :=
   (Nat.add_right_comm a 1 b).symm
 
+private theorem false_elim {P : Prop} (h : false = true) : P := Bool.noConfusion h
+private theorem none_elim {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) : P := by
+  cases h
+
 private theorem sgpInsertTup_eq {α : Type} {W : α → Type} :
     ∀ (d : Nat) (e : Trie ((a : α) × W a)) {ts : List α} (ws : Tup W ts),
-      sgpInsertTup d e ws = OptFlatPlanKit.insertTupEnv d e ws
-  | _, _, [], () => rfl
-  | d, _, _ :: _, (_, ws) => sgpInsertTup_eq (d + 1) _ ws
+      sgpInsertTup d e ws = OptFlatPlanKit.insertTupEnv d e ws := by
+  intro d e ts; induction ts generalizing d e with
+  | nil => intro _; rfl
+  | cons _ _ ih => intro ws; exact ih (d + 1) _ ws.2
 
 private theorem sgpResolveArg_eq (d : Nat) (e : Trie ((t : Ty) × Arg K t)) {t : Ty}
     (a : Arg K t) : sgpResolveArg d e a = OptFlatPlanKit.resolveEnvArg d e a := by
@@ -84,9 +89,11 @@ private def VEnvWf (Γ Γ' : List Ty) (inVD outVD : Nat)
 
 private theorem checkArgs_member {Γ' : List Ty} {outVD : Nat} :
     {ts : List Ty} → {ws : Tup (Arg K) ts} → checkArgs Γ' (idxArgs outVD ws) = true →
-    ∀ {t} (i : Member t ts), OutArgOk Γ' outVD (ws.get i) = true
-  | _ :: _, (_, _), hc, _, .here => (band_true hc).1
-  | _ :: _, (_, _), hc, _, .there i => checkArgs_member (band_true hc).2 i
+    ∀ {t} (i : Member t ts), OutArgOk Γ' outVD (ws.get i) = true := by
+  intro ts ws hc t i
+  induction i with
+  | here => exact (band_true hc).1
+  | there _ ih => exact ih (band_true hc).2
 
 private theorem VEnvWf.extend_out {Γ Γ' Γc : List Ty} {inVD outVD : Nat}
     {inVE : Trie ((t : Ty) × Arg K t)} (hV : VEnvWf Γ Γ' inVD outVD inVE)
@@ -134,11 +141,12 @@ private theorem checkArg_sgpResolveArg {Γ Γ' : List Ty} {inVD outVD : Nat}
 private theorem checkArgs_sgpResolveArgs {Γ Γ' : List Ty} {inVD outVD : Nat}
     {inVE : Trie ((t : Ty) × Arg K t)} (hV : VEnvWf Γ Γ' inVD outVD inVE) :
     {ts : List Ty} → {args : Tup (Arg K) ts} → checkArgs Γ args = true →
-    checkArgs Γ' (idxArgs outVD (flattenArgs (sgpResolveArgs inVD inVE args))) = true
-  | [], (), _ => rfl
-  | _ :: _, (_, _), hc =>
-    let ⟨hc1, hc2⟩ := band_true hc
-    band_intro (checkArg_sgpResolveArg hV hc1) (checkArgs_sgpResolveArgs hV hc2)
+    checkArgs Γ' (idxArgs outVD (flattenArgs (sgpResolveArgs inVD inVE args))) = true := by
+  intro ts; induction ts with
+  | nil => intro _ _; rfl
+  | cons _ _ ih =>
+    intro args hc
+    exact band_intro (checkArg_sgpResolveArg hV (band_true hc).1) (ih (band_true hc).2)
 
 private def ArgValOk (Γ' : List Ty) (outVD : Nat) (vs' : List ((t : Ty) × Val t))
     (t : Ty) (w : Arg K t) (v : Val t) : Prop :=
@@ -168,28 +176,35 @@ private theorem VEnvOk.extend_out {Γ Γ' Γc : List Ty} {inVD outVD : Nat}
     VEnvOk Γ Γc inVD Γc.length inVE vs vsc := by
   have hlen' : outVD = vs'.length := hV.1.symm.trans (ctxTypes_len_eq hV.2.1)
   have hlenc : Γc.length = vsc.length := ctxTypes_len_eq hΓc
-  refine ⟨rfl, hΓc, hV.2.2.mono fun ⟨hc, a₂, hd, hv⟩ => ?_⟩
+  refine ⟨rfl, hΓc, hV.2.2.mono fun h => ?_⟩
+  obtain ⟨hc, a₂, hd, hv⟩ := h
   exact ⟨hExt.checkArg_idxArg (hV.1 ▸ hc), a₂,
     hlenc.symm ▸ hVExt.denoteArg_idxArg (hlen' ▸ hd), hv⟩
+
+private theorem denoteArgs_cons_some {vs : List ((t : Ty) × Val t)} {t : Ty} {ts : List Ty}
+    {a : Arg K t} {as : Tup (Arg K) ts} {av : Arg Val t} {ar : Tup (Arg Val) ts}
+    (hd : denoteArgs (ts := t :: ts) vs (a, as) = some (av, ar)) :
+    denoteArg vs a = some av ∧ denoteArgs vs as = some ar := by
+  dsimp only [denoteArgs] at hd
+  cases hda : denoteArg vs a with
+  | none => rw [hda] at hd; exact none_elim hd
+  | some av' =>
+    rw [hda] at hd
+    cases hdas : denoteArgs vs as with
+    | none => rw [hdas] at hd; exact none_elim hd
+    | some ar' => rw [hdas] at hd; cases hd; exact ⟨rfl, rfl⟩
 
 private theorem trel_argValOk_args {Γ' : List Ty} {outVD : Nat} {vs' : List ((t : Ty) × Val t)} :
     {ts : List Ty} → (args : Tup (Arg K) ts) → (args' : Tup (Arg Val) ts) →
     checkArgs Γ' (idxArgs outVD args) = true →
     denoteArgs vs' (idxArgs outVD args) = some args' →
-    TRel (ArgValOk Γ' outVD vs') args (vals args')
-  | [], (), (), _, _ => .nil
-  | _ :: _, (a, as), (_, _), hc, hd => by
-    have ⟨hc1, hc2⟩ := band_true hc
-    dsimp only [idxArgs, denoteArgs] at hd
-    cases hda : denoteArg vs' (idxArg outVD a) with
-    | none => rw [hda] at hd; nomatch hd
-    | some av =>
-      rw [hda] at hd
-      cases hdas : denoteArgs vs' (idxArgs outVD as) with
-      | none => rw [hdas] at hd; nomatch hd
-      | some ar =>
-        rw [hdas] at hd; injection hd with hd; injection hd with h1 h2; subst h1 h2
-        exact .cons ⟨hc1, av, hda, rfl⟩ (trel_argValOk_args as ar hc2 hdas)
+    TRel (ArgValOk Γ' outVD vs') args (vals args') := by
+  intro ts; induction ts with
+  | nil => intro _ _ _ _; exact .nil
+  | cons _ _ ih =>
+    intro args args' hc hd
+    have h1 := band_true hc; have h2 := denoteArgs_cons_some hd
+    exact .cons ⟨h1.1, args'.1, h2.1, rfl⟩ (ih args.2 args'.2 h1.2 h2.2)
 
 private theorem VEnvOk.pushTup_args {Γ Γ' : List Ty} {inVD outVD : Nat}
     {inVE : Trie ((t : Ty) × Arg K t)} {vs vs' : List ((t : Ty) × Val t)}
@@ -208,22 +223,25 @@ private theorem VEnvOk.pushTup_fresh {Γ Γ' : List Ty} {inVD outVD : Nat}
     VEnvOk Γ Γ' inVD outVD inVE vs vs' →
     VEnvOk (pushTypes ts Γ) (pushTypes ts Γ') (inVD + ts.length) (outVD + ts.length)
       (sgpInsertTup inVD inVE (toArgTup (Tup.levels ts outVD)))
-      (pushTup xs vs) (pushTup xs vs')
-  | [], (), hV => hV
-  | t :: ts, (x, xs), hV => by
+      (pushTup xs vs) (pushTup xs vs') := by
+  intro ts
+  induction ts generalizing Γ Γ' inVD outVD inVE vs vs' with
+  | nil => intro _ hV; exact hV
+  | cons t ts ih =>
+    intro xs hV
     dsimp only [Tup.levels, toArgTup, pushTypes, pushTup, sgpInsertTup, List.length_cons]
     have hlen' : outVD = vs'.length := hV.1.symm.trans (ctxTypes_len_eq hV.2.1)
-    have hV1 : VEnvOk Γ (t :: Γ') inVD (outVD + 1) inVE vs (⟨t, x⟩ :: vs') := by
+    have hV1 : VEnvOk Γ (t :: Γ') inVD (outVD + 1) inVE vs (⟨t, xs.1⟩ :: vs') := by
       rw [← hV.1]
       exact hV.extend_out (.cons hV.2.1)
-        (LvlExtends.cons_right t Γ') (LvlExtends.cons_right ⟨t, x⟩ vs')
-    have hok : ArgValOk (t :: Γ') (outVD + 1) (⟨t, x⟩ :: vs') t (.var outVD) x := by
-      refine ⟨by rw [← hV.1]; exact OutArgOk.fresh_self Γ' t, .var x, ?_, rfl⟩
+        (LvlExtends.cons_right t Γ') (LvlExtends.cons_right ⟨t, xs.1⟩ vs')
+    have hok : ArgValOk (t :: Γ') (outVD + 1) (⟨t, xs.1⟩ :: vs') t (.var outVD) xs.1 := by
+      refine ⟨by rw [← hV.1]; exact OutArgOk.fresh_self Γ' t, .var xs.1, ?_, rfl⟩
       rw [hlen']; dsimp only [idxArg]
       rw [ite_eq_left (Nat.lt_succ_self vs'.length), Nat.add_sub_cancel, Nat.sub_self]
       exact denoteArg_var_of_listGet? rfl
     rw [add_succ_right_comm inVD, add_succ_right_comm outVD]
-    exact VEnvOk.pushTup_fresh xs (hV1.cons hok)
+    exact ih xs.2 (hV1.cons hok)
 
 private theorem VEnvOk.init {as : List Ty} (xs : Tup Val as) :
     VEnvOk (pushTypes as []) (pushTypes as []) as.length as.length
@@ -255,25 +273,18 @@ private theorem denoteArgs_sgpResolveArgs_vals {Γ Γ' : List Ty} {inVD outVD : 
     {args₁ : Tup (Arg Val) ts} → denoteArgs vs args = some args₁ →
     ∃ args₂ : Tup (Arg Val) ts,
       denoteArgs vs' (idxArgs outVD (flattenArgs (sgpResolveArgs inVD inVE args))) = some args₂ ∧
-      vals args₂ = vals args₁
-  | [], (), _, (), _ => ⟨(), rfl, rfl⟩
-  | _ :: _, (a, as), hc, (_, _), hd => by
-    have ⟨hc1, hc2⟩ := band_true hc
-    dsimp only [denoteArgs] at hd
-    cases hda : denoteArg vs a with
-    | none => rw [hda] at hd; nomatch hd
-    | some av =>
-      rw [hda] at hd
-      cases hdas : denoteArgs vs as with
-      | none => rw [hdas] at hd; nomatch hd
-      | some ar =>
-        rw [hdas] at hd; cases hd
-        obtain ⟨a₂, ha₂, hv₂⟩ := denoteArg_sgpResolveArg_val hV hc1 hda
-        obtain ⟨as₂, has₂, hvs₂⟩ := denoteArgs_sgpResolveArgs_vals hV hc2 hdas
-        refine ⟨(a₂, as₂), ?_, ?_⟩
-        · dsimp only [sgpResolveArgs, flattenArgs, tupMapArg, idxArgs, denoteArgs]
-          rw [ha₂, has₂]
-        · dsimp only [vals]; rw [hv₂, hvs₂]
+      vals args₂ = vals args₁ := by
+  intro ts; induction ts with
+  | nil => intro _ _ _ _; exact ⟨(), rfl, rfl⟩
+  | cons _ _ ih =>
+    intro args hc args₁ hd
+    obtain ⟨hc1, hc2⟩ := band_true hc
+    obtain ⟨hda, hdas⟩ := denoteArgs_cons_some hd
+    obtain ⟨a₂, ha₂, hv₂⟩ := denoteArg_sgpResolveArg_val hV hc1 hda
+    obtain ⟨as₂, has₂, hvs₂⟩ := ih hc2 hdas
+    refine ⟨(a₂, as₂), ?_, ?_⟩
+    · dsimp only [sgpResolveArgs, flattenArgs, tupMapArg, idxArgs, denoteArgs]; rw [ha₂, has₂]
+    · dsimp only [vals]; rw [hv₂, hvs₂]
 
 /-! ## Shared Label-`Trie` Environment Kernel (`LabelTrieOk`) -/
 
@@ -300,8 +311,9 @@ private theorem LabelTrieOk.mono {rs : List Ty}
     {inLE_B : Trie ((ts : List Ty) × BoolL ts)}
     {inLE_P : Trie ((ts : List Ty) × PlanLFlat rs ts)}
     (h : LabelTrieOk Q₁ Δ inLD inLE_B inLE_P) : LabelTrieOk Q₂ Δ inLD inLE_B inLE_P :=
-  ⟨h.1, fun ts j hj hg =>
-    let ⟨b, pl, hfB, hfP, hq⟩ := h.2 ts j hj hg; ⟨b, pl, hfB, hfP, himp hq⟩⟩
+  ⟨h.1, fun ts j hj hg => by
+    obtain ⟨b, pl, hfB, hfP, hq⟩ := h.2 ts j hj hg
+    exact ⟨b, pl, hfB, hfP, himp hq⟩⟩
 
 private theorem LabelTrieOk.cons {rs : List Ty}
     {Q : ∀ (ts : List Ty), Nat → Bool → PlanLFlat rs ts → Prop}
@@ -324,36 +336,42 @@ private theorem LabelTrieOk.cons {rs : List Ty}
     dsimp only [listGet?] at hget
     have hj' : i < Δ.length := Nat.lt_of_succ_lt_succ hj
     obtain ⟨b', pl', hfB, hfP, hq⟩ := h.2 ts' i hj' hget
-    have hne : inLD - 1 - i ≠ inLD := by have := h.1; omega
-    have hsub : inLD + 1 - 1 - (i + 1) = inLD - 1 - i := by omega
+    have hpos : 0 < inLD := Nat.lt_of_le_of_lt (Nat.zero_le i) (h.1 ▸ hj')
+    have hne : inLD - 1 - i ≠ inLD :=
+      Nat.ne_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.sub_lt hpos Nat.zero_lt_one))
+    have hsub : inLD + 1 - 1 - (i + 1) = inLD - 1 - i := by
+      rw [Nat.add_sub_cancel, Nat.add_comm i 1, Nat.sub_add_eq]
     exact ⟨b', pl', by rwa [hsub, Trie.find?_insert_ne _ _ hne],
       by rwa [hsub, Trie.find?_insert_ne _ _ hne], hS hq⟩
 
 /-! ## Unified `wfCheck` & `callsOkTF` Preservation (`rewriteExprFlat_wf_calls`) -/
 
-private def optCallsTF : Option (List SigEntry × List Sym) → {rs : List Ty} → TFlat rs → Prop
-  | none, _, _ => True
-  | some (a, e), _, tf => callsOkTF a e tf
+private def optCallsTF (chk : Option (List SigEntry × List Sym)) {rs : List Ty}
+    (tf : TFlat rs) : Prop :=
+  ∀ p, chk = some p → callsOkTF p.1 p.2 tf
 
-private def optCallsBs : Option (List SigEntry × List Sym) → {rs : List Ty} →
-    {sig : List (List Ty)} → TBlocks rs sig → Prop
-  | none, _, _, _ => True
-  | some (a, e), _, _, tb => callsOkBs a e tb
+private def optCallsBs (chk : Option (List SigEntry × List Sym)) {rs : List Ty}
+    {sig : List (List Ty)} (tb : TBlocks rs sig) : Prop :=
+  ∀ p, chk = some p → callsOkBs p.1 p.2 tb
+
+private def WfEntry (chk : Option (List SigEntry × List Sym)) {rs : List Ty}
+    (Γ' : List Ty) (Δ' : List (List Ty)) (outLD : Nat)
+    (ts : List Ty) (b : Bool) (pl : PlanLFlat rs ts) : Prop :=
+  b = true → match pl with
+  | .dead => False
+  | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts
+  | .splice body => ∀ (Γc : List Ty) (Δc : List (List Ty)) (args : Tup (Arg K) ts),
+      LvlExtends Γ' Γc → LvlExtends Δ' Δc →
+      checkArgs Γc (idxArgs Γc.length args) = true →
+      (body Γc.length Δc.length args).wfCheck Γc Δc = true ∧
+      optCallsTF chk (body Γc.length Δc.length args)
 
 private def LEnvWf (chk : Option (List SigEntry × List Sym)) {rs : List Ty}
     (Γ' : List Ty) (Δ Δ' : List (List Ty)) (inLD outLD : Nat)
     (inLE_B : Trie ((ts : List Ty) × BoolL ts))
     (inLE_P : Trie ((ts : List Ty) × PlanLFlat rs ts)) : Prop :=
   Δ'.length = outLD ∧
-  LabelTrieOk (fun ts _ b pl => b = true → match pl with
-    | .dead => False
-    | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts
-    | .splice body => ∀ (Γc : List Ty) (Δc : List (List Ty)) (args : Tup (Arg K) ts),
-        LvlExtends Γ' Γc → LvlExtends Δ' Δc →
-        checkArgs Γc (idxArgs Γc.length args) = true →
-        (body Γc.length Δc.length args).wfCheck Γc Δc = true ∧
-        optCallsTF chk (body Γc.length Δc.length args))
-    Δ inLD inLE_B inLE_P
+  LabelTrieOk (fun ts _ b pl => WfEntry chk Γ' Δ' outLD ts b pl) Δ inLD inLE_B inLE_P
 
 private theorem LEnvWf.cons {chk : Option (List SigEntry × List Sym)} {rs : List Ty}
     {Γ' : List Ty} {Δ Δ' : List (List Ty)} {inLD outLD : Nat}
@@ -361,14 +379,7 @@ private theorem LEnvWf.cons {chk : Option (List SigEntry × List Sym)} {rs : Lis
     {inLE_P : Trie ((ts : List Ty) × PlanLFlat rs ts)}
     (hL : LEnvWf chk Γ' Δ Δ' inLD outLD inLE_B inLE_P)
     {ts : List Ty} (b : Bool) (pl : PlanLFlat rs ts)
-    (hbp : b = true → match pl with
-      | .dead => False
-      | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts
-      | .splice body => ∀ (Γc : List Ty) (Δc : List (List Ty)) (args : Tup (Arg K) ts),
-          LvlExtends Γ' Γc → LvlExtends Δ' Δc →
-          checkArgs Γc (idxArgs Γc.length args) = true →
-          (body Γc.length Δc.length args).wfCheck Γc Δc = true ∧
-          optCallsTF chk (body Γc.length Δc.length args)) :
+    (hbp : WfEntry chk Γ' Δ' outLD ts b pl) :
     LEnvWf chk Γ' (ts :: Δ) Δ' (inLD + 1) outLD
       (inLE_B.insert inLD ⟨ts, b⟩) (inLE_P.insert inLD ⟨ts, pl⟩) :=
   ⟨hL.1, hL.2.cons b pl hbp fun h => h⟩
@@ -405,12 +416,14 @@ private theorem LEnvWf.push_dead {chk : Option (List SigEntry × List Sym)} {rs 
     (sig : List (List Ty)) → LEnvWf chk Γ' Δ Δ' inLD outLD inLE_B inLE_P →
     LEnvWf chk Γ' (pushTypes sig Δ) Δ' (inLD + sig.length) outLD
       (sgpInsertTup inLD inLE_B (allFalse sig))
-      (sgpInsertTup inLD inLE_P (deadTupFlat sig))
-  | [], hL => hL
-  | ts :: sig, hL => by
+      (sgpInsertTup inLD inLE_P (deadTupFlat sig)) := by
+  intro sig; induction sig generalizing Δ inLD inLE_B inLE_P with
+  | nil => intro hL; exact hL
+  | cons ts sig ih =>
+    intro hL
     dsimp only [pushTypes, allFalse, deadTupFlat, sgpInsertTup, List.length_cons]
     rw [add_succ_right_comm]
-    exact LEnvWf.push_dead sig (hL.cons (ts := ts) false .dead (fun h => nomatch h))
+    exact ih (hL.cons (ts := ts) false .dead false_elim)
 
 private theorem LEnvWf.push_filter {chk : Option (List SigEntry × List Sym)} {rs : List Ty}
     {Γ' : List Ty} {Δ Δ' : List (List Ty)} {inLD outLD : Nat}
@@ -421,27 +434,25 @@ private theorem LEnvWf.push_filter {chk : Option (List SigEntry × List Sym)} {r
     LEnvWf chk Γ' (pushTypes sig Δ) (pushTypes (filterSig ks sig) Δ')
       (inLD + sig.length) (outLD + (filterSig ks sig).length)
       (sgpInsertTup inLD inLE_B (boolTup ks sig))
-      (sgpInsertTup inLD inLE_P (expandKeepFlat ks sig (Tup.levels (filterSig ks sig) outLD)))
-  | _, [], hL => hL
-  | [], ts :: sig, hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, sgpInsertTup,
-      List.length_cons]
-    rw [add_succ_right_comm]
-    exact LEnvWf.push_dead sig (hL.cons (ts := ts) false .dead (fun h => nomatch h))
-  | true :: ks, ts :: sig, hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, sgpInsertTup,
-      List.length_cons]
-    have hL1 : LEnvWf chk Γ' Δ (ts :: Δ') inLD (outLD + 1) inLE_B inLE_P := by
-      rw [← hL.1]; exact hL.ext (LvlExtends.refl Γ') (LvlExtends.cons_right ts Δ')
-    have hL2 := hL1.cons true (.keep outLD) fun _ =>
-      ⟨Nat.lt_succ_self _, by rw [Nat.add_sub_cancel, Nat.sub_self]; rfl⟩
-    rw [add_succ_right_comm inLD, add_succ_right_comm outLD]
-    exact LEnvWf.push_filter ks sig hL2
-  | false :: ks, ts :: sig, hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, sgpInsertTup,
-      List.length_cons]
-    rw [add_succ_right_comm]
-    exact LEnvWf.push_filter ks sig (hL.cons (ts := ts) false .dead (fun h => nomatch h))
+      (sgpInsertTup inLD inLE_P (expandKeepFlat ks sig (Tup.levels (filterSig ks sig) outLD))) := by
+  intro ks sig; induction sig generalizing ks Δ Δ' inLD outLD inLE_B inLE_P with
+  | nil => exact id
+  | cons ts sig ih =>
+    intro hL; cases ks with
+    | nil =>
+      dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, sgpInsertTup,
+        List.length_cons]
+      rw [add_succ_right_comm]
+      exact LEnvWf.push_dead sig (hL.cons (ts := ts) false .dead false_elim)
+    | cons k ks =>
+      cases k <;> dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels,
+        sgpInsertTup, List.length_cons]
+      · rw [add_succ_right_comm]; exact ih ks (hL.cons (ts := ts) false .dead false_elim)
+      · have hL1 : LEnvWf chk Γ' Δ (ts :: Δ') inLD (outLD + 1) inLE_B inLE_P := by
+          rw [← hL.1]; exact hL.ext (LvlExtends.refl Γ') (LvlExtends.cons_right ts Δ')
+        have hL2 := hL1.cons true (.keep outLD) fun _ =>
+          ⟨Nat.lt_succ_self _, by rw [Nat.add_sub_cancel, Nat.sub_self]; rfl⟩
+        rw [add_succ_right_comm inLD, add_succ_right_comm outLD]; exact ih ks hL2
 
 mutual
 private theorem rewriteExprFlat_wf_calls {chk : Option (List SigEntry × List Sym)} {rs : List Ty}
@@ -468,61 +479,51 @@ private theorem rewriteExprFlat_wf_calls {chk : Option (List SigEntry × List Sy
       cases pl with
       | dead => exact False.elim hbp'
       | keep outLbl =>
-        exact ⟨band_intro (checkJump_eq_true_iff.mpr hbp'.2) hargs,
-          by cases chk <;> exact trivial⟩
+        exact ⟨band_intro (checkJump_eq_true_iff.mpr hbp'.2) hargs, fun _ _ => trivial⟩
       | splice body =>
         rw [← hV.1, ← hL.1]; rw [← hV.1] at hargs
         exact hbp' Γ' Δ' (flattenArgs (sgpResolveArgs inVD inVE args))
           (LvlExtends.refl _) (LvlExtends.refl _) hargs
-    | ret _ => exact ⟨checkArgs_sgpResolveArgs hV hwf, by cases chk <;> exact trivial⟩
-    | exit _ _ => exact ⟨checkArgs_sgpResolveArgs hV hwf, by cases chk <;> exact hc⟩
-    | hlt => exact ⟨rfl, by cases chk <;> exact trivial⟩
-    | _ => exact False.elim (Bool.false_ne_true hval)
+    | ret _ => exact ⟨checkArgs_sgpResolveArgs hV hwf, fun _ _ => trivial⟩
+    | exit _ _ => exact ⟨checkArgs_sgpResolveArgs hV hwf, hc⟩
+    | hlt => exact ⟨rfl, fun _ _ => trivial⟩
+    | _ => exact false_elim hval
   | node1 pk =>
     cases tf with
     | @let_ ts _ k =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.let_ hwf
-      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval hwf2
-        (by cases chk <;> exact hc)
-      exact ⟨band_intro (checkArgs_sgpResolveArgs hV hwf1) ih.1, by cases chk <;> exact ih.2⟩
-    | roAddr _ k =>
-      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64])
-        hval hwf (by cases chk <;> exact hc)
-      exact ⟨ih.1, by cases chk <;> exact ih.2⟩
-    | fnAddr _ k =>
-      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64])
-        hval hwf (by cases chk <;> exact hc)
-      exact ⟨ih.1, by cases chk <;> exact ih.2⟩
+      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval hwf2 hc
+      exact ⟨band_intro (checkArgs_sgpResolveArgs hV hwf1) ih.1, ih.2⟩
+    | roAddr _ k | fnAddr _ k =>
+      exact rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64]) hval hwf hc
     | load t _ k =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.load hwf
       have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh [t]) (hL.push_Vout [t])
-        hval hwf2 (by cases chk <;> exact hc)
-      exact ⟨band_intro (checkArg_sgpResolveArg hV hwf1) ih.1, by cases chk <;> exact ih.2⟩
+        hval hwf2 hc
+      exact ⟨band_intro (checkArg_sgpResolveArg hV hwf1) ih.1, ih.2⟩
     | store _ _ k =>
       obtain ⟨hwf1, hwf2, hwf3⟩ := FlatWf.store hwf
-      have ih := rewriteExprFlat_wf_calls pk k hV hL hval hwf3 (by cases chk <;> exact hc)
+      have ih := rewriteExprFlat_wf_calls pk k hV hL hval hwf3 hc
       exact ⟨band_intro (band_intro (checkArg_sgpResolveArg hV hwf1)
-        (checkArg_sgpResolveArg hV hwf2)) ih.1, by cases chk <;> exact ih.2⟩
+        (checkArg_sgpResolveArg hV hwf2)) ih.1, ih.2⟩
     | call _ bs _ k =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.call hwf
       have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf2
-        (by cases chk with | none => trivial | some _ => exact hc.2)
+        (fun p hp => (hc p hp).2)
       exact ⟨band_intro (checkArgs_sgpResolveArgs hV hwf1) ih.1,
-        by cases chk with | none => trivial | some _ => exact ⟨hc.1, ih.2⟩⟩
+        fun p hp => ⟨(hc p hp).1, ih.2 p hp⟩⟩
     | callTable _ bs _ _ k =>
       obtain ⟨hwf1, hwf2, hwf3⟩ := FlatWf.callTable hwf
       have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf3
-        (by cases chk with | none => trivial | some _ => exact hc.2)
+        (fun p hp => (hc p hp).2)
       exact ⟨band_intro (band_intro (checkArg_sgpResolveArg hV hwf1)
-        (checkArgs_sgpResolveArgs hV hwf2)) ih.1,
-        by cases chk with | none => trivial | some _ => exact ⟨hc.1, ih.2⟩⟩
+        (checkArgs_sgpResolveArgs hV hwf2)) ih.1, fun p hp => ⟨(hc p hp).1, ih.2 p hp⟩⟩
     | callInd _ bs _ k =>
       obtain ⟨hwf1, hwf2, hwf3⟩ := FlatWf.callInd hwf
-      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf3
-        (by cases chk <;> exact hc)
+      have ih := rewriteExprFlat_wf_calls pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf3 hc
       exact ⟨band_intro (band_intro (checkArg_sgpResolveArg hV hwf1)
-        (checkArgs_sgpResolveArgs hV hwf2)) ih.1, by cases chk <;> exact ih.2⟩
-    | _ => exact False.elim (Bool.false_ne_true hval)
+        (checkArgs_sgpResolveArgs hV hwf2)) ih.1, ih.2⟩
+    | _ => exact false_elim hval
   | node2 pt pe =>
     cases tf with
     | stackalloc _ _ ts body k =>
@@ -532,32 +533,26 @@ private theorem rewriteExprFlat_wf_calls {chk : Option (List SigEntry × List Sy
         ⟨rfl, LabelTrieOk.empty _⟩
       have hLb := hL0.cons true (.keep 0) fun _ => ⟨Nat.zero_lt_one, rfl⟩
       have ih1 := rewriteExprFlat_wf_calls pt body (hV.pushTup_fresh [i64]) hLb hval1 hwf1
-        (by cases chk with | none => trivial | some _ => exact hc.1)
+        (fun p hp => (hc p hp).1)
       have ih2 := rewriteExprFlat_wf_calls pe k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval2 hwf2
-        (by cases chk with | none => trivial | some _ => exact hc.2)
-      exact ⟨band_intro ih1.1 ih2.1,
-        by cases chk with | none => trivial | some _ => exact ⟨ih1.2, ih2.2⟩⟩
+        (fun p hp => (hc p hp).2)
+      exact ⟨band_intro ih1.1 ih2.1, fun p hp => ⟨ih1.2 p hp, ih2.2 p hp⟩⟩
     | jnz _ t e =>
       obtain ⟨hval1, hval2⟩ := band_true hval
       obtain ⟨hwf1, hwf2, hwf3⟩ := FlatWf.jnz hwf
-      have ih1 := rewriteExprFlat_wf_calls pt t hV hL hval1 hwf2
-        (by cases chk with | none => trivial | some _ => exact hc.1)
-      have ih2 := rewriteExprFlat_wf_calls pe e hV hL hval2 hwf3
-        (by cases chk with | none => trivial | some _ => exact hc.2)
+      have ih1 := rewriteExprFlat_wf_calls pt t hV hL hval1 hwf2 (fun p hp => (hc p hp).1)
+      have ih2 := rewriteExprFlat_wf_calls pe e hV hL hval2 hwf3 (fun p hp => (hc p hp).2)
       exact ⟨band_intro (band_intro (checkArg_sgpResolveArg hV hwf1) ih1.1) ih2.1,
-        by cases chk with | none => trivial | some _ => exact ⟨ih1.2, ih2.2⟩⟩
-    | _ => exact False.elim (Bool.false_ne_true hval)
+        fun p hp => ⟨ih1.2 p hp, ih2.2 p hp⟩⟩
+    | _ => exact false_elim hval
   | group act pbs pk =>
     cases tf with
     | @group sig bodies k =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.group hwf
-      have hcB : optCallsBs chk bodies := by
-        cases chk with | none => trivial | some _ => exact hc.1
-      have hcK : optCallsTF chk k := by
-        cases chk with | none => trivial | some _ => exact hc.2
+      have hcB : optCallsBs chk bodies := fun p hp => (hc p hp).1
+      have hcK : optCallsTF chk k := fun p hp => (hc p hp).2
       cases act with
-      | unwrap =>
-        exact rewriteExprFlat_wf_calls pk k hV (hL.push_dead sig) hval hwf2 hcK
+      | unwrap => exact rewriteExprFlat_wf_calls pk k hV (hL.push_dead sig) hval hwf2 hcK
       | splice idx =>
         obtain ⟨hval1, hval2⟩ := band_true hval
         have hLspl := LEnvWf_push_splice pbs hV hL (hL.push_dead sig) idx bodies hval1 hwf1 hcB
@@ -567,9 +562,8 @@ private theorem rewriteExprFlat_wf_calls {chk : Option (List SigEntry × List Sy
         have hLf := LEnvWf.push_filter keep sig hL
         have ihB := wf_calls_rewriteFilteredBlocks pbs keep bodies hV hLf hval1 hwf1 hcB
         have ihK := rewriteExprFlat_wf_calls pk k hV hLf hval2 hwf2 hcK
-        exact ⟨band_intro ihB.1 ihK.1,
-          by cases chk with | none => trivial | some _ => exact ⟨ihB.2, ihK.2⟩⟩
-    | _ => exact False.elim (Bool.false_ne_true hval)
+        exact ⟨band_intro ihB.1 ihK.1, fun p hp => ⟨ihB.2 p hp, ihK.2 p hp⟩⟩
+    | _ => exact false_elim hval
 termination_by structural plan
 
 private theorem LEnvWf_push_splice {chk : Option (List SigEntry × List Sym)} {rs : List Ty}
@@ -588,33 +582,28 @@ private theorem LEnvWf_push_splice {chk : Option (List SigEntry × List Sym)} {r
       (sgpInsertTup inLD inLE_B (oneTrue idx sig))
       (sgpInsertTup inLD inLE_P
         (rewriteSpliceLabelsFlat idx pbs inVD inVE inLD_d inLE_Pd bodies)) := by
-  cases pbs with
-  | nil =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | cons _ _ => cases idx <;> exact False.elim (Bool.false_ne_true hval)
-  | cons pb pbs' =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | @cons ts sig' b bs =>
+  cases bodies with
+  | nil => cases pbs <;> exact false_elim hval
+  | @cons ts sig' b bs =>
+    cases pbs with
+    | nil => cases idx <;> exact false_elim hval
+    | cons pb pbs' =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
       dsimp only [pushTypes, List.length_cons]; rw [add_succ_right_comm]
       cases idx with
       | zero =>
         dsimp only [oneTrue, rewriteSpliceLabelsFlat, sgpInsertTup]
-        have hc1 : optCallsTF chk b := by cases chk with | none => trivial | some _ => exact hc.1
         exact LEnvWf.push_dead sig' <| hL.cons true
           (.splice fun ovd old args =>
             rewriteExprFlat pb (inVD + ts.length) (sgpInsertTup inVD inVE args)
               inLD_d inLE_Pd ovd old b)
           fun _ Γc Δc args hVext hLext hcA =>
             rewriteExprFlat_wf_calls pb b ((hV.extend_out hVext).pushTup_args args hcA)
-              (hLd.ext hVext hLext) hval hwf1 hc1
+              (hLd.ext hVext hLext) hval hwf1 (fun p hp => (hc p hp).1)
       | succ idx' =>
         dsimp only [oneTrue, rewriteSpliceLabelsFlat, sgpInsertTup]
-        have hc2 : optCallsBs chk bs := by cases chk with | none => trivial | some _ => exact hc.2
-        exact LEnvWf_push_splice pbs' hV (hL.cons (ts := ts) false .dead (fun h => nomatch h))
-          hLd idx' bs hval hwf2 hc2
+        exact LEnvWf_push_splice pbs' hV (hL.cons (ts := ts) false .dead false_elim)
+          hLd idx' bs hval hwf2 (fun p hp => (hc p hp).2)
 termination_by structural pbs
 
 private theorem wf_calls_rewriteFilteredBlocks
@@ -631,32 +620,25 @@ private theorem wf_calls_rewriteFilteredBlocks
     (hwf : tb.wfCheck Γ Δ = true) (hc : optCallsBs chk tb) :
     (rewriteFilteredBlocksFlat ks pbs inVD inVE inLD inLE_P outVD outLD tb).wfCheck Γ' Δ' = true ∧
       optCallsBs chk (rewriteFilteredBlocksFlat ks pbs inVD inVE inLD inLE_P outVD outLD tb) := by
-  cases pbs with
-  | nil =>
-    cases tb with
-    | nil => exact ⟨rfl, by cases chk <;> exact trivial⟩
-    | cons _ _ =>
-      cases ks with
-      | nil => exact False.elim (Bool.false_ne_true hval)
-      | cons k _ => cases k <;> exact False.elim (Bool.false_ne_true hval)
-  | cons pb pbs' =>
-    cases tb with
-    | nil => exact ⟨rfl, by cases chk <;> exact trivial⟩
-    | @cons ts _ b bs =>
-      obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
-      have hc1 : optCallsTF chk b := by cases chk with | none => trivial | some _ => exact hc.1
-      have hc2 : optCallsBs chk bs := by cases chk with | none => trivial | some _ => exact hc.2
-      cases ks with
-      | nil => exact False.elim (Bool.false_ne_true hval)
-      | cons k ks' =>
+  cases tb with
+  | nil => cases pbs <;> exact ⟨rfl, fun _ _ => trivial⟩
+  | @cons ts _ b bs =>
+    cases ks with
+    | nil => cases pbs <;> exact false_elim hval
+    | cons k ks' =>
+      cases pbs with
+      | nil => cases k <;> exact false_elim hval
+      | cons pb pbs' =>
+        obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
+        have hc1 : optCallsTF chk b := fun p hp => (hc p hp).1
+        have hc2 : optCallsBs chk bs := fun p hp => (hc p hp).2
         cases k with
         | true =>
           obtain ⟨hval1, hval2⟩ := band_true hval
           have ih1 := rewriteExprFlat_wf_calls pb b (hV.pushTup_fresh ts) (hL.push_Vout ts)
             hval1 hwf1 hc1
           have ih2 := wf_calls_rewriteFilteredBlocks pbs' ks' bs hV hL hval2 hwf2 hc2
-          exact ⟨band_intro ih1.1 ih2.1,
-            by cases chk with | none => trivial | some _ => exact ⟨ih1.2, ih2.2⟩⟩
+          exact ⟨band_intro ih1.1 ih2.1, fun p hp => ⟨ih1.2 p hp, ih2.2 p hp⟩⟩
         | false =>
           exact wf_calls_rewriteFilteredBlocks pbs' ks' bs hV hL hval hwf2 hc2
 termination_by structural pbs
@@ -671,7 +653,8 @@ theorem simplifyGroupWithPlanFlat_wfCheck {as rs : List Ty} (plan : SimpPlan) (t
   · exact hwf
   · have hL0 : LEnvWf none (rs := rs) (pushTypes as []) [] [] 0 0 .empty .empty :=
       ⟨rfl, LabelTrieOk.empty _⟩
-    exact (rewriteExprFlat_wf_calls plan tf (VEnvWf.init as) hL0 hval hwf trivial).1
+    exact (rewriteExprFlat_wf_calls plan tf (VEnvWf.init as) hL0 hval hwf
+      (fun _ h => none_elim h)).1
 
 /-- `simplifyGroupPlanFlat` preserves `wfCheck`. -/
 theorem simplifyGroupPlanFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
@@ -693,7 +676,8 @@ theorem simplifyGroupWithPlanFlat_callsOkTF {a : List SigEntry} {e : List Sym}
   · exact hc
   · have hL0 : LEnvWf (some (a, e)) (rs := rs) (pushTypes as []) [] [] 0 0 .empty .empty :=
       ⟨rfl, LabelTrieOk.empty _⟩
-    exact (rewriteExprFlat_wf_calls plan tf (VEnvWf.init as) hL0 hval hwf hc).2
+    exact (rewriteExprFlat_wf_calls plan tf (VEnvWf.init as) hL0 hval hwf
+      (fun _ hp => by cases hp; exact hc)).2 (a, e) rfl
 
 /-- `simplifyGroupPlanFlat` preserves `callsOkTF`. -/
 theorem simplifyGroupPlanFlat_callsOkTF {a : List SigEntry} {e : List Sym}
@@ -719,6 +703,32 @@ theorem simplifyGroupPlanFlat_callsOk {allowed : List SigEntry} {exits : List Sy
 
 /-! ## Weakest-Precondition Refinement (`rewriteExprFlat_wp`) -/
 
+private def WpSplice (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (Γ' : List Ty) (vs' : List ((t : Ty) × Val t))
+    (Δ' : List (List Ty)) (ls' : List ((ts : List Ty) × Cont ts))
+    {ts : List Ty} (body : Nat → Nat → Tup (Arg K) ts → TFlat rs)
+    (xs : Tup Val ts) (m : Mem 64) : Prop :=
+  ∀ (Γc : List Ty) (Δc : List (List Ty))
+    (vsc : List ((t : Ty) × Val t)) (lsc : List ((ts : List Ty) × Cont ts))
+    (args : Tup (Arg K) ts) (args' : Tup (Arg Val) ts),
+    CtxTypes Γc vsc → CtxTypes Δc lsc →
+    LvlExtends Γ' Γc → LvlExtends vs' vsc → LvlExtends Δ' Δc → LvlExtends ls' lsc →
+    checkArgs Γc (idxArgs Γc.length args) = true →
+    denoteArgs vsc (idxArgs Γc.length args) = some args' → vals args' = xs →
+    wp Γ₀ Q X (denote Val Cont (body Γc.length Δc.length args) vsc lsc) m
+
+private def WpEntry (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
+    (Γ' : List Ty) (vs' : List ((t : Ty) × Val t))
+    (Δ' : List (List Ty)) (outLD : Nat)
+    (ls' : List ((ts : List Ty) × Cont ts))
+    {ts : List Ty} (src : Option (Cont ts)) (b : Bool) (pl : PlanLFlat rs ts) : Prop :=
+  b = true → match pl with
+  | .dead => False
+  | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts ∧
+      lookupL ls' ts (outLD - 1 - outLbl) = src
+  | .splice body => ∀ xs m, (match src with | some k => k xs m | none => False) →
+      WpSplice Γ₀ Q X Γ' vs' Δ' ls' body xs m
+
 private def LEnvWp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
     (Γ' : List Ty) (vs' : List ((t : Ty) × Val t))
     (Δ Δ' : List (List Ty)) (inLD outLD : Nat)
@@ -726,21 +736,7 @@ private def LEnvWp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
     (inLE_P : Trie ((ts : List Ty) × PlanLFlat rs ts))
     (ls ls' : List ((ts : List Ty) × Cont ts)) : Prop :=
   CtxTypes Δ ls ∧ Δ'.length = outLD ∧ CtxTypes Δ' ls' ∧
-  LabelTrieOk (fun ts j b pl => b = true → match pl with
-    | .dead => False
-    | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts ∧
-        lookupL ls' ts (outLD - 1 - outLbl) = lookupL ls ts j
-    | .splice body =>
-      ∀ (Γc : List Ty) (Δc : List (List Ty))
-        (vsc : List ((t : Ty) × Val t)) (lsc : List ((ts : List Ty) × Cont ts))
-        (args : Tup (Arg K) ts) (args' : Tup (Arg Val) ts) (xs : Tup Val ts),
-        CtxTypes Γc vsc → CtxTypes Δc lsc →
-        LvlExtends Γ' Γc → LvlExtends vs' vsc → LvlExtends Δ' Δc → LvlExtends ls' lsc →
-        checkArgs Γc (idxArgs Γc.length args) = true →
-        denoteArgs vsc (idxArgs Γc.length args) = some args' →
-        vals args' = xs →
-        ∀ m, (match lookupL ls ts j with | some k => k xs m | none => False) →
-          wp Γ₀ Q X (denote Val Cont (body Γc.length Δc.length args) vsc lsc) m)
+  LabelTrieOk (fun ts j b pl => WpEntry Γ₀ Q X Γ' vs' Δ' outLD ls' (lookupL ls ts j) b pl)
     Δ inLD inLE_B inLE_P
 
 private theorem LEnvWp.cons {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -751,32 +747,11 @@ private theorem LEnvWp.cons {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     {ls ls' : List ((ts : List Ty) × Cont ts)}
     (hL : LEnvWp Γ₀ Q X Γ' vs' Δ Δ' inLD outLD inLE_B inLE_P ls ls')
     {ts : List Ty} (b : Bool) (pl : PlanLFlat rs ts) (src : Cont ts)
-    (hbp : b = true → match pl with
-      | .dead => False
-      | .keep outLbl => outLbl < outLD ∧ listGet? Δ' (outLD - 1 - outLbl) = some ts ∧
-          lookupL ls' ts (outLD - 1 - outLbl) = some src
-      | .splice body =>
-        ∀ (Γc : List Ty) (Δc : List (List Ty))
-          (vsc : List ((t : Ty) × Val t)) (lsc : List ((ts : List Ty) × Cont ts))
-          (args : Tup (Arg K) ts) (args' : Tup (Arg Val) ts) (xs : Tup Val ts),
-          CtxTypes Γc vsc → CtxTypes Δc lsc →
-          LvlExtends Γ' Γc → LvlExtends vs' vsc → LvlExtends Δ' Δc → LvlExtends ls' lsc →
-          checkArgs Γc (idxArgs Γc.length args) = true →
-          denoteArgs vsc (idxArgs Γc.length args) = some args' →
-          vals args' = xs →
-          ∀ m, src xs m → wp Γ₀ Q X (denote Val Cont (body Γc.length Δc.length args) vsc lsc) m) :
+    (hbp : WpEntry Γ₀ Q X Γ' vs' Δ' outLD ls' (some src) b pl) :
     LEnvWp Γ₀ Q X Γ' vs' (ts :: Δ) Δ' (inLD + 1) outLD
       (inLE_B.insert inLD ⟨ts, b⟩) (inLE_P.insert inLD ⟨ts, pl⟩) (⟨ts, src⟩ :: ls) ls' := by
-  refine ⟨.cons hL.1, hL.2.1, hL.2.2.1, hL.2.2.2.cons b pl (fun hb => ?_) (fun h => h)⟩
-  have hlook0 : lookupL (⟨ts, src⟩ :: ls) ts 0 = some src := lookupL_of_listGet? rfl
-  have hbp' := hbp hb
-  cases pl with
-  | dead => exact hbp'
-  | keep _ => exact ⟨hbp'.1, hbp'.2.1, hbp'.2.2.trans hlook0.symm⟩
-  | splice _ =>
-    intro Γc Δc vsc lsc args args' xs hΓc hΔc hVe hVVe hLe hLLe hc hd hv m hm
-    rw [hlook0] at hm
-    exact hbp' Γc Δc vsc lsc args args' xs hΓc hΔc hVe hVVe hLe hLLe hc hd hv m hm
+  refine ⟨.cons hL.1, hL.2.1, hL.2.2.1, hL.2.2.2.cons b pl ?_ fun h => h⟩
+  rw [lookupL_of_listGet? (j := 0) rfl]; exact hbp
 
 private theorem LEnvWp.ext {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {Γ' Γc : List Ty} {vs' vsc : List ((t : Ty) × Val t)}
@@ -802,9 +777,9 @@ private theorem LEnvWp.ext {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     rw [hlenc, hLLe.2 outLbl (hlen' ▸ hbp1.1), ← hlen']
     exact hbp1.2.2
   | splice _ =>
-    intro Γ2 Δ2 vs2 ls2 args args' xs hΓ2 hΔ2 hV2 hVV2 hL2 hLL2 hc hd hv m hm
-    exact hbp1 Γ2 Δ2 vs2 ls2 args args' xs hΓ2 hΔ2
-      (hVe.trans hV2) (hVVe.trans hVV2) (hLe.trans hL2) (hLLe.trans hLL2) hc hd hv m hm
+    intro xs m hm Γ2 Δ2 vs2 ls2 args args' hΓ2 hΔ2 hV2 hVV2 hL2 hLL2 hc hd hv
+    exact hbp1 xs m hm Γ2 Δ2 vs2 ls2 args args' hΓ2 hΔ2
+      (hVe.trans hV2) (hVVe.trans hVV2) (hLe.trans hL2) (hLLe.trans hLL2) hc hd hv
 
 private def tupTrue : (sig : List (List Ty)) → Tup Cont sig
   | [] => ()
@@ -848,12 +823,14 @@ private theorem LEnvWp.push_dead {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X :
     LEnvWp Γ₀ Q X Γ' vs' Δ Δ' inLD outLD inLE_B inLE_P ls ls' →
     LEnvWp Γ₀ Q X Γ' vs' (pushTypes sig Δ) Δ' (inLD + sig.length) outLD
       (sgpInsertTup inLD inLE_B (allFalse sig))
-      (sgpInsertTup inLD inLE_P (deadTupFlat sig)) (pushTup Js ls) ls'
-  | [], (), hL => hL
-  | ts :: sig, (j, js), hL => by
+      (sgpInsertTup inLD inLE_P (deadTupFlat sig)) (pushTup Js ls) ls' := by
+  intro sig; induction sig generalizing Δ inLD inLE_B inLE_P ls with
+  | nil => intro _ hL; exact hL
+  | cons ts sig ih =>
+    intro Js hL
     dsimp only [pushTypes, allFalse, deadTupFlat, sgpInsertTup, pushTup, List.length_cons]
     rw [add_succ_right_comm]
-    exact LEnvWp.push_dead sig js (hL.cons (ts := ts) false .dead j (fun h => nomatch h))
+    exact ih Js.2 (hL.cons (ts := ts) false .dead Js.1 false_elim)
 
 private theorem LEnvWp.push_filter {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {Γ' : List Ty} {vs' : List ((t : Ty) × Val t)} (hΓ' : CtxTypes Γ' vs')
@@ -867,33 +844,31 @@ private theorem LEnvWp.push_filter {Γ₀ : Env} {rs : List Ty} {Q : Post rs} {X
       (inLD + sig.length) (outLD + (filterSig ks sig).length)
       (sgpInsertTup inLD inLE_B (boolTup ks sig))
       (sgpInsertTup inLD inLE_P (expandKeepFlat ks sig (Tup.levels (filterSig ks sig) outLD)))
-      (pushTup (filterSrcTup ks sig Js') ls) (pushTup Js' ls')
-  | _, [], (), hL => hL
-  | [], ts :: sig, (), hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, filterSrcTup,
-      sgpInsertTup, pushTup, List.length_cons]
-    rw [add_succ_right_comm]
-    exact LEnvWp.push_dead sig (tupTrue sig)
-      (hL.cons (ts := ts) false .dead (fun _ _ => True) (fun h => nomatch h))
-  | true :: ks, ts :: sig, (j', js'), hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, filterSrcTup,
-      sgpInsertTup, pushTup, List.length_cons]
-    have hL1 : LEnvWp Γ₀ Q X Γ' vs' Δ (ts :: Δ') inLD (outLD + 1)
-        inLE_B inLE_P ls (⟨ts, j'⟩ :: ls') := by
-      rw [← hL.2.1]
-      exact hL.ext hΓ' (.cons hL.2.2.1) (LvlExtends.refl Γ') (LvlExtends.refl vs')
-        (LvlExtends.cons_right ts Δ') (LvlExtends.cons_right ⟨ts, j'⟩ ls')
-    have hL2 := hL1.cons true (.keep outLD) j' fun _ => by
-      dsimp only; rw [Nat.add_sub_cancel, Nat.sub_self]
-      exact ⟨Nat.lt_succ_self _, rfl, lookupL_of_listGet? rfl⟩
-    rw [add_succ_right_comm inLD, add_succ_right_comm outLD]
-    exact LEnvWp.push_filter hΓ' ks sig js' hL2
-  | false :: ks, ts :: sig, js', hL => by
-    dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, filterSrcTup,
-      sgpInsertTup, pushTup, List.length_cons]
-    rw [add_succ_right_comm]
-    exact LEnvWp.push_filter hΓ' ks sig js'
-      (hL.cons (ts := ts) false .dead (fun _ _ => True) (fun h => nomatch h))
+      (pushTup (filterSrcTup ks sig Js') ls) (pushTup Js' ls') := by
+  intro ks sig; induction sig generalizing ks Δ Δ' inLD outLD inLE_B inLE_P ls ls' with
+  | nil => intro _ hL; exact hL
+  | cons ts sig ih =>
+    intro Js' hL; cases ks with
+    | nil =>
+      dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels, filterSrcTup,
+        sgpInsertTup, pushTup, List.length_cons]
+      rw [add_succ_right_comm]
+      exact LEnvWp.push_dead sig (tupTrue sig)
+        (hL.cons (ts := ts) false .dead (fun _ _ => True) false_elim)
+    | cons k ks =>
+      cases k <;> dsimp only [filterSig, pushTypes, boolTup, expandKeepFlat, Tup.levels,
+        filterSrcTup, sgpInsertTup, pushTup, List.length_cons]
+      · rw [add_succ_right_comm]
+        exact ih ks Js' (hL.cons (ts := ts) false .dead (fun _ _ => True) false_elim)
+      · have hL1 : LEnvWp Γ₀ Q X Γ' vs' Δ (ts :: Δ') inLD (outLD + 1)
+            inLE_B inLE_P ls (⟨ts, Js'.1⟩ :: ls') := by
+          rw [← hL.2.1]
+          exact hL.ext hΓ' (.cons hL.2.2.1) (LvlExtends.refl Γ') (LvlExtends.refl vs')
+            (LvlExtends.cons_right ts Δ') (LvlExtends.cons_right ⟨ts, Js'.1⟩ ls')
+        have hL2 := hL1.cons true (.keep outLD) Js'.1 fun _ => by
+          dsimp only; rw [Nat.add_sub_cancel, Nat.sub_self]
+          exact ⟨Nat.lt_succ_self _, rfl, lookupL_of_listGet? rfl⟩
+        rw [add_succ_right_comm inLD, add_succ_right_comm outLD]; exact ih ks Js'.2 hL2
 
 private def spliceSrcTupFlat (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
     (Γ' : List Ty) (vs' : List ((t : Ty) × Val t))
@@ -906,17 +881,9 @@ private def spliceSrcTupFlat (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPo
   | ts :: sig', .cons b bs =>
     match idx, pbs with
     | 0, .cons pb _ =>
-      (fun (xs : Tup Val ts) (m : Mem 64) =>
-        ∀ (Γc : List Ty) (Δc : List (List Ty))
-          (vsc : List ((t : Ty) × Val t)) (lsc : List ((ts : List Ty) × Cont ts))
-          (args : Tup (Arg K) ts) (args' : Tup (Arg Val) ts),
-          CtxTypes Γc vsc → CtxTypes Δc lsc →
-          LvlExtends Γ' Γc → LvlExtends vs' vsc → LvlExtends Δ' Δc → LvlExtends ls' lsc →
-          checkArgs Γc (idxArgs Γc.length args) = true →
-          denoteArgs vsc (idxArgs Γc.length args) = some args' → vals args' = xs →
-          wp Γ₀ Q X (denote Val Cont
-            (rewriteExprFlat pb (inVD + ts.length) (sgpInsertTup inVD inVE args)
-              inLD_d inLE_Pd Γc.length Δc.length b) vsc lsc) m,
+      (WpSplice Γ₀ Q X Γ' vs' Δ' ls' (fun ovd old args =>
+        rewriteExprFlat pb (inVD + ts.length) (sgpInsertTup inVD inVE args)
+          inLD_d inLE_Pd ovd old b),
        tupTrue sig')
     | idx' + 1, .cons _ pbs' =>
       (fun _ _ => True,
@@ -941,26 +908,21 @@ private theorem LEnvWp_push_splice (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       (sgpInsertTup inLD inLE_P (rewriteSpliceLabelsFlat idx pbs inVD inVE inLD_d inLE_Pd bodies))
       (pushTup (spliceSrcTupFlat Γ₀ Q X Γ' vs' Δ' ls' inVD inVE inLD_d inLE_Pd idx pbs bodies)
         ls) ls' := by
-  cases pbs with
-  | nil =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | cons _ _ => cases idx <;> exact False.elim (Bool.false_ne_true hval)
-  | cons pb pbs' =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | @cons ts sig' b bs =>
+  cases bodies with
+  | nil => cases pbs <;> exact false_elim hval
+  | @cons ts sig' b bs =>
+    cases pbs with
+    | nil => cases idx <;> exact false_elim hval
+    | cons pb pbs' =>
       dsimp only [pushTypes, List.length_cons]; rw [add_succ_right_comm]
       cases idx with
       | zero =>
         dsimp only [oneTrue, rewriteSpliceLabelsFlat, spliceSrcTupFlat, sgpInsertTup, pushTup]
-        refine LEnvWp.push_dead sig' (tupTrue sig') (hL.cons true _ _ ?_)
-        exact fun _ Γc Δc vsc lsc args args' _ hΓc hΔc hVe hVVe hLe hLLe hc hd hv _ hm =>
-          hm Γc Δc vsc lsc args args' hΓc hΔc hVe hVVe hLe hLLe hc hd hv
+        exact LEnvWp.push_dead sig' (tupTrue sig') (hL.cons true _ _ fun _ _ _ hm => hm)
       | succ idx' =>
         dsimp only [oneTrue, rewriteSpliceLabelsFlat, spliceSrcTupFlat, sgpInsertTup, pushTup]
         exact LEnvWp_push_splice Γ₀ Q X inVD outLD inLD_d inVE inLE_Bd inLE_Pd pbs'
-          (hL.cons (ts := ts) false .dead (fun _ _ => True) (fun h => nomatch h)) idx' bs hval
+          (hL.cons (ts := ts) false .dead (fun _ _ => True) false_elim) idx' bs hval
 termination_by structural pbs
 
 mutual
@@ -996,9 +958,10 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       | splice body =>
         have hcArgs := checkArgs_sgpResolveArgs hV.wf hwf2
         rw [← hV.1, ← hL.2.1]; rw [← hV.1] at hcArgs hda'
-        exact hbp' Γ' Δ' vs' ls' (flattenArgs (sgpResolveArgs inVD inVE args)) args'' (vals args')
+        exact hbp' (vals args') m (by rw [hj]; exact h)
+          Γ' Δ' vs' ls' (flattenArgs (sgpResolveArgs inVD inVE args)) args''
           hV.2.1 hL.2.2.1 (LvlExtends.refl _) (LvlExtends.refl _)
-          (LvlExtends.refl _) (LvlExtends.refl _) hcArgs hda' hv m (by rw [hj]; exact h)
+          (LvlExtends.refl _) (LvlExtends.refl _) hcArgs hda' hv
     | ret _ =>
       obtain ⟨vs1, hdv, ha, hden⟩ := FlatWf.denote_ret hΓ hwf
       obtain ⟨vs2, hdv', hv⟩ := denoteArgs_sgpResolveArgs_vals hV ha hdv
@@ -1010,7 +973,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       rw [hden] at h; dsimp only [rewriteExprFlat, denote]; rw [hda']
       dsimp only [wp] at h ⊢; rwa [hv]
     | hlt => exact h
-    | _ => exact False.elim (Bool.false_ne_true hval)
+    | _ => exact false_elim hval
   | node1 pk =>
     cases tf with
     | let_ op k =>
@@ -1021,8 +984,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       exact OpCode.wp_mono op.code _ (fun xs hxs =>
         rewriteExprFlat_wp Γ₀ Q X pk k (hV.pushTup_fresh xs) (hL.push_Vout hV.2.1 xs)
           hval hwf2 m hxs) h
-    | roAddr _ _ => exact False.elim h
-    | fnAddr _ _ => exact False.elim h
+    | roAddr _ _ | fnAddr _ _ => exact False.elim h
     | load t _ k =>
       obtain ⟨a', hda, ha, hwf2, hden⟩ := FlatWf.denote_load hΓ hwf
       obtain ⟨a'', hda', hv⟩ := denoteArg_sgpResolveArg_val hV ha hda
@@ -1060,7 +1022,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
     | callInd _ _ _ _ =>
       obtain ⟨_, _, _, _, _, _, _, hden⟩ := FlatWf.denote_callInd hΓ hwf
       rw [hden] at h; exact False.elim h
-    | _ => exact False.elim (Bool.false_ne_true hval)
+    | _ => exact false_elim hval
   | node2 pt pe =>
     cases tf with
     | stackalloc size _ ts body k =>
@@ -1088,7 +1050,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       dsimp only [wp] at h ⊢; rw [hv]
       exact ⟨fun ht => rewriteExprFlat_wp Γ₀ Q X pt t hV hL hval1 hwf2 m (h.1 ht),
              fun he => rewriteExprFlat_wp Γ₀ Q X pe e hV hL hval2 hwf3 m (h.2 he)⟩
-    | _ => exact False.elim (Bool.false_ne_true hval)
+    | _ => exact false_elim hval
   | group act pbs pk =>
     cases tf with
     | @group sig bodies k =>
@@ -1118,7 +1080,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
         exact rewriteExprFlat_wp Γ₀ Q X pk k hV hLf hval2 hwf2 m
           (h (filterSrcTup keep sig Js')
             (filterSrcTup_closed Γ₀ Q X pbs keep bodies hV hLf Js' hval1 hwf1 hClosed'))
-    | _ => exact False.elim (Bool.false_ne_true hval)
+    | _ => exact false_elim hval
 termination_by structural plan
 
 private theorem spliceSrcTupFlat_closed (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X : XPost)
@@ -1135,15 +1097,12 @@ private theorem spliceSrcTupFlat_closed (Γ₀ : Env) {rs : List Ty} (Q : Post r
     (hwf : bodies.wfCheck Γ Δ_d = true) :
     Closed Γ₀ Q X (denoteB Val Cont bodies vs ls_d)
       (spliceSrcTupFlat Γ₀ Q X Γ' vs' Δ' ls' inVD inVE inLD_d inLE_Pd idx pbs bodies) := by
-  cases pbs with
-  | nil =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | cons _ _ => cases idx <;> exact False.elim (Bool.false_ne_true hval)
-  | cons pb pbs' =>
-    cases bodies with
-    | nil => exact False.elim (Bool.false_ne_true hval)
-    | cons b bs =>
+  cases bodies with
+  | nil => cases pbs <;> exact false_elim hval
+  | cons b bs =>
+    cases pbs with
+    | nil => cases idx <;> exact false_elim hval
+    | cons pb pbs' =>
       obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
       cases idx with
       | zero =>
@@ -1175,22 +1134,16 @@ private theorem filterSrcTup_closed (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (
       (denoteB Val Cont (rewriteFilteredBlocksFlat ks pbs inVD inVE inLD inLE_P outVD outLD tb)
         vs' ls') Js') :
     Closed Γ₀ Q X (denoteB Val Cont tb vs ls) (filterSrcTup ks sig Js') := by
-  cases pbs with
-  | nil =>
-    cases tb with
-    | nil => exact trivial
-    | cons _ _ =>
-      cases ks with
-      | nil => exact False.elim (Bool.false_ne_true hval)
-      | cons k _ => cases k <;> exact False.elim (Bool.false_ne_true hval)
-  | cons pb pbs' =>
-    cases tb with
-    | nil => exact trivial
-    | cons b bs =>
-      obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
-      cases ks with
-      | nil => exact False.elim (Bool.false_ne_true hval)
-      | cons k ks' =>
+  cases tb with
+  | nil => exact trivial
+  | cons b bs =>
+    cases ks with
+    | nil => cases pbs <;> exact false_elim hval
+    | cons k ks' =>
+      cases pbs with
+      | nil => cases k <;> exact false_elim hval
+      | cons pb pbs' =>
+        obtain ⟨hwf1, hwf2⟩ := FlatWf.cons hwf
         cases k with
         | true =>
           rcases Js' with ⟨_, js'⟩

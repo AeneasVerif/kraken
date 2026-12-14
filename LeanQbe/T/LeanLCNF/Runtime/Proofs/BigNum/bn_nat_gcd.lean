@@ -19,7 +19,6 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
@@ -79,9 +78,9 @@ private theorem bn_nat_gcd_single_wp {Γ : Env}
       (BitVec.ofNat 64 scrLimbs.length).toNat := by
     rw [show limbLenNat xVal = nx from rfl, hnx_mod, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen64]
     exact hx_scr
-  apply bn_require_scratch_call_wp Γ hReq hscr0 hnx_req (by framecalc using hm)
+  apply bn_require_scratch_call_wp Γ hReq hscr0 hnx_req (by fperm hm)
   dsimp only
-  apply bn_load_nat_call_wp Γ hLoad (dstXs := scrLimbs) hx hx_scr (by framecalc using hm)
+  apply bn_load_nat_call_wp Γ hLoad (dstXs := scrLimbs) hx hx_scr (by fperm hm)
   intro scrLimbs' m' hlen' hval' _ hm'; dsimp only
   apply bn_nat_from_limbs_call_wp Γ hFrom (bufXs := scrLimbs') (objs := objs)
     (by rw [hnx_mod, hlen']; exact hx_scr) (hnx_mod ▸ hnx_max) h48
@@ -89,11 +88,11 @@ private theorem bn_nat_gcd_single_wp {Γ : Env}
       have htl := limbLenNat_trimLenLoop (xs := scrLimbs') (n := nx) (hlen' ▸ hx_scr)
       rw [hnx_mod, hval'] at hge; rw [hval'] at htl; rw [hnx_mod]
       change _ ∨ _; rw [← htl]; exact hx_alloc hge)
-    (by framecalc using hm')
+    (by fperm hm')
   intro res st' objs'' m'' hmeta hrem hb' hrep' hsmall hbig hm''
   rw [wp_ret]; rw [hnx_mod, hval'] at hrep' hsmall hbig
   have hm''_fin : (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs'' ⋆ R) m'' := by
-    unfold bigNumRtInv; rw [hlen']; framecalc using hm''
+    unfold bigNumRtInv; rw [hlen']; fperm hm''
   exact hpost res st' scrLimbs' objs'' m'' hmeta hrem
     (BigNumRtWf.with_state_len hwf hb' hlen')
     (by simpa [hx_gcd] using hrep') (objs_mem_of_from_limbs hsmall hbig) hm''_fin
@@ -123,13 +122,13 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
   have hmaxn_max : maxn ≤ mpzMaxLimbs :=
     Nat.max_le.mpr ⟨limbLenNat_le_max_of_natRep hna, limbLenNat_le_max_of_natRep hnb⟩
   have hmaxn_lt : maxn < 2 ^ 64 := Nat.lt_of_le_of_lt hmaxn_max (by decide)
-  unfold bnNatGcdMainExpr bigNumRtInv at *; c0_hstraight
+  unfold bnNatGcdMainExpr bigNumRtInv at *; c0_hsteps_nogrp
   apply bn_require_scratch_call_wp Γ hReq (cap := BitVec.ofNat 64 scrLimbs.length) hscr0
     (by rw [BitVec.toNat_mul, show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen64, Nat.mod_eq_of_lt hmaxn_lt,
           Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h4max hlen64)]; exact h4max)
-    (by framecalc using hmG)
-  c0_hstraight
+    (by fperm hmG)
+  c0_hsteps_nogrp
   let bufA := scr; let bufB := scr + 8#64 * BitVec.ofNat 64 maxn
   let bufQ := scr + 16#64 * BitVec.ofNat 64 maxn; let bufR := scr + 24#64 * BitVec.ofNat 64 maxn
   have hbufB : bufB = scr + BitVec.ofNat 64 (8 * maxn) := by
@@ -166,12 +165,12 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
       (array64 scr scr4 ⋆ array64 (scr + BitVec.ofNat 64 (8 * (4 * maxn))) sTail) ⋆
       lcnfHeap objs ⋆ R) mJ at hmG
     rw [hsplit4, ← hbufB, ← hbufQ, ← hbufR] at hmG
-    dsimp only [bufA, sA0, sB0, sQ0, sR0, R_no_heap]; framecalc using hmG
+    dsimp only [bufA, sA0, sB0, sQ0, sR0, R_no_heap]; fperm hmG
   apply bn_load_nat_call_wp Γ hLoad (dstXs := sA0) hna (hsA0 ▸ Nat.le_max_left na nb) hm_lda
   intro sA1 mG1 hsA1_len hsA1_val _ hmG1
   have hm_ldb : (lcnfHeap objs ⋆ array64 bufB sB0 ⋆
       (array64 bufA sA1 ⋆ array64 bufQ sQ0 ⋆ array64 bufR sR0 ⋆ R_no_heap)) mG1 := by
-    framecalc using hmG1
+    fperm hmG1
   apply bn_load_nat_call_wp Γ hLoad (dstXs := sB0) hnb (hsB0 ▸ Nat.le_max_right na nb) hm_ldb
   intro sB1 mG2 hsB1_len hsB1_val _ hmG2
   have hPermBase : GcdBufPerm scr maxn bufA bufB bufQ bufR := by
@@ -209,7 +208,7 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
            array64 (scr + BitVec.ofNat 64 (8 * (4 * maxn))) sTail ⋆
            cell64 (rt + 33672#64) scr ⋆
            cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) mB := by
-        dsimp [R_loop, R_no_heap] at hmB; framecalc using hmB
+        dsimp [R_loop, R_no_heap] at hmB; fperm hmB
       apply bn_nat_from_limbs_call_wp Γ hFrom (bufXs := sU') (objs := objs)
         (hsU' ▸ hna'Le) (Nat.le_trans hna'Le hmaxn_max) h48
         (fun hge => by
@@ -222,14 +221,14 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
         (array64 (scr + BitVec.ofNat 64 (8 * (4 * maxn))) sTail ⋆ rtC0Inv rt st' ⋆
           cell64 (rt + 33672#64) scr ⋆
           cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ lcnfHeap objs' ⋆ R)
-        m' hsU' hsV' hsT0' hsT1' (by framecalc using hm')
+        m' hsU' hsV' hsT0' hsT1' (by fperm hm')
       let scrLimbs' := scr4' ++ sTail
       have hlen_scr' : scrLimbs'.length = scrLimbs.length := by
         dsimp [scrLimbs']; rw [List.length_append, hscr4'Len, hsTailLen]
         exact Nat.add_sub_of_le h4max
       have hm'_fin : (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' := by
         unfold bigNumRtInv; rw [hlen_scr', ← array64_join2 scr scr4' sTail (4 * maxn) hscr4'Len]
-        framecalc using hm4'
+        fperm hm4'
       exact hpost res st' scrLimbs' objs' m' hmeta hrem
         (BigNumRtWf.with_state_len hwf hb' hlen_scr') hrep_g
         (objs_mem_of_from_limbs hsmall hbig) hm'_fin
@@ -251,8 +250,8 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
     apply bn_cmp_call_wp Γ hCmp (aXs := sA1) (bXs := sB1)
       (by rw [hna_to, hsA1_len, hsA0]; exact Nat.le_max_left _ _)
       (by rw [hnb_to, hsB1_len, hsB0]; exact Nat.le_max_right _ _)
-      (by framecalc using hmG2)
-    rw [hna_to, hnb_to, hsA1_val, hsB1_val]; c0_hstraight; c0_hstep
+      (by fperm hmG2)
+    rw [hna_to, hnb_to, hsA1_val, hsB1_val]; c0_hsteps_nogrp
     · have hlt_ab : aVal < bVal := Nat.lt_of_not_ge fun hge => by
         have hcmp_f : (cmpResult64 aVal bVal).slt 0#64 = false := by
           unfold cmpResult64; simp [Nat.not_lt_of_ge hge]; split <;> decide
@@ -261,7 +260,7 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
       refine ⟨bVal, aVal, sB1, sA1, Nat.pos_of_ne_zero hb0, Nat.le_of_lt hlt_ab,
         Nat.gcd_comm bVal aVal, rfl, rfl, Nat.le_max_right na nb, Nat.le_max_left na nb,
         hsB1_len.trans hsB0, hsA1_len.trans hsA0, hsB1_val, hsA1_val, hPermBase.swap_uv, ?_⟩
-      dsimp only [Arg.val, R_loop]; framecalc using hmG2
+      dsimp only [Arg.val, R_loop]; fperm hmG2
     · have hge_ab : bVal ≤ aVal := Nat.le_of_not_lt fun hlt => by
         have hcmp_t : (cmpResult64 aVal bVal).slt 0#64 = true := by
           unfold cmpResult64; simp [hlt]
@@ -270,7 +269,7 @@ private theorem bn_nat_gcd_main_wp {Γ : Env}
       refine ⟨aVal, bVal, sA1, sB1, Nat.pos_of_ne_zero ha0, hge_ab,
         rfl, rfl, rfl, Nat.le_max_left na nb, Nat.le_max_right na nb,
         hsA1_len.trans hsA0, hsB1_len.trans hsB0, hsA1_val, hsB1_val, hPermBase, ?_⟩
-      dsimp only [Arg.val, R_loop]; framecalc using hmG2
+      dsimp only [Arg.val, R_loop]; fperm hmG2
 
 public theorem bn_nat_gcd_wp (Γ : Env)
     (hLen : Γ.Has "bn_nat_len" bnNatLenSpec)
@@ -291,76 +290,86 @@ public theorem bn_nat_gcd_wp (Γ : Env)
   have hnb_max : nb ≤ 33554429 := show nb ≤ mpzMaxLimbs from limbLenNat_le_max_of_natRep hnb
   have hna_lt64 : na < 2 ^ 64 := Nat.lt_of_le_of_lt hna_max (by decide)
   have hnb_lt64 : nb < 2 ^ 64 := Nat.lt_of_le_of_lt hnb_max (by decide)
-  apply bn_nat_len_call_wp Γ hLen hna (by framecalc using hm)
-  apply bn_nat_len_call_wp Γ hLen hnb (by framecalc using hm)
+  apply bn_nat_len_call_wp Γ hLen hna (by fperm hm)
+  apply bn_nat_len_call_wp Γ hLen hnb (by fperm hm)
   apply wp_join_group (fun _ _ => False) (by rintro _ _ _ hF; exact hF.elim)
-  intro _ _; c0_hstraight
-  refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) hna_lt64 hna_max) ?_; c0_hstraight
-  refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) hnb_lt64 hnb_max) ?_
+  intro _ _; c0_hsteps_nogrp
   let NonBothZero : Tup Val [] → Mem 64 → Prop := fun _ mG =>
     ¬ (aVal = 0 ∧ bVal = 0) ∧ (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) mG
   apply wp_join_group NonBothZero
-  · rintro _ ⟨⟩ mG ⟨hnot00, hmG⟩; c0_hstraight
-    by_cases ha0 : aVal = 0
-    · have hna0 : na = 0 := by dsimp [na]; rw [ha0, limbLenNat_zero]
+  · rintro _ ⟨⟩ mG ⟨hnot00, hmG⟩; c0_hsteps_nogrp
+    · have hna0 : na = 0 := by
+        have h := congrArg BitVec.toNat ‹BitVec.ofNat 64 na = 0#64›
+        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hna_lt64] at h
+      have ha0 : aVal = 0 := by
+        by_cases h0 : aVal = 0
+        · exact h0
+        · exact absurd (limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero h0)) (by omega)
       have hb0 : bVal ≠ 0 := fun hb => hnot00 ⟨ha0, hb⟩
       rcases hgcd with ⟨_, hb_eq⟩ | ⟨_, _, h1, h2⟩ | ⟨h1, _⟩ | ⟨h1, _⟩
       · exact absurd hb_eq hb0
-      · refine l2c_wp_jnz_true Γ (by simp [na, hna0]) ?_
-        exact bn_nat_gcd_single_wp hReq hLoad hFrom hwf hnb h1 h2
+      · exact bn_nat_gcd_single_wp hReq hLoad hFrom hwf hnb h1 h2
           (by rw [ha0, Nat.gcd_zero_left]) hmG hpost
       · exact absurd ha0 h1
       · exact absurd ha0 h1
-    · have hna_pos : 0 < na := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero ha0)
-      refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false hna_lt64 hna_pos) ?_; c0_hstraight
-      by_cases hb0 : bVal = 0
-      · have hnb0 : nb = 0 := by dsimp [nb]; rw [hb0, limbLenNat_zero]
-        rcases hgcd with ⟨ha_eq, _⟩ | ⟨h1, _⟩ | ⟨_, _, h1, h2⟩ | ⟨_, h2, _⟩
-        · exact absurd ha_eq ha0
-        · exact absurd h1 ha0
-        · refine l2c_wp_jnz_true Γ (by simp [nb, hnb0]) ?_
-          exact bn_nat_gcd_single_wp hReq hLoad hFrom hwf hna h1 h2
-            (by rw [hb0, Nat.gcd_zero_right]) hmG hpost
-        · exact absurd hb0 h2
-      · have hnb_pos : 0 < nb := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hb0)
-        rcases hgcd with ⟨ha_eq, _⟩ | ⟨h1, _⟩ | ⟨_, h2, _⟩ | ⟨_, _, h4max, hg_alloc⟩
-        · exact absurd ha_eq ha0
-        · exact absurd h1 ha0
-        · exact absurd h2 hb0
-        · refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false hnb_lt64 hnb_pos) ?_
-          let maxn := max na nb
-          let MaxJoin : Tup Val [i64] → Mem 64 → Prop := fun y mJ =>
-            y.1 = BitVec.ofNat 64 maxn ∧ mJ = mG
-          apply wp_join_group MaxJoin
-          · rintro _ ⟨maxnBV, ⟨⟩⟩ mJ ⟨hmaxBV, rfl⟩
-            dsimp only at hmaxBV ⊢; rw [hmaxBV]
-            exact bn_nat_gcd_main_wp hReq hLoad hCmp hDivMod hTrim hFrom hwf hna hnb ha0 hb0
-              h4max hg_alloc hmG hpost
-          · intro Jmax hJmax; c0_hstraight
-            by_cases hgt : na > nb
-            · refine l2c_wp_jnz_true Γ (bv64_ult_ofNat_true hnb_lt64 hna_lt64 hgt) ?_
-              rw [wp_jump]; exact hJmax _ mG ⟨by
-                dsimp only [vals, Arg.val, maxn, na, nb]
-                rw [Nat.max_eq_left (Nat.le_of_lt hgt)], rfl⟩
-            · refine l2c_wp_jnz_false Γ
-                (bv64_ult_ofNat_false hnb_lt64 hna_lt64 (Nat.le_of_not_lt hgt)) ?_
-              rw [wp_jump]; exact hJmax _ mG ⟨by
-                dsimp only [vals, Arg.val, maxn, na, nb]
-                rw [Nat.max_eq_right (Nat.le_of_not_lt hgt)], rfl⟩
-  · intro J hJ; dsimp only; c0_hstraight
-    by_cases ha0 : aVal = 0
-    · have hna0 : na = 0 := by dsimp [na]; rw [ha0, limbLenNat_zero]
-      refine l2c_wp_jnz_true Γ (by simp [na, hna0]) ?_; c0_hstraight
-      by_cases hb0 : bVal = 0
-      · have hnb0 : nb = 0 := by dsimp [nb]; rw [hb0, limbLenNat_zero]
-        refine l2c_wp_jnz_true Γ (by simp [nb, hnb0]) ?_; rw [wp_ret]
-        exact hpost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hwf
-          (by simp [ha0, hb0, natRep]) (fun o ho => ho) hm
-      · have hnb_pos : 0 < nb := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hb0)
-        refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false hnb_lt64 hnb_pos) ?_; rw [wp_jump]
-        exact hJ () m ⟨fun ⟨_, hb⟩ => hb0 hb, hm⟩
-    · have hna_pos : 0 < na := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero ha0)
-      refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false hna_lt64 hna_pos) ?_; rw [wp_jump]
-      exact hJ () m ⟨fun ⟨ha, _⟩ => ha0 ha, hm⟩
+    · have ha0 : aVal ≠ 0 := fun ha => ‹¬ BitVec.ofNat 64 na = 0#64› (by simp [na, ha, limbLenNat])
+      have hnb0 : nb = 0 := by
+        have h := congrArg BitVec.toNat ‹BitVec.ofNat 64 nb = 0#64›
+        rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnb_lt64] at h
+      have hb0 : bVal = 0 := by
+        by_cases h0 : bVal = 0
+        · exact h0
+        · exact absurd (limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero h0)) (by omega)
+      rcases hgcd with ⟨ha_eq, _⟩ | ⟨h1, _⟩ | ⟨_, _, h1, h2⟩ | ⟨_, h2, _⟩
+      · exact absurd ha_eq ha0
+      · exact absurd h1 ha0
+      · exact bn_nat_gcd_single_wp hReq hLoad hFrom hwf hna h1 h2
+          (by rw [hb0, Nat.gcd_zero_right]) hmG hpost
+      · exact absurd hb0 h2
+    · have ha0 : aVal ≠ 0 := fun ha => ‹¬ BitVec.ofNat 64 na = 0#64› (by simp [na, ha, limbLenNat])
+      have hb0 : bVal ≠ 0 := fun hb => ‹¬ BitVec.ofNat 64 nb = 0#64› (by simp [nb, hb, limbLenNat])
+      rcases hgcd with ⟨ha_eq, _⟩ | ⟨h1, _⟩ | ⟨_, h2, _⟩ | ⟨_, _, h4max, hg_alloc⟩
+      · exact absurd ha_eq ha0
+      · exact absurd h1 ha0
+      · exact absurd h2 hb0
+      · let maxn := max na nb
+        let MaxJoin : Tup Val [i64] → Mem 64 → Prop := fun y mJ =>
+          y.1 = BitVec.ofNat 64 maxn ∧ mJ = mG
+        apply wp_join_group MaxJoin
+        · rintro _ ⟨maxnBV, ⟨⟩⟩ mJ ⟨hmaxBV, rfl⟩
+          dsimp only at hmaxBV ⊢; rw [hmaxBV]
+          exact bn_nat_gcd_main_wp hReq hLoad hCmp hDivMod hTrim hFrom hwf hna hnb ha0 hb0
+            h4max hg_alloc hmG hpost
+        · intro Jmax hJmax; c0_hsteps_nogrp
+          · have hgt : na > nb := by
+              rw [Nat.mod_eq_of_lt hna_lt64, Nat.mod_eq_of_lt hnb_lt64] at hc; exact hc
+            exact hJmax _ mG ⟨by
+              dsimp only [vals, Arg.val, maxn, na, nb]; rw [Nat.max_eq_left (Nat.le_of_lt hgt)],
+              rfl⟩
+          · have hle : na ≤ nb := by
+              rw [Nat.mod_eq_of_lt hna_lt64, Nat.mod_eq_of_lt hnb_lt64] at hc; omega
+            exact hJmax _ mG ⟨by
+              dsimp only [vals, Arg.val, maxn, na, nb]; rw [Nat.max_eq_right hle], rfl⟩
+  · intro J hJ; dsimp only; c0_hsteps_nogrp
+    · have ha0 : aVal = 0 := by
+        have h := congrArg BitVec.toNat ‹BitVec.ofNat 64 na = 0#64›
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hna_lt64] at h
+        change na = 0 at h
+        by_cases h0 : aVal = 0
+        · exact h0
+        · exact absurd (limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero h0)) (by omega)
+      have hb0 : bVal = 0 := by
+        have h := congrArg BitVec.toNat ‹BitVec.ofNat 64 nb = 0#64›
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnb_lt64] at h
+        change nb = 0 at h
+        by_cases h0 : bVal = 0
+        · exact h0
+        · exact absurd (limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero h0)) (by omega)
+      exact hpost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hwf
+        (by simp [ha0, hb0, natRep]) (fun o ho => ho) hm
+    · exact hJ () m
+        ⟨fun ⟨_, hb⟩ => ‹¬ BitVec.ofNat 64 nb = 0#64› (by simp [nb, hb, limbLenNat]), hm⟩
+    · exact hJ () m
+        ⟨fun ⟨ha, _⟩ => ‹¬ BitVec.ofNat 64 na = 0#64› (by simp [na, ha, limbLenNat]), hm⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

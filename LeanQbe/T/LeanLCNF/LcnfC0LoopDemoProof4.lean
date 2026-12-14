@@ -454,7 +454,7 @@ private theorem decRefExpr_scalar_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hsc : ptr &&& 1#64 = 1#64) (hcont : wp Γ Q X cont m) :
     wp Γ Q X (decRefExpr rt ptr cont) m := by
   unfold decRefExpr
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin0 (fun (m' : Mem 64) => m' = m)
   · next m' hm' => subst hm'; exact hcont
   · next J hJ =>
@@ -469,7 +469,7 @@ private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (factAccSubExpr rt (boxNat (k' + 1)) cont) m := by
   have hstep := boxNat_sub_step hkLt
   unfold factAccSubExpr
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_state (proj := fun sub : BitVec 64 => (sub, ()))
     (inv := fun sub m' => sub = boxNat k' ∧ m' = m)
   · next sub m' hsub hm' => obtain rfl := hsub; obtain rfl := hm'; exact hcont
@@ -477,10 +477,7 @@ private theorem factAcc_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun _ => ?_, fun hf => absurd (by rw [hstep.1] at hf; exact hf
         : (1#64 != 0#64) = false) (by decide)⟩
-    c0_hstraight
-    rw [wp_jnz]; dsimp only [Arg.val_var]
-    refine ⟨fun ht => absurd (hstep.2.1 ▸ ht) (by decide), fun _ => ?_⟩
-    c0_hstraight
+    c0_hsteps_nogrp
     rw [hstep.2.2]
     exact hJ (boxNat k') m ⟨rfl, rfl⟩
 
@@ -532,7 +529,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
       by unfold natArithRes; rw [Nat.mul_comm]; exact Nat.le_trans hmulMax hmaxLimb,
       fun _ => Or.inr hlenB⟩
   unfold factAccMulExpr
-  c0_hstraight
+  c0_hsteps_nogrp
   fjoin_state (proj := fun prod : BitVec 64 => (prod, ()))
     (inv := fun prod m3 =>
       ∃ (st1 : RtC0State) (scrLimbs1 : List (BitVec 64))
@@ -563,8 +560,9 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
       refine ⟨fun _ => ?_, fun hf => absurd (by
           rw [hcaEq, boxNat_and_boxNat_and_one hcaLt hkLt]; decide :
           ((ca &&& boxNat (k' + 1)) &&& 1#64 != 0#64) = true) (by simp [hf])⟩
-      c0_hstraight
-      rw [hcaEq, boxNat_ushr1_nat hcaLt, boxNat_ushr1_nat hkLt]
+      rw [hcaEq]
+      c0_hstep; c0_hstep; c0_hstep; c0_hstep; c0_hstep; c0_hstep
+      rw [boxNat_ushr1_nat hcaLt, boxNat_ushr1_nat hkLt]
       have hbv1 : BitVec.ofNat 64 accVal * BitVec.ofNat 64 (k' + 1) =
           BitVec.ofNat 64 ((k' + 1) * accVal) := by
         apply BitVec.eq_of_toNat_eq
@@ -584,7 +582,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
           exact Classical.byContradiction fun hne =>
             absurd ((umulw_ov_nat_iff hkLt hcaLt).mp hne) (Nat.not_le_of_gt hmlt)
         refine ⟨fun ht => absurd (hovFalse ▸ ht) (by decide), fun _ => ?_⟩
-        c0_hstraight
+        c0_hsteps_nogrp
         rw [boxNat_umul_nat_eq hmlt]
         refine hJ (boxNat ((k' + 1) * accVal)) mk ⟨st, scrLimbs, [], hpr0, hrem0,
           hremSmall0, hwf, (by simp [natRep, hmlt, boxNat]), (fun _ => rfl),
@@ -740,7 +738,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
     rcases hsh with ⟨hbad, _⟩ | ⟨_, rfl⟩
     · omega
     unfold decRefExpr
-    c0_hstraight
+    c0_hsteps_nogrp
     fjoin0 (fun (m5 : Mem 64) =>
       ∃ (st2 : RtC0State) (objs2 : List LcnfObj),
         st2.PreservesMeta st0 ∧ st2.rem ≤ st0.rem ∧ (resVal < 2 ^ 63 → st2.rem = st0.rem) ∧
@@ -779,9 +777,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
       have hldAcc : loadVal m3 i32 ca = some 1#32 := by
         rw [← haccAddr, ← haccRc]; exact loadVal_i32_cell64_header hm3_acc
       refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hldAcc) ?_
-      c0_hstraight
-      rw [wp_jnz]; dsimp only [Arg.val_var]
-      refine ⟨fun _ => ?_, fun hf => absurd hf (by decide)⟩
+      c0_hsteps_nogrp
       have hm3_dec :
           (rtC0Inv rt st1 ⋆ lcnfHeap (newObj :: objs) ⋆
             (cell64 (rt + 33672#64) scr ⋆
@@ -863,7 +859,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
         hkLt, rfl, hres, hwf, hrep, haccEmpty, haccMpz, hobjsWf, hwkCap, hwkMin, hscrCap,
         hmaxLimb, hremB, hmk⟩ hRec
     dsimp only [Blocks.get, Member.here]
-    c0_hstraight
+    c0_hsteps_nogrp
     have hand1 : ((boxNat k &&& 1#64) &&& 1#64 != 0#64) = true := by
       rw [boxNat_and_one hkLt]; decide
     fjoin_state (proj := fun isOne : BitVec 8 => (isOne, ()))
@@ -872,9 +868,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
         (∃ k', k = k' + 1 ∧ isOne = 0#8 ∧ m1 = mk))
     · next isOne m1 h1 =>
       rcases h1 with ⟨rfl, rfl, rfl⟩ | ⟨k', rfl, rfl, rfl⟩
-      · c0_hstraight
-        rw [wp_jnz]; dsimp only [Arg.val_var]
-        refine ⟨fun ht => absurd ht (by decide), fun _ => ?_⟩
+      · c0_hsteps_nogrp
         refine decRefExpr_scalar_wp (boxNat_and_one hkLt) ?_
         rw [wp_ret]; dsimp only [vals, Arg.val]
         have hvalEq : accVal = resVal := by
@@ -888,9 +882,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
               (by have hwc := preservesMeta_workCap hpr0; rw [hwc] at hwkCap
                   exact Nat.le_trans (Nat.le_succ _) hwkCap), hcl, hrcS⟩)
           hobjsWf hmk
-      · c0_hstraight
-        rw [wp_jnz]; dsimp only [Arg.val_var]
-        refine ⟨fun _ => ?_, fun hf => absurd hf (by decide)⟩
+      · c0_hsteps_nogrp
         refine factAcc_sub_wp hkLt ?_
         have hres' : FactLoop.factAcc k' ((k' + 1) * accVal) = resVal := by
           rw [← factAcc_succ_step, hres]
@@ -919,7 +911,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
     · next J1 hJ1 =>
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun _ => ?_, fun hf => absurd (hand1 ▸ hf) (by decide)⟩
-      c0_hstraight
+      c0_hsteps_nogrp
       cases k with
       | zero =>
         have h1 : (boxNat 0 == 1#64) = true := rfl

@@ -30,8 +30,8 @@ EXPECTED_V0100_CODE_ONLY_SHA512 = (
 POW2_256 = 1 << 256
 
 _TOKEN_RE = re.compile(
-    r"\(|\)|\.node4|\.leaf|\.zero|\bboot0MkChunk1024\b|"
-    r"0x[0-9a-fA-F_]+|\b\d+\b|\bboot0Bank\d+\b"
+    r"\(|\)|\.node4\b|\.leaf\b|\.zero\b|\bboot0MkChunk1024\b|"
+    r"0x[0-9a-fA-F_]+\b|\b\d+\b|\b[A-Za-z_][A-Za-z0-9_]*\b|\S"
 )
 
 
@@ -77,12 +77,17 @@ def _parse_nat_expr(tokens: list[str], pos: int) -> tuple[int, int]:
     raise ValueError(f"unexpected token in Nat expr: {tok!r}")
 
 
-def _parse_expr(tokens: list[str], pos: int, banks: dict[str, object]) -> tuple[object, int]:
+def _parse_expr(
+    tokens: list[str],
+    pos: int,
+    banks: dict[str, object],
+    referenced_banks: list[str] | None = None,
+) -> tuple[object, int]:
     if pos >= len(tokens):
         raise ValueError("unexpected end of ChunkTree4 expression")
     tok = tokens[pos]
     if tok == "(":
-        node, pos = _parse_expr(tokens, pos + 1, banks)
+        node, pos = _parse_expr(tokens, pos + 1, banks, referenced_banks)
         if pos >= len(tokens) or tokens[pos] != ")":
             raise ValueError(f"expected ')' at token index {pos}")
         return node, pos + 1
@@ -92,14 +97,16 @@ def _parse_expr(tokens: list[str], pos: int, banks: dict[str, object]) -> tuple[
         val, pos = _parse_nat_expr(tokens, pos + 1)
         return _Leaf(val), pos
     if tok == ".node4":
-        c0, pos = _parse_expr(tokens, pos + 1, banks)
-        c1, pos = _parse_expr(tokens, pos, banks)
-        c2, pos = _parse_expr(tokens, pos, banks)
-        c3, pos = _parse_expr(tokens, pos, banks)
+        c0, pos = _parse_expr(tokens, pos + 1, banks, referenced_banks)
+        c1, pos = _parse_expr(tokens, pos, banks, referenced_banks)
+        c2, pos = _parse_expr(tokens, pos, banks, referenced_banks)
+        c3, pos = _parse_expr(tokens, pos, banks, referenced_banks)
         return _Node4(c0, c1, c2, c3), pos
     if tok in banks:
+        if referenced_banks is not None:
+            referenced_banks.append(tok)
         return banks[tok], pos + 1
-    raise ValueError(f"unexpected token in ChunkTree4: {tok!r}")
+    raise ValueError(f"unknown bank or unexpected token in ChunkTree4: {tok!r}")
 
 
 def _tree_get(depth: int, node: object, idx: int) -> int:
@@ -118,23 +125,75 @@ def _tree_get(depth: int, node: object, idx: int) -> int:
         node = (node.c0, node.c1, node.c2, node.c3)[q]
 
 
+def _strip_lean_comments(text: str) -> str:
+    """Strip Lean `--` line comments and nested `/- ... -/` block comments, preserving newlines."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    block_depth = 0
+    in_string = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                i += 2
+            elif ch == "-" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "-" and nxt == "-":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "-":
+            block_depth = 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    if block_depth != 0:
+        raise ValueError("unterminated Lean block comment `/-`")
+    return "".join(out)
+
+
 def _extract_chunk_defs(text: str) -> list[tuple[str, str]]:
     """Extract `def <name> : ChunkTree4 := <body...>` definitions (single or multi-line)."""
+    clean = _strip_lean_comments(text)
     def_re = re.compile(
         r"^(?:private\s+|public\s+)?def\s+(boot0Bank\d+|boot0ChunkTree)\s*:\s*ChunkTree4\s*:=",
         re.M,
     )
-    matches = list(def_re.finditer(text))
+    matches = list(def_re.finditer(clean))
     defs: list[tuple[str, str]] = []
     next_decl_re = re.compile(
-        r"^(?:--.*|/-!|/--|end\b|theorem\b|private\b|public\b|"
-        r"def\b|abbrev\b|inductive\b|structure\b)",
+        r"^(?:@\[|#|end\b|section\b|namespace\b|theorem\b|lemma\b|private\b|public\b|"
+        r"def\b|abbrev\b|inductive\b|structure\b|instance\b|axiom\b|opaque\b)",
         re.M,
     )
     for idx, m in enumerate(matches):
         start = m.end()
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
-        body = text[start:end]
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(clean)
+        body = clean[start:end]
         nd = next_decl_re.search(body)
         if nd:
             body = body[: nd.start()]
@@ -155,22 +214,58 @@ def _eval_root_tree(root_tree: object) -> bytes:
     return bytes(out)
 
 
-def _parse_banks_from_texts(texts: list[str]) -> tuple[dict[str, object], object | None]:
-    banks: dict[str, object] = {}
+def _parse_defs_into_banks(
+    text: str,
+    banks: dict[str, object],
+    *,
+    allow_root: bool,
+    source_label: str,
+) -> tuple[list[str], object | None, list[str]]:
+    defined_banks: list[str] = []
     root_tree: object | None = None
-    for text in texts:
-        for name, body in _extract_chunk_defs(text):
-            tokens = _TOKEN_RE.findall(body)
-            if not tokens:
-                raise ValueError(f"empty ChunkTree4 definition for {name}")
+    root_refs: list[str] = []
+    for name, body in _extract_chunk_defs(text):
+        tokens = _TOKEN_RE.findall(body)
+        if not tokens:
+            raise ValueError(f"empty ChunkTree4 definition for {name} in {source_label}")
+        if name == "boot0ChunkTree":
+            if not allow_root:
+                raise ValueError(f"unexpected `boot0ChunkTree` definition in shard {source_label}")
+            if root_tree is not None:
+                raise ValueError(f"duplicate `def boot0ChunkTree : ChunkTree4` in {source_label}")
+            refs: list[str] = []
+            node, end_pos = _parse_expr(tokens, 0, banks, refs)
+            if end_pos != len(tokens):
+                raise ValueError(
+                    f"trailing tokens in {name} ({source_label}): {tokens[end_pos:end_pos + 4]}"
+                )
+            root_tree = node
+            root_refs = refs
+        else:
+            if name in banks:
+                raise ValueError(f"duplicate ChunkTree4 bank definition: {name} ({source_label})")
             node, end_pos = _parse_expr(tokens, 0, banks)
             if end_pos != len(tokens):
-                raise ValueError(f"trailing tokens in {name}: {tokens[end_pos:end_pos + 4]}")
-            if name == "boot0ChunkTree":
-                root_tree = node
-            else:
-                banks[name] = node
-    return banks, root_tree
+                raise ValueError(
+                    f"trailing tokens in {name} ({source_label}): {tokens[end_pos:end_pos + 4]}"
+                )
+            banks[name] = node
+            defined_banks.append(name)
+    return defined_banks, root_tree, root_refs
+
+
+def _validate_root_bank_refs(banks: dict[str, object], root_refs: list[str]) -> None:
+    seen: set[str] = set()
+    dups: list[str] = []
+    for ref in root_refs:
+        if ref in seen:
+            dups.append(ref)
+        seen.add(ref)
+    if dups:
+        raise ValueError(f"duplicate bank reference(s) in boot0ChunkTree: {dups}")
+    missing = [name for name in banks if name not in seen]
+    if missing:
+        raise ValueError(f"boot0ChunkTree missing bank reference(s): {missing}")
 
 
 def reconstruct_boot0_bytes(root: Path, *, force_shards: bool = False) -> bytes:
@@ -188,32 +283,54 @@ def reconstruct_boot0_bytes(root: Path, *, force_shards: bool = False) -> bytes:
 
     lo_path = boot0_dir / "Boot0ImageDataLo.lean"
     hi_path = boot0_dir / "Boot0ImageDataHi.lean"
-    uses_shards = force_shards or (
-        "Boot0ImageDataLo" in main_text and "Boot0ImageDataHi" in main_text
-    )
+    has_shard_imports = "Boot0ImageDataLo" in main_text and "Boot0ImageDataHi" in main_text
+    uses_shards = force_shards or has_shard_imports
 
     if uses_shards:
+        if not has_shard_imports:
+            raise ValueError(
+                "Boot0ImageData.lean missing Boot0ImageDataLo / Boot0ImageDataHi imports"
+            )
         if not (lo_path.is_file() and hi_path.is_file()):
             raise ValueError("missing Boot0ImageDataLo.lean / Boot0ImageDataHi.lean")
-        shard_texts = [lo_path.read_text(encoding="utf-8"), hi_path.read_text(encoding="utf-8")]
-        banks, _ = _parse_banks_from_texts(shard_texts)
-        for i in range(12, 16):
-            banks.setdefault(f"boot0Bank{i:02d}", _ZERO)
-        root_tree = _Node4(
-            _Node4(banks["boot0Bank00"], banks["boot0Bank01"],
-                   banks["boot0Bank02"], banks["boot0Bank03"]),
-            _Node4(banks["boot0Bank04"], banks["boot0Bank05"],
-                   banks["boot0Bank06"], banks["boot0Bank07"]),
-            _Node4(banks["boot0Bank08"], banks["boot0Bank09"],
-                   banks["boot0Bank10"], banks["boot0Bank11"]),
-            _Node4(banks["boot0Bank12"], banks["boot0Bank13"],
-                   banks["boot0Bank14"], banks["boot0Bank15"]),
+        banks: dict[str, object] = {}
+        lo_banks, _, _ = _parse_defs_into_banks(
+            lo_path.read_text(encoding="utf-8"),
+            banks,
+            allow_root=False,
+            source_label="Boot0ImageDataLo.lean",
         )
+        hi_banks, _, _ = _parse_defs_into_banks(
+            hi_path.read_text(encoding="utf-8"),
+            banks,
+            allow_root=False,
+            source_label="Boot0ImageDataHi.lean",
+        )
+        if not lo_banks or not hi_banks:
+            raise ValueError(
+                "missing bank definitions in Boot0ImageDataLo.lean / Boot0ImageDataHi.lean"
+            )
+        _, root_tree, root_refs = _parse_defs_into_banks(
+            main_text,
+            banks,
+            allow_root=True,
+            source_label="Boot0ImageData.lean",
+        )
+        if root_tree is None:
+            raise ValueError("missing `def boot0ChunkTree : ChunkTree4` in Boot0ImageData.lean")
+        _validate_root_bank_refs(banks, root_refs)
         return _eval_root_tree(root_tree)
 
-    _, root_tree = _parse_banks_from_texts([main_text])
+    banks = {}
+    _, root_tree, root_refs = _parse_defs_into_banks(
+        main_text,
+        banks,
+        allow_root=True,
+        source_label="Boot0ImageData.lean",
+    )
     if root_tree is None:
         raise ValueError("missing `def boot0ChunkTree : ChunkTree4`")
+    _validate_root_bank_refs(banks, root_refs)
     return _eval_root_tree(root_tree)
 
 
@@ -259,20 +376,24 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     ext = args.img.read_bytes() if args.img is not None else None
 
-    if args.shards:
-        bs = reconstruct_boot0_bytes(root, force_shards=True)
-        return 0 if _check_digest("Boot0ImageData{Lo,Hi}", bs, ext) else 1
+    try:
+        if args.shards:
+            bs = reconstruct_boot0_bytes(root, force_shards=True)
+            return 0 if _check_digest("Boot0ImageData{Lo,Hi}", bs, ext) else 1
 
-    bs = reconstruct_boot0_bytes(root, force_shards=False)
-    if not _check_digest("Boot0ImageData", bs, ext):
-        return 1
-    boot0_dir = root / "LeanQbe" / "T" / "Examples" / "Quartz" / "Bao1x" / "Verify" / "Boot0"
-    if (boot0_dir / "Boot0ImageDataLo.lean").is_file() and (
-        boot0_dir / "Boot0ImageDataHi.lean"
-    ).is_file():
-        bs_sh = reconstruct_boot0_bytes(root, force_shards=True)
-        if not _check_digest("Boot0ImageData{Lo,Hi}", bs_sh, ext):
+        bs = reconstruct_boot0_bytes(root, force_shards=False)
+        if not _check_digest("Boot0ImageData", bs, ext):
             return 1
+        boot0_dir = root / "LeanQbe" / "T" / "Examples" / "Quartz" / "Bao1x" / "Verify" / "Boot0"
+        if (boot0_dir / "Boot0ImageDataLo.lean").is_file() and (
+            boot0_dir / "Boot0ImageDataHi.lean"
+        ).is_file():
+            bs_sh = reconstruct_boot0_bytes(root, force_shards=True)
+            if not _check_digest("Boot0ImageData{Lo,Hi}", bs_sh, ext):
+                return 1
+    except ValueError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

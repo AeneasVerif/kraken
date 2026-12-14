@@ -400,12 +400,30 @@ private theorem byteStepDelta_eq_of_subConfig_safe {cfg₁ cfg₂ : Config}
   letI : Kraken.Labels := ⟨fun _ => none⟩
   unfold byteStepDelta
   dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
-  rw [fetchDecode_subConfig_of_byteStep1 hsubCopy img baseAddr ms hsafe]
-  cases fetchDecode ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
-      img baseAddr ms.pc with
-  | none => rfl
+  let cfg₁ : Config := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  let cfg₂ : Config := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  change cfg₁.SubConfig cfg₂ at hsubCopy
+  change byteStep1 cfg₁ img baseAddr ms P at hsafe
+  cases hfd₁ : fetchDecode cfg₁ img baseAddr ms.pc with
+  | none =>
+    rw [← fetchDecode_subConfig_of_byteStep1 hsubCopy img baseAddr ms hsafe, hfd₁]
   | some p =>
-    exact congrArg _ (Operation.leakEvents_mono_config hsubCopy prof p.2.op _ ms.data)
+    rcases p with ⟨sz, ins⟩
+    rw [← fetchDecode_subConfig_of_byteStep1 hsubCopy img baseAddr ms hsafe, hfd₁]
+    have hmret : ins.op = .MRET → cfg₁.priv = .M := fun hmr => by
+      have hin : pcInImage baseAddr img.size ms.pc := by
+        by_cases h : pcInImage baseAddr img.size ms.pc
+        · exact h
+        · rw [fetchDecode_of_outside h] at hfd₁; cases hfd₁
+      obtain ⟨st', hr, _⟩ := byteStepRel_exists hsafe
+      obtain ⟨_, ins', hfd', _, hexec⟩ := fetchDecode_some_of_byteStepRel_inImage hin hr
+      rw [hfd₁] at hfd'; injection hfd' with hp; injection hp with _ hins; subst hins
+      rcases ins with ⟨op⟩; dsimp only at hmr; subst hmr
+      unfold execDecoded Instr.interp Operation.interp at hexec
+      cases hpriv : cfg₁.priv
+      · rw [hpriv] at hexec; exact hexec.elim
+      · rfl
+    exact congrArg _ (Operation.leakEvents_mono_config hsubCopy prof ins.op _ ms.data hmret)
 
 /-- **One-Step Byte-Level Config Monotonicity (`byteStepCT_mono_config`, `<= std3`).** -/
 theorem byteStepCT_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig cfg₂)

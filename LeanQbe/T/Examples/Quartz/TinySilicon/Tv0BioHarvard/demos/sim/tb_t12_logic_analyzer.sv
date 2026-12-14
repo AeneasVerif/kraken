@@ -6,7 +6,7 @@
 //   Verification:
 //     1. Wait for DUT ready byte 0x51 on HW UART TX (uo_out[4], baudDiv=8).
 //     2. Drive 256 exact 83.333 ns (4-cycle) 8-channel digital protocol samples
-//        on uio_in[7:0] (with CH0 = uio_in[0] tied to ui_in[1] for QWAIT_UI_RISE!),
+//        on uio_in[7:0] (Pass-5D edgeSrcUio=1 triggers directly on uio[0], ZERO ui_in jumpers!),
 //        containing fast 1-sample-wide 12.000 Msps bursts at start, middle, and
 //        very end of the 256-sample window plus long flat runs (>4.5x RLE!).
 //     3. Assert ZERO Flash CS0# refills during the entire 256-sample capture!
@@ -29,12 +29,12 @@ module tb_t12_logic_analyzer;
   wire [3:0] fl_sd_in    = {3'b000, uo_out[3]};
   wire [3:0] fl_sd_in_oe = 4'b0001;
 
-  // 8-channel Logic Analyzer stimulus driven into uio_in[7:0]
-  // CH0 = probe_ch[0] is also tied to ui_in[1] for zero-jitter QWAIT_UI_RISE!
+  // 8-channel Logic Analyzer stimulus driven directly into uio_in[7:0]
+  // Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000 (edgeSrcUio=1 triggers on uio[0]!)
   reg [7:0] probe_ch = 8'h00;
 
   // Hold ui_in[7:6] = 2'b10 static across reset!
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, 2'b00, probe_ch[0], fl_sd_out[1]};
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_sd_out[1]};
   wire [7:0] uio_in = probe_ch;
 
   qspi_flash_model u_flash (

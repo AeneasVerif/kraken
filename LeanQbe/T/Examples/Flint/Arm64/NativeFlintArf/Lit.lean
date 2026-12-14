@@ -9,12 +9,10 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Meta
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Enc0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Enc1
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Meta
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Enc0
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.Enc1
 
 /-!
 # Pass-2 `ImageLit` Assembly (Arm64 `NativeFlintArf`)

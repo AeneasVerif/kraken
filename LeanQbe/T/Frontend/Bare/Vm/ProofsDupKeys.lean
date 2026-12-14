@@ -276,6 +276,18 @@ private theorem nat_sub_mul4_lt {n w : Nat} (hwn : w < n) (hw0 : 0 < w) :
 private theorem u8_lt_64 (b : UInt8) : b.toNat < 2 ^ 64 :=
   Nat.lt_trans b.toNat_lt (by decide)
 
+private theorem u8_mod_pow (b : UInt8) : b.toNat % 2 ^ 8 % 2 ^ 64 = b.toNat := by
+  rw [Nat.mod_eq_of_lt b.toNat_lt, Nat.mod_eq_of_lt (u8_lt_64 b)]
+
+private theorem u8_mod256_mod64 (b : UInt8) :
+    b.toNat % 256 % 18446744073709551616 = b.toNat := u8_mod_pow b
+
+private theorem bv64_add_eq_ofNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
+    a + b = BitVec.ofNat 64 (a.toNat + b.toNat) :=
+  BitVec.eq_of_toNat_eq (by rw [bv64_add_bv_toNat h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h])
+
+local fc_simp_set! sliceCmpSimp := [zext8_ofNat_toNat, u8_mod_pow, u8_mod256_mod64]
+
 private theorem bv32_zext_u8_toNat (b : UInt8) :
     (BitVec.setWidth 32 (BitVec.ofNat 8 b.toNat)).toNat = b.toNat := by
   have hlt8 := b.toNat_lt
@@ -295,11 +307,11 @@ public theorem bare_slice_le_wp (Γ : Env) :
   c0_hsplit_nobound
   · have hs : sliceLe (toBA wbs) (off1.toNat, len1.toNat) (off2.toNat, len2.toNat) = true := by
       simp only [sliceLe, hc, ↓reduceIte]
-    clear hc; c0_hstraight; rw [hs] at hQ; exact hQ
+    clear hc; frecipe vmRetRw hs hQ
   · have hge' := hc; clear hc; c0_hsplit_nobound
     · have hs : sliceLe (toBA wbs) (off1.toNat, len1.toNat) (off2.toNat, len2.toNat) = false := by
         simp only [sliceLe, hge', ↓reduceIte, show len1.toNat > len2.toNat from hc]
-      clear hc; c0_hstraight; rw [hs] at hQ; exact hQ
+      clear hc; frecipe vmRetRw hs hQ
     · have hlenEq : len1.toNat = len2.toNat :=
         Nat.le_antisymm (Nat.le_of_not_lt hc) (Nat.le_of_not_lt hge')
       clear hc
@@ -319,7 +331,7 @@ public theorem bare_slice_le_wp (Γ : Env) :
               ((wbs.drop (off2.toNat + i.toNat)).take (len1.toNat - i.toNat)))
         (fun (i, ()) _ => len1.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (i, ()) ml hinv ih => ?_)
-      · c0_hstraight
+      · c0_hsteps_nogrp_nobound
         exact hJ _ mem ⟨rfl, Nat.zero_le _, by
           change _ = lexBytesLe ((wbs.drop (off1.toNat + 0)).take (len1.toNat - 0))
             ((wbs.drop (off2.toNat + 0)).take (len1.toNat - 0))
@@ -331,54 +343,39 @@ public theorem bare_slice_le_wp (Γ : Env) :
             Nat.lt_of_lt_of_le (Nat.add_lt_add_left hiLt _) h1
           have h2i : off2.toNat + i.toNat < wbs.length :=
             Nat.lt_of_lt_of_le (Nat.add_lt_add_left (hlenEq ▸ hiLt) _) h2
-          have h64 : wbs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_trans hfit (by decide))
-          c0_hstraight
-          refine wp_load_u8 wire (off1.toNat + i.toNat) h1i h64 hm
-            (bv64_add_ofNat_eq wire off1 i) ?_
-          c0_hstraight
-          refine wp_load_u8 wire (off2.toNat + i.toNat) h2i h64 hm
-            (bv64_add_ofNat_eq wire off2 i) ?_
+          have h64' : wbs.length < 2 ^ 64 := Nat.lt_trans hfit (by decide)
+          have h64 : wbs.length ≤ 2 ^ 64 := Nat.le_of_lt h64'
+          refine wp_load_u8_add wire (off1.toNat + i.toNat) h1i h64 hm
+            (bv64_add_eq_ofNat (Nat.lt_trans h1i h64')) ?_
+          refine wp_load_u8_add wire (off2.toNat + i.toNat) h2i h64 hm
+            (bv64_add_eq_ofNat (Nat.lt_trans h2i h64')) ?_
           have hstep := lexBytesLe_step (wbs := wbs) (off1 := off1.toNat) (off2 := off2.toNat)
             hiLt h1 (hlenEq ▸ h2)
           c0_hsplit_nobound
-          · rw [Nat.mod_eq_of_lt (wbs[off1.toNat + i.toNat]'h1i).toNat_lt,
-              Nat.mod_eq_of_lt (u8_lt_64 (wbs[off1.toNat + i.toNat]'h1i)),
-              Nat.mod_eq_of_lt (wbs[off2.toNat + i.toNat]'h2i).toNat_lt,
-              Nat.mod_eq_of_lt (u8_lt_64 (wbs[off2.toNat + i.toNat]'h2i))] at hc
+          · fsimp [sliceCmpSimp] at hc
             have ht : sliceLe (toBA wbs) (off1.toNat, len1.toNat) (off2.toNat, len2.toNat) =
                 true := by rw [hEq, hstep]; simp only [hc, ↓reduceIte]
-            clear hc; c0_hstraight; rw [ht] at hQ; exact hQ
-          · rw [Nat.mod_eq_of_lt (wbs[off1.toNat + i.toNat]'h1i).toNat_lt,
-              Nat.mod_eq_of_lt (u8_lt_64 (wbs[off1.toNat + i.toNat]'h1i)),
-              Nat.mod_eq_of_lt (wbs[off2.toNat + i.toNat]'h2i).toNat_lt,
-              Nat.mod_eq_of_lt (u8_lt_64 (wbs[off2.toNat + i.toNat]'h2i))] at hc
+            clear hc; frecipe vmRetRw ht hQ
+          · fsimp [sliceCmpSimp] at hc
             have hnab' := hc; clear hc; c0_hsplit_nobound
-            · rw [Nat.mod_eq_of_lt (wbs[off1.toNat + i.toNat]'h1i).toNat_lt,
-                Nat.mod_eq_of_lt (u8_lt_64 (wbs[off1.toNat + i.toNat]'h1i)),
-                Nat.mod_eq_of_lt (wbs[off2.toNat + i.toNat]'h2i).toNat_lt,
-                Nat.mod_eq_of_lt (u8_lt_64 (wbs[off2.toNat + i.toNat]'h2i))] at hc
+            · fsimp [sliceCmpSimp] at hc
               have hf : sliceLe (toBA wbs) (off1.toNat, len1.toNat) (off2.toNat, len2.toNat) =
                   false := by
                 rw [hEq, hstep]; simp only [hnab', ↓reduceIte, show _ > _ from hc]
-              clear hc; c0_hstraight; rw [hf] at hQ; exact hQ
-            · rw [Nat.mod_eq_of_lt (wbs[off1.toNat + i.toNat]'h1i).toNat_lt,
-                Nat.mod_eq_of_lt (u8_lt_64 (wbs[off1.toNat + i.toNat]'h1i)),
-                Nat.mod_eq_of_lt (wbs[off2.toNat + i.toNat]'h2i).toNat_lt,
-                Nat.mod_eq_of_lt (u8_lt_64 (wbs[off2.toNat + i.toNat]'h2i))] at hc
-              have hnba' := hc; clear hc; c0_hstraight
+              clear hc; frecipe vmRetRw hf hQ
+            · fsimp [sliceCmpSimp] at hc
+              have hnba' := hc; clear hc; c0_hsteps_nogrp_nobound
               have hi1 := bv64_add1_toNat (a := i) (Nat.lt_of_le_of_lt
-                (Nat.le_trans (Nat.le_trans hiLt (Nat.le_add_left _ _)) h1)
-                (Nat.lt_trans hfit (by decide)))
+                (Nat.le_trans (Nat.le_trans hiLt (Nat.le_add_left _ _)) h1) h64')
               refine ih (i + 1, ()) ml
                 (by dsimp only; rw [hi1]; exact Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _))
                 ⟨rfl, by rw [hi1]; exact hiLt, ?_⟩
               rw [hEq, hstep, hi1]
               simp only [hnab', gt_iff_lt, hnba', ↓reduceIte]
         · have hiEq : i.toNat = len1.toNat := Nat.le_antisymm hiLe (Nat.le_of_not_lt hc)
-          clear hc; c0_hstraight
           have ht : sliceLe (toBA wbs) (off1.toNat, len1.toNat) (off2.toNat, len2.toNat) =
               true := by rw [hEq, hiEq, Nat.sub_self]; rfl
-          rw [ht] at hQ; exact hQ
+          clear hc; frecipe vmRetRw ht hQ
 
 public theorem bare_slice_eq_wp (Γ : Env) :
     ∀ xs m Q X, sliceEqSpec xs m Q X → Func.wp Γ bare_slice_eq_body xs m Q X := by
@@ -386,11 +383,10 @@ public theorem bare_slice_eq_wp (Γ : Env) :
   unfold Func.wp bare_slice_eq_body
   c0_hsplit_nobound
   · have hne' : len1.toNat ≠ len2.toNat := fun h => hc (BitVec.eq_of_toNat_eq h)
-    clear hc; c0_hstraight
     have hf : (wireSlice (toBA wbs) (off1.toNat, len1.toNat) ==
         wireSlice (toBA wbs) (off2.toNat, len2.toNat)) = false :=
       beq_false_of_ne fun hws => hne' ((wireSlice_eq_iff_forall h1 h2).mp hws).1
-    rw [hf] at hQ; exact hQ
+    clear hc; frecipe vmRetRw hf hQ
   · subst hc
     c0_hsteps_nogrp_nobound
     refine wp_loop_inv (ts := [i64])
@@ -401,7 +397,7 @@ public theorem bare_slice_eq_wp (Γ : Env) :
           wbs[off2.toNat + j]'(nat_add_lt_of_lt_add_le (Nat.lt_of_lt_of_le hj hiLe) h2))
       (fun (i, ()) _ => len1.toNat - i.toNat)
       (fun J hJ => ?_) (fun J (i, ()) ml hinv ih => ?_)
-    · c0_hstraight
+    · c0_hsteps_nogrp_nobound
       exact hJ _ mem ⟨rfl, Nat.zero_le _, fun _ hj => False.elim (Nat.not_lt_zero _ hj)⟩
     · rcases hinv with ⟨rfl, hiLe, hpref⟩
       c0_hsplit_nobound
@@ -409,26 +405,25 @@ public theorem bare_slice_eq_wp (Γ : Env) :
         have h1i : off1.toNat + i.toNat < wbs.length := nat_add_lt_of_lt_add_le hiLt h1
         have h2i : off2.toNat + i.toNat < wbs.length := nat_add_lt_of_lt_add_le hiLt h2
         have h64 : wbs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_trans hfit (by decide))
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u8 wire (off1.toNat + i.toNat) h1i h64 hm
           (bv64_add_ofNat_eq wire off1 i) ?_
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u8 wire (off2.toNat + i.toNat) h2i h64 hm
           (bv64_add_ofNat_eq wire off2 i) ?_
         c0_hsplit_nobound
         · have hbne : wbs[off1.toNat + i.toNat]'h1i ≠ wbs[off2.toNat + i.toNat]'h2i :=
             fun h => hc (by rw [h])
-          clear hc; c0_hstraight
           have hf : (wireSlice (toBA wbs) (off1.toNat, len1.toNat) ==
               wireSlice (toBA wbs) (off2.toNat, len1.toNat)) = false :=
             beq_false_of_ne fun hws =>
               hbne (((wireSlice_eq_iff_forall h1 h2).mp hws).2 i.toNat hiLt)
-          rw [hf] at hQ; exact hQ
+          clear hc; frecipe vmRetRw hf hQ
         · have hbeq : wbs[off1.toNat + i.toNat]'h1i = wbs[off2.toNat + i.toNat]'h2i := by
             apply UInt8.toNat.inj
             have htn := congrArg BitVec.toNat hc
             rw [bv32_zext_u8_toNat, bv32_zext_u8_toNat] at htn; exact htn
-          clear hc; c0_hstraight
+          clear hc; c0_hsteps_nogrp_nobound
           have hi1 := bv64_add1_toNat (a := i) (Nat.lt_of_le_of_lt
             (Nat.le_trans (Nat.le_trans hiLt (Nat.le_add_left _ _)) h1)
             (Nat.lt_trans hfit (by decide)))
@@ -441,12 +436,11 @@ public theorem bare_slice_eq_wp (Γ : Env) :
           · have hje : j = i.toNat := Nat.le_antisymm (Nat.lt_succ_iff.mp hj) (Nat.le_of_not_lt hji)
             subst hje; exact hbeq
       · have hiEq : i.toNat = len1.toNat := Nat.le_antisymm hiLe (Nat.le_of_not_lt hc)
-        clear hc; c0_hstraight
         have ht : (wireSlice (toBA wbs) (off1.toNat, len1.toNat) ==
             wireSlice (toBA wbs) (off2.toNat, len1.toNat)) = true :=
           beq_iff_eq.mpr
             ((wireSlice_eq_iff_forall h1 h2).mpr ⟨rfl, fun j hj => hpref j (hiEq ▸ hj)⟩)
-        rw [ht] at hQ; exact hQ
+        clear hc; frecipe vmRetRw ht hQ
 
 /-! ## 3. WP Proof for `bare_copy_pairs` (`<= std3`) -/
 
@@ -528,7 +522,7 @@ public theorem bare_copy_pairs_wp (Γ : Env) :
     (fun (_, _, rem, ()) _ => rem.toNat)
     (fun J hJ => ?_) (fun J (s, d, rem, ()) ml hinv ih => ?_)
   · have hrem := bv64_sub_toNat hle
-    c0_hstraight
+    c0_hsteps_nogrp_nobound
     exact hJ _ mem
       ⟨ds, by sep_frame hm using [imp_array64, imp_array64], rfl, Nat.le_refl _,
        by rw [hrem, Nat.add_sub_of_le hle],
@@ -541,19 +535,19 @@ public theorem bare_copy_pairs_wp (Γ : Env) :
           hrDec⟩ := copy_pairs_step_bounds hsi hsrem hend hdst hcap hdEq hremPos hss
             (hds'Len.trans hds)
       have hmlD : (array64 dst ds' ⋆ (array64 src ss ⋆ R)) ml := by fperm hml
-      c0_hstraight
+      c0_hsteps_nogrp_nobound
       refine wp_load_u64 src (2 * s.toNat) hs2 (by fperm hml)
         (by dsimp only [Arg.val]; rw [bv64_mul8_double]) ?_
       refine wp_store_u64 dst (2 * d.toNat) hd2 hmlD
         (by dsimp only [Arg.val]; rw [bv64_mul8_double]) fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
-      c0_hstraight
+      c0_hsteps_nogrp_nobound
       refine wp_load_u64 src (2 * s.toNat + 1) hs21 (by fperm hm1)
         (by dsimp only [Arg.val]; rw [bv64_mul8_double_add s 1 rfl]) ?_
       refine wp_store_u64 dst (2 * d.toNat + 1) (by rw [List.length_set]; exact hd21) hm1
         (by dsimp only [Arg.val]; rw [bv64_mul8_double_add d 1 rfl]) fun m2 hm2 => ?_
       dsimp only [Arg.val] at hm2
-      c0_hstraight
+      c0_hsteps_nogrp_nobound
       have hs1 := bv64_add1_toNat hs64
       have hd1 := bv64_add1_toNat hd64
       have hr1 := bv64_sub1_toNat hremPos
@@ -578,7 +572,7 @@ public theorem bare_copy_pairs_wp (Γ : Env) :
         · congr 1
           rw [hdsd, hsis, pairAt_set_two_eq hd21, pairAt_eq_getElem ss hs2 hs21]
     · have hrem0 : rem.toNat = 0 := Nat.eq_zero_of_not_pos hc
-      clear hc; c0_hstraight
+      clear hc; c0_hsteps_nogrp_nobound
       have hsEnd : s.toNat = srcEnd.toNat := by rw [← hsrem, hrem0, Nat.add_zero]
       have hdRes : d = dstI + (srcEnd - srcI) := by
         apply BitVec.eq_of_toNat_eq
@@ -924,6 +918,38 @@ private theorem merge_run_step_bounds {lo p mid q hi o cap ssl dsl : Nat}
       Nat.add_right_comm (lo + (p - lo)) 1 (q - mid), ← hoEq]
   · rw [Nat.sub_add_comm hmidQ, ← Nat.add_assoc, ← hoEq]
 
+private theorem merge_run_store_pair {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {wire src dst o : Val i64} {wbs : List UInt8} {ss ds ds' : List (BitVec 64)}
+    {R : Mem 64 → Prop} {ml : Mem 64} {lo : Nat} {v0 v1 : Val i64} {k : Expr Val Cont rs}
+    (hds'Len : ds'.length = ds.length) (hloO : lo ≤ o.toNat) (ho21 : 2 * o.toNat + 1 < ds'.length)
+    (hpreLo : pairsSlice ds' 0 lo = pairsSlice ds 0 lo)
+    (hmlD : (array64 dst ds' ⋆ (bytes wire wbs ⋆ array64 src ss ⋆ R)) ml)
+    (hk : ∀ (m2 : Mem 64) (ds'' : List (BitVec 64)),
+      (bytes wire wbs ⋆ array64 src ss ⋆ array64 dst ds'' ⋆ R) m2 →
+      ds''.length = ds.length →
+      pairsSlice ds'' 0 lo = pairsSlice ds 0 lo →
+      pairsSlice ds'' lo (o.toNat - lo) = pairsSlice ds' lo (o.toNat - lo) →
+      pairAt ds'' o.toNat = (v0.toNat, v1.toNat) →
+      wp Γ Q X k m2) :
+    wp Γ Q X
+      (.let_ (Op.mk (.add i64) (Arg.var o, Arg.var o, ())) fun p0 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p0.fst, Arg.imm 8, ())) fun p1 =>
+       .let_ (Op.mk (.add i64) (Arg.var dst, Arg.var p1.fst, ())) fun p2 =>
+       .store (Arg.var v0) (Arg.var p2.fst)
+      (.let_ (Op.mk (.add i64) (Arg.var o, Arg.var o, ())) fun p3 =>
+       .let_ (Op.mk (.add i64) (Arg.var p3.fst, Arg.imm 1, ())) fun p4 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p4.fst, Arg.imm 8, ())) fun p5 =>
+       .let_ (Op.mk (.add i64) (Arg.var dst, Arg.var p5.fst, ())) fun p6 =>
+       .store (Arg.var v1) (Arg.var p6.fst) k)) ml :=
+  FC.Head.head_wp_add rfl rfl <|
+    wp_store_u64_idx dst (2 * o.toNat) (Nat.lt_of_succ_lt ho21) hmlD (bv64_mul8_double o)
+      fun _ hm1 => FC.Head.head_wp_add rfl rfl <| FC.Head.head_wp_add rfl rfl <|
+        wp_store_u64_idx dst (2 * o.toNat + 1) (by rw [List.length_set]; exact ho21) hm1
+          (bv64_mul8_double_add o 1 rfl) fun m2 hm2 =>
+            let ⟨ds'', hml2, hLen, hPre0, hPreO, hSet⟩ :=
+              merge_run_write_pair hds'Len hloO ho21 hpreLo hm2
+            hk m2 ds'' hml2 hLen hPre0 hPreO hSet
+
 public theorem bare_merge_run_wp (Γ : Env)
     (hSLE : Γ.Has "bare_slice_le" sliceLeSpec)
     (hCPY : Γ.Has "bare_copy_pairs" copyPairsSpec) :
@@ -954,7 +980,7 @@ public theorem bare_merge_run_wp (Γ : Env)
           sliceLe (toBA wbs) x y = true))
     (fun (p, q, _, ()) _ => (mid.toNat - p.toNat) + (hi.toNat - q.toNat))
     (fun J hJ => ?_) (fun J (p, q, o, ()) ml hinv ih => ?_)
-  · c0_hstraight
+  · c0_hsteps_nogrp_nobound
     refine hJ _ mem ⟨ds, by sep_frame hm using [imp_array64, imp_array64], rfl,
       Nat.le_refl _, h1, Nat.le_refl _, h2, by simp only [Nat.sub_self, Nat.add_zero], rfl, ?_⟩
     simp only [Nat.sub_self, pairsSlice_zero, List.append_nil, List.Pairwise.nil,
@@ -967,18 +993,18 @@ public theorem bare_merge_run_wp (Γ : Env)
       intro hdone
       obtain ⟨hcap1, hlt1, hcap2⟩ := merge_run_exit_bounds hloP hpMid hmidQ hqHi h3 hcap hoEq
       refine hJexit () ml ?_
-      c0_hstraight; c0_hcall hCPY
+      c0_hcall hCPY
       refine ⟨ss, ds', cap, bytes wire wbs ⋆ R,
         by sep_frame hml using [imp_array_i64, imp_array_i64],
         hss, hds'Len.trans hds, hpMid, Nat.le_trans h2 h3, hcap1, hcap, ?_⟩
       intro ds1 m1 hds1Len hpref1 hcop1 hm1
-      c0_hstraight; c0_hcall hCPY
+      c0_hsteps_nogrp_nobound; c0_hcall hCPY
       have ho1Eq : (o + (mid - p)).toNat = o.toNat + (mid.toNat - p.toNat) := by
         rw [BitVec.toNat_add, bv64_sub_toNat hpMid, Nat.mod_eq_of_lt hlt1]
       refine ⟨ss, ds1, cap, bytes wire wbs ⋆ R, hm1, hss,
         hds1Len.trans (hds'Len.trans hds), hqHi, h3, ho1Eq ▸ hcap2, hcap, ?_⟩
       intro ds2 m2 hds2Len hpref2 hcop2 hm2
-      c0_hstraight
+      c0_hsteps_nogrp_nobound
       obtain ⟨hfinPre, hfinPerm, hfinPw⟩ := merge_finish hloP hpMid hmidQ hqHi hdone hoEq ho1Eq
         hpw1 hpw2 hperm hpwO hleP hleQ hpref1 hcop1 hpref2 hcop2
       exact hQ ds2 m2 (hds2Len.trans (hds1Len.trans hds'Len)) (hfinPre.trans hpreLo)
@@ -992,16 +1018,16 @@ public theorem bare_merge_run_wp (Γ : Env)
           merge_run_step_bounds hloP hpLt' hmidQ hqLt' h3 hcap hoEq hss (hds'Len.trans hds)
         have hmlS : (array64 src ss ⋆ (bytes wire wbs ⋆ array64 dst ds' ⋆ R)) ml := by fperm hml
         have hmlD : (array64 dst ds' ⋆ (bytes wire wbs ⋆ array64 src ss ⋆ R)) ml := by fperm hml
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u64 src (2 * p.toNat) hp2 hmlS
           (by dsimp only [Arg.val]; rw [bv64_mul8_double]) ?_
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u64 src (2 * p.toNat + 1) hp21 hmlS
           (by dsimp only [Arg.val]; rw [bv64_mul8_double_add p 1 rfl]) ?_
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u64 src (2 * q.toNat) hq2 hmlS
           (by dsimp only [Arg.val]; rw [bv64_mul8_double]) ?_
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_load_u64 src (2 * q.toNat + 1) hq21 hmlS
           (by dsimp only [Arg.val]; rw [bv64_mul8_double_add q 1 rfl]) ?_
         have hpAt := pairAt_eq_getElem ss hp2 hp21
@@ -1017,22 +1043,17 @@ public theorem bare_merge_run_wp (Γ : Env)
             (mem_pairsSlice_iff.mpr ⟨q.toNat - lo.toNat, hqSub, congrArg (pairAt ss) hqAdd⟩)
           rw [← hqAt] at h; exact h
         refine wp_unroll_group fun Jjoin hJjoin => ?_
-        c0_hstraight; c0_hcall hSLE
+        c0_hcall hSLE
         refine ⟨wbs, array64 src ss ⋆ array64 dst ds' ⋆ R, by fperm hml, hfit, hbdP, hbdQ, ?_⟩
         have ho1 := bv64_add1_toNat ho64
         cases hcmp : sliceLe (toBA wbs) (pairAt ss p.toNat) (pairAt ss q.toNat)
         · rw [hpAt, hqAt, hcmp]; simp only [Bool.false_eq_true, ↓reduceIte]
           c0_hsplit_nobound
           · exact absurd rfl hc
-          · clear hc; c0_hstraight
-            refine wp_store_u64 dst (2 * o.toNat) (Nat.lt_of_succ_lt ho21) hmlD
-              (by dsimp only [Arg.val]; rw [bv64_mul8_double]) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1; c0_hstraight
-            refine wp_store_u64 dst (2 * o.toNat + 1) (by rw [List.length_set]; exact ho21) hm1
-              (by dsimp only [Arg.val]; rw [bv64_mul8_double_add o 1 rfl]) fun m2 hm2 => ?_
-            dsimp only [Arg.val] at hm2; c0_hstraight
-            obtain ⟨ds'', hml2, hds''Len, hpreLo', hpreO', hsetO'⟩ :=
-              merge_run_write_pair hds'Len hloO ho21 hpreLo hm2
+          · clear hc
+            refine merge_run_store_pair hds'Len hloO ho21 hpreLo hmlD
+              fun m2 ds'' hml2 hds''Len hpreLo' hpreO' hsetO' => ?_
+            c0_hsteps_nogrp_nobound
             have hq1 := bv64_add1_toNat hq64
             rw [hqAt] at hsetO'
             obtain ⟨hperm', hpwO', hleP', hleQ'⟩ := merge_step_right hloP hpLt' hmidQ hqLt' hoEq
@@ -1043,15 +1064,10 @@ public theorem bare_merge_run_wp (Γ : Env)
                ho1 ▸ hq1 ▸ hperm', ho1 ▸ hpwO', ho1 ▸ hleP', ho1 ▸ hq1 ▸ hleQ'⟩
         · rw [hpAt, hqAt, hcmp]; simp only [↓reduceIte]
           c0_hsplit_nobound
-          · clear hc; c0_hstraight
-            refine wp_store_u64 dst (2 * o.toNat) (Nat.lt_of_succ_lt ho21) hmlD
-              (by dsimp only [Arg.val]; rw [bv64_mul8_double]) fun m1 hm1 => ?_
-            dsimp only [Arg.val] at hm1; c0_hstraight
-            refine wp_store_u64 dst (2 * o.toNat + 1) (by rw [List.length_set]; exact ho21) hm1
-              (by dsimp only [Arg.val]; rw [bv64_mul8_double_add o 1 rfl]) fun m2 hm2 => ?_
-            dsimp only [Arg.val] at hm2; c0_hstraight
-            obtain ⟨ds'', hml2, hds''Len, hpreLo', hpreO', hsetO'⟩ :=
-              merge_run_write_pair hds'Len hloO ho21 hpreLo hm2
+          · clear hc
+            refine merge_run_store_pair hds'Len hloO ho21 hpreLo hmlD
+              fun m2 ds'' hml2 hds''Len hpreLo' hpreO' hsetO' => ?_
+            c0_hsteps_nogrp_nobound
             have hp1 := bv64_add1_toNat hp64
             rw [hpAt] at hsetO'
             obtain ⟨hperm', hpwO', hleP', hleQ'⟩ := merge_step_left hloP hpLt' hmidQ hqLt' hoEq
@@ -1061,10 +1077,10 @@ public theorem bare_merge_run_wp (Γ : Env)
                hmidQ, hqHi, ho1 ▸ hp1 ▸ hoEqP, hpreLo',
                ho1 ▸ hp1 ▸ hperm', ho1 ▸ hpwO', ho1 ▸ hp1 ▸ hleP', ho1 ▸ hleQ'⟩
           · exact absurd hc (by decide)
-      · have hqGe' := Nat.le_of_not_lt hc; clear hc; c0_hstraight
-        exact hexit (Or.inr (Nat.le_antisymm hqHi hqGe'))
-    · have hpGe' := Nat.le_of_not_lt hc; clear hc; c0_hstraight
-      exact hexit (Or.inl (Nat.le_antisymm hpMid hpGe'))
+      · have hqGe' := Nat.le_of_not_lt hc; clear hc
+        frecipe vmRet (hexit (Or.inr (Nat.le_antisymm hqHi hqGe')))
+    · have hpGe' := Nat.le_of_not_lt hc; clear hc
+      frecipe vmRet (hexit (Or.inl (Nat.le_antisymm hpMid hpGe')))
 
 /-! ## 5. WP Proof for `bare_merge_pass` (`<= std3`) -/
 
@@ -1144,7 +1160,7 @@ public theorem bare_merge_pass_wp (Γ : Env)
             (fun a b => sliceLe (toBA wbs) a b = true))
     (fun (lo, ()) _ => n.toNat - lo.toNat)
     (fun J hJ => ?_) (fun J (lo, ()) ml hinv ih => ?_)
-  · c0_hstraight
+  · c0_hsteps_nogrp_nobound
     exact hJ _ mem ⟨ds, 0, hm, rfl,
       by simp only [Nat.zero_mul, Nat.min_zero]; rfl,
       by rw [show (0 : BitVec 64).toNat = 0 from rfl]; exact List.Perm.refl _,
@@ -1156,14 +1172,14 @@ public theorem bare_merge_pass_wp (Γ : Env)
       obtain ⟨hww64, hlow64, hlo2w64⟩ := merge_pass_sub_lt64 hloLt hn hw hcap
       have hw2Eq : (width + width).toNat = 2 * width.toNat := by
         rw [bv64_add_bv_toNat hww64, Nat.two_mul]
-      c0_hstraight
+      c0_hsteps_nogrp_nobound
       refine wp_unroll_group fun Jmid hJmid => ?_
       have hafterMid : ∀ mid : BitVec 64,
           mid.toNat = min n.toNat (lo.toNat + width.toNat) →
           Jmid (mid, ()) ml := by
         intro mid hmidEq
         refine hJmid (mid, ()) ml ?_
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_unroll_group fun Jhi hJhi => ?_
         have hafterHi : ∀ hi : BitVec 64,
             hi.toNat = min n.toNat (lo.toNat + 2 * width.toNat) →
@@ -1189,11 +1205,11 @@ public theorem bare_merge_pass_wp (Γ : Env)
                 Nat.le_antisymm (hmidEq ▸ Nat.min_le_left _ _) (Nat.le_of_not_lt hmn)
               rw [Nat.sub_eq_zero_of_le (hmidN ▸ hhiN), pairsSlice_zero]
               exact List.Pairwise.nil
-          c0_hstraight; c0_hcall hMR
+          c0_hcall hMR
           refine ⟨wbs, ss, ds', cap, R, hml, hfit, hss, hds'Len.trans hds, hloMid, hmidHi,
             Nat.le_trans hhiN hn, hcap, hbdRun, hpw1, hpw2, ?_⟩
           intro ds'' m' hds''Len hpreLo hpermRun hpwRun hm'
-          c0_hstraight
+          c0_hsteps_nogrp_nobound
           refine ih (hi, ()) m' (by dsimp only; exact Nat.sub_lt_sub_left hloLt hloHi)
             ⟨ds'', j + 1, hm', hds''Len.trans hds'Len,
              by rw [hhiEq, hloEq, Nat.add_mul, Nat.one_mul], ?_, ?_⟩
@@ -1216,10 +1232,10 @@ public theorem bare_merge_pass_wp (Γ : Env)
         c0_hsplit_nobound
         · rw [bv64_sub_mod_eq (Nat.le_of_lt hloLt), Nat.mod_eq_of_lt hww64,
             ← Nat.two_mul] at hc
-          c0_hstraight; exact hafterHi n (Nat.min_eq_left (nat_le_add_of_sub_lt hc)).symm
+          frecipe vmRet (hafterHi n (Nat.min_eq_left (nat_le_add_of_sub_lt hc)).symm)
         · rw [bv64_sub_mod_eq (Nat.le_of_lt hloLt), Nat.mod_eq_of_lt hww64,
             ← Nat.two_mul] at hc
-          have hge2' := hc; clear hc; c0_hstraight
+          have hge2' := hc; clear hc; c0_hsteps_nogrp_nobound
           have hadd : (lo + (width + width)).toNat = lo.toNat + 2 * width.toNat := by
             rw [bv64_add_bv_toNat (hw2Eq ▸ hlo2w64), hw2Eq]
           exact hafterHi (lo + (width + width))
@@ -1227,13 +1243,13 @@ public theorem bare_merge_pass_wp (Γ : Env)
       clear hJmid
       c0_hsplit_nobound
       · rw [bv64_sub_mod_eq (Nat.le_of_lt hloLt)] at hc
-        c0_hstraight; exact hafterMid n (Nat.min_eq_left (nat_le_add_of_sub_lt hc)).symm
+        frecipe vmRet (hafterMid n (Nat.min_eq_left (nat_le_add_of_sub_lt hc)).symm)
       · rw [bv64_sub_mod_eq (Nat.le_of_lt hloLt)] at hc
-        have hge1' := hc; clear hc; c0_hstraight
+        have hge1' := hc; clear hc; c0_hsteps_nogrp_nobound
         have hadd := bv64_add_bv_toNat hlow64
         exact hafterMid (lo + width)
           (by rw [hadd, Nat.min_eq_right (nat_add_le_of_not_sub_lt (Nat.le_of_lt hloLt) hge1')])
-    · have hloGe := Nat.le_of_not_lt hc; clear hc; c0_hstraight
+    · have hloGe := Nat.le_of_not_lt hc; clear hc; c0_hsteps_nogrp_nobound
       have hloEq : lo.toNat = n.toNat :=
         Nat.le_antisymm (hloMin ▸ Nat.min_le_left _ _) hloGe
       rw [hloEq] at hpermLo
@@ -1264,7 +1280,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
     ⟨wbs, ds, ts, cap, R, hm, hfit, hds, hts, hn, hcap, hbd, hQ⟩
   unfold Func.wp bare_check_no_dup_keys_body
   c0_hsplit_nobound
-  · have hnLe1 := hc; clear hc; c0_hstraight
+  · have hnLe1 := hc; clear hc; c0_hsteps_nogrp_nobound
     have ht : hasNoDupsB ((pairsSlice ds 0 n.toNat).map (wireSlice (toBA wbs))) = true :=
       hasNoDupsB_of_length_le_one _ (by simp only [List.length_map, pairsSlice_length]; exact hnLe1)
     rw [ht] at hQ; exact hQ ds ts mem rfl rfl hm
@@ -1283,7 +1299,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
               (fun a b => sliceLe (toBA wbs) a b = true))
       (fun (width, ()) _ => n.toNat - width.toNat)
       (fun J hJ => ?_) (fun J (width, ()) ml hinv ih => ?_)
-    · c0_hstraight
+    · c0_hsteps_nogrp_nobound
       refine hJ _ mem ⟨ds, ts, hm, rfl, rfl, by decide, by decide,
         List.Perm.refl _, fun k hk => ?_⟩
       have h1 : (1 : BitVec 64).toNat = 1 := rfl
@@ -1298,7 +1314,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
           pairsInBounds_perm hperm.symm hbd
         have hw30 : width.toNat < 2 ^ 30 :=
           Nat.lt_of_lt_of_le hwLt' (Nat.le_of_lt (Nat.lt_of_le_of_lt hn hcap))
-        c0_hstraight; c0_hcall hMP
+        c0_hcall hMP
         refine ⟨wbs, ds', ts', cap, R, hml, hfit,
           hds'Len.trans hds, hts'Len.trans hts, hn, hw0, hw30, hcap, hbd', hpw, ?_⟩
         intro ts1 m1 hts1Len hperm1 hpw1 hm1
@@ -1306,7 +1322,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
           Nat.lt_trans (Nat.add_lt_add hwBound hwBound) (by decide)
         have hw2Eq : (width + width).toNat = 2 * width.toNat := by
           rw [bv64_add_bv_toNat hw2Lt64, Nat.two_mul]
-        c0_hstraight
+        c0_hsteps_nogrp_nobound
         refine wp_unroll_group fun Jjoin hJjoin => ?_
         c0_hsplit_nobound
         · rw [Nat.mod_eq_of_lt hw2Lt64, ← Nat.two_mul] at hc
@@ -1321,7 +1337,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
           have hw2_pos : 0 < (width + width).toNat := hw2Eq ▸ Nat.mul_pos (by decide) hw0
           have hw2_30 : (width + width).toNat < 2 ^ 30 :=
             hw2Eq ▸ Nat.lt_of_lt_of_le hw2Lt' (Nat.le_of_lt (Nat.lt_of_le_of_lt hn hcap))
-          c0_hstraight; c0_hcall hMP
+          c0_hcall hMP
           refine ⟨wbs, ts1, ds', cap, R, by fperm hm1, hfit,
             hts1Len.trans (hts'Len.trans hts), hds'Len.trans hds,
             hn, hw2_pos, hw2_30, hcap, hbd1, hpw1', ?_⟩
@@ -1336,7 +1352,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
             have := Nat.mul_lt_mul_of_pos_left (hw2Eq ▸ hw2_30) (by decide : 0 < 2)
             rw [← Nat.mul_assoc] at this
             exact Nat.lt_of_lt_of_le this (by decide)
-          c0_hstraight
+          c0_hsteps_nogrp_nobound
           refine ih ((width + width) + (width + width), ()) m2
             (by dsimp only; rw [hw4Eq]; exact nat_sub_mul4_lt hwLt' hw0)
             ⟨ds2, ts1, by fperm hm2, hds2Len.trans hds'Len, hts1Len.trans hts'Len,
@@ -1348,13 +1364,13 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
             using hpw2
         · rw [Nat.mod_eq_of_lt hw2Lt64, ← Nat.two_mul] at hc
           have hw2Ge' : n.toNat ≤ 2 * width.toNat := Nat.le_of_not_lt hc; clear hc
-          c0_hstraight; c0_hcall hCPY
+          c0_hcall hCPY
           refine ⟨ts1, ds', cap, bytes wire wbs ⋆ R, by fperm hm1,
             hts1Len.trans (hts'Len.trans hts), hds'Len.trans hds, Nat.zero_le _, hn,
             by rw [show (0 : BitVec 64).toNat = 0 from rfl, Nat.zero_add, Nat.sub_zero]; exact hn,
             hcap, ?_⟩
           intro ds2 m2 hds2Len _ hcop2 hm2
-          c0_hstraight
+          c0_hsteps_nogrp_nobound
           have heqSlice : pairsSlice ds2 0 n.toNat = pairsSlice ts1 0 n.toNat := by
             simpa only [show (0 : BitVec 64).toNat = 0 from rfl, Nat.sub_zero] using hcop2
           refine ih (n, ()) m2
@@ -1393,7 +1409,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
               noAdjDupSlices (toBA wbs) (pairsSlice ds' i.toNat (n.toNat - i.toNat)))
           (fun (i, ()) _ => n.toNat - i.toNat)
           (fun J2 hJ2 => ?_) (fun J2 (i, ()) ml2 hinv2 ih2 => ?_)
-        · c0_hstraight
+        · c0_hsteps_nogrp_nobound
           refine hJ2 _ ml ⟨rfl, Nat.lt_trans Nat.zero_lt_one hnGt1, by
             rw [show (0 : BitVec 64).toNat = 0 from rfl, Nat.sub_zero]⟩
         · rcases hinv2 with ⟨rfl, hiLt, hnoAdj⟩
@@ -1405,16 +1421,16 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
             have hi1Lt := hc; clear hc
             obtain ⟨h0, h1, h2, h3, h2', h3'⟩ :=
               nat_two_mul_next_lt hi1Lt hn (hds'Len.trans hds)
-            c0_hstraight
+            c0_hsteps_nogrp_nobound
             refine wp_load_u64 descs (2 * i.toNat) h0 hmlD
               (by dsimp only [Arg.val]; rw [bv64_mul8_double]) ?_
-            c0_hstraight
+            c0_hsteps_nogrp_nobound
             refine wp_load_u64 descs (2 * i.toNat + 1) h1 hmlD
               (by dsimp only [Arg.val]; rw [bv64_mul8_double_add i 1 rfl]) ?_
-            c0_hstraight
+            c0_hsteps_nogrp_nobound
             refine wp_load_u64 descs (2 * i.toNat + 2) h2 hmlD
               (by dsimp only [Arg.val]; rw [bv64_mul8_double_add i 2 rfl]) ?_
-            c0_hstraight
+            c0_hsteps_nogrp_nobound
             refine wp_load_u64 descs (2 * i.toNat + 3) h3 hmlD
               (by dsimp only [Arg.val]; rw [bv64_mul8_double_add i 3 rfl]) ?_
             have hp0 := pairAt_eq_getElem ds' h0 h1
@@ -1432,7 +1448,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
               have h := hbd' (pairAt ds' (i.toNat + 1))
                 (mem_pairsSlice_iff.mpr ⟨i.toNat + 1, hi1Lt, by simp only [Nat.zero_add]⟩)
               rw [← hp1] at h; exact h
-            c0_hstraight; c0_hcall hSEQ
+            c0_hcall hSEQ
             refine ⟨wbs, array (t := i64) descs ds' ⋆ array (t := i64) tmp ts' ⋆ R,
               by fperm hml, hfit, hbd0, hbd1, ?_⟩
             have hstep := noAdjDupSlices_step (wire := toBA wbs) (ws := ds') hi1Lt
@@ -1440,7 +1456,7 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
                 wireSlice (toBA wbs) (pairAt ds' (i.toNat + 1))
             · rw [hp0, hp1]; simp only [heqW, beq_self_eq_true, ↓reduceIte]
               c0_hsplit_nobound
-              · clear hc; c0_hstraight
+              · clear hc; c0_hsteps_nogrp_nobound
                 have hf : hasNoDupsB ((pairsSlice ds 0 n.toNat).map (wireSlice (toBA wbs))) =
                     false := by
                   rw [← hnodupEq, hnoAdj, hstep, heqW, bne_self_eq_false, Bool.false_and]
@@ -1449,13 +1465,13 @@ public theorem bare_check_no_dup_keys_wp (Γ : Env)
             · rw [hp0, hp1]; simp only [beq_false_of_ne heqW, Bool.false_eq_true, ↓reduceIte]
               c0_hsplit_nobound
               · exact absurd rfl hc
-              · clear hc; c0_hstraight
+              · clear hc; c0_hsteps_nogrp_nobound
                 refine ih2 (i + 1, ()) ml2
                   (by dsimp only; rw [hi1Eq]; exact Nat.sub_lt_sub_left hiLt (Nat.lt_succ_self _))
                   ⟨rfl, by rw [hi1Eq]; exact hi1Lt, ?_⟩
                 rw [hnoAdj, hstep, hi1Eq, bne_iff_ne.mpr heqW, Bool.true_and]
           · rw [show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hi1Lt64] at hc
-            have hi1Ge := Nat.le_of_not_lt hc; clear hc; c0_hstraight
+            have hi1Ge := Nat.le_of_not_lt hc; clear hc; c0_hsteps_nogrp_nobound
             have hiEnd : n.toNat - i.toNat = 1 :=
               Nat.le_antisymm (Nat.sub_le_of_le_add (Nat.add_comm i.toNat 1 ▸ hi1Ge))
                 (Nat.sub_pos_of_lt hiLt)

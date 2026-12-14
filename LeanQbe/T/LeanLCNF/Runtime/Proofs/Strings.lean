@@ -9,20 +9,12 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.StringsNv
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_str_alloc_cap
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_write
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.BasicOps
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_decode_cp
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_str_alloc
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_char_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_push
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_append
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_cmp_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_pos_op
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_to_list
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_mk
@@ -53,6 +45,16 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
+private theorem has_at {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {f : Sym} {as bs : List Ty} {S : Spec as bs}
+    (he : ts[i]? = some ⟨f, as, bs, S, false⟩) :
+    Γ.Has f S :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? he) rfl
+
+private theorem allSpecs_nodup :
+    (Runtime.Spec.Strings.allSpecs.map SpecEntry.name).Nodup :=
+  listNodup_nodup (by decide)
+
 /-- Signature list of `Runtime.Spec.Strings.specs` matches `rtR2bMod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Runtime.Spec.Strings.specs.map SpecEntry.sig = rtR2bMod.fns.map Fn.sig := rfl
@@ -61,21 +63,21 @@ public theorem specs_sigs :
 public theorem cert :
     SegCert Runtime.Spec.Strings.externSpecs rtR2bMod.fns Runtime.Spec.Strings.specs := by
   intro Γ hExt hOwn
-  have hAlloc := Runtime.Spec.Strings.has_lcnf_alloc hExt
-  have hFree := Runtime.Spec.Strings.has_lcnf_free_obj hExt
-  have hMarkPers := Runtime.Spec.Strings.has_lcnf_mark_persistent hExt
-  have hIncObj := Runtime.Spec.Strings.has_r2_inc_obj hExt
-  have hDecObj := Runtime.Spec.Strings.has_r2_dec_obj hExt
-  have hMemCpy := Runtime.Spec.Strings.has_r2_mem_copy_bytes hExt
-  have hCmpSlices := Runtime.Spec.Strings.has_r2_cmp_byte_slices hExt
-  have hAllocSarr := Runtime.Spec.Strings.has_r2_alloc_sarray hExt
-  have hAllocArr := Runtime.Spec.Strings.has_r2_alloc_array hExt
-  have hAllocMpz := has_r2b_alloc_mpz hOwn
-  have hStrAllocCap := has_r2b_str_alloc_cap hOwn
-  have hUtf8Len := has_r2b_utf8_len hOwn
-  have hUtf8Write := has_r2b_utf8_write hOwn
-  have hDecodeStep := has_r2b_utf8_decode_step hOwn
-  have hDecodeCp := has_r2b_utf8_decode_cp hOwn
+  have hAlloc := has_at hExt 0 rfl
+  have hFree := has_at hExt 1 rfl
+  have hMarkPers := has_at hExt 3 rfl
+  have hIncObj := has_at hExt 4 rfl
+  have hDecObj := has_at hExt 5 rfl
+  have hMemCpy := has_at hExt 6 rfl
+  have hCmpSlices := has_at hExt 7 rfl
+  have hAllocSarr := has_at hExt 8 rfl
+  have hAllocArr := has_at hExt 9 rfl
+  have hAllocMpz := has_at hOwn 0 rfl
+  have hStrAllocCap := has_at hOwn 1 rfl
+  have hUtf8Len := has_at hOwn 2 rfl
+  have hUtf8Write := has_at hOwn 3 rfl
+  have hDecodeStep := has_at hOwn 4 rfl
+  have hDecodeCp := has_at hOwn 5 rfl
   exact segRow (r2b_alloc_mpz_wp Γ hAlloc) <| segRow (r2b_str_alloc_cap_wp Γ hAlloc) <|
     segRow (r2b_utf8_len_wp Γ) <| segRow (r2b_utf8_write_wp Γ) <|
     segRow (r2b_utf8_decode_step_wp Γ) <| segRow (r2b_utf8_decode_cp_wp Γ) <|
@@ -97,11 +99,11 @@ public abbrev rtR2bEnv : Env := Env.ofTable Runtime.Spec.Strings.allSpecs
 
 /-- `rtR2bEnv` satisfies all `19` own `Strings` specification rows. -/
 public theorem rtR2bEnv_sat : rtR2bEnv.Sat Runtime.Spec.Strings.specs :=
-  segEnv_sat Runtime.Spec.Strings.allSpecs_nodup
+  segEnv_sat allSpecs_nodup
 
 /-- `rtR2bEnv` satisfies the `10` R0/R2 extern specification rows. -/
 public theorem rtR2bEnv_sat_extern : rtR2bEnv.Sat Runtime.Spec.Strings.externSpecs :=
-  segEnv_sat_extern Runtime.Spec.Strings.allSpecs_nodup
+  segEnv_sat_extern allSpecs_nodup
 
 /-- Every function in `rtR2bMod` is well-formed. -/
 public theorem rtR2bMod_allFns_wf : AllFns Fn.Wf rtR2bMod.fns :=
@@ -110,7 +112,7 @@ public theorem rtR2bMod_allFns_wf : AllFns Fn.Wf rtR2bMod.fns :=
 /-- Table implementation witness for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_tableImpl :
     TableImpl rtR2bEnv rtR2bMod.fns Runtime.Spec.Strings.allSpecs :=
-  segMod_tableImpl cert Runtime.Spec.Strings.allSpecs_nodup
+  segMod_tableImpl cert allSpecs_nodup
 
 /-- Whole-module soundness proof for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_moduleOk : ModuleOk rtR2bEnv rtR2bMod :=
@@ -125,12 +127,12 @@ public theorem rtR2bMod_fn_sound {fn : Fn} (hfn : fn ∈ rtR2bMod.fns)
 
 public theorem r2b_alloc_mpz_sound :
     ∀ xs m Q X, r2bAllocMpzSpec xs m Q X → Func.wp rtR2bEnv r2b_alloc_mpz_body xs m Q X :=
-  r2b_alloc_mpz_wp rtR2bEnv (Runtime.Spec.Strings.has_lcnf_alloc rtR2bEnv_sat_extern)
+  r2b_alloc_mpz_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 0 rfl)
 
 public theorem r2b_str_alloc_cap_sound :
     ∀ xs m Q X,
       r2bStrAllocCapSpec xs m Q X → Func.wp rtR2bEnv r2b_str_alloc_cap_body xs m Q X :=
-  r2b_str_alloc_cap_wp rtR2bEnv (Runtime.Spec.Strings.has_lcnf_alloc rtR2bEnv_sat_extern)
+  r2b_str_alloc_cap_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 0 rfl)
 
 public theorem r2b_utf8_len_sound :
     ∀ xs m Q X, r2bUtf8LenSpec xs m Q X → Func.wp rtR2bEnv r2b_utf8_len_body xs m Q X :=
@@ -152,83 +154,83 @@ public theorem r2b_utf8_decode_cp_sound :
 
 public theorem lcnf_str_alloc_sound :
     ∀ xs m Q X, lcnfStrAllocSpec xs m Q X → Func.wp rtR2bEnv lcnf_str_alloc_body xs m Q X :=
-  lcnf_str_alloc_wp rtR2bEnv (has_r2b_str_alloc_cap rtR2bEnv_sat)
+  lcnf_str_alloc_wp rtR2bEnv (has_at rtR2bEnv_sat 1 rfl)
 
 public theorem lcnf_char_op_sound :
     ∀ xs m Q X, lcnfCharOpSpec xs m Q X → Func.wp rtR2bEnv lcnf_char_op_body xs m Q X :=
-  lcnf_char_op_wp rtR2bEnv (has_r2b_utf8_len rtR2bEnv_sat)
+  lcnf_char_op_wp rtR2bEnv (has_at rtR2bEnv_sat 2 rfl)
 
 public theorem lcnf_string_push_sound :
     ∀ xs m Q X, lcnfStringPushSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_push_body xs m Q X :=
-  lcnf_string_push_wp rtR2bEnv (has_r2b_utf8_len rtR2bEnv_sat) (has_r2b_utf8_write rtR2bEnv_sat)
-    (has_r2b_str_alloc_cap rtR2bEnv_sat)
-    (Runtime.Spec.Strings.has_r2_mem_copy_bytes rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_string_push_wp rtR2bEnv (has_at rtR2bEnv_sat 2 rfl) (has_at rtR2bEnv_sat 3 rfl)
+    (has_at rtR2bEnv_sat 1 rfl)
+    (has_at rtR2bEnv_sat_extern 6 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_string_append_sound :
     ∀ xs m Q X,
       lcnfStringAppendSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_append_body xs m Q X :=
-  lcnf_string_append_wp rtR2bEnv (has_r2b_str_alloc_cap rtR2bEnv_sat)
-    (Runtime.Spec.Strings.has_r2_mem_copy_bytes rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_string_append_wp rtR2bEnv (has_at rtR2bEnv_sat 1 rfl)
+    (has_at rtR2bEnv_sat_extern 6 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_string_cmp_op_sound :
     ∀ xs m Q X,
       lcnfStringCmpOpSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_cmp_op_body xs m Q X :=
-  lcnf_string_cmp_op_wp rtR2bEnv (Runtime.Spec.Strings.has_r2_cmp_byte_slices rtR2bEnv_sat_extern)
+  lcnf_string_cmp_op_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 7 rfl)
 
 public theorem lcnf_string_pos_op_sound :
     ∀ xs m Q X,
       lcnfStringPosOpSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_pos_op_body xs m Q X :=
-  lcnf_string_pos_op_wp rtR2bEnv (has_r2b_alloc_mpz rtR2bEnv_sat)
-    (has_r2b_str_alloc_cap rtR2bEnv_sat) (has_r2b_utf8_decode_step rtR2bEnv_sat)
-    (has_r2b_utf8_decode_cp rtR2bEnv_sat)
-    (Runtime.Spec.Strings.has_r2_mem_copy_bytes rtR2bEnv_sat_extern)
+  lcnf_string_pos_op_wp rtR2bEnv (has_at rtR2bEnv_sat 0 rfl)
+    (has_at rtR2bEnv_sat 1 rfl) (has_at rtR2bEnv_sat 4 rfl)
+    (has_at rtR2bEnv_sat 5 rfl)
+    (has_at rtR2bEnv_sat_extern 6 rfl)
 
 public theorem lcnf_string_to_list_sound :
     ∀ xs m Q X,
       lcnfStringToListSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_to_list_body xs m Q X :=
-  lcnf_string_to_list_wp rtR2bEnv (has_r2b_utf8_decode_cp rtR2bEnv_sat)
-    (has_r2b_utf8_decode_step rtR2bEnv_sat)
-    (Runtime.Spec.Strings.has_lcnf_alloc rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_string_to_list_wp rtR2bEnv (has_at rtR2bEnv_sat 5 rfl)
+    (has_at rtR2bEnv_sat 4 rfl)
+    (has_at rtR2bEnv_sat_extern 0 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_string_mk_sound :
     ∀ xs m Q X, lcnfStringMkSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_mk_body xs m Q X :=
-  lcnf_string_mk_wp rtR2bEnv (has_r2b_utf8_len rtR2bEnv_sat) (has_r2b_str_alloc_cap rtR2bEnv_sat)
-    (has_r2b_utf8_write rtR2bEnv_sat) (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_string_mk_wp rtR2bEnv (has_at rtR2bEnv_sat 2 rfl) (has_at rtR2bEnv_sat 1 rfl)
+    (has_at rtR2bEnv_sat 3 rfl) (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_ba_data_sound :
     ∀ xs m Q X, lcnfBaDataSpec xs m Q X → Func.wp rtR2bEnv lcnf_ba_data_body xs m Q X :=
-  lcnf_ba_data_wp rtR2bEnv (Runtime.Spec.Strings.has_r2_alloc_array rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_ba_data_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 9 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_array_mk_sound :
     ∀ xs m Q X, lcnfArrayMkSpec xs m Q X → Func.wp rtR2bEnv lcnf_array_mk_body xs m Q X :=
-  lcnf_array_mk_wp rtR2bEnv (Runtime.Spec.Strings.has_r2_alloc_array rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_inc_obj rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_array_mk_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 9 rfl)
+    (has_at rtR2bEnv_sat_extern 4 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_array_to_list_sound :
     ∀ xs m Q X,
       lcnfArrayToListSpec xs m Q X → Func.wp rtR2bEnv lcnf_array_to_list_body xs m Q X :=
-  lcnf_array_to_list_wp rtR2bEnv (Runtime.Spec.Strings.has_r2_inc_obj rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_lcnf_alloc rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
+  lcnf_array_to_list_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 4 rfl)
+    (has_at rtR2bEnv_sat_extern 0 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
 
 public theorem lcnf_array_replicate_sound :
     ∀ xs m Q X,
       lcnfArrayReplicateSpec xs m Q X → Func.wp rtR2bEnv lcnf_array_replicate_body xs m Q X :=
-  lcnf_array_replicate_wp rtR2bEnv (Runtime.Spec.Strings.has_r2_alloc_array rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_lcnf_mark_persistent rtR2bEnv_sat_extern)
+  lcnf_array_replicate_wp rtR2bEnv (has_at rtR2bEnv_sat_extern 9 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
+    (has_at rtR2bEnv_sat_extern 3 rfl)
 
 public theorem lcnf_nat_to_str_sound :
     ∀ xs m Q X, lcnfNatToStrSpec xs m Q X → Func.wp rtR2bEnv lcnf_nat_to_str_body xs m Q X :=
-  lcnf_nat_to_str_wp rtR2bEnv (has_r2b_str_alloc_cap rtR2bEnv_sat)
-    (has_r2b_alloc_mpz rtR2bEnv_sat) (Runtime.Spec.Strings.has_r2_alloc_sarray rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_r2_dec_obj rtR2bEnv_sat_extern)
-    (Runtime.Spec.Strings.has_lcnf_free_obj rtR2bEnv_sat_extern)
+  lcnf_nat_to_str_wp rtR2bEnv (has_at rtR2bEnv_sat 1 rfl)
+    (has_at rtR2bEnv_sat 0 rfl) (has_at rtR2bEnv_sat_extern 8 rfl)
+    (has_at rtR2bEnv_sat_extern 5 rfl)
+    (has_at rtR2bEnv_sat_extern 1 rfl)
 
 /-- Concrete `Mem 64` NV (`XPost := False`): `lcnf_char_op`. -/
 public theorem nv_lcnf_char_op :
@@ -419,3 +421,79 @@ export LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings (
   nv_lcnf_nat_to_str_zero nv_lcnf_nat_to_str_boxed nv_lcnf_nat_to_str_mpz)
 
 end LeanQbe.T.LeanLCNF
+
+namespace LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+
+open LeanQbe.T
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+
+public theorem has_r2b_alloc_mpz {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "r2b_alloc_mpz" r2bAllocMpzSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 0) rfl) rfl
+
+public theorem has_r2b_str_alloc_cap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "r2b_str_alloc_cap" r2bStrAllocCapSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 1) rfl) rfl
+
+public theorem has_lcnf_char_op {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_char_op" lcnfCharOpSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 7) rfl) rfl
+
+public theorem has_lcnf_string_push {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_push" lcnfStringPushSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 8) rfl) rfl
+
+public theorem has_lcnf_string_append {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_append" lcnfStringAppendSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 9) rfl) rfl
+
+public theorem has_lcnf_string_cmp_op {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_cmp_op" lcnfStringCmpOpSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 10) rfl) rfl
+
+public theorem has_lcnf_string_pos_op {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_pos_op" lcnfStringPosOpSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 11) rfl) rfl
+
+public theorem has_lcnf_string_to_list {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_to_list" lcnfStringToListSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 12) rfl) rfl
+
+public theorem has_lcnf_string_mk {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_string_mk" lcnfStringMkSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 13) rfl) rfl
+
+public theorem has_lcnf_ba_data {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_ba_data" lcnfBaDataSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 14) rfl) rfl
+
+public theorem has_lcnf_array_mk {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_array_mk" lcnfArrayMkSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 15) rfl) rfl
+
+public theorem has_lcnf_array_to_list {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_array_to_list" lcnfArrayToListSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 16) rfl) rfl
+
+public theorem has_lcnf_array_replicate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_array_replicate" lcnfArrayReplicateSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 17) rfl) rfl
+
+public theorem has_lcnf_nat_to_str {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "lcnf_nat_to_str" lcnfNatToStrSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 18) rfl) rfl
+
+public theorem has_lcnf_free_obj {Γ : Env} (h : Γ.Sat externSpecs) :
+    Γ.Has "lcnf_free_obj" lcnfFreeObjSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 1) rfl) rfl
+
+public theorem has_r2_dec_obj {Γ : Env} (h : Γ.Sat externSpecs) :
+    Γ.Has "r2_dec_obj" r2DecObjSpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 5) rfl) rfl
+
+public theorem has_r2_alloc_sarray {Γ : Env} (h : Γ.Sat externSpecs) :
+    Γ.Has "r2_alloc_sarray" r2AllocSarraySpec :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? (i := 8) rfl) rfl
+
+end LeanQbe.T.LeanLCNF.Runtime.Spec.Strings

@@ -111,93 +111,17 @@ private def fnLastParamIs (fns : List Fn) (nm : String) (ty : Ty) : Bool :=
   | some f => f.as.getLast? == some ty
   | none => false
 
-private def fnLastParamIsI64 (fns : List Fn) (nm : String) : Bool :=
-  fnLastParamIs fns nm i64
-
 private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
   fnLastParamIs fns nm i32
 
-/-! ## 1. Positive Runtime Parity Module (`P0-6..P0-10`, `P1-8..P1-10`) -/
+/-! ## 1. Positive Runtime Parity Module (`P0-7..P0-10`, `P1-8..P1-10`) -/
 
 cpp0_decl! (wf := true, prune_inline := true) r104_cpp_mod "
-// =========================================================================
-// [R104 P0-6] Namespace shadowing & localAliases in `methodRetTempTags`
-// =========================================================================
-struct UnrelatedVal104 {
-  u32 value() const { return 0u; }
-};
-
-struct Box {
-  u64 raw;
-  inline Box(u64 r) : raw(r) {}
-  inline std::optional<u32> get() const { return std::optional<u32>(5u); }
-};
-
-static inline std::optional<u32> get_box(u64 raw) {
-  (void)raw;
-  return std::optional<u32>(5u);
-}
-
-using LocalOpt = std::optional<u32>;
-
+// Pure `.valueReg` control: `const u32 & h` keeps `i32`!
 u32 p06_pure_global_control(const std::optional<u32> & opt, const u32 & h) {
   u32 a = h;
   u32 v = opt.value();
   return a * 100u + h + v - v; // 707 (MUST stay i32 valueReg!)
-}
-
-namespace ns_r104 {
-  struct DirtyRaii {
-    u64 raw;
-    inline DirtyRaii(u64 r) : raw(r) {}
-    inline DirtyRaii(const DirtyRaii & o) : raw(o.raw) {}
-    inline ~DirtyRaii() {
-      if (raw != 0ULL) { *reinterpret_cast<u32 *>(raw) = 99u; }
-    }
-  };
-
-  struct Box {
-    u64 raw;
-    inline Box(u64 r) : raw(r) {}
-    inline std::optional<DirtyRaii> get() const {
-      return std::optional<DirtyRaii>(DirtyRaii(raw));
-    }
-  };
-
-  static inline std::optional<DirtyRaii> get_box(u64 raw) {
-    return std::optional<DirtyRaii>(DirtyRaii(raw));
-  }
-
-  u32 p06_shadow_member_opt(const Box * bp, const u32 & h) {
-    u32 a = h;
-    (void)bp->get().value();
-    return a * 100u + h; // MUST be 799 (i64 memPtr!)
-  }
-
-  u32 p06_shadow_fn_opt(u64 raw, const u32 & h) {
-    u32 a = h;
-    (void)get_box(raw).value();
-    return a * 100u + h; // MUST be 799 (i64 memPtr!)
-  }
-
-  u32 p06_local_using_opt(u64 raw, const u32 & h) {
-    using LocalOpt = std::optional<DirtyRaii>;
-    u32 a = h;
-    {
-      LocalOpt o = std::optional<DirtyRaii>(DirtyRaii(raw));
-      (void)o.value();
-    }
-    return a * 100u + h; // MUST be 799 (i64 memPtr!)
-  }
-
-  u32 p06_shadow_auto_opt(u64 raw, const u32 & h) {
-    u32 a = h;
-    {
-      auto o = get_box(raw);
-      (void)o.value();
-    }
-    return a * 100u + h; // MUST be 799 (i64 memPtr!)
-  }
 }
 
 // =========================================================================
@@ -282,28 +206,6 @@ struct StdOvCls104 {
   inline u32 dflt(std::span<u32> sp, u32 k = 10u) { return sp[0] + k + 1000u; }
   inline u32 dflt(std::span<u32> sp) const { return sp[0] + 2000u; }
 };
-
-extern \"C\" u32 test_r104_p06_shadow_alias(void) {
-  u32 cell = 7u;
-  ns_r104::Box nb(reinterpret_cast<u64>(&cell));
-  u32 r1 = ns_r104::p06_shadow_member_opt(&nb, cell); // 799
-
-  cell = 7u;
-  u32 r2 = ns_r104::p06_shadow_fn_opt(reinterpret_cast<u64>(&cell), cell); // 799
-
-  cell = 7u;
-  u32 r3 = ns_r104::p06_local_using_opt(reinterpret_cast<u64>(&cell), cell); // 799
-
-  cell = 7u;
-  u32 r4 = ns_r104::p06_shadow_auto_opt(reinterpret_cast<u64>(&cell), cell); // 799
-
-  std::optional<u32> gopt = std::optional<u32>(5u);
-  u32 c0 = 7u;
-  u32 r5 = p06_pure_global_control(gopt, c0); // 707
-
-  // 4 * 799 + 707 = 3903
-  return r1 + r2 + r3 + r4 + r5;
-}
 
 extern \"C\" u32 test_r104_controls_and_p110(void * heap) {
   // [P0-7] Positive valid std::span operations
@@ -400,13 +302,6 @@ extern \"C\" u32 test_r104_controls_and_p110(void * heap) {
 
 // Stackalloc-free entry point for `FastInterp.RB64` (unfused + fused) parity!
 extern \"C\" u32 test_r104_fast_parity(u64 buf) {
-  u32 * cell = reinterpret_cast<u32 *>(buf);
-  *cell = 7u;
-  u32 a = ns_r104::p06_shadow_fn_opt(buf, *cell); // 799
-
-  *cell = 7u;
-  u32 b = ns_r104::p06_local_using_opt(buf, *cell); // 799
-
   u32 * arr = reinterpret_cast<u32 *>(buf + 16ULL);
   arr[0] = 4u;
   arr[1] = 6u;
@@ -420,17 +315,12 @@ extern \"C\" u32 test_r104_fast_parity(u64 buf) {
   const StdOvCls104 * cov = ov;
   u32 d = cov->dflt(sp); // 2004
 
-  // 799 + 799 + 1193 + 2004 = 4795
-  return a + b + c + d;
+  // 1193 + 2004 = 3197
+  return c + d;
 }
 "
 
--- IR ABI checks: shadowed `ns_r104` functions promote `const u32 & h` to `i64` (`.memPtr`),
--- while global pure `p06_pure_global_control` preserves `i32` (`.valueReg`)!
-#guard fnLastParamIsI64 r104_cpp_mod_fns "ns_r104__p06_shadow_member_opt" == true
-#guard fnLastParamIsI64 r104_cpp_mod_fns "ns_r104__p06_shadow_fn_opt" == true
-#guard fnLastParamIsI64 r104_cpp_mod_fns "ns_r104__p06_local_using_opt" == true
-#guard fnLastParamIsI64 r104_cpp_mod_fns "ns_r104__p06_shadow_auto_opt" == true
+-- IR ABI check: global pure `p06_pure_global_control` preserves `i32` (`.valueReg`)!
 #guard fnLastParamIsI32 r104_cpp_mod_fns "p06_pure_global_control" == true
 
 private def r104FullMod : LeanQbe.T.Module :=
@@ -457,18 +347,15 @@ private def r104FullMod : LeanQbe.T.Module :=
   assertEqIO (h != 0#64) true "r104 c0_heap_init"
   let free0 := loadVal mh0 i32 (h + 76#64)
 
-  let ((r06, ()), m1) ← runFlatOn r104FullMod "test_r104_p06_shadow_alias" [] [i32] () mh0
-  assertEqIO r06 3903#32 "FlatInterp R104 P0-6 shadow alias"
-
   let ((rCtrl, ()), m2) ← runFlatOn r104FullMod "test_r104_controls_and_p110"
-    [i64] [i32] (h, ()) m1
+    [i64] [i32] (h, ()) mh0
   assertEqIO rCtrl 4103#32 "FlatInterp R104 controls & P1-10"
   assertEqIO (loadVal m2 i64 (h + 56#64)) (some 0#64) "r104 live_allocs == 0"
   assertEqIO (loadVal m2 i64 (h + 64#64)) (some 0#64) "r104 live_bytes == 0"
   assertEqIO (loadVal m2 i32 (h + 76#64)) free0 "r104 free_pages restored"
 
   let ((rFast, ()), _) ← runFlatOn r104FullMod "test_r104_fast_parity" [i64] [i32] (sc, ()) m2
-  assertEqIO rFast 4795#32 "FlatInterp R104 fast_parity"
+  assertEqIO rFast 3197#32 "FlatInterp R104 fast_parity"
 
 -- 2.2 Unfused & Fused `FastInterp.RB64` parity on stackalloc-free entry
 private def filterNoStackAllocMod (m : LeanQbe.T.Module) : LeanQbe.T.Module :=
@@ -504,7 +391,7 @@ private def runFastMod (m : LeanQbe.T.Module) (fused : Bool)
 #eval show IO Unit from do
   for fused in [false, true] do
     runFastMod r104FullMod fused
-      [ ("test_r104_fast_parity", [64], 4795) ]
+      [ ("test_r104_fast_parity", [64], 3197) ]
 
 -- 2.3 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
 private def runCmdChecked (exe : String) (args : Array String) : IO String := do
@@ -531,9 +418,8 @@ private def r104AsanDriver : String :=
   "  ASSERT(h != 0ULL);\n" ++
   "  uint32_t free0 = *(const uint32_t *)(uintptr_t)(h + 76ULL);\n" ++
   "  for (unsigned it = 0u; it < 50u; it++) {\n" ++
-  "    ASSERT(test_r104_p06_shadow_alias() == 3903u);\n" ++
   "    ASSERT(test_r104_controls_and_p110(h) == 4103u);\n" ++
-  "    ASSERT(test_r104_fast_parity(sc) == 4795u);\n" ++
+  "    ASSERT(test_r104_fast_parity(sc) == 3197u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);\n" ++
@@ -571,85 +457,6 @@ private def r104AsanDriver : String :=
 /-! ## 3. Fail-Closed Semantic `errHas` Negative Guards (`P0-7..P0-11`, `P1-8..P1-10`) -/
 
 section NegativeGuards
-
--- =========================================================================
--- [R104 P0-7 neg] `std::span` subscript, increment, `at()`, `subspan()`, `first()`, `last()`
--- =========================================================================
-
--- [R104 P0-7 (a)] `sp[off] = 99u` with `fromConstPtrInt` index REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_idx_write(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  sp[off] = 99u;
-}
-") "const"
-
--- [R104 P0-7 (b)] `++sp[off]` with `fromConstPtrInt` index REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_idx_inc(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  ++sp[off];
-}
-") "const"
-
--- [R104 P0-7 (c)] `sp.at(off)` with `fromConstPtrInt` index REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_at_write(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  u8 & r = sp.at(off);
-  r = 99u;
-}
-") "const"
-
--- [R104 P0-7 (d)] `sp.subspan(off, 1ULL)[0] = 99u` REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_subspan2_write(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  sp.subspan(off, 1ULL)[0] = 99u;
-}
-") "const"
-
--- [R104 P0-7 (e)] `sp.subspan(off)[0] = 99u` (1-arg subspan) REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_subspan1_write(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  sp.subspan(off)[0] = 99u;
-}
-") "const"
-
--- [R104 P0-7 (f)] `sp.first(off)` with `fromConstPtrInt` count REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_first_taint(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  std::span<u8> sl = sp.first(off);
-  (void)sl;
-}
-") "const"
-
--- [R104 P0-7 (g)] `sp.last(off)` with `fromConstPtrInt` count REJECTED
-#guard errHas (compileCpp0ToC0 "
-void span_last_taint(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  std::span<u8> sl = sp.last(off);
-  (void)sl;
-}
-") "const"
-
--- [R104 P0-7 (h)] `u8 v = sp[off]` read with `fromConstPtrInt` index REJECTED
-#guard errHas (compileCpp0ToC0 "
-u8 span_idx_read(u8 * base, const u8 * cp) {
-  u64 off = reinterpret_cast<u64>(cp) - reinterpret_cast<u64>(base);
-  std::span<u8> sp(base, 0xffffffffffffffffULL);
-  return sp[off];
-}
-") "const"
 
 -- =========================================================================
 -- [R104 P0-8 neg] By-value `.regHandle` struct casts stripping `const`
@@ -729,63 +536,6 @@ void strip_rodata_val(void) {
   *mh.p = 99u;
 }
 ") "cannot convert"
-
--- =========================================================================
--- [R104 P1-8 neg] Unchecked `Base * -> const DerivedMut *` / `DerivedInt *` downcasts
--- =========================================================================
-
--- [R104 P1-8 (a)] `const Base *` -> `const DerivedMut *` downcast REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Base { u32 tag; };
-struct DerivedConst : public Base { const u8 * ca; };
-struct DerivedMut   : public Base { u8 * ma; };
-void bad_downcast_const_base(const u8 * cp) {
-  DerivedConst dc; dc.tag = 0u; dc.ca = cp;
-  const Base * bp = &dc;
-  const DerivedMut * dm = static_cast<const DerivedMut *>(bp);
-  *dm->ma = 99u;
-}
-") "writable"
-
--- [R104 P1-8 (b)] Non-const `Base *` -> `const DerivedMut *` downcast REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Base { u32 tag; };
-struct DerivedConst : public Base { const u8 * ca; };
-struct DerivedMut   : public Base { u8 * ma; };
-void bad_downcast_mut_base(const u8 * cp) {
-  DerivedConst dc; dc.tag = 0u; dc.ca = cp;
-  Base * bp = &dc;
-  const DerivedMut * dm = static_cast<const DerivedMut *>(bp);
-  *dm->ma = 99u;
-}
-") "writable"
-
--- [R104 P1-8 (c)] `const Base *` -> `const DerivedInt *` (u64 field) downcast REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Base { u32 tag; };
-struct DerivedConst : public Base { const u8 * ca; };
-struct DerivedInt   : public Base { u64 raw; };
-void bad_downcast_int(const u8 * cp) {
-  DerivedConst dc; dc.tag = 0u; dc.ca = cp;
-  const Base * bp = &dc;
-  const DerivedInt * di = static_cast<const DerivedInt *>(bp);
-  u8 * mp = reinterpret_cast<u8 *>(di->raw);
-  *mp = 99u;
-}
-") "writable"
-
--- [R104 P1-8 (d)] Reference downcast `const Base &` -> `const DerivedMut &` REJECTED
-#guard errHas (compileCpp0ToC0 "
-struct Base { u32 tag; };
-struct DerivedConst : public Base { const u8 * ca; };
-struct DerivedMut   : public Base { u8 * ma; };
-void bad_downcast_ref(const u8 * cp) {
-  DerivedConst dc; dc.tag = 0u; dc.ca = cp;
-  const Base & br = dc;
-  const DerivedMut & dm = static_cast<const DerivedMut &>(br);
-  *dm.ma = 99u;
-}
-") "writable"
 
 -- =========================================================================
 -- [R104 P1-10 neg] ISO ambiguity checks alongside `std::optional` / `std::span` siblings

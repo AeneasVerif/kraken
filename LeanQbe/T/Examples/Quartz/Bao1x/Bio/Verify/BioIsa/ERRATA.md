@@ -184,10 +184,11 @@ The `BioMachine` specification follows the RTL truth recorded here.
 - **Behaviour:** In all reachable states from reset, a FIFO blocks writes (`writable = 0`)
   iff it holds **9** words (`level == 9`). Restarting core `k` simultaneously clears
   FIFO `k`. Clearing a FIFO resets pointers/flags (`readable_1 <= 0`, `level0 <= 0`)
-  without overwriting `storage_dat1`, so a host read of an empty FIFO still returns the
-  last dequeued word.
-- **`BioMachine`:** Sets `bioFifoDepth := 9`, models `lastRead`, and clears FIFO `k`
-  on `HostAction.setCoreCtrl` with `restart[k] = 1`.
+  without overwriting `storage_dat1`, so a host read of the now-empty FIFO still returns
+  the current head `f.peek` retained in `storage_dat1` (the buffered front word if
+  non-empty before clear, or the prior `lastRead` if already empty).
+- **`BioMachine`:** Sets `bioFifoDepth := 9`, retains `lastRead := f.peek` in
+  `BioFifo.clear`, and clears FIFO `k` on `HostAction.setCoreCtrl` with `restart[k] = 1`.
 
 ---
 

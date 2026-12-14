@@ -19,13 +19,13 @@ def _resolve_llvm_tool(tool: str) -> str:
         cand = Path(env_dir) / tool
         if cand.exists():
             return str(cand)
-    google_tc = Path("/google/src/head/depot/google3/third_party/crosstool/v18/stable/toolchain/bin") / tool
-    if google_tc.exists():
-        return str(google_tc)
+        raise FileNotFoundError(f"LLVM tool '{tool}' not found in TV0BIO_CLANG_DIR={env_dir}")
     found = shutil.which(tool)
     if found:
         return found
-    raise FileNotFoundError(f"LLVM tool '{tool}' not found (set TV0BIO_CLANG_DIR or add LLVM to PATH)")
+    raise FileNotFoundError(
+        f"LLVM tool '{tool}' not found on PATH; set TV0BIO_CLANG_DIR=<llvm-bin-dir> or add LLVM to PATH"
+    )
 
 
 CLANG = _resolve_llvm_tool("clang")

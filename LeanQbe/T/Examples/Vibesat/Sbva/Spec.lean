@@ -6,10 +6,7 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 
 /-!
 # FrameCalc Specifications for `SBVA` 3-Hop Structured BVA (`Vibesat.Sbva.Spec`)

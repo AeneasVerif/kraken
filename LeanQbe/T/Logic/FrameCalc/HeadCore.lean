@@ -37,6 +37,7 @@ structure HeadStepConfig where
   pruneJnz : Bool := true
   strictMem : Bool := false
   useBound : Bool := true
+  stepMem : Bool := true
 
 /-- Result of a single head-stepper attempt. -/
 inductive HeadStepRes where
@@ -51,6 +52,58 @@ abbrev HeadMemSolver := Bool → MVarId → Lean.Expr → Bool → TacticM (Exce
 initialize headMemSolverRef : IO.Ref HeadMemSolver ←
   IO.mkRef fun _ _ _ _ =>
     return .error "headMemSolve: no memory solver registered"
+
+private def jnzSimpConsts : List Name := [
+  ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``Bool.not_eq_true, ``Bool.not_eq_false,
+  ``beq_iff_eq, ``bne_iff_ne, ``ne_eq]
+
+/-- Invoke `LeanQbe.T.t_wp_unfold` with zero syntax quotation. -/
+def runWpUnfold : TacticM Unit :=
+  FC.Head.evalTacticStr "t_wp_unfold"
+
+/-- Close a 3-way conjunction goal `A ∧ B ∧ C` (e.g. `StackAllocOk`) via `proveClosedDecide?`. -/
+def proveDecideAnd3 (g : MVarId) : MetaM Bool := do
+  let s ← saveState
+  try
+    let [g1, g23] ← g.apply (mkConst ``And.intro) | s.restore; return false
+    let [g2, g3] ← g23.apply (mkConst ``And.intro) | s.restore; return false
+    for gi in [g1, g2, g3] do
+      let some pf ← gi.withContext (FC.Head.proveClosedDecide? (← gi.getType))
+        | s.restore; return false
+      gi.assign pf
+    return true
+  catch _ => s.restore; return false
+
+private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
+    (ext? : Option Name := none) : MetaM (Option MVarId) := g.withContext do
+  let thms ← (Elab.Tactic.simpOnlyBuiltins ++ consts).foldlM (·.addConst ·) ({} : SimpTheorems)
+  let mut allThms : Array SimpTheorems := #[thms]
+  let mut sps : Simp.SimprocsArray := #[]
+  if let some extNm := ext? then
+    if let some ext ← getSimpExtension? extNm then allThms := allThms.push (← ext.getTheorems)
+    if let some pExt ← Simp.getSimprocExtension? extNm then sps := sps.push (← pExt.getSimprocs)
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := allThms)
+    (congrTheorems := ← getSimpCongrTheorems)
+  try
+    match ← simpGoal g ctx sps (simplifyTarget := false) (fvarIdsToSimp := #[fv]) with
+    | (none, _) => return none
+    | (some (_, g1), _) => return some g1
+  catch _ => return some g
+
+/-- Intro `hc`, normalize `jnz` condition with `bv_c0`, and optionally prune dead branch. -/
+def processJnzArm (pruneJnz : Bool) (arm : MVarId) : TacticM (Option MVarId) := do
+  let (hcId, arm') ← arm.intro `hc
+  let some arm1 ← simpFVarOnly arm' hcId jnzSimpConsts (some `bv_c0) | return none
+  setGoals [arm1]
+  if pruneJnz then
+    if ← arm1.contradictionCore {} then setGoals []; return none
+    let sPrune ← saveState
+    try
+      setGoals [← arm1.exfalso]
+      FC.Head.runHeadBound
+      if !(← getUnsolvedGoals).isEmpty then sPrune.restore
+    catch _ => sPrune.restore
+  return (← getUnsolvedGoals).head?
 
 private def clearStaleMem (m0 : Lean.Expr) : TacticM Unit := withMainContext do
   let .fvar mId := m0 | return
@@ -145,16 +198,24 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
     return .stuck
   -- 2. Unfold `Func.wp` / `Func.wpRo` / `Func.wpRoInd` WITHOUT calling `c0_let_simp`
   if ty.isAppOf ``LeanQbe.T.Func.wp && ty.getAppNumArgs ≥ 4 then
-    let some c := (ty.getArg! 3).consumeMData.getAppFn.constName? | return .stuck
-    evalTactic (← `(tactic| unfold LeanQbe.T.Func.wp $(mkIdent c):ident))
+    let arg3 := (ty.getArg! 3).consumeMData
+    if arg3.isAppOfArity ``LeanQbe.T.Fn.body 1 then
+      if let some fnC := arg3.appArg!.consumeMData.getAppFn.constName? then
+        let thms ← ({} : SimpTheorems).addDeclToUnfold fnC
+        let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
+          (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+        dsimpLocation ctx #[] (.targets #[] true)
+        return .progressed
+    let some c := arg3.getAppFn.constName? | return .stuck
+    unfoldTarget ``LeanQbe.T.Func.wp; unfoldTarget c
     return .progressed
   if ty.isAppOf ``LeanQbe.T.Func.wpRo && ty.getAppNumArgs ≥ 5 then
     let some c := (ty.getArg! 4).consumeMData.getAppFn.constName? | return .stuck
-    evalTactic (← `(tactic| unfold LeanQbe.T.Func.wpRo $(mkIdent c):ident))
+    unfoldTarget ``LeanQbe.T.Func.wpRo; unfoldTarget c
     return .progressed
   if ty.isAppOf ``LeanQbe.T.Func.wpRoInd && ty.getAppNumArgs ≥ 6 then
     let some c := (ty.getArg! 5).consumeMData.getAppFn.constName? | return .stuck
-    evalTactic (← `(tactic| unfold LeanQbe.T.Func.wpRoInd $(mkIdent c):ident))
+    unfoldTarget ``LeanQbe.T.Func.wpRoInd; unfoldTarget c
     return .progressed
   -- 3. Dispatch on head constructor of `wp Γ Q X e m`
   if ty.isAppOfArity ``LeanQbe.T.wp 6 then
@@ -173,7 +234,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
         | none => s.restore; return .stuck
       catch _ => s.restore; return .stuck
     | some ``LeanQbe.T.Expr.load =>
-      if e.getAppNumArgs != 6 then return .stuck
+      if !cfg.stepMem || e.getAppNumArgs != 6 then return .stuck
       let s ← saveState
       let t := e.getArg! 3; let a := e.getArg! 4; let k := e.getArg! 5
       let addr := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.i64) a
@@ -185,7 +246,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       | .ok () => setGoals [hk]; return .progressed
       | .error msg => s.restore; return .memFailed msg
     | some ``LeanQbe.T.Expr.store =>
-      if e.getAppNumArgs != 7 then return .stuck
+      if !cfg.stepMem || e.getAppNumArgs != 7 then return .stuck
       let s ← saveState
       let t := e.getArg! 3; let v := e.getArg! 4; let a := e.getArg! 5; let k := e.getArg! 6
       let val := FC.Head.reduceArgVal t v
@@ -208,8 +269,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
           return hmTy.isAppOf ``Std.ExtHashMap.sep &&
             (FC.Head.sepClauses hmTy.appFn!).any (·.consumeMData.isConstOf ``Std.ExtHashMap.emp)
         if hasEmp then
-          let hIdent := mkIdent `hm
-          evalTactic (← `(tactic| try simp only [Std.ExtHashMap.sep_emp] at $hIdent:ident))
+          setGoals ((← simpFVarOnly hk'' hMemId [``Std.ExtHashMap.sep_emp]).toList)
         clearStaleMem m
         return .progressed
       | .error msg => s.restore; return .memFailed msg
@@ -219,27 +279,9 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
       let (h1, h2) ← FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
         #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
-      let processArm (arm : MVarId) : TacticM (Option MVarId) := do
-        let (_, arm') ← arm.intro `hc
-        setGoals [arm']
-        let hc := mkIdent `hc
-        evalTactic (← `(tactic| (try simp only [bv_c0, decide_eq_true_eq,
-          decide_eq_false_iff_not, Bool.not_eq_true, Bool.not_eq_false, beq_iff_eq,
-          bne_iff_ne, ne_eq] at $hc:ident)))
-        if cfg.pruneJnz then
-          evalTactic (← `(tactic| try (first
-            | exact ($hc).elim | exact absurd rfl $hc | exact $hc rfl
-            | exact absurd trivial $hc)))
-          if !(← getUnsolvedGoals).isEmpty then
-            let sPrune ← saveState
-            try
-              evalTactic (← `(tactic| exfalso))
-              FC.Head.runHeadBound
-            catch _ => sPrune.restore
-        return (← getUnsolvedGoals).head?
       let mut out : Array MVarId := #[]
-      if let some a1 ← processArm h1 then out := out.push a1
-      if let some a2 ← processArm h2 then out := out.push a2
+      if let some a1 ← processJnzArm cfg.pruneJnz h1 then out := out.push a1
+      if let some a2 ← processJnzArm cfg.pruneJnz h2 then out := out.push a2
       setGoals out.toList
       return .progressed
     | some ``LeanQbe.T.Expr.jump =>
@@ -279,15 +321,8 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       let (hOk, hBody) ← FC.Head.assignHead2 g ``FC.Head.head_wp_stackalloc_direct
         #[Γ, rs, Q, X, m, ts, size, align, body, k]
       let (_, gBody) ← hBody.intros
-      let s ← saveState
-      try
-        setGoals [hOk]
-        evalTactic (← `(tactic| refine ⟨by decide, by decide, by decide⟩))
-        if (← getUnsolvedGoals).isEmpty then
-          setGoals [gBody]; return .progressed
-        s.restore; setGoals [hOk, gBody]; return .progressed
-      catch _ =>
-        s.restore; setGoals [hOk, gBody]; return .progressed
+      if ← proveDecideAnd3 hOk then setGoals [gBody] else setGoals [hOk, gBody]
+      return .progressed
     | some ``LeanQbe.T.Expr.group =>
       if cfg.unrollGroup && e.getAppNumArgs == 6 then
         if let .lam _ _ b _ := (e.getArg! 4).consumeMData then
@@ -297,10 +332,11 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
               s1.isAppOfArity ``List.cons 3 &&
               (← whnfR (s1.getArg! 2)).isAppOfArity ``List.nil 1
             if isSingle then
-              setGoals [← FC.Head.normStoppedGoal g]
-              let J := mkIdent `J; let hJ := mkIdent `hJ
-              evalTactic (← `(tactic|
-                refine LeanQbe.T.wp_unroll_group fun $J:ident $hJ:ident => ?_))
+              let [g'] ← (← FC.Head.normStoppedGoal g).apply (mkConst ``LeanQbe.T.wp_unroll_group)
+                | return .stuck
+              let (_, g1) ← g'.intro `J
+              let (_, g2) ← g1.intro `hJ
+              setGoals [g2]
               return .progressed
       return .stuck
     | _ => return .stuck
@@ -446,13 +482,22 @@ elab "c0_hsplit_nobound" : tactic => runHeadSplit false
 elab "c0_hcall" h:term : tactic => do
   unless ← stepCallHead do
     throwError "c0_hcall: goal is not a `wp … (.call …)` call site"
-  evalTactic (← `(tactic| apply $h))
-syntax "c0_hstraight" : tactic
-syntax "c0_hstraight!" : tactic
-elab_rules : tactic
-  | `(tactic| c0_hstraight) => headSteps { unrollGroup := false, splitJnz := false } 10000
-  | `(tactic| c0_hstraight!) =>
-      headSteps { unrollGroup := false, splitJnz := false, strictMem := true } 10000
+  evalApplyLikeTactic (fun g e => g.apply e (term? := some m!"`{e}`")) h
+
+/-- `O(1)` head-only straight-line `wp` stepper stopping cleanly before `jnz`, `group`, `load`,
+`store`, and calls with zero `Meta.Grind` spinup (never invokes legacy `headMemSolverRef`). -/
+def runFstepsStraight (strict : Bool := false) (fuel : Nat := 10000) : TacticM Unit := do
+  let (progressed, _) ← headStepsLoop
+    { unrollGroup := false, splitJnz := false, stepMem := false } fuel
+  if strict && !progressed then
+    throwError "fsteps_straight!: no straight-line step applies"
+
+syntax (name := tacFstepsStraight) "fsteps_straight" : tactic
+syntax (name := tacFstepsStraightBang) "fsteps_straight!" : tactic
+@[tactic tacFstepsStraight] def evalTacFstepsStraight : Tactic := fun _ =>
+  runFstepsStraight false 10000
+@[tactic tacFstepsStraightBang] def evalTacFstepsStraightBang : Tactic := fun _ =>
+  runFstepsStraight true 10000
 
 end FC.HeadCore
 

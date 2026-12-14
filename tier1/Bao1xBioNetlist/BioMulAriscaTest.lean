@@ -447,10 +447,11 @@ private def proveSignedMulLive (workCap w outW M A : Nat) (aigBA artBA : ByteArr
     MetaM (Lean.Expr × Lean.Expr × Lean.Expr × Nat) := do
   let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workCap)
   let t0 ← IO.monoMsNow
-  let (res, hPost) ← LeanQbe.Attest.runExec procE #[aigBA, artBA] {}
+  let (res, hPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[aigBA, artBA] {}
   let dt := (← IO.monoMsNow) - t0
   unless res.rc == 20 do
     throwError "BioMulAriscaTest: ariscaReal returned rc={res.rc} (expected 20)"
+  Core.withCurrHeartbeats do
   let parts ← Tier1.PostKit.destructNativePost hPost 2
   let aigSbE := parts.inSbs[0]!
   let artSbE := parts.inSbs[1]!
@@ -481,8 +482,10 @@ private def proveSignedMulLive (workCap w outW M A : Nat) (aigBA artBA : ByteArr
 
 end
 
-set_option maxHeartbeats 400000 in
 run_meta do
+  Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``ariscaProc
+  Core.withCurrHeartbeats <|
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``LeanQbe.T.Amd64.Examples.NativeAriscaCheck.ariscaReal
   let workCap : Nat := 4 * 1024 * 1024
   let (gGold, gImpl, gMiter) ← IO.ofExcept buildSynth4Aigs
   let goldAigBA := ByteArray.mk (encodeAigerSeq gGold).toArray
@@ -491,69 +494,69 @@ run_meta do
   let goldArtBA := u32ArrayToBytesLE artWords_gold4_s1
   let implArtBA := u32ArrayToBytesLE artWords_impl4_s1
   let miterArtBA := u32ArrayToBytesLE artWords_miter4_s2
-
   -- 1. Route A (`spec = 1`): certify Quartz Gold 4×4 signed multiplier via real x86-64 `ariscaReal`
   let (gAigSbE, prfG, tyG, msG) ← proveSignedMulLive workCap 4 8 gGold.M gGold.A goldAigBA goldArtBA
-  addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.gold4_eq_signedMul8
-                    , levelParams := [], type := tyG, value := prfG })
-
+  Core.withCurrHeartbeats <| addDecl (.thmDecl
+    { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.gold4_eq_signedMul8
+    , levelParams := [], type := tyG, value := prfG })
   -- 2. Route A (`spec = 1`): certify synthetic 29-cell Baugh-Wooley 4×4 signed multiplier
   let (iAigSbE, prfI, tyI, msI) ← proveSignedMulLive workCap 4 8 gImpl.M gImpl.A implAigBA implArtBA
-  addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_signedMul8
-                    , levelParams := [], type := tyI, value := prfI })
-
+  Core.withCurrHeartbeats <| addDecl (.thmDecl
+    { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_signedMul8
+    , levelParams := [], type := tyI, value := prfI })
   -- 3. Route A transitivity: `impl4` = `gold4` on all 256 inputs (`ariscaSpec1_equiv_of_exists`)
-  let prfEq1 := mkAppN (mkConst ``ariscaSpec1_equiv_of_exists)
-    #[mkNatLit 4, mkNatLit 8, mkNatLit gGold.M, mkNatLit gImpl.M, gAigSbE, iAigSbE,
-      mkConst `Bao1xBioNetlist.BioMulAriscaTest.Synth4.gold4_eq_signedMul8,
-      mkConst `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_signedMul8]
-  addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_gold4_via_spec1
-                    , levelParams := [], type := ← inferType prfEq1, value := prfEq1 })
-
+  Core.withCurrHeartbeats do
+    let prfEq1 := mkAppN (mkConst ``ariscaSpec1_equiv_of_exists)
+      #[mkNatLit 4, mkNatLit 8, mkNatLit gGold.M, mkNatLit gImpl.M, gAigSbE, iAigSbE,
+        mkConst `Bao1xBioNetlist.BioMulAriscaTest.Synth4.gold4_eq_signedMul8,
+        mkConst `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_signedMul8]
+    addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.impl4_eq_gold4_via_spec1
+                      , levelParams := [], type := ← inferType prfEq1, value := prfEq1 })
   -- 4. Route B (`spec = 2` `SPEC_MITER`): certify 16-output miter via real x86-64 `ariscaReal`
   let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workCap)
   let tM0 ← IO.monoMsNow
-  let (resM, hPostM) ← LeanQbe.Attest.runExec procE #[miterAigBA, miterArtBA] {}
+  let (resM, hPostM) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec procE #[miterAigBA, miterArtBA] {}
   let msM := (← IO.monoMsNow) - tM0
   unless resM.rc == 20 do
     throwError "BioMulAriscaTest: spec=2 miter returned rc={resM.rc}, expected 20"
-  let mParts ← Tier1.PostKit.destructNativePost hPostM 2
-  let mAigSbE := mParts.inSbs[0]!
-  let mArtSbE := mParts.inSbs[1]!
-  let mOutsE := mParts.outsE
-  let mHdrBs := encodeAigerHdr gMiter.M 8 0 16 gMiter.A
-  let mHdrSbE := Tier1.PostKit.mkSbLit (miterAigBA.extract 0 mHdrBs.length)
-  let mBodySbE := Tier1.PostKit.mkSbLit (miterAigBA.extract mHdrBs.length miterAigBA.size)
-  let hMM ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit gMiter.M, mkNatLit (2 ^ 32)])
-  let hMI ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit 8, mkNatLit (2 ^ 32)])
-  let hMO ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit 16, mkNatLit (2 ^ 32)])
-  let hMA ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit gMiter.A, mkNatLit (2 ^ 32)])
-  let hMHdrV := Tier1.PostKit.mkSbValidProof mHdrSbE
-  let hMBodyV := Tier1.PostKit.mkSbValidProof mBodySbE
-  let hMSplit := mkSbConcatProof mHdrSbE mBodySbE mAigSbE
-  let mHdrListE := mkAppN (mkConst ``encodeAigerHdr)
-    #[mkNatLit gMiter.M, mkNatLit 8, mkNatLit 0, mkNatLit 16, mkNatLit gMiter.A]
-  let hMHdr := Tier1.PostKit.mkSbToListEqOfList mHdrSbE mHdrListE
-  let hMArtLen ← mkDecideTrue (← mkAppM ``LE.le #[mkNatLit 12, mkNatLit miterArtBA.size])
-  let hMSpec := Tier1.PostKit.mkDefEqRefl (mkConst ``UInt32)
-    (mkApp2 (mkConst ``sbWord32) mArtSbE (mkNatLit 2)) (← mkNumeral (mkConst ``UInt32) 2)
-  let prfM2 := mkAppN (mkConst ``exists_ariscaAig_spec2_of_hdr_split)
-    #[mkNatLit workCap, mkNatLit 8, mkNatLit 8, mkNatLit gMiter.M, mkNatLit gMiter.A,
-      mHdrSbE, mBodySbE, mAigSbE, mArtSbE, mOutsE,
-      hMM, hMI, hMO, hMA, hMHdrV, hMBodyV, hMSplit, hMHdr, hMArtLen, hMSpec, hPostM]
-  addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.miter4_spec2_equiv
-                    , levelParams := [], type := ← inferType prfM2, value := prfM2 })
-
+  Core.withCurrHeartbeats do
+    let mParts ← Tier1.PostKit.destructNativePost hPostM 2
+    let mAigSbE := mParts.inSbs[0]!
+    let mArtSbE := mParts.inSbs[1]!
+    let mOutsE := mParts.outsE
+    let mHdrBs := encodeAigerHdr gMiter.M 8 0 16 gMiter.A
+    let mHdrSbE := Tier1.PostKit.mkSbLit (miterAigBA.extract 0 mHdrBs.length)
+    let mBodySbE := Tier1.PostKit.mkSbLit (miterAigBA.extract mHdrBs.length miterAigBA.size)
+    let hMM ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit gMiter.M, mkNatLit (2 ^ 32)])
+    let hMI ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit 8, mkNatLit (2 ^ 32)])
+    let hMO ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit 16, mkNatLit (2 ^ 32)])
+    let hMA ← mkDecideTrue (← mkAppM ``LT.lt #[mkNatLit gMiter.A, mkNatLit (2 ^ 32)])
+    let hMHdrV := Tier1.PostKit.mkSbValidProof mHdrSbE
+    let hMBodyV := Tier1.PostKit.mkSbValidProof mBodySbE
+    let hMSplit := mkSbConcatProof mHdrSbE mBodySbE mAigSbE
+    let mHdrListE := mkAppN (mkConst ``encodeAigerHdr)
+      #[mkNatLit gMiter.M, mkNatLit 8, mkNatLit 0, mkNatLit 16, mkNatLit gMiter.A]
+    let hMHdr := Tier1.PostKit.mkSbToListEqOfList mHdrSbE mHdrListE
+    let hMArtLen ← mkDecideTrue (← mkAppM ``LE.le #[mkNatLit 12, mkNatLit miterArtBA.size])
+    let hMSpec := Tier1.PostKit.mkDefEqRefl (mkConst ``UInt32)
+      (mkApp2 (mkConst ``sbWord32) mArtSbE (mkNatLit 2)) (← mkNumeral (mkConst ``UInt32) 2)
+    let prfM2 := mkAppN (mkConst ``exists_ariscaAig_spec2_of_hdr_split)
+      #[mkNatLit workCap, mkNatLit 8, mkNatLit 8, mkNatLit gMiter.M, mkNatLit gMiter.A,
+        mHdrSbE, mBodySbE, mAigSbE, mArtSbE, mOutsE,
+        hMM, hMI, hMO, hMA, hMHdrV, hMBodyV, hMSplit, hMHdr, hMArtLen, hMSpec, hPostM]
+    addDecl (.thmDecl { name := `Bao1xBioNetlist.BioMulAriscaTest.Synth4.miter4_spec2_equiv
+                      , levelParams := [], type := ← inferType prfM2, value := prfM2 })
   -- 5. Negative-control 1-bit mutant: flip output bit 7 of `gImpl` and assert `ariscaReal` rejects!
   let mutOuts := gImpl.outs.set! 7 (gImpl.outs[7]! ^^^ 1)
   let gMut : AigerSeq := { gImpl with outs := mutOuts }
   let mutAigBA := ByteArray.mk (encodeAigerSeq gMut).toArray
   let tMut0 ← IO.monoMsNow
-  let (resMut, _) ← LeanQbe.Attest.runExec procE #[mutAigBA, implArtBA] {}
+  let (resMut, _) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec procE #[mutAigBA, implArtBA] {}
   let msMut := (← IO.monoMsNow) - tMut0
   unless resMut.rc == 0 do
     throwError "BioMulAriscaTest: NEGATIVE CONTROL FAILED — mutant rc={resMut.rc} (expected 0)"
-
   -- 6. Verify `checkAigLaneEmbedFast` on `gImpl` embedded inside a 10-PI ambient AIG!
   let piMap : Array UInt32 := Array.ofFn (n := 8) fun i => UInt32.ofNat (2 * (i.val + 1))
   let outInv : Array Bool := Array.replicate 8 false
@@ -562,7 +565,6 @@ run_meta do
     UInt32.ofNat (2 * (10 + 1 + j.val))
   unless checkAigLaneEmbedFast ambAig ambOuts 0 gImpl piMap outInv gateMap do
     throwError "BioMulAriscaTest: checkAigLaneEmbedFast failed on lifted 4x4 lane!"
-
   let imgs ← LeanQbe.Attest.loadedImages
   IO.println s!"BioMulAriscaTest [x86-64 JIT ariscaReal]: gold4={msG}ms (rc=20), \
 impl4={msI}ms (rc=20), miter4_s2={msM}ms (rc=20), mutant={msMut}ms (rc=0 REJECT), \

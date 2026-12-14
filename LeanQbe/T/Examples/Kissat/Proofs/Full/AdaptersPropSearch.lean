@@ -5,11 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_search_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_ignore
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_beyond_conflicts
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
@@ -785,7 +782,7 @@ public theorem transitive_searchPropagate_le :
     ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hdw, har_nd, hcl0, hdm, hcx,
       hm, hQ⟩
   subst hcx
-  refine propSearch_core_le (R := R) Spec.Transitive.transReductionArrs_nodup (by decide) hm6
+  refine propSearch_core_le (R := R) (by decide) (by decide) hm6
     (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm (by fperm hm) ?_
   intro r h' ext' vs' m' sp hl' hm'
   have hfr : Spec.Transitive.TransReductionFrame h h' :=

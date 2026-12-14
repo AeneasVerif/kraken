@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena

@@ -4,23 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Lib.ArrContract
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_slow
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_pop_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_delete_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_remove_binary_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_prioritize_binaries
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 

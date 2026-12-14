@@ -77,72 +77,6 @@ set_option maxHeartbeats 500000 in
 private theorem addMul32Padded_fullWord :
     imgAllStoresFullWordBool addMul32Padded = true := by decide
 
-/-- Registers written by non-bypassed (`lw`/`mul`) instructions in `addMul32`: `{x1, x5, x6, x10}`.
-Disjoint from every unused `rs1`/`rs2` field across all 21 words of `addMul32Bytes ++ nopPad16`. -/
-private def isAddMulUnbypRd (r : BitVec 5) : Bool :=
-  r == 1#5 || r == 5#5 || r == 6#5 || r == 10#5
-
-private def wordUnusedRegSafeBool (w : BitVec 32) : Bool :=
-  let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)
-  let rd := w.extractLsb' 7 5
-  let rs1 := w.extractLsb' 15 5
-  let rs2 := w.extractLsb' 20 5
-  let stageOk :=
-    !(d.ctrl.rfWe == 1#1 && (d.ctrl.bypEx != 1#1 || d.ctrl.bypMem != 1#1)) || isAddMulUnbypRd rd
-  let dec1Ok := !(d.rs1Use == 0#1) || !isAddMulUnbypRd rs1
-  let dec2Ok := !(d.rs2Use == 0#1) || !isAddMulUnbypRd rs2
-  stageOk && dec1Ok && dec2Ok
-
-private def imgUnusedRegSafeLoop (img : ByteArray) : Nat → Bool
-  | 0 => true
-  | k + 1 => wordUnusedRegSafeBool (readU32LE img (4 * k)) && imgUnusedRegSafeLoop img k
-
-private theorem imgUnusedRegSafeLoop_spec {img : ByteArray} :
-    ∀ {m : Nat}, imgUnusedRegSafeLoop img m = true →
-      ∀ i < m, wordUnusedRegSafeBool (readU32LE img (4 * i)) = true
-  | 0, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | k + 1, h, i, hi => by
-    simp only [imgUnusedRegSafeLoop, Bool.and_eq_true] at h
-    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with hlt | rfl
-    · exact imgUnusedRegSafeLoop_spec h.2 i hlt
-    · exact h.1
-
-private def imgUnusedRegSafeRange (img : ByteArray) (lo : Nat) : Nat → Bool
-  | 0 => true
-  | k + 1 => wordUnusedRegSafeBool (readU32LE img (4 * (lo + k))) && imgUnusedRegSafeRange img lo k
-
-private theorem imgUnusedRegSafeRange_spec {img : ByteArray} :
-    ∀ {lo m : Nat}, imgUnusedRegSafeRange img lo m = true →
-      ∀ i, lo ≤ i → i < lo + m → wordUnusedRegSafeBool (readU32LE img (4 * i)) = true
-  | _, 0, _, _, hlo, hhi => by omega
-  | lo, k + 1, h, i, hlo, hhi => by
-    simp only [imgUnusedRegSafeRange, Bool.and_eq_true] at h
-    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hhi) with hlt | rfl
-    · exact imgUnusedRegSafeRange_spec h.2 i hlo hlt
-    · exact h.1
-
-private theorem imgUnusedRegSafeLoop_of_forall {img : ByteArray} :
-    ∀ {m : Nat}, (∀ i < m, wordUnusedRegSafeBool (readU32LE img (4 * i)) = true) →
-      imgUnusedRegSafeLoop img m = true
-  | 0, _ => rfl
-  | k + 1, h => by
-    simp only [imgUnusedRegSafeLoop, Bool.and_eq_true]
-    exact ⟨h k (Nat.lt_succ_self k),
-      imgUnusedRegSafeLoop_of_forall (fun i hi => h i (Nat.lt_succ_of_lt hi))⟩
-
-private theorem addMul32Padded_unusedRegSafe_c0 :
-    imgUnusedRegSafeRange addMul32Padded 0 11 = true := by decide
-
-private theorem addMul32Padded_unusedRegSafe_c1 :
-    imgUnusedRegSafeRange addMul32Padded 11 10 = true := by decide
-
-private theorem addMul32Padded_unusedRegSafe :
-    imgUnusedRegSafeLoop addMul32Padded 21 = true := by
-  refine imgUnusedRegSafeLoop_of_forall fun i hi => ?_
-  by_cases hlt : i < 11
-  · exact imgUnusedRegSafeRange_spec addMul32Padded_unusedRegSafe_c0 i (Nat.zero_le _) hlt
-  · exact imgUnusedRegSafeRange_spec addMul32Padded_unusedRegSafe_c1 i (by omega) hi
-
 /-- Pure decidable checker: every word in `[0, 4*n)` is straight-line (`branchCtrl = inc` and
 `predBranched = 0#1`). -/
 private def isBranchCtrlInc : BranchCtrl → Bool
@@ -389,93 +323,6 @@ theorem word_at_nop {codeMem : PhysMem} {baseAddr : BitVec 32}
   · rw [← readU32LE_eq_readWord32_crk hImg (by rwa [addMul32Padded_size]) h72R.1
       (by rw [addMul32Padded_size, h72S]; decide), h72S, addMul32_word72_eq]
 
-private theorem decUnusedReg_of_static
-    {baseAddr : BitVec 32} {s : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState} {g : PipeGhost}
-    (hFull : FullCoreInv addMul32Padded baseAddr s env g)
-    (hM2 : InM2Aperture baseAddr 84) (hBase4 : baseAddr.toNat % 4 = 0)
-    (hDecFetch : env.codeMem.readWord32 (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-      qget((icDecode (cpuICache s.1)) .fetchData))
-    (hDecIn : AddrInRange baseAddr 84 (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc)
-    (hExIn : ∀ e, g.exG = some e → AddrInRange baseAddr 84 e.pc)
-    (hMemIn : ∀ m, g.memG = some m → AddrInRange baseAddr 84 m.pc) :
-    let inst := qget((icDecode (cpuICache s.1)) .fetchData)
-    let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
-    let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
-    let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem
-    (d.rs1Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 15 5 → ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-        mem.inst.rd = inst.extractLsb' 15 5 → mem.ctrl.bypMem = 1#1)) ∧
-    (d.rs2Use = 0#1 →
-      (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-        ex.inst.extractLsb' 7 5 = inst.extractLsb' 20 5 → ex.ctrl.bypEx = 1#1) ∧
-      (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-        mem.inst.rd = inst.extractLsb' 20 5 → mem.ctrl.bypMem = 1#1)) := by
-  have hWordAt : ∀ pc : BitVec 32, pc.extractLsb' 0 2 = 0#2 → AddrInRange baseAddr 84 pc →
-      ∃ idx < 21, env.codeMem.readWord32 pc = readU32LE addMul32Padded (4 * idx) := by
-    intro pc hAl hR
-    have hPc4 := pc_mod4_of_extract02 hAl
-    have hLo := hR.1; have hHi := hR.2
-    have hIdx : (pc.toNat - baseAddr.toNat) / 4 < 21 := by omega
-    have hMul : 4 * ((pc.toNat - baseAddr.toNat) / 4) = pc.toNat - baseAddr.toNat := by omega
-    have h4 : (pc.toNat - baseAddr.toNat) + 4 ≤ addMul32Padded.size := by
-      rw [addMul32Padded_size]; omega
-    exact ⟨(pc.toNat - baseAddr.toNat) / 4, hIdx, by
-      rw [hMul]; exact (readU32LE_eq_readWord32_crk hFull.pipe.codeMemHasImg
-        (by rwa [addMul32Padded_size]) hLo h4).symm⟩
-  obtain ⟨jDec, hjDec, hDecW⟩ := hWordAt _ hFull.pipe.bareMMode.decodePcAligned hDecIn
-  rw [hDecFetch] at hDecW
-  have hDecSafe : wordUnusedRegSafeBool qget((icDecode (cpuICache s.1)) .fetchData) = true := by
-    rw [hDecW]; exact imgUnusedRegSafeLoop_spec addMul32Padded_unusedRegSafe jDec hjDec
-  simp only [wordUnusedRegSafeBool, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    beq_eq_false_iff_ne, ne_eq] at hDecSafe
-  have hStageSafe : ∀ wStage : BitVec 32,
-      (∃ i < 21, wStage = readU32LE addMul32Padded (4 * i)) →
-      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wStage)).ctrl.rfWe = 1#1 →
-      isAddMulUnbypRd (wStage.extractLsb' 7 5) = false →
-      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wStage)).ctrl.bypEx = 1#1 ∧
-      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wStage)).ctrl.bypMem = 1#1 := by
-    rintro wStage ⟨i, hi, rfl⟩ hRf hNotU
-    have hS := imgUnusedRegSafeLoop_spec addMul32Padded_unusedRegSafe i hi
-    simp only [wordUnusedRegSafeBool, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-      Bool.and_eq_false_iff, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at hS
-    rcases hS.1.1 with (h1 | ⟨hEx1, hMem1⟩) | hU
-    · exact absurd hRf h1
-    · exact ⟨bne_eq_false_iff_eq.mp hEx1, bne_eq_false_iff_eq.mp hMem1⟩
-    · exact absurd (hNotU.symm.trans hU) (by decide)
-  have hExOne : ∀ (rs : BitVec 5), isAddMulUnbypRd rs = false →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.mem.wb.rfWe = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.inst.extractLsb' 7 5 = rs →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.ctrl.bypEx = 1#1 := by
-    intro rs hNotU hV hRf hRd
-    obtain ⟨e, hEG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.exPresence.mpr hV)
-    have hEs := hFull.pipe.stageSpec.exSpec e hEG
-    obtain ⟨i, hi, hW⟩ := hWordAt e.pc hEs.pcAligned (hExIn e hEG)
-    have hM := hEs.stageMatch
-    rw [hM.2.2.2.1] at hRf ⊢; rw [hM.2.1] at hRd
-    exact (hStageSafe e.inst ⟨i, hi, hEs.fetchedCode.symm.trans hW⟩ hRf (hRd ▸ hNotU)).1
-  have hMemOne : ∀ (rs : BitVec 5), isAddMulUnbypRd rs = false →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.wb.rfWe = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.inst.rd = rs →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.ctrl.bypMem = 1#1 := by
-    intro rs hNotU hV hRf hRd
-    obtain ⟨m, hMG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.memPresence.mpr hV)
-    have hMs := hFull.pipe.stageSpec.memSpec m hMG
-    obtain ⟨i, hi, hW⟩ := hWordAt m.pc hMs.pcAligned (hMemIn m hMG)
-    have hM := hMs.stageMatch
-    rw [hM.2.2.2.2.2.2.2.2.2.1] at hRf; rw [hM.2.2.1] at hRd; rw [hM.2.2.2.2.2.2.2.2.2.2.1]
-    exact (hStageSafe m.inst ⟨i, hi, hMs.fetchedCode.symm.trans hW⟩ hRf (hRd ▸ hNotU)).2
-  refine ⟨fun hU => ?_, fun hU => ?_⟩
-  · have hF : isAddMulUnbypRd (qget((icDecode (cpuICache s.1)) .fetchData).extractLsb' 15 5) =
-        false := hDecSafe.1.2.resolve_left (fun hNe => absurd hU hNe)
-    exact ⟨hExOne _ hF, hMemOne _ hF⟩
-  · have hF : isAddMulUnbypRd (qget((icDecode (cpuICache s.1)) .fetchData).extractLsb' 20 5) =
-        false := hDecSafe.2.resolve_left (fun hNe => absurd hU hNe)
-    exact ⟨hExOne _ hF, hMemOne _ hF⟩
-
 /-! ## 3. `AddMulExtraInv` & `addMul32GuardPolicy` -/
 
 @[expose] def AddMulExtraInv (baseAddr : BitVec 32)
@@ -664,9 +511,6 @@ def addMul32GuardPolicy (baseAddr ra : BitVec 32)
           · have hInst : qget((icDecode (cpuICache s.1)) .fetchData) = 0x00000013#32 := by
               rw [← hW.2.1, h72]; exact (word_at_nop hFull.pipe.codeMemHasImg hM2Pad).2
             dsimp only; rw [hInst]; exact decAccessOk_nop _ g
-        decUnusedReg := fun h1 h2 =>
-          decUnusedReg_of_static hFull hM2Pad hBase4 (hDecWord h1 h2).2.1
-            (by simpa [addMul32Padded_size] using hDecIn84 h1) hExIn84 hMemIn84
         fullWord := fullWord_of_fullCoreInv_static hFull hM2P hBase4
           addMul32Padded_fullWord hWbIn84
         btfnAligned := fun h1 h2 => (hDecWord h1 h2).2.2.2 }

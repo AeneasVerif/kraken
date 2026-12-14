@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Amd64.Native.CtInstrSound
 public import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -495,11 +497,9 @@ public theorem ctLowEq_of_x64ConformingCalls
             some (Int.ofBytes (Int.toBytes 8 ra.toBitVec.toInt)) := by
         intro s inB R hm
         rw [Int64.toBitVec_zero, BitVec.add_zero]
-        have hcell : (Eq ((Int.toBytes 8 ra.toBitVec.toInt).At sp₀) ⋆
-            ((arenaMem inB ⋆ arenaMem scrBufs) ⋆
-              region (sp₀ - BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆ R)) s.dmem := by
-          change (cell64 sp₀ ra.toBitVec ⋆ _) s.dmem; sep_ac hm
-        exact Mem.loadInt_sep _ sp₀ 8 _ s.dmem hcell (Int.toBytes_length _ _) (by decide)
+        exact Mem.loadInt_sep _ sp₀ 8 _ s.dmem
+          (by change (cell64 sp₀ ra.toBitVec ⋆ _) s.dmem; fperm hm)
+          (Int.toBytes_length _ _) (by decide)
       refine ⟨_, _, hloadRa hconf₁.mem_sep, hloadRa hm₂, ?_⟩
       rw [ofInt_ofBytes_toBytes64]; exact ⟨rfl, rfl⟩
     · simp only [h0, List.find?_nil] at hp; cases hp

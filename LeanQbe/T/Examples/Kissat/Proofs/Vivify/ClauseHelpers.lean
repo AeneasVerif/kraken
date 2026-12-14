@@ -4,12 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_by_counts
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_implied
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_finish
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_mark_garbage
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivRel
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic

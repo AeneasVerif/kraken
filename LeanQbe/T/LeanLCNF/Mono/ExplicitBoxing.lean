@@ -2,7 +2,6 @@ module
 public import LeanQbe.T.LeanLCNF.Mono.Basic
 public import LeanQbe.T.LeanLCNF.Mono.Sem
 import LeanQbe.T.LeanLCNF.Sem.PLemmas
-meta import Lean.Elab.Tactic
 /-! # Verified `ExplicitBoxing` Pass (`LeanQbe.T.LeanLCNF.Mono.ExplicitBoxing`) -/
 set_option autoImplicit false
 set_option genSizeOf false
@@ -81,9 +80,8 @@ end
   | .usize _ => .usize | .scalar _ _ fty => fty
 @[expose] def ctorFieldExpTys : List LcFieldInfo → List LcTy
   | [] => [] | fi :: fs => fieldRawTy fi :: ctorFieldExpTys fs
-@[expose] def castArgTo (vTys : List (Nat × LcTy)) (nextId : Nat) (a : LcArg) (expTy : LcTy) (k :
-    LcArg → Nat → LcMonoCode) : LcMonoCode :=
-  match a with
+@[expose] def castArgTo (vTys : List (Nat × LcTy)) (nextId : Nat) (a : LcArg) (expTy : LcTy)
+    (k : LcArg → Nat → LcMonoCode) : LcMonoCode := match a with
   | .erased => k .erased nextId
   | .var y =>
     let actTy := lookupTy vTys y
@@ -97,8 +95,8 @@ end
   | a :: as, t :: ts, k => castArgTo vTys nextId a t fun a' nxt1 =>
       castArgsTo vTys nxt1 as ts fun as' nxt2 => k (a' :: as') nxt2
   | as, _, k => k as nextId
-@[expose] def castResult (x : Nat) (rawTy expTy : LcTy) (rhs : LcMonoVal) (nextId : Nat) (k : Nat →
-    LcMonoCode) : LcMonoCode :=
+@[expose] def castResult (x : Nat) (rawTy expTy : LcTy) (rhs : LcMonoVal) (nextId : Nat)
+    (k : Nat → LcMonoCode) : LcMonoCode :=
   if rawTy.isScalar && !expTy.isScalar then
     .let_ nextId rawTy rhs (.let_ x expTy (.box rawTy nextId) (k (nextId + 1)))
   else if !rawTy.isScalar && expTy.isScalar then
@@ -121,8 +119,7 @@ end
   if f == "outOfBounds._redArg" then .let_ x ty (.const f as) (kCont nextId)
   else if isConstPap m.arityOf f as.length then castArgsTo vTys nextId as (List.replicate as.length
     .tobject) fun as' nxt => .let_ x ty (.const (mkBoxedSym f) as') (kCont nxt)
-  else if pIsPrimName f then
-    match m.sigOf f with
+  else if pIsPrimName f then match m.sigOf f with
     | some (pts, rty) =>
       if as.length == pts.length then
         castArgsTo vTys nextId as pts fun as' nxt => castResult x rty ty (.const f as') nxt kCont
@@ -138,8 +135,7 @@ end
       else .unreach ty
     | none => .let_ x ty (.const f as) (kCont nextId)
 @[expose] def boxCopyVal (vTys : List (Nat × LcTy)) (y : Nat) (ty : LcTy) (orig : LcMonoVal) :
-    LcMonoVal :=
-  let actTy := lookupTy vTys y
+    LcMonoVal := let actTy := lookupTy vTys y
   if actTy.isScalar && !ty.isScalar then .box actTy y
   else if !actTy.isScalar && ty.isScalar then .unbox y else orig
 mutual
@@ -169,8 +165,7 @@ mutual
   | .jmp j as => match jpTys.lookup j with
     | some pts => castArgsTo vTys nextId as pts fun as' _ => .jmp j as' | none => .jmp j as
   | .cases x rTy alts => .cases x rTy (boxAlts m vTys jpTys retTy nextId alts)
-  | .ret a => castArgTo vTys nextId a retTy fun a' _ => .ret a'
-  | .unreach ty => .unreach ty
+  | .ret a => castArgTo vTys nextId a retTy fun a' _ => .ret a' | .unreach ty => .unreach ty
 @[expose] def boxAlts (m : LcMonoModule) (vTys : List (Nat × LcTy)) (jpTys : List (Nat × List LcTy))
     (retTy : LcTy) (nextId : Nat) : List LcMonoAlt → List LcMonoAlt
   | [] => []
@@ -215,10 +210,9 @@ def boxEnvIdx (m : LcMonoModule) (Δ : Nat → PEnv) (k : Nat) : PEnv :=
     ∀ as Q X, Δ f as Q X → ParamsBoxTyped pts as ∧ Δ f as (fun r => BoxTyped rty r ∧ Q r) X
 @[expose] def argsBoxWf (vTys : List (Nat × LcTy)) : List LcArg → List LcTy → Bool
   | a :: as, pt :: pts =>
-    (if !pt.isScalar then true
-     else match a with
-       | .erased => false
-       | .var y => let act := lookupTy vTys y; act.isScalar && act.width == pt.width) &&
+    (if !pt.isScalar then true else match a with
+      | .erased => false
+      | .var y => let act := lookupTy vTys y; act.isScalar && act.width == pt.width) &&
     argsBoxWf vTys as pts
   | _, _ => true
 @[expose] def valBoxWf (m : LcMonoModule) (vTys : List (Nat × LcTy)) (ty : LcTy) (v : LcMonoVal) :
@@ -227,44 +221,36 @@ def boxEnvIdx (m : LcMonoModule) (Δ : Nat → PEnv) (k : Nat) : PEnv :=
     | .ctor layout as =>
       if layout.ctor.isScalar then true else argsBoxWf vTys as (ctorFieldExpTys layout.fields)
     | _ => true
-  let resOk :=
-    if !ty.isScalar then true
-    else match v with
-      | .lit (.scalar _) | .unbox _ => true
-      | .lit _ | .erased | .box _ _ => false
-      | .copy y => let act := lookupTy vTys y; act.isScalar && act.width == ty.width
-      | .ctor layout _ => layout.ctor.isScalar
-      | .proj _ fi _ => match fi with
-        | .usize _ => ty.width == 64
-        | .scalar _ _ fty => fty.isScalar && fty.width == ty.width | _ => false
-      | .const f as =>
-        if f == "outOfBounds._redArg" then match as with
-          | [.var y] => let act := lookupTy vTys y; act.isScalar && act.width == ty.width
-          | _ => false
-        else match m.sigOf f with
-          | some (pts, rty) => as.length == pts.length && rty.isScalar && rty.width == ty.width
-          | none => false
-      | .fvar f as =>
-        if as.isEmpty then let act := lookupTy vTys f; act.isScalar && act.width == ty.width
-        else false
+  let resOk := if !ty.isScalar then true else match v with
+    | .lit (.scalar _) | .unbox _ => true | .lit _ | .erased | .box _ _ => false
+    | .copy y => let act := lookupTy vTys y; act.isScalar && act.width == ty.width
+    | .ctor layout _ => layout.ctor.isScalar
+    | .proj _ fi _ => match fi with
+      | .usize _ => ty.width == 64
+      | .scalar _ _ fty => fty.isScalar && fty.width == ty.width | _ => false
+    | .const f as =>
+      if f == "outOfBounds._redArg" then match as with
+        | [.var y] => let act := lookupTy vTys y; act.isScalar && act.width == ty.width | _ => false
+      else match m.sigOf f with
+        | some (pts, rty) => as.length == pts.length && rty.isScalar && rty.width == ty.width
+        | none => false
+    | .fvar f as =>
+      if as.isEmpty then let act := lookupTy vTys f; act.isScalar && act.width == ty.width
+      else false
   ctorOk && resOk
 @[expose] def varDemandedScalar (m : LcMonoModule) (x : Nat) (ty retTy : LcTy) : LcMonoCode → Bool
   | .ret (.var y) => x == y && retTy.isScalar && retTy.width == ty.width
   | .let_ _ _ (.const f as) _ =>
-    if f == "outOfBounds._redArg" then false
-    else match m.sigOf f with
-      | some (pts, _) =>
-        as.length == pts.length &&
+    if f == "outOfBounds._redArg" then false else match m.sigOf f with
+      | some (pts, _) => as.length == pts.length &&
         (as.zip pts).any fun (a, pt) => a == .var x && pt.isScalar && pt.width == ty.width
       | none => false
   | _ => false
 @[expose] def altParamsBoxWf : List LcFieldInfo → List LcParam → Bool
   | fi :: fs, p :: ps =>
-    (if !p.ty.isScalar then true
-     else match fi with
-       | .usize _ => p.ty.width == 64
-       | .scalar _ _ fty => fty.isScalar && fty.width == p.ty.width
-       | _ => false) &&
+    (if !p.ty.isScalar then true else match fi with
+      | .usize _ => p.ty.width == 64
+      | .scalar _ _ fty => fty.isScalar && fty.width == p.ty.width | _ => false) &&
     altParamsBoxWf fs ps
   | _, _ => true
 mutual
@@ -374,38 +360,35 @@ private theorem mkBoxedWrapper_noLocalFuns (f : String) (pts : List LcTy) (rty :
   intro n i ts tail htail; induction ts generalizing i with
   | nil => exact htail
   | cons t _ ih => dsimp only [mkBoxedUnboxes]; cases t.isScalar <;> exact ih (i + 1)
-private theorem castArgTo_noLocalFuns (vTys : List (Nat × LcTy)) (nextId : Nat) (a : LcArg) (expTy :
-    LcTy) (k : LcArg → Nat → LcMonoCode) (hk : ∀ a' n, (k a' n).hasNoLocalFuns = true) : (castArgTo
-    vTys nextId a expTy k).hasNoLocalFuns = true := by
+private theorem castArgTo_noLocalFuns (vTys : List (Nat × LcTy)) (nextId : Nat) (a : LcArg)
+    (expTy : LcTy) (k : LcArg → Nat → LcMonoCode) (hk : ∀ a' n, (k a' n).hasNoLocalFuns = true) :
+    (castArgTo vTys nextId a expTy k).hasNoLocalFuns = true := by
   unfold castArgTo; cases a with
   | erased => exact hk _ _
-  | var y =>
-    dsimp only; cases ((lookupTy vTys y).isScalar && !expTy.isScalar)
-    · cases (!(lookupTy vTys y).isScalar && expTy.isScalar) <;> exact hk _ _
-    · exact hk _ _
+  | var y => dsimp only; cases ((lookupTy vTys y).isScalar && !expTy.isScalar)
+             · cases (!(lookupTy vTys y).isScalar && expTy.isScalar) <;> exact hk _ _
+             · exact hk _ _
 private theorem castArgsTo_noLocalFuns (vTys : List (Nat × LcTy)) (nextId : Nat) (as : List LcArg)
     (ts : List LcTy) (k : List LcArg → Nat → LcMonoCode) (hk : ∀ as' n, (k as' n).hasNoLocalFuns =
     true) : (castArgsTo vTys nextId as ts k).hasNoLocalFuns = true := by
-  induction as generalizing ts nextId k with
-  | nil => exact hk _ _
-  | cons _ _ ih => cases ts with
+  induction as generalizing ts nextId k with | nil => exact hk _ _ | cons _ _ ih => cases ts with
     | nil => exact hk _ _
     | cons _ _ => exact castArgTo_noLocalFuns _ _ _ _ _ fun _ n => ih n _ _ fun _ _ => hk _ _
-private theorem castResult_noLocalFuns (x : Nat) (rawTy expTy : LcTy) (rhs : LcMonoVal) (nextId :
-    Nat) (k : Nat → LcMonoCode) (hk : ∀ n, (k n).hasNoLocalFuns = true) : (castResult x rawTy expTy
-    rhs nextId k).hasNoLocalFuns = true := by
+private theorem castResult_noLocalFuns (x : Nat) (rawTy expTy : LcTy) (rhs : LcMonoVal)
+    (nextId : Nat) (k : Nat → LcMonoCode) (hk : ∀ n, (k n).hasNoLocalFuns = true) :
+    (castResult x rawTy expTy rhs nextId k).hasNoLocalFuns = true := by
   unfold castResult; cases (rawTy.isScalar && !expTy.isScalar)
   · cases (!rawTy.isScalar && expTy.isScalar) <;> exact hk _
   · exact hk _
-private theorem boxAltBindersAll_noLocalFuns : ∀ (fs : List LcFieldInfo) (ps : List LcParam) (nextId
-    : Nat) (b : LcMonoCode), b.hasNoLocalFuns = true → ((boxAltBindersAll fs ps nextId).2.1
-    b).hasNoLocalFuns = true
-  | [], _, _, _, hb | _ :: _, [], _, _, hb => hb
-  | _ :: fs, _ :: ps, nextId, b, hb => boxAltBindersAll_noLocalFuns fs ps (nextId + 1) b hb
-private theorem boxConstLet_noLocalFuns (m : LcMonoModule) (vTys : List (Nat × LcTy)) (nextId x :
-    Nat) (ty : LcTy) (f : String) (as : List LcArg) (kCont : Nat → LcMonoCode) (hk : ∀ n, (kCont
-    n).hasNoLocalFuns = true) : (boxConstLet m vTys nextId x ty f as kCont).hasNoLocalFuns = true :=
-  by
+private theorem boxAltBindersAll_noLocalFuns (fs : List LcFieldInfo) (ps : List LcParam)
+    (nextId : Nat) (b : LcMonoCode) (hb : b.hasNoLocalFuns = true) :
+    ((boxAltBindersAll fs ps nextId).2.1 b).hasNoLocalFuns = true := by
+  induction fs generalizing ps nextId with | nil => exact hb | cons _ _ ih =>
+    cases ps with | nil => exact hb | cons _ _ => exact ih _ (nextId + 1)
+private theorem boxConstLet_noLocalFuns (m : LcMonoModule) (vTys : List (Nat × LcTy))
+    (nextId x : Nat) (ty : LcTy) (f : String) (as : List LcArg) (kCont : Nat → LcMonoCode)
+    (hk : ∀ n, (kCont n).hasNoLocalFuns = true) :
+    (boxConstLet m vTys nextId x ty f as kCont).hasNoLocalFuns = true := by
   unfold boxConstLet; cases (f == "outOfBounds._redArg"); rotate_left; · exact hk _
   cases (isConstPap m.arityOf f as.length); rotate_left
   · exact castArgsTo_noLocalFuns _ _ _ _ _ fun _ _ => hk _
@@ -418,8 +401,7 @@ private theorem boxConstLet_noLocalFuns (m : LcMonoModule) (vTys : List (Nat × 
       · rw [ite_eq_right hgt]; rfl
     · exact castArgsTo_noLocalFuns _ _ _ _ _ fun _ _ => castResult_noLocalFuns _ _ _ _ _ _ hk
   · exact hk _
-  · rename_i sig; dsimp only; cases (as.length == sig.1.length)
-    · exact hk _
+  · rename_i sig; dsimp only; cases (as.length == sig.1.length); · exact hk _
     · exact castArgsTo_noLocalFuns _ _ _ _ _ fun _ _ => castResult_noLocalFuns _ _ _ _ _ _ hk
 mutual
 private theorem boxCode_noLocalFuns (m : LcMonoModule) : ∀ (c : LcMonoCode) (vTys : List (Nat ×
@@ -479,11 +461,10 @@ private theorem evalMonoProj_boxTyped {ci : LcCtor} {fi : LcFieldInfo} {xv r : P
   | usize idx =>
     cases xv <;> try (cases h; done)
     rename_i _ objs scal; dsimp only [evalMonoProj, PVal.getUsize?] at h
-    by_cases h1 : objs.length ≤ idx
-    · rw [ite_eq_left h1] at h; by_cases h2 : 8 * (idx - objs.length) + 8 ≤ scal.length
-      · rw [ite_eq_left h2] at h; injection h with h'; subst h'; exact fun _ => ⟨_, rfl⟩
-      · rw [ite_eq_right h2] at h; cases h
-    · rw [ite_eq_right h1] at h; cases h
+    by_cases h1 : objs.length ≤ idx; rotate_left; · rw [ite_eq_right h1] at h; cases h
+    rw [ite_eq_left h1] at h; by_cases h2 : 8 * (idx - objs.length) + 8 ≤ scal.length
+    · rw [ite_eq_left h2] at h; injection h with h'; subst h'; exact fun _ => ⟨_, rfl⟩
+    · rw [ite_eq_right h2] at h; cases h
   | scalar _ off ty =>
     cases xv <;> try (cases h; done)
     rename_i _ objs scal; dsimp only [evalMonoProj, PVal.getScalar?] at h
@@ -494,6 +475,8 @@ private theorem evalMonoProj_boxTyped {ci : LcCtor} {fi : LcFieldInfo} {xv r : P
       · rw [ite_eq_right h2] at h; cases h
     · rw [ite_eq_right h1] at h; cases h
 /-! ## 6. Linear-Time `primP` Commutation With `boxPVal` (`<= std3`) -/
+section PrimBox
+variable {w : String → String}
 private theorem boxPVal_ofList (w : String → String) : ∀ xs, PVal.ofList (boxPValList w xs) =
     boxPVal w (PVal.ofList xs)
   | [] => rfl
@@ -512,52 +495,35 @@ private theorem mapM_toNat_boxPVal {α : Type} (w : String → String) (g : Nat 
     (boxPValList w xs).mapM (fun v => v.toNat?.map g) = xs.mapM (fun v => v.toNat?.map g) := by
   suffices ∀ ys acc, List.mapM.loop (fun v => v.toNat?.map g) (boxPValList w ys) acc =
       List.mapM.loop (fun v => v.toNat?.map g) ys acc from this xs []
-  intro ys; induction ys with
-  | nil => intro _; rfl
-  | cons y _ ih =>
+  intro ys; induction ys with | nil => intro _; rfl | cons y _ ih =>
     intro acc; dsimp only [boxPValList, List.mapM.loop]; rw [boxPVal_toNat?]
     cases y.toNat?.map g with | none => rfl | some a => exact ih (a :: acc)
 private theorem getD_boxPValList (w : String → String) : ∀ (xs : List PVal) (i : Nat) (d : PVal),
     (boxPValList w xs).getD i (boxPVal w d) = boxPVal w (xs.getD i d)
   | [], _, _ | _ :: _, 0, _ => rfl | _ :: xs, i + 1, d => getD_boxPValList w xs i d
-private theorem getD_erased_boxPValList (w : String → String) (xs : List PVal) (i : Nat) :
-    (boxPValList w xs).getD i .erased = boxPVal w (xs.getD i .erased) :=
-  getD_boxPValList w xs i .erased
 private theorem set_boxPValList (w : String → String) : ∀ (xs : List PVal) (i : Nat) (v : PVal),
     (boxPValList w xs).set i (boxPVal w v) = boxPValList w (xs.set i v)
   | [], _, _ | _ :: _, 0, _ => rfl
   | _ :: xs, i + 1, v => by dsimp only [boxPValList, List.set]; rw [set_boxPValList w xs i v]
 private theorem dropLast_boxPValList (w : String → String) : ∀ xs, (boxPValList w xs).dropLast =
     boxPValList w xs.dropLast
-  | [] | [_] => rfl | x :: y :: rest =>
-    congrArg (boxPVal w x :: ·) (dropLast_boxPValList w (y :: rest))
+  | [] | [_] => rfl
+  | x :: y :: rest => congrArg (boxPVal w x :: ·) (dropLast_boxPValList w (y :: rest))
 private theorem replicate_boxPValList (w : String → String) (n : Nat) (v : PVal) : List.replicate n
     (boxPVal w v) = boxPValList w (List.replicate n v) := by
   induction n with | zero => rfl | succ _ ih => dsimp only [List.replicate, boxPValList]; rw [ih]
-private theorem primUintP_un {w : String → String} {bw : Nat} {vs : List PVal} {r : PVal}
-    {f : BitVec bw → PVal} (hf : ∀ x, boxPVal w (f x) = f x)
-    (hm : (match vs with | [a] => (a.toBits? bw).map f | _ => none) = some r) :
-    (match boxPValList w vs with | [a] => (a.toBits? bw).map f | _ => none) = some (boxPVal w r) :=
-  by
-  rcases vs with _ | ⟨a, _ | ⟨_, _⟩⟩; cases hm
-  · dsimp only [boxPValList]; rw [boxPVal_toBits?]
-    cases ha : a.toBits? bw <;> simp [ha] at hm ⊢; subst hm; exact (hf _).symm
-  · cases hm
-private theorem primUintP_bin {w : String → String} {bw : Nat} {vs : List PVal} {r : PVal}
-    {f : BitVec bw → BitVec bw → PVal} (hf : ∀ x y, boxPVal w (f x y) = f x y) (hm : (match vs with
-      | [a, b] => match a.toBits? bw, b.toBits? bw with
-        | some av, some bv => some (f av bv) | _, _ => none
-      | _ => none) = some r) : (match boxPValList w vs with
-      | [a, b] => match a.toBits? bw, b.toBits? bw with
-        | some av, some bv => some (f av bv) | _, _ => none
-      | _ => none) = some (boxPVal w r) := by
-  rcases vs with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩; cases hm; cases hm
-  · dsimp only [boxPValList]; rw [boxPVal_toBits?, boxPVal_toBits?]
-    cases ha : a.toBits? bw <;> cases hb : b.toBits? bw <;> simp [ha, hb] at hm ⊢
-    subst hm; exact (hf _ _).symm
-  · cases hm
 private theorem boxPVal_bool (w : String → String) (b : Bool) : boxPVal w (PVal.bool b) = PVal.bool
     b := by cases b <;> rfl
+private theorem boxPVal_charBitsList (w : String → String) : ∀ cs : List Char,
+    boxPVal w (PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat))) =
+      PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat)) := fun cs => by
+  induction cs with
+  | nil => rfl
+  | cons _ cs ih => dsimp only [List.map, PVal.ofList, boxPVal, boxPValList]; rw [ih]
+private theorem boxPVal_byteBitsArr (w : String → String) (bs : List UInt8) :
+    boxPVal w (.arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat))) =
+      .arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat)) := by
+  dsimp only [boxPVal]; congr 1; rw [boxPValList_eq_map, List.map_map]; rfl
 private theorem swapList_boxPValList (w : String → String) (xs : List PVal) (i j : Nat) :
     (match (boxPValList w xs)[i]?, (boxPValList w xs)[j]? with
      | some vi, some vj => ((boxPValList w xs).set i vj).set j vi | _, _ => boxPValList w xs) =
@@ -565,338 +531,293 @@ private theorem swapList_boxPValList (w : String → String) (xs : List PVal) (i
      | some vi, some vj => (xs.set i vj).set j vi | _, _ => xs) := by
   rw [boxPValList_eq_map, List.getElem?_map, List.getElem?_map, ← boxPValList_eq_map]
   cases xs[i]? <;> cases xs[j]? <;> simp only [Option.map_some, Option.map_none, set_boxPValList]
-private def PBox2 (w : String → String) (e₁ e₂ : List PVal → Option PVal) (vs : List PVal)
-    (r : PVal) : Prop := e₁ vs = some r → e₂ (boxPValList w vs) = some (boxPVal w r)
-private abbrev PBox (w : String → String) (e : List PVal → Option PVal) (vs : List PVal)
-    (r : PVal) : Prop := PBox2 w e e vs r
-private theorem pbox_end {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r out₁ out₂ : PVal} (h1 : e₁ [] = some out₁ := by rfl) (h2 : e₂ [] = some out₂ := by rfl)
-    (hc : ∀ y ys, e₁ (y :: ys) = none := by intros; rfl)
+private def PBox2Fn (w : String → String) (e₁ e₂ : List PVal → Option PVal) : Prop :=
+  ∀ (vs : List PVal) (r : PVal), e₁ vs = some r → e₂ (boxPValList w vs) = some (boxPVal w r)
+private abbrev PBoxFn (w : String → String) (e : List PVal → Option PVal) : Prop := PBox2Fn w e e
+private theorem none_some_elim {α : Type} {x : α} {P : Prop} (h : none = some x) : P := by cases h
+private abbrev spM := fun (_ : PVal) => Option PVal
+private abbrev spNil (o : Option PVal) : List PVal → Option PVal :=
+  fun vs => PVal.beqList._sparseCasesOn_1 (motive := fun _ => Option PVal) vs o fun _ => none
+private abbrev spCons (f : PVal → List PVal → Option PVal) : List PVal → Option PVal :=
+  fun vs => PVal.beqList._sparseCasesOn_2 (motive := fun _ => Option PVal) vs f fun _ => none
+private abbrev spNat (f : Nat → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_3 (motive_1 := spM) h (f · t) fun _ => none
+private abbrev spInt (f : Int → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_4 (motive_1 := spM) h (f · t) fun _ => none
+private abbrev spStr (f : String → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_6 (motive_1 := spM) h (f · t) fun _ => none
+private abbrev spArr (f : List PVal → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_7 (motive_1 := spM) h (f · t) fun _ => none
+private abbrev spBarr (f : List UInt8 → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_8 (motive_1 := spM) h (f · t) fun _ => none
+private abbrev spBits (bw : Nat) (f : BitVec bw → List PVal → Option PVal) :=
+  spCons fun h t => PVal.beq._sparseCasesOn_2 (motive_1 := spM) h
+    (fun nw a => if he : nw = bw then Eq.ndrec (motive := fun n => BitVec n → Option PVal)
+      (fun v => f v t) he.symm a else none) fun _ => none
+private theorem pbox_of_parse {α : Type} {p : Option α} {F : α → List PVal → Option PVal}
+    (hF : ∀ tag, PBoxFn w (F tag)) : PBoxFn w (fun vs => p.bind (F · vs)) := fun vs r h => by
+  cases p with | none => cases h | some tag => exact hF tag vs r h
+private theorem sp_nil_opt {e₁ e₂ : Option PVal} (he : ∀ r, e₁ = some r → e₂ = some (boxPVal w r)) :
+    PBox2Fn w (spNil e₁) (spNil e₂) := fun vs r h => by
+  cases vs with | cons _ _ => exact none_some_elim h | nil => exact he r h
+private theorem sp_nil {out₁ out₂ : PVal}
     (hout : out₂ = boxPVal w out₁ := by first | rfl | exact (boxPVal_bool _ _).symm) :
-    PBox2 w e₁ e₂ vs r := by
-  intro h; cases vs with
-  | cons _ _ => rw [hc] at h; cases h
-  | nil =>
-    dsimp only [boxPValList]; rw [h1] at h; rw [h2]; injection h with hr; subst hr
-    exact congrArg some hout
-private theorem pbox_any {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal}
-    (hk : ∀ x tl, PBox2 w (fun ys => e₁ (x :: ys)) (fun ys => e₂ (boxPVal w x :: ys)) tl r)
-    (h0 : e₁ [] = none := by rfl) : PBox2 w e₁ e₂ vs r := by
-  intro h; cases vs with | nil => rw [h0] at h; cases h | cons x tl => exact hk x tl h
-private theorem pbox_skip {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal}
-    (hk : ∀ tl, PBox2 w (fun ys => e₁ (.erased :: ys)) (fun ys => e₂ (.erased :: ys)) tl r)
-    (h0 : e₁ [] = none := by rfl)
-    (h1 : ∀ x ys, e₁ (x :: ys) = e₁ (.erased :: ys) := by intros; rfl)
-    (h2 : ∀ x ys, e₂ (x :: ys) = e₂ (.erased :: ys) := by intros; rfl) :
-    PBox2 w e₁ e₂ vs r := by
-  intro h; cases vs with
-  | nil => rw [h0] at h; cases h
-  | cons _ tl => dsimp only [boxPValList]; rw [h1] at h; rw [h2]; exact hk tl h
-private theorem pbox_bits (bw : Nat) {w : String → String} {e₁ e₂ : List PVal → Option PVal}
-    {vs : List PVal} {r : PVal} (hk : ∀ (bv : BitVec bw) tl,
-      PBox2 w (fun ys => e₁ (.bits bw bv :: ys)) (fun ys => e₂ (.bits bw bv :: ys)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .bits _ _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl)
-    (hw : ∀ nw (bv : BitVec nw) ys, nw ≠ bw → e₁ (.bits nw bv :: ys) = none := by
-      intro _ _ _ hne; exact dite_eq_right hne) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> try exact nomatch hnx.symm.trans h
-  rename_i nw bv; if hnw : nw = bw then subst hnw; exact hk bv tl h
-  else exact nomatch (hw nw bv tl hnw).symm.trans h
-private theorem pbox_nat {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hk : ∀ n tl, PBox2 w (fun y => e₁ (.nat n :: y)) (fun y => e₂ (.nat n :: y)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .nat _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
-private theorem pbox_int {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hk : ∀ z tl, PBox2 w (fun y => e₁ (.int z :: y)) (fun y => e₂ (.int z :: y)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .int _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
-private theorem pbox_str {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hk : ∀ s tl, PBox2 w (fun y => e₁ (.str s :: y)) (fun y => e₂ (.str s :: y)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .str _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
-private theorem pbox_barr {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hk : ∀ b tl, PBox2 w (fun y => e₁ (.barr b :: y)) (fun y => e₂ (.barr b :: y)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .barr _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
-private theorem pbox_arr {w : String → String} {e₁ e₂ : List PVal → Option PVal} {vs : List PVal}
-    {r : PVal} (hk : ∀ xs tl, PBox2 w (fun y => e₁ (.arr xs :: y))
-      (fun y => e₂ (.arr (boxPValList w xs) :: y)) tl r)
-    (h0 : e₁ [] = none := by rfl) (hn : ∀ (x : PVal) ys,
-      match x with | .arr _ => True | _ => e₁ (x :: ys) = none := by
-      intro x _; cases x <;> first | trivial | rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨x, tl⟩; · exact nomatch h0.symm.trans h
-  have hnx := hn x tl; cases x <;> first | exact hk _ tl h | exact nomatch hnx.symm.trans h
-local elab "pb! " t:term : tactic => do
-  let g ← Lean.Elab.Tactic.getMainGoal
-  let tgt := (← g.withContext do Lean.instantiateMVars (← g.getType)).consumeMData
-  if !(tgt.isAppOf ``PBox2 || tgt.isAppOf ``PBox) then
-    let g' ← g.withContext do
-      let lctx ← Lean.getLCtx
-      let req (n : Lean.Name) := lctx.findFromUserName? n |>.map (·.toExpr) |>.getDM
-        (Lean.throwError "pb!: missing {n}")
-      let (wE, vsE, rE) := (← req `w, ← req `vs, ← req `r)
-      let .forallE _ dom body _ := tgt | Lean.throwError "pb!: expected arrow"
-      let some (_, lhs, _) := dom.consumeMData.eq? | Lean.throwError "pb!: expected lhs Eq"
-      let some (_, rhs, _) := body.consumeMData.eq? | Lean.throwError "pb!: expected rhs Eq"
-      let vsTy ← Lean.Meta.inferType vsE
-      let boxVs ← Lean.Meta.mkAppM ``boxPValList #[wE, vsE]
-      let e₁ := Lean.mkLambda `xs .default vsTy (← Lean.Meta.kabstract lhs vsE)
-      let e₂ := Lean.mkLambda `xs .default vsTy (← Lean.Meta.kabstract rhs boxVs)
-      g.replaceTargetDefEq (← Lean.Meta.mkAppM ``PBox2 #[wE, e₁, e₂, vsE, rE])
-    Lean.Elab.Tactic.replaceMainGoal [g']
-  Lean.Elab.Tactic.evalTactic (← `(tactic| refine $t))
-private theorem primUintOpP_boxPVal {w : String → String} {bw : Nat} {tag : UintPrimOp}
-    {vs : List PVal} {r : PVal} (h : primUintOpP bw tag vs = some r) :
-    primUintOpP bw tag (boxPValList w vs) = some (boxPVal w r) := by
-  cases tag <;> dsimp only [primUintOpP] at h ⊢
-  all_goals first
-    | exact primUintP_bin (hm := h) (fun _ _ => rfl)
-    | exact primUintP_bin (hm := h) (fun _ _ => boxPVal_bool _ _)
-    | exact primUintP_un (hm := h) (fun _ => rfl)
-    | (rcases vs with _ | ⟨_ | _ | n | _, _ | ⟨_, _ | _⟩⟩ <;>
-        first | (injection h with e; subst e; rfl) | cases h)
-private theorem primUintP_boxPVal {w : String → String} {bw : Nat} {op : String} {vs : List PVal}
-    {r : PVal} (h : primUintP bw op vs = some r) :
-    primUintP bw op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primUintP at h ⊢
-  cases ht : parseUintOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag => rw [ht] at h; exact primUintOpP_boxPVal h
-private theorem primFloatP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primFloatP op vs = some r) : primFloatP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primFloatP at h ⊢
-  cases ht : parseFloatOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primFloatOpP primFloatOpP.match_1; cases tag <;> dsimp only []
-    all_goals first
-      | (intro h; cases h) | pb! pbox_bits 64 fun _ _ => pbox_end
-      | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
-      | pb! pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_nat fun _ _ => pbox_end
-      | pb! pbox_any fun _ _ => pbox_end
-private theorem boxPVal_charBitsList (w : String → String) : ∀ cs : List Char,
-    boxPVal w (PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat))) =
-      PVal.ofList (cs.map fun c => PVal.bits 32 (BitVec.ofNat 32 c.toNat))
-  | [] => rfl
-  | _ :: cs => by
-    dsimp only [List.map, PVal.ofList, boxPVal, boxPValList]; rw [boxPVal_charBitsList w cs]
-private theorem pbox_str_ofList {w : String → String} {e : List PVal → Option PVal}
-    {vs : List PVal} {r : PVal} (h1 : ∀ a, e [a] = (a.toList?.bind fun xs =>
-      (xs.mapM fun (v : PVal) => v.toNat?.map Char.ofNat).map fun chs =>
-        .str (String.ofList chs)) := by intros; rfl)
-    (h0 : e [] = none := by rfl) (h2 : ∀ a b bs, e (a :: b :: bs) = none := by intros; rfl) :
-    PBox w e vs r := fun h => by
-  rcases vs with _ | ⟨a, _ | ⟨_, _⟩⟩; · rw [h0] at h; cases h
-  · dsimp only [boxPValList]; rw [h1] at h ⊢; rw [boxPVal_toList?]
-    cases hl : PVal.toList? a with
-    | none => rw [hl] at h; cases h
+    PBox2Fn w (spNil (some out₁)) (spNil (some out₂)) :=
+  sp_nil_opt fun _ h => by injection h with hr; subst hr; exact congrArg some hout
+private theorem sp_any {f₁ f₂ : PVal → List PVal → Option PVal}
+    (hk : ∀ x, PBox2Fn w (f₁ x) (f₂ (boxPVal w x))) : PBox2Fn w (spCons f₁) (spCons f₂) :=
+  fun vs r h => by cases vs with | nil => exact none_some_elim h | cons x tl => exact hk x tl r h
+private theorem sp_nat {f₁ f₂ : Nat → List PVal → Option PVal} (hk : ∀ n, PBox2Fn w (f₁ n) (f₂ n)) :
+    PBox2Fn w (spNat f₁) (spNat f₂) := fun vs r h => by
+  cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with | nat n => exact hk n tl r h | _ => exact none_some_elim h
+private theorem sp_int {f₁ f₂ : Int → List PVal → Option PVal} (hk : ∀ z, PBox2Fn w (f₁ z) (f₂ z)) :
+    PBox2Fn w (spInt f₁) (spInt f₂) := fun vs r h => by
+  cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with | int z => exact hk z tl r h | _ => exact none_some_elim h
+private theorem sp_str {f₁ f₂ : String → List PVal → Option PVal}
+    (hk : ∀ s, PBox2Fn w (f₁ s) (f₂ s)) : PBox2Fn w (spStr f₁) (spStr f₂) := fun vs r h => by
+  cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with | str s => exact hk s tl r h | _ => exact none_some_elim h
+private theorem sp_arr {f₁ f₂ : List PVal → List PVal → Option PVal}
+    (hk : ∀ xs, PBox2Fn w (f₁ xs) (f₂ (boxPValList w xs))) :
+    PBox2Fn w (spArr f₁) (spArr f₂) := fun vs r h => by
+  cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with | arr xs => exact hk xs tl r h | _ => exact none_some_elim h
+private theorem sp_barr {f₁ f₂ : List UInt8 → List PVal → Option PVal}
+    (hk : ∀ b, PBox2Fn w (f₁ b) (f₂ b)) : PBox2Fn w (spBarr f₁) (spBarr f₂) := fun vs r h => by
+  cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with | barr b => exact hk b tl r h | _ => exact none_some_elim h
+private theorem sp_bits (bw : Nat) {f₁ f₂ : BitVec bw → List PVal → Option PVal}
+    (hk : ∀ a, PBox2Fn w (f₁ a) (f₂ a)) : PBox2Fn w (spBits bw f₁) (spBits bw f₂) := by
+  intro vs r h; cases vs with | nil => exact none_some_elim h | cons x tl =>
+    cases x with
+    | bits nw a =>
+      by_cases hnw : nw = bw
+      · subst hnw
+        change (if h : nw = nw then Eq.ndrec (motive := fun n => BitVec n → Option PVal)
+          (fun v => f₁ v tl) h.symm a else none) = some r at h
+        change (if h : nw = nw then Eq.ndrec (motive := fun n => BitVec n → Option PVal)
+          (fun v => f₂ v (boxPValList w tl)) h.symm a else none) = some (boxPVal w r)
+        rw [dite_eq_left rfl] at h ⊢; exact hk a tl r h
+      · change (if h : nw = bw then _ else none) = some r at h
+        rw [dite_eq_right hnw] at h; exact none_some_elim h
+    | _ => exact none_some_elim h
+private abbrev BF (w : String → String) (v : PVal) : Prop := v = boxPVal w v
+private abbrev spNil1 (v : PVal) := spNil (some v)
+private theorem sp_nat1 {out : Nat → PVal}
+    (h : ∀ a, BF w (out a) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spNat fun a => spNil1 (out a)) := sp_nat fun a => sp_nil (h a)
+private theorem sp_nat2 {out : Nat → Nat → PVal}
+    (h : ∀ a b, BF w (out a b) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spNat fun a => spNat fun b => spNil1 (out a b)) :=
+  sp_nat fun a => sp_nat fun b => sp_nil (h a b)
+private theorem sp_int1 {out : Int → PVal}
+    (h : ∀ a, BF w (out a) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spInt fun a => spNil1 (out a)) := sp_int fun a => sp_nil (h a)
+private theorem sp_int2 {out : Int → Int → PVal}
+    (h : ∀ a b, BF w (out a b) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spInt fun a => spInt fun b => spNil1 (out a b)) :=
+  sp_int fun a => sp_int fun b => sp_nil (h a b)
+private theorem sp_str1 {out : String → PVal}
+    (h : ∀ s, BF w (out s) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spStr fun s => spNil1 (out s)) := sp_str fun s => sp_nil (h s)
+private theorem sp_str2 {out : String → String → PVal}
+    (h : ∀ a b, BF w (out a b) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spStr fun a => spStr fun b => spNil1 (out a b)) :=
+  sp_str fun a => sp_str fun b => sp_nil (h a b)
+private theorem sp_b64_1 {out : BitVec 64 → PVal}
+    (h : ∀ a, BF w (out a) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spBits 64 fun a => spNil1 (out a)) := sp_bits 64 fun a => sp_nil (h a)
+private theorem sp_b64_2 {out : BitVec 64 → BitVec 64 → PVal}
+    (h : ∀ a b, BF w (out a b) := by intros; first | rfl | exact (boxPVal_bool _ _).symm) :
+    PBoxFn w (spBits 64 fun a => spBits 64 fun b => spNil1 (out a b)) :=
+  sp_bits 64 fun a => sp_bits 64 fun b => sp_nil (h a b)
+private theorem sp_any_arr {f₁ f₂ : List PVal → List PVal → Option PVal}
+    (hk : ∀ xs, PBox2Fn w (f₁ xs) (f₂ (boxPValList w xs))) :
+    PBox2Fn w (spCons fun _ => spArr f₁) (spCons fun _ => spArr f₂) := sp_any fun _ => sp_arr hk
+private theorem sp_arr_set (xs : List PVal) (i : Nat) (v : PVal) :
+    PVal.arr ((boxPValList w xs).set i (boxPVal w v)) = boxPVal w (.arr (xs.set i v)) :=
+  congrArg PVal.arr (set_boxPValList w xs i v)
+private theorem sp_arr_swap (xs : List PVal) (i j : Nat) :
+    PVal.arr (match (boxPValList w xs)[i]?, (boxPValList w xs)[j]? with
+      | some vi, some vj => ((boxPValList w xs).set i vj).set j vi | _, _ => boxPValList w xs) =
+    boxPVal w (.arr (match xs[i]?, xs[j]? with
+      | some vi, some vj => (xs.set i vj).set j vi | _, _ => xs)) :=
+  congrArg PVal.arr (swapList_boxPValList w xs i j)
+private theorem pb_uint_un {bw : Nat} {f : BitVec bw → PVal}
+    (hf : ∀ x, boxPVal w (f x) = f x := by intros; rfl) :
+    PBoxFn w (fun vs => match vs with | [a] => (a.toBits? bw).map f | _ => none) := by
+  intro vs r h; rcases vs with _ | ⟨a, _ | _⟩ <;> try exact none_some_elim h
+  dsimp only [boxPValList] at h ⊢; rw [boxPVal_toBits?]; cases ha : a.toBits? bw with
+  | none => rw [ha] at h; exact none_some_elim h
+  | some av => rw [ha] at h; injection h with hr; subst hr; exact congrArg some (hf av).symm
+private theorem pb_uint_bin {bw : Nat} {f : BitVec bw → BitVec bw → PVal}
+    (hf : ∀ x y, boxPVal w (f x y) = f x y := by intros; rfl) : PBoxFn w (fun vs => match vs with
+      | [a, b] => match a.toBits? bw, b.toBits? bw with
+        | some av, some bv => some (f av bv) | _, _ => none
+      | _ => none) := by
+  intro vs r h; rcases vs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try exact none_some_elim h
+  dsimp only [boxPValList] at h ⊢; rw [boxPVal_toBits?, boxPVal_toBits?]
+  cases ha : a.toBits? bw with
+  | none => rw [ha] at h; exact none_some_elim h
+  | some av => rw [ha] at h; cases hb : b.toBits? bw with
+    | none => rw [hb] at h; exact none_some_elim h
+    | some bv => rw [hb] at h; injection h with hr; subst hr; exact congrArg some (hf av bv).symm
+private theorem pb_uint_nat {bw : Nat} :
+    PBoxFn w (fun vs => match vs with | [.nat n] => some (.bits bw (BitVec.ofNat bw n)) | _ => none)
+    := by
+  intro vs r h; rcases vs with _ | ⟨x, _ | _⟩ <;> try exact none_some_elim h
+  · cases x with | nat _ => injection h with hr; subst hr; rfl | _ => exact none_some_elim h
+  · cases x <;> exact none_some_elim h
+private theorem primUintOpP_boxPVal {bw : Nat} (tag : UintPrimOp) :
+    PBoxFn w (primUintOpP bw tag) := by cases tag with
+  | add | sub | mul | land | lor | xor | shiftLeft | shiftRight | div | mod => exact pb_uint_bin
+  | decEq | decLt | decLe => exact pb_uint_bin (fun _ _ => boxPVal_bool _ _)
+  | complement | neg | toNat | repr | toUInt8 | toUInt16 | toUInt32 | toUInt64 | toFloat =>
+    exact pb_uint_un
+  | fromNat | ofBitVec => exact pb_uint_nat
+  | ofNatLT => intro vs r h; rcases vs with _ | ⟨x, _ | ⟨_, _ | _⟩⟩ <;>
+      first | exact none_some_elim h | (cases x <;> exact none_some_elim h) |
+        (cases x with | nat _ => injection h with hr; subst hr; rfl | _ => exact none_some_elim h)
+private theorem primFloatOpP_boxPVal (tag : FloatPrimOp) : PBoxFn w (primFloatOpP tag) := by
+  cases tag <;> try unfold primFloatOpP primFloatOpP.match_1 primFloatOpP._sparseCasesOn_1
+  case idCast => exact sp_any fun _ => sp_nil
+  case ofScientific => exact sp_nat fun _ => sp_bits 8 fun _ => sp_nat1
+  case add | sub | mul | div | beq | decLt | decLe => exact sp_b64_2
+  case binExt | unExt => exact fun _ _ h => none_some_elim h
+  all_goals exact sp_b64_1
+private theorem primStringOpP_boxPVal (tag : StringPrimOp) : PBoxFn w (primStringOpP tag) := by
+  cases tag <;> unfold primStringOpP primStringOpP.match_3
+  case length | utf8ByteSize => exact sp_str1
+  case toList => exact sp_str1 fun _ => (boxPVal_charBitsList w _).symm
+  case ofList =>
+    refine sp_any fun a => sp_nil_opt fun r h => ?_
+    dsimp only at h ⊢; rw [boxPVal_toList?]; cases hl : PVal.toList? a with
+    | none => rw [hl] at h; exact none_some_elim h
     | some xs =>
-      rw [hl] at h; rw [Option.map_some, Option.bind_some, mapM_toNat_boxPVal]
-      rw [Option.bind_some] at h
+      rw [hl, Option.bind_some] at h; rw [Option.map_some, Option.bind_some, mapM_toNat_boxPVal]
       cases hm : xs.mapM (fun v => v.toNat?.map Char.ofNat) with
-      | none => rw [hm] at h; cases h
+      | none => rw [hm] at h; exact none_some_elim h
       | some _ => rw [hm] at h; injection h with h'; subst h'; rfl
-  · rw [h2] at h; cases h
-private theorem primStringP_boxPVal {w : String → String} {parts : List String} {vs : List PVal}
-    {r : PVal} (h : primStringP parts vs = some r) :
-    primStringP parts (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primStringP at h ⊢
-  cases ht : parseStringOp? parts with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primStringOpP primStringOpP.match_3; cases tag <;> dsimp only []
-    all_goals first
-      | pb! pbox_str_ofList
-      | pb! pbox_str fun _ _ => pbox_end (hout := (boxPVal_charBitsList w _).symm)
-      | pb! pbox_str fun _ _ => pbox_end | pb! pbox_str fun _ _ => pbox_str fun _ _ => pbox_end
-      | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_end
-      | pb! pbox_str fun _ _ => pbox_bits 32 fun _ _ => pbox_end
-      | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
-      | pb! pbox_str fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-      | pb! pbox_skip fun _ => pbox_any fun _ _ => pbox_end
-private theorem pbox_arr_mk {w : String → String} {e₁ e₂ : List PVal → Option PVal}
-    {vs : List PVal} {r : PVal} (h0 : e₁ [] = none := by rfl)
-    (h1 : ∀ a, e₁ [a] = (a.toList?.map .arr) := by intros; rfl)
-    (h2 : ∀ a, e₂ [a] = (a.toList?.map .arr) := by intros; rfl)
-    (h3 : ∀ a b bs, e₁ (a :: b :: bs) = none := by intros; rfl) : PBox2 w e₁ e₂ vs r := fun h => by
-  rcases vs with _ | ⟨a, _ | ⟨_, _⟩⟩; · rw [h0] at h; cases h
-  · dsimp only [boxPValList]; rw [h1] at h; rw [h2, boxPVal_toList?]
-    cases hl : PVal.toList? a with
-    | none => rw [hl] at h; cases h
-    | some _ => rw [hl] at h; injection h with h'; subst h'; rfl
-  · rw [h3] at h; cases h
-private theorem primArrayP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primArrayP op vs = some r) : primArrayP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primArrayP at h ⊢
-  cases ht : parseArrayOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primArrayOpP primArrayOpP.match_3; cases tag <;> dsimp only []
-    all_goals pb! (pbox_skip fun _ => ?_)
-    all_goals first
-      | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_arr_mk
-      | pb! pbox_arr fun xs _ => pbox_end (hout := boxPVal_ofList w xs)
-      | pb! pbox_arr fun xs _ => pbox_any fun v _ => pbox_end
-          (hout := congrArg PVal.arr (boxPValList_append w xs [v]).symm)
-      | pb! pbox_nat fun n _ => pbox_any fun v _ => pbox_end
-          (hout := congrArg PVal.arr (replicate_boxPValList w n v))
-      | pb! pbox_arr fun xs _ => pbox_end (hout := by rw [boxPValList_length w xs]; rfl)
-      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_skip fun _ => pbox_end
-          (hout := getD_erased_boxPValList w xs i)
-      | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_skip fun _ => pbox_end
-          (hout := getD_erased_boxPValList w xs bv.toNat)
-      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_end
-          (hout := congrArg PVal.arr (set_boxPValList w xs i v))
-      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_any fun v _ => pbox_skip fun _ =>
-          pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs i v))
-      | pb! pbox_arr fun xs _ => pbox_bits 64 fun bv _ => pbox_any fun v _ => pbox_skip fun _ =>
-          pbox_end (hout := congrArg PVal.arr (set_boxPValList w xs bv.toNat v))
-      | pb! pbox_arr fun xs _ => pbox_end (hout := congrArg PVal.arr (dropLast_boxPValList w xs))
-      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_skip fun _ =>
-          pbox_skip fun _ => pbox_end (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
-      | pb! pbox_arr fun xs _ => pbox_nat fun i _ => pbox_nat fun j _ => pbox_end
-          (hout := congrArg PVal.arr (swapList_boxPValList w xs i j))
-      | pb! pbox_any fun dv _ => pbox_arr fun xs _ => pbox_nat fun i _ => pbox_end
-          (hout := getD_boxPValList w xs i dv)
-      | pb! pbox_skip fun _ => pbox_skip fun _ => pbox_any fun _ _ => pbox_end
-private theorem boxPVal_byteBitsArr (w : String → String) (bs : List UInt8) :
-    boxPVal w (.arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat))) =
-      .arr (bs.map fun b => .bits 8 (BitVec.ofNat 8 b.toNat)) := by
-  dsimp only [boxPVal]; congr 1; rw [boxPValList_eq_map, List.map_map]; rfl
-private theorem pbox_barr_mk {w : String → String} {e₁ e₂ : List PVal → Option PVal}
-    {vs : List PVal} {r : PVal} (xs : List PVal)
-    (h1 : e₁ [] = ((xs.mapM fun (v : PVal) => v.toNat?.map UInt8.ofNat).map .barr) := by rfl)
-    (h2 : e₂ [] = (((boxPValList w xs).mapM fun (v : PVal) =>
-      v.toNat?.map UInt8.ofNat).map .barr) := by rfl)
-    (hc : ∀ y ys, e₁ (y :: ys) = none := by intros; rfl) : PBox2 w e₁ e₂ vs r := by
-  intro h; cases vs with
-  | cons _ _ => rw [hc] at h; cases h
-  | nil =>
-    dsimp only [boxPValList]; rw [h1] at h; rw [h2, mapM_toNat_boxPVal]
+  case push => exact sp_str fun _ => sp_bits 32 fun _ => sp_nil
+  case propagateMark => exact sp_any fun _ => sp_any fun _ => sp_nil
+  case append | decEq | decidableLT | compare => exact sp_str2
+  case posGet2 | posNext2 | posAtEnd | posIsValid => exact sp_str fun _ => sp_nat1
+  case posGet3 | posNext3 | posUtf8Byte =>
+    exact sp_str fun _ => sp_nat fun _ => sp_any fun _ => sp_nil
+  case posExtract => exact sp_str fun _ => sp_nat2
+private theorem primArrayOpP_boxPVal (tag : ArrayPrimOp) : PBoxFn w (primArrayOpP tag) := by
+  cases tag <;> unfold primArrayOpP primArrayOpP.match_3
+  case empty => exact sp_any fun _ => sp_nil
+  case mkEmpty => exact sp_any fun _ => sp_nat1
+  case mk => refine sp_any fun _ => sp_any fun a => sp_nil_opt fun r h => ?_
+             dsimp only at h ⊢; rw [boxPVal_toList?]; cases hl : PVal.toList? a with
+             | none => rw [hl] at h; exact none_some_elim h
+             | some _ => rw [hl] at h; injection h with h'; subst h'; rfl
+  case toList => exact sp_any_arr fun xs => sp_nil (boxPVal_ofList w xs)
+  case push => exact sp_any_arr fun xs => sp_any fun v =>
+                  sp_nil (congrArg PVal.arr (boxPValList_append w xs [v]).symm)
+  case replicate => exact sp_any fun _ => sp_nat fun n => sp_any fun v =>
+                       sp_nil (congrArg PVal.arr (replicate_boxPValList w n v))
+  case size | usize => exact sp_any_arr fun xs => sp_nil (by rw [boxPValList_length w xs]; rfl)
+  case getBang | getBangBorrowed =>
+    exact sp_any fun _ => sp_any fun dv => sp_arr fun xs => sp_nat fun i =>
+      sp_nil (getD_boxPValList w xs i dv)
+  case get | getBorrowed => exact sp_any_arr fun xs => sp_nat fun i => sp_any fun _ =>
+                               sp_nil (getD_boxPValList w xs i .erased)
+  case uget | ugetBorrowed => exact sp_any_arr fun xs => sp_bits 64 fun i => sp_any fun _ =>
+                                 sp_nil (getD_boxPValList w xs i.toNat .erased)
+  case setBang => exact sp_any_arr fun xs => sp_nat fun i => sp_any fun v =>
+                     sp_nil (sp_arr_set xs i v)
+  case set => exact sp_any_arr fun xs => sp_nat fun i => sp_any fun v => sp_any fun _ =>
+                 sp_nil (sp_arr_set xs i v)
+  case uset => exact sp_any_arr fun xs => sp_bits 64 fun i => sp_any fun v => sp_any fun _ =>
+                  sp_nil (sp_arr_set xs i.toNat v)
+  case pop => exact sp_any_arr fun xs => sp_nil (congrArg PVal.arr (dropLast_boxPValList w xs))
+  case swap => exact sp_any_arr fun xs => sp_nat fun i => sp_nat fun j => sp_any fun _ =>
+                  sp_any fun _ => sp_nil (sp_arr_swap xs i j)
+  case swapIfInBounds => exact sp_any_arr fun xs => sp_nat fun i => sp_nat fun j =>
+                            sp_nil (sp_arr_swap xs i j)
+  case propagateMark => exact sp_any fun _ => sp_any fun _ => sp_any fun _ => sp_any fun _ => sp_nil
+private theorem primByteArrayOpP_boxPVal (tag : ByteArrayPrimOp) :
+    PBoxFn w (primByteArrayOpP tag) := by
+  cases tag <;> unfold primByteArrayOpP primByteArrayOpP.match_1
+  case empty => exact sp_nil
+  case emptyWithCapacity => exact sp_nat1
+  case mk =>
+    refine sp_arr fun xs => sp_nil_opt fun r h => ?_
+    dsimp only at h ⊢; rw [mapM_toNat_boxPVal]
     cases hm : xs.mapM (fun v => v.toNat?.map UInt8.ofNat) with
-    | none => rw [hm] at h; cases h
+    | none => rw [hm] at h; exact none_some_elim h
     | some _ => rw [hm] at h; injection h with h'; subst h'; rfl
-private theorem primByteArrayP_boxPVal {w : String → String} {op : String} {vs : List PVal}
-    {r : PVal} (h : primByteArrayP op vs = some r) :
-    primByteArrayP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primByteArrayP at h ⊢
-  cases ht : parseByteArrayOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primByteArrayOpP primByteArrayOpP.match_1; cases tag <;> dsimp only []
-    all_goals first
-      | pb! pbox_end | pb! pbox_nat fun _ _ => pbox_end
-      | pb! pbox_arr fun xs _ => pbox_barr_mk xs
-      | pb! pbox_barr fun _ _ => pbox_end (hout := (boxPVal_byteBitsArr w _).symm)
-      | pb! pbox_barr fun _ _ => pbox_bits 8 fun _ _ => pbox_end | pb! pbox_barr fun _ _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_skip fun _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_skip fun _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_nat fun _ _ => pbox_bits 8 fun _ _ =>
-          pbox_skip fun _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_bits 64 fun _ _ => pbox_bits 8 fun _ _ =>
-          pbox_skip fun _ => pbox_end
-      | pb! pbox_barr fun _ _ => pbox_barr fun _ _ => pbox_end
-      | pb! pbox_skip fun _ => pbox_any fun _ _ => pbox_end
-private theorem primNatP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primNatP op vs = some r) : primNatP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primNatP at h ⊢
-  cases ht : parseNatOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primNatOpP primNatOpP.match_1; cases tag <;> dsimp only []
-    all_goals first
-      | pb! pbox_nat fun _ _ => pbox_end
-      | pb! pbox_nat fun _ _ => pbox_nat fun _ _ => pbox_end
-private theorem primCharP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primCharP op vs = some r) : primCharP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primCharP at h ⊢
-  cases ht : parseCharOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primCharOpP primCharOpP.match_1; cases tag <;> dsimp only []
-    all_goals first
-      | pb! pbox_nat fun _ _ => pbox_end
-      | pb! pbox_nat fun _ _ => pbox_skip fun _ => pbox_end | pb! pbox_bits 32 fun _ _ => pbox_end
-private theorem primIntP_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primIntP op vs = some r) : primIntP op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primIntP at h ⊢
-  cases ht : parseIntOp? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primIntOpP primIntOpP.match_1; cases tag <;> dsimp only []
-    all_goals first
-      | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_int fun _ _ => pbox_end
-      | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_end
-      | pb! pbox_int fun _ _ => pbox_int fun _ _ => pbox_skip fun _ => pbox_end
-private theorem primInt64P_boxPVal {w : String → String} {op : String} {vs : List PVal} {r : PVal}
-    (h : primInt64P op vs = some r) : primInt64P op (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primInt64P at h ⊢
-  cases ht : parseInt64Op? op with
-  | none => rw [ht] at h; cases h
-  | some tag =>
-    rw [ht] at h; dsimp only [Option.bind] at h ⊢
-    revert h; unfold primInt64OpP primInt64OpP.match_1
-    cases tag <;> dsimp only [Int64PrimOp.toUintOp?, Option.bind]
-    all_goals first
-      | exact fun h => primUintOpP_boxPVal h
-      | pb! pbox_nat fun _ _ => pbox_end | pb! pbox_bits 64 fun _ _ => pbox_end
-      | pb! pbox_bits 64 fun _ _ => pbox_bits 64 fun _ _ => pbox_end
-private theorem primP_boxPVal_some {w : String → String} {f : String} {vs : List PVal} {r : PVal}
+  case data => exact sp_barr fun _ => sp_nil (boxPVal_byteBitsArr w _).symm
+  case push => exact sp_barr fun _ => sp_bits 8 fun _ => sp_nil
+  case size | usize => exact sp_barr fun _ => sp_nil
+  case getBang => exact sp_barr fun _ => sp_nat1
+  case get => exact sp_barr fun _ => sp_nat fun _ => sp_any fun _ => sp_nil
+  case uget => exact sp_barr fun _ => sp_bits 64 fun _ => sp_any fun _ => sp_nil
+  case setBang => exact sp_barr fun _ => sp_nat fun _ => sp_bits 8 fun _ => sp_nil
+  case set => exact sp_barr fun _ => sp_nat fun _ => sp_bits 8 fun _ => sp_any fun _ => sp_nil
+  case uset => exact sp_barr fun _ => sp_bits 64 fun _ => sp_bits 8 fun _ => sp_any fun _ => sp_nil
+  case decEq | decidableLT | compare => exact sp_barr fun _ => sp_barr fun _ => sp_nil
+  case propagateMark => exact sp_any fun _ => sp_any fun _ => sp_nil
+private theorem primNatOpP_boxPVal (tag : NatPrimOp) : PBoxFn w (primNatOpP tag) := by
+  cases tag <;> unfold primNatOpP primNatOpP.match_1
+  case pred | log2 | reprFast => exact sp_nat1
+  all_goals exact sp_nat2
+private theorem primCharOpP_boxPVal (tag : CharPrimOp) : PBoxFn w (primCharOpP tag) := by
+  cases tag <;> unfold primCharOpP primCharOpP.match_1
+  case fromNat => exact sp_nat1
+  case ofNatAux => exact sp_nat fun _ => sp_any fun _ => sp_nil
+  case utf8Size => exact sp_bits 32 fun _ => sp_nil
+private theorem primIntOpP_boxPVal (tag : IntPrimOp) : PBoxFn w (primIntOpP tag) := by
+  cases tag <;> unfold primIntOpP primIntOpP.match_1
+  case fromNat | negSucc => exact sp_nat1
+  case neg | natAbs | decNonneg => exact sp_int1
+  case divExact => exact sp_int fun _ => sp_int fun _ => sp_any fun _ => sp_nil
+  all_goals exact sp_int2
+private theorem primInt64OpP_boxPVal (tag : Int64PrimOp) : PBoxFn w (primInt64OpP tag) := by
+  cases tag with
+  | fromNat =>
+    unfold primInt64OpP primInt64OpP.match_1 primInt64OpP._sparseCasesOn_1; exact sp_nat1
+  | toInt =>
+    unfold primInt64OpP primInt64OpP.match_1 primInt64OpP._sparseCasesOn_1; exact sp_b64_1
+  | decEq | decLt | decLe =>
+    unfold primInt64OpP primInt64OpP.match_1 primInt64OpP._sparseCasesOn_1; exact sp_b64_2
+  | add => exact primUintOpP_boxPVal (bw := 64) .add
+  | sub => exact primUintOpP_boxPVal (bw := 64) .sub
+  | mul => exact primUintOpP_boxPVal (bw := 64) .mul
+  | land => exact primUintOpP_boxPVal (bw := 64) .land
+  | lor => exact primUintOpP_boxPVal (bw := 64) .lor
+  | xor => exact primUintOpP_boxPVal (bw := 64) .xor
+  | neg => exact primUintOpP_boxPVal (bw := 64) .neg
+  | complement => exact primUintOpP_boxPVal (bw := 64) .complement
+private theorem primP_boxPVal_some {f : String} {vs : List PVal} {r : PVal}
     (h : primP f vs = some r) : primP f (boxPValList w vs) = some (boxPVal w r) := by
-  unfold primP at h ⊢
-  cases hf : classifyPrim f with
-  | none => rw [hf] at h; cases h
-  | some fam =>
-    rw [hf] at h
-    cases fam with
-    | nat => exact primNatP_boxPVal h
-    | array => exact primArrayP_boxPVal h
-    | string => exact primStringP_boxPVal h
-    | byteArray => exact primByteArrayP_boxPVal h
-    | float => exact primFloatP_boxPVal h
-    | char => exact primCharP_boxPVal h
-    | int => exact primIntP_boxPVal h
-    | int64 => exact primInt64P_boxPVal h
-    | uint => exact primUintP_boxPVal h
-    | getObjTagNat =>
-      have htag (u : PVal) (hu : (u.tag?.map .nat) = some r) :
-          ((boxPVal w u).tag?.map .nat) = some (boxPVal w r) := by
-        rw [boxPVal_tag?]; cases ht : u.tag? <;> simp [ht] at hu ⊢; subst hu; rfl
-      rcases vs with _ | ⟨x, _ | ⟨y, _ | _⟩⟩ <;> first | exact htag x h | exact htag y h | cases h
-    | getNumBits => injection h with hr; subst hr; rfl
-    | outOfBounds => cases h
+  unfold primP at h ⊢; cases hf : classifyPrim f with | none => rw [hf] at h; cases h | some fam =>
+  rw [hf] at h; cases fam with
+  | nat _ => exact pbox_of_parse primNatOpP_boxPVal vs r h
+  | array _ => exact pbox_of_parse primArrayOpP_boxPVal vs r h
+  | string _ => exact pbox_of_parse primStringOpP_boxPVal vs r h
+  | byteArray _ => exact pbox_of_parse primByteArrayOpP_boxPVal vs r h
+  | float _ => exact pbox_of_parse primFloatOpP_boxPVal vs r h
+  | char _ => exact pbox_of_parse primCharOpP_boxPVal vs r h
+  | int _ => exact pbox_of_parse primIntOpP_boxPVal vs r h
+  | int64 _ => exact pbox_of_parse primInt64OpP_boxPVal vs r h
+  | uint bw _ => exact pbox_of_parse (primUintOpP_boxPVal (bw := bw)) vs r h
+  | getObjTagNat =>
+    have htag (u : PVal) (hu : (u.tag?.map .nat) = some r) :
+        ((boxPVal w u).tag?.map .nat) = some (boxPVal w r) := by
+      rw [boxPVal_tag?]; cases ht : u.tag? with | none => rw [ht] at hu; cases hu | some _ =>
+      rw [ht] at hu; injection hu with hr; subst hr; rfl
+    rcases vs with _ | ⟨x, _ | ⟨y, _ | _⟩⟩ <;> first | exact htag x h | exact htag y h | cases h
+  | getNumBits => injection h with hr; subst hr; rfl | outOfBounds => cases h
+end PrimBox
 /-! ## 7. Arity, Environment Lookup, & `PApply` Simulation Lemmas -/
-private theorem find_boxDecl_map (m : LcMonoModule) (g : String) :
-    ((m.decls.map (boxDecl m)).find? (·.name == g)).map (·.params.length) =
-      (m.decls.find? (·.name == g)).map (·.params.length) := by
-  induction m.decls with
-  | nil => rfl
-  | cons d _ ih =>
+private theorem find_boxDecl_map (m : LcMonoModule) (g : String) : ((m.decls.map (boxDecl m)).find?
+    (·.name == g)).map (·.params.length) = (m.decls.find? (·.name == g)).map (·.params.length) := by
+  induction m.decls with | nil => rfl | cons d _ ih =>
     dsimp only [List.map, List.find?]; rw [show (boxDecl m d).name = d.name from rfl]
     cases d.name == g; exact ih; rfl
 public theorem mem_synthBoxedWrappers_exists {m : LcMonoModule} {d : LcMonoDecl} (hd :
@@ -907,12 +828,12 @@ public theorem mem_synthBoxedWrappers_exists {m : LcMonoModule} {d : LcMonoDecl}
 public theorem sigOf_mem_boxModuleNames {m : LcMonoModule} {f : String} {pts : List LcTy}
     {rty : LcTy} (hsig : m.sigOf f = some (pts, rty)) : f ∈ boxModuleNames m := by
   unfold LcMonoModule.sigOf at hsig; cases hd : m.decls.find? (·.name == f) with
-  | some d =>
+  | some _ =>
     have hn := beq_iff_eq.mp (find_eq_some_pred (p := fun (x : LcMonoDecl) => x.name == f) hd)
     exact hn ▸ List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem
       (find_eq_some_mem hd)))
   | none =>
-    rw [hd] at hsig; cases he : m.externs.find? (·.name == f) <;> simp [he] at hsig; rename_i e
+    rw [hd] at hsig; cases he : m.externs.find? (·.name == f) <;> simp [he] at hsig
     have hn := beq_iff_eq.mp (find_eq_some_pred (p := fun (x : LcExtern) => x.name == f) he)
     exact hn ▸ List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem
       (find_eq_some_mem he)))
@@ -944,15 +865,11 @@ private theorem find_synthBoxedWrappers (m : LcMonoModule) {f : String} {pts : L
   suffices ∀ (xs : List String), f ∈ xs → (xs.filterMap fun g => (m.sigOf g).map fun (ps, rt) =>
     mkBoxedWrapper g ps rt).find? (·.name == mkBoxedSym f) = some (mkBoxedWrapper f pts rty) from
     this (collectPapTargets m) hf
-  intro xs hmem; induction xs with
-  | nil => nomatch hmem
-  | cons x xs ih =>
+  intro xs hmem; induction xs with | nil => nomatch hmem | cons x xs ih =>
     dsimp only [List.filterMap]; rcases List.mem_cons.mp hmem with rfl | hrest
     · rw [hsig]; dsimp only [Option.map, List.find?]
       rw [show (mkBoxedWrapper f pts rty).name = mkBoxedSym f from rfl, beq_self_eq_true]
-    · cases hxs : m.sigOf x with
-      | none => exact ih hrest
-      | some _ =>
+    · cases hxs : m.sigOf x with | none => exact ih hrest | some _ =>
         dsimp only [Option.map, List.find?]
         rw [show (mkBoxedWrapper x _ _).name = mkBoxedSym x from rfl]
         by_cases hxf : x = f
@@ -974,18 +891,16 @@ private theorem explicitBoxing_arityOf_wrapper (m : LcMonoModule) (hfresh : m.bo
     m.sigOf f = some (pts, rty)) : (explicitBoxing m).arityOf (mkBoxedSym f) = some pts.length := by
   dsimp only [LcMonoModule.arityOf]; rw [explicitBoxing_find_wrapper m hfresh hf hsig]
   dsimp only [Option.map]; rw [mkBoxedWrapper_params_length]
-private theorem find_pap_none_of_orig (m : LcMonoModule) (hfresh : m.boxedNamesFresh = true) {g :
-    String} (hg : g ∈ boxModuleNames m) : (collectPapTargets m).find? (fun f => mkBoxedSym f == g) =
-    none :=
+private theorem find_pap_none_of_orig (m : LcMonoModule) (hfresh : m.boxedNamesFresh = true)
+    {g : String} (hg : g ∈ boxModuleNames m) :
+    (collectPapTargets m).find? (fun f => mkBoxedSym f == g) = none :=
   find_none_of_forall_false _ fun f hf =>
     beq_eq_false_iff_ne.mpr fun heq => (boxedNamesFresh_parts hfresh).1 f hf (heq ▸ hg)
 private theorem find_pap_some_of_mem (m : LcMonoModule) {f : String} (hf : f ∈ collectPapTargets m)
     : (collectPapTargets m).find? (fun g => mkBoxedSym g == mkBoxedSym f) = some f := by
   suffices ∀ (xs : List String), f ∈ xs →
       xs.find? (fun g => mkBoxedSym g == mkBoxedSym f) = some f from this (collectPapTargets m) hf
-  intro xs hmem; induction xs with
-  | nil => nomatch hmem
-  | cons x xs ih =>
+  intro xs hmem; induction xs with | nil => nomatch hmem | cons x xs ih =>
     dsimp only [List.find?]; rcases List.mem_cons.mp hmem with rfl | hrest; simp
     by_cases hxf : x = f; subst hxf; simp
     rw [beq_eq_false_iff_ne.mpr (fun heq => hxf (mkBoxedSym_inj heq))]; exact ih hrest
@@ -995,9 +910,9 @@ public theorem boxEnv_orig (m : LcMonoModule) (Δ : PEnv) (hfresh : m.boxedNames
 private theorem boxEnv_wrapper (m : LcMonoModule) (Δ : PEnv) {f : String}
     (hf : f ∈ collectPapTargets m) : boxEnv m Δ (mkBoxedSym f) = boxSpec (wrapOf m) (Δ f) := by
   dsimp only [boxEnv]; rw [find_pap_some_of_mem m hf]
-private theorem boxSpec_le {w : String → String} {S₁ S₂ : PSpec} (h : PSpec.le S₁ S₂) : PSpec.le
-    (boxSpec w S₁) (boxSpec w S₂) := by
-  rintro as' Q' X' ⟨as, Q, rfl, hS, hQ⟩; exact ⟨as, Q, rfl, h as Q X' hS, hQ⟩
+private theorem boxSpec_le {w : String → String} {S₁ S₂ : PSpec} (h : PSpec.le S₁ S₂) :
+    PSpec.le (boxSpec w S₁) (boxSpec w S₂) := fun _ _ _ ⟨as, Q, h1, hS, hQ⟩ =>
+  ⟨as, Q, h1, h as Q _ hS, hQ⟩
 private theorem boxEnv_bot_le (m : LcMonoModule) (Δ' : PEnv) : PEnv.le (boxEnv m PEnv.bot) Δ' := by
   intro g as' Q' X' h; dsimp only [boxEnv] at h
   cases hf : (collectPapTargets m).find? (mkBoxedSym · == g) <;>
@@ -1019,9 +934,9 @@ private theorem PApply_box_sim (m : LcMonoModule) {Δ : PEnv} (hΔfresh : BoxFre
     (hΔ' : PEnv.le (boxEnv m Δ) Δ') {K K' : PPost} {X : PXPost} (hK : ∀ r, K r →
     K' (boxPVal (wrapOf m) r)) (fn : PVal) (args : List PVal) (h : PApply Δ fn args K X) :
     PApply Δ' (boxPVal (wrapOf m) fn) (boxPValList (wrapOf m) args) K' X := by
-  let w := wrapOf m; cases fn with
+  let w := wrapOf m; unfold PApply at h ⊢; cases fn with
   | clo f arity fixed =>
-    dsimp only [boxPVal]; unfold PApply at h ⊢; dsimp only at h ⊢
+    dsimp only [boxPVal] at h ⊢
     rw [boxPValList_length, boxPValList_length,
       show (boxPValList w args).isEmpty = args.isEmpty by cases args <;> rfl]
     by_cases hemp : args.isEmpty = true; · rw [ite_eq_left hemp] at h ⊢; exact hK _ h
@@ -1031,24 +946,71 @@ private theorem PApply_box_sim (m : LcMonoModule) {Δ : PEnv} (hΔfresh : BoxFre
     · rw [dite_eq_left hlt] at h ⊢; rw [← boxPValList_append]; exact hK _ h
     · rw [dite_eq_right hlt] at h ⊢; by_cases heq : args.length = arity - fixed.length
       · rw [dite_eq_left heq] at h ⊢; rcases h with ⟨P, E, hcall, hP, hE⟩
-        refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ P r, E, ?_,
-          fun _ ⟨r, hr, hpr⟩ => hr ▸ hK r (hP r hpr), hE⟩
-        rw [← boxPValList_append]; exact hΔ' _ _ _ _ (boxEnv_wrapOf m hΔfresh f _ P E hcall)
+        refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ P r, E, ?_, ?_, hE⟩
+        · rw [← boxPValList_append]; exact hΔ' _ _ _ _ (boxEnv_wrapOf m hΔfresh f _ P E hcall)
+        · rintro _ ⟨r, rfl, hpr⟩; exact hK r (hP r hpr)
       · rw [dite_eq_right heq] at h ⊢; rcases h with ⟨P, E, hcall, hP, hE⟩
         refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ P r, E, ?_, ?_, hE⟩
         · rw [← boxPValList_take, ← boxPValList_append]; exact hΔ' _ _ _ _
             (boxEnv_wrapOf m hΔfresh f (fixed ++ args.take (arity - fixed.length)) P E hcall)
         · rintro _ ⟨r, rfl, hr⟩; rw [← boxPValList_drop]
           exact PApply_box_sim m hΔfresh hΔ' hK r (args.drop (arity - fixed.length)) (hP r hr)
-  | erased | bits _ _ | nat _ | int _ | ctor _ _ _ | str _ | arr _ | barr _ =>
-    unfold PApply at h ⊢; exact h
+  | erased | bits _ _ | nat _ | int _ | ctor _ _ _ | str _ | arr _ | barr _ => exact h
 termination_by args.length
-decreasing_by simp only [List.length_drop]; omega
+decreasing_by
+  rw [List.length_drop]
+  exact Nat.sub_lt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hrem) (Nat.le_of_not_lt hlt))
+    (Nat.pos_of_ne_zero hrem)
 /-! ## 8. Core Direct-`MWp` Simulation Proofs (`boxCode_sim` & `mkBoxedWrapper_ok`) -/
-private theorem sigOf_of_arityOf {m : LcMonoModule} {f : String} {a : Nat} (har : m.arityOf f = some
-    a) : ∃ pts rty, m.sigOf f = some (pts, rty) ∧ pts.length = a := by
-  have hsm := sigOf_arityOf m f; rw [har] at hsm; cases hsf : m.sigOf f <;> simp [hsf] at hsm
-  rename_i p; exact ⟨p.1, p.2, rfl, hsm⟩
+private theorem sigOf_of_arityOf {m : LcMonoModule} {f : String} {a : Nat}
+    (har : m.arityOf f = some a) : ∃ pts rty, m.sigOf f = some (pts, rty) ∧ pts.length = a := by
+  have hsm := sigOf_arityOf m f; rw [har] at hsm; cases hsf : m.sigOf f with
+  | none => rw [hsf] at hsm; cases hsm
+  | some p => rw [hsf] at hsm; injection hsm with hl; exact ⟨p.1, p.2, rfl, hl⟩
+private theorem pval_set_self (ρ : PValEnv) (x : Nat) (v : PVal) : (ρ.set x v) x = some v := by
+  dsimp only [PValEnv.set]; rw [ite_eq_left rfl]
+private theorem pval_set_ne (ρ : PValEnv) {u x : Nat} (hne : u ≠ x) (v : PVal) :
+    (ρ.set x v) u = ρ u := by dsimp only [PValEnv.set]; rw [ite_eq_right hne]
+private theorem pval_unbox_boxTyped {ty : LcTy} {yv r : PVal} (hu : PVal.unbox ty yv = some r) :
+    BoxTyped ty r := fun _ => by
+  unfold PVal.unbox at hu; cases yv with
+  | ctor _ fs sc => cases fs <;> cases sc <;>
+    first | (cases hu; done) | (injection hu with h'; subst h'; exact ⟨_, rfl⟩)
+  | _ => first | (cases hu; done) | (injection hu with h'; subst h'; exact ⟨_, rfl⟩)
+private theorem nat_add_succ_comm (a k : Nat) : a + (k + 1) = a + 1 + k :=
+  ((Nat.add_right_comm a 1 k).trans (Nat.add_assoc ..)).symm
+private theorem nat_ne_add_gt {u b n k : Nat} (hu : u < b) (hbn : b ≤ n) : n + 1 + k ≠ u :=
+  Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hu hbn)
+    (Nat.le_trans (Nat.le_succ n) (Nat.le_add_right _ k)))
+private theorem boxTyped_of_width {t₁ t₂ : LcTy} {r : PVal} (ht1 : t₁.isScalar = true)
+    (hw : t₁.width = t₂.width) (hbt : BoxTyped t₁ r) : BoxTyped t₂ r := fun _ => by
+  obtain ⟨bv, rfl⟩ := hbt ht1; rw [← hw]; exact ⟨bv, rfl⟩
+private theorem beq_false_ne_true {α : Type} [BEq α] [LawfulBEq α] {a b : α} (h : a ≠ b) :
+    (a == b) ≠ true := (beq_eq_false_iff_ne.mpr h) ▸ Bool.false_ne_true
+private theorem paramsBoxTyped_take_eq {pts : List LcTy} {vs : List PVal}
+    (hl : vs.length = pts.length) (h : ParamsBoxTyped pts vs) :
+    ParamsBoxTyped (pts.take vs.length) (vs.take pts.length) := by
+  rw [List.take_of_length_le (Nat.le_of_eq hl.symm), List.take_of_length_le (Nat.le_of_eq hl)]
+  exact h
+private theorem evalArgs_cons_inv {ρ : PValEnv} {a : LcArg} {as : List LcArg} {vs : List PVal}
+    (h : ρ.evalArgs (a :: as) = some vs) :
+    ∃ v vs', ρ.evalArg a = some v ∧ ρ.evalArgs as = some vs' ∧ vs = v :: vs' := by
+  dsimp only [PValEnv.evalArgs] at h
+  cases ha : ρ.evalArg a with | none => rw [ha] at h; cases h | some v =>
+  rw [ha] at h; cases has : ρ.evalArgs as with | none => rw [has] at h; cases h | some vs' =>
+  rw [has] at h; injection h with heq; exact ⟨v, vs', rfl, rfl, heq.symm⟩
+private theorem evalAltFields_cons_inv {ci : LcCtor} {fi : LcFieldInfo} {fs : List LcFieldInfo} {xv
+    : PVal} {fvs : List PVal} (h : evalAltFields ci xv (fi :: fs) = some fvs) : ∃ fv fvs',
+    evalMonoProj ci fi xv = some fv ∧ evalAltFields ci xv fs = some fvs' ∧ fvs = fv :: fvs' := by
+  dsimp only [evalAltFields] at h
+  cases hp : evalMonoProj ci fi xv with | none => rw [hp] at h; cases h | some fv =>
+  rw [hp] at h
+  cases hr : evalAltFields ci xv fs with | none => rw [hr] at h; cases h | some fvs' =>
+  rw [hr] at h; injection h with heq; exact ⟨fv, fvs', rfl, rfl, heq.symm⟩
+section SimPrivate
+variable {m : LcMonoModule} {ar' : PArity} {Δ Δ' : PEnv} {w : String → String}
+  {vTys : List (Nat × LcTy)} {jpTys : List (Nat × List LcTy)} {bound : Nat}
+  {J J' : PJEnv} {ρ ρ' : PValEnv} {Q Q' : PPost} {X X' : PXPost}
 private def BoxEnvRel (w : String → String) (vTys : List (Nat × LcTy)) (bound : Nat)
     (ρ ρ' : PValEnv) : Prop :=
   ∀ u < bound, (∀ v, ρ u = some v → BoxTyped (lookupTy vTys u) v) ∧ ρ' u = (ρ u).map (boxPVal w)
@@ -1056,250 +1018,241 @@ private def BoxJpRel (w : String → String) (jpTys : List (Nat × List LcTy)) (
   ∀ j vs, J j vs →
     (∀ pts, jpTys.lookup j = some pts → ParamsBoxTyped (pts.take vs.length) (vs.take pts.length)) →
     J' j (boxPValList w vs)
-private theorem boxEnvRel_evalArgs {w : String → String} {vTys : List (Nat × LcTy)} {bound : Nat} {ρ
-    ρ' : PValEnv} (hrel : BoxEnvRel w vTys bound ρ ρ') : ∀ {as : List LcArg}, argsMaxId as < bound →
-    ρ'.evalArgs as = (ρ.evalArgs as).map (boxPValList w)
-  | [], _ => rfl
-  | a :: as, hmax => by
+private theorem boxEnvRel_evalArgs (hrel : BoxEnvRel w vTys bound ρ ρ') {as : List LcArg}
+    (hmax : argsMaxId as < bound) : ρ'.evalArgs as = (ρ.evalArgs as).map (boxPValList w) := by
+  induction as with | nil => rfl | cons a as ih =>
     dsimp only [argsMaxId] at hmax; dsimp only [PValEnv.evalArgs]
     have h1 : ρ'.evalArg a = (ρ.evalArg a).map (boxPVal w) := by
       cases a with
       | erased => rfl | var x => exact (hrel x (Nat.lt_of_le_of_lt (Nat.le_max_left ..) hmax)).2
-    rw [h1, boxEnvRel_evalArgs hrel (Nat.lt_of_le_of_lt (Nat.le_max_right ..) hmax)]
+    rw [h1, ih (Nat.lt_of_le_of_lt (Nat.le_max_right ..) hmax)]
     cases ρ.evalArg a <;> cases ρ.evalArgs as <;> rfl
-private theorem boxEnvRel_agree {w : String → String} {vTys : List (Nat × LcTy)} {bound : Nat} {ρ ρ₁
-    ρ₂ : PValEnv} (hrel : BoxEnvRel w vTys bound ρ ρ₁) (hag : ∀ u < bound, ρ₂ u = ρ₁ u) : BoxEnvRel
-    w vTys bound ρ ρ₂ := fun u hu => by rw [hag u hu]; exact hrel u hu
-private theorem boxEnvRel_set_var {w : String → String} {vTys : List (Nat × LcTy)} {bound : Nat} {ρ
-    ρ' : PValEnv} (hrel : BoxEnvRel w vTys bound ρ ρ') {x : Nat} {ty : LcTy} {r : PVal} (hr :
-    BoxTyped ty r) : BoxEnvRel w ((x, ty) :: vTys) bound (ρ.set x r) (ρ'.set x (boxPVal w r)) := by
+private theorem boxEnvRel_agree {ρ₁ ρ₂ : PValEnv} (hrel : BoxEnvRel w vTys bound ρ ρ₁)
+    (hag : ∀ u < bound, ρ₂ u = ρ₁ u) : BoxEnvRel w vTys bound ρ ρ₂ := fun u hu => by
+  rw [hag u hu]; exact hrel u hu
+private theorem boxEnvRel_set_var (hrel : BoxEnvRel w vTys bound ρ ρ') {x : Nat} {ty : LcTy}
+    {r : PVal} (hr : BoxTyped ty r) :
+    BoxEnvRel w ((x, ty) :: vTys) bound (ρ.set x r) (ρ'.set x (boxPVal w r)) := by
   intro u hu; by_cases hux : u = x
-  · subst hux; refine ⟨fun v hv => ?_, by simp [PValEnv.set]⟩
-    have := Option.some.inj (by simpa [PValEnv.set] using hv); subst this; simpa [lookupTy] using hr
-  · rw [show lookupTy ((x, ty) :: vTys) u = lookupTy vTys u by
-      dsimp only [lookupTy]; rw [lookup_cons_ne hux]]
-    simpa [PValEnv.set, hux] using hrel u hu
-private theorem boxEnvRel_bindAll {w : String → String} {bound : Nat} : ∀ {ps : List LcParam} {vs :
-    List PVal} {vTys : List (Nat × LcTy)} {ρ ρ' : PValEnv}, ParamsBoxTyped (ps.map (·.ty)) vs →
-    BoxEnvRel w vTys bound ρ ρ' → BoxEnvRel w (bindTys vTys ps) bound (ρ.bindAll ps vs) (ρ'.bindAll
-    ps (boxPValList w vs))
-  | [], [], _, _, _, _, hrel => hrel
-  | _ :: _, _ :: _, _, _, _, ⟨ht, hrest⟩, hrel => by
-    dsimp only [bindTys, PValEnv.bindAll]; exact boxEnvRel_bindAll hrest (boxEnvRel_set_var hrel ht)
-private theorem boxEnvRel_init {w : String → String} {ps : List LcParam} {vs : List PVal} {bound :
-    Nat} (ht : ParamsBoxTyped (ps.map (·.ty)) vs) : BoxEnvRel w (bindTys [] ps) bound
+  · subst hux; rw [pval_set_self, pval_set_self]; refine ⟨fun v hv => ?_, rfl⟩
+    injection hv with hv'; subst hv'; dsimp only [lookupTy, List.lookup]
+    rw [beq_self_eq_true]; exact hr
+  · rw [pval_set_ne ρ hux, pval_set_ne ρ' hux, show lookupTy ((x, ty) :: vTys) u = lookupTy vTys u
+      by dsimp only [lookupTy]; rw [lookup_cons_ne hux]]; exact hrel u hu
+private theorem boxEnvRel_bindAll {ps : List LcParam} {vs : List PVal}
+    (hpt : ParamsBoxTyped (ps.map (·.ty)) vs) (hrel : BoxEnvRel w vTys bound ρ ρ') :
+    BoxEnvRel w (bindTys vTys ps) bound (ρ.bindAll ps vs) (ρ'.bindAll ps (boxPValList w vs)) := by
+  induction ps generalizing vs vTys ρ ρ' with
+  | nil => cases vs with | nil => exact hrel | cons _ _ => exact False.elim hpt
+  | cons _ _ ih => cases vs with | nil => exact False.elim hpt | cons _ _ =>
+      dsimp only [bindTys, PValEnv.bindAll]; exact ih hpt.2 (boxEnvRel_set_var hrel hpt.1)
+private theorem boxEnvRel_init {ps : List LcParam} {vs : List PVal}
+    (ht : ParamsBoxTyped (ps.map (·.ty)) vs) : BoxEnvRel w (bindTys [] ps) bound
     (PValEnv.empty.bindAll ps vs) (PValEnv.empty.bindAll ps (boxPValList w vs)) :=
   boxEnvRel_bindAll ht (fun _ _ => ⟨(fun _ h => nomatch h), rfl⟩)
-private theorem paramsBoxTyped_replicate_tobject : ∀ vs, ParamsBoxTyped (List.replicate vs.length
-    .tobject) vs
-  | [] => trivial | _ :: vs => ⟨boxTyped_nonScalar rfl _, paramsBoxTyped_replicate_tobject vs⟩
-private theorem argsBoxWf_sound {w : String → String} {vTys : List (Nat × LcTy)} {bound : Nat} {ρ ρ'
-    : PValEnv} (hrel : BoxEnvRel w vTys bound ρ ρ') : ∀ {as : List LcArg} {pts : List LcTy} {vs :
-    List PVal}, argsMaxId as < bound → ρ.evalArgs as = some vs → argsBoxWf vTys as pts = true →
-    ParamsBoxTyped (pts.take vs.length) (vs.take pts.length)
-  | [], pts, _, _, hev, _ => by cases hev; cases pts <;> trivial
-  | _ :: _, [], vs, _, _, _ => by cases vs <;> trivial
-  | a :: as, pt :: pts, _, hmax, hev, hwf => by
-    dsimp only [PValEnv.evalArgs] at hev
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at hev; subst hev
-    dsimp only [argsMaxId] at hmax; dsimp only [argsBoxWf] at hwf
-    have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
-    refine ⟨?_, argsBoxWf_sound hrel (Nat.lt_of_le_of_lt (Nat.le_max_right ..) hmax) has h2⟩
-    cases hsc : pt.isScalar with
-    | false => exact boxTyped_nonScalar hsc _
-    | true =>
-      simp only [hsc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h1; cases a with
-      | erased => cases h1
-      | var y =>
-        have ⟨ha1, ha2⟩ := Bool.and_eq_true .. |>.mp h1; intro _
-        rcases (hrel y (Nat.lt_of_le_of_lt (Nat.le_max_left ..) hmax)).1 _ ha ha1 with ⟨bv, rfl⟩
-        rw [← LawfulBEq.eq_of_beq ha2]; exact ⟨bv, rfl⟩
-private theorem altParamsBoxWf_sound {ci : LcCtor} {xv : PVal} : ∀ {fs : List LcFieldInfo} {ps :
-    List LcParam} {fvs : List PVal}, evalAltFields ci xv fs = some fvs → fvs.length = ps.length →
-    altParamsBoxWf fs ps = true → ParamsBoxTyped (ps.map (·.ty)) fvs
-  | [], [], [], _, _, _ => trivial | [], _ :: _, [], _, hlen, _ => nomatch hlen
-  | _ :: _, [], fvs, hev, hlen, _ => by
-    have h1 := evalAltFields_length ci xv _ fvs hev
-    simp only [List.length_cons, List.length_nil] at h1 hlen; omega
-  | fi :: fs, p :: ps, _ :: _, hev, hlen, hwf => by
-    dsimp only [evalAltFields] at hev
-    cases hpr : evalMonoProj ci fi xv <;> cases hrest : evalAltFields ci xv fs <;>
-      simp [hpr, hrest] at hev; rcases hev with ⟨rfl, rfl⟩
-    have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
-    refine ⟨?_, altParamsBoxWf_sound hrest (Nat.succ.inj hlen) h2⟩
-    cases hsc : p.ty.isScalar with
-    | false => exact boxTyped_nonScalar hsc _
-    | true =>
-      simp only [hsc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h1; cases fi with
-      | erased | void | object _ _ => cases h1
-      | usize _ =>
-        intro _; rcases evalMonoProj_boxTyped hpr rfl rfl with ⟨bv, rfl⟩
-        rw [LawfulBEq.eq_of_beq h1]; exact ⟨bv, rfl⟩
-      | scalar _ _ _ =>
-        have ⟨hf1, hf2⟩ := Bool.and_eq_true .. |>.mp h1
-        intro _; rcases evalMonoProj_boxTyped hpr hf1 hf1 with ⟨bv, rfl⟩
-        rw [← LawfulBEq.eq_of_beq hf2]; exact ⟨bv, rfl⟩
-private theorem paramsBoxTyped_var_lookup {x : Nat} {ty : LcTy} {ρ : PValEnv} {r : PVal} (hx : ρ x =
-    some r) : ∀ {as : List LcArg} {pts : List LcTy} {vs : List PVal}, ρ.evalArgs as = some vs →
-    ParamsBoxTyped pts vs → ((as.zip pts).any fun (a, pt) => a == .var x && pt.isScalar && pt.width
-    == ty.width) = true → BoxTyped ty r
-  | [], _, _, _, _, hany | _, [], _, _, _, hany => by simp at hany
-  | _ :: _, _ :: _, [], _, hpt, _ => False.elim hpt
-  | a :: as, _ :: _, _ :: _, hev, ⟨h1, h2⟩, hany => by
-    dsimp only [PValEnv.evalArgs] at hev
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at hev
-    rcases hev with ⟨rfl, rfl⟩; dsimp only [List.zip, List.zipWith, List.any] at hany
-    rcases Bool.or_eq_true .. |>.mp hany with hhead | htail
-    · have ⟨h12, hw⟩ := Bool.and_eq_true .. |>.mp hhead
-      have ⟨haEq, hsc⟩ := Bool.and_eq_true .. |>.mp h12
-      have haVar : a = .var x := lcArg_eq_of_beq haEq; subst haVar
-      dsimp only [PValEnv.evalArg] at ha; rw [hx] at ha; injection ha with hv; subst hv
-      intro _; rcases h1 hsc with ⟨bv, rfl⟩; rw [← LawfulBEq.eq_of_beq hw]; exact ⟨bv, rfl⟩
-    · exact paramsBoxTyped_var_lookup hx has h2 htail
-private theorem varDemandedScalar_sound (m : LcMonoModule) {Δ : PEnv} (hprimSig : PrimSigOk m) (hΔty
-    : EnvBoxTyped m Δ) {x : Nat} {ty retTy : LcTy} {k : LcMonoCode} {J : PJEnv} {ρ : PValEnv} {r :
-    PVal} {Q : PPost} {X : PXPost} (hQ : ∀ v, Q v → BoxTyped retTy v) (hdem : varDemandedScalar m x
-    ty retTy k = true) (hk : MWp m.arityOf Δ MFEnv.empty J (ρ.set x r) Q X k) : BoxTyped ty r := by
-  have hrx : (ρ.set x r) x = some r := by simp [PValEnv.set]
+private theorem paramsBoxTyped_replicate_tobject (vs : List PVal) :
+    ParamsBoxTyped (List.replicate vs.length .tobject) vs := by
+  induction vs with | nil => trivial | cons _ _ ih => exact ⟨boxTyped_nonScalar rfl _, ih⟩
+private theorem argsBoxWf_sound (hrel : BoxEnvRel w vTys bound ρ ρ') {as : List LcArg} {pts : List
+    LcTy} {vs : List PVal} (hmax : argsMaxId as < bound) (hev : ρ.evalArgs as = some vs) (hwf :
+    argsBoxWf vTys as pts = true) : ParamsBoxTyped (pts.take vs.length) (vs.take pts.length) := by
+  induction as generalizing pts vs with
+  | nil => injection hev with h'; subst h'; cases pts <;> trivial
+  | cons a _ ih => cases pts with | nil => cases vs <;> trivial | cons pt _ =>
+      obtain ⟨_, _, ha, has, rfl⟩ := evalArgs_cons_inv hev
+      dsimp only [argsMaxId] at hmax; dsimp only [argsBoxWf] at hwf
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
+      refine ⟨?_, ih (Nat.lt_of_le_of_lt (Nat.le_max_right ..) hmax) has h2⟩
+      cases hsc : pt.isScalar with
+      | false => exact boxTyped_nonScalar hsc _
+      | true => rw [hsc] at h1; cases a with | erased => cases h1 | var y =>
+          obtain ⟨ha1, ha2⟩ := Bool.and_eq_true .. |>.mp h1
+          exact boxTyped_of_width ha1 (LawfulBEq.eq_of_beq ha2)
+            ((hrel y (Nat.lt_of_le_of_lt (Nat.le_max_left ..) hmax)).1 _ ha)
+private theorem altParamsBoxWf_sound {ci : LcCtor} {xv : PVal} {fs : List LcFieldInfo} {ps : List
+    LcParam} {fvs : List PVal} (hev : evalAltFields ci xv fs = some fvs) (hlen : fvs.length =
+    ps.length) (hwf : altParamsBoxWf fs ps = true) : ParamsBoxTyped (ps.map (·.ty)) fvs := by
+  induction fs generalizing ps fvs with
+  | nil => injection hev with h'; subst h'; cases ps with | nil => trivial | cons _ _ => cases hlen
+  | cons fi _ ih =>
+    obtain ⟨_, _, hpr, hrest, rfl⟩ := evalAltFields_cons_inv hev
+    cases ps with | nil => cases hlen | cons p _ =>
+      dsimp only [altParamsBoxWf] at hwf; obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
+      refine ⟨?_, ih hrest (Nat.succ.inj hlen) h2⟩; cases hsc : p.ty.isScalar with
+      | false => exact boxTyped_nonScalar hsc _
+      | true => rw [hsc] at h1; cases fi with
+        | erased | void | object _ _ => cases h1
+        | usize _ =>
+          exact boxTyped_of_width (t₁ := .usize) rfl (LawfulBEq.eq_of_beq h1).symm
+            (evalMonoProj_boxTyped hpr rfl)
+        | scalar _ _ _ => obtain ⟨hf1, hf2⟩ := Bool.and_eq_true .. |>.mp h1
+                          exact boxTyped_of_width hf1 (LawfulBEq.eq_of_beq hf2)
+                            (evalMonoProj_boxTyped hpr hf1)
+private theorem paramsBoxTyped_var_lookup {x : Nat} {ty : LcTy} {r : PVal} (hx : ρ x = some r) {as :
+    List LcArg} {pts : List LcTy} {vs : List PVal} (hev : ρ.evalArgs as = some vs) (hpt :
+    ParamsBoxTyped pts vs) (hany : ((as.zip pts).any fun (a, pt) => a == .var x && pt.isScalar &&
+    pt.width == ty.width) = true) : BoxTyped ty r := by
+  induction as generalizing pts vs with | nil => cases hany | cons a _ ih =>
+    cases pts with | nil => cases hany | cons _ _ =>
+      obtain ⟨_, _, ha, has, rfl⟩ := evalArgs_cons_inv hev
+      dsimp only [List.zip, List.zipWith, List.any] at hany
+      rcases Bool.or_eq_true .. |>.mp hany with hhead | htail
+      · obtain ⟨h12, hw⟩ := Bool.and_eq_true .. |>.mp hhead
+        obtain ⟨haEq, hsc⟩ := Bool.and_eq_true .. |>.mp h12
+        have haVar : a = .var x := lcArg_eq_of_beq haEq; subst haVar
+        dsimp only [PValEnv.evalArg] at ha; rw [hx] at ha; injection ha with hv; subst hv
+        exact boxTyped_of_width hsc (LawfulBEq.eq_of_beq hw) hpt.1
+      · exact ih has hpt.2 htail
+private theorem varDemandedScalar_sound (m : LcMonoModule) (hprimSig : PrimSigOk m)
+    (hΔty : EnvBoxTyped m Δ) {x : Nat} {ty retTy : LcTy} {k : LcMonoCode} {r : PVal}
+    (hQ : ∀ v, Q v → BoxTyped retTy v) (hdem : varDemandedScalar m x ty retTy k = true)
+    (hk : MWp m.arityOf Δ MFEnv.empty J (ρ.set x r) Q X k) : BoxTyped ty r := by
+  have hrx : (ρ.set x r) x = some r := pval_set_self ρ x r
   cases k with
-  | ret a =>
-    cases a with
-    | erased => cases hdem
-    | var y =>
-      dsimp only [varDemandedScalar] at hdem; have ⟨h12, hw⟩ := Bool.and_eq_true .. |>.mp hdem
-      have ⟨hxy, hsc⟩ := Bool.and_eq_true .. |>.mp h12
+  | ret a => cases a with | erased => cases hdem | var y =>
+      dsimp only [varDemandedScalar] at hdem
+      obtain ⟨h12, hw⟩ := Bool.and_eq_true .. |>.mp hdem
+      obtain ⟨hxy, hsc⟩ := Bool.and_eq_true .. |>.mp h12
       have hxyEq : x = y := LawfulBEq.eq_of_beq hxy; subst hxyEq
       dsimp only [MWp, PValEnv.evalArg] at hk; rw [hrx] at hk
-      intro _; rcases hQ r hk hsc with ⟨bv, rfl⟩; rw [← LawfulBEq.eq_of_beq hw]; exact ⟨bv, rfl⟩
-  | let_ _ _ v _ =>
-    cases v with
+      exact boxTyped_of_width hsc (LawfulBEq.eq_of_beq hw) (hQ r hk)
+  | let_ _ _ v _ => cases v with
     | const f as =>
       dsimp only [varDemandedScalar] at hdem; dsimp only [MWp, MVal.wp] at hk
-      cases has : (ρ.set x r).evalArgs as <;> simp [has] at hk
-      rename_i vs; have hvsLen := evalArgs_length has; by_cases hoob : f = "outOfBounds._redArg"
+      cases has : (ρ.set x r).evalArgs as with | none => rw [has] at hk; cases hk | some vs =>
+      rw [has] at hk; dsimp only at hk; have hvsLen := evalArgs_length has
+      by_cases hoob : f = "outOfBounds._redArg"
       · rw [ite_eq_left (beq_iff_eq.mpr hoob)] at hdem; cases hdem
-      rw [ite_eq_right (by simp [beq_eq_false_iff_ne.mpr hoob])] at hdem
-      rw [ite_eq_right hoob] at hk; cases hsf : m.sigOf f with
-      | none => simp [hsf] at hdem
-      | some sig =>
-        rcases sig with ⟨pts, rty⟩; simp only [hsf] at hdem
-        have ⟨hlenEq, hany⟩ := Bool.and_eq_true .. |>.mp hdem
-        have heqA := LawfulBEq.eq_of_beq hlenEq
-        have har : m.arityOf f = some pts.length := by rw [← sigOf_arityOf m f, hsf]; rfl
-        by_cases hp : pIsPrimName f = true
-        · rw [ite_eq_left hp] at hk; cases hpr : primP f vs with
-          | some res =>
-            exact paramsBoxTyped_var_lookup hrx has
-              (hprimSig f pts rty hp hsf vs res (by omega) hpr).1 hany
-          | none => simp only [hpr, har] at hk; exact absurd hk.1 (by omega)
-        · rw [ite_eq_right hp, har] at hk; dsimp only at hk
-          rw [ite_eq_right (by omega : ¬ vs.length < pts.length),
-              ite_eq_left (by omega : vs.length = pts.length)] at hk
-          rcases hk with ⟨P, E, hcall, _, _⟩
-          exact paramsBoxTyped_var_lookup hrx has (hΔty f pts rty hsf vs P E hcall).1 hany
+      rw [ite_eq_right (beq_false_ne_true hoob)] at hdem hk
+      cases hsf : m.sigOf f with | none => rw [hsf] at hdem; cases hdem | some sig =>
+      rcases sig with ⟨pts, rty⟩; rw [hsf] at hdem; dsimp only at hdem
+      obtain ⟨hlenEq, hany⟩ := Bool.and_eq_true .. |>.mp hdem
+      have heqV : vs.length = pts.length := hvsLen.trans (LawfulBEq.eq_of_beq hlenEq)
+      have har : m.arityOf f = some pts.length := by rw [← sigOf_arityOf m f, hsf]; rfl
+      by_cases hp : pIsPrimName f = true
+      · rw [ite_eq_left hp] at hk; cases hpr : primP f vs with
+        | some res =>
+          exact paramsBoxTyped_var_lookup hrx has (hprimSig f pts rty hp hsf vs res heqV hpr).1 hany
+        | none => rw [hpr, har] at hk; dsimp only [] at hk
+                  rw [ite_eq_right (heqV ▸ Nat.lt_irrefl _)] at hk; cases hk
+      · rw [ite_eq_right hp, har] at hk; dsimp only [] at hk
+        rw [ite_eq_right (heqV ▸ Nat.lt_irrefl _), ite_eq_left heqV] at hk
+        rcases hk with ⟨P, E, hcall, _, _⟩
+        exact paramsBoxTyped_var_lookup hrx has (hΔty f pts rty hsf vs P E hcall).1 hany
     | _ => cases hdem
   | _ => cases hdem
-private theorem valBoxWf_res_sound (m : LcMonoModule) {Δ : PEnv} (hprimSig : PrimSigOk m) (hΔty :
-    EnvBoxTyped m Δ) {w : String → String} {vTys : List (Nat × LcTy)} {bound : Nat} {ρ ρ' : PValEnv}
-    {ty : LcTy} {v : LcMonoVal} {K : PPost} {X : PXPost} (hrel : BoxEnvRel w vTys bound ρ ρ') (hvB :
-    v.maxId < bound) (hwf : valBoxWf m vTys ty v = true) (h : MVal.wp m.arityOf Δ MFEnv.empty ρ ty v
-    K X) : MVal.wp m.arityOf Δ MFEnv.empty ρ ty v (fun r => BoxTyped ty r ∧ K r) X := by
-  have hres := (Bool.and_eq_true .. |>.mp hwf).2; cases hsc : ty.isScalar with
+private theorem ite_not_true {α : Sort _} {b : Bool} {t e : α} (h : b = true) :
+    (if !b then t else e) = e := by rw [h]; rfl
+private theorem valBoxWf_res_sound (m : LcMonoModule) (hprimSig : PrimSigOk m) (hΔty : EnvBoxTyped m
+    Δ) {ty : LcTy} {v : LcMonoVal} {K : PPost} (hrel : BoxEnvRel w vTys bound ρ ρ') (hvB : v.maxId <
+    bound) (hwf : valBoxWf m vTys ty v = true) (h : MVal.wp m.arityOf Δ MFEnv.empty ρ ty v K X) :
+    MVal.wp m.arityOf Δ MFEnv.empty ρ ty v (fun r => BoxTyped ty r ∧ K r) X := by
+  cases hsc : ty.isScalar with
   | false => exact mval_conseq (fun r hr => ⟨boxTyped_nonScalar hsc r, hr⟩) h
   | true =>
-    simp only [hsc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hres
-    have hwidth : ∀ (t₁ : LcTy) (r : PVal),
-        t₁.isScalar = true → t₁.width = ty.width → BoxTyped t₁ r → BoxTyped ty r :=
-      fun t₁ r ht1 hw hbt _ => by rcases hbt ht1 with ⟨bv, rfl⟩; rw [← hw]; exact ⟨bv, rfl⟩
     cases v with
     | lit l =>
-      cases l with
-      | scalar _ => exact ⟨fun _ => ⟨BitVec.ofNat _ _, rfl⟩, h⟩ | _ => nomatch hres
-    | erased | box _ _ => cases hres
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf
+      cases l with | scalar _ => exact ⟨fun _ => ⟨BitVec.ofNat _ _, rfl⟩, h⟩ | _ => cases hwf
+    | erased | box _ _ =>
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf; cases hwf
     | unbox y =>
-      dsimp only [MVal.wp] at h ⊢; cases hy : ρ y <;> simp [hy] at h ⊢; rename_i yv
-      cases hu : PVal.unbox ty yv <;> simp [hu] at h ⊢; refine ⟨fun _ => ?_, h⟩
-      unfold PVal.unbox at hu; cases yv with
-      | ctor _ fs sc =>
-          cases fs <;> cases sc <;>
-          first | (cases hu; done) | (injection hu with h'; subst h'; exact ⟨_, rfl⟩)
-      | _ => first | (cases hu; done) | (injection hu with h'; subst h'; exact ⟨_, rfl⟩)
+      dsimp only [MVal.wp] at h ⊢; cases hy : ρ y with | none => rw [hy] at h; cases h | some yv =>
+      rw [hy, Option.bind_some] at h; rw [Option.bind_some]; cases hu : PVal.unbox ty yv with
+      | none => rw [hu] at h; cases h | some _ => rw [hu] at h; exact ⟨pval_unbox_boxTyped hu, h⟩
     | copy y =>
-      have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hres; dsimp only [MVal.wp] at h ⊢
-      cases hy : ρ y <;> simp [hy] at h ⊢
-      exact ⟨hwidth _ _ h1 (LawfulBEq.eq_of_beq h2) ((hrel y hvB).1 _ hy), h⟩
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf; dsimp only [MVal.wp] at h ⊢
+      cases hy : ρ y with | none => rw [hy] at h; cases h | some _ =>
+      rw [hy] at h; exact ⟨boxTyped_of_width h1 (LawfulBEq.eq_of_beq h2) ((hrel y hvB).1 _ hy), h⟩
     | ctor layout as =>
-      dsimp only [MVal.wp] at h ⊢; cases has : ρ.evalArgs as <;> simp [has] at h ⊢; rename_i vs
-      cases hmk : mkMonoCtor ty layout vs <;> simp [hmk] at h ⊢; refine ⟨fun _ => ?_, h⟩
-      unfold mkMonoCtor at hmk
+      have hres := (Bool.and_eq_true .. |>.mp hwf).2; dsimp only [] at hres
+      rw [ite_not_true hsc] at hres; dsimp only [MVal.wp] at h ⊢
+      cases has : ρ.evalArgs as with | none => rw [has] at h; cases h | some vs =>
+      rw [has] at h; dsimp only [] at h ⊢; cases hmk : mkMonoCtor ty layout vs with
+      | none => rw [hmk] at h; cases h | some _ =>
+      rw [hmk] at h; refine ⟨fun _ => ?_, h⟩; unfold mkMonoCtor at hmk
       by_cases hne : (vs.length != layout.fields.length) = true
       · rw [ite_eq_left hne] at hmk; cases hmk
-      · rw [ite_eq_right hne] at hmk; dsimp only at hres
-        simp only [hres, PVal.mkCtor, hsc, ↓reduceIte] at hmk
-        injection hmk with h'; subst h'; exact ⟨_, rfl⟩
+      · rw [ite_eq_right hne] at hmk; dsimp only [PVal.mkCtor] at hmk
+        rw [hres, hsc] at hmk; injection hmk with h'; subst h'; exact ⟨_, rfl⟩
     | proj ci fi y =>
-      dsimp only [MVal.wp] at h ⊢; cases hy : ρ y <;> simp [hy] at h ⊢; rename_i xv
-      cases hpr : evalMonoProj ci fi xv <;> simp [hpr] at h ⊢; cases fi with
-      | erased | void | object _ _ => cases hres
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf
+      dsimp only [MVal.wp] at h ⊢; cases hy : ρ y with | none => rw [hy] at h; cases h | some xv =>
+      rw [hy, Option.bind_some] at h; rw [Option.bind_some]; cases hpr : evalMonoProj ci fi xv with
+      | none => rw [hpr] at h; cases h | some _ =>
+      rw [hpr] at h; cases fi with
+      | erased | void | object _ _ => cases hwf
       | usize _ =>
-        exact ⟨hwidth .usize _ rfl (LawfulBEq.eq_of_beq hres).symm
+        exact ⟨boxTyped_of_width (t₁ := .usize) rfl (LawfulBEq.eq_of_beq hwf).symm
           (evalMonoProj_boxTyped hpr rfl), h⟩
-      | scalar _ _ fty =>
-        have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hres
-        exact ⟨hwidth fty _ h1 (LawfulBEq.eq_of_beq h2) (evalMonoProj_boxTyped hpr h1), h⟩
+      | scalar _ _ fty => obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
+                          exact ⟨boxTyped_of_width h1 (LawfulBEq.eq_of_beq h2)
+                            (evalMonoProj_boxTyped hpr h1), h⟩
     | const f as =>
-      dsimp only at hres; dsimp only [MVal.wp] at h ⊢
-      cases has : ρ.evalArgs as <;> simp [has] at h ⊢; rename_i vs; have hvsL := evalArgs_length has
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf
+      dsimp only [MVal.wp] at h ⊢; cases has : ρ.evalArgs as with
+      | none => rw [has] at h; cases h | some vs =>
+      rw [has] at h; dsimp only [] at h ⊢; have hvsL := evalArgs_length has
       by_cases hoob : f = "outOfBounds._redArg"
-      · rw [ite_eq_left hoob] at h ⊢; rw [ite_eq_left (beq_iff_eq.mpr hoob)] at hres
-        rcases as with _ | ⟨_ | y, _ | _⟩ <;> try cases hres
-        have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hres
-        dsimp only [PValEnv.evalArgs, PValEnv.evalArg] at has
-        cases hy : ρ y <;> simp [hy] at has; subst has; have hyB := (Nat.max_lt.mp hvB).1
-        exact ⟨hwidth _ _ h1 (LawfulBEq.eq_of_beq h2) ((hrel y hyB).1 _ hy), h⟩
-      rw [ite_eq_right hoob] at h ⊢
-      rw [ite_eq_right (by simp [beq_eq_false_iff_ne.mpr hoob])] at hres
-      cases hsf : m.sigOf f <;> simp [hsf] at hres; rename_i sig; rcases sig with ⟨pts, rty⟩
-      dsimp only at hres; have ⟨⟨heqA, h2⟩, h3⟩ := hres
+      · have hoobB := beq_iff_eq.mpr hoob; rw [ite_eq_left hoobB] at h hwf ⊢
+        rcases as with _ | ⟨a, _ | _⟩
+        · cases hwf
+        · cases a with | erased => cases hwf | var y =>
+            obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
+            obtain ⟨_, _, hy, hnil, rfl⟩ := evalArgs_cons_inv has
+            injection hnil with hn'; subst hn'; have hyB := (Nat.max_lt.mp hvB).1
+            exact ⟨boxTyped_of_width h1 (LawfulBEq.eq_of_beq h2) ((hrel y hyB).1 _ hy), h⟩
+        · cases a <;> cases hwf
+      rw [ite_eq_right (beq_false_ne_true hoob)] at h hwf ⊢
+      cases hsf : m.sigOf f with | none => rw [hsf] at hwf; cases hwf | some sig =>
+      rcases sig with ⟨pts, rty⟩; rw [hsf] at hwf; dsimp only at hwf
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true .. |>.mp hwf
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h12
+      have heqV : vs.length = pts.length := hvsL.trans (LawfulBEq.eq_of_beq h1)
+      have hwEq : rty.width = ty.width := LawfulBEq.eq_of_beq h3
       have har : m.arityOf f = some pts.length := by rw [← sigOf_arityOf m f, hsf]; rfl
       by_cases hp : pIsPrimName f = true
       · rw [ite_eq_left hp] at h ⊢; cases hpr : primP f vs with
         | some r =>
-          simp only [hpr] at h ⊢
-          exact ⟨hwidth rty r h2 h3 (hprimSig f pts rty hp hsf vs r (by omega) hpr).2, h⟩
-        | none => simp only [hpr, har] at h; exact absurd h.1 (by omega)
-      · rw [ite_eq_right hp, har] at h ⊢; dsimp only at h ⊢
-        rw [ite_eq_right (by omega : ¬ vs.length < pts.length),
-            ite_eq_left (by omega : vs.length = pts.length)] at h ⊢
-        rcases h with ⟨P, E, hcall, hP, hE⟩; have ⟨_, hcallTy⟩ := hΔty f pts rty hsf vs P E hcall
+          rw [hpr] at h
+          exact ⟨boxTyped_of_width h2 hwEq (hprimSig f pts rty hp hsf vs r heqV hpr).2, h⟩
+        | none => rw [hpr, har] at h; dsimp only [] at h
+                  rw [ite_eq_right (heqV ▸ Nat.lt_irrefl _)] at h; cases h
+      · rw [ite_eq_right hp, har] at h ⊢; dsimp only [] at h ⊢
+        rw [ite_eq_right (heqV ▸ Nat.lt_irrefl _), ite_eq_left heqV] at h ⊢
+        rcases h with ⟨P, E, hcall, hP, hE⟩; obtain ⟨_, hcallTy⟩ := hΔty f pts rty hsf vs P E hcall
         exact ⟨fun r => BoxTyped rty r ∧ P r, E, hcallTy,
-          fun r ⟨hrt, hrp⟩ => ⟨hwidth rty r h2 h3 hrt, hP r hrp⟩, hE⟩
+          fun r hr => ⟨boxTyped_of_width h2 hwEq hr.1, hP r hr.2⟩, hE⟩
     | fvar f as =>
-      dsimp only at hres; by_cases hemp : as.isEmpty = true
-      · rw [ite_eq_left hemp] at hres; have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hres
-        dsimp only [MVal.wp] at h ⊢; cases has : ρ.evalArgs as <;> simp [has] at h ⊢; rename_i vs
+      dsimp only [valBoxWf] at hwf; rw [ite_not_true hsc, Bool.true_and] at hwf
+      by_cases hemp : as.isEmpty = true
+      · rw [ite_eq_left hemp] at hwf; obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hwf
+        dsimp only [MVal.wp] at h ⊢; cases has : ρ.evalArgs as with
+        | none => rw [has] at h; cases h | some vs =>
+        rw [has] at h; dsimp only [] at h ⊢
         have hvsNil : vs = [] := by cases as with | nil => cases has; rfl | cons _ _ => cases hemp
-        simp only [MFEnv.empty, hvsNil, ↓reduceIte] at h ⊢; cases hf : ρ f <;> simp [hf] at h ⊢
-        exact ⟨hwidth _ _ h1 (LawfulBEq.eq_of_beq h2)
+        subst hvsNil; dsimp only [MFEnv.empty] at h ⊢
+        cases hf : ρ f with | none => rw [hf] at h; cases h | some _ =>
+        rw [hf] at h; exact ⟨boxTyped_of_width h1 (LawfulBEq.eq_of_beq h2)
           ((hrel f (Nat.lt_of_le_of_lt (Nat.le_max_left ..) hvB)).1 _ hf), h⟩
-      · rw [ite_eq_right hemp] at hres; cases hres
-private theorem castArgTo_sim {ar' : PArity} {Δ' : PEnv} {w : String → String} {vTys : List (Nat ×
-    LcTy)} {bound nextId : Nat} {J' : PJEnv} {ρ ρ' : PValEnv} {Q' : PPost} {X' : PXPost} {a : LcArg}
-    {v : PVal} {expTy : LcTy} {k : LcArg → Nat → LcMonoCode} (hbn : bound ≤ nextId) (hrel :
-    BoxEnvRel w vTys bound ρ ρ') (haMax : argMaxId a < bound) (haVal : ρ.evalArg a = some v) (hExp :
-    expTy.isScalar = true → BoxTyped expTy v) (hk : ∀ a' nxt ρ₂, nextId ≤ nxt → argMaxId a' < nxt →
-    (∀ u < nextId, ρ₂ u = ρ' u) → ρ₂.evalArg a' = some (boxPVal w v) → MWp ar' Δ' MFEnv.empty J' ρ₂
-    Q' X' (k a' nxt)) : MWp ar' Δ' MFEnv.empty J' ρ' Q' X' (castArgTo vTys nextId a expTy k) := by
+      · rw [ite_eq_right hemp] at hwf; cases hwf
+private theorem castArgTo_sim {nextId : Nat} {a : LcArg} {v : PVal} {expTy : LcTy} {k : LcArg → Nat
+    → LcMonoCode} (hbn : bound ≤ nextId) (hrel : BoxEnvRel w vTys bound ρ ρ') (haMax : argMaxId a <
+    bound) (haVal : ρ.evalArg a = some v) (hExp : expTy.isScalar = true → BoxTyped expTy v) (hk : ∀
+    a' nxt ρ₂, nextId ≤ nxt → argMaxId a' < nxt → (∀ u < nextId, ρ₂ u = ρ' u) → ρ₂.evalArg a' = some
+    (boxPVal w v) → MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k a' nxt)) : MWp ar' Δ' MFEnv.empty J' ρ' Q'
+    X' (castArgTo vTys nextId a expTy k) := by
   unfold castArgTo; cases a with
   | erased =>
     cases haVal; exact hk .erased nextId ρ' (Nat.le_refl _)
       (Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_lt_of_le haMax hbn)) (fun _ _ => rfl) rfl
   | var y =>
-    have ⟨hyTy, hyEq⟩ := hrel y haMax; dsimp only [PValEnv.evalArg] at haVal
+    obtain ⟨hyTy, hyEq⟩ := hrel y haMax; dsimp only [PValEnv.evalArg] at haVal
     have hρ'y : ρ' y = some (boxPVal w v) := by rw [hyEq, haVal]; rfl
     have hstep := hk (.var nextId) (nextId + 1) (ρ'.set nextId (boxPVal w v)) (Nat.le_succ _)
-      (Nat.lt_succ_self _) (fun u hu => by simp [PValEnv.set, show u ≠ nextId by omega]) (by simp
-      [PValEnv.evalArg, PValEnv.set])
+      (Nat.lt_succ_self _) (fun u hu => pval_set_ne ρ' (Nat.ne_of_lt hu) _)
+      (by dsimp only [PValEnv.evalArg]; exact pval_set_self ρ' nextId _)
     dsimp only; by_cases h1 : ((lookupTy vTys y).isScalar && !expTy.isScalar) = true
     · rw [ite_eq_left h1]; dsimp only [MWp, MVal.wp]
       rw [hρ'y, Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal (hyTy v haVal)),
@@ -1311,83 +1264,71 @@ private theorem castArgTo_sim {ar' : PArity} {Δ' : PEnv} {w : String → String
           MFEnv.erase_empty]; exact hstep
       · rw [ite_eq_right h2]; exact hk (.var y) nextId ρ' (Nat.le_refl _)
           (Nat.lt_of_lt_of_le haMax hbn) (fun _ _ => rfl) hρ'y
-private theorem castArgsTo_sim {ar' : PArity} {Δ' : PEnv} {w : String → String} {vTys : List (Nat ×
-    LcTy)} {bound : Nat} {J' : PJEnv} {ρ : PValEnv} {Q' : PPost} {X' : PXPost} : ∀ {as : List LcArg}
-    {ts : List LcTy} {vs : List PVal} {nextId : Nat} {ρ' : PValEnv} {k : List LcArg → Nat →
-    LcMonoCode}, bound ≤ nextId → 0 < nextId → BoxEnvRel w vTys bound ρ ρ' → argsMaxId as < bound →
-    ρ.evalArgs as = some vs → ParamsBoxTyped (ts.take vs.length) (vs.take ts.length) → (∀ as' nxt
-    ρ₂, nextId ≤ nxt → argsMaxId as' < nxt → (∀ u < nextId, ρ₂ u = ρ' u) → ρ₂.evalArgs as' = some
-    (boxPValList w vs) → MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k as' nxt)) → MWp ar' Δ' MFEnv.empty J'
-    ρ' Q' X' (castArgsTo vTys nextId as ts k)
-  | [], _, _, nextId, ρ', k, _, hpos, _, _, hev, _, hk => by
-    cases hev; exact hk [] nextId ρ' (Nat.le_refl _) hpos (fun _ _ => rfl) rfl
-  | a :: as, [], _, nextId, ρ', k, hbn, _, hrel, hmax, hev, _, hk =>
-    hk (a :: as) nextId ρ' (Nat.le_refl _) (Nat.lt_of_lt_of_le hmax hbn) (fun _ _ => rfl)
-      (by rw [boxEnvRel_evalArgs hrel hmax, hev]; rfl)
-  | a :: as, _ :: _, _, nextId, ρ', k, hbn, _, hrel, hmax, hev, hpt, hk => by
-    dsimp only [PValEnv.evalArgs] at hev
-    cases ha : ρ.evalArg a <;> cases has : ρ.evalArgs as <;> simp [ha, has] at hev; subst hev
-    rcases hpt with ⟨htv, hptRest⟩; have ⟨haM, hasM⟩ := Nat.max_lt.mp hmax
-    refine castArgTo_sim hbn hrel haM ha (fun _ => htv) fun a' nxt1 ρ₁ hle1 ha'M hag1 hev1 => ?_
-    refine castArgsTo_sim (Nat.le_trans hbn hle1) (Nat.lt_of_le_of_lt (Nat.zero_le _) ha'M)
-      (boxEnvRel_agree hrel fun u hu => hag1 u (Nat.lt_of_lt_of_le hu hbn)) hasM has hptRest
-      fun as' nxt2 ρ₂ hle2 has'M hag2 hev2 => ?_
-    refine hk (a' :: as') nxt2 ρ₂ (Nat.le_trans hle1 hle2)
-      (Nat.max_lt.mpr ⟨Nat.lt_of_lt_of_le ha'M hle2, has'M⟩)
-      (fun u hu => by rw [hag2 u (Nat.lt_of_lt_of_le hu hle1), hag1 u hu]) ?_
-    dsimp only [PValEnv.evalArgs]
-    have h1 : ρ₂.evalArg a' = ρ₁.evalArg a' := by
-      cases a' with | erased => rfl | var y => exact hag2 y ha'M
-    rw [h1, hev1, hev2]; rfl
-private theorem castArgsBoxed_sim {ar' : PArity} {Δ' : PEnv} {w : String → String} {vTys : List (Nat
-    × LcTy)} {bound nextId : Nat} {J' : PJEnv} {ρ ρ' : PValEnv} {Q' : PPost} {X' : PXPost} {as :
-    List LcArg} {vs : List PVal} {k : List LcArg → Nat → LcMonoCode} (hbn : bound ≤ nextId) (hpos :
-    0 < nextId) (hrel : BoxEnvRel w vTys bound ρ ρ') (hm : argsMaxId as < bound) (hev : ρ.evalArgs
-    as = some vs) (hk : ∀ as' nxt ρ₂, nextId ≤ nxt → argsMaxId as' < nxt → (∀ u < nextId, ρ₂ u = ρ'
-    u) → ρ₂.evalArgs as' = some (boxPValList w vs) → MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k as' nxt))
-    : MWp ar' Δ' MFEnv.empty J' ρ' Q' X' (castArgsTo vTys nextId as (List.replicate as.length
-    .tobject) k) := by
+private theorem castArgsTo_sim {as : List LcArg} {ts : List LcTy} {vs : List PVal} {nextId : Nat}
+    {k : List LcArg → Nat → LcMonoCode} (hbn : bound ≤ nextId) (hpos : 0 < nextId)
+    (hrel : BoxEnvRel w vTys bound ρ ρ') (hmax : argsMaxId as < bound)
+    (hev : ρ.evalArgs as = some vs) (hpt : ParamsBoxTyped (ts.take vs.length) (vs.take ts.length))
+    (hk : ∀ as' nxt ρ₂, nextId ≤ nxt → argsMaxId as' < nxt → (∀ u < nextId, ρ₂ u = ρ' u) →
+      ρ₂.evalArgs as' = some (boxPValList w vs) → MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k as' nxt)) :
+    MWp ar' Δ' MFEnv.empty J' ρ' Q' X' (castArgsTo vTys nextId as ts k) := by
+  induction as generalizing ts vs nextId ρ' k with
+  | nil => injection hev with h'; subst h'
+           exact hk [] nextId ρ' (Nat.le_refl _) hpos (fun _ _ => rfl) rfl
+  | cons a as ih => cases ts with
+    | nil =>
+      exact hk (a :: as) nextId ρ' (Nat.le_refl _) (Nat.lt_of_lt_of_le hmax hbn)
+        (fun _ _ => rfl) (by rw [boxEnvRel_evalArgs hrel hmax, hev]; rfl)
+    | cons _ ts =>
+      obtain ⟨v, vs', ha, has, rfl⟩ := evalArgs_cons_inv hev
+      obtain ⟨haM, hasM⟩ := Nat.max_lt.mp hmax
+      refine castArgTo_sim hbn hrel haM ha (fun _ => hpt.1) fun a' nxt1 ρ₁ hle1 ha'M hag1 hev1 => ?_
+      refine ih (Nat.le_trans hbn hle1) (Nat.lt_of_le_of_lt (Nat.zero_le _) ha'M)
+        (boxEnvRel_agree hrel fun u hu => hag1 u (Nat.lt_of_lt_of_le hu hbn)) hasM has hpt.2
+        fun as' nxt2 ρ₂ hle2 has'M hag2 hev2 => ?_
+      refine hk (a' :: as') nxt2 ρ₂ (Nat.le_trans hle1 hle2)
+        (Nat.max_lt.mpr ⟨Nat.lt_of_lt_of_le ha'M hle2, has'M⟩)
+        (fun u hu => by rw [hag2 u (Nat.lt_of_lt_of_le hu hle1), hag1 u hu]) ?_
+      dsimp only [PValEnv.evalArgs]
+      have h1 : ρ₂.evalArg a' = ρ₁.evalArg a' := by
+        cases a' with | erased => rfl | var y => exact hag2 y ha'M
+      rw [h1, hev1, hev2]; rfl
+private theorem castArgsBoxed_sim {nextId : Nat} {as : List LcArg} {vs : List PVal} {k : List LcArg
+    → Nat → LcMonoCode} (hbn : bound ≤ nextId) (hpos : 0 < nextId) (hrel : BoxEnvRel w vTys bound ρ
+    ρ') (hm : argsMaxId as < bound) (hev : ρ.evalArgs as = some vs) (hk : ∀ as' nxt ρ₂, nextId ≤ nxt
+    → argsMaxId as' < nxt → (∀ u < nextId, ρ₂ u = ρ' u) → ρ₂.evalArgs as' = some (boxPValList w vs)
+    → MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k as' nxt)) : MWp ar' Δ' MFEnv.empty J' ρ' Q' X'
+    (castArgsTo vTys nextId as (List.replicate as.length .tobject) k) := by
   have hlen := evalArgs_length hev
-  have hpt : ParamsBoxTyped ((List.replicate as.length LcTy.tobject).take vs.length)
-      (vs.take (List.replicate as.length LcTy.tobject).length) := by
-    rw [List.take_of_length_le (by simp [hlen]), List.take_of_length_le (by simp [hlen]), ← hlen]
-    exact paramsBoxTyped_replicate_tobject vs
-  exact castArgsTo_sim hbn hpos hrel hm hev hpt hk
-private theorem castResult_sim {ar' : PArity} {Δ' : PEnv} {bound nextId x : Nat}
-    {rawTy expTy : LcTy} {rhs : LcMonoVal} {J' : PJEnv} {ρ' : PValEnv} {Q' : PPost} {X' : PXPost}
-    {k : Nat → LcMonoCode} (hbn : bound ≤ nextId) (hval : MVal.wp ar' Δ' MFEnv.empty ρ'
-      (if rawTy.isScalar && !expTy.isScalar then rawTy
-       else if !rawTy.isScalar && expTy.isScalar then boxedTy rawTy else expTy) rhs
-      (fun r' => (rawTy.isScalar = true → BoxTyped rawTy r') ∧
-        (expTy.isScalar = true → BoxTyped expTy r') ∧
-        ∀ nxt ρ₂, nextId ≤ nxt → (∀ u < bound, ρ₂ u = (ρ'.set x r') u) →
-          MWp ar' Δ' MFEnv.empty J' ρ₂ Q' X' (k nxt)) X') :
-    MWp ar' Δ' MFEnv.empty J' ρ' Q' X' (castResult x rawTy expTy rhs nextId k) := by
+  exact castArgsTo_sim hbn hpos hrel hm hev (paramsBoxTyped_take_eq
+    (by rw [List.length_replicate, hlen]) (hlen ▸ paramsBoxTyped_replicate_tobject vs)) hk
+private theorem castResult_sim {nextId x : Nat} {rawTy expTy : LcTy} {rhs : LcMonoVal} {k : Nat →
+    LcMonoCode} (hbn : bound ≤ nextId) (hval : MVal.wp ar' Δ' MFEnv.empty ρ' (if rawTy.isScalar &&
+    !expTy.isScalar then rawTy else if !rawTy.isScalar && expTy.isScalar then boxedTy rawTy else
+    expTy) rhs (fun r' => (rawTy.isScalar = true → BoxTyped rawTy r') ∧ (expTy.isScalar = true →
+    BoxTyped expTy r') ∧ ∀ nxt ρ₂, nextId ≤ nxt → (∀ u < bound, ρ₂ u = (ρ'.set x r') u) → MWp ar' Δ'
+    MFEnv.empty J' ρ₂ Q' X' (k nxt)) X') : MWp ar' Δ' MFEnv.empty J' ρ' Q' X' (castResult x rawTy
+    expTy rhs nextId k) := by
   unfold castResult
   have hset : ∀ (r' : PVal) u, u < bound → ((ρ'.set nextId r').set x r') u = (ρ'.set x r') u :=
-    fun r' => set_agree_lt fun u hu => by simp [PValEnv.set, show u ≠ nextId by omega]
+    fun r' => set_agree_lt fun u hu => pval_set_ne ρ' (Nat.ne_of_lt (Nat.lt_of_lt_of_le hu hbn)) _
   by_cases h1 : (rawTy.isScalar && !expTy.isScalar) = true
   · rw [ite_eq_left h1] at hval ⊢; dsimp only [MWp]
-    refine mval_conseq (fun r' ⟨hbr, _, hk⟩ => ?_) hval; rw [MFEnv.erase_empty]
-    dsimp only [MWp, MVal.wp]
-    rw [show (ρ'.set nextId r') nextId = some r' by simp [PValEnv.set], Option.bind_some,
-      PVal.box_of_boxTyped (hbr (Bool.and_eq_true .. |>.mp h1).1), MFEnv.erase_empty]
-    exact hk (nextId + 1) _ (Nat.le_succ _) (hset r')
+    refine mval_conseq (fun r' hr => ?_) hval; rw [MFEnv.erase_empty]; dsimp only [MWp, MVal.wp]
+    have hbt := hr.1 (Bool.and_eq_true .. |>.mp h1).1
+    rw [pval_set_self, Option.bind_some, PVal.box_of_boxTyped hbt, MFEnv.erase_empty]
+    exact hr.2.2 (nextId + 1) _ (Nat.le_succ _) (hset r')
   · rw [ite_eq_right h1] at hval ⊢; by_cases h2 : (!rawTy.isScalar && expTy.isScalar) = true
     · rw [ite_eq_left h2] at hval ⊢; dsimp only [MWp]; have hexp := (Bool.and_eq_true .. |>.mp h2).2
-      refine mval_conseq (fun r' ⟨_, hbe, hk⟩ => ?_) hval; rw [MFEnv.erase_empty]
-      dsimp only [MWp, MVal.wp]
-      rw [show (ρ'.set nextId r') nextId = some r' by simp [PValEnv.set], Option.bind_some,
-        PVal.unbox_of_boxTyped hexp (hbe hexp), MFEnv.erase_empty]
-      exact hk (nextId + 1) _ (Nat.le_succ _) (hset r')
+      refine mval_conseq (fun r' hr => ?_) hval; rw [MFEnv.erase_empty]; dsimp only [MWp, MVal.wp]
+      rw [pval_set_self, Option.bind_some, PVal.unbox_of_boxTyped hexp (hr.2.1 hexp),
+        MFEnv.erase_empty]; exact hr.2.2 (nextId + 1) _ (Nat.le_succ _) (hset r')
     · rw [ite_eq_right h2] at hval ⊢; dsimp only [MWp]
-      exact mval_conseq (fun r' ⟨_, _, hk⟩ => by
-        rw [MFEnv.erase_empty]; exact hk nextId (ρ'.set x r') (Nat.le_refl _) (fun _ _ => rfl)) hval
-private theorem boxCopyVal_sim {ar' : PArity} {Δ' : PEnv} {w : String → String} {vTys : List (Nat ×
-    LcTy)} {y : Nat} {ty : LcTy} {orig : LcMonoVal} {r : PVal} {ρ' : PValEnv} {K : PPost} {X :
-    PXPost} (hy : ρ' y = some (boxPVal w r)) (hyTy : BoxTyped (lookupTy vTys y) r) (hrTy : BoxTyped
-    ty r) (horig : MVal.wp ar' Δ' MFEnv.empty ρ' ty orig K X) (hK : K (boxPVal w r)) : MVal.wp ar'
-    Δ' MFEnv.empty ρ' ty (boxCopyVal vTys y ty orig) K X := by
+      refine mval_conseq (fun r' hr => ?_) hval; rw [MFEnv.erase_empty]
+      exact hr.2.2 nextId (ρ'.set x r') (Nat.le_refl _) (fun _ _ => rfl)
+private theorem boxCopyVal_sim {y : Nat} {ty : LcTy} {orig : LcMonoVal} {r : PVal} {K : PPost}
+    (hy : ρ' y = some (boxPVal w r)) (hyTy : BoxTyped (lookupTy vTys y) r) (hrTy : BoxTyped ty r)
+    (horig : MVal.wp ar' Δ' MFEnv.empty ρ' ty orig K X) (hK : K (boxPVal w r)) :
+    MVal.wp ar' Δ' MFEnv.empty ρ' ty (boxCopyVal vTys y ty orig) K X := by
   unfold boxCopyVal; dsimp only; by_cases h1 : ((lookupTy vTys y).isScalar && !ty.isScalar) = true
   · rw [ite_eq_left h1]; dsimp only [MVal.wp]
     rw [hy, Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal hyTy)]; exact hK
@@ -1396,74 +1337,70 @@ private theorem boxCopyVal_sim {ar' : PArity} {Δ' : PEnv} {w : String → Strin
       rw [hy, Option.bind_some,
         PVal.unbox_of_boxTyped (Bool.and_eq_true .. |>.mp h2).2 (boxTyped_boxPVal hrTy)]; exact hK
     · rw [ite_eq_right h2]; exact horig
-private theorem boxAltBindersAll_props : ∀ fs ps n, (boxAltBindersAll fs ps n).1.length = ps.length
-    ∧ n ≤ (boxAltBindersAll fs ps n).2.2
-  | [], _, _ | _ :: _, [], _ => ⟨rfl, Nat.le_refl _⟩
-  | _ :: fs, _ :: ps, n =>
-    let ⟨hl, hle⟩ := boxAltBindersAll_props fs ps (n + 1)
-    ⟨congrArg Nat.succ hl, Nat.le_trans (Nat.le_succ _) hle⟩
-private theorem boxAltBindersAll_bindAll_raw {bound : Nat} : ∀ (fs : List LcFieldInfo) (ps : List
-    LcParam) (fvs : List PVal) (nextId : Nat) (ρ' : PValEnv), fvs.length = ps.length → fs.length =
-    ps.length → bound ≤ nextId → (∀ u < bound, (ρ'.bindAll (boxAltBindersAll fs ps nextId).1 fvs) u
-    = ρ' u) ∧ ∀ k (hk : k < fvs.length), (ρ'.bindAll (boxAltBindersAll fs ps nextId).1 fvs) (nextId
-    + k) = some fvs[k]
-  | [], [], [], _, _, _, _, _ => ⟨fun _ _ => rfl, fun _ hk => nomatch hk⟩
-  | _ :: fs, _ :: ps, fv :: fvs, nextId, ρ', hlen, hflen, hbn => by
-    have ⟨hag, hget⟩ := boxAltBindersAll_bindAll_raw (bound := bound) fs ps fvs (nextId + 1)
-      (ρ'.set nextId fv) (Nat.succ.inj hlen) (Nat.succ.inj hflen) (Nat.le_trans hbn (Nat.le_succ _))
-    refine ⟨fun u hu => by
-      dsimp only [boxAltBindersAll, PValEnv.bindAll]; rw [hag u hu]
-      simp [PValEnv.set, show u ≠ nextId by omega], fun k hk => ?_⟩
-    dsimp only [boxAltBindersAll, PValEnv.bindAll]; cases k with
-    | zero =>
-      have h0 := (boxAltBindersAll_bindAll_raw (bound := nextId + 1) fs ps fvs (nextId + 1)
-        (ρ'.set nextId fv) (Nat.succ.inj hlen) (Nat.succ.inj hflen) (Nat.le_refl _)).1
-        nextId (Nat.lt_succ_self _)
-      rw [Nat.add_zero]; exact h0.trans (by simp [PValEnv.set])
-    | succ k' =>
-      rw [show nextId + (k' + 1) = (nextId + 1) + k' by omega]
-      exact hget k' (Nat.lt_of_succ_lt_succ hk)
-private theorem boxAltBindersAll_sim {ar' : PArity} {Δ' : PEnv} {w : String → String} {ci : LcCtor}
-    {xv : PVal} {bound : Nat} {J' : PJEnv} {Q' : PPost} {X' : PXPost} {b' : LcMonoCode} : ∀ (fs :
-    List LcFieldInfo) (ps : List LcParam) (fvs : List PVal) (nextId : Nat) (ρ_cur ρ_base : PValEnv),
-    evalAltFields ci xv fs = some fvs → fvs.length = ps.length → ParamsBoxTyped (ps.map (·.ty)) fvs
-    → maxParamId ps < bound → bound ≤ nextId → (∀ u < bound, ρ_cur u = ρ_base u) → (∀ k (hk : k <
-    fvs.length), ρ_cur (nextId + k) = some (boxPVal w fvs[k])) → (∀ ρ_end, (∀ u < bound, ρ_end u =
-    (ρ_base.bindAll ps (boxPValList w fvs)) u) → MWp ar' Δ' MFEnv.empty J' ρ_end Q' X' b') → MWp ar'
-    Δ' MFEnv.empty J' ρ_cur Q' X' ((boxAltBindersAll fs ps nextId).2.1 b')
-  | [], [], [], _, ρ_cur, _, _, _, _, _, _, hag, _, hk => hk ρ_cur hag
-  | [], _ :: _, [], _, _, _, _, hlen, _, _, _, _, _, _ => nomatch hlen
-  | _ :: _, [], fvs, _, _, _, hev, hlen, _, _, _, _, _, _ => by
-    have h1 := evalAltFields_length ci xv _ fvs hev
-    simp only [List.length_cons, List.length_nil] at h1 hlen; omega
-  | fi :: fs, p :: ps, _ :: _, nextId, ρ_cur, ρ_base, hev, hlen, ⟨hpt0, hptRest⟩,
-    hmaxP, hbn, hag, hraw, hk => by
-    dsimp only [evalAltFields] at hev
-    cases hpr : evalMonoProj ci fi xv <;> cases hrest : evalAltFields ci xv fs <;>
-      simp [hpr, hrest] at hev; rename_i fv' fvs'; rcases hev with ⟨rfl, rfl⟩
-    dsimp only [maxParamId, paramIds, List.map, maxNatList] at hmaxP
-    have ⟨_, hpsB⟩ := Nat.max_lt.mp hmaxP
-    have hcur0 : ρ_cur nextId = some (boxPVal w fv') := by simpa using hraw 0 (Nat.zero_lt_succ _)
-    dsimp only [boxAltBindersAll, MWp]
-    have hstep : MVal.wp ar' Δ' MFEnv.empty ρ_cur p.ty (if (fieldRawTy fi).isScalar &&
-      !p.ty.isScalar then .box (fieldRawTy fi) nextId else if !(fieldRawTy fi).isScalar &&
-      p.ty.isScalar then .unbox nextId else .copy nextId) (fun r => r = boxPVal w fv') X' := by
-      by_cases h1 : ((fieldRawTy fi).isScalar && !p.ty.isScalar) = true
-      · rw [ite_eq_left h1]; dsimp only [MVal.wp]
-        rw [hcur0, Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal
-          (evalMonoProj_boxTyped hpr (Bool.and_eq_true .. |>.mp h1).1))]
-      · rw [ite_eq_right h1]; by_cases h2 : (!(fieldRawTy fi).isScalar && p.ty.isScalar) = true
-        · rw [ite_eq_left h2]; dsimp only [MVal.wp]
-          rw [hcur0, Option.bind_some,
-            PVal.unbox_of_boxTyped (Bool.and_eq_true .. |>.mp h2).2 (boxTyped_boxPVal hpt0)]
-        · rw [ite_eq_right h2]; dsimp only [MVal.wp]; rw [hcur0]
-    refine mval_conseq (fun r hr => ?_) hstep; subst hr; rw [MFEnv.erase_empty]
-    refine boxAltBindersAll_sim fs ps fvs' (nextId + 1) (ρ_cur.set p.id (boxPVal w fv'))
-      (ρ_base.set p.id (boxPVal w fv')) hrest (Nat.succ.inj hlen) hptRest hpsB
-      (Nat.le_trans hbn (Nat.le_succ _)) (set_agree_lt hag) (fun k hk => by
-        simp only [PValEnv.set, show nextId + 1 + k ≠ p.id by omega, ↓reduceIte]
-        rw [show nextId + 1 + k = nextId + (k + 1) by omega]
-        exact hraw (k + 1) (Nat.succ_lt_succ hk)) hk
+private theorem boxAltBindersAll_props (fs : List LcFieldInfo) (ps : List LcParam) (n : Nat) :
+    (boxAltBindersAll fs ps n).1.length = ps.length ∧ n ≤ (boxAltBindersAll fs ps n).2.2 := by
+  induction fs generalizing ps n with | nil => exact ⟨rfl, Nat.le_refl _⟩ | cons _ fs ih =>
+    cases ps with | nil => exact ⟨rfl, Nat.le_refl _⟩ | cons _ ps =>
+      obtain ⟨hl, hle⟩ := ih ps (n + 1)
+      exact ⟨congrArg Nat.succ hl, Nat.le_trans (Nat.le_succ _) hle⟩
+private theorem boxAltBindersAll_bindAll_raw (fs : List LcFieldInfo) (ps : List LcParam) (fvs : List
+    PVal) (nextId : Nat) (ρ' : PValEnv) (hlen : fvs.length = ps.length) (hflen : fs.length =
+    ps.length) (hbn : bound ≤ nextId) : (∀ u < bound, (ρ'.bindAll (boxAltBindersAll fs ps nextId).1
+    fvs) u = ρ' u) ∧ ∀ k (hk : k < fvs.length), (ρ'.bindAll (boxAltBindersAll fs ps nextId).1 fvs)
+    (nextId + k) = some fvs[k] := by
+  induction fs generalizing ps fvs nextId ρ' bound with
+  | nil => cases ps with | cons _ _ => cases hflen | nil => cases fvs with
+    | cons _ _ => cases hlen | nil => exact ⟨fun _ _ => rfl, fun _ hk => nomatch hk⟩
+  | cons _ fs ih => cases ps with | nil => cases hflen | cons _ ps => cases fvs with
+    | nil => cases hlen | cons fv fvs =>
+      obtain ⟨hag, hget⟩ := ih (bound := bound) ps fvs (nextId + 1) (ρ'.set nextId fv)
+        (Nat.succ.inj hlen) (Nat.succ.inj hflen) (Nat.le_trans hbn (Nat.le_succ _))
+      refine ⟨fun u hu => ?_, fun k hk => ?_⟩
+      · dsimp only [boxAltBindersAll, PValEnv.bindAll]
+        rw [hag u hu, pval_set_ne ρ' (Nat.ne_of_lt (Nat.lt_of_lt_of_le hu hbn))]
+      dsimp only [boxAltBindersAll, PValEnv.bindAll]; cases k with
+      | zero =>
+        have h0 := (ih (bound := nextId + 1) ps fvs (nextId + 1) (ρ'.set nextId fv)
+          (Nat.succ.inj hlen) (Nat.succ.inj hflen) (Nat.le_refl _)).1 nextId (Nat.lt_succ_self _)
+        rw [Nat.add_zero]; exact h0.trans (pval_set_self ρ' nextId fv)
+      | succ k' => rw [nat_add_succ_comm nextId k']; exact hget k' (Nat.lt_of_succ_lt_succ hk)
+private theorem boxAltBindersAll_sim {ci : LcCtor} {xv : PVal} {b' : LcMonoCode} (fs : List
+    LcFieldInfo) (ps : List LcParam) (fvs : List PVal) (nextId : Nat) (ρ_cur ρ_base : PValEnv) (hev
+    : evalAltFields ci xv fs = some fvs) (hlen : fvs.length = ps.length) (hpt : ParamsBoxTyped
+    (ps.map (·.ty)) fvs) (hmaxP : maxParamId ps < bound) (hbn : bound ≤ nextId) (hag : ∀ u < bound,
+    ρ_cur u = ρ_base u) (hraw : ∀ k (hk : k < fvs.length), ρ_cur (nextId + k) = some (boxPVal w
+    fvs[k])) (hk : ∀ ρ_end, (∀ u < bound, ρ_end u = (ρ_base.bindAll ps (boxPValList w fvs)) u) → MWp
+    ar' Δ' MFEnv.empty J' ρ_end Q' X' b') : MWp ar' Δ' MFEnv.empty J' ρ_cur Q' X' ((boxAltBindersAll
+    fs ps nextId).2.1 b') := by
+  induction fs generalizing ps fvs nextId ρ_cur ρ_base with
+  | nil => injection hev with h'; subst h'; cases ps with
+    | cons _ _ => cases hlen | nil => exact hk ρ_cur hag
+  | cons fi _ ih =>
+    obtain ⟨fv', fvs', hpr, hrest, rfl⟩ := evalAltFields_cons_inv hev
+    cases ps with | nil => cases hlen | cons p ps =>
+      dsimp only [maxParamId, paramIds, List.map, maxNatList] at hmaxP
+      obtain ⟨hpB, hpsB⟩ := Nat.max_lt.mp hmaxP
+      have hcur0 : ρ_cur nextId = some (boxPVal w fv') :=
+        Nat.add_zero nextId ▸ hraw 0 (Nat.zero_lt_succ _)
+      dsimp only [boxAltBindersAll, MWp]
+      have hstep : MVal.wp ar' Δ' MFEnv.empty ρ_cur p.ty (if (fieldRawTy fi).isScalar &&
+        !p.ty.isScalar then .box (fieldRawTy fi) nextId else if !(fieldRawTy fi).isScalar &&
+        p.ty.isScalar then .unbox nextId else .copy nextId) (fun r => r = boxPVal w fv') X' := by
+        by_cases h1 : ((fieldRawTy fi).isScalar && !p.ty.isScalar) = true
+        · rw [ite_eq_left h1]; dsimp only [MVal.wp]
+          rw [hcur0, Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal
+            (evalMonoProj_boxTyped hpr (Bool.and_eq_true .. |>.mp h1).1))]
+        · rw [ite_eq_right h1]; by_cases h2 : (!(fieldRawTy fi).isScalar && p.ty.isScalar) = true
+          · rw [ite_eq_left h2]; dsimp only [MVal.wp]
+            rw [hcur0, Option.bind_some,
+              PVal.unbox_of_boxTyped (Bool.and_eq_true .. |>.mp h2).2 (boxTyped_boxPVal hpt.1)]
+          · rw [ite_eq_right h2]; dsimp only [MVal.wp]; rw [hcur0]
+      refine mval_conseq (fun r hr => ?_) hstep; subst hr; rw [MFEnv.erase_empty]
+      refine ih ps fvs' (nextId + 1) (ρ_cur.set p.id (boxPVal w fv'))
+        (ρ_base.set p.id (boxPVal w fv')) hrest (Nat.succ.inj hlen) hpt.2 hpsB
+        (Nat.le_trans hbn (Nat.le_succ _)) (set_agree_lt hag) (fun k hk' => by
+          rw [pval_set_ne ρ_cur (nat_ne_add_gt hpB hbn), ← nat_add_succ_comm]
+          exact hraw (k + 1) (Nat.succ_lt_succ hk')) hk
 private structure BoxSimCtx (m : LcMonoModule) (Δ Δ' : PEnv) : Prop where
   fresh : m.boxedNamesFresh = true
   primSig : PrimSigOk m
@@ -1472,134 +1409,127 @@ private structure BoxSimCtx (m : LcMonoModule) (Δ Δ' : PEnv) : Prop where
   freshEnv : BoxFreshEnv m Δ
   envTy : EnvBoxTyped m Δ
   envLe : PEnv.le (boxEnv m Δ) Δ'
-private theorem boxConstLet_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSimCtx m Δ Δ') {vTys :
-    List (Nat × LcTy)} {bound nextId x : Nat} {ty : LcTy} {f : String} {as : List LcArg} {J' :
-    PJEnv} {ρ ρ' : PValEnv} {Q' : PPost} {X : PXPost} {kCont : Nat → LcMonoCode} (hbn : bound ≤
-    nextId) (hpos : 0 < nextId) (hasMax : argsMaxId as < bound) (hfMem : f ∈ boxModuleNames m)
-    (hpapMem : isConstPap m.arityOf f as.length = true → f ∈ collectPapTargets m) (hrel : BoxEnvRel
-    (wrapOf m) vTys bound ρ ρ') (hval : MVal.wp m.arityOf Δ MFEnv.empty ρ ty (.const f as) (fun r =>
-    BoxTyped ty r ∧ ∀ nxt ρ₂, nextId ≤ nxt → (∀ u < bound, ρ₂ u = (ρ'.set x (boxPVal (wrapOf m) r))
-    u) → MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ₂ Q' X (kCont nxt)) X) : MWp
-    (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxConstLet m vTys nextId x ty f as kCont)
-    := by
+private theorem boxConstLet_sim (ctx : BoxSimCtx m Δ Δ') {nextId x : Nat} {ty : LcTy} {f : String}
+    {as : List LcArg} {K : PPost} {kCont : Nat → LcMonoCode} (hbn : bound ≤ nextId) (hpos : 0 <
+    nextId) (hasMax : argsMaxId as < bound) (hfMem : f ∈ boxModuleNames m) (hpapMem : isConstPap
+    m.arityOf f as.length = true → f ∈ collectPapTargets m) (hrel : BoxEnvRel (wrapOf m) vTys bound
+    ρ ρ') (hval : MVal.wp m.arityOf Δ MFEnv.empty ρ ty (.const f as) K X) (hK : ∀ r, K r → BoxTyped
+    ty r ∧ ∀ nxt ρ₂, nextId ≤ nxt → (∀ u < bound, ρ₂ u = (ρ'.set x (boxPVal (wrapOf m) r)) u) → MWp
+    (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ₂ Q' X (kCont nxt)) : MWp (explicitBoxing
+    m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxConstLet m vTys nextId x ty f as kCont) := by
   let w := wrapOf m; unfold boxConstLet; dsimp only [MVal.wp] at hval
-  cases has : ρ.evalArgs as <;> simp [has] at hval; rename_i vs
-  have hvsLen := evalArgs_length has; have harOrig := explicitBoxing_arityOf_orig m ctx.fresh hfMem
+  cases has : ρ.evalArgs as with | none => rw [has] at hval; cases hval | some vs =>
+  rw [has] at hval; dsimp only at hval; have hvsLen := evalArgs_length has
+  have harOrig := explicitBoxing_arityOf_orig m ctx.fresh hfMem
   have hchain : ∀ {nxt : Nat} {ρ₂ ρ₃ : PValEnv} {r' : PVal} (_ : nextId ≤ nxt)
       (hag : ∀ u < nextId, ρ₂ u = ρ' u) (hag2 : ∀ u < bound, ρ₃ u = (ρ₂.set x r') u) u,
-      u < bound → ρ₃ u = (ρ'.set x r') u := fun _ hag hag2 u hu => by
-    rw [hag2 u hu]; exact set_agree_lt (fun v hv => hag v (Nat.lt_of_lt_of_le hv hbn)) u hu
+      u < bound → ρ₃ u = (ρ'.set x r') u := fun _ hag hag2 u hu =>
+    (hag2 u hu).trans (set_agree_lt (fun v hv => hag v (Nat.lt_of_lt_of_le hv hbn)) u hu)
   by_cases hoob : f = "outOfBounds._redArg"
-  · have hoobB : (f == "outOfBounds._redArg") = true := beq_iff_eq.mpr hoob
-    rw [ite_eq_left hoob] at hval; rw [ite_eq_left hoobB]; dsimp only [MWp, MVal.wp]
+  · have hoobB := beq_iff_eq.mpr hoob; rw [ite_eq_left hoobB] at hval ⊢; dsimp only [MWp, MVal.wp]
     rw [boxEnvRel_evalArgs hrel hasMax, has, Option.map_some]; dsimp only; rw [ite_eq_left hoobB]
     rcases vs with _ | ⟨dv, _ | _⟩ <;> try exact False.elim hval
-    rw [MFEnv.erase_empty]; exact hval.2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
-  · have hoobB : (f == "outOfBounds._redArg") = false := beq_eq_false_iff_ne.mpr hoob
-    rw [ite_eq_right hoob] at hval; rw [ite_eq_right (by simp [hoobB])]
+    rw [MFEnv.erase_empty]; exact (hK dv hval).2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
+  · have hoobF := beq_false_ne_true hoob; rw [ite_eq_right hoobF] at hval ⊢
     by_cases hpap : isConstPap m.arityOf f as.length = true
     · rw [ite_eq_left hpap]; have hfPap := hpapMem hpap; have hpapDef := hpap
-      unfold isConstPap at hpapDef; rw [ite_eq_right (by simp [hoobB])] at hpapDef
-      cases har : m.arityOf f <;> simp [har] at hpapDef; rename_i a
-      have hltV : vs.length < a := by omega
-      rcases sigOf_of_arityOf har with ⟨pts, rty, hsf, hptsLen⟩
+      unfold isConstPap at hpapDef; rw [ite_eq_right hoobF] at hpapDef
+      cases har : m.arityOf f with | none => rw [har] at hpapDef; cases hpapDef | some a =>
+      rw [har] at hpapDef; have hltV : vs.length < a := hvsLen.symm ▸ of_decide_eq_true hpapDef
+      obtain ⟨pts, rty, hsf, hptsLen⟩ := sigOf_of_arityOf har
       have harW : (explicitBoxing m).arityOf (mkBoxedSym f) = some a :=
         hptsLen ▸ explicitBoxing_arityOf_wrapper m ctx.fresh hfPap hsf
-      have hwfEq : w f = mkBoxedSym f := by
-        dsimp only [w, wrapOf]; rw [ite_eq_left (List.contains_iff_mem.mpr hfPap)]
-      have hKclo : BoxTyped ty (.clo f a vs) ∧ ∀ nxt ρ₂, nextId ≤ nxt →
-          (∀ u < bound, ρ₂ u = (ρ'.set x (boxPVal w (.clo f a vs))) u) →
-          MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ₂ Q' X (kCont nxt) := by
+      have hKclo : K (.clo f a vs) := by
         by_cases hp : pIsPrimName f = true
-        · rw [ite_eq_left hp, ctx.primUnder f hfPap hp a vs har hltV] at hval
-          simp only [har, hltV] at hval; exact hval.2
-        · rw [ite_eq_right hp, har] at hval; dsimp only at hval
+        · rw [ite_eq_left hp, ctx.primUnder f hfPap hp a vs har hltV, har] at hval
+          dsimp only [] at hval; rw [ite_eq_left hltV] at hval; exact hval
+        · rw [ite_eq_right hp, har] at hval; dsimp only [] at hval
           rw [ite_eq_left hltV] at hval; exact hval
       refine castArgsBoxed_sim hbn hpos hrel hasMax has fun as' nxt ρ₂ hle _ hag hev2 => ?_
-      dsimp only [MWp, MVal.wp]; rw [hev2]
-      simp only [mkBoxedSym_ne_oob, mkBoxedSym_not_prim, Bool.false_eq_true, ↓reduceIte,
-        harW, boxPValList_length, hltV, MFEnv.erase_empty]
+      dsimp only [MWp, MVal.wp]; rw [hev2]; dsimp only []
+      rw [ite_eq_right (mkBoxedSym_ne_oob f ▸ Bool.false_ne_true),
+        ite_eq_right (mkBoxedSym_not_prim f ▸ Bool.false_ne_true), harW]; dsimp only []
+      rw [boxPValList_length, ite_eq_left hltV, MFEnv.erase_empty]
       have hclo : PVal.clo (mkBoxedSym f) a (boxPValList w vs) = boxPVal w (.clo f a vs) := by
-        dsimp only [boxPVal]; rw [hwfEq]
-      exact hKclo.2 nxt _ hle (hclo ▸ set_agree_lt fun u hu => hag u (Nat.lt_of_lt_of_le hu hbn))
+        dsimp only [boxPVal, w, wrapOf]; rw [ite_eq_left (List.contains_iff_mem.mpr hfPap)]
+      exact (hK _ hKclo).2 nxt _ hle
+        (hclo ▸ set_agree_lt fun u hu => hag u (Nat.lt_of_lt_of_le hu hbn))
     · rw [ite_eq_right hpap]
       have hnotLt : ∀ a, m.arityOf f = some a → ¬ vs.length < a := fun a har hlt => hpap (by
-        unfold isConstPap; rw [ite_eq_right (by simp [hoobB]), har]; simpa [hvsLen] using hlt)
+        unfold isConstPap; rw [ite_eq_right hoobF, har]; exact decide_eq_true (hvsLen ▸ hlt))
       by_cases hp : pIsPrimName f = true
       · rw [ite_eq_left hp] at hval ⊢; cases hpr : primP f vs with
         | none =>
-          simp only [hpr] at hval; cases har : m.arityOf f <;> simp [har] at hval
-          rename_i a; exact absurd hval.1 (hnotLt a har)
+          rw [hpr] at hval; cases har : m.arityOf f with
+          | none => rw [har] at hval; cases hval
+          | some a =>
+            rw [har] at hval; dsimp only [] at hval
+            rw [ite_eq_right (hnotLt a har)] at hval; cases hval
         | some r =>
-          simp only [hpr] at hval
+          rw [hpr] at hval; have hKr := hK r hval
           have hplain : MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X
               (.let_ x ty (.const f as) (kCont nextId)) := by
             dsimp only [MWp, MVal.wp]; rw [boxEnvRel_evalArgs hrel hasMax, has, Option.map_some]
-            dsimp only; rw [ite_eq_right (by simp [hoobB]), ite_eq_left hp,
-              primP_boxPVal_some hpr, MFEnv.erase_empty]
-            exact hval.2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
-          cases hsf : m.sigOf f with
-          | none => exact hplain
-          | some sig =>
-            rcases sig with ⟨pts, rty⟩; dsimp only; by_cases heq : as.length = pts.length
-            · rw [ite_eq_left (beq_iff_eq.mpr heq)]
-              have ⟨hptArgs, hrtRes⟩ := ctx.primSig f pts rty hp hsf vs r (by omega) hpr
-              have hptTake : ParamsBoxTyped (pts.take vs.length) (vs.take pts.length) := by
-                have hl := paramsBoxTyped_length hptArgs
-                rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega)]
-                exact hptArgs
-              refine castArgsTo_sim hbn hpos hrel hasMax has hptTake
-                fun as' nxt ρ₂ hle _ hag hev2 => castResult_sim (Nat.le_trans hbn hle) ?_
-              dsimp only [MVal.wp]; rw [hev2]; dsimp only
-              rw [ite_eq_right (by simp [hoobB]), ite_eq_left hp, primP_boxPVal_some hpr]
-              exact ⟨fun _ => boxTyped_boxPVal hrtRes, fun _ => boxTyped_boxPVal hval.1, fun nxt2 ρ₃
-                hle2 hag2 => hval.2 nxt2 ρ₃ (Nat.le_trans hle hle2) (hchain hle hag hag2)⟩
-            · rw [ite_eq_right (by simp [heq])]; exact hplain
+            dsimp only; rw [ite_eq_right hoobF, ite_eq_left hp, primP_boxPVal_some hpr,
+              MFEnv.erase_empty]; exact hKr.2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
+          cases hsf : m.sigOf f with | none => exact hplain | some sig =>
+          rcases sig with ⟨pts, rty⟩; dsimp only; by_cases heq : as.length = pts.length
+          · rw [ite_eq_left (beq_iff_eq.mpr heq)]; have heqV := hvsLen.trans heq
+            obtain ⟨hptArgs, hrtRes⟩ := ctx.primSig f pts rty hp hsf vs r heqV hpr
+            refine castArgsTo_sim hbn hpos hrel hasMax has (paramsBoxTyped_take_eq heqV hptArgs)
+              fun as' nxt ρ₂ hle _ hag hev2 => castResult_sim (Nat.le_trans hbn hle) ?_
+            dsimp only [MVal.wp]; rw [hev2]; dsimp only
+            rw [ite_eq_right hoobF, ite_eq_left hp, primP_boxPVal_some hpr]
+            exact ⟨fun _ => boxTyped_boxPVal hrtRes, fun _ => boxTyped_boxPVal hKr.1,
+              fun nxt2 ρ₃ hle2 hag2 => hKr.2 nxt2 ρ₃ (Nat.le_trans hle hle2) (hchain hle hag hag2)⟩
+          · rw [ite_eq_right (beq_false_ne_true heq)]; exact hplain
       · rw [ite_eq_right hp] at hval ⊢; cases har : m.arityOf f with
         | none =>
           have hsf : m.sigOf f = none := by
             have hsm := sigOf_arityOf m f; rw [har] at hsm
-            cases h0 : m.sigOf f with | none => rfl | some _ => simp [h0] at hsm
-          rw [hsf]; simp only [har] at hval; rcases hval with ⟨P, E, hcall, hP, hE⟩
+            cases h0 : m.sigOf f with | none => rfl | some _ => rw [h0] at hsm; cases hsm
+          rw [hsf]; rw [har] at hval; rcases hval with ⟨P, E, hcall, hP, hE⟩
           dsimp only [MWp, MVal.wp]; rw [boxEnvRel_evalArgs hrel hasMax, has, Option.map_some]
-          dsimp only; rw [ite_eq_right (by simp [hoobB]), ite_eq_right hp, harOrig, har]
+          dsimp only; rw [ite_eq_right hoobF, ite_eq_right hp, harOrig, har]
           refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ P r, E, ?_, ?_, hE⟩
           · refine ctx.envLe f _ _ _ ?_; rw [boxEnv_orig m Δ ctx.fresh hfMem]
             exact ⟨vs, P, rfl, hcall, fun r hr => ⟨r, rfl, hr⟩⟩
           · rintro _ ⟨r, rfl, hrP⟩; rw [MFEnv.erase_empty]
-            exact (hP r hrP).2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
+            exact (hK r (hP r hrP)).2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
         | some a =>
-          simp only [har] at hval; have hgeV := hnotLt a har; rw [ite_eq_right hgeV] at hval
-          rcases sigOf_of_arityOf har with ⟨pts, rty, hsf, hptsLen⟩; rw [hsf]; dsimp only
+          rw [har] at hval; have hgeV := hnotLt a har
+          dsimp only at hval; rw [ite_eq_right hgeV] at hval
+          obtain ⟨pts, rty, hsf, hptsLen⟩ := sigOf_of_arityOf har; rw [hsf]; dsimp only
           by_cases heq : as.length = a
-          · rw [ite_eq_left (beq_iff_eq.mpr (by omega))]; have heqV : vs.length = a := by omega
-            rw [ite_eq_left heqV] at hval; rcases hval with ⟨P, E, hcall, hP, hE⟩
-            have ⟨hptA, hcallTy⟩ := ctx.envTy f pts rty hsf vs P E hcall
-            have hptTake : ParamsBoxTyped (pts.take vs.length) (vs.take pts.length) := by
-              rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega)]; exact hptA
-            refine castArgsTo_sim hbn hpos hrel hasMax has hptTake
+          · rw [ite_eq_left (beq_iff_eq.mpr (heq.trans hptsLen.symm))]
+            have heqV := hvsLen.trans heq; rw [ite_eq_left heqV] at hval
+            rcases hval with ⟨P, E, hcall, hP, hE⟩
+            obtain ⟨hptA, hcallTy⟩ := ctx.envTy f pts rty hsf vs P E hcall
+            refine castArgsTo_sim hbn hpos hrel hasMax has
+              (paramsBoxTyped_take_eq (heqV.trans hptsLen.symm) hptA)
               fun as' nxt ρ₂ hle _ hag hev2 => castResult_sim (Nat.le_trans hbn hle) ?_
             dsimp only [MVal.wp]; rw [hev2]; dsimp only
-            rw [ite_eq_right (by simp [hoobB]), ite_eq_right hp, harOrig, har]; dsimp only
+            rw [ite_eq_right hoobF, ite_eq_right hp, harOrig, har]; dsimp only
             rw [boxPValList_length, ite_eq_right hgeV, ite_eq_left heqV]
             refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ BoxTyped rty r ∧ P r, E, ?_, ?_, hE⟩
             · refine ctx.envLe f _ _ _ ?_; rw [boxEnv_orig m Δ ctx.fresh hfMem]
               exact ⟨vs, fun r => BoxTyped rty r ∧ P r, rfl, hcallTy, fun r hr => ⟨r, rfl, hr⟩⟩
-            · rintro _ ⟨r, rfl, hrTy, hrP⟩; have ⟨hbt, hk⟩ := hP r hrP
+            · rintro _ ⟨r, rfl, hrTy, hrP⟩; obtain ⟨hbt, hk⟩ := hK r (hP r hrP)
               exact ⟨fun _ => boxTyped_boxPVal hrTy, fun _ => boxTyped_boxPVal hbt,
                 fun nxt2 ρ₃ hle2 hag2 => hk nxt2 ρ₃ (Nat.le_trans hle hle2) (hchain hle hag hag2)⟩
-          · rw [ite_eq_right (by simp [show as.length ≠ pts.length by omega])]
-            have heqV : ¬ (vs.length = a) := by omega
-            rw [ite_eq_right heqV] at hval; rcases hval with ⟨ha0, P, E, hcall, hP, hE⟩
-            rw [ite_eq_left (by omega : pts.length > 0)]
-            have ⟨hptArgs, _⟩ := ctx.envTy f pts rty hsf (vs.take a) P E hcall
-            have hptTake : ParamsBoxTyped (pts.take (vs.take a).length)
-                ((vs.take a).take pts.length) := by
-              rw [List.take_of_length_le (by rw [List.length_take]; omega),
-                  List.take_of_length_le (by rw [List.length_take]; omega)]; exact hptArgs
+          · rw [ite_eq_right (beq_false_ne_true (fun h => heq (h.trans hptsLen)))]
+            have heqV : vs.length ≠ a := fun h => heq (hvsLen.symm.trans h)
+            rw [ite_eq_right heqV] at hval; by_cases ha0 : a = 0
+            · rw [ite_eq_left ha0] at hval; cases hval
+            rw [ite_eq_right ha0] at hval; rcases hval with ⟨P, E, hcall, hP, hE⟩
+            rw [ite_eq_left (Nat.pos_of_ne_zero (hptsLen.symm ▸ ha0))]
+            obtain ⟨hptArgs, _⟩ := ctx.envTy f pts rty hsf (vs.take a) P E hcall
+            have htakeLen : (vs.take a).length = pts.length := by
+              rw [List.length_take, Nat.min_eq_left (Nat.le_of_not_lt hgeV), hptsLen]
             refine castArgsTo_sim hbn hpos hrel (Nat.lt_of_le_of_lt (argsMaxId_take_le ..) hasMax)
-              (hptsLen ▸ evalArgs_take ρ as vs a has) hptTake fun as1 nxt1 ρ₁ hle1 has1M hag1 hev1
-              => castArgsBoxed_sim (Nat.le_trans hbn hle1) (Nat.lt_of_lt_of_le hpos hle1)
+              (hptsLen ▸ evalArgs_take ρ as vs a has) (paramsBoxTyped_take_eq htakeLen hptArgs)
+              fun as1 nxt1 ρ₁ hle1 has1M hag1 hev1 => castArgsBoxed_sim (Nat.le_trans hbn hle1)
+              (Nat.lt_of_lt_of_le hpos hle1)
               (boxEnvRel_agree hrel fun u hu => hag1 u (Nat.lt_of_lt_of_le hu hbn))
               (Nat.lt_of_le_of_lt (argsMaxId_drop_le ..) hasMax) (hptsLen ▸ evalArgs_drop ρ as vs a
               has) fun as2 nxt2 ρ₂ hle2 _ hag2 hev2 => castResult_sim (Nat.le_trans hbn
@@ -1608,399 +1538,462 @@ private theorem boxConstLet_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSim
               rw [evalArgs_append ρ₂ as1 as2 _ _ (by rw [evalArgs_agree_lt hag2 has1M, hev1]) hev2,
                 ← boxPValList_append, ← hptsLen, List.take_append_drop]
             dsimp only [MVal.wp]; rw [hevApp]; dsimp only
-            rw [ite_eq_right (by simp [hoobB]), ite_eq_right hp, harOrig, har]; dsimp only
+            rw [ite_eq_right hoobF, ite_eq_right hp, harOrig, har]; dsimp only
             rw [boxPValList_length, ite_eq_right hgeV, ite_eq_right heqV, ite_eq_right ha0]
             refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ P r, E, ?_, ?_, hE⟩
             · rw [← boxPValList_take]; refine ctx.envLe f _ _ _ ?_
               rw [boxEnv_orig m Δ ctx.fresh hfMem]
               exact ⟨vs.take a, P, rfl, hcall, fun r hr => ⟨r, rfl, hr⟩⟩
             · rintro _ ⟨r, rfl, hrP⟩; rw [← boxPValList_drop]
-              refine PApply_box_sim m ctx.freshEnv ctx.envLe
-                (fun res ⟨hbt, hk⟩ => ?_) r (vs.drop a) (hP r hrP)
+              refine PApply_box_sim m ctx.freshEnv ctx.envLe (fun res hres => ?_) r (vs.drop a)
+                (hP r hrP)
+              obtain ⟨hbt, hk⟩ := hK res hres
               exact ⟨(fun h => by cases h), fun _ => boxTyped_boxPVal hbt,
                 fun nxt3 ρ₃ hle3 hag3 => hk nxt3 ρ₃ (Nat.le_trans hle1 (Nat.le_trans hle2 hle3))
                   (hchain (Nat.le_trans hle1 hle2) (fun v hv => by
                     rw [hag2 v (Nat.lt_of_lt_of_le hv hle1), hag1 v hv]) hag3)⟩
+private theorem varDemandedScalar_of_or {x : Nat} {ty retTy : LcTy} {v : LcMonoVal} {k : LcMonoCode}
+    (h : (match v with | .ctor _ _ => false | _ => varDemandedScalar m x ty retTy k) = true) :
+    varDemandedScalar m x ty retTy k = true := by
+  cases v with | ctor _ _ => cases h | _ => exact h
+private theorem getElem_boxPValList (w : String → String) (fvs : List PVal) (k : Nat)
+    (hk : k < fvs.length) :
+    (boxPValList w fvs)[k]'(by rw [boxPValList_length]; exact hk) = boxPVal w fvs[k] := by
+  induction fvs generalizing k with
+  | nil => cases hk
+  | cons _ _ ih => cases k with | zero => rfl | succ k' => exact ih k' (Nat.lt_of_succ_lt_succ hk)
+private theorem unbox_idx_lt {i k l n : Nat} (hni : i + (l + 1) = n) (hk : k < l) :
+    i + 1 + 1 + k < n + 1 + i := by
+  have h1 : i + (k + 1) < n := hni ▸ Nat.add_lt_add_left (Nat.succ_lt_succ hk) i
+  have h2 : i + 1 + 1 + k = i + (k + 1) + 1 := by
+    rw [Nat.add_assoc i 1 1, Nat.add_assoc i 2 k, Nat.add_assoc i (k + 1) 1, Nat.add_comm 2 k]
+  rw [h2]; exact Nat.lt_of_lt_of_le (Nat.succ_lt_succ h1) (Nat.le_add_right _ i)
+private theorem nat_div2_mono (k : Nat) : k / 2 ≤ (k + 1) / 2 :=
+  Nat.div_le_div_right (Nat.le_succ k)
+private theorem nat_div2_pred {k j : Nat} (h : (k + 1) / 2 = j + 1) :
+    j ≤ (k - 1) / 2 ∧ j ≤ k / 2 ∧ 1 ≤ k := by
+  cases k with | zero => cases h | succ k' =>
+    have hj : j = k' / 2 :=
+      (Nat.succ.inj ((Nat.add_div_right k' Nat.zero_lt_two).symm.trans h)).symm
+    exact ⟨Nat.le_of_eq hj, hj ▸ nat_div2_mono k', Nat.succ_pos k'⟩
+private theorem boxLet_sim (ctx : BoxSimCtx m Δ Δ') {nextId x : Nat} {ty : LcTy} {v : LcMonoVal}
+    {K : PPost} {kCont : Nat → LcMonoCode} (hvB : v.maxId < bound) (hbn : bound ≤ nextId)
+    (hpos : 0 < nextId) (hctor : ∀ layout as, v = .ctor layout as → layout.ctor.isScalar ≠ true →
+      argsBoxWf vTys as (ctorFieldExpTys layout.fields) = true)
+    (hconst : ∀ f as, v = .const f as → f ∈ boxModuleNames m)
+    (hpap : ∀ f as, v = .const f as → isConstPap m.arityOf f as.length = true →
+      f ∈ collectPapTargets m) (hrel : BoxEnvRel (wrapOf m) vTys bound ρ ρ')
+    (hTyped : MVal.wp m.arityOf Δ MFEnv.empty ρ ty v K X)
+    (hK : ∀ r, K r → BoxTyped ty r ∧ ∀ nxt ρ₂, nextId ≤ nxt →
+      (∀ u < bound, ρ₂ u = (ρ'.set x (boxPVal (wrapOf m) r)) u) →
+      MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ₂ Q' X (kCont nxt)) :
+    MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (match v with
+      | .lit _ | .erased | .box _ _ | .unbox _ => .let_ x ty v (kCont nextId)
+      | .copy y => .let_ x ty (boxCopyVal vTys y ty (.copy y)) (kCont nextId)
+      | .ctor layout as =>
+        if layout.ctor.isScalar then .let_ x ty (.ctor layout as) (kCont nextId)
+        else if as.length == layout.fields.length then
+          castArgsTo vTys nextId as (ctorFieldExpTys layout.fields)
+            fun as' nxt => .let_ x ty (.ctor layout as') (kCont nxt)
+        else .unreach ty
+      | .proj ci fi y => castResult x (fieldRawTy fi) ty (.proj ci fi y) nextId kCont
+      | .const f as => boxConstLet m vTys nextId x ty f as kCont
+      | .fvar f as =>
+        if as.isEmpty then .let_ x ty (boxCopyVal vTys f ty (.fvar f [])) (kCont nextId)
+        else castArgsTo vTys nextId as (List.replicate as.length .tobject) fun as' nxt =>
+          castResult x .tobject ty (.fvar f as') nxt kCont) := by
+  let w := wrapOf m; have hk0 := fun r hr => (hK r hr).2 nextId _ (Nat.le_refl _) (fun _ _ => rfl)
+  cases v with
+  | lit l =>
+    cases l <;> (dsimp only [MWp, MVal.wp] at hTyped ⊢; rw [MFEnv.erase_empty]; exact hk0 _ hTyped)
+  | erased =>
+    dsimp only [MWp, MVal.wp] at hTyped ⊢; rw [MFEnv.erase_empty]; exact hk0 .erased hTyped
+  | box t y =>
+    dsimp only [MVal.wp] at hTyped; obtain ⟨_, hyEq⟩ := hrel y hvB
+    cases hy : ρ y with | none => rw [hy] at hTyped; cases hTyped | some yv =>
+    rw [hy, Option.bind_some] at hTyped
+    cases hb : PVal.box t yv with | none => rw [hb] at hTyped; cases hTyped | some _ =>
+    rw [hb] at hTyped; dsimp only [MWp, MVal.wp]
+    rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_box, hb, Option.map_some,
+      MFEnv.erase_empty]; exact hk0 _ hTyped
+  | unbox y =>
+    dsimp only [MVal.wp] at hTyped; obtain ⟨_, hyEq⟩ := hrel y hvB
+    cases hy : ρ y with | none => rw [hy] at hTyped; cases hTyped | some yv =>
+    rw [hy, Option.bind_some] at hTyped
+    cases hu : PVal.unbox ty yv with | none => rw [hu] at hTyped; cases hTyped | some _ =>
+    rw [hu] at hTyped; dsimp only [MWp, MVal.wp]
+    rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_unbox, hu, Option.map_some,
+      MFEnv.erase_empty]; exact hk0 _ hTyped
+  | copy y =>
+    dsimp only [MVal.wp] at hTyped; obtain ⟨hyTy, hyEq⟩ := hrel y hvB
+    cases hy : ρ y with | none => rw [hy] at hTyped; cases hTyped | some r =>
+    rw [hy] at hTyped; dsimp only at hTyped
+    have hρ'y : ρ' y = some (boxPVal w r) := by rw [hyEq, hy]; rfl
+    dsimp only [MWp]; exact boxCopyVal_sim hρ'y (hyTy r hy) (hK r hTyped).1
+      (by dsimp only [MVal.wp]; rw [hρ'y, MFEnv.erase_empty]; exact hk0 r hTyped)
+      (by rw [MFEnv.erase_empty]; exact hk0 r hTyped)
+  | ctor layout as =>
+    dsimp only [MVal.wp] at hTyped
+    cases has : ρ.evalArgs as with | none => rw [has] at hTyped; cases hTyped | some vs =>
+    rw [has] at hTyped; dsimp only at hTyped
+    cases hmk : mkMonoCtor ty layout vs with | none => rw [hmk] at hTyped; cases hTyped | some r =>
+    rw [hmk] at hTyped; dsimp only at hTyped ⊢; by_cases hsc : layout.ctor.isScalar = true
+    · rw [ite_eq_left hsc]; dsimp only [MWp, MVal.wp]
+      rw [boxEnvRel_evalArgs hrel hvB, has, Option.map_some]; dsimp only
+      rw [boxPVal_mkMonoCtor, hmk, Option.map_some, MFEnv.erase_empty]; exact hk0 r hTyped
+    · rw [ite_eq_right hsc]
+      have hlenEq : vs.length = layout.fields.length := if hle : vs.length = layout.fields.length
+        then hle else by
+          unfold mkMonoCtor at hmk; rw [ite_eq_left (bne_iff_ne.mpr hle)] at hmk; cases hmk
+      rw [ite_eq_left (beq_iff_eq.mpr ((evalArgs_length has).symm.trans hlenEq))]
+      refine castArgsTo_sim hbn hpos hrel hvB has
+        (argsBoxWf_sound hrel hvB has (hctor layout as rfl hsc)) fun as' nxt ρ₂ hle _ hag hev2 => ?_
+      dsimp only [MWp, MVal.wp]; rw [hev2]; dsimp only
+      rw [boxPVal_mkMonoCtor, hmk, Option.map_some, MFEnv.erase_empty]
+      exact (hK r hTyped).2 nxt _ hle (set_agree_lt fun u hu => hag u (Nat.lt_of_lt_of_le hu hbn))
+  | proj ci fi y =>
+    dsimp only [MVal.wp] at hTyped; obtain ⟨_, hyEq⟩ := hrel y hvB
+    cases hy : ρ y with | none => rw [hy] at hTyped; cases hTyped | some xv =>
+    rw [hy, Option.bind_some] at hTyped
+    cases hpr : evalMonoProj ci fi xv with | none => rw [hpr] at hTyped; cases hTyped | some r =>
+    rw [hpr] at hTyped; dsimp only at hTyped; refine castResult_sim hbn ?_; dsimp only [MVal.wp]
+    rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_evalMonoProj, hpr, Option.map_some]
+    exact ⟨fun hsc => boxTyped_boxPVal (evalMonoProj_boxTyped hpr hsc),
+      fun _ => boxTyped_boxPVal (hK r hTyped).1, (hK r hTyped).2⟩
+  | const f as =>
+    exact boxConstLet_sim ctx hbn hpos hvB (hconst f as rfl) (hpap f as rfl) hrel hTyped hK
+  | fvar f as =>
+    obtain ⟨hfB, hasB⟩ := Nat.max_lt.mp hvB; dsimp only [MVal.wp] at hTyped
+    cases has : ρ.evalArgs as with | none => rw [has] at hTyped; cases hTyped | some vs =>
+    rw [has] at hTyped; dsimp only [MFEnv.empty] at hTyped
+    cases hf : ρ f with | none => rw [hf] at hTyped; cases hTyped | some fn =>
+    rw [hf] at hTyped; dsimp only at hTyped; obtain ⟨hfTy, hfEq⟩ := hrel f hfB
+    have hρ'f : ρ' f = some (boxPVal w fn) := by rw [hfEq, hf]; rfl
+    dsimp only; by_cases hemp : as.isEmpty = true
+    · rw [ite_eq_left hemp]
+      have hvsNil : vs = [] := by cases as with | nil => cases has; rfl | cons _ _ => cases hemp
+      subst hvsNil; dsimp only [MWp]
+      refine boxCopyVal_sim hρ'f (hfTy fn hf) (hK fn hTyped).1 ?_
+        (by rw [MFEnv.erase_empty]; exact hk0 fn hTyped)
+      dsimp only [MVal.wp]; rw [show ρ'.evalArgs [] = some [] from rfl, hρ'f]
+      dsimp only [MFEnv.empty]; rw [MFEnv.erase_empty]; exact hk0 fn hTyped
+    · rw [ite_eq_right hemp]
+      have hvsNe : vs ≠ [] := by
+        cases as with | nil => exact absurd rfl hemp | cons _ _ =>
+          have hl := evalArgs_length has; cases vs with
+          | nil => cases hl | cons _ _ => exact List.cons_ne_nil _ _
+      have hvsNeB : vs.isEmpty ≠ true := by
+        cases vs with | nil => exact absurd rfl hvsNe | cons _ _ => exact Bool.false_ne_true
+      rw [ite_eq_right hvsNeB] at hTyped
+      refine castArgsBoxed_sim hbn hpos hrel hasB has fun as' nxt ρ₂ hle _ hag hev2 =>
+        castResult_sim (Nat.le_trans hbn hle) ?_
+      dsimp only [MVal.wp]; rw [hev2]; dsimp only
+      have hρ₂f : ρ₂ f = some (boxPVal w fn) := by rw [hag f (Nat.lt_of_lt_of_le hfB hbn), hρ'f]
+      have hne' : (boxPValList w vs).isEmpty = false := by
+        cases vs with | nil => exact absurd rfl hvsNe | cons _ _ => rfl
+      dsimp only [MFEnv.empty]; rw [hρ₂f]; dsimp only; rw [ite_eq_right (hne' ▸ Bool.false_ne_true)]
+      refine PApply_box_sim m ctx.freshEnv ctx.envLe (fun res hres => ?_) fn vs hTyped
+      obtain ⟨hbt, hk⟩ := hK res hres
+      exact ⟨(fun h0 => by cases h0), fun _ => boxTyped_boxPVal hbt,
+        fun nxt2 ρ₃ hle2 hag2 => hk nxt2 ρ₃ (Nat.le_trans hle hle2)
+          fun u hu => (hag2 u hu).trans
+            (set_agree_lt (fun v hv => hag v (Nat.lt_of_lt_of_le hv hbn)) u hu)⟩
+section BoxMutual
+variable (ctx : BoxSimCtx m Δ Δ') (bound : Nat) (retTy : LcTy)
+  (hQ : ∀ r, Q r → BoxTyped retTy r ∧ Q' (boxPVal (wrapOf m) r))
+include ctx hQ
+set_option linter.unusedSectionVars false in
 mutual
-private theorem boxCode_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSimCtx m Δ Δ') (bound : Nat)
-    : ∀ c vTys jpTys retTy nextId, c.maxId < bound → bound ≤ nextId → codeBoxTypedWf m vTys jpTys
-    retTy c = true → (∀ g ∈ codeConsts c, g ∈ boxModuleNames m) → (∀ g ∈ codePapTargets m.arityOf c,
-    g ∈ collectPapTargets m) → ∀ {J J' : PJEnv} {ρ ρ' : PValEnv} {Q Q' : PPost} {X : PXPost},
-    BoxEnvRel (wrapOf m) vTys bound ρ ρ' → BoxJpRel (wrapOf m) jpTys J J' → (∀ r, Q r → BoxTyped
-    retTy r ∧ Q' (boxPVal (wrapOf m) r)) → MWp m.arityOf Δ MFEnv.empty J ρ Q X c → MWp
-    (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxCode m vTys jpTys retTy nextId c)
-  | .let_ x ty v k, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    J, J', ρ, ρ', Q, Q', X, hrel, hjp, hQ, h => by
-    let w := wrapOf m
+private theorem boxCode_sim (c : LcMonoCode) (vTys : List (Nat × LcTy)) (jpTys : List (Nat × List
+    LcTy)) (nextId : Nat) (hmax : c.maxId < bound) (hbn : bound ≤ nextId) (hwf : codeBoxTypedWf m
+    vTys jpTys retTy c = true) (hconsts : ∀ g ∈ codeConsts c, g ∈ boxModuleNames m) (hpaps : ∀ g ∈
+    codePapTargets m.arityOf c, g ∈ collectPapTargets m) {J J' : PJEnv} {ρ ρ' : PValEnv} (hrel :
+    BoxEnvRel (wrapOf m) vTys bound ρ ρ') (hjp : BoxJpRel (wrapOf m) jpTys J J') (h : MWp m.arityOf
+    Δ MFEnv.empty J ρ Q X c) : MWp (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxCode m
+    vTys jpTys retTy nextId c) := by
+  let w := wrapOf m; cases c with
+  | let_ x ty v k =>
     dsimp only [LcMonoCode.maxId, codeBoxTypedWf, codeConsts, codePapTargets, MWp, boxCode]
       at hmax hwf hconsts hpaps h ⊢
-    have ⟨hxB, hvkB⟩ := Nat.max_lt.mp hmax; have ⟨hvB, hkB⟩ := Nat.max_lt.mp hvkB
+    obtain ⟨hxB, hvkB⟩ := Nat.max_lt.mp hmax; obtain ⟨hvB, hkB⟩ := Nat.max_lt.mp hvkB
     have hpos : 0 < nextId := Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_lt_of_le hxB hbn)
-    have ⟨hvOr, hkWf⟩ := Bool.and_eq_true .. |>.mp hwf
+    obtain ⟨hvOr, hkWf⟩ := Bool.and_eq_true .. |>.mp hwf
     have hTyped : MVal.wp m.arityOf Δ MFEnv.empty ρ ty v
         (fun r => BoxTyped ty r ∧ MWp m.arityOf Δ MFEnv.empty J (ρ.set x r) Q X k) X := by
       rcases Bool.or_eq_true .. |>.mp hvOr with hvWf | hdem
-      · exact mval_conseq (fun r ⟨hrt, hk⟩ => ⟨hrt, by rwa [MFEnv.erase_empty] at hk⟩)
+      · exact mval_conseq (fun r hr => ⟨hr.1, MFEnv.erase_empty x ▸ hr.2⟩)
           (valBoxWf_res_sound m ctx.primSig ctx.envTy hrel hvB hvWf h)
-      · have hdem' : varDemandedScalar m x ty retTy k = true := by
-          cases v <;> simp at hdem ⊢; all_goals exact hdem
+      · have hdem' := varDemandedScalar_of_or hdem
         refine mval_conseq (fun r hk => ?_) h; rw [MFEnv.erase_empty] at hk
-        exact ⟨varDemandedScalar_sound m ctx.primSig ctx.envTy
-          (fun v hqv => (hQ v hqv).1) hdem' hk, hk⟩
-    have hkLift : ∀ r nxt ρ₂, BoxTyped ty r → MWp m.arityOf Δ MFEnv.empty J (ρ.set x r) Q X k →
-      nextId ≤ nxt → (∀ u < bound, ρ₂ u = (ρ'.set x (boxPVal w r)) u) → MWp (explicitBoxing
-      m).arityOf Δ' MFEnv.empty J' ρ₂ Q' X (boxCode m ((x, ty) :: vTys) jpTys retTy nxt k) := fun r
-      nxt ρ₂ hrt hwk hle hag => boxCode_sim ctx bound k ((x, ty) :: vTys) jpTys retTy nxt hkB
-      (Nat.le_trans hbn hle) hkWf (fun g hg => hconsts g (List.mem_append_right _ hg)) (fun g hg =>
-      hpaps g (List.mem_append_right _ hg)) (boxEnvRel_agree (boxEnvRel_set_var hrel hrt) hag) hjp
-      hQ hwk
-    have hk0 := fun r hrt hwk => hkLift r nextId _ hrt hwk (Nat.le_refl _) (fun _ _ => rfl)
-    cases v with
-    | lit l =>
-        cases l <;> exact (by
-        rcases hTyped with ⟨hrt, hwk⟩; dsimp only [MWp, MVal.wp]
-        rw [MFEnv.erase_empty]; exact hk0 _ hrt hwk)
-    | erased =>
-      rcases hTyped with ⟨hrt, hwk⟩; dsimp only [MWp, MVal.wp]; rw [MFEnv.erase_empty]
-      exact hk0 .erased hrt hwk
-    | box t y =>
-      dsimp only [MVal.wp] at hTyped; have ⟨_, hyEq⟩ := hrel y hvB
-      cases hy : ρ y <;> simp [hy] at hTyped; rename_i yv
-      cases hb : PVal.box t yv <;> simp [hb] at hTyped; rcases hTyped with ⟨hrt, hwk⟩
-      dsimp only [MWp, MVal.wp]
-      rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_box, hb, Option.map_some,
-        MFEnv.erase_empty]; exact hk0 _ hrt hwk
-    | unbox y =>
-      dsimp only [MVal.wp] at hTyped; have ⟨_, hyEq⟩ := hrel y hvB
-      cases hy : ρ y <;> simp [hy] at hTyped; rename_i yv
-      cases hu : PVal.unbox ty yv <;> simp [hu] at hTyped; rcases hTyped with ⟨hrt, hwk⟩
-      dsimp only [MWp, MVal.wp]
-      rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_unbox, hu, Option.map_some,
-        MFEnv.erase_empty]; exact hk0 _ hrt hwk
-    | copy y =>
-      dsimp only [MVal.wp] at hTyped; have ⟨hyTy, hyEq⟩ := hrel y hvB
-      cases hy : ρ y <;> simp [hy] at hTyped; rename_i r; rcases hTyped with ⟨hrt, hwk⟩
-      have hρ'y : ρ' y = some (boxPVal w r) := by rw [hyEq, hy]; rfl
-      dsimp only [MWp]; exact boxCopyVal_sim hρ'y (hyTy r hy) hrt
-        (by dsimp only [MVal.wp]; rw [hρ'y, MFEnv.erase_empty]; exact hk0 r hrt hwk)
-        (by rw [MFEnv.erase_empty]; exact hk0 r hrt hwk)
-    | ctor layout as =>
-      dsimp only [MVal.wp] at hTyped; cases has : ρ.evalArgs as <;> simp [has] at hTyped
-      rename_i vs; cases hmk : mkMonoCtor ty layout vs <;> simp [hmk] at hTyped
-      rename_i r; rcases hTyped with ⟨hrt, hwk⟩; dsimp only
-      by_cases hsc : layout.ctor.isScalar = true
-      · rw [ite_eq_left hsc]; dsimp only [MWp, MVal.wp]
-        rw [boxEnvRel_evalArgs hrel hvB, has, Option.map_some]; dsimp only
-        rw [boxPVal_mkMonoCtor, hmk, Option.map_some, MFEnv.erase_empty]; exact hk0 r hrt hwk
-      · rw [ite_eq_right hsc]
-        have hlenEq : vs.length = layout.fields.length :=
-          if hle : vs.length = layout.fields.length then hle
-          else by unfold mkMonoCtor at hmk; simp [bne_iff_ne.mpr hle] at hmk
-        have hvsLen := evalArgs_length has; rw [ite_eq_left (beq_iff_eq.mpr (by omega))]
-        have hvWf : valBoxWf m vTys ty (.ctor layout as) = true := by
-          rcases Bool.or_eq_true .. |>.mp hvOr with h1 | h2; exact h1; cases h2
-        have hctorOk : argsBoxWf vTys as (ctorFieldExpTys layout.fields) = true := by
-          have hc := (Bool.and_eq_true .. |>.mp hvWf).1; dsimp only at hc
-          rw [ite_eq_right hsc] at hc; exact hc
-        refine castArgsTo_sim hbn hpos hrel hvB has (argsBoxWf_sound hrel hvB has hctorOk)
-          fun as' nxt ρ₂ hle _ hag hev2 => ?_
-        dsimp only [MWp, MVal.wp]; rw [hev2]; dsimp only
-        rw [boxPVal_mkMonoCtor, hmk, Option.map_some, MFEnv.erase_empty]
-        exact hkLift r nxt _ hrt hwk hle
-          (set_agree_lt fun u hu => hag u (Nat.lt_of_lt_of_le hu hbn))
-    | proj ci fi y =>
-      dsimp only [MVal.wp] at hTyped; have ⟨_, hyEq⟩ := hrel y hvB
-      cases hy : ρ y <;> simp [hy] at hTyped; rename_i xv
-      cases hpr : evalMonoProj ci fi xv <;> simp [hpr] at hTyped
-      rename_i r; rcases hTyped with ⟨hrt, hwk⟩; refine castResult_sim hbn ?_; dsimp only [MVal.wp]
-      rw [hyEq, hy, Option.map_some, Option.bind_some, boxPVal_evalMonoProj, hpr, Option.map_some]
-      exact ⟨fun hsc => boxTyped_boxPVal (evalMonoProj_boxTyped hpr hsc),
-        fun _ => boxTyped_boxPVal hrt, fun nxt ρ₂ hle hag => hkLift r nxt ρ₂ hrt hwk hle hag⟩
-    | const f as =>
-      refine boxConstLet_sim ctx hbn hpos hvB
-        (hconsts f (List.mem_append_left _ (List.mem_singleton.mpr rfl)))
-        (fun hcc => hpaps f (List.mem_append_left _ (by
-          dsimp only [valPapTargets]; rw [ite_eq_left hcc]; exact List.mem_singleton.mpr rfl)))
-        hrel (mval_conseq (fun r ⟨hrt, hwk⟩ =>
-          ⟨hrt, fun nxt ρ₂ hle hag => hkLift r nxt ρ₂ hrt hwk hle hag⟩) hTyped)
-    | fvar f as =>
-      have ⟨hfB, hasB⟩ := Nat.max_lt.mp hvB; dsimp only [MVal.wp] at hTyped
-      cases has : ρ.evalArgs as <;> simp [has, MFEnv.empty] at hTyped; rename_i vs
-      cases hf : ρ f <;> simp [hf] at hTyped; rename_i fn; have ⟨hfTy, hfEq⟩ := hrel f hfB
-      have hρ'f : ρ' f = some (boxPVal w fn) := by rw [hfEq, hf]; rfl
-      dsimp only; by_cases hemp : as.isEmpty = true
-      · rw [ite_eq_left hemp]
-        have hvsNil : vs = [] := by cases as with | nil => cases has; rfl | cons _ _ => cases hemp
-        rw [ite_eq_left hvsNil] at hTyped; rcases hTyped with ⟨hrt, hwk⟩; dsimp only [MWp]
-        refine boxCopyVal_sim hρ'f (hfTy fn hf) hrt ?_
-          (by rw [MFEnv.erase_empty]; exact hk0 fn hrt hwk)
-        dsimp only [MVal.wp]; rw [show ρ'.evalArgs [] = some [] from rfl, hρ'f]
-        simp only [MFEnv.empty]; rw [MFEnv.erase_empty]; exact hk0 fn hrt hwk
-      · rw [ite_eq_right hemp]
-        have hvsNe : vs ≠ [] := by cases as with
-          | nil => exact absurd rfl hemp
-          | cons _ _ =>
-            have := evalArgs_length has
-            cases vs with | nil => simp at this | cons _ _ => exact List.cons_ne_nil _ _
-        rw [ite_eq_right hvsNe] at hTyped
-        refine castArgsBoxed_sim hbn hpos hrel hasB has fun as' nxt ρ₂ hle _ hag hev2 =>
-          castResult_sim (Nat.le_trans hbn hle) ?_
-        dsimp only [MVal.wp]; rw [hev2]
-        have hρ₂f : ρ₂ f = some (boxPVal w fn) := by rw [hag f (Nat.lt_of_lt_of_le hfB hbn), hρ'f]
-        have hne' : (boxPValList (wrapOf m) vs).isEmpty = false := by
-          cases vs with | nil => exact absurd rfl hvsNe | cons _ _ => rfl
-        simp only [MFEnv.empty, hρ₂f, hne', Bool.false_eq_true, ↓reduceIte]
-        refine PApply_box_sim m ctx.freshEnv ctx.envLe (fun res ⟨hrt, hwk⟩ => ?_) fn vs hTyped
-        exact ⟨(fun h0 => by cases h0), fun _ => boxTyped_boxPVal hrt,
-          fun nxt2 ρ₃ hle2 hag2 => hkLift res nxt2 ρ₃ hrt hwk (Nat.le_trans hle hle2) fun u hu => by
-            rw [hag2 u hu]; exact set_agree_lt (fun v hv => hag v (Nat.lt_of_lt_of_le hv hbn)) u hu⟩
-  | .fun_ _ _ _ _ _, _, _, _, _, _, _, hwf, _, _, _, _, _, _, _, _, _, _, _, _, _ => by cases hwf
-  | .jp j ps _ body k, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    J, J', ρ, ρ', Q, Q', X, hrel, hjp, hQ, h => by
-    let w := wrapOf m
+        exact ⟨varDemandedScalar_sound m ctx.primSig ctx.envTy (fun v hqv => (hQ v hqv).1) hdem' hk,
+          hk⟩
+    refine boxLet_sim ctx hvB hbn hpos ?_ ?_ ?_ hrel hTyped fun r hr => ⟨hr.1, fun nxt ρ₂ hle hag =>
+      boxCode_sim k ((x, ty) :: vTys) jpTys nxt hkB (Nat.le_trans hbn hle) hkWf
+        (fun g hg => hconsts g (List.mem_append_right _ hg))
+        (fun g hg => hpaps g (List.mem_append_right _ hg))
+        (boxEnvRel_agree (boxEnvRel_set_var hrel hr.1) hag) hjp hr.2⟩
+    · intro layout as heq hsc; subst heq
+      have hvWf : valBoxWf m vTys ty (.ctor layout as) = true := by
+        rcases Bool.or_eq_true .. |>.mp hvOr with h1 | h2; exact h1; cases h2
+      have hc := (Bool.and_eq_true .. |>.mp hvWf).1; dsimp only at hc
+      rw [ite_eq_right hsc] at hc; exact hc
+    · intro f as heq; subst heq
+      exact hconsts f (List.mem_append_left _ (List.mem_singleton.mpr rfl))
+    · intro f as heq hcc; subst heq; exact hpaps f (List.mem_append_left _ (by
+        dsimp only [valPapTargets]; rw [ite_eq_left hcc]; exact List.mem_singleton.mpr rfl))
+  | fun_ _ _ _ _ _ => cases hwf
+  | jp j ps _ body k =>
     dsimp only [LcMonoCode.maxId, codeBoxTypedWf, codeConsts, codePapTargets, MWp, boxCode]
       at hmax hwf hconsts hpaps h ⊢
-    have ⟨_, hbkB⟩ := Nat.max_lt.mp (Nat.max_lt.mp hmax).2
-    have ⟨hbodyB, hkB⟩ := Nat.max_lt.mp hbkB; have ⟨hbWf, hkWf⟩ := Bool.and_eq_true .. |>.mp hwf
+    obtain ⟨_, hbkB⟩ := Nat.max_lt.mp (Nat.max_lt.mp hmax).2
+    obtain ⟨hbodyB, hkB⟩ := Nat.max_lt.mp hbkB; obtain ⟨hbWf, hkWf⟩ := Bool.and_eq_true .. |>.mp hwf
     intro Jj' hcl'
     let Jj : List PVal → Prop :=
       fun as => as.length = ps.length ∧ (ParamsBoxTyped (ps.map (·.ty)) as → Jj' (boxPValList w as))
     have hjpExt : BoxJpRel w ((j, ps.map (·.ty)) :: jpTys) (J.set j Jj) (J'.set j Jj') := by
       intro i vs hi hpt; dsimp only [PJEnv.set] at hi ⊢; by_cases hij : i = j
-      · subst hij; simp only [↓reduceIte] at hi ⊢; rcases hi with ⟨hlen, hjFn⟩
-        have hpt0 := hpt (ps.map (·.ty)) (by simp)
-        rw [List.take_of_length_le (by simp [hlen]),
-            List.take_of_length_le (by simp [hlen])] at hpt0; exact hjFn hpt0
-      · simp only [hij, ↓reduceIte] at hi ⊢
+      · subst hij; rw [ite_eq_left rfl] at hi ⊢; obtain ⟨hlen, hjFn⟩ := hi
+        have hpt0 := hpt (ps.map (·.ty)) (by dsimp only [List.lookup]; rw [beq_self_eq_true])
+        rw [List.take_of_length_le (by rw [List.length_map, hlen]; exact Nat.le_refl _),
+            List.take_of_length_le (by rw [List.length_map, hlen]; exact Nat.le_refl _)] at hpt0
+        exact hjFn hpt0
+      · rw [ite_eq_right hij] at hi ⊢
         exact hjp i vs hi fun pts hlu => hpt pts (by rwa [lookup_cons_ne hij])
     have hcl : ∀ as, as.length = ps.length →
         MWp m.arityOf Δ (MFEnv.empty.eraseList (paramIds ps)) (J.set j Jj) (ρ.bindAll ps as)
           Q X body → Jj as := fun as hlen hbody => ⟨hlen, fun hpt =>
       hcl' (boxPValList w as) (by rw [boxPValList_length]; exact hlen) (by
         rw [MFEnv.eraseList_empty] at hbody ⊢
-        exact boxCode_sim ctx bound body (bindTys vTys ps) ((j, ps.map (·.ty)) :: jpTys) retTy
-          nextId hbodyB hbn hbWf (fun g hg => hconsts g (List.mem_append_left _ hg)) (fun g hg =>
-          hpaps g (List.mem_append_left _ hg)) (boxEnvRel_bindAll hpt hrel) hjpExt hQ hbody)⟩
-    exact boxCode_sim ctx bound k vTys ((j, ps.map (·.ty)) :: jpTys) retTy nextId hkB hbn hkWf
+        exact boxCode_sim body (bindTys vTys ps) ((j, ps.map (·.ty)) :: jpTys) nextId hbodyB hbn
+          hbWf (fun g hg => hconsts g (List.mem_append_left _ hg))
+          (fun g hg => hpaps g (List.mem_append_left _ hg)) (boxEnvRel_bindAll hpt hrel) hjpExt
+          hbody)⟩
+    exact boxCode_sim k vTys ((j, ps.map (·.ty)) :: jpTys) nextId hkB hbn hkWf
       (fun g hg => hconsts g (List.mem_append_right _ hg))
-      (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjpExt hQ (h Jj hcl)
-  | .jmp j as, vTys, jpTys, _, nextId, hmax, hbn, hwf, _, _,
-    _, _, ρ, ρ', _, _, _, hrel, hjp, _, h => by
+      (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjpExt (h Jj hcl)
+  | jmp j as =>
     dsimp only [LcMonoCode.maxId, codeBoxTypedWf, MWp, boxCode] at hmax hwf h ⊢
     have hasB := (Nat.max_lt.mp hmax).2
     have hpos : 0 < nextId := Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_lt_of_le hasB hbn)
-    cases has : ρ.evalArgs as <;> simp [has] at h; rename_i vs; cases hlu : jpTys.lookup j with
-    | none =>
-      dsimp only [MWp]; rw [boxEnvRel_evalArgs hrel hasB, has, Option.map_some]
-      exact hjp j vs h fun _ h' => by rw [hlu] at h'; cases h'
-    | some pts =>
-      rw [hlu] at hwf; have hpt := argsBoxWf_sound hrel hasB has hwf
-      refine castArgsTo_sim hbn hpos hrel hasB has hpt fun _ _ _ _ _ _ hev2 => ?_
-      dsimp only [MWp]; rw [hev2]
-      exact hjp j vs h fun pts' hlu' => by
-        rw [hlu] at hlu'; injection hlu' with hp; subst hp; exact hpt
-  | .cases x _ alts, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    _, _, ρ, ρ', _, _, _, hrel, hjp, hQ, h => by
+    cases has : ρ.evalArgs as with | none => rw [has] at h; cases h | some vs =>
+    rw [has] at h; cases hlu : jpTys.lookup j with
+    | none => dsimp only [MWp]; rw [boxEnvRel_evalArgs hrel hasB, has, Option.map_some]
+              exact hjp j vs h fun _ h' => by rw [hlu] at h'; cases h'
+    | some pts => rw [hlu] at hwf; have hpt := argsBoxWf_sound hrel hasB has hwf
+                  refine castArgsTo_sim hbn hpos hrel hasB has hpt fun _ _ _ _ _ _ hev2 => ?_
+                  dsimp only [MWp]; rw [hev2]; exact hjp j vs h fun pts' hlu' => by
+                    rw [hlu] at hlu'; injection hlu' with hp; subst hp; exact hpt
+  | cases x _ alts =>
     dsimp only [LcMonoCode.maxId, codeBoxTypedWf, codeConsts, codePapTargets, MWp, boxCode]
       at hmax hwf hconsts hpaps h ⊢
-    have ⟨hxB, haltsB⟩ := Nat.max_lt.mp hmax; have ⟨_, hxEq⟩ := hrel x hxB
-    cases hx : ρ x <;> simp [hx] at h; rename_i xv
-    rw [hxEq, hx, Option.map_some]; dsimp only; rw [boxPVal_tag?]
-    cases htag : xv.tag? <;> simp [htag] at h ⊢
-    exact boxCtorAlts_sim ctx bound alts vTys jpTys retTy nextId haltsB hbn hwf hconsts hpaps
-      hrel hjp hQ (boxDfltAlts_sim ctx bound alts vTys jpTys retTy nextId haltsB hbn hwf
-        hconsts hpaps hrel hjp hQ) h
-  | .ret a, vTys, _, retTy, nextId, hmax, hbn, _, _, _, _, _, ρ, _, _, _, _, hrel, _, hQ, h => by
+    obtain ⟨hxB, haltsB⟩ := Nat.max_lt.mp hmax; obtain ⟨_, hxEq⟩ := hrel x hxB
+    cases hx : ρ x with | none => rw [hx] at h; cases h | some xv =>
+    rw [hx] at h; dsimp only at h; rw [hxEq, hx, Option.map_some]; dsimp only; rw [boxPVal_tag?]
+    cases htag : xv.tag? with | none => rw [htag] at h; cases h | some tag =>
+    rw [htag] at h; dsimp only at h ⊢
+    exact boxCtorAlts_sim alts vTys jpTys nextId haltsB hbn hwf hconsts hpaps hrel hjp
+      (boxDfltAlts_sim alts vTys jpTys nextId haltsB hbn hwf hconsts hpaps hrel hjp) h
+  | ret a =>
     dsimp only [LcMonoCode.maxId, MWp, boxCode] at hmax h ⊢
-    cases ha : ρ.evalArg a <;> simp [ha] at h; rename_i v; have ⟨hbt, hqv⟩ := hQ v h
+    cases ha : ρ.evalArg a with | none => rw [ha] at h; cases h | some v =>
+    rw [ha] at h; obtain ⟨hbt, hqv⟩ := hQ v h
     exact castArgTo_sim hbn hrel hmax ha (fun _ => hbt) fun _ _ _ _ _ _ hev2 => by
       dsimp only [MWp]; rw [hev2]; exact hqv
-  | .unreach _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => h
-private theorem boxCtorAlts_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSimCtx m Δ Δ') (bound :
-    Nat) : ∀ alts vTys jpTys retTy nextId, LcMonoAlt.maxIdList alts < bound → bound ≤ nextId →
-    altsBoxTypedWf m vTys jpTys retTy alts = true → (∀ g ∈ altsConsts alts, g ∈ boxModuleNames m) →
-    (∀ g ∈ altsPapTargets m.arityOf alts, g ∈ collectPapTargets m) → ∀ {J J' : PJEnv} {ρ ρ' :
-    PValEnv} {Q Q' : PPost} {X : PXPost} {xv : PVal} {tag : Nat} {kD kD' : Prop}, BoxEnvRel (wrapOf
-    m) vTys bound ρ ρ' → BoxJpRel (wrapOf m) jpTys J J' → (∀ r, Q r → BoxTyped retTy r ∧ Q' (boxPVal
-    (wrapOf m) r)) → (kD → kD') → MWpCtorAlts m.arityOf Δ MFEnv.empty J ρ Q X xv tag alts kD →
-    MWpCtorAlts (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxPVal (wrapOf m) xv) tag
-    (boxAlts m vTys jpTys retTy nextId alts) kD'
-  | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hkD, h => hkD h
-  | .alt layout ps b :: rest, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    _, _, _, ρ', _, _, _, xv, tag, _, _, hrel, hjp, hQ, hkD, h => by
-    let w := wrapOf m
-    dsimp only [LcMonoAlt.maxIdList, LcMonoAlt.maxId, altsBoxTypedWf, altsConsts, altConsts,
-      altsPapTargets, altPapTargets, boxAlts, MWpCtorAlts] at hmax hwf hconsts hpaps h ⊢
-    have ⟨hpbB, hrB⟩ := Nat.max_lt.mp hmax; have ⟨hpsB, hbB⟩ := Nat.max_lt.mp hpbB
-    have ⟨h12, hrWf⟩ := Bool.and_eq_true .. |>.mp hwf
-    have ⟨hpWf, hbWf⟩ := Bool.and_eq_true .. |>.mp h12
-    have hcl := fun g hg => hconsts g (List.mem_append_left _ hg)
-    have hpl := fun g hg => hpaps g (List.mem_append_left _ hg)
-    by_cases hci : layout.ctor.cidx = tag
-    · rw [ite_eq_left hci] at h ⊢; dsimp only [bindAltParams] at h ⊢
-      cases hev : evalAltFields layout.ctor xv layout.fields <;> simp [hev] at h; rename_i fvs
-      by_cases hlen : fvs.length = ps.length
-      · simp only [hlen, ↓reduceIte, MFEnv.eraseList_empty] at h
-        have hpt := altParamsBoxWf_sound hev hlen hpWf
-        have hfl : layout.fields.length = ps.length := by
-          have := evalAltFields_length layout.ctor xv layout.fields fvs hev; omega
-        rw [boxPVal_evalAltFields, hev, Option.map_some, MFEnv.eraseList_empty]
-        by_cases hnb : (layout.fields.length == ps.length && altNeedsBox layout.fields ps) = true
-        · rw [ite_eq_left hnb]; dsimp only
-          have ⟨hpl', hnxtLe⟩ := boxAltBindersAll_props layout.fields ps nextId
-          rw [ite_eq_left (beq_iff_eq.mpr (by rw [boxPValList_length, hpl', hlen]))]; dsimp only
-          have ⟨hagRaw, hgetRaw⟩ := boxAltBindersAll_bindAll_raw (bound := bound)
-            layout.fields ps (boxPValList w fvs) nextId ρ'
-            (by rw [boxPValList_length]; exact hlen) hfl hbn
-          refine boxAltBindersAll_sim layout.fields ps fvs nextId _ ρ' hev hlen hpt hpsB hbn hagRaw
-            (fun k hk => by
-              simpa [boxPValList_eq_map] using hgetRaw k (by rw [boxPValList_length]; exact hk))
-            fun _ hagEnd => boxCode_sim ctx bound b (bindTys vTys ps) jpTys retTy
-              (boxAltBindersAll layout.fields ps nextId).2.2 hbB (Nat.le_trans hbn hnxtLe) hbWf
-              hcl hpl (boxEnvRel_agree (boxEnvRel_bindAll hpt hrel) hagEnd) hjp hQ h
-        · rw [ite_eq_right hnb]; dsimp only
-          rw [ite_eq_left (beq_iff_eq.mpr (by rw [boxPValList_length]; exact hlen))]; dsimp only
-          exact boxCode_sim ctx bound b (bindTys vTys ps) jpTys retTy nextId hbB hbn hbWf
-            hcl hpl (boxEnvRel_bindAll hpt hrel) hjp hQ h
-      · rw [ite_eq_right (by simp [hlen])] at h; exact False.elim h
-    · rw [ite_eq_right hci] at h ⊢
-      exact boxCtorAlts_sim ctx bound rest vTys jpTys retTy nextId hrB hbn hrWf
-        (fun g hg => hconsts g (List.mem_append_right _ hg))
-        (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp hQ hkD h
-  | .dflt _ :: rest, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    _, _, _, _, _, _, _, _, _, _, _, hrel, hjp, hQ, hkD, h => by
-    dsimp only [LcMonoAlt.maxIdList, altsBoxTypedWf, altsConsts, altsPapTargets, boxAlts,
-      MWpCtorAlts] at hmax hwf hconsts hpaps h ⊢
-    exact boxCtorAlts_sim ctx bound rest vTys jpTys retTy nextId (Nat.max_lt.mp hmax).2 hbn
-      (Bool.and_eq_true .. |>.mp hwf).2 (fun g hg => hconsts g (List.mem_append_right _ hg))
-      (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp hQ hkD h
-private theorem boxDfltAlts_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSimCtx m Δ Δ') (bound :
-    Nat) : ∀ alts vTys jpTys retTy nextId, LcMonoAlt.maxIdList alts < bound → bound ≤ nextId →
-    altsBoxTypedWf m vTys jpTys retTy alts = true → (∀ g ∈ altsConsts alts, g ∈ boxModuleNames m) →
-    (∀ g ∈ altsPapTargets m.arityOf alts, g ∈ collectPapTargets m) → ∀ {J J' : PJEnv} {ρ ρ' :
-    PValEnv} {Q Q' : PPost} {X : PXPost}, BoxEnvRel (wrapOf m) vTys bound ρ ρ' → BoxJpRel (wrapOf m)
-    jpTys J J' → (∀ r, Q r → BoxTyped retTy r ∧ Q' (boxPVal (wrapOf m) r)) → MWpDfltAlts m.arityOf Δ
-    MFEnv.empty J ρ Q X alts → MWpDfltAlts (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X
-    (boxAlts m vTys jpTys retTy nextId alts)
-  | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => False.elim h
-  | .dflt b :: _, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    _, _, _, _, _, _, _, hrel, hjp, hQ, h => by
-    dsimp only [LcMonoAlt.maxIdList, LcMonoAlt.maxId, altsBoxTypedWf, altsConsts, altConsts,
-      altsPapTargets, altPapTargets, boxAlts, MWpDfltAlts] at hmax hwf hconsts hpaps h ⊢
-    exact boxCode_sim ctx bound b vTys jpTys retTy nextId (Nat.max_lt.mp hmax).1 hbn
-      (Bool.and_eq_true .. |>.mp hwf).1 (fun g hg => hconsts g (List.mem_append_left _ hg))
-      (fun g hg => hpaps g (List.mem_append_left _ hg)) hrel hjp hQ h
-  | .alt _ _ _ :: rest, vTys, jpTys, retTy, nextId, hmax, hbn, hwf, hconsts, hpaps,
-    _, _, _, _, _, _, _, hrel, hjp, hQ, h => by
-    dsimp only [LcMonoAlt.maxIdList, altsBoxTypedWf, altsConsts, altsPapTargets, boxAlts,
-      MWpDfltAlts] at hmax hwf hconsts hpaps h ⊢
-    exact boxDfltAlts_sim ctx bound rest vTys jpTys retTy nextId (Nat.max_lt.mp hmax).2 hbn
-      (Bool.and_eq_true .. |>.mp hwf).2 (fun g hg => hconsts g (List.mem_append_right _ hg))
-      (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp hQ h
+  | unreach _ => exact h
+private theorem boxCtorAlts_sim (alts : List LcMonoAlt) (vTys : List (Nat × LcTy)) (jpTys : List
+    (Nat × List LcTy)) (nextId : Nat) (hmax : LcMonoAlt.maxIdList alts < bound) (hbn : bound ≤
+    nextId) (hwf : altsBoxTypedWf m vTys jpTys retTy alts = true) (hconsts : ∀ g ∈ altsConsts alts,
+    g ∈ boxModuleNames m) (hpaps : ∀ g ∈ altsPapTargets m.arityOf alts, g ∈ collectPapTargets m) {J
+    J' : PJEnv} {ρ ρ' : PValEnv} {xv : PVal} {tag : Nat} {kD kD' : Prop} (hrel : BoxEnvRel (wrapOf
+    m) vTys bound ρ ρ') (hjp : BoxJpRel (wrapOf m) jpTys J J') (hkD : kD → kD') (h : MWpCtorAlts
+    m.arityOf Δ MFEnv.empty J ρ Q X xv tag alts kD) : MWpCtorAlts (explicitBoxing m).arityOf Δ'
+    MFEnv.empty J' ρ' Q' X (boxPVal (wrapOf m) xv) tag (boxAlts m vTys jpTys retTy nextId alts) kD'
+    := by
+  let w := wrapOf m; cases alts with | nil => exact hkD h | cons alt rest => cases alt with
+    | alt layout ps b =>
+      dsimp only [LcMonoAlt.maxIdList, LcMonoAlt.maxId, altsBoxTypedWf, altsConsts, altConsts,
+        altsPapTargets, altPapTargets, boxAlts, MWpCtorAlts] at hmax hwf hconsts hpaps h ⊢
+      obtain ⟨hpbB, hrB⟩ := Nat.max_lt.mp hmax; obtain ⟨hpsB, hbB⟩ := Nat.max_lt.mp hpbB
+      obtain ⟨h12, hrWf⟩ := Bool.and_eq_true .. |>.mp hwf
+      obtain ⟨hpWf, hbWf⟩ := Bool.and_eq_true .. |>.mp h12
+      have hcl := fun g hg => hconsts g (List.mem_append_left _ hg)
+      have hpl := fun g hg => hpaps g (List.mem_append_left _ hg)
+      by_cases hci : layout.ctor.cidx = tag
+      · rw [ite_eq_left hci] at h ⊢; dsimp only [bindAltParams] at h ⊢
+        cases hev : evalAltFields layout.ctor xv layout.fields with
+        | none => rw [hev] at h; cases h | some fvs =>
+        rw [hev] at h; dsimp only at h; by_cases hlen : fvs.length = ps.length
+        · rw [ite_eq_left (beq_iff_eq.mpr hlen), MFEnv.eraseList_empty] at h
+          have hpt := altParamsBoxWf_sound hev hlen hpWf
+          have hfl : layout.fields.length = ps.length :=
+            (evalAltFields_length layout.ctor xv layout.fields fvs hev).symm.trans hlen
+          rw [boxPVal_evalAltFields, hev, Option.map_some, MFEnv.eraseList_empty]
+          by_cases hnb : (layout.fields.length == ps.length && altNeedsBox layout.fields ps) = true
+          · rw [ite_eq_left hnb]; dsimp only
+            obtain ⟨hpl', hnxtLe⟩ := boxAltBindersAll_props layout.fields ps nextId
+            rw [ite_eq_left (beq_iff_eq.mpr (by rw [boxPValList_length, hpl', hlen]))]; dsimp only
+            obtain ⟨hagRaw, hgetRaw⟩ := boxAltBindersAll_bindAll_raw (bound := bound)
+              layout.fields ps (boxPValList w fvs) nextId ρ'
+              (by rw [boxPValList_length]; exact hlen) hfl hbn
+            refine boxAltBindersAll_sim layout.fields ps fvs nextId _ ρ' hev hlen hpt hpsB hbn
+              hagRaw (fun k hk => (hgetRaw k (by rw [boxPValList_length]; exact hk)).trans
+                (congrArg some (getElem_boxPValList w fvs k hk)))
+              fun _ hagEnd => boxCode_sim b (bindTys vTys ps) jpTys
+                (boxAltBindersAll layout.fields ps nextId).2.2 hbB (Nat.le_trans hbn hnxtLe) hbWf
+                hcl hpl (boxEnvRel_agree (boxEnvRel_bindAll hpt hrel) hagEnd) hjp h
+          · rw [ite_eq_right hnb]; dsimp only
+            rw [ite_eq_left (beq_iff_eq.mpr (by rw [boxPValList_length]; exact hlen))]; dsimp only
+            exact boxCode_sim b (bindTys vTys ps) jpTys nextId hbB hbn hbWf hcl hpl
+              (boxEnvRel_bindAll hpt hrel) hjp h
+        · rw [ite_eq_right (beq_false_ne_true hlen)] at h; exact False.elim h
+      · rw [ite_eq_right hci] at h ⊢
+        exact boxCtorAlts_sim rest vTys jpTys nextId hrB hbn hrWf
+          (fun g hg => hconsts g (List.mem_append_right _ hg))
+          (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp hkD h
+    | dflt _ =>
+      dsimp only [LcMonoAlt.maxIdList, altsBoxTypedWf, altsConsts, altsPapTargets, boxAlts,
+        MWpCtorAlts] at hmax hwf hconsts hpaps h ⊢
+      exact boxCtorAlts_sim rest vTys jpTys nextId (Nat.max_lt.mp hmax).2 hbn
+        (Bool.and_eq_true .. |>.mp hwf).2 (fun g hg => hconsts g (List.mem_append_right _ hg))
+        (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp hkD h
+private theorem boxDfltAlts_sim (alts : List LcMonoAlt) (vTys : List (Nat × LcTy)) (jpTys : List
+    (Nat × List LcTy)) (nextId : Nat) (hmax : LcMonoAlt.maxIdList alts < bound) (hbn : bound ≤
+    nextId) (hwf : altsBoxTypedWf m vTys jpTys retTy alts = true) (hconsts : ∀ g ∈ altsConsts alts,
+    g ∈ boxModuleNames m) (hpaps : ∀ g ∈ altsPapTargets m.arityOf alts, g ∈ collectPapTargets m) {J
+    J' : PJEnv} {ρ ρ' : PValEnv} (hrel : BoxEnvRel (wrapOf m) vTys bound ρ ρ') (hjp : BoxJpRel
+    (wrapOf m) jpTys J J') (h : MWpDfltAlts m.arityOf Δ MFEnv.empty J ρ Q X alts) : MWpDfltAlts
+    (explicitBoxing m).arityOf Δ' MFEnv.empty J' ρ' Q' X (boxAlts m vTys jpTys retTy nextId alts) :=
+    by
+  cases alts with | nil => exact False.elim h | cons alt rest => cases alt with
+    | dflt b =>
+      dsimp only [LcMonoAlt.maxIdList, LcMonoAlt.maxId, altsBoxTypedWf, altsConsts, altConsts,
+        altsPapTargets, altPapTargets, boxAlts, MWpDfltAlts] at hmax hwf hconsts hpaps h ⊢
+      exact boxCode_sim b vTys jpTys nextId (Nat.max_lt.mp hmax).1 hbn
+        (Bool.and_eq_true .. |>.mp hwf).1 (fun g hg => hconsts g (List.mem_append_left _ hg))
+        (fun g hg => hpaps g (List.mem_append_left _ hg)) hrel hjp h
+    | alt _ _ _ =>
+      dsimp only [LcMonoAlt.maxIdList, altsBoxTypedWf, altsConsts, altsPapTargets, boxAlts,
+        MWpDfltAlts] at hmax hwf hconsts hpaps h ⊢
+      exact boxDfltAlts_sim rest vTys jpTys nextId (Nat.max_lt.mp hmax).2 hbn
+        (Bool.and_eq_true .. |>.mp hwf).2 (fun g hg => hconsts g (List.mem_append_right _ hg))
+        (fun g hg => hpaps g (List.mem_append_right _ hg)) hrel hjp h
 end
+end BoxMutual
 /-! ### Synthesized `_boxed` Wrapper Correctness (`mkBoxedWrapper_ok`) -/
 mutual
-private theorem mem_codePapTargets_ne_oob {ar : PArity} {f : String} : ∀ c, f ∈ codePapTargets ar c
-    → (f == "outOfBounds._redArg") = false
-  | .let_ _ _ v k, hm => (List.mem_append.mp hm).elim (fun hv => by
-      cases v with
-      | const g _ =>
-        dsimp only [valPapTargets, isConstPap] at hv; cases ho : (g == "outOfBounds._redArg") with
-        | true => simp [ho] at hv
-        | false =>
-          simp only [ho, Bool.false_eq_true, ↓reduceIte] at hv
-          cases har : ar g <;> simp [har] at hv; rcases hv with ⟨_, rfl⟩; exact ho
-      | _ => nomatch hv) (mem_codePapTargets_ne_oob k)
-  | .fun_ _ _ _ b k, hm | .jp _ _ _ b k, hm =>
-    (List.mem_append.mp hm).elim (mem_codePapTargets_ne_oob b) (mem_codePapTargets_ne_oob k)
-  | .cases _ _ alts, hm => mem_altsPapTargets_ne_oob alts hm
-  | .jmp _ _, hm | .ret _, hm | .unreach _, hm => nomatch hm
-private theorem mem_altsPapTargets_ne_oob {ar : PArity} {f : String} : ∀ alts, f ∈ altsPapTargets ar
-    alts → (f == "outOfBounds._redArg") = false
-  | [], hm => nomatch hm
-  | .alt _ _ b :: rest, hm | .dflt b :: rest, hm =>
-    (List.mem_append.mp hm).elim (mem_codePapTargets_ne_oob b) (mem_altsPapTargets_ne_oob rest)
+private theorem mem_codePapTargets_ne_oob {ar : PArity} {f : String} (c : LcMonoCode)
+    (hm : f ∈ codePapTargets ar c) : (f == "outOfBounds._redArg") = false := by
+  cases c with
+  | let_ _ _ v k =>
+    rcases List.mem_append.mp hm with hv | hk
+    · cases v with
+      | const g as =>
+        dsimp only [valPapTargets] at hv; cases h : isConstPap ar g as.length with
+        | false => rw [ite_eq_right (h ▸ Bool.false_ne_true)] at hv; cases hv
+        | true =>
+          rw [ite_eq_left h] at hv; rw [List.mem_singleton.mp hv]; unfold isConstPap at h
+          cases ho : (g == "outOfBounds._redArg") with
+          | true => rw [ho] at h; cases h | false => rfl
+      | lit _ | erased | copy _ | ctor _ _ | proj _ _ _ | box _ _ | unbox _ | fvar _ _ => cases hv
+    · exact mem_codePapTargets_ne_oob k hk
+  | fun_ _ _ _ b k | jp _ _ _ b k =>
+    exact (List.mem_append.mp hm).elim (mem_codePapTargets_ne_oob b) (mem_codePapTargets_ne_oob k)
+  | cases _ _ alts => exact mem_altsPapTargets_ne_oob alts hm
+  | jmp _ _ | ret _ | unreach _ => cases hm
+private theorem mem_altsPapTargets_ne_oob {ar : PArity} {f : String} (alts : List LcMonoAlt)
+    (hm : f ∈ altsPapTargets ar alts) : (f == "outOfBounds._redArg") = false := by
+  cases alts with | nil => cases hm | cons alt rest => cases alt with
+    | alt _ _ b | dflt b =>
+      exact (List.mem_append.mp hm).elim (mem_codePapTargets_ne_oob b)
+        (mem_altsPapTargets_ne_oob rest)
 end
-private theorem bindAll_mkBoxedParams : ∀ (pts : List LcTy) (as : List PVal) (base : Nat) (ρ :
-    PValEnv), as.length = pts.length → (∀ u < base, (ρ.bindAll (mkBoxedParams base pts) as) u = ρ u)
-    ∧ ∀ k (hk : k < as.length), (ρ.bindAll (mkBoxedParams base pts) as) (base + k) = some as[k]
-  | [], [], _, _, _ => ⟨fun _ _ => rfl, fun _ hk => nomatch hk⟩
-  | _ :: pts, a :: as, base, ρ, hlen => by
-    have ⟨hag, hget⟩ := bindAll_mkBoxedParams pts as (base + 1) (ρ.set base a) (Nat.succ.inj hlen)
-    refine ⟨fun u hu => by
-      dsimp only [mkBoxedParams, PValEnv.bindAll]; rw [hag u (by omega)]
-      simp [PValEnv.set, show u ≠ base by omega], fun k hk => ?_⟩
-    dsimp only [mkBoxedParams, PValEnv.bindAll]; cases k with
-    | zero => rw [Nat.add_zero]; exact (hag base (Nat.lt_succ_self _)).trans (by simp [PValEnv.set])
-    | succ k' =>
-      rw [show base + (k' + 1) = (base + 1) + k' by omega]
-      exact hget k' (Nat.lt_of_succ_lt_succ hk)
-private theorem mkBoxedUnboxes_sim {ar' : PArity} {Δ' : PEnv} {J' : PJEnv} {Q' : PPost} {X' :
-    PXPost} {tail : LcMonoCode} {n : Nat} : ∀ pts as i ρ, i + pts.length = n → ParamsBoxTyped pts as
-    → (∀ k (hk : k < as.length), ρ (i + 1 + k) = some as[k]) → (∀ ρ_end, (∀ u ≤ n, ρ_end u = ρ u) →
-    (∀ u, n < u → u ≤ n + i → ρ_end u = ρ u) → ρ_end.evalArgs (mkBoxedCallArgs n i pts) = some as →
-    MWp ar' Δ' MFEnv.empty J' ρ_end Q' X' tail) → MWp ar' Δ' MFEnv.empty J' ρ Q' X' (mkBoxedUnboxes
-    n i pts tail)
-  | [], [], _, ρ, _, _, _, hk => hk ρ (fun _ _ => rfl) (fun _ _ _ => rfl) rfl
-  | t :: pts, a :: as, i, ρ, hni, ⟨hta, hrest⟩, hget, hk => by
-    have ha0 : ρ (i + 1) = some a := by simpa using hget 0 (Nat.zero_lt_succ _)
-    have _ := paramsBoxTyped_length hrest; dsimp only [mkBoxedUnboxes]
-    by_cases hsc : t.isScalar = true
-    · rw [ite_eq_left hsc]; dsimp only [MWp, MVal.wp]
-      rw [ha0, Option.bind_some, PVal.unbox_of_boxTyped hsc hta, MFEnv.erase_empty]
-      refine mkBoxedUnboxes_sim pts as (i + 1) (ρ.set (n + 1 + i) a) (by simp at hni; omega) hrest
-        (fun k hk' => by
-          simp only [PValEnv.set, show i + 1 + 1 + k ≠ n + 1 + i by simp at hni; omega, ↓reduceIte]
-          rw [show i + 1 + 1 + k = i + 1 + (k + 1) by omega]
-          exact hget (k + 1) (Nat.succ_lt_succ hk'))
-        fun ρ_end hag1 hag2 hev => hk ρ_end
-          (fun u hu => by rw [hag1 u hu]; simp [PValEnv.set, show u ≠ n + 1 + i by omega])
-          (fun u h1 h2 => by
-            rw [hag2 u h1 (by omega)]; simp [PValEnv.set, show u ≠ n + 1 + i by omega])
-          (by dsimp only [mkBoxedCallArgs, PValEnv.evalArgs]; rw [ite_eq_left hsc]
-              dsimp only [PValEnv.evalArg]; rw [hag2 (n + 1 + i) (by omega) (by omega)]
-              simp [PValEnv.set, hev])
-    · rw [ite_eq_right hsc]
-      refine mkBoxedUnboxes_sim pts as (i + 1) ρ (by simp at hni; omega) hrest
-        (fun k hk' => by
-          rw [show i + 1 + 1 + k = i + 1 + (k + 1) by omega]
-          exact hget (k + 1) (Nat.succ_lt_succ hk'))
-        fun ρ_end hag1 hag2 hev => hk ρ_end hag1 (fun u h1 h2 => hag2 u h1 (by omega))
-          (by dsimp only [mkBoxedCallArgs, PValEnv.evalArgs]; rw [ite_eq_right hsc]
-              dsimp only [PValEnv.evalArg]; rw [hag1 (i + 1) (by simp at hni; omega), ha0, hev])
-private theorem mkBoxedWrapper_ok (m : LcMonoModule) (hfresh : m.boxedNamesFresh = true) {Δ Δ' :
-    PEnv} (hΔty : EnvBoxTyped m Δ) (hprim : PrimPapOk m Δ) {f : String} {pts : List LcTy} {rty :
-    LcTy} (hΔ'Orig : pIsPrimName f = false → PSpec.le (boxSpec (wrapOf m) (Δ f)) (Δ' f)) (hf : f ∈
-    collectPapTargets m) (hsig : m.sigOf f = some (pts, rty)) {as' : List PVal} {Q' : PPost} {X' :
-    PXPost} (hspec : boxSpec (wrapOf m) (Δ f) as' Q' X') : MWp (explicitBoxing m).arityOf Δ'
-    MFEnv.empty PJEnv.empty (PValEnv.empty.bindAll (mkBoxedWrapper f pts rty).params as') Q' X'
-    (mkBoxedWrapper f pts rty).body := by
+private theorem bindAll_mkBoxedParams (pts : List LcTy) (as : List PVal) (base : Nat) (ρ : PValEnv)
+    (hlen : as.length = pts.length) : (∀ u < base, (ρ.bindAll (mkBoxedParams base pts) as) u = ρ u)
+    ∧ ∀ k (hk : k < as.length), (ρ.bindAll (mkBoxedParams base pts) as) (base + k) = some as[k] :=
+    by
+  induction pts generalizing as base ρ with
+  | nil => cases as with
+    | cons _ _ => cases hlen | nil => exact ⟨fun _ _ => rfl, fun _ hk => nomatch hk⟩
+  | cons _ _ ih => cases as with | nil => cases hlen | cons a as =>
+      obtain ⟨hag, hget⟩ := ih as (base + 1) (ρ.set base a) (Nat.succ.inj hlen)
+      refine ⟨fun u hu => ?_, fun k hk => ?_⟩
+      · dsimp only [mkBoxedParams, PValEnv.bindAll]
+        rw [hag u (Nat.lt_succ_of_lt hu), pval_set_ne ρ (Nat.ne_of_lt hu)]
+      dsimp only [mkBoxedParams, PValEnv.bindAll]; cases k with
+      | zero =>
+        rw [Nat.add_zero]; exact (hag base (Nat.lt_succ_self _)).trans (pval_set_self ρ base a)
+      | succ k' => rw [nat_add_succ_comm base k']; exact hget k' (Nat.lt_of_succ_lt_succ hk)
+private theorem mkBoxedUnboxes_sim {tail : LcMonoCode} {n : Nat} (pts : List LcTy) (as : List PVal)
+    (i : Nat) (ρ : PValEnv) (hni : i + pts.length = n) (hpt : ParamsBoxTyped pts as) (hget : ∀ k (hk
+    : k < as.length), ρ (i + 1 + k) = some as[k]) (hk : ∀ ρ_end, (∀ u ≤ n, ρ_end u = ρ u) → (∀ u, n
+    < u → u ≤ n + i → ρ_end u = ρ u) → ρ_end.evalArgs (mkBoxedCallArgs n i pts) = some as → MWp ar'
+    Δ' MFEnv.empty J' ρ_end Q' X' tail) : MWp ar' Δ' MFEnv.empty J' ρ Q' X' (mkBoxedUnboxes n i pts
+    tail) := by
+  induction pts generalizing as i ρ with
+  | nil => cases as with
+    | cons _ _ => exact False.elim hpt | nil => exact hk ρ (fun _ _ => rfl) (fun _ _ _ => rfl) rfl
+  | cons t pts ih => cases as with | nil => exact False.elim hpt | cons a as =>
+      have ha0 : ρ (i + 1) = some a := Nat.add_zero (i + 1) ▸ hget 0 (Nat.zero_lt_succ _)
+      have hlen : as.length = pts.length := paramsBoxTyped_length hpt.2
+      have hni' : (i + 1) + pts.length = n := (nat_add_succ_comm i pts.length).symm.trans hni
+      have hne_le : ∀ {u}, u ≤ n → u ≠ n + 1 + i := fun hu => Nat.ne_of_lt
+        (Nat.lt_of_le_of_lt hu (Nat.lt_of_lt_of_le (Nat.lt_succ_self n) (Nat.le_add_right _ i)))
+      have hne_mid : ∀ {u}, u ≤ n + i → u ≠ n + 1 + i := fun hu =>
+        Nat.ne_of_lt (Nat.lt_of_le_of_lt hu (Nat.add_right_comm n 1 i ▸ Nat.lt_succ_self (n + i)))
+      dsimp only [mkBoxedUnboxes]; by_cases hsc : t.isScalar = true
+      · rw [ite_eq_left hsc]; dsimp only [MWp, MVal.wp]
+        rw [ha0, Option.bind_some, PVal.unbox_of_boxTyped hsc hpt.1, MFEnv.erase_empty]
+        refine ih as (i + 1) (ρ.set (n + 1 + i) a) hni' hpt.2 (fun k hk' => by
+            rw [pval_set_ne ρ (Nat.ne_of_lt (unbox_idx_lt hni (hlen ▸ hk'))), ← nat_add_succ_comm]
+            exact hget (k + 1) (Nat.succ_lt_succ hk')) fun ρ_end hag1 hag2 hev => hk ρ_end
+            (fun u hu => by rw [hag1 u hu, pval_set_ne ρ (hne_le hu)])
+            (fun u h1 h2 => by
+              rw [hag2 u h1 (Nat.le_trans h2 (Nat.le_succ _)), pval_set_ne ρ (hne_mid h2)])
+            (by dsimp only [mkBoxedCallArgs, PValEnv.evalArgs]; rw [ite_eq_left hsc]
+                dsimp only [PValEnv.evalArg]
+                rw [hag2 (n + 1 + i) (Nat.lt_of_lt_of_le (Nat.lt_succ_self n)
+                  (Nat.le_add_right _ i)) (Nat.le_of_eq (nat_add_succ_comm n i).symm),
+                  pval_set_self, hev])
+      · rw [ite_eq_right hsc]
+        refine ih as (i + 1) ρ hni' hpt.2
+          (fun k hk' => by rw [← nat_add_succ_comm]; exact hget (k + 1) (Nat.succ_lt_succ hk'))
+          fun ρ_end hag1 hag2 hev => hk ρ_end hag1
+            (fun u h1 h2 => hag2 u h1 (Nat.le_trans h2 (Nat.le_succ _)))
+            (by dsimp only [mkBoxedCallArgs, PValEnv.evalArgs]; rw [ite_eq_right hsc]
+                dsimp only [PValEnv.evalArg]
+                rw [hag1 (i + 1) (Nat.le_trans (Nat.le_add_right _ pts.length) (Nat.le_of_eq hni')),
+                  ha0, hev])
+private theorem mkBoxedWrapper_ok (m : LcMonoModule) (hfresh : m.boxedNamesFresh = true) (hΔty :
+    EnvBoxTyped m Δ) (hprim : PrimPapOk m Δ) {f : String} {pts : List LcTy} {rty : LcTy} (hΔ'Orig :
+    pIsPrimName f = false → PSpec.le (boxSpec (wrapOf m) (Δ f)) (Δ' f)) (hf : f ∈ collectPapTargets
+    m) (hsig : m.sigOf f = some (pts, rty)) {as' : List PVal} (hspec : boxSpec (wrapOf m) (Δ f) as'
+    Q' X') : MWp (explicitBoxing m).arityOf Δ' MFEnv.empty PJEnv.empty (PValEnv.empty.bindAll
+    (mkBoxedWrapper f pts rty).params as') Q' X' (mkBoxedWrapper f pts rty).body := by
   let w := wrapOf m; rcases hspec with ⟨as, Q, rfl, hΔf, hQ⟩
-  have ⟨hpt, hΔfTy⟩ := hΔty f pts rty hsig as Q X' hΔf
-  have hlen' : (boxPValList w as).length = pts.length := by
-    rw [boxPValList_length]; exact paramsBoxTyped_length hpt
+  obtain ⟨hpt, hΔfTy⟩ := hΔty f pts rty hsig as Q X' hΔf
+  have hlen' : (boxPValList w as).length = pts.length :=
+    (boxPValList_length w as).trans (paramsBoxTyped_length hpt)
   have hfNeOob : (f == "outOfBounds._redArg") = false := by
     rcases List.mem_flatMap.mp (mem_dedupStr_iff.mp hf) with ⟨d, _, hcp⟩
     exact mem_codePapTargets_ne_oob d.body hcp
   have harOrig : (explicitBoxing m).arityOf f = some pts.length := by
     rw [explicitBoxing_arityOf_orig m hfresh (sigOf_mem_boxModuleNames hsig),
       ← sigOf_arityOf m f, hsig]; rfl
-  have ⟨_, hget⟩ := bindAll_mkBoxedParams pts (boxPValList w as) 1 PValEnv.empty hlen'
+  obtain ⟨_, hget⟩ := bindAll_mkBoxedParams pts (boxPValList w as) 1 PValEnv.empty hlen'
   dsimp only [mkBoxedWrapper]
   refine mkBoxedUnboxes_sim pts (boxPValList w as) 0 _ (Nat.zero_add _) (paramsBoxTyped_boxPVal hpt)
-    (fun k hk => by simpa [Nat.zero_add] using hget k hk) fun ρ_end _ _ hev => ?_
-  dsimp only [MWp, MVal.wp]; rw [hev]; simp only [hfNeOob, Bool.false_eq_true, ↓reduceIte]
+    (fun k hk => by rw [Nat.zero_add]; exact hget k hk) fun ρ_end _ _ hev => ?_
+  dsimp only [MWp, MVal.wp]; rw [hev]; dsimp only; rw [ite_eq_right (hfNeOob ▸ Bool.false_ne_true)]
   have htail : ∀ r, BoxTyped rty r → Q r → MWp (explicitBoxing m).arityOf Δ' MFEnv.empty PJEnv.empty
-    (ρ_end.set (2 * pts.length + 1) (boxPVal w r)) Q' X' (if rty.isScalar = true then .let_ (2 *
-    pts.length + 1 + 1) (boxedTy rty) (.box rty (2 * pts.length + 1)) (.ret (.var (2 * pts.length +
-    1 + 1))) else .ret (.var (2 * pts.length + 1))) := by
+      (ρ_end.set (2 * pts.length + 1) (boxPVal w r)) Q' X' (if rty.isScalar = true then .let_
+      (2 * pts.length + 1 + 1) (boxedTy rty) (.box rty (2 * pts.length + 1)) (.ret (.var
+      (2 * pts.length + 1 + 1))) else .ret (.var (2 * pts.length + 1))) := by
     intro r hrt hqr; by_cases hsc : rty.isScalar = true
     · rw [ite_eq_left hsc]; dsimp only [MWp, MVal.wp]
-      rw [show (ρ_end.set (2 * pts.length + 1) (boxPVal w r)) (2 * pts.length + 1) =
-            some (boxPVal w r) by simp [PValEnv.set],
-        Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal hrt)]
-      dsimp only [MWp, PValEnv.evalArg, w]; simp [PValEnv.set, hQ r hqr]
-    · rw [ite_eq_right hsc]; dsimp only [MWp, PValEnv.evalArg, w]; simp [PValEnv.set, hQ r hqr]
+      rw [pval_set_self, Option.bind_some, PVal.box_of_boxTyped (boxTyped_boxPVal hrt)]
+      dsimp only [MWp, PValEnv.evalArg, w]; rw [pval_set_self]; exact hQ r hqr
+    · rw [ite_eq_right hsc]; dsimp only [MWp, PValEnv.evalArg, w]; rw [pval_set_self]
+      exact hQ r hqr
   by_cases hp : pIsPrimName f = true
   · rw [ite_eq_left hp]
     rcases (hprim f hf hp).2 as (fun r => BoxTyped rty r ∧ Q r) X' hΔfTy with ⟨r, hpr, hrt, hqr⟩
@@ -2008,142 +2001,143 @@ private theorem mkBoxedWrapper_ok (m : LcMonoModule) (hfresh : m.boxedNamesFresh
   · rw [ite_eq_right hp, harOrig]; dsimp only
     rw [hlen', ite_eq_right (Nat.lt_irrefl _), ite_eq_left rfl]
     refine ⟨fun r' => ∃ r, r' = boxPVal w r ∧ BoxTyped rty r ∧ Q r, X',
-      hΔ'Orig (Bool.eq_false_iff.mpr hp) _ _ _
-        ⟨as, fun r => BoxTyped rty r ∧ Q r, rfl, hΔfTy, fun r hr => ⟨r, rfl, hr⟩⟩,
-      fun _ ⟨r, hr, hrt, hqr⟩ => by subst hr; rw [MFEnv.erase_empty]; exact htail r hrt hqr,
-      fun _ hc => hc⟩
+      hΔ'Orig (Bool.eq_false_iff.mpr hp) _ _ _ ⟨as, fun r => BoxTyped rty r ∧ Q r, rfl, hΔfTy,
+        fun r hr => ⟨r, rfl, hr⟩⟩, ?_, fun _ hc => hc⟩
+    rintro _ ⟨r, rfl, hrt, hqr⟩; rw [MFEnv.erase_empty]; exact htail r hrt hqr
 /-! ## 9. Top-Level Soundness Theorems (`explicitBoxing_sim`, `_allBoxed`, `_idx`, `<= std3`) -/
-private theorem paramsBoxTyped_of_all_nonScalar : ∀ {ts : List LcTy} {vs : List PVal}, ts.all (fun t
-    => !t.isScalar) = true → vs.length = ts.length → ParamsBoxTyped ts vs
-  | [], [], _, _ => trivial
-  | _ :: _, _ :: _, hall, hlen => by
-    dsimp only [List.all] at hall; have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
-    exact ⟨boxTyped_nonScalar (Bool.not_eq_true' _ |>.mp h1) _,
-      paramsBoxTyped_of_all_nonScalar h2 (Nat.succ.inj hlen)⟩
-private theorem argsBoxWf_of_all_nonScalar {vTys : List (Nat × LcTy)} : ∀ as pts, pts.all (fun t =>
-    !t.isScalar) = true → argsBoxWf vTys as pts = true
-  | [], _, _ | _ :: _, [], _ => rfl
-  | _ :: as, _ :: pts, hall => by
-    dsimp only [List.all, argsBoxWf] at hall ⊢; have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
-    simp only [h1, ↓reduceIte, Bool.true_and]; exact argsBoxWf_of_all_nonScalar as pts h2
-private theorem ctorFieldExpTys_all_nonScalar : ∀ {fs : List LcFieldInfo}, fs.all (fun fi =>
-    !(fieldRawTy fi).isScalar) = true → (ctorFieldExpTys fs).all (fun t => !t.isScalar) = true
-  | [], _ => rfl
-  | _ :: _, hm => by
-    dsimp only [List.all, ctorFieldExpTys] at hm ⊢; have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hm
-    rw [h1, Bool.true_and]; exact ctorFieldExpTys_all_nonScalar h2
-private theorem altParamsBoxWf_of_all_nonScalar : ∀ fs ps, ps.all (fun p => !p.ty.isScalar) = true →
-    altParamsBoxWf fs ps = true
-  | [], _, _ | _ :: _, [], _ => rfl
-  | _ :: fs, _ :: ps, hall => by
-    dsimp only [List.all, altParamsBoxWf] at hall ⊢; have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
-    simp only [h1, ↓reduceIte, Bool.true_and]; exact altParamsBoxWf_of_all_nonScalar fs ps h2
+private theorem paramsBoxTyped_of_all_nonScalar {ts : List LcTy} {vs : List PVal} (hall : ts.all
+    (fun t => !t.isScalar) = true) (hlen : vs.length = ts.length) : ParamsBoxTyped ts vs := by
+  induction ts generalizing vs with
+  | nil => cases vs with | nil => trivial | cons _ _ => cases hlen
+  | cons _ _ ih => cases vs with | nil => cases hlen | cons _ _ =>
+      dsimp only [List.all] at hall; obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
+      exact ⟨boxTyped_nonScalar (Bool.not_eq_true' _ |>.mp h1) _, ih h2 (Nat.succ.inj hlen)⟩
+private theorem argsBoxWf_of_all_nonScalar (as : List LcArg) (pts : List LcTy)
+    (hall : pts.all (fun t => !t.isScalar) = true) : argsBoxWf vTys as pts = true := by
+  induction as generalizing pts with | nil => rfl | cons _ _ ih =>
+    cases pts with | nil => rfl | cons _ _ =>
+      dsimp only [List.all, argsBoxWf] at hall ⊢; obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
+      rw [ite_eq_left h1, Bool.true_and]; exact ih _ h2
+private theorem ctorFieldExpTys_all_nonScalar {fs : List LcFieldInfo}
+    (hm : fs.all (fun fi => !(fieldRawTy fi).isScalar) = true) :
+    (ctorFieldExpTys fs).all (fun t => !t.isScalar) = true := by
+  induction fs with | nil => rfl | cons _ _ ih =>
+    dsimp only [List.all, ctorFieldExpTys] at hm ⊢; obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hm
+    rw [h1, Bool.true_and]; exact ih h2
+private theorem altParamsBoxWf_of_all_nonScalar (fs : List LcFieldInfo) (ps : List LcParam)
+    (hall : ps.all (fun p => !p.ty.isScalar) = true) : altParamsBoxWf fs ps = true := by
+  induction fs generalizing ps with | nil => rfl | cons _ _ ih =>
+    cases ps with | nil => rfl | cons _ _ =>
+      dsimp only [List.all, altParamsBoxWf] at hall ⊢
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp hall
+      rw [ite_eq_left h1, Bool.true_and]; exact ih _ h2
+section AllBoxedMutual
+variable (m : LcMonoModule) (retTy : LcTy)
 mutual
-private theorem codeIsAllBoxed_boxTypedWf (m : LcMonoModule) : ∀ c vTys jpTys retTy, codeIsAllBoxed
-    c = true → (∀ j pts, jpTys.lookup j = some pts → pts.all (fun t => !t.isScalar) = true) →
-    codeBoxTypedWf m vTys jpTys retTy c = true
-  | .let_ x ty v k, vTys, jpTys, retTy, hall, hjp => by
+private theorem codeIsAllBoxed_boxTypedWf (c : LcMonoCode) (vTys : List (Nat × LcTy)) (jpTys : List
+    (Nat × List LcTy)) (hall : codeIsAllBoxed c = true) (hjp : ∀ j pts, jpTys.lookup j = some pts →
+    pts.all (fun t => !t.isScalar) = true) : codeBoxTypedWf m vTys jpTys retTy c = true := by
+  cases c with
+  | let_ x ty v k =>
     dsimp only [codeIsAllBoxed, codeBoxTypedWf] at hall ⊢
-    have ⟨h12, hkAll⟩ := Bool.and_eq_true .. |>.mp hall
-    have ⟨hty, hctor⟩ := Bool.and_eq_true .. |>.mp h12
-    have hval : valBoxWf m vTys ty v = true := by
-      cases v with
+    obtain ⟨h12, hkAll⟩ := Bool.and_eq_true .. |>.mp hall
+    obtain ⟨hty, hctor⟩ := Bool.and_eq_true .. |>.mp h12
+    have hval : valBoxWf m vTys ty v = true := by cases v with
       | ctor layout as =>
         dsimp only [valBoxWf] at hctor ⊢; rw [hty, ite_eq_left rfl, Bool.and_true]
         by_cases hsc : layout.ctor.isScalar = true; · rw [ite_eq_left hsc]
         rw [ite_eq_right hsc] at hctor ⊢
         exact argsBoxWf_of_all_nonScalar as _ (ctorFieldExpTys_all_nonScalar hctor)
-      | lit _ | erased | copy _ | box _ _ | unbox _ | proj _ _ _ | const _ _ | fvar _ _ =>
-        dsimp only [valBoxWf]; rw [hty]; rfl
+      | _ => dsimp only [valBoxWf]; rw [hty]; rfl
     rw [hval, Bool.true_or, Bool.true_and]
-    exact codeIsAllBoxed_boxTypedWf m k ((x, ty) :: vTys) jpTys retTy hkAll hjp
-  | .fun_ _ _ _ _ _, _, _, _, hall, _ => by cases hall
-  | .jp j ps _ body k, vTys, jpTys, retTy, hall, hjp => by
+    exact codeIsAllBoxed_boxTypedWf k ((x, ty) :: vTys) jpTys hkAll hjp
+  | fun_ _ _ _ _ _ => cases hall
+  | jp j ps _ body k =>
     dsimp only [codeIsAllBoxed, codeBoxTypedWf] at hall ⊢
-    have ⟨h12, hkAll⟩ := Bool.and_eq_true .. |>.mp hall
-    have ⟨hpAll, hbAll⟩ := Bool.and_eq_true .. |>.mp h12
+    obtain ⟨h12, hkAll⟩ := Bool.and_eq_true .. |>.mp hall
+    obtain ⟨hpAll, hbAll⟩ := Bool.and_eq_true .. |>.mp h12
     have hjp' : ∀ i pts, (((j, ps.map (·.ty)) :: jpTys).lookup i) = some pts →
         pts.all (fun t => !t.isScalar) = true := fun i pts hlu => by
       by_cases hij : i = j
-      · subst hij; dsimp only [List.lookup] at hlu
-        rw [beq_self_eq_true] at hlu; injection hlu with h'; subst h'
-        simpa [List.all_map] using hpAll
+      · subst hij; dsimp only [List.lookup] at hlu; rw [beq_self_eq_true] at hlu
+        injection hlu with h'; subst h'; rw [List.all_map]; exact hpAll
       · rw [lookup_cons_ne hij] at hlu; exact hjp i pts hlu
-    rw [codeIsAllBoxed_boxTypedWf m body _ _ retTy hbAll hjp',
-        codeIsAllBoxed_boxTypedWf m k _ _ retTy hkAll hjp']; rfl
-  | .jmp j as, vTys, jpTys, _, _, hjp => by
-    dsimp only [codeBoxTypedWf]; cases hlu : jpTys.lookup j with
+    rw [codeIsAllBoxed_boxTypedWf body _ _ hbAll hjp', codeIsAllBoxed_boxTypedWf k _ _ hkAll hjp']
+    rfl
+  | jmp j as => dsimp only [codeBoxTypedWf]; cases hlu : jpTys.lookup j with
     | none => rfl | some pts => exact argsBoxWf_of_all_nonScalar as pts (hjp j pts hlu)
-  | .cases _ _ alts, vTys, jpTys, retTy, hall, hjp =>
-    altsIsAllBoxed_boxTypedWf m alts vTys jpTys retTy hall hjp
-  | .ret _, _, _, _, _, _ | .unreach _, _, _, _, _, _ => rfl
-private theorem altsIsAllBoxed_boxTypedWf (m : LcMonoModule) : ∀ alts vTys jpTys retTy,
-    altsIsAllBoxed alts = true → (∀ j pts, jpTys.lookup j = some pts → pts.all (fun t =>
-    !t.isScalar) = true) → altsBoxTypedWf m vTys jpTys retTy alts = true
-  | [], _, _, _, _, _ => rfl
-  | .alt layout ps b :: rest, vTys, jpTys, retTy, hall, hjp => by
-    dsimp only [altsIsAllBoxed, altsBoxTypedWf] at hall ⊢
-    have ⟨h12, hrAll⟩ := Bool.and_eq_true .. |>.mp hall
-    have ⟨hpAll, hbAll⟩ := Bool.and_eq_true .. |>.mp h12
-    rw [altParamsBoxWf_of_all_nonScalar layout.fields ps hpAll,
-        codeIsAllBoxed_boxTypedWf m b _ jpTys retTy hbAll hjp,
-        altsIsAllBoxed_boxTypedWf m rest vTys jpTys retTy hrAll hjp]; rfl
-  | .dflt b :: rest, vTys, jpTys, retTy, hall, hjp => by
-    dsimp only [altsIsAllBoxed, altsBoxTypedWf] at hall ⊢
-    have ⟨hbAll, hrAll⟩ := Bool.and_eq_true .. |>.mp hall
-    rw [codeIsAllBoxed_boxTypedWf m b vTys jpTys retTy hbAll hjp,
-        altsIsAllBoxed_boxTypedWf m rest vTys jpTys retTy hrAll hjp]; rfl
+  | cases _ _ alts => exact altsIsAllBoxed_boxTypedWf alts vTys jpTys hall hjp
+  | ret _ | unreach _ => rfl
+private theorem altsIsAllBoxed_boxTypedWf (alts : List LcMonoAlt) (vTys : List (Nat × LcTy))
+    (jpTys : List (Nat × List LcTy)) (hall : altsIsAllBoxed alts = true)
+    (hjp : ∀ j pts, jpTys.lookup j = some pts → pts.all (fun t => !t.isScalar) = true) :
+    altsBoxTypedWf m vTys jpTys retTy alts = true := by
+  cases alts with | nil => rfl | cons alt rest => cases alt with
+    | alt layout ps b =>
+      dsimp only [altsIsAllBoxed, altsBoxTypedWf] at hall ⊢
+      obtain ⟨h12, hrAll⟩ := Bool.and_eq_true .. |>.mp hall
+      obtain ⟨hpAll, hbAll⟩ := Bool.and_eq_true .. |>.mp h12
+      rw [altParamsBoxWf_of_all_nonScalar layout.fields ps hpAll,
+          codeIsAllBoxed_boxTypedWf b _ jpTys hbAll hjp,
+          altsIsAllBoxed_boxTypedWf rest vTys jpTys hrAll hjp]; rfl
+    | dflt b =>
+      dsimp only [altsIsAllBoxed, altsBoxTypedWf] at hall ⊢
+      obtain ⟨hbAll, hrAll⟩ := Bool.and_eq_true .. |>.mp hall
+      rw [codeIsAllBoxed_boxTypedWf b vTys jpTys hbAll hjp,
+          altsIsAllBoxed_boxTypedWf rest vTys jpTys hrAll hjp]; rfl
 end
-private theorem sigOf_isAllBoxed {m : LcMonoModule} (hall : m.isAllBoxed = true) {f : String} {pts :
-    List LcTy} {rty : LcTy} (hsig : m.sigOf f = some (pts, rty)) : pts.all (fun t => !t.isScalar) =
-    true ∧ (!rty.isScalar) = true := by
-  have ⟨hdAll, heAll⟩ := Bool.and_eq_true .. |>.mp hall; unfold LcMonoModule.sigOf at hsig
+end AllBoxedMutual
+private theorem sigOf_isAllBoxed (hall : m.isAllBoxed = true) {f : String} {pts : List LcTy}
+    {rty : LcTy} (hsig : m.sigOf f = some (pts, rty)) :
+    pts.all (fun t => !t.isScalar) = true ∧ (!rty.isScalar) = true := by
+  obtain ⟨hdAll, heAll⟩ := Bool.and_eq_true .. |>.mp hall; unfold LcMonoModule.sigOf at hsig
   cases hd : m.decls.find? (·.name == f) with
   | some d =>
-    simp only [hd, Option.some.injEq, Prod.mk.injEq] at hsig; rcases hsig with ⟨rfl, rfl⟩
-    have ⟨h12, _⟩ := Bool.and_eq_true .. |>.mp (List.all_eq_true.mp hdAll d (find_eq_some_mem hd))
-    have ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h12; exact ⟨by simpa [List.all_map] using h1, h2⟩
+    rw [hd] at hsig; injection hsig with hp; obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp
+    obtain ⟨h12, _⟩ := Bool.and_eq_true .. |>.mp (List.all_eq_true.mp hdAll d (find_eq_some_mem hd))
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h12; exact ⟨by rw [List.all_map]; exact h1, h2⟩
   | none =>
-    rw [hd] at hsig; cases he : m.externs.find? (·.name == f) <;> simp [he] at hsig
-    rename_i e; rcases hsig with ⟨rfl, rfl⟩
-    exact Bool.and_eq_true .. |>.mp (List.all_eq_true.mp heAll e (find_eq_some_mem he))
-private theorem isAllBoxed_boxTypedWf {m : LcMonoModule} (hall : m.isAllBoxed = true) :
-    m.boxTypedWf = true := by
+    rw [hd] at hsig; cases he : m.externs.find? (·.name == f) with
+    | none => rw [he] at hsig; cases hsig
+    | some e =>
+      rw [he] at hsig; injection hsig with hp; obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp
+      exact Bool.and_eq_true .. |>.mp (List.all_eq_true.mp heAll e (find_eq_some_mem he))
+private theorem isAllBoxed_boxTypedWf (hall : m.isAllBoxed = true) : m.boxTypedWf = true := by
   have hdAll := (Bool.and_eq_true .. |>.mp hall).1
   rw [LcMonoModule.boxTypedWf, List.all_eq_true]; intro d hd
-  exact codeIsAllBoxed_boxTypedWf m d.body _ [] d.retTy
+  exact codeIsAllBoxed_boxTypedWf m d.retTy d.body _ []
     (Bool.and_eq_true .. |>.mp (List.all_eq_true.mp hdAll d hd)).2 fun _ _ h => by cases h
-private theorem isAllBoxed_primSigOk {m : LcMonoModule} (hall : m.isAllBoxed = true) :
-    PrimSigOk m := by
-  intro f pts rty _ hsig vs r hlen _; have ⟨hp, hr⟩ := sigOf_isAllBoxed hall hsig
+private theorem isAllBoxed_primSigOk (hall : m.isAllBoxed = true) : PrimSigOk m := by
+  intro f pts rty _ hsig vs r hlen _; obtain ⟨hp, hr⟩ := sigOf_isAllBoxed hall hsig
   exact ⟨paramsBoxTyped_of_all_nonScalar hp hlen,
     boxTyped_nonScalar (Bool.not_eq_true' _ |>.mp hr) r⟩
-private theorem isAllBoxed_envBoxTyped {m : LcMonoModule} {Δ : PEnv} (hall : m.isAllBoxed = true)
-    (har : ∀ f pts rty, m.sigOf f = some (pts, rty) →
-      ∀ as Q X, Δ f as Q X → as.length = pts.length) : EnvBoxTyped m Δ := by
+private theorem isAllBoxed_envBoxTyped (hall : m.isAllBoxed = true) (har : ∀ f pts rty, m.sigOf f =
+    some (pts, rty) → ∀ as Q X, Δ f as Q X → as.length = pts.length) : EnvBoxTyped m Δ := by
   intro f pts rty hsig as Q X hcall; have hns := sigOf_isAllBoxed hall hsig
   have hQeq : (fun r => BoxTyped rty r ∧ Q r) = Q := by
     funext r; exact propext ⟨fun h => h.2,
       fun h => ⟨boxTyped_nonScalar (Bool.not_eq_true' _ |>.mp hns.2) r, h⟩⟩
   exact ⟨paramsBoxTyped_of_all_nonScalar hns.1 (har f pts rty hsig as Q X hcall), by rwa [hQeq]⟩
-private theorem boxDecl_sim {m : LcMonoModule} {Δ Δ' : PEnv} (ctx : BoxSimCtx m Δ Δ') (hwf :
-    m.boxTypedWf = true) {d₀ : LcMonoDecl} (hd₀ : d₀ ∈ m.decls) {as : List PVal} {Q Q' : PPost} {X'
-    : PXPost} (hpt : ParamsBoxTyped (d₀.params.map (·.ty)) as) (hQ : ∀ r, Q r → Q' (boxPVal (wrapOf
-    m) r)) (hbody : MWp m.arityOf Δ MFEnv.empty PJEnv.empty (PValEnv.empty.bindAll d₀.params as)
-    (fun r => BoxTyped d₀.retTy r ∧ Q r) X' d₀.body) : MWp (explicitBoxing m).arityOf Δ' MFEnv.empty
-    PJEnv.empty (PValEnv.empty.bindAll d₀.params (boxPValList (wrapOf m) as)) Q' X' (boxDecl m
-    d₀).body :=
-  boxCode_sim ctx (d₀.maxId + 1) d₀.body (bindTys [] d₀.params) [] d₀.retTy (d₀.maxId + 1)
-    (Nat.lt_succ_of_le (Nat.le_max_right ..)) (Nat.le_refl _) (List.all_eq_true.mp hwf d₀ hd₀)
+private theorem boxDecl_sim (ctx : BoxSimCtx m Δ Δ') (hwf : m.boxTypedWf = true) {d₀ : LcMonoDecl}
+    (hd₀ : d₀ ∈ m.decls) {as : List PVal} (hpt : ParamsBoxTyped (d₀.params.map (·.ty)) as)
+    (hQ : ∀ r, Q r → Q' (boxPVal (wrapOf m) r))
+    (hbody : MWp m.arityOf Δ MFEnv.empty PJEnv.empty (PValEnv.empty.bindAll d₀.params as)
+      (fun r => BoxTyped d₀.retTy r ∧ Q r) X' d₀.body) :
+    MWp (explicitBoxing m).arityOf Δ' MFEnv.empty PJEnv.empty
+      (PValEnv.empty.bindAll d₀.params (boxPValList (wrapOf m) as)) Q' X' (boxDecl m d₀).body :=
+  boxCode_sim ctx (d₀.maxId + 1) d₀.retTy (fun r hr => ⟨hr.1, hQ r hr.2⟩) d₀.body
+    (bindTys [] d₀.params) [] (d₀.maxId + 1) (Nat.lt_succ_of_le (Nat.le_max_right ..))
+    (Nat.le_refl _) (List.all_eq_true.mp hwf d₀ hd₀)
     (fun _ hg => List.mem_append_right _ (List.mem_flatMap.mpr ⟨d₀, hd₀, hg⟩))
     (fun _ hg => mem_dedupStr_iff.mpr (List.mem_flatMap.mpr ⟨d₀, hd₀, hg⟩))
-    (boxEnvRel_init hpt) (fun _ _ h _ => False.elim h) (fun r ⟨hrt, hqr⟩ => ⟨hrt, hQ r hqr⟩) hbody
+    (boxEnvRel_init hpt) (fun _ _ h _ => False.elim h) hbody
+end SimPrivate
 /-- Primary simulation theorem for `ExplicitBoxing` (`<= std3`). -/
 public theorem explicitBoxing_sim {m : LcMonoModule} {Δ : PEnv} (hfresh : m.boxedNamesFresh = true)
     (hwf : m.boxTypedWf = true) (hprimSig : PrimSigOk m) (hΔfresh : BoxFreshEnv m Δ)
     (hΔty : EnvBoxTyped m Δ) (hprim : PrimPapOk m Δ) (hm : MModuleOk Δ m) :
     MModuleOk (boxEnv m Δ) (explicitBoxing m) := by
-  have ⟨_, hsigCons⟩ := boxedNamesFresh_parts hfresh; intro d hd as' Q' X' hlen hcall
+  obtain ⟨_, hsigCons⟩ := boxedNamesFresh_parts hfresh; intro d hd as' Q' X' hlen hcall
   rcases List.mem_append.mp hd with h1 | h2
   · rcases List.mem_map.mp h1 with ⟨d₀, hd₀, rfl⟩
     have hdMem : d₀.name ∈ boxModuleNames m :=
@@ -2151,9 +2145,10 @@ public theorem explicitBoxing_sim {m : LcMonoModule} {Δ : PEnv} (hfresh : m.box
     dsimp only [boxDecl] at hlen hcall ⊢; rw [boxEnv_orig m Δ hfresh hdMem] at hcall
     rcases hcall with ⟨as, Q, rfl, hΔd, hQ⟩
     have hlen₀ : as.length = d₀.params.length := by rw [boxPValList_length] at hlen; exact hlen
-    have ⟨hpt, hΔdTy⟩ := hΔty d₀.name (d₀.params.map (·.ty)) d₀.retTy (hsigCons d₀ hd₀) as Q X' hΔd
-    exact boxDecl_sim ⟨hfresh, hprimSig, fun f hf hp => (hprim f hf hp).1,
-      hΔfresh, hΔty, PEnv.le_refl _⟩ hwf hd₀ hpt hQ
+    obtain ⟨hpt, hΔdTy⟩ :=
+      hΔty d₀.name (d₀.params.map (·.ty)) d₀.retTy (hsigCons d₀ hd₀) as Q X' hΔd
+    exact boxDecl_sim ⟨hfresh, hprimSig, fun f hf hp => (hprim f hf hp).1, hΔfresh, hΔty,
+      PEnv.le_refl _⟩ hwf hd₀ hpt hQ
       (hm d₀ hd₀ as (fun r => BoxTyped d₀.retTy r ∧ Q r) X' hlen₀ hΔdTy)
   · rcases mem_synthBoxedWrappers_exists h2 with ⟨f, hf, pts, rty, hsig, rfl⟩
     rw [show (mkBoxedWrapper f pts rty).name = mkBoxedSym f from rfl,
@@ -2176,23 +2171,22 @@ private theorem boxEnv_le_boxEnvIdx {m : LcMonoModule} {Δ : Nat → PEnv} (hmon
   cases (collectPapTargets m).find? (fun f => mkBoxedSym f == g) with
   | none => exact boxSpec_le (pEnv_le_of_mono hmono h2 g)
   | some f => cases k' with
-    | zero => omega | succ _ => exact boxSpec_le (pEnv_le_of_mono hmono (by simpa using h1) f)
+    | zero => cases hk' | succ _ => exact boxSpec_le (pEnv_le_of_mono hmono h1 f)
 /-- Measure-indexed soundness for recursive / mutually-recursive modules (`<= std3`). -/
 public theorem explicitBoxing_sim_idx {m : LcMonoModule} {Δ : Nat → PEnv} (hfresh :
     m.boxedNamesFresh = true) (hwf : m.boxTypedWf = true) (hprimSig : PrimSigOk m) (hΔfresh : ∀ k,
     BoxFreshEnv m (Δ k)) (hΔty : ∀ k, EnvBoxTyped m (Δ k)) (hprim : ∀ k, PrimPapOk m (Δ k))
     (hm : MModuleOkIdx Δ m) : MModuleOkIdx (boxEnvIdx m Δ) (explicitBoxing m) := by
-  rcases hm with ⟨hmono, hdecls⟩; have ⟨_, hsigCons⟩ := boxedNamesFresh_parts hfresh
+  rcases hm with ⟨hmono, hdecls⟩; obtain ⟨_, hsigCons⟩ := boxedNamesFresh_parts hfresh
   have hprimUnder := fun f hf hp => (hprim 0 f hf hp).1
   refine ⟨fun k g => ?_, fun k d hd as' Q' X' hlen hcall => ?_⟩
   · dsimp only [boxEnvIdx]; cases (collectPapTargets m).find? (fun f => mkBoxedSym f == g) with
-    | none => exact boxSpec_le (pEnv_le_of_mono hmono (by omega) g)
+    | none => exact boxSpec_le (pEnv_le_of_mono hmono (nat_div2_mono k) g)
     | some f => cases k with
-      | zero =>
-        dsimp only; by_cases hp : pIsPrimName f = true
-        · rw [ite_eq_left hp]; exact boxSpec_le (PEnv.le_refl _ f)
-        · rw [ite_eq_right hp]; exact fun _ _ _ h => False.elim h
-      | succ _ => exact boxSpec_le (pEnv_le_of_mono hmono (by omega) f)
+      | zero => dsimp only; by_cases hp : pIsPrimName f = true
+                · rw [ite_eq_left hp]; exact boxSpec_le (PEnv.le_refl _ f)
+                · rw [ite_eq_right hp]; exact fun _ _ _ h => False.elim h
+      | succ k' => exact boxSpec_le (pEnv_le_of_mono hmono (nat_div2_mono k') f)
   · rcases List.mem_append.mp hd with h1 | h2
     · rcases List.mem_map.mp h1 with ⟨d₀, hd₀, rfl⟩
       have hdMem : d₀.name ∈ boxModuleNames m :=
@@ -2200,32 +2194,30 @@ public theorem explicitBoxing_sim_idx {m : LcMonoModule} {Δ : Nat → PEnv} (hf
       dsimp only [boxDecl] at hlen hcall ⊢; dsimp only [boxEnvIdx] at hcall
       rw [find_pap_none_of_orig m hfresh hdMem] at hcall; rcases hcall with ⟨as, Q, rfl, hΔd, hQ⟩
       have hlen₀ : as.length = d₀.params.length := by rw [boxPValList_length] at hlen; exact hlen
-      have ⟨hpt, hΔdTy⟩ :=
+      obtain ⟨hpt, hΔdTy⟩ :=
         hΔty (k / 2) d₀.name (d₀.params.map (·.ty)) d₀.retTy (hsigCons d₀ hd₀) as Q X' hΔd
       have hbody := hdecls (k / 2) d₀ hd₀ as (fun r => BoxTyped d₀.retTy r ∧ Q r) X' hlen₀ hΔdTy
       cases hk2 : k / 2 with
       | zero =>
-        rw [hk2] at hbody
-        exact boxDecl_sim ⟨hfresh, hprimSig, hprimUnder, fun _ _ _ _ _ h => h, fun _ _ _ _ _ _ _ h
-          => False.elim h, boxEnv_bot_le m _⟩ hwf hd₀ hpt hQ hbody
-      | succ j =>
-        rw [hk2] at hbody; cases k with
-        | zero => simp at hk2
-        | succ _ =>
+        rw [hk2] at hbody; exact boxDecl_sim ⟨hfresh, hprimSig, hprimUnder,
+          fun _ _ _ _ _ h => h, fun _ _ _ _ _ _ _ h => False.elim h, boxEnv_bot_le m _⟩
+          hwf hd₀ hpt hQ hbody
+      | succ j => rw [hk2] at hbody; cases k with | zero => cases hk2 | succ k' =>
+          obtain ⟨h1, h2, h3⟩ := nat_div2_pred hk2
           exact boxDecl_sim ⟨hfresh, hprimSig, hprimUnder, hΔfresh j, hΔty j,
-            boxEnv_le_boxEnvIdx hmono (by omega) (by omega) (by omega)⟩ hwf hd₀ hpt hQ hbody
+            boxEnv_le_boxEnvIdx hmono h1 h2 h3⟩ hwf hd₀ hpt hQ hbody
     · rcases mem_synthBoxedWrappers_exists h2 with ⟨f, hf, pts, rty, hsig, rfl⟩
       dsimp only [boxEnvIdx] at hcall
       rw [show (mkBoxedWrapper f pts rty).name = mkBoxedSym f from rfl,
         find_pap_some_of_mem m hf] at hcall
       cases k with
-      | zero =>
-        dsimp only at hcall; by_cases hp : pIsPrimName f = true
-        · rw [ite_eq_left hp] at hcall
-          exact mkBoxedWrapper_ok m hfresh (hΔty 0) (hprim 0)
-            (fun h => by rw [hp] at h; cases h) hf hsig hcall
-        · rw [ite_eq_right hp] at hcall; exact False.elim hcall
-      | succ k' => exact mkBoxedWrapper_ok m hfresh (hΔty (k' / 2)) (hprim (k' / 2)) (fun _ => by
+      | zero => dsimp only at hcall; by_cases hp : pIsPrimName f = true
+                · rw [ite_eq_left hp] at hcall
+                  exact mkBoxedWrapper_ok m hfresh (hΔty 0) (hprim 0)
+                    (fun h => by rw [hp] at h; cases h) hf hsig hcall
+                · rw [ite_eq_right hp] at hcall; exact False.elim hcall
+      | succ k' =>
+        exact mkBoxedWrapper_ok m hfresh (hΔty (k' / 2)) (hprim (k' / 2)) (fun _ => by
           dsimp only [boxEnvIdx]
           rw [find_pap_none_of_orig m hfresh (sigOf_mem_boxModuleNames hsig)]
           exact fun _ _ _ h => h) hf hsig hcall

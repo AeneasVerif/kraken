@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SqProof
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure Algebra & `.rodata` Bridges for `CompressedEdwardsY::decompress` (`0x6001_1232`)
@@ -67,22 +69,19 @@ private theorem fe2625TightBound_of_limbs (w : Nat → BitVec 32)
     (h6 : (w 6).toNat < 2 ^ 26) (h7 : (w 7).toNat < 3 * 2 ^ 24)
     (h8 : (w 8).toNat < 2 ^ 26) (h9 : (w 9).toNat < 3 * 2 ^ 24) :
     Fe2625TightBound (fun i => w i.val) := by
-  have hE : ∀ n, n % 2 = 0 → (if n % 2 = 0 then 2 ^ 26 else 3 * 2 ^ 24) = 2 ^ 26 :=
-    fun _ h => ite_eq_left h
-  have hO : ∀ n, n % 2 ≠ 0 → (if n % 2 = 0 then 2 ^ 26 else 3 * 2 ^ 24) = 3 * 2 ^ 24 :=
-    fun _ h => ite_eq_right h
   intro ⟨k, hk⟩; dsimp only [Fe2625TightBound]
-  by_cases h : k = 0; · subst h; rw [hE 0 rfl]; exact h0
-  by_cases h : k = 1; · subst h; rw [hO 1 (by decide)]; exact h1
-  by_cases h : k = 2; · subst h; rw [hE 2 rfl]; exact h2
-  by_cases h : k = 3; · subst h; rw [hO 3 (by decide)]; exact h3
-  by_cases h : k = 4; · subst h; rw [hE 4 rfl]; exact h4
-  by_cases h : k = 5; · subst h; rw [hO 5 (by decide)]; exact h5
-  by_cases h : k = 6; · subst h; rw [hE 6 rfl]; exact h6
-  by_cases h : k = 7; · subst h; rw [hO 7 (by decide)]; exact h7
-  by_cases h : k = 8; · subst h; rw [hE 8 rfl]; exact h8
-  have h : k = 9 := by omega
-  subst h; rw [hO 9 (by decide)]; exact h9
+  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | k
+  · exact h0
+  · rw [ite_eq_right (by decide)]; exact h1
+  · rw [ite_eq_left rfl]; exact h2
+  · rw [ite_eq_right (by decide)]; exact h3
+  · rw [ite_eq_left rfl]; exact h4
+  · rw [ite_eq_right (by decide)]; exact h5
+  · rw [ite_eq_left rfl]; exact h6
+  · rw [ite_eq_right (by decide)]; exact h7
+  · rw [ite_eq_left rfl]; exact h8
+  · rw [ite_eq_right (by decide)]; exact h9
+  · exact absurd hk (Nat.not_lt.mpr (Nat.le_add_left 10 k))
 
 public theorem rodata_one_tight :
     Fe2625TightBound (fun i : Fin 10 => boot0U32At (RODATA_FE2625_ONE_OFF + 4 * i.val)) :=
@@ -121,93 +120,18 @@ public theorem rodata_sqrt_m1_tight :
     | 8 => ((v 27 <<< 12) ||| (v 26 <<< 4)) ||| (v 28 <<< 20)
     | _ => ((v 30 <<< 10) ||| (v 29 <<< 2)) ||| ((v 31 <<< 25) >>> 7)
 
-private theorem u8_zext32_toNat (x : UInt8) : (x.toBitVec.zeroExtend 32).toNat = x.toNat := by
-  change (x.toBitVec.setWidth 32).toNat = x.toBitVec.toNat
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.toBitVec.isLt (by decide))]
-
-private theorem nat_testBit_div_two (n i : Nat) : (n / 2).testBit i = n.testBit (i + 1) := by
-  rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-      Nat.pow_succ, Nat.mul_comm, Nat.div_div_eq_div_mul]
-
-private theorem nat_or_eq_add_of_and_zero : ∀ (a b : Nat), a &&& b = 0 → (a ||| b) = a + b := by
-  intro a
-  induction a using Nat.strongRecOn with
-  | ind a ih =>
-    intro b hAnd
-    by_cases ha0 : a = 0
-    · subst ha0; simp
-    · have hDivAnd : (a / 2) &&& (b / 2) = 0 := by
-        apply Nat.eq_of_testBit_eq; intro i
-        rw [Nat.testBit_and, nat_testBit_div_two, nat_testBit_div_two, ← Nat.testBit_and,
-            hAnd, Nat.zero_testBit, Nat.zero_testBit]
-      have hDivOr : (a ||| b) / 2 = (a / 2) ||| (b / 2) := by
-        apply Nat.eq_of_testBit_eq; intro i
-        rw [nat_testBit_div_two, Nat.testBit_or, Nat.testBit_or, nat_testBit_div_two,
-            nat_testBit_div_two]
-      have hModAnd : (a % 2 = 1 → b % 2 = 0) := by
-        intro ha1
-        have h0 : (a &&& b).testBit 0 = false := by rw [hAnd]; rfl
-        rw [Nat.testBit_and, Nat.testBit_zero, Nat.testBit_zero] at h0
-        simp [ha1] at h0
-        omega
-      have hModOr : (a ||| b) % 2 = a % 2 + b % 2 := by
-        have h0 : (a ||| b).testBit 0 = (a.testBit 0 || b.testBit 0) := Nat.testBit_or a b 0
-        rw [Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero] at h0
-        have ha2 := Nat.mod_lt a (by decide : 0 < 2)
-        have hb2 := Nat.mod_lt b (by decide : 0 < 2)
-        have ho2 := Nat.mod_lt (a ||| b) (by decide : 0 < 2)
-        by_cases ha1 : a % 2 = 1
-        · have hb0 := hModAnd ha1
-          rw [ha1, hb0] at h0
-          have h1 : decide ((a ||| b) % 2 = 1) = true := by simpa using h0
-          have h2 : (a ||| b) % 2 = 1 := of_decide_eq_true h1
-          omega
-        · by_cases hb1 : b % 2 = 1
-          · have ha0 : a % 2 = 0 := by omega
-            rw [ha0, hb1] at h0
-            have h1 : decide ((a ||| b) % 2 = 1) = true := by simpa using h0
-            have h2 : (a ||| b) % 2 = 1 := of_decide_eq_true h1
-            omega
-          · have ha0 : a % 2 = 0 := by omega
-            have hb0 : b % 2 = 0 := by omega
-            rw [ha0, hb0] at h0
-            have h1 : decide ((a ||| b) % 2 = 1) = false := by simpa using h0
-            have h2 : ¬((a ||| b) % 2 = 1) := of_decide_eq_false h1
-            omega
-      have hIH := ih (a / 2) (Nat.div_lt_self (Nat.pos_of_ne_zero ha0) (by decide)) (b / 2) hDivAnd
-      have hd1 := Nat.div_add_mod (a ||| b) 2
-      have hd2 := Nat.div_add_mod a 2
-      have hd3 := Nat.div_add_mod b 2
-      rw [hDivOr, hIH, hModOr] at hd1; omega
-
 private theorem nat_or_mul_pow {a b k : Nat} (ha : a < 2 ^ k) :
-    (a ||| (b * 2 ^ k)) = a + b * 2 ^ k := by
-  apply nat_or_eq_add_of_and_zero
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_and, Nat.zero_testBit]
-  by_cases hi : i < k
-  · rw [Nat.mul_comm, Nat.testBit_two_pow_mul, decide_eq_false (Nat.not_le.mpr hi)]; simp
-  · have hF : a.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha
-      (Nat.pow_le_pow_right (by decide) (by omega)))
-    rw [hF]; rfl
+    (a ||| (b * 2 ^ k)) = a + b * 2 ^ k :=
+  LeanQbe.T.FC.Wnf.nat_or_eq_add_of_lt_mod ha (Nat.mul_mod_left b (2 ^ k))
 
 private theorem bv32_shl_u8_toNat (x : UInt8) (s : Nat) (hs : s ≤ 24) :
     ((x.toBitVec.zeroExtend 32) <<< s).toNat = x.toNat * 2 ^ s := by
-  rw [BitVec.toNat_shiftLeft, u8_zext32_toNat, Nat.shiftLeft_eq]
   have hx := x.toNat_lt
   have hpow : 2 ^ s ≤ 2 ^ 24 := Nat.pow_le_pow_right (by decide) hs
   have hlt : x.toNat * 2 ^ s < 2 ^ 32 := by
-    have h1 := Nat.mul_le_mul_left x.toNat hpow; omega
-  exact Nat.mod_eq_of_lt hlt
-
-private theorem bv32_shl25_shr7_u8 (x : UInt8) :
-    (((x.toBitVec.zeroExtend 32) <<< 25) >>> 7).toNat = (x.toNat % 128) * 2 ^ 18 := by
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, u8_zext32_toNat,
-      Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-  have hmod : x.toNat * 2 ^ 25 % 2 ^ 32 = (x.toNat % 128) * 2 ^ 25 := by
-    rw [show (2 : Nat) ^ 32 = 128 * 2 ^ 25 from rfl, Nat.mul_mod_mul_right]
-  rw [hmod, show (2 : Nat) ^ 25 = 2 ^ 18 * 2 ^ 7 from rfl, ← Nat.mul_assoc,
-      Nat.mul_div_cancel _ (by decide)]
+    have := Nat.mul_le_mul_left x.toNat hpow; omega
+  rw [BitVec.toNat_shiftLeft, show (x.toBitVec.zeroExtend 32).toNat = x.toNat by wnf_omega,
+    Nat.shiftLeft_eq, Nat.mod_eq_of_lt hlt]
 
 private theorem or3_toNat (a b c : UInt8) (s : Nat) (hs : s ≤ 8) :
     (((b.toBitVec.zeroExtend 32 <<< (s + 8)) ||| (a.toBitVec.zeroExtend 32 <<< s)) |||
@@ -218,8 +142,7 @@ private theorem or3_toNat (a b c : UInt8) (s : Nat) (hs : s ≤ 8) :
     rw [Nat.pow_add, Nat.mul_comm (2 ^ s)]
     exact Nat.mul_lt_mul_of_pos_right ha (Nat.two_pow_pos s)
   have habS : a.toNat * 2 ^ s + b.toNat * 2 ^ (s + 8) < 2 ^ (s + 16) := by
-    have hB : (b.toNat + 1) * 2 ^ (s + 8) ≤ 2 ^ 8 * 2 ^ (s + 8) :=
-      Nat.mul_le_mul_right _ (by omega)
+    have hB := Nat.mul_le_mul_right (2 ^ (s + 8)) (show b.toNat + 1 ≤ 2 ^ 8 by omega)
     rw [Nat.add_mul, Nat.one_mul] at hB
     rw [show (2 : Nat) ^ (s + 16) = 2 ^ 8 * 2 ^ (s + 8) by
       rw [← Nat.pow_add, show 8 + (s + 8) = s + 16 by omega]]
@@ -241,34 +164,15 @@ private theorem or4_toNat (a b c d : UInt8) :
     (((b.toBitVec.zeroExtend 32 <<< 8) ||| a.toBitVec.zeroExtend 32) |||
       ((c.toBitVec.zeroExtend 32 <<< 16) ||| (d.toBitVec.zeroExtend 32 <<< 24))).toNat =
       a.toNat + b.toNat * 2 ^ 8 + c.toNat * 2 ^ 16 + d.toNat * 2 ^ 24 := by
-  have ha := a.toNat_lt; have hb := b.toNat_lt; have hc := c.toNat_lt
-  rw [BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or, u8_zext32_toNat,
-      bv32_shl_u8_toNat b 8 (by decide), bv32_shl_u8_toNat c 16 (by decide),
-      bv32_shl_u8_toNat d 24 (by decide)]
-  rw [Nat.or_comm (b.toNat * 2 ^ 8), nat_or_mul_pow (k := 8) (by omega)]
-  have hcd : (c.toNat * 2 ^ 16 ||| d.toNat * 2 ^ 24) = (c.toNat + d.toNat * 2 ^ 8) * 2 ^ 16 := by
-    rw [show d.toNat * 2 ^ 24 = (d.toNat * 2 ^ 8) * 2 ^ 16 from by rw [Nat.mul_assoc]]
-    rw [show c.toNat * 2 ^ 16 ||| d.toNat * 2 ^ 8 * 2 ^ 16 =
-          (c.toNat ||| d.toNat * 2 ^ 8) * 2 ^ 16 by
-      apply Nat.eq_of_testBit_eq; intro i
-      rw [Nat.testBit_or, Nat.mul_comm _ (2 ^ 16), Nat.mul_comm _ (2 ^ 16),
-          Nat.mul_comm _ (2 ^ 16), Nat.testBit_two_pow_mul, Nat.testBit_two_pow_mul,
-          Nat.testBit_two_pow_mul]
-      by_cases hi : 16 ≤ i <;> simp [hi, Nat.testBit_or]]
-    rw [nat_or_mul_pow (k := 8) (by omega)]
-  rw [hcd, nat_or_mul_pow (k := 16) (by omega), Nat.add_mul, Nat.mul_assoc]
-  rw [show (2 : Nat) ^ 8 * 2 ^ 16 = 2 ^ 24 from rfl, ← Nat.add_assoc]
+  wnf_omega
 
 private theorem or3_top_toNat (a b c : UInt8) :
     (((b.toBitVec.zeroExtend 32 <<< 10) ||| (a.toBitVec.zeroExtend 32 <<< 2)) |||
       ((c.toBitVec.zeroExtend 32 <<< 25) >>> 7)).toNat =
       (a.toNat + b.toNat * 2 ^ 8 + (c.toNat % 128) * 2 ^ 16) * 2 ^ 2 := by
-  have ha := a.toNat_lt; have hb := b.toNat_lt
-  rw [BitVec.toNat_or, BitVec.toNat_or, bv32_shl_u8_toNat a 2 (by decide),
-      bv32_shl_u8_toNat b 10 (by decide), bv32_shl25_shr7_u8 c,
-      Nat.or_comm (b.toNat * 2 ^ 10), nat_or_mul_pow (k := 10) (by omega),
-      nat_or_mul_pow (k := 18) (by omega)]
-  omega
+  have htop : (((c.toBitVec.zeroExtend 32) <<< 25) >>> 7).toNat = (c.toNat % 128) * 2 ^ 18 := by
+    wnf_omega
+  rw [BitVec.toNat_or, htop]; wnf_omega
 
 private theorem pow2_mul {a b c : Nat} (h : a + b = c) : (2 : Nat) ^ a * 2 ^ b = 2 ^ c := by
   rw [← Nat.pow_add, h]
@@ -339,13 +243,11 @@ private theorem leBytes_split32 (b : Nat → UInt8) :
   have hRng : List.range 32 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
       16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] := by decide
   have h4lt (i0 i1 i2 i3 : Nat) : n i0 + n i1 * 2 ^ 8 + n i2 * 2 ^ 16 + n i3 * 2 ^ 24 < 2 ^ 32 := by
-    have := (b i0).toNat_lt; have := (b i1).toNat_lt; have := (b i2).toNat_lt
-    have := (b i3).toNat_lt; dsimp only [n]; omega
+    dsimp only [n]; wnf_omega
   have h3lt (i0 i1 i2 : Nat) : n i0 + n i1 * 2 ^ 8 + n i2 * 2 ^ 16 < 2 ^ 24 := by
-    have := (b i0).toNat_lt; have := (b i1).toNat_lt; have := (b i2).toNat_lt
-    dsimp only [n]; omega
+    dsimp only [n]; wnf_omega
   have h3top : n 29 + n 30 * 2 ^ 8 + (n 31 % 128) * 2 ^ 16 < 2 ^ 23 := by
-    have := (b 29).toNat_lt; have := (b 30).toNat_lt; dsimp only [n]; omega
+    dsimp only [n]; wnf_omega
   have hLoLt : lo16 < 2 ^ 128 :=
     nat_pack_lt (by decide : 104 + 24 = 128)
       (nat_pack_lt (by decide : 80 + 24 = 104)
@@ -406,9 +308,7 @@ public theorem dalekFromBytesLimbs_val (b : Nat → UInt8) :
     leBytesToNat ((List.range 32).map b) / 2 ^ 255 = (b 31).toNat / 128 ∧
     ∀ i : Fin 10, (L i).toNat < 2 ^ 60 := by
   intro L
-  have hz : ∀ x : BitVec 32, (x.zeroExtend 64).toNat = x.toNat := fun x => by
-    change (x.setWidth 64).toNat = x.toNat
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+  have hz : ∀ x : BitVec 32, (x.zeroExtend 64).toNat = x.toNat := fun x => by wnf_omega
   obtain ⟨hSplit, hLt⟩ := leBytes_split32 b
   have hMod : leBytesToNat ((List.range 32).map b) % 2 ^ 255 =
       ((b 0).toNat + (b 1).toNat * 2 ^ 8 + (b 2).toNat * 2 ^ 16 + (b 3).toNat * 2 ^ 24 +
@@ -753,58 +653,32 @@ private theorem dalekDecompressSelect_sound (y sign u v cand : Nat)
   have hResZ : res.2.Z = 1 := rfl
   have hResT : res.2.T = feMul xOut y := rfl
   have hr1Lt : r1 < p25519 := by
-    by_cases h : (s4 || s0) = true
-    · change (if (s4 || s0) = true then feMul cand edSqrtM1 else cand) < p25519
-      rw [ite_eq_left h]; exact feMul_lt _ _
-    · change (if (s4 || s0) = true then feMul cand edSqrtM1 else cand) < p25519
-      rw [ite_eq_right h]; exact hCandLt
-  have hr2Lt : r2 < p25519 := by
-    by_cases h : r1 % 2 = 1
-    · change (if r1 % 2 = 1 then feNeg r1 else r1) < p25519
-      rw [ite_eq_left h]; exact feNeg_lt _
-    · change (if r1 % 2 = 1 then feNeg r1 else r1) < p25519
-      rw [ite_eq_right h]; exact hr1Lt
+    dsimp only [r1]; split <;> first | exact feMul_lt _ _ | exact hCandLt
+  have hr2Lt : r2 < p25519 := by dsimp only [r2]; split <;> first | exact feNeg_lt _ | exact hr1Lt
   have hxLt : xOut < p25519 := by
-    by_cases h : sign = 1
-    · change (if sign = 1 then feNeg r2 else r2) < p25519
-      rw [ite_eq_left h]; exact feNeg_lt _
-    · change (if sign = 1 then feNeg r2 else r2) < p25519
-      rw [ite_eq_right h]; exact hr2Lt
+    dsimp only [xOut]; split <;> first | exact feNeg_lt _ | exact hr2Lt
   have hxOutEq : xOut = if r1 % 2 ≠ sign then feNeg r1 else r1 := by
     change (if sign = 1 then feNeg (if r1 % 2 = 1 then feNeg r1 else r1)
       else (if r1 % 2 = 1 then feNeg r1 else r1)) = _
-    have hr1p : r1 % 2 < 2 := Nat.mod_lt _ (by decide)
     by_cases h1 : r1 % 2 = 1 <;> by_cases hs : sign = 1
-    · rw [ite_eq_left h1, ite_eq_left hs, ite_eq_right (by rw [h1, hs]; exact fun h => h rfl),
-          feNeg_invol hr1Lt]
-    · have hs0 := eq_zero_of_lt2_ne1 hSignLt hs
-      rw [ite_eq_left h1, ite_eq_right hs, ite_eq_left (by rw [h1, hs0]; decide)]
-    · have h10 := eq_zero_of_lt2_ne1 hr1p h1
-      rw [ite_eq_right h1, ite_eq_left hs, ite_eq_left (by rw [h10, hs]; decide)]
-    · have h10 := eq_zero_of_lt2_ne1 hr1p h1
-      have hs0 := eq_zero_of_lt2_ne1 hSignLt hs
-      rw [ite_eq_right h1, ite_eq_right hs, ite_eq_right (by rw [h10, hs0]; exact fun h => h rfl)]
+    · rw [ite_eq_left h1, ite_eq_left hs, ite_eq_right (by omega), feNeg_invol hr1Lt]
+    · rw [ite_eq_left h1, ite_eq_right hs, ite_eq_left (by omega)]
+    · rw [ite_eq_right h1, ite_eq_left hs, ite_eq_left (by omega)]
+    · rw [ite_eq_right h1, ite_eq_right hs, ite_eq_right (by omega)]
   have hr2Even : r2 % 2 = 0 := by
     change (if r1 % 2 = 1 then feNeg r1 else r1) % 2 = 0
-    have hr1p : r1 % 2 < 2 := Nat.mod_lt _ (by decide)
     by_cases h1 : r1 % 2 = 1
-    · rw [ite_eq_left h1]
-      have hpos : 0 < r1 := Nat.pos_of_ne_zero fun h0 => by rw [h0] at h1; cases h1
-      rw [feNeg_parity hpos hr1Lt, h1]
-    · rw [ite_eq_right h1]; exact eq_zero_of_lt2_ne1 hr1p h1
+    · rw [ite_eq_left h1, feNeg_parity (by omega) hr1Lt, h1]
+    · rw [ite_eq_right h1]; omega
   have hxPar : xOut ≠ 0 → xOut % 2 = sign := by
-    intro hne
-    change (if sign = 1 then feNeg r2 else r2) ≠ 0 at hne
-    change (if sign = 1 then feNeg r2 else r2) % 2 = sign
+    intro hne; dsimp only [xOut] at hne ⊢
     by_cases hs : sign = 1
     · rw [ite_eq_left hs] at hne ⊢
       have hr2Pos : 0 < r2 := Nat.pos_of_ne_zero fun h0 => hne (by rw [h0, feNeg_self_zero])
       rw [feNeg_parity hr2Pos hr2Lt, hr2Even, hs]
-    · rw [ite_eq_right hs, hr2Even, eq_zero_of_lt2_ne1 hSignLt hs]
+    · rw [ite_eq_right hs, hr2Even]; omega
   have hSqrX : feSqr xOut = feSqr r1 := by
-    rw [hxOutEq]; by_cases h : r1 % 2 ≠ sign
-    · rw [ite_eq_left h]; exact feSqr_feNeg r1
-    · rw [ite_eq_right h]
+    rw [hxOutEq]; split <;> first | exact feSqr_feNeg r1 | rfl
   have hs3_t : check = u → s3 = true := fun h => decide_eq_true h
   have hs3_f : check ≠ u → s3 = false := fun h => decide_eq_false h
   have hs4_t : check = feNeg u → s4 = true := fun h => decide_eq_true h
@@ -846,50 +720,33 @@ private theorem dalekDecompressSelect_sound (y sign u v cand : Nat)
         if x0 = 0 ∧ sign = 1 then none
         else some (ExtPoint.mk (if x0 % 2 ≠ sign then feNeg x0 else x0) y 1
           (feMul (if x0 % 2 ≠ sign then feNeg x0 else x0) y))) = _
+    have hMatch : ∀ x0, x0 < p25519 → r1 = x0 →
+        (if x0 = 0 ∧ sign = 1 then none
+         else some (ExtPoint.mk (if x0 % 2 ≠ sign then feNeg x0 else x0) y 1
+           (feMul (if x0 % 2 ≠ sign then feNeg x0 else x0) y))) =
+        if xOut = 0 ∧ sign = 1 then none else some ⟨xOut, y, 1, feMul xOut y⟩ := by
+      intro x0 hx0Lt hr1Eq
+      have hxEq0 : (xOut = 0) ↔ (x0 = 0) := by
+        rw [hxOutEq, hr1Eq]; split <;> first | exact feNeg_eq_zero_iff hx0Lt | rfl
+      by_cases hc0 : x0 = 0 ∧ sign = 1
+      · rw [ite_eq_left hc0, ite_eq_left ⟨hxEq0.mpr hc0.1, hc0.2⟩]
+      · rw [ite_eq_right hc0,
+          ite_eq_right (fun h : xOut = 0 ∧ sign = 1 => hc0 ⟨hxEq0.mp h.1, h.2⟩), hxOutEq, hr1Eq]
     by_cases hU : check = u
     · have hOr : (s3 || s4) = true := by rw [hs3_t hU, Bool.true_or]
       rw [ite_eq_left hU, hOr, ite_eq_left rfl]
-      have hr1Eq : r1 = cand := by
-        by_cases hu0 : u = 0
-        · have hc0 : cand = 0 := hZeroCand hu0
-          rw [hr1_def, hc0]; by_cases h : (s4 || s0) = true
-          · rw [ite_eq_left h]; unfold feMul; rw [Nat.zero_mul, Nat.zero_mod]
-          · rw [ite_eq_right h]
-        · have huPos : 0 < u := Nat.pos_of_ne_zero hu0
-          have h4F := hs4_f (by rw [hU]; exact feNeg_ne_self_of_pos huPos huLt)
-          have h0F := hs0_f (by rw [hU]; exact feNeg_mul_i_ne_self huPos huLt)
-          rw [hr1_def, h4F, h0F]; rfl
-      have hxEq0 : (xOut = 0) ↔ (cand = 0) := by
-        rw [hxOutEq, hr1Eq]; by_cases h : cand % 2 ≠ sign
-        · rw [ite_eq_left h]; exact feNeg_eq_zero_iff hCandLt
-        · rw [ite_eq_right h]
-      change (if cand = 0 ∧ sign = 1 then none else
-        some (ExtPoint.mk (if cand % 2 ≠ sign then feNeg cand else cand) y 1
-          (feMul (if cand % 2 ≠ sign then feNeg cand else cand) y))) = _
-      by_cases hc0 : cand = 0 ∧ sign = 1
-      · have hX0 : xOut = 0 ∧ sign = 1 := ⟨hxEq0.mpr hc0.1, hc0.2⟩
-        rw [ite_eq_left hc0, ite_eq_left hX0]
-      · have hNotX0 : ¬(xOut = 0 ∧ sign = 1) := fun h => hc0 ⟨hxEq0.mp h.1, h.2⟩
-        rw [ite_eq_right hc0, ite_eq_right hNotX0, hxOutEq, hr1Eq]
+      refine hMatch cand hCandLt ?_
+      by_cases hu0 : u = 0
+      · rw [hr1_def, hZeroCand hu0]; split
+        · unfold feMul; rw [Nat.zero_mul, Nat.zero_mod]
+        · rfl
+      · have huPos : 0 < u := Nat.pos_of_ne_zero hu0
+        rw [hr1_def, hs4_f (by rw [hU]; exact feNeg_ne_self_of_pos huPos huLt),
+            hs0_f (by rw [hU]; exact feNeg_mul_i_ne_self huPos huLt)]; rfl
     · by_cases hNU : check = feNeg u
       · have hOr : (s3 || s4) = true := by rw [hs4_t hNU, Bool.or_true]
         rw [ite_eq_right hU, ite_eq_left hNU, hOr, ite_eq_left rfl]
-        have hr1Eq : r1 = feMul cand edSqrtM1 := by
-          rw [hr1_def, hs4_t hNU, Bool.true_or, ite_eq_left rfl]
-        have hxEq0 : (xOut = 0) ↔ (feMul cand edSqrtM1 = 0) := by
-          rw [hxOutEq, hr1Eq]; by_cases h : feMul cand edSqrtM1 % 2 ≠ sign
-          · rw [ite_eq_left h]; exact feNeg_eq_zero_iff (feMul_lt _ _)
-          · rw [ite_eq_right h]
-        change (if feMul cand edSqrtM1 = 0 ∧ sign = 1 then none else
-          some (ExtPoint.mk (if feMul cand edSqrtM1 % 2 ≠ sign then
-              feNeg (feMul cand edSqrtM1) else feMul cand edSqrtM1) y 1
-            (feMul (if feMul cand edSqrtM1 % 2 ≠ sign then
-              feNeg (feMul cand edSqrtM1) else feMul cand edSqrtM1) y))) = _
-        by_cases hc0 : feMul cand edSqrtM1 = 0 ∧ sign = 1
-        · have hX0 : xOut = 0 ∧ sign = 1 := ⟨hxEq0.mpr hc0.1, hc0.2⟩
-          rw [ite_eq_left hc0, ite_eq_left hX0]
-        · have hNotX0 : ¬(xOut = 0 ∧ sign = 1) := fun h => hc0 ⟨hxEq0.mp h.1, h.2⟩
-          rw [ite_eq_right hc0, ite_eq_right hNotX0, hxOutEq, hr1Eq]
+        exact hMatch _ (feMul_lt _ _) (by rw [hr1_def, hs4_t hNU, Bool.true_or, ite_eq_left rfl])
       · have hOr : (s3 || s4) = false := by rw [hs3_f hU, hs4_f hNU]; rfl
         rw [ite_eq_right hU, ite_eq_right hNU, hOr, ite_eq_right (by decide)]
 

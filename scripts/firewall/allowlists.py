@@ -67,6 +67,7 @@ def _arch_prefixes(arch: str, jits: tuple[str, ...], krk: str) -> tuple[str, ...
         f"LeanQbe.T.Examples.NumOpt.{arch}.",
         f"LeanQbe.T.Examples.Flint.{arch}.",
         f"LeanQbe.T.Examples.BRep.{arch}.",
+        f"LeanQbe.T.Examples.BRep.Query.{arch}.",
         f"Kraken.{krk}",
     )
 
@@ -98,7 +99,7 @@ PURITY_FORBIDDEN_DECL_RE = re.compile(
 PURITY_REF_FORBIDDEN_IMP_RE = re.compile(
     r"(?:^|\.)(?:Kraken|Frontend\.C0|T\.Logic|Src|Spec|Proof)(?:\.|$)"
 )
-# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (3 files, shrink-only).
+# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (1 file, shrink-only).
 PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
     f"LeanQbe/T/Examples/Bitblast/Ref/{mod}.lean": frozenset(names.split())
     for mod, names in (
@@ -111,21 +112,6 @@ PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
             "take_succ_toList evalNode_gate evalLit_zero evalLit_one u32_xor1_lsr1 "
             "u32_xor1_and1 evalLit_xor_one pushNode_extends pushNode_wf pushNode_evalLit "
             "SliceDenotes.extend",
-        ),
-        (
-            "BVProg",
-            "allU32_of_isU32_and parseVars_allU32 parseCwords_allU32 parseNodes_allU32 "
-            "parseWords_allU32 u32OfBytesLE_word bytesToWordsLE_wordsToBytesLE "
-            "parse_wordsToBytesLE parse_of_words unsat_of_bv_solve_words",
-        ),
-        (
-            "Tseitin",
-            "litToDimacs_eval litToDimacs_neg_eval clause_sat_of_mem_eval andClauses_sat "
-            "iteClauses_sat foldl_cnf_sat tseitin_sound_of_clauses u32_xor1_shr1_toNat "
-            "u32_and_and1_ne_zero detectIte_bounds detectIte_evalNode gateClauses_sat "
-            "tseitin_sound foldl_cnf_clauses_toList litToDimacs_bounds "
-            "tseitinClauses_length_le tseitinClauses_lit_bounds validDimacs_tseitin "
-            "parseDimacs_encodeDimacs_tseitin",
         ),
     )
 }
@@ -157,132 +143,28 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 
 # Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
 _PURITY_SPEC_GF_SPEC = """\
-Examples/Arisca/Spec: Driver=19 Header=14 Module=12 Parse=9 Poly=20 Sem=2
-Examples/Arisca/Spec/Lib: WasmGuest
-Examples/Arisca/Spec/Module: Base arisca_full_solve_and_check_aig
-  arisca_full_solve_and_check_bytes
-Examples/Bitblast/Spec: Aig=36 ArtSolver=11 Driver=17 Hdr=3 OpsCore=42 OpsDivCpop=30
-  OpsShiftMul=39 Tseitin=19 Validate=11
-Examples/Bitblast/Spec/ArtSolver: bv_check_miter_root bv_eval_miter_with_retry bv_fill_miter_olit
-  bv_solve_bytes_arisca bv_solve_bytes_arisca_native
-Examples/Bitblast/Spec/Driver: Base=2 bv_eval_node=3 bv_eval_ops_core bv_eval_ops_div_cpop
-  bv_eval_ops_shift_mul bv_eval_program=3 bv_init_workspace bv_solve_bytes
-Examples/Bitblast/Spec/Lib: AigTemplates=2 AtSpecs=3 DriverTemplates=5 OpsCoreTemplates=2
-  OpsDivCpopExterns=3 OpsShiftMulExterns=3
-Examples/Bitblast/Spec/Tseitin: Base bv_coi_mark bv_dec_len bv_dimacs_write bv_lit_bytes
-  bv_write_clause_end bv_write_dec bv_write_dimacs_hdr bv_write_lit
-Examples/Bitblast/Spec/Validate: Base bv_count_atoms bv_read_u32 bv_validate bv_validate_node
-Examples/Cec/Witness/Spec: Core
-Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Deduce=10 Dense=25
-  Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=35 Forward=19 HdrFrame=5 Heap=10
-  Internal=6 Learn=11 Lucky=11 Minimize=14 PropSearch=19 Reduce=12 Search=23 Sweep=42 Tiers=39
-  Transitive=11 Vivify=26
-Examples/Kissat/Spec/Analyze: Base=25 kissat_analyze kissat_analyze_core
-  kissat_analyze_failed_literal kissat_analyze_reason_side_literals
-  kissat_restore_bump_analyzed_mode
-Examples/Kissat/Spec/Arena: Base kissat_allocate_clause kissat_arena_next
-Examples/Kissat/Spec/Backbone: Base=5 kissat_count_watches
-Examples/Kissat/Spec/Backtrack: Base=2 kissat_deactivate_variable
-Examples/Kissat/Spec/Clause: Base=6
-Examples/Kissat/Spec/Collect: Base=3 kissat_dense_collect kissat_flush_elim_large_clauses
-  kissat_flush_large_connected kissat_flush_large_watches_dedup kissat_mark_reason_clauses_impl
-  kissat_move_redundant_buffered kissat_move_redundant_clauses_to_end kissat_move_redundant_pass2
-  kissat_sparse_collect kissat_sparse_collect_impl kissat_sparse_sweep_clause
-  kissat_watch_large_clauses
-Examples/Kissat/Spec/Compact: Base=32 kissat_compact kissat_compact_arena
-  kissat_compact_assign_map kissat_compact_binaries kissat_compact_flush_trail kissat_compact_heap
-  kissat_compact_queue kissat_compact_queue_sift kissat_compact_record_extend
-  kissat_compact_variables kissat_compacting
-Examples/Kissat/Spec/Config: kissat_config_flag kissat_config_get kissat_config_has_id
-  kissat_config_masks kissat_config_presets kissat_config_restartint kissat_config_stable
-  kissat_config_target kissat_set_configuration
-Examples/Kissat/Spec/Congruence: Base=3
-Examples/Kissat/Spec/Decide: Base=3
-Examples/Kissat/Spec/Deduce: Base=27 kissat_analyze_literal kissat_analyze_reason
-  kissat_binary_on_the_fly_strengthen kissat_deduce_first_uip_clause
-  kissat_large_on_the_fly_strengthen kissat_on_the_fly_subsume kissat_reset_analyzed
+Examples/Kissat/Spec: Analyze Arena ArrSet=41 Compact Congruence=3 Dimacs=4 DimacsDoc=50 Extend
+  HdrFrame=5 Heap Lucky Reduce Search=23 Sweep=3 Vivify=3 Walk=3
+Examples/Kissat/Spec/Arena: Base
+Examples/Kissat/Spec/Backtrack: Base=2
+Examples/Kissat/Spec/Clause: Base=3
+Examples/Kissat/Spec/Collect: Base=3
+Examples/Kissat/Spec/Compact: Base=29
 Examples/Kissat/Spec/Definition: Base=3
-Examples/Kissat/Spec/Dense: Base=28 kissat_count_occurrences kissat_dense_flush_units
-  kissat_dense_propagate kissat_dense_propagate_literal kissat_enter_dense_mode
-  kissat_enter_dense_mode_cong kissat_enter_dense_mode_extended kissat_enter_dense_mode_opts
-  kissat_forward_mark_removed_clause kissat_resume_sparse_mode kissat_resume_sparse_nosort
-Examples/Kissat/Spec/Dimacs: Base kissat_check_model kissat_is_digit kissat_is_ws kissat_next_lit
-  kissat_parse_header kissat_read_nat kissat_skip_clause kissat_skip_ws1 kissat_skip_ws_comments
-Examples/Kissat/Spec/Eliminate: Base=47 kissat_bve_collect_occurrences
-  kissat_bve_commit_resolvents kissat_bve_extend_need kissat_bve_flush_units_while_connected
-  kissat_bve_weaken_clauses kissat_bve_weaken_unit kissat_elim_heap_pop kissat_elim_heap_update
-  kissat_eliminate kissat_eliminate_variable kissat_eliminate_variables
-  kissat_generate_resolvent_pair_lit kissat_has_elim_candidates
-Examples/Kissat/Spec/Extend: Base=3 kissat_extend kissat_extend_stack kissat_unpermute_model
-  kissat_weaken_binary kissat_weaken_clause
-Examples/Kissat/Spec/Factor: Base=6
-Examples/Kissat/Spec/Float64: Base f64s_add f64u_add f64u_add_slow f64u_div f64u_from_u64
-  f64u_inv_u64 f64u_log10_u64 f64u_msb64 f64u_mul f64u_round_pack f64u_sub f64u_to_u64
-  kissat_get_watermark4 kissat_nlogpown kissat_set_watermark4 u64_mul128
-Examples/Kissat/Spec/Forward: Base=21 kissat_forward_check_clause kissat_forward_collect_and_sort
-  kissat_forward_connect_subsumer kissat_forward_flush_large kissat_forward_reconnect_irredundant
-  kissat_forward_scan_literal kissat_forward_subsume_during_elimination
-  kissat_remove_duplicated_binaries
-Examples/Kissat/Spec/Gates: Base=2
-Examples/Kissat/Spec/Heap: Base kissat_bubble_down kissat_bubble_up kissat_pop_heap
-  kissat_push_heap
-Examples/Kissat/Spec/Internal: Base=2 kissat_calc_extend_cap kissat_calc_max_vars
-  kissat_calc_scratch_cap kissat_classify kissat_fixed_bytes kissat_init_arenas
-  kissat_init_fresh_variable kissat_init_header kissat_init_ptrs kissat_zero_tables_part1
-  kissat_zero_tables_part2
-Examples/Kissat/Spec/Kitten: Base
-Examples/Kissat/Spec/Learn: Base=19 kissat_determine_new_level kissat_eagerly_subsume_last_learned
-  kissat_learn_clause kissat_one_literal_on_conflict_level
-Examples/Kissat/Spec/Lib: ArrContract
-Examples/Kissat/Spec/Limits: Base=2
-Examples/Kissat/Spec/Lucky: Base=16 kissat_lucky kissat_lucky_order kissat_lucky_polar
-  kissat_lucky_scan
-Examples/Kissat/Spec/Minimize: Base=3 kissat_minimize_literal kissat_minimize_mark
-  kissat_shrink_and_minimize_impl kissat_shrink_block kissat_shrink_lower_literal
-  kissat_sort_deduced_clause
-Examples/Kissat/Spec/Parse: Base=4
+Examples/Kissat/Spec/Dense: Base=26
+Examples/Kissat/Spec/Dimacs: Base
+Examples/Kissat/Spec/Extend: Base
+Examples/Kissat/Spec/Float64: Base
+Examples/Kissat/Spec/Heap: Base
+Examples/Kissat/Spec/Internal: Base
+Examples/Kissat/Spec/Limits: Base
+Examples/Kissat/Spec/Parse: Base
 Examples/Kissat/Spec/Probe: Base=3
-Examples/Kissat/Spec/PropSearch: Base=35 kissat_flush_delayed_slow kissat_flush_delayed_watches
-  kissat_flush_trail kissat_propagate_beyond_conflicts kissat_propagate_ignore
-  kissat_propagate_ignore_hot kissat_propagate_watch_overflow kissat_search_propagate
-Examples/Kissat/Spec/Reduce: Base=18 kissat_reduce kissat_reduce_purge kissat_reducible_less
-  kissat_reducible_sift kissat_sort_reducibles
-Examples/Kissat/Spec/Ref: Base=98 Dimacs=2 Sweep=21
-Examples/Kissat/Spec/Reorder: Base
-Examples/Kissat/Spec/Restart: Base=3
-Examples/Kissat/Spec/Search: Base=14 kissat_preprocess kissat_search kissat_simplify
-  kissat_solve_bytes kissat_solve_bytes_seeded
-Examples/Kissat/Spec/Substitute: Base=3
-Examples/Kissat/Spec/Sweep: Base=50 kissat_sweep kissat_sweep_add_cone
-  kissat_sweep_add_imported_clause kissat_sweep_apply_core kissat_sweep_backbone_units
-  kissat_sweep_collect_candidates kissat_sweep_equivalence_classes kissat_sweep_next_scheduled
-  kissat_sweep_randomize_phases kissat_sweep_refine_partition_stack kissat_sweep_refine_signatures
-  kissat_sweep_schedule_inner kissat_sweep_schedule_outer kissat_sweep_simulate kissat_sweep_solve
-  kissat_sweep_substitute_arena kissat_sweep_substitute_literal kissat_sweep_variable
-  kissat_sweep_variables
-Examples/Kissat/Spec/Tiers: Base=2 kissat_add_ticks kissat_bump_delay
-  kissat_compute_and_set_tier_limits kissat_compute_tier_limits_mode kissat_decision_rate_allow
-  kissat_decision_rate_init kissat_decision_rate_update kissat_delaying kissat_get_tier1_limit
-  kissat_get_tier2_limit kissat_get_watermark=2 kissat_record_glue_used kissat_reduce_delay
-  kissat_set_watermark=2 kissat_sync_tier_limits kissat_tiers_ensure_init kissat_tiers_init
-  kissat_update_tier_limits
-Examples/Kissat/Spec/Transitive: Base=23 kissat_transitive_less kissat_transitive_reduce_literal
-  kissat_transitive_reduction kissat_transitive_sort_candidates
-Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
-  kissat_vivify_best_implied kissat_vivify_best_watch_slice kissat_vivify_clause
-  kissat_vivify_collect kissat_vivify_commit kissat_vivify_deduce kissat_vivify_finish
-  kissat_vivify_instantiate kissat_vivify_mark_garbage kissat_vivify_reestablish
-  kissat_vivify_sift_counts kissat_vivify_simplify kissat_vivify_sort_by_counts
-  kissat_vivify_sort_schedule kissat_vivify_sort_sift kissat_vivify_subsumes_binary
-  kissat_vivify_subsumes_clause kissat_vivify_tier kissat_vivify_tier_match kissat_vivify_unreason
-Examples/Kissat/Spec/Walk: Base=18
-Examples/Kissat/Spec/Watch: Base=3
-Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=3
-Examples/Vibesat/Spec/Cardinality: Base=2 vibesat_card_refute vibesat_card_uf_find
-Examples/Vibesat/Spec/Lib: Wasm
-Examples/Vibesat/Spec/Search: Base vibesat_preprocess_m6 vibesat_solve_bytes_wasm
-LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
-LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2
+Examples/Kissat/Spec/PropSearch: Base=32
+Examples/Kissat/Spec/Reduce: Base
+Examples/Kissat/Spec/Ref: Base=121
+Examples/Kissat/Spec/Search: Base=11
+Examples/Kissat/Spec/Tiers: Base=2
 """
 
 
@@ -322,7 +204,7 @@ M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = tuple(
 )
 M2_SCOPE_RE = re.compile(
     r"^(?:LeanQbe/(?:.*/)?Build/(?:Inl|Amd64|Arm64)/[^/]+\.lean"
-    r"|LeanQbe/T/(?:Amd64|Arm64)/(?:[^/]*Cert[^/]*|LratBytes(?:S[0-3])?)\.lean)$"
+    r"|LeanQbe/T/(?:Amd64|Arm64)/(?:[^/]*Cert[^/]*|LratBytes(?:S[0-3]?)?)\.lean)$"
 )
 M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     (

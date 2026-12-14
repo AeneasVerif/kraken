@@ -1,0 +1,1015 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Logic.CanonicalEnv
+public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Std.Alloc.Spec.Slab
+public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.Core.Name
+public import LeanQbe.T.Examples.LeanKernel.Core.Level
+public import LeanQbe.T.Examples.LeanKernel.Core.Expr
+public import LeanQbe.T.Examples.LeanKernel.Core.Spec
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
+public import LeanQbe.T.Examples.LeanKernel.Env.Spec
+public import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
+public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
+public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
+public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Native.Std3Guard
+meta import Lean
+meta import LeanQbe.T.Native.Std3Guard
+import Kraken.Separation
+
+/-!
+# Honest `Func.wp`-Composed High-Level Validator Soundness Bridges (`Env/InductiveWp2Sound.lean`)
+
+Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `XPost := False`, `<= std3`, `0`
+`sorry`) end-to-end `Func.wp` soundness bridges composing the `Env/InductiveWp2.lean` WP theorems
+directly with the declarative `Spec/Inductive.lean` soundness theorems:
+1. `lk_ind_init_elim_level_wp_sound`: `Func.wp` → `CanLargeElim ∧ lkIndPickElimNamePure_fresh`
+2. `lk_ind_check_positivity_wp_sound`: `Func.wp` → `VInductDecl.IsPosField`
+3. `lk_ind_check_large_elim_wp_sound`: `Func.wp` → `VInductDecl.CanLargeElim`
+   (+ concrete finite `Mem 64` witness `nv_lk_ind_check_large_elim_sound`)
+4. `lk_ind_check_no_nested_aux_wp_sound`: `Func.wp` → `lkExprHasNestedAux e = false`
+   (direct DAG-memoization induction over `lkNestedFindSync` / `lkNestedFindLoop`).
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
+
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
+open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.Level
+open LeanQbe.T.Examples.LeanKernel.Core.Expr LeanQbe.T.Examples.LeanKernel.Core.Spec
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
+open LeanQbe.T.Examples.LeanKernel.Env.Spec LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
+open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
+open LeanQbe.T.Examples.LeanKernel.Env.Inductive LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
+open LeanQbe.T.Examples.LeanKernel.Spec
+open scoped LeanQbe.T.FC
+
+-- Architecture & Accel isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 / Accel imports!
+#eval show Lean.CoreM Unit from do
+  let mods := (← Lean.getEnv).allImportedModuleNames
+  let bad := mods.filter fun m =>
+    let s := m.toString
+    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.Examples.LeanKernel.Accel"
+  if !bad.isEmpty then
+    throwError "Env.InductiveWp2Sound leaked forbidden imports: {bad.toList}"
+
+/-! ## 1. `lk_ind_init_elim_level_wp_sound` & `lk_ind_check_positivity_wp_sound` -/
+
+public section
+
+/-- **Honest `Func.wp` Soundness Bridge (`lk_ind_init_elim_level` → `CanLargeElim` & freshness)**:
+Composes `lk_ind_init_elim_level_wp` with the validated `st->m_has_large_elim` invariant,
+`lkIndPickElimNamePure_fresh`, and `lkIndRecLParams_nodup`. -/
+theorem lk_ind_init_elim_level_wp_sound (Γ : Env)
+    (S_mkU : Spec [i64] [i64]) (hMkUM : SpecMono S_mkU)
+    (S_append : Spec [i64, i64, i64] [i64]) (hAppM : SpecMono S_append)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec) (hLZero : Γ.Has "lk_level_zero" lkLevelZeroSpec)
+    (hMkU : Γ.Has "lk_ind_mk_u_name" S_mkU) (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hInList : Γ.Has "lk_ind_name_in_list" lkIndNameInListSpec)
+    (hAppend : Γ.Has "lk_name_append_index_after" S_append)
+    (hMkParam : Γ.Has "lk_level_mk_param" lkLevelMkParamSpec)
+    (decl : VInductDecl) (lps : List LkName) (hNodup : lps.Nodup)
+    {st : BitVec 64} {m : Mem 64} {Q : Post [i32]}
+    (hLargeSound : ∀ v R, (cell (t := i32) (st + 268#64) v ⋆ R) m → v ≠ 0#32 → decl.CanLargeElim)
+    (hSpec : lkIndInitElimLevelSpec S_mkU S_append (st, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wp Γ lk_ind_init_elim_level.body (st, ()) m
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧
+        (rc = 0#32 →
+          (∃ R, (cell64 (st + 128#64) 1#64 ⋆ R) m') ∨
+          (decl.CanLargeElim ∧ lkIndPickElimNamePure lps ∉ lps ∧
+            (lkIndPickElimNamePure lps :: lps).Nodup)))
+      (fun _ _ _ _ => False) := by
+  apply lk_ind_init_elim_level_wp Γ S_mkU hMkUM S_append hAppM
+    hDec hLZero hMkU hInc hInList hAppend hMkParam
+  rcases hSpec with ⟨hasLE, rt, R0, hm0, hBr⟩
+  refine ⟨hasLE, rt, R0, hm0, ?_⟩
+  by_cases hle0 : hasLE = 0#32
+  · rw [ite_eq_left hle0] at hBr ⊢; rcases hBr with ⟨oldE, R1, hm1, hD⟩
+    refine ⟨oldE, R1, hm1, lkCps_mono lkDecCoreSpec_mono hD fun _ m2 ⟨o2, R2, hm2, hk⟩ =>
+      ⟨o2, R2, hm2, fun m3 hm3 => ⟨hk m3 hm3, fun _ => Or.inl ⟨R2, hm3⟩⟩⟩⟩
+  rw [ite_eq_right hle0] at hBr ⊢
+  have hCan : decl.CanLargeElim :=
+    hLargeSound hasLE (cell64 st rt ⋆ R0) (by rw [← sep_assoc]; exact hm0) hle0
+  refine lkCps_mono hMkUM hBr fun ⟨uBase, ⟨⟩⟩ m2 h2 => ?_
+  dsimp only at h2 ⊢
+  by_cases hu0 : uBase = 0#64
+  · rw [ite_eq_left hu0] at h2 ⊢; exact ⟨h2, fun h => absurd h (by decide)⟩
+  rw [ite_eq_right hu0] at h2 ⊢; rcases h2 with ⟨hR2, hIncS⟩
+  refine ⟨hR2, lkCps_mono lkIncSpec_mono hIncS fun () m3 ⟨lps', hLp⟩ => ⟨lps', ?_⟩⟩
+  have hLMono : ∀ (f : Nat) u idx k m' (Qa Qb : BitVec 64 → LkName → Mem 64 → Prop)
+      (Oa Ob : Mem 64 → Prop),
+      (∀ u n m'', Qa u n m'' → Qb u n m'') → (∀ m'', Oa m'' → Ob m'') →
+      lkIndFreshElimLoop S_append st rt uBase lps' (fun m' => ∃ Rk, (cell64 st rt ⋆ Rk) m')
+        f u idx k m' Qa Oa →
+      lkIndFreshElimLoop S_append st rt uBase lps' (fun m' => ∃ Rk, (cell64 st rt ⋆ Rk) m')
+        f u idx k m' Qb Ob := by
+    intro f; induction f with
+    | zero => intro _ _ _ _ _ _ _ _ _ _ h; exact False.elim h
+    | succ f' ih =>
+      intro u idx k m' Qa Qb Oa Ob hq ho ⟨hK, Na, lp, po, R, hm, hC, hD, hL, hU, hBr'⟩
+      refine ⟨hK, Na, lp, po, R, hm, hC, hD, hL, hU, ?_⟩
+      by_cases hm' : lps'.contains (lkIndElimCand k) = true
+      · rw [ite_eq_left hm'] at hBr' ⊢; rcases hBr' with ⟨h1', h2', hA⟩
+        refine ⟨h1', h2', lkCps_mono hAppM hA fun ⟨nu, ⟨⟩⟩ m4 h4 => ?_⟩
+        dsimp only at h4 ⊢
+        by_cases hnu : nu = 0#64
+        · rw [ite_eq_left hnu] at h4 ⊢
+          exact lkCps_mono lkDecCoreSpec_mono h4 fun _ _ h5 =>
+            lkCps_mono lkDecCoreSpec_mono h5 fun _ m6 => ho m6
+        · rw [ite_eq_right hnu] at h4 ⊢
+          exact lkCps_mono lkDecCoreSpec_mono h4 fun _ m5 =>
+            ih nu (idx + 1#64) (k + 1) m5 _ _ _ _ hq ho
+      · rw [ite_eq_right hm'] at hBr' ⊢; exact hq _ _ _ hBr'
+  refine hLMono _ _ _ _ _ _ _ _ _ (fun uF _ m4 ⟨hR4, hMp⟩ => ⟨hR4,
+    lkCps_mono lkLevelMkParamSpec_mono2 hMp fun ⟨lvl, ⟨⟩⟩ m5 h5 => ?_⟩)
+    (fun mO hO => ⟨hO, fun h => absurd h (by decide)⟩) hLp
+  dsimp only at h5 ⊢
+  by_cases hl0 : lvl = 0#64
+  · rw [ite_eq_left hl0] at h5 ⊢
+    exact lkCps_mono lkDecCoreSpec_mono h5 fun _ _ hq => ⟨hq, fun h => absurd h (by decide)⟩
+  · rw [ite_eq_right hl0] at h5 ⊢; rcases h5 with ⟨oE, R5, hm5, hDo⟩
+    exact ⟨oE, R5, hm5, lkCps_mono lkDecCoreSpec_mono hDo fun _ m6 ⟨o6, R6, hm6, hA⟩ =>
+      ⟨o6, R6, hm6, fun m7 hm7 => lkCps_mono lkDecCoreSpec_mono (hA m7 hm7) fun _ _ hq =>
+        ⟨hq, fun _ => Or.inr ⟨hCan,
+          lkIndPickElimNamePure_fresh lps, lkIndRecLParams_nodup hNodup⟩⟩⟩⟩
+
+/-- **Honest `Func.wp` Soundness Bridge (`lk_ind_check_positivity` → `VInductDecl.IsPosField`)**:
+Composes `lk_ind_check_positivity_wp` with `lkIndCheckPositivityPure_sound`. -/
+theorem lk_ind_check_positivity_wp_sound (Γ : Env)
+    (S_whnf : Spec [i64, i64, i64] [Ty.bool, i64, i32]) (hWhnfM : SpecMono S_whnf)
+    (S_hasOcc : Spec [i64, i64] [i32]) (hOccM : SpecMono S_hasOcc)
+    (S_mkLoc : Spec [i64, i64] [i64]) (hMkLocM : SpecMono S_mkLoc)
+    (S_inst1 : Spec [i64, i64, i64] [i64]) (hInstM : SpecMono S_inst1)
+    (S_validApp : Spec [i64, i64] [i64]) (hValM : SpecMono S_validApp)
+    (hInc : Γ.Has "lk_inc" lkIncSpec) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
+    (hWhnf : Γ.Has "lean__add_inductive_fn__whnf" S_whnf)
+    (hOcc : Γ.Has "lk_ind_has_ind_occ" S_hasOcc)
+    (hMkLoc : Γ.Has "lk_ind_mk_local_decl_for" S_mkLoc)
+    (hInst : Γ.Has "lk_expr_instantiate1" S_inst1)
+    (hVal : Γ.Has "lk_ind_is_valid_ind_app" S_validApp)
+    {decl : VInductDecl} {fi : Nat} {e : VExpr} {st t : BitVec 64} {m : Mem 64} {Q : Post [i32]}
+    (hOccSound : ∀ w m0 Q0, S_hasOcc (st, w, ()) m0 Q0 (fun _ _ _ _ => False) →
+      S_hasOcc (st, w, ()) m0
+        (fun (ho, ()) m1 => Q0 (ho, ()) m1 ∧ (ho = 0#32 → decl.hasIndOcc e = false))
+        (fun _ _ _ _ => False))
+    (hValSound : ∀ w m0 Q0, S_validApp (st, w, ()) m0 Q0 (fun _ _ _ _ => False) →
+      S_validApp (st, w, ()) m0
+        (fun (vid, ()) m1 => Q0 (vid, ()) m1 ∧
+          (vid ≠ 0xFFFFFFFFFFFFFFFF#64 → vid ≠ 0xFFFFFFFFFFFFFFFE#64 →
+            (decl.parseRecField fi e).isSome = true))
+        (fun _ _ _ _ => False))
+    (hSpec : lkIndCheckPositivitySpec S_whnf S_hasOcc S_mkLoc S_inst1 S_validApp
+      (st, t, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wp Γ lk_ind_check_positivity.body (st, t, ()) m
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → decl.IsPosField fi e))
+      (fun _ _ _ _ => False) := by
+  let Q' : Post [i32] := fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → decl.IsPosField fi e)
+  have hNe0 : ∀ {rc : BitVec 32}, rc ≠ 0#32 → ∀ m', Q (rc, ()) m' → Q' (rc, ()) m' :=
+    fun hne _ hq => ⟨hq, fun h => absurd h hne⟩
+  have hLoopS : ∀ rt sH sN fuel cur m0,
+      lkIndPosLoop S_whnf S_hasOcc S_mkLoc S_inst1 S_validApp st rt sH sN fuel cur m0 Q →
+      lkIndPosLoop S_whnf S_hasOcc S_mkLoc S_inst1 S_validApp st rt sH sN fuel cur m0 Q' := by
+    intro rt sH sN fuel; induction fuel with
+    | zero => intro _ _ h; exact False.elim h
+    | succ f ih =>
+      intro cur m0 hL
+      refine lkCps_mono hWhnfM hL fun ⟨ok, w, err, ⟨⟩⟩ m1 h1 => ?_; dsimp only at h1 ⊢
+      by_cases hok : ok = false
+      · rw [ite_eq_left hok] at h1 ⊢
+        exact ⟨h1.1, lkIndPosExit_mono h1.2 (hNe0 h1.1)⟩
+      rw [ite_eq_right hok] at h1 ⊢
+      refine lkCps_mono lkDecCoreSpec_mono h1 fun _ m2 h2 => ?_
+      refine lkCps_mono hOccM (hOccSound w m2 _ h2) fun ⟨ho, ⟨⟩⟩ m3 ⟨h3, hHo0⟩ => ?_
+      dsimp only at h3 ⊢
+      by_cases h2e : ho = 2#32
+      · rw [ite_eq_left h2e] at h3 ⊢; exact lkIndPosExit_mono h3 (hNe0 (by decide))
+      rw [ite_eq_right h2e] at h3 ⊢
+      by_cases h0e : ho = 0#32
+      · rw [ite_eq_left h0e] at h3 ⊢
+        have hPos : decl.IsPosField fi e :=
+          lkIndCheckPositivityPure_sound (by simp [lkIndCheckPositivityPure, hHo0 h0e])
+        exact lkIndPosExit_mono h3 fun _ hq => ⟨hq, fun _ => hPos⟩
+      rw [ite_eq_right h0e] at h3 ⊢
+      refine lkCps_mono lkObjTagSpec_mono h3 fun ⟨tag, ⟨⟩⟩ m4 h4 => ?_; dsimp only at h4 ⊢
+      by_cases ht7 : tag = 7#32
+      · rw [ite_eq_left ht7] at h4 ⊢
+        refine lkCps_mono lkCtorGetSpec_mono h4 fun ⟨dom, ⟨⟩⟩ _ h5 =>
+          lkCps_mono hOccM h5 fun ⟨dho, ⟨⟩⟩ m5 h6 => ?_
+        dsimp only at h6 ⊢
+        by_cases hd2 : dho = 2#32
+        · rw [ite_eq_left hd2] at h6 ⊢; exact lkIndPosExit_mono h6 (hNe0 (by decide))
+        rw [ite_eq_right hd2] at h6 ⊢
+        by_cases hd0 : dho ≠ 0#32
+        · rw [ite_eq_left hd0] at h6 ⊢; exact lkIndPosExit_mono h6 (hNe0 (by decide))
+        rw [ite_eq_right hd0] at h6 ⊢
+        refine lkCps_mono hMkLocM h6 fun ⟨loc, ⟨⟩⟩ m6 h7 => ?_; dsimp only at h7 ⊢
+        by_cases hl0 : loc = 0#64
+        · rw [ite_eq_left hl0] at h7 ⊢; exact lkIndPosExit_mono h7 (hNe0 (by decide))
+        rw [ite_eq_right hl0] at h7 ⊢; rcases h7 with ⟨hR6, hG⟩
+        refine ⟨hR6, lkCps_mono lkCtorGetSpec_mono hG fun ⟨bd, ⟨⟩⟩ m7 ⟨hR7, hI⟩ =>
+          ⟨hR7, lkCps_mono hInstM hI fun ⟨nxt, ⟨⟩⟩ m8 h8 => ?_⟩⟩
+        dsimp only at h8 ⊢
+        by_cases hn0 : nxt = 0#64
+        · rw [ite_eq_left hn0] at h8 ⊢
+          exact lkCps_mono lkDecCoreSpec_mono h8 fun _ _ hEx =>
+            lkIndPosExit_mono hEx (hNe0 (by decide))
+        rw [ite_eq_right hn0] at h8 ⊢
+        exact lkCps_mono lkDecCoreSpec_mono h8 fun _ _ h9 =>
+          lkCps_mono lkDecCoreSpec_mono h9 fun _ m9 => ih nxt m9
+      · rw [ite_eq_right ht7] at h4 ⊢
+        refine lkCps_mono hValM (hValSound w m4 _ h4) fun ⟨vid, ⟨⟩⟩ m5 ⟨h5, hV⟩ => ?_
+        dsimp only at h5 ⊢
+        by_cases hvo : vid = 0xFFFFFFFFFFFFFFFF#64
+        · rw [ite_eq_left hvo] at h5 ⊢; exact lkIndPosExit_mono h5 (hNe0 (by decide))
+        rw [ite_eq_right hvo] at h5 ⊢
+        by_cases hvn : vid ≠ 0xFFFFFFFFFFFFFFFE#64
+        · rw [ite_eq_left hvn] at h5 ⊢
+          have hPos : decl.IsPosField fi e :=
+            lkIndCheckPositivityPure_sound (by simp [lkIndCheckPositivityPure, hV hvo hvn])
+          exact lkIndPosExit_mono h5 fun _ hq => ⟨hq, fun _ => hPos⟩
+        rw [ite_eq_right hvn] at h5 ⊢; exact lkIndPosExit_mono h5 (hNe0 (by decide))
+  apply lk_ind_check_positivity_wp Γ S_whnf hWhnfM S_hasOcc hOccM S_mkLoc hMkLocM
+    S_inst1 hInstM S_validApp hValM hInc hDec hTag hGet hWhnf hOcc hMkLoc hInst hVal
+  rcases hSpec with ⟨rt, sH, sN, R0, hm0, hInc1⟩
+  exact ⟨rt, sH, sN, R0, hm0, lkCps_mono lkIncSpec_mono hInc1 fun () _ h1 =>
+    lkCps_mono lkIncSpec_mono h1 fun () m2 ⟨hR2, fuel, hLp⟩ =>
+      ⟨hR2, fuel, hLoopS rt sH sN fuel t m2 hLp⟩⟩
+
+/-! ## 2. `lk_ind_check_large_elim_wp_sound` + Concrete `Mem 64` Non-Vacuity Witness -/
+
+/-- **Honest `Func.wp` Soundness Bridge (`lk_ind_check_large_elim` → `CanLargeElim`)**:
+Composes `lk_ind_check_large_elim_wp` with `vLevelIsNeverZeroBool_sound` and `VInductDecl.IsKTarget`
+over an arbitrary postcondition `Q`, proving `rc = 0#32 → hasLE ≠ 0#32 → decl.CanLargeElim` across
+all 4 Lean 4.38.0 large-elimination paths (`m_is_not_zero`, `0` ctors, `has_eta`, `m_K_target`). -/
+theorem lk_ind_check_large_elim_wp_sound (Γ : Env)
+    (hCtors : Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2))
+    (hLen : Γ.Has "lk_list_len" lkListLenSpec)
+    {decl : VInductDecl} {st : BitVec 64} {m : Mem 64} {Q : Post [i32]}
+    {hasLE isImpred isNotZ : BitVec 32} {indSz : BitVec 64} {R0 : Mem 64 → Prop}
+    (hMem : (cell (t := i32) (st + 268#64) hasLE ⋆ cell (t := i32) (st + 264#64) isImpred ⋆
+      cell (t := i32) (st + 120#64) isNotZ ⋆ cell64 (st + 176#64) indSz ⋆ R0) m)
+    (hNotZ : isNotZ ≠ 0#32 → vLevelIsNeverZeroBool decl.level = true)
+    (hTypesLen : indSz.toNat = decl.types.length) (hNonEmpty : decl.types ≠ [])
+    (hBody :
+      if hasLE = 0#32 then Q (0#32, ()) m
+      else if isImpred ≠ 0#32 then Q (18#32, ()) m
+      else if isNotZ ≠ 0#32 then Q (0#32, ()) m
+      else if (1#64 : BitVec 64).ult indSz = true then Q (18#32, ()) m
+      else
+        ∃ (indData it0 : BitVec 64) (R1 : Mem 64 → Prop),
+          (cell64 (st + 168#64) indData ⋆ cell64 indData it0 ⋆ R1) m ∧
+          lkCps (lkFieldGetSpec 2) (it0, ()) (fun (ctors, ()) =>
+          lkCps lkListLenSpec (ctors, ()) (fun (nCt, ()) m1 =>
+            (∀ it, decl.types = [it] → nCt.toNat = it.ctors.length) ∧
+            if nCt = 0#64 then Q (0#32, ()) m1
+            else if nCt = 1#64 then
+              ∃ (etaPtr : BitVec 64) (eta0 : BitVec 8) (kTgt : BitVec 32) (R2 : Mem 64 → Prop),
+                (cell64 (st + 280#64) etaPtr ⋆ cell (t := i8) etaPtr eta0 ⋆
+                 cell (t := i32) (st + 124#64) kTgt ⋆ R2) m1 ∧
+                (eta0 ≠ 0#8 → ∀ it c, decl.types = [it] → it.ctors = [c] →
+                  ∀ i, i < c.fields.length → (c.fieldSorts.getD i .zero).IsZero) ∧
+                (kTgt ≠ 0#32 → decl.IsKTarget) ∧
+                Q (if eta0 ≠ 0#8 ∨ kTgt ≠ 0#32 then 0#32 else 18#32, ()) m1
+            else Q (18#32, ()) m1)) m) :
+    Func.wp Γ lk_ind_check_large_elim.body (st, ()) m
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → hasLE ≠ 0#32 → decl.CanLargeElim))
+      (fun _ _ _ _ => False) := by
+  apply lk_ind_check_large_elim_wp Γ hCtors hLen
+  refine ⟨hasLE, isImpred, isNotZ, indSz, R0, hMem, ?_⟩
+  by_cases hle0 : hasLE = 0#32
+  · rw [ite_eq_left hle0] at hBody ⊢
+    exact ⟨hBody, fun _ hne => absurd hle0 hne⟩
+  rw [ite_eq_right hle0] at hBody ⊢
+  by_cases himp : isImpred ≠ 0#32
+  · rw [ite_eq_left himp] at hBody ⊢
+    exact ⟨hBody, fun h _ => absurd h (by decide)⟩
+  rw [ite_eq_right himp] at hBody ⊢
+  by_cases hnz : isNotZ ≠ 0#32
+  · rw [ite_eq_left hnz] at hBody ⊢
+    exact ⟨hBody, fun _ _ => Or.inl (vLevelIsNeverZeroBool_sound (hNotZ hnz))⟩
+  rw [ite_eq_right hnz] at hBody ⊢
+  by_cases hsz : (1#64 : BitVec 64).ult indSz = true
+  · rw [ite_eq_left hsz] at hBody ⊢
+    exact ⟨hBody, fun h _ => absurd h (by decide)⟩
+  rw [ite_eq_right hsz] at hBody ⊢
+  have hTypes1 : ∃ it, decl.types = [it] := by
+    have hle1 : indSz.toNat ≤ 1 := by
+      have hf : (1#64 : BitVec 64).ult indSz = false := Bool.eq_false_iff.mpr hsz
+      simp [BitVec.ult] at hf; exact hf
+    cases hts : decl.types with
+    | nil => exact absurd hts hNonEmpty
+    | cons it rest =>
+      cases rest with
+      | nil => exact ⟨it, rfl⟩
+      | cons _ _ => rw [hts] at hTypesLen; simp at hTypesLen; omega
+  rcases hTypes1 with ⟨it, hTypesEq⟩
+  rcases hBody with ⟨indData, it0, R1, hm1, hCtS⟩
+  refine ⟨indData, it0, R1, hm1,
+    lkCps_mono (lkFieldGetSpec_mono 2) hCtS fun ⟨ctors, ⟨⟩⟩ _ h1 =>
+    lkCps_mono lkListLenSpec_mono h1 fun ⟨nCt, ⟨⟩⟩ m1 ⟨hCtLen, h2⟩ => ?_⟩
+  dsimp only at h2 ⊢
+  have hCtLen' : nCt.toNat = it.ctors.length := hCtLen it hTypesEq
+  by_cases hnc0 : nCt = 0#64
+  · rw [ite_eq_left hnc0] at h2 ⊢
+    have hNil : it.ctors = [] := by
+      subst hnc0
+      cases hc : it.ctors with | nil => rfl | cons _ _ => rw [hc] at hCtLen'; simp at hCtLen'
+    have hCan : decl.CanLargeElim := by
+      unfold VInductDecl.CanLargeElim; right; rw [hTypesEq]; dsimp only; rw [hNil]; trivial
+    exact ⟨h2, fun _ _ => hCan⟩
+  rw [ite_eq_right hnc0] at h2 ⊢
+  by_cases hnc1 : nCt = 1#64
+  · rw [ite_eq_left hnc1] at h2 ⊢
+    have hCtors1 : ∃ c, it.ctors = [c] := by
+      subst hnc1
+      cases hc : it.ctors with
+      | nil => rw [hc] at hCtLen'; simp at hCtLen'
+      | cons c rest =>
+        cases rest with
+        | nil => exact ⟨c, rfl⟩
+        | cons _ _ => rw [hc] at hCtLen'; simp at hCtLen'
+    rcases hCtors1 with ⟨c, hCtorsEq⟩
+    rcases h2 with ⟨etaPtr, eta0, kTgt, R2, hm2, hEta, hKTgt, hQ2⟩
+    refine ⟨etaPtr, eta0, kTgt, R2, hm2, ?_⟩
+    by_cases hok : eta0 ≠ 0#8 ∨ kTgt ≠ 0#32
+    · rw [ite_eq_left hok] at hQ2 ⊢
+      refine ⟨hQ2, fun _ _ => ?_⟩
+      unfold VInductDecl.CanLargeElim; right; rw [hTypesEq]; dsimp only; rw [hCtorsEq]; dsimp only
+      rcases hok with heta | hkt
+      · exact fun i hi => Or.inl (hEta heta it c hTypesEq hCtorsEq i hi)
+      · have hK : decl.IsKTarget := hKTgt hkt
+        unfold VInductDecl.IsKTarget at hK
+        rw [hTypesEq] at hK; dsimp only at hK; rw [hCtorsEq] at hK; dsimp only at hK
+        intro i hi; rw [hK.2] at hi; simp at hi
+    · rw [ite_eq_right hok] at hQ2 ⊢
+      exact ⟨hQ2, fun h _ => absurd h (by decide)⟩
+  · rw [ite_eq_right hnc1] at h2 ⊢
+    exact ⟨h2, fun h _ => absurd h (by decide)⟩
+
+/-- Concrete finite `Mem 64` non-vacuity witness for `lk_ind_check_large_elim_wp_sound`:
+executes `lk_ind_check_large_elim(0x5000)` on `vRoseTreeAuxDecl` (`m_has_large_elim = 1`,
+`m_is_impredicative = 0`, `m_is_not_zero = 1`) and derives
+`rc = 0#32 ∧ vRoseTreeAuxDecl.CanLargeElim`! -/
+theorem nv_lk_ind_check_large_elim_sound :
+    let st : BitVec 64 := 0x5000#64
+    let m0 : Mem 64 :=
+      (Int.toBytes 4 (1#32 : BitVec 32).toInt ++ List.replicate 52 0 ++
+       Int.toBytes 8 (2#64 : BitVec 64).toInt ++ List.replicate 80 0 ++
+       Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+       Int.toBytes 4 (1#32 : BitVec 32).toInt).At (st + 120#64)
+    ∀ (Γ : Env),
+      Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2) →
+      Γ.Has "lk_list_len" lkListLenSpec →
+      Func.wp Γ lk_ind_check_large_elim.body (st, ()) m0
+        (fun (rc, ()) m' => (rc = 0#32 ∧ m' = m0) ∧ (rc = 0#32 → vRoseTreeAuxDecl.CanLargeElim))
+        (fun _ _ _ _ => False) := by
+  dsimp only; intro Γ hc hl
+  let st : BitVec 64 := 0x5000#64
+  let b0 := Int.toBytes 4 (1#32 : BitVec 32).toInt
+  let p1 := List.replicate 52 (0 : UInt8)
+  let b1 := Int.toBytes 8 (2#64 : BitVec 64).toInt
+  let p2 := List.replicate 80 (0 : UInt8)
+  let b2 := Int.toBytes 4 (0#32 : BitVec 32).toInt
+  let b3 := Int.toBytes 4 (1#32 : BitVec 32).toInt
+  let m0 : Mem 64 := (b0 ++ p1 ++ b1 ++ p2 ++ b2 ++ b3).At (st + 120#64)
+  have hm0 : (cell (t := i32) (st + 268#64) 1#32 ⋆ cell (t := i32) (st + 264#64) 0#32 ⋆
+      cell (t := i32) (st + 120#64) 1#32 ⋆ cell64 (st + 176#64) 2#64 ⋆
+      (Eq (p1.At (st + 124#64)) ⋆ Eq (p2.At (st + 184#64)))) m0 := by
+    have l0 : b0.length = 4 := Int.toBytes_length 4 _
+    have lp1 : p1.length = 52 := List.length_replicate
+    have l1 : b1.length = 8 := Int.toBytes_length 8 _
+    have lp2 : p2.length = 80 := List.length_replicate
+    have l2 : b2.length = 4 := Int.toBytes_length 4 _
+    have l3 : b3.length = 4 := Int.toBytes_length 4 _
+    have h0 : Eq ((b0 ++ (p1 ++ (b1 ++ (p2 ++ (b2 ++ b3))))).At (st + 120#64)) m0 := by
+      simp [m0, List.append_assoc]
+    rw [eq_append_At (st + 120#64) b0 _ (by simp [l0, lp1, l1, lp2, l2, l3]), l0,
+      show st + 120#64 + BitVec.ofNat 64 4 = st + 124#64 from rfl] at h0
+    rw [eq_append_At (st + 124#64) p1 _ (by simp [lp1, l1, lp2, l2, l3]), lp1,
+      show st + 124#64 + BitVec.ofNat 64 52 = st + 176#64 from rfl] at h0
+    rw [eq_append_At (st + 176#64) b1 _ (by simp [l1, lp2, l2, l3]), l1,
+      show st + 176#64 + BitVec.ofNat 64 8 = st + 184#64 from rfl] at h0
+    rw [eq_append_At (st + 184#64) p2 _ (by simp [lp2, l2, l3]), lp2,
+      show st + 184#64 + BitVec.ofNat 64 80 = st + 264#64 from rfl] at h0
+    rw [eq_append_At (st + 264#64) b2 b3 (by simp [l2, l3]), l2,
+      show st + 264#64 + BitVec.ofNat 64 4 = st + 268#64 from rfl] at h0
+    have h1' : (cell (t := i32) (st + 120#64) 1#32 ⋆
+        (Eq (p1.At (st + 124#64)) ⋆ (cell64 (st + 176#64) 2#64 ⋆
+        (Eq (p2.At (st + 184#64)) ⋆ (cell (t := i32) (st + 264#64) 0#32 ⋆
+        cell (t := i32) (st + 268#64) 1#32))))) m0 := h0
+    fperm h1'
+  have hWP := lk_ind_check_large_elim_wp_sound Γ hc hl
+    (decl := vRoseTreeAuxDecl)
+    (Q := fun (rc, ()) m' => rc = 0#32 ∧ m' = m0)
+    hm0 (fun _ => rfl) rfl (by decide)
+    (by rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]
+        exact ⟨rfl, rfl⟩)
+  exact wp_mono (fun ⟨rc, ⟨⟩⟩ m' ⟨hq, hcan⟩ => ⟨hq, fun hr => hcan hr (by decide)⟩)
+    (fun _ _ _ _ h => h) _ m0 hWP
+
+/-! ## 3. `lk_ind_check_no_nested_aux_wp_sound` (Direct DAG-Memoization `Func.wp` Bridge) -/
+
+/-- Synchronized post-cache helper for `lkNestedFindSync`. -/
+@[expose] def lkNestedAfterCacheSync (S_psetDest : Spec [i64, i64] [])
+    (rt pool pfx ps cur off : BitVec 64) (tag : BitVec 32)
+    (cap stk top1 : BitVec 64) (slots : List (BitVec 64 × BitVec 64))
+    (curE : LkExpr) (offN : Nat) (Q : Post [i32])
+    (Kleaf : BitVec 64 → BitVec 64 → BitVec 64 → List (BitVec 64 × BitVec 64) → Mem 64 → Prop)
+    (Kpush : BitVec 64 → BitVec 64 → BitVec 64 → List (BitVec 64 × BitVec 64) → Mem 64 → Prop)
+    (m2 : Mem 64) : Prop :=
+  let exitWith (s fnd : BitVec 64) (oom : BitVec 32) (m' : Mem 64) :=
+    lkNestedLoopExit S_psetDest rt pfx ps s fnd oom Q m'
+  lkNestedPredCps pool pfx cur (fun hit m3 =>
+    if hit then cur ≠ 0#64 ∧ cur ≠ 2#64 ∧ exitWith stk cur 0#32 m3
+    else
+      lkExprNestedHitHere curE = false ∧
+      if tag.ule 4#32 = true ∨ tag = 9#32 then
+        lkExprFindChildFrames offN curE = [] ∧ Kleaf cap stk top1 slots m3
+      else if cap.ult (top1 + 3#64) = true then
+        let ncap := (cap <<< (1 : Nat)) + 3#64
+        if ncap.ule cap = true ∨ (0x01000000#64 : BitVec 64).ult ncap = true then
+          exitWith stk 0#64 1#32 m3
+        else
+          lkCps c0MheapReallocSpec (rt, stk, ncap <<< (4 : Nat), ()) (fun (np, ()) m4 =>
+            if np = 0#64 then exitWith stk 0#64 1#32 m4
+            else ∃ slots', lkNestedPushChildren cur off tag ncap np top1 slots'
+              (Kpush ncap np) m4) m3
+      else lkNestedPushChildren cur off tag cap stk top1 slots (Kpush cap stk) m3) m2
+
+/-- Pure-to-C0 worklist synchronization invariant for `lk_ind_check_no_nested_aux`. -/
+@[expose] def lkNestedFindSync (S_psetIns : Spec [i64, i64, i64, i64] [i32])
+    (S_psetDest : Spec [i64, i64] []) (rt pool pfx ps : BitVec 64) :
+    Nat → List (LkExpr × Nat) → List (LkExpr × Nat) →
+    BitVec 64 → BitVec 64 → BitVec 64 → List (BitVec 64 × BitVec 64) →
+    Mem 64 → Post [i32] → Prop
+  | fuel, seen, pStk, cap, stk, top, slots, m, Q =>
+    let exitWith (s fnd : BitVec 64) (oom : BitVec 32) (m' : Mem 64) :=
+      lkNestedLoopExit S_psetDest rt pfx ps s fnd oom Q m'
+    if top = 0#64 then pStk = [] ∧ exitWith stk 0#64 0#32 m
+    else
+      match fuel, pStk with
+      | 0, _ | _, [] => False
+      | fuel' + 1, (curE, offN) :: rest =>
+        let top1 := top - 1#64
+        top.toNat ≤ cap.toNat ∧ cap.toNat ≤ 0x01000000 ∧ slots.length = cap.toNat ∧
+        (∃ R, (lkPair64Arr stk slots ⋆ R) m) ∧
+        let cur := (slots.getD top1.toNat (0#64, 0#64)).1
+        let off := (slots.getD top1.toNat (0#64, 0#64)).2
+        let Knext (seen' pStk' : List (LkExpr × Nat)) c s t sl m' :=
+          lkNestedFindSync S_psetIns S_psetDest rt pool pfx ps fuel' seen' pStk' c s t sl m' Q
+        lkCps lkObjTagSpec (cur, ()) (fun (tag, ()) m1 =>
+          if tag = 4#32 ∨ tag = 0#32 ∨ tag = 3#32 then
+            lkNestedPredCps pool pfx cur (fun hit m2 =>
+              if hit then cur ≠ 0#64 ∧ cur ≠ 2#64 ∧ exitWith stk cur 0#32 m2
+              else lkExprNestedHitHere curE = false ∧ lkExprFindChildFrames offN curE = [] ∧
+                Knext seen rest cap stk top1 slots m2) m1
+          else
+            let afterC := lkNestedAfterCacheSync S_psetDest rt pool pfx ps cur off tag cap stk
+              top1 slots curE offN Q (Knext seen rest)
+              (Knext ((curE, offN) :: seen) (lkExprFindChildFrames offN curE ++ rest))
+            lkCps lkIsLikelyUnsharedSpec (cur, ()) (fun (unsh, ()) m2 =>
+              if unsh = 0#32 then
+                lkCps S_psetIns (rt, ps, cur, off, ()) (fun (ins, ()) m3 =>
+                  if ins = 2#32 then exitWith stk 0#64 1#32 m3
+                  else if ins = 0#32 then
+                    (curE, offN) ∈ seen ∧ Knext seen rest cap stk top1 slots m3
+                  else afterC m3) m2
+              else afterC m2) m1) m
+
+end
+
+private theorem lkNestedPredCps_monoS {pool pfx cur : BitVec 64} {F1 F2 : Bool → Mem 64 → Prop}
+    {m0 : Mem 64} (hi : ∀ b m', F1 b m' → F2 b m') (h : lkNestedPredCps pool pfx cur F1 m0) :
+    lkNestedPredCps pool pfx cur F2 m0 := by
+  refine lkCps_mono lkObjTagSpec_mono h fun ⟨t, ⟨⟩⟩ m1 h1 => ?_; dsimp only at h1 ⊢
+  by_cases ht : t = 4#32 ∨ t = 11#32
+  · rw [ite_eq_left ht] at h1 ⊢
+    exact lkCps_mono lkCtorGetSpec_mono h1 fun ⟨nm, ⟨⟩⟩ _ h2 =>
+      lkCps_mono (fun _ _ _ _ _ _ ⟨Na, np, nn, hc, hd, hp, hn, hq⟩ f =>
+        ⟨Na, np, nn, hc, hd, hp, hn, f _ _ hq⟩) h2 fun ⟨r, ⟨⟩⟩ m2 => hi _ m2
+  · rw [ite_eq_right ht] at h1 ⊢; exact hi false m1 h1
+
+private theorem lkIsLikelyUnsharedSpec_monoS : SpecMono lkIsLikelyUnsharedSpec := by
+  rintro ⟨o, ⟨⟩⟩ m Q1 Q2 _ _ h f; dsimp only [lkIsLikelyUnsharedSpec] at h ⊢
+  by_cases hs : isTaggedScalar o = true
+  · rw [ite_eq_left hs] at h ⊢; exact f _ _ h
+  · rw [ite_eq_right hs] at h ⊢; rcases h with ⟨hdr, R, hm, hq⟩; exact ⟨hdr, R, hm, f _ _ hq⟩
+
+private theorem lkNestedPushChildren_monoS {cur off : BitVec 64} {tag : BitVec 32}
+    {c' s' t1 : BitVec 64} {sl' : List (BitVec 64 × BitVec 64)}
+    {K1 K2 : BitVec 64 → List (BitVec 64 × BitVec 64) → Mem 64 → Prop} {m0 : Mem 64}
+    (hi : ∀ nt sl m', K1 nt sl m' → K2 nt sl m')
+    (h : lkNestedPushChildren cur off tag c' s' t1 sl' K1 m0) :
+    lkNestedPushChildren cur off tag c' s' t1 sl' K2 m0 := by
+  rcases h with ⟨h1, h2, h3, h4, hb⟩; refine ⟨h1, h2, h3, h4, ?_⟩
+  by_cases h10 : tag = 10#32
+  · rw [ite_eq_left h10] at hb ⊢
+    exact lkCps_mono lkCtorGetSpec_mono hb fun ⟨c1, ⟨⟩⟩ _ ⟨R, hm, hk⟩ =>
+      ⟨R, hm, fun _ hm' => hi _ _ _ (hk _ hm')⟩
+  rw [ite_eq_right h10] at hb ⊢
+  by_cases h11 : tag = 11#32
+  · rw [ite_eq_left h11] at hb ⊢
+    exact lkCps_mono lkCtorGetSpec_mono hb fun ⟨c2, ⟨⟩⟩ _ ⟨R, hm, hk⟩ =>
+      ⟨R, hm, fun _ hm' => hi _ _ _ (hk _ hm')⟩
+  rw [ite_eq_right h11] at hb ⊢
+  by_cases h5 : tag = 5#32
+  · rw [ite_eq_left h5] at hb ⊢
+    exact lkCps_mono lkCtorGetSpec_mono hb fun ⟨c1, ⟨⟩⟩ _ ⟨R, hm, hk⟩ =>
+      ⟨R, hm, fun _ hm' => lkCps_mono lkCtorGetSpec_mono (hk _ hm') fun ⟨c0, ⟨⟩⟩ _ ⟨R2, hm2, hk2⟩ =>
+        ⟨R2, hm2, fun _ hm3 => hi _ _ _ (hk2 _ hm3)⟩⟩
+  rw [ite_eq_right h5] at hb ⊢
+  by_cases h67 : tag = 6#32 ∨ tag = 7#32
+  · rw [ite_eq_left h67] at hb ⊢
+    exact lkCps_mono lkCtorGetSpec_mono hb fun ⟨c2, ⟨⟩⟩ _ ⟨R, hm, hk⟩ =>
+      ⟨R, hm, fun _ hm' => lkCps_mono lkCtorGetSpec_mono (hk _ hm') fun ⟨c1, ⟨⟩⟩ _ ⟨R2, hm2, hk2⟩ =>
+        ⟨R2, hm2, fun _ hm3 => hi _ _ _ (hk2 _ hm3)⟩⟩
+  rw [ite_eq_right h67] at hb ⊢
+  by_cases h8 : tag = 8#32
+  · rw [ite_eq_left h8] at hb ⊢
+    exact lkCps_mono lkCtorGetSpec_mono hb fun ⟨c3, ⟨⟩⟩ _ ⟨R, hm, hk⟩ =>
+      ⟨R, hm, fun _ hm' => lkCps_mono lkCtorGetSpec_mono (hk _ hm') fun ⟨c2, ⟨⟩⟩ _ ⟨R2, hm2, hk2⟩ =>
+        ⟨R2, hm2, fun _ hm3 => lkCps_mono lkCtorGetSpec_mono (hk2 _ hm3)
+          fun ⟨c1, ⟨⟩⟩ _ ⟨R3, hm4, hk3⟩ => ⟨R3, hm4, fun _ hm5 => hi _ _ _ (hk3 _ hm5)⟩⟩⟩
+  rw [ite_eq_right h8] at hb ⊢; exact hi _ _ _ hb
+
+private theorem lkExpr_hasNested_decompS (ex : LkExpr) (off : Nat) :
+    lkExprHasNestedAux ex = true →
+    lkExprNestedHitHere ex = true ∨
+      ∃ q ∈ lkExprFindChildFrames off ex,
+        lkExprHasNestedAux q.1 = true ∧ lkExprNodeSize q.1 < lkExprNodeSize ex := by
+  intro h; cases ex with
+  | bvar _ | fvar _ | mvar _ | sort _ | lit _ => simp [lkExprHasNestedAux] at h
+  | const _ _ => left; exact h
+  | app f a =>
+    right; simp only [lkExprHasNestedAux, Bool.or_eq_true] at h
+    rcases h with hf | ha
+    · exact ⟨(f, off), by simp [lkExprFindChildFrames], hf, by simp [lkExprNodeSize]; omega⟩
+    · exact ⟨(a, off), by simp [lkExprFindChildFrames], ha, by simp [lkExprNodeSize]; omega⟩
+  | lam _ ty bd _ | forallE _ ty bd _ =>
+    right; simp only [lkExprHasNestedAux, Bool.or_eq_true] at h
+    rcases h with ht | hb
+    · exact ⟨(ty, off), by simp [lkExprFindChildFrames], ht, by simp [lkExprNodeSize]; omega⟩
+    · exact ⟨(bd, off + 1), by simp [lkExprFindChildFrames], hb, by simp [lkExprNodeSize]; omega⟩
+  | letE _ ty val bd _ =>
+    right; simp only [lkExprHasNestedAux, Bool.or_eq_true] at h
+    rcases h with (ht | hv) | hb
+    · exact ⟨(ty, off), by simp [lkExprFindChildFrames], ht, by simp [lkExprNodeSize]; omega⟩
+    · exact ⟨(val, off), by simp [lkExprFindChildFrames], hv, by simp [lkExprNodeSize]; omega⟩
+    · exact ⟨(bd, off + 1), by simp [lkExprFindChildFrames], hb, by simp [lkExprNodeSize]; omega⟩
+  | mdata _ ex' =>
+    right; exact ⟨(ex', off), by simp [lkExprFindChildFrames], h, by simp [lkExprNodeSize]⟩
+  | proj s _ ex' =>
+    simp only [lkExprHasNestedAux, Bool.or_eq_true] at h
+    rcases h with hs | he'
+    · left; exact hs
+    · right; exact ⟨(ex', off), by simp [lkExprFindChildFrames], he', by simp [lkExprNodeSize]⟩
+
+private theorem lkNestedFindSync_to_loopS {S_psetIns : Spec [i64, i64, i64, i64] [i32]}
+    {S_psetDest : Spec [i64, i64] []} (hInsM : SpecMono S_psetIns) (hDestM : SpecMono S_psetDest)
+    {rt pool pfx ps : BitVec 64} {e : LkExpr} {Q : Post [i32]} :
+    ∀ fuel seen pStk cap stk top slots m0,
+      (∀ p ∈ seen, lkExprHasNestedAux p.1 = true →
+        ∃ q ∈ pStk, lkExprHasNestedAux q.1 = true ∧ lkExprNodeSize q.1 < lkExprNodeSize p.1) →
+      (lkExprHasNestedAux e = true → ∃ q ∈ pStk, lkExprHasNestedAux q.1 = true) →
+      lkNestedFindSync S_psetIns S_psetDest rt pool pfx ps fuel seen pStk cap stk top slots m0 Q →
+      lkNestedFindLoop S_psetIns S_psetDest rt pool pfx ps fuel cap stk top slots m0
+        (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → lkExprHasNestedAux e = false)) := by
+  let Q' : Post [i32] := fun (rc, ()) m' =>
+    Q (rc, ()) m' ∧ (rc = 0#32 → lkExprHasNestedAux e = false)
+  have hExM : ∀ s fnd oom m0,
+      ((if (if oom ≠ 0#32 then 2#64 else fnd) = 2#64 then 1#32
+        else if (if oom ≠ 0#32 then 2#64 else fnd) ≠ 0#64 then 6#32 else 0#32) = 0#32 →
+        lkExprHasNestedAux e = false) →
+      lkNestedLoopExit S_psetDest rt pfx ps s fnd oom Q m0 →
+      lkNestedLoopExit S_psetDest rt pfx ps s fnd oom Q' m0 :=
+    fun _ _ _ _ hImp h =>
+      lkCps_mono c0MheapFreeSpec_mono h fun () _ h1 =>
+      lkCps_mono hDestM h1 fun () _ h2 =>
+      lkCps_mono c0MheapFreeSpec_mono h2 fun () _ h3 =>
+      lkCps_mono lkDecCoreSpec_mono h3 fun _ _ hq => ⟨hq, hImp⟩
+  have hExOom : ∀ s m0, lkNestedLoopExit S_psetDest rt pfx ps s 0#64 1#32 Q m0 →
+      lkNestedLoopExit S_psetDest rt pfx ps s 0#64 1#32 Q' m0 :=
+    fun s m0 => hExM s 0#64 1#32 m0 (fun h => by simp at h)
+  have hExHit : ∀ s cur m0, cur ≠ 0#64 → cur ≠ 2#64 →
+      lkNestedLoopExit S_psetDest rt pfx ps s cur 0#32 Q m0 →
+      lkNestedLoopExit S_psetDest rt pfx ps s cur 0#32 Q' m0 :=
+    fun s cur m0 h0 h2 => hExM s cur 0#32 m0 (fun h => by simp [h0, h2] at h)
+  intro fuel; induction fuel with
+  | zero =>
+    intro seen pStk cap stk top slots m0 _ hE hS
+    unfold lkNestedFindSync at hS; unfold lkNestedFindLoop
+    by_cases ht0 : top = 0#64
+    · rw [ite_eq_left ht0] at hS ⊢; rcases hS with ⟨rfl, hEx⟩
+      exact hExM stk 0#64 0#32 m0 (fun _ => by
+        cases he : lkExprHasNestedAux e with
+        | false => rfl | true => rcases hE he with ⟨_, hm, _⟩; cases hm) hEx
+    · rw [ite_eq_right ht0] at hS ⊢; exact hS
+  | succ fuel' ih =>
+    intro seen pStk cap stk top slots m0 hSeen hE hS
+    unfold lkNestedFindSync at hS; unfold lkNestedFindLoop
+    by_cases ht0 : top = 0#64
+    · rw [ite_eq_left ht0] at hS ⊢; rcases hS with ⟨rfl, hEx⟩
+      exact hExM stk 0#64 0#32 m0 (fun _ => by
+        cases he : lkExprHasNestedAux e with
+        | false => rfl | true => rcases hE he with ⟨_, hm, _⟩; cases hm) hEx
+    rw [ite_eq_right ht0] at hS ⊢
+    cases pStk with
+    | nil => exact False.elim hS
+    | cons hd rest =>
+      rcases hd with ⟨curE, offN⟩; rcases hS with ⟨h1, h2, h3, h4, hTagS⟩
+      refine ⟨h1, h2, h3, h4, lkCps_mono lkObjTagSpec_mono hTagS fun ⟨tag, ⟨⟩⟩ m1 hBr => ?_⟩
+      dsimp only at hBr ⊢
+      have hStepPush : lkExprNestedHitHere curE = false →
+          (∀ p ∈ (curE, offN) :: seen, lkExprHasNestedAux p.1 = true →
+            ∃ q ∈ lkExprFindChildFrames offN curE ++ rest,
+              lkExprHasNestedAux q.1 = true ∧ lkExprNodeSize q.1 < lkExprNodeSize p.1) ∧
+          (lkExprHasNestedAux e = true →
+            ∃ q ∈ lkExprFindChildFrames offN curE ++ rest, lkExprHasNestedAux q.1 = true) := by
+        intro hNoHit
+        have hRepl : ∀ q ∈ (curE, offN) :: rest, lkExprHasNestedAux q.1 = true →
+            ∃ q' ∈ lkExprFindChildFrames offN curE ++ rest,
+              lkExprHasNestedAux q'.1 = true ∧ lkExprNodeSize q'.1 ≤ lkExprNodeSize q.1 := by
+          intro q hq hqH
+          rcases List.mem_cons.mp hq with rfl | hr
+          · rcases lkExpr_hasNested_decompS curE offN hqH with hH | ⟨c, hcM, hcH, hcLt⟩
+            · rw [hH] at hNoHit; cases hNoHit
+            · exact ⟨c, List.mem_append_left _ hcM, hcH, Nat.le_of_lt hcLt⟩
+          · exact ⟨q, List.mem_append_right _ hr, hqH, Nat.le_refl _⟩
+        refine ⟨fun p hp hpH => ?_, fun he => ?_⟩
+        · rcases List.mem_cons.mp hp with rfl | hpS
+          · rcases lkExpr_hasNested_decompS curE offN hpH with hH | ⟨c, hcM, hcH, hcLt⟩
+            · rw [hH] at hNoHit; cases hNoHit
+            · exact ⟨c, List.mem_append_left _ hcM, hcH, hcLt⟩
+          · obtain ⟨q, hqM, hqH, hqLt⟩ := hSeen p hpS hpH
+            obtain ⟨q', hq'M, hq'H, hq'Le⟩ := hRepl q hqM hqH
+            exact ⟨q', hq'M, hq'H, Nat.lt_of_le_of_lt hq'Le hqLt⟩
+        · obtain ⟨q, hqM, hqH⟩ := hE he
+          obtain ⟨q', hq'M, hq'H, _⟩ := hRepl q hqM hqH; exact ⟨q', hq'M, hq'H⟩
+      have hStepLeaf : lkExprNestedHitHere curE = false → lkExprFindChildFrames offN curE = [] →
+          (∀ p ∈ seen, lkExprHasNestedAux p.1 = true →
+            ∃ q ∈ rest, lkExprHasNestedAux q.1 = true ∧ lkExprNodeSize q.1 < lkExprNodeSize p.1) ∧
+          (lkExprHasNestedAux e = true → ∃ q ∈ rest, lkExprHasNestedAux q.1 = true) := by
+        intro hNoHit hNoCh
+        obtain ⟨hA, hB⟩ := hStepPush hNoHit; rw [hNoCh, List.nil_append] at hA hB
+        exact ⟨fun p hp => hA p (List.mem_cons_of_mem _ hp), hB⟩
+      by_cases hlf : tag = 4#32 ∨ tag = 0#32 ∨ tag = 3#32
+      · rw [ite_eq_left hlf] at hBr ⊢
+        refine lkNestedPredCps_monoS (fun hit m2 h2' => ?_) hBr
+        cases hit with
+        | true => rcases h2' with ⟨hc0, hc2, hEx⟩; exact hExHit stk _ m2 hc0 hc2 hEx
+        | false =>
+          rcases h2' with ⟨hNH, hNC, hNx⟩; obtain ⟨hS', hE'⟩ := hStepLeaf hNH hNC
+          exact ih seen rest cap stk (top - 1#64) slots m2 hS' hE' hNx
+      rw [ite_eq_right hlf] at hBr ⊢
+      have hAC : ∀ m2,
+          lkNestedAfterCacheSync S_psetDest rt pool pfx ps
+            (slots.getD (top - 1#64).toNat (0#64, 0#64)).1
+            (slots.getD (top - 1#64).toNat (0#64, 0#64)).2 tag cap stk (top - 1#64) slots
+            curE offN Q
+            (fun c s t sl m' =>
+              lkNestedFindSync S_psetIns S_psetDest rt pool pfx ps fuel' seen rest c s t sl m' Q)
+            (fun c s t sl m' =>
+              lkNestedFindSync S_psetIns S_psetDest rt pool pfx ps fuel'
+                ((curE, offN) :: seen) (lkExprFindChildFrames offN curE ++ rest) c s t sl m' Q) m2 →
+          lkNestedAfterCache S_psetDest rt pool pfx ps
+            (slots.getD (top - 1#64).toNat (0#64, 0#64)).1
+            (slots.getD (top - 1#64).toNat (0#64, 0#64)).2 tag cap stk (top - 1#64) slots Q'
+            (fun c s t sl m' =>
+              lkNestedFindLoop S_psetIns S_psetDest rt pool pfx ps fuel' c s t sl m' Q') m2 := by
+        intro m2 h2'
+        unfold lkNestedAfterCacheSync at h2'; unfold lkNestedAfterCache
+        refine lkNestedPredCps_monoS (fun hit m3 h3' => ?_) h2'
+        cases hit with
+        | true => rcases h3' with ⟨hc0, hc2, hEx⟩; exact hExHit stk _ m3 hc0 hc2 hEx
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte] at h3' ⊢
+          rcases h3' with ⟨hNH, hR⟩
+          by_cases hsk : tag.ule 4#32 = true ∨ tag = 9#32
+          · rw [ite_eq_left hsk] at hR ⊢; rcases hR with ⟨hNC, hNx⟩
+            obtain ⟨hS', hE'⟩ := hStepLeaf hNH hNC
+            exact ih seen rest cap stk (top - 1#64) slots m3 hS' hE' hNx
+          rw [ite_eq_right hsk] at hR ⊢; obtain ⟨hS', hE'⟩ := hStepPush hNH
+          by_cases hgr : cap.ult (top - 1#64 + 3#64) = true
+          · rw [ite_eq_left hgr] at hR ⊢
+            by_cases hov : ((cap <<< (1 : Nat)) + 3#64).ule cap = true ∨
+                (0x01000000#64 : BitVec 64).ult ((cap <<< (1 : Nat)) + 3#64) = true
+            · rw [ite_eq_left hov] at hR ⊢; exact hExOom stk m3 hR
+            rw [ite_eq_right hov] at hR ⊢
+            refine lkCps_mono c0MheapReallocSpec_mono hR fun ⟨np, ⟨⟩⟩ m4 h4' => ?_
+            dsimp only at h4' ⊢
+            by_cases hnp : np = 0#64
+            · rw [ite_eq_left hnp] at h4' ⊢; exact hExOom stk m4 h4'
+            rw [ite_eq_right hnp] at h4' ⊢; rcases h4' with ⟨sl', hP⟩
+            exact ⟨sl', lkNestedPushChildren_monoS (fun nt sl m' => ih _ _ _ _ nt sl m' hS' hE') hP⟩
+          · rw [ite_eq_right hgr] at hR ⊢
+            exact lkNestedPushChildren_monoS (fun nt sl m' => ih _ _ _ _ nt sl m' hS' hE') hR
+      refine lkCps_mono lkIsLikelyUnsharedSpec_monoS hBr fun ⟨unsh, ⟨⟩⟩ m2 h2' => ?_
+      dsimp only at h2' ⊢
+      by_cases hu0 : unsh = 0#32
+      · rw [ite_eq_left hu0] at h2' ⊢
+        refine lkCps_mono hInsM h2' fun ⟨ins, ⟨⟩⟩ m3 h3' => ?_; dsimp only at h3' ⊢
+        by_cases hi2 : ins = 2#32; · rw [ite_eq_left hi2] at h3' ⊢; exact hExOom stk m3 h3'
+        rw [ite_eq_right hi2] at h3' ⊢
+        by_cases hi0 : ins = 0#32
+        · rw [ite_eq_left hi0] at h3' ⊢; rcases h3' with ⟨hMemS, hNx⟩
+          have hDrop : ∀ q ∈ (curE, offN) :: rest, lkExprHasNestedAux q.1 = true →
+              ∃ q' ∈ rest, lkExprHasNestedAux q'.1 = true ∧
+                lkExprNodeSize q'.1 ≤ lkExprNodeSize q.1 := by
+            intro q hq hqH
+            rcases List.mem_cons.mp hq with rfl | hr
+            · obtain ⟨w, hwM, hwH, hwLt⟩ := hSeen (curE, offN) hMemS hqH
+              rcases List.mem_cons.mp hwM with rfl | hwr
+              · omega
+              · exact ⟨w, hwr, hwH, Nat.le_of_lt hwLt⟩
+            · exact ⟨q, hr, hqH, Nat.le_refl _⟩
+          refine ih seen rest cap stk (top - 1#64) slots m3 (fun p hp hpH => ?_) (fun he => ?_) hNx
+          · obtain ⟨q, hqM, hqH, hqLt⟩ := hSeen p hp hpH
+            obtain ⟨q', hq'M, hq'H, hq'Le⟩ := hDrop q hqM hqH
+            exact ⟨q', hq'M, hq'H, Nat.lt_of_le_of_lt hq'Le hqLt⟩
+          · obtain ⟨q, hqM, hqH⟩ := hE he
+            obtain ⟨q', hq'M, hq'H, _⟩ := hDrop q hqM hqH; exact ⟨q', hq'M, hq'H⟩
+        rw [ite_eq_right hi0] at h3' ⊢; exact hAC m3 h3'
+      · rw [ite_eq_right hu0] at h2' ⊢; exact hAC m2 h2'
+
+public section
+
+/-- **Honest `Func.wp` Soundness Bridge (`lk_ind_check_no_nested_aux` → `lkExprHasNestedAux`)**:
+Composes `lk_ind_check_no_nested_aux_wp` directly with DAG-memoization soundness over an arbitrary
+postcondition `Q`: when the C0 worklist tracks `e : LkExpr` via `lkNestedFindSync` from
+`seen = [], pStk = [(e, 0)]`, returning `rc = 0#32` guarantees `lkExprHasNestedAux e = false`! -/
+theorem lk_ind_check_no_nested_aux_wp_sound (Γ : Env)
+    (S_mkNested : Spec [i64] [i64]) (hMkM : SpecMono S_mkNested)
+    (S_psetInit : Spec [i64] []) (hInitM : SpecMono S_psetInit)
+    (S_psetIns : Spec [i64, i64, i64, i64] [i32]) (hInsM : SpecMono S_psetIns)
+    (S_psetDest : Spec [i64, i64] []) (hDestM : SpecMono S_psetDest)
+    (hMk : Γ.Has "lk_ind_mk_nested_name" S_mkNested)
+    (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
+    (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
+    (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
+    (hPInit : Γ.Has "lk_pset_init" S_psetInit) (hPIns : Γ.Has "lk_pset_insert" S_psetIns)
+    (hPDest : Γ.Has "lk_pset_destroy" S_psetDest) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec) (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
+    (hUnsh : Γ.Has "lk_is_likely_unshared" lkIsLikelyUnsharedSpec)
+    (hPfx : Γ.Has "lk_name_is_prefix_of" lkNameIsPrefixOfSpec)
+    {e : LkExpr} {rt pool ePtr : BitVec 64} {m : Mem 64} {Q : Post [i32]}
+    (hSpec :
+      lkCps S_mkNested (rt, ()) (fun (pfx, ()) m1 =>
+        if pfx = 0#64 then Q (1#32, ()) m1
+        else
+          lkCps c0MheapMallocSpec (rt, 24#64, ()) (fun (ps, ()) m2 =>
+            if ps = 0#64 then
+              lkCps lkDecCoreSpec (rt, pfx, ()) (fun _ m3 => Q (1#32, ()) m3) m2
+            else
+              lkCps S_psetInit (ps, ()) (fun () =>
+              lkCps c0MheapMallocSpec (rt, 512#64, ()) (fun (stk, ()) m3 =>
+                if stk = 0#64 then
+                  lkCps S_psetDest (rt, ps, ()) (fun () =>
+                  lkCps c0MheapFreeSpec (rt, ps, ()) (fun () =>
+                  lkCps lkDecCoreSpec (rt, pfx, ()) (fun _ m4 => Q (1#32, ()) m4))) m3
+                else
+                  ∃ (slots0 : List (BitVec 64 × BitVec 64)) (R0 : Mem 64 → Prop),
+                    slots0.length = 32 ∧ (lkPair64Arr stk slots0 ⋆ R0) m3 ∧
+                    ∀ m4, (lkPair64Arr stk (slots0.set 0 (ePtr, 0#64)) ⋆ R0) m4 →
+                      ∃ fuel : Nat, lkNestedFindSync S_psetIns S_psetDest rt pool pfx ps fuel
+                        [] [(e, 0)] 32#64 stk 1#64 (slots0.set 0 (ePtr, 0#64)) m4 Q)) m2) m1) m) :
+    Func.wp Γ lk_ind_check_no_nested_aux.body (rt, pool, ePtr, ()) m
+      (fun (rc, ()) m' => Q (rc, ()) m' ∧ (rc = 0#32 → lkExprHasNestedAux e = false))
+      (fun _ _ _ _ => False) := by
+  apply lk_ind_check_no_nested_aux_wp Γ S_mkNested hMkM S_psetInit hInitM
+    S_psetIns hInsM S_psetDest hDestM hMk hMalloc hRealloc hFree hPInit hPIns hPDest
+    hDec hTag hGet hUnsh hPfx
+  refine lkCps_mono hMkM hSpec fun ⟨pfx, ⟨⟩⟩ m1 h1 => ?_; dsimp only at h1 ⊢
+  by_cases hp0 : pfx = 0#64
+  · rw [ite_eq_left hp0] at h1 ⊢; exact ⟨h1, fun h => absurd h (by decide)⟩
+  rw [ite_eq_right hp0] at h1 ⊢
+  refine lkCps_mono c0MheapMallocSpec_mono h1 fun ⟨ps, ⟨⟩⟩ m2 h2 => ?_; dsimp only at h2 ⊢
+  by_cases hps : ps = 0#64
+  · rw [ite_eq_left hps] at h2 ⊢
+    exact lkCps_mono lkDecCoreSpec_mono h2 fun _ _ hq => ⟨hq, fun h => absurd h (by decide)⟩
+  rw [ite_eq_right hps] at h2 ⊢
+  refine lkCps_mono hInitM h2 fun () _ h3 =>
+    lkCps_mono c0MheapMallocSpec_mono h3 fun ⟨stk, ⟨⟩⟩ m3 h4 => ?_
+  dsimp only at h4 ⊢
+  by_cases hs0 : stk = 0#64
+  · rw [ite_eq_left hs0] at h4 ⊢
+    exact lkCps_mono hDestM h4 fun () _ h5 =>
+      lkCps_mono c0MheapFreeSpec_mono h5 fun () _ h6 =>
+      lkCps_mono lkDecCoreSpec_mono h6 fun _ _ hq => ⟨hq, fun h => absurd h (by decide)⟩
+  rw [ite_eq_right hs0] at h4 ⊢; rcases h4 with ⟨slots0, R0, hsl0, hm3, hAfter0⟩
+  refine ⟨slots0, R0, hsl0, hm3, fun m4 hm4 => ?_⟩
+  obtain ⟨fuel, hSy⟩ := hAfter0 m4 hm4
+  exact ⟨fuel, lkNestedFindSync_to_loopS hInsM hDestM fuel [] [(e, 0)] 32#64 stk 1#64
+    (slots0.set 0 (ePtr, 0#64)) m4 (fun _ hm => by cases hm)
+    (fun he => ⟨(e, 0), List.mem_cons_self, he⟩) hSy⟩
+
+/-! ## 4. Live Hash-Table Slot Refinement Helpers (`LkEnvSlotsRefines`) -/
+
+/-- Pure lookup view of an open-addressed C0 `LkEnv` slot array `(slots, kns, cinfoAt)`. -/
+@[expose] def lkEnvSlotsLookup (slots : List LkEnvSlot) (kns : Nat → Option LkName)
+    (cinfoAt : Nat → Option LkConstInfo) (cap : BitVec 64) (nm : LkName) : Option LkConstInfo :=
+  match lkEnvFindSlot slots kns nm.hash nm (cap - 1#64) (nm.hash &&& (cap - 1#64)) cap.toNat with
+  | none => none
+  | some j => cinfoAt j
+
+/-- Live hash-table refinement linking C0 `LkEnv` slots in memory to a pure `LkEnv`. -/
+@[expose] def LkEnvSlotsRefines (slots : List LkEnvSlot) (kns : Nat → Option LkName)
+    (cinfoAt : Nat → Option LkConstInfo) (cap : BitVec 64) (env : LkEnv) : Prop :=
+  (∀ i j (hi : i < slots.length) (hj : j < slots.length),
+    slots[i].state = 1#64 → slots[j].state = 1#64 → kns i = kns j → i = j) ∧
+  (∀ nm : LkName, lkEnvSlotsLookup slots kns cinfoAt cap nm = env.find? nm)
+
+end
+
+private theorem lkEnvFindSlot_some_props {slots : List LkEnvSlot} {kns : Nat → Option LkName}
+    {h : BitVec 64} {qnm : LkName} {mask : BitVec 64} :
+    ∀ {idx : BitVec 64} {fuel j : Nat},
+      lkEnvFindSlot slots kns h qnm mask idx fuel = some j →
+      ∃ hj : j < slots.length, slots[j].state = 1#64 ∧ kns j = some qnm := by
+  intro idx fuel; induction fuel generalizing idx with
+  | zero => intro _ hf; simp [lkEnvFindSlot] at hf
+  | succ f ih =>
+    intro j hf; unfold lkEnvFindSlot at hf
+    cases hg : slots[idx.toNat]? with
+    | none => rw [hg] at hf; cases hf
+    | some s =>
+      rw [hg] at hf; dsimp only at hf
+      by_cases hs0 : s.state = 0#64
+      · rw [ite_eq_left hs0] at hf; cases hf
+      rw [ite_eq_right hs0] at hf
+      by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm
+      · rw [ite_eq_left hm] at hf; cases hf
+        have hlt : idx.toNat < slots.length := by
+          cases Nat.lt_or_ge idx.toNat slots.length with
+          | inl hlt => exact hlt
+          | inr hge => rw [List.getElem?_eq_none hge] at hg; cases hg
+        rw [List.getElem?_eq_getElem hlt] at hg; cases hg
+        exact ⟨hlt, hm.1, hm.2.2⟩
+      · rw [ite_eq_right hm] at hf; exact ih hf
+
+private theorem lkEnvFindSlot_set_tomb_ne {slots : List LkEnvSlot} {kns : Nat → Option LkName}
+    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm nm : LkName}
+    (hkj : kns j = some qnm) (hne : nm ≠ qnm) {h mask : BitVec 64} :
+    ∀ (idx : BitVec 64) (fuel : Nat),
+      lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h nm mask idx fuel =
+        lkEnvFindSlot slots kns h nm mask idx fuel := by
+  intro idx fuel; induction fuel generalizing idx with
+  | zero => rfl
+  | succ f ih =>
+    unfold lkEnvFindSlot
+    by_cases heq : idx.toNat = j
+    · subst heq
+      rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self,
+        List.getElem?_eq_getElem hj]; dsimp only
+      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
+      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
+      have hs0 : slots[idx.toNat].state ≠ 0#64 := by rw [hst]; decide
+      have hkne : kns idx.toNat ≠ some nm := by
+        rw [hkj]; intro he; exact hne (Option.some.inj he).symm
+      rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1),
+        ite_eq_right hs0, ite_eq_right (fun h => hkne h.2.2)]
+      exact ih _
+    · rw [List.getElem?_set_ne (Ne.symm heq)]
+      cases slots[idx.toNat]? with
+      | none => rfl
+      | some s =>
+        dsimp only
+        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0, ite_eq_left hs0]
+        rw [ite_eq_right hs0, ite_eq_right hs0]
+        by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some nm
+        · rw [ite_eq_left hm, ite_eq_left hm]
+        · rw [ite_eq_right hm, ite_eq_right hm]; exact ih _
+
+private theorem lkEnvFindSlot_set_tomb_eq {slots : List LkEnvSlot} {kns : Nat → Option LkName}
+    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm : LkName}
+    (hkj : kns j = some qnm)
+    (hUniq : ∀ a b (ha : a < slots.length) (hb : b < slots.length),
+      slots[a].state = 1#64 → slots[b].state = 1#64 → kns a = kns b → a = b)
+    {h mask : BitVec 64} :
+    ∀ (idx : BitVec 64) (fuel : Nat),
+      lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h qnm mask idx fuel = none := by
+  intro idx fuel; induction fuel generalizing idx with
+  | zero => rfl
+  | succ f ih =>
+    unfold lkEnvFindSlot
+    by_cases heq : idx.toNat = j
+    · subst heq
+      rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self]; dsimp only
+      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
+      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
+      rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1)]; exact ih _
+    · rw [List.getElem?_set_ne (Ne.symm heq)]
+      cases hg : slots[idx.toNat]? with
+      | none => rfl
+      | some s =>
+        dsimp only
+        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0]
+        rw [ite_eq_right hs0]
+        have hno : ¬ (s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm) := by
+          rintro ⟨hs1, _, hk⟩
+          have hlt : idx.toNat < slots.length := by
+            cases Nat.lt_or_ge idx.toNat slots.length with
+            | inl hlt => exact hlt
+            | inr hge => rw [List.getElem?_eq_none hge] at hg; cases hg
+          rw [List.getElem?_eq_getElem hlt] at hg; cases hg
+          exact heq (hUniq idx.toNat j hlt hj hs1 hst (hk.trans hkj.symm))
+        rw [ite_eq_right hno]; exact ih _
+
+private theorem lkEnv_find?_erase3 (env : LkEnv) (k nm : LkName) :
+    (env.erase k).find? nm = if nm == k then none else env.find? nm := by
+  cases env with
+  | mk cs qi tl =>
+    unfold LkEnv.erase LkEnv.find?; dsimp only
+    induction cs with
+    | nil => by_cases h : (nm == k) = true <;> simp [h]
+    | cons p ps ih =>
+      by_cases hpk : p.1 = k
+      · have hflt : (p.1 != k) = false := by rw [hpk]; simp
+        simp only [List.filter_cons, hflt, Bool.false_eq_true, ↓reduceIte, List.find?_cons]
+        by_cases hnk : nm = k
+        · subst hnk; rw [ih]; simp
+        · have h1 : (nm == k) = false := beq_false_of_ne hnk
+          have h2 : (p.1 == nm) = false := by rw [hpk]; exact beq_false_of_ne (Ne.symm hnk)
+          rw [h2, ih, h1]
+      · have hflt : (p.1 != k) = true := by simp [hpk]
+        simp only [List.filter_cons, hflt, ↓reduceIte, List.find?_cons]
+        by_cases hpn : p.1 = nm
+        · subst hpn
+          have h1 : (p.1 == k) = false := beq_false_of_ne hpk
+          simp [h1]
+        · have h2 : (p.1 == nm) = false := beq_false_of_ne hpn
+          rw [h2]; exact ih
+
+public section
+
+/-- Tombstone erasure preserves live hash-table refinement (`slots.set j tomb ↔ env.erase qnm`). -/
+theorem lkEnvSlotsRefines_erase_some {slots : List LkEnvSlot}
+    {kns : Nat → Option LkName} {cinfoAt : Nat → Option LkConstInfo}
+    {cap : BitVec 64} {env : LkEnv} {qnm : LkName} {j : Nat}
+    (hRef : LkEnvSlotsRefines slots kns cinfoAt cap env)
+    (hFind : lkEnvFindSlot slots kns qnm.hash qnm (cap - 1#64)
+      (qnm.hash &&& (cap - 1#64)) cap.toNat = some j) :
+    LkEnvSlotsRefines (slots.set j LkEnvSlot.tomb) kns cinfoAt cap (env.erase qnm) := by
+  obtain ⟨hj, hst, hkj⟩ := lkEnvFindSlot_some_props hFind
+  refine ⟨?_, ?_⟩
+  · intro a b ha hb hsa hsb hkab
+    have ha' : a < slots.length := by simpa using ha
+    have hb' : b < slots.length := by simpa using hb
+    have han : a ≠ j := by
+      intro h; subst h; rw [List.getElem_set_self] at hsa; exact absurd hsa (by decide)
+    have hbn : b ≠ j := by
+      intro h; subst h; rw [List.getElem_set_self] at hsb; exact absurd hsb (by decide)
+    rw [List.getElem_set_ne (Ne.symm han)] at hsa
+    rw [List.getElem_set_ne (Ne.symm hbn)] at hsb
+    exact hRef.1 a b ha' hb' hsa hsb hkab
+  · intro nm; unfold lkEnvSlotsLookup; rw [lkEnv_find?_erase3]
+    by_cases hne : nm = qnm
+    · subst hne; simp only [beq_self_eq_true, ↓reduceIte]
+      rw [lkEnvFindSlot_set_tomb_eq hj hst hkj hRef.1]
+    · have hf : (nm == qnm) = false := beq_false_of_ne hne
+      simp only [hf, Bool.false_eq_true, ↓reduceIte]
+      rw [lkEnvFindSlot_set_tomb_ne hj hst hkj hne]; exact hRef.2 nm
+
+end
+
+private theorem lkIndWp2Sound_std3_bundle : True := by
+  let _ := @lk_ind_init_elim_level_wp_sound
+  let _ := @lk_ind_check_positivity_wp_sound
+  let _ := @lk_ind_check_large_elim_wp_sound
+  let _ := @nv_lk_ind_check_large_elim_sound
+  let _ := @lk_ind_check_no_nested_aux_wp_sound
+  let _ := @lkEnvSlotsRefines_erase_some
+  trivial
+
+#assert_std3 lkIndWp2Sound_std3_bundle
+
+end LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound

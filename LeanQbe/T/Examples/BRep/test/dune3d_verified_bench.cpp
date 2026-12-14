@@ -589,6 +589,28 @@ int main(int argc, char **argv)
                "dune3d_d18.step", oblique_ok);
     }
 
+    /* D19 (Wave 2 PolarArray n=5): Pentagonal 5-Lobe Star Certified UNION (BREP_NF_PRIMITIVE deg=4) + AP214 STEP */
+    {
+        auto arm = SolidModelVerified::create_extrude_box(-2, -2, 0, 8, 2, 4, BREP_NF_Q, 1901);
+        auto star5 = SolidModelVerified::create_polar_array(*arm, 0, 0, 0, 0, 0, 1, 5, 0, 1, 5, ctx);
+        const double exp_v5 = 4.0 * (160.0 - 20.0 / std::tan(36.0 * M_PI / 180.0));
+        const bool nf_ok = (star5 != nullptr) && (star5->m_shell_acc.nf.kind == BREP_NF_PRIMITIVE)
+                           && (star5->m_shell_acc.nf.deg == 4u) && (star5->m_shell_acc.n_sheets == 1u);
+        record("D19", "PolarArray n=5 pentagonal star (PRIMITIVE deg=4)", star5, exp_v5, "dune3d_d19.stl",
+               "dune3d_d19.step", nf_ok);
+    }
+
+    /* D20 (Wave 2 PolarArray n=7): Heptagonal 7-Lobe Star Certified UNION (BREP_NF_PRIMITIVE deg=6) + AP214 STEP */
+    {
+        auto arm = SolidModelVerified::create_extrude_box(-2, -1, 0, 7, 1, 3, BREP_NF_Q, 2001);
+        auto star7 = SolidModelVerified::create_polar_array(*arm, 0, 0, 0, 0, 0, 1, 7, 0, 1, 7, ctx);
+        const double exp_v7 = 3.0 * 7.0 * (14.0 - 1.0 / std::tan(M_PI / 7.0));
+        const bool nf_ok = (star7 != nullptr) && (star7->m_shell_acc.nf.kind == BREP_NF_PRIMITIVE)
+                           && (star7->m_shell_acc.nf.deg == 6u) && (star7->m_shell_acc.n_sheets == 1u);
+        record("D20", "PolarArray n=7 heptagonal star (PRIMITIVE deg=6)", star7, exp_v7, "dune3d_d20.stl",
+               "dune3d_d20.step", nf_ok);
+    }
+
     int pass = 0;
     std::printf(
             "=========================================================================================================="

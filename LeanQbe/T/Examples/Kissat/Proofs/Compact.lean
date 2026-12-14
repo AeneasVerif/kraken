@@ -74,34 +74,43 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   have hNext := Spec.Arena.has_kissat_arena_next hDeps.left
   have hExt := hDeps.right
   have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
-    SpecTable.has_at hExt 0 rfl Spec.Float64.f64uMulSpec_xfree
+    SpecTable.has_at hExt 0 rfl (fun _ _ _ _ _ h => h)
   have hDiv : Γ.Has "f64u_div" Spec.Float64.f64uDivSpec :=
-    SpecTable.has_at hExt 1 rfl Spec.Float64.f64uDivSpec_xfree
+    SpecTable.has_at hExt 1 rfl (by xfree)
   have hFrom : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
-    SpecTable.has_at hExt 2 rfl Spec.Float64.f64uFromU64Spec_xfree
+    SpecTable.has_at hExt 2 rfl (fun _ _ _ _ _ h => h)
   have hTo : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
-    SpecTable.has_at hExt 3 rfl Spec.Float64.f64uToU64Spec_xfree
+    SpecTable.has_at hExt 3 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" Dense.pushWatchSpec :=
     SpecTable.has_at hExt 4 rfl Dense.pushWatchSpec_xfree
   have hPushHeap : Γ.Has "kissat_push_heap" Spec.Heap.pushHeapSpec :=
-    SpecTable.has_at hExt 5 rfl Spec.Heap.pushHeapSpec_xfree
+    SpecTable.has_at hExt 5 rfl (fun _ _ _ _ _ h => h)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Learn.defragVectorsSpec :=
     SpecTable.has_at hExt 6 rfl Learn.defragVectorsSpec_xfree
   have hFlushExt : Γ.Has "kissat_flush_trail" compactFlushSpec :=
-    SpecTable.has_at hExt 7 rfl compactFlushSpec_xfree
+    SpecTable.has_at hExt 7 rfl (by xfree)
   have hMarkReasons : Γ.Has "kissat_mark_reason_clauses_impl" Spec.Collect.markReasonsSpec :=
-    SpecTable.has_at hExt 8 rfl Spec.Collect.markReasonsSpec_xfree
+    SpecTable.has_at hExt 8 rfl (by xfree)
   have hRewatch : Γ.Has "kissat_rewatch_arena" Spec.Collect.rewatchArenaSpec :=
     SpecTable.has_at hExt 9 rfl rewatchArenaSpec_xfree
-  have hFl := Spec.Compact.has_kissat_compact_flush_trail hOwn
-  have hMp := Spec.Compact.has_kissat_compact_assign_map hOwn
-  have hRe := Spec.Compact.has_kissat_compact_record_extend hOwn
-  have hBn := Spec.Compact.has_kissat_compact_binaries hOwn
-  have hAr := Spec.Compact.has_kissat_compact_arena hOwn
-  have hVr := Spec.Compact.has_kissat_compact_variables hOwn
-  have hSiftQ := Spec.Compact.has_kissat_compact_queue_sift hOwn
-  have hQu := Spec.Compact.has_kissat_compact_queue hOwn
-  have hHp := Spec.Compact.has_kissat_compact_heap hOwn
+  have hFl : Γ.Has "kissat_compact_flush_trail" Spec.Compact.compactFlushSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hMp : Γ.Has "kissat_compact_assign_map" Spec.Compact.compactAssignMapSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hRe : Γ.Has "kissat_compact_record_extend" Spec.Compact.compactRecordExtSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hBn : Γ.Has "kissat_compact_binaries" Spec.Compact.compactBinsSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hAr : Γ.Has "kissat_compact_arena" Spec.Compact.compactArenaSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
+  have hVr : Γ.Has "kissat_compact_variables" Spec.Compact.compactVarsSpec :=
+    SpecTable.has_at hOwn 6 rfl (by xfree)
+  have hSiftQ : Γ.Has "kissat_compact_queue_sift" Spec.Compact.compactSiftQSpec :=
+    SpecTable.has_at hOwn 7 rfl (by xfree)
+  have hQu : Γ.Has "kissat_compact_queue" Spec.Compact.compactQueueSpec :=
+    SpecTable.has_at hOwn 8 rfl (by xfree)
+  have hHp : Γ.Has "kissat_compact_heap" Spec.Compact.compactHeapSpec :=
+    SpecTable.has_at hOwn 9 rfl (by xfree)
   simp only [Src.Compact.fns, compact_fns, Spec.Compact.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact SpecEntry.Impl.of (kissat_compacting_wp Γ hMul hDiv hFrom hTo)
@@ -117,7 +126,9 @@ public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := 
   · exact SpecEntry.Impl.of
       (kissat_compact_wp Γ hFl hMp hRe hMarkReasons hBn hDefrag hAr hVr hQu hHp hRewatch)
 
+public theorem specs_noExit : Spec.Compact.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Compact.fns, Spec.Compact.specs, compactDeps, specs_sigs, Spec.Compact.specs_noExit, cert⟩
+  ⟨Src.Compact.fns, Spec.Compact.specs, compactDeps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

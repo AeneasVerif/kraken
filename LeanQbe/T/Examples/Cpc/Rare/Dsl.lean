@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.Rare.Sem
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Examples.Cpc.Rare.Tactics
 
 /-!
@@ -398,58 +399,37 @@ public theorem rewrite_theoryWf_of_fast {rw : RewriteRule} (h : rewriteTheoryWfF
 public section
 
 /-- Discharge `.theoryWf = true` in `O(1)` proof objects via structural `patTheoryWfFast`. -/
+fc_recipe! rareTheoryWfR :=
+  "first | exact rewrite_theoryWf_of_fast (by decide) | exact rule_theoryWf_of_fast (by decide)"
 macro "rare_theory_wf" : tactic =>
-  `(tactic| first
-    | exact rewrite_theoryWf_of_fast (by decide)
-    | exact rule_theoryWf_of_fast (by decide))
+  `(tactic| frecipe LeanQbe.T.Examples.Cpc.Rare.Dsl.rareTheoryWfR)
 
-/-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` (`lhs ↦ rhs`). -/
-macro "rare_rewrite" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $pLhs $pRhs [] [])
-        (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` with guards. -/
-macro "rare_rewrite" n:ident ":"
-    pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $pLhs $pRhs [] $pGuards)
-        (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` with premises. -/
-macro "rare_rewrite" n:ident ":"
-    pPrems:term "⊢" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRewriteRule :=
-      verifyRewriteRule (mkRewriteRule $pLhs $pRhs $pPrems [])
-        (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and verify an equational RARE `VerifiedRewriteRule` with premises & guards. -/
-macro "rare_rewrite" n:ident ":"
-    pPrems:term "⊢" pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq : command =>
+/-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` (`[prems ⊢] lhs ↦ rhs`). -/
+macro "rare_rewrite" n:ident ":" pPrems:term "⊢" pLhs:term "↦" pRhs:term "with" pGuards:term
+    "by" tac:tacticSeq : command =>
   `(def $n : VerifiedRewriteRule :=
       verifyRewriteRule (mkRewriteRule $pLhs $pRhs $pPrems $pGuards)
         (by decide) (by rare_theory_wf) (by $tac))
+macro "rare_rewrite" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
+  `(command| rare_rewrite $n : [] ⊢ $pLhs ↦ $pRhs with [] by $tac)
+macro "rare_rewrite" n:ident ":" pLhs:term "↦" pRhs:term "with" pGuards:term "by" tac:tacticSeq :
+    command =>
+  `(command| rare_rewrite $n : [] ⊢ $pLhs ↦ $pRhs with $pGuards by $tac)
+macro "rare_rewrite" n:ident ":" pPrems:term "⊢" pLhs:term "↦" pRhs:term "by" tac:tacticSeq :
+    command =>
+  `(command| rare_rewrite $n : $pPrems ⊢ $pLhs ↦ $pRhs with [] by $tac)
 
-/-- Declare and kernel-verify a general `VerifiedRule` (`concl`) via `by tac`. -/
-macro "rare_step" n:ident ":" pConcl:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $pConcl [] []) (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and kernel-verify a general `VerifiedRule` with guards. -/
-macro "rare_step" n:ident ":" pConcl:term "with" pGuards:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $pConcl [] $pGuards) (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and kernel-verify a general `VerifiedRule` (`prems ⊢ concl`). -/
-macro "rare_step" n:ident ":" pPrems:term "⊢" pConcl:term "by" tac:tacticSeq : command =>
-  `(def $n : VerifiedRule :=
-      verifyRule (mkRule $pConcl $pPrems []) (by decide) (by rare_theory_wf) (by $tac))
-
-/-- Declare and kernel-verify a general `VerifiedRule` (`prems ⊢ concl`) with guards. -/
-macro "rare_step" n:ident ":"
-    pPrems:term "⊢" pConcl:term "with" pGuards:term "by" tac:tacticSeq : command =>
+/-- Declare and kernel-verify a general `VerifiedRule` (`[prems ⊢] concl [with guards]`). -/
+macro "rare_step" n:ident ":" pPrems:term "⊢" pConcl:term "with" pGuards:term
+    "by" tac:tacticSeq : command =>
   `(def $n : VerifiedRule :=
       verifyRule (mkRule $pConcl $pPrems $pGuards) (by decide) (by rare_theory_wf) (by $tac))
+macro "rare_step" n:ident ":" pConcl:term "by" tac:tacticSeq : command =>
+  `(command| rare_step $n : [] ⊢ $pConcl with [] by $tac)
+macro "rare_step" n:ident ":" pConcl:term "with" pGuards:term "by" tac:tacticSeq : command =>
+  `(command| rare_step $n : [] ⊢ $pConcl with $pGuards by $tac)
+macro "rare_step" n:ident ":" pPrems:term "⊢" pConcl:term "by" tac:tacticSeq : command =>
+  `(command| rare_step $n : $pPrems ⊢ $pConcl with [] by $tac)
 
 end
 

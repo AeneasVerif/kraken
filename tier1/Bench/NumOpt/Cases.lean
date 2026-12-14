@@ -44,6 +44,7 @@ def bwenAaMaxWs : Nat := 1024
 def bwenCovMaxCap : Nat := 192
 def bwenFlagNoScreen : UInt64 := 0x100
 def bwenFlagProposalOnly : UInt64 := 0x200
+def bwenFlagScaleTol : UInt64 := 0x400
 
 def f64PosInf : Float := Float.ofBits 0x7FF0000000000000
 def f64NegInf : Float := Float.ofBits 0xFFF0000000000000
@@ -387,17 +388,19 @@ Matches `bwen_solver.h`: `[0..8) tol`, `[8..16) max_iters`, `[16..24) flags_and_
 optional `[24..24+8*p) warm_beta`. -/
 def encodeBwenAuxBytes (tol : Float) (maxIters : UInt64 := 5000) (andersonM : UInt32 := 5)
     (enableScreen : Bool := true) (checkFreq : UInt32 := 0)
-    (warmBeta? : Option (Array Float) := none) (proposalOnly : Bool := false) :
+    (warmBeta? : Option (Array Float) := none) (proposalOnly : Bool := false)
+    (scaleTol : Bool := false) :
     ByteArray := Id.run do
   let extra := match warmBeta? with | some wb => wb.size * 8 | none => 0
   let mut buf := ByteArray.emptyWithCapacity (24 + extra)
   let mField : UInt64 := andersonM.toUInt64 &&& 0xFF
   let screenBit : UInt64 := if enableScreen then 0 else bwenFlagNoScreen
   let propBit : UInt64 := if proposalOnly then bwenFlagProposalOnly else 0
+  let scaleBit : UInt64 := if scaleTol then bwenFlagScaleTol else 0
   let freqField : UInt64 := (checkFreq.toUInt64 &&& 0xFFFF) <<< 16
   buf := pushF64LE buf tol
   buf := pushU64LE buf maxIters
-  buf := pushU64LE buf (mField ||| screenBit ||| propBit ||| freqField)
+  buf := pushU64LE buf (mField ||| screenBit ||| propBit ||| scaleBit ||| freqField)
   if let some wb := warmBeta? then
     buf := pushF64ArrayLE buf wb
   return buf
@@ -797,6 +800,52 @@ def dualShardRanges (targetN reqShards : Nat) (colMode : Bool) : Array (Nat × N
     out := out.push (cur, cur + len)
     cur := cur + len
   return out
+
+/-- Compute `0.5 * ||y||_2^2` from a dense `BWN1` or sparse CSC `BWN2` buffer. -/
+def bwn1HalfYNorm2 (buf : ByteArray) : Float := Id.run do
+  if buf.size < 64 then return 0.0
+  let magic := readU64LE buf 0
+  let n := (readU64LE buf 16).toNat
+  let p := (readU64LE buf 24).toNat
+  let yOff :=
+    if magic == bwenWireMagic then
+      64 + n * p * 8
+    else if magic == 0x324E5742 then
+      let nnz := (readU64LE buf 40).toNat
+      64 + (p + 1) * 8 + align8 (nnz * 4) + nnz * 8
+    else
+      buf.size
+  if yOff + n * 8 > buf.size then return 0.0
+  let mut s : Float := 0.0
+  for i in [:n] do
+    let yi := readF64LE buf (yOff + i * 8)
+    s := s + yi * yi
+  return 0.5 * s
+
+/-- Scale-normalized tolerance `tol * max(1.0, 0.5 * ||y||_2^2)` matching `bwen_scale_norm_tol`. -/
+def bwn1ScaleNormTol (buf : ByteArray) (tol : Float) : Float :=
+  if tol.isNaN || tol.isInf || tol ≤ 0.0 then tol
+  else
+    let h := bwn1HalfYNorm2 buf
+    let scale := if h.isNaN || h.isInf || h ≤ 1.0 then 1.0 else h
+    tol * scale
+
+/-- Socket-0 NUMA `WireShard` thread-count policy `T(n*p)` (`C-NUMA`):
+- `n*p < 500_000` (`< 4 MB`): `T = 1` (single-call fast path, zero thread overhead)
+- `500_000 ≤ n*p < 50_000_000` (`4–400 MB`): `T = 8..16` Socket-0 (L3 sweet spot)
+- `n*p ≥ 50_000_000` (`≥ 400 MB`): `T = min(64, sock0Cores)` Socket-0 (DRAM saturation) -/
+def wireshardPolicyThreads (n p ng sock0Cores : Nat) (hasPool : Bool := true) : Nat :=
+  let units := if ng == 0 then p else ng
+  let s0 := max 1 sock0Cores
+  let np := n * p
+  let req :=
+    if np < 500_000 then 1
+    else if np < 50_000_000 then
+      let tier := if hasPool && np >= 10_000_000 then 16 else 8
+      min tier s0
+    else
+      min 64 s0
+  max 1 (min units req)
 
 /-- Exact non-zero density of matrix `X` in a dense `BWN1` buffer (`0.0..1.0`). -/
 def bwn1Density (bwn1 : ByteArray) : Float := Id.run do

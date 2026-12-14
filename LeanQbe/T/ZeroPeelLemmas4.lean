@@ -22,12 +22,6 @@ namespace ZeroPeel
 
 open PassFlatKit (pushTup_singleton)
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 /-! ## Section 3: `unrollCountedSingle_wf`, `matchCountedBody_spec`, & `inlineJumpTarget_wp` -/
 
@@ -1375,7 +1369,7 @@ public theorem argToSym64_var (env : Array Sym64) {t : Ty} (idx : K t) :
       else .other := by
   cases t with
   | bool | float _ | pair _ _ => rfl
-  | bits w => peel_w64 w <;> rfl
+  | bits w => frecipe peelW64R w <;> rfl
 
 private theorem argToSym64_wf {GOuter GLocal : List Ty} {env : Array Sym64}
     (hwf : SymEnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
@@ -1385,7 +1379,7 @@ private theorem argToSym64_wf {GOuter GLocal : List Ty} {env : Array Sym64}
   | imm _ =>
     cases t with
     | bool | float _ | pair _ _ => trivial
-    | bits w => peel_w64 w <;> trivial
+    | bits w => frecipe peelW64R w <;> trivial
   | var idx =>
     rw [argToSym64_var]; dsimp only [K] at idx ha
     by_cases hlt : idx < env.size
@@ -1704,7 +1698,7 @@ private theorem argToSym_var_eq (is32 : Bool) (env : Array SymExt) {t : Ty} (idx
       else .other := by
   cases t with
   | bool | float _ | pair _ _ => rfl
-  | bits w => peel_w64 w <;> rfl
+  | bits w => frecipe peelW64R w <;> rfl
 
 private theorem argToSym64_extOk {env : Array Sym64} {env' : Array SymExt}
     (hE : Sym64ExtEnvOk env env') {t : Ty} (a : Arg K t) :
@@ -1713,7 +1707,7 @@ private theorem argToSym64_extOk {env : Array Sym64} {env' : Array SymExt}
   | imm c =>
     cases t with
     | bool | float _ | pair _ _ => trivial
-    | bits w => peel_w64 w <;> first | rfl | trivial
+    | bits w => frecipe peelW64R w <;> first | rfl | trivial
   | var idx =>
     rw [argToSym64_var, argToSym_var_eq]
     by_cases hLt : idx < env.size
@@ -1891,7 +1885,7 @@ private theorem checkJump0Inc1_checkTrueArm {rs : List Ty} :
     · cases t0 with
       | bool | float _ | pair _ _ => cases hc
       | bits w =>
-        peel_w64 w <;> try cases hc
+        frecipe peelW64R w <;> try cases hc
         cases tsRest with
         | cons _ _ => cases hc
         | nil =>

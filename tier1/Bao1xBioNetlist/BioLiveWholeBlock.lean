@@ -220,10 +220,14 @@ private def destructNativePost (hPost : Lean.Expr) (nIns : Nat) :
   let parts ← Tier1.PostKit.destructNativePost hPost nIns
   return (parts.inSbs, parts.outsE)
 
-private def addCheckedThm (ns : Name) (tag : String) (val : Lean.Expr) : MetaM Lean.Expr := do
-  let nm := ns ++ Name.mkSimple s!"_chk_{tag}"
-  addDecl <| .thmDecl { name := nm, levelParams := [], type := ← inferType val, value := val }
-  return mkConst nm
+private def addCheckedThm (ns : Name) (tag : String) (val : Lean.Expr) : MetaM Lean.Expr :=
+  Core.withCurrHeartbeats do
+    let nm := ns ++ Name.mkSimple s!"_chk_{tag}"
+    addDecl <| .thmDecl { name := nm, levelParams := [], type := ← inferType val, value := val }
+    return mkConst nm
+
+private def addDeclHB (d : Declaration) : MetaM Unit :=
+  Core.withCurrHeartbeats <| addDecl d
 
 private def rdU32BA (ba : ByteArray) (off : Nat) : Nat :=
   (ba.get! off).toNat ||| ((ba.get! (off + 1)).toNat <<< 8) |||
@@ -533,29 +537,29 @@ private def declareKernelBijectiveRMap11849 (ns : Name) (fullRMap : RMap) :
   let chkNm := ns ++ `rmap_checked; let rmapNm := ns ++ `rmap
   let bijNm := ns ++ `bijective_rmap_11849
   let permTy := mkConst ``PackedPerm16k
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := fwdNm, levelParams := [], type := permTy, value := mkPackedPermExpr fwd
     , hints := .regular 0, safety := .safe }
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := invNm, levelParams := [], type := permTy, value := mkPackedPermExpr inv
     , hints := .regular 0, safety := .safe }
   let nE := mkNatLit 11849
   let chkApp := mkApp3 (mkConst ``PackedPerm16k.checkPermBijective)
     nE (mkConst fwdNm) (mkConst invNm)
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := chkNm, levelParams := [], type := ← mkEq chkApp (mkConst ``Bool.true)
     , value := ← mkEqRefl (mkConst ``Bool.true) }
   let rmapVal := mkAppN (mkConst ``PackedPerm16k.permFn)
     #[nE, mkConst fwdNm, mkConst invNm, mkConst chkNm]
   let stateSzE := mkApp (mkConst ``QType.size) (mkConst ``BioBdmaState.qtype)
   let finN := mkApp (mkConst ``Fin) stateSzE
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := rmapNm, levelParams := [], type := ← mkArrow finN finN, value := rmapVal
     , hints := .abbrev, safety := .safe }
   let bijVal := mkAppN (mkConst ``PackedPerm16k.bijectiveRMap_of_checkedPerm)
     #[nE, mkConst fwdNm, mkConst invNm, mkConst chkNm]
   let bijTy := mkApp2 (mkConst ``BijectiveRMap) stateSzE (mkConst rmapNm)
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := bijNm, levelParams := [], type := bijTy, value := bijVal
     , hints := .regular 0, safety := .safe }
   return (mkConst rmapNm, mkConst bijNm, mkConst fwdNm, mkConst invNm, mkConst chkNm)
@@ -697,13 +701,14 @@ private def phase1AttestNetlistSha256 : MetaM Phase1State := do
     throwError "BioLiveWholeBlock: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioLiveWholeBlock: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  let (res, hPost) ← LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
+  let (res, hPost) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
   unless res.rc == 1 && res.outputs.size == 1 do
     throwError "BioLiveWholeBlock: sha256HashProc failed (rc={res.rc}, nOut={res.outputs.size})"
   let gotBA := res.outputs[0]!
   unless gotBA.toList == bioNetlistSha256Bytes do
     throwError "BioLiveWholeBlock: SHA-256 mismatch against pinned BioArtifacts.bioNetlistSha256"
-  let parts ← Tier1.PostKit.destructNativePost hPost 1 (some 1)
+  let parts ← Core.withCurrHeartbeats <| Tier1.PostKit.destructNativePost hPost 1 (some 1)
   let msgSb := parts.inSbs[0]!
   let outSb := (parts.outSbs?.getD #[])[0]!
   let expectedE := mkConst ``bioNetlistSha256Bytes
@@ -711,13 +716,13 @@ private def phase1AttestNetlistSha256 : MetaM Phase1State := do
   let prf := mkApp6 (mkConst ``bioSha256Digest_eq_of_runExecPost)
     msgSb outSb parts.rcE expectedE hPost hOut
   let bytesNm := liveNs ++ `bioNetlist_bytes
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := bytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
     , hints := .regular 0, safety := .safe }
   let thmTy ← mkEq
     (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst bytesNm)))
     expectedE
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `bioNetlist_sha256_verified, levelParams := []
     , type := thmTy, value := prf }
   let tSha := (← IO.monoMsNow) - t0
@@ -750,25 +755,26 @@ private def phase2ElabAndAttestFrontend (st1 : Phase1State) : MetaM Phase2State 
   let tElab0 ← IO.monoMsNow
   let (gImplRaw, elagWire) ← IO.ofExcept <| emitElabAigWitness lowered.elabNet
   let elabWireBA := fastEncodeElabAigWireBA elagWire
-  let (elabRes, hElabPost) ← LeanQbe.Attest.runExec (mkConst ``elabAigCheckProc) #[elabWireBA] {}
+  let (elabRes, hElabPost) ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExec (mkConst ``elabAigCheckProc) #[elabWireBA] {}
   unless elabRes.rc == 1 do
     throwError "BioLiveWholeBlock: elabAigCheckProc returned rc={elabRes.rc} (expected 1)"
-  let (elabSbs, elabOutsE) ← destructNativePost hElabPost 1
+  let (elabSbs, elabOutsE) ← Core.withCurrHeartbeats <| destructNativePost hElabPost 1
   let elabSb := elabSbs[0]!
   let elabBytesNm := liveNs ++ `elabAigWire_bytes
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := elabBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := elabSb
     , hints := .regular 0, safety := .safe }
   let elabThmTy ← mkEq
     (mkApp (mkConst ``checkElabAigWire) (mkApp (mkConst ``SizedBytes.toList) (mkConst elabBytesNm)))
     (mkConst ``Bool.true)
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `elab_aig_11849_verified, levelParams := []
     , type := elabThmTy
     , value := mkApp3 (mkConst ``checkElabAigWire_of_runExecPost) elabSb elabOutsE hElabPost }
   let vspBA ← IO.ofExcept <|
     emitElabVerilogSpanWitnessBA st1.nlBytes lowered.elabNet elagWire elabWireBA
-  let (vspRes, hVspPost) ← LeanQbe.Attest.runExec
+  let (vspRes, hVspPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec
     (mkConst ``verilogSpanCheckProc) #[st1.nlBytes, elabWireBA, vspBA] {}
   unless vspRes.rc == 1 do
     throwError "BioLiveWholeBlock: verilogSpanCheckProc returned rc={vspRes.rc} (expected 1)"
@@ -878,11 +884,11 @@ private def phase3PrepareWitnesses (st1 : Phase1State) (st2 : Phase2State) : Met
 1 × bridge tie-offs + 1 × mutant cecProc`, `8 × ariscaProc`). -/
 private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM Phase4State := do
   let tBound0 ← IO.monoMsNow
-  let (mwRes, hModWordPost) ← LeanQbe.Attest.runExec
+  let (mwRes, hModWordPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec
     (mkConst ``modWordToMiterCheckProc) #[st3.pkgBA, st3.bundle.origCec2BA, st3.mwwBA] {}
   unless mwRes.rc == 1 do
     throwError "BioLiveWholeBlock: modWordToMiterCheckProc returned rc={mwRes.rc} (expected 1)"
-  let (emapRes, hEmapPost) ← LeanQbe.Attest.runExec
+  let (emapRes, hEmapPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec
     (mkConst ``elabToMiterCheckProc) #[st2.elabWireBA, st3.bundle.origCec2BA, st3.emapBA] {}
   unless emapRes.rc == 1 do
     throwError "BioLiveWholeBlock: elabToMiterCheckProc returned rc={emapRes.rc} (expected 1)"
@@ -890,26 +896,27 @@ private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM P
   let tCover0 ← IO.monoMsNow
   let trimBatch := st3.bundle.shards.map fun tw =>
     #[st3.bundle.origCec2BA, tw.subCec2BA, tw.witBA]
-  let trimResults ← LeanQbe.Attest.runExecBatch (mkConst ``trimWitnessProc) trimBatch {}
+  let trimResults ← Core.withCurrHeartbeats <|
+    LeanQbe.Attest.runExecBatch (mkConst ``trimWitnessProc) trimBatch {}
   let mut trimPrfs : Array Lean.Expr := Array.mkEmpty 47
   for i in [0:47] do
     unless (trimResults[i]!).1.rc == 1 do
       throwError "BioLiveWholeBlock: trimWitnessProc shard {i} rc={(trimResults[i]!).1.rc}"
     trimPrfs := trimPrfs.push (trimResults[i]!).2
-  let (covRes, hCoverPost) ← LeanQbe.Attest.runExec
+  let (covRes, hCoverPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec
     (mkApp (mkConst ``maskCoverProc) (mkNatLit maskCoverCapBio)) #[st3.bundle.coverBA] {}
   unless covRes.rc == 1 do
     throwError "BioLiveWholeBlock: maskCoverProc returned rc={covRes.rc} (expected 1)"
   let tCover := (← IO.monoMsNow) - tCover0
   let tCut0 ← IO.monoMsNow
-  let cutResults ← LeanQbe.Attest.runExecBatch (mkConst ``aigCutSubstCheckProc)
-    #[#[st3.goldCutBA], #[st3.implCutBA]] {}
+  let cutResults ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExecBatch
+    (mkConst ``aigCutSubstCheckProc) #[#[st3.goldCutBA], #[st3.implCutBA]] {}
   for i in [0:2] do
     unless (cutResults[i]!).1.rc == 1 do
       throwError "BioLiveWholeBlock: aigCutSubstCheckProc {i} rc={(cutResults[i]!).1.rc}"
   let hGoldCutPost := (cutResults[0]!).2
   let hImplCutPost := (cutResults[1]!).2
-  let (linkRes, hMulLinkPost) ← LeanQbe.Attest.runExec
+  let (linkRes, hMulLinkPost) ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExec
     (mkConst ``mulCutLinkCheckProc) #[st3.cutsAndSubBA, st3.bvpLanesBA, st3.linkWitBA] {}
   unless linkRes.rc == 1 do
     throwError "BioLiveWholeBlock: mulCutLinkCheckProc returned rc={linkRes.rc} (expected 1)"
@@ -928,7 +935,7 @@ private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM P
   cecBatch := cecBatch.push #[st3.shellTw.subCec2BA, ByteArray.empty]
   cecWant := cecWant.push 20
   let cecProcE := mkApp (mkConst ``cecProc) (mkNatLit cecWorkCapBio)
-  let cecResults ← LeanQbe.Attest.runExecBatch cecProcE cecBatch {}
+  let cecResults ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExecBatch cecProcE cecBatch {}
   let mut cecPrfs : Array Lean.Expr := Array.mkEmpty 48
   for i in [0:49] do
     let got := (cecResults[i]!).1.rc; let want := cecWant[i]!
@@ -943,7 +950,7 @@ private def phase4RunJitChecks (st2 : Phase2State) (st3 : Phase3State) : MetaM P
     arBatch := arBatch.push #[lane.gAigBA, lane.gArtBA]
     arBatch := arBatch.push #[lane.iAigBA, lane.iArtBA]
   let arProcE := mkApp (mkConst ``ariscaProc) (mkNatLit ariscaWorkCapBio)
-  let arResults ← LeanQbe.Attest.runExecBatch arProcE arBatch {}
+  let arResults ← Core.withCurrHeartbeats <| LeanQbe.Attest.runExecBatch arProcE arBatch {}
   let mut arPostPrfs : Array Lean.Expr := Array.mkEmpty 8
   for i in [0:8] do
     let got := (arResults[i]!).1.rc
@@ -1006,7 +1013,7 @@ private def buildBioPkgEqProof (ns : Name) (pkgC : Lean.Expr) : MetaM Lean.Expr 
     let lhs := mkApp encFnC fnExprs[i]!
     let ty ← mkEq lhs litE
     let nm := ns ++ Name.mkSimple s!"_chk_pkgFn_{i}"
-    addDecl <| .thmDecl
+    addDeclHB <| .thmDecl
       { name := nm, levelParams := [], type := ty, value := mkDefEqRefl sbTy lhs litE }
     eqPrfs := eqPrfs.push (mkConst nm)
   let nilSb := mkApp (mkConst ``List.nil [.zero]) sbTy
@@ -1045,7 +1052,7 @@ private def buildBioShardProofs (ns : Name) (st3 : Phase3State) (st4 : Phase4Sta
     let some tw := st3.bundle.shards[i]?
       | throwError "BioLiveWholeBlock: missing trimmed shard {i}"
     let hTrim := st4.trimPrfs[i]!
-    let (tSbs, oT) ← destructNativePost hTrim 3
+    let (tSbs, oT) ← Core.withCurrHeartbeats <| destructNativePost hTrim 3
     let subSb := tSbs[1]!; let witSb := tSbs[2]!
     let origIdxSb := mkSbLit (encodeU32ArrayBA tw.origIdx)
     let outIdxsSb := mkSbLit (encodeU32ArrayBA tw.outIdx)
@@ -1462,22 +1469,22 @@ private def buildBioMulCutBundle (ns : Name) (st3 : Phase3State) (st4 : Phase4St
     let fwdNm := ns ++ Name.mkSimple s!"_mulFwdPerm_{c}"
     let invNm := ns ++ Name.mkSimple s!"_mulInvPerm_{c}"
     let natArrTy := mkApp (mkConst ``Array [.zero]) natTy
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := gGoldNm, levelParams := [], type := mkConst ``AigerSeq
       , value := ← mkCombAigerSeqExpr lane.gGold, hints := .regular 0, safety := .safe }
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := gImplNm, levelParams := [], type := mkConst ``AigerSeq
       , value := ← mkCombAigerSeqExpr lane.gImpl, hints := .regular 0, safety := .safe }
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := gGoldPNm, levelParams := [], type := mkConst ``AigerSeq
       , value := ← mkCombAigerSeqExpr lane.gGoldP, hints := .regular 0, safety := .safe }
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := gImplPNm, levelParams := [], type := mkConst ``AigerSeq
       , value := ← mkCombAigerSeqExpr lane.gImplP, hints := .regular 0, safety := .safe }
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := fwdNm, levelParams := [], type := natArrTy
       , value := mkNatArrExpr lane.fwdPerm, hints := .regular 0, safety := .safe }
-    addDecl <| .defnDecl
+    addDeclHB <| .defnDecl
       { name := invNm, levelParams := [], type := natArrTy
       , value := mkNatArrExpr lane.invPerm, hints := .regular 0, safety := .safe }
     let gGoldC := mkConst gGoldNm; let gImplC := mkConst gImplNm
@@ -1564,7 +1571,7 @@ private def buildBioMulCutBundle (ns : Name) (st3 : Phase3State) (st4 : Phase4St
      , oG, oI, oL, hBufLens, hCutsValid, hCutsFrame, hLanesFrame
      , st4.hGoldCutPost, st4.hImplCutPost, st4.hMulLinkPost, hShellEquiv, hAriscaAll ]
   let bNm := ns ++ `_mulRd256_bundle
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := bNm, levelParams := [], type := mkConst ``LiveMulCutSbBundle
     , value := bundleVal, hints := .abbrev, safety := .safe }
   return mkConst bNm
@@ -1580,14 +1587,14 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
   let boolTy := mkConst ``Bool
   let invMaskVal := packInvBitMask st2.fullRMap
   let invMaskNm := liveNs ++ `invBitMask
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := invMaskNm, levelParams := [], type := natTy, value := mkNatLit invMaskVal
     , hints := .abbrev, safety := .safe }
   let invMaskC := mkConst invMaskNm
   let invBitNm := liveNs ++ `invBit
   let invBitVal ← withLocalDeclD `u finStTy fun uF => do
     mkLambdaFVars #[uF] (mkApp2 (mkConst ``Nat.testBit) invMaskC (← mkAppM ``Fin.val #[uF]))
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := invBitNm, levelParams := [], type := ← mkArrow finStTy boolTy, value := invBitVal
     , hints := .abbrev, safety := .safe }
   let invBitC := mkConst invBitNm
@@ -1610,20 +1617,22 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
       (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkBVar 0)))
       (mkConst ``bioNetlistSha256Bytes))
   let hBioShaC ← addCheckedThm liveNs "bioShaC" (← mkEqMP (← mkCongrArg shaLam hNlEq) hBioShaRawC)
-  let hPkgEq ← buildBioPkgEqProof liveNs pkgC
+  let hPkgEq ← Core.withCurrHeartbeats <| buildBioPkgEqProof liveNs pkgC
   IO.println "  [Phase 5a] pkgEq (59 W2AG fns) OK"
-  let sp ← buildBioShardProofs liveNs st3 st4 origC coverSb
+  let sp ← Core.withCurrHeartbeats <| buildBioShardProofs liveNs st3 st4 origC coverSb
   IO.println "  [Phase 5b] shard proofs (47 trims + 46 CEC + cover) OK"
-  let bp ← buildBioBoundaryProofs liveNs st2 st3 invMaskC origC wordWitC emapC sp
+  let bp ← Core.withCurrHeartbeats <|
+    buildBioBoundaryProofs liveNs st2 st3 invMaskC origC wordWitC emapC sp
   IO.println "  [Phase 5c] boundary slice proofs (MWW1 + EMAP) OK"
-  let mulBundleC ← buildBioMulCutBundle liveNs st3 st4 sp.mulTriple sp.mulSubSb
+  let mulBundleC ← Core.withCurrHeartbeats <|
+    buildBioMulCutBundle liveNs st3 st4 sp.mulTriple sp.mulSubSb
   IO.println "  [Phase 5d] Shard 47 MulCut + MCL1 + shell + 4x ARiSCA kernel proofs OK"
   let emapBytesNm := liveNs ++ `emap_bytes
   let vspBytesNm := liveNs ++ `vsp_bytes
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := emapBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := emapC
     , hints := .regular 0, safety := .safe }
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := vspBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := vspC
     , hints := .regular 0, safety := .safe }
   let cutListE := mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``LiveMulCutSbBundle)
@@ -1666,34 +1675,34 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
         let ex3 ← mkAppM ``Exists #[← mkLambdaFVars #[hFlF] inner]
         let ex2 ← mkAppM ``Exists #[← mkLambdaFVars #[eF] ex3]
         mkAppM ``Exists #[← mkLambdaFVars #[wF] ex2]
-  addDecl <| .thmDecl { name := exNm, levelParams := [], type := exTy, value := exVal }
+  addDeclHB <| .thmDecl { name := exNm, levelParams := [], type := exTy, value := exVal }
   let exC := mkConst exNm
   let wNm := liveNs ++ `siliconWire
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := wNm, levelParams := [], type := mkConst ``ElabAigWire
     , value := ← mkAppM ``Classical.choose #[exC], hints := .regular 0, safety := .safe }
   let exS1 ← mkAppM ``Classical.choose_spec #[exC]
   let emapNm := liveNs ++ `siliconEmap
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := emapNm, levelParams := [], type := mkConst ``ElabToMiterMap
     , value := ← mkAppM ``Classical.choose #[exS1], hints := .regular 0, safety := .safe }
   let exS2 ← mkAppM ``Classical.choose_spec #[exS1]
   let hFlopNm := liveNs ++ `siliconWire_nFlop
   let hFlopTy ← mkEq (mkApp (mkConst ``ElabAigWire.nFlop) (mkConst wNm)) stateSzE
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := hFlopNm, levelParams := [], type := hFlopTy
     , value := ← mkAppM ``Classical.choose #[exS2] }
   let exS3 ← mkAppM ``Classical.choose_spec #[exS2]
   let wParseTy ← mkEq (mkApp (mkConst ``parseElabAigWire)
       (mkApp (mkConst ``SizedBytes.toList) elabSbC))
     (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabAigWire) (mkConst wNm))
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `siliconWire_parse, levelParams := [], type := wParseTy
     , value := ← mkAppM ``And.left #[exS3] }
   let eParseTy ← mkEq (mkApp (mkConst ``parseElabToMiterMap)
       (mkApp (mkConst ``SizedBytes.toList) (mkConst emapBytesNm)))
     (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``ElabToMiterMap) (mkConst emapNm))
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `siliconEmap_parse, levelParams := [], type := eParseTy
     , value := ← mkAppM ``And.left #[← mkAppM ``And.right #[exS3]] }
   let encNm := liveNs ++ `siliconEncodePhysPi
@@ -1701,7 +1710,7 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
     (mkConst ``BioBdmaSiliconWrapIn.qtype)
     (mkApp (mkConst ``ElabToMiterMap.piMap) (mkConst emapNm))
     (mkApp (mkConst ``ElabAigWire.nPi) (mkConst wNm))
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := encNm, levelParams := [], type := ← inferType encVal
     , value := encVal, hints := .abbrev, safety := .safe }
   let stepNm := liveNs ++ `siliconStep
@@ -1709,7 +1718,7 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
     #[ mkConst ``BioBdmaSiliconWrapIn.qtype, mkConst ``BioBdmaState.qtype, mkNatLit 1297
      , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
      , mkConst hFlopNm, mkConst encNm ]
-  addDecl <| .defnDecl
+  addDeclHB <| .defnDecl
     { name := stepNm, levelParams := [], type := ← inferType stepVal
     , value := stepVal, hints := .abbrev, safety := .safe }
   let certNm := liveNs ++ `bio_silicon_verified
@@ -1719,7 +1728,7 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
      , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
      , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC ]
   let certVal ← mkAppM ``And.right #[← mkAppM ``And.right #[exS3]]
-  addDecl <| .thmDecl { name := certNm, levelParams := [], type := certTy, value := certVal }
+  addDeclHB <| .thmDecl { name := certNm, levelParams := [], type := certTy, value := certVal }
   let allTopNm := liveNs ++ `bio_silicon_inherits_all_top_props
   let allTopTy := mkApp5 (mkConst ``BioSiliconAllTopProps)
     (mkConst ``BioFunctionalPins) (mkConst stepNm) st2.rmapC st2.bijC invBitC
@@ -1729,7 +1738,8 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
      , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
      , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC
      , st2.bijC, mkConst certNm ]
-  addDecl <| .thmDecl { name := allTopNm, levelParams := [], type := allTopTy, value := allTopVal }
+  addDeclHB <| .thmDecl
+    { name := allTopNm, levelParams := [], type := allTopTy, value := allTopVal }
   let topNm := liveNs ++ `bio_silicon_inherits_top_props
   let topTy := mkApp4 (mkConst ``BioSiliconTopProps)
     (mkConst stepNm) st2.rmapC invBitC st2.bijC
@@ -1739,13 +1749,13 @@ private def phase5DeclareZeroGapCerts (st1 : Phase1State) (st2 : Phase2State)
      , mkConst wNm, mkApp (mkConst ``ElabToMiterMap.poMap) (mkConst emapNm)
      , mkConst hFlopNm, mkConst encNm, st2.rmapC, invBitC
      , st2.bijC, mkConst certNm ]
-  addDecl <| .thmDecl { name := topNm, levelParams := [], type := topTy, value := topVal }
+  addDeclHB <| .thmDecl { name := topNm, levelParams := [], type := topTy, value := topVal }
   let hBrTie := st4.cecPrfs[46]!
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `po_bridge_tieoffs_135_unsat_post, levelParams := []
     , type := ← inferType hBrTie, value := hBrTie }
   let hMut := st4.cecPrfs[47]!
-  addDecl <| .thmDecl
+  addDeclHB <| .thmDecl
     { name := liveNs ++ `mut_po_irq0_sat_post, levelParams := []
     , type := ← inferType hMut, value := hMut }
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
@@ -1760,8 +1770,20 @@ end
 /-! ## 4. Live Ground Attestation & Strict Axiom Audit -/
 
 public section
-set_option maxHeartbeats 8000000 in
 run_meta do
+  for nm in
+      #[ ``sha256HashProc, ``LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacHkdfRealX64
+       , ``elabAigCheckProc, ``elabToMiterCheckProc
+       , ``LeanQbe.T.Amd64.Examples.NativeElabAig.elabAigRealX64
+       , ``verilogSpanCheckProc, ``LeanQbe.T.Amd64.Examples.NativeVerilogSpan.verilogSpanRealX64
+       , ``modWordToMiterCheckProc, ``LeanQbe.T.Amd64.Examples.NativeWordAig.wordAigRealX64
+       , ``trimWitnessProc, ``maskCoverProc
+       , ``LeanQbe.T.Amd64.Examples.NativeShardCover.shardCoverRealX64
+       , ``aigCutSubstCheckProc, ``mulCutLinkCheckProc
+       , ``LeanQbe.T.Amd64.Examples.NativeMulCut.mulCutRealX64
+       , ``cecProc, ``LeanQbe.T.Amd64.Examples.NativeCec.cecRealX64
+       , ``ariscaProc, ``LeanQbe.T.Amd64.Examples.NativeAriscaCheck.ariscaReal ] do
+    Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 nm
   let st1 ← Core.withCurrHeartbeats phase1AttestNetlistSha256
   let st2 ← Core.withCurrHeartbeats (phase2ElabAndAttestFrontend st1)
   let st3 ← Core.withCurrHeartbeats (phase3PrepareWitnesses st1 st2)

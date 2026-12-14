@@ -5,9 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Restart
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restart
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_random_decision_level
-public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Restart
+public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv

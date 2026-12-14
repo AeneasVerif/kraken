@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -59,6 +60,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -66,7 +68,7 @@ meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Lean 4.37.0 `TypeChecker` State, Diagnostics, RAII Guards, & Core Helpers (`TypeChecker/State`)
+# Lean 4.38.0 `TypeChecker` State, Diagnostics, RAII Guards, & Core Helpers (`TypeChecker/State`)
 
 100% architecture-free (`0` ISA imports, `<= std3`) foundation for `LK-3a.3` registering
 `cpp0_header! "lk_tc_engine.hpp"` and compiling the acyclic state, diagnostic, spine, level,
@@ -111,6 +113,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -276,7 +279,6 @@ extern \"C\" {
   u32 lk_level_is_equivalent(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
   u64 lk_level_get_undef_param(LkRuntime *rt, BiPool *pool, u64 l, u64 lparams);
   u32 lk_expr_has_fvar(u64 e);
-  u32 lk_expr_has_expr_mvar(u64 e);
   u32 lk_expr_has_loose_bvars(u64 e);
   u32 lk_expr_binder_info(u64 e);
   u32 lk_lit_eq(BiPool *pool, u64 a, u64 b);
@@ -309,17 +311,16 @@ extern \"C\" {
   u32 lk_rh_compare(u64 h1, u64 h2);
   u32 lk_defn_val_safety(u64 v);
   u64 lk_induct_val_nparams(u64 v);
-  u64 lk_induct_val_nindices(u64 v);
   u64 lk_induct_val_ctors(u64 v);
-  u64 lk_induct_val_num_ctors(u64 v);
-  u32 lk_induct_val_is_non_rec_structure(u64 v);
+  u32 lk_induct_val_has_projections(u64 v);
+  u32 lk_induct_val_has_eta(u64 v);
+  u32 lk_induct_val_has_large_elim(u64 v);
   u64 lk_ctor_val_induct(u64 v);
   u64 lk_ctor_val_nparams(u64 v);
   u64 lk_ctor_val_nfields(u64 v);
   u64 lk_rec_rule_ctor(u64 r);
   u64 lk_rec_rule_nfields(u64 r);
   u64 lk_rec_rule_rhs(u64 r);
-  u64 lk_rec_val_all(u64 v);
   u64 lk_rec_val_nparams(u64 v);
   u64 lk_rec_val_nmotives(u64 v);
   u64 lk_rec_val_nminors(u64 v);
@@ -367,6 +368,8 @@ extern \"C\" {
   u64 lk_lctx_find_decl_fvar(LkLocalCtx *lctx, u64 e);
   u32 lk_lctx_is_let_fvar(LkLocalCtx *lctx, u64 e);
   u64 lk_lctx_whnf_fvar(LkLocalCtx *lctx, u64 e);
+  u64 lk_lctx_mk_lambda(
+      LkRuntime *rt, LkLocalCtx *lctx, u64 num, u64 *fvars, u64 body, u32 remove_dead_let);
   u64 lk_lctx_mk_pi(
       LkRuntime *rt, LkLocalCtx *lctx, u64 num, u64 *fvars, u64 body, u32 remove_dead_let);
   u64 lk_cpp0_try_reduce_accel_gated(
@@ -398,7 +401,7 @@ extern \"C\" {
   u64 lk_tc_is_delta(LkTypeChecker *tc, u64 e);
   u64 lk_tc_unfold_definition_core(LkTypeChecker *tc, u64 e);
   u64 lk_tc_unfold_definition(LkTypeChecker *tc, u64 e);
-  u32 lk_tc_is_non_rec_structure(LkTypeChecker *tc, u64 decl_name);
+  u32 lk_tc_has_eta(LkTypeChecker *tc, u64 decl_name);
   u32 lk_tc_is_constructor_app(LkTypeChecker *tc, u64 e);
   u64 lk_tc_get_first_cnstr(LkTypeChecker *tc, u64 d_name);
   u64 lk_tc_get_rec_rule_for(LkTypeChecker *tc, u64 rec_val, u64 major);
@@ -411,10 +414,13 @@ extern \"C\" {
   u64 lk_tc_accel_dispatch(LkTypeChecker *tc, u64 e);
 
   /* Mutually Recursive TypeChecker Engine (Recursor / Whnf / Infer / DefEq) */
+  u64 lk_tc_inductive_reduce_rec(LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj);
   u64 lk_tc_reduce_recursor(LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj);
   u64 lk_tc_reduce_proj_core(LkTypeChecker *tc, u64 c, u64 sname, u64 idx);
   u64 lk_tc_reduce_proj(LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj);
   u64 lk_tc_whnf_fvar(LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj);
+  u64 lk_tc_whnf_core_cached(
+      LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj, u32 cache);
   u64 lk_tc_whnf_core(LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj);
   u64 lk_tc_reduce_nat(LkTypeChecker *tc, u64 e);
   u64 lk_tc_whnf(LkTypeChecker *tc, u64 e);
@@ -427,6 +433,7 @@ extern \"C\" {
   u64 lk_tc_infer_type_core(LkTypeChecker *tc, u64 e, u32 infer_only);
   u64 lk_tc_infer(LkTypeChecker *tc, u64 e);
   u64 lk_tc_check(LkTypeChecker *tc, u64 e, u64 lparams);
+  u64 lk_tc_eta_expand_iota_reduce_recursor(LkTypeChecker *tc, u64 s);
   u32 lk_tc_is_def_eq_core(LkTypeChecker *tc, u64 t, u64 s);
   u32 lk_tc_is_def_eq(LkTypeChecker *tc, u64 t, u64 s);
 }
@@ -507,6 +514,9 @@ public:
 
 static_assert(sizeof(ScopedLparams) == 16ULL, \"ScopedLparams must be 16 bytes\");
 
+#ifndef LK_C0PP1_PRELUDE_HPP
+#define LK_SCOPED_OBJ_VEC_DEFINED
+#define LK_SCOPED_U64_VEC_DEFINED
 /* Heap-backed .sroa vector of RC-owned `LkObj` handles (0 stackalloc, automatic `lk_dec`!). */
 class ScopedObjVec {
 private:
@@ -629,6 +639,166 @@ public:
 };
 
 static_assert(sizeof(ScopedU64Vec) == 32ULL, \"ScopedU64Vec must be 32 bytes\");
+#endif
+
+} // namespace lean
+
+#endif
+"
+
+cpp0_header! "lk_tc_c0pp1.hpp" "
+#ifndef LK_TC_C0PP1_HPP
+#define LK_TC_C0PP1_HPP
+
+/* Safe guard ordering for Wave 4 `c0++1` TypeChecker modules (`W4-1` / `W4-2`):
+   1. `lk_local_ctx.hpp` makes `LkLocalCtx` complete so `lk_c0pp1_prelude.hpp` enables 24B
+      `ScopedLctxCtx` (0 m_rt) while keeping legacy `ScopedLctx` untouched for `LocalCtxProofs`.
+   2. `lk_c0pp1_prelude.hpp` defines `LK_C0PP1_PRELUDE_HPP`, `LK_CORE_CPP_HPP`, `LK_DECL_CPP_HPP`
+      plus 8B borrowed views, 8B owned RAII handles, 16B `ExprPair`, and 24B `ScopedObjVec` /
+      `ScopedU64Vec`.
+   3. `lk_tc_engine.hpp` skips only the legacy 32B `ScopedObjVec`/`ScopedU64Vec` under
+      `#ifndef LK_C0PP1_PRELUDE_HPP` while providing `LkTypeChecker`, `LkTcState`, `LkKernelDiag`,
+      `LK_ERR_*`, `ScopedRecDepth`, `ScopedEagerReduce`, `ScopedLparams`, and all `extern \"C\"`
+      TypeChecker prototypes with ZERO breakage to pre-W4a.1 modules and `EngineWpState*`. */
+#include \"lk_local_ctx.hpp\"
+#include \"lk_c0pp1_prelude.hpp\"
+#include \"lk_tc_engine.hpp\"
+
+namespace lean {
+
+/* ---- 1. Diagnostics & `expected<..., KernelErr>` Adoption Helpers ---- */
+
+static inline KernelErr tc_fail(
+    LkTypeChecker *tc, KernelErr code, u64 e1, u64 e2, u64 nm) {
+  lk_tc_set_err(tc, code, e1, e2, nm);
+  return (tc->diag.err != LK_ERR_OK) ? tc->diag.err : code;
+}
+
+static inline KernelErr tc_fail_code(LkTypeChecker *tc, KernelErr code) {
+  return tc_fail(tc, code, 0ULL, 0ULL, 0ULL);
+}
+
+static inline KernelErr tc_fail_oom(LkTypeChecker *tc) {
+  return tc_fail(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+}
+
+static inline void tc_ensure_err(LkTypeChecker *tc, KernelErr code) {
+  if (tc->diag.err == LK_ERR_OK && code != LK_ERR_OK) {
+    lk_tc_set_err(tc, code, 0ULL, 0ULL, 0ULL);
+  }
+}
+
+static inline expected<expr, KernelErr> adopt_tc_expr(LkTypeChecker *tc, u64 raw) {
+  if (raw == 0ULL) {
+    return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+  }
+  return expected<expr, KernelErr>::ok(expr::adopt(raw));
+}
+
+static inline expected<level, KernelErr> adopt_tc_level(LkTypeChecker *tc, u64 raw) {
+  if (raw == 0ULL) {
+    return expected<level, KernelErr>::err(tc_fail_oom(tc));
+  }
+  return expected<level, KernelErr>::ok(level::adopt(raw));
+}
+
+static inline expected<expr, KernelErr> adopt_tc_res(LkTypeChecker *tc, u64 raw) {
+  if (tc->diag.err != LK_ERR_OK) {
+    if (raw != 0ULL) {
+      lk_dec(__lk_rt, raw);
+    }
+    return expected<expr, KernelErr>::err(tc->diag.err);
+  }
+  if (raw == 0ULL) {
+    return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+  }
+  return expected<expr, KernelErr>::ok(expr::adopt(raw));
+}
+
+static inline expected<optional<expr>, KernelErr> adopt_tc_opt_res(
+    LkTypeChecker *tc, u64 raw) {
+  if (tc->diag.err != LK_ERR_OK) {
+    if (raw != 0ULL) {
+      lk_dec(__lk_rt, raw);
+    }
+    return expected<optional<expr>, KernelErr>::err(tc->diag.err);
+  }
+  if (raw == 0ULL) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(expr::adopt(raw)));
+}
+
+static inline expected<void, KernelErr> tc_expect_guard(LkTypeChecker *tc, u32 guard_ok) {
+  if (guard_ok == 0u) {
+    KernelErr code = (tc->diag.err != LK_ERR_OK)
+      ? tc->diag.err : tc_fail_code(tc, LK_ERR_DEEP_RECURSION);
+    return expected<void, KernelErr>::err(code);
+  }
+  return expected<void, KernelErr>::ok();
+}
+
+/* ---- 2. Environment Queries with 3-Valued `unknown_constant` Propagation (P1-7) ---- */
+
+static inline bcinfo tc_find_cinfo(LkTypeChecker *tc, bname decl_name) {
+  LkEnv *env = tc->st->env;
+  if (env == nullptr) {
+    return bcinfo(0ULL);
+  }
+  return bcinfo(lk_env_find(tc->st->pool, env, decl_name.raw()));
+}
+
+static inline expected<bcinfo, KernelErr> tc_get_cinfo(LkTypeChecker *tc, bname decl_name) {
+  bcinfo ci = tc_find_cinfo(tc, decl_name);
+  if (ci.is_null()) {
+    return expected<bcinfo, KernelErr>::err(
+      tc_fail(tc, LK_ERR_UNKNOWN_CONSTANT, 0ULL, 0ULL, decl_name.raw()));
+  }
+  return expected<bcinfo, KernelErr>::ok(ci);
+}
+
+/* Upstream: src/kernel/inductive.cpp:27-32 @ 6cb9bf8b09 (has_eta) [DIV-EXN] */
+static inline expected<bool, KernelErr> tc_has_eta(LkTypeChecker *tc, bname decl_name) {
+  TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
+  if (!ci.is_induct()) {
+    return expected<bool, KernelErr>::ok(false);
+  }
+  return expected<bool, KernelErr>::ok(ci.to_induct_val().has_eta());
+}
+
+/* Upstream: src/kernel/inductive.cpp:34-39 @ 6cb9bf8b09 (has_large_elim) [DIV-EXN] */
+static inline expected<bool, KernelErr> tc_has_large_elim(LkTypeChecker *tc, bname decl_name) {
+  TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
+  if (!ci.is_induct()) {
+    return expected<bool, KernelErr>::ok(false);
+  }
+  return expected<bool, KernelErr>::ok(ci.to_induct_val().has_large_elim());
+}
+
+/* ---- 3. `W4-2` `DefEq` `ExprPair` Unfold / Reduction Helpers (P1-8) ---- */
+
+/* Precondition: `lk_tc_is_delta(tc, e.raw()) != 0ULL` (otherwise `lk_tc_unfold_definition`
+   returns `0ULL` without setting `tc->diag.err`, which `adopt_tc_res` treats as `LK_ERR_OOM`).
+   Use `tc_try_unfold_whnf_core` when `e` may not be delta-reducible. */
+static inline expected<expr, KernelErr> tc_unfold_whnf_core(LkTypeChecker *tc, bexpr e) {
+  u64 u = lk_tc_unfold_definition(tc, e.raw());
+  TRY(expr unfolded, adopt_tc_res(tc, u));
+  u64 w = lk_tc_whnf_core(tc, unfolded.raw(), 0u, 1u);
+  return adopt_tc_res(tc, w);
+}
+
+static inline expected<optional<expr>, KernelErr> tc_try_unfold_whnf_core(
+    LkTypeChecker *tc, bexpr e) {
+  u64 u = lk_tc_unfold_definition(tc, e.raw());
+  TRY(optional<expr> opt_u, adopt_tc_opt_res(tc, u));
+  if (!opt_u.has_value()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  expr unfolded = std::move(opt_u).value();
+  u64 w = lk_tc_whnf_core(tc, unfolded.raw(), 0u, 1u);
+  TRY(expr wn, adopt_tc_res(tc, w));
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(wn)));
+}
 
 } // namespace lean
 
@@ -1071,6 +1241,7 @@ extern \"C\" u64 lk_tc_unfold_definition_core(LkTypeChecker *tc, u64 e) {
   BiPool *pool = st->pool;
   u64 us = lk_ctor_get(e, 1u);
   if ((us & LK_SCALAR_MASK) == 0ULL) {
+    lk_tc_sync_env(tc);
     u64 hit = lk_expr_map_find(rt, pool, &st->unfold_cache, e);
     if (hit == LK_EMAP_OOM) {
       lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
@@ -1124,8 +1295,8 @@ extern \"C\" u64 lk_tc_unfold_definition(LkTypeChecker *tc, u64 e) {
   return lk_tc_unfold_definition_core(tc, e);
 }
 
-/* Upstream `is_non_rec_structure` (`inductive.cpp:28-33`). */
-extern \"C\" u32 lk_tc_is_non_rec_structure(LkTypeChecker *tc, u64 decl_name) {
+/* Upstream `has_eta` (`inductive.cpp:27-32`). */
+extern \"C\" u32 lk_tc_has_eta(LkTypeChecker *tc, u64 decl_name) {
   LkEnv *env = tc->st->env;
   if ((u64)env == 0ULL) {
     return 0u;
@@ -1134,7 +1305,7 @@ extern \"C\" u32 lk_tc_is_non_rec_structure(LkTypeChecker *tc, u64 decl_name) {
   if (ci == 0ULL || lk_cinfo_is_induct(ci) == 0u) {
     return 0u;
   }
-  return lk_induct_val_is_non_rec_structure(lk_cinfo_val(ci));
+  return lk_induct_val_has_eta(lk_cinfo_val(ci));
 }
 
 /* Upstream `is_constructor_app` (`inductive.cpp:41-48`). */
@@ -1197,7 +1368,17 @@ lk_cpp0! lkTcAccelLiveSrc "
 #include \"lk_tc_engine.hpp\"
 
 extern \"C\" u64 lk_tc_accel_dispatch(LkTypeChecker *tc, u64 e) {
-  if ((u64)tc->hooks == 0ULL) {
+  lean::AccelHooks *hooks = tc->hooks;
+  if ((u64)hooks == 0ULL) {
+    return 0ULL;
+  }
+  lean::AccelReduceCb cb = hooks->accel_cb;
+  if (cb == nullptr || hooks->wp_mode_enabled == 0u || hooks->in_accel_hook != 0u) {
+    return 0ULL;
+  }
+  if (e == 0ULL || lk_is_scalar(e) != 0u || lk_obj_tag(e) != LK_EXPR_APP ||
+      lk_expr_is_ground(e) == 0u) {
+    hooks->rejected = hooks->rejected + 1ULL;
     return 0ULL;
   }
   LkRuntime *rt = tc->st->rt;
@@ -1221,7 +1402,8 @@ extern \"C\" u64 lk_tc_accel_dispatch(LkTypeChecker *tc, u64 e) {
   wctx->cached_pi = 1u;
   wctx->cached_env = tc->st->env;
   wctx->cached_ver = ((u64)tc->st->env != 0ULL) ? tc->st->env->version : 0ULL;
-  u64 r = lk_cpp0_try_reduce_accel_gated(rt, wctx, tc->hooks, e, LK_WHNF_FLAG_DELTA);
+  u64 r = lk_cpp0_try_reduce_accel_gated(rt, wctx, hooks, e, LK_WHNF_FLAG_DELTA);
+  tc->fuel = wctx->fuel;
   u32 werr = wctx->last_err;
   c0_mheap_free(&rt->mh, raw);
   if (werr != LK_WHNF_ERR_OK) {

@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
 import LeanQbe.T.Examples.Cec.Netlist.Hier
+import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbe.T.Examples.Cec.Seq.Model
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger
@@ -29,6 +30,7 @@ meta import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 meta import LeanQbe.T.Examples.Cec.Netlist.AigLower
 meta import LeanQbe.T.Examples.Cec.Netlist.Lower
 meta import LeanQbe.T.Examples.Cec.Netlist.Hier
+meta import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 
 /-!
 # Soundness P0-10 Regression Suite (`Cec.Netlist`: `S5-12` .. `S5-16`)
@@ -933,10 +935,141 @@ endmodule
         f1.scanNet ==
           some (.net { name := "se_n", bit := 0 }, .low, .net { name := "q", bit := 0 }) &&
         f2.scanNet == some (.net { name := "se_n", bit := 0 }, .low, .net f1.qBit) &&
+        rpt.asyncResetCount == 1 &&
+        rpt.syncResetCount == 0 &&
+        rpt.asyncPresetCount == 1 &&
+        rpt.noResetCount == 2 &&
         evalIcgOutput .posedge true false == false &&
         evalIcgOutput .negedge false false == true
       | _ => false
     | .error _ => false
+  | .error _ => false
+
+-- Regression L05: `ClockTraceReport` counts `asyncPresetCount` and excludes async/sync preset
+-- flops from `noResetCount` (pure async-preset, dual async-reset+preset, pure sync-preset,
+-- and genuine no-reset/no-preset).
+private def presetTestLib : CellLib :=
+  let lib1 := genericCellLib.insert "DFF_PURE_APRESET"
+    (.dff
+      { lanes :=
+          [stdLane none {}
+            { kind := .async, pin := some "SET_N", pol := .low, resetVal := true }] })
+  lib1.insert "DFF_PURE_SPRESET"
+    (.dff
+      { lanes :=
+          [stdLane none {}
+            { kind := .sync, pin := some "SET", pol := .high, resetVal := true }] })
+
+-- L05(a): pure async-preset flop increments `asyncPresetCount` and leaves `noResetCount == 0`.
+#guard
+  match parseModule "
+module l05_pure_apreset (input clk, input set_n, input d, output q);
+  DFF_PURE_APRESET u0 (.CLK(clk), .SET_N(set_n), .D(d), .Q(q), .QN());
+endmodule
+" >>= (traceModuleClocks · presetTestLib) with
+  | .ok rpt =>
+    rpt.flops.length == 1 && rpt.asyncResetCount == 0 && rpt.syncResetCount == 0 &&
+      rpt.asyncPresetCount == 1 && rpt.noResetCount == 0
+  | .error _ => false
+
+-- L05(b): dual async-reset + async-preset flop increments both async counts, `noResetCount == 0`.
+#guard
+  match parseModule "
+module l05_dual_arst_apreset (input clk, input rst, input set, input d, output q);
+  DFF_ARST_ASET u0 (.CLK(clk), .RST(rst), .SET(set), .D(d), .Q(q), .QN());
+endmodule
+" >>= (traceModuleClocks · presetTestLib) with
+  | .ok rpt =>
+    rpt.flops.length == 1 && rpt.asyncResetCount == 1 && rpt.syncResetCount == 0 &&
+      rpt.asyncPresetCount == 1 && rpt.noResetCount == 0
+  | .error _ => false
+
+-- L05(c): genuine no-reset/no-preset flop increments `noResetCount`.
+#guard
+  match parseModule "
+module l05_no_reset (input clk, input d, output q);
+  DFF u0 (.CLK(clk), .D(d), .Q(q), .QN());
+endmodule
+" >>= (traceModuleClocks · presetTestLib) with
+  | .ok rpt =>
+    rpt.flops.length == 1 && rpt.asyncResetCount == 0 && rpt.syncResetCount == 0 &&
+      rpt.asyncPresetCount == 0 && rpt.noResetCount == 1
+  | .error _ => false
+
+-- L05(d): pure sync-preset flop is excluded from `noResetCount` and `asyncPresetCount`.
+#guard
+  match parseModule "
+module l05_pure_spreset (input clk, input set, input d, output q);
+  DFF_PURE_SPRESET u0 (.CLK(clk), .SET(set), .D(d), .Q(q), .QN());
+endmodule
+" >>= (traceModuleClocks · presetTestLib) with
+  | .ok rpt =>
+    rpt.flops.length == 1 && rpt.asyncResetCount == 0 && rpt.syncResetCount == 0 &&
+      rpt.asyncPresetCount == 0 && rpt.noResetCount == 0
+  | .error _ => false
+
+-- L05(e): combined module with all four flop reset/preset disciplines.
+#guard
+  match parseModule "
+module l05_combined (input clk, input rst, input set, input set_n, input [3:0] d, output [3:0] q);
+  DFF_PURE_APRESET u0 (.CLK(clk), .SET_N(set_n), .D(d[0]), .Q(q[0]), .QN());
+  DFF_ARST_ASET u1 (.CLK(clk), .RST(rst), .SET(set), .D(d[1]), .Q(q[1]), .QN());
+  DFF u2 (.CLK(clk), .D(d[2]), .Q(q[2]), .QN());
+  DFF_PURE_SPRESET u3 (.CLK(clk), .SET(set), .D(d[3]), .Q(q[3]), .QN());
+endmodule
+" >>= (traceModuleClocks · presetTestLib) with
+  | .ok rpt =>
+    rpt.flops.length == 4 && rpt.asyncResetCount == 1 && rpt.syncResetCount == 0 &&
+      rpt.asyncPresetCount == 2 && rpt.noResetCount == 1
+  | .error _ => false
+
+-- Regression L06: `SiliconAlign.cutBlackboxes` fails closed on unconnected blackbox inputs
+-- (both omitted ports and explicit `.PIN()`) unless explicitly allowlisted via
+-- `allowedUnconnectedInputs`, while still allowing unconnected blackbox outputs.
+#guard
+  match parseModule "
+module l06_bb_omitted_in (output [1:0] y);
+  BB_PAIR u0 (.OUT2(y));
+endmodule
+" with
+  | .ok m =>
+    let defErr :=
+      match SiliconAlign.cutBlackboxes m testBbLib with
+      | .error msg => msg == "blackbox `u0` input `.IN2` is unconnected"
+      | .ok _ => false
+    let wrongAllowErr := !(SiliconAlign.cutBlackboxes m testBbLib ["OTHER"]).isOk
+    let allowOk :=
+      match SiliconAlign.cutBlackboxes m testBbLib ["IN2"] with
+      | .ok (cutMod, _) =>
+        cutMod.assigns.any fun a =>
+          a.lhs == .ident "bb_in__u0__IN2" && a.rhs == .const [false, false]
+      | .error _ => false
+    defErr && wrongAllowErr && allowOk
+  | .error _ => false
+
+#guard
+  match parseModule "
+module l06_bb_empty_in (output [1:0] y);
+  BB_PAIR u0 (.IN2(), .OUT2(y));
+endmodule
+" with
+  | .ok m =>
+    let defErr :=
+      match SiliconAlign.cutBlackboxes m testBbLib with
+      | .error msg => msg == "blackbox `u0` input `.IN2` is unconnected"
+      | .ok _ => false
+    let allowOk := (SiliconAlign.cutBlackboxes m testBbLib ["IN2"]).isOk
+    defErr && allowOk
+  | .error _ => false
+
+#guard
+  match parseModule "
+module l06_bb_unconn_out (input [1:0] x, output y);
+  BB_PAIR u0 (.IN2(x), .OUT2());
+  assign y = x[0];
+endmodule
+" with
+  | .ok m => (SiliconAlign.cutBlackboxes m testBbLib).isOk
   | .error _ => false
 
 -- Universal kernel-proved (`<= std3`) `S-5` theorems:

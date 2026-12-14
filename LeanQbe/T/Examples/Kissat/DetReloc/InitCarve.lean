@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Det.RelocBoundary
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Det.DetTactics
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas

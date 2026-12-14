@@ -4,16 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Upward-Only Specification Hub for `Containers` (`Runtime.Spec.Containers`)
 
-Re-exports all `22` per-function R2 `Containers` contracts and defines `specs` (`noExit = false`),
-`specs_nodup`, `specs_noExit_false`, `mem_*`, name-keyed `has_*` over `Γ.Sat specs` (via
-`Env.Sat.has_of_noExit_false`), plus the `4` R0 extern rows (`externSpecs`, `allSpecs`).
+Defines R2 `Containers` contracts and `specs` (`22` rows, `noExit = false`), plus the `4` R0
+extern rows (`externSpecs`, `allSpecs`). Shared R2 predicates and extern-referenced specs live in
+`Runtime.Spec.Core`.
 -/
 
 set_option autoImplicit false
@@ -22,24 +21,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
-
-/-- Maximum `ByteArray` byte capacity fitting R0 `lcnf_alloc` (`align8 (24 + cap) ≤ 268435440`). -/
-@[expose] public def baMaxCap : Nat := 268435416
-
-/-- Maximum `Array` slot capacity fitting R0 `lcnf_alloc` (`24 + 8 * cap ≤ 268435448`). -/
-@[expose] public def arrMaxCap : Nat := 33554428
-
-/-- Exit panic code for capacity overflow / size errors (`lcnf_alloc` convention). -/
-@[expose] public def panicCapCode : BitVec 64 := 2#64
-
-/-- Exit panic code for unchecked/unboxed out-of-bounds access. -/
-@[expose] public def panicOobCode : BitVec 64 := 7#64
-
-/-- Total byte allocation size for a `ByteArray` (`tag 248`) of capacity `cap`. -/
-@[expose] public def baAllocBytes (cap : Nat) : Nat := align8 (24 + cap)
-
-/-- Total byte allocation size for an `Array` (`tag 246`) of capacity `cap`. -/
-@[expose] public def arrAllocBytes (cap : Nat) : Nat := 24 + 8 * cap
 
 /-- New capacity chosen by `r2_ensure_excl_ba(rt, ba, expand)`. -/
 @[expose] public def baEnsureCap (sz cap : Nat) (expand : BitVec 64) : Nat :=
@@ -55,53 +36,9 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
   else if cap = 0 then 4
   else min arrMaxCap (cap * 2)
 
-/-- Packed 64-bit object header for fresh `ByteArray` (`rc=1, csSz=0, other=1, tag=248`). -/
-@[expose] public def baHeaderWord : BitVec 64 := 0xf801000000000001#64
-
-/-- Packed 64-bit object header for fresh `Array` (`rc=1, csSz=0, other=0, tag=246`). -/
-@[expose] public def arrHeaderWord : BitVec 64 := 0xf600000000000001#64
-
-/-- Construct a canonical `ByteArray` (`tag 248`, `m_other = 1`) `LcnfObj`. -/
-@[expose] public def mkBaObj (addr : BitVec 64) (rc : BitVec 32) (cap : Nat)
-    (data : List UInt8) : LcnfObj :=
-  { addr := addr
-    rc := rc
-    csSz := 0
-    other := 1
-    tag := sarrayTag
-    cap := cap
-    arrSize := data.length
-    scalarData := data }
-
-/-- Construct a canonical `Array` (`tag 246`) `LcnfObj`. -/
-@[expose] public def mkArrObj (addr : BitVec 64) (rc : BitVec 32) (cap : Nat)
-    (elems : List (BitVec 64)) : LcnfObj :=
-  { addr := addr
-    rc := rc
-    csSz := 0
-    other := 0
-    tag := arrayTag
-    cap := cap
-    fields := elems }
-
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T.LeanLCNF.Runtime.Spec
-open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-
-/-- Canonical `ByteArray` object invariant (`tag 248`, `other = 1`, length ≤ cap ≤ `baMaxCap`). -/
-@[expose] public def BaCanon (o : LcnfObj) : Prop :=
-  o.addr ≠ 0#64 ∧ o.addr.toNat % 8 = 0 ∧ 0 ≤ o.rc.toInt ∧
-  o.csSz = 0 ∧ o.other = 1 ∧ o.tag = sarrayTag ∧
-  o.arrSize = o.scalarData.length ∧ o.arrSize ≤ o.cap ∧ o.cap ≤ baMaxCap
-
-/-- Canonical `Array` object invariant (`tag 246`, `fields.length ≤ cap ≤ arrMaxCap`). -/
-@[expose] public def ArrCanon (o : LcnfObj) : Prop :=
-  o.addr ≠ 0#64 ∧ o.addr.toNat % 8 = 0 ∧ 0 ≤ o.rc.toInt ∧
-  o.csSz = 0 ∧ o.other = 0 ∧ o.tag = arrayTag ∧
-  o.fields.length ≤ o.cap ∧ o.cap ≤ arrMaxCap
 
 /-- Static/caller-owned metadata preserved when `lcnf_ba_empty` lazily sets `s_ba_empty`. -/
 @[expose] public def RtC0State.PreservesMetaExceptBaEmpty (st st' : RtC0State) : Prop :=
@@ -122,24 +59,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 
-/-- Reference-count increment performed by `r2_inc_obj` (`0` and `≥ 2^31 - 1` stay unchanged). -/
-@[expose] public def incRcVal (rc : BitVec 32) : BitVec 32 :=
-  if 0 < rc.toInt ∧ rc.toInt < 2147483647 then rc + 1#32 else rc
-
-/-- Reference-count decrement performed on non-exclusive objects (`1 < rc.toInt`). -/
-@[expose] public def decNonExclRc (rc : BitVec 32) : BitVec 32 :=
-  if 1 < rc.toInt then rc - 1#32 else rc
-
-/-- Pure lexicographical comparison of two byte lists: `0#64` = lt, `1#64` = eq, `2#64` = gt. -/
-@[expose] public def cmpByteSlices : List UInt8 → List UInt8 → BitVec 64
-  | [], [] => 1#64
-  | [], _ :: _ => 0#64
-  | _ :: _, [] => 2#64
-  | a :: as, b :: bs =>
-    if a.toNat < b.toNat then 0#64
-    else if a.toNat > b.toNat then 2#64
-    else cmpByteSlices as bs
-
 /-- Pure mathematical result of `lcnf_ba_cmp_op(rt, op, a, b)`. -/
 @[expose] public def baCmpOpVal (op a b : BitVec 64) (bsA bsB : List UInt8) : BitVec 64 :=
   if a = b then
@@ -158,25 +77,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
     else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
     else data.length
   if h : i < data.length then BitVec.ofNat 64 data[i].toNat else 0#64
-
-/-- Multi-handle Perceus RC soundness for a heap object list `objs` and live caller handles:
-1. Persistent objects (`m_rc = 0`) point only to persistent objects (`m_rc = 0`).
-2. Every RC-managed object (`0 < y.rc.toInt`) has
-   `nonPersistRefs objs y.addr + handles.count y.addr ≤ y.rc.toNat`. -/
-@[expose] public def HandlesRcSound (handles : List (BitVec 64)) (objs : List LcnfObj) : Prop :=
-  (∀ p ∈ objs, p.rc = 0#32 → ∀ f ∈ p.childFields, (f &&& 1#64) = 0#64 →
-    ∃ q ∈ objs, q.addr = f ∧ q.rc = 0#32) ∧
-  (∀ y ∈ objs, 0 < y.rc.toInt →
-    nonPersistRefs objs y.addr + handles.count y.addr ≤ y.rc.toNat)
-
-/-- Relational post-state for `r2_dec_obj(rt, o)`. -/
-@[expose] public def DecObjRel (o : BitVec 64) (objs objs' : List LcnfObj) : Prop :=
-  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
-    objs' = objs
-  else
-    ∃ obj ∈ objs, obj.addr = o ∧
-      if obj.rc = 1#32 then DecColdRel o objs objs'
-      else objs' = objs.map fun y => if y.addr = o then y.withRc (decNonExclRc y.rc) else y
 
 /-- Heap transform when copying elements of a shared/persistent `Array` (`rc ≠ 1#32`) into a new
 exclusive copy: increments `rc` of each non-persistent child by its multiplicity in `fields`. -/
@@ -209,65 +109,6 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 
-/-! ### `r2_inc_obj` -/
-
-/-- `r2_inc_obj(o) -> ()`: increments non-zero, unsaturated `m_rc`; no-op on 0 or scalar. -/
-@[expose] public def r2IncObjSpec : Spec [i64] [] := fun (o, ()) m Q _ =>
-  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
-    Q () m
-  else
-    ∃ (obj : LcnfObj) (R : Mem 64 → Prop),
-      obj.addr = o ∧ obj.Wf ∧ (lcnfObjMem obj ⋆ R) m ∧
-      ∀ m', (lcnfObjMem (obj.withRc (incRcVal obj.rc)) ⋆ R) m' → Q () m'
-
-public theorem r2IncObjSpec_xfree : Spec.XFree r2IncObjSpec := by xfree
-
-/-! ### `r2_dec_obj` -/
-
-/-- `r2_dec_obj(rt, o) -> ()`: decrements or cascades cold free on `o` (no-op on 0 or scalar). -/
-@[expose] public def r2DecObjSpec : Spec [i64, i64] [] := fun (rt, o, ()) m Q _ =>
-  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
-    Q () m
-  else
-    ∃ (st : RtC0State) (objs : List LcnfObj) (R : Mem 64 → Prop),
-      (∃ obj ∈ objs, obj.addr = o ∧
-        (obj.rc = 1#32 → objs.length ≤ st.workCap ∧ lcnfHeapClosed objs ∧ RcSound o objs)) ∧
-      (∀ obj ∈ objs, obj.Wf) ∧
-      (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m ∧
-      ∀ st' objs' m',
-        st'.PreservesMeta st → st'.rem = st.rem →
-        DecObjRel o objs objs' →
-        (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' → Q () m'
-
-public theorem r2DecObjSpec_xfree : Spec.XFree r2DecObjSpec := by xfree
-
-/-! ### `r2_mem_copy_bytes` -/
-
-/-- `r2_mem_copy_bytes(dst, src, len) -> ()`: copies `len` bytes from `src` into uninit `dst`. -/
-@[expose] public def r2MemCopyBytesSpec : Spec [i64, i64, i64] [] :=
-  fun (dst, src, len, ()) m Q _ =>
-  ∃ (srcData : List UInt8) (remCap : Nat) (R : Mem 64 → Prop),
-    srcData.length = len.toNat ∧ len.toNat ≤ remCap ∧ remCap ≤ 2 ^ 64 ∧
-    (bytes src srcData ⋆ region dst remCap ⋆ R) m ∧
-    ∀ m',
-      (bytes src srcData ⋆ bytes dst srcData ⋆
-        region (dst + len) (remCap - len.toNat) ⋆ R) m' →
-      Q () m'
-
-public theorem r2MemCopyBytesSpec_xfree : Spec.XFree r2MemCopyBytesSpec := by xfree
-
-/-! ### `r2_cmp_byte_slices` -/
-
-/-- `r2_cmp_byte_slices(ap, la, bp, lb) -> ord`: lexicographical compare (`0=lt, 1=eq, 2=gt`). -/
-@[expose] public def r2CmpByteSlicesSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (ap, la, bp, lb, ()) m Q _ =>
-  ∃ (bsA bsB : List UInt8) (RA RB : Mem 64 → Prop),
-    bsA.length = la.toNat ∧ bsB.length = lb.toNat ∧
-    (bytes ap bsA ⋆ RA) m ∧ (bytes bp bsB ⋆ RB) m ∧
-    Q (cmpByteSlices bsA bsB, ()) m
-
-public theorem r2CmpByteSlicesSpec_xfree : Spec.XFree r2CmpByteSlicesSpec := by xfree
-
 /-! ### `lcnf_oob` -/
 
 /-- `lcnf_oob(rt, dv) -> dv`: increments default value `dv` and returns it. -/
@@ -278,29 +119,6 @@ public theorem r2CmpByteSlicesSpec_xfree : Spec.XFree r2CmpByteSlicesSpec := by 
     ∃ (obj : LcnfObj) (R : Mem 64 → Prop),
       obj.addr = dv ∧ obj.Wf ∧ (lcnfObjMem obj ⋆ R) m ∧
       ∀ m', (lcnfObjMem (obj.withRc (incRcVal obj.rc)) ⋆ R) m' → Q (dv, ()) m'
-
-public theorem lcnfOobSpec_xfree : Spec.XFree lcnfOobSpec := by xfree
-
-/-! ### `r2_alloc_sarray` -/
-
-/-- `r2_alloc_sarray(rt, size, cap) -> p`: allocates `ByteArray` header + uninit payload region,
-or exits cleanly via `lcnf_panic(rt, 2)` when `size > cap ∨ cap > baMaxCap`. -/
-@[expose] public def r2AllocSarraySpec : Spec [i64, i64, i64] [i64] :=
-  fun (rt, size, cap, ()) m Q X =>
-  if size.toNat ≤ cap.toNat ∧ cap.toNat ≤ baMaxCap then
-    ∃ (st : RtC0State) (R : Mem 64 → Prop),
-      let bytes := baAllocBytes cap.toNat
-      (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
-      (rtC0Inv rt st ⋆ R) m ∧
-      ∀ p st' m',
-        p ≠ 0#64 → p.toNat % 8 = 0 →
-        st'.PreservesMeta st → st'.rem ≤ st.rem → st.rem - bytes ≤ st'.rem →
-        (rtC0Inv rt st' ⋆ cell64 p baHeaderWord ⋆
-          cell64 (p + 8#64) size ⋆ cell64 (p + 16#64) cap ⋆
-          region (p + 24#64) (bytes - 24) ⋆ R) m' →
-        Q (p, ()) m'
-  else
-    X "lcnf_panic" [i64, i64] (rt, panicCapCode, ()) m
 
 /-! ### `r2_ensure_excl_ba` -/
 
@@ -350,8 +168,6 @@ lazily allocating and marking persistent on first call. -/
         (rtC0Inv rt st' ⋆ lcnfObjMem emptyObj ⋆ R) m' →
         Q (p, ()) m'
 
-public theorem lcnfBaEmptySpec_xfree : Spec.XFree lcnfBaEmptySpec := by xfree
-
 /-! ### `lcnf_ba_mk_empty` -/
 
 /-- `lcnf_ba_mk_empty(rt, cap) -> p`: allocates empty `ByteArray` with unboxed capacity `cap`. -/
@@ -392,8 +208,6 @@ public theorem lcnfBaEmptySpec_xfree : Spec.XFree lcnfBaEmptySpec := by xfree
       (rtC0Inv rt st' ⋆ lcnfObjMem baObj ⋆ lcnfHeap objs' ⋆ R) m' →
       Q (ba, ()) m'
 
-public theorem lcnfBaMkSpec_xfree : Spec.XFree lcnfBaMkSpec := by xfree
-
 /-! ### `lcnf_ba_get` -/
 
 /-- `lcnf_ba_get(rt, ba, idx, unboxed) -> b`: bounds-checked byte load (`0` if OOB). -/
@@ -403,8 +217,6 @@ public theorem lcnfBaMkSpec_xfree : Spec.XFree lcnfBaMkSpec := by xfree
     baObj.addr = ba ∧ BaCanon baObj ∧
     (lcnfObjMem baObj ⋆ R) m ∧
     Q (baGetVal baObj.scalarData idx unboxed, ()) m
-
-public theorem lcnfBaGetSpec_xfree : Spec.XFree lcnfBaGetSpec := by xfree
 
 /-! ### `lcnf_ba_set` -/
 
@@ -434,8 +246,6 @@ public theorem lcnfBaGetSpec_xfree : Spec.XFree lcnfBaGetSpec := by xfree
           BaCanon rObj →
           (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ R) m' →
           Q (r, ()) m'
-
-public theorem lcnfBaSetSpec_xfree : Spec.XFree lcnfBaSetSpec := by xfree
 
 /-! ### `lcnf_ba_push` -/
 
@@ -472,29 +282,6 @@ public theorem lcnfBaSetSpec_xfree : Spec.XFree lcnfBaSetSpec := by xfree
     aObj.addr = a ∧ bObj.addr = b ∧ BaCanon aObj ∧ BaCanon bObj ∧
     (lcnfObjMem aObj ⋆ RA) m ∧ (lcnfObjMem bObj ⋆ RB) m ∧
     Q (baCmpOpVal op a b aObj.scalarData bObj.scalarData, ()) m
-
-public theorem lcnfBaCmpOpSpec_xfree : Spec.XFree lcnfBaCmpOpSpec := by xfree
-
-/-! ### `r2_alloc_array` -/
-
-/-- `r2_alloc_array(rt, size, cap) -> p`: allocates `Array` header + uninit `8 * cap` payload,
-or exits cleanly via `lcnf_panic(rt, 2)` when `size > cap ∨ cap > arrMaxCap`. -/
-@[expose] public def r2AllocArraySpec : Spec [i64, i64, i64] [i64] :=
-  fun (rt, size, cap, ()) m Q X =>
-  if size.toNat ≤ cap.toNat ∧ cap.toNat ≤ arrMaxCap then
-    ∃ (st : RtC0State) (R : Mem 64 → Prop),
-      let bytes := arrAllocBytes cap.toNat
-      (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
-      (rtC0Inv rt st ⋆ R) m ∧
-      ∀ p st' m',
-        p ≠ 0#64 → p.toNat % 8 = 0 →
-        st'.PreservesMeta st → st'.rem ≤ st.rem → st.rem - bytes ≤ st'.rem →
-        (rtC0Inv rt st' ⋆ cell64 p arrHeaderWord ⋆
-          cell64 (p + 8#64) size ⋆ cell64 (p + 16#64) cap ⋆
-          region (p + 24#64) (8 * cap.toNat) ⋆ R) m' →
-        Q (p, ()) m'
-  else
-    X "lcnf_panic" [i64, i64] (rt, panicCapCode, ()) m
 
 /-! ### `r2_ensure_excl_array` -/
 
@@ -628,8 +415,6 @@ returns `arr` unchanged; in bounds writes `v` before dec'ing old element. -/
           (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' →
           Q (arr, ()) m'
 
-public theorem lcnfArraySetSpec_xfree : Spec.XFree lcnfArraySetSpec := by xfree
-
 /-! ### `lcnf_array_push` -/
 
 /-- `lcnf_array_push(rt, arr, v) -> r`: COW element append with doubling capacity growth. -/
@@ -699,8 +484,6 @@ public theorem lcnfArraySetSpec_xfree : Spec.XFree lcnfArraySetSpec := by xfree
         (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' →
         Q (r, ()) m'
 
-public theorem lcnfArrayPopSpec_xfree : Spec.XFree lcnfArrayPopSpec := by xfree
-
 /-! ### `lcnf_array_swap` -/
 
 /-- `lcnf_array_swap(rt, arr, i, j, check_bounds) -> r`: COW slot swap; returns `arr` unchanged on
@@ -767,188 +550,6 @@ checked OOB, or exits cleanly via `lcnf_panic(rt, 7)` on unchecked OOB / non-sca
   , ⟨"lcnf_array_pop", [i64, i64], [i64], lcnfArrayPopSpec, false⟩
   , ⟨"lcnf_array_swap", [i64, i64, i64, i64, i64], [i64], lcnfArraySwapSpec, false⟩ ]
 
-public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
-
-public theorem specs_noExit_false : specs.all (fun e => !e.noExit) = true := rfl
-
-public theorem mem_r2_inc_obj :
-    ⟨"r2_inc_obj", [i64], [], r2IncObjSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 0) rfl
-
-public theorem has_r2_inc_obj {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_inc_obj" r2IncObjSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_inc_obj rfl
-
-public theorem mem_r2_dec_obj :
-    ⟨"r2_dec_obj", [i64, i64], [], r2DecObjSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 1) rfl
-
-public theorem has_r2_dec_obj {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_dec_obj" r2DecObjSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_dec_obj rfl
-
-public theorem mem_r2_mem_copy_bytes :
-    ⟨"r2_mem_copy_bytes", [i64, i64, i64], [], r2MemCopyBytesSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 2) rfl
-
-public theorem has_r2_mem_copy_bytes {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_mem_copy_bytes rfl
-
-public theorem mem_r2_cmp_byte_slices :
-    ⟨"r2_cmp_byte_slices", [i64, i64, i64, i64], [i64], r2CmpByteSlicesSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 3) rfl
-
-public theorem has_r2_cmp_byte_slices {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_cmp_byte_slices" r2CmpByteSlicesSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_cmp_byte_slices rfl
-
-public theorem mem_lcnf_oob :
-    ⟨"lcnf_oob", [i64, i64], [i64], lcnfOobSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 4) rfl
-
-public theorem has_lcnf_oob {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_oob" lcnfOobSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_oob rfl
-
-public theorem mem_r2_alloc_sarray :
-    ⟨"r2_alloc_sarray", [i64, i64, i64], [i64], r2AllocSarraySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 5) rfl
-
-public theorem has_r2_alloc_sarray {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_alloc_sarray" r2AllocSarraySpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_alloc_sarray rfl
-
-public theorem mem_r2_ensure_excl_ba :
-    ⟨"r2_ensure_excl_ba", [i64, i64, i64], [i64], r2EnsureExclBaSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 6) rfl
-
-public theorem has_r2_ensure_excl_ba {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_ensure_excl_ba" r2EnsureExclBaSpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_ensure_excl_ba rfl
-
-public theorem mem_lcnf_ba_empty :
-    ⟨"lcnf_ba_empty", [i64], [i64], lcnfBaEmptySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 7) rfl
-
-public theorem has_lcnf_ba_empty {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_empty" lcnfBaEmptySpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_empty rfl
-
-public theorem mem_lcnf_ba_mk_empty :
-    ⟨"lcnf_ba_mk_empty", [i64, i64], [i64], lcnfBaMkEmptySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 8) rfl
-
-public theorem has_lcnf_ba_mk_empty {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_mk_empty" lcnfBaMkEmptySpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_mk_empty rfl
-
-public theorem mem_lcnf_ba_mk :
-    ⟨"lcnf_ba_mk", [i64, i64], [i64], lcnfBaMkSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 9) rfl
-
-public theorem has_lcnf_ba_mk {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_mk" lcnfBaMkSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_mk rfl
-
-public theorem mem_lcnf_ba_get :
-    ⟨"lcnf_ba_get", [i64, i64, i64, i64], [i64], lcnfBaGetSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 10) rfl
-
-public theorem has_lcnf_ba_get {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_get" lcnfBaGetSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_get rfl
-
-public theorem mem_lcnf_ba_set :
-    ⟨"lcnf_ba_set", [i64, i64, i64, i64, i64], [i64], lcnfBaSetSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 11) rfl
-
-public theorem has_lcnf_ba_set {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_set" lcnfBaSetSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_set rfl
-
-public theorem mem_lcnf_ba_push :
-    ⟨"lcnf_ba_push", [i64, i64, i64], [i64], lcnfBaPushSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 12) rfl
-
-public theorem has_lcnf_ba_push {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_push" lcnfBaPushSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_push rfl
-
-public theorem mem_lcnf_ba_cmp_op :
-    ⟨"lcnf_ba_cmp_op", [i64, i64, i64, i64], [i64], lcnfBaCmpOpSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 13) rfl
-
-public theorem has_lcnf_ba_cmp_op {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_ba_cmp_op" lcnfBaCmpOpSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_ba_cmp_op rfl
-
-public theorem mem_r2_alloc_array :
-    ⟨"r2_alloc_array", [i64, i64, i64], [i64], r2AllocArraySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 14) rfl
-
-public theorem has_r2_alloc_array {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_alloc_array" r2AllocArraySpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_alloc_array rfl
-
-public theorem mem_r2_ensure_excl_array :
-    ⟨"r2_ensure_excl_array", [i64, i64, i64], [i64], r2EnsureExclArraySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 15) rfl
-
-public theorem has_r2_ensure_excl_array {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "r2_ensure_excl_array" r2EnsureExclArraySpec :=
-  Env.Sat.has_of_noExit_false h mem_r2_ensure_excl_array rfl
-
-public theorem mem_lcnf_array_mk_empty :
-    ⟨"lcnf_array_mk_empty", [i64, i64], [i64], lcnfArrayMkEmptySpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 16) rfl
-
-public theorem has_lcnf_array_mk_empty {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_mk_empty" lcnfArrayMkEmptySpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_mk_empty rfl
-
-public theorem mem_lcnf_array_get :
-    ⟨"lcnf_array_get", [i64, i64, i64, i64, i64], [i64], lcnfArrayGetSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 17) rfl
-
-public theorem has_lcnf_array_get {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_get" lcnfArrayGetSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_get rfl
-
-public theorem mem_lcnf_array_set :
-    ⟨"lcnf_array_set", [i64, i64, i64, i64, i64], [i64], lcnfArraySetSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 18) rfl
-
-public theorem has_lcnf_array_set {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_set" lcnfArraySetSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_set rfl
-
-public theorem mem_lcnf_array_push :
-    ⟨"lcnf_array_push", [i64, i64, i64], [i64], lcnfArrayPushSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 19) rfl
-
-public theorem has_lcnf_array_push {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_push" lcnfArrayPushSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_push rfl
-
-public theorem mem_lcnf_array_pop :
-    ⟨"lcnf_array_pop", [i64, i64], [i64], lcnfArrayPopSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 20) rfl
-
-public theorem has_lcnf_array_pop {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_pop" lcnfArrayPopSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_pop rfl
-
-public theorem mem_lcnf_array_swap :
-    ⟨"lcnf_array_swap", [i64, i64, i64, i64, i64], [i64], lcnfArraySwapSpec, false⟩ ∈ specs :=
-  List.mem_of_getElem? (i := 21) rfl
-
-public theorem has_lcnf_array_swap {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "lcnf_array_swap" lcnfArraySwapSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_array_swap rfl
-
 /-- The `4` extern rows required by `Containers` (`noExit = false`). -/
 @[expose] public def externSpecs : List SpecEntry :=
   [ ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩
@@ -956,47 +557,7 @@ public theorem has_lcnf_array_swap {Γ : Env} (h : Γ.Sat specs) :
   , ⟨"lcnf_dec_ref_cold", [i64, i64], [], lcnfDecRefColdSpec, false⟩
   , ⟨"lcnf_mark_persistent", [i64, i64], [], lcnfMarkPersistentSpec, false⟩ ]
 
-public theorem externSpecs_nodup : (externSpecs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
-
-public theorem mem_lcnf_alloc :
-    ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 0) rfl
-
-public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_alloc" lcnfAllocRemSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_alloc rfl
-
-public theorem mem_lcnf_free_obj :
-    ⟨"lcnf_free_obj", [i64, i64], [], lcnfFreeObjSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 1) rfl
-
-public theorem has_lcnf_free_obj {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_free_obj" lcnfFreeObjSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_free_obj rfl
-
-public theorem mem_lcnf_dec_ref_cold :
-    ⟨"lcnf_dec_ref_cold", [i64, i64], [], lcnfDecRefColdSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 2) rfl
-
-public theorem has_lcnf_dec_ref_cold {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_dec_ref_cold" lcnfDecRefColdSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_dec_ref_cold rfl
-
-public theorem mem_lcnf_mark_persistent :
-    ⟨"lcnf_mark_persistent", [i64, i64], [], lcnfMarkPersistentSpec, false⟩ ∈ externSpecs :=
-  List.mem_of_getElem? (i := 3) rfl
-
-public theorem has_lcnf_mark_persistent {Γ : Env} (h : Γ.Sat externSpecs) :
-    Γ.Has "lcnf_mark_persistent" lcnfMarkPersistentSpec :=
-  Env.Sat.has_of_noExit_false h mem_lcnf_mark_persistent rfl
-
 /-- Complete `26`-row `Containers` specification table (`specs ++ externSpecs`). -/
 @[expose] public def allSpecs : List SpecEntry := specs ++ externSpecs
-
-public theorem allSpecs_nodup : (allSpecs.map SpecEntry.name).Nodup := by
-  refine listNodup_nodup ?_
-  decide
 
 end LeanQbe.T.LeanLCNF.Runtime.Spec.Containers

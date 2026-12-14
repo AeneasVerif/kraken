@@ -6,21 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_subst_lit
-public import LeanQbe.T.Examples.Cec.Spec.Header.cec_read_cone
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_xor
-public import LeanQbe.T.Examples.Cec.Spec.AigStrash.cec_aig_or
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Cec.Spec.Header
+public import LeanQbe.T.Examples.Cec.Spec.AigStrash
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten
+public import LeanQbe.T.Examples.Kissat.Spec.Search
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_map_local
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_clear_local
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_assign_cone_vars
