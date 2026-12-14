@@ -76,6 +76,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Exa
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_outAt_decomposes
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15FullRd_step_eq
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15FullWr_step_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.PxbarLeaves LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.pxbar2x15ReadyState_idleInv
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Pxbar LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_bio_read_exact
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Pxbar LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_bio_write_exact
 
@@ -100,6 +101,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.daricOssBridge_path2_write_refines_ambaBus
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.daricOssBridge_path2_read_refines_ambaBus
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossPath2FabricFaithful_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlistStepEquiv_postState
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlist_path1_refines_ambaBus
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBusNetlist_path2_refines_ambaBus
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.ossBus_refines_ambaBus_nonvacuous

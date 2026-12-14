@@ -304,6 +304,7 @@ valid `AmbaBusState` / `BioSystem` / `CommitOpSem` outcome:
    (`CanCommit` satisfied, `pclkCtrlEn` updated before `BVALID`, discharging M7) AND
    `SyncMmioEventsToBus [.write addr data 32]` on `FiveCoreSpec`. -/
 theorem ossBioBus_path1_write_refines_ambaBus
+    (px0 : Pxbar2x15State) (hPxIdle : Pxbar2x15IdleInv px0)
     (addr data : BitVec 32) (port : BioPort) (off : BitVec 12) (w : Nat)
     (hDec : decodeBioPort addr = some (port, off)) (hAl : (addr &&& 3#32) = 0#32)
     (pxInputs : Nat → Pxbar2x15In)
@@ -319,15 +320,16 @@ theorem ossBioBus_path1_write_refines_ambaBus
       CommitOpSem (postWriteBusState b bw) bio (.write bw) bio' imemLatch' restartActive') :
     let k := bioPortPxbar15Slot port
     let pxOut (t : Nat) :=
-      Pxbar2x15Out.ofQ (qOssPxbar2x15Full.outAt pxbar2x15ReadyState.toQ
-        (fun i => (pxInputs i).toQ) t)
+      Pxbar2x15Out.ofQ (qOssPxbar2x15Full.outAt px0.toQ (fun i => (pxInputs i).toQ) t)
+    let pxNext :=
+      Pxbar2x15State.ofQ (qOssPxbar2x15Full.stateAt px0.toQ (fun i => (pxInputs i).toQ) (8 + w))
     let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
     let rPost := runBioChan (bioPortBase24 port) rPre.1 insPost
     let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
     let b1 := postWriteBusState b bw
     let b2 : AmbaBusState :=
       { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
-    -- 1. `4,892`-FF `pxbar` 1:1 routing, zero crosstalk, strict BVALID ordering
+    -- 1. `4,892`-FF `pxbar` 1:1 routing, zero crosstalk, strict BVALID ordering & idle return
     ((pxOut 4).m.getD axilReqNPZero k.toNat).aw = { addr := addr, valid := 1#1 } ∧
     ((pxOut 5).m.getD axilReqNPZero k.toNat).w = { data := data, strb := 0xF#4, valid := 1#1 } ∧
     (∀ t, t ≤ 7 + w → ∀ j : Fin 15, j.val ≠ k.toNat →
@@ -336,6 +338,7 @@ theorem ossBioBus_path1_write_refines_ambaBus
       ((pxOut t).m.getD axilReqNPZero j.val).bready = 0#1) ∧
     (∀ t, t < 7 + w → (pxOut t).s0.b.valid = 0#1) ∧
     (pxOut (7 + w)).s0.b = { resp := 0#2, valid := 1#1 } ∧
+    Pxbar2x15IdleInv pxNext ∧
     -- 2. `2,842`-FF `qBioChannel` exact single APB ACCESS, zero early BVALID, return to idle
     apbPClkAccessEvents (insPre ++ insPost) (rPre.2 ++ rPost.2) = [(1#1, off, data)] ∧
     (∀ o ∈ rPre.2, o.s.b.valid = 0#1) ∧
@@ -348,30 +351,34 @@ theorem ossBioBus_path1_write_refines_ambaBus
     SyncMmioEventsToBus [.write addr data 32] (b, bio) (b1, bio) := by
   have hBio : IsBioM0Addr addr := (decodeBioPort_isSome_iff addr).mp (by simp [hDec])
   have ⟨hRange, hOff⟩ := bioPort_ahb2ApbInRange addr port off hDec
-  rcases hPxSched with ⟨hRst, hS1, hS0C0, hS0Idle, hMkAw, hMkW, hMkNoB, hMkB⟩
-  have hPx := qOssPxbar2x15Full_bio_write_exact addr data 0xF#4 0#2 port off w hDec pxInputs
-    hRst hS1 hS0C0 hS0Idle hMkAw hMkW hMkNoB hMkB
+  rcases hPxSched with ⟨hRst, hS1, hS0C0, hS0Idle, hRdQ, hMkAw, hMkW, hMkNoB, hMkB⟩
+  have hPx := qOssPxbar2x15Full_bio_write_exact px0 hPxIdle addr data 0xF#4 0#2 port off w hDec
+    pxInputs hRst hS1 hS0C0 hS0Idle hRdQ hMkAw hMkW hMkNoB hMkB
   have hCh := bioChannel_write_clean_apb (bioPortBase24 port) ch0 addr data 0xF#4 hChIdle hRange
     (align_bit0_of_word_aligned hAl) insPre insPost hChSched
   rw [hOff] at hCh
   have hBus := ambaBus_store_commit_aligned b bio addr data hBio hNoPrior bio' imemLatch'
     restartActive' hSem
   exact ⟨hPx.2.2.1, hPx.2.2.2.1, hPx.2.2.2.2.2.2.1, hPx.2.2.2.2.2.2.2.1,
-    hPx.2.2.2.2.2.2.2.2.2.1, hCh.1, hCh.2.1, hCh.2.2.1, hCh.2.2.2.1, hCh.2.2.2.2,
+    hPx.2.2.2.2.2.2.2.2.2.1, hPx.2.2.2.2.2.2.2.2.2.2.2,
+    hCh.1, hCh.2.1, hCh.2.2.1, hCh.2.2.2.1, hCh.2.2.2.2,
     hBus.1, hBus.2.1, fiveCoreSync_of_ambaBusStore hBio hAl hBus.1⟩
 
 /-- **Universal (`∀`) Path 1 Read Refinement Against Unmodified `AmbaBus.lean` (`Impl ⊆ Spec`):**
-For EVERY aligned 32-bit BIO read `addr` to `decodeBioPort addr = some (port, off)`, EVERY wait
-count `w : Nat`, EVERY `A3 SoleBioHost` `pxbar` schedule `pxInputs`, EVERY idle `qBioChannel`
-state `ch0`, EVERY legal asynchronous two-clock schedule `(insPre, insPost)`
-(`BioChanCleanReadSched`), and EVERY `(b, b', bio, prdata)` satisfying `BioApbReadSpec`:
+For EVERY idle `4,892`-FF `qOssPxbar2x15Full` state `px0` (`Pxbar2x15IdleInv px0`), EVERY aligned
+32-bit BIO read `addr` to `decodeBioPort addr = some (port, off)`, EVERY wait count `w : Nat`,
+EVERY `A3 SoleBioHost` `pxbar` schedule `pxInputs`, EVERY idle `qBioChannel` state `ch0`, EVERY
+legal asynchronous two-clock schedule `(insPre, insPost)` (`BioChanCleanReadSched`), and EVERY
+`(b, b', bio, prdata)` satisfying `BioApbReadSpec`:
 1. `4,892`-FF `qOssPxbar2x15Full` routes 1:1 to `bioPortPxbar15Slot port`, zero crosstalk on all
-   14 other slots, strict `RVALID` ordering, returning `(prdata, OKAY)` on `p_axil`.
+   14 other slots, strict `RVALID` ordering, returning `(prdata, OKAY)` on `p_axil` and returning
+   to `Pxbar2x15IdleInv` at cycle `7 + w`.
 2. `2,842`-FF `qBioChannel` emits **EXACTLY ONE** `p_clk`-edge APB read ACCESS `(0#1, off)`
    (despite M3), zero early `RVALID`, returns `(prdata, OKAY)` in `insPost`, returning to idle.
 3. Simulates **`AmbaBusStep.load`** on **UNMODIFIED `AmbaBus.lean`** across all 7 valid
    `BioReadKind` arms AND `SyncMmioEventsToBus [.read addr prdata 32]` on `FiveCoreSpec`. -/
 theorem ossBioBus_path1_read_refines_ambaBus
+    (px0 : Pxbar2x15State) (hPxIdle : Pxbar2x15IdleInv px0)
     (addr prdata : BitVec 32) (port : BioPort) (off : BitVec 12) (w : Nat)
     (hDec : decodeBioPort addr = some (port, off)) (hAl : (addr &&& 3#32) = 0#32)
     (pxInputs : Nat → Pxbar2x15In)
@@ -383,17 +390,19 @@ theorem ossBioBus_path1_read_refines_ambaBus
     (hReadSpec : BioApbReadSpec b bio addr prdata b') :
     let k := bioPortPxbar15Slot port
     let pxOut (t : Nat) :=
-      Pxbar2x15Out.ofQ (qOssPxbar2x15Full.outAt pxbar2x15ReadyState.toQ
-        (fun i => (pxInputs i).toQ) t)
+      Pxbar2x15Out.ofQ (qOssPxbar2x15Full.outAt px0.toQ (fun i => (pxInputs i).toQ) t)
+    let pxNext :=
+      Pxbar2x15State.ofQ (qOssPxbar2x15Full.stateAt px0.toQ (fun i => (pxInputs i).toQ) (7 + w))
     let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
     let rPost := runBioChan (bioPortBase24 port) rPre.1 insPost
-    -- 1. `4,892`-FF `pxbar` 1:1 routing, zero crosstalk, strict RVALID ordering
+    -- 1. `4,892`-FF `pxbar` 1:1 routing, zero crosstalk, strict RVALID ordering & idle return
     ((pxOut 4).m.getD axilReqNPZero k.toNat).ar = { addr := addr, valid := 1#1 } ∧
     (∀ t, t ≤ 6 + w → ∀ j : Fin 15, j.val ≠ k.toNat →
       ((pxOut t).m.getD axilReqNPZero j.val).ar.valid = 0#1 ∧
       ((pxOut t).m.getD axilReqNPZero j.val).rready = 0#1) ∧
     (∀ t, t < 6 + w → (pxOut t).s0.r.valid = 0#1) ∧
     (pxOut (6 + w)).s0.r = { data := prdata, resp := 0#2, valid := 1#1 } ∧
+    Pxbar2x15IdleInv pxNext ∧
     -- 2. `2,842`-FF `qBioChannel` exact single APB read ACCESS (despite M3), return to idle
     apbPClkAccessAddrEvents (insPre ++ insPost) (rPre.2 ++ rPost.2) = [(0#1, off)] ∧
     (∀ o ∈ rPre.2, o.s.r.valid = 0#1) ∧
@@ -405,14 +414,14 @@ theorem ossBioBus_path1_read_refines_ambaBus
     SyncMmioEventsToBus [.read addr prdata 32] (b, bio) (b', bio) := by
   have hBio : IsBioM0Addr addr := (decodeBioPort_isSome_iff addr).mp (by simp [hDec])
   have ⟨hRange, hOff⟩ := bioPort_ahb2ApbInRange addr port off hDec
-  rcases hPxSched with ⟨hRst, hS1, hS0C0, hS0Idle, hMkAr, hMkNoR, hMkR⟩
-  have hPx := qOssPxbar2x15Full_bio_read_exact addr prdata 0#2 port off w hDec pxInputs
-    hRst hS1 hS0C0 hS0Idle hMkAr hMkNoR hMkR
+  rcases hPxSched with ⟨hRst, hS1, hS0C0, hS0Idle, hWrQ, hMkAr, hMkNoR, hMkR⟩
+  have hPx := qOssPxbar2x15Full_bio_read_exact px0 hPxIdle addr prdata 0#2 port off w hDec
+    pxInputs hRst hS1 hS0C0 hS0Idle hWrQ hMkAr hMkNoR hMkR
   have hCh := bioChannel_read_clean_apb (bioPortBase24 port) ch0 addr prdata hChIdle hRange
     (align_bit0_of_word_aligned hAl) insPre insPost hChSched
   rw [hOff] at hCh
   have hBus := ambaBus_load_of_bioApbReadSpec b b' bio addr prdata hBio hAl hReadSpec
-  exact ⟨hPx.2.1, hPx.2.2.2.1, hPx.2.2.2.2.1, hPx.2.2.2.2.2.2.1,
+  exact ⟨hPx.2.1, hPx.2.2.2.1, hPx.2.2.2.2.1, hPx.2.2.2.2.2.2.1, hPx.2.2.2.2.2.2.2.2,
     hCh.1, hCh.2.1, hCh.2.2.1, hCh.2.2.2.1, hCh.2.2.2.2,
     hBus, fiveCoreSync_of_ambaBusLoad hBio hBus⟩
 
@@ -432,12 +441,14 @@ structure OssBioBusPath1State where
   pxbar    : Pxbar2x15State
   channels : BioPort → BioChanState
 
-/-- Quiescent idle invariant across Path 1 (`pxbar` ready + all 9 BIO channels idle). -/
+/-- Inductive quiescent idle invariant across Path 1 (`pxbar` idle at arbitrary 6-bit FIFO
+wraparound pointers & round-robin arbiter masks + all 9 BIO channels idle). -/
 @[expose] def OssBioBusPath1Idle (hw : OssBioBusPath1State) : Prop :=
-  hw.pxbar = pxbar2x15ReadyState ∧ ∀ p : BioPort, BioChanIdleInv (hw.channels p)
+  Pxbar2x15IdleInv hw.pxbar ∧ ∀ p : BioPort, BioChanIdleInv (hw.channels p)
 
 /-- Concrete single-transaction Path 1 hardware execution step (carrying arbitrary wait count
 `w : Nat`, arbitrary `A3` `pxInputs`, and arbitrary legal two-clock `(insPre, insPost)` schedule,
+stepping `4,892`-FF `qOssPxbar2x15Full.stateAt` genuinely through `8 + w` / `7 + w` cycles and
 updating ONLY the target BIO channel while all 8 other channels stay untouched). -/
 inductive OssBioBusPath1HwStep :
     OssBioBusOp → OssBioBusPath1State × AmbaBusState × BioSystem →
@@ -454,7 +465,8 @@ inductive OssBioBusPath1HwStep :
       (hSem :
         let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
         CommitOpSem (postWriteBusState b bw) bio (.write bw) bio' imemLatch' restartActive')
-      (hHwPx : hw'.pxbar = pxbar2x15ReadyState)
+      (hHwPx : hw'.pxbar = Pxbar2x15State.ofQ
+        (qOssPxbar2x15Full.stateAt hw.pxbar.toQ (fun i => (pxInputs i).toQ) (8 + w)))
       (hHwCh : hw'.channels port =
         (runBioChan (bioPortBase24 port)
           (runBioChan (bioPortBase24 port) (hw.channels port) insPre).1 insPost).1)
@@ -470,7 +482,8 @@ inductive OssBioBusPath1HwStep :
       (hPxSched : PxbarCleanReadSched addr prdata 0#2 port w pxInputs)
       (hChSched : BioChanCleanReadSched (hw.channels port).a2a.cmd.read addr prdata insPre insPost)
       (hReadSpec : BioApbReadSpec b bio addr prdata b')
-      (hHwPx : hw'.pxbar = pxbar2x15ReadyState)
+      (hHwPx : hw'.pxbar = Pxbar2x15State.ofQ
+        (qOssPxbar2x15Full.stateAt hw.pxbar.toQ (fun i => (pxInputs i).toQ) (7 + w)))
       (hHwCh : hw'.channels port =
         (runBioChan (bioPortBase24 port)
           (runBioChan (bioPortBase24 port) (hw.channels port) insPre).1 insPost).1)
@@ -539,31 +552,35 @@ theorem ossBioBus_path1_trace_refines_ambaBus
         intro e he; cases he2 : e.2 with
         | write w' => exact absurd he2 (hNoPendWr e he w')
         | fifoPop _ => rfl
-      have hRef := ossBioBus_path1_write_refines_ambaBus addr data port off w hDec hAl pxInputs
-        hPxSch (hw0.channels port) (hIdle0.2 port) insPre insPost hChSch b0 bio0 hNoPrior
-        bio1 imL1 rstA1 hSem
-      have hIdle1 : OssBioBusPath1Idle hw1 := ⟨hHwPx, fun p => by
-        by_cases hp : p = port
-        · subst hp; rw [hHwCh]; exact hRef.2.2.2.2.2.2.2.2.2.1
-        · rw [hHwOther p hp]; exact hIdle0.2 p⟩
+      have hRef := ossBioBus_path1_write_refines_ambaBus hw0.pxbar hIdle0.1 addr data port off w
+        hDec hAl pxInputs hPxSch (hw0.channels port) (hIdle0.2 port) insPre insPost hChSch b0 bio0
+        hNoPrior bio1 imL1 rstA1 hSem
+      have hIdle1 : OssBioBusPath1Idle hw1 :=
+        ⟨by rw [hHwPx]; exact hRef.2.2.2.2.2.1, fun p => by
+          by_cases hp : p = port
+          · subst hp; rw [hHwCh]; exact hRef.2.2.2.2.2.2.2.2.2.2.1
+          · rw [hHwOther p hp]; exact hIdle0.2 p⟩
       let b2 : AmbaBusState :=
         { postWriteBusState b0 { addr := addr, data := data, strb := 0xF#4 } with
             wq := b0.wq, imemLatch := imL1, restartActive := rstA1 }
       rcases @ih hw1 hwN b2 bN bio1 bioN hIdle1 hNoPendWr rfl hSN with ⟨hIdleN, hNoWrN, hBusTr⟩
       exact ⟨hIdleN, hNoWrN,
-        .write hRef.2.2.2.2.2.2.2.2.2.2.1 hRef.2.2.2.2.2.2.2.2.2.2.2.1
-          hRef.2.2.2.2.2.2.2.2.2.2.2.2 hBusTr⟩
+        .write hRef.2.2.2.2.2.2.2.2.2.2.2.1 hRef.2.2.2.2.2.2.2.2.2.2.2.2.1
+          hRef.2.2.2.2.2.2.2.2.2.2.2.2.2 hBusTr⟩
     | @read addr prdata port off w pxInputs insPre insPost _ hw1 _ b1 _
         hDec hAl hPxSch hChSch hReadSpec hHwPx hHwCh hHwOther =>
-      have hRef := ossBioBus_path1_read_refines_ambaBus addr prdata port off w hDec hAl pxInputs
-        hPxSch (hw0.channels port) (hIdle0.2 port) insPre insPost hChSch b0 b1 bio0 hReadSpec
-      have hIdle1 : OssBioBusPath1Idle hw1 := ⟨hHwPx, fun p => by
-        by_cases hp : p = port
-        · subst hp; rw [hHwCh]; exact hRef.2.2.2.2.2.2.2.2.1
-        · rw [hHwOther p hp]; exact hIdle0.2 p⟩
+      have hRef := ossBioBus_path1_read_refines_ambaBus hw0.pxbar hIdle0.1 addr prdata port off w
+        hDec hAl pxInputs hPxSch (hw0.channels port) (hIdle0.2 port) insPre insPost hChSch b0 b1
+        bio0 hReadSpec
+      have hIdle1 : OssBioBusPath1Idle hw1 :=
+        ⟨by rw [hHwPx]; exact hRef.2.2.2.2.1, fun p => by
+          by_cases hp : p = port
+          · subst hp; rw [hHwCh]; exact hRef.2.2.2.2.2.2.2.2.2.1
+          · rw [hHwOther p hp]; exact hIdle0.2 p⟩
       have hNoWr1 := bioApbReadSpec_preserves_noPendWr hReadSpec hNoPendWr
       rcases ih hIdle1 hNoWr1 rfl hSN with ⟨hIdleN, hNoWrN, hBusTr⟩
-      exact ⟨hIdleN, hNoWrN, .read hRef.2.2.2.2.2.2.2.2.2.1 hRef.2.2.2.2.2.2.2.2.2.2 hBusTr⟩
+      exact ⟨hIdleN, hNoWrN,
+        .read hRef.2.2.2.2.2.2.2.2.2.2.1 hRef.2.2.2.2.2.2.2.2.2.2.2 hBusTr⟩
 
 /-- Universal `A2 DaricFabricFaithful` proposition discharged constructively for Path 1 (`pxbar`
 `4,892` FF + `9 × qBioChannel` `2,842` FF), transparently citing M1–M9 (`allOssBusQuirks`). -/
@@ -957,6 +974,27 @@ theorem ossBusNetlistStepEquiv_trace {In State Out : QType} {nFF nPO : Nat}
     hIt (hPins t ht) hRt
   exact ⟨hIt, hRt, hs.2.2⟩
 
+/-- Post-state invariant & `applyRMap` netlist equivalence at step `N + 1` (after consuming
+`inputs 0 .. inputs N`), enabling direct multi-transaction netlist chaining. -/
+theorem ossBusNetlistStepEquiv_postState {In State Out : QType} {nFF nPO : Nat}
+    {m : QSeqModule In State Out}
+    {stateInv : State.interp → Prop} {pinPred : In.interp → Prop}
+    {projSt : State.interp → BitVec nFF} {projOut : Out.interp → BitVec nPO}
+    {netStep : BitVec nFF → BitVec In.size → BitVec nFF × BitVec nPO}
+    {rmap : Fin nFF → Fin nFF} {invBit : Fin nFF → Bool}
+    (hEq : OssBusNetlistStepEquiv m stateInv pinPred projSt projOut netStep rmap invBit)
+    (q0 : State.interp) (a0 : BitVec nFF) (inputs : Nat → In.interp) (N : Nat)
+    (hInv0 : stateInv q0) (hRel0 : a0 = applyRMap rmap invBit (projSt q0))
+    (hPins : ∀ k, k ≤ N → pinPred (inputs k)) :
+    stateInv (m.stateAt q0 inputs (N + 1)) ∧
+    netStateAt netStep a0 (fun k => In.pack (inputs k)) (N + 1) =
+      applyRMap rmap invBit (projSt (m.stateAt q0 inputs (N + 1))) := by
+  have hN := ossBusNetlistStepEquiv_trace hEq q0 a0 inputs N hInv0 hRel0 hPins N (Nat.le_refl N)
+  have hs := hEq (m.stateAt q0 inputs N)
+    (netStateAt netStep a0 (fun j => In.pack (inputs j)) N) (inputs N)
+    hN.1 (hPins N (Nat.le_refl N)) hN.2.1
+  exact ⟨hs.1, hs.2.1⟩
+
 /-- Named bit-packing wrapper for `BioChanIn` inputs (avoids `isDefEq` lambda unfolding). -/
 @[expose] def packBioChanIn (i : BioChanIn) : BitVec BioChanIn.qtype.size :=
   BioChanIn.qtype.pack i.toQ
@@ -1013,8 +1051,9 @@ theorem ossBusNetlist_path1_refines_ambaBus
     {pxRmap : Fin nPxFF → Fin nPxFF} {pxInvBit : Fin nPxFF → Bool}
     (hPxEq : OssBusNetlistStepEquiv qOssPxbar2x15Full pxInv pxPin pxProjSt pxProjOut
       pxNet pxRmap pxInvBit)
-    (aPx0 : BitVec nPxFF) (hPxInv0 : pxInv pxbar2x15ReadyState.toQ)
-    (hPxRel0 : aPx0 = applyRMap pxRmap pxInvBit (pxProjSt pxbar2x15ReadyState.toQ))
+    (px0 : Pxbar2x15State) (hPxIdle : Pxbar2x15IdleInv px0)
+    (aPx0 : BitVec nPxFF) (hPxInv0 : pxInv px0.toQ)
+    (hPxRel0 : aPx0 = applyRMap pxRmap pxInvBit (pxProjSt px0.toQ))
     {chInv : BioChanState.qtype.interp → Prop} {chPin : BioChanIn.qtype.interp → Prop}
     {chProjSt : BioChanState.qtype.interp → BitVec nChFF}
     {chProjOut : BioChanOut.qtype.interp → BitVec nChPO}
@@ -1040,16 +1079,21 @@ theorem ossBusNetlist_path1_refines_ambaBus
       let b2 : AmbaBusState :=
         { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
       CommitOpSem b1 bio (.write bw) bio' imemLatch' restartActive' →
+      let pxPostQ := qOssPxbar2x15Full.stateAt px0.toQ (fun k => (pxInputs k).toQ) (8 + w)
       let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
       let rPost := runBioChan (bioPortBase24 port) rPre.1 insPost
       let nPre  := runNetStepList chNet aCh0 (insPre.map packBioChanIn)
       let nPost := runNetStepList chNet nPre.1 (insPost.map packBioChanIn)
       (∀ t, t ≤ 7 + w →
         netOutAt pxNet aPx0 (fun k => Pxbar2x15In.qtype.pack (pxInputs k).toQ) t =
-          pxProjOut (qOssPxbar2x15Full.outAt pxbar2x15ReadyState.toQ
-            (fun k => (pxInputs k).toQ) t)) ∧
+          pxProjOut (qOssPxbar2x15Full.outAt px0.toQ (fun k => (pxInputs k).toQ) t)) ∧
+      pxInv pxPostQ ∧
+      Pxbar2x15IdleInv (Pxbar2x15State.ofQ pxPostQ) ∧
+      netStateAt pxNet aPx0 (fun k => Pxbar2x15In.qtype.pack (pxInputs k).toQ) (8 + w) =
+        applyRMap pxRmap pxInvBit (pxProjSt pxPostQ) ∧
       nPre.2 = rPre.2.map (fun o => chProjOut o.toQ) ∧
       nPost.2 = rPost.2.map (fun o => chProjOut o.toQ) ∧
+      nPost.1 = applyRMap chRmap chInvBit (chProjSt rPost.1.toQ) ∧
       apbPClkAccessEvents (insPre ++ insPost) (rPre.2 ++ rPost.2) = [(1#1, off, data)] ∧
       (∀ o ∈ rPre.2, o.s.b.valid = 0#1) ∧
       (∃ o ∈ rPost.2, o.s.b.valid = 1#1 ∧ o.s.b.resp = 0#2) ∧
@@ -1063,16 +1107,21 @@ theorem ossBusNetlist_path1_refines_ambaBus
       (∀ t, t ≤ 6 + w → pxPin (pxInputs t).toQ) →
       BioChanCleanReadSched ch0.a2a.cmd.read addr prdata insPre insPost →
       BioApbReadSpec b bio addr prdata b' →
+      let pxPostQ := qOssPxbar2x15Full.stateAt px0.toQ (fun k => (pxInputs k).toQ) (7 + w)
       let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
       let rPost := runBioChan (bioPortBase24 port) rPre.1 insPost
       let nPre  := runNetStepList chNet aCh0 (insPre.map packBioChanIn)
       let nPost := runNetStepList chNet nPre.1 (insPost.map packBioChanIn)
       (∀ t, t ≤ 6 + w →
         netOutAt pxNet aPx0 (fun k => Pxbar2x15In.qtype.pack (pxInputs k).toQ) t =
-          pxProjOut (qOssPxbar2x15Full.outAt pxbar2x15ReadyState.toQ
-            (fun k => (pxInputs k).toQ) t)) ∧
+          pxProjOut (qOssPxbar2x15Full.outAt px0.toQ (fun k => (pxInputs k).toQ) t)) ∧
+      pxInv pxPostQ ∧
+      Pxbar2x15IdleInv (Pxbar2x15State.ofQ pxPostQ) ∧
+      netStateAt pxNet aPx0 (fun k => Pxbar2x15In.qtype.pack (pxInputs k).toQ) (7 + w) =
+        applyRMap pxRmap pxInvBit (pxProjSt pxPostQ) ∧
       nPre.2 = rPre.2.map (fun o => chProjOut o.toQ) ∧
       nPost.2 = rPost.2.map (fun o => chProjOut o.toQ) ∧
+      nPost.1 = applyRMap chRmap chInvBit (chProjSt rPost.1.toQ) ∧
       apbPClkAccessAddrEvents (insPre ++ insPost) (rPre.2 ++ rPost.2) = [(0#1, off)] ∧
       (∀ o ∈ rPre.2, o.s.r.valid = 0#1) ∧
       (∃ o ∈ rPost.2, o.s.r.valid = 1#1 ∧ o.s.r.data = prdata ∧ o.s.r.resp = 0#2) ∧
@@ -1080,33 +1129,42 @@ theorem ossBusNetlist_path1_refines_ambaBus
       AmbaBusStep (b, bio) (.load addr 32 prdata true) (b', bio)) := by
   constructor
   · intro data w pxInputs insPre insPost hPxSch hPxPins hChSch hNoPrior bio' imL' rstA'
-      bw b1 b2 hSem rPre rPost nPre nPost
-    have hRef := ossBioBus_path1_write_refines_ambaBus addr data port off w hDec hAl pxInputs
-      hPxSch ch0 hChIdle insPre insPost hChSch b bio hNoPrior bio' imL' rstA' hSem
-    have hPxTr := ossBusNetlistStepEquiv_trace hPxEq pxbar2x15ReadyState.toQ aPx0
+      bw b1 b2 hSem pxPostQ rPre rPost nPre nPost
+    have hRef := ossBioBus_path1_write_refines_ambaBus px0 hPxIdle addr data port off w hDec hAl
+      pxInputs hPxSch ch0 hChIdle insPre insPost hChSch b bio hNoPrior bio' imL' rstA' hSem
+    have hPxTr := ossBusNetlistStepEquiv_trace hPxEq px0.toQ aPx0
       (fun k => (pxInputs k).toQ) (7 + w) hPxInv0 hPxRel0 hPxPins
+    have hPxPost := ossBusNetlistStepEquiv_postState hPxEq px0.toQ aPx0
+      (fun k => (pxInputs k).toQ) (7 + w) hPxInv0 hPxRel0 hPxPins
+    rw [show 7 + w + 1 = 8 + w from by omega] at hPxPost
     have ⟨hCleanPre, hCleanPost⟩ := bioChanCleanWriteSched_all_clean hChSch
     have ⟨hNP1, hNP2, hNP3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq ch0
       aCh0 insPre hChInv0 hChRel0 (fun i hi => hChPinClean i (hCleanPre i hi))
-    have ⟨hNPo1, _, hNPo3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq
+    have ⟨hNPo1, hNPo2, hNPo3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq
       rPre.1 nPre.1 insPost hNP1 hNP2 (fun i hi => hChPinClean i (hCleanPost i hi))
-    exact ⟨fun t ht => (hPxTr t ht).2.2.symm, hNP3, hNPo3,
-      hRef.2.2.2.2.2.1, hRef.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.1,
-      hRef.2.2.2.2.2.2.2.2.2.1, hNPo1,
-      hRef.2.2.2.2.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.2.2.2.2.1⟩
-  · intro prdata w pxInputs insPre insPost b' hPxSch hPxPins hChSch hReadSpec rPre rPost nPre nPost
-    have hRef := ossBioBus_path1_read_refines_ambaBus addr prdata port off w hDec hAl pxInputs
-      hPxSch ch0 hChIdle insPre insPost hChSch b b' bio hReadSpec
-    have hPxTr := ossBusNetlistStepEquiv_trace hPxEq pxbar2x15ReadyState.toQ aPx0
+    exact ⟨fun t ht => (hPxTr t ht).2.2.symm, hPxPost.1, hRef.2.2.2.2.2.1, hPxPost.2,
+      hNP3, hNPo3, hNPo2,
+      hRef.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.2.1,
+      hRef.2.2.2.2.2.2.2.2.2.2.1, hNPo1,
+      hRef.2.2.2.2.2.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+  · intro prdata w pxInputs insPre insPost b' hPxSch hPxPins hChSch hReadSpec
+      pxPostQ rPre rPost nPre nPost
+    have hRef := ossBioBus_path1_read_refines_ambaBus px0 hPxIdle addr prdata port off w hDec hAl
+      pxInputs hPxSch ch0 hChIdle insPre insPost hChSch b b' bio hReadSpec
+    have hPxTr := ossBusNetlistStepEquiv_trace hPxEq px0.toQ aPx0
       (fun k => (pxInputs k).toQ) (6 + w) hPxInv0 hPxRel0 hPxPins
+    have hPxPost := ossBusNetlistStepEquiv_postState hPxEq px0.toQ aPx0
+      (fun k => (pxInputs k).toQ) (6 + w) hPxInv0 hPxRel0 hPxPins
+    rw [show 6 + w + 1 = 7 + w from by omega] at hPxPost
     have ⟨hCleanPre, hCleanPost⟩ := bioChanCleanReadSched_all_clean hChSch
     have ⟨hNP1, hNP2, hNP3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq ch0
       aCh0 insPre hChInv0 hChRel0 (fun i hi => hChPinClean i (hCleanPre i hi))
-    have ⟨hNPo1, _, hNPo3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq
+    have ⟨hNPo1, hNPo2, hNPo3⟩ := ossBusNetlistStepEquiv_runBioChan (bioPortBase24 port) hChEq
       rPre.1 nPre.1 insPost hNP1 hNP2 (fun i hi => hChPinClean i (hCleanPost i hi))
-    exact ⟨fun t ht => (hPxTr t ht).2.2.symm, hNP3, hNPo3,
-      hRef.2.2.2.2.1, hRef.2.2.2.2.2.1, hRef.2.2.2.2.2.2.1,
-      hRef.2.2.2.2.2.2.2.2.1, hNPo1, hRef.2.2.2.2.2.2.2.2.2.1⟩
+    exact ⟨fun t ht => (hPxTr t ht).2.2.symm, hPxPost.1, hRef.2.2.2.2.1, hPxPost.2,
+      hNP3, hNPo3, hNPo2,
+      hRef.2.2.2.2.2.1, hRef.2.2.2.2.2.2.1, hRef.2.2.2.2.2.2.2.1,
+      hRef.2.2.2.2.2.2.2.2.2.1, hNPo1, hRef.2.2.2.2.2.2.2.2.2.2.1⟩
 
 /-- **Universal (`∀`) Gate-Level Netlist Transfer Seam — Path 2
 (`ossBusNetlist_path2_refines_ambaBus`, `<= std3`):** Plugging ANY Tier-1 verified `cecProc`
@@ -1161,9 +1219,18 @@ theorem ossBusNetlist_path2_refines_ambaBus
         netOutAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) t =
           syProjOut (qOssAhbToAhbSync.outAt ossAhbToAhbSyncResetState.toQ
             (fun k => (syncIn k).toQ) t)) ∧
+      (syInv (qOssAhbToAhbSync.stateAt ossAhbToAhbSyncResetState.toQ (fun k => (syncIn k).toQ) 4) ∧
+       netStateAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) 4 =
+         applyRMap syRmap syInvBit (syProjSt
+           (qOssAhbToAhbSync.stateAt ossAhbToAhbSyncResetState.toQ
+             (fun k => (syncIn k).toQ) 4))) ∧
       (∀ t, t ≤ 3 →
         netOutAt apNet aAp0 (fun k => OssAhbToApbBioMuxIn.qtype.pack (apbIn k).toQ) t =
           apProjOut (qOssAhbToApbBioMux.outAt stApb0.toQ (fun k => (apbIn k).toQ) t)) ∧
+      (apInv (qOssAhbToApbBioMux.stateAt stApb0.toQ (fun k => (apbIn k).toQ) 4) ∧
+       netStateAt apNet aAp0 (fun k => OssAhbToApbBioMuxIn.qtype.pack (apbIn k).toQ) 4 =
+         applyRMap apRmap apInvBit (apProjSt
+           (qOssAhbToApbBioMux.stateAt stApb0.toQ (fun k => (apbIn k).toQ) 4))) ∧
       AmbaBusStep (b, bio) (.store bw) (b1, bio) ∧
       AmbaBusStep (b1, bio) .tau (b2, bio')) ∧
     -- 2. Universal gate-level Path 2 READ transfer (`AmbaBusStep.load`)
@@ -1183,9 +1250,18 @@ theorem ossBusNetlist_path2_refines_ambaBus
         netOutAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) t =
           syProjOut (qOssAhbToAhbSync.outAt ossAhbToAhbSyncResetState.toQ
             (fun k => (syncIn k).toQ) t)) ∧
+      (syInv (qOssAhbToAhbSync.stateAt ossAhbToAhbSyncResetState.toQ (fun k => (syncIn k).toQ) 4) ∧
+       netStateAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) 4 =
+         applyRMap syRmap syInvBit (syProjSt
+           (qOssAhbToAhbSync.stateAt ossAhbToAhbSyncResetState.toQ
+             (fun k => (syncIn k).toQ) 4))) ∧
       (∀ t, t ≤ 3 →
         netOutAt apNet aAp0 (fun k => OssAhbToApbBioMuxIn.qtype.pack (apbIn k).toQ) t =
           apProjOut (qOssAhbToApbBioMux.outAt stApb0.toQ (fun k => (apbIn k).toQ) t)) ∧
+      (apInv (qOssAhbToApbBioMux.stateAt stApb0.toQ (fun k => (apbIn k).toQ) 4) ∧
+       netStateAt apNet aAp0 (fun k => OssAhbToApbBioMuxIn.qtype.pack (apbIn k).toQ) 4 =
+         applyRMap apRmap apInvBit (apProjSt
+           (qOssAhbToApbBioMux.stateAt stApb0.toQ (fun k => (apbIn k).toQ) 4))) ∧
       AmbaBusStep (b, bio) (.load addr 32 prdata true) (b', bio)) := by
   constructor
   · intro data hprot hmaster pr0 pr1 pr2 rdy0 rdy1 rdy2 err0 err1 err2 hRdy2 hErr2
@@ -1195,9 +1271,13 @@ theorem ossBusNetlist_path2_refines_ambaBus
       syncInp3 apbInp3 b bio hNoPrior bio' imL' rstA' hSem
     have hSyTr := ossBusNetlistStepEquiv_trace hSyEq ossAhbToAhbSyncResetState.toQ aSy0
       (fun k => (syncIn k).toQ) 3 hSyInv0 hSyRel0 hSyP
+    have hSyPost := ossBusNetlistStepEquiv_postState hSyEq ossAhbToAhbSyncResetState.toQ aSy0
+      (fun k => (syncIn k).toQ) 3 hSyInv0 hSyRel0 hSyP
     have hApTr := ossBusNetlistStepEquiv_trace hApEq stApb0.toQ aAp0
       (fun k => (apbIn k).toQ) 3 hApInv0 hApRel0 hApP
-    exact ⟨fun t ht => (hSyTr t ht).2.2.symm, fun t ht => (hApTr t ht).2.2.symm,
+    have hApPost := ossBusNetlistStepEquiv_postState hApEq stApb0.toQ aAp0
+      (fun k => (apbIn k).toQ) 3 hApInv0 hApRel0 hApP
+    exact ⟨fun t ht => (hSyTr t ht).2.2.symm, hSyPost, fun t ht => (hApTr t ht).2.2.symm, hApPost,
       hRef.2.2.2.2.1, hRef.2.2.2.2.2.1⟩
   · intro prdata hprot hmaster pr0 pr1 pr2 rdy0 rdy1 rdy2 err0 err1 err2 hRd2 hRdy2 hErr2
       syncInp3 apbInp3 b' syncIn apbIn hSyP hApP hReadSpec
@@ -1206,9 +1286,14 @@ theorem ossBusNetlist_path2_refines_ambaBus
       syncInp3 apbInp3 b b' bio hReadSpec
     have hSyTr := ossBusNetlistStepEquiv_trace hSyEq ossAhbToAhbSyncResetState.toQ aSy0
       (fun k => (syncIn k).toQ) 3 hSyInv0 hSyRel0 hSyP
+    have hSyPost := ossBusNetlistStepEquiv_postState hSyEq ossAhbToAhbSyncResetState.toQ aSy0
+      (fun k => (syncIn k).toQ) 3 hSyInv0 hSyRel0 hSyP
     have hApTr := ossBusNetlistStepEquiv_trace hApEq stApb0.toQ aAp0
       (fun k => (apbIn k).toQ) 3 hApInv0 hApRel0 hApP
-    exact ⟨fun t ht => (hSyTr t ht).2.2.symm, fun t ht => (hApTr t ht).2.2.symm, hRef.2.2.2.2.1⟩
+    have hApPost := ossBusNetlistStepEquiv_postState hApEq stApb0.toQ aAp0
+      (fun k => (apbIn k).toQ) 3 hApInv0 hApRel0 hApP
+    exact ⟨fun t ht => (hSyTr t ht).2.2.symm, hSyPost, fun t ht => (hApTr t ht).2.2.symm, hApPost,
+      hRef.2.2.2.2.1⟩
 
 /-! ## 5. Zero-Hypothesis Constructive Non-Vacuity Witness & Axiom Guards (`<= std3`) -/
 
@@ -1237,9 +1322,11 @@ private theorem mkPath1HwWrite {addr data : BitVec 32} {port : BioPort} {off : B
     ∃ hw', OssBioBusPath1HwStep (.write addr data) (hw, b, bio)
       (hw', { postWriteBusState b { addr := addr, data := data, strb := 0xF#4 } with
                 wq := b.wq, imemLatch := imL', restartActive := rstA' }, bio') := by
+  let px' := Pxbar2x15State.ofQ
+    (qOssPxbar2x15Full.stateAt hw.pxbar.toQ (fun i => (pxInputs i).toQ) (8 + w))
   let ch' := (runBioChan (bioPortBase24 port)
     (runBioChan (bioPortBase24 port) (hw.channels port) insPre).1 insPost).1
-  exact ⟨{ pxbar := pxbar2x15ReadyState
+  exact ⟨{ pxbar := px'
          , channels := fun p => if p = port then ch' else hw.channels p },
     .write hDec hAl hPx hCh hSem rfl (updPort_eq hw.channels port ch')
       (fun p hp => updPort_ne hw.channels port p ch' hp)⟩
@@ -1252,9 +1339,11 @@ private theorem mkPath1HwRead {addr prdata : BitVec 32} {port : BioPort} {off : 
     (hCh : BioChanCleanReadSched (hw.channels port).a2a.cmd.read addr prdata insPre insPost)
     (hSp : BioApbReadSpec b bio addr prdata b') :
     ∃ hw', OssBioBusPath1HwStep (.read addr) (hw, b, bio) (hw', b', bio) := by
+  let px' := Pxbar2x15State.ofQ
+    (qOssPxbar2x15Full.stateAt hw.pxbar.toQ (fun i => (pxInputs i).toQ) (7 + w))
   let ch' := (runBioChan (bioPortBase24 port)
     (runBioChan (bioPortBase24 port) (hw.channels port) insPre).1 insPost).1
-  exact ⟨{ pxbar := pxbar2x15ReadyState
+  exact ⟨{ pxbar := px'
          , channels := fun p => if p = port then ch' else hw.channels p },
     .read hDec hAl hPx hCh hSp rfl (updPort_eq hw.channels port ch')
       (fun p hp => updPort_ne hw.channels port p ch' hp)⟩
@@ -1322,15 +1411,17 @@ theorem ossBus_refines_ambaBus_nonvacuous :
   -- Transaction 1: Write `HW_BIO_SFR_CTRL` via Path 1 netlist seam (`w = 3`, padded `(sys, p)`!)
   have hDecCtrl : decodeBioPort HW_BIO_SFR_CTRL = some (.sfr, 0x000#12) := by decide
   have hP1Ctrl := ossBusNetlist_path1_refines_ambaBus HW_BIO_SFR_CTRL .sfr 0x000#12 hDecCtrl rfl
-    hPxSelf (Pxbar2x15State.qtype.pack pxbar2x15ReadyState.toQ) trivial (applyRMap_id _).symm
+    hPxSelf pxbar2x15ReadyState pxbar2x15ReadyState_idleInv
+    (Pxbar2x15State.qtype.pack pxbar2x15ReadyState.toQ) trivial (applyRMap_id _).symm
     (ossBusNetlistStepEquiv_self (qBioChannel (bioPortBase24 .sfr)))
     (chInit .sfr) (hChIdle .sfr) (BioChanState.qtype.pack (chInit .sfr).toQ)
     trivial (applyRMap_id _).symm (fun _ _ => trivial) b0 BioSystem.init
   let bwC : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 1#32, strb := 0xF#4 }
   let b1C := postWriteBusState b0 bwC
   let effC := canonicalCommitWrite b1C BioSystem.init bwC
-  have hW1 := hP1Ctrl.1 1#32 3 (pxbarCleanWriteInputs HW_BIO_SFR_CTRL 1#32 0xF#4 0#2 .sfr 3)
-    (bioPaddedWrPre (chInit .sfr).a2a.cmd.read HW_BIO_SFR_CTRL 1#32 0xF#4) bioPaddedWrPost
+  let pxIn1 := pxbarCleanWriteInputs HW_BIO_SFR_CTRL 1#32 0xF#4 0#2 .sfr 3
+  let chPre1 := bioPaddedWrPre (chInit .sfr).a2a.cmd.read HW_BIO_SFR_CTRL 1#32 0xF#4
+  have hW1 := hP1Ctrl.1 1#32 3 pxIn1 chPre1 bioPaddedWrPost
     (pxbarCleanWriteInputs_valid _ _ _ _ _ _) (fun _ _ => trivial)
     (bioChanCleanWriteSched_padded _ _ _ _) (by simp [b0])
     effC.1 effC.2.1 effC.2.2 (canonicalCommitWrite_sem b1C BioSystem.init bwC)
@@ -1349,16 +1440,30 @@ theorem ossBus_refines_ambaBus_nonvacuous :
     (QVec.ofFn fun _ => 0#32) (QVec.ofFn fun _ => 0#32) 0xFFFF#16 0xFFFF#16 0xFFFF#16
     0#16 0#16 0#16 (by decide) (by decide) syDef apDef (fun _ _ => trivial) (fun _ _ => trivial)
     (by simp [b0]) effI.1 effI.2.1 effI.2.2 (canonicalCommitWrite_sem b1I BioSystem.init bwI)
-  -- Transaction 3: Read `HW_BIO_SFR_EVENT_STATUS` via Path 1 netlist seam (`w = 5`, padded!)
+  -- Transaction 3: Read `HW_BIO_SFR_EVENT_STATUS` chained off Tx 1's REAL stepped netlist states!
   have hDecEv : decodeBioPort HW_BIO_SFR_EVENT_STATUS = some (.sfr, 0x040#12) := by decide
+  let px1Q := qOssPxbar2x15Full.stateAt pxbar2x15ReadyState.toQ (fun k => (pxIn1 k).toQ) (8 + 3)
+  let px1 := Pxbar2x15State.ofQ px1Q
+  let aPx1 := netStateAt (selfNetStep qOssPxbar2x15Full)
+    (Pxbar2x15State.qtype.pack pxbar2x15ReadyState.toQ)
+    (fun k => Pxbar2x15In.qtype.pack (pxIn1 k).toQ) (8 + 3)
+  have hPx1Rel : aPx1 = applyRMap (fun i => i) (fun _ => false)
+      (Pxbar2x15State.qtype.pack px1.toQ) := by
+    have h := hW1.2.2.2.1; rw [Pxbar2x15State.toQ_ofQ]; exact h
+  let ch1 := (runBioChan (bioPortBase24 .sfr)
+    (runBioChan (bioPortBase24 .sfr) (chInit .sfr) chPre1).1 bioPaddedWrPost).1
+  let aCh1 := (runNetStepList (selfNetStep (qBioChannel (bioPortBase24 .sfr)))
+    (runNetStepList (selfNetStep (qBioChannel (bioPortBase24 .sfr)))
+      (BioChanState.qtype.pack (chInit .sfr).toQ) (chPre1.map packBioChanIn)).1
+    (bioPaddedWrPost.map packBioChanIn)).1
   have hP1Ev := ossBusNetlist_path1_refines_ambaBus HW_BIO_SFR_EVENT_STATUS .sfr 0x040#12 hDecEv rfl
-    hPxSelf (Pxbar2x15State.qtype.pack pxbar2x15ReadyState.toQ) trivial (applyRMap_id _).symm
+    hPxSelf px1 hW1.2.2.1 aPx1 trivial hPx1Rel
     (ossBusNetlistStepEquiv_self (qBioChannel (bioPortBase24 .sfr)))
-    (chInit .sfr) (hChIdle .sfr) (BioChanState.qtype.pack (chInit .sfr).toQ)
-    trivial (applyRMap_id _).symm (fun _ _ => trivial) b0 BioSystem.init
+    ch1 hW1.2.2.2.2.2.2.2.2.2.2.1 aCh1 trivial hW1.2.2.2.2.2.2.1
+    (fun _ _ => trivial) b0 BioSystem.init
   rcases bioApbReadSpec_total b0 BioSystem.init HW_BIO_SFR_EVENT_STATUS with ⟨prEv, bEv, hSpEv⟩
   have hR1 := hP1Ev.2 prEv 5 (pxbarCleanReadInputs HW_BIO_SFR_EVENT_STATUS prEv 0#2 .sfr 5)
-    (bioPaddedRdPre (chInit .sfr).a2a.cmd.read HW_BIO_SFR_EVENT_STATUS prEv) bioPaddedRdPost bEv
+    (bioPaddedRdPre ch1.a2a.cmd.read HW_BIO_SFR_EVENT_STATUS prEv) bioPaddedRdPost bEv
     (pxbarCleanReadInputs_valid _ _ _ _ _) (fun _ _ => trivial)
     (bioChanCleanReadSched_padded _ _ _) hSpEv
   -- Transaction 4: Read `HW_BIO_SFR_RXF0` via Path 2 netlist seam
@@ -1373,7 +1478,7 @@ theorem ossBus_refines_ambaBus_nonvacuous :
     (QVec.ofFn fun _ => prRxf) 0xFFFF#16 0xFFFF#16 0xFFFF#16 0#16 0#16 0#16
     (by rw [qvec_getD_ofFn 0#32 _ ⟨(bioPortApbIdx .sfr).toNat, (bioPortApbIdx .sfr).isLt⟩])
     (by decide) (by decide) syDef apDef bRxf (fun _ _ => trivial) (fun _ _ => trivial) hSpRxf
-  -- Full 4-op universal Path 1 trace (`w = 3` padded, `w = 0` canon, `w = 5` padded, `w = 2`)
+  -- Full 4-op universal Path 1 trace genuinely stepping `qOssPxbar2x15Full.stateAt` across all 4!
   let hw0 : OssBioBusPath1State := { pxbar := pxbar2x15ReadyState, channels := chInit }
   let b2C : AmbaBusState :=
     { b1C with wq := b0.wq, imemLatch := effC.2.1, restartActive := effC.2.2 }
@@ -1398,14 +1503,15 @@ theorem ossBus_refines_ambaBus_nonvacuous :
       hSp4 with ⟨hw4, hStep4⟩
   have hHwTr : OssBioBusPath1HwTrace ops (hw0, b0, BioSystem.init) (hw4, b4R, effIm.1) :=
     .cons hStep1 (.cons hStep2 (.cons hStep3 (.cons hStep4 (.nil _))))
+  have hIdle0 : OssBioBusPath1Idle hw0 := ⟨pxbar2x15ReadyState_idleInv, hChIdle⟩
   have ⟨hIdle4, _, hBusTr⟩ :=
-    ossBioBus_path1_trace_refines_ambaBus ⟨rfl, hChIdle⟩ (by simp [b0]) hHwTr
+    ossBioBus_path1_trace_refines_ambaBus hIdle0 (by simp [b0]) hHwTr
   exact ⟨⟨b1C, { b1C with wq := [], imemLatch := effC.2.1, restartActive := effC.2.2 }, effC.1,
-      hW1.2.2.2.2.2.2.2.2.1, hW1.2.2.2.2.2.2.2.2.2⟩,
+      hW1.2.2.2.2.2.2.2.2.2.2.2.2.1, hW1.2.2.2.2.2.2.2.2.2.2.2.2.2⟩,
     ⟨b1I, { b1I with wq := [], imemLatch := effI.2.1, restartActive := effI.2.2 }, effI.1,
-      hW2.2.2.1, hW2.2.2.2⟩,
-    ⟨prEv, bEv, hR1.2.2.2.2.2.2.2.2⟩, ⟨prRxf, bRxf, hR2.2.2⟩,
-    ⟨hw0, hw4, b4R, effIm.1, ⟨rfl, hChIdle⟩, hIdle4, hHwTr, hBusTr⟩,
+      hW2.2.2.2.2.1, hW2.2.2.2.2.2⟩,
+    ⟨prEv, bEv, hR1.2.2.2.2.2.2.2.2.2.2.2.2⟩, ⟨prRxf, bRxf, hR2.2.2.2.2⟩,
+    ⟨hw0, hw4, b4R, effIm.1, hIdle0, hIdle4, hHwTr, hBusTr⟩,
     ossPath1BusAssumptions_holds trivial trivial trivial trivial trivial,
     ossPath2BusAssumptions_holds trivial trivial trivial trivial trivial,
     allOssBusQuirks_count, allOssSynthPins_count⟩
