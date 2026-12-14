@@ -906,6 +906,11 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     else
       let rn ← withNaryArg 0 delabRegOrZr
       `(aarch64_instr| ret $rn:aarch64_reg)
+  | Operation.RETA kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| retaa)
+    | PACKey.B => `(aarch64_instr| retab)
+    | _ => failure
   | Operation.CBZ _ _ _ =>
     let op := mkSuffixed `aarch64_cbz_op "cb" "z"
     let rt ← withNaryArg 1 delabRegOrZr

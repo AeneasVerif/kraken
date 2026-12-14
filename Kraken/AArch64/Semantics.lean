@@ -201,6 +201,10 @@ instructions (`paciasp`, `autiasp`, ...) execute as `nop`.
 FEAT_PAuth_LR (Kraken has no `pacm`, so `PSTATE.PACM` is always clear), traps of PAuth
 instructions to EL2 or EL3 (`HCR_EL2.API` and `SCR_EL3.API` are assumed set), and the PSTATE.BTYPE
 and Guarded Control Stack checks.
+
+`retaa` and `retab` branch to `PAuth.branchAddr` of the authenticated address
+(`AArch64_BranchAddr`), which removes a top-byte tag. `br`, `blr` and `ret` branch to the register
+value itself: Kraken has no top-byte-ignore configuration outside `PAuth`.
 -/
 structure PAuth where
   level : PAuthLevel
@@ -425,6 +429,12 @@ theorem auth_sign [PACFunction] (pa : PAuth) (key : PACKey) (combined : Bool) {p
           BitVec.getLsbD_and, getLsbD_copies] <;> grind]
       simp only [hp, hext, bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   · rfl
+
+/-- `AArch64_BranchAddr(vaddress, EL0)`: where top-byte-ignore applies to instruction addresses
+(in the range that bit 55 selects), the top byte becomes copies of bit 55. -/
+def branchAddr (pa : PAuth) (vaddress : BitVec 64) : BitVec 64 :=
+  if (pa.range (vaddress.getLsbD 55)).tbi then select (bitRange 63 56) (copies (vaddress.getLsbD 55)) vaddress
+  else vaddress
 
 end PAuth
 
@@ -1168,6 +1178,13 @@ set_option maxHeartbeats 1000000
   | .RET target =>
     let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
     jmp target_val s
+  | .RETA key =>
+    match s.pauth with
+    | none => .invalid_opcode
+    | some pa =>
+      match pa.auth key true (s.regs.getRegOrZr .X30) (s.regs.getRegOrSp .SP) with
+      | some v => jmp (Int64.ofInt (pa.branchAddr v).signed) s
+      | none => .pac_fail
   | .CBZ reg target =>
     let val := s.regs.getRegOrZr reg
     if val == 0 then

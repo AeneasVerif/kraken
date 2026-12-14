@@ -195,6 +195,8 @@ def operation {w} (op : Operation w) : String :=
   | .BLR t => s!"blr {regOrZr t}"
   | .BR t => s!"br {regOrZr t}"
   | .RET t => if t == .X30 then "ret" else s!"ret {regOrZr t}"
+  | .RETA .A => "retaa"
+  | .RETA .B => "retab"
   | .CBZ r t => two "cbz" (regOrZr r) (const t)
   | .CBNZ r t => two "cbnz" (regOrZr r) (const t)
   | .TBZ r b t => three "tbz" (regOrZr r) s!"#{b}" (const t)

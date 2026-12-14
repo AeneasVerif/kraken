@@ -505,6 +505,10 @@ syntax withPosition(aarch64_adr_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_b_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_br_op ppSpace lineEq aarch64_reg) : aarch64_instr
 syntax withPosition(&"ret" (ppSpace lineEq aarch64_reg)?) : aarch64_instr
+/-- Return to `x30` authenticated with key A, `sp` as modifier. -/
+syntax &"retaa" : aarch64_instr
+/-- Return to `x30` authenticated with key B, `sp` as modifier. -/
+syntax &"retab" : aarch64_instr
 syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr

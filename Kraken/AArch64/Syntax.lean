@@ -527,6 +527,8 @@ inductive Operation : RegWidth → Type
   | BLR (target : RegOrZr .W64) : Operation .W64
   | BR (target : RegOrZr .W64) : Operation .W64
   | RET (target : RegOrZr .W64) : Operation .W64
+  -- Return to `x30` authenticated with `sp` as modifier (`retaa`, `retab`; FEAT_PAuth).
+  | RETA (key : PACKey) : Operation .W64
   | CBZ {w} (reg : RegOrZr w) (target : ConstExpr) : Operation w
   | CBNZ {w} (reg : RegOrZr w) (target : ConstExpr) : Operation w
   | TBZ {w} (reg : RegOrZr w) (bit : Nat) (target : ConstExpr) : Operation w

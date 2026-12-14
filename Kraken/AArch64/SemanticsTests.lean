@@ -321,3 +321,53 @@ example [Labels] [PACFunction] (s : MachineData) (pa : PAuth) (key : PACKey) (p 
   cases s
   subst hpa
   rfl
+
+/-! `retaa` and `retab` authenticate `x30` like `autiasp` and `autibsp`, and return to the result,
+leaving `x30` signed. -/
+
+#guard outcome (run (.RETA .A) (linux .FPACCombine) 0x000e000000401234) == .ok 0x000e000000401234 0x401234
+#guard outcome (run (.RETA .B) (linux .FPACCombine) 0x0028000000401234) == .ok 0x0028000000401234 0x401234
+
+/-! A failed `retaa` raises a PAC Fail exception only with FEAT_FPACCOMBINE. Otherwise it returns to
+the corrupted pointer, even with FEAT_FPAC. -/
+
+#guard outcome (run (.RETA .A) (linux .FPACCombine) 0x000e000000401234 0x1010) == .pacFail
+#guard outcome (run (.RETA .A) (linux .FPAC) 0x000e000000401234 0x1010) ==
+  .ok 0x000e000000401234 0x0076000000401234
+#guard outcome (run (.RETA .A) (linux .PAuth) 0x000e000000401234 0x1010) ==
+  .ok 0x000e000000401234 0x0020000000401234
+
+/-! `retaa` branches through `AArch64_BranchAddr`, which removes a top-byte tag where TBI applies
+(the lower range of `linux`), but not elsewhere (its upper range). -/
+
+#guard outcome (run (.RETA .A) (linux .FPACCombine) 0xab26000000401234) ==
+  .ok 0xab26000000401234 0x401234
+#guard outcome (run (.RETA .A) (linux .FPACCombine) 0x5782800000401234) ==
+  .ok 0x5782800000401234 0xffff800000401234
+
+/-! With key A disabled, `retaa` returns to `x30` itself, after `AArch64_BranchAddr`: an upper-range
+address keeps its top byte without TBI, and gets copies of bit 55 there with it. -/
+
+#guard outcome (run (.RETA .A) (some { linux .FPACCombine with enableA := false }) 0xab80000000401234) ==
+  .ok 0xab80000000401234 0xab80000000401234
+#guard outcome (run (.RETA .A)
+    (some { linux .FPACCombine with enableA := false, upper := ⟨true, 48⟩ }) 0xab80000000401234) ==
+  .ok 0xab80000000401234 0xff80000000401234
+
+/-! Without FEAT_PAuth, `retaa` and `retab` are undefined. -/
+
+#guard [PACKey.A, .B].all fun key => outcome (run (.RETA key) none 0x401234) == .undefined
+
+/-! With FEAT_PAuth, `paciasp` then `retaa` (or `pacibsp` then `retab`) with the same `sp` returns to
+`x30` without its tag, and `x30` keeps its signed value. -/
+
+example [Labels] [PACFunction] (s : MachineData) (pa : PAuth) (key : PACKey) (p : Std.Rco Int64)
+    (hpa : s.pauth = some pa) (hx30 : pa.Canonical s.regs.X30.toBitVec)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
+    Operation.interp (.PACISP key) p s (fun s' => Operation.interp (.RETA key) p s' next jmp) jmp =
+      jmp (Int64.ofInt (pa.branchAddr s.regs.X30.toBitVec).signed)
+        { s with regs := s.regs.setXReg .X30 (pa.sign key s.regs.X30.toBitVec s.regs.SP.toBitVec) } := by
+  simp only [Operation.interp, hpa, Reg64s.getRegOrZr, Reg64s.getRegOrSp, RegOrZr.base, RegOrSp.base,
+    Reg64s.getRegOrZr64, Reg64s.getRegOrSp64, Reg64s.getXReg, BitVec.take, BitVec.extractLsb'_eq_self,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setXReg,
+    UInt64.toBitVec_ofBitVec, PAuth.auth_sign pa key true hx30]

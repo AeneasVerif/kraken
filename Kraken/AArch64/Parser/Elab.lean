@@ -1721,6 +1721,8 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     setOperandWidth (toExpr RegWidth.W64)
     let rn := (← rn?.mapM elabRegOrZr).getD (toExpr RegOrZr.X30)
     mkInstr (mkApp (mkConst ``Operation.RET) rn)
+  | `(aarch64_instr| retaa) => mkClosedInstr (.RETA .A)
+  | `(aarch64_instr| retab) => mkClosedInstr (.RETA .B)
   | `(aarch64_instr| $op:aarch64_cbz_op $rt:aarch64_reg, $target:aarch64_const) =>
     let (name, mk) ← elabCbzOp op
     let rt ← elabRegOrZr rt
