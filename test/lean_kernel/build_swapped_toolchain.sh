@@ -84,7 +84,14 @@ done
 
 case "$MODE" in
   shadow|swap|smoke) ;;
-  *) echo "ERROR: invalid --mode '$MODE' (expected shadow|swap|smoke)" >&2; exit 2 ;;
+  full-shadow|full-swap)
+    FK_ARGS=(--mode "$MODE")
+    [ -n "$SYSROOT" ] && FK_ARGS+=(--sysroot "$SYSROOT")
+    [ -n "$OUT_DIR" ] && FK_ARGS+=(--out-dir "$OUT_DIR")
+    [ "$KEEP_TMP" -eq 1 ] && FK_ARGS+=(--keep)
+    exec bash "$SCRIPT_DIR/build_full_kernel_toolchain.sh" "${FK_ARGS[@]}"
+    ;;
+  *) echo "ERROR: invalid --mode '$MODE' (expected shadow|swap|smoke|full-shadow|full-swap)" >&2; exit 2 ;;
 esac
 
 # 1. Dynamic Lean toolchain resolution

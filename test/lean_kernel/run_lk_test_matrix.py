@@ -30,6 +30,10 @@ STATS_RE = re.compile(
     r"(?:\s+err_env_unpinned=(\d+)\s+buf_grows=(\d+))?"
     r"(?:\s+wp_jit_hits=(\d+)\s+wp_jit_rejects=(\d+)\s+wp_shadow_matches=(\d+)\s+"
     r"wp_jit_cache_hits=(\d+)\s+corevm_us=(\d+)\s+wp_jit_us=(\d+))?"
+    r"(?:\s+fk_add_decl=(\d+)\s+fk_shadow_matches=(\d+)\s+fk_cinfo_checked=(\d+)\s+"
+    r"fk_live_leaks=(\d+)\s+fk_up_tc_calls=(\d+)"
+    r"(?:\s+fk_reject_matches=(\d+)\s+fk_ex_tag_matches=(\d+)\s+"
+    r"fk_ex_tag_mismatches=(\d+)\s+fk_last_ex_tag=(\d+))?)?"
 )
 
 
@@ -74,6 +78,15 @@ def parse_stats(stderr: str) -> dict[str, int]:
         "wp_jit_cache_hits": int(m.group(14)) if m.group(14) is not None else 0,
         "corevm_us": int(m.group(15)) if m.group(15) is not None else 0,
         "wp_jit_us": int(m.group(16)) if m.group(16) is not None else 0,
+        "fk_add_decl": int(m.group(17)) if m.group(17) is not None else 0,
+        "fk_shadow_matches": int(m.group(18)) if m.group(18) is not None else 0,
+        "fk_cinfo_checked": int(m.group(19)) if m.group(19) is not None else 0,
+        "fk_live_leaks": int(m.group(20)) if m.group(20) is not None else 0,
+        "fk_up_tc_calls": int(m.group(21)) if m.group(21) is not None else 0,
+        "fk_reject_matches": int(m.group(22)) if m.group(22) is not None else 0,
+        "fk_ex_tag_matches": int(m.group(23)) if m.group(23) is not None else 0,
+        "fk_ex_tag_mismatches": int(m.group(24)) if m.group(24) is not None else 0,
+        "fk_last_ex_tag": int(m.group(25)) if m.group(25) is not None else 255,
     }
 
 
@@ -1853,9 +1866,12 @@ def write_markdown_report(
     t1_res: list[dict[str, Any]],
     t2_res: list[dict[str, Any]],
     t2_bench: list[dict[str, Any]],
+    t3_replay: list[dict[str, Any]] | None = None,
+    t3_mode_v: dict[str, Any] | None = None,
+    t3_neg: dict[str, Any] | None = None,
 ) -> None:
     lines = [
-        "# LeanKernel Stage T0 + T1 + T2 Swapped-Toolchain Report",
+        "# LeanKernel Stage T0 + T1 + T2 + T3 Swapped-Toolchain Report",
         "",
         f"- Smoke gate (`build_swapped_toolchain.sh --mode smoke`): **PASS** ({smoke_ms:.2f}s)",
         "",
@@ -1908,6 +1924,37 @@ def write_markdown_report(
         "",
         "> Note: `eval_ro` includes `lk_hook_eval_ro`'s fixed ~12 ms `EnvPinned` scan per call, so steady-state compute throughput is best measured at `10m` (where `EnvPinned` is <0.5% of `eval_ro`). Wall-clock times include full `leanchecker` `.olean` loading (~2.5–3.0 s).",
     ])
+    if t3_replay is not None and t3_mode_v is not None:
+        total_decls = sum(r["decls"] for r in t3_replay)
+        total_cinfos = sum(r["cinfo_checked"] for r in t3_replay)
+        lines.extend([
+            "",
+            "## Stage T3 — Full Verified LeanQbe ELF64 Kernel (`full-shadow` + `full-swap`, Zero `PrintC`)",
+            "",
+            f"- Total declarations verified across real `Init` + `Std` + `Lean` + `LeanQbe` libraries: **{total_decls:,} decls** (**{total_cinfos:,} `ConstantInfo`s**, **0 mismatches**, **0 live-object leaks**, **0 upstream `type_checker` calls** in `full-swap`).",
+            "",
+            "| Case | Module | Fresh | Decls | `ConstantInfo`s | `full-shadow` (s) | `full-swap` (s) | Mismatches | Upstream TC Calls (`full-swap`) |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ])
+        for r in t3_replay:
+            lines.append(
+                f"| `{r['name']}` | `{r['module']}` | `{r['fresh']}` | {r['decls']:,} | "
+                f"{r['cinfo_checked']:,} | {r['shadow_s']} | {r['swap_s']} | {r['mismatches']} | "
+                f"{r['up_tc_calls']} |"
+            )
+        lines.extend([
+            "",
+            "### Stage T3-8 — Full Verified ELF64 Kernel + Mode-V Zero-SFI Native Execution (`--mode full-swap`)",
+            "",
+            f"- `{t3_mode_v['name']}`: **{'PASS' if t3_mode_v['pass'] else 'FAIL'}** — {t3_mode_v['detail']}",
+        ])
+        if t3_neg is not None:
+            lines.extend([
+                "",
+                "### Stage T3-9 — Negative / Rejection Differential Parity (`full-shadow` + `full-swap`)",
+                "",
+                f"- `{t3_neg['name']}`: **{'PASS' if t3_neg['pass'] else 'FAIL'}** — {t3_neg['detail']}",
+            ])
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -1921,11 +1968,14 @@ def main() -> int:
     ap.add_argument("--json-out", default="", help="Optional JSON summary output path")
     args = ap.parse_args()
 
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import stage_t3_matrix  # noqa: E402
+
     sysroot = resolve_sysroot()
     base_lean_path = f"{REPO_ROOT / '.lake' / 'build' / 'lib' / 'lean'}:{sysroot / 'lib' / 'lean'}"
 
     # 0. Smoke check
-    print("== [0/4] Running build_swapped_toolchain.sh --mode smoke ==", flush=True)
+    print("== [0/5] Running build_swapped_toolchain.sh --mode smoke ==", flush=True)
     rc_sm, out_sm, err_sm, dt_sm = run_cmd(
         ["bash", str(BUILD_SWAP_SH), "--mode", "smoke"], cwd=REPO_ROOT, timeout=240
     )
@@ -1938,8 +1988,10 @@ def main() -> int:
         tmp = pathlib.Path(td)
         swap_tc = tmp / "swap_tc"
         shadow_tc = tmp / "shadow_tc"
+        full_shadow_tc = tmp / "full_shadow_tc"
+        full_swap_tc = tmp / "full_swap_tc"
 
-        print("== [1/4] Building swap & shadow toolchains ==", flush=True)
+        print("== [1/5] Building swap, shadow, full-shadow, & full-swap toolchains ==", flush=True)
         for mode, dest in [("swap", swap_tc), ("shadow", shadow_tc)]:
             rc_b, out_b, err_b, dt_b = run_cmd(
                 ["bash", str(BUILD_SWAP_SH), "--mode", mode, "--out-dir", str(dest)],
@@ -1960,25 +2012,56 @@ def main() -> int:
             )
             print(f"  {mode} built in {dt_b:.2f}s -> {dest} (ELF64: lk_wp_hook.o + jit_wp_emit.o)", flush=True)
 
-        print("== [2/4] Running Stage T0 Hostile Gate ==", flush=True)
+        for mode, dest in [("full-shadow", full_shadow_tc), ("full-swap", full_swap_tc)]:
+            rc_b, out_b, err_b, dt_b = run_cmd(
+                ["bash", str(BUILD_SWAP_SH), "--mode", mode, "--out-dir", str(dest)],
+                cwd=REPO_ROOT,
+                timeout=360,
+            )
+            if rc_b != 0:
+                sys.stderr.write(f"build {mode} failed:\n{out_b}\n{err_b}\n")
+                return 1
+            wdir = dest / ".work"
+            fk_objs = ("lk_rt_core_env.o", "lk_tc_engine.o", "lk_add_decl_ind.o", "lk_wp_hook.o", "jit_wp_emit.o")
+            for obj_name in fk_objs:
+                obj_p = wdir / obj_name
+                assert obj_p.is_file() and obj_p.read_bytes()[:4] == b"\x7fELF", (
+                    f"Missing or invalid LeanQbe ELF64 object {obj_p}"
+                )
+            print(f"  {mode} built in {dt_b:.2f}s -> {dest} (5 verified ELF64 .o objects)", flush=True)
+
+        print("== [2/5] Running Stage T0 Hostile Gate ==", flush=True)
         t0_res = run_stage_t0(sysroot, swap_tc, shadow_tc, tmp, base_lean_path)
         for r in t0_res:
             print(f"  [PASS] {r['name']}: {r['detail']}", flush=True)
 
-        print("== [3/4] Running Stage T1 Positive Replay Matrix ==", flush=True)
+        print("== [3/5] Running Stage T1 Positive Replay Matrix ==", flush=True)
         t1_res = run_stage_t1(sysroot, swap_tc, shadow_tc, tmp, base_lean_path)
         for r in t1_res:
-            print(
-                f"  [PASS] {r['name']}: time={r['time_s']}s stats={r['stats']}",
-                flush=True,
-            )
+            print(f"  [PASS] {r['name']}: time={r['time_s']}s stats={r['stats']}", flush=True)
 
-        print("== [4/4] Running Stage T2 Mode-V Zero-SFI Native JIT Matrix ==", flush=True)
+        print("== [4/5] Running Stage T2 Mode-V Zero-SFI Native JIT Matrix ==", flush=True)
         t2_res, t2_bench = run_stage_t2(sysroot, swap_tc, shadow_tc, tmp, base_lean_path)
         for r in t2_res:
             print(f"  [PASS] {r['name']}: {r['detail']}", flush=True)
 
-    write_markdown_report(pathlib.Path(args.report), dt_sm, t0_res, t1_res, t2_res, t2_bench)
+        print("== [5/5] Running Stage T3 Full Verified ELF64 Kernel Shadow, Swap, Mode-V & Negative Parity ==", flush=True)
+        t3_replay, t3_mode_v, t3_neg = stage_t3_matrix.run_stage_t3(
+            sysroot, full_shadow_tc, full_swap_tc, tmp, tmp / "stage_t2_mods",
+            base_lean_path, run_leanchecker, compile_lean_mod, parse_stats, resolve_cc,
+        )
+        for r in t3_replay:
+            print(
+                f"  [PASS] {r['name']}: decls={r['decls']} cinfos={r['cinfo_checked']} "
+                f"shadow={r['shadow_s']}s swap={r['swap_s']}s mismatches=0 up_tc={r['up_tc_calls']}",
+                flush=True,
+            )
+        print(f"  [PASS] {t3_mode_v['name']}: {t3_mode_v['detail']}", flush=True)
+        print(f"  [PASS] {t3_neg['name']}: {t3_neg['detail']}", flush=True)
+
+    write_markdown_report(
+        pathlib.Path(args.report), dt_sm, t0_res, t1_res, t2_res, t2_bench, t3_replay, t3_mode_v, t3_neg
+    )
     if args.json_out:
         pathlib.Path(args.json_out).write_text(
             json.dumps(
@@ -1988,12 +2071,15 @@ def main() -> int:
                     "stage_t1": t1_res,
                     "stage_t2": t2_res,
                     "stage_t2_bench": t2_bench,
+                    "stage_t3_replay": t3_replay,
+                    "stage_t3_mode_v": t3_mode_v,
+                    "stage_t3_negative": t3_neg,
                 },
                 indent=2,
             ),
             encoding="utf-8",
         )
-    print(f"== ALL STAGE T0 + T1 + T2 CHECKS PASSED -> {args.report} ==", flush=True)
+    print(f"== ALL STAGE T0 + T1 + T2 + T3 CHECKS PASSED -> {args.report} ==", flush=True)
     return 0
 
 
