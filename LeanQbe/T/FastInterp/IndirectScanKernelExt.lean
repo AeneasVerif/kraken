@@ -123,6 +123,36 @@ for all `i ∈ [idx, lim)` without 64-bit wraparound. -/
 
 end
 
+private theorem ind_u64_sub_max (x : UInt64) :
+    ((0xffffffffffffffff : UInt64) - x).toNat = 2 ^ 64 - 1 - x.toNat := by
+  have hx := x.toNat_lt
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_sub_one_of_lt hx))]; rfl
+
+private theorem ind_u64_add_toNat {a b : UInt64} (h : a.toNat + b.toNat < 2 ^ 64) :
+    (a + b).toNat = a.toNat + b.toNat := by
+  rw [UInt64.toNat_add, Nat.mod_eq_of_lt h]
+
+private theorem ind_u64_shl2_toNat {x : UInt64} (h : x.toNat ≤ 2 ^ 62 - 1) :
+    (x <<< 2).toNat = x.toNat * 4 := by
+  rw [UInt64.toNat_shiftLeft]
+  change (x.toNat <<< (2 % 64)) % 2 ^ 64 = x.toNat * 4
+  rw [show 2 % 64 = 2 from rfl, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
+
+private theorem ind_u64_le_add1 {idx0 i lim : UInt64} (hlo : idx0 ≤ i) (hlt : i < lim) :
+    idx0 ≤ i + 1 :=
+  UInt64.le_iff_toNat_le.mpr (by
+    have h1 : idx0.toNat ≤ i.toNat := hlo
+    rw [ind_u64_add1_toNat hlt]; exact Nat.le_succ_of_le h1)
+
+private theorem ind_u64_add1_dec_lt {i lim : UInt64} (hlt : i < lim) :
+    lim.toNat - (i + 1).toNat < lim.toNat - i.toNat := by
+  have h1 : i.toNat < lim.toNat := hlt
+  rw [ind_u64_add1_toNat hlt]; exact Nat.sub_succ_lt_self lim.toNat i.toNat h1
+
+private theorem ind_bool_ite_true {c t : Bool} (h : (if c then t else false) = true) :
+    c = true ∧ t = true := by
+  cases c with | false => cases h | true => exact ⟨rfl, h⟩
+
 public theorem indScatterAddr4_lt {hasOff idx32 : Bool} {src off idx0 lim i : UInt64}
     {memSize : Nat} (hsz : memSize < USize.size)
     (hrng : indScatterRangeOk hasOff idx32 src off idx0 lim memSize.toUInt64 = true)
@@ -137,12 +167,8 @@ public theorem indScatterAddr4_lt {hasOff idx32 : Bool} {src off idx0 lim i : UI
   rcases hrng with ⟨⟨⟨⟨⟨h0l, _⟩, hoff⟩, hend⟩, hsrcNoWrap⟩, hhiSz⟩
   have husz : USize.size ≤ 2 ^ 64 := USize.size_le
   have hszN := ind_memSize_toUInt64_toNat hsz
-  have hlimLt := lim.toNat_lt; have hoffLt := off.toNat_lt; have hsrcLt := src.toNat_lt
-  have hidx0Lt := idx0.toNat_lt; have hiLtU := i.toNat_lt
-  have hhiSzN : (src + ((if hasOff then off + lim else lim) <<< 2)).toNat ≤ memSize := by
-    have : (src + ((if hasOff then off + lim else lim) <<< 2)).toNat ≤ memSize.toUInt64.toNat :=
-      hhiSz
-    omega
+  have hhiSzN : (src + ((if hasOff then off + lim else lim) <<< 2)).toNat ≤ memSize :=
+    hszN ▸ hhiSz
   have hloN : idx0.toNat ≤ i.toNat := hlo
   have hhiN : i.toNat < lim.toNat := hhi
   have hidxEq : ∀ k : UInt64, k.toNat ≤ lim.toNat →
@@ -152,57 +178,42 @@ public theorem indScatterAddr4_lt {hasOff idx32 : Bool} {src off idx0 lim i : UI
     cases hasOff with
     | false => rfl
     | true =>
-      simp only [↓reduceIte]
-      have hoff' : off ≤ (0xffffffffffffffff : UInt64) - lim := by
-        cases hoff with | inl h => cases h | inr h => exact h
-      have hsub : ((0xffffffffffffffff : UInt64) - lim).toNat = 2 ^ 64 - 1 - lim.toNat := by
-        have hle : lim ≤ 0xffffffffffffffff := UInt64.le_iff_toNat_le.mpr (by
-          change lim.toNat ≤ 2 ^ 64 - 1; omega)
-        rw [UInt64.toNat_sub_of_le _ _ hle]; rfl
-      have hleN : off.toNat ≤ 2 ^ 64 - 1 - lim.toNat := by
-        have : off.toNat ≤ ((0xffffffffffffffff : UInt64) - lim).toNat := hoff'; omega
-      rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
+      have hoff' : off ≤ (0xffffffffffffffff : UInt64) - lim :=
+        hoff.resolve_left (by decide)
+      have hleN : off.toNat ≤ 2 ^ 64 - 1 - lim.toNat :=
+        ind_u64_sub_max lim ▸ (UInt64.le_iff_toNat_le.mp hoff')
+      have hlimLt := lim.toNat_lt
+      exact ind_u64_add_toNat (by omega)
   have hendN : (if hasOff then off + lim else lim).toNat ≤ 2 ^ 62 - 1 := hend
-  have hsh : ∀ x : UInt64, x.toNat ≤ 2 ^ 62 - 1 → (x <<< 2).toNat = x.toNat * 4 := fun x hx => by
-    rw [UInt64.toNat_shiftLeft]
-    change (x.toNat <<< (2 % 64)) % 2 ^ 64 = x.toNat * 4
-    rw [show 2 % 64 = 2 from rfl, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
   have hstLe : (if hasOff then off + idx0 else idx0).toNat ≤
       (if hasOff then off + i else i).toNat := by
-    rw [hidxEq idx0 (by omega), hidxEq i (by omega)]
-    cases hasOff <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
+    rw [hidxEq idx0 (Nat.le_of_lt (Nat.lt_of_le_of_lt hloN hhiN)), hidxEq i (Nat.le_of_lt hhiN)]
+    cases hasOff; exact hloN; exact Nat.add_le_add_left hloN _
   have hiLt : (if hasOff then off + i else i).toNat <
       (if hasOff then off + lim else lim).toNat := by
-    rw [hidxEq i (by omega), hidxEq lim (by omega)]
-    cases hasOff <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
-  have hsh0 := hsh (if hasOff then off + idx0 else idx0) (by omega)
-  have hshi := hsh (if hasOff then off + i else i) (by omega)
-  have hshl := hsh (if hasOff then off + lim else lim) hendN
+    rw [hidxEq i (Nat.le_of_lt hhiN), hidxEq lim (Nat.le_refl _)]
+    cases hasOff; exact hhiN; exact Nat.add_lt_add_left hhiN _
+  have hsh0 := ind_u64_shl2_toNat (Nat.le_trans hstLe (Nat.le_trans (Nat.le_of_lt hiLt) hendN))
+  have hshi := ind_u64_shl2_toNat (Nat.le_trans (Nat.le_of_lt hiLt) hendN)
+  have hshl := ind_u64_shl2_toNat hendN
   have hnoWrap : src.toNat + ((if hasOff then off + lim else lim) <<< 2).toNat < 2 ^ 64 := by
     let e4 := (if hasOff then off + lim else lim) <<< 2
-    have he4Lt : e4.toNat < 2 ^ 64 := e4.toNat_lt
-    have hle : e4 ≤ 0xffffffffffffffff := UInt64.le_iff_toNat_le.mpr (by
-      change e4.toNat ≤ 2 ^ 64 - 1; omega)
-    have hsub : ((0xffffffffffffffff : UInt64) - e4).toNat = 2 ^ 64 - 1 - e4.toNat := by
-      rw [UInt64.toNat_sub_of_le _ _ hle]; rfl
-    have hleN : src.toNat ≤ 2 ^ 64 - 1 - e4.toNat := by
-      have : src.toNat ≤ ((0xffffffffffffffff : UInt64) - e4).toNat := hsrcNoWrap; omega
-    change src.toNat + e4.toNat < 2 ^ 64
-    omega
-  have hadd0 : (src + ((if hasOff then off + idx0 else idx0) <<< 2)).toNat =
-      src.toNat + ((if hasOff then off + idx0 else idx0) <<< 2).toNat := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
+    have hleN : src.toNat ≤ 2 ^ 64 - 1 - e4.toNat :=
+      ind_u64_sub_max e4 ▸ (UInt64.le_iff_toNat_le.mp hsrcNoWrap)
+    have he4Lt := e4.toNat_lt
+    change src.toNat + e4.toNat < 2 ^ 64; omega
+  have hadd0 := ind_u64_add_toNat (a := src) (b := (if hasOff then off + idx0 else idx0) <<< 2)
+    (by omega)
   have haddi : (indU32Addr src (if hasOff then off + i else i)).toNat =
-      src.toNat + ((if hasOff then off + i else i) <<< 2).toNat := by
-    unfold indU32Addr; rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
-  have haddl : (src + ((if hasOff then off + lim else lim) <<< 2)).toNat =
-      src.toNat + ((if hasOff then off + lim else lim) <<< 2).toNat := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hnoWrap
+      src.toNat + ((if hasOff then off + i else i) <<< 2).toNat :=
+    ind_u64_add_toNat (by omega)
+  have haddl := ind_u64_add_toNat (a := src) (b := (if hasOff then off + lim else lim) <<< 2)
+    hnoWrap
   have haUsz : (indU32Addr src (if hasOff then off + i else i)).toUSize.toNat =
       (indU32Addr src (if hasOff then off + i else i)).toNat := by
     have hltU : (indU32Addr src (if hasOff then off + i else i)).toNat < USize.size := by omega
     rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltU]
-  dsimp only; rw [haUsz]; refine ⟨by omega, by omega, by omega⟩
+  dsimp only; rw [haUsz]; omega
 
 public section
 
@@ -220,16 +231,12 @@ def indU32ScatterCheck (hasOff idx32 : Bool) (src dst off idx0 lim : UInt64)
     let srcLo := src + ((if hasOff then off + idx0 else idx0) <<< 2)
     let srcHi := src + ((if hasOff then off + lim else lim) <<< 2)
     if indAddr1Ok mem.size.toUInt64 a1 && (a1 < srcLo || srcHi ≤ a1) then
-      have hlo1 : idx0 ≤ i + 1 := UInt64.le_iff_toNat_le.mpr (by
-        have h1 : idx0.toNat ≤ i.toNat := hlo
-        rw [ind_u64_add1_toNat hlt]; omega)
-      indU32ScatterCheck hasOff idx32 src dst off idx0 lim mem hsz hrng (i + 1) hlo1
+      indU32ScatterCheck hasOff idx32 src dst off idx0 lim mem hsz hrng (i + 1)
+        (ind_u64_le_add1 hlo hlt)
     else false
   else true
 termination_by lim.toNat - i.toNat
-decreasing_by
-  have h1 : i.toNat < lim.toNat := hlt
-  rw [ind_u64_add1_toNat hlt]; omega
+decreasing_by exact ind_u64_add1_dec_lt hlt
 
 /-- Proof witness connecting Pass 1 (`indU32ScatterCheck`) to Pass 2 (`indU32ScatterExec`). -/
 def indU32ScatterSafe (hasOff idx32 : Bool) (src dst off idx0 lim i : UInt64)
@@ -265,22 +272,17 @@ private theorem indU32ScatterLd4Eq {hasOff idx32 : Bool} {src off idx0 lim i : U
       mem[k]'hk = mem0[k]'hk0) :
     ld4 mem (indU32Addr src (if hasOff then off + i else i)).toUSize ha4 hsz =
     ld4 mem0 (indU32Addr src (if hasOff then off + i else i)).toUSize (hszEq ▸ ha4) hsz0 := by
-  have hb := indScatterAddr4_lt hsz0 hrng0 hlo hlt
+  have ⟨_, hloB, hhiB⟩ := indScatterAddr4_lt hsz0 hrng0 hlo hlt
+  let a := (indU32Addr src (if hasOff then off + i else i)).toUSize.toNat
+  have hbyte (j : Nat) (hj : j ≤ 3) :
+      mem[a + j]'(Nat.lt_of_le_of_lt (Nat.add_le_add_left hj a) ha4) =
+      mem0[a + j]'(hszEq ▸ Nat.lt_of_le_of_lt (Nat.add_le_add_left hj a) ha4) :=
+    hagree (a + j) _ _ (Nat.le_trans hloB (Nat.le_add_right a j))
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.lt_succ_of_le hj) a) hhiB)
   unfold ld4
   rw [ByteArray.ugetUInt32LE_eq_bytes, ByteArray.ugetUInt32LE_eq_bytes]
-  have h0 : mem[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat]'(by omega) =
-      mem0[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat]'(by omega) :=
-    hagree _ (by omega) (by omega) hb.2.1 (by omega)
-  have h1 : mem[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 1]'(by omega) =
-      mem0[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 1]'(by omega) :=
-    hagree _ (by omega) (by omega) (by omega) (by omega)
-  have h2 : mem[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 2]'(by omega) =
-      mem0[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 2]'(by omega) :=
-    hagree _ (by omega) (by omega) (by omega) (by omega)
-  have h3 : mem[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 3]'(by omega) =
-      mem0[(indU32Addr src (if hasOff then off + i else i)).toUSize.toNat + 3]'(by omega) :=
-    hagree _ (by omega) (by omega) (by omega) (by omega)
-  simp only [h0, h1, h2, h3]
+  have h0 := hbyte 0 (by decide); simp only [Nat.add_zero] at h0
+  rw [h0, hbyte 1 (by decide), hbyte 2 (by decide), hbyte 3 (by decide)]
 
 public theorem indU32ScatterSafe_ok {hasOff idx32 : Bool} {src dst off idx0 lim i : UInt64}
     {mem : ByteArray} (hsz : mem.size < USize.size) (hlt : i < lim)
@@ -290,18 +292,9 @@ public theorem indU32ScatterSafe_ok {hasOff idx32 : Bool} {src dst off idx0 lim 
       (dst + ld4 mem (indU32Addr src (if hasOff then off + i else i)).toUSize ha4 hsz) = true := by
   rcases hsafe with ⟨mem0, hsz0, hrng0, hlo, hszEq, hchk, hagree⟩
   have hld := indU32ScatterLd4Eq hsz hsz0 hrng0 hszEq hlo hlt ha4 hagree
-  unfold indU32ScatterCheck at hchk; simp only [hlt, ↓reduceDIte] at hchk
-  by_cases hc : (indAddr1Ok mem0.size.toUInt64 (dst + ld4 mem0
-      (indU32Addr src (if hasOff then off + i else i)).toUSize
-      (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0) &&
-      (dst + ld4 mem0 (indU32Addr src (if hasOff then off + i else i)).toUSize
-        (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0 <
-        src + ((if hasOff then off + idx0 else idx0) <<< 2) ||
-       src + ((if hasOff then off + lim else lim) <<< 2) ≤
-        dst + ld4 mem0 (indU32Addr src (if hasOff then off + i else i)).toUSize
-        (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0)) = true
-  · rw [Bool.and_eq_true] at hc; rw [hszEq, hld]; exact hc.1
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hchk
+  unfold indU32ScatterCheck at hchk; rw [dite_eq_left hlt] at hchk
+  obtain ⟨hc, _⟩ := ind_bool_ite_true hchk
+  rw [hszEq, hld]; exact km_and_eq_true_left hc
 
 public theorem indU32ScatterSafe_step {hasOff idx32 : Bool} {src dst off idx0 lim i imm : UInt64}
     {mem : ByteArray} (hsz : mem.size < USize.size) (hlt : i < lim)
@@ -314,44 +307,35 @@ public theorem indU32ScatterSafe_step {hasOff idx32 : Bool} {src dst off idx0 li
       (st1 mem a1.toUSize imm (indAddr1Ok_lt hsz h1)) := by
   rcases hsafe with ⟨mem0, hsz0, hrng0, hlo, hszEq, hchk, hagree⟩
   have hld := indU32ScatterLd4Eq hsz hsz0 hrng0 hszEq hlo hlt ha4 hagree
-  have hchk' := hchk; unfold indU32ScatterCheck at hchk'; simp only [hlt, ↓reduceDIte] at hchk'
-  by_cases hc : (indAddr1Ok mem0.size.toUInt64 (dst + ld4 mem0
-      (indU32Addr src (if hasOff then off + i else i)).toUSize
-      (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0) &&
-      (dst + ld4 mem0 (indU32Addr src (if hasOff then off + i else i)).toUSize
-        (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0 <
-        src + ((if hasOff then off + idx0 else idx0) <<< 2) ||
-       src + ((if hasOff then off + lim else lim) <<< 2) ≤
-        dst + ld4 mem0 (indU32Addr src (if hasOff then off + i else i)).toUSize
-        (indScatterAddr4_lt hsz0 hrng0 hlo hlt).1 hsz0)) = true
-  · simp only [hc, ↓reduceIte] at hchk'
-    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc
-    let a1 := dst + ld4 mem (indU32Addr src (if hasOff then off + i else i)).toUSize ha4 hsz
-    let mem1 := st1 mem a1.toUSize imm (indAddr1Ok_lt hsz h1)
-    have hsz1 : mem1.size = mem.size := Array.size_uset (indAddr1Ok_lt hsz h1)
-    have ha1Lt : a1.toUSize.toNat < mem.size := indAddr1Ok_lt hsz h1
-    have ha1Usz : a1.toUSize.toNat = a1.toNat := by
-      have hszN := ind_memSize_toUInt64_toNat hsz
-      have hltU : a1.toNat < mem.size := by
-        have hlt1 : a1 < mem.size.toUInt64 := by simpa [indAddr1Ok, decide_eq_true_eq] using h1
-        have : a1.toNat < mem.size.toUInt64.toNat := hlt1
-        omega
-      have hltUsz : a1.toNat < USize.size := by omega
-      rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]
-    have hdisj : a1.toNat < (src + ((if hasOff then off + idx0 else idx0) <<< 2)).toNat ∨
-        (src + ((if hasOff then off + lim else lim) <<< 2)).toNat ≤ a1.toNat := by
-      dsimp only [a1]; rw [hld]; exact hc.2
-    have hlo1 : idx0 ≤ i + 1 := UInt64.le_iff_toNat_le.mpr (by
-      have h1' : idx0.toNat ≤ i.toNat := hlo; rw [ind_u64_add1_toNat hlt]; omega)
-    refine ⟨mem0, hsz0, hrng0, hlo1, hsz1.trans hszEq, hchk', fun k hk hk0 hklo hkhi => ?_⟩
-    have hkm : k < mem.size := hsz1 ▸ hk
-    have hget : mem1[k]'hk = mem[k]'hkm := by
-      dsimp only [mem1, st1]
-      change (mem.data.set a1.toUSize.toNat imm.toUInt8 ha1Lt)[k]'(by
-        simp only [Array.size_set]; exact hkm) = mem.data[k]'hkm
-      exact Array.getElem_set_ne ha1Lt hkm (by omega)
-    exact hget.trans (hagree k hkm hk0 hklo hkhi)
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hchk'
+  unfold indU32ScatterCheck at hchk; rw [dite_eq_left hlt] at hchk
+  obtain ⟨hc, hchk'⟩ := ind_bool_ite_true hchk
+  let a1 := dst + ld4 mem (indU32Addr src (if hasOff then off + i else i)).toUSize ha4 hsz
+  let mem1 := st1 mem a1.toUSize imm (indAddr1Ok_lt hsz h1)
+  have hsz1 : mem1.size = mem.size := Array.size_uset (indAddr1Ok_lt hsz h1)
+  have ha1Lt : a1.toUSize.toNat < mem.size := indAddr1Ok_lt hsz h1
+  have ha1Usz : a1.toUSize.toNat = a1.toNat := by
+    have hlt1 : a1.toNat < mem.size :=
+      ind_memSize_toUInt64_toNat hsz ▸ (of_decide_eq_true (show decide (a1 < _) = true from h1))
+    rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (Nat.lt_trans hlt1 hsz)]
+  have hdisj : a1.toNat < (src + ((if hasOff then off + idx0 else idx0) <<< 2)).toNat ∨
+      (src + ((if hasOff then off + lim else lim) <<< 2)).toNat ≤ a1.toNat := by
+    have hdj := km_and_eq_true_right hc
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at hdj
+    dsimp only [a1]; rw [hld]; exact hdj
+  refine ⟨mem0, hsz0, hrng0, ind_u64_le_add1 hlo hlt, hsz1.trans hszEq, hchk',
+    fun k hk hk0 hklo hkhi => ?_⟩
+  have hkm : k < mem.size := hsz1 ▸ hk
+  have hne : a1.toUSize.toNat ≠ k := fun heq => by
+    rw [ha1Usz] at heq; subst heq
+    rcases hdisj with h | h
+    · exact Nat.not_lt_of_ge hklo h
+    · exact Nat.not_lt_of_ge h hkhi
+  have hget : mem1[k]'hk = mem[k]'hkm := by
+    dsimp only [mem1, st1]
+    change (mem.data.set a1.toUSize.toNat imm.toUInt8 ha1Lt)[k]'(by
+      rw [Array.size_set]; exact hkm) = mem.data[k]'hkm
+    exact Array.getElem_set_ne ha1Lt hkm hne
+  exact hget.trans (hagree k hkm hk0 hklo hkhi)
 
 public section
 
@@ -372,14 +356,13 @@ public section
     let mem1 := st1 mem a1.toUSize imm (indAddr1Ok_lt hsz h1)
     have hsz1 : mem1.size = mem.size := Array.size_uset (indAddr1Ok_lt hsz h1)
     have hlo1 : idx0 ≤ i + 1 := UInt64.le_iff_toNat_le.mpr (by
-      have h1' : idx0.toNat ≤ i.toNat := hlo; rw [ind_u64_add1_toNat hlt]; omega)
+      rw [ind_u64_add1_toNat hlt]; exact Nat.le_succ_of_le (UInt64.le_iff_toNat_le.mp hlo))
     indU32ScatterExec hasOff idx32 src dst off idx0 lim imm (i + 1) a1 mem1
-      (hsz1 ▸ hsz) (hsz1 ▸ hrng) hlo1 (indU32ScatterSafe_step hsz hlt ha4 hsafe h1)
+      (hsz1 ▸ hsz) (hsz1 ▸ hrng) hlo1
+      (indU32ScatterSafe_step hsz hlt ha4 hsafe h1)
   else (mem, lastA1)
 termination_by lim.toNat - i.toNat
-decreasing_by
-  have h1 : i.toNat < lim.toNat := hlt
-  rw [ind_u64_add1_toNat hlt]; omega
+decreasing_by exact ind_u64_add1_dec_lt hlt
 
 /-- Execute `IndU32ByteScatterDesc` on flat frame `hi` and memory `mem`. -/
 @[expose, inline] def execIndU32ByteScatterHi (d : @& IndU32ByteScatterDesc) (hi mem : ByteArray)
@@ -454,10 +437,7 @@ or `0xffffffffffffffff` on OOB. -/
       else 0xffffffffffffffff
   else 0xffffffffffffffff
 termination_by lim.toNat - i.toNat
-decreasing_by
-  all_goals
-    have h1 : i.toNat < lim.toNat := hnw
-    rw [ind_u64_add1_toNat hnw]; omega
+decreasing_by all_goals exact ind_u64_add1_dec_lt hnw
 
 /-- Execute `IndU32MaxSkipDesc` on flat frame `hi` and memory `mem`. -/
 @[expose, inline] def execIndU32MaxSkipHi (d : @& IndU32MaxSkipDesc) (hi mem : ByteArray)
@@ -533,10 +513,7 @@ decreasing_by
     else none
   else none
 termination_by lim.toNat - i.toNat
-decreasing_by
-  all_goals
-    have h1 : i.toNat < lim.toNat := hnw
-    rw [ind_u64_add1_toNat hnw]; omega
+decreasing_by all_goals exact ind_u64_add1_dec_lt hnw
 
 /-- Execute `IndU32MaxGuardDesc` on flat frame `hi` and memory `mem`. -/
 @[expose, inline] def execIndU32MaxGuardHi (d : @& IndU32MaxGuardDesc) (hi mem : ByteArray)
@@ -591,9 +568,38 @@ private theorem extIte_fb {p : Prop} [Decidable p] {α : Type}
     (h : (if p then t else KernelLinOut.fallback hi mem) = .fallback hi' mem')
     (ht : p → t = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
     hi' = hi ∧ mem' = mem := by
-  by_cases hp : p <;> simp only [hp, ↓reduceIte] at h
-  · exact ht hp h
-  · cases h; exact ⟨rfl, rfl⟩
+  by_cases hp : p
+  · rw [ite_eq_left hp] at h; exact ht hp h
+  · rw [ite_eq_right hp] at h; cases h; exact ⟨rfl, rfl⟩
+
+private theorem ext_fb2 {p1 p2 : Prop} [Decidable p1] [Decidable p2] {α : Type}
+    {hi mem hi' mem' : ByteArray} {t : p1 → p2 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then t h1 h2 else KernelLinOut.fallback hi mem
+          else .fallback hi mem) = .fallback hi' mem')
+    (ht : ∀ h1 h2, t h1 h2 = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
+    hi' = hi ∧ mem' = mem :=
+  execInd_fallback_ite h fun h1 h => execInd_fallback_ite h fun h2 h => ht h1 h2 h
+
+private theorem ext_fb4 {p1 p2 p3 p4 : Prop} [Decidable p1] [Decidable p2]
+    [Decidable p3] [Decidable p4] {α : Type} {hi mem hi' mem' : ByteArray}
+    {t : p1 → p2 → p3 → p4 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then t h1 h2 h3 h4
+          else KernelLinOut.fallback hi mem else .fallback hi mem else .fallback hi mem
+          else .fallback hi mem) = .fallback hi' mem')
+    (ht : ∀ h1 h2 h3 h4, t h1 h2 h3 h4 = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
+    hi' = hi ∧ mem' = mem :=
+  ext_fb2 h fun h1 h2 h => ext_fb2 h fun h3 h4 h => ht h1 h2 h3 h4 h
+
+private theorem ext_fb6 {p1 p2 p3 p4 p5 p6 : Prop} [Decidable p1] [Decidable p2]
+    [Decidable p3] [Decidable p4] [Decidable p5] [Decidable p6] {α : Type}
+    {hi mem hi' mem' : ByteArray} {t : p1 → p2 → p3 → p4 → p5 → p6 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then if h5 : p5 then
+          if h6 : p6 then t h1 h2 h3 h4 h5 h6 else KernelLinOut.fallback hi mem
+          else .fallback hi mem else .fallback hi mem else .fallback hi mem
+          else .fallback hi mem else .fallback hi mem) = .fallback hi' mem')
+    (ht : ∀ h1 h2 h3 h4 h5 h6, t h1 h2 h3 h4 h5 h6 = .fallback hi' mem' →
+      hi' = hi ∧ mem' = mem) : hi' = hi ∧ mem' = mem :=
+  ext_fb4 h fun h1 h2 h3 h4 h => ext_fb2 h fun h5 h6 h => ht h1 h2 h3 h4 h5 h6 h
 
 private theorem extDite_ok_elim {p : Prop} [Decidable p] {α : Type} {ex : α} {R : Prop}
     {hi mem hi' mem' : ByteArray} {t : p → KernelLinOut α}
@@ -602,6 +608,32 @@ private theorem extDite_ok_elim {p : Prop} [Decidable p] {α : Type} {ex : α} {
   by_cases hp : p
   · rw [dite_eq_left hp] at h; exact k hp h
   · rw [dite_eq_right hp] at h; cases h
+
+private theorem ext_ok2 {p1 p2 : Prop} [Decidable p1] [Decidable p2] {α : Type} {ex : α}
+    {R : Prop} {hi mem hi' mem' : ByteArray} {t : p1 → p2 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then t h1 h2 else KernelLinOut.fallback hi mem
+          else .fallback hi mem) = .ok ex hi' mem')
+    (k : ∀ h1 h2, t h1 h2 = .ok ex hi' mem' → R) : R :=
+  extDite_ok_elim h fun h1 h => extDite_ok_elim h fun h2 h => k h1 h2 h
+
+private theorem ext_ok4 {p1 p2 p3 p4 : Prop} [Decidable p1] [Decidable p2]
+    [Decidable p3] [Decidable p4] {α : Type} {ex : α} {R : Prop}
+    {hi mem hi' mem' : ByteArray} {t : p1 → p2 → p3 → p4 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then t h1 h2 h3 h4
+          else KernelLinOut.fallback hi mem else .fallback hi mem else .fallback hi mem
+          else .fallback hi mem) = .ok ex hi' mem')
+    (k : ∀ h1 h2 h3 h4, t h1 h2 h3 h4 = .ok ex hi' mem' → R) : R :=
+  ext_ok2 h fun h1 h2 h => ext_ok2 h fun h3 h4 h => k h1 h2 h3 h4 h
+
+private theorem ext_ok6 {p1 p2 p3 p4 p5 p6 : Prop} [Decidable p1] [Decidable p2]
+    [Decidable p3] [Decidable p4] [Decidable p5] [Decidable p6] {α : Type} {ex : α}
+    {R : Prop} {hi mem hi' mem' : ByteArray} {t : p1 → p2 → p3 → p4 → p5 → p6 → KernelLinOut α}
+    (h : (if h1 : p1 then if h2 : p2 then if h3 : p3 then if h4 : p4 then if h5 : p5 then
+          if h6 : p6 then t h1 h2 h3 h4 h5 h6 else KernelLinOut.fallback hi mem
+          else .fallback hi mem else .fallback hi mem else .fallback hi mem
+          else .fallback hi mem else .fallback hi mem) = .ok ex hi' mem')
+    (k : ∀ h1 h2 h3 h4 h5 h6, t h1 h2 h3 h4 h5 h6 = .ok ex hi' mem' → R) : R :=
+  ext_ok4 h fun h1 h2 h3 h4 h => ext_ok2 h fun h5 h6 h => k h1 h2 h3 h4 h5 h6 h
 
 private theorem extIte_ok_elim {p : Prop} [Decidable p] {α : Type} {ex : α} {R : Prop}
     {hi mem hi' mem' : ByteArray} {t : KernelLinOut α}
@@ -639,10 +671,7 @@ public theorem execIndExtHi_fallback_eq {e : IndExtDesc} {hi mem hi' mem' : Byte
   cases e with
   | u32ByteScatter d =>
     unfold execIndExtHi execIndU32ByteScatterHi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => ?_
+    refine execInd_fallback_ite h fun _ h => ext_fb6 h fun _ _ _ _ _ _ h => ?_
     revert h
     generalize (match d.sOff? with
       | none => some 0
@@ -651,33 +680,24 @@ public theorem execIndExtHi_fallback_eq {e : IndExtDesc} {hi mem hi' mem' : Byte
     cases o with
     | none => intro h; cases h; exact ⟨rfl, rfl⟩
     | some _ =>
-      intro h
-      exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
+      intro h; exact execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => by cases h
   | u32Chase d =>
     unfold execIndExtHi execIndU32ChaseHi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-    exact extIte_fb h fun _ h => by cases h
+    exact ext_fb4 h fun _ _ _ _ h => extIte_fb h fun _ h => by cases h
   | u32PathCompress d =>
     unfold execIndExtHi execIndU32PathCompressHi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
+    exact execInd_fallback_ite h fun _ h => ext_fb4 h fun _ _ _ _ h =>
       execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => ?_
-    refine ite_left_ok_fb h fun _ h => execInd_fallback_ite h fun _ h => by cases h
+      ext_fb2 h fun _ _ h => ite_left_ok_fb h fun _ h =>
+      execInd_fallback_ite h fun _ h => by cases h
   | u32PathCompress2 d =>
     unfold execIndExtHi execIndU32PathCompress2Hi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h => ?_
-    exact ite_left_ok_fb h fun _ h => execInd_fallback_ite h fun _ h => by cases h
+    exact execInd_fallback_ite h fun _ h => ext_fb4 h fun _ _ _ _ h =>
+      execInd_fallback_ite h fun _ h => ite_left_ok_fb h fun _ h =>
+      execInd_fallback_ite h fun _ h => by cases h
   | u32MaxSkip d =>
     unfold execIndExtHi execIndU32MaxSkipHi at h
-    refine execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => execInd_fallback_ite h fun _ h =>
-      execInd_fallback_ite h fun _ h => ?_
+    refine execInd_fallback_ite h fun _ h => ext_fb6 h fun _ _ _ _ _ _ h => ?_
     revert h
     generalize (match d.sOff? with
       | none => some 0
@@ -688,11 +708,8 @@ public theorem execIndExtHi_fallback_eq {e : IndExtDesc} {hi mem hi' mem' : Byte
     | some _ => intro h; exact extIte_fb h fun _ h => extIte_fb h fun _ h => by cases h
   | u32MaxGuard d =>
     unfold execIndExtHi execIndU32MaxGuardHi at h
-    refine execInd_fallback_ite h fun hsM h => execInd_fallback_ite h fun hsI h =>
-      execInd_fallback_ite h fun hsL h => execInd_fallback_ite h fun hsA h =>
-      execInd_fallback_ite h fun hsV h => execInd_fallback_ite h fun hsT h =>
-      execInd_fallback_ite h fun hsB h => execInd_fallback_ite h fun hsMx h => ?_
-    refine extIte_fb h fun _ h => ?_
+    refine execInd_fallback_ite h fun hsM h => ext_fb6 h fun hsI hsL hsA hsV hsT hsB h =>
+      execInd_fallback_ite h fun hsMx h => extIte_fb h fun _ h => ?_
     revert h
     generalize indU32MaxGuardLoop d.sh (Frame.get hi d.sArr hsA hhi)
         (Frame.get hi d.sVals hsV hhi) (Frame.get hi d.sTbl hsT hhi)
@@ -710,10 +727,7 @@ public theorem execIndExtHi_exit_eq {e : IndExtDesc} {hi mem hi' mem' : ByteArra
   cases e with
   | u32ByteScatter d =>
     unfold execIndExtHi execIndU32ByteScatterHi at h
-    refine extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => ?_
+    refine extDite_ok_elim h fun _ h => ext_ok6 h fun _ _ _ _ _ _ h => ?_
     revert h
     generalize (match d.sOff? with
       | none => some 0
@@ -722,33 +736,24 @@ public theorem execIndExtHi_exit_eq {e : IndExtDesc} {hi mem hi' mem' : ByteArra
     cases o with
     | none => intro h; cases h
     | some _ =>
-      intro h
-      exact extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h => ok_exit_eq h
+      intro h; exact extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h => ok_exit_eq h
   | u32Chase d =>
     unfold execIndExtHi execIndU32ChaseHi at h
-    refine extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h => ?_
-    exact extIte_ok_elim h fun _ h => ok_exit_eq h
+    exact ext_ok4 h fun _ _ _ _ h => extIte_ok_elim h fun _ h => ok_exit_eq h
   | u32PathCompress d =>
     unfold execIndExtHi execIndU32PathCompressHi at h
-    refine extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
+    exact extDite_ok_elim h fun _ h => ext_ok4 h fun _ _ _ _ h =>
       extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => ?_
-    exact ite_both_ok_exit h fun _ h => extDite_ok_elim h fun _ h => ok_exit_eq h
+      ext_ok2 h fun _ _ h => ite_both_ok_exit h fun _ h =>
+      extDite_ok_elim h fun _ h => ok_exit_eq h
   | u32PathCompress2 d =>
     unfold execIndExtHi execIndU32PathCompress2Hi at h
-    refine extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h => ?_
-    exact ite_both_ok_exit h fun _ h => extDite_ok_elim h fun _ h => ok_exit_eq h
+    exact extDite_ok_elim h fun _ h => ext_ok4 h fun _ _ _ _ h =>
+      extDite_ok_elim h fun _ h => ite_both_ok_exit h fun _ h =>
+      extDite_ok_elim h fun _ h => ok_exit_eq h
   | u32MaxSkip d =>
     unfold execIndExtHi execIndU32MaxSkipHi at h
-    refine extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => extDite_ok_elim h fun _ h =>
-      extDite_ok_elim h fun _ h => ?_
+    refine extDite_ok_elim h fun _ h => ext_ok6 h fun _ _ _ _ _ _ h => ?_
     revert h
     generalize (match d.sOff? with
       | none => some 0
@@ -759,11 +764,8 @@ public theorem execIndExtHi_exit_eq {e : IndExtDesc} {hi mem hi' mem' : ByteArra
     | some _ => intro h; exact extIte_ok_elim h fun _ h => extIte_ok_elim h fun _ h => ok_exit_eq h
   | u32MaxGuard d =>
     unfold execIndExtHi execIndU32MaxGuardHi at h
-    refine extDite_ok_elim h fun hsM h => extDite_ok_elim h fun hsI h =>
-      extDite_ok_elim h fun hsL h => extDite_ok_elim h fun hsA h =>
-      extDite_ok_elim h fun hsV h => extDite_ok_elim h fun hsT h =>
-      extDite_ok_elim h fun hsB h => extDite_ok_elim h fun hsMx h => ?_
-    refine extIte_ok_elim h fun _ h => ?_
+    refine extDite_ok_elim h fun hsM h => ext_ok6 h fun hsI hsL hsA hsV hsT hsB h =>
+      extDite_ok_elim h fun hsMx h => extIte_ok_elim h fun _ h => ?_
     revert h
     generalize indU32MaxGuardLoop d.sh (Frame.get hi d.sArr hsA hhi)
         (Frame.get hi d.sVals hsV hhi) (Frame.get hi d.sTbl hsT hhi)
@@ -776,125 +778,218 @@ public theorem execIndExtHi_exit_eq {e : IndExtDesc} {hi mem hi' mem' : ByteArra
 
 /-! ## 4. Decidable Structural Pattern Recognizers (`checkIndExtAt`) -/
 
-private def extM_ld4x : Option Instr → Option (Slot × Slot × Slot)
-  | some (.ld4x d b i disp m) => if disp == 0 && m == 0xffffffff then some (d, b, i) else none
-  | _ => none
-private def extM_st4x : Option Instr → Option (Slot × Slot × Slot)
-  | some (.st4x v b i disp) => if disp == 0 then some (v, b, i) else none | _ => none
-private def extM_ld4 : Option Instr → Option (Slot × Slot)
-  | some (.ld4 d a m) => if m == 0xffffffff then some (d, a) else none | _ => none
-private def extM_st4 : Option Instr → Option (Slot × Slot)
-  | some (.st4 v a) => some (v, a) | _ => none
-private def extM_ld1x : Option Instr → Option (Slot × Slot × Slot)
-  | some (.ld1x d b i disp m) => if disp == 0 && m == 255 then some (d, b, i) else none
-  | _ => none
-private def extM_st1 : Option Instr → Option (Slot × Slot)
-  | some (.st1 v a) => some (v, a) | _ => none
-private def extM_addM64 : Option Instr → Option (Slot × Slot × Slot)
-  | some (.addM d a b m) => if m == 0xffffffffffffffff then some (d, a, b) else none | _ => none
-private def extM_shlI64 (amt : UInt8) : Option Instr → Option (Slot × Slot)
-  | some (.shlI d a k m) => if k == amt && m == 0xffffffffffffffff then some (d, a) else none
-  | _ => none
-private def extM_lshrI : Option Instr → Option (Slot × Slot × UInt8)
-  | some (.lshrI d a sh) => some (d, a, sh) | _ => none
-private def extM_mov : Option Instr → Option (Slot × Slot)
-  | some (.mov d a) => some (d, a) | _ => none
-private def extM_movI : Option Instr → Option (Slot × UInt64)
-  | some (.movI d imm) => some (d, imm) | _ => none
-private def extM_cmpUgt : Option Instr → Option (Slot × Slot × Slot × UInt8)
-  | some (.cmp o d a b sh) =>
-    if o == 4 then some (d, a, b, sh)
-    else if o == 2 then some (d, b, a, sh)
-    else none
-  | _ => none
-private def extM_select : Option Instr → Option (Slot × Slot × Slot × Slot)
-  | some (.select d c a b) => some (d, c, a, b) | _ => none
-private def extM_jeq : Option Instr → Option (Slot × Slot × UInt32)
-  | some (.jeq a b t) => some (a, b, t) | _ => none
-private def extM_jslt8 : Option Instr → Option (Slot × UInt32)
-  | some (.jslt8 a t) => some (a, t) | _ => none
-private def extM_jmp : Option Instr → Option UInt32
-  | some (.jmp t) => some t | _ => none
+private structure ExtDec where
+  tag : UInt8 := 0
+  s0 : Slot := 0
+  s1 : Slot := 0
+  s2 : Slot := 0
+  u0 : UInt64 := 0
+  b0 : UInt8 := 0
+  pc : UInt32 := 0
+
+private def extDecNone : ExtDec := {}
+
+private def extDecRel (t : Nat) (d : ExtDec) (o : Option Instr) : Prop :=
+  match t with
+  | 1 => o = some (.ld4x d.s0 d.s1 d.s2 0 0xffffffff)
+  | 2 => o = some (.st4x d.s0 d.s1 d.s2 0)
+  | 3 => o = some (.st4 d.s0 d.s1)
+  | 4 => o = some (.ld1x d.s0 d.s1 d.s2 0 255)
+  | 5 => o = some (.addM d.s0 d.s1 d.s2 0xffffffffffffffff)
+  | 6 => o = some (.shlI d.s0 d.s1 2 0xffffffffffffffff)
+  | 7 => o = some (.lshrI d.s0 d.s1 d.b0)
+  | 8 => o = some (.mov d.s0 d.s1)
+  | 9 => o = some (.movI d.s0 d.u0)
+  | 10 => o = some (.cmp 4 d.s0 d.s1 d.s2 d.b0) ∨ o = some (.cmp 2 d.s0 d.s2 d.s1 d.b0)
+  | 11 => o = some (.jeq d.s0 d.s1 d.pc)
+  | 12 => o = some (.incjlt d.s0 d.s1 d.pc)
+  | 13 => o = some (.addI d.s0 d.s1 1 0xffffffff)
+  | 14 => o = some (.jult d.s0 d.s1 d.pc)
+  | _ => True
+
+@[inline] private def extDecIf {o : Option Instr} (c : Bool) (d : ExtDec)
+    (ht : c = true → extDecRel d.tag.toNat d o) :
+    { r : ExtDec // extDecRel r.tag.toNat r o } :=
+  if h : c = true then ⟨d, ht h⟩ else ⟨extDecNone, True.intro⟩
+
+private def extDecIns (ins : Instr) : { d : ExtDec // extDecRel d.tag.toNat d (some ins) } :=
+  match ins with
+  | .ld4x d b i disp m => extDecIf (disp == 0 && m == 0xffffffff)
+      { tag := 1, s0 := d, s1 := b, s2 := i }
+      fun h => by rw [beq_iff_eq.mp (km_and_eq_true_left h), km_beq_right h]; rfl
+  | .st4x v b i disp => extDecIf (disp == 0) { tag := 2, s0 := v, s1 := b, s2 := i }
+      fun h => by rw [beq_iff_eq.mp h]; rfl
+  | .st4 v a => ⟨{ tag := 3, s0 := v, s1 := a }, rfl⟩
+  | .ld1x d b i disp m => extDecIf (disp == 0 && m == 255)
+      { tag := 4, s0 := d, s1 := b, s2 := i }
+      fun h => by rw [beq_iff_eq.mp (km_and_eq_true_left h), km_beq_right h]; rfl
+  | .addM d a b m => extDecIf (m == 0xffffffffffffffff)
+      { tag := 5, s0 := d, s1 := a, s2 := b }
+      fun h => by rw [beq_iff_eq.mp h]; rfl
+  | .shlI d a k m => extDecIf (k == 2 && m == 0xffffffffffffffff)
+      { tag := 6, s0 := d, s1 := a }
+      fun h => by rw [beq_iff_eq.mp (km_and_eq_true_left h), km_beq_right h]; rfl
+  | .lshrI d a sh => ⟨{ tag := 7, s0 := d, s1 := a, b0 := sh }, rfl⟩
+  | .mov d a => ⟨{ tag := 8, s0 := d, s1 := a }, rfl⟩
+  | .movI d imm => ⟨{ tag := 9, s0 := d, u0 := imm }, rfl⟩
+  | .cmp o d a b sh =>
+    if h4 : (o == 4) = true then
+      ⟨{ tag := 10, s0 := d, s1 := a, s2 := b, b0 := sh }, Or.inl (by rw [beq_iff_eq.mp h4])⟩
+    else extDecIf (o == 2) { tag := 10, s0 := d, s1 := b, s2 := a, b0 := sh }
+      fun h2 => Or.inr (by rw [beq_iff_eq.mp h2])
+  | .jeq a b t => ⟨{ tag := 11, s0 := a, s1 := b, pc := t }, rfl⟩
+  | .incjlt i lim t => ⟨{ tag := 12, s0 := i, s1 := lim, pc := t }, rfl⟩
+  | .addI d s imm m => extDecIf (imm == 1 && m == 0xffffffff)
+      { tag := 13, s0 := d, s1 := s }
+      fun h => by rw [beq_iff_eq.mp (km_and_eq_true_left h), km_beq_right h]; rfl
+  | .jult a b t => ⟨{ tag := 14, s0 := a, s1 := b, pc := t }, rfl⟩
+  | _ => ⟨extDecNone, True.intro⟩
+
+private def extDec : Option Instr → ExtDec
+  | none => extDecNone
+  | some ins => (extDecIns ins).1
+
+private theorem extDec_sound : ∀ o : Option Instr, extDecRel (extDec o).tag.toNat (extDec o) o
+  | none => True.intro
+  | some ins => (extDecIns ins).2
+
+private theorem extDec_tag {o : Option Instr} {t : UInt8} (h : (extDec o).tag == t) :
+    extDecRel t.toNat (extDec o) o :=
+  congrArg UInt8.toNat (beq_iff_eq.mp h) ▸ extDec_sound o
+
+private theorem extRel_tag {o : Option Instr} {d : ExtDec} {t : UInt8}
+    (hr : extDecRel d.tag.toNat d o) (h : d.tag == t) : extDecRel t.toNat d o :=
+  congrArg UInt8.toNat (beq_iff_eq.mp h) ▸ hr
+
+@[inline] private def withDec2 {β : Type} (o0 o1 : Option Instr)
+    (f : ExtDec → ExtDec → Option β) : Option β :=
+  f (extDec o0) (extDec o1)
+private theorem withDec2_elim {β : Type} {o0 o1 : Option Instr}
+    {f : ExtDec → ExtDec → Option β} {y : β} {R : Prop} (h : withDec2 o0 o1 f = some y)
+    (k : ∀ d0 d1, extDecRel d0.tag.toNat d0 o0 → extDecRel d1.tag.toNat d1 o1 →
+      f d0 d1 = some y → R) : R :=
+  k _ _ (extDec_sound o0) (extDec_sound o1) h
+
+@[inline] private def withDec3 {β : Type} (o0 o1 o2 : Option Instr)
+    (f : ExtDec → ExtDec → ExtDec → Option β) : Option β :=
+  f (extDec o0) (extDec o1) (extDec o2)
+private theorem withDec3_elim {β : Type} {o0 o1 o2 : Option Instr}
+    {f : ExtDec → ExtDec → ExtDec → Option β} {y : β} {R : Prop}
+    (h : withDec3 o0 o1 o2 f = some y)
+    (k : ∀ d0 d1 d2, extDecRel d0.tag.toNat d0 o0 → extDecRel d1.tag.toNat d1 o1 →
+      extDecRel d2.tag.toNat d2 o2 → f d0 d1 d2 = some y → R) : R :=
+  k _ _ _ (extDec_sound o0) (extDec_sound o1) (extDec_sound o2) h
+
+@[inline] private def withDec4 {β : Type} (o0 o1 o2 o3 : Option Instr)
+    (f : ExtDec → ExtDec → ExtDec → ExtDec → Option β) : Option β :=
+  f (extDec o0) (extDec o1) (extDec o2) (extDec o3)
+private theorem withDec4_elim {β : Type} {o0 o1 o2 o3 : Option Instr}
+    {f : ExtDec → ExtDec → ExtDec → ExtDec → Option β} {y : β} {R : Prop}
+    (h : withDec4 o0 o1 o2 o3 f = some y)
+    (k : ∀ d0 d1 d2 d3, extDecRel d0.tag.toNat d0 o0 → extDecRel d1.tag.toNat d1 o1 →
+      extDecRel d2.tag.toNat d2 o2 → extDecRel d3.tag.toNat d3 o3 →
+      f d0 d1 d2 d3 = some y → R) : R :=
+  k _ _ _ _ (extDec_sound o0) (extDec_sound o1) (extDec_sound o2) (extDec_sound o3) h
+
+@[inline] private def withDec5 {β : Type} (o0 o1 o2 o3 o4 : Option Instr)
+    (f : ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → Option β) : Option β :=
+  f (extDec o0) (extDec o1) (extDec o2) (extDec o3) (extDec o4)
+private theorem withDec5_elim {β : Type} {o0 o1 o2 o3 o4 : Option Instr}
+    {f : ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → Option β} {y : β} {R : Prop}
+    (h : withDec5 o0 o1 o2 o3 o4 f = some y)
+    (k : ∀ d0 d1 d2 d3 d4, extDecRel d0.tag.toNat d0 o0 → extDecRel d1.tag.toNat d1 o1 →
+      extDecRel d2.tag.toNat d2 o2 → extDecRel d3.tag.toNat d3 o3 →
+      extDecRel d4.tag.toNat d4 o4 → f d0 d1 d2 d3 d4 = some y → R) : R :=
+  k _ _ _ _ _ (extDec_sound o0) (extDec_sound o1) (extDec_sound o2) (extDec_sound o3)
+    (extDec_sound o4) h
+
+@[inline] private def withDec6 {β : Type} (o0 o1 o2 o3 o4 o5 : Option Instr)
+    (f : ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → Option β) : Option β :=
+  f (extDec o0) (extDec o1) (extDec o2) (extDec o3) (extDec o4) (extDec o5)
+private theorem withDec6_elim {β : Type} {o0 o1 o2 o3 o4 o5 : Option Instr}
+    {f : ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → ExtDec → Option β} {y : β} {R : Prop}
+    (h : withDec6 o0 o1 o2 o3 o4 o5 f = some y)
+    (k : ∀ d0 d1 d2 d3 d4 d5, extDecRel d0.tag.toNat d0 o0 → extDecRel d1.tag.toNat d1 o1 →
+      extDecRel d2.tag.toNat d2 o2 → extDecRel d3.tag.toNat d3 o3 →
+      extDecRel d4.tag.toNat d4 o4 → extDecRel d5.tag.toNat d5 o5 →
+      f d0 d1 d2 d3 d4 d5 = some y → R) : R :=
+  k _ _ _ _ _ _ (extDec_sound o0) (extDec_sound o1) (extDec_sound o2) (extDec_sound o3)
+    (extDec_sound o4) (extDec_sound o5) h
 
 /-- Match either `incjlt i lim backPc` (`idx32 = false`, 1 instr) or
 `addI i i 1 0xffffffff; jult i lim backPc` (`idx32 = true`, 2 instrs). -/
 public def extM_tail (slice : Array Instr) (tailOff : Nat) :
     Option (Slot × Slot × UInt32 × Bool × Nat) :=
-  match slice[tailOff]? with
-  | some (.incjlt sIdx sLim backPc) => some (sIdx, sLim, backPc, false, tailOff + 1)
-  | some (.addI sIdxD sIdxS imm m) =>
-    if imm == 1 && m == 0xffffffff then
-      match slice[tailOff + 1]? with
-      | some (.jult sIdxJ sLim backPc) =>
-        if sIdxD == sIdxS && sIdxJ == sIdxD then some (sIdxD, sLim, backPc, true, tailOff + 2)
-        else none
-      | _ => none
+  let d0 := extDec slice[tailOff]?
+  if d0.tag == 12 then some (d0.s0, d0.s1, d0.pc, false, tailOff + 1)
+  else if d0.tag == 13 && d0.s0 == d0.s1 then
+    let d1 := extDec slice[tailOff + 1]?
+    if d1.tag == 14 && d1.s0 == d0.s0 then some (d0.s0, d1.s1, d1.pc, true, tailOff + 2)
     else none
-  | _ => none
+  else none
+
+private def extOffCheck (sTmpPre? : Option (Slot × Slot × Slot)) (sTmp sIdxOrTmp sIdx : Slot) :
+    Option (Option Slot) :=
+  match sTmpPre? with
+  | none => if sIdxOrTmp == sIdx then some none else none
+  | some (sTmp0, a0, b0) =>
+    if sTmp0 == sTmp && sIdxOrTmp == sTmp then
+      match indCommArg? a0 b0 sIdx with
+      | some sOff => some (some sOff)
+      | none => none
+    else none
 
 private def checkIndU32ByteScatterCore (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) (st offStart : Nat)
     (sTmpPre? : Option (Slot × Slot × Slot)) : Option IndU32ByteScatterDesc :=
-  let ns := fn.numSlots.toNat; let e := fn.entry.toNat
-  extM_ld4x slice[offStart]? >>= fun (sTmp, sSrc, sIdxOrTmp) =>
-  extM_addM64 slice[offStart + 1]? >>= fun (sTmp2, a1, b1) =>
-  indCommArg? a1 b1 sTmp >>= fun sDst =>
-  extM_movI slice[offStart + 2]? >>= fun (sVal, imm) =>
-  extM_st1 slice[offStart + 3]? >>= fun (sVal3, sTmp3) =>
-  extM_tail slice (offStart + 4) >>= fun (sIdx, sLim, backPc, idx32, exitOff) =>
-  let offOk : Option (Option Slot) := match sTmpPre? with
-    | none => if sIdxOrTmp == sIdx then some none else none
-    | some (sTmp0, a0, b0) =>
-      if sTmp0 == sTmp && sIdxOrTmp == sTmp then
-        match indCommArg? a0 b0 sIdx with
-        | some sOff => some (some sOff)
-        | none => none
-      else none
-  offOk >>= fun sOffFinal? =>
-  let slots := match sOffFinal? with
-    | none => [sIdx, sLim, sSrc, sDst, sTmp, sVal]
-    | some sOff => [sIdx, sLim, sSrc, sDst, sTmp, sVal, sOff]
-  let ok := exitOff < slice.size && backPc.toNat == e + st &&
-    (liveIn.getD exitOff #[]).size == ns &&
-    sTmp2 == sTmp && sVal3 == sVal && sTmp3 == sTmp &&
-    slots.all (·.toNat < ns) && indSlotsAllDistinct slots
-  if ok then
-    some ⟨sIdx, sLim, sSrc, sDst, sTmp, sVal, sOffFinal?, imm, idx32, st, exitOff⟩
+  withDec3 slice[offStart]? slice[offStart + 1]? slice[offStart + 2]? fun d0 d1 d2 =>
+  if d0.tag == 1 then
+    let sTmp := d0.s0; let sSrc := d0.s1; let sIdxOrTmp := d0.s2
+    let sVal := d2.s0; let imm := d2.u0
+    indCommArg? d1.s1 d1.s2 sTmp >>= fun sDst =>
+    extM_tail slice (offStart + 4) >>= fun (sIdx, sLim, backPc, idx32, exitOff) =>
+    extOffCheck sTmpPre? sTmp sIdxOrTmp sIdx >>= fun sOffFinal? =>
+    let ns := fn.numSlots.toNat; let e := fn.entry.toNat
+    let slots := match sOffFinal? with
+      | none => [sIdx, sLim, sSrc, sDst, sTmp, sVal]
+      | some sOff => [sIdx, sLim, sSrc, sDst, sTmp, sVal, sOff]
+    let g1 := d1.tag == 5 && d1.s0 == sTmp && d2.tag == 9 &&
+      (slice[offStart + 3]? == some (.st1 sVal sTmp))
+    let g2 := exitOff < slice.size && backPc.toNat == e + st &&
+      (liveIn.getD exitOff #[]).size == ns &&
+      slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+    if g1 && g2 then
+      some ⟨sIdx, sLim, sSrc, sDst, sTmp, sVal, sOffFinal?, imm, idx32, st, exitOff⟩
+    else none
   else none
 
 private def checkIndU32MaxSkipCore (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) (st offStart : Nat)
     (sTmpPre? : Option (Slot × Slot × Slot)) : Option IndU32MaxSkipDesc :=
-  let ns := fn.numSlots.toNat; let e := fn.entry.toNat
-  extM_ld4x slice[offStart]? >>= fun (sTmp, sArr, sIdxOrTmp) =>
-  extM_jeq slice[offStart + 1]? >>= fun (ja, jb, skipPc) =>
-  indCommArg? ja jb sTmp >>= fun sSkip =>
-  extM_lshrI slice[offStart + 2]? >>= fun (sTmp2, sTmp2s, sh) =>
-  extM_ld4x slice[offStart + 3]? >>= fun (sTmp3, sTbl, sTmp3i) =>
-  extM_cmpUgt slice[offStart + 4]? >>= fun (sCmp, sTmp4, sMax, _) =>
-  extM_select slice[offStart + 5]? >>= fun (sMax5, sCmp5, sTmp5, sMax5b) =>
-  extM_tail slice (offStart + 6) >>= fun (sIdx, sLim, backPc, idx32, exitOff) =>
-  let offOk : Option (Option Slot) := match sTmpPre? with
-    | none => if sIdxOrTmp == sIdx then some none else none
-    | some (sTmp0, a0, b0) =>
-      if sTmp0 == sTmp && sIdxOrTmp == sTmp then
-        match indCommArg? a0 b0 sIdx with
-        | some sOff => some (some sOff)
-        | none => none
-      else none
-  offOk >>= fun sOffFinal? =>
-  let eLive := liveIn.getD exitOff #[]
-  let slots := match sOffFinal? with
-    | none => [sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp]
-    | some sOff => [sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp, sOff]
-  let ok := exitOff < slice.size && backPc.toNat == e + st &&
-    skipPc.toNat == e + (offStart + 6) &&
-    sTmp2 == sTmp && sTmp2s == sTmp && sTmp3 == sTmp && sTmp3i == sTmp &&
-    sTmp4 == sTmp && sMax5 == sMax && sCmp5 == sCmp && sTmp5 == sTmp && sMax5b == sMax &&
-    eLive.size == ns && !(eLive.getD sTmp.toNat false) && !(eLive.getD sCmp.toNat false) &&
-    slots.all (·.toNat < ns) && indSlotsAllDistinct slots
-  if ok then
-    some ⟨sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp, sOffFinal?, sh, idx32, st, exitOff⟩
+  withDec5 slice[offStart]? slice[offStart + 1]? slice[offStart + 2]? slice[offStart + 3]?
+      slice[offStart + 4]? fun d0 d1 d2 d3 d4 =>
+  if d0.tag == 1 then
+    let sTmp := d0.s0; let sArr := d0.s1; let sIdxOrTmp := d0.s2
+    let sh := d2.b0; let sTbl := d3.s1; let sCmp := d4.s0; let sMax := d4.s2
+    indCommArg? d1.s0 d1.s1 sTmp >>= fun sSkip =>
+    extM_tail slice (offStart + 6) >>= fun (sIdx, sLim, backPc, idx32, exitOff) =>
+    extOffCheck sTmpPre? sTmp sIdxOrTmp sIdx >>= fun sOffFinal? =>
+    let ns := fn.numSlots.toNat; let e := fn.entry.toNat
+    let eLive := liveIn.getD exitOff #[]
+    let slots := match sOffFinal? with
+      | none => [sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp]
+      | some sOff => [sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp, sOff]
+    let g1 := d1.tag == 11 && d1.pc.toNat == e + (offStart + 6) &&
+      d2.tag == 7 && d2.s0 == sTmp && d2.s1 == sTmp
+    let g2 := d3.tag == 1 && d3.s0 == sTmp && d3.s2 == sTmp &&
+      d4.tag == 10 && d4.s1 == sTmp &&
+      (slice[offStart + 5]? == some (.select sMax sCmp sTmp sMax))
+    let g3 := exitOff < slice.size && backPc.toNat == e + st && eLive.size == ns &&
+      !(eLive.getD sTmp.toNat false) && !(eLive.getD sCmp.toNat false) &&
+      slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+    if g1 && g2 && g3 then
+      some ⟨sIdx, sLim, sArr, sSkip, sTbl, sMax, sTmp, sCmp, sOffFinal?, sh, idx32, st, exitOff⟩
+    else none
   else none
 
 public section
@@ -906,12 +1001,13 @@ def checkIndU32ByteScatterAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array
   let ns := fn.numSlots.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size then none
   else
-    match extM_addM64 slice[st]? with
-    | some (sTmp0, a0, b0) =>
-      match checkIndU32ByteScatterCore fn slice liveIn st (st + 1) (some (sTmp0, a0, b0)) with
+    let dp := extDec slice[st]?
+    if dp.tag == 5 then
+      match checkIndU32ByteScatterCore fn slice liveIn st (st + 1)
+          (some (dp.s0, dp.s1, dp.s2)) with
       | some d => some d
       | none => checkIndU32ByteScatterCore fn slice liveIn st st none
-    | none => checkIndU32ByteScatterCore fn slice liveIn st st none
+    else checkIndU32ByteScatterCore fn slice liveIn st st none
 
 /-- Recognize `IndU32ChaseDesc` at `st`. -/
 def checkIndU32ChaseAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
@@ -919,18 +1015,19 @@ def checkIndU32ChaseAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
   let ns := fn.numSlots.toNat; let e := fn.entry.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 3 ≥ slice.size then none
   else
-    extM_ld4x slice[st]? >>= fun (sP, sBase, sX) =>
-    extM_jeq slice[st + 1]? >>= fun (ja, jb, exitPc) =>
-    extM_mov slice[st + 2]? >>= fun (mD, mS) =>
-    extM_jmp slice[st + 3]? >>= fun backPc =>
-    if e ≤ exitPc.toNat then
-      let exitOff := exitPc.toNat - e
-      let jeqOk := (ja == sP && jb == sX) || (ja == sX && jb == sP)
-      let slots := [sBase, sX, sP]
-      if exitOff < slice.size && backPc.toNat == e + st &&
-          (liveIn.getD exitOff #[]).size == ns && jeqOk && mD == sX && mS == sP &&
-          slots.all (·.toNat < ns) && indSlotsAllDistinct slots then
-        some ⟨sBase, sX, sP, st, exitOff⟩
+    withDec2 slice[st]? slice[st + 1]? fun d0 d1 =>
+    if d0.tag == 1 then
+      let sP := d0.s0; let sBase := d0.s1; let sX := d0.s2
+      let exitPc := d1.pc; let backPc := UInt32.ofNat (e + st)
+      if e ≤ exitPc.toNat then
+        let exitOff := exitPc.toNat - e
+        let jeqOk := (d1.s0 == sP && d1.s1 == sX) || (d1.s0 == sX && d1.s1 == sP)
+        let slots := [sBase, sX, sP]
+        let g1 := d1.tag == 11 && jeqOk && (slice[st + 2]? == some (.mov sX sP)) &&
+          (slice[st + 3]? == some (.jmp backPc)) && backPc.toNat == e + st
+        let g2 := exitOff < slice.size && (liveIn.getD exitOff #[]).size == ns &&
+          slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+        if g1 && g2 then some ⟨sBase, sX, sP, st, exitOff⟩ else none
       else none
     else none
 
@@ -940,21 +1037,21 @@ def checkIndU32PathCompressAt (fn : FnInfo) (slice : Array Instr) (liveIn : Arra
   let ns := fn.numSlots.toNat; let e := fn.entry.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 5 ≥ slice.size then none
   else
-    extM_st4x slice[st]? >>= fun (sRoot, sBase, sX) =>
-    extM_ld4x slice[st + 1]? >>= fun (sNext, sBase1, sP) =>
-    extM_jeq slice[st + 2]? >>= fun (ja, jb, exitPc) =>
-    extM_mov slice[st + 3]? >>= fun (m1D, m1S) =>
-    extM_mov slice[st + 4]? >>= fun (m2D, m2S) =>
-    extM_jmp slice[st + 5]? >>= fun backPc =>
-    if e ≤ exitPc.toNat then
-      let exitOff := exitPc.toNat - e
-      let jeqOk := (ja == sNext && jb == sRoot) || (ja == sRoot && jb == sNext)
-      let slots := [sBase, sRoot, sX, sP, sNext]
-      if exitOff < slice.size && backPc.toNat == e + st &&
-          (liveIn.getD exitOff #[]).size == ns && sBase1 == sBase && jeqOk &&
-          m1D == sX && m1S == sP && m2D == sP && m2S == sNext &&
-          slots.all (·.toNat < ns) && indSlotsAllDistinct slots then
-        some ⟨sBase, sRoot, sX, sP, sNext, st, exitOff⟩
+    withDec3 slice[st]? slice[st + 1]? slice[st + 2]? fun d0 d1 d2 =>
+    if d0.tag == 2 then
+      let sRoot := d0.s0; let sBase := d0.s1; let sX := d0.s2
+      let sNext := d1.s0; let sP := d1.s2; let exitPc := d2.pc
+      let backPc := UInt32.ofNat (e + st)
+      if e ≤ exitPc.toNat then
+        let exitOff := exitPc.toNat - e
+        let jeqOk := (d2.s0 == sNext && d2.s1 == sRoot) || (d2.s0 == sRoot && d2.s1 == sNext)
+        let slots := [sBase, sRoot, sX, sP, sNext]
+        let g1 := d1.tag == 1 && d1.s1 == sBase && d2.tag == 11 && jeqOk &&
+          (slice[st + 3]? == some (.mov sX sP)) && (slice[st + 4]? == some (.mov sP sNext)) &&
+          (slice[st + 5]? == some (.jmp backPc)) && backPc.toNat == e + st
+        let g2 := exitOff < slice.size && (liveIn.getD exitOff #[]).size == ns &&
+          slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+        if g1 && g2 then some ⟨sBase, sRoot, sX, sP, sNext, st, exitOff⟩ else none
       else none
     else none
 
@@ -964,22 +1061,22 @@ def checkIndU32PathCompress2At (fn : FnInfo) (slice : Array Instr) (liveIn : Arr
   let ns := fn.numSlots.toNat; let e := fn.entry.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size || st + 5 ≥ slice.size then none
   else
-    extM_shlI64 2 slice[st]? >>= fun (sAddr, sX) =>
-    extM_addM64 slice[st + 1]? >>= fun (sAddr1, a1, b1) =>
-    indCommArg? a1 b1 sAddr >>= fun sBase =>
-    extM_ld4 slice[st + 2]? >>= fun (sX2, sAddr2) =>
-    extM_jeq slice[st + 3]? >>= fun (ja, jb, exitPc) =>
-    extM_st4 slice[st + 4]? >>= fun (sRoot, sAddr4) =>
-    extM_jmp slice[st + 5]? >>= fun backPc =>
-    if e ≤ exitPc.toNat then
-      let exitOff := exitPc.toNat - e
-      let jeqOk := (ja == sX && jb == sRoot) || (ja == sRoot && jb == sX)
-      let slots := [sBase, sRoot, sX, sAddr]
-      if exitOff < slice.size && backPc.toNat == e + st &&
-          (liveIn.getD exitOff #[]).size == ns && sAddr1 == sAddr && sX2 == sX &&
-          sAddr2 == sAddr && sAddr4 == sAddr && jeqOk &&
-          slots.all (·.toNat < ns) && indSlotsAllDistinct slots then
-        some ⟨sBase, sRoot, sX, sAddr, st, exitOff⟩
+    withDec4 slice[st]? slice[st + 1]? slice[st + 3]? slice[st + 4]? fun d0 d1 d3 d4 =>
+    if d0.tag == 6 then
+      let sAddr := d0.s0; let sX := d0.s1; let sRoot := d4.s0
+      let exitPc := d3.pc; let backPc := UInt32.ofNat (e + st)
+      indCommArg? d1.s1 d1.s2 sAddr >>= fun sBase =>
+      if e ≤ exitPc.toNat then
+        let exitOff := exitPc.toNat - e
+        let jeqOk := (d3.s0 == sX && d3.s1 == sRoot) || (d3.s0 == sRoot && d3.s1 == sX)
+        let slots := [sBase, sRoot, sX, sAddr]
+        let g1 := d1.tag == 5 && d1.s0 == sAddr &&
+          (slice[st + 2]? == some (.ld4 sX sAddr 0xffffffff)) &&
+          d3.tag == 11 && jeqOk && d4.tag == 3 && d4.s1 == sAddr &&
+          (slice[st + 5]? == some (.jmp backPc)) && backPc.toNat == e + st
+        let g2 := exitOff < slice.size && (liveIn.getD exitOff #[]).size == ns &&
+          slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+        if g1 && g2 then some ⟨sBase, sRoot, sX, sAddr, st, exitOff⟩ else none
       else none
     else none
 
@@ -989,12 +1086,12 @@ def checkIndU32MaxSkipAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
   let ns := fn.numSlots.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size then none
   else
-    match extM_addM64 slice[st]? with
-    | some (sTmp0, a0, b0) =>
-      match checkIndU32MaxSkipCore fn slice liveIn st (st + 1) (some (sTmp0, a0, b0)) with
+    let dp := extDec slice[st]?
+    if dp.tag == 5 then
+      match checkIndU32MaxSkipCore fn slice liveIn st (st + 1) (some (dp.s0, dp.s1, dp.s2)) with
       | some d => some d
       | none => checkIndU32MaxSkipCore fn slice liveIn st st none
-    | none => checkIndU32MaxSkipCore fn slice liveIn st st none
+    else checkIndU32MaxSkipCore fn slice liveIn st st none
 
 /-- Recognize `IndU32MaxGuardDesc` at `st`. -/
 def checkIndU32MaxGuardAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
@@ -1002,30 +1099,32 @@ def checkIndU32MaxGuardAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (A
   let ns := fn.numSlots.toNat; let e := fn.entry.toNat
   if ns == 0 || 65536 < ns || liveIn.size != slice.size then none
   else
-    extM_ld4x slice[st]? >>= fun (sTmp, sArr, sIdx) =>
-    extM_ld1x slice[st + 1]? >>= fun (sCmp, sVals, sTmp1) =>
-    extM_jslt8 slice[st + 2]? >>= fun (sCmp2, negPc) =>
-    extM_mov slice[st + 3]? >>= fun (sBest, sIdx3) =>
-    extM_jmp slice[st + 4]? >>= fun skipPc =>
-    extM_lshrI slice[st + 5]? >>= fun (sTmp5, sTmp5s, sh) =>
-    extM_ld4x slice[st + 6]? >>= fun (sTmp6, sTbl, sTmp6i) =>
-    extM_cmpUgt slice[st + 7]? >>= fun (sCmp7, sTmp7, sMax, _) =>
-    extM_select slice[st + 8]? >>= fun (sBest8, sCmp8, sIdx8, sBest8b) =>
-    extM_select slice[st + 9]? >>= fun (sMax9, sCmp9, sTmp9, sMax9b) =>
-    extM_tail slice (st + 10) >>= fun (sIdxT, sLim, backPc, idx32, exitOff) =>
-    let eLive := liveIn.getD exitOff #[]
-    let slots := [sIdx, sLim, sArr, sVals, sTbl, sBest, sMax, sTmp, sCmp]
-    let ok := exitOff < slice.size && backPc.toNat == e + st &&
-      negPc.toNat == e + (st + 5) && skipPc.toNat == e + (st + 10) &&
-      sTmp1 == sTmp && sCmp2 == sCmp && sIdx3 == sIdx &&
-      sTmp5 == sTmp && sTmp5s == sTmp && sTmp6 == sTmp && sTmp6i == sTmp &&
-      sCmp7 == sCmp && sTmp7 == sTmp && sBest8 == sBest && sCmp8 == sCmp &&
-      sIdx8 == sIdx && sBest8b == sBest && sMax9 == sMax && sCmp9 == sCmp &&
-      sTmp9 == sTmp && sMax9b == sMax && sIdxT == sIdx &&
-      eLive.size == ns && !(eLive.getD sTmp.toNat false) && !(eLive.getD sCmp.toNat false) &&
-      slots.all (·.toNat < ns) && indSlotsAllDistinct slots
-    if ok then
-      some ⟨sIdx, sLim, sArr, sVals, sTbl, sBest, sMax, sTmp, sCmp, sh, idx32, st, exitOff⟩
+    withDec6 slice[st]? slice[st + 1]? slice[st + 3]? slice[st + 5]? slice[st + 6]?
+        slice[st + 7]? fun d0 d1 d3 d5 d6 d7 =>
+    if d0.tag == 1 then
+      let sTmp := d0.s0; let sArr := d0.s1; let sIdx := d0.s2
+      let sCmp := d1.s0; let sVals := d1.s1; let sBest := d3.s0
+      let sh := d5.b0; let sTbl := d6.s1; let sMax := d7.s2
+      let negPc := UInt32.ofNat (e + (st + 5))
+      let skipPc := UInt32.ofNat (e + (st + 10))
+      extM_tail slice (st + 10) >>= fun (sIdxT, sLim, backPc, idx32, exitOff) =>
+      let eLive := liveIn.getD exitOff #[]
+      let slots := [sIdx, sLim, sArr, sVals, sTbl, sBest, sMax, sTmp, sCmp]
+      let g1 := d1.tag == 4 && d1.s2 == sTmp &&
+        (slice[st + 2]? == some (.jslt8 sCmp negPc)) && negPc.toNat == e + (st + 5) &&
+        d3.tag == 8 && d3.s1 == sIdx &&
+        (slice[st + 4]? == some (.jmp skipPc)) && skipPc.toNat == e + (st + 10)
+      let g2 := d5.tag == 7 && d5.s0 == sTmp && d5.s1 == sTmp &&
+        d6.tag == 1 && d6.s0 == sTmp && d6.s2 == sTmp &&
+        d7.tag == 10 && d7.s0 == sCmp && d7.s1 == sTmp &&
+        (slice[st + 8]? == some (.select sBest sCmp sIdx sBest)) &&
+        (slice[st + 9]? == some (.select sMax sCmp sTmp sMax)) && sIdxT == sIdx
+      let g3 := exitOff < slice.size && backPc.toNat == e + st && eLive.size == ns &&
+        !(eLive.getD sTmp.toNat false) && !(eLive.getD sCmp.toNat false) &&
+        slots.all (·.toNat < ns) && indSlotsAllDistinct slots
+      if g1 && g2 && g3 then
+        some ⟨sIdx, sLim, sArr, sVals, sTbl, sBest, sMax, sTmp, sCmp, sh, idx32, st, exitOff⟩
+      else none
     else none
 
 /-- Unified decidable recognizer for all `IndExtDesc` loops at offset `st`. -/
@@ -1057,131 +1156,60 @@ end
 private theorem dec_0 {p : Prop} [Decidable p] (h : decide p = true) : p :=
   of_decide_eq_true h
 
-private theorem extM_ld4x_eq {o : Option Instr} {d b i : Slot}
-    (h : extM_ld4x o = some (d, b, i)) : o = some (.ld4x d b i 0 0xffffffff) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩
-    rw [beq_iff_eq.mp (km_and_eq_true_left hc), km_beq_right hc]
+private theorem ba2k {a b : Bool} {R : Prop} (h : (a && b) = true)
+    (k : a = true → b = true → R) : R :=
+  let ⟨ha, hb⟩ := (Bool.and_eq_true a b).mp h; k ha hb
 
-private theorem extM_st4x_eq {o : Option Instr} {v b i : Slot}
-    (h : extM_st4x o = some (v, b, i)) : o = some (.st4x v b i 0) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩; rw [beq_iff_eq.mp hc]
+private theorem ba3k {a b c : Bool} {R : Prop} (h : (a && b && c) = true)
+    (k : a = true → b = true → c = true → R) : R :=
+  ba2k h fun h1 hc => ba2k h1 fun ha hb => k ha hb hc
 
-private theorem extM_ld4_eq {o : Option Instr} {d a : Slot}
-    (h : extM_ld4 o = some (d, a)) : o = some (.ld4 d a 0xffffffff) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩; rw [beq_iff_eq.mp hc]
+private theorem ba4k {a b c d : Bool} {R : Prop} (h : (a && b && c && d) = true)
+    (k : a = true → b = true → c = true → d = true → R) : R :=
+  ba2k h fun h1 hd => ba3k h1 fun ha hb hc => k ha hb hc hd
 
-private theorem extM_st4_eq {o : Option Instr} {v a : Slot}
-    (h : extM_st4 o = some (v, a)) : o = some (.st4 v a) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
+private theorem ba5k {a b c d e : Bool} {R : Prop} (h : (a && b && c && d && e) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → R) : R :=
+  ba2k h fun h1 he => ba4k h1 fun ha hb hc hd => k ha hb hc hd he
 
-private theorem extM_ld1x_eq {o : Option Instr} {d b i : Slot}
-    (h : extM_ld1x o = some (d, b, i)) : o = some (.ld1x d b i 0 255) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩; rw [beq_iff_eq.mp (km_and_eq_true_left hc), km_beq_right hc]
+private theorem ba6k {a b c d e f : Bool} {R : Prop} (h : (a && b && c && d && e && f) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → R) : R :=
+  ba2k h fun h1 hf => ba5k h1 fun ha hb hc hd he => k ha hb hc hd he hf
 
-private theorem extM_st1_eq {o : Option Instr} {v a : Slot}
-    (h : extM_st1 o = some (v, a)) : o = some (.st1 v a) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
+private theorem ba7k {a b c d e f g : Bool} {R : Prop}
+    (h : (a && b && c && d && e && f && g) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → g = true → R) : R :=
+  ba2k h fun h1 hg => ba6k h1 fun ha hb hc hd he hf => k ha hb hc hd he hf hg
 
-private theorem extM_addM64_eq {o : Option Instr} {d a b : Slot}
-    (h : extM_addM64 o = some (d, a, b)) : o = some (.addM d a b 0xffffffffffffffff) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩; rw [beq_iff_eq.mp hc]
+private theorem ba8k {a b c d e f g j : Bool} {R : Prop}
+    (h : (a && b && c && d && e && f && g && j) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → g = true →
+      j = true → R) : R :=
+  ba2k h fun h1 hj => ba7k h1 fun ha hb hc hd he hf hg => k ha hb hc hd he hf hg hj
 
-private theorem extM_shlI64_eq {amt : UInt8} {o : Option Instr} {d a : Slot}
-    (h : extM_shlI64 amt o = some (d, a)) : o = some (.shlI d a amt 0xffffffffffffffff) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    obtain ⟨hc, hq⟩ := km_ite_some h
-    rcases hq with ⟨⟩; rw [beq_iff_eq.mp (km_and_eq_true_left hc), km_beq_right hc]
+private theorem ba9k {a b c d e f g j m : Bool} {R : Prop}
+    (h : (a && b && c && d && e && f && g && j && m) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → g = true →
+      j = true → m = true → R) : R :=
+  ba2k h fun h1 hm => ba8k h1 fun ha hb hc hd he hf hg hj => k ha hb hc hd he hf hg hj hm
 
-private theorem extM_lshrI_eq {o : Option Instr} {d a : Slot} {sh : UInt8}
-    (h : extM_lshrI o = some (d, a, sh)) : o = some (.lshrI d a sh) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
+private theorem ba12k {a b c d e f g j m n p q : Bool} {R : Prop}
+    (h : (a && b && c && d && e && f && g && j && m && n && p && q) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → g = true →
+      j = true → m = true → n = true → p = true → q = true → R) : R :=
+  ba3k h fun h1 hp hq => ba2k h1 fun h2 hn =>
+    ba9k h2 fun ha hb hc hd he hf hg hj hm => k ha hb hc hd he hf hg hj hm hn hp hq
 
-private theorem extM_mov_eq {o : Option Instr} {d a : Slot}
-    (h : extM_mov o = some (d, a)) : o = some (.mov d a) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
+private theorem pre_bound_lt {a b c : Bool} {st k sz : Nat}
+    (h : ((a || b || c) || decide (st + k ≥ sz)) = false) : st + k < sz :=
+  Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp h).2)
 
-private theorem extM_movI_eq {o : Option Instr} {d : Slot} {imm : UInt64}
-    (h : extM_movI o = some (d, imm)) : o = some (.movI d imm) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
-
-private theorem extM_cmpUgt_eq {o : Option Instr} {d a b : Slot} {sh : UInt8}
-    (h : extM_cmpUgt o = some (d, a, b, sh)) :
-    o = some (.cmp 4 d a b sh) ∨ o = some (.cmp 2 d b a sh) := by
-  cases o with
-  | none => cases h
-  | some ins =>
-    cases ins <;> try exact km_none_elim h
-    rename_i op _ _ _ _
-    dsimp only [extM_cmpUgt] at h
-    cases h4 : (op == 4) with
-    | true => rw [h4] at h; cases h; exact Or.inl (by rw [beq_iff_eq.mp h4])
-    | false =>
-      rw [h4] at h
-      cases h2 : (op == 2) with
-      | true => rw [h2] at h; cases h; exact Or.inr (by rw [beq_iff_eq.mp h2])
-      | false => rw [h2] at h; cases h
-
-private theorem extM_select_eq {o : Option Instr} {d c a b : Slot}
-    (h : extM_select o = some (d, c, a, b)) : o = some (.select d c a b) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
-
-private theorem extM_jeq_eq {o : Option Instr} {a b : Slot} {t : UInt32}
-    (h : extM_jeq o = some (a, b, t)) : o = some (.jeq a b t) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
-
-private theorem extM_jslt8_eq {o : Option Instr} {a : Slot} {t : UInt32}
-    (h : extM_jslt8 o = some (a, t)) : o = some (.jslt8 a t) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
-
-private theorem extM_jmp_eq {o : Option Instr} {t : UInt32}
-    (h : extM_jmp o = some t) : o = some (.jmp t) := by
-  cases o with
-  | none => cases h
-  | some ins => cases ins <;> first | (cases h; rfl) | exact km_none_elim h
+private theorem jeq_or_eq {ja jb x y : Slot}
+    (h : ((ja == x && jb == y) || (ja == y && jb == x)) = true) :
+    (ja = x ∧ jb = y) ∨ (ja = y ∧ jb = x) := by
+  rcases (Bool.or_eq_true _ _).mp h with h1 | h2
+  · exact Or.inl ⟨beq_iff_eq.mp (km_and_eq_true_left h1), km_beq_right h1⟩
+  · exact Or.inr ⟨beq_iff_eq.mp (km_and_eq_true_left h2), km_beq_right h2⟩
 
 public theorem extM_tail_spec {slice : Array Instr} {tailOff : Nat}
     {sIdx sLim : Slot} {backPc : UInt32} {idx32 : Bool} {exitOff : Nat}
@@ -1191,28 +1219,27 @@ public theorem extM_tail_spec {slice : Array Instr} {tailOff : Nat}
     (idx32 = true ∧ exitOff = tailOff + 2 ∧
       slice[tailOff]? = some (.addI sIdx sIdx 1 0xffffffff) ∧
       slice[tailOff + 1]? = some (.jult sIdx sLim backPc)) := by
-  unfold extM_tail at h
-  cases h0 : slice[tailOff]? with
-  | none => rw [h0] at h; cases h
-  | some ins =>
-    rw [h0] at h
-    cases ins <;> try exact km_none_elim h
-    · rename_i d s imm m
-      dsimp only at h
-      obtain ⟨himm, h⟩ := km_prop_ite h
-      cases h1 : slice[tailOff + 1]? with
-      | none => rw [h1] at h; cases h
-      | some ins2 =>
-        rw [h1] at h
-        cases ins2 <;> try exact km_none_elim h
-        dsimp only at h
-        obtain ⟨hregs, hq⟩ := km_ite_some h
-        rcases hq with ⟨⟩
-        exact Or.inr ⟨rfl, rfl,
-          by rw [beq_iff_eq.mp (km_and_eq_true_left hregs),
-            beq_iff_eq.mp (km_and_eq_true_left himm), km_beq_right himm],
-          by rw [km_beq_right hregs]⟩
-    · cases h; exact Or.inl ⟨rfl, rfl, rfl⟩
+  unfold extM_tail at h; dsimp (config := { zetaHave := true }) only at h
+  cases h12 : ((extDec slice[tailOff]?).tag == 12) with
+  | true =>
+    rw [h12] at h; cases h
+    exact Or.inl ⟨rfl, rfl, extDec_tag h12⟩
+  | false =>
+    rw [h12] at h
+    obtain ⟨h13, h⟩ := km_ite_bind h
+    refine ba2k h13 fun ht13 hs01 => ?_
+    obtain ⟨h14, hq⟩ := km_ite_some h
+    refine ba2k h14 fun ht14 hs10 => ?_
+    rcases hq with ⟨⟩
+    have ha0 : slice[tailOff]? = some (.addI (extDec slice[tailOff]?).s0
+        (extDec slice[tailOff]?).s0 1 0xffffffff) := by
+      have h' : slice[tailOff]? = _ := extDec_tag ht13
+      rw [← beq_iff_eq.mp hs01] at h'; exact h'
+    have hj1 : slice[tailOff + 1]? = some (.jult (extDec slice[tailOff]?).s0
+        (extDec slice[tailOff + 1]?).s1 (extDec slice[tailOff + 1]?).pc) := by
+      have h' : slice[tailOff + 1]? = _ := extDec_tag ht14
+      rw [beq_iff_eq.mp hs10] at h'; exact h'
+    exact Or.inr ⟨rfl, rfl, ha0, hj1⟩
 
 private theorem checkIndU32ByteScatterCore_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st offStart : Nat}
@@ -1242,40 +1269,33 @@ private theorem checkIndU32ByteScatterCore_spec {fn : FnInfo} {slice : Array Ins
             (·.toNat < fn.numSlots.toNat)) = true ∧
           indSlotsAllDistinct [d.sIdx, d.sLim, d.sSrc, d.sDst, d.sTmp, d.sVal, sOff] = true)) := by
   unfold checkIndU32ByteScatterCore at hc
-  refine km_bind3 hc fun sTmp sSrc sIdxOrTmp h0 hc =>
-    km_bind3 hc fun sTmp2 a1 b1 h1 hc =>
-    km_bind1 hc fun sDst hcomm1 hc =>
-    km_bind2 hc fun sVal imm h2 hc =>
-    km_bind2 hc fun sVal3 sTmp3 h3 hc =>
+  refine withDec3_elim hc fun d0 d1 d2 hr0 hr1 hr2 hc => ?_
+  obtain ⟨ht0, hc⟩ := km_ite_bind hc
+  refine km_bind1 hc fun sDst hcomm1 hc =>
     km_bind5 hc fun sIdx sLim backPc idx32 exitOff htail hc =>
     km_bind1 hc fun sOffFinal? hoff hc => ?_
-  dsimp only at hc
-  obtain ⟨hok, hd⟩ := km_ite_some hc; subst hd
-  let c6 := km_and_eq_true_left hok; let c5 := km_and_eq_true_left c6
-  let c4 := km_and_eq_true_left c5
-  let c3 := km_and_eq_true_left c4; let c2 := km_and_eq_true_left c3
-  let c1 := km_and_eq_true_left c2
-  have h1' : slice[offStart + 1]? = some (.addM sTmp a1 b1 0xffffffffffffffff) := by
-    rw [km_beq_right c3] at h1; exact extM_addM64_eq h1
-  have h3' : slice[offStart + 3]? = some (.st1 sVal sTmp) := by
-    rw [km_beq_right c4, km_beq_right c5] at h3; exact extM_st1_eq h3
-  refine ⟨offStart, a1, b1, backPc, rfl, dec_0 (km_and_eq_true_left c1), km_beq_right c1,
-    km_beq_right c2, h1', hcomm1,
-    extM_movI_eq h2, h3', htail, ?_⟩
+  obtain ⟨hok, hd⟩ := km_ite_some hc
+  refine ba2k hok fun hg1 hg2 =>
+    ba4k hg1 fun ht1 h1s0 ht2 hst1 =>
+    ba5k hg2 fun hex hbk hlv hall hdist => ?_
+  have h1' : slice[offStart + 1]? = some (.addM d0.s0 d1.s1 d1.s2 0xffffffffffffffff) := by
+    have h : slice[offStart + 1]? = _ := extRel_tag hr1 ht1; rw [beq_iff_eq.mp h1s0] at h; exact h
+  rw [← hd]
+  refine ⟨offStart, d1.s1, d1.s2, backPc, rfl, dec_0 hex, beq_iff_eq.mp hbk, beq_iff_eq.mp hlv,
+    h1', hcomm1, extRel_tag hr2 ht2, beq_iff_eq.mp hst1, htail, ?_⟩
+  have hld0 : slice[offStart]? = _ := extRel_tag hr0 ht0
   rcases hcase with ⟨rfl, rfl⟩ | ⟨sTmp0, a0, b0, rfl, rfl, hst0⟩
-  · dsimp only at hoff
-    obtain ⟨hiEq, hfn⟩ := km_ite_some hoff; subst hfn
-    rw [beq_iff_eq.mp hiEq] at h0
-    exact Or.inl ⟨rfl, rfl, extM_ld4x_eq h0, km_and_eq_true_right c6, km_and_eq_true_right hok⟩
-  · dsimp only at hoff
-    obtain ⟨hteq, hoff⟩ := km_prop_ite hoff
+  · unfold extOffCheck at hoff; obtain ⟨hiEq, hfn⟩ := km_ite_some hoff; subst hfn
+    rw [beq_iff_eq.mp hiEq] at hld0
+    exact Or.inl ⟨rfl, rfl, hld0, hall, hdist⟩
+  · unfold extOffCheck at hoff; obtain ⟨hteq, hoff⟩ := km_ite_bind hoff
+    refine ba2k hteq fun h0a h0b => ?_
     cases hcm : indCommArg? a0 b0 sIdx with
     | none => rw [hcm] at hoff; cases hoff
     | some sOff =>
       rw [hcm] at hoff; cases hoff
-      rw [beq_iff_eq.mp (km_and_eq_true_left hteq)] at hst0; rw [km_beq_right hteq] at h0
-      exact Or.inr ⟨sOff, a0, b0, rfl, rfl, hst0, hcm, extM_ld4x_eq h0, km_and_eq_true_right c6,
-        km_and_eq_true_right hok⟩
+      rw [beq_iff_eq.mp h0a] at hst0; rw [beq_iff_eq.mp h0b] at hld0
+      exact Or.inr ⟨sOff, a0, b0, rfl, rfl, hst0, hcm, hld0, hall, hdist⟩
 
 public theorem checkIndU32ByteScatterAt_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32ByteScatterDesc}
@@ -1302,28 +1322,17 @@ public theorem checkIndU32ByteScatterAt_spec {fn : FnInfo} {slice : Array Instr}
           indSlotsAllDistinct [d.sIdx, d.sLim, d.sSrc, d.sDst, d.sTmp, d.sVal, sOff] = true)) := by
   unfold checkIndU32ByteScatterAt at h
   obtain ⟨_, h⟩ := km_ite_none h
-  cases h0 : extM_addM64 slice[st]? with
-  | none => rw [h0] at h; exact checkIndU32ByteScatterCore_spec h (Or.inl ⟨rfl, rfl⟩)
-  | some p =>
-    rw [h0] at h; rcases p with ⟨sTmp0, a0, b0⟩; dsimp only at h
-    cases hd' : checkIndU32ByteScatterCore fn slice liveIn st (st + 1) (some (sTmp0, a0, b0)) with
+  change (if ((extDec slice[st]?).tag == 5) = true then _ else _) = _ at h
+  cases hp : ((extDec slice[st]?).tag == 5) with
+  | false => rw [hp] at h; exact checkIndU32ByteScatterCore_spec h (Or.inl ⟨rfl, rfl⟩)
+  | true =>
+    rw [hp] at h
+    cases hd' : checkIndU32ByteScatterCore fn slice liveIn st (st + 1)
+        (some ((extDec slice[st]?).s0, (extDec slice[st]?).s1, (extDec slice[st]?).s2)) with
     | some d' =>
       rw [hd'] at h; cases h
-      exact checkIndU32ByteScatterCore_spec hd'
-        (Or.inr ⟨sTmp0, a0, b0, rfl, rfl, extM_addM64_eq h0⟩)
+      exact checkIndU32ByteScatterCore_spec hd' (Or.inr ⟨_, _, _, rfl, rfl, extDec_tag hp⟩)
     | none => rw [hd'] at h; exact checkIndU32ByteScatterCore_spec h (Or.inl ⟨rfl, rfl⟩)
-
-private theorem pre_bound_lt {a b c : Bool} {st k sz : Nat}
-    (h : ((a || b || c) || decide (st + k ≥ sz)) = false) : st + k < sz := by
-  have h1 := (Bool.or_eq_false_iff.mp h).2
-  exact Nat.lt_of_not_ge (of_decide_eq_false h1)
-
-private theorem jeq_or_eq {ja jb x y : Slot}
-    (h : ((ja == x && jb == y) || (ja == y && jb == x)) = true) :
-    (ja = x ∧ jb = y) ∨ (ja = y ∧ jb = x) := by
-  rcases (Bool.or_eq_true _ _).mp h with h1 | h2
-  · exact Or.inl ⟨beq_iff_eq.mp (km_and_eq_true_left h1), km_beq_right h1⟩
-  · exact Or.inr ⟨beq_iff_eq.mp (km_and_eq_true_left h2), km_beq_right h2⟩
 
 public theorem checkIndU32ChaseAt_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32ChaseDesc}
@@ -1339,28 +1348,19 @@ public theorem checkIndU32ChaseAt_spec {fn : FnInfo} {slice : Array Instr}
       slice[st + 3]? = some (.jmp backPc) ∧
       ([d.sBase, d.sX, d.sP].all (·.toNat < fn.numSlots.toNat)) = true ∧
       indSlotsAllDistinct [d.sBase, d.sX, d.sP] = true := by
-  unfold checkIndU32ChaseAt at h; dsimp (config := { zeta := false }) only at h
+  unfold checkIndU32ChaseAt at h
   obtain ⟨hpre, h⟩ := km_ite_none h
-  have hst3 := pre_bound_lt hpre
-  refine km_bind3 h fun sP sBase sX h0 h =>
-    km_bind3 h fun ja jb exitPc h1 h =>
-    km_bind2 h fun mD mS h2 h =>
-    km_bind1 h fun backPc h3 h => ?_
-  dsimp (config := { zeta := false }) only at h
+  refine withDec2_elim h fun d0 d1 hr0 hr1 h => ?_
+  obtain ⟨ht0, h⟩ := km_ite_bind h
   obtain ⟨hge, h⟩ := km_prop_ite h
-  dsimp only at h
-  obtain ⟨hok, hd⟩ := km_ite_some h; subst hd
-  let c6 := km_and_eq_true_left hok; let c5 := km_and_eq_true_left c6
-  let c4 := km_and_eq_true_left c5
-  let c3 := km_and_eq_true_left c4; let c2 := km_and_eq_true_left c3
-  let c1 := km_and_eq_true_left c2
-  have h2' : slice[st + 2]? = some (.mov sX sP) := by
-    rw [km_beq_right c4, km_beq_right c5] at h2; exact extM_mov_eq h2
-  exact ⟨ja, jb, exitPc, backPc, rfl, hst3, dec_0 (km_and_eq_true_left c1),
-    (Nat.add_sub_of_le hge).symm,
-    km_beq_right c1, km_beq_right c2, jeq_or_eq (km_and_eq_true_right c3), extM_ld4x_eq h0,
-      extM_jeq_eq h1, h2',
-    extM_jmp_eq h3, km_and_eq_true_right c6, km_and_eq_true_right hok⟩
+  obtain ⟨hok, hd⟩ := km_ite_some h
+  refine ba2k hok fun hg1 hg2 =>
+    ba5k hg1 fun ht1 hjeq hmov hjmp hbk =>
+    ba4k hg2 fun hex hlv hall hdist => ?_
+  rw [← hd]
+  exact ⟨d1.s0, d1.s1, d1.pc, _, rfl, pre_bound_lt hpre, dec_0 hex, (Nat.add_sub_of_le hge).symm,
+    beq_iff_eq.mp hbk, beq_iff_eq.mp hlv, jeq_or_eq hjeq, extRel_tag hr0 ht0, extRel_tag hr1 ht1,
+    beq_iff_eq.mp hmov, beq_iff_eq.mp hjmp, hall, hdist⟩
 
 public theorem checkIndU32PathCompressAt_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32PathCompressDesc}
@@ -1378,36 +1378,21 @@ public theorem checkIndU32PathCompressAt_spec {fn : FnInfo} {slice : Array Instr
       slice[st + 5]? = some (.jmp backPc) ∧
       ([d.sBase, d.sRoot, d.sX, d.sP, d.sNext].all (·.toNat < fn.numSlots.toNat)) = true ∧
       indSlotsAllDistinct [d.sBase, d.sRoot, d.sX, d.sP, d.sNext] = true := by
-  unfold checkIndU32PathCompressAt at h; dsimp (config := { zeta := false }) only at h
+  unfold checkIndU32PathCompressAt at h
   obtain ⟨hpre, h⟩ := km_ite_none h
-  have hst5 := pre_bound_lt hpre
-  refine km_bind3 h fun sRoot sBase sX h0 h =>
-    km_bind3 h fun sNext sBase1 sP h1 h =>
-    km_bind3 h fun ja jb exitPc h2 h =>
-    km_bind2 h fun m1D m1S h3 h =>
-    km_bind2 h fun m2D m2S h4 h =>
-    km_bind1 h fun backPc h5 h => ?_
-  dsimp (config := { zeta := false }) only at h
+  refine withDec3_elim h fun d0 d1 d2 hr0 hr1 hr2 h => ?_
+  obtain ⟨ht0, h⟩ := km_ite_bind h
   obtain ⟨hge, h⟩ := km_prop_ite h
-  dsimp only at h
-  obtain ⟨hok, hd⟩ := km_ite_some h; subst hd
-  let c9 := km_and_eq_true_left hok; let c8 := km_and_eq_true_left c9
-  let c7 := km_and_eq_true_left c8
-  let c6 := km_and_eq_true_left c7; let c5 := km_and_eq_true_left c6
-  let c4 := km_and_eq_true_left c5
-  let c3 := km_and_eq_true_left c4; let c2 := km_and_eq_true_left c3
-  let c1 := km_and_eq_true_left c2
-  have h1' : slice[st + 1]? = some (.ld4x sNext sBase sP 0 0xffffffff) := by
-    rw [km_beq_right c3] at h1; exact extM_ld4x_eq h1
-  have h3' : slice[st + 3]? = some (.mov sX sP) := by
-    rw [km_beq_right c5, km_beq_right c6] at h3; exact extM_mov_eq h3
-  have h4' : slice[st + 4]? = some (.mov sP sNext) := by
-    rw [km_beq_right c7, km_beq_right c8] at h4; exact extM_mov_eq h4
-  exact ⟨ja, jb, exitPc, backPc, rfl, hst5, dec_0 (km_and_eq_true_left c1),
-    (Nat.add_sub_of_le hge).symm,
-    km_beq_right c1, km_beq_right c2, jeq_or_eq (km_and_eq_true_right c4), extM_st4x_eq h0, h1',
-      extM_jeq_eq h2, h3', h4',
-    extM_jmp_eq h5, km_and_eq_true_right c9, km_and_eq_true_right hok⟩
+  obtain ⟨hok, hd⟩ := km_ite_some h
+  refine ba2k hok fun hg1 hg2 =>
+    ba8k hg1 fun ht1 h1b ht2 hjeq hm1 hm2 hjmp hbk =>
+    ba4k hg2 fun hex hlv hall hdist => ?_
+  have hld1 : slice[st + 1]? = some (.ld4x d1.s0 d0.s1 d1.s2 0 0xffffffff) := by
+    have h' : slice[st + 1]? = _ := extRel_tag hr1 ht1; rw [beq_iff_eq.mp h1b] at h'; exact h'
+  rw [← hd]
+  exact ⟨d2.s0, d2.s1, d2.pc, _, rfl, pre_bound_lt hpre, dec_0 hex, (Nat.add_sub_of_le hge).symm,
+    beq_iff_eq.mp hbk, beq_iff_eq.mp hlv, jeq_or_eq hjeq, extRel_tag hr0 ht0, hld1,
+    extRel_tag hr2 ht2, beq_iff_eq.mp hm1, beq_iff_eq.mp hm2, beq_iff_eq.mp hjmp, hall, hdist⟩
 
 public theorem checkIndU32PathCompress2At_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32PathCompress2Desc}
@@ -1426,36 +1411,25 @@ public theorem checkIndU32PathCompress2At_spec {fn : FnInfo} {slice : Array Inst
       slice[st + 5]? = some (.jmp backPc) ∧
       ([d.sBase, d.sRoot, d.sX, d.sAddr].all (·.toNat < fn.numSlots.toNat)) = true ∧
       indSlotsAllDistinct [d.sBase, d.sRoot, d.sX, d.sAddr] = true := by
-  unfold checkIndU32PathCompress2At at h; dsimp (config := { zeta := false }) only at h
+  unfold checkIndU32PathCompress2At at h
   obtain ⟨hpre, h⟩ := km_ite_none h
-  have hst5 := pre_bound_lt hpre
-  refine km_bind2 h fun sAddr sX h0 h =>
-    km_bind3 h fun sAddr1 a1 b1 h1 h =>
-    km_bind1 h fun sBase hcm h =>
-    km_bind2 h fun sX2 sAddr2 h2 h =>
-    km_bind3 h fun ja jb exitPc h3 h =>
-    km_bind2 h fun sRoot sAddr4 h4 h =>
-    km_bind1 h fun backPc h5 h => ?_
-  dsimp (config := { zeta := false }) only at h
+  refine withDec4_elim h fun d0 d1 d3 d4 hr0 hr1 hr3 hr4 h => ?_
+  obtain ⟨ht0, h⟩ := km_ite_bind h
+  refine km_bind1 h fun sBase hcm h => ?_
   obtain ⟨hge, h⟩ := km_prop_ite h
-  dsimp only at h
-  obtain ⟨hok, hd⟩ := km_ite_some h; subst hd
-  let c8 := km_and_eq_true_left hok; let c7 := km_and_eq_true_left c8
-  let c6 := km_and_eq_true_left c7
-  let c5 := km_and_eq_true_left c6; let c4 := km_and_eq_true_left c5
-  let c3 := km_and_eq_true_left c4
-  let c2 := km_and_eq_true_left c3; let c1 := km_and_eq_true_left c2
-  have h1' : slice[st + 1]? = some (.addM sAddr a1 b1 0xffffffffffffffff) := by
-    rw [km_beq_right c3] at h1; exact extM_addM64_eq h1
-  have h2' : slice[st + 2]? = some (.ld4 sX sAddr 0xffffffff) := by
-    rw [km_beq_right c4, km_beq_right c5] at h2; exact extM_ld4_eq h2
-  have h4' : slice[st + 4]? = some (.st4 sRoot sAddr) := by
-    rw [km_beq_right c6] at h4; exact extM_st4_eq h4
-  exact ⟨a1, b1, ja, jb, exitPc, backPc, rfl, hst5, dec_0 (km_and_eq_true_left c1),
-    (Nat.add_sub_of_le hge).symm,
-    km_beq_right c1, km_beq_right c2, hcm, jeq_or_eq (km_and_eq_true_right c7), extM_shlI64_eq h0,
-      h1', h2',
-    extM_jeq_eq h3, h4', extM_jmp_eq h5, km_and_eq_true_right c8, km_and_eq_true_right hok⟩
+  obtain ⟨hok, hd⟩ := km_ite_some h
+  refine ba2k hok fun hg1 hg2 =>
+    ba9k hg1 fun ht1 h1a hld2 ht3 hjeq ht4 h4a hjmp hbk =>
+    ba4k hg2 fun hex hlv hall hdist => ?_
+  have h1' : slice[st + 1]? = some (.addM d0.s0 d1.s1 d1.s2 0xffffffffffffffff) := by
+    have h' : slice[st + 1]? = _ := extRel_tag hr1 ht1; rw [beq_iff_eq.mp h1a] at h'; exact h'
+  have h4' : slice[st + 4]? = some (.st4 d4.s0 d0.s0) := by
+    have h' : slice[st + 4]? = _ := extRel_tag hr4 ht4; rw [beq_iff_eq.mp h4a] at h'; exact h'
+  rw [← hd]
+  exact ⟨d1.s1, d1.s2, d3.s0, d3.s1, d3.pc, _, rfl, pre_bound_lt hpre, dec_0 hex,
+    (Nat.add_sub_of_le hge).symm, beq_iff_eq.mp hbk, beq_iff_eq.mp hlv, hcm, jeq_or_eq hjeq,
+    extRel_tag hr0 ht0, h1', beq_iff_eq.mp hld2, extRel_tag hr3 ht3, h4', beq_iff_eq.mp hjmp,
+    hall, hdist⟩
 
 private theorem checkIndU32MaxSkipCore_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st offStart : Nat}
@@ -1493,53 +1467,42 @@ private theorem checkIndU32MaxSkipCore_spec {fn : FnInfo} {slice : Array Instr}
           indSlotsAllDistinct
             [d.sIdx, d.sLim, d.sArr, d.sSkip, d.sTbl, d.sMax, d.sTmp, d.sCmp, sOff] = true)) := by
   unfold checkIndU32MaxSkipCore at hc
-  refine km_bind3 hc fun sTmp sArr sIdxOrTmp h0 hc =>
-    km_bind3 hc fun ja jb skipPc h1 hc =>
-    km_bind1 hc fun sSkip hcm1 hc =>
-    km_bind3 hc fun sTmp2 sTmp2s sh h2 hc =>
-    km_bind3 hc fun sTmp3 sTbl sTmp3i h3 hc =>
-    km_bind4 hc fun sCmp sTmp4 sMax shCmp h4 hc =>
-    km_bind4 hc fun sMax5 sCmp5 sTmp5 sMax5b h5 hc =>
+  refine withDec5_elim hc fun d0 d1 d2 d3 d4 hr0 hr1 hr2 hr3 hr4 hc => ?_
+  obtain ⟨ht0, hc⟩ := km_ite_bind hc
+  refine km_bind1 hc fun sSkip hcm1 hc =>
     km_bind5 hc fun sIdx sLim backPc idx32 exitOff htail hc =>
     km_bind1 hc fun sOffFinal? hoff hc => ?_
-  dsimp only at hc
-  obtain ⟨hok, hd⟩ := km_ite_some hc; subst hd
-  let c15 := km_and_eq_true_left hok; let c14 := km_and_eq_true_left c15
-  let c13 := km_and_eq_true_left c14
-  let c12 := km_and_eq_true_left c13; let c11 := km_and_eq_true_left c12
-  let c10 := km_and_eq_true_left c11
-  let c9 := km_and_eq_true_left c10; let c8 := km_and_eq_true_left c9
-  let c7 := km_and_eq_true_left c8
-  let c6 := km_and_eq_true_left c7; let c5 := km_and_eq_true_left c6
-  let c4 := km_and_eq_true_left c5
-  let c3 := km_and_eq_true_left c4; let c2 := km_and_eq_true_left c3
-  let c1 := km_and_eq_true_left c2
-  have h2' : slice[offStart + 2]? = some (.lshrI sTmp sTmp sh) := by
-    rw [km_beq_right c3, km_beq_right c4] at h2; exact extM_lshrI_eq h2
-  have h3' : slice[offStart + 3]? = some (.ld4x sTmp sTbl sTmp 0 0xffffffff) := by
-    rw [km_beq_right c5, km_beq_right c6] at h3; exact extM_ld4x_eq h3
-  have h4' := by rw [km_beq_right c7] at h4; exact extM_cmpUgt_eq h4
-  have h5' : slice[offStart + 5]? = some (.select sMax sCmp sTmp sMax) := by
-    rw [km_beq_right c8, km_beq_right c9, km_beq_right c10, km_beq_right c11] at h5
-    exact extM_select_eq h5
-  refine ⟨offStart, ja, jb, shCmp, skipPc, backPc, rfl, dec_0 (km_and_eq_true_left c1),
-    km_beq_right c1, km_beq_right c2,
-    hcm1, extM_jeq_eq h1, h2', h3', h4', h5', htail, km_beq_right c12,
-    Bool.and_eq_true _ _ |>.mpr ⟨km_and_eq_true_right c13, km_and_eq_true_right c14⟩, ?_⟩
+  obtain ⟨hok, hd⟩ := km_ite_some hc
+  refine ba3k hok fun hg1 hg2 hg3 =>
+    ba5k hg1 fun ht1 hskip ht2 h2a h2b =>
+    ba6k hg2 fun ht3 h3a h3b ht4 h4a hsel =>
+    ba7k hg3 fun hex hbk hlv hd1 hd2 hall hdist => ?_
+  have h2' : slice[offStart + 2]? = some (.lshrI d0.s0 d0.s0 d2.b0) := by
+    have h' : slice[offStart + 2]? = _ := extRel_tag hr2 ht2
+    rw [beq_iff_eq.mp h2a, beq_iff_eq.mp h2b] at h'; exact h'
+  have h3' : slice[offStart + 3]? = some (.ld4x d0.s0 d3.s1 d0.s0 0 0xffffffff) := by
+    have h' : slice[offStart + 3]? = _ := extRel_tag hr3 ht3
+    rw [beq_iff_eq.mp h3a, beq_iff_eq.mp h3b] at h'; exact h'
+  have h4' : slice[offStart + 4]? = some (.cmp 4 d4.s0 d0.s0 d4.s2 d4.b0) ∨
+      slice[offStart + 4]? = some (.cmp 2 d4.s0 d4.s2 d0.s0 d4.b0) := by
+    have h' : _ ∨ _ := extRel_tag hr4 ht4; rw [beq_iff_eq.mp h4a] at h'; exact h'
+  rw [← hd]
+  refine ⟨offStart, d1.s0, d1.s1, d4.b0, d1.pc, backPc, rfl, dec_0 hex, beq_iff_eq.mp hbk,
+    beq_iff_eq.mp hskip, hcm1, extRel_tag hr1 ht1, h2', h3', h4', beq_iff_eq.mp hsel, htail,
+    beq_iff_eq.mp hlv, (Bool.and_eq_true _ _).mpr ⟨hd1, hd2⟩, ?_⟩
+  have hld0 : slice[offStart]? = _ := extRel_tag hr0 ht0
   rcases hcase with ⟨rfl, rfl⟩ | ⟨sTmp0, a0, b0, rfl, rfl, hst0⟩
-  · dsimp only at hoff
-    obtain ⟨hiEq, hfn⟩ := km_ite_some hoff; subst hfn
-    rw [beq_iff_eq.mp hiEq] at h0
-    exact Or.inl ⟨rfl, rfl, extM_ld4x_eq h0, km_and_eq_true_right c15, km_and_eq_true_right hok⟩
-  · dsimp only at hoff
-    obtain ⟨hteq, hoff⟩ := km_prop_ite hoff
+  · unfold extOffCheck at hoff; obtain ⟨hiEq, hfn⟩ := km_ite_some hoff; subst hfn
+    rw [beq_iff_eq.mp hiEq] at hld0
+    exact Or.inl ⟨rfl, rfl, hld0, hall, hdist⟩
+  · unfold extOffCheck at hoff; obtain ⟨hteq, hoff⟩ := km_ite_bind hoff
+    refine ba2k hteq fun h0a h0b => ?_
     cases hcm : indCommArg? a0 b0 sIdx with
     | none => rw [hcm] at hoff; cases hoff
     | some sOff =>
       rw [hcm] at hoff; cases hoff
-      rw [beq_iff_eq.mp (km_and_eq_true_left hteq)] at hst0; rw [km_beq_right hteq] at h0
-      exact Or.inr ⟨sOff, a0, b0, rfl, rfl, hst0, hcm, extM_ld4x_eq h0, km_and_eq_true_right c15,
-        km_and_eq_true_right hok⟩
+      rw [beq_iff_eq.mp h0a] at hst0; rw [beq_iff_eq.mp h0b] at hld0
+      exact Or.inr ⟨sOff, a0, b0, rfl, rfl, hst0, hcm, hld0, hall, hdist⟩
 
 public theorem checkIndU32MaxSkipAt_spec {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndU32MaxSkipDesc}
@@ -1574,15 +1537,16 @@ public theorem checkIndU32MaxSkipAt_spec {fn : FnInfo} {slice : Array Instr}
             [d.sIdx, d.sLim, d.sArr, d.sSkip, d.sTbl, d.sMax, d.sTmp, d.sCmp, sOff] = true)) := by
   unfold checkIndU32MaxSkipAt at h
   obtain ⟨_, h⟩ := km_ite_none h
-  cases h0 : extM_addM64 slice[st]? with
-  | none => rw [h0] at h; exact checkIndU32MaxSkipCore_spec h (Or.inl ⟨rfl, rfl⟩)
-  | some p =>
-    rw [h0] at h; rcases p with ⟨sTmp0, a0, b0⟩; dsimp only at h
-    cases hd' : checkIndU32MaxSkipCore fn slice liveIn st (st + 1) (some (sTmp0, a0, b0)) with
+  change (if ((extDec slice[st]?).tag == 5) = true then _ else _) = _ at h
+  cases hp : ((extDec slice[st]?).tag == 5) with
+  | false => rw [hp] at h; exact checkIndU32MaxSkipCore_spec h (Or.inl ⟨rfl, rfl⟩)
+  | true =>
+    rw [hp] at h
+    cases hd' : checkIndU32MaxSkipCore fn slice liveIn st (st + 1)
+        (some ((extDec slice[st]?).s0, (extDec slice[st]?).s1, (extDec slice[st]?).s2)) with
     | some d' =>
       rw [hd'] at h; cases h
-      exact checkIndU32MaxSkipCore_spec hd'
-        (Or.inr ⟨sTmp0, a0, b0, rfl, rfl, extM_addM64_eq h0⟩)
+      exact checkIndU32MaxSkipCore_spec hd' (Or.inr ⟨_, _, _, rfl, rfl, extDec_tag hp⟩)
     | none => rw [hd'] at h; exact checkIndU32MaxSkipCore_spec h (Or.inl ⟨rfl, rfl⟩)
 
 public theorem checkIndU32MaxGuardAt_spec {fn : FnInfo} {slice : Array Instr}
@@ -1610,61 +1574,34 @@ public theorem checkIndU32MaxGuardAt_spec {fn : FnInfo} {slice : Array Instr}
         (·.toNat < fn.numSlots.toNat)) = true ∧
       indSlotsAllDistinct
         [d.sIdx, d.sLim, d.sArr, d.sVals, d.sTbl, d.sBest, d.sMax, d.sTmp, d.sCmp] = true := by
-  unfold checkIndU32MaxGuardAt at h; dsimp (config := { zeta := false }) only at h
+  unfold checkIndU32MaxGuardAt at h
   obtain ⟨_, h⟩ := km_ite_none h
-  refine km_bind3 h fun sTmp sArr sIdx h0 h =>
-    km_bind3 h fun sCmp sVals sTmp1 h1 h =>
-    km_bind2 h fun sCmp2 negPc h2 h =>
-    km_bind2 h fun sBest sIdx3 h3 h =>
-    km_bind1 h fun skipPc h4 h =>
-    km_bind3 h fun sTmp5 sTmp5s sh h5 h =>
-    km_bind3 h fun sTmp6 sTbl sTmp6i h6 h =>
-    km_bind4 h fun sCmp7 sTmp7 sMax shCmp h7 h =>
-    km_bind4 h fun sBest8 sCmp8 sIdx8 sBest8b h8 h =>
-    km_bind4 h fun sMax9 sCmp9 sTmp9 sMax9b h9 h =>
-    km_bind5 h fun sIdxT sLim backPc idx32 exitOff htail h => ?_
-  dsimp only at h
-  obtain ⟨hok, hd⟩ := km_ite_some h; subst hd
-  let c25 := km_and_eq_true_left hok; let c24 := km_and_eq_true_left c25
-  let c23 := km_and_eq_true_left c24
-  let c22 := km_and_eq_true_left c23; let c21 := km_and_eq_true_left c22
-  let c20 := km_and_eq_true_left c21
-  let c19 := km_and_eq_true_left c20; let c18 := km_and_eq_true_left c19
-  let c17 := km_and_eq_true_left c18
-  let c16 := km_and_eq_true_left c17; let c15 := km_and_eq_true_left c16
-  let c14 := km_and_eq_true_left c15
-  let c13 := km_and_eq_true_left c14; let c12 := km_and_eq_true_left c13
-  let c11 := km_and_eq_true_left c12
-  let c10 := km_and_eq_true_left c11; let c9 := km_and_eq_true_left c10
-  let c8 := km_and_eq_true_left c9
-  let c7 := km_and_eq_true_left c8; let c6 := km_and_eq_true_left c7
-  let c5 := km_and_eq_true_left c6
-  let c4 := km_and_eq_true_left c5; let c3 := km_and_eq_true_left c4
-  let c2 := km_and_eq_true_left c3; let c1 := km_and_eq_true_left c2
-  have h1' : slice[st + 1]? = some (.ld1x sCmp sVals sTmp 0 255) := by
-    rw [km_beq_right c4] at h1; exact extM_ld1x_eq h1
-  have h2' : slice[st + 2]? = some (.jslt8 sCmp negPc) := by
-    rw [km_beq_right c5] at h2; exact extM_jslt8_eq h2
-  have h3' : slice[st + 3]? = some (.mov sBest sIdx) := by
-    rw [km_beq_right c6] at h3; exact extM_mov_eq h3
-  have h5' : slice[st + 5]? = some (.lshrI sTmp sTmp sh) := by
-    rw [km_beq_right c7, km_beq_right c8] at h5; exact extM_lshrI_eq h5
-  have h6' : slice[st + 6]? = some (.ld4x sTmp sTbl sTmp 0 0xffffffff) := by
-    rw [km_beq_right c9, km_beq_right c10] at h6; exact extM_ld4x_eq h6
-  have h7' := by rw [km_beq_right c11, km_beq_right c12] at h7; exact extM_cmpUgt_eq h7
-  have h8' : slice[st + 8]? = some (.select sBest sCmp sIdx sBest) := by
-    rw [km_beq_right c13, km_beq_right c14, km_beq_right c15, km_beq_right c16] at h8
-    exact extM_select_eq h8
-  have h9' : slice[st + 9]? = some (.select sMax sCmp sTmp sMax) := by
-    rw [km_beq_right c17, km_beq_right c18, km_beq_right c19, km_beq_right c20] at h9
-    exact extM_select_eq h9
-  have htail' : extM_tail slice (st + 10) = some (sIdx, sLim, backPc, idx32, exitOff) := by
-    rw [km_beq_right c21] at htail; exact htail
-  exact ⟨shCmp, negPc, skipPc, backPc, rfl, dec_0 (km_and_eq_true_left c1), km_beq_right c1,
-    km_beq_right c2, km_beq_right c3,
-    extM_ld4x_eq h0, h1', h2', h3', extM_jmp_eq h4, h5', h6', h7', h8', h9', htail',
-    km_beq_right c22,
-    Bool.and_eq_true _ _ |>.mpr ⟨km_and_eq_true_right c23, km_and_eq_true_right c24⟩,
-      km_and_eq_true_right c25, km_and_eq_true_right hok⟩
+  refine withDec6_elim h fun d0 d1 d3 d5 d6 d7 hr0 hr1 hr3 hr5 hr6 hr7 h => ?_
+  obtain ⟨ht0, h⟩ := km_ite_bind h
+  refine km_bind5 h fun sIdxT sLim backPc idx32 exitOff htail h => ?_
+  obtain ⟨hok, hd⟩ := km_ite_some h
+  refine ba3k hok fun hg1 hg2 hg3 =>
+    ba8k hg1 fun ht1 h1s hjslt hneg ht3 h3s hjmp hskip =>
+    ba12k hg2 fun ht5 h5a h5b ht6 h6a h6b ht7 h7a h7b hsel1 hsel2 hidxT =>
+    ba7k hg3 fun hex hbk hlv hd1 hd2 hall hdist => ?_
+  have h1' : slice[st + 1]? = some (.ld1x d1.s0 d1.s1 d0.s0 0 255) := by
+    have h' : slice[st + 1]? = _ := extRel_tag hr1 ht1; rw [beq_iff_eq.mp h1s] at h'; exact h'
+  have h3' : slice[st + 3]? = some (.mov d3.s0 d0.s2) := by
+    have h' : slice[st + 3]? = _ := extRel_tag hr3 ht3; rw [beq_iff_eq.mp h3s] at h'; exact h'
+  have h5' : slice[st + 5]? = some (.lshrI d0.s0 d0.s0 d5.b0) := by
+    have h' : slice[st + 5]? = _ := extRel_tag hr5 ht5
+    rw [beq_iff_eq.mp h5a, beq_iff_eq.mp h5b] at h'; exact h'
+  have h6' : slice[st + 6]? = some (.ld4x d0.s0 d6.s1 d0.s0 0 0xffffffff) := by
+    have h' : slice[st + 6]? = _ := extRel_tag hr6 ht6
+    rw [beq_iff_eq.mp h6a, beq_iff_eq.mp h6b] at h'; exact h'
+  have h7' : slice[st + 7]? = some (.cmp 4 d1.s0 d0.s0 d7.s2 d7.b0) ∨
+      slice[st + 7]? = some (.cmp 2 d1.s0 d7.s2 d0.s0 d7.b0) := by
+    have h' : _ ∨ _ := extRel_tag hr7 ht7; rw [beq_iff_eq.mp h7a, beq_iff_eq.mp h7b] at h'; exact h'
+  rw [beq_iff_eq.mp hidxT] at htail
+  rw [← hd]
+  exact ⟨d7.b0, _, _, backPc, rfl, dec_0 hex, beq_iff_eq.mp hbk, beq_iff_eq.mp hneg,
+    beq_iff_eq.mp hskip, extRel_tag hr0 ht0, h1', beq_iff_eq.mp hjslt, h3', beq_iff_eq.mp hjmp,
+    h5', h6', h7', beq_iff_eq.mp hsel1, beq_iff_eq.mp hsel2, htail, beq_iff_eq.mp hlv,
+    (Bool.and_eq_true _ _).mpr ⟨hd1, hd2⟩, hall, hdist⟩
 
 end LeanQbe.T.FastInterp
