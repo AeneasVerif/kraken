@@ -122,16 +122,53 @@ private theorem roHints_det {m_ro : Mem 64} {o : BitVec 64} {h1 h2 : RoHintsVal}
     rcases r2 with ⟨_, _, _, _, _, hb0, hb1, hb2, hb3⟩
     rw [roCell8_det ha0 hb0, roCell8_det ha1 hb1, roCell8_det ha2 hb2, roCell8_det ha3 hb3]
 
+private theorem bv8_eq_of_flags5 {a b : BitVec 8}
+    (hma : (a &&& 0xe0#8) = 0#8) (hmb : (b &&& 0xe0#8) = 0#8)
+    (h0 : (a &&& 1#8) = (b &&& 1#8))
+    (h1 : ((a >>> 1#8) &&& 1#8) = ((b >>> 1#8) &&& 1#8))
+    (h2 : ((a >>> 2#8) &&& 1#8) = ((b >>> 2#8) &&& 1#8))
+    (h3 : ((a >>> 3#8) &&& 1#8) = ((b >>> 3#8) &&& 1#8))
+    (h4 : ((a >>> 4#8) &&& 1#8) = ((b >>> 4#8) &&& 1#8)) : a = b := by
+  have hbit : ∀ (k : Nat), k < 5 →
+      ((a >>> BitVec.ofNat 8 k) &&& 1#8) = ((b >>> BitVec.ofNat 8 k) &&& 1#8) →
+      a.getLsbD k = b.getLsbD k := by
+    intro k hk heq
+    have hlsb := congrArg (fun v : BitVec 8 => v.getLsbD 0) heq
+    simpa [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
+      Nat.mod_eq_of_lt (by omega : k < 256)] using hlsb
+  have hhi : ∀ (x : BitVec 8) (k : Nat), 5 ≤ k → k < 8 →
+      (x &&& 0xe0#8) = 0#8 → x.getLsbD k = false := by
+    intro x k hk1 hk2 hm
+    have hlsb := congrArg (fun v : BitVec 8 => v.getLsbD k) hm
+    have hmask : (0xe0#8 : BitVec 8).getLsbD k = true := by
+      match k with
+      | 5 | 6 | 7 => decide
+      | 0 | 1 | 2 | 3 | 4 | _ + 8 => omega
+    simpa [BitVec.getLsbD_and, hmask] using hlsb
+  refine BitVec.eq_of_getLsbD_eq (fun i hi => ?_)
+  match i with
+  | 0 =>
+    have hlsb := congrArg (fun v : BitVec 8 => v.getLsbD 0) h0
+    simpa [BitVec.getLsbD_and] using hlsb
+  | 1 => exact hbit 1 (by omega) h1
+  | 2 => exact hbit 2 (by omega) h2
+  | 3 => exact hbit 3 (by omega) h3
+  | 4 => exact hbit 4 (by omega) h4
+  | 5 => rw [hhi a 5 (by omega) (by omega) hma, hhi b 5 (by omega) (by omega) hmb]
+  | 6 => rw [hhi a 6 (by omega) (by omega) hma, hhi b 6 (by omega) (by omega) hmb]
+  | 7 => rw [hhi a 7 (by omega) (by omega) hma, hhi b 7 (by omega) (by omega) hmb]
+  | _ + 8 => omega
+
 private theorem roConstInfo_induct_unpack {m_ro : Mem 64} {o v : BitVec 64} {ci : RoConstInfoVal}
     (h : RoConstInfo m_ro o ci) (hcv : RoCell64 m_ro (o + 8#64) v) (ht : roConstInfoTag ci = 5#32) :
-    ∃ (cv : RoConstVal) (np ni nn : Nat) (all ct : List RoNameVal) (isRec isU isRefl : BitVec 8)
+    ∃ (cv : RoConstVal) (np ni nn : Nat) (all ct : List RoNameVal) (isRec isU fl : BitVec 8)
       (cvP npP niP allP ctP nnP : BitVec 64),
-      ci = .inductInfo cv np ni nn all ct isRec isU isRefl ∧
+      ci = .inductInfo cv np ni nn all ct isRec isU fl ∧
       RoCell64 m_ro (v + 8#64) cvP ∧ RoCell64 m_ro (v + 16#64) npP ∧
       RoCell64 m_ro (v + 24#64) niP ∧ RoCell64 m_ro (v + 32#64) allP ∧
       RoCell64 m_ro (v + 40#64) ctP ∧ RoCell64 m_ro (v + 48#64) nnP ∧
       RoCell8 m_ro (v + 56#64) isRec ∧ RoCell8 m_ro (v + 57#64) isU ∧
-      RoCell8 m_ro (v + 58#64) isRefl ∧
+      RoInductFlags5 m_ro v fl ∧
       RoConstValRep m_ro cvP cv ∧ RoNat m_ro npP np ∧ RoNat m_ro niP ni ∧
       RoListName m_ro allP all ∧ RoListName m_ro ctP ct ∧ RoNat m_ro nnP nn := by
   cases ci <;> simp [roConstInfoTag] at ht
@@ -870,22 +907,34 @@ theorem lk_ro_check_pin_entry_wp (Γ : Env)
                   exact hJh () m2 ⟨rfl, by rw [h0, h1, h2, h3]⟩
         · refine wp_cmp_eq_jnz (fun hk2 => ?_) (fun _ => ?_)
           · refine wp_cmp_ne_jnz (fun _ => hFail0 ws m rfl hm) (fun ht5 => ?_)
-            obtain ⟨gcv, gnp, gni, gnn, gall, gct, grec, gu, grefl,
+            obtain ⟨gcv, gnp, gni, gnn, gall, gct, grec, gu, gfl,
               gcvP, gnpP, gniP, gallP, gctP, gnnP, rfl, hgcv, hgnp, hgni, hgall, hgct, hgnn,
-              hgrec, hgu, hgrefl, hgcvR, hgnpR, hgniR, hgallR, hgctR, hgnnR⟩ :=
+              hgrec, hgu, hgfl, hgcvR, hgnpR, hgniR, hgallR, hgctR, hgnnR⟩ :=
               roConstInfo_induct_unpack hgot hgcV ht5
-            obtain ⟨ecv, enp, eni, enn, eall, ect, erec, eu, erefl,
+            obtain ⟨ecv, enp, eni, enn, eall, ect, erec, eu, efl,
               ecvP, enpP, eniP, eallP, ectP, ennP, rfl, hecv, henp, heni, heall, hect, henn,
-              herec, heu, herefl, hecvR, henpR, heniR, heallR, hectR, hennR⟩ :=
+              herec, heu, hefl, hecvR, henpR, heniR, heallR, hectR, hennR⟩ :=
               roConstInfo_induct_unpack hexp hecV (hteq.symm.trans ht5)
+            rcases hgfl with ⟨hgMask, hg50, hg51, hg52, hg53, hg54⟩
+            rcases hefl with ⟨heMask, he50, he51, he52, he53, he54⟩
             refine wp_check_u8_ne_imm hGet8 49#32 0#8 hgu hmR (hFail0 ws m rfl hm) rfl
               fun hgu0 => ?_
             refine wp_check_u8_ne_imm hGet8 49#32 0#8 heu hmR (hFail0 ws m rfl hm) rfl
               fun heu0 => ?_
             refine wp_check_u8_ne_pair hGet8 48#32 hgrec herec hmR (hFail0 ws m rfl hm) rfl
               fun hrecEq => ?_
-            refine wp_check_u8_ne_pair hGet8 50#32 hgrefl herefl hmR (hFail0 ws m rfl hm) rfl
-              fun hreflEq => ?_
+            refine wp_check_u8_ne_pair hGet8 50#32 hg50 he50 hmR (hFail0 ws m rfl hm) rfl
+              fun h50Eq => ?_
+            refine wp_check_u8_ne_pair hGet8 51#32 hg51 he51 hmR (hFail0 ws m rfl hm) rfl
+              fun h51Eq => ?_
+            refine wp_check_u8_ne_pair hGet8 52#32 hg52 he52 hmR (hFail0 ws m rfl hm) rfl
+              fun h52Eq => ?_
+            refine wp_check_u8_ne_pair hGet8 53#32 hg53 he53 hmR (hFail0 ws m rfl hm) rfl
+              fun h53Eq => ?_
+            refine wp_check_u8_ne_pair hGet8 54#32 hg54 he54 hmR (hFail0 ws m rfl hm) rfl
+              fun h54Eq => ?_
+            have hflEq : gfl = efl :=
+              bv8_eq_of_flags5 hgMask heMask h50Eq h51Eq h52Eq h53Eq h54Eq
             refine wp_call_ro_ctor_get hGet (by simpa using hgcv) hmR ?_
             refine wp_call_ro_ctor_get hGet (by simpa using hecv) hmR ?_
             refine wp_call_ro_check_cval hCval hgcvR hecvR hwl hwsL hcap hm ?_
@@ -908,7 +957,7 @@ theorem lk_ro_check_pin_entry_wp (Γ : Env)
             refine wp_call_ro_list_name_eq hListNm hgctR hectR hm1R ?_
             intro r3 hr3 hr301
             refine hQ r3 ws1 m1 hws1L (fun h1 => ?_) hr301 hm1
-            simp [roCheckPinEntryPure, hk2, hgu0, heu0, hrecEq, hreflEq, hcvEq,
+            simp [roCheckPinEntryPure, hk2, hgu0, heu0, hrecEq, hflEq, hcvEq,
               hnpEq, hniEq, hnnEq, hallEq, hr3 h1]
           · refine wp_cmp_eq_jnz (fun hk3 => ?_) (fun _ => ?_)
             · refine wp_cmp_ne_jnz (fun _ => hFail0 ws m rfl hm) (fun ht6 => ?_)

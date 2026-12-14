@@ -151,9 +151,10 @@ theorem lkCheckNoLooseBVars_data_sound {e : LkExpr} (hb : e.BVarRangeBounded)
     (h : lkDataLooseBVarRange e.data = 0) : e.structLooseBVarRange = 0 :=
   (lkExpr_data_invariant e hb).1.symm.trans h
 
-/-- Believer trust-level check flag matching `environment.cpp:272`. -/
-@[expose] def lkAddDeclCheckFlag (trustLevel : Nat) (check : Bool) : Bool :=
-  check && trustLevel ≤ 1024
+/-- Check flag matching upstream `environment.cpp:275-307`: always obeys `check`
+unconditionally (never consults `LEAN_BELIEVER_TRUST_LEVEL`). -/
+@[expose] def lkAddDeclCheckFlag (_trustLevel : Nat) (check : Bool) : Bool :=
+  check
 
 /-- Abstract pure type-checker oracle modeling `LkAddDeclTcOps`. -/
 structure LkTcOracle where
@@ -1519,19 +1520,16 @@ theorem wpRoInd_while_record_mem {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
               (fun _ _ _ _ => False)
     else Q (13#32, ()) m2) m1
 
-/-- Top-level 7-tag dispatcher CPS contract for `lk_env_add_decl` (`environment.cpp:270-300`). -/
+/-- Top-level 7-tag dispatcher CPS contract for `lk_env_add_decl` (`environment.cpp:275-307`):
+always obeys `check` unconditionally. -/
 @[expose] def lkEnvAddDeclSpec (Ψ : CodeSpecEnv)
     (S_quot : Spec [i64, i64, i64] [i32])
     (S_ax S_def S_thm S_opq S_mut : Spec [i64, i64, i64, i64, i32, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32, i64] [i32] :=
   fun (rt, pool, env, decl, check, ops, ()) m Q _ =>
     if rt = 0#64 ∨ env = 0#64 ∨ decl = 0#64 then Q (13#32, ()) m
-    else if check ≠ 0#32 then
-      lkCps lkEnvTrustLevelSpec (env, ()) (fun (tl, ()) m1 =>
-        lkEnvAddDeclDispatchSpec Ψ S_quot S_ax S_def S_thm S_opq S_mut
-          rt pool env decl ops (if tl.toNat ≤ 1024 then 1#32 else 0#32) Q m1) m
     else lkEnvAddDeclDispatchSpec Ψ S_quot S_ax S_def S_thm S_opq S_mut
-      rt pool env decl ops 0#32 Q m
+      rt pool env decl ops (if check ≠ 0#32 then 1#32 else 0#32) Q m
 
 end
 
@@ -2320,15 +2318,14 @@ theorem lk_env_add_mutual_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     · rw [ite_eq_right hchk] at h; have hchk0 : check = 0#32 := Classical.not_not.mp hchk
       subst hchk0; sym => fsteps; ftactic => exact h
 
-/-- FrameCalc `wpRoInd` proof for top-level `lk_env_add_decl` (`environment.cpp:270-300`,
-verifying `trust_level > 1024` believer flag and all 7 `Declaration` tags `0..6`). -/
+/-- FrameCalc `wpRoInd` proof for top-level `lk_env_add_decl` (`environment.cpp:275-307`,
+always obeying `check` unconditionally across all 7 `Declaration` tags `0..6`). -/
 theorem lk_env_add_decl_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (S_quot : Spec [i64, i64, i64] [i32])
     (S_ax S_def S_thm S_opq S_mut : Spec [i64, i64, i64, i64, i32, i64] [i32])
     (hQuotM : SpecMono S_quot) (hAxM : SpecMono S_ax) (hDefM : SpecMono S_def)
     (hThmM : SpecMono S_thm) (hOpqM : SpecMono S_opq) (hMutM : SpecMono S_mut)
     (hKind : Γ.Has "lk_decl_kind" lkObjTagSpec)
-    (hTrust : Γ.Has "lk_env_trust_level" lkEnvTrustLevelSpec)
     (hQuot : Γ.Has "lk_env_add_quot" S_quot) (hAx : Γ.Has "lk_env_add_axiom" S_ax)
     (hDef : Γ.Has "lk_env_add_defn" S_def) (hThm : Γ.Has "lk_env_add_thm" S_thm)
     (hOpq : Γ.Has "lk_env_add_opaque" S_opq) (hMut : Γ.Has "lk_env_add_mutual" S_mut) :
@@ -2402,15 +2399,7 @@ theorem lk_env_add_decl_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
       rw [ite_eq_right hk6] at hd; sym => fsteps
     · intro J hJ
       by_cases hchk : check ≠ 0#32
-      · rw [ite_eq_left hchk] at h; sym => fsteps; ftactic =>
-        rbind hTrust lkEnvTrustLevelSpec_mono' h tl
-        by_cases hle : tl.toNat ≤ 1024
-        · rw [ite_eq_left hle] at h
-          have hule : tl.ule 1024#32 = true := by simp [BitVec.ule, hle]
-          sym => fsteps; ftactic => exact h
-        · rw [ite_eq_right hle] at h
-          have hule : tl.ule 1024#32 = false := by simp [BitVec.ule, hle]
-          sym => fsteps; ftactic => exact h
+      · rw [ite_eq_left hchk] at h; sym => fsteps; ftactic => exact h
       · rw [ite_eq_right hchk] at h; have hchk0 : check = 0#32 := Classical.not_not.mp hchk
         subst hchk0; sym => fsteps; ftactic => exact h
 

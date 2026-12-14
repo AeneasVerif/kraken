@@ -135,7 +135,9 @@ inductive RoHintsVal where
   | regular (b0 b1 b2 b3 : BitVec 8)
   deriving DecidableEq
 
-/-- Pure structural Lean `4.37.0` `ConstantInfo` (`0..7`). -/
+/-- Pure structural Lean `4.38.0` `ConstantInfo` (`0..7`). For `inductInfo`, `flags5` packs the 5
+extra `InductiveVal` scalar booleans (`+50..+54`: `isImpredicative`, `isK`, `hasProjections`,
+`hasEta`, `hasLargeElim`) into bits `0..4` (bits `5..7` zero). -/
 inductive RoConstInfoVal where
   | axInfo (cval : RoConstVal) (isUnsafe : BitVec 8)
   | defnInfo (cval : RoConstVal) (val : RoExprVal) (hints : RoHintsVal)
@@ -144,7 +146,7 @@ inductive RoConstInfoVal where
   | opaqueInfo (cval : RoConstVal)
   | quotInfo (cval : RoConstVal)
   | inductInfo (cval : RoConstVal) (numParams numIndices numNested : Nat)
-      (all ctors : List RoNameVal) (isRec isUnsafe isRefl : BitVec 8)
+      (all ctors : List RoNameVal) (isRec isUnsafe flags5 : BitVec 8)
   | ctorInfo (cval : RoConstVal) (induct : RoNameVal) (cidx numParams numFields : Nat)
       (isUnsafe : BitVec 8)
   | recInfo (cval : RoConstVal) (all : List RoNameVal)
@@ -196,10 +198,10 @@ def roCheckPinEntryPure (got exp : RoConstInfoVal) (kind : BitVec 32) : Bool :=
     | _, _ => false
   else if kind == 2#32 then
     match got, exp with
-    | .inductInfo gcv gp gi gn gall gct grec 0#8 grefl,
-      .inductInfo ecv ep ei en eall ect erec 0#8 erefl =>
+    | .inductInfo gcv gp gi gn gall gct grec 0#8 gfl,
+      .inductInfo ecv ep ei en eall ect erec 0#8 efl =>
       gcv == ecv && gp == ep && gi == ei && gn == en &&
-      gall == eall && gct == ect && grec == erec && grefl == erefl
+      gall == eall && gct == ect && grec == erec && gfl == efl
     | _, _ => false
   else if kind == 3#32 then
     match got, exp with
@@ -426,7 +428,19 @@ def RoHints (m_ro : Mem 64) (o : BitVec 64) : RoHintsVal → Prop
       RoCell8 m_ro (o + 8#64) b0 ∧ RoCell8 m_ro (o + 9#64) b1 ∧
       RoCell8 m_ro (o + 10#64) b2 ∧ RoCell8 m_ro (o + 11#64) b3
 
-/-- Read-only Lean `4.37.0` `ConstantInfo` representation inside `m_ro` (`tags 0..7`). -/
+/-- Read-only realization of the 5 Lean `4.38.0` extra `InductiveVal` scalar booleans
+(`+50..+54` relative to `m_objs`, i.e., `v + 58..62`), bit-packed into `fl : BitVec 8`
+(bit 0 = `isImpredicative`, bit 1 = `isK`, bit 2 = `hasProjections`, bit 3 = `hasEta`,
+bit 4 = `hasLargeElim`, bits 5..7 = `0`). -/
+def RoInductFlags5 (m_ro : Mem 64) (v : BitVec 64) (fl : BitVec 8) : Prop :=
+  (fl &&& 0xe0#8) = 0#8 ∧
+  RoCell8 m_ro (v + 58#64) (fl &&& 1#8) ∧
+  RoCell8 m_ro (v + 59#64) ((fl >>> 1#8) &&& 1#8) ∧
+  RoCell8 m_ro (v + 60#64) ((fl >>> 2#8) &&& 1#8) ∧
+  RoCell8 m_ro (v + 61#64) ((fl >>> 3#8) &&& 1#8) ∧
+  RoCell8 m_ro (v + 62#64) ((fl >>> 4#8) &&& 1#8)
+
+/-- Read-only Lean `4.38.0` `ConstantInfo` representation inside `m_ro` (`tags 0..7`). -/
 def RoConstInfo (m_ro : Mem 64) (o : BitVec 64) : RoConstInfoVal → Prop
   | .axInfo cv isU =>
     ∃ (hdr v cvP : BitVec 64),
@@ -463,7 +477,7 @@ def RoConstInfo (m_ro : Mem 64) (o : BitVec 64) : RoConstInfoVal → Prop
       v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 ∧
       RoCell64 m_ro o hdr ∧ RoCell64 m_ro (o + 8#64) v ∧
       RoCell64 m_ro (v + 8#64) cvP ∧ RoConstValRep m_ro cvP cv
-  | .inductInfo cv np ni nn all ct isRec isU isRefl =>
+  | .inductInfo cv np ni nn all ct isRec isU fl =>
     ∃ (hdr v cvP npP niP allP ctP nnP : BitVec 64),
       o ≠ 0#64 ∧ (o &&& 1#64) = 0#64 ∧ hdrTag hdr = 5#32 ∧
       v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 ∧
@@ -472,7 +486,7 @@ def RoConstInfo (m_ro : Mem 64) (o : BitVec 64) : RoConstInfoVal → Prop
       RoCell64 m_ro (v + 24#64) niP ∧ RoCell64 m_ro (v + 32#64) allP ∧
       RoCell64 m_ro (v + 40#64) ctP ∧ RoCell64 m_ro (v + 48#64) nnP ∧
       RoCell8 m_ro (v + 56#64) isRec ∧ RoCell8 m_ro (v + 57#64) isU ∧
-      RoCell8 m_ro (v + 58#64) isRefl ∧
+      RoInductFlags5 m_ro v fl ∧
       RoConstValRep m_ro cvP cv ∧ RoNat m_ro npP np ∧ RoNat m_ro niP ni ∧
       RoListName m_ro allP all ∧ RoListName m_ro ctP ct ∧ RoNat m_ro nnP nn
   | .ctorInfo cv ind cidx np nf isU =>

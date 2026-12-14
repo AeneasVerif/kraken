@@ -772,7 +772,11 @@ u64 lks1_mk_induct_ci(u64 *cur, u64 end, u64 cv, u64 nparams, u32 is_unsafe) {
   *((u64 *)(iv + 48ULL)) = 1ULL;
   *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_IS_REC_OFF)) = (u8)0;
   *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_IS_UNSAFE_OFF)) = (u8)is_unsafe;
-  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_IS_REFL_OFF)) = (u8)0;
+  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_IS_IMPRED_OFF)) = (u8)0;
+  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_IS_K_OFF)) = (u8)0;
+  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_HAS_PROJS_OFF)) = (u8)0;
+  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_HAS_ETA_OFF)) = (u8)0;
+  *((u8 *)(iv + 8ULL + (u64)LK_INDUCT_HAS_LARGE_OFF)) = (u8)1;
   u64 ci = lks1_bump(cur, end, 16ULL);
   lks1_init_hdr(ci, LK_CINFO_INDUCT, 1u, 16u, 0);
   *((u64 *)(ci + 8ULL)) = iv;

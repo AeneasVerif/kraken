@@ -24,9 +24,9 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # AAPCS64 AArch64 Tarjan SCC Plan & Materialized `TFlatFn`s (`Lk3aTypeCheckerArm64Plan`)
 
 Strictly AArch64 isolated plan module (`0` Amd64/`Kraken.X64` imports, `<= std3`, `0` `sorry`):
-condenses all `99` C++0 `TypeChecker` functions of `lkTcEngineSccMod` via `Scc.sccOrder` +
-`MainLinkSccAuto.{classifyScc, tightExtMinEntry}` (`45` acyclic singletons + `1` `54`-fn cyclic
-`whnf ↔ recursor ↔ infer ↔ defeq` SCC), lowers all `99` functions in parallel via `MainFlat`, and
+condenses all `101` C++0 `TypeChecker` functions of `lkTcEngineSccMod` via `Scc.sccOrder` +
+`MainLinkSccAuto.{classifyScc, tightExtMinEntry}` (`45` acyclic singletons + `1` `56`-fn cyclic
+`whnf ↔ recursor ↔ infer ↔ defeq` SCC), lowers all `101` functions in parallel via `MainFlat`, and
 emits the materialized first-order `TFlatFn` + `BudgetModule` + per-function `(lhs, rhs)` goals
 proved in parallel by shards `Lk3aTypeCheckerArm64S0..S7` and linked by `Lk3aTypeCheckerArm64Test`.
 -/
@@ -124,10 +124,10 @@ run_cmd do
         acc := (s, sccB) :: acc
     chunkPlans := chunkPlans.push (isAcyc, ext0, recSigs, cEntriesRev.reverse.toArray)
   let items := allItemsRev.reverse
-  if items.length != 99 then
-    throwError "expected 99 budget fns, got {items.length}"
+  if items.length != 101 then
+    throwError "expected 101 budget fns, got {items.length}"
   let bmNames := items.map (·.1.name)
-  if bmNames.eraseDups.length != 99 then
+  if bmNames.eraseDups.length != 101 then
     throwError "duplicate fn names in Tarjan SCC plan (arm64)"
   if !(fns.all fun f => bmNames.contains f.name) then
     throwError "missing fn in Tarjan SCC plan (arm64)"

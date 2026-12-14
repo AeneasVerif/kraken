@@ -266,7 +266,7 @@ u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
   return 1ULL;
 }
 
-u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
+u64 lk_env_find_raw(BiPool *pool, LkEnv *env, u64 name) {
   if ((u64)env == 0ULL || name == 0ULL) {
     return 0ULL;
   }
@@ -298,8 +298,13 @@ u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
   return 0ULL;
 }
 
+u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
+  u64 r = lk_env_find_raw(pool, env, name);
+  return (r == LK_UP_FIND_UNFORCED) ? 0ULL : r;
+}
+
 u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name) {
-  return (lk_env_find(pool, env, name) != 0ULL) ? 1u : 0u;
+  return (lk_env_find_raw(pool, env, name) != 0ULL) ? 1u : 0u;
 }
 
 u64 lk_env_find_kind(BiPool *pool, LkEnv *env, u64 name, u32 expected_tag) {
@@ -318,7 +323,7 @@ u64 lk_env_find_delta(BiPool *pool, LkEnv *env, u64 name) {
   u64 ci = lk_env_find(pool, env, name);
   if (ci != 0ULL) {
     u32 k = lk_cinfo_kind(ci);
-    if (k == LK_CINFO_DEFN || k == LK_CINFO_THM) {
+    if (k == LK_CINFO_DEFN) {
       return ci;
     }
   }
@@ -504,7 +509,7 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
 
 end
 
-#guard lkEnv_fns.length == 22
+#guard lkEnv_fns.length == 23
 #guard (lkEnvMod.fns.map Fn.name).eraseDups.length == lkEnvMod.fns.length
 #guard lkEnvMod.checkAcyclicTrie == true
 #guard lkEnv_fns.all (fun f => f.as.length <= 5)
@@ -517,7 +522,7 @@ theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   intro f hf
   simp only [lkEnv_fns, lkEnvCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_env_init_wf
   · exact lk_env_attach_upstream_wf
   · exact lk_env_detach_upstream_wf
@@ -527,6 +532,7 @@ theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   · exact lk_env_trust_level_wf
   · exact lk_env_destroy_wf
   · exact lk_env_rehash_wf
+  · exact lk_env_find_raw_wf
   · exact lk_env_find_wf
   · exact lk_env_contains_wf
   · exact lk_env_find_kind_wf

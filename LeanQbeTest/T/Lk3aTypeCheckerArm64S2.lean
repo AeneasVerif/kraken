@@ -110,7 +110,7 @@ theorem lkTcArm64_f90_cm :
     rfl (by t_kernel_rfl)
 
 theorem lkTcArm64_f98_cm :
-    compileModuleTablesAux armIsa armLegalTarget 0 lkTcArm64_c45_ext [] 0 []
+    compileModuleTablesAux armIsa armLegalTarget 0 lkTcArm64_c43_ext [] 0 []
       lkTcArm64_f98_fns lkTcArm64_f98_hints =
     .ok (lkTcArm64_f98_code, lkTcArm64_f98_bnds) :=
   compileModuleTablesAux_of_flat_eq (ffs := lkTcArm64_f98_flat) rfl

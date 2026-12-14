@@ -631,7 +631,8 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   if (lk_env_contains((BiPool *)0, env, nm_a) != 1u ||
       lk_env_contains((BiPool *)0, env, nm_b) != 1u) { return 308ULL; }
   (void)lk_dec(rt, d_mut);
-  /* 5. Believer trust level boundary: 1024 checks (rejects fail_check), 1025 skips check! */
+  /* 5. P0-A1 soundness: `lk_env_add_decl` ALWAYS obeys `check` unconditionally even at
+   * trust_level = 1025 (> 1024); ONLY `check == 0u` skips checking! */
   mc->fail_check = LK_ERR_TYPE_EXPECTED;
   mc->check_calls = 0u;
   lk_inc(nm_u); lk_inc(prop);
@@ -639,8 +640,13 @@ u64 lk3b_test_mutual_and_trust(u64 arena, u64 arena_len) {
   if (lk_env_add_decl(rt, (void *)0, env, d_ax, 1u, ops) != LK_ERR_TYPE_EXPECTED) { return 309ULL; }
   if (mc->check_calls != 1u) { return 310ULL; }
   mc->check_calls = 0u;
-  if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax, 1u, ops) != LK_ERR_OK) { return 311ULL; }
-  if (mc->check_calls != 0u || lk_env_contains((BiPool *)0, env_hi, nm_u) != 1u) { return 312ULL; }
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax, 1u, ops) != LK_ERR_TYPE_EXPECTED) {
+    return 311ULL;
+  }
+  if (mc->check_calls != 1u || lk_env_contains((BiPool *)0, env_hi, nm_u) != 0u) { return 312ULL; }
+  mc->check_calls = 0u;
+  if (lk_env_add_decl(rt, (void *)0, env_hi, d_ax, 0u, ops) != LK_ERR_OK) { return 314ULL; }
+  if (mc->check_calls != 0u || lk_env_contains((BiPool *)0, env_hi, nm_u) != 1u) { return 315ULL; }
   /* Even at trust_level=1025, LK_DECL_QUOT STILL enforces Eq validation! */
   if (lk_env_add_decl(rt, (void *)0, env_hi, LK_DECL_QUOT, 1u, ops) != LK_ERR_UNKNOWN_CONSTANT) {
     return 313ULL;

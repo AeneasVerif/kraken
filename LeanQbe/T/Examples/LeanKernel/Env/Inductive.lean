@@ -63,26 +63,23 @@ meta import LeanQbe.T.Native.Std3Guard
 # Phase 1 Mutual Non-Nested Inductives (`Env/Inductive`, `LK-3b.2`)
 
 Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `0` `stackalloc`, acyclic, `<= 6`
-args, `<= std3`) C++0 port of upstream Lean `4.37.0` `src/kernel/inductive.cpp` lines `122-869`
-and `1210-1236`:
+args, `<= std3`) C++0 port of upstream Lean `4.38.0` `src/kernel/inductive.cpp` lines `122-874`
+and `1222-1250`:
 1. **Clean POD TypeChecker Callback Table (`LkIndTcOps`, `sizeof == 56`)**:
    - `whnf_fn`, `infer_fn`, `check_fn`, `ensure_sort_fn`, `ensure_type_fn`, `is_def_eq_fn`
      (each taking `(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, ...)`), plus
      `void *tc_ctx`.
-2. **Pre-Checks (`inductive.cpp:122-152, 1210-1236`)**:
+2. **Pre-Checks (`inductive.cpp:122-152, 1222-1250`)**:
    - `lk_ind_check_no_nested_aux`: rejects any `Const` or `Proj` whose name has prefix `_nested`.
-   - `lk_ind_check_uniform_ind_occs`: syntactic pre-`whnf` walk (`lean::for_each_offset_tpl`)
-     verifying every occurrence of any `I ∈ d.types` in constructor types has
-     `const_levels == lparams_to_levels(lparams)` and exact bvars `#(offset - 1) .. #(offset - np)`
-     while descending into over-applied index arguments.
-3. **Full Mutual Non-Nested Pipeline (`lk_ind_add_core`, `inductive.cpp:155-869`)**:
-   - Duplicate universe parameter check, `check_inductive_types`, `is_rec` / `is_reflexive`,
-     `declare_inductive_types`, `check_constructors` (field sort `is_geq || normalizes_to_zero`,
-     strict positivity `check_positivity` + `is_valid_ind_app` rejecting negative and index
-     occurrences, skipped iff `is_unsafe`), `declare_constructors`, `elim_only_at_universe_zero` +
-     `init_elim_level`, `init_K_target`, `mk_rec_infos`, `mk_rec_rules`, `declare_recursors`
-     (with `lk_expr_infer_implicit(..., 1u)`), defensive self-check `check_recursors`, and
-     transactional rollback erasing every provisionally inserted constant on any error or OOM.
+   - `lk_ind_precheck_decl`: checks no mvars/fvars, no loose bvars, no `_nested`, uniform occs.
+3. **Full 12-Step 4.38.0 Mutual Non-Nested Pipeline (`lk_ind_add_core`, `inductive.cpp:154-874`)**:
+   - `check_dup_lparams` -> `check_inductive_types` (validating `is_impredicative` & mutual
+     agreement on `is_impredicative`/`has_large_elim`) -> `init_projs_eta` (per-type
+     `m_has_projs`/`m_has_eta`) -> `init_k_target` (explicit `is_k`) -> `check_large_elim` ->
+     `init_elim_level` -> `check_constructors` (under temporary `axInfo` decls per issue 16649 and
+     `m_is_impredicative || is_geq`) -> `declare_inductive_types` (7-flag `InductiveVal`) ->
+     `declare_constructors` -> `mk_rec_infos` -> `declare_recursors` (empty `rules` when
+     `!m_has_large_elim`) -> `check_recursors`, with transactional rollback on any error/OOM.
 -/
 
 set_option autoImplicit false
@@ -158,9 +155,13 @@ cpp0_header! "lk_inductive.hpp" "
 #define LK_IND_ERR_REC_CHECK       15u
 #define LK_IND_ERR_NESTED_LOOSE_BV 16u
 #define LK_IND_ERR_NESTED_RESTORE  17u
+#define LK_IND_ERR_INVALID_FLAG    18u
+#define LK_IND_ERR_LOOSE_BVAR      19u
 
+#define LK_IND_TC_ERR_IDX          0xFFFFFFFFFFFFFFFDULL
 #define LK_IND_NOT_FOUND           0xFFFFFFFFFFFFFFFEULL
 #define LK_IND_OOM_IDX             0xFFFFFFFFFFFFFFFFULL
+#define LK_IND_RULES_TC_ERR        2ULL
 
 /* POD callback table matching TypeChecker's C ABI (<= 6 args per callback). */
 using LkIndWhnfFn       = u64 (*)(void *, LkEnv *, LkLocalCtx *, u32, u64);
@@ -224,10 +225,14 @@ struct LkIndState {
   u64           m_levels;
   u64           m_result_level;
   u32           m_is_not_zero;
+  u32           m_is_impredicative;
+  u32           m_has_large_elim;
   u32           m_K_target;
   u64           m_elim_level;
   u64           tmp_fvar;
   u64          *nindices;
+  u8           *m_has_projs;
+  u8           *m_has_eta;
   LkIndRecInfo *rec_infos;
   u64           rec_infos_len;
   LkIndObjVec   ind_types;
@@ -271,6 +276,7 @@ extern \"C\" {
   u64 lk_expr_instantiate_lparams_checked(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs);
   u64 lk_expr_infer_implicit(LkRuntime *rt, u64 e, u32 strict);
   u64 lk_cval_mk(LkRuntime *rt, u64 name, u64 lparams, u64 ty);
+  u64 lk_ax_val_mk(LkRuntime *rt, u64 cval, u32 is_unsafe);
   u64 lk_induct_val_mk(LkRuntime *rt, u64 cv, u64 np, u64 ni, u64 all, u64 ctors);
   u64 lk_induct_val_finish(LkRuntime *rt, u64 o, u64 nnested, u32 flags);
   u64 lk_induct_val_nparams(u64 v);
@@ -280,7 +286,11 @@ extern \"C\" {
   u64 lk_induct_val_nnested(u64 v);
   u32 lk_induct_val_is_rec(u64 v);
   u32 lk_induct_val_is_unsafe(u64 v);
-  u32 lk_induct_val_is_reflexive(u64 v);
+  u32 lk_induct_val_is_impredicative(u64 v);
+  u32 lk_induct_val_is_k(u64 v);
+  u32 lk_induct_val_has_projections(u64 v);
+  u32 lk_induct_val_has_eta(u64 v);
+  u32 lk_induct_val_has_large_elim(u64 v);
   u64 lk_ctor_val_mk(LkRuntime *rt, u64 cv, u64 ind, u64 cidx, u64 np, u64 nf);
   u64 lk_ctor_val_set_unsafe(u64 o, u32 is_unsafe);
   u64 lk_ctor_val_induct(u64 v);
@@ -301,6 +311,7 @@ extern \"C\" {
   u64 lk_rec_val_rules(u64 v);
   u32 lk_rec_val_k(u64 v);
   u32 lk_rec_val_is_unsafe(u64 v);
+  u64 lk_cinfo_mk_ax(LkRuntime *rt, u64 v);
   u64 lk_cinfo_mk_induct(LkRuntime *rt, u64 v);
   u64 lk_cinfo_mk_ctor(LkRuntime *rt, u64 v);
   u64 lk_cinfo_mk_rec(LkRuntime *rt, u64 v);
@@ -311,6 +322,7 @@ extern \"C\" {
   u64 lk_cinfo_type(u64 ci);
   u64 lk_ctor_decl_mk(LkRuntime *rt, u64 name, u64 ty);
   u64 lk_indtype_mk(LkRuntime *rt, u64 name, u64 ty, u64 ctors);
+  u64 lk_indtype_mk_flags(LkRuntime *rt, u64 name, u64 ty, u64 ctors, u32 flags);
   u64 lk_decl_mk_induct(LkRuntime *rt, u64 lparams, u64 nparams, u64 types, u32 is_unsafe);
   u32 lk_decl_kind(u64 d);
   u64 lk_decl_induct_lparams(u64 d);
@@ -320,6 +332,11 @@ extern \"C\" {
   u64 lk_indtype_name(u64 it);
   u64 lk_indtype_type(u64 it);
   u64 lk_indtype_ctors(u64 it);
+  u32 lk_indtype_is_impredicative(u64 it);
+  u32 lk_indtype_is_k(u64 it);
+  u32 lk_indtype_has_projections(u64 it);
+  u32 lk_indtype_has_eta(u64 it);
+  u32 lk_indtype_has_large_elim(u64 it);
   u64 lk_ctor_decl_name(u64 cd);
   u64 lk_ctor_decl_type(u64 cd);
   u64 lk_mk_rec_name(LkRuntime *rt, u64 decl_name);
@@ -386,14 +403,14 @@ extern \"C\" {
   u32 lk_ind_check_positivity(LkIndState *st, u64 t);
   u32 lk_ind_check_inductive_types(LkIndState *st);
   u32 lk_ind_compute_is_rec(LkIndState *st);
-  u32 lk_ind_compute_is_reflexive(LkIndState *st);
   u64 lk_ind_all_names_list(LkIndState *st);
   u32 lk_ind_declare_inductive_types(LkIndState *st);
   u32 lk_ind_check_constructors(LkIndState *st);
   u32 lk_ind_declare_constructors(LkIndState *st);
-  u32 lk_ind_elim_only_at_zero(LkIndState *st);
-  u32 lk_ind_init_elim_level(LkIndState *st);
+  u32 lk_ind_init_projs_eta(LkIndState *st);
   u32 lk_ind_init_k_target(LkIndState *st);
+  u32 lk_ind_check_large_elim(LkIndState *st);
+  u32 lk_ind_init_elim_level(LkIndState *st);
   u64 lk_ind_get_rec_levels(LkIndState *st);
   u64 lk_ind_get_rec_lparams(LkIndState *st);
   u32 lk_ind_collect_cs_minors(LkIndState *st, LkIndObjVec *Cs, LkIndObjVec *minors);
@@ -871,17 +888,16 @@ extern \"C\" u32 lk_ind_check_uniform_ind_occs(LkRuntime *rt, BiPool *pool, u64 
   return out_err;
 }
 
-/* Full pre-check (`inductive.cpp:1224-1236`): mvar/fvar, `_nested` prefix, & uniform occs. */
+/* Full pre-check (`inductive.cpp:1236-1250`): mvar/fvar, loose bvar, `_nested`, uniform occs. */
 extern \"C\" u32 lk_ind_precheck_decl(LkRuntime *rt, BiPool *pool, u64 decl) {
-  if (lk_decl_kind(decl) != LK_DECL_INDUCT) {
-    return LK_IND_ERR_INVALID;
-  }
+  if (lk_decl_kind(decl) != LK_DECL_INDUCT) { return LK_IND_ERR_INVALID; }
   u64 it_list = lk_decl_induct_types(decl);
   while (lk_is_scalar(it_list) == 0u) {
     u64 it = lk_ctor_get(it_list, 0u);
     u64 ity = lk_indtype_type(it);
     u32 rc = lk_ind_check_no_mvar_fvar(ity);
     if (rc != LK_IND_OK) { return rc; }
+    if (lk_expr_has_loose_bvars(ity) != 0u) { return LK_IND_ERR_LOOSE_BVAR; }
     rc = lk_ind_check_no_nested_aux(rt, pool, ity);
     if (rc != LK_IND_OK) { return rc; }
     u64 cs = lk_indtype_ctors(it);
@@ -889,6 +905,7 @@ extern \"C\" u32 lk_ind_precheck_decl(LkRuntime *rt, BiPool *pool, u64 decl) {
       u64 cty = lk_ctor_decl_type(lk_ctor_get(cs, 0u));
       rc = lk_ind_check_no_mvar_fvar(cty);
       if (rc != LK_IND_OK) { return rc; }
+      if (lk_expr_has_loose_bvars(cty) != 0u) { return LK_IND_ERR_LOOSE_BVAR; }
       rc = lk_ind_check_no_nested_aux(rt, pool, cty);
       if (rc != LK_IND_OK) { return rc; }
       cs = lk_ctor_get(cs, 1u);
@@ -939,9 +956,7 @@ extern \"C\" u64 lk_ind_mk_local_decl_for(LkIndState *st, u64 pi_expr) {
 }
 
 extern \"C\" void lk_ind_state_destroy(LkIndState *st, u32 do_rollback) {
-  if ((u64)st == 0ULL) {
-    return;
-  }
+  if ((u64)st == 0ULL) { return; }
   LkRuntime *rt = st->rt;
   if (do_rollback != 0u) {
     u64 k = st->added_names.size;
@@ -961,9 +976,9 @@ extern \"C\" void lk_ind_state_destroy(LkIndState *st, u32 do_rollback) {
     }
     c0_mheap_free(&rt->mh, (u64)st->rec_infos);
   }
-  if ((u64)st->nindices != 0ULL) {
-    c0_mheap_free(&rt->mh, (u64)st->nindices);
-  }
+  if ((u64)st->m_has_eta != 0ULL) { c0_mheap_free(&rt->mh, (u64)st->m_has_eta); }
+  if ((u64)st->m_has_projs != 0ULL) { c0_mheap_free(&rt->mh, (u64)st->m_has_projs); }
+  if ((u64)st->nindices != 0ULL) { c0_mheap_free(&rt->mh, (u64)st->nindices); }
   lk_ind_objvec_destroy(rt, &st->added_names);
   lk_ind_objvec_destroy(rt, &st->ind_cnsts);
   lk_ind_objvec_destroy(rt, &st->params);
@@ -979,9 +994,7 @@ extern \"C\" void lk_ind_state_destroy(LkIndState *st, u32 do_rollback) {
 extern \"C\" LkIndState * lk_ind_state_new(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 decl, u64 nnested, LkIndTcOps *ops) {
   u64 raw = c0_mheap_malloc(&rt->mh, sizeof(LkIndState));
-  if (raw == 0ULL) {
-    return (LkIndState *)0ULL;
-  }
+  if (raw == 0ULL) { return (LkIndState *)0ULL; }
   LkIndState *st = (LkIndState *)raw;
   st->rt = rt;
   st->pool = pool;
@@ -998,10 +1011,14 @@ extern \"C\" LkIndState * lk_ind_state_new(
   st->m_levels = LK_LIST_NIL;
   st->m_result_level = LK_LEVEL_ZERO;
   st->m_is_not_zero = 0u;
+  st->m_is_impredicative = 0u;
+  st->m_has_large_elim = 0u;
   st->m_K_target = 0u;
   st->m_elim_level = LK_LEVEL_ZERO;
   st->tmp_fvar = LK_LIST_NIL;
   st->nindices = (u64 *)0ULL;
+  st->m_has_projs = (u8 *)0ULL;
+  st->m_has_eta = (u8 *)0ULL;
   st->rec_infos = (LkIndRecInfo *)0ULL;
   st->rec_infos_len = 0ULL;
   lk_ind_objvec_init(&st->ind_types);
@@ -1009,10 +1026,7 @@ extern \"C\" LkIndState * lk_ind_state_new(
   lk_ind_objvec_init(&st->ind_cnsts);
   lk_ind_objvec_init(&st->added_names);
   u64 pfx = lk_ind_mk_ind_fresh_name(rt);
-  if (pfx == 0ULL) {
-    lk_ind_state_destroy(st, 0u);
-    return (LkIndState *)0ULL;
-  }
+  if (pfx == 0ULL) { lk_ind_state_destroy(st, 0u); return (LkIndState *)0ULL; }
   lk_ngen_init(&st->ngen, pfx);
   lk_dec(rt, pfx);
   u64 ts = lk_decl_induct_types(decl);
@@ -1025,14 +1039,20 @@ extern \"C\" LkIndState * lk_ind_state_new(
   }
   if (st->ind_types.size > 0ULL) {
     u64 nraw = c0_mheap_malloc(&rt->mh, st->ind_types.size << 3ULL);
-    if (nraw == 0ULL) {
+    u64 praw = c0_mheap_malloc(&rt->mh, st->ind_types.size);
+    u64 eraw = c0_mheap_malloc(&rt->mh, st->ind_types.size);
+    st->nindices = (u64 *)nraw;
+    st->m_has_projs = (u8 *)praw;
+    st->m_has_eta = (u8 *)eraw;
+    if (nraw == 0ULL || praw == 0ULL || eraw == 0ULL) {
       lk_ind_state_destroy(st, 0u);
       return (LkIndState *)0ULL;
     }
-    st->nindices = (u64 *)nraw;
     u64 i = 0ULL;
     while (i < st->ind_types.size) {
       st->nindices[i] = 0ULL;
+      st->m_has_projs[i] = 0u;
+      st->m_has_eta[i] = 0u;
       i = i + 1ULL;
     }
   }
@@ -1145,25 +1165,17 @@ extern \"C\" u64 lk_ind_get_I_indices(LkIndState *st, u64 t, LkIndObjVec *out_in
 extern \"C\" u64 lk_ind_is_rec_argument(LkIndState *st, u64 t) {
   lean::ScopedLctx guard(st->rt, &st->lctx);
   u64 cur = lk_ind_tc_whnf(st, t);
-  if (cur == 0ULL) {
-    return LK_IND_OOM_IDX;
-  }
+  if (cur == 0ULL) { return LK_IND_TC_ERR_IDX; }
   lean::scoped_obj_ref own_cur(st->rt, cur);
   while (lk_obj_tag(own_cur.raw()) == LK_EXPR_FORALLE) {
     u64 local = lk_ind_mk_local_decl_for(st, own_cur.raw());
-    if (local == 0ULL) {
-      return LK_IND_OOM_IDX;
-    }
+    if (local == 0ULL) { return LK_IND_OOM_IDX; }
     lean::scoped_obj_ref own_loc(st->rt, local);
     u64 inst = lk_expr_instantiate1(st->rt, lk_ctor_get(own_cur.raw(), 2u), own_loc.raw());
-    if (inst == 0ULL) {
-      return LK_IND_OOM_IDX;
-    }
+    if (inst == 0ULL) { return LK_IND_OOM_IDX; }
     lean::scoped_obj_ref own_inst(st->rt, inst);
     u64 nw = lk_ind_tc_whnf(st, own_inst.raw());
-    if (nw == 0ULL) {
-      return LK_IND_OOM_IDX;
-    }
+    if (nw == 0ULL) { return LK_IND_TC_ERR_IDX; }
     own_cur.reset(nw);
   }
   return lk_ind_is_valid_ind_app(st, own_cur.raw());
@@ -1176,44 +1188,25 @@ extern \"C\" u32 lk_ind_check_positivity(LkIndState *st, u64 t) {
   lean::scoped_obj_ref own_cur(st->rt, t);
   while (1) {
     u64 w = lk_ind_tc_whnf(st, own_cur.raw());
-    if (w == 0ULL) {
-      return LK_IND_ERR_TC_FAILED;
-    }
+    if (w == 0ULL) { return LK_IND_ERR_TC_FAILED; }
     own_cur.reset(w);
     u32 ho = lk_ind_has_ind_occ(st, own_cur.raw());
-    if (ho == LK_RES_OOM) {
-      return LK_IND_ERR_OOM;
-    }
-    if (ho == 0u) {
-      return LK_IND_OK;
-    }
+    if (ho == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+    if (ho == 0u) { return LK_IND_OK; }
     if (lk_obj_tag(own_cur.raw()) == LK_EXPR_FORALLE) {
       u32 dho = lk_ind_has_ind_occ(st, lk_ctor_get(own_cur.raw(), 1u));
-      if (dho == LK_RES_OOM) {
-        return LK_IND_ERR_OOM;
-      }
-      if (dho != 0u) {
-        return LK_IND_ERR_NON_POSITIVE;
-      }
+      if (dho == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+      if (dho != 0u) { return LK_IND_ERR_NON_POSITIVE; }
       u64 local = lk_ind_mk_local_decl_for(st, own_cur.raw());
-      if (local == 0ULL) {
-        return LK_IND_ERR_OOM;
-      }
+      if (local == 0ULL) { return LK_IND_ERR_OOM; }
       lean::scoped_obj_ref own_loc(st->rt, local);
       u64 next = lk_expr_instantiate1(st->rt, lk_ctor_get(own_cur.raw(), 2u), own_loc.raw());
-      if (next == 0ULL) {
-        return LK_IND_ERR_OOM;
-      }
+      if (next == 0ULL) { return LK_IND_ERR_OOM; }
       own_cur.reset(next);
     } else {
       u64 vid = lk_ind_is_valid_ind_app(st, own_cur.raw());
-      if (vid == LK_IND_OOM_IDX) {
-        return LK_IND_ERR_OOM;
-      }
-      if (vid != LK_IND_NOT_FOUND) {
-        return LK_IND_OK;
-      }
-      return LK_IND_ERR_NON_POSITIVE;
+      if (vid == LK_IND_OOM_IDX) { return LK_IND_ERR_OOM; }
+      return (vid != LK_IND_NOT_FOUND) ? LK_IND_OK : LK_IND_ERR_NON_POSITIVE;
     }
   }
   return LK_IND_OK;
@@ -1240,12 +1233,10 @@ static u32 add_const_tracked(LkIndState *st, u64 cinfo, u64 name_borrowed) {
   return LK_IND_OK;
 }
 
-/* Upstream `check_inductive_types` (`inductive.cpp:242-293`). */
+/* Upstream `check_inductive_types` (`inductive.cpp:242-303`). */
 extern \"C\" u32 lk_ind_check_inductive_types(LkIndState *st) {
   u64 lvls = lk_level_lparams_to_levels(st->rt, st->lparams);
-  if (lvls == 0ULL) {
-    return LK_IND_ERR_OOM;
-  }
+  if (lvls == 0ULL) { return LK_IND_ERR_OOM; }
   lk_dec(st->rt, st->m_levels);
   st->m_levels = lvls;
   u64 d_idx = 0ULL;
@@ -1253,49 +1244,33 @@ extern \"C\" u32 lk_ind_check_inductive_types(LkIndState *st) {
     u64 ind_type = st->ind_types.data[d_idx];
     u64 nm = lk_indtype_name(ind_type);
     u64 orig_ty = lk_indtype_type(ind_type);
-    if (lk_env_contains(st->pool, st->env, nm) != 0u) {
-      return LK_IND_ERR_DUP_NAME;
-    }
+    if (lk_env_contains(st->pool, st->env, nm) != 0u) { return LK_IND_ERR_DUP_NAME; }
     u64 rec_nm = lk_mk_rec_name(st->rt, nm);
-    if (rec_nm == 0ULL) {
-      return LK_IND_ERR_OOM;
-    }
+    if (rec_nm == 0ULL) { return LK_IND_ERR_OOM; }
     u32 rec_exists = lk_env_contains(st->pool, st->env, rec_nm);
     lk_dec(st->rt, rec_nm);
-    if (rec_exists != 0u) {
-      return LK_IND_ERR_DUP_NAME;
-    }
+    if (rec_exists != 0u) { return LK_IND_ERR_DUP_NAME; }
     u32 mfrc = lk_ind_check_no_mvar_fvar(orig_ty);
-    if (mfrc != LK_IND_OK) {
-      return mfrc;
-    }
+    if (mfrc != LK_IND_OK) { return mfrc; }
     u64 chk = lk_ind_tc_check(st, orig_ty, st->lparams);
-    if (chk == 0ULL) {
-      return LK_IND_ERR_TC_FAILED;
-    }
+    if (chk == 0ULL) { return LK_IND_ERR_TC_FAILED; }
     lk_dec(st->rt, chk);
     st->nindices[d_idx] = 0ULL;
     u64 i = 0ULL;
     u64 w0 = lk_ind_tc_whnf(st, orig_ty);
-    if (w0 == 0ULL) {
-      return LK_IND_ERR_TC_FAILED;
-    }
+    if (w0 == 0ULL) { return LK_IND_ERR_TC_FAILED; }
     lean::scoped_obj_ref own_ty(st->rt, w0);
     while (lk_obj_tag(own_ty.raw()) == LK_EXPR_FORALLE) {
       if (i < st->nparams) {
         if (d_idx == 0ULL) {
           u64 param = lk_ind_mk_local_decl_for(st, own_ty.raw());
-          if (param == 0ULL) {
-            return LK_IND_ERR_OOM;
-          }
+          if (param == 0ULL) { return LK_IND_ERR_OOM; }
           if (lk_ind_objvec_push_owned(st->rt, &st->params, param) == 0u) {
             return LK_IND_ERR_OOM;
           }
           u64 inst = lk_expr_instantiate1(
             st->rt, lk_ctor_get(own_ty.raw(), 2u), st->params.data[i]);
-          if (inst == 0ULL) {
-            return LK_IND_ERR_OOM;
-          }
+          if (inst == 0ULL) { return LK_IND_ERR_OOM; }
           own_ty.reset(inst);
         } else {
           u64 pt = lk_lctx_get_type(&st->lctx, lk_ctor_get(st->params.data[i], 0u));
@@ -1305,67 +1280,57 @@ extern \"C\" u32 lk_ind_check_inductive_types(LkIndState *st) {
           }
           u64 inst = lk_expr_instantiate1(
             st->rt, lk_ctor_get(own_ty.raw(), 2u), st->params.data[i]);
-          if (inst == 0ULL) {
-            return LK_IND_ERR_OOM;
-          }
+          if (inst == 0ULL) { return LK_IND_ERR_OOM; }
           own_ty.reset(inst);
         }
         i = i + 1ULL;
       } else {
         u64 local = lk_ind_mk_local_decl_for(st, own_ty.raw());
-        if (local == 0ULL) {
-          return LK_IND_ERR_OOM;
-        }
+        if (local == 0ULL) { return LK_IND_ERR_OOM; }
         lean::scoped_obj_ref own_loc(st->rt, local);
         u64 inst = lk_expr_instantiate1(st->rt, lk_ctor_get(own_ty.raw(), 2u), own_loc.raw());
-        if (inst == 0ULL) {
-          return LK_IND_ERR_OOM;
-        }
+        if (inst == 0ULL) { return LK_IND_ERR_OOM; }
         own_ty.reset(inst);
         st->nindices[d_idx] = st->nindices[d_idx] + 1ULL;
       }
       u64 nw = lk_ind_tc_whnf(st, own_ty.raw());
-      if (nw == 0ULL) {
-        return LK_IND_ERR_TC_FAILED;
-      }
+      if (nw == 0ULL) { return LK_IND_ERR_TC_FAILED; }
       own_ty.reset(nw);
     }
-    if (i != st->nparams) {
-      return LK_IND_ERR_PARAM_MISMATCH;
-    }
+    if (i != st->nparams) { return LK_IND_ERR_PARAM_MISMATCH; }
     u64 sort_e = lk_ind_tc_ensure_sort(st, own_ty.raw());
-    if (sort_e == 0ULL) {
-      return LK_IND_ERR_NOT_SORT;
-    }
+    if (sort_e == 0ULL) { return LK_IND_ERR_NOT_SORT; }
     lean::scoped_obj_ref own_sort(st->rt, sort_e);
     u64 lvl = lk_ctor_get(own_sort.raw(), 0u);
+    u32 it_impred = (lk_indtype_is_impredicative(ind_type) != 0u) ? 1u : 0u;
+    u32 it_le = (lk_indtype_has_large_elim(ind_type) != 0u) ? 1u : 0u;
     if (d_idx == 0ULL) {
       lk_inc(lvl);
       lk_dec(st->rt, st->m_result_level);
       st->m_result_level = lvl;
       u32 nz = lk_level_is_never_zero(st->rt, st->m_result_level);
-      if (nz == LK_RES_OOM) {
-        return LK_IND_ERR_OOM;
-      }
+      if (nz == LK_RES_OOM) { return LK_IND_ERR_OOM; }
       st->m_is_not_zero = nz;
+      st->m_has_large_elim = it_le;
+      st->m_is_impredicative = it_impred;
+      if (st->m_is_impredicative != 0u) {
+        u32 z = lk_level_normalizes_to_zero(st->rt, st->m_result_level);
+        if (z == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+        if (z == 0u) { return LK_IND_ERR_INVALID_FLAG; }
+      }
     } else {
       u32 eq = lk_level_is_equivalent(st->rt, st->pool, lvl, st->m_result_level);
-      if (eq == LK_RES_OOM) {
-        return LK_IND_ERR_OOM;
-      }
-      if (eq == 0u) {
-        return LK_IND_ERR_UNIV_MISMATCH;
+      if (eq == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+      if (eq == 0u) { return LK_IND_ERR_UNIV_MISMATCH; }
+      if (it_impred != st->m_is_impredicative || it_le != st->m_has_large_elim) {
+        return LK_IND_ERR_INVALID_FLAG;
       }
     }
     lk_inc(nm);
     lk_inc(st->m_levels);
     u64 ic = lk_expr_mk_const(st->rt, nm, st->m_levels);
-    if (ic == 0ULL) {
-      return LK_IND_ERR_OOM;
-    }
-    if (lk_ind_objvec_push_owned(st->rt, &st->ind_cnsts, ic) == 0u) {
-      return LK_IND_ERR_OOM;
-    }
+    if (ic == 0ULL) { return LK_IND_ERR_OOM; }
+    if (lk_ind_objvec_push_owned(st->rt, &st->ind_cnsts, ic) == 0u) { return LK_IND_ERR_OOM; }
     d_idx = d_idx + 1ULL;
   }
   return LK_IND_OK;
@@ -1379,45 +1344,8 @@ extern \"C\" u32 lk_ind_compute_is_rec(LkIndState *st) {
       u64 t = lk_ctor_decl_type(lk_ctor_get(cs, 0u));
       while (lk_obj_tag(t) == LK_EXPR_FORALLE) {
         u32 ho = lk_ind_has_ind_occ(st, lk_ctor_get(t, 1u));
-        if (ho != 0u) {
-          return ho;
-        }
+        if (ho != 0u) { return ho; }
         t = lk_ctor_get(t, 2u);
-      }
-      cs = lk_ctor_get(cs, 1u);
-    }
-    idx = idx + 1ULL;
-  }
-  return 0u;
-}
-
-extern \"C\" u32 lk_ind_compute_is_reflexive(LkIndState *st) {
-  lean::ScopedLctx guard(st->rt, &st->lctx);
-  u64 idx = 0ULL;
-  while (idx < st->ind_types.size) {
-    u64 cs = lk_indtype_ctors(st->ind_types.data[idx]);
-    while (lk_is_scalar(cs) == 0u) {
-      u64 t0 = lk_ctor_decl_type(lk_ctor_get(cs, 0u));
-      lk_inc(t0);
-      lean::scoped_obj_ref own_t(st->rt, t0);
-      while (lk_obj_tag(own_t.raw()) == LK_EXPR_FORALLE) {
-        u64 arg_ty = lk_ctor_get(own_t.raw(), 1u);
-        if (lk_obj_tag(arg_ty) == LK_EXPR_FORALLE) {
-          u32 ho = lk_ind_has_ind_occ(st, arg_ty);
-          if (ho != 0u) {
-            return ho;
-          }
-        }
-        u64 local = lk_ind_mk_local_decl_for(st, own_t.raw());
-        if (local == 0ULL) {
-          return LK_RES_OOM;
-        }
-        lean::scoped_obj_ref own_loc(st->rt, local);
-        u64 nxt = lk_expr_instantiate1(st->rt, lk_ctor_get(own_t.raw(), 2u), own_loc.raw());
-        if (nxt == 0ULL) {
-          return LK_RES_OOM;
-        }
-        own_t.reset(nxt);
       }
       cs = lk_ctor_get(cs, 1u);
     }
@@ -1434,32 +1362,28 @@ extern \"C\" u64 lk_ind_all_names_list(LkIndState *st) {
     u64 nm = lk_indtype_name(st->ind_types.data[i]);
     lk_inc(nm);
     u64 node = lk_list_cons(st->rt, nm, acc);
-    if (node == 0ULL) {
-      return 0ULL;
-    }
+    if (node == 0ULL) { return 0ULL; }
     acc = node;
   }
   return acc;
 }
 
-/* Upstream `declare_inductive_types` (`inductive.cpp:348-363`). */
+/* Upstream `declare_inductive_types` (`inductive.cpp:335-349`), 4.38.0 7-flag `InductiveVal`. */
 extern \"C\" u32 lk_ind_declare_inductive_types(LkIndState *st) {
   u32 rec = lk_ind_compute_is_rec(st);
   if (rec == LK_RES_OOM) { return LK_IND_ERR_OOM; }
-  u32 refl = lk_ind_compute_is_reflexive(st);
-  if (refl == LK_RES_OOM) { return LK_IND_ERR_OOM; }
   u64 all = lk_ind_all_names_list(st);
   if (all == 0ULL) { return LK_IND_ERR_OOM; }
   lean::scoped_obj_ref own_all(st->rt, all);
-  u32 flags = (rec & 1u) | ((st->is_unsafe & 1u) << 1u) | ((refl & 1u) << 2u);
+  u32 base_flags = (rec & 1u) | ((st->is_unsafe & 1u) << 1u) |
+    ((st->m_is_impredicative & 1u) << 2u) | ((st->m_K_target & 1u) << 3u) |
+    ((st->m_has_large_elim & 1u) << 6u);
   u64 idx = 0ULL;
   while (idx < st->ind_types.size) {
     u64 it = st->ind_types.data[idx];
     u64 nm = lk_indtype_name(it);
     u64 ty = lk_indtype_type(it);
-    if (lk_env_contains(st->pool, st->env, nm) != 0u) {
-      return LK_IND_ERR_DUP_NAME;
-    }
+    if (lk_env_contains(st->pool, st->env, nm) != 0u) { return LK_IND_ERR_DUP_NAME; }
     LkIndObjVec *cn_raw = lk_ind_objvec_new(st->rt);
     if ((u64)cn_raw == 0ULL) { return LK_IND_ERR_OOM; }
     lean::ScopedObjVec cn_vec(st->rt, cn_raw);
@@ -1473,14 +1397,11 @@ extern \"C\" u32 lk_ind_declare_inductive_types(LkIndState *st) {
     }
     u64 cn_list = lk_ind_vec_to_list(st->rt, cn_vec.ptr()->data, cn_vec.ptr()->size);
     if (cn_list == 0ULL) { return LK_IND_ERR_OOM; }
-    lk_inc(nm);
-    lk_inc(st->lparams);
-    lk_inc(ty);
+    lk_inc(nm); lk_inc(st->lparams); lk_inc(ty);
     u64 cval = lk_cval_mk(st->rt, nm, st->lparams, ty);
-    if (cval == 0ULL) {
-      lk_dec(st->rt, cn_list);
-      return LK_IND_ERR_OOM;
-    }
+    if (cval == 0ULL) { lk_dec(st->rt, cn_list); return LK_IND_ERR_OOM; }
+    u32 flags = base_flags | (((u32)st->m_has_projs[idx] & 1u) << 4u) |
+      (((u32)st->m_has_eta[idx] & 1u) << 5u);
     lk_inc(own_all.raw());
     u64 ival = lk_induct_val_mk(
       st->rt, cval, lk_box(st->nparams), lk_box(st->nindices[idx]), own_all.raw(), cn_list);
@@ -1496,8 +1417,7 @@ extern \"C\" u32 lk_ind_declare_inductive_types(LkIndState *st) {
   return LK_IND_OK;
 }
 
-/* Upstream `check_constructors` (`inductive.cpp:444-485`). */
-extern \"C\" u32 lk_ind_check_constructors(LkIndState *st) {
+static u32 check_constructors_body(LkIndState *st) {
   u64 idx = 0ULL;
   while (idx < st->ind_types.size) {
     u64 it = st->ind_types.data[idx];
@@ -1511,17 +1431,11 @@ extern \"C\" u32 lk_ind_check_constructors(LkIndState *st) {
       u64 t0 = lk_ctor_decl_type(cnstr);
       u64 si = 0ULL;
       while (si < seen.ptr()->size) {
-        if (lk_name_eq(st->pool, seen.ptr()->data[si], nm) != 0u) {
-          return LK_IND_ERR_DUP_NAME;
-        }
+        if (lk_name_eq(st->pool, seen.ptr()->data[si], nm) != 0u) { return LK_IND_ERR_DUP_NAME; }
         si = si + 1ULL;
       }
-      if (lk_ind_objvec_push_borrowed(st->rt, seen.ptr(), nm) == 0u) {
-        return LK_IND_ERR_OOM;
-      }
-      if (lk_env_contains(st->pool, st->env, nm) != 0u) {
-        return LK_IND_ERR_DUP_NAME;
-      }
+      if (lk_ind_objvec_push_borrowed(st->rt, seen.ptr(), nm) == 0u) { return LK_IND_ERR_OOM; }
+      if (lk_env_contains(st->pool, st->env, nm) != 0u) { return LK_IND_ERR_DUP_NAME; }
       u32 mfrc = lk_ind_check_no_mvar_fvar(t0);
       if (mfrc != LK_IND_OK) { return mfrc; }
       u64 chk = lk_ind_tc_check(st, t0, st->lparams);
@@ -1548,13 +1462,11 @@ extern \"C\" u32 lk_ind_check_constructors(LkIndState *st) {
             u64 s = lk_ind_tc_ensure_type(st, dom);
             if (s == 0ULL) { return LK_IND_ERR_NOT_SORT; }
             lean::scoped_obj_ref own_s(st->rt, s);
-            u64 sl = lk_ctor_get(own_s.raw(), 0u);
-            u32 geq = lk_level_is_geq(st->rt, st->pool, st->m_result_level, sl);
-            if (geq == LK_RES_OOM) { return LK_IND_ERR_OOM; }
-            if (geq == 0u) {
-              u32 nz = lk_level_normalizes_to_zero(st->rt, st->m_result_level);
-              if (nz == LK_RES_OOM) { return LK_IND_ERR_OOM; }
-              if (nz == 0u) { return LK_IND_ERR_UNIV_TOO_BIG; }
+            if (st->m_is_impredicative == 0u) {
+              u64 sl = lk_ctor_get(own_s.raw(), 0u);
+              u32 geq = lk_level_is_geq(st->rt, st->pool, st->m_result_level, sl);
+              if (geq == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+              if (geq == 0u) { return LK_IND_ERR_UNIV_TOO_BIG; }
             }
             if (st->is_unsafe == 0u) {
               u32 pos = lk_ind_check_positivity(st, dom);
@@ -1579,6 +1491,37 @@ extern \"C\" u32 lk_ind_check_constructors(LkIndState *st) {
     idx = idx + 1ULL;
   }
   return LK_IND_OK;
+}
+
+/* Upstream `check_constructors` (`inductive.cpp:428-484`) under temp `axInfo` (issue 16649). */
+extern \"C\" u32 lk_ind_check_constructors(LkIndState *st) {
+  u64 n_added = 0ULL;
+  u32 rc = LK_IND_OK;
+  while (n_added < st->ind_types.size) {
+    u64 it = st->ind_types.data[n_added];
+    u64 nm = lk_indtype_name(it);
+    u64 ty = lk_indtype_type(it);
+    lk_inc(nm); lk_inc(st->lparams); lk_inc(ty);
+    u64 cval = lk_cval_mk(st->rt, nm, st->lparams, ty);
+    if (cval == 0ULL) { rc = LK_IND_ERR_OOM; break; }
+    u64 aval = lk_ax_val_mk(st->rt, cval, st->is_unsafe);
+    if (aval == 0ULL) { rc = LK_IND_ERR_OOM; break; }
+    u64 ci = lk_cinfo_mk_ax(st->rt, aval);
+    if (ci == 0ULL) { rc = LK_IND_ERR_OOM; break; }
+    u32 arc = lk_env_add_const(st->rt, st->pool, st->env, ci);
+    lk_dec(st->rt, ci);
+    if (arc != LK_ENV_OK) {
+      rc = (arc == LK_ENV_DUP) ? LK_IND_ERR_DUP_NAME : LK_IND_ERR_OOM;
+      break;
+    }
+    n_added = n_added + 1ULL;
+  }
+  if (rc == LK_IND_OK) { rc = check_constructors_body(st); }
+  while (n_added > 0ULL) {
+    n_added = n_added - 1ULL;
+    lk_env_erase(st->rt, st->pool, st->env, lk_indtype_name(st->ind_types.data[n_added]));
+  }
+  return rc;
 }
 
 /* Upstream `declare_constructors` (`inductive.cpp:487-507`). */
@@ -1677,71 +1620,84 @@ extern \"C\" u32 lk_ind_collect_cs_minors(
   return LK_IND_OK;
 }
 
-/* Upstream `elim_only_at_universe_zero` (`inductive.cpp:510-565`). Returns `0`/`1`, `2` OOM/err. */
-extern \"C\" u32 lk_ind_elim_only_at_zero(LkIndState *st) {
-  if (st->m_is_not_zero != 0u) { return 0u; }
-  if (st->ind_types.size > 1ULL) { return 1u; }
-  u64 ctors = lk_indtype_ctors(st->ind_types.data[0ULL]);
-  u64 num_intros = lk_list_len(ctors);
-  if (num_intros > 1ULL) { return 1u; }
-  if (num_intros == 0ULL) { return 0u; }
-  lean::ScopedLctx guard(st->rt, &st->lctx);
-  u64 t0 = lk_ctor_decl_type(lk_ctor_get(ctors, 0u));
-  lk_inc(t0);
-  lean::scoped_obj_ref own_t(st->rt, t0);
-  LkIndObjVec *chk_raw = lk_ind_objvec_new(st->rt);
-  if ((u64)chk_raw == 0ULL) { return 2u; }
-  lean::ScopedObjVec to_check(st->rt, chk_raw);
-  u64 i = 0ULL;
-  while (lk_obj_tag(own_t.raw()) == LK_EXPR_FORALLE) {
-    u64 fvar = lk_ind_mk_local_decl_for(st, own_t.raw());
-    if (fvar == 0ULL) { return 2u; }
-    lean::scoped_obj_ref own_fv(st->rt, fvar);
-    if (i >= st->nparams) {
-      u64 s = lk_ind_tc_ensure_type(st, lk_ctor_get(own_t.raw(), 1u));
-      if (s == 0ULL) { return 2u; }
-      u32 nz = lk_level_normalizes_to_zero(st->rt, lk_ctor_get(s, 0u));
-      lk_dec(st->rt, s);
-      if (nz == LK_RES_OOM) { return 2u; }
-      if (nz == 0u) {
-        if (lk_ind_objvec_push_borrowed(st->rt, to_check.ptr(), own_fv.raw()) == 0u) {
-          return 2u;
-        }
+/* Upstream `init_projs_eta` (`inductive.cpp:580-607`). */
+extern \"C\" u32 lk_ind_init_projs_eta(LkIndState *st) {
+  u64 idx = 0ULL;
+  while (idx < st->ind_types.size) {
+    u64 it = st->ind_types.data[idx];
+    u32 hp = (lk_indtype_has_projections(it) != 0u) ? 1u : 0u;
+    u32 he = (lk_indtype_has_eta(it) != 0u) ? 1u : 0u;
+    if (hp == 0u) {
+      if (he != 0u) { return LK_IND_ERR_INVALID_FLAG; }
+      st->m_has_projs[idx] = 0u;
+      st->m_has_eta[idx] = 0u;
+    } else {
+      if (lk_list_len(lk_indtype_ctors(it)) != 1ULL) { return LK_IND_ERR_INVALID_FLAG; }
+      if (st->nindices[idx] != 0ULL) { return LK_IND_ERR_INVALID_FLAG; }
+      if (st->m_is_impredicative != 0u) { return LK_IND_ERR_INVALID_FLAG; }
+      st->m_has_projs[idx] = 1u;
+      if (he != 0u) {
+        u32 rec = lk_ind_compute_is_rec(st);
+        if (rec == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+        if (rec != 0u) { return LK_IND_ERR_INVALID_FLAG; }
+        st->m_has_eta[idx] = 1u;
+      } else {
+        st->m_has_eta[idx] = 0u;
       }
     }
-    u64 nxt = lk_expr_instantiate1(st->rt, lk_ctor_get(own_t.raw(), 2u), own_fv.raw());
-    if (nxt == 0ULL) { return 2u; }
-    own_t.reset(nxt);
-    i = i + 1ULL;
+    idx = idx + 1ULL;
   }
-  LkIndObjVec *rargs_raw = lk_ind_objvec_new(st->rt);
-  if ((u64)rargs_raw == 0ULL) { return 2u; }
-  lean::ScopedObjVec rargs(st->rt, rargs_raw);
-  if (lk_ind_get_app_args(st->rt, own_t.raw(), rargs.ptr()) == 0ULL) { return 2u; }
-  u64 k = 0ULL;
-  while (k < to_check.ptr()->size) {
-    u64 arg = to_check.ptr()->data[k];
-    u32 found = 0u;
-    u64 j = 0ULL;
-    while (j < rargs.ptr()->size) {
-      u32 eq = lk_expr_eqv(st->rt, st->pool, arg, rargs.ptr()->data[j]);
-      if (eq == LK_RES_OOM) { return 2u; }
-      if (eq == 1u) {
-        found = 1u;
-        break;
-      }
-      j = j + 1ULL;
-    }
-    if (found == 0u) { return 1u; }
-    k = k + 1ULL;
-  }
-  return 0u;
+  return LK_IND_OK;
 }
 
+/* Upstream `init_K_target` (`inductive.cpp:552-578`). */
+extern \"C\" u32 lk_ind_init_k_target(LkIndState *st) {
+  st->m_K_target = (lk_indtype_is_k(st->ind_types.data[0ULL]) != 0u) ? 1u : 0u;
+  if (st->m_K_target == 0u) {
+    u64 k = 1ULL;
+    while (k < st->ind_types.size) {
+      if (lk_indtype_is_k(st->ind_types.data[k]) != 0u) { return LK_IND_ERR_INVALID_FLAG; }
+      k = k + 1ULL;
+    }
+    return LK_IND_OK;
+  }
+  if (st->ind_types.size != 1ULL) { return LK_IND_ERR_INVALID_FLAG; }
+  u32 nz = lk_level_normalizes_to_zero(st->rt, st->m_result_level);
+  if (nz == LK_RES_OOM) { return LK_IND_ERR_OOM; }
+  if (nz == 0u) { return LK_IND_ERR_INVALID_FLAG; }
+  u64 ctors = lk_indtype_ctors(st->ind_types.data[0ULL]);
+  if (lk_list_len(ctors) != 1ULL) { return LK_IND_ERR_INVALID_FLAG; }
+  u64 it = lk_ctor_decl_type(lk_ctor_get(ctors, 0u));
+  u64 i = 0ULL;
+  while (lk_obj_tag(it) == LK_EXPR_FORALLE) {
+    if (i < st->nparams) {
+      it = lk_ctor_get(it, 2u);
+    } else {
+      return LK_IND_ERR_INVALID_FLAG;
+    }
+    i = i + 1ULL;
+  }
+  return LK_IND_OK;
+}
+
+/* Upstream `check_large_elim` (`inductive.cpp:512-535`). */
+extern \"C\" u32 lk_ind_check_large_elim(LkIndState *st) {
+  if (st->m_has_large_elim == 0u) { return LK_IND_OK; }
+  if (st->m_is_impredicative != 0u) { return LK_IND_ERR_INVALID_FLAG; }
+  if (st->m_is_not_zero != 0u) { return LK_IND_OK; }
+  if (st->ind_types.size > 1ULL) { return LK_IND_ERR_INVALID_FLAG; }
+  u64 num_intros = lk_list_len(lk_indtype_ctors(st->ind_types.data[0ULL]));
+  if (num_intros == 0ULL) { return LK_IND_OK; }
+  if (num_intros == 1ULL) {
+    if (st->m_has_eta[0ULL] != 0u || st->m_K_target != 0u) { return LK_IND_OK; }
+    return LK_IND_ERR_INVALID_FLAG;
+  }
+  return LK_IND_ERR_INVALID_FLAG;
+}
+
+/* Upstream `init_elim_level` (`inductive.cpp:538-550`). */
 extern \"C\" u32 lk_ind_init_elim_level(LkIndState *st) {
-  u32 zonly = lk_ind_elim_only_at_zero(st);
-  if (zonly == 2u) { return LK_IND_ERR_TC_FAILED; }
-  if (zonly != 0u) {
+  if (st->m_has_large_elim == 0u) {
     lk_dec(st->rt, st->m_elim_level);
     st->m_elim_level = lk_level_zero();
     return LK_IND_OK;
@@ -1762,29 +1718,6 @@ extern \"C\" u32 lk_ind_init_elim_level(LkIndState *st) {
   if (lvl == 0ULL) { return LK_IND_ERR_OOM; }
   lk_dec(st->rt, st->m_elim_level);
   st->m_elim_level = lvl;
-  return LK_IND_OK;
-}
-
-/* Upstream `init_K_target` (`inductive.cpp:582-604`). */
-extern \"C\" u32 lk_ind_init_k_target(LkIndState *st) {
-  st->m_K_target = 0u;
-  if (st->ind_types.size != 1ULL) { return LK_IND_OK; }
-  u32 nz = lk_level_normalizes_to_zero(st->rt, st->m_result_level);
-  if (nz == LK_RES_OOM) { return LK_IND_ERR_OOM; }
-  if (nz == 0u) { return LK_IND_OK; }
-  u64 ctors = lk_indtype_ctors(st->ind_types.data[0ULL]);
-  if (lk_list_len(ctors) != 1ULL) { return LK_IND_OK; }
-  u64 it = lk_ctor_decl_type(lk_ctor_get(ctors, 0u));
-  u64 i = 0ULL;
-  while (lk_obj_tag(it) == LK_EXPR_FORALLE) {
-    if (i < st->nparams) {
-      it = lk_ctor_get(it, 2u);
-    } else {
-      return LK_IND_OK;
-    }
-    i = i + 1ULL;
-  }
-  st->m_K_target = 1u;
   return LK_IND_OK;
 }
 
@@ -1918,7 +1851,8 @@ extern \"C\" u32 lk_ind_mk_rec_infos(LkIndState *st) {
               return LK_IND_ERR_OOM;
             }
             u64 ridx = lk_ind_is_rec_argument(st, lk_ctor_get(own_t.raw(), 1u));
-            if (ridx == LK_IND_OOM_IDX) { return LK_IND_ERR_TC_FAILED; }
+            if (ridx == LK_IND_OOM_IDX) { return LK_IND_ERR_OOM; }
+            if (ridx == LK_IND_TC_ERR_IDX) { return LK_IND_ERR_TC_FAILED; }
             if (ridx != LK_IND_NOT_FOUND) {
               if (lk_ind_objvec_push_borrowed(st->rt, u_vec.ptr(), l) == 0u) {
                 return LK_IND_ERR_OOM;
@@ -1934,6 +1868,7 @@ extern \"C\" u32 lk_ind_mk_rec_infos(LkIndState *st) {
         if ((u64)id_raw == 0ULL) { return LK_IND_ERR_OOM; }
         lean::ScopedObjVec it_idxs(st->rt, id_raw);
         u64 it_idx = lk_ind_get_I_indices(st, own_t.raw(), it_idxs.ptr());
+        if (it_idx == LK_IND_OOM_IDX) { return LK_IND_ERR_OOM; }
         if (it_idx >= M) { return LK_IND_ERR_INVALID_RETURN; }
         u64 c_app = lk_ind_mk_app_borrowed(
           st->rt, st->rec_infos[it_idx].m_C, it_idxs.ptr()->size, it_idxs.ptr()->data);
@@ -1982,13 +1917,14 @@ extern \"C\" u32 lk_ind_mk_rec_infos(LkIndState *st) {
             if ((u64)uid_raw == 0ULL) { return LK_IND_ERR_OOM; }
             lean::ScopedObjVec u_idxs(st->rt, uid_raw);
             u64 u_it_idx = lk_ind_get_I_indices(st, own_uty.raw(), u_idxs.ptr());
+            if (u_it_idx == LK_IND_OOM_IDX) { return LK_IND_ERR_OOM; }
             if (u_it_idx >= M) { return LK_IND_ERR_NON_POSITIVE; }
             u64 uc_app = lk_ind_mk_app_borrowed(
               st->rt, st->rec_infos[u_it_idx].m_C, u_idxs.ptr()->size, u_idxs.ptr()->data);
             u64 u_app = lk_ind_mk_app_borrowed(st->rt, u_i, xs.ptr()->size, xs.ptr()->data);
             if (uc_app == 0ULL || u_app == 0ULL) {
-              lk_dec(st->rt, uc_app);
-              lk_dec(st->rt, u_app);
+              if (uc_app != 0ULL) { lk_dec(st->rt, uc_app); }
+              if (u_app != 0ULL) { lk_dec(st->rt, u_app); }
               return LK_IND_ERR_OOM;
             }
             u64 uc2 = lk_expr_mk_app(st->rt, uc_app, u_app);
@@ -2044,6 +1980,7 @@ lk_cpp0! lkIndRecDeclSrc "
 
 extern \"C\" u64 lk_ind_mk_rec_rules(
     LkIndState *st, u64 d_idx, LkIndObjVec *Cs, LkIndObjVec *minors, u64 *minor_idx_p) {
+  if (st->m_has_large_elim == 0u) { return lk_list_nil(); }
   u64 M = st->ind_types.size;
   u64 rec_lvls = lk_ind_get_rec_levels(st);
   if (rec_lvls == 0ULL) { return 0ULL; }
@@ -2087,6 +2024,7 @@ extern \"C\" u64 lk_ind_mk_rec_rules(
           if (lk_ind_objvec_push_owned(st->rt, b_u.ptr(), l) == 0u) { return 0ULL; }
           u64 ridx = lk_ind_is_rec_argument(st, lk_ctor_get(own_t.raw(), 1u));
           if (ridx == LK_IND_OOM_IDX) { return 0ULL; }
+          if (ridx == LK_IND_TC_ERR_IDX) { return LK_IND_RULES_TC_ERR; }
           if (ridx != LK_IND_NOT_FOUND) {
             if (lk_ind_objvec_push_borrowed(st->rt, u_vec.ptr(), l) == 0u) { return 0ULL; }
           }
@@ -2101,10 +2039,10 @@ extern \"C\" u64 lk_ind_mk_rec_rules(
       while (ui < u_vec.ptr()->size) {
         u64 u_i = u_vec.ptr()->data[ui];
         u64 u_inf = lk_ind_tc_infer(st, u_i);
-        if (u_inf == 0ULL) { return 0ULL; }
+        if (u_inf == 0ULL) { return LK_IND_RULES_TC_ERR; }
         lean::scoped_obj_ref own_uinf(st->rt, u_inf);
         u64 u_ty = lk_ind_tc_whnf(st, own_uinf.raw());
-        if (u_ty == 0ULL) { return 0ULL; }
+        if (u_ty == 0ULL) { return LK_IND_RULES_TC_ERR; }
         lean::scoped_obj_ref own_uty(st->rt, u_ty);
         u64 v_lam = 0ULL;
         {
@@ -2120,14 +2058,15 @@ extern \"C\" u64 lk_ind_mk_rec_rules(
             if (inst == 0ULL) { return 0ULL; }
             lean::scoped_obj_ref own_inst(st->rt, inst);
             u64 nw = lk_ind_tc_whnf(st, own_inst.raw());
-            if (nw == 0ULL) { return 0ULL; }
+            if (nw == 0ULL) { return LK_IND_RULES_TC_ERR; }
             own_uty.reset(nw);
           }
           LkIndObjVec *uid_raw = lk_ind_objvec_new(st->rt);
           if ((u64)uid_raw == 0ULL) { return 0ULL; }
           lean::ScopedObjVec u_idxs(st->rt, uid_raw);
           u64 u_it_idx = lk_ind_get_I_indices(st, own_uty.raw(), u_idxs.ptr());
-          if (u_it_idx >= M) { return 0ULL; }
+          if (u_it_idx == LK_IND_OOM_IDX) { return 0ULL; }
+          if (u_it_idx >= M) { return LK_IND_RULES_TC_ERR; }
           u64 rnm = lk_mk_rec_name(st->rt, lk_indtype_name(st->ind_types.data[u_it_idx]));
           if (rnm == 0ULL) { return 0ULL; }
           lk_inc(own_rlvls.raw());
@@ -2138,8 +2077,8 @@ extern \"C\" u64 lk_ind_mk_rec_rules(
           rapp = lk_ind_mk_app_n(st->rt, rapp, u_idxs.ptr()->size, u_idxs.ptr()->data);
           u64 u_app = lk_ind_mk_app_borrowed(st->rt, u_i, xs.ptr()->size, xs.ptr()->data);
           if (rapp == 0ULL || u_app == 0ULL) {
-            lk_dec(st->rt, rapp);
-            lk_dec(st->rt, u_app);
+            if (rapp != 0ULL) { lk_dec(st->rt, rapp); }
+            if (u_app != 0ULL) { lk_dec(st->rt, u_app); }
             return 0ULL;
           }
           rapp = lk_expr_mk_app(st->rt, rapp, u_app);
@@ -2237,7 +2176,10 @@ extern \"C\" u32 lk_ind_declare_recursors(LkIndState *st) {
     if (rt6 == 0ULL) { c0_mheap_free(&st->rt->mh, midx_raw); return LK_IND_ERR_OOM; }
     own_rty.reset(rt6);
     u64 rules = lk_ind_mk_rec_rules(st, d_idx, Cs.ptr(), minors.ptr(), midx_p);
-    if (rules == 0ULL) { c0_mheap_free(&st->rt->mh, midx_raw); return LK_IND_ERR_OOM; }
+    if (rules == 0ULL || rules == LK_IND_RULES_TC_ERR) {
+      c0_mheap_free(&st->rt->mh, midx_raw);
+      return (rules == 0ULL) ? LK_IND_ERR_OOM : LK_IND_ERR_TC_FAILED;
+    }
     lean::scoped_obj_ref own_rules(st->rt, rules);
     u64 rnm = lk_mk_rec_name(st->rt, lk_indtype_name(st->ind_types.data[d_idx]));
     if (rnm == 0ULL) { c0_mheap_free(&st->rt->mh, midx_raw); return LK_IND_ERR_OOM; }
@@ -2353,9 +2295,9 @@ extern \"C\" u32 lk_ind_check_recursors(LkIndState *st) {
       LkIndObjVec *id_raw = lk_ind_objvec_new(st->rt);
       if ((u64)id_raw == 0ULL) { return LK_IND_ERR_OOM; }
       lean::ScopedObjVec it_idxs(st->rt, id_raw);
-      if (lk_ind_get_I_indices(st, own_t.raw(), it_idxs.ptr()) >= st->ind_types.size) {
-        return LK_IND_ERR_REC_CHECK;
-      }
+      u64 chk_idx = lk_ind_get_I_indices(st, own_t.raw(), it_idxs.ptr());
+      if (chk_idx == LK_IND_OOM_IDX) { return LK_IND_ERR_OOM; }
+      if (chk_idx >= st->ind_types.size) { return LK_IND_ERR_REC_CHECK; }
       lk_inc(cnm);
       lk_inc(st->m_levels);
       u64 intro = lk_expr_mk_const(st->rt, cnm, st->m_levels);
@@ -2364,8 +2306,8 @@ extern \"C\" u32 lk_ind_check_recursors(LkIndState *st) {
       u64 lhs = lk_ind_mk_app_borrowed(
         st->rt, own_rpre.raw(), it_idxs.ptr()->size, it_idxs.ptr()->data);
       if (intro == 0ULL || lhs == 0ULL) {
-        lk_dec(st->rt, intro);
-        lk_dec(st->rt, lhs);
+        if (intro != 0ULL) { lk_dec(st->rt, intro); }
+        if (lhs != 0ULL) { lk_dec(st->rt, lhs); }
         return LK_IND_ERR_OOM;
       }
       lhs = lk_expr_mk_app(st->rt, lhs, intro);
@@ -2411,11 +2353,13 @@ extern \"C\" u32 lk_ind_add_core(
     return LK_IND_ERR_INVALID;
   }
   u32 rc = lk_ind_check_inductive_types(st);
-  if (rc == LK_IND_OK) { rc = lk_ind_declare_inductive_types(st); }
-  if (rc == LK_IND_OK) { rc = lk_ind_check_constructors(st); }
-  if (rc == LK_IND_OK) { rc = lk_ind_declare_constructors(st); }
-  if (rc == LK_IND_OK) { rc = lk_ind_init_elim_level(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_init_projs_eta(st); }
   if (rc == LK_IND_OK) { rc = lk_ind_init_k_target(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_check_large_elim(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_init_elim_level(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_check_constructors(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_declare_inductive_types(st); }
+  if (rc == LK_IND_OK) { rc = lk_ind_declare_constructors(st); }
   if (rc == LK_IND_OK) { rc = lk_ind_mk_rec_infos(st); }
   if (rc == LK_IND_OK) { rc = lk_ind_declare_recursors(st); }
   if (rc == LK_IND_OK) { rc = lk_ind_check_recursors(st); }

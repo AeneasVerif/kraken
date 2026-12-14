@@ -79,13 +79,14 @@ Arch-isolated (`0` ISA / `Accel/` imports, `Init`+`Std`+`Lean` only, `<= std3`) 
      and `rt->live_objs == 0ULL`.
    - Pure C99 ASan+UBSan (`-fsanitize=address,undefined -fno-sanitize-recover=all`) execution of
      `lk_env_add_inductive` on both positive & failing (transactional rollback) inductives!
-3. **Live `libleanshared.so` (`v4.37.0`) Differential Oracle (with `-fsanitize=undefined`)**:
+3. **Live `libleanshared.so` (`v4.38.0`) Differential Oracle (with `-fsanitize=undefined`)**:
    - Wires `LkIndTcOps` directly to live `libleanshared.so` `lean_kernel_{whnf,check,is_def_eq}`
-     and compares every `InductiveVal`, `ConstructorVal`, `RecursorVal`, and `RecursorRule`
-     (exact flags, arities, level params, and strict `lk_expr_equal` on types & RHSs!) against
-     upstream `lean_add_decl` (`lean::environment::add_inductive`) across 20 positive inductives
-     (incl. mutual `Even`/`Odd`, reflexive `Acc` & `WideTree`, nested `RoseTree`, `PRose`,
-     double-nested `Tree2 (Array Tree2)`, and `UnsafeBad`) and 8 hostile negative cases.
+     and compares every `InductiveVal` (all 7 4.38.0 flags), `ConstructorVal`, `RecursorVal`,
+     and `RecursorRule` (exact flags, arities, level params, and strict `lk_expr_equal` on types
+     & RHSs!) against upstream `lean_add_decl` (`lean::environment::add_inductive`) across 20
+     positive inductives (incl. mutual `Even`/`Odd`, `Acc`, `WideTree`, nested `RoseTree`,
+     `PRose`, double-nested `Tree2 (Array Tree2)`, and `UnsafeBad`) and 13 hostile negative cases
+     (incl. 4.38.0 flag-validation, soundness, and loose-bvar checks).
 -/
 
 set_option autoImplicit false
@@ -410,7 +411,8 @@ private def lk3bAsanDriver : String :=
   "  uint64_t s0 = lk_expr_mk_sort(rt, lk_level_zero());\n" ++
   "  lk_inc(nFalse); lk_inc(s0);\n" ++
   "  uint64_t dFalse = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(rt, lk_indtype_mk(rt, nFalse, s0, lk_list_nil()), lk_list_nil()), 0u);\n" ++
+  "    lk_list_cons(rt, lk_indtype_mk_flags(rt, nFalse, s0, lk_list_nil(), 0x10u),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
   "  uint32_t rc = lk_env_add_inductive(rt, 0ULL, env, dFalse, ops);\n" ++
   "  if (rc != 0u || lk_env_len(env) != 2ULL) {\n" ++
   "    fprintf(stderr, \"False rc=%u\\n\", rc); return 3;\n" ++
@@ -427,8 +429,8 @@ private def lk3bAsanDriver : String :=
   "  uint64_t badCty = lk_expr_mk_forall(rt, lk_name_anon(), negArg, cBad, 0u);\n" ++
   "  lk_inc(nBad); lk_inc(s0);\n" ++
   "  uint64_t dBad = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(rt, lk_indtype_mk(rt, nBad, s0,\n" ++
-  "      lk_list_cons(rt, lk_ctor_decl_mk(rt, nBadMk, badCty), lk_list_nil())),\n" ++
+  "    lk_list_cons(rt, lk_indtype_mk_flags(rt, nBad, s0,\n" ++
+  "      lk_list_cons(rt, lk_ctor_decl_mk(rt, nBadMk, badCty), lk_list_nil()), 0x01u),\n" ++
   "      lk_list_nil()), 0u);\n" ++
   "  uint32_t rc2 = lk_env_add_inductive(rt, 0ULL, env, dBad, ops);\n" ++
   "  if (rc2 != 12u || lk_env_len(env) != 2ULL || lk_env_contains(0ULL, env, nBad) != 0u) {\n" ++
@@ -449,7 +451,7 @@ private def lk3bAsanDriver : String :=
   "  return 0;\n" ++
   "}\n"
 
-/-! ## 4. Live `libleanshared.so` (`v4.37.0`) Differential Oracle Driver -/
+/-! ## 4. Live `libleanshared.so` (`v4.38.0`) Differential Oracle Driver -/
 
 private def lk3bLiveOraclePart1 : String :=
   "#include <stdio.h>\n" ++
@@ -533,7 +535,8 @@ private def lk3bLiveOraclePart1 : String :=
   "      if (safety == 0u) {\n" ++
   "        unsigned k = lean_obj_tag(lci);\n" ++
   "        lean_object *v = lean_ctor_get(lci, 0);\n" ++
-  "        if (k == 5u) lean_ctor_set_uint8(v, 49u, 0u);\n" ++
+  "        if (k == 0u) lean_ctor_set_uint8(v, 8u, 0u);\n" ++
+  "        else if (k == 5u) lean_ctor_set_uint8(v, 49u, 0u);\n" ++
   "        else if (k == 6u) lean_ctor_set_uint8(v, 40u, 0u);\n" ++
   "        else if (k == 7u) lean_ctor_set_uint8(v, 57u, 0u);\n" ++
   "      }\n" ++
@@ -720,7 +723,11 @@ private def lk3bLiveOraclePart2 : String :=
   "        lk_unbox(lk_induct_val_nnested(ov)) != lk_unbox(lk_induct_val_nnested(uv)) ||\n" ++
   "        lk_induct_val_is_rec(ov) != lk_induct_val_is_rec(uv) ||\n" ++
   "        lk_induct_val_is_unsafe(ov) != lk_induct_val_is_unsafe(uv) ||\n" ++
-  "        lk_induct_val_is_reflexive(ov) != lk_induct_val_is_reflexive(uv) ||\n" ++
+  "        lk_induct_val_is_impredicative(ov) != lk_induct_val_is_impredicative(uv) ||\n" ++
+  "        lk_induct_val_is_k(ov) != lk_induct_val_is_k(uv) ||\n" ++
+  "        lk_induct_val_has_projections(ov) != lk_induct_val_has_projections(uv) ||\n" ++
+  "        lk_induct_val_has_eta(ov) != lk_induct_val_has_eta(uv) ||\n" ++
+  "        lk_induct_val_has_large_elim(ov) != lk_induct_val_has_large_elim(uv) ||\n" ++
   "        !cmp_name_list(lk_induct_val_all(ov), lk_induct_val_all(uv)) ||\n" ++
   "        !cmp_name_list(lk_induct_val_ctors(ov), lk_induct_val_ctors(uv))) {\n" ++
   "      fprintf(stderr, \"[%s] InductiveVal field/flag mismatch\\n\", label); return 0;\n" ++
@@ -837,65 +844,65 @@ private def lk3bLiveOraclePart3 : String :=
   "}\n"
 
 private def lk3bLiveOraclePart4 : String :=
-  "/* Positive suite A: False..Or (12 core prelude inductives) */\n" ++
+  "/* Positive suite A: False..Or (12 core prelude inductives, 4.38.0 flags) */\n" ++
   "static int run_positive_suite_a(uint64_t env, lean_object **kp, uint64_t ops) {\n" ++
   "  uint64_t d;\n" ++
-  "  /* 1. False */\n" ++
+  "  /* 1. False : Prop (hasLargeElim=1 => 0x10u) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"False\"), eSort(l0()), lk_list_nil()),\n" ++
-  "      lk_list_nil()), 0u);\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"False\"), eSort(l0()),\n" ++
+  "      lk_list_nil(), 0x10u), lk_list_nil()), 0u);\n" ++
   "  const char *ns1[] = {\"False\", \"False.rec\"};\n" ++
   "  if (!check_positive(\"False\", env, kp, ops, d, ns1, 2)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 2. True */\n" ++
+  "  /* 2. True : Prop (isK|hasProjs|hasEta|hasLargeElim => 0x1eu) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"True\"), eSort(l0()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"True\"), eSort(l0()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"True\", \"intro\"), eConst0(\"True\")),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x1eu), lk_list_nil()), 0u);\n" ++
   "  const char *ns2[] = {\"True\", \"True.intro\", \"True.rec\"};\n" ++
   "  if (!check_positive(\"True\", env, kp, ops, d, ns2, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 3. Eq.{u} {α : Sort u} (a : α) : α -> Prop (isK=1, large elim u_1!) */\n" ++
+  "  /* 3. Eq.{u} {α : Sort u} (a : α) : α -> Prop (isK|hasLargeElim => 0x12u) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Eq\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Eq\"),\n" ++
   "      ePi(\"a\", eSort(lp(\"u\")), ePi(\"x\", eBVar(0),\n" ++
   "        eArr(eBVar(1), eSort(l0())), 0u), 1u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Eq\", \"refl\"),\n" ++
   "        ePi(\"a\", eSort(lp(\"u\")), ePi(\"x\", eBVar(0),\n" ++
   "          eApp(eApp(eApp(eConst1(\"Eq\", lp(\"u\")), eBVar(1)),\n" ++
   "            eBVar(0)), eBVar(0)), 0u), 1u)),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x12u), lk_list_nil()), 0u);\n" ++
   "  const char *ns3[] = {\"Eq\", \"Eq.refl\", \"Eq.rec\"};\n" ++
   "  if (!check_positive(\"Eq\", env, kp, ops, d, ns3, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 4. PUnit.{u} : Sort u */\n" ++
+  "  /* 4. PUnit.{u} : Sort u (hasProjs|hasEta|hasLargeElim => 0x1cu) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"PUnit\"), eSort(lp(\"u\")),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"PUnit\"), eSort(lp(\"u\")),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"PUnit\", \"unit\"),\n" ++
-  "        eConst1(\"PUnit\", lp(\"u\"))), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        eConst1(\"PUnit\", lp(\"u\"))), lk_list_nil()), 0x1cu), lk_list_nil()), 0u);\n" ++
   "  const char *ns4[] = {\"PUnit\", \"PUnit.unit\", \"PUnit.rec\"};\n" ++
   "  if (!check_positive(\"PUnit\", env, kp, ops, d, ns4, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 5. Bool : Type */\n" ++
+  "  /* 5. Bool : Type (hasLargeElim => 0x10u) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Bool\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Bool\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Bool\", \"false\"), eConst0(\"Bool\")),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Bool\", \"true\"), eConst0(\"Bool\")),\n" ++
-  "        lk_list_nil()))), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil())), 0x10u), lk_list_nil()), 0u);\n" ++
   "  const char *ns5[] = {\"Bool\", \"Bool.false\", \"Bool.true\", \"Bool.rec\"};\n" ++
   "  if (!check_positive(\"Bool\", env, kp, ops, d, ns5, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 6. Nat : Type */\n" ++
+  "  /* 6. Nat : Type (hasLargeElim => 0x10u) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Nat\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Nat\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Nat\", \"zero\"), eConst0(\"Nat\")),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Nat\", \"succ\"),\n" ++
-  "        ePi(\"n\", eConst0(\"Nat\"), eConst0(\"Nat\"), 0u)), lk_list_nil()))),\n" ++
+  "        ePi(\"n\", eConst0(\"Nat\"), eConst0(\"Nat\"), 0u)), lk_list_nil())), 0x10u),\n" ++
   "      lk_list_nil()), 0u);\n" ++
   "  const char *ns6[] = {\"Nat\", \"Nat.zero\", \"Nat.succ\", \"Nat.rec\"};\n" ++
   "  if (!check_positive(\"Nat\", env, kp, ops, d, ns6, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 7. Prod.{u, v} (α : Type u) (β : Type v) : Type (max u v) */\n" ++
+  "  /* 7. Prod.{u, v} (α : Type u) (β : Type v) : Type (max u v) (0x1cu) */\n" ++
   "  uint64_t luv1 = lk_level_mk_succ(g_rt, lmax(lp(\"u\"), lp(\"v\")));\n" ++
   "  uint64_t lu1 = lk_level_mk_succ(g_rt, lp(\"u\"));\n" ++
   "  uint64_t lv1 = lk_level_mk_succ(g_rt, lp(\"v\"));\n" ++
@@ -903,21 +910,21 @@ private def lk3bLiveOraclePart4 : String :=
   "  uint64_t lps_uv = lk_list_cons(g_rt, n1(\"u\"),\n" ++
   "    lk_list_cons(g_rt, n1(\"v\"), lk_list_nil()));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lps_uv, lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Prod\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Prod\"),\n" ++
   "      ePi(\"a\", eSort(lu1), ePi(\"b\", eSort(lv1), eSort(luv1), 0u), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Prod\", \"mk\"),\n" ++
   "        ePi(\"a\", eSort(lu1), ePi(\"b\", eSort(lv1), ePi(\"fst\", eBVar(1),\n" ++
   "          ePi(\"snd\", eBVar(1), eApp(eApp(eConst2(\"Prod\", lp(\"u\"), lp(\"v\")),\n" ++
   "            eBVar(3)), eBVar(2)), 0u), 0u), 0u), 0u)),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x1cu), lk_list_nil()), 0u);\n" ++
   "  const char *ns7[] = {\"Prod\", \"Prod.mk\", \"Prod.rec\"};\n" ++
   "  if (!check_positive(\"Prod\", env, kp, ops, d, ns7, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 8. List.{u} (α : Type u) : Type u */\n" ++
+  "  /* 8. List.{u} (α : Type u) : Type u (hasLargeElim => 0x10u) */\n" ++
   "  uint64_t tu = lk_level_mk_succ(g_rt, lp(\"u\"));\n" ++
   "  lk_inc(tu); lk_inc(tu); lk_inc(tu); lk_inc(tu);\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(1ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"List\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"List\"),\n" ++
   "      ePi(\"a\", eSort(tu), eSort(tu), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"List\", \"nil\"),\n" ++
   "        ePi(\"a\", eSort(tu), eApp(eConst1(\"List\", lp(\"u\")), eBVar(0)), 0u)),\n" ++
@@ -925,60 +932,60 @@ private def lk3bLiveOraclePart4 : String :=
   "        ePi(\"a\", eSort(tu), ePi(\"head\", eBVar(0),\n" ++
   "          ePi(\"tail\", eApp(eConst1(\"List\", lp(\"u\")), eBVar(1)),\n" ++
   "            eApp(eConst1(\"List\", lp(\"u\")), eBVar(2)), 0u), 0u), 0u)),\n" ++
-  "        lk_list_nil()))), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil())), 0x10u), lk_list_nil()), 0u);\n" ++
   "  lk_dec(g_rt, tu);\n" ++
   "  const char *ns8[] = {\"List\", \"List.nil\", \"List.cons\", \"List.rec\"};\n" ++
   "  if (!check_positive(\"List\", env, kp, ops, d, ns8, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 9. Option.{u} (α : Type u) : Type u */\n" ++
+  "  /* 9. Option.{u} (α : Type u) : Type u (hasLargeElim => 0x10u) */\n" ++
   "  tu = lk_level_mk_succ(g_rt, lp(\"u\"));\n" ++
   "  lk_inc(tu); lk_inc(tu); lk_inc(tu); lk_inc(tu);\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(1ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Option\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Option\"),\n" ++
   "      ePi(\"a\", eSort(tu), eSort(tu), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Option\", \"none\"),\n" ++
   "        ePi(\"a\", eSort(tu), eApp(eConst1(\"Option\", lp(\"u\")), eBVar(0)), 0u)),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Option\", \"some\"),\n" ++
   "        ePi(\"a\", eSort(tu), ePi(\"val\", eBVar(0),\n" ++
   "          eApp(eConst1(\"Option\", lp(\"u\")), eBVar(1)), 0u), 0u)),\n" ++
-  "        lk_list_nil()))), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil())), 0x10u), lk_list_nil()), 0u);\n" ++
   "  lk_dec(g_rt, tu);\n" ++
   "  const char *ns9[] = {\"Option\", \"Option.none\", \"Option.some\", \"Option.rec\"};\n" ++
   "  if (!check_positive(\"Option\", env, kp, ops, d, ns9, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 10. Sigma.{u, v} {α : Type u} (β : α -> Type v) : Type (max u v) */\n" ++
+  "  /* 10. Sigma.{u, v} {α : Type u} (β : α -> Type v) : Type (max u v) (0x1cu) */\n" ++
   "  uint64_t su1 = lk_level_mk_succ(g_rt, lp(\"u\"));\n" ++
   "  uint64_t sv1 = lk_level_mk_succ(g_rt, lp(\"v\"));\n" ++
   "  uint64_t suv = lk_level_mk_succ(g_rt, lmax(lp(\"u\"), lp(\"v\")));\n" ++
   "  lk_inc(su1); lk_inc(sv1);\n" ++
   "  lps_uv = lk_list_cons(g_rt, n1(\"u\"), lk_list_cons(g_rt, n1(\"v\"), lk_list_nil()));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lps_uv, lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Sigma\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Sigma\"),\n" ++
   "      ePi(\"a\", eSort(su1), ePi(\"b\", eArr(eBVar(0), eSort(sv1)), eSort(suv), 0u), 1u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Sigma\", \"mk\"),\n" ++
   "        ePi(\"a\", eSort(su1), ePi(\"b\", eArr(eBVar(0), eSort(sv1)),\n" ++
   "          ePi(\"fst\", eBVar(1), ePi(\"snd\", eApp(eBVar(1), eBVar(0)),\n" ++
   "            eApp(eApp(eConst2(\"Sigma\", lp(\"u\"), lp(\"v\")), eBVar(3)), eBVar(2)),\n" ++
-  "            0u), 0u), 0u), 1u)), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "            0u), 0u), 0u), 1u)), lk_list_nil()), 0x1cu), lk_list_nil()), 0u);\n" ++
   "  const char *ns10[] = {\"Sigma\", \"Sigma.mk\", \"Sigma.rec\"};\n" ++
   "  if (!check_positive(\"Sigma\", env, kp, ops, d, ns10, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 11. Exists.{u} {α : Sort u} (p : α -> Prop) : Prop (Prop-only elim!) */\n" ++
+  "  /* 11. Exists.{u} {α : Sort u} (p : α -> Prop) : Prop (isImpredicative => 0x01u) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Exists\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Exists\"),\n" ++
   "      ePi(\"a\", eSort(lp(\"u\")),\n" ++
   "        ePi(\"p\", eArr(eBVar(0), eSort(l0())), eSort(l0()), 0u), 1u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Exists\", \"intro\"),\n" ++
   "        ePi(\"a\", eSort(lp(\"u\")), ePi(\"p\", eArr(eBVar(0), eSort(l0())),\n" ++
   "          ePi(\"w\", eBVar(1), ePi(\"h\", eApp(eBVar(1), eBVar(0)),\n" ++
   "            eApp(eApp(eConst1(\"Exists\", lp(\"u\")), eBVar(3)), eBVar(2)),\n" ++
-  "            0u), 0u), 0u), 1u)), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "            0u), 0u), 0u), 1u)), lk_list_nil()), 0x01u), lk_list_nil()), 0u);\n" ++
   "  const char *ns11[] = {\"Exists\", \"Exists.intro\", \"Exists.rec\"};\n" ++
   "  if (!check_positive(\"Exists\", env, kp, ops, d, ns11, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 12. Or (a b : Prop) : Prop (Prop-only elim!) */\n" ++
+  "  /* 12. Or (a b : Prop) : Prop (all 5 flags 0u => Prop-only elim, empty rules) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Or\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Or\"),\n" ++
   "      ePi(\"a\", eSort(l0()), ePi(\"b\", eSort(l0()), eSort(l0()), 0u), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Or\", \"inl\"),\n" ++
   "        ePi(\"a\", eSort(l0()), ePi(\"b\", eSort(l0()), ePi(\"h\", eBVar(1),\n" ++
@@ -986,7 +993,7 @@ private def lk3bLiveOraclePart4 : String :=
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Or\", \"inr\"),\n" ++
   "        ePi(\"a\", eSort(l0()), ePi(\"b\", eSort(l0()), ePi(\"h\", eBVar(0),\n" ++
   "          eApp(eApp(eConst0(\"Or\"), eBVar(2)), eBVar(1)), 0u), 0u), 0u)),\n" ++
-  "        lk_list_nil()))), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil())), 0x00u), lk_list_nil()), 0u);\n" ++
   "  const char *ns12[] = {\"Or\", \"Or.inl\", \"Or.inr\", \"Or.rec\"};\n" ++
   "  if (!check_positive(\"Or\", env, kp, ops, d, ns12, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
@@ -997,13 +1004,13 @@ private def lk3bLiveOraclePart5 : String :=
   "/* Positive suite B: Acc, mutual Even/Odd, WideTree, RoseTree, PRose, Array+Tree2 */\n" ++
   "static int run_positive_suite_b(uint64_t env, lean_object **kp, uint64_t ops) {\n" ++
   "  uint64_t d;\n" ++
-  "  /* 13. Acc.{u} {α : Sort u} (r : α -> α -> Prop) : α -> Prop (refl Prop, large elim!) */\n" ++
+  "  /* 13. Acc.{u} {α : Sort u} (r : α -> α -> Prop) : α -> Prop (0x01u in 4.38.0!) */\n" ++
   "  uint64_t acc_ret_y = eApp(eApp(eApp(eConst1(\"Acc\", lp(\"u\")), eBVar(4)),\n" ++
   "    eBVar(3)), eBVar(1));\n" ++
   "  uint64_t acc_ret_x = eApp(eApp(eApp(eConst1(\"Acc\", lp(\"u\")), eBVar(3)),\n" ++
   "    eBVar(2)), eBVar(1));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(2ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Acc\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Acc\"),\n" ++
   "      ePi(\"a\", eSort(lp(\"u\")), ePi(\"r\", eArr(eBVar(0), eArr(eBVar(1), eSort(l0()))),\n" ++
   "        eArr(eBVar(1), eSort(l0())), 0u), 1u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Acc\", \"intro\"),\n" ++
@@ -1012,85 +1019,87 @@ private def lk3bLiveOraclePart5 : String :=
   "          ePi(\"x\", eBVar(1),\n" ++
   "            ePi(\"h\", ePi(\"y\", eBVar(2),\n" ++
   "              eArr(eApp(eApp(eBVar(2), eBVar(0)), eBVar(1)), acc_ret_y), 0u),\n" ++
-  "              acc_ret_x, 0u), 0u), 0u), 1u)), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "              acc_ret_x, 0u), 0u), 0u), 1u)), lk_list_nil()), 0x01u), lk_list_nil()), 0u);\n" ++
   "  const char *ns13[] = {\"Acc\", \"Acc.intro\", \"Acc.rec\"};\n" ++
   "  if (!check_positive(\"Acc\", env, kp, ops, d, ns13, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 14. Mutual Even / Odd : Nat -> Prop (mutual Prop -> Prop-only elim!) */\n" ++
+  "  /* 14. Mutual Even / Odd : Nat -> Prop (n : Nat field => isImpredicative 0x01u!) */\n" ++
   "  uint64_t natZero = lk_expr_mk_const(g_rt, n2(\"Nat\", \"zero\"), lk_list_nil());\n" ++
   "  uint64_t natSucc = lk_expr_mk_const(g_rt, n2(\"Nat\", \"succ\"), lk_list_nil());\n" ++
   "  lk_inc(natSucc);\n" ++
-  "  uint64_t itEven = lk_indtype_mk(g_rt, n1(\"Even\"), eArr(eConst0(\"Nat\"), eSort(l0())),\n" ++
+  "  uint64_t itEven = lk_indtype_mk_flags(g_rt, n1(\"Even\"),\n" ++
+  "    eArr(eConst0(\"Nat\"), eSort(l0())),\n" ++
   "    lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Even\", \"zero\"),\n" ++
   "      eApp(eConst0(\"Even\"), natZero)),\n" ++
   "    lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Even\", \"succ\"),\n" ++
   "      ePi(\"n\", eConst0(\"Nat\"), eArr(eApp(eConst0(\"Odd\"), eBVar(0)),\n" ++
-  "        eApp(eConst0(\"Even\"), eApp(natSucc, eBVar(1)))), 0u)), lk_list_nil())));\n" ++
-  "  uint64_t itOdd = lk_indtype_mk(g_rt, n1(\"Odd\"), eArr(eConst0(\"Nat\"), eSort(l0())),\n" ++
+  "        eApp(eConst0(\"Even\"), eApp(natSucc, eBVar(1)))), 0u)), lk_list_nil())), 0x01u);\n" ++
+  "  uint64_t itOdd = lk_indtype_mk_flags(g_rt, n1(\"Odd\"),\n" ++
+  "    eArr(eConst0(\"Nat\"), eSort(l0())),\n" ++
   "    lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Odd\", \"succ\"),\n" ++
   "      ePi(\"n\", eConst0(\"Nat\"), eArr(eApp(eConst0(\"Even\"), eBVar(0)),\n" ++
-  "        eApp(eConst0(\"Odd\"), eApp(natSucc, eBVar(1)))), 0u)), lk_list_nil()));\n" ++
+  "        eApp(eConst0(\"Odd\"), eApp(natSucc, eBVar(1)))), 0u)), lk_list_nil()), 0x01u);\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
   "    lk_list_cons(g_rt, itEven, lk_list_cons(g_rt, itOdd, lk_list_nil())), 0u);\n" ++
   "  const char *ns14[] = {\"Even\", \"Even.zero\", \"Even.succ\", \"Even.rec\",\n" ++
   "                        \"Odd\", \"Odd.succ\", \"Odd.rec\"};\n" ++
   "  if (!check_positive(\"EvenOdd\", env, kp, ops, d, ns14, 7)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 15. Reflexive WideTree : Type */\n" ++
+  "  /* 15. WideTree : Type (hasLargeElim => 0x10u) */\n" ++
   "  uint64_t wtLeaf = lk_ctor_decl_mk(g_rt, n2(\"WideTree\", \"leaf\"),\n" ++
   "    eConst0(\"WideTree\"));\n" ++
   "  uint64_t wtNode = lk_ctor_decl_mk(g_rt, n2(\"WideTree\", \"node\"),\n" ++
   "    ePi(\"f\", eArr(eConst0(\"Nat\"), eConst0(\"WideTree\")), eConst0(\"WideTree\"), 0u));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"WideTree\"), eSort(l1()),\n" ++
-  "      lk_list_cons(g_rt, wtLeaf, lk_list_cons(g_rt, wtNode, lk_list_nil()))),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"WideTree\"), eSort(l1()),\n" ++
+  "      lk_list_cons(g_rt, wtLeaf, lk_list_cons(g_rt, wtNode, lk_list_nil())), 0x10u),\n" ++
   "      lk_list_nil()), 0u);\n" ++
   "  const char *ns15[] = {\"WideTree\", \"WideTree.leaf\",\n" ++
   "                        \"WideTree.node\", \"WideTree.rec\"};\n" ++
   "  if (!check_positive(\"WideTree\", env, kp, ops, d, ns15, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 16. Nested RoseTree : Type (List RoseTree -> RoseTree) */\n" ++
+  "  /* 16. Nested RoseTree : Type (hasProjs|hasLargeElim => 0x14u, hasEta=0 rec!) */\n" ++
   "  uint64_t rtArg = eApp(eConst1(\"List\", l0()), eConst0(\"RoseTree\"));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"RoseTree\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"RoseTree\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"RoseTree\", \"mk\"),\n" ++
   "        ePi(\"cs\", rtArg, eConst0(\"RoseTree\"), 0u)),\n" ++
-  "      lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "      lk_list_nil()), 0x14u), lk_list_nil()), 0u);\n" ++
   "  const char *ns16[] = {\"RoseTree\", \"RoseTree.mk\",\n" ++
   "                        \"RoseTree.rec\", \"RoseTree.rec_1\"};\n" ++
   "  if (!check_positive(\"RoseTree\", env, kp, ops, d, ns16, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 16b. Parameterized Nested PRose (α : Type) : Type */\n" ++
+  "  /* 16b. Parameterized Nested PRose (α : Type) : Type (0x14u) */\n" ++
   "  uint64_t prList = eApp(eConst1(\"List\", l0()), eApp(eConst0(\"PRose\"), eBVar(1)));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(1ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"PRose\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"PRose\"),\n" ++
   "      ePi(\"a\", eSort(l1()), eSort(l1()), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"PRose\", \"mk\"),\n" ++
   "        ePi(\"a\", eSort(l1()), ePi(\"v\", eBVar(0),\n" ++
   "          ePi(\"cs\", prList, eApp(eConst0(\"PRose\"), eBVar(2)), 0u), 0u), 0u)),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x14u), lk_list_nil()), 0u);\n" ++
   "  const char *ns16b[] = {\"PRose\", \"PRose.mk\", \"PRose.rec\", \"PRose.rec_1\"};\n" ++
   "  if (!check_positive(\"PRose\", env, kp, ops, d, ns16b, 4)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
-  "  /* 17. Array.{u} + Double-Nested Tree2 (Array Tree2 -> Tree2, nnested = 2!) */\n" ++
+  "  /* 17. Array.{u} (0x1cu) + Double-Nested Tree2 (0x14u, nnested = 2!) */\n" ++
   "  uint64_t tu = lk_level_mk_succ(g_rt, lp(\"u\"));\n" ++
   "  lk_inc(tu); lk_inc(tu); lk_inc(tu);\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_cons(g_rt, n1(\"u\"), lk_list_nil()), lk_box(1ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Array\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Array\"),\n" ++
   "      ePi(\"a\", eSort(tu), eSort(tu), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Array\", \"mk\"),\n" ++
   "        ePi(\"a\", eSort(tu), ePi(\"toList\", eApp(eConst1(\"List\", lp(\"u\")), eBVar(0)),\n" ++
-  "          eApp(eConst1(\"Array\", lp(\"u\")), eBVar(1)), 0u), 0u)), lk_list_nil())),\n" ++
+  "          eApp(eConst1(\"Array\", lp(\"u\")), eBVar(1)), 0u), 0u)), lk_list_nil()), 0x1cu),\n" ++
   "      lk_list_nil()), 0u);\n" ++
   "  lk_dec(g_rt, tu);\n" ++
   "  const char *nsArr[] = {\"Array\", \"Array.mk\", \"Array.rec\"};\n" ++
   "  if (!check_positive(\"Array\", env, kp, ops, d, nsArr, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"Tree2\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"Tree2\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"Tree2\", \"mk\"),\n" ++
   "        ePi(\"cs\", eApp(eConst1(\"Array\", l0()), eConst0(\"Tree2\")),\n" ++
-  "          eConst0(\"Tree2\"), 0u)), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "          eConst0(\"Tree2\"), 0u)), lk_list_nil()), 0x14u), lk_list_nil()), 0u);\n" ++
   "  const char *ns17[] = {\"Tree2\", \"Tree2.mk\", \"Tree2.rec\",\n" ++
   "                        \"Tree2.rec_1\", \"Tree2.rec_2\"};\n" ++
   "  if (!check_positive(\"Tree2\", env, kp, ops, d, ns17, 5)) return 0;\n" ++
@@ -1099,61 +1108,63 @@ private def lk3bLiveOraclePart5 : String :=
   "}\n"
 
 private def lk3bLiveOraclePart6 : String :=
-  "/* All 8 hostile negative cases + unsafe positivity bypass parity! */\n" ++
+  "/* All 13 hostile negative cases + unsafe positivity bypass parity! */\n" ++
   "static int run_negative_and_unsafe_suite(uint64_t env, lean_object **kp, uint64_t ops) {\n" ++
   "  uint64_t d;\n" ++
   "  /* N1. Non-positive safe: (BadNeg -> False) -> BadNeg */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadNeg\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadNeg\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadNeg\", \"mk\"),\n" ++
   "        eArr(eArr(eConst0(\"BadNeg\"), eConst0(\"False\")), eConst0(\"BadNeg\"))),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x10u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadNeg_safe\", env, *kp, ops, d, 12u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N2. Index occurrence (Lean4 issue 2125): BadIdx : Prop -> Prop */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadIdx\"), eArr(eSort(l0()), eSort(l0())),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadIdx\"),\n" ++
+  "      eArr(eSort(l0()), eSort(l0())),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadIdx\", \"mk\"),\n" ++
   "        eApp(eConst0(\"BadIdx\"), eApp(eConst0(\"BadIdx\"), eConst0(\"True\")))),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x00u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadIdx_2125\", env, *kp, ops, d, 13u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N3. Non-uniform param: BadUnif (α : Type) : Type, mk : ∀ α, BadUnif Nat */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(1ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadUnif\"),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadUnif\"),\n" ++
   "      ePi(\"a\", eSort(l1()), eSort(l1()), 0u),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadUnif\", \"mk\"),\n" ++
   "        ePi(\"a\", eSort(l1()), eApp(eConst0(\"BadUnif\"), eConst0(\"Nat\")), 0u)),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x10u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadUnif\", env, *kp, ops, d, 7u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N4a. Universe too big: BadUniv : Type 0, mk : Type 0 -> BadUniv */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadUniv\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadUniv\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadUniv\", \"mk\"),\n" ++
-  "        eArr(eSort(l1()), eConst0(\"BadUniv\"))), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        eArr(eSort(l1()), eConst0(\"BadUniv\"))), lk_list_nil()), 0x10u),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadUnivTooBig\", env, *kp, ops, d, 11u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N4b. Undefined universe param: BadUndef : Sort v with lparams=[] */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadUndef\"), eSort(lp(\"v\")),\n" ++
-  "      lk_list_nil()), lk_list_nil()), 0u);\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadUndef\"), eSort(lp(\"v\")),\n" ++
+  "      lk_list_nil(), 0x10u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadUndefUniv\", env, *kp, ops, d, 14u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N5. `_nested` prefix injection (`Const` AND `Proj`) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadNest\"), eSort(l0()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadNest\"), eSort(l0()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadNest\", \"mk\"),\n" ++
   "        eArr(lk_expr_mk_const(g_rt, n2(\"_nested\", \"List_1\"), lk_list_nil()),\n" ++
-  "          eConst0(\"BadNest\"))), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "          eConst0(\"BadNest\"))), lk_list_nil()), 0x00u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadNestConst\", env, *kp, ops, d, 6u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  uint64_t npProj = lk_expr_mk_proj(g_rt, n2(\"_nested\", \"P_1\"),\n" ++
   "    lk_box(0ULL), eConst0(\"True\"));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadNestP\"), eSort(l0()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadNestP\"), eSort(l0()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadNestP\", \"mk\"),\n" ++
-  "        eArr(npProj, eConst0(\"BadNestP\"))), lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        eArr(npProj, eConst0(\"BadNestP\"))), lk_list_nil()), 0x00u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadNestProj\", env, *kp, ops, d, 6u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N6. Nested inductive with loose bvars in Ds */\n" ++
@@ -1161,18 +1172,54 @@ private def lk3bLiveOraclePart6 : String :=
   "    eConst0(\"BadLoose\"), 0u);\n" ++
   "  uint64_t badLooseArg = eApp(eConst1(\"List\", l0()), eApp(lamConst, eBVar(0)));\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"BadLoose\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadLoose\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadLoose\", \"mk\"),\n" ++
   "        ePi(\"n\", eConst0(\"Nat\"), eArr(badLooseArg, eConst0(\"BadLoose\")), 0u)),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 0u);\n" ++
+  "        lk_list_nil()), 0x10u), lk_list_nil()), 0u);\n" ++
   "  if (!check_negative(\"BadLooseNested\", env, *kp, ops, d, 16u)) return 0;\n" ++
+  "  lk_dec(g_rt, d);\n" ++
+  "  /* N8. 4.38.0 soundness: Prop struct (impred=0, hasLargeElim=1) with Nat field! */\n" ++
+  "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadPropStruct\"), eSort(l0()),\n" ++
+  "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadPropStruct\", \"mk\"),\n" ++
+  "        eArr(eConst0(\"Nat\"), eConst0(\"BadPropStruct\"))), lk_list_nil()), 0x1cu),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
+  "  if (!check_negative(\"BadPropStructNat\", env, *kp, ops, d, 11u)) return 0;\n" ++
+  "  lk_dec(g_rt, d);\n" ++
+  "  /* N9. 4.38.0 flag check: recursive type cannot have hasEta=1 */\n" ++
+  "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadRecEta\"), eSort(l1()),\n" ++
+  "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadRecEta\", \"mk\"),\n" ++
+  "        eArr(eConst0(\"BadRecEta\"), eConst0(\"BadRecEta\"))), lk_list_nil()), 0x1cu),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
+  "  if (!check_negative(\"BadRecEta\", env, *kp, ops, d, 18u)) return 0;\n" ++
+  "  lk_dec(g_rt, d);\n" ++
+  "  /* N10. 4.38.0 flag check: isK=1 rejected when ctor has non-param arg */\n" ++
+  "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadKArg\"), eSort(l0()),\n" ++
+  "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"BadKArg\", \"mk\"),\n" ++
+  "        eArr(eConst0(\"True\"), eConst0(\"BadKArg\"))), lk_list_nil()), 0x12u),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
+  "  if (!check_negative(\"BadKWithArg\", env, *kp, ops, d, 18u)) return 0;\n" ++
+  "  lk_dec(g_rt, d);\n" ++
+  "  /* N11. 4.38.0 flag check: isImpredicative=1 rejected for Type */\n" ++
+  "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadImpred\"), eSort(l1()),\n" ++
+  "      lk_list_nil(), 0x01u), lk_list_nil()), 0u);\n" ++
+  "  if (!check_negative(\"BadImpredType\", env, *kp, ops, d, 18u)) return 0;\n" ++
+  "  lk_dec(g_rt, d);\n" ++
+  "  /* N12. 4.38.0 precheck: loose bvar in inductive type */\n" ++
+  "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"BadLooseTop\"), eBVar(0),\n" ++
+  "      lk_list_nil(), 0x00u), lk_list_nil()), 0u);\n" ++
+  "  if (!check_negative(\"BadLooseBVar\", env, *kp, ops, d, 19u)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
   "  /* N7. Unsafe inductive SKIPS positivity (must succeed identically to upstream!) */\n" ++
   "  d = lk_decl_mk_induct(g_rt, lk_list_nil(), lk_box(0ULL),\n" ++
-  "    lk_list_cons(g_rt, lk_indtype_mk(g_rt, n1(\"UnsafeBad\"), eSort(l1()),\n" ++
+  "    lk_list_cons(g_rt, lk_indtype_mk_flags(g_rt, n1(\"UnsafeBad\"), eSort(l1()),\n" ++
   "      lk_list_cons(g_rt, lk_ctor_decl_mk(g_rt, n2(\"UnsafeBad\", \"mk\"),\n" ++
   "        eArr(eArr(eConst0(\"UnsafeBad\"), eConst0(\"False\")), eConst0(\"UnsafeBad\"))),\n" ++
-  "        lk_list_nil())), lk_list_nil()), 1u);\n" ++
+  "        lk_list_nil()), 0x14u), lk_list_nil()), 1u);\n" ++
   "  const char *nsU[] = {\"UnsafeBad\", \"UnsafeBad.mk\", \"UnsafeBad.rec\"};\n" ++
   "  if (!check_positive(\"UnsafeBad\", env, kp, ops, d, nsU, 3)) return 0;\n" ++
   "  lk_dec(g_rt, d);\n" ++
@@ -1207,34 +1254,55 @@ private def lk3bLiveOraclePart6 : String :=
   "  if (!run_positive_suite_a(env, &kenv, ops)) return 10;\n" ++
   "  if (!run_positive_suite_b(env, &kenv, ops)) return 11;\n" ++
   "  if (!run_negative_and_unsafe_suite(env, &kenv, ops)) return 12;\n" ++
-  "  /* Explicit semantic flag sanity checks on our LkEnv results */\n" ++
-  "  uint64_t qn;\n" ++
+  "  /* Explicit 4.38.0 semantic flag sanity checks on our LkEnv results */\n" ++
+  "  uint64_t qn, iv;\n" ++
+  "  qn = n1(\"Eq\");\n" ++
+  "  iv = lk_cinfo_val(lk_env_find(0ULL, env, qn));\n" ++
+  "  if (lk_induct_val_is_k(iv) != 1u || lk_induct_val_has_large_elim(iv) != 1u ||\n" ++
+  "      lk_induct_val_has_projections(iv) != 0u) return 19;\n" ++
+  "  lk_dec(g_rt, qn);\n" ++
   "  qn = n2(\"Eq\", \"rec\");\n" ++
   "  if (lk_rec_val_k(lk_cinfo_val(lk_env_find(0ULL, env, qn))) != 1u ||\n" ++
   "      lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 2ULL) return 20;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
+  "  qn = n1(\"Prod\");\n" ++
+  "  iv = lk_cinfo_val(lk_env_find(0ULL, env, qn));\n" ++
+  "  if (lk_induct_val_has_projections(iv) != 1u || lk_induct_val_has_eta(iv) != 1u ||\n" ++
+  "      lk_induct_val_has_large_elim(iv) != 1u) return 28;\n" ++
+  "  lk_dec(g_rt, qn);\n" ++
   "  qn = n2(\"Exists\", \"rec\");\n" ++
-  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 1ULL) return 21;\n" ++
+  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 1ULL ||\n" ++
+  "      lk_list_len(lk_rec_val_rules(lk_cinfo_val(lk_env_find(0ULL, env, qn)))) != 0ULL)\n" ++
+  "    return 21;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n2(\"Or\", \"rec\");\n" ++
-  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 0ULL) return 22;\n" ++
+  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 0ULL ||\n" ++
+  "      lk_list_len(lk_rec_val_rules(lk_cinfo_val(lk_env_find(0ULL, env, qn)))) != 0ULL)\n" ++
+  "    return 22;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n1(\"Acc\");\n" ++
-  "  if (lk_induct_val_is_reflexive(\n" ++
-  "        lk_cinfo_val(lk_env_find(0ULL, env, qn))) != 1u) return 23;\n" ++
+  "  iv = lk_cinfo_val(lk_env_find(0ULL, env, qn));\n" ++
+  "  if (lk_induct_val_is_impredicative(iv) != 1u ||\n" ++
+  "      lk_induct_val_has_large_elim(iv) != 0u) return 23;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n2(\"Acc\", \"rec\");\n" ++
-  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 2ULL) return 24;\n" ++
+  "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 1ULL ||\n" ++
+  "      lk_list_len(lk_rec_val_rules(lk_cinfo_val(lk_env_find(0ULL, env, qn)))) != 0ULL)\n" ++
+  "    return 24;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n2(\"Even\", \"rec\");\n" ++
   "  if (lk_list_len(lk_cinfo_lparams(lk_env_find(0ULL, env, qn))) != 0ULL) return 25;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n1(\"RoseTree\");\n" ++
-  "  if (lk_unbox(lk_induct_val_nnested(lk_cinfo_val(lk_env_find(0ULL, env, qn)))) != 1ULL)\n" ++
+  "  iv = lk_cinfo_val(lk_env_find(0ULL, env, qn));\n" ++
+  "  if (lk_unbox(lk_induct_val_nnested(iv)) != 1ULL ||\n" ++
+  "      lk_induct_val_has_projections(iv) != 1u || lk_induct_val_has_eta(iv) != 0u)\n" ++
   "    return 26;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  qn = n1(\"Tree2\");\n" ++
-  "  if (lk_unbox(lk_induct_val_nnested(lk_cinfo_val(lk_env_find(0ULL, env, qn)))) != 2ULL)\n" ++
+  "  iv = lk_cinfo_val(lk_env_find(0ULL, env, qn));\n" ++
+  "  if (lk_unbox(lk_induct_val_nnested(iv)) != 2ULL ||\n" ++
+  "      lk_induct_val_has_projections(iv) != 1u || lk_induct_val_has_eta(iv) != 0u)\n" ++
   "    return 27;\n" ++
   "  lk_dec(g_rt, qn);\n" ++
   "  lean_dec(kenv);\n" ++
@@ -1245,7 +1313,7 @@ private def lk3bLiveOraclePart6 : String :=
   "    return 13;\n" ++
   "  }\n" ++
   "  lk_rt_destroy(rt);\n" ++
-  "  printf(\"LK3B_LIVE_ORACLE_20_POS_8_NEG_LIVE_OBJS_0_OK\\n\");\n" ++
+  "  printf(\"LK3B_LIVE_ORACLE_20_POS_13_NEG_LIVE_OBJS_0_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
 
@@ -1290,7 +1358,7 @@ private def lk3bLiveOracleDriver : String :=
        , "-L", leanLibDir, s!"-Wl,-rpath,{leanLibDir}", "-lleanshared"
        , "-o", liveBin.toString ]
     let liveOut ← runCmdChecked liveBin.toString #[]
-    if !liveOut.trimAscii.toString.endsWith "LK3B_LIVE_ORACLE_20_POS_8_NEG_LIVE_OBJS_0_OK" then
+    if !liveOut.trimAscii.toString.endsWith "LK3B_LIVE_ORACLE_20_POS_13_NEG_LIVE_OBJS_0_OK" then
       throw (IO.userError s!"unexpected live oracle output: {liveOut}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()

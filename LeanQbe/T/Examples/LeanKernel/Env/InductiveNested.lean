@@ -65,23 +65,22 @@ meta import LeanQbe.T.Native.Std3Guard
 # Phase 2 Nested Inductives & Full Entrypoint (`Env/InductiveNested`, `LK-3b.3`)
 
 Architecture-isolated (`0` ISA imports, `0` `Accel/` imports, `0` `stackalloc`, acyclic, `<= 6`
-args, `<= std3`) C++0 port of upstream Lean `4.37.0` `src/kernel/inductive.cpp` lines `875-1337`:
+args, `<= std3`) C++0 port of upstream Lean `4.38.0` `src/kernel/inductive.cpp` lines `877-1356`:
 1. **`elim_nested_inductive_fn` (`lk_nested_elim`)**:
    - Worklist loop (`qhead < new_types.size`), `is_nested_inductive_app` (`I Ds is` where `I` is an
      existing inductive, `Ds` contain some `T ∈ new_types`, and `Ds` have no loose bvars),
    - `replace_if_nested` (`m_nested_aux` structural dedup, copying the entire mutual block
-     `I_val.all` as `_nested.<J>_<idx>` instantiated with `I_lvls`/`Ds` and re-abstracted over
-     `As`), handling multi-level nesting (e.g., `Tree2 -> Array Tree2 -> List Tree2`)!
-2. **Throwaway `aux_env`, Auxiliary Recursor Mapping, & Restoration (`inductive.cpp:1244-1337`)**:
-   - Clones `env` (both local entries and attached `upstream_env`) into a throwaway `aux_env`,
-     runs Phase 1 `lk_ind_add_core(..., nnested, ops)`, maps `_nested.*.rec` to `<main>.rec_1`,
-     `<main>.rec_2`, ..., restores `InductiveVal`/`ConstructorVal`/`RecursorVal`/`RecursorRule`
-     into `env` via `lean::replace_tpl_all` (`restore_nested`, `restore_constructor_name`),
-   - Checks every `I Ds` in `m_aux2nested` in `params_lctx`, runs post-restoration defensive
-     `tc.check` on restored constructor types, recursor types, and recursor rule RHSs, and rolls
-     back every restored constant on any failure or OOM!
+     `I_val.all` as `_nested.<J>_<idx>` with 4.38.0 flags `(new_types[0].is_impredicative,
+     J_info.is_k, J_info.has_projections, false, new_types[0].has_large_elim)`), preserving all 5
+     flags on every `InductiveType`, handling multi-level nesting (`Tree2 -> Array -> List`).
+2. **Throwaway `aux_env`, Aux Recursor Map, & 3-Pass Restoration (`inductive.cpp:1251-1356`)**:
+   - Clones `env` into a throwaway `aux_env`, runs Phase 1 `lk_ind_add_core(..., nnested, ops)`,
+     maps `_nested.*.rec` to `<main>.rec_1`, `<main>.rec_2`, ..., then restores in 4.38.0 order:
+     Pass 1 (all 7-flag `InductiveVal`s) -> `m_aux2nested` check in `params_lctx` (BEFORE ctors &
+     recs exist!) -> Pass 2 (`ConstructorVal`s + `RecursorVal`s + `aux_rec_names`) -> Pass 3
+     (defensive post-restoration `tc.check`), with full transactional rollback on any failure/OOM.
 3. **Top-Level Entrypoint (`lk_env_add_inductive`)**:
-   - Runs `lk_ind_precheck_decl` (no mvar/fvar, no `_nested` prefix, uniform occurrences),
+   - Runs `lk_ind_precheck_decl` (no mvar/fvar, no loose bvars, no `_nested` prefix, uniform occs),
      eliminates nested occurrences, dispatches `nnested == 0` fast-path vs nested path!
 -/
 
@@ -217,6 +216,10 @@ extern \"C\" void lk_nested_state_destroy(LkNestedState *st, u32 do_rollback) {
 
 extern \"C\" LkNestedState * lk_nested_state_new(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 decl, LkIndTcOps *ops) {
+  u64 np_obj = lk_decl_induct_nparams(decl);
+  if (lk_is_scalar(np_obj) == 0u) {
+    return (LkNestedState *)0ULL;
+  }
   u64 raw = c0_mheap_malloc(&rt->mh, sizeof(LkNestedState));
   if (raw == 0ULL) {
     return (LkNestedState *)0ULL;
@@ -230,7 +233,7 @@ extern \"C\" LkNestedState * lk_nested_state_new(
   st->ngen.next_idx = 0ULL;
   lk_lctx_init(&st->params_lctx, pool);
   st->lparams = lk_decl_induct_lparams(decl);
-  st->nparams = lk_unbox(lk_decl_induct_nparams(decl));
+  st->nparams = lk_unbox(np_obj);
   st->is_unsafe = (lk_decl_is_unsafe_induct(decl) != 0u) ? 1u : 0u;
   st->safety = (st->is_unsafe != 0u) ? LK_SAFETY_UNSAFE : LK_SAFETY_SAFE;
   st->err = LK_IND_OK;
@@ -516,9 +519,14 @@ extern \"C\" u64 lk_nested_replace_if_nested(
     u64 aux_j_name = lk_nested_mk_unique_name(st, own_jbase.raw());
     if (aux_j_name == 0ULL) { return LK_REP_ERR; }
     lean::scoped_obj_ref own_auxj_nm(st->rt, aux_j_name);
+    u64 j_lps = lk_cinfo_lparams(j_info);
+    if (lk_list_len(j_lps) != lk_list_len(i_lvls)) {
+      st->err = LK_IND_ERR_INVALID;
+      return LK_REP_ERR;
+    }
     u64 j_ty0 = lk_expr_instantiate_lparams_checked(
-      st->rt, st->pool, lk_cinfo_type(j_info), lk_cinfo_lparams(j_info), i_lvls);
-    if (j_ty0 == 0ULL) { st->err = LK_IND_ERR_INVALID; return LK_REP_ERR; }
+      st->rt, st->pool, lk_cinfo_type(j_info), j_lps, i_lvls);
+    if (j_ty0 == 0ULL) { st->err = LK_IND_ERR_OOM; return LK_REP_ERR; }
     lean::scoped_obj_ref own_jty0(st->rt, j_ty0);
     u64 j_ty1 = lk_nested_inst_pi_params(st, own_jty0.raw(), i_nparams, args.ptr()->data);
     if (j_ty1 == 0ULL) { return LK_REP_ERR; }
@@ -559,9 +567,14 @@ extern \"C\" u64 lk_nested_replace_if_nested(
         st->rt, st->pool, jc_nm, j_name, own_auxj_nm.raw());
       if (ac_nm == 0ULL) { st->err = LK_IND_ERR_OOM; return LK_REP_ERR; }
       lean::scoped_obj_ref own_acnm(st->rt, ac_nm);
+      u64 jc_lps = lk_cinfo_lparams(jc_info);
+      if (lk_list_len(jc_lps) != lk_list_len(i_lvls)) {
+        st->err = LK_IND_ERR_INVALID;
+        return LK_REP_ERR;
+      }
       u64 jc_ty0 = lk_expr_instantiate_lparams_checked(
-        st->rt, st->pool, lk_cinfo_type(jc_info), lk_cinfo_lparams(jc_info), i_lvls);
-      if (jc_ty0 == 0ULL) { st->err = LK_IND_ERR_INVALID; return LK_REP_ERR; }
+        st->rt, st->pool, lk_cinfo_type(jc_info), jc_lps, i_lvls);
+      if (jc_ty0 == 0ULL) { st->err = LK_IND_ERR_OOM; return LK_REP_ERR; }
       lean::scoped_obj_ref own_jcty0(st->rt, jc_ty0);
       u64 jc_ty1 = lk_nested_inst_pi_params(st, own_jcty0.raw(), i_nparams, args.ptr()->data);
       if (jc_ty1 == 0ULL) { return LK_REP_ERR; }
@@ -578,7 +591,14 @@ extern \"C\" u64 lk_nested_replace_if_nested(
     }
     u64 ac_list = lk_ind_vec_to_list(st->rt, aux_ctors.ptr()->data, aux_ctors.ptr()->size);
     if (ac_list == 0ULL) { st->err = LK_IND_ERR_OOM; return LK_REP_ERR; }
-    u64 aux_it = lk_indtype_mk(st->rt, own_auxj_nm.steal(), own_auxj_ty.steal(), ac_list);
+    u64 j_val = lk_cinfo_val(j_info);
+    u64 nt0 = st->new_types.data[0ULL];
+    u32 aux_flags = ((lk_indtype_is_impredicative(nt0) != 0u) ? 1u : 0u) |
+      (((lk_induct_val_is_k(j_val) != 0u) ? 1u : 0u) << 1u) |
+      (((lk_induct_val_has_projections(j_val) != 0u) ? 1u : 0u) << 2u) |
+      (((lk_indtype_has_large_elim(nt0) != 0u) ? 1u : 0u) << 4u);
+    u64 aux_it = lk_indtype_mk_flags(
+      st->rt, own_auxj_nm.steal(), own_auxj_ty.steal(), ac_list, aux_flags);
     if (aux_it == 0ULL) { st->err = LK_IND_ERR_OOM; return LK_REP_ERR; }
     if (lk_ind_objvec_push_owned(st->rt, &st->new_types, aux_it) == 0u) {
       st->err = LK_IND_ERR_OOM;
@@ -669,11 +689,17 @@ extern \"C\" u64 lk_nested_elim(LkNestedState *st) {
     }
     u64 nc_list = lk_ind_vec_to_list(st->rt, new_cnstrs.ptr()->data, new_cnstrs.ptr()->size);
     if (nc_list == 0ULL) { st->err = LK_IND_ERR_OOM; return 0ULL; }
-    u64 it_nm = lk_indtype_name(own_it.raw());
-    u64 it_ty = lk_indtype_type(own_it.raw());
+    u64 it_raw = own_it.raw();
+    u64 it_nm = lk_indtype_name(it_raw);
+    u64 it_ty = lk_indtype_type(it_raw);
+    u32 it_flags = ((lk_indtype_is_impredicative(it_raw) != 0u) ? 1u : 0u) |
+      (((lk_indtype_is_k(it_raw) != 0u) ? 1u : 0u) << 1u) |
+      (((lk_indtype_has_projections(it_raw) != 0u) ? 1u : 0u) << 2u) |
+      (((lk_indtype_has_eta(it_raw) != 0u) ? 1u : 0u) << 3u) |
+      (((lk_indtype_has_large_elim(it_raw) != 0u) ? 1u : 0u) << 4u);
     lk_inc(it_nm);
     lk_inc(it_ty);
-    u64 upd_it = lk_indtype_mk(st->rt, it_nm, it_ty, nc_list);
+    u64 upd_it = lk_indtype_mk_flags(st->rt, it_nm, it_ty, nc_list, it_flags);
     if (upd_it == 0ULL) { st->err = LK_IND_ERR_OOM; return 0ULL; }
     u64 old_it = st->new_types.data[qhead];
     st->new_types.data[qhead] = upd_it;
@@ -703,8 +729,6 @@ extern \"C\" LkEnv * lk_env_clone_for_nested(LkRuntime *rt, BiPool *pool, LkEnv 
   LkEnv *dst = (LkEnv *)raw;
   lk_env_init(dst, src->trust_level);
   dst->quot_init = src->quot_init;
-  dst->upstream_env = src->upstream_env;
-  dst->upstream_gen = src->upstream_gen;
   if (src->cap != 0ULL && (u64)src->entries != 0ULL) {
     u64 i = 0ULL;
     while (i < src->cap) {
@@ -719,6 +743,8 @@ extern \"C\" LkEnv * lk_env_clone_for_nested(LkRuntime *rt, BiPool *pool, LkEnv 
       i = i + 1ULL;
     }
   }
+  dst->upstream_env = src->upstream_env;
+  dst->upstream_gen = src->upstream_gen;
   return dst;
 }
 
@@ -1078,8 +1104,7 @@ extern \"C\" u32 lk_nested_process_rec(
   return LK_IND_OK;
 }
 
-/* Post-restoration `m_aux2nested` & defensive re-check (`inductive.cpp:1307-1335`). */
-extern \"C\" u32 lk_nested_post_checks(LkNestedState *st, u64 orig_decl) {
+static u32 check_aux2nested_params(LkNestedState *st, u64 orig_decl) {
   u64 lps = lk_decl_induct_lparams(orig_decl);
   u64 i = 0ULL;
   while (i < st->nested_exprs.size) {
@@ -1089,6 +1114,12 @@ extern \"C\" u32 lk_nested_post_checks(LkNestedState *st, u64 orig_decl) {
     lk_dec(st->rt, chk);
     i = i + 1ULL;
   }
+  return LK_IND_OK;
+}
+
+/* Post-restoration defensive re-check (`inductive.cpp:1339-1353`) on ctors & recursors. */
+extern \"C\" u32 lk_nested_post_checks(LkNestedState *st, u64 orig_decl) {
+  u64 lps = lk_decl_induct_lparams(orig_decl);
   u64 empty_raw = c0_mheap_malloc(&st->rt->mh, sizeof(LkLocalCtx));
   if (empty_raw == 0ULL) { return LK_IND_ERR_OOM; }
   LkLocalCtx *elctx = (LkLocalCtx *)empty_raw;
@@ -1147,10 +1178,13 @@ static u64 orig_all_names_list(LkRuntime *rt, u64 orig_decl) {
   return lk_ind_vec_to_list(rt, v.ptr()->data, v.ptr()->size);
 }
 
-/* Top-level `environment::add_inductive` (`inductive.cpp:1223-1338`). */
+/* Top-level `environment::add_inductive` (`inductive.cpp:1235-1355`). */
 extern \"C\" u32 lk_env_add_inductive(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 decl, LkIndTcOps *ops) {
   if ((u64)rt == 0ULL || (u64)env == 0ULL || (u64)ops == 0ULL || decl == 0ULL) {
+    return LK_IND_ERR_INVALID;
+  }
+  if (lk_decl_kind(decl) != LK_DECL_INDUCT || lk_is_scalar(lk_decl_induct_nparams(decl)) == 0u) {
     return LK_IND_ERR_INVALID;
   }
   u32 pre_rc = lk_ind_precheck_decl(rt, pool, decl);
@@ -1175,7 +1209,7 @@ extern \"C\" u32 lk_env_add_inductive(
     return rc;
   }
 
-  /* Nested path: run Phase 1 in throwaway `aux_env`, then restore into `env`. */
+  /* Nested path: run Phase 1 in throwaway `aux_env`, then 3-pass restore into `env`. */
   LkEnv *aux_env = lk_env_clone_for_nested(rt, pool, env);
   if ((u64)aux_env == 0ULL) {
     lk_nested_state_destroy(st, 0u);
@@ -1191,6 +1225,7 @@ extern \"C\" u32 lk_env_add_inductive(
       rc = LK_IND_ERR_OOM;
     } else {
       lean::scoped_obj_ref own_all(rt, all_names);
+      /* Pass 1: Add all restored 7-flag `InductiveVal`s (`inductive.cpp:1292-1303`). */
       u64 ts = lk_decl_induct_types(decl);
       while (lk_is_scalar(ts) == 0u && rc == LK_IND_OK) {
         u64 it = lk_ctor_get(ts, 0u);
@@ -1213,7 +1248,11 @@ extern \"C\" u32 lk_env_add_inductive(
         u64 inn = lk_induct_val_nnested(iv);
         u32 iflags = (lk_induct_val_is_rec(iv) & 1u) |
           ((lk_induct_val_is_unsafe(iv) & 1u) << 1u) |
-          ((lk_induct_val_is_reflexive(iv) & 1u) << 2u);
+          ((lk_induct_val_is_impredicative(iv) & 1u) << 2u) |
+          ((lk_induct_val_is_k(iv) & 1u) << 3u) |
+          ((lk_induct_val_has_projections(iv) & 1u) << 4u) |
+          ((lk_induct_val_has_eta(iv) & 1u) << 5u) |
+          ((lk_induct_val_has_large_elim(iv) & 1u) << 6u);
         lk_inc(inm); lk_inc(ilps); lk_inc(ity);
         u64 cval = lk_cval_mk(rt, inm, ilps, ity);
         if (cval == 0ULL) { rc = LK_IND_ERR_OOM; break; }
@@ -1224,8 +1263,23 @@ extern \"C\" u32 lk_env_add_inductive(
         if (nci == 0ULL) { rc = LK_IND_ERR_OOM; break; }
         lean::scoped_obj_ref own_nci(rt, nci);
         rc = entry_add_const_tracked(st, own_nci.raw(), inm);
-        if (rc != LK_IND_OK) { break; }
-        u64 cs = ictors;
+        ts = lk_ctor_get(ts, 1u);
+      }
+      /* Nested param check BEFORE constructors/recursors exist (`inductive.cpp:1308-1313`)! */
+      if (rc == LK_IND_OK) {
+        rc = check_aux2nested_params(st, decl);
+      }
+      /* Pass 2: Add restored `ConstructorVal`s and `RecursorVal`s (`inductive.cpp:1314-1330`). */
+      ts = lk_decl_induct_types(decl);
+      while (lk_is_scalar(ts) == 0u && rc == LK_IND_OK) {
+        u64 it = lk_ctor_get(ts, 0u);
+        u64 inm = lk_indtype_name(it);
+        u64 ici = lk_env_find(pool, aux_env, inm);
+        if (ici == 0ULL || lk_cinfo_kind(ici) != LK_CINFO_INDUCT) {
+          rc = LK_IND_ERR_NESTED_RESTORE;
+          break;
+        }
+        u64 cs = lk_induct_val_ctors(lk_cinfo_val(ici));
         while (lk_is_scalar(cs) == 0u && rc == LK_IND_OK) {
           u64 cnm = lk_ctor_get(cs, 0u);
           u64 cci = lk_env_find(pool, aux_env, cnm);
@@ -1276,6 +1330,7 @@ extern \"C\" u32 lk_env_add_inductive(
         rc = lk_nested_process_rec(st, aux_env, st->aux_rec_old_names.data[ai], own_all.raw());
         ai = ai + 1ULL;
       }
+      /* Pass 3: Defensive post-restoration `tc.check` on ctors & recs (`inductive.cpp:1339`). */
       if (rc == LK_IND_OK) {
         rc = lk_nested_post_checks(st, decl);
       }

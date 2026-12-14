@@ -229,8 +229,7 @@ theorem lkEnvCert : SegCert [] lkEnvCertMod.fns lkEnvCertSpecs := by
   have hlRt : lkEnvRuntime_fns.length = lkEnvRuntimeSpecs.length := rfl
   have hlDecl : lkEnvDeclFull_fns.length = lkEnvDeclFullSpecs.length := by
     simp only [lkEnvDeclFull_fns, lkDecl_fns, lkDeclHints_fns, lkDeclVals_fns, lkDeclCInfo_fns,
-      lkEnvDeclFullSpecs, List.length_append]
-    rfl
+      lkEnvDeclFullSpecs, List.length_append, List.length_cons, List.length_nil]
   have hlUp : lkEnvUpstreamCert_fns.length = lkEnvUpstreamCertSpecs.length := rfl
   have hlTbl : lkEnvTableFull_fns.length = lkEnvTableFullSpecs.length := rfl
   exact tableImpl_append (by simp only [List.length_append, hlMh, hlRt, hlDecl, hlUp, hlTbl])
@@ -458,9 +457,7 @@ theorem lk_env_find_sound :
     ∀ xs m Q X, lkEnvFindSpec xs m Q X →
       Func.wp lkEnvCertEnv lk_env_find.body xs m Q X :=
   lk_env_find_wp lkEnvCertEnv
-    (has_rt "lk_name_hash" lkNameHashSpec (by mem_spec lkEnvRuntimeSpecs))
-    (has_rt "lk_name_eq" lkNameEqSpec (by mem_spec lkEnvRuntimeSpecs))
-    (has_up "lk_up_env_find" lkUpEnvFindSpec (by mem_spec lkEnvUpstreamCertSpecs))
+    (has_tbl "lk_env_find_raw" lkEnvFindRawSpec (by mem_spec lkEnvTableFullSpecs))
 
 theorem lk_env_find_delta_sound :
     ∀ xs m Q X, lkEnvFindDeltaSpec xs m Q X →

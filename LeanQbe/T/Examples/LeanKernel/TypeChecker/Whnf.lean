@@ -28,13 +28,14 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Cyclic C++0 `whnf_core`, `whnf` (+ Mode-V `AccelHook`), `reduce_proj`, & `reduce_nat` (`Whnf`)
 
-100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.37.0`
-`type_checker::{whnf_fvar, reduce_proj_core, reduce_proj, whnf_core, reduce_nat, whnf,
-ensure_sort_core, ensure_pi_core, ensure_sort, ensure_pi, ensure_type, is_prop}`
-(`src/kernel/type_checker.cpp:62-83, 367-378, 398-540, 596-732`):
-- `lk_tc_whnf_core`: `mdata`, `letE`, `fvar` (`whnf_fvar` ζ-reduction, skipping `whnf_core_cache`
-  insert), `proj` (`cheap_proj` calls `whnf_core` else `whnf`), `app` (multi-lambda β-peel +
-  `reduce_recursor` when `f == f0`), caching in `st->whnf_core_cache` iff `!cheap_rec &&
+100% architecture-free (`0` ISA imports, `<= std3`) faithful C++0 port of Lean `4.38.0`
+`type_checker::{whnf_fvar, reduce_proj_core, reduce_proj, whnf_core_cached, whnf_core,
+reduce_nat, whnf, ensure_sort_core, ensure_pi_core, ensure_sort, ensure_pi, ensure_type,
+is_prop}` (`src/kernel/type_checker.cpp:62-83, 367-378, 398-555, 596-732`):
+- `lk_tc_whnf_core_cached` / `lk_tc_whnf_core`: `mdata`, `letE`, `fvar` (`whnf_fvar` ζ-reduction,
+  skipping `whnf_core_cache` insert), `proj` (`cheap_proj` calls `whnf_core` else `whnf`), `app`
+  (multi-lambda β-peel + `reduce_recursor` when `f == f0`), passing `cache = 0u` on the 5
+  tail-recursive reduction steps and caching in `st->whnf_core_cache` iff `cache && !cheap_rec &&
   !cheap_proj`.
 - `lk_tc_reduce_nat`: all `15` upstream `Nat.*` reductions with `whnf` on arguments and exact
   `UINT_MAX` + `nat_max_size` (128 MB) bounds.
@@ -154,7 +155,7 @@ extern \"C\" u64 lk_tc_whnf_fvar(
   return e;
 }
 
-/* Helper: beta-reduce lambda spine `(fun x1..xm => body) a1..an` and continue `whnf_core`. */
+/* Helper: beta-reduce lambda spine `(fun x1..xm => body) a1..an` and tail-call uncached. */
 extern \"C\" u64 lk_tc_whnf_core_beta(
     LkTypeChecker *tc, u64 f_lam, u64 *rev_args, u64 num_args, u32 cheap_rec, u32 cheap_proj) {
   LkRuntime *rt = tc->st->rt;
@@ -175,12 +176,12 @@ extern \"C\" u64 lk_tc_whnf_core_beta(
     return 0ULL;
   }
   lean::scoped_obj_ref own_app(rt, app_e);
-  return lk_tc_whnf_core(tc, own_app.raw(), cheap_rec, cheap_proj);
+  return lk_tc_whnf_core_cached(tc, own_app.raw(), cheap_rec, cheap_proj, 0u);
 }
 
-/* Helper: `LK_EXPR_APP` branch of `whnf_core` (incl. conditional `whnf_core_cache` insert). */
+/* Helper: `LK_EXPR_APP` branch of `whnf_core_cached` (incl. gated `whnf_core_cache` insert). */
 extern \"C\" u64 lk_tc_whnf_core_app(
-    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj, u32 cache) {
   LkTcState *st = tc->st;
   LkRuntime *rt = st->rt;
   BiPool *pool = st->pool;
@@ -212,7 +213,7 @@ extern \"C\" u64 lk_tc_whnf_core_app(
       }
       if (rr != 0ULL) {
         lean::scoped_obj_ref own_rr(rt, rr);
-        return lk_tc_whnf_core(tc, own_rr.raw(), cheap_rec, cheap_proj);
+        return lk_tc_whnf_core_cached(tc, own_rr.raw(), cheap_rec, cheap_proj, 0u);
       }
       lk_inc(e);
       return e;
@@ -223,12 +224,12 @@ extern \"C\" u64 lk_tc_whnf_core_app(
       return 0ULL;
     }
     lean::scoped_obj_ref own_app(rt, app_e);
-    r = lk_tc_whnf_core(tc, own_app.raw(), cheap_rec, cheap_proj);
+    r = lk_tc_whnf_core_cached(tc, own_app.raw(), cheap_rec, cheap_proj, 0u);
   }
   if (r == 0ULL) {
     return 0ULL;
   }
-  if (cheap_rec == 0u && cheap_proj == 0u) {
+  if (cache != 0u && cheap_rec == 0u && cheap_proj == 0u) {
     u32 ins = lk_expr_map_insert(rt, pool, &st->whnf_core_cache, e, r);
     if (ins == 2u) {
       lk_dec(rt, r);
@@ -239,9 +240,9 @@ extern \"C\" u64 lk_tc_whnf_core_app(
   return r;
 }
 
-/* Upstream `whnf_core` (`type_checker.cpp:457-540`). */
-extern \"C\" u64 lk_tc_whnf_core(
-    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+/* Upstream `whnf_core_cached` (`type_checker.cpp:462-550`). */
+extern \"C\" u64 lk_tc_whnf_core_cached(
+    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj, u32 cache) {
   lean::ScopedRecDepth guard(tc);
   if (guard.ok() == 0u) {
     return 0ULL;
@@ -254,7 +255,7 @@ extern \"C\" u64 lk_tc_whnf_core(
     return e;
   }
   if (tag == LK_EXPR_MDATA) {
-    return lk_tc_whnf_core(tc, lk_ctor_get(e, 1u), cheap_rec, cheap_proj);
+    return lk_tc_whnf_core_cached(tc, lk_ctor_get(e, 1u), cheap_rec, cheap_proj, cache);
   }
   if (tag == LK_EXPR_FVAR) {
     if (lk_lctx_is_let_fvar(&tc->lctx, e) == 0u) {
@@ -265,20 +266,23 @@ extern \"C\" u64 lk_tc_whnf_core(
   LkTcState *st = tc->st;
   LkRuntime *rt = st->rt;
   BiPool *pool = st->pool;
-  u64 hit = lk_expr_map_find(rt, pool, &st->whnf_core_cache, e);
-  if (hit == LK_EMAP_OOM) {
-    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-    return 0ULL;
-  }
-  if (hit != 0ULL) {
-    lk_inc(hit);
-    return hit;
+  if (cache != 0u) {
+    lk_tc_sync_env(tc);
+    u64 hit = lk_expr_map_find(rt, pool, &st->whnf_core_cache, e);
+    if (hit == LK_EMAP_OOM) {
+      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+      return 0ULL;
+    }
+    if (hit != 0ULL) {
+      lk_inc(hit);
+      return hit;
+    }
   }
   if (tag == LK_EXPR_FVAR) {
     return lk_tc_whnf_fvar(tc, e, cheap_rec, cheap_proj);
   }
   if (tag == LK_EXPR_APP) {
-    return lk_tc_whnf_core_app(tc, e, cheap_rec, cheap_proj);
+    return lk_tc_whnf_core_app(tc, e, cheap_rec, cheap_proj, cache);
   }
   u64 r = 0ULL;
   if (tag == LK_EXPR_PROJ) {
@@ -289,7 +293,7 @@ extern \"C\" u64 lk_tc_whnf_core(
     }
     if (m != 0ULL) {
       lean::scoped_obj_ref own_m(rt, m);
-      r = lk_tc_whnf_core(tc, own_m.raw(), cheap_rec, cheap_proj);
+      r = lk_tc_whnf_core_cached(tc, own_m.raw(), cheap_rec, cheap_proj, 0u);
     } else {
       lk_inc(e);
       r = e;
@@ -302,12 +306,12 @@ extern \"C\" u64 lk_tc_whnf_core(
       return 0ULL;
     }
     lean::scoped_obj_ref own_inst(rt, inst);
-    r = lk_tc_whnf_core(tc, own_inst.raw(), cheap_rec, cheap_proj);
+    r = lk_tc_whnf_core_cached(tc, own_inst.raw(), cheap_rec, cheap_proj, 0u);
   }
   if (r == 0ULL) {
     return 0ULL;
   }
-  if (cheap_rec == 0u && cheap_proj == 0u) {
+  if (cache != 0u && cheap_rec == 0u && cheap_proj == 0u) {
     u32 ins = lk_expr_map_insert(rt, pool, &st->whnf_core_cache, e, r);
     if (ins == 2u) {
       lk_dec(rt, r);
@@ -316,6 +320,12 @@ extern \"C\" u64 lk_tc_whnf_core(
     }
   }
   return r;
+}
+
+/* Upstream `whnf_core` (`type_checker.cpp:458-460`). */
+extern \"C\" u64 lk_tc_whnf_core(
+    LkTypeChecker *tc, u64 e, u32 cheap_rec, u32 cheap_proj) {
+  return lk_tc_whnf_core_cached(tc, e, cheap_rec, cheap_proj, 1u);
 }
 "
 
@@ -618,13 +628,13 @@ run_cmd
   elabCpp0Module (some `lkTcWhnfSrc) (lkTcWhnfCppSrc1 ++ lkTcWhnfCppSrc2) (forceExpose := true)
     (emitWf := true) (pruneInline := true) (cyclic := true)
 
-/-- All `15` C++0 WHNF / Nat / projection / sort-ensure functions. -/
+/-- All `16` C++0 WHNF / Nat / projection / sort-ensure functions. -/
 @[expose] def lkTcWhnf_fns : List Fn :=
   lkTcWhnfSrc_fns
 
 end
 
-#guard lkTcWhnf_fns.length == 15
+#guard lkTcWhnf_fns.length == 16
 #guard lkTcWhnf_fns.all (fun f => f.as.length <= 6)
 
 public section

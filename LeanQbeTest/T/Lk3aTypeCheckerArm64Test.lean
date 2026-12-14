@@ -27,12 +27,12 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strictly AArch64 isolated leaf test (`0` `public import`, `0` Amd64/`Kraken.X64` imports,
 `<= std3`, `0` `sorry`, `0` `maxHeartbeats`):
 1. Runs compile-time arch-isolation guard (`checkEnvNoX64`).
-2. Assembles all `99` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
-   `54`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
+2. Assembles all `101` kernel-verified C++0 `TypeChecker` functions (`45` acyclic singletons + `1`
+   `56`-function mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) from parallel shards
    `Lk3aTypeCheckerArm64S0..S7` and `Lk3aTypeCheckerArm64Plan` into the closed `LinkedCertSccTables`
    (`lkTcArm64SccCert`).
 3. Proves end-to-end AAPCS64 AArch64 host linking (`armTarget.Defined` + `armTarget.FnSpec` with
-   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `99` `TypeChecker`
+   verified stack bound `≤ 131072`, `65536` for the cyclic SCC) for ALL `101` `TypeChecker`
    functions via `LinkedCertSccTables.fnSpec_linked`, plus strict `<= std3` axiom audit!
 -/
 
@@ -242,9 +242,9 @@ run_cmd do
         Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
     addCertDef (ns ++ `lkTcArm64SccCert) certTy certVal false
 
-/-! ## 2. Verified AAPCS64 AArch64 Host Linking Theorems (`ALL 99` Functions, `<= std3`) -/
+/-! ## 2. Verified AAPCS64 AArch64 Host Linking Theorems (`ALL 101` Functions, `<= std3`) -/
 
-theorem lkTcArm64BudgetMod_len : lkTcArm64BudgetMod.fns.length = 99 := rfl
+theorem lkTcArm64BudgetMod_len : lkTcArm64BudgetMod.fns.length = 101 := rfl
 
 private theorem lkTcArm64BudgetMod_wf : ∀ f ∈ lkTcArm64BudgetMod.toModule.fns, f.Wf := by
   intro f hf
@@ -275,15 +275,15 @@ private theorem lkTcArm64_disj_ext :
   rw [h2] at h1
   cases h1
 
-/-- Verified AAPCS64 AArch64 `TypeChecker` chunk partition: all `99` functions (`45` acyclic
-singletons + `54`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
+/-- Verified AAPCS64 AArch64 `TypeChecker` chunk partition: all `101` functions (`45` acyclic
+singletons + `56`-fn mutually recursive `whnf ↔ recursor ↔ infer ↔ defeq` SCC) with every
 stack bound `≤ 131072`. -/
 theorem lk3a_tc_arm64_budget_bound (nm : Sym) :
     lkTcArm64SccCert.bound nm ≤ 131072 :=
   lkTcArm64SccCert.bound_le_max nm
 
 /-- End-to-end verified AAPCS64 AArch64 host linking (`armTarget.Defined` + `armTarget.FnSpec`) for
-ALL `99` Lean 4.37.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
+ALL `101` Lean 4.38.0 `TypeChecker` functions (`lk_tc_whnf_core`, `lk_tc_whnf`,
 `lk_tc_reduce_recursor`, `lk_tc_infer_type_core`, `lk_tc_infer`, `lk_tc_check`,
 `lk_tc_is_def_eq_core`, `lk_tc_is_def_eq`, etc.)! -/
 theorem lk3a_tc_arm64_all_fnSpec (Γ₀ : Env)

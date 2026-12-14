@@ -2031,30 +2031,15 @@ theorem lkUpEnvFindSpec_mono : SpecMono lkUpEnvFindSpec := by
   · rw [ite_eq_right hb] at h ⊢
     rcases h with ⟨u, n, h1, h2, h3, h4, hq⟩; exact ⟨u, n, h1, h2, h3, h4, himp _ _ hq⟩
 
-theorem lkEnvFindSpec_mono : SpecMono lkEnvFindSpec := by
-  rintro ⟨p, env, nm, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkEnvFindSpec] at h ⊢
-  by_cases hb : env = 0#64 ∨ nm = 0#64
-  · rw [ite_eq_left hb] at h ⊢; exact himp _ _ h
-  · rw [ite_eq_right hb] at h ⊢
-    rcases h with ⟨es, cap, up, R1, hm1, hbr⟩; refine ⟨es, cap, up, R1, hm1, ?_⟩
-    by_cases hloc : cap ≠ 0#64 ∧ es ≠ 0#64
-    · rw [ite_eq_left hloc] at hbr ⊢
-      rcases hbr with ⟨sl, kns, qnm, Rs, h1, h2, h3, h4, h5, h6, hres⟩
-      refine ⟨sl, kns, qnm, Rs, h1, h2, h3, h4, h5, h6, ?_⟩
-      cases hfs : lkEnvFindSlot sl kns qnm.hash qnm (cap - 1#64) (qnm.hash &&& (cap - 1#64))
-          cap.toNat with
-      | some j => rw [hfs] at hres; exact himp _ _ hres
-      | none =>
-        rw [hfs] at hres; by_cases hu : up = 0#64
-        · rw [ite_eq_left hu] at hres ⊢; exact himp _ _ hres
-        · rw [ite_eq_right hu] at hres ⊢; exact lkUpEnvFindSpec_mono _ _ _ _ _ _ hres himp
-    · rw [ite_eq_right hloc] at hbr ⊢; by_cases hu : up = 0#64
-      · rw [ite_eq_left hu] at hbr ⊢; exact himp _ _ hbr
-      · rw [ite_eq_right hu] at hbr ⊢; exact lkUpEnvFindSpec_mono _ _ _ _ _ _ hbr himp
+theorem lkEnvFindSpec_mono : SpecMono lkEnvFindSpec :=
+  fun _ _ _ _ _ _ h himp =>
+    lkEnvFindRawSpec_mono (X1 := fun _ _ _ _ => False) (X2 := fun _ _ _ _ => False) h
+      fun _ _ => himp _ _
 
 theorem lkEnvContainsSpec_mono : SpecMono lkEnvContainsSpec :=
   fun _ _ _ _ _ _ h himp =>
-    lkEnvFindSpec_mono _ _ _ _ (fun _ _ _ _ => False) (fun _ _ _ _ => False) h fun _ _ => himp _ _
+    lkEnvFindRawSpec_mono (X1 := fun _ _ _ _ => False) (X2 := fun _ _ _ _ => False) h
+      fun _ _ => himp _ _
 
 theorem lkCinfoKindSpec_mono : SpecMono lkCinfoKindSpec := by
   rintro ⟨o, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkCinfoKindSpec, lkObjTagSpec] at h ⊢

@@ -8,7 +8,7 @@ public import LeanQbeTest.T.Lk3aTypeCheckerArm64Plan
 import LeanQbe.T.MainCertSccElab
 import LeanQbe.T.FlatLemmas
 
-/-! AAPCS64 AArch64 `TypeChecker` kernel-check shard `3/8` (`12` functions). -/
+/-! AAPCS64 AArch64 `TypeChecker` kernel-check shard `3/8` (`13` functions). -/
 
 set_option autoImplicit false
 
@@ -108,5 +108,12 @@ theorem lkTcArm64_f91_cm :
   compileModuleBudgetRecTablesAuxSupp_of_flat_eq
     (fbfs := [⟨lkTcArm64Mat.flat.f91, lkTcArm64_f91_mf, lkTcArm64_f91_me⟩])
     rfl (by t_kernel_rfl)
+
+theorem lkTcArm64_f99_cm :
+    compileModuleTablesAux armIsa armLegalTarget 0 lkTcArm64_c44_ext [] 0 []
+      lkTcArm64_f99_fns lkTcArm64_f99_hints =
+    .ok (lkTcArm64_f99_code, lkTcArm64_f99_bnds) :=
+  compileModuleTablesAux_of_flat_eq (ffs := lkTcArm64_f99_flat) rfl
+    (by t_kernel_rfl)
 
 end LeanQbeTest.T.Lk3aTypeCheckerArm64S3
