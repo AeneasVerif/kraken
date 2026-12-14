@@ -321,7 +321,7 @@ def emitProgShards (shardNs : Name) (dirTy progTy progE : Lean.Expr)
         let gE := LeanQbe.T.mkExprList .one chunkTy cs.toList
         let dsVal := mkAppN (mkConst ``LeanQbe.T.chunksCode) #[targE, ltE, exitsE, nXE, gE]
         let dsNm := shardNs ++ Name.mkSimple s!"ds{j0}"
-        withCurrHeartbeats <| addDef dsNm progTy dsVal false
+        withCurrHeartbeats <| addDef dsNm progTy dsVal false (expose := false)
         dsNames := dsNames.push dsNm
         dsConsts := dsConsts.push (mkConst dsNm)
         segRanges := segRanges.push (j0, 1)
@@ -334,7 +334,7 @@ def emitProgShards (shardNs : Name) (dirTy progTy progE : Lean.Expr)
           let (st, cnt) := slices[k]!
           let sliceE := LeanQbe.T.mkSliceExpr dirTy cCodeE st cnt (k + 1 == m) .zero
           let dsNm := shardNs ++ Name.mkSimple s!"ds{j0 + k}"
-          withCurrHeartbeats <| addDef dsNm progTy sliceE false
+          withCurrHeartbeats <| addDef dsNm progTy sliceE false (expose := false)
           dsNames := dsNames.push dsNm
           dsConsts := dsConsts.push (mkConst dsNm)
         segRanges := segRanges.push (j0, m)
@@ -387,7 +387,7 @@ def emitProgShards (shardNs : Name) (dirTy progTy progE : Lean.Expr)
       let (st, cnt) := slices[j]!
       let dsNm := shardNs ++ Name.mkSimple s!"ds{j}"
       let sliceE := LeanQbe.T.mkSliceExpr dirTy progE st cnt (j + 1 == numShards) .zero
-      withCurrHeartbeats <| addDef dsNm progTy sliceE false
+      withCurrHeartbeats <| addDef dsNm progTy sliceE false (expose := false)
       dsNames := dsNames.push dsNm
       dsConsts := dsConsts.push (mkConst dsNm)
     let chunksListE := mkListExpr progTy dsConsts.toList

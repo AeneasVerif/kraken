@@ -59,59 +59,20 @@ private def arm64AutoShardDirThreshold : Nat := defaultAutoShardDirThreshold
 /-- Emit sharded AArch64 `ImageLit` + `abiClean` + `noLitAddrProg` proofs for `progE` using
 chunk-aligned `plan`, running each shard command independently so 50–500-fn modules realize in
 `O(N)` linear kernel time under default `maxHeartbeats`. -/
-private def emitShardedArm64ImageAndChecks (unitId imgId : Ident) (certTerm : Term)
+private def emitShardedArm64ImageAndChecks (imgId : Ident) (certTerm : Term)
     (progE : Lean.Expr) (gs : TSyntaxArray `str) (plan : ProgShardPlan) :
     CommandElabM (Name × Name) := do
   let imgNm := (← getCurrNamespace) ++ imgId.getId
   let shardNs := imgNm ++ `shards
-  let relShardPrefix := imgId.getId ++ `shards
   let dirTy := mkConst ``_root_.Directive
   let progTy := mkConst ``_root_.Program
   let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
-  let numShards := shards.dsConsts.size
-  let mut dsTerms : Array Term := Array.mkEmpty numShards
-  let mut mTerms : Array Term := Array.mkEmpty numShards
-  for j in [:numShards] do
-    let dsId := mkIdentFrom unitId (relShardPrefix ++ Name.mkSimple s!"ds{j}")
-    let dsT : Term := dsId
-    dsTerms := dsTerms.push dsT
-    let mId := mkIdentFrom unitId (relShardPrefix ++ Name.mkSimple s!"m{j}")
-    elabCommand <| ← `(command|
-      open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-      arm64_meta_shard $mId := $dsT)
-    mTerms := mTerms.push (mId : Term)
-  let metaId := mkIdentFrom unitId (relShardPrefix ++ `meta)
-  elabCommand <| ← `(command|
-    open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-    arm64_img_meta $metaId := [$mTerms,*] exports [$gs,*])
-  let mut encTerms : Array Term := Array.mkEmpty numShards
-  for j in [:numShards] do
-    let eId := mkIdentFrom unitId (relShardPrefix ++ Name.mkSimple s!"enc{j}")
-    let dsT := dsTerms[j]!
-    let jLit := Syntax.mkNumLit (toString j)
-    elabCommand <| ← `(command|
-      open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-      arm64_encode_shard $eId := $dsT from $metaId at $jLit)
-    encTerms := encTerms.push (eId : Term)
-  elabCommand <| ← `(command|
-    open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-    arm64_img_lit $imgId := $metaId with [$encTerms,*] exports [$gs,*])
-  let mut wkTerms : Array Term := Array.mkEmpty numShards
-  for j in [:numShards] do
-    let wId := mkIdentFrom unitId (relShardPrefix ++ Name.mkSimple s!"wk{j}")
-    let dsT := dsTerms[j]!
-    let jLit := Syntax.mkNumLit (toString j)
-    elabCommand <| ← `(command|
-      open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-      arm64_walk_shard $wId := $dsT on $imgId using $metaId at $jLit)
-    wkTerms := wkTerms.push (wId : Term)
-  let codeEqFlatId := mkIdentFrom unitId (relShardPrefix ++ `code_eq_flatten)
-  elabCommand <| ← `(command|
-    open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
-    arm64_chain_image $imgId := (LeanQbe.T.LinkedCert.code $certTerm)
-      from [$dsTerms,*] with [$wkTerms,*]
-      unique (LeanQbe.T.Native.RealizeCommonElab.linkedCert_code_labelsUnique $certTerm)
-      proof $codeEqFlatId)
+  let globals := gs.map (·.getString)
+  liftTermElabM do
+    let uPf ← elabUncheckedTerm
+      (← `(LeanQbe.T.Native.RealizeCommonElab.linkedCert_code_labelsUnique $certTerm))
+    LeanQbe.T.Arm64.AsmV2.ImageCheck.emitArm64ShardedImageDirect imgNm shardNs shards.chunksListE
+      shards.dsConsts globals uPf (mkConst shards.codeEqFlatNm)
   let abiProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
     ``LeanQbe.T.Arm64.Native.abiClean ``LeanQbe.T.Arm64.Native.abiClean_flatten shards
   let noLitProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "noLitAddr" dirTy progTy progE
@@ -152,7 +113,7 @@ private def arm64RealizeBackend : RealizeBackend where
           t_kernel_rfl))
     else
       let (abiProgNm, noLitProgNm) ←
-        emitShardedArm64ImageAndChecks unitId imgId certTerm progE gs plan
+        emitShardedArm64ImageAndChecks imgId certTerm progE gs plan
       let abiProgId := mkIdentFrom unitId (`_root_ ++ abiProgNm)
       let noLitProgId := mkIdentFrom unitId (`_root_ ++ noLitProgNm)
       emitThm isMod abiId
