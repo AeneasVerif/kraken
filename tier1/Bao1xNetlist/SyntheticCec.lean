@@ -252,6 +252,11 @@ theorem dualPipeProb_eq :
 theorem dualPipeProb_orig_wf : dualPipeProb.orig.Wf :=
   aigWf_of_checkAigWf (by decide +kernel : checkAigWf dualPipeProb.orig = true)
 
+run_meta do
+  Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``cecFdProc
+  Core.withCurrHeartbeats <|
+    LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``LeanQbe.T.Amd64.Examples.NativeCecFd.cecFdRealX64
+
 /-- **Shard 0 (Control/Parity Cone):** proved by its own `runExec cecFdProc` call. -/
 theorem dualPipe_shard_ctrl_equiv :
     MiterEquiv ⟨dualPipeProb.orig, dualPipeChunkCtrl⟩ := by

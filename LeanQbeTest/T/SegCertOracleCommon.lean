@@ -218,6 +218,7 @@ private def fmtOpCodeStr {sig rs : List Ty} : OpCode sig rs → String
   | .uitofp n f => s!".uitofp {n} {fmtFmt f}"
   | .sitofp n f => s!".sitofp {n} {fmtFmt f}"
   | .fcvt f g => s!".fcvt {fmtFmt f} {fmtFmt g}"
+  | .vfcvt s d => s!".vfcvt {fmtTyStr s} {fmtTyStr d}"
   | .prefetch h => ".prefetch " ++ fmtPrefetchHint h
   | .declassify t => ".declassify " ++ fmtTyStr t
   | .pcmpMask o t => s!".pcmpMask {fmtCmpOp o} {fmtTyStr t}"
