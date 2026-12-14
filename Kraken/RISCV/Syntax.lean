@@ -82,6 +82,14 @@ structure Config where
 namespace Config
 @[kstep, simp, reducible] def bits (cfg : Config) : Nat := cfg.xlen.bits
 @[kstep, simp, reducible] def ialign (cfg : Config) : Nat := if cfg.hasC then 2 else 4
+
+/-- `IALIGN`-dependent WARL `mepc` return mask (RISC-V Privileged Spec §3.1.14):
+clears bit `0` when `IALIGN = 16` (`hasC = true`), and bits `[1:0]` when `IALIGN = 32`
+(`hasC = false`). -/
+@[kstep, simp] abbrev mepcMask (cfg : Config) : BitVec cfg.bits :=
+  match cfg.hasC with
+  | true  => ~~~1#(cfg.bits)
+  | false => ~~~3#(cfg.bits)
 @[kstep, simp, reducible] def hasExt32 (cfg : Config) : Bool :=
   cfg.hasZbb || cfg.hasZba || cfg.hasZbs || cfg.hasZbkb || cfg.hasZbkc || cfg.hasZicond
 
@@ -108,7 +116,7 @@ def SubConfig (cfg₁ cfg₂ : Config) : Prop :=
   (cfg₁.hasC = true → cfg₂.hasC = true) ∧
   (cfg₁.hasA = true → cfg₂.hasA = true) ∧
   (cfg₁.hasZicsr = true → cfg₂.hasZicsr = true) ∧
-  (cfg₁.priv = .M → cfg₂.priv = .M) ∧
+  (cfg₁.priv = .M → cfg₂.priv = .M ∧ cfg₁.hasC = cfg₂.hasC) ∧
   (cfg₁.hasCflush = true → cfg₂.hasCflush = true) ∧
   (cfg₁.hasZbb = true → cfg₂.hasZbb = true) ∧
   (cfg₁.hasZba = true → cfg₂.hasZba = true) ∧

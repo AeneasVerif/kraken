@@ -1350,7 +1350,7 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
   | MRET =>
     dsimp only [Operation.interp, Config.rv32imacM, Config.bits] at hRes
     by_cases hMpp : ((dIn.csrs.mstatus.ushiftRight 11 &&& 3#32) != 3#32) = true
-    · simp only [hMpp, ↓reduceIte, evalEffectsMmio, beq_self_eq_true] at hRes; cases hRes
+    · simp only [hMpp, ↓reduceIte, evalEffectsMmio] at hRes; cases hRes
     · simp only [hMpp, Bool.false_eq_true, ↓reduceIte] at hRes
       rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
       · exact stepCasePost_of_trap ht1 ht2
