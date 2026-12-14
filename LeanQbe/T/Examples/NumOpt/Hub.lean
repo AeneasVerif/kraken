@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.NumOpt.Proc.L0
 public import LeanQbe.T.Examples.NumOpt.Proc.L0Card
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardCheckerAvx512
+public import LeanQbe.T.Examples.NumOpt.Proc.RashomonUq
 public import LeanQbe.T.Examples.NumOpt.Proc.SpectralCond
 public import LeanQbe.T.Examples.NumOpt.Proc.Tier2
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
@@ -247,6 +248,18 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.CheckChol
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.Compositional
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.CondEntry
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.Helpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.BoltzmannPips
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.BoltzmannPipsPass3
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.BoltzmannPipsPass4
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.Dedup
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.Ebic
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.Entry
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.Helpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.IvExpNeg
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.IvLn
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.RatBridge
+public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.RashomonUq.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.SizesAndWeights
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Spectral.SpectralCond
@@ -295,6 +308,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit
 public import LeanQbe.T.Examples.NumOpt.Spec.RateGuard
+public import LeanQbe.T.Examples.NumOpt.Spec.Spectral.RashomonUq
 public import LeanQbe.T.Examples.NumOpt.Spec.Spectral.SpectralCond
 public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
@@ -309,6 +323,7 @@ public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardCheckerAvx512
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0VerifiedSolver
+public import LeanQbe.T.Examples.NumOpt.Src.Spectral.RashomonUq
 public import LeanQbe.T.Examples.NumOpt.Src.Spectral.SpectralCond
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.L0CardFast
