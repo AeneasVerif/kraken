@@ -443,7 +443,7 @@ def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
             else:
                 ax.add_patch(mpatches.Rectangle((gx - sx / 2.0, gy - sy / 2.0), sx, sy, fc=pcol, ec="#0B0F15", lw=0.25, zorder=9))
 
-    # Vias (236 gold vias with dark drill centers)
+    # Vias (gold vias with dark drill centers)
     vx = [v[0] for v in pcb["vias"]]
     vy = [v[1] for v in pcb["vias"]]
     ax.scatter(vx, vy, s=6.5, c=C_GOLD, edgecolors="#111", linewidths=0.25, zorder=11)
@@ -457,12 +457,13 @@ def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
         ("J20 Carrier Dock (2×20)", (32.0, 2.8), FG_TXT, 7.2),
         ("U20 LT3045", (18.0, 15.6), C_GREEN, 6.8),
         ("U22 AD5270", (28.0, 15.6), C_GREEN, 6.8),
-        ("U21 INA228", (28.0, 33.8), C_GREEN, 6.8),
+        ("U21 INA228", (28.0, 32.8), C_GREEN, 6.6),
         ("JP20–22", (5.5, 11.4), FG_DIM, 6.4),
         ("JP23–27 Pwr Iso", (44.5, 13.7), FG_DIM, 6.5),
         ("JP28–30 Ena", (65.0, 13.7), FG_DIM, 6.5),
+        ("4-Decade + 1Ω/100nF\nPDN Banks (S1/S2/S3)", (21.2, 41.2), C_TEAL, 6.1),
         ("U23 COB\n2×2mm Die", (48.0, 38.0), C_CYAN, 6.2),
-        ("20mm 50Ω\nCAL THRU", (8.2, 51.2), C_ORANGE, 6.2),
+        ("20mm 50Ω\nCAL THRU", (9.2, 46.2), C_ORANGE, 6.2),
         ("J25", (4.0, 41.2), C_AMBER, 6.5),
         ("J26", (4.0, 59.5), C_AMBER, 6.5),
         ("C26", (38.8, 55.5), C_PINK, 6.5),
@@ -479,29 +480,30 @@ def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
                 bbox=dict(boxstyle="round,pad=0.14", fc="#0D1117", ec="none", alpha=0.72), zorder=15)
 
     # Probe keepout label placed in wide-open SE hatched corner (zero overlap with C27/C28/J23!)
-    ax.text(65.4, 56.6, "Site 4 RF Probe\nKeepout (SE clear\n24.7 mm ≥ 12 mm)",
+    ds = drc["drc_summary"]
+    rf_dl = max(ds["rf_lengths_mm"]["TX_delta_mm"], ds["rf_lengths_mm"]["RX_delta_mm"])
+    ax.text(65.4, 56.6, f'Site 4 RF Probe\nKeepout (SE clear\n{ds["min_tall_component_se_clearance_mm"]:.1f} mm ≥ 12 mm)',
             color=C_PINK, fontsize=6.1, fontweight="bold", ha="center", va="center",
             bbox=dict(boxstyle="round,pad=0.22", fc="#1F1020", ec=C_PINK, lw=0.75, alpha=0.90), zorder=15)
 
-    # DRC pass badge placed in wide-open SW pocket (clear of CAL THRU & C26!)
-    ds = drc["drc_summary"]
+    # DRC pass badge placed in wide-open SW pocket (clear of PDN banks, CAL THRU & C26!)
     badge = (
-        f'KiCad 8 (20240108) • {ds["pcb_file_bytes"]/1024:.1f} KiB\n'
-        f'{ds["footprint_count"]}/44 BOM • {ds["net_count"]}/53 Nets • {ds["segment_count"]} Segs • {ds["via_count"]} Vias\n'
-        f'DRC: 0 Shorts / 0 Opens • min_clr={ds["min_copper_clearance_mm"]:.2f} mm • ΔL=0.00 mm'
+        f'KiCad 8 ({drc["kicad_format_version"]}) • {ds["pcb_file_bytes"]/1024:.1f} KiB\n'
+        f'{ds["footprint_count"]}/{ds["bom_expected_count"]} BOM • {ds["net_count"]}/{ds["erc_expected_net_count"]} Nets • {ds["segment_count"]} Segs • {ds["via_count"]} Vias\n'
+        f'DRC: {ds["clearance_violations_count"]} Shorts / {ds["open_nets_count"]} Opens • min_clr={ds["min_copper_clearance_mm"]:.2f} mm • ΔL={rf_dl:.2f} mm'
     )
-    ax.text(24.0, 44.6, badge, color=C_GREEN, fontsize=5.9, fontweight="bold", ha="center", va="center",
+    ax.text(22.8, 52.4, badge, color=C_GREEN, fontsize=5.8, fontweight="bold", ha="center", va="center",
             bbox=dict(boxstyle="round,pad=0.24", fc="#0C1F18", ec=C_GREEN, lw=0.85, alpha=0.94), zorder=16)
 
     # Layer legend cleanly below DRC badge in open SW corner (clear of J26, CAL THRU, and J21!)
     handles = [
         mpatches.Patch(color=C_ORANGE, label="F.Cu RF CPWG (100Ω/50Ω)"),
-        mpatches.Patch(color=C_PINK, label="In1.Cu L2 Antipads (10×)"),
+        mpatches.Patch(color=C_PINK, label=f'In1.Cu L2 Antipads ({ds["l2_antipad_count"]}×)'),
         mpatches.Patch(color=C_AMBER, label="In2.Cu Power/Bus"),
         mpatches.Patch(color=C_BLUE, label="B.Cu Vertical Routes"),
     ]
-    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.17, 0.02),
-              ncol=1, fontsize=6.0, framealpha=0.92)
+    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.15, 0.015),
+              ncol=1, fontsize=5.9, framealpha=0.92)
 
     ax.set_xlim(-1.5, W + 1.5)
     ax.set_ylim(H + 1.5, -1.5)  # KiCad Y-down coordinate orientation!
@@ -536,7 +538,7 @@ def generate_fig8(out_png: Path, copy_to: List[Path]) -> None:
     fig.text(
         0.5, 0.938,
         f'PCB-SIM-3 openEMS PML₈ (12/12 PASS, 2–40 GHz)  •  PCB-SIM-1/2 ngspice-47 PDN/Safety/AFE (18/18 PASS)  •  '
-        f'PCB-SIM-4 KiCad 8 4L Layout ({ds["pcb_file_bytes"]/1024:.1f} KiB, {ds["footprint_count"]}/44 BOM, {ds["net_count"]}/53 Nets, 0 Shorts/Opens)',
+        f'PCB-SIM-4 KiCad 8 4L Layout ({ds["pcb_file_bytes"]/1024:.1f} KiB, {ds["footprint_count"]}/{ds["bom_expected_count"]} BOM, {ds["net_count"]}/{ds["erc_expected_net_count"]} Nets, {ds["clearance_violations_count"]} Shorts/{ds["open_nets_count"]} Opens)',
         ha="center", va="center", fontsize=9.2, color=C_CYAN,
     )
 
