@@ -5,6 +5,8 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Examples.ChaChaProg
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # ChaCha20 Block on 128-bit `v4i32` Rows
@@ -28,7 +30,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.ChaCha
 
 open Std.ExtHashMap
-open LeanQbe.T.ProofUtil
 
 /-! ## RFC 8439 functional model -/
 
@@ -213,7 +214,7 @@ theorem chacha20Block_correct (Γ : Env) :
   wp_unfold
   have hb : v4i32.bytes ≤ 2 ^ 64 := by decide
   have hmInp : (array (t := v4i32) inp init.toRows ⋆
-      (array (t := v4i32) out [o0, o1, o2, o3] ⋆ R)) m := sep_ac hm
+      (array (t := v4i32) out [o0, o1, o2, o3] ⋆ R)) m := by fperm hm
   refine ⟨init.r0, by simpa [State.toRows, Ty.bytes, Ty.size]
     using loadVal_array (i := 0) hb (by simp [State.toRows]) hmInp, ?_⟩
   refine ⟨init.r1, by simpa [State.toRows, Ty.bytes, Ty.size]
@@ -238,7 +239,7 @@ theorem chacha20Block_correct (Γ : Env) :
       show State.add ⟨f0, f1, f2, f3⟩ init = (rfcRounds 10 init).add init
       rw [hst]
     have hmOut : (array (t := v4i32) out [o0, o1, o2, o3] ⋆
-        (array (t := v4i32) inp init.toRows ⋆ R)) m' := sep_ac hm
+        (array (t := v4i32) inp init.toRows ⋆ R)) m' := by fperm hm
     obtain ⟨ok0, hm0⟩ := store_array (i := 0) (rowAdd f0 init.r0) hb (by simp) hmOut
     refine ⟨by simpa [Ty.bytes, Ty.size] using ok0, ?_⟩
     obtain ⟨ok1, hm1⟩ := store_array (i := 1) (rowAdd f1 init.r1) hb (by simp) hm0
@@ -251,7 +252,7 @@ theorem chacha20Block_correct (Γ : Env) :
                   rowAdd f2 init.r2, rowAdd f3 init.r3] = (rfcChaCha20Core init).toRows := by
       rw [← hfin]; rfl
     rw [← hrows]
-    exact sep_ac (by simpa [Ty.bytes, Ty.size, rowAdd, mkRow] using hm3)
+    simpa [Ty.bytes, Ty.size, rowAdd, mkRow, sep_assoc] using hm3
   · intro B L n ⟨r0, r1, r2, r3, cnt, ⟨⟩⟩ m' hB hL ⟨hm', hge1, hle10, hcnt, hrnd⟩
     subst hm'
     dsimp only [Blocks.get_here]

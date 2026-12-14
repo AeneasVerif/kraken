@@ -11,6 +11,8 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.Native.LratBytes
@@ -248,20 +250,12 @@ theorem toyBuf2Out_callSpec :
   refine QbeCallSpec.ofBuf2Out (body := toyBuf2OutFn.body) (by decide : 4 ≤ 8)
     (by dsimp [toyExecUnit, toyMod]; right; right; right; left) (fun _ h => h) ?_
   intro ins _ hi p0 p1 ps R m _ _ _ hm
-  have hrep : (List.replicate 8 (0 : UInt8)).At ps =
-      ((List.replicate 4 (0 : UInt8) ++ List.replicate 4 (0 : UInt8)).At ps) := by
-    have h8 : List.replicate 8 (0 : UInt8) =
-        List.replicate 4 (0 : UInt8) ++ List.replicate 4 (0 : UInt8) := by decide
-    rw [h8]
-  have hmSplit : (Eq ((List.replicate 4 0).At ps) ⋆
-      (Eq ((List.replicate 4 0).At (ps + BitVec.ofNat 64 4)) ⋆
-        Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R)) m := by
-    rw [hrep, eq_append_At ps (List.replicate 4 0) (List.replicate 4 0) (by decide)] at hm
-    exact sep_ac hm
+  rw [show List.replicate 8 (0 : UInt8) = List.replicate 4 0 ++ List.replicate 4 0 from by decide,
+    eq_append_At ps (List.replicate 4 0) (List.replicate 4 0) (by decide)] at hm
   exact ⟨List.replicate 4 0,
     Eq ((List.replicate 4 0).At (ps + BitVec.ofNat 64 4)) ⋆
       Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R,
-    by simp, hmSplit, ⟨hi, rfl⟩⟩
+    by simp, by fperm hm, ⟨hi, rfl⟩⟩
 
 def toyBuf2OutProc : NativeProc where
   unit := toyExecUnit
@@ -280,17 +274,12 @@ theorem toyOutBuf2_callSpec :
   refine QbeCallSpec.ofOutBuf2 (body := toyOutBuf2Fn.body) (by decide : 4 ≤ 8)
     (by dsimp [toyExecUnit, toyMod]; right; right; right; right; left) (fun _ h => h) ?_
   intro ins _ hi p0 p1 ps R m _ _ _ hm
-  have hrep : List.replicate 8 (0 : UInt8) =
-      List.replicate 4 (0 : UInt8) ++ List.replicate 4 (0 : UInt8) := by decide
-  have hmSplit : (Eq ((List.replicate 4 0).At ps) ⋆
-      (Eq ((List.replicate 4 0).At (ps + BitVec.ofNat 64 4)) ⋆
-        Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R)) m := by
-    rw [hrep, eq_append_At ps (List.replicate 4 0) (List.replicate 4 0) (by decide)] at hm
-    exact sep_ac hm
+  rw [show List.replicate 8 (0 : UInt8) = List.replicate 4 0 ++ List.replicate 4 0 from by decide,
+    eq_append_At ps (List.replicate 4 0) (List.replicate 4 0) (by decide)] at hm
   exact ⟨List.replicate 4 0,
     Eq ((List.replicate 4 0).At (ps + BitVec.ofNat 64 4)) ⋆
       Eq (ins[0].At p0) ⋆ Eq (ins[1].At p1) ⋆ R,
-    by simp, hmSplit, ⟨hi, rfl⟩⟩
+    by simp, by fperm hm, ⟨hi, rfl⟩⟩
 
 def toyOutBuf2Proc : NativeProc where
   unit := toyExecUnit
@@ -367,6 +356,9 @@ def toyReal : Realization toySem toyExecUnit where
     subst hent
     exact ⟨⟨rfl, ⟨0, rfl, by decide⟩, hspec.scratchWellFormed⟩,
       fun _ hd => hspec.abi_wellFormed_of_dom hd, ⟨rfl, hspec⟩⟩
+
+private instance : ModuleNoStackAlloc toyExecUnit.mod := ⟨by decide⟩
+private instance : ModuleNoStackAlloc collatzUnit.mod := ⟨by decide⟩
 
 def toyCertR : ExecCert toyExecUnit := ExecCert.ofRealization toyReal
 def toyCertI : ExecCert toyExecUnit := ExecCert.ofInterp (InterpRealization.ofUnit toyExecUnit rfl)

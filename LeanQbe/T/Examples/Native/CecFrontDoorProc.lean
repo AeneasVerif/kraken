@@ -17,7 +17,9 @@ import LeanQbe.T.Det.InlineDet
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesUnaligned
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.Ops
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.WfLemmas
@@ -386,9 +388,6 @@ private theorem rep64_eq_word8Array (p : BitVec 64) :
   have hbn : bytesN 8 (List.replicate 8 0#64) = List.replicate 64 (0 : UInt8) := by decide
   rw [word8Array_eq p _ (by decide), hbn]
 
-private theorem sep_rcomm (P Q R : Mem 64 → Prop) : (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
-  rw [← sep_assoc, sep_comm P Q, sep_assoc]
-
 private theorem fd_pack_bytes_split (packPtr : BitVec 64) (packBs : List UInt8)
     (l0 l1 l2 : BitVec 64) (h32le : 32 ≤ packBs.length)
     (h0eq : fdPackRd64 packBs 8 = l0) (h1eq : fdPackRd64 packBs 16 = l1)
@@ -497,7 +496,10 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
       Func.wp Γ cecFdCheckBytesFn.body xs m Q X := by
   rintro ⟨packPtr, packLen, hintsPtr, hintsLen, workPtr, workCap, ⟨⟩⟩ m Q X
     ⟨packBs, hintsBs, workBs, R, hPLen, hHLen, hWCap, hnwP, hnwH, hnwW, hWRep, hm, hQ⟩
-  dsimp only [Func.wp, cecFdCheckBytesFn]; t_wp_unfold
+  simp only [Func.wp, cecFdCheckBytesFn, wp_let_add_eq, wp_let_sub_eq, wp_let_and_eq,
+    wp_let_cmp_eq, wp_load, wp_store, wp_jnz, wp_ret, vals_nil, vals_cons, Arg.val_var,
+    Arg.val_imm, evalBits_eq_beq, evalBits_ult_eq, evalBits_ugt_eq, lift2, liftCmp, cast_eq,
+    beq_iff_eq, ne_eq, beq_eq_false_iff_ne]
   have hRej : Q (fdReject64, ()) m :=
     hQ fdReject64 m (Or.inr (Or.inr rfl)) (fun h => by cases h) (fun h => by cases h)
   refine ⟨fun _ => hRej, fun hp0 => ⟨fun _ => hRej, fun hw0 => ⟨fun _ => hRej, fun hpsmall => ?_⟩⟩⟩
@@ -557,16 +559,7 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
       (bytesMem aig0Ptr aig0Bs ⋆ bytesMem aig1Ptr aig1Bs ⋆ bytesMem rmapPtr rmapBs ⋆
        bytesMem hintsPtr hintsBs ⋆ bytesMem iwPtr iwBs ⋆
        bytesMem packPtr (packBs.take 32) ⋆ bytesMem workPtr padBs ⋆ R)) m := by
-    rw [hpackBytes, hworkBytes] at hm; simp only [sep_assoc] at hm
-    rw [sep_rcomm (bytesMem workPtr padBs) _, sep_rcomm (bytesMem hintsPtr hintsBs) _,
-      sep_rcomm (bytesMem rmapPtr rmapBs) _, sep_rcomm (bytesMem aig1Ptr aig1Bs) _,
-      sep_rcomm (bytesMem aig0Ptr aig0Bs) _, sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
-      sep_rcomm (bytesMem workPtr padBs) _, sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
-      sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
-      sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
-      sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
-      sep_rcomm (bytesMem packPtr (packBs.take 32)) _] at hm
-    simpa only [sep_assoc] using hm
+    rw [hpackBytes, hworkBytes] at hm; fperm hm
   let x0 : List (BitVec 64) := List.replicate 8 0#64
   let x1 := x0.set 0 aig0Ptr; let x2 := x1.set 1 l0; let x3 := x2.set 2 aig1Ptr
   let x4 := x3.set 3 l1; let x5 := x4.set 4 rmapPtr; let x6 := x5.set 5 l2; let x7 := x6.set 6 iwPtr
