@@ -750,8 +750,14 @@ public theorem l0_vsolv_global_opt_archimedean_of_arena_post (workLen outLen : N
       bytes64 cws = ins[1] ∧
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.length = 3 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧
-      ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
       betaWs.length = P.p ∧
       (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       ∀ {R : Type u} [ArchimedeanField R],
@@ -762,11 +768,12 @@ public theorem l0_vsolv_global_opt_archimedean_of_arena_post (workLen outLen : N
         ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
           L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
   obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, hl0, _, htolEq, _, _, _, _, hows0, hows2, _, hbl, hfin,
-    hbox, hobj, hglob⟩ :=
+    houts, hcws, hows, hbb, hl0, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin, hbox, hobj, hglob⟩ :=
     l0_vsolv_global_opt_relaxed_of_arena_post workLen outLen hi hpBytes hdecP houtFit hpost hPre
   refine ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, fun {R} _ => ?_⟩
+    houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin, fun {R} _ => ?_⟩
   let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
   let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hboxL : L.BoxFeas β_best :=
@@ -786,11 +793,13 @@ public theorem l0_vsolv_global_opt_archimedean_of_arena_post (workLen outLen : N
   rw [← sub_eq_add_neg, add_comm (L.objR β'), add_assoc, add_neg_cancel, add_zero] at h2
   exact h2
 
-/-- **Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`) Archimedean Global Exact `ℓ₀`-Optimality
-from `bwenL0VerifiedSolverArenaPost` (`<= std3`):**
-Running on a coercive sublevel box `[-B, B]^p` (`L2`, `L1` at `ρ = 0`, or Pure-BSS `RSC` at `ρ = 0`)
-guarantees `obs.rc = 1#64` AND **UNCONSTRAINED `[-∞, +∞]^p` global exact `ℓ₀`-optimality over EVERY
-`β' : Fin P.p → R`** in ANY `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)! -/
+/-- **Regime (c): Finite Coercive Box `[-B, B]^p ⊆ [lo, hi]^p` Certifying Unconstrained
+(`[-∞, +∞]^p`) Archimedean Global Exact `ℓ₀`-Optimality from `bwenL0VerifiedSolverArenaPost`
+(`<= std3`):**
+Running on a finite coercive sublevel box `[-B, B]^p ⊆ [lo, hi]^p` (`L2`, `L1` at `ρ = 0`, or
+Pure-BSS `RSC` at `ρ = 0`) guarantees `obs.rc = 1#64` AND **UNCONSTRAINED `[-∞, +∞]^p` global exact
+`ℓ₀`-optimality over EVERY `β' : Fin P.p → R`** in ANY `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)!
+-/
 public theorem l0_vsolv_global_opt_coercive_unbounded_of_arena_post (workLen outLen : Nat)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
     {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p} {B : Rat}
@@ -809,8 +818,14 @@ public theorem l0_vsolv_global_opt_coercive_unbounded_of_arena_post (workLen out
       bytes64 cws = ins[1] ∧
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.length = 3 + P.p ∧
       cws.getD 0 0#64 = tolBit ∧
-      ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
       betaWs.length = P.p ∧
       (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       ∀ {R : Type u} [ArchimedeanField R],
@@ -820,18 +835,20 @@ public theorem l0_vsolv_global_opt_coercive_unbounded_of_arena_post (workLen out
         L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
         ∀ β' : Fin P.p → R, L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
   obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+    houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin, hArch⟩ :=
     l0_vsolv_global_opt_archimedean_of_arena_post.{u} workLen outLen hi hpBytes hdecP
       hlo hhi hcurv houtFit hpost hPre
   refine ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
-    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, fun {R} _ => ?_⟩
+    houts, hcws, hows, hbb, hcwsLen, htolEq, htolF, htolNN, hlam,
+    howsLen, hows0, hows2, hpHiF, hbl, hfin, fun {R} _ => ?_⟩
   have ⟨hFeas, hObj, hBoxOpt⟩ := hArch (R := R)
   exact ⟨hFeas, hObj, l0_coercive_unbounded_opt_R
     (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv)
     (fun j => ⟨P.hlamPos j, P.hlamNeg j⟩) (hCoerc lam0 hl0) hBoxOpt⟩
 
-/-- **Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`) `hRun`-Free Arena Global Exact
-`ℓ₀`-Optimality Theorem (`<= std3`):** -/
+/-- **Regime (c): Finite Coercive Box `[-B, B]^p ⊆ [lo, hi]^p` Certifying Unconstrained
+(`[-∞, +∞]^p`) `hRun`-Free Arena Global Exact `ℓ₀`-Optimality Theorem (`<= std3`):** -/
 public theorem l0_vsolv_global_opt_coercive_unbounded_arena (workLen outLen : Nat)
     (hout : outLen ≤ workLen)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
@@ -850,8 +867,14 @@ public theorem l0_vsolv_global_opt_coercive_unbounded_arena (workLen outLen : Na
       obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
-      cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
-      betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       ∀ {R : Type u} [ArchimedeanField R],
         let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
         let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
@@ -871,6 +894,7 @@ public theorem l0_vsolv_global_opt_coercive_unbounded_arena (workLen outLen : Na
 #assert_std3 l0_vsolv_global_opt_rho0_box_complete_arena
 #assert_std3 l0_vsolv_global_opt_rsc_complete_arena
 #assert_std3 l0_vsolv_global_opt_archimedean_of_arena_post
+#assert_std3 l0_vsolv_global_opt_coercive_unbounded_of_arena_post
 #assert_std3 l0_vsolv_global_opt_coercive_unbounded_arena
 
 end LeanQbe.T.Examples.NumOpt
