@@ -98,12 +98,6 @@ private theorem wpGenRo_ct_store_eq {ro : RoState} {Γ : WpEnvG LeakTrace}
       (storeOk m t a.val ∧
         wpGenRo ro ObsSem.ct Γ Ψ Q X k (storeMem m t a.val v.val) (tr ++ [.store t a.val])) := rfl
 
-private theorem bv_ult_toNat_true {i n : BitVec 64} (h : BitVec.ult i n = true) :
-    i.toNat < n.toNat := by simp only [BitVec.ult, decide_eq_true_eq] at h; exact h
-
-private theorem bv_ult_toNat_false {i n : BitVec 64} (h : BitVec.ult i n = false) :
-    n.toNat ≤ i.toNat := by simp only [BitVec.ult, decide_eq_false_iff_not] at h; omega
-
 private theorem bv64_add_sext1_toNat {i n : BitVec 64} (hlt : i.toNat < n.toNat) :
     (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
   have hn := n.isLt
@@ -337,7 +331,7 @@ public theorem bssl_memzero_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < n.toNat := bv_ult_toNat_true hlt
+        have hi_lt : i.toNat < n.toNat := bv_ult_true_lt hlt
         have hcurL : (List.replicate i.toNat 0 ++ buf.drop i.toNat).length = n.toNat := by
           simp [List.length_drop, hlen]; omega
         obtain ⟨hs, hm_st⟩ := store_byte_off dstPtr (List.replicate i.toNat 0 ++ buf.drop i.toNat)
@@ -359,7 +353,7 @@ public theorem bssl_memzero_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
         · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
           simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
         · rwa [hi1]
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_toNat_false hge; omega
+      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_false_le hge; omega
         rw [hge]; rw [List.drop_eq_nil_of_le (by omega), List.append_nil, hieq] at hm'
         simpa [memzeroLeak, stepEv, hieq, List.append_assoc] using hQ m' hm'
   dsimp only [vals, Arg.val]
@@ -396,7 +390,7 @@ public theorem bssl_memcpy_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < n.toNat := bv_ult_toNat_true hlt
+        have hi_lt : i.toNat < n.toNat := bv_ult_true_lt hlt
         have hmSrc : (Eq (srcBs.At srcPtr) ⋆
             (Eq ((srcBs.take i.toNat ++ dstBs.drop i.toNat).At dstPtr) ⋆ R)) m' := by fperm hm'
         have hld := load_byte_off_ro ro srcPtr srcBs n.toNat i.toNat _ m' hsrcL hi_lt hn hmSrc
@@ -427,7 +421,7 @@ public theorem bssl_memcpy_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
         · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
           simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
         · rwa [hi1]
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_toNat_false hge; omega
+      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_false_le hge; omega
         rw [hge]; rw [List.drop_eq_nil_of_le (by omega), List.take_of_length_le (by omega),
           List.append_nil] at hm'
         simpa [memcpyLeak, stepEv, hieq, List.append_assoc] using hQ m' hm'
@@ -686,7 +680,7 @@ public theorem rec_build_nonce_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < 8 := bv_ult_toNat_true hlt
+        have hi_lt : i.toNat < 8 := bv_ult_true_lt hlt
         have hof : BitVec.ofNat 64 i.toNat = i := by simp
         have h4i : outPtr + (4#64 + i) = outPtr + BitVec.ofNat 64 (4 + i.toNat) :=
           congrArg (outPtr + ·) (BitVec.eq_of_toNat_eq (by
@@ -714,7 +708,7 @@ public theorem rec_build_nonce_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
         rfl
       · intro hge
-        have hle8 : 8 ≤ i.toNat := bv_ult_toNat_false (n := 8#64) hge
+        have hle8 : 8 ≤ i.toNat := bv_ult_false_le (n := 8#64) hge
         have hieq : i.toNat = 8 := by omega
         rw [hge]; apply hdone () m' _
         have hm_split : ((Eq (curOut.At outPtr) ⋆ (Eq (fixedBs.At fixedPtr) ⋆ R)) ⋆
@@ -1409,7 +1403,7 @@ public theorem asym_load_u64_le_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
       simp only [Bool.not_false, true_and]; constructor
       · intro hlt
-        have hi_lt : i.toNat < 8 := bv_ult_toNat_true hlt
+        have hi_lt : i.toNat < 8 := bv_ult_true_lt hlt
         have hof : BitVec.ofNat 64 i.toNat = i := by simp
         have hld := load_byte_off_ro ro p bs 8 i.toNat _ m hlen hi_lt (by decide) hm
         rw [hof] at hld
@@ -1420,7 +1414,7 @@ public theorem asym_load_u64_le_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
         simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
       · intro hge
-        have hle8 : 8 ≤ i.toNat := bv_ult_toNat_false (n := 8#64) hge
+        have hle8 : 8 ≤ i.toNat := bv_ult_false_le (n := 8#64) hge
         have hieq : i.toNat = 8 := by omega
         rw [hge]; simp [asymLoadU64LeLeak, stepEv, hieq, List.append_assoc]
   exact hJ 8 (0#64, 0#64, ()) m tr₀ ⟨rfl, by decide, rfl, by simp⟩
@@ -2057,7 +2051,7 @@ public theorem bssl_hs_hkdf_extract_smooth_ct_alloc
       dsimp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits, OpCode.leakEvents]
       rw [List.append_nil, wpCtAlloc_jnz_eq]; dsimp only [Arg.val]; constructor
       · intro hlt
-        have hi_lt : i.toNat < 1200 := bv_ult_toNat_true (n := 1200#64) hlt
+        have hi_lt : i.toNat < 1200 := bv_ult_true_lt (n := 1200#64) hlt
         have hof : BitVec.ofNat 64 i.toNat = i := by simp
         obtain ⟨hst, hm_st⟩ := store_byte_off wsPtr cur 1200 i.toNat 0#8 (Eq m_in) m' hcurL hi_lt
           (by decide) hm'
@@ -2074,7 +2068,7 @@ public theorem bssl_hs_hkdf_extract_smooth_ct_alloc
         simp only [zEv, hof, hlt, i8, List.append_assoc, List.append_nil, List.cons_append,
           List.nil_append]
       · intro hge
-        have hle1200 : 1200 ≤ i.toNat := bv_ult_toNat_false (n := 1200#64) hge
+        have hle1200 : 1200 ≤ i.toNat := bv_ult_false_le (n := 1200#64) hge
         have hieq : i.toNat = 1200 := by omega
         rw [hge]
         refine wpCtAlloc_stackalloc (prof := .portable) ⟨by omega, ⟨2, rfl⟩, by omega⟩ ?_

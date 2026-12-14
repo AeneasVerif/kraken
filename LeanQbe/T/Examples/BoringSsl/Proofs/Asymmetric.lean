@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs1
 public import LeanQbe.T.Examples.BoringSsl.Types
 public import LeanQbe.T.Examples.BoringSsl.LibCrypto
 public import LeanQbe.T.Examples.BoringSsl.Asymmetric
+import LeanQbe.T.Examples.BoringSsl.Proofs.Base
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.Bytes
@@ -396,46 +397,38 @@ private theorem wp_zero_u64_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hst := store_region_off (t := i64) rfl rfl rfl (off := off.toNat) hfit hn 0#64 hm
   rw [show BitVec.ofNat 64 off.toNat = off by simp] at hst; exact ⟨hst.1, hk _ hst.2⟩
 
-private theorem wp_zero_u64_4 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {p : BitVec 64} {n : Nat} {o0 o1 o2 o3 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Expr Val Cont rs} (hm : (region p n ⋆ R) m)
-    (h0 : o0.toNat + 8 ≤ n) (h1 : o1.toNat + 8 ≤ n) (h2 : o2.toNat + 8 ≤ n)
-    (h3 : o3.toNat + 8 ≤ n) (hn : n ≤ 2 ^ 64)
-    (hk : ∀ m', (region p n ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (.let_ { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var p, Arg.imm o0, ()) } fun q0 =>
-       .store (t := i64) (Arg.imm 0#64) (Arg.var q0.fst)
-       (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm o1, ()) } fun q1 =>
-        .store (t := i64) (Arg.imm 0#64) (Arg.var q1.fst)
-        (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p, Arg.imm o2, ()) } fun q2 =>
-         .store (t := i64) (Arg.imm 0#64) (Arg.var q2.fst)
-         (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm o3, ()) } fun q3 =>
-          .store (t := i64) (Arg.imm 0#64) (Arg.var q3.fst) k)))) m :=
-  wp_zero_u64_off hm h0 hn fun _ h => wp_zero_u64_off h h1 hn fun _ h =>
-  wp_zero_u64_off h h2 hn fun _ h => wp_zero_u64_off h h3 hn hk
+private def zeroU64From {rs : List Ty} (p : Val i64) (off : Nat) :
+    Nat → Expr Val Cont rs → Expr Val Cont rs
+  | 0, k => k
+  | n + 1, k =>
+    .let_ { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p, Arg.imm (BitVec.ofNat 64 off), ()) } fun q =>
+    .store (t := i64) (Arg.imm 0#64) (Arg.var q.fst) (zeroU64From p (off + 8) n k)
 
-private theorem wp_zero_u64_0_3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {p : BitVec 64} {n : Nat} {o1 o2 o3 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Expr Val Cont rs} (hm : (region p n ⋆ R) m) (h0 : 8 ≤ n)
-    (h1 : o1.toNat + 8 ≤ n) (h2 : o2.toNat + 8 ≤ n) (h3 : o3.toNat + 8 ≤ n) (hn : n ≤ 2 ^ 64)
-    (hk : ∀ m', (region p n ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (.store (t := i64) (Arg.imm 0#64) (Arg.var p)
-       (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm o1, ()) } fun q1 =>
-        .store (t := i64) (Arg.imm 0#64) (Arg.var q1.fst)
-        (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p, Arg.imm o2, ()) } fun q2 =>
-         .store (t := i64) (Arg.imm 0#64) (Arg.var q2.fst)
-         (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm o3, ()) } fun q3 =>
-          .store (t := i64) (Arg.imm 0#64) (Arg.var q3.fst) k)))) m :=
-  wp_zero_u64_0 hm h0 hn fun _ h => wp_zero_u64_off h h1 hn fun _ h =>
-  wp_zero_u64_off h h2 hn fun _ h => wp_zero_u64_off h h3 hn hk
+private theorem wp_zeroU64From {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {p : BitVec 64} {sz : Nat} {R : Mem 64 → Prop} {k : Expr Val Cont rs} :
+    ∀ {off cnt : Nat} {m : Mem 64}, (region p sz ⋆ R) m → off + 8 * cnt ≤ sz → sz ≤ 2 ^ 64 →
+      (∀ m', (region p sz ⋆ R) m' → wp Γ Q X k m') →
+      wp Γ Q X (zeroU64From p off cnt k) m
+  | _, 0, _, hm, _, _, hk => hk _ hm
+  | off, cnt + 1, _, hm, hfit, hsz, hk =>
+    wp_zero_u64_off hm (by simp [Nat.mod_eq_of_lt (by omega : off < 2 ^ 64)]; omega) hsz fun _ h1 =>
+      wp_zeroU64From h1 (by omega) hsz hk
+
+private theorem wp_sa_zeroU64 {Γ : Env} {rs ts : List Ty} {sz al cnt : Nat}
+    {Q : Post rs} {X : XPost} {H : Mem 64 → Prop} {m : Mem 64}
+    {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    (hm : H m) (hok : StackAllocOk sz al) (hfit : 8 + 8 * cnt ≤ sz) (hsz : sz ≤ 2 ^ 64)
+    (hb : ∀ p m1, (region p sz ⋆ H) m1 → ∀ d : Cont ts,
+      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p sz) m_out →
+        (∀ m', H' m' → wp Γ Q X (k res) m') → d res m_out) →
+      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p sz) m_out ∧ Q r m')
+        (fun g cs xs m_out => (X g cs xs ⋆ region p sz) m_out) (b p d) m1) :
+    wp Γ Q X (.stackalloc sz al (fun p d =>
+      .store (t := i64) (Arg.imm 0#64) (Arg.var p) (zeroU64From p 8 cnt (b p d))) k) m :=
+  wp_sa_region hm hok fun p _ h0 d hd =>
+    wp_zero_u64_0 h0 (by omega) hsz fun _ h1 =>
+      wp_zeroU64From h1 (by omega) hsz fun _ h2 => hb p _ h2 d hd
 
 private theorem wp_zero_u8_0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
@@ -722,9 +715,6 @@ private theorem wp_let_add_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X (.let_ { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var p, Arg.imm off, ()) } k) m := hk
 
-private theorem bv_se0 : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := rfl
-private theorem bv_se1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
-private theorem bv_se2 : BitVec.signExtend 64 (2 : BitVec 32) = 2#64 := by decide
 private theorem bv_se31 : BitVec.signExtend 64 (31 : BitVec 32) = 31#64 := by decide
 private theorem bv_se32 : BitVec.signExtend 64 (32 : BitVec 32) = 32#64 := by decide
 private theorem bv_m0_8 : (0#64 : BitVec 64) * 8#64 = 0#64 := by decide
@@ -735,15 +725,15 @@ private theorem bv_m2_16 : (2#64 : BitVec 64) * 16#64 = 32#64 := by decide
 private theorem wp_sext0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs} (hk : wp Γ Q X (k (0#64, ())) m) :
     wp Γ Q X (.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0#32, ()) } k) m :=
-  wp_let_sext bv_se0 hk
+  wp_let_sext Base.bv64_signExtend_zero hk
 private theorem wp_sext1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs} (hk : wp Γ Q X (k (1#64, ())) m) :
     wp Γ Q X (.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1#32, ()) } k) m :=
-  wp_let_sext bv_se1 hk
+  wp_let_sext Base.bv64_signExtend_one hk
 private theorem wp_sext2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs} (hk : wp Γ Q X (k (2#64, ())) m) :
     wp Γ Q X (.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 2#32, ()) } k) m :=
-  wp_let_sext bv_se2 hk
+  wp_let_sext Base.bv64_signExtend_two hk
 private theorem wp_sext31 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs} (hk : wp Γ Q X (k (31#64, ())) m) :
     wp Γ Q X (.let_ { sig := [i32], code := OpCode.sext 32 64,
@@ -784,109 +774,101 @@ local macro "step_addr" : tactic => `(tactic| (
     | refine wp_let_add_var ?_
     | refine wp_let_add_imm ?_)))
 
-local macro "sa_z64" p:ident d:ident hd:ident : tactic => `(tactic| (
-  refine wp_sa_region ‹_› (by first | exact ⟨by decide, ⟨16, rfl⟩, by decide⟩
-                                    | exact ⟨by decide, ⟨2, rfl⟩, by decide⟩)
-    fun $p _ _ $d $hd => ?_;
-  (first
-    | refine wp_zero_u64_0_3 ‹_› (by decide) (by decide) (by decide) (by decide) (by decide)
-        fun _ _ => ?_
-    | refine wp_zero_u64_0 ‹_› (by decide) (by decide) fun _ _ => ?_);
-  repeat (first
-    | refine wp_zero_u64_4 ‹_› (by decide) (by decide) (by decide) (by decide) (by decide)
-        fun _ _ => ?_
-    | refine wp_zero_u64_off ‹_› (by decide) (by decide) fun _ _ => ?_)))
-
-private theorem wp_sa_z32 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {H : Mem 64 → Prop}
-    {m : Mem 64} {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
-    (hm : H m) (hb : ∀ p m1, (region p 32 ⋆ H) m1 → ∀ d : Cont ts,
-      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p 32) m_out →
+private theorem wp_sa_z1 {Γ : Env} {rs ts : List Ty} (sz cnt : Nat)
+    {Q : Post rs} {X : XPost} {H : Mem 64 → Prop} {m : Mem 64}
+    {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    (hm : H m)
+    (hb : ∀ p m1, (region p sz ⋆ H) m1 → ∀ d : Cont ts,
+      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p sz) m_out →
         (∀ m', H' m' → wp Γ Q X (k res) m') → d res m_out) →
-      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p 32) m_out ∧ Q r m')
-        (fun g cs xs m_out => (X g cs xs ⋆ region p 32) m_out) (b p d) m1) :
-    wp Γ Q X (.stackalloc 32 1 (fun p d =>
-      .store (t := i64) (Arg.imm 0#64) (Arg.var p)
-      (.let_ { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var p, Arg.imm 8#64, ()) } fun q1 =>
-       .store (t := i64) (Arg.imm 0#64) (Arg.var q1.fst)
-       (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm 16#64, ()) } fun q2 =>
-        .store (t := i64) (Arg.imm 0#64) (Arg.var q2.fst)
-        (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p, Arg.imm 24#64, ()) } fun q3 =>
-         .store (t := i64) (Arg.imm 0#64) (Arg.var q3.fst) (b p d))))) k) m := by
-  sa_z64 p d hd; exact hb p _ ‹_› d hd
+      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p sz) m_out ∧ Q r m')
+        (fun g cs xs m_out => (X g cs xs ⋆ region p sz) m_out) (b p d) m1)
+    (hfit : 8 + 8 * cnt ≤ sz := by decide) (hsz : sz < 2 ^ 31 := by decide) :
+    wp Γ Q X (.stackalloc sz 1 (fun p d =>
+      .store (t := i64) (Arg.imm 0#64) (Arg.var p) (zeroU64From p 8 cnt (b p d))) k) m :=
+  wp_sa_zeroU64 hm ⟨by decide, ⟨16, rfl⟩, hsz⟩ hfit (by omega) hb
 
-private theorem wp_sa_z48 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {H : Mem 64 → Prop}
-    {m : Mem 64} {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
-    (hm : H m) (hb : ∀ p m1, (region p 48 ⋆ H) m1 → ∀ d : Cont ts,
-      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p 48) m_out →
+private theorem wp_sa_z8 {Γ : Env} {rs ts : List Ty} (sz cnt : Nat)
+    {Q : Post rs} {X : XPost} {H : Mem 64 → Prop} {m : Mem 64}
+    {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
+    (hm : H m)
+    (hb : ∀ p m1, (region p sz ⋆ H) m1 → ∀ d : Cont ts,
+      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p sz) m_out →
         (∀ m', H' m' → wp Γ Q X (k res) m') → d res m_out) →
-      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p 48) m_out ∧ Q r m')
-        (fun g cs xs m_out => (X g cs xs ⋆ region p 48) m_out) (b p d) m1) :
-    wp Γ Q X (.stackalloc 48 8 (fun p d =>
-      .store (t := i64) (Arg.imm 0#64) (Arg.var p)
-      (.let_ { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var p, Arg.imm 8#64, ()) } fun q1 =>
-       .store (t := i64) (Arg.imm 0#64) (Arg.var q1.fst)
-       (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm 16#64, ()) } fun q2 =>
-        .store (t := i64) (Arg.imm 0#64) (Arg.var q2.fst)
-        (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p, Arg.imm 24#64, ()) } fun q3 =>
-         .store (t := i64) (Arg.imm 0#64) (Arg.var q3.fst)
-         (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm 32#64, ()) } fun q4 =>
-          .store (t := i64) (Arg.imm 0#64) (Arg.var q4.fst)
-          (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                   args := (Arg.var p, Arg.imm 40#64, ()) } fun q5 =>
-           .store (t := i64) (Arg.imm 0#64) (Arg.var q5.fst) (b p d))))))) k) m := by
-  sa_z64 p d hd; exact hb p _ ‹_› d hd
+      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p sz) m_out ∧ Q r m')
+        (fun g cs xs m_out => (X g cs xs ⋆ region p sz) m_out) (b p d) m1)
+    (hfit : 8 + 8 * cnt ≤ sz := by decide) (hsz : sz < 2 ^ 31 := by decide) :
+    wp Γ Q X (.stackalloc sz 8 (fun p d =>
+      .store (t := i64) (Arg.imm 0#64) (Arg.var p) (zeroU64From p 8 cnt (b p d))) k) m :=
+  wp_sa_zeroU64 hm ⟨by decide, ⟨2, rfl⟩, hsz⟩ hfit (by omega) hb
 
-private theorem wp_sa_z64 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {H : Mem 64 → Prop}
-    {m : Mem 64} {b : Val i64 → Cont ts → Expr Val Cont rs} {k : Tup Val ts → Expr Val Cont rs}
-    (hm : H m) (hb : ∀ p m1, (region p 64 ⋆ H) m1 → ∀ d : Cont ts,
-      (∀ res m_out (H' : Mem 64 → Prop), (H' ⋆ region p 64) m_out →
-        (∀ m', H' m' → wp Γ Q X (k res) m') → d res m_out) →
-      wp Γ (fun r m_out => ∃ m', (Eq m' ⋆ region p 64) m_out ∧ Q r m')
-        (fun g cs xs m_out => (X g cs xs ⋆ region p 64) m_out) (b p d) m1) :
-    wp Γ Q X (.stackalloc 64 1 (fun p d =>
-      .store (t := i64) (Arg.imm 0#64) (Arg.var p)
-      (.let_ { sig := [i64, i64], code := OpCode.add i64,
-               args := (Arg.var p, Arg.imm 8#64, ()) } fun q1 =>
-       .store (t := i64) (Arg.imm 0#64) (Arg.var q1.fst)
-       (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p, Arg.imm 16#64, ()) } fun q2 =>
-        .store (t := i64) (Arg.imm 0#64) (Arg.var q2.fst)
-        (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var p, Arg.imm 24#64, ()) } fun q3 =>
-         .store (t := i64) (Arg.imm 0#64) (Arg.var q3.fst)
-         (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var p, Arg.imm 32#64, ()) } fun q4 =>
-          .store (t := i64) (Arg.imm 0#64) (Arg.var q4.fst)
-          (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                   args := (Arg.var p, Arg.imm 40#64, ()) } fun q5 =>
-           .store (t := i64) (Arg.imm 0#64) (Arg.var q5.fst)
-           (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p, Arg.imm 48#64, ()) } fun q6 =>
-            .store (t := i64) (Arg.imm 0#64) (Arg.var q6.fst)
-            (.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var p, Arg.imm 56#64, ()) } fun q7 =>
-             .store (t := i64) (Arg.imm 0#64) (Arg.var q7.fst) (b p d))))))))) k) m := by
-  sa_z64 p d hd; exact hb p _ ‹_› d hd
+private def ivecLenExpr {rs : List Ty} (p : Val i64) (idx : BitVec 32) (lArg : Arg Val i64)
+    (k : Expr Val Cont rs) : Expr Val Cont rs :=
+  .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm idx, ()) } fun s1 =>
+  .let_ { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var s1.fst, Arg.imm 16#64, ()) } fun m1 =>
+  .let_ { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var p, Arg.var m1.fst, ()) } fun a1 =>
+  .let_ { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var a1.fst, Arg.imm 8#64, ()) } fun a2 =>
+  .store (t := i64) lArg (Arg.var a2.fst) k
 
-local macro "fill_ivec3" "(" p:term "," d0:term "," l0:term "," d1:term "," l1:term ","
-    d2:term "," l2:term "," hm:ident "," mFin:ident "," hmFin:ident ")" : tactic => `(tactic| (
-  obtain ⟨_, _, _, _, _, _, hIv0⟩ := region_to_ivec3Mem $hm
+private def ivecSlotExpr {rs : List Ty} (p : Val i64) (idx : BitVec 32) (dArg lArg : Arg Val i64)
+    (k : Expr Val Cont rs) : Expr Val Cont rs :=
+  .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm idx, ()) } fun s0 =>
+  .let_ { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var s0.fst, Arg.imm 16#64, ()) } fun m0 =>
+  .let_ { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var p, Arg.var m0.fst, ()) } fun a0 =>
+  .store (t := i64) dArg (Arg.var a0.fst) (ivecLenExpr p idx lArg k)
+
+private theorem wp_ivec_len {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (p off : BitVec 64) {idx : BitVec 32} {l : BitVec 64} {lArg : Arg Val i64}
+    {old : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
+    (hoff : p + BitVec.signExtend 64 idx * 16#64 = off) (hl : lArg.val = l)
+    (hm : (cell64 (off + 8#64) old ⋆ R) m)
+    (hk : ∀ m', (cell64 (off + 8#64) l ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (ivecLenExpr p idx lArg k) m := by
+  dsimp only [ivecLenExpr, wp, op1, op2, Op.wp, OpCode.wp, vals, lift1, lift2, i32]
+  change storeOk m i64 (p + BitVec.signExtend 64 idx * 16#64 + 8#64) ∧
+    wp Γ Q X k (storeMem m i64 (p + BitVec.signExtend 64 idx * 16#64 + 8#64) lArg.val)
+  rw [hoff]; subst hl; obtain ⟨h1, hm1⟩ := store_cell64 lArg.val hm; exact ⟨h1, hk _ hm1⟩
+
+private theorem wp_ivec_slot {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (p off : BitVec 64) {idx : BitVec 32} {d l : BitVec 64} {dArg lArg : Arg Val i64}
+    {o0 o1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
+    (hoff : p + BitVec.signExtend 64 idx * 16#64 = off)
+    (hd : dArg.val = d) (hl : lArg.val = l)
+    (hm : (cell64 off o0 ⋆ cell64 (off + 8#64) o1 ⋆ R) m)
+    (hk : ∀ m', (cell64 off d ⋆ cell64 (off + 8#64) l ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (ivecSlotExpr p idx dArg lArg k) m := by
+  dsimp only [ivecSlotExpr, wp, op1, op2, Op.wp, OpCode.wp, vals, lift1, lift2, i32]
+  change storeOk m i64 (p + BitVec.signExtend 64 idx * 16#64) ∧
+    wp Γ Q X (ivecLenExpr p idx lArg k)
+      (storeMem m i64 (p + BitVec.signExtend 64 idx * 16#64) dArg.val)
+  rw [hoff]; subst hd; subst hl
+  obtain ⟨h1, hm1⟩ := store_cell64 dArg.val (by fperm hm : (cell64 off o0 ⋆ _) m)
+  exact ⟨h1, wp_ivec_len p off hoff rfl (by fperm hm1) fun _ hm2 => hk _ (by fperm hm2)⟩
+
+private theorem wp_fill_ivec3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (p d0 l0 d1 l1 d2 l2 : BitVec 64) {d0A l0A d1A l1A d2A l2A : Arg Val i64}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
+    (hd0 : d0A.val = d0) (hl0 : l0A.val = l0) (hd1 : d1A.val = d1) (hl1 : l1A.val = l1)
+    (hd2 : d2A.val = d2) (hl2 : l2A.val = l2) (hm : (region p 48 ⋆ R) m)
+    (hk : ∀ m', (cell64 p d0 ⋆ cell64 (p + 8#64) l0 ⋆ cell64 (p + 16#64) d1 ⋆
+      cell64 (p + 16#64 + 8#64) l1 ⋆ cell64 (p + 32#64) d2 ⋆
+      cell64 (p + 32#64 + 8#64) l2 ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (ivecSlotExpr p 0#32 d0A l0A (ivecSlotExpr p 1#32 d1A l1A
+      (ivecSlotExpr p 2#32 d2A l2A k))) m := by
+  obtain ⟨_, _, _, _, _, _, hIv0⟩ := region_to_ivec3Mem hm
   unfold ivec3Mem ivecMem at hIv0
-  step_addr; refine wp_store_cell64_at $p $d0 rfl rfl (by fperm hIv0) fun _ hIv1 => ?_
-  step_addr; refine wp_store_cell64_at ($p + 8#64) $l0 rfl rfl (by fperm hIv1) fun _ hIv2 => ?_
-  step_addr; refine wp_store_cell64_at ($p + 16#64) $d1 rfl rfl (by fperm hIv2) fun _ hIv3 => ?_
-  step_addr
-  refine wp_store_cell64_at ($p + 16#64 + 8#64) $l1 rfl rfl (by fperm hIv3) fun _ hIv4 => ?_
-  step_addr; refine wp_store_cell64_at ($p + 32#64) $d2 rfl rfl (by fperm hIv4) fun _ hIv5 => ?_
-  step_addr
-  refine wp_store_cell64_at ($p + 32#64 + 8#64) $l2 rfl rfl (by fperm hIv5) fun $mFin $hmFin => ?_))
+  refine wp_ivec_slot p p (by simp [Base.bv64_signExtend_zero]) hd0 hl0 (by fperm hIv0)
+    fun _ h1 => ?_
+  refine wp_ivec_slot p (p + 16#64) (by simp [Base.bv64_signExtend_one]) hd1 hl1
+    (by fperm h1) fun _ h2 => ?_
+  refine wp_ivec_slot p (p + 32#64)
+    (by rw [show (2#32 : BitVec 32) = (2 : BitVec 32) from rfl, Base.bv64_signExtend_two, bv_m2_16])
+    hd2 hl2 (by fperm h2) fun _ h3 => hk _ (by fperm h3)
 
 /-! ### Streaming `Sha512CtxState` Equivalence to Pure `sha512` -/
 
@@ -1094,8 +1076,8 @@ public theorem asym_load_u64_le_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
         have hof : BitVec.ofNat 64 i.toNat = i := by simp
         rw [hof] at hld; refine ⟨(bs[i.toNat]'(by omega)).toBitVec, hld, ?_⟩
         have hi1 : (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
-          rw [bv_se1, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]
+          rw [show (1 : BitVec 32) = 1#32 from rfl, Base.bv64_signExtend_one, BitVec.toNat_add,
+            show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
         refine ih (8 - (i.toNat + 1)) (by omega) _ _ _ ⟨rfl, by omega, by rw [hi1], ?_⟩
         rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton, hlt]
         simp only [stepEv, hof, List.append_assoc, List.cons_append, List.nil_append]
@@ -1379,8 +1361,8 @@ public theorem asym_sha512_3part_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   have hfinEq : c3.final = sha512 (b0 ++ b1 ++ b2) := sha512AccInv_final hi3
   refine wp_sa_region (rfl : Eq m m) ⟨by decide, ⟨2, rfl⟩, by decide⟩ fun pK _ hmK0 dK hdK => ?_
   refine wp_zero_bytes_loop_reg (by decide) hmK0 fun _ hmK => ?_
-  sa_z64 pW dW hdW; sa_z64 pCtx dCtx hdCtx; sa_z64 pOut dOut hdOut
-  rename_i mS hmS
+  refine wp_sa_z8 128 15 hmK fun pW _ hW dW hdW => wp_sa_z1 208 25 hW fun pCtx _ hCtx dCtx hdCtx =>
+    wp_sa_z1 64 7 hCtx fun pOut mS hmS dOut hdOut => ?_
   step_addr
   refine wp_call_has hInitK (fun () m2 => (array64 pK k512Words ⋆ region pW 128 ⋆
       region pCtx 208 ⋆ region pOut 64 ⋆ Eq m) m2)
@@ -1507,7 +1489,8 @@ public theorem asym_sha512_3part_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                         refine ⟨BitVec.ofNat 64 bs.length, hldL, ?_⟩; constructor
                         · intro _
                           refine ⟨dP, hldD, BitVec.ofNat 64 bs.length, hldL, ?_⟩
-                          simp only [bv_se0, BitVec.zero_mul, BitVec.add_zero]
+                          simp only [show (0 : BitVec 32) = 0#32 from rfl,
+                            Base.bv64_signExtend_zero, BitVec.zero_mul, BitVec.add_zero]
                           rw [← hEq1] at hml
                           refine ⟨_, _, sha512_3part_update_call hUpd hInvB hlenB hltB
                             (by fperm hml) hmb, ?_, fun _ _ _ _ h => h⟩
@@ -1542,8 +1525,8 @@ public theorem asym_sha512_3part_error_zeroize_wp (ro : RoState) (Γ : Env) (Ψ 
   refine wp_to_wpRoInd ?_; dsimp only [Func.wp, asym_sha512_3part_body]
   refine wp_sa_region (rfl : Eq m m) ⟨by decide, ⟨2, rfl⟩, by decide⟩ fun pK _ hmK0 dK hdK => ?_
   refine wp_zero_bytes_loop_reg (by decide) hmK0 fun _ hmK => ?_
-  sa_z64 pW dW hdW; sa_z64 pCtx dCtx hdCtx; sa_z64 pOut dOut hdOut
-  rename_i mS hmS
+  refine wp_sa_z8 128 15 hmK fun pW _ hW dW hdW => wp_sa_z1 208 25 hW fun pCtx _ hCtx dCtx hdCtx =>
+    wp_sa_z1 64 7 hCtx fun pOut mS hmS dOut hdOut => ?_
   step_addr
   refine wp_call_has hInitK (fun () m2 => (array64 pK k512Words ⋆ region pW 128 ⋆
       region pCtx 208 ⋆ region pOut 64 ⋆ Eq m) m2)
@@ -1780,9 +1763,11 @@ public theorem bssl_ed25519_verify_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
     · have hCan' : leBytesToNat (sigBs.drop 32) < edL := hCan
       rw [ite_eq_left hCan]; refine wp_jnz_eq0_1 ?_
       have hm0 : Eq m m := rfl
-      sa_z64 pA dA hdA; sa_z64 pR dR hdR; sa_z64 pKA dKA hdKA; sa_z64 pRhs dRhs hdRhs
-      sa_z64 pH dH hdH; sa_z64 pK dK hdK; sa_z64 pLhs dLhs hdLhs; sa_z64 pRE dRE hdRE
-      refine wp_sa_region ‹_› ⟨by decide, ⟨16, rfl⟩, by decide⟩ fun pDum _ hmD dDum hdDum => ?_
+      refine wp_sa_z1 128 15 hm0 fun pA _ h1 dA hdA => wp_sa_z1 128 15 h1 fun pR _ h2 dR hdR =>
+        wp_sa_z1 128 15 h2 fun pKA _ h3 dKA hdKA => wp_sa_z1 128 15 h3 fun pRhs _ h4 dRhs hdRhs =>
+        wp_sa_z1 64 7 h4 fun pH _ h5 dH hdH => wp_sa_z1 32 3 h5 fun pK _ h6 dK hdK =>
+        wp_sa_z1 32 3 h6 fun pLhs _ h7 dLhs hdLhs => wp_sa_z1 32 3 h7 fun pRE _ h8 dRE hdRE => ?_
+      refine wp_sa_region h8 ⟨by decide, ⟨16, rfl⟩, by decide⟩ fun pDum _ hmD dDum hdDum => ?_
       refine wp_zero_u8_0 hmD (by decide) (by decide) fun _ hmS => ?_
       have hRet : ∀ (rc : BitVec 32) (mOut : Mem 64),
           (Eq m ⋆ region pA 128 ⋆ region pR 128 ⋆ region pKA 128 ⋆ region pRhs 128 ⋆
@@ -1815,8 +1800,9 @@ public theorem bssl_ed25519_verify_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
           exact ⟨fun _ => hRet 0#32 m2 (by fperm rA) hQ', fun hf => absurd hf (by decide)⟩)
       have hptAb := edPointDecode_bounds hDecA; have hptRb := edPointDecode_bounds hDecR
       refine wp_jnz_ne1_ok ?_
-      sa_z64 pHv dHv hdHv; rename_i mHv0 hmHv0
-      fill_ivec3 (pHv, sigPtr, 32#64, pubPtr, 32#64, msgPtr, msgLen, hmHv0, mHvF, hmHvF)
+      refine wp_sa_z8 48 5 hm2 fun pHv mHv0 hmHv0 dHv hdHv => ?_
+      refine wp_fill_ivec3 pHv sigPtr 32#64 pubPtr 32#64 msgPtr msgLen
+        rfl rfl rfl rfl rfl rfl hmHv0 fun mHvF hmHvF => ?_
       step_addr
       have hHvM : memHasIvec3 pHv sigPtr 32#64 pubPtr 32#64 msgPtr msgLen mHvF :=
         ⟨_, by unfold ivec3Mem ivecMem; fperm hmHvF⟩
@@ -2009,15 +1995,17 @@ public theorem bssl_ed25519_sign_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
           · exact absurd (beq_iff_eq.mp heq) hne,
         fun _ => hJ () m rfl⟩, fun _ => hJ () m rfl⟩
     subst m1; have hm0 : Eq m m := rfl
-    refine wp_sa_z64 hm0 fun pAz _ h1 dAz hdAz => wp_sa_z32 h1 fun pA32 _ h2 dA32 hdA32 =>
-      wp_sa_z32 h2 fun pPub _ h3 dPub hdPub => wp_sa_z64 h3 fun pRH _ h4 dRH hdRH =>
-      wp_sa_z32 h4 fun pR32 _ h5 dR32 hdR32 => wp_sa_z64 h5 fun pKH _ h6 dKH hdKH =>
-      wp_sa_z64 h6 fun pBc _ h7 dBc hdBc => wp_sa_z32 h7 fun pK32 _ h8 dK32 hdK32 =>
-      wp_sa_z32 h8 fun pSigR _ h9 dSigR hdSigR => wp_sa_z32 h9 fun pSigS _ h10 dSigS hdSigS => ?_
+    refine wp_sa_z1 64 7 hm0 fun pAz _ h1 dAz hdAz => wp_sa_z1 32 3 h1 fun pA32 _ h2 dA32 hdA32 =>
+      wp_sa_z1 32 3 h2 fun pPub _ h3 dPub hdPub => wp_sa_z1 64 7 h3 fun pRH _ h4 dRH hdRH =>
+      wp_sa_z1 32 3 h4 fun pR32 _ h5 dR32 hdR32 => wp_sa_z1 64 7 h5 fun pKH _ h6 dKH hdKH =>
+      wp_sa_z1 64 7 h6 fun pBc _ h7 dBc hdBc => wp_sa_z1 32 3 h7 fun pK32 _ h8 dK32 hdK32 =>
+      wp_sa_z1 32 3 h8 fun pSigR _ h9 dSigR hdSigR =>
+      wp_sa_z1 32 3 h9 fun pSigS _ h10 dSigS hdSigS => ?_
     refine wp_sa_region h10 ⟨by decide, ⟨16, rfl⟩, by decide⟩ fun pDum _ hmD dDum hdDum => ?_
     refine wp_zero_u8_0 hmD (by decide) (by decide) fun _ hmD0 => ?_
-    refine wp_sa_z48 hmD0 fun pAzv mS0 hmS0 dAzv hdAzv => ?_
-    fill_ivec3 (pAzv, seedPtr, 32#64, pDum, 0#64, pDum, 0#64, hmS0, mS1, hmS1)
+    refine wp_sa_z8 48 5 hmD0 fun pAzv mS0 hmS0 dAzv hdAzv => ?_
+    refine wp_fill_ivec3 pAzv seedPtr 32#64 pDum 0#64 pDum 0#64
+      rfl rfl rfl rfl rfl rfl hmS0 fun mS1 hmS1 => ?_
     obtain ⟨azBs, hazBs⟩ : ∃ x, x = sha512 seedBs := ⟨_, rfl⟩
     obtain ⟨az0, haz0⟩ : ∃ x, x = azBs.take 32 := ⟨_, rfl⟩
     obtain ⟨az1, haz1⟩ : ∃ x, x = azBs.drop 32 := ⟨_, rfl⟩
@@ -2178,8 +2166,19 @@ public theorem bssl_ed25519_sign_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
               exact hJ5i (1#32, ()) _ ⟨rfl, by dsimp only [FK]; fperm hmSS⟩
           · -- Stage 4 body: k_hash = sha512(sig_r || pub32 || msg)
             intro J4 hJ4; refine wp_jnz_ne0_1 ?_
-            refine wp_sa_z48 hm3 fun pKv mK0 hmK0 dKv hdKv => ?_
-            fill_ivec3 (pKv, pSigR, 32#64, pPub, 32#64, msgPtr, msgLen, hmK0, mK1, hmK1)
+            refine wp_sa_z8 48 5 hm3 fun pKv mK0 hmK0 dKv hdKv => ?_
+            obtain ⟨_, _, _, _, _, _, hKv0⟩ := region_to_ivec3Mem hmK0
+            unfold ivec3Mem ivecMem at hKv0
+            step_addr; refine wp_store_cell64_at pKv pSigR rfl rfl (by fperm hKv0) fun _ hKv1 => ?_
+            refine wp_ivec_len pKv pKv (by simp [Base.bv64_signExtend_zero]) (l := 32#64) rfl
+              (by fperm hKv1) fun _ hKv2 => ?_
+            step_addr
+            refine wp_store_cell64_at (pKv + 16#64) pPub rfl rfl (by fperm hKv2) fun _ hKv3 => ?_
+            refine wp_ivec_len pKv (pKv + 16#64) (by simp [Base.bv64_signExtend_one]) (l := 32#64)
+              rfl (by fperm hKv3) fun _ hKv4 => ?_
+            refine wp_ivec_slot pKv (pKv + 32#64)
+              (by rw [Base.bv64_signExtend_two, bv_m2_16]) (d := msgPtr) (l := msgLen)
+              rfl rfl (by fperm hKv4) fun mK1 hmK1 => ?_
             refine wp_join_group (fun (ok, ()) m4 => ok = 1#32 ∧
                 (FAz ⋆ FR ⋆ bytes pKH kHash ⋆ region pBc 64 ⋆ region pK32 32 ⋆
                   region pSigS 32 ⋆ F0 ⋆ region pKv 48 ⋆ Eq m) m4)
@@ -2217,8 +2216,18 @@ public theorem bssl_ed25519_sign_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
             exact hJ4i (1#32, ()) _ ⟨rfl, by fperm hKvR⟩
         · -- Stage 3 body: r_hash = sha512(az[32..64) || msg), r32 = reduce, sig_r = [r32]B
           intro J3 hJ3; refine wp_jnz_ne0_1 ?_
-          refine wp_sa_z48 hm2 fun pRv mR0 hmR0 dRv hdRv => ?_
-          fill_ivec3 (pRv, pAz + 32#64, 32#64, msgPtr, msgLen, pDum, 0#64, hmR0, mR1, hmR1)
+          refine wp_sa_z8 48 5 hm2 fun pRv mR0 hmR0 dRv hdRv => ?_
+          obtain ⟨_, _, _, _, _, _, hRv0⟩ := region_to_ivec3Mem hmR0
+          unfold ivec3Mem ivecMem at hRv0
+          step_addr
+          refine wp_store_cell64_at pRv (pAz + 32#64) rfl rfl (by fperm hRv0) fun _ hRv1 => ?_
+          refine wp_ivec_len pRv pRv (by simp [Base.bv64_signExtend_zero]) (l := 32#64) rfl
+            (by fperm hRv1) fun _ hRv2 => ?_
+          refine wp_ivec_slot pRv (pRv + 16#64) (by simp [Base.bv64_signExtend_one])
+            (d := msgPtr) (l := msgLen) rfl rfl (by fperm hRv2) fun _ hRv3 => ?_
+          refine wp_ivec_slot pRv (pRv + 32#64)
+            (by rw [Base.bv64_signExtend_two, bv_m2_16]) (d := pDum) (l := 0#64)
+            rfl rfl (by fperm hRv3) fun mR1 hmR1 => ?_
           refine wp_join_group (fun (ok, ()) m3 => ok = 1#32 ∧
               (FAz ⋆ FR ⋆ region pKH 64 ⋆ region pBc 64 ⋆ region pK32 32 ⋆
                 region pSigS 32 ⋆ F0 ⋆ region pRv 48 ⋆ Eq m) m3)

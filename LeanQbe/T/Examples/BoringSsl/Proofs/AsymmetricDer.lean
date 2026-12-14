@@ -197,9 +197,6 @@ private theorem bv_u16be_or_shl64 (hi lo : UInt8) :
     ← Nat.shiftLeft_add_eq_or_of_lt (by omega : lo.toNat < 2 ^ 8),
     Nat.shiftLeft_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-private theorem bv_se0 : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 := rfl
-private theorem bv_se1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
-private theorem bv_se2 : BitVec.signExtend 64 (2 : BitVec 32) = 2#64 := by decide
 private theorem bv_se3 : BitVec.signExtend 64 (3 : BitVec 32) = 3#64 := by decide
 
 public theorem wp_jnz_eq0_ne {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -423,7 +420,9 @@ public theorem bssl_der_get_tlv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   refine ⟨data, hLdData, ?_⟩
   have hb0 := hLdByte 0 (by simp)
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hb0
-  refine ⟨b0.toBitVec, by dsimp only [Arg.val, lift2, i64]; rw [bv_se0, BitVec.add_zero]; exact hb0,
+  refine ⟨b0.toBitVec, by
+    dsimp only [Arg.val, lift2, i64]
+    rw [show (0 : BitVec 32) = 0#32 from rfl, bv64_signExtend_zero, BitVec.add_zero]; exact hb0,
     ?_⟩
   by_cases htag : b0 ≠ expTag
   · have hNone : Spec.derGetTlv (b0 :: b1 :: rest) expTag = none := by
@@ -439,7 +438,9 @@ public theorem bssl_der_get_tlv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   refine ⟨fun ht => absurd (hEqT.symm.trans ht) (by decide), fun _ => ?_⟩
   refine ⟨data, hLdData, ?_⟩
   have hb1 := hLdByte 1 (by simp)
-  refine ⟨b1.toBitVec, by dsimp only [Arg.val, lift2, i64]; rw [bv_se1]; exact hb1, ?_⟩
+  refine ⟨b1.toBitVec, by
+    dsimp only [Arg.val, lift2, i64]
+    rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]; exact hb1, ?_⟩
   -- Join block `J(hdr, len)`: check truncation, write `out` and advance `cbs`, return `1#32`
   let PJoin : Tup Val [i64, i64] → Mem 64 → Prop := fun (hdr, vlen, ()) mj =>
     mj = m ∧ hdr.toNat ≤ (b0 :: b1 :: rest).length ∧
@@ -548,7 +549,7 @@ public theorem bssl_der_get_tlv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
               decide_eq_false_iff_not]; omega
           refine ⟨fun ht => absurd (hGe3.symm.trans ht) (by decide), fun _ => ?_⟩
           refine ⟨data, hLdData, ?_⟩
-          rw [bv_se2]
+          rw [bv64_signExtend_two]
           refine ⟨l1.toBitVec, hLdByte 2 (by simp), ?_⟩
           by_cases hNonMin : l1.toNat < 0x80
           · have hLt80 : (BitVec.setWidth 32 l1.toBitVec).ult 128#32 = true := by
@@ -599,7 +600,7 @@ public theorem bssl_der_get_tlv_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                 decide_eq_false_iff_not]; omega
             refine ⟨fun ht => absurd (hGe4.symm.trans ht) (by decide), fun _ => ?_⟩
             refine ⟨data, hLdData, ?_⟩
-            rw [bv_se2]
+            rw [bv64_signExtend_two]
             refine ⟨hi.toBitVec, hLdByte 2 (by simp), ?_⟩
             refine ⟨data, hLdData, ?_⟩
             rw [bv_se3]
@@ -850,7 +851,7 @@ public theorem asym_is_ed25519_alg_seq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
                   some (([v0, v1, v2] : List UInt8)[i]'hi).toBitVec :=
               fun i hi => load_byte_of_memHasBytes hValSlice hi (by simp)
             refine ⟨algData + BitVec.ofNat 64 hdr, hLdOidData, ?_⟩
-            rw [bv_se0, BitVec.add_zero]
+            rw [show (0 : BitVec 32) = 0#32 from rfl, bv64_signExtend_zero, BitVec.add_zero]
             have h0b := hLdV 0 (by decide)
             rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h0b
             refine ⟨v0.toBitVec, h0b, ?_⟩
@@ -864,7 +865,7 @@ public theorem asym_is_ed25519_alg_seq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
             · have hv0 : v0 = 0x2b := Classical.not_not.mp hc0; subst hv0
               refine ⟨fun ht => absurd ht (by simp), fun _ => ?_⟩
               refine ⟨algData + BitVec.ofNat 64 hdr, hLdOidData, ?_⟩
-              rw [bv_se1]
+              rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
               refine ⟨v1.toBitVec, hLdV 1 (by decide), ?_⟩
               by_cases hc1 : v1 ≠ 0x65
               · have hNe : (BitVec.setWidth 32 v1.toBitVec != 101#32) = true := by
@@ -876,7 +877,7 @@ public theorem asym_is_ed25519_alg_seq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
               · have hv1 : v1 = 0x65 := Classical.not_not.mp hc1; subst hv1
                 refine ⟨fun ht => absurd ht (by simp), fun _ => ?_⟩
                 refine ⟨algData + BitVec.ofNat 64 hdr, hLdOidData, ?_⟩
-                rw [bv_se2]
+                rw [bv64_signExtend_two]
                 refine ⟨v2.toBitVec, hLdV 2 (by decide), ?_⟩
                 by_cases hc2 : v2 ≠ 0x70
                 · have hNe : (BitVec.setWidth 32 v2.toBitVec != 112#32) = true := by
@@ -925,18 +926,19 @@ public theorem asym_oid_eq3_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
           some (([x0, x1, x2] : List UInt8)[i]'hi).toBitVec :=
       fun i hi => load_byte_of_memHasBytes hbsM hi (by simp)
     refine ⟨fun _ => ?_, fun hf => absurd hf (by decide)⟩
-    rw [bv_se0, BitVec.add_zero]
+    rw [show (0 : BitVec 32) = 0#32 from rfl, bv64_signExtend_zero, BitVec.add_zero]
     have hx0 := hLd 0 (by decide)
     rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hx0
     refine ⟨x0.toBitVec, hx0, ?_⟩
     by_cases h0 : x0 = b0
     · subst h0
       refine ⟨fun _ => ?_, fun hf => absurd hf (by simp)⟩
-      rw [bv_se1]; refine ⟨x1.toBitVec, hLd 1 (by decide), ?_⟩
+      rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
+      refine ⟨x1.toBitVec, hLd 1 (by decide), ?_⟩
       by_cases h1 : x1 = b1
       · subst h1
         refine ⟨fun _ => ?_, fun hf => absurd hf (by simp)⟩
-        rw [bv_se2]; refine ⟨x2.toBitVec, hLd 2 (by decide), ?_⟩
+        rw [bv64_signExtend_two]; refine ⟨x2.toBitVec, hLd 2 (by decide), ?_⟩
         by_cases h2 : x2 = b2
         · subst h2
           exact ⟨fun _ => hJ (1#32, ()) m ⟨rfl, by simp⟩, fun hf => absurd hf (by simp)⟩
@@ -1027,7 +1029,9 @@ public theorem asym_is_valid_der_integer_wp (ro : RoState) (Γ : Env) (Ψ : Code
   refine ⟨data, hLdData, ?_⟩
   have hb0 := hLdByte 0 (by simp)
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hb0
-  refine ⟨b0.toBitVec, by dsimp only [Arg.val, lift2, i64]; rw [bv_se0, BitVec.add_zero]; exact hb0,
+  refine ⟨b0.toBitVec, by
+    dsimp only [Arg.val, lift2, i64]
+    rw [show (0 : BitVec 32) = 0#32 from rfl, bv64_signExtend_zero, BitVec.add_zero]; exact hb0,
     ?_⟩
   -- Join 1: after non-negativity check
   refine wp_join_group (fun () mj => mj = m ∧ ¬ (reqNonneg ≠ 0#32 ∧ (b0 &&& 0x80) ≠ 0)) ?_ ?_
@@ -1058,7 +1062,9 @@ public theorem asym_is_valid_der_integer_wp (ro : RoState) (Γ : Env) (Ψ : Code
       refine ⟨fun _ => ?_, fun hf => absurd (hUge.symm.trans hf) (by decide)⟩
       refine ⟨data, hLdData, ?_⟩
       refine ⟨b1.toBitVec,
-        by dsimp only [Arg.val, lift2, i64]; rw [bv_se1]; exact hLdByte 1 (by simp), ?_⟩
+        by dsimp only [Arg.val, lift2, i64]
+           rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
+           exact hLdByte 1 (by simp), ?_⟩
       -- Join 3: after checking `b0 == 0x00 && (b1 & 0x80) == 0`
       refine wp_join_group (fun () mj => mj = m ∧ ¬ (b0 = 0x00 ∧ (b1 &&& 0x80) = 0)) ?_ ?_
       · rintro _ ⟨⟩ mj ⟨hmj3, hNo00⟩; subst mj
@@ -1201,7 +1207,9 @@ public theorem asym_is_valid_bitstring_wp (ro : RoState) (Γ : Env) (Ψ : CodeSp
   have hb0 := hLdByte 0 (by simp)
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hb0
   refine ⟨unused.toBitVec,
-    by dsimp only [Arg.val, lift2, i64]; rw [bv_se0, BitVec.add_zero]; exact hb0, ?_⟩
+    by dsimp only [Arg.val, lift2, i64]
+       rw [show (0 : BitVec 32) = 0#32 from rfl, bv64_signExtend_zero, BitVec.add_zero]
+       exact hb0, ?_⟩
   by_cases hu7 : unused.toNat > 7
   · have hGt : (7#32 : BitVec 32).ult (BitVec.setWidth 32 unused.toBitVec) = true := by
       simp only [BitVec.ult, bv_zext_toNat (m := 8) (n := 32) (by decide),
@@ -1367,7 +1375,8 @@ public theorem asym_time14_le_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
             refine ⟨fun ht => absurd (hDecF.symm.trans ht) (by decide), fun _ => ?_⟩
             have hAdd : BitVec.ofNat 64 i + BitVec.signExtend 64 (1 : BitVec 32) =
                 BitVec.ofNat 64 (i + 1) := by
-              rw [bv_se1]; apply BitVec.eq_of_toNat_eq
+              rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
+              apply BitVec.eq_of_toNat_eq
               simp [BitVec.toNat_add, BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
                 Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64)]
