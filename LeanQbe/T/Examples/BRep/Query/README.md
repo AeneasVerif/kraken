@@ -153,12 +153,13 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     Collins/McCallum projection (`bivLeadU`, `bivResU`, `bivDiscU`, `bivProjFactors`), constructive
     2D rectangle sign invariance, `BarrierOk2D`, cylindrical certificate soundness
     (`validMap2DCert_sound`), and end-to-end 2-parameter `pocket2DParamProg` (`<= std3`, `0` `sorry`).
-  - `Query/{Src,Spec,Proofs}/ValidMap2DCert*.lean` (`10/10` `#assert_std3`, FrameCalc V2.8):
-    pure-GPR Extended C0 2D cover-certificate verifier (`bq_check_vm2d_cell_bounds`,
-    `bq_check_vm2d_fiber_partition`, `bq_check_vm2d_cover_all`, LP64 `_Static_assert` structs,
-    `0` externs, `0` exits, `0` malloc) with closed `validMap2DCertMod_ok : ModuleOk` and
-    `validMap2DCertUnit : QbeUnit` ready for dual-arch `Amd64`/`Arm64` `byteSem` realization
-    (`<= std3`, `0` `sorry`).
+  - `Query/{Src,Spec,Proofs}/ValidMap2DCert*.lean` (`10/10` `#assert_std3`, FrameCalc V2.8) +
+    `BRep/{Amd64,Arm64}/NativeValidMap2DCert.lean` (`#assert_std3`): pure-GPR Extended C0 2D
+    cover-certificate verifier (`bq_check_vm2d_cell_bounds`, `bq_check_vm2d_fiber_partition`,
+    `bq_check_vm2d_cover_all`, LP64 `_Static_assert` structs, `0` externs, `0` exits, `0` malloc)
+    with closed `validMap2DCertMod_ok : ModuleOk`, `validMap2DCertUnit : QbeUnit`, and host-free
+    dual-arch SysV x86-64 (`Amd64`) + AAPCS64 (`Arm64`) `Realization byteSem` machine-code
+    certificates (`<= std3`, `0` `sorry`).
 - **Kernel-Verified x86-64 Machine-Code Certifiers:**
   - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`

@@ -53,6 +53,7 @@ geometric producer/driver**:
 - **Kernel-Verified Dual-Arch Machine Code (`Amd64/` + `Arm64/`, `Realization byteSem`, `<= std3`):**
   - `NativeBRepPureGprFull` (**43** exported functions, SysV x86-64 + AAPCS64).
   - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, SysV x86-64 + AAPCS64).
+  - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, SysV x86-64 + AAPCS64 `Realization byteSem`).
   - `NativeBRepSoundness` (**18** SysV x86-64 + **18** AAPCS64 = **36** lifted `CodeImage.Spec byteSem`
     and end-to-end `Returns byteSem` -> `Set3` / watertightness / TNP-immunity theorems).
     *Scope note:* At the flat-buffer `NativeAbi` `byteSem` wrapper layer (`CallSpecs.lean`),
