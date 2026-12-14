@@ -40,6 +40,8 @@ from lean_imports import (  # noqa: E402
     LEANKERNEL_AMD64_PFX,
     LEANKERNEL_ARM_PFX,
     NS_OPEN_RE,
+    NUMOPT_ARM_PFX,
+    NUMOPT_X64_PFX,
     SEC_OPEN_RE,
     VIBESAT_ARM_PFX,
     VIBESAT_X64_PFX,
@@ -763,7 +765,8 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
         m = f[:-5].replace("/", ".")
         if m.startswith((
             "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-            *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *FLINT_X64_PFX, *BREP_X64_PFX,
+            *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX,
+            *FLINT_X64_PFX, *BREP_X64_PFX,
         )):
             if scope != "arm64" and m not in c_x64_full:
                 errors.append(f"{f} is not imported by LeanQbeAmd64.lean")
@@ -778,7 +781,8 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
                 errors.append(f"{f} is not imported by LeanQbeRv32")
         elif m.startswith((
             "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-            *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX, *BREP_ARM_PFX,
+            *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *NUMOPT_ARM_PFX,
+            *FLINT_ARM_PFX, *BREP_ARM_PFX,
         )):
             if scope != "x64" and m not in c_arm_full:
                 errors.append(f"{f} is not imported by LeanQbeArm64.lean")

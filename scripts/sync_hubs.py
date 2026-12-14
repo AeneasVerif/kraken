@@ -43,6 +43,7 @@ from lean_imports import (
     KISSAT_X64_PFX,
     LEANKERNEL_AMD64_PFX,
     LEANKERNEL_ARM_PFX,
+    NUMOPT_ARM_PFX,
     NUMOPT_X64_PFX,
     ROOT_LIBS,
     SUBSYSTEM_HUBS,
@@ -109,7 +110,7 @@ HUB_DOCSTRINGS: dict[str, str] = {
     ),
     "LeanQbe.T.Examples.NumOpt.Hub": (
         "/-!\nSubsystem hub re-exporting arch-free verified NumOpt modules\n"
-        "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).\n-/"
+        "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*` and `Arm64.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "
@@ -505,7 +506,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbeAmd64"
     if mod.startswith((
         "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX, *BREP_ARM_PFX,
+        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *NUMOPT_ARM_PFX, *FLINT_ARM_PFX,
+        *BREP_ARM_PFX,
     )):
         return "LeanQbeArm64"
     if mod.startswith("LeanQbe.T.Wasm."):

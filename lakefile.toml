@@ -136,6 +136,7 @@ globs = [
   "LeanQbe.T.Arm64.Examples.FiatCrypto.+",
   "LeanQbe.T.Arm64.Examples.NativeCollatz",
   "LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs",
+  "LeanQbe.T.Examples.NumOpt.Arm64.+",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.+",
   "LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar",

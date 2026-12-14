@@ -232,9 +232,26 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
+public import LeanQbe.T.Examples.NumOpt.Slvs.Build.KrawczykCheck.Flat
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykBridge
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAbsF64Wp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckAdWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckBallMath
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckBallReuseWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckBallWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckEvalWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckHelpers
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckKrawWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckMainWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckResGuardWp
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckSpecs
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit
+public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckValWp
 public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat
 public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox
 public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath
+public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.WireSlvs1
+public import LeanQbe.T.Examples.NumOpt.Slvs.Src.KrawczykCheck
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
@@ -281,5 +298,5 @@ set_option autoImplicit false
 
 /-!
 Subsystem hub re-exporting arch-free verified NumOpt modules
-(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).
+(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*` and `Arm64.*`).
 -/
