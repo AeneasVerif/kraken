@@ -286,6 +286,7 @@ roots = [
   "Bao1xNetlist.WholeAttest",
   "Bao1xNetlist.ZeroGapBridge",
   "Bao1xNetlist.Layer4ComposeTest",
+  "Bao1xNetlist.AuditObsNegativeTest",
 ]
 
 [[lean_lib]]

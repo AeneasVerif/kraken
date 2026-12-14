@@ -74,6 +74,12 @@ end
 
 meta section
 
+/-- Kind of attested execution observation axiom minted by `LeanQbe.Attest`. -/
+public inductive AttestObsKind where
+  | native
+  | interp
+  deriving Repr, BEq, DecidableEq
+
 /-- Evaluate a `SizedBytes`-typed Lean expression to a `ByteArray` in the kernel. -/
 public def evalSizedBytesK (sbE : Lean.Expr) : MetaM ByteArray := do
   let nExpr := mkApp (mkConst ``SizedBytes.n) sbE
@@ -151,30 +157,543 @@ public partial def unpackListExpr (e : Lean.Expr) : MetaM (Array Lean.Expr) := d
   | (``List.cons, #[_, hd, tl]) => return #[hd] ++ (← unpackListExpr tl)
   | _ => throwError "bao1x_jit_cec: expected concrete list, got{indentExpr w}"
 
-/-- Audit a list of theorem names in the current environment, verifying each is safe and uses
-strictly `<= std3` + at least `minObs` pinned execution-observation axioms (`_native_obs` when
-native x86-64/arm64 realization is loaded, or `_interp_obs` under `LEANQBE_NATIVE_HOST=none`;
-`0` unpinned/custom axioms). -/
-public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 1) : MetaM Unit := do
-  let env ← getEnv
+private def obsTier0ExactRoots : Array String := #[
+  "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0",
+  "LeanQbeTest", "LeanQbeBootstrap0Test", "Kraken", "KrakenAArch64",
+  "KrakenRISCV", "LeanQbeBedrock2", "LeanQbeXed", "KrakenRunnerX64",
+  "KrakenRunnerAArch64", "Att2Intel", "Bedrock2C", "scripts"
+]
+
+private def isTier0ObsModule (mod : Name) : Bool :=
+  match mod.getRoot with
+  | .str .anonymous rawRoot =>
+    let s1 := if rawRoot.startsWith "«" then (rawRoot.drop 1).toString else rawRoot
+    let rootStr := if s1.endsWith "»" then (s1.dropEnd 1).toString else s1
+    obsTier0ExactRoots.contains rootStr ||
+      rootStr.startsWith "LeanQbeClaims" || rootStr.startsWith "Main"
+  | _ => false
+
+private def obsPrivModOf? (c : Name) : Option Name :=
+  match Lean.privatePrefix? c with
+  | some (.num p 0) => go p
+  | _ => none
+where
+  go : Name → Option Name
+    | .str p s =>
+      if p == Lean.privateHeader then some (.str .anonymous s) else (go p).map (.str · s)
+    | _ => none
+
+private def obsModName? (env : Environment) (c : Name) : Option Name :=
+  (env.getModuleIdxFor? c).bind (env.header.moduleNames[·.toNat]?)
+
+private def isTier0ObsAxiom (qEnv : Environment) (ax : Name) : Bool :=
+  let userNm := Lean.privateToUserName ax
+  isTier0ObsModule ax ||
+    (obsPrivModOf? ax).any isTier0ObsModule ||
+    (obsModName? qEnv ax).any isTier0ObsModule ||
+    (userNm.getPrefix.getPrefix != Name.anonymous && isTier0ObsModule userNm)
+
+private def isObsDigitsSuffix (rest : String) : Bool :=
+  if rest.isEmpty then true
+  else if !rest.startsWith "_" then false
+  else
+    let segs := (rest.drop 1).toString.splitOn "_"
+    !segs.isEmpty && segs.all fun seg => !seg.isEmpty && seg.all Char.isDigit
+
+/-- Classify an auxiliary axiom name against `LeanQbe.Attest`'s pinned observation naming
+(`_native_obs[_<digits>]` or `_interp_obs[_<digits>]`; rejects `_native_obs_unpinned` and any
+forged prefix/suffix). -/
+public def classifyAttestObsName? (ax : Name) : Option AttestObsKind :=
+  if (ax.toString.splitOn "_native_obs_unpinned").length > 1 then none
+  else
+    match ax with
+    | .str _ leaf =>
+      if leaf.startsWith "_native_obs" &&
+          isObsDigitsSuffix (leaf.drop "_native_obs".length).toString then
+        some .native
+      else if leaf.startsWith "_interp_obs" &&
+          isObsDigitsSuffix (leaf.drop "_interp_obs".length).toString then
+        some .interp
+      else none
+    | _ => none
+
+private def amd64ByteSemConst : Name := `LeanQbe.T.Amd64.Native.byteSem
+private def amd64ByteSemMod : Name := `LeanQbe.T.Amd64.Native.ByteSem
+private def arm64ByteSemConst : Name := `LeanQbe.T.Arm64.Native.byteSem
+private def arm64ByteSemMod : Name := `LeanQbe.T.Arm64.Native.ByteSem
+private def codeImageReturnsConst : Name := ``LeanQbe.T.Native.CodeImage.Returns
+private def nativeSpecMod : Name := `LeanQbe.T.Native.Spec
+private def interpCallResultConst : Name := ``LeanQbe.T.Native.InterpCallResult
+private def interpCallResultOkConst : Name := ``LeanQbe.T.Native.InterpCallResult.ok
+private def nativeInterpVMMod : Name := `LeanQbe.T.Native.InterpVM
+private def interpFlatNatResultConst : Name := ``LeanQbe.T.Native.interpFlatNatResult
+private def nativeInterpCodecMod : Name := `LeanQbe.T.Native.InterpCodec
+
+private def isPinnedNativeByteSem (env : Environment) (pinE : Lean.Expr)
+    (allowExternalPin : Bool := false) : Bool :=
+  match pinE.consumeMData with
+  | .const pinNm [] =>
+    let check (cNm mNm : Name) : Bool :=
+      pinNm == cNm &&
+        match obsModName? env pinNm with
+        | some m => m == mNm
+        | none => allowExternalPin && (env.find? pinNm).isNone
+    check amd64ByteSemConst amd64ByteSemMod || check arm64ByteSemConst arm64ByteSemMod
+  | _ => false
+
+private def isKernelStringLit (env : Environment) (fnE : Lean.Expr) : Bool :=
+  match fnE.consumeMData with
+  | .lit (.strVal _) => true
+  | e =>
+    match Kernel.whnf env {} e with
+    | .ok v => (v.consumeMData matches .lit (.strVal _))
+    | .error _ => false
+
+private def extractNativeImgNames (imgE : Lean.Expr) : List Name :=
+  let e := imgE.consumeMData
+  match e with
+  | .proj ``LeanQbe.T.Native.Realization 0 rE =>
+    match rE.consumeMData.getAppFn.consumeMData.constName? with
+    | some rNm => [rNm]
+    | none => []
+  | _ =>
+    match e.getAppFn.consumeMData.constName?, e.getAppArgs with
+    | some ``LeanQbe.T.Native.Realization.image, #[_, uE, rE] =>
+      let rNm? := rE.consumeMData.getAppFn.consumeMData.constName?
+      let uNm? := uE.consumeMData.getAppFn.consumeMData.constName?
+      [rNm?, uNm?].filterMap id
+    | some c, _ => [c]
+    | none, _ => []
+
+private def extractInterpImgNames (flatNatE : Lean.Expr) : List Name :=
+  let e := flatNatE.consumeMData
+  match e with
+  | .proj ``LeanQbe.T.Native.InterpRealization 0 irE =>
+    match irE.consumeMData.getAppFn.consumeMData.constName? with
+    | some irNm => [irNm]
+    | none => []
+  | _ =>
+    match e.getAppFn.consumeMData.constName?, e.getAppArgs with
+    | some ``LeanQbe.T.Native.InterpRealization.flatNat, #[uE, irE] =>
+      let irNm? := irE.consumeMData.getAppFn.consumeMData.constName?
+      let uNm? := uE.consumeMData.getAppFn.consumeMData.constName?
+      [irNm?, uNm?].filterMap id
+    | some c, _ => [c]
+    | none, _ => []
+
+private def checkObsTypeShape (qEnv : Environment) (kind : AttestObsKind) (ax : Name)
+    (ty : Lean.Expr) (allowedImgs : Option (List Name))
+    (fromPrivOlean : Bool := false) : Except String Unit := do
+  let tyClean := ty.consumeMData
+  let head := tyClean.getAppFn.consumeMData
+  let args := tyClean.getAppArgs
+  match kind with
+  | .native =>
+    let shapeOk := head == Lean.Expr.const codeImageReturnsConst [] &&
+      obsModName? qEnv codeImageReturnsConst == some nativeSpecMod && args.size == 6
+    unless shapeOk do
+      .error s!"forged/malformed _native_obs type in {ax}: expected CodeImage.Returns"
+    unless isPinnedNativeByteSem qEnv args[1]! fromPrivOlean do
+      .error s!"unpinned or spoofed byteSem in {ax}"
+    unless isKernelStringLit qEnv args[2]! do
+      .error s!"non-literal entry symbol in _native_obs {ax}"
+    if let some allowed := allowedImgs then
+      let imgNames := extractNativeImgNames args[0]!
+      unless imgNames.any allowed.contains do
+        .error s!"disallowed realization/image {imgNames} in _native_obs {ax} (allowed: {allowed})"
+  | .interp =>
+    let eqHeadOk := match head with
+      | .const ``Eq [u] => u.normalize == Level.one
+      | _ => false
+    unless eqHeadOk && args.size == 3 do
+      .error s!"forged/malformed _interp_obs type in {ax}: expected Eq at Level 1"
+    let eqTyE := args[0]!.consumeMData
+    let lhsE := args[1]!.consumeMData
+    let rhsE := args[2]!.consumeMData
+    let (lhsHead, lhsArgs) := (lhsE.getAppFn.consumeMData, lhsE.getAppArgs)
+    let (rhsHead, rhsArgs) := (rhsE.getAppFn.consumeMData, rhsE.getAppArgs)
+    let interpShapeOk :=
+      eqTyE == Lean.Expr.const interpCallResultConst [] &&
+      obsModName? qEnv interpCallResultConst == some nativeInterpVMMod &&
+      lhsHead == Lean.Expr.const interpFlatNatResultConst [] &&
+      obsModName? qEnv interpFlatNatResultConst == some nativeInterpCodecMod &&
+      lhsArgs.size == 5 &&
+      rhsHead == Lean.Expr.const interpCallResultOkConst [] &&
+      obsModName? qEnv interpCallResultOkConst == some nativeInterpVMMod &&
+      rhsArgs.size == 1
+    unless interpShapeOk do
+      .error s!"forged/malformed _interp_obs equation in {ax}"
+    unless isKernelStringLit qEnv lhsArgs[1]! do
+      .error s!"non-literal entry symbol in _interp_obs {ax}"
+    if let some allowed := allowedImgs then
+      let imgNames := extractInterpImgNames lhsArgs[0]!
+      unless imgNames.any allowed.contains do
+        .error s!"disallowed interp image {imgNames} in _interp_obs {ax} (allowed: {allowed})"
+
+private def isStubOrigKind : Option ConstantKind → Bool
+  | some .defn | some .thm | some .opaque => true
+  | _ => false
+
+private def collectInitMods (env : Environment) : Std.HashSet Name := Id.run do
+  let mut s : Std.HashSet Name := {}
+  let mut q : Array Name := if (env.getModuleIdx? `Init).isSome then #[`Init] else #[]
+  while !q.isEmpty do
+    let m := q.back!
+    q := q.pop
+    if s.contains m then continue
+    s := s.insert m
+    if let some d := (env.getModuleIdx? m).bind (env.header.moduleData[·]?) then
+      for imp in d.imports do
+        if !s.contains imp.module then q := q.push imp.module
+  return s
+
+private def isInitMod (initMods : Std.HashSet Name) (env : Environment) (c : Name) : Bool :=
+  (obsModName? env c).any initMods.contains
+
+private def isTrustedCtorIdxImpl (env : Environment) (c imp : Name) (ci : ConstantInfo) : Bool :=
+  match c, ci with
+  | .str ind "ctorIdx", .defnInfo cv =>
+    match env.find? ind, env.find? imp with
+    | some (.inductInfo iv), some (.defnInfo iv2) =>
+      imp == Name.str c "_impl" && !iv.isUnsafe && iv.numCtors != 1 &&
+        cv.safety == .safe && !Lean.isExtern env c && Lean.isProtected env c &&
+        Lean.isProtected env imp && env.getModuleIdxFor? c == env.getModuleIdxFor? ind &&
+        env.getModuleIdxFor? imp == env.getModuleIdxFor? ind &&
+        cv.levelParams == iv.levelParams && !Lean.isExtern env imp &&
+        (Lean.Compiler.getImplementedBy? env imp).isNone &&
+        iv2.levelParams == iv.levelParams && iv2.type == cv.type &&
+        iv2.safety == .unsafe && iv2.hints == .opaque
+    | _, _ => false
+  | _, _ => false
+
+private def isTrustedInitImpl (initMods : Std.HashSet Name) (env : Environment) (c imp : Name)
+    (ci : ConstantInfo) : Bool :=
+  !ci.isUnsafe && !LeanQbe.T.Native.Std3Guard.isImpureInitDecl c && isInitMod initMods env c &&
+    go 32 imp (({} : Std.HashSet Name).insert c)
+where
+  go : Nat → Name → Std.HashSet Name → Bool
+    | 0, _, _ => false
+    | k + 1, cur, seen =>
+      !seen.contains cur && isInitMod initMods env cur &&
+        !LeanQbe.T.Native.Std3Guard.isImpureInitDecl cur &&
+        match env.find? cur with
+        | none => false
+        | some curCi =>
+          let isOp := (curCi matches .opaqueInfo _) ||
+            Lean.getOriginalConstKind? env cur == some .opaque
+          (!isOp || (!curCi.isUnsafe && (Lean.Compiler.getImplementedBy? env cur).isNone &&
+            LeanQbe.T.Native.Std3Guard.isTrustedOpaqueName initMods.contains (obsModName? env)
+              false (env.contains (cur ++ `_unsafe_rec)) (Lean.isExtern env cur) cur)) &&
+          match Lean.Compiler.getImplementedBy? env cur with
+          | some nxt => go k nxt (seen.insert cur)
+          | none => true
+
+private def isAllowedImplBy (initMods : Std.HashSet Name) (env : Environment) (c imp : Name)
+    (ci : ConstantInfo) : Bool :=
+  isTrustedInitImpl initMods env c imp ci ||
+  isTrustedCtorIdxImpl env c imp ci ||
+  (!ci.isUnsafe && !Lean.isExtern env c && !Lean.isExtern env imp &&
+    (Lean.Compiler.getImplementedBy? env imp).isNone &&
+    match LeanQbe.T.Native.Std3Guard.classifySpecialImpl initMods.contains
+        (obsModName? env) c imp, env.find? imp with
+    | 1, _ => true
+    | 2, some v => !v.isUnsafe
+    | 3, some (.defnInfo v) => v.levelParams == ci.levelParams && v.type == ci.type
+    | _, _ => false)
+
+private def collectAllCSimpFrom (env : Environment) : Std.HashMap Name (Array Name) := Id.run do
+  let pushEnt (m : Std.HashMap Name (Array Name)) (e : Lean.Compiler.CSimp.Entry) :=
+    let a := m[e.fromDeclName]?.getD #[]
+    if a.contains e.toDeclName then m else m.insert e.fromDeclName (a.push e.toDeclName)
+  let mut out : Std.HashMap Name (Array Name) := {}
+  let n := env.header.moduleNames.size
+  for i in [0:n] do
+    for ent in Lean.Compiler.CSimp.ext.ext.getModuleEntries env i do
+      out := pushEnt out (match ent with | .global x | .scoped _ x => x)
+  let csExt := Lean.Compiler.CSimp.ext.ext.getState env
+  for ent in csExt.newEntries do
+    out := pushEnt out (match ent with | .global x | .scoped _ x => x)
+  for fr in csExt.stateStack do
+    for (_, e) in fr.state.map.map₂.toList do
+      out := pushEnt out e
+  for (_, e) in (Lean.Compiler.CSimp.ext.getState env).map.toList do
+    out := pushEnt out e
+  return out
+
+private def checkKernelProp (qEnv : Environment) (ty : Lean.Expr) : Bool :=
+  match Kernel.check qEnv {} ty with
+  | .ok (.sort .zero) => true
+  | .ok kty =>
+    match Kernel.whnf qEnv {} kty with
+    | .ok (.sort .zero) => true
+    | _ => false
+  | .error _ => false
+
+private abbrev PrivModEntry :=
+  Array (ModuleData × CompactedRegion) × Std.HashMap Name ConstantInfo
+
+/-- Read a module's `.olean` / `.olean.server` / `.olean.private` parts (~0.5 MB) without
+re-importing the full transitive environment via `importModules`. -/
+private def loadPrivModConstants (cache : IO.Ref (Std.HashMap Name PrivModEntry)) (pm : Name) :
+    IO (Option (Std.HashMap Name ConstantInfo)) := do
+  if let some (_, cmap) := (← cache.get)[pm]? then
+    return some cmap
+  try
+    if (← Lean.searchPathRef.get).isEmpty then
+      Lean.initSearchPath (← Lean.findSysroot)
+    let mFile ← Lean.findOLean pm
+    unless ← mFile.pathExists do return none
+    let sFile := Lean.OLeanLevel.server.adjustFileName mFile
+    let pFile := Lean.OLeanLevel.private.adjustFileName mFile
+    let mut files : Array System.FilePath := #[mFile]
+    if ← sFile.pathExists then files := files.push sFile
+    if ← pFile.pathExists then files := files.push pFile
+    let parts ← Lean.readModuleDataParts files
+    let cmap := parts.foldl (init := ({} : Std.HashMap Name ConstantInfo)) fun acc (md, _) =>
+      md.constants.foldl (init := acc) fun m ci => m.insert ci.name ci
+    cache.modify (·.insert pm (parts, cmap))
+    return some cmap
+  catch _ =>
+    return none
+
+/-- Resolve an observation axiom `ax` in `qEnv`, or (for an imported private `_native_obs` /
+`_interp_obs` axiom) directly from its defining module's `.olean.private` (~0.5 MB). -/
+private def resolveObsAxiomIn (qEnv : Environment)
+    (privCache : IO.Ref (Std.HashMap Name PrivModEntry)) (ax : Name) :
+    IO (Option (Bool × ConstantInfo)) := do
+  if let some ci := qEnv.find? ax then
+    return some (false, ci)
+  let some pm := obsPrivModOf? ax | return none
+  unless (qEnv.getModuleIdx? pm).isSome do return none
+  let some cmap ← loadPrivModConstants privCache pm | return none
+  return cmap[ax]?.map (true, ·)
+
+private def hasUnboundLevelParam (allowed : List Name) (e : Lean.Expr) : Bool :=
+  e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)
+
+/-- Check full transitive purity of `roots` directly in `qEnv` (zero `importModules` calls),
+reusing the canonical allowlists from `LeanQbe.T.Native.Std3Guard`. When `allowedObs?` is `none`,
+rejects EVERY non-`std3` axiom (used for obs axiom types); when `some okObs`, permits only axioms
+present in `okObs` and skips walking past them. -/
+private def checkPurityClosureIn (qEnv : Environment) (initMods : Std.HashSet Name)
+    (csimpMap : Std.HashMap Name (Array Name)) (label : String) (roots : Array Name)
+    (allowedObs? : Option (Std.HashSet Name)) (verifiedPure : Std.HashSet Name) :
+    MetaM (Std.HashSet Name) := do
+  let mut pureSet := verifiedPure
+  let mut visited : Std.HashSet Name := {}
+  let mut stk : Array Name := roots
+  while !stk.isEmpty do
+    let some c := stk.back? | break
+    stk := stk.pop
+    if visited.contains c || pureSet.contains c then continue
+    visited := visited.insert c
+    let some ci := qEnv.find? c
+      | throwError "{label}: unknown / missing constant {c} in transitive closure"
+    let origKind := Lean.getOriginalConstKind? qEnv c
+    let isRealAx := ci.isAxiom && !isStubOrigKind origKind
+    if isRealAx then
+      if LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains c then
+        pureSet := pureSet.insert c
+        continue
+      match allowedObs? with
+      | some okObs =>
+        if okObs.contains c then continue
+        throwError "{label}: disallowed axiom {c} in transitive closure"
+      | none =>
+        throwError "{label}: disallowed non-std3 axiom {c} in observation axiom type"
+    if ci.isUnsafe then
+      throwError "{label}: unsafe declaration {c} in transitive closure"
+    let isPartial : Bool := match ci with | .defnInfo v => v.safety == .partial | _ => false
+    if isPartial then
+      throwError "{label}: partial declaration {c} in transitive closure"
+    let inInit := isInitMod initMods qEnv c
+    let isOp := (ci matches .opaqueInfo _) || origKind == some .opaque
+    if isOp then
+      let okOp := !ci.isUnsafe && (Lean.Compiler.getImplementedBy? qEnv c).isNone &&
+        LeanQbe.T.Native.Std3Guard.isTrustedOpaqueName initMods.contains (obsModName? qEnv)
+          true (qEnv.contains (c ++ `_unsafe_rec)) (Lean.isExtern qEnv c) c
+      unless okOp do
+        throwError "{label}: untrusted opaque declaration {c} in transitive closure"
+    if Lean.isMarkedMeta qEnv c then
+      let okMeta := LeanQbe.T.Native.Std3Guard.isTrustedMetaName (obsModName? qEnv)
+        (roots.contains c) ci.isUnsafe (ci.type == Lean.Expr.const ``Lean.Syntax []) c
+      unless okMeta do
+        throwError "{label}: meta declaration {c} in transitive closure"
+    if Lean.isExtern qEnv c then
+      let okExt := inInit && !ci.isUnsafe && !LeanQbe.T.Native.Std3Guard.isImpureInitDecl c &&
+        (!isOp || LeanQbe.T.Native.Std3Guard.isTrustedOpaqueName initMods.contains
+          (obsModName? qEnv) false (qEnv.contains (c ++ `_unsafe_rec)) true c)
+      unless okExt do
+        throwError "{label}: @[extern] declaration {c} in transitive closure"
+    if let some imp := Lean.Compiler.getImplementedBy? qEnv c then
+      unless isAllowedImplBy initMods qEnv c imp ci do
+        throwError "{label}: @[implemented_by {imp}] override on {c} in transitive closure"
+    if let some tos := csimpMap[c]? then
+      for d in tos do
+        unless inInit && !LeanQbe.T.Native.Std3Guard.isImpureInitDecl d &&
+            isInitMod initMods qEnv d do
+          throwError "{label}: @[csimp] override {c} -> {d} in transitive closure"
+    if !isOp && origKind != some .defn && origKind != some .thm &&
+        LeanQbe.T.Native.Std3Guard.isImpureInitDecl c && !Lean.isExtern qEnv c &&
+        (Lean.Compiler.getImplementedBy? qEnv c).isNone then
+      throwError "{label}: impure Init declaration {c} in transitive closure"
+    let badExpr (e : Lean.Expr) : Bool :=
+      e.hasFVar || e.hasMVar || e.hasLevelMVar || hasUnboundLevelParam ci.levelParams e
+    if badExpr ci.type || (ci.value? (allowOpaque := true)).any badExpr then
+      throwError "{label}: non-closed declaration {c} in transitive closure"
+    let skP := LeanQbe.T.Native.Std3Guard.isPartialPanicSiteName initMods.contains
+      (obsModName? qEnv) c
+    let pushDeps (s : Array Name) (e : Lean.Expr) (skipPanic : Bool) :=
+      e.foldConsts s fun d acc =>
+        if (skipPanic && LeanQbe.T.Native.Std3Guard.isPanicLeaf d) ||
+            visited.contains d || pureSet.contains d then acc
+        else acc.push d
+    stk := pushDeps stk ci.type false
+    if let some v := ci.value? (allowOpaque := true) then
+      stk := pushDeps stk v skP
+    let extra : List Name := match ci with
+      | .defnInfo v | .recInfo v => v.all
+      | .ctorInfo v => [v.induct]
+      | .inductInfo v => v.all ++ v.ctors
+      | _ => []
+    for d in extra do
+      unless visited.contains d || pureSet.contains d do
+        stk := stk.push d
+  if allowedObs?.isNone then
+    for c in visited do
+      pureSet := pureSet.insert c
+  return pureSet
+
+private def collectNonStd3 (c : Name) : MetaM (Array Name) := do
+  let axs ← collectAxioms c
+  return axs.filter (!LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ·)
+
+private def validateAttestObsAxiomCore (ax : Name) (allowInterp : Bool)
+    (allowedImgs : Option (List Name)) (initMods : Std.HashSet Name)
+    (csimpMap : Std.HashMap Name (Array Name))
+    (privCache : IO.Ref (Std.HashMap Name PrivModEntry))
+    (verifiedPure : Std.HashSet Name) : MetaM (AttestObsKind × Std.HashSet Name) := do
+  let some kind := classifyAttestObsName? ax
+    | throwError "validateAttestObsAxiom: disallowed non-std3 axiom {ax}"
+  if kind == .interp && !allowInterp then
+    throwError "validateAttestObsAxiom: unexpected _interp_obs axiom {ax} (native required)"
+  let qEnv := (← getEnv).setExporting false
+  let some (fromPrivOlean, ci) ← resolveObsAxiomIn qEnv privCache ax
+    | throwError "validateAttestObsAxiom: unresolvable observation axiom {ax}"
+  if isTier0ObsAxiom qEnv ax then
+    throwError "validateAttestObsAxiom: Tier-0 observation axiom {ax} is forbidden"
+  let origKind := Lean.getOriginalConstKind? qEnv ax
+  let badDecl := !ci.isAxiom || origKind == some .defn || origKind == some .thm ||
+    origKind == some .opaque || ci.isUnsafe || Lean.isMarkedMeta qEnv ax ||
+    !ci.levelParams.isEmpty
+  if badDecl then
+    throwError "validateAttestObsAxiom: invalid observation axiom declaration {ax}"
+  let ty := ci.type
+  if ty.hasFVar || ty.hasMVar || ty.hasLevelMVar || ty.hasLevelParam then
+    throwError "validateAttestObsAxiom: non-closed observation axiom type in {ax}"
+  if let .error msg := checkObsTypeShape qEnv kind ax ty allowedImgs fromPrivOlean then
+    throwError "validateAttestObsAxiom: {msg}"
+  let typeRoots := ty.getUsedConstants
+  let allInQEnv := typeRoots.all fun c => (qEnv.find? c).isSome
+  if !fromPrivOlean || allInQEnv then
+    unless checkKernelProp qEnv ty do
+      throwError "validateAttestObsAxiom: kernel Prop check failed on observation axiom {ax}"
+  else
+    -- Imported `.olean.private` axiom whose type references private imports of its defining
+    -- module (e.g. `Tier1.Host.X64` imported privately by `Sha256Attest`): confirm the pinned
+    -- `byteSem` constant exists in its canonical defining `.olean` module.
+    if kind == .native then
+      let pinNm? := ty.consumeMData.getAppArgs[1]?.bind (·.consumeMData.constName?)
+      let pinMod? := match pinNm? with
+        | some nm =>
+          if nm == amd64ByteSemConst then some amd64ByteSemMod
+          else if nm == arm64ByteSemConst then some arm64ByteSemMod
+          else none
+        | none => none
+      let pinOk ← match pinNm?, pinMod? with
+        | some pNm, some pMod =>
+          match ← loadPrivModConstants privCache pMod with
+          | some cmap => pure (cmap.contains pNm)
+          | none => pure false
+        | _, _ => pure false
+      unless pinOk do
+        throwError "validateAttestObsAxiom: pinned byteSem module check failed for {ax}"
+  let qEnvRoots := if fromPrivOlean then typeRoots.filter (qEnv.find? · |>.isSome) else typeRoots
+  for c in qEnvRoots do
+    let nonStd3 ← collectNonStd3 c
+    unless nonStd3.isEmpty do
+      throwError "validateAttestObsAxiom: observation axiom {ax} type depends on non-std3 \
+        axioms {nonStd3} via {c}"
+  let pureSet' ← checkPurityClosureIn qEnv initMods csimpMap s!"validateAttestObsAxiom ({ax})"
+    qEnvRoots none verifiedPure
+  return (kind, pureSet')
+
+/-- Validate a single attested execution-observation axiom `ax` in the current environment:
+strict `_native_obs` / `_interp_obs` auxiliary name, non-Tier-0 provenance, safe monomorphic
+axiom declaration, kernel `Prop` check, exact `CodeImage.Returns` (module-pinned `byteSem`) or
+`Eq InterpCallResult` (`interpFlatNatResult`) type shape, optional `allowedImgs` realization/unit
+allowlist, and pure `<= std3` type closure. -/
+public def validateAttestObsAxiom (ax : Name) (allowInterp : Bool := false)
+    (allowedImgs : Option (List Name) := none) : MetaM AttestObsKind := do
+  Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True
+  let qEnv := (← getEnv).setExporting false
+  let privCache ← IO.mkRef ({} : Std.HashMap Name PrivModEntry)
+  let (kind, _) ← validateAttestObsAxiomCore ax allowInterp allowedImgs
+    (collectInitMods qEnv) (collectAllCSimpFrom qEnv) privCache {}
+  return kind
+
+/-- Reusable Tier-1 compile-time theorem auditor enforcing:
+1. Kernel trust invariants (`!debug.skipKernelTC`, valid `trustLevel`) and full transitive purity
+   (zero `unsafe`, `partial`, untrusted `opaque`, `meta`, non-`Init` `@[extern]` /
+   `@[implemented_by]` / `@[csimp]`, or missing decls, reusing `Std3Guard` allowlists).
+2. Every non-`std3` axiom passes `validateAttestObsAxiom` (strict pinned `_native_obs` /
+   `_interp_obs` name, non-Tier-0 provenance, kernel `Prop`, exact `CodeImage.Returns` /
+   `Eq InterpCallResult` type shape, optional `allowedImgs`, and pure `<= std3` type closure).
+3. Observation axiom count lies in `[minObs, maxObs]` (when `maxObs = some cap`). -/
+public def auditStd3PlusAttestObs (thms : List Name) (minObs : Nat := 1)
+    (maxObs : Option Nat := none) (allowedImgs : Option (List Name) := none)
+    (allowInterp : Option Bool := none) : MetaM Unit := do
+  -- Enforce kernel trust invariants (`!debug.skipKernelTC`, expected `trustLevel`).
+  Core.withCurrHeartbeats <| LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``True
   let imgs ← LeanQbe.Attest.loadedImages
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let isExpectedObs (n : Name) : Bool :=
-    if imgs > 0 then isNatObs n else isNatObs n || isIntObs n
+  let allowInt := allowInterp.getD (imgs == 0)
+  let qEnv := (← getEnv).setExporting false
+  let initMods := collectInitMods qEnv
+  let csimpMap := collectAllCSimpFrom qEnv
+  let privCache ← IO.mkRef ({} : Std.HashMap Name PrivModEntry)
+  let mut verifiedObs : Std.HashMap Name AttestObsKind := {}
+  let mut verifiedPure : Std.HashSet Name := {}
   for thm in thms do
-    let some ci := env.find? thm | throwError "auditStd3PlusNativeObs: missing theorem {thm}"
-    if ci.isUnsafe then throwError "auditStd3PlusNativeObs: {thm} is unsafe"
-    let axs ← collectAxioms thm
-    let nObs := (axs.filter isExpectedObs).size
-    unless nObs ≥ minObs do
+    let some _ := qEnv.find? thm
+      | throwError "auditStd3PlusAttestObs: missing theorem {thm}"
+    let topNonStd3 ← collectNonStd3 thm
+    let mut okObs : Std.HashSet Name := {}
+    for ax in topNonStd3 do
+      if verifiedObs[ax]?.isNone then
+        let (kind, pure') ← validateAttestObsAxiomCore ax allowInt allowedImgs
+          initMods csimpMap privCache verifiedPure
+        verifiedPure := pure'
+        verifiedObs := verifiedObs.insert ax kind
+      okObs := okObs.insert ax
+    unless topNonStd3.size ≥ minObs do
+      let got := topNonStd3
       throwError
-        "auditStd3PlusNativeObs: {thm} expected ≥{minObs} obs axioms (imgs={imgs}), got {axs}"
-    for ax in axs do
-      unless isExpectedObs ax || LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "auditStd3PlusNativeObs: {thm} has unexpected axiom {ax}"
+        "auditStd3PlusAttestObs: {thm} expected ≥{minObs} obs axioms (imgs={imgs}), got {got}"
+    if let some cap := maxObs then
+      unless topNonStd3.size ≤ cap do
+        let gotN := topNonStd3.size
+        throwError
+          "auditStd3PlusAttestObs: {thm} expected ≤{cap} obs axioms (imgs={imgs}), got {gotN}"
+    verifiedPure ← checkPurityClosureIn qEnv initMods csimpMap s!"auditStd3PlusAttestObs ({thm})"
+      #[thm] (some okObs) verifiedPure
+
+/-- Audit a list of theorem names in the current environment, verifying each is transitively pure
+and uses strictly `<= std3` + at least `minObs` (and at most `maxObs`, if set) genuine pinned
+execution-observation axioms (`_native_obs` when native realization is loaded, or `_interp_obs`
+only when `loadedImages == 0`). -/
+public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 1)
+    (maxObs : Option Nat := none) (allowedImgs : Option (List Name) := none) : MetaM Unit :=
+  auditStd3PlusAttestObs thms minObs maxObs allowedImgs none
 
 end
 
