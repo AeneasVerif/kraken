@@ -232,6 +232,9 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
+public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.CRealMat
+public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox
+public import LeanQbe.T.Examples.NumOpt.Slvs.Spec.KrawczykMath
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
