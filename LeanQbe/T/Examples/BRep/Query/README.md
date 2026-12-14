@@ -1,0 +1,196 @@
+<!--
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-->
+
+# Constructive Algebraic B-Rep Geometry Queries (`LeanQbe/T/Examples/BRep/Query/`)
+
+A formally specified, proof-carrying constructive geometry query language layered directly on top
+of the LeanQbe Verified Exact B-Rep CAD Kernel (`LeanQbe/T/Examples/BRep/`).
+
+Instead of fragile numeric face/edge indices (the Topological Naming Problem) or floating-point
+sketch tolerances, CAD parts are expressed as **first-order PHOAS geometry queries** over exact
+regularized 3D point sets (`BRep.Ref.Set3`) and exact 2D algebraic constraints, lowered directly
+to standalone C11 programs that execute against exact dynamic $\mathbb{Q}(\sqrt{d})$ / biquadratic
+B-Rep geometry and are **certified fail-closed** by Lean-verified x86-64 machine code and
+watertight STEP AP214 / FreeCAD 1.1.3 round-trip verification.
+
+---
+
+## 1. Architecture Overview
+
+```
+  Lean 4 PHOAS Program (Query/Ref/{Syntax,Demos}.lean)
+     │
+     ├──► Tier 1: Weakest-Precondition Proofs (Query/Ref/Semantics.lean, Query/Proofs/QueryExamples.lean)
+     │       4-constructor GTy, strictly-positive wp/Wp over BRep.Ref.Set3,
+     │       subspace RegularizeIn / TouchSet, fail-closed uniqueness, <= std3, 0 sorry
+     │
+     └──► Zero-IR Direct C11 Emitter (Query/Ref/EmitC.lean + scripts/EmitBRepQueryC.lean)
+             │
+             ▼
+          Emitted C11 Demos (demo_bracket.c, demo_flange.c, demo_kissing_pipes.c, demo_tight_clearance.c)
+             │  #include "query_runtime_helpers.h"
+             ├──► Exact 2D Algebraic Solver & 1D #validRange (Query/runtime/constraints_solve.{h,c})
+             │       BqRat, BqPt2 in Q(sqrt d), bq_solve_2d / bq_the_point_2d, bq_valid_range_1d
+             │       (optional --flint-vr: LeanQbe-verified FLINT QqbarCert + Groebner libflint_valid_range.a)
+             └──► Exact Dynamic Q(sqrt d) / BIQUAD B-Rep Engine (runtime/brep_exact_core.{h,c})
+                     BREP_NF_QUAD_D / BREP_NF_BIQUAD, brep_make_{box,extruded_poly_z,cyl_z,cone_z}_nf*,
+                     brep_query_{extreme_planar_face,touch_line,touch_face}
+             │
+             ├──► Tier 3: Live Verified x86-64 Certification (verified_brep_pure_gpr_full_x64.o)
+             │       brep_cert_check (Cond 1–5), brep_x64_verify_mesh_out_watertight,
+             │       exact volume + exact moment-curve brep_point_in_solid probes
+             │
+             └──► Tier 4: Watertight ISO-10303-21 STEP AP214 + Real FreeCAD 1.1.3 / OCCT 7.9.2
+                     brep_export_step + brep_verify_step_watertight (0 naked edges / 0 broken loops)
+                     + /usr/bin/freecadcmd Query/test/verify_step_freecad.py
+```
+
+### Key Building Blocks
+
+1. **First-Order PHOAS Syntax (`Query/Ref/Syntax.lean`):**
+   - Strictly first-order 4-constructor type universe `GTy` (`real`, `unit`, `pair`, `set` — intentionally
+     omitting `arrow` so weakest-precondition `Wp` stays strictly positive), with definitional aliases
+     `gPt2`, `gPt3`, `gSet3`, `gFrame`, and `gLineSeg`.
+   - Exact algebraic scalar AST `RealExpr V` (rationals, PHOAS bindings, projections, ring ops,
+     domain-guarded `sqrt`) and coordinate-free 2D predicates `Pred2D V` / `Constraint2D V`
+     (`lineEq`, `circleEq`, `leftOf`, `rightOf`, `between`, `sameSide`, `halfspace{Gt,Ge,Lt,Le}`).
+   - Core term language `GExpr V t` covering primitives (`box3`, `cylZ`, `coneZ`, `sphere`,
+     `extrudePolyZ`), exact regularized CSG (`csg`, `unionAll`), fail-closed 2D algebraic queries
+     (`thePoint2D`, `forEachPoint2D`), topological contact queries (`theTouchLine`, `theTouchFace`,
+     `topFace`), and parameterized 1D validity descriptors (`ValidRangeQuery`).
+2. **Exact Point-Set Semantics & Weakest Preconditions (`Query/Ref/Semantics.lean`):**
+   - Interprets `GExpr` over `BRep.Ref.Set3` (Requicha regularized point sets over `CReal³`) with
+     subspace regularization `RegularizeIn` and contact sets `TouchSet` for codimension-1/2 face
+     and line queries (`theTouchFace`, `theTouchLine`, `topFace`).
+   - Fail-closed `wp`/`Wp` semantics: `thePoint2D`, `theTouchLine`, `theTouchFace`, and `topFace`
+     require existence and uniqueness of the witness (rejecting under-constrained or degenerate
+     configurations at the specification level).
+3. **Zero-IR Direct C11 Emission (`Query/Ref/EmitC.lean`, `Query/Ref/Demos.lean`, `scripts/EmitBRepQueryC.lean`):**
+   - Lowers closed PHOAS programs directly to clean, readable `-std=c11 -Wall -Wextra -Werror` C11
+     programs (`demo_bracket.c`, `demo_flange.c`, `demo_kissing_pipes.c`, `demo_tight_clearance.c`)
+     that include `query_runtime_helpers.h` and invoke the `bq_*` runtime bridge.
+4. **Dynamic $\mathbb{Q}(\sqrt{d})$ & Biquadratic Runtime + Exact Geometry Queries (`runtime/brep_exact_core.{h,c}`):**
+   - Extends the exact number-field kernel with arbitrary squarefree quadratic extensions
+     `BREP_NF_QUAD_D` ($\mathbb{Q}(\sqrt{d})$) and biquadratic composita `BREP_NF_BIQUAD`
+     (`nf_init_quad_d`, `nf_init_biquad`), exact primitives over arbitrary fields
+     (`brep_make_box_nf`, `brep_make_extruded_poly_z_nf`, `brep_make_cyl_z_nf_elem`,
+     `brep_make_cone_z_nf_elem`), and exact topological queries (`brep_query_extreme_planar_face`,
+     `brep_query_touch_line`, `brep_query_touch_face`).
+5. **Exact 2D Algebraic Solver & 1D `#validRange` (`Query/runtime/constraints_solve.{h,c}`):**
+   - Solves exact 2D line-line, line-circle, and circle-circle systems over $\mathbb{Q}(\sqrt{d})$
+     (`BqRat`, `BqPt2`, `BqConstraint`, `bq_solve_2d`, `bq_the_point_2d`) with exact orientation /
+     half-space filtering and strict fail-closed uniqueness.
+   - Computes exact 1D parameter validity intervals (`BqPolyI64`, `BqInterval`, `bq_valid_range_1d`,
+     `bq_intervals_snprint`) from barrier polynomial factors.
+   - **Optional Verified FLINT CAS Backend (`--flint-vr`):** `Query/runtime/flint_valid_range.{h,c}`
+     and `Query/runtime/build_flint_vr.py` build a symbol-isolated static archive
+     `libflint_valid_range.a` from LeanQbe-verified FLINT `QqbarCert` + `Groebner` C0 sources
+     (`ld -r` + `objcopy --keep-global-symbols`, exporting only the 4 `flint_vr_*` symbols with zero
+     collision against `brep_exact_core.c`). Compiling with `-DBREP_QUERY_USE_FLINT_VR` routes 1D
+     barrier-root isolation through LeanQbe-verified `qqbar_roots_fmpz_poly_real_cert` /
+     `qqbar_cmp_re_cert` / `qqbar_equal_cert`.
+6. **Runtime Bridge & Tier-4 STEP/FreeCAD Harness (`Query/runtime/query_runtime_helpers.h`, `Query/test/verify_step_freecad.py`):**
+   - Header-only `static inline` C11 glue converting `BqRat`/`BqPt2` into dynamic `BrepNumField` /
+     `BrepNfElem` coordinates, executing fail-closed `bq_csg_exec` (`brep_boolean_exec` + live
+     verified x86-64 `brep_cert_check`), building coaxial countersinks (`bq_make_countersink_at`),
+     and finalizing demos via `bq_finalize_demo` (live x86-64 mesh watertightness, exact volume,
+     exact `brep_point_in_solid` probes, AP214 STEP export + `brep_verify_step_watertight`, and live
+     x86-64 telemetry).
+
+---
+
+## 2. Trust Boundary
+
+This subsystem maintains a strict, explicit separation between **formally verified Lean 4 artifacts**
+and **unverified C11 emitters/producers** checked fail-closed at runtime:
+
+### A. Formally Verified Components (`<= std3`, `0 sorry`, `0 admit`, `0 native_decide`, `0 bv_decide`, `0` Mathlib)
+- **Tier-1 PHOAS Specification & Proofs:**
+  - `Query/Ref/Syntax.lean` and `Query/Ref/Semantics.lean`: pure mathematical specification of
+    `GTy`, `GExpr`, `RegularizeIn`, `TouchSet`, and strictly-positive `wp`/`Wp` over `BRep.Ref.Set3`.
+  - `Query/Proofs/QueryExamples.lean`: end-to-end Tier-1 weakest-precondition proofs of the
+    canonical query demos and algebraic properties, audited `<= std3` with zero `sorry`.
+- **Kernel-Verified x86-64 Machine-Code Certifiers:**
+  - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
+    functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
+    functions), emitted on demand via `scripts/EmitBRepAsm.lean` and linked live with
+    `-DBREP_LINK_VERIFIED_X64`.
+- **Optional Verified FLINT CAS Root-Isolation Archive (`--flint-vr`):**
+  - `libflint_valid_range.a` compiles LeanQbe-verified `Flint.Src.{QqbarCert,Groebner}` C0 sources
+    behind a thin 4-symbol C11 ABI (`flint_vr_*`) for exact barrier-polynomial real-root isolation
+    and Groebner ideal-membership certification.
+
+### B. Unverified Components (Checked Fail-Closed at Runtime)
+- **Direct C11 Emitter (`Query/Ref/EmitC.lean`, `scripts/EmitBRepQueryC.lean`):** unverified pretty-printer
+  lowering `GExpr` demos to C11 source.
+- **C11 2D Constraint Solver & Default 1D Range Solver (`Query/runtime/constraints_solve.{h,c}`):**
+  unverified C11 algebraic solver (validated by Tier-2 exact algebraic unit tests, ASan/UBSan, and
+  optional `--flint-vr` cross-check).
+- **C11 B-Rep Geometric Producer & Runtime Glue (`runtime/brep_exact_core.{h,c}`, `Query/runtime/query_runtime_helpers.h`):**
+  unverified C11 solid-modeling engine and header-only wrapper.
+- **Fail-Closed Runtime Guarantees:** Every CSG Boolean executed through `bq_csg_exec` is checked
+  immediately by live verified x86-64 `brep_cert_check` (Cond 1–5; any violation fails closed with
+  `BREP_ERR_CERT_FAIL`). Every finalized solid is additionally checked by live verified x86-64
+  `brep_x64_verify_mesh_out_watertight`, exact moment-curve `brep_point_in_solid` interior/exterior
+  probes, disk round-trip `brep_verify_step_watertight` (`0` naked edges, `0` broken loops, `0`
+  collapsed vertices), and independent OpenCASCADE 7.9.2 `BRepCheck` inside FreeCAD 1.1.3. As in
+  `BRep/README.md`, geometric witness-bridge hypotheses tying C11 producer outputs to $\mathbb{R}^3$
+  remain explicit assumptions on the unverified producer.
+
+---
+
+## 3. Directory Layout
+
+- `Ref/Syntax.lean`: First-order PHOAS `GTy`, `RealExpr`, `Pred2D`, `GExpr`, `ValidRangeQuery`.
+- `Ref/Semantics.lean`: `BRep.Ref.Set3` denotation, `RegularizeIn`, `TouchSet`, fail-closed `wp`/`Wp`.
+- `Ref/EmitC.lean`: Zero-IR direct C11 emitter targeting `query_runtime_helpers.h`.
+- `Ref/Demos.lean`: Four end-to-end parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
+- `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`<= std3`, `0 sorry`).
+- `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
+- `runtime/query_runtime_helpers.h`: Clean header-only C11 glue bridging emitted demos, `constraints_solve.h`, and `brep_exact_core.h`.
+- `runtime/flint_valid_range.{h,c}`, `runtime/build_flint_vr.py`: Optional symbol-isolated LeanQbe-verified FLINT CAS backend (`--flint-vr`).
+- `test/test_constraints_tier2.c`: Tier-2 unit tests for 2D constraint solving & 1D `#validRange`.
+- `test/test_query_core.c`: Tier-2 unit tests for dynamic $\mathbb{Q}(\sqrt{d})$/`BIQUAD` B-Rep primitives & contact queries (live verified x86-64).
+- `test/verify_step_freecad.py`: Tier-4 FreeCAD 1.1.3 / OpenCASCADE 7.9.2 STEP AP214 verifier.
+- `test/run_query_tests.sh`: Standalone all-tier verification runner (builds strictly under `/tmp/`).
+
+---
+
+## 4. Running Verification Tiers 1–4
+
+All build outputs and emitted `.c`/`.o`/`.step` artifacts are written outside the git tree under
+`BUILD_DIR` (default: `/tmp/leanqbe_brep_query_build`).
+
+### One-Command Full Suite (Tiers 1–4)
+```bash
+bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh
+```
+
+### Common Flags & Environment Overrides
+```bash
+# Also build Lean Tier-1 modules (Query/Ref/* + Query/Proofs/QueryExamples) before emitting C11
+bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean
+
+# Run Tiers 2 & 3 under AddressSanitizer + UndefinedBehaviorSanitizer (detect_leaks=1)
+bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --asan
+
+# Link Tier-2/3 #validRange against LeanQbe-verified FLINT QqbarCert + Groebner archive
+bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --flint-vr
+
+# Combine all checks and reuse pre-emitted verified x86-64 objects
+X64_OBJ_DIR=/tmp/leanqbe_brep_build \
+  bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean --flint-vr --asan
+```
+
+### Standalone Tier-4 FreeCAD STEP Verification
+```bash
+# Single STEP file: <step_path> <expected_shells> <min_vol> <max_vol>
+/usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \
+  /tmp/leanqbe_brep_query_build/step/demo_bracket.step 1 1000.0 50000.0
+
+# Multi-file JSON manifest mode
+/usr/bin/freecadcmd LeanQbe/T/Examples/BRep/Query/test/verify_step_freecad.py \
+  --pass --manifest /tmp/leanqbe_brep_query_build/step/manifest.json
+```

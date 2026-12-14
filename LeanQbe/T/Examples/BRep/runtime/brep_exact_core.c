@@ -1463,6 +1463,144 @@ static void br_mid(BrepBigRat *out, const BrepBigRat *a, const BrepBigRat *b) {
 }
 
 /* ---------- BrepNumField Q(theta) ---------- */
+static u64 isqrt_u64(u64 x) {
+    if (x == 0ULL) return 0ULL;
+    u64 r = (u64)sqrt((double)x);
+    while (r > 0ULL && r > x / r) r--;
+    while ((r + 1ULL) <= x / (r + 1ULL)) r++;
+    return r;
+}
+
+static u64 gcd_u64(u64 a, u64 b) {
+    while (b != 0ULL) {
+        u64 t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+u64 brep_squarefree_part(u64 n, u64 *sq_root_out) {
+    if (n == 0ULL) {
+        if (sq_root_out) *sq_root_out = 0ULL;
+        return 0ULL;
+    }
+    if (n == 1ULL) {
+        if (sq_root_out) *sq_root_out = 1ULL;
+        return 1ULL;
+    }
+    u64 rem = n;
+    u64 sf = 1ULL;
+    u64 sq = 1ULL;
+    while ((rem & 3ULL) == 0ULL) {
+        rem >>= 2;
+        sq <<= 1;
+    }
+    if ((rem & 1ULL) == 0ULL) {
+        rem >>= 1;
+        sf <<= 1;
+    }
+    for (u64 p = 3ULL; (__uint128_t)p * (__uint128_t)p * (__uint128_t)p <= (__uint128_t)rem; p += 2ULL) {
+        if (rem % p == 0ULL) {
+            u64 p2 = p * p;
+            while (rem % p2 == 0ULL) {
+                rem /= p2;
+                sq *= p;
+            }
+            if (rem % p == 0ULL) {
+                rem /= p;
+                sf *= p;
+            }
+        }
+    }
+    if (rem > 1ULL) {
+        u64 r = isqrt_u64(rem);
+        if (r * r == rem) {
+            sq *= r;
+        } else {
+            sf *= rem;
+        }
+    }
+    if (sq_root_out) *sq_root_out = sq;
+    return sf;
+}
+
+/* Exact integer-squaring-certified floor(sqrt(d) * 2^shift) = floor(sqrt(d << (2*shift))) */
+static void bi_isqrt_scaled_d(BrepBigInt *n_out, u64 d, u32 shift) {
+    BrepBigInt target, x, q, next, sq, xp1, one;
+    bi_init(&target); bi_init(&x); bi_init(&q); bi_init(&next);
+    bi_init(&sq); bi_init(&xp1); bi_init(&one);
+    bi_set_u64(&one, 1ULL);
+    bi_set_u64(&target, d);
+    bi_shl_bits(&target, &target, 2u * shift);
+
+    double approx = sqrt((double)d) * ldexp(1.0, (int)shift);
+    if (isfinite(approx) && approx >= 1.0 && approx < 1.8e19) {
+        bi_set_u64(&x, (u64)approx);
+    } else {
+        u32 bits = (target.len > 0u) ? (target.len * 32u) : 1u;
+        bi_set_u64(&x, 1ULL);
+        bi_shl_bits(&x, &x, bits / 2u + 1u);
+    }
+    if (x.sign <= 0) bi_set_u64(&x, 1ULL);
+
+    for (int it = 0; it < 128; it++) {
+        bi_divmod_abs(&q, NULL, &target, &x);
+        if (q.len > 0u) q.sign = 1;
+        bi_add(&next, &x, &q);
+        bi_shr_bits(&next, &next, 1u);
+        if (next.sign <= 0) bi_set_u64(&next, 1ULL);
+        if (bi_cmp_abs(&next, &x) >= 0) break;
+        bi_copy(&x, &next);
+    }
+    /* Certify strictly: x^2 <= target < (x + 1)^2 */
+    for (;;) {
+        bi_mul(&sq, &x, &x);
+        if (bi_cmp_abs(&sq, &target) <= 0) break;
+        bi_sub(&x, &x, &one);
+    }
+    for (;;) {
+        bi_add(&xp1, &x, &one);
+        bi_mul(&sq, &xp1, &xp1);
+        if (bi_cmp_abs(&sq, &target) > 0) break;
+        bi_copy(&x, &xp1);
+    }
+    bi_copy(n_out, &x);
+    bi_clear(&target); bi_clear(&x); bi_clear(&q); bi_clear(&next);
+    bi_clear(&sq); bi_clear(&xp1); bi_clear(&one);
+}
+
+static void br_set_bi_over_pow2(BrepBigRat *out, const BrepBigInt *num, u32 shift) {
+    bi_copy(&out->num, num);
+    bi_set_u64(&out->den, 1ULL);
+    bi_shl_bits(&out->den, &out->den, shift);
+    br_reduce(out);
+}
+
+static void nf_set_certified_sqrt_bounds(BrepNumField *nf, u64 d) {
+    BrepBigInt n_lo, n_hi, one;
+    bi_init(&n_lo); bi_init(&n_hi); bi_init(&one);
+    bi_set_u64(&one, 1ULL);
+    bi_isqrt_scaled_d(&n_lo, d, 20u);
+    bi_add(&n_hi, &n_lo, &one);
+    br_set_bi_over_pow2(&nf->theta_lo, &n_lo, 20u);
+    br_set_bi_over_pow2(&nf->theta_hi, &n_hi, 20u);
+    bi_clear(&n_lo); bi_clear(&n_hi); bi_clear(&one);
+}
+
+static void nf_set_certified_biquad_bounds(BrepNumField *nf, u64 d1, u64 d2) {
+    BrepBigInt n1, n2, n_lo, n_hi, two;
+    bi_init(&n1); bi_init(&n2); bi_init(&n_lo); bi_init(&n_hi); bi_init(&two);
+    bi_set_u64(&two, 2ULL);
+    bi_isqrt_scaled_d(&n1, d1, 20u);
+    bi_isqrt_scaled_d(&n2, d2, 20u);
+    bi_add(&n_lo, &n1, &n2);
+    bi_add(&n_hi, &n_lo, &two);
+    br_set_bi_over_pow2(&nf->theta_lo, &n_lo, 20u);
+    br_set_bi_over_pow2(&nf->theta_hi, &n_hi, 20u);
+    bi_clear(&n1); bi_clear(&n2); bi_clear(&n_lo); bi_clear(&n_hi); bi_clear(&two);
+}
+
 void nf_init_field(BrepNumField *nf, BrepNfKind kind) {
     memset(nf, 0, sizeof(*nf));
     nf->kind = kind;
@@ -1470,40 +1608,210 @@ void nf_init_field(BrepNumField *nf, BrepNfKind kind) {
     br_init(&nf->theta_hi);
     if (kind == BREP_NF_Q) {
         nf->deg = 1;
+        nf->quad_d = 0ULL;
+        nf->quad_d2 = 0ULL;
         nf->minpoly[0] = 0; nf->minpoly[1] = 1;
         br_set_i64(&nf->theta_lo, 0, 1);
         br_set_i64(&nf->theta_hi, 0, 1);
         nf->theta_approx = 0.0;
     } else if (kind == BREP_NF_SQRT2) {
         nf->deg = 2;
+        nf->quad_d = 2ULL;
+        nf->quad_d2 = 0ULL;
         nf->minpoly[0] = -2; nf->minpoly[1] = 0; nf->minpoly[2] = 1;
         nf->theta_approx = sqrt(2.0);
-        i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 20)) - 1;
-        br_set_i64(&nf->theta_lo, n0, 1LL << 20);
-        br_set_i64(&nf->theta_hi, n0 + 3, 1LL << 20);
+        nf_set_certified_sqrt_bounds(nf, 2ULL);
     } else if (kind == BREP_NF_SQRT3) {
         nf->deg = 2;
+        nf->quad_d = 3ULL;
+        nf->quad_d2 = 0ULL;
         nf->minpoly[0] = -3; nf->minpoly[1] = 0; nf->minpoly[2] = 1;
         nf->theta_approx = sqrt(3.0);
-        i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 20)) - 1;
-        br_set_i64(&nf->theta_lo, n0, 1LL << 20);
-        br_set_i64(&nf->theta_hi, n0 + 3, 1LL << 20);
+        nf_set_certified_sqrt_bounds(nf, 3ULL);
     } else {
         nf->kind = BREP_NF_SQRT2_SQRT3;
         nf->deg = 4;
+        nf->quad_d = 2ULL;
+        nf->quad_d2 = 3ULL;
         /* M(z) = z^4 - 10z^2 + 1, root theta = sqrt(2) + sqrt(3) ~ 3.1462643699419723 */
         nf->minpoly[0] = 1; nf->minpoly[1] = 0; nf->minpoly[2] = -10;
         nf->minpoly[3] = 0; nf->minpoly[4] = 1;
         nf->theta_approx = sqrt(2.0) + sqrt(3.0);
-        i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 20)) - 1;
-        br_set_i64(&nf->theta_lo, n0, 1LL << 20);
-        br_set_i64(&nf->theta_hi, n0 + 3, 1LL << 20);
+        nf_set_certified_biquad_bounds(nf, 2ULL, 3ULL);
     }
+}
+
+void nf_init_quad_d(BrepNumField *nf, u64 d) {
+    u64 sf = brep_squarefree_part(d, NULL);
+    if (sf <= 1ULL) { nf_init_field(nf, BREP_NF_Q); return; }
+    if (sf == 2ULL) { nf_init_field(nf, BREP_NF_SQRT2); return; }
+    if (sf == 3ULL) { nf_init_field(nf, BREP_NF_SQRT3); return; }
+    memset(nf, 0, sizeof(*nf));
+    nf->kind = BREP_NF_QUAD_D;
+    nf->deg = 2;
+    nf->quad_d = sf;
+    nf->quad_d2 = 0ULL;
+    nf->minpoly[0] = -(i64)sf;
+    nf->minpoly[1] = 0;
+    nf->minpoly[2] = 1;
+    br_init(&nf->theta_lo);
+    br_init(&nf->theta_hi);
+    nf->theta_approx = sqrt((double)sf);
+    nf_set_certified_sqrt_bounds(nf, sf);
+}
+
+void nf_init_biquad(BrepNumField *nf, u64 d1, u64 d2) {
+    u64 s1 = brep_squarefree_part(d1, NULL);
+    u64 s2 = brep_squarefree_part(d2, NULL);
+    if (s1 <= 1ULL && s2 <= 1ULL) { nf_init_field(nf, BREP_NF_Q); return; }
+    if (s1 <= 1ULL) { nf_init_quad_d(nf, s2); return; }
+    if (s2 <= 1ULL || s1 == s2) { nf_init_quad_d(nf, s1); return; }
+    if (s1 > s2) { u64 tmp = s1; s1 = s2; s2 = tmp; }
+    if (s1 == 2ULL && s2 == 3ULL) { nf_init_field(nf, BREP_NF_SQRT2_SQRT3); return; }
+    memset(nf, 0, sizeof(*nf));
+    nf->kind = BREP_NF_BIQUAD;
+    nf->deg = 4;
+    nf->quad_d = s1;
+    nf->quad_d2 = s2;
+    i64 diff = (i64)(s2 - s1);
+    nf->minpoly[0] = diff * diff;
+    nf->minpoly[1] = 0;
+    nf->minpoly[2] = -2LL * (i64)(s1 + s2);
+    nf->minpoly[3] = 0;
+    nf->minpoly[4] = 1;
+    br_init(&nf->theta_lo);
+    br_init(&nf->theta_hi);
+    nf->theta_approx = sqrt((double)s1) + sqrt((double)s2);
+    nf_set_certified_biquad_bounds(nf, s1, s2);
+}
+
+void nf_copy_field(BrepNumField *dst, const BrepNumField *src) {
+    if (dst == src) return;
+    memset(dst, 0, sizeof(*dst));
+    dst->kind = src->kind;
+    dst->deg = src->deg;
+    dst->quad_d = src->quad_d;
+    dst->quad_d2 = src->quad_d2;
+    for (int i = 0; i <= BREP_NF_MAX_DEG; i++) dst->minpoly[i] = src->minpoly[i];
+    br_init(&dst->theta_lo);
+    br_init(&dst->theta_hi);
+    br_copy(&dst->theta_lo, &src->theta_lo);
+    br_copy(&dst->theta_hi, &src->theta_hi);
+    dst->theta_approx = src->theta_approx;
 }
 
 void nf_clear_field(BrepNumField *nf) {
     br_clear(&nf->theta_lo);
     br_clear(&nf->theta_hi);
+}
+
+static void nf_extract_canon(const BrepNumField *nf, u32 *deg_out, u64 *d1_out, u64 *d2_out) {
+    if (nf->kind == BREP_NF_Q || nf->deg == 1u) {
+        *deg_out = 1u; *d1_out = 0ULL; *d2_out = 0ULL;
+    } else if (nf->kind == BREP_NF_SQRT2) {
+        *deg_out = 2u; *d1_out = 2ULL; *d2_out = 0ULL;
+    } else if (nf->kind == BREP_NF_SQRT3) {
+        *deg_out = 2u; *d1_out = 3ULL; *d2_out = 0ULL;
+    } else if (nf->kind == BREP_NF_QUAD_D) {
+        *deg_out = 2u; *d1_out = nf->quad_d; *d2_out = 0ULL;
+    } else if (nf->kind == BREP_NF_SQRT2_SQRT3) {
+        *deg_out = 4u; *d1_out = 2ULL; *d2_out = 3ULL;
+    } else {
+        *deg_out = 4u; *d1_out = nf->quad_d; *d2_out = nf->quad_d2;
+    }
+}
+
+static bool nf_biquad_third_d(u64 d1, u64 d2, u64 *d3_out, u64 *g_out) {
+    if (d1 <= 1ULL || d2 <= 1ULL || d1 == d2) return false;
+    u64 g = gcd_u64(d1, d2);
+    u64 a = d1 / g;
+    u64 b = d2 / g;
+    if (b != 0ULL && a > UINT64_MAX / b) return false;
+    *d3_out = a * b;
+    if (g_out) *g_out = g;
+    return true;
+}
+
+bool nf_fields_equal(const BrepNumField *a, const BrepNumField *b) {
+    if (!a || !b) return false;
+    u32 da = 0, db = 0; u64 a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    nf_extract_canon(a, &da, &a1, &a2);
+    nf_extract_canon(b, &db, &b1, &b2);
+    return (da == db && a1 == b1 && a2 == b2);
+}
+
+bool nf_join_fields(BrepNumField *dst, const BrepNumField *a, const BrepNumField *b) {
+    if (!dst || !a || !b) return false;
+    u32 da = 0, db = 0;
+    u64 a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    nf_extract_canon(a, &da, &a1, &a2);
+    nf_extract_canon(b, &db, &b1, &b2);
+
+    if (dst == a || dst == b) nf_clear_field(dst);
+
+    if (da == 1u) {
+        if (db == 1u) nf_init_field(dst, BREP_NF_Q);
+        else if (db == 2u) nf_init_quad_d(dst, b1);
+        else nf_init_biquad(dst, b1, b2);
+        return true;
+    }
+    if (db == 1u) {
+        if (da == 2u) nf_init_quad_d(dst, a1);
+        else nf_init_biquad(dst, a1, a2);
+        return true;
+    }
+    if (da == 2u && db == 2u) {
+        if (a1 == b1) {
+            nf_init_quad_d(dst, a1);
+            return true;
+        }
+        u64 lo = (a1 < b1) ? a1 : b1;
+        u64 hi = (a1 < b1) ? b1 : a1;
+        if (hi - lo >= (1ULL << 30) || hi + lo >= (1ULL << 61)) {
+            memset(dst, 0, sizeof(*dst));
+            return false;
+        }
+        nf_init_biquad(dst, lo, hi);
+        return true;
+    }
+    if (da == 2u && db == 4u) {
+        u64 b3 = 0ULL;
+        bool has3 = nf_biquad_third_d(b1, b2, &b3, NULL);
+        if (a1 == b1 || a1 == b2 || (has3 && a1 == b3)) {
+            nf_init_biquad(dst, b1, b2);
+            return true;
+        }
+        memset(dst, 0, sizeof(*dst));
+        return false;
+    }
+    if (da == 4u && db == 2u) {
+        u64 a3 = 0ULL;
+        bool has3 = nf_biquad_third_d(a1, a2, &a3, NULL);
+        if (b1 == a1 || b1 == a2 || (has3 && b1 == a3)) {
+            nf_init_biquad(dst, a1, a2);
+            return true;
+        }
+        memset(dst, 0, sizeof(*dst));
+        return false;
+    }
+    /* Both degree 4: succeed iff they generate the exact same biquadratic field */
+    if (a1 == b1 && a2 == b2) {
+        nf_init_biquad(dst, a1, a2);
+        return true;
+    }
+    u64 a3 = 0ULL, b3 = 0ULL;
+    bool ha3 = nf_biquad_third_d(a1, a2, &a3, NULL);
+    bool hb3 = nf_biquad_third_d(b1, b2, &b3, NULL);
+    if (ha3 && hb3) {
+        bool b1_in = (b1 == a1 || b1 == a2 || b1 == a3);
+        bool b2_in = (b2 == a1 || b2 == a2 || b2 == a3);
+        if (b1_in && b2_in) {
+            nf_init_biquad(dst, a1, a2);
+            return true;
+        }
+    }
+    memset(dst, 0, sizeof(*dst));
+    return false;
 }
 
 BrepNfKind nf_join_kind(BrepNfKind a, BrepNfKind b) {
@@ -1515,7 +1823,7 @@ BrepNfKind nf_join_kind(BrepNfKind a, BrepNfKind b) {
 
 static u32 nf_deg_of_kind(BrepNfKind k) {
     if (k == BREP_NF_Q) return 1;
-    if (k == BREP_NF_SQRT2 || k == BREP_NF_SQRT3) return 2;
+    if (k == BREP_NF_SQRT2 || k == BREP_NF_SQRT3 || k == BREP_NF_QUAD_D) return 2;
     return 4;
 }
 
@@ -1577,6 +1885,124 @@ void nfe_set_sqrt3(BrepNfElem *e, BrepNfKind kind) {
         br_set_i64(&e->c[1], 11, 2);
         br_set_i64(&e->c[3], -1, 2);
     }
+}
+
+static void br_set_signed_u128_over_u128(BrepBigRat *out, i32 sign, __uint128_t num, __uint128_t den) {
+    bi_set_u128(&out->num, num);
+    if (out->num.len > 0u) out->num.sign = (sign < 0) ? -1 : 1;
+    bi_set_u128(&out->den, den);
+    if (out->den.len > 0u) out->den.sign = 1;
+    br_reduce(out);
+}
+
+static bool nfe_try_set_sqrt_d(BrepNfElem *e, const BrepNumField *nf, u64 d) {
+    u32 deg = nf->deg;
+    nfe_set_i64(e, deg, 0, 1);
+    if (d == 0ULL) return true;
+    u64 sq = 1ULL;
+    u64 sf = brep_squarefree_part(d, &sq);
+    if (sf == 1ULL) {
+        bi_set_u64(&e->c[0].num, sq);
+        bi_set_u64(&e->c[0].den, 1ULL);
+        return true;
+    }
+    u32 ndeg = 0; u64 d1 = 0, d2 = 0;
+    nf_extract_canon(nf, &ndeg, &d1, &d2);
+    if (ndeg == 2u) {
+        if (sf != d1) return false;
+        bi_set_u64(&e->c[1].num, sq);
+        bi_set_u64(&e->c[1].den, 1ULL);
+        return true;
+    }
+    if (ndeg == 4u) {
+        /* theta = sqrt(d1) + sqrt(d2), 1 < d1 < d2:
+         * theta^3 = (d1 + 3*d2)*sqrt(d1) + (3*d1 + d2)*sqrt(d2)
+         * => sqrt(d1) = (theta^3 - (3*d1 + d2)*theta) / (2*(d2 - d1))
+         * => sqrt(d2) = ((d1 + 3*d2)*theta - theta^3) / (2*(d2 - d1))
+         * => sqrt(d3) = (theta^2 - (d1 + d2)) / (2*gcd(d1,d2)), where d3 = (d1/g)*(d2/g) */
+        __uint128_t den2 = (__uint128_t)2u * (__uint128_t)(d2 - d1);
+        if (sf == d1) {
+            __uint128_t k1 = (__uint128_t)3u * (__uint128_t)d1 + (__uint128_t)d2;
+            br_set_signed_u128_over_u128(&e->c[1], -1, (__uint128_t)sq * k1, den2);
+            br_set_signed_u128_over_u128(&e->c[3], +1, (__uint128_t)sq, den2);
+            return true;
+        }
+        if (sf == d2) {
+            __uint128_t k2 = (__uint128_t)d1 + (__uint128_t)3u * (__uint128_t)d2;
+            br_set_signed_u128_over_u128(&e->c[1], +1, (__uint128_t)sq * k2, den2);
+            br_set_signed_u128_over_u128(&e->c[3], -1, (__uint128_t)sq, den2);
+            return true;
+        }
+        u64 d3 = 0ULL, g = 1ULL;
+        if (nf_biquad_third_d(d1, d2, &d3, &g) && sf == d3) {
+            __uint128_t den_g = (__uint128_t)2u * (__uint128_t)g;
+            __uint128_t sum_d = (__uint128_t)d1 + (__uint128_t)d2;
+            br_set_signed_u128_over_u128(&e->c[0], -1, (__uint128_t)sq * sum_d, den_g);
+            br_set_signed_u128_over_u128(&e->c[2], +1, (__uint128_t)sq, den_g);
+            return true;
+        }
+    }
+    return false;
+}
+
+void nfe_set_sqrt_d(BrepNfElem *e, const BrepNumField *nf, u64 d) {
+    if (!nfe_try_set_sqrt_d(e, nf, d)) {
+        nfe_set_i64(e, nf->deg, 0, 1);
+    }
+}
+
+bool nfe_embed_field(BrepNfElem *dst, const BrepNumField *dst_nf,
+                     const BrepNfElem *src, const BrepNumField *src_nf) {
+    if (!dst || !dst_nf || !src || !src_nf) return false;
+    u32 dd = dst_nf->deg;
+    if (nf_fields_equal(dst_nf, src_nf)) {
+        nfe_copy(dst, src);
+        return true;
+    }
+    if (src_nf->deg == 1u) {
+        nfe_set_rat(dst, dd, &src->c[0]);
+        return true;
+    }
+    u32 sdeg = 0; u64 sd1 = 0, sd2 = 0;
+    nf_extract_canon(src_nf, &sdeg, &sd1, &sd2);
+    if (sdeg == 2u) {
+        BrepNfElem root_d, c0, c1, prod, out;
+        nfe_init(&root_d, dd); nfe_init(&c0, dd); nfe_init(&c1, dd);
+        nfe_init(&prod, dd); nfe_init(&out, dd);
+        bool ok = nfe_try_set_sqrt_d(&root_d, dst_nf, sd1);
+        if (ok) {
+            nfe_set_rat(&c0, dd, &src->c[0]);
+            nfe_set_rat(&c1, dd, &src->c[1]);
+            nfe_mul(&prod, dst_nf, &c1, &root_d);
+            nfe_add(&out, dst_nf, &c0, &prod);
+            nfe_copy(dst, &out);
+        }
+        nfe_clear(&root_d); nfe_clear(&c0); nfe_clear(&c1);
+        nfe_clear(&prod); nfe_clear(&out);
+        return ok;
+    }
+    if (sdeg == 4u && dd == 4u) {
+        BrepNfElem r1, r2, th, acc, ci;
+        nfe_init(&r1, dd); nfe_init(&r2, dd); nfe_init(&th, dd);
+        nfe_init(&acc, dd); nfe_init(&ci, dd);
+        bool ok = nfe_try_set_sqrt_d(&r1, dst_nf, sd1) &&
+                  nfe_try_set_sqrt_d(&r2, dst_nf, sd2);
+        if (ok) {
+            nfe_add(&th, dst_nf, &r1, &r2);
+            /* Horner evaluation: c0 + th*(c1 + th*(c2 + th*c3)) */
+            nfe_set_rat(&acc, dd, &src->c[3]);
+            for (i32 k = 2; k >= 0; k--) {
+                nfe_mul(&acc, dst_nf, &acc, &th);
+                nfe_set_rat(&ci, dd, &src->c[k]);
+                nfe_add(&acc, dst_nf, &acc, &ci);
+            }
+            nfe_copy(dst, &acc);
+        }
+        nfe_clear(&r1); nfe_clear(&r2); nfe_clear(&th);
+        nfe_clear(&acc); nfe_clear(&ci);
+        return ok;
+    }
+    return false;
 }
 
 void nfe_embed(BrepNfElem *dst, BrepNfKind dst_kind, const BrepNfElem *src, BrepNfKind src_kind) {
@@ -1662,17 +2088,18 @@ static void nfe_eval_rat_iv(const BrepNfElem *e, const BrepBigRat *lo, const Bre
     br_clear(&plo); br_clear(&phi); br_clear(&t1); br_clear(&t2);
 }
 
-/* Exact integer sign of A + B*sqrt(D) for D in {2, 3} (0 bisection, 0 GCD!) */
+/* Exact integer sign of A + B*sqrt(D) for square-free D > 1 (0 bisection, 0 GCD!) */
 static i32 bi_sgn_a_plus_b_sqrtD(const BrepBigInt *A, const BrepBigInt *B, u64 D) {
     if (A->sign == 0) return B->sign;
     if (B->sign == 0) return A->sign;
     if (A->sign == B->sign) return A->sign;
     /* Opposite signs: compare A^2 vs D * B^2 (never equal for non-zero integers since sqrt(D) irrational) */
     u64 au, bu;
-    if (bi_fits_u64(A, &au) && bi_fits_u64(B, &bu) && bu < 0x9000000000000000ULL) {
+    if (bi_fits_u64(A, &au) && bi_fits_u64(B, &bu) &&
+        ((D <= 3ULL && bu < 0x9000000000000000ULL) ||
+         (bu <= 0xFFFFFFFFULL && D <= 0xFFFFFFFFULL))) {
         __uint128_t a2 = (__uint128_t)au * (__uint128_t)au;
         __uint128_t b2 = (__uint128_t)bu * (__uint128_t)bu;
-        /* Check D*b2 doesn't overflow u128: bu < 2^63 => b2 < 2^126 => 3*b2 < 3*2^126 < 2^128! */
         __uint128_t db2 = b2 * (__uint128_t)D;
         return (a2 > db2) ? A->sign : B->sign;
     }
@@ -1745,52 +2172,54 @@ static i32 nfe_sgn_exact_closed(const BrepNumField *nf, const BrepNfElem *e) {
 
     i32 res = 0;
     if (d == 2u) {
-        u64 D = (nf->kind == BREP_NF_SQRT3) ? 3ULL : 2ULL;
+        u64 D = nf->quad_d ? nf->quad_d : ((nf->kind == BREP_NF_SQRT3) ? 3ULL : 2ULL);
         res = bi_sgn_a_plus_b_sqrtD(&iv[0], &iv[1], D);
-    } else if (d == 4u && nf->kind == BREP_NF_SQRT2_SQRT3) {
-        /* theta = sqrt(2)+sqrt(3):
-         * c0 + c1*t + c2*t^2 + c3*t^3 = (A + B*sqrt(2)) + (C + D*sqrt(2))*sqrt(3)
-         * where A = c0 + 5*c2, B = c1 + 11*c3, C = c1 + 9*c3, D = 2*c2! */
+    } else if (d == 4u && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
+        /* theta = sqrt(d1) + sqrt(d2):
+         * c0 + c1*t + c2*t^2 + c3*t^3 = (A + B*sqrt(d1)) + (C + D*sqrt(d1))*sqrt(d2)
+         * where A = c0 + (d1+d2)*c2, B = c1 + (d1+3*d2)*c3, C = c1 + (3*d1+d2)*c3, D = 2*c2! */
+        u64 d1 = nf->quad_d ? nf->quad_d : 2ULL;
+        u64 d2 = nf->quad_d2 ? nf->quad_d2 : 3ULL;
         BrepBigInt A, B, C, D;
         bi_init(&A); bi_init(&B); bi_init(&C); bi_init(&D);
-        bi_add_scaled_u64(&A, &iv[0], &iv[2], 5ULL);
-        bi_add_scaled_u64(&B, &iv[1], &iv[3], 11ULL);
-        bi_add_scaled_u64(&C, &iv[1], &iv[3], 9ULL);
+        bi_add_scaled_u64(&A, &iv[0], &iv[2], d1 + d2);
+        bi_add_scaled_u64(&B, &iv[1], &iv[3], d1 + 3ULL * d2);
+        bi_add_scaled_u64(&C, &iv[1], &iv[3], 3ULL * d1 + d2);
         bi_shl_bits(&D, &iv[2], 1u);
 
-        i32 sU = bi_sgn_a_plus_b_sqrtD(&A, &B, 2ULL);
-        i32 sV = bi_sgn_a_plus_b_sqrtD(&C, &D, 2ULL);
+        i32 sU = bi_sgn_a_plus_b_sqrtD(&A, &B, d1);
+        i32 sV = bi_sgn_a_plus_b_sqrtD(&C, &D, d1);
         if (sU == 0) res = sV;
         else if (sV == 0) res = sU;
         else if (sU == sV) res = sU;
         else {
-            /* Compare U^2 vs 3*V^2:
-             * U^2 - 3*V^2 = ((A^2 + 2*B^2) - (3*C^2 + 6*D^2)) + (2*A*B - 6*C*D)*sqrt(2) */
-            BrepBigInt A2, B2, C2, D2, AB, CD, P, Q, t1, t2, k3;
+            /* Compare U^2 vs d2*V^2:
+             * U^2 - d2*V^2 = ((A^2 + d1*B^2) - d2*(C^2 + d1*D^2)) + 2*(A*B - d2*C*D)*sqrt(d1) */
+            BrepBigInt A2, B2, C2, D2, AB, CD, P, Q, t1, t2, kd2;
             bi_init(&A2); bi_init(&B2); bi_init(&C2); bi_init(&D2);
             bi_init(&AB); bi_init(&CD); bi_init(&P); bi_init(&Q);
-            bi_init(&t1); bi_init(&t2); bi_init(&k3);
+            bi_init(&t1); bi_init(&t2); bi_init(&kd2);
             bi_mul(&A2, &A, &A);
             bi_mul(&B2, &B, &B);
             bi_mul(&C2, &C, &C);
             bi_mul(&D2, &D, &D);
             bi_mul(&AB, &A, &B);
             bi_mul(&CD, &C, &D);
-            /* P = A^2 + 2*B^2 - 3*(C^2 + 2*D^2) */
-            bi_add_scaled_u64(&t1, &A2, &B2, 2ULL);
-            bi_add_scaled_u64(&t2, &C2, &D2, 2ULL);
-            bi_set_u64(&k3, 3ULL);
-            bi_mul(&t2, &t2, &k3);
+            /* P = (A^2 + d1*B^2) - d2*(C^2 + d1*D^2) */
+            bi_add_scaled_u64(&t1, &A2, &B2, d1);
+            bi_add_scaled_u64(&t2, &C2, &D2, d1);
+            bi_set_u64(&kd2, d2);
+            bi_mul(&t2, &t2, &kd2);
             bi_sub(&P, &t1, &t2);
-            /* Q = 2*(A*B - 3*C*D) (factor 2 > 0 preserves sign!) */
-            bi_mul(&t2, &CD, &k3);
+            /* Q = 2*(A*B - d2*C*D) */
+            bi_mul(&t2, &CD, &kd2);
             bi_sub(&Q, &AB, &t2);
             bi_shl_bits(&Q, &Q, 1u);
-            i32 cmp = bi_sgn_a_plus_b_sqrtD(&P, &Q, 2ULL);
+            i32 cmp = bi_sgn_a_plus_b_sqrtD(&P, &Q, d1);
             res = (cmp > 0) ? sU : sV;
             bi_clear(&A2); bi_clear(&B2); bi_clear(&C2); bi_clear(&D2);
             bi_clear(&AB); bi_clear(&CD); bi_clear(&P); bi_clear(&Q);
-            bi_clear(&t1); bi_clear(&t2); bi_clear(&k3);
+            bi_clear(&t1); bi_clear(&t2); bi_clear(&kd2);
         }
         bi_clear(&A); bi_clear(&B); bi_clear(&C); bi_clear(&D);
     }
@@ -1883,11 +2312,12 @@ void nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const
         br_clear(&r0); br_clear(&r1); br_clear(&t1); br_clear(&t2); br_clear(&D);
         return;
     }
-    if (d == 4 && nf->kind == BREP_NF_SQRT2_SQRT3) {
-        /* Direct reduction mod z^4 - 10z^2 + 1: z^4 = 10z^2-1, z^5 = 10z^3-z, z^6 = 99z^2-10 */
-        BrepBigRat prod[7], t, c10, c99;
+    if (d == 4 && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
+        /* Direct reduction mod z^4 - S*z^2 + P = 0:
+         * z^4 = S*z^2 - P, z^5 = S*z^3 - P*z, z^6 = (S^2 - P)*z^2 - S*P */
+        BrepBigRat prod[7], t, cS, cP, cS2mP, cSP;
         for (u32 i = 0; i < 7; i++) br_init(&prod[i]);
-        br_init(&t); br_init(&c10); br_init(&c99);
+        br_init(&t); br_init(&cS); br_init(&cP); br_init(&cS2mP); br_init(&cSP);
         for (u32 i = 0; i < 4; i++) {
             if (br_is_zero(&a->c[i])) continue;
             for (u32 j = 0; j < 4; j++) {
@@ -1896,22 +2326,27 @@ void nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const
                 br_add(&prod[i + j], &prod[i + j], &t);
             }
         }
-        br_set_i64(&c10, 10, 1);
+        br_set_i64(&cS, -nf->minpoly[2], 1);
+        br_set_i64(&cP, nf->minpoly[0], 1);
         if (!br_is_zero(&prod[4])) {
-            br_sub(&prod[0], &prod[0], &prod[4]);
-            br_mul(&t, &prod[4], &c10);
+            br_mul(&t, &prod[4], &cP);
+            br_sub(&prod[0], &prod[0], &t);
+            br_mul(&t, &prod[4], &cS);
             br_add(&prod[2], &prod[2], &t);
         }
         if (!br_is_zero(&prod[5])) {
-            br_sub(&prod[1], &prod[1], &prod[5]);
-            br_mul(&t, &prod[5], &c10);
+            br_mul(&t, &prod[5], &cP);
+            br_sub(&prod[1], &prod[1], &t);
+            br_mul(&t, &prod[5], &cS);
             br_add(&prod[3], &prod[3], &t);
         }
         if (!br_is_zero(&prod[6])) {
-            br_mul(&t, &prod[6], &c10);
+            br_mul(&cSP, &cS, &cP);
+            br_mul(&t, &prod[6], &cSP);
             br_sub(&prod[0], &prod[0], &t);
-            br_set_i64(&c99, 99, 1);
-            br_mul(&t, &prod[6], &c99);
+            br_mul(&t, &cS, &cS);
+            br_sub(&cS2mP, &t, &cP);
+            br_mul(&t, &prod[6], &cS2mP);
             br_add(&prod[2], &prod[2], &t);
         }
         for (u32 i = out->deg; i < 4; i++) br_init(&out->c[i]);
@@ -1920,7 +2355,7 @@ void nfe_mul(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a, const
             bi_move(&out->c[i].num, &prod[i].num);
             bi_move(&out->c[i].den, &prod[i].den);
         }
-        br_clear(&t); br_clear(&c10); br_clear(&c99);
+        br_clear(&t); br_clear(&cS); br_clear(&cP); br_clear(&cS2mP); br_clear(&cSP);
         for (u32 i = 0; i < 7; i++) br_clear(&prod[i]);
         return;
     }
@@ -1998,30 +2433,33 @@ void nfe_inv(BrepNfElem *out, const BrepNumField *nf, const BrepNfElem *a) {
         br_clear(&D); br_clear(&a2); br_clear(&b2); br_clear(&den); br_clear(&t);
         return;
     }
-    /* Fast exact closed-form formula for deg 4 (z^4 - 10z^2 + 1 = 0, Q(sqrt(2)+sqrt(3))):
-     * Let f(z) = E(z) + O(z), g(z) = E(z) - O(z) => f*g = p0 + p2*z^2 mod (z^4-10z^2+1).
-     * Then (p0 + p2*z^2)^(-1) = ((p0 + 10*p2) - p2*z^2) / (p0^2 + 10*p0*p2 + p2^2)!
-     * 100% exact in 12 rational multiplies (50x faster than general EEA!) */
-    if (d == 4 && nf->kind == BREP_NF_SQRT2_SQRT3) {
+    /* Fast exact closed-form formula for deg 4 even biquadratic (z^4 - S*z^2 + P = 0):
+     * Let f(z) = E(z) + O(z), g(z) = E(z) - O(z) => f*g = p0 + p2*z^2 mod (z^4 - S*z^2 + P).
+     * Then (p0 + p2*z^2)^(-1) = ((p0 + S*p2) - p2*z^2) / (p0*(p0 + S*p2) + P*p2^2)!
+     * 100% exact in 13 rational multiplies (50x faster than general EEA!) */
+    if (d == 4 && (nf->kind == BREP_NF_SQRT2_SQRT3 || nf->kind == BREP_NF_BIQUAD)) {
         BrepNfElem g, fg, inv_fg;
         nfe_init(&g, 4); nfe_init(&fg, 4); nfe_init(&inv_fg, 4);
         br_copy(&g.c[0], &a->c[0]); br_neg(&g.c[1], &a->c[1]);
         br_copy(&g.c[2], &a->c[2]); br_neg(&g.c[3], &a->c[3]);
         nfe_mul(&fg, nf, a, &g); /* fg = p0 + p2*z^2 (c[1]==c[3]==0!) */
-        BrepBigRat p0, p2, ten, t1, t2, num0, den;
-        br_init(&p0); br_init(&p2); br_init(&ten); br_init(&t1); br_init(&t2);
-        br_init(&num0); br_init(&den);
+        BrepBigRat p0, p2, cS, cP, t1, t2, num0, den;
+        br_init(&p0); br_init(&p2); br_init(&cS); br_init(&cP);
+        br_init(&t1); br_init(&t2); br_init(&num0); br_init(&den);
         br_copy(&p0, &fg.c[0]); br_copy(&p2, &fg.c[2]);
-        br_set_i64(&ten, 10, 1);
-        /* num0 = p0 + 10*p2 */
-        br_mul(&t1, &ten, &p2); br_add(&num0, &p0, &t1);
-        /* den = p0*(p0 + 10*p2) + p2^2 */
-        br_mul(&t1, &p0, &num0); br_mul(&t2, &p2, &p2); br_add(&den, &t1, &t2);
+        br_set_i64(&cS, -nf->minpoly[2], 1);
+        br_set_i64(&cP, nf->minpoly[0], 1);
+        /* num0 = p0 + S*p2 */
+        br_mul(&t1, &cS, &p2); br_add(&num0, &p0, &t1);
+        /* den = p0*(p0 + S*p2) + P*p2^2 */
+        br_mul(&t1, &p0, &num0);
+        br_mul(&t2, &p2, &p2); br_mul(&t2, &t2, &cP);
+        br_add(&den, &t1, &t2);
         br_div(&inv_fg.c[0], &num0, &den);
         br_neg(&t1, &p2); br_div(&inv_fg.c[2], &t1, &den);
         nfe_mul(out, nf, &g, &inv_fg);
-        br_clear(&p0); br_clear(&p2); br_clear(&ten); br_clear(&t1); br_clear(&t2);
-        br_clear(&num0); br_clear(&den);
+        br_clear(&p0); br_clear(&p2); br_clear(&cS); br_clear(&cP);
+        br_clear(&t1); br_clear(&t2); br_clear(&num0); br_clear(&den);
         nfe_clear(&g); nfe_clear(&fg); nfe_clear(&inv_fg);
         return;
     }
@@ -2174,10 +2612,11 @@ static void v3_clear(BrepVec3Nf *v) {
 static void v3_copy(BrepVec3Nf *dst, const BrepVec3Nf *src) {
     nfe_copy(&dst->x, &src->x); nfe_copy(&dst->y, &src->y); nfe_copy(&dst->z, &src->z);
 }
-static void v3_embed(BrepVec3Nf *dst, BrepNfKind dk, const BrepVec3Nf *src, BrepNfKind sk) {
-    nfe_embed(&dst->x, dk, &src->x, sk);
-    nfe_embed(&dst->y, dk, &src->y, sk);
-    nfe_embed(&dst->z, dk, &src->z, sk);
+static void v3_embed_field(BrepVec3Nf *dst, const BrepNumField *dst_nf,
+                           const BrepVec3Nf *src, const BrepNumField *src_nf) {
+    (void)nfe_embed_field(&dst->x, dst_nf, &src->x, src_nf);
+    (void)nfe_embed_field(&dst->y, dst_nf, &src->y, src_nf);
+    (void)nfe_embed_field(&dst->z, dst_nf, &src->z, src_nf);
 }
 static void v3_add(BrepVec3Nf *o, const BrepNumField *nf, const BrepVec3Nf *a, const BrepVec3Nf *b) {
     nfe_add(&o->x, nf, &a->x, &b->x);
@@ -4428,22 +4867,22 @@ static void surf_copy(BrepSurf *dst, const BrepSurf *src) {
 }
 
 static void surf_embed(BrepSurf *dst, const BrepNumField *dst_nf,
-                       const BrepSurf *src, BrepNfKind src_kind) {
+                       const BrepSurf *src, const BrepNumField *src_nf) {
     dst->kind = src->kind;
     dst->orient = src->orient;
     dst->certified = src->certified;
-    v3_embed(&dst->origin, dst_nf->kind, &src->origin, src_kind);
-    v3_embed(&dst->e1, dst_nf->kind, &src->e1, src_kind);
-    v3_embed(&dst->e2, dst_nf->kind, &src->e2, src_kind);
-    v3_embed(&dst->axis, dst_nf->kind, &src->axis, src_kind);
-    nfe_embed(&dst->r_major, dst_nf->kind, &src->r_major, src_kind);
-    nfe_embed(&dst->r_minor, dst_nf->kind, &src->r_minor, src_kind);
-    nfe_embed(&dst->z0, dst_nf->kind, &src->z0, src_kind);
-    nfe_embed(&dst->z1, dst_nf->kind, &src->z1, src_kind);
+    v3_embed_field(&dst->origin, dst_nf, &src->origin, src_nf);
+    v3_embed_field(&dst->e1, dst_nf, &src->e1, src_nf);
+    v3_embed_field(&dst->e2, dst_nf, &src->e2, src_nf);
+    v3_embed_field(&dst->axis, dst_nf, &src->axis, src_nf);
+    (void)nfe_embed_field(&dst->r_major, dst_nf, &src->r_major, src_nf);
+    (void)nfe_embed_field(&dst->r_minor, dst_nf, &src->r_minor, src_nf);
+    (void)nfe_embed_field(&dst->z0, dst_nf, &src->z0, src_nf);
+    (void)nfe_embed_field(&dst->z1, dst_nf, &src->z1, src_nf);
     dst->hemi = src->hemi;
     dst->minor_quad = src->minor_quad;
     dst->quad_idx = src->quad_idx;
-    for (int i = 0; i < 10; i++) nfe_embed(&dst->imp_q[i], dst_nf->kind, &src->imp_q[i], src_kind);
+    for (int i = 0; i < 10; i++) (void)nfe_embed_field(&dst->imp_q[i], dst_nf, &src->imp_q[i], src_nf);
     dst->proxy = src->proxy;
     dst->bbox = src->bbox;
 }
@@ -6001,6 +6440,13 @@ void brep_shell_init(BrepShell *sh, BrepNfKind nf_kind) {
     sh->dop14 = dop14_empty();
 }
 
+void brep_shell_init_field(BrepShell *sh, const BrepNumField *nf) {
+    memset(sh, 0, sizeof(*sh));
+    nf_copy_field(&sh->nf, nf);
+    sh->bbox = ivbox3_empty();
+    sh->dop14 = dop14_empty();
+}
+
 void brep_shell_free(BrepShell *sh) {
     for (u32 i = 0; i < sh->n_surfs; i++) surf_clear(&sh->surfs[i]);
     free(sh->surfs);
@@ -6325,6 +6771,84 @@ u64 brep_make_box_f64_exact(BrepShell *sh, double x0, double y0, double z0,
     return rc;
 }
 
+u64 brep_make_box_nf(BrepShell *sh, const BrepNumField *nf,
+                     const BrepNfElem *x0, const BrepNfElem *y0, const BrepNfElem *z0,
+                     const BrepNfElem *x1, const BrepNfElem *y1, const BrepNfElem *z1) {
+    if (!sh || !nf || !x0 || !y0 || !z0 || !x1 || !y1 || !z1) return BREP_ERR_DEGENERATE;
+    u32 d = nf->deg;
+    BrepNfElem dx, dy, dz;
+    nfe_init(&dx, d); nfe_init(&dy, d); nfe_init(&dz, d);
+    nfe_sub(&dx, nf, x1, x0);
+    nfe_sub(&dy, nf, y1, y0);
+    nfe_sub(&dz, nf, z1, z0);
+    if (nfe_sgn(nf, &dx) <= 0 || nfe_sgn(nf, &dy) <= 0 || nfe_sgn(nf, &dz) <= 0) {
+        nfe_clear(&dx); nfe_clear(&dy); nfe_clear(&dz);
+        return BREP_ERR_DEGENERATE;
+    }
+    brep_shell_init_field(sh, nf);
+    BrepNfElem zero, one, neg1, ndx, ndy, ndz;
+    nfe_init(&zero, d); nfe_init(&one, d); nfe_init(&neg1, d);
+    nfe_init(&ndx, d);  nfe_init(&ndy, d); nfe_init(&ndz, d);
+    nfe_set_i64(&zero, d, 0, 1); nfe_set_i64(&one, d, 1, 1); nfe_set_i64(&neg1, d, -1, 1);
+    nfe_neg(&ndx, &dx); nfe_neg(&ndy, &dy); nfe_neg(&ndz, &dz);
+
+    const BrepNfElem *O[6][3] = {
+        { x0, y1, z0 },
+        { x0, y0, z1 },
+        { x0, y0, z0 },
+        { x1, y1, z0 },
+        { x0, y1, z0 },
+        { x1, y0, z0 }
+    };
+    const BrepNfElem *U[6][3] = {
+        { &dx,   &zero, &zero },
+        { &dx,   &zero, &zero },
+        { &dx,   &zero, &zero },
+        { &ndx,  &zero, &zero },
+        { &zero, &ndy,  &zero },
+        { &zero, &dy,   &zero }
+    };
+    const BrepNfElem *V[6][3] = {
+        { &zero, &ndy,  &zero },
+        { &zero, &dy,   &zero },
+        { &zero, &zero, &dz   },
+        { &zero, &zero, &dz   },
+        { &zero, &zero, &dz   },
+        { &zero, &zero, &dz   }
+    };
+    const BrepNfElem *N[6][3] = {
+        { &zero, &zero, &neg1 },
+        { &zero, &zero, &one  },
+        { &zero, &neg1, &zero },
+        { &zero, &one,  &zero },
+        { &neg1, &zero, &zero },
+        { &one,  &zero, &zero }
+    };
+
+    for (int i = 0; i < 6; i++) {
+        BrepSurf *s = NULL;
+        u32 sid = shell_add_surf(sh, &s);
+        s->kind = BREP_SURF_PLANE;
+        s->orient = 1;
+        nfe_copy(&s->origin.x, O[i][0]); nfe_copy(&s->origin.y, O[i][1]); nfe_copy(&s->origin.z, O[i][2]);
+        nfe_copy(&s->e1.x, U[i][0]);     nfe_copy(&s->e1.y, U[i][1]);     nfe_copy(&s->e1.z, U[i][2]);
+        nfe_copy(&s->e2.x, V[i][0]);     nfe_copy(&s->e2.y, V[i][1]);     nfe_copy(&s->e2.z, V[i][2]);
+        nfe_copy(&s->axis.x, N[i][0]);   nfe_copy(&s->axis.y, N[i][1]);   nfe_copy(&s->axis.z, N[i][2]);
+        surf_finalize_and_certify(&sh->nf, s);
+
+        BrepFace *f = NULL;
+        shell_add_face(sh, &f);
+        f->surf_id = sid;
+        f->orient = 1;
+        face_set_unit_square_loop(&sh->nf, f, &sh->surfs[sid]);
+    }
+
+    nfe_clear(&dx); nfe_clear(&dy); nfe_clear(&dz);
+    nfe_clear(&zero); nfe_clear(&one); nfe_clear(&neg1);
+    nfe_clear(&ndx); nfe_clear(&ndy); nfe_clear(&ndz);
+    return brep_shell_finalize(sh);
+}
+
 /* Pick an exact rational interior witness (wit_u, wit_v) strictly inside simple polygon (us[n], vs[n]) */
 static void poly2d_pick_interior_wit_rat(const BrepBigRat *us, const BrepBigRat *vs, u32 n,
                                          BrepBigRat *wit_u, BrepBigRat *wit_v) {
@@ -6491,6 +7015,228 @@ u64 brep_make_extruded_poly_z_i64(BrepShell *sh, const i64 *xs, const i64 *ys,
     return rc;
 }
 
+static i32 nfe_cmp(const BrepNumField *nf, const BrepNfElem *a, const BrepNfElem *b) {
+    BrepNfElem diff; nfe_init(&diff, nf->deg);
+    nfe_sub(&diff, nf, a, b);
+    i32 s = nfe_sgn(nf, &diff);
+    nfe_clear(&diff);
+    return s;
+}
+
+/* Pick an exact RATIONAL interior witness (wit_u, wit_v) in Q^2 strictly inside simple Q(theta) polygon */
+static void poly2d_pick_interior_wit_nf(const BrepNumField *nf,
+                                        const BrepNfElem *us, const BrepNfElem *vs, u32 n,
+                                        BrepBigRat *wit_u, BrepBigRat *wit_v) {
+    u32 d = nf->deg;
+    BrepNfElem *sv = (BrepNfElem *)xcalloc(n, sizeof(BrepNfElem));
+    u32 nv = 0;
+    for (u32 i = 0; i < n; i++) {
+        bool dup = false;
+        for (u32 j = 0; j < nv; j++) {
+            if (nfe_cmp(nf, &sv[j], &vs[i]) == 0) { dup = true; break; }
+        }
+        if (!dup) { nfe_init(&sv[nv], d); nfe_copy(&sv[nv], &vs[i]); nv++; }
+    }
+    for (u32 i = 1; i < nv; i++) {
+        BrepNfElem k; nfe_init(&k, d); nfe_copy(&k, &sv[i]);
+        i32 j = (i32)i - 1;
+        while (j >= 0 && nfe_cmp(nf, &sv[j], &k) > 0) { nfe_copy(&sv[j + 1], &sv[j]); j--; }
+        nfe_copy(&sv[j + 1], &k); nfe_clear(&k);
+    }
+    BrepBigRat vq; br_init(&vq);
+    if (nv >= 2u) {
+        BrepRealAlg ra0, ra1; ra_init(&ra0, d); ra_init(&ra1, d);
+        ra_set_nf(&ra0, nf, &sv[0]); ra_set_nf(&ra1, nf, &sv[1]);
+        ra_rational_between(&vq, nf, &ra0, &ra1);
+        ra_clear(&ra0); ra_clear(&ra1);
+    } else {
+        br_set_i64(&vq, 1, 2);
+    }
+    BrepNfElem vq_nf; nfe_init(&vq_nf, d); nfe_set_rat(&vq_nf, d, &vq);
+
+    BrepNfElem *uh = (BrepNfElem *)xcalloc(n + 1u, sizeof(BrepNfElem));
+    u32 nuh = 0;
+    for (u32 i = 0; i < n; i++) {
+        u32 ni = (i + 1u) % n;
+        i32 c0 = nfe_cmp(nf, &vs[i], &vq_nf);
+        i32 c1 = nfe_cmp(nf, &vs[ni], &vq_nf);
+        if ((c0 < 0 && c1 > 0) || (c1 < 0 && c0 > 0)) {
+            BrepNfElem dv, dq, du, t, prod, ustar;
+            nfe_init(&dv, d); nfe_init(&dq, d); nfe_init(&du, d);
+            nfe_init(&t, d); nfe_init(&prod, d); nfe_init(&ustar, d);
+            nfe_sub(&dv, nf, &vs[ni], &vs[i]);
+            nfe_sub(&dq, nf, &vq_nf, &vs[i]);
+            nfe_div(&t, nf, &dq, &dv);
+            nfe_sub(&du, nf, &us[ni], &us[i]);
+            nfe_mul(&prod, nf, &du, &t);
+            nfe_add(&ustar, nf, &us[i], &prod);
+            nfe_init(&uh[nuh], d); nfe_copy(&uh[nuh], &ustar); nuh++;
+            nfe_clear(&dv); nfe_clear(&dq); nfe_clear(&du);
+            nfe_clear(&t); nfe_clear(&prod); nfe_clear(&ustar);
+        }
+    }
+    for (u32 i = 1; i < nuh; i++) {
+        BrepNfElem k; nfe_init(&k, d); nfe_copy(&k, &uh[i]);
+        i32 j = (i32)i - 1;
+        while (j >= 0 && nfe_cmp(nf, &uh[j], &k) > 0) { nfe_copy(&uh[j + 1], &uh[j]); j--; }
+        nfe_copy(&uh[j + 1], &k); nfe_clear(&k);
+    }
+    if (nuh >= 2u) {
+        BrepRealAlg ra0, ra1; ra_init(&ra0, d); ra_init(&ra1, d);
+        ra_set_nf(&ra0, nf, &uh[0]); ra_set_nf(&ra1, nf, &uh[1]);
+        ra_rational_between(wit_u, nf, &ra0, &ra1);
+        ra_clear(&ra0); ra_clear(&ra1);
+    } else {
+        br_set_i64(wit_u, 1, 2);
+    }
+    br_copy(wit_v, &vq);
+    for (u32 i = 0; i < nv; i++) nfe_clear(&sv[i]);
+    for (u32 i = 0; i < nuh; i++) nfe_clear(&uh[i]);
+    free(sv); free(uh);
+    nfe_clear(&vq_nf); br_clear(&vq);
+}
+
+u64 brep_make_extruded_poly_z_nf(BrepShell *sh, const BrepNumField *nf,
+                                 const BrepNfElem *xs, const BrepNfElem *ys, u32 n_verts,
+                                 const BrepNfElem *z0, const BrepNfElem *z1) {
+    if (!sh || !nf || !xs || !ys || !z0 || !z1 || n_verts < 3u) return BREP_ERR_DEGENERATE;
+    u32 d = nf->deg;
+    BrepNfElem dz; nfe_init(&dz, d);
+    nfe_sub(&dz, nf, z1, z0);
+    if (nfe_sgn(nf, &dz) <= 0) {
+        nfe_clear(&dz);
+        return BREP_ERR_DEGENERATE;
+    }
+
+    /* Compute signed 2D area & validate non-degenerate edges */
+    BrepNfElem area2, t1, t2, diff;
+    nfe_init(&area2, d); nfe_init(&t1, d); nfe_init(&t2, d); nfe_init(&diff, d);
+    bool edge_deg = false;
+    for (u32 i = 0; i < n_verts; i++) {
+        u32 ni = (i + 1u) % n_verts;
+        nfe_sub(&t1, nf, &xs[ni], &xs[i]);
+        nfe_sub(&t2, nf, &ys[ni], &ys[i]);
+        if (nfe_is_zero(&t1) && nfe_is_zero(&t2)) { edge_deg = true; break; }
+        nfe_mul(&t1, nf, &xs[i], &ys[ni]);
+        nfe_mul(&t2, nf, &ys[i], &xs[ni]);
+        nfe_sub(&diff, nf, &t1, &t2);
+        nfe_add(&area2, nf, &area2, &diff);
+    }
+    i32 sa = nfe_sgn(nf, &area2);
+    nfe_clear(&area2); nfe_clear(&t1); nfe_clear(&t2); nfe_clear(&diff);
+    if (edge_deg || sa == 0) {
+        nfe_clear(&dz);
+        return BREP_ERR_DEGENERATE;
+    }
+
+    /* Ensure CCW vertex order (px, py) */
+    BrepNfElem *px = (BrepNfElem *)xcalloc(n_verts, sizeof(BrepNfElem));
+    BrepNfElem *py = (BrepNfElem *)xcalloc(n_verts, sizeof(BrepNfElem));
+    for (u32 i = 0; i < n_verts; i++) {
+        u32 src = (sa > 0) ? i : (n_verts - 1u - i);
+        nfe_init(&px[i], d); nfe_copy(&px[i], &xs[src]);
+        nfe_init(&py[i], d); nfe_copy(&py[i], &ys[src]);
+    }
+
+    BrepNfElem xmin, xmax, ymin, ymax, dx, dy, ndy, zero, one, neg1;
+    nfe_init(&xmin, d); nfe_init(&xmax, d); nfe_init(&ymin, d); nfe_init(&ymax, d);
+    nfe_init(&dx, d); nfe_init(&dy, d); nfe_init(&ndy, d);
+    nfe_init(&zero, d); nfe_init(&one, d); nfe_init(&neg1, d);
+    nfe_set_i64(&zero, d, 0, 1); nfe_set_i64(&one, d, 1, 1); nfe_set_i64(&neg1, d, -1, 1);
+    nfe_copy(&xmin, &px[0]); nfe_copy(&xmax, &px[0]);
+    nfe_copy(&ymin, &py[0]); nfe_copy(&ymax, &py[0]);
+    for (u32 i = 1; i < n_verts; i++) {
+        if (nfe_cmp(nf, &px[i], &xmin) < 0) nfe_copy(&xmin, &px[i]);
+        if (nfe_cmp(nf, &px[i], &xmax) > 0) nfe_copy(&xmax, &px[i]);
+        if (nfe_cmp(nf, &py[i], &ymin) < 0) nfe_copy(&ymin, &py[i]);
+        if (nfe_cmp(nf, &py[i], &ymax) > 0) nfe_copy(&ymax, &py[i]);
+    }
+    nfe_sub(&dx, nf, &xmax, &xmin);
+    nfe_sub(&dy, nf, &ymax, &ymin);
+    nfe_neg(&ndy, &dy);
+    if (nfe_sgn(nf, &dx) <= 0 || nfe_sgn(nf, &dy) <= 0) {
+        for (u32 i = 0; i < n_verts; i++) { nfe_clear(&px[i]); nfe_clear(&py[i]); }
+        free(px); free(py);
+        nfe_clear(&xmin); nfe_clear(&xmax); nfe_clear(&ymin); nfe_clear(&ymax);
+        nfe_clear(&dx); nfe_clear(&dy); nfe_clear(&dz); nfe_clear(&ndy);
+        nfe_clear(&zero); nfe_clear(&one); nfe_clear(&neg1);
+        return BREP_ERR_DEGENERATE;
+    }
+
+    brep_shell_init_field(sh, nf);
+
+    /* 1. Bottom cap (z = z0, normal = -Z) & Top cap (z = z1, normal = +Z) */
+    BrepNfElem *u_cap = (BrepNfElem *)xcalloc(n_verts, sizeof(BrepNfElem));
+    BrepNfElem *v_cap = (BrepNfElem *)xcalloc(n_verts, sizeof(BrepNfElem));
+    for (int cap = 0; cap < 2; cap++) {
+        BrepSurf *s = NULL;
+        u32 sid = shell_add_surf(sh, &s);
+        s->kind = BREP_SURF_PLANE; s->orient = 1;
+        nfe_copy(&s->origin.x, &xmin);
+        nfe_copy(&s->origin.y, cap == 0 ? &ymax : &ymin);
+        nfe_copy(&s->origin.z, cap == 0 ? z0 : z1);
+        nfe_copy(&s->e1.x, &dx);   nfe_copy(&s->e1.y, &zero); nfe_copy(&s->e1.z, &zero);
+        nfe_copy(&s->e2.x, &zero); nfe_copy(&s->e2.y, cap == 0 ? &ndy : &dy); nfe_copy(&s->e2.z, &zero);
+        nfe_copy(&s->axis.x, &zero); nfe_copy(&s->axis.y, &zero); nfe_copy(&s->axis.z, cap == 0 ? &neg1 : &one);
+        surf_finalize_and_certify(&sh->nf, s);
+
+        BrepFace *f = NULL; shell_add_face(sh, &f);
+        f->surf_id = sid; f->orient = 1;
+        BrepUvLoop *lp = face_push_loop(f, false);
+        BrepNfElem t; nfe_init(&t, d);
+        for (u32 step = 0; step < n_verts; step++) {
+            u32 idx = (cap == 0) ? (n_verts - 1u - step) : step;
+            nfe_init(&u_cap[step], d); nfe_init(&v_cap[step], d);
+            nfe_sub(&t, &sh->nf, &px[idx], &xmin); nfe_div(&u_cap[step], &sh->nf, &t, &dx);
+            if (cap == 0) { nfe_sub(&t, &sh->nf, &ymax, &py[idx]); nfe_div(&v_cap[step], &sh->nf, &t, &dy); }
+            else          { nfe_sub(&t, &sh->nf, &py[idx], &ymin); nfe_div(&v_cap[step], &sh->nf, &t, &dy); }
+        }
+        nfe_clear(&t);
+        for (u32 step = 0; step < n_verts; step++) {
+            u32 nxt = (step + 1u) % n_verts;
+            BrepUvSeg *e = uvloop_push(lp, d);
+            e->kind = BREP_UV_SEG_LINE;
+            ra_set_nf(&e->u0, &sh->nf, &u_cap[step]); ra_set_nf(&e->v0, &sh->nf, &v_cap[step]);
+            ra_set_nf(&e->u1, &sh->nf, &u_cap[nxt]);  ra_set_nf(&e->v1, &sh->nf, &v_cap[nxt]);
+        }
+        poly2d_pick_interior_wit_nf(&sh->nf, u_cap, v_cap, n_verts, &f->wit_u, &f->wit_v);
+        surf_eval_rat(&f->wit_pt3, &sh->nf, &sh->surfs[sid], &f->wit_u, &f->wit_v);
+        f->bbox = sh->surfs[sid].bbox;
+        for (u32 step = 0; step < n_verts; step++) { nfe_clear(&u_cap[step]); nfe_clear(&v_cap[step]); }
+    }
+    free(u_cap); free(v_cap);
+
+    /* 2. Rectangular vertical side walls for each CCW edge P_i -> P_{i+1} */
+    for (u32 i = 0; i < n_verts; i++) {
+        u32 ni = (i + 1u) % n_verts;
+        BrepNfElem ex, ey, nex;
+        nfe_init(&ex, d); nfe_init(&ey, d); nfe_init(&nex, d);
+        nfe_sub(&ex, &sh->nf, &px[ni], &px[i]);
+        nfe_sub(&ey, &sh->nf, &py[ni], &py[i]);
+        nfe_neg(&nex, &ex);
+        BrepSurf *s = NULL;
+        u32 sid = shell_add_surf(sh, &s);
+        s->kind = BREP_SURF_PLANE; s->orient = 1;
+        nfe_copy(&s->origin.x, &px[i]); nfe_copy(&s->origin.y, &py[i]); nfe_copy(&s->origin.z, z0);
+        nfe_copy(&s->e1.x, &ex);   nfe_copy(&s->e1.y, &ey);   nfe_copy(&s->e1.z, &zero);
+        nfe_copy(&s->e2.x, &zero); nfe_copy(&s->e2.y, &zero); nfe_copy(&s->e2.z, &dz);
+        nfe_copy(&s->axis.x, &ey); nfe_copy(&s->axis.y, &nex); nfe_copy(&s->axis.z, &zero);
+        surf_finalize_and_certify(&sh->nf, s);
+
+        BrepFace *f = NULL; shell_add_face(sh, &f);
+        f->surf_id = sid; f->orient = 1;
+        face_set_unit_square_loop(&sh->nf, f, &sh->surfs[sid]);
+        nfe_clear(&ex); nfe_clear(&ey); nfe_clear(&nex);
+    }
+
+    for (u32 i = 0; i < n_verts; i++) { nfe_clear(&px[i]); nfe_clear(&py[i]); }
+    free(px); free(py);
+    nfe_clear(&xmin); nfe_clear(&xmax); nfe_clear(&ymin); nfe_clear(&ymax);
+    nfe_clear(&dx); nfe_clear(&dy); nfe_clear(&dz); nfe_clear(&ndy);
+    nfe_clear(&zero); nfe_clear(&one); nfe_clear(&neg1);
+    return brep_shell_finalize(sh);
+}
+
 /* Helper: build a circular disk face on a plane (used for exact cylinder caps!)
  * Plane origin = C - R*e1 - R*e2, U = 2*R*e1, V = 2*R*e2 -> circle is (u-1/2)^2 + (v-1/2)^2 = 1/4!
  * Split into 4 exact 90-deg arcs aligned with the cylinder's 4 quadrant seam vertices! */
@@ -6625,6 +7371,62 @@ u64 brep_make_cyl_z_nf(BrepShell *sh, BrepNfKind nf_kind,
     /* Bottom cap (normal -Z: e1 = b[0], e2 = -b[1] = b[3]) and Top cap (normal +Z: e1 = b[0], e2 = b[1]) */
     add_exact_disk_face(sh, &c_bot, &b[0], &b[3], &az_neg, &r);
     add_exact_disk_face(sh, &c_top, &b[0], &b[1], &az, &r);
+
+    for (int q = 0; q < 4; q++) v3_clear(&b[q]);
+    v3_clear(&az); v3_clear(&az_neg); v3_clear(&c_bot); v3_clear(&c_top);
+    return brep_shell_finalize(sh);
+}
+
+u64 brep_make_cyl_z_nf_elem(BrepShell *sh, const BrepNumField *nf,
+                            const BrepNfElem *cx, const BrepNfElem *cy,
+                            const BrepNfElem *z0, const BrepNfElem *z1,
+                            const BrepNfElem *r) {
+    if (!sh || !nf || !cx || !cy || !z0 || !z1 || !r) return BREP_ERR_DEGENERATE;
+    u32 d = nf->deg;
+    BrepNfElem dz; nfe_init(&dz, d);
+    nfe_sub(&dz, nf, z1, z0);
+    bool bad = (nfe_sgn(nf, &dz) <= 0 || nfe_sgn(nf, r) <= 0);
+    nfe_clear(&dz);
+    if (bad) return BREP_ERR_DEGENERATE;
+
+    brep_shell_init_field(sh, nf);
+    BrepVec3Nf b[4];
+    for (int q = 0; q < 4; q++) v3_init(&b[q], d);
+    nfe_set_i64(&b[0].x, d,  1, 1);
+    nfe_set_i64(&b[1].y, d,  1, 1);
+    nfe_set_i64(&b[2].x, d, -1, 1);
+    nfe_set_i64(&b[3].y, d, -1, 1);
+
+    BrepVec3Nf az, az_neg, c_bot, c_top;
+    v3_init(&az, d); v3_init(&az_neg, d); v3_init(&c_bot, d); v3_init(&c_top, d);
+    nfe_set_i64(&az.z, d, 1, 1);
+    nfe_set_i64(&az_neg.z, d, -1, 1);
+    nfe_copy(&c_bot.x, cx); nfe_copy(&c_bot.y, cy); nfe_copy(&c_bot.z, z0);
+    nfe_copy(&c_top.x, cx); nfe_copy(&c_top.y, cy); nfe_copy(&c_top.z, z1);
+
+    for (int q = 0; q < 4; q++) {
+        BrepSurf *s = NULL;
+        u32 sid = shell_add_surf(sh, &s);
+        s->kind = BREP_SURF_CYLINDER;
+        s->orient = 1;
+        s->quad_idx = q;
+        nfe_copy(&s->origin.x, cx); nfe_copy(&s->origin.y, cy); nfe_set_i64(&s->origin.z, d, 0, 1);
+        v3_copy(&s->e1, &b[q]);
+        v3_copy(&s->e2, &b[(q + 1) & 3]);
+        v3_copy(&s->axis, &az);
+        nfe_copy(&s->r_major, r);
+        nfe_copy(&s->z0, z0);
+        nfe_copy(&s->z1, z1);
+        surf_finalize_and_certify(&sh->nf, s);
+
+        BrepFace *f = NULL;
+        shell_add_face(sh, &f);
+        f->surf_id = sid;
+        f->orient = 1;
+        face_set_unit_square_loop(&sh->nf, f, &sh->surfs[sid]);
+    }
+    add_exact_disk_face(sh, &c_bot, &b[0], &b[3], &az_neg, r);
+    add_exact_disk_face(sh, &c_top, &b[0], &b[1], &az, r);
 
     for (int q = 0; q < 4; q++) v3_clear(&b[q]);
     v3_clear(&az); v3_clear(&az_neg); v3_clear(&c_bot); v3_clear(&c_top);
@@ -6780,6 +7582,130 @@ u64 brep_make_cone_z_nf(BrepShell *sh, BrepNfKind nf_kind,
     return brep_shell_finalize(sh);
 }
 
+u64 brep_make_cone_z_nf_elem(BrepShell *sh, const BrepNumField *nf,
+                             const BrepNfElem *cx, const BrepNfElem *cy,
+                             const BrepNfElem *z0, const BrepNfElem *z1,
+                             const BrepNfElem *r0, const BrepNfElem *r1) {
+    if (!sh || !nf || !cx || !cy || !z0 || !z1 || !r0 || !r1) return BREP_ERR_DEGENERATE;
+    u32 d = nf->deg;
+    i32 sr0 = nfe_sgn(nf, r0);
+    i32 sr1 = nfe_sgn(nf, r1);
+    if (sr0 < 0 || sr1 < 0 || (sr0 == 0 && sr1 == 0)) return BREP_ERR_DEGENERATE;
+
+    BrepNfElem z_lo, z_hi, r_lo, r_hi, H, dr;
+    nfe_init(&z_lo, d); nfe_init(&z_hi, d);
+    nfe_init(&r_lo, d); nfe_init(&r_hi, d);
+    nfe_init(&H, d); nfe_init(&dr, d);
+    nfe_sub(&H, nf, z1, z0);
+    i32 sdz = nfe_sgn(nf, &H);
+    if (sdz == 0) {
+        nfe_clear(&z_lo); nfe_clear(&z_hi); nfe_clear(&r_lo); nfe_clear(&r_hi);
+        nfe_clear(&H); nfe_clear(&dr);
+        return BREP_ERR_DEGENERATE;
+    }
+    if (sdz > 0) {
+        nfe_copy(&z_lo, z0); nfe_copy(&z_hi, z1);
+        nfe_copy(&r_lo, r0); nfe_copy(&r_hi, r1);
+    } else {
+        nfe_copy(&z_lo, z1); nfe_copy(&z_hi, z0);
+        nfe_copy(&r_lo, r1); nfe_copy(&r_hi, r0);
+        nfe_neg(&H, &H);
+    }
+    nfe_sub(&dr, nf, &r_hi, &r_lo);
+    i32 sdr = nfe_sgn(nf, &dr);
+    if (sdr == 0) {
+        /* Equal positive radii -> exact cylinder along Z */
+        u64 rc = brep_make_cyl_z_nf_elem(sh, nf, cx, cy, &z_lo, &z_hi, &r_lo);
+        nfe_clear(&z_lo); nfe_clear(&z_hi); nfe_clear(&r_lo); nfe_clear(&r_hi);
+        nfe_clear(&H); nfe_clear(&dr);
+        return rc;
+    }
+
+    brep_shell_init_field(sh, nf);
+    BrepNfElem kslope, sz0, sz1, z_apex, dr_abs;
+    nfe_init(&kslope, d); nfe_init(&sz0, d); nfe_init(&sz1, d);
+    nfe_init(&z_apex, d); nfe_init(&dr_abs, d);
+    bool apex_above = (sdr < 0); /* r_lo > r_hi >= 0 -> narrows upward */
+    if (apex_above) nfe_neg(&dr_abs, &dr); else nfe_copy(&dr_abs, &dr);
+    nfe_div(&kslope, &sh->nf, &dr_abs, &H);
+
+    BrepVec3Nf b[4], ax, ax_neg, c_bot, c_top;
+    for (int q = 0; q < 4; q++) v3_init(&b[q], d);
+    v3_init(&ax, d); v3_init(&ax_neg, d); v3_init(&c_bot, d); v3_init(&c_top, d);
+    nfe_copy(&c_bot.x, cx); nfe_copy(&c_bot.y, cy); nfe_copy(&c_bot.z, &z_lo);
+    nfe_copy(&c_top.x, cx); nfe_copy(&c_top.y, cy); nfe_copy(&c_top.z, &z_hi);
+
+    if (apex_above) {
+        /* axis = (0, 0, -1) from apex toward wider bottom z_lo */
+        nfe_div(&sz0, &sh->nf, &r_hi, &kslope);
+        nfe_div(&sz1, &sh->nf, &r_lo, &kslope);
+        nfe_add(&z_apex, &sh->nf, &z_hi, &sz0);
+        nfe_set_i64(&ax.z,     d, -1, 1);
+        nfe_set_i64(&ax_neg.z, d,  1, 1);
+        nfe_set_i64(&b[0].x, d,  1, 1);
+        nfe_set_i64(&b[1].y, d, -1, 1);
+        nfe_set_i64(&b[2].x, d, -1, 1);
+        nfe_set_i64(&b[3].y, d,  1, 1);
+    } else {
+        /* axis = (0, 0, +1) from apex below z_lo toward wider top z_hi (countersink!) */
+        nfe_div(&sz0, &sh->nf, &r_lo, &kslope);
+        nfe_div(&sz1, &sh->nf, &r_hi, &kslope);
+        nfe_sub(&z_apex, &sh->nf, &z_lo, &sz0);
+        nfe_set_i64(&ax.z,     d,  1, 1);
+        nfe_set_i64(&ax_neg.z, d, -1, 1);
+        nfe_set_i64(&b[0].x, d,  1, 1);
+        nfe_set_i64(&b[1].y, d,  1, 1);
+        nfe_set_i64(&b[2].x, d, -1, 1);
+        nfe_set_i64(&b[3].y, d, -1, 1);
+    }
+
+    for (int q = 0; q < 4; q++) {
+        BrepSurf *s = NULL;
+        u32 sid = shell_add_surf(sh, &s);
+        s->kind = BREP_SURF_CONE;
+        s->orient = 1;
+        s->quad_idx = q;
+        nfe_copy(&s->origin.x, cx); nfe_copy(&s->origin.y, cy); nfe_copy(&s->origin.z, &z_apex);
+        v3_copy(&s->e1, &b[q]);
+        v3_copy(&s->e2, &b[(q + 1) & 3]);
+        v3_copy(&s->axis, &ax);
+        nfe_copy(&s->r_major, &kslope);
+        nfe_copy(&s->z0, &sz0);
+        nfe_copy(&s->z1, &sz1);
+        surf_finalize_and_certify(&sh->nf, s);
+
+        BrepFace *f = NULL;
+        shell_add_face(sh, &f);
+        f->surf_id = sid;
+        f->orient = 1;
+        face_set_unit_square_loop(&sh->nf, f, &sh->surfs[sid]);
+    }
+
+    if (apex_above) {
+        /* Bottom disk at z_lo (v=1, radius r_lo > 0, outward normal = ax = -Z) */
+        add_exact_disk_face(sh, &c_bot, &b[0], &b[1], &ax, &r_lo);
+        /* Top disk at z_hi (v=0, radius r_hi > 0 iff frustum, outward normal = ax_neg = +Z) */
+        if (nfe_sgn(&sh->nf, &r_hi) > 0) {
+            add_exact_disk_face(sh, &c_top, &b[0], &b[3], &ax_neg, &r_hi);
+        }
+    } else {
+        /* Bottom disk at z_lo (v=0, radius r_lo > 0 iff frustum, outward normal = ax_neg = -Z) */
+        if (nfe_sgn(&sh->nf, &r_lo) > 0) {
+            add_exact_disk_face(sh, &c_bot, &b[0], &b[3], &ax_neg, &r_lo);
+        }
+        /* Top disk at z_hi (v=1, radius r_hi > 0, outward normal = ax = +Z) */
+        add_exact_disk_face(sh, &c_top, &b[0], &b[1], &ax, &r_hi);
+    }
+
+    for (int q = 0; q < 4; q++) v3_clear(&b[q]);
+    v3_clear(&ax); v3_clear(&ax_neg); v3_clear(&c_bot); v3_clear(&c_top);
+    nfe_clear(&kslope); nfe_clear(&sz0); nfe_clear(&sz1);
+    nfe_clear(&z_apex); nfe_clear(&dr_abs);
+    nfe_clear(&z_lo); nfe_clear(&z_hi); nfe_clear(&r_lo); nfe_clear(&r_hi);
+    nfe_clear(&H); nfe_clear(&dr);
+    return brep_shell_finalize(sh);
+}
+
 /* Exact One-Sheeted Hyperboloid along Z (skew-line revolution, non-orthogonal UV, pure-Q!):
  * Revolving skew line (R0, slope*z, z) for z in [z0, z1] around Z axis (cx, cy).
  * Exact cap radii r_bot = sqrt(R0^2 + (slope*z0)^2), r_top = sqrt(R0^2 + (slope*z1)^2). */
@@ -6872,9 +7798,9 @@ static void mat3_mul_v3(BrepVec3Nf *out, const BrepNumField *nf,
 
 /* Exact copy + embed of a BrepRealAlg into a larger field */
 static void ra_embed(BrepRealAlg *dst, const BrepNumField *dst_nf,
-                     const BrepRealAlg *src, BrepNfKind src_kind) {
+                     const BrepRealAlg *src, const BrepNumField *src_nf) {
     dst->is_nf = src->is_nf;
-    nfe_embed(&dst->val, dst_nf->kind, &src->val, src_kind);
+    (void)nfe_embed_field(&dst->val, dst_nf, &src->val, src_nf);
     if (!src->is_nf && src->poly) {
         if (!dst->poly) {
             dst->poly = (BrepPoly1 *)xcalloc(1, sizeof(BrepPoly1));
@@ -6883,7 +7809,7 @@ static void ra_embed(BrepRealAlg *dst, const BrepNumField *dst_nf,
         if (src->poly->deg >= 0) p1_ensure(dst->poly, src->poly->deg, dst_nf->deg);
         dst->poly->deg = src->poly->deg;
         for (int i = 0; i <= src->poly->deg; i++) {
-            nfe_embed(&dst->poly->c[i], dst_nf->kind, &src->poly->c[i], src_kind);
+            (void)nfe_embed_field(&dst->poly->c[i], dst_nf, &src->poly->c[i], src_nf);
         }
     } else if (dst->poly) {
         p1_clear(dst->poly); free(dst->poly); dst->poly = NULL;
@@ -6895,12 +7821,12 @@ static void ra_embed(BrepRealAlg *dst, const BrepNumField *dst_nf,
 }
 
 static void uvseg_embed(BrepUvSeg *dst, const BrepNumField *dst_nf,
-                        const BrepUvSeg *src, BrepNfKind src_kind) {
+                        const BrepUvSeg *src, const BrepNumField *src_nf) {
     dst->kind = src->kind;
-    ra_embed(&dst->u0, dst_nf, &src->u0, src_kind);
-    ra_embed(&dst->v0, dst_nf, &src->v0, src_kind);
-    ra_embed(&dst->u1, dst_nf, &src->u1, src_kind);
-    ra_embed(&dst->v1, dst_nf, &src->v1, src_kind);
+    ra_embed(&dst->u0, dst_nf, &src->u0, src_nf);
+    ra_embed(&dst->v0, dst_nf, &src->v0, src_nf);
+    ra_embed(&dst->u1, dst_nf, &src->u1, src_nf);
+    ra_embed(&dst->v1, dst_nf, &src->v1, src_nf);
     if (src->curve_g) {
         if (!dst->curve_g) {
             dst->curve_g = (BrepPoly2 *)xcalloc(1, sizeof(BrepPoly2));
@@ -6913,13 +7839,13 @@ static void uvseg_embed(BrepUvSeg *dst, const BrepNumField *dst_nf,
         dst->curve_g->deg_v = src->curve_g->deg_v;
         for (int i = 0; i <= src->curve_g->deg_u; i++)
             for (int j = 0; j <= src->curve_g->deg_v; j++)
-                nfe_embed(&dst->curve_g->c[i][j], dst_nf->kind, &src->curve_g->c[i][j], src_kind);
+                (void)nfe_embed_field(&dst->curve_g->c[i][j], dst_nf, &src->curve_g->c[i][j], src_nf);
     } else if (dst->curve_g) {
         p2_clear(dst->curve_g); free(dst->curve_g); dst->curve_g = NULL;
     }
     dst->u_monotone = src->u_monotone;
     br_copy(&dst->mid_param, &src->mid_param);
-    ra_embed(&dst->mid_val, dst_nf, &src->mid_val, src_kind);
+    ra_embed(&dst->mid_val, dst_nf, &src->mid_val, src_nf);
     br_copy(&dst->mid_lo, &src->mid_lo);
     br_copy(&dst->mid_hi, &src->mid_hi);
     dst->alg_branch_rank = src->alg_branch_rank;
@@ -6929,28 +7855,33 @@ static void uvseg_embed(BrepUvSeg *dst, const BrepNumField *dst_nf,
     dst->dst_vert_id = UINT32_MAX;
 }
 
-/* Exact rigid transformation over Q(theta)! Because UV charts are intrinsic to each surface,
+/* Exact rigid transformation over arbitrary BrepNumField! Because UV charts are intrinsic to each surface,
  * transforming a shell simply transforms each surface's (origin, e1, e2, axis) identically
  * while preserving EVERY UV trim loop verbatim with ZERO geometric drift! */
-u64 brep_shell_transform_nf(BrepShell *out, const BrepShell *in, BrepNfKind dst_nf,
-                            const BrepNfElem rot[3][3], const BrepVec3Nf *trans) {
-    BrepNfKind fk = nf_join_kind(in->nf.kind, dst_nf);
-    brep_shell_init(out, fk);
+u64 brep_shell_transform_field(BrepShell *out, const BrepShell *in, const BrepNumField *dst_nf,
+                               const BrepNfElem rot[3][3], const BrepVec3Nf *trans) {
+    BrepNumField joined;
+    if (!nf_join_fields(&joined, &in->nf, dst_nf)) {
+        brep_shell_init(out, BREP_NF_Q);
+        return BREP_ERR_UNSUPPORTED;
+    }
+    brep_shell_init_field(out, &joined);
+    nf_clear_field(&joined);
     u32 d = out->nf.deg;
-    /* Embed rot & trans into fk if needed */
+    /* Embed rot & trans into out->nf if needed */
     BrepNfElem R[3][3];
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++) {
             nfe_init(&R[i][j], d);
-            nfe_embed(&R[i][j], fk, &rot[i][j], dst_nf);
+            (void)nfe_embed_field(&R[i][j], &out->nf, &rot[i][j], dst_nf);
         }
     BrepVec3Nf T; v3_init(&T, d);
-    v3_embed(&T, fk, trans, dst_nf);
+    v3_embed_field(&T, &out->nf, trans, dst_nf);
 
     for (u32 i = 0; i < in->n_surfs; i++) {
         BrepSurf *s = NULL;
         shell_add_surf(out, &s);
-        surf_embed(s, &out->nf, &in->surfs[i], in->nf.kind);
+        surf_embed(s, &out->nf, &in->surfs[i], &in->nf);
         BrepVec3Nf tmp; v3_init(&tmp, d);
         mat3_mul_v3(&tmp, &out->nf, R, &s->origin);
         v3_add(&s->origin, &out->nf, &tmp, &T);
@@ -6976,7 +7907,7 @@ u64 brep_shell_transform_nf(BrepShell *out, const BrepShell *in, BrepNfKind dst_
             BrepUvLoop *dl = face_push_loop(f, sf->loops[l].is_hole);
             for (u32 k = 0; k < sf->loops[l].n_segs; k++) {
                 BrepUvSeg *de = uvloop_push(dl, d);
-                uvseg_embed(de, &out->nf, &sf->loops[l].segs[k], in->nf.kind);
+                uvseg_embed(de, &out->nf, &sf->loops[l].segs[k], &in->nf);
             }
         }
     }
@@ -6984,6 +7915,15 @@ u64 brep_shell_transform_nf(BrepShell *out, const BrepShell *in, BrepNfKind dst_
         for (int j = 0; j < 3; j++) nfe_clear(&R[i][j]);
     v3_clear(&T);
     return brep_shell_finalize(out);
+}
+
+u64 brep_shell_transform_nf(BrepShell *out, const BrepShell *in, BrepNfKind dst_nf,
+                            const BrepNfElem rot[3][3], const BrepVec3Nf *trans) {
+    BrepNumField dnf;
+    nf_init_field(&dnf, dst_nf);
+    u64 rc = brep_shell_transform_field(out, in, &dnf, rot, trans);
+    nf_clear_field(&dnf);
+    return rc;
 }
 
 /* Append all surfaces and faces of src (optionally flipped!) into dst (embedded in dst->nf) */
@@ -6994,7 +7934,7 @@ static void shell_append_shell(BrepShell *dst, const BrepShell *src, bool flip_o
     for (u32 i = 0; i < src->n_surfs; i++) {
         BrepSurf *s = NULL;
         shell_add_surf(dst, &s);
-        surf_embed(s, &dst->nf, &src->surfs[i], src->nf.kind);
+        surf_embed(s, &dst->nf, &src->surfs[i], &src->nf);
     }
     for (u32 i = 0; i < src->n_faces; i++) {
         BrepFace *f = NULL;
@@ -7010,13 +7950,13 @@ static void shell_append_shell(BrepShell *dst, const BrepShell *src, bool flip_o
         f->user_tag = sf->user_tag;
         br_copy(&f->wit_u, &sf->wit_u);
         br_copy(&f->wit_v, &sf->wit_v);
-        v3_embed(&f->wit_pt3, dst->nf.kind, &sf->wit_pt3, src->nf.kind);
+        v3_embed_field(&f->wit_pt3, &dst->nf, &sf->wit_pt3, &src->nf);
         f->bbox = sf->bbox;
         for (u32 l = 0; l < sf->n_loops; l++) {
             BrepUvLoop *dl = face_push_loop(f, sf->loops[l].is_hole);
             for (u32 k = 0; k < sf->loops[l].n_segs; k++) {
                 BrepUvSeg *de = uvloop_push(dl, d);
-                uvseg_embed(de, &dst->nf, &sf->loops[l].segs[k], src->nf.kind);
+                uvseg_embed(de, &dst->nf, &sf->loops[l].segs[k], &src->nf);
             }
             /* Note: UV loops stay CCW outer / CW hole; outward normal flip is tracked in f->orient! */
         }
@@ -7036,7 +7976,7 @@ static inline void shell_append_sheet(BrepShell *dst, const BrepShell *src, u32 
         if (dsid == UINT32_MAX) {
             BrepSurf *s = NULL;
             dsid = shell_add_surf(dst, &s);
-            surf_embed(s, &dst->nf, &src->surfs[sf->surf_id], src->nf.kind);
+            surf_embed(s, &dst->nf, &src->surfs[sf->surf_id], &src->nf);
             surf_remap[sf->surf_id] = dsid;
         }
         BrepFace *f = NULL;
@@ -7050,13 +7990,13 @@ static inline void shell_append_sheet(BrepShell *dst, const BrepShell *src, u32 
         f->user_tag = sf->user_tag;
         br_copy(&f->wit_u, &sf->wit_u);
         br_copy(&f->wit_v, &sf->wit_v);
-        v3_embed(&f->wit_pt3, dst->nf.kind, &sf->wit_pt3, src->nf.kind);
+        v3_embed_field(&f->wit_pt3, &dst->nf, &sf->wit_pt3, &src->nf);
         f->bbox = sf->bbox;
         for (u32 l = 0; l < sf->n_loops; l++) {
             BrepUvLoop *dl = face_push_loop(f, sf->loops[l].is_hole);
             for (u32 k = 0; k < sf->loops[l].n_segs; k++) {
                 BrepUvSeg *de = uvloop_push(dl, d);
-                uvseg_embed(de, &dst->nf, &sf->loops[l].segs[k], src->nf.kind);
+                uvseg_embed(de, &dst->nf, &sf->loops[l].segs[k], &src->nf);
             }
         }
     }
@@ -7064,8 +8004,13 @@ static inline void shell_append_sheet(BrepShell *dst, const BrepShell *src, u32 
 }
 
 u64 brep_shell_assemble(BrepShell *out, const BrepShell *a, const BrepShell *b) {
-    BrepNfKind fk = nf_join_kind(a->nf.kind, b->nf.kind);
-    brep_shell_init(out, fk);
+    BrepNumField joined;
+    if (!nf_join_fields(&joined, &a->nf, &b->nf)) {
+        brep_shell_init(out, BREP_NF_Q);
+        return BREP_ERR_UNSUPPORTED;
+    }
+    brep_shell_init_field(out, &joined);
+    nf_clear_field(&joined);
     shell_append_shell(out, a, false, 0, NULL);
     shell_append_shell(out, b, false, 1, NULL);
     return brep_shell_finalize(out);
@@ -8449,30 +9394,36 @@ static bool nfe_exact_sqrt(BrepNfElem *s_out, const BrepNumField *nf, const Brep
     u32 d = nf->deg;
     if (nfe_is_zero(x)) { nfe_set_i64(s_out, d, 0, 1); return true; }
     if (nfe_sgn(nf, x) < 0) return false;
-    /* Check if x is pure rational p/q with perfect square p and q! */
+    /* Check if x is pure rational p/q = (sn/(sd*sf_d))^2 * (sf_n*sf_d) whose radical lives in nf! */
     bool is_pure_q = true;
     for (u32 i = 1; i < d; i++) if (!br_is_zero(&x->c[i])) is_pure_q = false;
     if (is_pure_q) {
         u64 nu, du;
-        if (bi_fits_u64(&x->c[0].num, &nu) && bi_fits_u64(&x->c[0].den, &du)) {
-            u64 sn = (u64)llround(sqrt((double)nu));
-            u64 sd = (u64)llround(sqrt((double)du));
-            if (sn * sn == nu && sd * sd == du) {
-                nfe_set_i64(s_out, d, (i64)sn, (i64)sd);
+        if (bi_fits_u64(&x->c[0].num, &nu) && bi_fits_u64(&x->c[0].den, &du) && du > 0ULL) {
+            u64 sn = 1ULL, sd = 1ULL;
+            u64 sf_n = brep_squarefree_part(nu, &sn);
+            u64 sf_d = brep_squarefree_part(du, &sd);
+            if (sf_n == 1ULL && sf_d == 1ULL) {
+                BrepBigRat r; br_init(&r);
+                br_set_signed_u128_over_u128(&r, +1, (__uint128_t)sn, (__uint128_t)sd);
+                nfe_set_rat(s_out, d, &r);
+                br_clear(&r);
                 return true;
             }
-            /* Check if x = 2 * (p/q)^2 in Q(sqrt(2)) or 3 * (p/q)^2 in Q(sqrt(3)) */
-            if (nf->kind == BREP_NF_SQRT2 || nf->kind == BREP_NF_SQRT2_SQRT3) {
-                u64 nu2 = nu * 2ULL;
-                u64 sn2 = (u64)llround(sqrt((double)nu2));
-                if (sn2 * sn2 == nu2 && sd * sd == du) {
-                    BrepNfElem s2, c; nfe_init(&s2, d); nfe_init(&c, d);
-                    nfe_set_sqrt2(&s2, nf->kind);
-                    nfe_set_i64(&c, d, (i64)sn2, (i64)(2ULL * sd));
-                    nfe_mul(s_out, nf, &c, &s2);
-                    nfe_clear(&s2); nfe_clear(&c);
-                    return true;
+            if (sf_d > 0ULL && sf_n <= UINT64_MAX / sf_d) {
+                u64 rad = sf_n * sf_d;
+                BrepNfElem srad, coef;
+                nfe_init(&srad, d); nfe_init(&coef, d);
+                bool ok = nfe_try_set_sqrt_d(&srad, nf, rad);
+                if (ok) {
+                    BrepBigRat r; br_init(&r);
+                    br_set_signed_u128_over_u128(&r, +1, (__uint128_t)sn, (__uint128_t)sd * (__uint128_t)sf_d);
+                    nfe_set_rat(&coef, d, &r);
+                    nfe_mul(s_out, nf, &coef, &srad);
+                    br_clear(&r);
                 }
+                nfe_clear(&srad); nfe_clear(&coef);
+                if (ok) return true;
             }
         }
     }
@@ -9684,8 +10635,13 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                 } else {
                                     BrepBigRat tlo, thi, tmp_hi;
                                     br_init(&tlo); br_init(&thi); br_init(&tmp_hi);
-                                    i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
-                                    br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
+                                    bool used_hi48 = false;
+                                    if (nf->theta_approx > 0.0 && nf->theta_approx < 1e4) {
+                                        i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
+                                        br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
+                                        if (nf_eval_minpoly_sgn(nf, &tlo) < 0 && nf_eval_minpoly_sgn(nf, &thi) > 0) used_hi48 = true;
+                                    }
+                                    if (!used_hi48) { br_copy(&tlo, &nf->theta_lo); br_copy(&thi, &nf->theta_hi); }
                                     nfe_eval_rat_iv(&crit_us[fk].val, &tlo, &thi, &wlo, &tmp_hi);
                                     br_clear(&tlo); br_clear(&thi); br_clear(&tmp_hi);
                                 }
@@ -9699,8 +10655,13 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                 } else {
                                     BrepBigRat tlo, thi, tmp_lo;
                                     br_init(&tlo); br_init(&thi); br_init(&tmp_lo);
-                                    i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
-                                    br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
+                                    bool used_hi48 = false;
+                                    if (nf->theta_approx > 0.0 && nf->theta_approx < 1e4) {
+                                        i64 n0 = (i64)floor(nf->theta_approx * (double)(1ULL << 48)) - 1;
+                                        br_set_i64(&tlo, n0, 1LL << 48); br_set_i64(&thi, n0 + 3, 1LL << 48);
+                                        if (nf_eval_minpoly_sgn(nf, &tlo) < 0 && nf_eval_minpoly_sgn(nf, &thi) > 0) used_hi48 = true;
+                                    }
+                                    if (!used_hi48) { br_copy(&tlo, &nf->theta_lo); br_copy(&thi, &nf->theta_hi); }
                                     nfe_eval_rat_iv(&crit_us[fk].val, &tlo, &thi, &tmp_lo, &whi);
                                     br_clear(&tlo); br_clear(&thi); br_clear(&tmp_lo);
                                 }
@@ -12110,7 +13071,7 @@ static void shell_append_selected_sheets_fast(BrepShell *dst, const BrepShell *s
                                               const u8 *keep_sheet, bool flip_orient,
                                               u32 origin_shell_tag) {
     u32 d = dst->nf.deg;
-    bool same_nf = (src->nf.kind == dst->nf.kind);
+    bool same_nf = nf_fields_equal(&src->nf, &dst->nf);
     u32 *sheet_map = (u32 *)xcalloc(src->n_sheets ? src->n_sheets : 1, sizeof(u32));
     u32 n_keep = 0;
     for (u32 s = 0; s < src->n_sheets; s++) {
@@ -12151,7 +13112,7 @@ static void shell_append_selected_sheets_fast(BrepShell *dst, const BrepShell *s
             BrepSurf *s = NULL;
             dsid = shell_add_surf(dst, &s);
             if (same_nf) surf_copy(s, &src->surfs[sf->surf_id]);
-            else         surf_embed(s, &dst->nf, &src->surfs[sf->surf_id], src->nf.kind);
+            else         surf_embed(s, &dst->nf, &src->surfs[sf->surf_id], &src->nf);
             surf_map[sf->surf_id] = dsid;
         }
         BrepFace *df = NULL;
@@ -12168,7 +13129,7 @@ static void shell_append_selected_sheets_fast(BrepShell *dst, const BrepShell *s
         br_copy(&df->wit_u, &sf->wit_u);
         br_copy(&df->wit_v, &sf->wit_v);
         if (same_nf) v3_copy(&df->wit_pt3, &sf->wit_pt3);
-        else         v3_embed(&df->wit_pt3, dst->nf.kind, &sf->wit_pt3, src->nf.kind);
+        else         v3_embed_field(&df->wit_pt3, &dst->nf, &sf->wit_pt3, &src->nf);
         df->bbox = sf->bbox;
         for (u32 l = 0; l < sf->n_loops; l++) {
             BrepUvLoop *dl = face_push_loop(df, sf->loops[l].is_hole);
@@ -12176,7 +13137,7 @@ static void shell_append_selected_sheets_fast(BrepShell *dst, const BrepShell *s
                 const BrepUvSeg *se = &sf->loops[l].segs[k];
                 BrepUvSeg *de = uvloop_push(dl, d);
                 if (same_nf) uvseg_copy(de, se);
-                else         uvseg_embed(de, &dst->nf, se, src->nf.kind);
+                else         uvseg_embed(de, &dst->nf, se, &src->nf);
                 u32 gvs[2] = { se->src_vert_id, se->dst_vert_id };
                 u32 dgvs[2] = { UINT32_MAX, UINT32_MAX };
                 for (int end = 0; end < 2; end++) {
@@ -12192,7 +13153,7 @@ static void shell_append_selected_sheets_fast(BrepShell *dst, const BrepShell *s
                             BrepGeomVert *dgv = &dst->gverts[nid];
                             ra_init(&dgv->x, d); ra_init(&dgv->y, d); ra_init(&dgv->z, d);
                             if (same_nf) { ra_copy(&dgv->x, &sgv->x); ra_copy(&dgv->y, &sgv->y); ra_copy(&dgv->z, &sgv->z); }
-                            else { ra_embed(&dgv->x, &dst->nf, &sgv->x, src->nf.kind); ra_embed(&dgv->y, &dst->nf, &sgv->y, src->nf.kind); ra_embed(&dgv->z, &dst->nf, &sgv->z, src->nf.kind); }
+                            else { ra_embed(&dgv->x, &dst->nf, &sgv->x, &src->nf); ra_embed(&dgv->y, &dst->nf, &sgv->y, &src->nf); ra_embed(&dgv->z, &dst->nf, &sgv->z, &src->nf); }
                             dgv->dx = sgv->dx; dgv->dy = sgv->dy; dgv->dz = sgv->dz;
                             gv_map[gvs[end]] = nid;
                         }
@@ -13755,8 +14716,8 @@ static bool cert_verify_merged_coplanar_face(const BrepShell *shC,
         if (sw->origin_face >= orig_sh->n_faces) { ok = false; break; }
         const BrepFace *orig_f = &orig_sh->faces[sw->origin_face];
         BrepSurf sO; surf_init(&sO, d);
-        if (orig_sh->nf.kind == shC->nf.kind) surf_copy(&sO, &orig_sh->surfs[orig_f->surf_id]);
-        else surf_embed(&sO, nf, &orig_sh->surfs[orig_f->surf_id], orig_sh->nf.kind);
+        if (nf_fields_equal(&orig_sh->nf, &shC->nf)) surf_copy(&sO, &orig_sh->surfs[orig_f->surf_id]);
+        else surf_embed(&sO, nf, &orig_sh->surfs[orig_f->surf_id], &orig_sh->nf);
 
         /* Verify exact coplanarity & exact outward normal match against expected sw->out_orient! */
         if (!planar_faces_coplanar_same_normal(nf, sC, fc->orient, &sO, sw->out_orient) ||
@@ -13802,8 +14763,16 @@ static bool cert_verify_merged_coplanar_face(const BrepShell *shC,
 /* ---------- Top-Level Regularized Boolean Execution (brep_boolean_exec) ---------- */
 u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_out,
                       const BrepShell *shA, const BrepShell *shB, u64 op_flags) {
-    BrepNfKind fk = nf_join_kind(shA->nf.kind, shB->nf.kind);
-    brep_shell_init(out_shell, fk);
+    BrepNumField joined_nf;
+    if (!nf_join_fields(&joined_nf, &shA->nf, &shB->nf)) {
+        brep_shell_init(out_shell, BREP_NF_Q);
+        if (wit_out) {
+            brep_witness_init(wit_out);
+            wit_out->op_flags = op_flags;
+        }
+        return BREP_ERR_UNSUPPORTED;
+    }
+    brep_shell_init_field(out_shell, &joined_nf);
     if (wit_out) {
         brep_witness_init(wit_out);
         wit_out->op_flags = op_flags;
@@ -13829,10 +14798,10 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
             /* L2 boundary-disjoint (e.g. T19 concentric box minus sphere): 1 ray per sheet! */
             BrepShell liftA, liftB;
             const BrepShell *pA = shA, *pB = shB;
-            bool need_lift = (shA->nf.kind != fk || shB->nf.kind != fk);
+            bool need_lift = (!nf_fields_equal(&shA->nf, &joined_nf) || !nf_fields_equal(&shB->nf, &joined_nf));
             if (need_lift) {
-                brep_shell_init(&liftA, fk); shell_append_shell(&liftA, shA, false, 0, NULL); brep_shell_finalize(&liftA);
-                brep_shell_init(&liftB, fk); shell_append_shell(&liftB, shB, false, 1, NULL); brep_shell_finalize(&liftB);
+                brep_shell_init_field(&liftA, &joined_nf); shell_append_shell(&liftA, shA, false, 0, NULL); brep_shell_finalize(&liftA);
+                brep_shell_init_field(&liftB, &joined_nf); shell_append_shell(&liftB, shB, false, 1, NULL); brep_shell_finalize(&liftB);
                 pA = &liftA; pB = &liftB;
             }
             for (u32 s = 0; s < pA->n_sheets; s++) {
@@ -13873,6 +14842,7 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
         }
         /* Rebuild ONLY fast O(F log F) pure-u64 BVH & shell bbox/dop14! */
         shell_build_bvh_ctx(ctx, out_shell);
+        nf_clear_field(&joined_nf);
         return BREP_OK;
     }
 
@@ -13880,16 +14850,16 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
     if (wit_out) wit_out->kind = WIT_FULL_DUAL_PARTITION;
     BrepShell liftA, liftB;
     const BrepShell *pA = shA, *pB = shB;
-    bool lifted_a = (shA->nf.kind != fk);
-    bool lifted_b = (shB->nf.kind != fk);
+    bool lifted_a = !nf_fields_equal(&shA->nf, &joined_nf);
+    bool lifted_b = !nf_fields_equal(&shB->nf, &joined_nf);
     if (lifted_a) {
-        brep_shell_init(&liftA, fk);
+        brep_shell_init_field(&liftA, &joined_nf);
         shell_append_shell(&liftA, shA, false, 0, NULL);
         brep_shell_finalize_ctx(ctx, &liftA);
         pA = &liftA;
     }
     if (lifted_b) {
-        brep_shell_init(&liftB, fk);
+        brep_shell_init_field(&liftB, &joined_nf);
         shell_append_shell(&liftB, shB, false, 1, NULL);
         brep_shell_finalize_ctx(ctx, &liftB);
         pB = &liftB;
@@ -13905,6 +14875,7 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
     free(cand_pairs);
     if (lifted_a) brep_shell_free(&liftA);
     if (lifted_b) brep_shell_free(&liftB);
+    nf_clear_field(&joined_nf);
     return brep_shell_finalize_ctx(ctx, out_shell);
 }
 
@@ -14238,7 +15209,7 @@ static bool check_cond5_infinity_orientation(BrepCtx *ctx, BrepCertReport *repor
                         ra_out = brep_point_in_solid_winding(ctx, shA, &qa_out, &wa_out, NULL);
                         rb_out = brep_point_in_solid_winding(ctx, shB, &qb_out, &wb_out, NULL);
                         v3_clear(&qa_in); v3_clear(&qa_out); v3_clear(&qb_in); v3_clear(&qb_out);
-                    } else if (shA->nf.kind == shC->nf.kind && shB->nf.kind == shC->nf.kind) {
+                    } else if (nf_fields_equal(&shA->nf, &shC->nf) && nf_fields_equal(&shB->nf, &shC->nf)) {
                         ra_in  = brep_point_in_solid_winding(ctx, shA, &p_in,  &wa_in,  NULL);
                         rb_in  = brep_point_in_solid_winding(ctx, shB, &p_in,  &wb_in,  NULL);
                         ra_out = brep_point_in_solid_winding(ctx, shA, &p_out, &wa_out, NULL);
@@ -16081,4 +17052,1096 @@ u64 brep_x64_disjoint_sheet_map_supports_r3_p1_1(void) {
 #else
     return 1ULL;
 #endif
+}
+
+/* ============================================================================
+ * PART 6: EXACT QUERY GEOMETRY HELPERS OVER BrepNumField
+ * ============================================================================ */
+
+void brep_query_face_result_init(BrepQueryFaceResult *r, u32 deg) {
+    memset(r, 0, sizeof(*r));
+    u32 d = (deg >= 1u && deg <= BREP_NF_MAX_DEG) ? deg : 1u;
+    r->face_id = UINT32_MAX;
+    r->surf_id = UINT32_MAX;
+    v3_init(&r->orig, d);
+    v3_init(&r->ax_u, d);
+    v3_init(&r->ax_v, d);
+    v3_init(&r->normal, d);
+    nfe_init(&r->plane_d, d);
+    r->z_approx = 0.0;
+    r->valid = false;
+}
+
+void brep_query_face_result_clear(BrepQueryFaceResult *r) {
+    if (!r) return;
+    v3_clear(&r->orig);
+    v3_clear(&r->ax_u);
+    v3_clear(&r->ax_v);
+    v3_clear(&r->normal);
+    nfe_clear(&r->plane_d);
+    r->valid = false;
+}
+
+void brep_query_line_result_init(BrepQueryLineResult *r, u32 deg) {
+    memset(r, 0, sizeof(*r));
+    u32 d = (deg >= 1u && deg <= BREP_NF_MAX_DEG) ? deg : 1u;
+    v3_init(&r->p0, d);
+    v3_init(&r->p1, d);
+    v3_init(&r->dir, d);
+    r->valid = false;
+    r->unique = false;
+}
+
+void brep_query_line_result_clear(BrepQueryLineResult *r) {
+    if (!r) return;
+    v3_clear(&r->p0);
+    v3_clear(&r->p1);
+    v3_clear(&r->dir);
+    r->valid = false;
+    r->unique = false;
+}
+
+static bool v3_is_zero(const BrepVec3Nf *v) {
+    return nfe_is_zero(&v->x) && nfe_is_zero(&v->y) && nfe_is_zero(&v->z);
+}
+
+static void v3_neg_copy(BrepVec3Nf *dst, const BrepVec3Nf *src) {
+    nfe_neg(&dst->x, &src->x);
+    nfe_neg(&dst->y, &src->y);
+    nfe_neg(&dst->z, &src->z);
+}
+
+static void v3_normalize_axis_aligned(const BrepNumField *nf, BrepVec3Nf *v) {
+    u32 d = nf->deg;
+    bool zx = nfe_is_zero(&v->x), zy = nfe_is_zero(&v->y), zz = nfe_is_zero(&v->z);
+    if (!zx && zy && zz) {
+        nfe_set_i64(&v->x, d, nfe_sgn(nf, &v->x) > 0 ? 1 : -1, 1);
+    } else if (zx && !zy && zz) {
+        nfe_set_i64(&v->y, d, nfe_sgn(nf, &v->y) > 0 ? 1 : -1, 1);
+    } else if (zx && zy && !zz) {
+        nfe_set_i64(&v->z, d, nfe_sgn(nf, &v->z) > 0 ? 1 : -1, 1);
+    }
+}
+
+static i32 v3_lex_cmp(const BrepNumField *nf, const BrepVec3Nf *a, const BrepVec3Nf *b) {
+    i32 c = nfe_cmp(nf, &a->x, &b->x);
+    if (c != 0) return c;
+    c = nfe_cmp(nf, &a->y, &b->y);
+    if (c != 0) return c;
+    return nfe_cmp(nf, &a->z, &b->z);
+}
+
+static void query_populate_face_result(BrepQueryFaceResult *out, const BrepNumField *nf,
+                                       u32 face_id, u32 surf_id,
+                                       const BrepSurf *s, i32 face_orient,
+                                       const BrepVec3Nf *override_normal) {
+    out->face_id = face_id;
+    out->surf_id = surf_id;
+    v3_copy(&out->orig, &s->origin);
+    v3_copy(&out->ax_u, &s->e1);
+    i32 sgn = s->orient * face_orient;
+    if (sgn >= 0) v3_copy(&out->ax_v, &s->e2);
+    else          v3_neg_copy(&out->ax_v, &s->e2);
+    if (override_normal) {
+        v3_copy(&out->normal, override_normal);
+    } else {
+        if (sgn >= 0) v3_copy(&out->normal, &s->axis);
+        else          v3_neg_copy(&out->normal, &s->axis);
+        v3_normalize_axis_aligned(nf, &out->normal);
+    }
+    v3_dot(&out->plane_d, nf, &out->normal, &out->orig);
+    out->z_approx = nfe_to_double(nf, &out->orig.z);
+    out->valid = true;
+}
+
+u64 brep_query_extreme_planar_face(const BrepShell *sh, i64 dx, i64 dy, i64 dz,
+                                   bool require_unique, BrepQueryFaceResult *out) {
+    if (!sh || !out || (dx == 0 && dy == 0 && dz == 0)) {
+        if (out) out->valid = false;
+        return BREP_ERR_DEGENERATE;
+    }
+    out->valid = false;
+    const BrepNumField *nf = &sh->nf;
+    u32 d = nf->deg;
+
+    u64 ax = (dx < 0) ? (0ULL - (u64)dx) : (u64)dx;
+    u64 ay = (dy < 0) ? (0ULL - (u64)dy) : (u64)dy;
+    u64 az = (dz < 0) ? (0ULL - (u64)dz) : (u64)dz;
+    u64 g = gcd_u64(ax, gcd_u64(ay, az));
+    if (g == 0ULL) g = 1ULL;
+
+    BrepVec3Nf D; v3_init(&D, d);
+    {
+        BrepBigRat rx, ry, rz;
+        br_init(&rx); br_init(&ry); br_init(&rz);
+        br_set_signed_u128_over_u128(&rx, (dx < 0) ? -1 : 1, (__uint128_t)(ax / g), 1u);
+        br_set_signed_u128_over_u128(&ry, (dy < 0) ? -1 : 1, (__uint128_t)(ay / g), 1u);
+        br_set_signed_u128_over_u128(&rz, (dz < 0) ? -1 : 1, (__uint128_t)(az / g), 1u);
+        nfe_set_rat(&D.x, d, &rx);
+        nfe_set_rat(&D.y, d, &ry);
+        nfe_set_rat(&D.z, d, &rz);
+        br_clear(&rx); br_clear(&ry); br_clear(&rz);
+    }
+
+    bool has_best = false;
+    u32 best_fi = UINT32_MAX;
+    u32 n_tied = 0u;
+    BrepNfElem best_score, score, dot_nd;
+    BrepVec3Nf N, cr;
+    nfe_init(&best_score, d); nfe_init(&score, d); nfe_init(&dot_nd, d);
+    v3_init(&N, d); v3_init(&cr, d);
+
+    for (u32 fi = 0; fi < sh->n_faces; fi++) {
+        const BrepFace *f = &sh->faces[fi];
+        if (f->surf_id >= sh->n_surfs) continue;
+        const BrepSurf *s = &sh->surfs[f->surf_id];
+        if (s->kind != BREP_SURF_PLANE) continue;
+
+        i32 sgn = s->orient * f->orient;
+        if (sgn >= 0) v3_copy(&N, &s->axis);
+        else          v3_neg_copy(&N, &s->axis);
+
+        v3_cross(&cr, nf, &N, &D);
+        if (!v3_is_zero(&cr)) continue;
+        v3_dot(&dot_nd, nf, &N, &D);
+        if (nfe_sgn(nf, &dot_nd) <= 0) continue;
+
+        v3_dot(&score, nf, &D, &s->origin);
+        if (!has_best) {
+            has_best = true;
+            best_fi = fi;
+            nfe_copy(&best_score, &score);
+            n_tied = 1u;
+        } else {
+            i32 cmp = nfe_cmp(nf, &score, &best_score);
+            if (cmp > 0) {
+                best_fi = fi;
+                nfe_copy(&best_score, &score);
+                n_tied = 1u;
+            } else if (cmp == 0) {
+                n_tied++;
+            }
+        }
+    }
+
+    u64 rc = BREP_ERR_DEGENERATE;
+    if (has_best && (!require_unique || n_tied == 1u)) {
+        const BrepFace *bf = &sh->faces[best_fi];
+        const BrepSurf *bs = &sh->surfs[bf->surf_id];
+        query_populate_face_result(out, nf, best_fi, bf->surf_id, bs, bf->orient, &D);
+        rc = BREP_OK;
+    }
+
+    nfe_clear(&best_score); nfe_clear(&score); nfe_clear(&dot_nd);
+    v3_clear(&N); v3_clear(&cr); v3_clear(&D);
+    return rc;
+}
+
+/* ---------- Exact 3D Segment List with Collinear Union/Deduplication ---------- */
+typedef struct {
+    BrepVec3Nf p0;
+    BrepVec3Nf p1;
+} QuerySeg3D;
+
+static void qseg_eval_on_line(BrepVec3Nf *out, const BrepNumField *nf,
+                              const BrepVec3Nf *orig, const BrepVec3Nf *dir,
+                              const BrepNfElem *t) {
+    BrepVec3Nf sc; v3_init(&sc, nf->deg);
+    v3_scale(&sc, nf, dir, t);
+    v3_add(out, nf, orig, &sc);
+    v3_clear(&sc);
+}
+
+static void qseg_add_and_merge(const BrepNumField *nf,
+                               QuerySeg3D **segs_ptr, u32 *n_ptr, u32 *cap_ptr,
+                               const BrepVec3Nf *in_p0, const BrepVec3Nf *in_p1) {
+    u32 d = nf->deg;
+    BrepVec3Nf a0, a1, da;
+    v3_init(&a0, d); v3_init(&a1, d); v3_init(&da, d);
+    i32 ord = v3_lex_cmp(nf, in_p0, in_p1);
+    if (ord == 0) { v3_clear(&a0); v3_clear(&a1); v3_clear(&da); return; }
+    if (ord < 0) { v3_copy(&a0, in_p0); v3_copy(&a1, in_p1); }
+    else         { v3_copy(&a0, in_p1); v3_copy(&a1, in_p0); }
+
+    BrepVec3Nf db, diff, cr1, cr2;
+    v3_init(&db, d); v3_init(&diff, d); v3_init(&cr1, d); v3_init(&cr2, d);
+    BrepNfElem L2, tb0, tb1, tmin, tmax, zero, one, tmp;
+    nfe_init(&L2, d); nfe_init(&tb0, d); nfe_init(&tb1, d);
+    nfe_init(&tmin, d); nfe_init(&tmax, d);
+    nfe_init(&zero, d); nfe_init(&one, d); nfe_init(&tmp, d);
+    nfe_set_i64(&zero, d, 0, 1); nfe_set_i64(&one, d, 1, 1);
+
+    bool merged = true;
+    while (merged) {
+        merged = false;
+        v3_sub(&da, nf, &a1, &a0);
+        v3_dot(&L2, nf, &da, &da);
+        if (nfe_is_zero(&L2)) break;
+
+        for (u32 i = 0; i < *n_ptr; i++) {
+            QuerySeg3D *s = &(*segs_ptr)[i];
+            v3_sub(&db, nf, &s->p1, &s->p0);
+            v3_cross(&cr1, nf, &da, &db);
+            if (!v3_is_zero(&cr1)) continue;
+            v3_sub(&diff, nf, &s->p0, &a0);
+            v3_cross(&cr2, nf, &da, &diff);
+            if (!v3_is_zero(&cr2)) continue;
+
+            /* Collinear: project s->p0, s->p1 onto a0 + t*da */
+            v3_dot(&tmp, nf, &diff, &da); nfe_div(&tb0, nf, &tmp, &L2);
+            v3_sub(&diff, nf, &s->p1, &a0);
+            v3_dot(&tmp, nf, &diff, &da); nfe_div(&tb1, nf, &tmp, &L2);
+            if (nfe_cmp(nf, &tb0, &tb1) > 0) {
+                nfe_copy(&tmp, &tb0); nfe_copy(&tb0, &tb1); nfe_copy(&tb1, &tmp);
+            }
+            /* Overlap or touch iff max(0, tb0) <= min(1, tb1) */
+            if (nfe_cmp(nf, &tb1, &zero) >= 0 && nfe_cmp(nf, &tb0, &one) <= 0) {
+                nfe_copy(&tmin, (nfe_cmp(nf, &tb0, &zero) < 0) ? &tb0 : &zero);
+                nfe_copy(&tmax, (nfe_cmp(nf, &tb1, &one) > 0) ? &tb1 : &one);
+                BrepVec3Nf na0, na1; v3_init(&na0, d); v3_init(&na1, d);
+                qseg_eval_on_line(&na0, nf, &a0, &da, &tmin);
+                qseg_eval_on_line(&na1, nf, &a0, &da, &tmax);
+                if (v3_lex_cmp(nf, &na0, &na1) <= 0) { v3_copy(&a0, &na0); v3_copy(&a1, &na1); }
+                else                                 { v3_copy(&a0, &na1); v3_copy(&a1, &na0); }
+                v3_clear(&na0); v3_clear(&na1);
+
+                /* Remove entry i by swap-with-last */
+                v3_clear(&s->p0); v3_clear(&s->p1);
+                (*n_ptr)--;
+                if (i < *n_ptr) (*segs_ptr)[i] = (*segs_ptr)[*n_ptr];
+                merged = true;
+                break;
+            }
+        }
+    }
+
+    if (*n_ptr == *cap_ptr) {
+        u32 nc = (*cap_ptr == 0u) ? 8u : (*cap_ptr * 2u);
+        *segs_ptr = (QuerySeg3D *)xrealloc(*segs_ptr, (size_t)nc * sizeof(QuerySeg3D));
+        *cap_ptr = nc;
+    }
+    QuerySeg3D *dst = &(*segs_ptr)[(*n_ptr)++];
+    v3_init(&dst->p0, d); v3_init(&dst->p1, d);
+    v3_copy(&dst->p0, &a0); v3_copy(&dst->p1, &a1);
+
+    v3_clear(&a0); v3_clear(&a1); v3_clear(&da);
+    v3_clear(&db); v3_clear(&diff); v3_clear(&cr1); v3_clear(&cr2);
+    nfe_clear(&L2); nfe_clear(&tb0); nfe_clear(&tb1);
+    nfe_clear(&tmin); nfe_clear(&tmax);
+    nfe_clear(&zero); nfe_clear(&one); nfe_clear(&tmp);
+}
+
+static void qseg_add_crit_t(const BrepNumField *nf,
+                            BrepNfElem **ts, u32 *nt, u32 *cap,
+                            const BrepNfElem *t, const BrepNfElem *t_lo, const BrepNfElem *t_hi) {
+    if (nfe_cmp(nf, t, t_lo) <= 0 || nfe_cmp(nf, t, t_hi) >= 0) return;
+    for (u32 i = 0; i < *nt; i++) {
+        if (nfe_cmp(nf, &(*ts)[i], t) == 0) return;
+    }
+    if (*nt == *cap) {
+        u32 nc = (*cap == 0u) ? 16u : (*cap * 2u);
+        *ts = (BrepNfElem *)xrealloc(*ts, (size_t)nc * sizeof(BrepNfElem));
+        *cap = nc;
+    }
+    nfe_init(&(*ts)[*nt], nf->deg);
+    nfe_copy(&(*ts)[*nt], t);
+    (*nt)++;
+}
+
+/* Evaluate G(u0 + t*du, v0 + t*dv) into univariate BrepPoly1 H(t) */
+static void p2_eval_line_nf(BrepPoly1 *H_out, const BrepNumField *nf, const BrepPoly2 *G,
+                            const BrepNfElem *u0, const BrepNfElem *du,
+                            const BrepNfElem *v0, const BrepNfElem *dv) {
+    u32 d = nf->deg;
+    H_out->deg = -1;
+    if (G->deg_u < 0 || G->deg_v < 0) return;
+
+    BrepPoly1 Ulin, Vlin;
+    p1_init(&Ulin, d); p1_init(&Vlin, d);
+    p1_ensure(&Ulin, 1, d); p1_ensure(&Vlin, 1, d);
+    nfe_copy(&Ulin.c[0], u0); nfe_copy(&Ulin.c[1], du); Ulin.deg = 1; p1_norm(&Ulin);
+    nfe_copy(&Vlin.c[0], v0); nfe_copy(&Vlin.c[1], dv); Vlin.deg = 1; p1_norm(&Vlin);
+
+    BrepPoly1 Up[BREP_POLY2_MAX_U + 1], Vp[BREP_POLY2_MAX_V + 1];
+    for (int i = 0; i <= G->deg_u; i++) {
+        p1_init(&Up[i], d);
+        if (i == 0) { p1_ensure(&Up[i], 0, d); nfe_set_i64(&Up[i].c[0], d, 1, 1); Up[i].deg = 0; }
+        else p1_mul(&Up[i], nf, &Up[i - 1], &Ulin);
+    }
+    for (int j = 0; j <= G->deg_v; j++) {
+        p1_init(&Vp[j], d);
+        if (j == 0) { p1_ensure(&Vp[j], 0, d); nfe_set_i64(&Vp[j].c[0], d, 1, 1); Vp[j].deg = 0; }
+        else p1_mul(&Vp[j], nf, &Vp[j - 1], &Vlin);
+    }
+
+    BrepPoly1 prod, term;
+    p1_init(&prod, d); p1_init(&term, d);
+    for (int i = 0; i <= G->deg_u; i++) {
+        for (int j = 0; j <= G->deg_v; j++) {
+            if (nfe_is_zero(&G->c[i][j])) continue;
+            p1_mul(&prod, nf, &Up[i], &Vp[j]);
+            if (prod.deg >= 0) {
+                p1_ensure(&term, prod.deg, d);
+                term.deg = prod.deg;
+                for (int k = 0; k <= prod.deg; k++) {
+                    nfe_mul(&term.c[k], nf, &prod.c[k], &G->c[i][j]);
+                }
+                p1_norm(&term);
+                p1_add(H_out, nf, H_out, &term);
+            }
+        }
+    }
+
+    p1_clear(&prod); p1_clear(&term);
+    for (int i = 0; i <= G->deg_u; i++) p1_clear(&Up[i]);
+    for (int j = 0; j <= G->deg_v; j++) p1_clear(&Vp[j]);
+    p1_clear(&Ulin); p1_clear(&Vlin);
+}
+
+/* Clip 3D line P(t) = Q + t*dir (t in [t_lo, t_hi], lying on plane sP) against planar face fP
+ * and optionally also require midpoint inside/on curved surface s_other! */
+static void clip_line3d_to_planar_face(BrepCtx *ctx, const BrepNumField *nf,
+                                       const BrepFace *fP, const BrepSurf *sP,
+                                       const BrepSurf *s_other,
+                                       const BrepVec3Nf *Q, const BrepVec3Nf *dir,
+                                       const BrepNfElem *t_lo, const BrepNfElem *t_hi,
+                                       QuerySeg3D **segs, u32 *n_segs, u32 *cap_segs) {
+    u32 d = nf->deg;
+    if (nfe_cmp(nf, t_lo, t_hi) >= 0) return;
+
+    /* Map Q and dir into sP's UV plane: (u0, v0) + t*(du, dv) */
+    BrepNfElem u11, u12, u22, det, t1, t2, p1, p2;
+    nfe_init(&u11, d); nfe_init(&u12, d); nfe_init(&u22, d);
+    nfe_init(&det, d); nfe_init(&t1, d); nfe_init(&t2, d);
+    nfe_init(&p1, d); nfe_init(&p2, d);
+    v3_dot(&u11, nf, &sP->e1, &sP->e1);
+    v3_dot(&u12, nf, &sP->e1, &sP->e2);
+    v3_dot(&u22, nf, &sP->e2, &sP->e2);
+    nfe_mul(&t1, nf, &u11, &u22); nfe_mul(&t2, nf, &u12, &u12);
+    nfe_sub(&det, nf, &t1, &t2);
+    if (nfe_is_zero(&det)) {
+        nfe_clear(&u11); nfe_clear(&u12); nfe_clear(&u22); nfe_clear(&det);
+        nfe_clear(&t1); nfe_clear(&t2); nfe_clear(&p1); nfe_clear(&p2);
+        return;
+    }
+
+    BrepVec3Nf dq; v3_init(&dq, d);
+    v3_sub(&dq, nf, Q, &sP->origin);
+    BrepNfElem u0, v0, du, dv, l2_uv;
+    nfe_init(&u0, d); nfe_init(&v0, d); nfe_init(&du, d); nfe_init(&dv, d); nfe_init(&l2_uv, d);
+
+    v3_dot(&p1, nf, &dq, &sP->e1); v3_dot(&p2, nf, &dq, &sP->e2);
+    nfe_mul(&t1, nf, &p1, &u22); nfe_mul(&t2, nf, &p2, &u12); nfe_sub(&u0, nf, &t1, &t2); nfe_div(&u0, nf, &u0, &det);
+    nfe_mul(&t1, nf, &u11, &p2); nfe_mul(&t2, nf, &u12, &p1); nfe_sub(&v0, nf, &t1, &t2); nfe_div(&v0, nf, &v0, &det);
+
+    v3_dot(&p1, nf, dir, &sP->e1); v3_dot(&p2, nf, dir, &sP->e2);
+    nfe_mul(&t1, nf, &p1, &u22); nfe_mul(&t2, nf, &p2, &u12); nfe_sub(&du, nf, &t1, &t2); nfe_div(&du, nf, &du, &det);
+    nfe_mul(&t1, nf, &u11, &p2); nfe_mul(&t2, nf, &u12, &p1); nfe_sub(&dv, nf, &t1, &t2); nfe_div(&dv, nf, &dv, &det);
+
+    nfe_mul(&t1, nf, &du, &du); nfe_mul(&t2, nf, &dv, &dv); nfe_add(&l2_uv, nf, &t1, &t2);
+    v3_clear(&dq);
+    nfe_clear(&u11); nfe_clear(&u12); nfe_clear(&u22); nfe_clear(&det);
+    if (nfe_is_zero(&l2_uv)) {
+        nfe_clear(&t1); nfe_clear(&t2); nfe_clear(&p1); nfe_clear(&p2);
+        nfe_clear(&u0); nfe_clear(&v0); nfe_clear(&du); nfe_clear(&dv); nfe_clear(&l2_uv);
+        return;
+    }
+
+    BrepNfElem *ts = (BrepNfElem *)xcalloc(16u, sizeof(BrepNfElem));
+    u32 nt = 2u, cap_t = 16u;
+    nfe_init(&ts[0], d); nfe_copy(&ts[0], t_lo);
+    nfe_init(&ts[1], d); nfe_copy(&ts[1], t_hi);
+
+    BrepNfElem eu, ev, denom, num, tc;
+    nfe_init(&eu, d); nfe_init(&ev, d); nfe_init(&denom, d); nfe_init(&num, d); nfe_init(&tc, d);
+
+    for (u32 l = 0; l < fP->n_loops; l++) {
+        const BrepUvLoop *lp = &fP->loops[l];
+        for (u32 si = 0; si < lp->n_segs; si++) {
+            const BrepUvSeg *seg = &lp->segs[si];
+            if (seg->kind == BREP_UV_SEG_LINE &&
+                seg->u0.is_nf && seg->v0.is_nf && seg->u1.is_nf && seg->v1.is_nf) {
+                nfe_sub(&eu, nf, &seg->u1.val, &seg->u0.val);
+                nfe_sub(&ev, nf, &seg->v1.val, &seg->v0.val);
+                nfe_mul(&t1, nf, &du, &ev); nfe_mul(&t2, nf, &dv, &eu);
+                nfe_sub(&denom, nf, &t1, &t2);
+                if (!nfe_is_zero(&denom)) {
+                    nfe_sub(&p1, nf, &seg->u0.val, &u0);
+                    nfe_sub(&p2, nf, &seg->v0.val, &v0);
+                    nfe_mul(&t1, nf, &p1, &ev); nfe_mul(&t2, nf, &p2, &eu);
+                    nfe_sub(&num, nf, &t1, &t2);
+                    nfe_div(&tc, nf, &num, &denom);
+                    qseg_add_crit_t(nf, &ts, &nt, &cap_t, &tc, t_lo, t_hi);
+                } else {
+                    /* Parallel edge: project both endpoints */
+                    const BrepNfElem *ep_u[2] = { &seg->u0.val, &seg->u1.val };
+                    const BrepNfElem *ep_v[2] = { &seg->v0.val, &seg->v1.val };
+                    for (int ep = 0; ep < 2; ep++) {
+                        nfe_sub(&p1, nf, ep_u[ep], &u0); nfe_sub(&p2, nf, ep_v[ep], &v0);
+                        nfe_mul(&t1, nf, &p1, &du); nfe_mul(&t2, nf, &p2, &dv);
+                        nfe_add(&num, nf, &t1, &t2); nfe_div(&tc, nf, &num, &l2_uv);
+                        qseg_add_crit_t(nf, &ts, &nt, &cap_t, &tc, t_lo, t_hi);
+                    }
+                }
+            } else if (seg->curve_g != NULL) {
+                BrepPoly1 H; p1_init(&H, d);
+                p2_eval_line_nf(&H, nf, seg->curve_g, &u0, &du, &v0, &dv);
+                if (H.deg == 1) {
+                    nfe_neg(&num, &H.c[0]);
+                    nfe_div(&tc, nf, &num, &H.c[1]);
+                    qseg_add_crit_t(nf, &ts, &nt, &cap_t, &tc, t_lo, t_hi);
+                } else if (H.deg == 2) {
+                    BrepNfElem b2, ac, four, disc, sd, twoa, negb;
+                    nfe_init(&b2, d); nfe_init(&ac, d); nfe_init(&four, d);
+                    nfe_init(&disc, d); nfe_init(&sd, d); nfe_init(&twoa, d); nfe_init(&negb, d);
+                    nfe_set_i64(&four, d, 4, 1);
+                    nfe_mul(&b2, nf, &H.c[1], &H.c[1]);
+                    nfe_mul(&ac, nf, &H.c[2], &H.c[0]);
+                    nfe_mul(&t1, nf, &four, &ac);
+                    nfe_sub(&disc, nf, &b2, &t1);
+                    if (nfe_sgn(nf, &disc) >= 0 && nfe_exact_sqrt(&sd, nf, &disc)) {
+                        nfe_add(&twoa, nf, &H.c[2], &H.c[2]);
+                        nfe_neg(&negb, &H.c[1]);
+                        nfe_sub(&num, nf, &negb, &sd); nfe_div(&tc, nf, &num, &twoa);
+                        qseg_add_crit_t(nf, &ts, &nt, &cap_t, &tc, t_lo, t_hi);
+                        nfe_add(&num, nf, &negb, &sd); nfe_div(&tc, nf, &num, &twoa);
+                        qseg_add_crit_t(nf, &ts, &nt, &cap_t, &tc, t_lo, t_hi);
+                    }
+                    nfe_clear(&b2); nfe_clear(&ac); nfe_clear(&four);
+                    nfe_clear(&disc); nfe_clear(&sd); nfe_clear(&twoa); nfe_clear(&negb);
+                }
+                p1_clear(&H);
+            }
+        }
+    }
+
+    /* Sort ts[] ascending */
+    for (u32 i = 1; i < nt; i++) {
+        BrepNfElem key; nfe_init(&key, d); nfe_copy(&key, &ts[i]);
+        i32 j = (i32)i - 1;
+        while (j >= 0 && nfe_cmp(nf, &ts[j], &key) > 0) { nfe_copy(&ts[j + 1], &ts[j]); j--; }
+        nfe_copy(&ts[j + 1], &key); nfe_clear(&key);
+    }
+
+    /* Test each elementary interval [ts[k], ts[k+1]] at exact midpoint */
+    BrepNfElem half, tmid, um, vm;
+    nfe_init(&half, d); nfe_init(&tmid, d); nfe_init(&um, d); nfe_init(&vm, d);
+    nfe_set_i64(&half, d, 1, 2);
+    BrepVec3Nf Pmid, P0, P1;
+    v3_init(&Pmid, d); v3_init(&P0, d); v3_init(&P1, d);
+
+    for (u32 k = 0; k + 1u < nt; k++) {
+        nfe_add(&tmid, nf, &ts[k], &ts[k + 1u]);
+        nfe_mul(&tmid, nf, &tmid, &half);
+        nfe_mul(&t1, nf, &du, &tmid); nfe_add(&um, nf, &u0, &t1);
+        nfe_mul(&t2, nf, &dv, &tmid); nfe_add(&vm, nf, &v0, &t2);
+        if (uv_point_in_face_nf_ctx(ctx, nf, fP, &um, &vm) < 0) continue;
+        if (s_other != NULL) {
+            qseg_eval_on_line(&Pmid, nf, Q, dir, &tmid);
+            if (surf_domain_contains_nf(nf, s_other, &Pmid) < 0) continue;
+        }
+        qseg_eval_on_line(&P0, nf, Q, dir, &ts[k]);
+        qseg_eval_on_line(&P1, nf, Q, dir, &ts[k + 1u]);
+        qseg_add_and_merge(nf, segs, n_segs, cap_segs, &P0, &P1);
+    }
+
+    for (u32 i = 0; i < nt; i++) nfe_clear(&ts[i]);
+    free(ts);
+    v3_clear(&Pmid); v3_clear(&P0); v3_clear(&P1);
+    nfe_clear(&half); nfe_clear(&tmid); nfe_clear(&um); nfe_clear(&vm);
+    nfe_clear(&eu); nfe_clear(&ev); nfe_clear(&denom); nfe_clear(&num); nfe_clear(&tc);
+    nfe_clear(&t1); nfe_clear(&t2); nfe_clear(&p1); nfe_clear(&p2);
+    nfe_clear(&u0); nfe_clear(&v0); nfe_clear(&du); nfe_clear(&dv); nfe_clear(&l2_uv);
+}
+
+static void surf_eval_nf_uv_linear_gen(BrepVec3Nf *out, const BrepNumField *nf,
+                                       const BrepSurf *s, const BrepNfElem *u, const BrepNfElem *v) {
+    u32 d = nf->deg;
+    BrepVec3Nf t1, t2; v3_init(&t1, d); v3_init(&t2, d);
+    if (s->kind == BREP_SURF_PLANE) {
+        v3_scale(&t1, nf, &s->e1, u);
+        v3_scale(&t2, nf, &s->e2, v);
+        v3_add(out, nf, &s->origin, &t1);
+        v3_add(out, nf, out, &t2);
+    } else if (s->kind == BREP_SURF_CYLINDER || s->kind == BREP_SURF_CONE) {
+        BrepNfElem one, two, u2, wu, cu, su, dz, zv, rad, tmp;
+        nfe_init(&one, d); nfe_init(&two, d); nfe_init(&u2, d); nfe_init(&wu, d);
+        nfe_init(&cu, d); nfe_init(&su, d); nfe_init(&dz, d); nfe_init(&zv, d);
+        nfe_init(&rad, d); nfe_init(&tmp, d);
+        nfe_set_i64(&one, d, 1, 1); nfe_set_i64(&two, d, 2, 1);
+        nfe_mul(&u2, nf, u, u); nfe_add(&wu, nf, &one, &u2);
+        nfe_sub(&tmp, nf, &one, &u2); nfe_div(&cu, nf, &tmp, &wu);
+        nfe_mul(&tmp, nf, &two, u);   nfe_div(&su, nf, &tmp, &wu);
+        BrepVec3Nf rvec; v3_init(&rvec, d);
+        v3_scale(&t1, nf, &s->e1, &cu); v3_scale(&t2, nf, &s->e2, &su);
+        v3_add(&rvec, nf, &t1, &t2);
+        nfe_sub(&dz, nf, &s->z1, &s->z0);
+        nfe_mul(&tmp, nf, v, &dz); nfe_add(&zv, nf, &s->z0, &tmp);
+        if (s->kind == BREP_SURF_CYLINDER) nfe_copy(&rad, &s->r_major);
+        else                               nfe_mul(&rad, nf, &s->r_major, &zv);
+        v3_scale(&t1, nf, &rvec, &rad);
+        v3_scale(&t2, nf, &s->axis, &zv);
+        v3_add(out, nf, &s->origin, &t1);
+        v3_add(out, nf, out, &t2);
+        v3_clear(&rvec);
+        nfe_clear(&one); nfe_clear(&two); nfe_clear(&u2); nfe_clear(&wu);
+        nfe_clear(&cu); nfe_clear(&su); nfe_clear(&dz); nfe_clear(&zv);
+        nfe_clear(&rad); nfe_clear(&tmp);
+    }
+    v3_clear(&t1); v3_clear(&t2);
+}
+
+static void shell_collect_linear_edges(const BrepShell *sh,
+                                       QuerySeg3D **edges_out, u32 *n_out, u32 *cap_out) {
+    const BrepNumField *nf = &sh->nf;
+    u32 d = nf->deg;
+    BrepVec3Nf p0, p1;
+    v3_init(&p0, d); v3_init(&p1, d);
+    for (u32 fi = 0; fi < sh->n_faces; fi++) {
+        const BrepFace *f = &sh->faces[fi];
+        if (f->surf_id >= sh->n_surfs) continue;
+        const BrepSurf *s = &sh->surfs[f->surf_id];
+        if (s->kind != BREP_SURF_PLANE && s->kind != BREP_SURF_CYLINDER && s->kind != BREP_SURF_CONE) continue;
+        for (u32 l = 0; l < f->n_loops; l++) {
+            const BrepUvLoop *lp = &f->loops[l];
+            for (u32 si = 0; si < lp->n_segs; si++) {
+                const BrepUvSeg *seg = &lp->segs[si];
+                if (seg->kind != BREP_UV_SEG_LINE) continue;
+                if (!seg->u0.is_nf || !seg->v0.is_nf || !seg->u1.is_nf || !seg->v1.is_nf) continue;
+                if (s->kind != BREP_SURF_PLANE && nfe_cmp(nf, &seg->u0.val, &seg->u1.val) != 0) continue;
+                surf_eval_nf_uv_linear_gen(&p0, nf, s, &seg->u0.val, &seg->v0.val);
+                surf_eval_nf_uv_linear_gen(&p1, nf, s, &seg->u1.val, &seg->v1.val);
+                if (v3_lex_cmp(nf, &p0, &p1) == 0) continue;
+                qseg_add_and_merge(nf, edges_out, n_out, cap_out, &p0, &p1);
+            }
+        }
+    }
+    v3_clear(&p0); v3_clear(&p1);
+}
+
+static void check_plane_cyl_tangent(BrepCtx *ctx, const BrepNumField *nf,
+                                    const BrepFace *fP, const BrepSurf *sP,
+                                    const BrepFace *fC, const BrepSurf *sC,
+                                    QuerySeg3D **segs, u32 *n_segs, u32 *cap_segs) {
+    (void)fC;
+    u32 d = nf->deg;
+    BrepNfElem dot_na, ln2, h, h2, r2, rhs, scale;
+    nfe_init(&dot_na, d); nfe_init(&ln2, d); nfe_init(&h, d);
+    nfe_init(&h2, d); nfe_init(&r2, d); nfe_init(&rhs, d); nfe_init(&scale, d);
+
+    /* Plane parallel to cylinder axis iff N_P . a_C == 0 */
+    v3_dot(&dot_na, nf, &sP->axis, &sC->axis);
+    if (nfe_is_zero(&dot_na)) {
+        v3_dot(&ln2, nf, &sP->axis, &sP->axis);
+        if (!nfe_is_zero(&ln2)) {
+            BrepVec3Nf diff; v3_init(&diff, d);
+            v3_sub(&diff, nf, &sC->origin, &sP->origin);
+            v3_dot(&h, nf, &diff, &sP->axis);
+            nfe_mul(&h2, nf, &h, &h);
+            nfe_mul(&r2, nf, &sC->r_major, &sC->r_major);
+            nfe_mul(&rhs, nf, &r2, &ln2);
+            if (!nfe_is_zero(&h) && nfe_cmp(nf, &h2, &rhs) == 0) {
+                /* Exact foot of perpendicular Q = O_C - (h / |N_P|^2) * N_P */
+                BrepVec3Nf step, Q; v3_init(&step, d); v3_init(&Q, d);
+                nfe_div(&scale, nf, &h, &ln2);
+                v3_scale(&step, nf, &sP->axis, &scale);
+                v3_sub(&Q, nf, &sC->origin, &step);
+                clip_line3d_to_planar_face(ctx, nf, fP, sP, sC, &Q, &sC->axis,
+                                           &sC->z0, &sC->z1, segs, n_segs, cap_segs);
+                v3_clear(&step); v3_clear(&Q);
+            }
+            v3_clear(&diff);
+        }
+    }
+    nfe_clear(&dot_na); nfe_clear(&ln2); nfe_clear(&h);
+    nfe_clear(&h2); nfe_clear(&r2); nfe_clear(&rhs); nfe_clear(&scale);
+}
+
+static void check_plane_cone_tangent(BrepCtx *ctx, const BrepNumField *nf,
+                                     const BrepFace *fP, const BrepSurf *sP,
+                                     const BrepFace *fC, const BrepSurf *sC,
+                                     QuerySeg3D **segs, u32 *n_segs, u32 *cap_segs) {
+    (void)fC;
+    u32 d = nf->deg;
+    BrepVec3Nf diff; v3_init(&diff, d);
+    v3_sub(&diff, nf, &sC->origin, &sP->origin);
+    BrepNfElem apex_d; nfe_init(&apex_d, d);
+    v3_dot(&apex_d, nf, &diff, &sP->axis);
+    v3_clear(&diff);
+    if (!nfe_is_zero(&apex_d)) { nfe_clear(&apex_d); return; }
+    nfe_clear(&apex_d);
+
+    BrepNfElem na, na2, ln2, la2, k2, one, one_p_k2, lhs, rhs, c, k2_over_c;
+    nfe_init(&na, d); nfe_init(&na2, d); nfe_init(&ln2, d); nfe_init(&la2, d);
+    nfe_init(&k2, d); nfe_init(&one, d); nfe_init(&one_p_k2, d);
+    nfe_init(&lhs, d); nfe_init(&rhs, d); nfe_init(&c, d); nfe_init(&k2_over_c, d);
+    nfe_set_i64(&one, d, 1, 1);
+
+    v3_dot(&na, nf, &sP->axis, &sC->axis);
+    v3_dot(&ln2, nf, &sP->axis, &sP->axis);
+    v3_dot(&la2, nf, &sC->axis, &sC->axis);
+    nfe_mul(&k2, nf, &sC->r_major, &sC->r_major);
+    nfe_add(&one_p_k2, nf, &one, &k2);
+    nfe_mul(&na2, nf, &na, &na);
+    nfe_mul(&lhs, nf, &one_p_k2, &na2);
+    nfe_mul(&rhs, nf, &k2, &ln2);
+    nfe_mul(&rhs, nf, &rhs, &la2);
+
+    if (!nfe_is_zero(&na) && !nfe_is_zero(&la2) && nfe_cmp(nf, &lhs, &rhs) == 0) {
+        /* Exact generator direction: G = a_C - (k^2 / c) * (N_P - c*a_C), c = (N_P.a_C)/(a_C.a_C) */
+        nfe_div(&c, nf, &na, &la2);
+        nfe_div(&k2_over_c, nf, &k2, &c);
+        BrepVec3Nf ca, n_perp, sc, G;
+        v3_init(&ca, d); v3_init(&n_perp, d); v3_init(&sc, d); v3_init(&G, d);
+        v3_scale(&ca, nf, &sC->axis, &c);
+        v3_sub(&n_perp, nf, &sP->axis, &ca);
+        v3_scale(&sc, nf, &n_perp, &k2_over_c);
+        v3_sub(&G, nf, &sC->axis, &sc);
+        clip_line3d_to_planar_face(ctx, nf, fP, sP, sC, &sC->origin, &G,
+                                   &sC->z0, &sC->z1, segs, n_segs, cap_segs);
+        v3_clear(&ca); v3_clear(&n_perp); v3_clear(&sc); v3_clear(&G);
+    }
+
+    nfe_clear(&na); nfe_clear(&na2); nfe_clear(&ln2); nfe_clear(&la2);
+    nfe_clear(&k2); nfe_clear(&one); nfe_clear(&one_p_k2);
+    nfe_clear(&lhs); nfe_clear(&rhs); nfe_clear(&c); nfe_clear(&k2_over_c);
+}
+
+u64 brep_query_touch_line(BrepCtx *ctx, const BrepShell *sh_a, const BrepShell *sh_b,
+                          BrepQueryLineResult *out) {
+    if (!sh_a || !sh_b || !out) return BREP_ERR_DEGENERATE;
+    out->valid = false;
+    out->unique = false;
+
+    BrepNumField nf;
+    if (!nf_join_fields(&nf, &sh_a->nf, &sh_b->nf)) return BREP_ERR_UNSUPPORTED;
+
+    BrepShell liftA, liftB;
+    const BrepShell *pA = sh_a, *pB = sh_b;
+    bool lifted_a = !nf_fields_equal(&sh_a->nf, &nf);
+    bool lifted_b = !nf_fields_equal(&sh_b->nf, &nf);
+    if (lifted_a) {
+        brep_shell_init_field(&liftA, &nf);
+        shell_append_shell(&liftA, sh_a, false, 0, NULL);
+        brep_shell_finalize_ctx(ctx, &liftA);
+        pA = &liftA;
+    }
+    if (lifted_b) {
+        brep_shell_init_field(&liftB, &nf);
+        shell_append_shell(&liftB, sh_b, false, 1, NULL);
+        brep_shell_finalize_ctx(ctx, &liftB);
+        pB = &liftB;
+    }
+
+    u32 d = nf.deg;
+    QuerySeg3D *segs = NULL;
+    u32 n_segs = 0u, cap_segs = 0u;
+
+    /* 1. Surface-pair analytic tangency: Cyl-Cyl, Plane-Cyl, Plane-Cone */
+    for (u32 fa = 0; fa < pA->n_faces; fa++) {
+        const BrepFace *fA = &pA->faces[fa];
+        if (fA->surf_id >= pA->n_surfs) continue;
+        const BrepSurf *sA = &pA->surfs[fA->surf_id];
+        for (u32 fb = 0; fb < pB->n_faces; fb++) {
+            const BrepFace *fB = &pB->faces[fb];
+            if (fB->surf_id >= pB->n_surfs) continue;
+            const BrepSurf *sB = &pB->surfs[fB->surf_id];
+            if (brep_ivbox3_overlaps(&fA->bbox, &fB->bbox) == 0ULL) continue;
+
+            if (sA->kind == BREP_SURF_CYLINDER && sB->kind == BREP_SURF_CYLINDER) {
+                BrepVec3Nf cr, dO, proj, w;
+                v3_init(&cr, d); v3_init(&dO, d); v3_init(&proj, d); v3_init(&w, d);
+                v3_cross(&cr, &nf, &sA->axis, &sB->axis);
+                if (v3_is_zero(&cr)) {
+                    BrepNfElem la2, dOa, alpha, w2, rsum, rsum2, rdiff, rdiff2, ratio;
+                    nfe_init(&la2, d); nfe_init(&dOa, d); nfe_init(&alpha, d);
+                    nfe_init(&w2, d); nfe_init(&rsum, d); nfe_init(&rsum2, d);
+                    nfe_init(&rdiff, d); nfe_init(&rdiff2, d); nfe_init(&ratio, d);
+                    v3_dot(&la2, &nf, &sA->axis, &sA->axis);
+                    v3_sub(&dO, &nf, &sB->origin, &sA->origin);
+                    v3_dot(&dOa, &nf, &dO, &sA->axis);
+                    if (!nfe_is_zero(&la2)) {
+                        nfe_div(&alpha, &nf, &dOa, &la2);
+                        v3_scale(&proj, &nf, &sA->axis, &alpha);
+                        v3_sub(&w, &nf, &dO, &proj);
+                        v3_dot(&w2, &nf, &w, &w);
+                        if (!nfe_is_zero(&w2)) {
+                            nfe_add(&rsum, &nf, &sA->r_major, &sB->r_major);
+                            nfe_mul(&rsum2, &nf, &rsum, &rsum);
+                            nfe_sub(&rdiff, &nf, &sA->r_major, &sB->r_major);
+                            nfe_mul(&rdiff2, &nf, &rdiff, &rdiff);
+                            bool is_ext = (nfe_cmp(&nf, &w2, &rsum2) == 0);
+                            bool is_int = (!is_ext && !nfe_is_zero(&rdiff) && nfe_cmp(&nf, &w2, &rdiff2) == 0);
+                            if (is_ext || is_int) {
+                                nfe_div(&ratio, &nf, &sA->r_major, is_ext ? &rsum : &rdiff);
+                                BrepVec3Nf Q, sc; v3_init(&Q, d); v3_init(&sc, d);
+                                v3_scale(&sc, &nf, &w, &ratio);
+                                v3_add(&Q, &nf, &sA->origin, &sc);
+
+                                /* Axial overlap along sA->axis */
+                                BrepNfElem ab_dot, sigma, tb0, tb1, tlo, thi, tmid, half, tmp;
+                                nfe_init(&ab_dot, d); nfe_init(&sigma, d);
+                                nfe_init(&tb0, d); nfe_init(&tb1, d);
+                                nfe_init(&tlo, d); nfe_init(&thi, d);
+                                nfe_init(&tmid, d); nfe_init(&half, d); nfe_init(&tmp, d);
+                                nfe_set_i64(&half, d, 1, 2);
+                                v3_dot(&ab_dot, &nf, &sA->axis, &sB->axis);
+                                nfe_div(&sigma, &nf, &ab_dot, &la2);
+                                nfe_mul(&tmp, &nf, &sigma, &sB->z0); nfe_add(&tb0, &nf, &alpha, &tmp);
+                                nfe_mul(&tmp, &nf, &sigma, &sB->z1); nfe_add(&tb1, &nf, &alpha, &tmp);
+                                if (nfe_cmp(&nf, &tb0, &tb1) > 0) {
+                                    nfe_copy(&tmp, &tb0); nfe_copy(&tb0, &tb1); nfe_copy(&tb1, &tmp);
+                                }
+                                nfe_copy(&tlo, (nfe_cmp(&nf, &sA->z0, &tb0) > 0) ? &sA->z0 : &tb0);
+                                nfe_copy(&thi, (nfe_cmp(&nf, &sA->z1, &tb1) < 0) ? &sA->z1 : &tb1);
+                                if (nfe_cmp(&nf, &tlo, &thi) < 0) {
+                                    nfe_add(&tmid, &nf, &tlo, &thi); nfe_mul(&tmid, &nf, &tmid, &half);
+                                    BrepVec3Nf Pmid, P0, P1;
+                                    v3_init(&Pmid, d); v3_init(&P0, d); v3_init(&P1, d);
+                                    qseg_eval_on_line(&Pmid, &nf, &Q, &sA->axis, &tmid);
+                                    if (surf_domain_contains_nf(&nf, sA, &Pmid) >= 0 &&
+                                        surf_domain_contains_nf(&nf, sB, &Pmid) >= 0) {
+                                        qseg_eval_on_line(&P0, &nf, &Q, &sA->axis, &tlo);
+                                        qseg_eval_on_line(&P1, &nf, &Q, &sA->axis, &thi);
+                                        qseg_add_and_merge(&nf, &segs, &n_segs, &cap_segs, &P0, &P1);
+                                    }
+                                    v3_clear(&Pmid); v3_clear(&P0); v3_clear(&P1);
+                                }
+                                nfe_clear(&ab_dot); nfe_clear(&sigma);
+                                nfe_clear(&tb0); nfe_clear(&tb1);
+                                nfe_clear(&tlo); nfe_clear(&thi);
+                                nfe_clear(&tmid); nfe_clear(&half); nfe_clear(&tmp);
+                                v3_clear(&Q); v3_clear(&sc);
+                            }
+                        }
+                    }
+                    nfe_clear(&la2); nfe_clear(&dOa); nfe_clear(&alpha);
+                    nfe_clear(&w2); nfe_clear(&rsum); nfe_clear(&rsum2);
+                    nfe_clear(&rdiff); nfe_clear(&rdiff2); nfe_clear(&ratio);
+                }
+                v3_clear(&cr); v3_clear(&dO); v3_clear(&proj); v3_clear(&w);
+            } else if (sA->kind == BREP_SURF_PLANE && sB->kind == BREP_SURF_CYLINDER) {
+                check_plane_cyl_tangent(ctx, &nf, fA, sA, fB, sB, &segs, &n_segs, &cap_segs);
+            } else if (sA->kind == BREP_SURF_CYLINDER && sB->kind == BREP_SURF_PLANE) {
+                check_plane_cyl_tangent(ctx, &nf, fB, sB, fA, sA, &segs, &n_segs, &cap_segs);
+            } else if (sA->kind == BREP_SURF_PLANE && sB->kind == BREP_SURF_CONE) {
+                check_plane_cone_tangent(ctx, &nf, fA, sA, fB, sB, &segs, &n_segs, &cap_segs);
+            } else if (sA->kind == BREP_SURF_CONE && sB->kind == BREP_SURF_PLANE) {
+                check_plane_cone_tangent(ctx, &nf, fB, sB, fA, sA, &segs, &n_segs, &cap_segs);
+            }
+        }
+    }
+
+    /* 2. Shared linear boundary edges & edge-on-plane contacts */
+    QuerySeg3D *edgesA = NULL, *edgesB = NULL;
+    u32 n_eA = 0u, cap_eA = 0u, n_eB = 0u, cap_eB = 0u;
+    shell_collect_linear_edges(pA, &edgesA, &n_eA, &cap_eA);
+    shell_collect_linear_edges(pB, &edgesB, &n_eB, &cap_eB);
+
+    /* 2a. Collinear overlapping linear edges between A and B */
+    {
+        BrepVec3Nf dA, dB, diff, cr1, cr2, P0, P1;
+        v3_init(&dA, d); v3_init(&dB, d); v3_init(&diff, d);
+        v3_init(&cr1, d); v3_init(&cr2, d); v3_init(&P0, d); v3_init(&P1, d);
+        BrepNfElem L2, tb0, tb1, tlo, thi, zero, one, tmp;
+        nfe_init(&L2, d); nfe_init(&tb0, d); nfe_init(&tb1, d);
+        nfe_init(&tlo, d); nfe_init(&thi, d);
+        nfe_init(&zero, d); nfe_init(&one, d); nfe_init(&tmp, d);
+        nfe_set_i64(&zero, d, 0, 1); nfe_set_i64(&one, d, 1, 1);
+
+        for (u32 ia = 0; ia < n_eA; ia++) {
+            v3_sub(&dA, &nf, &edgesA[ia].p1, &edgesA[ia].p0);
+            v3_dot(&L2, &nf, &dA, &dA);
+            if (nfe_is_zero(&L2)) continue;
+            for (u32 ib = 0; ib < n_eB; ib++) {
+                v3_sub(&dB, &nf, &edgesB[ib].p1, &edgesB[ib].p0);
+                v3_cross(&cr1, &nf, &dA, &dB);
+                if (!v3_is_zero(&cr1)) continue;
+                v3_sub(&diff, &nf, &edgesB[ib].p0, &edgesA[ia].p0);
+                v3_cross(&cr2, &nf, &dA, &diff);
+                if (!v3_is_zero(&cr2)) continue;
+                v3_dot(&tmp, &nf, &diff, &dA); nfe_div(&tb0, &nf, &tmp, &L2);
+                v3_sub(&diff, &nf, &edgesB[ib].p1, &edgesA[ia].p0);
+                v3_dot(&tmp, &nf, &diff, &dA); nfe_div(&tb1, &nf, &tmp, &L2);
+                if (nfe_cmp(&nf, &tb0, &tb1) > 0) {
+                    nfe_copy(&tmp, &tb0); nfe_copy(&tb0, &tb1); nfe_copy(&tb1, &tmp);
+                }
+                nfe_copy(&tlo, (nfe_cmp(&nf, &zero, &tb0) > 0) ? &zero : &tb0);
+                nfe_copy(&thi, (nfe_cmp(&nf, &one, &tb1) < 0) ? &one : &tb1);
+                if (nfe_cmp(&nf, &tlo, &thi) < 0) {
+                    qseg_eval_on_line(&P0, &nf, &edgesA[ia].p0, &dA, &tlo);
+                    qseg_eval_on_line(&P1, &nf, &edgesA[ia].p0, &dA, &thi);
+                    qseg_add_and_merge(&nf, &segs, &n_segs, &cap_segs, &P0, &P1);
+                }
+            }
+        }
+        v3_clear(&dA); v3_clear(&dB); v3_clear(&diff);
+        v3_clear(&cr1); v3_clear(&cr2); v3_clear(&P0); v3_clear(&P1);
+        nfe_clear(&L2); nfe_clear(&tb0); nfe_clear(&tb1);
+        nfe_clear(&tlo); nfe_clear(&thi);
+        nfe_clear(&zero); nfe_clear(&one); nfe_clear(&tmp);
+    }
+
+    /* 2b. Linear edges of A lying on planar faces of B, and vice versa */
+    {
+        BrepVec3Nf dE, diff0, diff1;
+        v3_init(&dE, d); v3_init(&diff0, d); v3_init(&diff1, d);
+        BrepNfElem f0, f1, zero, one;
+        nfe_init(&f0, d); nfe_init(&f1, d); nfe_init(&zero, d); nfe_init(&one, d);
+        nfe_set_i64(&zero, d, 0, 1); nfe_set_i64(&one, d, 1, 1);
+
+        for (int pass = 0; pass < 2; pass++) {
+            const QuerySeg3D *es = (pass == 0) ? edgesA : edgesB;
+            u32 ne = (pass == 0) ? n_eA : n_eB;
+            const BrepShell *shP = (pass == 0) ? pB : pA;
+            for (u32 ie = 0; ie < ne; ie++) {
+                v3_sub(&dE, &nf, &es[ie].p1, &es[ie].p0);
+                for (u32 fp = 0; fp < shP->n_faces; fp++) {
+                    const BrepFace *fP = &shP->faces[fp];
+                    if (fP->surf_id >= shP->n_surfs) continue;
+                    const BrepSurf *sP = &shP->surfs[fP->surf_id];
+                    if (sP->kind != BREP_SURF_PLANE) continue;
+                    v3_sub(&diff0, &nf, &es[ie].p0, &sP->origin);
+                    v3_dot(&f0, &nf, &diff0, &sP->axis);
+                    if (!nfe_is_zero(&f0)) continue;
+                    v3_sub(&diff1, &nf, &es[ie].p1, &sP->origin);
+                    v3_dot(&f1, &nf, &diff1, &sP->axis);
+                    if (!nfe_is_zero(&f1)) continue;
+                    clip_line3d_to_planar_face(ctx, &nf, fP, sP, NULL,
+                                               &es[ie].p0, &dE, &zero, &one,
+                                               &segs, &n_segs, &cap_segs);
+                }
+            }
+        }
+        v3_clear(&dE); v3_clear(&diff0); v3_clear(&diff1);
+        nfe_clear(&f0); nfe_clear(&f1); nfe_clear(&zero); nfe_clear(&one);
+    }
+
+    for (u32 i = 0; i < n_eA; i++) { v3_clear(&edgesA[i].p0); v3_clear(&edgesA[i].p1); }
+    for (u32 i = 0; i < n_eB; i++) { v3_clear(&edgesB[i].p0); v3_clear(&edgesB[i].p1); }
+    free(edgesA); free(edgesB);
+
+    u64 rc = BREP_ERR_DEGENERATE;
+    if (n_segs == 1u) {
+        v3_copy(&out->p0, &segs[0].p0);
+        v3_copy(&out->p1, &segs[0].p1);
+        v3_sub(&out->dir, &nf, &out->p1, &out->p0);
+        out->valid = true;
+        out->unique = true;
+        rc = BREP_OK;
+    }
+
+    for (u32 i = 0; i < n_segs; i++) { v3_clear(&segs[i].p0); v3_clear(&segs[i].p1); }
+    free(segs);
+    if (lifted_a) brep_shell_free(&liftA);
+    if (lifted_b) brep_shell_free(&liftB);
+    nf_clear_field(&nf);
+    return rc;
+}
+
+u64 brep_query_touch_face(BrepCtx *ctx, const BrepShell *sh_a, const BrepShell *sh_b,
+                          BrepQueryFaceResult *out, BrepShell *contact_patch_out) {
+    if (!sh_a || !sh_b || !out) return BREP_ERR_DEGENERATE;
+    out->valid = false;
+
+    BrepNumField nf;
+    if (!nf_join_fields(&nf, &sh_a->nf, &sh_b->nf)) {
+        if (contact_patch_out) brep_shell_init(contact_patch_out, BREP_NF_Q);
+        return BREP_ERR_UNSUPPORTED;
+    }
+    if (contact_patch_out) brep_shell_init_field(contact_patch_out, &nf);
+
+    BrepShell liftA, liftB;
+    const BrepShell *pA = sh_a, *pB = sh_b;
+    bool lifted_a = !nf_fields_equal(&sh_a->nf, &nf);
+    bool lifted_b = !nf_fields_equal(&sh_b->nf, &nf);
+    if (lifted_a) {
+        brep_shell_init_field(&liftA, &nf);
+        shell_append_shell(&liftA, sh_a, false, 0, NULL);
+        brep_shell_finalize_ctx(ctx, &liftA);
+        pA = &liftA;
+    }
+    if (lifted_b) {
+        brep_shell_init_field(&liftB, &nf);
+        shell_append_shell(&liftB, sh_b, false, 1, NULL);
+        brep_shell_finalize_ctx(ctx, &liftB);
+        pB = &liftB;
+    }
+
+    u32 d = nf.deg;
+    bool found_plane = false;
+    bool multiple_planes = false;
+    u32 best_fa = UINT32_MAX;
+
+    for (u32 fa = 0; fa < pA->n_faces && !multiple_planes; fa++) {
+        const BrepFace *fA = &pA->faces[fa];
+        if (fA->surf_id >= pA->n_surfs) continue;
+        const BrepSurf *sA = &pA->surfs[fA->surf_id];
+        if (sA->kind != BREP_SURF_PLANE) continue;
+        u32 patch_surf_id = UINT32_MAX;
+
+        for (u32 fb = 0; fb < pB->n_faces && !multiple_planes; fb++) {
+            const BrepFace *fB = &pB->faces[fb];
+            if (fB->surf_id >= pB->n_surfs) continue;
+            const BrepSurf *sB = &pB->surfs[fB->surf_id];
+            if (sB->kind != BREP_SURF_PLANE) continue;
+            if (brep_ivbox3_overlaps(&fA->bbox, &fB->bbox) == 0ULL) continue;
+
+            /* Exact algebraic coplanarity: F_B(S_A(u,v)) === 0 */
+            BrepPoly2 G; p2_init(&G, d);
+            surf_substitute_implicit(&nf, &G, sB, sA);
+            bool copl = (G.deg_u < 0);
+            p2_clear(&G);
+            if (!copl) continue;
+
+            /* Exact opposite outward normals: n_A . n_B < 0 */
+            BrepNfElem dot; nfe_init(&dot, d);
+            v3_dot(&dot, &nf, &sA->axis, &sB->axis);
+            i32 sd = nfe_sgn(&nf, &dot) * (sA->orient * fA->orient) * (sB->orient * fB->orient);
+            nfe_clear(&dot);
+            if (sd >= 0) continue;
+
+            /* Exact 2D overlap via affine pullback + uv_arrange_face */
+            BrepNfElem a0, a1, a2, b0, b1, b2;
+            nfe_init(&a0, d); nfe_init(&a1, d); nfe_init(&a2, d);
+            nfe_init(&b0, d); nfe_init(&b1, d); nfe_init(&b2, d);
+            if (!plane_affine_map(&nf, sA, sB, &a0, &a1, &a2, &b0, &b1, &b2)) {
+                nfe_clear(&a0); nfe_clear(&a1); nfe_clear(&a2);
+                nfe_clear(&b0); nfe_clear(&b1); nfe_clear(&b2);
+                continue;
+            }
+            BrepNfElem ia0, ia1, ia2, ib0, ib1, ib2;
+            nfe_init(&ia0, d); nfe_init(&ia1, d); nfe_init(&ia2, d);
+            nfe_init(&ib0, d); nfe_init(&ib1, d); nfe_init(&ib2, d);
+            bool has_inv = plane_affine_map(&nf, sB, sA, &ia0, &ia1, &ia2, &ib0, &ib1, &ib2);
+
+            BrepPoly2 *ex_curves = NULL; u32 n_exc = 0, cap_exc = 0;
+            BrepRealAlg *ex_vert_u = NULL; u32 n_exvu = 0;
+            BrepRealAlg *ex_crit_u = NULL; u32 n_excu = 0, cap_excu = 0;
+
+            for (u32 l = 0; l < fB->n_loops; l++) {
+                for (u32 si = 0; si < fB->loops[l].n_segs; si++) {
+                    const BrepUvSeg *seg = &fB->loops[l].segs[si];
+                    if (has_inv && seg->u0.is_nf && seg->v0.is_nf) {
+                        BrepNfElem u_on_a, t1, t2;
+                        nfe_init(&u_on_a, d); nfe_init(&t1, d); nfe_init(&t2, d);
+                        nfe_mul(&t1, &nf, &ia1, &seg->u0.val);
+                        nfe_mul(&t2, &nf, &ia2, &seg->v0.val);
+                        nfe_add(&u_on_a, &nf, &ia0, &t1);
+                        nfe_add(&u_on_a, &nf, &u_on_a, &t2);
+                        BrepRealAlg ura; ra_init(&ura, d); ra_set_nf(&ura, &nf, &u_on_a);
+                        add_crit_u(&nf, &ex_crit_u, &n_excu, &cap_excu, &ura);
+                        ra_clear(&ura); nfe_clear(&u_on_a); nfe_clear(&t1); nfe_clear(&t2);
+                    }
+                    BrepPoly2 HB, HA; p2_init(&HB, d); p2_init(&HA, d);
+                    if (seg->curve_g) {
+                        p2_copy(&HB, seg->curve_g);
+                    } else if (seg->u0.is_nf && seg->v0.is_nf && seg->u1.is_nf && seg->v1.is_nf) {
+                        p2_ensure(&HB, 1, 1, d);
+                        BrepNfElem t1, t2; nfe_init(&t1, d); nfe_init(&t2, d);
+                        nfe_sub(&HB.c[1][0], &nf, &seg->v0.val, &seg->v1.val);
+                        nfe_sub(&HB.c[0][1], &nf, &seg->u1.val, &seg->u0.val);
+                        nfe_mul(&t1, &nf, &seg->u0.val, &seg->v1.val);
+                        nfe_mul(&t2, &nf, &seg->u1.val, &seg->v0.val);
+                        nfe_sub(&HB.c[0][0], &nf, &t1, &t2);
+                        p2_norm(&HB);
+                        nfe_clear(&t1); nfe_clear(&t2);
+                    }
+                    if (HB.deg_u >= 0) {
+                        p2_compose_affine(&HA, &nf, &HB, &a0, &a1, &a2, &b0, &b1, &b2);
+                        if (HA.deg_u >= 0) {
+                            if (n_exc == cap_exc) {
+                                cap_exc = cap_exc ? cap_exc * 2u : 16u;
+                                ex_curves = (BrepPoly2 *)xrealloc(ex_curves, cap_exc * sizeof(BrepPoly2));
+                            }
+                            p2_init(&ex_curves[n_exc], d);
+                            p2_copy(&ex_curves[n_exc++], &HA);
+                        }
+                    }
+                    p2_clear(&HB); p2_clear(&HA);
+                }
+            }
+
+            ArrSubFace *subs = NULL; u32 n_subs = 0;
+            uv_arrange_face(ctx, &nf, fA, sA, ex_curves, n_exc, ex_vert_u, n_exvu, ex_crit_u, n_excu,
+                            &subs, &n_subs);
+
+            BrepNfElem wu_nf, wv_nf, ub, vb;
+            nfe_init(&wu_nf, d); nfe_init(&wv_nf, d); nfe_init(&ub, d); nfe_init(&vb, d);
+            for (u32 si = 0; si < n_subs; si++) {
+                ArrSubFace *sf = &subs[si];
+                nfe_set_rat(&wu_nf, d, &sf->wit_u);
+                nfe_set_rat(&wv_nf, d, &sf->wit_v);
+                eval_affine_uv(&nf, &a0, &a1, &a2, &b0, &b1, &b2, &wu_nf, &wv_nf, &ub, &vb);
+                if (uv_point_in_face_nf_ctx(ctx, &nf, fB, &ub, &vb) > 0) {
+                    if (!found_plane) {
+                        found_plane = true;
+                        best_fa = fa;
+                    } else {
+                        const BrepFace *bf = &pA->faces[best_fa];
+                        const BrepSurf *bs = &pA->surfs[bf->surf_id];
+                        if (!planar_faces_coplanar_same_normal(&nf, sA, fA->orient, bs, bf->orient)) {
+                            multiple_planes = true;
+                        }
+                    }
+                    if (contact_patch_out && !multiple_planes) {
+                        if (patch_surf_id == UINT32_MAX) {
+                            BrepSurf *ds = NULL;
+                            patch_surf_id = shell_add_surf(contact_patch_out, &ds);
+                            surf_copy(ds, sA);
+                        }
+                        BrepFace *df = NULL;
+                        shell_add_face(contact_patch_out, &df);
+                        df->surf_id = patch_surf_id;
+                        df->orient = fA->orient;
+                        df->origin_shell = 0u;
+                        df->origin_face = fa;
+                        br_copy(&df->wit_u, &sf->wit_u);
+                        br_copy(&df->wit_v, &sf->wit_v);
+                        surf_eval_rat(&df->wit_pt3, &nf, &contact_patch_out->surfs[patch_surf_id],
+                                      &df->wit_u, &df->wit_v);
+                        for (u32 l = 0; l < sf->n_loops; l++) {
+                            BrepUvLoop *dl = face_push_loop(df, sf->loops[l].is_hole);
+                            for (u32 k = 0; k < sf->loops[l].n_segs; k++) {
+                                BrepUvSeg *de = uvloop_push(dl, d);
+                                uvseg_copy(de, &sf->loops[l].segs[k]);
+                            }
+                        }
+                    }
+                }
+                for (u32 l = 0; l < sf->n_loops; l++) uvloop_clear(&sf->loops[l]);
+                free(sf->loops);
+                br_clear(&sf->wit_u); br_clear(&sf->wit_v);
+            }
+            free(subs);
+            nfe_clear(&wu_nf); nfe_clear(&wv_nf); nfe_clear(&ub); nfe_clear(&vb);
+            for (u32 i = 0; i < n_exc; i++) p2_clear(&ex_curves[i]);
+            free(ex_curves);
+            for (u32 i = 0; i < n_excu; i++) ra_clear(&ex_crit_u[i]);
+            free(ex_crit_u);
+            nfe_clear(&ia0); nfe_clear(&ia1); nfe_clear(&ia2);
+            nfe_clear(&ib0); nfe_clear(&ib1); nfe_clear(&ib2);
+            nfe_clear(&a0); nfe_clear(&a1); nfe_clear(&a2);
+            nfe_clear(&b0); nfe_clear(&b1); nfe_clear(&b2);
+        }
+    }
+
+    u64 rc = BREP_ERR_DEGENERATE;
+    if (found_plane && !multiple_planes) {
+        const BrepFace *bf = &pA->faces[best_fa];
+        const BrepSurf *bs = &pA->surfs[bf->surf_id];
+        query_populate_face_result(out, &nf, best_fa, bf->surf_id, bs, bf->orient, NULL);
+        if (contact_patch_out) {
+            (void)brep_shell_finalize_ctx(ctx, contact_patch_out);
+        }
+        rc = BREP_OK;
+    } else if (contact_patch_out) {
+        brep_shell_free(contact_patch_out);
+        brep_shell_init(contact_patch_out, BREP_NF_Q);
+    }
+
+    if (lifted_a) brep_shell_free(&liftA);
+    if (lifted_b) brep_shell_free(&liftB);
+    nf_clear_field(&nf);
+    return rc;
 }
