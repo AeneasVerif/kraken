@@ -955,17 +955,25 @@ public section
     (base : BitVec 32) (len : Nat) : Prop :=
   base.toNat + len ≤ sp.toNat - stackBytes ∨ sp.toNat ≤ base.toNat
 
-/-- Exact `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` (matching `PC_SHA512_FINALIZE`
+/-- Canonical `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` (matching `PC_SHA512_FINALIZE`
 at `0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce` in `bao1x-boot0.img`):
 - `0..3`: `digest_ptr = HW_SEG_LKEY_MEM + 0x600#32` (`0x4002_0600`, 4 B LE)
 - `4..7`: `digest_len = 16#32` (4 B LE)
 - `8..23`: `block_len = payload.length / 128` (`u128`, 16 B LE)
 - `24..27`: `hw_base = HW_COMBOHASH_BASE` (`0x4002_b000`, 4 B LE)
-- `28..31`: `4` B alignment padding (`0`)
+- `28..31`: `4` B Rust `#[repr(Rust)]` internal alignment padding (canonically `0` here)
 - `32..159`: `128` B partial-block buffer (`tail` of length `rem = payload.length % 128`,
   zero-padded to `128` B)
 - `160`: `pos = rem` (`1` B)
-- `161..167`: `7` B trailing alignment padding (`0`) -/
+- `161..167`: `7` B Rust `#[repr(Rust)]` trailing alignment padding (canonically `0` here)
+
+**Rust ABI padding note:** Under Rust's `#[repr(Rust)]` layout on RV32, the `4`-byte internal
+padding gap (`28..31`) and `7`-byte trailing padding gap (`161..167`) are uninitialized /
+indeterminate: `validate_image` (`0x6000_af78..0x6000_afa4`) writes only `0..27` and calls
+`memset(hasherPtr + 32, 0, 129)` covering `32..160`, and `PC_SHA512_FINALIZE` (`0x6000_6d02`)
+never reads or writes bytes `28..31` or `161..167`. Zero-filling those `11` padding bytes here
+is a canonical representation choice (kept `rfl`-identical to
+`CombohashDriver.sha512HasherStateBytes`), not a Rust ABI zero-initialization guarantee. -/
 @[expose] def sha512HasherStateBytes (payload : List UInt8) : List UInt8 :=
   let blocks := payload.length / 128
   let rem := payload.length % 128
@@ -1110,13 +1118,18 @@ ascending `+0..+60` word order (`CombohashDigestSegmentAsc`). -/
 
 /-- Prefix-faithful state & MMIO-log predicate for the `168`-byte `bao1x_hal::sha512::Sha512`
 hasher struct at `hasherPtr` in `dmem` after absorbing `payload`:
-1. `dmem` holds the exact `168`-byte `Sha512` tail/counter struct (`sha512HasherStateBytes`),
-2. `log` records the exact ordered M0 `COMBOHASH` SHA-512 block writes for all
-   `128 * (payload.length / 128)` prefix bytes already compressed into hardware. -/
+1. `dmem` holds the `168`-byte `Sha512` tail/counter struct (`sha512HasherStateBytes`),
+2. `log` records the `COMBOHASH.SFR_OPT2 := 4` (`HW_COMBOHASH_BASE + 0x14#32`,
+   `CR_OPT_IFSTART = 1` at `0x6000_af70..0x6000_af76`) hardware SHA-512 IV reset anchored
+   chronologically before the exact ordered M0 `COMBOHASH` SHA-512 block writes for all
+   `128 * (payload.length / 128)` prefix bytes already compressed into hardware (non-vacuous even
+   when `payload.length < 128`). -/
 @[expose] def Sha512HasherHolds (log : List (MmioEvent 32)) (dmem : Mem 32)
     (hasherPtr : BitVec 32) (payload : List UInt8) : Prop :=
   MemBytesAt dmem hasherPtr (sha512HasherStateBytes payload) ∧
-  HasOrderedMmio log (combohashPrefixWrites (payload.take (128 * (payload.length / 128))))
+  HasOrderedMmio log
+    (MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ::
+      combohashPrefixWrites (payload.take (128 * (payload.length / 128))))
 
 /-- Normal, non-zero-length, non-trapping first-return execution of a leaf call from `entryPc`
 to `retPc` under `Boot0Steps`:
@@ -1541,7 +1554,8 @@ theorem sha512HasherHolds_nonvacuous (hasherPtr : BitVec 32) (payload : List UIn
       Sha512HasherHolds log dmem hasherPtr payload := by
   let bs := sha512HasherStateBytes payload
   have hLen : bs.length = 168 := sha512HasherStateBytes_length payload
-  refine ⟨(combohashPrefixWrites (payload.take (128 * (payload.length / 128)))).reverse,
+  refine ⟨(MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ::
+      combohashPrefixWrites (payload.take (128 * (payload.length / 128)))).reverse,
     bs.At hasherPtr, ?_, hasOrderedMmio_reverse_self _⟩
   change MemBytesAt (bs.At hasherPtr) hasherPtr bs
   intro i hi
@@ -1555,6 +1569,24 @@ theorem sha512HasherHolds_nonvacuous (hasherPtr : BitVec 32) (payload : List UIn
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
   simp only [Int.ofBytes, List.foldr_cons, List.foldr_nil]
   omega
+
+/-- Regression guard: an empty MMIO log never satisfies `Sha512HasherHolds`, even for
+`< 128`-byte payloads, because `Sha512HasherHolds` anchors `COMBOHASH.SFR_OPT2 := 4`
+(`CR_OPT_IFSTART`). -/
+private theorem sha512HasherHolds_not_empty_log (dmem : Mem 32)
+    (hasherPtr : BitVec 32) (payload : List UInt8) :
+    ¬ Sha512HasherHolds [] dmem hasherPtr payload := by
+  intro ⟨_, hOrd⟩
+  cases hW : combohashPrefixWrites (payload.take (128 * (payload.length / 128))) with
+  | nil =>
+    rw [hW] at hOrd
+    exact List.not_mem_nil hOrd
+  | cons e es =>
+    rw [hW] at hOrd
+    obtain ⟨pfx, sfx, hEq, _⟩ := hOrd
+    have hLen := congrArg List.length hEq
+    simp only [List.length_nil, List.length_append, List.length_cons] at hLen
+    omega
 
 private theorem combohashPrefixWrites_head?_128 (b0 : UInt8) :
     (combohashPrefixWrites (b0 :: List.replicate 127 0)).head? =
