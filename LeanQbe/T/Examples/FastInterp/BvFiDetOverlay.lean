@@ -11,11 +11,15 @@ import LeanQbe.T.InlineLemmas
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.Det.Frame
+import LeanQbe.T.Det.InlineDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Bitblast `opsDet` & Kissat Overlay Discharge (`FastInterp.BvFiDetOverlay`)
@@ -54,213 +58,11 @@ open LeanQbe.T.Examples.Bitblast.DetReloc
 
 /-! ## 1. `Module.inlinePlan` Preserves `opsDet` & `kbPlanLinkedMod_opsDet` -/
 
-private theorem bool_and_keep_left' {a b c : Bool} (h : (a && b) = true)
-    (hc : b = true → c = true) : (a && c) = true := by
-  rw [Bool.and_eq_true] at h ⊢; exact ⟨h.1, hc h.2⟩
-
-private theorem bool_and_both' {a b c d : Bool} (h : (a && b) = true)
-    (hc : a = true → c = true) (hd : b = true → d = true) : (c && d) = true := by
-  rw [Bool.and_eq_true] at h ⊢; exact ⟨hc h.1, hd h.2⟩
-
-private theorem tblocks_opsDet_get {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig) {nv nl : Nat},
-      (toTBlocks bs nv nl).opsDet = true →
-      ∀ {ts} (i : Member ts sig),
-        (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).opsDet = true
-  | _, .cons _ _, _, _, hs, _, .here => by
-      dsimp only [toTBlocks, TBlocks.opsDet] at hs
-      rw [Bool.and_eq_true] at hs; exact hs.1
-  | _, .cons _ bs, _, _, hs, _, .there i => by
-      dsimp only [toTBlocks, TBlocks.opsDet] at hs
-      rw [Bool.and_eq_true] at hs; exact tblocks_opsDet_get bs hs.2 i
-
-private theorem tblocks_opsDet_of_get {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig) (nv nl : Nat),
-      (∀ {ts} (i : Member ts sig),
-        (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).opsDet = true) →
-      (toTBlocks bs nv nl).opsDet = true
-  | _, .nil, _, _, _ => rfl
-  | _, .cons _ bs, nv, nl, h => by
-      dsimp only [toTBlocks, TBlocks.opsDet]
-      rw [Bool.and_eq_true]
-      exact ⟨h .here, tblocks_opsDet_of_get bs nv nl fun i => h (.there i)⟩
-
-private theorem spliceRet_opsDet {calleeRs callerRs : List Ty}
-    {j₁ : KL calleeRs} {G : Ctx (Arg K) K} {D : Ctx KL KL}
-    {e₁ : Expr (Arg K) KL calleeRs} {e₂ : Expr K KL calleeRs} (hwf : Wf G D e₁ e₂) :
-    ∀ nv₁ nl₁ nv₂ nl₂, (toTFlat e₂ nv₂ nl₂).opsDet = true →
-      (toTFlat (spliceRet (callerRs := callerRs) j₁ e₁) nv₁ nl₁).opsDet = true := by
-  induction hwf using Wf.induct with
-  | let_ hop _ ih =>
-      intro _ _ _ _ hs; cases hop
-      dsimp only [spliceRet, flattenOp, toTFlat, TFlat.opsDet] at hs ⊢
-      exact bool_and_keep_left' hs (ih _ _ _ _ _ _)
-  | load _ _ _ ih =>
-      intro _ _ _ _ hs
-      dsimp only [spliceRet, toTFlat, TFlat.opsDet] at hs ⊢
-      exact ih _ _ _ _ _ _ hs
-  | store _ _ _ ih =>
-      intro _ _ _ _ hs
-      dsimp only [spliceRet, toTFlat, TFlat.opsDet] at hs ⊢
-      exact ih _ _ _ _ hs
-  | call _ _ _ ih =>
-      intro _ _ _ _ hs
-      dsimp only [spliceRet, toTFlat, TFlat.opsDet] at hs ⊢
-      exact ih _ _ _ _ _ _ hs
-  | jnz _ _ _ iht ihe =>
-      intro _ _ _ _ hs
-      dsimp only [spliceRet, toTFlat, TFlat.opsDet] at hs ⊢
-      exact bool_and_both' hs (iht _ _ _ _) (ihe _ _ _ _)
-  | jump _ _ | ret _ | exit _ _ | hlt => intro _ _ _ _ _; rfl
-  | @group _ _ sig _ b₂ _ _ _ _ ihb ihk =>
-      intro nv₁ nl₁ nv₂ nl₂ hs
-      dsimp only [spliceRet, toTFlat, TFlat.opsDet] at hs ⊢
-      rw [Bool.and_eq_true] at hs ⊢
-      refine ⟨tblocks_opsDet_of_get _ nv₁ (nl₁ + sig.length) fun i => ?_,
-        ihk (Tup.levels sig nl₁) (Tup.levels sig nl₂) nv₁ (nl₁ + sig.length) nv₂
-          (nl₂ + sig.length) hs.2⟩
-      have hg := tblocks_opsDet_get (b₂ (Tup.levels sig nl₂)) hs.1 i
-      rw [spliceRetB_get]
-      exact ihb (Tup.levels sig nl₁) (Tup.levels sig nl₂) i (toArgTup _) (Tup.levels _ nv₂)
-        (nv₁ + _) (nl₁ + sig.length) (nv₂ + _) (nl₂ + sig.length) hg
-
-private theorem inlineExpr_opsDet {cands : List Fn}
-    (hcands : ∀ fn ∈ cands, fn.Wf ∧ fn.opsDet = true) {rs : List Ty}
-    {G : Ctx K K} {D : Ctx KL KL} {e₁ e₂ : Expr K KL rs} (hwf : Wf G D e₁ e₂) :
-    ∀ nv₁ nl₁ nv₂ nl₂, (toTFlat e₂ nv₂ nl₂).opsDet = true →
-      (toTFlat (inlineExpr cands e₁) nv₁ nl₁).opsDet = true := by
-  induction hwf using Wf.induct with
-  | let_ hop _ ih =>
-      intro _ _ _ _ hs; cases hop
-      dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
-      exact bool_and_keep_left' hs (ih _ _ _ _ _ _)
-  | load _ _ _ ih =>
-      intro _ _ _ _ hs
-      dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
-      exact ih _ _ _ _ _ _ hs
-  | store _ _ _ ih =>
-      intro _ _ _ _ hs
-      dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
-      exact ih _ _ _ _ hs
-  | @call _ _ f as bs _ args₁ _ _ _ _ _ ih =>
-      intro nv₁ nl₁ nv₂ nl₂ hs
-      dsimp only [toTFlat, TFlat.opsDet] at hs
-      rw [inlineExpr_call]
-      split
-      · dsimp only [toTFlat, TFlat.opsDet]
-        exact ih _ _ _ _ _ _ hs
-      · cases hlook : lookupCallee cands f as bs with
-        | none =>
-            dsimp only [toTFlat, TFlat.opsDet]
-            exact ih _ _ _ _ _ _ hs
-        | some _ =>
-            obtain ⟨fn, hfn, _, ha, hr, rfl⟩ := lookupCallee_mem hlook
-            subst ha; subst hr
-            obtain ⟨hwf_fn, hdet_fn⟩ := hcands fn hfn
-            dsimp only [toTFlat, toTBlocks, TFlat.opsDet, TBlocks.opsDet]
-            simp only [Bool.and_true, Bool.and_eq_true]
-            exact ⟨ih (Tup.levels fn.rs nv₁) (Tup.levels fn.rs nv₂)
-              (nv₁ + fn.rs.length) (nl₁ + 1) (nv₂ + fn.rs.length) nl₂ hs,
-              spliceRet_opsDet (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
-                nv₁ (nl₁ + 1) fn.as.length 0 hdet_fn⟩
-  | jnz _ _ _ iht ihe =>
-      intro _ _ _ _ hs
-      dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
-      exact bool_and_both' hs (iht _ _ _ _) (ihe _ _ _ _)
-  | jump _ _ | ret _ | exit _ _ | hlt => intro _ _ _ _ _; rfl
-  | @group _ _ sig _ b₂ _ _ _ _ ihb ihk =>
-      intro nv₁ nl₁ nv₂ nl₂ hs
-      dsimp only [inlineExpr, toTFlat, TFlat.opsDet] at hs ⊢
-      rw [Bool.and_eq_true] at hs ⊢
-      refine ⟨tblocks_opsDet_of_get _ nv₁ (nl₁ + sig.length) fun i => ?_,
-        ihk (Tup.levels sig nl₁) (Tup.levels sig nl₂) nv₁ (nl₁ + sig.length) nv₂
-          (nl₂ + sig.length) hs.2⟩
-      have hg := tblocks_opsDet_get (b₂ (Tup.levels sig nl₂)) hs.1 i
-      rw [inlineBlocks_get]
-      exact ihb (Tup.levels sig nl₁) (Tup.levels sig nl₂) i (Tup.levels _ nv₁)
-        (Tup.levels _ nv₂) (nv₁ + _) (nl₁ + sig.length) (nv₂ + _) (nl₂ + sig.length) hg
-
-private theorem toTFlat_denote_opsDet :
-    {rs : List Ty} → (tf : TFlat rs) → tf.opsDet = true →
-    ∀ (vs : List ((t : Ty) × K t)) (ls : List ((ts : List Ty) × KL ts)) (nv nl : Nat),
-      (toTFlat (denote K KL tf vs ls) nv nl).opsDet = true
-  | _, .let_ op k, hs, vs, ls, _, nl => by
-      dsimp only [TFlat.opsDet, denote] at hs ⊢
-      cases denoteArgs vs op.args <;> first
-        | rfl
-        | exact bool_and_keep_left' hs fun h => toTFlat_denote_opsDet k h _ ls _ nl
-  | _, .load _ a k, hs, vs, ls, _, nl => by
-      dsimp only [TFlat.opsDet, denote] at hs ⊢
-      cases denoteArg vs a <;> first
-        | rfl
-        | exact toTFlat_denote_opsDet k hs _ ls _ nl
-  | _, .store v a k, hs, vs, ls, nv, nl => by
-      dsimp only [TFlat.opsDet, denote] at hs ⊢
-      cases denoteArg vs v
-      · rfl
-      · cases denoteArg vs a <;> first
-          | rfl
-          | exact toTFlat_denote_opsDet k hs vs ls nv nl
-  | _, .call _ _ args k _, hs, vs, ls, _, nl => by
-      dsimp only [TFlat.opsDet, denote] at hs ⊢
-      cases denoteArgs vs args <;> first
-        | rfl
-        | exact toTFlat_denote_opsDet k hs _ ls _ nl
-  | _, .jnz c t e, hs, vs, ls, nv, nl => by
-      dsimp only [TFlat.opsDet, denote] at hs ⊢
-      cases denoteArg vs c <;> first
-        | rfl
-        | exact bool_and_both' hs
-            (fun h => toTFlat_denote_opsDet t h vs ls nv nl)
-            (fun h => toTFlat_denote_opsDet e h vs ls nv nl)
-  | _, .jump j args, _, vs, ls, _, _ => by
-      dsimp only [denote]
-      cases lookupL ls _ j
-      · rfl
-      · cases denoteArgs vs args <;> rfl
-  | _, .ret vs', _, vs, _, _, _ => by
-      dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | _, .exit _ args, _, vs, _, _, _ => by
-      dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | _, .hlt, _, _, _, _, _ => rfl
-  | _, .group (sig := sig) bodies k, hs, vs, ls, nv, nl => by
-      dsimp only [TFlat.opsDet, denote, toTFlat] at hs ⊢
-      rw [Bool.and_eq_true] at hs ⊢
-      exact ⟨tblocks_opsDet_of_get _ nv (nl + sig.length) fun i =>
-        toTBlocks_denote_opsDet bodies hs.1 vs _ nv (nl + sig.length) i,
-        toTFlat_denote_opsDet k hs.2 vs _ nv (nl + sig.length)⟩
-where
-  toTBlocks_denote_opsDet {rs : List Ty} :
-      {sig : List (List Ty)} → (bs : TBlocks rs sig) → bs.opsDet = true →
-      ∀ (vs : List ((t : Ty) × K t)) (ls : List ((ts : List Ty) × KL ts)) (nv nl : Nat)
-        {ts} (i : Member ts sig),
-        (toTFlat ((denoteB K KL bs vs ls).get i (Tup.levels ts nv)) (nv + ts.length)
-          nl).opsDet = true
-    | _, .cons b _, hs, vs, ls, _, nl, _, .here => by
-        dsimp only [TBlocks.opsDet] at hs; rw [Bool.and_eq_true] at hs
-        exact toTFlat_denote_opsDet b hs.1 _ ls _ nl
-    | _, .cons _ bs, hs, vs, ls, nv, nl, _, .there i => by
-        dsimp only [TBlocks.opsDet] at hs; rw [Bool.and_eq_true] at hs
-        exact toTBlocks_denote_opsDet bs hs.2 vs ls nv nl i
-
-private theorem func_renorm_opsDet {as rs : List Ty} (f : Func as rs) (hdet : f.opsDet = true) :
-    (Func.renorm f).opsDet = true :=
-  toTFlat_denote_opsDet (reifyFunc f) hdet _ _ _ _
-
 /-- `Module.inlinePlan` preserves `Module.opsDet` across arbitrary untrusted inlining plans. -/
 public theorem module_inlinePlan_opsDet {M : Module} (plan : InlPlan)
     (hwf : ∀ f ∈ M.fns, f.Wf) (hdet : M.opsDet = true) :
-    (M.inlinePlan plan).opsDet = true := by
-  have hP := inlineFnsPlan_preserve (fun fn => fn.Wf ∧ fn.opsDet = true) plan
-    (fun cands fn hc hfn => by
-      refine ⟨Fn.renorm_wf _, func_renorm_opsDet _ ?_⟩
-      dsimp only [Fn.inline, Fn.opsDet, Func.opsDet, reifyFunc] at hfn ⊢
-      exact inlineExpr_opsDet hc (hfn.1 K K KL KL (Tup.levels fn.as 0) (Tup.levels fn.as 0))
-        fn.as.length 0 fn.as.length 0 hfn.2)
-    [] M.fns (fun _ h => nomatch h) (fun f hf => ⟨hwf f hf, List.all_eq_true.mp hdet f hf⟩)
-  rw [Module.opsDet, List.all_eq_true]
-  intro f hf
-  exact (hP f hf).2
+    (M.inlinePlan plan).opsDet = true :=
+  Module.inlinePlan_opsDet plan hwf hdet
 
 /-- `Driver.bv_solve_bytes` uses solely deterministic QBE operations (`opsDet = true`). -/
 public theorem bvSolveBytes_opsDet : Driver.bv_solve_bytes.opsDet = true :=
@@ -413,7 +215,7 @@ public theorem bv_solve_bytes_lt128_eq {M : Module}
     fun _ _ _ _ _ _ _ ⟨b, f, res, hl, hr, hn, ho⟩ => ⟨b, hl, f, res, hr, hn, ho⟩
   obtain ⟨fuel_run, res, hrun, hne, hok⟩ :=
     wp_terminates_flat hterm Q (fun _ _ _ _ => False)
-      (reifyFunc Driver.bv_solve_bytes_body) [] [] (pushTup args []) m .nil hren
+      (reifyFunc Driver.bv_solve_bytes_body) (by t_kernel_rfl) [] [] (pushTup args []) m .nil hren
   cases res with
   | outOfFuel => exact False.elim (hne rfl)
   | ub => exact False.elim hok
@@ -476,6 +278,9 @@ private theorem kbPlanLinked_interpModule_kissat
         hrun, (fun h => by cases h), ⟨rfl, rfl⟩⟩
     have hwpK := hK_ok.ofModule.wp_mem hfnK
       ⟨List.mem_append_left _ (List.mem_map_of_mem hfnK), hspec⟩
+    haveI : ModuleNoStackAlloc (kissatModule.inlinePlan fullPlan) :=
+      ModuleNoStackAlloc.of_opsDet (Module.inlinePlan_opsDet fullPlan
+        (fun fn hfn => full_moduleOk.wf_mem hfn) kissatModule_opsDet)
     obtain ⟨fuelK, rK, mK', hrunK, hrK_eq, hmK_eq⟩ :=
       interpFn_terminates_of_wp hK_ok rfl hfnK hwpK
     subst hrK_eq; subst hmK_eq
@@ -647,7 +452,7 @@ public theorem kbPlanLinked_kissatOverlay_strong
       (bytes (w + kcap) dbs ⋆ bytes w kw ⋆ Rm) mk →
       (Eq ((dbs.At (w + kcap)).union (kw.At w)) ⋆ Rm) mk := by
     intro w kw Rm mk hmk
-    have hre : ((bytes (w + kcap) dbs ⋆ bytes w kw) ⋆ Rm) mk := sep_cast hmk (by ac_rfl)
+    have hre : ((bytes (w + kcap) dbs ⋆ bytes w kw) ⋆ Rm) mk := by fperm hmk
     refine sep_mono (fun x hx => ?_) hre
     obtain ⟨a, b, rfl, _, ha, hb⟩ := sep_iff.mp hx
     rw [← ha, ← hb]
@@ -720,7 +525,7 @@ public theorem kbPlanLinked_kissatOverlay_strong
       intro w wO Rm ms mf h1 h2
       have h3 : ((bytes (w + kcap) dbs ⋆ bytes w wO) ⋆ Rm) mf :=
         sep_mono (fun _ hx => by rw [← hx]; exact h1) h2
-      exact sep_cast h3 (by ac_rfl)
+      fperm h3
     refine ⟨fuelK₁, fuelK₂, res₁.1.1, wO₁, wO₂, m₁_fin, m₂_fin,
       kbPlanLinked_kissat_sig_mem, hmodK₁, hmodK₂', hwO1_len, hwO2_len,
       hfin_sep hm_wO1 hF₁_fin, hfin_sep hm_wO2 hF₂_fin,
@@ -807,7 +612,7 @@ public theorem kbPlanLinked_kissatOverlay_strong
       have hd_nat : (w + kcap).toNat = w.toNat + kcap.toNat := by
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
       have hm_reg : (Solver.solveBytesMem (w + kcap) w dbs kcap.toNat ⋆ Rm) mk := by
-        have h1 : ((bytes (w + kcap) dbs ⋆ bytes w kw) ⋆ Rm) mk := sep_cast hmk (by ac_rfl)
+        have h1 : ((bytes (w + kcap) dbs ⋆ bytes w kw) ⋆ Rm) mk := by fperm hmk
         exact sep_mono (fun _ hx => sep_mono_r (fun _ hb => ⟨kw, hkwl, hb.symm⟩) hx) h1
       have hwp_k : fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
           (w + kcap, BitVec.ofNat 64 dbs.length, w, kcap, fuel, ()) mk
@@ -846,5 +651,13 @@ public theorem kbPlanLinked_kissatOverlay
   exact ⟨f1, f2, rK, kwO1, kwO2, m1f, m2f, hsig, hr1, hr2, hl1, hl2, hm1f, hm2f, hlt, fun hr =>
     let ⟨a, b, c, d, e, f⟩ := h10k hr
     ⟨a, b, c, d, by rw [loadWord64LE_eq_readU64LE d]; exact f, e⟩⟩
+
+private theorem bvFiDetOverlay_std3_bundle : True := by
+  let _ := @module_inlinePlan_opsDet; let _ := @kbPlanLinkedMod_opsDet
+  let _ := @bv_solve_bytes_lt128_eq; let _ := @kbPlanLinked_kissatOverlay_strong
+  let _ := @kbPlanLinked_kissatOverlay
+  trivial
+
+#assert_std3 bvFiDetOverlay_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp

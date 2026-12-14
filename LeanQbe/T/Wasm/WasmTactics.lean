@@ -20,8 +20,7 @@ Centralizes reusable proof automation for `LeanQbe.T.Wasm`:
 * `wasm_trap` and recursive `wasm_pop_all` tactics peeling nested `Option`/`List`/`if` guards
   across `Wf`, `TFlat.supportsSource`, `wp`, `callsOk`, and `take_eq` goals.
 * `expr_congr!` automating `congrArg`/`funext` congruences on `Expr` and `Blocks`.
-* `wasm_dispatch!` and `wasm_seq_dispatch!` unifying the `5×` 25-constructor `WInstr` case splits
-  and `5×` `List WInstr` strong-induction dispatch across `Lower.lean` and `Safety.lean`.
+* `wasm_seq_fused!` unifying fused `next` instruction dispatch across `Lower*` and `Safety*`.
 -/
 
 set_option autoImplicit false
@@ -85,46 +84,24 @@ attribute [grind <=]
 
 /-- Close any trap, `none`, `false`, `trivial`, or `rfl` branch across `Wf`, `supportsSource`,
 `wp`, `callsOk`, and `take_eq` goals. -/
-macro "wasm_trap" : tactic => `(tactic| (
+fc_simp_set! wasmTrapSimpSet := [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, mkTrapExpr]
+fc_recipe! wasmTrapCloseR := "first
+  | exact True.intro | exact rfl | assumption | exact ‹_› | exact htrap | exact htrap _ _
+  | (apply mkTrapExpr_wf; assumption) | (apply mkTrapExpr_ss; assumption)"
+fc_recipe! wasmTrapR := "
   (try dsimp only)
   first
-  | exact True.intro
-  | exact rfl
-  | assumption
-  | exact ‹_›
-  | exact htrap
-  | exact htrap _ _
-  | (apply mkTrapExpr_wf; assumption)
-  | (apply mkTrapExpr_ss; assumption)
-  | (simp only [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, mkTrapExpr]
-     first
-     | exact True.intro
-     | exact rfl
-     | exact htrap
-     | exact htrap _ _
-     | assumption
-     | (apply mkTrapExpr_wf; assumption)
-     | (apply mkTrapExpr_ss; assumption))
-  | (simp_all only [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
-     first
-     | exact True.intro
-     | exact rfl
-     | exact htrap
-     | exact htrap _ _
-     | assumption
-     | (apply mkTrapExpr_wf; assumption)
-     | (apply mkTrapExpr_ss; assumption))))
+  | frecipe LeanQbe.T.Wasm.wasmTrapCloseR
+  | (fsimp [wasmTrapSimpSet]; frecipe LeanQbe.T.Wasm.wasmTrapCloseR)
+  | (simp_all only [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte];
+     frecipe LeanQbe.T.Wasm.wasmTrapCloseR)"
+macro "wasm_trap" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmTrapR)
 
 /-- Automatically discharge `congrArg` / `funext` pyramids on `Expr` and `Blocks`. -/
-syntax "expr_congr!" : tactic
-
-macro_rules
-  | `(tactic| expr_congr!) => `(tactic| (
-      repeat' first
-      | rfl
-      | assumption
-      | (apply funext; intro _; expr_congr!)
-      | congr 1))
+fc_recipe! exprCongrR := "
+  repeat' first | rfl | assumption |
+    (apply funext; intro _; frecipe LeanQbe.T.Wasm.exprCongrR) | congr 1"
+macro "expr_congr!" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.exprCongrR)
 
 section MetaTactics
 
@@ -385,37 +362,23 @@ elab "wasm_peel_step" : tactic => withMainContext do
 
 end MetaTactics
 
-macro "wasm_pop_all" : tactic => `(tactic| repeat wasm_peel_step)
-
-/-- Unified `WInstr` 25-constructor dispatcher across `Lower.lean` and `Safety.lean`. -/
-private meta def runWasmDispatch (instr : Lean.TSyntax `Lean.Parser.Tactic.elimTarget)
-    (tac : Option (Lean.TSyntax `Lean.Parser.Tactic.tacticSeq)) :
-    Lean.Elab.Tactic.TacticM Unit := do
-  let fnId := Lean.mkIdent `LeanQbe.T.Wasm.lowerSimpleInstr
-  let tail ← match tac with
-    | none => `(tactic| try wasm_pop_all)
-    | some t => `(tactic| try (wasm_pop_all; ($t); done))
-  Lean.Elab.Tactic.evalTactic (← `(tactic| (
-    cases $instr <;> dsimp only [$fnId:ident] <;> (try wasm_trap) <;> $tail)))
-
-elab "wasm_dispatch!" instr:Lean.Parser.Tactic.elimTarget : tactic =>
-  runWasmDispatch instr none
-
-elab "wasm_dispatch!" instr:Lean.Parser.Tactic.elimTarget "," t:tacticSeq : tactic =>
-  runWasmDispatch instr (some t)
+fc_recipe! wasmPopAllR := "repeat wasm_peel_step"
+macro "wasm_pop_all" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmPopAllR)
 
 /-- Unified fused `next` instruction dispatcher inside `lowerSeq_*_aux`. -/
-syntax "wasm_seq_fused!" ident "," Lean.Parser.Tactic.elimTarget "," ident "," tacticSeq : tactic
+fc_recipe! wasmSeqFbR (hfb) := "first | exact $hfb _ | exact $hfb _ _ _"
+syntax "wasm_seq_fused!" fcRecipeArg "," Lean.Parser.Tactic.elimTarget "," ident "," tacticSeq :
+  tactic
 
 macro_rules
-  | `(tactic| wasm_seq_fused! $hfb:ident, $rest, $rest':ident, $tac:tacticSeq) => `(tactic| (
+  | `(tactic| wasm_seq_fused! $hfb:fcRecipeArg, $rest, $rest':ident, $tac:tacticSeq) => `(tactic| (
       split
       · cases $rest with
-        | nil => first | exact $hfb _ | exact $hfb _ _ _
+        | nil => frecipe LeanQbe.T.Wasm.wasmSeqFbR $hfb
         | cons next $rest' =>
           cases next with
           | br_if _ | select | if_ _ _ _ => dsimp only; ($tac)
-          | _ => first | exact $hfb _ | exact $hfb _ _ _
-      · first | exact $hfb _ | exact $hfb _ _ _))
+          | _ => frecipe LeanQbe.T.Wasm.wasmSeqFbR $hfb
+      · frecipe LeanQbe.T.Wasm.wasmSeqFbR $hfb))
 
 end LeanQbe.T.Wasm

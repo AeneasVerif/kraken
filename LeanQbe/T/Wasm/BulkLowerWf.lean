@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Wasm.BulkLowerCore
 public import LeanQbe.T.LegalBase
 public import LeanQbe.T.WfLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Relational Well-Formedness (`Wf`) Proofs for `BulkLowerCore` (`LeanQbe.T.Wasm.BulkLowerWf`)
@@ -331,38 +332,54 @@ theorem TRel.step {α : Type} {f g : α → Type} {R : (a : α) → f a → g a 
     {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)} (hx : R a xs.1 ys.1)
     (hxs : TRel R xs.2 ys.2) : TRel R xs ys := .cons hx hxs
 
-syntax "wasm_mem_go" "[" term "]" : tactic
-macro_rules
-  | `(tactic| wasm_mem_go [()]) => `(tactic| first
-    | exact List.mem_cons_self | assumption | (apply List.mem_cons_of_mem; wasm_mem_go [()])
-    | (apply List.mem_append_left; wasm_mem_go [()])
-    | (apply List.mem_append_right; wasm_mem_go [()]))
-  | `(tactic| wasm_mem_go [((), $k:term)]) => `(tactic| first
-    | exact List.mem_cons_self | assumption | (apply List.mem_cons_of_mem; wasm_mem_go [((), $k)])
-    | (apply List.mem_append_left; wasm_mem_go [((), $k)])
-    | (apply List.mem_append_right; wasm_mem_go [((), $k)]) | (apply_assumption; wasm_mem_go [$k]))
-macro "wasm_mem" : tactic => `(tactic| (
+fc_recipe! wasmMemGoR := "first
+  | exact List.mem_cons_self | assumption
+  | (apply List.mem_cons_of_mem; frecipe LeanQbe.T.Wasm.wasmMemGoR)
+  | (apply List.mem_append_left; frecipe LeanQbe.T.Wasm.wasmMemGoR)
+  | (apply List.mem_append_right; frecipe LeanQbe.T.Wasm.wasmMemGoR)
+  | (apply_assumption; frecipe LeanQbe.T.Wasm.wasmMemGoR)"
+fc_recipe! wasmMemR := "
   (try dsimp only [Tup.zip, List.cons_append, List.nil_append] at *)
-  wasm_mem_go [((), ((), ((), ((), ((), ((), ((), ((), ((), ((), ((), ((), ((), ((), ((),
-    ((), ((), ((), ((), ((), ()))))))))))))))))))))]))
-macro "wasm_sub" : tactic => `(tactic| (intro _ _hq; wasm_mem))
-macro "wasm_arg" : tactic => `(tactic| ((try dsimp only); first
-  | assumption | exact ArgRel.imm _ | (refine ArgRel.var ?_; { wasm_mem })
-  | (refine ArgRel.mono ?_ (by assumption); { wasm_sub })))
-macro "wasm_tr" : tactic => `(tactic| ((try dsimp only); repeat (first
-  | exact .nil | (refine TRel.step ?_ ?_; { wasm_arg })
-  | (refine TRel.argRel_weaken ?_ (by assumption); { wasm_sub }))))
-macro "wasm_wf_step" : tactic => `(tactic| ((try dsimp only); first
-  | exact .hlt | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .ret ?_; { wasm_tr })
-  | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-  | (refine .store ?_ ?_ ?_; { wasm_arg }; { wasm_arg })
-  | (refine wf_load _ ?_ fun _ _ _ _ => ?_; { wasm_arg })
-  | (refine wf_let1 _ ?_ fun _ _ _ _ => ?_; { wasm_arg })
-  | (refine wf_let2 _ ?_ ?_ fun _ _ _ _ => ?_; { wasm_arg }; { wasm_arg })
-  | (refine wf_let3 _ ?_ ?_ ?_ fun _ _ _ _ => ?_; { wasm_arg }; { wasm_arg }; { wasm_arg })))
-macro "wasm_wf!" : tactic => `(tactic| repeat (any_goals wasm_wf_step))
+  frecipe LeanQbe.T.Wasm.wasmMemGoR"
+fc_recipe! wasmSubR := "intro _ _hq; frecipe LeanQbe.T.Wasm.wasmMemR"
+fc_recipe! wasmArgR := "(try dsimp only); first
+  | assumption | exact ArgRel.imm _ | (refine ArgRel.var ?_; { frecipe LeanQbe.T.Wasm.wasmMemR })
+  | (refine ArgRel.mono ?_ (by assumption); { frecipe LeanQbe.T.Wasm.wasmSubR })"
+fc_recipe! wasmTrR := "(try dsimp only); repeat (first
+  | exact .nil | (refine TRel.step ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine TRel.argRel_weaken ?_ (by assumption); { frecipe LeanQbe.T.Wasm.wasmSubR }))"
+fc_recipe! wasmWfStepR := "(try dsimp only); first
+  | exact .hlt | (refine mkTrapExpr_wf _ _ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine .ret ?_; { frecipe LeanQbe.T.Wasm.wasmTrR })
+  | (refine .jump ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmMemR }; { frecipe LeanQbe.T.Wasm.wasmTrR })
+  | (refine .jnz ?_ ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine .store ?_ ?_ ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
+      { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine wf_load _ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine wf_let1 _ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine wf_let2 _ ?_ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
+      { frecipe LeanQbe.T.Wasm.wasmArgR })
+  | (refine wf_let3 _ ?_ ?_ ?_ fun _ _ _ _ => ?_; { frecipe LeanQbe.T.Wasm.wasmArgR };
+      { frecipe LeanQbe.T.Wasm.wasmArgR }; { frecipe LeanQbe.T.Wasm.wasmArgR })"
+fc_recipe! wasmWfR := "repeat (any_goals frecipe LeanQbe.T.Wasm.wasmWfStepR)"
+macro "wasm_mem" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmMemR)
+macro "wasm_sub" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmSubR)
+macro "wasm_arg" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmArgR)
+macro "wasm_tr" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmTrR)
+macro "wasm_wf_step" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWfStepR)
+macro "wasm_wf!" : tactic => `(tactic| frecipe LeanQbe.T.Wasm.wasmWfR)
 
 end
+
+local fc_recipe! bulkWfStepR := "first
+  | (refine wBulkFuel _ (by wasm_arg) (by wasm_arg) ?_)
+  | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
+  | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
+  | (refine .store ?_ ?_ ?_; { wasm_arg }; { wasm_arg })
+  | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
+  | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg })
+  | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg })"
+local fc_recipe! bulkWfCoreR := "repeat (any_goals frecipe bulkWfStepR)"
 
 section
 variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
@@ -441,11 +458,7 @@ private theorem wCopyStep (fwd : Bool) (t : Ty) (b : BitVec 64)
     (hd : ArgRel G T.i64 d₁ d₂) (hs : ArgRel G T.i64 s₁ s₂) :
     Wf (rs := rs) G D (copyStepE fwd t b l₁ f₁ r₁ d₁ s₁) (copyStepE fwd t b l₂ f₂ r₂ d₂ s₂) := by
   cases fwd <;> dsimp only [copyStepE] <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
-    repeat (any_goals first
-      | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
-      | (refine .store ?_ ?_ ?_; { wasm_arg }; { wasm_arg })
-      | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
-      | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+    frecipe bulkWfCoreR
 private theorem wGroupLoop {ts : List Ty} {b₁ : Tup L₁ [ts] → Tup V₁ ts → Expr V₁ L₁ rs}
     {b₂ : Tup L₂ [ts] → Tup V₂ ts → Expr V₂ L₂ rs} {a₁ : Tup (Arg V₁) ts} {a₂ : Tup (Arg V₂) ts}
     (hb : ∀ l₁ l₂ xs₁ xs₂, Wf (Tup.zip xs₁ xs₂ ++ G) (⟨ts, l₁, l₂⟩ :: D)
@@ -487,10 +500,7 @@ public theorem emitAuxBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
     Wf G D (emitAuxBounds retTys ab₁ f₁ auxBytes i₁ arg bytes k₁)
            (emitAuxBounds retTys ab₂ f₂ auxBytes i₂ arg bytes k₂) := by
-  dsimp only [emitAuxBounds]; repeat (any_goals first
-    | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-    | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg }) | (apply hk <;> first | wasm_sub | wasm_arg)
-    | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+  dsimp only [emitAuxBounds]; frecipe bulkWfCoreR; apply hk <;> first | wasm_sub | wasm_arg
 public theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {mb₁ : Arg V₁ T.i64} {mb₂ : Arg V₂ T.i64}
     (hmb : ArgRel G T.i64 mb₁ mb₂) {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32}
@@ -498,9 +508,7 @@ public theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : Li
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs} (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') →
       ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
     Wf G D (emitMemAddrUnchecked mb₁ i₁ arg k₁) (emitMemAddrUnchecked mb₂ i₂ arg k₂) := by
-  dsimp only [emitMemAddrUnchecked]; repeat (any_goals first
-    | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg }) | (apply hk <;> first | wasm_sub | wasm_arg)
-    | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+  dsimp only [emitMemAddrUnchecked]; frecipe bulkWfCoreR; apply hk <;> first | wasm_sub | wasm_arg
 public theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ ml₁ f₁ : Arg V₁ T.i64}
     {vc₂ mb₂ ml₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂)
@@ -513,14 +521,9 @@ public theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
            (emitMemBounds retTys vc₂ mb₂ ml₂ f₂ i₂ arg checkEnd k₂) := by
   dsimp only [emitMemBounds]; refine wLet1 _ hi fun _ _ => wLet2 _ (by wasm_arg) (.imm _)
     fun _ _ => .group (sig := [[]]) (fun _ _ => .cons (fun _ _ => by
-      dsimp only [Tup.zip, List.cons_append, List.nil_append]; repeat (any_goals first
-        | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg })
-        | (apply hk <;> first | wasm_sub | wasm_arg))) .nil) fun _ _ => by
-      dsimp only [Tup.zip, List.cons_append, List.nil_append]; repeat (any_goals first
-        | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-        | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
-        | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
-        | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+      dsimp only [Tup.zip, List.cons_append, List.nil_append]; frecipe bulkWfCoreR
+      apply hk <;> first | wasm_sub | wasm_arg) .nil) fun _ _ => by
+      dsimp only [Tup.zip, List.cons_append, List.nil_append]; frecipe bulkWfCoreR
 public theorem emitMemSize_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
     (hvc : ArgRel G T.i64 vc₁ vc₂)
@@ -536,10 +539,7 @@ private theorem emitMemZeroPage_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     Wf G D (emitMemZeroPage p₁ k₁) (emitMemZeroPage p₂ k₂) :=
   .group (sig := [[]]) (fun _ _ => .cons (fun _ _ => hk.weaken_D fun _ h => by wasm_mem) .nil)
     fun _ _ => wGroupLoop (fun _ _ ⟨_, _, ⟨⟩⟩ ⟨_, _, ⟨⟩⟩ => by
-      refine wCmpJnz .eq 0#64 (by wasm_arg) ?_ ?_ <;> repeat (any_goals first
-        | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr })
-        | (refine .store ?_ ?_ ?_; { wasm_arg }; { wasm_arg })
-        | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))) (by wasm_tr)
+      refine wCmpJnz .eq 0#64 (by wasm_arg) ?_ ?_ <;> frecipe bulkWfCoreR) (by wasm_tr)
 private theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64, T.i32]} {j₂ : L₂ [T.i64, T.i32]}
     (hj : ⟨[T.i64, T.i32], j₁, j₂⟩ ∈ D) {pl₁ nl₁ f₁ d₁ sp₁ : Arg V₁ T.i64}
@@ -570,10 +570,7 @@ public theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
       dsimp only [emitMemGrow, Tup.zip, List.cons_append, List.nil_append]; repeat (any_goals first
         | exact emitMemGrowLoop_wf retTys (by wasm_mem) (by wasm_arg) (by wasm_arg) (by wasm_arg)
             (by wasm_arg) (by wasm_arg) (by wasm_arg)
-        | (refine .jump ?_ ?_; { wasm_mem }; { wasm_tr }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-        | (refine wLoad _ ?_ fun _ _ => ?_; { wasm_arg })
-        | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg })
-        | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+        | frecipe bulkWfStepR)
 private theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {bv₁ : Arg V₁ T.i8} {bv₂ : Arg V₂ T.i8} {f₁ r₁ dp₁ : Arg V₁ T.i64}
@@ -605,11 +602,7 @@ public theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
       (∀ p ∈ D, p ∈ D') → ∀ {f₁' f₂'}, ArgRel G' T.i64 f₁' f₂' → Wf G' D' (k₁ f₁') (k₂ f₂')) :
     Wf G D (emitMemFill retTys vc₁ mb₁ f₁ d₁ v₁ n₁ k₁)
            (emitMemFill retTys vc₂ mb₂ f₂ d₂ v₂ n₂ k₂) := emitLoadMemLen_wf hvc fun _ _ _ _ => by
-    dsimp only; repeat (any_goals first
-      | (refine wBulkFuel _ (by wasm_arg) (by wasm_arg) ?_)
-      | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-      | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg })
-      | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+    dsimp only; frecipe bulkWfCoreR
     refine .group (sig := [[T.i64]]) (fun _ _ => .cons (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by
       dsimp only [Tup.zip, List.cons_append, List.nil_append]
       apply hk <;> first | wasm_sub | wasm_arg) .nil) fun _ _ => by
@@ -645,11 +638,7 @@ public theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
       (∀ p ∈ D, p ∈ D') → ∀ {f₁' f₂'}, ArgRel G' T.i64 f₁' f₂' → Wf G' D' (k₁ f₁') (k₂ f₂')) :
     Wf G D (emitMemCopy retTys vc₁ mb₁ f₁ d₁ s₁ n₁ k₁)
            (emitMemCopy retTys vc₂ mb₂ f₂ d₂ s₂ n₂ k₂) := emitLoadMemLen_wf hvc fun _ _ _ _ => by
-    dsimp only; repeat (any_goals first
-      | (refine wBulkFuel _ (by wasm_arg) (by wasm_arg) ?_)
-      | (refine mkTrapExpr_wf _ _ ?_; { wasm_arg }) | (refine .jnz ?_ ?_ ?_; { wasm_arg })
-      | (refine wLet1 _ ?_ fun _ _ => ?_; { wasm_arg })
-      | (refine wLet2 _ ?_ ?_ fun _ _ => ?_; { wasm_arg }; { wasm_arg }))
+    dsimp only; frecipe bulkWfCoreR
     refine .group (sig := [[T.i64]]) (fun _ _ => .cons (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by
       dsimp only [Tup.zip, List.cons_append, List.nil_append]
       apply hk <;> first | wasm_sub | wasm_arg) .nil) fun _ _ => by

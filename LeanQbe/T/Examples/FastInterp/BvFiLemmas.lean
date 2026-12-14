@@ -15,6 +15,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Bitblast FastInterp Base-0 Wrapper Proofs (`FastInterp.BvFiLemmas`)
@@ -249,11 +252,8 @@ private theorem bvFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
   refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
-    fiPtrOut_n_fit hfit, ?_, ?_⟩
-  · rw [hn]; exact sep_cast hm (by ac_rfl)
-  · intro r m' hpost hm'
-    rw [hn] at hm'
-    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+    fiPtrOut_n_fit hfit, by rw [hn]; fperm hm, fun _ _ hpost hm' => ?_⟩
+  rw [hn] at hm'; exact ⟨hpost, by fperm hm'⟩
 
 /-- Parametric canonical `FI6`-ready base-0 `Func.wp` for `bv_solve_fi` over any `(M, Γ)`. -/
 public theorem bv_solve_fi_base0_wp_of {M : Module} {Γ : Env}
@@ -370,5 +370,12 @@ public theorem bv_solve_fi_base0_detOutcome (bs1 bs2 : List UInt8) (n : Nat)
         (fiCanonArgs bs1.length bs2.length n) ((fiInitBytes bs1 bs2 n).At 0#64) =
         .ok out.1 out.2 :=
   bv_solve_fi_base0_detOutcome_pkg kissatUnsatPkg rfl rfl bs1 bs2 n hfit
+
+private theorem bvFiLemmas_std3_bundle : True := by
+  let _ := @bv_solve_fi_wp; let _ := @kbFiMod_moduleOk
+  let _ := @bv_solve_fi_base0_wp; let _ := @bv_solve_fi_base0_detOutcome
+  trivial
+
+#assert_std3 bvFiLemmas_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp

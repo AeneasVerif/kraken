@@ -16,7 +16,10 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # CEC v2 Hybrid FastInterp Base-0 Wrapper Proofs (`FastInterp.CecHybridFiLemmas`)
@@ -127,7 +130,7 @@ private theorem array64_six_eq (w x0 x1 x2 x3 x4 x5 : BitVec 64) :
     (cell64 (w + 8#64 + 8#64 + 8#64) x3 ⋆ (cell64 (w + 8#64 + 8#64 + 8#64 + 8#64) x4 ⋆
       cell64 (w + 8#64 + 8#64 + 8#64 + 8#64 + 8#64) x5))))) = _
   rw [h1, h2, h3, h4]
-  ac_rfl
+  sep_perm
 
 private theorem array64_three_eq (v y0 y1 y2 : BitVec 64) :
     array64 v [y0, y1, y2] =
@@ -136,7 +139,7 @@ private theorem array64_three_eq (v y0 y1 y2 : BitVec 64) :
   have h1 : v + 8#64 + 8#64 = v + 16#64 := by rw [BitVec.add_assoc]; rfl
   change (cell64 v y0 ⋆ (cell64 (v + 8#64) y1 ⋆ cell64 (v + 8#64 + 8#64) y2)) = _
   rw [h1]
-  ac_rfl
+  sep_perm
 
 private theorem hyb_hdr_region_eq (w : BitVec 64) :
     region w 128 =
@@ -152,19 +155,19 @@ private theorem hyb_hdr_region_eq (w : BitVec 64) :
     have hp : (w + 64#64) + BitVec.ofNat 64 24 = w + 88#64 := by rw [BitVec.add_assoc]; rfl
     rw [region_split_eq (a := w + 64#64) (n1 := 24) (n2 := 40) (n := 64) rfl (by decide), hp]
   rw [h1, h2, h3]
-  ac_rfl
+  sep_perm
 
 private theorem hyb_hdr_split {w : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region w 128 ⋆ R) m) :
     ∃ x0 x1 x2 x3 x4 x5 y0 y1 y2 : BitVec 64,
-      (cell64 w x0 ⋆ cell64 (w + 8#64) x1 ⋆ cell64 (w + 16#64) x2 ⋆
-        cell64 (w + 24#64) x3 ⋆ cell64 (w + 32#64) x4 ⋆ cell64 (w + 40#64) x5 ⋆
-        cell64 (w + 64#64) y0 ⋆ cell64 (w + 64#64 + 8#64) y1 ⋆
-        cell64 (w + 64#64 + 16#64) y2 ⋆
-        region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R) m := by
+      (cell64 w x0 ⋆ (cell64 (w + 8#64) x1 ⋆ (cell64 (w + 16#64) x2 ⋆
+        (cell64 (w + 24#64) x3 ⋆ (cell64 (w + 32#64) x4 ⋆ (cell64 (w + 40#64) x5 ⋆
+        (cell64 (w + 64#64) y0 ⋆ (cell64 (w + 64#64 + 8#64) y1 ⋆
+        (cell64 (w + 64#64 + 16#64) y2 ⋆
+        (region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R)))))))))) m := by
   rw [hyb_hdr_region_eq w] at hm
   have hm1 : (region w 48 ⋆ (region (w + 64#64) 24 ⋆
-      (region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R))) m := sep_cast hm (by ac_rfl)
+      (region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R))) m := by fperm hm
   obtain ⟨m1, m2, hu1, hd1, h48, hr1⟩ := sep_iff.mp hm1
   obtain ⟨xs, hxs_len, hxs⟩ := region_to_array64 6 (by decide) h48
   rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩ <;>
@@ -175,7 +178,7 @@ private theorem hyb_hdr_split {w : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   rcases ys with _ | ⟨y0, _ | ⟨y1, _ | ⟨y2, _ | ⟨_, _⟩⟩⟩⟩ <;> try (simp at hys_len; done)
   rw [array64_three_eq] at hys
   have hm_all := sep_iff.mpr ⟨m1, m2, hu1, hd1, hxs, sep_iff.mpr ⟨m3, m4, hu2, hd2, hys, hr2⟩⟩
-  exact ⟨x0, x1, x2, x3, x4, x5, y0, y1, y2, sep_cast hm_all (by ac_rfl)⟩
+  exact ⟨x0, x1, x2, x3, x4, x5, y0, y1, y2, by fperm hm_all⟩
 
 private theorem hyb_hdr_restore {w : BitVec 64} {d : CecHybDescState}
     {v0 v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -193,8 +196,7 @@ private theorem hyb_hdr_restore {w : BitVec 64} {d : CecHybDescState}
   have hm1 : (cecHybDescMem w d ⋆
       ((cell64 (w + 64#64) v0 ⋆ cell64 (w + 64#64 + 8#64) v1 ⋆
           cell64 (w + 64#64 + 16#64) v2) ⋆
-        (region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R))) m :=
-    sep_cast hm (by ac_rfl)
+        (region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ R))) m := by fperm hm
   rw [hdesc, hvm] at hm1
   have hm2 : (region w 48 ⋆
       (array64 (w + 64#64) [v0, v1, v2] ⋆
@@ -206,7 +208,31 @@ private theorem hyb_hdr_restore {w : BitVec 64} {d : CecHybDescState}
     sep_mono_r
       (fun _ hr => sep_mono (fun _ h => array64_to_region_len (n := 3) rfl (by decide) h) hr) hm2
   rw [hyb_hdr_region_eq w]
-  exact sep_cast hm3 (by ac_rfl)
+  fperm hm3
+
+private theorem store_cell64_3 {a0 a1 a2 x0 x1 x2 : BitVec 64} (v0 v1 v2 : BitVec 64)
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell64 a0 x0 ⋆ (cell64 a1 x1 ⋆ (cell64 a2 x2 ⋆ R))) m) :
+    let m1 := storeMem m i64 a0 v0
+    let m2 := storeMem m1 i64 a1 v1
+    let m3 := storeMem m2 i64 a2 v2
+    storeOk m i64 a0 ∧ storeOk m1 i64 a1 ∧ storeOk m2 i64 a2 ∧
+      (cell64 a0 v0 ⋆ (cell64 a1 v1 ⋆ (cell64 a2 v2 ⋆ R))) m3 := by
+  intro m1 m2 m3
+  have ⟨h0, hm1⟩ := store_cell64 v0 hm
+  have hm1' : (cell64 a1 x1 ⋆ (cell64 a0 v0 ⋆ (cell64 a2 x2 ⋆ R))) m1 := by fperm hm1
+  have ⟨h1, hm2⟩ := store_cell64 v1 hm1'
+  have hm2' : (cell64 a2 x2 ⋆ (cell64 a0 v0 ⋆ (cell64 a1 v1 ⋆ R))) m2 := by fperm hm2
+  have ⟨h2, hm3⟩ := store_cell64 v2 hm2'
+  exact ⟨h0, h1, h2, by fperm hm3⟩
+
+private theorem sep_rot3 {A B C X Y Z W : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (X ⋆ (Y ⋆ (Z ⋆ W)))))) m) :
+    (X ⋆ (Y ⋆ (Z ⋆ (A ⋆ (B ⋆ (C ⋆ W)))))) m := by fperm h
+
+private theorem sep_rot6 {A B C D E F X Y Z W : Mem 64 → Prop} {m : Mem 64}
+    (h : (D ⋆ (E ⋆ (F ⋆ (A ⋆ (B ⋆ (C ⋆ (X ⋆ (Y ⋆ (Z ⋆ W))))))))) m) :
+    (X ⋆ (Y ⋆ (Z ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ W))))))))) m := by fperm h
 
 private theorem hyb_wp_group {Γ : Env} {rs : List Ty} {sig : List (List Ty)}
     {Q : Post rs} {X : XPost} (bodies : Tup Cont sig → Blocks Val Cont rs sig)
@@ -440,8 +466,7 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
       dsimp only [remBV]
       rw [BitVec.toNat_sub_of_le h128_le, havail_nat,
         show (128#64 : BitVec 64).toNat = 128 from rfl]
-    have hm_top : (bytes 0#64 bs1 ⋆ (bytes p2 bs2 ⋆ region po n.toNat ⋆ R)) m :=
-      sep_cast hm (by ac_rfl)
+    have hm_top : (bytes 0#64 bs1 ⋆ (bytes p2 bs2 ⋆ region po n.toNat ⋆ R)) m := by fperm hm
     have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
     c0_hstraight
     refine ⟨readU64LE bs1 0, hld, ?_⟩
@@ -528,7 +553,7 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
                   region_carve_split (w := w + 128#64 + wcap) (wcap := workCap) (by omega)
                     (by have := hostRem.isLt; omega), ← har_nat]
               dsimp only [wmemPtr, workPtr, arWorkPtr]
-              ac_rfl
+              sep_perm
             have hmem_outer :
                 (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) =
                 (region w 128 ⋆
@@ -537,99 +562,51 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
                     region arWorkPtr arWorkCap.toNat ⋆ Rbase)) := by
               rw [bytes_zero_split16 h16 (by omega), hreg_decomp]
               dsimp only [Rbase, fiInnerInPtr]
-              ac_rfl
+              sep_perm
             obtain ⟨x0, x1, x2, x3, x4, x5, y0, y1, y2, hm_cells⟩ :=
               hyb_hdr_split (hmem_outer ▸ hm)
             let Rpad : Mem 64 → Prop :=
               region (w + 48#64) 16 ⋆ region (w + 88#64) 40 ⋆ Rbase
-            let Rrest : Mem 64 → Prop :=
-              bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-                region wmemPtr wcap.toNat ⋆ region workPtr workCap.toNat ⋆
-                region arWorkPtr arWorkCap.toNat ⋆ Rpad
             let d : CecHybDescState :=
               { work_ptr := workPtr, work_cap := workCap, ar_work_ptr := arWorkPtr,
                 ar_work_cap := arWorkCap, wasm_fuel := wasmFuel, reserved := 0#64 }
-            have hs0 : (cell64 w x0 ⋆ (cell64 (w + 8#64) x1 ⋆ cell64 (w + 16#64) x2 ⋆
-                cell64 (w + 24#64) x3 ⋆ cell64 (w + 32#64) x4 ⋆ cell64 (w + 40#64) x5 ⋆
-                cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) m := by
-              dsimp only [Rrest, Rpad, vmCtx]; exact sep_cast hm_cells (by ac_rfl)
-            have ⟨hok0, hm1⟩ := store_cell64 workPtr hs0
-            have hs1 : (cell64 (w + 8#64) x1 ⋆ (cell64 w workPtr ⋆ cell64 (w + 16#64) x2 ⋆
-                cell64 (w + 24#64) x3 ⋆ cell64 (w + 32#64) x4 ⋆ cell64 (w + 40#64) x5 ⋆
-                cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ := sep_cast hm1 (by ac_rfl)
-            have ⟨hok1, hm2⟩ := store_cell64 workCap hs1
-            have hs2 : (cell64 (w + 16#64) x2 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 24#64) x3 ⋆ cell64 (w + 32#64) x4 ⋆ cell64 (w + 40#64) x5 ⋆
-                cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ := sep_cast hm2 (by ac_rfl)
-            have ⟨hok2, hm3⟩ := store_cell64 arWorkPtr hs2
-            have hs3 : (cell64 (w + 24#64) x3 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 32#64) x4 ⋆ cell64 (w + 40#64) x5 ⋆
-                cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ := sep_cast hm3 (by ac_rfl)
-            have ⟨hok3, hm4⟩ := store_cell64 arWorkCap hs3
-            have hs4 : (cell64 (w + 32#64) x4 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 24#64) arWorkCap ⋆
-                cell64 (w + 40#64) x5 ⋆ cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ := sep_cast hm4 (by ac_rfl)
-            have ⟨hok4, hm5⟩ := store_cell64 wasmFuel hs4
-            have hs5 : (cell64 (w + 40#64) x5 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 24#64) arWorkCap ⋆
-                cell64 (w + 32#64) wasmFuel ⋆ cell64 vmCtx y0 ⋆ cell64 (vmCtx + 8#64) y1 ⋆
-                cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ := sep_cast hm5 (by ac_rfl)
-            have ⟨hok5, hm6⟩ := store_cell64 0#64 hs5
-            have hs6 : (cell64 vmCtx y0 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 24#64) arWorkCap ⋆
-                cell64 (w + 32#64) wasmFuel ⋆ cell64 (w + 40#64) 0#64 ⋆
-                cell64 (vmCtx + 8#64) y1 ⋆ cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ :=
-              sep_cast hm6 (by ac_rfl)
-            have ⟨hok6, hm7⟩ := store_cell64 wmemPtr hs6
-            have hs7 : (cell64 (vmCtx + 8#64) y1 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 24#64) arWorkCap ⋆
-                cell64 (w + 32#64) wasmFuel ⋆ cell64 (w + 40#64) 0#64 ⋆
-                cell64 vmCtx wmemPtr ⋆ cell64 (vmCtx + 16#64) y2 ⋆ Rrest)) _ :=
-              sep_cast hm7 (by ac_rfl)
-            have ⟨hok7, hm8⟩ := store_cell64 memLen hs7
-            have hs8 : (cell64 (vmCtx + 16#64) y2 ⋆ (cell64 w workPtr ⋆ cell64 (w + 8#64) workCap ⋆
-                cell64 (w + 16#64) arWorkPtr ⋆ cell64 (w + 24#64) arWorkCap ⋆
-                cell64 (w + 32#64) wasmFuel ⋆ cell64 (w + 40#64) 0#64 ⋆
-                cell64 vmCtx wmemPtr ⋆ cell64 (vmCtx + 8#64) memLen ⋆ Rrest)) _ :=
-              sep_cast hm8 (by ac_rfl)
-            have ⟨hok8, hm9⟩ := store_cell64 wcap hs8
+            let m3 := storeMem (storeMem (storeMem m i64 w workPtr)
+              i64 (w + 8#64) workCap) i64 (w + 16#64) arWorkPtr
+            let m6 := storeMem (storeMem (storeMem m3 i64 (w + 24#64) arWorkCap)
+              i64 (w + 32#64) wasmFuel) i64 (w + 40#64) 0#64
+            let m9 := storeMem (storeMem (storeMem m6 i64 (w + 64#64) wmemPtr)
+              i64 (w + 64#64 + 8#64) memLen) i64 (w + 64#64 + 16#64) wcap
+            have ⟨hok0, hok1, hok2, hm3⟩ := store_cell64_3 workPtr workCap arWorkPtr hm_cells
+            have ⟨hok3, hok4, hok5, hm6⟩ :=
+              store_cell64_3 arWorkCap wasmFuel 0#64 (sep_rot3 hm3)
+            have ⟨hok6, hok7, hok8, hm9⟩ :=
+              store_cell64_3 wmemPtr memLen wcap (sep_rot6 hm6)
             dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals]
             refine ⟨hok0, hok1, hok2, hok3, hok4, hok5, hok6, hok7, hok8, ?_⟩
-            have hm9_work := sep_cast hm9
-              (P' := region workPtr workCap.toNat ⋆
+            have hm9_work : (region workPtr workCap.toNat ⋆
                 (cecHybDescMem w d ⋆
                   (cell64 vmCtx wmemPtr ⋆ cell64 (vmCtx + 8#64) memLen ⋆
                     cell64 (vmCtx + 16#64) wcap ⋆ region wmemPtr wcap.toNat ⋆ emp) ⋆
                   bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-                  region arWorkPtr arWorkCap.toNat ⋆ Rpad))
-              (by
-                dsimp only [cecHybDescMem, d, Rrest, Rpad, vmCtx]
-                rw [Std.ExtHashMap.sep_emp]; ac_rfl)
+                  region arWorkPtr arWorkCap.toNat ⋆ Rpad)) m9 := by
+              dsimp only [cecHybDescMem, d, Rpad, vmCtx]
+              fperm hm9
             obtain ⟨workBs, hworkBs_len, hm9_bm0⟩ :=
               region_to_bytesMem_frame (by have := workCap.isLt; omega) hm9_work
-            have hw := sep_cast hm9_bm0
-              (P' := (cell64 vmCtx wmemPtr ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+            have hw : ((cell64 vmCtx wmemPtr ⋆ cell64 (vmCtx + 8#64) memLen ⋆
                   cell64 (vmCtx + 16#64) wcap ⋆ region wmemPtr wcap.toNat ⋆ emp) ⋆
                 (cecHybDescMem w d ⋆ bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
                   bytes p2 bs2 ⋆ bytesMem workPtr workBs ⋆
-                  region arWorkPtr arWorkCap.toNat ⋆ Rpad))
-              (by ac_rfl)
-            have hw' := sep_mono
-              (fun _ h => (⟨memLen, hml_le, h⟩ : cecWasmMem vmCtx wmemPtr wcap _)) hw
-            have hm9_wasm := sep_cast hw'
-              (P' := cecHybDescMem w d ⋆ bytesMem fiInnerInPtr (FiHdr.payload bs1) ⋆
+                  region arWorkPtr arWorkCap.toNat ⋆ Rpad)) m9 := by fperm hm9_bm0
+            have hw' := sep_mono (P' := cecWasmMem vmCtx wmemPtr wcap)
+              (fun _ h => ⟨memLen, hml_le, h⟩) hw
+            have hm9_wasm : (cecHybDescMem w d ⋆ bytesMem fiInnerInPtr (FiHdr.payload bs1) ⋆
                 bytesMem p2 bs2 ⋆ bytesMem workPtr workBs ⋆
                 region arWorkPtr arWorkCap.toNat ⋆
-                cecWasmMem vmCtx wmemPtr wcap ⋆ Rpad)
-              (by
-                rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega),
-                  bytesMem_eq_bytes p2 _ (by omega)]
-                ac_rfl)
+                cecWasmMem vmCtx wmemPtr wcap ⋆ Rpad) m9 := by
+              rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega),
+                bytesMem_eq_bytes p2 _ (by omega)]
+              fperm hw'
             refine ⟨fun rs m' => CecHybFiPost bs1 rs.1 ∧
                 (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) m',
               X, ?_, ?_, fun _ _ _ _ h => h⟩
@@ -643,26 +620,16 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
               intro res workBs' m' hwl' hdom h20 h10 hm'
               rw [bytesMem_eq_bytes fiInnerInPtr _ (by omega),
                 bytesMem_eq_bytes p2 _ (by omega)] at hm'
-              have hm'_wk :
-                  (bytesMem workPtr workBs' ⋆
-                    (cecWasmMem vmCtx wmemPtr wcap ⋆
-                      (cecHybDescMem w d ⋆ bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-                        bytes p2 bs2 ⋆ region arWorkPtr arWorkCap.toNat ⋆ Rpad))) m' :=
-                sep_cast hm' (by ac_rfl)
-              have hm'_r1 :
-                  (region workPtr workCap.toNat ⋆
-                    (cecWasmMem vmCtx wmemPtr wcap ⋆
-                      (cecHybDescMem w d ⋆ bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-                        bytes p2 bs2 ⋆ region arWorkPtr arWorkCap.toNat ⋆ Rpad))) m' :=
-                sep_mono
-                  (fun _ hb => bytesMem_to_region_len hwl' (by have := workCap.isLt; omega) hb)
-                  hm'_wk
-              have hm'_w0 :
+              have hm'_r1 := sep_mono
+                (fun _ hb => bytesMem_to_region_len hwl' (by have := workCap.isLt; omega) hb)
+                (by fperm hm' : (bytesMem workPtr workBs' ⋆
                   (cecWasmMem vmCtx wmemPtr wcap ⋆
-                    (cecHybDescMem w d ⋆ region workPtr workCap.toNat ⋆
-                      bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
-                      region arWorkPtr arWorkCap.toNat ⋆ Rpad)) m' :=
-                sep_cast hm'_r1 (by ac_rfl)
+                    (cecHybDescMem w d ⋆ bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+                      bytes p2 bs2 ⋆ region arWorkPtr arWorkCap.toNat ⋆ Rpad))) m')
+              have hm'_w0 : (cecWasmMem vmCtx wmemPtr wcap ⋆
+                  (cecHybDescMem w d ⋆ region workPtr workCap.toNat ⋆
+                    bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+                    region arWorkPtr arWorkCap.toNat ⋆ Rpad)) m' := by fperm hm'_r1
               obtain ⟨mw, mr, hu, hd, ⟨memLen', _, hw_inv⟩, hmr⟩ := sep_iff.mp hm'_w0
               rw [Std.ExtHashMap.sep_emp] at hw_inv
               have hm'_flat := sep_iff.mpr ⟨mw, mr, hu, hd, hw_inv, hmr⟩
@@ -671,7 +638,7 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
                 (R := bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
                   region wmemPtr wcap.toNat ⋆ region workPtr workCap.toNat ⋆
                   region arWorkPtr arWorkCap.toNat ⋆ Rbase)
-                (sep_cast hm'_flat (by dsimp only [Rpad, vmCtx]; ac_rfl))
+                (by dsimp only [Rpad, vmCtx] at hm'_flat; fperm hm'_flat)
               exact ⟨⟨hdom, h20, h10⟩, hmem_outer.symm ▸ hm'_hdr⟩
             · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
               c0_hstraight
@@ -975,5 +942,12 @@ public theorem cec_hyb_check_fi_base0_detOutcome (pkg : AriscaWasmGuestPkg)
     (fun _ _ _ _ hsp =>
       cecHybClosedEnvOf_cecCheckBytesHybrid_of_spec pkg (kissatModule.inlinePlan fullPlan) hsp)
     bs1 bs2 n hfit
+
+private theorem cecHybridFiLemmas_std3_bundle : True := by
+  let _ := @cec_hyb_check_fi_wp; let _ := @cecHybFiMod_moduleOk
+  let _ := @cec_hyb_check_fi_base0_wp; let _ := @cec_hyb_check_fi_base0_detOutcome
+  trivial
+
+#assert_std3 cecHybridFiLemmas_std3_bundle
 
 end LeanQbe.T.Examples.FastInterp
