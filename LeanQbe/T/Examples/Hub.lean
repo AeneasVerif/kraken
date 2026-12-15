@@ -1413,8 +1413,11 @@ public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore2
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq2
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq3
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpInfer
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpRecursor
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpWhnf
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Infer
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWitness
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp
