@@ -7489,8 +7489,8 @@ static void surf_finalize_and_certify(const BrepNumField *nf, BrepSurf *s) {
         nfe_clear(&R2); nfe_clear(&r2); nfe_clear(&R2mr2); nfe_clear(&four); nfe_clear(&fR2);
     }
 
-    /* Rigorous Q(theta) outward control-net expansion on curved surfaces for deg > 1 (e.g. cyclotomic PolarArray!) */
-    if (s->kind != BREP_SURF_PLANE && nf->deg > 1u) {
+    /* [P2-4] Rigorous Q(theta) outward control-net expansion on ALL curved surfaces (deg 1..16)! */
+    if (s->kind != BREP_SURF_PLANE) {
         static const i64 cu[3] = { 1, 1, 0 }, su[3] = { 0, 1, 1 };
         BrepNfElem kcu, ksu, krad, kax, e1t, e2t;
         BrepVec3Nf v1, v2, rvec, cpt;
@@ -17712,13 +17712,15 @@ static bool check_cond5_infinity_orientation(BrepCtx *ctx, BrepCertReport *repor
 
 u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness *wit,
                     const BrepShell *shC, const BrepShell *shA, const BrepShell *shB) {
+    if (!report) return BREP_ERR_CERT_FAIL;
     memset(report, 0, sizeof(*report));
     report->status = BREP_ERR_CERT_FAIL;
 #ifdef BREP_LINK_VERIFIED_X64
     report->verified_x64_active = true;
 #endif
-    if (!wit || wit->kind == WIT_NONE) {
-        snprintf(report->fail_reason, sizeof(report->fail_reason), "Missing Boolean witness");
+    if (!wit || wit->kind == WIT_NONE || !shA || !shB || !shC) {
+        snprintf(report->fail_reason, sizeof(report->fail_reason),
+                 "Missing Boolean witness or NULL shell");
         return BREP_ERR_CERT_FAIL;
     }
 

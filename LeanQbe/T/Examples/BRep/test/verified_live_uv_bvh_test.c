@@ -646,6 +646,275 @@ static void test_adversarial_bvh_tampers(BrepCtx *ctx) {
     }
 }
 
+/* Helper: build a clean BrepUvSeg LINE from (un0/ud0, vn0/vd0) to (un1/ud1, vn1/vd1) over Q. */
+static void init_line_seg_q(BrepUvSeg *s, i64 un0, i64 ud0, i64 vn0, i64 vd0,
+                            i64 un1, i64 ud1, i64 vn1, i64 vd1) {
+    memset(s, 0, sizeof(*s));
+    s->kind = BREP_UV_SEG_LINE;
+    s->u0.is_nf = true; nfe_init(&s->u0.val, 1u); nfe_set_i64(&s->u0.val, 1u, un0, ud0);
+    br_init(&s->u0.lo); br_init(&s->u0.hi);
+    s->v0.is_nf = true; nfe_init(&s->v0.val, 1u); nfe_set_i64(&s->v0.val, 1u, vn0, vd0);
+    br_init(&s->v0.lo); br_init(&s->v0.hi);
+    s->u1.is_nf = true; nfe_init(&s->u1.val, 1u); nfe_set_i64(&s->u1.val, 1u, un1, ud1);
+    br_init(&s->u1.lo); br_init(&s->u1.hi);
+    s->v1.is_nf = true; nfe_init(&s->v1.val, 1u); nfe_set_i64(&s->v1.val, 1u, vn1, vd1);
+    br_init(&s->v1.lo); br_init(&s->v1.hi);
+    br_init(&s->mid_param); br_init(&s->mid_lo); br_init(&s->mid_hi);
+    s->mid_val.is_nf = true; nfe_init(&s->mid_val.val, 1u);
+    br_init(&s->mid_val.lo); br_init(&s->mid_val.hi);
+}
+
+static void clear_test_seg(BrepUvSeg *s) {
+    nfe_clear(&s->u0.val); br_clear(&s->u0.lo); br_clear(&s->u0.hi);
+    nfe_clear(&s->v0.val); br_clear(&s->v0.lo); br_clear(&s->v0.hi);
+    nfe_clear(&s->u1.val); br_clear(&s->u1.lo); br_clear(&s->u1.hi);
+    nfe_clear(&s->v1.val); br_clear(&s->v1.lo); br_clear(&s->v1.hi);
+    br_clear(&s->mid_param); br_clear(&s->mid_lo); br_clear(&s->mid_hi);
+    nfe_clear(&s->mid_val.val); br_clear(&s->mid_val.lo); br_clear(&s->mid_val.hi);
+}
+
+/* ============================================================================
+ * Part 4: 1P Adversarial Exploit Regressions (P0-1, P0-2, P1-1, P1-2, P1-3)
+ * ============================================================================ */
+static void test_1p_adversarial_exploits(BrepCtx *ctx) {
+    printf("\n=== [Part 4/4] 1P Adversarial Exploit Regressions (P0-1, P0-2, P1-1..P1-3) ===\n");
+
+    /* E4.1 [P0-1]: Stretched cylinder UV loop v in [0, 10] piercing shB while f->bbox is z in [0, 4] */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        make_cyl_q(&a, 0, 0, 0, 4, 2);
+        brep_make_box_i64(&b, -1, -1, 20, 1, 1, 25); /* disjoint from z=[0,4], pierced at z=40! */
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        u64 rc = brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        u32 cyl_fi = UINT32_MAX;
+        for (u32 i = 0; i < a.n_faces; i++)
+            if (a.surfs[a.faces[i].surf_id].kind == BREP_SURF_CYLINDER) { cyl_fi = i; break; }
+        /* Stretch top v=1 edge of cylinder face in shA to v=10 (z=40!) while leaving f->bbox untouched */
+        if (cyl_fi != UINT32_MAX && a.faces[cyl_fi].n_loops > 0u) {
+            BrepUvLoop *lp = &a.faces[cyl_fi].loops[0];
+            for (u32 k = 0; k < lp->n_segs; k++) {
+                if (br_to_double(&lp->segs[k].v0.val.c[0]) > 0.5)
+                    nfe_set_i64(&lp->segs[k].v0.val, 1u, 10, 1);
+                if (br_to_double(&lp->segs[k].v1.val.c[0]) > 0.5)
+                    nfe_set_i64(&lp->segs[k].v1.val, 1u, 10, 1);
+            }
+        }
+        u64 crc = (rc == BREP_OK) ? brep_cert_check(ctx, &rep, &wit, &c, &a, &b) : BREP_OK;
+        check(rc == BREP_OK && cyl_fi != UINT32_MAX && crc == BREP_ERR_CERT_FAIL,
+              "E4.1 [P0-1] Stretched cylinder UV loop v in [0,10] rejected fail-closed by brep_cert_check");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.2 [P0-2a]: f->loops = NULL (with n_loops = 1) -> fail closed, ZERO SIGSEGV */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 2, 2, 2);
+        brep_make_box_i64(&b, 5, 0, 0, 7, 2, 2);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepUvLoop *saved_loops = c.faces[0].loops;
+        c.faces[0].loops = NULL;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops = saved_loops;
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.2 [P0-2] NULL f->loops rejected fail-closed with zero crash");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.3 [P0-2b]: sh->faces = NULL (with n_faces > 0) -> fail closed, ZERO SIGSEGV */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 2, 2, 2);
+        brep_make_box_i64(&b, 5, 0, 0, 7, 2, 2);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepFace *saved_faces = c.faces;
+        c.faces = NULL;
+        u64 crc1 = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        u64 crc2 = brep_live_verify_shell_uv_and_bvh(ctx, &c, NULL, 0u);
+        c.faces = saved_faces;
+        check(crc1 == BREP_ERR_CERT_FAIL && crc2 == BREP_ERR_CERT_FAIL,
+              "E4.3 [P0-2] NULL sh->faces rejected fail-closed with zero crash");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.4 [P0-2c]: Direct NULL pointers into brep_live_dcel2d_check_all & bezier verifier */
+    {
+        u64 r1 = brep_live_dcel2d_check_all(NULL, NULL, NULL, NULL, NULL, 0ULL);
+        u64 r2 = brep_live_verify_bezier_patch_bvh(NULL, NULL, NULL, 0u, NULL, NULL, 0u);
+        check(r1 == BREP_ERR_CERT_FAIL && r2 == BREP_ERR_CERT_FAIL,
+              "E4.4 [P0-2] Direct NULL pointers to live DCEL2D & Bezier entrypoints fail closed");
+    }
+
+    /* E4.5 [P1-1a]: BREP_UV_SEG_ALG-tagged bowtie outer loop rejected fail-closed */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepUvLoop *lp = &c.faces[0].loops[0];
+        const i64 bu[4] = { 0, 1, 1, 0 }, bv[4] = { 0, 1, 0, 1 };
+        for (int i = 0; i < 4; i++) {
+            int ni = (i + 1) & 3;
+            lp->segs[i].kind = BREP_UV_SEG_ALG;
+            lp->segs[i].u_monotone = true;
+            nfe_set_i64(&lp->segs[i].u0.val, 1u, bu[i], 1);
+            nfe_set_i64(&lp->segs[i].v0.val, 1u, bv[i], 1);
+            nfe_set_i64(&lp->segs[i].u1.val, 1u, bu[ni], 1);
+            nfe_set_i64(&lp->segs[i].v1.val, 1u, bv[ni], 1);
+            br_set_i64(&lp->segs[i].mid_param, bu[i] + bu[ni], 2);
+            lp->segs[i].mid_val.is_nf = true;
+            nfe_set_i64(&lp->segs[i].mid_val.val, 1u, bv[i] + bv[ni], 2);
+        }
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.5 [P1-1] BREP_UV_SEG_ALG-tagged bowtie outer loop rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.6 [P1-1b]: Two overlapping circular BREP_UV_SEG_ALG holes (-3,0) vs (+0.8,0), r=2! */
+    {
+        BrepShell box, c1, c2, s1, s2;
+        BrepBoolWitness w1, w2;
+        brep_make_box_i64(&box, -8, -8, 0, 8, 8, 4);
+        make_cyl_q(&c1, -3, 0, -1, 5, 2);
+        make_cyl_q(&c2,  3, 0, -1, 5, 2);
+        brep_shell_init(&s1, BREP_NF_Q); brep_witness_init(&w1);
+        brep_shell_init(&s2, BREP_NF_Q); brep_witness_init(&w2);
+        (void)brep_boolean_exec(ctx, &s1, &w1, &box, &c1, BREP_OP_DIFFERENCE);
+        (void)brep_boolean_exec(ctx, &s2, &w2, &s1,  &c2, BREP_OP_DIFFERENCE);
+        /* Find a 2-hole planar face (outer + hole1 at x=-3 + hole2 at x=+3) and shift hole2
+         * left by du = -2.2/16 (from x=+3 to x=+0.8 -> overlaps hole1 at x=-3, r=2!) */
+        u32 hfi = UINT32_MAX;
+        for (u32 fi = 0; fi < s2.n_faces; fi++) {
+            if (s2.surfs[s2.faces[fi].surf_id].kind == BREP_SURF_PLANE &&
+                s2.faces[fi].n_loops >= 3u) { hfi = fi; break; }
+        }
+        u64 crc = BREP_OK;
+        if (hfi != UINT32_MAX) {
+            /* Translate hole 2's UV coords directly toward hole 1 so the two r=2 circles overlap! */
+            BrepUvLoop *h1 = &s2.faces[hfi].loops[1];
+            BrepUvLoop *h2 = &s2.faces[hfi].loops[2];
+            double h1u = 0.0, h2u = 0.0;
+            for (u32 k = 0; k < h1->n_segs; k++) h1u += br_to_double(&h1->segs[k].u0.val.c[0]);
+            for (u32 k = 0; k < h2->n_segs; k++) h2u += br_to_double(&h2->segs[k].u0.val.c[0]);
+            h1u /= (double)h1->n_segs; h2u /= (double)h2->n_segs;
+            /* Shift h2 by 63% of (h1u - h2u): distance drops from 6 -> 2.2 < 2+2 = 4 (overlap!) */
+            BrepBigRat du; br_init(&du);
+            br_snap_from_double(&du, 0.63 * (h1u - h2u), 1000LL, 1e-6);
+            for (u32 k = 0; k < h2->n_segs; k++) {
+                BrepBigRat tmp; br_init(&tmp);
+                br_add(&tmp, &h2->segs[k].u0.val.c[0], &du); nfe_set_rat(&h2->segs[k].u0.val, 1u, &tmp);
+                br_add(&tmp, &h2->segs[k].u1.val.c[0], &du); nfe_set_rat(&h2->segs[k].u1.val, 1u, &tmp);
+                br_add(&tmp, &h2->segs[k].mid_param, &du);   br_copy(&h2->segs[k].mid_param, &tmp);
+                br_clear(&tmp);
+            }
+            br_clear(&du);
+            char why[256] = { 0 };
+            crc = brep_live_verify_shell_uv_and_bvh(ctx, &s2, why, sizeof(why));
+        }
+        check(hfi != UINT32_MAX && crc == BREP_ERR_CERT_FAIL,
+              "E4.6 [P1-1] Overlapping circular BREP_UV_SEG_ALG holes rejected fail-closed");
+        brep_shell_free(&box); brep_shell_free(&c1); brep_shell_free(&c2);
+        brep_shell_free(&s1); brep_shell_free(&s2);
+        brep_witness_free(&w1); brep_witness_free(&w2);
+    }
+
+    /* E4.7 [P1-2a]: Subdivided 6-seg pure-LINE bowtie sharing vertex (1/2, 1/2) -> rejected! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepUvLoop saved = c.faces[0].loops[0];
+        BrepUvSeg bow[6];
+        /* (0,0)->(1,0)->(1/2,1/2)->(1/4,1)->(3/4,1)->(1/2,1/2)->(0,0): net area > 0, repeats (1/2,1/2)! */
+        init_line_seg_q(&bow[0], 0, 1, 0, 1, 1, 1, 0, 1);
+        init_line_seg_q(&bow[1], 1, 1, 0, 1, 1, 2, 1, 2);
+        init_line_seg_q(&bow[2], 1, 2, 1, 2, 1, 4, 1, 1);
+        init_line_seg_q(&bow[3], 1, 4, 1, 1, 3, 4, 1, 1);
+        init_line_seg_q(&bow[4], 3, 4, 1, 1, 1, 2, 1, 2);
+        init_line_seg_q(&bow[5], 1, 2, 1, 2, 0, 1, 0, 1);
+        c.faces[0].loops[0].n_segs = 6u;
+        c.faces[0].loops[0].segs = bow;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 6; k++) clear_test_seg(&bow[k]);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.7 [P1-2] Subdivided 6-seg shared-vertex pure-LINE bowtie rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.8 [P1-2b]: Pure-LINE T-intersection (vertex (1/2, 1/4) strictly on edge (0,1/4)->(1,1/4)) */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepUvLoop saved = c.faces[0].loops[0];
+        BrepUvSeg tseg[5];
+        /* Outer loop: (0,1/4)->(1,1/4)->(1,1)->(1/2,1/4)->(0,1)->(0,1/4):
+         * vertex (1/2, 1/4) lies strictly inside non-adjacent bottom edge (0,1/4)->(1,1/4)! */
+        init_line_seg_q(&tseg[0], 0, 1, 1, 4, 1, 1, 1, 4);
+        init_line_seg_q(&tseg[1], 1, 1, 1, 4, 1, 1, 1, 1);
+        init_line_seg_q(&tseg[2], 1, 1, 1, 1, 1, 2, 1, 4);
+        init_line_seg_q(&tseg[3], 1, 2, 1, 4, 0, 1, 1, 1);
+        init_line_seg_q(&tseg[4], 0, 1, 1, 1, 0, 1, 1, 4);
+        c.faces[0].loops[0].n_segs = 5u;
+        c.faces[0].loops[0].segs = tseg;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 5; k++) clear_test_seg(&tseg[k]);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.8 [P1-2] Pure-LINE T-intersection vertex on non-adjacent edge rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.9 [P1-3]: Nested CW diamond Hole 2 inside CW trapezoid Hole 1 (midpoints below Hole 1 verts!) */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 10, 10, 4);
+        brep_make_box_i64(&b, 20, 0, 0, 30, 10, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        BrepUvLoop *saved_loops = c.faces[0].loops;
+        u32 saved_n = c.faces[0].n_loops;
+
+        /* Build 3 loops: outer [0,1]^2 CCW + CW trapezoid Hole 1 + CW diamond Hole 2 inside Hole 1
+         * with Hole 2's 4 midpoints at u = 3/8 and u = 5/8 — EXACTLY vertically below Hole 1's top
+         * corners (3/8, 7/8) and (5/8, 7/8)! */
+        BrepUvSeg h1_segs[4], h2_segs[4];
+        /* CW trapezoid Hole 1: (1/8,1/8)->(3/8,7/8)->(5/8,7/8)->(7/8,1/8)->(1/8,1/8) */
+        init_line_seg_q(&h1_segs[0], 1, 8, 1, 8, 3, 8, 7, 8);
+        init_line_seg_q(&h1_segs[1], 3, 8, 7, 8, 5, 8, 7, 8);
+        init_line_seg_q(&h1_segs[2], 5, 8, 7, 8, 7, 8, 1, 8);
+        init_line_seg_q(&h1_segs[3], 7, 8, 1, 8, 1, 8, 1, 8);
+        /* CW diamond Hole 2 strictly inside Hole 1: (1/4,1/2)->(1/2,5/8)->(3/4,1/2)->(1/2,3/8)
+         * -> all 4 midpoints have u = 3/8 or u = 5/8 (vertically below Hole 1 top verts!) */
+        init_line_seg_q(&h2_segs[0], 1, 4, 1, 2, 1, 2, 5, 8);
+        init_line_seg_q(&h2_segs[1], 1, 2, 5, 8, 3, 4, 1, 2);
+        init_line_seg_q(&h2_segs[2], 3, 4, 1, 2, 1, 2, 3, 8);
+        init_line_seg_q(&h2_segs[3], 1, 2, 3, 8, 1, 4, 1, 2);
+
+        BrepUvLoop custom[3];
+        custom[0] = saved_loops[0];
+        custom[1] = (BrepUvLoop){ true, 4u, 4u, h1_segs };
+        custom[2] = (BrepUvLoop){ true, 4u, 4u, h2_segs };
+        c.faces[0].n_loops = 3u;
+        c.faces[0].loops = custom;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].n_loops = saved_n;
+        c.faces[0].loops = saved_loops;
+        for (int k = 0; k < 4; k++) { clear_test_seg(&h1_segs[k]); clear_test_seg(&h2_segs[k]); }
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.9 [P1-3] Nested CW diamond inside CW trapezoid (aligned midpoints) rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+}
+
 int main(void) {
     printf("=== Verified Live Silicon uv_loops_ok & hBvhModels Bridge Test ===\n");
     BrepCtx ctx;
@@ -654,6 +923,7 @@ int main(void) {
     test_positive_all_surface_kinds(&ctx);
     test_adversarial_uv_tampers(&ctx);
     test_adversarial_bvh_tampers(&ctx);
+    test_1p_adversarial_exploits(&ctx);
 
     BrepLiveBridgeStats st;
     brep_live_bridge_stats(&st);
