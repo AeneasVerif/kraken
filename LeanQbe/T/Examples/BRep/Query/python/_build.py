@@ -17,13 +17,15 @@
 Compiles:
   1. A symbol-isolated `-fPIC` static archive `libflint_vr_pic_<hash>.a` from
      LeanQbe-verified FLINT C0 sources (`QqbarCert` + `Groebner`) plus the
-     `flint_valid_range` and `flint_solve` C11 runtimes using `ld -r` +
-     `objcopy --keep-global-symbols`, keeping ONLY the 10 public entrypoints
-     (4 `flint_vr_*` + 6 `flint_solve_*`/`flint_nf_*`, or 4 when `flint_solve`
-     sources are absent) — guaranteeing zero `bi_*`/`br_*` symbol collisions.
+     `flint_valid_range`, `flint_solve`, and `brep_dm_owen` C11 runtimes using
+     `ld -r` + `objcopy --keep-global-symbols`, keeping ONLY the 12 public
+     entrypoints (4 `flint_vr_*` + 6 `flint_solve_*`/`flint_nf_*` + 2
+     `brep_dm_*`, or 4 when `flint_solve` sources are absent) — guaranteeing
+     zero `bi_*`/`br_*` symbol collisions.
   2. The shared library `libpybrep_bridge_<hash>.so` linking `brep_exact_core.c`,
-     `constraints_solve.c`, `pybrep_bridge.c`, `pybrep_bridge_v02.c`, and
-     `libflint_vr_pic_<hash>.a`.
+     `constraints_solve.c`, `pybrep_bridge.c`, `pybrep_bridge_v02.c`,
+     `pybrep_bridge_v03.c`, `pybrep_bridge_wp3d.c`, all 7 verified x86-64
+     objects (when enabled), and `libflint_vr_pic_<hash>.a`.
 
 All build intermediates and outputs live strictly under a UID-scoped cache
 directory (`Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"`,
@@ -52,7 +54,7 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v5"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v6"
 MAX_COMPILE_WORKERS = 4
 
 VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
@@ -86,6 +88,11 @@ VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
         "verified_brep_rur_nfp_x64",
         "LeanQbe/T/Examples/BRep/Amd64/NativeBRepRurNfp.lean",
     ),
+    (
+        "slvs2_krawczyk",
+        "verified_slvs2_krawczyk_x64",
+        "LeanQbe/T/Examples/NumOpt/Amd64/NativeSlvs2Krawczyk.lean",
+    ),
 )
 
 VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
@@ -105,6 +112,8 @@ VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Query/Src/ValidMap2DCert.lean",
     "LeanQbe/T/Examples/BRep/Query/Src/RurCheck.lean",
     "LeanQbe/T/Examples/NumOpt/Slvs/Src/KrawczykCheck.lean",
+    "LeanQbe/T/Examples/NumOpt/Slvs/Src/Slvs2KrawczykCheck.lean",
+    "LeanQbe/T/Examples/NumOpt/Slvs/Src/c0/slvs2_krawczyk_checker.h",
     "LeanQbe/T/Examples/Flint/Src/FmpqPoly.lean",
     "LeanQbe/T/Examples/Flint/Src/QqbarRoots.lean",
 )
@@ -123,6 +132,11 @@ FLINT_SOLVE_EXPORTED_SYMS = (
     "flint_nf_join_free",
     "flint_nf_eval_sign",
     "flint_solve_check_rur_cert",
+)
+
+BREP_DM_OWEN_EXPORTED_SYMS = (
+    "brep_dm_solve_system",
+    "brep_dm_check_rur_cert_sparse",
 )
 
 FLINT_EXPORTED_SYMS = FLINT_VR_EXPORTED_SYMS + FLINT_SOLVE_EXPORTED_SYMS
@@ -172,6 +186,13 @@ def has_flint_solve_sources() -> bool:
     """Return True iff `flint_solve.h`, `flint_solve_internal.h`, and all 4 C sources exist."""
     needed = ["flint_solve.h", "flint_solve_internal.h", *FLINT_SOLVE_C_SOURCES]
     return all((QUERY_RUNTIME_DIR / name).is_file() for name in needed)
+
+
+def has_dm_owen_sources() -> bool:
+    """Return True iff `brep_dm_owen.h` and `brep_dm_owen.c` exist in `Query/runtime`."""
+    return (QUERY_RUNTIME_DIR / "brep_dm_owen.h").is_file() and (
+        QUERY_RUNTIME_DIR / "brep_dm_owen.c"
+    ).is_file()
 
 
 def _ensure_secure_cache_dir(target: Path, repo_root: Path) -> Path:
@@ -284,6 +305,9 @@ def _flint_source_paths(repo_root: Path, include_solve: bool) -> list[Path]:
         paths.append(QUERY_RUNTIME_DIR / "flint_solve_internal.h")
         for src_name in FLINT_SOLVE_C_SOURCES:
             paths.append(QUERY_RUNTIME_DIR / src_name)
+        if has_dm_owen_sources():
+            paths.append(QUERY_RUNTIME_DIR / "brep_dm_owen.h")
+            paths.append(QUERY_RUNTIME_DIR / "brep_dm_owen.c")
     for _, kind, fname, _ in FLINT_HEADERS:
         if kind == "flint":
             paths.append(flint_src / fname)
@@ -301,10 +325,16 @@ def ensure_flint_vr_pic_archive(
     repo_root = detect_repo_root()
     cache_dir = resolve_cache_dir(repo_root)
     include_solve = has_flint_solve_sources()
-    exported_syms = FLINT_EXPORTED_SYMS if include_solve else FLINT_VR_EXPORTED_SYMS
+    include_dm = include_solve and has_dm_owen_sources()
+    exported_syms = (
+        (FLINT_EXPORTED_SYMS + BREP_DM_OWEN_EXPORTED_SYMS)
+        if include_dm
+        else (FLINT_EXPORTED_SYMS if include_solve else FLINT_VR_EXPORTED_SYMS)
+    )
     use_rur_x64 = include_solve and rur_nfp_obj is not None and rur_nfp_obj.is_file()
+    dm_suffix = "_dm" if include_dm else ""
     base_tag = (
-        ("flint_vr_solve_rurx64_pic_O2" if use_rur_x64 else "flint_vr_solve_pic_O2")
+        (f"flint_vr_solve{dm_suffix}_rurx64_pic_O2" if use_rur_x64 else f"flint_vr_solve{dm_suffix}_pic_O2")
         if include_solve
         else "flint_vr_pic_O2"
     )
@@ -426,7 +456,10 @@ def ensure_flint_vr_pic_archive(
                 f"-I{tmp_dir}",
                 f"-I{QUERY_RUNTIME_DIR}",
             ]
-            for src_name in FLINT_SOLVE_C_SOURCES:
+            solve_srcs = list(FLINT_SOLVE_C_SOURCES)
+            if include_dm:
+                solve_srcs.append("brep_dm_owen.c")
+            for src_name in solve_srcs:
                 sobj = tmp_dir / f"{Path(src_name).stem}.o"
                 compile_jobs.append(
                     (
@@ -655,6 +688,13 @@ def ensure_bridge_library(
 
     v02_bridge_c = PYTHON_DIR / "pybrep_bridge_v02.c"
     has_v02_c = v02_bridge_c.is_file()
+    v03_bridge_c = PYTHON_DIR / "pybrep_bridge_v03.c"
+    has_v03_c = v03_bridge_c.is_file()
+    wp3d_bridge_c = PYTHON_DIR / "pybrep_bridge_wp3d.c"
+    has_wp3d_c = wp3d_bridge_c.is_file()
+    profiles_c = BREP_RUNTIME_DIR / "brep_profiles.c"
+    has_profiles_c = profiles_c.is_file() and (BREP_RUNTIME_DIR / "brep_profiles.h").is_file()
+    use_dm_owen = use_flint_solve and has_dm_owen_sources()
 
     bridge_sources = [
         BREP_RUNTIME_DIR / "brep_tier0_proto.h",
@@ -669,8 +709,29 @@ def ensure_bridge_library(
     ]
     if use_flint_solve:
         bridge_sources.append(QUERY_RUNTIME_DIR / "flint_solve.h")
+    if use_dm_owen:
+        bridge_sources.append(QUERY_RUNTIME_DIR / "brep_dm_owen.h")
     if has_v02_c:
         bridge_sources.append(v02_bridge_c)
+    if has_profiles_c:
+        for pname in (
+            "brep_profiles.h",
+            "brep_profiles.c",
+            "brep_profiles_extrude.inc",
+            "brep_profiles_revolve.inc",
+            "brep_profiles_polar.inc",
+            "brep_profiles_xform.inc",
+        ):
+            pp = BREP_RUNTIME_DIR / pname
+            if pp.is_file():
+                bridge_sources.append(pp)
+    if has_v03_c:
+        v03_hdr = PYTHON_DIR / "pybrep_bridge_v03_internal.h"
+        if v03_hdr.is_file():
+            bridge_sources.append(v03_hdr)
+        bridge_sources.append(v03_bridge_c)
+    if has_wp3d_c:
+        bridge_sources.append(wp3d_bridge_c)
 
     bridge_hash = _hash_files(build_tag, bridge_sources)
     so_path = cache_dir / f"libpybrep_bridge_{bridge_hash}.so"
@@ -683,6 +744,8 @@ def ensure_bridge_library(
             "bridge_hash": bridge_hash,
             "flint_vr_enabled": bool(use_flint_vr),
             "flint_solve_enabled": bool(use_flint_solve),
+            "dm_owen_enabled": bool(use_dm_owen),
+            "profiles_enabled": bool(has_profiles_c and has_v03_c),
             "flint_archive": str(flint_archive) if flint_archive is not None else None,
             "verified_x64_enabled": bool(use_verified_x64),
             "verified_x64_objs": [str(p) for p in verified_objs],
@@ -701,6 +764,8 @@ def ensure_bridge_library(
         if use_flint_solve:
             vr_defs.append("-DPYBREP_HAVE_FLINT_SOLVE")
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=1")
+            if use_dm_owen:
+                vr_defs.append("-DPYBREP_HAVE_DM_OWEN")
         else:
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=0")
 
@@ -713,6 +778,7 @@ def ensure_bridge_library(
                 "-DBREP_LINK_VERIFIED_STEP_X64",
                 "-DBREP_LINK_VERIFIED_VM2D_X64",
                 "-DBREP_LINK_VERIFIED_SLVS1_X64",
+                "-DBREP_LINK_VERIFIED_SLVS2_X64",
                 *(
                     ["-DBREP_LINK_VERIFIED_RUR_NFP_X64"]
                     if (use_flint_vr and use_flint_solve and rur_nfp_obj is not None)
@@ -728,12 +794,15 @@ def ensure_bridge_library(
             else []
         )
         opt_flag = f"-O{opt_level}"
-        inc_flags = [f"-I{BREP_RUNTIME_DIR}", f"-I{QUERY_RUNTIME_DIR}"]
+        inc_flags = [f"-I{BREP_RUNTIME_DIR}", f"-I{QUERY_RUNTIME_DIR}", f"-I{PYTHON_DIR}"]
 
         core_o = tmp_dir / "brep_exact_core.o"
         cs_o = tmp_dir / "constraints_solve.o"
         br_o = tmp_dir / "pybrep_bridge.o"
         br_v02_o = tmp_dir / "pybrep_bridge_v02.o"
+        prof_o = tmp_dir / "brep_profiles.o"
+        br_v03_o = tmp_dir / "pybrep_bridge_v03.o"
+        br_wp3d_o = tmp_dir / "pybrep_bridge_wp3d.o"
 
         compile_jobs = [
             [
@@ -807,6 +876,66 @@ def ensure_bridge_library(
                     str(br_v02_o),
                 ]
             )
+        if has_profiles_c:
+            compile_jobs.append(
+                [
+                    "gcc",
+                    "-std=c11",
+                    opt_flag,
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-Wno-unused-function",
+                    *san_flags,
+                    *x64_core_defs,
+                    *inc_flags,
+                    "-c",
+                    str(profiles_c),
+                    "-o",
+                    str(prof_o),
+                ]
+            )
+        if has_v03_c:
+            compile_jobs.append(
+                [
+                    "gcc",
+                    "-std=c11",
+                    opt_flag,
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    *san_flags,
+                    *vr_defs,
+                    *x64_core_defs,
+                    *inc_flags,
+                    "-c",
+                    str(v03_bridge_c),
+                    "-o",
+                    str(br_v03_o),
+                ]
+            )
+        if has_wp3d_c:
+            compile_jobs.append(
+                [
+                    "gcc",
+                    "-std=c11",
+                    opt_flag,
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    *san_flags,
+                    *vr_defs,
+                    *x64_core_defs,
+                    *inc_flags,
+                    "-c",
+                    str(wp3d_bridge_c),
+                    "-o",
+                    str(br_wp3d_o),
+                ]
+            )
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_COMPILE_WORKERS) as pool:
             futs = [pool.submit(_run_cmd, cmd) for cmd in compile_jobs]
@@ -825,6 +954,12 @@ def ensure_bridge_library(
         ]
         if has_v02_c:
             link_cmd.append(str(br_v02_o))
+        if has_profiles_c:
+            link_cmd.append(str(prof_o))
+        if has_v03_c:
+            link_cmd.append(str(br_v03_o))
+        if has_wp3d_c:
+            link_cmd.append(str(br_wp3d_o))
         for vo in bridge_verified_objs:
             link_cmd.append(str(vo))
         if flint_archive is not None:

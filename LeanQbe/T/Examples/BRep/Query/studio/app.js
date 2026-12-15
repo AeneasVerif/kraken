@@ -82,16 +82,26 @@
   }
 
   const state = {
+    mode: "1d",
     models: [],
     modelMap: new Map(),
+    models2d: [],
+    model2dMap: new Map(),
     backendInfo: {},
     currentModel: null,
+    currentModel2d: null,
     validRange: null,
+    validMap2d: null,
     currentPExact: "",
     currentPFloat: 0,
+    currentUExact: "",
+    currentVExact: "",
+    currentUFloat: 0,
+    currentVFloat: 0,
     currentValid: false,
     segs: 16,
     sampleCursor: 0,
+    sample2dCursor: 0,
     meshAbort: null,
     scrubTimer: null,
     toastTimer: null,
@@ -103,14 +113,19 @@
       grid: true,
     },
     draggingTimeline: false,
+    draggingMap2d: false,
+    hoveredCellId: null,
   };
 
   const dom = {};
 
   function collectDom() {
     const ids = [
+      "btn-mode-1d", "btn-mode-2d",
       "model-select", "model-pills",
       "status-brep", "status-flint", "status-flint-solve", "status-flint-solve-text",
+      "status-vm2d-x64", "status-vm2d-x64-text",
+      "status-slvs2-x64", "status-slvs2-x64-text",
       "status-step", "btn-export-step",
       "model-title", "model-category", "model-desc", "model-lean-ref", "preset-list",
       "field-badge", "field-degree", "field-meta",
@@ -119,6 +134,8 @@
       "inv-volume", "inv-bbox", "badge-watertight", "badge-cert",
       "extra-invariants-section", "extra-invariants-list",
       "vr-formatted", "vr-flint-tag", "bifurcation-list",
+      "vm2d-pane", "vm2d-x64-badge", "vm2d-counts-chip", "vm2d-model-tabs",
+      "valid-map-2d-svg", "vm2d-hover-hud", "vm2d-cert-detail",
       "viewport-container", "cad-canvas",
       "btn-solid", "btn-wireframe", "btn-face-colors", "btn-grid",
       "btn-view-iso", "btn-view-front", "btn-view-top", "btn-view-reset",
@@ -127,9 +144,12 @@
       "viewport-loading",
       "invalid-banner", "invalid-p-text", "invalid-reason-text", "btn-banner-jump",
       "studio-toast",
+      "scrubber-dock-1d", "scrubber-dock-2d",
       "param-label", "param-current-exact", "param-validity-pill",
       "exact-p-form", "exact-p-input", "btn-apply-p", "btn-jump-valid",
       "valid-range-svg", "param-slider", "slider-min-label", "slider-max-label",
+      "vm2d-param-label", "vm2d-current-exact", "vm2d-validity-pill", "vm2d-active-cell-pill",
+      "vm2d-uv-form", "vm2d-u-input", "vm2d-v-input", "btn-apply-uv", "btn-vm2d-jump-valid",
     ];
     for (let i = 0; i < ids.length; i += 1) {
       dom[ids[i]] = document.getElementById(ids[i]);
@@ -178,6 +198,36 @@
     dom["status-flint-solve"].title = flintSolveActive
       ? "General 0-D Groebner/RUR solver active with D5 primitive fields up to degree " + maxDeg
       : "General 0-D FLINT solver inactive (v0.1 quadratic solver only)";
+
+    const vm2dActive = Boolean(info && info.validmap2d_cert_x64_active);
+    if (dom["status-vm2d-x64"]) {
+      dom["status-vm2d-x64"].classList.toggle("status-on", vm2dActive);
+      const tbytes = info && info.validmap2d_cert_text_bytes ? Number(info.validmap2d_cert_text_bytes) : 568;
+      dom["status-vm2d-x64-text"].textContent = vm2dActive
+        ? "x86-64 #validMap2D (" + tbytes + " B)"
+        : "x86-64 #validMap2D";
+      dom["status-vm2d-x64"].title = vm2dActive
+        ? "Kernel-verified SysV x86-64 NativeValidMap2DCert live on silicon"
+        : "2D #validMap2D verifier unavailable";
+    }
+
+    const x64Images = info && info.verified_x64_images && typeof info.verified_x64_images === "object"
+      ? info.verified_x64_images
+      : {};
+    const slvs2Active = Boolean(
+      x64Images.slvs2_krawczyk || (info && info.slvs2_krawczyk_x64_active)
+    );
+    if (dom["status-slvs2-x64"]) {
+      dom["status-slvs2-x64"].classList.toggle("status-on", slvs2Active);
+      if (dom["status-slvs2-x64-text"]) {
+        dom["status-slvs2-x64-text"].textContent = slvs2Active
+          ? "x86-64 SLVS2 (live)"
+          : "x86-64 SLVS2";
+      }
+      dom["status-slvs2-x64"].title = slvs2Active
+        ? "Kernel-verified SysV x86-64 NativeSlvs2Krawczyk (16,343 B, 0 relocs) live on silicon"
+        : "Verified x86-64 SLVS2 transcendental Krawczyk image inactive";
+    }
   }
 
   function renderModelControls() {
@@ -1025,6 +1075,10 @@
   }
 
   async function handleExportStep() {
+    if (state.mode === "2d") {
+      await handleExportStep2d();
+      return;
+    }
     const m = state.currentModel;
     if (!m) return;
     const qs = new URLSearchParams({
@@ -1074,6 +1128,665 @@
     }
   }
 
+  /* =========================================================================
+   * 2D #validMap2D Interactive Heatmap + Live x86-64 Certified Scrubbing
+   * ========================================================================= */
+
+  function pointInPolygon2d(px, py, poly) {
+    if (!Array.isArray(poly) || poly.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0];
+      const yi = poly[i][1];
+      const xj = poly[j][0];
+      const yj = poly[j][1];
+      const intersect =
+        yi > py !== yj > py &&
+        px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-18) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function findContainingCell2d(uVal, vVal) {
+    const vm = state.validMap2d;
+    if (!vm || !Array.isArray(vm.cells)) return null;
+    for (let i = 0; i < vm.cells.length; i += 1) {
+      const cell = vm.cells[i];
+      if (pointInPolygon2d(uVal, vVal, cell.polygon)) {
+        return cell;
+      }
+    }
+    return null;
+  }
+
+  function getMap2dLayout() {
+    const svg = dom["valid-map-2d-svg"];
+    const rect = svg ? svg.getBoundingClientRect() : { width: 420, height: 340 };
+    const width = Math.max(Math.round(rect.width), 300);
+    const height = Math.max(Math.round(rect.height), 220);
+    const padL = 44;
+    const padR = 18;
+    const padT = 26;
+    const padB = 34;
+    const plotW = Math.max(width - padL - padR, 40);
+    const plotH = Math.max(height - padT - padB, 40);
+    const vm = state.validMap2d;
+    const m = state.currentModel2d;
+    const domU = vm && Array.isArray(vm.dom_u) ? vm.dom_u : m ? m.dom_u : [0, 20];
+    const domV = vm && Array.isArray(vm.dom_v) ? vm.dom_v : m ? m.dom_v : [0, 20];
+    const u0 = Number(domU[0]);
+    const u1 = Number(domU[1]);
+    const v0 = Number(domV[0]);
+    const v1 = Number(domV[1]);
+    return { width, height, padL, padR, padT, padB, plotW, plotH, u0, u1, v0, v1 };
+  }
+
+  function map2dToSvg(uVal, vVal, lay) {
+    const tu = (uVal - lay.u0) / (lay.u1 - lay.u0 || 1);
+    const tv = (vVal - lay.v0) / (lay.v1 - lay.v0 || 1);
+    return {
+      x: lay.padL + Math.max(0, Math.min(1, tu)) * lay.plotW,
+      y: lay.padT + (1 - Math.max(0, Math.min(1, tv))) * lay.plotH,
+    };
+  }
+
+  function svgEventToMap2d(ev) {
+    const svg = dom["valid-map-2d-svg"];
+    const rect = svg.getBoundingClientRect();
+    const lay = getMap2dLayout();
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const tu = Math.max(0, Math.min(1, (sx - lay.padL) / lay.plotW));
+    const tv = Math.max(0, Math.min(1, 1 - (sy - lay.padT) / lay.plotH));
+    return {
+      u: lay.u0 + tu * (lay.u1 - lay.u0),
+      v: lay.v0 + tv * (lay.v1 - lay.v0),
+    };
+  }
+
+  function renderValidMap2dSvg() {
+    const svg = dom["valid-map-2d-svg"];
+    const vm = state.validMap2d;
+    if (!svg || !vm) return;
+    svg.textContent = "";
+
+    const lay = getMap2dLayout();
+    svg.setAttribute("viewBox", "0 0 " + lay.width + " " + lay.height);
+
+    // 1. Certified cylindrical 2D cells (green valid, red invalid)
+    const cells = Array.isArray(vm.cells) ? vm.cells : [];
+    for (let i = 0; i < cells.length; i += 1) {
+      const cell = cells[i];
+      if (!Array.isArray(cell.polygon) || cell.polygon.length < 3) continue;
+      const ptsStr = cell.polygon
+        .map(function (pt) {
+          const p = map2dToSvg(Number(pt[0]), Number(pt[1]), lay);
+          return p.x.toFixed(2) + "," + p.y.toFixed(2);
+        })
+        .join(" ");
+      const polyEl = svgEl("polygon", {
+        points: ptsStr,
+        class:
+          (cell.valid ? "vm2d-cell-valid" : "vm2d-cell-invalid") +
+          (state.hoveredCellId === cell.id ? " vm2d-cell-hovered" : ""),
+      });
+      const tip = svgEl("title");
+      tip.textContent =
+        "Cell #" +
+        cell.id +
+        " (fiber " +
+        cell.fiber_idx +
+        "): " +
+        (cell.valid ? "VALID" : "INVALID") +
+        " | sample (" +
+        cell.u_sample_exact +
+        ", " +
+        cell.v_sample_exact +
+        ") | x86-64 rc=" +
+        cell.x64_cell_bounds_rc;
+      polyEl.appendChild(tip);
+      svg.appendChild(polyEl);
+    }
+
+    // 2. Vertical critical u-fiber lines
+    const critU = Array.isArray(vm.critical_u) ? vm.critical_u : [];
+    let lastLblX = -100;
+    for (let i = 0; i < critU.length; i += 1) {
+      const cu = critU[i];
+      const pTop = map2dToSvg(Number(cu.value), lay.v1, lay);
+      const pBot = map2dToSvg(Number(cu.value), lay.v0, lay);
+      svg.appendChild(
+        svgEl("line", {
+          x1: pTop.x.toFixed(2),
+          y1: pTop.y.toFixed(2),
+          x2: pBot.x.toFixed(2),
+          y2: pBot.y.toFixed(2),
+          class: "vm2d-fiber-line",
+        })
+      );
+      if (pTop.x - lastLblX >= 34) {
+        const lbl = svgEl("text", {
+          x: pTop.x.toFixed(1),
+          y: (lay.padT - 8).toFixed(1),
+          class: "vm2d-fiber-label",
+        });
+        lbl.textContent = prettifyMathText(cu.exact || formatCleanNumber(cu.value, 2));
+        svg.appendChild(lbl);
+        lastLblX = pTop.x;
+      }
+    }
+
+    // 3. Exact algebraic bifurcation curves
+    const curves = Array.isArray(vm.curves) ? vm.curves : [];
+    for (let i = 0; i < curves.length; i += 1) {
+      const polylines = Array.isArray(curves[i].polylines) ? curves[i].polylines : [];
+      for (let j = 0; j < polylines.length; j += 1) {
+        const pl = polylines[j];
+        if (!Array.isArray(pl) || pl.length < 2) continue;
+        const ptsStr = pl
+          .map(function (pt) {
+            const p = map2dToSvg(Number(pt[0]), Number(pt[1]), lay);
+            return p.x.toFixed(2) + "," + p.y.toFixed(2);
+          })
+          .join(" ");
+        svg.appendChild(svgEl("polyline", { points: ptsStr, class: "vm2d-curve" }));
+      }
+    }
+
+    // 4. Certified rational sample dots (clickable)
+    for (let i = 0; i < cells.length; i += 1) {
+      const cell = cells[i];
+      const sp = map2dToSvg(Number(cell.u_sample), Number(cell.v_sample), lay);
+      const dot = svgEl("circle", {
+        cx: sp.x.toFixed(2),
+        cy: sp.y.toFixed(2),
+        r: cell.valid ? "4.2" : "2.6",
+        class: "vm2d-sample-dot " + (cell.valid ? "vm2d-sample-valid" : "vm2d-sample-invalid"),
+      });
+      const tip = svgEl("title");
+      tip.textContent =
+        "Jump to certified sample (" +
+        cell.u_sample_exact +
+        ", " +
+        cell.v_sample_exact +
+        ") — " +
+        (cell.valid ? "VALID" : "INVALID");
+      dot.appendChild(tip);
+      dot.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        applyParameter2d(cell.u_sample_exact, cell.v_sample_exact, cell.u_sample, cell.v_sample, {
+          immediate: true,
+          frameCamera: false,
+        });
+      });
+      svg.appendChild(dot);
+    }
+
+    // 5. Plot border & axis labels
+    svg.appendChild(
+      svgEl("rect", {
+        x: lay.padL,
+        y: lay.padT,
+        width: lay.plotW,
+        height: lay.plotH,
+        fill: "none",
+        class: "vm2d-axis-line",
+      })
+    );
+
+    const uMinLbl = svgEl("text", { x: lay.padL, y: lay.height - 12, class: "vm2d-axis-label" });
+    uMinLbl.textContent = formatCleanNumber(lay.u0, 1);
+    svg.appendChild(uMinLbl);
+
+    const uMaxLbl = svgEl("text", {
+      x: lay.padL + lay.plotW,
+      y: lay.height - 12,
+      "text-anchor": "end",
+      class: "vm2d-axis-label",
+    });
+    uMaxLbl.textContent = formatCleanNumber(lay.u1, 1);
+    svg.appendChild(uMaxLbl);
+
+    const uAxisTitle = svgEl("text", {
+      x: lay.padL + lay.plotW * 0.5,
+      y: lay.height - 10,
+      "text-anchor": "middle",
+      class: "vm2d-axis-label",
+    });
+    uAxisTitle.textContent =
+      (vm.model && vm.model.u_label ? vm.model.u_label : "u") + " \u2192";
+    svg.appendChild(uAxisTitle);
+
+    const vMinLbl = svgEl("text", {
+      x: lay.padL - 6,
+      y: lay.padT + lay.plotH,
+      "text-anchor": "end",
+      class: "vm2d-axis-label",
+    });
+    vMinLbl.textContent = formatCleanNumber(lay.v0, 1);
+    svg.appendChild(vMinLbl);
+
+    const vMaxLbl = svgEl("text", {
+      x: lay.padL - 6,
+      y: lay.padT + 9,
+      "text-anchor": "end",
+      class: "vm2d-axis-label",
+    });
+    vMaxLbl.textContent = formatCleanNumber(lay.v1, 1);
+    svg.appendChild(vMaxLbl);
+
+    // 6. Active (u, v) reticle
+    if (Number.isFinite(state.currentUFloat) && Number.isFinite(state.currentVFloat)) {
+      const rp = map2dToSvg(state.currentUFloat, state.currentVFloat, lay);
+      svg.appendChild(
+        svgEl("line", {
+          x1: lay.padL,
+          y1: rp.y.toFixed(2),
+          x2: lay.padL + lay.plotW,
+          y2: rp.y.toFixed(2),
+          class: "vm2d-reticle-cross",
+        })
+      );
+      svg.appendChild(
+        svgEl("line", {
+          x1: rp.x.toFixed(2),
+          y1: lay.padT,
+          x2: rp.x.toFixed(2),
+          y2: lay.padT + lay.plotH,
+          class: "vm2d-reticle-cross",
+        })
+      );
+      svg.appendChild(
+        svgEl("circle", {
+          cx: rp.x.toFixed(2),
+          cy: rp.y.toFixed(2),
+          r: "6",
+          class: "vm2d-reticle-ring" + (state.currentValid ? "" : " reticle-invalid"),
+        })
+      );
+    }
+  }
+
+  function renderModel2dTabs() {
+    const wrap = dom["vm2d-model-tabs"];
+    if (!wrap) return;
+    wrap.textContent = "";
+    for (let i = 0; i < state.models2d.length; i += 1) {
+      const m = state.models2d[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "vm2d-tab-btn";
+      btn.dataset.modelId = m.id;
+      btn.setAttribute("role", "tab");
+      btn.textContent = m.id;
+      btn.title = m.name;
+      btn.addEventListener("click", function () {
+        selectModel2d(m.id);
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  function highlightActiveModel2d(modelId) {
+    const wrap = dom["vm2d-model-tabs"];
+    if (!wrap) return;
+    const btns = wrap.querySelectorAll(".vm2d-tab-btn");
+    for (let i = 0; i < btns.length; i += 1) {
+      const active = btns[i].dataset.modelId === modelId;
+      btns[i].classList.toggle("active", active);
+      btns[i].setAttribute("aria-selected", active ? "true" : "false");
+    }
+  }
+
+  function renderPresets2d(model) {
+    const container = dom["preset-list"];
+    container.textContent = "";
+    const presets = Array.isArray(model.presets) ? model.presets : [];
+    for (let i = 0; i < presets.length; i += 1) {
+      const pr = presets[i];
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "preset-chip";
+      chip.textContent = pr.label || "(" + pr.u + ", " + pr.v + ")";
+      chip.addEventListener("click", function () {
+        applyParameter2d(
+          String(pr.u),
+          String(pr.v),
+          parseNumericPreview(pr.u),
+          parseNumericPreview(pr.v),
+          { immediate: true, frameCamera: false }
+        );
+      });
+      container.appendChild(chip);
+    }
+  }
+
+  function updateParameter2dUi() {
+    dom["vm2d-current-exact"].textContent =
+      "(u, v) = (" + state.currentUExact + ", " + state.currentVExact + ")";
+    if (document.activeElement !== dom["vm2d-u-input"]) {
+      dom["vm2d-u-input"].value = state.currentUExact;
+    }
+    if (document.activeElement !== dom["vm2d-v-input"]) {
+      dom["vm2d-v-input"].value = state.currentVExact;
+    }
+    const cell = findContainingCell2d(state.currentUFloat, state.currentVFloat);
+    dom["vm2d-active-cell-pill"].textContent = cell
+      ? "cell #" + cell.id + " (F" + cell.fiber_idx + ")"
+      : "boundary";
+    renderValidMap2dSvg();
+  }
+
+  function applyParameter2d(uExact, vExact, uFloat, vFloat, opts) {
+    const immediate = Boolean(opts && opts.immediate);
+    const frameCamera = Boolean(opts && opts.frameCamera);
+    state.currentUExact = String(uExact);
+    state.currentVExact = String(vExact);
+    state.currentUFloat = Number.isFinite(uFloat) ? uFloat : parseNumericPreview(uExact);
+    state.currentVFloat = Number.isFinite(vFloat) ? vFloat : parseNumericPreview(vExact);
+    updateParameter2dUi();
+
+    if (state.scrubTimer) {
+      clearTimeout(state.scrubTimer);
+      state.scrubTimer = null;
+    }
+    if (immediate) {
+      fetchAndRenderMesh2d(frameCamera);
+    } else {
+      state.scrubTimer = setTimeout(function () {
+        state.scrubTimer = null;
+        fetchAndRenderMesh2d(frameCamera);
+      }, 45);
+    }
+  }
+
+  async function fetchAndRenderMesh2d(frameCamera) {
+    const m = state.currentModel2d;
+    if (!m) return;
+    if (state.meshAbort) {
+      state.meshAbort.abort();
+    }
+    const controller = new AbortController();
+    state.meshAbort = controller;
+    setLoading(true);
+
+    const qs = new URLSearchParams({
+      model: m.id,
+      u: state.currentUExact,
+      v: state.currentVExact,
+      segs: String(state.segs),
+    });
+    try {
+      const resp = await fetch("/api/mesh?" + qs.toString(), {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      const data = await resp.json();
+      if (controller.signal.aborted) return;
+
+      if (data && data.valid) {
+        state.currentValid = true;
+        if (data.u_exact) state.currentUExact = String(data.u_exact);
+        if (data.v_exact) state.currentVExact = String(data.v_exact);
+        if (typeof data.u_float === "number") state.currentUFloat = data.u_float;
+        if (typeof data.v_float === "number") state.currentVFloat = data.v_float;
+        dom["invalid-banner"].classList.add("hidden");
+        dom["cad-canvas"].classList.remove("invalid-dim");
+        dom["vm2d-validity-pill"].textContent = "VALID";
+        dom["vm2d-validity-pill"].className = "validity-pill valid";
+        dom["btn-export-step"].disabled = false;
+        dom["btn-export-step"].title = "Download certified watertight AP214 STEP file for (u, v)";
+
+        renderInvariants(data.invariants || {}, data.mesh || {});
+        if (state.renderer && data.mesh) {
+          state.renderer.setMesh(data.mesh, frameCamera);
+        }
+        dom["hud-latency"].textContent =
+          (data.build_ms != null ? formatCleanNumber(data.build_ms, 1) : "-") + " ms";
+        dom["hud-tris"].textContent =
+          String(data.mesh ? data.mesh.n_tris : 0) + " tris";
+        updateParameter2dUi();
+      } else {
+        state.currentValid = false;
+        const errMsg =
+          (data && data.error) || "Parameters (u, v) violate exact 2D algebraic barriers.";
+        dom["invalid-p-text"].textContent =
+          "(u, v) = (" + state.currentUExact + ", " + state.currentVExact + ")";
+        dom["invalid-reason-text"].textContent = errMsg;
+        dom["invalid-banner"].classList.remove("hidden");
+        dom["cad-canvas"].classList.add("invalid-dim");
+        dom["vm2d-validity-pill"].textContent = "INVALID";
+        dom["vm2d-validity-pill"].className = "validity-pill invalid";
+        dom["btn-export-step"].disabled = true;
+        dom["btn-export-step"].title = "STEP export disabled: (u, v) rejected fail-closed";
+        clearInvariantsForInvalid();
+        updateParameter2dUi();
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      showToast("Failed to evaluate 2D CAD model.", true);
+    } finally {
+      if (state.meshAbort === controller) {
+        setLoading(false);
+      }
+    }
+  }
+
+  async function handleExportStep2d() {
+    const m = state.currentModel2d;
+    if (!m) return;
+    const qs = new URLSearchParams({
+      model: m.id,
+      u: state.currentUExact,
+      v: state.currentVExact,
+    });
+    try {
+      const resp = await fetch("/api/export.step?" + qs.toString());
+      if (!resp.ok) {
+        let msg = "STEP export rejected (HTTP " + resp.status + ")";
+        try {
+          const errJson = await resp.json();
+          if (errJson && errJson.error) msg = errJson.error;
+        } catch (_ignored) {
+          // fallback
+        }
+        showToast(msg, true);
+        return;
+      }
+      const blob = await resp.blob();
+      const cd = resp.headers.get("Content-Disposition") || "";
+      const match = /filename="([^"]+)"/.exec(cd);
+      const filename = match ? match[1] : m.id + ".step";
+      const wt = resp.headers.get("X-Watertight-Verified") === "true";
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 1500);
+      showToast(
+        "Exported " + filename + (wt ? " (AP214 Watertight Verified)" : " (STEP AP214)"),
+        false
+      );
+    } catch (_err) {
+      showToast("Failed to download 2D STEP file.", true);
+    }
+  }
+
+  function renderCriticalUList(vm) {
+    const listEl = dom["bifurcation-list"];
+    listEl.textContent = "";
+    dom["vr-formatted"].textContent = prettifyMathText(
+      (vm.model && vm.model.formula_text) || "-"
+    );
+    dom["vr-flint-tag"].textContent = "x86-64 #validMap2D";
+    dom["vr-flint-tag"].className = "tag-pill tag-flint";
+
+    const critU = Array.isArray(vm.critical_u) ? vm.critical_u : [];
+    if (critU.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "field-meta";
+      empty.textContent = "No interior critical u-fibers.";
+      listEl.appendChild(empty);
+      return;
+    }
+    for (let i = 0; i < critU.length; i += 1) {
+      const cu = critU[i];
+      const row = document.createElement("div");
+      row.className = "bif-item";
+      const top = document.createElement("div");
+      top.className = "bif-top";
+      const valSpan = document.createElement("span");
+      valSpan.className = "bif-val";
+      valSpan.textContent = "u = " + prettifyMathText(cu.exact || formatCleanNumber(cu.value, 4));
+      const kindSpan = document.createElement("span");
+      kindSpan.className = "bif-kind";
+      kindSpan.textContent = cu.is_rational ? "Q" : cu.is_quad ? "Q(\u221ad)" : "alg";
+      top.appendChild(valSpan);
+      top.appendChild(kindSpan);
+      const reasonSpan = document.createElement("span");
+      reasonSpan.className = "bif-reason";
+      reasonSpan.textContent = cu.reason || "Critical u-fiber";
+      const col = document.createElement("div");
+      col.className = "bif-main-btn";
+      col.appendChild(top);
+      col.appendChild(reasonSpan);
+      row.appendChild(col);
+      listEl.appendChild(row);
+    }
+  }
+
+  async function selectModel2d(modelId) {
+    const m = state.model2dMap.get(modelId);
+    if (!m) return;
+    state.currentModel2d = m;
+    state.validMap2d = null;
+    state.sample2dCursor = 0;
+    highlightActiveModel2d(m.id);
+
+    dom["model-title"].textContent = m.name || m.id;
+    dom["model-category"].textContent = "validMap2D";
+    dom["model-category"].className = "tag-pill tag-flint";
+    dom["model-desc"].textContent = m.description || "";
+    dom["model-lean-ref"].textContent = m.lean_ref || "-";
+    dom["model-lean-ref"].title = m.lean_ref || "";
+    renderPresets2d(m);
+    updateFieldCard(m.field_badge || "Q", 1, "", null, null, "", null, null);
+
+    dom["vm2d-param-label"].textContent =
+      (m.u_name || "u") + ", " + (m.v_name || "v") + " (" + (m.u_unit || "mm") + ")";
+
+    try {
+      const resp = await fetch("/api/valid-map-2d?model=" + encodeURIComponent(m.id), {
+        headers: { Accept: "application/json" },
+      });
+      if (resp.ok) {
+        const vm = await resp.json();
+        if (state.currentModel2d && state.currentModel2d.id === m.id) {
+          state.validMap2d = vm;
+          const xc = vm.x64_cert || {};
+          dom["vm2d-x64-badge"].textContent = xc.verified
+            ? "x86-64 CERT PASS"
+            : "CERT PENDING";
+          dom["vm2d-x64-badge"].className =
+            "cert-pill " + (xc.verified ? "cert-pass" : "cert-fail");
+          dom["vm2d-counts-chip"].textContent =
+            vm.n_fibers +
+            " fibers / " +
+            vm.n_cells +
+            " cells (" +
+            vm.n_valid_cells +
+            " valid)";
+          const tPass = xc.tamper_tests ? xc.tamper_tests.passed : 0;
+          const tTot = xc.tamper_tests ? xc.tamper_tests.total : 0;
+          dom["vm2d-cert-detail"].textContent =
+            "NativeValidMap2DCert (" +
+            (xc.text_bytes || 568) +
+            " B x86-64) · cover_all=1 · " +
+            (xc.cert_us || 0) +
+            " us · tamper " +
+            tPass +
+            "/" +
+            tTot +
+            " rejected";
+          renderCriticalUList(vm);
+          renderValidMap2dSvg();
+        }
+      }
+    } catch (_err) {
+      showToast("Failed to load /api/valid-map-2d for " + m.id, true);
+    }
+
+    if (state.currentModel2d && state.currentModel2d.id === m.id) {
+      applyParameter2d(m.default_u_exact, m.default_v_exact, m.default_u, m.default_v, {
+        immediate: true,
+        frameCamera: true,
+      });
+    }
+  }
+
+  function pickNextValidCell2d() {
+    const vm = state.validMap2d;
+    const validCells =
+      vm && Array.isArray(vm.cells)
+        ? vm.cells.filter(function (c) {
+            return Boolean(c.valid);
+          })
+        : [];
+    if (validCells.length === 0) {
+      const m = state.currentModel2d;
+      return m
+        ? { uExact: m.default_u_exact, vExact: m.default_v_exact, u: m.default_u, v: m.default_v }
+        : { uExact: "5", vExact: "2", u: 5, v: 2 };
+    }
+    const chosen = validCells[state.sample2dCursor % validCells.length];
+    state.sample2dCursor = (state.sample2dCursor + 1) % validCells.length;
+    return {
+      uExact: chosen.u_sample_exact,
+      vExact: chosen.v_sample_exact,
+      u: Number(chosen.u_sample),
+      v: Number(chosen.v_sample),
+    };
+  }
+
+  async function setStudioMode(mode) {
+    state.mode = mode === "2d" ? "2d" : "1d";
+    if (typeof state._onReturnTo1d2d === "function") {
+      state._onReturnTo1d2d(state.mode);
+    }
+    const is2d = state.mode === "2d";
+    dom["btn-mode-1d"].classList.toggle("active", !is2d);
+    dom["btn-mode-1d"].setAttribute("aria-pressed", !is2d ? "true" : "false");
+    dom["btn-mode-2d"].classList.toggle("active", is2d);
+    dom["btn-mode-2d"].setAttribute("aria-pressed", is2d ? "true" : "false");
+
+    dom["vm2d-pane"].classList.toggle("hidden", !is2d);
+    dom["scrubber-dock-1d"].classList.toggle("hidden", is2d);
+    dom["scrubber-dock-2d"].classList.toggle("hidden", !is2d);
+
+    if (state.renderer) {
+      setTimeout(function () {
+        state.renderer.resize();
+      }, 20);
+    }
+
+    if (is2d) {
+      if (!state.currentModel2d && state.models2d.length > 0) {
+        await selectModel2d(state.models2d[0].id);
+      } else if (state.currentModel2d) {
+        await selectModel2d(state.currentModel2d.id);
+      }
+    } else if (state.currentModel) {
+      await selectModel(state.currentModel.id);
+    }
+  }
+
   function bindToolbarEvents() {
     function bindToggle(btnId, key) {
       const btn = dom[btnId];
@@ -1109,12 +1822,29 @@
       const val = parseInt(dom["segs-select"].value, 10);
       if (Number.isFinite(val)) {
         state.segs = val;
-        fetchAndRenderMesh(false);
+        if (state.mode === "2d") {
+          fetchAndRenderMesh2d(false);
+        } else {
+          fetchAndRenderMesh(false);
+        }
       }
     });
 
+    dom["btn-mode-1d"].addEventListener("click", function () {
+      setStudioMode("1d");
+    });
+    dom["btn-mode-2d"].addEventListener("click", function () {
+      setStudioMode("2d");
+    });
+
     dom["model-select"].addEventListener("change", function () {
-      selectModel(dom["model-select"].value);
+      if (state.mode !== "1d") {
+        setStudioMode("1d").then(function () {
+          selectModel(dom["model-select"].value);
+        });
+      } else {
+        selectModel(dom["model-select"].value);
+      }
     });
 
     dom["btn-export-step"].addEventListener("click", handleExportStep);
@@ -1135,13 +1865,79 @@
       applyParameter(raw, numVal, { immediate: true, frameCamera: false });
     });
 
+    dom["vm2d-uv-form"].addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      const rawU = dom["vm2d-u-input"].value.trim();
+      const rawV = dom["vm2d-v-input"].value.trim();
+      if (!rawU || !rawV) return;
+      applyParameter2d(rawU, rawV, parseNumericPreview(rawU), parseNumericPreview(rawV), {
+        immediate: true,
+        frameCamera: false,
+      });
+    });
+
     function jumpToValid() {
+      if (state.mode === "2d") {
+        const s2 = pickNextValidCell2d();
+        applyParameter2d(s2.uExact, s2.vExact, s2.u, s2.v, {
+          immediate: true,
+          frameCamera: false,
+        });
+        return;
+      }
       const sample = pickNextValidSample();
       applyParameter(sample.exact, sample.value, { immediate: true, frameCamera: false });
     }
 
     dom["btn-jump-valid"].addEventListener("click", jumpToValid);
     dom["btn-banner-jump"].addEventListener("click", jumpToValid);
+    dom["btn-vm2d-jump-valid"].addEventListener("click", jumpToValid);
+
+    const mapSvg = dom["valid-map-2d-svg"];
+    function updateHoverHud(ev) {
+      const pt = svgEventToMap2d(ev);
+      const cell = findContainingCell2d(pt.u, pt.v);
+      state.hoveredCellId = cell ? cell.id : null;
+      const uTxt = formatCleanNumber(pt.u, 2);
+      const vTxt = formatCleanNumber(pt.v, 2);
+      dom["vm2d-hover-hud"].textContent = cell
+        ? "(u, v) = (" +
+          uTxt +
+          ", " +
+          vTxt +
+          ") \u00b7 Cell #" +
+          cell.id +
+          " [" +
+          (cell.valid ? "VALID" : "INVALID") +
+          "]"
+        : "(u, v) = (" + uTxt + ", " + vTxt + ")";
+      return pt;
+    }
+
+    mapSvg.addEventListener("pointerdown", function (ev) {
+      if (ev.target && ev.target.classList.contains("vm2d-sample-dot")) return;
+      state.draggingMap2d = true;
+      mapSvg.setPointerCapture(ev.pointerId);
+      const pt = updateHoverHud(ev);
+      applyParameter2d(formatCleanNumber(pt.u, 2), formatCleanNumber(pt.v, 2), pt.u, pt.v, {
+        immediate: false,
+        frameCamera: false,
+      });
+    });
+    mapSvg.addEventListener("pointermove", function (ev) {
+      const pt = updateHoverHud(ev);
+      if (!state.draggingMap2d) return;
+      applyParameter2d(formatCleanNumber(pt.u, 2), formatCleanNumber(pt.v, 2), pt.u, pt.v, {
+        immediate: false,
+        frameCamera: false,
+      });
+    });
+    mapSvg.addEventListener("pointerup", function () {
+      state.draggingMap2d = false;
+    });
+    mapSvg.addEventListener("pointercancel", function () {
+      state.draggingMap2d = false;
+    });
 
     const svg = dom["valid-range-svg"];
     svg.addEventListener("pointerdown", function (ev) {
@@ -1173,6 +1969,7 @@
     const handleResize = function () {
       if (state.renderer) state.renderer.resize();
       renderValidRangeSvg();
+      if (state.mode === "2d") renderValidMap2dSvg();
     };
     if (typeof global.ResizeObserver === "function") {
       const ro = new global.ResizeObserver(handleResize);
@@ -1203,6 +2000,24 @@
       } else {
         dom["model-title"].textContent = "No models available";
       }
+
+      // Discover 2D #validMap2D models in background
+      try {
+        const resp2d = await fetch("/api/valid-map-2d", {
+          headers: { Accept: "application/json" },
+        });
+        if (resp2d.ok) {
+          const data2d = await resp2d.json();
+          state.models2d = Array.isArray(data2d.models) ? data2d.models : [];
+          state.model2dMap.clear();
+          for (let i = 0; i < state.models2d.length; i += 1) {
+            state.model2dMap.set(state.models2d[i].id, state.models2d[i]);
+          }
+          renderModel2dTabs();
+        }
+      } catch (_err2d) {
+        // Non-fatal if 2D producer is absent
+      }
     } catch (_err) {
       dom["model-title"].textContent = "Backend unavailable";
       dom["model-desc"].textContent =
@@ -1210,6 +2025,53 @@
       showToast("Could not connect to /api/models.", true);
     }
   }
+
+
+  global.StudioV03Host = {
+    getState: function () { return state; },
+    getSegs: function () { return state.segs || 16; },
+    showToast: function (msg, isErr) { showToast(msg, Boolean(isErr)); },
+    setExternalMode: function (modeName) {
+      state.mode = modeName;
+      if (dom["vm2d-pane"]) dom["vm2d-pane"].classList.add("hidden");
+      if (dom["scrubber-dock-1d"]) dom["scrubber-dock-1d"].classList.add("hidden");
+      if (dom["scrubber-dock-2d"]) dom["scrubber-dock-2d"].classList.add("hidden");
+      if (dom["btn-mode-1d"]) {
+        dom["btn-mode-1d"].classList.remove("active");
+        dom["btn-mode-1d"].setAttribute("aria-pressed", "false");
+      }
+      if (dom["btn-mode-2d"]) {
+        dom["btn-mode-2d"].classList.remove("active");
+        dom["btn-mode-2d"].setAttribute("aria-pressed", "false");
+      }
+      if (state.renderer) state.renderer.resize();
+    },
+    renderMeshPayload: function (meshData, invariants, title, desc, buildMs) {
+      if (dom["invalid-banner"]) dom["invalid-banner"].classList.add("hidden");
+      if (title && dom["model-title"]) dom["model-title"].textContent = String(title);
+      if (desc && dom["model-desc"]) dom["model-desc"].textContent = String(desc);
+      if (state.renderer && meshData) {
+        state.renderer.setMesh(meshData, { preserveCamera: false });
+      }
+      if (invariants) {
+        renderInvariants(invariants, meshData || {});
+      }
+      if (dom["hud-latency"] && typeof buildMs === "number") {
+        dom["hud-latency"].textContent = buildMs.toFixed(1) + " ms";
+      }
+      if (dom["hud-tris"] && meshData) {
+        dom["hud-tris"].textContent = String(meshData.n_tris || 0) + " tris";
+      }
+    },
+    showInvalid: function (label, reason) {
+      if (dom["invalid-p-text"]) dom["invalid-p-text"].textContent = String(label || "");
+      if (dom["invalid-reason-text"]) dom["invalid-reason-text"].textContent = String(reason || "Invalid");
+      if (dom["invalid-banner"]) dom["invalid-banner"].classList.remove("hidden");
+    },
+    setModeReturnHook: function (fn) {
+      state._onReturnTo1d2d = fn;
+    },
+  };
 
   global.LeanQbeStudioUtil = {
     escapeHtml,

@@ -31,6 +31,10 @@
 #include "flint_solve.h"
 #endif
 
+#ifdef PYBREP_HAVE_DM_OWEN
+#include "brep_dm_owen.h"
+#endif
+
 #include <inttypes.h>
 #include <limits.h>
 #include <stddef.h>
@@ -142,6 +146,30 @@ typedef struct {
     const char *den_str;
     uint32_t    exp[FLINT_SOLVE_MAX_VARS];
 } PybSolveTerm;
+
+#ifdef PYBREP_HAVE_DM_OWEN
+typedef struct {
+    uint32_t var;
+    uint32_t exp;
+} PybSparseVarPow;
+
+typedef struct {
+    int64_t     num;
+    int64_t     den;
+    const char *num_str;
+    const char *den_str;
+    uint32_t    vp_offset;
+    uint32_t    vp_len;
+} PybSparseTerm;
+
+typedef struct {
+    uint32_t n_linear_elim;
+    uint32_t n_scc_blocks;
+    uint32_t max_block_vars;
+    uint32_t max_block_eqs;
+    uint32_t n_nf_joins;
+} PybDmStats;
+#endif
 
 typedef struct {
     uint64_t field_id;
@@ -750,6 +778,258 @@ PYB_API int32_t pyb_flint_solve_check_rur_cert(uint32_t nvars, uint32_t max_deg,
     return (int32_t)rc;
 }
 
+#ifdef PYBREP_HAVE_DM_OWEN
+typedef struct {
+    BrepSparsePolySystem sys;
+    BrepSparsePoly      *eqs;
+    BrepSparseTerm      *eq_terms;
+    BrepSparseVarPow    *eq_vps;
+    BrepSparseIneq      *ineqs;
+    BrepSparseTerm      *ineq_terms;
+    BrepSparseVarPow    *ineq_vps;
+} PybBuiltSparseSys_;
+
+static void pyb_built_sparse_sys_free_(PybBuiltSparseSys_ *b) {
+    if (!b) return;
+    free(b->eqs); free(b->eq_terms); free(b->eq_vps);
+    free(b->ineqs); free(b->ineq_terms); free(b->ineq_vps);
+    memset(b, 0, sizeof(*b));
+}
+
+static int pyb_copy_sparse_term_(BrepSparseTerm *dst, const PybSparseTerm *src,
+                                 const BrepSparseVarPow *vp_base, uint32_t n_vps_total) {
+    memset(dst, 0, sizeof(*dst));
+    if (src->num_str && src->num_str[0] != '\0') {
+        if (!pyb_is_valid_dec_str_(src->num_str, 0)) return 0;
+        const char *ds = (src->den_str && src->den_str[0] != '\0') ? src->den_str : "1";
+        if (!pyb_is_valid_dec_str_(ds, 1)) return 0;
+        dst->num = 0; dst->den = 1; dst->num_str = src->num_str; dst->den_str = ds;
+    } else {
+        int64_t d = (src->den == 0) ? 1 : src->den;
+        if (d < 0) return 0;
+        dst->num = src->num; dst->den = d;
+    }
+    if ((size_t)src->vp_offset > (size_t)n_vps_total ||
+        (size_t)src->vp_len > (size_t)n_vps_total - (size_t)src->vp_offset) return 0;
+    dst->exps = (src->vp_len > 0u) ? (vp_base + src->vp_offset) : NULL;
+    dst->n_exps = (size_t)src->vp_len;
+    return 1;
+}
+
+static int pyb_build_sparse_sys_(PybBuiltSparseSys_ *out,
+                                 uint32_t nvars, uint32_t max_deg,
+                                 const PybSparseVarPow *eq_vps, uint32_t n_eq_vps,
+                                 const PybSparseTerm *eq_terms, uint32_t n_eq_terms,
+                                 const uint32_t *eq_offsets, const uint32_t *eq_lens, uint32_t n_eqs,
+                                 const PybSparseVarPow *ineq_vps, uint32_t n_ineq_vps,
+                                 const PybSparseTerm *ineq_terms, uint32_t n_ineq_terms,
+                                 const uint32_t *ineq_offsets, const uint32_t *ineq_lens,
+                                 const int32_t *ineq_kinds, uint32_t n_ineqs) {
+    memset(out, 0, sizeof(*out));
+    if (nvars < 1u || nvars > BREP_DM_MAX_VARS || max_deg > FLINT_SOLVE_MAX_DEG) {
+        return FLINT_SOLVE_ERR_INPUT;
+    }
+    if ((n_eqs > 0u && (!eq_offsets || !eq_lens)) ||
+        (n_ineqs > 0u && (!ineq_offsets || !ineq_lens || !ineq_kinds)) ||
+        (n_eq_terms > 0u && !eq_terms) || (n_eq_vps > 0u && !eq_vps) ||
+        (n_ineq_terms > 0u && !ineq_terms) || (n_ineq_vps > 0u && !ineq_vps)) {
+        return FLINT_SOLVE_ERR_INPUT;
+    }
+    for (uint32_t i = 0u; i < n_eqs; i++) {
+        if ((size_t)eq_offsets[i] > (size_t)n_eq_terms ||
+            (size_t)eq_lens[i] > (size_t)n_eq_terms - (size_t)eq_offsets[i]) {
+            return FLINT_SOLVE_ERR_INPUT;
+        }
+    }
+    for (uint32_t i = 0u; i < n_ineqs; i++) {
+        if ((size_t)ineq_offsets[i] > (size_t)n_ineq_terms ||
+            (size_t)ineq_lens[i] > (size_t)n_ineq_terms - (size_t)ineq_offsets[i] ||
+            (ineq_kinds[i] != (int32_t)FLINT_INEQ_GT &&
+             ineq_kinds[i] != (int32_t)FLINT_INEQ_GE &&
+             ineq_kinds[i] != (int32_t)FLINT_INEQ_NE)) {
+            return FLINT_SOLVE_ERR_INPUT;
+        }
+    }
+    if (n_eq_vps > 0u) {
+        out->eq_vps = (BrepSparseVarPow *)calloc(n_eq_vps, sizeof(BrepSparseVarPow));
+        if (!out->eq_vps) goto fail_oom;
+        for (uint32_t i = 0u; i < n_eq_vps; i++) {
+            if (eq_vps[i].var >= nvars || eq_vps[i].exp > 64u) goto fail_inp;
+            out->eq_vps[i].var = eq_vps[i].var;
+            out->eq_vps[i].exp = eq_vps[i].exp;
+        }
+    }
+    if (n_eq_terms > 0u) {
+        out->eq_terms = (BrepSparseTerm *)calloc(n_eq_terms, sizeof(BrepSparseTerm));
+        if (!out->eq_terms) goto fail_oom;
+        for (uint32_t i = 0u; i < n_eq_terms; i++) {
+            if (!pyb_copy_sparse_term_(&out->eq_terms[i], &eq_terms[i], out->eq_vps, n_eq_vps)) {
+                goto fail_inp;
+            }
+        }
+    }
+    if (n_eqs > 0u) {
+        out->eqs = (BrepSparsePoly *)calloc(n_eqs, sizeof(BrepSparsePoly));
+        if (!out->eqs) goto fail_oom;
+        for (uint32_t i = 0u; i < n_eqs; i++) {
+            out->eqs[i].terms = (eq_lens[i] > 0u) ? (out->eq_terms + eq_offsets[i]) : NULL;
+            out->eqs[i].n_terms = (size_t)eq_lens[i];
+        }
+    }
+    if (n_ineq_vps > 0u) {
+        out->ineq_vps = (BrepSparseVarPow *)calloc(n_ineq_vps, sizeof(BrepSparseVarPow));
+        if (!out->ineq_vps) goto fail_oom;
+        for (uint32_t i = 0u; i < n_ineq_vps; i++) {
+            if (ineq_vps[i].var >= nvars || ineq_vps[i].exp > 64u) goto fail_inp;
+            out->ineq_vps[i].var = ineq_vps[i].var;
+            out->ineq_vps[i].exp = ineq_vps[i].exp;
+        }
+    }
+    if (n_ineq_terms > 0u) {
+        out->ineq_terms = (BrepSparseTerm *)calloc(n_ineq_terms, sizeof(BrepSparseTerm));
+        if (!out->ineq_terms) goto fail_oom;
+        for (uint32_t i = 0u; i < n_ineq_terms; i++) {
+            if (!pyb_copy_sparse_term_(&out->ineq_terms[i], &ineq_terms[i], out->ineq_vps, n_ineq_vps)) {
+                goto fail_inp;
+            }
+        }
+    }
+    if (n_ineqs > 0u) {
+        out->ineqs = (BrepSparseIneq *)calloc(n_ineqs, sizeof(BrepSparseIneq));
+        if (!out->ineqs) goto fail_oom;
+        for (uint32_t i = 0u; i < n_ineqs; i++) {
+            out->ineqs[i].poly.terms = (ineq_lens[i] > 0u) ? (out->ineq_terms + ineq_offsets[i]) : NULL;
+            out->ineqs[i].poly.n_terms = (size_t)ineq_lens[i];
+            out->ineqs[i].kind = (FlintIneqKind)ineq_kinds[i];
+        }
+    }
+    out->sys.nvars = nvars;
+    out->sys.eqs = out->eqs;
+    out->sys.n_eqs = (size_t)n_eqs;
+    out->sys.ineqs = out->ineqs;
+    out->sys.n_ineqs = (size_t)n_ineqs;
+    out->sys.max_deg = (size_t)max_deg;
+    return FLINT_SOLVE_OK;
+fail_inp:
+    pyb_built_sparse_sys_free_(out);
+    return FLINT_SOLVE_ERR_INPUT;
+fail_oom:
+    pyb_built_sparse_sys_free_(out);
+    return FLINT_SOLVE_ERR_OOM;
+}
+
+PYB_API void *pyb_flint_solve_system_dm(uint32_t nvars, uint32_t max_deg,
+                                        const PybSparseVarPow *eq_vps, uint32_t n_eq_vps,
+                                        const PybSparseTerm *eq_terms, uint32_t n_eq_terms,
+                                        const uint32_t *eq_offsets, const uint32_t *eq_lens,
+                                        uint32_t n_eqs,
+                                        const PybSparseVarPow *ineq_vps, uint32_t n_ineq_vps,
+                                        const PybSparseTerm *ineq_terms, uint32_t n_ineq_terms,
+                                        const uint32_t *ineq_offsets, const uint32_t *ineq_lens,
+                                        const int32_t *ineq_kinds, uint32_t n_ineqs,
+                                        PybDmStats *stats_out,
+                                        int32_t *rc_out) {
+    if (rc_out) *rc_out = FLINT_SOLVE_ERR_INPUT;
+    if (stats_out) memset(stats_out, 0, sizeof(*stats_out));
+    PybBuiltSparseSys_ bsys;
+    int brc = pyb_build_sparse_sys_(
+        &bsys, nvars, max_deg,
+        eq_vps, n_eq_vps, eq_terms, n_eq_terms, eq_offsets, eq_lens, n_eqs,
+        ineq_vps, n_ineq_vps, ineq_terms, n_ineq_terms, ineq_offsets, ineq_lens, ineq_kinds, n_ineqs
+    );
+    if (brc != FLINT_SOLVE_OK) { if (rc_out) *rc_out = (int32_t)brc; return NULL; }
+    PybSolveHandle *h = (PybSolveHandle *)calloc(1u, sizeof(PybSolveHandle));
+    if (!h) { pyb_built_sparse_sys_free_(&bsys); if (rc_out) *rc_out = FLINT_SOLVE_ERR_OOM; return NULL; }
+
+    BrepDmStats dms;
+    memset(&dms, 0, sizeof(dms));
+    int rc = brep_dm_solve_system(&bsys.sys, &h->res, &dms);
+    h->rc = (int32_t)rc;
+    if (rc != FLINT_SOLVE_OK) {
+        flint_solve_result_free(&h->res); free(h); pyb_built_sparse_sys_free_(&bsys);
+        if (rc_out) *rc_out = (int32_t)rc;
+        return NULL;
+    }
+    if (stats_out) {
+        stats_out->n_linear_elim = (uint32_t)dms.n_linear_elim;
+        stats_out->n_scc_blocks = (uint32_t)dms.n_scc_blocks;
+        stats_out->max_block_vars = (uint32_t)dms.max_block_vars;
+        stats_out->max_block_eqs = (uint32_t)dms.max_block_eqs;
+        stats_out->n_nf_joins = (uint32_t)dms.n_nf_joins;
+    }
+    h->all_certified = 1;
+    if (h->res.n_roots > 0u) {
+        h->rur_cert_ok = (int32_t *)calloc(h->res.n_roots, sizeof(int32_t));
+        if (!h->rur_cert_ok) {
+            flint_solve_result_free(&h->res); free(h); pyb_built_sparse_sys_free_(&bsys);
+            if (rc_out) *rc_out = FLINT_SOLVE_ERR_OOM;
+            return NULL;
+        }
+        for (size_t r = 0u; r < h->res.n_roots; r++) {
+            int crc = brep_dm_check_rur_cert_sparse(&bsys.sys, &h->res.roots[r]);
+            h->rur_cert_ok[r] = (crc == FLINT_SOLVE_OK) ? 1 : 0;
+            if (!h->rur_cert_ok[r]) h->all_certified = 0;
+        }
+    }
+    pyb_built_sparse_sys_free_(&bsys);
+    if (rc_out) *rc_out = FLINT_SOLVE_OK;
+    return (void *)h;
+}
+
+PYB_API int32_t pyb_flint_solve_check_rur_cert_sparse(
+        uint32_t nvars, uint32_t max_deg,
+        const PybSparseVarPow *eq_vps, uint32_t n_eq_vps,
+        const PybSparseTerm *eq_terms, uint32_t n_eq_terms,
+        const uint32_t *eq_offsets, const uint32_t *eq_lens, uint32_t n_eqs,
+        const PybSparseVarPow *ineq_vps, uint32_t n_ineq_vps,
+        const PybSparseTerm *ineq_terms, uint32_t n_ineq_terms,
+        const uint32_t *ineq_offsets, const uint32_t *ineq_lens,
+        const int32_t *ineq_kinds, uint32_t n_ineqs,
+        uint32_t root_deg,
+        const char *const *mp_num, const char *const *mp_den,
+        const char *lo_num, const char *lo_den,
+        const char *hi_num, const char *hi_den,
+        const char *const *coords_num, const char *const *coords_den,
+        uint32_t n_coords) {
+    PybBuiltSparseSys_ bsys;
+    int brc = pyb_build_sparse_sys_(
+        &bsys, nvars, max_deg,
+        eq_vps, n_eq_vps, eq_terms, n_eq_terms, eq_offsets, eq_lens, n_eqs,
+        ineq_vps, n_ineq_vps, ineq_terms, n_ineq_terms, ineq_offsets, ineq_lens, ineq_kinds, n_ineqs
+    );
+    if (brc != FLINT_SOLVE_OK) return (int32_t)brc;
+    if (root_deg < 1u || root_deg > FLINT_SOLVE_MAX_DEG ||
+        (size_t)n_coords != (size_t)nvars * (size_t)root_deg || !coords_num) {
+        pyb_built_sparse_sys_free_(&bsys);
+        return FLINT_SOLVE_ERR_INPUT;
+    }
+    FlintSolveRoot root;
+    memset(&root, 0, sizeof(root));
+    if (!pyb_parse_field_args_(root_deg, mp_num, mp_den, lo_num, lo_den, hi_num, hi_den, &root.field)) {
+        pyb_built_sparse_sys_free_(&bsys);
+        return FLINT_SOLVE_ERR_INPUT;
+    }
+    root.nvars = (size_t)nvars;
+    root.coords = (FlintBigRat *)calloc(n_coords, sizeof(FlintBigRat));
+    if (!root.coords) {
+        bq_flint_field_clear_(&root.field); pyb_built_sparse_sys_free_(&bsys);
+        return FLINT_SOLVE_ERR_OOM;
+    }
+    for (uint32_t i = 0u; i < n_coords; i++) {
+        const char *ds = (coords_den && coords_den[i]) ? coords_den[i] : "1";
+        if (!pyb_fill_flint_bigrat_(&root.coords[i], coords_num[i], ds)) {
+            for (uint32_t k = 0u; k < i; k++) bq_flint_bigrat_clear_(&root.coords[k]);
+            free(root.coords); bq_flint_field_clear_(&root.field); pyb_built_sparse_sys_free_(&bsys);
+            return FLINT_SOLVE_ERR_INPUT;
+        }
+    }
+    int rc = brep_dm_check_rur_cert_sparse(&bsys.sys, &root);
+    for (uint32_t i = 0u; i < n_coords; i++) bq_flint_bigrat_clear_(&root.coords[i]);
+    free(root.coords); bq_flint_field_clear_(&root.field); pyb_built_sparse_sys_free_(&bsys);
+    return (int32_t)rc;
+}
+#endif /* PYBREP_HAVE_DM_OWEN */
+
 /* ============================================================================
  * 4. Opaque BqAlgPool & BREP_NF_PRIMITIVE (deg <= 16) Geometry Bridge
  * ============================================================================ */
@@ -832,6 +1112,47 @@ PYB_API int32_t pyb_alg_from_solve_root_var(void *pool_in, const void *solve_h_i
             ok = 0;
             break;
         }
+        br_copy(bq_nfe_at(&el, j), &br);
+        br_clear(&br);
+    }
+    BqAlg a = ok ? bq_alg_store(pool, fid, &el) : bq_alg_invalid();
+    nfe_clear(&el);
+    pyb_from_bq_alg_(out, a);
+    return bq_alg_is_valid(a) ? 1 : 0;
+}
+
+PYB_API int32_t pyb_alg_from_field_poly(void *pool_in,
+                                        uint32_t deg,
+                                        const char *const *mp_num, const char *const *mp_den,
+                                        const char *lo_num, const char *lo_den,
+                                        const char *hi_num, const char *hi_den,
+                                        const char *const *poly_num, const char *const *poly_den,
+                                        uint32_t poly_len,
+                                        PybAlgHandle *out) {
+    if (out) memset(out, 0, sizeof(*out));
+    if (!pool_in || !out || deg < 1u || deg > FLINT_SOLVE_MAX_DEG || poly_len != deg || !poly_num) {
+        return 0;
+    }
+    FlintNfField ff;
+    if (!pyb_parse_field_args_(deg, mp_num, mp_den, lo_num, lo_den, hi_num, hi_den, &ff)) return 0;
+    BrepNumField nf;
+    int nf_ok = bq_flint_field_to_nf_(&nf, &ff);
+    bq_flint_field_clear_(&ff);
+    if (!nf_ok) return 0;
+
+    BqAlgPool *pool = (BqAlgPool *)pool_in;
+    size_t fid = bq_alg_pool_add_field(pool, &nf);
+    u32 nf_deg = nf.deg;
+    nf_clear_field(&nf);
+    if (fid == BQ_ALG_INVALID_ID || nf_deg != deg) return 0;
+
+    BrepNfElem el;
+    nfe_init(&el, nf_deg);
+    int ok = 1;
+    for (u32 j = 0u; j < nf_deg; j++) {
+        const char *ds = (poly_den && poly_den[j]) ? poly_den[j] : "1";
+        BrepBigRat br;
+        if (!bq_br_from_dec_rat_(&br, poly_num[j], ds)) { br_clear(&br); ok = 0; break; }
         br_copy(bq_nfe_at(&el, j), &br);
         br_clear(&br);
     }

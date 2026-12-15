@@ -50,6 +50,7 @@ FLINT_SOLVE_DEG_EXCEEDED = -5
 
 FLINT_SOLVE_MAX_DEG = 16
 FLINT_SOLVE_MAX_VARS = 16
+FLINT_SOLVE_DM_MAX_VARS = 256
 
 INEQ_GT = 0
 INEQ_GE = 1
@@ -84,6 +85,34 @@ class _PybSolveTerm(ctypes.Structure):
     ]
 
 
+class _PybSparseVarPow(ctypes.Structure):
+    _fields_ = [
+        ("var", ctypes.c_uint32),
+        ("exp", ctypes.c_uint32),
+    ]
+
+
+class _PybSparseTerm(ctypes.Structure):
+    _fields_ = [
+        ("num", ctypes.c_int64),
+        ("den", ctypes.c_int64),
+        ("num_str", ctypes.c_char_p),
+        ("den_str", ctypes.c_char_p),
+        ("vp_offset", ctypes.c_uint32),
+        ("vp_len", ctypes.c_uint32),
+    ]
+
+
+class _PybDmStats(ctypes.Structure):
+    _fields_ = [
+        ("n_linear_elim", ctypes.c_uint32),
+        ("n_scc_blocks", ctypes.c_uint32),
+        ("max_block_vars", ctypes.c_uint32),
+        ("max_block_eqs", ctypes.c_uint32),
+        ("n_nf_joins", ctypes.c_uint32),
+    ]
+
+
 class _PybAlgHandle(ctypes.Structure):
     _fields_ = [
         ("field_id", ctypes.c_uint64),
@@ -108,6 +137,9 @@ def _bind_v02_lib(lib: ctypes.CDLL) -> None:
     p_dbl = ctypes.POINTER(c_dbl)
     p_cp = ctypes.POINTER(c_cp)
     p_term = ctypes.POINTER(_PybSolveTerm)
+    p_svp = ctypes.POINTER(_PybSparseVarPow)
+    p_stm = ctypes.POINTER(_PybSparseTerm)
+    p_dms = ctypes.POINTER(_PybDmStats)
     p_alg = ctypes.POINTER(_PybAlgHandle)
 
     lib.pyb_shell_minpoly_str.argtypes = [c_vp, c_cp, c_sz]
@@ -171,6 +203,29 @@ def _bind_v02_lib(lib: ctypes.CDLL) -> None:
             p_cp, p_cp, c_u32,
         ]
         lib.pyb_flint_solve_check_rur_cert.restype = c_i32
+
+        if hasattr(lib, "pyb_flint_solve_system_dm"):
+            lib.pyb_flint_solve_system_dm.argtypes = [
+                c_u32, c_u32,
+                p_svp, c_u32, p_stm, c_u32, p_u32, p_u32, c_u32,
+                p_svp, c_u32, p_stm, c_u32, p_u32, p_u32, p_i32, c_u32,
+                p_dms, p_i32,
+            ]
+            lib.pyb_flint_solve_system_dm.restype = c_vp
+            lib.pyb_flint_solve_check_rur_cert_sparse.argtypes = [
+                c_u32, c_u32,
+                p_svp, c_u32, p_stm, c_u32, p_u32, p_u32, c_u32,
+                p_svp, c_u32, p_stm, c_u32, p_u32, p_u32, p_i32, c_u32,
+                c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+                p_cp, p_cp, c_u32,
+            ]
+            lib.pyb_flint_solve_check_rur_cert_sparse.restype = c_i32
+        if hasattr(lib, "pyb_alg_from_field_poly"):
+            lib.pyb_alg_from_field_poly.argtypes = [
+                c_vp, c_u32, p_cp, p_cp, c_cp, c_cp, c_cp, c_cp,
+                p_cp, p_cp, c_u32, p_alg,
+            ]
+            lib.pyb_alg_from_field_poly.restype = c_i32
 
         lib.pyb_alg_pool_new.argtypes = []
         lib.pyb_alg_pool_new.restype = c_vp
@@ -299,6 +354,26 @@ class NfJoinResult:
     b_in_joined: tuple[Fraction, ...]
 
 
+@dataclass(frozen=True)
+class DmStats:
+    """Dulmage-Mendelsohn decomposition telemetry from `flint_solve_system_dm`."""
+
+    n_linear_elim: int
+    n_scc_blocks: int
+    max_block_vars: int
+    max_block_eqs: int
+    n_nf_joins: int
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "n_linear_elim": self.n_linear_elim,
+            "n_scc_blocks": self.n_scc_blocks,
+            "max_block_vars": self.max_block_vars,
+            "max_block_eqs": self.max_block_eqs,
+            "n_nf_joins": self.n_nf_joins,
+        }
+
+
 # ============================================================================
 # 3. Sparse Multivariate Polynomial DSL (`PolyTerm`, `PolyExpr`, `PolySystem`)
 # ============================================================================
@@ -315,7 +390,7 @@ class PolyTerm:
         object.__setattr__(self, "coeff", pq.as_rat(self.coeff))
         merged: dict[int, int] = {}
         for var_idx, power in self.exps:
-            vi = _validate_int_range("var_idx", var_idx, 0, FLINT_SOLVE_MAX_VARS - 1)
+            vi = _validate_int_range("var_idx", var_idx, 0, FLINT_SOLVE_DM_MAX_VARS - 1)
             pw = _validate_int_range("exp", power, 0, _U32_MAX)
             if pw > 0:
                 nv = merged.get(vi, 0) + pw
@@ -398,7 +473,7 @@ def poly_const(val: NumberLike) -> PolyExpr:
 
 
 def poly_var(idx: int) -> PolyExpr:
-    vi = _validate_int_range("var_idx", idx, 0, FLINT_SOLVE_MAX_VARS - 1)
+    vi = _validate_int_range("var_idx", idx, 0, FLINT_SOLVE_DM_MAX_VARS - 1)
     return PolyExpr({((vi, 1),): Fraction(1)})
 
 
@@ -871,6 +946,195 @@ def flint_solve_check_rur_cert(sys_obj: PolySystem, root: SolveRoot) -> bool:
     raise RuntimeError(f"flint_solve_check_rur_cert errored with code {rc}")
 
 
+@dataclass(frozen=True)
+class SparsePolySystem:
+    """Arbitrary-size 0-D semi-algebraic polynomial system (`1..256` vars) for DM/Owen/Sitharam."""
+
+    nvars: int
+    eqs: tuple[PolyExpr, ...]
+    ineqs: tuple[PolyIneq, ...] = ()
+    max_deg: int = 0
+
+    def __init__(
+        self,
+        nvars: int,
+        eqs: Sequence[PolyExpr],
+        ineqs: Sequence[PolyIneq | tuple[PolyExpr, int]] = (),
+        max_deg: int = 0,
+    ) -> None:
+        nv = _validate_int_range("nvars", nvars, 1, FLINT_SOLVE_DM_MAX_VARS)
+        md = _validate_int_range("max_deg", max_deg, 0, FLINT_SOLVE_MAX_DEG)
+        norm_eqs = tuple(_as_poly(e) for e in eqs)
+        norm_ineqs: list[PolyIneq] = []
+        for iq in ineqs:
+            if isinstance(iq, PolyIneq):
+                norm_ineqs.append(iq)
+            elif isinstance(iq, tuple) and len(iq) == 2:
+                norm_ineqs.append(PolyIneq(_as_poly(iq[0]), iq[1]))
+            else:
+                raise TypeError(f"Expected PolyIneq or (PolyExpr, kind), got {type(iq).__name__}")
+        for p in [*norm_eqs, *(q.poly for q in norm_ineqs)]:
+            for t in p.terms:
+                for vi, _ in t.exps:
+                    if vi >= nv:
+                        raise ValueError(f"Variable index {vi} out of range for nvars={nv}")
+        object.__setattr__(self, "nvars", nv)
+        object.__setattr__(self, "eqs", norm_eqs)
+        object.__setattr__(self, "ineqs", tuple(norm_ineqs))
+        object.__setattr__(self, "max_deg", md)
+
+
+def _pack_sparse_poly_list(
+    polys: Sequence[PolyExpr], nvars: int
+) -> tuple[Any, int, Any, int, Any, Any, list[bytes]]:
+    flat_vps: list[_PybSparseVarPow] = []
+    flat_terms: list[_PybSparseTerm] = []
+    offsets: list[int] = []
+    lens: list[int] = []
+    keep_bytes: list[bytes] = []
+    for p in polys:
+        offsets.append(len(flat_terms))
+        p_terms = p.terms
+        lens.append(len(p_terms))
+        for t in p_terms:
+            vp_off = len(flat_vps)
+            for vi, pw in t.exps:
+                if vi >= nvars:
+                    raise ValueError(f"Variable index {vi} >= nvars={nvars}")
+                flat_vps.append(_PybSparseVarPow(var=vi, exp=pw))
+            vp_len = len(flat_vps) - vp_off
+            num, den = t.coeff.numerator, t.coeff.denominator
+            if _I64_MIN <= num <= _I64_MAX and 1 <= den <= _I64_MAX:
+                flat_terms.append(
+                    _PybSparseTerm(num=num, den=den, num_str=None, den_str=None, vp_offset=vp_off, vp_len=vp_len)
+                )
+            else:
+                nb, db = str(num).encode("ascii"), str(den).encode("ascii")
+                keep_bytes.extend((nb, db))
+                flat_terms.append(
+                    _PybSparseTerm(num=0, den=1, num_str=nb, den_str=db, vp_offset=vp_off, vp_len=vp_len)
+                )
+    n_vps, n_terms, n_p = len(flat_vps), len(flat_terms), len(polys)
+    c_vps = (_PybSparseVarPow * max(1, n_vps))(*flat_vps) if n_vps > 0 else None
+    c_terms = (_PybSparseTerm * max(1, n_terms))(*flat_terms) if n_terms > 0 else None
+    c_off = (ctypes.c_uint32 * max(1, n_p))(*offsets) if n_p > 0 else None
+    c_len = (ctypes.c_uint32 * max(1, n_p))(*lens) if n_p > 0 else None
+    return c_vps, n_vps, c_terms, n_terms, c_off, c_len, keep_bytes
+
+
+def _pack_sparse_sys(sys_obj: PolySystem | SparsePolySystem) -> tuple[Any, ...]:
+    if not isinstance(sys_obj, (PolySystem, SparsePolySystem)):
+        raise TypeError(f"Expected PolySystem or SparsePolySystem, got {type(sys_obj).__name__}")
+    eq_vp, n_eq_vp, eq_t, n_eq_t, eq_o, eq_l, kb1 = _pack_sparse_poly_list(sys_obj.eqs, sys_obj.nvars)
+    iq_vp, n_iq_vp, iq_t, n_iq_t, iq_o, iq_l, kb2 = _pack_sparse_poly_list(
+        [q.poly for q in sys_obj.ineqs], sys_obj.nvars
+    )
+    n_iq = len(sys_obj.ineqs)
+    iq_k = (ctypes.c_int32 * max(1, n_iq))(*[q.kind for q in sys_obj.ineqs]) if n_iq > 0 else None
+    return (
+        sys_obj.nvars, sys_obj.max_deg,
+        eq_vp, n_eq_vp, eq_t, n_eq_t, eq_o, eq_l, len(sys_obj.eqs),
+        iq_vp, n_iq_vp, iq_t, n_iq_t, iq_o, iq_l, iq_k, n_iq,
+        kb1 + kb2,
+    )
+
+
+def _solve_dm_raw_handle(sys_obj: PolySystem | SparsePolySystem) -> tuple[ctypes.CDLL, int, DmStats]:
+    lib = _get_v02_lib(require_solve=True)
+    *c_args, _keep = _pack_sparse_sys(sys_obj)
+    c_stats = _PybDmStats()
+    rc = ctypes.c_int32(0)
+    handle = lib.pyb_flint_solve_system_dm(*c_args, ctypes.byref(c_stats), ctypes.byref(rc))
+    rc_val = int(rc.value)
+    if not handle or rc_val != FLINT_SOLVE_OK:
+        if handle:
+            lib.pyb_solve_res_free(handle)
+        if rc_val == FLINT_SOLVE_POS_DIM:
+            raise PositiveDimError("Polynomial system is positive-dimensional / underconstrained")
+        if rc_val == FLINT_SOLVE_DEG_EXCEEDED:
+            raise DegreeExceededError(
+                f"Primitive field degree exceeded limit (max_deg={sys_obj.max_deg or FLINT_SOLVE_MAX_DEG})"
+            )
+        raise RuntimeError(f"flint_solve_system_dm failed with code {rc_val}")
+    stats = DmStats(
+        n_linear_elim=int(c_stats.n_linear_elim),
+        n_scc_blocks=int(c_stats.n_scc_blocks),
+        max_block_vars=int(c_stats.max_block_vars),
+        max_block_eqs=int(c_stats.max_block_eqs),
+        n_nf_joins=int(c_stats.n_nf_joins),
+    )
+    return lib, int(handle), stats
+
+
+def flint_solve_system_dm(sys_obj: PolySystem | SparsePolySystem) -> tuple[SolveResult, DmStats]:
+    """Solve an arbitrary-size (`nvars <= 256`) 0-D semi-algebraic system using C11 DM + sparse RUR cert."""
+    lib, handle, stats = _solve_dm_raw_handle(sys_obj)
+    try:
+        res = _extract_solve_result(lib, handle)
+    finally:
+        lib.pyb_solve_res_free(handle)
+    if not res.is_zero_dim:
+        raise PositiveDimError("System did not certify as 0-dimensional")
+    for idx, rt in enumerate(res.roots):
+        if not rt.rur_certified:
+            raise RuntimeError(f"DM Root #{idx} failed independent sparse RUR certification")
+    return res, stats
+
+
+def for_each_solve_dm(sys_obj: PolySystem | SparsePolySystem) -> tuple[list[SolveRoot], DmStats]:
+    """Return all sparse-RUR-certified real algebraic solutions via C11 DM decomposition."""
+    res, stats = flint_solve_system_dm(sys_obj)
+    return res.roots, stats
+
+
+def the_solve_dm(sys_obj: PolySystem | SparsePolySystem) -> tuple[SolveRoot, DmStats]:
+    """Fail-closed unique solver via C11 Dulmage-Mendelsohn decomposition."""
+    res, stats = flint_solve_system_dm(sys_obj)
+    if len(res.roots) != 1:
+        raise ValueError(f"the_solve_dm expected exactly 1 certified real solution, found {len(res.roots)}")
+    if not res.roots[0].rur_certified:
+        raise RuntimeError("Unique DM solution failed independent sparse RUR certificate check")
+    return res.roots[0], stats
+
+
+def flint_solve_check_rur_cert_sparse(
+    sys_obj: PolySystem | SparsePolySystem, root: SolveRoot
+) -> bool:
+    """Independent proof-carrying sparse RUR certifier (`nvars <= 256`, live x86-64 `NativeBRepRurNfp`)."""
+    lib = _get_v02_lib(require_solve=True)
+    if not isinstance(root, SolveRoot):
+        raise TypeError(f"Expected SolveRoot, got {type(root).__name__}")
+    *c_sys_args, keep = _pack_sparse_sys(sys_obj)
+    deg, mn, md, ln, ld, hn, hd, kf = _pack_field(root.field)
+    keep.extend(kf)
+    if len(root.coords) != sys_obj.nvars:
+        return False
+    flat_n: list[bytes] = []
+    flat_d: list[bytes] = []
+    for row in root.coords:
+        if len(row) != deg:
+            return False
+        for c in row:
+            cf = pq.as_rat(c)
+            flat_n.append(str(cf.numerator).encode("ascii"))
+            flat_d.append(str(cf.denominator).encode("ascii"))
+    keep.extend(flat_n)
+    keep.extend(flat_d)
+    nc = len(flat_n)
+    cn_arr = (ctypes.c_char_p * max(1, nc))(*flat_n)
+    cd_arr = (ctypes.c_char_p * max(1, nc))(*flat_d)
+    rc = int(
+        lib.pyb_flint_solve_check_rur_cert_sparse(
+            *c_sys_args, deg, mn, md, ln, ld, hn, hd, cn_arr, cd_arr, nc
+        )
+    )
+    if rc == FLINT_SOLVE_OK:
+        return True
+    if rc == FLINT_SOLVE_REJECT:
+        return False
+    raise RuntimeError(f"flint_solve_check_rur_cert_sparse errored with code {rc}")
+
+
 # ============================================================================
 # 6. `AlgPool` / `AlgScalar` & `BREP_NF_PRIMITIVE` (`deg <= 16`) Geometry
 # ============================================================================
@@ -1065,6 +1329,96 @@ class AlgPool:
         """Solve `sys_obj` and return `[(root, scalars), ...]` for every certified real root."""
         res, imported = self.solve_system(sys_obj)
         return list(zip(res.roots, imported))
+
+    def import_root(self, root: SolveRoot) -> tuple[AlgScalar, ...]:
+        """Import any certified `SolveRoot` (from DM, Owen, or Sitharam) into this `AlgPool`."""
+        if not isinstance(root, SolveRoot):
+            raise TypeError(f"Expected SolveRoot, got {type(root).__name__}")
+        if not root.rur_certified:
+            raise RuntimeError("Refusing to import uncertified SolveRoot into AlgPool")
+        deg, mn, md, ln, ld, hn, hd, keep = _pack_field(root.field)
+        out_scalars: list[AlgScalar] = []
+        for v_idx, poly_row in enumerate(root.coords):
+            if len(poly_row) != deg:
+                raise ValueError(f"Coordinate #{v_idx} length {len(poly_row)} != field.deg {deg}")
+            pn = [str(pq.as_rat(c).numerator).encode("ascii") for c in poly_row]
+            pd = [str(pq.as_rat(c).denominator).encode("ascii") for c in poly_row]
+            keep.extend(pn)
+            keep.extend(pd)
+            pn_arr = (ctypes.c_char_p * deg)(*pn)
+            pd_arr = (ctypes.c_char_p * deg)(*pd)
+            h = _PybAlgHandle()
+            if not self._lib.pyb_alg_from_field_poly(
+                self._require_ptr(), deg, mn, md, ln, ld, hn, hd, pn_arr, pd_arr, deg, ctypes.byref(h)
+            ):
+                raise RuntimeError(f"Failed importing SolveRoot coord #{v_idx} into AlgPool")
+            out_scalars.append(AlgScalar(self, h))
+        return tuple(out_scalars)
+
+    def solve_system_dm(
+        self, sys_obj: PolySystem | SparsePolySystem
+    ) -> tuple[SolveResult, DmStats, list[tuple[AlgScalar, ...]]]:
+        """Solve an arbitrary-size (`nvars <= 256`) system via C11 DM + sparse RUR cert."""
+        lib, handle, stats = _solve_dm_raw_handle(sys_obj)
+        try:
+            res = _extract_solve_result(lib, handle)
+            if not res.is_zero_dim:
+                raise PositiveDimError("System did not certify as 0-dimensional")
+            imported: list[tuple[AlgScalar, ...]] = []
+            for r_idx, rt in enumerate(res.roots):
+                if not rt.rur_certified:
+                    raise RuntimeError(f"DM Root #{r_idx} failed independent sparse RUR cert")
+                row: list[AlgScalar] = []
+                for v_idx in range(sys_obj.nvars):
+                    h = _PybAlgHandle()
+                    if not lib.pyb_alg_from_solve_root_var(
+                        self._require_ptr(), handle, r_idx, v_idx, ctypes.byref(h)
+                    ):
+                        raise RuntimeError(f"Failed importing DM var ({r_idx}, {v_idx}) into AlgPool")
+                    row.append(AlgScalar(self, h))
+                imported.append(tuple(row))
+            return res, stats, imported
+        finally:
+            lib.pyb_solve_res_free(handle)
+
+    def the_solve_dm(
+        self, sys_obj: PolySystem | SparsePolySystem
+    ) -> tuple[SolveRoot, DmStats, tuple[AlgScalar, ...]]:
+        """Fail-closed unique DM solver returning `(root, stats, scalars)`."""
+        res, stats, imported = self.solve_system_dm(sys_obj)
+        if len(res.roots) != 1:
+            raise ValueError(
+                f"the_solve_dm expected exactly 1 certified real solution, found {len(res.roots)}"
+            )
+        return res.roots[0], stats, imported[0]
+
+    def the_solve_near(
+        self,
+        sys_obj: Any,
+        guess: Sequence[NumberLike],
+        box_rad: Union[NumberLike, Sequence[NumberLike]] = 1e-6,
+        *,
+        eps_res: float = 1e-10,
+        kappa_max: float = 0.95,
+        max_iter: int = 50,
+        max_den: int | None = None,
+    ) -> tuple[Any, tuple[AlgScalar, ...]]:
+        """Run damped Newton from `guess`, certify via verified x86-64 SLVS2/SLVS1 Krawczyk,
+        and import the certified coordinates into this `AlgPool`."""
+        try:
+            from . import slvs2_solve as _s2
+        except ImportError:
+            import slvs2_solve as _s2  # type: ignore[no-redef]
+
+        rt = _s2.the_solve_near(
+            sys_obj,
+            guess,
+            box_rad,
+            eps_res=eps_res,
+            kappa_max=kappa_max,
+            max_iter=max_iter,
+        )
+        return rt, rt.alg_scalars(self, max_den=max_den)
 
     def make_box3(
         self,
