@@ -49,12 +49,17 @@ taped-out Baochip-1x silicon netlist endpoints:
      `fiveCore_bioSystem_requires_all_4_cores`), AND
   3. `bioSiliconStep` (`11,849` FF): `fiveCore_bioSilicon_imemLoad_and_all4_cores`.
 - `fiveCore_dual_silicon_self_nonvacuous`: zero-hypothesis reflexive satisfiability witness
-  simultaneously inhabiting `SiliconStepEquiv` (+ conditional `Baochip1xSiliconCorrectness`
-  constructor on `fiveCoreVexSelfStep`) and `BioSiliconStepEquiv` (on `fiveCoreBioSelfStep`),
-  exercising `fiveCore_bioSilicon_imemLoad_and_all4_cores` (`100`-cycle IMEM load + cycle-`105`
-  APB readback + all `4` real `1,202`-FF `qPicoRv32` hardware cores computing `435#32` from dirty
-  `0xDEAD_BEEF` power-on SRAM), live `11,548`-FF VexRiscv POR reset → `0x6000_0000` directly on
-  `fiveCoreVexSelfStep`, and all `11` BIO top properties.
+  simultaneously inhabiting `SiliconStepEquiv` and `BioSiliconStepEquiv` on `(fiveCoreVexSelfStep,
+  fiveCoreBioSelfStep)`, **directly invoking `fiveCore_dual_silicon_transfer`** inside
+  `∀ tcbVex, SiliconArtifactRoot tcbVex → ...` on `(fiveCoreVexSelfStep, fiveCoreBioSelfStep)` +
+  `fiveCoreConcreteEnv` + `fiveCore_boot0_handoff_witness_10` (proving
+  `Baochip1xSiliconCorrectness`, `FiveCoreVexSiliconPillar`, `8`-step `Boot0Steps` + continuous
+  `FiveCoreSteps` to `VEX_DONE_PC` with `a0 = 435#32` and `FIVE_CORE_RESULT_ADDR = 435#32`,
+  universal safety, 4-core necessity, `BioSiliconAllTopProps`, and `100`-cycle IMEM load +
+  cycle-`105` APB readback on `fiveCoreBioSelfStep`), alongside the unconditional `100`-cycle
+  load + cycle-`105` APB readback, live `11,548`-FF VexRiscv POR reset → `0x6000_0000` directly
+  on `fiveCoreVexSelfStep`, and `fiveCore_bioSilicon_imemLoad_and_all4_cores` (all `4` real
+  `1,202`-FF `qPicoRv32` cores)!
 
 ## Explicit Scope & Non-Claims (Honest Auditor Boundary)
 - **What IS proved:**
@@ -562,8 +567,15 @@ private theorem fiveCoreVexPorResetWrapIn_pins :
 Checks joint satisfiability of BOTH `11,548`-FF VexRiscv/`cram_axi` and `11,849`-FF `bio_bdma`
 silicon contracts (`23,397` FFs total) using bit-packed Quartz self-steps (independent taped-out
 netlist proofs live in `LiveWholeChip` & `BioLiveWholeBlock`), and concretely exercises:
-1. Reflexive `SiliconStepEquiv` + conditional `Baochip1xSiliconCorrectness` constructor on
-   `fiveCoreVexSelfStep` (`11,548` FF),
+1. Reflexive `SiliconStepEquiv` on `fiveCoreVexSelfStep` (`11,548` FF), plus **direct invocation
+   of `fiveCore_dual_silicon_transfer`** inside `∀ (tcbVex : Prop), SiliconArtifactRoot tcbVex →`
+   on `(fiveCoreVexSelfStep, fiveCoreBioSelfStep)` + `fiveCoreConcreteEnv` +
+   `fiveCore_boot0_handoff_witness_10` (proving `Baochip1xSiliconCorrectness`,
+   `FiveCoreVexSiliconPillar`, adversarial dirty initial stores, `8`-step `Boot0Steps` +
+   continuous `FiveCoreSteps` to `VEX_DONE_PC` with `a0 = 435#32` and
+   `FIVE_CORE_RESULT_ADDR = 435#32`, universal safety, 4-core necessity, `BioSiliconAllTopProps`,
+   and `100`-cycle IMEM load + cycle-`105` APB readback on `fiveCoreBioSelfStep` with ZERO skipped
+   hypotheses),
 2. Reflexive `BioSiliconStepEquiv` + `BijectiveRMap.id` on `fiveCoreBioSelfStep` (`11,849` FF),
 3. Concrete `100`-cycle IMEM load of all `25` words + cycle-`105` APB readback on
    `runBioSiliconClosedLoop fiveCoreBioSelfStep` starting from dirty `fiveCoreDeadBeefInitRams`
@@ -583,12 +595,62 @@ theorem fiveCore_dual_silicon_self_nonvacuous :
       (aDefBio, fiveCoreDeadBeefInitRams) fiveCoreImemLoadTrace
     let siOut := outBioSiliconClosedLoop fiveCoreBioSelfStep fiveCoreBioImemDec
       (aDefBio, fiveCoreDeadBeefInitRams) fiveCoreImemLoadTrace
-    -- 1. Combined `23,397`-FF count & reflexive `11,548`-FF Vex silicon contract
+    -- 1. Combined `23,397`-FF count & reflexive `11,548`-FF Vex silicon contract + direct
+    --    `fiveCore_dual_silicon_transfer` call on `(fiveCoreVexSelfStep, fiveCoreBioSelfStep)`
     (Baochip1xState.size = 11548 ∧ BioBdmaState.qtype.size = 11849 ∧
      Baochip1xState.size + BioBdmaState.qtype.size = 23397) ∧
     SiliconStepEquiv fiveCoreVexSelfStep (fun i => i) (fun _ => false) ∧
     (∀ (tcbVex : Prop), SiliconArtifactRoot tcbVex →
-      Baochip1xSiliconCorrectness tcbVex fiveCoreVexSelfStep (fun i => i) (fun _ => false)) ∧
+      ∃ (hVex : Baochip1xSiliconCorrectness tcbVex fiveCoreVexSelfStep
+          (fun i => i) (fun _ => false)),
+        let st0 : MmioState 32 := fiveCoreConcreteJumpState 10#32
+        FiveCoreVexSiliconPillar hVex fiveCoreConcreteEnv Boot0.rfc8032Ed25519phStrictOracle ∧
+        ((∀ (cid : CoreId) (w : BitVec 10),
+            (fiveCoreAdvInitRams.get cid).readWord w = 0xDEAD_BEEF#32) ∧
+         fiveCoreAdvBusInit.imemLatch = 0xCAFE_BABE#32 ∧
+         fiveCoreAdvBusInit.pclkSnap.eventStatus = 0xFFFF_FFFF#32 ∧
+         fiveCoreAdvBusInit.pclkSnap.flevel = 0xFFFF#16 ∧
+         (∀ fid : FifoId, fiveCoreAdvBusInit.pclkSnap.fdout fid = 0xBAD0_0BAD#32)) ∧
+        (∃ stBoot1 : MmioState 32,
+          Boot0Steps fiveCoreConcreteEnv 8 st0 stBoot1 ∧
+          FiveCoreSteps fiveCoreConcreteEnv
+            (st0, fiveCoreAdvBusInit, fiveCoreAdvBioInit)
+            (stBoot1, fiveCoreAdvBusInit, fiveCoreAdvBioInit) ∧
+          stBoot1.mach.pc = pc64 BOOT1_START ∧
+          JumpedToBoot1 stBoot1 BOOT1_START ∧
+          FiveCoreMemLayout stBoot1.mach.data.dmem 10#32 ∧
+          (∃ fcDone : FiveCoreState,
+            FiveCoreSteps fiveCoreConcreteEnv
+              (stBoot1, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fcDone ∧
+            FiveCoreSteps fiveCoreConcreteEnv
+              (st0, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fcDone ∧
+            fcDone.1.mach.pc = pc64 VEX_DONE_PC ∧
+            fcDone.1.mach.data.regs.get .a0 = 435#32 ∧
+            memLoadU32 fcDone.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32 ∧
+            FiveCoreMemLayout fcDone.1.mach.data.dmem 10#32) ∧
+          (∀ fc : FiveCoreState,
+            FiveCoreSteps fiveCoreConcreteEnv
+              (stBoot1, fiveCoreAdvBusInit, fiveCoreAdvBioInit) fc →
+            FiveCoreMemLayout fc.1.mach.data.dmem 10#32 ∧
+            (fc.1.mach.pc = pc64 VEX_DONE_PC →
+              fc.1.mach.data.regs.get .a0 = 435#32 ∧
+              memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR 435#32))) ∧
+        (∀ (j : CoreId) (evts : List BioEvent),
+          (∀ ev ∈ evts, IsEnvBioEvent fiveCoreAdvBusInit ev) →
+          let sysDis : BioSystem :=
+            { BioSystem.init with
+              coreEnabled := (Vec4.replicate true).set j false
+              shared := { BioSystem.init.shared with
+                imems := loadAllBioProgsImems fiveCoreAdvInitRams
+                fifos := (Vec4.replicate {}).set 0 { entries := [10#32], lastRead := 0#32 } } }
+          (runTrace sysDis evts).shared.eventBits.getLsbD 0 = false ∧
+          (runTrace sysDis evts).shared.gpio.out.getLsbD 0 = false) ∧
+        BioSiliconAllTopProps (fun w => bioWrapTestSe w = 0#1) fiveCoreBioSelfStep
+          (invBit := fun _ => false) (BijectiveRMap.id BioBdmaState.qtype.size) ∧
+        (∀ (c : CoreId) (i : Nat) (hi : i < (bioProgWords c).length),
+          ((siRun 100).2 c).mem (BitVec.ofNat 10 i) = (bioProgWords c)[i]) ∧
+        bioOutApbxImem (BioBdmaOut.qtype.unpack (siOut 105)) 3 =
+          { prdata := bioProg3Words[7]'(by decide), pready := 1#1, pslverr := 0#1 }) ∧
     -- 2. Reflexive `11,849`-FF BIO silicon contract
     BioSiliconStepEquiv (fun w => bioWrapTestSe w = 0#1) BioBdmaOut.qtype.pack
       fiveCoreBioSelfStep (fun i => i) (fun _ => false) ∧
@@ -627,7 +689,7 @@ theorem fiveCore_dual_silicon_self_nonvacuous :
          (q3Done, shFinal) ∧
        shFinal.eventBits.getLsbD 1 = true ∧ shFinal.eventBits.getLsbD 0 = true ∧
        shFinal.gpio.out.getLsbD 0 = true ∧ (shFinal.fifos.get 0).pop.1 = 435#32) := by
-  have hBioBij := BijectiveRMap.id BioBdmaState.qtype.size
+  let hBioBij := BijectiveRMap.id BioBdmaState.qtype.size
   have hBioEq := fiveCoreBioSelfStep_bioSiliconStepEquiv
   have hUnpDef : unpackBioSiliconState hBioBij (fun _ => false)
       (BioBdmaState.qtype.pack (QType.default BioBdmaState.qtype)) =
@@ -657,13 +719,35 @@ theorem fiveCore_dual_silicon_self_nonvacuous :
     dsimp only [fiveCoreVexSelfStep]; rw [QType.unpack_pack, QType.unpack_pack]
   have hPor := qBaochip1xSiliconWrap_reset_to_boot0 Baochip1xState.default
     fiveCoreVexPorResetWrapIn fiveCoreVexPorResetWrapIn_pins rfl rfl rfl
+  have hW10Dirty := fiveCore_boot0_handoff_witness_10.1
   refine ⟨fiveCore_dual_silicon_ff_count,
     fiveCoreVexSelfStep_siliconStepEquiv,
-    fun _ hArt => baochip1xSiliconCorrectness_of_siliconStepEquiv hArt
-      (BijectiveRMap.id Baochip1xState.size) fiveCoreVexSelfStep_siliconStepEquiv,
+    ?_,
     hBioEq, hBioChain.1, hBioChain.2.1, ?_,
     K0a, K0b, K1, K2, K3, q0R, q0D, q1D, q2D, q3D, sh1, sh2, sh3, shF,
     h0a, ?_, h1, h2, h3, hEv1, hEv0, hGp0, hPop.trans fiveCoreSpec_10⟩
+  · intro tcbVex hArt
+    have hVex : Baochip1xSiliconCorrectness tcbVex fiveCoreVexSelfStep
+        (fun i => i) (fun _ => false) :=
+      baochip1xSiliconCorrectness_of_siliconStepEquiv hArt
+        (BijectiveRMap.id Baochip1xState.size) fiveCoreVexSelfStep_siliconStepEquiv
+    have hXfer := fiveCore_dual_silicon_transfer hVex hBioBij hBioEq
+      fiveCoreConcreteEnv Boot0.rfc8032Ed25519phStrictOracle
+      10#32 fiveCoreAdvInitRams 0xCAFE_BABE#32 fiveCoreAdvPclkSnap
+    have hIsa := hXfer.2.2.1.1
+    rw [fiveCoreSpec_10] at hIsa
+    have hBioSi := hXfer.2.2.2.2
+      (BioBdmaState.qtype.pack (QType.default BioBdmaState.qtype))
+      fiveCoreDeadBeefInitRams hUnpDef (fun _ _ _ => rfl)
+    refine ⟨hVex, hXfer.2.1, hW10Dirty, hIsa, ?_, hXfer.2.2.2.1, hBioSi.1, hBioSi.2⟩
+    intro j evts hEnv
+    exact hXfer.2.2.1.2 j fiveCoreAdvBusInit _ evts
+      rfl (allBioProgsLoaded_loadAll fiveCoreAdvInitRams)
+      (fun c => by
+        rcases c with ⟨nc, hnc⟩
+        match nc, hnc with
+        | 0, _ | 1, _ | 2, _ | 3, _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩)
+      rfl rfl rfl rfl rfl rfl hEnv
   · rw [hVexPorEq]
     exact ⟨hPor.2.2.1, hPor.2.2.2.1, hPor.2.2.2.2.1, hPor.2.2.2.2.2.1,
       hPor.2.2.2.2.2.2.1, hPor.2.2.2.2.2.2.2.2.1, hPor.2.2.2.2.2.2.2.2.2.1⟩
