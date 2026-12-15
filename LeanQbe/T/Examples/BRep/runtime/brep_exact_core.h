@@ -695,6 +695,95 @@ typedef struct {
 } BrepBoolWitness;
 
 typedef struct {
+    u64 dcel2d_uv_checks;       /* Per-face DCEL2D UV arrangement checks executed */
+    u64 dcel2d_uv_x64_calls;    /* Live verified x86-64 leanqbe_brep_dcel2d_check_all calls */
+    u64 bvh_enclosure_checks;   /* Per-face BVH AABB enclosure checks executed */
+    u64 bvh_fb64_x64_calls;     /* Live verified x86-64 leanqbe_brep_fb64_* calls in BVH checks */
+    u64 bvh_bezier_checks;      /* Bezier control-net box checks executed (x64 or C11 parity) */
+    u64 bvh_bezier_x64_calls;   /* Live verified x86-64 leanqbe_brep_bezier_check_ctrl_net_box calls */
+} BrepLiveBridgeStats;
+
+#ifndef LEANQBE_BREP_DCEL2D_CERT_TYPES_H
+#define LEANQBE_BREP_DCEL2D_CERT_TYPES_H
+#define BREP_DCEL2D_HE_ACTIVE      1u
+#define BREP_DCEL2D_HE_CONIC       2u
+#define BREP_DCEL2D_HE_OUTER_CYCLE 4u
+#define BREP_DCEL2D_HE_MERGED_SEAM 8u
+#define BREP_DCEL2D_CYC_HAS_CONIC  1u
+#define BREP_DCEL2D_CYC_UNBOUNDED  2u
+
+typedef struct {
+    u32 v_from;
+    u32 v_to;
+    u32 twin;
+    u32 next;
+    u32 prev;
+    u32 face_id;
+    u32 curve_id;
+    u32 flags;
+} BrepDcel2DHe;
+_Static_assert(sizeof(BrepDcel2DHe) == 32, "BrepDcel2DHe must be 32 bytes");
+_Static_assert(offsetof(BrepDcel2DHe, twin) == 8, "BrepDcel2DHe.twin");
+_Static_assert(offsetof(BrepDcel2DHe, face_id) == 20, "BrepDcel2DHe.face_id");
+_Static_assert(offsetof(BrepDcel2DHe, flags) == 28, "BrepDcel2DHe.flags");
+
+typedef struct {
+    u32 face_id;
+    u32 rep_he;
+    u32 cycle_len;
+    u32 orient;
+    u32 enclosed_face;
+    u32 flags;
+    u32 he_offset;
+    u32 comp_id;
+} BrepDcel2DCycle;
+_Static_assert(sizeof(BrepDcel2DCycle) == 32, "BrepDcel2DCycle must be 32 bytes");
+_Static_assert(offsetof(BrepDcel2DCycle, orient) == 12, "BrepDcel2DCycle.orient");
+_Static_assert(offsetof(BrepDcel2DCycle, enclosed_face) == 16, "BrepDcel2DCycle.enclosed_face");
+_Static_assert(offsetof(BrepDcel2DCycle, comp_id) == 28, "BrepDcel2DCycle.comp_id");
+
+typedef struct {
+    u64 vert_id;
+    u64 he_id;
+    u64 star_first;
+    u64 star_deg;
+    i64 tx;
+    i64 ty;
+    i64 kappa;
+    u64 pad;
+} BrepDcel2DStarEntry;
+_Static_assert(sizeof(BrepDcel2DStarEntry) == 64, "BrepDcel2DStarEntry must be 64 bytes");
+_Static_assert(offsetof(BrepDcel2DStarEntry, tx) == 32, "BrepDcel2DStarEntry.tx");
+_Static_assert(offsetof(BrepDcel2DStarEntry, kappa) == 48, "BrepDcel2DStarEntry.kappa");
+
+typedef struct {
+    u64 n_verts;
+    u64 n_he;
+    u64 n_faces;
+    u64 n_cycles;
+    u64 n_components;
+    u64 pad0;
+    u64 pad1;
+    u64 pad2;
+} BrepDcel2DEuler;
+_Static_assert(sizeof(BrepDcel2DEuler) == 64, "BrepDcel2DEuler must be 64 bytes");
+_Static_assert(offsetof(BrepDcel2DEuler, n_components) == 32, "BrepDcel2DEuler.n_components");
+
+typedef struct {
+    u32 face_id;
+    u32 in_a;
+    u32 in_b;
+    u32 kept;
+    u32 merged_face_id;
+    u32 is_unbounded;
+    u32 surf_id;
+    u32 orient_bit;
+} BrepDcel2DMergeEntry;
+_Static_assert(sizeof(BrepDcel2DMergeEntry) == 32, "BrepDcel2DMergeEntry must be 32 bytes");
+_Static_assert(offsetof(BrepDcel2DMergeEntry, is_unbounded) == 20, "BrepDcel2DMergeEntry.is_unbounded");
+#endif
+
+typedef struct {
     u64  status;
     bool cond1_uv_partition_ok;
     bool cond2_cross_disjoint_ok;
@@ -707,6 +796,7 @@ typedef struct {
     BrepX64CallStats x64_stats;
     u64  bvh_pairs_pruned;
     u64  exact_ssi_pairs;
+    BrepLiveBridgeStats live_bridge;
     char fail_reason[256];
 } BrepCertReport;
 
@@ -760,6 +850,24 @@ u64  brep_x64_toponame_bsearch(BrepCtx *ctx, const BrepX64TopoName *entries, u64
                                const BrepX64TopoName *key);
 u64  brep_x64_toponame_check_lineage(BrepCtx *ctx, const BrepX64TopoLineageView *view,
                                      const BrepX64FaceMapEntry *fmap, u64 n_fmap, u64 feat_id);
+
+/* Live Silicon uv_loops_ok (NativeBRepDcel2D) & hBvhModels (NativeBRepBezierCert + Exact Bounds) */
+void brep_live_bridge_stats(BrepLiveBridgeStats *out);
+void brep_live_bridge_stats_reset(void);
+u64  brep_live_dcel2d_check_all(const BrepDcel2DEuler *eu,
+                                const BrepDcel2DHe *hes,
+                                const BrepDcel2DCycle *cycles,
+                                const BrepDcel2DStarEntry *stars,
+                                const BrepDcel2DMergeEntry *faces,
+                                u64 op);
+u64  brep_live_verify_shell_uv_and_bvh(BrepCtx *ctx, const BrepShell *sh,
+                                       char *reason, size_t rsz);
+u64  brep_live_verify_bezier_patch_bvh(const BrepNumField *nf,
+                                       const BrepVec3Nf *ctrl_pts,
+                                       const BrepBigRat *weights,
+                                       u32 n_pts,
+                                       const BrepIvBox3 *bvh_box,
+                                       char *reason, size_t rsz);
 
 /* Lifecycle */
 u64  brep_ctx_init(BrepCtx *ctx, u64 flags);

@@ -259,12 +259,24 @@ geometric producer/driver**:
   (`45/45` PASS, `-Wall -Wextra -Werror` + ASan/UBSan/LSan), and `test/verified_dcel2d_test.c` (`33/33` PASS);
   the unverified `brep_minkowski.c`, `brep_profiles.c`, `brep_freeform.c`, and SolveSpace `R05–R08` drivers
   continue to verify every produced shell live through `NativeBRepPureGprFull` (plus `NativeBRepBezierCert`
-  in `brep_freeform.c`).
+  in `brep_freeform.c`). Inside `brep_cert_check` (`runtime/brep_cert_live_bridge.inc`), every output face's
+  2D UV trim-loop arrangement is now checked live via `leanqbe_brep_dcel2d_check_all` (when linked with
+  `-DBREP_LINK_VERIFIED_X64_DCEL2D` / `-DBREP_LINK_VERIFIED_X64_CERTS`, with exact pure-C11 parity fallback
+  matching `Src/Dcel2DCert.lean` when unlinked — never a no-op stub) to truthfully populate `uv_loops_ok`
+  and `no_cross_ok`, and every face's BVH AABB across all 6 surface kinds (Plane, Cylinder, Cone, Sphere,
+  Torus, Hyperboloid) plus rational Bézier patches (`brep_live_verify_bezier_patch_bvh`) is checked live via
+  exact outward-rounded `BrepFb64` / $\mathbb{Q}(\theta)$ enclosure and `leanqbe_brep_bezier_check_ctrl_net_box`
+  (`NativeBRepBezierCert`, backed mathematically by `Proofs/LiveUvBvhBridge.lean`, `17/17` `#assert_std3`,
+  `audit_axioms --strict-std3 bad=0`, exercised live on silicon by `test/verified_live_uv_bvh_test.c`,
+  `32/32` PASS under `-O3` and ASan+UBSan+LSan `detect_leaks=1`).
 - Only the Lean-verified certificate checkers and lifted `byteSem` entrypoints are in the formal soundness claim:
-  any structural, combinatorial, topology, parity, watertightness, loop-split, or provenance violation in a
-  candidate witness is rejected fail-closed (`BREP_ERR_CERT_FAIL`), whereas the geometric witness-bridge
-  hypotheses tying C11 producer outputs to $\mathbb{R}^3$ (`RaySamplesCoverSolids`, `hBvhModels`, and the
-  per-face `uv_loops_ok`/`no_cross_ok` geometric semantics) remain explicit assumptions on the unverified producer.
+  any structural, combinatorial, topology, parity, watertightness, loop-split, UV trim-loop DCEL, BVH AABB
+  enclosure, or provenance violation in a candidate witness is rejected fail-closed (`BREP_ERR_CERT_FAIL`).
+  Remaining trust-boundary assumptions on the unverified C11 producer/bridge: `RaySamplesCoverSolids`
+  (global cell-coverage completeness of the finite ray sample set), honest C11 struct marshaling into the
+  verified x86-64 checkers (`brep_cert_live_bridge.inc` tangent/curve-midpoint extraction, `nfe_cmp` fallback
+  for algebraic coordinates exceeding `BezierCert`'s 20/30-bit integer range, and `BREP_UV_SEG_ALG` interior
+  curve non-crossing beyond endpoint/midpoint checks).
 
 ---
 
@@ -273,11 +285,11 @@ geometric producer/driver**:
 - `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`141/141` fns across `17` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`).
 - `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,MinkowskiCert,ProfilesCert,BezierCert,Dcel2D,RurNfp}`, `NativeValidMap2DCert`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
-- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
+- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_cert_live_bridge.inc`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio + live verified `SLVS2` `System::Solve()` hook (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `slvs2_solve_cert.{hpp,cpp}`, `test_slvs2_solve_hook.cpp`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
 - `adapters/dune3d/`: **100% OpenCASCADE-free** Dune 3D GTK4 `SolidModelVerified` + live verified `SLVS2` `3rd_party/solvespace` solver hook (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, 9-file `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile` — zero `libTK*`/`libocct*` linked, `61` verified x86-64 symbols!).
 - `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
-- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
+- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`, `verified_live_uv_bvh_test.c`), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
 
 ### Licensing Boundaries (Zero GPLv3 Upstream Source Vendored)
 

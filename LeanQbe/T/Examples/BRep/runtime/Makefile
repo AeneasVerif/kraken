@@ -12,7 +12,8 @@ endif
 all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o \
      $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o
 
-$(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h
+$(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h \
+  brep_cert_live_bridge.inc brep_superpowers_certs_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

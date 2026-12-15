@@ -27,6 +27,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp
 public import LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit
 public import LeanQbe.T.Examples.BRep.Proofs.FullUnit
 public import LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge
+public import LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeBvh
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeRays

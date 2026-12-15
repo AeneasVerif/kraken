@@ -6396,6 +6396,84 @@ static void ivbox3_expand_exact_double(BrepIvBox3 *b, double x, double y, double
     if (zk > b->zmax_k) b->zmax_k = zk;
 }
 
+/* Exact outward rational expansion: 0-ULP for exact dyadic doubles, <= 1-ULP outward for
+ * non-dyadic rationals (e.g. 1/3) so f->bbox ALWAYS rigorously encloses exact Q^3 vertices! */
+static void ivbox3_expand_rat_axis(u64 *lo_k, u64 *hi_k, const BrepBigRat *r) {
+    double d = br_to_double(r);
+    if (!isfinite(d)) return;
+    BrepBigRat dr; br_init(&dr);
+    br_set_double_exact(&dr, d);
+    i32 c = br_cmp(r, &dr);
+    double lo = d, hi = d;
+    if (c < 0) {
+        int g = 0;
+        while (c < 0 && isfinite(lo) && g++ < 16) {
+            lo = nextafter(lo, -INFINITY);
+            br_set_double_exact(&dr, lo);
+            c = br_cmp(r, &dr);
+        }
+    } else if (c > 0) {
+        int g = 0;
+        while (c > 0 && isfinite(hi) && g++ < 16) {
+            hi = nextafter(hi, INFINITY);
+            br_set_double_exact(&dr, hi);
+            c = br_cmp(r, &dr);
+        }
+    }
+    br_clear(&dr);
+    u64 lk = brep_f64_bits_to_key(f64_to_u64_bits(lo));
+    u64 hk = brep_f64_bits_to_key(f64_to_u64_bits(hi));
+    if (lk < *lo_k) *lo_k = lk;
+    if (hk > *hi_k) *hi_k = hk;
+}
+
+/* Exact outward Q(theta) expansion for deg 1..16 (verified by exact nfe_cmp!). */
+static void ivbox3_expand_nfe_axis(const BrepNumField *nf, u64 *lo_k, u64 *hi_k,
+                                   const BrepNfElem *e) {
+    if (nf->deg == 1u && e->deg == 1u) {
+        ivbox3_expand_rat_axis(lo_k, hi_k, &e->c[0]);
+        return;
+    }
+    double d = nfe_to_double(nf, e);
+    if (!isfinite(d)) return;
+    double step = (nf->kind == BREP_NF_PRIMITIVE) ? (1e-11 * (fabs(d) + 1.0)) : 0.0;
+    double lo = d - step, hi = d + step;
+    for (int i = 0; i < 4; i++) {
+        lo = nextafter(lo, -INFINITY);
+        hi = nextafter(hi, INFINITY);
+    }
+    BrepBigRat r; br_init(&r);
+    BrepNfElem q; nfe_init(&q, nf->deg);
+    double grow = (fabs(d) + 1.0) * 1e-12;
+    for (int g = 0; g < 40 && isfinite(lo); g++) {
+        br_set_double_exact(&r, lo);
+        nfe_set_rat(&q, nf->deg, &r);
+        if (nfe_cmp(nf, &q, e) <= 0) break;
+        lo -= grow;
+        grow *= 4.0;
+    }
+    grow = (fabs(d) + 1.0) * 1e-12;
+    for (int g = 0; g < 40 && isfinite(hi); g++) {
+        br_set_double_exact(&r, hi);
+        nfe_set_rat(&q, nf->deg, &r);
+        if (nfe_cmp(nf, e, &q) <= 0) break;
+        hi += grow;
+        grow *= 4.0;
+    }
+    nfe_clear(&q); br_clear(&r);
+    u64 lk = brep_f64_bits_to_key(f64_to_u64_bits(lo));
+    u64 hk = brep_f64_bits_to_key(f64_to_u64_bits(hi));
+    if (lk < *lo_k) *lo_k = lk;
+    if (hk > *hi_k) *hi_k = hk;
+}
+
+static void ivbox3_expand_nfe_exact(const BrepNumField *nf, BrepIvBox3 *b,
+                                    const BrepVec3Nf *pt) {
+    ivbox3_expand_nfe_axis(nf, &b->xmin_k, &b->xmax_k, &pt->x);
+    ivbox3_expand_nfe_axis(nf, &b->ymin_k, &b->ymax_k, &pt->y);
+    ivbox3_expand_nfe_axis(nf, &b->zmin_k, &b->zmax_k, &pt->z);
+}
+
 static void ivbox3_merge(BrepIvBox3 *dst, const BrepIvBox3 *src) {
     if (src->xmin_k < dst->xmin_k) dst->xmin_k = src->xmin_k;
     if (src->xmax_k > dst->xmax_k) dst->xmax_k = src->xmax_k;
@@ -7411,6 +7489,81 @@ static void surf_finalize_and_certify(const BrepNumField *nf, BrepSurf *s) {
         nfe_clear(&R2); nfe_clear(&r2); nfe_clear(&R2mr2); nfe_clear(&four); nfe_clear(&fR2);
     }
 
+    /* Rigorous Q(theta) outward control-net expansion on curved surfaces for deg > 1 (e.g. cyclotomic PolarArray!) */
+    if (s->kind != BREP_SURF_PLANE && nf->deg > 1u) {
+        static const i64 cu[3] = { 1, 1, 0 }, su[3] = { 0, 1, 1 };
+        BrepNfElem kcu, ksu, krad, kax, e1t, e2t;
+        BrepVec3Nf v1, v2, rvec, cpt;
+        nfe_init(&kcu, d); nfe_init(&ksu, d); nfe_init(&krad, d); nfe_init(&kax, d);
+        nfe_init(&e1t, d); nfe_init(&e2t, d);
+        v3_init(&v1, d); v3_init(&v2, d); v3_init(&rvec, d); v3_init(&cpt, d);
+        if (s->kind == BREP_SURF_CYLINDER || s->kind == BREP_SURF_CONE ||
+            s->kind == BREP_SURF_HYPERBOLOID) {
+            const BrepNfElem *zv[2] = { &s->z0, &s->z1 };
+            for (int i = 0; i < 3; i++) {
+                nfe_set_i64(&kcu, d, cu[i], 1); nfe_set_i64(&ksu, d, su[i], 1);
+                for (int j = 0; j < 2; j++) {
+                    if (s->kind == BREP_SURF_CYLINDER) {
+                        v3_scale(&v1, nf, &s->e1, &kcu); v3_scale(&v2, nf, &s->e2, &ksu);
+                        v3_add(&rvec, nf, &v1, &v2);
+                        v3_scale(&v1, nf, &rvec, &s->r_major); v3_scale(&v2, nf, &s->axis, zv[j]);
+                        v3_add(&cpt, nf, &s->origin, &v1); v3_add(&cpt, nf, &cpt, &v2);
+                    } else if (s->kind == BREP_SURF_CONE) {
+                        nfe_mul(&krad, nf, &s->r_major, zv[j]);
+                        v3_scale(&v1, nf, &s->e1, &kcu); v3_scale(&v2, nf, &s->e2, &ksu);
+                        v3_add(&rvec, nf, &v1, &v2);
+                        v3_scale(&v1, nf, &rvec, &krad); v3_scale(&v2, nf, &s->axis, zv[j]);
+                        v3_add(&cpt, nf, &s->origin, &v1); v3_add(&cpt, nf, &cpt, &v2);
+                    } else {
+                        BrepNfElem sz, c1, c2;
+                        nfe_init(&sz, d); nfe_init(&c1, d); nfe_init(&c2, d);
+                        nfe_mul(&sz, nf, &s->r_minor, zv[j]);
+                        nfe_mul(&e1t, nf, &s->r_major, &kcu); nfe_mul(&e2t, nf, &sz, &ksu);
+                        nfe_sub(&c1, nf, &e1t, &e2t);
+                        nfe_mul(&e1t, nf, &s->r_major, &ksu); nfe_mul(&e2t, nf, &sz, &kcu);
+                        nfe_add(&c2, nf, &e1t, &e2t);
+                        v3_scale(&v1, nf, &s->e1, &c1); v3_scale(&v2, nf, &s->e2, &c2);
+                        v3_add(&cpt, nf, &s->origin, &v1); v3_add(&cpt, nf, &cpt, &v2);
+                        v3_scale(&v1, nf, &s->axis, zv[j]); v3_add(&cpt, nf, &cpt, &v1);
+                        nfe_clear(&sz); nfe_clear(&c1); nfe_clear(&c2);
+                    }
+                    ivbox3_expand_nfe_exact(nf, &s->bbox, &cpt);
+                }
+            }
+        } else if (s->kind == BREP_SURF_SPHERE || s->kind == BREP_SURF_TORUS) {
+            static const i64 cv[3] = { 1, 1, 0 }, sv[3] = { 0, 1, 1 };
+            for (int i = 0; i < 3; i++) {
+                nfe_set_i64(&kcu, d, cu[i], 1); nfe_set_i64(&ksu, d, su[i], 1);
+                v3_scale(&v1, nf, &s->e1, &kcu); v3_scale(&v2, nf, &s->e2, &ksu);
+                v3_add(&rvec, nf, &v1, &v2);
+                for (int j = 0; j < 3; j++) {
+                    if (s->kind == BREP_SURF_SPHERE) {
+                        i64 rv = (s->hemi == 1) ? cv[j] : sv[j];
+                        i64 av = (s->hemi == 1) ? sv[j] : -cv[j];
+                        nfe_set_i64(&e1t, d, rv, 1); nfe_mul(&krad, nf, &s->r_major, &e1t);
+                        nfe_set_i64(&e2t, d, av, 1); nfe_mul(&kax, nf, &s->r_major, &e2t);
+                    } else {
+                        int qv = s->minor_quad & 3;
+                        i64 rho = 0, zeta = 0;
+                        if (qv == 0)      { rho =  cv[j]; zeta =  sv[j]; }
+                        else if (qv == 1) { rho = -sv[j]; zeta =  cv[j]; }
+                        else if (qv == 2) { rho = -cv[j]; zeta = -sv[j]; }
+                        else              { rho =  sv[j]; zeta = -cv[j]; }
+                        nfe_set_i64(&e1t, d, rho, 1); nfe_mul(&e2t, nf, &s->r_minor, &e1t);
+                        nfe_add(&krad, nf, &s->r_major, &e2t);
+                        nfe_set_i64(&e1t, d, zeta, 1); nfe_mul(&kax, nf, &s->r_minor, &e1t);
+                    }
+                    v3_scale(&v1, nf, &rvec, &krad); v3_scale(&v2, nf, &s->axis, &kax);
+                    v3_add(&cpt, nf, &s->origin, &v1); v3_add(&cpt, nf, &cpt, &v2);
+                    ivbox3_expand_nfe_exact(nf, &s->bbox, &cpt);
+                }
+            }
+        }
+        nfe_clear(&kcu); nfe_clear(&ksu); nfe_clear(&krad); nfe_clear(&kax);
+        nfe_clear(&e1t); nfe_clear(&e2t);
+        v3_clear(&v1); v3_clear(&v2); v3_clear(&rvec); v3_clear(&cpt);
+    }
+
     /* EXACT ALGEBRAIC SELF-CERTIFICATION: F(S(u,v)) === 0 in Q(theta)[u,v]! */
     BrepPoly2 check_g;
     p2_init(&check_g, d);
@@ -8133,26 +8286,58 @@ static void face_set_unit_square_loop(const BrepNumField *nf, BrepFace *f, const
 static void face_update_bbox(const BrepNumField *nf, BrepFace *f, const BrepSurf *s) {
     if (s->kind == BREP_SURF_PLANE && f->n_loops > 0 && f->loops[0].n_segs > 0) {
         f->bbox = ivbox3_empty();
-        const BrepUvLoop *outer = &f->loops[0];
-        for (u32 i = 0; i < outer->n_segs; i++) {
-            double u0 = ra_to_double(nf, &outer->segs[i].u0);
-            double v0 = ra_to_double(nf, &outer->segs[i].v0);
-            double p[3];
-            surf_eval_double(nf, s, u0, v0, p);
-            if (nf->deg == 1 && outer->segs[i].u0.is_nf && outer->segs[i].v0.is_nf) {
-                ivbox3_expand_exact_double(&f->bbox, p[0], p[1], p[2]);
-            } else {
-                ivbox3_expand_pt(&f->bbox, p[0], p[1], p[2]);
-            }
-            if (outer->segs[i].kind == BREP_UV_SEG_ALG) {
-                /* Include midpoint & conservative UV box corners for curved trims on planes! */
-                double um = br_to_double(&outer->segs[i].mid_param);
-                double vm = ra_to_double(nf, &outer->segs[i].mid_val);
-                if (!outer->segs[i].u_monotone) { double t = um; um = vm; vm = t; }
-                surf_eval_double(nf, s, um, vm, p);
-                ivbox3_expand_pt(&f->bbox, p[0], p[1], p[2]);
+        for (u32 l = 0; l < f->n_loops; l++) {
+            const BrepUvLoop *lp = &f->loops[l];
+            for (u32 i = 0; i < lp->n_segs; i++) {
+                const BrepUvSeg *e = &lp->segs[i];
+                if (e->u0.is_nf && e->v0.is_nf) {
+                    BrepVec3Nf ep, t1, t2;
+                    v3_init(&ep, nf->deg); v3_init(&t1, nf->deg); v3_init(&t2, nf->deg);
+                    v3_scale(&t1, nf, &s->e1, &e->u0.val);
+                    v3_scale(&t2, nf, &s->e2, &e->v0.val);
+                    v3_add(&ep, nf, &s->origin, &t1);
+                    v3_add(&ep, nf, &ep, &t2);
+                    ivbox3_expand_nfe_exact(nf, &f->bbox, &ep);
+                    v3_clear(&ep); v3_clear(&t1); v3_clear(&t2);
+                } else {
+                    /* Non-rational BrepRealAlg endpoint: expand ALL corners of isolating box [lo, hi] */
+                    int nu = e->u0.is_nf ? 1 : 2;
+                    int nv = e->v0.is_nf ? 1 : 2;
+                    BrepNfElem eu, ev;
+                    BrepVec3Nf ep, t1, t2;
+                    nfe_init(&eu, nf->deg); nfe_init(&ev, nf->deg);
+                    v3_init(&ep, nf->deg); v3_init(&t1, nf->deg); v3_init(&t2, nf->deg);
+                    for (int iu = 0; iu < nu; iu++) {
+                        if (e->u0.is_nf) nfe_copy(&eu, &e->u0.val);
+                        else nfe_set_rat(&eu, nf->deg, (iu == 0) ? &e->u0.lo : &e->u0.hi);
+                        for (int iv = 0; iv < nv; iv++) {
+                            if (e->v0.is_nf) nfe_copy(&ev, &e->v0.val);
+                            else nfe_set_rat(&ev, nf->deg, (iv == 0) ? &e->v0.lo : &e->v0.hi);
+                            v3_scale(&t1, nf, &s->e1, &eu);
+                            v3_scale(&t2, nf, &s->e2, &ev);
+                            v3_add(&ep, nf, &s->origin, &t1);
+                            v3_add(&ep, nf, &ep, &t2);
+                            ivbox3_expand_nfe_exact(nf, &f->bbox, &ep);
+                        }
+                    }
+                    nfe_clear(&eu); nfe_clear(&ev);
+                    v3_clear(&ep); v3_clear(&t1); v3_clear(&t2);
+                }
+                if (e->kind == BREP_UV_SEG_ALG) {
+                    /* Include exact midpoint for curved trims on planes! */
+                    double um = br_to_double(&e->mid_param);
+                    double vm = ra_to_double(nf, &e->mid_val);
+                    if (!e->u_monotone) { double t = um; um = vm; vm = t; }
+                    BrepBigRat rum, rvm; br_init(&rum); br_init(&rvm);
+                    br_set_double_exact(&rum, um); br_set_double_exact(&rvm, vm);
+                    BrepVec3Nf ep; v3_init(&ep, nf->deg);
+                    surf_eval_rat(&ep, nf, s, &rum, &rvm);
+                    ivbox3_expand_nfe_exact(nf, &f->bbox, &ep);
+                    v3_clear(&ep); br_clear(&rum); br_clear(&rvm);
+                }
             }
         }
+        const BrepUvLoop *outer = &f->loops[0];
         /* For curved outer loops on planes, expand by UV bounding box corners to guarantee soundness */
         bool has_curved = false;
         for (u32 i = 0; i < outer->n_segs; i++) if (outer->segs[i].kind == BREP_UV_SEG_ALG) has_curved = true;
@@ -8426,6 +8611,9 @@ static void shell_build_bvh_ctx(BrepCtx *ctx, BrepShell *sh) {
 static u64 shell_build_topology(BrepShell *sh);
 
 static u64 brep_shell_finalize_ctx(BrepCtx *ctx, BrepShell *sh) {
+    /* Build two-layer sheet topology FIRST (including T-junction vertex imprinting!) so
+     * face_update_bbox & shell_build_bvh_ctx rigorously enclose every final loop vertex! */
+    u64 rc = shell_build_topology(sh);
     for (u32 i = 0; i < sh->n_faces; i++) {
         face_update_bbox(&sh->nf, &sh->faces[i], &sh->surfs[sh->faces[i].surf_id]);
         /* Verify finite outward ULP widening on curved / irrational face AABBs via verified x86-64! */
@@ -8434,7 +8622,13 @@ static u64 brep_shell_finalize_ctx(BrepCtx *ctx, BrepShell *sh) {
         }
     }
     shell_build_bvh_ctx(ctx, sh);
-    return shell_build_topology(sh);
+    for (u32 s = 0; s < sh->n_sheets; s++) sh->sheets[s].bbox = ivbox3_empty();
+    for (u32 i = 0; i < sh->n_faces; i++) {
+        if (sh->faces[i].sheet_id < sh->n_sheets) {
+            ivbox3_merge(&sh->sheets[sh->faces[i].sheet_id].bbox, &sh->faces[i].bbox);
+        }
+    }
+    return rc;
 }
 
 u64 brep_shell_finalize(BrepShell *sh) {
@@ -17514,6 +17708,8 @@ static bool check_cond5_infinity_orientation(BrepCtx *ctx, BrepCertReport *repor
     return true;
 }
 
+#include "brep_cert_live_bridge.inc"
+
 u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness *wit,
                     const BrepShell *shC, const BrepShell *shA, const BrepShell *shB) {
     memset(report, 0, sizeof(*report));
@@ -17528,6 +17724,13 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
 
     u64 x64_op = (wit->op_flags >= 1ULL && wit->op_flags <= 3ULL) ? (wit->op_flags - 1ULL) : 99ULL;
 
+    /* Live Silicon hBvhModels Discharge: verify every face AABB & BVH tree in shA, shB, shC! */
+    if (!brep_cert_verify_shell_bvh_enclosure(report, shA, "shA", report->fail_reason, sizeof(report->fail_reason)) ||
+        !brep_cert_verify_shell_bvh_enclosure(report, shB, "shB", report->fail_reason, sizeof(report->fail_reason)) ||
+        !brep_cert_verify_shell_bvh_enclosure(report, shC, "shC", report->fail_reason, sizeof(report->fail_reason))) {
+        return BREP_ERR_CERT_FAIL;
+    }
+
     if (wit->kind == WIT_DISJOINT_BVH_CERT) {
         report->used_zero_bignum_fast_path = true;
         /* Cond 1 + Cond 2: Re-verify zero-bignum disjointness certificate + verified x86-64 cover tree! */
@@ -17536,7 +17739,9 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
             disj_ok = (x64_ivbox3_overlaps(ctx, &shA->bbox, &shB->bbox) == 0ULL);
             report->bvh_pairs_pruned = 1;
         } else if (wit->global_prune == PRUNE_DOP14) {
-            disj_ok = (x64_dop14_overlaps(ctx, &shA->dop14, &shB->dop14) == 0ULL);
+            disj_ok = brep_cert_verify_shell_dop14_enclosure(shA, "shA", report->fail_reason, sizeof(report->fail_reason)) &&
+                      brep_cert_verify_shell_dop14_enclosure(shB, "shB", report->fail_reason, sizeof(report->fail_reason)) &&
+                      (x64_dop14_overlaps(ctx, &shA->dop14, &shB->dop14) == 0ULL);
             report->bvh_pairs_pruned = 1;
         } else {
             /* Re-verify every leaf node pair in wit->x64_disj_items geometrically! */
@@ -17614,9 +17819,21 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
         report->cond1_uv_partition_ok = disj_ok;
         report->cond2_cross_disjoint_ok = disj_ok;
         if (!disj_ok) {
-            snprintf(report->fail_reason, sizeof(report->fail_reason),
-                     "Cond1/2: WIT_DISJOINT_BVH_CERT / verified x86-64 cover-tree verification failed");
+            if (report->fail_reason[0] == '\0') {
+                snprintf(report->fail_reason, sizeof(report->fail_reason),
+                         "Cond1/2: WIT_DISJOINT_BVH_CERT / verified x86-64 cover-tree verification failed");
+            }
             return BREP_ERR_CERT_FAIL;
+        }
+        /* Live Silicon uv_loops_ok Discharge via NativeBRepDcel2D on every output face of shC! */
+        for (u32 fi = 0; fi < shC->n_faces; fi++) {
+            u32 uv_ok = 0u, nc_ok = 0u;
+            if (!brep_cert_verify_face_uv_dcel2d(ctx, report, shC, fi, &uv_ok, &nc_ok,
+                                                 report->fail_reason, sizeof(report->fail_reason))) {
+                report->cond1_uv_partition_ok = false;
+                report->cond2_cross_disjoint_ok = false;
+                return BREP_ERR_CERT_FAIL;
+            }
         }
 
         /* Cond 3: Truthfully reconstruct sheet map from actual shC and verify via x86-64 disjoint_sheet_map! */
@@ -17785,11 +18002,24 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
         }
         /* Exact homology verification dM == sum d(sw_i) for every merged coplanar planar face! */
         u8 *merged_ok = (u8 *)xcalloc(shC->n_faces ? shC->n_faces : 1u, 1);
+        u32 *face_uv_ok = (u32 *)xcalloc(shC->n_faces ? shC->n_faces : 1u, sizeof(u32));
+        u32 *face_nc_ok = (u32 *)xcalloc(shC->n_faces ? shC->n_faces : 1u, sizeof(u32));
+        char live_uv_err[256];
+        live_uv_err[0] = '\0';
         for (u32 fi = 0; fi < shC->n_faces; fi++) {
             if (seen_cnt[fi] > 1u) {
                 merged_ok[fi] = cert_verify_merged_coplanar_face(shC, shA, shB, wit, fi) ? 1u : 0u;
             } else {
                 merged_ok[fi] = 1u;
+            }
+            /* Live Silicon uv_loops_ok & no_cross_ok Discharge via NativeBRepDcel2D on EVERY output face! */
+            char f_err[256]; f_err[0] = '\0';
+            bool ok_f = brep_cert_verify_face_uv_dcel2d(ctx, report, shC, fi,
+                                                        &face_uv_ok[fi], &face_nc_ok[fi],
+                                                        f_err, sizeof(f_err));
+            if (!ok_f) {
+                c2_ok = false;
+                if (live_uv_err[0] == '\0') snprintf(live_uv_err, sizeof(live_uv_err), "%s", f_err);
             }
         }
 
@@ -17806,6 +18036,7 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
             u32 out_f = 0u;
             u32 flip_flag = 0u;
             u32 loops_ok = 1u;
+            u32 nc_ok = 1u;
 
             if (sw->kept) {
                 kept_cnt++;
@@ -17813,8 +18044,11 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
                     c3_ok = false;
                     out_f = UINT32_MAX;
                     loops_ok = 0u;
+                    nc_ok = 0u;
                 } else {
                     out_f = sw->pre_out_face_id;
+                    loops_ok = face_uv_ok[sw->out_face_id];
+                    nc_ok    = face_nc_ok[sw->out_face_id];
                     const BrepFace *fc = &shC->faces[sw->out_face_id];
                     const BrepFace *orig_f = (sw->origin_shell == 0)
                         ? &shA->faces[sw->origin_face] : &shB->faces[sw->origin_face];
@@ -17852,7 +18086,7 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
                 }
             }
             fmap[i] = (BrepX64FaceMapEntry){
-                sw->origin_shell, sw->origin_face, cls, kept_flag, out_f, flip_flag, loops_ok, 1u
+                sw->origin_shell, sw->origin_face, cls, kept_flag, out_f, flip_flag, loops_ok, nc_ok
             };
         }
 
@@ -17914,12 +18148,19 @@ u64 brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness 
         }
 #endif
         free(fmap);
+        free(face_uv_ok);
+        free(face_nc_ok);
         free(merged_ok);
         free(seen_cnt);
         report->cond2_cross_disjoint_ok = c2_ok;
         report->cond3_selection_bijection_ok = c3_ok;
         if (!c2_ok) {
-            snprintf(report->fail_reason, sizeof(report->fail_reason), "Cond2: sub-face UV loop / hole-ring mismatch!");
+            if (live_uv_err[0] != '\0') {
+                snprintf(report->fail_reason, sizeof(report->fail_reason), "%s", live_uv_err);
+            } else {
+                snprintf(report->fail_reason, sizeof(report->fail_reason),
+                         "Cond2: sub-face UV loop / hole-ring mismatch!");
+            }
             return BREP_ERR_CERT_FAIL;
         }
         if (!c3_ok) {
