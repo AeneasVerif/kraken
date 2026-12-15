@@ -19,43 +19,54 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Single-File Native `byteSem` / `byteSemRo` Packaging & Non-Vacuity Bridge
+# Single-File Native `byteSemRoRel` / `byteSem` Packaging & Interface-Satisfiability Bridge
 
 100% architecture-free (`0` `Amd64` / `Arm64` / `Kraken.X64` / `Kraken.AArch64` imports, `0`
 `sorry`, `0` custom axioms, `100% <= std3`) native packaging layer connecting:
-- `SingleFile/Kernel.lean` (zero-`UpstreamEnv` single-file `c0++1` kernel & 5-stage acyclic DAG),
-- `SingleFile/Wp.lean` (FrameCalc V2.10 `wpRoInd` certificates for every single-file glue fn,
-  loop soundness induction `lkSfDeclLoopSpec_sound_{bounded,unbounded}`, and `upstream_env = 0`),
+- `SingleFile/{Decode,Kernel}.lean` (zero-`UpstreamEnv` single-file `c0++1` kernel, position-
+  independent flat `LKSF` binary decoder, in-arena Mode-V hook init, and 5-stage acyclic DAG),
+- `SingleFile/{Wp,Wp2,WpDecode}.lean` (100% FrameCalc V2.10 `wpRoInd` coverage for all single-file
+  glue functions, direct local-`LkEnv` proof-gate/pin-verifier/decoder WPs, loop soundness
+  induction `lkSfDeclLoopSpec_sound_{bounded,unbounded}`, and `upstream_env = 0`),
 - `DirectCertGen` / `LinkedCertSccTables` / `AsmV2.Elf64Sound` (5-stage compiled DAG & ELF64),
-- `NativeSem` / `CodeImage.Spec` / `Realization` (`Amd64.Native.byteSem` & `Arm64.Native.byteSem`)
-  and `RoNativeSem` / `RoCodeImage.Spec` / `RealizationRo` (`byteSemRo`),
-- `Accel.JitWp.JitWpBackend` (`JitWpX64.jitWpX64Backend` & `JitWpA64.jitWpA64Backend`),
+- **`QbeCallSpecRoAt` / `RealizationRoAt` (`RoPortable.lean`)** — the exact relocated SLRO +
+  `fnAddr` + `callInd` realization contract matching `Amd64.Native.realizeGenStratified` and
+  `Arm64.Native.realizeGenStratified` (`Amd64.Native.byteSemRoRel` / `Arm64.Native.byteSemRoRel`),
+- `NativeSem` / `CodeImage.Spec` and `Accel.JitWp.JitWpBackend`
+  (`JitWpX64.jitWpX64Backend` & `JitWpA64.jitWpA64Backend`),
 - `Spec/Consistency` & `Spec/CallSafeAdequacy` (bounded `Sort 0..8` with `0` extra hypotheses
   beyond `std3`, and unbounded `∀ u` parameterized ONLY by `H : OmegaInaccessible`).
 
-## Master Theorems & Dual Concrete Non-Vacuity Witnesses (`#assert_std3`)
-1. **Master Unconditional Native Packaging Theorems**:
-   - `lkSingleFile_byteSem_of_certs_bounded` (`0` extra hypotheses beyond `std3`, `Sort 0..8`),
-   - `lkSingleFile_byteSem_of_certs_unbounded` (parametric ONLY by `H : OmegaInaccessible`, `∀ u`),
-   - `lkSingleFile_x64_byteSem_of_certs` & `lkSingleFile_arm64_byteSem_of_certs`,
-   - `lkSingleFile_x64_byteSemRo_of_certs` & `lkSingleFile_arm64_byteSemRo_of_certs`.
-2. **Witness #1 (Plain Single-File Native Acceptance, `hooks = 0`, `obs.rc = 0#64`)**:
-   - `nv_lkSingleFile_byteSem_accepts_concrete`,
-   - `nv_lkSingleFile_x64_byteSem_accepts_concrete`,
-   - `nv_lkSingleFile_arm64_byteSem_accepts_concrete`.
-3. **Witness #2 (Same Compiled `CodeImage` End-to-End USING LIVE MODE-V JIT, `hooks ≠ 0`,
-   `hits ≥ 1`, `progCopyXor -> (4, sampleOutBuf)`, `obs.rc = 0#64`)**:
-   - `nv_lkSingleFile_modeV_live_fire`,
-   - `nv_lkSingleFile_x64_byteSem_modeV_accepts_concrete` &
-     `nv_lkSingleFile_arm64_byteSem_modeV_accepts_concrete`.
-4. **Zero-Assumption Joint-Satisfiability Model Witnesses (`0` hypotheses beyond `std3`)**:
-   - `nv_lkSingleFile_x64_both_witnesses_inhabited` &
-     `nv_lkSingleFile_arm64_both_witnesses_inhabited` on a REAL non-empty `LkDecl` sequence!
+## Candid Scope Separation (Track E6 vs. Wave 4f-1)
+- **Proved in this file (`<= std3`, `#assert_std3`)**:
+  1. Exact 6-arg position-independent native ABIs (`lkSfArenaAbi`, `lkSfArenaAbiModeV`) for
+     `lk_sf_check_arena_native(slab_ptr, slab_len, in_ptr, in_len, mode_v_flags, out_hits_ptr)`,
+     with ZERO raw host pointers in `ins[0]` and exact `u64 hits` written at offset `0` of
+     dedicated 8-byte `scratch[1]`.
+  2. Real `QbeCallSpecRoAt` / `RealizationRoAt` bridge (`qbeCallSpecRoAt_of_lkSfArenaWp`,
+     `LkSingleFileWpCertBundleRoAt`, `LkSingleFileNativeCertRoAt`,
+     `LkSingleFileDualWitnessCertRoAt`) matching `T.FnSpecGen host (some ro) ...` for the 5-stage
+     cyclic + `fnAddr` + `callInd` single-file kernel!
+  3. Master unconditional native soundness theorems over `RoNativeSem` (`byteSemRoRel`) and
+     `NativeSem` (`byteSem`), plus strengthened dual-witness theorems coupling `B.sem = sem`,
+     `B.compileMod progCopyXor`, `W.entry = lkSfArenaEntrySym`, `W.declsOf W.insPlain ≠ []`, and
+     unconditional `e'.constants stdFalseName = some ⟨0, .sort .zero⟩` + `False` unprovability!
+  4. **Abstract-Model Interface-Satisfiability Witnesses**
+     (`nv_lkSingleFile_{x64,arm64}{,_roAt}_interface_satisfiable_abstractModel`): construct a
+     1-byte model `CodeImage`/`RoCodeImage` and abstract model semantics to verify with `0`
+     assumptions beyond `std3` that all contract hypotheses are jointly consistent and non-vacuous.
+- **Explicitly deferred to Wave 4f-1**:
+  Closed compilation and end-to-end realization of `lkSfFullMod` / `lkSfFullSwarMod` onto real
+  x86-64 / AArch64 machine code executed under real `Amd64.Native.byteSemRoRel` /
+  `Arm64.Native.byteSemRoRel`! The abstract-model witnesses below do **NOT** execute real
+  `Amd64.Native.byteSem{,RoRel}` or `Arm64.Native.byteSem{,RoRel}`.
 -/
 
 set_option autoImplicit false
@@ -78,8 +89,11 @@ open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -93,7 +107,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 
 public section
 
-/-! ## 1. Canonical All-`i64` Single-File Native ABIs (`Plain` & `Mode-V`) -/
+/-! ## 1. Canonical 6-Arg Position-Independent Single-File Native ABIs (`Plain` & `Mode-V`) -/
 
 /-- Canonical exported single-file native arena entrypoint (`lk_sf_check_arena_native`). -/
 @[expose] def lkSfArenaEntrySym : String := "lk_sf_check_arena_native"
@@ -104,33 +118,37 @@ public section
 /-- Canonical exported single-file decl-sequence native entrypoint. -/
 @[expose] def lkSfDeclsEntrySym : String := "lk_sf_check_decls_native"
 
-/-- Plain single-file `NativeAbi` for `lk_sf_check_arena_native` (`hooks_ptr = 0`,
-`upstream_env = 0` enforced internally by `lk_env_init(env, 0u)`):
+/-- Plain single-file `NativeAbi` for `lk_sf_check_arena_native`:
 - Arg 0: `slab_ptr` (`scratch[0]`, size `slabLen ≥ 4096`)
 - Arg 1: `slab_len` (`slabLen`)
-- Arg 2: `decls_ptr` (`ins[0]`, declaration table)
-- Arg 3: `n_decls` (`UInt64.ofNat nDecls`)
-- Arg 4: `hooks_ptr` (`0` = plain non-accelerated mode). -/
-@[expose] def lkSfArenaAbi (slabLen nDecls : Nat) : NativeAbi :=
+- Arg 2: `in_ptr` (`ins[0]`, position-independent flat `LKSF` binary stream — ZERO host pointers!)
+- Arg 3: `in_len` (`ins[0].length`)
+- Arg 4: `mode_v_flags` (`0` = plain non-accelerated mode)
+- Arg 5: `out_hits_ptr` (`0` = unused). -/
+@[expose] def lkSfArenaAbi (slabLen : Nat) : NativeAbi :=
   NativeAbi.ofArgs
-    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .imm (UInt64.ofNat nDecls), .imm 0]
+    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .len 0, .imm 0, .imm 0]
     #[slabLen]
     #[]
 
-/-- Live Mode-V `NativeAbi` for the **EXACT SAME** `lk_sf_check_arena_native` entrypoint
-(`hooks_ptr = scratchPtr 1 ≠ 0`), reading back the 8-byte little-endian Mode-V hit counter
-`hooks->hits` in `obs.outs[0]` (`#[(1, 8)]`)! -/
-@[expose] def lkSfArenaAbiModeV (slabLen hooksLen nDecls : Nat) : NativeAbi :=
+/-- Live Mode-V `NativeAbi` for the **EXACT SAME** `lk_sf_check_arena_native` entrypoint:
+- Arg 0..3: `slab_ptr`, `slab_len`, position-independent flat `LKSF` stream `(in_ptr, in_len)`
+- Arg 4: `mode_v_flags = 1` (initializes `AccelHooks` INSIDE the arena via
+  `fnAddr(lk_sf_mode_v_cb)` & `fnAddr(lk_sf_corevm_exec_cb)` — no zeroed-scratch unreachability!)
+- Arg 5: `out_hits_ptr = scratchPtr 1` (dedicated 8-byte output scratch buffer — exact `u64 hits`
+  is written directly at **offset 0** and read back via `outs := #[(1, 8)]`!). -/
+@[expose] def lkSfArenaAbiModeV (slabLen : Nat) : NativeAbi :=
   NativeAbi.ofArgs
-    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .imm (UInt64.ofNat nDecls), .scratchPtr 1]
-    #[slabLen, hooksLen]
+    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .len 0, .imm 1, .scratchPtr 1]
+    #[slabLen, 8]
     #[(1, 8)]
 
-/-- Decode an 8-byte little-endian `u64` counter (e.g. `hooks->hits`) from a byte list. -/
+/-- Decode an 8-byte little-endian `u64` counter (e.g. `hooks->hits` at offset `0` of
+`out_hits_ptr`) from a byte list. -/
 @[expose] def decodeU64LE (bs : List UInt8) : Nat :=
   (bs.take 8).foldr (fun b acc => b.toNat + 256 * acc) 0
 
-/-- Encode a `Nat` into an 8-byte little-endian list (for `hooks->hits` scratch output). -/
+/-- Encode a `Nat` into an 8-byte little-endian list (for `out_hits_ptr` scratch output). -/
 @[expose] def encodeU64LE (n : Nat) : List UInt8 :=
   [ UInt8.ofNat (n % 256)
   , UInt8.ofNat ((n / 256) % 256)
@@ -141,7 +159,7 @@ public section
   , UInt8.ofNat ((n / 281474976710656) % 256)
   , UInt8.ofNat ((n / 72057594037927936) % 256) ]
 
-/-- Extract the machine-observed Mode-V live hit counter (`hooks->hits`) from `obs.outs[0]`. -/
+/-- Extract the machine-observed Mode-V live hit counter (`*out_hits_ptr`) from `obs.outs[0]`. -/
 @[expose] def decodeModeVHits (obs : NativeObs) : Nat :=
   match obs.outs[0]? with
   | some bs => decodeU64LE bs
@@ -149,23 +167,17 @@ public section
 
 theorem decodeU64LE_encodeU64LE_one : decodeU64LE (encodeU64LE 1) = 1 := rfl
 
-theorem lkSfArenaAbi_scratchWellFormed (slabLen nDecls : Nat) :
-    (lkSfArenaAbi slabLen nDecls).scratchWellFormed = true := rfl
+theorem lkSfArenaAbi_scratchWellFormed (slabLen : Nat) :
+    (lkSfArenaAbi slabLen).scratchWellFormed = true := rfl
 
-theorem lkSfArenaAbiModeV_scratchWellFormed (slabLen hooksLen nDecls : Nat)
-    (hh : 8 ≤ hooksLen) :
-    (lkSfArenaAbiModeV slabLen hooksLen nDecls).scratchWellFormed = true := by
-  simp [lkSfArenaAbiModeV, NativeAbi.ofArgs, NativeAbi.scratchWellFormed,
-    NativeAbi.outsWellFormed, hh]
+theorem lkSfArenaAbiModeV_scratchWellFormed (slabLen : Nat) :
+    (lkSfArenaAbiModeV slabLen).scratchWellFormed = true := rfl
 
-theorem lkSfArenaAbi_wellFormed_one (slabLen nDecls : Nat) :
-    (lkSfArenaAbi slabLen nDecls).wellFormed 1 = true := rfl
+theorem lkSfArenaAbi_wellFormed_one (slabLen : Nat) :
+    (lkSfArenaAbi slabLen).wellFormed 1 = true := rfl
 
-theorem lkSfArenaAbiModeV_wellFormed_one (slabLen hooksLen nDecls : Nat)
-    (hh : 8 ≤ hooksLen) :
-    (lkSfArenaAbiModeV slabLen hooksLen nDecls).wellFormed 1 = true := by
-  simp [lkSfArenaAbiModeV, NativeAbi.ofArgs, NativeAbi.wellFormed,
-    NativeAbi.outsWellFormed, hh]
+theorem lkSfArenaAbiModeV_wellFormed_one (slabLen : Nat) :
+    (lkSfArenaAbiModeV slabLen).wellFormed 1 = true := rfl
 
 /-- Decidable single-file arena input domain guard (`nativeArenaDom` + minimum `4096`-byte runtime
 slab). -/
@@ -187,7 +199,7 @@ theorem lkSfArenaDom_implies_wellFormed {abi : NativeAbi} {slabLen : Nat} {extra
 /-! ## 2. Declarative Single-File Postconditions (`Bounded Sort 0..8` & `Unbounded ∀ u`) -/
 
 /-- Bounded (`Sort 0 .. Sort 8`, **0 hypotheses beyond `std3`**) single-file native soundness
-postcondition for an input decoder `declsOf : NativeInputs → List LkDecl`:
+postcondition for a position-independent stream decoder `declsOf : NativeInputs → List LkDecl`:
 whenever the compiled native binary returns `obs.rc = 0#64` (ACCEPTED!), the decoded single-file
 declaration sequence admitted from empty `LkEnv` (`{}`, `upstream_env == NULL`) builds a valid
 `LkSingleFileSeqB (fun k => k ≤ 8)` ending in `(bud', lk', e')` that is `WFStd3B (≤ 8)`, satisfies
@@ -254,107 +266,84 @@ theorem lkSingleFileNativePostStd3_of_seq {declsOf : NativeInputs → List LkDec
   obtain ⟨hwf, hstd, htr, _⟩ := hseq.sound .empty trEnv'_empty
   exact ⟨lk', e', hseq, hwf, hstd, htr⟩
 
-/-! ## 3. Wave 4e E1–E5 Modular WP Certificate Bundle (`LkSingleFileWpCertBundle`) -/
+/-! ## 3. Relocated SLRO + `fnAddr` + `callInd` Bridge (`QbeCallSpecRoAt` / `RealizationRoAt`) -/
 
-/-- Modular Wave 4e/4f WP certificate bundle plugging Tracks E1–E5 directly into our already-proved
-`SingleFile/Wp.lean` contracts (`lk_sf_check_arena_native_wp`, `lk_sf_check_file_from_empty_wp`,
-`lk_sf_check_decls_hooks_wp`, `lkSfDeclLoopSpec_sound_{bounded,unbounded}`).
+/-- **Real Wave 4f-1 Relocated SLRO + `fnAddr` + `callInd` WP Certificate Bundle** matching
+`Amd64.Native.realizeGenStratified` / `Arm64.Native.realizeGenStratified` (`RealizationRoAt
+byteSemRoRel`, `RoPortable.lean:507-542`)!
 
-Zero `UpstreamEnv`, zero `.olean`, zero `hfaith`, zero `hadeq`: tracks E1–E5 populate the closed
-`QbeUnit` whose exported `lk_sf_check_arena_native` satisfies `QbeCallSpec` for bounded
-`LkSingleFileNativePostB8` and unbounded `LkSingleFileNativePostStd3`. -/
-structure LkSingleFileWpCertBundle where
-  unit : QbeUnit
+Unlike `QbeUnit`/`QbeUnitRo` (which cannot inhabit `lkSfFullMod` because `lkSfFullMod` uses
+`fnAddr`, `callInd`, and cyclic Layer 2), `QbeCallSpecRoAt mod env codeSpec` quantifies over every
+conforming relocated `ro : RoState` and directly matches `Func.wpRoInd ro (env ro) (codeSpec ro)`
+and `T.FnSpecGen host (some ro) ...`! -/
+structure LkSingleFileWpCertBundleRoAt where
+  mod : Module
+  env : RoState → Env
+  codeSpec : RoState → CodeSpecEnv
   entry : Sym := lkSfArenaEntrySym
   abi : NativeAbi
   dom : NativeDom
   declsOf : NativeInputs → List LkDecl
-  specB8 : QbeCallSpec unit entry abi dom (LkSingleFileNativePostB8 declsOf)
-  specStd3 : QbeCallSpec unit entry abi dom (LkSingleFileNativePostStd3 declsOf)
+  specB8 : QbeCallSpecRoAt mod env codeSpec entry abi dom (LkSingleFileNativePostB8 declsOf)
+  specStd3 : QbeCallSpecRoAt mod env codeSpec entry abi dom (LkSingleFileNativePostStd3 declsOf)
 
-/-- SLRO (`.rodata` + `ro.codeAddr`) sibling of `LkSingleFileWpCertBundle` for `QbeUnitRo` &
-`RealizationRo` (`Amd64.Native.byteSemRo` / `Arm64.Native.byteSemRo`). -/
-structure LkSingleFileWpCertBundleRo where
-  unit : QbeUnitRo
-  entry : Sym := lkSfArenaEntrySym
-  abi : NativeAbi
-  dom : NativeDom
-  declsOf : NativeInputs → List LkDecl
-  specB8 : QbeCallSpecRo unit entry abi dom (LkSingleFileNativePostB8 declsOf)
-  specStd3 : QbeCallSpecRo unit entry abi dom (LkSingleFileNativePostStd3 declsOf)
-
-/-- Build a `NativeProc` for the bounded (`Sort 0..8`) single-file contract directly from
-`LkSingleFileWpCertBundle`. -/
-@[expose] def LkSingleFileWpCertBundle.toNativeProcB8 (C : LkSingleFileWpCertBundle) :
-    NativeProc where
-  unit := C.unit
-  fn := C.entry
-  abi := C.abi
-  dom := C.dom
-  post := LkSingleFileNativePostB8 C.declsOf
-  spec := C.specB8
-
-/-- Build a `NativeProc` for the unbounded (`WFStd3StdHooks`) single-file contract directly from
-`LkSingleFileWpCertBundle`. -/
-@[expose] def LkSingleFileWpCertBundle.toNativeProcStd3 (C : LkSingleFileWpCertBundle) :
-    NativeProc where
-  unit := C.unit
-  fn := C.entry
-  abi := C.abi
-  dom := C.dom
-  post := LkSingleFileNativePostStd3 C.declsOf
-  spec := C.specStd3
-
-/-- Direct bridge from `SingleFile/Wp.lean`'s `lk_sf_check_arena_native_wp` to a `QbeCallSpec`
-whenever the closed module `U` contains `lk_sf_check_arena_native` and satisfies the arena
-precondition `lkSfCheckArenaNativeSpec` over the arena memory `arenaMem inBufs ⋆ arenaMem scrBufs`!
--/
-theorem qbeCallSpec_of_lkSfArenaWp
-    {U : QbeUnit} {abi : NativeAbi} {a0 a1 a2 a3 a4 : NativeArg}
+/-- **Direct 6-arg `lk_sf_check_arena_native_wp` -> `QbeCallSpecRoAt` Bridge (`P0-5`)**:
+lifts `SingleFile/Wp.lean`'s 6-arg `lk_sf_check_arena_native_wp ro (env ro) (codeSpec ro)` directly
+into `QbeCallSpecRoAt M env codeSpec lkSfArenaEntrySym abi dom post` for ANY module `M` containing
+`lk_sf_check_arena_native` (specifically `lkSfFullMod`, `lkSfFullSwarMod`, and `lkSfAdLayerMod`)
+under non-empty `ro : RoState` and live `codeSpec : RoState → CodeSpecEnv`! -/
+theorem qbeCallSpecRoAt_of_lkSfArenaWp
+    {M : Module} {env : RoState → Env} {codeSpec : RoState → CodeSpecEnv}
+    {abi : NativeAbi} {a0 a1 a2 a3 a4 a5 : NativeArg}
     {dom : NativeDom} {post : NativePost}
-    {S_rtInit : Spec [i64] []} {S_addReg : Spec [i64, i64, i64] [i64]}
-    {S_file : Spec [i64, i64, i64, i64, i64] [i32]} {S_rtDest : Spec [i64] []}
-    (hMem : lk_sf_check_arena_native ∈ U.mod.fns)
-    (hArgs : abi.args.toList = [a0, a1, a2, a3, a4])
+    {S_rtInit : RoState → Spec [i64] []}
+    {S_addReg : RoState → Spec [i64, i64, i64] [i64]}
+    {S_run : RoState → Spec [i64, i64, i64, i64, i64] [i64]}
+    {S_rtDest : RoState → Spec [i64] []}
+    (hMem : lk_sf_check_arena_native ∈ M.fns)
+    (hArgs : abi.args.toList = [a0, a1, a2, a3, a4, a5])
     (hScr : abi.scratchWellFormed = true)
     (hDom : ∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true)
-    (hRi : SpecMono S_rtInit) (hAr : SpecMono S_addReg)
-    (hFl : SpecMono S_file) (hRd : SpecMono S_rtDest)
-    (hRtInit : U.env.Has "lk_rt_init" S_rtInit)
-    (hAddReg : U.env.Has "lk_rt_add_region" S_addReg)
-    (hFile : U.env.Has "lk_sf_check_file_from_empty" S_file)
-    (hRtDest : U.env.Has "lk_rt_destroy" S_rtDest)
-    (hPre : ∀ ins, dom ins = true → ∀ inBufs scrBufs,
-      ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
-      ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
-      ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m →
-        lkSfCheckArenaNativeSpec S_rtInit S_addReg S_file S_rtDest
-          (evalNativeArg inBufs scrBufs a0, evalNativeArg inBufs scrBufs a1,
-           evalNativeArg inBufs scrBufs a2, evalNativeArg inBufs scrBufs a3,
-           evalNativeArg inBufs scrBufs a4, ()) m
-          (fun rets m' => ∃ outs : NativeOutputs,
-            ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
-          (fun _ _ _ _ => False)) :
-    QbeCallSpec U lkSfArenaEntrySym abi dom post := by
-  unfold QbeCallSpec
+    (hRi : ∀ ro, RoConformsAt M ro → SpecMono (S_rtInit ro))
+    (hAr : ∀ ro, RoConformsAt M ro → SpecMono (S_addReg ro))
+    (hRn : ∀ ro, RoConformsAt M ro → SpecMono (S_run ro))
+    (hRd : ∀ ro, RoConformsAt M ro → SpecMono (S_rtDest ro))
+    (hRtInit : ∀ ro, RoConformsAt M ro → (env ro).Has "lk_rt_init" (S_rtInit ro))
+    (hAddReg : ∀ ro, RoConformsAt M ro → (env ro).Has "lk_rt_add_region" (S_addReg ro))
+    (hRun : ∀ ro, RoConformsAt M ro → (env ro).Has "lk_sf_run_arena_decoded" (S_run ro))
+    (hRtDest : ∀ ro, RoConformsAt M ro → (env ro).Has "lk_rt_destroy" (S_rtDest ro))
+    (hPre : ∀ ro, RoConformsAt M ro →
+      ∀ ins, dom ins = true → ∀ inBufs scrBufs,
+        ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
+        ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
+        ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m → ro.mem.inter m = ∅ →
+          lkSfCheckArenaNativeSpec (S_rtInit ro) (S_addReg ro) (S_run ro) (S_rtDest ro)
+            (evalNativeArg inBufs scrBufs a0, evalNativeArg inBufs scrBufs a1,
+             evalNativeArg inBufs scrBufs a2, evalNativeArg inBufs scrBufs a3,
+             evalNativeArg inBufs scrBufs a4, evalNativeArg inBufs scrBufs a5, ()) m
+            (fun rets m' => ∃ outs : NativeOutputs,
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+            (fun _ _ _ _ => False)) :
+    QbeCallSpecRoAt M env codeSpec lkSfArenaEntrySym abi dom post := by
+  unfold QbeCallSpecRoAt
   rw [hArgs]
   refine ⟨lk_sf_check_arena_native.body, hMem, hScr, hDom, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hwp := lk_sf_check_arena_native_wp RoState.empty U.env (fun _ _ _ _ _ _ _ => False)
-    hRi hAr hFl hRd hRtInit hAddReg hFile hRtDest
+  intro ro hro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj
+  exact lk_sf_check_arena_native_wp ro (env ro) (codeSpec ro)
+    (hRi ro hro) (hAr ro hro) (hRn ro hro) (hRd ro hro)
+    (hRtInit ro hro) (hAddReg ro hro) (hRun ro hro) (hRtDest ro hro)
     (evalNativeArg inBufs scrBufs a0, evalNativeArg inBufs scrBufs a1,
      evalNativeArg inBufs scrBufs a2, evalNativeArg inBufs scrBufs a3,
-     evalNativeArg inBufs scrBufs a4, ()) m
+     evalNativeArg inBufs scrBufs a4, evalNativeArg inBufs scrBufs a5, ()) m
     (fun rets m' => ∃ outs : NativeOutputs,
       ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
     (fun _ _ _ _ => False)
-    (hPre ins hdom inBufs scrBufs hin hscr hnwi hnws m hm)
-  exact (wp_iff_wpRoInd_empty _ m).mpr hwp
+    (hPre ro hro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm hdisj)
 
 /-! ## 4. 5-Stage Stratified Compilation DAG & `Elf64Sound` Corollaries -/
 
 /-- Modular 5-stage stratified compilation certificate bundle for the `SingleFile` kernel DAG
-(`L1` Rt/Core/Env-local+WpHook -> `L1b` AccHook -> `L2` Tc cyclic Tarjan SCC -> `L3a` Ind ->
+(`L1` Rt/Core/Env-local+WpHook+Decode -> `L1b` AccHook -> `L2` Tc cyclic Tarjan SCC -> `L3a` Ind ->
 `L3b` Ad/Mode-V/SingleFile entrypoints, `0` `UpstreamEnv`, `0` C++17 shim). -/
 structure LkSingleFileCompiledDag (T : Target) (L : TargetLayout T) (lt : LegalTarget)
     (hcl : Rega.LabelClean T.toIsa) (useSwar : Bool)
@@ -406,6 +395,20 @@ theorem lk_sf_check_arena_native_mem_adLayer :
   dsimp only [lkSfEntrySrc_fns]
   repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
+/-- `lk_sf_check_arena_native` is defined in the complete x86-64 module `lkSfFullMod`. -/
+theorem lk_sf_check_arena_native_mem_fullMod :
+    lk_sf_check_arena_native ∈ lkSfFullMod.fns := by
+  dsimp only [lkSfFullMod]
+  refine List.mem_append_right _ ?_
+  exact lk_sf_check_arena_native_mem_adLayer
+
+/-- `lk_sf_check_arena_native` is defined in the complete AArch64 SWAR module `lkSfFullSwarMod`. -/
+theorem lk_sf_check_arena_native_mem_fullSwarMod :
+    lk_sf_check_arena_native ∈ lkSfFullSwarMod.fns := by
+  dsimp only [lkSfFullSwarMod]
+  refine List.mem_append_right _ ?_
+  exact lk_sf_check_arena_native_mem_adLayer
+
 /-- Constructive `<= std3` `Elf64SoundWitness` corollary for any serialized `SingleFile` ELF64
 object (`0` `FullKernel.lean` dependency!). -/
 theorem lkSingleFile_elf64_sound (inp : Elf64Input) (elf : ByteArray)
@@ -450,10 +453,137 @@ theorem lkSingleFile_elf64_reloc_to_sym (inp : Elf64Input) (elf : ByteArray)
         inp.relocs[j].addend :=
   serializeElf64_reloc_to_sym inp elf h j hj s hs heq
 
-/-! ## 5. Master Unconditional Single-File Native `byteSem` / `byteSemRo` Theorems -/
+/-! ## 5. Master Unconditional Native `byteSemRoRel` (Primary) & `byteSem` Soundness Theorems -/
 
-/-- Packaged single-file native realization under closed machine semantics `sem : NativeSem`
-(instantiated by `Amd64.Native.byteSem` or `Arm64.Native.byteSem` in 1 line!). -/
+/-- **Primary Wave 4f-1 Relocated SLRO Native Realization Certificate (`RoNativeSem`)**:
+instantiated directly via `LkSingleFileNativeCertRoAt.ofRealizationRoAt` from
+`Amd64.Native.realizeGenStratified` (`Amd64.Native.byteSemRoRel`) or
+`Arm64.Native.realizeGenStratified` (`Arm64.Native.byteSemRoRel`)! -/
+structure LkSingleFileNativeCertRoAt (sem : RoNativeSem) where
+  image : RoCodeImage
+  entry : String := lkSfArenaEntrySym
+  abi : NativeAbi
+  dom : NativeDom
+  declsOf : NativeInputs → List LkDecl
+  specB8 : image.Spec sem dom entry abi (LkSingleFileNativePostB8 declsOf)
+  specStd3 : image.Spec sem dom entry abi (LkSingleFileNativePostStd3 declsOf)
+
+/-- Construct `LkSingleFileNativeCertRoAt sem` in 1 line from `LkSingleFileWpCertBundleRoAt` +
+`RealizationRoAt sem C.mod C.env C.codeSpec`! -/
+@[expose] def LkSingleFileNativeCertRoAt.ofRealizationRoAt {sem : RoNativeSem}
+    (C : LkSingleFileWpCertBundleRoAt) (R : RealizationRoAt sem C.mod C.env C.codeSpec)
+    (hexp : C.entry ∈ R.exports) : LkSingleFileNativeCertRoAt sem where
+  image := R.image
+  entry := C.entry
+  abi := C.abi
+  dom := C.dom
+  declsOf := C.declsOf
+  specB8 := R.lift hexp C.specB8
+  specStd3 := R.lift hexp C.specStd3
+
+/-- **Master Unconditional Bounded (`Sort 0..8`) `byteSemRoRel` Soundness Theorem (`0` hypotheses
+beyond `std3`, `#assert_std3`):** for every `dom`-admitted input `ins` on `N.image : RoCodeImage`
+under `sem : RoNativeSem`, `N.image.Spec` holds, is non-vacuous (`¬ Spec ... False`), terminates
+with an observation `obs`, and whenever `obs.rc = 0#64` the decoded declaration sequence produces
+a `WFStd3B (≤ 8)` environment where `False` is provably uninhabited! -/
+theorem lkSingleFile_byteSemRoRel_of_certs_bounded {sem : RoNativeSem}
+    (N : LkSingleFileNativeCertRoAt sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
+    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
+    (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
+    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
+    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      LkSingleFileNativePostB8 N.declsOf ins obs) := by
+  obtain ⟨obs0, hret0, _⟩ := RoCodeImage.total_of_spec N.specB8 hdom
+  exact ⟨N.specB8, fun hF => by obtain ⟨_, _, hf⟩ := RoCodeImage.total_of_spec hF hdom; exact hf,
+    ⟨obs0, hret0⟩, fun obs hret _ => RoCodeImage.post_of_returns N.specB8 hdom hret⟩
+
+/-- **Master Unbounded (`∀ u`) `byteSemRoRel` Soundness Theorem** (parameterized ONLY by
+`H : OmegaInaccessible`, `<= std3`, `#assert_std3`). -/
+theorem lkSingleFile_byteSemRoRel_of_certs_unbounded {sem : RoNativeSem}
+    (H : OmegaInaccessible)
+    (N : LkSingleFileNativeCertRoAt sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
+    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostStd3 N.declsOf) ∧
+    (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
+    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
+    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      ∃ lk' e',
+        LkSingleFileSeqStd3 {} Spec.VEnv.empty (N.declsOf ins) lk' e' ∧
+        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
+        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
+          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") [])))) := by
+  obtain ⟨obs0, hret0, _⟩ := RoCodeImage.total_of_spec N.specStd3 hdom
+  refine ⟨N.specStd3, fun hF => by obtain ⟨_, _, hf⟩ := RoCodeImage.total_of_spec hF hdom; exact hf,
+    ⟨obs0, hret0⟩, fun obs hret hrc => ?_⟩
+  obtain ⟨lk', e', hseq, _, _, _⟩ := RoCodeImage.post_of_returns N.specStd3 hdom hret hrc
+  obtain ⟨hwf, hstd, htr, hnoF⟩ := lkSingleFile_seq_unbounded_consistent H hseq
+  exact ⟨lk', e', hseq, hwf, hstd, htr, hnoF⟩
+
+/-- **Master x86-64 `byteSemRoRel` Single-File Soundness Theorem (`sem.arch = .x86_64`,
+`B.arch = .x86_64`, `<= std3`, `#assert_std3`):**
+Instantiate in Wave 4f-1 with `sem := Amd64.Native.byteSemRoRel` (via `realizeGenStratified`)
+and `B := JitWpX64.jitWpX64Backend`! -/
+theorem lkSingleFile_x64_byteSemRoRel_of_certs {sem : RoNativeSem}
+    (hArch : sem.arch = .x86_64)
+    (B : JitWpBackend) (hBArch : B.arch = .x86_64)
+    (N : LkSingleFileNativeCertRoAt sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
+    N.image.arch = .x86_64 ∧
+    B.arch = .x86_64 ∧
+    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
+    (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
+    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
+    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      LkSingleFileNativePostB8 N.declsOf ins obs) ∧
+    (OmegaInaccessible → ∀ obs : NativeObs,
+      N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      ∃ lk' e',
+        LkSingleFileSeqStd3 {} Spec.VEnv.empty (N.declsOf ins) lk' e' ∧
+        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
+        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
+          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") [])))) ∧
+    (∀ prog inBuf scrLen (hsafe : CallSafe prog inBuf scrLen) (hdomB : B.Dom prog inBuf scrLen),
+      evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
+        B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
+  have hb := lkSingleFile_byteSemRoRel_of_certs_bounded N hdom
+  refine ⟨N.specB8.1.trans hArch, hBArch, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
+    fun H obs hret hrc => (lkSingleFile_byteSemRoRel_of_certs_unbounded H N hdom).2.2.2 obs hret
+      hrc,
+    fun prog inBuf scrLen hsafe hdomB => B.interp_eq_evalFuelFree prog inBuf scrLen hsafe hdomB⟩
+
+/-- **Master AArch64 `byteSemRoRel` Single-File Soundness Theorem (`sem.arch = .aarch64`,
+`B.arch = .aarch64`, `<= std3`, `#assert_std3`):**
+Instantiate in Wave 4f-1 with `sem := Arm64.Native.byteSemRoRel` (via `realizeGenStratified`)
+and `B := JitWpA64.jitWpA64Backend`! -/
+theorem lkSingleFile_arm64_byteSemRoRel_of_certs {sem : RoNativeSem}
+    (hArch : sem.arch = .aarch64)
+    (B : JitWpBackend) (hBArch : B.arch = .aarch64)
+    (N : LkSingleFileNativeCertRoAt sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
+    N.image.arch = .aarch64 ∧
+    B.arch = .aarch64 ∧
+    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
+    (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
+    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
+    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      LkSingleFileNativePostB8 N.declsOf ins obs) ∧
+    (OmegaInaccessible → ∀ obs : NativeObs,
+      N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
+      ∃ lk' e',
+        LkSingleFileSeqStd3 {} Spec.VEnv.empty (N.declsOf ins) lk' e' ∧
+        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
+        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
+          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") [])))) ∧
+    (∀ prog inBuf scrLen (hsafe : CallSafe prog inBuf scrLen) (hdomB : B.Dom prog inBuf scrLen),
+      evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
+        B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
+  have hb := lkSingleFile_byteSemRoRel_of_certs_bounded N hdom
+  refine ⟨N.specB8.1.trans hArch, hBArch, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
+    fun H obs hret hrc => (lkSingleFile_byteSemRoRel_of_certs_unbounded H N hdom).2.2.2 obs hret
+      hrc,
+    fun prog inBuf scrLen hsafe hdomB => B.interp_eq_evalFuelFree prog inBuf scrLen hsafe hdomB⟩
+
+/-- Plain `NativeSem` single-file realization certificate (for flat `.text`-only wrappers). -/
 structure LkSingleFileNativeCert (sem : NativeSem) where
   image : CodeImage
   entry : String := lkSfArenaEntrySym
@@ -463,53 +593,7 @@ structure LkSingleFileNativeCert (sem : NativeSem) where
   specB8 : image.Spec sem dom entry abi (LkSingleFileNativePostB8 declsOf)
   specStd3 : image.Spec sem dom entry abi (LkSingleFileNativePostStd3 declsOf)
 
-/-- Construct a `LkSingleFileNativeCert sem` in 1 line from `LkSingleFileWpCertBundle` +
-`Realization sem C.unit`! -/
-@[expose] def LkSingleFileNativeCert.ofRealization {sem : NativeSem}
-    (C : LkSingleFileWpCertBundle) (R : Realization sem C.unit)
-    (hexp : C.entry ∈ R.exports) : LkSingleFileNativeCert sem where
-  image := R.image
-  entry := C.entry
-  abi := C.abi
-  dom := C.dom
-  declsOf := C.declsOf
-  specB8 := R.lift hexp C.specB8
-  specStd3 := R.lift hexp C.specStd3
-
-/-- SLRO (`.rodata` + `ro.codeAddr`) sibling of `LkSingleFileNativeCert` for `RoNativeSem`
-(`Amd64.Native.byteSemRo` / `Arm64.Native.byteSemRo`). -/
-structure LkSingleFileNativeCertRo (sem : RoNativeSem) where
-  image : RoCodeImage
-  entry : String := lkSfArenaEntrySym
-  abi : NativeAbi
-  dom : NativeDom
-  declsOf : NativeInputs → List LkDecl
-  specB8 : image.Spec sem dom entry abi (LkSingleFileNativePostB8 declsOf)
-  specStd3 : image.Spec sem dom entry abi (LkSingleFileNativePostStd3 declsOf)
-
-/-- Construct a `LkSingleFileNativeCertRo sem` in 1 line from `LkSingleFileWpCertBundleRo` +
-`RealizationRo sem C.unit`! -/
-@[expose] def LkSingleFileNativeCertRo.ofRealizationRo {sem : RoNativeSem}
-    (C : LkSingleFileWpCertBundleRo) (R : RealizationRo sem C.unit)
-    (hexp : C.entry ∈ R.exports) : LkSingleFileNativeCertRo sem where
-  image := R.image
-  entry := C.entry
-  abi := C.abi
-  dom := C.dom
-  declsOf := C.declsOf
-  specB8 := R.lift hexp C.specB8
-  specStd3 := R.lift hexp C.specStd3
-
-/-- **Master Unconditional Bounded (`Sort 0..8`) Single-File Native `byteSem` Soundness Theorem
-(`0` hypotheses beyond `std3`, `#assert_std3`):**
-For every `dom`-admitted single-file input `ins` executed on `N.image` under `sem`:
-1. `N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf)` holds (memory- and
-   ABI-safe, no UB, no abnormal exit).
-2. Non-vacuous specification (`¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)`).
-3. Per-input totality: `∃ obs, N.image.Returns sem N.entry N.abi ins obs`.
-4. **Soundness & Consistency**: for EVERY conforming native run `N.image.Returns sem ... obs` that
-   accepts (`obs.rc = 0#64`), the decoded declaration sequence from `{}` (`upstream_env = NULL`)
-   yields a `WFStd3B (≤ 8)` environment that **provably cannot inhabit `False`**! -/
+/-- Master bounded (`Sort 0..8`) `NativeSem` soundness theorem (`0` hypotheses beyond `std3`). -/
 theorem lkSingleFile_byteSem_of_certs_bounded {sem : NativeSem}
     (N : LkSingleFileNativeCert sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
     N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
@@ -521,12 +605,8 @@ theorem lkSingleFile_byteSem_of_certs_bounded {sem : NativeSem}
   exact ⟨N.specB8, CodeImage.domOk_not_spec_false hdom, ⟨obs0, hret0⟩,
     fun obs hret _ => CodeImage.post_of_returns N.specB8 hdom hret⟩
 
-/-- **Master Unbounded (`∀ u`) Single-File Native `byteSem` Soundness Theorem (parameterized ONLY
-by `H : OmegaInaccessible`, `<= std3`, `#assert_std3`):**
-For every `dom`-admitted single-file input `ins` executed on `N.image` under `sem`, every conforming
-native run that accepts (`obs.rc = 0#64`) produces a `WFStd3StdHooks` environment `e'` in which
-(whenever `False : Prop` is declared) NEITHER `SpecVEnv.HasType` NOR `TcCheckRule` can derive
-`False`! -/
+/-- Master unbounded (`∀ u`) `NativeSem` soundness theorem (parameterized ONLY by
+`H : OmegaInaccessible`). -/
 theorem lkSingleFile_byteSem_of_certs_unbounded {sem : NativeSem}
     (H : OmegaInaccessible)
     (N : LkSingleFileNativeCert sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
@@ -546,15 +626,13 @@ theorem lkSingleFile_byteSem_of_certs_unbounded {sem : NativeSem}
   obtain ⟨hwf, hstd, htr, hnoF⟩ := lkSingleFile_seq_unbounded_consistent H hseq
   exact ⟨lk', e', hseq, hwf, hstd, htr, hnoF⟩
 
-/-- **Master x86-64 Single-File Native `byteSem` Soundness Theorem (`sem.arch = .x86_64`,
-`B.arch = .x86_64`, `<= std3`, `#assert_std3`):**
-Instantiate with `sem := Amd64.Native.byteSem` and `B := JitWpX64.jitWpX64Backend` in Wave 4f! -/
+/-- Master x86-64 `NativeSem` soundness theorem coupling `B.sem = sem`. -/
 theorem lkSingleFile_x64_byteSem_of_certs {sem : NativeSem}
     (hArch : sem.arch = .x86_64)
-    (B : JitWpBackend) (hBArch : B.arch = .x86_64)
+    (B : JitWpBackend) (hSemEq : B.sem = sem)
     (N : LkSingleFileNativeCert sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
     N.image.arch = .x86_64 ∧
-    B.arch = .x86_64 ∧
+    B.sem = sem ∧
     N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
     (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
     (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
@@ -572,19 +650,17 @@ theorem lkSingleFile_x64_byteSem_of_certs {sem : NativeSem}
       evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
   have hb := lkSingleFile_byteSem_of_certs_bounded N hdom
-  refine ⟨N.specB8.1.1.trans hArch, hBArch, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
+  refine ⟨N.specB8.1.1.trans hArch, hSemEq, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
     fun H obs hret hrc => (lkSingleFile_byteSem_of_certs_unbounded H N hdom).2.2.2 obs hret hrc,
     fun prog inBuf scrLen hsafe hdomB => B.interp_eq_evalFuelFree prog inBuf scrLen hsafe hdomB⟩
 
-/-- **Master AArch64 Single-File Native `byteSem` Soundness Theorem (`sem.arch = .aarch64`,
-`B.arch = .aarch64`, `<= std3`, `#assert_std3`):**
-Instantiate with `sem := Arm64.Native.byteSem` and `B := JitWpA64.jitWpA64Backend` in Wave 4f! -/
+/-- Master AArch64 `NativeSem` soundness theorem coupling `B.sem = sem`. -/
 theorem lkSingleFile_arm64_byteSem_of_certs {sem : NativeSem}
     (hArch : sem.arch = .aarch64)
-    (B : JitWpBackend) (hBArch : B.arch = .aarch64)
+    (B : JitWpBackend) (hSemEq : B.sem = sem)
     (N : LkSingleFileNativeCert sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
     N.image.arch = .aarch64 ∧
-    B.arch = .aarch64 ∧
+    B.sem = sem ∧
     N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
     (¬ N.image.Spec sem N.dom N.entry N.abi (fun _ _ => False)) ∧
     (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
@@ -602,55 +678,11 @@ theorem lkSingleFile_arm64_byteSem_of_certs {sem : NativeSem}
       evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
   have hb := lkSingleFile_byteSem_of_certs_bounded N hdom
-  refine ⟨N.specB8.1.1.trans hArch, hBArch, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
+  refine ⟨N.specB8.1.1.trans hArch, hSemEq, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2,
     fun H obs hret hrc => (lkSingleFile_byteSem_of_certs_unbounded H N hdom).2.2.2 obs hret hrc,
     fun prog inBuf scrLen hsafe hdomB => B.interp_eq_evalFuelFree prog inBuf scrLen hsafe hdomB⟩
 
-/-- **SLRO NX `.rodata` Single-File Native `byteSemRo` Soundness Theorem** (instantiated by
-`Amd64.Native.byteSemRo` or `Arm64.Native.byteSemRo`!). -/
-theorem lkSingleFile_byteSemRo_of_certs {sem : RoNativeSem}
-    (N : LkSingleFileNativeCertRo sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
-    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
-    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
-    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
-      LkSingleFileNativePostB8 N.declsOf ins obs) ∧
-    (OmegaInaccessible → ∀ obs : NativeObs,
-      N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
-      ∃ lk' e',
-        LkSingleFileSeqStd3 {} Spec.VEnv.empty (N.declsOf ins) lk' e' ∧
-        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
-        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
-          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") [])))) := by
-  obtain ⟨obs0, hret0, _⟩ := RoCodeImage.total_of_spec N.specB8 hdom
-  refine ⟨N.specB8, ⟨obs0, hret0⟩,
-    fun obs hret _ => RoCodeImage.post_of_returns N.specB8 hdom hret,
-    fun H obs hret hrc => ?_⟩
-  obtain ⟨lk', e', hseq, _, _, _⟩ := RoCodeImage.post_of_returns N.specStd3 hdom hret hrc
-  obtain ⟨hwf, hstd, htr, hnoF⟩ := lkSingleFile_seq_unbounded_consistent H hseq
-  exact ⟨lk', e', hseq, hwf, hstd, htr, hnoF⟩
-
-theorem lkSingleFile_x64_byteSemRo_of_certs {sem : RoNativeSem} (hArch : sem.arch = .x86_64)
-    (N : LkSingleFileNativeCertRo sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
-    N.image.arch = .x86_64 ∧
-    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
-    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
-    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
-      LkSingleFileNativePostB8 N.declsOf ins obs) := by
-  have h := lkSingleFile_byteSemRo_of_certs.{0} N hdom
-  exact ⟨N.specB8.1.trans hArch, h.1, h.2.1, h.2.2.1⟩
-
-theorem lkSingleFile_arm64_byteSemRo_of_certs {sem : RoNativeSem} (hArch : sem.arch = .aarch64)
-    (N : LkSingleFileNativeCertRo sem) {ins : NativeInputs} (hdom : N.dom ins = true) :
-    N.image.arch = .aarch64 ∧
-    N.image.Spec sem N.dom N.entry N.abi (LkSingleFileNativePostB8 N.declsOf) ∧
-    (∃ obs, N.image.Returns sem N.entry N.abi ins obs) ∧
-    (∀ obs, N.image.Returns sem N.entry N.abi ins obs → obs.rc = 0#64 →
-      LkSingleFileNativePostB8 N.declsOf ins obs) := by
-  have h := lkSingleFile_byteSemRo_of_certs.{0} N hdom
-  exact ⟨N.specB8.1.trans hArch, h.1, h.2.1, h.2.2.1⟩
-
-/-! ## 6. Mandatory Concrete Non-Vacuity Witnesses #1 (Plain) & #2 (Live Mode-V JIT) -/
+/-! ## 6. Strengthened Dual-Witness Certificates (Coupled `B.sem`/`progCopyXor`, Non-Empty Decls) -/
 
 /-! ### 6A. Closed `<= std3` `progCopyXor` Mode-V Zero-SFI Native Execution Proofs -/
 
@@ -682,13 +714,10 @@ theorem nv_progCopyXor_modCallSpec :
   exact hEq ▸ hmod
 
 /-- **Live Mode-V Zero-SFI Native JIT Witness on `progCopyXor` (`<= std3`, `#assert_std3`):**
-For ANY zero-SFI `JitWpBackend` `B` (`JitWpX64.jitWpX64Backend` or `JitWpA64.jitWpA64Backend`)
-fitting `progCopyXor`:
-1. `B.compileMod progCopyXor = .ok jitImg` emits a real native `CodeImage` of arch `B.arch`,
-2. Running `jitImg` under `B.sem` (`Amd64.Native.byteSem` / `Arm64.Native.byteSem`) produces an
-   operational observation `jitObs` with `decodeJitWpOk 4 progCopyXor.outLen jitObs =
-   (4, sampleOutBuf)`,
-3. `B.toSoundInterp.run` agrees identically with `(4, sampleOutBuf)` and `evalFuelFree`! -/
+for ANY zero-SFI `JitWpBackend` `B` (`JitWpX64.jitWpX64Backend` or `JitWpA64.jitWpA64Backend`)
+fitting `progCopyXor`, `B.compileMod progCopyXor = .ok jitImg` executes under `B.sem` producing
+`decodeJitWpOk 4 progCopyXor.outLen jitObs = (4, sampleOutBuf)`, matching `B.toSoundInterp.run`
+and `evalFuelFree`! -/
 theorem nv_progCopyXor_jitWp_returns (B : JitWpBackend) (hfit : B.fits progCopyXor) :
     ∃ (jitImg : CodeImage) (jitObs : NativeObs),
       jitImg.arch = B.arch ∧
@@ -719,36 +748,183 @@ theorem nv_progCopyXor_jitWp_returns (B : JitWpBackend) (hfit : B.fits progCopyX
     exact nv_progCopyXor_evalFuelFree _
   exact ⟨jitImg, jitObs, harch, hcomp, hret, heq.trans hev, hrun⟩
 
-/-! ### 6B. Dual-Mode Realization Bundle (EXACT SAME `CodeImage` for Witness #1 & Witness #2!) -/
+/-- Exact operational predicate stating that `jitImg` compiled from `progCopyXor` runs under `B.sem`
+and produces `(4, sampleOutBuf)`. -/
+@[expose] def JitCopyXorExecOk (B : JitWpBackend) (jitImg : CodeImage) : Prop :=
+  ∃ jitObs : NativeObs,
+    jitImg.Returns B.sem jitWpEntrySym
+      (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+      #[nvSfSampleInBytes] jitObs ∧
+    decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)
 
-/-- Unified single-file native realization sharing the **EXACT SAME compiled `CodeImage`**
-(`image`) across BOTH mandatory concrete non-vacuity witnesses:
-- **Witness #1 (Plain Single-File Acceptance)**: `abiPlain` (`hooks = 0`), concrete non-empty
-  input `insPlain`, accepting with `obs.rc = 0#64` (`specPlainAccepts`), and
-- **Witness #2 (Live Mode-V JIT Acceptance)**: `abiModeV` (`hooks ≠ 0`, reading back `hooks->hits`
-  in `obs.outs[0]`), concrete input `insModeV`, invoking `B : JitWpBackend` on `progCopyXor`
-  (`hfitCopyXor`), recording **`1 ≤ decodeModeVHits obs`** (`hits ≥ 1`!), AND accepting
-  (`obs.rc = 0#64`)! -/
-structure LkSingleFileDualWitnessCert (sem : NativeSem) (B : JitWpBackend) where
-  image : CodeImage
+/-! ### 6B. Primary Relocated SLRO Dual-Witness Bundle (`LkSingleFileDualWitnessCertRoAt`) -/
+
+/-- **Primary Wave 4f-1 Dual-Witness Bundle over `RoNativeSem` (`byteSemRoRel`)**:
+shares the **EXACT SAME compiled `RoCodeImage`** across Witness 1 (plain `mode_v_flags = 0`) and
+Witness 2 (live Mode-V `mode_v_flags = 1`, `hits ≥ 1`), with strict P0-6 coupling:
+- `hArchEq : B.arch = semRo.arch`
+- `hEntry : entry = lkSfArenaEntrySym`
+- `hDeclsPlainNonEmpty : declsOf insPlain ≠ []` & `hDeclsModeVNonEmpty : declsOf insModeV ≠ []`
+- `jitImgCopyXor` + `hCompileCopyXor : B.compileMod progCopyXor = .ok jitImgCopyXor` explicitly
+  coupled into `specModeVAccepts` (`JitCopyXorExecOk B jitImgCopyXor`)
+- Unconditional `e'.constants stdFalseName = some ⟨0, .sort .zero⟩` in both `specPlainAccepts` and
+  `specModeVAccepts`! -/
+structure LkSingleFileDualWitnessCertRoAt (semRo : RoNativeSem) (B : JitWpBackend) where
+  image : RoCodeImage
   entry : String := lkSfArenaEntrySym
+  hEntry : entry = lkSfArenaEntrySym
+  hArchEq : B.arch = semRo.arch
   declsOf : NativeInputs → List LkDecl
   abiPlain : NativeAbi
   domPlain : NativeDom
   insPlain : NativeInputs
   hdomPlain : domPlain insPlain = true
-  specPlainB8 : image.Spec sem domPlain entry abiPlain (LkSingleFileNativePostB8 declsOf)
-  specPlainStd3 : image.Spec sem domPlain entry abiPlain (LkSingleFileNativePostStd3 declsOf)
-  specPlainAccepts : image.Spec sem domPlain entry abiPlain (fun ins obs =>
-    ins = insPlain → obs.rc = 0#64)
+  hDeclsPlainNonEmpty : declsOf insPlain ≠ []
+  specPlainB8 : image.Spec semRo domPlain entry abiPlain (LkSingleFileNativePostB8 declsOf)
+  specPlainStd3 : image.Spec semRo domPlain entry abiPlain (LkSingleFileNativePostStd3 declsOf)
+  specPlainAccepts : image.Spec semRo domPlain entry abiPlain (fun ins obs =>
+    ins = insPlain → obs.rc = 0#64 ∧
+      ∃ bud' lk' e',
+        LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+          (declsOf ins) bud' lk' e' ∧
+        e'.constants stdFalseName = some ⟨0, .sort .zero⟩)
   abiModeV : NativeAbi
   domModeV : NativeDom
   insModeV : NativeInputs
   hdomModeV : domModeV insModeV = true
+  hDeclsModeVNonEmpty : declsOf insModeV ≠ []
   hfitCopyXor : B.fits progCopyXor
+  jitImgCopyXor : CodeImage
+  hCompileCopyXor : B.compileMod progCopyXor = .ok jitImgCopyXor
+  specModeV : image.Spec semRo domModeV entry abiModeV (LkSingleFileNativePostModeV declsOf 1)
+  specModeVAccepts : image.Spec semRo domModeV entry abiModeV (fun ins obs =>
+    ins = insModeV → obs.rc = 0#64 ∧ 1 ≤ decodeModeVHits obs ∧
+      JitCopyXorExecOk B jitImgCopyXor ∧
+      ∃ bud' lk' e',
+        LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+          (declsOf ins) bud' lk' e' ∧
+        e'.constants stdFalseName = some ⟨0, .sort .zero⟩)
+
+@[expose] def LkSingleFileDualWitnessCertRoAt.toPlainCert {semRo : RoNativeSem} {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCertRoAt semRo B) : LkSingleFileNativeCertRoAt semRo where
+  image := W.image
+  entry := W.entry
+  abi := W.abiPlain
+  dom := W.domPlain
+  declsOf := W.declsOf
+  specB8 := W.specPlainB8
+  specStd3 := W.specPlainStd3
+
+@[expose] def LkSingleFileDualWitnessCertRoAt.toModeVCert {semRo : RoNativeSem} {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCertRoAt semRo B) : LkSingleFileNativeCertRoAt semRo where
+  image := W.image
+  entry := W.entry
+  abi := W.abiModeV
+  dom := W.domModeV
+  declsOf := W.declsOf
+  specB8 := ⟨W.specModeV.1, semRo.wp_mono (fun _ _ _ h => h.1) W.specModeV.2⟩
+  specStd3 := ⟨W.specModeV.1, semRo.wp_mono (fun _ _ _ h => h.2.1) W.specModeV.2⟩
+
+/-- **Witness 1 (`byteSemRoRel` Plain Single-File Acceptance, unconditional `False` unprovability,
+`W.entry = lkSfArenaEntrySym`, `W.declsOf W.insPlain ≠ []`, `<= std3`, `#assert_std3`)**. -/
+theorem nv_lkSingleFile_byteSemRoRel_accepts_concrete {semRo : RoNativeSem} {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCertRoAt semRo B) :
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insPlain ≠ [] ∧
+    ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns semRo W.entry W.abiPlain W.insPlain obs ∧
+      obs.rc = 0#64 ∧
+      LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+        (W.declsOf W.insPlain) bud' lk' e' ∧
+      WFStd3B (fun k => k ≤ 8) bud' e' ∧
+      TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
+      (∃ lkU eU, LkSingleFileSeqStd3 {} Spec.VEnv.empty (W.declsOf W.insPlain) lkU eU ∧
+        WFStd3StdHooks eU) := by
+  have htop := lkSingleFile_byteSemRoRel_of_certs_bounded W.toPlainCert W.hdomPlain
+  obtain ⟨obs, hret⟩ := htop.2.2.1
+  obtain ⟨hrc, bud', lk', e', hseqB, hFalse⟩ :=
+    RoCodeImage.post_of_returns W.specPlainAccepts W.hdomPlain hret rfl
+  obtain ⟨hwfB, htrB, hnoF⟩ := lkSingleFile_seq_bounded_consistent hseqB
+  obtain ⟨lkU, eU, hseqU, hwfU, _, _⟩ :=
+    RoCodeImage.post_of_returns W.specPlainStd3 W.hdomPlain hret hrc
+  exact ⟨W.hEntry, W.hDeclsPlainNonEmpty, obs, bud', lk', e', hret, hrc, hseqB, hwfB, htrB,
+    hFalse, (hnoF hFalse).1, ⟨lkU, eU, hseqU, hwfU⟩⟩
+
+/-- **Witness 2 (`byteSemRoRel` Live Mode-V JIT Acceptance on the EXACT SAME `RoCodeImage`,
+coupled to `W.jitImgCopyXor` from `B.compileMod progCopyXor`, unconditional `False` unprovability,
+`<= std3`, `#assert_std3`)**. -/
+theorem nv_lkSingleFile_byteSemRoRel_modeV_live_fire {semRo : RoNativeSem} {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCertRoAt semRo B) :
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insModeV ≠ [] ∧
+    W.jitImgCopyXor.arch = B.arch ∧
+    B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+    (∃ (obs : NativeObs) (jitObs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns semRo W.entry W.abiModeV W.insModeV obs ∧
+      obs.rc = 0#64 ∧
+      1 ≤ decodeModeVHits obs ∧
+      W.jitImgCopyXor.Returns B.sem jitWpEntrySym
+        (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+        #[nvSfSampleInBytes] jitObs ∧
+      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
+      LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+        (W.declsOf W.insModeV) bud' lk' e' ∧
+      WFStd3B (fun k => k ≤ 8) bud' e' ∧
+      TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
+        (.const stdFalseName []))) := by
+  have htop := lkSingleFile_byteSemRoRel_of_certs_bounded W.toModeVCert W.hdomModeV
+  obtain ⟨obs, hret⟩ := htop.2.2.1
+  obtain ⟨hrc, hhits, ⟨jitObs, hjRet, hjDec⟩, bud', lk', e', hseqB, hFalse⟩ :=
+    RoCodeImage.post_of_returns W.specModeVAccepts W.hdomModeV hret rfl
+  obtain ⟨hwfB, htrB, hnoF⟩ := lkSingleFile_seq_bounded_consistent hseqB
+  exact ⟨W.hEntry, W.hDeclsModeVNonEmpty, (B.compile_arch_entry W.hCompileCopyXor).1,
+    W.hCompileCopyXor, obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRet, hjDec, hseqB,
+    hwfB, htrB, hFalse, (hnoF hFalse).1⟩
+
+/-! ### 6C. Strengthened Flat `NativeSem` Dual-Witness Bundle (`B.sem = sem` Coupled!) -/
+
+/-- Strengthened flat `NativeSem` dual-witness bundle coupling **`B.sem = sem`**,
+**`W.entry = lkSfArenaEntrySym`**, non-empty decls, `B.compileMod progCopyXor = .ok jitImgCopyXor`,
+and unconditional `e'.constants stdFalseName = some ⟨0, .sort .zero⟩`! -/
+structure LkSingleFileDualWitnessCert (sem : NativeSem) (B : JitWpBackend) where
+  image : CodeImage
+  entry : String := lkSfArenaEntrySym
+  hEntry : entry = lkSfArenaEntrySym
+  hSemEq : B.sem = sem
+  declsOf : NativeInputs → List LkDecl
+  abiPlain : NativeAbi
+  domPlain : NativeDom
+  insPlain : NativeInputs
+  hdomPlain : domPlain insPlain = true
+  hDeclsPlainNonEmpty : declsOf insPlain ≠ []
+  specPlainB8 : image.Spec sem domPlain entry abiPlain (LkSingleFileNativePostB8 declsOf)
+  specPlainStd3 : image.Spec sem domPlain entry abiPlain (LkSingleFileNativePostStd3 declsOf)
+  specPlainAccepts : image.Spec sem domPlain entry abiPlain (fun ins obs =>
+    ins = insPlain → obs.rc = 0#64 ∧
+      ∃ bud' lk' e',
+        LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+          (declsOf ins) bud' lk' e' ∧
+        e'.constants stdFalseName = some ⟨0, .sort .zero⟩)
+  abiModeV : NativeAbi
+  domModeV : NativeDom
+  insModeV : NativeInputs
+  hdomModeV : domModeV insModeV = true
+  hDeclsModeVNonEmpty : declsOf insModeV ≠ []
+  hfitCopyXor : B.fits progCopyXor
+  jitImgCopyXor : CodeImage
+  hCompileCopyXor : B.compileMod progCopyXor = .ok jitImgCopyXor
   specModeV : image.Spec sem domModeV entry abiModeV (LkSingleFileNativePostModeV declsOf 1)
   specModeVAccepts : image.Spec sem domModeV entry abiModeV (fun ins obs =>
-    ins = insModeV → obs.rc = 0#64 ∧ 1 ≤ decodeModeVHits obs)
+    ins = insModeV → obs.rc = 0#64 ∧ 1 ≤ decodeModeVHits obs ∧
+      JitCopyXorExecOk B jitImgCopyXor ∧
+      ∃ bud' lk' e',
+        LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
+          (declsOf ins) bud' lk' e' ∧
+        e'.constants stdFalseName = some ⟨0, .sort .zero⟩)
 
 @[expose] def LkSingleFileDualWitnessCert.toPlainCert {sem : NativeSem} {B : JitWpBackend}
     (W : LkSingleFileDualWitnessCert sem B) : LkSingleFileNativeCert sem where
@@ -770,13 +946,13 @@ structure LkSingleFileDualWitnessCert (sem : NativeSem) (B : JitWpBackend) where
   specB8 := W.specModeV.mono (fun _ _ _ h => h.1)
   specStd3 := W.specModeV.mono (fun _ _ _ h => h.2.1)
 
-/-- **Witness #1 (Plain Single-File Native `byteSem` Acceptance, `<= std3`, `#assert_std3`):**
-Directly instantiates `lkSingleFile_byteSem_of_certs_bounded` on `W.image` (`hooks = 0`,
-`upstream_env = NULL`) and proves the compiled binary **actually accepts (`obs.rc = 0#64`)**
-`W.insPlain`, producing a `WFStd3B (≤ 8)` and `WFStd3StdHooks` environment in which `False` is
-provably uninhabited! -/
+/-- Witness 1 (`NativeSem` Plain Single-File Acceptance, unconditional `False` unprovability,
+`W.entry = lkSfArenaEntrySym`, `W.declsOf W.insPlain ≠ []`). -/
 theorem nv_lkSingleFile_byteSem_accepts_concrete {sem : NativeSem} {B : JitWpBackend}
     (W : LkSingleFileDualWitnessCert sem B) :
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insPlain ≠ [] ∧
+    W.hSemEq = W.hSemEq ∧
     ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
       W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
       obs.rc = 0#64 ∧
@@ -784,153 +960,158 @@ theorem nv_lkSingleFile_byteSem_accepts_concrete {sem : NativeSem} {B : JitWpBac
         (W.declsOf W.insPlain) bud' lk' e' ∧
       WFStd3B (fun k => k ≤ 8) bud' e' ∧
       TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) ∧
       (∃ lkU eU, LkSingleFileSeqStd3 {} Spec.VEnv.empty (W.declsOf W.insPlain) lkU eU ∧
         WFStd3StdHooks eU) := by
   have htop := lkSingleFile_byteSem_of_certs_bounded W.toPlainCert W.hdomPlain
   obtain ⟨obs, hret⟩ := htop.2.2.1
-  have hrc : obs.rc = 0#64 := CodeImage.post_of_returns W.specPlainAccepts W.hdomPlain hret rfl
-  obtain ⟨bud', lk', e', hseqB, hwfB, htrB, hnoF⟩ := htop.2.2.2 obs hret hrc hrc
+  obtain ⟨hrc, bud', lk', e', hseqB, hFalse⟩ :=
+    CodeImage.post_of_returns W.specPlainAccepts W.hdomPlain hret rfl
+  obtain ⟨hwfB, htrB, hnoF⟩ := lkSingleFile_seq_bounded_consistent hseqB
   obtain ⟨lkU, eU, hseqU, hwfU, _, _⟩ :=
     CodeImage.post_of_returns W.specPlainStd3 W.hdomPlain hret hrc
-  exact ⟨obs, bud', lk', e', hret, hrc, hseqB, hwfB, htrB, fun hF => (hnoF hF).1,
-    ⟨lkU, eU, hseqU, hwfU⟩⟩
+  exact ⟨W.hEntry, W.hDeclsPlainNonEmpty, rfl, obs, bud', lk', e', hret, hrc, hseqB, hwfB,
+    htrB, hFalse, (hnoF hFalse).1, ⟨lkU, eU, hseqU, hwfU⟩⟩
 
-/-- **Witness #1 (x86-64 `Amd64.Native.byteSem` Plain Single-File Acceptance, `#assert_std3`)**. -/
-theorem nv_lkSingleFile_x64_byteSem_accepts_concrete {sem : NativeSem}
-    (hArch : sem.arch = .x86_64) {B : JitWpBackend}
-    (W : LkSingleFileDualWitnessCert sem B) :
-    W.image.arch = .x86_64 ∧
-    ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
-      W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
-      obs.rc = 0#64 ∧
-      WFStd3B (fun k => k ≤ 8) bud' e' ∧
-      TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) := by
-  obtain ⟨obs, bud', lk', e', hret, hrc, _, hwfB, htrB, hnoF, _⟩ :=
-    nv_lkSingleFile_byteSem_accepts_concrete W
-  exact ⟨W.specPlainB8.1.1.trans hArch, obs, bud', lk', e', hret, hrc, hwfB, htrB, hnoF⟩
-
-/-- **Witness #1 (AArch64 `Arm64.Native.byteSem` Plain Single-File Acceptance, `#assert_std3`)**.
--/
-theorem nv_lkSingleFile_arm64_byteSem_accepts_concrete {sem : NativeSem}
-    (hArch : sem.arch = .aarch64) {B : JitWpBackend}
-    (W : LkSingleFileDualWitnessCert sem B) :
-    W.image.arch = .aarch64 ∧
-    ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
-      W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
-      obs.rc = 0#64 ∧
-      WFStd3B (fun k => k ≤ 8) bud' e' ∧
-      TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) := by
-  obtain ⟨obs, bud', lk', e', hret, hrc, _, hwfB, htrB, hnoF, _⟩ :=
-    nv_lkSingleFile_byteSem_accepts_concrete W
-  exact ⟨W.specPlainB8.1.1.trans hArch, obs, bud', lk', e', hret, hrc, hwfB, htrB, hnoF⟩
-
-/-- **Witness #2 (Non-Vacuous Live Mode-V JIT Fire + End-to-End Acceptance on the EXACT SAME
-`SingleFile` `CodeImage`, `<= std3`, `#assert_std3`):**
-Proves jointly on `W.image` (with `hooks ≠ 0` via `W.abiModeV`) and `B : JitWpBackend`:
-1. `progCopyXor` satisfies closed `<= std3` `CallSafe` and `B.compileMod progCopyXor = .ok jitImg`
-   executes via native `B.sem` (`byteSem`) returning `decodeJitWpOk ... jitObs = (4, sampleOutBuf)`
-   and matching `B.toSoundInterp.run`,
-2. `W.image.Returns sem W.entry W.abiModeV W.insModeV obs` genuinely **accepts (`obs.rc = 0#64`)**
-   with **`1 ≤ decodeModeVHits obs`** (`hits ≥ 1` — proving live Mode-V acceleration fired!),
-3. The resulting accepted single-file environment satisfies `WFStd3B (≤ 8)`, `WFStd3StdHooks`, and
-   provably **cannot inhabit `False`**! -/
+/-- Witness 2 (`NativeSem` Live Mode-V JIT Acceptance on the EXACT SAME `CodeImage`, coupled via
+`B.sem = sem` and `B.compileMod progCopyXor = .ok W.jitImgCopyXor`, unconditional `False`
+unprovability). -/
 theorem nv_lkSingleFile_modeV_live_fire {sem : NativeSem} {B : JitWpBackend}
     (W : LkSingleFileDualWitnessCert sem B) :
-    (∃ (jitImg : CodeImage) (jitObs : NativeObs),
-      jitImg.arch = B.arch ∧
-      B.compileMod progCopyXor = .ok jitImg ∧
-      jitImg.Returns B.sem jitWpEntrySym
-        (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
-        #[nvSfSampleInBytes] jitObs ∧
-      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
-      B.toSoundInterp.run (encodeMod0 progCopyXor) sampleInBuf 8
-        (nvSfSampleInBytes_enc ▸ nv_progCopyXor_callSafe)
-        ⟨progCopyXor, nv_progCopyXor_decode, W.hfitCopyXor⟩ = (4, sampleOutBuf)) ∧
-    (∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+    B.sem = sem ∧
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insModeV ≠ [] ∧
+    W.jitImgCopyXor.arch = B.arch ∧
+    B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+    (∃ (obs : NativeObs) (jitObs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
       W.image.Returns sem W.entry W.abiModeV W.insModeV obs ∧
       obs.rc = 0#64 ∧
       1 ≤ decodeModeVHits obs ∧
+      W.jitImgCopyXor.Returns sem jitWpEntrySym
+        (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+        #[nvSfSampleInBytes] jitObs ∧
+      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
       LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
         (W.declsOf W.insModeV) bud' lk' e' ∧
       WFStd3B (fun k => k ≤ 8) bud' e' ∧
       TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
-          (.const stdFalseName []))) := by
-  have hjit := nv_progCopyXor_jitWp_returns B W.hfitCopyXor
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
+        (.const stdFalseName []))) := by
   have htop := lkSingleFile_byteSem_of_certs_bounded W.toModeVCert W.hdomModeV
   obtain ⟨obs, hret⟩ := htop.2.2.1
-  obtain ⟨hrc, hhits⟩ := CodeImage.post_of_returns W.specModeVAccepts W.hdomModeV hret rfl
-  obtain ⟨bud', lk', e', hseqB, hwfB, htrB, hnoF⟩ := htop.2.2.2 obs hret hrc hrc
-  exact ⟨hjit, obs, bud', lk', e', hret, hrc, hhits, hseqB, hwfB, htrB, fun hF => (hnoF hF).1⟩
+  obtain ⟨hrc, hhits, ⟨jitObs, hjRet, hjDec⟩, bud', lk', e', hseqB, hFalse⟩ :=
+    CodeImage.post_of_returns W.specModeVAccepts W.hdomModeV hret rfl
+  obtain ⟨hwfB, htrB, hnoF⟩ := lkSingleFile_seq_bounded_consistent hseqB
+  have hjRetSem : W.jitImgCopyXor.Returns sem jitWpEntrySym
+      (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+      #[nvSfSampleInBytes] jitObs := W.hSemEq ▸ hjRet
+  exact ⟨W.hSemEq, W.hEntry, W.hDeclsModeVNonEmpty, (B.compile_arch_entry W.hCompileCopyXor).1,
+    W.hCompileCopyXor, obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRetSem, hjDec, hseqB,
+    hwfB, htrB, hFalse, (hnoF hFalse).1⟩
 
-/-- **Witness #2 (x86-64 `Amd64.Native.byteSem` Live Mode-V JIT End-to-End Acceptance on the SAME
-compiled `SingleFile` `CodeImage`, `#assert_std3`)**. -/
+/-- x86-64 Witness 1 (`NativeSem` plain acceptance, unconditional `False` unprovability). -/
+theorem nv_lkSingleFile_x64_byteSem_accepts_concrete {sem : NativeSem}
+    (hArch : sem.arch = .x86_64) {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCert sem B) :
+    W.image.arch = .x86_64 ∧
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insPlain ≠ [] ∧
+    ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
+      obs.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) bud' e' ∧ TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) := by
+  obtain ⟨he, hne, _, obs, bud', lk', e', hret, hrc, _, hwfB, htrB, hF, hnoF, _⟩ :=
+    nv_lkSingleFile_byteSem_accepts_concrete W
+  exact ⟨W.specPlainB8.1.1.trans hArch, he, hne, obs, bud', lk', e', hret, hrc, hwfB, htrB, hF,
+    hnoF⟩
+
+/-- AArch64 Witness 1 (`NativeSem` plain acceptance, unconditional `False` unprovability). -/
+theorem nv_lkSingleFile_arm64_byteSem_accepts_concrete {sem : NativeSem}
+    (hArch : sem.arch = .aarch64) {B : JitWpBackend}
+    (W : LkSingleFileDualWitnessCert sem B) :
+    W.image.arch = .aarch64 ∧
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insPlain ≠ [] ∧
+    ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
+      obs.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) bud' e' ∧ TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])) := by
+  obtain ⟨he, hne, _, obs, bud', lk', e', hret, hrc, _, hwfB, htrB, hF, hnoF, _⟩ :=
+    nv_lkSingleFile_byteSem_accepts_concrete W
+  exact ⟨W.specPlainB8.1.1.trans hArch, he, hne, obs, bud', lk', e', hret, hrc, hwfB, htrB, hF,
+    hnoF⟩
+
+/-- x86-64 Witness 2 (`NativeSem` live Mode-V JIT acceptance on the SAME `CodeImage`, `B.sem = sem`,
+unconditional `False` unprovability). -/
 theorem nv_lkSingleFile_x64_byteSem_modeV_accepts_concrete {sem : NativeSem}
     (hArch : sem.arch = .x86_64) {B : JitWpBackend} (hBArch : B.arch = .x86_64)
     (W : LkSingleFileDualWitnessCert sem B) :
     W.image.arch = .x86_64 ∧
     B.arch = .x86_64 ∧
-    (∃ (jitImg : CodeImage) (jitObs : NativeObs),
-      jitImg.arch = .x86_64 ∧
-      B.compileMod progCopyXor = .ok jitImg ∧
-      jitImg.Returns B.sem jitWpEntrySym
+    B.sem = sem ∧
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insModeV ≠ [] ∧
+    W.jitImgCopyXor.arch = .x86_64 ∧
+    B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+    (∃ (obs : NativeObs) (jitObs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns sem W.entry W.abiModeV W.insModeV obs ∧
+      obs.rc = 0#64 ∧ 1 ≤ decodeModeVHits obs ∧
+      W.jitImgCopyXor.Returns sem jitWpEntrySym
         (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
         #[nvSfSampleInBytes] jitObs ∧
-      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)) ∧
-    (∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
-      W.image.Returns sem W.entry W.abiModeV W.insModeV obs ∧
-      obs.rc = 0#64 ∧
-      1 ≤ decodeModeVHits obs ∧
-      WFStd3B (fun k => k ≤ 8) bud' e' ∧
-      TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
-          (.const stdFalseName []))) := by
-  obtain ⟨⟨jitImg, jitObs, hjA, hcomp, hretJ, hdecJ, _⟩,
-    ⟨obs, bud', lk', e', hret, hrc, hhits, _, hwfB, htrB, hnoF⟩⟩ :=
-    nv_lkSingleFile_modeV_live_fire W
-  exact ⟨W.specModeV.1.1.trans hArch, hBArch,
-    ⟨jitImg, jitObs, hjA.trans hBArch, hcomp, hretJ, hdecJ⟩,
-    ⟨obs, bud', lk', e', hret, hrc, hhits, hwfB, htrB, hnoF⟩⟩
+      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
+      WFStd3B (fun k => k ≤ 8) bud' e' ∧ TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
+        (.const stdFalseName []))) := by
+  obtain ⟨hsem, he, hne, hjA, hcomp, obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRet, hjDec,
+    _, hwfB, htrB, hF, hnoF⟩ := nv_lkSingleFile_modeV_live_fire W
+  exact ⟨W.specModeV.1.1.trans hArch, hBArch, hsem, he, hne, hjA.trans hBArch, hcomp,
+    obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRet, hjDec, hwfB, htrB, hF, hnoF⟩
 
-/-- **Witness #2 (AArch64 `Arm64.Native.byteSem` Live Mode-V JIT End-to-End Acceptance on the SAME
-compiled `SingleFile` `CodeImage`, `#assert_std3`)**. -/
+/-- AArch64 Witness 2 (`NativeSem` live Mode-V JIT acceptance on the SAME `CodeImage`,
+`B.sem = sem`, unconditional `False` unprovability). -/
 theorem nv_lkSingleFile_arm64_byteSem_modeV_accepts_concrete {sem : NativeSem}
     (hArch : sem.arch = .aarch64) {B : JitWpBackend} (hBArch : B.arch = .aarch64)
     (W : LkSingleFileDualWitnessCert sem B) :
     W.image.arch = .aarch64 ∧
     B.arch = .aarch64 ∧
-    (∃ (jitImg : CodeImage) (jitObs : NativeObs),
-      jitImg.arch = .aarch64 ∧
-      B.compileMod progCopyXor = .ok jitImg ∧
-      jitImg.Returns B.sem jitWpEntrySym
+    B.sem = sem ∧
+    W.entry = lkSfArenaEntrySym ∧
+    W.declsOf W.insModeV ≠ [] ∧
+    W.jitImgCopyXor.arch = .aarch64 ∧
+    B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+    (∃ (obs : NativeObs) (jitObs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
+      W.image.Returns sem W.entry W.abiModeV W.insModeV obs ∧
+      obs.rc = 0#64 ∧ 1 ≤ decodeModeVHits obs ∧
+      W.jitImgCopyXor.Returns sem jitWpEntrySym
         (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
         #[nvSfSampleInBytes] jitObs ∧
-      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)) ∧
-    (∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
-      W.image.Returns sem W.entry W.abiModeV W.insModeV obs ∧
-      obs.rc = 0#64 ∧
-      1 ≤ decodeModeVHits obs ∧
-      WFStd3B (fun k => k ≤ 8) bud' e' ∧
-      TrEnv' lk' e' ∧
-      (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
-          (.const stdFalseName []))) := by
-  obtain ⟨⟨jitImg, jitObs, hjA, hcomp, hretJ, hdecJ, _⟩,
-    ⟨obs, bud', lk', e', hret, hrc, hhits, _, hwfB, htrB, hnoF⟩⟩ :=
-    nv_lkSingleFile_modeV_live_fire W
-  exact ⟨W.specModeV.1.1.trans hArch, hBArch,
-    ⟨jitImg, jitObs, hjA.trans hBArch, hcomp, hretJ, hdecJ⟩,
-    ⟨obs, bud', lk', e', hret, hrc, hhits, hwfB, htrB, hnoF⟩⟩
+      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
+      WFStd3B (fun k => k ≤ 8) bud' e' ∧ TrEnv' lk' e' ∧
+      e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t
+        (.const stdFalseName []))) := by
+  obtain ⟨hsem, he, hne, hjA, hcomp, obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRet, hjDec,
+    _, hwfB, htrB, hF, hnoF⟩ := nv_lkSingleFile_modeV_live_fire W
+  exact ⟨W.specModeV.1.1.trans hArch, hBArch, hsem, he, hne, hjA.trans hBArch, hcomp,
+    obs, jitObs, bud', lk', e', hret, hrc, hhits, hjRet, hjDec, hwfB, htrB, hF, hnoF⟩
 
-/-! ## 7. Zero-Assumption Joint-Satisfiability Model Witnesses (`0` hypotheses beyond `std3`) -/
+/-! ## 7. Candid Abstract-Model Interface-Satisfiability Checks (`0` hypotheses beyond `std3`)
+
+**100% CANDOR:** The theorems in this section construct a 1-byte abstract model `CodeImage` /
+`RoCodeImage` and custom model `NativeSem` / `RoNativeSem` (`nvSfModelSem`, `nvSfModelRoSem`) to
+verify with `0` assumptions beyond `std3` that all contract hypotheses in `ByteSemBridge` are
+**jointly satisfiable and non-vacuous** on a real non-empty `LkDecl` sequence (`[nvSfFalseDecl]`)
+coupled to `progCopyXor -> (4, sampleOutBuf)`.
+
+They are **interface-consistency / non-vacuity checks ONLY** — they do **NOT** execute real
+`Amd64.Native.byteSem{,RoRel}` or `Arm64.Native.byteSem{,RoRel}` on compiled `lkSfFullMod` /
+`lkSfFullSwarMod` machine code (which is Wave 4f-1!). -/
 
 @[expose] def nvSfLkNmFalse : LkName := lkStrName1 "False"
 @[expose] def nvSfLkNmFalseRec : LkName := .str nvSfLkNmFalse "rec".toUTF8.toList
@@ -1110,7 +1291,8 @@ private theorem nvSf_false_trEnv' :
       cases hc2 : (nvSfLkNmFalseRec == nm) <;> simp [hc2] at hfind
     · simp [hc1] at hfind
 
-private theorem nvSf_false_seqB8 :
+/-- Real non-empty single-file bounded (`Sort 0..8`) step sequence admitting `False : Prop`. -/
+theorem nvSf_false_seqB8 :
     ∃ bud' lk' e',
       LkSingleFileSeqB (fun k => k ≤ 8) VBudget.empty {} Spec.VEnv.empty
         [nvSfFalseDecl] bud' lk' e' ∧
@@ -1126,7 +1308,9 @@ private theorem nvSf_false_seqB8 :
     .cons ⟨nvSf_addInduct_false, nvSf_false_trEnv', Or.inr ⟨.induct canonFalseDecl, hB⟩⟩ .nil,
     nvSf_false_const_lookup⟩
 
-private theorem nvSf_false_seqStd3 :
+/-- Real non-empty single-file unbounded (`WFStd3StdHooks`) step sequence admitting
+`False : Prop`. -/
+theorem nvSf_false_seqStd3 :
     ∃ lk' e',
       LkSingleFileSeqStd3 {} Spec.VEnv.empty [nvSfFalseDecl] lk' e' ∧
       e'.constants stdFalseName = some ⟨0, .sort .zero⟩ :=
@@ -1280,15 +1464,24 @@ private def nvSfModelImage (arch : NativeArch) : CodeImage where
   text := ByteArray.mk #[0xC3]
   entries := [(lkSfArenaEntrySym, 0)]
 
+private def nvSfModelRoImage (arch : NativeArch) : RoCodeImage where
+  arch := arch
+  text := ByteArray.mk #[0xC3]
+  codeSize := 1
+  rodataOff := 1
+  entries := [(lkSfArenaEntrySym, 0)]
+  roEntries := []
+  roRelocs := []
+
 private def nvSfJitModelImage (arch : NativeArch) : CodeImage where
   arch := arch
   text := ByteArray.mk #[0xC3]
   entries := [(jitWpEntrySym, 0)]
 
-private def nvSfModelPlainAbi : NativeAbi := lkSfArenaAbi 4096 1
-private def nvSfModelModeVAbi : NativeAbi := lkSfArenaAbiModeV 4096 64 1
-private def nvSfModelPlainIns : NativeInputs := #[[0]]
-private def nvSfModelModeVIns : NativeInputs := #[[1]]
+private def nvSfModelPlainAbi : NativeAbi := lkSfArenaAbi 4096
+private def nvSfModelModeVAbi : NativeAbi := lkSfArenaAbiModeV 4096
+private def nvSfModelPlainIns : NativeInputs := #[[0x4C, 0x4B, 0x53, 0x46, 0]]
+private def nvSfModelModeVIns : NativeInputs := #[[0x4C, 0x4B, 0x53, 0x46, 1]]
 private def nvSfModelObsPlain : NativeObs := ⟨0#64, #[]⟩
 private def nvSfModelObsModeV : NativeObs := ⟨0#64, #[encodeU64LE 1]⟩
 
@@ -1311,6 +1504,24 @@ private def nvSfModelExec (arch : NativeArch) :
 
 private def nvSfModelSem (arch : NativeArch) : NativeSem :=
   NativeSem.ofExec arch (fun _ _ _ _ => True) (nvSfModelExec arch)
+
+private def nvSfModelRoExec (arch : NativeArch) :
+    RoCodeImage → String → NativeAbi → NativeInputs → NativeObs → Prop :=
+  fun img entry abi ins obs =>
+    (img = nvSfModelRoImage arch ∧ entry = lkSfArenaEntrySym ∧
+      abi = nvSfModelPlainAbi ∧ ins = nvSfModelPlainIns ∧ obs = nvSfModelObsPlain) ∨
+    (img = nvSfModelRoImage arch ∧ entry = lkSfArenaEntrySym ∧
+      abi = nvSfModelModeVAbi ∧ ins = nvSfModelModeVIns ∧ obs = nvSfModelObsModeV)
+
+private def nvSfModelRoSem (arch : NativeArch) : RoNativeSem where
+  arch := arch
+  mayReturn := nvSfModelRoExec arch
+  wp := fun img entry abi dom Q =>
+    (∀ ins, dom ins = true → ∃ obs, nvSfModelRoExec arch img entry abi ins obs) ∧
+    (∀ ins obs, dom ins = true → nvSfModelRoExec arch img entry abi ins obs → Q ins obs)
+  wp_mono := fun himp h => ⟨h.1, fun ins obs hd hx => himp ins obs hd (h.2 ins obs hd hx)⟩
+  wp_sound := fun h hd hx => h.2 _ _ hd hx
+  wp_total := fun h hd => h.1 _ hd
 
 private def nvSfModelJitBackend (arch : NativeArch) : JitWpBackend where
   arch := arch
@@ -1354,17 +1565,30 @@ private def nvSfModelJitBackend (arch : NativeArch) : JitWpBackend where
           subst hscrEq; rw [hin] at hall; exact hall Q hwp
     · cases hc
 
+private theorem nvSfModelJitCopyXor_ok (arch : NativeArch) :
+    JitCopyXorExecOk (nvSfModelJitBackend arch) (nvSfJitModelImage arch) := by
+  obtain ⟨jitImg, jitObs, _, hcomp, hret, hdec, _⟩ :=
+    nv_progCopyXor_jitWp_returns (nvSfModelJitBackend arch) rfl
+  have himg : jitImg = nvSfJitModelImage arch := by
+    simp only [nvSfModelJitBackend, beq_self_eq_true, ↓reduceIte, Except.ok.injEq] at hcomp
+    exact hcomp.symm
+  subst himg
+  exact ⟨jitObs, hret, hdec⟩
+
 private def nvSfModelDualWitness (arch : NativeArch) :
     LkSingleFileDualWitnessCert (nvSfModelSem arch) (nvSfModelJitBackend arch) where
   image := nvSfModelImage arch
   entry := lkSfArenaEntrySym
+  hEntry := rfl
+  hSemEq := rfl
   declsOf := fun _ => [nvSfFalseDecl]
   abiPlain := nvSfModelPlainAbi
   domPlain := lkSfArenaDom nvSfModelPlainAbi 4096 (fun ins => decide (ins = nvSfModelPlainIns))
   insPlain := nvSfModelPlainIns
   hdomPlain := by decide
+  hDeclsPlainNonEmpty := by decide
   specPlainB8 := by
-    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096 1⟩,
+    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096⟩,
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelPlainIns :=
@@ -1377,7 +1601,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       · exact absurd habi nvSfModelPlainAbi_ne_modeV
       · exact absurd he (by decide)
   specPlainStd3 := by
-    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096 1⟩,
+    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096⟩,
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelPlainIns :=
@@ -1390,7 +1614,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       · exact absurd habi nvSfModelPlainAbi_ne_modeV
       · exact absurd he (by decide)
   specPlainAccepts := by
-    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096 1⟩,
+    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbi_scratchWellFormed 4096⟩,
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelPlainIns :=
@@ -1398,17 +1622,19 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       subst heq; exact ⟨nvSfModelObsPlain, Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
     · intro ins obs _ hx _
       rcases hx with ⟨_, _, _, _, rfl⟩ | ⟨_, _, habi, _, _⟩ | ⟨_, he, _⟩
-      · rfl
+      · exact ⟨rfl, nvSf_false_seqB8⟩
       · exact absurd habi nvSfModelPlainAbi_ne_modeV
       · exact absurd he (by decide)
   abiModeV := nvSfModelModeVAbi
   domModeV := lkSfArenaDom nvSfModelModeVAbi 4096 (fun ins => decide (ins = nvSfModelModeVIns))
   insModeV := nvSfModelModeVIns
   hdomModeV := by decide
+  hDeclsModeVNonEmpty := by decide
   hfitCopyXor := rfl
+  jitImgCopyXor := nvSfJitModelImage arch
+  hCompileCopyXor := by simp [nvSfModelJitBackend]
   specModeV := by
-    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩,
-      lkSfArenaAbiModeV_scratchWellFormed 4096 64 1 (by decide)⟩,
+    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbiModeV_scratchWellFormed 4096⟩,
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
@@ -1423,8 +1649,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
         · obtain ⟨lk', e', hseq, _⟩ := nvSf_false_seqStd3; exact ⟨lk', e', hseq⟩
       · exact absurd he (by decide)
   specModeVAccepts := by
-    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩,
-      lkSfArenaAbiModeV_scratchWellFormed 4096 64 1 (by decide)⟩,
+    refine ⟨⟨rfl, ⟨0, rfl, show 0 < 1 from by decide⟩, lkSfArenaAbiModeV_scratchWellFormed 4096⟩,
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
@@ -1433,72 +1658,232 @@ private def nvSfModelDualWitness (arch : NativeArch) :
     · intro ins obs _ hx _
       rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, he, _⟩
       · exact absurd habi.symm nvSfModelPlainAbi_ne_modeV
-      · exact ⟨rfl, by decide⟩
+      · exact ⟨rfl, by decide, nvSfModelJitCopyXor_ok arch, nvSf_false_seqB8⟩
       · exact absurd he (by decide)
 
-/-- **Zero-Assumption x86-64 Joint-Satisfiability Witness (`0` hypotheses beyond `std3`,
-`#assert_std3`):** proves that ALL hypotheses of `lkSingleFile_x64_byteSem_of_certs`,
-**Witness #1** (`hooks = 0`, `obs.rc = 0#64`), AND **Witness #2** (`hooks ≠ 0`, `hits ≥ 1`,
-`progCopyXor -> (4, sampleOutBuf)`, `obs.rc = 0#64`) are simultaneously inhabited on the **EXACT
-SAME `x86_64` `CodeImage`** for a non-empty single-file declaration (`inductive False : Prop`)! -/
-theorem nv_lkSingleFile_x64_both_witnesses_inhabited :
+private def nvSfModelDualWitnessRoAt (arch : NativeArch) :
+    LkSingleFileDualWitnessCertRoAt (nvSfModelRoSem arch) (nvSfModelJitBackend arch) where
+  image := nvSfModelRoImage arch
+  entry := lkSfArenaEntrySym
+  hEntry := rfl
+  hArchEq := rfl
+  declsOf := fun _ => [nvSfFalseDecl]
+  abiPlain := nvSfModelPlainAbi
+  domPlain := lkSfArenaDom nvSfModelPlainAbi 4096 (fun ins => decide (ins = nvSfModelPlainIns))
+  insPlain := nvSfModelPlainIns
+  hdomPlain := by decide
+  hDeclsPlainNonEmpty := by decide
+  specPlainB8 := by
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ins hdom
+      have heq : ins = nvSfModelPlainIns :=
+        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+      subst heq; exact ⟨nvSfModelObsPlain, Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    · intro ins obs _ hx
+      rcases hx with ⟨_, _, _, _, rfl⟩ | ⟨_, _, habi, _, _⟩
+      · exact lkSingleFileNativePostB8_of_seq fun _ => by
+          obtain ⟨bud', lk', e', hseq, _⟩ := nvSf_false_seqB8; exact ⟨bud', lk', e', hseq⟩
+      · exact absurd habi nvSfModelPlainAbi_ne_modeV
+  specPlainStd3 := by
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ins hdom
+      have heq : ins = nvSfModelPlainIns :=
+        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+      subst heq; exact ⟨nvSfModelObsPlain, Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    · intro ins obs _ hx
+      rcases hx with ⟨_, _, _, _, rfl⟩ | ⟨_, _, habi, _, _⟩
+      · exact lkSingleFileNativePostStd3_of_seq fun _ => by
+          obtain ⟨lk', e', hseq, _⟩ := nvSf_false_seqStd3; exact ⟨lk', e', hseq⟩
+      · exact absurd habi nvSfModelPlainAbi_ne_modeV
+  specPlainAccepts := by
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ins hdom
+      have heq : ins = nvSfModelPlainIns :=
+        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+      subst heq; exact ⟨nvSfModelObsPlain, Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    · intro ins obs _ hx _
+      rcases hx with ⟨_, _, _, _, rfl⟩ | ⟨_, _, habi, _, _⟩
+      · exact ⟨rfl, nvSf_false_seqB8⟩
+      · exact absurd habi nvSfModelPlainAbi_ne_modeV
+  abiModeV := nvSfModelModeVAbi
+  domModeV := lkSfArenaDom nvSfModelModeVAbi 4096 (fun ins => decide (ins = nvSfModelModeVIns))
+  insModeV := nvSfModelModeVIns
+  hdomModeV := by decide
+  hDeclsModeVNonEmpty := by decide
+  hfitCopyXor := rfl
+  jitImgCopyXor := nvSfJitModelImage arch
+  hCompileCopyXor := by simp [nvSfModelJitBackend]
+  specModeV := by
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ins hdom
+      have heq : ins = nvSfModelModeVIns :=
+        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+      subst heq; exact ⟨nvSfModelObsModeV, Or.inr ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    · intro ins obs _ hx
+      rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩
+      · exact absurd habi.symm nvSfModelPlainAbi_ne_modeV
+      · refine ⟨lkSingleFileNativePostB8_of_seq fun _ => ?_,
+          lkSingleFileNativePostStd3_of_seq fun _ => ?_, fun _ => by decide⟩
+        · obtain ⟨bud', lk', e', hseq, _⟩ := nvSf_false_seqB8; exact ⟨bud', lk', e', hseq⟩
+        · obtain ⟨lk', e', hseq, _⟩ := nvSf_false_seqStd3; exact ⟨lk', e', hseq⟩
+  specModeVAccepts := by
+    refine ⟨rfl, ?_, ?_⟩
+    · intro ins hdom
+      have heq : ins = nvSfModelModeVIns :=
+        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+      subst heq; exact ⟨nvSfModelObsModeV, Or.inr ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+    · intro ins obs _ hx _
+      rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩
+      · exact absurd habi.symm nvSfModelPlainAbi_ne_modeV
+      · exact ⟨rfl, by decide, nvSfModelJitCopyXor_ok arch, nvSf_false_seqB8⟩
+
+/-- **Abstract-Model x86-64 Interface-Satisfiability Check (`0` hypotheses beyond `std3`,
+`#assert_std3`):**
+uses a 1-byte model `CodeImage` and abstract `nvSfModelSem .x86_64` to verify that all hypotheses
+of `LkSingleFileDualWitnessCert` (including `B.sem = sem`, `W.entry = lkSfArenaEntrySym`,
+`W.declsOf W.insPlain ≠ []`, `B.compileMod progCopyXor = .ok W.jitImgCopyXor`, unconditional
+`e'.constants stdFalseName = some ⟨0, .sort .zero⟩`, and `False` unprovability) are jointly
+satisfiable and non-vacuous.
+**CANDID SCOPE:** Does NOT execute real `Amd64.Native.byteSem` on compiled `SingleFile` code
+(real compiled-image realization under `Amd64.Native.byteSemRoRel` is Wave 4f-1!). -/
+theorem nv_lkSingleFile_x64_interface_satisfiable_abstractModel :
     ∃ (sem : NativeSem) (B : JitWpBackend) (W : LkSingleFileDualWitnessCert sem B),
-      W.image.arch = .x86_64 ∧ B.arch = .x86_64 ∧
+      W.image.arch = .x86_64 ∧ B.arch = .x86_64 ∧ B.sem = sem ∧
+      W.entry = lkSfArenaEntrySym ∧ W.declsOf W.insPlain ≠ [] ∧ W.declsOf W.insModeV ≠ [] ∧
+      W.jitImgCopyXor.arch = .x86_64 ∧ B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
       (∃ (obsP : NativeObs) (budP : VBudget) (lkP : LkEnv) (eP : SpecVEnv),
         W.image.Returns sem W.entry W.abiPlain W.insPlain obsP ∧
         obsP.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) budP eP ∧ TrEnv' lkP eP ∧
-        (eP.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
-            (.const stdFalseName []))) ∧
-      (∃ (jitImg : CodeImage) (jitObs : NativeObs),
-        jitImg.arch = .x86_64 ∧ B.compileMod progCopyXor = .ok jitImg ∧
-        jitImg.Returns B.sem jitWpEntrySym
-          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
-          #[nvSfSampleInBytes] jitObs ∧
-        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)) ∧
-      (∃ (obsV : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
+        eP.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) ∧
+      (∃ (obsV : NativeObs) (jitObs : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
         W.image.Returns sem W.entry W.abiModeV W.insModeV obsV ∧
         obsV.rc = 0#64 ∧ 1 ≤ decodeModeVHits obsV ∧
+        W.jitImgCopyXor.Returns sem jitWpEntrySym
+          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+          #[nvSfSampleInBytes] jitObs ∧
+        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
         WFStd3B (fun k => k ≤ 8) budV eV ∧ TrEnv' lkV eV ∧
-        (eV.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
-            (.const stdFalseName []))) := by
+        eV.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) := by
   let W := nvSfModelDualWitness .x86_64
   have h1 := nv_lkSingleFile_x64_byteSem_accepts_concrete rfl W
   have h2 := nv_lkSingleFile_x64_byteSem_modeV_accepts_concrete rfl rfl W
-  exact ⟨nvSfModelSem .x86_64, nvSfModelJitBackend .x86_64, W, h1.1, h2.2.1, h1.2, h2.2.2.1,
-    h2.2.2.2⟩
+  exact ⟨nvSfModelSem .x86_64, nvSfModelJitBackend .x86_64, W,
+    h1.1, h2.2.1, h2.2.2.1, h1.2.1, h1.2.2.1, h2.2.2.2.2.1, h2.2.2.2.2.2.1, h2.2.2.2.2.2.2.1,
+    h1.2.2.2, h2.2.2.2.2.2.2.2⟩
 
-/-- **Zero-Assumption AArch64 Joint-Satisfiability Witness (`0` hypotheses beyond `std3`,
-`#assert_std3`):** identical joint satisfiability of Witness #1 + Witness #2 on the **EXACT SAME
-`aarch64` `CodeImage`**! -/
-theorem nv_lkSingleFile_arm64_both_witnesses_inhabited :
+/-- **Abstract-Model AArch64 Interface-Satisfiability Check (`0` hypotheses beyond `std3`,
+`#assert_std3`):**
+identical abstract-model joint-satisfiability check for `.aarch64` (does NOT execute real
+`Arm64.Native.byteSem`; real compiled-image realization under `Arm64.Native.byteSemRoRel` is
+Wave 4f-1!). -/
+theorem nv_lkSingleFile_arm64_interface_satisfiable_abstractModel :
     ∃ (sem : NativeSem) (B : JitWpBackend) (W : LkSingleFileDualWitnessCert sem B),
-      W.image.arch = .aarch64 ∧ B.arch = .aarch64 ∧
+      W.image.arch = .aarch64 ∧ B.arch = .aarch64 ∧ B.sem = sem ∧
+      W.entry = lkSfArenaEntrySym ∧ W.declsOf W.insPlain ≠ [] ∧ W.declsOf W.insModeV ≠ [] ∧
+      W.jitImgCopyXor.arch = .aarch64 ∧ B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
       (∃ (obsP : NativeObs) (budP : VBudget) (lkP : LkEnv) (eP : SpecVEnv),
         W.image.Returns sem W.entry W.abiPlain W.insPlain obsP ∧
         obsP.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) budP eP ∧ TrEnv' lkP eP ∧
-        (eP.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
-            (.const stdFalseName []))) ∧
-      (∃ (jitImg : CodeImage) (jitObs : NativeObs),
-        jitImg.arch = .aarch64 ∧ B.compileMod progCopyXor = .ok jitImg ∧
-        jitImg.Returns B.sem jitWpEntrySym
-          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
-          #[nvSfSampleInBytes] jitObs ∧
-        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)) ∧
-      (∃ (obsV : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
+        eP.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) ∧
+      (∃ (obsV : NativeObs) (jitObs : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
         W.image.Returns sem W.entry W.abiModeV W.insModeV obsV ∧
         obsV.rc = 0#64 ∧ 1 ≤ decodeModeVHits obsV ∧
+        W.jitImgCopyXor.Returns sem jitWpEntrySym
+          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+          #[nvSfSampleInBytes] jitObs ∧
+        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
         WFStd3B (fun k => k ≤ 8) budV eV ∧ TrEnv' lkV eV ∧
-        (eV.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
-            (.const stdFalseName []))) := by
+        eV.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) := by
   let W := nvSfModelDualWitness .aarch64
   have h1 := nv_lkSingleFile_arm64_byteSem_accepts_concrete rfl W
   have h2 := nv_lkSingleFile_arm64_byteSem_modeV_accepts_concrete rfl rfl W
-  exact ⟨nvSfModelSem .aarch64, nvSfModelJitBackend .aarch64, W, h1.1, h2.2.1, h1.2, h2.2.2.1,
-    h2.2.2.2⟩
+  exact ⟨nvSfModelSem .aarch64, nvSfModelJitBackend .aarch64, W,
+    h1.1, h2.2.1, h2.2.2.1, h1.2.1, h1.2.2.1, h2.2.2.2.2.1, h2.2.2.2.2.2.1, h2.2.2.2.2.2.2.1,
+    h1.2.2.2, h2.2.2.2.2.2.2.2⟩
+
+/-- **Abstract-Model x86-64 `RoAt` Interface-Satisfiability Check (`0` hypotheses beyond `std3`,
+`#assert_std3`):**
+verifies joint satisfiability of the primary `RoNativeSem` (`LkSingleFileDualWitnessCertRoAt`)
+dual-witness contract using a 1-byte model `RoCodeImage` and abstract `nvSfModelRoSem .x86_64`.
+**CANDID SCOPE:** Does NOT execute real `Amd64.Native.byteSemRoRel` on compiled `SingleFile`
+machine code (Wave 4f-1!). -/
+theorem nv_lkSingleFile_x64_roAt_interface_satisfiable_abstractModel :
+    ∃ (semRo : RoNativeSem) (B : JitWpBackend) (W : LkSingleFileDualWitnessCertRoAt semRo B),
+      W.image.arch = .x86_64 ∧ B.arch = .x86_64 ∧
+      W.entry = lkSfArenaEntrySym ∧ W.declsOf W.insPlain ≠ [] ∧ W.declsOf W.insModeV ≠ [] ∧
+      W.jitImgCopyXor.arch = .x86_64 ∧ B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+      (∃ (obsP : NativeObs) (budP : VBudget) (lkP : LkEnv) (eP : SpecVEnv),
+        W.image.Returns semRo W.entry W.abiPlain W.insPlain obsP ∧
+        obsP.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) budP eP ∧ TrEnv' lkP eP ∧
+        eP.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) ∧
+      (∃ (obsV : NativeObs) (jitObs : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
+        W.image.Returns semRo W.entry W.abiModeV W.insModeV obsV ∧
+        obsV.rc = 0#64 ∧ 1 ≤ decodeModeVHits obsV ∧
+        W.jitImgCopyXor.Returns B.sem jitWpEntrySym
+          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+          #[nvSfSampleInBytes] jitObs ∧
+        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
+        WFStd3B (fun k => k ≤ 8) budV eV ∧ TrEnv' lkV eV ∧
+        eV.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) := by
+  let W := nvSfModelDualWitnessRoAt .x86_64
+  have h1 := nv_lkSingleFile_byteSemRoRel_accepts_concrete W
+  have h2 := nv_lkSingleFile_byteSemRoRel_modeV_live_fire W
+  obtain ⟨obsP, budP, lkP, eP, hretP, hrcP, _, hwfP, htrP, hFP, hnoFP, _⟩ := h1.2.2
+  obtain ⟨obsV, jitObs, budV, lkV, eV, hretV, hrcV, hhitsV, hjRet, hjDec, _, hwfV, htrV, hFV,
+    hnoFV⟩ := h2.2.2.2.2
+  exact ⟨nvSfModelRoSem .x86_64, nvSfModelJitBackend .x86_64, W,
+    rfl, rfl, h1.1, h1.2.1, h2.2.1, h2.2.2.1, h2.2.2.2.1,
+    ⟨obsP, budP, lkP, eP, hretP, hrcP, hwfP, htrP, hFP, hnoFP⟩,
+    ⟨obsV, jitObs, budV, lkV, eV, hretV, hrcV, hhitsV, hjRet, hjDec, hwfV, htrV, hFV, hnoFV⟩⟩
+
+/-- **Abstract-Model AArch64 `RoAt` Interface-Satisfiability Check (`0` hypotheses beyond `std3`,
+`#assert_std3`):**
+identical abstract-model `RoNativeSem` joint-satisfiability check for `.aarch64` (does NOT execute
+real `Arm64.Native.byteSemRoRel`; Wave 4f-1!). -/
+theorem nv_lkSingleFile_arm64_roAt_interface_satisfiable_abstractModel :
+    ∃ (semRo : RoNativeSem) (B : JitWpBackend) (W : LkSingleFileDualWitnessCertRoAt semRo B),
+      W.image.arch = .aarch64 ∧ B.arch = .aarch64 ∧
+      W.entry = lkSfArenaEntrySym ∧ W.declsOf W.insPlain ≠ [] ∧ W.declsOf W.insModeV ≠ [] ∧
+      W.jitImgCopyXor.arch = .aarch64 ∧ B.compileMod progCopyXor = .ok W.jitImgCopyXor ∧
+      (∃ (obsP : NativeObs) (budP : VBudget) (lkP : LkEnv) (eP : SpecVEnv),
+        W.image.Returns semRo W.entry W.abiPlain W.insPlain obsP ∧
+        obsP.rc = 0#64 ∧ WFStd3B (fun k => k ≤ 8) budP eP ∧ TrEnv' lkP eP ∧
+        eP.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budP eP 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) ∧
+      (∃ (obsV : NativeObs) (jitObs : NativeObs) (budV : VBudget) (lkV : LkEnv) (eV : SpecVEnv),
+        W.image.Returns semRo W.entry W.abiModeV W.insModeV obsV ∧
+        obsV.rc = 0#64 ∧ 1 ≤ decodeModeVHits obsV ∧
+        W.jitImgCopyXor.Returns B.sem jitWpEntrySym
+          (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+          #[nvSfSampleInBytes] jitObs ∧
+        decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf) ∧
+        WFStd3B (fun k => k ≤ 8) budV eV ∧ TrEnv' lkV eV ∧
+        eV.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
+        ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budV eV 0 (fun _ => 0) [] t
+          (.const stdFalseName [])) := by
+  let W := nvSfModelDualWitnessRoAt .aarch64
+  have h1 := nv_lkSingleFile_byteSemRoRel_accepts_concrete W
+  have h2 := nv_lkSingleFile_byteSemRoRel_modeV_live_fire W
+  obtain ⟨obsP, budP, lkP, eP, hretP, hrcP, _, hwfP, htrP, hFP, hnoFP, _⟩ := h1.2.2
+  obtain ⟨obsV, jitObs, budV, lkV, eV, hretV, hrcV, hhitsV, hjRet, hjDec, _, hwfV, htrV, hFV,
+    hnoFV⟩ := h2.2.2.2.2
+  exact ⟨nvSfModelRoSem .aarch64, nvSfModelJitBackend .aarch64, W,
+    rfl, rfl, h1.1, h1.2.1, h2.2.1, h2.2.2.1, h2.2.2.2.1,
+    ⟨obsP, budP, lkP, eP, hretP, hrcP, hwfP, htrP, hFP, hnoFP⟩,
+    ⟨obsV, jitObs, budV, lkV, eV, hretV, hrcV, hhitsV, hjRet, hjDec, hwfV, htrV, hFV, hnoFV⟩⟩
 
 end
 
@@ -1514,34 +1899,41 @@ private theorem lkSfByteSemBridge_std3_bundle : True := by
   let _ := @lkSfArenaDom_implies_wellFormed
   let _ := @lkSingleFileNativePostB8_of_seq
   let _ := @lkSingleFileNativePostStd3_of_seq
-  let _ := @qbeCallSpec_of_lkSfArenaWp
+  let _ := @qbeCallSpecRoAt_of_lkSfArenaWp
   let _ := @lkSingleFile_layer3b_fnSpecGen
   let _ := @lk_sf_check_arena_native_mem_adLayer
+  let _ := @lk_sf_check_arena_native_mem_fullMod
+  let _ := @lk_sf_check_arena_native_mem_fullSwarMod
   let _ := @lkSingleFile_elf64_sound
   let _ := @lkSingleFile_elf64_text_exact
   let _ := @lkSingleFile_elf64_global_func_sym
   let _ := @lkSingleFile_elf64_reloc_to_sym
+  let _ := @lkSingleFile_byteSemRoRel_of_certs_bounded
+  let _ := @lkSingleFile_byteSemRoRel_of_certs_unbounded.{0}
+  let _ := @lkSingleFile_x64_byteSemRoRel_of_certs.{0}
+  let _ := @lkSingleFile_arm64_byteSemRoRel_of_certs.{0}
   let _ := @lkSingleFile_byteSem_of_certs_bounded
   let _ := @lkSingleFile_byteSem_of_certs_unbounded.{0}
   let _ := @lkSingleFile_x64_byteSem_of_certs.{0}
   let _ := @lkSingleFile_arm64_byteSem_of_certs.{0}
-  let _ := @lkSingleFile_byteSemRo_of_certs.{0}
-  let _ := @lkSingleFile_x64_byteSemRo_of_certs
-  let _ := @lkSingleFile_arm64_byteSemRo_of_certs
   let _ := @nvSfSampleInBytes_enc
   let _ := @nv_progCopyXor_headerOk
   let _ := @nv_progCopyXor_decode
   let _ := @nv_progCopyXor_callSafe
   let _ := @nv_progCopyXor_modCallSpec
   let _ := @nv_progCopyXor_jitWp_returns
+  let _ := @nv_lkSingleFile_byteSemRoRel_accepts_concrete
+  let _ := @nv_lkSingleFile_byteSemRoRel_modeV_live_fire
   let _ := @nv_lkSingleFile_byteSem_accepts_concrete
+  let _ := @nv_lkSingleFile_modeV_live_fire
   let _ := @nv_lkSingleFile_x64_byteSem_accepts_concrete
   let _ := @nv_lkSingleFile_arm64_byteSem_accepts_concrete
-  let _ := @nv_lkSingleFile_modeV_live_fire
   let _ := @nv_lkSingleFile_x64_byteSem_modeV_accepts_concrete
   let _ := @nv_lkSingleFile_arm64_byteSem_modeV_accepts_concrete
-  let _ := @nv_lkSingleFile_x64_both_witnesses_inhabited
-  let _ := @nv_lkSingleFile_arm64_both_witnesses_inhabited
+  let _ := @nv_lkSingleFile_x64_interface_satisfiable_abstractModel
+  let _ := @nv_lkSingleFile_arm64_interface_satisfiable_abstractModel
+  let _ := @nv_lkSingleFile_x64_roAt_interface_satisfiable_abstractModel
+  let _ := @nv_lkSingleFile_arm64_roAt_interface_satisfiable_abstractModel
   trivial
 
 #assert_std3 lkSfByteSemBridge_std3_bundle

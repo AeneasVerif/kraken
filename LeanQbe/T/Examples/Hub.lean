@@ -1344,8 +1344,11 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
 public import LeanQbe.T.Examples.LeanKernel.SoundnessCert
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacyBase

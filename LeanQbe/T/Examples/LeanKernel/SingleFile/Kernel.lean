@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Frontend.C0.Elab
@@ -56,6 +57,7 @@ meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
+meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -85,14 +87,16 @@ single-file kernel module partitioned into a strictly acyclic 5-stage DAG:
      callbacks (`lk_sf_ind_*`), `Env/{Inductive,InductiveNested}`, and `lk_sf_ad_add_inductive`.
 5. **Layer 3b (`lkSfAdLayerMod`)**:
    - 4 `LkAddDeclTcOps` single-file callbacks (`lk_sf_ad_*`), `Env/AddDecl`, **verified C0/C++0
-     Mode-V callback `lk_sf_mode_v_cb`** (wiring `lk_hook_prepare_wp_ro` + empty-`lctx`
-     non-reentrant `lk_tc_check` & `lk_tc_is_def_eq` + verified `JitWpBackend`/`CoreVM` callback
-     slot + `lk_cpp0_mk_{res_ok_pair,prod_nat_nat}_expr`), and top-level single-file entrypoints:
+     Mode-V callback `lk_sf_mode_v_cb`** (inspecting `wctx->env : LkEnv *` directly via
+     `lk_sf_check_expr_std3` + `lk_sf_verify_env_pinned` — ZERO split-view `ro_env_view`! — plus
+     empty-`lctx` non-reentrant `lk_tc_check` & `lk_tc_is_def_eq`, null-checked result heads, and
+     verified `JitWpBackend`/`CoreVM` callback slot), and top-level single-file entrypoints:
      - `lk_sf_check_decl_hooks` / `lk_sf_check_decl`
      - `lk_sf_check_decls_hooks` / `lk_sf_check_decls`
      - `lk_sf_check_file_from_empty`
-     - All-`i64` native ABI wrappers: `lk_sf_check_decls_native`, `lk_sf_check_file_native`,
-       `lk_sf_check_arena_native`.
+     - Position-independent arena Mode-V/plain drivers: `lk_sf_check_file_mode_v`,
+       `lk_sf_run_arena_decoded`, and all-`i64` native ABI wrappers: `lk_sf_check_decls_native`,
+       `lk_sf_check_file_native`, `lk_sf_check_arena_native`.
 -/
 
 set_option autoImplicit false
@@ -120,6 +124,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -211,7 +216,8 @@ u32 lk_sf_env_contains_rt_local(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 nam
 
 u32 lk_sf_env_insert_core_local(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 allow_overwrite) {
-  if (cinfo == 0ULL || (cinfo & LK_SCALAR_MASK) != 0ULL) {
+  if ((u64)rt == 0ULL || (u64)env == 0ULL ||
+      cinfo == 0ULL || (cinfo & LK_SCALAR_MASK) != 0ULL) {
     return LK_ENV_INVALID;
   }
   if (lk_cinfo_kind(cinfo) > LK_CINFO_REC) {
@@ -281,6 +287,7 @@ cpp0_header! "lk_single_file.hpp" "
 #define LK_SINGLE_FILE_HPP
 
 #include \"lk_tc_engine.hpp\"
+#include \"lk_sf_decode.h\"
 
 /* Exact 48-byte mirror of `LkWpTrigger` from `Accel/Hook/ProofGate.lean`. */
 #define LK_SF_TRIG_RUN_SAFE_LQB0_WP  2u
@@ -366,13 +373,11 @@ static_assert(offsetof(LkSfCtx, last_err) == 32ULL, \"LkSfCtx.last_err off\");
    Returns `1u` on hit (writing owned `Nat` objects into `*out_rc_nat`, `*out_buf_nat`) or `0u`. */
 using LkSfJitExecCb = u32 (*)(LkRuntime *, u64, u64, u64, u64 *, u64 *);
 
-/* Heap-allocated verified C0/C++0 Mode-V callback context (`112` B, `0` C++17 shim). */
+/* Heap-allocated verified C0/C++0 Mode-V callback context (`104` B, ZERO `ro_env_view`!). */
 struct LkSfModeVCtx {
   LkTcState      *tc_st;
-  void           *hook_cfg;
-  void           *pg_scratch;
+  LkSfHookCfg    *hook_cfg;
   LkSfWpTrigger  *trig_buf;
-  u64             ro_env_view;
   u64             res_ok_head;
   u64             prod_mk_head;
   u64             cs_within_head;
@@ -382,23 +387,33 @@ struct LkSfModeVCtx {
   u64             out_buf_nat;
   u64             max_rec_depth;
   u64             fuel;
+  u64             _reserved;
 };
 
-static_assert(sizeof(LkSfModeVCtx) == 112ULL, \"LkSfModeVCtx must be 112 bytes\");
+static_assert(sizeof(LkSfModeVCtx) == 104ULL, \"LkSfModeVCtx must be 104 bytes\");
 static_assert(offsetof(LkSfModeVCtx, tc_st) == 0ULL, \"tc_st off\");
 static_assert(offsetof(LkSfModeVCtx, hook_cfg) == 8ULL, \"hook_cfg off\");
-static_assert(offsetof(LkSfModeVCtx, pg_scratch) == 16ULL, \"pg_scratch off\");
-static_assert(offsetof(LkSfModeVCtx, trig_buf) == 24ULL, \"trig_buf off\");
-static_assert(offsetof(LkSfModeVCtx, ro_env_view) == 32ULL, \"ro_env_view off\");
-static_assert(offsetof(LkSfModeVCtx, res_ok_head) == 40ULL, \"res_ok_head off\");
-static_assert(offsetof(LkSfModeVCtx, prod_mk_head) == 48ULL, \"prod_mk_head off\");
-static_assert(offsetof(LkSfModeVCtx, cs_within_head) == 56ULL, \"cs_within_head off\");
-static_assert(offsetof(LkSfModeVCtx, cs_head) == 64ULL, \"cs_head off\");
-static_assert(offsetof(LkSfModeVCtx, jit_exec_fn) == 72ULL, \"jit_exec_fn off\");
-static_assert(offsetof(LkSfModeVCtx, out_rc_nat) == 80ULL, \"out_rc_nat off\");
-static_assert(offsetof(LkSfModeVCtx, out_buf_nat) == 88ULL, \"out_buf_nat off\");
-static_assert(offsetof(LkSfModeVCtx, max_rec_depth) == 96ULL, \"max_rec_depth off\");
-static_assert(offsetof(LkSfModeVCtx, fuel) == 104ULL, \"fuel off\");
+static_assert(offsetof(LkSfModeVCtx, trig_buf) == 16ULL, \"trig_buf off\");
+static_assert(offsetof(LkSfModeVCtx, res_ok_head) == 24ULL, \"res_ok_head off\");
+static_assert(offsetof(LkSfModeVCtx, prod_mk_head) == 32ULL, \"prod_mk_head off\");
+static_assert(offsetof(LkSfModeVCtx, cs_within_head) == 40ULL, \"cs_within_head off\");
+static_assert(offsetof(LkSfModeVCtx, cs_head) == 48ULL, \"cs_head off\");
+static_assert(offsetof(LkSfModeVCtx, jit_exec_fn) == 56ULL, \"jit_exec_fn off\");
+static_assert(offsetof(LkSfModeVCtx, out_rc_nat) == 64ULL, \"out_rc_nat off\");
+static_assert(offsetof(LkSfModeVCtx, out_buf_nat) == 72ULL, \"out_buf_nat off\");
+static_assert(offsetof(LkSfModeVCtx, max_rec_depth) == 80ULL, \"max_rec_depth off\");
+static_assert(offsetof(LkSfModeVCtx, fuel) == 88ULL, \"fuel off\");
+
+struct LkSfArenaBuf {
+  u64          *decls;
+  u64           n_decls;
+  LkSfModeVSpec mv;
+};
+
+static_assert(sizeof(LkSfArenaBuf) == 88ULL, \"LkSfArenaBuf must be 88 bytes\");
+static_assert(offsetof(LkSfArenaBuf, decls) == 0ULL, \"LkSfArenaBuf.decls\");
+static_assert(offsetof(LkSfArenaBuf, n_decls) == 8ULL, \"LkSfArenaBuf.n_decls\");
+static_assert(offsetof(LkSfArenaBuf, mv) == 16ULL, \"LkSfArenaBuf.mv\");
 
 extern \"C\" {
   void lk_rt_init(LkRuntime *rt);
@@ -411,7 +426,20 @@ extern \"C\" {
                       LkSfAddDeclOps *ops);
   u32 lk_env_add_inductive(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 decl,
                            LkSfIndTcOps *ops);
-  u32 lk_hook_prepare_wp_ro(u64 env, u64 expr_o, void *cfg, void *pg, LkSfWpTrigger *trig);
+  u32 lk_ro_recognize_wp_trigger(
+      u64 expr_o, u64 rsl_wp_name, u64 eval_wp_name, LkSfWpTrigger *out);
+  u32 lk_sf_check_expr_std3(LkRuntime *rt, LkEnv *env, u64 proof_o);
+  u32 lk_sf_verify_env_pinned(LkRuntime *rt, LkEnv *env, LkSfPinEntry *pins, u64 num_pins);
+  u32 lk_sf_corevm_exec_cb(
+      LkRuntime *rt, u64 prog_nat, u64 inbuf_nat, u64 scr_len,
+      u64 *out_rc_nat, u64 *out_buf_nat);
+  u32 lk_sf_decode_file_full(
+      LkRuntime *rt, u8 *in_ptr, u64 in_len, u64 **out_decls, u64 *out_n,
+      LkSfModeVSpec *out_mv);
+  void lk_sf_free_obj_array(LkRuntime *rt, u64 *arr, u64 len);
+  void lk_sf_free_mode_v_spec(LkRuntime *rt, LkSfModeVSpec *mv);
+  void lk_cpp0_accel_hooks_init(
+      lean::AccelHooks *hooks, lean::AccelReduceCb cb, void *cb_ctx, u32 wp_mode);
   u64 lk_cpp0_mk_nat_lit_expr(LkRuntime *rt, u64 nat_obj);
   u64 lk_cpp0_mk_prod_nat_nat_expr(LkRuntime *rt, u64 prod_mk_head, u64 rc_nat, u64 out_nat);
   u64 lk_cpp0_mk_res_ok_pair_expr(
@@ -426,6 +454,27 @@ extern \"C\" {
 lk_cpp0! lkSfUnfoldSrc "
 #include \"lk_single_file.hpp\"
 
+extern \"C\" u64 lk_sf_tc_unfold_app_spine(LkTypeChecker *tc, u64 e) {
+  LkRuntime *rt = tc->st->rt;
+  u64 f0 = lk_expr_get_app_fn(e);
+  u64 f = lk_tc_unfold_definition_core(tc, f0);
+  if (f == 0ULL) {
+    return 0ULL;
+  }
+  lean::scoped_obj_ref own_f(rt, f);
+  lean::ScopedU64Vec rev_args(&rt->mh);
+  if (rev_args.collect_app_rev_args(e) == 0ULL) {
+    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+    return 0ULL;
+  }
+  u64 out = lk_apply_rev_args(rt, own_f.steal(), rev_args.data(), rev_args.size());
+  if (out == 0ULL) {
+    lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+    return 0ULL;
+  }
+  return out;
+}
+
 extern \"C\" u64 lk_sf_tc_unfold_definition(LkTypeChecker *tc, u64 e) {
   LkRuntime *rt = tc->st->rt;
   if ((u64)tc->hooks != 0ULL) {
@@ -439,23 +488,7 @@ extern \"C\" u64 lk_sf_tc_unfold_definition(LkTypeChecker *tc, u64 e) {
     }
   }
   if (lk_obj_tag(e) == LK_EXPR_APP) {
-    u64 f0 = lk_expr_get_app_fn(e);
-    u64 f = lk_tc_unfold_definition_core(tc, f0);
-    if (f == 0ULL) {
-      return 0ULL;
-    }
-    lean::scoped_obj_ref own_f(rt, f);
-    lean::ScopedU64Vec rev_args(&rt->mh);
-    if (rev_args.collect_app_rev_args(e) == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
-    }
-    u64 out = lk_apply_rev_args(rt, own_f.steal(), rev_args.data(), rev_args.size());
-    if (out == 0ULL) {
-      lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
-      return 0ULL;
-    }
-    return out;
+    return lk_sf_tc_unfold_app_spine(tc, e);
   }
   return lk_tc_unfold_definition_core(tc, e);
 }
@@ -501,16 +534,31 @@ extern \"C\" u32 lk_sf_ind_err_to_ad_err(u32 ind_err) {
   return 13u;
 }
 
+extern \"C\" u32 lk_sf_resolve_ind_err(u32 irc, u32 inner_err) {
+  u32 mapped = lk_sf_ind_err_to_ad_err(irc);
+  if (irc != 0u) {
+    if (inner_err == 15u) {
+      return 15u;
+    }
+    if ((irc == 14u || irc == 15u) && inner_err != 0u) {
+      return inner_err;
+    }
+  }
+  return mapped;
+}
+
 extern \"C\" void lk_sf_sync_ctx_env(LkTcState *st, LkEnv *env) {
+  u64 cur_ver = ((u64)env != 0ULL)
+    ? (env->version ^ (((u64)env) * 0x9E3779B97F4A7C15ULL)) : 0ULL;
   if (st->env != env) {
     lk_tc_state_clear_caches(st);
     st->env = env;
-    st->env_ver = ((u64)env != 0ULL) ? env->version : 0ULL;
+    st->env_ver = cur_ver;
     return;
   }
-  if ((u64)env != 0ULL && st->env_ver != env->version) {
+  if (st->env_ver != cur_ver) {
     lk_tc_state_clear_caches(st);
-    st->env_ver = env->version;
+    st->env_ver = cur_ver;
   }
 }
 
@@ -660,13 +708,43 @@ lk_cpp0! lkSfAddIndSrc "
 #include \"lk_single_file.hpp\"
 
 extern \"C\" {
-  u32 lk_sf_ind_err_to_ad_err(u32 ind_err);
+  u32 lk_sf_resolve_ind_err(u32 irc, u32 inner_err);
   u64 lk_sf_ind_whnf(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 e);
   u64 lk_sf_ind_infer(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 e);
   u64 lk_sf_ind_check(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 e, u64 lparams);
   u64 lk_sf_ind_ensure_sort(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 e);
   u64 lk_sf_ind_ensure_type(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 e);
   u32 lk_sf_ind_is_def_eq(void *tc_ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety, u64 a, u64 b);
+}
+
+extern \"C\" u32 lk_sf_ad_add_inductive_run(
+    LkSfCtx *parent, LkTcState *ind_st, LkSfCtx *ind_ctx,
+    LkSfIndTcOps *ind_ops, u64 decl, u32 *out_err) {
+  LkRuntime *rt = ind_st->rt;
+  BiPool *pool = ind_st->pool;
+  LkEnv *env = ind_st->env;
+  ind_ctx->st = ind_st;
+  ind_ctx->hooks = parent->hooks;
+  ind_ctx->max_rec_depth = parent->max_rec_depth;
+  ind_ctx->fuel = parent->fuel;
+  ind_ctx->last_err = 0u;
+  ind_ctx->_pad = 0u;
+  ind_ops->whnf_fn = lk_sf_ind_whnf;
+  ind_ops->infer_fn = lk_sf_ind_infer;
+  ind_ops->check_fn = lk_sf_ind_check;
+  ind_ops->ensure_sort_fn = lk_sf_ind_ensure_sort;
+  ind_ops->ensure_type_fn = lk_sf_ind_ensure_type;
+  ind_ops->is_def_eq_fn = lk_sf_ind_is_def_eq;
+  ind_ops->tc_ctx = (void *)ind_ctx;
+  u32 irc = lk_env_add_inductive(rt, pool, env, decl, ind_ops);
+  u32 inner_err = ind_ctx->last_err;
+  lk_tc_state_destroy(ind_st);
+  c0_mheap_free(&rt->mh, (u64)ind_ops);
+  c0_mheap_free(&rt->mh, (u64)ind_ctx);
+  c0_mheap_free(&rt->mh, (u64)ind_st);
+  u32 mapped = lk_sf_resolve_ind_err(irc, inner_err);
+  if ((u64)out_err != 0ULL) { *out_err = mapped; }
+  return mapped;
 }
 
 extern \"C\" u32 lk_sf_ad_add_inductive(
@@ -702,37 +780,8 @@ extern \"C\" u32 lk_sf_ad_add_inductive(
     if ((u64)out_err != 0ULL) { *out_err = 15u; }
     return 15u;
   }
-  LkSfCtx *ind_ctx = (LkSfCtx *)ctx_raw;
-  ind_ctx->st = ind_st;
-  ind_ctx->hooks = parent->hooks;
-  ind_ctx->max_rec_depth = parent->max_rec_depth;
-  ind_ctx->fuel = parent->fuel;
-  ind_ctx->last_err = 0u;
-  ind_ctx->_pad = 0u;
-  LkSfIndTcOps *ind_ops = (LkSfIndTcOps *)ops_raw;
-  ind_ops->whnf_fn = lk_sf_ind_whnf;
-  ind_ops->infer_fn = lk_sf_ind_infer;
-  ind_ops->check_fn = lk_sf_ind_check;
-  ind_ops->ensure_sort_fn = lk_sf_ind_ensure_sort;
-  ind_ops->ensure_type_fn = lk_sf_ind_ensure_type;
-  ind_ops->is_def_eq_fn = lk_sf_ind_is_def_eq;
-  ind_ops->tc_ctx = (void *)ind_ctx;
-  u32 irc = lk_env_add_inductive(rt, (BiPool *)pool, env, decl, ind_ops);
-  u32 inner_err = ind_ctx->last_err;
-  lk_tc_state_destroy(ind_st);
-  c0_mheap_free(&rt->mh, ops_raw);
-  c0_mheap_free(&rt->mh, ctx_raw);
-  c0_mheap_free(&rt->mh, st_raw);
-  u32 mapped = lk_sf_ind_err_to_ad_err(irc);
-  if (irc != 0u) {
-    if (inner_err == 15u) {
-      mapped = 15u;
-    } else if ((irc == 14u || irc == 15u) && inner_err != 0u) {
-      mapped = inner_err;
-    }
-  }
-  if ((u64)out_err != 0ULL) { *out_err = mapped; }
-  return mapped;
+  return lk_sf_ad_add_inductive_run(
+      parent, ind_st, (LkSfCtx *)ctx_raw, (LkSfIndTcOps *)ops_raw, decl, out_err);
 }
 "
 
@@ -831,15 +880,8 @@ extern \"C\" {
   void lk_sf_sync_ctx_env(LkTcState *st, LkEnv *env);
 }
 
-/* Construct expected proof type `CallSafeWithin prog inBuf scrLen fuel` (kind == 2) or
-   `CallSafe prog inBuf scrLen` (kind == 3) with RAII zero-leak OOM cleanup. */
-extern \"C\" u64 lk_sf_mk_expected_cs_type(
-    LkRuntime *rt, LkSfModeVCtx *mctx, LkSfWpTrigger *trig) {
-  u32 kind = trig->kind;
-  u64 head = (kind == LK_SF_TRIG_RUN_SAFE_LQB0_WP) ? mctx->cs_within_head : mctx->cs_head;
-  if (head == 0ULL) {
-    return 0ULL;
-  }
+/* Construct 3-arg application `head prog_lit inbuf_lit scr_lit` with RAII OOM cleanup. */
+extern \"C\" u64 lk_sf_mk_cs_app3(LkRuntime *rt, u64 head, LkSfWpTrigger *trig) {
   lk_inc(trig->prog_nat);
   u64 e_prog = lk_cpp0_mk_nat_lit_expr(rt, trig->prog_nat);
   if (e_prog == 0ULL) {
@@ -870,7 +912,19 @@ extern \"C\" u64 lk_sf_mk_expected_cs_type(
   if (a2 == 0ULL) {
     return 0ULL;
   }
-  u64 a3 = lk_expr_mk_app(rt, a2, own_s.steal());
+  return lk_expr_mk_app(rt, a2, own_s.steal());
+}
+
+/* Construct expected proof type `CallSafeWithin prog inBuf scrLen fuel` (kind == 2) or
+   `CallSafe prog inBuf scrLen` (kind == 3) with RAII zero-leak OOM cleanup. */
+extern \"C\" u64 lk_sf_mk_expected_cs_type(
+    LkRuntime *rt, LkSfModeVCtx *mctx, LkSfWpTrigger *trig) {
+  u32 kind = trig->kind;
+  u64 head = (kind == LK_SF_TRIG_RUN_SAFE_LQB0_WP) ? mctx->cs_within_head : mctx->cs_head;
+  if (head == 0ULL) {
+    return 0ULL;
+  }
+  u64 a3 = lk_sf_mk_cs_app3(rt, head, trig);
   if (a3 == 0ULL) {
     return 0ULL;
   }
@@ -889,42 +943,16 @@ extern \"C\" u64 lk_sf_mk_expected_cs_type(
   return lk_expr_mk_app(rt, own_a3.steal(), e_fuel);
 }
 
-/* Verified C0/C++0 Mode-V callback (`0` C++17 leanchecker shim, `0` stackalloc):
-   1. Single-file guard (`wctx->env != 0 && wctx->env->upstream_env == 0ULL`)
-   2. `lk_hook_prepare_wp_ro` (ground trigger + `<= std3` transitive closure + `EnvPinned`)
-   3. Empty-`lctx` non-reentrant (`hooks = nullptr`) `lk_tc_check(proof_expr, [])` +
-      `lk_tc_is_def_eq(inferred_ty, CallSafe[Within] ...)`
-   4. Verified zero-SFI native JIT / CoreVM execution via `mctx->jit_exec_fn`
-   5. Zero-leak `Res.ok (Prod.mk rc out)` / `Prod.mk rc out` result construction. */
-extern \"C\" u64 lk_sf_mode_v_cb(
-    LkRuntime *rt, LkWhnfCtx *wctx, u64 e, void *cb_ctx) {
-  if ((u64)rt == 0ULL || (u64)wctx == 0ULL || (u64)cb_ctx == 0ULL || e == 0ULL) {
-    return 0ULL;
-  }
+/* Typecheck & def-eq check `trig->proof_expr : CallSafe[Within] ...` directly on `wctx->env`
+   with empty `lctx` and `hooks = NULL` (non-reentrant). Returns `1u` on match, `0u` otherwise. */
+extern \"C\" u32 lk_sf_mode_v_check_proof(
+    LkRuntime *rt, LkWhnfCtx *wctx, LkSfModeVCtx *mctx) {
   LkEnv *env = wctx->env;
-  if ((u64)env == 0ULL || env->upstream_env != 0ULL) {
-    return 0ULL;
-  }
-  LkSfModeVCtx *mctx = (LkSfModeVCtx *)cb_ctx;
-  if ((u64)mctx->tc_st == 0ULL || (u64)mctx->hook_cfg == 0ULL ||
-      (u64)mctx->pg_scratch == 0ULL || (u64)mctx->trig_buf == 0ULL ||
-      mctx->jit_exec_fn == nullptr || mctx->ro_env_view == 0ULL) {
-    return 0ULL;
-  }
   LkSfWpTrigger *trig = mctx->trig_buf;
-  u32 prep_rc = lk_hook_prepare_wp_ro(
-      mctx->ro_env_view, e, mctx->hook_cfg, mctx->pg_scratch, trig);
-  if (prep_rc != 0u) {
-    return 0ULL;
-  }
-  u32 kind = trig->kind;
-  if (kind != LK_SF_TRIG_RUN_SAFE_LQB0_WP && kind != LK_SF_TRIG_EVAL_WP_LQB0) {
-    return 0ULL;
-  }
   u64 exp_ty = lk_sf_mk_expected_cs_type(rt, mctx, trig);
   if (exp_ty == 0ULL) {
     wctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
+    return 0u;
   }
   lean::scoped_obj_ref own_exp(rt, exp_ty);
   LkTcState *tc_st = mctx->tc_st;
@@ -932,7 +960,7 @@ extern \"C\" u64 lk_sf_mode_v_cb(
   u64 tc_raw = c0_mheap_malloc(&rt->mh, 120ULL);
   if (tc_raw == 0ULL) {
     wctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
+    return 0u;
   }
   LkTypeChecker *tc = (LkTypeChecker *)tc_raw;
   lk_tc_init(tc, tc_st, LK_SAFETY_SAFE, mctx->max_rec_depth, mctx->fuel,
@@ -944,7 +972,7 @@ extern \"C\" u64 lk_sf_mode_v_cb(
     lk_tc_destroy(tc);
     c0_mheap_free(&rt->mh, tc_raw);
     if (chk_err == LK_ERR_OOM) { wctx->last_err = LK_WHNF_ERR_OOM; }
-    return 0ULL;
+    return 0u;
   }
   u32 deq = lk_tc_is_def_eq(tc, inf_ty, own_exp.raw());
   u32 deq_err = tc->diag.err;
@@ -953,8 +981,16 @@ extern \"C\" u64 lk_sf_mode_v_cb(
   c0_mheap_free(&rt->mh, tc_raw);
   if (deq != LK_TC_TRUE || deq_err != LK_ERR_OK) {
     if (deq_err == LK_ERR_OOM) { wctx->last_err = LK_WHNF_ERR_OOM; }
-    return 0ULL;
+    return 0u;
   }
+  return 1u;
+}
+
+/* Post-proof-check Mode-V JIT runner: invokes verified `mctx->jit_exec_fn` and constructs
+   `Res.ok (Prod.mk rc out)` (`kind == 2`) or `Prod.mk rc out` (`kind == 3`). */
+extern \"C\" u64 lk_sf_mode_v_run_jit(
+    LkRuntime *rt, LkWhnfCtx *wctx, LkSfModeVCtx *mctx, u32 kind) {
+  LkSfWpTrigger *trig = mctx->trig_buf;
   mctx->out_rc_nat = 0ULL;
   mctx->out_buf_nat = 0ULL;
   u32 ok = mctx->jit_exec_fn(
@@ -982,6 +1018,67 @@ extern \"C\" u64 lk_sf_mode_v_cb(
   }
   return out_e;
 }
+
+/* Post-gate Mode-V execution phase: checks proof type via `lk_sf_mode_v_check_proof`, then runs
+   verified `mctx->jit_exec_fn` & builds result expression via `lk_sf_mode_v_run_jit`. */
+extern \"C\" u64 lk_sf_mode_v_exec(
+    LkRuntime *rt, LkWhnfCtx *wctx, LkSfModeVCtx *mctx, u32 kind) {
+  if (lk_sf_mode_v_check_proof(rt, wctx, mctx) == 0u) {
+    return 0ULL;
+  }
+  return lk_sf_mode_v_run_jit(rt, wctx, mctx, kind);
+}
+
+/* Direct local-`LkEnv` proof-term `<= std3` + `EnvPinned` gate stage before `lk_sf_mode_v_exec`. */
+extern \"C\" u64 lk_sf_mode_v_cb_gates(
+    LkRuntime *rt, LkWhnfCtx *wctx, LkSfModeVCtx *mctx, u32 kind) {
+  LkEnv *env = wctx->env;
+  LkSfHookCfg *cfg = mctx->hook_cfg;
+  LkSfWpTrigger *trig = mctx->trig_buf;
+  if (lk_sf_check_expr_std3(rt, env, trig->proof_expr) == 0u) {
+    return 0ULL;
+  }
+  if (lk_sf_verify_env_pinned(rt, env, cfg->pins, cfg->num_pins) == 0u) {
+    return 0ULL;
+  }
+  return lk_sf_mode_v_exec(rt, wctx, mctx, kind);
+}
+
+/* Verified C0/C++0 Mode-V callback (`0` C++17 leanchecker shim, `0` stackalloc, ZERO split-view!):
+   1. Single-file guard (`wctx->env != 0 && wctx->env->upstream_env == 0ULL`)
+   2. Ground trigger decode (`lk_ro_recognize_wp_trigger`) + P1-1 null-head guards
+   3. Delegates to `lk_sf_mode_v_cb_gates` (`lk_sf_check_expr_std3` + `lk_sf_verify_env_pinned`
+      + `lk_sf_mode_v_exec`, inspecting `wctx->env : LkEnv *` directly!). */
+extern \"C\" u64 lk_sf_mode_v_cb(
+    LkRuntime *rt, LkWhnfCtx *wctx, u64 e, void *cb_ctx) {
+  if ((u64)rt == 0ULL || (u64)wctx == 0ULL || (u64)cb_ctx == 0ULL || e == 0ULL) {
+    return 0ULL;
+  }
+  LkEnv *env = wctx->env;
+  if ((u64)env == 0ULL || env->upstream_env != 0ULL) {
+    return 0ULL;
+  }
+  LkSfModeVCtx *mctx = (LkSfModeVCtx *)cb_ctx;
+  if ((u64)mctx->tc_st == 0ULL || (u64)mctx->hook_cfg == 0ULL ||
+      (u64)mctx->trig_buf == 0ULL || mctx->jit_exec_fn == nullptr ||
+      mctx->prod_mk_head == 0ULL) {
+    return 0ULL;
+  }
+  LkSfHookCfg *cfg = mctx->hook_cfg;
+  LkSfWpTrigger *trig = mctx->trig_buf;
+  u32 trig_rc = lk_ro_recognize_wp_trigger(e, cfg->rsl_wp_name, cfg->eval_wp_name, trig);
+  if (trig_rc != 0u) {
+    return 0ULL;
+  }
+  u32 kind = trig->kind;
+  if (kind != LK_SF_TRIG_RUN_SAFE_LQB0_WP && kind != LK_SF_TRIG_EVAL_WP_LQB0) {
+    return 0ULL;
+  }
+  if (kind == LK_SF_TRIG_RUN_SAFE_LQB0_WP && mctx->res_ok_head == 0ULL) {
+    return 0ULL;
+  }
+  return lk_sf_mode_v_cb_gates(rt, wctx, mctx, kind);
+}
 "
 
 lk_cpp0! lkSfEntrySrc "
@@ -995,6 +1092,7 @@ extern \"C\" {
   u32 lk_sf_ad_is_def_eq(void *tc_ctx, LkEnv *env, u32 safety, u64 t, u64 s, u32 *out_err);
   u32 lk_sf_ad_add_inductive(
       void *tc_ctx, LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 *out_err);
+  u64 lk_sf_mode_v_cb(LkRuntime *rt, LkWhnfCtx *wctx, u64 e, void *cb_ctx);
 }
 
 /* Single-declaration checker with optional Mode-V `hooks` (`upstream_env == NULL` enforced). */
@@ -1123,8 +1221,117 @@ extern \"C\" u64 lk_sf_check_file_native(
   return (u64)rc;
 }
 
+/* In-arena Mode-V driver: allocates & initializes `AccelHooks` (`lk_sf_mode_v_cb` +
+   `lk_sf_corevm_exec_cb`) strictly inside `rt->mh`, runs `lk_sf_check_file_from_empty`,
+   and writes exact `hooks->hits` to offset `0` of `*out_hits_ptr`. */
+extern \"C\" u32 lk_sf_check_file_mode_v(
+    LkRuntime *rt, u64 *decls, u64 n_decls, LkSfModeVSpec *mv, u64 *out_hits_ptr) {
+  if ((u64)rt == 0ULL || (u64)mv == 0ULL || mv->enabled == 0u) {
+    return 13u;
+  }
+  /* Single 448-byte Mode-V arena control block (`0` stackalloc):
+     +0:   LkTcState     (216 B)
+     +216: LkSfHookCfg   (32 B)
+     +248: LkSfWpTrigger (48 B)
+     +296: LkSfModeVCtx  (104 B)
+     +400: AccelHooks    (48 B) */
+  u64 blk = c0_mheap_malloc(&rt->mh, 448ULL);
+  if (blk == 0ULL) {
+    return 15u;
+  }
+  LkTcState *tc_st = (LkTcState *)blk;
+  if (lk_tc_state_init(tc_st, rt, (BiPool *)0ULL, (LkEnv *)0ULL) == 0u) {
+    c0_mheap_free(&rt->mh, blk);
+    return 15u;
+  }
+  LkSfHookCfg *cfg = (LkSfHookCfg *)(blk + 216ULL);
+  cfg->rsl_wp_name = mv->rsl_wp_name;
+  cfg->eval_wp_name = mv->eval_wp_name;
+  cfg->pins = mv->pins;
+  cfg->num_pins = mv->num_pins;
+  LkSfWpTrigger *trig = (LkSfWpTrigger *)(blk + 248ULL);
+  trig->kind = 0u;
+  trig->_pad = 0u;
+  trig->prog_nat = 0ULL;
+  trig->inbuf_nat = 0ULL;
+  trig->scr_len = 0ULL;
+  trig->fuel = 0ULL;
+  trig->proof_expr = 0ULL;
+  LkSfModeVCtx *mctx = (LkSfModeVCtx *)(blk + 296ULL);
+  mctx->tc_st = tc_st;
+  mctx->hook_cfg = cfg;
+  mctx->trig_buf = trig;
+  mctx->res_ok_head = mv->res_ok_head;
+  mctx->prod_mk_head = mv->prod_mk_head;
+  mctx->cs_within_head = mv->cs_within_head;
+  mctx->cs_head = mv->cs_head;
+  mctx->jit_exec_fn = lk_sf_corevm_exec_cb;
+  mctx->out_rc_nat = 0ULL;
+  mctx->out_buf_nat = 0ULL;
+  mctx->max_rec_depth = 0ULL;
+  mctx->fuel = 0ULL;
+  mctx->_reserved = 0ULL;
+  lean::AccelHooks *hooks = (lean::AccelHooks *)(blk + 400ULL);
+  lk_cpp0_accel_hooks_init(hooks, lk_sf_mode_v_cb, (void *)mctx, 1u);
+  u32 rc = lk_sf_check_file_from_empty(rt, (BiPool *)0ULL, decls, n_decls, hooks);
+  if ((u64)out_hits_ptr != 0ULL) {
+    *out_hits_ptr = hooks->hits;
+  }
+  lk_tc_state_destroy(tc_st);
+  c0_mheap_free(&rt->mh, blk);
+  return rc;
+}
+
+/* Decode position-independent flat `LKSF` stream `in_ptr[0..in_len)` inside `rt->mh`, run either
+   plain or in-arena Mode-V checking, and cleanly release all decoded objects. */
+extern \"C\" u64 lk_sf_run_arena_decoded(
+    LkRuntime *rt, u8 *in_ptr, u64 in_len, u64 mode_v_flags, u64 *out_hits_ptr) {
+  u64 ab_raw = c0_mheap_malloc(&rt->mh, 88ULL);
+  if (ab_raw == 0ULL) {
+    return 15ULL;
+  }
+  LkSfArenaBuf *ab = (LkSfArenaBuf *)ab_raw;
+  ab->decls = (u64 *)0ULL;
+  ab->n_decls = 0ULL;
+  ab->mv.rsl_wp_name = 0ULL;
+  ab->mv.eval_wp_name = 0ULL;
+  ab->mv.res_ok_head = 0ULL;
+  ab->mv.prod_mk_head = 0ULL;
+  ab->mv.cs_within_head = 0ULL;
+  ab->mv.cs_head = 0ULL;
+  ab->mv.pins = (LkSfPinEntry *)0ULL;
+  ab->mv.num_pins = 0ULL;
+  ab->mv.enabled = 0u;
+  ab->mv._pad = 0u;
+  LkSfModeVSpec *mv_ptr = (mode_v_flags != 0ULL) ? &ab->mv : (LkSfModeVSpec *)0ULL;
+  u32 drc = lk_sf_decode_file_full(rt, in_ptr, in_len, &ab->decls, &ab->n_decls, mv_ptr);
+  if (drc != 0u) {
+    c0_mheap_free(&rt->mh, ab_raw);
+    return (u64)drc;
+  }
+  u32 rc = 0u;
+  if (mode_v_flags != 0ULL) {
+    rc = lk_sf_check_file_mode_v(rt, ab->decls, ab->n_decls, &ab->mv, out_hits_ptr);
+  } else {
+    rc = lk_sf_check_file_from_empty(
+        rt, (BiPool *)0ULL, ab->decls, ab->n_decls, (lean::AccelHooks *)0ULL);
+  }
+  lk_sf_free_mode_v_spec(rt, &ab->mv);
+  lk_sf_free_obj_array(rt, ab->decls, ab->n_decls);
+  c0_mheap_free(&rt->mh, ab_raw);
+  return (u64)rc;
+}
+
+/* All-`i64` position-independent single-file native arena entrypoint (`NativeAbi`, `6` args):
+   - `in_ptr[0..in_len)` is a flat position-independent `LKSF` byte stream (ZERO host pointers!)
+   - `mode_v_flags != 0` initializes `AccelHooks` in-arena (`lk_sf_mode_v_cb` + `CoreVM`)
+   - `out_hits_ptr != 0` receives exact `u64 hits` at offset `0` (`outs := #[(1, 8)]`)! */
 extern \"C\" u64 lk_sf_check_arena_native(
-    u64 slab_ptr, u64 slab_len, u64 decls_ptr, u64 n_decls, u64 hooks_ptr) {
+    u64 slab_ptr, u64 slab_len, u64 in_ptr, u64 in_len,
+    u64 mode_v_flags, u64 out_hits_ptr) {
+  if (out_hits_ptr != 0ULL) {
+    *(u64 *)out_hits_ptr = 0ULL;
+  }
   if (slab_ptr == 0ULL || slab_len < 4096ULL) {
     return 15ULL;
   }
@@ -1134,14 +1341,14 @@ extern \"C\" u64 lk_sf_check_arena_native(
     lk_rt_destroy(rt);
     return 15ULL;
   }
-  u32 rc = lk_sf_check_file_from_empty(
-      rt, (BiPool *)0ULL, (u64 *)decls_ptr, n_decls, (lean::AccelHooks *)hooks_ptr);
+  u64 rc = lk_sf_run_arena_decoded(
+      rt, (u8 *)in_ptr, in_len, mode_v_flags, (u64 *)out_hits_ptr);
   u64 leaked = rt->live_objs;
   lk_rt_destroy(rt);
-  if (rc == 0u && leaked != 0ULL) {
+  if (rc == 0ULL && leaked != 0ULL) {
     return 13ULL;
   }
-  return (u64)rc;
+  return rc;
 }
 "
 
@@ -1337,7 +1544,7 @@ including `lkWpHookMod` (`71` strictly read-only `CoreVM` + `ProofGate` + `Dispa
 @[expose] def lkSfRtCoreEnv_fns : List Fn :=
   lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
   lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns ++
-  lkExprMap_fns ++ lkLocalCtx_fns ++ lkQuot_fns ++ lkWpHookMod.fns
+  lkExprMap_fns ++ lkLocalCtx_fns ++ lkQuot_fns ++ lkWpHookMod.fns ++ lkSfDecodeLayer1_fns
 
 /-- Portable SWAR-`popcnt` Layer 1 base pool (`0` `OpCode.popcnt`, ready for AArch64). -/
 @[expose] def lkSfRtCoreEnvSwar_fns : List Fn :=
@@ -1362,10 +1569,11 @@ including `lkWpHookMod` (`71` strictly read-only `CoreVM` + `ProofGate` + `Dispa
 /-- **Layer 2 (`lkSfTcEngineSccMod`, `135` fns):** full cyclic Lean `4.38.0` `TypeChecker` with
 Mode-V-aware `lk_tc_unfold_definition` (`0` `callInd`, `0` `fnAddr`). -/
 @[expose] def lkSfTcEngine_fns : List Fn :=
-  (lkTcEngineOwn_fns.filter (fun f => f.name != "lk_tc_set_err")).map fun f =>
+  lk_sf_tc_unfold_app_spine ::
+  ((lkTcEngineOwn_fns.filter (fun f => f.name != "lk_tc_set_err")).map fun f =>
     if f.name == "lk_tc_unfold_definition" then
       { lk_sf_tc_unfold_definition with name := "lk_tc_unfold_definition" }
-    else f
+    else f)
 
 /-- Exact external callees of Layer 2 resolved strictly from Layer 1 + Layer 1b. -/
 @[expose] def lkSfTcEngineExterns : List Extern :=
@@ -1414,7 +1622,9 @@ verified C0/C++0 `lk_sf_mode_v_cb` + all top-level `lk_sf_check_*` single-file e
   [ "lk_sf_env_find_local", "lk_sf_env_contains_local"
   , "lk_env_init", "lk_env_destroy", "lk_env_len"
   , "lk_rt_init", "lk_rt_destroy", "lk_rt_add_region"
-  , "lk_hook_prepare_wp_ro", "lqb0_exec"
+  , "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
+  , "lk_sf_decode_file", "lk_sf_decode_file_full", "lk_sf_corevm_exec_cb"
+  , "lqb0_exec"
   ]
 
 /-- All seeds entering Layer 1 from Layers 1b, 2, 3a, 3b, and single-file public exports. -/
@@ -1464,8 +1674,8 @@ verified C0/C++0 `lk_sf_mode_v_cb` + all top-level `lk_sf_check_*` single-file e
     externs := []
     exits := [] }
 
-/-- All newly authored single-file glue functions (`7` local-env + `11` ind-helper + `1` add-ind +
-`4` ad-cb + `2` mode-V + `8` single-file entrypoints = `33` fns). -/
+/-- All newly authored single-file glue functions (`7` local-env + `12` ind-helper + `2` add-ind +
+`4` ad-cb + `7` mode-V + `10` single-file entrypoints = `42` fns). -/
 @[expose] def lkSfOwnGlue_fns : List Fn :=
   lkSfEnvLocalSrc_fns ++ lkSfIndHelperSrc_fns ++ lkSfAddIndSrc_fns ++
   lkSfAdCbSrc_fns ++ lkSfModeVSrc_fns ++ lkSfEntrySrc_fns
@@ -1473,11 +1683,13 @@ verified C0/C++0 `lk_sf_mode_v_cb` + all top-level `lk_sf_check_*` single-file e
 /-- Public single-file entrypoints exported by `lkSfFullMod`. -/
 @[expose] def lkSfPublicSyms : List String :=
   [ "lk_sf_env_find_local", "lk_sf_env_contains_local"
+  , "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
+  , "lk_sf_decode_file", "lk_sf_decode_file_full", "lk_sf_corevm_exec_cb"
   , "lk_sf_check_decl_hooks", "lk_sf_check_decl"
   , "lk_sf_check_decls_hooks", "lk_sf_check_decls"
-  , "lk_sf_check_file_from_empty"
+  , "lk_sf_check_file_from_empty", "lk_sf_check_file_mode_v", "lk_sf_run_arena_decoded"
   , "lk_sf_check_decls_native", "lk_sf_check_file_native", "lk_sf_check_arena_native"
-  , "lk_sf_mode_v_cb", "lk_hook_prepare_wp_ro", "lk_tc_accel_dispatch"
+  , "lk_sf_mode_v_cb", "lk_tc_accel_dispatch"
   ]
 
 end
@@ -1485,12 +1697,12 @@ end
 /-! ## 6. Compile-Time Structural, Zero-UpstreamEnv, & Acyclic DAG Guards -/
 
 #guard lkSfEnvLocalSrc_fns.length == 7
-#guard lkSfIndHelperSrc_fns.length == 11
-#guard lkSfAddIndSrc_fns.length == 1
+#guard lkSfIndHelperSrc_fns.length == 12
+#guard lkSfAddIndSrc_fns.length == 2
 #guard lkSfAdCbSrc_fns.length == 4
-#guard lkSfModeVSrc_fns.length == 2
-#guard lkSfEntrySrc_fns.length == 8
-#guard lkSfOwnGlue_fns.length == 33
+#guard lkSfModeVSrc_fns.length == 7
+#guard lkSfEntrySrc_fns.length == 10
+#guard lkSfOwnGlue_fns.length == 42
 #guard lkSfOwnGlue_fns.all Fn.noStackAlloc
 #guard lkSfOwnGlue_fns.all (fun f => f.as.length <= 6)
 #guard lkSfFullMod.fns.all Fn.noStackAlloc
@@ -1630,7 +1842,7 @@ theorem lkSfRtCoreEnv_fns_wf : ∀ f ∈ lkSfRtCoreEnv_fns, f.Wf := by
     Core.Expr.lkExprMod, Core.Level.lkLevelMod, Core.Name.lkNameMod,
     Runtime.MpzBridge.lkMpzBridgeMod, List.mem_append, or_assoc] at hf
   rcases hf with
-    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact Runtime.LeanObj.lkLeanObjMod_wf f (by simp [Runtime.LeanObj.lkLeanObjMod, h])
   · exact lkSfMpzLimbPrims_wf f h
   · exact Runtime.LeanObj.lkObj_fns_wf f h
@@ -1654,6 +1866,7 @@ theorem lkSfRtCoreEnv_fns_wf : ∀ f ∈ lkSfRtCoreEnv_fns, f.Wf := by
   · exact lkLocalCtx_fns_wf f h
   · exact lkQuot_fns_wf f h
   · exact lkWpHookMod_fns_wf f h
+  · exact lkSfDecodeLayer1_fns_wf f h
 
 theorem lkSfRtLive_fns_wf : ∀ f ∈ lkSfRtLive_fns, f.Wf :=
   fun f hf => lkSfRtCoreEnv_fns_wf f (List.mem_filter.mp hf).1
@@ -1677,10 +1890,12 @@ theorem lkSfAccHook_fns_wf : ∀ f ∈ lkSfAccHook_fns, f.Wf := by
 
 theorem lkSfTcEngine_fns_wf : ∀ f ∈ lkSfTcEngine_fns, f.Wf := by
   intro f hf
-  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
-  split
-  · exact lk_sf_tc_unfold_definition_wf
-  · exact lkTcEngineOwn_fns_wf g (List.mem_filter.mp hg).1
+  rcases List.mem_cons.mp hf with rfl | hrest
+  · exact lk_sf_tc_unfold_app_spine_wf
+  · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hrest
+    split
+    · exact lk_sf_tc_unfold_definition_wf
+    · exact lkTcEngineOwn_fns_wf g (List.mem_filter.mp hg).1
 
 theorem lkSfIndLayer_fns_wf : ∀ f ∈ lkSfIndLayer_fns, f.Wf := by
   intro f hf

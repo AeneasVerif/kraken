@@ -47,18 +47,25 @@ Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.chec
 1. **Single-File Declaration-Sequence Soundness Induction** (`LkSingleFileStepB`/`ExtB` for
    bounded `Sort 0..8` with `0` hypotheses beyond `std3`, and `LkSingleFileStepStd3`/`ExtStd3`
    for unbounded `∀ u` parametric over `OmegaInaccessible`).
-2. **Local-Only `LkEnv` WPs (`7/7`)**: proving `upstream_env == 0#64` preservation and ZERO
-   `UpstreamEnv` dereferences across `lk_sf_env_{is_quot_init,trust_level,find_local,
-   contains_local,find_rt_local,contains_rt_local,insert_core_local}`.
-3. **Single-File Glue WPs (`27/27`)**: `lk_sf_tc_unfold_definition`, Layer 3a helpers + 6
-   `lk_sf_ind_*` + `lk_sf_ad_add_inductive`, Layer 3b 4 `lk_sf_ad_*` + verified C0/C++0
-   `lk_sf_mk_expected_cs_type` & `lk_sf_mode_v_cb`, and all 8 single-file entrypoints
-   (`lk_sf_check_decl{,_hooks}`, `lk_sf_check_decls{,_hooks}`, `lk_sf_check_file_from_empty`,
-   `lk_sf_check_{decls,file,arena}_native`) with `wpRoInd_while_record_mem` loop invariant!
-4. **Concrete Finite-`Mem 64` Non-Vacuity Witnesses (`<= std3`, `#assert_std3`)**:
-   - `nv_lk_sf_check_decls_empty`
-   - `nv_lk_sf_check_decls_step`
-   - `nv_lk_sf_mode_v_cb_live_fire` (live `progCopyXor` Mode-V execution!).
+2. **Local-Only `LkEnv` WPs (`7/7`)**: proving `upstream_env == 0#64` preservation, null-`env`/`rt`
+   fail-closed guards, and ZERO `UpstreamEnv` dereferences across `lk_sf_env_{is_quot_init,
+   trust_level,find_local,contains_local,find_rt_local,contains_rt_local,insert_core_local}`.
+3. **Core Layer 3a/3b Glue & Entrypoint WPs (`23` WPs in this file)**:
+   - Layer 3a helpers (`5`): `lk_sf_tc_err_to_ad_err`, `lk_sf_ind_err_to_ad_err`,
+     `lk_sf_sync_ctx_env` (with mixed `env->version ^ (env * 0x9E3779B97F4A7C15)` parity),
+     `lk_sf_alloc_tc`, `lk_sf_free_tc`.
+   - Layer 3a `LkIndTcOps` adapters (`6`): `lk_sf_ind_{whnf,infer,ensure_type,ensure_sort,check,
+     is_def_eq}`.
+   - Layer 3b `LkAddDeclTcOps` adapters (`4`): `lk_sf_ad_{check,ensure_sort,is_prop,is_def_eq}`.
+   - Top-level single-file entrypoints (`8`): `lk_sf_check_decl{,_hooks}`,
+     `lk_sf_check_decls{,_hooks}` (with `wpRoInd_while_record_mem` loop invariant and
+     `lkSfDeclLoopSpec_sound_{bounded,unbounded}`), `lk_sf_check_file_from_empty`,
+     `lk_sf_check_{decls,file,arena}_native`.
+   Companion `SingleFile/Wp2.lean` closes the remaining 4 glue WPs (`lk_sf_tc_unfold_definition`,
+   `lk_sf_ad_add_inductive`, `lk_sf_mk_expected_cs_type`, `lk_sf_mode_v_cb`), the new direct-`LkEnv`
+   gate / flat-decoder / arena Mode-V WPs (`lk_sf_check_expr_std3`, `lk_sf_verify_env_pinned`,
+   `lk_sf_decode_file`, `lk_sf_check_file_mode_v`, `lk_sf_run_arena_decoded`), and honest concrete
+   finite-`Mem 64` non-vacuity witnesses stepping through compiled bodies!
 -/
 
 set_option autoImplicit false
@@ -244,14 +251,14 @@ theorem lkSingleFile_seq_unbounded_consistent (H : OmegaInaccessible)
   cell64 (p + 24#64) ensSortF ⋆ cell64 (p + 32#64) ensTypeF ⋆
   cell64 (p + 40#64) defEqF ⋆ cell64 (p + 48#64) tcCtx
 
-/-- Spatial layout of `LkSfModeVCtx` (`112` B). -/
-@[expose] def lkSfModeVCtxMem (p tcSt hookCfg pgScr trigBuf roEnv resOk prodMk csW cs jitFn
-    outRc outBuf maxRec fuel : BitVec 64) : Mem 64 → Prop :=
-  cell64 p tcSt ⋆ cell64 (p + 8#64) hookCfg ⋆ cell64 (p + 16#64) pgScr ⋆
-  cell64 (p + 24#64) trigBuf ⋆ cell64 (p + 32#64) roEnv ⋆ cell64 (p + 40#64) resOk ⋆
-  cell64 (p + 48#64) prodMk ⋆ cell64 (p + 56#64) csW ⋆ cell64 (p + 64#64) cs ⋆
-  cell64 (p + 72#64) jitFn ⋆ cell64 (p + 80#64) outRc ⋆ cell64 (p + 88#64) outBuf ⋆
-  cell64 (p + 96#64) maxRec ⋆ cell64 (p + 104#64) fuel
+/-- Spatial layout of `LkSfModeVCtx` (`104` B, ZERO `ro_env_view`!). -/
+@[expose] def lkSfModeVCtxMem (p tcSt hookCfg trigBuf resOk prodMk csW cs jitFn
+    outRc outBuf maxRec fuel resv : BitVec 64) : Mem 64 → Prop :=
+  cell64 p tcSt ⋆ cell64 (p + 8#64) hookCfg ⋆ cell64 (p + 16#64) trigBuf ⋆
+  cell64 (p + 24#64) resOk ⋆ cell64 (p + 32#64) prodMk ⋆
+  cell64 (p + 40#64) csW ⋆ cell64 (p + 48#64) cs ⋆ cell64 (p + 56#64) jitFn ⋆
+  cell64 (p + 64#64) outRc ⋆ cell64 (p + 72#64) outBuf ⋆
+  cell64 (p + 80#64) maxRec ⋆ cell64 (p + 88#64) fuel ⋆ cell64 (p + 96#64) resv
 
 /-- Pure error mapping matching `lk_sf_tc_err_to_ad_err`. -/
 @[expose] def lkSfTcErrToAdErr (e : BitVec 32) : BitVec 32 :=
@@ -524,7 +531,7 @@ private theorem sf_rehash_spec_mono {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
 /-- Exact local-only insertion spec (`lk_sf_env_insert_core_local`, ZERO `lk_up_*`!). -/
 @[expose] def lkSfEnvInsertCoreLocalSpec : Spec [i64, i64, i64, i64, i32] [i32] :=
   fun (rt, _pool, env, cinfo, allowOw, ()) m Q _ =>
-    if cinfo = 0#64 ∨ isTaggedScalar cinfo = true then Q (3#32, ()) m
+    if rt = 0#64 ∨ env = 0#64 ∨ cinfo = 0#64 ∨ isTaggedScalar cinfo = true then Q (3#32, ()) m
     else lkCps lkCinfoKindSpec (cinfo, ()) (fun (kind, ()) m0 =>
       if kind.toNat > 7 then Q (3#32, ()) m0
       else lkCps (lkCinfoCValFieldSpec 0) (cinfo, ()) (fun (name, ()) m1 =>
@@ -567,15 +574,24 @@ theorem lk_sf_env_insert_core_local_wp (Γ : Env)
       Func.wp Γ lk_sf_env_insert_core_local.body xs m Q X := by
   dsimp [lk_sf_env_insert_core_local]; rintro ⟨rt, pool, env, cinfo, allowOw, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_sf_env_insert_core_local_body; dsimp only [lkSfEnvInsertCoreLocalSpec] at hspec
-  by_cases hbad : cinfo = 0#64 ∨ isTaggedScalar cinfo = true
+  by_cases hbad : rt = 0#64 ∨ env = 0#64 ∨ cinfo = 0#64 ∨ isTaggedScalar cinfo = true
   · rw [ite_eq_left hbad] at hspec
-    rcases hbad with rfl | hsc
+    rcases hbad with rfl | rfl | rfl | hsc
     · sym => fsteps
+    · by_cases hrt : rt = 0#64; · subst hrt; sym => fsteps
+      sym => fsteps
+    · by_cases hrt : rt = 0#64; · subst hrt; sym => fsteps
+      by_cases hen : env = 0#64; · subst hen; sym => fsteps
+      sym => fsteps
     · have hand := (isTaggedScalar_iff_and1_ne cinfo).mp hsc
+      by_cases hrt : rt = 0#64; · subst hrt; sym => fsteps
+      by_cases hen : env = 0#64; · subst hen; sym => fsteps
       by_cases hc0 : cinfo = 0#64; · subst hc0; sym => fsteps
       sym => fsteps
   · rw [ite_eq_right hbad] at hspec
-    have ⟨hc0, hns⟩ := not_or.mp hbad
+    have ⟨hrt0, hrest1⟩ := not_or.mp hbad
+    have ⟨hen0, hrest2⟩ := not_or.mp hrest1
+    have ⟨hc0, hns⟩ := not_or.mp hrest2
     have hand0 := (isTaggedScalar_false_iff_and1_eq cinfo).mp (Bool.eq_false_iff.mpr hns)
     sym => fsteps; ftactic =>
       refine wp_call_m hKind lkObjTagSpec_mono hspec fun ⟨kind, ⟨⟩⟩ m0 hspec => ?_
@@ -866,79 +882,80 @@ theorem lk_sf_ind_err_to_ad_err_wp (Γ : Env) :
   by_cases h9 : e = 9#32; · rw [ite_eq_left h9] at h; subst h9; sym => fsteps
   rw [ite_eq_right h9] at h; sym => fsteps
 
-/-- CPS spec for `lk_sf_sync_ctx_env(st, env)`. -/
+/-- Mixed environment-version token matching `TypeChecker/State.lean:892-893,993-994`. -/
+@[expose] def lkSfMixEnvVer (env ver : BitVec 64) : BitVec 64 :=
+  if env = 0#64 then 0#64 else ver ^^^ (env * 0x9E3779B97F4A7C15#64)
+
+/-- CPS spec for `lk_sf_sync_ctx_env(st, env)` (bijective mixed `env_ver` parity). -/
 @[expose] def lkSfSyncCtxEnvSpec (S_clr : Spec [i64] []) : Spec [i64, i64] [] :=
   fun (st, env, ()) m Q _ =>
-    ∃ (curEnv curVer : BitVec 64) (R0 : Mem 64 → Prop),
-      (cell64 (st + 16#64) curEnv ⋆ cell64 (st + 208#64) curVer ⋆ R0) m ∧
+    ∃ (curEnv curVer eVer : BitVec 64) (R0 : Mem 64 → Prop),
+      (cell64 (st + 16#64) curEnv ⋆ cell64 (st + 208#64) curVer ⋆
+       (if env = 0#64 then emp else cell64 (env + 40#64) eVer) ⋆ R0) m ∧
+      let wantVer := lkSfMixEnvVer env eVer
       if curEnv ≠ env then
         lkCps S_clr (st, ()) (fun () m1 =>
-          ∃ (e1 v1 newVer : BitVec 64) (R1 : Mem 64 → Prop),
-            (if env = 0#64 then
-              newVer = 0#64 ∧ (cell64 (st + 16#64) e1 ⋆ cell64 (st + 208#64) v1 ⋆ R1) m1
-             else
-              (cell64 (st + 16#64) e1 ⋆ cell64 (st + 208#64) v1 ⋆
-               cell64 (env + 40#64) newVer ⋆ R1) m1) ∧
-            ∀ m2,
-              (if env = 0#64 then (cell64 (st + 16#64) env ⋆ cell64 (st + 208#64) 0#64 ⋆ R1) m2
-               else (cell64 (st + 16#64) env ⋆ cell64 (st + 208#64) newVer ⋆
-                     cell64 (env + 40#64) newVer ⋆ R1) m2) → Q () m2) m
-      else if env = 0#64 then Q () m
-      else
-        ∃ (eVer : BitVec 64) (R1 : Mem 64 → Prop),
-          (cell64 (env + 40#64) eVer ⋆ R1) m ∧
-          if curVer ≠ eVer then
-            lkCps S_clr (st, ()) (fun () m1 =>
-              ∃ (v1 eVer1 : BitVec 64) (R2 : Mem 64 → Prop),
-                (cell64 (st + 208#64) v1 ⋆ cell64 (env + 40#64) eVer1 ⋆ R2) m1 ∧
-                ∀ m2, (cell64 (st + 208#64) eVer1 ⋆ cell64 (env + 40#64) eVer1 ⋆ R2) m2 →
-                  Q () m2) m
-          else Q () m
+          ∃ (e1 v1 : BitVec 64) (R1 : Mem 64 → Prop),
+            (cell64 (st + 16#64) e1 ⋆ cell64 (st + 208#64) v1 ⋆ R1) m1 ∧
+            ∀ m2, (cell64 (st + 16#64) env ⋆ cell64 (st + 208#64) wantVer ⋆ R1) m2 → Q () m2) m
+      else if curVer ≠ wantVer then
+        lkCps S_clr (st, ()) (fun () m1 =>
+          ∃ (v1 : BitVec 64) (R1 : Mem 64 → Prop),
+            (cell64 (st + 208#64) v1 ⋆ R1) m1 ∧
+            ∀ m2, (cell64 (st + 208#64) wantVer ⋆ R1) m2 → Q () m2) m
+      else Q () m
 
 theorem lkSfSyncCtxEnvSpec_mono {S_clr : Spec [i64] []} (hM : SpecMono S_clr) :
     SpecMono (lkSfSyncCtxEnvSpec S_clr) := by
-  rintro ⟨st, env, ⟨⟩⟩ m Q1 Q2 _ _ ⟨ce, cv, R0, hm0, hbr⟩ himp
-  refine ⟨ce, cv, R0, hm0, ?_⟩
+  rintro ⟨st, env, ⟨⟩⟩ m Q1 Q2 _ _ ⟨ce, cv, ev, R0, hm0, hbr⟩ himp
+  refine ⟨ce, cv, ev, R0, hm0, ?_⟩
+  dsimp only at hbr ⊢
   by_cases hne : ce ≠ env
   · rw [ite_eq_left hne] at hbr ⊢
-    exact lkCps_mono hM hbr fun () m1 ⟨e1, v1, nv, R1, hm1, hk⟩ =>
-      ⟨e1, v1, nv, R1, hm1, fun m2 hm2 => himp _ _ (hk m2 hm2)⟩
+    exact lkCps_mono hM hbr fun () m1 ⟨e1, v1, R1, hm1, hk⟩ =>
+      ⟨e1, v1, R1, hm1, fun m2 hm2 => himp _ _ (hk m2 hm2)⟩
   · rw [ite_eq_right hne] at hbr ⊢
-    by_cases he0 : env = 0#64
-    · rw [ite_eq_left he0] at hbr ⊢; exact himp _ _ hbr
-    · rw [ite_eq_right he0] at hbr ⊢
-      rcases hbr with ⟨ev, R1, hm1, hbr2⟩; refine ⟨ev, R1, hm1, ?_⟩
-      by_cases hv : cv ≠ ev
-      · rw [ite_eq_left hv] at hbr2 ⊢
-        exact lkCps_mono hM hbr2 fun () m1 ⟨v1, ev1, R2, hm2, hk⟩ =>
-          ⟨v1, ev1, R2, hm2, fun m2 hm2' => himp _ _ (hk m2 hm2')⟩
-      · rw [ite_eq_right hv] at hbr2 ⊢; exact himp _ _ hbr2
+    by_cases hv : cv ≠ lkSfMixEnvVer env ev
+    · rw [ite_eq_left hv] at hbr ⊢
+      exact lkCps_mono hM hbr fun () m1 ⟨v1, R1, hm1, hk⟩ =>
+        ⟨v1, R1, hm1, fun m2 hm2 => himp _ _ (hk m2 hm2)⟩
+    · rw [ite_eq_right hv] at hbr ⊢; exact himp _ _ hbr
 
 theorem lk_sf_sync_ctx_env_wp (Γ : Env) {S_clr : Spec [i64] []} (hM : SpecMono S_clr)
     (hClr : Γ.Has "lk_tc_state_clear_caches" S_clr) :
     ∀ xs m Q X, lkSfSyncCtxEnvSpec S_clr xs m Q X →
       Func.wp Γ lk_sf_sync_ctx_env.body xs m Q X := by
-  dsimp [lk_sf_sync_ctx_env]; rintro ⟨st, env, ⟨⟩⟩ m Q X ⟨ce, cv, R0, hm0, hbr⟩
-  unfold Func.wp lk_sf_sync_ctx_env_body
-  by_cases hne : ce ≠ env
-  · rw [ite_eq_left hne] at hbr; sym => fsteps; ftactic =>
-      refine wp_call_m hClr hM hbr fun () m1 ⟨e1, v1, nv, R1, hm1, hk⟩ => ?_
-      by_cases he0 : env = 0#64
-      · simp only [he0, ↓reduceIte] at hm1 hk; rcases hm1 with ⟨rfl, hm1⟩; subst he0
+  dsimp [lk_sf_sync_ctx_env]; rintro ⟨st, env, ⟨⟩⟩ m Q X ⟨ce, cv, ev, R0, hm0, hbr⟩
+  unfold Func.wp lk_sf_sync_ctx_env_body; dsimp only at hbr
+  by_cases he0 : env = 0#64
+  · subst he0
+    simp only [↓reduceIte, lkSfMixEnvVer] at hm0 hbr
+    by_cases hne : ce ≠ 0#64
+    · rw [ite_eq_left hne] at hbr; sym => fsteps; ftactic =>
+        refine wp_call_m hClr hM hbr fun () m1 ⟨e1, v1, R1, hm1, hk⟩ => ?_
         sym => fsteps; ftactic => framecalc
-      · simp only [he0, ↓reduceIte] at hm1 hk
-        sym => fsteps; ftactic => framecalc
-  · rw [ite_eq_right hne] at hbr
-    have heq : ce = env := Classical.not_not.mp hne; subst ce
-    by_cases he0 : env = 0#64
-    · rw [ite_eq_left he0] at hbr; subst he0; sym => fsteps
-    · rw [ite_eq_right he0] at hbr; rcases hbr with ⟨ev, R1, hm1, hbr2⟩
-      by_cases hv : cv ≠ ev
-      · rw [ite_eq_left hv] at hbr2; sym => fsteps; ftactic =>
-          refine wp_call_m hClr hM hbr2 fun () m1 ⟨v1, ev1, R2, hm2, hk⟩ => ?_
+    · rw [ite_eq_right hne] at hbr
+      have hce0 : ce = 0#64 := Classical.not_not.mp hne; subst hce0
+      by_cases hv : cv ≠ 0#64
+      · rw [ite_eq_left hv] at hbr; sym => fsteps; ftactic =>
+          refine wp_call_m hClr hM hbr fun () m1 ⟨v1, R1, hm1, hk⟩ => ?_
           sym => fsteps; ftactic => framecalc
-      · rw [ite_eq_right hv] at hbr2
-        have hveq : cv = ev := Classical.not_not.mp hv; subst hveq; sym => fsteps
+      · rw [ite_eq_right hv] at hbr
+        have hcv0 : cv = 0#64 := Classical.not_not.mp hv; subst hcv0; sym => fsteps
+  · simp only [he0, ↓reduceIte, lkSfMixEnvVer] at hm0 hbr
+    by_cases hne : ce ≠ env
+    · rw [ite_eq_left hne] at hbr; sym => fsteps; ftactic =>
+        refine wp_call_m hClr hM hbr fun () m1 ⟨e1, v1, R1, hm1, hk⟩ => ?_
+        sym => fsteps; ftactic => framecalc
+    · rw [ite_eq_right hne] at hbr
+      have hceq : ce = env := Classical.not_not.mp hne; subst ce
+      by_cases hv : cv ≠ ev ^^^ env * 0x9E3779B97F4A7C15#64
+      · rw [ite_eq_left hv] at hbr; sym => fsteps; ftactic =>
+          refine wp_call_m hClr hM hbr fun () m1 ⟨v1, R1, hm1, hk⟩ => ?_
+          sym => fsteps; ftactic => framecalc
+      · rw [ite_eq_right hv] at hbr
+        have hveq : cv = ev ^^^ env * 0x9E3779B97F4A7C15#64 := Classical.not_not.mp hv
+        subst hveq; sym => fsteps
 
 /-- CPS spec for `lk_sf_alloc_tc(ctx, env, lctx, safety)`. -/
 @[expose] def lkSfAllocTcSpec (S_sync : Spec [i64, i64] [])
@@ -1637,70 +1654,6 @@ theorem lk_sf_ad_is_def_eq_wp (Γ : Env)
               exact wp_call_m hFree hFrM (hk m3 (by framecalc using hm3))
                 fun () _ hq => by sym => fsteps
 
-/-- Concise Mode-V callback contract (`lk_sf_mode_v_cb`) enforcing `upstream_env == 0#64`,
-read-only `lk_hook_prepare_wp_ro`, empty-`lctx` non-reentrant `lk_tc_check` & `lk_tc_is_def_eq`,
-verified `jit_exec_fn` (`JitWpBackend`/`CoreVM`), and zero-leak `Expr` result construction. -/
-@[expose] def lkSfModeVCbSpec (Ψ : CodeSpecEnv)
-    (S_prep : Spec [i64, i64, i64, i64, i64] [i32]) (S_mkExp : Spec [i64, i64, i64] [i64])
-    (S_sync : Spec [i64, i64] []) (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
-    (S_tcInit : Spec [i64, i64, i32, i64, i64, i64] []) (S_tcDest : Spec [i64] [])
-    (S_chk : Spec [i64, i64, i64] [i64]) (S_deq : Spec [i64, i64, i64] [i32])
-    (S_mkRes : Spec [i64, i64, i64, i64, i64] [i64]) (S_mkProd : Spec [i64, i64, i64, i64] [i64]) :
-    Spec [i64, i64, i64, i64] [i64] :=
-  fun (rt, wctx, e, cbCtx, ()) m Q _ =>
-    if rt = 0#64 ∨ wctx = 0#64 ∨ cbCtx = 0#64 ∨ e = 0#64 then Q (0#64, ()) m
-    else ∃ (env upEnv : BitVec 64) (R0 : Mem 64 → Prop),
-      (cell64 wctx env ⋆ (if env = 0#64 then emp else cell64 (env + 48#64) upEnv) ⋆ R0) m ∧
-      if env = 0#64 ∨ upEnv ≠ 0#64 then Q (0#64, ()) m
-      else ∃ (tcSt hCfg pgScr trBuf roEnv resOk prodMk csW cs jitFn o1 o2 mrd fl : BitVec 64)
-          (Rm : Mem 64 → Prop),
-        (lkSfModeVCtxMem cbCtx tcSt hCfg pgScr trBuf roEnv resOk prodMk csW cs jitFn
-          o1 o2 mrd fl ⋆ Rm) m ∧
-        if tcSt = 0#64 ∨ hCfg = 0#64 ∨ pgScr = 0#64 ∨ trBuf = 0#64 ∨
-            jitFn = 0#64 ∨ roEnv = 0#64 then Q (0#64, ()) m
-        else lkCps S_prep (roEnv, e, hCfg, pgScr, trBuf, ()) (fun (prepRc, ()) m1 =>
-          if prepRc ≠ 0#32 then Q (0#64, ()) m1
-          else ∃ (kind : BitVec 32) (Rt : Mem 64 → Prop), (cell (t := i32) trBuf kind ⋆ Rt) m1 ∧
-            if kind ≠ 2#32 ∧ kind ≠ 3#32 then Q (0#64, ()) m1
-            else lkCps S_mkExp (rt, cbCtx, trBuf, ()) (fun (expTy, ()) m2 =>
-              expTy ≠ 0#64 ∧ lkCps S_sync (tcSt, env, ()) (fun () m3 =>
-              lkCps S_mal (rt, 120#64, ()) (fun (tcRaw, ()) m4 =>
-                tcRaw ≠ 0#64 ∧ lkCps S_tcInit (tcRaw, tcSt, 1#32, mrd, fl, 0#64, ()) (fun () m5 =>
-                ∃ (proofE : BitVec 64) (Rp : Mem 64 → Prop),
-                  (cell64 (trBuf + 40#64) proofE ⋆ Rp) m5 ∧
-                lkCps S_chk (tcRaw, proofE, 1#64, ()) (fun (infTy, ()) m6 =>
-                  ∃ (Rc : Mem 64 → Prop), (cell (t := i32) (tcRaw + 72#64) 0#32 ⋆ Rc) m6 ∧
-                  infTy ≠ 0#64 ∧ lkCps S_deq (tcRaw, infTy, expTy, ()) (fun (deq, ()) m7 =>
-                    ∃ (Rd : Mem 64 → Prop), (cell (t := i32) (tcRaw + 72#64) 0#32 ⋆ Rd) m7 ∧
-                    deq = 1#32 ∧ lkCps lkDecCoreSpec (rt, infTy, ()) (fun _ m8 =>
-                    lkCps S_tcDest (tcRaw, ()) (fun () m9 =>
-                    lkCps S_free (rt, tcRaw, ()) (fun () m10 =>
-                      ∃ (pN iN sL a1 a2 : BitVec 64) (Rj : Mem 64 → Prop),
-                        (cell64 (trBuf + 8#64) pN ⋆ cell64 (trBuf + 16#64) iN ⋆
-                         cell64 (trBuf + 24#64) sL ⋆ cell64 (cbCtx + 72#64) jitFn ⋆
-                         cell64 (cbCtx + 80#64) a1 ⋆ cell64 (cbCtx + 88#64) a2 ⋆ Rj) m10 ∧
-                        ∀ m11, (cell64 (trBuf + 8#64) pN ⋆ cell64 (trBuf + 16#64) iN ⋆
-                         cell64 (trBuf + 24#64) sL ⋆ cell64 (cbCtx + 72#64) jitFn ⋆
-                         cell64 (cbCtx + 80#64) 0#64 ⋆ cell64 (cbCtx + 88#64) 0#64 ⋆ Rj) m11 →
-                          Ψ jitFn [i64, i64, i64, i64, i64, i64] [i32]
-                            (rt, pN, iN, sL, cbCtx + 80#64, cbCtx + 88#64, ()) m11
-                            (fun (ok, ()) m12 =>
-                              ∃ (rcN bufN : BitVec 64) (Rk : Mem 64 → Prop),
-                                (cell64 (cbCtx + 80#64) rcN ⋆ cell64 (cbCtx + 88#64) bufN ⋆ Rk) m12
-                                ∧ ok ≠ 0#32 ∧ rcN ≠ 0#64 ∧ bufN ≠ 0#64 ∧
-                                ∀ m13, (cell64 (cbCtx + 80#64) 0#64 ⋆
-                                  cell64 (cbCtx + 88#64) 0#64 ⋆ Rk) m13 →
-                                  let kOut : Post [i64] := fun (outE, ()) m14 => outE ≠ 0#64 ∧
-                                    lkCps lkDecCoreSpec (rt, expTy, ())
-                                      (fun _ m15 => Q (outE, ()) m15) m14
-                                  if kind = 2#32 then ∃ (rH pH : BitVec 64) (Rh : Mem 64 → Prop),
-                                    (cell64 (cbCtx + 40#64) rH ⋆ cell64 (cbCtx + 48#64) pH ⋆ Rh) m13
-                                    ∧ lkCps S_mkRes (rt, rH, pH, rcN, bufN, ()) kOut m13
-                                  else ∃ (pH : BitVec 64) (Rh : Mem 64 → Prop),
-                                    (cell64 (cbCtx + 48#64) pH ⋆ Rh) m13 ∧
-                                    lkCps S_mkProd (rt, pH, rcN, bufN, ()) kOut m13)
-                            (fun _ _ _ _ => False)) m9) m8) m7) m6) m5) m4) m3) m2) m1) m
-
 /-- Helper: `lk_sf_check_decl_hooks` CPS contract (`wpRoInd`, enforcing `upstream_env == 0#64`). -/
 @[expose] def lkSfCheckDeclHooksSpec (ro : RoState)
     (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
@@ -2101,63 +2054,94 @@ theorem lk_sf_check_file_native_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   unfold Func.wpRoInd lk_sf_check_file_native_body
   refine wpRoInd_call_m hFile hM h fun ⟨rc, ⟨⟩⟩ m' hq => ?_; sym => fsteps
 
-/-- CPS contract for all-`i64` native arena entrypoint `lk_sf_check_arena_native`:
-initializes `LkRuntime` on a flat caller scratch buffer, runs `lk_sf_check_file_from_empty`,
-and enforces `rt->live_objs == 0#64` (returning `13#64` if any object leaked!). -/
+/-- Write optional `*(u64 *)outPtr = v` when `outPtr ≠ 0#64`. -/
+@[expose] def sfWriteOptU64 (outPtr v : BitVec 64) (m : Mem 64) (k : Mem 64 → Prop) : Prop :=
+  if outPtr = 0#64 then k m
+  else ∃ (old : BitVec 64) (R : Mem 64 → Prop), (cell64 outPtr old ⋆ R) m ∧
+    ∀ m', (cell64 outPtr v ⋆ R) m' → k m'
+
+/-- CPS contract for all-`i64` position-independent native arena entrypoint
+`lk_sf_check_arena_native(slab_ptr, slab_len, in_ptr, in_len, mode_v_flags, out_hits_ptr)`:
+zeroes `*out_hits_ptr` (if non-null), initializes `LkRuntime` on `slab_ptr`, decodes and checks
+the flat `LKSF` byte stream via `lk_sf_run_arena_decoded`, and enforces `rt->live_objs == 0#64`
+(returning `13#64` if any object leaked!). -/
 @[expose] def lkSfCheckArenaNativeSpec
     (S_rtInit : Spec [i64] []) (S_addReg : Spec [i64, i64, i64] [i64])
-    (S_file : Spec [i64, i64, i64, i64, i64] [i32]) (S_rtDest : Spec [i64] []) :
-    Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (slabPtr, slabLen, dp, nd, hooks, ()) m Q _ =>
-    if slabPtr = 0#64 ∨ slabLen.ult 4096#64 = true then Q (15#64, ()) m
-    else lkCps S_rtInit (slabPtr, ()) (fun () m1 =>
-      lkCps S_addReg (slabPtr, slabPtr + 1600#64, slabLen - 1600#64, ()) (fun (ok, ()) m2 =>
-        if ok = 0#64 then lkCps S_rtDest (slabPtr, ()) (fun () m3 => Q (15#64, ()) m3) m2
-        else lkCps S_file (slabPtr, 0#64, dp, nd, hooks, ()) (fun (rc, ()) m3 =>
-          ∃ (leaked : BitVec 64) (Rl : Mem 64 → Prop),
-            (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) m3 ∧
-            lkCps S_rtDest (slabPtr, ()) (fun () m4 =>
-              Q (if rc = 0#32 ∧ leaked ≠ 0#64 then 13#64 else rc.setWidth 64, ()) m4) m3) m2) m1) m
+    (S_run : Spec [i64, i64, i64, i64, i64] [i64]) (S_rtDest : Spec [i64] []) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (slabPtr, slabLen, inPtr, inLen, mvFlags, outHits, ()) m Q _ =>
+    sfWriteOptU64 outHits 0#64 m fun m0 =>
+      if slabPtr = 0#64 ∨ slabLen.ult 4096#64 = true then Q (15#64, ()) m0
+      else lkCps S_rtInit (slabPtr, ()) (fun () m1 =>
+        lkCps S_addReg (slabPtr, slabPtr + 1600#64, slabLen - 1600#64, ()) (fun (ok, ()) m2 =>
+          if ok = 0#64 then lkCps S_rtDest (slabPtr, ()) (fun () m3 => Q (15#64, ()) m3) m2
+          else lkCps S_run (slabPtr, inPtr, inLen, mvFlags, outHits, ()) (fun (rc, ()) m3 =>
+            ∃ (leaked : BitVec 64) (Rl : Mem 64 → Prop),
+              (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) m3 ∧
+              lkCps S_rtDest (slabPtr, ()) (fun () m4 =>
+                Q (if rc = 0#64 ∧ leaked ≠ 0#64 then 13#64 else rc, ()) m4) m3) m2) m1) m0
 
 theorem lk_sf_check_arena_native_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     {S_rtInit : Spec [i64] []} {S_addReg : Spec [i64, i64, i64] [i64]}
-    {S_file : Spec [i64, i64, i64, i64, i64] [i32]} {S_rtDest : Spec [i64] []}
+    {S_run : Spec [i64, i64, i64, i64, i64] [i64]} {S_rtDest : Spec [i64] []}
     (hRi : SpecMono S_rtInit) (hAr : SpecMono S_addReg)
-    (hFl : SpecMono S_file) (hRd : SpecMono S_rtDest)
+    (hRn : SpecMono S_run) (hRd : SpecMono S_rtDest)
     (hRtInit : Γ.Has "lk_rt_init" S_rtInit) (hAddReg : Γ.Has "lk_rt_add_region" S_addReg)
-    (hFile : Γ.Has "lk_sf_check_file_from_empty" S_file)
+    (hRun : Γ.Has "lk_sf_run_arena_decoded" S_run)
     (hRtDest : Γ.Has "lk_rt_destroy" S_rtDest) :
-    ∀ xs m Q X, lkSfCheckArenaNativeSpec S_rtInit S_addReg S_file S_rtDest xs m Q X →
+    ∀ xs m Q X, lkSfCheckArenaNativeSpec S_rtInit S_addReg S_run S_rtDest xs m Q X →
       Func.wpRoInd ro Γ Ψ lk_sf_check_arena_native.body xs m Q X := by
-  dsimp [lk_sf_check_arena_native]; rintro ⟨sp, sl, dp, nd, hooks, ⟨⟩⟩ m Q X h
-  unfold Func.wpRoInd lk_sf_check_arena_native_body; dsimp only [lkSfCheckArenaNativeSpec] at h
-  by_cases h0 : sp = 0#64 ∨ sl.ult 4096#64 = true
-  · rw [ite_eq_left h0] at h
-    rcases h0 with rfl | hlt
-    · sym => fsteps
-    · by_cases hsp : sp = 0#64; · subst hsp; sym => fsteps
-      sym => fsteps
-  · rw [ite_eq_right h0] at h
-    have ⟨hsp, hlt⟩ := not_or.mp h0
-    have hltf : sl.ult 4096#64 = false := Bool.eq_false_iff.mpr hlt
-    sym => fsteps; ftactic =>
-      refine wpRoInd_call_m hRtInit hRi h fun () m1 h1 => ?_
+  dsimp [lk_sf_check_arena_native]; rintro ⟨sp, sl, ip, il, mv, oh, ⟨⟩⟩ m Q X h
+  unfold Func.wpRoInd lk_sf_check_arena_native_body
+  dsimp only [lkSfCheckArenaNativeSpec, sfWriteOptU64] at h
+  rintro ⟨_J0, ⟨⟩⟩ ⟨hJ0, _⟩; dsimp only [Blocks.get] at hJ0
+  have hAfter : ∀ m0,
+      (if sp = 0#64 ∨ sl.ult 4096#64 = true then Q (15#64, ()) m0
+       else lkCps S_rtInit (sp, ()) (fun () m1 =>
+         lkCps S_addReg (sp, sp + 1600#64, sl - 1600#64, ()) (fun r2 m2 =>
+           if r2.1 = 0#64 then lkCps S_rtDest (sp, ()) (fun () m3 => Q (15#64, ()) m3) m2
+           else lkCps S_run (sp, ip, il, mv, oh, ()) (fun r3 m3 =>
+             ∃ (leaked : BitVec 64) (Rl : Mem 64 → Prop),
+               (cell64 (sp + 1576#64) leaked ⋆ Rl) m3 ∧
+               lkCps S_rtDest (sp, ()) (fun () m4 =>
+                 Q (if r3.1 = 0#64 ∧ leaked ≠ 0#64 then 13#64 else r3.1, ()) m4) m3) m2) m1) m0) →
+      _J0 () m0 := by
+    intro m0 h0; apply hJ0
+    by_cases hb : sp = 0#64 ∨ sl.ult 4096#64 = true
+    · rw [ite_eq_left hb] at h0
+      rcases hb with rfl | hlt
+      · sym => fsteps
+      · by_cases hsp : sp = 0#64; · subst hsp; sym => fsteps
+        sym => fsteps
+    · rw [ite_eq_right hb] at h0
+      have ⟨hsp, hlt⟩ := not_or.mp hb
+      have hltf : sl.ult 4096#64 = false := Bool.eq_false_iff.mpr hlt
       sym => fsteps; ftactic =>
-        refine wpRoInd_call_m hAddReg hAr h1 fun ⟨ok, ⟨⟩⟩ m2 h2 => ?_
-        by_cases hok : ok = 0#64
-        · rw [ite_eq_left hok] at h2; subst hok; sym => fsteps; ftactic =>
-            exact wpRoInd_call_m hRtDest hRd h2 fun () _ hq => by sym => fsteps
-        · rw [ite_eq_right hok] at h2; sym => fsteps; ftactic =>
-            refine wpRoInd_call_m hFile hFl h2 fun ⟨rc, ⟨⟩⟩ m3 ⟨leaked, Rl, hm3, hdest⟩ => ?_
-            sym => fsteps; ftactic =>
-              refine wpRoInd_call_m hRtDest hRd hdest fun () m4 hq => ?_
-              by_cases hrc : rc = 0#32
-              · subst hrc
-                by_cases hlk : leaked ≠ 0#64
-                · simp only [hlk] at hq; sym => fsteps
-                · simp only [hlk] at hq
-                  have hl0 : leaked = 0#64 := Classical.not_not.mp hlk; subst hl0; sym => fsteps
-              · simp only [hrc, false_and, ↓reduceIte] at hq; sym => fsteps
+        refine wpRoInd_call_m hRtInit hRi h0 fun () m1 h1 => ?_
+        sym => fsteps; ftactic =>
+          refine wpRoInd_call_m hAddReg hAr h1 fun ⟨ok, ⟨⟩⟩ m2 h2 => ?_
+          dsimp only at h2 ⊢
+          by_cases hok : ok = 0#64
+          · rw [ite_eq_left hok] at h2; subst hok; sym => fsteps; ftactic =>
+              exact wpRoInd_call_m hRtDest hRd h2 fun () _ hq => by sym => fsteps
+          · rw [ite_eq_right hok] at h2; sym => fsteps; ftactic =>
+              refine wpRoInd_call_m hRun hRn h2 fun ⟨rc, ⟨⟩⟩ m3 ⟨leaked, Rl, hm3, hdest⟩ => ?_
+              dsimp only at hdest ⊢
+              sym => fsteps; ftactic =>
+                refine wpRoInd_call_m hRtDest hRd hdest fun () m4 hq => ?_
+                by_cases hrc : rc = 0#64
+                · subst hrc
+                  by_cases hlk : leaked ≠ 0#64
+                  · simp only [hlk] at hq; sym => fsteps
+                  · simp only [hlk] at hq
+                    have hl0 : leaked = 0#64 := Classical.not_not.mp hlk; subst hl0; sym => fsteps
+                · simp only [hrc, false_and, ↓reduceIte] at hq; sym => fsteps
+  clear hJ0
+  by_cases hoh : oh = 0#64
+  · rw [ite_eq_left hoh] at h; subst hoh
+    have hgo := hAfter m h; clear hAfter; sym => fsteps
+  · rw [ite_eq_right hoh] at h; rcases h with ⟨old, Roh, hm, hk⟩
+    sym => fsteps; ftactic => apply hk; framecalc
 
 /-! ## 5. Single-File Soundness Bridge on `lkSfDeclLoopSpec` & Concrete Non-Vacuity Witnesses -/
 
@@ -2279,185 +2263,6 @@ theorem lkSfDeclLoopSpec_sound_unbounded
         obtain ⟨lk', e', hEnv', hSeq'⟩ := hF hrcF
         exact ⟨lk', e', hEnv', .cons hSt1 hSeq'⟩
 
-/-! ## 6. Concrete Finite-`Mem 64` Non-Vacuity Witnesses (`<= std3`, `#assert_std3`) -/
-
-@[expose] def nvSfBase : BitVec 64 := 0x20000#64
-@[expose] def nvSfEnvPtr : BitVec 64 := 0x20000#64
-@[expose] def nvSfDeclsPtr : BitVec 64 := 0x20038#64
-@[expose] def nvSfStPtr : BitVec 64 := 0x20A00#64
-
-/-- Concrete finite `Mem 64` holding `cell64 (nvSfEnvPtr + 48) 0` (local-only `upstream_env = 0`)
-and contiguous 2-entry declaration pointer array `[0x30000#64, 0x30100#64]` at `nvSfDeclsPtr`. -/
-@[expose] def nvSfMem0 : Mem 64 :=
-  (bytes64 [0#64, 0x30000#64, 0x30100#64]).At (nvSfEnvPtr + 48#64)
-
-private theorem nvSfMem0_split :
-    (cell64 (nvSfEnvPtr + 48#64) 0#64 ⋆
-     cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (0 * 8)) 0x30000#64 ⋆
-     cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (1 * 8)) 0x30100#64) nvSfMem0 := by
-  let b0 := Int.toBytes 8 (0#64 : BitVec 64).toInt
-  let b1 := Int.toBytes 8 (0x30000#64 : BitVec 64).toInt
-  let b2 := Int.toBytes 8 (0x30100#64 : BitVec 64).toInt
-  have h1 : nvSfMem0 = ((b0 ++ b1) ++ b2).At (nvSfEnvPtr + 48#64) := by
-    simp [nvSfMem0, bytes64, b0, b1, b2, List.append_assoc]
-  have ha := Mem.At_append_sep (b0 ++ b1) b2 (nvSfEnvPtr + 48#64) (by decide)
-  have hb := Mem.At_append_sep b0 b1 (nvSfEnvPtr + 48#64) (by decide)
-  have hmem : ((Eq (b0.At (nvSfEnvPtr + 48#64)) ⋆
-      Eq (b1.At (nvSfEnvPtr + 48#64 + BitVec.ofNat 64 b0.length))) ⋆
-      Eq (b2.At (nvSfEnvPtr + 48#64 + BitVec.ofNat 64 (b0 ++ b1).length))) nvSfMem0 := by
-    rw [← hb, ← ha]; exact h1
-  have e0 : nvSfEnvPtr + 48#64 + BitVec.ofNat 64 b0.length =
-      nvSfDeclsPtr + BitVec.ofNat 64 (0 * 8) := by decide
-  have e1 : nvSfEnvPtr + 48#64 + BitVec.ofNat 64 (b0 ++ b1).length =
-      nvSfDeclsPtr + BitVec.ofNat 64 (1 * 8) := by decide
-  rw [e0, e1] at hmem
-  change ((cell64 (nvSfEnvPtr + 48#64) 0#64 ⋆
-      cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (0 * 8)) 0x30000#64) ⋆
-      cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (1 * 8)) 0x30100#64) nvSfMem0 at hmem
-  framecalc using hmem
-
-private theorem nvSfMem0_envUp : ∃ R, (cell64 (nvSfEnvPtr + 48#64) 0#64 ⋆ R) nvSfMem0 := by
-  have hs := nvSfMem0_split; exact ⟨_, by framecalc using hs⟩
-private theorem nvSfMem0_decl0 :
-    ∃ R, (cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (0 * 8)) 0x30000#64 ⋆ R) nvSfMem0 := by
-  have hs := nvSfMem0_split; exact ⟨_, by framecalc using hs⟩
-private theorem nvSfMem0_decl1 :
-    ∃ R, (cell64 (nvSfDeclsPtr + BitVec.ofNat 64 (1 * 8)) 0x30100#64 ⋆ R) nvSfMem0 := by
-  have hs := nvSfMem0_split; exact ⟨_, by framecalc using hs⟩
-
-private def nvSfMalSpec : Spec [i64, i64] [i64] := fun _ m Q _ => Q (nvSfStPtr, ()) m
-private def nvSfFreeSpec : Spec [i64, i64] [] := fun _ m Q _ => Q () m
-private def nvSfStInitSpec : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (1#32, ()) m
-private def nvSfStDestSpec : Spec [i64] [] := fun _ m Q _ => Q () m
-private def nvSfDeclOkSpec : Spec [i64, i64, i64, i64, i32, i64] [i32] :=
-  fun _ m Q _ => Q (0#32, ()) m
-
-private def nvSfEnv : Env := fun f as bs xs m Q X =>
-  match f, as, bs with
-  | "c0_mheap_malloc", [.bits 64, .bits 64], [.bits 64] => nvSfMalSpec xs m Q X
-  | "c0_mheap_free", [.bits 64, .bits 64], [] => nvSfFreeSpec xs m Q X
-  | "lk_tc_state_init", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
-      nvSfStInitSpec xs m Q X
-  | "lk_tc_state_destroy", [.bits 64], [] => nvSfStDestSpec xs m Q X
-  | "lk_sf_check_decl_hooks",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 32, .bits 64], [.bits 32] =>
-      nvSfDeclOkSpec xs m Q X
-  | "lk_sf_check_decls_hooks",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
-      lkSfCheckDeclsHooksSpec nvSfMalSpec nvSfFreeSpec nvSfStInitSpec nvSfStDestSpec
-        nvSfDeclOkSpec xs m Q X
-  | _, _, _ => False
-
-/-- Concrete finite-`Mem 64` non-vacuity witness 1 (`nv_lk_sf_check_decls_empty`, `<= std3`):
-running `lk_sf_check_decls` on `n_decls = 0` from empty `LkEnv` (`upstream_env = 0#64`) accepts
-with `rc = 0#32` and yields `WFStd3B (≤ 8)` and `WFStd3StdHooks` for `VEnv.empty`! -/
-theorem nv_lk_sf_check_decls_empty :
-    ∃ (Γ : Env) (m0 : Mem 64),
-      Func.wpRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) lk_sf_check_decls.body
-        (nvSfBase, 0#64, nvSfEnvPtr, nvSfDeclsPtr, 0#64, ()) m0
-        (fun (rc, ()) _ =>
-          rc = 0#32 ∧ WFStd3B (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ∧
-          WFStd3StdHooks Spec.VEnv.empty)
-        (fun _ _ _ _ => False) := by
-  refine ⟨nvSfEnv, nvSfMem0, ?_⟩
-  refine lk_sf_check_decls_wp RoState.empty nvSfEnv (fun _ _ _ _ _ _ _ => False)
-    (S_declsH := lkSfCheckDeclsHooksSpec nvSfMalSpec nvSfFreeSpec nvSfStInitSpec
-      nvSfStDestSpec nvSfDeclOkSpec)
-    (lkSfCheckDeclsHooksSpec_mono (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-      (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-      (fun _ _ _ _ _ _ h f => f _ _ h))
-    (fun _ _ _ _ h => h) nvSfBase 0#64 nvSfEnvPtr nvSfDeclsPtr 0#64 nvSfMem0 _ _ ?_
-  dsimp only [lkCps, lkSfCheckDeclsHooksSpec]
-  rw [ite_eq_right (by unfold nvSfBase nvSfEnvPtr; decide)]
-  obtain ⟨R0, hm0⟩ := nvSfMem0_envUp
-  refine ⟨0#64, R0, hm0, ?_⟩
-  simp only [ne_eq, not_true_eq_false, ↓reduceIte, false_and, nvSfMalSpec, nvSfStInitSpec,
-    nvSfStDestSpec, nvSfFreeSpec]
-  rw [ite_eq_right (by unfold nvSfStPtr; decide), ite_eq_right (by decide)]
-  exact ⟨[], rfl, by decide, ⟨rfl, .empty, .empty⟩⟩
-
-/-- Concrete finite-`Mem 64` non-vacuity witness 2 (`nv_lk_sf_check_decls_step`, `<= std3`):
-running `lk_sf_check_decls_hooks` on a concrete non-empty 2-declaration pointer array
-`[0x30000#64, 0x30100#64]` representing `[Eq, False]` from empty `LkEnv` (`upstream_env = 0#64`)
-accepts with `rc = 0#32`, yields `WFStd3B (≤ 8)` and `WFStd3StdHooks` (`envPreludeFullStd3`),
-and proves **no bounded-universe derivation inhabits `False`**! -/
-theorem nv_lk_sf_check_decls_step :
-    ∃ (Γ : Env) (m0 : Mem 64),
-      Func.wpRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) lk_sf_check_decls_hooks.body
-        (nvSfBase, 0#64, nvSfEnvPtr, nvSfDeclsPtr, 2#64, 0#64, ()) m0
-        (fun (rc, ()) _ =>
-          rc = 0#32 ∧
-          WFStd3B (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 ∧
-          envPreludeFullStd3.WFStd3 ∧
-          (¬ ∃ t, HasTypeB (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 0
-            (fun _ => 0) [] t (.const vNameFalse [])))
-        (fun _ _ _ _ => False) := by
-  refine ⟨nvSfEnv, nvSfMem0, ?_⟩
-  refine lk_sf_check_decls_hooks_wp RoState.empty nvSfEnv (fun _ _ _ _ _ _ _ => False)
-    (S_mal := nvSfMalSpec) (S_free := nvSfFreeSpec) (S_stInit := nvSfStInitSpec)
-    (S_stDest := nvSfStDestSpec) (S_decl := nvSfDeclOkSpec)
-    (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ nvSfMem0 _ _ ?_
-  dsimp only [lkSfCheckDeclsHooksSpec]
-  rw [ite_eq_right (by unfold nvSfBase nvSfEnvPtr; decide)]
-  obtain ⟨R0, hm0⟩ := nvSfMem0_envUp
-  refine ⟨0#64, R0, hm0, ?_⟩
-  rw [ite_eq_right (by decide), ite_eq_right (by unfold nvSfDeclsPtr; decide)]
-  dsimp only [nvSfMalSpec, nvSfStInitSpec, nvSfStDestSpec, nvSfFreeSpec, nvSfDeclOkSpec, lkCps]
-  rw [ite_eq_right (by unfold nvSfStPtr; decide), ite_eq_right (by decide)]
-  refine ⟨[0x30000#64, 0x30100#64], rfl, by decide, nvSfMem0_decl0, ?_⟩
-  unfold lkCps nvSfDeclOkSpec; dsimp only
-  rw [ite_eq_right (by decide)]
-  refine ⟨nvSfMem0_decl1, ?_⟩
-  unfold lkCps; dsimp only
-  rw [ite_eq_right (by decide)]
-  exact ⟨rfl, nv_prelude_fullStd3_wfStd3B8, nv_prelude_fullStd3_wfStd3,
-    nv_prelude_fullStd3_consistent_bounded⟩
-
-/-- Concrete non-vacuity witness 3 (`nv_lk_sf_mode_v_cb_live_fire`, `<= std3`):
-proves that `progCopyXor` genuinely executes via `runSafeLqb0` & `evalFuelFree` to
-`(4, sampleOutBuf)`, AND `lk_sf_check_decls_hooks` with **non-null `hooks = 0x20B00#64 ≠ 0#64`**
-fires the live Mode-V hook slot and accepts (`rc = 0#32`) while preserving `upstream_env = 0#64`
-and consistency! -/
-theorem nv_lk_sf_mode_v_cb_live_fire :
-    ∃ (hooksPtr : BitVec 64) (Γ : Env) (m0 : Mem 64),
-      hooksPtr ≠ 0#64 ∧
-      runSafeLqb0 (encodeMod0 progCopyXor) sampleInBuf 8 (2 ^ 6) = .ok (4, sampleOutBuf) ∧
-      (∀ (hsafe : ∃ e, (runSafeLqb0 (encodeMod0 progCopyXor) sampleInBuf 8 (2 ^ e)).isOk),
-        evalFuelFree (encodeMod0 progCopyXor) sampleInBuf 8 hsafe = (4, sampleOutBuf)) ∧
-      Func.wpRoInd RoState.empty Γ (fun _ _ _ _ _ _ _ => False) lk_sf_check_decls_hooks.body
-        (nvSfBase, 0#64, nvSfEnvPtr, nvSfDeclsPtr, 1#64, hooksPtr, ()) m0
-        (fun (rc, ()) _ =>
-          rc = 0#32 ∧
-          WFStd3B (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 ∧
-          (¬ ∃ t, HasTypeB (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 0
-            (fun _ => 0) [] t (.const vNameFalse [])))
-        (fun _ _ _ _ => False) := by
-  refine ⟨0x20B00#64, nvSfEnv, nvSfMem0, by decide, nv_progCopyXor_runSafe,
-    fun h => nv_progCopyXor_evalFuelFree h, ?_⟩
-  refine lk_sf_check_decls_hooks_wp RoState.empty nvSfEnv (fun _ _ _ _ _ _ _ => False)
-    (S_mal := nvSfMalSpec) (S_free := nvSfFreeSpec) (S_stInit := nvSfStInitSpec)
-    (S_stDest := nvSfStDestSpec) (S_decl := nvSfDeclOkSpec)
-    (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ _ _ h f => f _ _ h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ nvSfMem0 _ _ ?_
-  dsimp only [lkSfCheckDeclsHooksSpec]
-  rw [ite_eq_right (by unfold nvSfBase nvSfEnvPtr; decide)]
-  obtain ⟨R0, hm0⟩ := nvSfMem0_envUp
-  refine ⟨0#64, R0, hm0, ?_⟩
-  rw [ite_eq_right (by decide), ite_eq_right (by unfold nvSfDeclsPtr; decide)]
-  dsimp only [nvSfMalSpec, nvSfStInitSpec, nvSfStDestSpec, nvSfFreeSpec, nvSfDeclOkSpec, lkCps]
-  rw [ite_eq_right (by unfold nvSfStPtr; decide), ite_eq_right (by decide)]
-  refine ⟨[0x30000#64], rfl, by decide, nvSfMem0_decl0, ?_⟩
-  unfold lkCps nvSfDeclOkSpec; dsimp only
-  rw [ite_eq_right (by decide)]
-  exact ⟨rfl, nv_prelude_fullStd3_wfStd3B8, nv_prelude_fullStd3_consistent_bounded⟩
-
 end
 
 private theorem lkSfWp_std3_bundle : True := by
@@ -2479,8 +2284,7 @@ private theorem lkSfWp_std3_bundle : True := by
   let _ := @lk_sf_check_file_from_empty_wp; let _ := @lk_sf_check_decls_native_wp
   let _ := @lk_sf_check_file_native_wp; let _ := @lk_sf_check_arena_native_wp
   let _ := @lkSfDeclLoopSpec_sound_bounded; let _ := @lkSfDeclLoopSpec_sound_unbounded
-  let _ := @nv_lk_sf_check_decls_empty; let _ := @nv_lk_sf_check_decls_step
-  let _ := @nv_lk_sf_mode_v_cb_live_fire; trivial
+  trivial
 
 #assert_std3 lkSfWp_std3_bundle
 
