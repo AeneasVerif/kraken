@@ -18,7 +18,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # X64 Layer 1 (`Rt`) + Layer 1b (`Acc`) Verified `DirectCertGen` Plan
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`: lowers Layer 1
-(`438` fns, `0` externs, `0` `callInd`, `maxBound ≤ 4096`) and Layer 1b (`13` fns,
+(`460` fns, `0` externs, `0` `callInd`, `maxBound ≤ 4096`) and Layer 1b (`13` fns,
 `indBudget := 2048` for host `accel_cb` with runtime `ScopedAccelGuard`, `maxBound ≤ 8192`),
 emitting computable chunked `AllCode` streams (`compile := true`) for direct ELF64 emission.
 -/

@@ -83,6 +83,9 @@ static_assert(!std::is_trivially_copyable<LkObjRet>::value, "LkObjRet sret ABI")
 extern LkObjRet lk_real_whnf_core(
     void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj)
     __asm__("__real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb");
+extern LkObjRet lk_real_whnf_core_cached(
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache)
+    __asm__("__real__ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb");
 extern LkObjRet lk_real_whnf(void* tc, lean_object* const* e_ptr)
     __asm__("__real__ZN4lean12type_checker4whnfERKNS_4exprE");
 extern uint8_t lk_real_is_def_eq(
@@ -111,6 +114,10 @@ __attribute__((visibility("default")))
 LkObjRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj)
     __asm__("__wrap__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb");
+__attribute__((visibility("default")))
+LkObjRet lk_wrap_whnf_core_cached(
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache)
+    __asm__("__wrap__ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb");
 __attribute__((visibility("default")))
 LkObjRet lk_wrap_whnf(void* tc, lean_object* const* e_ptr)
     __asm__("__wrap__ZN4lean12type_checker4whnfERKNS_4exprE");
@@ -284,6 +291,7 @@ static LkHookConfig g_cfg;
 static LkWpHookConfig g_wp_cfg;
 static u64 g_nm_CallSafeWithin = 0ULL;
 static lean_object* g_nm_Nat_zero = nullptr;
+static lean_object* g_nm_Quots[4] = { nullptr, nullptr, nullptr, nullptr };
 static lean_object* g_expr_lit_zero = nullptr;
 static lean_object* g_expr_res_ok_prod_nat_nat = nullptr;
 static lean_object* g_expr_prod_mk_nat_nat = nullptr;
@@ -312,6 +320,16 @@ static void lk_init_once(void) {
   lean_inc(nm_Nat);
   g_nm_Nat_zero = lean_name_mk_string(nm_Nat, lean_mk_string("zero"));
   lean_mark_persistent(g_nm_Nat_zero);
+
+  lean_object* nm_Quot = lean_name_mk_string(lean_box(0), lean_mk_string("Quot"));
+  lean_mark_persistent(nm_Quot);
+  g_nm_Quots[0] = nm_Quot;
+  static const char* const kQuotSub[3] = { "mk", "lift", "ind" };
+  for (int qi = 0; qi < 3; qi++) {
+    lean_inc(nm_Quot);
+    g_nm_Quots[qi + 1] = lean_name_mk_string(nm_Quot, lean_mk_string(kQuotSub[qi]));
+    lean_mark_persistent(g_nm_Quots[qi + 1]);
+  }
 
   lean_object* lit0 = lean_alloc_ctor(0, 1, 0);
   lean_ctor_set(lit0, 0, lean_box(0));
@@ -517,6 +535,7 @@ struct LkEnvCacheEntry {
   u64 cache_opt;
   u64 tree;
   u64 verified_pins;
+  uint8_t quot_init;
 };
 static constexpr size_t LK_ENV_CACHE_CAP = 8u;
 static pthread_mutex_t g_env_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -548,8 +567,58 @@ static uint64_t lk_fnv1a64(const uint8_t* data, size_t len) noexcept {
   return h;
 }
 
+/* TCB-P0-1: require `env.quotInit == 1` and all 4 canonical `Quot*` constants to exist as
+ * `ConstantInfo.quotInfo` (tag 4, exact kinds 0..3) in upstream `env`, read-only C0 `env`, and
+ * local `lk_env`, blocking standalone `.olean` `def Quot := α` + `Quot.sound` RCE attacks. */
+static bool lk_verify_quot_initialized(lean_object* env, LkFkEnvBuf* lk_env) {
+  if (!env || lean_is_scalar(env)) return false;
+  uint8_t qi = lean_ctor_get_uint8(env, lean_ctor_num_objs(env) * sizeof(void*));
+  if (qi == 0u) return false;
+  if (lk_env != nullptr) {
+    LkFkEnv* le = (LkFkEnv*)lk_env;
+    if (le->quot_init == 0u && qi == 0u) return false;
+  }
+  u64 pbuf[64];
+  for (uint32_t k = 0u; k < 4u; k++) {
+    lean_object* nm = g_nm_Quots[k];
+    if (!nm) return false;
+    lean_inc(env);
+    lean_inc(nm);
+    LkObjRet opt(lean_environment_find(env, nm));
+    if (!opt.m_obj || lean_is_scalar(opt.m_obj) || lean_obj_tag(opt.m_obj) != LK_H_OPT_SOME) {
+      return false;
+    }
+    lean_object* ci = lean_ctor_get(opt.m_obj, 0u);
+    if (!ci || lean_is_scalar(ci) || lean_obj_tag(ci) != 4u /* ConstantInfo.quotInfo */) {
+      return false;
+    }
+    lean_object* qv = lean_ctor_get(ci, 0u);
+    if (!qv || lean_is_scalar(qv) || lean_ctor_get_uint8(qv, sizeof(void*)) != (uint8_t)k) {
+      return false;
+    }
+    u64 ro_ci = lk_ro_env_find((u64)(uintptr_t)env, (u64)(uintptr_t)nm, (u64)(uintptr_t)pbuf, 64ULL);
+    if (ro_ci == 0ULL || (ro_ci & 1ULL) != 0ULL) return false;
+    lean_object* rci = (lean_object*)(uintptr_t)ro_ci;
+    if (lean_obj_tag(rci) != 4u) return false;
+    lean_object* rqv = lean_ctor_get(rci, 0u);
+    if (!rqv || lean_is_scalar(rqv) || lean_ctor_get_uint8(rqv, sizeof(void*)) != (uint8_t)k) {
+      return false;
+    }
+    if (lk_env != nullptr) {
+      uint64_t lci = lk_fk_env_find(lk_env, (uint64_t)(uintptr_t)nm);
+      if (lci == 0ULL || lk_cinfo_kind(lci) != 4u || lk_quot_val_kind(lk_cinfo_val(lci)) != k) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 static bool lk_verify_pins_cached(
-    lean_object* env, const LkPinEntry* pins, u64 num_pins, LkHookWorklist* wl) {
+    lean_object* env, LkFkEnvBuf* lk_env, const LkPinEntry* pins, u64 num_pins,
+    LkHookWorklist* wl) {
+  if (!lk_verify_quot_initialized(env, lk_env)) return false;
+  uint8_t qi = lean_ctor_get_uint8(env, lean_ctor_num_objs(env) * sizeof(void*));
   lean_object* cmap = lean_ctor_get(env, LK_H_ENV_CONSTANTS_IDX);
   lean_object* local_root = lean_ctor_get(cmap, LK_H_CMAP_LOCAL_IDX);
   lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
@@ -564,7 +633,8 @@ static bool lk_verify_pins_cached(
     for (size_t i = 0; i < g_env_cache_len; i++) {
       if (g_env_cache[i].cmap == cmap && g_env_cache[i].local_root == k_local &&
           g_env_cache[i].iconsts == k_iconsts && g_env_cache[i].cache_opt == k_cache &&
-          g_env_cache[i].tree == k_tree && g_env_cache[i].verified_pins >= num_pins) {
+          g_env_cache[i].tree == k_tree && g_env_cache[i].quot_init == qi &&
+          g_env_cache[i].verified_pins >= num_pins) {
         return true;
       }
     }
@@ -595,7 +665,7 @@ static bool lk_verify_pins_cached(
   for (size_t i = 0; i < g_env_cache_len; i++) {
     if (g_env_cache[i].cmap == cmap && g_env_cache[i].local_root == k_local &&
         g_env_cache[i].iconsts == k_iconsts && g_env_cache[i].cache_opt == k_cache &&
-        g_env_cache[i].tree == k_tree) {
+        g_env_cache[i].tree == k_tree && g_env_cache[i].quot_init == qi) {
       if (num_pins > g_env_cache[i].verified_pins) g_env_cache[i].verified_pins = num_pins;
       return true;
     }
@@ -605,7 +675,7 @@ static bool lk_verify_pins_cached(
   if (slot < g_env_cache_len && g_env_cache[slot].cmap != nullptr) {
     lean_dec(g_env_cache[slot].cmap);
   }
-  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree, num_pins };
+  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree, num_pins, qi };
   g_env_cache_next = (slot + 1u) % LK_ENV_CACHE_CAP;
   return true;
 }
@@ -863,7 +933,7 @@ static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb
 
   const LkPinEntry* pins = is_wp ? g_wp_cfg.pins : g_cfg.pins;
   u64 num_pins = is_wp ? g_wp_cfg.num_pins : g_cfg.num_pins;
-  if (!lk_verify_pins_cached(env, pins, num_pins, &wl)) {
+  if (!lk_verify_pins_cached(env, actx->lk_env, pins, num_pins, &wl)) {
     __atomic_fetch_add(is_wp ? &g_lk_wp_jit_reject_cnt : &g_lk_hook_reject_cnt,
                        1ULL, __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
@@ -1340,120 +1410,6 @@ static bool lk_cmp_name_list(uint64_t a, uint64_t b) {
   return ((a & 1ULL) != 0ULL && (b & 1ULL) != 0ULL);
 }
 
-struct LkExprPair {
-  uint64_t a;
-  uint64_t b;
-};
-
-struct LkPairSet {
-  LkExprPair* entries = nullptr;
-  size_t cap = 0u;
-  size_t len = 0u;
-  ~LkPairSet() noexcept { free(entries); }
-  LkPairSet() noexcept = default;
-  LkPairSet(const LkPairSet&) = delete;
-  LkPairSet& operator=(const LkPairSet&) = delete;
-
-  static inline size_t hash_pair(uint64_t a, uint64_t b) noexcept {
-    uint64_t h = a * 0x9e3779b97f4a7c15ULL ^ (b * 0xbf58476d1ce4e5b9ULL);
-    h ^= h >> 30;
-    h *= 0x94d049bb133111ebULL;
-    h ^= h >> 31;
-    return (size_t)h;
-  }
-
-  bool insert_new(uint64_t a, uint64_t b) {
-    if (cap == 0u || (len + 1u) * 2u > cap) {
-      size_t ncap = (cap == 0u) ? 64u : (cap * 2u);
-      LkExprPair* ne = (LkExprPair*)calloc(ncap, sizeof(LkExprPair));
-      if (!ne) abort();
-      size_t nmask = ncap - 1u;
-      for (size_t i = 0; i < cap; i++) {
-        if (entries[i].a != 0ULL || entries[i].b != 0ULL) {
-          size_t idx = hash_pair(entries[i].a, entries[i].b) & nmask;
-          while (ne[idx].a != 0ULL || ne[idx].b != 0ULL) idx = (idx + 1u) & nmask;
-          ne[idx] = entries[i];
-        }
-      }
-      free(entries);
-      entries = ne;
-      cap = ncap;
-    }
-    size_t mask = cap - 1u;
-    size_t idx = hash_pair(a, b) & mask;
-    while (entries[idx].a != 0ULL || entries[idx].b != 0ULL) {
-      if (entries[idx].a == a && entries[idx].b == b) return false;
-      idx = (idx + 1u) & mask;
-    }
-    entries[idx].a = a;
-    entries[idx].b = b;
-    len++;
-    return true;
-  }
-};
-
-/* Iterative, DAG-memoized structural Expr equality with exact BinderInfo (byte +40 on lam/forallE)
- * and exact letE.nondep (byte +48 on letE), allowing only hygienic macro-scope IH binder-name
- * placement (`a_ih._@.*` vs `a._@.*._ih`) on generated recursors.
- * NOTE (Wave-4 open item): this binder-name relaxation on `_hyg` recursor names is tracked
- * for closure in Wave 4 once `Core/Name.lean` adds `_hyg` macro-scope `append` parity. */
-static bool lk_expr_eq_bi_exact(void* rt, uint64_t root_a, uint64_t root_b) {
-  if (root_a == root_b) return true;
-  if (lk_fk_expr_equal(rt, root_a, root_b) == 1u) return true;
-  if (lk_fk_expr_eqv(rt, root_a, root_b) != 1u) return false;
-
-  LkHeapBuf<LkExprPair> stk;
-  LkPairSet visited;
-  size_t sp = 0u;
-  auto push_pair = [&](uint64_t x, uint64_t y) {
-    if (x == y) return;
-    if (!visited.insert_new(x, y)) return;
-    if (sp >= stk.size()) {
-      size_t ncap = (stk.size() == 0u) ? 64u : (stk.size() * 2u);
-      if (!stk.resize(ncap)) abort();
-    }
-    stk.data()[sp++] = { x, y };
-  };
-
-  push_pair(root_a, root_b);
-  size_t steps = 0u;
-  while (sp > 0u) {
-    if (++steps > 2000000u) return false;
-    LkExprPair cur = stk.data()[--sp];
-    uint64_t a = cur.a;
-    uint64_t b = cur.b;
-    if (a == b) continue;
-    if (lk_fk_expr_equal(rt, a, b) == 1u) continue;
-    if (lk_fk_expr_eqv(rt, a, b) != 1u) return false;
-    u32 ta = lk_obj_tag(a);
-    if (ta != lk_obj_tag(b)) return false;
-    if (ta == 5u /* app */) {
-      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-      push_pair(lk_ctor_get(a, 0u), lk_ctor_get(b, 0u));
-    } else if (ta == 6u /* lam */ || ta == 7u /* forallE */) {
-      /* Exact BinderInfo u8 at scalar offset +8 (object byte +40: 8 hdr + 24 objs + 8 Data). */
-      uint8_t bia = *(const uint8_t*)((const uint8_t*)(uintptr_t)a + 40u);
-      uint8_t bib = *(const uint8_t*)((const uint8_t*)(uintptr_t)b + 40u);
-      if (bia != bib) return false;
-      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
-      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-    } else if (ta == 8u /* letE */) {
-      /* Exact letE.nondep u8 at scalar offset +8 (object byte +48: 8 hdr + 32 objs + 8 Data). */
-      uint8_t nda = *(const uint8_t*)((const uint8_t*)(uintptr_t)a + 48u);
-      uint8_t ndb = *(const uint8_t*)((const uint8_t*)(uintptr_t)b + 48u);
-      if (nda != ndb) return false;
-      push_pair(lk_ctor_get(a, 3u), lk_ctor_get(b, 3u));
-      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
-      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-    } else if (ta == 10u /* mdata */) {
-      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-    } else if (ta == 11u /* proj */) {
-      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
-    }
-  }
-  return true;
-}
-
 static bool lk_cmp_reducibility_hints(uint64_t a, uint64_t b) {
   if (a == b) return true;
   bool sa = (a & 1ULL) != 0ULL;
@@ -1488,9 +1444,7 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
     fprintf(stderr, "CMP_DIFF lparams kind=%u\n", (unsigned)k);
     return false;
   }
-  bool ty_ok = (k == 7u)
-      ? lk_expr_eq_bi_exact(rt, lk_cinfo_type(ours), lk_cinfo_type(up))
-      : (lk_fk_expr_equal(rt, lk_cinfo_type(ours), lk_cinfo_type(up)) == 1u);
+  bool ty_ok = (lk_fk_expr_equal(rt, lk_cinfo_type(ours), lk_cinfo_type(up)) == 1u);
   if (!ty_ok) {
     u32 eqv = lk_fk_expr_eqv(rt, lk_cinfo_type(ours), lk_cinfo_type(up));
     fprintf(stderr, "CMP_DIFF type kind=%u eqv=%u\n", (unsigned)k, (unsigned)eqv);
@@ -1528,7 +1482,11 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
            lk_unbox(lk_induct_val_nnested(ov)) == lk_unbox(lk_induct_val_nnested(uv)) &&
            lk_induct_val_is_rec(ov) == lk_induct_val_is_rec(uv) &&
            lk_induct_val_is_unsafe(ov) == lk_induct_val_is_unsafe(uv) &&
-           lk_induct_val_is_reflexive(ov) == lk_induct_val_is_reflexive(uv) &&
+           lk_induct_val_is_impredicative(ov) == lk_induct_val_is_impredicative(uv) &&
+           lk_induct_val_is_k(ov) == lk_induct_val_is_k(uv) &&
+           lk_induct_val_has_projections(ov) == lk_induct_val_has_projections(uv) &&
+           lk_induct_val_has_eta(ov) == lk_induct_val_has_eta(uv) &&
+           lk_induct_val_has_large_elim(ov) == lk_induct_val_has_large_elim(uv) &&
            lk_cmp_name_list(lk_induct_val_all(ov), lk_induct_val_all(uv)) &&
            lk_cmp_name_list(lk_induct_val_ctors(ov), lk_induct_val_ctors(uv));
   } else if (k == 6u) {
@@ -1554,7 +1512,7 @@ static bool lk_cmp_cinfo_exact(void* rt, uint64_t ours, uint64_t up) {
       uint64_t x1 = lk_ctor_get(r1, 0u), x2 = lk_ctor_get(r2, 0u);
       if (lk_name_eq(nullptr, lk_rec_rule_ctor(x1), lk_rec_rule_ctor(x2)) != 1u ||
           lk_unbox(lk_rec_rule_nfields(x1)) != lk_unbox(lk_rec_rule_nfields(x2)) ||
-          !lk_expr_eq_bi_exact(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2))) {
+          lk_fk_expr_equal(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2)) != 1u) {
         u32 eqv = lk_fk_expr_eqv(rt, lk_rec_rule_rhs(x1), lk_rec_rule_rhs(x2));
         fprintf(stderr, "CMP_DIFF rec rule rhs eqv=%u\n", (unsigned)eqv);
         return false;
@@ -1758,6 +1716,13 @@ LkObjRet lk_wrap_whnf_core(
   return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
 }
 
+LkObjRet lk_wrap_whnf_core_cached(
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache) {
+  __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
+  return lk_real_whnf_core_cached(tc, e_ptr, cheap_rec, cheap_proj, cache);
+}
+
 LkObjRet lk_wrap_whnf(void* tc, lean_object* const* e_ptr) {
   __atomic_fetch_add(&g_lk_whnf_cnt, 1ULL, __ATOMIC_RELAXED);
   __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
@@ -1809,6 +1774,11 @@ void lk_wrap_tc_ctor2(
 LkObjRet lk_wrap_whnf_core(void*, lean_object* const*, uint8_t, uint8_t) {
   __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
   lk_fail_closed_upstream("type_checker::whnf_core");
+}
+
+LkObjRet lk_wrap_whnf_core_cached(void*, lean_object* const*, uint8_t, uint8_t, uint8_t) {
+  __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::whnf_core_cached");
 }
 
 LkObjRet lk_wrap_whnf(void*, lean_object* const*) {

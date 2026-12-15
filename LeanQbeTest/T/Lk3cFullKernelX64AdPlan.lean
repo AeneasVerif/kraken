@@ -18,8 +18,8 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # X64 Layer 3a (`Ind`) + Layer 3b (`Ad`) Verified `DirectCertGen` Plan
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`: lowers Layer 3a
-(`94` fns, `indBudget := 163840`, `maxBound ≤ 262144`, stratified extern bounds
-`4096`/`8192`/`131072`) and Layer 3b (`42` fns, `indBudget := 262144`, `maxBound ≤ 524288`,
+(`106` fns, `indBudget := 163840`, `maxBound ≤ 262144`, stratified extern bounds
+`4096`/`8192`/`131072`) and Layer 3b (`57` fns, `indBudget := 278528`, `maxBound ≤ 524288`,
 stratified extern bounds `4096`/`8192`/`131072`/`262144`), eliminating all `callInd` cycles!
 -/
 
@@ -71,11 +71,13 @@ public section
   by_elab
     return Lean.toExpr (mkExtBoundsBy x64LegalTarget lkFkAdLayerExterns lkFkAdX64BoundOf)
 
-/-- Balanced 4-shard assignment for Layer 3a (`Ind`, isolating heavy `lk_ind_mk_rec_infos` in
-shard 0 and `lk_ind_mk_rec_rules` in shard 1 so parallel builds stay well below 24 GB RSS). -/
+/-- Balanced 4-shard assignment for Layer 3a (`Ind`, isolating heavy `mk_rec_infos` (`65`) in
+shard 0 and `mk_rec_rules` (`74`) in shard 1 so parallel builds stay well below 24 GB RSS). -/
 @[expose] def lkFkIndX64ShardOfIdx (idx : Nat) : Nat :=
-  if idx == 66 then 0
-  else if idx == 67 then 1
+  if idx == 65 then 0
+  else if idx == 74 then 1
+  else if idx == 88 then 2
+  else if idx == 76 then 3
   else 2 + (idx % 2)
 
 /-- Balanced 4-shard assignment for Layer 3b (`Ad`). -/

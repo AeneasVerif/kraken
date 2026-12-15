@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage T3 Full Verified LeanQbe ELF64 Kernel relinker for Lean 4.37.0 `leanchecker`.
+# Stage T3 Full Verified LeanQbe ELF64 Kernel relinker for Lean 4.38.0 `leanchecker`.
 #
 # Emits and links ALL FIVE LeanQbe-verified ELF64 `.o` objects directly into `leanchecker`
 # via `ld.lld --wrap=` (zero `PrintC`, zero host `cc` on verified LeanKernel code!):
@@ -147,6 +147,7 @@ bash "$SCRIPT_DIR/build_swapped_toolchain.sh" \
 cp "$HOOK_STAGE_DIR/.work/lk_wp_hook.o" "$WORK_DIR/"
 cp "$HOOK_STAGE_DIR/.work/jit_wp_emit.o" "$WORK_DIR/"
 cp "$HOOK_STAGE_DIR/.work/lk_trusted_pins.o" "$WORK_DIR/"
+cp "$HOOK_STAGE_DIR/.work/lk_replay_main.o" "$WORK_DIR/"
 cp "$HOOK_STAGE_DIR/.work/c0_growable_alloc.h" "$WORK_DIR/"
 cp "$HOOK_STAGE_DIR/.work/lk_accel_hook.h" "$WORK_DIR/"
 cp "$HOOK_STAGE_DIR/.work/lk_proof_gate.h" "$WORK_DIR/"
@@ -176,6 +177,7 @@ SHIM_DEFS=()
 # 7. Relink `leanchecker` via `ld.lld --wrap=` across ALL kernel & type_checker entrypoints!
 WRAP_SYMS=(
   "_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb"
+  "_ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb"
   "_ZN4lean12type_checker4whnfERKNS_4exprE"
   "_ZN4lean12type_checker9is_def_eqERKNS_4exprES3_"
   "_ZN4lean12type_checker10infer_typeERKNS_4exprE"
@@ -197,6 +199,7 @@ done
 SWAPPED_LC="$OUT_DIR/bin/leanchecker"
 t0_ns="$(date +%s%N)"
 "$CC_BIN" -O2 "${LINK_LD_FLAGS[@]}" "${WRAP_FLAGS[@]}" \
+  "$WORK_DIR/lk_replay_main.o" \
   "$WORK_DIR/lk_full_kernel_shim.o" \
   "$WORK_DIR/lk_add_decl_ind.o" \
   "$WORK_DIR/lk_tc_engine.o" \
@@ -207,7 +210,7 @@ t0_ns="$(date +%s%N)"
   "$TC/lib/lean/libleancpp.a" \
   -L"$TC/lib/lean" -L"$TC/lib" \
   -Wl,--start-group \
-    -lLeanChecker -lLake -lLean -lStd -lInit -lleanrt -lcadical \
+    -lLake -lLean -lStd -lInit -lleanrt -lcadical \
     -lLeanExport -lLeanIR -lLeanc -linitialize_minimal \
   -Wl,--end-group \
   -Wl,-Bstatic -lc++ -lc++abi -lunwind -lgmp -luv -lssl -lcrypto -Wl,-Bdynamic \

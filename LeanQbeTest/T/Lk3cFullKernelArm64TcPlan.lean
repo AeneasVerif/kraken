@@ -17,10 +17,11 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 /-!
 # Arm64 Layer 2 (`Tc`) Tarjan SCC Plan (`Lk3cFullKernelArm64TcPlan`)
 
-Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: condenses all `97`
-functions of `lkFkTcEngineSccMod` (Mode-V-aware `lk_tc_unfold_definition` inside Layer 2; `0`
-`callInd`, `0` `fnAddr`; exact stratified extern bounds `4096` for Layer 1 and `8192` for Layer
-1b), emitting computable `lkFkTcArm64AllCode` (`compile := true`) and `lkFkTcArm64PlanFnMeta`.
+Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: condenses all `135`
+Lean 4.38.0 (`c0++1`) functions of `lkFkTcEngineSccMod` (`79` acyclic singletons + `1` `56`-fn
+cyclic SCC; Mode-V-aware `lk_tc_unfold_definition` inside Layer 2; `0` `callInd`, `0` `fnAddr`;
+exact stratified extern bounds `4096` for Layer 1 and `8192` for Layer 1b) over
+`lkFkTcArm64Isa` (`postPair? := none`), emitting computable `lkFkTcArm64AllCode`.
 -/
 
 set_option autoImplicit false
@@ -34,6 +35,27 @@ open LeanQbeTest.T.Lk3cFullKernelSccElab
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3cFullKernelArm64TcPlan"
 
 public section
+
+@[expose, reducible] def lkFkTcArm64Isa : Isa :=
+  { armIsa with postPair? := none }
+
+@[expose, reducible] def lkFkTcArm64Target : Target :=
+  { armTarget with toIsa := lkFkTcArm64Isa }
+
+@[expose] def lkFkTcArm64Layout : TargetLayout lkFkTcArm64Target where
+  progSmall := armLayout.progSmall
+  layoutOf := armLayout.layoutOf
+  prog_layoutOf := armLayout.prog_layoutOf
+  labelsNodup := armLayout.labelsNodup
+  labelsUnique_layoutOf := armLayout.labelsUnique_layoutOf
+
+theorem lkFkTcArm64LabelClean : Rega.LabelClean lkFkTcArm64Isa := by
+  have h := armLabelClean
+  cases h
+  constructor <;> first
+    | assumption
+    | (intro _ _ _ _ hm; exact Or.inl hm)
+    | (intro _ hu; exact hu)
 
 @[expose] def lkFkTcArm64BoundOf (nm : Sym) : Nat :=
   if lkFkRtLiveNames.contains nm then 4096 else 8192
@@ -49,8 +71,8 @@ public section
   lkFkTcEngineSccMod.fns.map fun f => (f.name, 65536)
 
 run_cmd do
-  emitSccPlan "lkFkTcArm64" ``armIsa ``armLegalTarget ``lkFkTcEngineSccMod
-    ``lkFkTcArm64ExtBounds armIsa armLegalTarget 0 131072 65536
+  emitSccPlan "lkFkTcArm64" ``lkFkTcArm64Isa ``armLegalTarget ``lkFkTcEngineSccMod
+    ``lkFkTcArm64ExtBounds lkFkTcArm64Isa armLegalTarget 0 131072 65536
     lkFkTcArm64ExtBounds lkFkTcEngineSccMod.fns
 
 end

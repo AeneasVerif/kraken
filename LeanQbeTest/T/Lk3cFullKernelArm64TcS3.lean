@@ -5,26 +5,30 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.Lk3cFullKernelArm64TcPlan
+import LeanQbeTest.T.Lk3aTypeCheckerStagedElab
 import LeanQbe.T.MainCertSccElab
 import LeanQbe.T.FlatLemmas
-meta import LeanQbeTest.T.Lk3cFullKernelMeta
+meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbeTest.T.Lk3cFullKernelSccElab
 meta import LeanQbeTest.T.Lk3cFullKernelArm64TcPlan
 
-/-! Arm64 Layer 2 (`Tc`) programmatic SCC shard `3/4`. -/
+/-! Arm64 Layer 2 (`Tc`) staged SCC shard `3/12`. -/
 
 set_option autoImplicit false
 
 namespace LeanQbeTest.T.Lk3cFullKernelArm64TcS3
 
 open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbeTest.T.Lk3cFullKernelArm64TcPlan
-open LeanQbeTest.T.Lk3cFullKernelMeta
+open LeanQbeTest.T.Lk3cFullKernelSccElab
 
 public section
 
 run_cmd do
-  emitSccShard `LeanQbeTest.T.Lk3cFullKernelArm64TcPlan "lkFkTcArm64"
-    ``armIsa ``armLegalTarget 0 lkFkTcArm64PlanFnMeta 3 4
+  emitSccShardStaged `LeanQbeTest.T.Lk3cFullKernelArm64TcPlan "lkFkTcArm64"
+    ``lkFkTcArm64Isa ``armLegalTarget lkFkTcArm64Isa armLegalTarget 0
+    lkFkTcEngineSccMod.fns 3
 
 end
 

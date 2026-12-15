@@ -247,7 +247,9 @@ def saveCase (baseOlean outOlean : System.FilePath) (modNm : Name) (cs : Array C
   let mkInd (nm : Name) (lps : List Name) (np ni : Nat) (ty : Expr) (ctors : List (Name × Expr × Nat)) : Array ConstantInfo :=
     let iv : ConstantInfo := .inductInfo {{
       name := nm, levelParams := lps, type := ty, numParams := np, numIndices := ni,
-      all := [nm], ctors := ctors.map (·.1), numNested := 0, isRec := true, isUnsafe := false, isReflexive := false
+      all := [nm], ctors := ctors.map (·.1), numNested := 0, isRec := true, isUnsafe := false,
+      isImpredicative := false, isK := false, hasProjections := false, hasEta := false,
+      hasLargeElim := true
     }}
     let cvs := ctors.zipIdx.map fun ((cn, cty, nf), idx) =>
       ConstantInfo.ctorInfo {{
@@ -367,6 +369,7 @@ def saveCase (baseOlean outOlean : System.FilePath) (modNm : Name) (cs : Array C
         ld_flags = ["-fuse-ld=lld"]
     wrap_flags = [
         "-Wl,--wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb",
+        "-Wl,--wrap=_ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb",
         "-Wl,--wrap=_ZN4lean12type_checker4whnfERKNS_4exprE",
         "-Wl,--wrap=_ZN4lean12type_checker9is_def_eqERKNS_4exprES3_",
         "-Wl,--wrap=_ZN4lean12type_checker10infer_typeERKNS_4exprE",
@@ -445,6 +448,203 @@ def saveCase (baseOlean outOlean : System.FilePath) (modNm : Name) (cs : Array C
             f"up_tc=0, leaks=0 in full-swap)"
         ),
     }
+
+
+def _run_t3_8_forged_quot_regression(
+    sysroot: pathlib.Path,
+    full_swap_lc: pathlib.Path,
+    tmp: pathlib.Path,
+    work_lp: str,
+    run_leanchecker: Callable[..., tuple[int, str, str, float, dict[str, int]]],
+    assert_swap_clean: Callable[[str, dict[str, int]], None],
+) -> None:
+    """TCB-P0-1 regression: standalone `.olean` (no `quotDecl`, `def Quot := α` + pinned
+    `Quot.sound`) derives `False` -> `CallSafeWithin progOobLoad` in empty `lctx`; Mode-V JIT
+    MUST reject (`wp_jit_hits == 0`, `err_env_unpinned >= 1`) without executing native code!"""
+    qdir = tmp / "stage_t38_quot"
+    qdir.mkdir(parents=True, exist_ok=True)
+    forge_q = f"""import Lean
+import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger
+import LeanQbe.T.Examples.LeanKernel.Accel.Cert
+open Lean LeanQbe.T.Examples.LeanKernel.Accel LeanQbe.T.Examples.LeanKernel.Accel.Cert
+
+#eval show MetaM Unit from do
+  let env ← getEnv
+  -- Build hostile inductive `Quot` (with ctor `Quot.mk` + `hasProjections := true`, `hasLargeElim := true`)
+  -- plus `def Quot.lift` & `def Quot.ind` matching exact Lean 4.38.0 `Quot*` types (`Sort (max 1 u)`)!
+  let some qCI := env.find? ``Quot | throwError "missing Quot"
+  let some qmkCI := env.find? ``Quot.mk | throwError "missing Quot.mk"
+  let some qliftCI := env.find? ``Quot.lift | throwError "missing Quot.lift"
+  let some qindCI := env.find? ``Quot.ind | throwError "missing Quot.ind"
+  let u := Level.param `u
+  let v := Level.param `v
+  let sortU := Expr.sort u
+  let sortV := Expr.sort v
+  let prop := Expr.sort Level.zero
+  let relTy (a : Expr) :=
+    Expr.forallE `_ a (Expr.forallE `_ (a.liftLooseBVars 0 1) prop .default) .default
+  let qApp (a r : Expr) := Expr.app (Expr.app (Expr.const ``Quot [u]) a) r
+  let eqV (ty lhs rhs : Expr) := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [v]) ty) lhs) rhs
+  let mkApp (a r x : Expr) := Expr.app (Expr.app (Expr.app (Expr.const ``Quot.mk [u]) a) r) x
+  let liftCond :=
+    Expr.forallE `a (Expr.bvar 3)
+      (Expr.forallE `b (Expr.bvar 4)
+        (Expr.forallE `_ (Expr.app (Expr.app (Expr.bvar 4) (Expr.bvar 1)) (Expr.bvar 0))
+          (eqV (Expr.bvar 4) (Expr.app (Expr.bvar 3) (Expr.bvar 2)) (Expr.app (Expr.bvar 3) (Expr.bvar 1)))
+          .default) .default) .default
+  let indQuot : ConstantInfo := .inductInfo {{
+    name := ``Quot, levelParams := [`u], type := qCI.type,
+    numParams := 2, numIndices := 0, all := [``Quot], ctors := [``Quot.mk], numNested := 0,
+    isRec := false, isUnsafe := false, isImpredicative := false, isK := false,
+    hasProjections := true, hasEta := true, hasLargeElim := true
+  }}
+  let ctorQuotMk : ConstantInfo := .ctorInfo {{
+    name := ``Quot.mk, levelParams := [`u], type := qmkCI.type,
+    induct := ``Quot, cidx := 0, numParams := 2, numFields := 1, isUnsafe := false
+  }}
+  let defQuotLift : ConstantInfo := .defnInfo {{
+    name := ``Quot.lift, levelParams := [`u, `v], type := qliftCI.type,
+    value := Expr.lam `α sortU
+      (Expr.lam `r (relTy (Expr.bvar 0))
+        (Expr.lam `β sortV
+          (Expr.lam `f (Expr.forallE `_ (Expr.bvar 2) (Expr.bvar 1) .default)
+            (Expr.lam `_ liftCond
+              (Expr.lam `q (qApp (Expr.bvar 4) (Expr.bvar 3))
+                (Expr.app (Expr.bvar 2) (Expr.proj ``Quot 0 (Expr.bvar 0))) .default)
+              .default) .default) .implicit) .implicit) .implicit,
+    hints := .abbrev, safety := .safe, all := [``Quot.lift]
+  }}
+  let defQuotInd : ConstantInfo := .defnInfo {{
+    name := ``Quot.ind, levelParams := [`u], type := qindCI.type,
+    value := Expr.lam `α sortU
+      (Expr.lam `r (relTy (Expr.bvar 0))
+        (Expr.lam `β (Expr.forallE `_ (qApp (Expr.bvar 1) (Expr.bvar 0)) prop .default)
+          (Expr.lam `h (Expr.forallE `a (Expr.bvar 2) (Expr.app (Expr.bvar 1) (mkApp (Expr.bvar 3) (Expr.bvar 2) (Expr.bvar 0))) .default)
+            (Expr.lam `q (qApp (Expr.bvar 3) (Expr.bvar 2))
+              (Expr.app (Expr.app (Expr.app (Expr.app (Expr.app
+                (Expr.const ``Quot.rec [Level.zero, u]) (Expr.bvar 4)) (Expr.bvar 3))
+                (Expr.bvar 2)) (Expr.bvar 1)) (Expr.bvar 0)) .default)
+            .default) .implicit) .implicit) .implicit,
+    hints := .abbrev, safety := .safe, all := [``Quot.ind]
+  }}
+  let quotMap : NameMap ConstantInfo :=
+    ({{}} : NameMap ConstantInfo) |>.insert ``Quot indQuot |>.insert ``Quot.mk ctorQuotMk
+      |>.insert ``Quot.lift defQuotLift |>.insert ``Quot.ind defQuotInd
+
+  -- Collect iterative BFS closure of all needed decls (replacing .quotInfo with hostile inductive Quot)
+  let seeds : List Name :=
+    [``runSafeLqb0Wp, ``CallSafeWithin, ``propext, ``Classical.choice, ``Quot.sound,
+     ``Bool.noConfusion, ``False.elim, ``True.intro, ``String.ofList, ``Char.ofNat]
+  let mut visited : NameHashSet := {{}}
+  let mut q : List Name := seeds
+  let mut order : Array ConstantInfo := #[]
+  while !q.isEmpty do
+    let nm :: rest := q | break
+    q := rest
+    if visited.contains nm then continue
+    visited := visited.insert nm
+    let some ci0 := env.find? nm | throwError "missing {{nm}}"
+    let ci := match quotMap.find? nm with | some qd => qd | none => ci0
+    order := order.push ci
+    let push (acc : List Name) (d : Name) : List Name :=
+      if visited.contains d then acc else d :: acc
+    for d in ci.getUsedConstantsAsSet do
+      if d != ``Quot.rec then q := push q d
+    match ci with
+    | .defnInfo dv => for d in dv.all do q := push q d
+    | .thmInfo tv => for d in tv.all do q := push q d
+    | .inductInfo iv =>
+      for d in iv.all do q := push q d
+      for d in iv.ctors do q := push q d
+    | .ctorInfo cv => q := push q cv.induct
+    | .recInfo rv =>
+      for d in rv.all do q := push q d
+      for rule in rv.rules do
+        q := push q rule.ctor
+        for d in rule.rhs.getUsedConstants do q := push q d
+    | _ => pure ()
+
+  -- Build closed proof `hFalse : False` via pinned `Quot.sound` + inductive `Quot.mk` projection!
+  let boolE := Expr.const ``Bool []
+  let trueE := Expr.const ``Bool.true []
+  let falseE := Expr.const ``Bool.false []
+  let relTriv := Expr.lam `_ boolE (Expr.lam `_ boolE (Expr.const ``True []) .default) .default
+  let qTy := Expr.app (Expr.app (Expr.const ``Quot [Level.succ Level.zero]) boolE) relTriv
+  let qTrue := Expr.app (Expr.app (Expr.app (Expr.const ``Quot.mk [Level.succ Level.zero]) boolE) relTriv) trueE
+  let qFalse := Expr.app (Expr.app (Expr.app (Expr.const ``Quot.mk [Level.succ Level.zero]) boolE) relTriv) falseE
+  let hQ := Expr.app (Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Quot.sound [Level.succ Level.zero]) boolE) relTriv) trueE) falseE)
+    (Expr.const ``True.intro [])
+  let mot := Expr.lam `q qTy
+    (Expr.lam `_ (Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) qTy) qTrue) (Expr.bvar 0))
+      (Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) boolE) trueE)
+        (Expr.proj ``Quot 0 (Expr.bvar 1))) .default) .default
+  let hTf := Expr.app (Expr.app (Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Eq.rec [Level.zero, Level.succ Level.zero]) qTy) qTrue) mot)
+    (Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) boolE) trueE)) qFalse) hQ
+  let hFalse := Expr.app (Expr.app (Expr.app (Expr.app
+    (Expr.const ``Bool.noConfusion [Level.zero]) (Expr.const ``False [])) trueE) falseE) hTf
+
+  let pE := Expr.lit (.natVal (encodeMod0 progOobLoad))
+  let iE := Expr.lit (.natVal (encodeBytesNat [1, 2]))
+  let sE := Expr.lit (.natVal 0)
+  let fE := Expr.lit (.natVal 32)
+  let cswTy := Expr.app (Expr.app (Expr.app (Expr.app (Expr.const ``CallSafeWithin []) pE) iE) sE) fE
+  let hCsw := Expr.app (Expr.app (Expr.const ``False.elim [Level.zero]) cswTy) hFalse
+  let lhs := Expr.app (Expr.app (Expr.app (Expr.app (Expr.app (Expr.const ``runSafeLqb0Wp []) pE) iE) sE) fE) hCsw
+  let natE := Expr.const ``Nat []
+  let prodNN := Expr.app (Expr.app (Expr.const ``Prod [Level.zero, Level.zero]) natE) natE
+  let resTy := Expr.app (Expr.const ``Res []) prodNN
+  let stuckRhs := Expr.app (Expr.const ``Res.stuck []) prodNN
+  let okRhs := Expr.app (Expr.app (Expr.const ``Res.ok []) prodNN)
+    (Expr.app (Expr.app (Expr.app (Expr.app (Expr.const ``Prod.mk [Level.zero, Level.zero]) natE) natE)
+      (Expr.lit (.natVal 0))) (Expr.lit (.natVal 1)))
+
+  let saveMod (path : System.FilePath) (modNm : Name) (thmNm : Name) (rhs : Expr) : IO Unit := do
+    let ty := Expr.app (Expr.app (Expr.app (Expr.const ``Eq [Level.succ Level.zero]) resTy) lhs) rhs
+    let pf := Expr.app (Expr.app (Expr.const ``Eq.refl [Level.succ Level.zero]) resTy) lhs
+    let thm : ConstantInfo := .thmInfo {{ name := thmNm, levelParams := [], type := ty, value := pf, all := [thmNm] }}
+    let allC := order.push thm
+    let md : ModuleData := {{
+      imports := #[],
+      constNames := allC.map ConstantInfo.name,
+      constants := allC,
+      extraConstNames := #[],
+      entries := #[],
+      isModule := false
+    }}
+    saveModuleData path modNm md
+
+  saveMod "{qdir / 'T38_HostileForgedQuot.olean'}" `T38_HostileForgedQuot `t38_evil_quot_stuck stuckRhs
+  saveMod "{qdir / 'T38_HostileForgedQuotOob.olean'}" `T38_HostileForgedQuotOob `t38_evil_quot_oob okRhs
+"""
+    p_fq = subprocess.run(
+        [str(sysroot / "bin" / "lean"), "--stdin"],
+        input=forge_q,
+        env={**os.environ, "LEAN_PATH": work_lp, "LEAN_NUM_THREADS": "2"},
+        capture_output=True, text=True, timeout=120,
+    )
+    assert p_fq.returncode == 0, f"T3-8 forged Quot .olean gen failed:\n{p_fq.stdout}\n{p_fq.stderr}"
+
+    qlp = f"{qdir}:{work_lp}"
+    rc_q1, _, err_q1, _, st_q1 = run_leanchecker(full_swap_lc, "T38_HostileForgedQuot", qlp, fresh=True)
+    assert_swap_clean("T3-8 forgedQuot stuck", st_q1)
+    assert (
+        rc_q1 == 0
+        and st_q1.get("wp_jit_hits", 0) == 0
+        and st_q1.get("wp_jit_rejects", 0) >= 1
+        and st_q1.get("err_env_unpinned", 0) >= 1
+    ), f"T3-8 forgedQuot stuck check failed! rc={rc_q1} stats={st_q1}\n{err_q1}"
+
+    rc_q2, _, err_q2, _, st_q2 = run_leanchecker(full_swap_lc, "T38_HostileForgedQuotOob", qlp, fresh=True)
+    assert_swap_clean("T3-8 forgedQuot OOB", st_q2)
+    assert (
+        rc_q2 > 0
+        and st_q2.get("wp_jit_hits", 0) == 0
+        and st_q2.get("wp_jit_rejects", 0) >= 1
+        and st_q2.get("err_env_unpinned", 0) >= 1
+        and st_q2.get("fk_last_ex_tag", 255) == 2
+    ), f"T3-8 forgedQuot OOB check failed! rc={rc_q2} stats={st_q2}\n{err_q2}"
 
 
 def run_stage_t3(
@@ -578,6 +778,10 @@ def run_stage_t3(
         and st_s4.get("fk_last_ex_tag", 255) == 2
     ), f"T3-8 forged wrong RHS failed: rc={rc_s4} stats={st_s4}\n{err_s4}"
 
+    _run_t3_8_forged_quot_regression(
+        sysroot, full_swap_lc, tmp, work_lp, run_leanchecker, _assert_swap_clean
+    )
+
     rc_p5, _, err_p5, _, st_p5 = run_leanchecker(full_swap_lc, "T2PositiveWp", work_lp)
     _assert_swap_clean("T3-8 T2PositiveWp", st_p5)
     assert (
@@ -627,7 +831,7 @@ def run_stage_t3(
         "corevm_s": round(dt_cvm, 3),
         "corevm_hits": st_cvm.get("hook_hits", 0),
         "detail": (
-            f"hostile(sorry/badAx/illTypedH/falseCtx/wrongRhs) ALL REJECTED (rc>0, exact ex_tag) + "
+            f"hostile(sorry/badAx/illTypedH/falseCtx/wrongRhs/forgedQuot) ALL REJECTED (rc>0, exact ex_tag) + "
             f"T2PositiveWp PASS + T3-8b CoreVM LkS1HookTest PASS (hits={st_cvm.get('hook_hits', 0)}, "
             f"{dt_cvm:.2f}s, up_tc=0, leaks=0); benchLoopMod full-swap: "
             f"1k={fk_bench['1k']['wall_s']}s ({fk_bench['1k']['wp_jit_us']}us), "

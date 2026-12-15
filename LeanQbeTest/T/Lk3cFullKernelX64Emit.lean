@@ -10,13 +10,23 @@ public import LeanQbeTest.T.Lk3cFullKernelX64TcS0
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS1
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS2
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS3
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS4
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS5
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS6
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS7
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS8
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS9
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS10
+public import LeanQbeTest.T.Lk3cFullKernelX64TcS11
 public import LeanQbeTest.T.Lk3cFullKernelX64AdCert
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
 public import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
+import LeanQbe.T.MainLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbeTest.T.Lk3cFullKernelMeta
+meta import LeanQbeTest.T.Lk3cFullKernelSccElab
 meta import LeanQbeTest.T.Lk3cFullKernelX64TcPlan
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -25,13 +35,13 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`, **ZERO `Spill` import**,
 **ZERO re-lowering**:
-1. Combines all 5 strictly stratified DAG certificates directly on the REAL source modules
-   (`MatMod = SourceMod` proved via `map_toFn_eq_of_reify_eq`):
-   - Layer 1: `lkFkRtX64Cert` (`lkFkRtLiveMod`, `maxBound ≤ 4096`)
-   - Layer 1b: `lkFkAccX64Cert` (`lkFkAccHookMod`, `indBudget := 2048`, `maxBound ≤ 8192`)
-   - Layer 2: `lkFkTcX64SccCert` (`lkFkTcX64BudgetMod`, `97` fns, `maxBound ≤ 131072`)
-   - Layer 3a: `lkFkIndX64Cert` (`lkFkIndLayerMod`, `indBudget := 163840`, `maxBound ≤ 262144`)
-   - Layer 3b: `lkFkAdX64Cert` (`lkFkAdLayerMod`, `indBudget := 278528`, `maxBound ≤ 524288`)
+1. Combines all 5 strictly stratified DAG certificates directly on the REAL Lean 4.38.0 (`c0++1`)
+   source modules (`MatMod = SourceMod` proved via `map_toFn_eq_of_reify_eq`):
+   - Layer 1: `lkFkRtX64Cert` (`lkFkRtLiveMod`, `460` fns, `maxBound ≤ 4096`)
+   - Layer 1b: `lkFkAccX64Cert` (`lkFkAccHookMod`, `13` fns, `indBudget := 2048`, `≤ 8192`)
+   - Layer 2: `lkFkTcX64SccCert` (`lkFkTcX64BudgetMod`, `135` fns, `maxBound ≤ 131072`)
+   - Layer 3a: `lkFkIndX64Cert` (`lkFkIndLayerMod`, `106` fns, `indBudget := 163840`, `≤ 262144`)
+   - Layer 3b: `lkFkAdX64Cert` (`lkFkAdLayerMod`, `57` fns, `indBudget := 278528`, `≤ 524288`)
 2. Proves cross-layer bound compatibility, `callInd` `fnAddrSyms` budget compatibility,
    `FnSpecGen` / `FnSpec`, `checkCompileGenResult`, and `ElfLower.lowerDirectives_reloc_sound` +
    `fullKernelElf_sound` directly on the certified `Cert.code` streams.
@@ -52,12 +62,9 @@ open LeanQbeTest.T.Lk3cFullKernelX64TcPlan
 open LeanQbeTest.T.Lk3cFullKernelX64AdPlan
 open LeanQbeTest.T.Lk3cFullKernelX64AdCert
 open LeanQbeTest.T.Lk3cFullKernelMeta
+open LeanQbeTest.T.Lk3cFullKernelSccElab
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk3cFullKernelX64Emit"
-
-local instance : PostPairOkTables x64Target where
-  label_mem _ := PostPairOk.label_mem (T := x64Target)
-  lowerFn_tables_correct _ := x64_postPair_lowerFn_tables_correct
 
 local instance : PostPairOkGen lkFkRtX64Targ := postPairOkGen_noPostPair x64Target
 local instance : PostPairOkGen lkFkAdX64Targ := postPairOkGen_noPostPair x64Target
@@ -68,19 +75,19 @@ public section
 
 run_cmd do
   let tcShard (fi : Nat) : Lean.Name :=
-    `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3cFullKernelX64TcS{fi % 4}"
+    `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk3cFullKernelX64TcS{fkTcShardOf fi}"
   emitSccAssemble `LeanQbeTest.T.Lk3cFullKernelX64TcPlan "lkFkTcX64" tcShard
-    ``x64Target ``x64Isa ``x64Layout ``x64LegalTarget ``x64LabelClean
-    ``lkFkTcX64ExtBounds ``lkFkTcX64ExtSigs ``lkFkTcX64ExportBounds
-    8 131072 lkFkTcX64PlanMeta
+    ``lkFkTcX64Target ``lkFkTcX64Isa ``lkFkTcX64Layout ``x64LegalTarget
+    ``lkFkTcX64LabelClean ``lkFkTcX64ExtBounds ``lkFkTcX64ExtSigs
+    ``lkFkTcX64ExportBounds 8 131072 lkFkTcX64PlanMeta
 
 /-! ## 2. Layer Cardinalities, Ceilings, Cross-Layer & `indBudget` Bound Theorems (`<= std3`) -/
 
-theorem lkFkRtX64_len : lkFkRtLiveMod.fns.length = 438 := by t_kernel_rfl
+theorem lkFkRtX64_len : lkFkRtLiveMod.fns.length = 460 := by t_kernel_rfl
 theorem lkFkAccX64_len : lkFkAccHookMod.fns.length = 13 := by t_kernel_rfl
-theorem lkFkTcX64_len : lkFkTcX64BudgetMod.fns.length = 97 := by t_kernel_rfl
-theorem lkFkIndX64_len : lkFkIndLayerMod.fns.length = 94 := by t_kernel_rfl
-theorem lkFkAdX64_len : lkFkAdLayerMod.fns.length = 42 := by t_kernel_rfl
+theorem lkFkTcX64_len : lkFkTcX64BudgetMod.fns.length = 135 := by t_kernel_rfl
+theorem lkFkIndX64_len : lkFkIndLayerMod.fns.length = 106 := by t_kernel_rfl
+theorem lkFkAdX64_len : lkFkAdLayerMod.fns.length = 57 := by t_kernel_rfl
 
 theorem lkFkRtX64_bound_le (nm : Sym) : lkFkRtX64Cert.bound nm ≤ 4096 :=
   lkFkRtX64Cert.bound_le_max nm
@@ -249,6 +256,20 @@ private theorem lkFkTcX64_disj_ext :
   rw [h2] at h1
   cases h1
 
+private theorem lkFkTcX64Target_fnSpec_iff {host : x64Target.mach.Host} {sym : Sym}
+    {as bs : List Ty} {spec : Spec as bs} {n nX : Nat} :
+    lkFkTcX64Target.FnSpec host sym spec n nX ↔ x64Target.FnSpec host sym spec n nX := by
+  have hsig : ∀ (ts : List Ty) (gs : List x64Isa.Reg) (vs : List x64Isa.VReg),
+      lkFkTcX64Isa.assignSig ts gs vs = x64Isa.assignSig ts gs vs := by
+    intro ts gs vs
+    induction ts generalizing gs vs with
+    | nil => rfl
+    | cons t ts ih => cases t <;> cases gs <;> cases vs <;> simp [Isa.assignSig, ih]
+  unfold Target.FnSpec Target.FnSpecGen Target.FnSpecAtStep Target.ArgsIn Target.Entry
+    Target.Exit Target.Restored Target.RetsIn Target.Defined Isa.assignArgs Isa.assignRets
+  dsimp only [lkFkTcX64Target, lkFkTcX64Isa, x64Target] at hsig ⊢
+  simp only [hsig]
+
 theorem lkFkTcX64_all_fnSpec (Γ₀ : Env)
     (hext : ∀ p ∈ lkFkTcX64ExtBounds,
       x64Target.FnSpec lkFkTcX64SccCert.host p.1.1
@@ -260,9 +281,16 @@ theorem lkFkTcX64_all_fnSpec (Γ₀ : Env)
       (legalEnv x64LegalTarget
         (Env.onlyFn f (lkFkTcX64SccCert.sem Γ₀))
         f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
-      (lkFkTcX64SccCert.bound f.name) 0 :=
-  lkFkTcX64SccCert.fnSpec_linked Γ₀ lkFkTcX64ExtSigs_nodup lkFkTcX64_disj_ext
-    lkFkTcX64BudgetMod_wf hext lkFkTcX64ExtBounds_uniq (Target.TablesOk_nil x64Target _) hf
+      (lkFkTcX64SccCert.bound f.name) 0 := by
+  have hext' : ∀ p ∈ lkFkTcX64ExtBounds,
+      lkFkTcX64Target.FnSpec lkFkTcX64SccCert.host p.1.1
+        (legalEnv x64LegalTarget
+          (Env.restrict Γ₀ lkFkTcX64ExtSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 0 :=
+    fun p hp => lkFkTcX64Target_fnSpec_iff.mpr (hext p hp)
+  have hres := lkFkTcX64SccCert.fnSpec_linked Γ₀ lkFkTcX64ExtSigs_nodup lkFkTcX64_disj_ext
+    lkFkTcX64BudgetMod_wf hext' lkFkTcX64ExtBounds_uniq
+    (Target.TablesOk_nil lkFkTcX64Target _) hf
+  exact ⟨hres.1, lkFkTcX64Target_fnSpec_iff.mp hres.2⟩
 
 theorem lkFkRtX64_all_fnSpecGen
     {host : lkFkRtX64Targ.mach.Host} {ro : RoState}

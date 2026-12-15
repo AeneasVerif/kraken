@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 public import LeanQbe.T.Examples.LeanKernel.Core.ForEach
+public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Env.Quot
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -43,6 +44,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 meta import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 meta import LeanQbe.T.Examples.LeanKernel.Core.ForEach
+meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 meta import LeanQbe.T.Examples.LeanKernel.Env.Quot
 meta import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -55,37 +57,37 @@ meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Unified Lean 4.37.0 Native Kernel Adapter & Strictly Stratified DAG (`LeanKernel/FullKernel`)
+# Unified Lean 4.38.0 Native Kernel Adapter & Strictly Stratified DAG (`LeanKernel/FullKernel`)
 
 100% architecture-free (`0` ISA imports, `0` `Accel/` imports, `<= std3`, `C191`-clean, `0`
-`stackalloc`, `<= 6` args) assembly of all Wave 1+2 kernel layers into a **strictly acyclic
-5-stage DAG** (`Layer 1 -> Layer 1b -> Layer 2 -> Layer 3a -> Layer 3b`) packaged into three
-verified ELF64 `.o` objects + unified 8-byte-aligned C ABI (`lk_full_kernel_abi.h`):
+`stackalloc`, `<= 6` args) assembly of all Wave 1–4 kernel layers (`c0++1` 1:1 Lean `4.38.0`)
+into a **strictly acyclic 5-stage DAG** (`Layer 1 -> Layer 1b -> Layer 2 -> Layer 3a -> Layer 3b`)
+packaged into three verified ELF64 `.o` objects + unified 8-byte-aligned C ABI
+(`lk_full_kernel_abi.h`):
 1. **Object 1 (`lk_rt_core_env.o` = Layer 1 + Layer 1b)**:
-   - **Layer 1 (`lkFkRtLiveMod`, `438` X64 / `439` Arm64 SWAR fns, `0` externs, `0` `callInd`,
+   - **Layer 1 (`lkFkRtLiveMod`, `460` X64 / `461` Arm64 SWAR fns, `0` externs, `0` `callInd`,
      `maxBound ≤ 4096`)**: live reachable `C0MultiHeap` + `9` `bn_*` + `Runtime` + `Core` +
-     `Env/{Decl,UpstreamEnv,Environment,WhnfLit,Quot}` + `TypeChecker/LocalCtx`. On AArch64,
-     `c0_slab_{alloc,free}` are obtained via semantics-preserving `replacePopcnt64Fn` calling
-     verified `lk_popcnt64_swar` (`lk_popcnt64_swar_wp` + `replacePopcnt64_wp`, `<= std3`).
-   - **Layer 1b (`lkFkAccHookMod`, `12` fns, `maxBound ≤ 8192`)**: `TypeChecker/AccelHook` + live
-     `lk_tc_accel_dispatch`, calling only Layer 1 (`≤ 4096`) + host-supplied `accel_cb` under
-     `indBudget := 2048` (runtime `ScopedAccelGuard` prevents re-entry on the host callback).
+     `Env/{Decl,UpstreamEnv,Environment,C0pp1Prelude,WhnfLit,Quot}` + `TypeChecker/LocalCtx`.
+     On AArch64, `c0_slab_{alloc,free}` are obtained via semantics-preserving `replacePopcnt64Fn`
+     calling verified `lk_popcnt64_swar` (`lk_popcnt64_swar_wp` + `replacePopcnt64Fn_wp`).
+   - **Layer 1b (`lkFkAccHookMod`, `13` fns, `maxBound ≤ 8192`)**: `lk_tc_set_err` +
+     `TypeChecker/AccelHook` + live `lk_tc_accel_dispatch`, calling only Layer 1 (`≤ 4096`) +
+     host-supplied `accel_cb` under `indBudget := 2048` (runtime `ScopedAccelGuard` prevents
+     re-entry on the host callback).
 2. **Object 2 (`lk_tc_engine.o` = Layer 2)**:
-   - **Layer 2 (`lkFkTcEngineSccMod`, `98` fns, `113` externs, `0` `callInd`, `0` `fnAddr`,
-     Tarjan SCC, `maxBound ≤ 131072`)**: full cyclic Lean 4.37.0 `TypeChecker` with Mode-V-aware
+   - **Layer 2 (`lkFkTcEngineSccMod`, `135` fns, `115` externs, `0` `callInd`, `0` `fnAddr`,
+     Tarjan SCC, `maxBound ≤ 131072`)**: full cyclic Lean 4.38.0 `TypeChecker` with Mode-V-aware
      `lk_tc_unfold_definition` inside Layer 2 (keeping `whnf_core` strictly δ-free while
      accelerating `is_def_eq` lazy-δ). Every extern comes strictly from Layer 1 (`≤ 4096`) or
-     Layer 1b (`lk_tc_accel_dispatch`, `≤ 8192`), satisfying `actualBound ≤ 8192`.
+     Layer 1b (`lk_tc_set_err` & `lk_tc_accel_dispatch`, `≤ 8192`).
 3. **Object 3 (`lk_add_decl_ind.o` = Layer 3a + Layer 3b)**:
-   - **Layer 3a (`lkFkIndLayerMod`, `93` fns, `indBudget := 163840`, `maxBound ≤ 262144`)**:
+   - **Layer 3a (`lkFkIndLayerMod`, `106` fns, `indBudget := 163840`, `maxBound ≤ 262144`)**:
      error/TC helpers + 6 `lk_fk_ind_*` callbacks (propagating OOM `15u` & inner TC errors via
-     `LkFkCtx.last_err`, each `actualBound ≤ 135168 ≤ 163840`) + `Env/{Inductive,InductiveNested}`
-     + `lk_fk_ad_add_inductive` (`≤ 262144`).
-   - **Layer 3b (`lkFkAdLayerMod`, `43` fns, `indBudget := 262144`, `maxBound ≤ 524288`)**:
-     4 `lk_fk_ad_*` callbacks (`≤ 135168 ≤ 262144`) + `Env/AddDecl` + all top-level `lk_fk_*`
-     C ABI entrypoints (`lk_fk_add_decl_lim` / `lk_fk_add_decl`, with `lk_fk_sync_ctx_env` and
-     `err == 0u` fallback guards). Every `fnAddrSyms` target (`lk_fk_ad_*` +
-     `lk_fk_ad_add_inductive`) satisfies `actualBound ≤ 262144 = indBudget`.
+     `LkFkCtx.last_err`) + `Env/{Inductive,InductiveNested}` + `lk_fk_ad_add_inductive`.
+   - **Layer 3b (`lkFkAdLayerMod`, `57` fns, `indBudget := 278528`, `maxBound ≤ 524288`)**:
+     4 `lk_fk_ad_*` callbacks + `Env/AddDecl` (with internal `namespace lean` callback bridges
+     disambiguated via semantics-preserving `renameAdTcFn`) + all top-level `lk_fk_*` C ABI
+     entrypoints (`lk_fk_add_decl_lim` / `lk_fk_add_decl`, with `lk_fk_sync_ctx_env`).
 -/
 
 set_option autoImplicit false
@@ -99,6 +101,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime
 open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 open LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
+open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.Env.Quot
 open LeanQbe.T.Examples.LeanKernel.Env.AddDecl
@@ -1585,6 +1588,97 @@ theorem replacePopcnt64Fn_wp {Γ : Env} {f : Fn}
     Func.wp Γ (replacePopcnt64Fn f).body xs m P E :=
   (replacePopcnt64Expr_wp_iff hpop (f.body Val Cont xs) P E m).mpr hw
 
+/-! ## 4b. Semantics-Preserving Symbol Renamer for `Env/AddDecl` Internal Bridges (`<= std3`) -/
+
+/-- Disambiguate internal `Env/AddDecl` `namespace lean` callback bridges (`lean__tc_*`) from
+Layer 2 `TypeChecker` `namespace lean` functions of the same unqualified C++0 symbol name. -/
+@[expose] def renameAdTcSym (s : Sym) : Sym :=
+  if s == "lean__tc_check" then "lean__ad_tc_check"
+  else if s == "lean__tc_ensure_sort" then "lean__ad_tc_ensure_sort"
+  else if s == "lean__tc_is_prop" then "lean__ad_tc_is_prop"
+  else if s == "lean__tc_is_def_eq" then "lean__ad_tc_is_def_eq"
+  else s
+
+mutual
+/-- Semantics-preserving PHOAS pass renaming direct `.call` targets via `ren`. -/
+@[expose] def renameSymExpr (ren : Sym → Sym) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} : Expr V L rs → Expr V L rs
+  | .let_ op k => .let_ op (fun r => renameSymExpr ren (k r))
+  | .roAddr s k => .roAddr s (fun v => renameSymExpr ren (k v))
+  | .fnAddr s k => .fnAddr s (fun v => renameSymExpr ren (k v))
+  | .load t a k => .load t a (fun v => renameSymExpr ren (k v))
+  | .store v a k => .store v a (renameSymExpr ren k)
+  | .call f args k hinl => .call (ren f) args (fun r => renameSymExpr ren (k r)) hinl
+  | .callTable tbl idx args k => .callTable tbl idx args (fun r => renameSymExpr ren (k r))
+  | .callInd fn args k => .callInd fn args (fun r => renameSymExpr ren (k r))
+  | .stackalloc sz al body k =>
+    .stackalloc sz al (fun p l => renameSymExpr ren (body p l))
+      (fun r => renameSymExpr ren (k r))
+  | .jnz c t e => .jnz c (renameSymExpr ren t) (renameSymExpr ren e)
+  | .jump l args => .jump l args
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+  | .group bs k =>
+    .group (fun ls => renameSymBlocks ren (bs ls)) (fun ls => renameSymExpr ren (k ls))
+
+@[expose] def renameSymBlocks (ren : Sym → Sym) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} : {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+  | _, .nil => .nil
+  | _, .cons b bs => .cons (fun xs => renameSymExpr ren (b xs)) (renameSymBlocks ren bs)
+end
+
+/-- Lift `renameSymExpr` to a whole `Fn` (renaming both `f.name` and direct `.call` targets). -/
+@[expose] def renameSymFn (ren : Sym → Sym) (f : Fn) : Fn :=
+  { f with name := ren f.name, body := fun V L xs => renameSymExpr ren (f.body V L xs) }
+
+mutual
+/-- `renameSymExpr` preserves PHOAS well-formedness (`Wf`, `<= std3`). -/
+theorem renameSymExpr_wf (ren : Sym → Sym) {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {e₁ : Expr V₁ L₁ rs} {e₂ : Expr V₂ L₂ rs} (h : Wf G D e₁ e₂) :
+    Wf G D (renameSymExpr ren e₁) (renameSymExpr ren e₂) := by
+  cases h with
+  | let_ hop hk => exact Wf.let_ hop fun xs₁ xs₂ => renameSymExpr_wf ren (hk xs₁ xs₂)
+  | roAddr s hk => exact Wf.roAddr s fun v₁ v₂ => renameSymExpr_wf ren (hk v₁ v₂)
+  | fnAddr s hk => exact Wf.fnAddr s fun v₁ v₂ => renameSymExpr_wf ren (hk v₁ v₂)
+  | load t ha hk => exact Wf.load t ha fun v₁ v₂ => renameSymExpr_wf ren (hk v₁ v₂)
+  | store hv ha hk => exact Wf.store hv ha (renameSymExpr_wf ren hk)
+  | call f ha hk => exact Wf.call (ren f) ha fun xs₁ xs₂ => renameSymExpr_wf ren (hk xs₁ xs₂)
+  | callTable tbl hi ha hk =>
+    exact Wf.callTable tbl hi ha fun xs₁ xs₂ => renameSymExpr_wf ren (hk xs₁ xs₂)
+  | callInd hf ha hk => exact Wf.callInd hf ha fun xs₁ xs₂ => renameSymExpr_wf ren (hk xs₁ xs₂)
+  | stackalloc sz al hbody hk =>
+    exact Wf.stackalloc sz al (fun p₁ p₂ l₁ l₂ => renameSymExpr_wf ren (hbody p₁ p₂ l₁ l₂))
+      (fun xs₁ xs₂ => renameSymExpr_wf ren (hk xs₁ xs₂))
+  | jnz hc ht he => exact Wf.jnz hc (renameSymExpr_wf ren ht) (renameSymExpr_wf ren he)
+  | jump hl ha => exact Wf.jump hl ha
+  | ret hv => exact Wf.ret hv
+  | exit f ha => exact Wf.exit f ha
+  | hlt => exact Wf.hlt
+  | group hbs hk =>
+    exact Wf.group (fun ls₁ ls₂ => renameSymBlocks_wf ren (hbs ls₁ ls₂))
+      (fun ls₁ ls₂ => renameSymExpr_wf ren (hk ls₁ ls₂))
+
+theorem renameSymBlocks_wf (ren : Sym → Sym) {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+    {rs : List Ty} {sig : List (List Ty)} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {bs₁ : Blocks V₁ L₁ rs sig} {bs₂ : Blocks V₂ L₂ rs sig} (h : WfB G D bs₁ bs₂) :
+    WfB G D (renameSymBlocks ren bs₁) (renameSymBlocks ren bs₂) := by
+  cases h with
+  | nil => exact WfB.nil
+  | cons hb hbs =>
+    exact WfB.cons (fun xs₁ xs₂ => renameSymExpr_wf ren (hb xs₁ xs₂))
+      (renameSymBlocks_wf ren hbs)
+end
+
+/-- `renameSymFn` preserves `Fn.Wf` (`<= std3`). -/
+theorem renameSymFn_wf (ren : Sym → Sym) {f : Fn} (hwf : f.Wf) : (renameSymFn ren f).Wf :=
+  fun V₁ V₂ L₁ L₂ xs₁ xs₂ => renameSymExpr_wf ren (hwf V₁ V₂ L₁ L₂ xs₁ xs₂)
+
+/-- `Env/AddDecl` functions with internal `namespace lean` bridges disambiguated from Layer 2. -/
+@[expose] def lkFkAddDecl_fns : List Fn :=
+  lkAddDecl_fns.map (renameSymFn renameAdTcSym)
+
 /-! ## 5. Strictly Stratified 5-Stage Full-Kernel Module DAG -/
 
 /-- Pure `noStackAlloc` `Buffer` runtime primitives (`lk_buf8_*`, no stack-test harnesses). -/
@@ -1593,7 +1687,7 @@ theorem replacePopcnt64Fn_wp {Γ : Env} {f : Fn}
 
 /-- Layer 1 base pool (x86-64 hardware `POPCNT`): 100% acyclic, `0` externs, `0` `callInd`. -/
 @[expose] def lkFkRtCoreEnv_fns : List Fn :=
-  lkEnvFullMod.fns ++ lkRbMap_fns ++ lkBufferCore_fns ++ lkExprMap_fns ++
+  lkEnvFullMod.fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkBufferCore_fns ++ lkExprMap_fns ++
   lkLocalCtx_fns ++ lkQuot_fns
 
 /-- Portable SWAR-`popcnt` Layer 1 base pool (`0` `OpCode.popcnt`, semantically verified via
@@ -1640,14 +1734,14 @@ meta def mkExternListExpr (exts : List Extern) : Lean.Expr :=
 @[expose] def lkFkAccHookMod : LeanQbe.T.Module :=
   { fns := lkFkAccHook_fns, externs := lkFkAccHookExterns, exits := [] }
 
-/-- **Layer 2 (`lk_tc_engine.o`, `97` fns):** full cyclic Lean 4.37.0 `TypeChecker` with
+/-- **Layer 2 (`lk_tc_engine.o`, `135` fns):** full cyclic Lean 4.38.0 `TypeChecker` with
 Mode-V-aware `lk_tc_unfold_definition` inside Layer 2 (`0` `callInd`, `0` `fnAddr`;
 `lk_tc_set_err` is stratified into Layer 1b so `lk_tc_accel_dispatch` never calls Layer 2). -/
 @[expose] def lkFkTcEngine_fns : List Fn :=
   (lkTcEngineOwn_fns.filter (fun f => f.name != "lk_tc_set_err")).map fun f =>
     if f.name == "lk_tc_unfold_definition" then lk_tc_unfold_definition else f
 
-/-- Exact `114` external callees of Layer 2 (`112` from Layer 1 `≤ 4096` + `lk_tc_set_err` &
+/-- Exact `115` external callees of Layer 2 (`113` from Layer 1 `≤ 4096` + `lk_tc_set_err` &
 `lk_tc_accel_dispatch` from Layer 1b `≤ 8192`, zero Layer 3 references!). -/
 @[expose] def lkFkTcEngineExterns : List Extern :=
   by_elab
@@ -1675,10 +1769,10 @@ Mode-V-aware `lk_tc_unfold_definition` inside Layer 2 (`0` `callInd`, `0` `fnAdd
 @[expose] def lkFkIndLayerMod : LeanQbe.T.Module :=
   { fns := lkFkIndLayer_fns, externs := lkFkIndLayerExterns, exits := [] }
 
-/-- **Layer 3b (`lkFkAdLayerMod`, `43` fns):** 4 `lk_fk_ad_*` callbacks + `Env/AddDecl` +
-all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 262144`, `maxBound ≤ 524288`). -/
+/-- **Layer 3b (`lkFkAdLayerMod`, `57` fns):** 4 `lk_fk_ad_*` callbacks + `Env/AddDecl` +
+all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 278528`, `maxBound ≤ 524288`). -/
 @[expose] def lkFkAdLayer_fns : List Fn :=
-  lkFkAdCbSrc_fns ++ lkAddDecl_fns ++ lkFkEntrySrc_fns
+  lkFkAdCbSrc_fns ++ lkFkAddDecl_fns ++ lkFkEntrySrc_fns
 
 /-- Exact external callees of Layer 3b resolved strictly from Layer 1 + 1b + 2 + 3a. -/
 @[expose] def lkFkAdLayerExterns : List Extern :=
@@ -1703,7 +1797,9 @@ all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 262144`, `maxBound ≤ 
 @[expose] def lkFkShimL1Seeds : List String :=
   [ "lk_ctor_get", "lk_obj_tag", "lk_unbox"
   , "lk_induct_val_nparams", "lk_induct_val_nindices", "lk_induct_val_nnested"
-  , "lk_induct_val_is_rec", "lk_induct_val_is_unsafe", "lk_induct_val_is_reflexive"
+  , "lk_induct_val_is_rec", "lk_induct_val_is_unsafe"
+  , "lk_induct_val_is_impredicative", "lk_induct_val_is_k"
+  , "lk_induct_val_has_projections", "lk_induct_val_has_eta", "lk_induct_val_has_large_elim"
   , "lk_induct_val_all", "lk_induct_val_ctors"
   , "lk_ctor_val_induct", "lk_ctor_val_cidx", "lk_ctor_val_nparams"
   , "lk_ctor_val_nfields", "lk_ctor_val_is_unsafe"
@@ -1725,18 +1821,18 @@ all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 262144`, `maxBound ≤ 
   lkFkAdLayerExterns.map Extern.name ++
   lkFkShimL1Seeds
 
-/-- Materialized literal list of the `438` live reachable Layer 1 symbol names (evaluated once at
+/-- Materialized literal list of the `460` live reachable Layer 1 symbol names (evaluated once at
 elaboration time so `lkFkRtLive_fns` filters solely by `Fn.name` with zero PHOAS `callees`
 reduction in the kernel). -/
 @[expose] def lkFkRtLiveNames : List String :=
   by_elab
     return Lean.toExpr ((filterReachableFns lkFkRtLiveSeeds lkFkRtCoreEnv_fns).map Fn.name)
 
-/-- Exact live reachable Layer 1 closure (`438` fns on x86-64, `0` externs, `0` `callInd`). -/
+/-- Exact live reachable Layer 1 closure (`460` fns on x86-64, `0` externs, `0` `callInd`). -/
 @[expose] def lkFkRtLive_fns : List Fn :=
   lkFkRtCoreEnv_fns.filter fun f => lkFkRtLiveNames.contains f.name
 
-/-- Exact live reachable Layer 1 closure for AArch64 (`439` fns, verified SWAR `popcnt64`). -/
+/-- Exact live reachable Layer 1 closure for AArch64 (`461` fns, verified SWAR `popcnt64`). -/
 @[expose] def lkFkRtLiveSwar_fns : List Fn :=
   lk_popcnt64_swar ::
   lkFkRtLive_fns.map fun f =>
@@ -1751,11 +1847,11 @@ reduction in the kernel). -/
 @[expose] def lkFkRtLiveSwarMod : LeanQbe.T.Module :=
   { fns := lkFkRtLiveSwar_fns, externs := [], exits := [] }
 
-/-- Combined Layer 3 function list (`Layer 3a ++ Layer 3b`, `136` fns) for `lk_add_decl_ind.o`. -/
+/-- Combined Layer 3 function list (`Layer 3a ++ Layer 3b`, `163` fns) for `lk_add_decl_ind.o`. -/
 @[expose] def lkFkObj3_fns : List Fn :=
   lkFkIndLayer_fns ++ lkFkAdLayer_fns
 
-/-- Complete live unified full Lean 4.37.0 kernel module (x86-64, `684` live fns, `0` externs). -/
+/-- Complete live unified full Lean 4.38.0 kernel module (x86-64, `771` live fns, `0` externs). -/
 @[expose] def lkFullKernelMod : LeanQbe.T.Module :=
   { fns := lkFkRtLive_fns ++ lkFkAccHook_fns ++ lkFkTcEngine_fns ++ lkFkObj3_fns
     externs := []
@@ -1861,7 +1957,11 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
   "uint64_t lk_induct_val_nnested(uint64_t v);\n" ++
   "uint32_t lk_induct_val_is_rec(uint64_t v);\n" ++
   "uint32_t lk_induct_val_is_unsafe(uint64_t v);\n" ++
-  "uint32_t lk_induct_val_is_reflexive(uint64_t v);\n" ++
+  "uint32_t lk_induct_val_is_impredicative(uint64_t v);\n" ++
+  "uint32_t lk_induct_val_is_k(uint64_t v);\n" ++
+  "uint32_t lk_induct_val_has_projections(uint64_t v);\n" ++
+  "uint32_t lk_induct_val_has_eta(uint64_t v);\n" ++
+  "uint32_t lk_induct_val_has_large_elim(uint64_t v);\n" ++
   "uint64_t lk_induct_val_all(uint64_t v);\n" ++
   "uint64_t lk_induct_val_ctors(uint64_t v);\n" ++
   "uint64_t lk_ctor_val_induct(uint64_t v);\n" ++
@@ -1891,13 +1991,13 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
 
 end
 
-#guard lkFkRtLive_fns.length == 438
-#guard lkFkRtLiveSwar_fns.length == 439
+#guard lkFkRtLive_fns.length == 460
+#guard lkFkRtLiveSwar_fns.length == 461
 #guard lkFkAccHook_fns.length == 13
-#guard lkFkTcEngine_fns.length == 97
-#guard lkFkIndLayer_fns.length == 94
-#guard lkFkAdLayer_fns.length == 42
-#guard lkFullKernelMod.fns.length == 684
+#guard lkFkTcEngine_fns.length == 135
+#guard lkFkIndLayer_fns.length == 106
+#guard lkFkAdLayer_fns.length == 57
+#guard lkFullKernelMod.fns.length == 771
 #guard lkFkRtLiveMod.checkAcyclicTrie == true
 #guard lkFkRtLiveSwarMod.checkAcyclicTrie == true
 #guard lkFkAccHookMod.checkAcyclicTrie == true
@@ -1956,7 +2056,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
     Core.Expr.lkExprMod, Core.Level.lkLevelMod, Core.Name.lkNameMod,
     Runtime.MpzBridge.lkMpzBridgeMod, List.mem_append, or_assoc] at hf
   rcases hf with
-    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact Runtime.LeanObj.lkLeanObjMod_wf f (by simp [Runtime.LeanObj.lkLeanObjMod, h])
   · exact lkMpzLimbPrims_wf f h
   · exact Runtime.LeanObj.lkObj_fns_wf f h
@@ -1973,6 +2073,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
   · exact Env.UpstreamEnv.lkUpstreamEnv_fns_wf f h
   · exact Env.Environment.lkEnv_fns_wf f h
   · exact lkWhnfCore_fns_wf f h
+  · exact lkC0pp1Util_fns_wf f h
   · exact lkRbMap_fns_wf f h
   · exact lkBufferCore_fns_wf f h
   · exact lkExprMap_fns_wf f h
@@ -2021,7 +2122,8 @@ theorem lkFkAdLayer_fns_wf : ∀ f ∈ lkFkAdLayer_fns, f.Wf := by
   simp only [lkFkAdLayer_fns, List.mem_append] at hf
   rcases hf with (h1 | h2) | h3
   · exact lkFkAdCbSrc_fns_wf f h1
-  · exact lkAddDecl_fns_wf f h2
+  · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp h2
+    exact renameSymFn_wf renameAdTcSym (lkAddDecl_fns_wf g hg)
   · exact lkFkEntrySrc_fns_wf f h3
 
 end
@@ -2032,6 +2134,7 @@ private theorem lkFullKernel_std3_bundle : True := by
   let _ := @lk_popcnt64_swar_wp
   let _ := @replacePopcnt64Fn_wf
   let _ := @replacePopcnt64Fn_wp
+  let _ := @renameSymFn_wf
   let _ := @lkFkRtLive_fns_wf
   let _ := @lkFkRtLiveSwar_fns_wf
   let _ := @lkFkAccHook_fns_wf

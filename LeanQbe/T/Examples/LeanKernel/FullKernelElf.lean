@@ -27,13 +27,13 @@ meta import LeanQbe.T.Native.Std3Guard
 `LeanQbe.T.Asm.{Elf64,EmitElf}` and `LeanQbe.T.AsmV2.Elf64Sound` for emitting, inspecting, and
 writing the three modular verified full-kernel ELF64 `.o` objects from our strictly stratified
 5-stage acyclic DAG:
-1. `lk_rt_core_env.o` — Layer 1 `lkFkRtLive{,Swar}Mod` (`438` X64 / `439` Arm64 SWAR fns, `0`
+1. `lk_rt_core_env.o` — Layer 1 `lkFkRtLive{,Swar}Mod` (`460` X64 / `461` Arm64 SWAR fns, `0`
    externs, `0` `callInd`, `maxBound ≤ 4096`) + Layer 1b `lkFkAccHookMod` (`13` fns, `indBudget :=
    2048`, `maxBound ≤ 8192`),
-2. `lk_tc_engine.o`   — Layer 2 `lkFkTcEngineSccMod` (`97` fns, `114` externs strictly in Object 1,
+2. `lk_tc_engine.o`   — Layer 2 `lkFkTcEngineSccMod` (`135` fns, `115` externs strictly in Object 1,
    Tarjan SCC, `0` `callInd`, `0` `fnAddr`, `maxBound ≤ 131072`),
-3. `lk_add_decl_ind.o` — Layer 3a `lkFkIndLayerMod` (`94` fns, `indBudget := 163840`, `maxBound ≤
-   262144`) + Layer 3b `lkFkAdLayerMod` (`42` fns, `indBudget := 262144`, `maxBound ≤ 524288`).
+3. `lk_add_decl_ind.o` — Layer 3a `lkFkIndLayerMod` (`106` fns, `indBudget := 163840`, `maxBound ≤
+   262144`) + Layer 3b `lkFkAdLayerMod` (`57` fns, `indBudget := 278528`, `maxBound ≤ 524288`).
 
 Exposes:
 - Pure ELF64 header/machine validation (`checkElf64RelHeader`) and disk writers
