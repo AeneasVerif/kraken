@@ -19,6 +19,10 @@ Contains **no** `FrameCalc.Tactic`, `Std.Addr`, or `Std.List` imports, so `Recor
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 @[expose] public section
 
@@ -40,48 +44,44 @@ attribute [scoped grind hom_pred] Int.ofBytes_ge_zero Int.ofBytes_lt
 /-- `List.getD` distributes over `List.drop` (`[scoped grind hom]`). -/
 theorem getD_drop {α : Type _} (bs : List α) (i j : Nat) (d : α) :
     (bs.drop i).getD j d = bs.getD (i + j) d := by
-  simp [List.getD, List.getElem?_drop]
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_drop]
 
 /-- 1-byte raw decoding of a singleton byte list. -/
 theorem ofInt_ofBytes_singleton (b : UInt8) :
     BitVec.ofInt 8 (Int.ofBytes [b]) = b.toBitVec := by
-  simp [Int.ofBytes]
+  rw [Int.ofBytes_cons, show Int.ofBytes [] = 0 from rfl, Int.zero_mul, Int.zero_add,
+    BitVec.ofInt_natCast]
+  exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt b.toBitVec.isLt)
 
 /-- Unconditional 1-byte raw decoding of `(bs.drop i).take 1` via `List.getD`. -/
 theorem ofInt_ofBytes_take1_getD (bs : List UInt8) (i : Nat) :
     BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = (bs.getD i 0).toBitVec := by
   by_cases h : i < bs.length
   · have hdt : (bs.drop i).take 1 = [bs[i]] := by
-      cases hdrop : bs.drop i with
-      | nil =>
-        have := congrArg List.length hdrop
-        simp at this; omega
-      | cons b rest =>
-        have h0 : (bs.drop i)[0]'(by simp; omega) = b := by simp [hdrop]
-        simp [List.getElem_drop] at h0
-        simp [h0]
-    rw [hdt, ofInt_ofBytes_singleton]
-    simp [List.getD, List.getElem?_eq_getElem h]
-  · have hnil : bs.drop i = [] := List.drop_eq_nil_of_le (Nat.le_of_not_lt h)
-    rw [hnil, List.take_nil]
-    simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_lt h), Int.ofBytes]
+      rw [List.drop_eq_getElem_cons h]; rfl
+    rw [hdt, ofInt_ofBytes_singleton, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+    rfl
+  · have hle : bs.length ≤ i := Nat.le_of_not_lt h
+    rw [List.drop_eq_nil_of_le hle, List.take_nil, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hle]
+    rfl
 
 /-- Unconditional 1-byte raw decoding of `bs.take 1` via `List.getD`. -/
 theorem ofInt_ofBytes_take1_zero_getD (bs : List UInt8) :
-    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = (bs.getD 0 0).toBitVec := by
-  simpa using ofInt_ofBytes_take1_getD bs 0
+    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = (bs.getD 0 0).toBitVec :=
+  ofInt_ofBytes_take1_getD bs 0
 
 /-- 1-byte raw decoding of `(bs.drop i).take 1` when `i < bs.length`. -/
 theorem ofInt_ofBytes_take1 (bs : List UInt8) (i : Nat) (h : i < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = bs[i].toBitVec := by
-  rw [ofInt_ofBytes_take1_getD]
-  simp [List.getD, List.getElem?_eq_getElem h]
+  rw [ofInt_ofBytes_take1_getD, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+  rfl
 
 /-- 1-byte raw decoding of `bs.take 1` when `0 < bs.length`. -/
 theorem ofInt_ofBytes_take1_zero (bs : List UInt8) (h : 0 < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = bs[0].toBitVec := by
-  rw [ofInt_ofBytes_take1_zero_getD]
-  simp [List.getD, List.getElem?_eq_getElem h]
+  rw [ofInt_ofBytes_take1_zero_getD, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+  rfl
 
 attribute [scoped grind hom] getD_drop ofInt_ofBytes_singleton ofInt_ofBytes_take1_getD
   ofInt_ofBytes_take1_zero_getD
@@ -92,8 +92,8 @@ attribute [scoped grind =] ofInt_ofBytes_take1 ofInt_ofBytes_take1_zero
 theorem drop_take_append_left {α : Type _} (a b : List α) (off len : Nat)
     (h : off + len ≤ a.length) :
     ((a ++ b).drop off).take len = (a.drop off).take len := by
-  rw [List.drop_append_of_le_length (by omega),
-    List.take_append_of_le_length (by simp only [List.length_drop]; omega)]
+  rw [List.drop_append_of_le_length (Nat.le_trans (Nat.le_add_right _ _) h),
+    List.take_append_of_le_length (List.length_drop (l := a) (i := off) ▸ Nat.le_sub_of_add_le' h)]
 
 theorem drop_take_append_right {α : Type _} (a b : List α) (off len : Nat)
     (h : a.length ≤ off) :
@@ -116,17 +116,17 @@ theorem replace_append_left {α : Type _} (a b v : List α) (off len : Nat)
     (h : off + len ≤ a.length) :
     (a ++ b).take off ++ v ++ (a ++ b).drop (off + len) =
       (a.take off ++ v ++ a.drop (off + len)) ++ b := by
-  rw [List.take_append_of_le_length (by omega), List.drop_append_of_le_length h,
-    ← List.append_assoc]
+  rw [List.take_append_of_le_length (Nat.le_trans (Nat.le_add_right _ _) h),
+    List.drop_append_of_le_length h, ← List.append_assoc]
 
 theorem replace_append_right {α : Type _} (a b v : List α) (off len : Nat)
     (h : a.length ≤ off) :
     (a ++ b).take off ++ v ++ (a ++ b).drop (off + len) =
       a ++ (b.take (off - a.length) ++ v ++ b.drop (off - a.length + len)) := by
   rw [List.take_append, List.take_of_length_le h, List.drop_append,
-    List.drop_of_length_le (by omega), List.nil_append,
-    show off + len - a.length = off - a.length + len by omega]
-  simp only [List.append_assoc]
+    List.drop_of_length_le (Nat.le_trans h (Nat.le_add_right _ _)), List.nil_append,
+    Nat.sub_add_comm h, List.append_assoc, List.append_assoc,
+    ← List.append_assoc (b.take (off - a.length))]
 
 theorem prefix_replace_append_left {α : Type _} (a b v : List α) (len : Nat)
     (h : len ≤ a.length) :
@@ -170,17 +170,17 @@ theorem int_toBytes_eq_bv_toInt (k : Nat) (z : Int) :
   symm
   rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := z)]
   congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
+  dsimp only [Int.take]
+  rw [BitVec.toInt_eq_msb_cond]
   have hpos : (0 : Int) < 2 ^ (8 * k) := Int.pow_pos (by decide)
   have hx : ((BitVec.ofInt (8 * k) z).toNat : Int) = z % (2 ^ (8 * k) : Int) := by
     rw [BitVec.toNat_ofInt]
     exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
   rw [hx]
   cases (BitVec.ofInt (8 * k) z).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ (8 * k) = ((2 ^ (8 * k) : Nat) : Int) by push_cast; rfl]
-    rw [Int.sub_emod_right, Int.emod_emod]
+  · rw [ite_eq_right Bool.false_ne_true, Int.emod_emod]
+  · rw [ite_eq_left rfl, show ((2 ^ (8 * k) : Nat) : Int) = (2 : Int) ^ (8 * k) from
+      Int.natCast_pow 2 (8 * k), Int.sub_emod_right, Int.emod_emod]
 
 private theorem int_toBytes_intOfNat_eq (k w n : Nat) (hw : w = 8 * k) :
     Int.toBytes k (Int.ofNat n) = Int.toBytes k (BitVec.ofNat w n).toInt := by
@@ -267,6 +267,11 @@ theorem sep_bytes_eq_left {a : BitVec 64} {bs₁ bs₂ : List UInt8} {R : Mem 64
 
 /-! Pure `List` helpers for O(1) nested-record `@[fc_bytes]` proof construction. -/
 
+private theorem drop_take_append_drop {α : Type _} (l : List α) (a b : Nat) (hle : a ≤ b) :
+    (l.take b).drop a ++ l.drop b = l.drop a := by
+  rw [List.drop_take, show l.drop b = (l.drop a).drop (b - a) by
+    rw [List.drop_drop, Nat.add_sub_cancel' hle], List.take_append_drop]
+
 theorem nested_prefix_from_prefix {α : Type _} (l inner : List α) (outerW subW : Nat)
     (hOuter : l.take outerW = inner) (hle : subW ≤ outerW) :
     l.take subW = inner.take subW := by
@@ -275,7 +280,7 @@ theorem nested_prefix_from_prefix {α : Type _} (l inner : List α) (outerW subW
 theorem nested_slice_from_prefix {α : Type _} (l inner : List α) (outerW subOff subW : Nat)
     (hOuter : l.take outerW = inner) (hle : subOff + subW ≤ outerW) :
     (l.drop subOff).take subW = (inner.drop subOff).take subW := by
-  rw [← hOuter, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  rw [← hOuter, List.drop_take, List.take_take, Nat.min_eq_left (Nat.le_sub_of_add_le' hle)]
 
 theorem nested_slice_from_slice_zero {α : Type _} (l inner : List α) (outerOff outerW subW : Nat)
     (hOuter : (l.drop outerOff).take outerW = inner) (hle : subW ≤ outerW) :
@@ -286,17 +291,15 @@ theorem nested_slice_from_slice {α : Type _} (l inner : List α)
     (outerOff outerW subOff subW : Nat)
     (hOuter : (l.drop outerOff).take outerW = inner) (hle : subOff + subW ≤ outerW) :
     (l.drop (outerOff + subOff)).take subW = (inner.drop subOff).take subW := by
-  rw [← hOuter, List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
+  rw [← hOuter, List.drop_take, List.take_take, List.drop_drop,
+    Nat.min_eq_left (Nat.le_sub_of_add_le' hle)]
 
 theorem nested_prefix_replace_from_prefix {α : Type _} (l inner inner' vBytes l' : List α)
     (outerW subW : Nat) (hOuter : l.take outerW = inner)
     (hInner : vBytes ++ inner.drop subW = inner') (hSetOuter : inner' ++ l.drop outerW = l')
     (hle : subW ≤ outerW) (_hInnerLen : inner.length = outerW) :
     vBytes ++ l.drop subW = l' := by
-  rw [← hSetOuter, ← hInner, List.append_assoc, ← hOuter, List.drop_take]
-  rw [show l.drop outerW = (l.drop subW).drop (outerW - subW) by
-    rw [List.drop_drop, show subW + (outerW - subW) = outerW by omega]]
-  rw [List.take_append_drop]
+  rw [← hSetOuter, ← hInner, List.append_assoc, ← hOuter, drop_take_append_drop l subW outerW hle]
 
 theorem nested_replace_from_prefix {α : Type _} (l inner inner' vBytes l' : List α)
     (outerW subOff subW : Nat) (hOuter : l.take outerW = inner)
@@ -304,11 +307,9 @@ theorem nested_replace_from_prefix {α : Type _} (l inner inner' vBytes l' : Lis
     (hSetOuter : inner' ++ l.drop outerW = l')
     (hle : subOff + subW ≤ outerW) (_hInnerLen : inner.length = outerW) :
     l.take subOff ++ vBytes ++ l.drop (subOff + subW) = l' := by
-  rw [← hSetOuter, ← hInner, ← hOuter, List.take_take, Nat.min_eq_left (by omega), List.drop_take]
-  rw [show l.drop outerW = (l.drop (subOff + subW)).drop (outerW - (subOff + subW)) by
-    rw [List.drop_drop, show subOff + subW + (outerW - (subOff + subW)) = outerW by omega]]
-  simp only [List.append_assoc]
-  rw [List.take_append_drop]
+  rw [← hSetOuter, ← hInner, ← hOuter, List.take_take,
+    Nat.min_eq_left (Nat.le_trans (Nat.le_add_right _ _) hle), List.append_assoc,
+    List.append_assoc, drop_take_append_drop l (subOff + subW) outerW hle, ← List.append_assoc]
 
 theorem nested_replace_from_slice_zero {α : Type _} (l inner inner' vBytes l' : List α)
     (outerOff outerW subW : Nat) (hOuter : (l.drop outerOff).take outerW = inner)
@@ -317,11 +318,9 @@ theorem nested_replace_from_slice_zero {α : Type _} (l inner inner' vBytes l' :
     (hle : subW ≤ outerW) (_hInnerLen : inner.length = outerW)
     (_hFit : outerOff + outerW ≤ l.length) :
     l.take outerOff ++ vBytes ++ l.drop (outerOff + subW) = l' := by
-  rw [← hSetOuter, ← hInner, ← hOuter, List.drop_take, List.drop_drop]
-  rw [show l.drop (outerOff + outerW) = (l.drop (outerOff + subW)).drop (outerW - subW) by
-    rw [List.drop_drop, show outerOff + subW + (outerW - subW) = outerOff + outerW by omega]]
-  simp only [List.append_assoc]
-  rw [List.take_append_drop]
+  rw [← hSetOuter, ← hInner, ← hOuter, List.append_assoc, List.append_assoc, List.append_assoc,
+    ← List.drop_drop (i := outerW), drop_take_append_drop (l.drop outerOff) subW outerW hle,
+    List.drop_drop, ← List.append_assoc]
 
 theorem nested_replace_from_slice {α : Type _} (l inner inner' vBytes l' : List α)
     (outerOff outerW subOff subW : Nat) (hOuter : (l.drop outerOff).take outerW = inner)
@@ -333,17 +332,15 @@ theorem nested_replace_from_slice {α : Type _} (l inner inner' vBytes l' : List
   rw [← hSetOuter, ← hInner, ← hOuter]
   have hPre : l.take outerOff ++ ((l.drop outerOff).take outerW).take subOff =
       l.take (outerOff + subOff) := by
-    rw [List.take_take, Nat.min_eq_left (by omega), ← List.take_add]
+    rw [List.take_take, Nat.min_eq_left (Nat.le_trans (Nat.le_add_right _ _) hle), ← List.take_add]
   have hSuf : ((l.drop outerOff).take outerW).drop (subOff + subW) ++
       l.drop (outerOff + outerW) = l.drop (outerOff + subOff + subW) := by
-    rw [List.drop_take, List.drop_drop]
-    rw [show l.drop (outerOff + outerW) =
-        (l.drop (outerOff + (subOff + subW))).drop (outerW - (subOff + subW)) by
-      rw [List.drop_drop,
-        show outerOff + (subOff + subW) + (outerW - (subOff + subW)) = outerOff + outerW by omega]]
-    rw [List.take_append_drop, Nat.add_assoc]
-  simp only [List.append_assoc]
-  rw [← List.append_assoc (l.take outerOff), hPre, ← hSuf]
+    rw [← List.drop_drop (i := outerW),
+      drop_take_append_drop (l.drop outerOff) (subOff + subW) outerW hle,
+      List.drop_drop, Nat.add_assoc]
+  rw [List.append_assoc, List.append_assoc, List.append_assoc, hSuf,
+    ← List.append_assoc (l.take outerOff), ← List.append_assoc (l.take outerOff), hPre,
+    List.append_assoc]
 
 theorem nested_whole_prefix_replace {α : Type _} (l inner' vBytes l' : List α) (outerW : Nat)
     (hInner : vBytes = inner') (hSetOuter : inner' ++ l.drop outerW = l') :
@@ -421,49 +418,48 @@ theorem toNat_ofInt_ofBytes_toBytes_8 (x : BitVec 64) :
     (BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 x.toInt))).toNat = x.toNat :=
   congrArg BitVec.toNat (ofInt_ofBytes_toBytes_8 x)
 
+private theorem exists_words_flatMap (m : Nat) :
+    ∀ (k : Nat) (bs : List UInt8),
+      bs.length = m * k →
+      ∃ ws : List (BitVec (8 * m)),
+        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes m v.toInt) = bs := by
+  intro k
+  induction k with
+  | zero =>
+    intro bs hlen
+    rw [Nat.mul_zero] at hlen
+    cases List.eq_nil_of_length_eq_zero hlen
+    exact ⟨[], rfl, rfl⟩
+  | succ k ih =>
+    intro bs hlen
+    have hm : m ≤ bs.length := by
+      rw [hlen, Nat.mul_succ]; exact Nat.le_add_left m (m * k)
+    have hlen1 : (bs.take m).length = m := List.length_take_of_le hm
+    have hlen2 : (bs.drop m).length = m * k := by
+      rw [List.length_drop, hlen, Nat.mul_succ, Nat.add_sub_cancel]
+    obtain ⟨ws, hws, hbw⟩ := ih (bs.drop m) hlen2
+    refine ⟨BitVec.ofInt (8 * m) (Int.ofBytes (bs.take m)) :: ws, congrArg Nat.succ hws, ?_⟩
+    rw [List.flatMap_cons, hbw, toBytes_ofInt_eq m]
+    have htb := Int.toBytes_ofBytes_all (bs.take m)
+    rw [hlen1] at htb
+    rw [htb]
+    exact List.take_append_drop m bs
+
 /-- Every byte list of length `4 * k` decodes to `k` little-endian `BitVec 32` words. -/
 theorem exists_words32_flatMap :
     ∀ (k : Nat) (bs : List UInt8),
       bs.length = 4 * k →
       ∃ ws : List (BitVec 32),
-        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 4 v.toInt) = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h4 : 4 ≤ bs.length := by omega
-    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
-    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words32_flatMap k (bs.drop 4) hlen2
-    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
-    simp only [List.flatMap_cons, hbw]
-    rw [toBytes_ofInt_eq 4]
-    have htb := Int.toBytes_ofBytes_all (bs.take 4)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 4 bs
+        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 4 v.toInt) = bs :=
+  exists_words_flatMap 4
 
 /-- Every byte list of length `8 * k` decodes to `k` little-endian `BitVec 64` words. -/
 theorem exists_words64_flatMap :
     ∀ (k : Nat) (bs : List UInt8),
       bs.length = 8 * k →
       ∃ ws : List (BitVec 64),
-        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 8 v.toInt) = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
-    have hlen2 : (bs.drop 8).length = 8 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words64_flatMap k (bs.drop 8) hlen2
-    refine ⟨BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: ws, by simp [hws], ?_⟩
-    simp only [List.flatMap_cons, hbw]
-    rw [toBytes_ofInt_eq 8]
-    have htb := Int.toBytes_ofBytes_all (bs.take 8)
-    rw [hlen1] at htb
-    rw [htb]
-    exact List.take_append_drop 8 bs
+        ws.length = k ∧ ws.flatMap (fun v => Int.toBytes 8 v.toInt) = bs :=
+  exists_words_flatMap 8
 
 end LeanQbe.T.FC
 
