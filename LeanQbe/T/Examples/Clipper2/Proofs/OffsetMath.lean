@@ -423,17 +423,20 @@ theorem issue1110_uncleaned_leaks_fixed_clean :
   decide
 
 /--
-  **Outer-Coverage Masking on Valid Clean Polygons (Fix O3 Gating)**:
+  **Outer-Coverage Masking on Valid Clean Polygons (Fix O3 Gating — `R171-P1-1`)**:
   On a valid clean polygon with holes (`ValidSimplePolygonWithHoles`) under constant `delta > 0`
-  with a circumscribing outer join (`Miter` or `Square`), the inflated outer contour covers the
-  Minkowski `delta`-neighborhood of every interior hole (`wOuter = 1` whenever `wHoleRaw > 0`)
+  with a **circumscribing** outer join (`Miter` or `Square`), the inflated outer contour covers
+  the Minkowski `delta`-neighborhood of every interior hole (`wOuter = 1` whenever `wHoleRaw > 0`)
   and has unit winding `wOuter ∈ {0, 1}`.
-  Then EVERY positive backtrack loop (`wHoleRaw > 0`) is masked by `wOuter = 1`:
-    `isFilledOffset false (wOuter + wHoleRaw) = true =`
-    `isFilledOffset false (wOuter + cleanHoleWinding false wHoleRaw)`
-  and in fact uncleaned and cleaned fill decisions agree for all `wHoleRaw : Int`.
-  Per-hole cleaning is therefore mathematically redundant for constant-delta `Miter`/`Square` on
-  valid inputs and can be gated to `deltaCallback64_ || (join_type_ == Bevel && delta_ > 0)`.
+  Under that coverage hypothesis, every positive backtrack loop (`wHoleRaw > 0`) is masked by
+  `wOuter = 1`, so uncleaned and cleaned fill decisions agree for all `wHoleRaw : Int`.
+  NOTE: Inscribed outer joins (`JoinType::Bevel` AND `JoinType::Round`, which dips up to
+  `arc_tolerance` inside `C(v, R)`) do NOT satisfy `hCover` unconditionally — see
+  `bevelConstDelta_holeLoop_leaks_and_cleaned_safe` and
+  `roundConstDelta_holeLoop_protrudes_within_arcTol` below! In C++, Fix O3 cleans holes for
+  `deltaCallback64_ || (join_type_ == Bevel && delta_ > 0)`, while constant-delta `Round` stays
+  uncleaned for 0% overhead & `TestOffsettingStrayHoles` compatibility (staying inside the exact
+  Minkowski sum `outer ⊕ B(0, R)`, protruding at most `arc_tolerance` past the inscribed chord).
 -/
 theorem validInput_outerCoversHole_masks_positive_loop
     (wOuter wHoleRaw : Int)
@@ -457,6 +460,33 @@ theorem validInput_outerCoversHole_masks_positive_loop
       have hnot : ¬ (wHoleRaw < 0) := by omega
       simp [hnot]
       omega
+
+/--
+  Multi-hole generalization of `validInput_outerCoversHole_masks_positive_loop` (`R171-P1-1`):
+  when `wOuter ∈ {0, 1}` covers every hole's positive-winding loop (`∀ w ∈ wHoles, w > 0 →
+  wOuter = 1`) and no two distinct holes simultaneously have `w < 0` and `w' > 0` at the same
+  point (true for disjoint holes under constant `delta > 0`, where `B(v_i, delta)` is disjoint
+  from shrunk `H_j`), uncleaned and cleaned totals give identical fill decisions at `wOuter = 0`.
+-/
+theorem validInput_outerCoversAllHoles_zero_outer_safe
+    (wHoles : List Int)
+    (hCover : ∀ w ∈ wHoles, ¬ (w > 0)) :
+    isFilledOffset false (wHoles.foldl (· + ·) 0) = false ∧
+    isFilledOffset false (sumCleanedHoles false wHoles) = false := by
+  have hsum : ∀ (ws : List Int) (init : Int),
+      (∀ w ∈ ws, ¬ (w > 0)) → init ≤ 0 → ws.foldl (· + ·) init ≤ 0 := by
+    intro ws
+    induction ws with
+    | nil => intro init _ hi; exact hi
+    | cons w rest ih =>
+      intro init hc hi
+      simp only [List.foldl_cons]
+      have hw : ¬ (w > 0) := hc w (List.mem_cons_self ..)
+      exact ih (init + w) (fun x hx => hc x (List.mem_cons_of_mem w hx)) (by omega)
+  have h1 := hsum wHoles 0 hCover (by omega)
+  have h2 := cleanHoleWinding_no_outer_leak false 0 wHoles (by decide)
+  rw [Int.zero_add] at h2
+  exact ⟨by unfold isFilledOffset; simp; omega, h2⟩
 
 /--
   **Constant-Delta `Bevel` Non-Monotonicity Leak & Fix O3 Safety**:
@@ -497,6 +527,50 @@ theorem bevelConstDelta_holeLoop_leaks_and_cleaned_safe :
       false := by
   dsimp only
   refine ⟨?_, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide, ?_⟩
+  intro h hh
+  simp only [List.mem_singleton] at hh
+  subst hh
+  refine ⟨by decide, by decide, ?_⟩
+  intro p hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl <;>
+    (unfold pointInPolygon64; rw [findFirstNotY64]; decide)
+
+/--
+  **Constant-Delta Inscribed `Round` Hole Protrusion Witness (`R171-P1-1`)**:
+  Concrete witness on a valid clean simple polygon (`outer = [0, 1000]²`, strictly interior CW
+  hole `[(995, 999), (999, 999), (999, 996)]`) under constant `delta = 500`, `JoinType::Round`,
+  `arc_tolerance = 40` (12-vertex inscribed rounded square `outerRound`):
+  - Query `pt = (1297, 1397)` lies inside exact disk `D((1000, 1000), 500)` (`297² + 397² =
+    245818 < 250000`, so within `outer ⊕ B(0, 500)`), yet strictly outside the discretized
+    inscribed chord `(1354, 1354) → (1000, 1500)` (`windingNumber64 pt outerRound = 0`).
+  - Meanwhile, the exact 9-vertex raw hole offset has `+1` winding at `pt`, so uncleaned
+    `Round` marks `pt` filled (`true`, protruding `< arc_tolerance` past the inscribed chord),
+    while `cleanHoleWinding` excludes `pt` (`false`).
+-/
+theorem roundConstDelta_holeLoop_protrudes_within_arcTol :
+    let outer : Path64 := #[⟨0, 0, 0⟩, ⟨1000, 0, 0⟩, ⟨1000, 1000, 0⟩, ⟨0, 1000, 0⟩]
+    let hole : Path64 := #[⟨995, 999, 0⟩, ⟨999, 999, 0⟩, ⟨999, 996, 0⟩]
+    let outerRound : Path64 :=
+      #[⟨0, -500, 0⟩, ⟨1000, -500, 0⟩, ⟨1354, -354, 0⟩, ⟨1500, 0, 0⟩,
+        ⟨1500, 1000, 0⟩, ⟨1354, 1354, 0⟩, ⟨1000, 1500, 0⟩, ⟨0, 1500, 0⟩,
+        ⟨-354, 1354, 0⟩, ⟨-500, 1000, 0⟩, ⟨-500, 0, 0⟩, ⟨-354, -354, 0⟩]
+    let holeRawOffset : Path64 :=
+      #[⟨1295, 1399, 0⟩, ⟨995, 999, 0⟩, ⟨995, 499, 0⟩, ⟨999, 499, 0⟩, ⟨999, 999, 0⟩,
+        ⟨499, 999, 0⟩, ⟨499, 996, 0⟩, ⟨999, 996, 0⟩, ⟨1299, 1396, 0⟩]
+    let pt : Point64 := ⟨1297, 1397, 0⟩
+    ValidSimplePolygonWithHoles outer [hole] ∧
+    (pt.x - 1000) * (pt.x - 1000) + (pt.y - 1000) * (pt.y - 1000) < 500 * 500 ∧
+    windingNumber64 pt outerRound = 0 ∧
+    windingNumber64 pt holeRawOffset = 1 ∧
+    isFilledOffset false (windingNumber64 pt outerRound + windingNumber64 pt holeRawOffset) =
+      true ∧
+    isFilledOffset false
+      (windingNumber64 pt outerRound + sumCleanedHoles false [windingNumber64 pt holeRawOffset]) =
+      false := by
+  dsimp only
+  refine ⟨?_, by decide, by decide, by decide, by decide, by decide⟩
   refine ⟨by decide, ?_⟩
   intro h hh
   simp only [List.mem_singleton] at hh

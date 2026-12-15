@@ -70,49 +70,65 @@ theorem minkQuad_area2_exact (isSum : Bool) (pg pi qh qj : Point64) :
   cases isSum <;> dsimp only <;> grind
 
 /--
-  2. **Positive Orientation & Non-Degeneracy of Oriented Minkowski Quads (Fix M1)**:
-  Whenever `orientMinkQuad isSum pg pi qh qj = some q`, `q.size = 4` AND `area2Spec q > 0`.
+  2. **Non-Negative Orientation of Minkowski Quads (`clipper.minkowski.h:65-67`)**:
+  Every quad returned by `orientMinkQuad` has 4 vertices and `area2Spec q ≥ 0` (matching C++
+  `IsPositive` = `Area >= 0`), and strictly `> 0` whenever the parallelogram is non-degenerate.
 -/
-theorem orientMinkQuad_pos (isSum : Bool) (pg pi qh qj : Point64) (q : Path64)
-    (h : orientMinkQuad isSum pg pi qh qj = some q) :
+theorem orientMinkQuad_nonneg (isSum : Bool) (pg pi qh qj : Point64) :
+    let q := orientMinkQuad isSum pg pi qh qj
+    q.size = 4 ∧ area2Spec q ≥ 0 := by
+  unfold orientMinkQuad
+  dsimp only
+  generalize ha : minkCombine isSum pg qh = a
+  generalize hb : minkCombine isSum pi qh = b
+  generalize hc : minkCombine isSum pi qj = c
+  generalize hd : minkCombine isSum pg qj = d
+  by_cases hlt : quadArea2 a b c d < 0
+  · simp only [hlt, ↓reduceIte]
+    refine ⟨rfl, ?_⟩
+    rw [area2Spec_quad, quadArea2_reverse]
+    omega
+  · simp only [hlt, ↓reduceIte]
+    refine ⟨rfl, ?_⟩
+    rw [area2Spec_quad]
+    omega
+
+theorem orientMinkQuad_pos (isSum : Bool) (pg pi qh qj : Point64)
+    (hne : quadArea2 (minkCombine isSum pg qh) (minkCombine isSum pi qh)
+      (minkCombine isSum pi qj) (minkCombine isSum pg qj) ≠ 0) :
+    let q := orientMinkQuad isSum pg pi qh qj
     q.size = 4 ∧ area2Spec q > 0 := by
-  unfold orientMinkQuad at h
-  dsimp only at h
-  generalize ha : minkCombine isSum pg qh = a at h
-  generalize hb : minkCombine isSum pi qh = b at h
-  generalize hc : minkCombine isSum pi qj = c at h
-  generalize hd : minkCombine isSum pg qj = d at h
-  by_cases hz : quadArea2 a b c d = 0
-  · simp [hz] at h
-  · have hne : (quadArea2 a b c d == 0) = false := beq_false_of_ne hz
-    simp only [hne, Bool.false_eq_true, ↓reduceIte] at h
-    by_cases hlt : quadArea2 a b c d < 0
-    · simp only [hlt, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      refine ⟨rfl, ?_⟩
-      rw [area2Spec_quad, quadArea2_reverse]
-      omega
-    · simp only [hlt, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      refine ⟨rfl, ?_⟩
-      rw [area2Spec_quad]
-      omega
+  unfold orientMinkQuad
+  dsimp only
+  generalize ha : minkCombine isSum pg qh = a at hne ⊢
+  generalize hb : minkCombine isSum pi qh = b at hne ⊢
+  generalize hc : minkCombine isSum pi qj = c at hne ⊢
+  generalize hd : minkCombine isSum pg qj = d at hne ⊢
+  by_cases hlt : quadArea2 a b c d < 0
+  · simp only [hlt, ↓reduceIte]
+    refine ⟨rfl, ?_⟩
+    rw [area2Spec_quad, quadArea2_reverse]
+    omega
+  · simp only [hlt, ↓reduceIte]
+    refine ⟨rfl, ?_⟩
+    rw [area2Spec_quad]
+    omega
 
 /--
-  3. **Global Minkowski Quad-Mesh Invariant (Fix M1)**:
+  3. **Global Minkowski Quad-Mesh Invariant (`detail::Minkowski`)**:
   EVERY quad emitted by `minkowskiQuads pattern path isSum isClosed` has exactly 4 vertices
-  and strictly positive signed area (`area2Spec q > 0`).
+  and non-negative signed area (`area2Spec q ≥ 0`).
 -/
 theorem minkowskiQuads_all_valid (pattern path : Path64) (isSum isClosed : Bool) :
-    ∀ q ∈ minkowskiQuads pattern path isSum isClosed, q.size = 4 ∧ area2Spec q > 0 := by
+    ∀ q ∈ minkowskiQuads pattern path isSum isClosed, q.size = 4 ∧ area2Spec q ≥ 0 := by
   intro q hmem
   unfold minkowskiQuads at hmem
   dsimp only at hmem
   split at hmem
   · cases hmem
-  · simp only [List.mem_flatMap, List.mem_filterMap] at hmem
-    rcases hmem with ⟨⟨pg, pi⟩, _, ⟨qh, qj⟩, _, hq⟩
-    exact orientMinkQuad_pos isSum pg pi qh qj q hq
+  · simp only [List.mem_flatMap, List.mem_map] at hmem
+    rcases hmem with ⟨⟨pg, pi⟩, _, ⟨qh, qj⟩, _, rfl⟩
+    exact orientMinkQuad_nonneg isSum pg pi qh qj
 
 /-! ### 4 & 5. Export C-Array Serialization Exact Length & Roundtrip Bijection -/
 
