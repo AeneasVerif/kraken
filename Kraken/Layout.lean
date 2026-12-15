@@ -17,6 +17,8 @@ abbrev Label := String
 structure Labels where label? : Label → Option Int64
 export Labels (label?)
 
+structure InstrSpan where range : Std.Rco Int64
+
 /-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
 instance : HasSubset Labels where
   Subset L₁ L₂ := ∀ l a, L₁.label? l = some a → L₂.label? l = some a

@@ -67,10 +67,10 @@ theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
 theorem eventually_of_interp {p : Program} {l : WellFormedLayout p}
     {k : Nat} {d : Directive} (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
     (h : (d.interp s
-        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
         (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
         (fun a s' => .done ⟨s', a⟩)
-        (labels := p.toExecutable.labels)).All post) :
+        (labels := p.toExecutable.labels)
+        (p := ⟨⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩⟩)).All post) :
     Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ := by
   have hc : p.toExecutable.program[k]? = some {directive := d, size := l.size k} := by
     simp [Kraken.Layout.apply_getElem?, hd]
@@ -95,10 +95,10 @@ theorem eventually_of_interp {p : Program} {l : WellFormedLayout p}
 theorem step_at {p : Program} {wf : WellFormedLayout p} {k : Nat} {d : Directive}
     (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
     (h : (d.interp s
-        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
         (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
         (fun a s' => .done ⟨s', a⟩)
-        (labels := p.toExecutable.labels)).All (Eventually (step1 p.toExecutable) post)) :
+        (labels := p.toExecutable.labels)
+        (p := ⟨⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩⟩)).All (Eventually (step1 p.toExecutable) post)) :
     Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ :=
   eventually_trans _ _ _ _ (eventually_of_interp hd h) fun _ => id
 
