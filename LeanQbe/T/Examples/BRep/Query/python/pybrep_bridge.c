@@ -912,7 +912,7 @@ PYB_API void pyb_free_mesh(PybMeshBuf *buf) {
 }
 
 /* ============================================================================
- * 6b. Verified x86-64 STEP Export, #validMap2D, SLVS1 Krawczyk & Telemetry
+ * 6b. Verified x86-64 STEP Export, #validMap2D, SLVS1/SLVS2 Krawczyk & Telemetry
  * ============================================================================ */
 
 static _Atomic uint64_t g_pyb_step_x64_mask = 0ULL;
@@ -921,6 +921,8 @@ static _Atomic uint64_t g_pyb_vm2d_x64_mask = 0ULL;
 static _Atomic uint64_t g_pyb_vm2d_x64_calls = 0ULL;
 static _Atomic uint64_t g_pyb_slvs1_x64_mask = 0ULL;
 static _Atomic uint64_t g_pyb_slvs1_x64_calls = 0ULL;
+static _Atomic uint64_t g_pyb_slvs2_x64_mask = 0ULL;
+static _Atomic uint64_t g_pyb_slvs2_x64_calls = 0ULL;
 
 static inline uint32_t pyb_popcount64_(uint64_t x) {
     uint32_t c = 0u;
@@ -1060,6 +1062,10 @@ typedef struct {
     uint32_t slvs1_distinct;
     uint32_t pad4;
     uint64_t slvs1_calls;
+    uint64_t slvs2_fn_mask;
+    uint32_t slvs2_distinct;
+    uint32_t pad5;
+    uint64_t slvs2_calls;
 } PybVerifiedX64Stats;
 
 #ifdef BREP_LINK_VERIFIED_STEP_X64
@@ -1413,6 +1419,21 @@ extern uint64_t leanqbe_slvs1_check_krawczyk_iv64(const uint8_t *in_buf, uint64_
                                                   uint8_t *out_buf, uint64_t out_len);
 #endif
 
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+extern uint64_t leanqbe_slvs2_expected_bytes(uint64_t flags, uint64_t n_vars,
+                                             uint64_t m_eqs, uint64_t n_nodes,
+                                             uint64_t n_consts, uint64_t n_guards);
+extern uint64_t leanqbe_slvs2_scratch_bytes(uint64_t flags, uint64_t n_vars,
+                                            uint64_t m_eqs, uint64_t n_nodes);
+extern uint64_t leanqbe_slvs2_check_krawczyk_iv64(const uint8_t *in_buf, uint64_t in_len,
+                                                  uint8_t *scr_buf, uint64_t scr_len,
+                                                  uint8_t *out_buf, uint64_t out_len);
+extern void leanqbe_slvs2_ball_sin_cos(BrepFb64 *s_out, BrepFb64 *c_out,
+                                       const BrepFb64 *x, BrepFb64 *work);
+extern void leanqbe_slvs2_ball_asin(BrepFb64 *res, const BrepFb64 *a, BrepFb64 *work);
+extern void leanqbe_slvs2_ball_acos(BrepFb64 *res, const BrepFb64 *a, BrepFb64 *work);
+#endif
+
 PYB_API int32_t pyb_export_step_canonical_x64(const void *sh_in, uint8_t *buf,
                                               size_t cap, size_t *out_len) {
     if (out_len) *out_len = 0u;
@@ -1513,6 +1534,91 @@ PYB_API uint64_t pyb_slvs1_check_krawczyk_iv64(const uint8_t *in_buf, uint64_t i
 #endif
 }
 
+PYB_API uint64_t pyb_slvs2_expected_bytes(uint64_t flags, uint64_t n_vars, uint64_t m_eqs,
+                                          uint64_t n_nodes, uint64_t n_consts,
+                                          uint64_t n_guards) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 0, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    return leanqbe_slvs2_expected_bytes(flags, n_vars, m_eqs, n_nodes, n_consts, n_guards);
+#else
+    (void)flags; (void)n_vars; (void)m_eqs; (void)n_nodes; (void)n_consts; (void)n_guards;
+    return 0ULL;
+#endif
+}
+
+PYB_API uint64_t pyb_slvs2_scratch_bytes(uint64_t flags, uint64_t n_vars,
+                                         uint64_t m_eqs, uint64_t n_nodes) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    return leanqbe_slvs2_scratch_bytes(flags, n_vars, m_eqs, n_nodes);
+#else
+    (void)flags; (void)n_vars; (void)m_eqs; (void)n_nodes;
+    return 0ULL;
+#endif
+}
+
+PYB_API uint64_t pyb_slvs2_check_krawczyk_iv64(const uint8_t *in_buf, uint64_t in_len,
+                                               uint8_t *scr_buf, uint64_t scr_len,
+                                               uint8_t *out_buf, uint64_t out_len) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    if (!in_buf || !scr_buf || !out_buf) return 0ULL;
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 2, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    return leanqbe_slvs2_check_krawczyk_iv64(in_buf, in_len, scr_buf, scr_len, out_buf, out_len);
+#else
+    (void)in_buf; (void)in_len; (void)scr_buf; (void)scr_len; (void)out_buf; (void)out_len;
+    return 0ULL;
+#endif
+}
+
+PYB_API int32_t pyb_slvs2_ball_sin_cos(BrepFb64 *s_out, BrepFb64 *c_out,
+                                       const BrepFb64 *x) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    if (!x || (!s_out && !c_out)) return 0;
+    BrepFb64 work[24];
+    memset(work, 0, sizeof(work));
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 3, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    leanqbe_slvs2_ball_sin_cos(s_out, c_out, x, work);
+    return 1;
+#else
+    (void)s_out; (void)c_out; (void)x;
+    return 0;
+#endif
+}
+
+PYB_API int32_t pyb_slvs2_ball_asin(BrepFb64 *res, const BrepFb64 *a) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    if (!res || !a) return 0;
+    BrepFb64 work[24];
+    memset(work, 0, sizeof(work));
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 4, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    leanqbe_slvs2_ball_asin(res, a, work);
+    return 1;
+#else
+    (void)res; (void)a;
+    return 0;
+#endif
+}
+
+PYB_API int32_t pyb_slvs2_ball_acos(BrepFb64 *res, const BrepFb64 *a) {
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    if (!res || !a) return 0;
+    BrepFb64 work[24];
+    memset(work, 0, sizeof(work));
+    atomic_fetch_or_explicit(&g_pyb_slvs2_x64_mask, 1ULL << 5, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_pyb_slvs2_x64_calls, 1ULL, memory_order_relaxed);
+    leanqbe_slvs2_ball_acos(res, a, work);
+    return 1;
+#else
+    (void)res; (void)a;
+    return 0;
+#endif
+}
+
 PYB_API uint32_t pyb_verified_x64_active_mask(void) {
     uint32_t mask = 0u;
 #ifdef BREP_LINK_VERIFIED_X64
@@ -1532,6 +1638,9 @@ PYB_API uint32_t pyb_verified_x64_active_mask(void) {
 #endif
 #ifdef BREP_LINK_VERIFIED_RUR_NFP_X64
     mask |= 1u << 5;
+#endif
+#ifdef BREP_LINK_VERIFIED_SLVS2_X64
+    mask |= 1u << 6;
 #endif
     return mask;
 }
@@ -1567,10 +1676,16 @@ PYB_API void pyb_verified_x64_stats(void *ctx_in, PybVerifiedX64Stats *out) {
     out->slvs1_distinct = pyb_popcount64_(out->slvs1_fn_mask);
     out->slvs1_calls = atomic_load_explicit(&g_pyb_slvs1_x64_calls, memory_order_relaxed);
 
+    out->slvs2_fn_mask = atomic_load_explicit(&g_pyb_slvs2_x64_mask, memory_order_relaxed);
+    out->slvs2_distinct = pyb_popcount64_(out->slvs2_fn_mask);
+    out->slvs2_calls = atomic_load_explicit(&g_pyb_slvs2_x64_calls, memory_order_relaxed);
+
     out->total_distinct_syms = out->pure_gpr_distinct + out->cs_distinct +
-                               out->step_distinct + out->vm2d_distinct + out->slvs1_distinct;
+                               out->step_distinct + out->vm2d_distinct +
+                               out->slvs1_distinct + out->slvs2_distinct;
     out->total_calls = out->pure_gpr_calls + out->cs_calls +
-                       out->step_calls + out->vm2d_calls + out->slvs1_calls;
+                       out->step_calls + out->vm2d_calls +
+                       out->slvs1_calls + out->slvs2_calls;
 }
 
 PYB_API void pyb_verified_x64_stats_reset(void *ctx_in) {
@@ -1586,6 +1701,8 @@ PYB_API void pyb_verified_x64_stats_reset(void *ctx_in) {
     atomic_store_explicit(&g_pyb_vm2d_x64_calls, 0ULL, memory_order_relaxed);
     atomic_store_explicit(&g_pyb_slvs1_x64_mask, 0ULL, memory_order_relaxed);
     atomic_store_explicit(&g_pyb_slvs1_x64_calls, 0ULL, memory_order_relaxed);
+    atomic_store_explicit(&g_pyb_slvs2_x64_mask, 0ULL, memory_order_relaxed);
+    atomic_store_explicit(&g_pyb_slvs2_x64_calls, 0ULL, memory_order_relaxed);
 }
 
 PYB_API int32_t pyb_export_step(const void *sh_in, const char *path, PybStepOut *out) {

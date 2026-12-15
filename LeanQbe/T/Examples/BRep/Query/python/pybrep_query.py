@@ -448,6 +448,14 @@ class _PybVm2dCell(ctypes.Structure):
     ]
 
 
+class _PybFb64(ctypes.Structure):
+    _fields_ = [
+        ("mid_m", ctypes.c_int64),
+        ("rad_m", ctypes.c_uint32),
+        ("exp", ctypes.c_int32),
+    ]
+
+
 class _PybVerifiedX64Stats(ctypes.Structure):
     _fields_ = [
         ("active_mask", ctypes.c_uint32),
@@ -474,6 +482,10 @@ class _PybVerifiedX64Stats(ctypes.Structure):
         ("slvs1_distinct", ctypes.c_uint32),
         ("pad4", ctypes.c_uint32),
         ("slvs1_calls", ctypes.c_uint64),
+        ("slvs2_fn_mask", ctypes.c_uint64),
+        ("slvs2_distinct", ctypes.c_uint32),
+        ("pad5", ctypes.c_uint32),
+        ("slvs2_calls", ctypes.c_uint64),
     ]
 
 
@@ -700,6 +712,27 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
         c_u64,
     ]
     lib.pyb_slvs1_check_krawczyk_iv64.restype = c_u64
+
+    lib.pyb_slvs2_expected_bytes.argtypes = [c_u64] * 6
+    lib.pyb_slvs2_expected_bytes.restype = c_u64
+    lib.pyb_slvs2_scratch_bytes.argtypes = [c_u64] * 4
+    lib.pyb_slvs2_scratch_bytes.restype = c_u64
+    lib.pyb_slvs2_check_krawczyk_iv64.argtypes = [
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+    ]
+    lib.pyb_slvs2_check_krawczyk_iv64.restype = c_u64
+    p_fb64 = ctypes.POINTER(_PybFb64)
+    lib.pyb_slvs2_ball_sin_cos.argtypes = [p_fb64, p_fb64, p_fb64]
+    lib.pyb_slvs2_ball_sin_cos.restype = c_i32
+    lib.pyb_slvs2_ball_asin.argtypes = [p_fb64, p_fb64]
+    lib.pyb_slvs2_ball_asin.restype = c_i32
+    lib.pyb_slvs2_ball_acos.argtypes = [p_fb64, p_fb64]
+    lib.pyb_slvs2_ball_acos.restype = c_i32
     return lib
 
 
@@ -1485,6 +1518,7 @@ def backend_info() -> dict[str, Any]:
             "validmap2d_cert": bool(x64_mask & (1 << 3)),
             "slvs1_krawczyk": bool(x64_mask & (1 << 4)),
             "rur_nfp": bool(x64_mask & (1 << 5)),
+            "slvs2_krawczyk": bool(x64_mask & (1 << 6)),
         },
         "so_path": info.get("so_path"),
         "flint_archive": info.get("flint_archive"),
@@ -1537,6 +1571,12 @@ def verified_x64_stats() -> dict[str, Any]:
         },
         "rur_nfp": {
             "active": bool(st.active_mask & (1 << 5)),
+        },
+        "slvs2_krawczyk": {
+            "active": bool(st.active_mask & (1 << 6)),
+            "fn_mask": int(st.slvs2_fn_mask),
+            "distinct_syms": int(st.slvs2_distinct),
+            "calls": int(st.slvs2_calls),
         },
     }
 
@@ -2500,92 +2540,6 @@ class Workplane:
 
 
 try:
-    from .solve_v02 import (  # noqa: E402
-        FLINT_SOLVE_DEG_EXCEEDED,
-        FLINT_SOLVE_MAX_DEG,
-        FLINT_SOLVE_MAX_VARS,
-        FLINT_SOLVE_OK,
-        FLINT_SOLVE_POS_DIM,
-        FLINT_SOLVE_REJECT,
-        INEQ_GE,
-        INEQ_GT,
-        INEQ_NE,
-        AlgField,
-        AlgPool,
-        AlgScalar,
-        DegreeExceededError,
-        NfJoinResult,
-        PolyExpr,
-        PolyIneq,
-        PolySystem,
-        PolyTerm,
-        PositiveDimError,
-        SolveResult,
-        SolveRoot,
-        dist_sq_2d,
-        dist_sq_3d,
-        flint_nf_eval_sign,
-        flint_nf_join_primitive,
-        flint_solve_check_rur_cert,
-        flint_solve_system,
-        for_each_solve,
-        make_box3_alg,
-        make_cone_z_alg,
-        make_cyl_z_alg,
-        make_extrude_poly_z_alg,
-        make_sphere_alg,
-        poly_add,
-        poly_const,
-        poly_mul,
-        poly_sq,
-        poly_sub,
-        poly_var,
-        shell_minpoly_str,
-        tangent_circle_circle_eq,
-        the_solve,
-    )
+    from ._v03_exports import *  # noqa: E402, F401, F403
 except ImportError:
-    from solve_v02 import (  # type: ignore[no-redef]  # noqa: E402
-        FLINT_SOLVE_DEG_EXCEEDED,
-        FLINT_SOLVE_MAX_DEG,
-        FLINT_SOLVE_MAX_VARS,
-        FLINT_SOLVE_OK,
-        FLINT_SOLVE_POS_DIM,
-        FLINT_SOLVE_REJECT,
-        INEQ_GE,
-        INEQ_GT,
-        INEQ_NE,
-        AlgField,
-        AlgPool,
-        AlgScalar,
-        DegreeExceededError,
-        NfJoinResult,
-        PolyExpr,
-        PolyIneq,
-        PolySystem,
-        PolyTerm,
-        PositiveDimError,
-        SolveResult,
-        SolveRoot,
-        dist_sq_2d,
-        dist_sq_3d,
-        flint_nf_eval_sign,
-        flint_nf_join_primitive,
-        flint_solve_check_rur_cert,
-        flint_solve_system,
-        for_each_solve,
-        make_box3_alg,
-        make_cone_z_alg,
-        make_cyl_z_alg,
-        make_extrude_poly_z_alg,
-        make_sphere_alg,
-        poly_add,
-        poly_const,
-        poly_mul,
-        poly_sq,
-        poly_sub,
-        poly_var,
-        shell_minpoly_str,
-        tangent_circle_circle_eq,
-        the_solve,
-    )
+    from _v03_exports import *  # type: ignore[no-redef]  # noqa: E402, F401, F403

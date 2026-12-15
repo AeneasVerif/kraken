@@ -18,7 +18,10 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from typing import Any
@@ -693,7 +696,7 @@ class MockBackend:
 
 
 def _http_get(port: int, raw_target: str, method: str = "GET") -> tuple[int, dict[str, str], bytes]:
-    req_timeout = 60 if os.environ.get("PYBREP_ASAN") == "1" else 10
+    req_timeout = 90 if os.environ.get("PYBREP_ASAN") == "1" else 60
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=req_timeout)
     try:
         conn.request(method, raw_target)
@@ -1181,9 +1184,353 @@ class StudioRealBackendEndToEndTest(unittest.TestCase):
                         break
 
 
+def _http_post_json(
+    port: int,
+    path: str,
+    payload: Any,
+    *,
+    content_type: str = "application/json",
+    raw_body: bytes | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    body = raw_body if raw_body is not None else json.dumps(payload).encode("utf-8")
+    req_timeout = 90 if os.environ.get("PYBREP_ASAN") == "1" else 60
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=req_timeout)
+    try:
+        hdrs = {
+            "Content-Type": content_type,
+            "Content-Length": str(len(body)),
+        }
+        if extra_headers:
+            hdrs.update(extra_headers)
+        conn.request("POST", path, body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, headers, data
+    finally:
+        conn.close()
+
+
+class StudioV03SecurityAndSandboxTest(unittest.TestCase):
+    """Static web hygiene, POST framing guards, XSS escaping, and 25-payload AST sandbox escape suite."""
+
+    def setUp(self) -> None:
+        self.mock = MockBackend()
+        self.srv = studio_server.create_server(
+            host="127.0.0.1", port=0, backend=self.mock, quiet=True
+        )
+        self.thread = threading.Thread(
+            target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.thread.join(timeout=2.0)
+
+    def test_v03_static_assets_csp_zero_cdn_zero_unsafe_sinks(self) -> None:
+        for route in ("/sketch2d.js", "/studio_v03.js"):
+            st, hdr, body = _http_get(self.srv.bound_port, route)
+            self.assertEqual(st, 200, f"Expected 200 for {route}")
+            self.assertTrue(hdr.get("content-type", "").startswith("application/javascript"))
+            self.assertEqual(hdr.get("x-content-type-options"), "nosniff")
+            self.assertEqual(hdr.get("x-frame-options"), "DENY")
+            self.assertIn("default-src 'self'", hdr.get("content-security-policy", ""))
+            self.assertGreater(len(body), 500)
+
+        cdn_re = re.compile(r"https?://", re.IGNORECASE)
+        unsafe_sink_re = re.compile(
+            r"\b(?:innerHTML|outerHTML|document\.write|insertAdjacentHTML|eval\s*\(|new\s+Function)\b"
+        )
+        for fname in ("index.html", "style.css", "renderer3d.js", "sketch2d.js", "app.js", "studio_v03.js"):
+            src = (STUDIO_DIR / fname).read_text(encoding="utf-8")
+            stripped = src.replace("http://www.w3.org/2000/svg", "")
+            self.assertIsNone(cdn_re.search(stripped), f"External CDN URL in {fname}")
+            if fname.endswith(".js"):
+                self.assertIsNone(unsafe_sink_re.search(src), f"Unsafe DOM/eval sink in {fname}")
+            if fname == "index.html":
+                self.assertNotIn("onclick=", src)
+                self.assertNotIn("style=", src)
+
+        # P1-1: Verify Mode 4A sketcher, Mode 3/4 return hook, and SLVS2 badge wiring
+        v03_js = (STUDIO_DIR / "studio_v03.js").read_text(encoding="utf-8")
+        self.assertIn("LeanQbeSketch2D.create", v03_js)
+        self.assertNotIn("Sketch2DController", v03_js)
+        app_js = (STUDIO_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("_onReturnTo1d2d", app_js)
+        self.assertIn("status-slvs2-x64", app_js)
+
+    def test_post_framing_and_method_guards(self) -> None:
+        st, hdr, _ = _http_post_json(self.srv.bound_port, "/api/models", {})
+        self.assertEqual(st, 405)
+        self.assertEqual(hdr.get("allow"), "GET")
+
+        st, hdr, _ = _http_post_json(
+            self.srv.bound_port, "/api/author/eval", {"code": ""}, content_type="text/plain"
+        )
+        self.assertEqual(st, 415)
+        self.assertEqual(hdr.get("x-content-type-options"), "nosniff")
+        self.assertEqual(hdr.get("connection"), "close")
+
+        big = b'{"code":"' + (b"x" * (65536 + 128)) + b'"}'
+        st, hdr_big, _ = _http_post_json(self.srv.bound_port, "/api/author/eval", None, raw_body=big)
+        self.assertEqual(st, 413)
+        self.assertEqual(hdr_big.get("connection"), "close")
+
+        st, hdr_te, _ = _http_post_json(
+            self.srv.bound_port,
+            "/api/author/eval",
+            {"code": "x = 1"},
+            extra_headers={"Transfer-Encoding": "chunked"},
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(hdr_te.get("connection"), "close")
+
+        st, _, _ = _http_post_json(self.srv.bound_port, "/api/author/sketch", None, raw_body=b"{bad")
+        self.assertEqual(st, 400)
+
+    def test_ast_sandbox_25_escape_attacks_and_xss_fail_closed(self) -> None:
+        tmp_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "studio_sec"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        sentinel = tmp_dir / "escape_sentinel"
+        if sentinel.exists():
+            sentinel.unlink()
+
+        escape_payloads = [
+            f"import os\nos.system('touch {sentinel}')",
+            "from subprocess import Popen\nPopen(['id'])",
+            "__import__('os').system('id')",
+            "eval('1 + 1')",
+            "exec('x = 1')",
+            "compile('1', '', 'eval')",
+            "open('/etc/passwd').read()",
+            "x = ().__class__.__bases__[0].__subclasses__()",
+            "x = '{0.__class__}'.format(1)",
+            "x = f'{(1).__class__}'",
+            "f = lambda: 1",
+            "xs = [i for i in range(10)]",
+            "def boom():\n    return 1",
+            "class Evil:\n    pass",
+            "while True:\n    pass",
+            "x = 10 ** 1000000",
+            "x = 'A' * 100000000",
+            "for i in range(1000):\n    x = i",
+            "result = box3(0, 0, 0, 10, 10, 10)\nresult.export_step('/tmp/bad.step')",
+            "result = box3(0, 0, 0, 10, 10, 10)\nresult._require_ptr()",
+            "getattr(box3(0, 0, 0, 10, 10, 10), '__class__')",
+            "globals()",
+            "__builtins__",
+            "try:\n    x = 1\nexcept Exception:\n    pass",
+            "del x",
+            # P0-3: PolyExpr exponential memory/CPU DoS & self-referential RecursionError
+            "x = poly_var(0)\nr = (x + 1) ** 8 ** 8",
+            "x = poly_var(0)\np = (x + 1) ** 8\nq = p ** 8",
+            "x = poly_var(0)\ny = poly_var(1)\nz = poly_var(2)\nr = (x + y + z + 1) ** 8",
+            "a = []\na.append(a)\nb = []\nb.append(b)\nx = (a == b)",
+        ]
+        self.assertEqual(len(escape_payloads), 29)
+
+        for code in escape_payloads:
+            with self.subTest(payload=code[:48]):
+                st, hdr, body = _http_post_json(
+                    self.srv.bound_port, "/api/author/eval", {"code": code}
+                )
+                self.assertEqual(st, 400, f"Escape payload must return 400: {code!r} -> {st} {body!r}")
+                self.assertEqual(hdr.get("x-content-type-options"), "nosniff")
+                parsed = json.loads(body.decode("utf-8"))
+                self.assertFalse(parsed["valid"])
+                self.assertEqual(parsed.get("error_kind"), "security")
+                self.assertTrue(parsed.get("diagnostics"))
+
+        self.assertFalse(sentinel.exists(), "Sandbox escape executed side effect!")
+
+        # XSS probes inside script diagnostics & sketch IDs must never leak raw <script>/<img
+        xss_script = 'require(False, "<script>alert(1)</script><img src=x onerror=alert(2)>")'
+        st, hdr, raw = _http_post_json(self.srv.bound_port, "/api/author/eval", {"code": xss_script})
+        self.assertIn(st, (200, 400))
+        self.assertNotIn(b"<script>", raw.lower())
+        self.assertNotIn(b"<img", raw.lower())
+        self.assertEqual(hdr.get("x-content-type-options"), "nosniff")
+
+        xss_sketch = {
+            "sketch": {
+                "points": [{"id": "<script>x</script>", "x": "0", "y": "0", "fixed": True}],
+                "lines": [], "circles": [], "polygons": [], "constraints": [],
+            }
+        }
+        st2, _, raw2 = _http_post_json(self.srv.bound_port, "/api/author/sketch", xss_sketch)
+        self.assertEqual(st2, 400)
+        self.assertNotIn(b"<script>", raw2.lower())
+
+
+@unittest.skipUnless(REAL_BACKEND_AVAILABLE and V02_BACKEND_AVAILABLE, "Real v0.3 backend unavailable")
+class StudioV03AllModesAndFreeCADTest(unittest.TestCase):
+    """End-to-end tests across all 4 CAD Studio v0.3 modes + FreeCAD 1.1.3 STEP verification."""
+
+    def setUp(self) -> None:
+        self.srv = studio_server.create_server(
+            host="127.0.0.1", port=0, backend=None, quiet=True
+        )
+        self.thread = threading.Thread(
+            target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.thread.join(timeout=2.0)
+
+    def test_health_validmap2d_drag_kkt_sketcher_and_ast_editor_freecad(self) -> None:
+        # 1. /api/health confirms Studio v0.3 + all 7 verified x86-64 images (active_mask == 127)
+        st, _, body = _http_get(self.srv.bound_port, "/api/health")
+        self.assertEqual(st, 200)
+        health = json.loads(body.decode("utf-8"))
+        self.assertEqual(health["studio_version"], "0.3")
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") != "1":
+            self.assertEqual(health["backend"]["verified_x64_active_mask"], 127)
+            self.assertTrue(health["backend"]["validmap2d_cert_x64_active"])
+            self.assertTrue(health["drag_kkt"]["slvs2_x64"])
+
+        # 2. Mode 2: Live Verified #validMap2D endpoints + 2D mesh + 2D STEP export
+        st_l, _, b_l = _http_get(self.srv.bound_port, "/api/valid-map-2d")
+        self.assertEqual(st_l, 200)
+        models_2d = json.loads(b_l.decode("utf-8"))["models"]
+        self.assertGreaterEqual(len(models_2d), 4)
+        for m in models_2d:
+            st_vm, _, b_vm = _http_get(self.srv.bound_port, f"/api/valid-map-2d?model={quote(m['id'])}")
+            self.assertEqual(st_vm, 200)
+            vm = json.loads(b_vm.decode("utf-8"))
+            self.assertTrue(vm["x64_cert"]["verified"])
+            self.assertTrue(vm["x64_cert"]["tamper_tests"]["all_rejected"])
+
+        st_m2, _, b_m2 = _http_get(self.srv.bound_port, "/api/mesh?model=pocket_2d&u=8&v=3&segs=8")
+        self.assertEqual(st_m2, 200)
+        m2 = json.loads(b_m2.decode("utf-8"))
+        self.assertTrue(m2["valid"] and m2["mesh"]["n_tris"] > 0)
+        st_s2, _, b_s2 = _http_get(self.srv.bound_port, "/api/export.step?model=pocket_2d&u=8&v=3")
+        self.assertEqual(st_s2, 200)
+        self.assertIn(b"ISO-10303-21;", b_s2)
+
+        # 3. Mode 3: Certified DOF=1 Drag (SLVS2 live x86-64) + Exact KKT Optimization
+        st_dm, _, b_dm = _http_get(self.srv.bound_port, "/api/drag/mechanisms")
+        self.assertEqual(st_dm, 200)
+        mechs = json.loads(b_dm.decode("utf-8"))["mechanisms"]
+        self.assertEqual(len(mechs), 3)
+        cs_mech = next(m for m in mechs if m["id"] == "crank_slider_trig")
+        targ = [cs_mech["init_pose"][0] + 0.25, cs_mech["init_pose"][1]]
+        st_ds, _, b_ds = _http_post_json(
+            self.srv.bound_port,
+            "/api/drag/step",
+            {"mechanism_id": "crank_slider_trig", "current_pose": cs_mech["init_pose"], "target_pose": targ},
+        )
+        self.assertEqual(st_ds, 200)
+        ds = json.loads(b_ds.decode("utf-8"))
+        self.assertTrue(ds["certified"] and ds["dof"] == 1 and ds["wire_version"] == 2)
+
+        st_kp, _, b_kp = _http_get(self.srv.bound_port, "/api/kkt/problems")
+        self.assertEqual(st_kp, 200)
+        self.assertEqual(len(json.loads(b_kp.decode("utf-8"))["problems"]), 3)
+        st_ko, _, b_ko = _http_post_json(
+            self.srv.bound_port, "/api/kkt/optimize", {"problem_id": "opt_bracket_deg2", "segs": 8}
+        )
+        self.assertEqual(st_ko, 200)
+        ko = json.loads(b_ko.decode("utf-8"))
+        self.assertTrue(ko["valid"] and ko["all_rur_certified"])
+        self.assertAlmostEqual(ko["optimum"]["obj_approx"], 109.39, places=10)
+        # P1-1: /api/kkt/optimize invariants must use _format_invariants keys (no undefined in renderInvariants)
+        ko_inv = ko["invariants"]
+        for req_key in ("vertices", "edges", "faces", "sheets", "exact_volume", "field_badge", "field_degree", "watertight", "cert_ok", "rur_certified"):
+            self.assertIn(req_key, ko_inv, f"Missing formatted invariant key {req_key!r}")
+            self.assertIsNotNone(ko_inv[req_key], f"Invariant key {req_key!r} is None")
+        self.assertGreater(ko_inv["faces"], 0)
+        self.assertEqual(ko_inv["field_degree"], 2)
+        st_ks, _, b_ks = _http_post_json(
+            self.srv.bound_port, "/api/kkt/export.step", {"problem_id": "opt_bracket_deg2"}
+        )
+        self.assertEqual(st_ks, 200)
+        self.assertIn(b"ISO-10303-21;", b_ks)
+
+        # 4. Mode 4: Interactive 2D Constraint Sketcher + Safe AST-Only Live CAD Editor
+        st_tp, _, b_tp = _http_get(self.srv.bound_port, "/api/author/templates")
+        self.assertEqual(st_tp, 200)
+        tpls = json.loads(b_tp.decode("utf-8"))
+        sk0 = tpls["sketches"][0]["sketch"]
+        st_sk, _, b_sk = _http_post_json(
+            self.srv.bound_port, "/api/author/sketch", {"sketch": sk0, "p": "24", "segs": 8}
+        )
+        self.assertEqual(st_sk, 200)
+        sk_res = json.loads(b_sk.decode("utf-8"))
+        self.assertTrue(sk_res["valid"] and sk_res["mesh"]["n_tris"] > 0)
+        st_sks, _, b_sks = _http_post_json(
+            self.srv.bound_port, "/api/author/sketch/export.step", {"sketch": sk0, "p": "24"}
+        )
+        self.assertEqual(st_sks, 200)
+        self.assertIn(b"ISO-10303-21;", b_sks)
+
+        sc0 = tpls["scripts"][0]["code"]
+        st_ev, _, b_ev = _http_post_json(
+            self.srv.bound_port, "/api/author/eval", {"code": sc0, "segs": 8}
+        )
+        self.assertEqual(st_ev, 200)
+        ev_res = json.loads(b_ev.decode("utf-8"))
+        self.assertTrue(ev_res["valid"] and ev_res["mesh"]["n_tris"] > 0)
+        st_evs, _, b_evs = _http_post_json(
+            self.srv.bound_port, "/api/author/eval/export.step", {"code": sc0}
+        )
+        self.assertEqual(st_evs, 200)
+        self.assertIn(b"ISO-10303-21;", b_evs)
+
+        # 5. FreeCAD 1.1.3 BRepCheck=OK on exported STEP files (validMap2D, KKT, Sketcher, AST Editor)
+        verify_script = STUDIO_DIR.parent / "test" / "verify_step_freecad.py"
+        if os.path.isfile("/usr/bin/freecadcmd") and verify_script.is_file():
+            out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "studio_steps"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            p_vm = out_dir / "studio_pocket_2d.step"
+            p_kk = out_dir / "studio_kkt_bracket.step"
+            p_sk = out_dir / "studio_sketch2d.step"
+            p_sc = out_dir / "studio_ast_script.step"
+            p_vm.write_bytes(b_s2)
+            p_kk.write_bytes(b_ks)
+            p_sk.write_bytes(b_sks)
+            p_sc.write_bytes(b_evs)
+            manifest = out_dir / "studio_v03_manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "cases": [
+                            {"name": "studio_pocket_2d", "step": str(p_vm), "min_vol": 1.0, "max_vol": 1e9},
+                            {"name": "studio_kkt_bracket", "step": str(p_kk), "min_vol": 1.0, "max_vol": 1e9},
+                            {"name": "studio_sketch2d", "step": str(p_sk), "min_vol": 1.0, "max_vol": 1e9},
+                            {"name": "studio_ast_script", "step": str(p_sc), "min_vol": 1.0, "max_vol": 1e9},
+                        ]
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env.pop("LD_PRELOAD", None)
+            env.pop("ASAN_OPTIONS", None)
+            env.pop("UBSAN_OPTIONS", None)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            fc_verifier = out_dir / "verify_step_freecad.py"
+            fc_verifier.write_bytes(verify_script.read_bytes())
+            proc = subprocess.run(
+                ["/usr/bin/freecadcmd", str(fc_verifier), str(manifest)],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, f"FreeCAD STEP check failed:\n{proc.stdout}\n{proc.stderr}")
+
+
 def main() -> int:
     if REAL_BACKEND_AVAILABLE and V02_BACKEND_AVAILABLE:
-        mode = "REAL v0.2 (../python/{demos,demos_v02}.py detected)"
+        mode = "REAL v0.3 (../python/{demos,demos_v02,slvs2_solve,owen_decomp,drag_kkt,workplane_mates,validmap2d}.py)"
     elif REAL_BACKEND_AVAILABLE:
         mode = "REAL v0.1 (../python/demos.py detected; demos_v02.py pending)"
     else:

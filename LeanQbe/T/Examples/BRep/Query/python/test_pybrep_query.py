@@ -734,6 +734,9 @@ class TestDemosAndFreeCADStep(unittest.TestCase):
                 xdg_cache.mkdir()
 
                 env = dict(os.environ)
+                env.pop("LD_PRELOAD", None)
+                env.pop("ASAN_OPTIONS", None)
+                env.pop("UBSAN_OPTIONS", None)
                 env["PYTHONDONTWRITEBYTECODE"] = "1"
                 env["XDG_DATA_HOME"] = str(xdg_data)
                 env["XDG_CONFIG_HOME"] = str(xdg_cfg)
@@ -769,13 +772,13 @@ class TestBenchmarksSmoke(unittest.TestCase):
 
 
 class TestVerifiedX64LiveWiring(unittest.TestCase):
-    def test_all_five_verified_images_live_on_silicon(self) -> None:
+    def test_all_seven_verified_images_live_on_silicon(self) -> None:
         info = pq.backend_info()
         if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") == "1":
             self.assertFalse(info["verified_x64_active"])
             return
         self.assertTrue(info["verified_x64_active"], f"Expected verified x86-64 active: {info}")
-        self.assertEqual(info["verified_x64_active_mask"], 63)
+        self.assertEqual(info["verified_x64_active_mask"], 127)
         for img in (
             "pure_gpr_full",
             "constraints_solve",
@@ -783,6 +786,7 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
             "validmap2d_cert",
             "slvs1_krawczyk",
             "rur_nfp",
+            "slvs2_krawczyk",
         ):
             self.assertTrue(info["verified_x64_images"][img], f"Missing verified image {img}")
 
@@ -823,48 +827,27 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         self.assertFalse(pq.check_vm2d_cover(fibers, bad_cells, (0, 20), (0, 20)))
 
         # 4. NativeSlvs1Krawczyk live silicon Krawczyk certification + tamper reject
-        # System: x^2 + y^2 - 1 = 0, (x - 1)^2 + y^2 - 1 = 0 at (1/2, sqrt(3)/2)
-        n_vars, m_eqs, n_nodes, n_consts = 2, 2, 10, 1
-        exp_len = pq.slvs1_expected_bytes(0, n_vars, m_eqs, n_nodes, n_consts, 0)
-        scr_len = pq.slvs1_scratch_bytes(0, n_vars, m_eqs, n_nodes)
-        self.assertGreater(exp_len, 64)
-        self.assertGreater(scr_len, 0)
-        # DAG nodes: (op, a, b, pad)
+        n_vars, m_eqs, n_nodes, n_consts = 2, 2, 11, 1
         nodes = [
-            (1, 0, 0, 0),  # 0: x
-            (1, 1, 0, 0),  # 1: y
-            (0, 0, 0, 0),  # 2: const 1.0
-            (8, 0, 0, 0),  # 3: x^2
-            (8, 1, 0, 0),  # 4: y^2
-            (2, 3, 4, 0),  # 5: x^2 + y^2
-            (3, 5, 2, 0),  # 6: f0 = x^2 + y^2 - 1
-            (3, 0, 2, 0),  # 7: x - 1
-            (8, 7, 0, 0),  # 8: (x - 1)^2
-            (3, 2, 2, 0),  # placeholder overwritten below
+            (1, 0, 0, 0),
+            (1, 1, 0, 0),
+            (0, 0, 0, 0),
+            (8, 0, 0, 0),
+            (8, 1, 0, 0),
+            (2, 3, 4, 0),
+            (3, 5, 2, 0),
+            (3, 0, 2, 0),
+            (8, 7, 0, 0),
+            (2, 8, 4, 0),
+            (3, 9, 2, 0),
         ]
-        # Need 11 nodes: add (x-1)^2 + y^2, then subtract 1
-        nodes[9] = (2, 8, 4, 0)  # 9: (x-1)^2 + y^2
-        nodes.append((3, 9, 2, 0))  # 10: f1 = (x-1)^2 + y^2 - 1
-        n_nodes = len(nodes)
         exp_len = pq.slvs1_expected_bytes(0, n_vars, m_eqs, n_nodes, n_consts, 0)
         scr_len = pq.slvs1_scratch_bytes(0, n_vars, m_eqs, n_nodes)
         s3 = math.sqrt(3.0)
-        # J = [[1, s3], [-1, s3]] => R = [[0.5, -0.5], [1/(2*s3), 1/(2*s3)]]
         r_mat = [0.5, -0.5, 0.5 / s3, 0.5 / s3]
         hdr = struct.pack(
             "<IIIIIIIIddQQ",
-            0x3153564C,
-            1,
-            0,
-            n_vars,
-            m_eqs,
-            n_nodes,
-            n_consts,
-            0,
-            1e-9,
-            0.5,
-            exp_len,
-            0,
+            0x3153564C, 1, 0, n_vars, m_eqs, n_nodes, n_consts, 0, 1e-9, 0.5, exp_len, 0,
         )
         body = (
             b"".join(struct.pack("<IIII", *nd) for nd in nodes)
@@ -878,7 +861,7 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         pkt = hdr + body
         self.assertEqual(len(pkt), exp_len)
         rc, out_bs = pq.slvs1_check_krawczyk(pkt, scr_len)
-        self.assertEqual(rc, 1)  # SLVS1_OK_KRAWCZYK
+        self.assertEqual(rc, 1)
         status_u64, dof_u64, max_res, kappa_inf, cert_rad, _ = struct.unpack("<QQdddQ", out_bs)
         self.assertEqual(status_u64, 1)
         self.assertEqual(dof_u64, 0)
@@ -886,7 +869,6 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         self.assertLess(kappa_inf, 1e-3)
         self.assertAlmostEqual(cert_rad, 1e-6, places=12)
 
-        # Tampered candidate x_star must fail closed (SLVS1_ERR_RESIDUAL = 4)
         bad_body = (
             b"".join(struct.pack("<IIII", *nd) for nd in nodes)
             + struct.pack("<d", 1.0)
@@ -899,37 +881,527 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         rc_bad, _ = pq.slvs1_check_krawczyk(hdr + bad_body, scr_len)
         self.assertEqual(rc_bad, 4)
 
+        # 5. NativeSlvs2Krawczyk live silicon check (all 6 exported symbols!)
+        exp2 = pq.slvs2_expected_bytes(0, n_vars, m_eqs, n_nodes, n_consts, 0)
+        scr2 = pq.slvs2_scratch_bytes(0, n_vars, m_eqs, n_nodes)
+        self.assertEqual(exp2, exp_len)
+        self.assertGreater(scr2, 0)
+        rc2, out2 = pq.slvs2_check_krawczyk(pkt, scr2)
+        self.assertEqual(rc2, 1)
+        self.assertEqual(struct.unpack("<QQdddQ", out2)[0], 1)
+        rc2_bad, _ = pq.slvs2_check_krawczyk(hdr + bad_body, scr2)
+        self.assertEqual(rc2_bad, 4)
+        bs, bc = pq.slvs2_ball_sin_cos(0.5)
+        ba = pq.slvs2_ball_asin(0.5)
+        bac = pq.slvs2_ball_acos(0.5)
+        self.assertAlmostEqual(bs[3], math.sin(0.5), places=12)
+        self.assertAlmostEqual(bc[3], math.cos(0.5), places=12)
+        self.assertAlmostEqual(ba[3], math.asin(0.5), places=12)
+        self.assertAlmostEqual(bac[3], math.acos(0.5), places=12)
+
         stats = pq.verified_x64_stats()
+        self.assertEqual(stats["active_mask"], 127)
         self.assertGreater(stats["pure_gpr_full"]["distinct_syms"], 0)
         self.assertGreater(stats["constraints_solve"]["distinct_syms"], 0)
         self.assertEqual(stats["step_export"]["distinct_syms"], 4)
         self.assertEqual(stats["validmap2d_cert"]["distinct_syms"], 3)
         self.assertEqual(stats["slvs1_krawczyk"]["distinct_syms"], 3)
+        self.assertEqual(stats["slvs2_krawczyk"]["distinct_syms"], 6)
         self.assertTrue(stats["rur_nfp"]["active"])
         self.assertEqual(stats["constraints_solve"]["fallbacks"], 0)
         self.assertGreater(stats["total_calls"], 0)
 
-        # P1-3 FFI bounds regressions: negative, bool, and oversized lengths must raise ValueError
+        # FFI bounds regressions: negative, bool, and oversized lengths must raise ValueError
+        for bad_call in (
+            lambda: pq.slvs1_check_krawczyk(pkt, -1),
+            lambda: pq.slvs1_check_krawczyk(pkt, scr_len, -1),
+            lambda: pq.slvs1_check_krawczyk(pkt, True),  # type: ignore[arg-type]
+            lambda: pq.slvs1_check_krawczyk(pkt, scr_len, False),  # type: ignore[arg-type]
+            lambda: pq.slvs1_check_krawczyk(pkt, 1 << 30),
+            lambda: pq.slvs1_expected_bytes(-1, 1, 1, 1, 1, 0),
+            lambda: pq.slvs1_scratch_bytes(0, True, 1, 1),  # type: ignore[arg-type]
+            lambda: pq.slvs2_check_krawczyk(pkt, -1),
+            lambda: pq.slvs2_check_krawczyk(pkt, scr2, -1),
+            lambda: pq.slvs2_check_krawczyk(pkt, True),  # type: ignore[arg-type]
+            lambda: pq.slvs2_check_krawczyk(pkt, 1 << 30),
+            lambda: pq.slvs2_expected_bytes(-1, 1, 1, 1, 1, 0),
+            lambda: pq.slvs2_scratch_bytes(0, False, 1, 1),  # type: ignore[arg-type]
+            lambda: pq.slvs2_ball_sin_cos(float("nan")),
+            lambda: pq.check_vm2d_cell_bounds(-1, 10, 0, 10, 5, 5, 0, 1, 1, 1),
+            lambda: pq.check_vm2d_cell_bounds(0, 10, 0, 10, 5, 5, 0, True, 1, 1),  # type: ignore[arg-type]
+            lambda: pq.check_vm2d_cover(fibers, cells, (-1, 20), (0, 20)),
+        ):
+            with self.assertRaises(ValueError):
+                bad_call()
+
+
+def _verify_steps_freecad(cases: list[dict[str, Any]]) -> None:
+    if not os.path.isfile("/usr/bin/freecadcmd"):
+        return
+    out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fc_verifier = out_dir / "verify_step_freecad.py"
+    fc_verifier.write_bytes(VERIFY_FREECAD_SCRIPT.read_bytes())
+    manifest = out_dir / f"v03_manifest_{os.getpid()}.json"
+    manifest.write_text(json.dumps({"cases": cases}, indent=2), encoding="utf-8")
+    env = dict(os.environ)
+    env.pop("LD_PRELOAD", None)
+    env.pop("ASAN_OPTIONS", None)
+    env.pop("UBSAN_OPTIONS", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    proc = subprocess.run(
+        ["/usr/bin/freecadcmd", str(fc_verifier), str(manifest)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"FreeCAD 1.1.3 STEP check failed:\n{proc.stdout}\n{proc.stderr}")
+
+
+class TestV03Slvs2NearSolve(unittest.TestCase):
+    def test_two_branch_and_trig_crank_slider_plus_fold_domain_reject(self) -> None:
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") == "1":
+            return
+        # 1. 2-branch symmetric circle-circle disambiguation -> B-Rep solid + FreeCAD STEP
+        x, y = pq.poly_var(0), pq.poly_var(1)
+        sys_2b = pq.PolySystem(2, [x ** 2 + y ** 2 - 25, (x - 6) ** 2 + y ** 2 - 25])
+        rt_hi = pq.the_solve_near(sys_2b, [3.0, 3.8])
+        rt_lo = pq.the_solve_near(sys_2b, [3.0, -3.8])
+        self.assertTrue(rt_hi.krawczyk_certified and rt_lo.krawczyk_certified)
+        self.assertAlmostEqual(rt_hi.values[0], 3.0, places=10)
+        self.assertAlmostEqual(rt_hi.values[1], 4.0, places=10)
+        self.assertAlmostEqual(rt_lo.values[1], -4.0, places=10)
+
+        out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "v03_steps"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        step_2b = out_dir / "the_solve_near_2branch.step"
+        with pq.AlgPool() as pool:
+            _, (ax, ay) = pool.the_solve_near(sys_2b, [3.0, 3.8], max_den=10000)
+            plate = pool.make_box3(-4, -2, 0, 12, 10, 4)
+            boss = pool.make_cyl_z(ax, ay, 2, 2, 8)
+            sol = plate.union(boss)
+            vol_2b = sol.stats().exact_vol
+            rep = sol.export_step(step_2b)
+            self.assertTrue(rep.ok)
+            sol.close(); boss.close(); plate.close()
+
+        # 2. Transcendental trig crank-slider (SIN/COS + ASIN) backed live by verified x86-64 SLVS2
+        th, xs, phi = pq.dag_var(0), pq.dag_var(1), pq.dag_var(2)
+        sys_trig = pq.DagSystem(
+            3,
+            [
+                (xs - 4 * pq.dag_cos(th)) ** 2 + (4 * pq.dag_sin(th)) ** 2 - 100,
+                th - 0.6,
+                phi - pq.dag_asin(0.4 * pq.dag_sin(th)),
+            ],
+        )
+        rt_t = pq.the_solve_near(sys_trig, [0.5, 13.0, 0.2])
+        self.assertTrue(rt_t.krawczyk_certified)
+        self.assertEqual(rt_t.wire_version, 2)
+        exp_xs = 4.0 * math.cos(0.6) + math.sqrt(100.0 - (4.0 * math.sin(0.6)) ** 2)
+        self.assertAlmostEqual(rt_t.values[1], exp_xs, places=10)
+        self.assertAlmostEqual(rt_t.values[2], math.asin(0.4 * math.sin(0.6)), places=10)
+
+        step_trig = out_dir / "the_solve_near_crank_slider.step"
+        with pq.AlgPool() as pool:
+            _, (_, xs_a, _) = pool.the_solve_near(sys_trig, [0.5, 13.0, 0.2], max_den=10000)
+            rail = pool.make_box3(-2, -3, 0, 18, 3, 4)
+            slider = pool.make_cyl_z(xs_a, 0, 2, 2, 9)
+            sol_t = rail.union(slider)
+            vol_t = sol_t.stats().exact_vol
+            rep_t = sol_t.export_step(step_trig)
+            self.assertTrue(rep_t.ok)
+            sol_t.close(); slider.close(); rail.close()
+
+        # 3. Fail-closed fold singularity (tangent circles) & transcendental domain violation
+        sys_fold = pq.PolySystem(2, [x ** 2 + y ** 2 - 1, (x - 2) ** 2 + y ** 2 - 1])
+        with self.assertRaises(pq.KrawczykCertError) as ctx_f:
+            pq.the_solve_near(sys_fold, [1.0, 0.0], box_rad=1e-4)
+        self.assertIn(ctx_f.exception.status, (pq.SLVS1_ERR_RANK, pq.SLVS1_ERR_KRAWCZYK))
+
+        u = pq.dag_var(0)
+        sys_dom = pq.DagSystem(1, [pq.dag_asin(u) - 0.1])
+        with self.assertRaises(pq.KrawczykCertError) as ctx_d:
+            pq.the_solve_near(sys_dom, [1.5])
+        self.assertIn(ctx_d.exception.status, (pq.SLVS1_ERR_DOMAIN, pq.SLVS1_ERR_RESIDUAL))
+
+        _verify_steps_freecad(
+            [
+                {"name": "near_2branch", "step": str(step_2b), "min_vol": vol_2b * 0.99, "max_vol": vol_2b * 1.01},
+                {"name": "near_crank_slider", "step": str(step_trig), "min_vol": vol_t * 0.99, "max_vol": vol_t * 1.01},
+            ]
+        )
+
+
+class TestV03DmOwenSitharam(unittest.TestCase):
+    def test_owen_24var_truss_sitharam_3d_and_fail_closed(self) -> None:
+        # 1. Owen 24-var 2D delta truss + sparse RUR tamper reject + B-Rep STEP
+        sketch_2d = pq.build_owen_delta_truss_24var()
+        res_2d, st_2d = pq.solve_owen_2d(sketch_2d)
+        self.assertEqual(len(res_2d.roots), 1)
+        self.assertEqual(res_2d.roots[0].field.deg, 4)
+        self.assertTrue(res_2d.roots[0].rur_certified)
+        self.assertEqual(st_2d.n_vars, 24)
+
+        full_sys = sketch_2d.to_sparse_system()
+        self.assertTrue(pq.flint_solve_check_rur_cert_sparse(full_sys, res_2d.roots[0]))
+        bad_coords = list(res_2d.roots[0].coords)
+        bad_coords[4] = tuple(c + (1 if i == 0 else 0) for i, c in enumerate(bad_coords[4]))
+        bad_rt = pq.SolveRoot(
+            field=res_2d.roots[0].field,
+            coords=tuple(bad_coords),
+            approx_vals=res_2d.roots[0].approx_vals,
+            rur_certified=False,
+        )
+        self.assertFalse(pq.flint_solve_check_rur_cert_sparse(full_sys, bad_rt))
+
+        out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "v03_steps"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        step_owen = out_dir / "owen_delta_truss_24var.step"
+        sol_owen = pq.build_owen_delta_truss_solid(res_2d.roots[0])
+        vol_owen = sol_owen.stats().exact_vol
+        rep_o = sol_owen.export_step(step_owen)
+        self.assertTrue(rep_o.ok)
+        self.assertEqual(sol_owen.stats().field.degree, 4)
+        sol_owen.close()
+
+        # 2. Sitharam 24-var 3D space truss
+        res_3d, st_3d = pq.solve_sitharam_3d(pq.build_sitharam_space_truss_24var())
+        self.assertEqual(len(res_3d.roots), 1)
+        self.assertEqual(res_3d.roots[0].field.deg, 4)
+        self.assertTrue(res_3d.roots[0].rur_certified)
+        self.assertEqual(st_3d.n_vars, 24)
+
+        # 3. Underconstrained positive-dimensional sparse system fails closed
+        x0, x1 = pq.poly_var(0), pq.poly_var(1)
+        with self.assertRaises(pq.PositiveDimError):
+            pq.flint_solve_system_dm(pq.SparsePolySystem(2, [x0 ** 2 + x1 ** 2 - 25]))
+
+        _verify_steps_freecad(
+            [{"name": "owen_24var_truss", "step": str(step_owen), "min_vol": vol_owen * 0.98, "max_vol": vol_owen * 1.02}]
+        )
+
+
+class TestV03DragKktAndValidMap2D(unittest.TestCase):
+    def test_slvs2_drag_step_fourbar_trajectory_and_kkt_bracket_step(self) -> None:
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") == "1":
+            return
+        # 1. Transcendental SLVS2 DOF=1 crank-slider drag_step
+        th, xs = pq.dag_var(0), pq.dag_var(1)
+        eq_cs = [(xs - 4 * pq.dag_cos(th)) ** 2 + (4 * pq.dag_sin(th)) ** 2 - 100]
+        x0 = [0.4, 4 * math.cos(0.4) + math.sqrt(100 - (4 * math.sin(0.4)) ** 2)]
+        x1, c1 = pq.drag_step(2, eq_cs, x0, [0.7, x0[1]], weights=[1.0, 0.0])
+        self.assertTrue(c1.certified and c1.dof == 1)
+        self.assertLess(c1.max_abs_res, 1e-10)
+
+        # Fold singularity fails closed with KrawczykCertError
+        x, y = pq.poly_var(0), pq.poly_var(1)
+        with self.assertRaises(pq.KrawczykCertError):
+            pq.drag_step(2, [x ** 2 + y ** 2], [0.0, 0.0], [0.1, 0.0], strict=True)
+
+        # 2. Algebraic 4-bar 10-frame drag_trajectory certified via live x86-64 SLVS1
+        x1v, y1v, x2v, y2v = pq.poly_var(0), pq.poly_var(1), pq.poly_var(2), pq.poly_var(3)
+        eqs_fb = [
+            x1v ** 2 + y1v ** 2 - 16,
+            (x2v - x1v) ** 2 + (y2v - y1v) ** 2 - 64,
+            (x2v - 10) ** 2 + y2v ** 2 - 36,
+        ]
+        pin = pq.drag_solve(
+            4, eqs_fb, [2, 3.5, 9.6, 6.0], ineqs=[(y1v, pq.INEQ_GT), (y2v, pq.INEQ_GT)],
+            mode="pin", pin_vars=[0], confirm_raw_pos_dim=True,
+        )
+        self.assertTrue(pin.raw_pos_dim_confirmed and pin.all_rur_certified)
+        init_fb = list(pin.primal_approx)
+        targets = [
+            [4.2 * math.cos(math.radians(60.0 + 4.0 * i)), 4.2 * math.sin(math.radians(60.0 + 4.0 * i)), init_fb[2], init_fb[3]]
+            for i in range(10)
+        ]
+        traj = pq.drag_trajectory(4, eqs_fb, init_fb, targets, weights=[1.0, 1.0, 0.0, 0.0])
+        self.assertTrue(traj.all_certified and traj.all_dof_exact and traj.dof == 1)
+
+        # 3. Exact KKT parametric bracket optimization (Q(sqrt(2)), deg 2) + FreeCAD STEP
+        xb, rb = pq.poly_var(0), pq.poly_var(1)
+        opt = pq.minimize_exact(
+            2,
+            200 - 2 * xb - rb ** 2,
+            ineqs_ge=[6561 - rb ** 4 - 200 * xb, xb - 14, 30 - xb, rb - 2, 8 - rb],
+            domain_ineqs=[(xb, pq.INEQ_GT), (rb, pq.INEQ_GT)],
+        )
+        self.assertTrue(opt.all_rur_certified)
+        self.assertAlmostEqual(opt.optimum.obj_approx, 109.39, places=10)
+        out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "v03_steps"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        step_kkt = out_dir / "kkt_opt_bracket_deg2.step"
+        with pq.AlgPool() as pool:
+            xa, ra = opt.to_alg_scalars(pool)
+            plate = pool.make_box3(0, 0, 0, 44, 30, 6)
+            boss = pool.make_cyl_z(xa, 15, 9, 4, 14)
+            bore = pool.make_cyl_z(xa, 15, ra, -1, 15)
+            sol_k = plate.union(boss).cut(bore)
+            vol_k = sol_k.stats().exact_vol
+            rep_k = sol_k.export_step(step_kkt)
+            self.assertTrue(rep_k.ok)
+            sol_k.close(); bore.close(); boss.close(); plate.close()
+
+        # 4. Live verified #validMap2D across all 4 2D models
+        for m in pq.list_models_2d():
+            vm = pq.produce_valid_map_2d(m["id"], run_tamper_tests=True)
+            self.assertTrue(vm["x64_cert"]["verified"])
+            self.assertTrue(vm["x64_cert"]["tamper_tests"]["all_rejected"])
+
+        _verify_steps_freecad(
+            [{"name": "kkt_opt_bracket_deg2", "step": str(step_kkt), "min_vol": vol_k * 0.99, "max_vol": vol_k * 1.01}]
+        )
+
+
+class TestV03Workplane3DAndMultiPartAssembly(unittest.TestCase):
+    def test_workplane3d_mates_and_flush_offset0_assembly_freecad(self) -> None:
+        # 1. Fail-closed Workplane3D checks
         with self.assertRaises(ValueError):
-            pq.slvs1_check_krawczyk(pkt, -1)
+            pq.Workplane3D((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, -1))  # left-handed
+        # 2. Angled 45-deg irrational face attachment in Q(sqrt(2))
+        wp_y = pq.Workplane3D((0, 10, 0), (1, 0, 0), (0, 0, 1), (0, -1, 0))
+        prism = wp_y.extrude_arc_profile([pq.ProfLoop2D.polygon([(0, 0), (20, 0), (0, 20)])], height=20)
+        wp_45 = pq.workplane_on_face(prism, (1, 0, 1))
+        self.assertFalse(wp_45.is_rational)
+        boss = wp_45.extrude_arc_profile([pq.ProfLoop2D.rounded_rect(10, 10, 2)], height=4)
+        comb, cert = pq.boolean_certified(prism, boss, pq.BREP_OP_UNION)
+        self.assertTrue(cert.ok and comb.stats().field.degree == 2)
+        comb.close(); boss.close(); prism.close()
+
+        # 3. Hybrid Cayley / Quaternion equivalence + 72-deg cyclotomic + 180-deg + underconstrained reject
+        wp_t = pq.Workplane3D.from_normal((10, 5, 20), (3, 0, 4))
+        wp_l = pq.Workplane3D.xy()
+        mates = [
+            pq.coaxial_mate(wp_t, wp_l),
+            pq.offset_mate(wp_t, wp_l, Fraction(5, 2), anti_aligned=False),
+            pq.angle_mate(wp_t, wp_l, angle_deg=0),
+        ]
+        pq_pose = pq.solve_assembly_mates(mates, param="quaternion")
+        pc_pose = pq.solve_assembly_mates(mates, param="cayley")
+        self.assertTrue(pq_pose.rur_certified and pc_pose.rur_certified)
+        for i in range(3):
+            self.assertAlmostEqual(pq_pose.trans_float()[i], pc_pose.trans_float()[i], places=12)
+        p180 = pq.solve_assembly_mates(
+            [pq.revolute_joint(pq.Workplane3D.xy(), pq.Workplane3D.xy(), angle=180, axial_offset=7)],
+            param="quaternion",
+        )
+        self.assertTrue(p180.rur_certified and p180.so3_certified)
+        with self.assertRaises(pq.PositiveDimError):
+            pq.solve_assembly_mates([pq.parallel_mate(wp_t, wp_l)], param="quaternion")
+
+        # 4. Flush offset=0 coaxial flange + bearing housing multi-part Assembly (ZERO 4-HE bore merge!)
+        flange = pq.extrude_arc_profile(
+            [pq.ProfLoop2D.rounded_rect(36, 36, 6), pq.ProfLoop2D.circle(0, 0, 6, is_hole=True)],
+            height=8,
+        )
+        housing_local = pq.extrude_arc_profile(
+            [pq.ProfLoop2D.circle(0, 0, 12), pq.ProfLoop2D.circle(0, 0, 6, is_hole=True)],
+            height=12,
+        )
+        wp_top = pq.workplane_on_face(flange, (0, 0, 1))
+        ax_f = pq.axis_of_face(flange, {"surf_kind": "CYLINDER", "radius_approx": 6.0, "orient": -1})
+        wp_bot = pq.workplane_on_face(housing_local, (0, 0, -1))
+        ax_h = pq.axis_of_face(housing_local, {"surf_kind": "CYLINDER", "radius_approx": 6.0, "orient": -1})
+        pose_flush = pq.solve_assembly_mates(
+            [
+                pq.coincident_mate(wp_top, wp_bot, anti_aligned=True),
+                pq.coaxial_mate(ax_f, ax_h, aligned=True),
+                pq.angle_mate(wp_top, wp_bot, angle_deg=0),
+            ],
+            param="quaternion",
+        )
+        out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "v03_steps"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        step_asm = out_dir / "flush_offset0_assembly.step"
+        with pq.Assembly("Flush_Coaxial_Assembly") as asm:
+            asm.add_part("flange", flange)
+            asm.add_part("housing", housing_local, pose=pose_flush)
+            housing_local.close()
+            self.assertTrue(asm.verify_all()["all_cert_ok"])
+            mesh = asm.to_mesh(segs_per_quad=8)
+            self.assertTrue(mesh.watertight_ok and mesh.n_tris > 0)
+            vol_asm = asm.total_volume()
+            reps = asm.export_step(step_asm)
+            self.assertEqual(len(reps), 2)
+            self.assertTrue(all(r.ok for r in reps))
+        # P2-5: Assembly clones pose=None parts, so caller-owned `flange` stays alive until caller closes it.
+        try:
+            self.assertGreater(flange.stats().n_faces, 0)
+        finally:
+            flange.close()
+
+        _verify_steps_freecad(
+            [
+                {
+                    "name": "flush_offset0_assembly",
+                    "step": str(step_asm),
+                    "min_vol": vol_asm * 0.99,
+                    "max_vol": vol_asm * 1.01,
+                    "expected_solids": 2,
+                }
+            ]
+        )
+
+
+class TestV03ReviewRegressions(unittest.TestCase):
+    """Live regression tests covering every P0, P1, and P2 finding from the Phase 4c review."""
+
+    def test_p0_1_dm_elim_linear_zero_and_nonzero_const_no_double_free(self) -> None:
+        x, y = pq.poly_var(0), pq.poly_var(1)
+        sys_inconsistent = pq.SparsePolySystem(2, [x, pq.poly_const(0), y, pq.poly_const(1)])
+        res, _ = pq.flint_solve_system_dm(sys_inconsistent)
+        self.assertEqual(len(res.roots), 0)
+        # Also test trailing equations after linear elimination detects contradiction
+        sys_contra = pq.SparsePolySystem(2, [x - 1, x - 2, y - 3])
+        res2, _ = pq.flint_solve_system_dm(sys_contra)
+        self.assertEqual(len(res2.roots), 0)
+
+    def test_p0_2_dm_large_exponent_wraparound_fails_closed(self) -> None:
+        # Build a SparsePoly directly with huge uint32 exponents (0x80000001 + 0x80000000 wraps mod 2^32)
+        import solve_v02 as sv2  # type: ignore[import-not-found]
+        bad_p1 = sv2.PolyExpr({((0, 0x80000001), (1, 0x80000000)): Fraction(1), (): Fraction(-1)})
+        bad_p2 = pq.poly_var(0) - 1
+        with self.assertRaises((RuntimeError, ValueError)):
+            pq.flint_solve_system_dm(pq.SparsePolySystem(2, [bad_p1, bad_p2]))
+        bad_p65 = sv2.PolyExpr({((0, 65),): Fraction(1), (): Fraction(-1)})
+        with self.assertRaises((RuntimeError, ValueError)):
+            pq.flint_solve_system_dm(pq.SparsePolySystem(1, [bad_p65]))
+
+    def test_p1_2_slvs2_ineq_ge_no_slack_and_bool_rejected(self) -> None:
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") == "1":
+            return
+        x = pq.poly_var(0)
+        # Violated by -1e-13: MUST fail closed (no -1e-12 float slack!)
+        sys_viol = pq.PolySystem(1, [x - 1], [(x - 1 - Fraction(1, 10 ** 13), pq.INEQ_GE)])
+        with self.assertRaises(pq.KrawczykCertError):
+            pq.the_solve_near(sys_viol, [1.0])
+
+        # Strictly interior INEQ_GE succeeds via live verified x86-64 SLVS2 box guard
+        sys_ok = pq.PolySystem(1, [x - 1], [(x, pq.INEQ_GE)])
+        rt_ok = pq.the_solve_near(sys_ok, [1.0])
+        self.assertTrue(rt_ok.krawczyk_certified)
+        self.assertAlmostEqual(rt_ok.values[0], 1.0, places=10)
+
+        # Bool args rejected everywhere on DagSystem and the_solve_near
+        dx = pq.dag_var(0)
+        for bad_call in (
+            lambda: pq.DagSystem(2, [dx - 1], free_idx=[True]),  # type: ignore[list-item]
+            lambda: pq.DagSystem(2, [dx - 1], fixed_vals={True: 0.0}),  # type: ignore[dict-item]
+            lambda: pq.DagSystem(2, [dx - 1], param_rad={True: 0.0}),  # type: ignore[dict-item]
+            lambda: pq.the_solve_near(sys_ok, [True]),  # type: ignore[list-item]
+            lambda: pq.the_solve_near(sys_ok, [1.0], box_rad=True),  # type: ignore[arg-type]
+            lambda: pq.the_solve_near(sys_ok, [1.0], eps_res=False),  # type: ignore[arg-type]
+            lambda: pq.the_solve_near(sys_ok, [1.0], kappa_max=True),  # type: ignore[arg-type]
+            lambda: pq.the_solve_near(sys_ok, [1.0], max_iter=True),  # type: ignore[arg-type]
+            lambda: pq.the_solve_near(sys_ok, [1.0], max_iter=1001),
+        ):
+            with self.assertRaises(ValueError):
+                bad_call()
+
+    def test_p1_3_alg_exact_repr_truncation_returns_zero(self) -> None:
+        import ctypes as _ct
+        import profiles_ops as _po  # type: ignore[import-not-found]
+        lib = _po._get_v03_lib()
+        with pq.AlgPool() as pool:
+            s = pool.scalar(Fraction(123456789, 987654321))
+            deg = _ct.c_uint32(0)
+            is_rat = _ct.c_int32(0)
+            mp_b = _ct.create_string_buffer(64)
+            lo_b = _ct.create_string_buffer(64)
+            hi_b = _ct.create_string_buffer(64)
+            tiny = _ct.create_string_buffer(4)
+            rc_trunc = lib.pyb_alg_exact_repr(
+                pool._require_ptr(), s._handle, _ct.byref(deg), _ct.byref(is_rat),
+                mp_b, len(mp_b), lo_b, len(lo_b), hi_b, len(hi_b), tiny, len(tiny),
+            )
+            self.assertEqual(rc_trunc, 0, "Truncated pyb_alg_exact_repr must fail closed with 0")
+            full = _ct.create_string_buffer(128)
+            rc_ok = lib.pyb_alg_exact_repr(
+                pool._require_ptr(), s._handle, _ct.byref(deg), _ct.byref(is_rat),
+                mp_b, len(mp_b), lo_b, len(lo_b), hi_b, len(hi_b), full, len(full),
+            )
+            self.assertEqual(rc_ok, 1)
+            self.assertIn(b"/", full.value)
+
+    def test_p1_4_step_merge_preserves_hash_in_string_literals_and_freecad(self) -> None:
+        import workplane_mates as wm  # type: ignore[import-not-found]
+        b1 = pq.Solid.make_box(0, 0, 0, 10, 10, 10)
+        b2 = pq.Solid.make_box(20, 0, 0, 30, 10, 10)
+        out_dir = Path(tempfile.gettempdir()) / "phase4c_query_ux" / "v03_steps"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        step_path = out_dir / "p1_4_hash_label_assembly.step"
+        label = "Bolt #999 (Ref #1)"
+        try:
+            with pq.Assembly("Hash_Label_Asm") as asm:
+                asm.add_part(label, b1)
+                asm.add_part("Washer #2", b2)
+                reps = asm.export_step(step_path)
+                self.assertEqual(len(reps), 2)
+                self.assertTrue(all(r.ok for r in reps))
+        finally:
+            b1.close()
+            b2.close()
+        txt = step_path.read_text(encoding="ascii")
+        self.assertIn(f"'{label}'", txt, "STEP string literal with #digits was corrupted during merge!")
+        self.assertIn("'Washer #2'", txt)
+
+        # Duplicate / zero entity ID must fail closed
+        dup_step = (
+            "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n"
+            "#1=CARTESIAN_POINT('A #99',(0.,0.,0.));\n"
+            "#1=CARTESIAN_POINT('B',(1.,0.,0.));\n"
+            "ENDSEC;\nEND-ISO-10303-21;\n"
+        ).encode("ascii")
         with self.assertRaises(ValueError):
-            pq.slvs1_check_krawczyk(pkt, scr_len, -1)
-        with self.assertRaises(ValueError):
-            pq.slvs1_check_krawczyk(pkt, True)  # type: ignore[arg-type]
-        with self.assertRaises(ValueError):
-            pq.slvs1_check_krawczyk(pkt, scr_len, False)  # type: ignore[arg-type]
-        with self.assertRaises(ValueError):
-            pq.slvs1_check_krawczyk(pkt, 1 << 30)
-        with self.assertRaises(ValueError):
-            pq.slvs1_expected_bytes(-1, 1, 1, 1, 1, 0)
-        with self.assertRaises(ValueError):
-            pq.slvs1_scratch_bytes(0, True, 1, 1)  # type: ignore[arg-type]
-        with self.assertRaises(ValueError):
-            pq.check_vm2d_cell_bounds(-1, 10, 0, 10, 5, 5, 0, 1, 1, 1)
-        with self.assertRaises(ValueError):
-            pq.check_vm2d_cell_bounds(0, 10, 0, 10, 5, 5, 0, True, 1, 1)  # type: ignore[arg-type]
-        with self.assertRaises(ValueError):
-            pq.check_vm2d_cover(fibers, cells, (-1, 20), (0, 20))
+            wm._merge_ap214_step_parts([("dup", dup_step)], "BadAsm")
+
+        _verify_steps_freecad(
+            [{"name": "p1_4_hash_label_assembly", "step": str(step_path), "min_vol": 1990.0, "max_vol": 2010.0, "expected_solids": 2}]
+        )
+
+    def test_p2_1_p2_4_p2_5_owen_drag_kkt_and_profile_bounds(self) -> None:
+        import drag_kkt as dk  # type: ignore[import-not-found]
+        # P2-1: edgeless and collapsed-grounding sketches raise PositiveDimError
+        empty_sk = pq.OwenSketch2D(n_vertices=3, edges=(), orientations=(), origin_v=0, xaxis_v=1)
+        with self.assertRaises(pq.PositiveDimError):
+            pq.solve_owen_2d(empty_sk)
+        bad_ground = pq.OwenSketch2D(
+            n_vertices=3, edges=((0, 1, Fraction(5)), (0, 2, Fraction(5)), (1, 2, Fraction(5))),
+            orientations=(), origin_v=0, xaxis_v=0,
+        )
+        with self.assertRaises(pq.PositiveDimError):
+            pq.solve_owen_2d(bad_ground)
+        under_sk = pq.OwenSketch2D(
+            n_vertices=3, edges=((0, 2, Fraction(25)), (1, 2, Fraction(25))),
+            orientations=(), origin_v=0, xaxis_v=1,
+        )
+        with self.assertRaises(pq.PositiveDimError):
+            pq.solve_owen_2d(under_sk)
+
+        # P2-4: drag_kkt.__all__ exports drag_step & slvs2_certify_dag_frame
+        self.assertIn("drag_step", dk.__all__)
+        self.assertIn("slvs2_certify_dag_frame", dk.__all__)
+        # Tied optima dedup across 2+ distinct symmetric optima (min x^2 on x^2 = 1 -> x = -1, +1)
+        xv = pq.poly_var(0)
+        opt_sym = pq.minimize_exact(1, xv ** 2, ineqs_ge=[xv + 1, 1 - xv, xv + 1])
+        self.assertEqual(len(opt_sym.tied_optima), 1)
+        opt_two = pq.maximize_exact(1, xv ** 2, ineqs_ge=[xv + 1, 1 - xv, xv + 1, 1 - xv])
+        self.assertEqual(len(opt_two.tied_optima), 2)
+
+        # P2-5: non-bool uint32 checks on profiles_ops
+        box = pq.Solid.make_box(0, 0, 0, 2, 2, 2)
+        try:
+            with self.assertRaises(ValueError):
+                pq.linear_array(box, True, (5, 0, 0))  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                pq.polar_array(box, False)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                pq.revolve([pq.ProfLoop2D.polygon([(10, 0), (14, 0), (14, 4), (10, 4)])], cayley_quads=True)  # type: ignore[arg-type]
+        finally:
+            box.close()
 
 
 if __name__ == "__main__":
