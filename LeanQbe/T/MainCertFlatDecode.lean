@@ -28,74 +28,165 @@ meta section
 
 open Lean Meta
 
-private partial def decodeNat : Lean.Expr → Option Nat
+private partial def decodeNatE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option Nat :=
+  let e := e0.consumeMData
+  match e with
   | .lit (.natVal n) => some n
   | .const ``Nat.zero [] => some 0
-  | .app (.const ``Nat.succ []) e => (· + 1) <$> decodeNat e
-  | .mdata _ e => decodeNat e
-  | e => if e.isAppOfArity ``OfNat.ofNat 3 then decodeNat (e.getArg! 1) else none
+  | .app (.const ``Nat.succ []) x => (· + 1) <$> decodeNatE env? x fuel
+  | .const nm [] =>
+    match fuel, env? with
+    | fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeNatE env? v fuel'
+      | none => none
+    | _, _ => none
+  | _ => if e.isAppOfArity ``OfNat.ofNat 3 then decodeNatE env? (e.getArg! 1) fuel else none
+
+private partial def decodeNat (e : Lean.Expr) : Option Nat :=
+  decodeNatE none e
 
 private def decodeNatM (e : Lean.Expr) : OptionT MetaM Nat :=
   OptionT.mk do
-    match decodeNat e with
+    match decodeNatE (some (← getEnv)) e with
     | some n => return some n
     | none => return decodeNat (← whnf e)
 
-private def decodeBool (e : Lean.Expr) : Option Bool :=
-  match e.consumeMData with
+private partial def decodeIntE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option Int :=
+  let e := e0.consumeMData
+  if e.isAppOfArity ``Int.ofNat 1 then Int.ofNat <$> decodeNatE env? (e.getArg! 0) fuel
+  else if e.isAppOfArity ``Int.negSucc 1 then Int.negSucc <$> decodeNatE env? (e.getArg! 0) fuel
+  else if e.isAppOfArity ``OfNat.ofNat 3 then Int.ofNat <$> decodeNatE env? (e.getArg! 1) fuel
+  else if e.isAppOfArity ``Neg.neg 3 then (- ·) <$> decodeIntE env? (e.getArg! 2) fuel
+  else match e, fuel, env? with
+    | .const nm [], fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeIntE env? v fuel'
+      | none => none
+    | _, _, _ => none
+
+private partial def decodeBoolE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option Bool :=
+  match e0.consumeMData with
   | .const ``Bool.true [] => some true
   | .const ``Bool.false [] => some false
+  | .const nm [] =>
+    match fuel, env? with
+    | fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeBoolE env? v fuel'
+      | none => none
+    | _, _ => none
   | _ => none
 
-private def decodeString (e : Lean.Expr) : Option String :=
-  match e.consumeMData with | .lit (.strVal s) => some s | _ => none
+private partial def decodeStringE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option String :=
+  match e0.consumeMData with
+  | .lit (.strVal s) => some s
+  | .const nm [] =>
+    match fuel, env? with
+    | fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeStringE env? v fuel'
+      | none => none
+    | _, _ => none
+  | _ => none
 
-private def decodeBitVec (n : Nat) (e : Lean.Expr) : Option (BitVec n) :=
-  let e := e.consumeMData
+private partial def decodeBitVecE (env? : Option Lean.Environment) (n : Nat) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option (BitVec n) :=
+  let e := e0.consumeMData
   if e.isAppOfArity ``BitVec.ofNat 2 then do
-    let w ← decodeNat (e.getArg! 0)
-    if w == n then BitVec.ofNat n <$> decodeNat (e.getArg! 1) else none
+    let w ← decodeNatE env? (e.getArg! 0) fuel
+    if w == n then BitVec.ofNat n <$> decodeNatE env? (e.getArg! 1) fuel else none
+  else if e.isAppOfArity ``BitVec.ofInt 2 then do
+    let w ← decodeNatE env? (e.getArg! 0) fuel
+    if w == n then BitVec.ofInt n <$> decodeIntE env? (e.getArg! 1) fuel else none
   else if e.isAppOfArity ``OfNat.ofNat 3 then
-    BitVec.ofNat n <$> decodeNat (e.getArg! 1)
-  else none
+    BitVec.ofNat n <$> decodeNatE env? (e.getArg! 1) fuel
+  else if e.isAppOfArity ``Neg.neg 3 then
+    (- ·) <$> decodeBitVecE env? n (e.getArg! 2) fuel
+  else match e, fuel, env? with
+    | .const nm [], fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeBitVecE env? n v fuel'
+      | none => none
+    | _, _, _ => none
 
-private def decodeFmt (e : Lean.Expr) : Option Fmt :=
-  match e.consumeMData with
+private partial def decodeFmtE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option Fmt :=
+  match e0.consumeMData with
   | .const ``LeanQbe.T.Fmt.h [] => some .h | .const ``LeanQbe.T.Fmt.s [] => some .s
   | .const ``LeanQbe.T.Fmt.d [] => some .d | .const ``LeanQbe.T.Fmt.q [] => some .q
+  | .const nm [] =>
+    match fuel, env? with
+    | fuel' + 1, some env =>
+      match env.find? nm >>= ConstantInfo.value? with
+      | some v => decodeFmtE env? v fuel'
+      | none => none
+    | _, _ => none
   | _ => none
 
 private def tyAliasTable : List (Name × Ty) :=
   [ (``LeanQbe.T.Ty.bool, .bool), (``LeanQbe.T.i8, i8), (``LeanQbe.T.i16, i16)
   , (``LeanQbe.T.i32, i32), (``LeanQbe.T.i64, i64), (``LeanQbe.T.f16, f16)
   , (``LeanQbe.T.f32, f32), (``LeanQbe.T.f64, f64), (``LeanQbe.T.f128, f128)
-  , (``LeanQbe.T.v4i32, v4i32), (``LeanQbe.T.v8i32, v8i32)
-  , (``LeanQbe.T.v2i64, v2i64), (``LeanQbe.T.v4f32, v4f32) ]
+  , (``LeanQbe.T.v16i8, v16i8), (``LeanQbe.T.v8i16, v8i16)
+  , (``LeanQbe.T.v4i32, v4i32), (``LeanQbe.T.v2i64, v2i64)
+  , (``LeanQbe.T.v32i8, v32i8), (``LeanQbe.T.v16i16, v16i16)
+  , (``LeanQbe.T.v8i32, v8i32), (``LeanQbe.T.v4i64, v4i64)
+  , (``LeanQbe.T.v4f32, v4f32), (``LeanQbe.T.v2f64, v2f64)
+  , (``LeanQbe.T.v8f32, v8f32), (``LeanQbe.T.v4f64, v4f64) ]
 
-private partial def decodeTy (e : Lean.Expr) : Option Ty :=
-  let e := e.consumeMData
+private partial def decodeTyE (env? : Option Lean.Environment) (e0 : Lean.Expr)
+    (fuel : Nat := 8) : Option Ty :=
+  let e := e0.consumeMData
   match e with
-  | .const nm [] => tyAliasTable.lookup nm
+  | .const nm [] =>
+    match tyAliasTable.lookup nm with
+    | some t => some t
+    | none =>
+      match fuel, env? with
+      | fuel' + 1, some env =>
+        match env.find? nm >>= ConstantInfo.value? with
+        | some v => decodeTyE env? v fuel'
+        | none => none
+      | _, _ => none
   | _ =>
-    if e.isAppOfArity ``LeanQbe.T.Ty.bits 1 then Ty.bits <$> decodeNat (e.getArg! 0)
-    else if e.isAppOfArity ``LeanQbe.T.Ty.float 1 then Ty.float <$> decodeFmt (e.getArg! 0)
+    if e.isAppOfArity ``LeanQbe.T.Ty.bits 1 then Ty.bits <$> decodeNatE env? (e.getArg! 0) fuel
+    else if e.isAppOfArity ``LeanQbe.T.Ty.float 1 then
+      Ty.float <$> decodeFmtE env? (e.getArg! 0) fuel
     else if e.isAppOfArity ``LeanQbe.T.Ty.pair 2 then
-      Ty.pair <$> decodeTy (e.getArg! 0) <*> decodeTy (e.getArg! 1)
+      Ty.pair <$> decodeTyE env? (e.getArg! 0) fuel <*> decodeTyE env? (e.getArg! 1) fuel
     else if e.isAppOfArity ``LeanQbe.T.Ty.vec 2 then
-      Ty.vec <$> decodeNat (e.getArg! 0) <*> decodeTy (e.getArg! 1)
+      Ty.vec <$> decodeNatE env? (e.getArg! 0) fuel <*> decodeTyE env? (e.getArg! 1) fuel
     else if e.isAppOfArity ``LeanQbe.T.Ty.mask 1 then
-      Ty.mask <$> decodeTy (e.getArg! 0)
+      Ty.mask <$> decodeTyE env? (e.getArg! 0) fuel
     else none
 
-private def decodeList {α : Type} (elem : Lean.Expr → Option α) (e0 : Lean.Expr) :
-    Option (List α) := Id.run do
+private partial def decodeListE {α : Type} (env? : Option Lean.Environment)
+    (elem : Lean.Expr → Option α) (e0 : Lean.Expr) (fuel : Nat := 8) : Option (List α) := Id.run do
   let mut cur := e0.consumeMData
   let mut acc : Array α := #[]
-  while cur.isAppOfArity ``List.cons 3 do
-    let some v := elem (cur.getArg! 1) | return none
-    acc := acc.push v
-    cur := (cur.getArg! 2).consumeMData
-  if cur.isAppOfArity ``List.nil 1 then return some acc.toList else return none
+  let mut f := fuel
+  while true do
+    if cur.isAppOfArity ``List.cons 3 then
+      let some v := elem (cur.getArg! 1) | return none
+      acc := acc.push v
+      cur := (cur.getArg! 2).consumeMData
+    else if cur.isAppOfArity ``List.nil 1 then
+      return some acc.toList
+    else if let .const nm [] := cur then
+      match f, env? with
+      | f' + 1, some env =>
+        let some v := env.find? nm >>= ConstantInfo.value? | return none
+        f := f'
+        cur := v.consumeMData
+      | _, _ => return none
+    else
+      return none
+  return none
 
 private def cmpOpTable : List (Name × CmpOp) :=
   [ (``LeanQbe.T.CmpOp.eq, .eq), (``LeanQbe.T.CmpOp.ne, .ne)
@@ -110,27 +201,37 @@ private def fcmpOpTable : List (Name × FCmpOp) :=
   , (``LeanQbe.T.FCmpOp.ord, .ord), (``LeanQbe.T.FCmpOp.uno, .uno) ]
 private def decodeConstFrom {α : Type} (tbl : List (Name × α)) (e : Lean.Expr) : Option α :=
   match e.consumeMData with | .const nm [] => tbl.lookup nm | _ => none
-private partial def decodeVal (t : Ty) (e : Lean.Expr) : Option (Val t) :=
+private partial def decodeValE (env? : Option Lean.Environment) (t : Ty) (e : Lean.Expr)
+    (fuel : Nat := 8) : Option (Val t) :=
   match t with
-  | .bool => decodeBool e
-  | .bits n => decodeBitVec n e
-  | .float f => decodeBitVec f.width e
+  | .bool => decodeBoolE env? e fuel
+  | .bits n => decodeBitVecE env? n e fuel
+  | .float f => decodeBitVecE env? f.width e fuel
   | .pair a b =>
     let e := e.consumeMData
     if e.isAppOfArity ``Prod.mk 4 then
-      Prod.mk <$> decodeVal a (e.getArg! 2) <*> decodeVal b (e.getArg! 3)
-    else none
-private def decodeArgK (t : Ty) (e : Lean.Expr) : Option (Arg K t) :=
+      Prod.mk <$> decodeValE env? a (e.getArg! 2) fuel <*> decodeValE env? b (e.getArg! 3) fuel
+    else match e, fuel, env? with
+      | .const nm [], fuel' + 1, some env =>
+        match env.find? nm >>= ConstantInfo.value? with
+        | some v => decodeValE env? (.pair a b) v fuel'
+        | none => none
+      | _, _, _ => none
+private def decodeArgKE (env? : Option Lean.Environment) (t : Ty) (e : Lean.Expr) :
+    Option (Arg K t) :=
   let e := e.consumeMData
-  if e.isAppOfArity ``LeanQbe.T.Arg.var 3 then Arg.var <$> decodeNat (e.getArg! 2)
-  else if e.isAppOfArity ``LeanQbe.T.Arg.imm 3 then Arg.imm <$> decodeVal t (e.getArg! 2)
+  if e.isAppOfArity ``LeanQbe.T.Arg.var 3 then Arg.var <$> decodeNatE env? (e.getArg! 2)
+  else if e.isAppOfArity ``LeanQbe.T.Arg.imm 3 then Arg.imm <$> decodeValE env? t (e.getArg! 2)
   else none
-private def decodeTupArgK : (ts : List Ty) → Lean.Expr → Option (Tup (Arg K) ts)
-  | [], e => if e.consumeMData.isConstOf ``Unit.unit then some () else none
+private def decodeTupArgKE (env? : Option Lean.Environment) :
+    (ts : List Ty) → Lean.Expr → Option (Tup (Arg K) ts)
+  | [], e =>
+    let c := e.consumeMData
+    if c.isConstOf ``Unit.unit || c.isConstOf ``PUnit.unit then some () else none
   | t :: ts, e =>
     let e := e.consumeMData
     if e.isAppOfArity ``Prod.mk 4 then
-      Prod.mk <$> decodeArgK t (e.getArg! 2) <*> decodeTupArgK ts (e.getArg! 3)
+      Prod.mk <$> decodeArgKE env? t (e.getArg! 2) <*> decodeTupArgKE env? ts (e.getArg! 3)
     else none
 
 private abbrev AnyOpCode := (as : List Ty) × (rs : List Ty) × OpCode as rs
@@ -186,49 +287,59 @@ private def natOpTable : List (Name × (Nat → AnyOpCode)) :=
   , (``LeanQbe.T.OpCode.urem0, fun n => ⟨[.bits n, .bits n], [.bits n], .urem0 n⟩)
   , (``LeanQbe.T.OpCode.srem0, fun n => ⟨[.bits n, .bits n], [.bits n], .srem0 n⟩) ]
 
-private def decodeOpCode2 (nm : Name) (a0 a1 : Lean.Expr) : Option AnyOpCode :=
+private def decodeOpCode2E (env? : Option Lean.Environment) (nm : Name) (a0 a1 : Lean.Expr) :
+    Option AnyOpCode :=
   match nm with
   | ``LeanQbe.T.OpCode.zext => do
-    let m ← decodeNat a0; let n ← decodeNat a1; return ⟨[.bits m], [.bits n], .zext m n⟩
+    let m ← decodeNatE env? a0; let n ← decodeNatE env? a1; return ⟨[.bits m], [.bits n], .zext m n⟩
   | ``LeanQbe.T.OpCode.sext => do
-    let m ← decodeNat a0; let n ← decodeNat a1; return ⟨[.bits m], [.bits n], .sext m n⟩
+    let m ← decodeNatE env? a0; let n ← decodeNatE env? a1; return ⟨[.bits m], [.bits n], .sext m n⟩
   | ``LeanQbe.T.OpCode.trunc => do
-    let m ← decodeNat a0; let n ← decodeNat a1; return ⟨[.bits m], [.bits n], .trunc m n⟩
+    let m ← decodeNatE env? a0; let n ← decodeNatE env? a1
+    return ⟨[.bits m], [.bits n], .trunc m n⟩
   | ``LeanQbe.T.OpCode.mkpair => do
-    let a ← decodeTy a0; let b ← decodeTy a1; return ⟨[a, b], [.pair a b], .mkpair a b⟩
+    let a ← decodeTyE env? a0; let b ← decodeTyE env? a1; return ⟨[a, b], [.pair a b], .mkpair a b⟩
   | ``LeanQbe.T.OpCode.unpair => do
-    let a ← decodeTy a0; let b ← decodeTy a1; return ⟨[.pair a b], [a, b], .unpair a b⟩
+    let a ← decodeTyE env? a0; let b ← decodeTyE env? a1; return ⟨[.pair a b], [a, b], .unpair a b⟩
   | ``LeanQbe.T.OpCode.fptoui => do
-    let f ← decodeFmt a0; let n ← decodeNat a1; return ⟨[.float f], [.bits n], .fptoui f n⟩
+    let f ← decodeFmtE env? a0; let n ← decodeNatE env? a1
+    return ⟨[.float f], [.bits n], .fptoui f n⟩
   | ``LeanQbe.T.OpCode.fptosi => do
-    let f ← decodeFmt a0; let n ← decodeNat a1; return ⟨[.float f], [.bits n], .fptosi f n⟩
+    let f ← decodeFmtE env? a0; let n ← decodeNatE env? a1
+    return ⟨[.float f], [.bits n], .fptosi f n⟩
   | ``LeanQbe.T.OpCode.uitofp => do
-    let n ← decodeNat a0; let f ← decodeFmt a1; return ⟨[.bits n], [.float f], .uitofp n f⟩
+    let n ← decodeNatE env? a0; let f ← decodeFmtE env? a1
+    return ⟨[.bits n], [.float f], .uitofp n f⟩
   | ``LeanQbe.T.OpCode.sitofp => do
-    let n ← decodeNat a0; let f ← decodeFmt a1; return ⟨[.bits n], [.float f], .sitofp n f⟩
+    let n ← decodeNatE env? a0; let f ← decodeFmtE env? a1
+    return ⟨[.bits n], [.float f], .sitofp n f⟩
   | ``LeanQbe.T.OpCode.fcvt => do
-    let f ← decodeFmt a0; let g ← decodeFmt a1; return ⟨[.float f], [.float g], .fcvt f g⟩
+    let f ← decodeFmtE env? a0; let g ← decodeFmtE env? a1
+    return ⟨[.float f], [.float g], .fcvt f g⟩
   | ``LeanQbe.T.OpCode.vfcvt => do
-    let s ← decodeTy a0; let d ← decodeTy a1; return ⟨[s], [d], .vfcvt s d⟩
+    let s ← decodeTyE env? a0; let d ← decodeTyE env? a1; return ⟨[s], [d], .vfcvt s d⟩
   | ``LeanQbe.T.OpCode.ternlog => do
-    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t, t], [t], .ternlog t i⟩
+    let t ← decodeTyE env? a0; let i ← decodeBitVecE env? 8 a1
+    return ⟨[t, t, t], [t], .ternlog t i⟩
   | ``LeanQbe.T.OpCode.shufd => do
-    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t], [t], .shufd t i⟩
+    let t ← decodeTyE env? a0; let i ← decodeBitVecE env? 8 a1; return ⟨[t], [t], .shufd t i⟩
   | ``LeanQbe.T.OpCode.alignr => do
-    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .alignr t i⟩
+    let t ← decodeTyE env? a0; let i ← decodeBitVecE env? 8 a1; return ⟨[t, t], [t], .alignr t i⟩
   | ``LeanQbe.T.OpCode.blendw => do
-    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .blendw t i⟩
+    let t ← decodeTyE env? a0; let i ← decodeBitVecE env? 8 a1; return ⟨[t, t], [t], .blendw t i⟩
   | ``LeanQbe.T.OpCode.pcmpMask => do
-    let o ← decodeConstFrom cmpOpTable a0; let t ← decodeTy a1; return ⟨[t, t], [t], .pcmpMask o t⟩
+    let o ← decodeConstFrom cmpOpTable a0; let t ← decodeTyE env? a1
+    return ⟨[t, t], [t], .pcmpMask o t⟩
   | ``LeanQbe.T.OpCode.splat => do
-    let s ← decodeTy a0; let v ← decodeTy a1; return ⟨[s], [v], .splat s v⟩
+    let s ← decodeTyE env? a0; let v ← decodeTyE env? a1; return ⟨[s], [v], .splat s v⟩
   | ``LeanQbe.T.OpCode.perm128 => do
-    let t ← decodeTy a0; let i ← decodeBitVec 8 a1; return ⟨[t, t], [t], .perm128 t i⟩
+    let t ← decodeTyE env? a0; let i ← decodeBitVecE env? 8 a1; return ⟨[t, t], [t], .perm128 t i⟩
   | ``LeanQbe.T.OpCode.permd => do
-    let idxTy ← decodeTy a0; let t ← decodeTy a1; return ⟨[idxTy, t], [t], .permd idxTy t⟩
+    let idxTy ← decodeTyE env? a0; let t ← decodeTyE env? a1
+    return ⟨[idxTy, t], [t], .permd idxTy t⟩
   | _ => none
 
-private def decodeOpCode (e : Lean.Expr) : Option AnyOpCode :=
+private def decodeOpCodeE (env? : Option Lean.Environment) (e : Lean.Expr) : Option AnyOpCode :=
   let e := e.consumeMData
   let args := e.getAppArgs
   match e.getAppFn.consumeMData, args.size with
@@ -242,56 +353,53 @@ private def decodeOpCode (e : Lean.Expr) : Option AnyOpCode :=
     | .const ``LeanQbe.T.PrefetchHint.t1 [] => some ⟨[i64], [], .prefetch .t1⟩
     | _ => none
   | .const nm [], 1 =>
-    (decodeTy args[0]! >>= fun t => (tyOpTable.lookup nm).map (· t)) <|>
-    (decodeNat args[0]! >>= fun n => (natOpTable.lookup nm).map (· n))
-  | .const nm [], 2 => decodeOpCode2 nm args[0]! args[1]!
+    (decodeTyE env? args[0]! >>= fun t => (tyOpTable.lookup nm).map (· t)) <|>
+    (decodeNatE env? args[0]! >>= fun n => (natOpTable.lookup nm).map (· n))
+  | .const nm [], 2 => decodeOpCode2E env? nm args[0]! args[1]!
   | .const ``LeanQbe.T.OpCode.blend [], 3 => do
-    let t ← decodeTy args[0]!; let m ← decodeTy args[1]!
+    let t ← decodeTyE env? args[0]!; let m ← decodeTyE env? args[1]!
     if h : m = t.mask then some ⟨[m, t, t], [t], .blend t m h⟩ else none
   | .const ``LeanQbe.T.OpCode.bitcast [], 3 => do
-    let t ← decodeTy args[0]!; let u ← decodeTy args[1]!
+    let t ← decodeTyE env? args[0]!; let u ← decodeTyE env? args[1]!
     if h : t.size = u.size then some ⟨[t], [u], .bitcast t u h⟩ else none
   | .const ``LeanQbe.T.OpCode.insertLane [], 3 => do
-    let v ← decodeTy args[0]!; let elem ← decodeTy args[1]!; let i ← decodeNat args[2]!
+    let v ← decodeTyE env? args[0]!; let elem ← decodeTyE env? args[1]!
+    let i ← decodeNatE env? args[2]!
     some ⟨[v, elem], [v], .insertLane v elem i⟩
   | .const ``LeanQbe.T.OpCode.extractLane [], 3 => do
-    let v ← decodeTy args[0]!; let elem ← decodeTy args[1]!; let i ← decodeNat args[2]!
+    let v ← decodeTyE env? args[0]!; let elem ← decodeTyE env? args[1]!
+    let i ← decodeNatE env? args[2]!
     some ⟨[v], [elem], .extractLane v elem i⟩
   | .const ``LeanQbe.T.OpCode.cmp [], 4 => do
     let o ← decodeConstFrom cmpOpTable args[0]!
-    let t ← decodeTy args[1]!; let m ← decodeTy args[2]!
+    let t ← decodeTyE env? args[1]!; let m ← decodeTyE env? args[2]!
     if h : m = t.mask then some ⟨[t, t], [m], .cmp o t m h⟩ else none
   | .const ``LeanQbe.T.OpCode.fcmp [], 4 => do
     let o ← decodeConstFrom fcmpOpTable args[0]!
-    let t ← decodeTy args[1]!; let m ← decodeTy args[2]!
+    let t ← decodeTyE env? args[1]!; let m ← decodeTyE env? args[2]!
     if h : m = t.mask then some ⟨[t, t], [m], .fcmp o t m h⟩ else none
   | _, _ => none
 
-private def decodeOpK (rs : List Ty) (e : Lean.Expr) : Option (Op K rs) := do
+private def decodeOpKE (env? : Option Lean.Environment) (rs : List Ty) (e : Lean.Expr) :
+    Option (Op K rs) := do
   let e := e.consumeMData
   if !e.isAppOfArity ``LeanQbe.T.Op.mk 5 then none
-  let ⟨as, rs', code⟩ ← decodeOpCode (e.getArg! 3)
+  let ⟨as, rs', code⟩ ← decodeOpCodeE env? (e.getArg! 3)
   if h : rs' = rs then
-    let args ← decodeTupArgK as (e.getArg! 4)
+    let args ← decodeTupArgKE env? as (e.getArg! 4)
     let code' : OpCode as rs := h ▸ code
     some ⟨code', args⟩
   else none
 
 private partial def decodeStringList (env? : Option Lean.Environment) (e0 : Lean.Expr) :
-    Option (List String) := do
-  let e := e0.consumeMData
-  if let .const nm [] := e then
-    let env ← env?
-    let ci ← env.find? nm
-    decodeStringList env? (← ci.value?)
-  else
-    decodeList decodeString e
+    Option (List String) :=
+  decodeListE env? (decodeStringE env?) e0
 
 private partial def decodeCallTable (env? : Option Lean.Environment) (e0 : Lean.Expr) :
     Option CallTable := do
   let e := e0.consumeMData
   if e.isAppOfArity ``LeanQbe.T.CallTable.mk 2 then
-    return ⟨← decodeString (e.getArg! 0), ← decodeStringList env? (e.getArg! 1)⟩
+    return ⟨← decodeStringE env? (e.getArg! 0), ← decodeStringList env? (e.getArg! 1)⟩
   else if let .const nm [] := e then
     let env ← env?
     let ci ← env.find? nm
@@ -312,47 +420,58 @@ partial def decodeTFlatWithEnv (env? : Option Lean.Environment) (rs : List Ty) (
     Option (TFlat rs) := do
   let e := e.consumeMData
   if e.isAppOfArity ``LeanQbe.T.TFlat.let_ 4 then
-    let ts ← decodeList decodeTy (e.getArg! 1)
-    return .let_ (← decodeOpK ts (e.getArg! 2)) (← decodeTFlatWithEnv env? rs (e.getArg! 3))
+    let ts ← decodeListE env? (decodeTyE env?) (e.getArg! 1)
+    return .let_ (← decodeOpKE env? ts (e.getArg! 2)) (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.roAddr 3 then
-    return .roAddr (← decodeString (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
+    return .roAddr (← decodeStringE env? (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.fnAddr 3 then
+    return .fnAddr (← decodeStringE env? (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.load 4 then
-    return .load (← decodeTy (e.getArg! 1)) (← decodeArgK i64 (e.getArg! 2))
+    return .load (← decodeTyE env? (e.getArg! 1)) (← decodeArgKE env? i64 (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.store 5 then
-    let t ← decodeTy (e.getArg! 1)
-    return .store (← decodeArgK t (e.getArg! 2)) (← decodeArgK i64 (e.getArg! 3))
+    let t ← decodeTyE env? (e.getArg! 1)
+    return .store (← decodeArgKE env? t (e.getArg! 2)) (← decodeArgKE env? i64 (e.getArg! 3))
       (← decodeTFlatWithEnv env? rs (e.getArg! 4))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.call 7 then
-    let as ← decodeList decodeTy (e.getArg! 2)
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 2)
     let hint ← decodeInlineHint (e.getArg! 6)
-    return .call (← decodeString (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
-      (hint := hint) (← decodeTupArgK as (e.getArg! 4))
+    return .call (← decodeStringE env? (e.getArg! 1))
+      (← decodeListE env? (decodeTyE env?) (e.getArg! 3))
+      (hint := hint) (← decodeTupArgKE env? as (e.getArg! 4))
       (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.callTable 7 then
-    let as ← decodeList decodeTy (e.getArg! 2)
-    return .callTable (← decodeCallTable env? (e.getArg! 1)) (← decodeList decodeTy (e.getArg! 3))
-      (← decodeArgK i32 (e.getArg! 4)) (← decodeTupArgK as (e.getArg! 5))
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 2)
+    return .callTable (← decodeCallTable env? (e.getArg! 1))
+      (← decodeListE env? (decodeTyE env?) (e.getArg! 3))
+      (← decodeArgKE env? i32 (e.getArg! 4)) (← decodeTupArgKE env? as (e.getArg! 5))
       (← decodeTFlatWithEnv env? rs (e.getArg! 6))
+  else if e.isAppOfArity ``LeanQbe.T.TFlat.callInd 6 then
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 2)
+    return .callInd (← decodeArgKE env? i64 (e.getArg! 1))
+      (← decodeListE env? (decodeTyE env?) (e.getArg! 3))
+      (← decodeTupArgKE env? as (e.getArg! 4))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.stackalloc 6 then
-    return .stackalloc (← decodeNat (e.getArg! 1)) (← decodeNat (e.getArg! 2))
-      (← decodeList decodeTy (e.getArg! 3))
+    return .stackalloc (← decodeNatE env? (e.getArg! 1)) (← decodeNatE env? (e.getArg! 2))
+      (← decodeListE env? (decodeTyE env?) (e.getArg! 3))
       (← decodeTFlatWithEnv env? rs (e.getArg! 4))
       (← decodeTFlatWithEnv env? rs (e.getArg! 5))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jnz 4 then
-    return .jnz (← decodeArgK .bool (e.getArg! 1)) (← decodeTFlatWithEnv env? rs (e.getArg! 2))
+    return .jnz (← decodeArgKE env? .bool (e.getArg! 1))
+      (← decodeTFlatWithEnv env? rs (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.jump 4 then
-    let ts ← decodeList decodeTy (e.getArg! 1)
-    return .jump (← decodeNat (e.getArg! 2)) (← decodeTupArgK ts (e.getArg! 3))
+    let ts ← decodeListE env? (decodeTyE env?) (e.getArg! 1)
+    return .jump (← decodeNatE env? (e.getArg! 2)) (← decodeTupArgKE env? ts (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.ret 2 then
-    return .ret (← decodeTupArgK rs (e.getArg! 1))
+    return .ret (← decodeTupArgKE env? rs (e.getArg! 1))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.exit 4 then
-    let as ← decodeList decodeTy (e.getArg! 2)
-    return .exit (← decodeString (e.getArg! 1)) (← decodeTupArgK as (e.getArg! 3))
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 2)
+    return .exit (← decodeStringE env? (e.getArg! 1)) (← decodeTupArgKE env? as (e.getArg! 3))
   else if e.isAppOfArity ``LeanQbe.T.TFlat.hlt 1 then return .hlt
   else if e.isAppOfArity ``LeanQbe.T.TFlat.group 4 then
-    let sig ← decodeList (decodeList decodeTy) (e.getArg! 1)
+    let sig ← decodeListE env? (decodeListE env? (decodeTyE env?)) (e.getArg! 1)
     return .group (← decodeTBlocksWithEnv env? rs sig (e.getArg! 2))
       (← decodeTFlatWithEnv env? rs (e.getArg! 3))
   else none
@@ -363,7 +482,7 @@ partial def decodeTBlocksWithEnv (env? : Option Lean.Environment) (rs : List Ty)
   | ts :: sig', e => do
     let e := e.consumeMData
     if !e.isAppOfArity ``LeanQbe.T.TBlocks.cons 5 then none
-    if (← decodeList decodeTy (e.getArg! 1)) != ts then none
+    if (← decodeListE env? (decodeTyE env?) (e.getArg! 1)) != ts then none
     return .cons (← decodeTFlatWithEnv env? rs (e.getArg! 3))
       (← decodeTBlocksWithEnv env? rs sig' (e.getArg! 4))
 end
@@ -377,10 +496,289 @@ partial def decodeTBlocks (rs : List Ty) (sig : List (List Ty)) (e : Lean.Expr) 
 
 private def decodeTFlatFnFields (env? : Option Lean.Environment) (nmE asE rsE bodyE : Lean.Expr) :
     Option TFlatFn := do
-  let name ← decodeString nmE
-  let as ← decodeList decodeTy asE
-  let rs ← decodeList decodeTy rsE
+  let name ← decodeStringE env? nmE
+  let as ← decodeListE env? (decodeTyE env?) asE
+  let rs ← decodeListE env? (decodeTyE env?) rsE
   return { name, as, rs, body := ← decodeTFlatWithEnv env? rs bodyE }
+
+/-! ## Direct PHOAS `Func` Decoder & `TFlat` Expression Rebuilder -/
+
+private inductive PhoasBinding where
+  | single (lvl : Nat)
+  | tuple (base len : Nat)
+
+private structure PhoasCtx where
+  env : Lean.Environment
+  leanDepth : Nat
+  nv : Nat
+  nl : Nat
+  vars : Std.HashMap Nat PhoasBinding
+  lbls : Std.HashMap Nat PhoasBinding
+
+private def peelProjChain (e0 : Lean.Expr) : Option (Nat × Option Nat) := Id.run do
+  let e := e0.consumeMData
+  if let .bvar db := e then
+    return some (db, none)
+  let firstInner? :=
+    if e.isAppOfArity ``Prod.fst 3 then some (e.getArg! 2)
+    else match e with
+      | .proj ``Prod 0 inner => some inner
+      | _ => none
+  let some firstInner := firstInner? | return none
+  let mut cur := firstInner.consumeMData
+  let mut k : Nat := 0
+  while true do
+    if cur.isAppOfArity ``Prod.snd 3 then
+      k := k + 1
+      cur := (cur.getArg! 2).consumeMData
+    else if let .proj ``Prod 1 next := cur then
+      k := k + 1
+      cur := next.consumeMData
+    else
+      break
+  if let .bvar db := cur then return some (db, some k) else return none
+
+private def resolvePhoasBinding (leanDepth depth : Nat)
+    (tbl : Std.HashMap Nat PhoasBinding) (e : Lean.Expr) : Option Nat := do
+  let (db, projIdx?) ← peelProjChain e
+  if db >= leanDepth then none
+  let leanLvl := leanDepth - 1 - db
+  match tbl.get? leanLvl, projIdx? with
+  | some (.single lvl), none =>
+    if lvl < depth then some (depth - 1 - lvl) else none
+  | some (.tuple base len), some k =>
+    if k < len && base + k < depth then some (depth - 1 - (base + k)) else none
+  | _, _ => none
+
+private def decodePhoasArg (ctx : PhoasCtx) (t : Ty) (e0 : Lean.Expr) : Option (Arg K t) :=
+  let e := e0.consumeMData
+  if e.isAppOfArity ``LeanQbe.T.Arg.var 3 then
+    Arg.var <$> resolvePhoasBinding ctx.leanDepth ctx.nv ctx.vars (e.getArg! 2)
+  else if e.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
+    Arg.imm <$> decodeValE (some ctx.env) t (e.getArg! 2)
+  else none
+
+private def decodePhoasTupArg (ctx : PhoasCtx) :
+    (ts : List Ty) → Lean.Expr → Option (Tup (Arg K) ts)
+  | [], e =>
+    let c := e.consumeMData
+    if c.isConstOf ``Unit.unit || c.isConstOf ``PUnit.unit then some () else none
+  | t :: ts, e =>
+    let e := e.consumeMData
+    if e.isAppOfArity ``Prod.mk 4 then
+      Prod.mk <$> decodePhoasArg ctx t (e.getArg! 2) <*> decodePhoasTupArg ctx ts (e.getArg! 3)
+    else none
+
+private def decodePhoasOp (ctx : PhoasCtx) (rs : List Ty) (e0 : Lean.Expr) :
+    Option (Op K rs) := do
+  let e := e0.consumeMData
+  if !e.isAppOfArity ``LeanQbe.T.Op.mk 5 then none
+  let ⟨as, rs', code⟩ ← decodeOpCodeE (some ctx.env) (e.getArg! 3)
+  if h : rs' = rs then
+    let args ← decodePhoasTupArg ctx as (e.getArg! 4)
+    some ⟨h ▸ code, args⟩
+  else none
+
+private def peelPhoasLam (e0 : Lean.Expr) : Lean.Expr :=
+  match e0.consumeMData with
+  | .lam _ _ body _ => body
+  | e => mkApp (e.liftLooseBVars 0 1) (.bvar 0)
+
+private partial def unpackTupleCases (ctx : PhoasCtx) (isLbl : Bool) (body0 : Lean.Expr) :
+    PhoasCtx × Lean.Expr :=
+  let e := body0.consumeMData
+  if e.isAppOfArity ``Prod.casesOn 5 then
+    match (e.getArg! 3).consumeMData with
+    | .bvar db =>
+      if db < ctx.leanDepth then
+        let leanLvl := ctx.leanDepth - 1 - db
+        let tbl := if isLbl then ctx.lbls else ctx.vars
+        match tbl.get? leanLvl with
+        | some (.tuple base len) =>
+          if len ≥ 1 then
+            let inner := peelPhoasLam (peelPhoasLam (e.getArg! 4))
+            let tbl' := tbl.insert ctx.leanDepth (.single base)
+              |>.insert (ctx.leanDepth + 1) (.tuple (base + 1) (len - 1))
+            let ctx' :=
+              if isLbl then { ctx with leanDepth := ctx.leanDepth + 2, lbls := tbl' }
+              else { ctx with leanDepth := ctx.leanDepth + 2, vars := tbl' }
+            unpackTupleCases ctx' isLbl inner
+          else (ctx, e)
+        | _ => (ctx, e)
+      else (ctx, e)
+    | _ => (ctx, e)
+  else if e.isAppOfArity ``PUnit.casesOn 3 then
+    match (e.getArg! 1).consumeMData with
+    | .bvar db =>
+      if db < ctx.leanDepth then
+        let leanLvl := ctx.leanDepth - 1 - db
+        let tbl := if isLbl then ctx.lbls else ctx.vars
+        match tbl.get? leanLvl with
+        | some (.tuple _ 0) => unpackTupleCases ctx isLbl (e.getArg! 2)
+        | _ => (ctx, e)
+      else (ctx, e)
+    | _ => (ctx, e)
+  else (ctx, e)
+
+private def enterPhoasVarSingle (ctx : PhoasCtx) (kE : Lean.Expr) : PhoasCtx × Lean.Expr :=
+  let body := peelPhoasLam kE
+  ({ ctx with
+      leanDepth := ctx.leanDepth + 1
+      nv := ctx.nv + 1
+      vars := ctx.vars.insert ctx.leanDepth (.single ctx.nv) }, body)
+
+private def enterPhoasVarTuple (ctx : PhoasCtx) (n : Nat) (kE : Lean.Expr) :
+    PhoasCtx × Lean.Expr :=
+  let body := peelPhoasLam kE
+  let ctx' := {
+    ctx with
+    leanDepth := ctx.leanDepth + 1
+    nv := ctx.nv + n
+    vars := ctx.vars.insert ctx.leanDepth (.tuple ctx.nv n)
+  }
+  unpackTupleCases ctx' false body
+
+private def enterPhoasLblTuple (ctx : PhoasCtx) (n : Nat) (kE : Lean.Expr) :
+    PhoasCtx × Lean.Expr :=
+  let body := peelPhoasLam kE
+  let ctx' := {
+    ctx with
+    leanDepth := ctx.leanDepth + 1
+    nl := ctx.nl + n
+    lbls := ctx.lbls.insert ctx.leanDepth (.tuple ctx.nl n)
+  }
+  unpackTupleCases ctx' true body
+
+private def unfoldPhoasHelper? (env : Lean.Environment) (e : Lean.Expr) : Option Lean.Expr := do
+  let .const nm [] := e.getAppFn.consumeMData | none
+  let ci ← env.find? nm
+  let val ← ci.value?
+  if val.getUsedConstants.contains nm then none
+  let args := e.getAppArgs
+  if args.isEmpty then some val
+  else if val.isLambda then some (val.beta args)
+  else none
+
+mutual
+private partial def decodePhoasExpr (ctx : PhoasCtx) (rs : List Ty) (e0 : Lean.Expr)
+    (fuel : Nat) : Option (TFlat rs) := do
+  let e := e0.consumeMData
+  let env? := some ctx.env
+  if let .letE _ _ v b _ := e then
+    decodePhoasExpr ctx rs (b.instantiate1 v) fuel
+  else if e.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
+    let ts ← decodeListE env? (decodeTyE env?) (e.getArg! 3)
+    let op ← decodePhoasOp ctx ts (e.getArg! 4)
+    let (ctx', kBody) := enterPhoasVarTuple ctx ts.length (e.getArg! 5)
+    return .let_ op (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.roAddr 5 then
+    let sym ← decodeStringE env? (e.getArg! 3)
+    let (ctx', kBody) := enterPhoasVarSingle ctx (e.getArg! 4)
+    return .roAddr sym (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.fnAddr 5 then
+    let sym ← decodeStringE env? (e.getArg! 3)
+    let (ctx', kBody) := enterPhoasVarSingle ctx (e.getArg! 4)
+    return .fnAddr sym (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+    let t ← decodeTyE env? (e.getArg! 3)
+    let addr ← decodePhoasArg ctx i64 (e.getArg! 4)
+    let (ctx', kBody) := enterPhoasVarSingle ctx (e.getArg! 5)
+    return .load t addr (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+    let t ← decodeTyE env? (e.getArg! 3)
+    let v ← decodePhoasArg ctx t (e.getArg! 4)
+    let a ← decodePhoasArg ctx i64 (e.getArg! 5)
+    return .store v a (← decodePhoasExpr ctx rs (e.getArg! 6) fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.call 9 then
+    let f ← decodeStringE env? (e.getArg! 3)
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 4)
+    let bs ← decodeListE env? (decodeTyE env?) (e.getArg! 5)
+    let args ← decodePhoasTupArg ctx as (e.getArg! 6)
+    let hint ← decodeInlineHint (e.getArg! 8)
+    let (ctx', kBody) := enterPhoasVarTuple ctx bs.length (e.getArg! 7)
+    return .call f bs (hint := hint) args (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.callTable 9 then
+    let tbl ← decodeCallTable env? (e.getArg! 3)
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 4)
+    let bs ← decodeListE env? (decodeTyE env?) (e.getArg! 5)
+    let idx ← decodePhoasArg ctx i32 (e.getArg! 6)
+    let args ← decodePhoasTupArg ctx as (e.getArg! 7)
+    let (ctx', kBody) := enterPhoasVarTuple ctx bs.length (e.getArg! 8)
+    return .callTable tbl bs idx args (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.callInd 8 then
+    let fn ← decodePhoasArg ctx i64 (e.getArg! 3)
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 4)
+    let bs ← decodeListE env? (decodeTyE env?) (e.getArg! 5)
+    let args ← decodePhoasTupArg ctx as (e.getArg! 6)
+    let (ctx', kBody) := enterPhoasVarTuple ctx bs.length (e.getArg! 7)
+    return .callInd fn bs args (← decodePhoasExpr ctx' rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.stackalloc 8 then
+    let size ← decodeNatE env? (e.getArg! 3)
+    let align ← decodeNatE env? (e.getArg! 4)
+    let ts ← decodeListE env? (decodeTyE env?) (e.getArg! 5)
+    let b1 := peelPhoasLam (e.getArg! 6)
+    let b2 := peelPhoasLam b1
+    let ctxBody : PhoasCtx := {
+      env := ctx.env
+      leanDepth := ctx.leanDepth + 2
+      nv := ctx.nv + 1
+      nl := 1
+      vars := ctx.vars.insert ctx.leanDepth (.single ctx.nv)
+      lbls := ({} : Std.HashMap Nat PhoasBinding).insert (ctx.leanDepth + 1) (.single 0)
+    }
+    let tfBody ← decodePhoasExpr ctxBody rs b2 fuel
+    let (ctxK, kBody) := enterPhoasVarTuple ctx ts.length (e.getArg! 7)
+    return .stackalloc size align ts tfBody (← decodePhoasExpr ctxK rs kBody fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.jnz 6 then
+    let c ← decodePhoasArg ctx .bool (e.getArg! 3)
+    return .jnz c (← decodePhoasExpr ctx rs (e.getArg! 4) fuel)
+      (← decodePhoasExpr ctx rs (e.getArg! 5) fuel)
+  else if e.isAppOfArity ``LeanQbe.T.Expr.jump 6 then
+    let ts ← decodeListE env? (decodeTyE env?) (e.getArg! 3)
+    let j ← resolvePhoasBinding ctx.leanDepth ctx.nl ctx.lbls (e.getArg! 4)
+    let args ← decodePhoasTupArg ctx ts (e.getArg! 5)
+    return .jump j args
+  else if e.isAppOfArity ``LeanQbe.T.Expr.ret 4 then
+    return .ret (← decodePhoasTupArg ctx rs (e.getArg! 3))
+  else if e.isAppOfArity ``LeanQbe.T.Expr.exit 6 then
+    let f ← decodeStringE env? (e.getArg! 3)
+    let as ← decodeListE env? (decodeTyE env?) (e.getArg! 4)
+    return .exit f (← decodePhoasTupArg ctx as (e.getArg! 5))
+  else if e.isAppOfArity ``LeanQbe.T.Expr.hlt 3 then
+    return .hlt
+  else if e.isAppOfArity ``LeanQbe.T.Expr.group 6 then
+    let sig ← decodeListE env? (decodeListE env? (decodeTyE env?)) (e.getArg! 3)
+    let (ctxB, bBody) := enterPhoasLblTuple ctx sig.length (e.getArg! 4)
+    let (ctxK, kBody) := enterPhoasLblTuple ctx sig.length (e.getArg! 5)
+    return .group (← decodePhoasBlocks ctxB rs sig bBody fuel)
+      (← decodePhoasExpr ctxK rs kBody fuel)
+  else match fuel with
+    | 0 => none
+    | fuel' + 1 =>
+      let e' ← unfoldPhoasHelper? ctx.env e
+      decodePhoasExpr ctx rs e' fuel'
+
+private partial def decodePhoasBlocks (ctx : PhoasCtx) (rs : List Ty) :
+    (sig : List (List Ty)) → Lean.Expr → Nat → Option (TBlocks rs sig)
+  | [], e, _ =>
+    if e.consumeMData.isAppOfArity ``LeanQbe.T.Blocks.nil 3 then some .nil else none
+  | ts :: sig', e0, fuel => do
+    let e := e0.consumeMData
+    let env? := some ctx.env
+    if !e.isAppOfArity ``LeanQbe.T.Blocks.cons 7 then none
+    if (← decodeListE env? (decodeTyE env?) (e.getArg! 3)) != ts then none
+    let (ctxB, bBody) := enterPhoasVarTuple ctx ts.length (e.getArg! 5)
+    return .cons (← decodePhoasExpr ctxB rs bBody fuel)
+      (← decodePhoasBlocks ctx rs sig' (e.getArg! 6) fuel)
+end
+
+private def decodePhoasFunc (env : Lean.Environment) (as rs : List Ty) (bodyE : Lean.Expr) :
+    Option (TFlat rs) := do
+  let .lam _ _ e1 _ := bodyE.consumeMData | none
+  let .lam _ _ e2 _ := e1.consumeMData | none
+  let ctx0 : PhoasCtx := { env, leanDepth := 2, nv := 0, nl := 0, vars := {}, lbls := {} }
+  let (ctx1, inner) := enterPhoasVarTuple ctx0 as.length e2
+  decodePhoasExpr ctx1 rs inner 16
 
 private def c0TFlatFnMkName : Name := `LeanQbe.T.Frontend.C0.TFlatFn.mk
 private def c0TFlatFnToFnName : Name := `LeanQbe.T.Frontend.C0.TFlatFn.toFn
@@ -516,7 +914,15 @@ private partial def decodeFlatValue (flatE : Lean.Expr) : OptionT MetaM TFlatFn 
     return tf
   else failure
 
-private def decodeFlatElem (fnE : Lean.Expr) : OptionT MetaM (TFlatFn × Lean.Expr) := do
+private def isNoncomputableExpr (env : Lean.Environment) (e0 : Lean.Expr) : Bool :=
+  match e0.consumeMData with
+  | .const nm [] => Lean.isNoncomputable env nm
+  | _ => false
+
+private def decodeFlatElem (allowComputablePhoas : Bool := false) (fnE : Lean.Expr) :
+    OptionT MetaM (TFlatFn × Lean.Expr) := do
+  let env ← getEnv
+  let fnNoncomp := isNoncomputableExpr env fnE
   let e ← unfoldConstValue fnE
   if e.isAppOfArity ``LeanQbe.T.TFlatFn.toFn 1 then
     let flatArg := (e.getArg! 0).consumeMData
@@ -527,7 +933,7 @@ private def decodeFlatElem (fnE : Lean.Expr) : OptionT MetaM (TFlatFn × Lean.Ex
     let flatArg := (e.getArg! 0).consumeMData
     let tf ← decodeFlatValue flatArg
     let flatExpr ←
-      if (← getEnv).contains c0TFlatFnToCoreName then
+      if env.contains c0TFlatFnToCoreName then
         let argE := match flatArg with | .const flatNm [] => Lean.mkConst flatNm | _ => flatArg
         pure (mkApp (Lean.mkConst c0TFlatFnToCoreName) argE)
       else
@@ -539,11 +945,22 @@ private def decodeFlatElem (fnE : Lean.Expr) : OptionT MetaM (TFlatFn × Lean.Ex
   else if e.isAppOfArity ``LeanQbe.T.Fn.mk 4 then
     let nmE := e.getArg! 0; let asE := e.getArg! 1; let rsE := e.getArg! 2
     let bodyE := (e.getArg! 3).consumeMData
-    if !bodyE.isAppOfArity ``LeanQbe.T.denoteFunc 3 then failure
-    let tfE := (bodyE.getArg! 2).consumeMData
-    let tfVal ← unfoldConstValue tfE
-    let some tf := decodeTFlatFnFields (some (← getEnv)) nmE asE rsE tfVal | failure
-    return (tf, mkApp4 (Lean.mkConst ``LeanQbe.T.TFlatFn.mk) nmE asE rsE tfE)
+    if bodyE.isAppOfArity ``LeanQbe.T.denoteFunc 3 then
+      let tfE := (bodyE.getArg! 2).consumeMData
+      let tfVal ← unfoldConstValue tfE
+      let some tf := decodeTFlatFnFields (some env) nmE asE rsE tfVal | failure
+      return (tf, mkApp4 (Lean.mkConst ``LeanQbe.T.TFlatFn.mk) nmE asE rsE tfE)
+    else
+      if !allowComputablePhoas && !fnNoncomp && !isNoncomputableExpr env bodyE then failure
+      let some name := decodeStringE (some env) nmE | failure
+      let some as := decodeListE (some env) (decodeTyE (some env)) asE | failure
+      let some rs := decodeListE (some env) (decodeTyE (some env)) rsE | failure
+      let bodyVal ← unfoldConstValue bodyE
+      let some body := decodePhoasFunc env as rs bodyVal | failure
+      let tf : TFlatFn := { name, as, rs, body }
+      if !tf.wfCheck then failure
+      let tfBodyE := mkApp3 (Lean.mkConst ``LeanQbe.T.reifyFunc) asE rsE bodyE
+      return (tf, mkApp4 (Lean.mkConst ``LeanQbe.T.TFlatFn.mk) nmE asE rsE tfBodyE)
   else failure
 
 private def mkFlatConsList (elemTy : Lean.Expr) (elems : Array Lean.Expr) : Lean.Expr :=
@@ -561,14 +978,23 @@ running `whnf` on function bodies. -/
 def resolveFnListExpr (fnsE : Lean.Expr) : MetaM (Option (Array Lean.Expr)) :=
   OptionT.run (resolveListExpr none fnsE)
 
+/-- Decode a single `Fn` expression (materialized `TFlatFn`/`denoteFunc` OR exposed PHOAS
+`<fn>_body`, computable or noncomputable) directly into `TFlatFn` without `evalExpr`. -/
+def decodePhoasFnExpr (fnE : Lean.Expr) : MetaM (Option TFlatFn) :=
+  OptionT.run do
+    let (tf, _) ← decodeFlatElem (allowComputablePhoas := true) fnE
+    return tf
+
 /-- Decode a `List Fn` expression `fnsE` from exposed `.olean` definitions into
-`(flatFns, flatListExpr, fnsFlatEqProof)` with `fnsE = flatListExpr.map TFlatFn.toFn`,
-returning `none` when any element is not materialized as `TFlatFn` or `denoteFunc`. -/
-def decodeFlatSliceExpr (fnsE : Lean.Expr) :
+`(flatFns, flatListExpr, fnsFlatEqProof)` with `fnsE = flatListExpr.map TFlatFn.toFn`.
+Handles materialized `TFlatFn`/`denoteFunc` elements and exposed noncomputable PHOAS `<fn>_body`
+elements directly without `evalExpr`; pass `(allowComputablePhoas := true)` to also decode
+computable PHOAS `<fn>_body` elements directly. -/
+def decodeFlatSliceExpr (fnsE : Lean.Expr) (allowComputablePhoas : Bool := false) :
     MetaM (Option (List TFlatFn × Lean.Expr × Lean.Expr)) :=
   OptionT.run do
     let elems ← resolveListExpr none fnsE
-    let decoded ← elems.mapM decodeFlatElem
+    let decoded ← elems.mapM (decodeFlatElem allowComputablePhoas)
     let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
     let fnTy := Lean.mkConst ``LeanQbe.T.Fn
     let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
@@ -579,11 +1005,11 @@ def decodeFlatSliceExpr (fnsE : Lean.Expr) :
     return ((decoded.map Prod.fst).toList, flatListExpr,
       mkListEqProof l2 listFnTy fnsE rhsE)
 
-private def decodeFlatBudgetElem (bfnE : Lean.Expr) :
+private def decodeFlatBudgetElem (allowComputablePhoas : Bool := false) (bfnE : Lean.Expr) :
     OptionT MetaM ((TFlatFn × Nat × Nat) × (Lean.Expr × Lean.Expr)) := do
   let e ← unfoldConstValue bfnE
   if !e.isAppOfArity budgetFnMkName 3 then failure
-  let (tf, tfExpr) ← decodeFlatElem (e.getArg! 0)
+  let (tf, tfExpr) ← decodeFlatElem allowComputablePhoas (e.getArg! 0)
   let maxF ← decodeNatM (e.getArg! 1)
   let minE ← decodeNatM (e.getArg! 2)
   let flatBfnExpr :=
@@ -594,13 +1020,13 @@ private def decodeFlatBudgetElem (bfnE : Lean.Expr) :
 `(items, flatBfsExpr, bfsEqProof, flatFnsExpr, fnsEqProof)` with
 `bfsE = flatBfsExpr.map FlatBudgetFn.toBudgetFn` and
 `bfsE.map BudgetFn.toFn = flatFnsExpr.map TFlatFn.toFn`. -/
-def decodeFlatBudgetSliceExpr (bfsE : Lean.Expr) :
+def decodeFlatBudgetSliceExpr (bfsE : Lean.Expr) (allowComputablePhoas : Bool := false) :
     MetaM (Option (List (TFlatFn × Nat × Nat) ×
       Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr)) :=
   OptionT.run do
     if !(← getEnv).contains flatBudgetFnNm then failure
     let elems ← resolveListExpr none bfsE
-    let decoded ← elems.mapM decodeFlatBudgetElem
+    let decoded ← elems.mapM (decodeFlatBudgetElem allowComputablePhoas)
     let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
     let fnTy := Lean.mkConst ``LeanQbe.T.Fn
     let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
