@@ -2178,7 +2178,7 @@ theorem lkWp_callbackSound_of_topSpecKernel {K : LkAccelKernelModel}
               CbMem rt ctx H_in ⋆ F) m') ∨
            (rawR ≠ 0#64 ∧ isTaggedScalar rawR = false ∧
             ∃ (H_out : LkHeapMap) (e' : LkExpr) (rHdr : LeanObjHdr) (rData : BitVec 64),
-              K.reducesTo env lctx e e' ∧
+              K.reducesTo env lctx true e e' ∧
               LkHeapMono H_in H_out ∧
               (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆
                 CbMem rt ctx H_out ⋆ F) m' ∧
@@ -2195,7 +2195,7 @@ theorem lkWp_callbackSound_of_topSpecKernel {K : LkAccelKernelModel}
   rcases hres with ⟨rfl, hm'⟩ |
       ⟨hrNe, hrNs, H_out, e', rHdr, rData, hred, hmono, hm', hrealR, hobjR, hrdg⟩
   · exact Or.inl ⟨rfl, hm'⟩
-  · have ⟨hwhnf, hdef, _, he'g⟩ := htop.reduces_sound env lctx e e' hred
+  · have ⟨_, hwhnf, hdef, _, he'g⟩ := htop.reduces_sound env lctx true e e' hred
     exact Or.inr ⟨hrNe, hrNs, H_out, e', rHdr, rData, hmono, hm', he'g, hrealR, hobjR, hrdg,
       hwhnf, hdef⟩
 
@@ -2368,7 +2368,7 @@ theorem lk_cpp0_whnf_core_accel_of_verifiedKernel (ro : RoState) (Γ : Env) (Ψ 
             (lkAccelHooksMem hooks' cb cbCtx 1#32 wpM' h0 m0 r0 ⋆ CbMem rt' ctx' H0 ⋆ F) m') ∨
            (rawR ≠ 0#64 ∧ isTaggedScalar rawR = false ∧
             ∃ (H_out : LkHeapMap) (e' : LkExpr) (rHdr : LeanObjHdr) (rData : BitVec 64),
-              (lkVerifiedAccelKernel ns gate I).reducesTo env lctx e0 e' ∧
+              (lkVerifiedAccelKernel ns gate I).reducesTo env lctx true e0 e' ∧
               LkHeapMono H0 H_out ∧
               (lkAccelHooksMem hooks' cb cbCtx 1#32 wpM' h0 m0 r0 ⋆
                 CbMem rt' ctx' H_out ⋆ F) m' ∧

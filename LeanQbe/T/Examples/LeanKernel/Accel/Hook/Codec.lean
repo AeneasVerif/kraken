@@ -197,6 +197,9 @@ typedef struct {
 #define LK_CTOR_IS_UNSAFE_OFF     40u
 #define LK_REC_K_OFF              56u
 #define LK_REC_IS_UNSAFE_OFF      57u
+#ifndef LK_QUOTVAL_KIND_OFF
+#define LK_QUOTVAL_KIND_OFF       8u
+#endif
 
 /* EnvPinned entry kinds */
 #define LK_PIN_KIND_THM_OR_STUB   0u
@@ -204,6 +207,7 @@ typedef struct {
 #define LK_PIN_KIND_INDUCT        2u
 #define LK_PIN_KIND_CTOR          3u
 #define LK_PIN_KIND_REC           4u
+#define LK_PIN_KIND_QUOT          5u
 
 /* Trigger recognition & error codes (only Kernel_0-reducible runSafeLqb0!) */
 #define LK_TRIG_NONE              0u

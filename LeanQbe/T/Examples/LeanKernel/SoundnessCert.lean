@@ -15,6 +15,8 @@ public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp4
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
@@ -48,39 +50,92 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
      `Bool`, `Prod`, `PUnit`, `False`, `True`, `Iff`, `Nonempty`, `propext`, `Quot.sound`,
      and `Classical.choice` simultaneously present!).
 
-2. **Verified C0 / C++0 Kernel Implementation Layers (`ModuleOk`, `wpRoInd`, `ModuleRecOk`)**:
+2. **Verified C0 / C++0 Kernel Implementation Islands (`ModuleOk`, `wpRoInd`, `ModuleRecOk`)**:
+   *(Note: `LkKernelMasterCertBundle` aggregates these independent verified module certificates
+   and pure soundness witnesses; they are NOT yet linked into one monolithic closed `ModuleOk`
+   across all layers — see the Explicit TCB Boundary below.)*
    - `Runtime.Cert` (`lkRuntimeCertMod_moduleOk`, `lk2aRcNativeMod_moduleOk`,
-     `lk2aBridgeNativeMod_moduleOk`)
+     `lk2aBridgeNativeMod_moduleOk`).
    - `Core.Cert` (`lkCoreCertMod_moduleOk`, `164`-fn) & `Core.FullCert`
      (`lkCoreFullCertMod_moduleOk`, `246`-fn, `177/177 = 100%` of `Core/*.lean` +
-     `nv_lk_core_full_cert_world`)
-   - `Env.Cert` (`lkEnvCertMod_moduleOk`), `Env.QuotProofs` (`lkQuotBuildCertMod_moduleOk` +
-     `23/23` WPs + `lkEnvAddQuotPure_sound_trEnv`), `Env.AddDeclProofs`
-     (`lkAddDeclChecksCertMod_moduleOk` + `14/14` WPs + `lkEnvAdd*Pure_sound`),
-     `Env.InductiveProofs` (`lkIndCoreCertMod_moduleOk` + `phase1_addInduct_sound` +
-     `nested_addInduct_aux_sound`), `Env.InductiveWp`..`InductiveWp3`
-     (`lkIndWpCertMod_moduleOk` (`199`-fn) + `lkIndWpCert`, `29` newly WP-proved `Inductive.lean`
-     functions + `6` direct soundness bridges)
+     `nv_lk_core_full_cert_world`).
+   - `Env.Cert` (`lkEnvCertMod_moduleOk`).
+   - `Env.QuotProofs`: `LkKernelMasterCertBundle` bundles `quot_build_moduleOk`
+     (`lkQuotBuildCertMod_moduleOk`); the remaining `23/23` WPs and `lkEnvAddQuotPure_sound_trEnv`
+     are proved and `#assert_std3`-guarded inside `Env.QuotProofs`.
+   - `Env.AddDeclProofs`: `LkKernelMasterCertBundle` bundles `addDecl_checks_moduleOk`
+     (`lkAddDeclChecksCertMod_moduleOk`) and `addMutual_rejects_empty_and_safe`; the pure
+     `lkEnvAdd{Axiom,Defn,Thm,Opaque}Pure_sound` theorems and `14` WPs live in `Env.AddDeclProofs`.
+   - `Env.InductiveProofs`: `LkKernelMasterCertBundle` bundles `inductive_core_moduleOk` plus the
+     concrete Phase 1 (`nv_phase1_false_sound`) and Phase 2 (`nv_nested_rosetree_aux_sound`)
+     witnesses; universal `phase1_addInduct_sound` / `nested_addInduct_aux_sound` live in
+     `Env.InductiveProofs`.
+   - `Env.InductiveWp3`: `LkKernelMasterCertBundle` bundles `lkIndWpCertMod_moduleOk` (`199`-fn)
+     and `lkIndWpCert` (`7` polymorphic WPs + `4` `nv_*` witnesses); the `6` `*_wp_sound` bridges
+     live in `Env.InductiveWp2Sound`/`InductiveWp3` and are `#assert_std3`-guarded in
+     `Lk3cSoundnessCertTest`.
+   - `Env.InductiveWp4`: `LkKernelMasterCertBundle` bundles `lkIndWp4CertUnit` (`204`-fn
+     `ModuleOk`) and `lkIndWp4Cert` (`6/6` `wpRoInd` TC bridges + rollback & `nv_*` witnesses).
+   - `Env.InductiveNestedWp`: `LkKernelMasterCertBundle` bundles `lkIndNestedWpCertUnit`
+     (`212`-fn `ModuleOk`) and `lkIndNestedWpCert` (`check_aux2nested_params` `wpRoInd` +
+     rollback & `nv_*` witnesses).
    - `TypeChecker.LocalCtxProofs` (`lkLocalCtxCertMod_moduleOk`), `TypeChecker.Cert`
-     (`lkTcHelpersMod_moduleOk` + `lkTypeCheckerAccelCert`), `TypeChecker.MutationTest`
-     (all 3 Mode-V gate refutations), `TypeChecker.EngineCert` (`lkTcStateCertMod_moduleOk` +
-     `lkTypeCheckerEngineCert` + `lkTcEngine_modeV_topSpec_of_trExpr`),
-     `TypeChecker.EngineWpState`..`EngineWpState2` (`lkTcStateFullCertMod_moduleOk` (`333`-fn) +
-     `lkTcStateFullWpCert`, `35/35 = 100%` zero-`callInd` `State.lean` WPs),
-     `TypeChecker.EngineWpCore`..`EngineWpCore2` (`lkTcCoreRecMod_moduleRecOk` (`54`-fn cyclic) +
-     `lkTcCoreWpCert`, `11` direct semantic CIC bridges)
-   - `Accel.Hook.DispatchWpCert` (`lkWpHookMod_moduleOk`), `Accel.Hook.ElfEmit`
-     (`Elf64Sound` embedding corollaries), `Accel.JitWp.Cert` (`JitWpBackend` zero-SFI
-     two-stage determinism).
+     (`lkTcHelpersMod_moduleOk`, `174`-fn + `lkTypeCheckerAccelCert`, incl. gated
+     `lk_cpp0_whnf_accel_sound[_with_jitWpBackend]`), `TypeChecker.MutationTest` (ALL `10` formal
+     `¬ LkWhnfAccelTopSpec` refutations), `TypeChecker.EngineCert` (`lkTcStateCertMod_moduleOk`
+     + `lkTypeCheckerEngineCert`), `TypeChecker.EngineWpState2` (`lkTcStateFullCertMod_moduleOk`,
+     `333`-fn + `lkTcStateFullWpCert`), and `TypeChecker.EngineWpCore2`:
+     `lkTcCoreRecMod_moduleRecOk` certifies `54/137` cyclic TC functions (leaving `12` core
+     algorithmic workhorses & `lk_tc_accel_dispatch` as externs in `Γext`); `LkTcCoreWpCert`
+     bundles the `5` CIC lemmas (`quot_{lift,ind}_cic`, `induct_{iota,k}_cic`, `accel_trExpr_cic`)
+     while Semantic Bridges 1..10 (`lk_tc_*_sound_*`, `mvar_rejected`, proved under
+     `TcCicCalleeSound` in single-step `envWithImpl`) are `#assert_std3`-guarded in
+     `Lk3cSoundnessCertTest`.
+   - `Accel.Hook.DispatchWpCert` (`lkWpHookMod_moduleOk`, `71`-fn hardened with `LK_PIN_KIND_QUOT`,
+     `num_pins == 0` rejection, binder-depth `bvar` checking, and structural `Level.mvar`
+     rejection), `Accel.Hook.ElfEmit` (`Elf64Sound` embedding corollaries), `Accel.JitWp.Cert`
+     (`JitWpBackend` zero-SFI two-stage determinism).
 
 3. **Headline Master Theorems (`#assert_std3`-guarded)**:
    - `lkKernel_bounded_sound_and_consistent` (`0` hypotheses beyond `std3`!)
    - `lkKernel_unbounded_sound_and_consistent` (`<= std3`, parametric over `OmegaInaccessible`)
    - `lkKernel_modeV_accel_preserves_consistency` (Mode-V zero-SFI native acceleration
-     preserves `Kernel_accel ⊆ Kernel_0` and consistency, with all 3 gate refutations!)
+     satisfies strengthened `LkWhnfAccelTopSpec`, agrees bit-for-bit with `evalFuelFree`,
+     re-exports bounded & unbounded consistency, and formally refutes ALL `10` weak-JIT mutations!)
    - `lkKernel_master_cert_bundle` (single machine-checked witness bundling every closed
-     certificate, `Elf64Sound` theorem, mutation refutation, and concrete `envPreludeFullStd3`
-     consistency witness).
+     certificate, `InductiveWp4`/`InductiveNestedWp` `QbeUnit`s, `Elf64Sound` theorems, all `10`
+     mutation refutations, and concrete `envPreludeFullStd3` consistency witnesses).
+
+## Explicit TCB Boundary (Unverified Seams Documented Candidly)
+
+The following components lie outside the machine-checked proofs in this file and MUST be trusted
+(or discharged in future waves) for end-to-end runtime soundness of
+`leanchecker --mode full-swap`:
+1. **`VEnvFaithfulLqb0` & `envOf lkenv` Coupling:** All Mode-V theorems are parametric over
+   `VEnvFaithfulLqb0` (`runSafeLqb0_isOk_defEq`, not yet inhabited by a concrete compiled `Lqb0`
+   interpreter inside `VEnv`) and an abstract `envOf : LkEnv → SpecVEnv` without a mechanized
+   sub-environment projection `lkenv|_h → envOf lkenv` from `LkExprClosedStd3`.
+2. **Host Shim Empty-`lctx` `check(proof_expr)`:** C0 `lk_hook_prepare_wp_ro` verifies trigger
+   shape, groundness, structural `RoExprClosedStd3` (incl. binder depth, `Level.mvar`, and `Quot`
+   anti-shadowing), and non-empty `roVerifyEnvPinnedPure` (incl. `LK_PIN_KIND_QUOT`), but does
+   NOT type-check `proof_expr`; the C++17 host shim (`lk_full_kernel_shim.cpp`) is trusted to run
+   full empty-`lctx` (`infer_only = false`) `check(proof_expr) ≡ CallSafeWithin ...` before JIT
+   execution.
+3. **`54/137` Cyclic TypeChecker WP Scope vs Live `lk_tc_accel_dispatch`:** `EngineWpCore2`
+   verifies `54/137` cyclic TC functions with `12` core algorithmic workhorses (`infer_*`,
+   `whnf_core_cached`, `inductive_reduce_rec`, `is_def_eq_core`, etc.) and `lk_tc_accel_dispatch`
+   as externs; `EngineCert`/`EngineWpState2`/`EngineWpCore2` instantiate the no-op stub `0#64`,
+   while live `lk_tc_accel_dispatch` currently has `Fn.Wf` only (`EngineCert`), and
+   `lk_cpp0_whnf[_core]_accel_*` is parametric over the callback contract `hjitCb`.
+4. **`RoEnv ↔ LkEnv` Split-View & Trusted Pins Table:** `Accel/Hook` inspects upstream Lean's
+   `Kernel.Environment` (`RoEnv`), distinct from LeanKernel's mutable `LkEnv`; the host C++17 shim
+   and `lk_trusted_pins.c/.o` are trusted to populate complete pins (including `LK_PIN_KIND_QUOT`
+   for `Quot`/`Quot.mk`/`Quot.lift`/`Quot.ind` and `env.quotInit == 1`).
+5. **OS / Linker / Hardware Runtime Boundary:** `ld.lld --wrap=`, Linux `mmap(RW)` →
+   `mprotect(RX)` W^X transitions, AArch64 I-cache flush (`__builtin___clear_cache`), upstream
+   `libleancpp.a`/`.olean` loader, and Kraken ISA (`byteSem`) fidelity to physical CPU silicon.
+6. **Meta-Logic:** Host Lean 4 kernel + `std3` (`propext`, `Quot.sound`, `Classical.choice`), plus
+   explicit theorem parameter `OmegaInaccessible` for unbounded `∀ u` (Gödel II).
 -/
 
 set_option autoImplicit false
@@ -100,6 +155,8 @@ open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp4
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
@@ -326,7 +383,8 @@ acceleration `B`):
 4. Whenever `False` is declared (`e'.constants stdFalseName = some ⟨0, .sort .zero⟩`),
    **no bounded-universe term can inhabit `False`**:
    `¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' e' 0 (fun _ => 0) [] t (.const stdFalseName [])`,
-   and no `LkExpr` translating via `TrExpr` can type-check as `False`! -/
+   and no `LkExpr` translating via `TrExpr` can have a bounded `HasTypeB (≤ 8)` derivation at
+   `False`! (Direct rejection of unbounded `TcCheckRule ... False` is proved in Theorem 2.) -/
 theorem lkKernel_bounded_sound_and_consistent
     {bud0 bud' : VBudget} {lk0 lk' : LkEnv} {e0 e' : SpecVEnv}
     (hwf0 : WFStd3B (fun k => k ≤ 8) bud0 e0)
@@ -415,9 +473,11 @@ certify that Mode-V zero-SFI native execution (`Kernel_accel ⊆ Kernel_0`):
 3. Agrees bit-for-bit with fuel-free `evalFuelFree` (`B.interp_eq_evalFuelFree`),
 4. Preserves BOTH bounded (`Sort 0 .. Sort 8`, `0` hypotheses) AND unbounded
    (`OmegaInaccessible`) logical consistency,
-5. Strictly requires ALL THREE Mode-V gates — dropping ANY single gate (Gate 1: `std3`
-   axiom-only without closedness; Gate 2: closedness without `std3`; Gate 3: omitting
-   `EnvPinned`) is formally refuted (`¬ LkWhnfAccelTopSpec`)! -/
+5. Strictly requires EVERY Mode-V safety invariant — all `10` weak-JIT mutations (M1
+   axioms-only/`lctx`, M2 WP-only/non-det, M3 contra-ctx determinism, M4 wrong-program proof,
+   M5a spoofed `propext` type, M5b unpinned `def Quot := α`, M6a open-term dispatch, M6b
+   δ-free `whnf_core` dispatch, plus `sorryAx` and shadowed `CallSafeWithin := True`) are
+   formally refuted (`¬ LkWhnfAccelTopSpec`)! -/
 theorem lkKernel_modeV_accel_preserves_consistency.{u}
     (ns : LkAccelNames) (B : JitWpBackend) :
     (∀ (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv),
@@ -451,7 +511,14 @@ theorem lkKernel_modeV_accel_preserves_consistency.{u}
       (mutatedAxiomsOnlyKernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)) ∧
     (∀ ext, ¬ LkWhnfAccelTopSpec
       (mutatedClosedNoStd3Kernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)) ∧
-    (∀ ext, ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)) :=
+    (∀ ext, ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedWpOnlyNoDetKernel {})) ∧
+    (∀ ext, ¬ LkWhnfAccelTopSpec (mutatedDetContraCtxKernel {} ext)) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedWrongProgramProofKernel {})) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedOpenTermDispatchKernel {})) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedWhnfCoreDeltaOffKernel {})) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedSpoofedStd3AxiomKernel {})) ∧
+    (¬ LkWhnfAccelTopSpec (mutatedUnpinnedQuotKernel {})) :=
   ⟨fun budOf envOf hwf hfaith =>
      lkTcEngine_modeV_topSpec_bounded_of_consistency ns B.toSoundInterp budOf envOf hwf hfaith,
    fun H envOf hwf hfaith =>
@@ -461,7 +528,14 @@ theorem lkKernel_modeV_accel_preserves_consistency.{u}
    fun H {_env} hwf hFalse => venv_wfStd3_consistent_unbounded H hwf hFalse,
    mutation_axioms_only_refuted_concrete,
    mutation_closed_no_std3_refuted_concrete,
-   mutation_no_env_pin_refuted⟩
+   mutation_no_env_pin_refuted,
+   mutation_wp_only_no_det_refuted,
+   mutation_det_from_contra_ctx_refuted,
+   mutation_wrong_program_proof_refuted,
+   mutation_open_term_dispatch_refuted,
+   mutation_whnf_core_delta_off_refuted,
+   mutation_spoofed_std3_axiom_refuted,
+   mutation_unpinned_quot_refuted⟩
 
 /-! ## 3. Master Certificate Bundle (`lkKernel_master_cert_bundle`) -/
 
@@ -523,6 +597,10 @@ structure LkKernelMasterCertBundle.{u} : Prop where
   inductive_core_moduleOk : ModuleOk lkIndCoreCertEnv lkIndCoreCertMod
   inductive_wp_moduleOk : ModuleOk lkIndWpCertEnv lkIndWpCertMod
   inductive_wp_cert : LkIndWpCert
+  inductive_wp4_unit_ok : ModuleOk lkIndWp4CertUnit.env lkIndWp4CertUnit.mod
+  inductive_wp4_cert : LkIndWp4Cert
+  inductive_nested_unit_ok : ModuleOk lkIndNestedWpCertUnit.env lkIndNestedWpCertUnit.mod
+  inductive_nested_cert : LkIndNestedWpCert
   localCtx_moduleOk : ModuleOk lkLocalCtxCertEnv lkLocalCtxCertMod
   accelHook_helpers_moduleOk : ModuleOk lkTcHelpersEnv lkTcHelpersMod
   tc_state_moduleOk : ModuleOk lkTcStateCertEnv lkTcStateCertMod
@@ -571,7 +649,7 @@ structure LkKernelMasterCertBundle.{u} : Prop where
           w.symEntries[idx]!.stSize = 0 ∧
           SymEntryAt elf (w.symOff + 24 * idx) w.symEntries[idx]! ∧
           HasCStrAt w.strtabBytes w.symEntries[idx]!.stName nm
-  -- All 3 Mode-V mutation refutations + proof-gate negative witnesses
+  -- All 10 Mode-V mutation refutations + proof-gate negative witnesses
   mutation1_axioms_only_refuted :
     ∀ ext, ¬ LkWhnfAccelTopSpec
       (mutatedAxiomsOnlyKernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)
@@ -580,6 +658,20 @@ structure LkKernelMasterCertBundle.{u} : Prop where
       (mutatedClosedNoStd3Kernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)
   mutation3_no_env_pin_refuted :
     ∀ ext, ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)
+  mutation4_wp_only_no_det_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedWpOnlyNoDetKernel {})
+  mutation5_det_from_contra_ctx_refuted :
+    ∀ ext, ¬ LkWhnfAccelTopSpec (mutatedDetContraCtxKernel {} ext)
+  mutation6_wrong_program_proof_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedWrongProgramProofKernel {})
+  mutation7_open_term_dispatch_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedOpenTermDispatchKernel {})
+  mutation8_whnf_core_delta_off_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedWhnfCoreDeltaOffKernel {})
+  mutation9_spoofed_std3_axiom_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedSpoofedStd3AxiomKernel {})
+  mutation10_unpinned_quot_refuted :
+    ¬ LkWhnfAccelTopSpec (mutatedUnpinnedQuotKernel {})
   -- Zero-`hadeq` Mode-V `CallSafeAdequacy` discharge (bounded `Sort 0..8` & unbounded)
   modeV_topSpec_bounded :
     ∀ (ns : LkAccelNames) (B : JitWpBackend) (budOf : LkEnv → VBudget)
@@ -631,6 +723,10 @@ theorem lkKernel_master_cert_bundle.{u} : LkKernelMasterCertBundle.{u} where
   inductive_core_moduleOk := lkIndCoreCertMod_moduleOk
   inductive_wp_moduleOk := lkIndWpCertMod_moduleOk
   inductive_wp_cert := lkIndWpCert
+  inductive_wp4_unit_ok := lkIndWp4CertUnit.modOk
+  inductive_wp4_cert := lkIndWp4Cert
+  inductive_nested_unit_ok := lkIndNestedWpCertUnit.modOk
+  inductive_nested_cert := lkIndNestedWpCert
   localCtx_moduleOk := lkLocalCtxCertMod_moduleOk
   accelHook_helpers_moduleOk := lkTcHelpersMod_moduleOk
   tc_state_moduleOk := lkTcStateCertMod_moduleOk
@@ -650,6 +746,13 @@ theorem lkKernel_master_cert_bundle.{u} : LkKernelMasterCertBundle.{u} where
   mutation1_axioms_only_refuted := mutation_axioms_only_refuted_concrete
   mutation2_closed_no_std3_refuted := mutation_closed_no_std3_refuted_concrete
   mutation3_no_env_pin_refuted := mutation_no_env_pin_refuted
+  mutation4_wp_only_no_det_refuted := mutation_wp_only_no_det_refuted
+  mutation5_det_from_contra_ctx_refuted := mutation_det_from_contra_ctx_refuted
+  mutation6_wrong_program_proof_refuted := mutation_wrong_program_proof_refuted
+  mutation7_open_term_dispatch_refuted := mutation_open_term_dispatch_refuted
+  mutation8_whnf_core_delta_off_refuted := mutation_whnf_core_delta_off_refuted
+  mutation9_spoofed_std3_axiom_refuted := mutation_spoofed_std3_axiom_refuted
+  mutation10_unpinned_quot_refuted := mutation_unpinned_quot_refuted
   modeV_topSpec_bounded := fun ns B budOf envOf hwf hfaith =>
     lkTcEngine_modeV_topSpec_bounded_of_consistency ns B.toSoundInterp budOf envOf hwf hfaith
   modeV_topSpec_unbounded := fun H ns B envOf hwf hfaith =>

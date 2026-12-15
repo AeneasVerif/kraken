@@ -290,7 +290,7 @@ theorem roConstInfo_tag_cval {m_ro : Mem 64} {o : BitVec 64} {ci : RoConstInfoVa
        | .defnInfo c _ _ _ _ => hdrTag hdr = 1#32 ∧ cv = c
        | .thmInfo c => hdrTag hdr = 2#32 ∧ cv = c
        | .opaqueInfo c => hdrTag hdr = 3#32 ∧ cv = c
-       | .quotInfo c => hdrTag hdr = 4#32 ∧ cv = c
+       | .quotInfo c _ => hdrTag hdr = 4#32 ∧ cv = c
        | .inductInfo c _ _ _ _ _ _ _ _ => hdrTag hdr = 5#32 ∧ cv = c
        | .ctorInfo c _ _ _ _ _ => hdrTag hdr = 6#32 ∧ cv = c
        | .recInfo c _ _ _ _ _ _ _ _ => hdrTag hdr = 7#32 ∧ cv = c) := by
@@ -311,8 +311,8 @@ theorem roConstInfo_tag_cval {m_ro : Mem 64} {o : BitVec 64} {ci : RoConstInfoVa
     rcases h with ⟨hdr, v, cvP, h0, he, ht, v0, ve, hc0, hcv, hcvP, hrep⟩
     have ⟨_, _, _, cv0, cve, _⟩ := hrep
     exact ⟨hdr, v, cvP, cv, h0, he, v0, ve, cv0, cve, hc0, hcv, hcvP, hrep, ht, rfl⟩
-  | quotInfo cv =>
-    rcases h with ⟨hdr, v, cvP, h0, he, ht, v0, ve, hc0, hcv, hcvP, hrep⟩
+  | quotInfo cv _ =>
+    rcases h with ⟨hdr, v, cvP, h0, he, ht, v0, ve, hc0, hcv, hcvP, _, hrep⟩
     have ⟨_, _, _, cv0, cve, _⟩ := hrep
     exact ⟨hdr, v, cvP, cv, h0, he, v0, ve, cv0, cve, hc0, hcv, hcvP, hrep, ht, rfl⟩
   | inductInfo cv _ _ _ _ _ _ _ _ =>
@@ -882,6 +882,9 @@ theorem lk_ro_cinfo_is_safe_decl_wp (Γ : Env)
   unfold Func.wp lk_ro_cinfo_is_safe_decl_body; dsimp only
   obtain ⟨hdr, v, cvP, cv, h0, he, v0, ve, cv0, cve, hc0, hcv, hcvP, hrep, htagMatch⟩ :=
     roConstInfo_tag_cval hci
+  rcases hrep with ⟨nmP, _, _, _, _, hcnm, _, _, hNm, _⟩
+  have htagLe7 : hdrTag hdr ≤ 7#32 := by
+    cases ci <;> rcases htagMatch with ⟨htag, _⟩ <;> rw [htag] <;> decide
   sym =>
     ftactic =>
       apply wp_call_ro_is_ptr hIsPtr
@@ -889,241 +892,212 @@ theorem lk_ro_cinfo_is_safe_decl_wp (Γ : Env)
     fsteps_nogrp
     ftactic => refine wp_call_ro_obj_tag_ptr hTag h0 he hc0 hm ?_
     ftactic =>
-      cases ci with
-      | axInfo c isU =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rcases hci with ⟨_, v', cvP', _, _, _, _, _, _, hcv', hcvP', hisU, hrep'⟩
-        rw [roCell64_det hcv' hcv] at hisU hcvP'
-        rw [roCell64_det hcvP' hcvP] at hrep'
-        rcases hrep' with ⟨nmP, _, _, _, _, hcnm, _, _, hNm, _⟩
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
-          ftactic =>
-            by_cases hu0 : isU = 0#8
-            · subst hu0
-              simp only [roConstInfoIsSafeDecl, beq_self_eq_true, Bool.true_and] at hQ
+      have hult7 : (7#32 : BitVec 32).ult (hdrTag hdr) = false := by
+        cases ci <;> rcases htagMatch with ⟨htag, _⟩ <;> rw [htag] <;> decide
+      sym =>
+        fsteps_nogrp
+        ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
+        fsteps_nogrp
+        ftactic =>
+          apply wp_call_ro_is_ptr hIsPtr
+          simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        fsteps_nogrp
+        ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
+        fsteps_nogrp
+        ftactic =>
+          apply wp_call_ro_is_ptr hIsPtr
+          simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        fsteps_nogrp
+        ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcnm) hm ?_
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_ro_std_quot_tag hQuotTag hNm hm ?_
+          cases ci with
+          | quotInfo c qk =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            have hqopt : quotKindOpt = some qk := hquot cv qk rfl
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, hcv', _, hqk, _⟩
+            rw [roCell64_det hcv' hcv] at hqk
+            rw [htag]
+            sym =>
+              fsteps_nogrp
+              ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hqk) hm ?_
+              ftactic =>
+                by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+                · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv qk) quotKindOpt = false := by
+                    simp [roConstInfoIsSafeDecl, hqopt, hqt0]
+                  rw [hsafe] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ
+                  rw [hqt0]; sym => fsteps
+                · by_cases hqeq : roStdQuotTagPure cv.name = qk.setWidth 32 + 1#32
+                  · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv qk) quotKindOpt = true := by
+                      simp [roConstInfoIsSafeDecl, hqopt, hqeq]; exact hqeq ▸ hqt0
+                    rw [hsafe] at hQ; simp only [↓reduceIte] at hQ
+                    have hqeq' : roStdQuotTagPure cv.name = qk.setWidth 32 + (1 : BitVec 32) := hqeq
+                    have hne' : qk.setWidth 32 + (1 : BitVec 32) ≠ 0#32 := hqeq' ▸ hqt0
+                    rw [hqeq']; sym => fsteps
+                  · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv qk) quotKindOpt = false := by
+                      simp [roConstInfoIsSafeDecl, hqopt, beq_false_of_ne hqeq]
+                    rw [hsafe] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ
+                    have hqne' : roStdQuotTagPure cv.name ≠ qk.setWidth 32 + (1 : BitVec 32) := hqeq
+                    sym => fsteps
+          | axInfo c isU =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, hcv', _, hisU, _⟩
+            rw [roCell64_det hcv' hcv] at hisU
+            rw [htag]
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
               sym =>
                 fsteps_nogrp
-                ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcnm) hm ?_
-                fsteps_nogrp
-                ftactic => exact wp_call_ro_name_is_std3_axiom hStd3 hNm hm hQ
-            · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
-              simp only [roConstInfoIsSafeDecl, beq_false_of_ne hu0, Bool.false_and,
+                ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
+                ftactic =>
+                  by_cases hu0 : isU = 0#8
+                  · subst hu0
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_self_eq_true,
+                      Bool.true_and] at hQ
+                    sym =>
+                      fsteps_nogrp
+                      ftactic => exact wp_call_ro_name_is_std3_axiom hStd3 hNm hm hQ
+                  · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_false_of_ne hu0,
+                      Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_and,
                 Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
-      | defnInfo c val hints saf all =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, hcv', _, _, _, _, hsaf, _⟩
-        rw [roCell64_det hcv' hcv] at hsaf
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hsaf) hm ?_
-          ftactic =>
-            by_cases hs1 : saf = 1#8
-            · subst hs1
-              simp only [roConstInfoIsSafeDecl, beq_self_eq_true, ↓reduceIte] at hQ
-              sym => fsteps
-            · have hne32 : saf.setWidth 32 ≠ 1#32 := fun h => hs1 (by bv_omega)
-              simp only [roConstInfoIsSafeDecl, beq_false_of_ne hs1, Bool.false_eq_true,
-                ↓reduceIte] at hQ
-              sym => fsteps
-      | thmInfo c =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rw [htag]; simp only [roConstInfoIsSafeDecl, ↓reduceIte] at hQ
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps
-      | opaqueInfo c =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rw [htag]; simp only [roConstInfoIsSafeDecl, Bool.false_eq_true, ↓reduceIte] at hQ
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps
-      | quotInfo c =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        obtain ⟨qk, hqopt, v', hcv', hqk⟩ := hquot cv rfl
-        rw [roCell64_det hcv' hcv] at hqk
-        rcases hrep with ⟨nmP, _, _, _, _, hcnm, _, _, hNm, _⟩
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hqk) hm ?_
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcnm) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            refine wp_call_ro_std_quot_tag hQuotTag hNm hm ?_
+          | defnInfo c val hints saf all =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, hcv', _, _, _, _, hsaf, _⟩
+            rw [roCell64_det hcv' hcv] at hsaf
+            rw [htag]
             by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
-            · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv) quotKindOpt = false := by
-                simp [roConstInfoIsSafeDecl, hqopt, hqt0]
-              rw [hsafe] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ
-              rw [hqt0]; sym => fsteps
-            · by_cases hqeq : roStdQuotTagPure cv.name = qk.setWidth 32 + 1#32
-              · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv) quotKindOpt = true := by
-                  simp [roConstInfoIsSafeDecl, hqopt, hqeq]; exact hqeq ▸ hqt0
-                rw [hsafe] at hQ; simp only [↓reduceIte] at hQ
-                have hqeq' : roStdQuotTagPure cv.name = qk.setWidth 32 + (1 : BitVec 32) := hqeq
-                have hne' : qk.setWidth 32 + (1 : BitVec 32) ≠ 0#32 := hqeq' ▸ hqt0
-                rw [hqeq']; sym => fsteps
-              · have hsafe : roConstInfoIsSafeDecl (.quotInfo cv) quotKindOpt = false := by
-                  simp [roConstInfoIsSafeDecl, hqopt, beq_false_of_ne hqeq]
-                rw [hsafe] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ
-                have hqne' : roStdQuotTagPure cv.name ≠ qk.setWidth 32 + (1 : BitVec 32) := hqeq
-                sym => fsteps
-      | inductInfo c _ _ _ _ _ _ isU _ =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, _, hcv',
-          _, _, _, _, _, _, _, hisU, _⟩
-        rw [roCell64_det hcv' hcv] at hisU
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
-          ftactic =>
-            by_cases hu0 : isU = 0#8
-            · subst hu0; simp only [roConstInfoIsSafeDecl, beq_self_eq_true, ↓reduceIte] at hQ
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
+              sym =>
+                fsteps_nogrp
+                ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hsaf) hm ?_
+                ftactic =>
+                  by_cases hs1 : saf = 1#8
+                  · subst hs1
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_self_eq_true,
+                      Bool.true_and, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · have hne32 : saf.setWidth 32 ≠ 1#32 := fun h => hs1 (by bv_omega)
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_false_of_ne hs1,
+                      Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
-            · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
-              simp only [roConstInfoIsSafeDecl, beq_false_of_ne hu0, Bool.false_eq_true,
+          | thmInfo c =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rw [htag]
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
+              simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, ↓reduceIte] at hQ
+              sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_eq_true,
                 ↓reduceIte] at hQ
               sym => fsteps
-      | ctorInfo c _ _ _ _ isU =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, hcv', _, _, _, _, _, hisU, _⟩
-        rw [roCell64_det hcv' hcv] at hisU
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
-          ftactic =>
-            by_cases hu0 : isU = 0#8
-            · subst hu0; simp only [roConstInfoIsSafeDecl, beq_self_eq_true, ↓reduceIte] at hQ
+          | opaqueInfo c =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rw [htag]; simp only [roConstInfoIsSafeDecl, Bool.false_eq_true, ↓reduceIte] at hQ
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · rw [hqt0]; sym => fsteps
+            · sym => fsteps
+          | inductInfo c _ _ _ _ _ _ isU _ =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, _, hcv',
+              _, _, _, _, _, _, _, hisU, _⟩
+            rw [roCell64_det hcv' hcv] at hisU
+            rw [htag]
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
+              sym =>
+                fsteps_nogrp
+                ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
+                ftactic =>
+                  by_cases hu0 : isU = 0#8
+                  · subst hu0
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_self_eq_true,
+                      Bool.true_and, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_false_of_ne hu0,
+                      Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
-            · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
-              simp only [roConstInfoIsSafeDecl, beq_false_of_ne hu0, Bool.false_eq_true,
-                ↓reduceIte] at hQ
+          | ctorInfo c _ _ _ _ isU =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, hcv', _, _, _, _, _, hisU, _⟩
+            rw [roCell64_det hcv' hcv] at hisU
+            rw [htag]
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
+              sym =>
+                fsteps_nogrp
+                ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
+                ftactic =>
+                  by_cases hu0 : isU = 0#8
+                  · subst hu0
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_self_eq_true,
+                      Bool.true_and, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_false_of_ne hu0,
+                      Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
-      | recInfo c _ _ _ _ _ _ _ isU =>
-        rcases htagMatch with ⟨htag, rfl⟩
-        rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, _, _, hcv',
-          _, _, _, _, _, _, _, _, hisU, _⟩
-        rw [roCell64_det hcv' hcv] at hisU
-        rw [htag]
-        sym =>
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcv) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr v0, ve, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get hGet (by simpa using hcvP) hm ?_
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_ro_is_ptr hIsPtr
-            simp only [Arg.val, bne_iff_ne.mpr cv0, cve, beq_self_eq_true, Bool.and_self,
-              ↓reduceIte]
-          fsteps_nogrp
-          ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
-          ftactic =>
-            by_cases hu0 : isU = 0#8
-            · subst hu0; simp only [roConstInfoIsSafeDecl, beq_self_eq_true, ↓reduceIte] at hQ
-              sym => fsteps
-            · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
-              simp only [roConstInfoIsSafeDecl, beq_false_of_ne hu0, Bool.false_eq_true,
-                ↓reduceIte] at hQ
+          | recInfo c _ _ _ _ _ _ _ isU =>
+            rcases htagMatch with ⟨htag, rfl⟩
+            rcases hci with ⟨_, v', _, _, _, _, _, _, _, _, _, _, _, _, _, hcv',
+              _, _, _, _, _, _, _, _, hisU, _⟩
+            rw [roCell64_det hcv' hcv] at hisU
+            rw [htag]
+            by_cases hqt0 : roStdQuotTagPure cv.name = 0#32
+            · have hnotQ : roNameIsStdQuotPure cv.name = false := by
+                simp [roNameIsStdQuotPure, hqt0]
+              rw [hqt0]
+              sym =>
+                fsteps_nogrp
+                ftactic => refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hisU) hm ?_
+                ftactic =>
+                  by_cases hu0 : isU = 0#8
+                  · subst hu0
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_self_eq_true,
+                      Bool.true_and, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · have hne32 : isU.setWidth 32 ≠ 0#32 := fun h => hu0 (by bv_omega)
+                    simp only [roConstInfoIsSafeDecl, hnotQ, Bool.not_false, beq_false_of_ne hu0,
+                      Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+            · have hQis : roNameIsStdQuotPure cv.name = true := by
+                simp [roNameIsStdQuotPure, bne_iff_ne.mpr hqt0]
+              simp only [roConstInfoIsSafeDecl, hQis, Bool.not_true, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
 
 theorem lk_ro_vis_contains_wp (Γ : Env)
@@ -1552,7 +1526,7 @@ theorem lk_ro_push_cinfo_exprs_wp (Γ : Env)
             | opaqueInfo c =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
               sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
-            | quotInfo c =>
+            | quotInfo c _ =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
               sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
             | inductInfo c _ _ _ _ _ _ _ _ =>
@@ -2072,7 +2046,7 @@ theorem lk_ro_enqueue_cinfo_names_wp (Γ : Env)
                         exact List.mem_append_left _ (hallMem rfl nm ha)
                       · rcases List.mem_map.mp hc with ⟨rr, hrr, rfl⟩
                         exact hctMem hr2 rr hrr) hm2
-      | axInfo _ _ | defnInfo _ _ _ _ _ | thmInfo _ | opaqueInfo _ | quotInfo _ =>
+      | axInfo _ _ | defnInfo _ _ _ _ _ | thmInfo _ | opaqueInfo _ | quotInfo _ _ =>
         rcases htagMatch with ⟨htag, rfl⟩
         rw [htag]
         sym =>
@@ -2080,6 +2054,422 @@ theorem lk_ro_enqueue_cinfo_names_wp (Γ : Env)
           tactic =>
             exact hQ 1#32 visWs visLen0 visNms0 m rfl (Or.inr rfl) hvisOk ⟨[], by simp⟩
               (fun _ _ h => nomatch h) hm
+
+/-! ## 5. Shared Expression-Stack Scanner Helpers (`pg_scan_nonleaf_tail_wp`) -/
+
+theorem roExprNamesDepthOk_app {d : BitVec 64} {a b : RoExprVal}
+    (h : roExprNamesDepthOk (.app d a b)) :
+    roExprNamesDepthOk a ∧ roExprNamesDepthOk b :=
+  ⟨fun nm hm => h nm (List.mem_append_left _ hm), fun nm hm => h nm (List.mem_append_right _ hm)⟩
+
+theorem roExprNamesDepthOk_lam {d : BitVec 64} {bi : BitVec 8} {nm : RoNameVal}
+    {a b : RoExprVal} (h : roExprNamesDepthOk (.lam d bi nm a b)) :
+    roExprNamesDepthOk a ∧ roExprNamesDepthOk b :=
+  ⟨fun x hm => h x (List.mem_append_left _ hm), fun x hm => h x (List.mem_append_right _ hm)⟩
+
+theorem roExprNamesDepthOk_forallE {d : BitVec 64} {bi : BitVec 8} {nm : RoNameVal}
+    {a b : RoExprVal} (h : roExprNamesDepthOk (.forallE d bi nm a b)) :
+    roExprNamesDepthOk a ∧ roExprNamesDepthOk b :=
+  ⟨fun x hm => h x (List.mem_append_left _ hm), fun x hm => h x (List.mem_append_right _ hm)⟩
+
+theorem roExprNamesDepthOk_letE {d : BitVec 64} {nd : BitVec 8} {nm : RoNameVal}
+    {a b c : RoExprVal} (h : roExprNamesDepthOk (.letE d nd nm a b c)) :
+    roExprNamesDepthOk a ∧ roExprNamesDepthOk b ∧ roExprNamesDepthOk c :=
+  ⟨fun x hm => h x (List.mem_append_left _ (List.mem_append_left _ hm)),
+   fun x hm => h x (List.mem_append_left _ (List.mem_append_right _ hm)),
+   fun x hm => h x (List.mem_append_right _ hm)⟩
+
+theorem roExprNamesDepthOk_proj {d : BitVec 64} {tnm : RoNameVal} {idx : Nat}
+    {st : RoExprVal} (h : roExprNamesDepthOk (.proj d tnm idx st)) :
+    tnm.depth ≤ 64 ∧ roExprNamesDepthOk st :=
+  ⟨h tnm List.mem_cons_self, fun x hm => h x (List.mem_cons_of_mem _ hm)⟩
+
+theorem pg_store_stk1 {Γ : Env} (hGet : Γ.Has "lk_ro_ctor_get" lkRoCtorGetSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {m_ro m : Mem 64} {F : Mem 64 → Prop}
+    {stkPtr sp ePtr v : BitVec 64} {idx : BitVec 32} {stkWs : List (BitVec 64)}
+    {k : Expr Val Cont rs}
+    (hc : RoCell64 m_ro (ePtr + 8#64 + (idx.setWidth 64 <<< 3)) v)
+    (hi : sp.toNat < stkWs.length) (hfit : stkWs.length * 8 < 2 ^ 64)
+    (hm : (Eq m_ro ⋆ array64 stkPtr stkWs ⋆ F) m)
+    (hk : ∀ m', (Eq m_ro ⋆ array64 stkPtr (stkWs.set sp.toNat v) ⋆ F) m' → wp Γ Q X k m') :
+    wp Γ Q X
+      (.let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var (t := i64) sp, Arg.imm (t := i64) 8, ()) } fun p0 =>
+       .let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (t := i64) stkPtr, Arg.var (t := i64) p0.fst, ()) } fun p1 =>
+       .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+          (Arg.var (t := i64) ePtr, Arg.imm (t := i32) idx, ()) fun p2 =>
+       .store (t := i64) (Arg.var (t := i64) p2.fst) (Arg.var (t := i64) p1.fst) k) m := by
+  have hmR : (Eq m_ro ⋆ (array64 stkPtr stkWs ⋆ F)) m := by framecalc using hm
+  change wp Γ Q X
+    (.call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+      (Arg.var (t := i64) ePtr, Arg.imm (t := i32) idx, ()) fun p2 =>
+     .store (t := i64) (Arg.var (t := i64) p2.fst)
+       (Arg.var (t := i64) (stkPtr + sp * (8 : BitVec 64))) k) m
+  refine wp_call_ro_ctor_get hGet hc hmR ?_
+  have ha : stkPtr + sp * (8 : BitVec 64) = stkPtr + BitVec.ofNat 64 (8 * sp.toNat) := by
+    rw [show (8 : BitVec 64) = 8#64 from rfl, bv64_mul8_eq sp (by omega)]
+  have ⟨hok, hm1⟩ := store_array64 (i := sp.toNat) v hi
+    (show (array64 stkPtr stkWs ⋆ (Eq m_ro ⋆ F)) m by framecalc using hm)
+  refine ⟨by dsimp only [Arg.val]; rw [ha]; exact hok, ?_⟩
+  dsimp only [Arg.val]; rw [ha]
+  exact hk _ (by framecalc using hm1)
+
+theorem pg_store_stk_off {Γ : Env} (hGet : Γ.Has "lk_ro_ctor_get" lkRoCtorGetSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {m_ro m : Mem 64} {F : Mem 64 → Prop}
+    {stkPtr sp off ePtr v : BitVec 64} {idx : BitVec 32} {stkWs : List (BitVec 64)}
+    {k : Expr Val Cont rs}
+    (hc : RoCell64 m_ro (ePtr + 8#64 + (idx.setWidth 64 <<< 3)) v)
+    (hi : (sp + off).toNat < stkWs.length) (hfit : stkWs.length * 8 < 2 ^ 64)
+    (hm : (Eq m_ro ⋆ array64 stkPtr stkWs ⋆ F) m)
+    (hk : ∀ m', (Eq m_ro ⋆ array64 stkPtr (stkWs.set (sp + off).toNat v) ⋆ F) m' →
+      wp Γ Q X k m') :
+    wp Γ Q X
+      (.let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (t := i64) sp, Arg.imm (t := i64) off, ()) } fun pa =>
+       .let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var (t := i64) pa.fst, Arg.imm (t := i64) 8, ()) } fun p0 =>
+       .let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (t := i64) stkPtr, Arg.var (t := i64) p0.fst, ()) } fun p1 =>
+       .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+          (Arg.var (t := i64) ePtr, Arg.imm (t := i32) idx, ()) fun p2 =>
+       .store (t := i64) (Arg.var (t := i64) p2.fst) (Arg.var (t := i64) p1.fst) k) m := by
+  exact pg_store_stk1 hGet hc hi hfit hm hk
+
+theorem pg_store_imm_off {Γ : Env}
+    {rs : List Ty} {Q : Post rs} {X : XPost} {m_ro m : Mem 64} {F : Mem 64 → Prop}
+    {stkPtr sp off imm : BitVec 64} {stkWs : List (BitVec 64)} {k : Expr Val Cont rs}
+    (hi : (sp + off).toNat < stkWs.length) (hfit : stkWs.length * 8 < 2 ^ 64)
+    (hm : (Eq m_ro ⋆ array64 stkPtr stkWs ⋆ F) m)
+    (hk : ∀ m', (Eq m_ro ⋆ array64 stkPtr (stkWs.set (sp + off).toNat imm) ⋆ F) m' →
+      wp Γ Q X k m') :
+    wp Γ Q X
+      (.let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (t := i64) sp, Arg.imm (t := i64) off, ()) } fun pa =>
+       .let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var (t := i64) pa.fst, Arg.imm (t := i64) 8, ()) } fun p0 =>
+       .let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (t := i64) stkPtr, Arg.var (t := i64) p0.fst, ()) } fun p1 =>
+       .store (t := i64) (Arg.imm (t := i64) imm) (Arg.var (t := i64) p1.fst) k) m := by
+  have ha : stkPtr + (sp + off) * (8 : BitVec 64) =
+      stkPtr + BitVec.ofNat 64 (8 * (sp + off).toNat) := by
+    rw [show (8 : BitVec 64) = 8#64 from rfl, bv64_mul8_eq (sp + off) (by omega)]
+  have ⟨hok, hm1⟩ := store_array64 (i := (sp + off).toNat) imm hi
+    (show (array64 stkPtr stkWs ⋆ (Eq m_ro ⋆ F)) m by framecalc using hm)
+  change wp Γ Q X (.store (t := i64) (Arg.imm (t := i64) imm)
+    (Arg.var (t := i64) (stkPtr + (sp + off) * (8 : BitVec 64))) k) m
+  refine ⟨by dsimp only [Arg.val]; rw [ha]; exact hok, ?_⟩
+  dsimp only [Arg.val]; rw [ha]
+  exact hk _ (by framecalc using hm1)
+
+theorem wp_sub_ult_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {cap sp imm : BitVec 64} {eT eF : Expr Val Cont rs} {ok}
+    (hle : sp.toNat ≤ cap.toNat)
+    (hT : cap.toNat - sp.toNat < imm.toNat → wp Γ Q X eT m)
+    (hF : sp.toNat + imm.toNat ≤ cap.toNat → wp Γ Q X eF m) :
+    wp Γ Q X (.let_ (ts := [i64])
+      { sig := [i64, i64], code := OpCode.sub i64, args := (Arg.var cap, Arg.var sp, ()) } fun p =>
+     .let_ (ts := [Ty.bool])
+      { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool ok,
+        args := (Arg.var p.fst, Arg.imm imm, ()) } fun q =>
+     .jnz (Arg.var q.fst) eT eF) m := by
+  have hsub : (cap - sp).toNat = cap.toNat - sp.toNat := by bv_omega
+  change wp Γ Q X (.let_ (ts := [Ty.bool])
+    { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool ok,
+      args := (Arg.var (t := i64) (cap - sp), Arg.imm imm, ()) } fun q =>
+    .jnz (Arg.var q.fst) eT eF) m
+  exact wp_cmp_ult_jnz (fun h => hT (by omega)) (fun h => hF (by omega))
+
+theorem wp_and_ne0_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b : BitVec 64} {eT eF : Expr Val Cont rs} {ok}
+    (hT : (a &&& b) ≠ 0#64 → wp Γ Q X eT m) (hF : (a &&& b) = 0#64 → wp Γ Q X eF m) :
+    wp Γ Q X (.let_ (ts := [i64])
+      { sig := [i64, i64], code := OpCode.and i64, args := (Arg.var a, Arg.var b, ()) } fun p =>
+     .let_ (ts := [Ty.bool])
+      { sig := [i64, i64], code := OpCode.cmp .ne i64 Ty.bool ok,
+        args := (Arg.var p.fst, Arg.imm 0, ()) } fun q =>
+     .jnz (Arg.var q.fst) eT eF) m := by
+  change wp Γ Q X (.let_ (ts := [Ty.bool])
+    { sig := [i64, i64], code := OpCode.cmp .ne i64 Ty.bool ok,
+      args := (Arg.var (t := i64) (a &&& b), Arg.imm 0, ()) } fun q =>
+    .jnz (Arg.var q.fst) eT eF) m
+  exact wp_cmp_ne_jnz hT hF
+
+/-- Factored `letE`/`mdata`/`proj` tail step for `lk_ro_scan_expr_stk_wp`. -/
+theorem pg_scan_nonleaf_tail_wp {Γ : Env}
+    (hGet : Γ.Has "lk_ro_ctor_get" lkRoCtorGetSpec)
+    (hEnq : Γ.Has "lk_ro_vis_enqueue" lkRoVisEnqueueSpec)
+    {Q : Post [i64]} {X : XPost} {m_ro m' : Mem 64} {F : Mem 64 → Prop}
+    {dataMask scPtr exprStk exprCap visBuf visCap visLen sp1 depth stepsNext ePtr : BitVec 64}
+    {sW vW : List (BitVec 64)} {initE : List RoExprVal} {sI rest : List PgStkItem}
+    {vN : List RoNameVal} {eVal : RoExprVal} {J : Cont [i64, i64, i64]}
+    {ok8 ok8c ok8d ok10 ok10c ok11 ok11e ok11c}
+    (hStk : PgStkItemsOk m_ro sW (sp1.toNat + 1) sI)
+    (hVis : PgVisOk m_ro vW visLen.toNat vN)
+    (hInv : pgScanInv dataMask initE depth.toNat sI vN)
+    (hsplit : sI = rest ++ [.expr eVal]) (hrLen : rest.length = sp1.toNat)
+    (heRo : RoExpr m_ro ePtr eVal) (heDep : roExprNamesDepthOk eVal)
+    (hMaskOk : (eVal.data &&& dataMask) = 0#64)
+    (hsL : sW.length = exprCap.toNat) (hs8 : exprCap.toNat * 8 < 2 ^ 64)
+    (hvL : vW.length = visCap.toNat) (hv8 : visCap.toNat * 8 < 2 ^ 64)
+    (hsp1Le : sp1.toNat ≤ exprCap.toNat)
+    (hNotHead : pgExprTag eVal ≠ 0#32 ∧ pgExprTag eVal ≠ 1#32 ∧ pgExprTag eVal ≠ 2#32 ∧
+      pgExprTag eVal ≠ 3#32 ∧ pgExprTag eVal ≠ 4#32 ∧ pgExprTag eVal ≠ 5#32 ∧
+      pgExprTag eVal ≠ 6#32 ∧ pgExprTag eVal ≠ 7#32 ∧ pgExprTag eVal ≠ 9#32)
+    (hm' : (Eq m_ro ⋆ cell64 (scPtr + 40#64) visLen ⋆
+      array64 exprStk sW ⋆ array64 visBuf vW ⋆ F) m')
+    (hFail : ∀ vLen' vW' vN' m1,
+      vW'.length = vW.length → PgVisOk m_ro vW' vLen'.toNat vN' →
+      (∃ extra, vN' = vN ++ extra) →
+      (Eq m_ro ⋆ cell64 (scPtr + 40#64) vLen' ⋆
+        array64 exprStk sW ⋆ array64 visBuf vW' ⋆ F) m1 →
+      Q (stepsNext, ()) m1)
+    (hJump : ∀ (spN depthN vLen' : BitVec 64) (sW' vW' : List (BitVec 64))
+      (sI' : List PgStkItem) (vN' : List RoNameVal) (mN : Mem 64),
+      spN.toNat ≤ exprCap.toNat → sW'.length = sW.length → vW'.length = vW.length →
+      PgStkItemsOk m_ro sW' spN.toNat sI' → PgVisOk m_ro vW' vLen'.toNat vN' →
+      (∃ extra, vN' = vN ++ extra) → pgScanInv dataMask initE depthN.toNat sI' vN' →
+      (Eq m_ro ⋆ cell64 (scPtr + 40#64) vLen' ⋆
+        array64 exprStk sW' ⋆ array64 visBuf vW' ⋆ F) mN →
+      J (stepsNext, spN, depthN, ()) mN) :
+    let tag := pgExprTag eVal
+    wp Γ Q X
+      (.let_ (ts := [Ty.bool])
+        { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool ok8,
+          args := (Arg.var tag, Arg.imm 8, ()) } fun p8 =>
+       .jnz (Arg.var p8.fst)
+         (.let_ (ts := [i64])
+           { sig := [i64, i64], code := OpCode.sub i64,
+             args := (Arg.var exprCap, Arg.var sp1, ()) } fun ps =>
+          .let_ (ts := [Ty.bool])
+           { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool ok8c,
+             args := (Arg.var ps.fst, Arg.imm 4, ()) } fun pc =>
+          .jnz (Arg.var pc.fst) (.ret (Arg.var stepsNext, ()))
+           (.let_ (ts := [Ty.bool])
+             { sig := [i64, i64], code := OpCode.cmp .eq i64 Ty.bool ok8d,
+               args := (Arg.var depth, Arg.imm 0xFFFFFFFFFFFFFFFF, ()) } fun pd =>
+            .jnz (Arg.var pd.fst) (.ret (Arg.var stepsNext, ()))
+             (.let_ (ts := [i64])
+               { sig := [i64, i64], code := OpCode.mul i64,
+                 args := (Arg.var sp1, Arg.imm 8, ()) } fun a0 =>
+              .let_ (ts := [i64])
+               { sig := [i64, i64], code := OpCode.add i64,
+                 args := (Arg.var exprStk, Arg.var a0.fst, ()) } fun a1 =>
+              .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                (Arg.var ePtr, Arg.imm 1, ()) fun v0 =>
+              .store (t := i64) (Arg.var v0.fst) (Arg.var a1.fst)
+               (.let_ (ts := [i64])
+                 { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var sp1, Arg.imm 1, ()) } fun b0 =>
+                .let_ (ts := [i64])
+                 { sig := [i64, i64], code := OpCode.mul i64,
+                   args := (Arg.var b0.fst, Arg.imm 8, ()) } fun b1 =>
+                .let_ (ts := [i64])
+                 { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var exprStk, Arg.var b1.fst, ()) } fun b2 =>
+                .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                  (Arg.var ePtr, Arg.imm 2, ()) fun v1 =>
+                .store (t := i64) (Arg.var v1.fst) (Arg.var b2.fst)
+                 (.let_ (ts := [i64])
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var sp1, Arg.imm 2, ()) } fun c0 =>
+                  .let_ (ts := [i64])
+                   { sig := [i64, i64], code := OpCode.mul i64,
+                     args := (Arg.var c0.fst, Arg.imm 8, ()) } fun c1 =>
+                  .let_ (ts := [i64])
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (Arg.var exprStk, Arg.var c1.fst, ()) } fun c2 =>
+                  .store (t := i64) (Arg.imm 1) (Arg.var c2.fst)
+                   (.let_ (ts := [i64])
+                     { sig := [i64, i64], code := OpCode.add i64,
+                       args := (Arg.var sp1, Arg.imm 3, ()) } fun d0 =>
+                    .let_ (ts := [i64])
+                     { sig := [i64, i64], code := OpCode.mul i64,
+                       args := (Arg.var d0.fst, Arg.imm 8, ()) } fun d1 =>
+                    .let_ (ts := [i64])
+                     { sig := [i64, i64], code := OpCode.add i64,
+                       args := (Arg.var exprStk, Arg.var d1.fst, ()) } fun d2 =>
+                    .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                      (Arg.var ePtr, Arg.imm 3, ()) fun v2 =>
+                    .store (t := i64) (Arg.var v2.fst) (Arg.var d2.fst)
+                     (.let_ (ts := [i64])
+                       { sig := [i64, i64], code := OpCode.add i64,
+                         args := (Arg.var sp1, Arg.imm 4, ()) } fun spN =>
+                      .let_ (ts := [i64])
+                       { sig := [i64, i64], code := OpCode.add i64,
+                         args := (Arg.var depth, Arg.imm 1, ()) } fun depthN =>
+                      .jump J (Arg.var stepsNext, Arg.var spN.fst, Arg.var depthN.fst,
+                        ()))))))))
+        (.let_ (ts := [Ty.bool])
+          { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool ok10,
+            args := (Arg.var tag, Arg.imm 10, ()) } fun p10 =>
+         .jnz (Arg.var p10.fst)
+           (.let_ (ts := [Ty.bool])
+             { sig := [i64, i64], code := OpCode.cmp .uge i64 Ty.bool ok10c,
+               args := (Arg.var sp1, Arg.var exprCap, ()) } fun pc =>
+            .jnz (Arg.var pc.fst) (.ret (Arg.var stepsNext, ()))
+             (.let_ (ts := [i64])
+               { sig := [i64, i64], code := OpCode.mul i64,
+                 args := (Arg.var sp1, Arg.imm 8, ()) } fun a0 =>
+              .let_ (ts := [i64])
+               { sig := [i64, i64], code := OpCode.add i64,
+                 args := (Arg.var exprStk, Arg.var a0.fst, ()) } fun a1 =>
+              .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                (Arg.var ePtr, Arg.imm 1, ()) fun v0 =>
+              .store (t := i64) (Arg.var v0.fst) (Arg.var a1.fst)
+               (.let_ (ts := [i64])
+                 { sig := [i64, i64], code := OpCode.add i64,
+                   args := (Arg.var sp1, Arg.imm 1, ()) } fun spN =>
+                .jump J (Arg.var stepsNext, Arg.var spN.fst, Arg.var depth, ()))))
+           (.let_ (ts := [Ty.bool])
+             { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool ok11,
+               args := (Arg.var tag, Arg.imm 11, ()) } fun p11 =>
+            .jnz (Arg.var p11.fst)
+              (.let_ (ts := [i64])
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var scPtr, Arg.imm 40, ()) } fun pvl =>
+               .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                 (Arg.var ePtr, Arg.imm 0, ()) fun ptnm =>
+               .call "lk_ro_vis_enqueue" (as := [i64, i64, i64, i64]) (bs := [i32])
+                 (Arg.var visBuf, Arg.var visCap, Arg.var pvl.fst, Arg.var ptnm.fst, ())
+                 fun pr =>
+               .let_ (ts := [Ty.bool])
+                { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool ok11e,
+                  args := (Arg.var pr.fst, Arg.imm 0, ()) } fun pq =>
+               .jnz (Arg.var pq.fst) (.ret (Arg.var stepsNext, ()))
+                (.let_ (ts := [Ty.bool])
+                  { sig := [i64, i64], code := OpCode.cmp .uge i64 Ty.bool ok11c,
+                    args := (Arg.var sp1, Arg.var exprCap, ()) } fun pc =>
+                 .jnz (Arg.var pc.fst) (.ret (Arg.var stepsNext, ()))
+                  (.let_ (ts := [i64])
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var sp1, Arg.imm 8, ()) } fun a0 =>
+                   .let_ (ts := [i64])
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var exprStk, Arg.var a0.fst, ()) } fun a1 =>
+                   .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                     (Arg.var ePtr, Arg.imm 2, ()) fun v0 =>
+                   .store (t := i64) (Arg.var v0.fst) (Arg.var a1.fst)
+                    (.let_ (ts := [i64])
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var sp1, Arg.imm 1, ()) } fun spN =>
+                     .jump J (Arg.var stepsNext, Arg.var spN.fst, Arg.var depth, ())))))
+              (.ret (Arg.var stepsNext, ()))))) m' := by
+  have hFail0 : Q (stepsNext, ()) m' := hFail visLen vW vN m' rfl hVis ⟨[], by simp⟩ hm'
+  have hmStk : (Eq m_ro ⋆ array64 exprStk sW ⋆
+      (cell64 (scPtr + 40#64) visLen ⋆ array64 visBuf vW ⋆ F)) m' := by framecalc using hm'
+  cases eVal with
+  | bvar _ _ => exact absurd rfl hNotHead.1
+  | fvar _ _ => exact absurd rfl hNotHead.2.1
+  | mvar _ _ => exact absurd rfl hNotHead.2.2.1
+  | sort _ _ => exact absurd rfl hNotHead.2.2.2.1
+  | const _ _ _ => exact absurd rfl hNotHead.2.2.2.2.1
+  | app _ _ _ => exact absurd rfl hNotHead.2.2.2.2.2.1
+  | lam _ _ _ _ _ => exact absurd rfl hNotHead.2.2.2.2.2.2.1
+  | forallE _ _ _ _ _ => exact absurd rfl hNotHead.2.2.2.2.2.2.2.1
+  | lit _ _ => exact absurd rfl hNotHead.2.2.2.2.2.2.2.2
+  | letE dE nd bnm ty val bd =>
+    rcases heRo with ⟨_, p1, p2, p3, _, _, hc1, hc2, hc3, _, _, hty, hval, hbd⟩
+    obtain ⟨hd1, hd2, hd3⟩ := roExprNamesDepthOk_letE heDep
+    refine wp_cmp_eq_jnz (fun _ => ?_) (fun h => absurd rfl h)
+    refine wp_sub_ult_jnz hsp1Le (fun _ => hFail0) (fun hcap4 => ?_)
+    refine wp_cmp_eq_jnz (fun _ => hFail0) (fun hdNoOv => ?_)
+    have h4n : (4 : BitVec 64).toNat = 4 := rfl
+    have hsp1A1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := by bv_omega
+    have hsp1A2 : (sp1 + 2#64).toNat = sp1.toNat + 2 := by bv_omega
+    have hsp1A3 : (sp1 + 3#64).toNat = sp1.toNat + 3 := by bv_omega
+    have hsp1A4 : (sp1 + 4#64).toNat = sp1.toNat + 4 := by bv_omega
+    have hdNext : (depth + 1#64).toNat = depth.toNat + 1 := by
+      have hneMax : depth.toNat ≠ 0xFFFFFFFFFFFFFFFF := fun h =>
+        hdNoOv (BitVec.eq_of_toNat_eq h)
+      bv_omega
+    refine pg_store_stk1 hGet (roCell64_off hc1) (by omega) (by omega) hmStk fun m1 hm1 => ?_
+    refine pg_store_stk_off (off := 1#64) hGet (roCell64_off hc2)
+      (by simp; omega) (by simp; omega) hm1 fun m2 hm2 => ?_
+    refine pg_store_imm_off (off := 2#64) (imm := 1#64)
+      (by simp; omega) (by simp; omega) hm2 fun m3 hm3 => ?_
+    refine pg_store_stk_off (off := 3#64) hGet (roCell64_off hc3)
+      (by simp; omega) (by simp; omega) hm3 fun m4 hm4 => ?_
+    rw [hsp1A1, hsp1A2, hsp1A3] at hm4
+    exact hJump (sp1 + 4#64) (depth + 1#64) visLen _ vW
+      (rest ++ [.expr ty, .expr val, .popDepth, .expr bd]) vN m4 (by omega) (by simp) rfl
+      (hsp1A4 ▸ pgStkItemsOk_replace_four (c1 := .expr ty) (c2 := .expr val)
+        (c3 := .popDepth) (c4 := .expr bd) hStk (by omega) hsplit hrLen
+        ⟨hty, hd1⟩ ⟨hval, hd2⟩ rfl ⟨hbd, hd3⟩)
+      hVis ⟨[], by simp⟩
+      (pgScanInv_replace (hsplit ▸ hInv) ⟨[], by simp⟩ fun S _ hch => by
+        rw [hdNext] at hch
+        simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+          pgScanItemsOk, Nat.add_sub_cancel] at hch
+        obtain ⟨hbdS, hbdC, _, hvalS, hvalC, htyS, htyC, hrest⟩ := hch
+        refine ⟨⟨hMaskOk, htyS, hvalS, hbdS⟩, fun x hx => ?_, hrest⟩
+        rcases List.mem_append.mp hx with h12 | h3m
+        · exact (List.mem_append.mp h12).elim (htyC x) (hvalC x)
+        · exact hbdC x h3m)
+      (by framecalc using hm4)
+  | mdata dM inner =>
+    rcases heRo with ⟨p1, _, _, _, hc1, hinner⟩
+    refine wp_cmp_eq_jnz (fun h => by cases h) (fun _ =>
+      wp_cmp_eq_jnz (fun _ => ?_) (fun h => absurd rfl h))
+    refine wp_cmp_uge_vv_jnz (fun _ => hFail0) (fun hlt => ?_)
+    have hsp1A1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := by bv_omega
+    refine pg_store_stk1 hGet (roCell64_off hc1) (by omega) (by omega) hmStk fun m1 hm1 => ?_
+    exact hJump (sp1 + 1#64) depth visLen _ vW (rest ++ [.expr inner]) vN m1
+      (by omega) (by simp) rfl
+      (hsp1A1 ▸ pgStkItemsOk_replace_one (c1 := .expr inner) hStk hsplit hrLen ⟨hinner, heDep⟩)
+      hVis ⟨[], by simp⟩
+      (pgScanInv_replace (hsplit ▸ hInv) ⟨[], by simp⟩ fun S _ hch => by
+        simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+          pgScanItemsOk] at hch
+        obtain ⟨hiS, hiC, hrest⟩ := hch
+        exact ⟨⟨hMaskOk, hiS⟩, hiC, hrest⟩)
+      (by framecalc using hm1)
+  | proj dP tnm idx st =>
+    rcases heRo with ⟨p0, _, p2, _, hc0, _, hc2, htnm, _, hst⟩
+    obtain ⟨htnmDep, hstDep⟩ := roExprNamesDepthOk_proj heDep
+    refine wp_cmp_eq_jnz (fun h => by cases h) (fun _ =>
+      wp_cmp_eq_jnz (fun h => by cases h) (fun _ =>
+        wp_cmp_eq_jnz (fun _ => ?_) (fun h => absurd rfl h)))
+    have hmRo : (Eq m_ro ⋆ (cell64 (scPtr + 40#64) visLen ⋆
+        array64 exprStk sW ⋆ array64 visBuf vW ⋆ F)) m' := by framecalc using hm'
+    change wp Γ Q X (.call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+      (Arg.var ePtr, Arg.imm 0, ()) _) m'
+    refine wp_call_ro_ctor_get hGet (by simpa using hc0) hmRo ?_
+    refine wp_call_ro_vis_enqueue (visCap := Arg.var visCap)
+      (visLenOutPtr := Arg.var (scPtr + 40#64)) (F := array64 exprStk sW ⋆ F)
+      hEnq hvL hv8 hVis htnm htnmDep (by framecalc using hm') ?_
+    intro r vW1 vLen1 vN1 m1 hvL1 hr01 hVis1 hex1 htnmMem hm1
+    rcases hr01 with rfl | rfl
+    · exact wp_cmp_eq_jnz (fun _ => hFail vLen1 vW1 vN1 m1 hvL1 hVis1 hex1 (by framecalc using hm1))
+        (fun h => absurd rfl h)
+    · refine wp_cmp_eq_jnz (fun h => by cases h) (fun _ => ?_)
+      refine wp_cmp_uge_vv_jnz
+        (fun _ => hFail vLen1 vW1 vN1 m1 hvL1 hVis1 hex1 (by framecalc using hm1)) (fun hlt => ?_)
+      have hsp1A1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := by bv_omega
+      have hm1Stk : (Eq m_ro ⋆ array64 exprStk sW ⋆
+          (cell64 (scPtr + 40#64) vLen1 ⋆ array64 visBuf vW1 ⋆ F)) m1 := by framecalc using hm1
+      refine pg_store_stk1 hGet (roCell64_off hc2) (by omega) (by omega) hm1Stk fun m2 hm2 => ?_
+      exact hJump (sp1 + 1#64) depth vLen1 _ vW1 (rest ++ [.expr st]) vN1 m2
+        (by omega) (by simp) hvL1
+        (hsp1A1 ▸ pgStkItemsOk_replace_one (c1 := .expr st) hStk hsplit hrLen ⟨hst, hstDep⟩)
+        hVis1 hex1
+        (pgScanInv_replace (hsplit ▸ hInv) hex1 fun S hsub hch => by
+          simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+            pgScanItemsOk] at hch
+          obtain ⟨hsS, hsC, hrest⟩ := hch
+          refine ⟨⟨hMaskOk, hsS⟩, fun x hx => ?_, hrest⟩
+          rcases List.mem_cons.mp hx with rfl | hstM
+          · exact hsub _ (htnmMem rfl)
+          · exact hsC x hstM)
+        (by framecalc using hm2)
 
 end
 

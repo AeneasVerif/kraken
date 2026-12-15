@@ -236,6 +236,27 @@ theorem roEnvFindPure_unforced_thunk_fail_closed (env : RoEnvModel) (name : RoNa
     roEnvFindPure env name = none := by
   simp [roEnvFindPure, hloc, himp]
 
+theorem roCheckPinEntryPure_quot_accepts (cv : RoConstVal) (qk : BitVec 8)
+    (hqk : qk.toNat ≤ 3) :
+    roCheckPinEntryPure (.quotInfo cv qk) (.quotInfo cv qk) 5#32 = true := by
+  simp [roCheckPinEntryPure, hqk]
+
+theorem roCheckPinEntryPure_quot_rejects_defn (cv : RoConstVal) (v : RoExprVal)
+    (h : RoHintsVal) (saf : BitVec 8) (all : List RoNameVal) (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.defnInfo cv v h saf all) exp 5#32 = false := by
+  unfold roCheckPinEntryPure
+  cases exp <;> simp [show (5#32 == 0#32) = false by decide,
+    show (5#32 == 1#32) = false by decide, show (5#32 == 2#32) = false by decide,
+    show (5#32 == 3#32) = false by decide, show (5#32 == 4#32) = false by decide]
+
+theorem roCheckPinEntryPure_quot_rejects_kind_mismatch (cv : RoConstVal) (gqk eqk : BitVec 8)
+    (hne : gqk ≠ eqk) :
+    roCheckPinEntryPure (.quotInfo cv gqk) (.quotInfo cv eqk) 5#32 = false := by
+  simp [roCheckPinEntryPure, hne]
+
+theorem roVerifyEnvPinnedPure_rejects_empty (env : RoEnvModel) :
+    roVerifyEnvPinnedPure env [] = false := rfl
+
 theorem roVerifyEnvPinnedPure_rejects_unforced_thunk (env : RoEnvModel)
     (table : List RoPinSpec) (entry : RoPinSpec) (hmem : entry ∈ table)
     (hloc : env.localMap entry.name = none)
@@ -244,7 +265,7 @@ theorem roVerifyEnvPinnedPure_rejects_unforced_thunk (env : RoEnvModel)
   apply Bool.eq_false_iff.mpr
   intro hall
   unfold roVerifyEnvPinnedPure at hall
-  have h := List.all_eq_true.mp hall entry hmem
+  have h := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp hall).2 entry hmem
   rw [roEnvFindPure_unforced_thunk_fail_closed env entry.name hloc himp] at h
   cases h
 
@@ -256,7 +277,7 @@ theorem roVerifyEnvPinnedPure_rejects_local_tamper (env : RoEnvModel)
   apply Bool.eq_false_iff.mpr
   intro hall
   unfold roVerifyEnvPinnedPure at hall
-  have h := List.all_eq_true.mp hall entry hmem
+  have h := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp hall).2 entry hmem
   rw [roEnvFindPure_local_override env entry.name badCi hloc] at h
   dsimp only at h
   rw [hbad] at h
@@ -270,7 +291,7 @@ theorem roVerifyEnvPinnedPure_rejects_missing (env : RoEnvModel)
   apply Bool.eq_false_iff.mpr
   intro hall
   unfold roVerifyEnvPinnedPure at hall
-  have h := List.all_eq_true.mp hall entry hmem
+  have h := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp hall).2 entry hmem
   simp [roEnvFindPure, hloc, himp] at h
 
 /-! ## 3. `FrameCalc` / `WP` Read-Only Non-Mutation & Safety Proofs (`XPost := False`) -/
