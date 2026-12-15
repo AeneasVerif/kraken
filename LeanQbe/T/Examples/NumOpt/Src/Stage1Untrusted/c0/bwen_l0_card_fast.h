@@ -589,7 +589,8 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   if (!bwen_parse_prob_bytes(prob_buf, plen, prob)) { return NULL; }
   L0CardState *st = (L0CardState *)(work + off);
   off = off + bwen_align8((u64)sizeof(L0CardState));
-  st->prob = prob; st->beta_best = beta_best; st->pool_P_hi = pool_P_hi;
+  st->prob = prob; st->prob_mut = prob; st->orig_hi = prob->hi;
+  st->beta_best = beta_best; st->pool_P_hi = pool_P_hi;
   st->pool_nnz = pool_nnz; st->pool_supp = pool_supp; st->pool_vals = pool_vals;
   st->k_cap = k_cap; st->pool_m = pool_m; st->p_stride = ps; st->prev_supp_len = 0ULL;
   st->tol = bwen_rd_f64(cfg_buf, 0ULL); st->max_nodes = bwen_rd_u64(cfg_buf, 8ULL);
@@ -597,6 +598,9 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   u64 raw_flags = bwen_rd_u64(cfg_buf, 16ULL);
   if ((raw_flags & L0_CARD_FAST_FLAG_NO_EL0PS) == 0ULL) {
     raw_flags = raw_flags | L0_CARD_FAST_DEFAULT_EL0PS_FLAGS;
+  }
+  if ((raw_flags & L0_CARD_FAST_FLAG_NO_OBBT_RINS) == 0ULL) {
+    raw_flags = raw_flags | L0_CARD_FAST_DEFAULT_STAGE4_FLAGS;
   }
   st->flags = raw_flags;
   st->max_time_us = bwen_rd_u64(cfg_buf, 40ULL); st->start_us = l0c_now_us();
@@ -731,6 +735,25 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   st->mc_oa_supp = (u32 *)(work + off);
   off = off + bwen_align8(L0_CARD_FAST_MAX_CUTS * (L0_CARD_FAST_MAX_K + 2ULL) * 4ULL);
   st->mc_oa_len = (u32 *)(work + off);
+  off = off + bwen_align8(L0_CARD_FAST_MAX_CUTS * 4ULL);
+  st->obbt_hi = (f64 *)(work + off); off = off + p * 8ULL;
+  st->obbt_emit_mode = (u64 *)(work + off); off = off + L0_CARD_FAST_MAX_OBBT * 8ULL;
+  st->obbt_emit_mu = (f64 *)(work + off); off = off + L0_CARD_FAST_MAX_OBBT * 8ULL;
+  st->obbt_emit_th_slot = (u32 *)(work + off);
+  off = off + bwen_align8(L0_CARD_FAST_MAX_OBBT * 4ULL);
+  st->obbt_pool_nnz = (u64 *)(work + off); off = off + pool_m * 8ULL;
+  st->obbt_pool_supp = (u32 *)(work + off); off = off + bwen_align8(pool_m * k_cap * 4ULL);
+  st->obbt_pool_vals = (f64 *)(work + off); off = off + pool_m * k_cap * 8ULL;
+  st->rins_G = (f64 *)(work + off); off = off + 64ULL * 64ULL * 8ULL;
+  st->rins_pool = (u32 *)(work + off); off = off + bwen_align8(64ULL * 4ULL);
+  st->rins_grad = (f64 *)(work + off); off = off + 64ULL * 8ULL;
+  st->rins_in_s = work + off; off = off + 64ULL;
+  st->rins_u32 = (u32 *)(work + off);
+  off = off + bwen_align8((14ULL * (L0_CARD_FAST_MAX_K + 2ULL) + 32ULL) * 4ULL);
+  st->rins_f64 = (f64 *)(work + off);
+  st->obbt_nonneg_ok = 0ULL; st->obbt_emit_cnt = 0ULL; st->obbt_tightened_cnt = 0ULL;
+  st->obbt_pool_len = 0ULL; st->obbt_P_cut = iv_pinf(); st->obbt_best_P_hi = iv_pinf();
+  st->rins_improvements = 0ULL;
   st->mc_seed_len = 0ULL; st->mc_vlen = 0ULL; st->mc_r_rem = 0ULL;
   st->mc_forbid_col = 0xFFFFFFFFu; st->mc_w_ptr = NULL;
   st->cert_fit_lo = iv_ninf(); st->root_must_mask = 0ULL;

@@ -42,10 +42,17 @@
 #define L0_CARD_FAST_FLAG_EL0PS2        1024ULL
 #define L0_CARD_FAST_FLAG_EL0PS4        4096ULL
 #define L0_CARD_FAST_FLAG_NO_EL0PS      8192ULL
+#define L0_CARD_FAST_FLAG_OBBT          16384ULL
+#define L0_CARD_FAST_FLAG_RINS          32768ULL
+#define L0_CARD_FAST_FLAG_NO_OBBT_RINS  65536ULL
 
 #ifndef L0_CARD_FAST_DEFAULT_EL0PS_FLAGS
 #define L0_CARD_FAST_DEFAULT_EL0PS_FLAGS \
   (L0_CARD_FAST_FLAG_EL0PS1 | L0_CARD_FAST_FLAG_EL0PS2 | L0_CARD_FAST_FLAG_EL0PS4)
+#endif
+#ifndef L0_CARD_FAST_DEFAULT_STAGE4_FLAGS
+#define L0_CARD_FAST_DEFAULT_STAGE4_FLAGS \
+  (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_RINS)
 #endif
 
 #define L0_CARD_FAST_UNDEC        0u
@@ -87,6 +94,7 @@
 #define L0C1_FLAG_EXACT_K         1ULL
 #define L0C1_FLAG_COMP_DISTINCT   2ULL
 #define L0C1_FLAG_MIN_EFFECT      4ULL
+#define L0C1_FLAG_OBBT            8ULL
 #define L0C1_OP_SPARSE_BETA       1ULL
 #define L0C1_OP_BRANCH            2ULL
 #define L0C1_OP_SOS1_BRANCH       3ULL
@@ -101,6 +109,10 @@
 #define L0C1_OP_RESCREEN_MU       12ULL
 #define L0C1_OP_MULTICUT_PRUNE    13ULL
 #define L0C1_OP_MULTICUT_SCREEN   14ULL
+#define L0C1_OP_OBBT_TIGHTEN      15ULL
+#define L0C1_OBBT_DUAL_XJ         0ULL
+#define L0C1_OBBT_PRIMAL_XJ       1ULL
+#define L0_CARD_FAST_MAX_OBBT     32ULL
 
 #define L0C1_SCR_KIND_FIX0        0ULL
 #define L0C1_SCR_KIND_FIX1        1ULL
@@ -360,6 +372,29 @@ typedef struct {
   u64 emit_mc_w_len;
   u32 root_scr_head;
   u32 root_scr_tail;
+  /* Stage-4 Approved #4 Nonneg OBBT + #5 RINS scratch (0 local arrays!) */
+  BwenProb *prob_mut;
+  const f64 *orig_hi;
+  f64 *obbt_hi;
+  u64 *obbt_emit_mode;
+  f64 *obbt_emit_mu;
+  u32 *obbt_emit_th_slot;
+  u64 *obbt_pool_nnz;
+  u32 *obbt_pool_supp;
+  f64 *obbt_pool_vals;
+  f64 *rins_G;
+  u32 *rins_pool;
+  f64 *rins_grad;
+  u8  *rins_in_s;
+  u32 *rins_u32;
+  f64 *rins_f64;
+  u64 obbt_nonneg_ok;
+  u64 obbt_emit_cnt;
+  u64 obbt_tightened_cnt;
+  u64 obbt_pool_len;
+  f64 obbt_P_cut;
+  f64 obbt_best_P_hi;
+  u64 rins_improvements;
 } L0CardState;
 
 static inline u64 l0c_now_us(void) {
@@ -469,6 +504,13 @@ BWEN_FN u64 bwen_l0_card_fast_work_bytes(u64 n, u64 p, u64 k_max, u64 pool_m) {
   sz = sz + bwen_align8(p * 4ULL);                                          /* mc_cl_best */
   sz = sz + bwen_align8(L0_CARD_FAST_MAX_CUTS * (L0_CARD_FAST_MAX_K + 2ULL) * 4ULL); /* oa_supp */
   sz = sz + bwen_align8(L0_CARD_FAST_MAX_CUTS * 4ULL);                      /* mc_oa_len */
+  /* Stage-4 #4 OBBT + #5 RINS scratch (0 local arrays) */
+  sz = sz + p * 8ULL;                                                       /* obbt_hi */
+  sz = sz + L0_CARD_FAST_MAX_OBBT * 16ULL + bwen_align8(L0_CARD_FAST_MAX_OBBT * 4ULL);
+  sz = sz + pool_m * 8ULL + bwen_align8(pool_m * k_max * 4ULL) + pool_m * k_max * 8ULL;
+  sz = sz + 64ULL * 64ULL * 8ULL + bwen_align8(64ULL * 4ULL) + 64ULL * 8ULL + 64ULL;
+  sz = sz + bwen_align8((14ULL * (L0_CARD_FAST_MAX_K + 2ULL) + 32ULL) * 4ULL);
+  sz = sz + (2ULL * (L0_CARD_FAST_MAX_K + 2ULL) + 32ULL) * 8ULL;
   return sz;
 }
 

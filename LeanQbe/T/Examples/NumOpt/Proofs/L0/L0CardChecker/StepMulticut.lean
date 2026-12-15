@@ -687,6 +687,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         L0C1BufsWf P.n P.p st2.poolM.toNat st2.maxDepth.toNat sb3 →
         (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st3 sb3 ⋆ R) m3 →
         (ok3 = true →
+          (∀ k, P.p ≤ k → sb3.tileClGWs.getD k 0#64 = sb2.tileClGWs.getD k 0#64) ∧
           EvalCjTopPost P lam0 st2.flags st2.nComps.toNat st2.cardK.toNat st2.poolM.toNat
             (fun k => if l0c1HasCompDist st2.flags then (compWs.getD k.val 0#64).toNat else 0)
             (decodeL0C1Node P.p st2.stride.toNat sb2.stackAssignBs sb2.stackMmWs (st2.sp.toNat - 1))
@@ -723,7 +724,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · apply wp_jnz_false; rw [wp_ret]
     exact hQ false st3 sb3 m3 hPt30 hpl30 htc30 (by rw [hsp30]; exact hspLe)
       hPhi30 hBeta30 hWf30 hm3 (fun h => nomatch h)
-  have hEval3' := hPost3 rfl
+  have hEval3' := (hPost3 rfl).2
   have hEval3 : EvalCjTopPost P lam0 st0.flags st0.nComps.toNat st0.cardK.toNat
       st0.poolM.toNat compId
       (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))

@@ -747,7 +747,8 @@ static bool test_r104_regressions(void) {
     f64 lam0[4] = {0.0, 0.0, 0.0, 0.1};
     auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
     auto cbuf = make_cfg_buf(1e-12, 1000ULL,
-                             L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
+                             L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM |
+                             L0_CARD_FAST_FLAG_NO_OBBT_RINS,
                              K, M, 0ULL, lam0, p);
     u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
     std::vector<u8> work(wb + 64, 0);
@@ -1538,6 +1539,90 @@ static bool test_el0ps_bruteforce_matrix(void) {
   return ok;
 }
 
+static bool test_obbt_rins_bruteforce_matrix(void) {
+  /* Nonneg X >= 0 brute-force C(p, K) oracle matrix exercising #4 OBBT & #5 RINS */
+  auto run_nonneg_bf = [&](const char *name, u64 n, u64 p, u64 K, u64 M, bool exact_k,
+                           bool unb, bool use_comp, f64 rho_val, f64 lam0_val, f64 dmin,
+                           u64 seed) -> bool {
+    std::mt19937_64 rng(seed);
+    std::uniform_real_distribution<f64> ud(0.0, 1.0);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, unb ? iv_pinf() : 20.0),
+        lp(p, 0.0), ln(p, 0.0), rho(p, rho_val), lam0(p, lam0_val);
+    std::vector<u32> comp_id(p);
+    for (u64 j = 0; j < p; ++j) {
+      comp_id[j] = (u32)(j / 3ULL);
+      if (use_comp && (j % 3ULL) != 0ULL) {
+        u64 b = j - (j % 3ULL);
+        for (u64 i = 0; i < n; ++i) {
+          f64 v = X[b * n + i] + 0.03 * ud(rng);
+          X[j * n + i] = (v > 0.0) ? v : 0.0;
+        }
+      } else {
+        for (u64 i = 0; i < n; ++i) X[j * n + i] = ud(rng);
+      }
+    }
+    for (u64 i = 0; i < n; ++i) {
+      y[i] = 1.9 * X[0 * n + i] + 1.3 * X[std::min<u64>(3, p - 1) * n + i];
+      if (p > 6) y[i] += 0.8 * X[6 * n + i];
+      f64 nv = y[i] + 0.08 * nd(rng);
+      y[i] = (nv > 0.0) ? nv : 0.0;
+    }
+    auto bf0 = el0ps_bf_oracle(n, p, K, exact_k, false, use_comp ? comp_id.data() : nullptr,
+                               dmin, X.data(), y.data(), lo.data(), hi.data(),
+                               lp.data(), ln.data(), rho.data(), lam0.data());
+    if (bf0.empty()) return false;
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    f64 tol = (dmin > 0.0) ? 1e-7 : 1e-8;
+    const u64 cfgs[4] = {
+      L0_CARD_FAST_FLAG_NO_OBBT_RINS,
+      L0_CARD_FAST_FLAG_NO_OBBT_RINS | L0_CARD_FAST_FLAG_OBBT,
+      L0_CARD_FAST_FLAG_NO_OBBT_RINS | L0_CARD_FAST_FLAG_RINS,
+      0ULL /* default = OBBT + RINS + EL0PS-1/2/4 */
+    };
+    for (int ci = 0; ci < 4; ++ci) {
+      for (int em = 0; em <= 1; ++em) {
+        u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+                 (exact_k ? L0_CARD_FAST_FLAG_EXACT_K : 0ULL) |
+                 (use_comp ? L0_CARD_FAST_FLAG_COMP_DISTINCT : 0ULL) |
+                 ((dmin > 0.0) ? L0_CARD_FAST_FLAG_MIN_EFFECT : 0ULL) |
+                 (em ? L0_CARD_FAST_FLAG_EMIT_L0C1 : 0ULL) | cfgs[ci];
+        size_t csz = L0_CARD_FAST_CFG_HDR + p * 8 + (use_comp ? bwen_align8(p * 4ULL) : 0ULL);
+        std::vector<u8> cbuf(csz, 0);
+        wr_f64(cbuf, 0, tol); wr_u64(cbuf, 8, 50000ULL); wr_u64(cbuf, 16, fl);
+        wr_u64(cbuf, 24, K); wr_u64(cbuf, 32, M); wr_u64(cbuf, 40, 0ULL);
+        if (dmin > 0.0) wr_f64(cbuf, 48, dmin);
+        std::memcpy(cbuf.data() + L0_CARD_FAST_CFG_HDR, lam0.data(), p * 8);
+        if (use_comp) std::memcpy(cbuf.data() + L0_CARD_FAST_CFG_HDR + p * 8, comp_id.data(), p * 4);
+        u64 base_wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+        std::vector<u8> work(base_wb + (em ? (4ULL * 1024ULL * 1024ULL) : 64ULL), 0);
+        u64 rc = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(), cbuf.size(),
+                                               work.data(), em ? work.size() : base_wb);
+        f64 d_lo = 0.0, p_hi = 0.0;
+        std::memcpy(&d_lo, work.data() + 8, 8);
+        std::memcpy(&p_hi, work.data() + 16, 8);
+        if (rc != 1ULL || !(d_lo <= bf0[0].obj + 1e-7) ||
+            std::abs(p_hi - bf0[0].obj) > 2.0 * tol + 1e-7) {
+          std::printf("FAIL obbt_rins_bf %s [ci=%d em=%d]: rc=%llu d_lo=%.12g p_true=%.12g p_hi=%.12g\n",
+                      name, ci, em, (unsigned long long)rc, d_lo, bf0[0].obj, p_hi);
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  bool ok = true;
+  ok &= run_nonneg_bf("obbt_pure_bss_rho0_M1",   24, 10, 3, 1, false, false, false, 0.0,  0.0,  0.0,  8101);
+  ok &= run_nonneg_bf("obbt_pure_bss_rho0_M4_cd",24, 12, 3, 4, false, false, true,  0.0,  0.0,  0.0,  8102);
+  ok &= run_nonneg_bf("obbt_unb_hi_inf_M1",      24, 10, 3, 1, false, true,  false, 1e-4, 0.0,  0.0,  8103);
+  ok &= run_nonneg_bf("obbt_unb_hi_inf_M5_cd",   28, 12, 3, 5, false, true,  true,  1e-4, 0.0,  0.0,  8104);
+  ok &= run_nonneg_bf("obbt_exact_k_lam0",       24, 10, 3, 1, true,  false, false, 1e-4, 0.05, 0.0,  8105);
+  ok &= run_nonneg_bf("obbt_min_eff_M3_cd",      26, 12, 2, 3, false, false, true,  1e-4, 0.0,  0.08, 8106);
+  if (ok) std::printf("PASS obbt_rins_bruteforce_matrix (6 nonneg matrices x 4 configs x emit={0,1})\n");
+  return ok;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
@@ -1560,6 +1645,7 @@ int main(void) {
   all &= test_rf1_regressions();
   all &= test_track_c1_regressions();
   all &= test_el0ps_bruteforce_matrix();
+  all &= test_obbt_rins_bruteforce_matrix();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }

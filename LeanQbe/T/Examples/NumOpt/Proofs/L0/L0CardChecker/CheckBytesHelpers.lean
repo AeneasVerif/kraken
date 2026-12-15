@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.FrameHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PathEntryHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
@@ -45,6 +46,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PathEntryHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
@@ -295,8 +297,9 @@ public structure CbWorkCarveRes (L : CbWorkOffs) (workPtr : BitVec 64) (wb : Lis
        array64 (workPtr + BitVec.ofNat 64 L.o16) sb0.cjWs ⋆
        array64 (workPtr + BitVec.ofNat 64 L.o17) sb0.tmpBetaWs ⋆
        bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs) ∧
-    (∀ (ows' probW' stW' : List (BitVec 64)) (sb' : L0C1Bufs),
+    (∀ (ows' probW' stW' : List (BitVec 64)) (sb' : L0C1Bufs) (tailBs' : List UInt8),
       ows'.length = 8 → probW'.length = 10 → stW'.length = 39 → L0C1BufsWf n p M maxD sb' →
+      tailBs'.length = tailBs.length →
       ∃ wb' : List UInt8,
         wb'.length = wb.length ∧
         bytes64 ows' = wb'.take 64 ∧
@@ -321,7 +324,7 @@ public structure CbWorkCarveRes (L : CbWorkOffs) (workPtr : BitVec 64) (wb : Lis
          array64 (workPtr + BitVec.ofNat 64 L.o15) sb'.tileMpCntWs ⋆
          array64 (workPtr + BitVec.ofNat 64 L.o16) sb'.cjWs ⋆
          array64 (workPtr + BitVec.ofNat 64 L.o17) sb'.tmpBetaWs ⋆
-         bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs) = bytes workPtr wb')
+         bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs') = bytes workPtr wb')
 
 public theorem l0c1_work_carve {workPtr : BitVec 64} {wb : List UInt8}
     {n p M maxD : Nat}
@@ -454,7 +457,7 @@ public theorem l0c1_work_carve {workPtr : BitVec 64} {wb : List UInt8}
     rw [h64, hd64, hS0, hS1, hS2, hS3, hS4, hS5, hS6, hS7, hS8, hS9, hS10, hS11, hS12, hS13, hS14,
       hS15, hS16, hS17]
     dsimp only [sb0]; simp only [sep_assoc]; rfl
-  · intro ows' probW' stW' sb' howL hprL hstL hwf'
+  · intro ows' probW' stW' sb' tailBs' howL hprL hstL hwf' htail'L
     exact l0c1_work_rejoin (o0 := L.o0) (o1 := L.o1) (o2 := L.o2) (o3 := L.o3) (o4 := L.o4)
       (o5 := L.o5) (o6 := L.o6) (o7 := L.o7) (o8 := L.o8) (o9 := L.o9) (o10 := L.o10)
       (o11 := L.o11) (o12 := L.o12) (o13 := L.o13) (o14 := L.o14) (o15 := L.o15)
@@ -464,7 +467,7 @@ public theorem l0c1_work_carve {workPtr : BitVec 64} {wb : List UInt8}
       (by rw [h9d]; omega) (by rw [h10d, hstrEq]) (by rw [h11d]; omega) (by rw [h12d])
       (by rw [h13d]) (by rw [h14d]; omega) (by rw [h15d]; omega) (by rw [h16d]; omega)
       (by rw [h17d]; omega) (by rw [h18d]; omega)
-      ho18Le (by simp [List.length_drop]) hw60 ows' probW' stW' sb' howL hprL hstL hwf'
+      ho18Le (by rw [htail'L, List.length_drop]) hw60 ows' probW' stW' sb' howL hprL hstL hwf'
 
 /-- Splits `array64 certPtr cws` into `[0..8)`, `lam0` (`[8..8+p)`), optional `comp_id`
 (`[8+p..8+2*p)`), and tail `[hdr_tail..)` for `l0c1_validate_prob` and `L0C1CertRo`! -/
@@ -598,14 +601,16 @@ public theorem wp_join_same_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (Expr.group bodies entry) m :=
   wp_join_same P hbody hentry
 
-public theorem parsedL0C1Prob_split {bufPtr probOutPtr : BitVec 64} {pws : List (BitVec 64)}
+public theorem parsedL0C1Prob_bytes_eq {bufPtr : BitVec 64} {pws : List (BitVec 64)}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs}
     (hLay : ParsedL0C1ProbLayout bufPtr pws ps pb) :
     pb.xWs.length = ps.n.toNat * ps.p.toNat ∧ pb.yWs.length = ps.n.toNat ∧
     pb.lpWs.length = ps.p.toNat ∧ pb.lnWs.length = ps.p.toNat ∧
     pb.rhoWs.length = ps.p.toNat ∧ pb.loWs.length = ps.p.toNat ∧ pb.hiWs.length = ps.p.toNat ∧
-    (bytes bufPtr (bytes64 pws) ⋆ BwenL0C1ProbMem probOutPtr ps) =
-      (L0C1ProbMem probOutPtr ps pb ⋆ array64 bufPtr (pws.take 8)) := by
+    bytes bufPtr (bytes64 pws) =
+      (array64 bufPtr (pws.take 8) ⋆ array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+       array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆
+       array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs) := by
   rcases hLay with ⟨_, _, _, _, _, _, _, _, _, hn1, hnM, hp1, hpM, hsz, _,
     hpX, hpY, hpLp, hpLn, hpRho, hpLo, hpHi, hxW, hyW, hlpW, hlnW, hrhoW, hloW, hhiW⟩
   have hlen : pws.length = 8 + ps.n.toNat * ps.p.toNat + ps.n.toNat + 5 * ps.p.toNat := by
@@ -655,8 +660,20 @@ public theorem parsedL0C1Prob_split {bufPtr probOutPtr : BitVec 64} {pws : List 
   have hDropNil : pws.drop (8 + ps.n.toNat * ps.p.toNat + ps.n.toNat + 4 * ps.p.toNat +
     ps.p.toNat) = [] := by
     apply List.drop_eq_nil_of_le; omega
-  rw [hDropNil]; change ((_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ emp)))))))) ⋆ _) = _
-  rw [sep_emp]; unfold L0C1ProbMem; ac_rfl
+  rw [hDropNil]; change (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ (_ ⋆ emp)))))))) = _
+  rw [sep_emp]; ac_rfl
+
+public theorem parsedL0C1Prob_split {bufPtr probOutPtr : BitVec 64} {pws : List (BitVec 64)}
+    {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs}
+    (hLay : ParsedL0C1ProbLayout bufPtr pws ps pb) :
+    pb.xWs.length = ps.n.toNat * ps.p.toNat ∧ pb.yWs.length = ps.n.toNat ∧
+    pb.lpWs.length = ps.p.toNat ∧ pb.lnWs.length = ps.p.toNat ∧
+    pb.rhoWs.length = ps.p.toNat ∧ pb.loWs.length = ps.p.toNat ∧ pb.hiWs.length = ps.p.toNat ∧
+    (bytes bufPtr (bytes64 pws) ⋆ BwenL0C1ProbMem probOutPtr ps) =
+      (L0C1ProbMem probOutPtr ps pb ⋆ array64 bufPtr (pws.take 8)) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, hbEq⟩ := parsedL0C1Prob_bytes_eq hLay
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, ?_⟩
+  rw [hbEq]; unfold L0C1ProbMem; ac_rfl
 
 /-! ## 2. `bwen_l0_card_check_bytes_wp` Sub-AST Slices & Modular Proof (Function 19) -/
 
@@ -682,7 +699,8 @@ c0_subexpr! cbAfterMinEffSub from cbAfterGuardsSub at
 set_option maxRecDepth 2000 in
 c0_subexpr! cbAfterParseSub from cbAfterMinEffSub at
   [after_call "l0c1_work_bytes",
-   to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, body 0, to_jnz 1, jnzF,
    to_group 1, body 0, to_jnz 1, jnzF,
    after_call "l0c1_parse_prob_bytes", to_jnz 1, jnzT]
 
@@ -692,7 +710,10 @@ c0_subexpr! cbAfterValSub from cbAfterParseSub at
    after_call "l0c1_validate_prob", to_jnz 1, jnzT]
 
 set_option maxRecDepth 2000 in
-c0_subexpr! cbCsInitSub from cbAfterValSub at
+c0_subexpr! cbAfterObbtSub from cbAfterValSub at [to_group 1, body 0]
+
+set_option maxRecDepth 2000 in
+c0_subexpr! cbCsInitSub from cbAfterObbtSub at
   [after_call "f64_mul_hi", after_call "f64_sub_lo", to_group 1, entry, to_jnz 1, jnzT, to_jnz 1,
     jnzT]
 
@@ -707,7 +728,8 @@ c0_subexpr! cbAfterCsSub from cbScalarsSub at [to_loop 1]
 set_option maxRecDepth 2000 in
 c0_subexpr! cbAfterReplaySub from cbAfterCsSub at
   [body 0, to_jnz 1, jnzF,
-   after_call "l0c1_replay_stream", to_jnz 1, jnzT]
+   after_call "l0c1_replay_stream", to_jnz 1, jnzT,
+   after_call "l0c1_certify_unseen_x", to_jnz 1, jnzT]
 
 public theorem array64_one (a x : BitVec 64) : array64 a [x] = cell64 a x := by
   change (cell64 a x ⋆ emp) = cell64 a x; rw [sep_emp]
@@ -958,9 +980,10 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {pb cb wb : List UInt8} {pws cws : List (BitVec 64)}
     {psP : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs} {P : UnifiedProb}
     {stR : BwenL0C1StateStruct} {sbR : L0C1Bufs}
-    {o2 o18 : Nat} {tailBs : List UInt8} {R RoutSh : Mem 64 → Prop} {mR : Mem 64}
+    {R RoutSh : Mem 64 → Prop} {mR : Mem 64}
     (hLayout : ParsedL0C1ProbLayout probPtr pws psP pbP)
     (hValP : ValidatedL0C1Prob psP pbP P)
+    (hDecP : decodeProbWords pws = some P)
     (hValidP : L0C1ValidProb P (fun j => f64ValRat (((cws.drop 8).take ph3.toNat).getD j.val 0#64))
       flagsBit (cws.getD 6 0#64).toNat
       (fun j => if l0c1HasCompDist flagsBit then (((cws.drop (8 +
@@ -970,7 +993,7 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hcwsGe8 : 8 ≤ cws.length)
     (hMagic : cws.getD 0 0#64 = l0c1Magic) (hVer : cws.getD 1 0#64 = l0c1Version)
     (hTolF : f64IsFinite (cws.getD 2 0#64) = true) (hTolNN : 0 ≤ f64ValRat (cws.getD 2 0#64))
-    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64)
+    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64)
     (hM1 : 1 ≤ l0c1PoolM flagsBit) (hMM : l0c1PoolM flagsBit ≤ l0c1MaxM)
     (hd1 : 1 ≤ l0c1MaxDepth flagsBit) (hdM : l0c1MaxDepth flagsBit ≤ ph3.toNat + 2)
     (hDminOk : if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧
@@ -1002,24 +1025,14 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         array64 stPtr (l0c1StList stR) ⋆
         array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh) mR)
     (hPackOut : ∀ (ows : List (BitVec 64)) (mF : Mem 64), ows.length = 8 →
-      (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
-        L0C1StateMem stPtr stR sbR ⋆
-        array64 certPtr cws ⋆ array64 probPtr (pws.take 8) ⋆
-        array64 workPtr ows ⋆ bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R) mF →
+      (array64 workPtr ows ⋆ array64 stPtr (l0c1StList stR) ⋆
+        array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh) mF →
       ∃ wb' : List UInt8, wb'.length = wb.length ∧
         bytes64 ows = wb'.take 64 ∧
         bytes64 sbR.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
         bytes64 sbR.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
           (l0c1PoolM flagsBit * ph3.toNat)) ∧
         (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) mF)
-    (hRejOut : ∀ (ows : List (BitVec 64)) (mF : Mem 64), ows.length = 8 →
-      (array64 workPtr ows ⋆
-        array64 stPtr (l0c1StList stR) ⋆
-        array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh) mF →
-      (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
-        L0C1StateMem stPtr stR sbR ⋆
-        array64 certPtr cws ⋆ array64 probPtr (pws.take 8) ⋆
-        array64 workPtr ows ⋆ bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R) mF)
     (hQ : ∀ (rc : BitVec 64) (wOut : List UInt8) (m' : Mem 64),
       wOut.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wOut ⋆ R) m' →
@@ -1029,11 +1042,11 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold cbAfterReplaySub
   let lam0Ws := (cws.drop 8).take ph3.toNat
   let compWs := (cws.drop (8 + ph3.toNat)).take ph3.toNat
-  -- Step 9: `okR = true`! Compute `best_p`, `gap_hi`, write 8 output header words, return `1`!
+  -- Step 9: `okR = true` & unseen `X` certified! Write 8 output header words, return `1`!
   have hpHiL : sbR.poolPHiWs.length = l0c1PoolM flagsBit := by
     have h := hWfR.1; rwa [hPoolMEq] at h
   have h0LtM : 0 < sbR.poolPHiWs.length := by omega
-  rw [l0c1StMem_split_out4] at hmRUnp hRejOut
+  rw [l0c1StMem_split_out4] at hmRUnp hPackOut
   sym =>
     fsteps_nogrp
     fcall hSubHi; rename_i gapHi hGapHi
@@ -1041,9 +1054,8 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hJeGap : J () mR := by
         apply hJ () mR; sym => fsteps; tactic =>
           refine (hPackOut [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 5#64, 0#64, 0#64, 0#64] _ rfl
-            (hRejOut _ _ rfl ?_)).elim fun wb' ⟨hwb'L, _, _, _, hwb'M⟩ =>
+            (by framecalc)).elim fun wb' ⟨hwb'L, _, _, _, hwb'M⟩ =>
             hQ 0#64 wb' _ hwb'L (Or.inl rfl) hwb'M (fun h => nomatch h)
-          framecalc
       clear hJ
       sym =>
         fsteps_nogrp
@@ -1067,7 +1079,7 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               let owsFin : List (BitVec 64) :=
                 [1#64, stR.minDLo, sbR.poolPHiWs.getD 0 0#64, gapOut, 0#64,
                  stR.leavesChecked, stR.poolLen, poolMBV]
-              refine (hPackOut owsFin _ rfl (hRejOut owsFin _ rfl ?_)).elim
+              refine (hPackOut owsFin _ rfl ?_).elim
                 fun wb' ⟨hwb'L, howsEq, hpHiEq, hpBetaEq, hwb'M⟩ =>
                 hQ 1#64 wb' _ hwb'L (Or.inr rfl) hwb'M fun _ => ?_
               · dsimp only [owsFin]
@@ -1077,7 +1089,7 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   stR.poolLen.toNat, l0c1PoolM flagsBit, l0c1MaxDepth flagsBit,
                   hpwsB, hcwsB, howsEq, hcwsGe8, hMagic, hVer, rfl, hFlagsEq.symm, hKEq.symm,
                   hDminEq.symm, rfl, rfl, hTolF, hTolNN,
-                  hFlagsMask, rfl, hM1, hMM, rfl, hd1, hDminOk,
+                  ⟨hFlagsMask, P, hDecP⟩, rfl, hM1, hMM, rfl, hd1, hDminOk,
                   rfl, rfl, hmdFin, hBestPF, hGapOutF, rfl, hlcPos,
                   by dsimp only [owsFin]; apply BitVec.eq_of_toNat_eq; simp,
                   by dsimp only [owsFin]; apply BitVec.eq_of_toNat_eq; change poolMBV.toNat =
@@ -1124,6 +1136,42 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       exact congrArg (fun k => (cws.getD k 0#64).toNat) (by omega)
                     · rw [ite_eq_right hcd, ite_eq_right hcd]
                   rw [hlamEq, hcompEq, ← hPoolMEq]; exact hInvR
+
+@[expose] public def cbBufsEffSh (certPtr workPtr : BitVec 64)
+    (o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 : Nat)
+    (psEff : BwenL0C1ProbStruct) (pbP : L0C1ProbBufs) (cws : List (BitVec 64))
+    (sb0 : L0C1Bufs) (Rtail : Mem 64 → Prop) : Mem 64 → Prop :=
+  Shield (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psEff pbP ⋆
+    array64 certPtr cws ⋆
+    array64 (workPtr + BitVec.ofNat 64 o0) sb0.poolPHiWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o1) sb0.poolBetaWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o4) sb0.w2nWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o5) sb0.colNormHiWs ⋆
+    array (t := i8) (workPtr + BitVec.ofNat 64 o7) sb0.stackAssignBs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o8) sb0.stackMmWs ⋆
+    array (t := i8) (workPtr + BitVec.ofNat 64 o9) sb0.tileAssignBs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o10) sb0.tileThetaWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o11) sb0.tileF64Ws ⋆
+    array64 (workPtr + BitVec.ofNat 64 o12) sb0.tileU64Ws ⋆
+    array64 (workPtr + BitVec.ofNat 64 o13) sb0.tileClGWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o14) sb0.tileMpMaxWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o15) sb0.tileMpCntWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o16) sb0.cjWs ⋆
+    array64 (workPtr + BitVec.ofNat 64 o17) sb0.tmpBetaWs ⋆ Rtail)
+
+@[expose] public def cbOutEffSh (certPtr workPtr : BitVec 64) (o2 : Nat)
+    (psEff : BwenL0C1ProbStruct) (pbR : L0C1ProbBufs)
+    (stR : BwenL0C1StateStruct) (sbR : L0C1Bufs)
+    (cws : List (BitVec 64)) (Rtail : Mem 64 → Prop) : Mem 64 → Prop :=
+  Shield (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psEff pbR ⋆
+    array64 stR.pPoolBeta sbR.poolBetaWs ⋆ array64 stR.pWork2n sbR.w2nWs ⋆
+    array64 stR.pColNormHi sbR.colNormHiWs ⋆ array (t := i8) stR.pColNormOk sbR.colNormOkBs ⋆
+    array (t := i8) stR.pStackAssign sbR.stackAssignBs ⋆ array64 stR.pStackMm sbR.stackMmWs ⋆
+    array (t := i8) stR.pTileAssign sbR.tileAssignBs ⋆ array64 stR.pTileTheta sbR.tileThetaWs ⋆
+    array64 stR.pTileF64 sbR.tileF64Ws ⋆ array64 stR.pTileU64 sbR.tileU64Ws ⋆
+    array64 stR.pTileClG sbR.tileClGWs ⋆ array64 stR.pTileMpMax sbR.tileMpMaxWs ⋆
+    array64 stR.pTileMpCnt sbR.tileMpCntWs ⋆ array64 stR.pCjBuf sbR.cjWs ⋆
+    array64 stR.pTmpBeta sbR.tmpBetaWs ⋆ array64 certPtr cws ⋆ Rtail)
 
 @[expose] public def cbBufsInitSh (probPtr certPtr workPtr : BitVec 64)
     (o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 o18 : Nat)
@@ -1220,6 +1268,20 @@ public theorem cb_cs_pack_out {P0 P1 S A0 A1 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A
     (P0 ⋆ C ⋆ (H ⋆ A0 ⋆ A1 ⋆ P1 ⋆ S ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
       A15 ⋆ A16 ⋆ A17 ⋆ A18) ⋆ R) := by ac_rfl
 
+public theorem cb_cs_rep_eff {H S C6 Pr C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 Rt
+    : Mem 64 → Prop} :
+    (H ⋆ S ⋆ C6 ⋆ (Pr ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ Rt)) =
+    (Pr ⋆ (S ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ C6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆
+      A17) ⋆ (C ⋆ (H ⋆ Rt))) := by ac_rfl
+
+public theorem cb_cs_pack_eff {Pr S A0 A1 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 C H
+    Rt : Mem 64 → Prop} :
+    (H ⋆ S ⋆ A6 ⋆ (Pr ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ Rt)) =
+    (Pr ⋆ (S ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆
+      A17) ⋆ C ⋆ H ⋆ Rt) := by ac_rfl
+
 public theorem with_wp_st_mem {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
     {e : Expr Val Cont ts} {P : Mem 64 → Prop} {m : Mem 64}
     (h : P m) (k : ∀ m' : Mem 64, P m' → wp Γ Q X e m') : wp Γ Q X e m := k m h
@@ -1228,17 +1290,18 @@ set_option maxRecDepth 2000 in
 public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
     (hReplay : Γ.Has "l0c1_replay_stream" l0c1ReplayStreamSpec)
+    (hCertUnseenX : Γ.Has "l0c1_certify_unseen_x" l0c1CertifyUnseenXSpec)
     {probPtr certPtr workPtr clenW flagsBit kBit dminBit nCompsBit poolMBV maxDBV ph2 ph3 compPtrV :
       BitVec 64}
     {pb cb wb : List UInt8} {pws cws : List (BitVec 64)}
-    {psP : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs} {P : UnifiedProb}
-    {stInit : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tailBs : List UInt8}
-    {R : Mem 64 → Prop} {mCs : Mem 64}
+    {psP psEff : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs} {P : UnifiedProb}
+    {stInit : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
+    {R Rtail : Mem 64 → Prop} {mCs : Mem 64}
     (hclenDiv : clenW.toNat = cws.length) (hcwsGe8 : 8 ≤ cws.length) (hcb60 : cb.length < 2 ^ 60)
     (hcwsTail : 8 + ph3.toNat + (if l0c1HasCompDist flagsBit then ph3.toNat else 0) ≤ cws.length)
     (hMagic : cws.getD 0 0#64 = l0c1Magic) (hVer : cws.getD 1 0#64 = l0c1Version)
     (hTolF : f64IsFinite (cws.getD 2 0#64) = true) (hTolNN : 0 ≤ f64ValRat (cws.getD 2 0#64))
-    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64)
+    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64)
     (hDminOk : if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧
       0 < f64ValRat dminBit else dminBit = 0#64)
     (hpM : ph3.toNat ≤ l0c1MaxP)
@@ -1253,16 +1316,6 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ph3.toNat)) else 0#64)
     (hLayout : ParsedL0C1ProbLayout probPtr pws psP pbP)
     (hpwsB : bytes64 pws = pb) (hcwsB : bytes64 cws = cb)
-    (hCertArr : bytes certPtr cb = array64 certPtr cws)
-    (hProbSp :
-      pbP.xWs.length = psP.n.toNat * psP.p.toNat ∧ pbP.yWs.length = psP.n.toNat ∧
-      pbP.lpWs.length = psP.p.toNat ∧ pbP.lnWs.length = psP.p.toNat ∧
-      pbP.rhoWs.length = psP.p.toNat ∧ pbP.loWs.length = psP.p.toNat ∧
-      pbP.hiWs.length = psP.p.toNat ∧
-      (bytes probPtr (bytes64 pws) ⋆ BwenL0C1ProbMem (workPtr + BitVec.ofNat 64 (64 +
-        l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8)) psP) =
-        (L0C1ProbMem (workPtr + BitVec.ofNat 64 (64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit *
-          ph3.toNat * 8)) psP pbP ⋆ array64 probPtr (pws.take 8)))
     (hCertSp :
       ((cws.drop 8).take ph3.toNat).length = ph3.toNat ∧
       (l0c1HasCompDist flagsBit = true → ((cws.drop (8 + ph3.toNat)).take ph3.toNat).length =
@@ -1280,6 +1333,11 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            if l0c1HasCompDist flagsBit then ph3.toNat else 0)))
            (cws.drop (8 + ph3.toNat + if l0c1HasCompDist flagsBit then ph3.toNat else 0))))
     (hValP : ValidatedL0C1Prob psP pbP P)
+    (hValEff : ValidatedL0C1Prob psEff pbP P)
+    (hObbtHyp : l0c1HasObbt flagsBit = true →
+      let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+      psEff.pHi = (workPtr + BitVec.ofNat 64 L.o17) + BitVec.ofNat 64 (8 * P.p) ∧
+      (∀ j : Fin P.p, P.lo j = some 0) ∧ (∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j))
     (hValidP : L0C1ValidProb P (fun j => f64ValRat (((cws.drop 8).take ph3.toNat).getD j.val 0#64))
       flagsBit nCompsBit.toNat
       (fun j => if l0c1HasCompDist flagsBit then (((cws.drop (8 +
@@ -1312,44 +1370,48 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         if l0c1HasCompDist flagsBit then ph3.toNat else 0) ∧
       stInit.leavesChecked = 0#64 ∧ stInit.deltaMin = dminBit ∧ stInit.minDLo = ivPInfBits)
     (hCsOk : CsConstsOk P.n stInit.nCoeffHi stInit.etaN)
-    (hWorkRejoin : ∀ (hdrW probW stW : List (BitVec 64)) (sb : L0C1Bufs),
-      hdrW.length = 8 → probW.length = 10 → stW.length = 39 →
-      L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sb →
+    (hPackCb : ∀ (ows : List (BitVec 64)) (pbR : L0C1ProbBufs) (stR : BwenL0C1StateStruct)
+      (sbR : L0C1Bufs) (mF : Mem 64),
+      let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+      ows.length = 8 →
+      stR.pPoolPHi = workPtr + BitVec.ofNat 64 L.o0 →
+      stR.pPoolBeta = workPtr + BitVec.ofNat 64 L.o1 →
+      stR.pWork2n = workPtr + BitVec.ofNat 64 L.o4 →
+      stR.pColNormHi = workPtr + BitVec.ofNat 64 L.o5 →
+      stR.pColNormOk = workPtr + BitVec.ofNat 64 L.o6 →
+      stR.pStackAssign = workPtr + BitVec.ofNat 64 L.o7 →
+      stR.pStackMm = workPtr + BitVec.ofNat 64 L.o8 →
+      stR.pTileAssign = workPtr + BitVec.ofNat 64 L.o9 →
+      stR.pTileTheta = workPtr + BitVec.ofNat 64 L.o10 →
+      stR.pTileF64 = workPtr + BitVec.ofNat 64 L.o11 →
+      stR.pTileU64 = workPtr + BitVec.ofNat 64 L.o12 →
+      stR.pTileClG = workPtr + BitVec.ofNat 64 L.o13 →
+      stR.pTileMpMax = workPtr + BitVec.ofNat 64 L.o14 →
+      stR.pTileMpCnt = workPtr + BitVec.ofNat 64 L.o15 →
+      stR.pCjBuf = workPtr + BitVec.ofNat 64 L.o16 →
+      stR.pTmpBeta = workPtr + BitVec.ofNat 64 L.o17 →
+      pbR.xWs = pbP.xWs → pbR.yWs = pbP.yWs → pbR.lpWs = pbP.lpWs → pbR.lnWs = pbP.lnWs →
+      pbR.rhoWs = pbP.rhoWs → pbR.loWs = pbP.loWs → pbR.hiWs.length = ph3.toNat →
+      (l0c1HasObbt flagsBit = false → pbR.hiWs = pbP.hiWs) →
+      L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sbR →
+      (L0C1ProbMem (workPtr + BitVec.ofNat 64 L.o2) psEff pbR ⋆
+        L0C1StateMem (workPtr + BitVec.ofNat 64 L.o3) stR sbR ⋆
+        array64 certPtr cws ⋆ array64 workPtr ows ⋆ Rtail) mF →
       ∃ wb' : List UInt8, wb'.length = wb.length ∧
-        bytes64 hdrW = wb'.take 64 ∧
-        bytes64 sb.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
-        bytes64 sb.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
+        bytes64 ows = wb'.take 64 ∧
+        bytes64 sbR.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
+        bytes64 sbR.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
           (l0c1PoolM flagsBit * ph3.toNat)) ∧
-        (let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
-         array64 workPtr hdrW ⋆ array64 (workPtr + BitVec.ofNat 64 L.o0) sb.poolPHiWs ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o1) sb.poolBetaWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o2) probW ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o3) stW ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o4) sb.w2nWs ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o5) sb.colNormHiWs ⋆
-           array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb.colNormOkBs ⋆
-         array (t := i8) (workPtr + BitVec.ofNat 64 L.o7) sb.stackAssignBs ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o8) sb.stackMmWs ⋆
-         array (t := i8) (workPtr + BitVec.ofNat 64 L.o9) sb.tileAssignBs ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o10) sb.tileThetaWs ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o11) sb.tileF64Ws ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o12) sb.tileU64Ws ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o13) sb.tileClGWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o14) sb.tileMpMaxWs ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o15) sb.tileMpCntWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 L.o16) sb.cjWs ⋆
-         array64 (workPtr + BitVec.ofNat 64 L.o17) sb.tmpBetaWs ⋆
-           bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs) =
-        bytes workPtr wb')
+        (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) mF)
     (hmCs :
       let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
       (cell64 (workPtr + BitVec.ofNat 64 L.o3 + 88#64) stInit.pColNormOk ⋆
         array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
         Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
           l0c1StCnOkRest (workPtr + BitVec.ofNat 64 L.o3) stInit ⋆
-          cbBufsInitSh probPtr certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
-            L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 L.o18
-            pb psP cws sb0 tailBs R)) mCs)
+          cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
+            L.o12 L.o13 L.o14 L.o15 L.o16 L.o17
+            psEff pbP cws sb0 Rtail)) mCs)
     (hQ : ∀ (rc : BitVec 64) (wOut : List UInt8) (m' : Mem 64),
       wOut.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wOut ⋆ R) m' →
@@ -1364,7 +1426,7 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   let o4 := L.o4; let o5 := L.o5; let o6 := L.o6; let o7 := L.o7
   let o8 := L.o8; let o9 := L.o9; let o10 := L.o10; let o11 := L.o11
   let o12 := L.o12; let o13 := L.o13; let o14 := L.o14; let o15 := L.o15
-  let o16 := L.o16; let o17 := L.o17; let o18 := L.o18
+  let o16 := L.o16; let o17 := L.o17
   change wp Γ Q X (cbAfterCsSub certPtr workPtr clenW poolMBV ph3
     (workPtr + BitVec.ofNat 64 o2) (certPtr + 64#64) compPtrV (workPtr + BitVec.ofNat 64 o3)) mCs
   unfold cbAfterCsSub
@@ -1376,12 +1438,12 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hcws58 : cws.length < 2 ^ 58 := by
     have : 8 * cws.length = cb.length := by rw [← hcwsB, bytes64_length]
     omega
-  let RbufsInit : Mem 64 → Prop :=
-    cbBufsInitSh probPtr certPtr workPtr o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 o18
-      pb psP cws sb0 tailBs R
+  let RbufsEff : Mem 64 → Prop :=
+    cbBufsEffSh certPtr workPtr o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17
+      psEff pbP cws sb0 Rtail
   let RcnLoopSh : Mem 64 → Prop :=
     Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
-      l0c1StCnOkRest (workPtr + BitVec.ofNat 64 o3) stInit ⋆ RbufsInit)
+      l0c1StCnOkRest (workPtr + BitVec.ofNat 64 o3) stInit ⋆ RbufsEff)
   have hmCs' : (cell64 (workPtr + BitVec.ofNat 64 o3 + 88#64) stInit.pColNormOk ⋆
       array (t := i8) (workPtr + BitVec.ofNat 64 o6) sb0.colNormOkBs ⋆ RcnLoopSh) mCs := hmCs
   clear hmCs
@@ -1413,45 +1475,19 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       absurd (hcnZero j.val (by have := j.isLt; omega)) hnz
     let Rrep : Mem 64 → Prop :=
       array64 certPtr cws ⋆
-      (array64 probPtr (pws.take 8) ⋆
-       array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
-       bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R)
-    have hmRep : (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
+      (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆ Rtail)
+    have hmRep : (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psEff pbP ⋆
         L0C1StateMem (workPtr + BitVec.ofNat 64 o3) stInit sbInit ⋆ Rrep) mC := by
       have hmC' : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64,
         0#64] ⋆
           BwenL0C1StateMem (workPtr + BitVec.ofNat 64 o3) stInit ⋆
-          array (t := i8) (workPtr + BitVec.ofNat 64 o6) cnOk ⋆ RbufsInit) mC := by
-        rw [l0c1StMem_split_cnOk]; dsimp only [RcnLoopSh] at hmC; unfold Shield at hmC;
+          array (t := i8) (workPtr + BitVec.ofNat 64 o6) cnOk ⋆ RbufsEff) mC := by
+        rw [l0c1StMem_split_cnOk]; dsimp only [RcnLoopSh] at hmC; unfold Shield at hmC
         exact sep_cast hmC (by ac_rfl)
-      dsimp only [RbufsInit] at hmC'; unfold cbBufsInitSh Shield at hmC'
-      have h1 : ((bytes probPtr (bytes64 pws) ⋆
-        BwenL0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP) ⋆
-          (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
-           BwenL0C1StateMem (workPtr + BitVec.ofNat 64 o3) stInit ⋆
-           array (t := i8) (workPtr + BitVec.ofNat 64 o6) cnOk ⋆
-           array64 certPtr cws ⋆ array64 (workPtr + BitVec.ofNat 64 o0) sb0.poolPHiWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o1) sb0.poolBetaWs ⋆
-             array64 (workPtr + BitVec.ofNat 64 o4) sb0.w2nWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o5) sb0.colNormHiWs ⋆
-             array (t := i8) (workPtr + BitVec.ofNat 64 o7) sb0.stackAssignBs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o8) sb0.stackMmWs ⋆
-             array (t := i8) (workPtr + BitVec.ofNat 64 o9) sb0.tileAssignBs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o10) sb0.tileThetaWs ⋆
-             array64 (workPtr + BitVec.ofNat 64 o11) sb0.tileF64Ws ⋆
-           array64 (workPtr + BitVec.ofNat 64 o12) sb0.tileU64Ws ⋆
-             array64 (workPtr + BitVec.ofNat 64 o13) sb0.tileClGWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o14) sb0.tileMpMaxWs ⋆
-             array64 (workPtr + BitVec.ofNat 64 o15) sb0.tileMpCntWs ⋆
-           array64 (workPtr + BitVec.ofNat 64 o16) sb0.cjWs ⋆
-             array64 (workPtr + BitVec.ofNat 64 o17) sb0.tmpBetaWs ⋆
-           bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R)) mC := by
-        rw [hpwsB]; exact cb_cs_rep1 ▸ hmC'
-      have ho2Def : o2 = 64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8 := rfl
-      rw [ho2Def, hProbSp.2.2.2.2.2.2.2, ← ho2Def] at h1
+      dsimp only [RbufsEff] at hmC'; unfold cbBufsEffSh Shield at hmC'
       unfold L0C1StateMem; rw [hF0, hF1, hF4, hF5, hF6, hF7, hF8, hF9, hF10, hF11, hF12, hF13, hF14,
         hF15, hF16, hF17]
-      dsimp only [sbInit, Rrep]; exact cb_cs_rep2 ▸ h1
+      dsimp only [sbInit, Rrep]; exact cb_cs_rep_eff ▸ hmC'
     have hCertRoRep : L0C1CertRo stInit.flags (certPtr +
       64#64) compPtrV certPtr lam0Ws compWs cws Rrep := by
       rw [hFfl, hCompPtrEq]; dsimp only [lam0Ws, compWs, Rrep]
@@ -1463,8 +1499,8 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (vs := (workPtr + BitVec.ofNat 64 o2, certPtr + 64#64, compPtrV, certPtr, clenW,
             workPtr + BitVec.ofNat 64 o3, ())) rfl
           (hReplay _ mC _ X
-            ⟨psP, pbP, P, lam0Ws, compWs, cws, stInit, sbInit, Rrep, hmRep,
-              hCertRoRep, hValP, by rw [hPp]; exact hCertSp.1,
+            ⟨psEff, pbP, P, lam0Ws, compWs, cws, stInit, sbInit, Rrep, hmRep,
+              hCertRoRep, hValEff, by rw [hPp]; exact hCertSp.1,
               fun hcd => by rw [hFfl] at hcd; rw [hPp]; exact hCertSp.2.1 hcd,
               hclenDiv, hcwsGe8, hcws58,
               by rw [hFcp, BitVec.toNat_ofNat,
@@ -1478,99 +1514,128 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               by rw [hFd, hMaxDEq]; exact hd1,
               by rw [hFd, hMaxDEq, hPp]; exact hdM,
               hFpl, hFlc, hCsOk, hCnInit,
+              fun hob => by rw [hFfl] at hob; rw [hF17]; exact hObbtHyp hob,
               fun hme => by rw [hFfl] at hme; rw [ite_eq_left hme] at hDminOk; rw [hFdm]; exact
                 hDminOk,
               ⟨by rw [hFfl, hFnc]; exact hValidP, hLam0Fin⟩,
-              fun okR stR sbR mR hPtR hWfR hmR hRepPost => ?_⟩)
-        have hPackOut : ∀ (ows : List (BitVec 64)) (mF : Mem 64), ows.length = 8 →
-            (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
-              L0C1StateMem (workPtr + BitVec.ofNat 64 o3) stR sbR ⋆
-              array64 certPtr cws ⋆ array64 probPtr (pws.take 8) ⋆
-              array64 workPtr ows ⋆ bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R) mF →
+              fun okR pbR stR sbR mR hPtR hxR hyR hlpR hlnR hrhoR hloR hhiRL hnoObR hWfR hmR
+                hRepPost => ?_⟩)
+        have hWfR0 : L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+            sbR := by
+          rw [← hPn, ← hPp, ← hPoolMEq, ← hMaxDEq, ← hFm, ← hFd]; exact hWfR
+        have hFailPack : ∀ (stF : BwenL0C1StateStruct) (mF : Mem 64), L0C1PtEq stF stInit →
+            (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
+              array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stF) ⋆
+              array64 stF.pPoolPHi sbR.poolPHiWs ⋆
+              cbOutEffSh certPtr workPtr o2 psEff pbR stF sbR cws Rtail) mF →
+            ∀ (ows : List (BitVec 64)) (mF' : Mem 64), ows.length = 8 →
+            (array64 workPtr ows ⋆
+              array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stF) ⋆
+              array64 stF.pPoolPHi sbR.poolPHiWs ⋆
+              cbOutEffSh certPtr workPtr o2 psEff pbR stF sbR cws Rtail) mF' →
             ∃ wb' : List UInt8, wb'.length = wb.length ∧
               bytes64 ows = wb'.take 64 ∧
               bytes64 sbR.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
               bytes64 sbR.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
                 (l0c1PoolM flagsBit * ph3.toNat)) ∧
-              (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) mF := by
-          intro ows mF howL hmF
-          have hWfR0 : L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
-            sbR := by
-            rw [← hPn, ← hPp, ← hPoolMEq, ← hMaxDEq, ← hFm, ← hFd]; exact hWfR
-          obtain ⟨wb', hwb'L, ht1, ht2, ht3, hwb'Eq⟩ :=
-            hWorkRejoin ows psP.toWords (l0c1StList stR) sbR howL rfl rfl hWfR0
-          refine ⟨wb', hwb'L, ht1, ht2, ht3, ?_⟩
-          have h1 : ((L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
-            array64 probPtr (pws.take 8)) ⋆
-              (L0C1StateMem (workPtr + BitVec.ofNat 64 o3) stR sbR ⋆
-               array64 certPtr cws ⋆ array64 workPtr ows ⋆
-                 bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R)) mF :=
-            sep_cast hmF (by ac_rfl)
-          have ho2Def : o2 = 64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8 := rfl
-          rw [ho2Def, ← hProbSp.2.2.2.2.2.2.2, ← ho2Def, hpwsB] at h1
-          rw [← hwb'Eq, hCertArr]
-          unfold BwenL0C1ProbMem L0C1StateMem BwenL0C1StateMem at h1
-          rw [l0c1StList_eq] at h1
-          rw [hPtR.1, hPtR.2.1, hPtR.2.2.1, hPtR.2.2.2.1, hPtR.2.2.2.2.1,
-            hPtR.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.2.1,
-            hPtR.2.2.2.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.2.2.2.1,
-            hPtR.2.2.2.2.2.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.2.2.2.2.2.1,
-            hPtR.2.2.2.2.2.2.2.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-            hPtR.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hPtR.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-            hF0, hF1, hF4, hF5, hF6, hF7, hF8, hF9, hF10, hF11, hF12, hF13, hF14, hF15, hF16,
-              hF17] at h1
-          exact cb_cs_pack_out ▸ h1
-        let RoutSh : Mem 64 → Prop := cbOutSh probPtr certPtr workPtr o2 o18 psP pbP stR sbR pws cws
-          tailBs R
-        have hmRUnp : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64,
-          0#64] ⋆
-            array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stR) ⋆
-            array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh) mR := by
-          unfold L0C1StateMem BwenL0C1StateMem at hmR; rw [l0c1StList_eq] at hmR
-          dsimp only [Rrep, RoutSh] at hmR ⊢; unfold cbOutSh Shield; exact sep_cast hmR (by ac_rfl)
-        have hRejOut : ∀ (ows : List (BitVec 64)) (mF : Mem 64), ows.length = 8 →
-            (array64 workPtr ows ⋆
-              array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stR) ⋆
-              array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh) mF →
-            (L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
-              L0C1StateMem (workPtr + BitVec.ofNat 64 o3) stR sbR ⋆
-              array64 certPtr cws ⋆ array64 probPtr (pws.take 8) ⋆
-              array64 workPtr ows ⋆ bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R) mF := by
-          intro ows mF _ hmF
+              (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) mF' := by
+          intro stF _ hPtF _ ows mF' howL hmF'
+          refine hPackCb ows pbR stF sbR mF' howL
+            (hPtF.1.trans hF0) (hPtF.2.1.trans hF1) (hPtF.2.2.1.trans hF4)
+            (hPtF.2.2.2.1.trans hF5) (hPtF.2.2.2.2.1.trans hF6) (hPtF.2.2.2.2.2.1.trans hF7)
+            (hPtF.2.2.2.2.2.2.1.trans hF8) (hPtF.2.2.2.2.2.2.2.1.trans hF9)
+            (hPtF.2.2.2.2.2.2.2.2.1.trans hF10) (hPtF.2.2.2.2.2.2.2.2.2.1.trans hF11)
+            (hPtF.2.2.2.2.2.2.2.2.2.2.1.trans hF12) (hPtF.2.2.2.2.2.2.2.2.2.2.2.1.trans hF13)
+            (hPtF.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hF14)
+            (hPtF.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hF15)
+            (hPtF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hF16)
+            (hPtF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hF17)
+            hxR hyR hlpR hlnR hrhoR hloR (by rw [← hPp]; exact hhiRL)
+            (fun hno => hnoObR (by rw [hFfl]; exact hno)) hWfR0 ?_
           unfold L0C1StateMem BwenL0C1StateMem; rw [l0c1StList_eq]
-          dsimp only [RoutSh] at hmF; unfold cbOutSh Shield at hmF; exact sep_cast hmF (by ac_rfl)
-        clear hmR
+          unfold cbOutEffSh Shield at hmF'; exact sep_cast hmF' (by ac_rfl)
         cases okR
-        · have hmErrPre : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64,
-            0#64, 0#64] ⋆
+        · have hmRUnp : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64,
+              0#64, 0#64] ⋆
+              array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stR) ⋆
+              array64 stR.pPoolPHi sbR.poolPHiWs ⋆
+              cbOutEffSh certPtr workPtr o2 psEff pbR stR sbR cws Rtail) mR := by
+            unfold L0C1StateMem BwenL0C1StateMem at hmR; rw [l0c1StList_eq] at hmR
+            dsimp only [Rrep] at hmR; unfold cbOutEffSh Shield; exact sep_cast hmR (by ac_rfl)
+          have hPackErr := hFailPack stR mR hPtR hmRUnp
+          have hmErrPre : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64,
+              0#64, 0#64] ⋆
               cell64 (workPtr + BitVec.ofNat 64 o3 + 32#64) stR.cert.err_code ⋆
               Shield (l0c1StErrRest (workPtr + BitVec.ofNat 64 o3) stR ⋆
-                array64 stR.pPoolPHi sbR.poolPHiWs ⋆ RoutSh)) mR := by
+                array64 stR.pPoolPHi sbR.poolPHiWs ⋆
+                cbOutEffSh certPtr workPtr o2 psEff pbR stR sbR cws Rtail)) mR := by
             rw [l0c1StMem_split_err] at hmRUnp; unfold Shield; exact sep_cast hmRUnp (by ac_rfl)
-          clear hmRUnp
-          generalize hstPtrR : workPtr + BitVec.ofNat 64 o3 = stPtrR at hmErrPre hRejOut ⊢
+          clear hmRUnp hmR
+          generalize hstPtrR : workPtr + BitVec.ofNat 64 o3 = stPtrR at hmErrPre hPackErr ⊢
           sym => fsteps; tactic =>
             rename_i hmPost
             subst hstPtrR
-            refine (hPackOut [0#64, ivNInfBits, ivPInfBits, ivPInfBits, stR.cert.err_code, 0#64,
-              0#64, 0#64] _ rfl
-              (hRejOut [0#64, ivNInfBits, ivPInfBits, ivPInfBits, stR.cert.err_code, 0#64, 0#64,
-                0#64] _ rfl ?_)).elim
-              fun wb' ⟨hwb'L, _, _, _, hwb'M⟩ =>
+            refine (hPackErr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, stR.cert.err_code, 0#64,
+              0#64, 0#64] _ rfl ?_).elim fun wb' ⟨hwb'L, _, _, _, hwb'M⟩ =>
               hQ 0#64 wb' _ hwb'L (Or.inl rfl) hwb'M (fun h => nomatch h)
             rw [l0c1StMem_split_err]; unfold Shield at hmPost; exact sep_cast hmPost (by ac_rfl)
-        obtain ⟨hplPos, hplLeM, hlcPos, hmdFin, hPoolFinR, hInvR⟩ := hRepPost rfl
+        obtain ⟨hplPos, hplLeM, hlcPos, hmdFin, hCnR, hPoolFinR, ⟨hiR, hboxR, hValR⟩, hInvR⟩ :=
+          hRepPost rfl
         rw [hFm] at hplLeM; rw [hFfl, hFk, hFdm, hFm] at hInvR
-        have hPostRep := cb_after_replay_wp (X :=
-          X) hSubHi hLayout hValP (by rw [← hNcEq]; exact hValidP) hLam0Fin hpwsB hcwsB
-          hcwsGe8 hMagic hVer hTolF hTolNN hFlagsMask hM1 hMM hd1 hdM hDminOk hkLeP
-          hPp hPoolMEq ⟨hCertSp.1, hCertSp.2.1, hCertSp.2.2.1, hCertSp.2.2.2.1, trivial⟩
-          (by rw [hFm, hFd, hMaxDEq] at hWfR; exact hWfR) hplPos hplLeM hlcPos hmdFin hPoolFinR
-            hInvR
-          hFlagsEq hKEq hDminEq hmRUnp hPackOut hRejOut hQ
-        dsimp only
+        -- Step 8b: call `l0c1_certify_unseen_x(prob, st)` to self-certify all unseen `X` columns!
         sym =>
-          fstep; tactic => exact hPostRep
+          fstep; ftactic =>
+            refine head_wp_call
+              (vs := (workPtr + BitVec.ofNat 64 o2, workPtr + BitVec.ofNat 64 o3, ())) rfl
+              (hCertUnseenX _ mR _ X
+                ⟨psEff, pbR, unifiedProbWithHi P hiR hboxR, stR, sbR, Rrep, hmR, hValR,
+                  by rw [hPtR.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtR.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hWfR,
+                  hCnR,
+                  fun okU stU mU hPtU hplU _ _ _ hlcU hmdU hmU hPostU => ?_⟩)
+            have hPtUR := l0c1PtEq_trans hPtU hPtR
+            have hmUUnp : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64,
+                0#64, 0#64] ⋆
+                array64 (workPtr + BitVec.ofNat 64 o3) (l0c1StList stU) ⋆
+                array64 stU.pPoolPHi sbR.poolPHiWs ⋆
+                cbOutEffSh certPtr workPtr o2 psEff pbR stU sbR cws Rtail) mU := by
+              unfold L0C1StateMem BwenL0C1StateMem at hmU; rw [l0c1StList_eq] at hmU
+              dsimp only [Rrep] at hmU; unfold cbOutEffSh Shield; exact sep_cast hmU (by fperm)
+            have hPackU := hFailPack stU mU hPtUR hmUUnp
+            clear hmU
+            cases okU
+            · have hmErrPre : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64,
+                  0#64, 0#64, 0#64] ⋆
+                  cell64 (workPtr + BitVec.ofNat 64 o3 + 32#64) stU.cert.err_code ⋆
+                  Shield (l0c1StErrRest (workPtr + BitVec.ofNat 64 o3) stU ⋆
+                    array64 stU.pPoolPHi sbR.poolPHiWs ⋆
+                    cbOutEffSh certPtr workPtr o2 psEff pbR stU sbR cws Rtail)) mU := by
+                rw [l0c1StMem_split_err] at hmUUnp; unfold Shield; exact sep_cast hmUUnp (by fperm)
+              clear hmUUnp
+              generalize hstPtrU : workPtr + BitVec.ofNat 64 o3 = stPtrU at hmErrPre hPackU ⊢
+              sym => fsteps; tactic =>
+                rename_i hmPost
+                subst hstPtrU
+                refine (hPackU [0#64, ivNInfBits, ivPInfBits, ivPInfBits, stU.cert.err_code, 0#64,
+                  0#64, 0#64] _ rfl ?_).elim fun wb' ⟨hwb'L, _, _, _, hwb'M⟩ =>
+                  hQ 0#64 wb' _ hwb'L (Or.inl rfl) hwb'M (fun h => nomatch h)
+                rw [l0c1StMem_split_err]; unfold Shield at hmPost; exact sep_cast hmPost (by fperm)
+            have hXFinP : ∀ (i : Fin P.n) (j : Fin P.p),
+                f64IsFinite (pbP.xWs.getD (j.val * P.n + i.val) 0#64) = true := by
+              have h := hPostU rfl; rw [hxR] at h; exact h
+            have hDecP : decodeProbWords pws = some P :=
+              exists_decodeProbWords_of_validated_allXFin hLayout hValP hXFinP
+            have hPostRep := cb_after_replay_wp (X := X) hSubHi hLayout hValP hDecP
+              (by rw [← hNcEq]; exact hValidP) hLam0Fin hpwsB hcwsB
+              hcwsGe8 hMagic hVer hTolF hTolNN hFlagsMask hM1 hMM hd1 hdM hDminOk hkLeP
+              hPp hPoolMEq ⟨hCertSp.1, hCertSp.2.1, hCertSp.2.2.1, hCertSp.2.2.2.1, trivial⟩
+              (by rw [hFm, hFd, hMaxDEq] at hWfR; exact hWfR)
+              (hplU ▸ hplPos) (hplU ▸ hplLeM) (hlcU ▸ hlcPos) (hmdU ▸ hmdFin)
+              (hplU ▸ hPoolFinR) (hplU ▸ hInvR)
+              hFlagsEq hKEq hDminEq hmUUnp hPackU hQ
+            dsimp only
+            sym =>
+              fstep; tactic => exact hPostRep
   · have hjLt : jBV.toNat < ph3.toNat := by omega
     have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
     have hStrGe : ph3.toNat ≤ bwenAlign8 ph3.toNat := by unfold bwenAlign8; omega
@@ -1586,5 +1651,433 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           by_cases hkj : k = jBV.toNat
           · rw [ite_eq_left hkj]
           · rw [ite_eq_right hkj]; exact hcnZero k (by omega)
+
+/-! ## 9. OBBT Branch Separation-Algebra & Packing Helpers -/
+
+public theorem cb_obbt_pack_err_yes {H S C6 P2 A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17
+    PX PY PLP PLN PRH PLO PHI P8 EHI TR C R : Mem 64 → Prop} :
+    (H ⋆ S ⋆ C6 ⋆ ((P2 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ EHI) ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆
+      A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ (PHI ⋆ P8 ⋆ TR ⋆ R))) =
+    ((P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ PHI) ⋆ C ⋆
+      (H ⋆ A0 ⋆ A1 ⋆ P2 ⋆ S ⋆ A4 ⋆ A5 ⋆ C6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+        A16 ⋆ A17 ⋆ (EHI ⋆ TR)) ⋆ R) := by ac_rfl
+
+public theorem cb_obbt_pack_cb_yes {P2 PX PY PLP PLN PRH PLO EHI S A0 A1 A4 A5 A6 A7 A8 A9 A10 A11
+    A12 A13 A14 A15 A16 A17 C H PHI P8 TR R : Mem 64 → Prop} :
+    ((P2 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ EHI) ⋆
+      (S ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17) ⋆
+      C ⋆ H ⋆ (PHI ⋆ P8 ⋆ TR ⋆ R)) =
+    ((P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ PHI) ⋆ C ⋆
+      (H ⋆ A0 ⋆ A1 ⋆ P2 ⋆ S ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+        A16 ⋆ A17 ⋆ (EHI ⋆ TR)) ⋆ R) := by ac_rfl
+
+public theorem cb_obbt_unp_copy {P2 PX PY PLP PLN PRH PLO PHI P8 EHI TR H S C6 C A0 A1 A4 A5 A7
+    A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 R : Mem 64 → Prop} :
+    (P2 ⋆ PHI ⋆ EHI ⋆ (S ⋆ H ⋆ C6 ⋆ P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆
+      A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ TR ⋆ R)) =
+    (S ⋆ (H ⋆ C6 ⋆ ((P2 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ EHI) ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆
+      A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ (PHI ⋆ P8 ⋆ TR ⋆ R)))) := by ac_rfl
+
+public theorem cb_obbt_unpack_nonneg {S H C6 P0 P1 C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15
+    A16 A17 A18 R : Mem 64 → Prop} :
+    (S ⋆ (H ⋆ C6 ⋆ (P0 ⋆ P1 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R))) =
+    ((P0 ⋆ P1) ⋆ (S ⋆ H ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) := by ac_rfl
+
+public theorem cb_obbt_repack_nn_fail {H S C6 Pr P8 C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15
+    A16 A17 A18 R : Mem 64 → Prop} :
+    (H ⋆ ((Pr ⋆ P8) ⋆ (S ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R))) =
+    ((Pr ⋆ P8) ⋆ (H ⋆ S ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) := by ac_rfl
+
+public theorem cb_obbt_repack_no {Pr P8 S H C6 C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16
+    A17 A18 R : Mem 64 → Prop} :
+    ((Pr ⋆ P8) ⋆ (S ⋆ H ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) =
+    (S ⋆ (H ⋆ C6 ⋆ (Pr ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+      A16 ⋆ A17 ⋆ (P8 ⋆ A18 ⋆ R)))) := by ac_rfl
+
+public theorem cb_obbt_pack_err_no {H S C6 Pr C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16
+    A17 P8 A18 R : Mem 64 → Prop} :
+    (H ⋆ S ⋆ C6 ⋆ (Pr ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+      A16 ⋆ A17 ⋆ (P8 ⋆ A18 ⋆ R))) =
+    ((Pr ⋆ P8) ⋆ (H ⋆ S ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) := by ac_rfl
+
+public theorem cb_obbt_pack_cb_no {Pr S A0 A1 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 C H
+    P8 A18 R : Mem 64 → Prop} :
+    (Pr ⋆ (S ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆
+      A17) ⋆ C ⋆ H ⋆ (P8 ⋆ A18 ⋆ R)) =
+    ((Pr ⋆ P8) ⋆ ((S ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+      A16 ⋆ A17) ⋆ C ⋆ H ⋆ A18 ⋆ R)) := by ac_rfl
+
+public theorem cb_obbt_nn_pre {Pr P8 Rest : Mem 64 → Prop} :
+    ((Pr ⋆ P8) ⋆ Rest) = (Pr ⋆ (P8 ⋆ Rest)) := by ac_rfl
+
+public theorem cb_obbt_nn_fail_sh {PrP8 S H C6 C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16
+    A17 A18 R : Mem 64 → Prop} :
+    (PrP8 ⋆ (S ⋆ H ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) =
+    (H ⋆ (PrP8 ⋆ (S ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R))) := by ac_rfl
+
+public theorem cb_obbt_nn_fail_out {P0 P1 H S C6 C A0 A1 A4 A5 A7 A8 A9 A10 A11 A12 A13 A14 A15
+    A16 A17 A18 R : Mem 64 → Prop} :
+    ((P0 ⋆ P1) ⋆ (H ⋆ S ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ R)) =
+    (P0 ⋆ C ⋆ (H ⋆ A0 ⋆ A1 ⋆ P1 ⋆ S ⋆ A4 ⋆ A5 ⋆ C6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18) ⋆ R) := by ac_rfl
+
+public theorem cb_obbt_to_copy0 {P2 PX PY PLP PLN PRH PLO PHI P8 S H C6 C A0 A1 A4 A5 A7 A8 A9
+    A10 A11 A12 A13 A14 A15 A16 A17 EHI TR R : Mem 64 → Prop} :
+    (((P2 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ PHI) ⋆ P8) ⋆
+      (S ⋆ H ⋆ C6 ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
+        A16 ⋆ A17 ⋆ (EHI ⋆ TR) ⋆ R)) =
+    (S ⋆ (P2 ⋆ PHI ⋆ EHI ⋆ H ⋆ C6 ⋆ P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆
+      A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ TR ⋆ R)) := by ac_rfl
+
+public theorem cb_obbt_to_loop0 {S P2 PHI EHI H C6 P8 PX PY PLP PLN PRH PLO C A0 A1 A4 A5 A7 A8
+    A9 A10 A11 A12 A13 A14 A15 A16 A17 TR R : Mem 64 → Prop} :
+    (S ⋆ (P2 ⋆ PHI ⋆ EHI ⋆ H ⋆ C6 ⋆ P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆
+      A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ TR ⋆ R)) =
+    (P2 ⋆ PHI ⋆ EHI ⋆ (S ⋆ H ⋆ C6 ⋆ P8 ⋆ PX ⋆ PY ⋆ PLP ⋆ PLN ⋆ PRH ⋆ PLO ⋆ C ⋆ A0 ⋆ A1 ⋆ A4 ⋆ A5 ⋆
+      A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ TR ⋆ R)) := by ac_rfl
+
+public abbrev CbPackPred (probPtr certPtr workPtr flagsBit ph2 ph3 : BitVec 64)
+    (pb cb wb : List UInt8) (cws : List (BitVec 64)) (psEff : BwenL0C1ProbStruct)
+    (pbP : L0C1ProbBufs) (R Rtail : Mem 64 → Prop) : Prop :=
+  let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+  ∀ (ows : List (BitVec 64)) (pbR : L0C1ProbBufs) (stR : BwenL0C1StateStruct)
+    (sbR : L0C1Bufs) (mF : Mem 64),
+    ows.length = 8 →
+    stR.pPoolPHi = workPtr + BitVec.ofNat 64 L.o0 →
+    stR.pPoolBeta = workPtr + BitVec.ofNat 64 L.o1 →
+    stR.pWork2n = workPtr + BitVec.ofNat 64 L.o4 →
+    stR.pColNormHi = workPtr + BitVec.ofNat 64 L.o5 →
+    stR.pColNormOk = workPtr + BitVec.ofNat 64 L.o6 →
+    stR.pStackAssign = workPtr + BitVec.ofNat 64 L.o7 →
+    stR.pStackMm = workPtr + BitVec.ofNat 64 L.o8 →
+    stR.pTileAssign = workPtr + BitVec.ofNat 64 L.o9 →
+    stR.pTileTheta = workPtr + BitVec.ofNat 64 L.o10 →
+    stR.pTileF64 = workPtr + BitVec.ofNat 64 L.o11 →
+    stR.pTileU64 = workPtr + BitVec.ofNat 64 L.o12 →
+    stR.pTileClG = workPtr + BitVec.ofNat 64 L.o13 →
+    stR.pTileMpMax = workPtr + BitVec.ofNat 64 L.o14 →
+    stR.pTileMpCnt = workPtr + BitVec.ofNat 64 L.o15 →
+    stR.pCjBuf = workPtr + BitVec.ofNat 64 L.o16 →
+    stR.pTmpBeta = workPtr + BitVec.ofNat 64 L.o17 →
+    pbR.xWs = pbP.xWs → pbR.yWs = pbP.yWs → pbR.lpWs = pbP.lpWs → pbR.lnWs = pbP.lnWs →
+    pbR.rhoWs = pbP.rhoWs → pbR.loWs = pbP.loWs → pbR.hiWs.length = ph3.toNat →
+    (l0c1HasObbt flagsBit = false → pbR.hiWs = pbP.hiWs) →
+    L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sbR →
+    (L0C1ProbMem (workPtr + BitVec.ofNat 64 L.o2) psEff pbR ⋆
+      L0C1StateMem (workPtr + BitVec.ofNat 64 L.o3) stR sbR ⋆
+      array64 certPtr cws ⋆ array64 workPtr ows ⋆ Rtail) mF →
+    ∃ wb' : List UInt8, wb'.length = wb.length ∧
+      bytes64 ows = wb'.take 64 ∧
+      bytes64 sbR.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
+      bytes64 sbR.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
+        (l0c1PoolM flagsBit * ph3.toNat)) ∧
+      (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wb' ⋆ R) mF
+
+public theorem cb_obbt_mk_pack_yes {Q : Post [i64]}
+    {probPtr certPtr workPtr flagsBit ph2 ph3 : BitVec 64}
+    {pb cb wb tailBs : List UInt8} {pws cws : List (BitVec 64)}
+    {psP : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs} {P : UnifiedProb}
+    {sb0 : L0C1Bufs} {R : Mem 64 → Prop}
+    (hwb60 : wb.length < 2 ^ 60)
+    (htailLen : (mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)).o18 +
+      tailBs.length = wb.length)
+    (htailGe : 8 * ph3.toNat ≤ tailBs.length)
+    (hPp : P.p = ph3.toNat)
+    (hLayout : ParsedL0C1ProbLayout probPtr pws psP pbP)
+    (hValP : ValidatedL0C1Prob psP pbP P)
+    (hpwsB : bytes64 pws = pb) (hCertArr : bytes certPtr cb = array64 certPtr cws)
+    (hsb0Wf : L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sb0)
+    (hWorkRejoin : ∀ (hdrW probW stW : List (BitVec 64)) (sb : L0C1Bufs) (tailBs' : List UInt8),
+      hdrW.length = 8 → probW.length = 10 → stW.length = 39 →
+      L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sb →
+      tailBs'.length = tailBs.length →
+      ∃ wb' : List UInt8, wb'.length = wb.length ∧
+        bytes64 hdrW = wb'.take 64 ∧
+        bytes64 sb.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
+        bytes64 sb.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
+          (l0c1PoolM flagsBit * ph3.toNat)) ∧
+        (let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+         array64 workPtr hdrW ⋆ array64 (workPtr + BitVec.ofNat 64 L.o0) sb.poolPHiWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o1) sb.poolBetaWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o2) probW ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o3) stW ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o4) sb.w2nWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o5) sb.colNormHiWs ⋆
+           array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb.colNormOkBs ⋆
+         array (t := i8) (workPtr + BitVec.ofNat 64 L.o7) sb.stackAssignBs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o8) sb.stackMmWs ⋆
+         array (t := i8) (workPtr + BitVec.ofNat 64 L.o9) sb.tileAssignBs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o10) sb.tileThetaWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o11) sb.tileF64Ws ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o12) sb.tileU64Ws ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o13) sb.tileClGWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o14) sb.tileMpMaxWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o15) sb.tileMpCntWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o16) sb.cjWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o17) sb.tmpBetaWs ⋆
+           bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs') =
+        bytes workPtr wb')
+    (hQ : ∀ (rc : BitVec 64) (wOut : List UInt8) (m' : Mem 64),
+      wOut.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
+      (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wOut ⋆ R) m' →
+      (rc = 1#64 → BwenL0CardCheckerBytesWitness pb cb wOut) → Q (rc, ()) m') :
+    let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+    let psEff : BwenL0C1ProbStruct := { psP with pHi := workPtr + BitVec.ofNat 64 L.o18 }
+    let Rtail : Mem 64 → Prop :=
+      array64 psP.pHi pbP.hiWs ⋆ array64 probPtr (pws.take 8) ⋆
+      bytes (workPtr + BitVec.ofNat 64 L.o18 + BitVec.ofNat 64 (8 * ph3.toNat))
+        (tailBs.drop (8 * ph3.toNat)) ⋆ R
+    (∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
+      (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 L.o3) stW' ⋆
+        array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
+        cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
+          L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 Rtail) m' → Q (0#64, ()) m') ∧
+    CbPackPred probPtr certPtr workPtr flagsBit ph2 ph3 pb cb wb cws psEff pbP R Rtail := by
+  intro L psEff Rtail
+  have hProbBytes := (parsedL0C1Prob_bytes_eq hLayout).2.2.2.2.2.2.2
+  refine ⟨?_, ?_⟩
+  · intro ows stW' m' how hstL' hm'
+    let tailBs' := bytes64 pbP.hiWs ++ tailBs.drop (8 * ph3.toNat)
+    have hhiLP : pbP.hiWs.length = ph3.toNat := by rw [← hPp]; exact hValP.hhiL
+    have ht'L : tailBs'.length = tailBs.length := by
+      dsimp only [tailBs']; rw [List.length_append, bytes64_length, hhiLP, List.length_drop]; omega
+    have hJTail := join_u64_region (a := workPtr + BitVec.ofNat 64 L.o18)
+      (ws := pbP.hiWs) (rest := tailBs.drop (8 * ph3.toNat)) hhiLP (by
+        rw [List.length_drop]; omega)
+    obtain ⟨wb', hwb'L, _, _, _, hwb'Eq⟩ :=
+      hWorkRejoin ows psEff.toWords stW' sb0 tailBs' how rfl hstL' hsb0Wf ht'L
+    refine hQ 0#64 wb' m' hwb'L (Or.inl rfl) ?_ (fun h => nomatch h)
+    unfold cbBufsEffSh Shield L0C1ProbMem BwenL0C1ProbMem at hm'
+    dsimp only [Rtail] at hm'
+    have h1 := cb_obbt_pack_err_yes ▸ hm'
+    rw [hJTail, ← hProbBytes, hpwsB, hwb'Eq, ← hCertArr] at h1; exact h1
+  · intro ows pbR stR sbR mF how h0 h1 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17
+      hxR hyR hlpR hlnR hrhoR hloR hhiRL _ hWfR0 hmF
+    let tailBs' := bytes64 pbR.hiWs ++ tailBs.drop (8 * ph3.toNat)
+    have ht'L : tailBs'.length = tailBs.length := by
+      dsimp only [tailBs']; rw [List.length_append, bytes64_length, hhiRL, List.length_drop]; omega
+    have hJTail := join_u64_region (a := workPtr + BitVec.ofNat 64 L.o18)
+      (ws := pbR.hiWs) (rest := tailBs.drop (8 * ph3.toNat)) hhiRL (by
+        rw [List.length_drop]; omega)
+    obtain ⟨wb', hwb'L, ht1, ht2, ht3, hwb'Eq⟩ :=
+      hWorkRejoin ows psEff.toWords (l0c1StList stR) sbR tailBs' how rfl rfl hWfR0 ht'L
+    refine ⟨wb', hwb'L, ht1, ht2, ht3, ?_⟩
+    unfold L0C1ProbMem BwenL0C1ProbMem L0C1StateMem BwenL0C1StateMem at hmF
+    rw [l0c1StList_eq, h0, h1, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+      hxR, hyR, hlpR, hlnR, hrhoR, hloR] at hmF
+    dsimp only [Rtail] at hmF
+    have hm1' := cb_obbt_pack_cb_yes ▸ hmF
+    rw [hJTail, ← hProbBytes, hpwsB, hwb'Eq, ← hCertArr] at hm1'; exact hm1'
+
+public theorem cb_obbt_mk_pack_no {Q : Post [i64]}
+    {probPtr certPtr workPtr flagsBit ph2 ph3 : BitVec 64}
+    {pb cb wb tailBs : List UInt8} {pws cws : List (BitVec 64)}
+    {psP : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs}
+    {sb0 : L0C1Bufs} {R : Mem 64 → Prop}
+    (hobF : l0c1HasObbt flagsBit = false)
+    (hpwsB : bytes64 pws = pb) (hCertArr : bytes certPtr cb = array64 certPtr cws)
+    (hProbSpEq :
+      (bytes probPtr (bytes64 pws) ⋆ BwenL0C1ProbMem (workPtr + BitVec.ofNat 64 (64 +
+        l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8)) psP) =
+      (L0C1ProbMem (workPtr + BitVec.ofNat 64 (64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit *
+        ph3.toNat * 8)) psP pbP ⋆ array64 probPtr (pws.take 8)))
+    (hsb0Wf : L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sb0)
+    (hWorkRejoin : ∀ (hdrW probW stW : List (BitVec 64)) (sb : L0C1Bufs) (tailBs' : List UInt8),
+      hdrW.length = 8 → probW.length = 10 → stW.length = 39 →
+      L0C1BufsWf ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit) sb →
+      tailBs'.length = tailBs.length →
+      ∃ wb' : List UInt8, wb'.length = wb.length ∧
+        bytes64 hdrW = wb'.take 64 ∧
+        bytes64 sb.poolPHiWs = (wb'.drop 64).take (8 * l0c1PoolM flagsBit) ∧
+        bytes64 sb.poolBetaWs = (wb'.drop (64 + 8 * l0c1PoolM flagsBit)).take (8 *
+          (l0c1PoolM flagsBit * ph3.toNat)) ∧
+        (let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+         array64 workPtr hdrW ⋆ array64 (workPtr + BitVec.ofNat 64 L.o0) sb.poolPHiWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o1) sb.poolBetaWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o2) probW ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o3) stW ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o4) sb.w2nWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o5) sb.colNormHiWs ⋆
+           array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb.colNormOkBs ⋆
+         array (t := i8) (workPtr + BitVec.ofNat 64 L.o7) sb.stackAssignBs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o8) sb.stackMmWs ⋆
+         array (t := i8) (workPtr + BitVec.ofNat 64 L.o9) sb.tileAssignBs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o10) sb.tileThetaWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o11) sb.tileF64Ws ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o12) sb.tileU64Ws ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o13) sb.tileClGWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o14) sb.tileMpMaxWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o15) sb.tileMpCntWs ⋆
+           array64 (workPtr + BitVec.ofNat 64 L.o16) sb.cjWs ⋆
+         array64 (workPtr + BitVec.ofNat 64 L.o17) sb.tmpBetaWs ⋆
+           bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs') =
+        bytes workPtr wb')
+    (hQ : ∀ (rc : BitVec 64) (wOut : List UInt8) (m' : Mem 64),
+      wOut.length = wb.length → (rc = 0#64 ∨ rc = 1#64) →
+      (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wOut ⋆ R) m' →
+      (rc = 1#64 → BwenL0CardCheckerBytesWitness pb cb wOut) → Q (rc, ()) m') :
+    let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+    let Rtail : Mem 64 → Prop :=
+      array64 probPtr (pws.take 8) ⋆ bytes (workPtr + BitVec.ofNat 64 L.o18) tailBs ⋆ R
+    (∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
+      (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 L.o3) stW' ⋆
+        array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
+        cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
+          L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psP pbP cws sb0 Rtail) m' → Q (0#64, ()) m') ∧
+    CbPackPred probPtr certPtr workPtr flagsBit ph2 ph3 pb cb wb cws psP pbP R Rtail := by
+  intro L Rtail
+  have ho2Def : L.o2 = 64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8 := rfl
+  refine ⟨?_, ?_⟩
+  · intro ows stW' m' how hstL' hm'
+    obtain ⟨wb', hwb'L, _, _, _, hwb'Eq⟩ :=
+      hWorkRejoin ows psP.toWords stW' sb0 tailBs how rfl hstL' hsb0Wf rfl
+    refine hQ 0#64 wb' m' hwb'L (Or.inl rfl) ?_ (fun h => nomatch h)
+    unfold cbBufsEffSh Shield at hm'; dsimp only [Rtail] at hm'
+    have h1 := cb_obbt_pack_err_no ▸ hm'
+    rw [ho2Def, ← hProbSpEq, ← ho2Def, hpwsB] at h1
+    rw [← hwb'Eq, hCertArr]; unfold BwenL0C1ProbMem at h1; exact cb_obbt_nn_fail_out ▸ h1
+  · intro ows pbR stR sbR mF how h0 h1 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17
+      hxR hyR hlpR hlnR hrhoR hloR _ hhiNo hWfR0 hmF
+    have hpbEq : pbR = pbP := by
+      cases pbR; cases pbP
+      simp only [L0C1ProbBufs.mk.injEq] at hxR hyR hlpR hlnR hrhoR hloR ⊢
+      exact ⟨hxR, hyR, hlpR, hlnR, hrhoR, hloR, hhiNo hobF⟩
+    rw [hpbEq] at hmF
+    obtain ⟨wb', hwb'L, ht1, ht2, ht3, hwb'Eq⟩ :=
+      hWorkRejoin ows psP.toWords (l0c1StList stR) sbR tailBs how rfl rfl hWfR0 rfl
+    refine ⟨wb', hwb'L, ht1, ht2, ht3, ?_⟩
+    unfold L0C1StateMem BwenL0C1StateMem at hmF; rw [l0c1StList_eq] at hmF
+    dsimp only [Rtail] at hmF
+    have hm1' := cb_obbt_pack_cb_no ▸ hmF
+    rw [ho2Def, ← hProbSpEq, ← ho2Def, hpwsB] at hm1'
+    rw [← hwb'Eq, hCertArr]; unfold BwenL0C1ProbMem at hm1'
+    rw [h0, h1, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17] at hm1'
+    exact cb_cs_pack_out ▸ hm1'
+
+public theorem cb_obbt_copy_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {probPtr effPtr pBV : BitVec 64} {psP : BwenL0C1ProbStruct}
+    {hiWs effHi0 : List (BitVec 64)} {Rcopy : Mem 64 → Prop} {m1 : Mem 64}
+    {Jobbt : Cont []} {hCmp}
+    (hpM : pBV.toNat ≤ l0c1MaxP) (hhiL : hiWs.length = pBV.toNat)
+    (heffL : effHi0.length = pBV.toNat)
+    (hmLoop0 : (array64 probPtr [psP.n, psP.p, psP.nGroups, psP.pX, psP.pY, psP.pLamPos,
+        psP.pLamNeg, psP.pRho, psP.pLo, psP.pHi] ⋆
+      array64 psP.pHi hiWs ⋆ array64 effPtr effHi0 ⋆ Rcopy) m1)
+    (hJobbt : ∀ m',
+      (array64 probPtr [psP.n, psP.p, psP.nGroups, psP.pX, psP.pY, psP.pLamPos, psP.pLamNeg,
+          psP.pRho, psP.pLo, effPtr] ⋆
+        array64 psP.pHi hiWs ⋆ array64 effPtr hiWs ⋆ Rcopy) m' →
+      wp Γ Q X (Expr.jump Jobbt PUnit.unit) m') :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]])
+        (fun Js =>
+          Blocks.cons
+            (fun p =>
+              Expr.let_
+                { sig := [Ty.bits 64, Ty.bits 64],
+                  code := OpCode.cmp CmpOp.ult (Ty.bits 64) Ty.bool hCmp,
+                  args := (Arg.var p.fst, Arg.var pBV, PUnit.unit) }
+                fun p_1 =>
+                Expr.jnz (Arg.var p_1.fst)
+                  (Expr.let_
+                    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                      args := (Arg.var p.fst, Arg.imm 8, PUnit.unit) }
+                    fun p_2 =>
+                    Expr.let_
+                      { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                        args := (Arg.var effPtr, Arg.var p_2.fst, PUnit.unit) }
+                      fun p_3 =>
+                      Expr.let_
+                        { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                          args := (Arg.var probPtr, Arg.imm 72, PUnit.unit) }
+                        fun p_4 =>
+                        Expr.load (Ty.bits 64) (Arg.var p_4.fst) fun ld =>
+                          Expr.let_
+                            { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                              args := (Arg.var p.fst, Arg.imm 8, PUnit.unit) }
+                            fun p_5 =>
+                            Expr.let_
+                              { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                                args := (Arg.var ld, Arg.var p_5.fst, PUnit.unit) }
+                              fun p_6 =>
+                              Expr.load (Ty.float Fmt.d) (Arg.var p_6.fst) fun ld =>
+                                Expr.store (Arg.var ld) (Arg.var p_3.fst)
+                                  (Expr.let_
+                                    { sig := [Ty.bits 64, Ty.bits 64],
+                                      code := OpCode.add (Ty.bits 64),
+                                      args := (Arg.var p.fst, Arg.imm 1, PUnit.unit) }
+                                    fun p => Expr.jump Js.fst (Arg.var p.fst, PUnit.unit)))
+                  (Expr.let_
+                    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                      args := (Arg.var probPtr, Arg.imm 72, PUnit.unit) }
+                    fun p =>
+                    Expr.store (t := i64) (Arg.var effPtr) (Arg.var p.fst)
+                      (Expr.jump Jobbt PUnit.unit)))
+            Blocks.nil)
+        fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit))
+      m1 := by
+  refine wp_loop_inv (ts := [i64])
+    (fun (jjBV, ()) mL =>
+      ∃ effHi : List (BitVec 64),
+        (array64 probPtr [psP.n, psP.p, psP.nGroups, psP.pX, psP.pY, psP.pLamPos, psP.pLamNeg,
+            psP.pRho, psP.pLo, psP.pHi] ⋆
+          array64 psP.pHi hiWs ⋆ array64 effPtr effHi ⋆ Rcopy) mL ∧
+        effHi.length = pBV.toNat ∧ jjBV.toNat ≤ pBV.toNat ∧
+        ∀ k < jjBV.toNat, effHi.getD k 0#64 = hiWs.getD k 0#64)
+    (fun (jjBV, ()) _ => pBV.toNat - jjBV.toNat)
+    (fun Jcp hJcp =>
+      head_wp_jump (vs := (0#64, ())) rfl rfl
+        (hJcp (0#64, ()) m1 ⟨effHi0, hmLoop0, heffL, by change 0 ≤ pBV.toNat; omega,
+          fun _ hk => by change _ < 0 at hk; omega⟩))
+    (fun Jcp (jjBV, ()) mL ⟨effHi, hmL, heffCurL, hjjLe, hjjEq⟩ ihcp => ?_)
+  by_cases hjjDone : pBV.toNat ≤ jjBV.toNat
+  · have heffEq : effHi = hiWs := by
+      apply List.ext_getElem (by omega)
+      intro k hk1 hk2
+      rw [getElem_eq_getD effHi 0#64 hk1 rfl, getElem_eq_getD hiWs 0#64 hk2 rfl]
+      exact hjjEq k (by omega)
+    rw [heffEq] at hmL
+    sym =>
+      fsteps_nogrp
+      tactic =>
+        rename_i hmAfterStore
+        exact hJobbt _ (sep_cast hmAfterStore (by fperm))
+  · have hjjLt : jjBV.toNat < pBV.toNat := by omega
+    have hjj1 := bv64_add1_toNat jjBV (by unfold l0c1MaxP at hpM; omega)
+    sym =>
+      fsteps_nogrp
+      · tactic => rw [hjj1]; omega
+      · tactic =>
+          rename_i pkE hpkE _ hmPost
+          refine ⟨pkE, sep_cast hmPost (by fperm),
+            by rw [hpkE, List.length_set, heffCurL], by rw [hjj1]; omega, fun k hk => ?_⟩
+          rw [hjj1] at hk
+          rw [hpkE, FrameHelpers.list_set_getD_eq _ _ _ _ _ (by omega)]
+          by_cases hkj : k = jjBV.toNat
+          · rw [ite_eq_left hkj, hkj]; exact getElem_eq_getD hiWs 0#64 (by omega) rfl
+          · rw [ite_eq_right hkj]; exact hjjEq k (by omega)
+
+public theorem validatedL0C1Prob_with_pHi {psP : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs}
+    {P : UnifiedProb} (hValP : ValidatedL0C1Prob psP pbP P) (pHi' : BitVec 64) :
+    ValidatedL0C1Prob { psP with pHi := pHi' } pbP P :=
+  { hn := hValP.hn, hp := hValP.hp, hng := hValP.hng, hPng := hValP.hPng,
+    hPkind := hValP.hPkind, hPgWeight := hValP.hPgWeight,
+    hn1 := hValP.hn1, hnM := hValP.hnM, hp1 := hValP.hp1, hpM := hValP.hpM,
+    hpXNe := hValP.hpXNe, hpYNe := hValP.hpYNe, hpLpNe := hValP.hpLpNe,
+    hpLnNe := hValP.hpLnNe, hpRhoNe := hValP.hpRhoNe, hpLoNe := hValP.hpLoNe,
+    hxL := hValP.hxL, hyL := hValP.hyL, hlpL := hValP.hlpL,
+    hlnL := hValP.hlnL, hrhoL := hValP.hrhoL, hloL := hValP.hloL,
+    hhiL := hValP.hhiL, hxVal := hValP.hxVal, hyFin := hValP.hyFin,
+    hlpFin := hValP.hlpFin, hlnFin := hValP.hlnFin, hrhoFin := hValP.hrhoFin,
+    hloDec := hValP.hloDec, hhiDec := hValP.hhiDec, hzero := hValP.hzero }
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytesHelpers

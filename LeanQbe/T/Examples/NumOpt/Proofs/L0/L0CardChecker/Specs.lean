@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0CardDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ObbtSoundness
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
@@ -15,7 +16,7 @@ import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 
 /-!
-# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`42`
+# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`46`
 Fns)
 
 Decouples all parallel `Proofs/L0/L0CardChecker/*` leaf modules by hosting:
@@ -56,12 +57,24 @@ def l0c1Version : BitVec 64 := 1#64
 def l0c1FlagExactK : BitVec 64 := 1#64
 def l0c1FlagCompDist : BitVec 64 := 2#64
 def l0c1FlagMinEff : BitVec 64 := 4#64
+def l0c1FlagObbt : BitVec 64 := 8#64
 
 def l0c1HasExactK (flags : BitVec 64) : Bool := (flags &&& l0c1FlagExactK) != 0#64
 def l0c1HasCompDist (flags : BitVec 64) : Bool := (flags &&& l0c1FlagCompDist) != 0#64
 def l0c1HasMinEff (flags : BitVec 64) : Bool := (flags &&& l0c1FlagMinEff) != 0#64
+def l0c1HasObbt (flags : BitVec 64) : Bool := (flags &&& l0c1FlagObbt) != 0#64
 def l0c1PoolM (flags : BitVec 64) : Nat := ((flags >>> 8) &&& 255#64).toNat
 def l0c1MaxDepth (flags : BitVec 64) : Nat := ((flags >>> 16) &&& 65535#64).toNat
+
+/-- Replace `P.hi` with tightened upper bounds `hi'` (keeping `n`, `p`, `X`, `y`, `lo`, penalties
+definitionally identical for zero-cast `ObbtBoxRefines` replay!). -/
+def unifiedProbWithHi (P : UnifiedProb) (hi' : Fin P.p → Option Rat)
+    (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true) : UnifiedProb where
+  n := P.n; p := P.p; ng := P.ng; hn := P.hn; hp := P.hp; hng := P.hng
+  X := P.X; y := P.y; lamPos := P.lamPos; lamNeg := P.lamNeg; rho := P.rho
+  lo := P.lo; hi := hi'; hlamPos := P.hlamPos; hlamNeg := P.hlamNeg; hrho := P.hrho
+  hbox := hbox'; gPtr := P.gPtr; gKind := P.gKind; gWeight := P.gWeight
+  hgPtr0 := P.hgPtr0; hgPtrLast := P.hgPtrLast; hgPtrMono := P.hgPtrMono; hgWeight := P.hgWeight
 
 def l0c1CardMode (flags : BitVec 64) (K : Nat) : CardMode :=
   if l0c1HasExactK flags then .exact K else .atMost K
@@ -87,6 +100,25 @@ def L0C1Feas (P : UnifiedProb) (flags : BitVec 64) (K : Nat) (dmin : Rat)
   P.BoxFeas β ∧ CardFeas (l0c1CardMode flags K) β ∧
   (l0c1HasMinEff flags = true → MinEffectFeas dmin β) ∧
   (l0c1HasCompDist flags = true → CompDisjointFeasNat compId β)
+
+/-- Upper-bound order `a ≤ b` where `none` denotes `+∞` (so tightening `+∞` to finite `some x`
+satisfies `hiOptLe (some x) none`, while loosening finite `some y` to `+∞` is `False`). -/
+def hiOptLe (a b : Option Rat) : Prop :=
+  match a, b with
+  | _, none => True
+  | none, some _ => False
+  | some x, some y => x ≤ y
+
+/-- Sublevel OBBT refinement invariant linking original `P` to tightened upper bounds `hi'`:
+every `P`-feasible `β` either satisfies `hi'` or is already dominated by `pool[M - 1]` within
+`tol`. Preserved monotonically across all 14 legacy opcodes and tightened by `OP_OBBT_TIGHTEN`! -/
+def ObbtBoxRefines (P : UnifiedProb) (lam0 : RVec P.p) (flags : BitVec 64) (K : Nat)
+    (dmin : Rat) (compId : Fin P.p → Nat) (M : Nat) (pool : TopMPool P.p) (tol : Rat)
+    (hi' : Fin P.p → Option Rat) : Prop :=
+  (∀ j : Fin P.p, hiOptLe (hi' j) (P.hi j) ∧ hiSat (hi' j) 0) ∧
+  ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β →
+    (∀ j : Fin P.p, hiSat (hi' j) (β j)) ∨
+    (pool.len = M ∧ 0 < M ∧ pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ tol)
 
 /-- A single `L0C1` BnB node `(raw[0..p), mm)` where `0 = UNDEC`, `1 = FIXED0`, `2 = FIXED1`,
 `3 + g = MUST_PICK(g)` (`g < 64`). -/
@@ -374,7 +406,6 @@ structure ValidatedL0C1Prob (s : BwenL0C1ProbStruct) (b : L0C1ProbBufs) (P : Uni
   hpLnNe : s.pLamNeg ≠ 0#64
   hpRhoNe : s.pRho ≠ 0#64
   hpLoNe : s.pLo ≠ 0#64
-  hpHiNe : s.pHi ≠ 0#64
   hxL : b.xWs.length = P.n * P.p
   hyL : b.yWs.length = P.n
   hlpL : b.lpWs.length = P.p
@@ -474,7 +505,8 @@ def BwenL0CardCheckerBytesWitness (probBytes certBytes workOut : List UInt8) : P
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64 ∧
+    ((flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
+      ∃ P0 : UnifiedProb, decodeProbWords pws = some P0) ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
     maxD = l0c1MaxDepth flagsBit ∧ 1 ≤ maxD ∧
     (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
@@ -1081,6 +1113,7 @@ def l0c1EvalCjTopSpec : Spec [i64, i64, i64, f64, i64] [.bool] :=
         L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
         (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
+          (∀ k, P.p ≤ k → sb'.tileClGWs.getD k 0#64 = sb0.tileClGWs.getD k 0#64) ∧
           let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
           let compId : Fin P.p → Nat := fun k =>
             if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -1496,6 +1529,148 @@ def l0c1StepBufferLeafSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
               st0.poolM.toNat pool tol stack' tileLeaves') →
         Q (ok, ()) m'
 
+def l0c1ObbtCheckNonnegSpec : Spec [i64] [.bool] :=
+  fun (probPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ R) m ∧
+      ValidatedL0C1Prob ps pb P ∧
+      ∀ (ok : Bool),
+        (ok = true →
+          (∀ j : Fin P.p, P.lo j = some 0) ∧
+          (∀ (i : Fin P.n) (j : Fin P.p),
+            f64IsFinite (pb.xWs.getD (j.val * P.n + i.val) 0#64) = true ∧ 0 ≤ P.X i j)) →
+        Q (ok, ()) m
+
+def l0c1ObbtDualRadiusSpec : Spec [i64, i64, i64, i64, f64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, compPtr, thPtr, muB, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (lam0Ws compWs thWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      L0C1CertRo st0.flags lam0Ptr compPtr thPtr lam0Ws compWs thWs R ∧
+      ValidatedL0C1Prob ps pb P ∧
+      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
+      thWs.length = P.n ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
+      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
+      st0.poolLen = st0.poolM ∧ st0.sp = 1#64 ∧ 1 ≤ st0.maxDepth.toNat ∧
+      st0.maxDepth.toNat ≤ P.p + 2 ∧ st0.tileCnt = 0#64 ∧
+      f64IsFinite muB = true ∧ 0 ≤ f64ValRat muB ∧
+      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
+      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      f64IsFinite (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) = true ∧
+      (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
+      sb0.stackMmWs.getD 0 0#64 = 0#64 ∧
+      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+       let compId : Fin P.p → Nat := fun k =>
+         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
+       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true)) ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = 0#64 →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
+          f64IsFinite st'.cert.tmp_hi = true ∧ 0 ≤ f64ValRat st'.cert.tmp_hi ∧
+          (∀ i : Fin P.n, f64IsFinite (thWs.getD i.val 0#64) = true) ∧
+          let θ : RVec P.n := fun i => f64ValRat (thWs.getD i.val 0#64)
+          let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+          let compId : Fin P.p → Nat := fun k =>
+            if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+          (∀ j : Fin P.p,
+            f64IsFinite (sb'.tileClGWs.getD (P.p + j.val) 0#64) = true ∧
+            f64ValRat (sb'.tileClGWs.getD (P.p + j.val) 0#64) ≤ dot (P.col j) θ) ∧
+          (∀ β : RVec P.p,
+            L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
+            unifiedL0Obj P lam0 β ≤ f64ValRat (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) →
+            normSq (vecSub (P.matVec β) (vecSub P.y θ)) ≤ ratSq (f64ValRat st'.cert.tmp_hi))) →
+        Q (ok, ()) m'
+
+def l0c1StepObbtSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (lam0Ws compWs certWs : List (BitVec 64))
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R ∧
+      ValidatedL0C1Prob ps pb P ∧
+      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
+      clenW.toNat = certWs.length ∧ certWs.length < 2 ^ 58 ∧ st0.curPos.toNat ≤ clenW.toNat ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
+      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
+      st0.poolLen.toNat ≤ st0.poolM.toNat ∧ st0.sp.toNat ≤ st0.maxDepth.toNat ∧
+      1 ≤ st0.maxDepth.toNat ∧ st0.maxDepth.toNat ≤ P.p + 2 ∧
+      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
+      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs ∧
+      (l0c1HasObbt st0.flags = true →
+        ps.pHi = st0.pTmpBeta + BitVec.ofNat 64 (8 * P.p) ∧
+        (∀ j : Fin P.p, P.lo j = some 0) ∧
+        (∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)) ∧
+      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+       let compId : Fin P.p → Nat := fun k =>
+         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
+       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true)) ∧
+      ∀ (ok : Bool) (pb' : L0C1ProbBufs) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs)
+        (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+        st'.leavesChecked = st0.leavesChecked → st'.minDLo = st0.minDLo →
+        pb'.xWs = pb.xWs → pb'.yWs = pb.yWs → pb'.lpWs = pb.lpWs → pb'.lnWs = pb.lnWs →
+        pb'.rhoWs = pb.rhoWs → pb'.loWs = pb.loWs → pb'.hiWs.length = P.p →
+        (l0c1HasObbt st0.flags = false → pb'.hiWs = pb.hiWs) →
+        sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+        sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+        (L0C1ProbMem probPtr ps pb' ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (ok = true →
+          l0c1HasObbt st0.flags = true ∧
+          st0.sp = 1#64 ∧ st0.tileCnt = 0#64 ∧ st0.leavesChecked = 0#64 ∧
+          st0.poolLen = st0.poolM ∧
+          (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
+          sb0.stackMmWs.getD 0 0#64 = 0#64 ∧
+          st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+          ColNormCacheOk P pb' sb'.colNormHiWs sb'.colNormOkBs ∧
+          ∃ (hi' : Fin P.p → Option Rat) (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true),
+            ValidatedL0C1Prob ps pb' (unifiedProbWithHi P hi' hbox') ∧
+            (∀ j : Fin P.p, hiOptLe (hi' j) (P.hi j) ∧ hiSat (hi' j) 0) ∧
+            let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+            let compId : Fin P.p → Nat := fun k =>
+              if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+            ∀ β : RVec P.p,
+              L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
+              unifiedL0Obj P lam0 β ≤ f64ValRat (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) →
+              ∀ j : Fin P.p, hiSat (hi' j) (β j)) →
+        Q (ok, ()) m'
+
+def l0c1CertifyUnseenXSpec : Spec [i64, i64] [.bool] :=
+  fun (probPtr, stPtr, ()) m Q _ =>
+    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
+      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
+      ValidatedL0C1Prob ps pb P ∧
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
+      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (m' : Mem 64),
+        L0C1PtEq st' st0 →
+        st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+        st'.curPos = st0.curPos → st'.leavesChecked = st0.leavesChecked →
+        st'.minDLo = st0.minDLo →
+        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb0 ⋆ R) m' →
+        (ok = true →
+          ∀ (i : Fin P.n) (j : Fin P.p),
+            f64IsFinite (pb.xWs.getD (j.val * P.n + i.val) 0#64) = true) →
+        Q (ok, ()) m'
+
 def l0c1ReplayStreamSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
   fun (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ()) m Q _ =>
     ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
@@ -1515,6 +1690,10 @@ def l0c1ReplayStreamSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
       st0.poolLen = 0#64 ∧ st0.leavesChecked = 0#64 ∧
       CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
       ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
+      (l0c1HasObbt st0.flags = true →
+        ps.pHi = st0.pTmpBeta + BitVec.ofNat 64 (8 * P.p) ∧
+        (∀ j : Fin P.p, P.lo j = some 0) ∧
+        (∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)) ∧
       (l0c1HasMinEff st0.flags = true → f64IsFinite st0.deltaMin = true ∧
         0 < f64ValRat st0.deltaMin) ∧
       (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
@@ -1522,14 +1701,21 @@ def l0c1ReplayStreamSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
          if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
        L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
        (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true)) ∧
-      ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+      ∀ (ok : Bool) (pb' : L0C1ProbBufs) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs)
+        (m' : Mem 64),
         L0C1PtEq st' st0 →
+        pb'.xWs = pb.xWs → pb'.yWs = pb.yWs → pb'.lpWs = pb.lpWs → pb'.lnWs = pb.lnWs →
+        pb'.rhoWs = pb.rhoWs → pb'.loWs = pb.loWs → pb'.hiWs.length = P.p →
+        (l0c1HasObbt st0.flags = false → pb'.hiWs = pb.hiWs) →
         L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-        (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+        (L0C1ProbMem probPtr ps pb' ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
         (ok = true →
           1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
           0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
+          ColNormCacheOk P pb' sb'.colNormHiWs sb'.colNormOkBs ∧
           PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
+          (∃ (hi' : Fin P.p → Option Rat) (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true),
+            ValidatedL0C1Prob ps pb' (unifiedProbWithHi P hi' hbox')) ∧
           let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
           let compId : Fin P.p → Nat := fun k =>
             if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -1560,7 +1746,8 @@ def l0CardCheckerFns : List Fn :=
    l0c1_eval_cj_top, l0c1_apply_screen_ops, l0c1_screen_top,
    l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
    l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
-   l0c1_step_buffer_leaf, l0c1_replay_stream, bwen_l0_card_check_bytes]
+   l0c1_step_buffer_leaf, l0c1_obbt_check_nonneg, l0c1_obbt_dual_radius,
+   l0c1_step_obbt, l0c1_certify_unseen_x, l0c1_replay_stream, bwen_l0_card_check_bytes]
 
 def l0CardCheckerSpecs : List SpecEntry :=
   [⟨"l0c1_prob_bytes_size", [i64, i64, i64], [i64], l0c1ProbBytesSizeSpec, true⟩,
@@ -1587,6 +1774,11 @@ def l0CardCheckerSpecs : List SpecEntry :=
    ⟨"l0c1_step_sos1", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepSos1Spec, true⟩,
    ⟨"l0c1_step_infeas_collapse", [i64, i64, i64], [.bool], l0c1StepInfeasCollapseSpec, true⟩,
    ⟨"l0c1_step_buffer_leaf", [i64, i64, i64, i64, i64], [.bool], l0c1StepBufferLeafSpec, true⟩,
+   ⟨"l0c1_obbt_check_nonneg", [i64], [.bool], l0c1ObbtCheckNonnegSpec, true⟩,
+   ⟨"l0c1_obbt_dual_radius", [i64, i64, i64, i64, f64, i64], [.bool],
+     l0c1ObbtDualRadiusSpec, true⟩,
+   ⟨"l0c1_step_obbt", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepObbtSpec, true⟩,
+   ⟨"l0c1_certify_unseen_x", [i64, i64], [.bool], l0c1CertifyUnseenXSpec, true⟩,
    ⟨"l0c1_replay_stream", [i64, i64, i64, i64, i64, i64], [.bool], l0c1ReplayStreamSpec, true⟩,
    ⟨"bwen_l0_card_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      bwenL0CardCheckBytesSpec, true⟩]
@@ -1662,5 +1854,29 @@ public theorem bwenL0CardCheckerEnv_has_check_bytes :
     (e := ⟨"bwen_l0_card_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
       bwenL0CardCheckBytesSpec, true⟩)
     bwenL0CardCheckerEnv_sat (by simp [bwenL0CardCheckerSpecs, l0CardCheckerSpecs]) (by xfree)
+
+/-- Non-vacuity negative test 1: empty `probBytes = []` can NEVER satisfy
+`BwenL0CardCheckerBytesWitness` (thanks to standalone `∃ P0, decodeProbWords pws = some P0`). -/
+public theorem bwenL0CardCheckerBytesWitness_empty_prob_impossible
+    (cb wb : List UInt8) : ¬ BwenL0CardCheckerBytesWitness [] cb wb := by
+  intro ⟨pws, _, _, _, _, _, _, _, _, _, _, _, _, _, hpB, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    ⟨_, P0, hdec⟩, _⟩
+  cases pws with
+  | nil => simp [decodeProbWords] at hdec
+  | cons w ws =>
+    have hlen := congrArg List.length hpB
+    simp [bytes64, Int.toBytes] at hlen
+
+/-- Non-vacuity negative test 2: empty `workOut = []` can NEVER satisfy
+`BwenL0CardCheckerBytesWitness`. -/
+public theorem bwenL0CardCheckerBytesWitness_empty_out_impossible
+    (pb cb : List UInt8) : ¬ BwenL0CardCheckerBytesWitness pb cb [] := by
+  intro ⟨_, _, ows, _, _, _, _, _, _, _, _, _, _, _, _, _, hows, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, howL, _⟩
+  cases ows with
+  | nil => simp at howL
+  | cons w ws =>
+    have hlen := congrArg List.length hows
+    simp [bytes64, Int.toBytes] at hlen
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs

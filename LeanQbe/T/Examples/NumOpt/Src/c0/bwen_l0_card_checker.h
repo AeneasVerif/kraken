@@ -2,161 +2,119 @@
 #define LEANQBE_NUMOPT_BWEN_L0_CARD_CHECKER_H
 
 /*
- * bwen_l0_card_checker.h - Self-contained verified Stage-2 C0 batched B_tile = 16
- * FIXED0-skipping L0C1 proof-tree checker for cardinality-constrained l0-BWEN
- * (Ext 1), Rashomon Top-M pools (Ext 3), COMP_DISTINCT cluster-max dual + SOS1
- * cluster branching, and MinEffectFeas delta_min.
- *
- * Includes ONLY iv64.h (18 verified functions) and adds 24 small modular BWEN_FN
- * functions (42 total) engineered for fast, zero-heartbeat-override FrameCalc V2 proofs
- * and fast sharded Amd64 seg_cert! compilation.
- *
- * Strict LeanQbe C0 rules: <= 6 args/fn, 0 recursion, 0 malloc, 0 for loops,
- * 0 &local, 0 local arrays, no f64 in multi-return tuples, braced if/while, <= 100 cols.
+ * bwen_l0_card_checker.h - Verified Stage-2 C0 batched B_tile=16 L0C1 proof-tree checker
+ * (Ext 1/3, COMP_DISTINCT, MinEffect, EL0PS-1/2/4, nonneg OBBT tag 15, unseen-X self-cert).
+ * Includes ONLY iv64.h (18 fns) + 28 modular BWEN_FN fns (46 total). Strict C0, <= 100 cols.
  */
 
 #include "iv64.h"
 
-#define L0C1_BWN1_MAGIC          0x314E5742ULL
-#define L0C1_BWN1_VERSION        1ULL
-#define L0C1_BWN1_HDR_BYTES      64ULL
-#define L0C1_OUT_HDR_BYTES       64ULL
-#define L0C1_MAX_DIM             1048576ULL
-#define L0C1_MAX_P               16384ULL
-#define L0C1_MAX_M               64ULL
-#define L0C1_TILE_B              16ULL
-#define L0C1_HDR_WORDS           8ULL
-
-#define L0C1_MAGIC               0x3143304CULL /* "L0C1" little-endian */
-#define L0C1_VERSION             1ULL
-
-#define L0C1_FLAG_EXACT_K        1ULL
-#define L0C1_FLAG_COMP_DISTINCT  2ULL
-#define L0C1_FLAG_MIN_EFFECT     4ULL
-
-#define L0C1_OP_SPARSE_BETA      1ULL
-#define L0C1_OP_BRANCH           2ULL
-#define L0C1_OP_SOS1_BRANCH      3ULL
-#define L0C1_OP_SOS1_SPLIT       4ULL
-#define L0C1_OP_SOS1_SINGLETON   5ULL
-#define L0C1_OP_INFEAS           6ULL
-#define L0C1_OP_COLLAPSE0        7ULL
-#define L0C1_OP_COLLAPSE1        8ULL
-#define L0C1_OP_DUAL_PRUNE       9ULL
-#define L0C1_OP_CLOSE_LEAF       10ULL
-#define L0C1_OP_SCREEN           11ULL
-#define L0C1_OP_RESCREEN_MU      12ULL
-#define L0C1_OP_MULTICUT_PRUNE   13ULL
-#define L0C1_OP_MULTICUT_SCREEN  14ULL
-
-/* Encoded upper-32-bit tags for OP_SCREEN / OP_RESCREEN_MU / OP_MULTICUT_SCREEN ops */
-#define L0C1_SCR_KIND_FIX0       0ULL
-#define L0C1_SCR_KIND_FIX1       1ULL
-#define L0C1_SCR_KIND_MP_COMP    2ULL
-#define L0C1_SCR_KIND_MP_DOM0    3ULL
-
-#define L0C1_WEIGHT_ONE          (1ULL << 48ULL)
-#define L0C1_WEIGHT_SCALE_BITS   0x3CF0000000000000ULL /* exact 2^-48 in IEEE-754 f64 */
-
-#define L0C1_UNDEC               0u
-#define L0C1_FIXED0              1u
-#define L0C1_FIXED1              2u
-#define L0C1_MP_BASE             3u
-
-#define L0C1_OK                  0ULL
-#define L0C1_ERR_BAD_PROB        1ULL
-#define L0C1_ERR_PRIMAL_INFEAS   2ULL
-#define L0C1_ERR_PRIMAL_NONFIN   3ULL
-#define L0C1_ERR_DUAL_INFEAS     4ULL
-#define L0C1_ERR_DUAL_NONFIN     5ULL
-#define L0C1_ERR_GAP_ABOVE_TOL   6ULL
-#define L0C1_ERR_BAD_BUF         7ULL
-#define L0C1_ERR_BAD_CERT        8ULL
-
-/* Packed tile_f64 (8 * 16 = 128 f64s) and tile_u64 (2 * 16 = 32 u64s) lane offsets */
-#define L0C1_TF_MU               0ULL
-#define L0C1_TF_CUTOFF           16ULL
-#define L0C1_TF_DUAL_FIT         32ULL
-#define L0C1_TF_CT_HI            48ULL
-#define L0C1_TF_FIX_LAM0         64ULL
-#define L0C1_TF_CONJ_HI          80ULL
-#define L0C1_TF_BONUS_LO         96ULL
-#define L0C1_TF_DOTS             112ULL
-/* Reused tile_f64 slots when tile_cnt == 0 (disjoint from CT_HI=48..63, DOTS=112..127) */
-#define L0C1_TF_SCR_FIT          0ULL
-#define L0C1_TF_SCR_GAP          1ULL
-#define L0C1_TF_SCR_MU           2ULL
-#define L0C1_TF_WEIGHT           64ULL
-#define L0C1_TU_K1               0ULL
-#define L0C1_TU_MM               16ULL
+#define L0C1_BWN1_MAGIC 0x314E5742ULL
+#define L0C1_BWN1_VERSION 1ULL
+#define L0C1_BWN1_HDR_BYTES 64ULL
+#define L0C1_OUT_HDR_BYTES 64ULL
+#define L0C1_MAX_DIM 1048576ULL
+#define L0C1_MAX_P 16384ULL
+#define L0C1_MAX_M 64ULL
+#define L0C1_TILE_B 16ULL
+#define L0C1_HDR_WORDS 8ULL
+#define L0C1_MAGIC 0x3143304CULL
+#define L0C1_VERSION 1ULL
+#define L0C1_FLAG_EXACT_K 1ULL
+#define L0C1_FLAG_COMP_DISTINCT 2ULL
+#define L0C1_FLAG_MIN_EFFECT 4ULL
+#define L0C1_FLAG_OBBT 8ULL
+#define L0C1_OP_SPARSE_BETA 1ULL
+#define L0C1_OP_BRANCH 2ULL
+#define L0C1_OP_SOS1_BRANCH 3ULL
+#define L0C1_OP_SOS1_SPLIT 4ULL
+#define L0C1_OP_SOS1_SINGLETON 5ULL
+#define L0C1_OP_INFEAS 6ULL
+#define L0C1_OP_COLLAPSE0 7ULL
+#define L0C1_OP_COLLAPSE1 8ULL
+#define L0C1_OP_DUAL_PRUNE 9ULL
+#define L0C1_OP_CLOSE_LEAF 10ULL
+#define L0C1_OP_SCREEN 11ULL
+#define L0C1_OP_RESCREEN_MU 12ULL
+#define L0C1_OP_MULTICUT_PRUNE 13ULL
+#define L0C1_OP_MULTICUT_SCREEN 14ULL
+#define L0C1_OP_OBBT_TIGHTEN 15ULL
+#define L0C1_OBBT_DUAL_XJ 0ULL
+#define L0C1_OBBT_PRIMAL_XJ 1ULL
+#define L0C1_SCR_KIND_FIX0 0ULL
+#define L0C1_SCR_KIND_FIX1 1ULL
+#define L0C1_SCR_KIND_MP_COMP 2ULL
+#define L0C1_SCR_KIND_MP_DOM0 3ULL
+#define L0C1_WEIGHT_ONE (1ULL << 48ULL)
+#define L0C1_WEIGHT_SCALE_BITS 0x3CF0000000000000ULL
+#define L0C1_UNDEC 0u
+#define L0C1_FIXED0 1u
+#define L0C1_FIXED1 2u
+#define L0C1_MP_BASE 3u
+#define L0C1_OK 0ULL
+#define L0C1_ERR_BAD_PROB 1ULL
+#define L0C1_ERR_PRIMAL_INFEAS 2ULL
+#define L0C1_ERR_PRIMAL_NONFIN 3ULL
+#define L0C1_ERR_DUAL_INFEAS 4ULL
+#define L0C1_ERR_DUAL_NONFIN 5ULL
+#define L0C1_ERR_GAP_ABOVE_TOL 6ULL
+#define L0C1_ERR_BAD_BUF 7ULL
+#define L0C1_ERR_BAD_CERT 8ULL
+#define L0C1_TF_MU 0ULL
+#define L0C1_TF_CUTOFF 16ULL
+#define L0C1_TF_DUAL_FIT 32ULL
+#define L0C1_TF_CT_HI 48ULL
+#define L0C1_TF_FIX_LAM0 64ULL
+#define L0C1_TF_CONJ_HI 80ULL
+#define L0C1_TF_BONUS_LO 96ULL
+#define L0C1_TF_DOTS 112ULL
+#define L0C1_TF_SCR_FIT 0ULL
+#define L0C1_TF_SCR_GAP 1ULL
+#define L0C1_TF_SCR_MU 2ULL
+#define L0C1_TF_WEIGHT 64ULL
+#define L0C1_TU_K1 0ULL
+#define L0C1_TU_MM 16ULL
 
 typedef struct {
-  u64 n;
-  u64 p;
-  u64 n_groups;
-  const f64 *X;
-  const f64 *y;
-  const f64 *lam_pos;
-  const f64 *lam_neg;
-  const f64 *rho;
-  const f64 *lo;
-  const f64 *hi;
+  u64 n; u64 p; u64 n_groups;
+  const f64 *X; const f64 *y; const f64 *lam_pos; const f64 *lam_neg;
+  const f64 *rho; const f64 *lo; const f64 *hi;
 } BwenL0C1Prob;
 
 typedef struct {
-  u64 certified;
-  f64 D_lo;
-  f64 P_hi;
-  f64 gap_hi;
-  u64 err_code;
-  f64 tmp_lo;
-  f64 tmp_hi;
+  u64 certified; f64 D_lo; f64 P_hi; f64 gap_hi;
+  u64 err_code; f64 tmp_lo; f64 tmp_hi;
 } BwenL0C1Out;
 
 typedef struct {
-  BwenL0C1Out cert;       /* [0..6]  7 words */
-  f64 *pool_pHi;          /* [7]     length M */
-  f64 *pool_beta;         /* [8]     length M * p */
-  f64 *work_2n;           /* [9]     length 2 * n */
-  f64 *col_norm_hi;       /* [10]    length p */
-  u8  *col_norm_ok;       /* [11]    length stride */
-  u8  *stack_assign;      /* [12]    length max_depth * stride */
-  u64 *stack_mm;          /* [13]    length max_depth */
-  u8  *tile_assign;       /* [14]    length 16 * stride */
-  f64 *tile_theta;        /* [15]    length 16 * n */
-  f64 *tile_f64;          /* [16]    length 128 (8 x 16) */
-  u64 *tile_u64;          /* [17]    length 32  (2 x 16) */
-  f64 *tile_cl_g;         /* [18]    length 16 * p */
-  f64 *tile_mp_max;       /* [19]    length 16 * 64 */
-  u64 *tile_mp_cnt;       /* [20]    length 16 * 64 */
-  f64 *cj_buf;            /* [21]    length p */
-  f64 *tmp_beta;          /* [22]    length p */
-  u64 flags;              /* [23] */
-  u64 card_K;             /* [24] */
-  u64 pool_M;             /* [25] */
-  u64 max_depth;          /* [26] */
-  u64 n_comps;            /* [27] */
-  u64 n_events;           /* [28] */
-  u64 stride;             /* [29] */
-  u64 pool_len;           /* [30] */
-  u64 sp;                 /* [31] */
-  u64 tile_cnt;           /* [32] */
-  u64 cur_pos;            /* [33] */
-  u64 leaves_checked;     /* [34] */
-  f64 delta_min;          /* [35] */
-  f64 n_coeff_hi;         /* [36] */
-  f64 eta_n;              /* [37] */
-  f64 min_D_lo;           /* [38] */
+  BwenL0C1Out cert;
+  f64 *pool_pHi; f64 *pool_beta; f64 *work_2n; f64 *col_norm_hi;
+  u8 *col_norm_ok; u8 *stack_assign; u64 *stack_mm; u8 *tile_assign;
+  f64 *tile_theta; f64 *tile_f64; u64 *tile_u64; f64 *tile_cl_g;
+  f64 *tile_mp_max; u64 *tile_mp_cnt; f64 *cj_buf; f64 *tmp_beta;
+  u64 flags; u64 card_K; u64 pool_M; u64 max_depth; u64 n_comps; u64 n_events;
+  u64 stride; u64 pool_len; u64 sp; u64 tile_cnt; u64 cur_pos; u64 leaves_checked;
+  f64 delta_min; f64 n_coeff_hi; f64 eta_n; f64 min_D_lo;
 } BwenL0C1State;
 
 static inline u64 l0c1_rd_u64(const u8 *p, u64 off) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
   const u64 *w = (const u64 *)(p + off);
   return *w;
+#else
+  u64 v = 0ULL;
+  memcpy(&v, p + off, sizeof(v));
+  return v;
+#endif
 }
 
 static inline void l0c1_wr_u64(u8 *p, u64 off, u64 v) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
   u64 *w = (u64 *)(p + off);
   *w = v;
+#else
+  memcpy(p + off, &v, sizeof(v));
+#endif
 }
 
 static inline void l0c1_wr_f64(u8 *p, u64 off, f64 v) {
@@ -1413,6 +1371,133 @@ BWEN_FN bool l0c1_step_buffer_leaf(const BwenL0C1Prob *prob, const u64 *cert_w,
   return true;
 }
 
+/* 17a. Verify finite X >= 0 and lo >= 0 for nonnegative OBBT (L0C1_FLAG_OBBT) */
+BWEN_FN bool l0c1_obbt_check_nonneg(const BwenL0C1Prob *prob) {
+  u64 n = prob->n; u64 p = prob->p; u64 j = 0ULL;
+  while (j < p) {
+    if (!iv_is_finite(prob->lo[j]) || !(prob->lo[j] >= 0.0)) { return false; }
+    j = j + 1ULL;
+  }
+  u64 tot = n * p; u64 i = 0ULL;
+  while (i < tot) {
+    if (!iv_is_finite(prob->X[i]) || !(prob->X[i] >= 0.0)) { return false; }
+    i = i + 1ULL;
+  }
+  return true;
+}
+
+/* 17b. Dual-sphere OBBT prep: dot_lo -> tile_cl_g[p + j], D_lo, R_hi -> tmp_hi */
+BWEN_FN bool l0c1_obbt_dual_radius(const BwenL0C1Prob *prob, const f64 *lam0, const u64 *comp_id,
+                                   const f64 *th, f64 mu, BwenL0C1State *st) {
+  u64 n = prob->n; u64 p = prob->p;
+  if (!iv_dot_f64(prob->y, th, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+    st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false;
+  }
+  f64 yt_lo = st->cert.tmp_lo;
+  if (!iv_norm2_sq_f64(th, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+    st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false;
+  }
+  f64 tt_hi = st->cert.tmp_hi;
+  f64 dual_fit = f64_sub_lo(yt_lo, f64_mul_hi(0.5, tt_hi));
+  f64 ct_hi = f64_mul_hi(st->n_coeff_hi, f64_sqrt_hi(tt_hi));
+  if (!iv_is_finite(dual_fit) || !iv_is_finite(ct_hi)) {
+    st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false;
+  }
+  u64 j = 0ULL;
+  while (j < p) {
+    const f64 *xj = prob->X + j * n;
+    if (st->col_norm_ok[j] == 0u) {
+      if (!iv_norm2_sq_f64(xj, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+        st->cert.err_code = L0C1_ERR_BAD_PROB; return false;
+      }
+      f64 cn_hi = f64_sqrt_hi(st->cert.tmp_hi);
+      if (!iv_is_finite(cn_hi)) { st->cert.err_code = L0C1_ERR_BAD_PROB; return false; }
+      st->col_norm_hi[j] = cn_hi; st->col_norm_ok[j] = 1u;
+    }
+    f64 err_hi = f64_add_hi(f64_mul_hi(st->col_norm_hi[j], ct_hi), st->eta_n);
+    if (!iv_dot_norm_f64(xj, th, n, err_hi, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+      st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false;
+    }
+    st->tile_cl_g[p + j] = st->cert.tmp_lo;
+    f64 cj = l0c1_coord_conj_hi(prob, j, st->cert.tmp_lo, st->cert.tmp_hi);
+    if (!iv_is_finite(cj)) { st->cert.err_code = L0C1_ERR_DUAL_INFEAS; return false; }
+    st->cj_buf[j] = cj; j = j + 1ULL;
+  }
+  st->tile_f64[L0C1_TF_SCR_FIT] = dual_fit;
+  if (!l0c1_eval_cj_top(prob, lam0, comp_id, mu, st)) { return false; }
+  f64 r_hi = f64_sqrt_hi(f64_mul_hi(2.0, st->tile_f64[L0C1_TF_SCR_GAP]));
+  if (!iv_is_finite(r_hi)) { st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false; }
+  st->cert.tmp_hi = r_hi; return true;
+}
+
+/* 17c. Strict-root nonnegative u = X_j OBBT step (OP_OBBT_TIGHTEN, tag 15) */
+BWEN_FN bool l0c1_step_obbt(const BwenL0C1Prob *prob, const f64 *lam0, const u64 *comp_id,
+                            const u64 *cert_w, u64 clen_w, BwenL0C1State *st) {
+  u64 pos = st->cur_pos; u64 n = prob->n; u64 p = prob->p;
+  if ((st->flags & L0C1_FLAG_OBBT) == 0ULL || st->sp != 1ULL || st->tile_cnt != 0ULL ||
+      st->leaves_checked != 0ULL || st->stack_mm[0] != 0ULL ||
+      st->pool_len != st->pool_M || pos + 2ULL > clen_w) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  u64 j = 0ULL;
+  while (j < p) {
+    if (st->stack_assign[j] != L0C1_UNDEC) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    j = j + 1ULL;
+  }
+  u64 mode = cert_w[pos]; f64 mu = c0_bits_to_f64(cert_w[pos + 1ULL]); pos = pos + 2ULL;
+  if (mode > L0C1_OBBT_PRIMAL_XJ || !iv_is_finite(mu) || !(mu >= 0.0)) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  bool use_dual = (mode == L0C1_OBBT_DUAL_XJ);
+  if (use_dual && pos + n > clen_w) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+  f64 r_hi = 0.0;
+  if (use_dual) {
+    const f64 *th = (const f64 *)(cert_w + pos);
+    if (!l0c1_obbt_dual_radius(prob, lam0, comp_id, th, mu, st)) { return false; }
+    r_hi = st->cert.tmp_hi;
+  } else {
+    f64 p_cut = st->pool_pHi[st->pool_M - 1ULL];
+    if (!iv_is_finite(p_cut) || !(p_cut >= 0.0)) {
+      st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+    }
+    r_hi = f64_sqrt_hi(f64_mul_hi(2.0, p_cut));
+    if (!iv_is_finite(r_hi)) { st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false; }
+  }
+  f64 *eff_hi = st->tmp_beta + p; j = 0ULL;
+  while (j < p) {
+    const f64 *xj = prob->X + j * n;
+    if (!iv_norm2_sq_f64(xj, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+      st->cert.err_code = L0C1_ERR_BAD_PROB; return false;
+    }
+    f64 cn2_lo = st->cert.tmp_lo; f64 cn_hi = f64_sqrt_hi(st->cert.tmp_hi);
+    if (!iv_is_finite(cn_hi)) { st->cert.err_code = L0C1_ERR_BAD_PROB; return false; }
+    if (st->col_norm_ok[j] == 0u) { st->col_norm_hi[j] = cn_hi; st->col_norm_ok[j] = 1u; }
+    if (cn2_lo > 1e-18) {
+      if (!iv_dot_f64(xj, prob->y, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+        st->cert.err_code = L0C1_ERR_DUAL_NONFIN; return false;
+      }
+      f64 base = use_dual ? f64_sub_hi(st->cert.tmp_hi, st->tile_cl_g[p + j]) : st->cert.tmp_hi;
+      f64 hi_n = f64_div_hi(f64_add_hi(base, f64_mul_hi(cn_hi, r_hi)), cn2_lo);
+      if (iv_is_finite(hi_n) && hi_n >= 0.0 && hi_n < eff_hi[j]) { eff_hi[j] = hi_n; }
+    }
+    j = j + 1ULL;
+  }
+  st->cur_pos = pos + (use_dual ? n : 0ULL); return true;
+}
+
+/* 17d. Self-certify finiteness of any untouched X column */
+BWEN_FN bool l0c1_certify_unseen_x(const BwenL0C1Prob *prob, BwenL0C1State *st) {
+  u64 n = prob->n; u64 p = prob->p; u64 j = 0ULL;
+  while (j < p) {
+    if (st->col_norm_ok[j] == 0u &&
+        !iv_norm2_sq_f64(prob->X + j * n, n, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+      st->cert.err_code = L0C1_ERR_BAD_PROB; return false;
+    }
+    j = j + 1ULL;
+  }
+  return true;
+}
+
 /* 18. Single-pass DFS L0C1 proof-tree stream verifier */
 BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
                                 const u64 *comp_id, const u64 *cert_w,
@@ -1468,6 +1553,9 @@ BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
       }
       if (!l0c1_step_multicut(prob, lam0, comp_id, cert_w, clen_w, st)) { return false; }
       last_scr_valid = (tag == L0C1_OP_MULTICUT_SCREEN);
+    } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
+      last_scr_valid = false;
+      if (!l0c1_step_obbt(prob, lam0, comp_id, cert_w, clen_w, st)) { return false; }
     } else {
       st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
     }
@@ -1506,13 +1594,14 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   u64 n_comps = cw[6ULL]; u64 n_events = cw[7ULL];
   if (magic != L0C1_MAGIC || ver != L0C1_VERSION ||
       !iv_is_finite(tol) || !(tol >= 0.0) ||
-      (flags & 0xFFFFFFFF000000F8ULL) != 0ULL) {
+      (flags & 0xFFFFFFFF000000F0ULL) != 0ULL) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
   }
   u64 pool_M = (flags >> 8ULL) & 255ULL;
   u64 max_depth = (flags >> 16ULL) & 65535ULL;
   bool comp_d = (flags & L0C1_FLAG_COMP_DISTINCT) != 0ULL;
   bool min_eff = (flags & L0C1_FLAG_MIN_EFFECT) != 0ULL;
+  bool has_obbt = (flags & L0C1_FLAG_OBBT) != 0ULL;
   if (min_eff) {
     if (!iv_is_finite(dmin) || !(dmin > 0.0)) {
       l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
@@ -1523,7 +1612,11 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   u64 n = l0c1_rd_u64(prob_buf, 16ULL);
   u64 p = l0c1_rd_u64(prob_buf, 24ULL);
   u64 need = l0c1_work_bytes(n, p, pool_M, max_depth);
-  if (need == 0ULL || wlen < need || K > p) {
+  if (need == 0ULL || K > p) {
+    l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_BUF); return 0ULL;
+  }
+  if (has_obbt) { need = need + p * 8ULL; }
+  if (wlen < need) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_BUF); return 0ULL;
   }
   u64 hdr_tail = L0C1_HDR_WORDS + p + (comp_d ? p : 0ULL);
@@ -1559,9 +1652,13 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   st->tile_mp_cnt = (u64 *)(work + off); off = off + L0C1_TILE_B * 64ULL * 8ULL;
   st->cj_buf = (f64 *)(work + off); off = off + p * 8ULL;
   st->tmp_beta = (f64 *)(work + off);
-  f64 nf = (f64)n;
-  f64 nu_hi = f64_mul_hi(nf, iv_u());
-  f64 denom_lo = f64_sub_lo(1.0, nu_hi);
+  if (has_obbt) {
+    if (!l0c1_obbt_check_nonneg(prob)) { l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_PROB); return 0ULL; }
+    f64 *eff_hi = st->tmp_beta + p; u64 jj = 0ULL;
+    while (jj < p) { eff_hi[jj] = prob->hi[jj]; jj = jj + 1ULL; }
+    prob->hi = eff_hi;
+  }
+  f64 nf = (f64)n; f64 nu_hi = f64_mul_hi(nf, iv_u()); f64 denom_lo = f64_sub_lo(1.0, nu_hi);
   if (!iv_is_finite(denom_lo) || !(denom_lo > 0.0)) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_DUAL_NONFIN); return 0ULL;
   }
@@ -1570,32 +1667,28 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   if (!iv_is_finite(st->n_coeff_hi) || !iv_is_finite(st->eta_n)) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_DUAL_NONFIN); return 0ULL;
   }
-  st->flags = flags; st->card_K = K; st->pool_M = pool_M;
-  st->max_depth = max_depth; st->n_comps = n_comps; st->n_events = n_events;
-  st->stride = stride; st->pool_len = 0ULL; st->sp = 0ULL; st->tile_cnt = 0ULL;
-  st->cur_pos = hdr_tail; st->leaves_checked = 0ULL;
+  st->flags = flags; st->card_K = K; st->pool_M = pool_M; st->max_depth = max_depth;
+  st->n_comps = n_comps; st->n_events = n_events; st->stride = stride; st->pool_len = 0ULL;
+  st->sp = 0ULL; st->tile_cnt = 0ULL; st->cur_pos = hdr_tail; st->leaves_checked = 0ULL;
   st->delta_min = dmin; st->min_D_lo = iv_pinf();
   st->cert.certified = 0ULL; st->cert.err_code = L0C1_OK;
   u64 j = 0ULL;
   while (j < p) { st->col_norm_ok[j] = 0u; j = j + 1ULL; }
   if (!l0c1_replay_stream(prob, lam0, comp_id, cw, clen_w, st)) {
-    l0c1_wr_u64(work, 32ULL, st->cert.err_code);
-    return 0ULL;
+    l0c1_wr_u64(work, 32ULL, st->cert.err_code); return 0ULL;
   }
-  f64 best_p = st->pool_pHi[0ULL];
-  f64 gap_hi = f64_sub_hi(best_p, st->min_D_lo);
+  if (!l0c1_certify_unseen_x(prob, st)) {
+    l0c1_wr_u64(work, 32ULL, st->cert.err_code); return 0ULL;
+  }
+  f64 best_p = st->pool_pHi[0ULL]; f64 gap_hi = f64_sub_hi(best_p, st->min_D_lo);
   if (!iv_is_finite(best_p) || !iv_is_finite(gap_hi)) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_DUAL_NONFIN); return 0ULL;
   }
   if (gap_hi < 0.0) { gap_hi = 0.0; }
-  l0c1_wr_u64(work, 0ULL, 1ULL);
-  l0c1_wr_f64(work, 8ULL, st->min_D_lo);
-  l0c1_wr_f64(work, 16ULL, best_p);
-  l0c1_wr_f64(work, 24ULL, gap_hi);
-  l0c1_wr_u64(work, 32ULL, L0C1_OK);
-  l0c1_wr_u64(work, 40ULL, st->leaves_checked);
-  l0c1_wr_u64(work, 48ULL, st->pool_len);
-  l0c1_wr_u64(work, 56ULL, pool_M);
+  l0c1_wr_u64(work, 0ULL, 1ULL); l0c1_wr_f64(work, 8ULL, st->min_D_lo);
+  l0c1_wr_f64(work, 16ULL, best_p); l0c1_wr_f64(work, 24ULL, gap_hi);
+  l0c1_wr_u64(work, 32ULL, L0C1_OK); l0c1_wr_u64(work, 40ULL, st->leaves_checked);
+  l0c1_wr_u64(work, 48ULL, st->pool_len); l0c1_wr_u64(work, 56ULL, pool_M);
   return 1ULL;
 }
 

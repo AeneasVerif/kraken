@@ -550,7 +550,7 @@ private theorem mkValidatedL0C1Prob {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs
     (hng0 : ps.nGroups = 0#64)
     (hpXNe : ps.pX ≠ 0#64) (hpYNe : ps.pY ≠ 0#64) (hpLpNe : ps.pLamPos ≠ 0#64)
     (hpLnNe : ps.pLamNeg ≠ 0#64) (hpRhoNe : ps.pRho ≠ 0#64)
-    (hpLoNe : ps.pLo ≠ 0#64) (hpHiNe : ps.pHi ≠ 0#64)
+    (hpLoNe : ps.pLo ≠ 0#64) (_hpHiNe : ps.pHi ≠ 0#64)
     (hxL : pb.xWs.length = ps.n.toNat * ps.p.toNat) (hyL : pb.yWs.length = ps.n.toNat)
     (hlpL : pb.lpWs.length = ps.p.toNat) (hlnL : pb.lnWs.length = ps.p.toNat)
     (hrhoL : pb.rhoWs.length = ps.p.toNat) (hloL : pb.loWs.length = ps.p.toNat)
@@ -610,7 +610,7 @@ private theorem mkValidatedL0C1Prob {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs
     hgWeight := fun _ => Rat.le_refl }
   refine ⟨P, ?_, ?_, fun j => (hall j).2.2.2.2.2.2.2.1⟩
   · exact ⟨rfl, rfl, hng0, rfl, fun _ => rfl, fun _ => rfl,
-      hn1, hnM, hp1, hpM, hpXNe, hpYNe, hpLpNe, hpLnNe, hpRhoNe, hpLoNe, hpHiNe,
+      hn1, hnM, hp1, hpM, hpXNe, hpYNe, hpLpNe, hpLnNe, hpRhoNe, hpLoNe,
       hxL, hyL, hlpL, hlnL, hrhoL, hloL, hhiL,
       fun i j hf => by dsimp only [P]; rw [ite_eq_left hf],
       fun i => ⟨hyAll i, rfl⟩,

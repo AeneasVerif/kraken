@@ -17,7 +17,7 @@ Elaborates the strict-C0 Stage-1 `f32`-storage (`BWF1`) exact `L0`-Card / Top-`M
 verified `c0_v4f64_loadu_f32` → `vcvtps2pd ymm, [mem_128]` + `vfmadd231pd`, `0` scalar `cvtss2sd`,
 emitting standard `L0C1` proof trees verified by exact `f64` `bwenL0CardCheckerImg`) into kernel
 `LeanQbe.T.Fn` definitions, `fns_wf`, and `bwenL0CardFastF32Mod` (`<= std3`).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_fast_f32.h@ed0d99f38419`.
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_fast_f32.h@1ef83883332a`.
 -/
 
 set_option autoImplicit false

@@ -97,8 +97,31 @@ typedef struct {
   f64 tmp_a; f64 tmp_b;
 } L0fSt;
 static inline u64 l0f_align8(u64 x) { return (x + 7ULL) & ~7ULL; }
-static inline u64 l0f_rd_u64(const u8 *p, u64 off) { return ((const u64 *)(p + off))[0]; }
-static inline void l0f_wr_u64(u8 *p, u64 off, u64 v) { ((u64 *)(p + off))[0] = v; }
+static inline u32 l0f_rd_u32(const u8 *p, u64 off) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  return ((const u32 *)(p + off))[0];
+#else
+  u32 v = 0u;
+  memcpy(&v, p + off, sizeof(v));
+  return v;
+#endif
+}
+static inline u64 l0f_rd_u64(const u8 *p, u64 off) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  return ((const u64 *)(p + off))[0];
+#else
+  u64 v = 0ULL;
+  memcpy(&v, p + off, sizeof(v));
+  return v;
+#endif
+}
+static inline void l0f_wr_u64(u8 *p, u64 off, u64 v) {
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__)
+  ((u64 *)(p + off))[0] = v;
+#else
+  memcpy(p + off, &v, sizeof(v));
+#endif
+}
 static inline f64 l0f_rd_f64(const u8 *p, u64 off) {
   return c0_bits_to_f64(l0f_rd_u64(p, off));
 }
@@ -211,13 +234,11 @@ BWEN_FN f64 l0f_dot_f64(const f64 *a, const f64 *b, u64 n_pad) {
 /* 2. BWF1 Wire Format Sizing, Parsing, & Scratch Allocation */
 BWEN_FN u64 bwen_l0_card_f32_prob_bytes(u64 n, u64 p, u64 ng, u64 flags) {
   if (n == 0ULL || p == 0ULL || ng != 0ULL || n > L0F_MAX_DIM ||
-      p > L0F_MAX_P || (flags & ~L0F32_BWF1_FLAG_SCALE) != 0ULL) {
+      p > L0F_MAX_P || flags != 0ULL) {
     return 0ULL;
   }
   u64 n_pad = (n + 3ULL) & ~3ULL;
-  u64 sz = L0F32_BWF1_HDR_BYTES + l0f_align8(n_pad * p * 4ULL) + n * 8ULL + p * 40ULL;
-  if ((flags & L0F32_BWF1_FLAG_SCALE) != 0ULL) { sz = sz + p * 8ULL; }
-  return sz;
+  return L0F32_BWF1_HDR_BYTES + l0f_align8(n_pad * p * 4ULL) + n * 8ULL + p * 40ULL;
 }
 BWEN_FN bool l0f_parse_bwf1(const u8 *buf, u64 blen, L0fProb *prob) {
   if (buf == NULL || prob == NULL || blen < L0F32_BWF1_HDR_BYTES ||
@@ -229,10 +250,24 @@ BWEN_FN bool l0f_parse_bwf1(const u8 *buf, u64 blen, L0fProb *prob) {
   u64 flags = l0f_rd_u64(buf, 48ULL); u64 total = l0f_rd_u64(buf, 56ULL);
   if (ng != 0ULL || flags != 0ULL || n_pad != ((n + 3ULL) & ~3ULL)) { return false; }
   u64 expect = bwen_l0_card_f32_prob_bytes(n, p, ng, flags);
-  if (expect == 0ULL || total != expect || blen < expect) { return false; }
+  if (expect == 0ULL || total != expect || blen != expect) { return false; }
   u64 off = L0F32_BWF1_HDR_BYTES;
+  const f32 *x32 = (const f32 *)(buf + off);
+  if (n_pad > n) {
+    u64 j = 0ULL;
+    while (j < p) {
+      u64 i = n;
+      while (i < n_pad) {
+        if ((l0f_rd_u32(buf, off + (j * n_pad + i) * 4ULL) & 0x7FFFFFFFu) != 0u) {
+          return false;
+        }
+        i = i + 1ULL;
+      }
+      j = j + 1ULL;
+    }
+  }
   prob->n = n; prob->p = p; prob->n_groups = 0ULL; prob->n_pad = n_pad;
-  prob->X32 = (const f32 *)(buf + off); off = off + l0f_align8(n_pad * p * 4ULL);
+  prob->X32 = x32; off = off + l0f_align8(n_pad * p * 4ULL);
   prob->y = (const f64 *)(buf + off); off = off + n * 8ULL;
   prob->lam_pos = (const f64 *)(buf + off); off = off + p * 8ULL;
   prob->lam_neg = (const f64 *)(buf + off); off = off + p * 8ULL;
@@ -1443,8 +1478,9 @@ BWEN_FN u64 bwen_l0_card_f32_solve_bytes(const u8 *prob_buf, u64 plen,
   l0f_wr_f64(work, 16ULL, iv_pinf()); l0f_wr_f64(work, 24ULL, iv_pinf());
   l0f_wr_u64(work, 32ULL, 7ULL); l0f_wr_u64(work, 40ULL, 0ULL);
   l0f_wr_u64(work, 48ULL, 0ULL); l0f_wr_u64(work, 56ULL, 0ULL);
-  if (prob_buf == NULL || cfg_buf == NULL || clen < L0F32_CFG_HDR_BYTES ||
-      (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
+  if (prob_buf == NULL || plen < L0F32_BWF1_HDR_BYTES ||
+      (((u64)prob_buf | plen) & 7ULL) != 0ULL || cfg_buf == NULL ||
+      clen < L0F32_CFG_HDR_BYTES || (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
   f64 tol = l0f_rd_f64(cfg_buf, 0ULL); u64 max_nodes = l0f_rd_u64(cfg_buf, 8ULL);
   u64 flags = l0f_rd_u64(cfg_buf, 16ULL); u64 k_cap = l0f_rd_u64(cfg_buf, 24ULL);
   u64 pool_m = l0f_rd_u64(cfg_buf, 32ULL);

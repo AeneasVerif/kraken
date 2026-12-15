@@ -23,6 +23,9 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranch
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranchSos1
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeas
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeasBuffer
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtDualRadius
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepObbt
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ReplayStream
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytes
 import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
@@ -68,6 +71,9 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranch
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranchSos1
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeas
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeasBuffer
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtDualRadius
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepObbt
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayStream
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytes
 
@@ -145,6 +151,13 @@ public theorem l0CardCheckerCert :
     from hSat in l0CardCheckerSpecs
   has_spec hBufLeaf : "l0c1_step_buffer_leaf", l0c1StepBufferLeafSpec
     from hSat in l0CardCheckerSpecs
+  has_spec hObbtNonneg : "l0c1_obbt_check_nonneg", l0c1ObbtCheckNonnegSpec
+    from hSat in l0CardCheckerSpecs
+  has_spec hObbtDualRad : "l0c1_obbt_dual_radius", l0c1ObbtDualRadiusSpec
+    from hSat in l0CardCheckerSpecs
+  has_spec hStepObbt : "l0c1_step_obbt", l0c1StepObbtSpec from hSat in l0CardCheckerSpecs
+  has_spec hCertUnseenX : "l0c1_certify_unseen_x", l0c1CertifyUnseenXSpec
+    from hSat in l0CardCheckerSpecs
   has_spec hReplay : "l0c1_replay_stream", l0c1ReplayStreamSpec from hSat in l0CardCheckerSpecs
   exact ⟨SpecEntry.Impl.of (l0c1_prob_bytes_size_wp Γ),
     SpecEntry.Impl.of (l0c1_parse_prob_bytes_wp Γ hProbSz),
@@ -172,10 +185,16 @@ public theorem l0CardCheckerCert :
     SpecEntry.Impl.of (l0c1_step_sos1_wp Γ),
     SpecEntry.Impl.of (l0c1_step_infeas_collapse_wp Γ),
     SpecEntry.Impl.of (l0c1_step_buffer_leaf_wp Γ),
+    SpecEntry.Impl.of (l0c1_obbt_check_nonneg_wp Γ),
+    SpecEntry.Impl.of (l0c1_obbt_dual_radius_wp Γ hAddHi hSubLo hMulHi hSqrtHi
+      hDot hNorm hDotNormFin hConj hEvalCj),
+    SpecEntry.Impl.of (l0c1_step_obbt_wp Γ hAddHi hSubHi hMulHi hDivHi hSqrtHi
+      hDot hNorm hObbtDualRad),
+    SpecEntry.Impl.of (l0c1_certify_unseen_x_wp Γ hNorm),
     SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hScreen
-      hMulticut hBranch hSos1 hInfCol hBufLeaf),
+      hMulticut hBranch hSos1 hInfCol hBufLeaf hStepObbt),
     SpecEntry.Impl.of (bwen_l0_card_check_bytes_wp Γ hSubLo hSubHi hMulHi hDivHi
-      hWorkBytes hParse hValidate hReplay),
+      hWorkBytes hParse hValidate hObbtNonneg hReplay hCertUnseenX),
     trivial⟩
 
 /-- Complete 42-function `TableImpl` for `Src.L0CardChecker.bwenL0CardCheckerMod`. -/

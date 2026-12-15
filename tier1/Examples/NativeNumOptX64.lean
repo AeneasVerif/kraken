@@ -1669,17 +1669,21 @@ private def s1FastWorkBytes (n p kMax poolM : Nat) : Nat :=
   let ps := Cases.align8 p
   let maxCuts := 16
   let sz0 := 64 + p * 8 + poolM * 16 +
-    Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1568 + 7 * p * 8
+    Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1744 + 7 * p * 8
   let szGram := 2 * p * p * 8
   let szSos := 4 * Cases.align8 (p * 4) + Cases.align8 ((p + 1) * 4)
   let szMc := maxCuts * n * 8 + maxCuts * p * 8 + p * 8 +
     5 * maxCuts * 8 + 2 * Cases.align8 (p * 4) +
     Cases.align8 (maxCuts * (64 + 2) * 4) + Cases.align8 (maxCuts * 4)
+  let szObbtRins := p * 8 + 32 * 16 + Cases.align8 (32 * 4) +
+    poolM * 8 + Cases.align8 (poolM * kMax * 4) + poolM * kMax * 8 +
+    64 * 64 * 8 + Cases.align8 (64 * 4) + 64 * 8 + 64 +
+    Cases.align8 ((14 * (64 + 2) + 32) * 4) + (2 * (64 + 2) + 32) * 8
   let szRest := 5 * n * 8 + 16 * p * 8 + szSos + 5 * ps +
     15 * 64 * 8 + 2 * 64 * 64 * 8 +
     68 * 8 + 64 * 8 + 64 * 4 + 32 +
     7 * 66 * 8 + 16 * 66 * 8 +
-    131072 * 56 + 131072 * 16 + 524288 * 8 + szMc
+    131072 * 56 + 131072 * 16 + 524288 * 8 + szMc + szObbtRins
   sz0 + szGram + szRest
 
 private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat) : ByteArray :=
@@ -1861,7 +1865,8 @@ run_meta do
   let mut lam0Zero := true
   for j in [:10] do
     if Cases.readU64LE certBA (64 + 8 * j) != 0 then lam0Zero := false
-  let wLen := max 512 (l0c1CheckerWorkBytesHost 20 10 poolM maxD)
+  let obbtExtra := if (flags2 &&& 8) != 0 then 10 * 8 else 0
+  let wLen := max 512 (l0c1CheckerWorkBytesHost 20 10 poolM maxD + obbtExtra)
   let procE ← mkDsProcExpr ``bwenL0CardCheckerProc wLen 64
   let rChk ← LeanQbe.Attest.probeExec procE #[demoBeersLawProbBA, certBA] #[(0, 0, 64)]
   unless rChk.rc == 1 && rChk.outputs.size == 1 do

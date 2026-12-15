@@ -1143,7 +1143,7 @@ attested output `outSb` (`<= std3`). -/
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    (flagsBit &&& 0xFFFFFFFF000000F8#64) = 0#64 ∧
+    (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
     (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
      else dminBit = 0#64) ∧
@@ -1229,7 +1229,7 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
     rw [hMDef, ← hFlagsW, hbv3]; rfl
   refine ⟨pws, cws, ows, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit, poolM, poolLen,
     hpSb, hcSb, htakeHdr0 ▸ hows0, hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hTolF, hTolNN, hFMask, hMDef, hM1, hMM, hDmOk, hpl1, hplM, howL, how0, how1, how2, how3,
+    hTolF, hTolNN, hFMask.1, hMDef, hM1, hMM, hDmOk, hpl1, hplM, howL, how0, how1, how2, how3,
     how4, how5, how6, how7, P, hdecP, ?_⟩
   have ⟨h3lt, hpEq⟩ := decodeProbWords_p_eq hdecP
   have hpSbEq : sbWord64Nat probSb 3 = P.p :=
@@ -1442,7 +1442,8 @@ def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
   let flags2 := Cases.readU64LE certBA 24
   let poolM := max 1 (((flags2 >>> 8) &&& 255).toNat)
   let maxD := max 1 (min (p + 2) (((flags2 >>> 16) &&& 65535).toNat))
-  let workLen := max 512 (l0c1CheckerWorkBytesHost n p poolM maxD)
+  let obbtExtra := if (flags2 &&& 8) != 0 then p * 8 else 0
+  let workLen := max 512 (l0c1CheckerWorkBytesHost n p poolM maxD + obbtExtra)
   let outLen := Cases.bwenOutHdrBytes + 8 * poolM + 8 * poolM * p
   let procE ← mkDsProcExpr ``bwenL0CardCheckerProc workLen outLen
   let (res, hPost) ← LeanQbe.Attest.runExec procE #[probBA, certBA]

@@ -1487,33 +1487,22 @@ private theorem check_bytes_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPos
         array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
       exact sep_cast hm (by fperm)
     clear hm
+    have hBadBuf : ∀ m0,
+        (array64 workPtr [0#64, 0xFFF0000000000000#64, 0x7FF0000000000000#64,
+          0x7FF0000000000000#64, 7#64, 0#64, 0#64, 0#64] ⋆ Rw8) m0 → Q (0#64, ()) m0 := by
+      intro m0 hm0
+      rw [hRw8] at hm0
+      refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
+        ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
+      dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]
+      exact sep_cast hm0 (by fperm)
     sym =>
       fsteps
-      · tactic =>
-          rw [hRw8] at *
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
-            ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
-          dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
-      · tactic =>
-          rw [hRw8] at *
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
-            ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
-          dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
-      · tactic =>
-          rw [hRw8] at *
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
-            ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
-          dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
-      · tactic =>
-          rw [hRw8] at *
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
-            ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
-          dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
-      · tactic =>
-          rw [hRw8] at *
-          refine rejoin_w8_ret0 hQ hwwsL hw8 hwb60 hwwsGe8 (hdrWs := [0#64, ivNInfBits,
-            ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, 0#64, 0#64]) rfl ?_
-          dsimp only [ivNInfBits, ivPInfBits, bwenErrBadBuf]; framecalc
+      · tactic => exact hBadBuf _ (by framecalc)
+      · tactic => exact hBadBuf _ (by framecalc)
+      · tactic => exact hBadBuf _ (by framecalc)
+      · tactic => exact hBadBuf _ (by framecalc)
+      · tactic => exact hBadBuf _ (by framecalc)
       · ftactic =>
           rw [hRw8] at *
           have hclGe16 : ¬(clen.toNat < 16) := by assumption
@@ -1576,24 +1565,7 @@ private theorem check_bytes_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             obtain ⟨_, hprobWorkNe, pws, pbP, _, hpwsB, hLayout, _, _⟩ := hokP rfl
             have hn1 : 1 ≤ psP.n.toNat := hLayout.2.2.2.2.2.2.2.1
             have hnM : psP.n.toNat ≤ bwenMaxDim := hLayout.2.2.2.2.2.2.2.2.1
-            have hp1 : 1 ≤ psP.p.toNat := hLayout.2.2.2.2.2.2.2.2.2.1
-            have hpM : psP.p.toNat ≤ bwenMaxDim := hLayout.2.2.2.2.2.2.2.2.2.2.1
             have hMax : bwenMaxDim = 1048576 := rfl
-            have hThetaTmpAddr :
-                workPtr + 240#64 + 2#64 * psP.n * 8#64 =
-                  workPtr + 240#64 + BitVec.ofNat 64 (8 * (2 * psP.n.toNat)) := by
-              congr 1; apply BitVec.eq_of_toNat_eq
-              simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod_mod]
-              congr 1; grind
-            have hThetaCertAddr :
-                certPtr + 16#64 + psP.p * 8#64 =
-                  certPtr + 16#64 + BitVec.ofNat 64 (8 * psP.p.toNat) := by
-              congr 1; apply BitVec.eq_of_toNat_eq
-              simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod_mod]
-              congr 1; grind
-            obtain ⟨Rtail0, hToProb0, hFromProb0⟩ :=
-              bwn1_probBuf_split (probOutPtr := workPtr + 64#64) (R := emp) hLayout
-            have hBufLens := parsedProbLayout_buf_lens hLayout
             let hdr2 : List (BitVec 64) :=
               [0#64, ivNInfBits, ivPInfBits, ivPInfBits, bwenErrBadBuf, 0#64, psP.n, psP.p]
             have hm1T : (bytes probPtr pb ⋆
@@ -1611,9 +1583,6 @@ private theorem check_bytes_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPos
               dsimp only [BwenProbMem, BwenProbStruct.toWords, hdr1] at hm1
               exact sep_cast hm1 (by fperm)
             clear hm1
-            let w2n0 := rest30.take (2 * psP.n.toNat)
-            let thTmp0 := (rest30.drop (2 * psP.n.toNat)).take psP.n.toNat
-            let tailWs := rest30.drop (3 * psP.n.toNat)
             -- Step `prob->n`, `prob->p`, `work[48]`, `work[56]`, `wlen < off + 3*n*8`,
             -- `tol`, `flags`, `need_clen`, `clen != need_clen`, `beta`, `theta` up to the
             -- `if (!has_theta)` epilogue join point!
@@ -1631,11 +1600,6 @@ private theorem check_bytes_entry_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPos
               · ftactic =>
                   have hwGe3n : 240 + 24 * psP.n.toNat ≤ wlen.toNat := by omega
                   have h3nLe : 3 * psP.n.toNat ≤ rest30.length := by omega
-                  have htailL : tailWs.length = (wws.length - 30) - 3 * psP.n.toNat := by
-                    dsimp only [tailWs]; simp [hrest30L]
-                  have hw2n0L : w2n0.length = 2 * psP.n.toNat := by dsimp only [w2n0]; simp; omega
-                  have hthTmp0L : thTmp0.length = psP.n.toNat := by
-                    dsimp only [thTmp0]; simp; omega
                   exact hK pws cws wws rest30 psP pbP out0 _ _ _ _
                     rfl (by congr 1) rfl
                     hwwsL hw8 hwwsGe30 hcwsL hcwsB hcb8 h8cws hcwsGe2 hrest30L hSpC

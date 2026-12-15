@@ -121,8 +121,9 @@ static E2EResult run_s1_to_v8(const std::vector<u8> &pbuf, const std::vector<u8>
   u64 flags2 = rd_u64(res.cert.data(), 24);
   u64 m2 = (flags2 >> 8ULL) & 255ULL;
   u64 md2 = (flags2 >> 16ULL) & 65535ULL;
-  u64 w2_need = l0c1_work_bytes(n, p, m2, md2);
-  std::vector<u8> work2(w2_need + 64ULL, 0);
+  u64 w2_need = l0c1_work_bytes(n, p, m2, md2) +
+                (((flags2 & L0C1_FLAG_OBBT) != 0ULL) ? p * 8ULL : 0ULL);
+  std::vector<u8> work2(w2_need + 64ULL, 0x55);
   auto t2 = std::chrono::steady_clock::now();
   u64 rc2 = bwen_l0_card_check_v8_bytes(pbuf.data(), pbuf.size(), res.cert.data(),
                                         res.cert.size(), work2.data(), w2_need);
@@ -549,14 +550,169 @@ static bool test_hostile_tampering_v8(void) {
       w[o] = L0C1_OP_DUAL_PRUNE;
       if (!rej6("same_screen_mp_comp_then_mp_dom0", w)) return false;
     }
+    /* H22..H32: Hostile tag 15 (OP_OBBT_TIGHTEN) & self-certifying unseen-X attacks (EVEX-512) */
+    auto rej_obbt = [&](const char *nm, const std::vector<u8> &pb, const std::vector<u64> &w,
+                        bool omit_extra) -> bool {
+      std::vector<u8> c(w.size() * 8);
+      std::memcpy(c.data(), w.data(), c.size());
+      u64 wn = l0c1_work_bytes(n8, p6, M1, omit_extra ? 4ULL : (p6 + 2ULL)) +
+               (omit_extra ? 0ULL : p6 * 8ULL);
+      std::vector<u8> wk(wn + 64ULL, 0x55);
+      u64 rc = bwen_l0_card_check_v8_bytes(pb.data(), pb.size(), c.data(), c.size(), wk.data(), wn);
+      if (rc != 0ULL || rd_u64(wk.data(), 0) != 0ULL) {
+        std::printf("FAIL hostile_v8 '%s': ACCEPTED!\n", nm);
+        return false;
+      }
+      return true;
+    };
+    auto ihdr_obbt = [&](std::vector<u64> &w, bool set_flag, u64 nev) -> size_t {
+      w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+      f64 tol = 100.0; std::memcpy(&w[2], &tol, 8);
+      w[3] = (set_flag ? L0C1_FLAG_OBBT : 0ULL) | (1ULL << 8ULL) | (4ULL << 16ULL);
+      w[4] = K2; w[5] = 0ULL; w[6] = 0ULL; w[7] = nev;
+      size_t o = 8 + p6;
+      w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL;
+      w[o + 2] = 0ULL; f64 v = 2.0; std::memcpy(&w[o + 3], &v, 8);
+      return o + 4;
+    };
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, false, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_missing_flag", pbuf6, w, false)) return false;
+    }
+    {
+      f64 Xs[48]; std::memcpy(Xs, X6, sizeof(X6)); Xs[7] = -1e-6;
+      auto pbs = make_prob_buf(n8, p6, Xs, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_signed_X", pbs, w, false)) return false;
+    }
+    {
+      f64 Xn[48]; std::memcpy(Xn, X6, sizeof(X6)); Xn[47] = std::nan("");
+      auto pbn = make_prob_buf(n8, p6, Xn, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_nan_in_X", pbn, w, false)) return false;
+    }
+    {
+      f64 Xi[48]; std::memcpy(Xi, X6, sizeof(X6)); Xi[47] = iv_pinf();
+      auto pbi = make_prob_buf(n8, p6, Xi, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_inf_in_X", pbi, w, false)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 4 + n8 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 4ULL);
+      w[o] = L0C1_OP_SCREEN; w[o + 1] = 0ULL; w[o + 2] = 1ULL; w[o + 3] = 5ULL; o += 4 + n8;
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_after_screen_dirty_work", pbuf6, w, false)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = 2ULL; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_invalid_mode", pbuf6, w, false)) return false;
+    }
+    {
+      std::vector<u64> w(8 + p6 + 4 + 3 + 2 + n8, 0);
+      size_t o = ihdr_obbt(w, true, 3ULL);
+      w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_PRIMAL_XJ; o += 3;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("obbt_short_work_buf", pbuf6, w, true)) return false;
+    }
+    {
+      f64 Xn[48]; std::memcpy(Xn, X6, sizeof(X6)); Xn[5 * n8 + 7] = std::nan("");
+      auto pbn = make_prob_buf(n8, p6, Xn, y6, lo6, hi6, lp6, ln6, rho6);
+      std::vector<u64> w(8 + p6 + 4 + 2 + 2 + n8 + 2 + 2 + n8 + 2 + 2 + n8 + 1, 0);
+      size_t o = ihdr_obbt(w, false, 8ULL);
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 5ULL; o += 2;
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 0ULL; o += 2;
+      w[o] = L0C1_OP_BRANCH; w[o + 1] = 1ULL; o += 2;
+      w[o] = L0C1_OP_INFEAS; o += 1;
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE; o += 2 + n8;
+      w[o] = L0C1_OP_DUAL_PRUNE;
+      if (!rej_obbt("unseen_x_nan_self_cert_v8", pbn, w, true)) return false;
+    }
+    /* H30: BWF1 f32 hardening tests (R2 P0-1, R3 P1-1, R2 P2-3) */
+    {
+      if (bwen_l0_card_f32_prob_bytes(8, 6, 0ULL, L0F32_BWF1_FLAG_SCALE) != 0ULL) {
+        std::printf("FAIL f32_flag_scale_not_rejected\n");
+        return false;
+      }
+      std::vector<u8> tiny_pb(8, 0), cfg64(64, 0), wk(256, 0);
+      if (bwen_l0_card_f32_solve_bytes(tiny_pb.data(), tiny_pb.size(),
+                                       cfg64.data(), cfg64.size(), wk.data(), wk.size()) != 0ULL) {
+        std::printf("FAIL f32_truncated_prob_buf\n");
+        return false;
+      }
+      u64 n5 = 5, p2 = 2;
+      f64 X5[10] = {1,2,3,4,5, 2,1,4,3,2};
+      f64 y5[5] = {1,1,1,1,1}, lo2[2] = {0,0}, hi2[2] = {5,5};
+      f64 lp2[2] = {0,0}, ln2[2] = {0,0}, rho2[2] = {1e-4,1e-4};
+      auto bwf = make_bwf1_buf(n5, p2, X5, y5, lo2, hi2, lp2, ln2, rho2);
+      /* Over-sized blen > expect must be rejected (R3 P1-1) */
+      std::vector<u8> bwf_long = bwf;
+      bwf_long.resize(bwf.size() + 8, 0);
+      L0fProb pf;
+      if (l0f_parse_bwf1(bwf_long.data(), bwf_long.size(), &pf)) {
+        std::printf("FAIL f32_blen_gt_expect_accepted\n");
+        return false;
+      }
+      /* Non-zero SIMD tail padding at i=5 (n=5, n_pad=8) must be rejected (R2 P2-3) */
+      std::vector<u8> bwf_pad = bwf;
+      f32 bad_pad = 1.0f;
+      std::memcpy(bwf_pad.data() + L0F32_BWF1_HDR_BYTES + 5 * 4, &bad_pad, 4);
+      if (l0f_parse_bwf1(bwf_pad.data(), bwf_pad.size(), &pf)) {
+        std::printf("FAIL f32_nonzero_tail_padding_accepted\n");
+        return false;
+      }
+    }
   }
-  std::printf("PASS hostile_tampering_v8 (21/21 attacks rejected rc=0)\n");
+  std::printf("PASS hostile_tampering_v8 (30/30 OBBT + EL0PS + BWF1 attacks rejected rc=0)\n");
+  return true;
+}
+
+static bool test_obbt_v8_e2e(void) {
+  std::mt19937_64 rng(40415ULL);
+  std::uniform_real_distribution<f64> ud(0.0, 1.0);
+  u64 n = 32, p = 24, K = 3, M = 1;
+  std::vector<f64> X(n * p), y(n, 0.0), lo(p, 0.0), hi(p, 20.0),
+      lp(p, 0.0), ln(p, 0.0), rho(p, 0.0), lam0(p, 0.0);
+  for (u64 i = 0; i < n * p; ++i) X[i] = ud(rng);
+  for (u64 i = 0; i < n; ++i) y[i] = 1.5 * X[0 * n + i] + 0.9 * X[5 * n + i] + 0.05 * ud(rng);
+  auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                            lp.data(), ln.data(), rho.data());
+  u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_EMIT_L0C1;
+  auto cfg = make_fast_cfg(1e-7, 20000, fl, K, M, lam0.data(), nullptr, p);
+  auto r = run_s1_to_v8(pbuf, cfg, n, p, K, M);
+  u64 fl2 = r.cert.size() >= 32 ? rd_u64(r.cert.data(), 24) : 0ULL;
+  if (!r.s1_ok || !r.s2_ok || (fl2 & L0C1_FLAG_OBBT) == 0ULL) {
+    std::printf("FAIL e2e_v8_obbt_pure_bss: s1=%d s2=%d fl2=0x%llx err=%llu\n",
+                (int)r.s1_ok, (int)r.s2_ok, (unsigned long long)fl2,
+                (unsigned long long)r.s2_err);
+    return false;
+  }
+  std::printf("PASS e2e_v8_obbt_pure_bss     nodes=%llu leaves=%llu s2=%.2fms\n",
+              (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves, r.s2_ms);
   return true;
 }
 
 int main(void) {
   if (!test_dot4_v8_unit()) return 1;
   if (!test_e2e_v8_synthetic()) return 1;
+  if (!test_obbt_v8_e2e()) return 1;
   if (!test_hostile_tampering_v8()) return 1;
   std::printf("\nALL L0C1 AVX-512 & F32 CHECKER TESTS: PASSED\n");
   return 0;
