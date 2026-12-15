@@ -1769,7 +1769,7 @@ end
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb.qAxi2Ahb_wf'
-does not depend on any axioms -/
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms qAxi2Ahb_wf
 

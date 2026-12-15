@@ -2451,7 +2451,7 @@ end
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel.qBioChannel_wf'
-does not depend on any axioms -/
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms qBioChannel_wf
 

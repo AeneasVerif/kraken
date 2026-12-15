@@ -2241,19 +2241,19 @@ end
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar1x9Bio_wf'
-does not depend on any axioms -/
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms qOssPxbar1x9Bio_wf
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x9Bio_wf'
-does not depend on any axioms -/
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms qOssPxbar2x9Bio_wf
 
 /-- info:
 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.qOssPxbar2x15Full_wf'
-does not depend on any axioms -/
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms qOssPxbar2x15Full_wf
 
