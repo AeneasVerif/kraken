@@ -34,7 +34,8 @@ Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.chec
 2. **Position-Independent In-Arena Mode-V / Decoded-Stream Driver WPs**:
    - `lk_sf_check_file_mode_v_wp` (in-arena `AccelHooks` init via `ro.codeAddr` + exact offset-0
      `*out_hits_ptr = hooks->hits` writeback)
-   - `lk_sf_run_arena_decoded_wp` (`lk_sf_decode_file_full` + plain/Mode-V dispatch + cleanup).
+   - `lk_sf_run_arena_decoded_wp` (`lk_sf_decode_file` on untrusted `ins[0]` + separate
+     `lk_sf_decode_mode_v_blob` on trusted `ins[1]` + plain/Mode-V dispatch + cleanup).
 3. **Honest Concrete Finite-`Mem 64` Non-Vacuity Witnesses (`<= std3`, `#assert_std3`)**:
    - `nv_lk_sf_mode_v_cb_live_fire_unit`: genuinely steps through compiled `lk_sf_mode_v_cb.body`
      AND `lk_sf_mode_v_exec.body` on concrete mapped `Mem 64` with non-`False` `Ψ` coupled to
@@ -1476,15 +1477,20 @@ theorem lk_sf_check_file_mode_v_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                       sym => fsteps; ftactic =>
                         exact wpRoInd_call_m hFree hFr h7 fun () _ hq => by sym => fsteps
 
-/-- CPS contract for `lk_sf_run_arena_decoded(rt, in_ptr, in_len, mode_v_flags, out_hits_ptr)`. -/
+/-- CPS contract for `lk_sf_run_arena_decoded(rt, file_ptr, file_len, trusted_mv_ptr, out_hits)`:
+decodes untrusted `LKSF` declarations strictly via `lk_sf_decode_file`, decodes optional separate
+caller-owned trusted `LKMV` config/pins strictly from `trusted_mv_ptr` via
+`lk_sf_decode_mode_v_blob`, runs plain or Mode-V checking, and cleans up all objects on every
+exit! -/
 @[expose] def lkSfRunArenaDecodedSpec
     (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
-    (S_decFile : Spec [i64, i64, i64, i64, i64, i64] [i32])
+    (S_decFile : Spec [i64, i64, i64, i64, i64] [i32])
+    (S_decMv : Spec [i64, i64, i64] [i32])
     (S_modeV : Spec [i64, i64, i64, i64, i64] [i32])
     (S_plain : Spec [i64, i64, i64, i64, i64] [i32])
     (S_freeMv : Spec [i64, i64] []) (S_freeArr : Spec [i64, i64, i64] []) :
     Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (rt, inPtr, inLen, mvFlags, outHits, ()) m Q _ =>
+  fun (rt, filePtr, fileLen, trustedMvPtr, outHits, ()) m Q _ =>
     lkCps S_mal (rt, 88#64, ()) (fun (ab, ()) m1 =>
       if ab = 0#64 then Q (15#64, ()) m1
       else ∃ (d0 d1 m0 m1v m2 m3 m4 m5 m6 m7 : BitVec 64) (m8 m9 : BitVec 32)
@@ -1495,42 +1501,50 @@ theorem lk_sf_check_file_mode_v_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
           (cell64 ab 0#64 ⋆ cell64 (ab + 8#64) 0#64 ⋆
            lkSfModeVSpecMem (ab + 16#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#32 0#32 ⋆
            Rab) m2 →
-          let mvPtr := if mvFlags ≠ 0#64 then ab + 16#64 else 0#64
-          lkCps S_decFile (rt, inPtr, inLen, ab, ab + 8#64, mvPtr, ()) (fun (drc, ()) m3 =>
+          lkCps S_decFile (rt, filePtr, fileLen, ab, ab + 8#64, ()) (fun (drc, ()) m3 =>
             if drc ≠ 0#32 then
               lkCps S_free (rt, ab, ()) (fun () m4 => Q (drc.setWidth 64, ()) m4) m3
-            else ∃ (decls nDecls : BitVec 64) (Rd : Mem 64 → Prop),
-              (cell64 ab decls ⋆ cell64 (ab + 8#64) nDecls ⋆ Rd) m3 ∧
+            else
               let kClean : Post [i32] := fun (rc, ()) m4 =>
                 lkCps S_freeMv (rt, ab + 16#64, ()) (fun () m5 =>
                 ∃ (decls5 nDecls5 : BitVec 64) (Rd5 : Mem 64 → Prop),
                   (cell64 ab decls5 ⋆ cell64 (ab + 8#64) nDecls5 ⋆ Rd5) m5 ∧
                   lkCps S_freeArr (rt, decls5, nDecls5, ()) (fun () m6 =>
                   lkCps S_free (rt, ab, ()) (fun () m7 => Q (rc.setWidth 64, ()) m7) m6) m5) m4
-              if mvFlags ≠ 0#64 then
-                lkCps S_modeV (rt, decls, nDecls, ab + 16#64, outHits, ()) kClean m3
-              else
+              if trustedMvPtr ≠ 0#64 then
+                lkCps S_decMv (rt, trustedMvPtr, ab + 16#64, ()) (fun (mrc, ()) m3b =>
+                  ∃ (decls nDecls : BitVec 64) (Rd : Mem 64 → Prop),
+                    (cell64 ab decls ⋆ cell64 (ab + 8#64) nDecls ⋆ Rd) m3b ∧
+                    if mrc ≠ 0#32 then
+                      lkCps S_freeArr (rt, decls, nDecls, ()) (fun () m4 =>
+                      lkCps S_free (rt, ab, ()) (fun () m5 => Q (mrc.setWidth 64, ()) m5) m4) m3b
+                    else
+                      lkCps S_modeV (rt, decls, nDecls, ab + 16#64, outHits, ()) kClean m3b) m3
+              else ∃ (decls nDecls : BitVec 64) (Rd : Mem 64 → Prop),
+                (cell64 ab decls ⋆ cell64 (ab + 8#64) nDecls ⋆ Rd) m3 ∧
                 lkCps S_plain (rt, 0#64, decls, nDecls, 0#64, ()) kClean m3) m2) m
 
 theorem lk_sf_run_arena_decoded_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
-    {S_decFile : Spec [i64, i64, i64, i64, i64, i64] [i32]}
+    {S_decFile : Spec [i64, i64, i64, i64, i64] [i32]}
+    {S_decMv : Spec [i64, i64, i64] [i32]}
     {S_modeV : Spec [i64, i64, i64, i64, i64] [i32]}
     {S_plain : Spec [i64, i64, i64, i64, i64] [i32]}
     {S_freeMv : Spec [i64, i64] []} {S_freeArr : Spec [i64, i64, i64] []}
     (hMa : SpecMono S_mal) (hFr : SpecMono S_free) (hDf : SpecMono S_decFile)
-    (hMv : SpecMono S_modeV) (hPl : SpecMono S_plain)
+    (hDm : SpecMono S_decMv) (hMv : SpecMono S_modeV) (hPl : SpecMono S_plain)
     (hFm : SpecMono S_freeMv) (hFa : SpecMono S_freeArr)
     (hMal : Γ.Has "c0_mheap_malloc" S_mal) (hFree : Γ.Has "c0_mheap_free" S_free)
-    (hDecFile : Γ.Has "lk_sf_decode_file_full" S_decFile)
+    (hDecFile : Γ.Has "lk_sf_decode_file" S_decFile)
+    (hDecMv : Γ.Has "lk_sf_decode_mode_v_blob" S_decMv)
     (hModeV : Γ.Has "lk_sf_check_file_mode_v" S_modeV)
     (hPlain : Γ.Has "lk_sf_check_file_from_empty" S_plain)
     (hFreeMv : Γ.Has "lk_sf_free_mode_v_spec" S_freeMv)
     (hFreeArr : Γ.Has "lk_sf_free_obj_array" S_freeArr) :
-    ∀ xs m Q X, lkSfRunArenaDecodedSpec S_mal S_free S_decFile S_modeV S_plain S_freeMv S_freeArr
-        xs m Q X →
+    ∀ xs m Q X, lkSfRunArenaDecodedSpec S_mal S_free S_decFile S_decMv S_modeV S_plain
+        S_freeMv S_freeArr xs m Q X →
       Func.wpRoInd ro Γ Ψ lk_sf_run_arena_decoded.body xs m Q X := by
-  dsimp [lk_sf_run_arena_decoded]; rintro ⟨rt, inPtr, inLen, mvFlags, outHits, ⟨⟩⟩ m Q X h
+  dsimp [lk_sf_run_arena_decoded]; rintro ⟨rt, filePtr, fileLen, trustedMv, outHits, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lk_sf_run_arena_decoded_body; dsimp only [lkSfRunArenaDecodedSpec] at h
   refine wpRoInd_call_m hMal hMa h fun ⟨ab, ⟨⟩⟩ m1 h1 => ?_
   dsimp only at h1 ⊢
@@ -1539,42 +1553,39 @@ theorem lk_sf_run_arena_decoded_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   · rw [ite_eq_right hab] at h1
     rcases h1 with ⟨d0, d1, m0, m1v, m2, m3, m4, m5, m6, m7, m8, m9, Rab, hm1, hk2⟩
     unfold lkSfModeVSpecMem at hm1
-    by_cases hmv : mvFlags ≠ 0#64
-    · rw [ite_eq_left hmv] at hk2
-      sym => fsteps; ftactic =>
-        rename_i m2' hm2'
-        have h2 := hk2 m2' (by unfold lkSfModeVSpecMem; framecalc using hm2')
-        refine wpRoInd_call_m hDecFile hDf h2 fun ⟨drc, ⟨⟩⟩ m3 h3 => ?_
-        dsimp only at h3 ⊢
-        by_cases hdrc : drc ≠ 0#32
-        · rw [ite_eq_left hdrc] at h3; sym => fsteps; ftactic =>
-            exact wpRoInd_call_m hFree hFr h3 fun () _ hq => by sym => fsteps
-        · rw [ite_eq_right hdrc] at h3
-          have hd0 : drc = 0#32 := Classical.not_not.mp hdrc; subst hd0
-          rcases h3 with ⟨decls, nDecls, Rd, hm3, h3b⟩
-          rw [ite_eq_left hmv] at h3b
-          sym => fsteps; ftactic =>
-            refine wpRoInd_call_m hModeV hMv h3b fun ⟨rc, ⟨⟩⟩ m4 h4 => ?_
-            sym => fsteps; ftactic =>
-              refine wpRoInd_call_m hFreeMv hFm h4 fun () m5 ⟨d5, n5, Rd5, hm5, h5⟩ => ?_
-              sym => fsteps; ftactic =>
-                refine wpRoInd_call_m hFreeArr hFa h5 fun () m6 h6 => ?_
+    sym => fsteps; ftactic =>
+      rename_i m2' hm2'
+      have h2 := hk2 m2' (by unfold lkSfModeVSpecMem; framecalc using hm2')
+      refine wpRoInd_call_m hDecFile hDf h2 fun ⟨drc, ⟨⟩⟩ m3 h3 => ?_
+      dsimp only at h3 ⊢
+      by_cases hdrc : drc ≠ 0#32
+      · rw [ite_eq_left hdrc] at h3; sym => fsteps; ftactic =>
+          exact wpRoInd_call_m hFree hFr h3 fun () _ hq => by sym => fsteps
+      · rw [ite_eq_right hdrc] at h3
+        have hd0 : drc = 0#32 := Classical.not_not.mp hdrc; subst hd0
+        by_cases hmv : trustedMv ≠ 0#64
+        · rw [ite_eq_left hmv] at h3; sym => fsteps; ftactic =>
+            refine wpRoInd_call_m hDecMv hDm h3 fun ⟨mrc, ⟨⟩⟩ m3b ⟨decls, nDecls, Rd, hm3b, h3b⟩ =>
+              ?_
+            dsimp only at h3b ⊢
+            by_cases hmrc : mrc ≠ 0#32
+            · rw [ite_eq_left hmrc] at h3b; sym => fsteps; ftactic =>
+                refine wpRoInd_call_m hFreeArr hFa h3b fun () m4 h4 => ?_
                 sym => fsteps; ftactic =>
-                  exact wpRoInd_call_m hFree hFr h6 fun () _ hq => by sym => fsteps
-    · rw [ite_eq_right hmv] at hk2
-      have hmv0 : mvFlags = 0#64 := Classical.not_not.mp hmv; subst hmv0
-      sym => fsteps; ftactic =>
-        rename_i m2' hm2'
-        have h2 := hk2 m2' (by unfold lkSfModeVSpecMem; framecalc using hm2')
-        refine wpRoInd_call_m hDecFile hDf h2 fun ⟨drc, ⟨⟩⟩ m3 h3 => ?_
-        dsimp only at h3 ⊢
-        by_cases hdrc : drc ≠ 0#32
-        · rw [ite_eq_left hdrc] at h3; sym => fsteps; ftactic =>
-            exact wpRoInd_call_m hFree hFr h3 fun () _ hq => by sym => fsteps
-        · rw [ite_eq_right hdrc] at h3
-          have hd0 : drc = 0#32 := Classical.not_not.mp hdrc; subst hd0
+                  exact wpRoInd_call_m hFree hFr h4 fun () _ hq => by sym => fsteps
+            · rw [ite_eq_right hmrc] at h3b
+              have hm0 : mrc = 0#32 := Classical.not_not.mp hmrc; subst hm0
+              sym => fsteps; ftactic =>
+                refine wpRoInd_call_m hModeV hMv h3b fun ⟨rc, ⟨⟩⟩ m4 h4 => ?_
+                sym => fsteps; ftactic =>
+                  refine wpRoInd_call_m hFreeMv hFm h4 fun () m5 ⟨d5, n5, Rd5, hm5, h5⟩ => ?_
+                  sym => fsteps; ftactic =>
+                    refine wpRoInd_call_m hFreeArr hFa h5 fun () m6 h6 => ?_
+                    sym => fsteps; ftactic =>
+                      exact wpRoInd_call_m hFree hFr h6 fun () _ hq => by sym => fsteps
+        · rw [ite_eq_right hmv] at h3
+          have hmv0 : trustedMv = 0#64 := Classical.not_not.mp hmv; subst hmv0
           rcases h3 with ⟨decls, nDecls, Rd, hm3, h3b⟩
-          simp only [not_true_eq_false, ↓reduceIte] at h3b
           sym => fsteps; ftactic =>
             refine wpRoInd_call_m hPlain hPl h3b fun ⟨rc, ⟨⟩⟩ m4 h4 => ?_
             sym => fsteps; ftactic =>

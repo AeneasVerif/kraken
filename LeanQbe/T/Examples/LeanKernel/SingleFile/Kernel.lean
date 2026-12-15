@@ -433,9 +433,9 @@ extern \"C\" {
   u32 lk_sf_corevm_exec_cb(
       LkRuntime *rt, u64 prog_nat, u64 inbuf_nat, u64 scr_len,
       u64 *out_rc_nat, u64 *out_buf_nat);
-  u32 lk_sf_decode_file_full(
-      LkRuntime *rt, u8 *in_ptr, u64 in_len, u64 **out_decls, u64 *out_n,
-      LkSfModeVSpec *out_mv);
+  u32 lk_sf_decode_file(
+      LkRuntime *rt, u8 *in_ptr, u64 in_len, u64 **out_decls, u64 *out_n);
+  u32 lk_sf_decode_mode_v_blob(LkRuntime *rt, u8 *mv_ptr, LkSfModeVSpec *out_mv);
   void lk_sf_free_obj_array(LkRuntime *rt, u64 *arr, u64 len);
   void lk_sf_free_mode_v_spec(LkRuntime *rt, LkSfModeVSpec *mv);
   void lk_cpp0_accel_hooks_init(
@@ -1282,10 +1282,11 @@ extern \"C\" u32 lk_sf_check_file_mode_v(
   return rc;
 }
 
-/* Decode position-independent flat `LKSF` stream `in_ptr[0..in_len)` inside `rt->mh`, run either
-   plain or in-arena Mode-V checking, and cleanly release all decoded objects. */
+/* Decode untrusted flat `LKSF` declaration stream `file_ptr[0..file_len)` inside `rt->mh`,
+   decode optional caller-owned trusted `LKMV` Mode-V config/pins strictly from `trusted_mv_ptr`
+   (NEVER from `file_ptr`!), run plain or Mode-V checking, and cleanly release all objects. */
 extern \"C\" u64 lk_sf_run_arena_decoded(
-    LkRuntime *rt, u8 *in_ptr, u64 in_len, u64 mode_v_flags, u64 *out_hits_ptr) {
+    LkRuntime *rt, u8 *file_ptr, u64 file_len, u8 *trusted_mv_ptr, u64 *out_hits_ptr) {
   u64 ab_raw = c0_mheap_malloc(&rt->mh, 88ULL);
   if (ab_raw == 0ULL) {
     return 15ULL;
@@ -1303,14 +1304,19 @@ extern \"C\" u64 lk_sf_run_arena_decoded(
   ab->mv.num_pins = 0ULL;
   ab->mv.enabled = 0u;
   ab->mv._pad = 0u;
-  LkSfModeVSpec *mv_ptr = (mode_v_flags != 0ULL) ? &ab->mv : (LkSfModeVSpec *)0ULL;
-  u32 drc = lk_sf_decode_file_full(rt, in_ptr, in_len, &ab->decls, &ab->n_decls, mv_ptr);
+  u32 drc = lk_sf_decode_file(rt, file_ptr, file_len, &ab->decls, &ab->n_decls);
   if (drc != 0u) {
     c0_mheap_free(&rt->mh, ab_raw);
     return (u64)drc;
   }
   u32 rc = 0u;
-  if (mode_v_flags != 0ULL) {
+  if ((u64)trusted_mv_ptr != 0ULL) {
+    u32 mrc = lk_sf_decode_mode_v_blob(rt, trusted_mv_ptr, &ab->mv);
+    if (mrc != 0u) {
+      lk_sf_free_obj_array(rt, ab->decls, ab->n_decls);
+      c0_mheap_free(&rt->mh, ab_raw);
+      return (u64)mrc;
+    }
     rc = lk_sf_check_file_mode_v(rt, ab->decls, ab->n_decls, &ab->mv, out_hits_ptr);
   } else {
     rc = lk_sf_check_file_from_empty(
@@ -1323,12 +1329,13 @@ extern \"C\" u64 lk_sf_run_arena_decoded(
 }
 
 /* All-`i64` position-independent single-file native arena entrypoint (`NativeAbi`, `6` args):
-   - `in_ptr[0..in_len)` is a flat position-independent `LKSF` byte stream (ZERO host pointers!)
-   - `mode_v_flags != 0` initializes `AccelHooks` in-arena (`lk_sf_mode_v_cb` + `CoreVM`)
+   - `file_ptr[0..file_len)` (`ins[0]`): untrusted flat `LKSF` declaration stream (`0` host ptrs!)
+   - `trusted_mv_ptr` (`0ULL` for plain mode, or `ins[1]` caller-owned read-only `LKMV` buffer
+     prefixed by 8-byte LE `total_len` + trusted Mode-V heads/pins; NEVER read from `file_ptr`!)
    - `out_hits_ptr != 0` receives exact `u64 hits` at offset `0` (`outs := #[(1, 8)]`)! */
 extern \"C\" u64 lk_sf_check_arena_native(
-    u64 slab_ptr, u64 slab_len, u64 in_ptr, u64 in_len,
-    u64 mode_v_flags, u64 out_hits_ptr) {
+    u64 slab_ptr, u64 slab_len, u64 file_ptr, u64 file_len,
+    u64 trusted_mv_ptr, u64 out_hits_ptr) {
   if (out_hits_ptr != 0ULL) {
     *(u64 *)out_hits_ptr = 0ULL;
   }
@@ -1342,7 +1349,7 @@ extern \"C\" u64 lk_sf_check_arena_native(
     return 15ULL;
   }
   u64 rc = lk_sf_run_arena_decoded(
-      rt, (u8 *)in_ptr, in_len, mode_v_flags, (u64 *)out_hits_ptr);
+      rt, (u8 *)file_ptr, file_len, (u8 *)trusted_mv_ptr, (u64 *)out_hits_ptr);
   u64 leaked = rt->live_objs;
   lk_rt_destroy(rt);
   if (rc == 0ULL && leaked != 0ULL) {
@@ -1622,8 +1629,8 @@ verified C0/C++0 `lk_sf_mode_v_cb` + all top-level `lk_sf_check_*` single-file e
   [ "lk_sf_env_find_local", "lk_sf_env_contains_local"
   , "lk_env_init", "lk_env_destroy", "lk_env_len"
   , "lk_rt_init", "lk_rt_destroy", "lk_rt_add_region"
-  , "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
-  , "lk_sf_decode_file", "lk_sf_decode_file_full", "lk_sf_corevm_exec_cb"
+  , "lk_sf_check_canon_std3_axiom", "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
+  , "lk_sf_decode_file", "lk_sf_decode_mode_v_blob", "lk_sf_corevm_exec_cb"
   , "lqb0_exec"
   ]
 
@@ -1683,8 +1690,8 @@ verified C0/C++0 `lk_sf_mode_v_cb` + all top-level `lk_sf_check_*` single-file e
 /-- Public single-file entrypoints exported by `lkSfFullMod`. -/
 @[expose] def lkSfPublicSyms : List String :=
   [ "lk_sf_env_find_local", "lk_sf_env_contains_local"
-  , "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
-  , "lk_sf_decode_file", "lk_sf_decode_file_full", "lk_sf_corevm_exec_cb"
+  , "lk_sf_check_canon_std3_axiom", "lk_sf_check_expr_std3", "lk_sf_verify_env_pinned"
+  , "lk_sf_decode_file", "lk_sf_decode_mode_v_blob", "lk_sf_corevm_exec_cb"
   , "lk_sf_check_decl_hooks", "lk_sf_check_decl"
   , "lk_sf_check_decls_hooks", "lk_sf_check_decls"
   , "lk_sf_check_file_from_empty", "lk_sf_check_file_mode_v", "lk_sf_run_arena_decoded"

@@ -47,9 +47,12 @@ meta import LeanQbe.T.Native.Std3Guard
 ## Candid Scope Separation (Track E6 vs. Wave 4f-1)
 - **Proved in this file (`<= std3`, `#assert_std3`)**:
   1. Exact 6-arg position-independent native ABIs (`lkSfArenaAbi`, `lkSfArenaAbiModeV`) for
-     `lk_sf_check_arena_native(slab_ptr, slab_len, in_ptr, in_len, mode_v_flags, out_hits_ptr)`,
-     with ZERO raw host pointers in `ins[0]` and exact `u64 hits` written at offset `0` of
-     dedicated 8-byte `scratch[1]`.
+     `lk_sf_check_arena_native(slab_ptr, slab_len, file_ptr, file_len, trusted_mv_ptr,
+     out_hits_ptr)` enforcing strict trusted-pin input separation (`LkSfArenaModeVDom`):
+     `ins[0]` carries ONLY the untrusted `LKSF` declaration stream (`0` host ptrs, `0` Mode-V
+     fields), while `ins[1]` (`trusted_mv_ptr := .ptr 1`) carries the separate caller-owned
+     read-only `LKMV` trusted Mode-V heads/pins buffer, and exact `u64 hits` is written at
+     offset `0` of dedicated 8-byte `scratch[1]`.
   2. Real `QbeCallSpecRoAt` / `RealizationRoAt` bridge (`qbeCallSpecRoAt_of_lkSfArenaWp`,
      `LkSingleFileWpCertBundleRoAt`, `LkSingleFileNativeCertRoAt`,
      `LkSingleFileDualWitnessCertRoAt`) matching `T.FnSpecGen host (some ro) ...` for the 5-stage
@@ -118,12 +121,12 @@ public section
 /-- Canonical exported single-file decl-sequence native entrypoint. -/
 @[expose] def lkSfDeclsEntrySym : String := "lk_sf_check_decls_native"
 
-/-- Plain single-file `NativeAbi` for `lk_sf_check_arena_native`:
+/-- Plain single-file `NativeAbi` for `lk_sf_check_arena_native` (`ins := #[fileBytes]`):
 - Arg 0: `slab_ptr` (`scratch[0]`, size `slabLen ≥ 4096`)
 - Arg 1: `slab_len` (`slabLen`)
-- Arg 2: `in_ptr` (`ins[0]`, position-independent flat `LKSF` binary stream — ZERO host pointers!)
-- Arg 3: `in_len` (`ins[0].length`)
-- Arg 4: `mode_v_flags` (`0` = plain non-accelerated mode)
+- Arg 2: `file_ptr` (`ins[0]`, untrusted flat `LKSF` declaration stream — ZERO host pointers!)
+- Arg 3: `file_len` (`ins[0].length`)
+- Arg 4: `trusted_mv_ptr` (`0` = plain non-accelerated mode, `hooks == NULL`)
 - Arg 5: `out_hits_ptr` (`0` = unused). -/
 @[expose] def lkSfArenaAbi (slabLen : Nat) : NativeAbi :=
   NativeAbi.ofArgs
@@ -131,15 +134,18 @@ public section
     #[slabLen]
     #[]
 
-/-- Live Mode-V `NativeAbi` for the **EXACT SAME** `lk_sf_check_arena_native` entrypoint:
-- Arg 0..3: `slab_ptr`, `slab_len`, position-independent flat `LKSF` stream `(in_ptr, in_len)`
-- Arg 4: `mode_v_flags = 1` (initializes `AccelHooks` INSIDE the arena via
-  `fnAddr(lk_sf_mode_v_cb)` & `fnAddr(lk_sf_corevm_exec_cb)` — no zeroed-scratch unreachability!)
-- Arg 5: `out_hits_ptr = scratchPtr 1` (dedicated 8-byte output scratch buffer — exact `u64 hits`
+/-- Live Mode-V `NativeAbi` for the **EXACT SAME** `lk_sf_check_arena_native` entrypoint
+(`ins := #[fileBytes, trustedMvBytes]`), strictly separating untrusted declarations (`ins[0]`)
+from caller-owned trusted Mode-V heads & pins (`ins[1]`):
+- Arg 0..1: `slab_ptr`, `slab_len` (`scratch[0]`)
+- Arg 2..3: `file_ptr`, `file_len` (`ins[0]`, untrusted flat `LKSF` declaration stream ONLY)
+- Arg 4: `trusted_mv_ptr = .ptr 1` (`ins[1]`, separate caller-owned read-only `LKMV` buffer
+  prefixed by 8-byte LE `total_len` + `LKMV` magic + trusted heads/pins; NEVER read from `ins[0]`!)
+- Arg 5: `out_hits_ptr = .scratchPtr 1` (dedicated 8-byte output scratch buffer — exact `u64 hits`
   is written directly at **offset 0** and read back via `outs := #[(1, 8)]`!). -/
 @[expose] def lkSfArenaAbiModeV (slabLen : Nat) : NativeAbi :=
   NativeAbi.ofArgs
-    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .len 0, .imm 1, .scratchPtr 1]
+    #[.scratchPtr 0, .scratchLen 0, .ptr 0, .len 0, .ptr 1, .scratchPtr 1]
     #[slabLen, 8]
     #[(1, 8)]
 
@@ -176,13 +182,28 @@ theorem lkSfArenaAbiModeV_scratchWellFormed (slabLen : Nat) :
 theorem lkSfArenaAbi_wellFormed_one (slabLen : Nat) :
     (lkSfArenaAbi slabLen).wellFormed 1 = true := rfl
 
-theorem lkSfArenaAbiModeV_wellFormed_one (slabLen : Nat) :
-    (lkSfArenaAbiModeV slabLen).wellFormed 1 = true := rfl
+theorem lkSfArenaAbiModeV_wellFormed_two (slabLen : Nat) :
+    (lkSfArenaAbiModeV slabLen).wellFormed 2 = true := rfl
 
 /-- Decidable single-file arena input domain guard (`nativeArenaDom` + minimum `4096`-byte runtime
 slab). -/
 @[expose] def lkSfArenaDom (abi : NativeAbi) (slabLen : Nat) (extra : NativeDom) : NativeDom :=
   fun ins => nativeArenaDom abi maxNativeArenaBytes ins && decide (4096 ≤ slabLen) && extra ins
+
+/-- Decidable Mode-V single-file arena input domain guard (`LkSfArenaModeVDom`) enforcing strict
+**trusted-pin input separation**:
+- `ins[0]` is the untrusted flat `LKSF` declaration stream (`file_ptr`, `file_len`),
+- `ins[1]` (`trusted_mv_ptr := .ptr 1`) is a **separate caller-owned read-only `LKMV` buffer**
+  pinned to `trustedMvBytes` whose 8-byte LE `total_len` header equals `trustedMvBytes.length`
+  (`32 ≤ len ≤ 16777216`), carrying trusted Mode-V trigger names, heads, and `pins[]` strictly
+  outside the untrusted declaration stream! -/
+@[expose] def LkSfArenaModeVDom (slabLen : Nat) (trustedMvBytes : List UInt8)
+    (extra : NativeDom) : NativeDom :=
+  lkSfArenaDom (lkSfArenaAbiModeV slabLen) slabLen fun ins =>
+    decide (ins.size = 2 ∧
+      ins[1]! = trustedMvBytes ∧
+      32 ≤ trustedMvBytes.length ∧ trustedMvBytes.length ≤ 16777216 ∧
+      decodeU64LE trustedMvBytes = trustedMvBytes.length) && extra ins
 
 theorem lkSfArenaDom_implies_arenaDom {abi : NativeAbi} {slabLen : Nat} {extra : NativeDom}
     {ins : NativeInputs} (h : lkSfArenaDom abi slabLen extra ins = true) :
@@ -195,6 +216,19 @@ theorem lkSfArenaDom_implies_wellFormed {abi : NativeAbi} {slabLen : Nat} {extra
     {ins : NativeInputs} (h : lkSfArenaDom abi slabLen extra ins = true) :
     abi.wellFormed ins.size = true :=
   NativeAbi.wellFormed_of_guardDom (lkSfArenaDom_implies_arenaDom h).1
+
+theorem lkSfArenaModeVDom_implies_trustedPin {slabLen : Nat} {trustedMvBytes : List UInt8}
+    {extra : NativeDom} {ins : NativeInputs}
+    (h : LkSfArenaModeVDom slabLen trustedMvBytes extra ins = true) :
+    nativeArenaDom (lkSfArenaAbiModeV slabLen) maxNativeArenaBytes ins = true ∧
+    ins.size = 2 ∧ ins[1]! = trustedMvBytes ∧
+    32 ≤ trustedMvBytes.length ∧ trustedMvBytes.length ≤ 16777216 ∧
+    decodeU64LE trustedMvBytes = trustedMvBytes.length ∧ extra ins = true := by
+  unfold LkSfArenaModeVDom at h
+  have h1 := lkSfArenaDom_implies_arenaDom h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
+  exact ⟨h1.1, h1.2.2.1.1, h1.2.2.1.2.1, h1.2.2.1.2.2.1, h1.2.2.1.2.2.2.1, h1.2.2.1.2.2.2.2,
+    h1.2.2.2⟩
 
 /-! ## 2. Declarative Single-File Postconditions (`Bounded Sort 0..8` & `Unbounded ∀ u`) -/
 
@@ -947,12 +981,12 @@ structure LkSingleFileDualWitnessCert (sem : NativeSem) (B : JitWpBackend) where
   specStd3 := W.specModeV.mono (fun _ _ _ h => h.2.1)
 
 /-- Witness 1 (`NativeSem` Plain Single-File Acceptance, unconditional `False` unprovability,
-`W.entry = lkSfArenaEntrySym`, `W.declsOf W.insPlain ≠ []`). -/
+`B.sem = sem`, `W.entry = lkSfArenaEntrySym`, `W.declsOf W.insPlain ≠ []`). -/
 theorem nv_lkSingleFile_byteSem_accepts_concrete {sem : NativeSem} {B : JitWpBackend}
     (W : LkSingleFileDualWitnessCert sem B) :
     W.entry = lkSfArenaEntrySym ∧
     W.declsOf W.insPlain ≠ [] ∧
-    W.hSemEq = W.hSemEq ∧
+    B.sem = sem ∧
     ∃ (obs : NativeObs) (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
       W.image.Returns sem W.entry W.abiPlain W.insPlain obs ∧
       obs.rc = 0#64 ∧
@@ -971,7 +1005,7 @@ theorem nv_lkSingleFile_byteSem_accepts_concrete {sem : NativeSem} {B : JitWpBac
   obtain ⟨hwfB, htrB, hnoF⟩ := lkSingleFile_seq_bounded_consistent hseqB
   obtain ⟨lkU, eU, hseqU, hwfU, _, _⟩ :=
     CodeImage.post_of_returns W.specPlainStd3 W.hdomPlain hret hrc
-  exact ⟨W.hEntry, W.hDeclsPlainNonEmpty, rfl, obs, bud', lk', e', hret, hrc, hseqB, hwfB,
+  exact ⟨W.hEntry, W.hDeclsPlainNonEmpty, W.hSemEq, obs, bud', lk', e', hret, hrc, hseqB, hwfB,
     htrB, hFalse, (hnoF hFalse).1, ⟨lkU, eU, hseqU, hwfU⟩⟩
 
 /-- Witness 2 (`NativeSem` Live Mode-V JIT Acceptance on the EXACT SAME `CodeImage`, coupled via
@@ -1480,8 +1514,11 @@ private def nvSfJitModelImage (arch : NativeArch) : CodeImage where
 
 private def nvSfModelPlainAbi : NativeAbi := lkSfArenaAbi 4096
 private def nvSfModelModeVAbi : NativeAbi := lkSfArenaAbiModeV 4096
+private def nvSfModelTrustedMvBytes : List UInt8 :=
+  encodeU64LE 32 ++ [0x4C, 0x4B, 0x4D, 0x56] ++ List.replicate 20 0
 private def nvSfModelPlainIns : NativeInputs := #[[0x4C, 0x4B, 0x53, 0x46, 0]]
-private def nvSfModelModeVIns : NativeInputs := #[[0x4C, 0x4B, 0x53, 0x46, 1]]
+private def nvSfModelModeVIns : NativeInputs :=
+  #[[0x4C, 0x4B, 0x53, 0x46, 1], nvSfModelTrustedMvBytes]
 private def nvSfModelObsPlain : NativeObs := ⟨0#64, #[]⟩
 private def nvSfModelObsModeV : NativeObs := ⟨0#64, #[encodeU64LE 1]⟩
 
@@ -1626,7 +1663,8 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       · exact absurd habi nvSfModelPlainAbi_ne_modeV
       · exact absurd he (by decide)
   abiModeV := nvSfModelModeVAbi
-  domModeV := lkSfArenaDom nvSfModelModeVAbi 4096 (fun ins => decide (ins = nvSfModelModeVIns))
+  domModeV := LkSfArenaModeVDom 4096 nvSfModelTrustedMvBytes
+    (fun ins => decide (ins = nvSfModelModeVIns))
   insModeV := nvSfModelModeVIns
   hdomModeV := by decide
   hDeclsModeVNonEmpty := by decide
@@ -1638,7 +1676,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
-        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+        of_decide_eq_true (lkSfArenaModeVDom_implies_trustedPin hdom).2.2.2.2.2.2
       subst heq; exact ⟨nvSfModelObsModeV, Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)⟩
     · intro ins obs _ hx
       rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, he, _⟩
@@ -1653,7 +1691,7 @@ private def nvSfModelDualWitness (arch : NativeArch) :
       fun _ h => lkSfArenaDom_implies_wellFormed h, trivial, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
-        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+        of_decide_eq_true (lkSfArenaModeVDom_implies_trustedPin hdom).2.2.2.2.2.2
       subst heq; exact ⟨nvSfModelObsModeV, Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)⟩
     · intro ins obs _ hx _
       rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, he, _⟩
@@ -1706,7 +1744,8 @@ private def nvSfModelDualWitnessRoAt (arch : NativeArch) :
       · exact ⟨rfl, nvSf_false_seqB8⟩
       · exact absurd habi nvSfModelPlainAbi_ne_modeV
   abiModeV := nvSfModelModeVAbi
-  domModeV := lkSfArenaDom nvSfModelModeVAbi 4096 (fun ins => decide (ins = nvSfModelModeVIns))
+  domModeV := LkSfArenaModeVDom 4096 nvSfModelTrustedMvBytes
+    (fun ins => decide (ins = nvSfModelModeVIns))
   insModeV := nvSfModelModeVIns
   hdomModeV := by decide
   hDeclsModeVNonEmpty := by decide
@@ -1717,7 +1756,7 @@ private def nvSfModelDualWitnessRoAt (arch : NativeArch) :
     refine ⟨rfl, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
-        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+        of_decide_eq_true (lkSfArenaModeVDom_implies_trustedPin hdom).2.2.2.2.2.2
       subst heq; exact ⟨nvSfModelObsModeV, Or.inr ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
     · intro ins obs _ hx
       rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩
@@ -1730,7 +1769,7 @@ private def nvSfModelDualWitnessRoAt (arch : NativeArch) :
     refine ⟨rfl, ?_, ?_⟩
     · intro ins hdom
       have heq : ins = nvSfModelModeVIns :=
-        of_decide_eq_true (lkSfArenaDom_implies_arenaDom hdom).2.2
+        of_decide_eq_true (lkSfArenaModeVDom_implies_trustedPin hdom).2.2.2.2.2.2
       subst heq; exact ⟨nvSfModelObsModeV, Or.inr ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
     · intro ins obs _ hx _
       rcases hx with ⟨_, _, habi, _, _⟩ | ⟨_, _, _, _, rfl⟩
@@ -1894,9 +1933,10 @@ private theorem lkSfByteSemBridge_std3_bundle : True := by
   let _ := @lkSfArenaAbi_scratchWellFormed
   let _ := @lkSfArenaAbiModeV_scratchWellFormed
   let _ := @lkSfArenaAbi_wellFormed_one
-  let _ := @lkSfArenaAbiModeV_wellFormed_one
+  let _ := @lkSfArenaAbiModeV_wellFormed_two
   let _ := @lkSfArenaDom_implies_arenaDom
   let _ := @lkSfArenaDom_implies_wellFormed
+  let _ := @lkSfArenaModeVDom_implies_trustedPin
   let _ := @lkSingleFileNativePostB8_of_seq
   let _ := @lkSingleFileNativePostStd3_of_seq
   let _ := @qbeCallSpecRoAt_of_lkSfArenaWp

@@ -61,12 +61,18 @@ Architecture-free (`0` ISA imports, `XPost := False`, `set_option framecalc.chec
      `lk_sf_check_decls{,_hooks}` (with `wpRoInd_while_record_mem` loop invariant and
      `lkSfDeclLoopSpec_sound_{bounded,unbounded}`), `lk_sf_check_file_from_empty`,
      `lk_sf_check_{decls,file,arena}_native`.
-   Companion `SingleFile/Wp2.lean` closes the remaining 4 glue WPs (`lk_sf_tc_unfold_definition`,
-   `lk_sf_ad_add_inductive`, `lk_sf_mk_expected_cs_type`, `lk_sf_mode_v_cb`), the new direct-`LkEnv`
-   gate / flat-decoder / arena Mode-V WPs (`lk_sf_check_expr_std3`, `lk_sf_verify_env_pinned`,
-   `lk_sf_decode_file`, `lk_sf_check_file_mode_v`, `lk_sf_run_arena_decoded`), and honest concrete
-   finite-`Mem 64` non-vacuity witnesses stepping through compiled bodies!
--/
+   Companion `SingleFile/Wp2.lean` closes all remaining `Kernel.lean` glue WPs
+   (`lk_sf_tc_unfold_{app_spine,definition}`, `lk_sf_resolve_ind_err`,
+   `lk_sf_ad_add_inductive{,_run}`, `lk_sf_mk_{cs_app3,expected_cs_type}`,
+   `lk_sf_mode_v_{check_proof,run_jit,exec,cb_gates,cb}`, `lk_sf_check_file_mode_v`,
+   `lk_sf_run_arena_decoded`) and concrete finite-`Mem 64` unit-WP witnesses;
+   `SingleFile/WpDecode.lean` closes the direct-`LkEnv` proof-gate & pin-verifier WPs
+   (`lk_sf_seen_find_wp`, `lk_sf_dfs_push_deps_wp`, `lk_sf_dfs_scan_cinfo_wp`, full Phase-1 +
+   Phase-2 3-color DFS `lk_sf_check_expr_std3_wp`, `lk_sf_verify_env_pinned_wp`) plus cursor WPs
+   (`lk_sf_cur_{u8,u32,u64}_wp`) and canonical-axiom dispatch WP
+   (`lk_sf_check_canon_std3_axiom_wp`). Remaining `Decode.lean` binary-parsing/CoreVM helpers
+   (`lk_sf_dec_*`, `lk_sf_decode_{file,mode_v_blob}`, `lk_sf_nat_from_sized_bytes`,
+   `lk_sf_corevm_exec_cb`) are deferred to Wave 4f-1. -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -2061,21 +2067,23 @@ theorem lk_sf_check_file_native_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     ∀ m', (cell64 outPtr v ⋆ R) m' → k m'
 
 /-- CPS contract for all-`i64` position-independent native arena entrypoint
-`lk_sf_check_arena_native(slab_ptr, slab_len, in_ptr, in_len, mode_v_flags, out_hits_ptr)`:
-zeroes `*out_hits_ptr` (if non-null), initializes `LkRuntime` on `slab_ptr`, decodes and checks
-the flat `LKSF` byte stream via `lk_sf_run_arena_decoded`, and enforces `rt->live_objs == 0#64`
-(returning `13#64` if any object leaked!). -/
+`lk_sf_check_arena_native(slab_ptr, slab_len, file_ptr, file_len, trusted_mv_ptr, out_hits_ptr)`:
+zeroes `*out_hits_ptr` (if non-null), initializes `LkRuntime` on `slab_ptr`, decodes untrusted
+`file_ptr[0..file_len)` (`ins[0]`) and optional separate caller-owned trusted `LKMV` buffer
+`trusted_mv_ptr` (`0ULL` for plain, `ins[1]` for Mode-V) via `lk_sf_run_arena_decoded`, and
+enforces `rt->live_objs == 0#64` (returning `13#64` if any object leaked!). -/
 @[expose] def lkSfCheckArenaNativeSpec
     (S_rtInit : Spec [i64] []) (S_addReg : Spec [i64, i64, i64] [i64])
     (S_run : Spec [i64, i64, i64, i64, i64] [i64]) (S_rtDest : Spec [i64] []) :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (slabPtr, slabLen, inPtr, inLen, mvFlags, outHits, ()) m Q _ =>
+  fun (slabPtr, slabLen, filePtr, fileLen, trustedMvPtr, outHits, ()) m Q _ =>
     sfWriteOptU64 outHits 0#64 m fun m0 =>
       if slabPtr = 0#64 ∨ slabLen.ult 4096#64 = true then Q (15#64, ()) m0
       else lkCps S_rtInit (slabPtr, ()) (fun () m1 =>
         lkCps S_addReg (slabPtr, slabPtr + 1600#64, slabLen - 1600#64, ()) (fun (ok, ()) m2 =>
           if ok = 0#64 then lkCps S_rtDest (slabPtr, ()) (fun () m3 => Q (15#64, ()) m3) m2
-          else lkCps S_run (slabPtr, inPtr, inLen, mvFlags, outHits, ()) (fun (rc, ()) m3 =>
+          else lkCps S_run (slabPtr, filePtr, fileLen, trustedMvPtr, outHits, ())
+            (fun (rc, ()) m3 =>
             ∃ (leaked : BitVec 64) (Rl : Mem 64 → Prop),
               (cell64 (slabPtr + 1576#64) leaked ⋆ Rl) m3 ∧
               lkCps S_rtDest (slabPtr, ()) (fun () m4 =>
