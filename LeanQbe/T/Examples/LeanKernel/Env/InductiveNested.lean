@@ -1160,7 +1160,7 @@ static expected<obj_list, KernelErr> orig_all_names_list(bdecl orig_decl) {
    [DIV-EXN] [DIV-ALLOC] `.sroa` `ScopedEnvRollback` + 2-pass `m_aux2nested` restoration. */
 expected<void, KernelErr> env_add_inductive(
     BiPool *pool, LkEnv *env, bdecl decl, LkIndTcOps *ops) {
-  if (env == nullptr || ops == nullptr || decl.is_null()) {
+  if (env == nullptr || ops == nullptr || decl.is_null() || lk_is_scalar(decl.raw()) != 0u) {
     return expected<void, KernelErr>::err(LK_IND_ERR_INVALID);
   }
   if (decl.kind() != LK_DECL_INDUCT || lk_is_scalar(decl.induct_nparams_raw()) == 0u) {

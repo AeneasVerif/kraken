@@ -190,18 +190,24 @@ extern \"C\" u32 lk_check_dup_univ_params(void *pool, u64 lparams) {
 }
 
 /* Upstream: src/kernel/environment.cpp:86-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN]
-   TCB-P0-2: root-tag guard rejects forged `Expr.fvar`/`Expr.mvar` even with `Expr.Data = 0`;
-   mvars checked strictly before fvars; full DAG validation runs in `lk_expr_check_structural`. */
+   TCB-P0-2 / P1-2: root-tag + `cs_sz >= 16 + 8*nobjs` guards reject forged/truncated `Expr`s
+   before `Expr.Data` load; full DAG validation runs in `lk_expr_check_structural`. */
 extern \"C\" u32 lk_check_no_mvar_no_fvar(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
     return LK_ERR_OTHER;
   }
-  u32 tag = lk_obj_tag(e);
+  u64 hdr = *(u64 *)e;
+  u32 tag = (u32)(hdr >> 56ULL);
   if (tag == LK_EXPR_MVAR) {
     return LK_ERR_DECL_HAS_MVARS;
   }
   if (tag > LK_EXPR_PROJ) {
     return LK_ERR_OTHER;
+  }
+  u64 cs = (hdr >> 32ULL) & 0xFFFFULL;
+  u64 no = (hdr >> 48ULL) & 255ULL;
+  if (cs < 16ULL + (no << 3ULL)) {
+    return (tag == LK_EXPR_FVAR) ? LK_ERR_DECL_HAS_FVARS : LK_ERR_OTHER;
   }
   if (lk_expr_has_mvar(e) != 0u) {
     return LK_ERR_DECL_HAS_MVARS;
@@ -216,14 +222,20 @@ extern \"C\" u32 lk_check_no_mvar_no_fvar(u64 e) {
 }
 
 /* Upstream: src/kernel/environment.cpp:101-104 @ 6cb9bf8b09 (check_no_loose_bvars) [DIV-EXN]
-   TCB-P0-2: root-tag guard rejects forged `Expr.bvar` even with `Expr.Data = 0`. */
+   TCB-P0-2 / P1-2: root-tag + `cs_sz >= 16 + 8*nobjs` guards reject forged/truncated `Expr`s. */
 extern \"C\" u32 lk_check_no_loose_bvars(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
     return LK_ERR_OTHER;
   }
-  u32 tag = lk_obj_tag(e);
+  u64 hdr = *(u64 *)e;
+  u32 tag = (u32)(hdr >> 56ULL);
   if (tag == LK_EXPR_BVAR || tag > LK_EXPR_PROJ) {
     return LK_ERR_DECL_HAS_LOOSE_BVARS;
+  }
+  u64 cs = (hdr >> 32ULL) & 0xFFFFULL;
+  u64 no = (hdr >> 48ULL) & 255ULL;
+  if (cs < 16ULL + (no << 3ULL)) {
+    return LK_ERR_OTHER;
   }
   if (lk_expr_has_loose_bvars(e) != 0u) {
     return LK_ERR_DECL_HAS_LOOSE_BVARS;
@@ -466,8 +478,8 @@ expected<void, KernelErr> check_constant_val(
   bexpr ty(lk_cval_type(cval.raw()));
   TRY_VOID(check_name_v(pool, env, nm));
   TRY_VOID(check_dup_lparams_v(pool, lps));
-  TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(ty.raw())));
   TRY_VOID(expect_ok_rc(lk_expr_check_structural(__lk_rt, ty.raw())));
+  TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(ty.raw())));
   TRY_VOID(expect_ok_rc(lk_check_no_loose_bvars(ty.raw())));
   TRY(expr sort_e, tc.check(env, safety, ty, lps));
   TRY(expr ensured, tc.ensure_sort(env, safety, sort_e.ref(), ty));
@@ -486,8 +498,8 @@ expected<void, KernelErr> check_val_has_type(
   if (!tc.has_check_and_defeq()) {
     return expected<void, KernelErr>::err(LK_ERR_OTHER);
   }
-  TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(val.raw())));
   TRY_VOID(expect_ok_rc(lk_expr_check_structural(__lk_rt, val.raw())));
+  TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(val.raw())));
   TRY_VOID(expect_ok_rc(lk_check_no_loose_bvars(val.raw())));
   blist lps(lk_cval_lparams(cval.raw()));
   bexpr ty(lk_cval_type(cval.raw()));

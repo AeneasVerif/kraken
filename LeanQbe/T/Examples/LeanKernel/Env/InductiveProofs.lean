@@ -126,11 +126,17 @@ public section
 
 @[expose] def lkIndCheckNoMVarFVarSpec : Spec [i64] [i32] :=
   fun (e, ()) m Q _ =>
-    lkExprDataSpec (e, ()) m
-      (fun (d, ()) m1 =>
+    if e = 0#64 ∨ isTaggedScalar e = true then Q (2#32, ()) m
+    else ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
+      (LeanObjHdr.bytesRep.atPtr e hdr ⋆ Rh) m ∧
+      if hdr.tag.setWidth 32 = 2#32 ∨ hdr.tag.setWidth 32 = 1#32 then Q (5#32, ()) m
+      else if (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then Q (2#32, ()) m
+      else if hdr.csSz.toNat < 16 + hdr.other.toNat * 8 then Q (2#32, ()) m
+      else ∃ (d : BitVec 64) (Rd : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr e hdr ⋆
+         cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ Rd) m ∧
         let bad := lkDataHasExprMVar d || lkDataHasLevelMVar d || lkDataHasFVar d
-        Q (if bad then 5#32 else 0#32, ()) m1)
-      (fun _ _ _ _ => False)
+        Q (if bad then 5#32 else 0#32, ()) m
 
 @[expose] def lkIndNameInListSpec : Spec [i64, i64, i64] [i32] :=
   fun (_pool, xs, target, ()) m Q _ =>
@@ -246,36 +252,132 @@ theorem lk_ind_objvec_new_wp (Γ : Env)
             apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val]
             exact lkObjVecInitSpec_mono' h1 fun () m2 h2 => by sym => fsteps
 
+private theorem ind_hdr_tag32 (h : LeanObjHdr) :
+    (h.toWord >>> 56).setWidth 32 = h.tag.setWidth 32 := by
+  have hfw : (h.toWord >>> 56).setWidth 8 = h.tag :=
+    congrArg LeanObjHdr.tag (LeanObjHdr.fromWord_toWord h)
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  by_cases h8 : i < 8
+  · have := congrArg (fun x => x.getLsbD i) hfw
+    simpa [BitVec.getLsbD_setWidth, hi, h8] using this
+  · simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and,
+      BitVec.getLsbD_of_ge h.tag i (by omega)]
+    rw [BitVec.getLsbD_ushiftRight]; exact BitVec.getLsbD_of_ge h.toWord _ (by omega)
+
+private theorem ind_hdr_cs64 (h : LeanObjHdr) :
+    (h.toWord >>> 32) &&& 0xFFFF#64 = h.csSz.setWidth 64 := by
+  have hfw : (h.toWord >>> 32).setWidth 16 = h.csSz :=
+    congrArg LeanObjHdr.csSz (LeanObjHdr.fromWord_toWord h)
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hm : (0xFFFF#64 : BitVec 64).getLsbD i = decide (i < 16) := by
+    rw [show (0xFFFF#64 : BitVec 64) = (BitVec.allOnes 16).setWidth 64 by decide]
+    simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and]
+  by_cases h16 : i < 16
+  · have := congrArg (fun x => x.getLsbD i) hfw
+    simp only [BitVec.getLsbD_setWidth, h16, decide_true, Bool.true_and] at this
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h16, decide_true, Bool.true_and,
+      hm, this, Bool.and_true]
+  · simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h16, decide_false, Bool.and_false,
+      hm, BitVec.getLsbD_of_ge h.csSz i (by omega)]
+
+private theorem ind_hdr_no64 (h : LeanObjHdr) :
+    (h.toWord >>> 48) &&& 255#64 = h.other.setWidth 64 := by
+  have hfw : (h.toWord >>> 48).setWidth 8 = h.other :=
+    congrArg LeanObjHdr.other (LeanObjHdr.fromWord_toWord h)
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hm : (255#64 : BitVec 64).getLsbD i = decide (i < 8) := by
+    rw [show (255#64 : BitVec 64) = (BitVec.allOnes 8).setWidth 64 by decide]
+    simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and]
+  by_cases h8 : i < 8
+  · have := congrArg (fun x => x.getLsbD i) hfw
+    simp only [BitVec.getLsbD_setWidth, h8, decide_true, Bool.true_and] at this
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h8, decide_true, Bool.true_and,
+      hm, this, Bool.and_true]
+  · simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h8, decide_false, Bool.and_false,
+      hm, BitVec.getLsbD_of_ge h.other i (by omega)]
+
+private theorem ind_hdr_cs_ult (h : LeanObjHdr) :
+    ((h.toWord >>> 32) &&& 0xFFFF#64).toNat <
+      (16#64 + (((h.toWord >>> 48) &&& 255#64) <<< 3)).toNat ↔
+      h.csSz.toNat < 16 + h.other.toNat * 8 := by
+  rw [ind_hdr_cs64, ind_hdr_no64]
+  have hcs := h.csSz.isLt; have hno := h.other.isLt
+  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+    Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 by decide,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+private theorem ind_hdr_tag_gt (h : LeanObjHdr) :
+    (11#32 : BitVec 32).toNat < (h.toWord >>> 56).toNat % 2 ^ 32 ↔
+      (11#32 : BitVec 32).ult (h.tag.setWidth 32) = true := by
+  have hlt32 : h.tag.toNat < 2 ^ 32 := Nat.lt_trans h.tag.isLt (by decide)
+  have ht : (h.toWord >>> 56).toNat % 2 ^ 32 = h.tag.toNat := by
+    have := congrArg BitVec.toNat (ind_hdr_tag32 h)
+    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt32] at this
+    exact this
+  rw [ht, BitVec.ult, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt32]; simp
+
 theorem lk_ind_check_no_mvar_fvar_wp (Γ : Env)
     (hHasMVar : Γ.Has "lk_expr_has_mvar" lkExprHasMVarSpec)
     (hHasFVar : Γ.Has "lk_expr_has_fvar" lkExprHasFVarSpec) :
     ∀ xs m Q X, lkIndCheckNoMVarFVarSpec xs m Q X →
       Func.wp Γ lk_ind_check_no_mvar_fvar.body xs m Q X := by
   dsimp [lk_ind_check_no_mvar_fvar]; rintro ⟨e, ⟨⟩⟩ m Q X hspec
-  dsimp only [lkIndCheckNoMVarFVarSpec] at hspec
-  obtain ⟨d, hData, hQ⟩ := lkExprDataSpec_same hspec
-  unfold Func.wp lk_ind_check_no_mvar_fvar_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; apply hHasMVar; dsimp only [vals, Arg.val, lkExprHasMVarSpec]
-      refine lkExprDataSpec_mono' hData fun (d1, ()) m1 ⟨hd1, hm1⟩ => ?_
-      subst d1; subst m1
-      by_cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = true
-      · rw [ite_eq_left hmv]
-        sym => fsteps; tactic => simpa [hmv] using hQ
-      · rw [ite_eq_right hmv]
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_of_spec; apply hHasFVar; dsimp only [vals, Arg.val, lkExprHasFVarSpec]
-            refine lkExprDataSpec_mono' hData fun (d2, ()) m2 ⟨hd2, hm2⟩ => ?_
-            subst d2; subst m2
-            by_cases hfv : lkDataHasFVar d = true
-            · rw [ite_eq_left hfv]
-              sym => fsteps; tactic => simpa [hmv, hfv] using hQ
-            · rw [ite_eq_right hfv]
-              sym => fsteps; tactic => simpa [hmv, hfv] using hQ
+  unfold Func.wp lk_ind_check_no_mvar_fvar_body; dsimp only [lkIndCheckNoMVarFVarSpec] at hspec
+  by_cases hb : e = 0#64 ∨ isTaggedScalar e = true
+  · rw [ite_eq_left hb] at hspec; rcases hb with rfl | hsc; · sym => fsteps
+    have hand : e &&& 1#64 ≠ 0#64 := fun h => by simp [isTaggedScalar, h] at hsc
+    by_cases he0 : e = 0#64; · subst he0; sym => fsteps
+    sym => fsteps
+  rw [ite_eq_right hb] at hspec
+  have he0 : e ≠ 0#64 := fun hx => hb (Or.inl hx)
+  have hscF : isTaggedScalar e = false := Bool.eq_false_iff.mpr fun hx => hb (Or.inr hx)
+  have hand0 : e &&& 1#64 = 0#64 :=
+    Classical.byContradiction fun h => by simp [isTaggedScalar, h] at hscF
+  rcases hspec with ⟨hdr, Rh, hmH, hbr⟩
+  have hmC : (cell64 e hdr.toWord ⋆ Rh) m := by rwa [← LeanObjHdr.bytesRep_atPtr_eq_cell64]
+  have htag := ind_hdr_tag32 hdr
+  by_cases ht2 : hdr.tag.setWidth 32 = 2#32
+  · rw [ite_eq_left (Or.inl ht2)] at hbr
+    have ht2' : (hdr.toWord >>> 56).setWidth 32 = 2#32 := htag.trans ht2
+    sym => fsteps
+  have ht2' : (hdr.toWord >>> 56).setWidth 32 ≠ 2#32 := fun h => ht2 (htag.symm.trans h)
+  by_cases ht1 : hdr.tag.setWidth 32 = 1#32
+  · rw [ite_eq_left (Or.inr ht1)] at hbr
+    have ht1' : (hdr.toWord >>> 56).setWidth 32 = 1#32 := htag.trans ht1
+    sym => fsteps
+  have ht1' : (hdr.toWord >>> 56).setWidth 32 ≠ 1#32 := fun h => ht1 (htag.symm.trans h)
+  rw [ite_eq_right (not_or.mpr ⟨ht2, ht1⟩)] at hbr
+  by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
+  · rw [ite_eq_left htgt] at hbr
+    have hgt' := (ind_hdr_tag_gt hdr).mpr htgt; sym => fsteps
+  have hgtN : ¬ ((11#32 : BitVec 32).toNat < (hdr.toWord >>> 56).toNat % 2 ^ 32) :=
+    fun h => htgt ((ind_hdr_tag_gt hdr).mp h)
+  rw [ite_eq_right htgt] at hbr
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr
+    have hlt' := (ind_hdr_cs_ult hdr).mpr hlt; sym => fsteps
+  have hltN : ¬ (((hdr.toWord >>> 32) &&& 0xFFFF#64).toNat <
+      (16#64 + (((hdr.toWord >>> 48) &&& 255#64) <<< 3)).toNat) :=
+    fun h => hlt ((ind_hdr_cs_ult hdr).mp h)
+  rw [ite_eq_right hlt] at hbr
+  rcases hbr with ⟨d, Rd, hmD, hQ⟩
+  sym => fsteps; ftactic =>
+    apply wp_call_of_spec; apply hHasMVar
+    dsimp only [vals, Arg.val, lkExprHasMVarSpec, lkExprDataSpec]
+    refine ⟨hdr, d, Rd, hmD, ?_⟩
+    cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d)
+    · simp only [hmv, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at hQ ⊢
+      sym => fsteps; ftactic =>
+        apply wp_call_of_spec; apply hHasFVar
+        dsimp only [vals, Arg.val, lkExprHasFVarSpec, lkExprDataSpec]
+        refine ⟨hdr, d, Rd, hmD, ?_⟩
+        cases hfv : lkDataHasFVar d
+        · simp only [hfv, Bool.false_eq_true, ↓reduceIte] at hQ ⊢; sym => fsteps
+        · simp only [hfv, ↓reduceIte] at hQ ⊢
+          have h10 : (1#32 : BitVec 32) ≠ 0#32 := by decide
+          sym => fsteps
+    · simp only [hmv, Bool.true_or, ↓reduceIte] at hQ ⊢; sym => fsteps
 
 theorem lk_ind_name_in_list_wp (Γ : Env)
     (hIsSc : Γ.Has "lk_is_scalar" lkIsScalarSpec)

@@ -466,6 +466,20 @@ private def lk3bAsanDriver : String :=
   "  if (rt_live(rt) != live_before) {\n" ++
   "    fprintf(stderr, \"leak on rollback\\n\"); return 5;\n" ++
   "  }\n" ++
+  "  /* P1-2 / P2-1 ASan regressions: scalar decl + truncated Expr before Expr.Data */\n" ++
+  "  if (lk_env_add_inductive(rt, 0ULL, env, 1ULL, ops) != 2u) return 14;\n" ++
+  "  if (lk_ind_check_no_mvar_fvar(0ULL) != 2u || lk_ind_check_no_mvar_fvar(1ULL) != 2u)\n" ++
+  "    return 15;\n" ++
+  "  uint64_t trunc_e = lk_alloc_ctor(rt, 3u, 1u, 0u);\n" ++
+  "  lk_ctor_set(trunc_e, 0u, lk_level_zero());\n" ++
+  "  if (lk_ind_check_no_mvar_fvar(trunc_e) != 2u) return 16;\n" ++
+  "  uint64_t nTr = mk_n1(rt, \"TruncInd\");\n" ++
+  "  uint64_t dTr = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(rt, lk_indtype_mk_flags(rt, nTr, trunc_e, lk_list_nil(), 0x10u),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
+  "  if (lk_env_add_inductive(rt, 0ULL, env, dTr, ops) != 2u) return 17;\n" ++
+  "  lk_dec(rt, dTr);\n" ++
+  "  if (rt_live(rt) != live_before) return 18;\n" ++
   "  lk_dec(rt, s0); lk_dec(rt, nFalse);\n" ++
   "  lk_env_destroy(rt, env);\n" ++
   "  if (rt_live(rt) != 0ULL) {\n" ++

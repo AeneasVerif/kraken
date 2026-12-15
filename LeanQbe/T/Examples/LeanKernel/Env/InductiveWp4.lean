@@ -1069,7 +1069,17 @@ private theorem lkExprHasLooseBVarsSpec_mono4 : SpecMono lkExprHasLooseBVarsSpec
   exact lkExprDataSpec_mono4 (e, ()) m _ _ _ _ h fun ⟨d, ⟨⟩⟩ m' hq => hi _ _ hq
 private theorem lkIndCheckNoMVarFVarSpec_mono4 : SpecMono lkIndCheckNoMVarFVarSpec := by
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkIndCheckNoMVarFVarSpec] at h ⊢
-  exact lkExprDataSpec_mono4 (e, ()) m _ _ _ _ h fun ⟨d, ⟨⟩⟩ m' hq => hi _ _ hq
+  by_cases hb : e = 0#64 ∨ isTaggedScalar e = true; · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
+  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  by_cases ht : hdr.tag.setWidth 32 = 2#32 ∨ hdr.tag.setWidth 32 = 1#32
+  · rw [ite_eq_left ht] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht] at hbr ⊢
+  by_cases hgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
+  · rw [ite_eq_left hgt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hgt] at hbr ⊢
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hlt] at hbr ⊢; rcases hbr with ⟨d, Rd, hmD, hq⟩; exact ⟨d, Rd, hmD, hi _ _ hq⟩
 private theorem lkIsScalarSpec_mono4 : SpecMono lkIsScalarSpec := fun _ _ _ _ _ _ h hi => hi _ _ h
 private theorem bv64_and1_ne_of_scalar {x : BitVec 64} (h : isTaggedScalar x = true) :
     x &&& 1#64 ≠ 0#64 := fun he => by simp [isTaggedScalar, he] at h
@@ -1529,16 +1539,16 @@ theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundPro
     cs ≠ 0#64 ∧ isTaggedScalar cs = false ∧
     lkCps lkListHeadSpec (cs, ()) (fun (cd, ()) =>
     lkCps (lkFieldGetSpec 1) (cd, ()) (fun (cty, ()) =>
-    lkCps lkIndCheckNoMVarFVarSpec (cty, ()) (fun (rc1, ()) m1 =>
-      if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
-      else lkCps S_st (rt, cty, ()) (fun (rs, ()) m1s =>
-        if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+    lkCps S_st (rt, cty, ()) (fun (rs, ()) m1s =>
+      if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+      else lkCps lkIndCheckNoMVarFVarSpec (cty, ()) (fun (rc1, ()) m1 =>
+        if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
         else lkCps lkExprHasLooseBVarsSpec (cty, ()) (fun (lb, ()) m2 =>
           if lb ≠ 0#32 then Q (false, 19#32, ()) m2
           else lkCps S_noNest (rt, pool, cty, ()) (fun (rc2, ()) m3 =>
             if rc2 ≠ 0#32 then Q (false, rc2, ()) m3
             else lkCps lkListTailSpec (cs, ()) (fun (nxt, ()) m4 =>
-              lkPrecheckCtorLoop S_st S_noNest rt pool n nxt m4 Q Knext) m3) m2) m1s) m1))) m
+              lkPrecheckCtorLoop S_st S_noNest rt pool n nxt m4 Q Knext) m3) m2) m1) m1s))) m
 
 @[expose] def lkPrecheckTypesLoop (S_st : Spec [i64, i64] [i32])
     (S_noNest : Spec [i64, i64, i64] [i32])
@@ -1548,10 +1558,10 @@ theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundPro
     ts ≠ 0#64 ∧ isTaggedScalar ts = false ∧
     lkCps lkListHeadSpec (ts, ()) (fun (it, ()) =>
     lkCps (lkFieldGetSpec 1) (it, ()) (fun (ity, ()) =>
-    lkCps lkIndCheckNoMVarFVarSpec (ity, ()) (fun (rc1, ()) m1 =>
-      if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
-      else lkCps S_st (rt, ity, ()) (fun (rs, ()) m1s =>
-        if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+    lkCps S_st (rt, ity, ()) (fun (rs, ()) m1s =>
+      if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+      else lkCps lkIndCheckNoMVarFVarSpec (ity, ()) (fun (rc1, ()) m1 =>
+        if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
         else lkCps lkExprHasLooseBVarsSpec (ity, ()) (fun (lb, ()) m2 =>
           if lb ≠ 0#32 then Q (false, 19#32, ()) m2
           else lkCps S_noNest (rt, pool, ity, ()) (fun (rc2, ()) m3 =>
@@ -1559,8 +1569,8 @@ theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundPro
             else lkCps (lkFieldGetSpec 2) (it, ()) (fun (cs, ()) m4 =>
               ∃ nc : Nat, lkPrecheckCtorLoop S_st S_noNest rt pool nc cs m4 Q fun m5 =>
                 lkCps lkListTailSpec (ts, ()) (fun (nxt, ()) m6 =>
-                  lkPrecheckTypesLoop S_st S_noNest rt pool n nxt m6 Q Knext) m5) m3) m2) m1s)
-        m1))) m
+                  lkPrecheckTypesLoop S_st S_noNest rt pool n nxt m6 Q Knext) m5) m3) m2) m1)
+        m1s))) m
 
 @[expose] def lkPrecheckDeclSpec (S_st : Spec [i64, i64] [i32])
     (S_noNest : Spec [i64, i64, i64] [i32])
@@ -1619,39 +1629,33 @@ theorem lean__precheck_decl_wp (Γ : Env)
       sym => fsteps; ftactic =>
         refine wp_call_m hHead lkListHeadSpec_mono4 hHdS ?_; rintro ⟨it, ⟨⟩⟩ _ hTyS
         dsimp only at hTyS
-        refine wp_call_m hItTy (lkFieldGetSpec_mono 1) hTyS ?_; rintro ⟨ity, ⟨⟩⟩ _ hMvS
-        dsimp only at hMvS
-        refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 hMvS ?_; rintro ⟨rc1, ⟨⟩⟩ m4 h4
-        dsimp only at h4
-        by_cases hrc1 : rc1 ≠ 0#32
-        · rw [ite_eq_left hrc1] at h4; clear ihT; sym => fsteps
-        rw [ite_eq_right hrc1] at h4; have h1z : rc1 = 0#32 := Decidable.of_not_not hrc1; subst h1z
-        sym => fsteps; ftactic =>
-          refine wp_call_m hStruct hStM h4 ?_; rintro ⟨rs1, ⟨⟩⟩ m4s h4s; dsimp only at h4s
-          by_cases hrs1 : rs1 ≠ 0#32
-          · rw [ite_eq_left hrs1] at h4s; clear ihT; unfold lkIndMapStructRc at h4s
-            by_cases h15 : rs1 = 15#32; · rw [ite_eq_left h15] at h4s; subst h15; sym => fsteps
-            rw [ite_eq_right h15] at h4s
-            by_cases h45 : rs1 = 4#32 ∨ rs1 = 5#32
-            · rw [ite_eq_left h45] at h4s; rcases h45 with rfl | rfl <;> sym => fsteps
-            rw [ite_eq_right h45] at h4s; have h4n : rs1 ≠ 4#32 := fun h => h45 (Or.inl h)
-            have h5n : rs1 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
-          rw [ite_eq_right hrs1] at h4s
-          have hrs1z : rs1 = 0#32 := Decidable.of_not_not hrs1; subst hrs1z
-          sym => fsteps; ftactic =>
-            refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h4s ?_; rintro ⟨lb, ⟨⟩⟩ m5 h5
-            dsimp only at h5
-            by_cases hlb : lb ≠ 0#32
+        refine wp_call_m hItTy (lkFieldGetSpec_mono 1) hTyS ?_; rintro ⟨ity, ⟨⟩⟩ _ hStS
+        dsimp only at hStS; sym => fsteps; ftactic =>
+        refine wp_call_m hStruct hStM hStS ?_; rintro ⟨rs1, ⟨⟩⟩ m4s h4s; dsimp only at h4s
+        by_cases hrs1 : rs1 ≠ 0#32
+        · rw [ite_eq_left hrs1] at h4s; clear ihT; unfold lkIndMapStructRc at h4s
+          by_cases h15 : rs1 = 15#32; · rw [ite_eq_left h15] at h4s; subst h15; sym => fsteps
+          rw [ite_eq_right h15] at h4s
+          by_cases h45 : rs1 = 4#32 ∨ rs1 = 5#32
+          · rw [ite_eq_left h45] at h4s; rcases h45 with rfl | rfl <;> sym => fsteps
+          rw [ite_eq_right h45] at h4s; have h4n : rs1 ≠ 4#32 := fun h => h45 (Or.inl h)
+          have h5n : rs1 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+        rw [ite_eq_right hrs1] at h4s; have hrs1z : rs1 = 0#32 := Decidable.of_not_not hrs1
+        subst hrs1z; sym => fsteps; ftactic =>
+          refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 h4s ?_; rintro ⟨rc1, ⟨⟩⟩ m4 h4
+          dsimp only at h4
+          by_cases hrc1 : rc1 ≠ 0#32; · rw [ite_eq_left hrc1] at h4; clear ihT; sym => fsteps
+          rw [ite_eq_right hrc1] at h4; have h1z : rc1 = 0#32 := Decidable.of_not_not hrc1
+          subst h1z; sym => fsteps; ftactic =>
+            refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h4 ?_; rintro ⟨lb, ⟨⟩⟩ m5 h5
+            dsimp only at h5; by_cases hlb : lb ≠ 0#32
             · rw [ite_eq_left hlb] at h5; clear ihT; sym => fsteps
-            rw [ite_eq_right hlb] at h5
-            have hlb0 : lb = 0#32 := Decidable.of_not_not hlb; subst hlb0
-            sym => fsteps; ftactic =>
+            rw [ite_eq_right hlb] at h5; have hlb0 : lb = 0#32 := Decidable.of_not_not hlb
+            subst hlb0; sym => fsteps; ftactic =>
               refine wp_call_m hNoNest hNestM h5 ?_; rintro ⟨rc2, ⟨⟩⟩ m6 h6; dsimp only at h6
-              by_cases hrc2 : rc2 ≠ 0#32
-              · rw [ite_eq_left hrc2] at h6; clear ihT; sym => fsteps
-              rw [ite_eq_right hrc2] at h6
-              have h2z : rc2 = 0#32 := Decidable.of_not_not hrc2; subst h2z
-              sym => fsteps; ftactic =>
+              by_cases hrc2 : rc2 ≠ 0#32; · rw [ite_eq_left hrc2] at h6; clear ihT; sym => fsteps
+              rw [ite_eq_right hrc2] at h6; have h2z : rc2 = 0#32 := Decidable.of_not_not hrc2
+              subst h2z; sym => fsteps; ftactic =>
                 refine wp_call_m hCtors (lkFieldGetSpec_mono 2) h6 ?_
                 rintro ⟨cs0, ⟨⟩⟩ m7 ⟨nc0, hCtor0⟩
                 refine wp_while_record (ts := [i64]) (α := Nat × BitVec 64)
@@ -1665,19 +1669,17 @@ theorem lean__precheck_decl_wp (Γ : Env)
                 rw [sep_emp] at hInvC; dsimp only [Blocks.get] at hInvC ⊢
                 cases nc with
                 | zero =>
-                  rcases hInvC with ⟨hNilC, hTailS⟩; clear ihC
-                  rcases hNilC with rfl | hscC
+                  rcases hInvC with ⟨hNilC, hTailS⟩; clear ihC; rcases hNilC with rfl | hscC
                   · sym => fsteps; ftactic =>
                       refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
-                      rintro ⟨nxt, ⟨⟩⟩ m9 hNextT
+                      rintro ⟨nxt, ⟨⟩⟩ m9 hNT
                       exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
-                        (by rw [sep_emp]; exact hNextT)
-                  · have handC := bv64_and1_ne_of_scalar hscC
-                    sym => fsteps; ftactic =>
+                        (by rw [sep_emp]; exact hNT)
+                  · have handC := bv64_and1_ne_of_scalar hscC; sym => fsteps; ftactic =>
                       refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
-                      rintro ⟨nxt, ⟨⟩⟩ m9 hNextT
+                      rintro ⟨nxt, ⟨⟩⟩ m9 hNT
                       exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
-                        (by rw [sep_emp]; exact hNextT)
+                        (by rw [sep_emp]; exact hNT)
                 | succ kc =>
                   rcases hInvC with ⟨hcsNe, hcsNs, hHdC⟩
                   have handC0 := bv64_and1_eq_of_not_scalar hcsNs
@@ -1685,30 +1687,29 @@ theorem lean__precheck_decl_wp (Γ : Env)
                     refine wp_call_m hHead lkListHeadSpec_mono4 hHdC ?_; rintro ⟨cd, ⟨⟩⟩ _ hCTyS
                     dsimp only at hCTyS
                     refine wp_call_m hCtorTy (lkFieldGetSpec_mono 1) hCTyS ?_
-                    rintro ⟨cty, ⟨⟩⟩ _ hCMv; dsimp only at hCMv
-                    refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 hCMv ?_
-                    rintro ⟨rc3, ⟨⟩⟩ m9 h9; dsimp only at h9
-                    by_cases hrc3 : rc3 ≠ 0#32
-                    · rw [ite_eq_left hrc3] at h9; clear ihT ihC; sym => fsteps
-                    rw [ite_eq_right hrc3] at h9
-                    have h3z : rc3 = 0#32 := Decidable.of_not_not hrc3; subst h3z
-                    sym => fsteps; ftactic =>
-                      refine wp_call_m hStruct hStM h9 ?_; rintro ⟨rs3, ⟨⟩⟩ m9s h9s
-                      dsimp only at h9s
-                      by_cases hrs3 : rs3 ≠ 0#32
-                      · rw [ite_eq_left hrs3] at h9s; clear ihT ihC; unfold lkIndMapStructRc at h9s
-                        by_cases h15 : rs3 = 15#32
-                        · rw [ite_eq_left h15] at h9s; subst h15; sym => fsteps
-                        rw [ite_eq_right h15] at h9s
-                        by_cases h45 : rs3 = 4#32 ∨ rs3 = 5#32
-                        · rw [ite_eq_left h45] at h9s; rcases h45 with rfl | rfl <;> sym => fsteps
-                        rw [ite_eq_right h45] at h9s
-                        have h4n : rs3 ≠ 4#32 := fun h => h45 (Or.inl h)
-                        have h5n : rs3 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
-                      rw [ite_eq_right hrs3] at h9s
-                      have hrs3z : rs3 = 0#32 := Decidable.of_not_not hrs3; subst hrs3z
-                      sym => fsteps; ftactic =>
-                        refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h9s ?_
+                    rintro ⟨cty, ⟨⟩⟩ _ hCSt; dsimp only at hCSt; sym => fsteps; ftactic =>
+                    refine wp_call_m hStruct hStM hCSt ?_; rintro ⟨rs3, ⟨⟩⟩ m9s h9s
+                    dsimp only at h9s
+                    by_cases hrs3 : rs3 ≠ 0#32
+                    · rw [ite_eq_left hrs3] at h9s; clear ihT ihC; unfold lkIndMapStructRc at h9s
+                      by_cases h15 : rs3 = 15#32
+                      · rw [ite_eq_left h15] at h9s; subst h15; sym => fsteps
+                      rw [ite_eq_right h15] at h9s
+                      by_cases h45 : rs3 = 4#32 ∨ rs3 = 5#32
+                      · rw [ite_eq_left h45] at h9s; rcases h45 with rfl | rfl <;> sym => fsteps
+                      rw [ite_eq_right h45] at h9s; have h4n : rs3 ≠ 4#32 := fun h => h45 (Or.inl h)
+                      have h5n : rs3 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+                    rw [ite_eq_right hrs3] at h9s
+                    have hrs3z : rs3 = 0#32 := Decidable.of_not_not hrs3
+                    subst hrs3z; sym => fsteps; ftactic =>
+                      refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 h9s ?_
+                      rintro ⟨rc3, ⟨⟩⟩ m9 h9; dsimp only at h9
+                      by_cases hrc3 : rc3 ≠ 0#32
+                      · rw [ite_eq_left hrc3] at h9; clear ihT ihC; sym => fsteps
+                      rw [ite_eq_right hrc3] at h9
+                      have h3z : rc3 = 0#32 := Decidable.of_not_not hrc3
+                      subst h3z; sym => fsteps; ftactic =>
+                        refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h9 ?_
                         rintro ⟨lbc, ⟨⟩⟩ m10 h10; dsimp only at h10
                         by_cases hlbc : lbc ≠ 0#32
                         · rw [ite_eq_left hlbc] at h10; clear ihT ihC; sym => fsteps

@@ -110,12 +110,10 @@ open scoped LeanQbe.T.FC
 /-! ## 1. Pure Validation, `LkTcOracle`, & `Spec/TrEnv.lean` Soundness Bridge -/
 
 public section
-
 /-- Pure `lk_check_dup_univ_params` ($O(k^2)$ tail scan). -/
 @[expose] def lkCheckDupUnivParamsPure : List LkName → Bool
   | [] => true
   | p :: rest => !rest.any (fun q => p == q) && lkCheckDupUnivParamsPure rest
-
 theorem lkCheckDupUnivParamsPure_iff_nodup (lps : List LkName) :
     lkCheckDupUnivParamsPure lps = true ↔ lps.Nodup := by
   induction lps with
@@ -125,39 +123,32 @@ theorem lkCheckDupUnivParamsPure_iff_nodup (lps : List LkName) :
       beq_iff_eq, List.nodup_cons, ih]
     exact ⟨fun ⟨h1, h2⟩ => ⟨fun hm => h1 p hm rfl, h2⟩,
       fun ⟨h1, h2⟩ => ⟨fun q hq heq => h1 (heq ▸ hq), h2⟩⟩
-
 /-- Pure `lk_check_no_mvar_no_fvar` (`LK_ERR_DECL_HAS_MVARS = 4` before `FVARS = 5`). -/
 @[expose] def lkCheckNoMVarNoFVarPure (e : LkExpr) : Nat :=
   if e.structHasExprMVar || e.structHasLevelMVar then 4
   else if e.structHasFVar then 5 else 0
-
 /-- Pure `lk_check_no_loose_bvars` (Lean `4.38.0` safeguard). -/
 @[expose] def lkCheckNoLooseBVarsPure (e : LkExpr) : Bool :=
   e.structLooseBVarRange == 0
-
 /-- Cached `Expr.Data` check matches pure structural `lkCheckNoMVarNoFVarPure`. -/
 theorem lkCheckNoMVarNoFVar_data_sound (e : LkExpr) (hb : e.BVarRangeBounded) :
     (if lkDataHasExprMVar e.data || lkDataHasLevelMVar e.data then 4
      else if lkDataHasFVar e.data then 5 else 0) = lkCheckNoMVarNoFVarPure e := by
   have hinv := lkExpr_data_invariant e hb
   simp only [lkCheckNoMVarNoFVarPure, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1]
-
 /-- Cached `Expr.Data` loose-bvar check implies `structLooseBVarRange = 0`. -/
 theorem lkCheckNoLooseBVars_data_sound {e : LkExpr} (hb : e.BVarRangeBounded)
     (h : lkDataLooseBVarRange e.data = 0) : e.structLooseBVarRange = 0 :=
   (lkExpr_data_invariant e hb).1.symm.trans h
-
 /-- Check flag matching upstream `environment.cpp:275-307`: always obeys `check`
 unconditionally (never consults `LEAN_BELIEVER_TRUST_LEVEL`). -/
 @[expose] def lkAddDeclCheckFlag (_trustLevel : Nat) (check : Bool) : Bool :=
   check
-
 /-- Abstract pure type-checker oracle modeling `LkAddDeclTcOps`. -/
 structure LkTcOracle where
   checkTy  : LkEnv → LkDefSafety → List LkName → LkExpr → Bool
   isProp   : LkEnv → LkExpr → Bool
   checkVal : LkEnv → LkDefSafety → List LkName → LkExpr → LkExpr → Bool
-
 /-- Soundness contract of an `LkTcOracle` against declarative `Spec/VEnv` & `Spec/TrExpr`. -/
 structure LkTcOracleSound (tc : LkTcOracle) : Prop where
   checkTy_sound :
@@ -181,7 +172,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
       ∃ (val' : VExpr),
         TrExprS env lkenv lps .empty val val' ∧
         env.HasType lps.length [] val' ty' ∧ val'.WF lps.length 0
-
 @[expose] def lkCheckCValPure (tc : LkTcOracle) (lkenv : LkEnv) (cv : LkConstantVal)
     (safety : LkDefSafety) : Nat :=
   if lkenv.contains cv.name then 2
@@ -192,7 +182,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
     else if !lkCheckNoLooseBVarsPure cv.type then 13
     else if !tc.checkTy lkenv safety cv.levelParams cv.type then 13
     else 0
-
 @[expose] def lkCheckValPure (tc : LkTcOracle) (lkenv : LkEnv) (cv : LkConstantVal)
     (val : LkExpr) (safety : LkDefSafety) : Nat :=
   let e := lkCheckNoMVarNoFVarPure val
@@ -200,7 +189,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
   else if !lkCheckNoLooseBVarsPure val then 13
   else if !tc.checkVal lkenv safety cv.levelParams val cv.type then 3
   else 0
-
 @[expose] def lkEnvAddAxiomPure (tc : LkTcOracle) (lkenv : LkEnv) (av : LkAxiomVal)
     (check : Bool) : Except Nat LkEnv :=
   let safety : LkDefSafety := if av.isUnsafe then .unsafeDef else .safeDef
@@ -209,7 +197,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
     if e ≠ 0 then .error e
     else match lkenv.addConst (.axInfo av) with | some e' => .ok e' | none => .error 2
   else .ok (lkenv.setConst (.axInfo av))
-
 @[expose] def lkEnvAddDefnPure (tc : LkTcOracle) (lkenv : LkEnv) (dv : LkDefinitionVal)
     (check : Bool) : Except Nat LkEnv :=
   if dv.safety == .unsafeDef then
@@ -231,7 +218,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
         if b ≠ 0 then .error b
         else match lkenv.addConst (.defnInfo dv) with | some e' => .ok e' | none => .error 2
     else .ok (lkenv.setConst (.defnInfo dv))
-
 @[expose] def lkEnvAddThmPure (tc : LkTcOracle) (lkenv : LkEnv) (tv : LkTheoremVal)
     (check : Bool) : Except Nat LkEnv :=
   if check then
@@ -243,7 +229,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
       if b ≠ 0 then .error b
       else match lkenv.addConst (.thmInfo tv) with | some e' => .ok e' | none => .error 2
   else .ok (lkenv.setConst (.thmInfo tv))
-
 @[expose] def lkEnvAddOpaquePure (tc : LkTcOracle) (lkenv : LkEnv) (ov : LkOpaqueVal)
     (check : Bool) : Except Nat LkEnv :=
   if check then
@@ -254,7 +239,6 @@ structure LkTcOracleSound (tc : LkTcOracle) : Prop where
       if b ≠ 0 then .error b
       else match lkenv.addConst (.opaqueInfo ov) with | some e' => .ok e' | none => .error 2
   else .ok (lkenv.setConst (.opaqueInfo ov))
-
 /-- Pure `add_mutual`: ALWAYS rejects `vs = []` and `first.safety = .safeDef` even when
 `check = false` (`src/kernel/environment.cpp:229-273`), enforces uniform safety/lparams &
 nodup intra-block names, provisionally inserts all `vs` (overwriting when `check = false`, P1-13),
@@ -283,7 +267,6 @@ then validates bodies (atomic on error). -/
         else if vs.all (fun v => lkCheckValPure tc e1 v.toConstantVal v.value safety == 0) then
           .ok e1
         else .error 3
-
 /-- Unified pure 7-tag dispatcher matching `lk_env_add_decl` (`environment.cpp:270-300`). -/
 @[expose] def lkEnvAddDeclPure (tc : LkTcOracle) (lkenv : LkEnv) (decl : LkDecl)
     (check : Bool) : Except Nat LkEnv :=
@@ -296,9 +279,7 @@ then validates bodies (atomic on error). -/
   | .opaqueDecl ov => lkEnvAddOpaquePure tc lkenv ov doCheck
   | .mutualDefnDecl vs => lkEnvAddMutualPure tc lkenv vs doCheck
   | .inductDecl _ _ _ _ => .error 13
-
 end
-
 private theorem lkEnv_addConst_pres {lkenv lkenv' : LkEnv} {ci : LkConstInfo}
     (hadd : lkenv.addConst ci = some lkenv') :
     lkenv.find? ci.name = none ∧ lkenv'.quotInit = lkenv.quotInit ∧
@@ -314,7 +295,6 @@ private theorem lkEnv_addConst_pres {lkenv lkenv' : LkEnv} {ci : LkConstInfo}
   have hne : (ci.name == nm) = false := beq_eq_false_iff_ne.mpr fun h => by
     subst h; rw [hnone] at hf; cases hf
   unfold LkEnv.find? at hf ⊢; simp only [List.find?_cons, hne]; exact hf
-
 private theorem lkCheckCValPure_ok {tc : LkTcOracle} {lkenv : LkEnv} {cv : LkConstantVal}
     {s : LkDefSafety} (h : lkCheckCValPure tc lkenv cv s = 0) :
     lkenv.contains cv.name = false ∧ cv.levelParams.Nodup ∧
@@ -335,7 +315,6 @@ private theorem lkCheckCValPure_ok {tc : LkTcOracle} {lkenv : LkEnv} {cv : LkCon
       · simp [Bool.eq_false_iff.mpr h5] at h
     · simp [Bool.eq_false_iff.mpr h4] at h
   · simp [Bool.eq_false_iff.mpr h2] at h
-
 private theorem lkCheckValPure_ok {tc : LkTcOracle} {lkenv : LkEnv} {cv : LkConstantVal}
     {val : LkExpr} {s : LkDefSafety} (h : lkCheckValPure tc lkenv cv val s = 0) :
     lkCheckNoMVarNoFVarPure val = 0 ∧ lkCheckNoLooseBVarsPure val = true ∧
@@ -348,7 +327,6 @@ private theorem lkCheckValPure_ok {tc : LkTcOracle} {lkenv : LkEnv} {cv : LkCons
     by_cases h3 : tc.checkVal lkenv s cv.levelParams val cv.type = true; · exact ⟨h1z, h2, h3⟩
     · simp [Bool.eq_false_iff.mpr h3] at h
   · simp [Bool.eq_false_iff.mpr h2] at h
-
 private theorem trEnv'_addConst_common {lkenv lkenv' : LkEnv} {env env' : VEnv}
     {ci : LkConstInfo} {ty' : VExpr}
     (htr : TrEnv' lkenv env) (hwf' : env'.WF) (hle : env.LE env')
@@ -394,9 +372,7 @@ private theorem trEnv'_addConst_common {lkenv lkenv' : LkEnv} {env env' : VEnv}
     simp only [List.find?_cons, beq_eq_false_iff_ne.mpr heq] at hfd
     obtain ⟨vc, val', hvc, htrV, hdeq⟩ := htr.defns_tr nm dv hfd hs
     exact ⟨vc, val', hle.1 _ _ hvc, trExprS_mono_env hle hpres htrV, hdeq.mono_env hle⟩
-
 public section
-
 theorem lkEnvAddAxiomPure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
     {lkenv lkenv' : LkEnv} {env : VEnv} {av : LkAxiomVal} (htr : TrEnv' lkenv env)
     (hsafe : av.isUnsafe = false)
@@ -423,7 +399,6 @@ theorem lkEnvAddAxiomPure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
       ⟨u, hhasTy.mono_env hWfLe.2⟩
       (by simp [VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
       (fun _ hc => by cases hc), hWfLe.1, hWfLe.2⟩
-
 theorem lkEnvAddDefnPure_safe_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
     {lkenv lkenv' : LkEnv} {env : VEnv} {dv : LkDefinitionVal} (htr : TrEnv' lkenv env)
     (hsafe : dv.safety = .safeDef)
@@ -473,7 +448,6 @@ theorem lkEnvAddDefnPure_safe_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
               (VLevel.params dv.toConstantVal.levelParams.length) :=
           VExpr.instL_id (VLevel.params_wf _)
         rwa [hCId, VExpr.instL_id hwfV.1, VExpr.instL_id hwfTy.1] at hEx), hWfLe.1, hWfLe.2⟩
-
 theorem lkEnvAddThmPure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
     {lkenv lkenv' : LkEnv} {env : VEnv} {tv : LkTheoremVal} (htr : TrEnv' lkenv env)
     (hFresh : env.constants (lkNameToVName tv.toConstantVal.name) = none)
@@ -506,7 +480,6 @@ theorem lkEnvAddThmPure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
       ⟨.zero, hPropTy.mono_env hWfLe.2⟩
       (by simp [VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
       (fun _ hc => by cases hc), hWfLe.1, hWfLe.2⟩
-
 theorem lkEnvAddOpaquePure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
     {lkenv lkenv' : LkEnv} {env : VEnv} {ov : LkOpaqueVal} (htr : TrEnv' lkenv env)
     (hsafe : ov.isUnsafe = false)
@@ -537,7 +510,6 @@ theorem lkEnvAddOpaquePure_sound {tc : LkTcOracle} (htc : LkTcOracleSound tc)
       ⟨u, hhasTy.mono_env hWfLe.2⟩
       (by simp [VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
       (fun _ hc => by cases hc), hWfLe.1, hWfLe.2⟩
-
 /-- `lkEnvAddMutualPure` ALWAYS rejects empty `vs` and `first.safety = .safeDef`, even when
 `check = false` or `trustLevel > 1024` (`src/kernel/environment.cpp:227-231`). -/
 theorem lkEnvAddMutualPure_rejects_empty_and_safe (tc : LkTcOracle) (lkenv : LkEnv)
@@ -546,7 +518,6 @@ theorem lkEnvAddMutualPure_rejects_empty_and_safe (tc : LkTcOracle) (lkenv : LkE
     ∀ v rest, v.safety = .safeDef →
       lkEnvAddMutualPure tc lkenv (v :: rest) check = .error 13 := by
   exact ⟨rfl, fun v rest hs => by simp [lkEnvAddMutualPure, hs]⟩
-
 /-- Structural preconditions extracted from any successful checked `lkEnvAddMutualPure`, bridging
 directly to `Spec/TrEnv.lean`'s `AddMutual` header invariants! -/
 theorem lkEnvAddMutualPure_checked_inv {tc : LkTcOracle} {lkenv lkenv' : LkEnv}
@@ -591,9 +562,7 @@ theorem lkEnvAddMutualPure_checked_inv {tc : LkTcOracle} {lkenv lkenv' : LkEnv}
       fun v hv => ?_, hok.symm⟩
     have hvP := hallP v hv; simp only [Bool.and_eq_true, beq_iff_eq] at hvP
     exact ⟨hvP.1.1, hvP.1.2, (lkCheckCValPure_ok hvP.2).1⟩
-
 /-! ## 2. FrameCalc WP Proofs for All `6/6` `lkAddDeclChecks_fns` & Closed `ModuleOk` -/
-
 /-- Direct read-only list of `UpNameAt` names in memory `m`. -/
 @[expose] def lkUpNameListAt (m : Mem 64) : List LkName → BitVec 64 → Prop
   | [], p => isTaggedScalar p = true
@@ -602,7 +571,6 @@ theorem lkEnvAddMutualPure_checked_inv {tc : LkTcOracle} {lkenv lkenv' : LkEnv}
     ∃ (hp tp : BitVec 64) (Rh Rt : Mem 64 → Prop),
       (cell64 (p + 8#64) hp ⋆ Rh) m ∧ (cell64 (p + 16#64) tp ⋆ Rt) m ∧
       UpNameAt m hp x ∧ lkUpNameListAt m xs tp
-
 theorem lkUpNameListAt_det {m : Mem 64} {xs ys : List LkName} {p : BitVec 64}
     (hx : lkUpNameListAt m xs p) (hy : lkUpNameListAt m ys p) : xs = ys := by
   induction xs generalizing ys p with
@@ -621,44 +589,46 @@ theorem lkUpNameListAt_det {m : Mem 64} {xs ys : List LkName} {p : BitVec 64}
       have ht : tpx = tpy :=
         Option.some.inj ((loadVal_cell64 hmtx).symm.trans (loadVal_cell64 hmty))
       subst hh; subst ht; rw [upNameAt_det hnx hny, ih hxs hys]
-
 @[expose] def lkCheckNameSpec : Spec [i64, i64, i64] [i32] :=
   fun (pool, env, nm, ()) m Q _ =>
     if env = 0#64 ∨ nm = 0#64 then Q (13#32, ()) m
     else lkCps lkEnvContainsSpec (pool, env, nm, ())
       (fun (c, ()) m1 => Q (if c ≠ 0#32 then 2#32 else 0#32, ()) m1) m
-
 @[expose] def lkCheckDupUnivParamsSpec : Spec [i64, i64] [i32] :=
   fun (_pool, lps, ()) m Q _ =>
     if lps = 0#64 then Q (13#32, ()) m
     else ∃ xs : List LkName, lkUpNameListAt m xs lps ∧
       Q (if xs.Nodup then 0#32 else 13#32, ()) m
-
 @[expose] def lkCheckNoMVarNoFVarSpec : Spec [i64] [i32] :=
   fun (e, ()) m Q _ =>
     if e = 0#64 ∨ isTaggedScalar e = true then Q (13#32, ()) m
-    else ∃ (hdr : LeanObjHdr) (d : BitVec 64) (R : Mem 64 → Prop),
-      (LeanObjHdr.bytesRep.atPtr e hdr ⋆
-       cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ R) m ∧
-      Q (if hdr.tag.setWidth 32 = 2#32 then 4#32
-         else if (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then 13#32
-         else if lkDataHasExprMVar d || lkDataHasLevelMVar d then 4#32
-         else if hdr.tag.setWidth 32 = 1#32 || lkDataHasFVar d then 5#32 else 0#32, ()) m
-
+    else ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
+      (LeanObjHdr.bytesRep.atPtr e hdr ⋆ Rh) m ∧
+      if hdr.tag.setWidth 32 = 2#32 then Q (4#32, ()) m
+      else if (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then Q (13#32, ()) m
+      else if hdr.csSz.toNat < 16 + hdr.other.toNat * 8 then
+        Q (if hdr.tag.setWidth 32 = 1#32 then 5#32 else 13#32, ()) m
+      else ∃ (d : BitVec 64) (Rd : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr e hdr ⋆
+         cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ Rd) m ∧
+        Q (if lkDataHasExprMVar d || lkDataHasLevelMVar d then 4#32
+           else if hdr.tag.setWidth 32 = 1#32 || lkDataHasFVar d then 5#32 else 0#32, ()) m
 @[expose] def lkCheckNoLooseBVarsSpec : Spec [i64] [i32] :=
   fun (e, ()) m Q _ =>
     if e = 0#64 ∨ isTaggedScalar e = true then Q (13#32, ()) m
-    else ∃ (hdr : LeanObjHdr) (d : BitVec 64) (R : Mem 64 → Prop),
-      (LeanObjHdr.bytesRep.atPtr e hdr ⋆
-       cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ R) m ∧
-      Q (if hdr.tag.setWidth 32 = 0#32 ∨ (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then 13#32
-         else if lkDataLooseBVarRange d ≠ 0 then 13#32 else 0#32, ()) m
-
+    else ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
+      (LeanObjHdr.bytesRep.atPtr e hdr ⋆ Rh) m ∧
+      if hdr.tag.setWidth 32 = 0#32 ∨ (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) then
+        Q (13#32, ()) m
+      else if hdr.csSz.toNat < 16 + hdr.other.toNat * 8 then Q (13#32, ()) m
+      else ∃ (d : BitVec 64) (Rd : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr e hdr ⋆
+         cell64 (e + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ Rd) m ∧
+        Q (if lkDataLooseBVarRange d ≠ 0 then 13#32 else 0#32, ()) m
 @[expose] def lkNameListEqSpec : Spec [i64, i64, i64] [i32] :=
   fun (_pool, a, b, ()) m Q _ =>
     ∃ xs ys : List LkName, lkUpNameListAt m xs a ∧ lkUpNameListAt m ys b ∧
       Q (if xs = ys then 1#32 else 0#32, ()) m
-
 /-- Inductive CPS contract for `lk_env_rollback_mutual` erasing up to `stop` or scalar nil. -/
 @[expose] def lkRollbackListSeg (rt pool env stop : BitVec 64) :
     Nat → BitVec 64 → Mem 64 → Post [] → Prop
@@ -671,10 +641,8 @@ theorem lkUpNameListAt_det {m : Mem 64} {xs ys : List LkName} {p : BitVec 64}
     lkCps lkEnvEraseSpec (rt, pool, env, nm, ()) (fun _ =>
     lkCps lkListTailSpec (cur, ()) (fun (nxt, ()) m' =>
       lkRollbackListSeg rt pool env stop n nxt m' Q))))) m
-
 @[expose] def lkEnvRollbackMutualSpec : Spec [i64, i64, i64, i64, i64] [] :=
   fun (rt, pool, env, vs, stop, ()) m Q _ => ∃ n : Nat, lkRollbackListSeg rt pool env stop n vs m Q
-
 theorem lk_check_name_wp (Γ : Env) (hCont : Γ.Has "lk_env_contains" lkEnvContainsSpec) :
     ∀ xs m Q X, lkCheckNameSpec xs m Q X → Func.wp Γ lk_check_name.body xs m Q X := by
   dsimp [lk_check_name]; rintro ⟨pool, env, nm, ⟨⟩⟩ m Q X h
@@ -691,7 +659,6 @@ theorem lk_check_name_wp (Γ : Env) (hCont : Γ.Has "lk_env_contains" lkEnvConta
   by_cases hc : c ≠ 0#32; · rw [ite_eq_left hc] at h; sym => fsteps
   rw [ite_eq_right hc] at h; have hc0 : c = 0#32 := Classical.not_not.mp hc
   subst hc0; sym => fsteps
-
 theorem lk_check_dup_univ_params_wp (Γ : Env)
     (hHead : Γ.Has "lk_list_head" lkListHeadSpec) (hTail : Γ.Has "lk_list_tail" lkListTailSpec)
     (hNeq : Γ.Has "lk_name_eq" Env.ProofsUpstreamBase.lkNameEqSpec) :
@@ -760,8 +727,59 @@ theorem lk_check_dup_univ_params_wp (Γ : Env)
           have hmem' : x ∈ ys' ↔ x ∈ rest := by
             rw [← hmem, List.mem_cons]; exact ⟨fun h => Or.inr h, fun h => h.resolve_left hxy⟩
           exact ih2 (tq, ys') (by simp) ⟨hys', hmem'⟩
-
-theorem lk_check_no_mvar_no_fvar_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
+private theorem ad_hdr_bits (h : LeanObjHdr) :
+    (h.toWord >>> 56).setWidth 32 = h.tag.setWidth 32 ∧
+    ((11#32 : BitVec 32).toNat < (h.toWord >>> 56).toNat % 2 ^ 32 ↔
+      (11#32 : BitVec 32).ult (h.tag.setWidth 32) = true) ∧
+    (((h.toWord >>> 32) &&& 0xFFFF#64).toNat <
+      (16#64 + (((h.toWord >>> 48) &&& 255#64) <<< 3)).toNat ↔
+      h.csSz.toNat < 16 + h.other.toNat * 8) := by
+  have hfw := LeanObjHdr.fromWord_toWord h
+  have htag : (h.toWord >>> 56).setWidth 32 = h.tag.setWidth 32 := by
+    have ht : (h.toWord >>> 56).setWidth 8 = h.tag := congrArg LeanObjHdr.tag hfw
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; by_cases h8 : i < 8
+    · simpa [BitVec.getLsbD_setWidth, hi, h8] using congrArg (fun x => x.getLsbD i) ht
+    · simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and,
+        BitVec.getLsbD_of_ge h.tag i (by omega)]
+      rw [BitVec.getLsbD_ushiftRight]; exact BitVec.getLsbD_of_ge h.toWord _ (by omega)
+  have hcs64 : (h.toWord >>> 32) &&& 0xFFFF#64 = h.csSz.setWidth 64 := by
+    have hc : (h.toWord >>> 32).setWidth 16 = h.csSz := congrArg LeanObjHdr.csSz hfw
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hm : (0xFFFF#64 : BitVec 64).getLsbD i = decide (i < 16) := by
+      rw [show (0xFFFF#64 : BitVec 64) = (BitVec.allOnes 16).setWidth 64 by decide]
+      simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and]
+    by_cases h16 : i < 16
+    · have := congrArg (fun x => x.getLsbD i) hc
+      simp only [BitVec.getLsbD_setWidth, h16, decide_true, Bool.true_and] at this
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h16, decide_true, Bool.true_and,
+        hm, this, Bool.and_true]
+    · simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h16, decide_false,
+        Bool.and_false, hm, BitVec.getLsbD_of_ge h.csSz i (by omega)]
+  have hno64 : (h.toWord >>> 48) &&& 255#64 = h.other.setWidth 64 := by
+    have ho : (h.toWord >>> 48).setWidth 8 = h.other := congrArg LeanObjHdr.other hfw
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hm : (255#64 : BitVec 64).getLsbD i = decide (i < 8) := by
+      rw [show (255#64 : BitVec 64) = (BitVec.allOnes 8).setWidth 64 by decide]
+      simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and]
+    by_cases h8 : i < 8
+    · have := congrArg (fun x => x.getLsbD i) ho
+      simp only [BitVec.getLsbD_setWidth, h8, decide_true, Bool.true_and] at this
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h8, decide_true, Bool.true_and,
+        hm, this, Bool.and_true]
+    · simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, h8, decide_false,
+        Bool.and_false, hm, BitVec.getLsbD_of_ge h.other i (by omega)]
+  refine ⟨htag, ?_, ?_⟩
+  · have hlt32 : h.tag.toNat < 2 ^ 32 := Nat.lt_trans h.tag.isLt (by decide)
+    have ht : (h.toWord >>> 56).toNat % 2 ^ 32 = h.tag.toNat := by
+      have := congrArg BitVec.toNat htag
+      simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt32] at this; exact this
+    rw [ht, BitVec.ult, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt32]; simp
+  · rw [hcs64, hno64]; have hcs := h.csSz.isLt; have hno := h.other.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+      Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 by decide,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+theorem lk_check_no_mvar_no_fvar_wp (Γ : Env)
     (hMv : Γ.Has "lk_expr_has_mvar" lkExprHasMVarSpec)
     (hFv : Γ.Has "lk_expr_has_fvar" lkExprHasFVarSpec) :
     ∀ xs m Q X, lkCheckNoMVarNoFVarSpec xs m Q X →
@@ -776,30 +794,46 @@ theorem lk_check_no_mvar_no_fvar_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObj
   rw [ite_eq_right hb] at h; have he0 : e ≠ 0#64 := fun hx => hb (Or.inl hx)
   have hscF : isTaggedScalar e = false := Bool.eq_false_iff.mpr fun hx => hb (Or.inr hx)
   have hand0 := (isTaggedScalar_false_iff_and1_eq e).mp hscF
-  rcases h with ⟨hdr, d, R, hm, hQ⟩; sym => fsteps; ftactic =>
-  apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]; rw [hscF]
-  refine ⟨hdr, _, by framecalc using hm, ?_⟩
-  by_cases ht2 : hdr.tag.setWidth 32 = 2#32; · rw [ite_eq_left ht2] at hQ; sym => fsteps
-  rw [ite_eq_right ht2] at hQ
+  rcases h with ⟨hdr, Rh, hmH, hbr⟩
+  have hmC : (cell64 e hdr.toWord ⋆ Rh) m := by rwa [← LeanObjHdr.bytesRep_atPtr_eq_cell64]
+  obtain ⟨htag, hgtIff, hltIff⟩ := ad_hdr_bits hdr
+  by_cases ht2 : hdr.tag.setWidth 32 = 2#32
+  · rw [ite_eq_left ht2] at hbr
+    have ht2' : (hdr.toWord >>> 56).setWidth 32 = 2#32 := htag.trans ht2; sym => fsteps
+  have ht2' : (hdr.toWord >>> 56).setWidth 32 ≠ 2#32 := fun hx => ht2 (htag.symm.trans hx)
+  rw [ite_eq_right ht2] at hbr
   by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
-  · rw [ite_eq_left htgt] at hQ; sym => fsteps
-  have htgtF : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = false := Bool.eq_false_iff.mpr htgt
-  rw [ite_eq_right htgt] at hQ; sym => fsteps; ftactic =>
+  · rw [ite_eq_left htgt] at hbr; have hgt' := hgtIff.mpr htgt; sym => fsteps
+  have hgtN : ¬ ((11#32 : BitVec 32).toNat < (hdr.toWord >>> 56).toNat % 2 ^ 32) :=
+    fun hx => htgt (hgtIff.mp hx)
+  rw [ite_eq_right htgt] at hbr
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr; have hlt' := hltIff.mpr hlt
+    by_cases ht1 : hdr.tag.setWidth 32 = 1#32
+    · rw [ite_eq_left ht1] at hbr
+      have ht1' : (hdr.toWord >>> 56).setWidth 32 = 1#32 := htag.trans ht1; sym => fsteps
+    have ht1' : (hdr.toWord >>> 56).setWidth 32 ≠ 1#32 := fun hx => ht1 (htag.symm.trans hx)
+    rw [ite_eq_right ht1] at hbr; sym => fsteps
+  have hltN : ¬ (((hdr.toWord >>> 32) &&& 0xFFFF#64).toNat <
+      (16#64 + (((hdr.toWord >>> 48) &&& 255#64) <<< 3)).toNat) := fun hx => hlt (hltIff.mp hx)
+  rw [ite_eq_right hlt] at hbr
+  rcases hbr with ⟨d, Rd, hmD, hQ⟩; sym => fsteps; ftactic =>
   apply wp_call_of_spec; apply hMv; dsimp only [vals, Arg.val, lkExprHasMVarSpec, lkExprDataSpec]
-  refine ⟨hdr, d, R, hm, ?_⟩; cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d)
+  refine ⟨hdr, d, Rd, hmD, ?_⟩; cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d)
   · simp only [hmv, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
     by_cases ht1 : hdr.tag.setWidth 32 = 1#32
-    · simp only [ht1, decide_true, Bool.true_or, ↓reduceIte] at hQ; sym => fsteps
+    · simp only [ht1, decide_true, Bool.true_or, ↓reduceIte] at hQ
+      have ht1' : (hdr.toWord >>> 56).setWidth 32 = 1#32 := htag.trans ht1; sym => fsteps
+    have ht1' : (hdr.toWord >>> 56).setWidth 32 ≠ 1#32 := fun hx => ht1 (htag.symm.trans hx)
     simp only [ht1, decide_false, Bool.false_or] at hQ; sym => fsteps; ftactic =>
     apply wp_call_of_spec; apply hFv
     dsimp only [vals, Arg.val, lkExprHasFVarSpec, lkExprDataSpec]
-    refine ⟨hdr, d, R, hm, ?_⟩; cases hfv : lkDataHasFVar d
+    refine ⟨hdr, d, Rd, hmD, ?_⟩; cases hfv : lkDataHasFVar d
     · simp only [hfv, Bool.false_eq_true, ↓reduceIte] at hQ ⊢; sym => fsteps
     simp only [hfv, ↓reduceIte] at hQ ⊢; have h10 : (1#32 : BitVec 32) ≠ 0#32 := by decide
     sym => fsteps
   simp only [hmv, ↓reduceIte] at hQ ⊢; sym => fsteps
-
-theorem lk_check_no_loose_bvars_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
+theorem lk_check_no_loose_bvars_wp (Γ : Env)
     (hLb : Γ.Has "lk_expr_has_loose_bvars" lkExprHasLooseBVarsSpec) :
     ∀ xs m Q X, lkCheckNoLooseBVarsSpec xs m Q X →
       Func.wp Γ lk_check_no_loose_bvars.body xs m Q X := by
@@ -813,21 +847,29 @@ theorem lk_check_no_loose_bvars_wp (Γ : Env) (hTag : Γ.Has "lk_obj_tag" lkObjT
   rw [ite_eq_right hb] at h; have he0 : e ≠ 0#64 := fun hx => hb (Or.inl hx)
   have hscF : isTaggedScalar e = false := Bool.eq_false_iff.mpr fun hx => hb (Or.inr hx)
   have hand0 := (isTaggedScalar_false_iff_and1_eq e).mp hscF
-  rcases h with ⟨hdr, d, R, hm, hQ⟩; sym => fsteps; ftactic =>
-  apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkObjTagSpec]; rw [hscF]
-  refine ⟨hdr, _, by framecalc using hm, ?_⟩
-  by_cases ht0 : hdr.tag.setWidth 32 = 0#32; · rw [ite_eq_left (Or.inl ht0)] at hQ; sym => fsteps
+  rcases h with ⟨hdr, Rh, hmH, hbr⟩
+  have hmC : (cell64 e hdr.toWord ⋆ Rh) m := by rwa [← LeanObjHdr.bytesRep_atPtr_eq_cell64]
+  obtain ⟨htag, hgtIff, hltIff⟩ := ad_hdr_bits hdr
+  by_cases ht0 : hdr.tag.setWidth 32 = 0#32
+  · rw [ite_eq_left (Or.inl ht0)] at hbr
+    have ht0' : (hdr.toWord >>> 56).setWidth 32 = 0#32 := htag.trans ht0; sym => fsteps
+  have ht0' : (hdr.toWord >>> 56).setWidth 32 ≠ 0#32 := fun hx => ht0 (htag.symm.trans hx)
   by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
-  · rw [ite_eq_left (Or.inr htgt)] at hQ; sym => fsteps
-  have htgtF : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = false := Bool.eq_false_iff.mpr htgt
-  rw [ite_eq_right (not_or.mpr ⟨ht0, htgt⟩)] at hQ; sym => fsteps; ftactic =>
+  · rw [ite_eq_left (Or.inr htgt)] at hbr; have hgt' := hgtIff.mpr htgt; sym => fsteps
+  have hgtN : ¬ ((11#32 : BitVec 32).toNat < (hdr.toWord >>> 56).toNat % 2 ^ 32) :=
+    fun hx => htgt (hgtIff.mp hx)
+  rw [ite_eq_right (not_or.mpr ⟨ht0, htgt⟩)] at hbr
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr; have hlt' := hltIff.mpr hlt; sym => fsteps
+  have hltN : ¬ (((hdr.toWord >>> 32) &&& 0xFFFF#64).toNat <
+      (16#64 + (((hdr.toWord >>> 48) &&& 255#64) <<< 3)).toNat) := fun hx => hlt (hltIff.mp hx)
+  rw [ite_eq_right hlt] at hbr
+  rcases hbr with ⟨d, Rd, hmD, hQ⟩; sym => fsteps; ftactic =>
   apply wp_call_of_spec; apply hLb
   dsimp only [vals, Arg.val, lkExprHasLooseBVarsSpec, lkExprDataSpec]
-  refine ⟨hdr, d, R, hm, ?_⟩
-  by_cases hlb : lkDataLooseBVarRange d ≠ 0
-  · rw [ite_eq_left hlb] at hQ ⊢; sym => fsteps
+  refine ⟨hdr, d, Rd, hmD, ?_⟩
+  by_cases hlb : lkDataLooseBVarRange d ≠ 0; · rw [ite_eq_left hlb] at hQ ⊢; sym => fsteps
   rw [ite_eq_right hlb] at hQ ⊢; sym => fsteps
-
 theorem lk_name_list_eq_wp (Γ : Env)
     (hHead : Γ.Has "lk_list_head" lkListHeadSpec) (hTail : Γ.Has "lk_list_tail" lkListTailSpec)
     (hNeq : Γ.Has "lk_name_eq" Env.ProofsUpstreamBase.lkNameEqSpec) :
@@ -899,7 +941,6 @@ theorem lk_name_list_eq_wp (Γ : Env)
         · rw [ite_eq_right hxy]
           have hne : xs0 ≠ ys0 := fun heq => hxy (List.cons.inj (hiff.mpr heq)).1
           rw [ite_eq_right hne] at hQ0; clear ih; sym => fsteps
-
 theorem lk_env_rollback_mutual_wp (Γ : Env)
     (hHead : Γ.Has "lk_list_head" lkListHeadSpec) (hTail : Γ.Has "lk_list_tail" lkListTailSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec) (hNm : Γ.Has "lk_cval_name" (lkFieldGetSpec 0))
@@ -935,18 +976,15 @@ theorem lk_env_rollback_mutual_wp (Γ : Env)
     refine wp_call_m hTail (fun _ _ _ _ _ _ ⟨val, R, hm, hq⟩ himp => ⟨val, R, hm, himp _ _ hq⟩)
       h4 ?_; clear h4; rintro ⟨nxt, ⟨⟩⟩ m2 hnext
     exact ih (k, nxt) m2 (Nat.lt_succ_self k) hnext
-
 /-- Core helpers needed by `lkAddDeclChecks_fns` beyond `lkEnvCertMod` (`5` fns). -/
 @[expose] def lkAddDeclCoreDeps_fns : List Fn :=
   [ lk_list_head, lk_list_tail, lk_expr_has_fvar, lk_expr_has_mvar, lk_expr_has_loose_bvars ]
-
 @[expose] def lkAddDeclCoreDepsSpecs : List SpecEntry :=
   [ ⟨"lk_list_head", [i64], [i64], lkListHeadSpec, false⟩
   , ⟨"lk_list_tail", [i64], [i64], lkListTailSpec, false⟩
   , ⟨"lk_expr_has_fvar", [i64], [i32], lkExprHasFVarSpec, false⟩
   , ⟨"lk_expr_has_mvar", [i64], [i32], lkExprHasMVarSpec, false⟩
   , ⟨"lk_expr_has_loose_bvars", [i64], [i32], lkExprHasLooseBVarsSpec, false⟩ ]
-
 @[expose] def lkAddDeclChecksOwnSpecs : List SpecEntry :=
   [ ⟨"lk_check_name", [i64, i64, i64], [i32], lkCheckNameSpec, false⟩
   , ⟨"lk_check_dup_univ_params", [i64, i64], [i32], lkCheckDupUnivParamsSpec, false⟩
@@ -954,19 +992,14 @@ theorem lk_env_rollback_mutual_wp (Γ : Env)
   , ⟨"lk_check_no_loose_bvars", [i64], [i32], lkCheckNoLooseBVarsSpec, false⟩
   , ⟨"lk_name_list_eq", [i64, i64, i64], [i32], lkNameListEqSpec, false⟩
   , ⟨"lk_env_rollback_mutual", [i64, i64, i64, i64, i64], [], lkEnvRollbackMutualSpec, false⟩ ]
-
 @[expose] def lkAddDeclChecksCertSpecs : List SpecEntry :=
   lkEnvCertSpecs ++ lkAddDeclCoreDepsSpecs ++ lkAddDeclChecksOwnSpecs
-
 /-- Closed acyclic `246`-function module (`235` `lkEnvCertMod` + `5` Core + `6` checks). -/
 @[expose] def lkAddDeclChecksCertMod : LeanQbe.T.Module :=
   { fns := lkEnvCertMod.fns ++ lkAddDeclCoreDeps_fns ++ lkAddDeclChecks_fns
     externs := [], exits := [] }
-
 abbrev lkAddDeclChecksCertEnv : Env := Env.ofTable lkAddDeclChecksCertSpecs
-
 end
-
 private theorem tableImpl_app {Γ : Env} {fs1 fs2 : List Fn} {ss1 ss2 : List SpecEntry}
     (hl : fs1.length = ss1.length) (h1 : TableImpl Γ fs1 ss1) (h2 : TableImpl Γ fs2 ss2) :
     TableImpl Γ (fs1 ++ fs2) (ss1 ++ ss2) := by
@@ -983,20 +1016,16 @@ private theorem sat_split {Γ : Env} {s1 s2 : List SpecEntry} (h : Γ.Sat (s1 ++
 private theorem has_mem {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
     {nm : Sym} {as bs : List Ty} {S : Spec as bs} (hm : ⟨nm, as, bs, S, false⟩ ∈ tbl) :
     Γ.Has nm S := Env.Sat.has_of_noExit_false hSat hm rfl
-
 local macro "ad_mem" tbl:ident : tactic =>
   `(tactic| dsimp only [$tbl:ident] <;>
     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-
 public section
-
 theorem lkAddDeclChecksCertMod_checkAcyclicTrie :
     lkAddDeclChecksCertMod.checkAcyclicTrie = true := by t_kernel_rfl
 theorem lkAddDeclChecksCertSpecs_sigs :
     lkAddDeclChecksCertSpecs.map SpecEntry.sig = lkAddDeclChecksCertMod.fns.map Fn.sig := by
   simp only [lkAddDeclChecksCertSpecs, lkAddDeclChecksCertMod, List.map_append]
   rw [lkEnvCertSpecs_sigs]; rfl
-
 theorem lkAddDeclChecksCert :
     SegCert [] lkAddDeclChecksCertMod.fns lkAddDeclChecksCertSpecs := by
   intro Γ _ hOwn
@@ -1004,7 +1033,6 @@ theorem lkAddDeclChecksCert :
   obtain ⟨h0, _⟩ := sat_split hEnv; obtain ⟨h1, hTbl⟩ := sat_split h0
   obtain ⟨h2, _⟩ := sat_split h1; obtain ⟨h3, hDecl⟩ := sat_split h2
   obtain ⟨_, hRt⟩ := sat_split h3
-  have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := has_mem hRt (by ad_mem lkEnvRuntimeSpecs)
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := has_mem hRt (by ad_mem lkEnvRuntimeSpecs)
   have hEDat : Γ.Has "lk_expr_data" lkExprDataSpec := has_mem hRt (by ad_mem lkEnvRuntimeSpecs)
   have hNeq : Γ.Has "lk_name_eq" Env.ProofsUpstreamBase.lkNameEqSpec :=
@@ -1023,10 +1051,10 @@ theorem lkAddDeclChecksCert :
     simp only [TableImpl, lkAddDeclChecks_fns, lkAddDeclChecksOwnSpecs]
     exact ⟨⟨⟨rfl, rfl, rfl⟩, lk_check_name_wp Γ (has_mem hTbl (by ad_mem lkEnvTableFullSpecs))⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_check_dup_univ_params_wp Γ hHead hTail hNeq⟩,
-      ⟨⟨rfl, rfl, rfl⟩, lk_check_no_mvar_no_fvar_wp Γ hTag
+      ⟨⟨rfl, rfl, rfl⟩, lk_check_no_mvar_no_fvar_wp Γ
         (has_mem hDeps (by ad_mem lkAddDeclCoreDepsSpecs))
         (has_mem hDeps (by ad_mem lkAddDeclCoreDepsSpecs))⟩,
-      ⟨⟨rfl, rfl, rfl⟩, lk_check_no_loose_bvars_wp Γ hTag
+      ⟨⟨rfl, rfl, rfl⟩, lk_check_no_loose_bvars_wp Γ
         (has_mem hDeps (by ad_mem lkAddDeclCoreDepsSpecs))⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_name_list_eq_wp Γ hHead hTail hNeq⟩,
       ⟨⟨rfl, rfl, rfl⟩, lk_env_rollback_mutual_wp Γ hHead hTail hGet
@@ -1037,7 +1065,6 @@ theorem lkAddDeclChecksCert :
     simp only [List.length_map] at h; exact h.symm
   exact tableImpl_app (by simp [hlEnv, lkAddDeclCoreDeps_fns, lkAddDeclCoreDepsSpecs])
     (tableImpl_app hlEnv (lkEnvCert Γ (Env.Sat.nil Γ) hEnv) hDepsImpl) hChkImpl
-
 theorem lkAddDeclChecksCertMod_allFns_wf : AllFns Fn.Wf lkAddDeclChecksCertMod.fns := by
   have aux : ∀ {fs : List Fn}, (∀ f ∈ fs, f.Wf) → AllFns Fn.Wf fs := by
     intro fs h; induction fs with
@@ -1048,7 +1075,6 @@ theorem lkAddDeclChecksCertMod_allFns_wf : AllFns Fn.Wf lkAddDeclChecksCertMod.f
     exact ⟨lk_list_head_wf, lk_list_tail_wf, lk_expr_has_fvar_wf, lk_expr_has_mvar_wf,
       lk_expr_has_loose_bvars_wf, trivial⟩
   exact allFns_app (allFns_app lkEnvCertMod_allFns_wf hDWf) (aux lkAddDeclChecks_fns_wf)
-
 theorem lkAddDeclChecksCertMod_moduleOk :
     ModuleOk lkAddDeclChecksCertEnv lkAddDeclChecksCertMod :=
   ModuleOk.ofCanonicalTrie lkAddDeclChecksCertMod_checkAcyclicTrie lkAddDeclChecksCertMod_allFns_wf
@@ -1057,9 +1083,7 @@ theorem lkAddDeclChecksCertMod_moduleOk :
     (fun Γ hOwn => lkAddDeclChecksCert Γ (Env.Sat.nil Γ) hOwn)
 @[expose] def lkAddDeclChecksCertUnit : QbeUnit :=
   ⟨lkAddDeclChecksCertMod, lkAddDeclChecksCertEnv, lkAddDeclChecksCertMod_moduleOk⟩
-
 /-! ## 3. Spatial `LkAddDeclTcOps` (`56` B) & `Func.wpRoInd` Proofs (`23/23` `lkAddDeclCore_fns`) -/
-
 /-- Unconditional lift from `Func.wp` into `Func.wpRoInd ro Γ Ψ`. -/
 theorem func_wp_to_wpRoInd' {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     {as rs : List Ty} {f : Func as rs} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
@@ -1074,7 +1098,6 @@ theorem func_wp_to_wpRoInd' {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
       codeAddr_mono := fun _ _ hc => nomatch hc }
   exact wpRoInd_conseq hce (fun _ _ _ _ _ _ _ g => g) (fun _ _ _ _ _ _ _ hf => False.elim hf)
     (fun _ _ hq => hq) (fun _ _ _ _ hx => hx) (f Val Cont xs) m h0
-
 theorem wpRoInd_call_m {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     {as bs rs : List Ty} {hint : InlineHint} {f : Sym} {S : Spec as bs}
     (hS : Γ.Has f S) (hM : SpecMono S) {args : Tup (Arg Val) as}
@@ -1083,14 +1106,12 @@ theorem wpRoInd_call_m {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     (hcont : ∀ r m', Q' r m' → wpRoInd ro Γ Ψ Q X (k r) m') :
     wpRoInd ro Γ Ψ Q X (.call f (hint := hint) args k) m :=
   ⟨_, _, hS _ _ _ _ (hM _ _ _ _ _ _ hpre hcont), fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
-
 theorem wpRoInd_call_of_spec' {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     {as bs rs : List Ty} {hint : InlineHint} {f : Sym} {args : Tup (Arg Val) as}
     {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64} {Q : Post rs} {X : XPost}
     (h : Γ f as bs (vals args) m (fun r m' => wpRoInd ro Γ Ψ Q X (k r) m') X) :
     wpRoInd ro Γ Ψ Q X (.call f (hint := hint) args k) m :=
   ⟨_, _, h, fun _ _ hr => hr, fun _ _ _ _ hx => hx⟩
-
 theorem wpRoInd_callInd {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     {as bs rs : List Ty} {fn : Arg Val i64} {args : Tup (Arg Val) as}
     {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64} {Q : Post rs} {X : XPost} {Q' : Post bs}
@@ -1098,7 +1119,6 @@ theorem wpRoInd_callInd {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     (hcont : ∀ r m', Q' r m' → wpRoInd ro Γ Ψ Q X (k r) m') :
     wpRoInd ro Γ Ψ Q X (.callInd fn args k) m :=
   ⟨Q', _, hpre, hcont, fun _ _ _ _ hf => False.elim hf⟩
-
 /-- `wpRoInd` record-state loop combinator (strong induction on `μ : α → Nat`). -/
 theorem wpRoInd_while_record_mem {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
     {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -1122,7 +1142,6 @@ theorem wpRoInd_while_record_mem {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
         have hb := hbody J st ml hi fun st' ml' hlt hi' => ih (μ st') (hμ ▸ hlt) st' ml' rfl hi'
         simpa only [hcons, Blocks.get] using hb
     exact hentry J fun st ml hi => hP (μ st) st ml rfl hi
-
 /-- Spatial layout of `LkAddDeclTcOps` (`56` B: 5 fn pointers + `tc_ctx` + `err_buf` + `_pad`). -/
 @[expose] def lkAddDeclTcOpsMem (ops checkFn ensureSortFn isPropFn isDefEqFn addIndFn tcCtx :
     BitVec 64) (errBuf pad : BitVec 32) : Mem 64 → Prop :=
@@ -1130,12 +1149,10 @@ theorem wpRoInd_while_record_mem {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
   cell64 (ops + 16#64) isPropFn ⋆ cell64 (ops + 24#64) isDefEqFn ⋆
   cell64 (ops + 32#64) addIndFn ⋆ cell64 (ops + 40#64) tcCtx ⋆
   cell (t := i32) (ops + 48#64) errBuf ⋆ cell (t := i32) (ops + 52#64) pad
-
 /-- Flat CPS combinator for `c0++1` `expected<bool, KernelErr>` (`[.bool, .bool, i32]`). -/
 @[expose] def lkExpBoolCps {as : List Ty} (S : Spec as [.bool, .bool, i32]) (xs : Tup Val as)
     (onErr : BitVec 32 → Mem 64 → Prop) (onOk : Bool → Mem 64 → Prop) (m : Mem 64) : Prop :=
   lkCps S xs (fun (ok, b, e, ()) m' => if ok = false then onErr e m' else onOk b m') m
-
 theorem lkExpBoolCps_mono {as : List Ty} {S : Spec as [.bool, .bool, i32]} (hM : SpecMono S)
     {xs : Tup Val as} {m : Mem 64} {e1 e2 : BitVec 32 → Mem 64 → Prop}
     {k1 k2 : Bool → Mem 64 → Prop} (h : lkExpBoolCps S xs e1 k1 m)
@@ -1145,17 +1162,14 @@ theorem lkExpBoolCps_mono {as : List Ty} {S : Spec as [.bool, .bool, i32]} (hM :
     cases ok <;> simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
     · exact he e m' h1
     · exact hk b m' h1
-
 /-- Monotonicity predicate on open-world indirect-call spec environments `Ψ` (`XPost := False`). -/
 abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
   ∀ fn as bs xs m Q1 Q2, Ψ fn as bs xs m Q1 (fun _ _ _ _ => False) →
     (∀ r m', Q1 r m' → Q2 r m') → Ψ fn as bs xs m Q2 (fun _ _ _ _ => False)
-
 /-- CPS contract for `lean::expect_ok_rc`. -/
 @[expose] def lkExpectOkRcSpec : Spec [i64, i32] [.bool, i32] :=
   fun (_rt, err, ()) m Q _ =>
     if err ≠ 0#32 then Q (false, err, ()) m else Q (true, 0#32, ()) m
-
 /-- CPS contract for `lean::env_store_const` (`P1-13`: `S_add` when `check ≠ 0`, `S_set` when
 `check = 0`). -/
 @[expose] def lkEnvStoreConstSpec (S_add S_set : Spec [i64, i64, i64, i64] [i32]) :
@@ -1165,7 +1179,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
       if rc ≠ 0#32 then Q (false, lkQuotErrOfEnvRc rc, ()) m' else Q (true, 0#32, ()) m'
     if check ≠ 0#32 then lkCps S_add (rt, pool, env, ci, ()) fin m
     else lkCps S_set (rt, pool, env, ci, ()) fin m
-
 /-- Shared CPS contract for `AddDeclTc::check` (`off = 0, fb = 13`) and `ensure_sort`
 (`off = 8, fb = 7`). -/
 @[expose] def lkTcExprCallSpec (Ψ : CodeSpecEnv) (off : BitVec 64) (fb : BitVec 32) :
@@ -1187,7 +1200,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
                   lkCps lkDecCoreSpec (rt, raw, ()) (fun _ m2 => Q (false, 0#64, ec, ()) m2) m1
                 else Q (false, 0#64, ec, ()) m1
               else Q (true, raw, 0#32, ()) m1) (fun _ _ _ _ => False)
-
 /-- CPS contract for `AddDeclTc::is_prop`. -/
 @[expose] def lkTcIsPropSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i32, i64] [.bool, .bool, i32] :=
@@ -1204,7 +1216,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
               (cell (t := i32) (ops + 48#64) err ⋆ R2) m1 ∧
               if err ≠ 0#32 then Q (false, false, err, ()) m1
               else Q (true, decide (r ≠ 0#32), 0#32, ()) m1) (fun _ _ _ _ => False)
-
 /-- CPS contract for `AddDeclTc::is_def_eq`. -/
 @[expose] def lkTcIsDefEqSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i32, i64, i64] [.bool, .bool, i32] :=
@@ -1221,7 +1232,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
               (cell (t := i32) (ops + 48#64) err ⋆ R2) m1 ∧
               if err ≠ 0#32 then Q (false, false, err, ()) m1
               else Q (true, decide (r ≠ 0#32), 0#32, ()) m1) (fun _ _ _ _ => False)
-
 /-- CPS contract for `AddDeclTc::add_inductive`. -/
 @[expose] def lkTcAddInductiveSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i64, i64] [.bool, i32] :=
@@ -1241,7 +1251,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
                 (cell (t := i32) (ops + 48#64) eb ⋆ R2) m1 ∧
                 if eb ≠ 0#32 then Q (false, eb, ()) m1 else Q (true, 0#32, ()) m1)
             (fun _ _ _ _ => False)
-
 /-- CPS contract for `lean::check_constant_val` (`environment.cpp:131-146`). -/
 @[expose] def lkLeanCheckConstantValSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32, i64] [.bool, i32] :=
@@ -1259,10 +1268,10 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
       lkExpVoidCps lkExpectOkRcSpec (rt, e1, ()) errQ
       (lkCps lkCheckDupUnivParamsSpec (pool, lps, ()) (fun (e2, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e2, ()) errQ
-      (lkCps lkCheckNoMVarNoFVarSpec (ty, ()) (fun (e3, ()) =>
-      lkExpVoidCps lkExpectOkRcSpec (rt, e3, ()) errQ
       (lkCps S_st (rt, ty, ()) (fun (e3s, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e3s, ()) errQ
+      (lkCps lkCheckNoMVarNoFVarSpec (ty, ()) (fun (e3, ()) =>
+      lkExpVoidCps lkExpectOkRcSpec (rt, e3, ()) errQ
       (lkCps lkCheckNoLooseBVarsSpec (ty, ()) (fun (e4, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e4, ()) errQ
       (lkExpValCps (lkTcExprCallSpec Ψ 0#64 13#32) (rt, ops, env, safety, ty, lps, ()) errQ
@@ -1272,14 +1281,12 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         fun ens =>
           lkCps lkDecCoreSpec (rt, ens, ()) (fun _ =>
           lkCps lkDecCoreSpec (rt, sortE, ()) (fun _ m'' => Q (true, 0#32, ()) m''))))))))))))))) m
-
 /-- Thin `extern "C"` wrapper spec for `lk_check_constant_val`. -/
 @[expose] def lkCheckConstantValSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32, i64] [i32] :=
   fun xs m Q _ =>
     lkCps (lkLeanCheckConstantValSpec Ψ S_st) xs
       (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') m
-
 /-- CPS contract for `lean::check_val_has_type` (`environment.cpp:177-269`). -/
 @[expose] def lkLeanCheckValHasTypeSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32, i64] [.bool, i32] :=
@@ -1290,10 +1297,10 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
     else ∃ (chkFn deqFn : BitVec 64) (R0 : Mem 64 → Prop),
       (cell64 ops chkFn ⋆ cell64 (ops + 24#64) deqFn ⋆ R0) m ∧
       if chkFn = 0#64 ∨ deqFn = 0#64 then Q (false, 13#32, ()) m
-      else lkCps lkCheckNoMVarNoFVarSpec (val, ()) (fun (e1, ()) =>
-      lkExpVoidCps lkExpectOkRcSpec (rt, e1, ()) errQ
-      (lkCps S_st (rt, val, ()) (fun (e1s, ()) =>
+      else lkCps S_st (rt, val, ()) (fun (e1s, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e1s, ()) errQ
+      (lkCps lkCheckNoMVarNoFVarSpec (val, ()) (fun (e1, ()) =>
+      lkExpVoidCps lkExpectOkRcSpec (rt, e1, ()) errQ
       (lkCps lkCheckNoLooseBVarsSpec (val, ()) (fun (e2, ()) =>
       lkExpVoidCps lkExpectOkRcSpec (rt, e2, ()) errQ
       (lkCps (lkFieldGetSpec 1) (cval, ()) (fun (lps, ()) =>
@@ -1305,14 +1312,12 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         fun deq =>
           lkCps lkDecCoreSpec (rt, valTy, ()) (fun _ m'' =>
             if deq = false then Q (false, 3#32, ()) m'' else Q (true, 0#32, ()) m''))))))))) m
-
 /-- Thin `extern "C"` wrapper spec for `lk_check_val_has_type`. -/
 @[expose] def lkCheckValHasTypeSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32, i64] [i32] :=
   fun xs m Q _ =>
     lkCps (lkLeanCheckValHasTypeSpec Ψ S_st) xs
       (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') m
-
 /-- CPS contract for `lean::add_axiom` (`environment.cpp:156-162`, `P1-13` via `S_store`). -/
 @[expose] def lkLeanAddAxiomSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32])
     (S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32]) :
@@ -1331,12 +1336,10 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
           (rt, pool, env, cval, if iu ≠ 0#32 then 0#32 else 1#32, ops, ())
           (fun e m' => Q (false, e, ()) m') store)) m2
       else store m2) m1) m
-
 /-- Generic thin `extern "C"` `expected<void, KernelErr>` -> `u32` wrapper spec. -/
 @[expose] def lkCWrapVoidSpec {as : List Ty} (S : Spec as [.bool, i32]) : Spec as [i32] :=
   fun xs m Q _ =>
     lkCps S xs (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') m
-
 /-- CPS contract for `lean::add_defn` (2-stage pre-add + rollback for `unsafe`, `P1-13`). -/
 @[expose] def lkLeanAddDefnSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32])
     (S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32]) :
@@ -1372,7 +1375,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
             (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ S_st)
               (rt, env, cval, val, 1#32, ops, ()) errQ store) m2
         else store m2)))) m1) m
-
 /-- CPS contract for `lean::add_thm` (`is_prop` -> `LK_ERR_THM_TYPE_IS_NOT_PROP`, `P1-13`). -/
 @[expose] def lkLeanAddThmSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32])
     (S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32]) :
@@ -1399,7 +1401,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
             else lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ S_st)
               (rt, env, cval, val, 1#32, ops, ()) errQ store m3)))) m2
       else store m2) m1) m
-
 /-- CPS contract for `lean::add_opaque` (`environment.cpp:215-227`, `P1-13`). -/
 @[expose] def lkLeanAddOpaqueSpec (Ψ : CodeSpecEnv) (S_st : Spec [i64, i64] [i32])
     (S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32]) :
@@ -1419,7 +1420,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         (lkExpVoidCps (lkLeanCheckValHasTypeSpec Ψ S_st)
           (rt, env, cval, val, 1#32, ops, ()) errQ store))) m2
       else store m2) m1) m
-
 /-- Inner intra-block duplicate-name scan loop spec for `lean::add_mutual`. -/
 @[expose] def lkMutualDupSeg (pool cur vnm : BitVec 64) :
     Nat → BitVec 64 → Mem 64 → Post [.bool, i32] → (Mem 64 → Prop) → Prop
@@ -1434,7 +1434,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         if eq ≠ 0#32 then Q (false, 13#32, ()) m2
         else lkCps lkListTailSpec (prev, ()) (fun (nxt, ()) m3 =>
           lkMutualDupSeg pool cur vnm n nxt m3 Q K) m2) m1))) m
-
 /-- Header validation loop spec for `lean::add_mutual`. -/
 @[expose] def lkMutualHdrSeg (S_chkCv : Spec [i64, i64, i64, i64, i32, i64] [.bool, i32])
     (rt pool env vs lparams ops : BitVec 64) (safety : BitVec 32) :
@@ -1456,7 +1455,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
               (lkCps lkListTailSpec (cur, ()) fun (nxt, ()) m6 =>
                 lkMutualHdrSeg S_chkCv rt pool env vs lparams ops safety n nxt m6 Q K) m4)
           m2))) m1)) m
-
 /-- Provisional insertion loop spec (with `P1-13` `S_store`, exact RAII `lk_dec`, & rollback). -/
 @[expose] def lkMutualAddSeg (S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32])
     (rt pool env vs : BitVec 64) (check : BitVec 32) :
@@ -1476,7 +1474,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         (lkCps lkListTailSpec (cur, ()) (fun (nxt, ()) =>
           lkCps lkDecCoreSpec (rt, ci, ()) (fun _ m3 =>
             lkMutualAddSeg S_store rt pool env vs check n nxt m3 Q K))) m1))) m
-
 /-- Body-check loop spec (with full `lk_env_rollback_mutual(..., LK_LIST_NIL)` on error). -/
 @[expose] def lkMutualBodySeg (S_chkVal : Spec [i64, i64, i64, i64, i32, i64] [.bool, i32])
     (rt pool env vs ops : BitVec 64) (safety : BitVec 32) :
@@ -1492,7 +1489,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
         (fun () m2 => Q (false, e, ()) m2) m1)
       (lkCps lkListTailSpec (cur, ()) fun (nxt, ()) m2 =>
         lkMutualBodySeg S_chkVal rt pool env vs ops safety n nxt m2 Q)))) m
-
 /-- Modular CPS contract for `lean::add_mutual`. -/
 @[expose] def lkLeanAddMutualSpec
     (S_chkCv S_chkVal : Spec [i64, i64, i64, i64, i32, i64] [.bool, i32])
@@ -1518,7 +1514,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
       if check ≠ 0#32 then
         ∃ nh : Nat, lkMutualHdrSeg S_chkCv rt pool env vs lparams ops safety nh vs m4 Q addAndBody
       else addAndBody m4)) m3)) m2) m1) m
-
 /-- Post-`do_check` 7-tag dispatcher contract for `lean::add_decl`. -/
 @[expose] def lkLeanAddDeclDispatchSpec (Ψ : CodeSpecEnv)
     (S_quot : Spec [i64, i64, i64] [i32])
@@ -1538,7 +1533,6 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
     else if k = 5#32 then lkCps S_mut (rt, pool, env, decl, doCheck, ops, ()) Q m2
     else if k = 6#32 then lkCps (lkTcAddInductiveSpec Ψ) (rt, ops, pool, env, decl, ()) Q m2
     else Q (false, 13#32, ()) m2) m1
-
 /-- Top-level 7-tag dispatcher CPS contract for `lean::add_decl` (`environment.cpp:275-307`). -/
 @[expose] def lkLeanAddDeclSpec (Ψ : CodeSpecEnv)
     (S_quot : Spec [i64, i64, i64] [i32])
@@ -1548,11 +1542,8 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
     if rt = 0#64 ∨ env = 0#64 ∨ decl = 0#64 then Q (false, 13#32, ()) m
     else lkLeanAddDeclDispatchSpec Ψ S_quot S_ax S_def S_thm S_opq S_mut
       rt pool env decl ops check Q m
-
 end
-
 /-! ### `SpecMono` Helpers & `wpRoInd` Macros -/
-
 private theorem lkCtorGetSpec_mono' : SpecMono lkCtorGetSpec :=
   fun _ _ _ _ _ _ ⟨v, R, hm, hq⟩ hi => ⟨v, R, hm, hi _ _ hq⟩
 private theorem lkListTailSpec_mono' : SpecMono lkListTailSpec :=
@@ -1576,12 +1567,25 @@ private theorem lkCheckDupUnivParamsSpec_mono' : SpecMono lkCheckDupUnivParamsSp
 private theorem lkCheckNoMVarNoFVarSpec_mono' : SpecMono lkCheckNoMVarNoFVarSpec := by
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkCheckNoMVarNoFVarSpec] at h ⊢
   by_cases hb : e = 0#64 ∨ isTaggedScalar e = true; · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
-  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, d, R, hm, hq⟩; exact ⟨hdr, d, R, hm, hi _ _ hq⟩
+  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  by_cases ht2 : hdr.tag.setWidth 32 = 2#32; · rw [ite_eq_left ht2] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht2] at hbr ⊢
+  by_cases hgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
+  · rw [ite_eq_left hgt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hgt] at hbr ⊢
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hlt] at hbr ⊢; rcases hbr with ⟨d, Rd, hmD, hq⟩; exact ⟨d, Rd, hmD, hi _ _ hq⟩
 private theorem lkCheckNoLooseBVarsSpec_mono' : SpecMono lkCheckNoLooseBVarsSpec := by
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkCheckNoLooseBVarsSpec] at h ⊢
   by_cases hb : e = 0#64 ∨ isTaggedScalar e = true; · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
-  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, d, R, hm, hq⟩; exact ⟨hdr, d, R, hm, hi _ _ hq⟩
-
+  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  by_cases ht : hdr.tag.setWidth 32 = 0#32 ∨ (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
+  · rw [ite_eq_left ht] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht] at hbr ⊢
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hlt] at hbr ⊢; rcases hbr with ⟨d, Rd, hmD, hq⟩; exact ⟨d, Rd, hmD, hi _ _ hq⟩
 private theorem lkRollbackListSeg_mono {rt p e stop : BitVec 64} {n : Nat} {cur : BitVec 64}
     {m : Mem 64} {Q1 Q2 : Post []} (h : lkRollbackListSeg rt p e stop n cur m Q1)
     (hi : ∀ r m', Q1 r m' → Q2 r m') : lkRollbackListSeg rt p e stop n cur m Q2 := by
@@ -1594,15 +1598,12 @@ private theorem lkRollbackListSeg_mono {rt p e stop : BitVec 64} {n : Nat} {cur 
       lkCps_mono (lkFieldGetSpec_mono 0) h2 fun _ _ h3 =>
       lkCps_mono lkEnvEraseSpec_mono h3 fun _ _ h4 =>
       lkCps_mono lkListTailSpec_mono' h4 fun _ _ h5 => ih h5⟩
-
 private theorem lkEnvRollbackMutualSpec_mono' : SpecMono lkEnvRollbackMutualSpec :=
   fun _ _ _ _ _ _ ⟨n, hn⟩ hi => ⟨n, lkRollbackListSeg_mono hn hi⟩
-
 private theorem lkExpectOkRcSpec_mono' : SpecMono lkExpectOkRcSpec := by
   rintro ⟨_, err, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkExpectOkRcSpec] at h ⊢
   by_cases he : err ≠ 0#32; · rw [ite_eq_left he] at h ⊢; exact hi _ _ h
   rw [ite_eq_right he] at h ⊢; exact hi _ _ h
-
 private theorem lkEnvStoreConstSpec_mono' {S_add S_set : Spec [i64, i64, i64, i64] [i32]}
     (hAddM : SpecMono S_add) (hSetM : SpecMono S_set) :
     SpecMono (lkEnvStoreConstSpec S_add S_set) := by
@@ -1617,7 +1618,6 @@ private theorem lkEnvStoreConstSpec_mono' {S_add S_set : Spec [i64, i64, i64, i6
   by_cases hc : check ≠ 0#32
   · rw [ite_eq_left hc] at h ⊢; exact lkCps_mono hAddM h fun ⟨rc, ⟨⟩⟩ m' hr => hfin (rc, ()) m' hr
   rw [ite_eq_right hc] at h ⊢; exact lkCps_mono hSetM h fun ⟨rc, ⟨⟩⟩ m' hr => hfin (rc, ()) m' hr
-
 private theorem lkTcExprCallSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
     (off : BitVec 64) (fb : BitVec 32) : SpecMono (lkTcExprCallSpec Ψ off fb) := by
   rintro ⟨rt, ops, env, safety, a0, a1, ⟨⟩⟩ m Q1 Q2 _ _ ⟨fnP, tc, oe, R1, hm, hk⟩ hi
@@ -1628,7 +1628,6 @@ private theorem lkTcExprCallSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono �
     · rw [ite_eq_left hr] at hbr ⊢; exact lkCps_mono lkDecCoreSpec_mono hbr fun _ _ => hi _ _
     rw [ite_eq_right hr] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right hb] at hbr ⊢; exact hi _ _ hbr
-
 private theorem lkTcIsPropSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ) :
     SpecMono (lkTcIsPropSpec Ψ) := by
   rintro ⟨_, ops, env, safety, ty, ⟨⟩⟩ m Q1 Q2 _ _ ⟨fnP, tc, oe, R1, hm, hk⟩ hi
@@ -1636,7 +1635,6 @@ private theorem lkTcIsPropSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ)
   rintro ⟨r, ⟨⟩⟩ m1 ⟨err, R2, hm2, hbr⟩; refine ⟨err, R2, hm2, ?_⟩
   by_cases he : err ≠ 0#32; · rw [ite_eq_left he] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right he] at hbr ⊢; exact hi _ _ hbr
-
 private theorem lkTcIsDefEqSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ) :
     SpecMono (lkTcIsDefEqSpec Ψ) := by
   rintro ⟨_, ops, env, safety, t, s, ⟨⟩⟩ m Q1 Q2 _ _ ⟨fnP, tc, oe, R1, hm, hk⟩ hi
@@ -1644,7 +1642,6 @@ private theorem lkTcIsDefEqSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ
   rintro ⟨r, ⟨⟩⟩ m1 ⟨err, R2, hm2, hbr⟩; refine ⟨err, R2, hm2, ?_⟩
   by_cases he : err ≠ 0#32; · rw [ite_eq_left he] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right he] at hbr ⊢; exact hi _ _ hbr
-
 private theorem lkTcAddInductiveSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMono Ψ) :
     SpecMono (lkTcAddInductiveSpec Ψ) := by
   rintro ⟨rt, ops, pool, env, decl, ⟨⟩⟩ m Q1 Q2 _ _ h hi
@@ -1660,7 +1657,6 @@ private theorem lkTcAddInductiveSpec_mono' {Ψ : CodeSpecEnv} (hΨm : CodeSpecMo
   rw [ite_eq_right hrc] at h1 ⊢; rcases h1 with ⟨eb, R2, hm2, h2⟩; refine ⟨eb, R2, hm2, ?_⟩
   by_cases heb : eb ≠ 0#32; · rw [ite_eq_left heb] at h2 ⊢; exact hi _ _ h2
   rw [ite_eq_right heb] at h2 ⊢; exact hi _ _ h2
-
 private theorem lkLeanCheckConstantValSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec [i64, i64] [i32]}
     (hΨm : CodeSpecMono Ψ) (hStM : SpecMono S_st) :
     SpecMono (lkLeanCheckConstantValSpec Ψ S_st) := by
@@ -1681,9 +1677,9 @@ private theorem lkLeanCheckConstantValSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckDupUnivParamsSpec_mono' h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
-    lkCps_mono lkCheckNoMVarNoFVarSpec_mono' h fun _ _ h =>
-    lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono hStM h fun _ _ h =>
+    lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
+    lkCps_mono lkCheckNoMVarNoFVarSpec_mono' h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckNoLooseBVarsSpec_mono' h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
@@ -1692,7 +1688,6 @@ private theorem lkLeanCheckConstantValSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec
       (fun _ _ h => lkCps_mono lkDecCoreSpec_mono h fun _ _ => hi _ _)
       fun _ _ h => lkCps_mono lkDecCoreSpec_mono h fun _ _ h =>
         lkCps_mono lkDecCoreSpec_mono h fun _ _ => hi _ _
-
 private theorem lkLeanCheckValHasTypeSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec [i64, i64] [i32]}
     (hΨm : CodeSpecMono Ψ) (hStM : SpecMono S_st) :
     SpecMono (lkLeanCheckValHasTypeSpec Ψ S_st) := by
@@ -1706,9 +1701,9 @@ private theorem lkLeanCheckValHasTypeSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec 
   refine ⟨chkFn, deqFn, R0, hm0, ?_⟩
   by_cases hfn : chkFn = 0#64 ∨ deqFn = 0#64; · rw [ite_eq_left hfn] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right hfn] at hbr ⊢
-  exact lkCps_mono lkCheckNoMVarNoFVarSpec_mono' hbr fun _ _ h =>
+  exact lkCps_mono hStM hbr fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
-    lkCps_mono hStM h fun _ _ h =>
+    lkCps_mono lkCheckNoMVarNoFVarSpec_mono' h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
     lkCps_mono lkCheckNoLooseBVarsSpec_mono' h fun _ _ h =>
     lkExpVoidCps_mono lkExpectOkRcSpec_mono' h (fun _ _ => hi _ _) fun _ h =>
@@ -1721,14 +1716,11 @@ private theorem lkLeanCheckValHasTypeSpec_mono' {Ψ : CodeSpecEnv} {S_st : Spec 
         cases deq
         · simp only [↓reduceIte] at h ⊢; exact hi _ _ h
         simp only [Bool.true_eq_false, ↓reduceIte] at h ⊢; exact hi _ _ h
-
 local macro "rstep" h:ident hm:term:max hs:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $h $hm $hs ?_; clear $hs; rintro _ _ $hs))
-
 local macro "rbind" h:ident hm:term:max hs:ident v:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $h $hm $hs ?_; clear $hs; rintro ⟨$v, ⟨⟩⟩ _ $hs;
              try dsimp only at $hs:ident))
-
 private theorem ad_guard4_split {rt env decl : BitVec 64} {P Q G : Prop}
     (h : if rt = 0#64 ∨ env = 0#64 ∨ decl = 0#64 ∨ isTaggedScalar decl = true then P else Q)
     (h1 : rt = 0#64 → P → G)
@@ -1750,7 +1742,6 @@ private theorem ad_guard4_split {rt env decl : BitVec 64} {P Q G : Prop}
     · exact hs hs'
   exact hok hr he hd ((isTaggedScalar_false_iff_and1_eq decl).mp (Bool.eq_false_iff.mpr hs))
     (by rwa [ite_eq_right hnot] at h)
-
 local macro "ad_guard4" h:ident : tactic =>
   `(tactic|
     (refine ad_guard4_split $h (fun hr hp => by subst hr; sym => fsteps)
@@ -1758,24 +1749,19 @@ local macro "ad_guard4" h:ident : tactic =>
        (fun h1 h2 hd hp => by subst hd; sym => fsteps)
        (fun h1 h2 h3 hand hp => by sym => fsteps) ?_;
      clear $h; intro h1 h2 h3 h4 $h:ident))
-
 local macro "rtry_void" hFn:ident hM:term:max h:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $hFn $hM $h ?_; clear $h; rintro ⟨ok_, _, ⟨⟩⟩ _ $h;
              cases ok_; · simp only [↓reduceIte] at $h:ident; sym => fsteps
              simp only [Bool.true_eq_false, ↓reduceIte] at $h:ident))
-
 local macro "rtry_val" hFn:ident hM:term:max h:ident v:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $hFn $hM $h ?_; clear $h; rintro ⟨ok_, $v, _, ⟨⟩⟩ _ $h;
              cases ok_; · simp only [↓reduceIte] at $h:ident; sym => fsteps
              simp only [Bool.true_eq_false, ↓reduceIte] at $h:ident))
-
 local macro "rtry_bool" hFn:ident hM:term:max h:ident b:ident : tactic =>
   `(tactic| (refine wpRoInd_call_m $hFn $hM $h ?_; clear $h; rintro ⟨ok_, $b, _, ⟨⟩⟩ _ $h;
              cases ok_; · simp only [↓reduceIte] at $h:ident; sym => fsteps
              simp only [Bool.true_eq_false, ↓reduceIte] at $h:ident))
-
 public section
-
 theorem lean__expect_ok_rc_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkExpectOkRcSpec xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__expect_ok_rc.body xs m Q X := by
@@ -1784,7 +1770,6 @@ theorem lean__expect_ok_rc_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
   by_cases he : err ≠ 0#32; · rw [ite_eq_left he] at h; sym => fsteps
   rw [ite_eq_right he] at h; have h0 : err = 0#32 := Classical.not_not.mp he; subst h0
   sym => fsteps
-
 /-- FrameCalc `wpRoInd` proof for `lean::env_store_const` (`P1-13`: `lk_env_add_const` vs
 `lk_env_set_const`). -/
 theorem lean__env_store_const_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
@@ -1950,9 +1935,9 @@ theorem lean__check_constant_val_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hDup lkCheckDupUnivParamsSpec_mono' hbr
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
+  rstep hStruct hStM hbr; rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hMv lkCheckNoMVarNoFVarSpec_mono' hbr
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
-  rstep hStruct hStM hbr; rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hLb lkCheckNoLooseBVarsSpec_mono' hbr
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rtry_val hChk (lkTcExprCallSpec_mono' hΨm 0#64 13#32) hbr sortE; sym => fsteps; ftactic =>
@@ -2003,9 +1988,9 @@ theorem lean__check_val_has_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
   have hdf : deqFn ≠ 0#64 := fun hx => hfn (Or.inr hx)
   sym => fsteps; ftactic =>
   clear hfn R0 hm0
+  rstep hStruct hStM hbr; rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hMv lkCheckNoMVarNoFVarSpec_mono' hbr
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
-  rstep hStruct hStM hbr; rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hLb lkCheckNoLooseBVarsSpec_mono' hbr
   rtry_void hOk lkExpectOkRcSpec_mono' hbr; sym => fsteps; ftactic =>
   rstep hLps (lkFieldGetSpec_mono 1) hbr; rstep hTy (lkFieldGetSpec_mono 2) hbr

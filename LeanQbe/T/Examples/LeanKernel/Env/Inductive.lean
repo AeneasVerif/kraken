@@ -822,11 +822,20 @@ extern \"C\" u32 lk_ind_check_dup_lparams(BiPool *pool, u64 lparams) {
   return LK_IND_OK;
 }
 
-/* Upstream: src/kernel/environment.cpp:96-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN]. */
+/* Upstream: src/kernel/environment.cpp:96-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN].
+   P1-2: null/scalar/tag/cs_sz header guards before `Expr.Data` load. */
 extern \"C\" u32 lk_ind_check_no_mvar_fvar(u64 e) {
-  if (lk_expr_has_mvar(e) != 0u || lk_expr_has_fvar(e) != 0u) {
-    return LK_IND_ERR_HAS_MVAR_FVAR;
-  }
+  if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) { return LK_IND_ERR_INVALID; }
+  u64 hdr = *(u64 *)e;
+  u32 tag = (u32)(hdr >> 56ULL);
+  if (tag == LK_EXPR_MVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (tag == LK_EXPR_FVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (tag > LK_EXPR_PROJ) { return LK_IND_ERR_INVALID; }
+  u64 cs = (hdr >> 32ULL) & 0xFFFFULL;
+  u64 no = (hdr >> 48ULL) & 255ULL;
+  if (cs < 16ULL + (no << 3ULL)) { return LK_IND_ERR_INVALID; }
+  if (lk_expr_has_mvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (lk_expr_has_fvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
   return LK_IND_OK;
 }
 
@@ -835,9 +844,7 @@ extern \"C\" u64 lk_ind_get_app_args(LkRuntime *rt, u64 e, LkIndObjVec *out) {
   u64 base = out->size;
   u64 cur = e;
   while (lk_obj_tag(cur) == LK_EXPR_APP) {
-    if (lk_ind_objvec_push_borrowed(rt, out, lk_ctor_get(cur, 1u)) == 0u) {
-      return 0ULL;
-    }
+    if (lk_ind_objvec_push_borrowed(rt, out, lk_ctor_get(cur, 1u)) == 0u) { return 0ULL; }
     cur = lk_ctor_get(cur, 0u);
   }
   u64 lo = base;
@@ -854,18 +861,14 @@ extern \"C\" u64 lk_ind_get_app_args(LkRuntime *rt, u64 e, LkIndObjVec *out) {
 
 /* Build `mk_app(fn_owned, args[0..n-1])`; consumes `fn_owned`, borrows `args`, `0` on OOM. */
 extern \"C\" u64 lk_ind_mk_app_n(LkRuntime *rt, u64 fn_owned, u64 n, u64 *args) {
-  if (fn_owned == 0ULL) {
-    return 0ULL;
-  }
+  if (fn_owned == 0ULL) { return 0ULL; }
   u64 acc = fn_owned;
   u64 i = 0ULL;
   while (i < n) {
     u64 a = args[i];
     lk_inc(a);
     acc = lk_expr_mk_app(rt, acc, a);
-    if (acc == 0ULL) {
-      return 0ULL;
-    }
+    if (acc == 0ULL) { return 0ULL; }
     i = i + 1ULL;
   }
   return acc;
@@ -1035,8 +1038,8 @@ expected<void, KernelErr> precheck_decl(BiPool *pool, bdecl decl) {
   while (it_list.is_cons()) {
     bind_type it(it_list.head_raw());
     bexpr ity = it.type();
-    TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(ity.raw())));
     TRY_VOID(ind_check_struct(ity.raw()));
+    TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(ity.raw())));
     if (ity.has_loose_bvars()) {
       return expected<void, KernelErr>::err(LK_IND_ERR_LOOSE_BVAR);
     }
@@ -1044,8 +1047,8 @@ expected<void, KernelErr> precheck_decl(BiPool *pool, bdecl decl) {
     blist cs = it.ctors();
     while (cs.is_cons()) {
       bexpr cty(lk_ctor_decl_type(cs.head_raw()));
-      TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(cty.raw())));
       TRY_VOID(ind_check_struct(cty.raw()));
+      TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(cty.raw())));
       if (cty.has_loose_bvars()) {
         return expected<void, KernelErr>::err(LK_IND_ERR_LOOSE_BVAR);
       }
@@ -1460,8 +1463,8 @@ expected<void, KernelErr> add_inductive_fn::check_inductive_types(void) {
     if (lk_env_contains(m_s.pool, m_s.env, rec_nm.raw()) != 0u) {
       return expected<void, KernelErr>::err(LK_IND_ERR_DUP_NAME);
     }
-    TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(orig_ty.raw())));
     TRY_VOID(ind_check_struct(orig_ty.raw()));
+    TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(orig_ty.raw())));
     TRY(expr chk, tc_check(orig_ty, blist(m_s.lparams)));
     (void)chk.raw();
     m_s.nindices[d_idx] = 0ULL;
@@ -1648,8 +1651,8 @@ expected<void, KernelErr> add_inductive_fn::check_constructors(void) {
       if (lk_env_contains(m_s.pool, m_s.env, nm.raw()) != 0u) {
         return expected<void, KernelErr>::err(LK_IND_ERR_DUP_NAME);
       }
-      TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(t0.raw())));
       TRY_VOID(ind_check_struct(t0.raw()));
+      TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(t0.raw())));
       TRY(expr chk, tc_check(t0, blist(m_s.lparams)));
       (void)chk.raw();
       {
