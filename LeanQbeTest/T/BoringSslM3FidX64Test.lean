@@ -20,6 +20,7 @@ import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.BoringSsl.Cert
 import LeanQbe.T.Examples.BoringSsl.CertNative
+import LeanQbe.T.Examples.BoringSsl.CertProtocol
 import LeanQbeTest.T.BoringSslStages.Common
 import LeanQbeTest.T.BoringSslStages.X64S0
 import LeanQbeTest.T.BoringSslStages.X64S1
@@ -32,14 +33,18 @@ import LeanQbeTest.T.BoringSslStages.X64S7
 import LeanQbeTest.T.BoringSslStages.X64S8
 import LeanQbeTest.T.BoringSslStages.X64S8b
 import LeanQbeTest.T.BoringSslStages.X64S8c
+import LeanQbeTest.T.BoringSslStages.X64S8d
 import LeanQbeTest.T.BoringSslStages.X64S9
 import LeanQbeTest.T.BoringSslStages.X64S10
 import LeanQbeTest.T.BoringSslStages.X64S11
 import LeanQbeTest.T.BoringSslStages.X64S12
 import LeanQbeTest.T.BoringSslStages.X64S12b
+import LeanQbeTest.T.BoringSslStages.X64S12c
+import LeanQbeTest.T.BoringSslStages.X64S12d
 import LeanQbeTest.T.BoringSslStages.X64S13
 import LeanQbeTest.T.BoringSslStages.X64S14
 import LeanQbeTest.T.BoringSslStages.X64S15
+import LeanQbeTest.T.BoringSslStages.X64S15b
 import LeanQbeTest.T.BoringSslStages.X64S16
 import LeanQbeTest.T.BoringSslStages.X64S17
 meta import Lean
@@ -55,6 +60,7 @@ meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Examples.BoringSsl.FullMod
 meta import LeanQbe.T.Examples.BoringSsl.Cert
 meta import LeanQbe.T.Examples.BoringSsl.CertNative
+meta import LeanQbe.T.Examples.BoringSsl.CertProtocol
 meta import LeanQbeTest.T.BoringSslStages.Common
 meta import LeanQbeTest.T.BoringSslStages.X64S0
 meta import LeanQbeTest.T.BoringSslStages.X64S1
@@ -67,14 +73,18 @@ meta import LeanQbeTest.T.BoringSslStages.X64S7
 meta import LeanQbeTest.T.BoringSslStages.X64S8
 meta import LeanQbeTest.T.BoringSslStages.X64S8b
 meta import LeanQbeTest.T.BoringSslStages.X64S8c
+meta import LeanQbeTest.T.BoringSslStages.X64S8d
 meta import LeanQbeTest.T.BoringSslStages.X64S9
 meta import LeanQbeTest.T.BoringSslStages.X64S10
 meta import LeanQbeTest.T.BoringSslStages.X64S11
 meta import LeanQbeTest.T.BoringSslStages.X64S12
 meta import LeanQbeTest.T.BoringSslStages.X64S12b
+meta import LeanQbeTest.T.BoringSslStages.X64S12c
+meta import LeanQbeTest.T.BoringSslStages.X64S12d
 meta import LeanQbeTest.T.BoringSslStages.X64S13
 meta import LeanQbeTest.T.BoringSslStages.X64S14
 meta import LeanQbeTest.T.BoringSslStages.X64S15
+meta import LeanQbeTest.T.BoringSslStages.X64S15b
 meta import LeanQbeTest.T.BoringSslStages.X64S16
 meta import LeanQbeTest.T.BoringSslStages.X64S17
 meta import LeanQbeTest.T.Common.AxiomAudit
@@ -105,10 +115,16 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm LeanQbe.T.AsmV2.Elf64Sound
 open LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Native.Std3Guard
+open LeanQbe.T.Examples.Crypto LeanQbe.T.Examples.Crypto.Tls13
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
+open LeanQbe.T.Examples.BoringSsl.Types
+open LeanQbe.T.Examples.BoringSsl.Spec
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
+open LeanQbe.T.Examples.BoringSsl.Record
 open LeanQbe.T.Examples.BoringSsl.FullMod
 open LeanQbe.T.Examples.BoringSsl.Cert
 open LeanQbe.T.Examples.BoringSsl.CertNative
+open LeanQbe.T.Examples.BoringSsl.CertProtocol
 open LeanQbeTest.T.BoringSslStages.Common
 open LeanQbeTest.T.BoringSslStages
 
@@ -122,12 +138,12 @@ end
 
 /-! ## 2. Closed `DirectCertGen` Compilation & x86-64 `RoCodeImage` Assembly -/
 
-private noncomputable def x64Chunks : List (CompiledChunkGen x64Target bsslNativeCtx [] 0) :=
+private noncomputable def x64Chunks : List (CompiledChunkGen x64Target bsslDirectCtx [] 0) :=
   [ X64S0.chunk, X64S1.chunk, X64S2.chunk, X64S3.chunk, X64S4.chunk
   , X64S5.chunk, X64S6.chunk, X64S7.chunk, X64S8.chunk, X64S8b.chunk
-  , X64S8c.chunk, X64S9.chunk, X64S10.chunk, X64S11.chunk, X64S12.chunk
-  , X64S12b.chunk, X64S13.chunk, X64S14.chunk, X64S15.chunk, X64S16.chunk
-  , X64S17.chunk ]
+  , X64S8c.chunk, X64S8d.chunk, X64S9.chunk, X64S10.chunk, X64S11.chunk
+  , X64S12.chunk, X64S12b.chunk, X64S12c.chunk, X64S12d.chunk, X64S13.chunk
+  , X64S14.chunk, X64S15.chunk, X64S15b.chunk, X64S16.chunk, X64S17.chunk ]
 
 private theorem x64Bssl_linkOk : checkLinkListGenAux [] x64Chunks = true := by
   t_kernel_rfl
@@ -138,15 +154,15 @@ private theorem x64Bssl_maxBnd :
   decide
 
 private noncomputable def x64BsslCert :
-    DirectCertGen x64Target bsslNativeCtx bsslTls13NativeMod [] [] 0 32768 :=
+    DirectCertGen x64Target bsslDirectCtx bsslTls13NativeMod [] [] 0 32768 :=
   DirectCertGen.mk x64Chunks x64Bssl_linkOk natMod_fns_split x64Bssl_maxBnd
 
 private def x64BsslCode : List _root_.Directive :=
   [ X64S0.code, X64S1.code, X64S2.code, X64S3.code, X64S4.code
   , X64S5.code, X64S6.code, X64S7.code, X64S8.code, X64S8b.code
-  , X64S8c.code, X64S9.code, X64S10.code, X64S11.code, X64S12.code
-  , X64S12b.code, X64S13.code, X64S14.code, X64S15.code, X64S16.code
-  , X64S17.code ].flatten
+  , X64S8c.code, X64S8d.code, X64S9.code, X64S10.code, X64S11.code
+  , X64S12.code, X64S12b.code, X64S12c.code, X64S12d.code, X64S13.code
+  , X64S14.code, X64S15.code, X64S15b.code, X64S16.code, X64S17.code ].flatten
 
 private theorem linkList_fnCode_all {T : Target} {ctx : CompileCtx}
     {exits : List Sym} {nX : Nat} (P : List T.Directive → Bool)
@@ -195,7 +211,8 @@ private theorem x64Bssl_bounds_targets :
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl
   · exact X64S0.bounds_targets_ok
   · exact X64S1.bounds_targets_ok
   · exact X64S2.bounds_targets_ok
@@ -207,14 +224,18 @@ private theorem x64Bssl_bounds_targets :
   · exact X64S8.bounds_targets_ok
   · exact X64S8b.bounds_targets_ok
   · exact X64S8c.bounds_targets_ok
+  · exact X64S8d.bounds_targets_ok
   · exact X64S9.bounds_targets_ok
   · exact X64S10.bounds_targets_ok
   · exact X64S11.bounds_targets_ok
   · exact X64S12.bounds_targets_ok
   · exact X64S12b.bounds_targets_ok
+  · exact X64S12c.bounds_targets_ok
+  · exact X64S12d.bounds_targets_ok
   · exact X64S13.bounds_targets_ok
   · exact X64S14.bounds_targets_ok
   · exact X64S15.bounds_targets_ok
+  · exact X64S15b.bounds_targets_ok
   · exact X64S16.bounds_targets_ok
   · exact X64S17.bounds_targets_ok
 
@@ -239,7 +260,8 @@ private theorem x64Bssl_abiClean : abiClean x64BsslCert.code = true := by
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl
   · exact X64S0.abiClean_ok
   · exact X64S1.abiClean_ok
   · exact X64S2.abiClean_ok
@@ -251,14 +273,18 @@ private theorem x64Bssl_abiClean : abiClean x64BsslCert.code = true := by
   · exact X64S8.abiClean_ok
   · exact X64S8b.abiClean_ok
   · exact X64S8c.abiClean_ok
+  · exact X64S8d.abiClean_ok
   · exact X64S9.abiClean_ok
   · exact X64S10.abiClean_ok
   · exact X64S11.abiClean_ok
   · exact X64S12.abiClean_ok
   · exact X64S12b.abiClean_ok
+  · exact X64S12c.abiClean_ok
+  · exact X64S12d.abiClean_ok
   · exact X64S13.abiClean_ok
   · exact X64S14.abiClean_ok
   · exact X64S15.abiClean_ok
+  · exact X64S15b.abiClean_ok
   · exact X64S16.abiClean_ok
   · exact X64S17.abiClean_ok
 
@@ -269,7 +295,8 @@ private theorem x64Bssl_noBareRel : noBareRelLabelProg x64BsslCert.code = true :
   dsimp only [x64Chunks] at hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl
   · exact X64S0.relClean_ok
   · exact X64S1.relClean_ok
   · exact X64S2.relClean_ok
@@ -281,14 +308,18 @@ private theorem x64Bssl_noBareRel : noBareRelLabelProg x64BsslCert.code = true :
   · exact X64S8.relClean_ok
   · exact X64S8b.relClean_ok
   · exact X64S8c.relClean_ok
+  · exact X64S8d.relClean_ok
   · exact X64S9.relClean_ok
   · exact X64S10.relClean_ok
   · exact X64S11.relClean_ok
   · exact X64S12.relClean_ok
   · exact X64S12b.relClean_ok
+  · exact X64S12c.relClean_ok
+  · exact X64S12d.relClean_ok
   · exact X64S13.relClean_ok
   · exact X64S14.relClean_ok
   · exact X64S15.relClean_ok
+  · exact X64S15b.relClean_ok
   · exact X64S16.relClean_ok
   · exact X64S17.relClean_ok
 
@@ -319,11 +350,12 @@ theorem x64_bssl_relro_props :
 private noncomputable def x64BsslRealization {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
     RealizationRoAt Amd64.Native.byteSemRoRel bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
         (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
-        bsslIndBudget x64BsslCert.bounds) :=
-  Amd64.Native.realizeGenStratified bsslTls13NativeMod
+        (addrTakenSyms bsslTls13NativeMod) bsslIndBudget x64BsslCert.bounds) :=
+  Amd64.Native.realizeGenStratifiedTargets bsslTls13NativeMod
     (bsslStratEnv bsslTls13NativeMod bsslIndBudget x64BsslCert.bounds)
+    (addrTakenSyms bsslTls13NativeMod)
     x64BsslCert
     (by unfold maxNativeStack; decide)
     (by decide)
@@ -340,21 +372,69 @@ private theorem mem_nat_ctMemeq : bsslCtMemeqFn ∈ bsslTls13NativeMod.fns := by
   simp [bssl_lc_core_fns, bsslCtMemeqFn]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
-private theorem mem_nat_expect : bsslNativeExpectFlightFn ∈ bsslTls13NativeMod.fns := by
-  dsimp only [bsslTls13NativeMod]; exact List.mem_append_right _ List.mem_cons_self
+private theorem mem_nat_wrapper (f : Fn) (hf : f ∈ bsslNativeWrapperFns) :
+    f ∈ bsslTls13NativeMod.fns :=
+  List.mem_append_right _ hf
 
-private theorem mem_nat_expectInd : bsslNativeExpectFlightIndFn ∈ bsslTls13NativeMod.fns := by
-  dsimp only [bsslTls13NativeMod]
-  exact List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)
+private theorem mem_nat_expect : bsslNativeExpectFlightFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by dsimp only [bsslNativeWrapperFns]; exact List.mem_cons_self)
 
-private theorem mem_nat_fnAddr : bsslNativeExpectFnAddrFn ∈ bsslTls13NativeMod.fns := by
-  dsimp only [bsslTls13NativeMod]
-  exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+private theorem mem_nat_expectInd : bsslNativeExpectFlightIndFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
-private theorem mem_nat_hsProbe : bsslNativeHsProbeFn ∈ bsslTls13NativeMod.fns := by
-  dsimp only [bsslTls13NativeMod]
-  exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-    (List.mem_cons_of_mem _ List.mem_cons_self)))
+private theorem mem_nat_fnAddr : bsslNativeExpectFnAddrFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_hsProbe : bsslNativeHsProbeFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_memzero : bsslNativeMemzeroU8Fn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_ctZeroMask : bsslNativeCtZeroMaskFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_recNonce : bsslNativeRecBuildNonceFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_ksValid : bsslNativeKsValidCipherFn ∈ bsslTls13NativeMod.fns :=
+  mem_nat_wrapper _ (by
+    dsimp only [bsslNativeWrapperFns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+private theorem mem_nat_hkdf256 :
+    HmacHkdf.hkdfExtractBsslOutlenFn ∈ bsslTls13NativeMod.fns := by
+  simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslCryptoBaseFns,
+    List.mem_append]
+  left; left; left; left; left; left; left; left; left
+  dsimp only [HmacHkdf.bsslHmacHkdfFns]
+  repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
+
+private theorem mem_nat_tlsSeal : bssl_tls_seal_record ∈ bsslTls13NativeMod.fns := by
+  simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
+    List.mem_append]
+  left; right; left; left; left; left; left; left; left; left; right
+  dsimp only [bssl_rec_fns]
+  repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
+
+private theorem mem_nat_tlsOpen : bssl_tls_open_record ∈ bsslTls13NativeMod.fns := by
+  simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
+    List.mem_append]
+  left; right; left; left; left; left; left; left; left; left; right
+  dsimp only [bssl_rec_fns]
+  repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 theorem x64_bssl_ct_memeq_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
     img.Spec Amd64.Native.byteSemRoRel bsslCtMemeqDom "bssl_ct_memeq"
@@ -409,6 +489,157 @@ theorem x64_bssl_hs_probe_dead_absorbs {img : RoCodeImage} (hbuilt : x64BsslBuil
     (bsslHsProbe_native_callSpec bsslIndBudget x64BsslCert.bounds
       x64Bssl_bounds_len x64Bssl_bounds_names x64Bssl_bounds_targets)
     (ins := #[[1, 0]]) (by decide)
+
+/-! ### `CertProtocol` Functional Protocol Specs Lifted onto `Amd64.Native.byteSemRoRel` -/
+
+theorem x64_bssl_memzero_u8_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslMemzeroU8Dom "bssl_native_memzero_u8"
+      bsslMemzeroU8Abi bsslMemzeroU8Post :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_memzero)
+    (bsslMemzeroU8_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+
+theorem x64_bssl_ct_zero_mask_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslCtZeroMaskDom "bssl_native_ct_zero_mask"
+      bsslCtZeroMaskAbi bsslCtZeroMaskPost :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_ctZeroMask)
+    (bsslCtZeroMask_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+
+theorem x64_bssl_rec_build_nonce_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslRecBuildNonceDom "bssl_native_rec_build_nonce"
+      bsslRecBuildNonceAbi bsslRecBuildNoncePost :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_recNonce)
+    (bsslRecBuildNonce_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+
+theorem x64_bssl_ks_valid_cipher_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslKsValidCipherDom "bssl_native_ks_valid_cipher"
+      bsslKsValidCipherAbi bsslKsValidCipherPost :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_ksValid)
+    (bsslKsValidCipher_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+
+theorem x64_bssl_hkdf_extract_sha256_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslHkdfExtract256Dom "hkdf_extract_sha256_bssl_outlen"
+      bsslHkdfExtract256Abi bsslHkdfExtract256Post :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_hkdf256)
+    (bsslHkdfExtract256_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+
+theorem x64_bssl_tls_seal_record_err_spec (ctypeAndPad ptLen : UInt64)
+    {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel (bsslTlsSealErrDom ctypeAndPad ptLen) "bssl_tls_seal_record"
+      (bsslTlsSealErrAbi ctypeAndPad ptLen) (bsslTlsSealErrPost ctypeAndPad ptLen) :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_tlsSeal)
+    (bsslTlsSealRecordErr_native_callSpec ctypeAndPad ptLen bsslIndBudget x64BsslCert.bounds)
+
+theorem x64_bssl_tls_open_decode_err_spec {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    img.Spec Amd64.Native.byteSemRoRel bsslTlsOpenDecodeErrDom "bssl_tls_open_record"
+      bsslTlsOpenDecodeErrAbi bsslTlsOpenDecodeErrPost :=
+  (x64BsslRealization hbuilt).lift (List.mem_map_of_mem mem_nat_tlsOpen)
+    (bsslTlsOpenDecodeErr_native_callSpec bsslIndBudget x64BsslCert.bounds)
+
+theorem x64_bssl_memzero_u8_witness {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    ∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_memzero_u8"
+      bsslMemzeroU8Abi #[List.replicate 32 0xA5] obs ∧
+      obs.rc = 1#64 ∧ obs.outs = #[List.replicate 32 0] :=
+  (x64BsslRealization hbuilt).exists_returns (List.mem_map_of_mem mem_nat_memzero)
+    (bsslMemzeroU8_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+    (ins := #[List.replicate 32 0xA5]) (by decide)
+
+theorem x64_bssl_ct_zero_mask_witnesses {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_ct_zero_mask"
+        bsslCtZeroMaskAbi #[List.replicate 32 0x5A, [0]] obs ∧
+        obs.rc = 0#64 ∧ obs.outs = #[List.replicate 32 0]) ∧
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_ct_zero_mask"
+        bsslCtZeroMaskAbi #[List.replicate 32 0x5A, [1]] obs ∧
+        obs.rc = 1#64 ∧ obs.outs = #[List.replicate 32 0x5A]) := by
+  refine ⟨?_, ?_⟩
+  · obtain ⟨obs, hret, hrc, houts⟩ := (x64BsslRealization hbuilt).exists_returns
+      (List.mem_map_of_mem mem_nat_ctZeroMask)
+      (bsslCtZeroMask_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+      (ins := #[List.replicate 32 0x5A, [0]]) (by decide)
+    exact ⟨obs, hret, by simpa using hrc, by simpa using houts⟩
+  · obtain ⟨obs, hret, hrc, houts⟩ := (x64BsslRealization hbuilt).exists_returns
+      (List.mem_map_of_mem mem_nat_ctZeroMask)
+      (bsslCtZeroMask_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+      (ins := #[List.replicate 32 0x5A, [1]]) (by decide)
+    exact ⟨obs, hret, by simpa using hrc, by simpa using houts⟩
+
+theorem x64_bssl_rec_build_nonce_witness {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    ∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_rec_build_nonce"
+      bsslRecBuildNonceAbi #[List.replicate 12 0x22, [1, 0, 0, 0, 0, 0, 0, 0]] obs ∧
+      obs.rc = 1#64 ∧ obs.outs = #[Tls13.tls13RecordNonce (List.replicate 12 0x22) 1] := by
+  obtain ⟨obs, hret, hrc, houts⟩ := (x64BsslRealization hbuilt).exists_returns
+    (List.mem_map_of_mem mem_nat_recNonce)
+    (bsslRecBuildNonce_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+    (ins := #[List.replicate 12 0x22, [1, 0, 0, 0, 0, 0, 0, 0]]) (by decide)
+  have hseq : UInt64.ofBitVec (BitVec.ofInt 64 (Int.ofBytes [1, 0, 0, 0, 0, 0, 0, 0])) = 1 :=
+    by decide
+  refine ⟨obs, hret, hrc, ?_⟩
+  simpa [bsslRecBuildNoncePost, hseq] using houts
+
+theorem x64_bssl_ks_valid_cipher_witnesses {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_ks_valid_cipher"
+        bsslKsValidCipherAbi #[[0x01, 0x13]] obs ∧ obs.rc = 1#64 ∧ obs.outs = #[]) ∧
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_native_ks_valid_cipher"
+        bsslKsValidCipherAbi #[[0x04, 0x13]] obs ∧ obs.rc = 0#64 ∧ obs.outs = #[]) := by
+  refine ⟨?_, ?_⟩
+  · obtain ⟨obs, hret, hrc, houts⟩ := (x64BsslRealization hbuilt).exists_returns
+      (List.mem_map_of_mem mem_nat_ksValid)
+      (bsslKsValidCipher_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+      (ins := #[[0x01, 0x13]]) (by decide)
+    exact ⟨obs, hret, hrc.trans (by decide), houts⟩
+  · obtain ⟨obs, hret, hrc, houts⟩ := (x64BsslRealization hbuilt).exists_returns
+      (List.mem_map_of_mem mem_nat_ksValid)
+      (bsslKsValidCipher_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+      (ins := #[[0x04, 0x13]]) (by decide)
+    exact ⟨obs, hret, hrc.trans (by decide), houts⟩
+
+theorem x64_bssl_hkdf_extract_sha256_witness {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    ∃ obs, img.Returns Amd64.Native.byteSemRoRel "hkdf_extract_sha256_bssl_outlen"
+      bsslHkdfExtract256Abi #[List.replicate 32 0, List.replicate 32 0] obs ∧
+      obs.rc = 1#64 ∧
+      obs.outs = #[Tls13Hash.sha256.hkdfExtract (List.replicate 32 0) (List.replicate 32 0)] :=
+  (x64BsslRealization hbuilt).exists_returns (List.mem_map_of_mem mem_nat_hkdf256)
+    (bsslHkdfExtract256_native_callSpec bsslIndBudget x64BsslCert.bounds x64Bssl_bounds_len)
+    (ins := #[List.replicate 32 0, List.replicate 32 0]) (by decide)
+
+theorem x64_bssl_tls_seal_open_err_witnesses {img : RoCodeImage} (hbuilt : x64BsslBuilt img) :
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_tls_seal_record"
+        (bsslTlsSealErrAbi 0x17 2) #[List.replicate SSL_AEAD_CTX.sizeof 0] obs ∧
+        obs.rc = -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdInternalError.toNat) ∧
+        obs.outs = #[]) ∧
+    (∃ obs, img.Returns Amd64.Native.byteSemRoRel "bssl_tls_open_record"
+        bsslTlsOpenDecodeErrAbi #[[0x17, 0x03, 0x03]] obs ∧
+        obs.rc = -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdDecodeError.toNat) ∧
+        obs.outs = #[]) := by
+  refine ⟨?_, ?_⟩
+  · let actx : List UInt8 := List.replicate SSL_AEAD_CTX.sizeof 0
+    have hlen : actx.length = SSL_AEAD_CTX.sizeof := List.length_replicate
+    have h0 : readU64LeAt actx 16 = 0#64 := by
+      dsimp only [actx, readU64LeAt]; rw [List.drop_replicate, List.take_replicate]; decide
+    have hdom : bsslTlsSealErrDom 0x17 2 #[actx] = true := by
+      dsimp only [bsslTlsSealErrDom, nativeArenaDom, NativeAbi.guardDom]
+      rw [show (#[actx])[0]? = some actx from rfl, show (#[actx]).size = 1 from rfl]
+      simp only [List.map_cons, List.map_nil, hlen, List.sum_cons, List.sum_nil,
+        Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+      exact ⟨⟨⟨by decide, by decide⟩, trivial⟩, ⟨trivial, Or.inl (Or.inr (Or.inr h0))⟩⟩
+    obtain ⟨obs, hret, hpost⟩ := (x64BsslRealization hbuilt).exists_returns
+      (List.mem_map_of_mem mem_nat_tlsSeal)
+      (bsslTlsSealRecordErr_native_callSpec 0x17 2 bsslIndBudget x64BsslCert.bounds)
+      (ins := #[actx]) hdom
+    have hpost' : obs.rc =
+        (if readU64LeAt actx 8 = 0xffffffffffffffff#64 ∨
+            BitVec.setWidth 8 ((0x17 : UInt64).toBitVec &&& 0xff#64) = 0#8 ∨
+            readU64LeAt actx 16 = 0#64
+         then -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdInternalError.toNat)
+         else -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdRecordOverflow.toNat)) ∧
+        obs.outs = #[] := hpost
+    refine ⟨obs, hret, ?_, hpost'.2⟩
+    have hrc := hpost'.1
+    split at hrc
+    · exact hrc
+    · exact absurd (Or.inr (Or.inr h0)) ‹_›
+  · exact (x64BsslRealization hbuilt).exists_returns (List.mem_map_of_mem mem_nat_tlsOpen)
+      (bsslTlsOpenDecodeErr_native_callSpec bsslIndBudget x64BsslCert.bounds)
+      (ins := #[[0x17, 0x03, 0x03]]) (by decide)
 
 /-! ## 4. ELF64 `.data.rel.ro` (`R_X86_64_64`) Emission, `readelf`, & Live Link/Exec -/
 
@@ -468,6 +699,7 @@ extern int64_t bssl_native_hs_probe(const uint8_t *, uint8_t *, uint64_t *);
 extern int32_t bssl_x509_verify_ed25519_der(const uint8_t *, size_t, const uint8_t *, uint8_t *);
 extern int32_t bssl_ssl_handshake_init(uint8_t *, uint16_t, uint8_t *, size_t,
                                        const uint8_t *, size_t);
+extern int32_t bssl_ssl_set_trusted_root(uint8_t *, const uint8_t *);
 extern int32_t bssl_tls13_build_client_hello_rec(uint8_t *, const uint8_t *, size_t,
                                                  uint8_t *, size_t *, size_t);
 extern int32_t bssl_tls13_client_recv_record(uint8_t *, const uint8_t *, size_t,
@@ -520,7 +752,8 @@ static int mk_ed25519_cert(EVP_PKEY **opk, X509 **ox, uint8_t *der, size_t *dl,
   if (i2d_X509(x, &dp) != n) return 0;
   *dl = (size_t)n;
   uint8_t epub[32];
-  if (bssl_x509_verify_ed25519_der(der, *dl, NULL, epub) != 1) return 0;
+  if (bssl_x509_verify_ed25519_der(der, *dl, NULL, epub) != 0) return 0;
+  if (bssl_x509_verify_ed25519_der(der, *dl, pub, epub) != 1) return 0;
   if (memcmp(epub, pub, 32) != 0) return 0;
   *opk = pk; *ox = x;
   return 1;
@@ -528,7 +761,8 @@ static int mk_ed25519_cert(EVP_PKEY **opk, X509 **ox, uint8_t *der, size_t *dl,
 "
 
 private def x64OsslInteropTestsC : String := "
-static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const char *suite, int tickets) {
+static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const uint8_t pub[32],
+                                 const char *suite, int tickets) {
   SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
   if (!ctx) return 10;
   SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
@@ -540,9 +774,10 @@ static int test_qbe_cli_ossl_srv(EVP_PKEY *pk, X509 *x, const char *suite, int t
   SSL *s = SSL_new(ctx);
   BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
   SSL_set_bio(s, rb, wb);
-  uint8_t hs[2248], tr[4096], wk[4096], ch[1024], wire[16384], cfin[512], app[1024], pt[1024];
+  uint8_t hs[2752], tr[4096], wk[4096], ch[1024], wire[16384], cfin[512], app[1024], pt[1024];
   memset(hs, 0, sizeof(hs));
   if (bssl_ssl_handshake_init(hs, 0x1302u, tr, sizeof(tr), NULL, 0) != 1) return 14;
+  if (bssl_ssl_set_trusted_root(hs, pub) != 1) return 14;
   wr_ptr(hs + 2232, wk); wr_u64(hs + 2240, sizeof(wk));
   if (RAND_bytes(hs + 2104, 32) != 1 || RAND_bytes(hs + 2040, 32) != 1) return 15;
   size_t ch_len = 0, cfin_len = 0;
@@ -612,13 +847,13 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
   SSL *c = SSL_new(ctx);
   BIO *rb = BIO_new(BIO_s_mem()), *wb = BIO_new(BIO_s_mem());
   SSL_set_bio(c, rb, wb);
-  uint8_t srv[2376], cred[80], tr[4096], wk[4096], wire[16384], out[16384], pt[1024];
+  uint8_t srv[2880], cred[80], tr[4096], wk[4096], wire[16384], out[16384], pt[1024];
   memset(cred, 0, sizeof(cred));
   wr_ptr(cred, der); wr_u64(cred + 8, (uint64_t)dl);
   memcpy(cred + 16, seed, 32); memcpy(cred + 48, pub, 32);
   if (bssl_tls13_server_init(srv, tr, sizeof(tr), wk, sizeof(wk), cred) != 1) return 43;
   if (RAND_bytes(srv + 2104, 32) != 1 || RAND_bytes(srv + 2072, 32) != 1) return 44;
-  for (int rnd = 0; rnd < 4 && rd_u32(srv + 2344) != 5u; rnd++) {
+  for (int rnd = 0; rnd < 4 && rd_u32(srv + 2848) != 5u; rnd++) {
     int crc = SSL_connect(c);
     size_t wlen = drain_bio(wb, wire, sizeof(wire)), pos = 0;
     while (pos < wlen) {
@@ -628,9 +863,9 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
       if (ol > 0) BIO_write(rb, out, (int)ol);
       pos += rl;
     }
-    if (crc == 1 && rd_u32(srv + 2344) == 5u) break;
+    if (crc == 1 && rd_u32(srv + 2848) == 5u) break;
   }
-  if (SSL_is_init_finished(c) != 1 || rd_u32(srv + 2344) != 5u) return 50;
+  if (SSL_is_init_finished(c) != 1 || rd_u32(srv + 2848) != 5u) return 50;
   const uint8_t m1[] = \"ossl365-cli-to-qbe-srv\"; size_t rl = 0, pl = 0;
   if (SSL_write(c, m1, (int)(sizeof(m1) - 1)) != (int)(sizeof(m1) - 1)) return 51;
   size_t wlen = drain_bio(wb, wire, sizeof(wire));
@@ -684,7 +919,7 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
       "  uint8_t a[4] = {1,2,3,4}, b[4] = {1,2,3,4}, c[4] = {1,2,9,4};\n" ++
       "  if (bssl_ct_memeq(a, b, 4) != 1ULL) return 1;\n" ++
       "  if (bssl_ct_memeq(a, c, 4) != 0ULL) return 2;\n" ++
-      "  uint8_t hs[2248], scr[2248];\n" ++
+      "  uint8_t hs[2752], scr[2752];\n" ++
       "  memset(hs, 0, sizeof(hs)); memset(scr, 0, sizeof(scr));\n" ++
       "  if (bssl_native_expect_flight(hs) != 1ULL) return 3;\n" ++
       "  if (bssl_native_expect_flight_fnaddr(hs) != 1ULL) return 4;\n" ++
@@ -700,11 +935,11 @@ static int test_ossl_cli_qbe_srv(X509 *x, const uint8_t *der, size_t dl,
       "  EVP_PKEY *pk = NULL; X509 *x = NULL;\n" ++
       "  uint8_t der[1024], seed[32], pub[32]; size_t dl = 0;\n" ++
       "  if (!mk_ed25519_cert(&pk, &x, der, &dl, seed, pub)) return 9;\n" ++
-      "  int r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_256_GCM_SHA384\", 1);\n" ++
+      "  int r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_AES_256_GCM_SHA384\", 1);\n" ++
       "  if (r != 0) return r;\n" ++
-      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_AES_128_GCM_SHA256\", 0);\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_AES_128_GCM_SHA256\", 0);\n" ++
       "  if (r != 0) return r;\n" ++
-      "  r = test_qbe_cli_ossl_srv(pk, x, \"TLS_CHACHA20_POLY1305_SHA256\", 0);\n" ++
+      "  r = test_qbe_cli_ossl_srv(pk, x, pub, \"TLS_CHACHA20_POLY1305_SHA256\", 0);\n" ++
       "  if (r != 0) return r;\n" ++
       "  r = test_ossl_cli_qbe_srv(x, der, dl, seed, pub,\n" ++
       "      \"TLS_AES_256_GCM_SHA384\", \"X25519\");\n" ++
@@ -802,6 +1037,19 @@ theorem x64_bssl_ct_sec_callInd_rejected :
 #assert_std3 x64_bssl_hs_probe_spec
 #assert_std3 x64_bssl_hs_probe_live_done
 #assert_std3 x64_bssl_hs_probe_dead_absorbs
+#assert_std3 x64_bssl_memzero_u8_spec
+#assert_std3 x64_bssl_ct_zero_mask_spec
+#assert_std3 x64_bssl_rec_build_nonce_spec
+#assert_std3 x64_bssl_ks_valid_cipher_spec
+#assert_std3 x64_bssl_hkdf_extract_sha256_spec
+#assert_std3 x64_bssl_tls_seal_record_err_spec
+#assert_std3 x64_bssl_tls_open_decode_err_spec
+#assert_std3 x64_bssl_memzero_u8_witness
+#assert_std3 x64_bssl_ct_zero_mask_witnesses
+#assert_std3 x64_bssl_rec_build_nonce_witness
+#assert_std3 x64_bssl_ks_valid_cipher_witnesses
+#assert_std3 x64_bssl_hkdf_extract_sha256_witness
+#assert_std3 x64_bssl_tls_seal_open_err_witnesses
 #assert_std3 x64_bssl_ct_callInd_accepted
 #assert_std3 x64_bssl_ct_sec_callInd_rejected
 

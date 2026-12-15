@@ -4,7 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+public import LeanQbe.T.Examples.BoringSsl.DirectCtx
+public import LeanQbe.T.Examples.BoringSsl.FullMod
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Base
+public import LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
 public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.Native.RealizeRoCommon
 public import LeanQbe.T.Native.Spec
@@ -12,6 +15,7 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.RodataLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -23,25 +27,25 @@ Strictly architecture-free (`0` `Amd64`, `0` `Arm64`, `0` `Kraken.X64`, `0` `Kra
 upstream-faithful BoringSSL TLS 1.3 & modern `libcrypto` module (`bsslTls13FullMod`) for
 closed dual-architecture `byteSemRoRel` realization:
 
-1. **Native `[i64]` Entrypoints & Modules (`bsslTls13NativeMod`, `bsslTls13ArmPureMod`):**
+1. **Native `[i64]` Entrypoints & Full Module (`bsslTls13NativeMod`):**
    - `bssl_ct_memeq` (`[i64, i64, i64] → [i64]`) directly from `LibCrypto`.
    - `bssl_native_expect_flight` (`[i64] → [i64]`, calls `bssl_tls13_expect_flight`).
-   - `bssl_native_expect_flight_ind` (`[i64] → [i64]`, calls `hs_expect_flight`, exercising
+   - `bssl_native_expect_flight_ind` (`[i64, i64] → [i64]`, calls `hs_expect_flight`, exercising
      `.data.rel.ro` `SSL_PROTOCOL_METHOD.expect_flight` `.callInd`).
    - `bssl_native_expect_flight_fnaddr` (`[i64] → [i64]`, exercises `Expr.fnAddr` +
-     `Expr.callInd` directly on relocation-free pure `.rodata` targets).
-   - `bssl_native_hs_run` (`[i64, i64, i64, i64, i64] → [i64]`, calls `bssl_ssl_run_handshake`,
-     exercising two-stage `.data.rel.ro` + `Expr.callInd` dispatch into `hs_expect_flight` and
-     `method->do_handshake` = `bssl_tls13_client_step`).
-2. **Unified Acyclic Stratified `Env` (`bsslStratEnv`):**
-   Generic `wpRoInd` agreement across `callsOk` and indirect signatures proving BOTH
-   `StratifiedFnsOk` and `StratifiedBodyOk` for `bsslTls13NativeMod` and `bsslTls13ArmPureMod`.
-3. **Closed End-to-End `QbeCallSpecRoAt` Contracts (`bsslCtMemeq_callSpec`,
-   `bsslExpectFlight_callSpec`, `bsslExpectFlightFnAddr_callSpec`, `bsslExpectFlightInd_callSpec`,
-   `bsslHsRun_callSpec`)** shared cleanly by both x86-64 and AArch64 tests.
+     `Expr.callInd`).
+   - `bssl_native_hs_probe` (`[i64, i64, i64] → [i64]`, calls `bssl_ssl_run_handshake`,
+     exercising two-stage `.data.rel.ro` + `Expr.callInd` dispatch).
+2. **Unified Acyclic Target-Set-Scoped Stratified `Env` (`bsslStratEnv`, `addrTakenSyms`):**
+   100% of `bsslTls13NativeMod.fns` active (`0` exclusions), proving BOTH `StratifiedFnsOk` and
+   `StratifiedBodyOkTargets` for `bsslTls13NativeMod`.
+3. **Closed End-to-End `QbeCallSpecRoAt` Contracts (`bsslCtMemeq_native_callSpec`,
+   `bsslExpectFlight_native_callSpec`, plus `CertNative` contracts)** shared cleanly by both
+   x86-64 and AArch64 tests.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.BoringSsl.Cert
 
@@ -49,14 +53,18 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.BoringSsl
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
 open LeanQbe.T.Examples.BoringSsl.Types
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
 open LeanQbe.T.Examples.BoringSsl.Record
 open LeanQbe.T.Examples.BoringSsl.KeySchedule
 open LeanQbe.T.Examples.BoringSsl.Handshake
 open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.ProofsCore
-open LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+open LeanQbe.T.Examples.BoringSsl.Proofs.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
+open scoped LeanQbe.T.FC
+
+export LeanQbe.T.Examples.BoringSsl.DirectCtx (bsslIndBudget bsslDirectCtx bsslTargetsBounded)
 
 public abbrev bsslCtMemeqFn : Fn := bssl_ct_memeq
 
@@ -72,7 +80,7 @@ public abbrev bsslDefaultX509MethodFn : Fn := bssl_default_x509_method
 
 public abbrev bsslX509VerifyPeerCertFn : Fn := bssl_x509_verify_peer_cert
 
-/-! ## 1. Native `[i64]` Entrypoints & Modules (`bsslTls13NativeMod`, `bsslTls13ArmPureMod`) -/
+/-! ## 1. Native `[i64]` Entrypoints & Full Module (`bsslTls13NativeMod`) -/
 
 /-- Direct `[i64]` wrapper over `bssl_tls13_expect_flight` returning zero-extended `0#64`/`1#64`. -/
 @[expose] public def bsslNativeExpectFlightBody : Func [i64] [i64] :=
@@ -101,9 +109,9 @@ public abbrev bsslX509VerifyPeerCertFn : Fn := bssl_x509_verify_peer_cert
       .callInd (as := [i64]) (bs := [i32]) (.var fp) (.var hsPtr, ())
         fun (r, ()) => .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
 
-/-- Initialize a zeroed `2248`-byte `SSL_HANDSHAKE` scratch buffer with `.data.rel.ro`
-`k_bssl_tls13_method`, `(cfg[0]=dead, cfg[1]=state)`, and invoke `bssl_ssl_run_handshake`
-returning `sext 32 64`. -/
+/-- Initialize a zeroed `SSL_HANDSHAKE.sizeof`-byte `SSL_HANDSHAKE` scratch buffer with
+`.data.rel.ro` `k_bssl_tls13_method`, `(cfg[0]=dead, cfg[1]=state)`, and invoke
+`bssl_ssl_run_handshake` returning `sext 32 64`. -/
 @[expose] public def bsslNativeHsProbeBody : Func [i64, i64, i64] [i64] :=
   fun _ _ (cfgPtr, hsScratch, outLenScratch, ()) =>
     .load i8 (.var cfgPtr) fun d8 =>
@@ -134,6 +142,51 @@ returning `sext 32 64`. -/
                           (.ret (.imm (BitVec.ofInt 64 (-80)), ())))
                   (.let_ (op1 (.sext 32 64) (.var r)) fun (s, ()) => .ret (.var s, ())))))
 
+/-- Copy `src[0..n)` into `scr[0..n)` and zeroize via `bssl_memzero_u8`, returning `1#64`. -/
+@[expose] public def bsslNativeMemzeroU8Body : Func [i64, i64, i64] [i64] :=
+  fun _ _ (srcPtr, n, scrPtr, ()) =>
+    .call "bssl_memcpy_u8" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var srcPtr, .var n, ()) fun () =>
+    .call "bssl_memzero_u8" (as := [i64, i64]) (bs := [])
+      (.var scrPtr, .var n, ()) fun () =>
+    .ret (.imm 1#64, ())
+
+/-- Copy `src[0..n)` into `scr[0..n)` and apply `bssl_ct_zero_mask(scr, n, *keepPtr)`. -/
+@[expose] public def bsslNativeCtZeroMaskBody : Func [i64, i64, i64, i64] [i64] :=
+  fun _ _ (srcPtr, n, keepPtr, scrPtr, ()) =>
+    .load i8 (.var keepPtr) fun k8 =>
+    .let_ (op1 (.zext 8 64) (.var k8)) fun (k64, ()) =>
+    .call "bssl_memcpy_u8" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var srcPtr, .var n, ()) fun () =>
+    .call "bssl_ct_zero_mask" (as := [i64, i64, i64]) (bs := [])
+      (.var scrPtr, .var n, .var k64, ()) fun () =>
+    .ret (.var k64, ())
+
+/-- Load 64-bit `seq` from `seqPtr` and invoke `rec_build_nonce(outPtr, fixedPtr, seq)`. -/
+@[expose] public def bsslNativeRecBuildNonceBody : Func [i64, i64, i64] [i64] :=
+  fun _ _ (fixedPtr, seqPtr, outPtr, ()) =>
+    .load i64 (.var seqPtr) fun seq =>
+    .call "rec_build_nonce" (as := [i64, i64, i64]) (bs := [])
+      (.var outPtr, .var fixedPtr, .var seq, ()) fun () =>
+    .ret (.imm 1#64, ())
+
+/-- Load 16-bit `cipher_id` from `cidPtr` and return `zext 32 64 (ks_valid_cipher(cid))`. -/
+@[expose] public def bsslNativeKsValidCipherBody : Func [i64] [i64] :=
+  fun _ _ (cidPtr, ()) =>
+    .load i16 (.var cidPtr) fun cid =>
+    .call "ks_valid_cipher" (as := [i16]) (bs := [i32]) (.var cid, ()) fun (r, ()) =>
+    .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
+
+/-- Load 16-bit `cipher_id` from `cidPtr` and invoke `bssl_hs_hkdf_extract`, zero-extending rc. -/
+@[expose] public def bsslNativeHsHkdfExtractBody :
+    Func [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun _ _ (cidPtr, outPtr, secPtr, secLen, saltPtr, saltLen, ()) =>
+    .load i16 (.var cidPtr) fun cid =>
+    .call "bssl_hs_hkdf_extract" (as := [i16, i64, i64, i64, i64, i64]) (bs := [i32])
+      (.var cid, .var outPtr, .var secPtr, .var secLen, .var saltPtr, .var saltLen, ())
+      fun (r, ()) =>
+    .let_ (op1 (.zext 32 64) (.var r)) fun (z, ()) => .ret (.var z, ())
+
 @[expose] public def bsslNativeExpectFlightFn : Fn :=
   ⟨"bssl_native_expect_flight", [i64], [i64], bsslNativeExpectFlightBody⟩
 
@@ -146,163 +199,49 @@ returning `sext 32 64`. -/
 @[expose] public def bsslNativeHsProbeFn : Fn :=
   ⟨"bssl_native_hs_probe", [i64, i64, i64], [i64], bsslNativeHsProbeBody⟩
 
+@[expose] public def bsslNativeMemzeroU8Fn : Fn :=
+  ⟨"bssl_native_memzero_u8", [i64, i64, i64], [i64], bsslNativeMemzeroU8Body⟩
+
+@[expose] public def bsslNativeCtZeroMaskFn : Fn :=
+  ⟨"bssl_native_ct_zero_mask", [i64, i64, i64, i64], [i64], bsslNativeCtZeroMaskBody⟩
+
+@[expose] public def bsslNativeRecBuildNonceFn : Fn :=
+  ⟨"bssl_native_rec_build_nonce", [i64, i64, i64], [i64], bsslNativeRecBuildNonceBody⟩
+
+@[expose] public def bsslNativeKsValidCipherFn : Fn :=
+  ⟨"bssl_native_ks_valid_cipher", [i64], [i64], bsslNativeKsValidCipherBody⟩
+
+@[expose] public def bsslNativeHsHkdfExtractFn : Fn :=
+  ⟨"bssl_native_hs_hkdf_extract", [i64, i64, i64, i64, i64, i64], [i64],
+   bsslNativeHsHkdfExtractBody⟩
+
+/-- Shared list of `[i64]` native ABI wrappers appended to `bsslTls13FullMod.fns`. -/
+@[expose] public def bsslNativeWrapperFns : List Fn :=
+  [ bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
+    bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn,
+    bsslNativeMemzeroU8Fn, bsslNativeCtZeroMaskFn,
+    bsslNativeRecBuildNonceFn, bsslNativeKsValidCipherFn,
+    bsslNativeHsHkdfExtractFn ]
+
 /-- Full BoringSSL TLS 1.3 + `.data.rel.ro` module extended with `[i64]` native ABI entrypoints. -/
 @[expose] public def bsslTls13NativeMod : Module :=
-  { fns := bsslTls13FullMod.fns ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-       bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn]
+  { fns := bsslTls13FullMod.fns ++ bsslNativeWrapperFns
     rodata := bsslTls13FullMod.rodata }
 
-/-- Shared indirect-dispatch stack budget (`8192` B, keeping total `maxBound ≤ 24736 ≤ 32768`). -/
-@[expose] public def bsslIndBudget : Nat := 8192
-
-/-- Target-scoped indirect-callee stack bound check (`∀ p ∈ bounds, p.1 ∈ targets → p.2 ≤ b`). -/
-@[expose] public def bsslTargetsBounded (targets : List Sym) (indBudget : Nat)
-    (bounds : List (Sym × Nat)) : Bool :=
-  bounds.all fun p => !targets.contains p.1 || Nat.ble p.2 indBudget
-
-/-- Shared `DirectCertGen` compilation context for `bsslTls13NativeMod`. -/
-@[expose] public def bsslNativeCtx : CompileCtx :=
-  CompileCtx.roInd [] bsslTls13NativeMod.roNames (bsslTls13NativeMod.fns.map Fn.name)
-    bsslIndBudget
-
-@[expose] public def bsslRelocDependentNames : List Sym :=
-  [ "bssl_evp_sha256", "bssl_evp_sha384"
-  , "bssl_evp_aead_aes128_gcm", "bssl_evp_aead_aes256_gcm"
-  , "bssl_evp_aead_chacha20_poly1305", "bssl_bio_s_mem"
-  , "bssl_tls13_protocol_method", "bssl_default_x509_method"
-  , "bssl_ssl_handshake_init", "bssl_transcript_init_hash", "bssl_aead_ctx_init"
-  , "bssl_hs_derive_secret", "bssl_hs_expand_empty", "bssl_tls13_advance_key_schedule"
-  , "bssl_tls13_set_traffic_key", "bssl_tls13_set_read_state", "bssl_tls13_set_write_state"
-  , "bssl_tls13_derive_handshake_secrets", "bssl_tls13_derive_application_secrets"
-  , "bssl_tls13_derive_resumption_secret", "bssl_tls13_rotate_traffic_key"
-  , "bssl_tls13_finished_mac", "hs_sh_set_read", "hs_sh_install_keys", "hs_sh_handle_hrr"
-  , "hs_step_server_hello", "hs_sf_derive_app", "hs_sf_set_app_states"
-  , "hs_sf_install_app", "hs_step_server_finished", "bssl_tls13_client_step"
-  , "bssl_tls13_send_key_update", "cw_handle_hs_ctrl", "bssl_tls13_app_recv_record"
-  , "srv_emit_fin", "srv_install_hs_keys", "srv_install_app_write", "bssl_srv_send_flight"
-  , "srv_send_hrr", "srv_step_ch", "srv_fin_verify_and_switch"
-  , "bssl_tls13_server_fin_step", "bssl_tls13_server_step"
-  , "bssl_tls13_server_protocol_method", "bssl_tls13_server_init" ]
-
-/-- Relocation-free BoringSSL TLS 1.3 sub-module (`192` fns = `189` core/record/hs + `3` `[i64]`
-entries, `20` pure `.rodata` defs) enabling closed `Arm64.Native.realizeGenStratified` onto
-`Arm64.Native.byteSemRoRel` alongside `Expr.fnAddr` + `Expr.callInd`. -/
-@[expose] public def bsslTls13ArmPureMod : Module :=
-  { fns := (bsslTls13FullMod.fns.filter fun f => !bsslRelocDependentNames.contains f.name) ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFnAddrFn]
-    rodata := bsslTls13FullMod.rodata.filter fun d => !d.hasRelocs }
-
-@[expose] public def bsslArmPureCtx : CompileCtx :=
-  CompileCtx.roInd [] bsslTls13ArmPureMod.roNames (bsslTls13ArmPureMod.fns.map Fn.name)
-    bsslIndBudget
+/-- Shared `DirectCertGen` compilation context for `bsslTls13NativeMod` (`= bsslDirectCtx`). -/
+public abbrev bsslNativeCtx : CompileCtx := bsslDirectCtx
 
 public theorem bsslNativeExpectFlight_wf : bsslNativeExpectFlightFn.Wf := by t_wf_reify
 public theorem bsslNativeExpectFlightInd_wf : bsslNativeExpectFlightIndFn.Wf := by t_wf_reify
 public theorem bsslNativeExpectFnAddr_wf : bsslNativeExpectFnAddrFn.Wf := by t_wf_reify
 public theorem bsslNativeHsProbe_wf : bsslNativeHsProbeFn.Wf := by t_wf_reify
-
-public theorem bsslTls13ArmPureMod_noRelocs :
-    bsslTls13ArmPureMod.rodata.any RodataDef.hasRelocs = false := by
-  decide
+public theorem bsslNativeMemzeroU8_wf : bsslNativeMemzeroU8Fn.Wf := by t_wf_reify
+public theorem bsslNativeCtZeroMask_wf : bsslNativeCtZeroMaskFn.Wf := by t_wf_reify
+public theorem bsslNativeRecBuildNonce_wf : bsslNativeRecBuildNonceFn.Wf := by t_wf_reify
+public theorem bsslNativeKsValidCipher_wf : bsslNativeKsValidCipherFn.Wf := by t_wf_reify
+public theorem bsslNativeHsHkdfExtract_wf : bsslNativeHsHkdfExtractFn.Wf := by t_wf_reify
 
 /-! ## 2. Module Well-Formedness, `callsOk`, `roOk`, and Kernel Checker Audits -/
-
-private theorem wf_calls_ro_of_fullMod (pre : List Fn) (fn : Fn) (post : List Fn)
-    (hsplit : bsslTls13FullMod.fns = pre ++ fn :: post) :
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig) [] ∧ fn.roOk bsslTls13FullMod.roNames :=
-  bsslTls13FullMod_calls_ro_wf_ok pre fn post hsplit
-
-mutual
-private def exprNoCallee (bad : List Sym) {rs : List Ty} :
-    Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
-  | .let_ _ k => exprNoCallee bad (k (Tup.units _))
-  | .roAddr _ k => exprNoCallee bad (k ())
-  | .fnAddr _ k => exprNoCallee bad (k ())
-  | .load _ _ k => exprNoCallee bad (k ())
-  | .store _ _ k => exprNoCallee bad k
-  | .callInd _ _ k => exprNoCallee bad (k (Tup.units _))
-  | .call f _ k _ => !bad.contains f && exprNoCallee bad (k (Tup.units _))
-  | .callTable tbl _ _ k =>
-    tbl.targets.all (fun f => !bad.contains f) && exprNoCallee bad (k (Tup.units _))
-  | .stackalloc _ _ body k => exprNoCallee bad (body () ()) && exprNoCallee bad (k (Tup.units _))
-  | .jnz _ t e => exprNoCallee bad t && exprNoCallee bad e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
-  | .group bodies k =>
-    blocksNoCallee bad (bodies (Tup.units _)) && exprNoCallee bad (k (Tup.units _))
-private def blocksNoCallee (bad : List Sym) {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
-  | _, .nil => true
-  | _, .cons b rest => exprNoCallee bad (b (Tup.units _)) && blocksNoCallee bad rest
-end
-
-mutual
-private theorem expr_callsOk_filter (bad : List Sym) {al₁ al₂ : List SigEntry}
-    {exits : List Sym} (hsub : ∀ s ∈ al₁, bad.contains s.1 = false → s ∈ al₂)
-    {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hn : exprNoCallee bad e = true) (hc : e.callsOk al₁ exits) : e.callsOk al₂ exits := by
-  cases e with
-  | let_ _ k => exact expr_callsOk_filter bad hsub (k (Tup.units _)) hn hc
-  | roAddr _ k | fnAddr _ k | load _ _ k =>
-    exact expr_callsOk_filter bad hsub (k ()) hn hc
-  | store _ _ k => exact expr_callsOk_filter bad hsub k hn hc
-  | callInd _ _ k => exact expr_callsOk_filter bad hsub (k (Tup.units _)) hn hc
-  | call f _ k _ =>
-    simp only [exprNoCallee, Bool.and_eq_true, Bool.not_eq_true'] at hn
-    exact ⟨hsub _ hc.1 hn.1, expr_callsOk_filter bad hsub (k (Tup.units _)) hn.2 hc.2⟩
-  | callTable tbl _ _ k =>
-    simp only [exprNoCallee, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hn
-    exact ⟨fun f hf => hsub _ (hc.1 f hf) (hn.1 f hf),
-      expr_callsOk_filter bad hsub (k (Tup.units _)) hn.2 hc.2⟩
-  | stackalloc _ _ body k =>
-    simp only [exprNoCallee, Bool.and_eq_true] at hn
-    exact ⟨expr_callsOk_filter bad hsub (body () ()) hn.1 hc.1,
-      expr_callsOk_filter bad hsub (k (Tup.units _)) hn.2 hc.2⟩
-  | jnz _ t e =>
-    simp only [exprNoCallee, Bool.and_eq_true] at hn
-    exact ⟨expr_callsOk_filter bad hsub t hn.1 hc.1, expr_callsOk_filter bad hsub e hn.2 hc.2⟩
-  | jump _ _ | ret _ | exit _ _ | hlt => exact hc
-  | group bodies k =>
-    simp only [exprNoCallee, Bool.and_eq_true] at hn
-    exact ⟨blocks_callsOk_filter bad hsub (bodies (Tup.units _)) hn.1 hc.1,
-      expr_callsOk_filter bad hsub (k (Tup.units _)) hn.2 hc.2⟩
-private theorem blocks_callsOk_filter (bad : List Sym) {al₁ al₂ : List SigEntry}
-    {exits : List Sym} (hsub : ∀ s ∈ al₁, bad.contains s.1 = false → s ∈ al₂)
-    {rs : List Ty} {sig : List (List Ty)}
-    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig)
-    (hn : blocksNoCallee bad bs = true) (hc : bs.callsOk al₁ exits) : bs.callsOk al₂ exits := by
-  cases bs with
-  | nil => trivial
-  | cons b rest =>
-    simp only [blocksNoCallee, Bool.and_eq_true] at hn
-    exact ⟨expr_callsOk_filter bad hsub (b (Tup.units _)) hn.1 hc.1,
-      blocks_callsOk_filter bad hsub rest hn.2 hc.2⟩
-end
-
-private theorem list_filter_split_prefix {α : Type _} (p : α → Bool) :
-    ∀ (xs pre post : List α) (a : α),
-      xs.filter p = pre ++ a :: post →
-      ∃ pre₀ post₀, xs = pre₀ ++ a :: post₀ ∧ pre₀.filter p = pre := by
-  intro xs pre post a h
-  induction xs generalizing pre with
-  | nil => simp at h
-  | cons x xs ih =>
-    by_cases hx : p x = true
-    · simp only [List.filter_cons_of_pos hx] at h
-      cases pre with
-      | nil =>
-        simp only [List.nil_append, List.cons.injEq] at h
-        rcases h with ⟨rfl, _⟩
-        exact ⟨[], xs, rfl, rfl⟩
-      | cons y ys =>
-        simp only [List.cons_append, List.cons.injEq] at h
-        rcases h with ⟨rfl, htail⟩
-        obtain ⟨pre₀, post₀, hsp, hflt⟩ := ih ys htail
-        exact ⟨x :: pre₀, post₀, by simp [hsp], by simp [hx, hflt]⟩
-    · simp only [List.filter_cons_of_neg hx] at h
-      have hfx : p x = false := Bool.eq_false_iff.mpr hx
-      obtain ⟨pre₀, post₀, hsp, hflt⟩ := ih pre h
-      exact ⟨x :: pre₀, post₀, by simp [hsp], by simp [hfx, hflt]⟩
 
 private theorem list_append_split_left {α : Type _} :
     ∀ {xs ys pre post : List α} {a : α},
@@ -341,29 +280,54 @@ public theorem bsslTls13NativeMod_noCallTables :
     bsslTls13NativeMod.fns.all (fun f => f.tables.isEmpty) = true := by
   t_kernel_rfl
 
-public theorem bsslTls13ArmPureMod_allNamesNodup : bsslTls13ArmPureMod.allNamesNodup :=
-  Module.allNamesNodup_of_checkAllNamesNodup (by t_kernel_rfl)
+/-! ## 3. Generic Target-Set Stratified `wpRoInd` Environment & Agreement Proof -/
 
-public theorem bsslTls13ArmPureMod_rodataWf : bsslTls13ArmPureMod.rodataWf :=
-  Module.rodataWf_of_checkRodataWf (by t_kernel_rfl)
+mutual
+/-- Accumulator-based collector of `Expr.fnAddr` target symbols in an expression. -/
+@[expose] public def collectFnAddrExprAux {rs : List Ty} (acc : List Sym) :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → List Sym
+  | .let_ _ k | .call _ _ k _ | .callTable _ _ _ k | .callInd _ _ k =>
+    collectFnAddrExprAux acc (k (Tup.units _))
+  | .roAddr _ k | .load _ _ k => collectFnAddrExprAux acc (k ())
+  | .fnAddr sym k => collectFnAddrExprAux (sym :: acc) (k ())
+  | .store _ _ k => collectFnAddrExprAux acc k
+  | .stackalloc _ _ body k =>
+    collectFnAddrExprAux (collectFnAddrExprAux acc (body () ())) (k (Tup.units _))
+  | .jnz _ t e => collectFnAddrExprAux (collectFnAddrExprAux acc t) e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
+  | .group bodies k =>
+    collectFnAddrExprAux (collectFnAddrBlocksAux acc (bodies (Tup.units _))) (k (Tup.units _))
+/-- Accumulator-based collector of `Expr.fnAddr` target symbols in block groups. -/
+@[expose] public def collectFnAddrBlocksAux {rs : List Ty} (acc : List Sym) :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → List Sym
+  | _, .nil => acc
+  | _, .cons b rest => collectFnAddrBlocksAux (collectFnAddrExprAux acc (b (Tup.units _))) rest
+end
 
-public theorem bsslTls13ArmPureMod_noCallTables :
-    bsslTls13ArmPureMod.fns.all (fun f => f.tables.isEmpty) = true := by
-  rw [List.all_eq_true]
-  intro f hf
-  have hmem_nat : f ∈ bsslTls13NativeMod.fns := by
-    dsimp only [bsslTls13ArmPureMod] at hf
-    dsimp only [bsslTls13NativeMod]
-    rcases List.mem_append.mp hf with hf1 | hf2
-    · exact List.mem_append_left _ (List.mem_filter.mp hf1).1
-    · exact List.mem_append_right _ (by
-        rcases List.mem_cons.mp hf2 with rfl | hf3
-        · exact List.mem_cons_self
-        · simp only [List.mem_singleton] at hf3; subst hf3
-          exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-  exact List.all_eq_true.mp bsslTls13NativeMod_noCallTables f hmem_nat
+/-- Collect all `.fnPtr` relocation target symbols occurring in `ds`. -/
+@[expose] public def rodataFnPtrSyms (ds : List RodataDef) : List Sym :=
+  ds.flatMap fun d => d.items.filterMap fun
+    | .fnPtr s => some s
+    | _ => none
 
-/-! ## 3. Generic Stratified `wpRoInd` Environment & Agreement Proof (`StratifiedFnsOk`/`BodyOk`) -/
+/-- Computable address-taken symbol set of `M`: all `.fnPtr` targets in `M.rodata` plus all
+`Expr.fnAddr` targets across `M.fns`. -/
+@[expose] public def addrTakenSyms (M : Module) : List Sym :=
+  let fromFns := M.fns.foldl
+    (fun acc f =>
+      collectFnAddrExprAux acc (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)))
+    []
+  (rodataFnPtrSyms M.rodata ++ fromFns).eraseDups
+
+/-- Any `.fnPtr s` item in `M.rodata` belongs to `addrTakenSyms M`. -/
+public theorem mem_addrTakenSyms_of_rodata {M : Module} {d : RodataDef} {s : Sym}
+    (hd : d ∈ M.rodata) (hit : RodataItem.fnPtr s ∈ d.items) :
+    (addrTakenSyms M).contains s = true := by
+  rw [List.contains_iff_mem]
+  dsimp only [addrTakenSyms, rodataFnPtrSyms]
+  rw [List.mem_eraseDups]
+  exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨d, hd,
+    List.mem_filterMap.mpr ⟨.fnPtr s, hit, rfl⟩⟩)
 
 mutual
 /-- Decidable check whether `e` executes any indirect call with signature `(as, bs)`. -/
@@ -527,7 +491,7 @@ private theorem exprHasIndSig_mem_fnIndSigs (fn : Fn) (as bs : List Ty)
   List.mem_eraseDups.mpr (exprHasIndSig_mem_collect _ as bs h)
 
 mutual
-private theorem wpRoInd_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv}
+public theorem wpRoInd_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {Ψ Ψ' : CodeSpecEnv}
     {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (fun _ => Unit)} {D : Ctx Cont (fun _ => Unit)}
@@ -627,96 +591,78 @@ private theorem closedRoInd_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {Ψ �
         (fun as bs hs => hΨ as bs (by simp [blocksHasIndSig]; exact Or.inr hs)) hc.2⟩
 end
 
-/-- Sequential non-circular `Env` builder pairing each function `g` with `(codeSpecOfBounds ...)`
+/-- Sequential non-circular `Env` builder pairing every function `g` with `(codeSpecOfBounds ...)`
 where `acc` contains strictly preceding callees `(pre.zipWith ...).reverse`. -/
-@[expose] public def extendStratEnv (active : Fn → Bool) (ro : RoState) (indBudget : Nat)
+@[expose] public def extendStratEnv (ro : RoState) (indBudget : Nat)
     (acc : List (SigEntry × Nat)) (g : Fn) (Γ : Env) : Env :=
-  if active g then
-    fun nm as rs xs m Q X =>
-      if h : nm = g.name ∧ as = g.as ∧ rs = g.rs then
-        Func.wpRoInd ro Γ (codeSpecOfBounds ro Γ indBudget acc (fun _ _ _ _ _ _ _ => False))
-          g.body (h.2.1 ▸ xs) m (fun r => Q (h.2.2 ▸ r)) X
-      else Γ nm as rs xs m Q X
-  else Γ
+  fun nm as rs xs m Q X =>
+    if h : nm = g.name ∧ as = g.as ∧ rs = g.rs then
+      Func.wpRoInd ro Γ (codeSpecOfBounds ro Γ indBudget acc (fun _ _ _ _ _ _ _ => False))
+        g.body (h.2.1 ▸ xs) m (fun r => Q (h.2.2 ▸ r)) X
+    else Γ nm as rs xs m Q X
 
-@[expose] public def stratChainAux (active : Fn → Bool) (ro : RoState) (indBudget : Nat) :
+@[expose] public def stratChainAux (ro : RoState) (indBudget : Nat) :
     List (Fn × Nat) → List (SigEntry × Nat) → Env → Env
   | [], _, Γ => Γ
   | (g, b) :: rest, acc, Γ =>
-    stratChainAux active ro indBudget rest ((g.sig, b) :: acc)
-      (extendStratEnv active ro indBudget acc g Γ)
+    stratChainAux ro indBudget rest ((g.sig, b) :: acc)
+      (extendStratEnv ro indBudget acc g Γ)
 
-/-- Active-predicate filter excluding `bssl_parse_tls13_sh_raw` so `[i64]` indirect calls in
-`bssl_tls_seal_record`/`bssl_tls_open_record` (`[6×i64] → [i32]`) stay disjoint from active
-postfix functions while every native/handshake entrypoint gets its `Func.wpRoInd` spec. -/
-@[expose] public def bsslStratActive (g : Fn) : Bool :=
-  !(["bssl_parse_tls13_sh_raw", "bssl_x509_extract_ed25519_cert",
-     "bssl_tls13_build_client_hello_rec", "srv_append_sealed",
-     "bssl_parse_tls13_ch_raw", "bssl_emit_tls13_sh_rec",
-     "bssl_srv_send_flight", "srv_send_hrr",
-     "bssl_tls13_server_init"].contains g.name)
-
-/-- Unified stratified `Env` for any BoringSSL module `M` (`<= std3`, zero per-function bloat). -/
+/-- Unified stratified `Env` for any BoringSSL module `M` (`100%` of functions active,
+`0` exclusions, `<= std3`, zero per-function bloat). -/
 @[expose] public def bsslStratEnv (M : Module) (indBudget : Nat) (bounds : List (Sym × Nat))
     (ro : RoState) : Env :=
-  stratChainAux bsslStratActive ro indBudget (M.fns.zip (bounds.map Prod.snd)) []
+  stratChainAux ro indBudget (M.fns.zip (bounds.map Prod.snd)) []
     (fun _ _ _ _ _ _ _ => False)
 
-private theorem extendStratEnv_mono (active : Fn → Bool) (ro : RoState) (indBudget : Nat)
+private theorem extendStratEnv_mono (ro : RoState) (indBudget : Nat)
     (acc : List (SigEntry × Nat)) (g : Fn) (Γ : Env)
     (hempty : ∀ xs m Q X, Γ g.name g.as g.rs xs m Q X → False) :
     ∀ nm as rs xs m Q X, Γ nm as rs xs m Q X →
-      extendStratEnv active ro indBudget acc g Γ nm as rs xs m Q X := by
+      extendStratEnv ro indBudget acc g Γ nm as rs xs m Q X := by
   intro nm as rs xs m Q X h
   dsimp only [extendStratEnv]
-  by_cases ha : active g = true
-  · simp only [ha, ↓reduceIte]
-    split
-    · next hEq =>
-      rcases hEq with ⟨rfl, rfl, rfl⟩
-      exact absurd h (hempty xs m Q X)
-    · exact h
-  · simp only [ha, Bool.false_eq_true, ↓reduceIte]
-    exact h
+  split
+  · next hEq =>
+    rcases hEq with ⟨rfl, rfl, rfl⟩
+    exact absurd h (hempty xs m Q X)
+  · exact h
 
-private theorem stratChainAux_notin (active : Fn → Bool) (ro : RoState) (indBudget : Nat) :
+private theorem stratChainAux_notin (ro : RoState) (indBudget : Nat) :
     ∀ (ps : List (Fn × Nat)) (acc : List (SigEntry × Nat)) (Γ : Env)
       (nm : Sym) (as rs : List Ty),
       nm ∉ ps.map (fun p => p.1.name) →
-      stratChainAux active ro indBudget ps acc Γ nm as rs = Γ nm as rs
+      stratChainAux ro indBudget ps acc Γ nm as rs = Γ nm as rs
   | [], _, _, _, _, _, _ => rfl
   | (g, b) :: rest, acc, Γ, nm, as, rs, hni => by
     have hnx : nm ≠ g.name ∧ nm ∉ rest.map (fun p => p.1.name) := by
       simpa [List.map_cons, List.mem_cons, not_or] using hni
-    change stratChainAux active ro indBudget rest ((g.sig, b) :: acc)
-        (extendStratEnv active ro indBudget acc g Γ) nm as rs = Γ nm as rs
-    rw [stratChainAux_notin active ro indBudget rest _ _ nm as rs hnx.2]
-    dsimp only [extendStratEnv]
-    split <;> funext a b c d <;> simp [hnx.1]
+    change stratChainAux ro indBudget rest ((g.sig, b) :: acc)
+        (extendStratEnv ro indBudget acc g Γ) nm as rs = Γ nm as rs
+    rw [stratChainAux_notin ro indBudget rest _ _ nm as rs hnx.2]
+    funext a b c d; dsimp only [extendStratEnv]; simp [hnx.1]
 
-private theorem stratChainAux_mono (active : Fn → Bool) (ro : RoState) (indBudget : Nat) :
+private theorem stratChainAux_mono (ro : RoState) (indBudget : Nat) :
     ∀ (ps : List (Fn × Nat)) (acc : List (SigEntry × Nat)) (Γ : Env),
       (ps.map (fun p => p.1.name)).Nodup →
       (∀ p ∈ ps, ∀ xs m Q X, Γ p.1.name p.1.as p.1.rs xs m Q X → False) →
       (∀ nm as rs xs m Q X, Γ nm as rs xs m Q X →
-        stratChainAux active ro indBudget ps acc Γ nm as rs xs m Q X)
+        stratChainAux ro indBudget ps acc Γ nm as rs xs m Q X)
   | [], _, _, _, _ => fun _ _ _ _ _ _ _ h => h
   | (g, b) :: rest, acc, Γ, hnd, hempty => by
     have hnd' := List.nodup_cons.mp hnd
-    have hmono1 := extendStratEnv_mono active ro indBudget acc g Γ
+    have hmono1 := extendStratEnv_mono ro indBudget acc g Γ
       (hempty (g, b) List.mem_cons_self)
     have hempty' : ∀ p ∈ rest, ∀ xs m Q X,
-        extendStratEnv active ro indBudget acc g Γ p.1.name p.1.as p.1.rs xs m Q X → False := by
+        extendStratEnv ro indBudget acc g Γ p.1.name p.1.as p.1.rs xs m Q X → False := by
       intro p hp xs m Q X hex
       dsimp only [extendStratEnv] at hex
       split at hex
-      · split at hex
-        · next hEq =>
-          exact hnd'.1 (by simpa [hEq.1] using List.mem_map_of_mem (f := fun q => q.1.name) hp)
-        · exact hempty p (List.mem_cons_of_mem _ hp) xs m Q X hex
+      · next hEq =>
+        exact hnd'.1 (by simpa [hEq.1] using List.mem_map_of_mem (f := fun q => q.1.name) hp)
       · exact hempty p (List.mem_cons_of_mem _ hp) xs m Q X hex
-    have ih := stratChainAux_mono active ro indBudget rest ((g.sig, b) :: acc)
-      (extendStratEnv active ro indBudget acc g Γ) hnd'.2 hempty'
+    have ih := stratChainAux_mono ro indBudget rest ((g.sig, b) :: acc)
+      (extendStratEnv ro indBudget acc g Γ) hnd'.2 hempty'
     exact fun nm as rs xs m Q X h => ih nm as rs xs m Q X (hmono1 nm as rs xs m Q X h)
 
 private theorem codeSpecOfBounds_mono_env {ro : RoState} {Γ₁ Γ₂ : Env} {indBudget : Nat}
@@ -730,67 +676,68 @@ private theorem codeSpecOfBounds_mono_env {ro : RoState} {Γ₁ Γ₂ : Env} {in
   · exact Or.inl hf
   · exact Or.inr ⟨e, hm, h1, h2, h3, h4, hle _ _ _ _ _ _ _ hG⟩
 
-private theorem stratChainAux_append (active : Fn → Bool) (ro : RoState) (indBudget : Nat) :
+private theorem stratChainAux_append (ro : RoState) (indBudget : Nat) :
     ∀ (l1 l2 : List (Fn × Nat)) (acc : List (SigEntry × Nat)) (Γ : Env),
-      stratChainAux active ro indBudget (l1 ++ l2) acc Γ =
-      stratChainAux active ro indBudget l2 (l1.reverse.map (fun p => (p.1.sig, p.2)) ++ acc)
-        (stratChainAux active ro indBudget l1 acc Γ)
+      stratChainAux ro indBudget (l1 ++ l2) acc Γ =
+      stratChainAux ro indBudget l2 (l1.reverse.map (fun p => (p.1.sig, p.2)) ++ acc)
+        (stratChainAux ro indBudget l1 acc Γ)
   | [], _, _, _ => rfl
   | (g, b) :: gs, l2, acc, Γ => by
     simp only [List.cons_append, stratChainAux, List.reverse_cons, List.map_append, List.map_cons,
       List.map_nil, List.append_assoc]
-    exact stratChainAux_append active ro indBudget gs l2 ((g.sig, b) :: acc) _
+    exact stratChainAux_append ro indBudget gs l2 ((g.sig, b) :: acc) _
 
-/-- Decidable check that for every `[i64]`-returning function `f`, no suffix function `g` with
-`active g = true` shares an indirect-call signature `(as, bs) ∈ fnIndSigs f`. -/
-@[expose] public def moduleIndPostSigDisjoint (active : Fn → Bool) : List Fn → Bool
+/-- Decidable check that for every `[i64]`-returning function `f`, no suffix function
+`g ∈ f :: post` in `targets` shares an indirect-call signature `(as, bs) ∈ fnIndSigs f`. -/
+@[expose] public def moduleIndPostSigDisjointTargets (targets : List Sym) : List Fn → Bool
   | [] => true
   | f :: post =>
     let okHere :=
       if f.rs == [i64] then
         if exprHasAnyIndSig (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) then
           let indSigs := fnIndSigs f
-          (f :: post).all fun g => !active g || !indSigs.contains (g.as, g.rs)
+          (f :: post).all fun g => !targets.contains g.name || !indSigs.contains (g.as, g.rs)
         else true
       else true
-    okHere && moduleIndPostSigDisjoint active post
+    okHere && moduleIndPostSigDisjointTargets targets post
 
-private theorem moduleIndPostSigDisjoint_split (active : Fn → Bool) :
+private theorem moduleIndPostSigDisjointTargets_split (targets : List Sym) :
     ∀ (fns pre post : List Fn) (f : Fn),
-      moduleIndPostSigDisjoint active fns = true →
+      moduleIndPostSigDisjointTargets targets fns = true →
       fns = pre ++ f :: post → f.rs = [i64] →
-      ∀ g ∈ f :: post, active g = true → (g.as, g.rs) ∉ fnIndSigs f
+      ∀ g ∈ f :: post, targets.contains g.name = true → (g.as, g.rs) ∉ fnIndSigs f
   | [], pre, _, _, _, h, _ => by cases pre <;> simp at h
   | x :: xs, pre, post, f, hd, hsp, hrs => by
-    simp only [moduleIndPostSigDisjoint, Bool.and_eq_true] at hd
+    simp only [moduleIndPostSigDisjointTargets, Bool.and_eq_true] at hd
     cases pre with
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at hsp
       rcases hsp with ⟨rfl, rfl⟩
       simp only [hrs, beq_self_eq_true, ↓reduceIte] at hd
-      intro g hg hact hmem
+      intro g hg htgt hmem
       have hany := exprHasAnyIndSig_of_mem_fnIndSigs x g.as g.rs hmem
       have hall := hd.1
       simp only [hany, ↓reduceIte, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hall
       rcases hall g hg with hnot | hnoc
-      · simp [hact] at hnot
+      · rw [htgt] at hnot; exact Bool.noConfusion hnot
       · have hcon : (fnIndSigs x).contains (g.as, g.rs) = true := List.contains_iff_mem.mpr hmem
         rw [hcon] at hnoc
         exact Bool.noConfusion hnoc
     | cons y ys =>
       simp only [List.cons_append, List.cons.injEq] at hsp
       rcases hsp with ⟨rfl, htail⟩
-      exact moduleIndPostSigDisjoint_split active xs ys post f hd.2 htail hrs
+      exact moduleIndPostSigDisjointTargets_split targets xs ys post f hd.2 htail hrs
 
-/-- One-shot generic proof of BOTH `StratifiedFnsOk` and `StratifiedBodyOk` for `bsslStratEnv M`. -/
-public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds : List (Sym × Nat))
+/-- One-shot generic proof of BOTH `StratifiedFnsOk` and `StratifiedBodyOkTargets` for
+`bsslStratEnv M` with `100%` of functions active (`0` exclusions). -/
+public theorem bsslStrat_fns_and_body_ok (M : Module) (targets : List Sym) (indBudget : Nat)
+    (bounds : List (Sym × Nat))
     (hnd : (M.fns.map Fn.name).Nodup)
     (hlen : bounds.length = M.fns.length)
     (hwfCalls : ∀ pre f post, M.fns = pre ++ f :: post → f.Wf ∧ f.callsOk (pre.map Fn.sig) [])
-    (hdisjPost : moduleIndPostSigDisjoint bsslStratActive M.fns = true)
-    (hno_sh : M.fns.all (fun g => bsslStratActive g || !(g.rs == [i64])) = true) :
+    (hdisjPost : moduleIndPostSigDisjointTargets targets M.fns = true) :
     StratifiedFnsOk M (bsslStratEnv M indBudget bounds) indBudget bounds ∧
-    StratifiedBodyOk M (bsslStratEnv M indBudget bounds) indBudget bounds := by
+    StratifiedBodyOkTargets M (bsslStratEnv M indBudget bounds) targets indBudget bounds := by
   have hbsLen : (bounds.map Prod.snd).length = M.fns.length := by simp [hlen]
   have hchainFns : ∀ (ro : RoState) (pre post : List Fn) (f : Fn),
       M.fns = pre ++ f :: post →
@@ -801,10 +748,8 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
           Γ_pre g.name g.as g.rs) ∧
         (∀ nm as rs xs m Q X, Γ_pre nm as rs xs m Q X →
           bsslStratEnv M indBudget bounds ro nm as rs xs m Q X) ∧
-        (∀ g ∈ f :: post, bsslStratActive g = false →
-          ∀ xs m Q X, bsslStratEnv M indBudget bounds ro g.name g.as g.rs xs m Q X → False) ∧
         bsslStratEnv M indBudget bounds ro f.name f.as f.rs =
-          extendStratEnv bsslStratActive ro indBudget acc_pre f Γ_pre f.name f.as f.rs := by
+          extendStratEnv ro indBudget acc_pre f Γ_pre f.name f.as f.rs := by
     intro ro pre post f hsp
     have hsplitLen : pre.length + (f :: post).length = (bounds.map Prod.snd).length := by
       rw [hbsLen, hsp, List.length_append]
@@ -826,11 +771,11 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
         simp only [List.length_cons] at hsplitLen; omega
       | cons bf btail => exact ⟨bf, btail, rfl⟩
     obtain ⟨bf, btail, hbdDrop⟩ := hbdDrop
-    let Γ_pre := stratChainAux bsslStratActive ro indBudget
+    let Γ_pre := stratChainAux ro indBudget
       (pre.zip ((bounds.map Prod.snd).take pre.length)) [] (fun _ _ _ _ _ _ _ => False)
     let acc_pre := (pre.zip ((bounds.map Prod.snd).take pre.length)).reverse.map
       (fun p => (p.1.sig, p.2))
-    refine ⟨Γ_pre, acc_pre, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨Γ_pre, acc_pre, ?_, ?_, ?_, ?_⟩
     · simp [acc_pre, List.map_reverse, List.zip_eq_zipWith, List.map_zipWith]
     · intro g hg
       have hg_notin_tail : g.name ∉ ((f :: post).zip (bf :: btail)).map (fun p => p.1.name) := by
@@ -844,13 +789,12 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
           obtain ⟨p, hp, hpn⟩ := List.mem_map.mp hm
           exact hpn ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
       have hfull_eq : bsslStratEnv M indBudget bounds ro =
-          stratChainAux bsslStratActive ro indBudget ((f :: post).zip (bf :: btail))
-            acc_pre Γ_pre := by
+          stratChainAux ro indBudget ((f :: post).zip (bf :: btail)) acc_pre Γ_pre := by
         dsimp only [bsslStratEnv]
         rw [hzip, hbdDrop, stratChainAux_append]
         simp only [List.append_nil]
         rfl
-      rw [hfull_eq, stratChainAux_notin _ _ _ _ _ _ _ _ _ hg_notin_tail]
+      rw [hfull_eq, stratChainAux_notin _ _ _ _ _ _ _ _ hg_notin_tail]
     · have hnd_tail : (((f :: post).zip (bf :: btail)).map (fun p => p.1.name)).Nodup := by
         have h1 : (pre.map Fn.name ++ (f :: post).map Fn.name).Nodup := by
           simpa [hsp, List.map_append] using hnd
@@ -878,86 +822,23 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
           obtain ⟨q, hq, hqn⟩ := List.mem_map.mp hm
           exact hdisj q.1.name (List.mem_map_of_mem (List.of_mem_zip hq).1)
             p.1.name (List.mem_map_of_mem (List.of_mem_zip hp).1) hqn
-        have hpre_bot := stratChainAux_notin bsslStratActive ro indBudget
+        have hpre_bot := stratChainAux_notin ro indBudget
           (pre.zip ((bounds.map Prod.snd).take pre.length)) []
           (fun _ _ _ _ _ _ _ => False) p.1.name p.1.as p.1.rs hp_notin_pre
         dsimp only [Γ_pre] at hgp
         rw [hpre_bot] at hgp
         exact hgp
       have hfull_eq : bsslStratEnv M indBudget bounds ro =
-          stratChainAux bsslStratActive ro indBudget ((f :: post).zip (bf :: btail))
-            acc_pre Γ_pre := by
+          stratChainAux ro indBudget ((f :: post).zip (bf :: btail)) acc_pre Γ_pre := by
         dsimp only [bsslStratEnv]
         rw [hzip, hbdDrop, stratChainAux_append]
         simp only [List.append_nil]
         rfl
       rw [hfull_eq]
-      exact stratChainAux_mono bsslStratActive ro indBudget ((f :: post).zip (bf :: btail))
+      exact stratChainAux_mono ro indBudget ((f :: post).zip (bf :: btail))
         acc_pre Γ_pre hnd_tail hempty_tail
-    · intro g hg hact xs m Q X hgin
-      obtain ⟨pre_g, post_g, hsp_g⟩ := List.append_of_mem (List.mem_append_right pre hg)
-      rw [← hsp] at hsp_g
-      have hlen_g : pre_g.length + (g :: post_g).length = (bounds.map Prod.snd).length := by
-        rw [hbsLen, hsp_g, List.length_append]
-      have hzip_g : M.fns.zip (bounds.map Prod.snd) =
-          pre_g.zip ((bounds.map Prod.snd).take pre_g.length) ++
-            (g :: post_g).zip ((bounds.map Prod.snd).drop pre_g.length) := by
-        rw [hsp_g]
-        have htl : pre_g.length = ((bounds.map Prod.snd).take pre_g.length).length := by
-          simp; omega
-        simpa [List.take_append_drop] using (List.zip_append (l₁ := pre_g) (r₁ := g :: post_g)
-          (l₂ := (bounds.map Prod.snd).take pre_g.length)
-          (r₂ := (bounds.map Prod.snd).drop pre_g.length) htl)
-      cases hd_g : (bounds.map Prod.snd).drop pre_g.length with
-      | nil =>
-        have hl := congrArg List.length hd_g
-        simp only [List.length_drop, List.length_nil] at hl
-        simp only [List.length_cons] at hlen_g; omega
-      | cons bg btail_g =>
-        have hfull_g : bsslStratEnv M indBudget bounds ro =
-            stratChainAux bsslStratActive ro indBudget ((g :: post_g).zip (bg :: btail_g))
-              ((pre_g.zip ((bounds.map Prod.snd).take pre_g.length)).reverse.map
-                (fun p => (p.1.sig, p.2)))
-              (stratChainAux bsslStratActive ro indBudget
-                (pre_g.zip ((bounds.map Prod.snd).take pre_g.length)) []
-                (fun _ _ _ _ _ _ _ => False)) := by
-          dsimp only [bsslStratEnv]
-          rw [hzip_g, hd_g, stratChainAux_append]
-          simp only [List.append_nil]
-        have hg_notin_pg : g.name ∉ (post_g.zip btail_g).map (fun p => p.1.name) := by
-          have h1 : (pre_g.map Fn.name ++ (g :: post_g).map Fn.name).Nodup := by
-            simpa [hsp_g, List.map_append] using hnd
-          have hnd_g := List.nodup_cons.mp (List.nodup_append.mp h1).2.1
-          intro hm
-          obtain ⟨q, hq, hqn⟩ := List.mem_map.mp hm
-          exact hnd_g.1 (hqn ▸ List.mem_map_of_mem (List.of_mem_zip hq).1)
-        have hg_notin_pre : g.name ∉
-            (pre_g.zip ((bounds.map Prod.snd).take pre_g.length)).map (fun p => p.1.name) := by
-          have h1 : (pre_g.map Fn.name ++ (g :: post_g).map Fn.name).Nodup := by
-            simpa [hsp_g, List.map_append] using hnd
-          have hdisj := (List.nodup_append.mp h1).2.2
-          intro hm
-          obtain ⟨q, hq, hqn⟩ := List.mem_map.mp hm
-          exact hdisj q.1.name (List.mem_map_of_mem (List.of_mem_zip hq).1)
-            g.name (List.mem_map_of_mem List.mem_cons_self) hqn
-        rw [hfull_g, List.zip_cons_cons] at hgin
-        change stratChainAux bsslStratActive ro indBudget (post_g.zip btail_g) _
-          (extendStratEnv bsslStratActive ro indBudget _ g _) g.name g.as g.rs xs m Q X at hgin
-        rw [stratChainAux_notin bsslStratActive ro indBudget (post_g.zip btail_g) _ _
-          g.name g.as g.rs hg_notin_pg] at hgin
-        dsimp only [extendStratEnv] at hgin
-        simp only [hact] at hgin
-        have hpre_g_bot := stratChainAux_notin bsslStratActive ro indBudget
-          (pre_g.zip ((bounds.map Prod.snd).take pre_g.length)) []
-          (fun _ _ _ _ _ _ _ => False) g.name g.as g.rs hg_notin_pre
-        change stratChainAux bsslStratActive ro indBudget
-          (pre_g.zip ((bounds.map Prod.snd).take pre_g.length)) []
-          (fun _ _ _ _ _ _ _ => False) g.name g.as g.rs xs m Q X at hgin
-        rw [hpre_g_bot] at hgin
-        exact hgin
     · have hfull_eq : bsslStratEnv M indBudget bounds ro =
-          stratChainAux bsslStratActive ro indBudget ((f :: post).zip (bf :: btail))
-            acc_pre Γ_pre := by
+          stratChainAux ro indBudget ((f :: post).zip (bf :: btail)) acc_pre Γ_pre := by
         dsimp only [bsslStratEnv]
         rw [hzip, hbdDrop, stratChainAux_append]
         simp only [List.append_nil]
@@ -970,39 +851,31 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
         obtain ⟨q, hq, hqn⟩ := List.mem_map.mp hm
         exact hnd_f.1 (hqn ▸ List.mem_map_of_mem (List.of_mem_zip hq).1)
       rw [hfull_eq, List.zip_cons_cons]
-      change stratChainAux bsslStratActive ro indBudget (post.zip btail) ((f.sig, bf) :: acc_pre)
-          (extendStratEnv bsslStratActive ro indBudget acc_pre f Γ_pre) f.name f.as f.rs = _
-      exact stratChainAux_notin bsslStratActive ro indBudget (post.zip btail) _ _
+      change stratChainAux ro indBudget (post.zip btail) ((f.sig, bf) :: acc_pre)
+          (extendStratEnv ro indBudget acc_pre f Γ_pre) f.name f.as f.rs = _
+      exact stratChainAux_notin ro indBudget (post.zip btail) _ _
         f.name f.as f.rs hf_notin_post
   constructor
   · intro ro _ pre f post hsp
     obtain ⟨hwf, _⟩ := hwfCalls pre f post hsp
     refine ⟨hwf, fun xs m P E hf_in => ?_⟩
-    obtain ⟨Γ_pre, acc_pre, hacc, _, hmono, hinact, hfeq⟩ := hchainFns ro pre post f hsp
+    obtain ⟨Γ_pre, acc_pre, hacc, _, hmono, hfeq⟩ := hchainFns ro pre post f hsp
     rw [hfeq] at hf_in
     dsimp only [extendStratEnv] at hf_in
-    by_cases hact_f : bsslStratActive f = true
-    · simp only [hact_f, ↓reduceIte, and_self, ↓reduceDIte] at hf_in
-      refine wpRoInd_conseq (RoState.CodeExtends.refl ro) hmono ?_
-        (fun _ _ h => h) (fun _ _ _ _ h => h) _ m hf_in
-      intro p as bs ys m' Q' X' hPsi
-      rw [hacc] at hPsi
-      simpa [List.map_take] using codeSpecOfBounds_mono_env hmono p as bs ys m' Q' X' hPsi
-    · have hact_false : bsslStratActive f = false := Bool.eq_false_iff.mpr hact_f
-      simp only [hact_false, Bool.false_eq_true, ↓reduceIte] at hf_in
-      exact False.elim (hinact f List.mem_cons_self hact_false xs m P E (hmono _ _ _ _ _ _ _ hf_in))
+    simp only [and_self, ↓reduceDIte] at hf_in
+    refine wpRoInd_conseq (RoState.CodeExtends.refl ro) hmono ?_
+      (fun _ _ h => h) (fun _ _ _ _ h => h) _ m hf_in
+    intro p as bs ys m' Q' X' hPsi
+    rw [hacc] at hPsi
+    simpa [List.map_take] using codeSpecOfBounds_mono_env hmono p as bs ys m' Q' X' hPsi
   · intro fn as body hmem ro _ xs m Q hwp
     obtain ⟨pre, post, hsp⟩ := List.append_of_mem hmem
     let f : Fn := ⟨fn, as, [i64], body⟩
     obtain ⟨hwf, hcalls⟩ := hwfCalls pre f post hsp
-    obtain ⟨Γ_pre, acc_pre, hacc, hpre_eq, _, hinact, hfeq⟩ := hchainFns ro pre post f hsp
-    have hmem_fn : f ∈ M.fns := hsp ▸ List.mem_append_right _ List.mem_cons_self
-    have hactive_f : bsslStratActive f = true := by
-      have h1 := List.all_eq_true.mp hno_sh f hmem_fn
-      simpa [f] using h1
+    obtain ⟨Γ_pre, acc_pre, hacc, hpre_eq, _, hfeq⟩ := hchainFns ro pre post f hsp
     rw [hfeq]
     dsimp only [extendStratEnv]
-    simp only [hactive_f, ↓reduceIte, and_self, ↓reduceDIte]
+    simp only [and_self, ↓reduceDIte]
     have hΓ_ok : ∀ g gs grs, (g, gs, grs) ∈ pre.map Fn.sig →
         ∀ ys m' P' E', bsslStratEnv M indBudget bounds ro g gs grs ys m' P' E' →
           Γ_pre g gs grs ys m' P' E' := by
@@ -1016,15 +889,16 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
     have hΨ_ok : ∀ (cs ds : List Ty),
         exprHasIndSig cs ds (body (fun _ => Unit) (fun _ => Unit) (Tup.units as)) = true →
         ∀ p ys m' P' E',
-          stratifiedCodeSpec M (bsslStratEnv M indBudget bounds) indBudget bounds ro
+          stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets indBudget bounds ro
             p cs ds ys m' P' E' →
           codeSpecOfBounds ro Γ_pre indBudget acc_pre (fun _ _ _ _ _ _ _ => False)
             p cs ds ys m' P' E' := by
       intro cs ds hindSig p ys m' P' E' hspec
       rcases hspec with hf | ⟨e, he_mem, had, hcs_eq, hds_eq, hle, hG⟩
       · exact False.elim hf
-      · have he_zip : e ∈ (M.fns.zip (bounds.map Prod.snd)).map (fun q => (q.1.sig, q.2)) := by
-          have hrev := List.mem_reverse.mp he_mem
+      · obtain ⟨he_rev, he_tgt⟩ := List.mem_filter.mp he_mem
+        have he_zip : e ∈ (M.fns.zip (bounds.map Prod.snd)).map (fun q => (q.1.sig, q.2)) := by
+          have hrev := List.mem_reverse.mp he_rev
           have hzw : M.fns.zipWith (fun g b => (g.sig, b)) (bounds.map Prod.snd) =
               (M.fns.zip (bounds.map Prod.snd)).map (fun q => (q.1.sig, q.2)) := by
             rw [List.zip_eq_zipWith, List.map_zipWith]
@@ -1062,21 +936,14 @@ public theorem bsslStrat_fns_and_body_ok (M : Module) (indBudget : Nat) (bounds 
         · obtain ⟨q, hq, he_eq⟩ := List.mem_map.mp hpost_mem
           subst he_eq
           have gmem := (List.of_mem_zip hq).1
-          by_cases hact : bsslStratActive q.1 = true
-          · exfalso
-            have hind_mem := exprHasIndSig_mem_fnIndSigs f cs ds hindSig
-            have hdisj := moduleIndPostSigDisjoint_split bsslStratActive M.fns pre post f
-              hdisjPost hsp rfl q.1 gmem hact
-            have has_eq : q.1.as = cs := had
-            have hrs_eq : q.1.rs = ds := hcs_eq
-            have hsig_eq : (q.1.as, q.1.rs) = (cs, ds) := Prod.ext has_eq hrs_eq
-            exact hdisj (hsig_eq ▸ hind_mem)
-          · have hfalse : bsslStratActive q.1 = false := Bool.eq_false_iff.mpr hact
-            have has_eq : q.1.as = cs := had
-            have hrs_eq : q.1.rs = ds := hcs_eq
-            cases has_eq; cases hrs_eq
-            have hg_bot := hinact q.1 gmem hfalse ys m' P' E'
-            exact False.elim (hg_bot hG)
+          exfalso
+          have hind_mem := exprHasIndSig_mem_fnIndSigs f cs ds hindSig
+          have hdisj := moduleIndPostSigDisjointTargets_split targets M.fns pre post f
+            hdisjPost hsp rfl q.1 gmem he_tgt
+          have has_eq : q.1.as = cs := had
+          have hrs_eq : q.1.rs = ds := hcs_eq
+          have hsig_eq : (q.1.as, q.1.rs) = (cs, ds) := Prod.ext has_eq hrs_eq
+          exact hdisj (hsig_eq ▸ hind_mem)
     exact wpRoInd_agree_of_callsOk (hwf Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units as))
       hcalls hΓ_ok hΨ_ok m hwp
 
@@ -1085,194 +952,64 @@ private theorem hs_fsm_mem_full {g : Fn} (hg : g ∈ bssl_hs_fsm_fns) :
   simp only [bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, List.mem_append]
   exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hg)))))
 
+private theorem bsslNativeWrapperFns_callsOk :
+    Module.checkFnsCallsOk [] [] (bsslTls13FullMod.fns.map Fn.sig) bsslNativeWrapperFns = true := by
+  t_kernel_rfl
+
+private theorem bsslNativeWrapperFns_wf : ∀ fn ∈ bsslNativeWrapperFns, fn.Wf := by
+  intro fn hmem
+  simp only [bsslNativeWrapperFns, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact bsslNativeExpectFlight_wf
+  · exact bsslNativeExpectFlightInd_wf
+  · exact bsslNativeExpectFnAddr_wf
+  · exact bsslNativeHsProbe_wf
+  · exact bsslNativeMemzeroU8_wf
+  · exact bsslNativeCtZeroMask_wf
+  · exact bsslNativeRecBuildNonce_wf
+  · exact bsslNativeKsValidCipher_wf
+  · exact bsslNativeHsHkdfExtract_wf
+
 private theorem bsslTls13NativeMod_wf_calls :
     ∀ pre f post, bsslTls13NativeMod.fns = pre ++ f :: post →
       f.Wf ∧ f.callsOk (pre.map Fn.sig) [] := by
   intro pre f post hsp
-  have hfull_eq : bsslTls13NativeMod.fns = bsslTls13FullMod.fns ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-       bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn] := rfl
+  have hfull_eq : bsslTls13NativeMod.fns = bsslTls13FullMod.fns ++ bsslNativeWrapperFns := rfl
   rw [hfull_eq] at hsp
   by_cases hlt : pre.length < bsslTls13FullMod.fns.length
   · obtain ⟨post₀, hsp₀⟩ := list_append_split_left hsp hlt
     obtain ⟨hwf, hcalls, _⟩ := bsslTls13FullMod_calls_ro_wf_ok pre f post₀ hsp₀
     exact ⟨hwf, hcalls⟩
   · obtain ⟨rem, rfl, hsuf⟩ := list_append_split_right hsp (Nat.le_of_not_lt hlt)
-    have hm_expect : ("bssl_tls13_expect_flight", [i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslExpectFlightFn) (by
-        dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_hsexp : ("hs_expect_flight", [i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslHsExpectFlightFn) (by
-        dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_pm : ("bssl_tls13_protocol_method", [], [i64]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslTls13ProtocolMethodFn) (by
-        dsimp only [bsslTls13ProtocolMethodFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_hsrun : ("bssl_ssl_run_handshake", [i64, i64, i64, i64, i64], [i32]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslSslRunHandshakeFn) (by
-        dsimp only [bsslSslRunHandshakeFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    have hm_xm : ("bssl_default_x509_method", [], [i64]) ∈
-        bsslTls13FullMod.fns.map Fn.sig :=
-      List.mem_map_of_mem (hs_fsm_mem_full (g := bsslDefaultX509MethodFn) (by
-        dsimp only [bsslDefaultX509MethodFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-    cases rem with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hsuf
-      rcases hsuf with ⟨hfn, _⟩
-      subst hfn
-      refine ⟨bsslNativeExpectFlight_wf, ?_⟩
-      simp only [Fn.callsOk, Expr.callsOk, bsslNativeExpectFlightFn, bsslNativeExpectFlightBody,
-        List.map_append]
-      exact ⟨List.mem_append_left _ hm_expect, trivial⟩
-    | cons r1 rs1 =>
-      cases rs1 with
-      | nil =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-        rcases hsuf with ⟨_, hfn, _⟩
-        subst hfn
-        refine ⟨bsslNativeExpectFlightInd_wf, ?_⟩
-        simp only [Fn.callsOk, Expr.callsOk, bsslNativeExpectFlightIndFn,
-          bsslNativeExpectFlightIndBody, List.map_append]
-        exact ⟨List.mem_append_left _ hm_pm, List.mem_append_left _ hm_hsexp, trivial⟩
-      | cons r2 rs2 =>
-        cases rs2 with
-        | nil =>
-          simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-          rcases hsuf with ⟨_, _, hfn, _⟩
-          subst hfn
-          refine ⟨bsslNativeExpectFnAddr_wf, ?_⟩
-          simp [Fn.callsOk, Expr.callsOk, bsslNativeExpectFnAddrFn, bsslNativeExpectFnAddrBody]
-        | cons r3 rs3 =>
-          cases rs3 with
-          | nil =>
-            simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-            rcases hsuf with ⟨_, _, _, hfn, _⟩
-            subst hfn
-            refine ⟨bsslNativeHsProbe_wf, ?_⟩
-            simp only [Fn.callsOk, Expr.callsOk, bsslNativeHsProbeFn, bsslNativeHsProbeBody,
-              List.map_append]
-            exact ⟨List.mem_append_left _ hm_pm, List.mem_append_left _ hm_hsrun,
-              ⟨List.mem_append_left _ hm_xm, trivial, trivial⟩, trivial⟩
-          | cons _ _ =>
-            have hlen := congrArg List.length hsuf
-            simp at hlen
-
-private theorem bsslTls13ArmPureMod_noCallee :
-    (bsslTls13FullMod.fns.filter fun f => !bsslRelocDependentNames.contains f.name).all
-      (fun f => exprNoCallee bsslRelocDependentNames
-        (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as))) = true := by
-  t_kernel_rfl
-
-private theorem bsslTls13ArmPureMod_wf_calls :
-    ∀ pre f post, bsslTls13ArmPureMod.fns = pre ++ f :: post →
-      f.Wf ∧ f.callsOk (pre.map Fn.sig) [] := by
-  intro pre f post hsp
-  let pKeep : Fn → Bool := fun f => !bsslRelocDependentNames.contains f.name
-  have hfull_eq : bsslTls13ArmPureMod.fns = bsslTls13FullMod.fns.filter pKeep ++
-      [bsslNativeExpectFlightFn, bsslNativeExpectFnAddrFn] := rfl
-  rw [hfull_eq] at hsp
-  by_cases hlt : pre.length < (bsslTls13FullMod.fns.filter pKeep).length
-  · obtain ⟨post₀, hsp₀⟩ := list_append_split_left hsp hlt
-    obtain ⟨pre₀, post₁, hsp_full, hflt_pre⟩ := list_filter_split_prefix pKeep
-      bsslTls13FullMod.fns pre post₀ f hsp₀
-    obtain ⟨hwf, hcalls, _⟩ := bsslTls13FullMod_calls_ro_wf_ok pre₀ f post₁ hsp_full
-    refine ⟨hwf, ?_⟩
-    have hf_kept : f ∈ bsslTls13FullMod.fns.filter pKeep := by
-      rw [hsp₀]; exact List.mem_append_right _ List.mem_cons_self
-    have hno := List.all_eq_true.mp bsslTls13ArmPureMod_noCallee f hf_kept
-    refine expr_callsOk_filter bsslRelocDependentNames (fun s hs hnot => ?_) _ hno hcalls
-    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hs
-    have hnot' : bsslRelocDependentNames.contains g.name = false := hnot
-    have hpg : pKeep g = true := by dsimp only [pKeep]; rw [hnot']; rfl
-    have hg_flt : g ∈ pre := by
-      rw [← hflt_pre]
-      exact List.mem_filter.mpr ⟨hg, hpg⟩
-    exact List.mem_map_of_mem hg_flt
-  · obtain ⟨rem, rfl, hsuf⟩ := list_append_split_right hsp (Nat.le_of_not_lt hlt)
-    have hm_expect : ("bssl_tls13_expect_flight", [i64], [i32]) ∈
-        (bsslTls13FullMod.fns.filter pKeep).map Fn.sig :=
-      List.mem_map_of_mem (List.mem_filter.mpr ⟨hs_fsm_mem_full (g := bsslExpectFlightFn) (by
-        dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
-        repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem), by decide⟩)
-    cases rem with
-    | nil =>
-      simp only [List.nil_append, List.cons.injEq] at hsuf
-      rcases hsuf with ⟨hfn, _⟩
-      subst hfn
-      refine ⟨bsslNativeExpectFlight_wf, ?_⟩
-      simp only [Fn.callsOk, Expr.callsOk, bsslNativeExpectFlightFn, bsslNativeExpectFlightBody,
-        List.map_append]
-      exact ⟨List.mem_append_left _ hm_expect, trivial⟩
-    | cons r1 rs1 =>
-      cases rs1 with
-      | nil =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-        rcases hsuf with ⟨_, hfn, _⟩
-        subst hfn
-        refine ⟨bsslNativeExpectFnAddr_wf, ?_⟩
-        simp [Fn.callsOk, Expr.callsOk, bsslNativeExpectFnAddrFn, bsslNativeExpectFnAddrBody]
-      | cons _ _ =>
-        have hlen := congrArg List.length hsuf
-        simp at hlen
+    have hc := Module.checkFnsCallsOk_ok [] [] bsslTls13FullMod.fns bsslNativeWrapperFns
+      rem f post bsslNativeWrapperFns_callsOk hsuf
+    exact ⟨bsslNativeWrapperFns_wf f (hsuf ▸ by simp), by simpa [List.map_append] using hc⟩
 
 public theorem bsslTls13NativeMod_indPostSigDisjoint :
-    moduleIndPostSigDisjoint bsslStratActive bsslTls13NativeMod.fns = true := by
+    moduleIndPostSigDisjointTargets (addrTakenSyms bsslTls13NativeMod)
+      bsslTls13NativeMod.fns = true := by
   t_kernel_rfl
 
-public theorem bsslTls13NativeMod_noSh :
-    bsslTls13NativeMod.fns.all (fun g => bsslStratActive g || !(g.rs == [i64])) = true := by
-  t_kernel_rfl
-
-public theorem bsslTls13ArmPureMod_indPostSigDisjoint :
-    moduleIndPostSigDisjoint bsslStratActive bsslTls13ArmPureMod.fns = true := by
-  t_kernel_rfl
-
-public theorem bsslTls13ArmPureMod_noSh :
-    bsslTls13ArmPureMod.fns.all (fun g => bsslStratActive g || !(g.rs == [i64])) = true := by
-  t_kernel_rfl
-
-/-- Stratified certification bundle for `bsslTls13NativeMod` under any compiled `bounds`. -/
+/-- Stratified certification bundle for `bsslTls13NativeMod` under any compiled `bounds`
+(`100%` of functions active, `0` exclusions). -/
 public theorem bsslTls13NativeMod_strat_ok (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) :
     StratifiedFnsOk bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds ∧
-    StratifiedBodyOk bsslTls13NativeMod
-      (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds :=
-  bsslStrat_fns_and_body_ok bsslTls13NativeMod indBudget bounds
+    StratifiedBodyOkTargets bsslTls13NativeMod
+      (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+      (addrTakenSyms bsslTls13NativeMod) indBudget bounds :=
+  bsslStrat_fns_and_body_ok bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod) indBudget bounds
     (List.nodup_append.mp (List.nodup_append.mp bsslTls13NativeMod_allNamesNodup).1).1
     hlen bsslTls13NativeMod_wf_calls bsslTls13NativeMod_indPostSigDisjoint
-    bsslTls13NativeMod_noSh
-
-/-- Stratified certification bundle for `bsslTls13ArmPureMod` under any compiled `bounds`. -/
-public theorem bsslTls13ArmPureMod_strat_ok (indBudget : Nat) (bounds : List (Sym × Nat))
-    (hlen : bounds.length = bsslTls13ArmPureMod.fns.length) :
-    StratifiedFnsOk bsslTls13ArmPureMod
-      (bsslStratEnv bsslTls13ArmPureMod indBudget bounds) indBudget bounds ∧
-    StratifiedBodyOk bsslTls13ArmPureMod
-      (bsslStratEnv bsslTls13ArmPureMod indBudget bounds) indBudget bounds :=
-  bsslStrat_fns_and_body_ok bsslTls13ArmPureMod indBudget bounds
-    (List.nodup_append.mp (List.nodup_append.mp bsslTls13ArmPureMod_allNamesNodup).1).1
-    hlen bsslTls13ArmPureMod_wf_calls bsslTls13ArmPureMod_indPostSigDisjoint
-    bsslTls13ArmPureMod_noSh
 
 /-! ## 4. Closed BoringSSL Handshake & Constant-Time `WP` Bridges -/
 
-private theorem nat_mem_of_find?_eq {α : Type _} {p : α → Bool} {xs : List α} {x : α}
-    (h : xs.find? p = some x) : x ∈ xs := List.mem_of_find?_eq_some h
-
-/-- Lift a closed `[i64]`-signature `WP` predicate into `bsslStratEnv` for ANY module `M`
+/-- Lift a closed `WP` predicate into `bsslStratEnv` for ANY module `M`
 containing `g` at a suffix position (`M.fns = pre ++ g :: post`). -/
 public theorem bsslStratEnv_of_split {M : Module} {indBudget : Nat} {bounds : List (Sym × Nat)}
     {ro : RoState} (hnd : (M.fns.map Fn.name).Nodup) (hlen : bounds.length = M.fns.length)
-    {pre post : List Fn} {g : Fn} (hsp : M.fns = pre ++ g :: post) (hact : bsslStratActive g = true)
+    {pre post : List Fn} {g : Fn} (hsp : M.fns = pre ++ g :: post)
     {xs : Tup Val g.as} {m : Mem 64} {Q : Post g.rs} {X : XPost}
     (hwp : ∀ Γ_pre acc_pre,
       acc_pre = (pre.zipWith (fun q b => (q.sig, b))
@@ -1299,7 +1036,7 @@ public theorem bsslStratEnv_of_split {M : Module} {indBudget : Nat} {bounds : Li
     simp only [List.length_drop, List.length_nil] at hl
     simp only [List.length_cons] at hsplitLen; omega
   | cons bg btail =>
-    let Γ_pre := stratChainAux bsslStratActive ro indBudget
+    let Γ_pre := stratChainAux ro indBudget
       (pre.zip ((bounds.map Prod.snd).take pre.length)) [] (fun _ _ _ _ _ _ _ => False)
     let acc_pre := (pre.zip ((bounds.map Prod.snd).take pre.length)).reverse.map
       (fun p => (p.1.sig, p.2))
@@ -1315,11 +1052,10 @@ public theorem bsslStratEnv_of_split {M : Module} {indBudget : Nat} {bounds : Li
         exact hdisj q.name (List.mem_map_of_mem hq) p.1.name
           (List.mem_map_of_mem (List.of_mem_zip hp).1) hpn.symm
       have hfull : bsslStratEnv M indBudget bounds ro =
-          stratChainAux bsslStratActive ro indBudget ((g :: post).zip (bg :: btail))
-            acc_pre Γ_pre := by
+          stratChainAux ro indBudget ((g :: post).zip (bg :: btail)) acc_pre Γ_pre := by
         dsimp only [bsslStratEnv]; rw [hzip, hd, stratChainAux_append]
         simp only [List.append_nil]; rfl
-      rw [hfull, stratChainAux_notin _ _ _ _ _ _ _ _ _ hnotin]
+      rw [hfull, stratChainAux_notin _ _ _ _ _ _ _ _ hnotin]
     have hg_notin : g.name ∉ (post.zip btail).map (fun p => p.1.name) := by
       have h1 : (pre.map Fn.name ++ (g :: post).map Fn.name).Nodup := by
         simpa [hsp, List.map_append] using hnd
@@ -1328,17 +1064,15 @@ public theorem bsslStratEnv_of_split {M : Module} {indBudget : Nat} {bounds : Li
       obtain ⟨p, hp, hpn⟩ := List.mem_map.mp hm
       exact hnd_g.1 (hpn ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
     have hfull : bsslStratEnv M indBudget bounds ro =
-        stratChainAux bsslStratActive ro indBudget ((g :: post).zip (bg :: btail))
-          acc_pre Γ_pre := by
+        stratChainAux ro indBudget ((g :: post).zip (bg :: btail)) acc_pre Γ_pre := by
       dsimp only [bsslStratEnv]; rw [hzip, hd, stratChainAux_append]
       simp only [List.append_nil]; rfl
     rw [hfull, List.zip_cons_cons]
-    change stratChainAux bsslStratActive ro indBudget (post.zip btail) ((g.sig, bg) :: acc_pre)
-        (extendStratEnv bsslStratActive ro indBudget acc_pre g Γ_pre) g.name g.as g.rs xs m Q X
-    rw [stratChainAux_notin bsslStratActive ro indBudget (post.zip btail) _ _
-      g.name g.as g.rs hg_notin]
+    change stratChainAux ro indBudget (post.zip btail) ((g.sig, bg) :: acc_pre)
+        (extendStratEnv ro indBudget acc_pre g Γ_pre) g.name g.as g.rs xs m Q X
+    rw [stratChainAux_notin ro indBudget (post.zip btail) _ _ g.name g.as g.rs hg_notin]
     dsimp only [extendStratEnv]
-    simp only [hact, ↓reduceIte, and_self, ↓reduceDIte]
+    simp only [and_self, ↓reduceDIte]
     exact hwp Γ_pre acc_pre (by simp [acc_pre, List.map_reverse, List.zip_eq_zipWith,
       List.map_zipWith]) hpre_eq
 
@@ -1368,7 +1102,7 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
   have hmOut : (Eq (outLenBytes.At outLenPtr) ⋆
       (Eq (Int.toBytes 4 (14#32 : BitVec 32).toInt |>.At hsPtr) ⋆
        Eq (Int.toBytes 4 waitV.toInt |>.At (hsPtr + 4#64)) ⋆
-       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m := sep_cast hm (by ac_rfl)
+       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m := by fperm hm
   have hstOut : storeOk m i64 outLenPtr :=
     ⟨_, Mem.loadInt_sep outLenBytes outLenPtr 8 _ m hmOut holen (by decide)⟩
   refine ⟨hstOut, ?_⟩
@@ -1381,8 +1115,8 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
   have hm1_dead : (Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆
       (Eq (Int.toBytes 8 (0#64 : BitVec 64).toInt |>.At outLenPtr) ⋆
        Eq (Int.toBytes 4 (14#32 : BitVec 32).toInt |>.At hsPtr) ⋆
-       Eq (Int.toBytes 4 waitV.toInt |>.At (hsPtr + 4#64)) ⋆ R)) m1 :=
-    sep_cast hm1_raw (by ac_rfl)
+       Eq (Int.toBytes 4 waitV.toInt |>.At (hsPtr + 4#64)) ⋆ R)) m1 := by
+    fperm hm1_raw
   have hldDead : loadVal (roLoadMem ro.mem m1) i8 (hsPtr + BitVec.ofInt 64 23) = some 0#8 := by
     have h23 : hsPtr + BitVec.ofInt 64 23 = hsPtr + 23#64 := rfl
     rw [h23]
@@ -1395,8 +1129,8 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
   have hm1_st : (Eq (Int.toBytes 4 (14#32 : BitVec 32).toInt |>.At hsPtr) ⋆
       (Eq (Int.toBytes 8 (0#64 : BitVec 64).toInt |>.At outLenPtr) ⋆
        Eq (Int.toBytes 4 waitV.toInt |>.At (hsPtr + 4#64)) ⋆
-       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m1 :=
-    sep_cast hm1_raw (by ac_rfl)
+       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m1 := by
+    fperm hm1_raw
   have hldSt : loadVal (roLoadMem ro.mem m1) i32 hsPtr = some 14#32 := by
     apply loadVal_roLoadMem_of_mem
     have hbv := loadVal_toBytes_bits (n := 32) (by decide) hm1_st
@@ -1404,8 +1138,8 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
   have hm1_wait : (Eq (Int.toBytes 4 waitV.toInt |>.At (hsPtr + 4#64)) ⋆
       (Eq (Int.toBytes 8 (0#64 : BitVec 64).toInt |>.At outLenPtr) ⋆
        Eq (Int.toBytes 4 (14#32 : BitVec 32).toInt |>.At hsPtr) ⋆
-       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m1 :=
-    sep_cast hm1_raw (by ac_rfl)
+       Eq ([UInt8.ofBitVec 0#8].At (hsPtr + 23#64)) ⋆ R)) m1 := by
+    fperm hm1_raw
   have hstWait : storeOk m1 i32 (hsPtr + BitVec.ofInt 64 4) := by
     have h4 : hsPtr + BitVec.ofInt 64 4 = hsPtr + 4#64 := rfl
     rw [h4]
@@ -1449,7 +1183,7 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
     | some a, some b => obs.rc = (if a = b then 1#64 else 0#64) ∧ obs.outs = #[]
     | _, _ => False
 
-/-- ABI for `bssl_native_expect_flight[_ind|_fnaddr](hs)`: one `SSL_HANDSHAKE` (`2248` B) buffer. -/
+/-- ABI for `bssl_native_expect_flight[_ind|_fnaddr](hs)`: one `SSL_HANDSHAKE` buffer. -/
 @[expose] public def bsslExpectFlightAbi : NativeAbi :=
   { args := #[.ptr 0], scratch := #[], outs := #[] }
 
@@ -1458,7 +1192,7 @@ public theorem bssl_tls13_client_step_done_wp (ro : RoState) (Γ : Env) (Ψ : Co
     nativeArenaDom bsslExpectFlightAbi 65536 ins &&
     decide (ins.size = 1) &&
     match ins[0]? with
-    | some bs => decide (bs.length = 2248)
+    | some bs => decide (bs.length = SSL_HANDSHAKE.sizeof)
     | none => false
 
 @[expose] public def bsslExpectFlightPost : NativePost :=
@@ -1475,10 +1209,10 @@ private theorem nativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeInput
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
   exact ⟨h.1, Nat.le_trans h.2 (by unfold maxNativeArenaBytes; decide)⟩
 
-private theorem bsslCtMemeq_callSpec_gen (M : Module) (indBudget : Nat) (bounds : List (Sym × Nat))
-    (hmem : bsslCtMemeqFn ∈ M.fns) :
+private theorem bsslCtMemeq_callSpec_gen (M : Module) (targets : List Sym) (indBudget : Nat)
+    (bounds : List (Sym × Nat)) (hmem : bsslCtMemeqFn ∈ M.fns) :
     QbeCallSpecRoAt M (bsslStratEnv M indBudget bounds)
-      (stratifiedCodeSpec M (bsslStratEnv M indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets indBudget bounds)
       "bssl_ct_memeq" bsslCtMemeqAbi bsslCtMemeqDom bsslCtMemeqPost := by
   refine ⟨bssl_ct_memeq_body, hmem, by decide,
     fun _ hdom => nativeArenaDom_65536_to_max ((Bool.and_eq_true _ _).mp
@@ -1513,43 +1247,35 @@ private theorem bsslCtMemeq_callSpec_gen (M : Module) (indBudget : Nat) (bounds 
             have hnw := hnwi b0 List.mem_cons_self; omega
           have hm1 : (Eq (b0.2.At b0.1) ⋆ Eq (b1.2.At b1.1)) m := by
             simpa [arenaMem, sep_emp, emp_sep] using hm
-          have hm2 : (Eq (b1.2.At b1.1) ⋆ Eq (b0.2.At b0.1)) m :=
-            sep_cast hm1 (by ac_rfl)
+          have hm2 : (Eq (b1.2.At b1.1) ⋆ Eq (b0.2.At b0.1)) m := by
+            fperm hm1
           dsimp only [bsslCtMemeqAbi, nativeArgs, evalNativeArg]
           have hwp := bssl_ct_memeq_wp ro (bsslStratEnv M indBudget bounds ro)
-            (stratifiedCodeSpec M (bsslStratEnv M indBudget bounds) indBudget bounds ro)
-            b0.1 b1.1 b0.2 b1.2 _ _ m hlen_eq hlenLt hm1 hm2
+            (stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets
+              indBudget bounds ro)
+            (b0.1, b1.1, BitVec.ofNat 64 b0.2.length, ()) m
             (fun r m' => ∃ outs, ArenaReadsOuts m' [] bsslCtMemeqAbi.outs outs ∧
               bsslCtMemeqPost ins ⟨r.1, outs⟩)
             (fun _ _ _ _ => False)
-            ⟨#[], ⟨rfl, fun _ hj => by simp [bsslCtMemeqAbi] at hj⟩, by
-              simp only [bsslCtMemeqPost, Array.getElem?_eq_getElem hlt0,
-                Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, true_and]⟩
+            ⟨b0.2, b1.2, _, _, by simp [Nat.mod_eq_of_lt hlenLt],
+              by rw [← hlen_eq]; simp [Nat.mod_eq_of_lt hlenLt], hm1, hm2,
+              ⟨#[], ⟨rfl, fun _ hj => by simp [bsslCtMemeqAbi] at hj⟩, by
+                simp only [bsslCtMemeqPost, Array.getElem?_eq_getElem hlt0,
+                  Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, true_and]⟩⟩
           exact hwp
 
 public theorem bsslCtMemeq_native_callSpec (indBudget : Nat) (bounds : List (Sym × Nat)) :
     QbeCallSpecRoAt bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
-        (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
+        (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+        (addrTakenSyms bsslTls13NativeMod) indBudget bounds)
       "bssl_ct_memeq" bsslCtMemeqAbi bsslCtMemeqDom bsslCtMemeqPost :=
-  bsslCtMemeq_callSpec_gen bsslTls13NativeMod indBudget bounds (by
+  bsslCtMemeq_callSpec_gen bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod)
+    indBudget bounds (by
     simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-      List.mem_append, List.mem_cons]
+      List.mem_append]
     left; right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
-    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
-
-public theorem bsslCtMemeq_armPure_callSpec (indBudget : Nat) (bounds : List (Sym × Nat)) :
-    QbeCallSpecRoAt bsslTls13ArmPureMod
-      (bsslStratEnv bsslTls13ArmPureMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13ArmPureMod
-        (bsslStratEnv bsslTls13ArmPureMod indBudget bounds) indBudget bounds)
-      "bssl_ct_memeq" bsslCtMemeqAbi bsslCtMemeqDom bsslCtMemeqPost :=
-  bsslCtMemeq_callSpec_gen bsslTls13ArmPureMod indBudget bounds (by
-    simp only [bsslTls13ArmPureMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-      List.mem_append, List.mem_filter]
-    left; refine ⟨?_, by decide⟩
-    right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
 public theorem cert_ui8_toBytes_one (b : UInt8) :
@@ -1573,12 +1299,17 @@ public theorem cert_ui8_zext32_eq_zero_iff (b : UInt8) :
     rwa [UInt8.ofNat_toNat] at hb0
   · intro h; subst h; rfl
 
+public theorem cert_hs_sizeof_bounds :
+    40 ≤ SSL_HANDSHAKE.sizeof ∧ SSL_HANDSHAKE.sizeof ≤ 65536 := by
+  decide
+
 public theorem cert_sep_slice_focus_23 (p : BitVec 64) (bs : List UInt8)
-    (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = 2248)
+    (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = SSL_HANDSHAKE.sizeof)
     (hm : (Eq (bs.At p) ⋆ R) m) :
     (Eq (((bs.drop 23).take 1).At (p + 23#64)) ⋆
       (Eq ((bs.drop 24).At (p + 23#64 + 1#64)) ⋆
         (Eq ((bs.take 23).At p) ⋆ R))) m := by
+  have ⟨hhsLo, hhsHi⟩ := cert_hs_sizeof_bounds
   let hpref := bs.take 23
   let mid := (bs.drop 23).take 1
   let htail := bs.drop 24
@@ -1599,23 +1330,24 @@ public theorem cert_sep_slice_focus_23 (p : BitVec 64) (bs : List UInt8)
     rw [List.length_append] at hl; omega)
   rw [hprefl] at ha1
   have hsep2 : (Eq (hpref.At p) ⋆ Eq ((mid ++ htail).At (p + 23#64)) ⋆ R) m := by
-    rw [ha1] at hsep1; exact sep_cast hsep1 (by ac_rfl)
+    rw [ha1] at hsep1; fperm hsep1
   have h2len : mid.length + htail.length ≤ 2 ^ 64 := by
     dsimp only [mid, htail]; simp; omega
   have ha2 := Mem.At_append_sep mid htail (p + 23#64) h2len
   rw [hml] at ha2
   have h2 : ((Eq (hpref.At p) ⋆ (Eq (mid.At (p + 23#64)) ⋆
       Eq (htail.At (p + 23#64 + 1#64)))) ⋆ R) m := by
-    rw [← ha2]; exact sep_cast hsep2 (by ac_rfl)
+    rw [← ha2]; fperm hsep2
   dsimp only [hpref, mid, htail] at h2 ⊢
-  exact sep_cast h2 (by ac_rfl)
+  fperm h2
 
 private theorem bssl_tls13_expect_flight_bytes_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hsPtr : BitVec 64) (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
-    (hlen : bs.length = 2248) (hm : (Eq (bs.At hsPtr) ⋆ R) m)
+    (hlen : bs.length = SSL_HANDSHAKE.sizeof) (hm : (Eq (bs.At hsPtr) ⋆ R) m)
     (Q : Post [i32]) (X : XPost)
     (hQ : Q (if bs.getD 23 0 == 0 then 1#32 else 0#32, ()) m) :
     Func.wpRoInd ro Γ Ψ bssl_tls13_expect_flight_body (hsPtr, ()) m Q X := by
+  have ⟨hhsLo, _⟩ := cert_hs_sizeof_bounds
   dsimp only [Func.wpRoInd, bssl_tls13_expect_flight_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
     vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64]
   have htake : (bs.drop 23).take 1 = [bs.getD 23 0] := by
@@ -1653,13 +1385,13 @@ private theorem bssl_tls13_expect_flight_bytes_wp (ro : RoState) (Γ : Env) (Ψ 
     simp only [hzf, Bool.false_eq_true, ↓reduceIte] at hQ
     exact ⟨fun he => absurd he hz, fun _ => hc.1 (0#32, ()) m hQ⟩
 
-private theorem bsslExpectFlight_common (M : Module) (indBudget : Nat)
+private theorem bsslExpectFlight_common (M : Module) (targets : List Sym) (indBudget : Nat)
     (bounds : List (Sym × Nat)) (hnd : (M.fns.map Fn.name).Nodup)
     (hlen : bounds.length = M.fns.length)
     (hmem_w : bsslNativeExpectFlightFn ∈ M.fns)
     {pre post : List Fn} (hsp_e : M.fns = pre ++ bsslExpectFlightFn :: post) :
     QbeCallSpecRoAt M (bsslStratEnv M indBudget bounds)
-      (stratifiedCodeSpec M (bsslStratEnv M indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets indBudget bounds)
       "bssl_native_expect_flight" bsslExpectFlightAbi bsslExpectFlightDom bsslExpectFlightPost := by
   refine ⟨bsslNativeExpectFlightBody, hmem_w, by decide,
     fun _ hdom => nativeArenaDom_65536_to_max ((Bool.and_eq_true _ _).mp
@@ -1668,7 +1400,7 @@ private theorem bsslExpectFlight_common (M : Module) (indBudget : Nat)
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have hhsLen := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
@@ -1682,15 +1414,15 @@ private theorem bsslExpectFlight_common (M : Module) (indBudget : Nat)
       | cons _ _ => simp [bsslExpectFlightAbi] at hscrLen
       | nil =>
         have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-        have hlenB : b0.2.length = 2248 := by
+        have hlenB : b0.2.length = SSL_HANDSHAKE.sizeof := by
           rw [hb0]
-          simpa [Array.getElem?_eq_getElem hlt0] using h2248
+          simpa [Array.getElem?_eq_getElem hlt0] using hhsLen
         have hm1 : (Eq (b0.2.At b0.1) ⋆ emp) m := by simpa [arenaMem, sep_emp] using hm
         dsimp only [Func.wpRoInd, bsslNativeExpectFlightBody, wpRoInd, op1, Op.wp, OpCode.wp,
           vals, Arg.val, i64, bsslExpectFlightAbi, nativeArgs, evalNativeArg]
         refine ⟨fun r m' => r.1 = (if b0.2.getD 23 0 == 0 then 1#32 else 0#32) ∧ m' = m,
           fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ hf => hf⟩
-        · exact bsslStratEnv_of_split hnd hlen hsp_e (by decide) (fun _ _ _ _ =>
+        · exact bsslStratEnv_of_split hnd hlen hsp_e (fun _ _ _ _ =>
             bssl_tls13_expect_flight_bytes_wp ro _ _ b0.1 b0.2 emp m hlenB hm1 _ _ ⟨rfl, rfl⟩)
         · rintro ⟨r, ⟨⟩⟩ m' ⟨hr, rfl⟩
           dsimp only at hr
@@ -1705,45 +1437,32 @@ private theorem bsslExpectFlightFn_mem_full : bsslExpectFlightFn ∈ bsslTls13Fu
     dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
-public theorem bsslExpectFlight_armPure_callSpec (indBudget : Nat) (bounds : List (Sym × Nat))
-    (hlen : bounds.length = bsslTls13ArmPureMod.fns.length) :
-    QbeCallSpecRoAt bsslTls13ArmPureMod
-      (bsslStratEnv bsslTls13ArmPureMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13ArmPureMod
-        (bsslStratEnv bsslTls13ArmPureMod indBudget bounds) indBudget bounds)
-      "bssl_native_expect_flight" bsslExpectFlightAbi bsslExpectFlightDom bsslExpectFlightPost := by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem (by
-    dsimp only [bsslTls13ArmPureMod]
-    exact List.mem_append_left _ (List.mem_filter.mpr ⟨bsslExpectFlightFn_mem_full, by decide⟩) :
-      bsslExpectFlightFn ∈ bsslTls13ArmPureMod.fns)
-  exact bsslExpectFlight_common bsslTls13ArmPureMod indBudget bounds
-    (List.nodup_append.mp (List.nodup_append.mp bsslTls13ArmPureMod_allNamesNodup).1).1
-    hlen (by dsimp only [bsslTls13ArmPureMod]; exact List.mem_append_right _ List.mem_cons_self) hsp
-
 public theorem bsslExpectFlight_native_callSpec (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) :
     QbeCallSpecRoAt bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
-        (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
+        (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+        (addrTakenSyms bsslTls13NativeMod) indBudget bounds)
       "bssl_native_expect_flight" bsslExpectFlightAbi bsslExpectFlightDom bsslExpectFlightPost := by
   obtain ⟨pre, post, hsp⟩ := List.append_of_mem (by
     dsimp only [bsslTls13NativeMod]
     exact List.mem_append_left _ bsslExpectFlightFn_mem_full :
       bsslExpectFlightFn ∈ bsslTls13NativeMod.fns)
-  exact bsslExpectFlight_common bsslTls13NativeMod indBudget bounds
+  exact bsslExpectFlight_common bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod)
+    indBudget bounds
     (List.nodup_append.mp (List.nodup_append.mp bsslTls13NativeMod_allNamesNodup).1).1
     hlen (by dsimp only [bsslTls13NativeMod]; exact List.mem_append_right _ List.mem_cons_self) hsp
 
 /-- Direct `Func.wpRoInd` specification for `bssl_native_expect_flight_fnaddr` under any
-stratified module `M` once `ro.codeAddr "bssl_tls13_expect_flight" = some fp` is supplied by
-the host image loader (`RoHostBuildOk.host_loaded`). -/
-public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
+stratified module `M` once `ro.codeAddr "bssl_tls13_expect_flight" = some fp` is supplied. -/
+public theorem bsslExpectFlightFnAddr_wp (M : Module) (targets : List Sym) (indBudget : Nat)
     (bounds : List (Sym × Nat)) (hnd : (M.fns.map Fn.name).Nodup)
     (hlen : bounds.length = M.fns.length)
     {pre post : List Fn} (hsp_e : M.fns = pre ++ bsslExpectFlightFn :: post)
     (hb_e : ∃ b ≤ indBudget, (bsslExpectFlightFn.sig, b) ∈
-      (M.fns.zipWith (fun g bd => (g.sig, bd)) (bounds.map Prod.snd)).reverse)
+      ((M.fns.zipWith (fun g bd => (g.sig, bd)) (bounds.map Prod.snd)).reverse.filter
+        (fun e => targets.contains e.1.1)))
     (ro : RoState) (_hconf : RoConformsAt M ro)
     (hfp_ex : ∃ fp, ro.codeAddr "bssl_tls13_expect_flight" = some fp)
     (ins : NativeInputs) (hdom : bsslExpectFlightDom ins = true)
@@ -1752,7 +1471,7 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
     (hscr : ArenaMatchesScratch scrBufs bsslExpectFlightAbi.scratch)
     (m : Mem 64) (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) :
     Func.wpRoInd ro (bsslStratEnv M indBudget bounds ro)
-      (stratifiedCodeSpec M (bsslStratEnv M indBudget bounds) indBudget bounds ro)
+      (stratifiedCodeSpecTargets M (bsslStratEnv M indBudget bounds) targets indBudget bounds ro)
       bsslNativeExpectFnAddrBody (nativeArgs inBufs scrBufs bsslExpectFlightAbi.args.toList) m
       (fun rets m' => ∃ outs : NativeOutputs,
         ArenaReadsOuts m' scrBufs bsslExpectFlightAbi.outs outs ∧
@@ -1761,7 +1480,7 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have hhsLen := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, _⟩ := hscr
@@ -1775,8 +1494,8 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
       | cons _ _ => simp [bsslExpectFlightAbi] at hscrLen
       | nil =>
         have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-        have hlenB : b0.2.length = 2248 := by
-          rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2248
+        have hlenB : b0.2.length = SSL_HANDSHAKE.sizeof := by
+          rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using hhsLen
         have hm1 : (Eq (b0.2.At b0.1) ⋆ emp) m := by simpa [arenaMem, sep_emp] using hm
         obtain ⟨fp, hfp⟩ := hfp_ex
         obtain ⟨bd, hle, hmem_bd⟩ := hb_e
@@ -1787,7 +1506,7 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
           fun _ _ _ _ => False,
           Or.inr ⟨(bsslExpectFlightFn.sig, bd), hmem_bd, rfl, rfl, hle, hfp, ?_⟩,
           ?_, fun _ _ _ _ hf => hf⟩
-        · exact bsslStratEnv_of_split hnd hlen hsp_e (by decide) (fun _ _ _ _ =>
+        · exact bsslStratEnv_of_split hnd hlen hsp_e (fun _ _ _ _ =>
             bssl_tls13_expect_flight_bytes_wp ro _ _ b0.1 b0.2 emp m hlenB hm1 _ _ ⟨rfl, rfl⟩)
         · rintro ⟨r, ⟨⟩⟩ m' ⟨hr, rfl⟩
           dsimp only at hr
@@ -1797,87 +1516,31 @@ public theorem bsslExpectFlightFnAddr_wp (M : Module) (indBudget : Nat)
           simpa only [bsslExpectFlightPost, Array.getElem?_eq_getElem hlt0, ← hb0, and_true]
             using hz_ext
 
-/-- Stratified split + bound witness for `bssl_native_expect_flight_fnaddr` on
-`bsslTls13ArmPureMod`, ready for direct `RoHostBuildOk.lift_roRel` realization on AArch64. -/
-public theorem bsslExpectFlightFnAddr_armPure_wp (indBudget : Nat) (bounds : List (Sym × Nat))
-    (hlen : bounds.length = bsslTls13ArmPureMod.fns.length)
-    (hb_names : bounds.map Prod.fst = bsslTls13ArmPureMod.fns.map Fn.name)
-    (hb_ef : bsslTargetsBounded ["bssl_tls13_expect_flight"] indBudget bounds = true)
-    (ro : RoState) (hconf : RoConformsAt bsslTls13ArmPureMod ro)
-    (hfp_ex : ∃ fp, ro.codeAddr "bssl_tls13_expect_flight" = some fp)
-    (ins : NativeInputs) (hdom : bsslExpectFlightDom ins = true)
-    (inBufs scrBufs : List (BitVec 64 × List UInt8))
-    (hin : ArenaMatchesInputs inBufs ins)
-    (hscr : ArenaMatchesScratch scrBufs bsslExpectFlightAbi.scratch)
-    (m : Mem 64) (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) :
-    Func.wpRoInd ro (bsslStratEnv bsslTls13ArmPureMod indBudget bounds ro)
-      (stratifiedCodeSpec bsslTls13ArmPureMod
-        (bsslStratEnv bsslTls13ArmPureMod indBudget bounds) indBudget bounds ro)
-      bsslNativeExpectFnAddrBody (nativeArgs inBufs scrBufs bsslExpectFlightAbi.args.toList) m
-      (fun rets m' => ∃ outs : NativeOutputs,
-        ArenaReadsOuts m' scrBufs bsslExpectFlightAbi.outs outs ∧
-        bsslExpectFlightPost ins ⟨rets.1, outs⟩)
-      (fun _ _ _ _ => False) := by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem (by
-    dsimp only [bsslTls13ArmPureMod]
-    exact List.mem_append_left _ (List.mem_filter.mpr ⟨bsslExpectFlightFn_mem_full, by decide⟩) :
-      bsslExpectFlightFn ∈ bsslTls13ArmPureMod.fns)
-  have hb_ex : ∃ b ≤ indBudget, (bsslExpectFlightFn.sig, b) ∈
-      (bsslTls13ArmPureMod.fns.zipWith (fun g bd => (g.sig, bd))
-        (bounds.map Prod.snd)).reverse := by
-    have hm : bsslExpectFlightFn ∈ bsslTls13ArmPureMod.fns :=
-      hsp ▸ List.mem_append_right _ List.mem_cons_self
-    obtain ⟨i, hi, heq⟩ := List.mem_iff_getElem.mp hm
-    have hi_bd : i < (bounds.map Prod.snd).length := by simp [hlen]; exact hi
-    refine ⟨(bounds.map Prod.snd)[i], ?_, ?_⟩
-    · have hnm : bounds[i].1 = "bssl_tls13_expect_flight" := by
-        have hgi := congrArg (·[i]?) hb_names
-        simp only [List.getElem?_map, List.getElem?_eq_getElem (by omega : i < bounds.length),
-          List.getElem?_eq_getElem hi, heq, Option.map_some, Option.some.injEq] at hgi
-        simpa [bsslExpectFlightFn, bssl_tls13_expect_flight] using hgi
-      have hbt := List.all_eq_true.mp hb_ef bounds[i] (List.getElem_mem (by omega))
-      simp only [hnm, List.contains_cons, List.contains_nil, Bool.or_false,
-        BEq.refl, Bool.not_true, Bool.false_or] at hbt
-      simpa using Nat.le_of_ble_eq_true hbt
-    · rw [List.mem_reverse]
-      have hmem_zw : (bsslTls13ArmPureMod.fns[i].sig, (bounds.map Prod.snd)[i]) ∈
-          bsslTls13ArmPureMod.fns.zipWith (fun g bd => (g.sig, bd)) (bounds.map Prod.snd) := by
-        rw [List.mem_iff_getElem]
-        exact ⟨i, by rw [List.length_zipWith]; omega, by simp⟩
-      simpa [heq] using hmem_zw
-  exact bsslExpectFlightFnAddr_wp bsslTls13ArmPureMod indBudget bounds
-    (List.nodup_append.mp (List.nodup_append.mp bsslTls13ArmPureMod_allNamesNodup).1).1
-    hlen hsp hb_ex ro hconf hfp_ex ins hdom inBufs scrBufs hin hscr m hm
-
-
 #assert_std3 bsslNativeExpectFlight_wf
 #assert_std3 bsslNativeExpectFlightInd_wf
 #assert_std3 bsslNativeExpectFnAddr_wf
 #assert_std3 bsslNativeHsProbe_wf
-#assert_std3 bsslTls13ArmPureMod_noRelocs
+#assert_std3 bsslNativeMemzeroU8_wf
+#assert_std3 bsslNativeCtZeroMask_wf
+#assert_std3 bsslNativeRecBuildNonce_wf
+#assert_std3 bsslNativeKsValidCipher_wf
+#assert_std3 bsslNativeHsHkdfExtract_wf
+#assert_std3 wpRoInd_agree_of_callsOk
 #assert_std3 bsslTls13NativeMod_allNamesNodup
 #assert_std3 bsslTls13NativeMod_rodataWf
 #assert_std3 bsslTls13NativeMod_noCallTables
-#assert_std3 bsslTls13ArmPureMod_allNamesNodup
-#assert_std3 bsslTls13ArmPureMod_rodataWf
-#assert_std3 bsslTls13ArmPureMod_noCallTables
+#assert_std3 mem_addrTakenSyms_of_rodata
 #assert_std3 bsslStrat_fns_and_body_ok
 #assert_std3 bsslTls13NativeMod_indPostSigDisjoint
-#assert_std3 bsslTls13NativeMod_noSh
-#assert_std3 bsslTls13ArmPureMod_indPostSigDisjoint
-#assert_std3 bsslTls13ArmPureMod_noSh
 #assert_std3 bsslTls13NativeMod_strat_ok
-#assert_std3 bsslTls13ArmPureMod_strat_ok
 #assert_std3 bssl_tls13_client_step_done_wp
 #assert_std3 bsslCtMemeq_native_callSpec
-#assert_std3 bsslCtMemeq_armPure_callSpec
-#assert_std3 bsslExpectFlight_armPure_callSpec
 #assert_std3 bsslExpectFlight_native_callSpec
 #assert_std3 bsslExpectFlightFnAddr_wp
 #assert_std3 bsslStratEnv_of_split
 #assert_std3 cert_ui8_toBytes_one
 #assert_std3 cert_ui8_zext32_eq_zero_iff
+#assert_std3 cert_hs_sizeof_bounds
 #assert_std3 cert_sep_slice_focus_23
-#assert_std3 bsslExpectFlightFnAddr_armPure_wp
 
 end LeanQbe.T.Examples.BoringSsl.Cert

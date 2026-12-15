@@ -16,6 +16,7 @@ import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.BoringSsl.Types
 meta import LeanQbe.T.Examples.BoringSsl.LibCrypto
+meta import LeanQbe.T.Examples.BoringSsl.Record
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Native.Std3Guard
@@ -55,9 +56,16 @@ u64 bssl_hkdf_extract_sha384(u8 *out_ws, u64 *out_len, const u8 *secret, u64 sle
                              const u8 *salt, u64 salt_len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:init_key_schedule (L41-L64)
+static i32 ks_valid_cipher(u16 cipher_id) {
+  return (cipher_id == 0x1301u || cipher_id == 0x1302u || cipher_id == 0x1303u) ? 1 : 0;
+}
+
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:init_key_schedule (L41-L64)
 extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
                                       const u8 *secret, size_t secret_len,
                                       const u8 *salt, size_t salt_len) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   u8 ws[1200];
   u64 out_len = 0ULL;
   u64 rc = 0ULL;
@@ -74,9 +82,11 @@ extern \"C\" i32 bssl_hs_hkdf_extract(u16 cipher_id, u8 *out,
   return static_cast<i32>(rc);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:derive_secret (L100-L138)
 extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
                                        const u8 *secret, const u8 *label, size_t label_len,
                                        const u8 *hash) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
   size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
   CRYPTO_IVEC sec_v;
@@ -91,8 +101,10 @@ extern \"C\" i32 bssl_hs_derive_secret(u16 cipher_id, u8 *out,
   return bssl_tls13_hkdf_expand_label(out, hlen, md, &sec_v, &lbl_v, &hsh_v);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:derive_secret_with_hash (L100-L138)
 extern \"C\" i32 bssl_hs_expand_empty(u16 cipher_id, u8 *out, size_t out_len,
                                       const u8 *secret, const u8 *label, size_t label_len) {
+  if (!ks_valid_cipher(cipher_id)) return 0;
   const EVP_MD *md = (cipher_id == 0x1302u) ? bssl_evp_sha384() : bssl_evp_sha256();
   size_t hlen = (cipher_id == 0x1302u) ? 48ULL : 32ULL;
   CRYPTO_IVEC sec_v;
@@ -148,7 +160,12 @@ static const u8 k_bssl_empty_sha384[48] = {
   0xd5u, 0x1au, 0xd2u, 0xf1u, 0x48u, 0x98u, 0xb9u, 0x5bu
 };
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_init_key_schedule (L65-L99)
 extern \"C\" i32 bssl_tls13_init_key_schedule(SSL_HANDSHAKE *hs, const u8 *psk, size_t psk_len) {
+  if (hs == nullptr ||
+      (hs->cipher_id != 0x1301u && hs->cipher_id != 0x1302u && hs->cipher_id != 0x1303u)) {
+    return 0;
+  }
   size_t hlen = (hs->cipher_id == 0x1302u) ? 48ULL : 32ULL;
   hs->hash_len = static_cast<u8>(hlen);
   hs->key_len = (hs->cipher_id == 0x1301u) ? 16u : 32u;
@@ -160,6 +177,8 @@ extern \"C\" i32 bssl_tls13_init_key_schedule(SSL_HANDSHAKE *hs, const u8 *psk, 
   return bssl_hs_hkdf_extract(hs->cipher_id, &hs->secret[0], &zeros[0], hlen, &zeros[0], hlen);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_advance_key_schedule (L139-L175)
 extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in, size_t len) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
   const u8 *empty_h = (hlen == 48ULL) ? &k_bssl_empty_sha384[0] : &k_bssl_empty_sha256[0];
@@ -176,83 +195,122 @@ extern \"C\" i32 bssl_tls13_advance_key_schedule(SSL_HANDSHAKE *hs, const u8 *in
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
 extern \"C\" i32 bssl_tls13_set_traffic_key(SSL_HANDSHAKE *hs, i32 is_read,
                                             const u8 *secret, size_t secret_len) {
+  if (hs == nullptr || secret == nullptr || secret_len > 48ULL) return 0;
   size_t klen = static_cast<size_t>(hs->key_len);
-  u8 *k_dst = &hs->early_traffic_secret[0];
-  u8 *iv_dst = &hs->early_traffic_secret[32];
-  if (!bssl_hs_expand_empty(hs->cipher_id, k_dst, klen, secret,
+  if (klen != 16ULL && klen != 32ULL) return 0;
+  u8 k_dst[32];
+  u8 iv_dst[12];
+  if (!bssl_hs_expand_empty(hs->cipher_id, &k_dst[0], klen, secret,
                             reinterpret_cast<const u8 *>(\"key\"), 3ULL)) {
-    bssl_memzero_u8(k_dst, 48ULL);
+    bssl_memzero_u8(&k_dst[0], 32ULL);
+    bssl_memzero_u8(&iv_dst[0], 12ULL);
     return 0;
   }
-  if (!bssl_hs_expand_empty(hs->cipher_id, iv_dst, 12ULL, secret,
+  if (!bssl_hs_expand_empty(hs->cipher_id, &iv_dst[0], 12ULL, secret,
                             reinterpret_cast<const u8 *>(\"iv\"), 2ULL)) {
-    bssl_memzero_u8(k_dst, 48ULL);
+    bssl_memzero_u8(&k_dst[0], 32ULL);
+    bssl_memzero_u8(&iv_dst[0], 12ULL);
     return 0;
   }
   i32 ok = 0;
   if (is_read != 0) {
-    ok = bssl_aead_ctx_init(&hs->read_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    ok = bssl_aead_ctx_init(&hs->read_aead, hs->cipher_id, &k_dst[0], klen, &iv_dst[0], 12ULL);
     if (ok != 0) bssl_memcpy_u8(&hs->read_traffic_secret[0], secret, secret_len);
   } else {
-    ok = bssl_aead_ctx_init(&hs->write_aead, hs->cipher_id, k_dst, klen, iv_dst, 12ULL);
+    ok = bssl_aead_ctx_init(&hs->write_aead, hs->cipher_id, &k_dst[0], klen, &iv_dst[0], 12ULL);
     if (ok != 0) bssl_memcpy_u8(&hs->write_traffic_secret[0], secret, secret_len);
   }
-  bssl_memzero_u8(k_dst, 48ULL);
+  bssl_memzero_u8(&k_dst[0], 32ULL);
+  bssl_memzero_u8(&iv_dst[0], 12ULL);
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
 extern \"C\" i32 bssl_tls13_set_read_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
   return bssl_tls13_set_traffic_key(hs, 1, sec, len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_set_traffic_key (L176-L240)
 extern \"C\" i32 bssl_tls13_set_write_state(SSL_HANDSHAKE *hs, const u8 *sec, size_t len) {
   return bssl_tls13_set_traffic_key(hs, 0, sec, len);
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_handshake_secrets (L361-L376)
 extern \"C\" i32 bssl_tls13_derive_handshake_secrets(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
-  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
-  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->client_handshake_secret[0],
-                             &hs->secret[0], reinterpret_cast<const u8 *>(\"c hs traffic\"),
-                             12ULL, &thash[0])) return 0;
-  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->server_handshake_secret[0],
-                             &hs->secret[0], reinterpret_cast<const u8 *>(\"s hs traffic\"),
-                             12ULL, &thash[0])) return 0;
-  return 1;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) {
+    bssl_memzero_u8(&thash[0], 48ULL);
+    return 0;
+  }
+  i32 ok = bssl_hs_derive_secret(hs->cipher_id, &hs->client_handshake_secret[0],
+                                 &hs->secret[0], reinterpret_cast<const u8 *>(\"c hs traffic\"),
+                                 12ULL, &thash[0]);
+  if (ok != 0) {
+    ok = bssl_hs_derive_secret(hs->cipher_id, &hs->server_handshake_secret[0],
+                               &hs->secret[0], reinterpret_cast<const u8 *>(\"s hs traffic\"),
+                               12ULL, &thash[0]);
+  }
+  bssl_memzero_u8(&thash[0], 48ULL);
+  return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_application_secrets (L377-L396)
 extern \"C\" i32 bssl_tls13_derive_application_secrets(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
-  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
-  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->client_traffic_secret_0[0],
-                             &hs->secret[0], reinterpret_cast<const u8 *>(\"c ap traffic\"),
-                             12ULL, &thash[0])) return 0;
-  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->server_traffic_secret_0[0],
-                             &hs->secret[0], reinterpret_cast<const u8 *>(\"s ap traffic\"),
-                             12ULL, &thash[0])) return 0;
-  if (!bssl_hs_derive_secret(hs->cipher_id, &hs->exporter_secret[0],
-                             &hs->secret[0], reinterpret_cast<const u8 *>(\"exp master\"),
-                             10ULL, &thash[0])) return 0;
-  return 1;
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) {
+    bssl_memzero_u8(&thash[0], 48ULL);
+    return 0;
+  }
+  i32 ok = bssl_hs_derive_secret(hs->cipher_id, &hs->client_traffic_secret_0[0],
+                                 &hs->secret[0], reinterpret_cast<const u8 *>(\"c ap traffic\"),
+                                 12ULL, &thash[0]);
+  if (ok != 0) {
+    ok = bssl_hs_derive_secret(hs->cipher_id, &hs->server_traffic_secret_0[0],
+                               &hs->secret[0], reinterpret_cast<const u8 *>(\"s ap traffic\"),
+                               12ULL, &thash[0]);
+  }
+  if (ok != 0) {
+    ok = bssl_hs_derive_secret(hs->cipher_id, &hs->exporter_secret[0],
+                               &hs->secret[0], reinterpret_cast<const u8 *>(\"exp master\"),
+                               10ULL, &thash[0]);
+  }
+  bssl_memzero_u8(&thash[0], 48ULL);
+  return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc
+//   :tls13_derive_resumption_secret (L414-L438)
 extern \"C\" i32 bssl_tls13_derive_resumption_secret(SSL_HANDSHAKE *hs) {
   u8 thash[48];
   size_t hlen = 0ULL;
-  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) return 0;
-  if (static_cast<size_t>(hs->hash_len) > 48ULL) return 0;
-  return bssl_hs_derive_secret(hs->cipher_id, &hs->resumption_master_secret[0],
-                               &hs->secret[0], reinterpret_cast<const u8 *>(\"res master\"),
-                               10ULL, &thash[0]);
+  if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &hlen)) {
+    bssl_memzero_u8(&thash[0], 48ULL);
+    return 0;
+  }
+  if (static_cast<size_t>(hs->hash_len) > 48ULL) {
+    bssl_memzero_u8(&thash[0], 48ULL);
+    return 0;
+  }
+  i32 ok = bssl_hs_derive_secret(hs->cipher_id, &hs->resumption_master_secret[0],
+                                 &hs->secret[0], reinterpret_cast<const u8 *>(\"res master\"),
+                                 10ULL, &thash[0]);
+  bssl_memzero_u8(&thash[0], 48ULL);
+  return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_rotate_traffic_key (L397-L413)
 extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
-  if (hs->key_update_count >= BSSL_MAX_KEY_UPDATES) return 0;
+  if (hs == nullptr || hs->method == nullptr) return 0;
+  if (is_read != 0 && hs->key_update_count >= BSSL_MAX_KEY_UPDATES) return 0;
   size_t hlen = static_cast<size_t>(hs->hash_len);
+  if (hlen != 32ULL && hlen != 48ULL) return 0;
   u8 next_sec[48];
   i32 ok = 0;
   if (is_read != 0) {
@@ -264,7 +322,11 @@ extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
     bssl_memcpy_u8(&hs->read_traffic_secret[0], &next_sec[0], hlen);
     bssl_memzero_u8(&next_sec[0], 48ULL);
     ok = hs->method->set_read_state(hs, &hs->read_traffic_secret[0], hlen);
-    if (ok == 0) bssl_memzero_u8(&hs->read_traffic_secret[0], 48ULL);
+    if (ok == 0) {
+      bssl_memzero_u8(&hs->read_traffic_secret[0], 48ULL);
+    } else {
+      hs->key_update_count = hs->key_update_count + 1u;
+    }
   } else {
     if (!bssl_hs_expand_empty(hs->cipher_id, &next_sec[0], hlen, &hs->write_traffic_secret[0],
                               reinterpret_cast<const u8 *>(\"traffic upd\"), 11ULL)) {
@@ -276,10 +338,10 @@ extern \"C\" i32 bssl_tls13_rotate_traffic_key(SSL_HANDSHAKE *hs, i32 is_read) {
     ok = hs->method->set_write_state(hs, &hs->write_traffic_secret[0], hlen);
     if (ok == 0) bssl_memzero_u8(&hs->write_traffic_secret[0], 48ULL);
   }
-  if (ok != 0) hs->key_update_count = hs->key_update_count + 1u;
   return ok;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/tls13_enc.cc:tls13_finished_mac (L439-L470)
 extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
                                          size_t *out_len, i32 is_server) {
   size_t hlen = static_cast<size_t>(hs->hash_len);
@@ -288,12 +350,14 @@ extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
   u8 fkey[48];
   if (!bssl_hs_expand_empty(hs->cipher_id, &fkey[0], hlen, base_sec,
                             reinterpret_cast<const u8 *>(\"finished\"), 8ULL)) {
+    bssl_memzero_u8(&fkey[0], 48ULL);
     return 0;
   }
   u8 thash[48];
   size_t thlen = 0ULL;
   if (!bssl_transcript_get_hash(&hs->transcript, &thash[0], &thlen)) {
     bssl_memzero_u8(&fkey[0], 48ULL);
+    bssl_memzero_u8(&thash[0], 48ULL);
     return 0;
   }
   u8 ws[1200];
@@ -313,7 +377,10 @@ extern \"C\" i32 bssl_tls13_finished_mac(const SSL_HANDSHAKE *hs, u8 *out,
   return 0;
 }
 
+// UPSTREAM: third_party/openssl/boringssl/src/ssl/handshake.cc:ssl_handshake (L500-L690)
+// -- local bugfix: atomic zeroization of all secrets and AEAD ctxs
 extern \"C\" void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert) {
+  if (hs == nullptr) return;
   hs->state = BSSL_STATE_DEAD;
   hs->wait = BSSL_WAIT_ERROR;
   hs->dead = 1u;
@@ -330,7 +397,20 @@ extern \"C\" void bssl_tls13_fail_closed(SSL_HANDSHAKE *hs, u32 alert) {
   bssl_memzero_u8(&hs->write_traffic_secret[0], 48ULL);
   bssl_memzero_u8(&hs->expected_verify_data[0], 48ULL);
   bssl_memzero_u8(&hs->ecdhe_private[0], 32ULL);
+  bssl_memzero_u8(&hs->ecdhe_public[0], 32ULL);
   bssl_memzero_u8(&hs->ecdhe_shared[0], 32ULL);
+  bssl_memzero_u8(&hs->peer_pubkey[0], 32ULL);
+  bssl_memzero_u8(&hs->hrr_cookie[0], 126ULL);
+  hs->hrr_cookie_len = 0u;
+  bssl_memzero_u8(&hs->ecdhe_public_p256[0], 65ULL);
+  bssl_memzero_u8(&hs->peer_ecdhe_p256[0], 65ULL);
+  bssl_memzero_u8(&hs->transcript.hash.raw[0], 208ULL);
+  if (hs->transcript.buffer != nullptr && hs->transcript.buffer_len > 0ULL) {
+    bssl_memzero_u8(hs->transcript.buffer, hs->transcript.buffer_len);
+  }
+  hs->transcript.buffer_len = 0ULL;
+  hs->transcript.md = nullptr;
+  hs->transcript.error = 1u;
   bssl_aead_ctx_cleanup(&hs->read_aead);
   bssl_aead_ctx_cleanup(&hs->write_aead);
 }

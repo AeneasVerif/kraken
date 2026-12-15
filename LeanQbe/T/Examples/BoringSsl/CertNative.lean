@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.BoringSsl.Cert
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
 import LeanQbe.T.RodataLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -26,6 +28,7 @@ Architecture-free (`0` ISA imports, `0` `sorry`/`admit`/`native_decide`/`bv_deci
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.BoringSsl.CertNative
 
@@ -33,6 +36,7 @@ open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.BoringSsl
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
 open LeanQbe.T.Examples.BoringSsl.Types
 open LeanQbe.T.Examples.BoringSsl.LibCrypto
 open LeanQbe.T.Examples.BoringSsl.Record
@@ -42,8 +46,38 @@ open LeanQbe.T.Examples.BoringSsl.Handshake
 open LeanQbe.T.Examples.BoringSsl.WireTransport
 open LeanQbe.T.Examples.BoringSsl.ServerHandshake
 open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.ProofsHandshake
 open LeanQbe.T.Examples.BoringSsl.Cert
+open scoped LeanQbe.T.FC
+
+private theorem bssl_tls13_protocol_method_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (mPtr : BitVec 64) (haddr : ro.addr "k_bssl_tls13_method__ro_bytes" = some mPtr)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) (hQ : Q (mPtr, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_tls13_protocol_method_body () m Q X := by
+  dsimp only [Func.wpRoInd, bssl_tls13_protocol_method_body, wpRoInd, vals, Arg.val]
+  exact ⟨mPtr, haddr, hQ⟩
+
+private theorem bssl_default_x509_method_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (xPtr : BitVec 64) (haddr : ro.addr "k_bssl_x509_method__ro_bytes" = some xPtr)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) (hQ : Q (xPtr, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_default_x509_method_body () m Q X := by
+  dsimp only [Func.wpRoInd, bssl_default_x509_method_body, wpRoInd, vals, Arg.val]
+  exact ⟨xPtr, haddr, hQ⟩
+
+private theorem bssl_x509_verify_peer_cert_reject_short_wp (ro : RoState) (Γ : Env)
+    (Ψ : CodeSpecEnv) (hsPtr msgPtr len : BitVec 64) (m : Mem 64) (hshort : len.toNat < 10)
+    (Q : Post [i32]) (X : XPost) (hQ : Q (0#32, ()) m) :
+    Func.wpRoInd ro Γ Ψ bssl_x509_verify_peer_cert_body (hsPtr, msgPtr, len, ()) m Q X := by
+  unfold Func.wpRoInd bssl_x509_verify_peer_cert_body
+  refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_jnz rfl ?_ ?_)
+  · intro _; exact hQ
+  · intro _
+    refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_jnz rfl ?_ ?_)
+    · intro _; exact hQ
+    · intro hfalse
+      dsimp only [vals, Arg.val, liftCmp, CmpOp.evalBits] at hfalse
+      simp only [BitVec.ult, decide_eq_false_iff_not] at hfalse
+      have h10 : (10 : BitVec 64).toNat = 10 := rfl
+      omega
 
 private theorem u64ToLeBytes_len (v : BitVec 64) : (u64ToLeBytes v).length = 8 := rfl
 
@@ -133,10 +167,12 @@ private theorem rodataMemAt_mem_extract {roAddr : RoEnv} {ca : CodeAddrEnv} :
     | head =>
       have h12 : ((Eq (bs.At p) ⋆ rodataMemAt roAddr ca ds) ⋆ R) m :=
         sep_iff.mpr ⟨m1, m2, hu, hd0, hInner, hR⟩
-      exact ⟨p, bs, rodataMemAt roAddr ca ds ⋆ R, ha, he, sep_cast h12 (by ac_rfl)⟩
+      exact ⟨p, bs, rodataMemAt roAddr ca ds ⋆ R, ha, he, by fperm h12⟩
     | tail _ htail =>
-      have h12 : (rodataMemAt roAddr ca ds ⋆ (Eq (bs.At p) ⋆ R)) m :=
-        sep_cast (sep_iff.mpr ⟨m1, m2, hu, hd0, hInner, hR⟩) (by ac_rfl)
+      have h12 : (rodataMemAt roAddr ca ds ⋆ (Eq (bs.At p) ⋆ R)) m := by
+        have h0 : ((Eq (bs.At p) ⋆ rodataMemAt roAddr ca ds) ⋆ R) m :=
+          sep_iff.mpr ⟨m1, m2, hu, hd0, hInner, hR⟩
+        fperm h0
       exact rodataMemAt_mem_extract ds d htail h12
 
 private def kTls13MethodRodata : RodataDef :=
@@ -216,13 +252,13 @@ private theorem bsslTls13Method_from_ro (ro : RoState)
           have hExp_sep : (Eq ((u64ToLeBytes fpExp).At (mPtr + 8#64)) ⋆
               (Eq (hdr.At mPtr) ⋆ Eq ((u64ToLeBytes fpR).At (mPtr + 16#64)) ⋆
                 Eq ((u64ToLeBytes fpW).At (mPtr + 24#64)) ⋆
-                Eq ((u64ToLeBytes fpStep).At (mPtr + 32#64)) ⋆ R')) ro.mem :=
-            sep_cast h1 (by ac_rfl)
+                Eq ((u64ToLeBytes fpStep).At (mPtr + 32#64)) ⋆ R')) ro.mem := by
+            fperm h1
           have hStep_sep : (Eq ((u64ToLeBytes fpStep).At (mPtr + 32#64)) ⋆
               (Eq (hdr.At mPtr) ⋆ Eq ((u64ToLeBytes fpExp).At (mPtr + 8#64)) ⋆
                 Eq ((u64ToLeBytes fpR).At (mPtr + 16#64)) ⋆
-                Eq ((u64ToLeBytes fpW).At (mPtr + 24#64)) ⋆ R')) ro.mem :=
-            sep_cast h1 (by ac_rfl)
+                Eq ((u64ToLeBytes fpW).At (mPtr + 24#64)) ⋆ R')) ro.mem := by
+            fperm h1
           refine ⟨mPtr, fpExp, fpStep, hmAddr, rfl, rfl, fun m hdisj => ?_⟩
           have hDisjM : m.inter ro.mem = ∅ := disjoint_symm hdisj
           constructor
@@ -307,8 +343,8 @@ private theorem bsslX509Method_from_ro (ro : RoState)
                 (Eq ((u64ToLeBytes fpCa).At xmPtr) ⋆
                   Eq ((u64ToLeBytes fpCc).At (xmPtr + 8#64)) ⋆
                   Eq ((u64ToLeBytes fpCf).At (xmPtr + 16#64)) ⋆
-                  Eq ((u64ToLeBytes fpSc).At (xmPtr + 24#64)) ⋆ R')) ro.mem :=
-              sep_cast h1 (by ac_rfl)
+                  Eq ((u64ToLeBytes fpSc).At (xmPtr + 24#64)) ⋆ R')) ro.mem := by
+              fperm h1
             refine ⟨xmPtr, fpVp, hmAddr, rfl, fun m hdisj => ?_⟩
             rw [show BitVec.ofInt 64 32 = 32#64 from rfl]
             exact loadVal_roLoadMem_of_ro (disjoint_symm hdisj) (loadVal_i64_u64ToLeBytes hVp_sep)
@@ -352,78 +388,62 @@ private def pfxFull : List Fn :=
 /-- Shared suffix after `bssl_hs_fsm_fns` inside `bsslTls13NativeMod.fns`. -/
 private def sfxFull : List Fn :=
   bssl_wire_fns ++ bssl_srv_ch_fns ++ bssl_srv_flight_fns ++
-  bssl_srv_fsm_fns ++ [bsslNativeExpectFlightFn, bsslNativeExpectFlightIndFn,
-    bsslNativeExpectFnAddrFn, bsslNativeHsProbeFn]
+  bssl_srv_fsm_fns ++ bsslNativeWrapperFns
 
 private theorem native_eq_pfx_hs_sfx :
     bsslTls13NativeMod.fns = pfxFull ++ bssl_hs_fsm_fns ++ sfxFull := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
     pfxFull, sfxFull, List.append_assoc]
 
+private theorem native_split_hs_at (k : Nat) (f : Fn)
+    (h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take k ++ f :: bssl_hs_fsm_fns.drop (k + 1)) :
+    bsslTls13NativeMod.fns =
+      (pfxFull ++ bssl_hs_fsm_fns.take k) ++ f :: (bssl_hs_fsm_fns.drop (k + 1) ++ sfxFull) := by
+  rw [native_eq_pfx_hs_sfx]
+  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
+  simpa only [List.append_assoc, List.cons_append] using h0
+
 private theorem native_split_pm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 28) ++ bsslTls13ProtocolMethodFn ::
-      (bssl_hs_fsm_fns.drop 29 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 28 ++ bssl_tls13_protocol_method ::
-      bssl_hs_fsm_fns.drop 29 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 42) ++ bsslTls13ProtocolMethodFn ::
+      (bssl_hs_fsm_fns.drop 43 ++ sfxFull) :=
+  native_split_hs_at 42 bsslTls13ProtocolMethodFn
+    (by dsimp only [bsslTls13ProtocolMethodFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_hsrun :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 32) ++ bsslSslRunHandshakeFn :: sfxFull := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 32 ++ [bssl_ssl_run_handshake] := by
-    dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 47) ++ bsslSslRunHandshakeFn ::
+      (bssl_hs_fsm_fns.drop 48 ++ sfxFull) :=
+  native_split_hs_at 47 bsslSslRunHandshakeFn
+    (by dsimp only [bsslSslRunHandshakeFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_hsexp :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 31) ++ bsslHsExpectFlightFn ::
-      (bssl_ssl_run_handshake :: sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 31 ++ hs_expect_flight ::
-      [bssl_ssl_run_handshake] := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 46) ++ bsslHsExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 47 ++ sfxFull) :=
+  native_split_hs_at 46 bsslHsExpectFlightFn
+    (by dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_ef :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 27) ++ bsslExpectFlightFn ::
-      (bssl_hs_fsm_fns.drop 28 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 27 ++ bssl_tls13_expect_flight ::
-      bssl_hs_fsm_fns.drop 28 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 41) ++ bsslExpectFlightFn ::
+      (bssl_hs_fsm_fns.drop 42 ++ sfxFull) :=
+  native_split_hs_at 41 bsslExpectFlightFn
+    (by dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_xm :
     bsslTls13NativeMod.fns =
-      (pfxFull ++ bssl_hs_fsm_fns.take 29) ++ bsslDefaultX509MethodFn ::
-      (bssl_hs_fsm_fns.drop 30 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 29 ++ bssl_default_x509_method ::
-      bssl_hs_fsm_fns.drop 30 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (pfxFull ++ bssl_hs_fsm_fns.take 43) ++ bsslDefaultX509MethodFn ::
+      (bssl_hs_fsm_fns.drop 44 ++ sfxFull) :=
+  native_split_hs_at 43 bsslDefaultX509MethodFn
+    (by dsimp only [bsslDefaultX509MethodFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem native_split_vp :
     bsslTls13NativeMod.fns =
       (pfxFull ++ bssl_hs_fsm_fns.take 6) ++ bsslX509VerifyPeerCertFn ::
-      (bssl_hs_fsm_fns.drop 7 ++ sfxFull) := by
-  rw [native_eq_pfx_hs_sfx]
-  have h : bssl_hs_fsm_fns = bssl_hs_fsm_fns.take 6 ++ bssl_x509_verify_peer_cert ::
-      bssl_hs_fsm_fns.drop 7 := by dsimp only [bssl_hs_fsm_fns]; rfl
-  have h0 := congrArg (fun mid => pfxFull ++ mid ++ sfxFull) h
-  simp only [List.append_assoc, List.cons_append] at h0
-  exact h0
+      (bssl_hs_fsm_fns.drop 7 ++ sfxFull) :=
+  native_split_hs_at 6 bsslX509VerifyPeerCertFn
+    (by dsimp only [bsslX509VerifyPeerCertFn, bssl_hs_fsm_fns]; rfl)
 
 private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeInputs}
     (h : nativeArenaDom abi 65536 ins = true) :
@@ -432,16 +452,27 @@ private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeI
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
   exact ⟨h.1, Nat.le_trans h.2 (by unfold maxNativeArenaBytes; decide)⟩
 
-private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 32 := by
+private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 47 := by
   apply List.mem_append_right; dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
-private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 31 := by
+private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 46 := by
   apply List.mem_append_right; dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem native_nd : (bsslTls13NativeMod.fns.map Fn.name).Nodup :=
   (List.nodup_append.mp (List.nodup_append.mp bsslTls13NativeMod_allNamesNodup).1).1
+
+private theorem bssl_expect_flight_addrTaken :
+    (addrTakenSyms bsslTls13NativeMod).contains "bssl_tls13_expect_flight" = true :=
+  mem_addrTakenSyms_of_rodata kTls13MethodRodata_mem_native
+    (List.mem_cons_of_mem _ List.mem_cons_self)
+
+private theorem bssl_x509_verify_peer_cert_addrTaken :
+    (addrTakenSyms bsslTls13NativeMod).contains "bssl_x509_verify_peer_cert" = true :=
+  mem_addrTakenSyms_of_rodata kX509MethodRodata_mem_native
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))))
 
 /-- Closed native ABI certificate for `bssl_native_expect_flight_fnaddr` on `bsslTls13NativeMod`. -/
 public theorem bsslExpectFlightFnAddr_native_callSpec (indBudget : Nat)
@@ -451,8 +482,9 @@ public theorem bsslExpectFlightFnAddr_native_callSpec (indBudget : Nat)
     (hb_ef : bsslTargetsBounded ["bssl_tls13_expect_flight"] indBudget bounds = true) :
     QbeCallSpecRoAt bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
-        (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
+        (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+        (addrTakenSyms bsslTls13NativeMod) indBudget bounds)
       "bssl_native_expect_flight_fnaddr"
       bsslExpectFlightAbi bsslExpectFlightDom bsslExpectFlightPost := by
   have hm_ef : bsslExpectFlightFn ∈ bsslTls13NativeMod.fns :=
@@ -469,8 +501,10 @@ public theorem bsslExpectFlightFnAddr_native_callSpec (indBudget : Nat)
       BEq.refl, Bool.not_true, Bool.false_or] at hbt
     simpa using Nat.le_of_ble_eq_true hbt
   have hb_mem : (bsslExpectFlightFn.sig, bounds[i].2) ∈
-      (bsslTls13NativeMod.fns.zipWith (fun g bd => (g.sig, bd))
-        (bounds.map Prod.snd)).reverse := by
+      ((bsslTls13NativeMod.fns.zipWith (fun g bd => (g.sig, bd))
+        (bounds.map Prod.snd)).reverse.filter
+          (fun e => (addrTakenSyms bsslTls13NativeMod).contains e.1.1)) := by
+    refine List.mem_filter.mpr ⟨?_, bssl_expect_flight_addrTaken⟩
     rw [List.mem_reverse, List.mem_iff_getElem]
     exact ⟨i, by rw [List.length_zipWith, List.length_map, hlen]; omega, by simp [heq]⟩
   have hmem_fn : bsslNativeExpectFnAddrFn ∈ bsslTls13NativeMod.fns := by
@@ -482,7 +516,8 @@ public theorem bsslExpectFlightFnAddr_native_callSpec (indBudget : Nat)
       ((Bool.and_eq_true _ _).mp hdom).1).1,
     fun ro hconf ins hdom inBufs scrBufs hin hscr _ _ m hm _ => ?_⟩
   obtain ⟨_, fpExp, _, _, hfp, _, _⟩ := bsslTls13Method_from_ro ro hconf
-  exact bsslExpectFlightFnAddr_wp bsslTls13NativeMod indBudget bounds native_nd hlen native_split_ef
+  exact bsslExpectFlightFnAddr_wp bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod)
+    indBudget bounds native_nd hlen native_split_ef
     ⟨bounds[i].2, hb_le, hb_mem⟩ ro hconf ⟨fpExp, hfp⟩ ins hdom inBufs scrBufs hin hscr m hm
 
 private theorem bssl_tls13_expect_flight_dead_byte_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
@@ -521,46 +556,53 @@ private theorem replicate_append {α : Type _} (n k : Nat) (x : α) :
   | succ n ih => simp [List.replicate_succ, ih, Nat.succ_add]
 
 private theorem cert_hs_scratch_slices (p : BitVec 64) :
-    Eq ((List.replicate 2248 (0 : UInt8)).At p) =
+    Eq ((List.replicate SSL_HANDSHAKE.sizeof (0 : UInt8)).At p) =
       Eq ((List.replicate 4 (0 : UInt8)).At p) ⋆
       Eq ((List.replicate 4 (0 : UInt8)).At (p + 4#64)) ⋆
       Eq ((List.replicate 15 (0 : UInt8)).At (p + 8#64)) ⋆
       Eq ([0].At (p + 23#64)) ⋆
       Eq ((List.replicate 8 (0 : UInt8)).At (p + 24#64)) ⋆
       Eq ((List.replicate 8 (0 : UInt8)).At (p + 32#64)) ⋆
-      Eq ((List.replicate 2208 (0 : UInt8)).At (p + 40#64)) := by
-  have hr : List.replicate 2248 (0 : UInt8) =
+      Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At (p + 40#64)) := by
+  have ⟨hhsLo, hhsHi⟩ := cert_hs_sizeof_bounds
+  have hr : List.replicate SSL_HANDSHAKE.sizeof (0 : UInt8) =
       List.replicate 4 0 ++ (List.replicate 4 0 ++ (List.replicate 15 0 ++ ([0] ++
-        (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0))))) := by
+        (List.replicate 8 0 ++ (List.replicate 8 0 ++
+          List.replicate (SSL_HANDSHAKE.sizeof - 40) 0))))) := by
     have h1 : ([0] : List UInt8) = List.replicate 1 (0 : UInt8) := rfl
     rw [h1]
     repeat rw [replicate_append]
+    exact congrArg (fun n => List.replicate n (0 : UInt8)) (by omega)
   rw [hr]
   have hs1 := Mem.At_append_sep (List.replicate 4 (0 : UInt8))
     (List.replicate 4 0 ++ (List.replicate 15 0 ++ ([0] ++
-      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0))))) p (by
-        simp only [List.length_append, List.length_cons, List.length_nil,
-          List.length_replicate]; omega)
+      (List.replicate 8 0 ++ (List.replicate 8 0 ++
+        List.replicate (SSL_HANDSHAKE.sizeof - 40) 0))))) p (by
+      simp only [List.length_append, List.length_cons, List.length_nil,
+        List.length_replicate]; omega)
   have hs2 := Mem.At_append_sep (List.replicate 4 (0 : UInt8))
     (List.replicate 15 0 ++ ([0] ++
-      (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)))) (p + 4#64) (by
-        simp only [List.length_append, List.length_cons, List.length_nil,
-          List.length_replicate]; omega)
+      (List.replicate 8 0 ++ (List.replicate 8 0 ++
+        List.replicate (SSL_HANDSHAKE.sizeof - 40) 0)))) (p + 4#64) (by
+      simp only [List.length_append, List.length_cons, List.length_nil,
+        List.length_replicate]; omega)
   have hs3 := Mem.At_append_sep (List.replicate 15 (0 : UInt8))
-    ([0] ++ (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)))
+    ([0] ++ (List.replicate 8 0 ++ (List.replicate 8 0 ++
+      List.replicate (SSL_HANDSHAKE.sizeof - 40) 0)))
     (p + 8#64) (by
-        simp only [List.length_append, List.length_cons, List.length_nil,
-          List.length_replicate]; omega)
+      simp only [List.length_append, List.length_cons, List.length_nil,
+        List.length_replicate]; omega)
   have hs4 := Mem.At_append_sep ([0] : List UInt8)
-    (List.replicate 8 0 ++ (List.replicate 8 0 ++ List.replicate 2208 0)) (p + 23#64) (by
-        simp only [List.length_append, List.length_cons, List.length_nil,
-          List.length_replicate]; omega)
+    (List.replicate 8 0 ++ (List.replicate 8 0 ++
+      List.replicate (SSL_HANDSHAKE.sizeof - 40) 0)) (p + 23#64) (by
+      simp only [List.length_append, List.length_cons, List.length_nil,
+        List.length_replicate]; omega)
   have hs5 := Mem.At_append_sep (List.replicate 8 (0 : UInt8))
-    (List.replicate 8 0 ++ List.replicate 2208 0) (p + 24#64) (by
-        simp only [List.length_append, List.length_replicate]; omega)
+    (List.replicate 8 0 ++ List.replicate (SSL_HANDSHAKE.sizeof - 40) 0) (p + 24#64) (by
+      simp only [List.length_append, List.length_replicate]; omega)
   have hs6 := Mem.At_append_sep (List.replicate 8 (0 : UInt8))
-    (List.replicate 2208 (0 : UInt8)) (p + 32#64) (by
-        simp only [List.length_replicate]; omega)
+    (List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)) (p + 32#64) (by
+      simp only [List.length_replicate]; omega)
   rw [List.length_replicate] at hs1 hs2 hs3 hs5 hs6
   rw [show ([0] : List UInt8).length = 1 from rfl] at hs4
   have ha8 : (p + 4#64) + 4#64 = p + 8#64 := by rw [BitVec.add_assoc]; rfl
@@ -578,12 +620,13 @@ private theorem cert_hs_scratch_slices (p : BitVec 64) :
 
 @[expose] public def bsslExpectFlightIndAbi : NativeAbi :=
   { args := #[.ptr 0, .scratchPtr 0]
-    scratch := #[2248]
+    scratch := #[SSL_HANDSHAKE.sizeof]
     outs := #[] }
 
 private theorem certIndArenaDom_of_expectDom {ins : NativeInputs}
     (h : bsslExpectFlightDom ins = true) :
     nativeArenaDom bsslExpectFlightIndAbi maxNativeArenaBytes ins = true := by
+  have ⟨_, hhsHi⟩ := cert_hs_sizeof_bounds
   have h1 := (Bool.and_eq_true _ _).mp h
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
@@ -605,10 +648,12 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
     (hb_ef : bsslTargetsBounded ["bssl_tls13_expect_flight"] indBudget bounds = true) :
     QbeCallSpecRoAt bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
-        (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
+        (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+        (addrTakenSyms bsslTls13NativeMod) indBudget bounds)
       "bssl_native_expect_flight_ind"
       bsslExpectFlightIndAbi bsslExpectFlightDom bsslExpectFlightPost := by
+  have ⟨hhsLo, _⟩ := cert_hs_sizeof_bounds
   have hmem_fn : bsslNativeExpectFlightIndFn ∈ bsslTls13NativeMod.fns := by
     dsimp only [bsslTls13NativeMod]
     exact List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)
@@ -618,7 +663,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
   have h1 := (Bool.and_eq_true _ _).mp hdom
   have h0 := (Bool.and_eq_true _ _).mp h1.1
   have hsz1 : ins.size = 1 := by simpa using h0.2
-  have h2248 := h1.2
+  have hhsLen := h1.2
   have hlt0 : 0 < ins.size := by omega
   obtain ⟨hinLen, hinElem⟩ := hin
   obtain ⟨hscrLen, hscrElem⟩ := hscr
@@ -635,16 +680,18 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
         | cons _ _ => simp [bsslExpectFlightIndAbi] at hscrLen
         | nil =>
           have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-          have hs0 : s0.2 = List.replicate 2248 0 := hscrElem 0 (by simp [bsslExpectFlightIndAbi])
-          have hlenB : b0.2.length = 2248 := by
-            rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using h2248
-          have hm1 : (Eq (b0.2.At b0.1) ⋆ Eq ((List.replicate 2248 (0 : UInt8)).At s0.1)) m := by
+          have hs0 : s0.2 = List.replicate SSL_HANDSHAKE.sizeof 0 :=
+            hscrElem 0 (by simp [bsslExpectFlightIndAbi])
+          have hlenB : b0.2.length = SSL_HANDSHAKE.sizeof := by
+            rw [hb0]; simpa [Array.getElem?_eq_getElem hlt0] using hhsLen
+          have hm1 : (Eq (b0.2.At b0.1) ⋆
+              Eq ((List.replicate SSL_HANDSHAKE.sizeof (0 : UInt8)).At s0.1)) m := by
             dsimp only [arenaMem] at hm; rw [hs0, sep_emp, sep_emp] at hm; exact hm
           obtain ⟨mPtr, fpExp, _, hmAddr, hfpExp, _, hm_ro_fn⟩ :=
             bsslTls13Method_from_ro ro hconf
           let deadU := b0.2.getD 23 0
-          have hm_b0 := cert_sep_slice_focus_23 b0.1 b0.2 (Eq ((List.replicate 2248 0).At s0.1)) m
-            hlenB hm1
+          have hm_b0 := cert_sep_slice_focus_23 b0.1 b0.2
+            (Eq ((List.replicate SSL_HANDSHAKE.sizeof 0).At s0.1)) m hlenB hm1
           have htake : (b0.2.drop 23).take 1 = [deadU] := by
             have hlt : 23 < b0.2.length := by omega
             dsimp only [deadU]
@@ -669,15 +716,16 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
             have hnat : BitVec.ofInt 8 (deadU.toNat : Int) = deadU.toBitVec := by
               apply BitVec.eq_of_toNat_eq; simp
             rwa [hnat] at hbv
-          have hm_s0 := sep_cast hm1 (by ac_rfl)
+          have hm_s0 := hm1
           rw [cert_hs_scratch_slices s0.1] at hm_s0
           have hhm_d : (Eq ([0].At (s0.1 + 23#64)) ⋆
               (Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m :=
-            sep_cast hm_s0 (by ac_rfl)
+                  Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) 0).At (s0.1 + 40#64)) ⋆
+                  Eq (b0.2.At b0.1)))) m := by
+            fperm hm_s0
           have hst_d : storeOk m i8 (s0.1 + BitVec.ofInt 64 23) := by
             rw [show BitVec.ofInt 64 23 = 23#64 from rfl]
             exact ⟨_, Mem.loadInt_sep [0] (s0.1 + 23#64) 1 _ m hhm_d rfl (by decide)⟩
@@ -687,15 +735,17 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
+                  Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) 0).At (s0.1 + 40#64)) ⋆
+                  Eq (b0.2.At b0.1)))) m1 :=
             Mem.storeInt_sep (s0.1 + 23#64) 1 [0] _ m ⟨hhm_d, rfl⟩ deadU.toBitVec.toInt
           have hm1_meth : (Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
               (Eq (Int.toBytes 1 deadU.toBitVec.toInt |>.At (s0.1 + 23#64)) ⋆
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m1 :=
-            sep_cast hm1_d (by ac_rfl)
+                  Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) 0).At (s0.1 + 40#64)) ⋆
+                  Eq (b0.2.At b0.1)))) m1 := by
+            fperm hm1_d
           have hst_m : storeOk m1 i64 (s0.1 + BitVec.ofInt 64 32) := by
             rw [show BitVec.ofInt 64 32 = 32#64 from rfl]
             exact ⟨_, Mem.loadInt_sep (List.replicate 8 0) (s0.1 + 32#64) 8 _ m1 hm1_meth
@@ -706,7 +756,8 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 := by
+                  Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) 0).At (s0.1 + 40#64)) ⋆
+                  Eq (b0.2.At b0.1)))) m2 := by
             have h := Mem.storeInt_sep (s0.1 + 32#64) 8 (List.replicate 8 0) _ m1
               ⟨hm1_meth, rfl⟩ mPtr.toInt
             rwa [cert_ui8_toBytes_toInt deadU] at h
@@ -715,8 +766,9 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
                 (Eq ((List.replicate 4 0).At s0.1) ⋆ Eq ((List.replicate 4 0).At (s0.1 + 4#64)) ⋆
                   Eq ((List.replicate 15 0).At (s0.1 + 8#64)) ⋆
                   Eq ((List.replicate 8 0).At (s0.1 + 24#64)) ⋆
-                  Eq ((List.replicate 2208 0).At (s0.1 + 40#64)) ⋆ Eq (b0.2.At b0.1)))) m2 :=
-            sep_cast hm2_raw (by ac_rfl)
+                  Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) 0).At (s0.1 + 40#64)) ⋆
+                  Eq (b0.2.At b0.1)))) m2 := by
+            fperm hm2_raw
           have hdisj_m1 : m1.inter ro.mem = ∅ := by
             dsimp only [m1]
             exact storeMem_inter_eq_empty_of_disjoint (disjoint_symm hdisj) hst_d
@@ -736,7 +788,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
             nativeArgs, evalNativeArg]
           refine ⟨fun r m' => r.1 = mPtr ∧ m' = m, fun _ _ _ _ => False, ?_, ?_,
             fun _ _ _ _ hf => hf⟩
-          · exact bsslStratEnv_of_split native_nd hlen native_split_pm (by decide) (fun _ _ _ _ =>
+          · exact bsslStratEnv_of_split native_nd hlen native_split_pm (fun _ _ _ _ =>
               bssl_tls13_protocol_method_wp ro _ _ mPtr hmAddr m _ _ ⟨rfl, rfl⟩)
           · rintro ⟨mP, ⟨⟩⟩ m' ⟨hmP, rfl⟩
             dsimp only at hmP
@@ -744,7 +796,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
             refine ⟨deadU.toBitVec, hld_dead, hst_d, hst_m,
               fun r m'' => r.1 = (if deadU == 0 then 1#32 else 0#32) ∧ m'' = m2,
               fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ hf => hf⟩
-            · refine bsslStratEnv_of_split native_nd hlen native_split_hsexp (by decide)
+            · refine bsslStratEnv_of_split native_nd hlen native_split_hsexp
                 (fun _ acc_h hacc_h hpre_h => ?_)
               dsimp only [Func.wpRoInd, hs_expect_flight_body, wpRoInd, op1, op2, Op.wp, OpCode.wp,
                 vals, Arg.val, lift1, lift2, i64]
@@ -757,7 +809,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
               have hpre_ef := hpre_h bsslExpectFlightFn hef_mem_hsexp
               dsimp only [bsslExpectFlightFn, bssl_tls13_expect_flight] at hpre_ef ⊢
               rw [← hpre_ef]
-              exact bsslStratEnv_of_split native_nd hlen native_split_ef (by decide) (fun _ _ _ _ =>
+              exact bsslStratEnv_of_split native_nd hlen native_split_ef (fun _ _ _ _ =>
                 bssl_tls13_expect_flight_dead_byte_wp ro _ _ s0.1 deadU _ m2
                   hm2_dead _ _ ⟨rfl, rfl⟩)
             · rintro ⟨r, ⟨⟩⟩ m'' ⟨hr, rfl⟩
@@ -770,7 +822,7 @@ public theorem bsslExpectFlightInd_native_callSpec (indBudget : Nat) (bounds : L
 
 @[expose] public def bsslHsProbeAbi : NativeAbi :=
   { args := #[.ptr 0, .scratchPtr 0, .scratchPtr 1]
-    scratch := #[2248, 8]
+    scratch := #[SSL_HANDSHAKE.sizeof, 8]
     outs := #[] }
 
 @[expose] public def bsslHsProbeDom : NativeDom :=
@@ -801,8 +853,9 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
       ["bssl_tls13_expect_flight", "bssl_x509_verify_peer_cert"] indBudget bounds = true) :
     QbeCallSpecRoAt bsslTls13NativeMod
       (bsslStratEnv bsslTls13NativeMod indBudget bounds)
-      (stratifiedCodeSpec bsslTls13NativeMod
-        (bsslStratEnv bsslTls13NativeMod indBudget bounds) indBudget bounds)
+      (stratifiedCodeSpecTargets bsslTls13NativeMod
+        (bsslStratEnv bsslTls13NativeMod indBudget bounds)
+        (addrTakenSyms bsslTls13NativeMod) indBudget bounds)
       "bssl_native_hs_probe" bsslHsProbeAbi bsslHsProbeDom bsslHsProbePost := by
   have hmem_fn : bsslNativeHsProbeFn ∈ bsslTls13NativeMod.fns := by
     dsimp only [bsslTls13NativeMod]
@@ -835,7 +888,8 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
           | cons _ _ => simp [bsslHsProbeAbi] at hscrLen
           | nil =>
             have hb0 : b0.2 = ins[0] := hinElem 0 hlt0
-            have hs0 : s0.2 = List.replicate 2248 0 := hscrElem 0 (by simp [bsslHsProbeAbi])
+            have hs0 : s0.2 = List.replicate SSL_HANDSHAKE.sizeof 0 :=
+              hscrElem 0 (by simp [bsslHsProbeAbi])
             have hs1 : s1.2 = List.replicate 8 0 := hscrElem 1 (by simp [bsslHsProbeAbi])
             rw [Array.getElem?_eq_getElem hlt0, ← hb0] at hcfgDom
             dsimp only at hcfgDom
@@ -856,7 +910,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                     simpa [Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq]
                       using hcond
                   have hm0 : (Eq ([deadB, stateB].At b0.1) ⋆
-                      (Eq ((List.replicate 2248 (0 : UInt8)).At s0.1) ⋆
+                      (Eq ((List.replicate SSL_HANDSHAKE.sizeof (0 : UInt8)).At s0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m := by
                     dsimp only [arenaMem] at hm; rw [hcfg, hs0, hs1, sep_emp, sep_emp] at hm
                     exact hm
@@ -867,9 +921,9 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                     exact h
                   have hm_cfg0 : (Eq ([deadB].At b0.1) ⋆
                       (Eq ([stateB].At (b0.1 + 1#64)) ⋆
-                        (Eq ((List.replicate 2248 0).At s0.1) ⋆
+                        (Eq ((List.replicate SSL_HANDSHAKE.sizeof 0).At s0.1) ⋆
                           Eq ((List.replicate 8 0).At s1.1)))) m := by
-                    rw [hsep_cfg] at hm0; exact sep_cast hm0 (by ac_rfl)
+                    rw [hsep_cfg] at hm0; fperm hm0
                   have hld_deadB : loadVal (roLoadMem ro.mem m) i8 b0.1 = some deadB.toBitVec := by
                     have hm_d := hm_cfg0; rw [← cert_ui8_toBytes_one deadB] at hm_d
                     apply loadVal_roLoadMem_of_mem
@@ -881,10 +935,10 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                       some stateB.toBitVec := by
                     have hm_s : (Eq (Int.toBytes 1 (stateB.toNat : Int) |>.At (b0.1 + 1#64)) ⋆
                         (Eq ([deadB].At b0.1) ⋆
-                          (Eq ((List.replicate 2248 0).At s0.1) ⋆
+                          (Eq ((List.replicate SSL_HANDSHAKE.sizeof 0).At s0.1) ⋆
                             Eq ((List.replicate 8 0).At s1.1)))) m := by
                       rw [cert_ui8_toBytes_one stateB]
-                      exact sep_cast hm_cfg0 (by ac_rfl)
+                      fperm hm_cfg0
                     rw [show BitVec.ofInt 64 1 = 1#64 from rfl]
                     apply loadVal_roLoadMem_of_mem
                     have hbv := loadVal_toBytes_bits (n := 8) (by decide) hm_s
@@ -893,7 +947,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                     rwa [hn] at hbv
                   obtain ⟨mPtr, fpExp, fpStep, hmAddr, hfpExp, hfpStep, hm_ro_fn⟩ :=
                     bsslTls13Method_from_ro ro hconf
-                  have hm_s0 := sep_cast hm0 (by ac_rfl)
+                  have hm_s0 := hm0
                   rw [cert_hs_scratch_slices s0.1] at hm_s0
                   have hm_st0 : (Eq ((List.replicate 4 (0 : UInt8)).At s0.1) ⋆
                       (Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
@@ -901,10 +955,11 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ([0].At (s0.1 + 23#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
-                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m :=
-                    sep_cast hm_s0 (by ac_rfl)
+                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m := by
+                    fperm hm_s0
                   have hst_st : storeOk m i32 s0.1 :=
                     ⟨_, Mem.loadInt_sep (List.replicate 4 0) s0.1 4 _ m hm_st0 rfl (by decide)⟩
                   let st32 : BitVec 32 := BitVec.setWidth 32 stateB.toBitVec
@@ -915,7 +970,8 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ([0].At (s0.1 + 23#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m1 :=
                     Mem.storeInt_sep s0.1 4 (List.replicate 4 0) _ m ⟨hm_st0, rfl⟩ st32.toInt
@@ -925,10 +981,11 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
-                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m1 :=
-                    sep_cast hm1_raw (by ac_rfl)
+                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m1 := by
+                    fperm hm1_raw
                   have hst_d : storeOk m1 i8 (s0.1 + BitVec.ofInt 64 23) := by
                     rw [show BitVec.ofInt 64 23 = 23#64 from rfl]
                     exact ⟨_, Mem.loadInt_sep [0] (s0.1 + 23#64) 1 _ m1 hm1_d rfl (by decide)⟩
@@ -939,23 +996,24 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m2 := by
                     have h := Mem.storeInt_sep (s0.1 + 23#64) 1 [0] _ m1 ⟨hm1_d, rfl⟩
                       deadB.toBitVec.toInt
-                    rw [cert_ui8_toBytes_toInt deadB] at h
-                    exact sep_cast h (by ac_rfl)
+                    rwa [cert_ui8_toBytes_toInt deadB] at h
                   have hm2_m : (Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 32#64)) ⋆
                       (Eq ([deadB].At (s0.1 + 23#64)) ⋆
                         Eq (Int.toBytes 4 st32.toInt |>.At s0.1) ⋆
                         Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
-                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m2 :=
-                    sep_cast hm2_raw (by ac_rfl)
+                        Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m2 := by
+                    fperm hm2_raw
                   have hst_m : storeOk m2 i64 (s0.1 + BitVec.ofInt 64 32) := by
                     rw [show BitVec.ofInt 64 32 = 32#64 from rfl]
                     exact ⟨_, Mem.loadInt_sep (List.replicate 8 0) (s0.1 + 32#64) 8 _ m2 hm2_m
@@ -969,7 +1027,8 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                         Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                        Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                        Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                          (s0.1 + 40#64)) ⋆
                         Eq ([deadB, stateB].At b0.1) ⋆
                         Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m3 at hm3_raw
                   have hdisj_m1 : m1.inter ro.mem = ∅ := by
@@ -988,10 +1047,11 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                           Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                           Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                          Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                          Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                            (s0.1 + 40#64)) ⋆
                           Eq ([deadB, stateB].At b0.1) ⋆
-                          Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 :=
-                    sep_cast hm3_raw (by ac_rfl)
+                          Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 := by
+                    fperm hm3_raw
                   have hld3_dead : loadVal (roLoadMem ro.mem m3) i8 (s0.1 + BitVec.ofInt 64 23) =
                       some deadB.toBitVec := by
                     have hsep_d := hm3_dead_tail
@@ -1008,10 +1068,11 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                           Eq (Int.toBytes 4 st32.toInt |>.At s0.1) ⋆
                           Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                           Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                          Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                          Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                            (s0.1 + 40#64)) ⋆
                           Eq ([deadB, stateB].At b0.1) ⋆
-                          Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 :=
-                    sep_cast hm3_raw (by ac_rfl)
+                          Eq ((List.replicate 8 (0 : UInt8)).At s1.1)))) m3 := by
+                    fperm hm3_raw
                   have hst3_wait : storeOk m3 i32 (s0.1 + BitVec.ofInt 64 4) := by
                     rw [show BitVec.ofInt 64 4 = 4#64 from rfl]
                     exact ⟨_, Mem.loadInt_sep (List.replicate 4 0) (s0.1 + 4#64) 4 _ m3 hm3_wait
@@ -1042,8 +1103,10 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                       BEq.refl, Bool.or_true, Bool.not_true, Bool.false_or] at hbt
                     simpa using Nat.le_of_ble_eq_true hbt
                   have hmem_vp_full : (bsslX509VerifyPeerCertFn.sig, bounds[ivp].2) ∈
-                      (bsslTls13NativeMod.fns.zipWith (fun g bd => (g.sig, bd))
-                        (bounds.map Prod.snd)).reverse := by
+                      ((bsslTls13NativeMod.fns.zipWith (fun g bd => (g.sig, bd))
+                        (bounds.map Prod.snd)).reverse.filter
+                          (fun e => (addrTakenSyms bsslTls13NativeMod).contains e.1.1)) := by
+                    refine List.mem_filter.mpr ⟨?_, bssl_x509_verify_peer_cert_addrTaken⟩
                     rw [List.mem_reverse, List.mem_iff_getElem]
                     exact ⟨ivp, by rw [List.length_zipWith, List.length_map, hlen]; omega,
                       by simp [heq_vp]⟩
@@ -1053,7 +1116,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                   refine ⟨deadB.toBitVec, hld_deadB, stateB.toBitVec, hld_stateB,
                     fun r m' => r.1 = mPtr ∧ m' = m, fun _ _ _ _ => False, ?_, ?_,
                     fun _ _ _ _ hf => hf⟩
-                  · exact bsslStratEnv_of_split native_nd hlen native_split_pm (by decide)
+                  · exact bsslStratEnv_of_split native_nd hlen native_split_pm
                       (fun _ _ _ _ =>
                         bssl_tls13_protocol_method_wp ro _ _ mPtr hmAddr m _ _ ⟨rfl, rfl⟩)
                   · rintro ⟨mP, ⟨⟩⟩ m' ⟨hmP, rfl⟩
@@ -1063,7 +1126,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                       fun r m'' => r.1 = (if deadB = 0 then 1#32 else -BitVec.ofInt 32 80) ∧
                         (deadB = 0 → m'' = m3),
                       fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ hf => hf⟩
-                    · refine bsslStratEnv_of_split native_nd hlen native_split_hsrun (by decide)
+                    · refine bsslStratEnv_of_split native_nd hlen native_split_hsrun
                         (fun _ acc_run hacc_run hpre_run => ?_)
                       dsimp only [Func.wpRoInd, bssl_ssl_run_handshake_body, wpRoInd, op1, op2,
                         Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, liftCmp,
@@ -1082,11 +1145,12 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                                 Eq ((List.replicate 4 (0 : UInt8)).At (s0.1 + 4#64)) ⋆
                                 Eq ((List.replicate 15 (0 : UInt8)).At (s0.1 + 8#64)) ⋆
                                 Eq ((List.replicate 8 (0 : UInt8)).At (s0.1 + 24#64)) ⋆
-                                Eq ((List.replicate 2208 (0 : UInt8)).At (s0.1 + 40#64)) ⋆
+                                Eq ((List.replicate (SSL_HANDSHAKE.sizeof - 40) (0 : UInt8)).At
+                                  (s0.1 + 40#64)) ⋆
                                 Eq ([0, 14].At b0.1) ⋆
                                 Eq ((List.replicate 8 (0 : UInt8)).At s1.1))) m3 := by
                             rw [show st32 = 14#32 from rfl] at hm3_raw
-                            exact sep_cast hm3_raw (by ac_rfl)
+                            fperm hm3_raw
                           have hv := loadVal_toBytes_bits (n := 32) (by decide) hsep_s
                           rwa [BitVec.ofInt_toInt] at hv
                         constructor
@@ -1106,7 +1170,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                               dsimp only [bsslHsExpectFlightFn, hs_expect_flight] at hpre_hs
                               rw [← hpre_hs]
                               refine bsslStratEnv_of_split native_nd hlen native_split_hsexp
-                                (by decide) (fun _ acc_h hacc_h hpre_h => ?_)
+                                (fun _ acc_h hacc_h hpre_h => ?_)
                               dsimp only [Func.wpRoInd, hs_expect_flight_body, wpRoInd, op1, op2,
                                 Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, i64]
                               refine ⟨mPtr, hld3_mPtr, fpExp, hro3.1,
@@ -1118,7 +1182,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                               have hpre_ef := hpre_h bsslExpectFlightFn hef_mem_hsexp
                               dsimp only [bsslExpectFlightFn, bssl_tls13_expect_flight] at hpre_ef ⊢
                               rw [← hpre_ef]
-                              exact bsslStratEnv_of_split native_nd hlen native_split_ef (by decide)
+                              exact bsslStratEnv_of_split native_nd hlen native_split_ef
                                 (fun _ _ _ _ =>
                                   bssl_tls13_expect_flight_dead_byte_wp ro _ _ s0.1 0 _ m3
                                     hm3_dead_tail _ _ ⟨rfl, rfl⟩)
@@ -1161,7 +1225,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                         · intro _
                           refine ⟨fun r m''' => r.1 = xmPtr ∧ m''' = m3,
                             fun _ _ _ _ => False, ?_, ?_, fun _ _ _ _ hf => hf⟩
-                          · exact bsslStratEnv_of_split native_nd hlen native_split_xm (by decide)
+                          · exact bsslStratEnv_of_split native_nd hlen native_split_xm
                               (fun _ _ _ _ => bssl_default_x509_method_wp ro _ _ xmPtr hxmAddr
                                 m3 _ _ ⟨rfl, rfl⟩)
                           · rintro ⟨xP, ⟨⟩⟩ m''' ⟨hxP, rfl⟩
@@ -1172,7 +1236,7 @@ public theorem bsslHsProbe_native_callSpec (indBudget : Nat) (bounds : List (Sym
                             · refine Or.inr ⟨(bsslX509VerifyPeerCertFn.sig, bounds[ivp].2),
                                 hmem_vp_full, rfl, rfl, hle_vp, hfpVp, ?_⟩
                               dsimp only [Fn.sig]
-                              exact bsslStratEnv_of_split native_nd hlen native_split_vp (by decide)
+                              exact bsslStratEnv_of_split native_nd hlen native_split_vp
                                 (fun _ _ _ _ => bssl_x509_verify_peer_cert_reject_short_wp ro _ _
                                   s0.1 0#64 9#64 m3 (by decide) _ _ rfl)
                             · rintro ⟨rx, ⟨⟩⟩ m4 hrx

@@ -327,6 +327,33 @@ step_4_kissat_c0() {
   fi
 }
 
+step_4c_boringssl_fidelity() {
+  local bssl_changed
+  bssl_changed="$({
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+      git diff --name-only --diff-filter=ACMR "$BASE" -- \
+        LeanQbe/T/Examples/BoringSsl docs/boringssl_deviation_ledger.md \
+        scripts/check_boringssl_fidelity.py test/boringssl 2>/dev/null || true
+    else
+      git diff --name-only --diff-filter=ACMR HEAD -- \
+        LeanQbe/T/Examples/BoringSsl docs/boringssl_deviation_ledger.md \
+        scripts/check_boringssl_fidelity.py test/boringssl 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard -- \
+      LeanQbe/T/Examples/BoringSsl docs/boringssl_deviation_ledger.md \
+      scripts/check_boringssl_fidelity.py test/boringssl 2>/dev/null || true
+  } | sed '/^$/d' | head -n 1 || true)"
+
+  if [ -n "$bssl_changed" ] && [ -f "$ROOT/scripts/check_boringssl_fidelity.py" ]; then
+    echo "== preflight: 4c. BoringSSL UPSTREAM provenance, ledger & ABI parity (<2s) =="
+    timeout 15 python3 -B "$ROOT/scripts/check_boringssl_fidelity.py" --root "$ROOT"
+    if [ -d "/google/src/files/head/depot/google3/third_party/openssl/boringssl/src/include" ] && \
+       [ -f "$ROOT/test/boringssl/check_upstream_abi.py" ]; then
+      timeout 15 python3 -B "$ROOT/test/boringssl/check_upstream_abi.py" --root "$ROOT"
+    fi
+  fi
+}
+
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     timeout 90 bash "$ROOT/native/check.sh" --static-only
@@ -765,6 +792,7 @@ if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
 fi
 
 launch_step "4" "" step_4_kissat_c0
+launch_step "4c" "" step_4c_boringssl_fidelity
 
 for i in "${!STEP_PIDS[@]}"; do
   pid="${STEP_PIDS[$i]}"

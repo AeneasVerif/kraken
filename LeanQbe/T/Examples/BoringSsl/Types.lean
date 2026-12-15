@@ -22,10 +22,10 @@ Registers `"bssl_tls13.hpp"` via `cpp0_header!` and generates `c0_record_bytes!`
 via `cpp0_record_bytes!` for upstream-faithful BoringSSL LP64 data structures:
 - `CBS` (`16` B) & `CBB` (`48` B, `cbb_buffer_st` `32` B / `cbb_child_st` `24` B)
 - `SHA256_CTX` (`112` B) & `SHA512_CTX` (`208` B)
-- `EVP_MD` (`56` B), `EVP_MD_CTX` (`32` B), `EVP_AEAD` (`72` B), `EVP_AEAD_CTX` (`576` B)
+- `EVP_MD` (`56` B), `EVP_MD_CTX` (`264` B), `EVP_AEAD` (`72` B), `EVP_AEAD_CTX` (`576` B)
 - `BIO_METHOD` (`72` B), `CRYPTO_IOVEC` (`24` B), `CRYPTO_IVEC` (`16` B)
 - `SSL_TRANSCRIPT` (`248` B), `SSL_AEAD_CTX` (`608` B), `SSL_PROTOCOL_METHOD` (`40` B),
-  `SSL_X509_METHOD` (`40` B), and `SSL_HANDSHAKE`.
+  `SSL_X509_METHOD` (`40` B), and `SSL_HANDSHAKE` (`2752` B).
 -/
 
 set_option autoImplicit false
@@ -109,17 +109,22 @@ struct EVP_MD {
   u32 ctx_size;
 };
 
+union evp_md_data_u {
+  u8 md_data[240];
+  u64 alignment;
+};
+
 struct EVP_MD_CTX {
+  evp_md_data_u u;
   const EVP_MD *digest;
-  u8 *md_data;
   void *pctx;
   void *pctx_ops;
 };
 
 // ---- Upstream AEAD Contexts & Methods (crypto/fipsmodule/cipher/internal.h) ----
 struct CRYPTO_IOVEC {
-  const u8 *in;
   u8 *out;
+  const u8 *in;
   size_t len;
 };
 
@@ -153,19 +158,20 @@ struct EVP_AEAD_CTX {
   u8 tag_len;
 };
 
-// ---- Upstream BIO_METHOD (crypto/bio/internal.h) ----
+// ---- Upstream BIO_METHOD (crypto/bio/internal.h:42-52) ----
 struct BIO_METHOD {
   i32 type;
-  const char *name;
   i32 (*bwrite)(void *bio, const u8 *data, i32 len);
+  i32 (*bwrite_ex)(void *bio, const u8 *data, size_t len, size_t *written);
   i32 (*bread)(void *bio, u8 *data, i32 len);
-  i32 (*bputs)(void *bio, const char *str);
-  i32 (*bgets)(void *bio, char *buf, i32 len);
+  i32 (*bgets)(void *bio, u8 *buf, i32 len);
   i64 (*ctrl)(void *bio, i32 cmd, i64 larg, void *parg);
   i32 (*create)(void *bio);
   i32 (*destroy)(void *bio);
+  i64 (*callback_ctrl)(void *bio, i32 cmd, void *fp);
 };
 
+// -- frontend-blocked [C0PP-GAP-003]: fixed arrays replace Span/UniquePtr
 // ---- Upstream SSL_TRANSCRIPT / SSL_AEAD_CTX / SSL_HANDSHAKE (ssl/internal.h) ----
 struct SSL_TRANSCRIPT {
   const EVP_MD *md;
@@ -228,28 +234,56 @@ static constexpr u32 BSSL_STATE_FINISH_FLIGHT = 13u;
 static constexpr u32 BSSL_STATE_DONE = 14u;
 static constexpr u32 BSSL_STATE_DEAD = 255u;
 
-// `enum ssl_hs_wait_t` (`ssl/internal.h`)
+// `enum ssl_hs_wait_t` (`ssl/internal.h:1691-1708`)
 static constexpr u32 BSSL_WAIT_ERROR = 0u;
 static constexpr u32 BSSL_WAIT_OK = 1u;
-static constexpr u32 BSSL_WAIT_READ_MESSAGE = 2u;
-static constexpr u32 BSSL_WAIT_FLUSH = 3u;
+static constexpr u32 BSSL_WAIT_READ_SERVER_HELLO = 2u;
+static constexpr u32 BSSL_WAIT_READ_MESSAGE = 3u;
+static constexpr u32 BSSL_WAIT_FLUSH = 4u;
+static constexpr u32 BSSL_WAIT_CERT_SELECTION = 5u;
 static constexpr u32 BSSL_WAIT_X509_LOOKUP = 6u;
 
-// RFC 8446 AlertDescription (`ssl/internal.h`)
+// RFC 8446 / BoringSSL AlertDescription (`include/openssl/ssl3.h`)
+static constexpr u32 BSSL_AD_CLOSE_NOTIFY = 0u;
 static constexpr u32 BSSL_AD_UNEXPECTED_MESSAGE = 10u;
 static constexpr u32 BSSL_AD_BAD_RECORD_MAC = 20u;
 static constexpr u32 BSSL_AD_RECORD_OVERFLOW = 22u;
 static constexpr u32 BSSL_AD_HANDSHAKE_FAILURE = 40u;
+static constexpr u32 BSSL_AD_BAD_CERTIFICATE = 42u;
+static constexpr u32 BSSL_AD_UNSUPPORTED_CERTIFICATE = 43u;
+static constexpr u32 BSSL_AD_CERTIFICATE_REVOKED = 44u;
+static constexpr u32 BSSL_AD_CERTIFICATE_EXPIRED = 45u;
+static constexpr u32 BSSL_AD_CERTIFICATE_UNKNOWN = 46u;
 static constexpr u32 BSSL_AD_ILLEGAL_PARAMETER = 47u;
+static constexpr u32 BSSL_AD_UNKNOWN_CA = 48u;
 static constexpr u32 BSSL_AD_DECODE_ERROR = 50u;
 static constexpr u32 BSSL_AD_DECRYPT_ERROR = 51u;
 static constexpr u32 BSSL_AD_PROTOCOL_VERSION = 70u;
+static constexpr u32 BSSL_AD_INSUFFICIENT_SECURITY = 71u;
 static constexpr u32 BSSL_AD_INTERNAL_ERROR = 80u;
+static constexpr u32 BSSL_AD_INAPPROPRIATE_FALLBACK = 86u;
+static constexpr u32 BSSL_AD_USER_CANCELED = 90u;
 static constexpr u32 BSSL_AD_MISSING_EXTENSION = 109u;
+static constexpr u32 BSSL_AD_UNSUPPORTED_EXTENSION = 110u;
+static constexpr u32 BSSL_AD_UNRECOGNIZED_NAME = 112u;
+static constexpr u32 BSSL_AD_CERTIFICATE_REQUIRED = 116u;
+static constexpr u32 BSSL_AD_NO_APPLICATION_PROTOCOL = 120u;
 
 static constexpr u32 BSSL_MAX_KEY_UPDATES = 32u;
+static constexpr u32 BSSL_MAX_EMPTY_RECORDS = 32u;
+static constexpr u32 BSSL_MAX_WARNING_ALERTS = 4u;
 static constexpr size_t BSSL_MAX_INNER_PLAINTEXT = 16385ULL;
 static constexpr size_t BSSL_MAX_CIPHERTEXT_RECORD = 16640ULL;
+static constexpr size_t BSSL_MAX_ENCRYPTED_RECORD = 16704ULL;
+
+static constexpr u16 BSSL_EXT_BIT_SNI = 0x0001u;
+static constexpr u16 BSSL_EXT_BIT_SUPPORTED_GROUPS = 0x0002u;
+static constexpr u16 BSSL_EXT_BIT_SIG_ALGS = 0x0004u;
+static constexpr u16 BSSL_EXT_BIT_ALPN = 0x0008u;
+static constexpr u16 BSSL_EXT_BIT_SUPPORTED_VERSIONS = 0x0010u;
+static constexpr u16 BSSL_EXT_BIT_COOKIE = 0x0020u;
+static constexpr u16 BSSL_EXT_BIT_KEY_SHARE = 0x0040u;
+static constexpr u16 BSSL_EXT_BIT_PSK_MODES = 0x0080u;
 
 struct SSL_HANDSHAKE {
   u32 state;
@@ -293,6 +327,41 @@ struct SSL_HANDSHAKE {
   u8 peer_pubkey[32];
   u8 *work_buf;
   size_t work_cap;
+  u8 trusted_root_pubkey[32];
+  u8 legacy_session_id[32];
+  u8 has_trusted_root;
+  u8 legacy_session_id_len;
+  u16 hrr_group;
+  u8 consec_ccs_count;
+  u8 ch1_sent;
+  u8 peer_alert_received;
+  u8 hrr_had_cookie;
+  u16 hrr_cookie_len;
+  u8 hrr_cookie[126];
+  u8 is_server;
+  u8 key_update_pending;
+  u8 empty_record_count;
+  u8 warning_alert_count;
+  u8 ccs_sent;
+  u8 hs_has_unprocessed;
+  u8 sni_len;
+  u8 alpn_len;
+  u16 selected_group;
+  u16 negotiated_sig_alg;
+  u16 ch_exts_sent_mask;
+  u16 _pad_flags;
+  u8 ecdhe_public_p256[65];
+  u8 peer_ecdhe_p256[65];
+  u8 _pad_p256[6];
+  u8 sni[64];
+  u8 alpn[32];
+  u8 *hs_buf;
+  size_t hs_buf_len;
+  size_t hs_buf_cap;
+  u8 *read_buf;
+  size_t read_buf_len;
+  size_t read_buf_cap;
+  size_t hs_read_off;
 };
 
 static constexpr i32 BSSL_BIO_CTRL_RESET = 1;
@@ -304,6 +373,7 @@ static constexpr i32 BSSL_BIO_CTRL_FLUSH = 11;
 static constexpr u16 BSSL_SIGN_ECDSA_SECP256R1_SHA256 = 0x0403u;
 static constexpr u16 BSSL_SIGN_RSA_PSS_RSAE_SHA256 = 0x0804u;
 static constexpr u16 BSSL_SIGN_ED25519 = 0x0807u;
+static constexpr u16 BSSL_GROUP_SECP256R1 = 0x0017u;
 static constexpr u16 BSSL_GROUP_X25519 = 0x001du;
 
 // Server TLS 1.3 states (`ssl/tls13_server.cc`: `enum server_hs_state_t`)
@@ -381,7 +451,15 @@ static_assert(offsetof(EVP_MD, squeeze) == 40ULL, \"EVP_MD.squeeze\");
 static_assert(offsetof(EVP_MD, block_size) == 48ULL, \"EVP_MD.block_size\");
 static_assert(offsetof(EVP_MD, ctx_size) == 52ULL, \"EVP_MD.ctx_size\");
 
-static_assert(sizeof(EVP_MD_CTX) == 32ULL, \"EVP_MD_CTX\");
+static_assert(sizeof(EVP_MD_CTX) == 264ULL, \"EVP_MD_CTX must be 264 bytes\");
+static_assert(offsetof(EVP_MD_CTX, digest) == 240ULL, \"EVP_MD_CTX.digest\");
+static_assert(offsetof(EVP_MD_CTX, pctx) == 248ULL, \"EVP_MD_CTX.pctx\");
+static_assert(offsetof(EVP_MD_CTX, pctx_ops) == 256ULL, \"EVP_MD_CTX.pctx_ops\");
+
+static_assert(sizeof(CRYPTO_IOVEC) == 24ULL, \"CRYPTO_IOVEC must be 24 bytes\");
+static_assert(offsetof(CRYPTO_IOVEC, out) == 0ULL, \"CRYPTO_IOVEC.out\");
+static_assert(offsetof(CRYPTO_IOVEC, in) == 8ULL, \"CRYPTO_IOVEC.in\");
+static_assert(offsetof(CRYPTO_IOVEC, len) == 16ULL, \"CRYPTO_IOVEC.len\");
 
 static_assert(sizeof(EVP_AEAD) == 72ULL, \"EVP_AEAD must be 72 bytes\");
 static_assert(offsetof(EVP_AEAD, init) == 8ULL, \"EVP_AEAD.init\");
@@ -395,8 +473,12 @@ static_assert(offsetof(EVP_AEAD_CTX, state) == 8ULL, \"EVP_AEAD_CTX.state\");
 static_assert(offsetof(EVP_AEAD_CTX, tag_len) == 568ULL, \"EVP_AEAD_CTX.tag_len\");
 
 static_assert(sizeof(BIO_METHOD) == 72ULL, \"BIO_METHOD must be 72 bytes\");
-static_assert(offsetof(BIO_METHOD, name) == 8ULL, \"BIO_METHOD.name\");
-static_assert(offsetof(BIO_METHOD, destroy) == 64ULL, \"BIO_METHOD.destroy\");
+static_assert(offsetof(BIO_METHOD, bwrite) == 8ULL, \"BIO_METHOD.bwrite\");
+static_assert(offsetof(BIO_METHOD, bwrite_ex) == 16ULL, \"BIO_METHOD.bwrite_ex\");
+static_assert(offsetof(BIO_METHOD, bread) == 24ULL, \"BIO_METHOD.bread\");
+static_assert(offsetof(BIO_METHOD, ctrl) == 40ULL, \"BIO_METHOD.ctrl\");
+static_assert(offsetof(BIO_METHOD, destroy) == 56ULL, \"BIO_METHOD.destroy\");
+static_assert(offsetof(BIO_METHOD, callback_ctrl) == 64ULL, \"BIO_METHOD.callback_ctrl\");
 
 static_assert(sizeof(SSL_TRANSCRIPT) == 248ULL, \"SSL_TRANSCRIPT\");
 static_assert(offsetof(SSL_TRANSCRIPT, hash) == 40ULL, \"SSL_TRANSCRIPT.hash\");
@@ -410,12 +492,17 @@ static_assert(sizeof(SSL_PROTOCOL_METHOD) == 40ULL, \"SSL_PROTOCOL_METHOD\");
 static_assert(sizeof(SSL_X509_METHOD) == 40ULL, \"SSL_X509_METHOD\");
 static_assert(sizeof(BSSL_BIO_MEM) == 40ULL, \"BSSL_BIO_MEM\");
 static_assert(sizeof(BSSL_SERVER_CRED) == 80ULL, \"BSSL_SERVER_CRED\");
-static_assert(sizeof(SSL_SERVER_CTX) == 2376ULL, \"SSL_SERVER_CTX\");
-static_assert(offsetof(SSL_SERVER_CTX, cred) == 2248ULL, \"SSL_SERVER_CTX.cred\");
-static_assert(offsetof(SSL_SERVER_CTX, rbio) == 2328ULL, \"SSL_SERVER_CTX.rbio\");
-static_assert(offsetof(SSL_SERVER_CTX, wbio) == 2336ULL, \"SSL_SERVER_CTX.wbio\");
-static_assert(offsetof(SSL_SERVER_CTX, srv_state) == 2344ULL, \"SSL_SERVER_CTX.srv_state\");
-static_assert(offsetof(SSL_SERVER_CTX, send_ccs) == 2348ULL, \"SSL_SERVER_CTX.send_ccs\");
+static_assert(sizeof(SSL_SERVER_CTX) == 2880ULL, \"SSL_SERVER_CTX\");
+static_assert(offsetof(SSL_SERVER_CTX, cred) == 2752ULL, \"SSL_SERVER_CTX.cred\");
+static_assert(offsetof(SSL_SERVER_CTX, rbio) == 2832ULL, \"SSL_SERVER_CTX.rbio\");
+static_assert(offsetof(SSL_SERVER_CTX, wbio) == 2840ULL, \"SSL_SERVER_CTX.wbio\");
+static_assert(offsetof(SSL_SERVER_CTX, srv_state) == 2848ULL, \"SSL_SERVER_CTX.srv_state\");
+static_assert(offsetof(SSL_SERVER_CTX, send_ccs) == 2852ULL, \"SSL_SERVER_CTX.send_ccs\");
+static_assert(sizeof(SSL_HANDSHAKE) == 2752ULL, \"SSL_HANDSHAKE\");
+static_assert(offsetof(SSL_HANDSHAKE, has_trusted_root) == 2312ULL,
+              \"SSL_HANDSHAKE.has_trusted_root\");
+static_assert(offsetof(SSL_HANDSHAKE, is_server) == 2448ULL, \"SSL_HANDSHAKE.is_server\");
+static_assert(offsetof(SSL_HANDSHAKE, hs_buf) == 2696ULL, \"SSL_HANDSHAKE.hs_buf\");
 "
 
 /-- Upstream LP64 `sizeof` parity theorems checked in kernel (`by rfl`). -/
@@ -427,7 +514,7 @@ theorem bssl_lp64_structs_sizeof :
     SHA256_CTX.sizeof = 112 ∧
     SHA512_CTX.sizeof = 208 ∧
     EVP_MD.sizeof = 56 ∧
-    EVP_MD_CTX.sizeof = 32 ∧
+    EVP_MD_CTX.sizeof = 264 ∧
     EVP_AEAD.sizeof = 72 ∧
     EVP_AEAD_CTX.sizeof = 576 ∧
     BIO_METHOD.sizeof = 72 ∧
@@ -437,8 +524,9 @@ theorem bssl_lp64_structs_sizeof :
     SSL_X509_METHOD.sizeof = 40 ∧
     BSSL_BIO_MEM.sizeof = 40 ∧
     BSSL_SERVER_CRED.sizeof = 80 ∧
-    SSL_SERVER_CTX.sizeof = 2376 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    SSL_HANDSHAKE.sizeof = 2752 ∧
+    SSL_SERVER_CTX.sizeof = 2880 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 #assert_std3 bssl_lp64_structs_sizeof
 
