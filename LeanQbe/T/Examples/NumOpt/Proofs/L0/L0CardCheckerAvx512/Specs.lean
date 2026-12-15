@@ -41,7 +41,8 @@ def l0CardCheckerAvx512Fns : List Fn :=
    l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
    l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
    l0c1_step_buffer_leaf, l0c1_obbt_check_nonneg, l0c1_obbt_dual_radius,
-   l0c1_step_obbt, l0c1_certify_unseen_x, l0c1_replay_stream, bwen_l0_card_check_bytes,
+   l0c1_step_obbt, l0c1_certify_unseen_x, l0c1_init_root_node, l0c1_step_frontier_defer,
+   l0c1_replay_stream, bwen_l0_card_check_bytes,
    bwen_l0_card_check_v8_bytes]
 
 def l0CardCheckerAvx512Specs : List SpecEntry :=

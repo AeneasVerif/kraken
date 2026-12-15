@@ -412,6 +412,7 @@ private theorem spu_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
         f64IsFinite st'.cert.P_hi = true ∧
         (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
         let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
@@ -714,6 +715,7 @@ private theorem spu_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
         f64IsFinite st'.cert.P_hi = true ∧
         (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
         let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
@@ -911,6 +913,7 @@ private theorem spu_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
         f64IsFinite st'.cert.P_hi = true ∧
         (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
         L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin)
@@ -1267,11 +1270,44 @@ theorem l0c1_sparse_primal_upper_wp (Γ : Env)
             generalize habsPtr : st0.pWork2n + ps.n * 8 =
               absPtr at hmL1Init hPackCells hErrRetT hErrRet ⊢
             rw [hcw0]
+            have hQSpu : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+                L0C1PtEq st' st0 →
+                st'.poolLen = st0.poolLen → st'.sp = st0.sp → st'.tileCnt = st0.tileCnt →
+                st'.leavesChecked = st0.leavesChecked → st'.minDLo = st0.minDLo →
+                sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+                sb'.colNormHiWs = sb0.colNormHiWs → sb'.colNormOkBs = sb0.colNormOkBs →
+                sb'.stackAssignBs = sb0.stackAssignBs → sb'.stackMmWs = sb0.stackMmWs →
+                sb'.tileAssignBs = sb0.tileAssignBs → sb'.tileThetaWs = sb0.tileThetaWs →
+                sb'.tileF64Ws = sb0.tileF64Ws → sb'.tileU64Ws = sb0.tileU64Ws →
+                sb'.tileClGWs = sb0.tileClGWs → sb'.tileMpMaxWs = sb0.tileMpMaxWs →
+                sb'.tileMpCntWs = sb0.tileMpCntWs → sb'.cjWs = sb0.cjWs →
+                L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+                (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+                (ok = true →
+                  st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+                  st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
+                  f64IsFinite st'.cert.P_hi = true ∧
+                  (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
+                  let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
+                  let compId : Fin P.p → Nat := fun j =>
+                    if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
+                  let β : RVec P.p := fun j => f64ValRat (sb'.tmpBetaWs.getD j.val 0#64)
+                  L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β ∧
+                  unifiedL0Obj P lam0 β ≤ f64ValRat st'.cert.P_hi) →
+                Q (ok, ()) m' := by
+              intro ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17
+                h18 h19 h20 hwf hm' hok
+              refine hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17
+                h18 h19 h20 hwf hm' fun ht => ?_
+              obtain ⟨c1, c2, cEq, c3, c4, c5, c6⟩ := hok ht
+              refine ⟨c1, c2, ?_, c3, c4, c5, c6⟩
+              unfold l0c1OpBodyWords; simp only [↓reduceIte]
+              dsimp only [kBV] at cEq; omega
             fsplit_wp (spu_loop1_wp hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
               hRo hVal hPn hPp hn1 hnM hp1 hpM hxL hyL hlpL hlnL hrhoL hloL hhiL
               hn1M hp16k hPnLt64 hPpLt64 h0BV hlam0L hcompL hclenEq hclen58 hPos1
               hkLeK hkExact hkLeP h2kFit hCompDEq hMinEffEq hCs hMinEff hLam0Ok hsbWf hPtSelf
-              htakeL hdropL htmpL hmL1Init hErrRetT hPackCells hQ))
+              htakeL hdropL htmpL hmL1Init hErrRetT hPackCells hQSpu))
         (fun Jg hJg => by
           sym =>
             fsteps

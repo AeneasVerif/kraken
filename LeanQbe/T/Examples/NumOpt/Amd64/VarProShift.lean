@@ -616,6 +616,7 @@ private theorem varpro_shift_l0c1_transfer_helper {R : Type u} [ArchimedeanField
       (shiftOpVec mode P.n (-f64ValRat deltaHatBit) P.y)) ≤ f64ValRat err2HiBit)
     (hpL0 : bytes64 outPws = insL0[0]) (hdecPsh : decodeProbWords outPws = some Psh)
     (hcL0 : bytes64 cwsL0 = insL0[1]) (hpoolM : poolM = l0c1PoolM (cwsL0.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (cwsL0.getD 3 0#64) = false)
     (hdomL0 : bwenL0CardCheckerDom wLenL0 outLenL0 insL0 = true)
     (hretL0 : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
       (bwenL0CardCheckerAbi wLenL0 outLenL0) insL0 obsL0)
@@ -634,7 +635,7 @@ private theorem varpro_shift_l0c1_transfer_helper {R : Type u} [ArchimedeanField
     _, _, _, _, _, _, _, _, _, _, hDmOk, _, _, _, _, _, _, _, _, _, _, _, hpl1, hplM, _,
     hValSh, _, hPV, hDom, hPerS, _⟩ :=
     bwenL0CardCheckerX64_rashomon_sound wLenL0 outLenL0 houtL0 hiL0 hpL0 hdecPsh hcL0 hpoolM
-      houtFitShL0 hdomL0 hretL0 hrcL0
+      hNoShard houtFitShL0 hdomL0 hretL0 hrcL0
   have hcompEq :
       (fun j : Fin Psh.p => if l0c1HasCompDist flagsBit then
         (cwsL0.getD (l0c1HdrWords + Psh.p + j.val) 0#64).toNat else 0) =
@@ -718,6 +719,7 @@ public theorem varpro_shift_l0c1_e2e_archimedean {R : Type u} [ArchimedeanField 
     {cwsL0 : List (BitVec 64)} {poolM : Nat}
     (hcL0 : bytes64 cwsL0 = insL0[1])
     (hpoolM : poolM = l0c1PoolM (cwsL0.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (cwsL0.getD 3 0#64) = false)
     (hchain : ∀ outBsSh : List UInt8, obsSh.outs = #[outBsSh] →
       insL0[0] = (outBsSh.drop shf1OutHdrBytes).take insSh[0].length)
     (hdomL0 : bwenL0CardCheckerDom wLenL0 outLenL0 insL0 = true)
@@ -754,7 +756,8 @@ public theorem varpro_shift_l0c1_e2e_archimedean {R : Type u} [ArchimedeanField 
     hdHatF, herr2F, herr2NN, hmaxF, hmaxNN,
     fun loVal hiVal hlo hhi hcurv houtFitL0 =>
       varpro_shift_l0c1_transfer_helper wLenL0 outLenL0 houtL0 hiL0 hN hsame hXeq hErrY
-        hpL0 hdecPsh hcL0 hpoolM hdomL0 hretL0 hrcL0 loVal hiVal hlo hhi hcurv houtFitL0⟩
+        hpL0 hdecPsh hcL0 hpoolM hNoShard hdomL0 hretL0 hrcL0 loVal hiVal hlo hhi hcurv
+        houtFitL0⟩
 
 #assert_std3 bwenVarProShiftImg_ok
 #assert_std3 bwenVarProShiftReal

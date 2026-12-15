@@ -250,7 +250,7 @@ private def mkTopNode (p : Nat) (topR : List (BitVec 8)) (mm : BitVec 64) : L0C1
 
 /-- Rule 1 (`FIX0`) step preserving `L0C1PoolInv` and `ScreenRefine`. -/
 private theorem apply_fix0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
-    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {extra : RVec P.p → Prop}
     {pool : TopMPool P.p} {nd0 ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
     {poolPHiWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit : BitVec 64}
@@ -262,14 +262,14 @@ private theorem apply_fix0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
     (hCb0 : CachedDualBound P lam0 nd0 fitBit cjWs)
     (hEval0 : EvalCjTopPost P lam0 flags nComps K M compId nd0 poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
-    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hRef : ScreenRefine nd0 ndCur)
     (j0 : Fin P.p) (huCur : ndCur.raw j0 = 0#8)
     (hscr : f64ValRat (cjWs.getD j0.val 0#64) + f64ValRat (tfWs.getD 1 0#64) <
       lam0 j0 + f64ValRat muB)
     (hrawNew : ∀ j : Fin P.p, ndNew.raw j = if j = j0 then 1#8 else ndCur.raw j)
     (hmmNew : ndNew.mm = ndCur.mm) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] ∧
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra ∧
     ScreenRefine nd0 ndNew := by
   have hwfCur : L0C1NodeWf flags compId ndCur := hInvCur.2.1 ndCur List.mem_cons_self
   have hwfNew : L0C1NodeWf flags compId ndNew := by
@@ -318,7 +318,7 @@ private theorem apply_fix0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
 
 /-- Rule 2a (`FIX1` when `!COMP_DISTINCT`) step preserving `L0C1PoolInv` and `ScreenRefine`. -/
 private theorem apply_fix1_noncd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
-    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {extra : RVec P.p → Prop}
     {pool : TopMPool P.p} {nd0 ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
     {poolPHiWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit : BitVec 64}
@@ -330,13 +330,13 @@ private theorem apply_fix1_noncd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags
     (hCb0 : CachedDualBound P lam0 nd0 fitBit cjWs)
     (hEval0 : EvalCjTopPost P lam0 flags nComps K M compId nd0 poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
-    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hRef : ScreenRefine nd0 ndCur)
     (j0 : Fin P.p) (huCur : ndCur.raw j0 = 0#8)
     (hscr : f64ValRat (tfWs.getD 1 0#64) < f64ValRat (tmpBetaWs.getD j0.val 0#64))
     (hrawNew : ∀ j : Fin P.p, ndNew.raw j = if j = j0 then 2#8 else ndCur.raw j)
     (hmmNew : ndNew.mm = ndCur.mm) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] ∧
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra ∧
     ScreenRefine nd0 ndNew := by
   have hwfCur : L0C1NodeWf flags compId ndCur := hInvCur.2.1 ndCur List.mem_cons_self
   have hwfNew : L0C1NodeWf flags compId ndNew := by
@@ -378,7 +378,7 @@ private theorem apply_fix1_noncd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags
 
 /-- Rule 2b (`FIX1` when `COMP_DISTINCT`) step preserving `L0C1PoolInv` and `ScreenRefine`. -/
 private theorem apply_fix1_cd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
-    {nComps K M : Nat} {dmin tol secHi : Rat} {compId : Fin P.p → Nat}
+    {nComps K M : Nat} {dmin tol secHi : Rat} {compId : Fin P.p → Nat} {extra : RVec P.p → Prop}
     {pool : TopMPool P.p} {nd0 ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
     {poolPHiWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit : BitVec 64}
@@ -391,7 +391,7 @@ private theorem apply_fix1_cd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     (hCb0 : CachedDualBound P lam0 nd0 fitBit cjWs)
     (hEval0 : EvalCjTopPost P lam0 flags nComps K M compId nd0 poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
-    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hRef : ScreenRefine nd0 ndCur)
     (j0 : Fin P.p) (huCur : ndCur.raw j0 = 0#8)
     (hNoF1Mp : ∀ j : Fin P.p, compId j = compId j0 → ndCur.raw j = 0#8 ∨ ndCur.raw j = 1#8)
@@ -402,7 +402,7 @@ private theorem apply_fix1_cd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     (hrawNew : ∀ j : Fin P.p, ndNew.raw j =
       if j = j0 then 2#8 else if compId j = compId j0 then 1#8 else ndCur.raw j)
     (hmmNew : ndNew.mm = ndCur.mm) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] ∧
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra ∧
     ScreenRefine nd0 ndNew := by
   have hwfCur : L0C1NodeWf flags compId ndCur := hInvCur.2.1 ndCur List.mem_cons_self
   have hwfNew : L0C1NodeWf flags compId ndNew := by
@@ -484,7 +484,7 @@ private theorem apply_fix1_cd_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
 
 /-- Rule 3 (`MP_COMP` under `COMP_DISTINCT`) step preserving `L0C1PoolInv` and `ScreenRefine`. -/
 private theorem apply_mp_comp_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
-    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {extra : RVec P.p → Prop}
     {pool : TopMPool P.p} {nd0 ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
     {poolPHiWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit : BitVec 64}
@@ -497,7 +497,7 @@ private theorem apply_mp_comp_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     (hCb0 : CachedDualBound P lam0 nd0 fitBit cjWs)
     (hEval0 : EvalCjTopPost P lam0 flags nComps K M compId nd0 poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
-    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hRef : ScreenRefine nd0 ndCur)
     (cid : Nat) (hcidLt : cid < nComps)
     (gF : Fin 64) (hgFree : ((ndCur.mm >>> gF.val) &&& 1#64) = 0#64)
@@ -507,7 +507,7 @@ private theorem apply_mp_comp_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     (hrawNew : ∀ j : Fin P.p, ndNew.raw j =
       if compId j = cid ∧ ndCur.raw j = 0#8 then BitVec.ofNat 8 (3 + gF.val) else ndCur.raw j)
     (hmmNew : ndNew.mm = ndCur.mm ||| (1#64 <<< gF.val)) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] ∧
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra ∧
     ScreenRefine nd0 ndNew := by
   have hwfCur : L0C1NodeWf flags compId ndCur := hInvCur.2.1 ndCur List.mem_cons_self
   have hNoOldG : ∀ j : Fin P.p, ndCur.raw j ≠ BitVec.ofNat 8 (3 + gF.val) := by
@@ -595,7 +595,7 @@ private theorem apply_mp_comp_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
 
 /-- Rule 4 (`MP_DOM0` under `COMP_DISTINCT`) step preserving `L0C1PoolInv` and `ScreenRefine`. -/
 private theorem apply_mp_dom0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
-    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {nComps K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {extra : RVec P.p → Prop}
     {pool : TopMPool P.p} {nd0 ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
     {poolPHiWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit : BitVec 64}
@@ -608,7 +608,7 @@ private theorem apply_mp_dom0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     (hCb0 : CachedDualBound P lam0 nd0 fitBit cjWs)
     (hEval0 : EvalCjTopPost P lam0 flags nComps K M compId nd0 poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
-    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    (hInvCur : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hRef : ScreenRefine nd0 ndCur)
     (g0 : Fin 64) (hg0 : bit64Test nd0.mm g0.val = true)
     (j0 : Fin P.p) (hrawCur : ndCur.raw j0 = BitVec.ofNat 8 (3 + g0.val))
@@ -616,7 +616,7 @@ private theorem apply_mp_dom0_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
       f64ValRat (mmaxWs.getD g0.val 0#64) - (f64ValRat (cjWs.getD j0.val 0#64) - lam0 j0))
     (hrawNew : ∀ j : Fin P.p, ndNew.raw j = if j = j0 then 1#8 else ndCur.raw j)
     (hmmNew : ndNew.mm = ndCur.mm) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] ∧
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra ∧
     ScreenRefine nd0 ndNew := by
   have hwfCur : L0C1NodeWf flags compId ndCur := hInvCur.2.1 ndCur List.mem_cons_self
   have hwfNew : L0C1NodeWf flags compId ndNew := by
@@ -833,7 +833,7 @@ private theorem fix0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
     {pBV lam0Ptr compPtr fixIdxPtr stPtr topPtr mmBV argBV : BitVec 64}
     {P : UnifiedProb} {lam0Ws compWs fixWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat} {extra : RVec P.p → Prop}
     {topR : List (BitVec 8)} {mmWs : List (BitVec 64)}
     {RsaRest R : Mem 64 → Prop} {mR : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr fixIdxPtr lam0Ws compWs fixWs R)
@@ -864,7 +864,8 @@ private theorem fix0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
       (mkTopNode P.p topR mmBV ::
-        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1)) [])
+        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+        [] extra)
     (hRef : ScreenRefine
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (mkTopNode P.p topR mmBV))
@@ -883,7 +884,7 @@ private theorem fix0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
         st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
         (mkTopNode P.p top' mm' ::
           decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
-        [] →
+        [] extra →
       ScreenRefine
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
         (mkTopNode P.p top' mm') →
@@ -967,7 +968,7 @@ private theorem mp_dom0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
     {pBV lam0Ptr compPtr fixIdxPtr stPtr topPtr mm0BV mmBV argBV : BitVec 64}
     {compDB : Bool}
     {P : UnifiedProb} {lam0Ws compWs fixWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat} {extra : RVec P.p → Prop}
     {topR : List (BitVec 8)} {mmWs : List (BitVec 64)}
     {RsaRest R : Mem 64 → Prop} {mR : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr fixIdxPtr lam0Ws compWs fixWs R)
@@ -1002,7 +1003,8 @@ private theorem mp_dom0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
       (mkTopNode P.p topR mmBV ::
-        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1)) [])
+        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+        [] extra)
     (hRef : ScreenRefine
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (mkTopNode P.p topR mmBV))
@@ -1021,7 +1023,7 @@ private theorem mp_dom0_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
         st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
         (mkTopNode P.p top' mm' ::
           decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
-        [] →
+        [] extra →
       ScreenRefine
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
         (mkTopNode P.p top' mm') →
@@ -1172,7 +1174,7 @@ private theorem fix1_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
     {pBV lam0Ptr compPtr fixIdxPtr stPtr topPtr mmBV argBV : BitVec 64}
     {compDB : Bool}
     {P : UnifiedProb} {lam0Ws compWs fixWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat} {extra : RVec P.p → Prop}
     {topR : List (BitVec 8)} {mmWs : List (BitVec 64)}
     {RsaRest R : Mem 64 → Prop} {mR : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr fixIdxPtr lam0Ws compWs fixWs R)
@@ -1205,7 +1207,8 @@ private theorem fix1_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
       (mkTopNode P.p topR mmBV ::
-        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1)) [])
+        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+        [] extra)
     (hRef : ScreenRefine
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (mkTopNode P.p topR mmBV))
@@ -1224,7 +1227,7 @@ private theorem fix1_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif : 
         st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
         (mkTopNode P.p top' mm' ::
           decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
-        [] →
+        [] extra →
       ScreenRefine
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
         (mkTopNode P.p top' mm') →
@@ -1602,7 +1605,7 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
     {pBV lam0Ptr compPtr fixIdxPtr stPtr topPtr mmBV cidBV gBV : BitVec 64}
     {compDB : Bool}
     {P : UnifiedProb} {lam0Ws compWs fixWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tol : Rat} {extra : RVec P.p → Prop}
     {topR : List (BitVec 8)} {mmWs : List (BitVec 64)}
     {RsaRest R : Mem 64 → Prop} {mR : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr fixIdxPtr lam0Ws compWs fixWs R)
@@ -1636,7 +1639,8 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
       (mkTopNode P.p topR mmBV ::
-        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1)) [])
+        decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
+        [] extra)
     (hRef : ScreenRefine
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (mkTopNode P.p topR mmBV))
@@ -1655,7 +1659,7 @@ private theorem mp_comp_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {Jif
         st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
         (mkTopNode P.p top' mm' ::
           decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
-        [] →
+        [] extra →
       ScreenRefine
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
         (mkTopNode P.p top' mm') →
@@ -1983,7 +1987,7 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
     ∀ xs m Q X, l0c1ApplyScreenOpsSpec xs m Q X →
       Func.wp Γ l0c1_apply_screen_ops_body xs m Q X := by
   rintro ⟨pBV, lam0Ptr, compPtr, fixIdxPtr, nFixBV, stPtr, ⟨⟩⟩ mem Q X
-    ⟨P, lam0Ws, compWs, fixWs, st0, sb0, tol, R, hm, hRo, hpEq, hp1, hpM, hlam0L, hcompL,
+    ⟨P, lam0Ws, compWs, fixWs, st0, sb0, tol, extra, R, hm, hRo, hpEq, hp1, hpM, hlam0L, hcompL,
      hnFixFit, hnFixLe2P, hsbWf, hStrEq, _hKLe, hM1, _hMM, hplEq, hspPos, hspLe, hmdLe,
      htc0, htolNN, _hmuF, hmuNN, ⟨hValid, _hlam0Fin, hInv0, hCb0, hEval0⟩, hQ⟩
   unfold Func.wp l0c1_apply_screen_ops_body
@@ -2124,7 +2128,7 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
             mmWs.getD (st0.sp.toNat - 1) 0#64 = mmBV ∧
             (∀ k < st0.sp.toNat - 1, mmWs.getD k 0#64 = sb0.stackMmWs.getD k 0#64) ∧
             L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-              st0.poolM.toNat pool tol (mkTopNode P.p topR mmBV :: restStack) [] ∧
+              st0.poolM.toNat pool tol (mkTopNode P.p topR mmBV :: restStack) [] extra ∧
             ScreenRefine nd0 (mkTopNode P.p topR mmBV))
         (fun (_, rBV, ()) _ => nFixBV.toNat - rBV.toNat)
         (fun Jr hJr => by
@@ -2188,7 +2192,7 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
                 mmWs'.getD (st0.sp.toNat - 1) 0#64 = mm' →
                 (∀ k < st0.sp.toNat - 1, mmWs'.getD k 0#64 = sb0.stackMmWs.getD k 0#64) →
                 L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                  st0.poolM.toNat pool tol (mkTopNode P.p top' mm' :: restStack) [] →
+                  st0.poolM.toNat pool tol (mkTopNode P.p top' mm' :: restStack) [] extra →
                 ScreenRefine nd0 (mkTopNode P.p top' mm') →
                 J (mm', ()) m' := fun mm' top' mmWs' m' hm' htopL' hmmL' htop' hrest' hinv' href' =>
               hJ (mm', ()) m' (by
@@ -2216,7 +2220,7 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
                       mmWs'.getD (st0.sp.toNat - 1) 0#64 = mm' →
                       (∀ k < st0.sp.toNat - 1, mmWs'.getD k 0#64 = sb0.stackMmWs.getD k 0#64) →
                       L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                        st0.poolM.toNat pool tol (mkTopNode P.p top' mm' :: restStack) [] →
+                        st0.poolM.toNat pool tol (mkTopNode P.p top' mm' :: restStack) [] extra →
                       ScreenRefine nd0 (mkTopNode P.p top' mm') →
                       J (mm', ()) m' := fun mm' top' mmWs' m' hm' h1 h2 h3 h4 h5 h6 =>
                     hJ (mm', ()) m' (by
@@ -2243,7 +2247,7 @@ theorem l0c1_apply_screen_ops_wp (Γ : Env)
                               mmWs'.getD k 0#64 = sb0.stackMmWs.getD k 0#64) →
                             L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin)
                               compId st0.poolM.toNat pool tol
-                              (mkTopNode P.p top' mm' :: restStack) [] →
+                              (mkTopNode P.p top' mm' :: restStack) [] extra →
                             ScreenRefine nd0 (mkTopNode P.p top' mm') →
                             J (mm', ()) m' := fun mm' top' mmWs' m' hm' h1 h2 h3 h4 h5 h6 =>
                           hJ (mm', ()) m' (by

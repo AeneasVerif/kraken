@@ -1557,6 +1557,54 @@ section Wave3MultiShardAndL0C1
 open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 
+public section
+
+/-- Specialized 2-way kernel wrapper over `bwenL0C1ParFrontierCertified_of_returns` (`<= std3`). -/
+public theorem bwenL0C1ParFrontierCertified_of_2way_returns
+    {rWorkLen rOutLen wWorkLen wOutLen : Nat}
+    {hROut : rOutLen ≤ rWorkLen} {hWOut : wOutLen ≤ wWorkLen}
+    {inR0 inR1 inW0_0 inW0_1 inW1_0 inW1_1 probSb rootCertSb rootOutSb
+      sh0CertSb sh1CertSb sh0OutSb sh1OutSb : SizedBytes}
+    (hR0 : inR0 = probSb) (hR1 : inR1 = rootCertSb)
+    (hW0_0 : inW0_0 = probSb) (hW0_1 : inW0_1 = sh0CertSb)
+    (hW1_0 : inW1_0 = probSb) (hW1_1 : inW1_1 = sh1CertSb)
+    (hprobOk : sbDecodeProbOk probSb = true)
+    (hRootOk : l0c1HasShardInit (sbWord64Z rootCertSb 3) = false ∧
+      l0c1HasShardDefer (sbWord64Z rootCertSb 3) = true ∧
+      (sbL0c1DeferPos (sbWord64Nat probSb 2) (sbWord64Nat probSb 3) rootCertSb).length = 2 ∧
+      bwenOutHdrBytes + 8 * sbL0c1PoolM rootCertSb +
+        8 * (sbL0c1PoolM rootCertSb * sbWord64Nat probSb 3) ≤
+        min rOutLen (min wOutLen rootOutSb.len))
+    (hSh0Ok : sbL0c1ParShardOk (sbWord64Nat probSb 3) (sbL0c1PoolM rootCertSb) rootCertSb
+      rootOutSb sh0CertSb sh0OutSb
+      ((sbL0c1DeferPos (sbWord64Nat probSb 2) (sbWord64Nat probSb 3) rootCertSb).getD 0 0) = true)
+    (hSh1Ok : sbL0c1ParShardOk (sbWord64Nat probSb 3) (sbL0c1PoolM rootCertSb) rootCertSb
+      rootOutSb sh1CertSb sh1OutSb
+      ((sbL0c1DeferPos (sbWord64Nat probSb 2) (sbWord64Nat probSb 3) rootCertSb).getD 1 0) = true)
+    (hRootRet : (bwenL0CardCheckerProc rWorkLen rOutLen hROut).Returns
+      (sizedInputs #[inR0, inR1]) ⟨1#64, sizedOutputs #[rootOutSb]⟩)
+    (hW0Ret : (bwenL0CardCheckerProc wWorkLen wOutLen hWOut).Returns
+      (sizedInputs #[inW0_0, inW0_1]) ⟨1#64, sizedOutputs #[sh0OutSb]⟩)
+    (hW1Ret : (bwenL0CardCheckerProc wWorkLen wOutLen hWOut).Returns
+      (sizedInputs #[inW1_0, inW1_1]) ⟨1#64, sizedOutputs #[sh1OutSb]⟩) :
+    BwenL0C1ParFrontierCertified probSb rootCertSb rootOutSb := by
+  subst inR0; subst inR1; subst inW0_0; subst inW0_1; subst inW1_0; subst inW1_1
+  exact bwenL0C1ParFrontierCertified_of_returns
+    (fun s : Fin 2 => if s.val = 0 then sh0CertSb else sh1CertSb)
+    (fun s : Fin 2 => if s.val = 0 then sh0OutSb else sh1OutSb)
+    (by decide) hprobOk hRootOk
+    (by rw [List.all_eq_true]; intro s _
+        by_cases hs : s.val = 0
+        · simp only [hs, ↓reduceIte]; exact hSh0Ok
+        · have hs1 : s.val = 1 := by omega
+          simp only [hs, ↓reduceIte]; rw [hs1]; exact hSh1Ok)
+    hRootRet fun s => by
+      by_cases hs : s.val = 0
+      · simp only [hs, ↓reduceIte]; exact hW0Ret
+      · simp only [hs, ↓reduceIte]; exact hW1Ret
+
+end
+
 public meta section
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
 
@@ -1686,10 +1734,11 @@ private def s1FastWorkBytes (n p kMax poolM : Nat) : Nat :=
     131072 * 56 + 131072 * 16 + 524288 * 8 + szMc + szObbtRins
   sz0 + szGram + szRest
 
-private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat) : ByteArray :=
+private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat)
+    (extraFlags : UInt64 := 0) : ByteArray :=
   Id.run do
     -- flags = SCREEN(1) | REL_TOL(4) | GRAM(8) | STRONG(16) | EMIT_L0C1(128) = 157
-    let flags : UInt64 := 1 ||| 4 ||| 8 ||| 16 ||| 128
+    let flags : UInt64 := (1 ||| 4 ||| 8 ||| 16 ||| 128) ||| extraFlags
     let mut ba := ByteArray.emptyWithCapacity 56
     ba := Cases.pushF64LE ba tolRel
     ba := Cases.pushU64LE ba (UInt64.ofNat maxNodes)
@@ -1702,12 +1751,12 @@ private def encodeStage1FastEmitCfg (tolRel : Float) (maxNodes kCap poolM : Nat)
 
 /-- Run untrusted `bwenStage1L0CardImg` natively (`0` axioms) on `demoBeersLawProbBA` (`20×10`,
 Top-5 Rashomon `‖β‖₀ ≤ 3, M = 5, lam0 = 0`) to emit a compact `L0C1` binary proof tree! -/
-def emitBeersLawStage1L0C1CertBA : IO ByteArray := do
+def emitBeersLawStage1L0C1CertBA (extraFlags : UInt64 := 0) : IO ByteArray := do
   let some solveOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_solve_bytes"
     | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_solve_bytes")
   let s1Code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardImg.text
   let (n, p, kCap, poolM) := (20, 10, 3, 5)
-  let cfgBA := encodeStage1FastEmitCfg 1e-6 50000 kCap poolM
+  let cfgBA := encodeStage1FastEmitCfg 1e-6 50000 kCap poolM extraFlags
   let baseWork := s1FastWorkBytes n p kCap poolM
   let totalWork := baseWork + 32 * 1024 * 1024
   LeanQbe.Native.RoBuf.withLoaded demoBeersLawProbBA fun probRo =>
@@ -1723,6 +1772,200 @@ def emitBeersLawStage1L0C1CertBA : IO ByteArray := do
         unless certBytes >= 64 && baseWork + 8 + certBytes <= totalWork do
           throw (IO.userError s!"Invalid emitted L0C1 cert size ({certBytes})")
         work1.read (baseWork + 8) certBytes
+
+private def u64ArrToByteArray (ws : Array UInt64) : ByteArray := Id.run do
+  let mut ba := ByteArray.emptyWithCapacity (ws.size * 8)
+  for w in ws do ba := Cases.pushU64LE ba w
+  return ba
+
+private def packAssignWords (ass : Array UInt8) : Array UInt64 := Id.run do
+  let nAw := Cases.align8 ass.size / 8
+  let mut out := Array.replicate nAw (0 : UInt64)
+  for j in [:ass.size] do
+    let wIdx := j / 8
+    let sh := UInt64.ofNat ((j % 8) * 8)
+    out := out.set! wIdx (out[wIdx]! ||| (ass[j]!.toUInt64 <<< sh))
+  return out
+
+private def l0c1OpBodyLenU64 (n p : Nat) (ws : Array UInt64) (tag : UInt64) (bp : Nat) : Nat :=
+  if tag == 1 then 1 + 2 * (ws.getD bp 0).toNat
+  else if tag == 2 then 1
+  else if tag == 3 || tag == 4 then 2 + (ws.getD (bp + 1) 0).toNat
+  else if tag == 5 then 2
+  else if tag == 6 || tag == 7 || tag == 8 then 0
+  else if tag == 9 || tag == 10 then 1 + n
+  else if tag == 11 then 2 + (ws.getD (bp + 1) 0).toNat + n
+  else if tag == 12 then 2 + (ws.getD (bp + 1) 0).toNat
+  else if tag == 13 then let t := (ws.getD (bp + 1) 0).toNat; 2 + t + t * n
+  else if tag == 14 then
+    let t := (ws.getD (bp + 1) 0).toNat; 3 + t + (ws.getD (bp + 2) 0).toNat + t * n
+  else if tag == 15 then 2 + (if ws.getD bp 0 == 0 then n else 0)
+  else if tag == 16 then 2 + Cases.align8 p / 8
+  else 0
+
+/-- Split a live unsharded `L0C1` proof tree (emitted by `bwenStage1L0CardImg` on
+`demoBeersLawProbBA`) at its root `OP_BRANCH` into a verified sharded parallel frontier forest
+`(T_root, #[T_1, T_2])` using verbatim `OP_FRONTIER_DEFER` (`tag 16`) + `L0C1_FLAG_SHARD_INIT`! -/
+def emitBeersLawParForestBA : IO (ByteArray × Array ByteArray) := do
+  -- Flag 65536 = L0_CARD_FAST_FLAG_NO_OBBT_RINS so shards stay self-contained without DUAL_XJ OBBT
+  let certBA ← emitBeersLawStage1L0C1CertBA 65536
+  let (n, p) := (20, 10)
+  let nw := certBA.size / 8
+  let mut ws : Array UInt64 := Array.emptyWithCapacity nw
+  for k in [:nw] do ws := ws.push (Cases.readU64LE certBA (8 * k))
+  let flags := ws[3]!
+  let nEvents := ws[7]!.toNat
+  let hdrEnd := 8 + p
+  let mut pos := hdrEnd
+  let mut poolWs : Array UInt64 := #[]
+  let mut poolEvs : Nat := 0
+  let mut preWs : Array UInt64 := #[]
+  let mut preEvs : Nat := 0
+  let mut rootAss : Array UInt8 := Array.replicate p 0
+  let mut bvar : Nat := p
+  let mut splitEv : Nat := nEvents
+  let mut ev : Nat := 0
+  while ev < nEvents do
+    let tag := ws[pos]!
+    let bp := pos + 1
+    let blen := l0c1OpBodyLenU64 n p ws tag bp
+    let evSlice := ws.extract pos (bp + blen)
+    if tag == 1 && preEvs == 0 then
+      poolWs := poolWs ++ evSlice
+      poolEvs := poolEvs + 1
+    else if tag == 2 then
+      bvar := ws[bp]!.toNat
+      pos := bp + blen
+      splitEv := ev + 1
+      break
+    else
+      preWs := preWs ++ evSlice
+      preEvs := preEvs + 1
+      if tag == 11 || tag == 12 || tag == 14 then
+        let nf := if tag == 14 then ws[bp + 2]!.toNat else ws[bp + 1]!.toNat
+        let fOff := if tag == 14 then bp + 3 + ws[bp + 1]!.toNat else bp + 2
+        for r in [:nf] do
+          let opw := ws[fOff + r]!
+          let kind := opw >>> 32
+          let arg := (opw &&& 0xFFFFFFFF).toNat
+          if kind == 0 || kind == 3 then rootAss := rootAss.set! arg 1
+          else if kind == 1 then rootAss := rootAss.set! arg 2
+    pos := bp + blen
+    ev := ev + 1
+  unless bvar < p && splitEv < nEvents do
+    throw (IO.userError s!"emitBeersLawParForestBA: no root OP_BRANCH found (bvar={bvar})")
+  -- Partition remaining DFS events into Left (`sp >= 2 -> 1`) and Right (`sp >= 1 -> 0`) subtrees
+  let mut sp : Nat := 2
+  let mut leftWs : Array UInt64 := #[]
+  let mut leftEvs : Nat := 0
+  let mut rightWs : Array UInt64 := #[]
+  let mut rightEvs : Nat := 0
+  let mut inLeft : Bool := true
+  let mut ev2 := splitEv
+  while ev2 < nEvents do
+    let tag := ws[pos]!
+    let bp := pos + 1
+    let blen := l0c1OpBodyLenU64 n p ws tag bp
+    let evSlice := ws.extract pos (bp + blen)
+    if inLeft then
+      leftWs := leftWs ++ evSlice; leftEvs := leftEvs + 1
+    else
+      rightWs := rightWs ++ evSlice; rightEvs := rightEvs + 1
+    if tag == 2 || tag == 3 || tag == 4 then sp := sp + 1
+    else if tag == 6 || tag == 9 || tag == 10 || tag == 13 || tag == 16 then sp := sp - 1
+    if inLeft && sp == 1 then inLeft := false
+    pos := bp + blen
+    ev2 := ev2 + 1
+  unless sp == 0 && leftEvs > 0 && rightEvs > 0 do
+    throw (IO.userError s!"emitBeersLawParForestBA: bad split sp={sp} L={leftEvs} R={rightEvs}")
+  let assL := rootAss.set! bvar 2
+  let assR := rootAss.set! bvar 1
+  let packL := packAssignWords assL
+  let packR := packAssignWords assR
+  let baseHdr := ws.extract 0 hdrEnd
+  let rFlags := (flags &&& (~~~(48 : UInt64))) ||| 16
+  let sFlags := (flags &&& (~~~(48 : UInt64))) ||| 32
+  let rootWs := (baseHdr.set! 3 rFlags |>.set! 7 (UInt64.ofNat (poolEvs + preEvs + 3))) ++
+    poolWs ++ preWs ++ #[2, UInt64.ofNat bvar] ++
+    #[16, 1, 0] ++ packL ++ #[16, 2, 0] ++ packR
+  let sh1Ws := (baseHdr.set! 3 sFlags |>.set! 7 (UInt64.ofNat (poolEvs + leftEvs))) ++
+    #[0] ++ packL ++ poolWs ++ leftWs
+  let sh2Ws := (baseHdr.set! 3 sFlags |>.set! 7 (UInt64.ofNat (poolEvs + rightEvs))) ++
+    #[0] ++ packR ++ poolWs ++ rightWs
+  return (u64ArrToByteArray rootWs, #[u64ArrToByteArray sh1Ws, u64ArrToByteArray sh2Ws])
+
+/-- Execute `T_root` via `runExec` + all `S = 2` disjoint frontier shards **concurrently via
+`LeanQbe.Attest.runExecBatch`** on `bwenL0CardCheckerImg`, composing the `1 + 2 = 3` pure
+`_native_obs` axioms through `bwenL0C1ParFrontierCertified_of_returns` (`0` concurrency axioms)! -/
+def closeParL0C1FrontierGoal (probSbE rootCertSbE : Expr) (shardCertsBA : Array ByteArray) :
+    MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let (_, rootCertBA) ← evalSizedBytes rootCertSbE
+  let (n, p, _) := NumOptDemo.parseProbDims probBA
+  unless shardCertsBA.size == 2 do
+    throwError "native_bwen_l0c1_par_check: expected 2 shards, got {shardCertsBA.size}"
+  let rFlags := Cases.readU64LE rootCertBA 24
+  let poolM := max 1 (((rFlags >>> 8) &&& 255).toNat)
+  let maxD := max 1 (min (p + 2) (((rFlags >>> 16) &&& 65535).toNat))
+  let workLen := max 512 (l0c1CheckerWorkBytesHost n p poolM maxD)
+  let outLen := Cases.bwenOutHdrBytes + 8 * poolM + 8 * poolM * p
+  let procE ← mkDsProcExpr ``bwenL0CardCheckerProc workLen outLen
+  let (rRoot, hPostRoot) ← LeanQbe.Attest.runExec procE #[probBA, rootCertBA]
+  unless rRoot.rc == 1 && rRoot.outputs.size == 1 do
+    throwError "native_bwen_l0c1_par_check: T_root rejected (rc={rRoot.rc})"
+  let wRes ← LeanQbe.Attest.runExecBatch procE (shardCertsBA.map fun sba => #[probBA, sba])
+  unless wRes.size == 2 && wRes[0]!.1.rc == 1 && wRes[1]!.1.rc == 1 &&
+      wRes[0]!.1.outputs.size == 1 && wRes[1]!.1.outputs.size == 1 do
+    throwError "native_bwen_l0c1_par_check: concurrent shard batch failed"
+  let pRoot ← Tier1.PostKit.destructNativePost hPostRoot 2 (some 1)
+  let pW0 ← Tier1.PostKit.destructNativePost wRes[0]!.2 2 (some 1)
+  let pW1 ← Tier1.PostKit.destructNativePost wRes[1]!.2 2 (some 1)
+  let some rootOutSbs := pRoot.outSbs? | throwError "missing root out"
+  let some w0OutSbs := pW0.outSbs? | throwError "missing shard 0 out"
+  let some w1OutSbs := pW1.outSbs? | throwError "missing shard 1 out"
+  let rootOutE := rootOutSbs[0]!
+  let sh0CertE := pW0.inSbs[1]!
+  let sh1CertE := pW1.inSbs[1]!
+  let sh0OutE := w0OutSbs[0]!
+  let sh1OutE := w1OutSbs[0]!
+  let hRetRoot ← extractReturnsOfPost "par_root" hPostRoot
+  let hRetW0 ← extractReturnsOfPost "par_w0" wRes[0]!.2
+  let hRetW1 ← extractReturnsOfPost "par_w1" wRes[1]!.2
+  let sbTy := mkConst ``SizedBytes
+  let hR0 := Tier1.PostKit.mkDefEqRefl sbTy pRoot.inSbs[0]! probSbE
+  let hR1 := Tier1.PostKit.mkDefEqRefl sbTy pRoot.inSbs[1]! rootCertSbE
+  let hW0_0 := Tier1.PostKit.mkDefEqRefl sbTy pW0.inSbs[0]! probSbE
+  let hW0_1 ← mkEqRefl sh0CertE
+  let hW1_0 := Tier1.PostKit.mkDefEqRefl sbTy pW1.inSbs[0]! probSbE
+  let hW1_1 ← mkEqRefl sh1CertE
+  let hprobOk ← mkDecideProof
+    (← mkAppM ``Eq #[← mkAppM ``sbDecodeProbOk #[probSbE], mkConst ``true])
+  let probNE ← mkAppM ``sbWord64Nat #[probSbE, mkNatLit 2]
+  let probPE ← mkAppM ``sbWord64Nat #[probSbE, mkNatLit 3]
+  let poolME ← mkAppM ``sbL0c1PoolM #[rootCertSbE]
+  let deferPosE ← mkAppM ``sbL0c1DeferPos #[probNE, probPE, rootCertSbE]
+  let fitLhs ← mkAppM ``HAdd.hAdd
+    #[← mkAppM ``HAdd.hAdd #[mkConst ``bwenOutHdrBytes, ← mkAppM ``HMul.hMul #[mkNatLit 8, poolME]],
+      ← mkAppM ``HMul.hMul #[mkNatLit 8, ← mkAppM ``HMul.hMul #[poolME, probPE]]]
+  let minRhs ← mkAppM ``Min.min #[mkNatLit outLen,
+    ← mkAppM ``Min.min #[mkNatLit outLen, mkApp (mkConst ``SizedBytes.len) rootOutE]]
+  let rootInitE ← mkAppM ``l0c1HasShardInit #[← mkAppM ``sbWord64Z #[rootCertSbE, mkNatLit 3]]
+  let rootDefE ← mkAppM ``l0c1HasShardDefer #[← mkAppM ``sbWord64Z #[rootCertSbE, mkNatLit 3]]
+  let hRootOk ← mkDecideProof (← mkAppM ``And
+    #[← mkAppM ``Eq #[rootInitE, mkConst ``false],
+      ← mkAppM ``And #[← mkAppM ``Eq #[rootDefE, mkConst ``true],
+        ← mkAppM ``And #[← mkAppM ``Eq #[← mkAppM ``List.length #[deferPosE], mkNatLit 2],
+          ← mkAppM ``LE.le #[fitLhs, minRhs]]]])
+  let hSh0Ok ← mkDecideProof (← mkAppM ``Eq #[← mkAppM ``sbL0c1ParShardOk
+    #[probPE, poolME, rootCertSbE, rootOutE, sh0CertE, sh0OutE,
+      ← mkAppM ``List.getD #[deferPosE, mkNatLit 0, mkNatLit 0]], mkConst ``true])
+  let hSh1Ok ← mkDecideProof (← mkAppM ``Eq #[← mkAppM ``sbL0c1ParShardOk
+    #[probPE, poolME, rootCertSbE, rootOutE, sh1CertE, sh1OutE,
+      ← mkAppM ``List.getD #[deferPosE, mkNatLit 1, mkNatLit 0]], mkConst ``true])
+  let pf ← mkAppM ``bwenL0C1ParFrontierCertified_of_2way_returns
+    #[hR0, hR1, hW0_0, hW0_1, hW1_0, hW1_1, hprobOk, hRootOk, hSh0Ok, hSh1Ok,
+      hRetRoot, hRetW0, hRetW1]
+  mkAppM ``Exists.intro #[rootOutE, pf]
 
 end
 
@@ -1758,11 +2001,30 @@ elab "demo_beers_stage1_l0c1_cert_sb%" : term => do
   let certBA ← emitBeersLawStage1L0C1CertBA
   return Tier1.PostKit.mkSbLit certBA
 
+elab "demo_beers_par_root_cert_sb%" : term => do
+  let (rootBA, _) ← emitBeersLawParForestBA
+  return Tier1.PostKit.mkSbLit rootBA
+
+elab "native_bwen_l0c1_par_beers" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  let (``Exists, #[_, lam]) := goal.getAppFnArgs
+    | throwError "native_bwen_l0c1_par_beers: expected `∃ outSb, BwenL0C1ParFrontierCertified ...`"
+  let body := match lam with | .lam _ _ b _ => b | _ => lam
+  let (``BwenL0C1ParFrontierCertified, #[probSbE, rootCertSbE, _]) := body.getAppFnArgs
+    | throwError "native_bwen_l0c1_par_beers: expected `BwenL0C1ParFrontierCertified ...`"
+  let (_, shardBAs) ← emitBeersLawParForestBA
+  let pf ← closeParL0C1FrontierGoal probSbE rootCertSbE shardBAs
+  closeMainGoal `native_bwen_l0c1_par_beers pf
+
 @[expose] public section
 
 /-- Compact `L0C1` proof-tree certificate emitted live by `bwenStage1L0CardImg` on
 `demoBeersLawProbSb` (`20×10` Beer-Lambert Top-5 Rashomon `‖β‖₀ ≤ 3, M = 5`). -/
 def demoBeersStage1L0C1CertSb : SizedBytes := demo_beers_stage1_l0c1_cert_sb%
+
+/-- Sharded Root Skeleton `T_root` (`SHARD_DEFER = 0x10`, deferring `S = 2` disjoint frontier
+shards verbatim via `tag 16`) for `demoBeersLawProbSb` (`20×10` Top-5 Rashomon). -/
+def demoBeersParRootCertSb : SizedBytes := demo_beers_par_root_cert_sb%
 
 end
 
@@ -1795,6 +2057,19 @@ public theorem l0_card_l0c1_checker_beers_law_attested :
       sbWord64Nat outSb 6 = 5 ∧
       sbWord64Nat outSb 7 = 5 := by
   native_bwen_l0c1_check
+
+/-- **Live Multi-Thread W^X Attested Parallel BnB `L0C1` Frontier-Forest Theorem
+(`<= std3 + 3 _native_obs`, ZERO Concurrency Axioms!):**
+Executes Root Skeleton `T_root` (`demoBeersParRootCertSb`, deferring `S = 2` disjoint frontier
+shards verbatim via `L0C1_OP_FRONTIER_DEFER`) via `runExec` AND executes all `S = 2` disjoint
+frontier shards **concurrently via `LeanQbe.Attest.runExecBatch`** on `bwenL0CardCheckerImg`,
+composing all `1 + 2 = 3` pure `_native_obs` axioms through `Spec.L0ParallelBnb`
+(`l0_topm_frontier_union_sound{,_R}`) into global Top-5 Rashomon optimality over `ℚ^10` AND over
+EVERY `[ArchimedeanField R]` (`ℝ^10`) with **ZERO concurrency axioms**! -/
+public theorem l0_card_par_l0c1_beers_law_attested :
+    ∃ rootOutSb : SizedBytes,
+      BwenL0C1ParFrontierCertified demoBeersLawProbSb demoBeersParRootCertSb rootOutSb := by
+  native_bwen_l0c1_par_beers
 
 /-- Non-vacuity (`0` obs axioms, `<= std3`): empty `probSb` impossible under
 `BwenL0C1CheckerCertified` (standalone existential `∃ P, decodeProbWords pws = some P`). -/
@@ -1849,6 +2124,14 @@ run_meta do
     unless isNatObs ax || allowedStd3Axioms.contains ax do
       throwError "l0_card_l0c1_checker_beers_law_attested: unexpected axiom {ax}"
 
+  let axsPar ← collectAxioms ``l0_card_par_l0c1_beers_law_attested
+  let natPar := axsPar.filter isNatObs
+  unless natPar.size == 3 && !axsPar.any isIntObs do
+    throwError "l0_card_par_l0c1_beers_law_attested: expected 3 _native_obs (1+2), got {axsPar}"
+  for ax in axsPar do
+    unless isNatObs ax || allowedStd3Axioms.contains ax do
+      throwError "l0_card_par_l0c1_beers_law_attested: unexpected axiom {ax}"
+
   for negNm in [``l0_card_l0c1_empty_prob_impossible, ``l0_card_l0c1_empty_out_impossible] do
     let axsNeg ← collectAxioms negNm
     for ax in axsNeg do
@@ -1890,10 +2173,12 @@ run_meta do
   IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=" ++ s!"{natShard.size}" ++
     s!", l0c1_cert_bytes={certBA.size}, l0c1_K={kWord}, l0c1_tol={tolF64}" ++
     s!", l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
+    s!", par_l0c1_obs={natPar.size} [1+2, 0 conc axioms]" ++
     s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=6) -> PASS")
 
 #print axioms bwen_lasso_multishard_2way_certified
 #print axioms l0_card_l0c1_checker_beers_law_attested
+#print axioms l0_card_par_l0c1_beers_law_attested
 #print axioms l0_card_l0c1_empty_prob_impossible
 #print axioms l0_card_l0c1_empty_out_impossible
 

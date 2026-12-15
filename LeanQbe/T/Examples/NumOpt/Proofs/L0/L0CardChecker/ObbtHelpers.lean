@@ -140,6 +140,35 @@ theorem obbtBoxRefines_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 
     · exact Or.inr ⟨hfull, hMpos, by grind⟩
   · exact Or.inr hcut
 
+theorem obbt_poolInv_tighten_gen {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
+    {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {pool : TopMPool P.p}
+    {hi1 hi2 : Fin P.p → Option Rat}
+    {hbox1 : ∀ j, optBoundLe (P.lo j) (hi1 j) = true}
+    {hbox2 : ∀ j, optBoundLe (P.lo j) (hi2 j) = true}
+    {stack : List (L0C1Node P.p)} {extra : RVec P.p → Prop}
+    (hinv1 : L0C1PoolInv (unifiedProbWithHi P hi1 hbox1) lam0 flags K dmin compId M pool tol
+      stack [] extra)
+    (hfull : pool.len = M) (hMpos : 0 < M)
+    (hle : ∀ j : Fin P.p, hiOptLe (hi2 j) (hi1 j))
+    (hstep : ∀ β : RVec P.p,
+      L0C1Feas (unifiedProbWithHi P hi1 hbox1) flags K dmin compId β →
+      unifiedL0Obj P lam0 β ≤ pool.pHi (M - 1) →
+      ∀ j : Fin P.p, hiSat (hi2 j) (β j)) :
+    L0C1PoolInv (unifiedProbWithHi P hi2 hbox2) lam0 flags K dmin compId M pool tol
+      stack [] extra := by
+  refine ⟨⟨hinv1.1.1, fun a ha => ?_, hinv1.1.2.2.1, hinv1.1.2.2.2⟩,
+    hinv1.2.1, hinv1.2.2.1, fun β hβ => ?_⟩
+  · have ⟨hFa, hObjA⟩ := hinv1.1.2.1 a ha
+    have haM : a < M := by rw [← hfull]; exact ha
+    have hMLt : M - 1 < pool.len := by rw [hfull]; omega
+    have hLeM : pool.pHi a ≤ pool.pHi (M - 1) :=
+      hinv1.1.2.2.2 a (M - 1) (by omega) hMLt
+    have hObjM : unifiedL0Obj P lam0 (pool.beta a) ≤ pool.pHi (M - 1) := Rat.le_trans hObjA hLeM
+    have hBox2 : (unifiedProbWithHi P hi2 hbox2).BoxFeas (pool.beta a) :=
+      fun j => ⟨(hFa.1 j).1, hstep (pool.beta a) hFa hObjM j⟩
+    exact ⟨⟨hBox2, hFa.2⟩, hObjA⟩
+  · exact hinv1.2.2.2 β ⟨fun j => ⟨(hβ.1 j).1, hiSat_of_hiOptLe (hle j) (hβ.1 j).2⟩, hβ.2⟩
+
 theorem obbt_poolInv_tighten_root {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {pool : TopMPool P.p}
     {hi1 hi2 : Fin P.p → Option Rat}
@@ -174,17 +203,18 @@ theorem obbt_poolInv_tighten_root {P : UnifiedProb} {lam0 : RVec P.p} {flags : B
 theorem obbt_poolInv_transfer_back {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {pool : TopMPool P.p}
     {hi' : Fin P.p → Option Rat} {hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true}
+    {extra : RVec P.p → Prop}
     (href : ObbtBoxRefines P lam0 flags K dmin compId M pool tol hi')
     (hinv' : L0C1PoolInv (unifiedProbWithHi P hi' hbox') lam0 flags K dmin compId M pool tol
-      [] []) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol [] [] := by
+      [] [] extra) :
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol [] [] extra := by
   refine ⟨⟨hinv'.1.1, fun a ha => ?_, hinv'.1.2.2.1, hinv'.1.2.2.2⟩,
     hinv'.2.1, hinv'.2.2.1, fun β hβ => ?_⟩
   · have ⟨hFa, hOa⟩ := hinv'.1.2.1 a ha
     exact ⟨unifiedProbWithHi_feas_imp (fun j => (href.1 j).1) hFa, hOa⟩
   · rcases href.2 β hβ with hhi | hcut
     · exact hinv'.2.2.2 β ⟨fun j => ⟨(hβ.1 j).1, hhi j⟩, hβ.2⟩
-    · exact Or.inr (Or.inr (Or.inr hcut))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl hcut)))
 
 /-- **Root Dual-Gap Sphere from `EvalCjTopPost` (`<= std3`):** -/
 theorem obbt_root_eval_dual_sphere {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}

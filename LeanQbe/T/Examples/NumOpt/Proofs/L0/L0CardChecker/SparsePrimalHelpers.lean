@@ -613,6 +613,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
         f64IsFinite st'.cert.P_hi = true ∧
         (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
         let β : RVec P.p := fun j => f64ValRat (sb'.tmpBetaWs.getD j.val 0#64)
@@ -699,7 +700,13 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
                     exact Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega),
                     Nat.mod_eq_of_lt (by omega), hPos1]; omega,
-                    hcurFin, hpHiF, hBetaFin3, hFeas, hObjLe⟩)
+                    hcurFin,
+                    by dsimp only [stFin, pos0]; rw [BitVec.toNat_add,
+                      show (2#64 * kBV).toNat = 2 * kBV.toNat by
+                        rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
+                        exact Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega),
+                      Nat.mod_eq_of_lt (by omega), hPos1],
+                    hpHiF, hBetaFin3, hFeas, hObjLe⟩)
             · tactic =>
                 exact hErrRetT 3#64 tloJ thiJ rWs3 aWs3 tmpB3 _ hrL3 haL3 htbL3 (by framecalc))
         (fun Jr2 hJr2 => ?_)
@@ -1032,6 +1039,7 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat ∧
         f64IsFinite st'.cert.P_hi = true ∧
         (∀ j : Fin P.p, f64IsFinite (sb'.tmpBetaWs.getD j.val 0#64) = true) ∧
         let β : RVec P.p := fun j => f64ValRat (sb'.tmpBetaWs.getD j.val 0#64)

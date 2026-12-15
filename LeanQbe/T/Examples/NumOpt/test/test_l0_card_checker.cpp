@@ -195,7 +195,7 @@ static bool test_e2e_synthetic(void) {
                   (unsigned long long)r.s2_pool_len, (unsigned long long)r.s2_leaves);
       return false;
     }
-    std::printf("PASS e2e_topm20_batched       nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
+    std::printf("PASS e2e_topm20_batched      nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
                 (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
                 (unsigned long long)r.s2_pool_len, r.s1_ms, r.s2_ms);
   }
@@ -216,7 +216,7 @@ static bool test_e2e_synthetic(void) {
                   (unsigned long long)r.s2_pool_len);
       return false;
     }
-    std::printf("PASS e2e_comp_distinct_sos1   nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
+    std::printf("PASS e2e_comp_distinct_sos1  nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
                 (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
                 (unsigned long long)r.s2_pool_len, r.s1_ms, r.s2_ms);
   }
@@ -234,7 +234,7 @@ static bool test_e2e_synthetic(void) {
                   (unsigned long long)r.s2_err);
       return false;
     }
-    std::printf("PASS e2e_min_effect           nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
+    std::printf("PASS e2e_min_effect          nodes=%llu leaves=%llu pool=%llu s1=%.2fms s2=%.2fms\n",
                 (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
                 (unsigned long long)r.s2_pool_len, r.s1_ms, r.s2_ms);
   }
@@ -696,9 +696,139 @@ static bool test_hostile_tampering(void) {
       w[o] = L0C1_OP_DUAL_PRUNE;
       if (!rej_obbt("obbt_neg_mu", pbuf6, w, true, false)) return false;
     }
+    /* H33-H39: Verbatim L0C1_OP_FRONTIER_DEFER (tag 16) + L0C1_FLAG_SHARD_INIT (0x20) */
+    {
+      auto run_sh = [&](const std::vector<u64> &w, bool has_obbt) -> u64 {
+        std::vector<u8> c(w.size() * 8);
+        std::memcpy(c.data(), w.data(), c.size());
+        u64 wn = l0c1_work_bytes(n8, p6, 1ULL, 8ULL) + (has_obbt ? p6 * 8ULL : 0ULL);
+        std::vector<u8> wk(wn + 64ULL, 0x55);
+        return bwen_l0_card_check_bytes(pbuf6.data(), pbuf6.size(), c.data(), c.size(),
+                                        wk.data(), wn);
+      };
+      auto mk_sh_hdr = [&](std::vector<u64> &w, u64 fl_extra, u64 nev) -> size_t {
+        w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+        f64 tol = 1e-4; std::memcpy(&w[2], &tol, 8);
+        w[3] = fl_extra | (1ULL << 8ULL) | (8ULL << 16ULL);
+        w[4] = 2ULL; w[5] = 0ULL; w[6] = 0ULL; w[7] = nev;
+        return 8 + p6;
+      };
+      /* Positive: T_root defers root node via tag 16 (SHARD_DEFER) -> MUST ACCEPT (rc == 1) */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh(w, false) != 1ULL) {
+          std::printf("FAIL positive_shard_defer_tag16 rejected\n"); return false;
+        }
+      }
+      /* Positive: SHARD_INIT shard starts at k1=2, collapses & closes or defers -> ACCEPT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = 0ULL; /* init_mm = 0 */
+        u8 ass[8] = {L0C1_FIXED1, L0C1_FIXED0, L0C1_UNDEC, L0C1_UNDEC,
+                     L0C1_UNDEC, L0C1_UNDEC, 0u, 0u};
+        std::memcpy(&w[o + 1], ass, 8); o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL;
+        std::memcpy(&w[o + 3], ass, 8);
+        if (run_sh(w, false) != 1ULL) {
+          std::printf("FAIL positive_shard_init_and_defer rejected\n"); return false;
+        }
+      }
+      /* H33: OP_FRONTIER_DEFER without L0C1_FLAG_SHARD_DEFER bit -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, 0ULL, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H33 defer_without_flag accepted\n"); return false;
+        }
+      }
+      /* H34: OP_FRONTIER_DEFER with shard_id == 0 -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 0ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H34 defer_shard_id_0 accepted\n"); return false;
+        }
+      }
+      /* H35: OP_FRONTIER_DEFER with mismatched verbatim assign byte -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 1ULL;
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H35 defer_wrong_assign accepted\n"); return false;
+        }
+      }
+      /* H36: OP_FRONTIER_DEFER with non-zero tail padding byte (j=6 >= p=6) -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        w[o + 3] = (1ULL << 48ULL);
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H36 defer_nonzero_pad accepted\n"); return false;
+        }
+      }
+      /* H37: SHARD_INIT with non-zero tail padding byte (j=6 >= p=6) -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = 0ULL; w[o + 1] = (1ULL << 48ULL); o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H37 shard_init_nonzero_pad accepted\n"); return false;
+        }
+      }
+      /* H38: SHARD_INIT with k1 > K (3 FIXED1 when K=2) -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        u8 ass[8] = {L0C1_FIXED1, L0C1_FIXED1, L0C1_FIXED1, 0u, 0u, 0u, 0u, 0u};
+        w[o] = 0ULL; std::memcpy(&w[o + 1], ass, 8); o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL;
+        std::memcpy(&w[o + 3], ass, 8);
+        if (run_sh(w, false) != 0ULL) {
+          std::printf("FAIL H38 shard_init_k1_gt_K accepted\n"); return false;
+        }
+      }
+      /* H39: SHARD_INIT + OP_OBBT_TIGHTEN mode 0 (DUAL_XJ forbidden on shard) -> MUST REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + (3 + n8) + 4, 0);
+        size_t o = mk_sh_hdr(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER | L0C1_FLAG_OBBT,
+                             3ULL);
+        w[o] = 0ULL; w[o + 1] = 0ULL; o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_DUAL_XJ; w[o + 2] = 0ULL; o += 3 + n8;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh(w, true) != 0ULL) {
+          std::printf("FAIL H39 shard_init_obbt_dual_xj accepted\n"); return false;
+        }
+      }
+    }
   }
 
-  std::printf("PASS hostile_tampering (32/32 attacks rejected rc=0)\n");
+  std::printf("PASS hostile_tampering (39/39 attacks rejected rc=0 + sharding positive)\n");
   return true;
 }
 
@@ -791,7 +921,7 @@ static bool test_obbt_e2e_and_neg_xt_theta(void) {
       std::printf("FAIL obbt_neg_xt_theta regression: suboptimal beta=[1,0] ACCEPTED!\n");
       return false;
     }
-    std::printf("PASS obbt_neg_xt_theta_r2_p0_2 (negative <X_j,theta> safe, suboptimal rejected)\n");
+    std::printf("PASS obbt_neg_xt_theta_r2_p0_2 (neg <X_j,theta> safe, subopt rejected)\n");
   }
   return true;
 }

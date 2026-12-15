@@ -341,6 +341,7 @@ public theorem bwenSpectralApplyX64_l0c1_rashomon_e2e_archimedean
     (hpBytes : bytes64 pws = insSc[0]) (hdecP : decodeProbWords pws = some P)
     (hcBytes : bytes64 cws = insSc[1]) (hl0Bytes : bytes64 l0Cws = insL0[1])
     (hpoolM : poolM = l0c1PoolM (l0Cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (l0Cws.getD 3 0#64) = false)
     (houtFitL0 : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outL0)
     (hdomSc : bwenSpectralCondDom workSc outSc insSc = true)
     (hretSc : bwenSpectralCondImg.Returns byteSem "bwen_spectral_apply_banded_bytes"
@@ -414,7 +415,7 @@ public theorem bwenSpectralApplyX64_l0c1_rashomon_e2e_archimedean
           unifiedL0MultiObjR P lam0 S (poolBetaR a) -
             unifiedL0MultiObjR P lam0 S β' ≤ ofRat tol + ofRat 2 * δHalf) :=
   bwen_spectral_apply_l0c1_rashomon_e2e_archimedean (R := R) hiSc hiL0 houtFitSc hpBytes hdecP
-    hcBytes hl0Bytes hpoolM houtFitL0
+    hcBytes hl0Bytes hpoolM hNoShard houtFitL0
     (bwenSpectralCondReal.returns (P := bwenSpectralApplyProc workSc outSc houtSc)
       List.mem_cons_self hdomSc hretSc) hrcSc
     (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workL0 outL0 houtL0)
@@ -434,6 +435,7 @@ public theorem bwenSpectralCondX64_l0c1_rashomon_e2e_archimedean
     (hpBytes : bytes64 pws = insSc[0]) (hdecP : decodeProbWords pws = some P)
     (hl0Bytes : bytes64 l0Cws = insL0[1])
     (hpoolM : poolM = l0c1PoolM (l0Cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (l0Cws.getD 3 0#64) = false)
     (houtFitL0 : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outL0)
     (hdomSc : bwenSpectralCondDom workSc outSc insSc = true)
     (hretSc : bwenSpectralCondImg.Returns byteSem "bwen_spectral_cond_apply_bytes"
@@ -509,7 +511,7 @@ public theorem bwenSpectralCondX64_l0c1_rashomon_e2e_archimedean
           unifiedL0MultiObjR P lam0 S (poolBetaR a) -
             unifiedL0MultiObjR P lam0 S β' ≤ ofRat tol + ofRat 2 * δHalf) :=
   bwen_spectral_cond_l0c1_rashomon_e2e_archimedean (R := R) hiSc hiL0 houtFitSc hpBytes hdecP
-    hl0Bytes hpoolM houtFitL0
+    hl0Bytes hpoolM hNoShard houtFitL0
     (bwenSpectralCondReal.returns (P := bwenSpectralCondProc workSc outSc houtSc)
       (List.mem_cons_of_mem _ List.mem_cons_self) hdomSc hretSc) hrcSc
     (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workL0 outL0 houtL0)

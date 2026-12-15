@@ -993,7 +993,7 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hcwsGe8 : 8 ≤ cws.length)
     (hMagic : cws.getD 0 0#64 = l0c1Magic) (hVer : cws.getD 1 0#64 = l0c1Version)
     (hTolF : f64IsFinite (cws.getD 2 0#64) = true) (hTolNN : 0 ≤ f64ValRat (cws.getD 2 0#64))
-    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64)
+    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64)
     (hM1 : 1 ≤ l0c1PoolM flagsBit) (hMM : l0c1PoolM flagsBit ≤ l0c1MaxM)
     (hd1 : 1 ≤ l0c1MaxDepth flagsBit) (hdM : l0c1MaxDepth flagsBit ≤ ph3.toNat + 2)
     (hDminOk : if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧
@@ -1011,14 +1011,15 @@ public theorem cb_after_replay_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       True)
     (hWfR : L0C1BufsWf P.n P.p poolMBV.toNat (l0c1MaxDepth flagsBit) sbR)
     (hplPos : 1 ≤ stR.poolLen.toNat) (hplLeM : stR.poolLen.toNat ≤ poolMBV.toNat)
-    (hlcPos : 0 < stR.leavesChecked.toNat) (hmdFin : f64IsFinite stR.minDLo = true)
+    (hlcPos : l0c1IsSharded flagsBit = false → 0 < stR.leavesChecked.toNat)
+    (hmdFin : f64IsFinite stR.minDLo = true)
     (hPoolFinR : PoolWordsFinite P.p stR.poolLen.toNat sbR.poolPHiWs sbR.poolBetaWs)
     (hInvR : L0C1PoolInv P (fun j => f64ValRat (((cws.drop 8).take ph3.toNat).getD j.val 0#64))
       flagsBit kBit.toNat (f64ValRat dminBit)
       (fun j => if l0c1HasCompDist flagsBit then (((cws.drop (8 +
         ph3.toNat)).take ph3.toNat).getD j.val 0#64).toNat else 0)
       poolMBV.toNat (decodePool P.p sbR.poolPHiWs sbR.poolBetaWs stR.poolLen.toNat)
-      (f64ValRat (cws.getD 2 0#64)) [] [])
+      (f64ValRat (cws.getD 2 0#64)) [] [] (l0c1FrontierExtra P.n P.p cws))
     (hFlagsEq : flagsBit = cws.getD 3 0#64) (hKEq : kBit = cws.getD 4 0#64) (hDminEq : dminBit =
       cws.getD 5 0#64)
     (hmRUnp : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
@@ -1291,8 +1292,8 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiSpec)
     (hReplay : Γ.Has "l0c1_replay_stream" l0c1ReplayStreamSpec)
     (hCertUnseenX : Γ.Has "l0c1_certify_unseen_x" l0c1CertifyUnseenXSpec)
-    {probPtr certPtr workPtr clenW flagsBit kBit dminBit nCompsBit poolMBV maxDBV ph2 ph3 compPtrV :
-      BitVec 64}
+    {probPtr certPtr workPtr clenW flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV ph2 ph3
+      compPtrV : BitVec 64}
     {pb cb wb : List UInt8} {pws cws : List (BitVec 64)}
     {psP psEff : BwenL0C1ProbStruct} {pbP : L0C1ProbBufs} {P : UnifiedProb}
     {stInit : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
@@ -1301,7 +1302,7 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hcwsTail : 8 + ph3.toNat + (if l0c1HasCompDist flagsBit then ph3.toNat else 0) ≤ cws.length)
     (hMagic : cws.getD 0 0#64 = l0c1Magic) (hVer : cws.getD 1 0#64 = l0c1Version)
     (hTolF : f64IsFinite (cws.getD 2 0#64) = true) (hTolNN : 0 ≤ f64ValRat (cws.getD 2 0#64))
-    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64)
+    (hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64)
     (hDminOk : if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧
       0 < f64ValRat dminBit else dminBit = 0#64)
     (hpM : ph3.toNat ≤ l0c1MaxP)
@@ -1312,6 +1313,7 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPoolMEq : poolMBV.toNat = l0c1PoolM flagsBit) (hMaxDEq : maxDBV.toNat = l0c1MaxDepth flagsBit)
     (hFlagsEq : flagsBit = cws.getD 3 0#64) (hKEq : kBit = cws.getD 4 0#64)
     (hDminEq : dminBit = cws.getD 5 0#64) (hNcEq : nCompsBit = cws.getD 6 0#64)
+    (hNeEq : nEventsBit = cws.getD 7 0#64)
     (hCompPtrEq : compPtrV = if l0c1HasCompDist flagsBit then certPtr + BitVec.ofNat 64 (8 * (8 +
       ph3.toNat)) else 0#64)
     (hLayout : ParsedL0C1ProbLayout probPtr pws psP pbP)
@@ -1364,7 +1366,8 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       stInit.pTmpBeta = workPtr + BitVec.ofNat 64 L.o17 ∧
       stInit.flags = flagsBit ∧ stInit.cardK = kBit ∧
       stInit.poolM = poolMBV ∧ stInit.maxDepth = maxDBV ∧
-      stInit.nComps = nCompsBit ∧ stInit.stride = BitVec.ofNat 64 (bwenAlign8 ph3.toNat) ∧
+      stInit.nComps = nCompsBit ∧ stInit.nEvents = nEventsBit ∧
+      stInit.stride = BitVec.ofNat 64 (bwenAlign8 ph3.toNat) ∧
       stInit.poolLen = 0#64 ∧ stInit.sp = 0#64 ∧ stInit.tileCnt = 0#64 ∧
       stInit.curPos = BitVec.ofNat 64 (8 + ph3.toNat +
         if l0c1HasCompDist flagsBit then ph3.toNat else 0) ∧
@@ -1432,7 +1435,7 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold cbAfterCsSub
   rcases hStFields with
     ⟨hF0, hF1, hF4, hF5, hF6, hF7, hF8, hF9, hF10, hF11, hF12, hF13, hF14, hF15, hF16, hF17,
-     hFfl, hFk, hFm, hFd, hFnc, hFstr, hFpl, hFsp, hFtc, hFcp, hFlc, hFdm, hFmd⟩
+     hFfl, hFk, hFm, hFd, hFnc, hFne, hFstr, hFpl, hFsp, hFtc, hFcp, hFlc, hFdm, hFmd⟩
   let lam0Ws := (cws.drop 8).take ph3.toNat
   let compWs := (cws.drop (8 + ph3.toNat)).take ph3.toNat
   have hcws58 : cws.length < 2 ^ 58 := by
@@ -1503,6 +1506,9 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               hCertRoRep, hValEff, by rw [hPp]; exact hCertSp.1,
               fun hcd => by rw [hFfl] at hcd; rw [hPp]; exact hCertSp.2.1 hcd,
               hclenDiv, hcwsGe8, hcws58,
+              by rw [hFfl, hFlagsEq], by rw [hFne, hNeEq],
+              by rw [hFcp, hFfl, hPp, BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega)]; rfl,
               by rw [hFcp, BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega)]; rw [hclenDiv]; exact hcwsTail,
               hTolF, hTolNN, hsbInitWf,
@@ -1581,7 +1587,7 @@ public theorem cb_after_cs_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [l0c1StMem_split_err]; unfold Shield at hmPost; exact sep_cast hmPost (by ac_rfl)
         obtain ⟨hplPos, hplLeM, hlcPos, hmdFin, hCnR, hPoolFinR, ⟨hiR, hboxR, hValR⟩, hInvR⟩ :=
           hRepPost rfl
-        rw [hFm] at hplLeM; rw [hFfl, hFk, hFdm, hFm] at hInvR
+        rw [hFm] at hplLeM; rw [hFfl] at hlcPos; rw [hFfl, hFk, hFdm, hFm] at hInvR
         -- Step 8b: call `l0c1_certify_unseen_x(prob, st)` to self-certify all unseen `X` columns!
         sym =>
           fstep; ftactic =>

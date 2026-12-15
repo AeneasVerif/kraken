@@ -42,8 +42,8 @@ in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`)
    - `solverReal` (`bwenVerifiedSolverImg`, `58` fns, exporting `bwen_verified_solve_arena`)
    - `l0SolverReal` (`bwenL0VerifiedSolverImg`, `55` fns, exporting `bwen_l0_verified_solve_arena`)
    - `l0CardSolverReal` (`bwenL0CardSolverImg`, `55` fns, exporting `bwen_l0_card_*_arena`)
-   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `46` fns, `L0C1` + `EL0PS` + `#4` OBBT + `xOk`)
-   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `48` fns, EVEX-512 `v8f64` `L0C1`)
+   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `48` fns, `L0C1` + `EL0PS` + `#4` OBBT + sharding)
+   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `50` fns, EVEX-512 `L0C1` + sharding)
    - `spectralCondReal` (`bwenSpectralCondImg`, `40` fns, `2` exports, `SPC1`/`SPC2`)
    - `rashomonUqReal` (`bwenRashomonUqImg`, `24` fns, `RUQ1` `EBIC_γ` + Boltzmann + tail mass)
    - `varProShiftReal` (`bwenVarProShiftImg`, `21` fns, opt-in `SHF1` 1D wavelength-shift applier)
@@ -1668,6 +1668,7 @@ directly on `UnifiedProb.l0ObjR` (ZERO `hlo`/`hhi`/`hcurv` — covers nonnegativ
       ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (P : UnifiedProb) (poolM : Nat),
         bytes64 pws = ins[0] → decodeProbWords pws = some P →
         bytes64 cws = ins[1] → poolM = l0c1PoolM (cws.getD 3 0#64) →
+        l0c1IsSharded (cws.getD 3 0#64) = false →
         bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen →
         ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
           (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64) (poolLen : Nat),
@@ -1723,7 +1724,7 @@ directly on `UnifiedProb.l0ObjR` (ZERO `hlo`/`hhi`/`hcurv` — covers nonnegativ
 private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : NativeObs}
     (hpost : bwenL0CardCheckerPost outLen ins obs) :
     L0C1CheckerArchPost.{u} outLen ins obs := by
-  refine ⟨hpost.1, fun hrc hi pws cws P poolM hpB hdecP hcB hpoolM houtFit => ?_⟩
+  refine ⟨hpost.1, fun hrc hi pws cws P poolM hpB hdecP hcB hpoolM hNoShard houtFit => ?_⟩
   obtain ⟨outBs, wb', houts, houtEq, hW⟩ := hpost.2
   obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, poolM', _, hpB', hcB', hows', _, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
@@ -1734,9 +1735,10 @@ private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : Nat
   subst hpwsEq; subst hcwsEq
   have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
   subst hMEq
+  have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
   obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, hKLe, _, hPoolFin, hValid, hLamFin, hInv⟩ :=
     hForP P hdecP
-  have hr := l0c1_empty_to_rashomon_opt hInv
+  have hr := l0c1_empty_to_rashomon_opt (l0c1_poolInv_unsharded hFlagsW hNoShF hInv)
   have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
     rw [houtEq, List.take_take, Nat.min_eq_left (by omega)]
   have htakePHi : (outBs.drop bwenOutHdrBytes).take (8 * poolM') =
@@ -1748,7 +1750,7 @@ private theorem l0c1_post_to_arch {outLen : Nat} {ins : NativeInputs} {obs : Nat
   refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, houts, htakeHdr ▸ hows', htakePHi ▸ hpHiB, htakePBeta ▸ hpBetaB,
     hpHiL, hpBetaL, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hTolF, hTolNN, hKLe, howsL, hows0, hows4, hows1F, hows2F, hows3F, hows5, hows6, hows7,
+    hTolF, hTolNN, hKLe, howsL, hows0, hows4, hows1F, hows2F, hows3F, hows5 hNoShF, hows6, hows7,
     hpl1, hplM, hPoolFin, hLamFin, hValid, hr.1, fun {R} _ => ?_⟩
   let lam0 : RVec P.p := fun j => f64ValRat (cws'.getD (l0c1HdrWords + j.val) 0#64)
   let compId : Fin P.p → Nat := fun j =>
@@ -1949,6 +1951,22 @@ public abbrev l0c1_checker_wp_global_opt_archimedean :=
 public abbrev l0c1_checker_avx512_wp_global_opt_archimedean :=
   @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_global_opt_archimedean
 
+/-- Re-export of the closed AVX2 parallel frontier-forest `Wp` theorem (`<= std3`). -/
+public abbrev l0c1_checker_frontier_forest_wp_archimedean :=
+  @L0CardChecker.bwenL0CardCheckerX64_frontier_forest_wp_archimedean
+
+/-- Re-export of the closed EVEX-512 parallel frontier-forest `Wp` theorem (`<= std3`). -/
+public abbrev l0c1_checker_avx512_frontier_forest_wp_archimedean :=
+  @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_frontier_forest_wp_archimedean
+
+/-- Re-export of the closed AVX2 recursive straggler re-split DAG soundness theorem (`<= std3`). -/
+public abbrev l0c1_checker_resplit_dag_sound :=
+  @L0CardChecker.bwenL0CardCheckerX64_resplit_dag_sound
+
+/-- Re-export of the closed EVEX-512 recursive straggler re-split DAG soundness (`<= std3`). -/
+public abbrev l0c1_checker_avx512_resplit_dag_sound :=
+  @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_resplit_dag_sound
+
 /-! ## 9. `#assert_std3` Kernel Axiom Guards -/
 
 #assert_std3 checkerReal
@@ -2056,6 +2074,10 @@ public abbrev l0c1_checker_avx512_wp_global_opt_archimedean :=
 #assert_std3 l0c1_checker_avx512_wp_rashomon_archimedean
 #assert_std3 l0c1_checker_wp_global_opt_archimedean
 #assert_std3 l0c1_checker_avx512_wp_global_opt_archimedean
+#assert_std3 l0c1_checker_frontier_forest_wp_archimedean
+#assert_std3 l0c1_checker_avx512_frontier_forest_wp_archimedean
+#assert_std3 l0c1_checker_resplit_dag_sound
+#assert_std3 l0c1_checker_avx512_resplit_dag_sound
 
 /-! ## 10. Opt-In Verified Spectral Conditioning (`SPC1`/`SPC2`), `RUQ1` UQ, & `SHF1` VarPro -/
 
