@@ -121,31 +121,38 @@ private theorem nat_repr_no_underscore (n : Nat) :
   subst he
   exact Nat.underscore_not_in_toDigits hc
 
-private theorem split_at_underscore :
-    ∀ {xs₁ ys₁ xs₂ ys₂ : List Char},
-      (∀ c ∈ xs₁, c ≠ '_') → (∀ c ∈ xs₂, c ≠ '_') →
-      xs₁ ++ '_' :: ys₁ = xs₂ ++ '_' :: ys₂ → xs₁ = xs₂ ∧ ys₁ = ys₂
-  | [], ys₁, [], ys₂, _, _, h => by cases h; exact ⟨rfl, rfl⟩
-  | [], _, x :: _, _, _, hx2, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    exact absurd h.1.symm (hx2 x List.mem_cons_self)
-  | x :: _, _, [], _, hx1, _, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    exact absurd h.1 (hx1 x List.mem_cons_self)
-  | x :: xs₁, ys₁, y :: xs₂, ys₂, hx1, hx2, h => by
-    simp only [List.cons_append, List.cons.injEq] at h
-    rcases h with ⟨rfl, htail⟩
-    have ih := split_at_underscore (fun c hc => hx1 c (List.mem_cons_of_mem _ hc))
-      (fun c hc => hx2 c (List.mem_cons_of_mem _ hc)) htail
-    exact ⟨congrArg (x :: ·) ih.1, ih.2⟩
+private theorem split_at_underscore {xs₁ ys₁ xs₂ ys₂ : List Char}
+    (hx1 : ∀ c ∈ xs₁, c ≠ '_') (hx2 : ∀ c ∈ xs₂, c ≠ '_')
+    (h : xs₁ ++ '_' :: ys₁ = xs₂ ++ '_' :: ys₂) : xs₁ = xs₂ ∧ ys₁ = ys₂ := by
+  induction xs₁ generalizing xs₂ with
+  | nil =>
+    cases xs₂ with
+    | nil => injection h with _ hy; exact ⟨rfl, hy⟩
+    | cons y _ =>
+      injection h with hxy _; exact absurd hxy.symm (hx2 y List.mem_cons_self)
+  | cons x xs₁ ih =>
+    cases xs₂ with
+    | nil => injection h with hxy _; exact absurd hxy (hx1 x List.mem_cons_self)
+    | cons y xs₂ =>
+      injection h with hxy htail; subst hxy
+      have hrec := ih (fun c hc => hx1 c (List.mem_cons_of_mem _ hc))
+        (fun c hc => hx2 c (List.mem_cons_of_mem _ hc)) htail
+      exact ⟨congrArg (x :: ·) hrec.1, hrec.2⟩
+
+private theorem label0ToSym_loc_toList (symName : Sym0 → Sym) (fnId lblId : UInt32) :
+    (label0ToSym symName (.loc fnId lblId)).toList =
+      '.' :: 'L' :: '_' :: ((Nat.repr fnId.toNat).toList ++
+        '_' :: (Nat.repr lblId.toNat).toList) := by
+  change (".L_" ++ Nat.repr fnId.toNat ++ "_" ++ Nat.repr lblId.toNat).toList = _
+  rw [String.toList_append, String.toList_append, String.toList_append,
+    List.append_assoc, List.append_assoc]
+  rfl
 
 /-- `.L_{fn}_{lbl}` label strings have prefix `".L_"` (`symNoLocPrefix0 = false`). -/
 theorem symNoLocPrefix0_loc {symName : Sym0 → Sym} (fnId lblId : UInt32) :
     symNoLocPrefix0 (label0ToSym symName (.loc fnId lblId)) = false := by
-  change symNoLocPrefix0 (".L_" ++ Nat.repr fnId.toNat ++ "_" ++ Nat.repr lblId.toNat) = false
   dsimp only [symNoLocPrefix0]
-  rw [String.toList_append, String.toList_append, String.toList_append]
-  simp only [List.append_assoc]
+  rw [label0ToSym_loc_toList]
   rfl
 
 /-- `.L_{fn₁}_{lbl₁} = .L_{fn₂}_{lbl₂}` implies `fn₁ = fn₂ ∧ lbl₁ = lbl₂`. -/
@@ -153,23 +160,11 @@ theorem label0ToSym_loc_inj {symName : Sym0 → Sym} {fn₁ lbl₁ fn₂ lbl₂ 
     (h : label0ToSym symName (.loc fn₁ lbl₁) = label0ToSym symName (.loc fn₂ lbl₂)) :
     fn₁ = fn₂ ∧ lbl₁ = lbl₂ := by
   have hl := congrArg String.toList h
-  change (".L_" ++ Nat.repr fn₁.toNat ++ "_" ++ Nat.repr lbl₁.toNat).toList =
-    (".L_" ++ Nat.repr fn₂.toNat ++ "_" ++ Nat.repr lbl₂.toNat).toList at hl
-  rw [String.toList_append, String.toList_append, String.toList_append,
-    String.toList_append, String.toList_append, String.toList_append] at hl
-  simp only [List.append_assoc] at hl
-  change '.' :: 'L' :: '_' :: ((Nat.repr fn₁.toNat).toList ++
-      '_' :: (Nat.repr lbl₁.toNat).toList) =
-    '.' :: 'L' :: '_' :: ((Nat.repr fn₂.toNat).toList ++
-      '_' :: (Nat.repr lbl₂.toNat).toList) at hl
-  injection hl with _ hl1
-  injection hl1 with _ hl2
-  injection hl2 with _ hl3
+  rw [label0ToSym_loc_toList, label0ToSym_loc_toList] at hl
+  injection hl with _ hl1; injection hl1 with _ hl2; injection hl2 with _ hl3
   obtain ⟨hf, hl'⟩ := split_at_underscore (nat_repr_no_underscore fn₁.toNat)
     (nat_repr_no_underscore fn₂.toNat) hl3
-  have hf_nat := nat_repr_inj (String.ext hf)
-  have hl_nat := nat_repr_inj (String.ext hl')
-  exact ⟨u32_ext7 hf_nat, u32_ext7 hl_nat⟩
+  exact ⟨u32_ext7 (nat_repr_inj (String.ext hf)), u32_ext7 (nat_repr_inj (String.ext hl'))⟩
 
 theorem label0ToSym_loc_ne_sym {symName : Sym0 → Sym} {fnId lblId : UInt32} {s : Sym}
     (hs : symNoLocPrefix0 s = true) :
@@ -178,44 +173,69 @@ theorem label0ToSym_loc_ne_sym {symName : Sym0 → Sym} {fnId lblId : UInt32} {s
   rw [symNoLocPrefix0_loc, hs] at h1
   cases h1
 
+private theorem not_label_mem_1 {l : Sym} {i : Instr} :
+    x64Frame.label l ∉ [.instr i] := fun h => by cases List.mem_singleton.mp h
+
+private theorem not_label_mem_2 {l : Sym} {i₁ i₂ : Instr} :
+    x64Frame.label l ∉ [.instr i₁, .instr i₂] := fun h => by
+  rcases List.mem_cons.mp h with h | h
+  · cases h
+  · exact not_label_mem_1 h
+
+private theorem not_label_mem_3 {l : Sym} {i₁ i₂ i₃ : Instr} :
+    x64Frame.label l ∉ [.instr i₁, .instr i₂, .instr i₃] := fun h => by
+  rcases List.mem_cons.mp h with h | h
+  · cases h
+  · exact not_label_mem_2 h
+
+private theorem dir0ToAmd64_not_label (symName : Sym0 → Sym) (d0 : Dir0) (l : Sym)
+    (hnl : ∀ l0, d0 ≠ .label l0) : x64Frame.label l ∉ dir0ToAmd64 symName d0 := by
+  cases d0 with
+  | label l0 => exact absurd rfl (hnl l0)
+  | movzx32 w _ _ | ldMem w _ _ =>
+    cases w <;> exact not_label_mem_1
+  | movsx wd _ ws _ =>
+    cases wd <;> cases ws <;> exact not_label_mem_1
+  | spAdd isSub _ | spAddReg isSub _ | unary _ isSub _ =>
+    cases isSub <;> exact not_label_mem_1
+  | divCore w isS _ =>
+    cases w <;> cases isS <;> first | exact not_label_mem_3 | exact not_label_mem_2
+  | movRR _ _ _ | movRI _ _ | stMem _ _ _ | ldSlot _ _ | stSlot _ _ | ldSlotIdx _ _
+  | stSlotIdx _ _ | aluRR _ _ _ _ | shiftCl _ _ _ | shMaskCl _ | cmpRR _ _ _
+  | testbRR _ _ | setcc _ _ | cmovcc _ _ _ _ | mulq _ | jmp _ | jcc _ _ | callSym _ | ret =>
+    exact not_label_mem_1
+
 private theorem dir0ToAmd64_label_iff (symName : Sym0 → Sym) (d0 : Dir0) (l : Sym) :
     x64Frame.label l ∈ dir0ToAmd64 symName d0 ↔
       ∃ l0, d0 = .label l0 ∧ l = label0ToSym symName l0 := by
-  cases d0 with
-  | label l0 => simp [dir0ToAmd64]
-  | jmp _ => simp [dir0ToAmd64, x64JmpD]
-  | callSym _ => simp [dir0ToAmd64, x64CallD]
-  | ret => simp [dir0ToAmd64, x64RetD]
-  | jcc _ _ | setcc _ _ | shMaskCl _ | testbRR _ _ | mulq _
-  | ldSlot _ _ | stSlot _ _ | ldSlotIdx _ _ | stSlotIdx _ _ =>
-    simp [dir0ToAmd64]
-  | movRI _ _ => simp [dir0ToAmd64, moviD]
-  | spAdd isSub _ =>
-    cases isSub <;> simp [dir0ToAmd64, x64SubSpD, x64AddSpD]
-  | spAddReg isSub _ =>
-    cases isSub <;> simp [dir0ToAmd64]
-  | movRR w _ _ | cmpRR w _ _ | cmovcc w _ _ _ =>
-    cases w <;> simp [dir0ToAmd64, insW]
-  | unary w isNeg _ =>
-    cases w <;> cases isNeg <;> simp [dir0ToAmd64, insW]
-  | movzx32 w _ _ | ldMem w _ _ =>
-    cases w <;> simp [dir0ToAmd64]
-  | stMem w _ _ =>
-    cases w <;> simp [dir0ToAmd64, insW]
-  | movsx wd _ ws _ =>
-    cases wd <;> cases ws
-    all_goals first | (simp [dir0ToAmd64]; done) | (simp [dir0ToAmd64, insW]; done)
-  | aluRR w k _ _ =>
-    cases w <;> cases k <;> simp [dir0ToAmd64, insW]
-  | shiftCl w k _ =>
-    cases w <;> cases k <;> simp [dir0ToAmd64, insW]
-  | divCore w isS _ =>
-    cases w <;> cases isS
-    all_goals first
-      | (simp [dir0ToAmd64]; done)
-      | (simp [dir0ToAmd64, insW]; done)
-      | (simp [dir0ToAmd64, moviD]; done)
-      | (simp [dir0ToAmd64, insW, moviD]; done)
+  by_cases hdl : ∃ l0, d0 = .label l0
+  · obtain ⟨l0, rfl⟩ := hdl
+    refine ⟨fun h => ⟨l0, rfl, ?_⟩, fun ⟨_, he, hl⟩ => ?_⟩
+    · cases List.mem_singleton.mp h; rfl
+    · cases he; subst hl; exact List.mem_singleton.mpr rfl
+  · exact ⟨fun h => absurd h (dir0ToAmd64_not_label symName d0 l fun l0 he => hdl ⟨l0, he⟩),
+      fun ⟨l0, he, _⟩ => absurd ⟨l0, he⟩ hdl⟩
+
+private theorem getElem?_append_inj {α : Type} {xs ys : List α} {x : α} {i j : Nat}
+    (hx : ∀ (i j : Nat), xs[i]? = some x → xs[j]? = some x → i = j)
+    (hy : ∀ (i j : Nat), ys[i]? = some x → ys[j]? = some x → i = j)
+    (hd : ∀ (i j : Nat), xs[i]? = some x → ys[j]? = some x → False)
+    (hi : (xs ++ ys)[i]? = some x) (hj : (xs ++ ys)[j]? = some x) : i = j := by
+  by_cases hilt : i < xs.length <;> by_cases hjlt : j < xs.length
+  · rw [List.getElem?_append_left hilt] at hi; rw [List.getElem?_append_left hjlt] at hj
+    exact hx i j hi hj
+  · rw [List.getElem?_append_left hilt] at hi
+    rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
+    exact absurd hj (hd i (j - xs.length) hi)
+  · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
+    rw [List.getElem?_append_left hjlt] at hj
+    exact absurd hi (hd j (i - xs.length) hj)
+  · have hile := Nat.le_of_not_lt hilt; have hjle := Nat.le_of_not_lt hjlt
+    rw [List.getElem?_append_right hile] at hi; rw [List.getElem?_append_right hjle] at hj
+    have heq := hy (i - xs.length) (j - xs.length) hi hj
+    calc i = (i - xs.length) + xs.length := (Nat.sub_add_cancel hile).symm
+      _ = (j - xs.length) + xs.length := congrArg (· + xs.length) heq
+      _ = j := Nat.sub_add_cancel hjle
 
 private theorem toAmd64Program_labOk0 (symName : Sym0 → Sym) (S : Label0 → Prop)
     (dirs : List Dir0) (hlab : LabOk0 S dirs)
@@ -227,84 +247,62 @@ private theorem toAmd64Program_labOk0 (symName : Sym0 → Sym) (S : Label0 → P
       (toAmd64Program symName dirs)[j]? = some (x64Frame.label l) → i = j) := by
   induction dirs with
   | nil =>
-    exact ⟨fun _ _ h => by simp [toAmd64Program] at h,
-           fun _ _ _ h => by simp [toAmd64Program] at h⟩
+    exact ⟨fun _ _ h => (by cases h), fun _ _ _ h => (by cases h)⟩
   | cons d0 rest ih =>
     have hrest : LabOk0 S rest :=
-      ⟨fun i j l hi hj => by
-          have := hlab.1 (i + 1) (j + 1) l (by simpa using hi) (by simpa using hj)
-          omega,
+      ⟨fun i j l hi hj => Nat.succ.inj (hlab.1 (i + 1) (j + 1) l hi hj),
         fun l hl => hlab.2 l (List.mem_cons_of_mem _ hl)⟩
     obtain ⟨ih_mem, ih_uniq⟩ := ih hrest
     have hprog_cons : toAmd64Program symName (d0 :: rest) =
-        dir0ToAmd64 symName d0 ++ toAmd64Program symName rest := by
-      dsimp only [toAmd64Program]; exact List.flatMap_cons
+        dir0ToAmd64 symName d0 ++ toAmd64Program symName rest := List.flatMap_cons
     by_cases hdl : ∃ l0, d0 = .label l0
     · obtain ⟨l0, rfl⟩ := hdl
       have hS0 : S l0 := hlab.2 l0 List.mem_cons_self
       have hnin_rest : .label l0 ∉ rest := fun hm => by
         obtain ⟨k, hk, he⟩ := List.mem_iff_getElem.mp hm
         have hget : (Dir0.label l0 :: rest)[k + 1]? = some (.label l0) := by
-          simp only [List.getElem?_cons_succ]; rw [List.getElem?_eq_getElem hk, he]
-        have := hlab.1 0 (k + 1) l0 rfl hget
-        omega
+          rw [List.getElem?_cons_succ, List.getElem?_eq_getElem hk, he]
+        exact Nat.zero_ne_add_one k (hlab.1 0 (k + 1) l0 rfl hget)
       have hnin_prog : x64Frame.label (label0ToSym symName l0) ∉
           toAmd64Program symName rest := fun hm => by
-        dsimp only [toAmd64Program] at hm
-        rw [List.mem_flatMap] at hm
-        obtain ⟨d', hd', hdl'⟩ := hm
+        obtain ⟨d', hd', hdl'⟩ := List.mem_flatMap.mp hm
         obtain ⟨l2, rfl, hl2⟩ := (dir0ToAmd64_label_iff symName d' _).mp hdl'
         have heq2 := hinj l0 l2 hS0 (hlab.2 l2 (List.mem_cons_of_mem _ hd')) hl2
         subst heq2; exact hnin_rest hd'
-      have hhead : dir0ToAmd64 symName (.label l0) = [x64Frame.label (label0ToSym symName l0)] :=
-        rfl
-      rw [hprog_cons, hhead, List.singleton_append]
-      constructor
-      · intro i l hi
-        cases i with
-        | zero => simp at hi; subst hi; exact ⟨l0, hS0, rfl⟩
+      rw [hprog_cons, show dir0ToAmd64 symName (.label l0) =
+        [x64Frame.label (label0ToSym symName l0)] from rfl, List.singleton_append]
+      refine ⟨fun i l hi => ?_, fun i j l hi hj => ?_⟩
+      · cases i with
+        | zero => cases hi; exact ⟨l0, hS0, rfl⟩
         | succ k => exact ih_mem k l hi
-      · intro i j l hi hj
-        cases i with
+      · cases i with
         | zero =>
-          simp at hi; subst hi
+          cases hi
           cases j with
           | zero => rfl
           | succ j' =>
-            simp only [List.getElem?_cons_succ] at hj
+            rw [List.getElem?_cons_succ] at hj
             exact absurd (List.mem_of_getElem? hj) hnin_prog
         | succ i' =>
           cases j with
           | zero =>
-            simp at hj; subst hj
-            simp only [List.getElem?_cons_succ] at hi
+            cases hj; rw [List.getElem?_cons_succ] at hi
             exact absurd (List.mem_of_getElem? hi) hnin_prog
           | succ j' => exact congrArg Nat.succ (ih_uniq i' j' l hi hj)
-    · have hnol : ∀ (x : Sym), x64Frame.label x ∉ dir0ToAmd64 symName d0 := fun x hx => by
-        obtain ⟨l0, he, _⟩ := (dir0ToAmd64_label_iff symName d0 x).mp hx
-        exact hdl ⟨l0, he⟩
-      let m := (dir0ToAmd64 symName d0).length
-      constructor
-      · intro i l hi
-        rw [hprog_cons] at hi
-        by_cases hlt : i < m
+    · have hnol : ∀ x, x64Frame.label x ∉ dir0ToAmd64 symName d0 :=
+        fun x => dir0ToAmd64_not_label symName d0 x fun l0 he => hdl ⟨l0, he⟩
+      refine ⟨fun i l hi => ?_, fun i j l hi hj => ?_⟩
+      · rw [hprog_cons] at hi
+        by_cases hlt : i < (dir0ToAmd64 symName d0).length
         · rw [List.getElem?_append_left hlt] at hi
           exact absurd (List.mem_of_getElem? hi) (hnol l)
         · rw [List.getElem?_append_right (Nat.le_of_not_lt hlt)] at hi
-          exact ih_mem (i - m) l hi
-      · intro i j l hi hj
-        rw [hprog_cons] at hi hj
-        by_cases hilt : i < m <;> by_cases hjlt : j < m
-        · rw [List.getElem?_append_left hilt] at hi
-          exact absurd (List.mem_of_getElem? hi) (hnol l)
-        · rw [List.getElem?_append_left hilt] at hi
-          exact absurd (List.mem_of_getElem? hi) (hnol l)
-        · rw [List.getElem?_append_left hjlt] at hj
-          exact absurd (List.mem_of_getElem? hj) (hnol l)
-        · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-          rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-          have heq := ih_uniq (i - m) (j - m) l hi hj
-          omega
+          exact ih_mem (i - (dir0ToAmd64 symName d0).length) l hi
+      · rw [hprog_cons] at hi hj
+        exact getElem?_append_inj
+          (fun _ _ h1 _ => absurd (List.mem_of_getElem? h1) (hnol l))
+          (fun a b ha hb => ih_uniq a b l ha hb)
+          (fun _ _ h1 _ => hnol l (List.mem_of_getElem? h1)) hi hj
 
 /-- Characterization of all AT&T label directives emitted across `fns` by `compileModuleLoop0`. -/
 @[expose] def modCodeLabelsPred0 (symName : Sym0 → Sym) (fns : List TFlatFn0) (idx0 : UInt32)
@@ -325,25 +323,31 @@ theorem compileModuleLoop0_code_labels (symName : Sym0 → Sym) :
       (∀ (i : Nat) (l : Sym), code[i]? = some (x64Frame.label l) →
         modCodeLabelsPred0 symName fns idx0 l) ∧
       (∀ (i j : Nat) (l : Sym), code[i]? = some (x64Frame.label l) →
-        code[j]? = some (x64Frame.label l) → i = j)
-  | [], _, _, _, _, _, _ => by
+        code[j]? = some (x64Frame.label l) → i = j) := by
+  intro fns
+  induction fns with
+  | nil =>
+    intro idx0 maxSl _ _ _ _
     dsimp only [compileModuleLoop0, revDirAux0, toAmd64Program, List.flatMap_nil]
-    exact ⟨fun _ _ h => by simp at h, fun _ _ _ h => by simp at h⟩
-  | fn :: rest, idx0, maxSl, hidx_bd, hg_all, hnd, hnoloc => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    exact ⟨fun _ _ h => (by cases h), fun _ _ _ h => (by cases h)⟩
+  | cons fn rest ih =>
+    intro idx0 maxSl hidx_bd hg_all hnd hnoloc
+    have hnd_cons := List.nodup_cons.mp hnd
+    have hnd_hd : ∀ g ∈ rest, symName g.name ≠ symName fn.name := fun g hg he =>
+      hnd_cons.1 (List.mem_map.mpr ⟨g, hg, he⟩)
     have hg_fn : fn.okGuardsFull = true := hg_all fn List.mem_cons_self
     have hg_rest : ∀ g ∈ rest, g.okGuardsFull = true := fun g hg =>
       hg_all g (List.mem_cons_of_mem _ hg)
     have hnoloc_fn : symNoLocPrefix0 (symName fn.name) = true := hnoloc fn List.mem_cons_self
     have hnoloc_rest : ∀ g ∈ rest, symNoLocPrefix0 (symName g.name) = true := fun g hg =>
       hnoloc g (List.mem_cons_of_mem _ hg)
+    have hidx_lt : idx0.toNat + 1 < 2 ^ 32 :=
+      Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le _)) _) hidx_bd
     have hidx1 : (idx0 + 1).toNat = idx0.toNat + 1 := by
-      rw [UInt32.toNat_add, UInt32.toNat_one,
-        Nat.mod_eq_of_lt (by simp only [List.length_cons] at hidx_bd; omega)]
+      rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt hidx_lt]
     have hbd_rest : (idx0 + 1).toNat + rest.length < 2 ^ 32 := by
-      rw [hidx1]; simp only [List.length_cons] at hidx_bd; omega
-    obtain ⟨ih_mem, ih_uniq⟩ :=
-      compileModuleLoop0_code_labels symName rest (idx0 + 1) 0 hbd_rest hg_rest hnd.2 hnoloc_rest
+      rw [hidx1, Nat.add_assoc, Nat.add_comm 1 rest.length]; exact hidx_bd
+    obtain ⟨ih_mem, ih_uniq⟩ := ih (idx0 + 1) 0 hbd_rest hg_rest hnd_cons.2 hnoloc_rest
     let Sfn : Label0 → Prop := fun l =>
       l = .sym fn.name ∨ ∃ j : UInt32, 1 ≤ j.toNat ∧ j.toNat < 2 ^ 31 ∧ l = .loc idx0 j
     have hlab_fn := (compileFn0_labOk0 idx0 fn hg_fn).2
@@ -365,14 +369,14 @@ theorem compileModuleLoop0_code_labels (symName : Sym0 → Sym) :
       intro i l hi
       obtain ⟨l0, (rfl | ⟨j, hj1, hj2, rfl⟩), rfl⟩ := hc_mem i l hi
       · exact Or.inl ⟨fn, List.mem_cons_self, rfl⟩
-      · refine Or.inr ⟨0, by simp, j, hj1, hj2, ?_⟩
+      · refine Or.inr ⟨0, Nat.zero_lt_succ _, j, hj1, hj2, ?_⟩
         rw [u32_add_zero]
     have hrest_pred : ∀ (i : Nat) l, cs[i]? = some (x64Frame.label l) →
         modCodeLabelsPred0 symName (fn :: rest) idx0 l := by
       intro i l hi
       rcases ih_mem i l hi with ⟨g, hg, rfl⟩ | ⟨k, hk, j, hj1, hj2, rfl⟩
       · exact Or.inl ⟨g, List.mem_cons_of_mem _ hg, rfl⟩
-      · refine Or.inr ⟨k + 1, by simp only [List.length_cons]; omega, j, hj1, hj2, ?_⟩
+      · refine Or.inr ⟨k + 1, Nat.succ_lt_succ hk, j, hj1, hj2, ?_⟩
         rw [u32_add_ofNat_succ9]
     have hdisj : ∀ (i₁ j₁ : Nat) l, c[i₁]? = some (x64Frame.label l) →
         cs[j₁]? = some (x64Frame.label l) → False := by
@@ -380,38 +384,26 @@ theorem compileModuleLoop0_code_labels (symName : Sym0 → Sym) :
       obtain ⟨l0, hl0, rfl⟩ := hc_mem i₁ l hi₁
       rcases ih_mem j₁ _ hj₁ with ⟨g, hg, hl_eq⟩ | ⟨k, hk, j₂, _, _, hl_eq⟩
       · rcases hl0 with rfl | ⟨j, _, _, rfl⟩
-        · exact hnd.1 g hg hl_eq.symm
+        · exact hnd_hd g hg hl_eq.symm
         · exact label0ToSym_loc_ne_sym (hnoloc_rest g hg) hl_eq
       · rcases hl0 with rfl | ⟨j₁, _, _, rfl⟩
         · exact label0ToSym_loc_ne_sym hnoloc_fn hl_eq.symm
         · obtain ⟨hidx_eq, _⟩ := label0ToSym_loc_inj hl_eq
           have h1 : idx0.toNat = ((idx0 + 1) + UInt32.ofNat k).toNat :=
             congrArg UInt32.toNat hidx_eq
-          rw [u32_add_ofNat_lt7 (by omega), hidx1] at h1
-          omega
+          have hlt_k : (idx0 + 1).toNat + k < 2 ^ 32 :=
+            Nat.lt_trans (Nat.add_lt_add_left hk _) hbd_rest
+          rw [u32_add_ofNat_lt7 hlt_k, hidx1, Nat.add_assoc] at h1
+          exact Nat.ne_of_lt (Nat.lt_add_of_pos_right (Nat.add_pos_left Nat.zero_lt_one k)) h1
     dsimp only
     rw [hcode_eq]
-    constructor
-    · intro i l hi
-      by_cases hilt : i < c.length
-      · rw [List.getElem?_append_left hilt] at hi; exact hfn_pred i l hi
-      · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-        exact hrest_pred (i - c.length) l hi
-    · intro i j l hi hj
-      by_cases hilt : i < c.length <;> by_cases hjlt : j < c.length
-      · rw [List.getElem?_append_left hilt] at hi
-        rw [List.getElem?_append_left hjlt] at hj
-        exact hc_uniq i j l hi hj
-      · rw [List.getElem?_append_left hilt] at hi
-        rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-        exact absurd hj (fun h' => hdisj i (j - c.length) l hi h')
-      · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-        rw [List.getElem?_append_left hjlt] at hj
-        exact absurd hi (fun h' => hdisj j (i - c.length) l hj h')
-      · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-        rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-        have heq := ih_uniq (i - c.length) (j - c.length) l hi hj
-        omega
+    refine ⟨fun i l hi => ?_, fun i j l hi hj =>
+      getElem?_append_inj (fun a b ha hb => hc_uniq a b l ha hb)
+        (fun a b ha hb => ih_uniq a b l ha hb) (fun a b ha hb => hdisj a b l ha hb) hi hj⟩
+    by_cases hilt : i < c.length
+    · rw [List.getElem?_append_left hilt] at hi; exact hfn_pred i l hi
+    · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
+      exact hrest_pred (i - c.length) l hi
 
 /-- All label symbols defined in a list of x64 `Directive`s. -/
 @[expose] def dirLabels0 (p : List _root_.Directive) : List Sym :=
@@ -430,35 +422,36 @@ theorem mem_dirLabels0_of_getElem? {p : List _root_.Directive} {i : Nat} {l : Sy
     (hi : p[i]? = some (x64Frame.label l)) : l ∈ dirLabels0 p :=
   List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hi, rfl⟩
 
-private theorem getElem?_label_inj_of_dirLabels0_nodup :
-    ∀ {p : List _root_.Directive} {i j : Nat} {l : Sym},
-      (dirLabels0 p).Nodup → p[i]? = some (x64Frame.label l) →
-      p[j]? = some (x64Frame.label l) → i = j
-  | [], _, _, _, _, hi, _ => by simp at hi
-  | .label _ :: _, 0, 0, _, _, _, _ => rfl
-  | .label _ :: _, 0, _ + 1, _, hnd, hi, hj => by
-    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; injection hi with hy; subst hy
-    simp only [List.getElem?_cons_succ] at hj
-    exact absurd (mem_dirLabels0_of_getElem? hj) hnd.1
-  | .label _ :: _, _ + 1, 0, _, hnd, hi, hj => by
-    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; injection hj with hy; subst hy
-    simp only [List.getElem?_cons_succ] at hi
-    exact absurd (mem_dirLabels0_of_getElem? hi) hnd.1
-  | .label _ :: _, _ + 1, _ + 1, _, hnd, hi, hj => by
-    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
-    exact congrArg Nat.succ (getElem?_label_inj_of_dirLabels0_nodup hnd.2 hi hj)
-  | .instr _ :: _, 0, _, _, _, hi, _ | .byteArray _ :: _, 0, _, _, _, hi, _
-  | .word _ _ :: _, 0, _, _, _, hi, _ => by simp at hi
-  | .instr _ :: _, _ + 1, 0, _, _, _, hj | .byteArray _ :: _, _ + 1, 0, _, _, _, hj
-  | .word _ _ :: _, _ + 1, 0, _, _, _, hj => by simp at hj
-  | .instr _ :: _, _ + 1, _ + 1, _, hnd, hi, hj
-  | .byteArray _ :: _, _ + 1, _ + 1, _, hnd, hi, hj
-  | .word _ _ :: _, _ + 1, _ + 1, _, hnd, hi, hj => by
-    simp only [dirLabels0, List.filterMap_cons] at hnd
-    simp only [List.getElem?_cons_succ] at hi hj
-    exact congrArg Nat.succ (getElem?_label_inj_of_dirLabels0_nodup hnd hi hj)
+private theorem getElem?_label_inj_of_dirLabels0_nodup {p : List _root_.Directive}
+    {i j : Nat} {l : Sym} (hnd : (dirLabels0 p).Nodup)
+    (hi : p[i]? = some (x64Frame.label l)) (hj : p[j]? = some (x64Frame.label l)) : i = j := by
+  induction p generalizing i j with
+  | nil => cases hi
+  | cons d rest ih =>
+    cases d with
+    | label l0 =>
+      have hnd' := List.nodup_cons.mp hnd
+      cases i with
+      | zero =>
+        cases hi
+        cases j with
+        | zero => rfl
+        | succ _ =>
+          rw [List.getElem?_cons_succ] at hj
+          exact absurd (mem_dirLabels0_of_getElem? hj) hnd'.1
+      | succ i' =>
+        cases j with
+        | zero =>
+          cases hj; rw [List.getElem?_cons_succ] at hi
+          exact absurd (mem_dirLabels0_of_getElem? hi) hnd'.1
+        | succ j' => exact congrArg Nat.succ (ih hnd'.2 hi hj)
+    | instr _ | byteArray _ | word _ _ =>
+      cases i with
+      | zero => cases hi
+      | succ i' =>
+        cases j with
+        | zero => cases hj
+        | succ j' => exact congrArg Nat.succ (ih hnd hi hj)
 
 /-- `x64ScalarTarget.LabelsUnique` and exit `Defined` for any host whose program is
 `code ++ exitSyms.map x64Frame.label ++ extProg`. -/
@@ -494,27 +487,16 @@ theorem compileModuleLoop0_host_labelsUnique_linked {symName : Sym0 → Sym} {fn
     · exact label0ToSym_loc_ne_sym (hnoloc_tail l hl_mem) heq.symm
   refine ⟨fun i j l hi hj => ?_, fun g hg_mem => ?_⟩
   · rw [hprog, List.append_assoc] at hi hj
-    change (code ++ tail)[i]? = some (x64Frame.label l) at hi
-    change (code ++ tail)[j]? = some (x64Frame.label l) at hj
-    by_cases hilt : i < code.length <;> by_cases hjlt : j < code.length
-    · rw [List.getElem?_append_left hilt] at hi; rw [List.getElem?_append_left hjlt] at hj
-      exact huniq i j l hi hj
-    · rw [List.getElem?_append_left hilt] at hi
-      rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-      exact absurd hj (fun h' => hdisj i (j - code.length) l hi h')
-    · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-      rw [List.getElem?_append_left hjlt] at hj
-      exact absurd hi (fun h' => hdisj j (i - code.length) l hj h')
-    · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
-      rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-      have heq := getElem?_label_inj_of_dirLabels0_nodup htail_nd hi hj; omega
+    exact getElem?_append_inj (fun a b ha hb => huniq a b l ha hb)
+      (fun a b ha hb => getElem?_label_inj_of_dirLabels0_nodup htail_nd ha hb)
+      (fun a b ha hb => hdisj a b l ha hb) hi hj
   · obtain ⟨k, hk, hgk⟩ := List.mem_iff_getElem.mp hg_mem
     refine ⟨code.length + k, ?_⟩
     rw [hprog, List.append_assoc]
     change (code ++ (exCode ++ extProg))[code.length + k]? = some (x64Frame.label g)
     rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
-      List.getElem?_append_left (by simp [exCode, hk])]
-    simp [exCode, hk, hgk]
+      List.getElem?_append_left (by rw [List.length_map]; exact hk),
+      List.getElem?_eq_getElem (by rw [List.length_map]; exact hk), List.getElem_map, hgk]
 
 /-! ## 3. Acyclic Call Graph, Stack Bounds, & `NodeContracts0` Lifting -/
 
@@ -540,15 +522,20 @@ theorem compileModuleLoop0_host_labelsUnique_linked {symName : Sym0 → Sym} {fn
 private theorem ty0Eq0_iff_eq {a b : Ty0} : ty0Eq0 a b = true ↔ a = b := by
   cases a <;> cases b <;> first
     | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => (by cases h), fun h => (by cases h)⟩
+    | exact ⟨fun h => Bool.noConfusion h, fun h => by cases h⟩
 
-private theorem ty0ListEq0_iff_eq : ∀ {a b : List Ty0}, ty0ListEq0 a b = true ↔ a = b
-  | [], [] => ⟨fun _ => rfl, fun _ => rfl⟩
-  | [], _ :: _ => ⟨fun h => (by cases h), fun h => (by cases h)⟩
-  | _ :: _, [] => ⟨fun h => (by cases h), fun h => (by cases h)⟩
-  | a :: as, b :: bs => by
-    dsimp only [ty0ListEq0]
-    simp only [Bool.and_eq_true, ty0Eq0_iff_eq, ty0ListEq0_iff_eq, List.cons.injEq]
+private theorem ty0ListEq0_iff_eq {a b : List Ty0} : ty0ListEq0 a b = true ↔ a = b := by
+  induction a generalizing b with
+  | nil =>
+    cases b with
+    | nil => exact ⟨fun _ => rfl, fun _ => rfl⟩
+    | cons _ _ => exact ⟨fun h => Bool.noConfusion h, fun h => by cases h⟩
+  | cons a as ih =>
+    cases b with
+    | nil => exact ⟨fun h => Bool.noConfusion h, fun h => by cases h⟩
+    | cons b bs =>
+      dsimp only [ty0ListEq0]
+      simp only [Bool.and_eq_true, ty0Eq0_iff_eq, ih, List.cons.injEq]
 
 /-- Decidable equality on `(Sym0 × List Ty0 × List Ty0)`. -/
 @[expose] def sigEq0 (a b : Sym0 × List Ty0 × List Ty0) : Bool :=
@@ -694,7 +681,28 @@ end
     CallsAcyclic0 fn.rs bound (pre.map TFlatFn0.sig0 ++ mod.externs.map ExtSig0.sig0)
       mod.exits (x64FrameSize (compileFn0 fnIdx fn).2.toNat) (bound fn.name) nX fn.body
 
-mutual
+private theorem sizeOf_group_bodies_lt (bodies : List (List Ty0 × TFlat0)) (k : TFlat0) :
+    sizeOf bodies < sizeOf (TFlat0.group bodies k) := by
+  simp only [TFlat0.group.sizeOf_spec]
+  exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left Nat.zero_lt_one) (Nat.le_add_right _ _)
+
+private theorem sizeOf_group_k_lt (bodies : List (List Ty0 × TFlat0)) (k : TFlat0) :
+    sizeOf k < sizeOf (TFlat0.group bodies k) := by
+  simp only [TFlat0.group.sizeOf_spec]
+  exact Nat.lt_add_of_pos_left (Nat.add_pos_left Nat.zero_lt_one _)
+
+private theorem sizeOf_cons_snd_lt (ts : List Ty0) (b : TFlat0)
+    (rest : List (List Ty0 × TFlat0)) :
+    sizeOf b < sizeOf ((ts, b) :: rest) := by
+  simp only [List.cons.sizeOf_spec, Prod.mk.sizeOf_spec]
+  exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left (Nat.add_pos_left Nat.zero_lt_one _))
+    (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _))
+
+private theorem sizeOf_cons_tl_lt (p : List Ty0 × TFlat0) (rest : List (List Ty0 × TFlat0)) :
+    sizeOf rest < sizeOf (p :: rest) := by
+  simp only [List.cons.sizeOf_spec]
+  exact Nat.lt_add_of_pos_left (Nat.add_pos_left Nat.zero_lt_one _)
+
 private theorem nodeContracts0_of_callsAcyclic0_aux {h : Host} {symName : Sym0 → Sym} {Γ : Env}
     {ctx : LegalCtx0} {ns : UInt32} {n nX : Nat} {bound : Sym0 → Nat}
     {allowed : List (Sym0 × List Ty0 × List Ty0)} {exits : List Sym0} {rs : List Ty0}
@@ -704,55 +712,73 @@ private theorem nodeContracts0_of_callsAcyclic0_aux {h : Host} {symName : Sym0 �
       x64ScalarTarget.FnSpec h (symName f)
         (Γ (symName f) (ty0ListToTy as) (ty0ListToTy bs)) (bound f) nX)
     (hexits : ∀ f ∈ exits, x64ScalarTarget.Defined h (symName f)) :
-    ∀ (node : TFlat0),
+    ∀ (sz : Nat) (node : TFlat0), sizeOf node ≤ sz →
       CallsAcyclic0 rs bound allowed exits (x64FrameSize ns.toNat) n nX node →
-      NodeContracts0 h symName Γ ctx ns n nX node
-  | .let1 _ _ k, hc | .let2Umulw64 _ _ k, hc | .load _ _ k, hc | .store _ _ _ k, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    exact nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits k hc
-  | .call f as bs _ k, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    obtain ⟨hd, hs⟩ := hallowed f as bs hc.1
-    exact ⟨⟨bound f, hc.2.1, hd, hs⟩,
-      nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits k hc.2.2⟩
-  | .tailCall f as _, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    obtain ⟨hd, hs⟩ := hallowed f as rs hc.1
-    refine ⟨bound f, hc.2, hd, ?_⟩
-    rw [hctx_rs]; exact hs
-  | .exit f _ _, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    exact ⟨hc.2, hexits f hc.1⟩
-  | .jnz _ t e, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    exact ⟨nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits t hc.1,
-           nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits e hc.2⟩
-  | .group bodies k, hc => by
-    dsimp only [CallsAcyclic0] at hc; dsimp only [NodeContracts0]
-    exact ⟨blocksContracts0_of_callsAcyclic0 hctx_rs hallowed hexits bodies hc.1,
-           nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits k hc.2⟩
-  | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
-termination_by node => sizeOf node
-
-private theorem blocksContracts0_of_callsAcyclic0 {h : Host} {symName : Sym0 → Sym} {Γ : Env}
-    {ctx : LegalCtx0} {ns : UInt32} {n nX : Nat} {bound : Sym0 → Nat}
-    {allowed : List (Sym0 × List Ty0 × List Ty0)} {exits : List Sym0} {rs : List Ty0}
-    (hctx_rs : ctx.curRs = rs)
-    (hallowed : ∀ f as bs, (f, as, bs) ∈ allowed →
-      x64ScalarTarget.Defined h (symName f) ∧
-      x64ScalarTarget.FnSpec h (symName f)
-        (Γ (symName f) (ty0ListToTy as) (ty0ListToTy bs)) (bound f) nX)
-    (hexits : ∀ f ∈ exits, x64ScalarTarget.Defined h (symName f)) :
-    ∀ (bodies : List (List Ty0 × TFlat0)),
-      BlocksCallsAcyclic0 rs bound allowed exits (x64FrameSize ns.toNat) n nX bodies →
-      BlocksContracts0 h symName Γ ctx ns n nX bodies
-  | [], _ => trivial
-  | (_, b) :: rest, hc => by
-    dsimp only [BlocksCallsAcyclic0] at hc; dsimp only [BlocksContracts0]
-    exact ⟨nodeContracts0_of_callsAcyclic0_aux hctx_rs hallowed hexits b hc.1,
-           blocksContracts0_of_callsAcyclic0 hctx_rs hallowed hexits rest hc.2⟩
-termination_by bs => sizeOf bs
-end
+      NodeContracts0 h symName Γ ctx ns n nX node := by
+  intro sz
+  induction sz using Nat.strongRecOn with
+  | ind sz ih =>
+    intro node hsz hc
+    cases node with
+    | let1 _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.let1.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k (Nat.le_refl _) hc
+    | let2Umulw64 _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.let2Umulw64.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k (Nat.le_refl _) hc
+    | load _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.load.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k (Nat.le_refl _) hc
+    | store _ _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.store.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left
+          (Nat.add_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _) _)) hsz
+      exact ih _ hk k (Nat.le_refl _) hc
+    | call f as bs _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.call.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left
+          (Nat.add_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _) _) _)) hsz
+      obtain ⟨hd, hs⟩ := hallowed f as bs hc.1
+      exact ⟨⟨bound f, hc.2.1, hd, hs⟩, ih _ hk k (Nat.le_refl _) hc.2.2⟩
+    | tailCall f as _ =>
+      obtain ⟨hd, hs⟩ := hallowed f as rs hc.1
+      refine ⟨bound f, hc.2, hd, ?_⟩
+      rw [hctx_rs]; exact hs
+    | exit f _ _ => exact ⟨hc.2, hexits f hc.1⟩
+    | jnz _ t e =>
+      have ht : sizeOf t < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.jnz.sizeOf_spec]
+        exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left (Nat.add_pos_left Nat.zero_lt_one _))
+          (Nat.le_add_right _ _)) hsz
+      have he : sizeOf e < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.jnz.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ⟨ih _ ht t (Nat.le_refl _) hc.1, ih _ he e (Nat.le_refl _) hc.2⟩
+    | group bodies k =>
+      have hbs_lt : sizeOf bodies < sz := Nat.lt_of_lt_of_le (sizeOf_group_bodies_lt bodies k) hsz
+      have hk_lt : sizeOf k < sz := Nat.lt_of_lt_of_le (sizeOf_group_k_lt bodies k) hsz
+      refine ⟨?_, ih _ hk_lt k (Nat.le_refl _) hc.2⟩
+      have hbl : ∀ bs, sizeOf bs < sz →
+          BlocksCallsAcyclic0 rs bound allowed exits (x64FrameSize ns.toNat) n nX bs →
+          BlocksContracts0 h symName Γ ctx ns n nX bs := by
+        intro bs
+        induction bs with
+        | nil => intro _ _; trivial
+        | cons hd tl ihb =>
+          intro hlt hbc
+          rcases hd with ⟨ts, b⟩
+          exact ⟨ih _ (Nat.lt_trans (sizeOf_cons_snd_lt ts b tl) hlt) b (Nat.le_refl _) hbc.1,
+            ihb (Nat.lt_trans (sizeOf_cons_tl_lt (ts, b) tl) hlt) hbc.2⟩
+      exact hbl bodies hbs_lt hc.1
+    | jump _ _ | ret _ | hlt => trivial
 
 /-- Bridge `CallsAcyclic0` directly to `NodeContracts0`. -/
 theorem nodeContracts0_of_callsAcyclic0 {h : Host} {symName : Sym0 → Sym} {Γ : Env}
@@ -765,214 +791,187 @@ theorem nodeContracts0_of_callsAcyclic0 {h : Host} {symName : Sym0 → Sym} {Γ 
         (Γ (symName f) (ty0ListToTy as) (ty0ListToTy bs)) (bound f) nX)
     (hexits : ∀ f ∈ exits, x64ScalarTarget.Defined h (symName f)) :
     NodeContracts0 h symName Γ ctx ns n nX node :=
-  nodeContracts0_of_callsAcyclic0_aux rfl hallowed hexits node hc
+  nodeContracts0_of_callsAcyclic0_aux rfl hallowed hexits (sizeOf node) node (Nat.le_refl _) hc
 
-private theorem checkFnsCallsOk0_split (exits : List Sym0)
-    (extSigs : List (Sym0 × List Ty0 × List Ty0)) :
-    ∀ (seen rest pre : List TFlatFn0) (fn : TFlatFn0) (post : List TFlatFn0),
-      TFlatModule0.checkFnsCallsOk0 exits extSigs (seen.map TFlatFn0.sig0) rest = true →
-      rest = pre ++ fn :: post →
-      fn.body.checkCallsOk0 ((seen ++ pre).map TFlatFn0.sig0 ++ extSigs) fn.rs exits = true
-  | _, [], pre, _, _, _, hsp => by cases pre <;> simp at hsp
-  | seen, f :: rest, [], fn, post, hchk, hsp => by
-    simp only [List.nil_append, List.cons.injEq] at hsp
-    rcases hsp with ⟨rfl, _⟩
-    dsimp only [TFlatModule0.checkFnsCallsOk0] at hchk
-    rw [Bool.and_eq_true] at hchk
-    simpa [List.append_nil] using hchk.1
-  | seen, f :: rest, f' :: pre', fn, post, hchk, hsp => by
-    simp only [List.cons_append, List.cons.injEq] at hsp
-    rcases hsp with ⟨rfl, hrest⟩
-    dsimp only [TFlatModule0.checkFnsCallsOk0] at hchk
-    rw [Bool.and_eq_true] at hchk
-    have hnext := hchk.2
-    rw [show seen.map TFlatFn0.sig0 ++ [f.sig0] = (seen ++ [f]).map TFlatFn0.sig0 by simp] at hnext
-    have ih := checkFnsCallsOk0_split exits extSigs (seen ++ [f]) rest pre' fn post hnext hrest
-    simpa [List.append_assoc] using ih
+private theorem optMax_eq_some {oa ob : Option Nat} {req n : Nat}
+    (h : (match oa, ob with | some a, some b => some (Nat.max a b) | _, _ => none) = some req)
+    (hle : req ≤ n) : ∃ a b, oa = some a ∧ ob = some b ∧ a ≤ n ∧ b ≤ n := by
+  cases oa with
+  | none => cases h
+  | some a =>
+    cases ob with
+    | none => cases h
+    | some b =>
+      cases h
+      exact ⟨a, b, rfl, rfl, Nat.le_trans (Nat.le_max_left ..) hle,
+        Nat.le_trans (Nat.le_max_right ..) hle⟩
 
-mutual
+private theorem optCallMax_eq_some {c : Nat} {oa ob : Option Nat} {req n : Nat}
+    (h : (match oa, ob with | some a, some b => some (Nat.max (c + a) b) | _, _ => none) = some req)
+    (hle : req ≤ n) : ∃ a b, oa = some a ∧ ob = some b ∧ c + a ≤ n ∧ b ≤ n := by
+  cases oa with
+  | none => cases h
+  | some a =>
+    cases ob with
+    | none => cases h
+    | some b =>
+      cases h
+      exact ⟨a, b, rfl, rfl, Nat.le_trans (Nat.le_max_left ..) hle,
+        Nat.le_trans (Nat.le_max_right ..) hle⟩
+
 private theorem callsAcyclic0_of_checks (curRs : List Ty0) (bound : Sym0 → Nat)
     (allowed : List (Sym0 × List Ty0 × List Ty0)) (exits : List Sym0)
     (curFrame nX : Nat) (boundsList : List (Sym0 × Nat))
     (hagree : ∀ p ∈ allowed, lookupBound0 boundsList p.1 = some (bound p.1)) :
-    ∀ (node : TFlat0) (n req : Nat),
+    ∀ (sz : Nat) (node : TFlat0) (n req : Nat), sizeOf node ≤ sz →
       node.checkCallsOk0 allowed curRs exits = true →
       node.computeBound0 curFrame nX boundsList = some req →
       req ≤ n →
-      CallsAcyclic0 curRs bound allowed exits curFrame n nX node
-  | .let1 _ _ k, n, req, hc, hb, hle | .let2Umulw64 _ _ k, n, req, hc, hb, hle
-  | .load _ _ k, n, req, hc, hb, hle | .store _ _ _ k, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc
-    dsimp only [TFlat0.computeBound0] at hb
-    dsimp only [CallsAcyclic0]
-    exact callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-      k n req hc hb hle
-  | .call f as bs _ k, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc
-    rw [Bool.and_eq_true, List.any_eq_true] at hc
-    obtain ⟨⟨p, hp, hpe⟩, hck⟩ := hc
-    rw [sigEq0_iff_eq] at hpe; subst hpe
-    dsimp only [TFlat0.computeBound0] at hb
-    cases hbf : lookupBound0 boundsList f with
-    | none => simp [hbf] at hb
-    | some bf =>
-      cases hk : k.computeBound0 curFrame nX boundsList with
-      | none => simp [hbf, hk] at hb
-      | some rk =>
-        simp only [hbf, hk, Option.some.injEq] at hb
-        subst hb
-        have hbf_eq : bf = bound f := by
-          have := hagree (f, as, bs) hp
-          rw [hbf, Option.some.injEq] at this
-          exact this
-        rw [hbf_eq] at hle
-        dsimp only [CallsAcyclic0]
-        exact ⟨hp, Nat.le_trans (Nat.le_max_left _ _) hle,
-          callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            k n rk hck hk (Nat.le_trans (Nat.le_max_right _ _) hle)⟩
-  | .tailCall f as _, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc; rw [List.any_eq_true] at hc
-    obtain ⟨p, hp, hpe⟩ := hc
-    rw [sigEq0_iff_eq] at hpe; subst hpe
-    dsimp only [TFlat0.computeBound0] at hb
-    have hag := hagree (f, as, curRs) hp
-    dsimp only at hag
-    rw [hb, Option.some.injEq] at hag
-    dsimp only [CallsAcyclic0]
-    exact ⟨hp, Nat.le_trans (le_of_eq hag.symm) hle⟩
-  | .exit f _ _, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc; rw [List.any_eq_true] at hc
-    obtain ⟨g, hg, hge⟩ := hc
-    have : f = g := beq_iff_eq.mp hge
-    subst this
-    dsimp only [TFlat0.computeBound0] at hb; rw [Option.some.injEq] at hb
-    subst hb
-    dsimp only [CallsAcyclic0]
-    exact ⟨hg, hle⟩
-  | .jnz _ t e, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc; rw [Bool.and_eq_true] at hc
-    dsimp only [TFlat0.computeBound0] at hb
-    cases ht : t.computeBound0 curFrame nX boundsList with
-    | none => simp [ht] at hb
-    | some nt =>
-      cases he : e.computeBound0 curFrame nX boundsList with
-      | none => simp [ht, he] at hb
-      | some ne =>
-        simp only [ht, he, Option.some.injEq] at hb
-        subst hb
-        dsimp only [CallsAcyclic0]
-        exact ⟨callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            t n nt hc.1 ht (Nat.le_trans (Nat.le_max_left _ _) hle),
-          callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            e n ne hc.2 he (Nat.le_trans (Nat.le_max_right _ _) hle)⟩
-  | .group bodies k, n, req, hc, hb, hle => by
-    dsimp only [TFlat0.checkCallsOk0] at hc; rw [Bool.and_eq_true] at hc
-    dsimp only [TFlat0.computeBound0] at hb
-    cases hbs : blocksComputeBound0 curFrame nX boundsList bodies with
-    | none => simp [hbs] at hb
-    | some nb =>
-      cases hk : k.computeBound0 curFrame nX boundsList with
-      | none => simp [hbs, hk] at hb
-      | some nk =>
-        simp only [hbs, hk, Option.some.injEq] at hb
-        subst hb
-        dsimp only [CallsAcyclic0]
-        exact ⟨blocksCallsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            bodies n nb hc.1 hbs (Nat.le_trans (Nat.le_max_left _ _) hle),
-          callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            k n nk hc.2 hk (Nat.le_trans (Nat.le_max_right _ _) hle)⟩
-  | .jump _ _, _, _, _, _, _ | .ret _, _, _, _, _, _ | .hlt, _, _, _, _, _ => trivial
-termination_by node => sizeOf node
+      CallsAcyclic0 curRs bound allowed exits curFrame n nX node := by
+  intro sz
+  induction sz using Nat.strongRecOn with
+  | ind sz ih =>
+    intro node n req hsz hc hb hle
+    cases node with
+    | let1 _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.let1.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k n req (Nat.le_refl _) hc hb hle
+    | let2Umulw64 _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.let2Umulw64.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k n req (Nat.le_refl _) hc hb hle
+    | load _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.load.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      exact ih _ hk k n req (Nat.le_refl _) hc hb hle
+    | store _ _ _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.store.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left
+          (Nat.add_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _) _)) hsz
+      exact ih _ hk k n req (Nat.le_refl _) hc hb hle
+    | call f as bs _ k =>
+      have hk : sizeOf k < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.call.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left
+          (Nat.add_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _) _) _)) hsz
+      dsimp only [TFlat0.checkCallsOk0] at hc
+      rw [Bool.and_eq_true, List.any_eq_true] at hc
+      obtain ⟨⟨p, hp, hpe⟩, hck⟩ := hc
+      rw [sigEq0_iff_eq] at hpe; subst hpe
+      obtain ⟨bf, rk, hbf, hrk, hbf_le, hrk_le⟩ := optCallMax_eq_some hb hle
+      have hbf_eq : bf = bound f := Option.some.inj (hbf.symm.trans (hagree (f, as, bs) hp))
+      exact ⟨hp, hbf_eq ▸ hbf_le, ih _ hk k n rk (Nat.le_refl _) hck hrk hrk_le⟩
+    | tailCall f as _ =>
+      dsimp only [TFlat0.checkCallsOk0] at hc; rw [List.any_eq_true] at hc
+      obtain ⟨p, hp, hpe⟩ := hc
+      rw [sigEq0_iff_eq] at hpe; subst hpe
+      have heq : req = bound f := Option.some.inj (hb.symm.trans (hagree (f, as, curRs) hp))
+      exact ⟨hp, heq ▸ hle⟩
+    | exit f _ _ =>
+      dsimp only [TFlat0.checkCallsOk0] at hc; rw [List.any_eq_true] at hc
+      obtain ⟨g, hg, hge⟩ := hc
+      have hfg : f = g := beq_iff_eq.mp hge
+      cases hb
+      exact ⟨hfg ▸ hg, hle⟩
+    | jnz _ t e =>
+      have ht : sizeOf t < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.jnz.sizeOf_spec]
+        exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_left (Nat.add_pos_left Nat.zero_lt_one _))
+          (Nat.le_add_right _ _)) hsz
+      have he : sizeOf e < sz := Nat.lt_of_lt_of_le (by
+        simp only [TFlat0.jnz.sizeOf_spec]
+        exact Nat.lt_add_of_pos_left (Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _)) hsz
+      dsimp only [TFlat0.checkCallsOk0] at hc; rw [Bool.and_eq_true] at hc
+      obtain ⟨nt, ne, hnt, hne, hnt_le, hne_le⟩ := optMax_eq_some hb hle
+      exact ⟨ih _ ht t n nt (Nat.le_refl _) hc.1 hnt hnt_le,
+        ih _ he e n ne (Nat.le_refl _) hc.2 hne hne_le⟩
+    | group bodies k =>
+      have hbs_lt : sizeOf bodies < sz := Nat.lt_of_lt_of_le (sizeOf_group_bodies_lt bodies k) hsz
+      have hk_lt : sizeOf k < sz := Nat.lt_of_lt_of_le (sizeOf_group_k_lt bodies k) hsz
+      dsimp only [TFlat0.checkCallsOk0] at hc; rw [Bool.and_eq_true] at hc
+      obtain ⟨nb, nk, hnb, hnk, hnb_le, hnk_le⟩ := optMax_eq_some hb hle
+      refine ⟨?_, ih _ hk_lt k n nk (Nat.le_refl _) hc.2 hnk hnk_le⟩
+      have hbl : ∀ bs reqB, sizeOf bs < sz →
+          blocksCheckCallsOk0 allowed curRs exits bs = true →
+          blocksComputeBound0 curFrame nX boundsList bs = some reqB →
+          reqB ≤ n →
+          BlocksCallsAcyclic0 curRs bound allowed exits curFrame n nX bs := by
+        intro bs
+        induction bs with
+        | nil => intro _ _ _ _ _; trivial
+        | cons hd tl ihb =>
+          intro reqB hlt hbc hbb hble
+          rcases hd with ⟨ts, b⟩
+          dsimp only [blocksCheckCallsOk0] at hbc; rw [Bool.and_eq_true] at hbc
+          obtain ⟨nb1, nr, hnb1, hnr, hnb1_le, hnr_le⟩ := optMax_eq_some hbb hble
+          exact ⟨ih _ (Nat.lt_trans (sizeOf_cons_snd_lt ts b tl) hlt) b n nb1 (Nat.le_refl _)
+              hbc.1 hnb1 hnb1_le,
+            ihb nr (Nat.lt_trans (sizeOf_cons_tl_lt (ts, b) tl) hlt) hbc.2 hnr hnr_le⟩
+      exact hbl bodies nb hbs_lt hc.1 hnb hnb_le
+    | jump _ _ | ret _ | hlt => trivial
 
-private theorem blocksCallsAcyclic0_of_checks (curRs : List Ty0) (bound : Sym0 → Nat)
-    (allowed : List (Sym0 × List Ty0 × List Ty0)) (exits : List Sym0)
-    (curFrame nX : Nat) (boundsList : List (Sym0 × Nat))
-    (hagree : ∀ p ∈ allowed, lookupBound0 boundsList p.1 = some (bound p.1)) :
-    ∀ (bodies : List (List Ty0 × TFlat0)) (n req : Nat),
-      blocksCheckCallsOk0 allowed curRs exits bodies = true →
-      blocksComputeBound0 curFrame nX boundsList bodies = some req →
-      req ≤ n →
-      BlocksCallsAcyclic0 curRs bound allowed exits curFrame n nX bodies
-  | [], _, _, _, _, _ => trivial
-  | (_, b) :: rest, n, req, hc, hb, hle => by
-    dsimp only [blocksCheckCallsOk0] at hc; rw [Bool.and_eq_true] at hc
-    dsimp only [blocksComputeBound0] at hb
-    cases hbb : b.computeBound0 curFrame nX boundsList with
-    | none => simp [hbb] at hb
-    | some nb =>
-      cases hbr : blocksComputeBound0 curFrame nX boundsList rest with
-      | none => simp [hbb, hbr] at hb
-      | some nr =>
-        simp only [hbb, hbr, Option.some.injEq] at hb
-        subst hb
-        dsimp only [BlocksCallsAcyclic0]
-        exact ⟨callsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            b n nb hc.1 hbb (Nat.le_trans (Nat.le_max_left _ _) hle),
-          blocksCallsAcyclic0_of_checks curRs bound allowed exits curFrame nX boundsList hagree
-            rest n nr hc.2 hbr (Nat.le_trans (Nat.le_max_right _ _) hle)⟩
-termination_by bs => sizeOf bs
-end
+private theorem lookupBound0_cons_ne {g f : Sym0} {b : Nat} {acc : List (Sym0 × Nat)}
+    (hne : g ≠ f) : lookupBound0 ((g, b) :: acc) f = lookupBound0 acc f := by
+  have hbeq : (g == f) = false := Bool.eq_false_iff.mpr fun hb => hne (beq_iff_eq.mp hb)
+  dsimp only [lookupBound0, List.find?]; rw [hbeq]
 
-private theorem compileModuleBoundsLoop0_acc_mono (nX : Nat) :
-    ∀ (fns : List TFlatFn0) (idx : UInt32) (acc out : List (Sym0 × Nat)),
-      compileModuleBoundsLoop0 nX fns idx acc = some out →
-      ∀ f, f ∉ fns.map TFlatFn0.name → lookupBound0 out f = lookupBound0 acc f
-  | [], _, acc, out, h, f, _ => by
-    dsimp only [compileModuleBoundsLoop0] at h
-    injection h with he; subst he; rfl
-  | fn :: rest, idx, acc, out, h, f, hnf => by
+private theorem compileModuleBoundsLoop0_acc_mono (nX : Nat)
+    (fns : List TFlatFn0) (idx : UInt32) (acc out : List (Sym0 × Nat))
+    (h : compileModuleBoundsLoop0 nX fns idx acc = some out)
+    (f : Sym0) (hnf : f ∉ fns.map TFlatFn0.name) :
+    lookupBound0 out f = lookupBound0 acc f := by
+  induction fns generalizing idx acc with
+  | nil =>
+    dsimp only [compileModuleBoundsLoop0] at h; cases h; rfl
+  | cons fn rest ih =>
     simp only [List.map_cons, List.mem_cons, not_or] at hnf
     dsimp only [compileModuleBoundsLoop0] at h
-    split at h
-    · rename_i req hreq
+    cases hreq : fn.body.computeBound0 (x64FrameSize (compileFn0 idx fn).2.toNat) nX acc with
+    | none => rw [hreq] at h; cases h
+    | some req =>
+      rw [hreq] at h; dsimp only at h
       split at h
-      · have ih := compileModuleBoundsLoop0_acc_mono nX rest (idx + 1)
-          ((fn.name, Nat.max (x64FrameSize (compileFn0 idx fn).2.toNat) req) :: acc) out h
-          f hnf.2
-        rw [ih]
-        have hbeq : (fn.name == f) = false :=
-          Bool.eq_false_iff.mpr fun hb => hnf.1 (beq_iff_eq.mp hb).symm
-        dsimp only [lookupBound0, List.find?]
-        simp [hbeq]
+      · rw [ih (idx + 1) _ h hnf.2, lookupBound0_cons_ne (Ne.symm hnf.1)]
       · cases h
-    · cases h
 
-private theorem compileModuleBoundsLoop0_spec (nX : Nat) :
-    ∀ (seen rest : List TFlatFn0) (acc out : List (Sym0 × Nat)),
-      (seen.map TFlatFn0.name ++ rest.map TFlatFn0.name).Nodup →
-      compileModuleBoundsLoop0 nX rest (UInt32.ofNat seen.length) acc = some out →
-      (∀ exName ∈ acc.map Prod.fst, exName ∉ rest.map TFlatFn0.name) →
-      ∀ (exits : List Sym0) (extSigs : List (Sym0 × List Ty0 × List Ty0)),
-        (∀ p ∈ extSigs, p.1 ∉ (seen ++ rest).map TFlatFn0.name ∧
-          lookupBound0 acc p.1 ≠ none) →
-        TFlatModule0.checkFnsCallsOk0 exits extSigs (seen.map TFlatFn0.sig0) rest = true →
-        (∀ g ∈ seen, lookupBound0 acc g.name ≠ none) →
-        ∀ pre fn post, rest = pre ++ fn :: post →
-          let fnIdx := UInt32.ofNat (seen.length + pre.length)
-          let bound := fun sym => (lookupBound0 out sym).getD 0
-          x64FrameSize (compileFn0 fnIdx fn).2.toNat ≤ bound fn.name ∧
-          bound fn.name + 8 ≤ 2 ^ 64 ∧
-          CallsAcyclic0 fn.rs bound
-            ((seen ++ pre).map TFlatFn0.sig0 ++ extSigs)
-            exits (x64FrameSize (compileFn0 fnIdx fn).2.toNat) (bound fn.name) nX fn.body
-  | _, [], _, _, _, _, _, _, _, _, _, _, pre, _, _, hsp => by cases pre <;> simp at hsp
-  | seen, g :: rest, acc, out, hnd, hloop, hacc_disj, exits, extSigs, hext, hchk, hseen,
-      pre, fn, post, hsp => by
+private theorem compileModuleBoundsLoop0_spec (nX : Nat)
+    (seen rest : List TFlatFn0) (acc out : List (Sym0 × Nat))
+    (hnd : (seen.map TFlatFn0.name ++ rest.map TFlatFn0.name).Nodup)
+    (hloop : compileModuleBoundsLoop0 nX rest (UInt32.ofNat seen.length) acc = some out)
+    (hacc_disj : ∀ exName ∈ acc.map Prod.fst, exName ∉ rest.map TFlatFn0.name)
+    (exits : List Sym0) (extSigs : List (Sym0 × List Ty0 × List Ty0))
+    (hext : ∀ p ∈ extSigs, p.1 ∉ (seen ++ rest).map TFlatFn0.name ∧
+      lookupBound0 acc p.1 ≠ none)
+    (hchk : TFlatModule0.checkFnsCallsOk0 exits extSigs (seen.map TFlatFn0.sig0) rest = true)
+    (hseen : ∀ g ∈ seen, lookupBound0 acc g.name ≠ none)
+    (pre : List TFlatFn0) (fn : TFlatFn0) (post : List TFlatFn0)
+    (hsp : rest = pre ++ fn :: post) :
+    let fnIdx := UInt32.ofNat (seen.length + pre.length)
+    let bound := fun sym => (lookupBound0 out sym).getD 0
+    x64FrameSize (compileFn0 fnIdx fn).2.toNat ≤ bound fn.name ∧
+    bound fn.name + 8 ≤ 2 ^ 64 ∧
+    CallsAcyclic0 fn.rs bound
+      ((seen ++ pre).map TFlatFn0.sig0 ++ extSigs)
+      exits (x64FrameSize (compileFn0 fnIdx fn).2.toNat) (bound fn.name) nX fn.body := by
+  induction rest generalizing seen acc pre with
+  | nil => cases pre <;> cases hsp
+  | cons g rest ih =>
     have hnd' := List.nodup_append.mp hnd
     have hg_nd := List.nodup_cons.mp hnd'.2.1
     dsimp only [compileModuleBoundsLoop0] at hloop
     cases hreq : g.body.computeBound0
         (x64FrameSize (compileFn0 (UInt32.ofNat seen.length) g).2.toNat) nX acc with
-    | none => simp [hreq] at hloop
+    | none => rw [hreq] at hloop; cases hloop
     | some req =>
-      rw [hreq] at hloop
-      dsimp only at hloop
+      rw [hreq] at hloop; dsimp only at hloop
       split at hloop
       · rename_i hble
         let b := Nat.max (x64FrameSize (compileFn0 (UInt32.ofNat seen.length) g).2.toNat) req
-        change Nat.ble (b + 8) (2 ^ 64) = true at hble
-        change compileModuleBoundsLoop0 nX rest (UInt32.ofNat seen.length + 1)
-          ((g.name, b) :: acc) = some out at hloop
         have hb8 : b + 8 ≤ 2 ^ 64 := Nat.le_of_ble_eq_true hble
         have hgnin_rest : g.name ∉ rest.map TFlatFn0.name := hg_nd.1
         have hout_g : lookupBound0 out g.name = some b := by
@@ -981,42 +980,32 @@ private theorem compileModuleBoundsLoop0_spec (nX : Nat) :
           simp [lookupBound0]
         cases pre with
         | nil =>
-          simp only [List.nil_append, List.cons.injEq] at hsp
-          rcases hsp with ⟨rfl, rfl⟩
+          injection hsp with hgf hrp; subst hgf; subst hrp
           simp only [List.length_nil, Nat.add_zero, List.append_nil]
           have hc_g : g.body.checkCallsOk0 (seen.map TFlatFn0.sig0 ++ extSigs) g.rs exits =
               true := by
             dsimp only [TFlatModule0.checkFnsCallsOk0] at hchk
-            rw [Bool.and_eq_true] at hchk; exact hchk.1
+            exact (Bool.and_eq_true .. |>.mp hchk).1
           have hagree : ∀ p ∈ seen.map TFlatFn0.sig0 ++ extSigs,
               lookupBound0 acc p.1 = some ((lookupBound0 out p.1).getD 0) := by
             intro p hp
             have hpn : p.1 ∉ (g :: rest).map TFlatFn0.name := by
               rcases List.mem_append.mp hp with hp1 | hp2
-              · rw [List.mem_map] at hp1
-                obtain ⟨q, hq, rfl⟩ := hp1
+              · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp1
                 exact fun hm => hnd'.2.2 _ (List.mem_map_of_mem hq) _ hm rfl
-              · intro hm
-                have : p.1 ∈ (seen ++ g :: rest).map TFlatFn0.name := by
-                  rw [List.map_append]; exact List.mem_append_right _ hm
-                exact (hext p hp2).1 this
+              · exact fun hm => (hext p hp2).1 (by
+                  rw [List.map_append]; exact List.mem_append_right _ hm)
             have hlk_out := compileModuleBoundsLoop0_acc_mono nX rest (UInt32.ofNat seen.length + 1)
               ((g.name, b) :: acc) out hloop p.1 (fun hm => hpn (List.mem_cons_of_mem _ hm))
             have hne_g : g.name ≠ p.1 := fun he => hpn (he ▸ List.mem_cons_self)
-            have hbeq : (g.name == p.1) = false := Bool.eq_false_iff.mpr fun hb =>
-              hne_g (beq_iff_eq.mp hb)
-            have hlk_acc : lookupBound0 ((g.name, b) :: acc) p.1 = lookupBound0 acc p.1 := by
-              dsimp only [lookupBound0, List.find?]; simp [hbeq]
-            rw [hlk_out, hlk_acc]
+            rw [hlk_out, lookupBound0_cons_ne hne_g]
             have hne : lookupBound0 acc p.1 ≠ none := by
               rcases List.mem_append.mp hp with hp1 | hp2
-              · rw [List.mem_map] at hp1
-                obtain ⟨q, hq, rfl⟩ := hp1
-                exact hseen q hq
+              · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp1; exact hseen q hq
               · exact (hext p hp2).2
             cases hlk : lookupBound0 acc p.1 with
             | none => exact absurd hlk hne
-            | some v => simp
+            | some v => rfl
           refine ⟨by
               change x64FrameSize (compileFn0 (UInt32.ofNat seen.length) g).2.toNat ≤
                 (lookupBound0 out g.name).getD 0
@@ -1026,11 +1015,10 @@ private theorem compileModuleBoundsLoop0_spec (nX : Nat) :
             callsAcyclic0_of_checks g.rs (fun sym => (lookupBound0 out sym).getD 0)
               (seen.map TFlatFn0.sig0 ++ extSigs) exits
               (x64FrameSize (compileFn0 (UInt32.ofNat seen.length) g).2.toNat) nX acc
-              hagree g.body ((lookupBound0 out g.name).getD 0) req hc_g hreq
-              (by rw [hout_g]; exact Nat.le_max_right _ _)⟩
+              hagree (sizeOf g.body) g.body ((lookupBound0 out g.name).getD 0) req
+              (Nat.le_refl _) hc_g hreq (by rw [hout_g]; exact Nat.le_max_right _ _)⟩
         | cons p pre' =>
-          simp only [List.cons_append, List.cons.injEq] at hsp
-          rcases hsp with ⟨rfl, hrest⟩
+          injection hsp with hgp hrest; subst hgp
           have hnd_next : ((seen ++ [g]).map TFlatFn0.name ++ rest.map TFlatFn0.name).Nodup := by
             simpa only [List.map_append, List.map_cons, List.map_nil, List.append_assoc,
               List.singleton_append] using hnd
@@ -1043,44 +1031,34 @@ private theorem compileModuleBoundsLoop0_spec (nX : Nat) :
           have hchk_next : TFlatModule0.checkFnsCallsOk0 exits extSigs
               ((seen ++ [g]).map TFlatFn0.sig0) rest = true := by
             dsimp only [TFlatModule0.checkFnsCallsOk0] at hchk
-            rw [Bool.and_eq_true] at hchk; simpa [List.map_append] using hchk.2
+            rw [Bool.and_eq_true] at hchk
+            simpa only [List.map_append, List.map_singleton] using hchk.2
           have hacc_disj' : ∀ exName ∈ ((g.name, b) :: acc).map Prod.fst,
-              exName ∉ rest.map TFlatFn0.name := by
-            intro exName hm
-            rcases List.mem_cons.mp hm with rfl | hm'
-            · exact hgnin_rest
-            · exact fun hf => hacc_disj exName hm' (List.mem_cons_of_mem _ hf)
+              exName ∉ rest.map TFlatFn0.name := fun exName hm =>
+            (List.mem_cons.mp hm).elim (fun h => by rw [h]; exact hgnin_rest)
+              (fun hm' hf => hacc_disj exName hm' (List.mem_cons_of_mem _ hf))
           have hext' : ∀ q ∈ extSigs, q.1 ∉ ((seen ++ [g]) ++ rest).map TFlatFn0.name ∧
               lookupBound0 ((g.name, b) :: acc) q.1 ≠ none := by
             intro q hq
             have hq1 := hext q hq
-            refine ⟨by simpa [List.map_append, List.append_assoc] using hq1.1, ?_⟩
-            have hne : g.name ≠ q.1 := fun he =>
-              hq1.1 (by
-                rw [List.map_append]; exact List.mem_append_right _ (he ▸ List.mem_cons_self))
-            have hbeq : (g.name == q.1) = false := Bool.eq_false_iff.mpr fun hb =>
-              hne (beq_iff_eq.mp hb)
-            have hlk_eq : lookupBound0 ((g.name, b) :: acc) q.1 = lookupBound0 acc q.1 := by
-              dsimp only [lookupBound0, List.find?]; rw [hbeq]
-            rw [hlk_eq]; exact hq1.2
+            refine ⟨by simpa only [List.map_append, List.append_assoc, List.singleton_append]
+              using hq1.1, ?_⟩
+            have hne : g.name ≠ q.1 := fun he => hq1.1 (by
+              rw [List.map_append]; exact List.mem_append_right _ (he ▸ List.mem_cons_self))
+            rw [lookupBound0_cons_ne hne]; exact hq1.2
           have hseen' : ∀ q ∈ seen ++ [g], lookupBound0 ((g.name, b) :: acc) q.name ≠ none := by
             intro q hq
             rcases List.mem_append.mp hq with hqs | hqg
             · by_cases he : g.name = q.name
               · rw [he]; simp [lookupBound0]
-              · have hbeq : (g.name == q.name) = false := Bool.eq_false_iff.mpr fun hb =>
-                  he (beq_iff_eq.mp hb)
-                have hlk_eq : lookupBound0 ((g.name, b) :: acc) q.name =
-                    lookupBound0 acc q.name := by
-                  dsimp only [lookupBound0, List.find?]; rw [hbeq]
-                rw [hlk_eq]; exact hseen q hqs
-            · simp only [List.mem_singleton] at hqg; subst hqg; simp [lookupBound0]
-          have ih := compileModuleBoundsLoop0_spec nX (seen ++ [g]) rest ((g.name, b) :: acc) out
-            hnd_next hloop hacc_disj' exits extSigs hext' hchk_next hseen' pre' fn post hrest
+              · rw [lookupBound0_cons_ne he]; exact hseen q hqs
+            · cases List.mem_singleton.mp hqg; simp [lookupBound0]
+          have hih := ih (seen ++ [g]) ((g.name, b) :: acc) hnd_next hloop hacc_disj'
+            hext' hchk_next hseen' pre' hrest
           simpa only [List.length_append, List.length_cons, List.length_singleton,
             List.length_nil, List.append_assoc, List.singleton_append, Nat.zero_add,
-            Nat.add_assoc, Nat.add_comm 1 pre'.length] using ih
-      · simp at hloop
+            Nat.add_assoc, Nat.add_comm 1 pre'.length] using hih
+      · cases hloop
 
 private theorem checkAcyclic0_parts {mod : TFlatModule0} (h : mod.checkAcyclic0 = true) :
     (mod.fns.map TFlatFn0.name ++ mod.externs.map ExtSig0.name).Nodup ∧
@@ -1114,9 +1092,11 @@ theorem modBoundsOk0_of_parts {mod : TFlatModule0} {extBounds modBounds : List (
       cases hlk : lookupBound0 extBounds ex.name with
       | none => rw [hlk] at he; cases he
       | some _ => simp
-    have hloop := compileModuleBoundsLoop0_spec nX [] mod.fns extBounds modBounds
-      (by simpa using hnd.1) (by simpa using hb) hext_disj mod.exits
-      (mod.externs.map ExtSig0.sig0) hdisj_fns hchk (fun _ hm => nomatch hm)
+    have hloop := fun pre fn post hsp =>
+      compileModuleBoundsLoop0_spec nX [] mod.fns extBounds modBounds
+        (by simpa only [List.map_nil, List.nil_append] using hnd.1)
+        hb hext_disj mod.exits
+        (mod.externs.map ExtSig0.sig0) hdisj_fns hchk (fun _ hm => nomatch hm) pre fn post hsp
     refine ⟨fun ex hex => ?_, fun pre fn post hsp => ?_⟩
     · have hlk_ext := hall_exts ex hex
       cases hlk : lookupBound0 extBounds ex.name with
@@ -1187,10 +1167,6 @@ private theorem compileModuleLoop0_sound_prefix {h : Host} {symName : Sym0 → S
     rw [UInt32.zero_add] at hcur_inf
     have hdef_cur : x64ScalarTarget.Defined h (symName cur.name) :=
       compileFn0_defined (UInt32.ofNat seen.length) cur hcur_guard hcur_inf
-    have hpre_len_lt : seen.length < 2 ^ 32 := by
-      have := congrArg List.length hsplit_cur
-      simp only [List.length_append, List.length_cons] at this
-      omega
     have hcur_bds := hmod_bd.2 seen cur tail hsplit_cur
     dsimp only at hcur_bds
     let sigs := prepSigsFns0 mod.fns (prepSigsExts0 mod.externs [])
@@ -1346,8 +1322,7 @@ theorem leanqbe0Compile_sound_linked_layout {symName : Sym0 → Sym} {Γ : Env} 
     simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, List.all_eq_true] at hg
     exact hg.1.2
   have hfns_bd : (0 : UInt32).toNat + mod.fns.length < 2 ^ 32 := by
-    have := TFlatModule0.okGuardsFull_fns_length hg
-    rw [UInt32.toNat_zero, Nat.zero_add]; omega
+    rw [UInt32.toNat_zero, Nat.zero_add]; exact TFlatModule0.okGuardsFull_fns_length hg
   obtain ⟨hu, hexits⟩ := compileModuleLoop0_host_labelsUnique_linked (symName := symName)
     (fns := mod.fns) (idx0 := 0) (maxSl := 0) (exitSyms := mod.exits.map symName)
     (extProg := extProg) hprog hfns_bd hfns_g hnd hnoloc_fns (fun _ hm => by

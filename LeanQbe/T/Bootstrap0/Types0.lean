@@ -23,13 +23,14 @@ namespace LeanQbe.T.Bootstrap0
 /-- Numeric `UInt32` symbol ID used throughout `leanqbe0` to avoid string/bignum checks in LCNF. -/
 abbrev Sym0 := UInt32
 
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+
 /-- Scalar value type tag supported by Stage A (`leanqbe0`). -/
 inductive Ty0 where
-  | bool
-  | b8
-  | b16
-  | b32
-  | b64
+  | bool | b8 | b16 | b32 | b64
   deriving Inhabited
 
 /-- First-order operand in `TFlat0`. -/
@@ -41,40 +42,22 @@ inductive Arg0 where
 
 /-- Unary scalar operations in `OpCode0`. -/
 inductive UnOp0 where
-  | copy
-  | neg
-  | not
+  | copy | neg | not
   deriving Inhabited
 
 /-- Binary scalar operations in `OpCode0`. -/
 inductive BinOp0 where
-  | add
-  | sub
-  | mul
-  | and
-  | or
-  | xor
-  | shl
-  | lshr
-  | ashr
-  | rotl
-  | rotr
+  | add | sub | mul | and | or | xor | shl | lshr | ashr | rotl | rotr
   deriving Inhabited
 
 /-- Division and remainder operations in `OpCode0`. -/
 inductive DivOp0 where
-  | udiv
-  | urem
-  | sdiv
-  | srem
+  | udiv | urem | sdiv | srem
   deriving Inhabited
 
 /-- Width conversion and boolean materialization operations in `OpCode0`. -/
 inductive ConvOp0 where
-  | ofBool
-  | zext
-  | sext
-  | trunc
+  | ofBool | zext | sext | trunc
   deriving Inhabited
 
 /-- First-order scalar opcode subset covering `LeanLCNF` and `self.tflat`. -/
@@ -88,6 +71,9 @@ inductive OpCode0 where
   | umulw64
   deriving Inhabited
 
+end
+
+set_option genInjectivity false in
 /-- First-order monomorphic de Bruijn flat IR (with `.tailCall`). -/
 inductive TFlat0 where
   | let1 (op : OpCode0) (args : List Arg0) (k : TFlat0)
@@ -103,6 +89,11 @@ inductive TFlat0 where
   | hlt
   | group (bodies : List (List Ty0 × TFlat0)) (k : TFlat0)
   deriving Inhabited
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 /-- Function definition in `TFlatModule0`. -/
 structure TFlatFn0 where
@@ -130,26 +121,17 @@ structure TFlatModule0 where
 inductive Label0 where
   | sym (id : Sym0)
   | loc (fnId lblId : UInt32)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Two-address binary ALU operation kinds in `Dir0`. -/
 inductive AluKind0 where
-  | add
-  | sub
-  | mul
-  | and
-  | or
-  | xor
-  deriving Repr, Inhabited
+  | add | sub | mul | and | or | xor
+  deriving Inhabited
 
 /-- Shift and rotate operation kinds in `Dir0`. -/
 inductive ShiftKind0 where
-  | shl
-  | lshr
-  | ashr
-  | rotl
-  | rotr
-  deriving Repr, Inhabited
+  | shl | lshr | ashr | rotl | rotr
+  deriving Inhabited
 
 /-- Flat x86-64 directive representation emitted by `leanqbe0Compile`. -/
 inductive Dir0 where
@@ -180,7 +162,7 @@ inductive Dir0 where
   | jcc (cc : CondCode) (l : Label0)
   | callSym (sym : Sym0)
   | ret
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Compilation outcome returned by `leanqbe0Compile`. -/
 inductive CompileRes0 where
@@ -188,4 +170,78 @@ inductive CompileRes0 where
   | err (code : UInt32) (fnIdx : UInt32)
   deriving Inhabited
 
+end
+
+theorem Label0.loc.inj {a₁ b₁ a₂ b₂ : UInt32} (h : Label0.loc a₁ b₁ = Label0.loc a₂ b₂) :
+    a₁ = a₂ ∧ b₁ = b₂ := by cases h; exact ⟨rfl, rfl⟩
+
+@[simp] theorem Dir0.label.injEq (a b : Label0) : (Dir0.label a = Dir0.label b) = (a = b) :=
+  propext ⟨fun h => by cases h; rfl, fun h => by subst h; rfl⟩
+
+theorem Dir0.spAdd.inj {a₁ a₂ : Bool} {b₁ b₂ : UInt64}
+    (h : Dir0.spAdd a₁ b₁ = Dir0.spAdd a₂ b₂) : a₁ = a₂ ∧ b₁ = b₂ := by cases h; exact ⟨rfl, rfl⟩
+
 end LeanQbe.T.Bootstrap0
+
+end
+
+public section
+
+namespace LeanQbe.T.Bootstrap0
+
+set_option compiler.extract_closed false
+
+private def fArgs (tag : String) (xs : List String) : String :=
+  tag ++ "(" ++ ",".intercalate xs ++ ")"
+
+private def fW (w : Width) : String := toString w.bytes
+private def fR (r : Reg64) : String := reprStr r
+private def fL : Label0 → String
+  | .sym id => s!"s{id}" | .loc f l => s!"l{f}_{l}"
+private def fA : AluKind0 → String
+  | .add => "add" | .sub => "sub" | .mul => "mul" | .and => "and" | .or => "or" | .xor => "xor"
+private def fS : ShiftKind0 → String
+  | .shl => "shl" | .lshr => "lshr" | .ashr => "ashr" | .rotl => "rotl" | .rotr => "rotr"
+
+private def fDir : Dir0 → String
+  | .label l => fArgs "label" [fL l]
+  | .movRR w d s => fArgs "movRR" [fW w, fR d, fR s]
+  | .movRI d i => fArgs "movRI" [fR d, toString i]
+  | .movzx32 w d s => fArgs "movzx32" [fW w, fR d, fR s]
+  | .movsx wd d ws s => fArgs "movsx" [fW wd, fR d, fW ws, fR s]
+  | .ldMem w d b => fArgs "ldMem" [fW w, fR d, fR b]
+  | .stMem w b v => fArgs "stMem" [fW w, fR b, fR v]
+  | .ldSlot d disp => fArgs "ldSlot" [fR d, toString disp]
+  | .stSlot disp s => fArgs "stSlot" [toString disp, fR s]
+  | .ldSlotIdx d i => fArgs "ldSlotIdx" [fR d, fR i]
+  | .stSlotIdx i s => fArgs "stSlotIdx" [fR i, fR s]
+  | .spAdd sub i => fArgs "spAdd" [toString sub, toString i]
+  | .spAddReg sub r => fArgs "spAddReg" [toString sub, fR r]
+  | .aluRR w k d s => fArgs "aluRR" [fW w, fA k, fR d, fR s]
+  | .unary w neg d => fArgs "unary" [fW w, toString neg, fR d]
+  | .shiftCl w k d => fArgs "shiftCl" [fW w, fS k, fR d]
+  | .shMaskCl i => fArgs "shMaskCl" [toString i]
+  | .cmpRR w a b => fArgs "cmpRR" [fW w, fR a, fR b]
+  | .testbRR a b => fArgs "testbRR" [fR a, fR b]
+  | .setcc cc d => fArgs "setcc" [reprStr cc, fR d]
+  | .cmovcc w cc d s => fArgs "cmovcc" [fW w, reprStr cc, fR d, fR s]
+  | .divCore w sgn r => fArgs "divCore" [fW w, toString sgn, fR r]
+  | .mulq r => fArgs "mulq" [fR r]
+  | .jmp l => fArgs "jmp" [fL l]
+  | .jcc cc l => fArgs "jcc" [reprStr cc, fL l]
+  | .callSym s => fArgs "callSym" [toString s]
+  | .ret => "ret"
+
+def reprLabel0 (x : Label0) (_ : Nat) : Std.Format := .text (fL x)
+def reprAluKind0 (x : AluKind0) (_ : Nat) : Std.Format := .text (fA x)
+def reprShiftKind0 (x : ShiftKind0) (_ : Nat) : Std.Format := .text (fS x)
+def reprDir0 (x : Dir0) (_ : Nat) : Std.Format := .text (fDir x)
+
+instance : Repr Label0 := ⟨reprLabel0⟩
+instance : Repr AluKind0 := ⟨reprAluKind0⟩
+instance : Repr ShiftKind0 := ⟨reprShiftKind0⟩
+instance : Repr Dir0 := ⟨reprDir0⟩
+
+end LeanQbe.T.Bootstrap0
+
+end
