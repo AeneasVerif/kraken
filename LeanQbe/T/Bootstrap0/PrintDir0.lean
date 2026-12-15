@@ -20,6 +20,7 @@ ByteArray`, `symOffs : Array Nat` storing `(off, len)` slices at `2 * sym`, `2 *
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
 
 public section
 
@@ -28,25 +29,19 @@ namespace LeanQbe.T.Bootstrap0
 namespace PrintDir0
 
 private theorem u32Sub1Lt (n : UInt32) (h : n ≠ 0) : (n - 1).toNat < n.toNat := by
-  have hn : n.toNat ≠ 0 := by
-    intro hz
-    apply h
-    calc n = UInt32.ofNat n.toNat := UInt32.ofNat_toNat.symm
-      _ = UInt32.ofNat 0 := by rw [hz]
-      _ = 0 := rfl
-  have h1 : (1 : UInt32) ≤ n := Nat.succ_le_of_lt (Nat.pos_of_ne_zero hn)
-  rw [UInt32.toNat_sub_of_le n 1 h1]
-  exact Nat.sub_lt (Nat.pos_of_ne_zero hn) Nat.zero_lt_one
+  have hn : 0 < n.toNat := Nat.pos_of_ne_zero fun hz =>
+    h (UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
+  rw [UInt32.toNat_sub_of_le n 1 (Nat.succ_le_of_lt hn)]
+  exact Nat.sub_lt hn Nat.zero_lt_one
 
 private theorem u64Add1SubLt (i endOff : UInt64) (h : i < endOff) :
     endOff.toNat - (i + 1).toNat < endOff.toNat - i.toNat := by
   have hi : i.toNat < endOff.toNat := h
-  have hsz : endOff.toNat < 2 ^ 64 := endOff.toNat_lt_size
   have hadd : (i + 1).toNat = i.toNat + 1 := by
     rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
-    exact Nat.mod_eq_of_lt (by omega)
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) endOff.toNat_lt_size)
   rw [hadd]
-  omega
+  exact Nat.sub_succ_lt_self endOff.toNat i.toNat hi
 
 /-! ## 1. Low-level ASCII byte and decimal emitters -/
 
@@ -456,6 +451,7 @@ into a `ByteArray` without any `String` literals, closures, or globals. -/
 
 /-! ## 7. Extracted Impure LCNF Module for `leanqbe0` Gate Verification -/
 
+set_option compiler.extract_closed false in
 lcnf_of_lean! printDir0LcMod
   [printDir0Bytes, printDirs0Bytes, printDirs0LinesBytes, printGlobl0Bytes, printModule0Bytes]
 

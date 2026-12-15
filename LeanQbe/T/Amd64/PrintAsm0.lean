@@ -23,6 +23,7 @@ scalar `x64ScalarTarget` (`x64Gpr` + `x64Frame`) envelope:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
 
 public section
 
@@ -55,6 +56,7 @@ namespace PrintAsm0
     emitStrLoop (ba.push (s.getUTF8Byte ⟨i⟩ h)) s (Nat.add i 1)
   else ba
 termination_by s.utf8ByteSize - i
+decreasing_by exact Nat.sub_succ_lt_self s.utf8ByteSize i h
 
 @[expose] def emitStr (ba : ByteArray) (s : String) : ByteArray :=
   emitStrLoop ba s 0
@@ -137,16 +139,7 @@ termination_by s.utf8ByteSize - i
   | .ch => e3 ba 0x25 0x63 0x68
   | .dh => e3 ba 0x25 0x64 0x68
 
-@[expose, noinline] def emitCcHi (ba : ByteArray) : CondCode → ByteArray
-  | .s => ba.push 0x73
-  | .ns => e2 ba 0x6e 0x73
-  | .p => ba.push 0x70
-  | .np => e2 ba 0x6e 0x70
-  | .l => ba.push 0x6c
-  | .ge => e2 ba 0x67 0x65
-  | .le => e2 ba 0x6c 0x65
-  | .g => ba.push 0x67
-  | _ => ba
+@[expose] def emitCcHi (ba : ByteArray) (_ : CondCode) : ByteArray := ba
 
 @[expose, noinline] def emitCc (ba : ByteArray) : CondCode → ByteArray
   | .o => ba.push 0x6f
@@ -157,7 +150,14 @@ termination_by s.utf8ByteSize - i
   | .nz => e2 ba 0x6e 0x65
   | .be => e2 ba 0x62 0x65
   | .a => ba.push 0x61
-  | cc => emitCcHi ba cc
+  | .s => ba.push 0x73
+  | .ns => e2 ba 0x6e 0x73
+  | .p => ba.push 0x70
+  | .np => e2 ba 0x6e 0x70
+  | .l => ba.push 0x6c
+  | .ge => e2 ba 0x67 0x65
+  | .le => e2 ba 0x6c 0x65
+  | .g => ba.push 0x67
 
 @[expose, noinline] def emitConst (ba : ByteArray) : ConstExpr → ByteArray
   | .label l => emitStr ba l
@@ -250,33 +250,11 @@ termination_by s.utf8ByteSize - i
     let ba := emitReg (e2 ba 0x78 0x20) w' r
     emitRm (eCommaSp ba) w d
 
-@[expose, noinline] def emitOpCtrl (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
-  match op with
-  | .jcc cc l => emitStr ((emitCc (ba.push 0x6a) cc).push 0x20) l
-  | .jmp t => emitTarget (e4 ba 0x6a 0x6d 0x70 0x20) t
-  | .call t => emitTarget ((e4 ba 0x63 0x61 0x6c 0x6c).push 0x20) t
-  | .ret => e3 ba 0x72 0x65 0x74
-  | _ => ba
-
-@[expose, noinline] def emitOpBmi2 (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
-  match op with
-  | .shlx d x c => eBmi2Shift (e4 ba 0x73 0x68 0x6c 0x78) w d x c
-  | .shrx d x c => eBmi2Shift (e4 ba 0x73 0x68 0x72 0x78) w d x c
-  | .sarx d x c => eBmi2Shift (e4 ba 0x73 0x61 0x72 0x78) w d x c
-  | .rorx d x i =>
-    let ba := emitConst (e2 (e4 ba 0x72 0x6f 0x72 0x78) 0x20 0x24) i
-    let ba := emitRm (eCommaSp ba) w x
-    emitReg (eCommaSp ba) w d
-  | _ => emitOpCtrl ba w op
-
-@[expose, noinline] def emitOpBitcnt (ba : ByteArray) (w : Width) (op : Operation w) :
-    ByteArray :=
-  match op with
-  | .bswap d => emitReg ((e4 ba 0x62 0x73 0x77 0x61).push 0x70 |>.push 0x20) w d
-  | .lzcnt d x => eRmReg ((e4 ba 0x6c 0x7a 0x63 0x6e).push 0x74) w d x
-  | .tzcnt d x => eRmReg ((e4 ba 0x74 0x7a 0x63 0x6e).push 0x74) w d x
-  | .popcnt d x => eRmReg (e3 (e3 ba 0x70 0x6f 0x70) 0x63 0x6e 0x74) w d x
-  | _ => emitOpBmi2 ba w op
+@[expose] def emitOpCtrl (ba : ByteArray) (_w : Width) (_op : Operation _w) : ByteArray := ba
+@[expose] def emitOpBmi2 (ba : ByteArray) (_w : Width) (_op : Operation _w) : ByteArray := ba
+@[expose] def emitOpBitcnt (ba : ByteArray) (_w : Width) (_op : Operation _w) : ByteArray := ba
+@[expose] def emitOpShift1 (ba : ByteArray) (_w : Width) (_op : Operation _w) : ByteArray := ba
+@[expose] def emitOpAlu2 (ba : ByteArray) (_w : Width) (_op : Operation _w) : ByteArray := ba
 
 @[expose, noinline] def emitOpShift2 (ba : ByteArray) (w : Width) (op : Operation w) :
     ByteArray :=
@@ -291,15 +269,10 @@ termination_by s.utf8ByteSize - i
     let ba := emitCount ((e4 ba 0x73 0x68 0x72 0x64).push 0x20) c
     let ba := emitReg (eCommaSp ba) w x
     emitRm (eCommaSp ba) w d
-  | _ => emitOpBitcnt ba w op
-
-@[expose, noinline] def emitOpShift1 (ba : ByteArray) (w : Width) (op : Operation w) :
-    ByteArray :=
-  match op with
-  | .shl d c => eShW (e3 ba 0x73 0x68 0x6c) w d c
-  | .shr d c => eShW (e3 ba 0x73 0x68 0x72) w d c
-  | .sar d c => eShW (e3 ba 0x73 0x61 0x72) w d c
-  | _ => emitOpShift2 ba w op
+  | .shlx d x c => eBmi2Shift (e4 ba 0x73 0x68 0x6c 0x78) w d x c
+  | .shrx d x c => eBmi2Shift (e4 ba 0x73 0x68 0x72 0x78) w d x c
+  | .sarx d x c => eBmi2Shift (e4 ba 0x73 0x61 0x72 0x78) w d x c
+  | _ => ba
 
 @[expose, noinline] def emitOpCarry (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
   match op with
@@ -309,7 +282,11 @@ termination_by s.utf8ByteSize - i
   | .adox d x => eRmReg (e4 ba 0x61 0x64 0x6f 0x78) w d x
   | .inc d => eOp1W (e3 ba 0x69 0x6e 0x63) w d
   | .dec d => eOp1W (e3 ba 0x64 0x65 0x63) w d
-  | _ => emitOpShift1 ba w op
+  | .bswap d => emitReg ((e4 ba 0x62 0x73 0x77 0x61).push 0x70 |>.push 0x20) w d
+  | .lzcnt d x => eRmReg ((e4 ba 0x6c 0x7a 0x63 0x6e).push 0x74) w d x
+  | .tzcnt d x => eRmReg ((e4 ba 0x74 0x7a 0x63 0x6e).push 0x74) w d x
+  | .popcnt d x => eRmReg (e3 (e3 ba 0x70 0x6f 0x70) 0x63 0x6e 0x74) w d x
+  | _ => emitOpShift2 ba w op
 
 @[expose, noinline] def emitOpMulDiv (ba : ByteArray) (w : Width) (op : Operation w) :
     ByteArray :=
@@ -323,15 +300,10 @@ termination_by s.utf8ByteSize - i
     let ba := emitRm ((e4 ba 0x6d 0x75 0x6c 0x78).push 0x20) w x
     let ba := emitReg (eCommaSp ba) w lo
     emitReg (eCommaSp ba) w hi
+  | .shl d c => eShW (e3 ba 0x73 0x68 0x6c) w d c
+  | .shr d c => eShW (e3 ba 0x73 0x68 0x72) w d c
+  | .sar d c => eShW (e3 ba 0x73 0x61 0x72) w d c
   | _ => emitOpCarry ba w op
-
-@[expose, noinline] def emitOpAlu2 (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
-  match op with
-  | .cmp a b => eOp2W (e3 ba 0x63 0x6d 0x70) w a b
-  | .test a b => eOp2W (e4 ba 0x74 0x65 0x73 0x74) w a b
-  | .neg d => eOp1W (e3 ba 0x6e 0x65 0x67) w d
-  | .not d => eOp1W (e3 ba 0x6e 0x6f 0x74) w d
-  | _ => emitOpMulDiv ba w op
 
 @[expose, noinline] def emitOpAlu1 (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
   match op with
@@ -340,7 +312,15 @@ termination_by s.utf8ByteSize - i
   | .and d x => eOp2W (e3 ba 0x61 0x6e 0x64) w d x
   | .or d x => eOp2W (e2 ba 0x6f 0x72) w d x
   | .xor d x => eOp2W (e3 ba 0x78 0x6f 0x72) w d x
-  | _ => emitOpAlu2 ba w op
+  | .cmp a b => eOp2W (e3 ba 0x63 0x6d 0x70) w a b
+  | .test a b => eOp2W (e4 ba 0x74 0x65 0x73 0x74) w a b
+  | .neg d => eOp1W (e3 ba 0x6e 0x65 0x67) w d
+  | .not d => eOp1W (e3 ba 0x6e 0x6f 0x74) w d
+  | .rorx d x i =>
+    let ba := emitConst (e2 (e4 ba 0x72 0x6f 0x72 0x78) 0x20 0x24) i
+    let ba := emitRm (eCommaSp ba) w x
+    emitReg (eCommaSp ba) w d
+  | _ => emitOpMulDiv ba w op
 
 @[expose, noinline] def emitOpData (ba : ByteArray) (w : Width) (op : Operation w) : ByteArray :=
   match op with
@@ -352,6 +332,10 @@ termination_by s.utf8ByteSize - i
   | .lea d a =>
     let ba := emitAddr (e4 ba 0x6c 0x65 0x61 0x20) a
     emitReg (eCommaSp ba) w d
+  | .jcc cc l => emitStr ((emitCc (ba.push 0x6a) cc).push 0x20) l
+  | .jmp t => emitTarget (e4 ba 0x6a 0x6d 0x70 0x20) t
+  | .call t => emitTarget ((e4 ba 0x63 0x61 0x6c 0x6c).push 0x20) t
+  | .ret => e3 ba 0x72 0x65 0x74
   | _ => emitOpAlu1 ba w op
 
 end PrintAsm0
@@ -413,6 +397,7 @@ into a `ByteArray` without any `String` literals or closures. -/
 
 /-! ## 5. Extracted Impure LCNF Module for `CheckLeanQbe0Clean` Verification -/
 
+set_option compiler.extract_closed false in
 lcnf_of_lean! printAsm0LcMod [printDir0Asm0, printAmd64Asm0, printAmd64Asm0NoTrail]
 
 end LeanQbe.T.Amd64
