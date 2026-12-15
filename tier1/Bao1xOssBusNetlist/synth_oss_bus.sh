@@ -13,8 +13,10 @@
 # Options:
 #   --repo <DIR>        Path to baochip-1x (`oss-sim`) checkout (or set OSS_SIM_REPO)
 #   --out <DIR>         Output directory for synthesized `*_gl.v` files (or set OUT_DIR)
-#   --channels-only     Synthesize only the 4 Path 1 channel netlists
-#                       (ahb2apb_bio_sfr, axil_cdc, axi2ahb, oss_bio_chan)
+#   --channels-only     Synthesize only the Path 1 channel netlists
+#                       (ahb2apb_bio_sfr, axil_cdc, axi2ahb, oss_bio_chan + 8 per-port channels)
+#   --port-channels-only Synthesize only the 8 additional per-port Path 1 channels
+#                       (oss_bio_chan_imem{0..3}, oss_bio_chan_fifo{0..3})
 #   --with-flat-bus     Also synthesize the 25,397-FF flat `oss_bio_bus_1x9_gl.v`
 #   --yosys <BIN>       Yosys binary (default: yosys)
 #   --python <BIN>      Python 3 binary for Migen generation (default: python3)
@@ -30,6 +32,7 @@ OUT_DIR="${OUT_DIR:-}"
 YOSYS_BIN="${YOSYS_BIN:-yosys}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 CHANNELS_ONLY=0
+PORT_CHANNELS_ONLY=0
 WITH_FLAT_BUS=0
 
 usage() {
@@ -46,6 +49,8 @@ while [ $# -gt 0 ]; do
       OUT_DIR="$2"; shift 2 ;;
     --channels-only)
       CHANNELS_ONLY=1; shift ;;
+    --port-channels-only)
+      PORT_CHANNELS_ONLY=1; CHANNELS_ONLY=1; shift ;;
     --with-flat-bus)
       WITH_FLAT_BUS=1; shift ;;
     --yosys)
@@ -227,7 +232,7 @@ LIBEOF
 
 # 2. Generate verbatim Migen wrappers using the repo's pinned migen / litex / soc_oss.
 PYTHONPATH="$OSS_SIM_REPO/deps/migen:$OSS_SIM_REPO/deps/litex:$OSS_SIM_REPO/deps:${PYTHONPATH:-}" \
-  "$PYTHON_BIN" - "$GEN_DIR" "$CHANNELS_ONLY" "$WITH_FLAT_BUS" <<'PY'
+  "$PYTHON_BIN" - "$GEN_DIR" "$CHANNELS_ONLY" "$WITH_FLAT_BUS" "$PORT_CHANNELS_ONLY" <<'PY'
 import os, sys
 from migen import *
 from migen.fhdl import verilog
@@ -241,6 +246,7 @@ from soc_oss.axil_crossbar import AXILiteCrossbar
 gen_dir = sys.argv[1]
 channels_only = (sys.argv[2] == "1")
 with_flat_bus = (sys.argv[3] == "1")
+port_channels_only = (sys.argv[4] == "1")
 
 def axil_ios(x):
     s = set()
@@ -294,16 +300,40 @@ class OssBioChannel(Module):
         self.submodules.h2p = ClockDomainsRenamer({"sys": "p"})(
             AHB2APB(s_ahb, self.m_apb, base=base))
 
-m2 = OssBioChannel(0x124000)
-ios2 = (
-    axil_ios(m2.s_axil)
-    | {m2.m_apb.paddr, m2.m_apb.psel, m2.m_apb.penable, m2.m_apb.pwdata,
-       m2.m_apb.pwrite, m2.m_apb.pstrb, m2.m_apb.pactive,
-       m2.m_apb.prdata, m2.m_apb.pready, m2.m_apb.pslverr}
-    | {m2.cd_sys.clk, m2.cd_sys.rst, m2.cd_p.clk, m2.cd_p.rst}
-)
-with open(os.path.join(gen_dir, "oss_bio_chan.v"), "w") as f:
-    f.write(str(verilog.convert(m2, ios=ios2, name="oss_bio_chan")))
+if not port_channels_only:
+    m2 = OssBioChannel(0x124000)
+    ios2 = (
+        axil_ios(m2.s_axil)
+        | {m2.m_apb.paddr, m2.m_apb.psel, m2.m_apb.penable, m2.m_apb.pwdata,
+           m2.m_apb.pwrite, m2.m_apb.pstrb, m2.m_apb.pactive,
+           m2.m_apb.prdata, m2.m_apb.pready, m2.m_apb.pslverr}
+        | {m2.cd_sys.clk, m2.cd_sys.rst, m2.cd_p.clk, m2.cd_p.rst}
+    )
+    with open(os.path.join(gen_dir, "oss_bio_chan.v"), "w") as f:
+        f.write(str(verilog.convert(m2, ios=ios2, name="oss_bio_chan")))
+
+# 2b. Remaining 8 per-port Path 1 channels (imem0..3 = 0x125000..0x128000, fifo0..3 = 0x129000..0x12C000)
+port_chan_specs = [
+    ("oss_bio_chan_imem0", 0x125000),
+    ("oss_bio_chan_imem1", 0x126000),
+    ("oss_bio_chan_imem2", 0x127000),
+    ("oss_bio_chan_imem3", 0x128000),
+    ("oss_bio_chan_fifo0", 0x129000),
+    ("oss_bio_chan_fifo1", 0x12A000),
+    ("oss_bio_chan_fifo2", 0x12B000),
+    ("oss_bio_chan_fifo3", 0x12C000),
+]
+for nm, base_addr in port_chan_specs:
+    mc = OssBioChannel(base_addr)
+    iosc = (
+        axil_ios(mc.s_axil)
+        | {mc.m_apb.paddr, mc.m_apb.psel, mc.m_apb.penable, mc.m_apb.pwdata,
+           mc.m_apb.pwrite, mc.m_apb.pstrb, mc.m_apb.pactive,
+           mc.m_apb.prdata, mc.m_apb.pready, mc.m_apb.pslverr}
+        | {mc.cd_sys.clk, mc.cd_sys.rst, mc.cd_p.clk, mc.cd_p.rst}
+    )
+    with open(os.path.join(gen_dir, f"{nm}.v"), "w") as f:
+        f.write(str(verilog.convert(mc, ios=iosc, name=nm)))
 
 if not channels_only:
     # 3. 1x9 and 2x9 BIO pxbar slices
@@ -552,11 +582,17 @@ run_yosys_xbar() {
   " >/dev/null
 }
 
-# 4. Synthesize the 4 Path 1 channel netlists
-run_yosys "ahb2apb_bio_sfr" "ahb2apb_bio_sfr" "read_verilog $GEN_DIR/ahb2apb_bio_sfr.v" "" ""
-run_yosys "axil_cdc" "axil_cdc" "read_verilog $CDC_SRCS" "" ""
-run_yosys "axi2ahb" "axi2ahb" "read_verilog $A2H_SRCS" "" ""
-run_yosys "oss_bio_chan" "oss_bio_chan" "read_verilog $CDC_SRCS $A2H_SRCS $GEN_DIR/oss_bio_chan.v" "" "setundef -zero"
+# 4. Synthesize the Path 1 channel netlists
+if [ "$PORT_CHANNELS_ONLY" -eq 0 ]; then
+  run_yosys "ahb2apb_bio_sfr" "ahb2apb_bio_sfr" "read_verilog $GEN_DIR/ahb2apb_bio_sfr.v" "" ""
+  run_yosys "axil_cdc" "axil_cdc" "read_verilog $CDC_SRCS" "" ""
+  run_yosys "axi2ahb" "axi2ahb" "read_verilog $A2H_SRCS" "" ""
+  run_yosys "oss_bio_chan" "oss_bio_chan" "read_verilog $CDC_SRCS $A2H_SRCS $GEN_DIR/oss_bio_chan.v" "" "setundef -zero"
+fi
+for pnm in oss_bio_chan_imem0 oss_bio_chan_imem1 oss_bio_chan_imem2 oss_bio_chan_imem3 \
+           oss_bio_chan_fifo0 oss_bio_chan_fifo1 oss_bio_chan_fifo2 oss_bio_chan_fifo3; do
+  run_yosys "$pnm" "$pnm" "read_verilog $CDC_SRCS $A2H_SRCS $GEN_DIR/${pnm}.v" "" "setundef -zero"
+done
 
 # 5. Synthesize Path 1 crossbars and Path 2 Daric OSS bridges
 if [ "$CHANNELS_ONLY" -eq 0 ]; then

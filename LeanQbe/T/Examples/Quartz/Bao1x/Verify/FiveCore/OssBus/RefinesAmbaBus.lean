@@ -1400,7 +1400,7 @@ theorem ossBus_refines_ambaBus_nonvacuous :
       AmbaBusOpTrace ops (b0, BioSystem.init) (bN, bioN)) ∧
     (ossPath1BusAssumptions True True True True True).holds ∧
     (ossPath2BusAssumptions True True True True True).holds ∧
-    allOssBusQuirks.length = 9 ∧ allOssSynthPins.length = 12 := by
+    allOssBusQuirks.length = 9 ∧ allOssSynthPins.length = 20 := by
   intro imem0Addr b0 ops
   rcases exists_idleBioChans with ⟨chInit, hChIdle⟩
   let syDef := OssAhbToAhbSyncIn.ofQ OssAhbToAhbSyncIn.qtype.default

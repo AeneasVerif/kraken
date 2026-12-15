@@ -10,7 +10,7 @@ public import Bao1xOssBusNetlist.OssBusNetlistLocate
 # CI-Safe Self-Test for `OssBusNetlistLocate` (`oss_bus_netlist_test`)
 
 Passes unconditionally in CI with `BAOCHIP_OSS_BUS_NETLIST_DIR` unset:
-1. Validates all 12 `OssBus.Artifacts.allOssSynthPins` invariants (unique file names, 64-char
+1. Validates all 20 `OssBus.Artifacts.allOssSynthPins` invariants (unique file names, 64-char
    lowercase hex SHA-256 digests, positive byte sizes and flop counts).
 2. Confirms fail-closed rejection on:
    - unknown netlist file name,
@@ -18,8 +18,8 @@ Passes unconditionally in CI with `BAOCHIP_OSS_BUS_NETLIST_DIR` unset:
    - matching byte size with corrupted byte / wrong SHA-256 (`validateOssBusNetlistBytes`),
    - unset `BAOCHIP_OSS_BUS_NETLIST_DIR` (`ossBusNetlistPath` / `readOssBusNetlist`).
 3. When `BAOCHIP_OSS_BUS_NETLIST_DIR` IS set, additionally loads and verifies exact byte size and
-   SHA-256 on all four Path 1 channel netlists (`ahb2apb_bio_sfr_gl.v`, `axil_cdc_gl.v`,
-   `axi2ahb_gl.v`, `oss_bio_chan_gl.v`).
+   SHA-256 on all 12 Path 1 channel netlists (`ahb2apb_bio_sfr`, `axil_cdc`, `axi2ahb`, and all 9
+   per-port `oss_bio_chan*` netlists).
 -/
 
 set_option autoImplicit false
@@ -42,8 +42,8 @@ private def assertExpectErr {α : Type} (label : String) (r : Except String α) 
   | .error _ => pure ()
 
 def main : IO UInt32 := do
-  -- 1. Check all 12 pinned artifact records are well-formed and uniquely named.
-  assertTrue "12 pinned OSS synth netlists" (allOssSynthPins.length == 12)
+  -- 1. Check all 20 pinned artifact records are well-formed and uniquely named.
+  assertTrue "20 pinned OSS synth netlists" (allOssSynthPins.length == 20)
   let mut seen : List String := []
   for pin in allOssSynthPins do
     assertTrue s!"unique fileName {pin.fileName}" (!seen.contains pin.fileName)
@@ -62,7 +62,7 @@ def main : IO UInt32 := do
   assertExpectErr "same size wrong SHA-256"
     (validateOssBusNetlistBytes ahb2ApbSynthPin "synthetic_corrupt" bogusSameSize true)
 
-  -- 3. Environment-sensitive check: unset => fail-closed; set => live verify all 4 channel pins.
+  -- 3. Environment-sensitive check: unset => fail-closed; set => live verify all 12 channel pins.
   match ← ossBusExternalDir with
   | none =>
     let mut rejected := false
@@ -71,14 +71,14 @@ def main : IO UInt32 := do
     catch _ =>
       rejected := true
     assertTrue "unset env fails closed" rejected
-    IO.println "[oss_bus_netlist_test] PASS (CI mode: env unset, fail-closed + 12 pins verified)"
+    IO.println "[oss_bus_netlist_test] PASS (CI mode: env unset, fail-closed + 20 pins verified)"
   | some dir =>
     IO.println s!"[oss_bus_netlist_test] Live mode: {ossBusNetlistEnvVar}={dir}"
     for pin in ossChannelSynthPins do
       let (bs, p) ← readOssBusNetlist pin.fileName true
       assertTrue s!"size match {pin.fileName}" (bs.size == p.byteSize)
       IO.println s!"  [OK] {pin.fileName}: {bs.size} B, {pin.flopCount} FF, sha256={pin.sha256Hex}"
-    IO.println "[oss_bus_netlist_test] PASS (live mode: all 4 channel netlists SHA-256 verified)"
+    IO.println "[oss_bus_netlist_test] PASS (live mode: all 12 channel netlists SHA-256 verified)"
   return 0
 
 end

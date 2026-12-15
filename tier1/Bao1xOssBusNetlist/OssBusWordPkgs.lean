@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Bao1xOssBusNetlist.OssBusWordPkgsChan
+public import Bao1xOssBusNetlist.OssBusWordPkgsChanPorts
 public import Bao1xOssBusNetlist.OssBusWordPkgsPx1x9
 public import Bao1xOssBusNetlist.OssBusWordPkgsPx2x9
 public import Bao1xOssBusNetlist.OssBusWordPkgsPx2x15
