@@ -54,6 +54,17 @@ unif_hint (w : AvxWidth) where
 unif_hint (w : AvxWidth) where
   w =?= AvxWidth.W512 |- AvxWidth.type w =?= BitVec 512
 
+/-- The precision of a scalar floating-point value: single (`ss`, 32 bits) or double (`sd`, 64
+bits). -/
+inductive FloatWidth | W32 | W64 deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+namespace FloatWidth
+@[simp, reducible] def toWidth : FloatWidth → Width | W32 => .W32 | W64 => .W64
+abbrev type (fw : FloatWidth) : Type := fw.toWidth.type
+/-- The other precision: the destination of a conversion from `fw`. -/
+@[simp, reducible] def other : FloatWidth → FloatWidth | W32 => W64 | W64 => W32
+end FloatWidth
+
 inductive RegMm
   | mm0  | mm1  | mm2  | mm3
   | mm4  | mm5  | mm6  | mm7
@@ -261,7 +272,8 @@ inductive Operation (w : Width)
 
 -- The non-v* variants take SSE registers only.
 -- Unless noted otherwise, a leading `n : Width` is the width of the packed lanes, which the mnemonic
--- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations).
+-- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations),
+-- and a leading `fw : FloatWidth` is the precision of a scalar operation, spelled `ss` or `sd`.
 -- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -293,36 +305,28 @@ inductive AvxOperation (w : AvxWidth)
   | movIn (n : Width) (_ : AvxReg w) (src : RegOrMem n)
   | movOut (n : Width) (_ : Dst n) (src : AvxReg w)
   | movq (_ : AvxReg w) (src : AvxReg w)
-  | movss (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  | movsd (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  /-- `movss` or `movsd`, the SSE scalar move (SDM "MOVSS—Move or Merge Scalar Single Precision
+  Floating-Point Value", "MOVSD—Move or Merge Scalar Double Precision Floating-Point Value"); not
+  the string move `movsd` (SDM "MOVS/MOVSB/MOVSW/MOVSD/MOVSQ—Move Data From String to String"),
+  which is `Operation.movs`. -/
+  | movs (fw : FloatWidth) (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   -- SSE and SSE2 scalar floating-point operations on the low 32 (`ss`) or 64 (`sd`) bits, which
   -- keep every other bit of the destination
-  | addss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | addsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | subss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | subsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | mulss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | mulsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | divss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | divsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | sqrtss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | sqrtsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | minss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | minsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | maxss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | maxsd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | cvtss2sd (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
-  | cvtsd2ss (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | adds (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | subs (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | muls (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | divs (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | sqrts (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | mins (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  | maxs (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
+  -- `cvtss2sd` when `fw` is 32 bits, `cvtsd2ss` when it is 64
+  | cvts2s (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)
   -- set ZF, PF and CF from the comparison of `a` and `b`, and clear OF, SF and AF
-  | ucomiss (a : AvxReg .W128) (b : AvxRegOrMem .W128)
-  | ucomisd (a : AvxReg .W128) (b : AvxRegOrMem .W128)
-  | comiss (a : AvxReg .W128) (b : AvxRegOrMem .W128)
-  | comisd (a : AvxReg .W128) (b : AvxRegOrMem .W128)
+  | ucomis (fw : FloatWidth) (a : AvxReg .W128) (b : AvxRegOrMem .W128)
+  | comis (fw : FloatWidth) (a : AvxReg .W128) (b : AvxRegOrMem .W128)
   -- conversions from and to `n`-bit signed integers, of which only 32 and 64 bits are encodable
-  | cvtsi2ss (n : Width) (_ : AvxReg .W128) (src : RegOrMem n)
-  | cvtsi2sd (n : Width) (_ : AvxReg .W128) (src : RegOrMem n)
-  | cvttss2si (n : Width) (_ : Reg n) (src : AvxRegOrMem .W128)
-  | cvttsd2si (n : Width) (_ : Reg n) (src : AvxRegOrMem .W128)
+  | cvtsi2s (fw : FloatWidth) (n : Width) (_ : AvxReg .W128) (src : RegOrMem n)
+  | cvtts2si (fw : FloatWidth) (n : Width) (_ : Reg n) (src : AvxRegOrMem .W128)
   -- VEX moves, which clear every bit above what they write
   | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   -- `vmovd` when `n` is 32 bits, `vmovq` when it is 64

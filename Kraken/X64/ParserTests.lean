@@ -1191,7 +1191,7 @@ info: ⸨prog|
   Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
 #guard ⸨instr| movq %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movq (.xmm .mm0) (.xmm .mm1))
 #guard ⸨instr| movd %xmm1, %eax ⸩ = Instr.avx .W64 .W128 (.movOut .W32 (.reg .eax) (.xmm .mm1))
-#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movsd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movs .W64 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
 #guard ⸨instr| movsl ⸩ = Instr.regular .W64 .W32 (.movs false)
 #guard ⸨instr| movapd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movapd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
 
@@ -1220,15 +1220,15 @@ info: ⸨prog|
 
 -- SSE scalar floating point: the destination is an xmm register, and the integer width of
 -- `cvtsi2ss`/`cvtsi2sd` comes from the register or the suffix.
-#guard ⸨instr| addsd %xmm2, %xmm1 ⸩ = Instr.avx .W64 .W128 (.addsd (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| addsd %xmm2, %xmm1 ⸩ = Instr.avx .W64 .W128 (.adds .W64 (.xmm .mm1) (.avx (.xmm .mm2)))
 #guard ⸨instr| sqrtss (%rsp), %xmm0 ⸩ =
-  Instr.avx .W64 .W128 (.sqrtss (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
-#guard ⸨instr| ucomisd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.ucomisd (.xmm .mm0) (.avx (.xmm .mm1)))
-#guard ⸨instr| cvtsi2sd %eax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.cvtsi2sd .W32 (.xmm .mm0) (.reg .eax))
+  Instr.avx .W64 .W128 (.sqrts .W32 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| ucomisd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.ucomis .W64 (.xmm .mm0) (.avx (.xmm .mm1)))
+#guard ⸨instr| cvtsi2sd %eax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.cvtsi2s .W64 .W32 (.xmm .mm0) (.reg .eax))
 #guard ⸨instr| cvtsi2ssq (%rsp), %xmm0 ⸩ =
-  Instr.avx .W64 .W128 (.cvtsi2ss .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
-#guard ⸨instr| cvttsd2si %xmm0, %eax ⸩ = Instr.avx .W64 .W128 (.cvttsd2si .W32 .eax (.avx (.xmm .mm0)))
-#guard ⸨instr| cvttss2siq %xmm0, %rax ⸩ = Instr.avx .W64 .W128 (.cvttss2si .W64 .rax (.avx (.xmm .mm0)))
+  Instr.avx .W64 .W128 (.cvtsi2s .W32 .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| cvttsd2si %xmm0, %eax ⸩ = Instr.avx .W64 .W128 (.cvtts2si .W64 .W32 .eax (.avx (.xmm .mm0)))
+#guard ⸨instr| cvttss2siq %xmm0, %rax ⸩ = Instr.avx .W64 .W128 (.cvtts2si .W32 .W64 .rax (.avx (.xmm .mm0)))
 
 /-- error: could not infer operand width -/
 #guard_msgs in

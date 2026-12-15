@@ -76,6 +76,12 @@ private def evalAvxWidth? (e : Expr) : Option AvxWidth :=
   | AvxWidth.W512 => some .W512
   | _             => none
 
+private def evalFloatWidth? (e : Expr) : Option FloatWidth :=
+  match_expr e with
+  | FloatWidth.W32 => some .W32
+  | FloatWidth.W64 => some .W64
+  | _              => none
+
 private def evalReg64? (e : Expr) : Option Reg64 :=
   match_expr e with
   | Reg64.rax => some .rax | Reg64.rbx => some .rbx | Reg64.rcx => some .rcx | Reg64.rdx => some .rdx
@@ -954,32 +960,44 @@ private def delabMovIn (aw : Width) (w? : Option AvxWidth) (nExpr : Expr) (vex :
   let src ← withNaryArg 3 (delabRegOrMemOperand aw)
   `(x64_instr| $op:x64_mov_gp_op $src:x64_operand, $dst:x64_avx_reg)
 
+/-- The suffix of a scalar floating-point mnemonic at the precision `fwExpr`. -/
+private def delabScalarSuffix (fwExpr : Expr) : DelabM String := do
+  let some fw := evalFloatWidth? fwExpr | failure
+  return match fw with | .W32 => "ss" | .W64 => "sd"
+
+/-- The suffix of a conversion mnemonic from the precision `fwExpr`: the source, then the
+    destination. -/
+private def delabCvtSuffix (fwExpr : Expr) : DelabM String := do
+  let some fw := evalFloatWidth? fwExpr | failure
+  return match fw with | .W32 => "ss2sd" | .W64 => "sd2ss"
+
 /-- Delaborate the operands of an SSE scalar floating-point operation. -/
-private def delabSseScalarOp (op : TSyntax `x64_sse_scalar_op) (aw : Width) (w? : Option AvxWidth) :
+private def delabSseScalarOp (stem sfx : String) (aw : Width) (w? : Option AvxWidth) :
     X64DelabM (TSyntax `x64_instr) := do
   unless w? == some .W128 do failure
-  let dst ← withNaryArg 1 delabAvxReg
-  let src ← withNaryArg 2 (delabAvxRegOrMem aw)
+  let op := mkSuffixed `x64_sse_scalar_op stem sfx
+  let dst ← withNaryArg 2 delabAvxReg
+  let src ← withNaryArg 3 (delabAvxRegOrMem aw)
   `(x64_instr| $op:x64_sse_scalar_op $src:x64_avx_operand, $dst:x64_avx_reg)
 
 /-- Delaborate the operands of a `cvtsi2ss` or `cvtsi2sd` from an `n`-bit integer. -/
-private def delabCvtsi2s (stem : String) (aw : Width) (w? : Option AvxWidth) (nExpr : Expr) :
+private def delabCvtsi2s (aw : Width) (w? : Option AvxWidth) (fwExpr nExpr : Expr) :
     X64DelabM (TSyntax `x64_instr) := do
   unless w? == some .W128 do failure
   let sfx := match evalWidth? nExpr with | some .W32 => "l" | some .W64 => "q" | _ => ""
-  let op := mkSuffixed `x64_cvtsi2s_op stem sfx
-  let dst ← withNaryArg 2 delabAvxReg
-  let src ← withNaryArg 3 (delabRegOrMemOperand aw)
+  let op := mkSuffixed `x64_cvtsi2s_op s!"cvtsi2{← delabScalarSuffix fwExpr}" sfx
+  let dst ← withNaryArg 3 delabAvxReg
+  let src ← withNaryArg 4 (delabRegOrMemOperand aw)
   if sfx.isEmpty then ensureWidthDetermined none #[src]
   `(x64_instr| $op:x64_cvtsi2s_op $src:x64_operand, $dst:x64_avx_reg)
 
 /-- Delaborate the operands of a `cvttss2si` or `cvttsd2si`, whose register determines the width. -/
-private def delabCvtts2si (stem : String) (aw : Width) (w? : Option AvxWidth) :
+private def delabCvtts2si (aw : Width) (w? : Option AvxWidth) (fwExpr : Expr) :
     X64DelabM (TSyntax `x64_instr) := do
   unless w? == some .W128 do failure
-  let op := mkSuffixed `x64_cvtts2si_op stem ""
-  let dst ← withNaryArg 2 delabReg
-  let src ← withNaryArg 3 (delabAvxRegOrMem aw)
+  let op := mkSuffixed `x64_cvtts2si_op s!"cvtt{← delabScalarSuffix fwExpr}2si" ""
+  let dst ← withNaryArg 3 delabReg
+  let src ← withNaryArg 4 (delabAvxRegOrMem aw)
   `(x64_instr| $op:x64_cvtts2si_op $src:x64_avx_operand, $dst:x64_reg)
 
 /-- Delaborate an `AvxOperation w` inside `Instr.avx aw w op` into an `x64_instr`. -/
@@ -1005,36 +1023,24 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.pandn       _ _ _ => delabAvxBinOp (← `(x64_avx_op| pandn))       aw
   | AvxOperation.por         _ _ _ => delabAvxBinOp (← `(x64_avx_op| por))         aw
   | AvxOperation.pxor        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pxor))        aw
-  | AvxOperation.movss       _ _ _ =>
+  | AvxOperation.movs _ fwExpr _ _ =>
     unless w? == some .W128 do failure
-    delabAvxBinOp (← `(x64_avx_op| movss)) aw
-  | AvxOperation.movsd       _ _ _ =>
-    unless w? == some .W128 do failure
-    delabAvxBinOp (← `(x64_avx_op| movsd)) aw
-  | AvxOperation.addss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "add" "ss") aw w?
-  | AvxOperation.addsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "add" "sd") aw w?
-  | AvxOperation.subss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "sub" "ss") aw w?
-  | AvxOperation.subsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "sub" "sd") aw w?
-  | AvxOperation.mulss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "mul" "ss") aw w?
-  | AvxOperation.mulsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "mul" "sd") aw w?
-  | AvxOperation.divss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "div" "ss") aw w?
-  | AvxOperation.divsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "div" "sd") aw w?
-  | AvxOperation.sqrtss   _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "sqrt" "ss") aw w?
-  | AvxOperation.sqrtsd   _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "sqrt" "sd") aw w?
-  | AvxOperation.minss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "min" "ss") aw w?
-  | AvxOperation.minsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "min" "sd") aw w?
-  | AvxOperation.maxss    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "max" "ss") aw w?
-  | AvxOperation.maxsd    _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "max" "sd") aw w?
-  | AvxOperation.ucomiss  _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "ucomi" "ss") aw w?
-  | AvxOperation.ucomisd  _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "ucomi" "sd") aw w?
-  | AvxOperation.comiss   _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "comi" "ss") aw w?
-  | AvxOperation.comisd   _ _ _ => delabSseScalarOp (mkSuffixed `x64_sse_scalar_op "comi" "sd") aw w?
-  | AvxOperation.cvtss2sd _ _ _ => delabSseScalarOp (← `(x64_sse_scalar_op| cvtss2sd)) aw w?
-  | AvxOperation.cvtsd2ss _ _ _ => delabSseScalarOp (← `(x64_sse_scalar_op| cvtsd2ss)) aw w?
-  | AvxOperation.cvtsi2ss  _ nExpr _ _ => delabCvtsi2s "cvtsi2ss" aw w? nExpr
-  | AvxOperation.cvtsi2sd  _ nExpr _ _ => delabCvtsi2s "cvtsi2sd" aw w? nExpr
-  | AvxOperation.cvttss2si _ _ _ _ => delabCvtts2si "cvttss2si" aw w?
-  | AvxOperation.cvttsd2si _ _ _ _ => delabCvtts2si "cvttsd2si" aw w?
+    let op := mkSuffixed `x64_sse_mov_op "mov" (← delabScalarSuffix fwExpr)
+    let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
+    let src ← withNaryArg 3 (delabAvxRegOrMem aw)
+    `(x64_instr| $op:x64_sse_mov_op $src:x64_avx_operand, $dst:x64_avx_operand)
+  | AvxOperation.adds   _ fwExpr _ _ => delabSseScalarOp "add" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.subs   _ fwExpr _ _ => delabSseScalarOp "sub" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.muls   _ fwExpr _ _ => delabSseScalarOp "mul" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.divs   _ fwExpr _ _ => delabSseScalarOp "div" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.sqrts  _ fwExpr _ _ => delabSseScalarOp "sqrt" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.mins   _ fwExpr _ _ => delabSseScalarOp "min" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.maxs   _ fwExpr _ _ => delabSseScalarOp "max" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.ucomis _ fwExpr _ _ => delabSseScalarOp "ucomi" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.comis  _ fwExpr _ _ => delabSseScalarOp "comi" (← delabScalarSuffix fwExpr) aw w?
+  | AvxOperation.cvts2s _ fwExpr _ _ => delabSseScalarOp "cvt" (← delabCvtSuffix fwExpr) aw w?
+  | AvxOperation.cvtsi2s  _ fwExpr nExpr _ _ => delabCvtsi2s aw w? fwExpr nExpr
+  | AvxOperation.cvtts2si _ fwExpr _ _ _ => delabCvtts2si aw w? fwExpr
   | AvxOperation.sha256rnds2 _ _ _ =>
     unless w? == some .W128 do failure
     let dst ← withNaryArg 1 (delabAvxRegOrMem aw)

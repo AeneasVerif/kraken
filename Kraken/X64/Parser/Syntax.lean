@@ -241,6 +241,10 @@ declare_affixes sse_ss_sd
   | /-- Scalar single-precision floating-point (the low 32 bits). -/       "ss"
   | /-- Scalar double-precision floating-point (the low 64 bits). -/       "sd"
 
+declare_affixes sse_cvt
+  | /-- Single to double precision. -/                                    "ss2sd"
+  | /-- Double to single precision. -/                                    "sd2ss"
+
 declare_affixes avx_dqa
   | /-- Default aligned packed integer move. -/                           ""
   | /-- 32-bit doubleword elements. -/                                    "32"
@@ -379,10 +383,6 @@ syntax_affixed (suffixes := avx_ps) "sub" : x64_avx_op
 syntax &"movdqu" : x64_avx_op
 /-- Move aligned packed integer values (SSE2). -/
 syntax &"movdqa" : x64_avx_op
-/-- Move or merge a scalar single-precision value (SSE). -/
-syntax &"movss" : x64_avx_op
-/-- Move or merge a scalar double-precision value (SSE2). -/
-syntax &"movsd" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
 syntax &"pshufb" : x64_avx_op
 /-- Bitwise AND (SSE2). -/
@@ -418,10 +418,14 @@ syntax_affixed (suffixes := sse_ss_sd) "max" : x64_sse_scalar_op
 syntax_affixed (suffixes := sse_ss_sd) "ucomi" : x64_sse_scalar_op
 /-- Ordered compare of scalar floating-point values, setting ZF, PF and CF. -/
 syntax_affixed (suffixes := sse_ss_sd) "comi" : x64_sse_scalar_op
-/-- Convert a scalar single-precision value to double precision. -/
-syntax &"cvtss2sd" : x64_sse_scalar_op
-/-- Convert a scalar double-precision value to single precision. -/
-syntax &"cvtsd2ss" : x64_sse_scalar_op
+/-- Convert a scalar floating-point value to the other precision. -/
+syntax_affixed (suffixes := sse_cvt) "cvt" : x64_sse_scalar_op
+
+/-- SSE scalar move mnemonics (`movss`, `movsd`), whose destination may also be memory. The string
+    move `movsd` is spelled `movsl` (`x64_string_op`). -/
+declare_syntax_cat x64_sse_mov_op (behavior := both)
+/-- Move or merge a scalar floating-point value. -/
+syntax_affixed (suffixes := sse_ss_sd) "mov" : x64_sse_mov_op
 
 /-- Signed integer to scalar floating-point conversion mnemonics (`cvtsi2ss*`, `cvtsi2sd*`). -/
 declare_syntax_cat x64_cvtsi2s_op (behavior := both)
@@ -627,6 +631,7 @@ syntax withPosition(x64_ext_mov_op ppSpace lineEq x64_operand ", " lineEq x64_re
 syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_sse_mov_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_sse_scalar_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_cvtsi2s_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_cvtts2si_op ppSpace lineEq x64_avx_operand ", " lineEq x64_reg) : x64_instr

@@ -60,7 +60,7 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movdqa d m | .padd _ d m | .pshufb d m | .pand d m | .pandn d m | .por d m | .pxor d m
   | .punpckl _ d m | .punpckh _ d m
   | .vmovdqu d m | .sha256rnds2 d m | .sha256msg1 d m
-  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m | .movapd d m | .movss d m | .movsd d m =>
+  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m | .movapd d m | .movs _ d m =>
     d.usedLabels ++ m.usedLabels
   | .pshufd d m i | .palignr d m i | .pblendw d m i | .vpror _ d m i =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels
@@ -70,13 +70,11 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
   | .vpternlogd d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i | .vperm2i128 d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
-  | .addss _ m | .addsd _ m | .subss _ m | .subsd _ m | .mulss _ m | .mulsd _ m | .divss _ m
-  | .divsd _ m | .sqrtss _ m | .sqrtsd _ m | .minss _ m | .minsd _ m | .maxss _ m | .maxsd _ m
-  | .cvtss2sd _ m | .cvtsd2ss _ m | .ucomiss _ m | .ucomisd _ m | .comiss _ m | .comisd _ m
-  | .cvttss2si _ _ m | .cvttsd2si _ _ m => m.usedLabels
+  | .adds _ _ m | .subs _ _ m | .muls _ _ m | .divs _ _ m | .sqrts _ _ m | .mins _ _ m | .maxs _ _ m
+  | .cvts2s _ _ m | .ucomis _ _ m | .comis _ _ m | .cvtts2si _ _ _ m => m.usedLabels
   | .psll _ d c | .psrl _ d c => d.usedLabels ++ c.usedLabels
   | .vpsll _ d m c | .vpsrl _ d m c => d.usedLabels ++ m.usedLabels ++ c.usedLabels
-  | .vmovIn _ _ m | .movIn _ _ m | .cvtsi2ss _ _ m | .cvtsi2sd _ _ m => m.usedLabels
+  | .vmovIn _ _ m | .movIn _ _ m | .cvtsi2s _ _ _ m => m.usedLabels
   | .vmovOut _ d _ | .movOut _ d _ => d.usedLabels
   | .vmovq _ _ | .movq _ _ | .vzeroupper => []
 
