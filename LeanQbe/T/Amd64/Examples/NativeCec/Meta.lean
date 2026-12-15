@@ -12,7 +12,7 @@ meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch
 
 /-!
-# Global Metadata & Label Table for Amd64 `NativeCec` (`54` Shards)
+# Global Metadata, Label Table & Sortedness for Amd64 `NativeCec` (`54` Shards)
 -/
 
 set_option autoImplicit false
@@ -27,5 +27,12 @@ x64_img_meta cecMeta :=
   , sk32, sk33, sk34, sk35, sk36, sk37, sk38, sk39, sk40, sk41, sk42, sk43, sk44, sk45, sk46
   , sk47, sk48, sk49, sk50, sk51, sk52, sk53 ]
   exports ["cec_check_bytes"] deferSorted
+
+x64_sorted_shard sort0 := cecMeta at 0 of 4
+x64_sorted_shard sort1 := cecMeta at 1 of 4
+x64_sorted_shard sort2 := cecMeta at 2 of 4
+x64_sorted_shard sort3 := cecMeta at 3 of 4
+
+x64_chain_sorted cecMetaSorted := cecMeta with [sort0, sort1, sort2, sort3]
 
 end LeanQbe.T.Amd64.Examples.NativeCec

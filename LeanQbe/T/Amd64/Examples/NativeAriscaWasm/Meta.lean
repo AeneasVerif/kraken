@@ -6,14 +6,12 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch0
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch1
+import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Chunks
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch0
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sketch1
+meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Chunks
 
-/-! # Global Metadata & Label Table for Amd64 `NativeAriscaWasm` (`151` Shards) -/
+/-! # Global Metadata, Label Table & Sortedness for Amd64 `NativeAriscaWasm` (`151` Shards) -/
 
 set_option autoImplicit false
 
@@ -21,18 +19,42 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-x64_img_meta shippedAriscaMeta :=
-  [ sk0, sk1, sk2, sk3, sk4, sk5, sk6, sk7, sk8, sk9, sk10, sk11, sk12, sk13, sk14, sk15, sk16
-  , sk17, sk18, sk19, sk20, sk21, sk22, sk23, sk24, sk25, sk26, sk27, sk28, sk29, sk30, sk31, sk32
-  , sk33, sk34, sk35, sk36, sk37, sk38, sk39, sk40, sk41, sk42, sk43, sk44, sk45, sk46, sk47, sk48
-  , sk49, sk50, sk51, sk52, sk53, sk54, sk55, sk56, sk57, sk58, sk59, sk60, sk61, sk62, sk63, sk64
-  , sk65, sk66, sk67, sk68, sk69, sk70, sk71, sk72, sk73, sk74, sk75, sk76, sk77, sk78, sk79, sk80
-  , sk81, sk82, sk83, sk84, sk85, sk86, sk87, sk88, sk89, sk90, sk91, sk92, sk93, sk94, sk95, sk96
-  , sk97, sk98, sk99, sk100, sk101, sk102, sk103, sk104, sk105, sk106, sk107, sk108, sk109, sk110
-  , sk111, sk112, sk113, sk114, sk115, sk116, sk117, sk118, sk119, sk120, sk121, sk122, sk123
-  , sk124, sk125, sk126, sk127, sk128, sk129, sk130, sk131, sk132, sk133, sk134, sk135, sk136
-  , sk137, sk138, sk139, sk140, sk141, sk142, sk143, sk144, sk145, sk146, sk147, sk148, sk149
-  , sk150 ]
-  exports ["bv_solve_bytes_arisca_native"] deferSorted
+meta section
+
+open Lean Meta Elab Command LeanQbe.T.AsmV2.ImageCheckElabCore
+
+run_cmd do
+  let ns ← getCurrNamespace
+  let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
+  let mut sketches : Array (Nat × Nat × Array (String × Nat)) := Array.mkEmpty 151
+  for j in [:151] do
+    let dsE := mkConst (ns ++ Name.mkSimple s!"ds{j}")
+    let (items, byteLen, brEnd) ←
+      liftTermElabM <| withCurrHeartbeats <| sketchProgram rcE dsE
+    let lbls := items.filterMap fun it =>
+      if it.kind == 0 then some (it.name, it.pc) else none
+    sketches := sketches.push (byteLen, brEnd, lbls)
+  let exportsE := mkListExpr (mkConst ``String) [mkStrLit "bv_solve_bytes_arisca_native"]
+  discard <| liftTermElabM <| withCurrHeartbeats <|
+    emitX64ImgMetaFromSketches (ns ++ `shippedAriscaMeta) sketches exportsE
+      (sortSlices := 1) (emitSorted := false)
+
+end
+
+x64_sorted_shard sort0 := shippedAriscaMeta at 0 of 12
+x64_sorted_shard sort1 := shippedAriscaMeta at 1 of 12
+x64_sorted_shard sort2 := shippedAriscaMeta at 2 of 12
+x64_sorted_shard sort3 := shippedAriscaMeta at 3 of 12
+x64_sorted_shard sort4 := shippedAriscaMeta at 4 of 12
+x64_sorted_shard sort5 := shippedAriscaMeta at 5 of 12
+x64_sorted_shard sort6 := shippedAriscaMeta at 6 of 12
+x64_sorted_shard sort7 := shippedAriscaMeta at 7 of 12
+x64_sorted_shard sort8 := shippedAriscaMeta at 8 of 12
+x64_sorted_shard sort9 := shippedAriscaMeta at 9 of 12
+x64_sorted_shard sort10 := shippedAriscaMeta at 10 of 12
+x64_sorted_shard sort11 := shippedAriscaMeta at 11 of 12
+
+x64_chain_sorted shippedAriscaMetaSorted := shippedAriscaMeta with
+  [ sort0, sort1, sort2, sort3, sort4, sort5, sort6, sort7, sort8, sort9, sort10, sort11 ]
 
 end LeanQbe.T.Amd64.Examples.NativeAriscaWasm

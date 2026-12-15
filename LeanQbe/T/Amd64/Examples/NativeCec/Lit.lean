@@ -7,15 +7,11 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeCec.Meta
-import LeanQbe.T.Amd64.Examples.NativeCec.Sort
 import LeanQbe.T.Amd64.Examples.NativeCec.Enc0
-import LeanQbe.T.Amd64.Examples.NativeCec.Enc1
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Meta
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Sort
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc0
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Enc1
 
 /-!
 # Pass-2 Literal Assembly for X64 `NativeCec` (`54` Shards)
@@ -26,8 +22,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeCec
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
-
-x64_chain_sorted cecMetaSorted := cecMeta with [sort0, sort1, sort2, sort3]
 
 x64_img_lit cecImg := cecMeta
   with

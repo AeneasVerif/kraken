@@ -7,29 +7,13 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort0
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort1
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc0
 import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc1
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc2
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc3
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc4
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc5
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc6
-import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc7
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort0
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Sort1
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc0
 meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc1
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc2
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc3
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc4
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc5
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc6
-meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Enc7
 
 /-! # Pass-2 Literal Assembly for X64 `NativeAriscaWasm` (`151` Shards) -/
 
@@ -85,9 +69,6 @@ local elab_rules : command
         let encsE ← elabChecked encs (mkListTy (mkConst ``Nat))
         let gsE ← elabChecked gs (mkListTy (mkConst ``String))
         emitX64ImgLitNoncomp imgNm metaBase encsE gsE
-
-x64_chain_sorted shippedAriscaMetaSorted := shippedAriscaMeta with
-  [ sort0, sort1, sort2, sort3, sort4, sort5, sort6, sort7, sort8, sort9, sort10, sort11 ]
 
 x64_img_lit_noncomp shippedAriscaImg := shippedAriscaMeta
   with
