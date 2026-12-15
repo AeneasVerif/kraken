@@ -47,7 +47,7 @@ abbrev FragmentSpec := @Kraken.FragmentSpec _ _ _ step1
 abbrev CallSpec := @Kraken.CallSpec _ _ _ step1
 
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
-    {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
+    {p : Program} {l : Layout p} {pc : Int64} {rest : List (Kraken.Sized Directive)}
     (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
     (s : MachineData) (ret : Int64 → MachineData → Effects) :
     Directives.interp (p.toExecutable.directivesAtAddress pc) s pc ret =
@@ -64,18 +64,18 @@ theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
       inert_of_size_zero hd' hz0]
     exact ih s (fun c' hc' => hmem c' (List.mem_cons_of_mem _ hc'))
 
-theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
+theorem eventually_of_interp {p : Program} {l : WellFormedLayout p}
     {k : Nat} {d : Directive} (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
-    (h : letI := p.toExecutable.labels
-      (d.interp s
-        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
+    (h : (d.interp s
         (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
-        (fun a s' => .done ⟨s', a⟩)).All post) :
+        (fun a s' => .done ⟨s', a⟩)
+        (labels := p.toExecutable.labels)
+        (p := ⟨⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩⟩)).All post) :
     Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ := by
   have hc : p.toExecutable.program[k]? = some {directive := d, size := l.size k} := by
     simp [Kraken.Layout.apply_getElem?, hd]
   have hsucc := p.toExecutable.addrOf_succ hc
-  letI : Labels := p.toExecutable.labels
+  let : Labels := p.toExecutable.labels
   match hsize : l.size k with
   | 0 =>
     apply Eventually.done
@@ -92,17 +92,17 @@ theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
 @[ksimp] theorem Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
   Int64.ofBitVec_toBitVec a
 
-theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
+theorem step_at {p : Program} {wf : WellFormedLayout p} {k : Nat} {d : Directive}
     (hd : p[k]? = some d) {post : @Post MachineState} {s : MachineData}
-    (h : letI := p.toExecutable.labels
-      (d.interp s
-        ⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩
+    (h : (d.interp s
         (fun s' => .done ⟨s', p.toExecutable.addrOf (k + 1)⟩)
-        (fun a s' => .done ⟨s', a⟩)).All (Eventually (step1 p.toExecutable) post)) :
+        (fun a s' => .done ⟨s', a⟩)
+        (labels := p.toExecutable.labels)
+        (p := ⟨⟨p.toExecutable.addrOf k, p.toExecutable.addrOf (k + 1)⟩⟩)).All (Eventually (step1 p.toExecutable) post)) :
     Eventually (step1 p.toExecutable) post ⟨s, p.toExecutable.addrOf k⟩ :=
   eventually_trans _ _ _ _ (eventually_of_interp hd h) fun _ => id
 
-theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kraken.Layout q]
+theorem Eventually.mono_of_zeroSizePrefix {p q : Program} {lp : Kraken.Layout p} {lq : Kraken.Layout q}
     (hlabels : p.toExecutable.labels ⊆ q.toExecutable.labels)
     (hbound : p.LabelClosed)
     (hdirs : ∀ pc, Kraken.Program.ContainsAddr p pc →
@@ -128,35 +128,31 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
           fun c hc => Classical.byContradiction fun hz =>
             hpc (Kraken.Program.containsAddr_of_mem_directivesAtAddress p hc (Nat.pos_of_ne_zero hz))⟩
       dsimp only [step1, Executable.step] at hstep
-      letI := p.toExecutable.labels
+      let := p.toExecutable.labels
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
           Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
 
-theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+theorem Eventually.append_left (p₁ p₂ : Program) {layout : Kraken.WellFormedLayout (p₁ ++ p₂)}
     (hbound : p₁.LabelClosed)
     (post : MachineState → Prop) (init : MachineState)
-    (h : letI := layout.take p₁
-         Eventually (step1 p₁.toExecutable) post init) :
+    (h : Eventually (step1 (p₁.toExecutable (layout.take p₁).toLayout)) post init) :
     Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
-  letI := layout.take p₁
   Eventually.mono_of_zeroSizePrefix (labels_append_left_subset p₁ p₂) hbound
     (fun pc hpc => ⟨[], by rw [Kraken.Program.directivesAtAddress_append_left p₁ p₂ pc hpc]; rfl, by simp⟩) h
 
-theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]
+theorem Eventually.append_right (p₁ p₂ : Program) {layout : Kraken.WellFormedLayout (p₁ ++ p₂)}
     (hbound : p₂.LabelClosed)
     (post : MachineState → Prop) (init : MachineState)
-    (h : letI := layout.drop p₁
-         Eventually (step1 p₂.toExecutable) post init) :
+    (h : Eventually (step1 (p₂.toExecutable (layout.drop p₁).toLayout)) post init) :
     Eventually (step1 (p₁ ++ p₂).toExecutable) post init :=
-  letI := layout.drop p₁
   Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
     (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
 
-theorem FragmentSpec.append {p₁ p₂ : Program} [layout : WellFormedLayout (p₁ ++ p₂)]
+theorem FragmentSpec.append {p₁ p₂ : Program} {layout : WellFormedLayout (p₁ ++ p₂)}
     {Pre Pre₁ Pre₂ : MachineData → Prop} {Post₁ Post₂ Post : MachineData → MachineData → Prop}
-    (hs₁ : ∀ [WellFormedLayout p₁], FragmentSpec p₁ Pre₁ Post₁)
-    (hs₂ : ∀ [WellFormedLayout p₂], FragmentSpec p₂ Pre₂ Post₂)
+    (hs₁ : ∀ {_ : WellFormedLayout p₁}, FragmentSpec p₁ Pre₁ Post₁)
+    (hs₂ : ∀ {_ : WellFormedLayout p₂}, FragmentSpec p₂ Pre₂ Post₂)
     (hpre : ∀ s₀, Pre s₀ → Pre₁ s₀ := by first | exact fun _ h => h | grind)
     (hmid : ∀ s₀ s₁, Pre s₀ → Post₁ s₀ s₁ → Pre₂ s₁ := by grind)
     (hpost : ∀ s₀ s₁ s₂, Pre s₀ → Post₁ s₀ s₁ → Post₂ s₁ s₂ → Post s₀ s₂ := by grind)

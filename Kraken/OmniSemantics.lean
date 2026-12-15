@@ -101,8 +101,9 @@ end Kraken
 @[expose] def Kraken.FragmentSpec {Instr Const Data : Type}
     (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
       @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [layout : Kraken.WellFormedLayout p]
-    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
+    (p : Kraken.Program Instr Const)
+    (Pre : Data → Prop) (Post : Data → Data → Prop)
+    (layout : Kraken.WellFormedLayout p := by unique) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
@@ -111,10 +112,11 @@ end Kraken
 @[expose] def Kraken.CallSpec {Instr Const Data : Type}
     (step : Kraken.Executable Instr Const → Kraken.MachineState Data →
       @Post (Kraken.MachineState Data) → Prop)
-    (p : Kraken.Program Instr Const) [Kraken.WellFormedLayout p]
+    (p : Kraken.Program Instr Const)
     (entry : Kraken.Label) (ra : Int64)
     (Pre : Data → Prop) (Post : Data → Data → Prop)
-    (h : entry ∈ p.labels := by decide) : Prop :=
+    (h : entry ∈ p.labels := by decide)
+    (layout : Kraken.WellFormedLayout p := by unique) : Prop :=
   ∀ s : Data, Pre s →
     Eventually (step p.toExecutable)
       (fun st => st.pc = ra ∧ Post s st.data)
@@ -123,7 +125,7 @@ end Kraken
 theorem Kraken.CallSpec.eq_of_findIdx? {Instr Const Data : Type}
     {step : Kraken.Executable Instr Const → Kraken.MachineState Data →
       @Post (Kraken.MachineState Data) → Prop}
-    {p : Kraken.Program Instr Const} [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
+    {p : Kraken.Program Instr Const} {wf : Kraken.WellFormedLayout p} {entry : Kraken.Label} {k : Nat}
     (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
     {Pre : Data → Prop} {Post : Data → Data → Prop}
     {h : entry ∈ p.labels} :

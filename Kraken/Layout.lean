@@ -1,6 +1,7 @@
 module
 
 import Kraken.ForLean
+public import Kraken.Unique
 public import Lean.ToExpr
 
 @[expose] public section
@@ -13,8 +14,10 @@ namespace Kraken
 
 abbrev Label := String
 
-class Labels where label? : Label → Option Int64
+structure Labels where label? : Label → Option Int64
 export Labels (label?)
+
+structure InstrSpan where range : Std.Rco Int64
 
 /-- `L₁ ⊆ L₂` means every label resolved by `L₁` resolves to the same address in `L₂`. -/
 instance : HasSubset Labels where
@@ -27,21 +30,21 @@ instance : HasSubset Labels where
 opaque unresolvedLabel (l : Label) : Int64 :=
   panic! s!"unresolved label: {l}"
 
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
+def Labels.label! (l : Label) (labels : Labels := by unique) : Int64 :=
+  match labels.label? l with
   | .some a => a
   | .none => unresolvedLabel l
 
 export Labels (label!)
 
 @[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
+theorem Labels.label!_of_label? {L : Labels} {l : Label} {a : Int64} (h : L.label? l = some a) :
+    L.label! l = a := by
   simp [label!, h]
 
 theorem Labels.label!_mono {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂) {l : Label}
     (h : (L₁.label? l).isSome) :
-    @Labels.label! L₁ l = @Labels.label! L₂ l := by
+    L₁.label! l = L₂.label! l := by
   obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
   rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
 
@@ -80,12 +83,12 @@ structure MachineState (Data : Type) where
 variable {Instr Const : Type}
 
 /-- A placement of a program in memory. We have `instrSize` implemented as a `Nat → Nat` because on X64 the same directive might be encoded in different ways in different parts of the program. -/
-class Layout (p : Program Instr Const) where
+structure Layout (p : Program Instr Const) where
   start : Int64 -- NOTE: Why is `start` a `Int64`?
   instrSize : Nat → Nat
   instrSize_pos : ∀ i, 0 < instrSize i
 
-def Layout.size {p : Program Instr Const} [l : Layout p] (i : Nat) : Nat :=
+def Layout.size {p : Program Instr Const} (i : Nat) (l : Layout p := by unique) : Nat :=
   match p[i]? with
   | some <| .instr _ => l.instrSize i
   | some <| .label _ => 0
@@ -93,53 +96,48 @@ def Layout.size {p : Program Instr Const} [l : Layout p] (i : Nat) : Nat :=
   | some <| .word bytes _ => bytes
   | none => 0
 
-def Program.size (p : Program Instr Const) [layout : Layout p] := p.mapIdx (fun idx _ => layout.size idx) |>.sum
+def Program.size (p : Program Instr Const) (layout : Layout p := by unique) := p.mapIdx (fun idx _ => layout.size idx) |>.sum
 
 def Program.labels (p : Program Instr Const) : List Label := p.filterMap fun
   | .label l => l
   | _ => none
 
 -- NOTE: Maybe this should not be a property on `Layout`, but on `Program`...
-class WellFormedLayout (p : Program Instr Const) extends Layout p where
+structure WellFormedLayout (p : Program Instr Const) extends Layout p where
   no_overflow : p.size < 2^64
   unique_labels : p.labels.Nodup
 
 def Layout.apply (prog : Program Instr Const) (l : Layout prog) : Executable Instr Const :=
   {startAddr := l.start, program := prog.mapIdx (fun i directive => {directive, size := l.size i})}
 
-abbrev Program.toExecutable (prog : Program Instr Const) [l : Layout prog] := l.apply prog
+abbrev Program.toExecutable (prog : Program Instr Const) (l : Layout prog := by unique) := l.apply prog
 
-abbrev _root_.List.toExecutable (prog : Program Instr Const) [l : Layout prog] := l.apply prog
+abbrev _root_.List.toExecutable (prog : Program Instr Const) (l : Layout prog := by unique) := l.apply prog
 
-@[instance_reducible]
-def Layout.drop (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)] : Layout p₂ where
+def Layout.drop (p₁ : Program Instr Const) {p₂} (l : Layout (p₁ ++ p₂) := by unique) : Layout p₂ where
   start := l.start + .ofNat (p₁.mapIdx (fun i _ => l.size i) |>.sum)
   instrSize i := l.instrSize (i + p₁.length)
   instrSize_pos i := l.instrSize_pos (i + p₁.length)
 
-@[instance_reducible]
-def Layout.take (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)] : Layout p₁ where
+def Layout.take (p₁ : Program Instr Const) {p₂} (l : Layout (p₁ ++ p₂) := by unique) : Layout p₁ where
   start := l.start
   instrSize i := l.instrSize i
   instrSize_pos := l.instrSize_pos
 
 @[simp]
-theorem Layout.size_drop (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)]
-    (i : Nat) :
+theorem Layout.size_drop (p₁ : Program Instr Const) {p₂} {l : Layout (p₁ ++ p₂)} (i : Nat) :
     (l.drop p₁).size i = l.size (i + p₁.length) := by
   dsimp only [Layout.size, Layout.drop]
   rw [List.getElem?_append_right (Nat.le_add_left p₁.length i), Nat.add_sub_cancel]
-  rfl
 
-theorem Layout.size_take (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)]
+theorem Layout.size_take (p₁ : Program Instr Const) {p₂} {l : Layout (p₁ ++ p₂)}
     {i : Nat} (hi : i < p₁.length) :
     (l.take p₁).size i = l.size i := by
   dsimp only [Layout.size, Layout.take]
   rw [List.getElem?_append_left hi]
-  rfl
 
 @[local simp]
-private theorem Layout.mapIdx_size_take (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)]
+private theorem Layout.mapIdx_size_take (p₁ : Program Instr Const) {p₂} {l : Layout (p₁ ++ p₂)}
     {α : Type _} (f : Nat → Directive Instr Const → Nat → α) :
     (p₁.mapIdx fun i d => f i d ((l.take p₁).size i)) =
       p₁.mapIdx fun i d => f i d (l.size i) :=
@@ -149,24 +147,22 @@ private theorem Layout.mapIdx_size_take (p₁ : Program Instr Const) {p₂} [l :
     · simp [List.getElem?_mapIdx, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
 
 @[local simp]
-private theorem Layout.mapIdx_size_take_const (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)] :
+private theorem Layout.mapIdx_size_take_const (p₁ : Program Instr Const) {p₂} {l : Layout (p₁ ++ p₂)} :
     (p₁.mapIdx fun i _ => (l.take p₁).size i) = p₁.mapIdx fun i _ => l.size i :=
   Layout.mapIdx_size_take p₁ (fun _ _ sz => sz)
 
-theorem Program.size_append (p₁ p₂ : Program Instr Const) [layout : Layout (p₁ ++ p₂)] :
+theorem Program.size_append (p₁ p₂ : Program Instr Const) {layout : Layout (p₁ ++ p₂)} :
     (p₁ ++ p₂).size (layout := layout) = p₁.size (layout := layout.take p₁) + p₂.size (layout := layout.drop p₁)
     := by
   simp only [size, Layout.mapIdx_size_take_const, Layout.size_drop, List.mapIdx_append, List.sum_append]
 
-@[instance_reducible]
-nonrec def WellFormedLayout.drop (p₁ : Program Instr Const) {p₂} [l : WellFormedLayout (p₁ ++ p₂)] :
+nonrec def WellFormedLayout.drop (p₁ : Program Instr Const) {p₂} (l : WellFormedLayout (p₁ ++ p₂) := by unique) :
     WellFormedLayout p₂ := {l.toLayout.drop p₁ with
     no_overflow := by grind only [Program.size_append, WellFormedLayout]
     unique_labels := by grind [Program.labels, l.unique_labels]
   }
 
-@[instance_reducible]
-nonrec def WellFormedLayout.take (p₁ : Program Instr Const) {p₂} [l : WellFormedLayout (p₁ ++ p₂)] :
+nonrec def WellFormedLayout.take (p₁ : Program Instr Const) {p₂} (l : WellFormedLayout (p₁ ++ p₂) := by unique) :
     WellFormedLayout p₁ := {l.toLayout.take p₁ with
     no_overflow := by grind only [Program.size_append, WellFormedLayout]
     unique_labels := by grind [Program.labels, l.unique_labels]
@@ -278,7 +274,7 @@ theorem Executable.withAddresses_dropWhile_addrOf (j n : Nat)
     obtain ⟨dz, -, rfl⟩ := Option.map_eq_some_iff.mp hc
     simpa using hj
 
-theorem Layout.apply_getElem? (prog : Program Instr Const) [l : Layout prog]
+theorem Layout.apply_getElem? (prog : Program Instr Const) {l : Layout prog}
     (i : Nat) :
     prog.toExecutable.program[i]? = prog[i]?.map fun d => {directive := d, size := l.size i} := by
   simp [Layout.apply, List.getElem?_mapIdx]
@@ -301,33 +297,30 @@ private theorem exists_least_le {P : Nat → Prop} {n : Nat} (h : P n) :
   induction n using Nat.strongRecOn
   grind
 
-theorem Program.map_size_toExecutable_eq (p : Program Instr Const) [l : Layout p] :
+theorem Program.map_size_toExecutable_eq (p : Program Instr Const) {l : Layout p} :
     (p.toExecutable.program.map (·.size)).sum = p.size := by
   dsimp [Program.toExecutable, Layout.apply, Program.size]
   congr 1
-  generalize (l.size) = sz
-  induction p generalizing sz <;> simp [List.mapIdx_cons, *]
+  exact List.ext_getElem? fun i => by simp [List.getElem?_mapIdx, Function.comp_def]
 
-theorem Program.addrOf_length (p : Program Instr Const) [l : Layout p] :
+theorem Program.addrOf_length (p : Program Instr Const) {l : Layout p} :
     p.toExecutable.addrOf p.length = l.start + .ofNat p.size := by
   rw [Executable.addrOf, Executable.sizeBefore, ← Program.map_size_toExecutable_eq p]
   simp [Layout.apply, List.take_of_length_le]
 
-theorem Program.addrOf_take_length (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] :
-    (letI := l.take p₁; p₁.toExecutable.addrOf p₁.length) = (l.drop p₁).start := by
-  letI := l.take p₁
+theorem Program.addrOf_take_length (p₁ p₂ : Program Instr Const) {l : Layout (p₁ ++ p₂)} :
+    (p₁.toExecutable (l.take p₁)).addrOf p₁.length = (l.drop p₁).start := by
   rw [Program.addrOf_length p₁, Program.size, Layout.mapIdx_size_take_const]
   rfl
 
-theorem Program.addrOf_drop (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] (i : Nat) :
-    (letI := l.drop p₁; p₂.toExecutable.addrOf i) =
+theorem Program.addrOf_drop (p₁ p₂ : Program Instr Const) {l : Layout (p₁ ++ p₂)} (i : Nat) :
+    (p₂.toExecutable (l.drop p₁)).addrOf i =
       (p₁ ++ p₂).toExecutable.addrOf (p₁.length + i) := by
-  letI := l.take p₁; letI := l.drop p₁
   have hprog : (p₁ ++ p₂).toExecutable.program =
-      p₁.toExecutable.program ++ p₂.toExecutable.program := by
+      (p₁.toExecutable (l.take p₁)).program ++ (p₂.toExecutable (l.drop p₁)).program := by
     simp only [Layout.apply, List.mapIdx_append]
     congr 1 <;> simp
-  have hlen : p₁.toExecutable.program.length = p₁.length := by simp [Layout.apply]
+  have hlen : (p₁.toExecutable (l.take p₁)).program.length = p₁.length := by simp [Layout.apply]
   rw [Executable.addrOf, Executable.addrOf, Executable.sizeBefore_add,
       Executable.sizeBefore, Executable.sizeBefore,
       hprog, List.take_left' hlen, List.drop_left' hlen,
@@ -342,12 +335,12 @@ theorem Executable.sizeBefore_le (n : Nat) :
   simpa [sizeBefore, List.take_of_length_le (Nat.le_max_right n e.program.length)] using
     e.sizeBefore_mono (Nat.le_max_left n e.program.length)
 
-theorem Program.sizeBefore_lt (prog : Program Instr Const) [WellFormedLayout prog] (n : Nat) :
+theorem Program.sizeBefore_lt (prog : Program Instr Const) (n : Nat) (wf : WellFormedLayout prog := by unique) :
     prog.toExecutable.sizeBefore n < 2^64 :=
   Nat.lt_of_le_of_lt (prog.toExecutable.sizeBefore_le n)
-    (Program.map_size_toExecutable_eq prog ▸ WellFormedLayout.no_overflow)
+    (Program.map_size_toExecutable_eq prog ▸ wf.no_overflow)
 
-theorem Program.sizeBefore_eq_of_addrOf_eq (prog : Program Instr Const) [WellFormedLayout prog]
+theorem Program.sizeBefore_eq_of_addrOf_eq (prog : Program Instr Const) {wf : WellFormedLayout prog}
     {j k : Nat} (h : prog.toExecutable.addrOf j = prog.toExecutable.addrOf k) :
     prog.toExecutable.sizeBefore j = prog.toExecutable.sizeBefore k := by
   have hj := Program.sizeBefore_lt prog j
@@ -357,7 +350,7 @@ theorem Program.sizeBefore_eq_of_addrOf_eq (prog : Program Instr Const) [WellFor
 /-- If the `k`-th directive `d` of `prog` has positive size (`0 < Layout.size k`), then
 `prog.toExecutable.directivesAtAddress (prog.toExecutable.addrOf k)` consists of a prefix of
 zero-size directives at `prog.toExecutable.addrOf k` followed by `[{directive := d, size := Layout.size k}]`. -/
-theorem Program.directivesAtAddress_addrOf (prog : Program Instr Const) [l : WellFormedLayout prog]
+theorem Program.directivesAtAddress_addrOf (prog : Program Instr Const) {l : WellFormedLayout prog}
     {k : Nat} {d : Directive Instr Const} (hd : prog[k]? = some d) (hz : 0 < l.size k) :
     ZeroSizePrefix (prog.toExecutable.directivesAtAddress (prog.toExecutable.addrOf k))
       [{directive := d, size := l.size k}] := by
@@ -393,7 +386,6 @@ def Directive.isLabel (lbl : Label) : Directive Instr Const → Bool
     d.isLabel lbl = true ↔ d = .label lbl := by
   cases d <;> simp [Directive.isLabel]
 
-@[instance_reducible]
 def Executable.labels (e : Executable Instr Const) : Labels :=
   { label? l := e.withAddresses.findSome?
       fun {directive, addr, ..} => if directive.isLabel l then .some addr else .none }
@@ -418,16 +410,16 @@ theorem Executable.withAddresses_findSome?_label_mk :
       subst hk
       simp [his]
 
-theorem Layout.map_directive_apply (prog : Program Instr Const) [l : Layout prog] :
+theorem Layout.map_directive_apply (prog : Program Instr Const) {l : Layout prog} :
     prog.toExecutable.program.map (·.directive) = prog := by
   apply List.ext_getElem?
   simp [Layout.apply, Function.comp_def]
 
 /-- If `k` is the index of the first `.label lbl` directive in `p`, looking up `lbl` in
 `p.toExecutable.labels` yields `some (p.toExecutable.addrOf k)`. -/
-theorem label?_eq_some_addrOf {p : Program Instr Const} [l : Layout p] {lbl : Label} {k : Nat}
+theorem label?_eq_some_addrOf {p : Program Instr Const} {l : Layout p} {lbl : Label} {k : Nat}
     (hk : p.findIdx? (·.isLabel lbl) = some k) :
-    @Labels.label? (Executable.labels p.toExecutable) lbl = some (p.toExecutable.addrOf k) := by
+    (Executable.labels p.toExecutable).label? lbl = some (p.toExecutable.addrOf k) := by
   apply Executable.withAddresses_findSome?_label_mk
   rw [← l.map_directive_apply p, List.findIdx?_map] at hk
   exact hk
@@ -437,7 +429,7 @@ theorem Executable.withAddresses_eq_mapIdx (e : Executable Instr Const) :
   List.ext_getElem? fun k => by
     simpa [List.getElem?_mapIdx] using e.getElem?_withAddresses_eq k
 
-theorem Program.withAddresses_toExecutable (p : Program Instr Const) [layout : Layout p] :
+theorem Program.withAddresses_toExecutable (p : Program Instr Const) {layout : Layout p} :
     p.toExecutable.withAddresses =
       p.mapIdx fun idx directive =>
         {directive, size := layout.size idx, addr := p.toExecutable.addrOf idx} :=
@@ -445,12 +437,12 @@ theorem Program.withAddresses_toExecutable (p : Program Instr Const) [layout : L
     simp [Executable.withAddresses_eq_mapIdx, Program.toExecutable, Layout.apply,
       List.getElem?_mapIdx, Function.comp_def]
 
-@[simp] theorem Program.map_directive_withAddresses (p : Program Instr Const) [Layout p] :
+@[simp] theorem Program.map_directive_withAddresses (p : Program Instr Const) {l : Layout p} :
     p.toExecutable.withAddresses.map (·.directive) = p :=
   List.ext_getElem? fun k => by
     simp [Program.withAddresses_toExecutable, List.getElem?_mapIdx, Function.comp_def]
 
-private theorem mem_withAddresses_toExecutable (p : Program Instr Const) [layout : Layout p]
+private theorem mem_withAddresses_toExecutable (p : Program Instr Const) {layout : Layout p}
     {x : Addressable (Directive Instr Const)} (hx : x ∈ p.toExecutable.withAddresses) :
     ∃ i : Fin p.length,
       x = {directive := p[i], size := layout.size i, addr := p.toExecutable.addrOf i} ∧
@@ -461,11 +453,11 @@ private theorem mem_withAddresses_toExecutable (p : Program Instr Const) [layout
   have hc : p.toExecutable.program[i]? = some {directive := p[i], size := layout.size i} := by
     simp [Program.toExecutable, Layout.apply, List.getElem?_mapIdx, List.getElem?_eq_getElem hi]
   refine ⟨⟨i, hi⟩, heq.symm, ?_⟩
-  have hle := p.toExecutable.sizeBefore_succ hc ▸ p.toExecutable.sizeBefore_le (i + 1)
+  have hle := (p.toExecutable layout).sizeBefore_succ hc ▸ (p.toExecutable layout).sizeBefore_le (i + 1)
   rw [Program.map_size_toExecutable_eq] at hle
   simpa [← heq] using hle
 
-theorem Program.mem_directivesAtAddress (p : Program Instr Const) [layout : Layout p]
+theorem Program.mem_directivesAtAddress (p : Program Instr Const) {layout : Layout p}
     {a : Int64} {c : Sized (Directive Instr Const)} (h : c ∈ p.toExecutable.directivesAtAddress a) :
     ∃ i : Fin p.length,
       c = {directive := p[i], size := layout.size i} ∧ p.toExecutable.addrOf i = a := by
@@ -475,7 +467,7 @@ theorem Program.mem_directivesAtAddress (p : Program Instr Const) [layout : Layo
     ((List.dropWhile_sublist _).subset ((List.takeWhile_sublist _).subset hx))
   exact ⟨i, rfl, haddr⟩
 
-theorem Program.mem_of_zeroSizePrefix {p : Program Instr Const} [l : Layout p]
+theorem Program.mem_of_zeroSizePrefix {p : Program Instr Const} {l : Layout p}
     {pc : Int64} {pre rest : List (Sized (Directive Instr Const))}
     (hpre : p.toExecutable.directivesAtAddress pc = pre ++ rest) (hz : ∀ c ∈ pre, c.size = 0)
     {c : Sized (Directive Instr Const)} (hc : c ∈ pre) :
@@ -485,81 +477,77 @@ theorem Program.mem_of_zeroSizePrefix {p : Program Instr Const} [l : Layout p]
   exact ⟨i, p[i], List.getElem?_eq_getElem i.isLt, by congr, hcz⟩
 
 theorem Program.toExecutable_append_withAddresses (p₁ p₂ : Program Instr Const)
-    [l : Layout (p₁ ++ p₂)] :
-    letI := l.take p₁; letI := l.drop p₁
+    {l : Layout (p₁ ++ p₂)} :
     (p₁ ++ p₂).toExecutable.withAddresses =
-      p₁.toExecutable.withAddresses ++ p₂.toExecutable.withAddresses := by
-  letI := l.take p₁; letI := l.drop p₁
+      (p₁.toExecutable (l.take p₁)).withAddresses ++ (p₂.toExecutable (l.drop p₁)).withAddresses := by
   have hprog : (p₁ ++ p₂).toExecutable.program =
-      p₁.toExecutable.program ++ p₂.toExecutable.program := by
+      (p₁.toExecutable (l.take p₁)).program ++ (p₂.toExecutable (l.drop p₁)).program := by
     simp only [Layout.apply, List.mapIdx_append]
     congr 1 <;> simp
-  have hlen : p₁.toExecutable.program.length = p₁.length := by simp [Layout.apply]
+  have hlen : (p₁.toExecutable (l.take p₁)).program.length = p₁.length := by simp [Layout.apply]
   rw [Program.withAddresses_toExecutable (p₁ ++ p₂), Program.withAddresses_toExecutable p₁,
       Program.withAddresses_toExecutable p₂, List.mapIdx_append]
   congr 1
   · refine List.ext_getElem? fun i => ?_
     by_cases hi : i < p₁.length
-    · have hadr : (p₁ ++ p₂).toExecutable.addrOf i = p₁.toExecutable.addrOf i := by
+    · have hadr : (p₁ ++ p₂).toExecutable.addrOf i = (p₁.toExecutable (l.take p₁)).addrOf i := by
         rw [Executable.addrOf, Executable.addrOf, Executable.sizeBefore, Executable.sizeBefore,
             hprog, List.take_append_of_le_length (by omega)]; rfl
       simp only [List.getElem?_mapIdx, List.getElem?_eq_getElem hi, Option.map_some, hadr, Layout.size_take p₁ hi]
     · simp [List.getElem?_mapIdx, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
   · refine List.ext_getElem? fun i => ?_
-    have hadr : (p₁ ++ p₂).toExecutable.addrOf (i + p₁.length) = p₂.toExecutable.addrOf i := by
+    have hadr : (p₁ ++ p₂).toExecutable.addrOf (i + p₁.length) = (p₂.toExecutable (l.drop p₁)).addrOf i := by
       rw [Nat.add_comm, ← Program.addrOf_drop p₁ p₂ i]
     simp only [List.getElem?_mapIdx, hadr, Layout.size_drop]
 
-theorem label?_eq_some_mem {p : Program Instr Const} [Layout p] {l : Label} {a : Int64}
+theorem label?_eq_some_mem {p : Program Instr Const} {layout : Layout p} {l : Label} {a : Int64}
     (h : (Executable.labels p.toExecutable).label? l = some a) : l ∈ Program.labels p := by
   obtain ⟨x, hx, hfx⟩ := List.exists_of_findSome?_eq_some h
   have hd : x.directive = .label l := by
     rcases x with ⟨d, _, _⟩; dsimp only at hfx; split at hfx <;> simp_all
-  have hmem : Directive.label l ∈ p :=
-    Program.map_directive_withAddresses p ▸ hd ▸ List.mem_map_of_mem (f := (·.directive)) hx
+  have hmem : Directive.label l ∈ p := by
+    rw [← Program.map_directive_withAddresses p (l := layout)]
+    exact hd ▸ List.mem_map_of_mem (f := (·.directive)) hx
   exact List.mem_filterMap.mpr ⟨.label l, hmem, rfl⟩
 
-theorem label?_isSome_of_mem {p : Program Instr Const} [Layout p] {l : Label}
-    (h : l ∈ Program.labels p) : ((Executable.labels p.toExecutable).label? l).isSome := by
+theorem label?_isSome_of_mem {p : Program Instr Const} {l : Label}
+    (h : l ∈ Program.labels p) (layout : Layout p := by unique) :
+    ((Executable.labels p.toExecutable).label? l).isSome := by
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (show (p.findIdx? (·.isLabel l)).isSome by
     obtain ⟨d, hd, hdl⟩ := List.mem_filterMap.mp h
     cases d <;> simp_all [List.findIdx?_isSome])
   rw [label?_eq_some_addrOf hk]
   rfl
 
-theorem labels_append_left_subset (p₁ p₂ : Program Instr Const) [layout : Layout (p₁ ++ p₂)] :
-    letI := layout.take p₁
-    Executable.labels p₁.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+theorem labels_append_left_subset (p₁ p₂ : Program Instr Const) {layout : Layout (p₁ ++ p₂)} :
+    Executable.labels (p₁.toExecutable (layout.take p₁)) ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
   intro lbl a ha
   change List.findSome? _ _ = some a at ha ⊢
   rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout), List.findSome?_append, ha]
   rfl
 
 theorem labels_append_right_subset (p₁ p₂ : Program Instr Const)
-    [layout : WellFormedLayout (p₁ ++ p₂)] :
-    letI := layout.drop p₁
-    Executable.labels p₂.toExecutable ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
+    {layout : WellFormedLayout (p₁ ++ p₂)} :
+    Executable.labels (p₂.toExecutable (layout.drop p₁).toLayout) ⊆ Executable.labels (p₁ ++ p₂).toExecutable := by
   intro lbl a ha
   change List.findSome? _ _ = some a at ha ⊢
   rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout.toLayout),
     List.findSome?_append]
-  cases h₁ : List.findSome? _ (letI := layout.toLayout.take p₁; p₁.toExecutable).withAddresses with
+  cases h₁ : List.findSome? _ (p₁.toExecutable (layout.toLayout.take p₁)).withAddresses with
   | none => exact ha
   | some _ =>
-    have hmem₁ : lbl ∈ Program.labels p₁ := by
-      letI := layout.toLayout.take p₁; exact label?_eq_some_mem h₁
-    have hmem₂ : lbl ∈ Program.labels p₂ := by
-      letI := layout.toLayout.drop p₁; exact label?_eq_some_mem ha
+    have hmem₁ : lbl ∈ Program.labels p₁ := label?_eq_some_mem h₁
+    have hmem₂ : lbl ∈ Program.labels p₂ := label?_eq_some_mem ha
     have hnodup : (Program.labels p₁ ++ Program.labels p₂).Nodup := by
       simpa [Program.labels, List.filterMap_append] using layout.unique_labels
     exact absurd rfl ((List.nodup_append.mp hnodup).2.2 lbl hmem₁ lbl hmem₂)
 
 /-- `p` covers address `pc`, i.e. `pc` lies in `[l.start, l.start + p.size)` (modulo 2⁶⁴). -/
-def Program.ContainsAddr (p : Program Instr Const) [l : Layout p] (pc : Int64) : Prop :=
+def Program.ContainsAddr (p : Program Instr Const) (pc : Int64) (l : Layout p := by unique) : Prop :=
   ∃ off < p.size, pc = l.start + .ofNat off
 
 /-- If `p` has a positive-size directive at `pc`, then `p` contains `pc`. -/
-theorem Program.containsAddr_of_mem_directivesAtAddress (p : Program Instr Const) [l : Layout p]
+theorem Program.containsAddr_of_mem_directivesAtAddress (p : Program Instr Const) {l : Layout p}
     {pc : Int64} {c : Sized (Directive Instr Const)}
     (hc : c ∈ p.toExecutable.directivesAtAddress pc) (hsz : 0 < c.size) :
     p.ContainsAddr pc := by
@@ -567,15 +555,15 @@ theorem Program.containsAddr_of_mem_directivesAtAddress (p : Program Instr Const
   obtain ⟨i, hi_eq, hi_le⟩ := mem_withAddresses_toExecutable p
     ((List.dropWhile_sublist _).subset ((List.takeWhile_sublist _).subset hx))
   have hx_addr : x.addr = pc := by simpa using List.mem_takeWhile hx
-  exact ⟨p.toExecutable.sizeBefore i, by omega, hx_addr.symm.trans (congrArg Addressable.addr hi_eq)⟩
+  exact ⟨(p.toExecutable l).sizeBefore i, by omega, hx_addr.symm.trans (congrArg Addressable.addr hi_eq)⟩
 
 theorem Program.directivesAtAddress_append_left (p₁ p₂ : Program Instr Const)
-    [layout : WellFormedLayout (p₁ ++ p₂)] (pc : Int64)
-    (hpc : letI := layout.take p₁; p₁.ContainsAddr pc) :
-    letI := layout.take p₁
-    (p₁ ++ p₂).toExecutable.directivesAtAddress pc = p₁.toExecutable.directivesAtAddress pc := by
-  letI l₁ : Layout p₁ := layout.toLayout.take p₁
-  letI l₂ : Layout p₂ := layout.toLayout.drop p₁
+    {layout : WellFormedLayout (p₁ ++ p₂)} (pc : Int64)
+    (hpc : p₁.ContainsAddr pc (layout.take p₁).toLayout) :
+    (p₁ ++ p₂).toExecutable.directivesAtAddress pc =
+      (p₁.toExecutable (layout.take p₁).toLayout).directivesAtAddress pc := by
+  let l₁ : Layout p₁ := layout.toLayout.take p₁
+  let l₂ : Layout p₂ := layout.toLayout.drop p₁
   change (p₁ ++ p₂).toExecutable.directivesAtAddress pc = p₁.toExecutable.directivesAtAddress pc
   have hno₂ : ∀ y ∈ p₂.toExecutable.withAddresses, y.addr ≠ pc := by
     intro y hy hy_addr
@@ -584,10 +572,13 @@ theorem Program.directivesAtAddress_append_left (p₁ p₂ : Program Instr Const
     have hsum : p₁.size + p₂.size < 2 ^ 64 := by
       have := Program.size_append p₁ p₂ (layout := layout.toLayout)
       have := layout.no_overflow
+      dsimp only [l₁, l₂]
       omega
     have hstart₂ : p₂.toExecutable.startAddr = l₁.start + .ofNat p₁.size := by
       change layout.start + .ofNat (p₁.mapIdx (fun i _ => layout.size i) |>.sum) = _
       rw [← Layout.mapIdx_size_take_const p₁ (l := layout.toLayout)]; rfl
+    change off < p₁.size at hoff_lt
+    change pc = l₁.start + .ofNat off at hpc_eq
     grind [Executable.addrOf]
   dsimp only [Executable.directivesAtAddress]
   rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout.toLayout), List.dropWhile_append]
@@ -608,13 +599,12 @@ theorem Program.directivesAtAddress_append_left (p₁ p₂ : Program Instr Const
     · rfl
 
 theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Const)
-    [layout : WellFormedLayout (p₁ ++ p₂)] (pc : Int64)
-    (hpc : letI := layout.drop p₁; p₂.ContainsAddr pc) :
-    letI := layout.drop p₁
+    {layout : WellFormedLayout (p₁ ++ p₂)} (pc : Int64)
+    (hpc : p₂.ContainsAddr pc (layout.drop p₁).toLayout) :
     ZeroSizePrefix ((p₁ ++ p₂).toExecutable.directivesAtAddress pc)
-      (p₂.toExecutable.directivesAtAddress pc) := by
-  letI l₁ : Layout p₁ := layout.toLayout.take p₁
-  letI l₂ : Layout p₂ := layout.toLayout.drop p₁
+      ((p₂.toExecutable (layout.drop p₁).toLayout).directivesAtAddress pc) := by
+  let l₁ : Layout p₁ := layout.toLayout.take p₁
+  let l₂ : Layout p₂ := layout.toLayout.drop p₁
   change ZeroSizePrefix ((p₁ ++ p₂).toExecutable.directivesAtAddress pc)
     (p₂.toExecutable.directivesAtAddress pc)
   let w₁' := p₁.toExecutable.withAddresses.dropWhile (·.addr ≠ pc)
@@ -627,9 +617,12 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
     rfl
   | false =>
     obtain ⟨off, hoff_lt, hpc_eq⟩ := hpc
+    change off < p₂.size at hoff_lt
+    change pc = l₂.start + .ofNat off at hpc_eq
     have hsum : p₁.size + p₂.size < 2 ^ 64 := by
       have := Program.size_append p₁ p₂ (layout := layout.toLayout)
       have := layout.no_overflow
+      dsimp only [l₁, l₂]
       omega
     have hstart₂ : l₂.start = layout.start + .ofNat p₁.size := by
       change layout.start + .ofNat (p₁.mapIdx (fun i _ => layout.size i) |>.sum) = _
@@ -646,7 +639,7 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
       obtain ⟨_, -, heq⟩ := Option.map_eq_some_iff.mp hget.symm
       grind
     have hoff_eq : p₁.toExecutable.sizeBefore j = p₁.size ∧ off = 0 := by
-      have := Program.map_size_toExecutable_eq p₁ ▸ p₁.toExecutable.sizeBefore_le j
+      have := Program.map_size_toExecutable_eq p₁ ▸ (p₁.toExecutable l₁).sizeBefore_le j
       have hstart₁ : p₁.toExecutable.startAddr = layout.start := rfl
       grind [Executable.addrOf]
     have hw₁'_prop : ∀ x ∈ w₁', x.addr = pc ∧ x.size = 0 := by
@@ -657,7 +650,7 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
       obtain ⟨c, hc, heq⟩ := Option.map_eq_some_iff.mp hget.symm
       have := p₁.toExecutable.sizeBefore_mono (Nat.le_add_right j k)
       have := Program.map_size_toExecutable_eq p₁ ▸
-        (p₁.toExecutable.sizeBefore_succ hc ▸ p₁.toExecutable.sizeBefore_le (j + k + 1))
+        ((p₁.toExecutable l₁).sizeBefore_succ hc ▸ (p₁.toExecutable l₁).sizeBefore_le (j + k + 1))
       simp only [List.getElem_drop, ← heq]
       grind [Executable.addrOf]
     have hdrop₂ : p₂.toExecutable.withAddresses.dropWhile (·.addr ≠ pc) = p₂.toExecutable.withAddresses := by
@@ -666,7 +659,7 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
       simpa only [← hpc₂, Executable.addrOf_zero, List.drop_zero] using
         p₂.toExecutable.withAddresses_dropWhile_addrOf 0 0 rfl (by omega)
     refine ⟨w₁'.map (·.toSized), ?_, fun c hc => ?_⟩
-    · dsimp only [Executable.directivesAtAddress, w₁', l₁, l₂] at h_emp ⊢
+    · dsimp only [Executable.directivesAtAddress, w₁', l₁, l₂] at h_emp hdrop₂ ⊢
       rw [Program.toExecutable_append_withAddresses p₁ p₂ (l := layout.toLayout),
         List.dropWhile_append, h_emp]
       simp only [Bool.false_eq_true, ↓reduceIte, hdrop₂]

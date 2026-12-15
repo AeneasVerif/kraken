@@ -25,7 +25,7 @@ size:
 done:
 ⸩
 
-theorem ripRelativeData_correct [WellFormedLayout ripRelativeData] (R : DataMem → Prop) :
+theorem ripRelativeData_correct (R : DataMem → Prop) (wf : WellFormedLayout ripRelativeData := by unique) :
     FragmentSpec ripRelativeData
       (fun s => let := ripRelativeData.toExecutable.labels
         s.dmem =⋆
@@ -37,7 +37,7 @@ theorem ripRelativeData_correct [WellFormedLayout ripRelativeData] (R : DataMem 
             (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64)) := by
   intro s h_mem
   have h_addr (X Y : Int64) :
-      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt).setWidth 64 =
+      BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt =
         Y.toBitVec := by
     grind
   have h_val (v : Int64) :

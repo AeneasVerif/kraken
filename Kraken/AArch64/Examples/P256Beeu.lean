@@ -35,7 +35,7 @@ disjoint 32-byte little-endian buffers `out_bs`, `a_bs`, `n_bs` with `n` positiv
   value `out` (`0 < out ≤ n`) satisfying `(a * out) % n = 1 % n`;
 - otherwise, it returns `x0 = 0` and leaves `out_ptr` unchanged.
 In both cases, `a_bs`, `n_bs`, and the caller's frame `R` are preserved. -/
-theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vartime]
+theorem beeu_mod_inverse_vartime_correct
     (out_ptr a_ptr n_ptr : BitVec 64)
     (out_bs a_bs n_bs : List UInt8)
     (R : Mem 64 → Prop) (ra : Int64)
@@ -44,7 +44,8 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
     (h_n_len : n_bs.length = 32)
     (h_a_le : Int.ofBytes a_bs ≤ Int.ofBytes n_bs)
     (h_n_pos : 0 < Int.ofBytes n_bs)
-    (h_n_odd : Int.ofBytes n_bs % 2 = 1) :
+    (h_n_odd : Int.ofBytes n_bs % 2 = 1)
+    (wf : WellFormedLayout beeu_mod_inverse_vartime := by unique) :
     CallSpec beeu_mod_inverse_vartime "beeu_mod_inverse_vartime" ra
       (fun t =>
         AAPCS64.Call 112

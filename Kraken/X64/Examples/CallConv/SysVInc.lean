@@ -36,17 +36,16 @@ sysv_caller:
   addq $8, %rsp
   ret⸩
 
-variable [WellFormedLayout prog]
-
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
 abbrev IncSpec (d : Nat) (entry : Label)
-    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
+    (h : entry ∈ Kraken.Program.labels prog := by decide)
+    (wf : WellFormedLayout prog := by unique) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
     CallSpec prog entry ra
       (fun t => SysV.Call d R ra t ∧ ArgU64 t n)
       (fun t s => SysV.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 "sysv_inc" := by
+theorem inc_spec (wf : WellFormedLayout prog := by unique) : IncSpec 0 "sysv_inc" := by
   intro n R ra
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
@@ -57,14 +56,13 @@ theorem inc_spec : IncSpec 0 "sysv_inc" := by
   · exact Owned.intro hmem (Int.toBytes_length _ _)
   · simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
 
-omit [WellFormedLayout prog] in
 private theorem reserve16_eq (r : BitVec 64) :
     Reserve 16 r = Owned 8 (r - 8 - 8) ⋆ Owned 8 (r - 8) := by
   rw [Reserve, show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 _ (by omega)]
   congr 2 <;> bv_omega
 
 /-- The caller needs 16 bytes of stack: 8 of padding and 8 for the callee's return address. -/
-theorem caller_spec (hinc : IncSpec 0 "sysv_inc") :
+theorem caller_spec {wf : WellFormedLayout prog} (hinc : IncSpec 0 "sysv_inc") :
     IncSpec 16 "sysv_caller" := by
   intro n R ra
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]

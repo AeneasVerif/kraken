@@ -18,8 +18,8 @@ def pushPop : Program := ⸨prog|
   mov $0, %rax
   pop %rax⸩
 
-theorem pushPop_correct [WellFormedLayout pushPop] (stack : List UInt8) (h_len : stack.length = 8)
-    (R : DataMem → Prop) :
+theorem pushPop_correct (stack : List UInt8) (h_len : stack.length = 8)
+    (R : DataMem → Prop) (wf : WellFormedLayout pushPop := by unique) :
     FragmentSpec pushPop
       (fun s => s.dmem =⋆ Eq (stack.At (s.regs.rsp.toBitVec - 8#64)) ⋆ R)
       (fun s s' => s'.regs.rax = s.regs.rax ∧ s'.regs.rsp = s.regs.rsp) := by
@@ -37,8 +37,8 @@ def heapTwoSlots : Program := ⸨prog|
   movq (%rdi), %r12
   movq 8(%rdi), %r13⸩
 
-theorem heapTwoSlots_correct [WellFormedLayout heapTwoSlots] (v1 v2 : UInt64)
-    (R : DataMem → Prop) :
+theorem heapTwoSlots_correct (v1 v2 : UInt64)
+    (R : DataMem → Prop) (wf : WellFormedLayout heapTwoSlots := by unique) :
     FragmentSpec heapTwoSlots
       (fun s => s.dmem =⋆ Eq (v1.At s.regs.rdi.toBitVec) ⋆
         Eq (v2.At (s.regs.rdi.toBitVec + 8#64)) ⋆ R)
@@ -56,16 +56,14 @@ theorem heapTwoSlots_correct [WellFormedLayout heapTwoSlots] (v1 v2 : UInt64)
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       ecancel
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       rw [Std.ExtHashMap.sep_comm_l] at h_mem1
@@ -74,8 +72,7 @@ theorem heapTwoSlots_correct [WellFormedLayout heapTwoSlots] (v1 v2 : UInt64)
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       simpa only [Std.ExtHashMap.sep_comm_l] using h_mem2
@@ -83,8 +80,7 @@ theorem heapTwoSlots_correct [WellFormedLayout heapTwoSlots] (v1 v2 : UInt64)
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact h_mem2
@@ -100,8 +96,8 @@ def sibAddressing : Program := ⸨prog|
   movq $0, %rax
   movq (%rdi, %r15, 8), %rax⸩
 
-theorem sibAddressing_correct [WellFormedLayout sibAddressing] (v : UInt64)
-    (R : DataMem → Prop) :
+theorem sibAddressing_correct (v : UInt64)
+    (R : DataMem → Prop) (wf : WellFormedLayout sibAddressing := by unique) :
     FragmentSpec sibAddressing
       (fun s => s.dmem =⋆ Eq (v.At (s.regs.rdi.toBitVec + s.regs.r15.toBitVec * 8#64)) ⋆ R)
       (fun _ s' => s'.regs.rax = 42) := by
@@ -116,16 +112,14 @@ theorem sibAddressing_correct [WellFormedLayout sibAddressing] (v : UInt64)
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt,
+      simp only [BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt,
+      simp only [BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
@@ -139,8 +133,8 @@ def aluMemOperand : Program := ⸨prog|
   movq $100, %rcx
   addq 136(%rdx), %rcx⸩
 
-theorem aluMemOperand_correct [WellFormedLayout aluMemOperand] (v : UInt64)
-    (R : DataMem → Prop) :
+theorem aluMemOperand_correct (v : UInt64)
+    (R : DataMem → Prop) (wf : WellFormedLayout aluMemOperand := by unique) :
     FragmentSpec aluMemOperand
       (fun s => s.dmem =⋆ Eq (v.At (s.regs.rdx.toBitVec + 136#64)) ⋆ R)
       (fun _ s' => s'.regs.rcx = 142) := by
@@ -152,16 +146,14 @@ theorem aluMemOperand_correct [WellFormedLayout aluMemOperand] (v : UInt64)
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
@@ -173,7 +165,7 @@ def negDisp : Program := ⸨prog|
   movq $99, -8(%rsp)
   movq -8(%rsp), %rbx⸩
 
-theorem negDisp_correct [WellFormedLayout negDisp] (v : UInt64) (R : DataMem → Prop) :
+theorem negDisp_correct (v : UInt64) (R : DataMem → Prop) (wf : WellFormedLayout negDisp := by unique) :
     FragmentSpec negDisp
       (fun s => s.dmem =⋆ Eq (v.At (s.regs.rsp.toBitVec - 8#64)) ⋆ R)
       (fun _ s' => s'.regs.rbx = 99) := by
@@ -187,16 +179,14 @@ theorem negDisp_correct [WellFormedLayout negDisp] (v : UInt64) (R : DataMem →
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
@@ -209,8 +199,8 @@ def dynamicBufferSlice : Program := ⸨prog|
   movq %rcx, (%rdi, %r9, 8)
   movq (%rdi, %r9, 8), %rax⸩
 
-theorem dynamicBufferSlice_correct [WellFormedLayout dynamicBufferSlice]
-    (buf : List UInt8) (h_len : buf.length = 1024) (R : DataMem → Prop) :
+theorem dynamicBufferSlice_correct
+    (buf : List UInt8) (h_len : buf.length = 1024) (R : DataMem → Prop) (wf : WellFormedLayout dynamicBufferSlice := by unique) :
     FragmentSpec dynamicBufferSlice
       (fun s => s.regs.r9.toNat < 128 ∧ s.dmem =⋆ Eq (buf.At s.regs.rdi.toBitVec) ⋆ R)
       (fun _ s' => s'.regs.rax = 42) := by
@@ -243,16 +233,14 @@ theorem dynamicBufferSlice_correct [WellFormedLayout dynamicBufferSlice]
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt,
+      simp only [BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem0
   case h_len => exact h_slot
   kstep
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt,
+      simp only [BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _

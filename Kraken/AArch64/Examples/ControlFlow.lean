@@ -18,7 +18,7 @@ start:
   cbnz x0, start
   mov x1, #42⸩
 
-theorem cbnzNotTaken_correct [WellFormedLayout cbnzNotTaken] :
+theorem cbnzNotTaken_correct (wf : WellFormedLayout cbnzNotTaken := by unique) :
     FragmentSpec cbnzNotTaken (fun _ => True) fun _ s' => s'.regs.X1 = 42 := by
   intro s _
   kprologue cbnzNotTaken with s
@@ -34,7 +34,7 @@ loop:
   cbnz x0, loop
   mov x1, #42⸩
 
-theorem cbnzTaken_correct [WellFormedLayout cbnzTaken] :
+theorem cbnzTaken_correct (wf : WellFormedLayout cbnzTaken := by unique) :
     FragmentSpec cbnzTaken (fun _ => True) fun _ s' => s'.regs.X1 = 42 := by
   intro s _
   kprologue cbnzTaken with s

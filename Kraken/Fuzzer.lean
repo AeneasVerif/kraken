@@ -9,6 +9,7 @@ Common infrastructure for Kraken's differential instruction fuzzers:
 
 public import Kraken.Layout
 public import Kraken.Mem
+public import Kraken.Unique
 public import Lean.Data.Json
 public meta import Lean.Elab.Term
 
@@ -30,7 +31,7 @@ def initStack (stackLocation : UInt64) : Mem 64 :=
 /-! ## Determinism checking -/
 
 /-- Mapping between an architecture's `StatusFlags` structure and a compact `numBits`-bit integer. -/
-class StatusFlagBits (Flags : Type) where
+structure StatusFlagBits (Flags : Type) where
   numBits : Nat
   toBits : Flags → Nat
   ofBits : UInt64 → Flags
@@ -44,14 +45,16 @@ structure UndefFlags where
 def UndefFlags.none : UndefFlags := ⟨0⟩
 
 /-- Every assignment of the status flags that agrees with `f` on the defined flags. -/
-def UndefFlags.completions {Flags : Type} [inst : StatusFlagBits Flags] (u : UndefFlags) (f : Flags) : List Flags :=
-  let n := 1 <<< inst.numBits
+def UndefFlags.completions {Flags : Type} (u : UndefFlags) (f : Flags)
+    (bits : StatusFlagBits Flags := by unique) : List Flags :=
+  let n := 1 <<< bits.numBits
   (List.range n).filter (fun m => m &&& u.mask == m) |>.map fun m =>
-    inst.ofBits (inst.toBits f &&& ((n - 1) ^^^ u.mask) ||| m).toUInt64
+    bits.ofBits (bits.toBits f &&& ((n - 1) ^^^ u.mask) ||| m).toUInt64
 
 /-- The flags on which any of `fs` differs from `f`. -/
-def UndefFlags.disagreeing {Flags : Type} [inst : StatusFlagBits Flags] (f : Flags) (fs : Array Flags) : UndefFlags :=
-  ⟨fs.foldl (fun acc g => acc ||| (inst.toBits g ^^^ inst.toBits f)) 0⟩
+def UndefFlags.disagreeing {Flags : Type} (f : Flags) (fs : Array Flags)
+    (bits : StatusFlagBits Flags := by unique) : UndefFlags :=
+  ⟨fs.foldl (fun acc g => acc ||| (bits.toBits g ^^^ bits.toBits f)) 0⟩
 
 /-! ## Random instruction sequence generation -/
 
@@ -103,6 +106,7 @@ structure FuzzConfig (MachineData StatusFlags StateSummary : Type) where
   initData : MachineData
   getStatus : MachineData → StatusFlags
   setStatus : MachineData → StatusFlags → MachineData
+  statusFlagBits : StatusFlagBits StatusFlags
   /-- Parses `asmCode` into positioned steps where `directive s p h` runs the directive at
   address range `p` from state `s`, resolving `undefined` choices with `h`. -/
   parseSteps : String → OptionT IO (List (Addressable (MachineData → Std.Rco Int64 → UInt64 → Option (MachineData × Bool))))
@@ -113,7 +117,7 @@ structure FuzzConfig (MachineData StatusFlags StateSummary : Type) where
   defineAllFlagsInstr : String
 
 variable {MachineData StatusFlags StateSummary : Type}
-  [BEq MachineData] [StatusFlagBits StatusFlags] [ToJson StateSummary]
+  [BEq MachineData] [ToJson StateSummary]
 
 /-- Executes `asmCode` (straight-line, no jumps) from `d`, where the flags in `u` are currently
 undefined. Each instruction is run under every assignment of the undefined flags, at two different
@@ -126,6 +130,7 @@ runs. That suffices to expose any dependence on it because `Semantics.lean` only
 undefined choice directly into a flag, all flags, or a register, never computes with it. -/
 def FuzzConfig.stepDeterministic (cfg : FuzzConfig MachineData StatusFlags StateSummary)
     (d : MachineData) (u : UndefFlags) (asmCode : String) : OptionT IO (MachineData × UndefFlags) := do
+  let := cfg.statusFlagBits
   let steps ← cfg.parseSteps asmCode
   OptionT.mk <| pure do
     let mut (d, u) := (d, u)

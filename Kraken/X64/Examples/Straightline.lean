@@ -18,7 +18,7 @@ def swap : Program := ⸨prog|
   xor %rax, %rbx
   xor %rbx, %rax⸩
 
-theorem swap_correct [WellFormedLayout swap] :
+theorem swap_correct (wf : WellFormedLayout swap := by unique) :
     FragmentSpec swap (fun _ => True) fun s s' =>
       s'.regs.rax = s.regs.rbx ∧ s'.regs.rbx = s.regs.rax := by
   intro s _
@@ -33,7 +33,7 @@ start:
   mov $2, %rax
   dec %rax⸩
 
-theorem evalProg_correct [WellFormedLayout evalProg] :
+theorem evalProg_correct (wf : WellFormedLayout evalProg := by unique) :
     FragmentSpec evalProg (fun _ => True) fun _ s' => s'.regs.rax = 1 := by
   intro s _
   kprologue evalProg with s
@@ -43,7 +43,7 @@ theorem evalProg_correct [WellFormedLayout evalProg] :
 def leaSib : Program := ⸨prog|
   leaq -8(%rsp, %r9, 8), %rax⸩
 
-theorem leaSib_correct [WellFormedLayout leaSib] :
+theorem leaSib_correct (wf : WellFormedLayout leaSib := by unique) :
     FragmentSpec leaSib (fun _ => True) fun s s' =>
       s'.regs.rax = s.regs.rsp + s.regs.r9 * 8 - 8 := by
   intro s _

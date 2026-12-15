@@ -19,8 +19,8 @@ def heapTwoSlots : Program := ⸨prog|
   ldr x3, [x2]
   ldr x4, [x2, #8]⸩
 
-theorem heapTwoSlots_correct [WellFormedLayout heapTwoSlots] (v1 v2 : UInt64)
-    (R : DataMem → Prop) :
+theorem heapTwoSlots_correct (v1 v2 : UInt64)
+    (R : DataMem → Prop) (wf : WellFormedLayout heapTwoSlots := by unique) :
     FragmentSpec heapTwoSlots
       (fun s => s.dmem =⋆ Eq (v1.At s.regs.X2.toBitVec) ⋆
         Eq (v2.At (s.regs.X2.toBitVec + 8#64)) ⋆ R)
@@ -77,8 +77,8 @@ def shiftedRegOffset : Program := ⸨prog|
   mov x0, #0
   ldr x3, [x1, x2, lsl #3]⸩
 
-theorem shiftedRegOffset_correct [WellFormedLayout shiftedRegOffset] (v : UInt64)
-    (R : DataMem → Prop) :
+theorem shiftedRegOffset_correct (v : UInt64)
+    (R : DataMem → Prop) (wf : WellFormedLayout shiftedRegOffset := by unique) :
     FragmentSpec shiftedRegOffset
       (fun s =>
         s.dmem =⋆ Eq (v.At (s.regs.X1.toBitVec + (s.regs.X2.toBitVec <<< 3))) ⋆ R)

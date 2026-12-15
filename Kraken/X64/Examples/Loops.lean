@@ -23,7 +23,7 @@ start:
 _end:
   nop⸩
 
-theorem repeatedSquaring_correct [WellFormedLayout repeatedSquaring] :
+theorem repeatedSquaring_correct (wf : WellFormedLayout repeatedSquaring := by unique) :
     FragmentSpec repeatedSquaring
       (fun s => 2 ^ 2 ^ s.regs.rbx.toNat < 2 ^ 64)
       (fun s s' =>
@@ -34,17 +34,17 @@ theorem repeatedSquaring_correct [WellFormedLayout repeatedSquaring] :
     ⟨s, repeatedSquaring.toExecutable.startAddr⟩
   rw [← Kraken.Executable.addrOf_zero]
   sym => kstep 1; tactic =>
-  refine tailrec_loop
-    (onLoop := fun i st =>
-      st.pc = repeatedSquaring.toExecutable.addrOf 2 ∧
-      st.data.regs.rbx.toNat = i ∧
-      i ≤ s.regs.rbx.toNat ∧
-      st.data.regs.rdx.toNat = 2 ^ 2 ^ (s.regs.rbx.toNat - i) ∧
-      (i < s.regs.rbx.toNat → st.data.regs.rax = 0))
-    (onExit := fun _ st =>
-      st.pc = repeatedSquaring.toExecutable.addrOf repeatedSquaring.length ∧
-      st.data.regs.rdx.toNat = 2 ^ 2 ^ s.regs.rbx.toNat ∧
-      (0 < s.regs.rbx.toNat → st.data.regs.rax = 0))
+  let onLoop (i : Nat) (st : MachineState) : Prop :=
+    st.pc = repeatedSquaring.toExecutable.addrOf 2 ∧
+    st.data.regs.rbx.toNat = i ∧
+    i ≤ s.regs.rbx.toNat ∧
+    st.data.regs.rdx.toNat = 2 ^ 2 ^ (s.regs.rbx.toNat - i) ∧
+    (i < s.regs.rbx.toNat → st.data.regs.rax = 0)
+  let onExit (_ : Nat) (st : MachineState) : Prop :=
+    st.pc = repeatedSquaring.toExecutable.addrOf repeatedSquaring.length ∧
+    st.data.regs.rdx.toNat = 2 ^ 2 ^ s.regs.rbx.toNat ∧
+    (0 < s.regs.rbx.toNat → st.data.regs.rax = 0)
+  refine tailrec_loop onLoop onExit
     (· < ·) Nat.lt_wfRel.wf s.regs.rbx.toNat ?_ ?_ (fun _ h => h)
   · exact ⟨rfl, rfl, Nat.le_refl _, by rw [Nat.sub_self]; rfl, fun h => absurd h (Nat.lt_irrefl _)⟩
   · rintro k ⟨d, pc⟩ ⟨hpc, h_rbx_k, h_k_le, h_rdx, h_rax⟩

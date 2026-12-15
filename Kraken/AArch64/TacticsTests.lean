@@ -25,7 +25,7 @@ done:
 ⸩
 
 -- The hygienic state alias must not capture an existing `ss`.
-example [layout : Layout kprologueTestProgram] (P : Prop) (ss : Nat) (s : MachineData) (hP : P) :
+example (layout : Layout kprologueTestProgram) (P : Prop) (ss : Nat) (s : MachineData) (hP : P) :
     Eventually (step1 kprologueTestProgram.toExecutable) (fun _ => P) ⟨s, layout.start⟩ := by
   kprologue kprologueTestProgram with s
   have _ : Nat := ss
@@ -39,7 +39,7 @@ example [layout : Layout kprologueTestProgram] (P : Prop) (ss : Nat) (s : Machin
 error: kprologue: refusing to shadow existing locals: X0
 -/
 #guard_msgs in
-example [layout : Layout kprologueTestProgram] (X0 : UInt64) (s : MachineData) :
+example (layout : Layout kprologueTestProgram) (X0 : UInt64) (s : MachineData) :
     Eventually (step1 kprologueTestProgram.toExecutable) (fun _ => True) ⟨s, layout.start⟩ := by
   kprologue kprologueTestProgram with s
 
@@ -47,12 +47,12 @@ example [layout : Layout kprologueTestProgram] (X0 : UInt64) (s : MachineData) :
 /--
 error: 'change' tactic failed
 -/
-example [layout : Layout kprologueTestProgram] [Layout kprologueOtherProgram] (s : MachineData) :
+example (layout : Layout kprologueTestProgram) (_ : Layout kprologueOtherProgram) (s : MachineData) :
     Eventually (step1 kprologueTestProgram.toExecutable) (fun _ => True) ⟨s, layout.start⟩ := by
   kprologue kprologueOtherProgram with s
 
 -- `kstep 1` skips leading zero-size `.label` directives and steps one instruction.
-example [layout : WellFormedLayout kstepLabelProgram] (s : MachineData) :
+example (layout : WellFormedLayout kstepLabelProgram) (s : MachineData) :
     Eventually (step1 kstepLabelProgram.toExecutable)
       (fun s' => s'.pc = kstepLabelProgram.toExecutable.addrOf 2 ∧ s'.1.regs.X0 = 1)
       ⟨s, layout.start⟩ := by
@@ -63,7 +63,7 @@ example [layout : WellFormedLayout kstepLabelProgram] (s : MachineData) :
   bv_decide
 
 -- `kstep` follows unconditional branches to internal labels.
-example [layout : WellFormedLayout kstepJumpProgram] (s : MachineData) :
+example (layout : WellFormedLayout kstepJumpProgram) (s : MachineData) :
     Eventually (step1 kstepJumpProgram.toExecutable)
       (fun s' => s'.pc = kstepJumpProgram.toExecutable.addrOf kstepJumpProgram.length ∧ s'.1.regs.X0 = 42)
       ⟨s, layout.start⟩ := by

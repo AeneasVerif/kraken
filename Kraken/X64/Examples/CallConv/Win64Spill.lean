@@ -39,9 +39,7 @@ private theorem reserve24_eq (r : BitVec 64) :
   rw [Reserve, show (24 : Nat) = 16 + 8 from rfl, Owned.split 16 8 _ (by omega)]
   congr 2 <;> bv_omega
 
-variable [WellFormedLayout prog]
-
-theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
+theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) (wf : WellFormedLayout prog := by unique) :
     CallSpec prog "win64_spill" ra
       (Win64.Call 24 R ra)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
