@@ -10,6 +10,7 @@ RUNTIME_DIR := $(BREP_ROOT)/runtime
 TEST_DIR := $(BREP_ROOT)/test
 BUILD_DIR ?= /tmp/leanqbe_brep_build
 X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
+BEZIER_X64_OBJ ?= $(BUILD_DIR)/verified_brep_bezier_cert_x64.o
 X64_LINK ?= 1
 DUNE3D_DIR ?=
 EXTRA_CFLAGS ?=
@@ -27,6 +28,11 @@ ifeq ($(X64_LINK),1)
 CFLAGS += -DBREP_LINK_VERIFIED_X64
 CXXFLAGS += -DBREP_LINK_VERIFIED_X64
 LINK_OBJS := $(X64_OBJ)
+ifneq ($(wildcard $(BEZIER_X64_OBJ)),)
+CFLAGS += -DBREP_LINK_VERIFIED_X64_CERTS
+CXXFLAGS += -DBREP_LINK_VERIFIED_X64_CERTS
+LINK_OBJS += $(BEZIER_X64_OBJ)
+endif
 else
 LINK_OBJS :=
 endif
@@ -41,13 +47,25 @@ $(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
+$(BUILD_DIR)/brep_minkowski_d3d.o: $(RUNTIME_DIR)/brep_minkowski.c $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_minkowski_poly.inc $(RUNTIME_DIR)/brep_minkowski_round.inc $(RUNTIME_DIR)/brep_minkowski_ops.inc $(RUNTIME_DIR)/brep_minkowski_step.inc $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/brep_hlr_d3d.o: $(RUNTIME_DIR)/brep_hlr.c $(RUNTIME_DIR)/brep_hlr.h $(RUNTIME_DIR)/brep_hlr_geom.inc $(RUNTIME_DIR)/brep_hlr_silh.inc $(RUNTIME_DIR)/brep_hlr_vis.inc $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/brep_freeform_d3d.o: $(RUNTIME_DIR)/brep_freeform.c $(RUNTIME_DIR)/brep_freeform.h $(RUNTIME_DIR)/brep_freeform_core.inc $(RUNTIME_DIR)/brep_freeform_step.inc $(RUNTIME_DIR)/brep_freeform_local.inc $(RUNTIME_DIR)/brep_freeform_r01.inc $(RUNTIME_DIR)/brep_freeform_pipe.inc $(RUNTIME_DIR)/brep_freeform_loft_bez.inc $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_superpowers_certs_proto.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
 $(BUILD_DIR)/solid_model_verified.o: solid_model_verified.cpp solid_model_verified.hpp verified_brep/brep_adapter_common.hpp $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_profiles.h
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(LINK_OBJS)
+$(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/brep_minkowski_d3d.o $(BUILD_DIR)/brep_hlr_d3d.o $(BUILD_DIR)/brep_freeform_d3d.o $(LINK_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS) -lm
 
 clean:
-	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench
+	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/brep_profiles_d3d.o $(BUILD_DIR)/brep_minkowski_d3d.o $(BUILD_DIR)/brep_hlr_d3d.o $(BUILD_DIR)/brep_freeform_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench

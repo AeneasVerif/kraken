@@ -324,6 +324,8 @@ SolidModelVerified::~SolidModelVerified()
         brep_shell_free(&m_shell);
     if (m_has_acc)
         brep_shell_free(&m_shell_acc);
+    if (m_has_freeform)
+        brep_freeform_solid_free(&m_freeform);
 }
 
 uint64_t SolidModelVerified::total_verified_x64_calls()
@@ -353,8 +355,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    /* Non-cascading fallback isolation (Fix #3): proceed to build & certify feature m_shell even when
-     * last_solid is SolidModelOcc, then commute past disjoint OCC deltas or re-ingest analytical shapes! */
+    const BrepShell *parent_sh = (last_v && last_v->m_has_acc && last_v->m_shell_acc.n_faces > 0)
+                                         ? &last_v->m_shell_acc
+                                         : nullptr;
 
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_wrkpl);
     const glm::dvec3 wu = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(1, 0, 0)));
@@ -406,8 +409,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
         }
     }
     if (has_bezier2d) {
-        fallback_reason = "curved bezier contour";
-        return nullptr;
+        return verified_detail::try_create_extrude_bezier(doc, group, last_v, wu, wv, wn, wrkpl.m_origin, off_u, off_v,
+                                                          z0, z1, paths, grp_tag, user_color, t0, fallback_reason);
     }
     if (has_arc2d) {
         return verified_detail::try_create_extrude_profile(doc, group, last_v, wu, wv, wn, wrkpl.m_origin, off_u,
@@ -554,8 +557,7 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
 
     /* Upgrade 4: Share exact algebraic plane & offset with coplanar parent face if present! */
     verified_detail::ExactFrameNf frame{};
-    if (!verified_detail::build_exact_frame_or_shared(last_v ? &last_v->m_shell_acc : nullptr, wrkpl.m_origin, wu, wv,
-                                                      wn, frame)) {
+    if (!verified_detail::build_exact_frame_or_shared(parent_sh, wrkpl.m_origin, wu, wv, wn, frame)) {
         fallback_reason = "non-rigid workplane frame";
         return nullptr;
     }
@@ -621,8 +623,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    /* Non-cascading fallback isolation (Fix #3): proceed to build & certify feature m_shell even when
-     * last_solid is SolidModelOcc, then commute past disjoint OCC deltas or re-ingest analytical shapes! */
+    const BrepShell *parent_sh = (last_v && last_v->m_has_acc && last_v->m_shell_acc.n_faces > 0)
+                                         ? &last_v->m_shell_acc
+                                         : nullptr;
 
     const glm::dvec3 axis_origin = doc.get_point(group.m_origin);
     auto odir = group.get_direction(doc);
@@ -876,11 +879,10 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
     bool frame_ok = false;
     bool used_shared_frame = false;
 
-    if (last_v) {
+    if (parent_sh) {
         verified_detail::ExactFrameNf wrk_shared{};
         /* Check sketch workplane coplanarity (normal = t_dir, axes = (axis_dir, r_dir, t_dir)) */
-        if (verified_detail::try_build_shared_face_frame(last_v->m_shell_acc, axis_origin, axis_dir, r_dir, t_dir,
-                                                         wrk_shared)) {
+        if (verified_detail::try_build_shared_face_frame(*parent_sh, axis_origin, axis_dir, r_dir, t_dir, wrk_shared)) {
             const u32 d = brep_common::field_deg(&wrk_shared.nf);
             nf_copy_field(&frame.nf, &wrk_shared.nf);
             frame.has_nf = true;
@@ -903,8 +905,7 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
             frame_ok = true;
             used_shared_frame = true;
         }
-        else if (verified_detail::try_build_shared_face_frame(last_v->m_shell_acc, axis_origin, r_dir, t_dir, axis_dir,
-                                                              frame)) {
+        else if (verified_detail::try_build_shared_face_frame(*parent_sh, axis_origin, r_dir, t_dir, axis_dir, frame)) {
             frame_ok = true;
             used_shared_frame = true;
         }
@@ -937,44 +938,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
         const Document &doc, GroupSolidModelOperation &group, const SolidModelVerified &arg,
         const SolidModelVerified &tool, std::string &fallback_reason)
 {
-    if (!arg.m_has_acc || !tool.m_has_acc) {
-        fallback_reason = "missing verified shell";
+    if (!arg.m_has_acc || arg.m_shell_acc.n_faces == 0 || !tool.m_has_acc || tool.m_shell_acc.n_faces == 0) {
+        fallback_reason = "Boolean operands require exact BrepShell representation";
         return nullptr;
-    }
-
-    /* Audit & propagate any deferred OCCT ops fail-closed (INTERSECTION or any overlap falls back cleanly to OCC) */
-    std::vector<DeferredOccOp> propagated_deferred;
-    if (!arg.m_deferred_occ_ops.empty() || !tool.m_deferred_occ_ops.empty()) {
-        if (!verified_detail::is_commutable_op(group.m_operation)) {
-            fallback_reason = "boolean INTERSECTION with deferred OCCT ops";
-            return nullptr;
-        }
-        if (group.m_operation == IGroupSolidModel::Operation::DIFFERENCE && !tool.m_deferred_occ_ops.empty()) {
-            fallback_reason = "boolean DIFFERENCE tool carries deferred OCCT ops";
-            return nullptr;
-        }
-        for (const auto &da : arg.m_deferred_occ_ops) {
-            if (!verified_detail::is_commutable_op(da.op) || da.shape.IsNull()
-                || !shell_occ_bbox_disjoint(tool.m_shell_acc, da.shape, 1e-4)) {
-                fallback_reason = "boolean tool overlaps argument deferred OCCT op";
-                return nullptr;
-            }
-            for (const auto &dt : tool.m_deferred_occ_ops) {
-                if (dt.shape.IsNull() || !occ_shapes_bbox_disjoint(da.shape, dt.shape, 1e-4)) {
-                    fallback_reason = "boolean argument and tool deferred OCCT ops overlap";
-                    return nullptr;
-                }
-            }
-            propagated_deferred.push_back(da);
-        }
-        for (const auto &dt : tool.m_deferred_occ_ops) {
-            if (!verified_detail::is_commutable_op(dt.op) || dt.shape.IsNull()
-                || !shell_occ_bbox_disjoint(arg.m_shell_acc, dt.shape, 1e-4)) {
-                fallback_reason = "boolean argument overlaps tool deferred OCCT op";
-                return nullptr;
-            }
-            propagated_deferred.push_back(dt);
-        }
     }
 
     BrepCtx ctx{};
@@ -1010,22 +976,11 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_boolean(
         return nullptr;
     }
 
-    if (propagated_deferred.empty()) {
-        brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
-        mod->m_has_shell = true;
-    }
-    else {
-        mod->m_deferred_occ_ops = std::move(propagated_deferred);
-        mod->m_stats.isolated_from_occ = true;
-        mod->m_stats.commuted_occ_count = (uint32_t)mod->m_deferred_occ_ops.size();
-    }
+    brep_common::copy_shell_identity(&mod->m_shell, &mod->m_shell_acc);
+    mod->m_has_shell = true;
 
     mod->finish(doc, group, ctx);
-    if (!mod->m_stats.deferred_replay_ok) {
-        fallback_reason = "boolean deferred OCCT replay failed";
-        return nullptr;
-    }
-    if (!mod->m_stats.x64_watertight_ok || (mod->m_deferred_occ_ops.empty() && mod->m_stats.naked_edges != 0)) {
+    if (!mod->m_stats.x64_watertight_ok || mod->m_stats.naked_edges != 0) {
         fallback_reason = "boolean mesh watertightness check failed";
         return nullptr;
     }
@@ -1236,7 +1191,7 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_revolve_torus(
 std::shared_ptr<SolidModelVerified> SolidModelVerified::create_boolean(
         IGroupSolidModel::Operation op, const SolidModelVerified &arg, const SolidModelVerified &tool, BrepCtx &ctx)
 {
-    if (!arg.m_deferred_occ_ops.empty() || !tool.m_deferred_occ_ops.empty())
+    if (!arg.m_has_acc || !tool.m_has_acc)
         return nullptr;
     auto mod = std::make_shared<SolidModelVerified>();
     BrepBoolWitness wit{};

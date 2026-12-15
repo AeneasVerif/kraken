@@ -274,7 +274,7 @@ geometric producer/driver**:
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
 - `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio integration (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
-- `adapters/dune3d/`: Dune 3D GTK4 + OCCT 7.9.2 `SolidModelVerified` integration (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile`).
+- `adapters/dune3d/`: **100% OpenCASCADE-free** Dune 3D GTK4 `SolidModelVerified` integration (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, 7-file `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile` — zero `libTK*`/`libocct*` linked!).
 - `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
 - `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
 
@@ -284,7 +284,7 @@ geometric producer/driver**:
 | :--- | :--- | :--- |
 | Verified LeanQbe kernel, `runtime/`, `test/`, & clean-room bridges | **Apache-2.0** | Zero SolveSpace, Dune 3D, FreeCAD, or OCCT source vendored. |
 | `adapters/solvespace/solvespace_verified_brep.patch` | **GPL-3.0-or-later** | Minimal diff against pinned upstream SolveSpace commit `01c8e8832613d4ab7574dd0628e64bd4512e4d55`; fetched or pointed at locally via `SOLVESPACE_DIR` at build time. |
-| `adapters/dune3d/dune3d_verified_brep.patch` | **GPL-3.0-or-later** | Minimal 12-file diff against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`; fetched or pointed at locally via `DUNE3D_DIR` at build time. |
+| `adapters/dune3d/dune3d_verified_brep.patch` | **GPL-3.0-or-later** | Minimal 7-file zero-OCCT diff (~9.8 KiB) against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`; fetched or pointed at locally via `DUNE3D_DIR` at build time. |
 | `adapters/freecad/` (entire directory) | **Apache-2.0** | Compatible with LGPL-2.1+ used by FreeCAD and OpenCASCADE (`libTKBO` linked dynamically at build/run time). |
 
 No `.S`, `.o`, `.so`, `.FCStd`, PNGs, binaries, or GPLv3 upstream CAD source files are checked into git.
@@ -354,17 +354,18 @@ python3 LeanQbe/T/Examples/BRep/adapters/solvespace/studio/slvs_web_studio.py \
   --port 8765 --build-dir /tmp/leanqbe_solvespace_build
 ```
 
-### 4.2 Dune 3D (GTK4 + OpenCASCADE 7.9.2 Desktop Binary)
-See `adapters/dune3d/README.md` for full options and the 6 `SolidModelOcc` bridge sites.
+### 4.2 Dune 3D (100% Zero-OpenCASCADE GTK4 Desktop Binary)
+See `adapters/dune3d/README.md` for full options, zero-OCCT `ldd`/`readelf -d` verification, and honest fail-closed `STEPImporter` status.
 ```bash
-# Clone pinned upstream Dune 3D (or reuse DUNE3D_DIR=...), patch, and build via Meson + Ninja
+# Clone pinned upstream Dune 3D (or reuse DUNE3D_DIR=...), patch, and build via Meson + Ninja (0 OCCT!)
 bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
 
-# Launch interactive GTK4 Dune 3D GUI with SolidModelVerified enabled (0 for pure upstream OCCT)
-DUNE3D_VERIFIED_BREP=1 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
+# Launch zero-OCCT interactive GTK4 Dune 3D GUI backed solely by SolidModelVerified
+/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
 
-# Run real .d3ddoc round-trip + OCCT GroupFillet/GroupChamfer/GroupLinearArray/HLR-SVG interop suite
-/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/dune3d_verified_test_out
+# Run real .d3ddoc E2E suite (Tests 1-19: Extrude, Lathe, Revolve, Arrays, Mirror, Booleans,
+# GroupChamfer, GroupFillet, GroupPipe, GroupLoft, EntityBezier2D, native HLR SVG/DXF, 4-part multi-body STEP)
+/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/phase4b_dune3d/test_out
 ```
 
 ### 4.3 FreeCAD 1.1.3 Workbench & Real OpenCASCADE 7.9.2 (`libTKBO`) Head-to-Head A/B
@@ -422,6 +423,6 @@ Z-buffered Phong visual-inspection PNGs, contact sheets, and `index.html` across
 | CAD System / Suite | Pass Rate | Speed & Highlights (Live Verified x86-64) |
 | :--- | :--- | :--- |
 | **SolveSpace** (Torture A/B, `R05–R08`/`R03`, & Live GUI/CLI/Studio) | **`51 / 51`** vs upstream `33 / 51`; **`27 / 27`** unified `R05–R08` (`59/59` `R06–R08`); **`9 / 9`** FreeCAD STEP `BRepCheck=OK`; **`12 / 12`** upstream + **`5 / 5`** regression `.slvs` PASS | `7/12` upstream + `4/4` algebraic regression `.slvs` (`SS-738`, `SS-1091`, `SS-472`, `SS-550`) execute `VERIFIED (CERT OK)` (`3.3x–45.8x` faster); `R03` transcendental helix fails closed (`[X]` badge); live drag median `18.84 ms`; `6/6` `T22` adversarial certs rejected. |
-| **Dune 3D** (`SolidModelVerified` + `.d3ddoc`) | **`20 / 20`** standalone (`D01–D20`) + **`14 / 14`** real `.d3ddoc` & OCCT interop PASS | **`3.0x–3.7x` faster** than OCCT 7.9.2 on 2-body Union/Diff/Inter; native `EntityArc2D`, `GroupLathe`/`GroupRevolve`, `GroupLinearArray`, arbitrary-$n$ `GroupPolarArray` (`BREP_NF_PRIMITIVE` $n=5,7,9$ + mixed-NF shared-face $\mathbb{Q}(\sqrt{2})\times\mathbb{Q}(\sqrt{3})\to\mathbb{Q}(\sqrt{2}+\sqrt{3})$), `det = -1` `GroupMirrorHV`, shared face-workplane frames, AP214 STEP root export, and `TopoName`-stabilized `m_edges` (`R02` edge TNP); **`38/43` distinct (`50,293` calls)** live verified x86-64 in bench + **`38,339` calls** in `.d3ddoc`. |
+| **Dune 3D** (100% Zero-OCCT `SolidModelVerified` + `.d3ddoc`) | **`20 / 20`** standalone (`D01–D20`) + **`89 / 89`** real `.d3ddoc` E2E PASS + **`27 / 27`** FreeCAD 1.1.3 strict STEP (`BRepCheck=OK` + `BOPCheck=OK`) | **ZERO OpenCASCADE** (`ldd` & `readelf -d`: `0` `libTK*`/`libocct*` on both `dune3d` and `dune3d_verified_doc_test`); sole native backend for `GroupExtrude` (incl. `EntityArc2D` & `EntityBezier2D`), `GroupLathe`/`GroupRevolve`, `GroupLinearArray`, arbitrary-$n$ `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg $\le 16$), `det = -1` `GroupMirrorHV`, `GroupSolidModelOperation`, `GroupChamfer`, `GroupFillet` (single/3-edge-sphere/M14d notch), `GroupPipe` (3D peaked-roof/closed/cubic-rail Bishop), `GroupLoft` (ruled + $C^2$ smooth), native `brep_hlr` SVG/DXF projection, single/multi-body AP214 STEP, and `TopoName`-stabilized `m_edges` (`R02` edge TNP); **`50,293` calls** in bench + **`48,586` calls** (incl. live `NativeBRepBezierCert`) in `.d3ddoc`. |
 | **FreeCAD 1.1.3 & OCCT 7.9.2** (`libTKBO` A/B) | **`10 / 10`** adapter + live `freecadcmd`/GUI/TNP/`.FCStd` PASS; **`16 / 16`** vs OCCT `7.9.2` **`13 / 16`** | **`2.00x` faster overall** (`858 ms` vs `1,718 ms`; up to `57.9x` on `T33a`, `17.3x` on `T43`); catches real OCCT 7.9.2 topological failures on `T12+`, `T13`, and `T40b`; live x86-64 `toponame_bsearch` survives upstream Boss edit (`1312 -> 1328` raw faces). |
 | **Verified Silicon & Geometry** (`T25`, `SuperpowersCerts`, `Dcel2D`, `brep_profiles`, `brep_minkowski`, `brep_hlr`, `brep_freeform`, `4-Part Assembly`) | **`12 / 12`** `PureGprFull` + **`6 / 6`** `ExactRat` + **`45 / 45`** `SuperpowersCerts` (`19/19` symbols) + **`33 / 33`** `Dcel2D` (`11/11` symbols) + **`8`-thread `T25`** + **`49 / 49`** `brep_profiles` + **`31 / 31`** `brep_minkowski` (**`21 / 21`** FreeCAD STEP) + **`31 / 31`** `brep_hlr` (`14/14` `T60–T62` max `rel_err = 3.50e-09`) + **`34 / 34`** `brep_freeform` (**`25 / 25`** FreeCAD STEP `BRepCheck=OK` + `BOPCheck=OK` at `MaxTol=1e-7`) + **`40 / 40`** `brep_4part_assembly_test` (**`4 / 4`** FreeCAD STEP `BRepCheck=OK` + `BOPCheck=OK` at `MaxTol=1e-7`) | `41/43` `NativeBRepPureGprFull` + `NativeBRepExactRat` + **`19/19`** `NativeBRep{Minkowski,Profiles,Bezier}Cert` + **`11/11`** `NativeBRepDcel2D` symbols exercised live (`0` ASan/UBSan/TSan/LSan findings). |

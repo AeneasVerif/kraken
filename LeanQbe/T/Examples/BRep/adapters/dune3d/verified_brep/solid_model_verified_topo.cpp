@@ -17,6 +17,10 @@
 #include "util/fs_util.hpp"
 #include "util/step_exporter.hpp"
 
+extern "C" {
+#include "brep_minkowski.h"
+}
+
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 
@@ -1046,6 +1050,7 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
     m_faces.clear();
     m_edges.clear();
     m_edge_toponames.clear();
+    m_edge_key_to_gcurve.clear();
 
     BrepMeshOut mesh{};
     brep_mesh_init(&mesh);
@@ -1140,6 +1145,7 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
             poly.emplace_back(c.pts_xyz[3 * p], c.pts_xyz[3 * p + 1], c.pts_xyz[3 * p + 2]);
         }
         m_edges.emplace(rec.edge_key, std::move(poly));
+        m_edge_key_to_gcurve.emplace(rec.edge_key, rec.geom_curve_id);
         m_edge_toponames.push_back(rec.name);
     }
     m_stats.n_edges = (uint32_t)m_edges.size();
@@ -1151,48 +1157,128 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
 
     brep_mesh_free(&mesh);
 
-    /* When Tier 2 deferred OCCT ops are present, preserve viewport/mesh/volume fidelity by
-     * replaying the combined shape fail-closed and meshing/computing volume from it! */
-    m_stats.deferred_replay_ok = true;
-    if (!m_deferred_occ_ops.empty()) {
-        m_stats.isolated_from_occ = true;
-        m_stats.commuted_occ_count = (uint32_t)m_deferred_occ_ops.size();
-        const TopoDS_Shape &combined = get_occ_shape_acc();
-        double comb_vol = 0.0;
-        face::Faces comb_faces;
-        std::map<unsigned int, std::vector<glm::dvec3>> comb_edges;
-        bool rep_ok = !combined.IsNull()
-                      && verified_detail::populate_faces_and_edges_from_occ(combined, m_color, comb_faces, comb_edges,
-                                                                            comb_vol);
-        m_stats.deferred_replay_ok = rep_ok;
-        if (rep_ok) {
-            m_faces = std::move(comb_faces);
-            m_edges = std::move(comb_edges);
-            m_edge_toponames.clear();
-            m_stats.volume = comb_vol;
-            m_stats.exact_volume = comb_vol;
-            uint32_t nt = 0;
-            for (const auto &df : m_faces)
-                nt += (uint32_t)df.triangle_indices.size();
-            m_stats.n_tris = nt;
-            m_stats.n_edges = (uint32_t)m_edges.size();
+    std::ostringstream oss;
+    oss << "VERIFIED (ZERO-OCCT · CERT OK · " << m_stats.verified_x64_calls << " x64)";
+    m_status_string = oss.str();
+}
+
+void SolidModelVerified::triangulate_and_find_edges_freeform(BrepCtx &ctx, const BrepFfReport &rep)
+{
+    m_faces.clear();
+    m_edges.clear();
+    m_edge_toponames.clear();
+    m_edge_key_to_gcurve.clear();
+
+    BrepMeshOut mesh{};
+    brep_mesh_init(&mesh);
+    u64 mrc = brep_freeform_solid_export_mesh(&m_freeform, &mesh);
+
+    u64 wt_rc = (mrc == BREP_OK) ? brep_x64_verify_mesh_out_watertight(&ctx, &mesh) : BREP_ERR_CERT_FAIL;
+    m_stats.x64_watertight_ok = (wt_rc == BREP_OK) && rep.mesh_watertight_ok;
+    m_stats.x64_sheet_topo_ok = rep.topo_ok;
+    m_stats.bezier_cert_ok = rep.bezier_cert_ok;
+    m_stats.n_bezier_checks = rep.n_bezier_checks;
+    m_stats.used_freeform_solid = true;
+    m_stats.cert_rc = (rep.status == BREP_OK && m_stats.x64_watertight_ok && rep.topo_ok && rep.bezier_cert_ok)
+                              ? (int)BREP_OK
+                              : (int)BREP_ERR_CERT_FAIL;
+
+    const double mesh_vol = brep_mesh_signed_volume(&mesh);
+    m_stats.volume = mesh_vol;
+    m_stats.exact_volume = (rep.volume > 0.0) ? rep.volume : mesh_vol;
+    m_stats.n_faces = m_freeform.n_faces;
+    m_stats.n_sheets = (rep.n_sheets > 0u) ? rep.n_sheets : 1u;
+    m_stats.n_tris = mesh.n_tris;
+
+    std::unordered_map<uint32_t, size_t> face_slot;
+    std::unordered_map<QVertKey, uint64_t, QVertHash> vmap;
+    std::unordered_map<DirEdgeKey, int, DirEdgeHash> edge_cnt;
+    uint64_t next_vid = 0;
+
+    auto get_vid = [&](double x, double y, double z) -> uint64_t {
+        QVertKey k{(int64_t)std::llround(x * 1e7), (int64_t)std::llround(y * 1e7), (int64_t)std::llround(z * 1e7)};
+        auto it = vmap.find(k);
+        if (it != vmap.end())
+            return it->second;
+        uint64_t id = next_vid++;
+        vmap.emplace(k, id);
+        return id;
+    };
+
+    const face::Color fc(m_color.r, m_color.g, m_color.b);
+    for (uint32_t t = 0; t < mesh.n_tris; t++) {
+        const BrepTri &tr = mesh.tris[t];
+        uint32_t fid = tr.face_id;
+        auto it = face_slot.find(fid);
+        size_t idx = 0;
+        if (it == face_slot.end()) {
+            idx = m_faces.size();
+            face_slot.emplace(fid, idx);
+            face::Face f;
+            f.color = fc;
+            m_faces.push_back(std::move(f));
         }
         else {
-            m_faces.clear();
-            m_edges.clear();
-            m_edge_toponames.clear();
-            m_stats.x64_watertight_ok = false;
+            idx = it->second;
+        }
+        auto &df = m_faces[idx];
+        const double *p0 = tr.a;
+        const double *p1 = tr.b;
+        const double *p2 = tr.c;
+        double nx = tr.n[0], ny = tr.n[1], nz = tr.n[2];
+
+        size_t base = df.vertices.size();
+        df.vertices.emplace_back((float)p0[0], (float)p0[1], (float)p0[2]);
+        df.vertices.emplace_back((float)p1[0], (float)p1[1], (float)p1[2]);
+        df.vertices.emplace_back((float)p2[0], (float)p2[1], (float)p2[2]);
+        df.normals.emplace_back((float)nx, (float)ny, (float)nz);
+        df.normals.emplace_back((float)nx, (float)ny, (float)nz);
+        df.normals.emplace_back((float)nx, (float)ny, (float)nz);
+        df.triangle_indices.emplace_back(base, base + 1, base + 2);
+
+        uint64_t a = get_vid(p0[0], p0[1], p0[2]);
+        uint64_t b = get_vid(p1[0], p1[1], p1[2]);
+        uint64_t c = get_vid(p2[0], p2[1], p2[2]);
+        if (a != b && b != c && c != a) {
+            edge_cnt[{a, b}]++;
+            edge_cnt[{b, c}]++;
+            edge_cnt[{c, a}]++;
         }
     }
 
+    int naked = 0;
+    for (const auto &kv : edge_cnt) {
+        DirEdgeKey rev{kv.first.b, kv.first.a};
+        auto it = edge_cnt.find(rev);
+        if (it == edge_cnt.end() || it->second != kv.second)
+            naked++;
+    }
+    m_stats.naked_edges = naked;
+
+    /* Populate selectable viewport edges directly from exact BrepFreeformSolid curves */
+    for (uint32_t ci = 0; ci < m_freeform.n_curves; ci++) {
+        const BrepFfCurve &c = m_freeform.curves[ci];
+        if (c.n_pts < 2 || !c.pts_xyz)
+            continue;
+        std::vector<glm::dvec3> poly;
+        poly.reserve(c.n_pts);
+        for (uint32_t p = 0; p < c.n_pts; p++) {
+            poly.emplace_back(c.pts_xyz[3 * p], c.pts_xyz[3 * p + 1], c.pts_xyz[3 * p + 2]);
+        }
+        m_edges.emplace(ci, std::move(poly));
+    }
+    m_stats.n_edges = (uint32_t)m_edges.size();
+
+    m_stats.verified_x64_calls = ctx.stat_verified_x64_calls + (uint64_t)rep.n_bezier_checks;
+    m_stats.x64_stats = ctx.x64_stats;
+    verified_detail::g_total_verified_x64_calls.fetch_add(m_stats.verified_x64_calls);
+
+    brep_mesh_free(&mesh);
+
     std::ostringstream oss;
-    oss << "VERIFIED (CERT OK · " << m_stats.verified_x64_calls << " x64";
-    if (m_stats.isolated_from_occ) {
-        oss << " · ISOLATED commuted=" << m_stats.commuted_occ_count;
-    }
-    if (m_stats.reingested_from_occ) {
-        oss << " · REINGESTED";
-    }
+    oss << "VERIFIED (ZERO-OCCT · FREEFORM · " << m_stats.verified_x64_calls << " x64";
+    if (m_stats.n_bezier_checks > 0)
+        oss << " · BezierCert=" << m_stats.n_bezier_checks;
     oss << ")";
     m_status_string = oss.str();
 }
@@ -1208,6 +1294,20 @@ void SolidModelVerified::finish(const Document &doc, const Group &group, BrepCtx
     }
 
     triangulate_and_find_edges(ctx);
+    Logger::log_info(group.m_name + ": " + m_status_string, Logger::Domain::DOCUMENT);
+}
+
+void SolidModelVerified::finish_freeform(const Document &doc, const Group &group, BrepCtx &ctx, const BrepFfReport &rep)
+{
+    auto body = group.find_body(doc).body;
+    if (body.m_color) {
+        m_color = *body.m_color;
+    }
+    else {
+        m_color = Preferences::get().canvas.appearance.get_color(ColorP::SOLID_MODEL);
+    }
+
+    triangulate_and_find_edges_freeform(ctx, rep);
     Logger::log_info(group.m_name + ": " + m_status_string, Logger::Domain::DOCUMENT);
 }
 
@@ -1237,27 +1337,28 @@ void SolidModelVerified::export_stl(const std::filesystem::path &path) const
 
 void SolidModelVerified::export_step(const std::filesystem::path &path) const
 {
-    if (!m_has_acc)
-        throw std::runtime_error("SolidModelVerified::export_step: no verified shell");
-    if (!m_deferred_occ_ops.empty()) {
-        const auto &occ_shape = get_occ_shape_acc();
-        if (occ_shape.IsNull())
-            throw std::runtime_error("SolidModelVerified::export_step: deferred OCCT replay failed");
-        SolidModel::export_step(path);
-        return;
-    }
     const std::string stem = path.stem().string();
     const char *pname = stem.empty() ? "SolidModelVerified" : stem.c_str();
-    u64 rc = brep_common::export_step_ap214(&m_shell_acc, path_to_string(path).c_str(), pname);
+    if (m_has_freeform && m_freeform.n_faces > 0) {
+        u64 rc = brep_freeform_solid_export_step_ap214(&m_freeform, path_to_string(path).c_str(), pname);
+        if (rc != BREP_OK)
+            throw std::runtime_error("SolidModelVerified::export_step: brep_freeform_solid_export_step_ap214 failed");
+        return;
+    }
+    if (!m_has_acc || m_shell_acc.n_faces == 0)
+        throw std::runtime_error("SolidModelVerified::export_step: no verified solid");
+    u64 rc = brep_minkowski_export_step_ap214(&m_shell_acc, path_to_string(path).c_str(), pname);
+    if (rc != BREP_OK) {
+        rc = brep_common::export_step_ap214(&m_shell_acc, path_to_string(path).c_str(), pname);
+    }
     if (rc != BREP_OK)
-        throw std::runtime_error("SolidModelVerified::export_step: export_step_ap214 failed");
+        throw std::runtime_error("SolidModelVerified::export_step: AP214 STEP export failed");
 }
 
 void SolidModelVerified::add_to_step_exporter(STEPExporter &exporter, const char *name) const
 {
-    const auto &occ_shape = get_occ_shape_acc();
-    if (!occ_shape.IsNull())
-        exporter.add_model(name, occ_shape, m_color);
+    if (has_valid_solid())
+        exporter.add_model(name, *this, m_color);
 }
 
 } // namespace dune3d
