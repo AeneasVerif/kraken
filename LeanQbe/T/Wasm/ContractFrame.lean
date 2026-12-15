@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Wasm.Contract
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 
@@ -21,14 +20,20 @@ Window carving and re-merging combinators (`<= std3`) for `WasmMemInv true` line
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Wasm
 
 open Std Std.ExtHashMap LeanQbe.T
-open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.SliceCarve
+
+private theorem len_le_u64 {off len : Nat} {cap : BitVec 64} (h : off + len ≤ cap.toNat) :
+    len ≤ 2 ^ 64 :=
+  Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans h (Nat.le_of_lt cap.isLt))
+
+private theorem sep_flat3 {A B C D E : Mem 64 → Prop} :
+    A ⋆ ((B ⋆ C ⋆ D) ⋆ E) = A ⋆ B ⋆ C ⋆ D ⋆ E := by
+  rw [← sep_assoc, ← sep_assoc, ← sep_assoc]
 
 private theorem wasmMemInv_carve_with {α : Type} {vmCtx memBase memLen memCap : BitVec 64}
     {off len : Nat} {P : α → Prop} {Q : α → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -42,17 +47,12 @@ private theorem wasmMemInv_carve_with {α : Type} {vmCtx memBase memLen memCap :
          region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
          cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
   rcases hm with ⟨hLenCap, hmSep⟩
-  have hmF : (region memBase memCap.toNat ⋆
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-    framecalc using hmSep
-  have hmW := region_carve_window hfit hcap hmF
-  rcases sep_iff.mp hmW with ⟨mL, mR, hun, hd, hReg, hRest⟩
+  rw [sep_comm _ (region memBase memCap.toNat), sep_assoc] at hmSep
+  rcases sep_iff.mp (region_carve_window hfit (Nat.le_of_lt memCap.isLt) hmSep) with
+    ⟨mL, mR, hun, hd, hReg, hRest⟩
   obtain ⟨xs, hxs, hQ⟩ := hconv mL hReg
-  refine ⟨hLenCap, xs, hxs, ?_⟩
-  simpa only [sep_assoc] using sep_iff.mpr ⟨mL, mR, hun, hd, hQ, hRest⟩
+  exact ⟨hLenCap, xs, hxs, sep_iff.mpr ⟨mL, mR, hun, hd, hQ, sep_flat3 ▸ hRest⟩⟩
 
 private theorem wasmMemInv_merge_region {vmCtx memBase memLen memCap : BitVec 64}
     {off len : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -63,15 +63,10 @@ private theorem wasmMemInv_merge_region {vmCtx memBase memLen memCap : BitVec 64
          cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
     WasmMemInv true vmCtx memBase memLen memCap R m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  have hmReg : (region (memBase + BitVec.ofNat 64 off) len ⋆
-      (region memBase off ⋆
-       region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
-       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ R))) m := by
-    framecalc using hm
-  have hmM := region_merge_window hfit hcap hmReg
-  exact ⟨hLenCap, by framecalc using hmM⟩
+  have hmM := region_merge_window hfit (Nat.le_of_lt memCap.isLt)
+    (sep_flat3.symm ▸ hm)
+  rw [← sep_assoc, sep_comm (region memBase memCap.toNat)] at hmM
+  exact ⟨hLenCap, hmM⟩
 
 /-- Carve a `[off, off + len)` `bytes` window out of
 `WasmMemInv true vmCtx memBase memLen memCap R`. -/
@@ -86,7 +81,7 @@ public theorem wasmMemInv_carve_bytes {vmCtx memBase memLen memCap : BitVec 64}
          region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
          cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m :=
-  wasmMemInv_carve_with hfit (fun _ ⟨bs, hbs, hb⟩ => ⟨bs, hbs, hb.symm⟩) hm
+  wasmMemInv_carve_with hfit (fun _ => Exists.imp fun _ h => ⟨h.1, h.2.symm⟩) hm
 
 /-- Carve a `[off, off + 4 * words)` `array (t := i32)` window out of `WasmMemInv true ...`. -/
 public theorem wasmMemInv_carve_array32 {vmCtx memBase memLen memCap : BitVec 64}
@@ -101,7 +96,7 @@ public theorem wasmMemInv_carve_array32 {vmCtx memBase memLen memCap : BitVec 64
            (memCap.toNat - (off + 4 * words)) ⋆
          cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m :=
-  wasmMemInv_carve_with hfit (fun _ h => region_to_array_i32 words (by omega) h) hm
+  wasmMemInv_carve_with hfit (fun _ h => region_to_array_i32 words (len_le_u64 hfit) h) hm
 
 /-- Carve a `[off, off + 8 * words)` `array64` window out of `WasmMemInv true ...`. -/
 public theorem wasmMemInv_carve_array64 {vmCtx memBase memLen memCap : BitVec 64}
@@ -116,7 +111,7 @@ public theorem wasmMemInv_carve_array64 {vmCtx memBase memLen memCap : BitVec 64
            (memCap.toNat - (off + 8 * words)) ⋆
          cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m :=
-  wasmMemInv_carve_with hfit (fun _ h => region_to_array64_len words (by omega) h) hm
+  wasmMemInv_carve_with hfit (fun _ h => region_to_array64_len words (len_le_u64 hfit) h) hm
 
 /-- Re-merge a `bytes` window back into `WasmMemInv true ...`. -/
 public theorem wasmMemInv_merge_bytes {vmCtx memBase memLen memCap : BitVec 64}
@@ -144,7 +139,7 @@ public theorem wasmMemInv_merge_array32 {vmCtx memBase memLen memCap : BitVec 64
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
     WasmMemInv true vmCtx memBase memLen memCap R m :=
   wasmMemInv_merge_region hLenCap hfit
-    (sep_mono (fun _ h => array_i32_to_region_len hws (by omega) h) hm)
+    (sep_mono (fun _ h => array_i32_to_region_len hws (len_le_u64 hfit) h) hm)
 
 /-- Re-merge an `array64` window back into `WasmMemInv true ...`. -/
 public theorem wasmMemInv_merge_array64 {vmCtx memBase memLen memCap : BitVec 64}
@@ -159,6 +154,6 @@ public theorem wasmMemInv_merge_array64 {vmCtx memBase memLen memCap : BitVec 64
          cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
     WasmMemInv true vmCtx memBase memLen memCap R m :=
   wasmMemInv_merge_region hLenCap hfit
-    (sep_mono (fun _ h => array64_to_region_len hws (by omega) h) hm)
+    (sep_mono (fun _ h => array64_to_region_len hws (len_le_u64 hfit) h) hm)
 
 end LeanQbe.T.Wasm
