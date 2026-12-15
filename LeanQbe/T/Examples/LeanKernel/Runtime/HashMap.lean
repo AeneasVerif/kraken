@@ -34,8 +34,9 @@ Open-addressed hash/cache containers over `C0MultiHeap` / `LkRuntime` (`0` exter
   **RC-owned**, symmetric-canonicalized `lk_obj_pset_{init,rehash,contains,contains_sym,clear,
   destroy,insert_sym}` (`lk_inc`/`lk_dec` on both `a` and `b`) for ABA-safe `TypeChecker` /
   `WhnfCore` caches.
-- `LkReplaceCache16` (`256` B, 16-slot direct-mapped RC-aware cache) matching Lean 4
-  `src/kernel/replace_fn.h`.
+- `LkReplaceCache16` (`256` B, 16-slot direct-mapped offset-less legacy prototype, 0 callers in
+  `Core/`/`Env/`/`TypeChecker/`; superseded by `Core/Replace.lean:LkReplaceCache` matching Lean 4
+  `src/kernel/replace_fn.h`).
 -/
 
 set_option autoImplicit false
@@ -595,6 +596,8 @@ u32 lk_pset_contains(LkPtrPairSet *s, u64 a, u64 b) {
   return 0u;
 }
 
+/* [DIV-ALLOC][DIV-EXN] Returns `1u` inserted, `0u` already present, or `2u` on OOM / capacity cap
+   (`0x08000000ULL`) instead of throwing `std::bad_alloc`. */
 u32 lk_pset_insert(C0MultiHeap *mh, LkPtrPairSet *s, u64 a, u64 b) {
   if (lk_pset_contains(s, a, b) != 0u) {
     return 0u;
@@ -613,6 +616,9 @@ u32 lk_pset_insert(C0MultiHeap *mh, LkPtrPairSet *s, u64 a, u64 b) {
   }
   u64 mask = cap - 1ULL;
   LkPtrPairEntry *es = s->entries;
+  if ((u64)es == 0ULL) {
+    return 2u;
+  }
   u64 idx = lk_hash_pair(a, b) & mask;
   u64 step = 0ULL;
   while (step < cap) {
@@ -802,6 +808,8 @@ void lk_obj_pset_destroy(LkRuntime *rt, LkObjPtrPairSet *s) {
   s->len = 0ULL;
 }
 
+/* [DIV-ALLOC][DIV-EXN] Symmetric RC-owned insert; returns `1u` inserted, `0u` already present, or
+   `2u` on OOM / capacity cap (`0x08000000ULL`) instead of throwing `std::bad_alloc`. */
 u32 lk_obj_pset_insert_sym(LkRuntime *rt, LkObjPtrPairSet *s, u64 a, u64 b) {
   u64 lo = (a <= b) ? a : b;
   u64 hi = (a <= b) ? b : a;

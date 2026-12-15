@@ -556,10 +556,6 @@ theorem lkCoreExprReplaceSegCert :
     has_of_sat_mem hNl (by
       dsimp only [lkCoreNameLevelSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
-  have hNatH : Γ.Has "lk_nat_hash" lkNatHashSpec :=
-    has_of_sat_mem hNl (by
-      dsimp only [lkCoreNameLevelSpecs]
-      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hNH : Γ.Has "lk_name_hash" lkNameHashSpec :=
     has_of_sat_mem hNl (by
       dsimp only [lkCoreNameLevelSpecs]
@@ -625,8 +621,7 @@ theorem lkCoreExprReplaceSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_sort_wp Γ hDec hAlloc hSet hSetU64 hMix hLH hHM hHP hMkData⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_const_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hLLH hLLF hMkData⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_mdata_wp Γ hDec hAlloc hSet hSetU64 hED hMix32 hMkData⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_proj_wp Γ hDec hAlloc hSet hSetU64 hED hMix hMix32 hNH hNatH
-      hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_proj_wp Γ hDec hAlloc hSet hSetU64 hED hMix hMix32 hNH hMkData⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_lam_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_forall_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_let_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,

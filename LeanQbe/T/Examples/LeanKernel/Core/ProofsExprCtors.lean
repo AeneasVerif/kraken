@@ -54,14 +54,27 @@ public section
 
 /-! ## 1. Read-Only Memory Views & Pure `Expr.Data` Combinators -/
 
-/-- Read-only view of a `Nat`'s `lk_nat_hash` inside memory `m` without separating it. -/
-@[expose] def lkNatHashAt (o h : BitVec 64) (m : Mem 64) : Prop :=
+/-- Read-only view of a `Nat`'s low-64-bit word (`UInt64.ofNat` / `lk_nat_to_u64_mod`) inside `m`,
+used by `lk_expr_mk_proj` (`Lean/Expr.lean:492`). -/
+@[expose] def lkNatModU64At (o h : BitVec 64) (m : Mem 64) : Prop :=
   if isTaggedScalar o = true then h = lkUnbox o
   else ∃ (mpSize : BitVec 32) (mpD : BitVec 64) (F : Mem 64 → Prop),
     if mpSize = 0#32 then
       (cell (t := i32) (o + 12#64) mpSize ⋆ F) m ∧ h = 0#64
     else
       (cell (t := i32) (o + 12#64) mpSize ⋆ cell64 (o + 16#64) mpD ⋆ cell64 mpD h ⋆ F) m
+
+/-- Read-only view of a `Nat`'s multi-limb `lk_nat_hash` (`mpz::hash64()`) inside memory `m`. -/
+@[expose] def lkNatHashAt (o h : BitVec 64) (m : Mem 64) : Prop :=
+  if isTaggedScalar o = true then h = lkUnbox o
+  else ∃ (mpSize : BitVec 32) (mpD : BitVec 64) (limbs : List (BitVec 64)) (F : Mem 64 → Prop),
+    if mpSize.sle 0#32 = true then
+      (cell (t := i32) (o + 12#64) mpSize ⋆ F) m ∧ h = 0#64
+    else
+      mpSize.toNat = limbs.length ∧ limbs.length < 2 ^ 31 ∧
+      (cell (t := i32) (o + 12#64) mpSize ⋆ cell64 (o + 16#64) mpD ⋆
+        array64 mpD limbs ⋆ F) m ∧
+      h = lkHashLimbs limbs
 
 theorem lkNatHashSpec_of_at {o h : BitVec 64} {m : Mem 64}
     {Q : Tup Val [i64] → Mem 64 → Prop} {X : XPost}
@@ -71,11 +84,12 @@ theorem lkNatHashSpec_of_at {o h : BitVec 64} {m : Mem 64}
   by_cases hsc : isTaggedScalar o = true
   · rw [ite_eq_left hsc] at hat ⊢; exact hat ▸ hQ
   · rw [ite_eq_right hsc] at hat ⊢
-    rcases hat with ⟨mpSize, mpD, F, hbr⟩
-    refine ⟨mpSize, mpD, F, ?_⟩
-    by_cases h0 : mpSize = 0#32
-    · rw [ite_eq_left h0] at hbr ⊢; exact ⟨hbr.1, hbr.2 ▸ hQ⟩
-    · rw [ite_eq_right h0] at hbr ⊢; exact ⟨h, hbr, hQ⟩
+    rcases hat with ⟨mpSize, mpD, limbs, F, hbr⟩
+    refine ⟨mpSize, mpD, limbs, F, ?_⟩
+    by_cases hle : mpSize.sle 0#32 = true
+    · rw [ite_eq_left hle] at hbr ⊢; exact ⟨hbr.1, hbr.2 ▸ hQ⟩
+    · rw [ite_eq_right hle] at hbr ⊢
+      exact ⟨hbr.1, hbr.2.1, hbr.2.2.1, hbr.2.2.2 ▸ hQ⟩
 
 /-- Non-separating read-only view of a `List Level` storing cached `Level.Data` words `ds`. -/
 @[expose] def lkLevelListMemAt : BitVec 64 → List (BitVec 64) → Mem 64 → Prop
@@ -916,7 +930,7 @@ theorem lk_expr_mk_mdata_wp (Γ : Env)
     ∃ (snH idxH : BitVec 64) (eHdr : LeanObjHdr) (ed : BitVec 64)
       (regs : List RegionEntry) (live : AllocMap) (rm : LkRtMeta) (R : Mem 64 → Prop),
       lkNameHashAt sname snH m ∧
-      lkNatHashAt idx idxH m ∧
+      lkNatModU64At idx idxH m ∧
       lkExprObjDataAt e eHdr ed m ∧
       (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R) m ∧
       (∀ m1, MultiMayOom regs 40 →
@@ -951,7 +965,6 @@ theorem lk_expr_mk_proj_wp (Γ : Env)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMix32 : Γ.Has "lk_mix_hash32" lkMixHash32Spec)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
-    (hNatH : Γ.Has "lk_nat_hash" lkNatHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec) :
     ∀ xs m Q X, lkExprMkProjSpec xs m Q X → Func.wp Γ lk_expr_mk_proj.body xs m Q X := by
   dsimp [lk_expr_mk_proj]
@@ -960,98 +973,116 @@ theorem lk_expr_mk_proj_wp (Γ : Env)
   unfold Func.wp lk_expr_mk_proj_body
   apply wp_call_of_spec; apply hED; dsimp only [vals, Arg.val, lkExprDataSpec]
   refine ⟨eHdr, ed, Fe, hmE, ?_⟩
-  apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
-  refine lkNameHashSpec_of_at hSnAt ?_
-  apply wp_call_of_spec; apply hNatH; dsimp only [vals, Arg.val]
-  refine lkNatHashSpec_of_at hIdxAt ?_
-  apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
-  apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; apply hMix32; dsimp only [vals, Arg.val, lkMixHash32Spec]
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
-          have hdeq :
-              lkExprMkDataFlags
-                (lkMixHash32 ((lkMixHash 23#64 (lkMixHash snH idxH)).setWidth 32) (ed.setWidth 32))
-                (ed >>> (44 : BitVec 64)).toNat
-                ((((ed >>> (32 : BitVec 64)) &&& 255#64).setWidth 32) + 1#32).toNat
-                (((ed >>> (40 : BitVec 64)) &&& 15#64).setWidth 32) =
-              lkExprProjData snH idxH ed := by
-            unfold lkExprProjData lkDataHash lkDataLooseBVarRange
-            have hdlt := bv64_depth_lt_256 ed
-            have hdp : ((((ed >>> (32 : BitVec 64)) &&& 255#64).setWidth 32) + 1#32).toNat =
-                lkDataApproxDepth ed + 1 := by
-              rw [BitVec.toNat_add, bv64_depth_sw32_toNat ed,
-                show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-            rw [hdp]; rfl
-          apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
-          rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
-          refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
-          rcases hres with ⟨rfl, hoom, hm1⟩ |
-              ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hcap16, hcap_al,
-               hp_fit, hnone, hm1⟩
-          · sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
-                apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecCoreSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
-                apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
-                refine lkDecCoreSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
-                clear hQ; sym => fsteps
-          · have hcap_ge : 40 ≤ cap := hal_le
-            let rm' : LkRtMeta :=
-              { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
-            change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-              LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 11 3 8) ⋆
-              array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆
-              region (p + 32#64) (cap - 32) ⋆ R) m1 at hm1
-            obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 32)
-              (F := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+  refine wp_join_state1 (t := i64) (α := Unit) (fun _ => idxH)
+    (fun _ m1 => m1 = m)
+    (fun _ _ m1 hm1 => ?_)
+    (fun Jidx hJidx => ?_)
+  · subst hm1
+    apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
+    refine lkNameHashSpec_of_at hSnAt ?_
+    apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
+    apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hMix32; dsimp only [vals, Arg.val, lkMixHash32Spec]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_of_spec; apply hMkData; dsimp only [vals, Arg.val, lkExprMkDataSpec]
+            have hdeq :
+                lkExprMkDataFlags
+                  (lkMixHash32 ((lkMixHash 23#64 (lkMixHash snH idxH)).setWidth 32)
+                    (ed.setWidth 32))
+                  (ed >>> (44 : BitVec 64)).toNat
+                  ((((ed >>> (32 : BitVec 64)) &&& 255#64).setWidth 32) + 1#32).toNat
+                  (((ed >>> (40 : BitVec 64)) &&& 15#64).setWidth 32) =
+                lkExprProjData snH idxH ed := by
+              unfold lkExprProjData lkDataHash lkDataLooseBVarRange
+              have hdlt := bv64_depth_lt_256 ed
+              have hdp : ((((ed >>> (32 : BitVec 64)) &&& 255#64).setWidth 32) + 1#32).toNat =
+                  lkDataApproxDepth ed + 1 := by
+                rw [BitVec.toNat_add, bv64_depth_sw32_toNat ed,
+                  show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+              rw [hdp]; rfl
+            apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
+            rw [ite_eq_right (by unfold lkMaxCtorTag lkMaxCtorNumObjs lkMaxCtorScalarsSize; decide)]
+            refine ⟨regs, live, rm, R, hm, fun p m1 hres => ?_⟩
+            rcases hres with ⟨rfl, hoom, hm1⟩ |
+                ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hcap16, hcap_al,
+                 hp_fit, hnone, hm1⟩
+            · sym =>
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+                  refine lkDecCoreSpec_mono (hOom m1 hoom hm1) (fun _ m2 hdec2 => ?_)
+                  apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+                  refine lkDecCoreSpec_mono hdec2 (fun _ m3 hdec3 => ?_)
+                  apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val]
+                  refine lkDecCoreSpec_mono hdec3 (fun _ m4 hQ4 => ?_)
+                  clear hQ; sym => fsteps
+            · have hcap_ge : 40 ≤ cap := hal_le
+              let rm' : LkRtMeta :=
+                { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat }
+              change (MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
                 LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 11 3 8) ⋆
-                array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆ R)
-              (by omega) (by omega) (sep_cast hm1 (by ac_rfl))
-            simp only [array64, sep_emp] at hm2
-            have h16 : p + 8#64 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
-            have h24 : p + 16#64 + 8 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
-            rw [h16, h24] at hm2
-            let FKeep := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
-              LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 11 3 8) ⋆ region (p + 40#64) (cap - 40) ⋆ R
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
-                refine ⟨1#64, cell64 (p + 16#64) 1#64 ⋆ cell64 (p + 24#64) 1#64 ⋆
-                  cell64 (p + 32#64) wd ⋆ FKeep,
-                  by rw [bv64_add_off0]; dsimp only [FKeep]; framecalc using hm2, fun m2 hm3 => ?_⟩
-                rw [bv64_add_off0] at hm3
-                apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
-                refine ⟨1#64, cell64 (p + 8#64) sname ⋆ cell64 (p + 24#64) 1#64 ⋆
-                  cell64 (p + 32#64) wd ⋆ FKeep,
-                  by rw [bv64_add_off1]; framecalc using hm3, fun m3 hm4 => ?_⟩
-                rw [bv64_add_off1] at hm4
-                apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
-                refine ⟨1#64, cell64 (p + 8#64) sname ⋆ cell64 (p + 16#64) idx ⋆
-                  cell64 (p + 32#64) wd ⋆ FKeep,
-                  by rw [bv64_add_off2]; framecalc using hm4, fun m4 hm5 => ?_⟩
-                rw [bv64_add_off2] at hm5
-                apply wp_call_of_spec; apply hSetU64; dsimp only [vals, Arg.val, lkCtorSetU64Spec]
-                refine ⟨wd, cell64 (p + 8#64) sname ⋆ cell64 (p + 16#64) idx ⋆
-                  cell64 (p + 24#64) e ⋆ FKeep,
-                  by rw [bv64_add_sc]; change (cell64 (p + 32#64) wd ⋆ _) m4; framecalc using hm5,
-                  fun m5 hm6 => ?_⟩
-                rw [bv64_add_sc] at hm6
-                change (cell64 (p + 32#64) _ ⋆ _) m5 at hm6
-                sym =>
-                  fsteps
-                  tactic =>
-                    refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
-                    dsimp only [FKeep] at hm6; rw [← hdeq]; framecalc using hm6
+                array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆
+                region (p + 32#64) (cap - 32) ⋆ R) m1 at hm1
+              obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 32)
+                (F := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+                  LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 11 3 8) ⋆
+                  array64 (p + 8#64) [1#64, 1#64, 1#64] ⋆ R)
+                (by omega) (by omega) (sep_cast hm1 (by ac_rfl))
+              simp only [array64, sep_emp] at hm2
+              have h16 : p + 8#64 + 8 = p + 16#64 := by rw [BitVec.add_assoc]; rfl
+              have h24 : p + 16#64 + 8 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
+              rw [h16, h24] at hm2
+              let FKeep := MultiHeapInv rt regs' (AllocMap.insert live p cap) ⋆ lkRtMetaMem rt rm' ⋆
+                LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 11 3 8) ⋆
+                region (p + 40#64) (cap - 40) ⋆ R
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+                  refine ⟨1#64, cell64 (p + 16#64) 1#64 ⋆ cell64 (p + 24#64) 1#64 ⋆
+                    cell64 (p + 32#64) wd ⋆ FKeep,
+                    by rw [bv64_add_off0]; dsimp only [FKeep]; framecalc using hm2,
+                    fun m2 hm3 => ?_⟩
+                  rw [bv64_add_off0] at hm3
+                  apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+                  refine ⟨1#64, cell64 (p + 8#64) sname ⋆ cell64 (p + 24#64) 1#64 ⋆
+                    cell64 (p + 32#64) wd ⋆ FKeep,
+                    by rw [bv64_add_off1]; framecalc using hm3, fun m3 hm4 => ?_⟩
+                  rw [bv64_add_off1] at hm4
+                  apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
+                  refine ⟨1#64, cell64 (p + 8#64) sname ⋆ cell64 (p + 16#64) idx ⋆
+                    cell64 (p + 32#64) wd ⋆ FKeep,
+                    by rw [bv64_add_off2]; framecalc using hm4, fun m4 hm5 => ?_⟩
+                  rw [bv64_add_off2] at hm5
+                  apply wp_call_of_spec; apply hSetU64; dsimp only [vals, Arg.val, lkCtorSetU64Spec]
+                  refine ⟨wd, cell64 (p + 8#64) sname ⋆ cell64 (p + 16#64) idx ⋆
+                    cell64 (p + 24#64) e ⋆ FKeep,
+                    by rw [bv64_add_sc]; change (cell64 (p + 32#64) wd ⋆ _) m4; framecalc using hm5,
+                    fun m5 hm6 => ?_⟩
+                  rw [bv64_add_sc] at hm6
+                  change (cell64 (p + 32#64) _ ⋆ _) m5 at hm6
+                  sym =>
+                    fsteps
+                    tactic =>
+                      refine ⟨regs', cap, hgeom, hp_ne, hp_al, hp_ns, hal_le, hcap_ac, hnone, ?_⟩
+                      dsimp only [FKeep] at hm6; rw [← hdeq]; framecalc using hm6
+  · dsimp only [lkNatModU64At] at hIdxAt
+    by_cases hsc : isTaggedScalar idx = true
+    · have hand := (isTaggedScalar_iff_and1_ne idx).mp hsc
+      rw [ite_eq_left hsc] at hIdxAt; unfold lkUnbox at hIdxAt; subst hIdxAt
+      sym => fsteps; tactic => exact hJidx () m rfl
+    · have hand0 := (isTaggedScalar_false_iff_and1_eq idx).mp (Bool.eq_false_iff.mpr hsc)
+      rw [ite_eq_right hsc] at hIdxAt; rcases hIdxAt with ⟨mpSize, mpD, Fidx, hbr⟩
+      by_cases hz : mpSize = 0#32
+      · rw [ite_eq_left hz] at hbr; rcases hbr with ⟨hmi, rfl⟩
+        sym => fsteps; tactic => exact hJidx () m rfl
+      · rw [ite_eq_right hz] at hbr
+        sym => fsteps; tactic => exact hJidx () m rfl
 
 /-! ## 5. Binder `Expr` Constructors (`lk_expr_mk_lam`, `lk_expr_mk_forall`, `lk_expr_mk_let`) -/
 

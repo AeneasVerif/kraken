@@ -33,7 +33,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Expr
 /-!
 # Upstream-Faithful `expr_eq_fn<CompareBinderInfo>` (`Examples/LeanKernel/Core/ExprEq`)
 
-100% faithful acyclic port of Lean `4.37.0` `src/kernel/expr_eq_fn.cpp`:
+100% faithful acyclic port of Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/expr_eq_fn.cpp`:
 - Pointer-equality fast path (`a == b`), 32-bit `Expr.Data.hash` fast-fail, and `m_tag` fast-fail.
 - Exact `App` left-spine unrolling loop.
 - DAG pointer-pair memoization using `LK-2a`'s `LkPtrPairSet` (`lk_pset_contains`/`lk_pset_insert`)

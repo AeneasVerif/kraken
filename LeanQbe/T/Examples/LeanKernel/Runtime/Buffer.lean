@@ -25,7 +25,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 /-!
 # Lean 4 Kernel `buffer<T, N>` & RC-Aware `obj_buffer<N>` (`Examples/LeanKernel/Runtime/Buffer`)
 
-Stack-inline + `C0MultiHeap`-spilling dynamic buffers matching Lean 4 `src/util/buffer.h`:
+Stack-inline + `C0MultiHeap`-spilling dynamic buffers matching Lean 4 `src/runtime/buffer.h`:
 - `cpp0_header! "lk_buffer.hpp"`:
   - `LkU64Buf`: flat C0-compatible 8-element inline `u64` buffer with heap spill.
   - `lean::buffer<T, N>`: non-copyable RAII template for trivially copyable / POD element types

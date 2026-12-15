@@ -90,6 +90,75 @@ theorem lk_mix_hash32_wp (Γ : Env) :
   dsimp [lk_mix_hash32]; rintro ⟨h, k, ⟨⟩⟩ m Q X hQ; unfold Func.wp lk_mix_hash32_body
   dsimp only [lkMixHash32Spec, lkMixHash32] at hQ; sym => fsteps
 
+private theorem array64_get_cell_nl {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
+    {F : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length) (hm : (array64 base xs ⋆ F) m) :
+    ∃ R : Mem 64 → Prop, (cell64 (base + BitVec.ofNat 64 i * 8#64) xs[i] ⋆ R) m := by
+  have hcat : xs = xs.take i ++ xs[i] :: xs.drop (i + 1) := by
+    have h1 := (List.take_append_drop i xs).symm
+    rw [List.drop_eq_getElem_cons hi] at h1; exact h1
+  have hm1 : (array64 base (xs.take i ++ xs[i] :: xs.drop (i + 1)) ⋆ F) m := hcat ▸ hm
+  rw [array64_append, List.length_take_of_le (by omega), array64] at hm1
+  have hoff : BitVec.ofNat 64 (8 * i) = BitVec.ofNat 64 i * 8#64 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_mul, BitVec.toNat_ofNat,
+      show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mul_comm 8 i]
+    simp [Nat.mul_mod]
+  rw [hoff] at hm1
+  refine ⟨array64 base (xs.take i) ⋆
+    array64 (base + BitVec.ofNat 64 i * 8#64 + 8#64) (xs.drop (i + 1)) ⋆ F, ?_⟩
+  framecalc using hm1
+
+private theorem lkTrimZeroLimbs_append_zero (xs : List (BitVec 64)) :
+    lkTrimZeroLimbs (xs ++ [0#64]) = lkTrimZeroLimbs xs := by
+  induction xs with
+  | nil => simp [lkTrimZeroLimbs]
+  | cons w ws ih => simp only [List.cons_append, lkTrimZeroLimbs, ih]
+
+private theorem lkTrimZeroLimbs_append_nz (xs : List (BitVec 64)) {w : BitVec 64}
+    (hw : w ≠ 0#64) : lkTrimZeroLimbs (xs ++ [w]) = xs ++ [w] := by
+  induction xs with
+  | nil => simp [lkTrimZeroLimbs, hw]
+  | cons x rest ih =>
+    simp only [List.cons_append, lkTrimZeroLimbs, ih]
+    cases rest with
+    | nil => rfl
+    | cons _ _ => rfl
+
+private theorem list_take_succ_eq_append {α : Type} (xs : List α) {k : Nat} (hk : k < xs.length) :
+    xs.take (k + 1) = xs.take k ++ [xs[k]] := by
+  rw [List.take_succ_eq_append_getElem hk]
+
+private theorem list_take_cons_drop1 {α : Type} (xs : List α) {k : Nat}
+    (hk : 0 < k) (hle : k ≤ xs.length) :
+    xs.take k = xs[0]'(by omega) :: (xs.take k).drop 1 := by
+  cases xs with
+  | nil => simp at hle; omega
+  | cons w ws =>
+    cases k with
+    | zero => omega
+    | succ n => rfl
+
+private theorem bv32_sle_zero_false_toNat {s : BitVec 32} (h : s.sle 0#32 = false) :
+    0 < s.toNat ∧ s.toNat < 2 ^ 31 ∧ (s.setWidth 64).toNat = s.toNat := by
+  have hnot : ¬(s.toInt ≤ 0) := by
+    intro hle
+    have : s.sle 0#32 = true := by
+      unfold BitVec.sle; change decide (s.toInt ≤ 0) = true; exact decide_eq_true hle
+    rw [h] at this; exact Bool.noConfusion this
+  have hgt : 0 < s.toInt := by omega
+  have hlt : s.toNat < 2 ^ 31 := by
+    by_cases h : s.toNat < 2 ^ 31
+    · exact h
+    · have hneg : s.toInt = (s.toNat : Int) - 2 ^ 32 := by
+        rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+      have := s.isLt; omega
+  have hpos : 0 < s.toNat := by
+    have heq : s.toInt = (s.toNat : Int) := by
+      rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+    omega
+  refine ⟨hpos, hlt, ?_⟩
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+
 theorem lk_nat_hash_wp (Γ : Env) :
     ∀ xs m Q X, lkNatHashSpec xs m Q X → Func.wp Γ lk_nat_hash.body xs m Q X := by
   dsimp [lk_nat_hash]; rintro ⟨o, ⟨⟩⟩ m Q X hspec; unfold Func.wp lk_nat_hash_body
@@ -98,10 +167,154 @@ theorem lk_nat_hash_wp (Γ : Env) :
   · have hand := (isTaggedScalar_iff_and1_ne o).mp hsc
     rw [ite_eq_left hsc] at hspec; unfold lkUnbox at hspec; sym => fsteps
   · have hand0 := (isTaggedScalar_false_iff_and1_eq o).mp (Bool.eq_false_iff.mpr hsc)
-    rw [ite_eq_right hsc] at hspec; rcases hspec with ⟨mpSize, mpD, R, hbranch⟩
-    by_cases hz : mpSize = 0#32
-    · rw [ite_eq_left hz] at hbranch; rcases hbranch with ⟨hm, hQ⟩; sym => fsteps
-    · rw [ite_eq_right hz] at hbranch; rcases hbranch with ⟨l0, hm, hQ⟩; sym => fsteps
+    rw [ite_eq_right hsc] at hspec; rcases hspec with ⟨mpSize, mpD, limbs, R, hbranch⟩
+    by_cases hle0 : mpSize.sle 0#32 = true
+    · rw [ite_eq_left hle0] at hbranch; rcases hbranch with ⟨hm, hQ⟩; sym => fsteps
+    · have hleF : mpSize.sle 0#32 = false := Bool.eq_false_iff.mpr hle0
+      rw [ite_eq_right hle0] at hbranch
+      rcases hbranch with ⟨hszEq, hlenLt, hm, hQ⟩
+      have ⟨hszPos, hszLt31, hswEq⟩ := bv32_sle_zero_false_toNat hleF
+      have hnotLe : ¬(mpSize.toInt ≤ 0) := by
+        intro hle
+        have : mpSize.sle 0#32 = true := by
+          unfold BitVec.sle; change decide (mpSize.toInt ≤ 0) = true; exact decide_eq_true hle
+        rw [hleF] at this; exact Bool.noConfusion this
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          have hArr : (array64 mpD limbs ⋆
+              (cell (t := i32) (o + 12#64) mpSize ⋆ cell64 (o + 16#64) mpD ⋆ R)) m := by
+            framecalc using hm
+          refine wp_join_state1 (t := i64) (α := BitVec 64) id
+            (fun sz m1 => m1 = m ∧ sz.toNat ≤ limbs.length ∧
+              lkTrimZeroLimbs limbs = limbs.take sz.toNat)
+            (fun _ sz m1 ⟨hm1, hszLe, htrim⟩ => ?_)
+            (fun Jtrim hJtrim => ?_)
+          · subst hm1; dsimp only [id]
+            by_cases hsz0 : sz = 0#64
+            · subst hsz0
+              have hnil : lkTrimZeroLimbs limbs = [] := by simpa using htrim
+              have hh0 : lkHashLimbs limbs = 0#64 := by simp [lkHashLimbs, hnil]
+              rw [hh0] at hQ; sym => fsteps
+            · have hszP : 0 < sz.toNat := by
+                by_cases h0 : sz.toNat = 0
+                · exact absurd (BitVec.eq_of_toNat_eq h0) hsz0
+                · omega
+              obtain ⟨R0, hm0⟩ := array64_get_cell_nl (i := 0) (by omega) hArr
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_load_cell (by decide) hm0 ?_
+                  refine wp_while_record_pure (ts := [i64, i64])
+                    (α := BitVec 64 × BitVec 64)
+                    (fun st => (st.1, st.2, ())) (fun st => sz.toNat - st.2.toNat)
+                    (fun st => 1 ≤ st.2.toNat ∧ st.2.toNat ≤ sz.toNat ∧
+                      lkHashLimbsAcc st.1 ((limbs.take sz.toNat).drop st.2.toNat) =
+                        lkHashLimbs limbs)
+                    (fun _ hL => by
+                      dsimp only [wp, vals, Arg.val]
+                      exact hL (limbs[0]'(by omega), 1#64)
+                        ⟨by change 1 ≤ (1#64 : BitVec 64).toNat; decide,
+                        by change (1#64 : BitVec 64).toNat ≤ sz.toNat
+                           rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega, by
+                        unfold lkHashLimbs; rw [htrim]
+                        rw [list_take_cons_drop1 limbs hszP hszLe]; rfl⟩)
+                    fun _ ⟨hcur, icur⟩ ⟨hiGe, hiLe, hacc⟩ ih => ?_
+                  dsimp only [Blocks.get] at hiGe hiLe hacc ⊢
+                  by_cases hilt : icur.toNat < sz.toNat
+                  · have hult : icur.ult sz = true := by simp [BitVec.ult, hilt]
+                    have hdrop : (limbs.take sz.toNat).drop icur.toNat =
+                        limbs[icur.toNat]'(by omega) ::
+                          (limbs.take sz.toNat).drop (icur.toNat + 1) := by
+                      have hltT : icur.toNat < (limbs.take sz.toNat).length := by
+                        rw [List.length_take_of_le hszLe]; omega
+                      rw [List.drop_eq_getElem_cons hltT, List.getElem_take]
+                    rw [hdrop, lkHashLimbsAcc] at hacc
+                    have hi1 : (icur + 1#64).toNat = icur.toNat + 1 := by
+                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]
+                    obtain ⟨Ri, hmi⟩ := array64_get_cell_nl (i := icur.toNat) (by omega) hArr
+                    rw [show BitVec.ofNat 64 icur.toNat = icur from
+                      BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat,
+                        Nat.mod_eq_of_lt icur.isLt])] at hmi
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_load_cell (by decide) hmi ?_
+                        sym =>
+                          fsteps
+                          tactic =>
+                            have hmix :
+                                (hcur ^^^
+                                  (((limbs[icur.toNat]'(by omega) * 0xc6a4a7935bd1e995#64) ^^^
+                                    ((limbs[icur.toNat]'(by omega) * 0xc6a4a7935bd1e995#64) >>>
+                                      (47 : BitVec 64))) ^^^ 0xc6a4a7935bd1e995#64)) *
+                                  0xc6a4a7935bd1e995#64 =
+                                lkMixHash hcur (limbs[icur.toNat]'(by omega)) := rfl
+                            exact ih
+                              ((hcur ^^^
+                                (((limbs[icur.toNat]'(by omega) * 0xc6a4a7935bd1e995#64) ^^^
+                                  ((limbs[icur.toNat]'(by omega) * 0xc6a4a7935bd1e995#64) >>>
+                                    (47 : BitVec 64))) ^^^ 0xc6a4a7935bd1e995#64)) *
+                                0xc6a4a7935bd1e995#64, icur + 1#64)
+                              (by dsimp only; rw [hi1]; omega)
+                              ⟨by dsimp only; rw [hi1]; omega, by dsimp only; rw [hi1]; omega,
+                                by dsimp only; rw [hmix, hi1]; exact hacc⟩
+                  · have hult : icur.ult sz = false := by simp [BitVec.ult, hilt]
+                    have hieq : icur.toNat = sz.toNat := by omega
+                    have hdnil : (limbs.take sz.toNat).drop icur.toNat = [] := by
+                      rw [List.drop_eq_nil_iff, List.length_take_of_le hszLe]; omega
+                    rw [hdnil, lkHashLimbsAcc] at hacc
+                    sym => fsteps; tactic => rw [hacc]; exact hQ
+          · refine wp_while_record_pure (ts := [i64]) (α := BitVec 64)
+              (fun sz => (sz, ())) (fun sz => sz.toNat)
+              (fun sz => sz.toNat ≤ limbs.length ∧
+                lkTrimZeroLimbs (limbs.take sz.toNat) = lkTrimZeroLimbs limbs)
+              (fun _ hL => by
+                dsimp only [wp, vals, Arg.val]
+                exact hL (mpSize.setWidth 64)
+                  ⟨by omega, by rw [hswEq, hszEq, List.take_length]⟩)
+              fun _ sz ⟨hszLe, htr⟩ ih => ?_
+            dsimp only [Blocks.get] at hszLe htr ⊢
+            by_cases hgt : 0 < sz.toNat
+            · have hugt : (0#64 : BitVec 64).ult sz = true := by simp [BitVec.ult, hgt]
+              have hsub : (sz - 1#64).toNat = sz.toNat - 1 := by
+                rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def]; omega)]
+                rfl
+              have htk : limbs.take sz.toNat =
+                  limbs.take (sz.toNat - 1) ++ [limbs[sz.toNat - 1]'(by omega)] := by
+                have := list_take_succ_eq_append limbs (k := sz.toNat - 1) (by omega)
+                rwa [Nat.sub_add_cancel hgt] at this
+              obtain ⟨Rk, hmk⟩ := array64_get_cell_nl (i := sz.toNat - 1) (by omega) hArr
+              rw [show BitVec.ofNat 64 (sz.toNat - 1) = sz - 1#64 from
+                BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, hsub,
+                  Nat.mod_eq_of_lt (by omega)])] at hmk
+              generalize hx : limbs[sz.toNat - 1]'(by omega) = x at hmk
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_load_cell (by decide) hmk ?_
+                  by_cases hnz : x = 0#64
+                  · sym =>
+                      fsteps
+                      · tactic => change (sz - 1#64).toNat < sz.toNat; rw [hsub]; omega
+                      · tactic =>
+                          rw [htk, hx, hnz, lkTrimZeroLimbs_append_zero] at htr
+                          change (sz - 1#64).toNat ≤ limbs.length ∧
+                            lkTrimZeroLimbs (limbs.take (sz - 1#64).toNat) = lkTrimZeroLimbs limbs
+                          rw [hsub]; exact ⟨by omega, htr⟩
+                  · sym =>
+                      fsteps
+                      tactic =>
+                        rw [htk, hx, lkTrimZeroLimbs_append_nz _ hnz] at htr
+                        exact ⟨rfl, hszLe, by rw [← htr, htk, hx]⟩
+            · have hugt : (0#64 : BitVec 64).ult sz = false := by simp [BitVec.ult, hgt]
+              have hsz0 : sz.toNat = 0 := by omega
+              sym =>
+                fsteps
+                tactic =>
+                  rw [hsz0, List.take_zero, lkTrimZeroLimbs] at htr
+                  exact ⟨rfl, hszLe, by rw [← htr, hsz0, List.take_zero]⟩
 
 theorem lk_name_num_hash_part_wp (Γ : Env) :
     ∀ xs m Q X, lkNameNumHashPartSpec xs m Q X → Func.wp Γ lk_name_num_hash_part.body xs m Q X := by

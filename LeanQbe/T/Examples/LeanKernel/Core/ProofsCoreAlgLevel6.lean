@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalMain
 import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -27,6 +28,7 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
   LeanQbe.T.Examples.LeanKernel.Runtime.Spec LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
   LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom LeanQbe.T.Examples.LeanKernel.Core.Name
   LeanQbe.T.Examples.LeanKernel.Core.Level LeanQbe.T.Examples.LeanKernel.Core.Spec
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel3
@@ -34,6 +36,8 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel5
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgCommon
   LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6Base
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalBase
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalMain
 open scoped LeanQbe.T.FC
 local fc_simp_set! wpU := [
   op1_eq_mk, op2_eq_mk, wp_let_copy_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_mul_eq,
@@ -58,30 +62,19 @@ public section
       lkLevelSize lu < 2 ^ 60 ∧ (W.Inv s ext ⋆ F) m ∧ W.RealL s lu u ∧
       ∀ r s' m', W.Step s s' → (W.Inv s' ext ⋆ F) m' →
         (r = 0#64 ∨ (r ≠ 0#64 ∧ W.RealL s' (lkLevelNormalizeLex lu) r)) → Q (r, ()) m'
-/-- FrameCalc WP specification of `Core/Level.lean:lk_level_is_geq`. -/
+/-- FrameCalc WP specification of `Core/Level.lean:lk_level_is_geq` (Lean `4.38.0` with
+`Level.Canonical` fallback). -/
 @[expose] def lkLevelIsGeqSpec : Spec [i64, i64, i64, i64] [i32] :=
-  fun (rt, pool, u, v, ()) m Q _ =>
-    ∃ (σ : Type) (W : LkBaseWorld rt pool σ) (_ : LkLevelWorldOps W) (_ : LkLevelNormLtOk W)
-      (s : σ) (ext : AllocMap) (lu lv : LkLevel) (F : Mem 64 → Prop),
-      (∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2) ∧
-      lkLevelSize lu < 2 ^ 60 ∧ lkLevelSize lv < 2 ^ 60 ∧
-      (W.Inv s ext ⋆ F) m ∧ W.RealL s lu u ∧ W.RealL s lv v ∧
-      ∀ res s' m', W.Step s s' → (W.Inv s' ext ⋆ F) m' →
-        (res = (if (lkLevelNormalizeLex lu).geqCore (lkLevelNormalizeLex lv) then 1#32 else 0#32) ∨
-          res = 2#32) → Q (res, ()) m'
-/-- FrameCalc WP specification of `Core/Level.lean:lk_level_is_equivalent`. -/
+  lkLevelIsGeqSpec438
+/-- FrameCalc WP specification of `Core/Level.lean:lk_level_is_equivalent` (Lean `4.38.0` with
+`Level.Canonical` fallback via `geq u v && geq v u`). -/
 @[expose] def lkLevelIsEquivalentSpec : Spec [i64, i64, i64, i64] [i32] :=
-  fun (rt, pool, u, v, ()) m Q _ =>
-    ∃ (σ : Type) (W : LkBaseWorld rt pool σ) (_ : LkLevelWorldOps W) (_ : LkLevelNormLtOk W)
-      (s : σ) (ext : AllocMap) (lu lv : LkLevel) (F : Mem 64 → Prop),
-      lkLevelSize lu < 2 ^ 60 ∧ lkLevelSize lv < 2 ^ 60 ∧
-      (W.Inv s ext ⋆ F) m ∧ W.RealL s lu u ∧ W.RealL s lv v ∧
-      ∀ res s' m', W.Step s s' → (W.Inv s' ext ⋆ F) m' →
-        (res = (if (lu == lv) || (lkLevelNormalizeLex lu == lkLevelNormalizeLex lv) then 1#32
-                else 0#32) ∨ res = 2#32) → Q (res, ()) m'
+  lkLevelIsEquivalentSpec438
 theorem lkLevelNormalizeSpec_xfree : lkLevelNormalizeSpec.XFree := by xfree
-theorem lkLevelIsGeqSpec_xfree : lkLevelIsGeqSpec.XFree := by xfree
-theorem lkLevelIsEquivalentSpec_xfree : lkLevelIsEquivalentSpec.XFree := by xfree
+theorem lkLevelIsGeqSpec_xfree : lkLevelIsGeqSpec.XFree := by
+  unfold lkLevelIsGeqSpec lkLevelIsGeqSpec438; xfree
+theorem lkLevelIsEquivalentSpec_xfree : lkLevelIsEquivalentSpec.XFree := by
+  unfold lkLevelIsEquivalentSpec lkLevelIsEquivalentSpec438; xfree
 end
 /-! ## 2. Modular Sub-Loop WP Lemmas for `lk_level_normalize` -/
 section SubLoopHelpers
@@ -1928,70 +1921,28 @@ theorem lk_level_normalize_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0M
                 (fun st' m'' hr' hm'' hv' hd' => hJexit st' m'' ⟨hr', hm'', hv', hd'⟩) hStep)
           · clear ih; wp_jnz
             exact jnz_np hoom (hJexit st m' ⟨hRaw, hm', hVal, fun h => absurd h hoom⟩)
-/-! ## 4. `lk_level_is_geq_wp` & `lk_level_is_equivalent_wp` -/
+/-! ## 4. `lk_level_is_geq_wp` & `lk_level_is_equivalent_wp` (`4.38.0` `Level.Canonical`) -/
 /-- FrameCalc WP soundness proof of `Core/Level.lean:lk_level_is_geq`. -/
-theorem lk_level_is_geq_wp (Γ : Env) (hNorm : Γ.Has "lk_level_normalize" lkLevelNormalizeSpec)
+theorem lk_level_is_geq_wp (Γ : Env)
+    (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
+    (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec)
+    (hRealloc : Γ.Has "c0_mheap_realloc" c0MheapReallocSpec)
+    (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
+    (hNEq : Γ.Has "lk_name_eq" lkNameEqSpec)
+    (hEq : Γ.Has "lk_level_eq" lkLevelEqSpec)
+    (hNorm : Γ.Has "lk_level_normalize" lkLevelNormalizeSpec)
     (hGeqCore : Γ.Has "lk_level_is_geq_core" lkLevelIsGeqCoreSpec) :
-    ∀ xs m Q X, lkLevelIsGeqSpec xs m Q X → Func.wp Γ lk_level_is_geq.body xs m Q X := by
-  dsimp [lk_level_is_geq]; rintro ⟨rt, pool, u, v, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, ops, hNlt, s0, ext, lu, lv, F, hDet, hsu, hsv, hm0, hu, hv, hQ0⟩
-  unfold Func.wp lk_level_is_geq_body; refine wpCall hNorm ⟨σ, W, ops, hNlt, s0, ext, lu, F, hsu,
-    hm0, hu, fun nu s1 m1 hst1 hm1 hnu => ?_⟩
-  rcases hnu with rfl | ⟨hnu0, hnuReal⟩
-  · fsimp [wpU]; exact jnz_p rfl (hQ0 2#32 s1 m1 hst1 hm1 (Or.inr rfl))
-  · fsimp [wpU]; refine jnz_np hnu0 <| wpCall hNorm ⟨σ, W, ops, hNlt, s1, ext, lv, F, hsv, hm1,
-      W.realL_mono hst1 hv, fun nv s2 m2 hst2 hm2 hnv => ?_⟩
-    have hst02 := W.step_trans hst1 hst2
-    rcases hnv with rfl | ⟨hnv0, hnvReal⟩
-    · fsimp [wpU]; exact jnz_p rfl <| wpCall hDec <| W.dec_ok
-        (W.valid_mono hst2 (W.valid_of_realL hnuReal)) hm2 fun _ s3 m3 hst3 hm3 =>
-        hQ0 2#32 s3 m3 (W.step_trans hst02 hst3) hm3 (Or.inr rfl)
-    · have hnuReal2 := W.realL_mono hst2 hnuReal
-      fsimp [wpU]; exact jnz_np hnv0 (wpCall hGeqCore ⟨σ, W, ops, s2, ext,
-        lkLevelNormalizeLex lu, lkLevelNormalizeLex lv, F,
-        Nat.lt_trans (lkLevelNormalizeLex_structDepth_lt lu) (by omega),
-        Nat.lt_trans (lkLevelNormalizeLex_structDepth_lt lv) (by omega),
-        fun heq => hDet s2 nu _ _ hnuReal2
-          (by dsimp only [Arg.val] at heq; rw [heq]; exact hnvReal),
-        hm2, hnuReal2, hnvReal, fun r m3 hm3 hr => wpCall hDec <| W.dec_ok
-          (W.valid_of_realL hnuReal2) hm3 fun _ s3 m4 hst3 hm4 => wpCall hDec <| W.dec_ok
-          (W.valid_mono hst3 (W.valid_of_realL hnvReal)) hm4 fun _ s4 m5 hst4 hm5 =>
-          hQ0 r s4 m5 (W.step_trans hst02 (W.step_trans hst3 hst4)) hm5 hr⟩)
+    ∀ xs m Q X, lkLevelIsGeqSpec xs m Q X → Func.wp Γ lk_level_is_geq.body xs m Q X :=
+  lk_level_is_geq_438_wp Γ hMalloc hFree hRealloc hTag hDec hGet hNEq hEq hNorm hGeqCore
 /-- FrameCalc WP soundness proof of `Core/Level.lean:lk_level_is_equivalent`. -/
 theorem lk_level_is_equivalent_wp (Γ : Env) (hEq : Γ.Has "lk_level_eq" lkLevelEqSpec)
     (hNorm : Γ.Has "lk_level_normalize" lkLevelNormalizeSpec)
-    (hDec : Γ.Has "lk_dec" lkDecCoreSpec) :
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hGeq : Γ.Has "lk_level_is_geq" lkLevelIsGeqSpec) :
     ∀ xs m Q X, lkLevelIsEquivalentSpec xs m Q X →
-      Func.wp Γ lk_level_is_equivalent.body xs m Q X := by
-  dsimp [lk_level_is_equivalent]; rintro ⟨rt, pool, u, v, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, ops, hNlt, s0, ext, lu, lv, F, hsu, hsv, hm0, hu, hv, hQ0⟩
-  unfold Func.wp lk_level_is_equivalent_body
-  refine wpCall hEq <| ops.level_eq_ok hu hv hm0 fun eq0 m1 hm1 heq0 => ?_
-  rcases heq0 with rfl | rfl
-  · cases huv : (lu == lv) with
-    | true =>
-      simp only [↓reduceIte]; fsimp [wpU]
-      exact jnz_ne_t (by decide) (hQ0 1#32 s0 m1 (W.step_refl s0) hm1 (Or.inl (by simp [huv])))
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]; fsimp [wpU]; refine jnz_ne_f rfl <| wpCall hNorm
-        ⟨σ, W, ops, hNlt, s0, ext, lu, F, hsu, hm1, hu, fun nu s1 m2 hst1 hm2 hnu => ?_⟩
-      rcases hnu with rfl | ⟨hnu0, hnuReal⟩
-      · fsimp [wpU]; exact jnz_p rfl (hQ0 2#32 s1 m2 hst1 hm2 (Or.inr rfl))
-      · fsimp [wpU]; refine jnz_np hnu0 <| wpCall hNorm ⟨σ, W, ops, hNlt, s1, ext, lv, F, hsv,
-          hm2, W.realL_mono hst1 hv, fun nv s2 m3 hst2 hm3 hnv => ?_⟩
-        have hst02 := W.step_trans hst1 hst2
-        rcases hnv with rfl | ⟨hnv0, hnvReal⟩
-        · fsimp [wpU]; exact jnz_p rfl <| wpCall hDec <| W.dec_ok
-            (W.valid_mono hst2 (W.valid_of_realL hnuReal)) hm3 fun _ s3 m4 hst3 hm4 =>
-            hQ0 2#32 s3 m4 (W.step_trans hst02 hst3) hm4 (Or.inr rfl)
-        · fsimp [wpU]; exact jnz_np hnv0 (wpCall hEq <| ops.level_eq_ok
-            (W.realL_mono hst2 hnuReal) hnvReal hm3 fun r m4 hm4 hr =>
-            wpCall hDec <| W.dec_ok (W.valid_mono hst2 (W.valid_of_realL hnuReal)) hm4
-              fun _ s3 m5 hst3 hm5 => wpCall hDec <| W.dec_ok
-              (W.valid_mono hst3 (W.valid_of_realL hnvReal)) hm5 fun _ s4 m6 hst4 hm6 =>
-            hQ0 r s4 m6 (W.step_trans hst02 (W.step_trans hst3 hst4)) hm6
-              (by simpa [huv] using hr))
-  · fsimp [wpU]; exact jnz_ne_t (by decide) (hQ0 2#32 s0 m1 (W.step_refl s0) hm1 (Or.inr rfl))
+      Func.wp Γ lk_level_is_equivalent.body xs m Q X :=
+  lk_level_is_equivalent_438_wp Γ hEq hNorm hDec hGeq
 end
 end LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel6

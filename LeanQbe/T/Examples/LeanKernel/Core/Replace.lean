@@ -37,8 +37,8 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Expr
 /-!
 # Upstream-Faithful 16-Slot `replace_cache` & Pointer-Sharing Rebuild (`Core/Replace`)
 
-100% faithful acyclic port of Lean `4.37.0` `src/kernel/replace_fn.h` (`replace_cache` verified
-against `libleancpp.a:abstract.cpp.o`) plus upstream pointer-sharing `update_*` rebuilders:
+100% faithful acyclic port of Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/replace_fn.h`
+(`replace_cache` verified against `libleancpp.a:abstract.cpp.o`) plus upstream pointer-sharing
 - `LkRepEntry` (`24` B: `{ u64 key; u32 offset; u32 _pad; u64 val; }`)
 - `LkReplaceCache` (`408` B: `16` inline open-addressed slots `inline_entries[16]` + `entries*`,
   `mask`, `len`), spilling and doubling into `C0MultiHeap` when `(len + 1) * 2 > mask + 1`.

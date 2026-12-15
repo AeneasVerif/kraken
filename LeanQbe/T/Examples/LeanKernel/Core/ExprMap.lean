@@ -50,7 +50,7 @@ Upstream-faithful `P0-5` containers backing `type_checker::state` (`m_infer_type
 - **`LkExprPairSet`** (`expr_pair_set`): symmetric structural pair set canonicalizing
   `lk_expr_hash(t) <= lk_expr_hash(s)` on insert and checking both `(t, s)` and `(s, t)` on hash
   ties (exact match to `type_checker::{succeeded_before,cache_success,failed_before,cache_failure}`
-  at `type_checker.cpp:916-952`), `lk_inc`/`lk_dec`ing **BOTH `a` and `b`**.
+  at `type_checker.cpp:955-991`), `lk_inc`/`lk_dec`ing **BOTH `a` and `b`**.
 - `0` externs, `0` exits, `0` stackalloc, acyclic, `<= 5` args, UBSan-clean C99 + C++0 RAII header
   `lk_expr_map_cpp.hpp`.
 -/
@@ -449,7 +449,7 @@ u32 lk_expr_pset_contains_ordered(LkRuntime *rt, BiPool *pool, LkExprPairSet *s,
 }
 
 /* Symmetric structural lookup matching upstream `type_checker::{succeeded_before,failed_before}`
-   (`type_checker.cpp:916-945`): canonicalizes `hash(t) < hash(u)`, checks both orders on hash tie.
+   (`type_checker.cpp:955-984`): canonicalizes `hash(t) < hash(u)`, checks both orders on hash tie.
    Returns `1u` hit, `0u` miss, `2u` (`LK_RES_OOM`) on OOM. */
 u32 lk_expr_pset_contains(LkRuntime *rt, BiPool *pool, LkExprPairSet *s, u64 t, u64 u) {
   u32 ht = lk_expr_hash(t);
@@ -468,7 +468,7 @@ u32 lk_expr_pset_contains(LkRuntime *rt, BiPool *pool, LkExprPairSet *s, u64 t, 
 }
 
 /* Symmetric structural insert matching upstream `type_checker::{cache_success,cache_failure}`
-   (`type_checker.cpp:928-952`): canonicalizes `hash(a) <= hash(b)`, `lk_inc`s BOTH `a` and `b`.
+   (`type_checker.cpp:967-991`): canonicalizes `hash(a) <= hash(b)`, `lk_inc`s BOTH `a` and `b`.
    Returns `1u` newly inserted, `0u` already present, `2u` OOM. */
 u32 lk_expr_pset_insert(LkRuntime *rt, BiPool *pool, LkExprPairSet *s, u64 t, u64 u) {
   u32 present = lk_expr_pset_contains(rt, pool, s, t, u);

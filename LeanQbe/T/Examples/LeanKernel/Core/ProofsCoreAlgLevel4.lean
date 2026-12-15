@@ -51,6 +51,7 @@ public section
       (ext : AllocMap) (lu : LkLevel) (lps : List LkName) (lvs : List LkLevel)
       (F : Mem 64 → Prop),
       (∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2) ∧
+      lu.IsReduced ∧
       lu.structDepth < 2 ^ 63 ∧ (∀ v ∈ lvs, v.getOffset < 2 ^ 63) ∧
       (W.Inv s ext ⋆ F) m ∧ W.RealL s lu u ∧ W.RealNList s lps ps ∧ W.RealLList s lvs vs ∧
       ∀ r s' m', W.Step s s' → (W.Inv s' ext ⋆ F) m' →
@@ -63,6 +64,7 @@ public section
       (ext : AllocMap) (lus : List LkLevel) (lps : List LkName) (lvs : List LkLevel)
       (F : Mem 64 → Prop),
       (∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2) ∧
+      (∀ u ∈ lus, u.IsReduced) ∧
       (∀ u ∈ lus, u.structDepth < 2 ^ 63) ∧ (∀ v ∈ lvs, v.getOffset < 2 ^ 63) ∧
       (W.Inv s ext ⋆ F) m ∧ W.RealLList s lus us ∧ W.RealNList s lps ps ∧ W.RealLList s lvs vs ∧
       ∀ r s' m', W.Step s s' → (W.Inv s' ext ⋆ F) m' →
@@ -458,6 +460,27 @@ private theorem lkInstFramesOk_depth_lt {W : LkBaseWorld rt pool σ} {lps : List
       dsimp only at hexp
       split at hexp <;> (subst hexp; simp only [LkLevel.structDepth, Nat.max] at hd; omega)
     | _ => dsimp only at hexp; subst hexp; exact hd
+private theorem lkInstFramesOk_reduced {W : LkBaseWorld rt pool σ} {lps : List LkName}
+    {lvs : List LkLevel} {u0 : LkLevel} {s : σ} {frames : List LkInstFrame} {topL : LkLevel}
+    (hred0 : u0.IsReduced) (hok : LkInstFramesOk W lps lvs u0 s frames topL) :
+    topL.IsReduced ∧ (∀ fr ∈ frames, fr.orig.IsReduced) := by
+  induction frames generalizing topL with
+  | nil => subst hok; exact ⟨hred0, fun _ h => by cases h⟩
+  | cons fr rest ih =>
+    rcases hok with ⟨_, hexp, hrest⟩
+    obtain ⟨horigR, hrestR⟩ := ih hrest
+    refine ⟨?_, fun f hf => by
+      rcases List.mem_cons.mp hf with rfl | h
+      · exact horigR
+      · exact hrestR f h⟩
+    dsimp only [LkInstFrame.expectChild] at hexp
+    cases ho : fr.orig with
+    | succ a =>
+      rw [ho] at horigR hexp; dsimp only at hexp; subst hexp; exact horigR
+    | max a b | imax a b =>
+      rw [ho] at horigR hexp; dsimp only at hexp
+      split at hexp <;> (subst hexp; first | exact horigR.1 | exact horigR.2.1)
+    | _ => rw [ho] at horigR hexp; dsimp only at hexp; subst hexp; exact horigR
 end InstPreds
 
 private abbrev InstLoopTs : List Ty := [i64, i64, i64, i64, i32, i64, i32]
@@ -963,149 +986,13 @@ private theorem lk_inst_descent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W
         (B := B) (L := L) (Jc := Jc) (Jd := Jd2) env ops hd0 hinvFull hoom0 hhr0
         hhp hcomp hm hL hJd2'
 
-/-! ### 4.3 Ascent: Binary (`max`/`imax`) Sharing Check & Full Ascent -/
-
-private theorem lk_inst_bin_share_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
-    {s1 : σ} {ext1 : AllocMap} {u1 u2 lout : LkLevel} {origp lhs rhs out : BitVec 64}
-    {isMax : Bool} {F1 : Mem 64 → Prop} {m1 : Mem 64} {J4 : Cont [i64]}
-    (hdet : ∀ s' p a b, W.RealL s' a p → W.RealL s' b p → a = b)
-    (horig : W.RealL s1 (if isMax then .max u1 u2 else .imax u1 u2) origp)
-    (hlhs : W.RealL s1 (u1.substParams lps lvs) lhs)
-    (hrhs : W.RealL s1 (u2.substParams lps lvs) rhs)
-    (hloutEq : lout = if isMax then LkLevel.mkMax (u1.substParams lps lvs) (u2.substParams lps lvs)
-      else LkLevel.mkIMax (u1.substParams lps lvs) (u2.substParams lps lvs))
-    (hout : out = 0#64 ∨ (out ≠ 0#64 ∧ W.RealL s1 lout out))
-    (hm1 : (W.Inv s1 ext1 ⋆ F1) m1)
-    (hJ4 : ∀ out' s' m', W.Step s1 s' → (W.Inv s' ext1 ⋆ F1) m' →
-      (out' = 0#64 ∨ (out' ≠ 0#64 ∧ W.RealL s' lout out')) → J4 (out', ()) m') :
-    let t : BitVec 32 := if isMax then 2#32 else 3#32
-    wp Γ Q X
-      (.let_ { sig := [i64, i64], code := .cmp .ne i64 .bool (by decide),
-               args := (.var out, .imm 0, ()) } fun p1 =>
-        .jnz (.var p1.fst)
-          (.call "lk_ctor_get" (as := [i64, i32]) (bs := [i64]) (.var origp, .imm 0, ()) fun p2 =>
-            .let_ { sig := [i64, i64], code := .cmp .eq i64 .bool (by decide),
-                    args := (.var lhs, .var p2.fst, ()) } fun p3 =>
-              .jnz (.var p3.fst)
-                (.call "lk_ctor_get" (as := [i64, i32]) (bs := [i64]) (.var origp, .imm 1, ())
-                  fun p4 =>
-                  .let_ { sig := [i64, i64], code := .cmp .eq i64 .bool (by decide),
-                          args := (.var rhs, .var p4.fst, ()) } fun p5 =>
-                    .jnz (.var p5.fst)
-                      (.let_ { sig := [i64, i64], code := .and i64,
-                               args := (.var out, .imm 1, ()) } fun p6 =>
-                        .let_ { sig := [i64, i64], code := .cmp .eq i64 .bool (by decide),
-                                args := (.var p6.fst, .imm 0, ()) } fun p7 =>
-                          .jnz (.var p7.fst)
-                            (.call "lk_obj_tag" (as := [i64]) (bs := [i32]) (.var out, ())
-                              fun p8 =>
-                              .let_ { sig := [i32, i32], code := .cmp .eq i32 .bool (by decide),
-                                      args := (.var p8.fst, .var t, ()) } fun p9 =>
-                                .jnz (.var p9.fst)
-                                  (.call "lk_ctor_get" (as := [i64, i32]) (bs := [i64])
-                                    (.var out, .imm 0, ()) fun p10 =>
-                                    .let_ { sig := [i64, i64],
-                                            code := .cmp .eq i64 .bool (by decide),
-                                            args := (.var p10.fst, .var lhs, ()) } fun p11 =>
-                                      .jnz (.var p11.fst)
-                                        (.call "lk_ctor_get" (as := [i64, i32]) (bs := [i64])
-                                          (.var out, .imm 1, ()) fun p12 =>
-                                          .let_ { sig := [i64, i64],
-                                                  code := .cmp .eq i64 .bool (by decide),
-                                                  args := (.var p12.fst, .var rhs, ()) } fun p13 =>
-                                            .jnz (.var p13.fst)
-                                              (.call "lk_dec" (as := [i64, i64]) (bs := [i32])
-                                                (.var rt, .var out, ()) fun _ =>
-                                                .call "lk_inc" (as := [i64]) (bs := [])
-                                                  (.var origp, ()) fun _ =>
-                                                  .jump J4 (.var origp, ()))
-                                              (.jump J4 (.var out, ())))
-                                        (.jump J4 (.var out, ())))
-                                  (.jump J4 (.var out, ())))
-                            (.jump J4 (.var out, ())))
-                      (.jump J4 (.var out, ())))
-                (.jump J4 (.var out, ())))
-          (.jump J4 (.var out, ()))) m1 := by
-  have hkeep : J4 (out, ()) m1 := hJ4 out s1 m1 (W.step_refl _) hm1 hout
-  fsimp [wpu]; rcases hout with rfl | ⟨houtNe, houtR⟩
-  · exact jnz_ne_f rfl hkeep
-  · refine jnz_ne_t houtNe ?_
-    have getOrig0 : ∀ Q' : Post [i64], (∀ p, W.RealL s1 u1 p → Q' (p, ()) m1) →
-        lkCtorGetSpec (origp, 0#32, ()) m1 Q' X := fun Q' hk => by
-      cases isMax
-      · exact ops.level_imax_lhs_ok horig hm1 hk
-      · exact ops.level_max_lhs_ok horig hm1 hk
-    have getOrig1 : ∀ Q' : Post [i64], (∀ p, W.RealL s1 u2 p → Q' (p, ()) m1) →
-        lkCtorGetSpec (origp, 1#32, ()) m1 Q' X := fun Q' hk => by
-      cases isMax
-      · exact ops.level_imax_rhs_ok horig hm1 hk
-      · exact ops.level_max_rhs_ok horig hm1 hk
-    refine wpCall env.hGet <| getOrig0 _ fun u1p hu1p => ?_; fsimp [wpu]
-    by_cases hlEq : lhs = u1p
-    · refine jnz_p hlEq ?_; subst u1p
-      refine wpCall env.hGet <| getOrig1 _ fun u2p hu2p => ?_; fsimp [wpu]
-      by_cases hrEq : rhs = u2p
-      · refine jnz_p hrEq ?_; subst u2p
-        by_cases hns : (out &&& 1#64) = 0#64
-        · refine jnz_p hns ?_
-          refine wpCall env.hTag <| ops.level_tag_ok houtR hm1 ?_; fsimp [wpu]
-          by_cases htEq : lkLevelTag lout = if isMax then 2#32 else 3#32
-          · refine jnz_p htEq ?_
-            cases hlout : lout with
-            | max a b =>
-              cases isMax
-              · rw [hlout] at htEq; dsimp [lkLevelTag] at htEq; exact absurd htEq (by decide)
-              · rw [hlout] at houtR
-                refine wpCall env.hGet <| ops.level_max_lhs_ok houtR hm1 fun ap hap => ?_
-                fsimp [wpu]; by_cases haEq : ap = lhs
-                · refine jnz_p haEq ?_; subst ap
-                  refine wpCall env.hGet <| ops.level_max_rhs_ok houtR hm1 fun bp hbp => ?_
-                  fsimp [wpu]; by_cases hbEq : bp = rhs
-                  · refine jnz_p hbEq ?_; subst bp
-                    have ha : a = u1 := hdet s1 _ a u1 hap hu1p
-                    have hb : b = u2 := hdet s1 _ b u2 hbp hu2p
-                    subst ha; subst hb
-                    exact wpCall env.hDec <| W.dec_ok (W.valid_of_realL houtR) hm1
-                      fun _ s2 m2 hst2 hm2 => wpCall env.hInc <| W.inc_ok
-                        (W.valid_mono hst2 (W.valid_of_realL horig)) hm2 fun s3 m3 hst3 hm3 =>
-                        hJ4 origp s3 m3 (W.step_trans hst2 hst3) hm3
-                          (if h0 : origp = 0#64 then Or.inl h0 else Or.inr ⟨h0,
-                            by rw [hlout]; exact W.realL_mono (W.step_trans hst2 hst3) horig⟩)
-                  · exact jnz_np hbEq hkeep
-                · exact jnz_np haEq hkeep
-            | imax a b =>
-              cases isMax
-              · rw [hlout] at houtR
-                refine wpCall env.hGet <| ops.level_imax_lhs_ok houtR hm1 fun ap hap => ?_
-                fsimp [wpu]; by_cases haEq : ap = lhs
-                · refine jnz_p haEq ?_; subst ap
-                  refine wpCall env.hGet <| ops.level_imax_rhs_ok houtR hm1 fun bp hbp => ?_
-                  fsimp [wpu]; by_cases hbEq : bp = rhs
-                  · refine jnz_p hbEq ?_; subst bp
-                    have ha : a = u1 := hdet s1 _ a u1 hap hu1p
-                    have hb : b = u2 := hdet s1 _ b u2 hbp hu2p
-                    subst ha; subst hb
-                    exact wpCall env.hDec <| W.dec_ok (W.valid_of_realL houtR) hm1
-                      fun _ s2 m2 hst2 hm2 => wpCall env.hInc <| W.inc_ok
-                        (W.valid_mono hst2 (W.valid_of_realL horig)) hm2 fun s3 m3 hst3 hm3 =>
-                        hJ4 origp s3 m3 (W.step_trans hst2 hst3) hm3
-                          (if h0 : origp = 0#64 then Or.inl h0 else Or.inr ⟨h0,
-                            by rw [hlout]; exact W.realL_mono (W.step_trans hst2 hst3) horig⟩)
-                  · exact jnz_np hbEq hkeep
-                · exact jnz_np haEq hkeep
-              · rw [hlout] at htEq; dsimp [lkLevelTag] at htEq; exact absurd htEq (by decide)
-            | _ =>
-              rw [hlout] at htEq; cases isMax <;> dsimp [lkLevelTag] at htEq <;>
-                exact absurd htEq (by decide)
-          · exact jnz_np htEq hkeep
-        · exact jnz_np hns hkeep
-      · exact jnz_np hrEq hkeep
-    · exact jnz_np hlEq hkeep
+/-! ### 4.3 Ascent: Binary (`max`/`imax`) Pointer-Sharing Check & Full Ascent -/
 
 private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
     {B L Jc : Cont InstLoopTs} {Ja : Cont InstAscTs} {st : LkInstLoopSt σ}
     {fr : LkInstFrame} {rest : List LkInstFrame} {m : Mem 64}
     (hdet : ∀ s' p a b, W.RealL s' a p → W.RealL s' b p → a = b)
+    (hred0 : u0.IsReduced)
     (hvOff : ∀ v ∈ lvs, v.getOffset < 2 ^ 63) (hps : lps ≠ []) (hvs : lvs ≠ [])
     (hinv : LkInstLoopInv W s0 ext0 u0 lps lvs st)
     (hfrEq : st.frames = fr :: rest) (hoom0 : st.oom = 0#32) (hhr1 : st.hasRes = 1#32)
@@ -1117,7 +1004,10 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
   rcases hinv with ⟨hstep0, hstk0, hstkNone, hflen, htopLe, hcapPos, hcapLe, hstkCapLe,
     hstkCapLt, hstkFit, htotLen, _, hok, _⟩
   obtain ⟨_, hfrs, _, hhr1Ok⟩ := hok hoom0
-  have hresR := hhr1Ok hhr1; rw [hfrEq] at hfrs hflen htotLen
+  have hresR := hhr1Ok hhr1
+  have hfrRed : fr.orig.IsReduced :=
+    (lkInstFramesOk_reduced hred0 hfrs).2 fr (by rw [hfrEq]; exact List.mem_cons_self)
+  rw [hfrEq] at hfrs hflen htotLen
   rcases hfrs with ⟨⟨horigR, horigHp, horigD, hstWf⟩, hexp, _⟩
   simp only [List.length_cons] at hflen htotLen
   obtain ⟨htpSub, _⟩ := lkInst_pop_arith (fr := fr) hflen htotLen
@@ -1134,7 +1024,6 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
   have hm_w : (W.Inv st.stW (AllocMap.insert ext0 st.stk st.stkCap) ⋆
       (bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ st.tail) ⋆ F)) m := by
     fperm hm
-  refine wpCall env.hTag <| ops.level_tag_ok horigR hm_w ?_
   have hbin : ∃ (isMax : Bool) (u1 u2 : LkLevel),
       fr.orig = (if isMax then .max u1 u2 else .imax u1 u2) ∧
       u1.structDepth < 2 ^ 63 ∧ u2.structDepth < 2 ^ 63 ∧
@@ -1166,18 +1055,15 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
     · rw [hfrOrigEq] at horigHp ⊢
       exact (lkLevel_substParams_ctors hps hvs).2.2.1 u1 u2 horigHp
   let lout := fr.orig.substParams lps lvs
-  refine wp_join_state1 (t := i64) (α := BitVec 64 × σ) Prod.fst
-    (fun p m1 => W.Step st.stW p.2 ∧
-      (W.Inv p.2 (AllocMap.insert ext0 st.stk st.stkCap) ⋆
-        (bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ st.tail) ⋆ F)) m1 ∧
-      (p.1 = 0#64 ∨ (p.1 ≠ 0#64 ∧ W.RealL p.2 lout p.1))) ?_ ?_
-  · rintro _J3 ⟨out, s1⟩ m1 ⟨hst1, hm1, hout⟩
+  refine wp_join_state1 (t := i32) (α := BitVec 32) id
+    (fun unc m1 => m1 = m ∧ (unc = 0#32 ∨ (unc = 1#32 ∧ lout = fr.orig))) ?_ ?_
+  · rintro _Junc unc m1 ⟨hm1Eq, hunc⟩; subst hm1Eq
     refine wp_join_state1 (t := i64) (α := BitVec 64 × σ) Prod.fst
       (fun p m2 => W.Step st.stW p.2 ∧
         (W.Inv p.2 (AllocMap.insert ext0 st.stk st.stkCap) ⋆
           (bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ st.tail) ⋆ F)) m2 ∧
         (p.1 = 0#64 ∨ (p.1 ≠ 0#64 ∧ W.RealL p.2 lout p.1))) ?_ ?_
-    · rintro _J4 ⟨out', s2⟩ m2 ⟨hst2', hm2, hout'⟩
+    · rintro _Jout ⟨out', s2⟩ m2 ⟨hst2', hm2, hout'⟩
       refine wpCall env.hDec <| W.dec_ok (W.valid_mono hst2' (W.valid_of_realL hlhsR)) hm2
         fun _ s3 m3 hst3 hm3 => wpCall env.hDec <| W.dec_ok
           (W.valid_mono (W.step_trans hst2' hst3) (W.valid_of_realL hresR)) hm3
@@ -1204,30 +1090,69 @@ private theorem lk_inst_ascent_bin_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOp
               (by rcases hout' with h0 | ⟨_, hr⟩; exact absurd h0 ho0
                   exact W.realL_mono (W.step_trans hst3 hst4) hr))
             hm4p rfl rfl))
-    · intro J4 hJ4
-      have htEq : lkLevelTag fr.orig = if isMax then 2#32 else 3#32 := by
-        rw [hfrOrigEq]; cases isMax <;> rfl
-      rw [htEq]
-      exact lk_inst_bin_share_wp (isMax := isMax) env ops hdet
-        (W.realL_mono hst1 (hfrOrigEq ▸ horigR)) (W.realL_mono hst1 hlhsR)
-        (W.realL_mono hst1 hresR) hloutEq hout hm1
-        fun out' s2 m2 hst12 hm2 hout' => hJ4 (out', s2) m2 ⟨W.step_trans hst1 hst12, hm2, hout'⟩
-  · intro J3 hJ3
-    have ho1 := lkLevel_substParams_getOffset_lt u1 lps lvs hu1D hvOff
-    have ho2 := lkLevel_substParams_getOffset_lt u2 lps lvs hu2D hvOff
-    cases isMax
-    · rw [hfrOrigEq]; dsimp [lkLevelTag]; fsimp [wpu]; refine jnz_np (by decide) ?_
-      exact wpCall env.hMkIMax ⟨σ, W, ops, st.stW, AllocMap.insert ext0 st.stk st.stkCap,
-        u1.substParams lps lvs, u2.substParams lps lvs, _, ho1, ho2, hm_w, hlhsR, hresR,
-        fun r s1 m1 hst1 hm1 hr => hJ3 (r, s1) m1 ⟨hst1, hm1, by simpa [lout, hloutEq] using hr⟩⟩
-    · rw [hfrOrigEq]; dsimp [lkLevelTag]; fsimp [wpu]
-      exact wpCall env.hMkMax ⟨σ, W, ops, st.stW, AllocMap.insert ext0 st.stk st.stkCap,
-        u1.substParams lps lvs, u2.substParams lps lvs, _, ho1, ho2, hm_w, hlhsR, hresR,
-        fun r s1 m1 hst1 hm1 hr => hJ3 (r, s1) m1 ⟨hst1, hm1, by simpa [lout, hloutEq] using hr⟩⟩
+    · intro Jout hJout
+      fsimp [wpu]; rcases hunc with rfl | ⟨rfl, hloutOrig⟩
+      · refine jnz_ne_f rfl ?_
+        refine wpCall env.hTag <| ops.level_tag_ok horigR hm_w ?_
+        refine wp_join_state1 (t := i64) (α := BitVec 64 × σ) Prod.fst
+          (fun p m2 => W.Step st.stW p.2 ∧
+            (W.Inv p.2 (AllocMap.insert ext0 st.stk st.stkCap) ⋆
+              (bytes st.stk (bytes64 (instFramesWords (fr :: rest).reverse) ++ st.tail) ⋆ F)) m2 ∧
+            (p.1 = 0#64 ∨ (p.1 ≠ 0#64 ∧ W.RealL p.2 lout p.1)))
+          (fun _ p m2 hp => hJout p m2 hp) fun Jmk hJmk => ?_
+        have ho1 := lkLevel_substParams_getOffset_lt u1 lps lvs hu1D hvOff
+        have ho2 := lkLevel_substParams_getOffset_lt u2 lps lvs hu2D hvOff
+        cases isMax
+        · rw [hfrOrigEq]; dsimp [lkLevelTag]; fsimp [wpu]; refine jnz_np (by decide) ?_
+          exact wpCall env.hMkIMax ⟨σ, W, ops, st.stW, AllocMap.insert ext0 st.stk st.stkCap,
+            u1.substParams lps lvs, u2.substParams lps lvs, _, ho1, ho2, hm_w, hlhsR, hresR,
+            fun r s1 m1 hst1 hm1 hr =>
+              hJmk (r, s1) m1 ⟨hst1, hm1, by simpa [lout, hloutEq] using hr⟩⟩
+        · rw [hfrOrigEq]; dsimp [lkLevelTag]; fsimp [wpu]
+          exact wpCall env.hMkMax ⟨σ, W, ops, st.stW, AllocMap.insert ext0 st.stk st.stkCap,
+            u1.substParams lps lvs, u2.substParams lps lvs, _, ho1, ho2, hm_w, hlhsR, hresR,
+            fun r s1 m1 hst1 hm1 hr =>
+              hJmk (r, s1) m1 ⟨hst1, hm1, by simpa [lout, hloutEq] using hr⟩⟩
+      · refine jnz_ne_t (by decide) ?_
+        exact wpCall env.hInc <| W.inc_ok (W.valid_of_realL horigR) hm_w fun s1 m1 hst1 hm1 =>
+          hJout (fr.origp, s1) m1 ⟨hst1, hm1,
+            if h0 : fr.origp = 0#64 then Or.inl h0
+            else Or.inr ⟨h0, hloutOrig ▸ W.realL_mono hst1 horigR⟩⟩
+  · intro Junc hJunc
+    have getOrig0 : ∀ Q' : Post [i64], (∀ p, W.RealL st.stW u1 p → Q' (p, ()) m) →
+        lkCtorGetSpec (fr.origp, 0#32, ()) m Q' X := fun Q' hk => by
+      cases isMax
+      · exact ops.level_imax_lhs_ok (hfrOrigEq ▸ horigR) hm_w hk
+      · exact ops.level_max_lhs_ok (hfrOrigEq ▸ horigR) hm_w hk
+    have getOrig1 : ∀ Q' : Post [i64], (∀ p, W.RealL st.stW u2 p → Q' (p, ()) m) →
+        lkCtorGetSpec (fr.origp, 1#32, ()) m Q' X := fun Q' hk => by
+      cases isMax
+      · exact ops.level_imax_rhs_ok (hfrOrigEq ▸ horigR) hm_w hk
+      · exact ops.level_max_rhs_ok (hfrOrigEq ▸ horigR) hm_w hk
+    refine wpCall env.hGet <| getOrig0 _ fun u1p hu1p => ?_; fsimp [wpu]
+    by_cases hlEq : fr.lhs = u1p
+    · refine jnz_p hlEq ?_; subst u1p
+      refine wp_join_state1 (t := i32) (α := BitVec 32) id
+        (fun unc m1 => m1 = m ∧ (unc = 0#32 ∨ (unc = 1#32 ∧ lout = fr.orig)))
+        (fun _ unc m1 h => hJunc unc m1 h) fun Junc2 hJunc2 => ?_
+      refine wpCall env.hGet <| getOrig1 _ fun u2p hu2p => ?_; fsimp [wpu]
+      by_cases hrEq : st.res = u2p
+      · refine jnz_p hrEq ?_; subst u2p
+        have hu1Eq : u1.substParams lps lvs = u1 := hdet st.stW fr.lhs _ _ hlhsR hu1p
+        have hu2Eq : u2.substParams lps lvs = u2 := hdet st.stW st.res _ _ hresR hu2p
+        have hloutOrig : lout = fr.orig := by
+          dsimp only [lout]; rw [hloutEq, hu1Eq, hu2Eq, hfrOrigEq]
+          cases isMax <;> rw [hfrOrigEq] at hfrRed
+          · exact hfrRed.2.2
+          · exact hfrRed.2.2
+        exact hJunc2 1#32 m ⟨rfl, Or.inr ⟨rfl, hloutOrig⟩⟩
+      · exact jnz_np hrEq (hJunc2 0#32 m ⟨rfl, Or.inl rfl⟩)
+    · exact jnz_np hlEq (hJunc 0#32 m ⟨rfl, Or.inl rfl⟩)
 
 private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
     {B L Jc : Cont InstLoopTs} {st : LkInstLoopSt σ} {m : Mem 64}
     (hdet : ∀ s' p a b, W.RealL s' a p → W.RealL s' b p → a = b)
+    (hred0 : u0.IsReduced)
     (hvOff : ∀ v ∈ lvs, v.getOffset < 2 ^ 63) (hps : lps ≠ []) (hvs : lvs ≠ [])
     (hinv : LkInstLoopInv W s0 ext0 u0 lps lvs st)
     (hoom0 : st.oom = 0#32) (hhr1 : st.hasRes = 1#32) (hm : LkInstLoopMem W ext0 F st m)
@@ -1394,7 +1319,7 @@ private theorem lk_inst_ascent_wp (env : LkInstEnv Γ) (ops : LkLevelWorldOps W)
       have hJa2' : InstAscContOk W s0 ext0 u0 lps lvs F st Ja2 :=
         fun st' m' hmt hi' hm' hce hse => hJa2 _ m' (hJa' st' m' hmt hi' hm' hce hse)
       exact lk_inst_ascent_bin_wp (u0p := u0p) (psp := psp) (vsp := vsp) (sraw := sraw)
-        (B := B) (L := L) (Jc := Jc) (Ja := Ja2) env ops hdet hvOff hps hvs
+        (B := B) (L := L) (Jc := Jc) (Ja := Ja2) env ops hdet hred0 hvOff hps hvs
         hinvFull hfrEq hoom0 hhr1 hst2 (by unfold LkInstLoopMem; rw [hfrEq]; exact hm) hJa2'
 end InstLoopHelpers
 
@@ -1419,7 +1344,7 @@ theorem lk_level_instantiate_wp (Γ : Env)
       Func.wp Γ lk_level_instantiate.body xs m Q X := by
   dsimp [lk_level_instantiate]
   rintro ⟨rt, pool, u0p, psp, vsp, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, ops, s0, ext0, u0, lps, lvs, F, hdet, hd0, hvOff, hm0, hu0R, hpsR, hvsR, hQ0⟩
+    ⟨σ, W, ops, s0, ext0, u0, lps, lvs, F, hdet, hred0, hd0, hvOff, hm0, hu0R, hpsR, hvsR, hQ0⟩
   let env : LkInstEnv Γ :=
     ⟨hRealloc, hFree, hTag, hGet, hInc, hDec, hHasP, hLkP, hMkSucc, hMkMax, hMkIMax⟩
   unfold Func.wp lk_level_instantiate_body
@@ -1492,7 +1417,7 @@ theorem lk_level_instantiate_wp (Γ : Env)
                 hm2 hL hJc'
             · refine jnz_f (by dsimp only [Arg.val]; rw [hhr1]; decide) ?_
               exact lk_inst_ascent_wp (u0p := u0p) (psp := psp) (vsp := vsp) (sraw := sraw)
-                (B := B) (L := L) (Jc := Jc) env ops hdet hvOff hpsNil hvsNil hinv hoom0 hhr1
+                (B := B) (L := L) (Jc := Jc) env ops hdet hred0 hvOff hpsNil hvsNil hinv hoom0 hhr1
                 hm2 hB' hJc'
           · exact jnz_f (by dsimp only [Arg.val]; rw [hoom1]; decide)
               (hB' st m2 ⟨hinv, fun h => by rw [hoom1] at h; cases h⟩ hm2)
@@ -1623,7 +1548,7 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
       Func.wp Γ lk_level_list_instantiate.body xs m Q X := by
   dsimp [lk_level_list_instantiate]
   rintro ⟨rt, pool, us0p, psp, vsp, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, ops, s0, ext, lus0, lps, lvs, F, hdet, hd0, hvOff, hm0, hus0R, hpsR, hvsR, hQ0⟩
+    ⟨σ, W, ops, s0, ext, lus0, lps, lvs, F, hdet, hred0, hd0, hvOff, hm0, hus0R, hpsR, hvsR, hQ0⟩
   unfold Func.wp lk_level_list_instantiate_body
   refine wp_join_state0 (α := Unit)
     (fun _ m' => m' = m0 ∧ (lus0 = [] ∨ lps = [] ∨ lvs = []))
@@ -1724,7 +1649,8 @@ theorem lk_level_list_instantiate_wp (Γ : Env)
               refine wpCall hGet <| ops.list_level_hd_ok hrem2 (by fperm hm2 :
                   (W.Inv sw _ ⋆ (bytes raw _ ⋆ F)) m2) fun orig horig =>
                 wpCall hInst ⟨σ, W, ops, sw, AllocMap.insert ext raw cap, hd, lps, lvs,
-                  bytes raw (bytes64 (filled.map Prod.fst) ++ tail2) ⋆ F, hdet, hd0 hd hhdMem,
+                  bytes raw (bytes64 (filled.map Prod.fst) ++ tail2) ⋆ F, hdet,
+                  hred0 hd hhdMem, hd0 hd hhdMem,
                   hvOff, (by fperm hm2), horig, W.realNList_mono hsw hpsR,
                   W.realLList_mono hsw hvsR, fun nu sw1 m3 hst1 hm3 hnu => ?_⟩
               have hsw1 := W.step_trans hsw hst1
