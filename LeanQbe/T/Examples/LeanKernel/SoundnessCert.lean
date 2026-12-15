@@ -129,8 +129,10 @@ The following components lie outside the machine-checked proofs in this file and
    `lk_cpp0_whnf[_core]_accel_*` is parametric over the callback contract `hjitCb`.
 4. **`RoEnv ↔ LkEnv` Split-View & Trusted Pins Table:** `Accel/Hook` inspects upstream Lean's
    `Kernel.Environment` (`RoEnv`), distinct from LeanKernel's mutable `LkEnv`; the host C++17 shim
-   and `lk_trusted_pins.c/.o` are trusted to populate complete pins (including `LK_PIN_KIND_QUOT`
-   for `Quot`/`Quot.mk`/`Quot.lift`/`Quot.ind` and `env.quotInit == 1`).
+   and `lk_trusted_pins.c/.o` are trusted to populate complete pins — including `LK_PIN_KIND_QUOT`
+   for `Quot`/`Quot.mk`/`Quot.lift`/`Quot.ind` (with `env.quotInit == 1`) AND canonical `std3`
+   axiom types via `LK_PIN_KIND_THM_OR_STUB` / `EnvPinned` (since `ProofGate` C0 checks `std3`
+   axiom names while `TypeChecker/Spec` additionally verifies exact canonical types).
 5. **OS / Linker / Hardware Runtime Boundary:** `ld.lld --wrap=`, Linux `mmap(RW)` →
    `mprotect(RX)` W^X transitions, AArch64 I-cache flush (`__builtin___clear_cache`), upstream
    `libleancpp.a`/`.olean` loader, and Kraken ISA (`byteSem`) fidelity to physical CPU silicon.
@@ -542,7 +544,7 @@ theorem lkKernel_modeV_accel_preserves_consistency.{u}
 /-- Single machine-checked, arch-free, `<= std3` master witness bundling EVERY closed
 `ModuleOk` certificate across `Runtime`, `Core`, `Env`, `Quot`, `AddDecl`, `Inductive`,
 `LocalCtx`, `AccelHook`, `TypeChecker`, and `DispatchWp`, plus `Elf64Sound` corollaries,
-all 3 Mode-V gate refutations, Phase 1/2 inductive soundness, and concrete `envPreludeFullStd3`
+all 10 Mode-V gate refutations, Phase 1/2 inductive soundness, and concrete `envPreludeFullStd3`
 consistency witnesses (both bounded `Sort 0..8` and unbounded `OmegaInaccessible`). -/
 structure LkKernelMasterCertBundle.{u} : Prop where
   -- Closed whole-module `ModuleOk` certificates (`0` externs, `0` exits, `XPost := False`)

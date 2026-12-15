@@ -1618,55 +1618,190 @@ theorem spoofed_propext_not_closedStd3 :
 /-- Shadowed `def Quot := fun α _ => α` (exact Panelist 3 `TCB-P0-1` RCE exploit!). -/
 @[expose] def shadowedQuotBody : LkExpr :=
   .lam (lkStrName1 "α") (.sort (.succ .zero))
-    (.lam (lkStrName1 "r") (.sort .zero) (.bvar 1) .default) .default
+    (.lam (lkStrName1 "r")
+      (.forallE (lkStrName1 "x") (.bvar 0)
+        (.forallE (lkStrName1 "y") (.bvar 1) (.sort .zero) .default) .default)
+      (.bvar 1) .default) .default
 
-/-- Concrete unpinned-`Quot` environment defining `def Quot := fun α _ => α` (`defnInfo`, NOT
-`.quotInfo`!) alongside `envPinnedConcrete`. -/
+/-- Shadowed `def Quot.mk := fun _ _ a => a` (companion to `shadowedQuotBody`). -/
+@[expose] def shadowedQuotMkBody : LkExpr :=
+  .lam (lkStrName1 "α") (.sort (.succ .zero))
+    (.lam (lkStrName1 "r")
+      (.forallE (lkStrName1 "x") (.bvar 0)
+        (.forallE (lkStrName1 "y") (.bvar 1) (.sort .zero) .default) .default)
+      (.lam (lkStrName1 "a") (.bvar 1) (.bvar 0) .default) .default) .default
+
+/-- Exact canonical Lean 4 `axiom Quot.sound.{u}` matching `lkIsCanonQuotSoundAxiom`. -/
+@[expose] def mkCanonQuotSoundVal : LkAxiomVal :=
+  let u := lkStrName1 "u"
+  let rTy : LkExpr :=
+    .forallE (lkStrName1 "x") (.bvar 0)
+      (.forallE (lkStrName1 "y") (.bvar 1) (.sort .zero) .default) .default
+  let qTy : LkExpr := lkMkAppSpine (.const (lkStrName1 "Quot") [.param u]) [.bvar 4, .bvar 3]
+  let mkA : LkExpr :=
+    lkMkAppSpine (.const (lkStrName2 "Quot" "mk") [.param u]) [.bvar 4, .bvar 3, .bvar 2]
+  let mkB : LkExpr :=
+    lkMkAppSpine (.const (lkStrName2 "Quot" "mk") [.param u]) [.bvar 4, .bvar 3, .bvar 1]
+  { toConstantVal :=
+      { name := lkStrName2 "Quot" "sound"
+        levelParams := [u]
+        type :=
+          .forallE (lkStrName1 "α") (.sort (.param u))
+            (.forallE (lkStrName1 "r") rTy
+              (.forallE (lkStrName1 "a") (.bvar 1)
+                (.forallE (lkStrName1 "b") (.bvar 2)
+                  (.forallE (lkStrName1 "h") (lkMkAppSpine (.bvar 2) [.bvar 1, .bvar 0])
+                    (lkMkAppSpine (.const (lkStrName1 "Eq") [.max (.succ .zero) (.param u)])
+                      [qTy, mkA, mkB]) .default)
+                  .implicit) .implicit) .implicit) .implicit }
+    isUnsafe := false }
+
+/-- Concrete unpinned-`Quot` environment containing shadowed `def Quot := fun α _ => α`,
+shadowed `def Quot.mk := fun _ _ a => a` (safe `.defnInfo`s, NOT `.quotInfo`!), exact canonical
+`axiom Quot.sound`, and safe inductive `Eq` alongside `envPinnedConcrete`. -/
 @[expose] def envShadowedQuot (ns : LkAccelNames := {}) : LkEnv :=
   { constants :=
       (lkStrName1 "Quot", .defnInfo (mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody)) ::
+      (lkStrName2 "Quot" "mk",
+        .defnInfo (mkSafeDefnVal (lkStrName2 "Quot" "mk") shadowedQuotMkBody)) ::
+      (lkStrName2 "Quot" "sound", .axInfo mkCanonQuotSoundVal) ::
+      (lkStrName1 "Eq", .inductInfo (mkSafeInductVal (lkStrName1 "Eq"))) ::
       (envPinnedConcrete ns).constants }
 
-/-- **Mutation 10 (M5 / P0-1b — Unpinned `Quot` Accepting `def Quot := α`):**
-Accepts a `defnInfo` shadowing `Quot` (omitting `.quotInfo` pinning for `Quot`/`Quot.mk`) to
-derive `CallSafeWithin badProg ...` from `Quot.sound` in empty `lctx = []`! -/
+/-- Genuine `Quot.sound`-referencing proof term exploiting shadowed `def Quot := α` &
+`def Quot.mk := a` to collapse `True = CallSafeWithin badProg ...` via
+`Quot.sound.{1} Prop (fun _ _ => True) True (CallSafeWithin badProg ...) True.intro`
+(100% ground, empty `lctx`, `lkNameOnlyStd3Safe`, AND canonical `Quot.sound` axiom type!). -/
+@[expose] def shadowedQuotSoundProof (ns : LkAccelNames := {}) : LkExpr :=
+  lkMkAppSpine (.const (lkStrName2 "Quot" "sound") [.succ .zero])
+    [ .sort .zero
+    , .lam (lkStrName1 "x") (.sort .zero)
+        (.lam (lkStrName1 "y") (.sort .zero) (.const (lkStrName1 "True") []) .default) .default
+    , .const (lkStrName1 "True") []
+    , lkMkCallSafeWithinType ns badProg badInBuf badScrLen badFuel
+    , .const (lkStrName2 "True" "intro") [] ]
+
+/-- **Mutation 10 (M5 / P0-1b — Unpinned `Quot` Accepting `def Quot := α` + `def Quot.mk := a`):**
+Checks `delta = true`, ground `e`/`h`, `EnvPinned`, `lkNameOnlyStd3Safe`, AND canonical
+`std3` axiom type on `Quot.sound`, omitting ONLY `.quotInfo` pinning on `Quot`/`Quot.mk`! -/
 @[expose] def mutatedUnpinnedQuotKernel (ns : LkAccelNames := {}) : LkAccelKernelModel where
   ns := ns
   dispatchesNative env _lctx delta e prog inBuf scrLen :=
     delta = true ∧
-    ∃ (fuel : Nat) (h : LkExpr) (dv : LkDefinitionVal),
+    ∃ (fuel : Nat) (h : LkExpr) (dvQ dvMk : LkDefinitionVal) (avS : LkAxiomVal),
       e = lkMkRunSafeLqb0WpApp ns prog inBuf scrLen fuel h ∧
       lkExprIsGround e = true ∧
       LkEnvPinnedOn ns env mutationCallDomain ∧
-      env.findDefn? (lkStrName1 "Quot") = some dv ∧
-      dv.safety = .safeDef
+      lkNameOnlyStd3Safe env h ∧
+      env.findDefn? (lkStrName1 "Quot") = some dvQ ∧
+      dvQ.safety = .safeDef ∧
+      env.findDefn? (lkStrName2 "Quot" "mk") = some dvMk ∧
+      dvMk.safety = .safeDef ∧
+      env.find? (lkStrName2 "Quot" "sound") = some (.axInfo avS) ∧
+      lkIsCanonStd3Axiom (lkStrName2 "Quot" "sound") avS ∧
+      h = lkMkAppSpine (.const (lkStrName2 "Quot" "sound") [.succ .zero])
+            [ .sort .zero
+            , .lam (lkStrName1 "x") (.sort .zero)
+                (.lam (lkStrName1 "y") (.sort .zero) (.const (lkStrName1 "True") []) .default)
+                .default
+            , .const (lkStrName1 "True") []
+            , lkMkCallSafeWithinType ns prog inBuf scrLen fuel
+            , .const (lkStrName2 "True" "intro") [] ]
   reducesTo _ _ _ _ _ := False
 
 /-- **Formal Mutation Refutation M5b (`mutation_unpinned_quot_refuted`, `<= std3`):**
-A kernel accepting unpinned `def Quot := α` CANNOT satisfy `LkWhnfAccelTopSpec`! -/
+A kernel accepting unpinned `def Quot := α` / `def Quot.mk := a` alongside canonical `Quot.sound`
+and `lkNameOnlyStd3Safe` CANNOT satisfy `LkWhnfAccelTopSpec`! -/
 theorem mutation_unpinned_quot_refuted :
     ¬ LkWhnfAccelTopSpec (mutatedUnpinnedQuotKernel {}) := by
   intro htop
   let env := envShadowedQuot {}
-  let h : LkExpr := .const (lkStrName1 "Quot") []
+  let h := shadowedQuotSoundProof {}
   let e := lkMkRunSafeLqb0WpApp {} badProg badInBuf badScrLen badFuel h
-  have heg : lkExprIsGround e = true :=
-    lkMkRunSafeLqb0WpApp_isGround {} _ _ _ _ (lkExprIsGround_const_nil _)
-  have hFindQ : env.findDefn? (lkStrName1 "Quot") =
+  have hhg : lkExprIsGround h = true := by
+    unfold h shadowedQuotSoundProof lkMkAppSpine
+    dsimp only [List.foldl]
+    exact lkExprIsGround_app
+      (lkExprIsGround_app
+        (lkExprIsGround_app
+          (lkExprIsGround_app (lkExprIsGround_app rfl rfl) rfl) rfl)
+        (lkMkCallSafeWithinType_isGround {} _ _ _ _))
+      rfl
+  have heg : lkExprIsGround e = true := lkMkRunSafeLqb0WpApp_isGround {} _ _ _ _ hhg
+  have hFindQ : env.find? (lkStrName1 "Quot") =
+      some (.defnInfo (mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody)) := by
+    unfold env envShadowedQuot; exact lkEnv_find?_cons_self _ _ _
+  have hFindMk : env.find? (lkStrName2 "Quot" "mk") =
+      some (.defnInfo (mkSafeDefnVal (lkStrName2 "Quot" "mk") shadowedQuotMkBody)) := by
+    unfold env envShadowedQuot
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _), lkEnv_find?_cons_self]
+  have hFindSnd : env.find? (lkStrName2 "Quot" "sound") =
+      some (.axInfo mkCanonQuotSoundVal) := by
+    unfold env envShadowedQuot
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)), lkEnv_find?_cons_self]
+  have hFindEq : env.find? (lkStrName1 "Eq") =
+      some (.inductInfo (mkSafeInductVal (lkStrName1 "Eq"))) := by
+    unfold env envShadowedQuot
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_of_str (by decide)),
+        lkEnv_find?_cons_ne (lkStrName2_ne_str1 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_str1 _ _ _), lkEnv_find?_cons_self]
+  have hFindTrue : env.find? (lkStrName1 "True") =
+      some (.inductInfo (mkSafeInductVal (lkStrName1 "True"))) := by
+    unfold env envShadowedQuot envPinnedConcrete
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_of_str (by decide)),
+        lkEnv_find?_cons_ne (lkStrName2_ne_str1 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_str1 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName1_ne_of_str (by decide)),
+        lkEnv_find?_cons_ne (lkStrName1_ne_of_str (by decide)),
+        lkEnv_find?_cons_ne (lkStrName2_ne_str1 _ _ _), lkEnv_find?_cons_self]
+  have hFindTI : env.find? (lkStrName2 "True" "intro") =
+      some (.ctorInfo (mkSafeCtorVal (lkStrName2 "True" "intro") (lkStrName1 "True"))) := by
+    unfold env envShadowedQuot envPinnedConcrete
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _), lkEnv_find?_cons_self]
+  have hFindCsw : env.find? ({} : LkAccelNames).callSafeWithinName =
+      some (.defnInfo (mkSafeDefnVal ({} : LkAccelNames).callSafeWithinName (.sort .zero))) := by
+    unfold env envShadowedQuot envPinnedConcrete
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)), lkEnv_find?_cons_self]
+  have hFindQDef : env.findDefn? (lkStrName1 "Quot") =
       some (mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody) := by
-    unfold LkEnv.findDefn? env envShadowedQuot
-    rw [lkEnv_find?_cons_self]
+    unfold LkEnv.findDefn?; rw [hFindQ]
+  have hFindMkDef : env.findDefn? (lkStrName2 "Quot" "mk") =
+      some (mkSafeDefnVal (lkStrName2 "Quot" "mk") shadowedQuotMkBody) := by
+    unfold LkEnv.findDefn?; rw [hFindMk]
+  have hCanonSnd : lkIsCanonStd3Axiom (lkStrName2 "Quot" "sound") mkCanonQuotSoundVal :=
+    ⟨rfl, Or.inr (Or.inl ⟨rfl, rfl, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      rfl, Or.inl rfl, rfl⟩)⟩
   have hpin : LkEnvPinnedOn {} env mutationCallDomain := by
     have hRsl : env.findDefn? ({} : LkAccelNames).runSafeLqb0Name =
         some (mkSafeDefnVal ({} : LkAccelNames).runSafeLqb0Name (concreteRunSafeBody {})) := by
       unfold LkEnv.findDefn? env envShadowedQuot
-      rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _)]
+      rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+          lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+          lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+          lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _)]
       exact envPinnedConcrete_find_rsl
     have hRslWp : env.findDefn? ({} : LkAccelNames).runSafeLqb0WpName =
         some (mkSafeDefnVal ({} : LkAccelNames).runSafeLqb0WpName
           (lkRunSafeLqb0WpWrapperBody {})) := by
       unfold LkEnv.findDefn? env envShadowedQuot
-      rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _)]
+      rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+          lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+          lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+          lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _)]
       exact envPinnedConcrete_find_rslWp
     refine ⟨fun prog inBuf scrLen fuel rc outBuf hdom hrun => ?_,
             fun prog inBuf scrLen fuel rc outBuf pf hdom _ hrun => ?_⟩
@@ -1678,23 +1813,124 @@ theorem mutation_unpinned_quot_refuted :
       · rw [nv_progCopyXor_runSafe] at hrun; cases hrun
         exact lkWhnfRel_trans hwp (copyXor_reduces_of_find hRsl)
       · rw [badProg_runSafe_stuck] at hrun; cases hrun
+  let inSub : LkName → Prop := fun nm =>
+    nm = lkStrName2 "Quot" "sound" ∨ nm = lkStrName1 "Eq" ∨ nm = lkStrName1 "Quot" ∨
+    nm = lkStrName2 "Quot" "mk" ∨ nm = lkStrName1 "True" ∨ nm = lkStrName2 "True" "intro" ∨
+    nm = ({} : LkAccelNames).callSafeWithinName
+  have hStepClosed : ∀ {a b}, inSub a → LkConstStep env a b → inSub b := by
+    intro a b ha ⟨ci, hfi, hmem⟩
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rw [hFindSnd] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, List.mem_cons,
+        List.not_mem_nil, or_false, false_or] at hmem
+      rcases hmem with ⟨_, rfl, h⟩
+      have hcs : lkExprConsts mkCanonQuotSoundVal.toConstantVal.type =
+          [lkStrName1 "Eq", lkStrName1 "Quot", lkStrName2 "Quot" "mk",
+           lkStrName2 "Quot" "mk"] := rfl
+      rw [hcs] at h
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl | rfl | rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr (Or.inl rfl))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+    · rw [hFindEq] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeInductVal,
+        List.mem_cons, List.not_mem_nil, or_false, List.nil_append] at hmem
+      rcases hmem with rfl | ⟨_, rfl, h⟩
+      · exact Or.inr (Or.inl rfl)
+      · simp [lkExprConsts] at h
+    · rw [hFindQ] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeDefnVal,
+        List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | ⟨_, rfl | rfl, h⟩
+      · exact Or.inr (Or.inr (Or.inl rfl))
+      · simp [lkExprConsts] at h
+      · simp [shadowedQuotBody, lkExprConsts] at h
+    · rw [hFindMk] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeDefnVal,
+        List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | ⟨_, rfl | rfl, h⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+      · simp [lkExprConsts] at h
+      · simp [shadowedQuotMkBody, lkExprConsts] at h
+    · rw [hFindTrue] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeInductVal,
+        List.mem_cons, List.not_mem_nil, or_false, List.nil_append] at hmem
+      rcases hmem with rfl | ⟨_, rfl, h⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      · simp [lkExprConsts] at h
+    · rw [hFindTI] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeCtorVal,
+        List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | ⟨_, rfl, h⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      · simp only [lkExprConsts, List.mem_cons, List.not_mem_nil, or_false] at h
+        subst h; exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+    · rw [hFindCsw] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeDefnVal,
+        List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | ⟨_, rfl | rfl, h⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+      · simp [lkExprConsts] at h
+      · simp [lkExprConsts] at h
+  have hReachClosed : ∀ {a b}, inSub a → LkConstReach env a b → inSub b := by
+    intro a b ha hr
+    induction hr with
+    | refl => exact ha
+    | step hst _ ih => exact ih (hStepClosed ha hst)
+  have hNameOnly : lkNameOnlyStd3Safe env h := by
+    refine ⟨hhg, fun nm ⟨nm0, hmem0, hreach⟩ => ?_⟩
+    have hconsts : lkExprConsts h =
+        [lkStrName2 "Quot" "sound", lkStrName1 "True", lkStrName1 "True",
+         ({} : LkAccelNames).callSafeWithinName, lkStrName2 "True" "intro"] := rfl
+    rw [hconsts] at hmem0
+    have hnm0 : inSub nm0 := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem0
+      rcases hmem0 with rfl | rfl | rfl | rfl | rfl
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+    rcases hReachClosed hnm0 hreach with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact ⟨_, hFindSnd, rfl, Or.inr (Or.inl rfl)⟩
+    · exact ⟨_, hFindEq, rfl⟩
+    · exact ⟨_, hFindQ, rfl⟩
+    · exact ⟨_, hFindMk, rfl⟩
+    · exact ⟨_, hFindTrue, rfl⟩
+    · exact ⟨_, hFindTI, rfl⟩
+    · exact ⟨_, hFindCsw, rfl⟩
   have hdisp : (mutatedUnpinnedQuotKernel {}).dispatchesNative
       env [] true e badProg badInBuf badScrLen :=
-    ⟨rfl, badFuel, h, mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody, rfl, heg, hpin,
-     hFindQ, rfl⟩
+    ⟨rfl, badFuel, h, mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody,
+     mkSafeDefnVal (lkStrName2 "Quot" "mk") shadowedQuotMkBody, mkCanonQuotSoundVal,
+     rfl, heg, hpin, hNameOnly, hFindQDef, rfl, hFindMkDef, rfl, hFindSnd, hCanonSnd, rfl⟩
   exact badProg_not_callSafe (htop.native_only_when_callSafe env [] true e _ _ _ hdisp).2.2
 
-/-- Hardened `LkExprClosedStd3` AND `LkEnvPinnedForLqb0` **PROVABLY REJECT** `def Quot := α`! -/
+/-- Hardened `LkExprClosedStd3` (transitively walking from canonical `Quot.sound` into `Quot`) AND
+`LkEnvPinnedForLqb0` **PROVABLY REJECT** `def Quot := α` + `def Quot.mk := a`! -/
 theorem shadowed_defn_quot_not_closedStd3_and_not_pinned :
-    ¬ LkExprClosedStd3 (envShadowedQuot {}) (.const (lkStrName1 "Quot") []) ∧
+    ¬ LkExprClosedStd3 (envShadowedQuot {}) (shadowedQuotSoundProof {}) ∧
     ¬ LkEnvPinnedForLqb0 {} (envShadowedQuot {}) := by
   have hFindQ : (envShadowedQuot {}).find? (lkStrName1 "Quot") =
       some (.defnInfo (mkSafeDefnVal (lkStrName1 "Quot") shadowedQuotBody)) := by
     unfold envShadowedQuot; exact lkEnv_find?_cons_self _ _ _
+  have hFindSnd : (envShadowedQuot {}).find? (lkStrName2 "Quot" "sound") =
+      some (.axInfo mkCanonQuotSoundVal) := by
+    unfold envShadowedQuot
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)), lkEnv_find?_cons_self]
   refine ⟨?_, ?_⟩
   · intro ⟨_, hsafe⟩
-    obtain ⟨ci, hfi, hdecl, _⟩ :=
-      hsafe (lkStrName1 "Quot") ⟨lkStrName1 "Quot", by simp [lkExprConsts], .refl _⟩
+    have hstep : LkConstStep (envShadowedQuot {}) (lkStrName2 "Quot" "sound")
+        (lkStrName1 "Quot") := by
+      refine ⟨.axInfo mkCanonQuotSoundVal, hFindSnd, Or.inr ⟨_, List.mem_cons_self, ?_⟩⟩
+      simp [mkCanonQuotSoundVal, lkMkAppSpine, lkExprConsts]
+    have hreach : LkExprReachesConst (envShadowedQuot {}) (shadowedQuotSoundProof {})
+        (lkStrName1 "Quot") :=
+      ⟨lkStrName2 "Quot" "sound", List.mem_cons_self, .step hstep (.refl _)⟩
+    obtain ⟨ci, hfi, hdecl, _⟩ := hsafe (lkStrName1 "Quot") hreach
     rw [hFindQ] at hfi; cases hfi
     exact hdecl.2.1 (Or.inl rfl)
   · intro hpin
@@ -1747,7 +1983,7 @@ theorem envShadowedResIsOk_not_pinned :
 
 end
 
-/-! ## 7. `<= std3` Axiom Hygiene Audit -/
+/-! ## 8. `<= std3` Axiom Hygiene Audit -/
 
 private theorem mutationTest_std3_bundle : True := by
   let _ := @badProg_not_callSafe
