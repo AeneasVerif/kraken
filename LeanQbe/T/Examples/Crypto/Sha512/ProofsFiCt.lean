@@ -10,10 +10,9 @@ public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 
 /-!
@@ -86,18 +85,6 @@ private theorem fi512_split_po (po : BitVec 64) (wSz nLen : Nat)
     BitVec.add_assoc, ← BitVec.ofNat_add] at h2
   rw [h1, h2, ← sep_assoc]
 
-private theorem sep_fi512_hash_in {A B C D E F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F) ⋆ R) m) : (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F ⋆ R)) m := sep_ac h
-
-private theorem sep_fi512_hash_out {A B C D E F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F) ⋆ R) m := sep_ac h
-
-private theorem sep_fi512_hmac_in {A B C D E F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F) ⋆ R) m) : (D ⋆ B ⋆ C ⋆ E ⋆ (A ⋆ F ⋆ R)) m := sep_ac h
-
-private theorem sep_fi512_hmac_out {A B C D E F R : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ B ⋆ C ⋆ E ⋆ (A ⋆ F ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ F) ⋆ R) m := sep_ac h
-
 private theorem fi512Exec_ct_hmacLike {fnm : Sym}
     {leakFn : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → LeakTrace}
     {p1 len1 p2 len2 po n : BitVec 64} {hdr : FiHdr} {R : Mem 64 → Prop}
@@ -135,12 +122,12 @@ private theorem fi512Exec_ct_hmacLike {fnm : Sym}
       rw [show po + 64 = po + 64#64 from rfl] at hmSp
       exact ⟨bytes p1 hdr.encode ⋆ region (po + BitVec.ofNat 64 (64 + hmacWorkBytes))
         (n.toNat - 64 - hmacWorkBytes) ⋆ R,
-        by rw [hl1]; exact sep_fi512_hmac_in hmSp,
+        by rw [hl1]; exact fperm% hmSp,
         fun m' hm' => ⟨by rw [show po + 64#64 = po + 64 from rfl] at hm'; exact hm', rfl⟩⟩
     · rintro ⟨r, ⟨⟩⟩ m' _ ⟨hm', rfl⟩; t_ct_unfold_raw
       have hmRe : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
           region p2 len2.toNat ⋆ region po n.toNat ⋆ R) m' := by
-        rw [hsp]; rw [hl1] at hm'; exact sep_fi512_hmac_out hm'
+        rw [hsp]; rw [hl1] at hm'; exact fperm% hm'
       simpa only [List.append_assoc] using hQ r m' hmRe
   · refine wpGen_ct_call_has (fun (r, ()) m' tr' => m' = m ∧
         tr' = (tr ++ [.call fnm]) ++ leakFn po (p1 + 16#64) (len1 - 16#64) p2 len2 (po + 64)) ?_ ?_
@@ -167,7 +154,7 @@ public theorem sha512FiExec_ct : ∀ xs m tr Q X, sha512FiExecCtSpec xs m tr Q X
       rw [decide_eq_false (by omega)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
       have hmNil : (bytes p1 (hdr.encode ++ []) ⋆ (region (p1 + 16#64) (len1.toNat - 16) ⋆
           region p2 len2.toNat ⋆ region po n.toNat ⋆ R)) m := by
-        rw [List.append_nil]; exact sep_ac hm
+        rw [List.append_nil]; exact fperm% hm
       have hfit16 : (hdr.encode ++ []).length ≤ 2 ^ 64 := by simp [FiHdr.encode_length]
       refine ⟨hdr.p0.toBitVec, loadVal_fiHdr_p0 hfit16 hmNil, ?_⟩
       have hl1 : (len1 - 16#64).toNat = len1.toNat - 16 := by
@@ -201,13 +188,13 @@ public theorem sha512FiExec_ct : ∀ xs m tr Q X, sha512FiExecCtSpec xs m tr Q X
             exact ⟨bytes p1 hdr.encode ⋆ region p2 len2.toNat ⋆
               region (po + BitVec.ofNat 64 (64 + hashWorkBytes))
                 (n.toNat - 64 - hashWorkBytes) ⋆ R,
-              by rw [hl1]; exact sep_fi512_hash_in hmSp,
+              by rw [hl1]; exact fperm% hmSp,
               fun m' hm' => ⟨by rw [show po + 64#64 = po + 64 from rfl] at hm'; exact hm',
                 by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩⟩
           · rintro ⟨r, ⟨⟩⟩ m' _ ⟨hm', rfl⟩; t_ct_unfold_raw
             have hmRe : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
                 region p2 len2.toNat ⋆ region po n.toNat ⋆ R) m' := by
-              rw [hsp]; rw [hl1] at hm'; exact sep_fi512_hash_out hm'
+              rw [hsp]; rw [hl1] at hm'; exact fperm% hm'
             have hq := hQ r m' hmRe; dsimp only [sha512FiExecLeak] at hq
             rw [ite_eq_right hnl16, ite_eq_right hnln, ite_eq_left hm0] at hq
             simpa only [h64e, List.cons_append, List.nil_append, List.append_assoc] using hq
@@ -336,7 +323,7 @@ public theorem sha512FiExecCtSpec_nonvacuous :
     have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
     have hfi : (BitVec.ofNat 64 fiMinOutBytes).toNat = fiMinOutBytes := by decide
     rw [h16, h0, hfi, region_zero, region_zero]
-    exact sep_ac hm1
+    exact fperm% hm1
   have hcond : 16 ≤ (16#64 : BitVec 64).toNat ∧
       fiMinOutBytes ≤ (BitVec.ofNat 64 fiMinOutBytes).toNat := by decide
   refine ⟨(hdr.encode ++ zOut).At 0#64, ?_, ?_⟩

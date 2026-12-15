@@ -8,13 +8,11 @@ public import LeanQbe.T.Examples.Crypto.Sha512.ProofsExt
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
-import LeanQbe.T.OpsLemmas
-import LeanQbe.T.FlatLemmas
 
 /-!
 # Arch-Free Verification & Portable Native Certificates (`Sha512.Cert`)
@@ -95,7 +93,7 @@ private theorem fiExec_work_merge (po : BitVec 64) (wSz nLen : Nat) (R : Mem 64 
     (region (po + 64) (nLen - 64) ⋆ R) m := by
   have hm' : ((region (po + 64#64) wSz ⋆ region ((po + 64#64) + BitVec.ofNat 64 wSz)
       (nLen - 64 - wSz)) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+    fperm% hm
   rw [← region_split (by omega), show wSz + (nLen - 64 - wSz) = nLen - 64 by omega] at hm'
   exact hm'
 
@@ -122,23 +120,23 @@ private theorem fiExec_call_hash {Γ : Env} (hHash : Γ.Has "sha512_hash" sha512
       (fun r m1 => r = (1#64, ()) ∧ (bytes po (sha512 in1) ⋆ bytes (p1 + 16#64) in1 ⋆
         region (po + 64#64) hashWorkBytes ⋆ Rcall) m1) (fun _ _ _ _ => False) := by
     dsimp only [sha512HashSpec]; rw [ite_eq_left (by rw [h1bv]; exact h1)]
-    exact ⟨in1, Rcall, h1bv.symm, by dsimp only [Rcall]; exact sep_cast hm_sp (by ac_rfl),
+    exact ⟨in1, Rcall, h1bv.symm, by dsimp only [Rcall]; exact fperm% hm_sp,
       fun _ h => ⟨rfl, h⟩⟩
   refine wp_call_has hHash _ hpre ?_
   rintro _ m1 ⟨rfl, hm1⟩
-  t_wp_unfold
+  fsteps_straight
   have hm1' : (region (po + 64#64) hashWorkBytes ⋆ region ((po + 64#64) + BitVec.ofNat 64
       hashWorkBytes) (nLen - 64 - hashWorkBytes) ⋆ (bytes po (sha512 in1) ⋆ bytes p1 hdrBs ⋆
       bytes (p1 + 16#64) in1 ⋆ bytes p2 in2 ⋆ R)) m1 := by
-    dsimp only [Rcall] at hm1; exact sep_cast hm1 (by ac_rfl)
+    dsimp only [Rcall] at hm1; exact fperm% hm1
   have hm1_w := fiExec_work_merge po hashWorkBytes nLen
     (bytes po (sha512 in1) ⋆ bytes p1 hdrBs ⋆ bytes (p1 + 16#64) in1 ⋆ bytes p2 in2 ⋆ R) m1
     (by simp [hashWorkBytes, fiMinOutBytes] at *; omega) hnle hm1'
   have hm1_p : (bytes po (sha512 in1) ⋆ region (po + 64) (nLen - 64) ⋆
       (bytes p1 hdrBs ⋆ bytes (p1 + 16#64) in1) ⋆ bytes p2 in2 ⋆ R) m1 :=
-    sep_cast hm1_w (by ac_rfl)
+    fperm% hm1_w
   rw [← hHdr, ← bytes_append_sep p1 hdrBs in1 h1len] at hm1_p
-  exact hQ m1 (sep_cast hm1_p (by ac_rfl))
+  exact hQ m1 (fperm% hm1_p)
 
 public abbrev hmacLikeSpec (fn : List UInt8 → List UInt8 → List UInt8) :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -183,22 +181,22 @@ private theorem fiExec_call_hmacLike {Γ : Env} {callee : Sym}
     dsimp only [hmacLikeSpec]
     rw [ite_eq_left ⟨by rw [h1bv]; exact h1, by rw [h2bv]; exact h2⟩]
     exact ⟨in1, in2, Rcall, h1bv.symm, h2bv.symm,
-      by dsimp only [Rcall]; exact sep_cast hm_sp (by ac_rfl), fun _ h => ⟨rfl, h⟩⟩
+      by dsimp only [Rcall]; exact fperm% hm_sp, fun _ h => ⟨rfl, h⟩⟩
   refine wp_call_has hCallee _ hpre ?_
   rintro _ m1 ⟨rfl, hm1⟩
-  t_wp_unfold
+  fsteps_straight
   have hm1' : (region (po + 64#64) hmacWorkBytes ⋆ region ((po + 64#64) + BitVec.ofNat 64
       hmacWorkBytes) (nLen - 64 - hmacWorkBytes) ⋆ (bytes po (specFn in1 in2) ⋆ bytes p1 hdrBs ⋆
       bytes (p1 + 16#64) in1 ⋆ bytes p2 in2 ⋆ R)) m1 := by
-    dsimp only [Rcall] at hm1; exact sep_cast hm1 (by ac_rfl)
+    dsimp only [Rcall] at hm1; exact fperm% hm1
   have hm1_w := fiExec_work_merge po hmacWorkBytes nLen
     (bytes po (specFn in1 in2) ⋆ bytes p1 hdrBs ⋆ bytes (p1 + 16#64) in1 ⋆ bytes p2 in2 ⋆ R) m1
     (by simp [hmacWorkBytes, fiMinOutBytes] at *; omega) hnle hm1'
   have hm1_p : (bytes po (specFn in1 in2) ⋆ region (po + 64) (nLen - 64) ⋆
       (bytes p1 hdrBs ⋆ bytes (p1 + 16#64) in1) ⋆ bytes p2 in2 ⋆ R) m1 :=
-    sep_cast hm1_w (by ac_rfl)
+    fperm% hm1_w
   rw [← hHdr, ← bytes_append_sep p1 hdrBs in1 h1len] at hm1_p
-  exact hQ m1 (sep_cast hm1_p (by ac_rfl))
+  exact hQ m1 (fperm% hm1_p)
 
 public theorem sha512FiExec_wp {Γ : Env}
     (hHash : Γ.Has "sha512_hash" sha512HashSpec)
@@ -223,7 +221,7 @@ public theorem sha512FiExec_wp {Γ : Env}
     have : fiMinOutBytes ≤ n.toNat := hn; omega
   have hld : loadVal m i64 p1 = some mode := by
     have hl := loadVal_fiHdr_p0 (base := p1) (h := hdr) (xs := in1)
-      (R := bytes p2 in2 ⋆ region po n.toNat ⋆ R) hlen1_bytes (sep_cast hm (by ac_rfl))
+      (R := bytes p2 in2 ⋆ region po n.toNat ⋆ R) hlen1_bytes (fperm% hm)
     simpa [hdr] using hl
   have hsub : len1 - 16 = BitVec.ofNat 64 in1.length := by
     apply BitVec.eq_of_toNat_eq
@@ -234,22 +232,23 @@ public theorem sha512FiExec_wp {Γ : Env}
     apply BitVec.eq_of_toNat_eq; rw [hlen2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h2lt]
   have hHmac' : Γ.Has "hmac_sha512" (hmacLikeSpec hmacSha512) := hHmac
   have hHkdf' : Γ.Has "hkdf_extract_sha512" (hmacLikeSpec hkdfExtractSha512) := hHkdf
-  dsimp only [Func.wp, sha512FiExecFn]; t_wp_unfold
-  rw [hult1]; refine ⟨fun h => False.elim (Bool.false_ne_true h), fun _ => ?_⟩
-  rw [hultN]; refine ⟨fun h => False.elim (Bool.false_ne_true h), fun _ => ?_⟩
-  refine ⟨mode, hld, ?_⟩
+  dsimp only [Func.wp, sha512FiExecFn]; fsteps_straight
+  rw [wp_jnz, Arg.val_var, hult1]; refine ⟨fun h => False.elim (Bool.false_ne_true h), fun _ => ?_⟩
+  fsteps_straight
+  rw [wp_jnz, Arg.val_var, hultN]; refine ⟨fun h => False.elim (Bool.false_ne_true h), fun _ => ?_⟩
+  refine ⟨mode, hld, ?_⟩; fsteps_straight
   rw [hsub, hlen2_eq]
   have hnle : n.toNat ≤ 2 ^ 64 := Nat.le_of_lt n.isLt
   rcases hmode with rfl | rfl | rfl
   · refine ⟨fun _ => ?_, fun hf => by contradiction⟩
     exact fiExec_call_hash hHash p1 p2 po hdr.encode in1 in2 n.toNat R m Q X hHdr h1 hn hnle h1lt
       h1len hm fun m' hm' => by simpa [fiModeDigest] using hQ m' hm'
-  · refine ⟨fun ht => by contradiction, fun _ => ?_⟩
+  · refine ⟨fun ht => by contradiction, fun _ => ?_⟩; fsteps_straight
     refine ⟨fun _ => ?_, fun hf => by contradiction⟩
     exact fiExec_call_hmacLike hHmac' p1 p2 po hdr.encode in1 in2 n.toNat R m Q X hHdr h1 h2 hn
       hnle h1lt h2lt h1len hm fun m' hm' => by simpa [fiModeDigest] using hQ m' hm'
-  · refine ⟨fun ht => by contradiction, fun _ => ?_⟩
-    refine ⟨fun ht => by contradiction, fun _ => ?_⟩
+  · refine ⟨fun ht => by contradiction, fun _ => ?_⟩; fsteps_straight
+    refine ⟨fun ht => by contradiction, fun _ => ?_⟩; fsteps_straight
     refine ⟨fun _ => ?_, fun hf => by contradiction⟩
     exact fiExec_call_hmacLike hHkdf' p1 p2 po hdr.encode in1 in2 n.toNat R m Q X hHdr h1 h2 hn
       hnle h1lt h2lt h1len hm fun m' hm' => by simpa [fiModeDigest] using hQ m' hm'
@@ -412,13 +411,13 @@ public theorem sha512CompressW_wp_and_ct {st blk kptr wptr : BitVec 64} {s : Sta
   have hm_reg : (region st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) m := by
     have h1 := sep_array64_to_region (a := st) (n := 8) (state512_toList_length s)
       (R := bytes blk bs ⋆ array64 kptr k512Words ⋆ region wptr 128 ⋆ R) (by decide)
-      (sep_cast hm (by ac_rfl))
+      (fperm% hm)
     have h2 := sep_bytes_to_region (a := blk) (bs := bs) (R := region st 64 ⋆
-      array64 kptr k512Words ⋆ region wptr 128 ⋆ R) hbs (sep_cast h1 (by ac_rfl))
+      array64 kptr k512Words ⋆ region wptr 128 ⋆ R) hbs (fperm% h1)
     have h3 := sep_array64_to_region (a := kptr) (xs := k512Words) (n := 80) k512Words_length
       (R := region blk 128 ⋆ region st 64 ⋆ region wptr 128 ⋆ R) (by decide)
-      (sep_cast h2 (by ac_rfl))
-    exact sep_cast h3 (by ac_rfl)
+      (fperm% h2)
+    exact fperm% h3
   have hct := sha512CompressW_ct sha512CtEnv (tr := tr₀)
     (Q := fun _ _ tr => tr = tr₀ ++ sha512CompressWLeak st blk kptr wptr)
     (X := fun _ _ _ _ _ => False) hm_reg fun _ _ => rfl
@@ -445,8 +444,8 @@ public theorem sha512Hash_wp_and_ct {out msg mlen wk : BitVec 64} {bs : List UIn
   have hwp := sha512Hash_wp (Γ := sha512Env) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
     (fun _ _ _ _ h => h) _ m _ _ hspec
   have hm_reg : (region out 64 ⋆ region msg mlen.toNat ⋆ region wk hashWorkBytes ⋆ R) m :=
-    sep_cast (sep_bytes_to_region (a := msg) (bs := bs) (R := region out 64 ⋆
-      region wk hashWorkBytes ⋆ R) hlen (sep_cast hm (by ac_rfl))) (by ac_rfl)
+    fperm% (sep_bytes_to_region (a := msg) (bs := bs) (R := region out 64 ⋆
+      region wk hashWorkBytes ⋆ R) hlen (fperm% hm))
   have hctSpec : sha512HashCtSpec (out, msg, mlen, wk, ()) m tr₀
       (fun _ _ tr => tr = tr₀ ++ sha512HashLeak out msg mlen wk) (fun _ _ _ _ _ => False) := by
     dsimp only [sha512HashCtSpec, ctSpecCond]; rw [ite_eq_left hok]
@@ -475,14 +474,14 @@ public theorem hmacSha512_wp_and_ct {out key klen msg mlen wk : BitVec 64} {kbs 
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ hspec
   have hm_r1 := sep_bytes_to_region (a := key) (bs := kbs) (R := region out 64 ⋆ bytes msg mbs ⋆
-    region wk hmacWorkBytes ⋆ R) hklen (sep_cast hm (by ac_rfl))
+    region wk hmacWorkBytes ⋆ R) hklen (fperm% hm)
   have hm_r2 := sep_bytes_to_region (a := msg) (bs := mbs) (R := region key klen.toNat ⋆
-    region out 64 ⋆ region wk hmacWorkBytes ⋆ R) hmlen (sep_cast hm_r1 (by ac_rfl))
+    region out 64 ⋆ region wk hmacWorkBytes ⋆ R) hmlen (fperm% hm_r1)
   have hctSpec : hmacSha512CtSpec (out, key, klen, msg, mlen, wk, ()) m tr₀
       (fun _ _ tr => tr = tr₀ ++ hmacSha512Leak out key klen msg mlen wk)
       (fun _ _ _ _ _ => False) := by
     dsimp only [hmacSha512CtSpec, ctSpecCond]; rw [ite_eq_left ⟨hkok, hmok⟩]
-    exact ⟨R, sep_cast hm_r2 (by ac_rfl), fun _ _ => rfl⟩
+    exact ⟨R, fperm% hm_r2, fun _ _ => rfl⟩
   have hct := hmacSha512_ct _ m tr₀ _ _ hctSpec
   exact wp_and_ct_conj_false hmacSha512_wf hwp hct
 
@@ -505,14 +504,14 @@ public theorem hkdfExtractSha512_wp_and_ct {prk salt slen ikm ilen wk : BitVec 6
     exact ⟨sbs, ibs, R, hslen, hilen, hm, fun _ hm' => ⟨rfl, hm'⟩⟩
   have hwp := hkdfExtractSha512_wp (Γ := sha512Env) (fun _ _ _ _ h => h) _ m _ _ hspec
   have hm_r1 := sep_bytes_to_region (a := salt) (bs := sbs) (R := region prk 64 ⋆ bytes ikm ibs ⋆
-    region wk hmacWorkBytes ⋆ R) hslen (sep_cast hm (by ac_rfl))
+    region wk hmacWorkBytes ⋆ R) hslen (fperm% hm)
   have hm_r2 := sep_bytes_to_region (a := ikm) (bs := ibs) (R := region salt slen.toNat ⋆
-    region prk 64 ⋆ region wk hmacWorkBytes ⋆ R) hilen (sep_cast hm_r1 (by ac_rfl))
+    region prk 64 ⋆ region wk hmacWorkBytes ⋆ R) hilen (fperm% hm_r1)
   have hctSpec : hkdfExtractSha512CtSpec (prk, salt, slen, ikm, ilen, wk, ()) m tr₀
       (fun _ _ tr => tr = tr₀ ++ hkdfExtractSha512Leak prk salt slen ikm ilen wk)
       (fun _ _ _ _ _ => False) := by
     dsimp only [hkdfExtractSha512CtSpec, ctSpecCond]; rw [ite_eq_left ⟨hsok, hiok⟩]
-    exact ⟨R, sep_cast hm_r2 (by ac_rfl), fun _ _ => rfl⟩
+    exact ⟨R, fperm% hm_r2, fun _ _ => rfl⟩
   have hct := hkdfExtractSha512_ct _ m tr₀ _ _ hctSpec
   exact wp_and_ct_conj_false hkdfExtractSha512_wf hwp hct
 
@@ -540,18 +539,18 @@ public theorem hmacSha512Verify_wp_and_ct {tag key klen msg mlen wk : BitVec 64}
       exact ⟨tbs, kbs, mbs, R, htlen, hklen, hmlen, hm, fun _ hm' => ⟨rfl, hm'⟩⟩)
   have hr1 := sep_bytes_to_region (a := tag) (n := 64) htlen
     (R := bytes key kbs ⋆ bytes msg mbs ⋆ region wk hmacSha512VerifyWorkBytes ⋆ R)
-    (sep_cast hm (by ac_rfl))
+    (fperm% hm)
   have hr2 := sep_bytes_to_region (a := key) (n := klen.toNat) hklen.symm
     (R := region tag 64 ⋆ bytes msg mbs ⋆ region wk hmacSha512VerifyWorkBytes ⋆ R)
-    (sep_cast hr1 (by ac_rfl))
+    (fperm% hr1)
   have hr3 := sep_bytes_to_region (a := msg) (n := mlen.toNat) hmlen.symm
     (R := region tag 64 ⋆ region key klen.toNat ⋆ region wk hmacSha512VerifyWorkBytes ⋆ R)
-    (sep_cast hr2 (by ac_rfl))
+    (fperm% hr2)
   have hct := hmacSha512Verify_ct (tag, key, klen, msg, mlen, wk, ()) m tr₀
     (fun _ _ tr => tr = tr₀ ++ hmacSha512VerifyLeak tag key klen msg mlen wk)
     (fun _ _ _ _ _ => False) (by
       dsimp only [hmacSha512VerifyCtSpec]; rw [ite_eq_left ⟨hkok, hmok⟩]
-      exact ⟨R, sep_cast hr3 (by ac_rfl), fun _ _ _ => rfl⟩)
+      exact ⟨R, fperm% hr3, fun _ _ _ => rfl⟩)
   exact wp_and_ct_conj_false hmacSha512Verify_wf hwp hct
 
 /-- Conjunctive functional + constant-time certificate for `hkdf_extract_sha512_bssl`. -/
@@ -577,15 +576,15 @@ public theorem hkdfExtractSha512Bssl_wp_and_ct {prk secret seclen salt slen wk :
       exact ⟨secBs, saltBs, R, hsec, hsalt, hm, fun _ hm' => ⟨rfl, hm'⟩⟩)
   have hr1 := sep_bytes_to_region (a := secret) (n := seclen.toNat) hsec
     (R := region prk 64 ⋆ bytes salt saltBs ⋆ region wk hmacWorkBytes ⋆ R)
-    (sep_cast hm (by ac_rfl))
+    (fperm% hm)
   have hr2 := sep_bytes_to_region (a := salt) (n := slen.toNat) hsalt
     (R := region prk 64 ⋆ region secret seclen.toNat ⋆ region wk hmacWorkBytes ⋆ R)
-    (sep_cast hr1 (by ac_rfl))
+    (fperm% hr1)
   have hct := hkdfExtractSha512Bssl_ct (prk, secret, seclen, salt, slen, wk, ()) m tr₀
     (fun _ _ tr => tr = tr₀ ++ hkdfExtractSha512BsslLeak prk secret seclen salt slen wk)
     (fun _ _ _ _ _ => False) (by
       dsimp only [hkdfExtractSha512BsslCtSpec, ctSpecCond]; rw [ite_eq_left ⟨hsok, hsecok⟩]
-      exact ⟨R, sep_cast hr2 (by ac_rfl), fun _ _ => rfl⟩)
+      exact ⟨R, fperm% hr2, fun _ _ => rfl⟩)
   exact wp_and_ct_conj_false hkdfExtractSha512Bssl_wf hwp hct
 
 /-- Conjunctive functional correctness + constant-time certificate for `hkdf_expand_sha512`. -/
@@ -615,15 +614,15 @@ public theorem hkdfExpandSha512_wp_and_ct {outWs okmLen prk prkLen info infoLen 
       exact ⟨pbs, ibs, R, hpbs, hibs, hm, fun _ hm' => ⟨rfl, hm'⟩⟩)
   have hr1 := sep_bytes_to_region (a := prk) (n := prkLen.toNat) hpbs
     (R := region outWs (okmLen.toNat + hkdfExpandWorkBytes512) ⋆ bytes info ibs ⋆ R)
-    (sep_cast hm (by ac_rfl))
+    (fperm% hm)
   have hr2 := sep_bytes_to_region (a := info) (n := infoLen.toNat) hibs
     (R := region outWs (okmLen.toNat + hkdfExpandWorkBytes512) ⋆ region prk prkLen.toNat ⋆ R)
-    (sep_cast hr1 (by ac_rfl))
+    (fperm% hr1)
   have hct := hkdfExpandSha512_ct (outWs, okmLen, prk, prkLen, info, infoLen, ()) m tr₀
     (fun _ _ tr => tr = tr₀ ++ hkdfExpandSha512Leak outWs okmLen prk prkLen info infoLen)
     (fun _ _ _ _ _ => False) (by
       dsimp only [hkdfExpandSha512CtSpec, ctSpecCond]; rw [ite_eq_left hval]
-      exact ⟨R, sep_cast hr2 (by ac_rfl), fun _ _ => rfl⟩)
+      exact ⟨R, fperm% hr2, fun _ _ => rfl⟩)
   exact wp_and_ct_conj_false hkdfExpandSha512_wf hwp hct
 
 /-! ## 3. Base-0 Fuel-Free `FastInterp.Spec6At` & `Verified6` Bundle (`sha512_fi_exec`) -/
@@ -781,17 +780,10 @@ private theorem arena_unpack_1_2 {ins : NativeInputs} (hdom : sha512HashDom ins 
           list_len0_le_sum (by rw [Array.length_toList]; omega)
         have hlen0 : b0.length ≤ maxNativeArenaBytes := by
           rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
-        have hm0 : (Eq ((List.replicate 64 0).At pOut) ⋆
-            (Eq ((List.replicate hashWorkBytes 0).At pWk) ⋆
-            (Eq (b0.At p0) ⋆ arenaMem inRest))) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm
-          exact sep_cast hm (by ac_rfl)
-        have hr1 := sep_eq_rep_to_region hm0
-        have hr2 := sep_eq_rep_to_region (sep_cast hr1 (by ac_rfl) :
-          (Eq ((List.replicate hashWorkBytes 0).At pWk) ⋆
-          (region pOut 64 ⋆ Eq (b0.At p0) ⋆ arenaMem inRest)) m)
+        dsimp only [arenaMem] at hm; rw [hOut, hWk] at hm
+        fsep_apply! [sep_eq_rep_to_region] at hm
         exact ⟨p0, b0, inRest, pOut, bOut, pWk, bWk, rfl, rfl, hlen0, ⟨by omega, hb0⟩, hOut,
-          hWk, sep_cast hr2 (by ac_rfl)⟩
+          hWk, fperm% hm⟩
       · simp at hscrLen2
 
 private theorem arena_unpack_2_2 {ins : NativeInputs} (hdom : hmacSha512Dom ins = true)
@@ -836,17 +828,10 @@ private theorem arena_unpack_2_2 {ins : NativeInputs} (hdom : hmacSha512Dom ins 
           rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
         have hlen1 : b1.length ≤ maxNativeArenaBytes := by
           rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
-        have hm0 : (Eq ((List.replicate 64 0).At pOut) ⋆
-            (Eq ((List.replicate hmacWorkBytes 0).At pWk) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest))) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm
-          exact sep_cast hm (by ac_rfl)
-        have hr1 := sep_eq_rep_to_region hm0
-        have hr2 := sep_eq_rep_to_region (sep_cast hr1 (by ac_rfl) :
-          (Eq ((List.replicate hmacWorkBytes 0).At pWk) ⋆
-          (region pOut 64 ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m)
+        dsimp only [arenaMem] at hm; rw [hOut, hWk] at hm
+        fsep_apply! [sep_eq_rep_to_region] at hm
         exact ⟨p0, b0, p1, b1, inRest, pOut, bOut, pWk, bWk, rfl, rfl, hlen0, hlen1,
-          ⟨by omega, hb0, hb1⟩, hOut, hWk, sep_cast hr2 (by ac_rfl)⟩
+          ⟨by omega, hb0, hb1⟩, hOut, hWk, fperm% hm⟩
       · simp at hscrLen2
 
 private theorem arenaReadsOuts_first2 {m' : Mem 64} {pOut pWk : BitVec 64}
@@ -874,7 +859,7 @@ public theorem sha512Hash_callSpec :
   dsimp only [sha512HashAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, sha512HashSpec]
   rw [ite_eq_left hok]
-  refine ⟨b0, arenaMem inRest, hbv.symm, sep_cast hm' (by ac_rfl), fun m' hmOut => ?_⟩
+  refine ⟨b0, arenaMem inRest, hbv.symm, fperm% hm', fun m' hmOut => ?_⟩
   have hlen : (sha512 b0).length = 64 := sha512_length b0
   rw [sep_assoc, sep_assoc] at hmOut
   refine ⟨#[sha512 b0], arenaReadsOuts_first2 hlen hmOut, rfl, rfl, hlen,
@@ -909,7 +894,7 @@ private theorem hmacLike_callSpec (fnNm : Sym) (body : Func [i64, i64, i64, i64,
   dsimp only [hmacSha512Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hmacLikeSpec]
   rw [ite_eq_left ⟨hok0, hok1⟩]
-  refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_cast hm' (by ac_rfl),
+  refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm',
     fun m' hmOut => ?_⟩
   have hlen := hspecLen b0 b1
   rw [sep_assoc, sep_assoc, sep_assoc] at hmOut
@@ -1019,14 +1004,14 @@ public theorem hmacSha512Verify_callSpec :
       rw [hbv2]; exact Nat.lt_of_le_of_lt hlen2 maxArena_lt_maxMsg
     have hm0 : (Eq ((List.replicate hmacSha512VerifyWorkBytes 0).At pWk) ⋆
         (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hWk] at hm; exact sep_cast hm (by ac_rfl)
+      dsimp only [arenaMem] at hm; rw [sep_emp, hWk] at hm; exact fperm% hm
     have hr1 := sep_eq_rep_to_region hm0
     refine hmacSha512Verify_wp (Γ := sha512Env)
       (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ ?_
     dsimp only [hmacSha512VerifyAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hmacSha512VerifySpec]
     rw [ite_eq_left ⟨hok1, hok2⟩]
-    refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, sep_cast hr1 (by ac_rfl),
+    refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, fperm% hr1,
       fun _ _ => ⟨#[], ArenaReadsOuts.empty, rfl, fun _ => by simp [hb0, hb1, hb2]⟩⟩
 
 /-- Arch-free `QbeCallSpec` for `hkdf_extract_sha512_bssl` (`(secret, salt)` order). -/
@@ -1091,7 +1076,7 @@ public theorem hkdfExpandSha512_callSpec (okmLen : Nat) :
       ⟨hbvL.symm ▸ hokmMax, hok0, hok1⟩
     have hm0 : (Eq ((List.replicate (okmLen + hkdfExpandWorkBytes512) 0).At pOut) ⋆
         (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
-      dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; exact sep_cast hm (by ac_rfl)
+      dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; exact fperm% hm
     have hr1 := sep_eq_rep_to_region hm0
     refine hkdfExpandSha512_wp (Γ := sha512Env)
       (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
@@ -1100,7 +1085,7 @@ public theorem hkdfExpandSha512_callSpec (okmLen : Nat) :
     dsimp only [hkdfExpandSha512Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hkdfExpandSha512Spec]
     rw [ite_eq_left hvExp, hbvL]
-    refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_cast hr1 (by ac_rfl),
+    refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hr1,
       fun m' hmOut => ?_⟩
     have hlenO : (hkdfExpandSha512 b0 b1 okmLen).length = okmLen :=
       hkdfExpandSha512_length b0 b1 okmLen hokmMax

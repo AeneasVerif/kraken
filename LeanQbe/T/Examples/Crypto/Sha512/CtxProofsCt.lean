@@ -5,14 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.Sha512.CtxProofs
-import LeanQbe.T.WfLemmas
-import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
-import Kraken.Mem
 
 /-!
 # Full Non-Vacuous `ObsSem.ct` `ModuleOkG`, `Func.IsCT`, & Witnesses (`Sha512.CtxProofsCt`)
@@ -82,54 +79,6 @@ private theorem bv64_sub_nat_ct (a b : Nat) (h : b ≤ a) (ha : a < 2 ^ 64) :
     Nat.mod_eq_of_lt (by omega : b < 2 ^ 64), Nat.mod_eq_of_lt (by omega : a - b < 2 ^ 64)]
   omega
 
-private theorem sep_ct_split1 {A B C D E F G H I1 I2 J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ (I1 ⋆ I2) ⋆ F ⋆ G ⋆ H ⋆ J)) m) :
-    (I2 ⋆ F ⋆ (I1 ⋆ B ⋆ C ⋆ D ⋆ A ⋆ E ⋆ G ⋆ H ⋆ J)) m := sep_ac h
-
-private theorem sep_ct_unsplit1 {A B C D E F G H I1 I2 J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (I2 ⋆ B ⋆ I1 ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ J)) m) :
-    (C ⋆ (I1 ⋆ I2) ⋆ G ⋆ H ⋆ (A ⋆ D ⋆ E ⋆ F ⋆ B ⋆ J)) m := sep_ac h
-
-private theorem sep_ct_split2 {A B C D E F G H I1 I2 I3 J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ (I1 ⋆ (I2 ⋆ I3)) ⋆ F ⋆ G ⋆ H ⋆ J)) m) :
-    (I2 ⋆ F ⋆ (I1 ⋆ I3 ⋆ B ⋆ C ⋆ D ⋆ A ⋆ E ⋆ G ⋆ H ⋆ J)) m := sep_ac h
-
-private theorem sep_ct_unsplit2 {A B C D E F G H I1 I2 I3 J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (I2 ⋆ B ⋆ I1 ⋆ I3 ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ J)) m) :
-    ((C ⋆ A ⋆ D ⋆ E ⋆ F ⋆ (I1 ⋆ (I2 ⋆ I3))) ⋆ B ⋆ G ⋆ H ⋆ J) m := sep_ac h
-
-private theorem sep_ct_splitD {A B C D E F G H I1 I2 J : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ (E ⋆ F ⋆ G ⋆ H ⋆ (I1 ⋆ I2) ⋆ J)) m) :
-    ((A ⋆ E ⋆ F ⋆ G ⋆ H ⋆ B) ⋆ I2 ⋆ C ⋆ D ⋆ (I1 ⋆ J)) m := sep_ac h
-
-private theorem sep_ct_unsplitD {A B C D E F G H I1 I2 J : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ E ⋆ F ⋆ G ⋆ H ⋆ B) ⋆ I2 ⋆ C ⋆ D ⋆ (I1 ⋆ J)) m) :
-    ((A ⋆ E ⋆ F ⋆ G ⋆ H ⋆ B) ⋆ (I1 ⋆ I2) ⋆ C ⋆ D ⋆ J) m := sep_ac h
-
-private theorem sep_ct_fin1 {I1 I2 I3 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((I1 ⋆ (I2 ⋆ I3)) ⋆ (O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m) :
-    (I2 ⋆ (I1 ⋆ I3 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m := sep_ac h
-
-private theorem sep_ct_fin1_back {I1 I2 I3 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (I2 ⋆ (I1 ⋆ I3 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m) :
-    (O ⋆ (S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ (I1 ⋆ (I2 ⋆ I3))) ⋆ K ⋆ W ⋆ R) m := sep_ac h
-
-private theorem sep_ct_fin2 {I1 I2 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((I1 ⋆ I2) ⋆ (O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m) :
-    (I2 ⋆ (I1 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m := sep_ac h
-
-private theorem sep_ct_fin2_back {I1 I2 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (I2 ⋆ (I1 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m) :
-    (O ⋆ (S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ (I1 ⋆ I2)) ⋆ K ⋆ W ⋆ R) m := sep_ac h
-
-private theorem sep_ct_fin_z112 {I1 I2 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (O ⋆ (S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ (I1 ⋆ I2)) ⋆ K ⋆ W ⋆ R) m) :
-    (I1 ⋆ (I2 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m := sep_ac h
-
-private theorem sep_ct_fin_z112_back {I1 I2 O S N M Hi Lo K W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (I1 ⋆ (I2 ⋆ O ⋆ S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ K ⋆ W ⋆ R)) m) :
-    (O ⋆ (S ⋆ N ⋆ M ⋆ Hi ⋆ Lo ⋆ (I1 ⋆ I2)) ⋆ K ⋆ W ⋆ R) m := sep_ac h
-
 /-- Constant-time spatial predicate for 208B `SHA512_CTX`: secret `h[8]` (`64`B) and `p[128]`
 (`128`B) are abstracted as opaque `region`s while public metadata `(num, md, hi, lo)` is exact. -/
 @[expose] public def Sha512Ctx208CtMem (sha : BitVec 64) (num md : BitVec 16)
@@ -148,17 +97,17 @@ public theorem sha512Ctx208CtMem_to_region {sha : BitVec 64} {num md : BitVec 16
   have r1 := sep_bytes_to_region (a := sha + 64) (n := 2) (Int.toBytes_length 2 _)
     (R := region sha 64 ⋆ bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆
       bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
-      region (sha + 80) 128 ⋆ R) (sep_ac hm)
+      region (sha + 80) 128 ⋆ R) (fperm% hm)
   have r2 := sep_bytes_to_region (a := sha + 66) (n := 2) (Int.toBytes_length 2 _)
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
-      bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ region (sha + 80) 128 ⋆ R) (sep_ac r1)
+      bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ region (sha + 80) 128 ⋆ R) (fperm% r1)
   have r3 := sep_bytes_to_region (a := sha + 68) (n := 4) (Int.toBytes_length 4 _)
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆
-      bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ region (sha + 80) 128 ⋆ R) (sep_ac r2)
+      bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ region (sha + 80) 128 ⋆ R) (fperm% r2)
   have r4 := sep_bytes_to_region (a := sha + 72) (n := 8) (Int.toBytes_length 8 _)
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆
-      region (sha + 80) 128 ⋆ R) (sep_ac r3)
-  rw [split_region208 sha]; exact sep_ac r4
+      region (sha + 80) 128 ⋆ R) (fperm% r3)
+  rw [split_region208 sha]; exact fperm% r4
 
 /-- Public 96-bit byte counter overflow predicate for `SHA512_Update`. -/
 @[expose] public def sha512CtxUpdateOvf (hi : BitVec 32) (lo len : BitVec 64) : Bool :=
@@ -476,24 +425,24 @@ public theorem sha512CtxInit_ct :
       region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆ region (sha + 80) 128 ⋆
       R)) m1 ∧ tr1 = tr ++ [.call "sha512_init_iv"] ++ sha512InitIvLeak sha) ?_ ?_
   · rw [sha512CtxCtEnv_call_initIv]; dsimp only [vals, Arg.val]
-    exact ⟨_, sep_ac hm, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩
+    exact ⟨_, fperm% hm, fun _ h => ⟨fperm% h, by simp [List.append_assoc]⟩⟩
   · rintro ⟨⟩ m1 tr1 ⟨hm1, rfl⟩; t_ct_unfold_raw
     have s1 := store_region_bits (b := 2) (base := sha + 64) (len := 2) (off := 0) 0#16
       (R := region sha 64 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆
-        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac hm1)
+        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% hm1)
     have s2 := store_region_bits (b := 2) (base := sha + 66) (len := 2) (off := 0) 64#16
       (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆
-        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s1.2)
+        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s1.2)
     have s3 := store_region_bits (b := 4) (base := sha + 68) (len := 4) (off := 0) 0#32
       (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 72) 8 ⋆
-        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s2.2)
+        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s2.2)
     have s4 := store_region_bits (b := 8) (base := sha + 72) (len := 8) (off := 0) 0#64
       (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆
-        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s3.2)
+        region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s3.2)
     simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at s1 s2 s3 s4
     refine ⟨s1.1, s2.1, s3.1, s4.1, ?_⟩
     simpa [sha512CtxInitLeak, List.append_assoc] using
-      hQ _ (by rw [split_region208 sha]; exact sep_ac s4.2)
+      hQ _ (by rw [split_region208 sha]; exact fperm% s4.2)
 
 public theorem sha384CtxInit_ct :
     ∀ xs m tr Q X, sha384CtxInitCtSpec xs m tr Q X →
@@ -504,24 +453,24 @@ public theorem sha384CtxInit_ct :
     initState384Ctx.h1 initState384Ctx.h2 initState384Ctx.h3 initState384Ctx.h4 initState384Ctx.h5
     initState384Ctx.h6 initState384Ctx.h7
     (R := region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆
-      region (sha + 80) 128 ⋆ R) (sep_ac hm)
+      region (sha + 80) 128 ⋆ R) (fperm% hm)
   have s1 := store_region_bits (b := 2) (base := sha + 64) (len := 2) (off := 0) 0#16
     (R := region sha 64 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆
-      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s0.2.2.2.2.2.2.2.2)
+      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s0.2.2.2.2.2.2.2.2)
   have s2 := store_region_bits (b := 2) (base := sha + 66) (len := 2) (off := 0) 48#16
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 68) 4 ⋆ region (sha + 72) 8 ⋆
-      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s1.2)
+      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s1.2)
   have s3 := store_region_bits (b := 4) (base := sha + 68) (len := 4) (off := 0) 0#32
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 72) 8 ⋆
-      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s2.2)
+      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s2.2)
   have s4 := store_region_bits (b := 8) (base := sha + 72) (len := 8) (off := 0) 0#64
     (R := region sha 64 ⋆ region (sha + 64) 2 ⋆ region (sha + 66) 2 ⋆ region (sha + 68) 4 ⋆
-      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (sep_ac s3.2)
+      region (sha + 80) 128 ⋆ R) (by decide) (by decide) (by decide) (fperm% s3.2)
   simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at s1 s2 s3 s4
   refine ⟨s0.1, s0.2.1, s0.2.2.1, s0.2.2.2.1, s0.2.2.2.2.1, s0.2.2.2.2.2.1, s0.2.2.2.2.2.2.1,
     s0.2.2.2.2.2.2.2.1, s1.1, s2.1, s3.1, s4.1, ?_⟩
   simpa [sha384CtxInitLeak, stores8, List.append_assoc, BitVec.ofNat_eq_ofNat] using
-    hQ _ (by rw [split_region208 sha]; exact sep_ac s4.2)
+    hQ _ (by rw [split_region208 sha]; exact fperm% s4.2)
 
 public theorem sha512CtxStoreBeN_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, sha512CtxStoreBeNCtSpec xs m tr Q X →
@@ -547,9 +496,9 @@ public theorem sha512CtxStoreBeN_ct (Γ : WpEnvG LeakTrace) :
       · rw [decide_eq_true hlt]; refine ⟨fun _ => ?_, fun hf => Bool.noConfusion hf⟩
         rw [bv64_shl3_eq i (by omega)]
         obtain ⟨v, hld⟩ := load_region_bits (b := 8) (base := st) (len := 64) (off := 8 * i)
-          (R := region out (8 * nw.toNat) ⋆ R) (by decide) (by omega) (by decide) (sep_ac hm')
+          (R := region out (8 * nw.toNat) ⋆ R) (by decide) (by omega) (by decide) (fperm% hm')
         have hst := store_region_bits (b := 8) (base := out) (len := 8 * nw.toNat) (off := 8 * i)
-          (bswapBits v) (R := region st 64 ⋆ R) (by decide) (by omega) (by omega) (sep_ac hm')
+          (bswapBits v) (R := region st 64 ⋆ R) (by decide) (by omega) (by omega) (fperm% hm')
         refine ⟨v, hld, hst.1, ?_⟩
         have hni : BitVec.ofNat 64 i + (1 : BitVec 64) = BitVec.ofNat 64 (i + 1) := by
           apply BitVec.eq_of_toNat_eq
@@ -557,7 +506,7 @@ public theorem sha512CtxStoreBeN_ct (Γ : WpEnvG LeakTrace) :
             Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), BitVec.toNat_ofNat,
             Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64)]
         refine hL (nw.toNat - (i + 1)) _ _ _ (by omega)
-          ⟨i + 1, by omega, rfl, hni, sep_ac hst.2, ?_⟩
+          ⟨i + 1, by omega, rfl, hni, fperm% hst.2, ?_⟩
         rw [htr', ← forLeak_step tr i body]
         simp [body, List.append_assoc]
       · rw [decide_eq_false hlt]; refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
@@ -603,7 +552,7 @@ private theorem sha512CtxUpdate208_aligned_ct
         sha512CompressBlocksLeak c datA (lenA >>> (7 : Nat)) kptr wptr) ?_ ?_
   · rw [sha512CtxCtEnv_call_compB]; dsimp only [vals, Arg.val, sha512CompressBlocksCtSpec]
     rw [hsh7]
-    exact ⟨slenA, Rmeta ⋆ R, by rw [hqbv]; omega, hfit, by dsimp only [Rmeta]; exact sep_ac hmeta,
+    exact ⟨slenA, Rmeta ⋆ R, by rw [hqbv]; omega, hfit, by dsimp only [Rmeta]; exact fperm% hmeta,
       fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩
   · rintro ⟨⟩ m1 tr1 ⟨hm1, rfl⟩; t_ct_unfold_raw
     rw [hsh7]
@@ -621,7 +570,7 @@ private theorem sha512CtxUpdate208_aligned_ct
           bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
           bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
           region kptr 640 ⋆ region wptr 128 ⋆ R)) m1 := by
-      dsimp only [Rmeta] at hm1; rw [hspD, hspB] at hm1; exact sep_ac hm1
+      dsimp only [Rmeta] at hm1; rw [hspD, hspB] at hm1; exact fperm% hm1
     refine wpGen_ct_call_has (fun () m2 tr2 => (region (c + 80) rA ⋆
         region (datA + BitVec.ofNat 64 (128 * q)) (slenA - 128 * q) ⋆
         (region (c + 80 + BitVec.ofNat 64 rA) (128 - rA) ⋆ region datA (128 * q) ⋆
@@ -648,13 +597,13 @@ private theorem sha512CtxUpdate208_aligned_ct
           region c 64 ⋆ bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆
           bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
           region kptr 640 ⋆ region wptr 128 ⋆ R)
-        (Int.toBytes_length 2 _) (by decide) (sep_ac hm2)
+        (Int.toBytes_length 2 _) (by decide) (fperm% hm2)
       refine ⟨hstN.1, ?_⟩
       rw [htrunc]
       have hmFin : (Sha512Ctx208CtMem c (BitVec.ofNat 16 rA) md hi1 lo1 ⋆ region datA slenA ⋆
           region kptr 640 ⋆ region wptr 128 ⋆ R)
           (storeMem m2 i16 (c + 64) (BitVec.ofNat 16 rA)) := by
-        dsimp only [Sha512Ctx208CtMem]; rw [hspD, hspB]; exact sep_ac hstN.2
+        dsimp only [Sha512Ctx208CtMem]; rw [hspD, hspB]; exact fperm% hstN.2
       simpa [sha512CtxUpdateAlignedLeak, List.append_assoc] using hQ _ hmFin
 
 public theorem sha512CtxUpdate208_ct :
@@ -684,7 +633,7 @@ public theorem sha512CtxUpdate208_ct :
       have hldNum := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := c + 64)
         num (R := region c 64 ⋆ bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆
           bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo.toInt) ⋆
-          region (c + 80) 128 ⋆ R) (sep_ac hm)
+          region (c + 80) 128 ⋆ R) (fperm% hm)
       refine ⟨num, hldNum, ?_⟩
       rw [hbadEq, decide_eq_false hbad]; refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
       rw [show decide (len = 0) = true from decide_eq_true hlen0]
@@ -698,15 +647,15 @@ public theorem sha512CtxUpdate208_ct :
         have hldNum := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := c + 64)
           num (R := region c 64 ⋆ bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆
             bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo.toInt) ⋆
-            region (c + 80) 128 ⋆ R) (sep_ac hm)
+            region (c + 80) 128 ⋆ R) (fperm% hm)
         have hldLo := loadVal_scalar_ct (t := i64) rfl rfl (by decide) (by decide) (a := c + 72)
           lo (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆
-            region (c + 80) 128 ⋆ R) (sep_ac hm)
+            region (c + 80) 128 ⋆ R) (fperm% hm)
         have hldHi := loadVal_scalar_ct (t := i32) rfl rfl (by decide) (by decide) (a := c + 68)
           hi (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo.toInt) ⋆
-            region (c + 80) 128 ⋆ R) (sep_ac hm)
+            region (c + 80) 128 ⋆ R) (fperm% hm)
         have hovfT := (sha512Ctx_ovf_ct_iff hi lo len).trans hovf
         refine ⟨num, hldNum, ?_⟩
         rw [hbadEq, decide_eq_false hbad]; refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
@@ -724,17 +673,17 @@ public theorem sha512CtxUpdate208_ct :
           num (R := region c 64 ⋆ bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆
             bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo.toInt) ⋆
             region (c + 80) 128 ⋆ region data len.toNat ⋆ region kptr 640 ⋆
-            region wptr 128 ⋆ R) (sep_ac hm)
+            region wptr 128 ⋆ R) (fperm% hm)
         have hldLo := loadVal_scalar_ct (t := i64) rfl rfl (by decide) (by decide) (a := c + 72)
           lo (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆
             region (c + 80) 128 ⋆ region data len.toNat ⋆ region kptr 640 ⋆
-            region wptr 128 ⋆ R) (sep_ac hm)
+            region wptr 128 ⋆ R) (fperm% hm)
         have hldHi := loadVal_scalar_ct (t := i32) rfl rfl (by decide) (by decide) (a := c + 68)
           hi (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo.toInt) ⋆
             region (c + 80) 128 ⋆ region data len.toNat ⋆ region kptr 640 ⋆
-            region wptr 128 ⋆ R) (sep_ac hm)
+            region wptr 128 ⋆ R) (fperm% hm)
         let lo1 := lo + len
         let carry := lo1.ult len
         let hi1 := if carry = true then hi + 1#32 else hi
@@ -742,12 +691,12 @@ public theorem sha512CtxUpdate208_ct :
           (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 68) (Int.toBytes 4 hi.toInt) ⋆
             region (c + 80) 128 ⋆ region data len.toNat ⋆ region kptr 640 ⋆
-            region wptr 128 ⋆ R) (Int.toBytes_length 8 _) (by decide) (sep_ac hm)
+            region wptr 128 ⋆ R) (Int.toBytes_length 8 _) (by decide) (fperm% hm)
         have hstHi := store_scalar_ct (t := i32) (b := 4) rfl rfl (by decide) (a := c + 68) hi1
           (R := region c 64 ⋆ bytes (c + 64) (Int.toBytes 2 num.toInt) ⋆
             bytes (c + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
             region (c + 80) 128 ⋆ region data len.toNat ⋆ region kptr 640 ⋆
-            region wptr 128 ⋆ R) (Int.toBytes_length 4 _) (by decide) (sep_ac hstLo.2)
+            region wptr 128 ⋆ R) (Int.toBytes_length 4 _) (by decide) (fperm% hstLo.2)
         have htruncHi : BitVec.setWidth 32 (BitVec.setWidth 64 hi +
             if (lo + len).ult len = true then (1 : BitVec 64) else (0 : BitVec 64)) = hi1 :=
           sha512Ctx_trunc_nhi_ct hi carry
@@ -783,7 +732,7 @@ public theorem sha512CtxUpdate208_ct :
           refine ⟨fun _ => ?_, fun hf => Bool.noConfusion hf⟩
           refine hJ (data, len, ()) _ _ ⟨num, len.toNat, R, Nat.le_refl _,
             Nat.le_of_lt len.isLt, by rw [hnum0, Nat.zero_add],
-            by dsimp only [Sha512Ctx208CtMem]; exact sep_ac hstHi.2, fun m' hm' => ?_⟩
+            by dsimp only [Sha512Ctx208CtMem]; exact fperm% hstHi.2, fun m' hm' => ?_⟩
           dsimp only [sha512CtxUpdate208Leak] at hQ
           rw [ite_eq_right hbad, ite_eq_right hlen0, ite_eq_right hovf, ite_eq_left hnum0] at hQ
           simpa [List.append_assoc] using hQ m' hm'
@@ -812,7 +761,7 @@ public theorem sha512CtxUpdate208_ct :
                   bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
                   bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
                   region kptr 640 ⋆ region wptr 128 ⋆ R)) mHi := by
-              have h := hstHi.2; rw [hspB] at h; exact sep_ct_split1 h
+              have h := hstHi.2; rw [hspB] at h; exact fperm% h
             refine wpGen_ct_call_has (fun () m1 tr1 =>
                 (region (c + 80 + BitVec.ofNat 64 num.toNat) needNat ⋆ region data len.toNat ⋆
                   (region (c + 80) num.toNat ⋆ region c 64 ⋆
@@ -836,7 +785,7 @@ public theorem sha512CtxUpdate208_ct :
                   bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
                   bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
                   region kptr 640 ⋆ region wptr 128 ⋆ R)
-                (Int.toBytes_length 2 _) (by decide) (sep_ac hm1)
+                (Int.toBytes_length 2 _) (by decide) (fperm% hm1)
               refine ⟨hst0.1, ?_⟩
               have hmComp : (region c 64 ⋆ region (c + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆
                   (bytes (c + 64) (Int.toBytes 2 (0#16).toInt) ⋆
@@ -844,7 +793,7 @@ public theorem sha512CtxUpdate208_ct :
                     bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
                     bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
                     region data len.toNat ⋆ R)) (storeMem m1 i16 (c + 64) 0#16) := by
-                rw [hspB]; exact sep_ct_unsplit1 hst0.2
+                rw [hspB]; exact fperm% hst0.2
               refine wpGen_ct_call_has (fun () m2 tr2 =>
                   (region c 64 ⋆ region (c + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆
                     (bytes (c + 64) (Int.toBytes 2 (0#16).toInt) ⋆
@@ -868,7 +817,7 @@ public theorem sha512CtxUpdate208_ct :
                 have hm2s : (Sha512Ctx208CtMem c 0#16 md hi1 lo1 ⋆
                     region (data + need) (len.toNat - needNat) ⋆ region kptr 640 ⋆
                     region wptr 128 ⋆ (region data needNat ⋆ R)) m2 := by
-                  dsimp only [Sha512Ctx208CtMem, need]; rw [hspD] at hm2; exact sep_ct_splitD hm2
+                  dsimp only [Sha512Ctx208CtMem, need]; rw [hspD] at hm2; exact fperm% hm2
                 refine hJ (data + need, len - need, ()) m2 _ ⟨0#16, len.toNat - needNat,
                   region data needNat ⋆ R, by rw [hlen1]; exact Nat.le_refl _,
                   by have := len.isLt; omega, by rw [hlen1]; omega, hm2s, fun m' hm' => ?_⟩
@@ -876,7 +825,7 @@ public theorem sha512CtxUpdate208_ct :
                     md hi1 lo1 ⋆ region data len.toNat ⋆ region kptr 640 ⋆ region wptr 128 ⋆
                     R) m' := by
                   dsimp only [Sha512Ctx208CtMem, need] at hm' ⊢
-                  rw [hspD]; exact sep_ct_unsplitD hm'
+                  rw [hspD]; exact fperm% hm'
                 have hleak : sha512CtxUpdate208Leak c data len kptr wptr num hi lo =
                     [.load i16 (c + 64), .branch false, .branch false, .load i64 (c + 72),
                       .load i32 (c + 68), .branch false, .store i64 (c + 72), .store i32 (c + 68),
@@ -909,7 +858,7 @@ public theorem sha512CtxUpdate208_ct :
                   bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
                   bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
                   region kptr 640 ⋆ region wptr 128 ⋆ R)) mHi := by
-              have h := hstHi.2; rw [hspB1, hspB2] at h; exact sep_ct_split2 h
+              have h := hstHi.2; rw [hspB1, hspB2] at h; exact fperm% h
             refine wpGen_ct_call_has (fun () m1 tr1 =>
                 (region (c + 80 + BitVec.ofNat 64 num.toNat) len.toNat ⋆ region data len.toNat ⋆
                   (region (c + 80) num.toNat ⋆
@@ -945,13 +894,13 @@ public theorem sha512CtxUpdate208_ct :
                   bytes (c + 68) (Int.toBytes 4 hi1.toInt) ⋆
                   bytes (c + 72) (Int.toBytes 8 lo1.toInt) ⋆
                   region kptr 640 ⋆ region wptr 128 ⋆ R)
-                (Int.toBytes_length 2 _) (by decide) (sep_ac hm1)
+                (Int.toBytes_length 2 _) (by decide) (fperm% hm1)
               refine ⟨hstN.1, ?_⟩
               rw [htrunc]
               have hmFin : (Sha512Ctx208CtMem c (BitVec.ofNat 16 ((num.toNat + len.toNat) % 128))
                   md hi1 lo1 ⋆ region data len.toNat ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
                   (storeMem m1 i16 (c + 64) (BitVec.ofNat 16 ((num.toNat + len.toNat) % 128))) := by
-                dsimp only [Sha512Ctx208CtMem]; rw [hspB1, hspB2]; exact sep_ct_unsplit2 hstN.2
+                dsimp only [Sha512Ctx208CtMem]; rw [hspB1, hspB2]; exact fperm% hstN.2
               have hleak : sha512CtxUpdate208Leak c data len kptr wptr num hi lo =
                   [.load i16 (c + 64), .branch false, .branch false, .load i64 (c + 72),
                     .load i32 (c + 68), .branch false, .store i64 (c + 72), .store i32 (c + 68),
@@ -993,7 +942,7 @@ private theorem sha512CtxFinal208_finish_ct
     bytes (sha + 72) (Int.toBytes 8 lo.toInt)
   have s1 := store_region_bits (b := 8) (base := sha + 80) (len := 128) (off := 112) nhBe
     (R := region out md.toNat ⋆ region sha 64 ⋆ Rmeta ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
-    (by decide) (by decide) (by decide) (by dsimp only [Rmeta]; exact sep_ac hm)
+    (by decide) (by decide) (by decide) (by dsimp only [Rmeta]; exact fperm% hm)
   have s2 := store_region_bits (b := 8) (base := sha + 80) (len := 128) (off := 120) nlBe
     (R := region out md.toNat ⋆ region sha 64 ⋆ Rmeta ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
     (by decide) (by decide) (by decide) s1.2
@@ -1011,7 +960,7 @@ private theorem sha512CtxFinal208_finish_ct
       tr1 = tr ++ [.store i64 (sha + 80 + 112), .store i64 (sha + 80 + 120),
         .call "sha512_compress_w"] ++ sha512CompressWLeak sha (sha + 80) kptr wptr) ?_ ?_
   · rw [sha512CtxCtEnv_call_compW]; dsimp only [vals, Arg.val, sha512CompressWCtSpec]
-    exact ⟨_, sep_ac s2.2, fun _ h => ⟨h, by simp [List.append_assoc]⟩⟩
+    exact ⟨_, fperm% s2.2, fun _ h => ⟨fperm% h, by simp [List.append_assoc]⟩⟩
   · rintro ⟨⟩ m1 tr1 ⟨hm1, rfl⟩
     refine wpGen_ct_call_has (fun () m2 tr2 => (region out md.toNat ⋆ region sha 64 ⋆
         (region (sha + 80) 128 ⋆ Rmeta ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)) m2 ∧
@@ -1020,20 +969,20 @@ private theorem sha512CtxFinal208_finish_ct
           [.call "sha512_ctx_store_be_n"] ++ sha512CtxStoreBeNLeak out sha nw) ?_ ?_
     · rw [sha512CtxCtEnv_call_storeN]; dsimp only [vals, Arg.val, sha512CtxStoreBeNCtSpec]
       refine ⟨hnwLe, region (sha + 80) 128 ⋆ Rmeta ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R,
-        by rw [h8nw]; exact sep_ac hm1,
-        fun _ h => ⟨by rw [h8nw] at h; exact sep_ac h, by simp [nw, List.append_assoc]⟩⟩
+        by rw [h8nw]; exact fperm% hm1,
+        fun _ h => ⟨by rw [h8nw] at h; exact fperm% h, by simp [nw, List.append_assoc]⟩⟩
     · rintro ⟨⟩ m2 tr2 ⟨hm2, rfl⟩
       have hm2r : (region sha 208 ⋆ (region out md.toNat ⋆ region kptr 640 ⋆ region wptr 128 ⋆
           R)) m2 :=
         sha512Ctx208CtMem_to_region (sha := sha) (num := num) (md := md) (hi := hi) (lo := lo)
-          (by dsimp only [Sha512Ctx208CtMem, Rmeta] at hm2 ⊢; exact sep_ac hm2)
+          (by dsimp only [Sha512Ctx208CtMem, Rmeta] at hm2 ⊢; exact fperm% hm2)
       refine wpGen_ct_call_has (fun () m3 tr3 => (region sha 208 ⋆ (region out md.toNat ⋆
           region kptr 640 ⋆ region wptr 128 ⋆ R)) m3 ∧
           tr3 = tr ++ sha512CtxFinalFinishLeak out sha kptr wptr md) ?_ ?_
       · rw [sha512CtxCtEnv_call_cleanse]; dsimp only [vals, Arg.val, opensslCleanseCtSpec]
         exact ⟨_, hm2r, fun _ h => ⟨h, by
           simp [sha512CtxFinalFinishLeak, nw, List.append_assoc]⟩⟩
-      · rintro ⟨⟩ m3 tr3 ⟨hm3, rfl⟩; t_ct_unfold_raw; exact hQ m3 (sep_ac hm3)
+      · rintro ⟨⟩ m3 tr3 ⟨hm3, rfl⟩; t_ct_unfold_raw; exact hQ m3 (fperm% hm3)
 
 public theorem sha512CtxFinal208_ct :
     ∀ xs m tr Q X, sha512CtxFinal208CtSpec xs m tr Q X →
@@ -1058,9 +1007,9 @@ public theorem sha512CtxFinal208_ct :
     by_cases hbadMd : md.toNat ≠ 48 ∧ md.toNat ≠ 64
     · rw [ite_eq_left hbadMd] at hpre; rcases hpre with ⟨hm, hQ⟩
       have hldNum := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 64)
-        num (R := bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ R) (sep_ac hm)
+        num (R := bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ R) (fperm% hm)
       have hldMd := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 66)
-        md (R := bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆ R) (sep_ac hm)
+        md (R := bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆ R) (fperm% hm)
       have hne64 : BitVec.setWidth 64 md ≠ (64 : BitVec 64) := fun h => hbadMd.2 (by
         have := congrArg BitVec.toNat h; rwa [hmdSet] at this)
       have hne48 : BitVec.setWidth 64 md ≠ (48 : BitVec 64) := fun h => hbadMd.1 (by
@@ -1094,19 +1043,19 @@ public theorem sha512CtxFinal208_ct :
       have hldNum := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 64)
         num (R := region out md.toNat ⋆ region sha 64 ⋆ bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆
           bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
-          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (sep_ac hm)
+          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (fperm% hm)
       have hldMd := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 66)
         md (R := region out md.toNat ⋆ region sha 64 ⋆ bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆
           bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
-          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (sep_ac hm)
+          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (fperm% hm)
       have hldHi := loadVal_scalar_ct (t := i32) rfl rfl (by decide) (by decide) (a := sha + 68)
         hi (R := region out md.toNat ⋆ region sha 64 ⋆ bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆
           bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
-          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (sep_ac hm)
+          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (fperm% hm)
       have hldLo := loadVal_scalar_ct (t := i64) rfl rfl (by decide) (by decide) (a := sha + 72)
         lo (R := region out md.toNat ⋆ region sha 64 ⋆ bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆
           bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
-          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (sep_ac hm)
+          region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R) (fperm% hm)
       refine ⟨num, hldNum, ?_⟩
       rw [hbadNumEq, decide_eq_false hbadNum]
       refine ⟨fun ht => Bool.noConfusion ht, fun _ => ⟨md, hldMd, ?_⟩⟩
@@ -1127,7 +1076,7 @@ public theorem sha512CtxFinal208_ct :
         (R := region out md.toNat ⋆ region sha 64 ⋆ bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆
           bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
           bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
-        (by omega) (by decide) (sep_ac hm)
+        (by omega) (by decide) (fperm% hm)
       refine ⟨s80.1, ?_⟩
       rw [show (BitVec.ofNat 64 num.toNat).ult 112 = decide (num.toNat < 112) by
         simp [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : num.toNat < 2 ^ 64)]]
@@ -1164,7 +1113,7 @@ public theorem sha512CtxFinal208_ct :
               bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
               bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
               region kptr 640 ⋆ region wptr 128 ⋆ R)) m80 := by
-          have h := s80.2; rw [hsp1, hsp2] at h; exact sep_ct_fin1 h
+          have h := s80.2; rw [hsp1, hsp2] at h; exact fperm% h
         refine wpGen_ct_call_has (fun () m2 tr2 =>
             (region out md.toNat ⋆ Sha512Ctx208CtMem sha num md hi lo ⋆
               region kptr 640 ⋆ region wptr 128 ⋆ R) m2 ∧
@@ -1175,7 +1124,7 @@ public theorem sha512CtxFinal208_ct :
           refine ⟨_, by rw [hzLen]; exact hmZ, fun m2 hm2 =>
             ⟨?_, by simp [trMid, List.append_assoc]⟩⟩
           dsimp only [Sha512Ctx208CtMem]; rw [hsp1, hsp2]; rw [hzLen] at hm2
-          exact sep_ct_fin1_back hm2
+          exact fperm% hm2
         · rintro ⟨⟩ m2 tr2 ⟨hm2, rfl⟩; t_ct_unfold_raw
           exact sha512CtxFinal208_finish_ct hmd hm2 fun m' hm' => by
             dsimp only [sha512CtxFinal208Leak] at hQ
@@ -1198,7 +1147,7 @@ public theorem sha512CtxFinal208_ct :
               bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
               bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
               region kptr 640 ⋆ region wptr 128 ⋆ R)) m80 := by
-          have h := s80.2; rw [hsp1] at h; exact sep_ct_fin2 h
+          have h := s80.2; rw [hsp1] at h; exact fperm% h
         refine wpGen_ct_call_has (fun () m2 tr2 =>
             (region out md.toNat ⋆ Sha512Ctx208CtMem sha num md hi lo ⋆
               region kptr 640 ⋆ region wptr 128 ⋆ R) m2 ∧
@@ -1209,7 +1158,7 @@ public theorem sha512CtxFinal208_ct :
           refine ⟨_, by rw [hzLen]; exact hmZ1,
             fun m2 hm2 => ⟨?_, by simp [trMid, List.append_assoc]⟩⟩
           dsimp only [Sha512Ctx208CtMem]; rw [hsp1]; rw [hzLen] at hm2
-          exact sep_ct_fin2_back hm2
+          exact fperm% hm2
         · rintro ⟨⟩ m2 tr2 ⟨hm2, rfl⟩
           refine wpGen_ct_call_has (fun () m3 tr3 =>
               (region out md.toNat ⋆ Sha512Ctx208CtMem sha num md hi lo ⋆
@@ -1223,8 +1172,8 @@ public theorem sha512CtxFinal208_ct :
                 bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆
                 bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆
                 bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆ R,
-              by dsimp only [Sha512Ctx208CtMem] at hm2; exact sep_ac hm2,
-              fun m3 hm3 => ⟨by dsimp only [Sha512Ctx208CtMem]; exact sep_ac hm3,
+              by dsimp only [Sha512Ctx208CtMem] at hm2; exact fperm% hm2,
+              fun m3 hm3 => ⟨by dsimp only [Sha512Ctx208CtMem]; exact fperm% hm3,
                 by simp [List.append_assoc]⟩⟩
           · rintro ⟨⟩ m3 tr3 ⟨hm3, rfl⟩
             have hsp112 := region_split (a := sha + 80) (n1 := 112) (n2 := 16) (by decide)
@@ -1245,9 +1194,9 @@ public theorem sha512CtxFinal208_ct :
                   bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
                   region kptr 640 ⋆ region wptr 128 ⋆ R,
                 by dsimp only [Sha512Ctx208CtMem] at hm3; rw [hsp112] at hm3
-                   exact sep_ct_fin_z112 hm3,
+                   exact fperm% hm3,
                 fun m4 hm4 => ⟨by dsimp only [Sha512Ctx208CtMem]; rw [hsp112]
-                                  exact sep_ct_fin_z112_back hm4,
+                                  exact fperm% hm4,
                   by simp [List.append_assoc]⟩⟩
             · rintro ⟨⟩ m4 tr4 ⟨hm4, rfl⟩; t_ct_unfold_raw
               exact sha512CtxFinal208_finish_ct hmd hm4 fun m' hm' => by
@@ -1278,9 +1227,9 @@ public theorem sha384CtxFinal208_ct :
     by_cases hbadMd : md.toNat ≠ 48
     · rw [ite_eq_left hbadMd] at hpre; rcases hpre with ⟨hm, hQ⟩
       have hldNum := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 64)
-        num (R := bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ R) (sep_ac hm)
+        num (R := bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆ R) (fperm% hm)
       have hldMd := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 66)
-        md (R := bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆ R) (sep_ac hm)
+        md (R := bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆ R) (fperm% hm)
       have hne48 : BitVec.setWidth 64 md ≠ (48 : BitVec 64) := fun h => hbadMd (by
         have := congrArg BitVec.toNat h; rwa [hmdSet] at this)
       refine ⟨num, hldNum, ?_⟩
@@ -1298,12 +1247,12 @@ public theorem sha384CtxFinal208_ct :
         num (R := region out 48 ⋆ region sha 64 ⋆ bytes (sha + 66) (Int.toBytes 2 md.toInt) ⋆
           bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
           region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
-        (by dsimp only [Sha512Ctx208CtMem] at hm; exact sep_ac hm)
+        (by dsimp only [Sha512Ctx208CtMem] at hm; exact fperm% hm)
       have hldMd := loadVal_scalar_ct (t := i16) rfl rfl (by decide) (by decide) (a := sha + 66)
         md (R := region out 48 ⋆ region sha 64 ⋆ bytes (sha + 64) (Int.toBytes 2 num.toInt) ⋆
           bytes (sha + 68) (Int.toBytes 4 hi.toInt) ⋆ bytes (sha + 72) (Int.toBytes 8 lo.toInt) ⋆
           region (sha + 80) 128 ⋆ region kptr 640 ⋆ region wptr 128 ⋆ R)
-        (by dsimp only [Sha512Ctx208CtMem] at hm; exact sep_ac hm)
+        (by dsimp only [Sha512Ctx208CtMem] at hm; exact fperm% hm)
       refine ⟨num, hldNum, ?_⟩
       rw [hbadNumEq, decide_eq_false hbadNum]
       refine ⟨fun ht => Bool.noConfusion ht, fun _ => ⟨md, hldMd, ?_⟩⟩
@@ -1334,7 +1283,7 @@ public theorem hkdfExtractSha512Ctx_ct :
         hmacSha512Leak outKey salt slen secret seclen (outKey + 64)) ?_ ?_
     · rw [sha512CtxCtEnv_call_hmac]; dsimp only [vals, Arg.val]
       simp only [hmacSha512CtSpec, ctSpecCond, hok]
-      exact ⟨Rlen, by dsimp only [Rlen]; exact sep_ac hm, fun _ h => ⟨trivial, h, by simp⟩⟩
+      exact ⟨Rlen, by dsimp only [Rlen]; exact fperm% hm, fun _ h => ⟨trivial, h, by simp⟩⟩
     · rintro _ m1 tr1 ⟨rfl, hm1, rfl⟩; dsimp only [Rlen] at hm1; t_ct_unfold_raw
       dsimp only [CmpOp.evalBits]; rw [show (0 : BitVec 64) = 0#64 from rfl]
       refine ⟨fun h10 => Bool.noConfusion h10, fun _ => ?_⟩
@@ -1343,17 +1292,17 @@ public theorem hkdfExtractSha512Ctx_ct :
           at hm1 hQ ⊢
         refine ⟨fun ht => Bool.noConfusion ht, fun _ => ?_⟩
         simpa [hkdfExtractSha512CtxLeak, hok, List.append_assoc] using
-          hQ m1 (by rw [hsp]; exact sep_ac hm1)
+          hQ m1 (by rw [hsp]; exact fperm% hm1)
       · simp only [hnull, ↓reduceIte, decide_eq_true hnull] at hm1 hQ ⊢
         refine ⟨fun _ => ?_, fun hf => Bool.noConfusion hf⟩
         have s1 := store_region_bits (b := 8) (base := outLen) (len := 8) (off := 0) 64#64
           (R := region outKey 64 ⋆ region salt slen.toNat ⋆ region secret seclen.toNat ⋆
             region (outKey + 64) hmacWorkBytes ⋆ R) (by decide) (by decide) (by decide)
-          (sep_ac hm1)
+          (fperm% hm1)
         simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at s1
         refine ⟨s1.1, ?_⟩
         simpa [hkdfExtractSha512CtxLeak, hok, hnull, List.append_assoc] using
-          hQ _ (by rw [hsp]; exact sep_ac s1.2)
+          hQ _ (by rw [hsp]; exact fperm% s1.2)
   · rw [ite_eq_right hok] at hpre
     refine wpGen_ct_call_has (fun r m1 tr1 => r = (0#64, ()) ∧ m1 = m ∧
         tr1 = tr ++ [.call "hmac_sha512"] ++
@@ -1567,11 +1516,11 @@ private theorem mk_ctx208_ct_bytes (sha : BitVec 64) (num md : BitVec 16)
   rw [h1, h2, h3, h4] at h0
   have r0 := sep_bytes_to_region (a := sha) (n := 64) hz64
     (R := bytes (sha + 64) bNum ⋆ bytes (sha + 66) bMd ⋆ bytes (sha + 68) bHi ⋆
-      bytes (sha + 72) bLo ⋆ bytes (sha + 80) z128) (sep_ac h0)
+      bytes (sha + 72) bLo ⋆ bytes (sha + 80) z128) (fperm% h0)
   have r1 := sep_bytes_to_region (a := sha + 80) (n := 128) hz128
     (R := region sha 64 ⋆ bytes (sha + 64) bNum ⋆ bytes (sha + 66) bMd ⋆
-      bytes (sha + 68) bHi ⋆ bytes (sha + 72) bLo) (sep_ac r0)
-  dsimp only [Sha512Ctx208CtMem]; exact sep_ac r1
+      bytes (sha + 68) bHi ⋆ bytes (sha + 72) bLo) (fperm% r0)
+  dsimp only [Sha512Ctx208CtMem]; exact fperm% r1
 
 /-- Concrete non-vacuity witness for `sha512CtxStoreBeNCtSpec`. -/
 public theorem sha512CtxStoreBeNCtSpec_nonvacuous :
@@ -1610,7 +1559,7 @@ public theorem sha512CtxUpdate208CtSpec_nonvacuous :
   refine ⟨(0x10000#64, 0x100D0#64, 16#64, 0x100E0#64, 0x10360#64, ()), m, [],
     fun _ _ _ => True, fun _ _ _ _ _ => False, 0#16, 64#16, 0#32, 0#64, emp, ?_⟩
   rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
-  exact ⟨by rw [sep_emp]; exact sep_ac hmCtx, fun _ _ => trivial⟩
+  exact ⟨by rw [sep_emp]; exact fperm% hmCtx, fun _ _ => trivial⟩
 
 /-- Concrete non-vacuity witness for `sha512CtxFinal208CtSpec` (valid SHA-512 finalization). -/
 public theorem sha512CtxFinal208CtSpec_nonvacuous :
@@ -1637,7 +1586,7 @@ public theorem sha512CtxFinal208CtSpec_nonvacuous :
   refine ⟨(0x100D0#64, 0x10000#64, 0x10110#64, 0x10390#64, ()), m, [],
     fun _ _ _ => True, fun _ _ _ _ _ => False, 0#16, 64#16, 0#32, 0#64, emp, ?_⟩
   rw [ite_eq_right (by decide), ite_eq_right (by decide)]
-  exact ⟨by rw [sep_emp]; exact sep_ac hmCtx, fun _ _ => trivial⟩
+  exact ⟨by rw [sep_emp]; exact fperm% hmCtx, fun _ _ => trivial⟩
 
 /-- Concrete non-vacuity witness for `sha384CtxFinal208CtSpec` (valid SHA-384 finalization). -/
 public theorem sha384CtxFinal208CtSpec_nonvacuous :
@@ -1664,6 +1613,6 @@ public theorem sha384CtxFinal208CtSpec_nonvacuous :
   refine ⟨(0x100D0#64, 0x10000#64, 0x10100#64, 0x10380#64, ()), m, [],
     fun _ _ _ => True, fun _ _ _ _ _ => False, 0#16, 48#16, 0#32, 0#64, emp, ?_⟩
   rw [ite_eq_right (by decide), ite_eq_right (by decide)]
-  exact ⟨by rw [sep_emp]; exact sep_ac hmCtx, fun _ _ => trivial⟩
+  exact ⟨by rw [sep_emp]; exact fperm% hmCtx, fun _ _ => trivial⟩
 
 end LeanQbe.T.Examples.Crypto.Sha512.Ctx
