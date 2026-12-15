@@ -5,20 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Input
-public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard13
+public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard12
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Sharded Kernel-Verified `3v8c` Genuine-CDCL Non-Vacuity Witness (`NvCdcl.FullNvCdcl`)
 
-Composes 13 checkpointed `NvKit.Shard` shards (`109595` IR steps total,
-`<= 13501` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 133-function
+Composes 12 checkpointed `NvKit.Shard` shards (`111102` IR steps total,
+`<= 14365` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 133-function
 `cdclUTbl_compiles` certificate to establish a closed, arch-free, `<= std3` CDCL
 non-vacuity witness for `Src.Full.kissatModule` on `3v8c` (`p cnf 3 8`, `86 B`, `6,144 B`
 workspace, `0` `Kissat.Proof.*` imports):
 
 - **`fullNvCdcl_run`**: `USlabRun kissatModule "kissat_solve_bytes" ...` returning `20`.
-- **Preprocess non-refutation**: `shard9_run` (`kissat_preprocess` returns `1`,
+- **Preprocess non-refutation**: `shard8_run` (`kissat_preprocess` returns `1`,
   with `inconsistent = 0` at `hdr + 1024`).
 - **Genuine CDCL counters on `Mem 64` (`cdcl_counters_of_rel`)**:
   `conflicts = 5 ≥ 1` (`hdr + 336`), `decisions = 3 ≥ 1`
@@ -46,34 +46,34 @@ open LeanQbe.T.Examples.Kissat.Spec
 public section
 
 /-- Typed `kissat_solve_bytes` entry arguments for `3v8c` (`6,144 B` workspace, `fuel = 1024`). -/
-@[expose] def cdclArgs : Tup Val [i64, i64, i64, i64, i64] :=
+@[expose] noncomputable def cdclArgs : Tup Val [i64, i64, i64, i64, i64] :=
   (nvM6CnfPtr, BitVec.ofNat 64 cdclBytes.length, cdclWorkPtr, BitVec.ofNat 64 m6NvWorkLen,
     1024#64, ())
 
 /-- Untyped `Nat` arguments matching `cdclArgs` (`TupValRep`). -/
-@[expose] def cdclUArgs : List Nat :=
+@[expose] noncomputable def cdclUArgs : List Nat :=
   [nvM6CnfPtr.toNat, cdclBytes.length, cdclWorkPtr.toNat, m6NvWorkLen, 1024]
 
-/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard13Out`). -/
-@[expose] def cdclOutSlab : WSlab := shard13Out
+/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` (identical to `shard12Out`). -/
+@[expose] noncomputable def cdclOutSlab : WSlab := shard12Out
 
-private theorem shard14_eval :
-    interpUMemo 3 cdclUTbl [shard13Memo] 1 [] (pushListRev cdclUArgs [])
+private theorem shard13_eval :
+    interpUMemo 3 cdclUTbl [shard12Memo] 1 [] (pushListRev cdclUArgs [])
       uf_417 cdclInitSlab = some ([20], cdclOutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `kissat_solve_bytes` on `3v8c`,
-`109595` IR steps across 13 checkpointed shards + 1-step entry wrapper). -/
+`111102` IR steps across 12 checkpointed shards + 1-step entry wrapper). -/
 theorem fullNvCdcl_run :
     USlabRun kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       cdclUArgs cdclInitSlab [20] cdclOutSlab := by
-  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard13Memo])
-    (fnId := 417) ?_ rfl rfl shard14_eval
+  refine USlabRun.of_interpUMemo cdclUTbl_compiles (cache := [shard12Memo])
+    (fnId := 417) ?_ rfl rfl shard13_eval
   intro e he f as bs hsig
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   subst he
   cases hsig
-  exact shard13_run
+  exact shard12_run
 
 private theorem cdcl_out_base : cdclOutSlab.base = nvM6CnfPtr.toNat := by t_kernel_rfl
 private theorem cdcl_out_len : cdclOutSlab.len = 6230 := by t_kernel_rfl
@@ -107,12 +107,12 @@ private theorem cdcl_load_inconsistent :
   t_kernel_rfl
 
 private theorem cdcl_preproc_load_inconsistent :
-    shard9Out.load 8 (cdclHdrPtr + 1024#64).toNat = some 0 := by
+    shard8Out.load 8 (cdclHdrPtr + 1024#64).toNat = some 0 := by
   t_kernel_rfl
 
-/-- Preprocessing (`kissat_preprocess`, `shard9_run`) finishes with `rc = 1`
+/-- Preprocessing (`kissat_preprocess`, `shard8_run`) finishes with `rc = 1`
 and `inconsistent = 0`, confirming `3v8c` is NOT refuted by preprocessing. -/
-theorem cdcl_preprocess_not_inconsistent {m_pp : Mem 64} (hm : shard9Out.Rel m_pp) :
+theorem cdcl_preprocess_not_inconsistent {m_pp : Mem 64} (hm : shard8Out.Rel m_pp) :
     loadVal m_pp i64 (cdclHdrPtr + 1024#64) = some 0#64 :=
   WSlab.loadVal_of_load hm rfl cdcl_preproc_load_inconsistent
 
@@ -141,7 +141,7 @@ private theorem cdclRets_rep : TupValRep (ts := [i64]) (20#64, ()) [20] :=
   ⟨rfl, rfl⟩
 
 /-- Canonical `Fn` entry for `"kissat_solve_bytes"` in `Src.Full.kissatModule`. -/
-@[expose] def cdclSolveBytesFn : Fn :=
+@[expose] noncomputable def cdclSolveBytesFn : Fn :=
   ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64], Src.Search.kissat_solve_bytes_body⟩
 
 theorem cdclSolveBytesFn_mem : cdclSolveBytesFn ∈ kissatModule.fns :=

@@ -26,15 +26,15 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard19Args : List Nat :=
+@[expose] noncomputable def shard19Args : List Nat :=
   [6584]
 
-@[expose] def shard19Rets : List Nat := [20]
+@[expose] noncomputable def shard19Rets : List Nat := [20]
 
-@[expose] def shard19In : WSlab :=
+@[expose] noncomputable def shard19In : WSlab :=
 shard17In
 
-@[expose] def shard19Out : WSlab :=
+@[expose] noncomputable def shard19Out : WSlab :=
   (shard19In.patchWords [(24, 9223372036854775811), (25, 3), (27, 4539475544231527786), (29,
   4607182148586741918), (47, 0), (52, 239), (318, 96), (329, 2), (330, 1), (332, 956), (333, 6),
   (335, 1), (353, 4), (354, 4), (355, 1), (369, 57), (374, 3), (375, 2), (377, 2), (385, 1), (386,
@@ -69,7 +69,7 @@ shard17In
   103079215114), (959, 25769803787), (960, 128849018891), (961, 10), (992, 12884901905), (993,
   42949672990), (994, 51539607554), (995, 68719476746)])
 
-@[expose] def shard19Memo : UCallMemo :=
+@[expose] noncomputable def shard19Memo : UCallMemo :=
   { fnId := 415, args := shard19Args, memIn := shard19In,
     rets := shard19Rets, memOut := shard19Out }
 
