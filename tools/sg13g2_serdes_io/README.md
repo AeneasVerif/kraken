@@ -2,7 +2,7 @@
 
 Pre-silicon 4-site `2.0 × 2.0 mm` (`4.00 mm²`) BiCMOS test-chip package (`sigelink_openmpw_combo_2x2mm`), hardened 4-layer KiCad 8 evaluation carrier PCB + COB/40 GHz RF adapter mezzanine, multi-site Python-drives-RTL bring-up CLI, and archived exploratory SerDes/RF I/O reference targeting the open-source **IHP SG13G2** 130 nm SiGe:C BiCMOS PDK (IHP OpenMPW-only tapeout scope).
 
-> **Status:** Pre-silicon design and verification package. All circuit, `<= 0.75 µm` 3D electromagnetic, digital strict-OCV (`250 ps / ±5%`) timing, physical `sg13g2_maximal` DRC / `density.drc` / `-rd no_simplify=true` LVS, real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors), and mixed-signal results reported below come from open-source EDA simulations and foundry verification decks. No silicon has been fabricated yet. **Primary Integrated IHP OpenMPW Tapeout Vehicle:** The **4-Site `2.0 × 2.0 mm` (`4.00 mm²`) IHP OpenMPW Combo Die (`sigelink_openmpw_combo_2x2mm`)** combining verbatim hardened **Site 1 Option B (`0x22C4`)**, verbatim hardened **Site 2 Option A (`0x22C2`)**, **Site 3 Unchained (`0x22C8`)** (`TM2` VCO + `100 µm` Bridged-T GSSG + `tx_slew_cap2_1v2` + `dcc_hr_1v2`), and **Site 4's 7 passive/TLP calibration coupons**, paired with the hardened KiCad 8 carrier (`129` BOM, `0/77` single-pin nets), Combo Die COB/RF mezzanine (`59` BOM, `0/56` single-pin nets, `4/4` ERC mutations), and multi-site bring-up CLI (`1,010` live SPI transfers across `0x22C4`/`0x22C2`/`0x22C8`). **IHP OpenMPW-only scope** (no Europractice fallback needed). **Archived Exploratory Study:** The `14.08 mm²` full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE library are retained honestly as an archived exploratory/schematic study and are **not pursued for tapeout right now**; see [Verification Scope, Caveats & Limitations](#verification-scope-caveats--limitations) and [Phased Silicon Roadmap](#phased-silicon-roadmap).
+> **Status:** Pre-silicon design and verification package. All circuit, `<= 0.75 µm` 3D electromagnetic, digital strict-OCV (`250 ps / ±5%`) timing, physical `sg13g2_maximal` DRC / `density.drc` / `-rd no_simplify=true` LVS, real extracted BiCMOS RC-PEX (`sim/sg13g2_bicmos_pex.py`, `0` Magic errors), and mixed-signal results reported below come from open-source EDA simulations and foundry verification decks. No silicon has been fabricated yet. **Primary Integrated IHP OpenMPW Tapeout Vehicle:** The **4-Site `2.0 × 2.0 mm` (`4.00 mm²`) IHP OpenMPW Combo Die (`sigelink_openmpw_combo_2x2mm`)** combining verbatim hardened **Site 1 Option B (`0x22C4`)**, verbatim hardened **Site 2 Option A (`0x22C2`)**, **Site 3 Unchained (`0x22C8`)** (`TM2` VCO + `100 µm` Bridged-T GSSG + `tx_slew_cap2_1v2` + `dcc_hr_1v2`), and **Site 4's 7 passive/TLP calibration coupons**, paired with the hardened KiCad 8 Eval Carrier Rev 7.1 (`255` BOM, `$177.57`, `802` pins, `0/141` single-pin nets, `25/25` DRC + `4/4` muts), Combo Die COB/RF Mezzanine Rev 2.1 (`97` BOM, `$235.14`, `278` pins, `0/63` single-pin nets, `6/6` ERC muts, `33/33` DRC + `7/7` muts), **`132/132` `azonenberg/pcb-checklist` audit (`PASS=112, NA=15, PRE_FAB=5, FAIL=0, OPEN=0, 8/8` muts)**, **`23/23` live `ngspice-47` PCB co-sim**, and multi-site bring-up CLI (`1,010` live SPI transfers across `0x22C4`/`0x22C2`/`0x22C8`). **IHP OpenMPW-only scope** (no Europractice fallback needed). **Archived Exploratory Study:** The `14.08 mm²` full-die MPW (`sigelink_ultra_mpw_top`, `0x5A3C`) and flagship schematic SPICE library are retained honestly as an archived exploratory/schematic study and are **not pursued for tapeout right now**; see [Verification Scope, Caveats & Limitations](#verification-scope-caveats--limitations) and [Phased Silicon Roadmap](#phased-silicon-roadmap).
 
 ---
 
@@ -14,19 +14,22 @@ Pre-silicon 4-site `2.0 × 2.0 mm` (`4.00 mm²`) BiCMOS test-chip package (`sige
 - **Site 2 — Option A Analog `2×2` Canary (`tt_um_sigelink_analog_2x2_top`, `419.52 × 313.74 µm`, SPI ID `0x22C2`, placed verbatim @ `(1445, 1455)` R180):** Derated **`VAPWR <= 3.30 V`** LDO-regulated (`2.40 V` CML) + `1.20 V` digital tile with **`0` `npn13G2v` catchers**, cascoded bandgap `Q_bg_2`, `PAD_UA0..5` wired `105.3–247.7 µm` on TM1, **`12/12` as-built LDO Middlebrook `PM >= 83.5°`**, **`18–22 µs` `2 nH` trap bondwire load step (`-1.38%/+0.49%`)**, **direct PSRR `38.3 dB @ 10 kHz`**, **`N=50` real-bandgap global-MOS MC `2.409 V ± 84.7 mV`**, **`SS 125 °C / 3.15 V + ×1.58 R` PASS**, **`FF -40 °C / 3.30 V + +25% Q` @ `0.5 ps` `max V_CE = 1.301 V` (`Δf = 0.078%`)**, **strict `250 ps / ±5%` OCV OpenSTA (`SS 250.78 MHz`, `0` violations)**, **`0` `sg13g2_maximal` DRC**, and **`-rd no_simplify=true` Flat LVS MATCH**.
 - **Site 3 — Unchained Performance (`tt_um_sigelink_unchained_dig` + `combo_site3_unchained_analog`, SPI ID `0x22C8`):** Native `1.20 V` (`0 ThickGateOx`, isolated `VDD_S3` + `VCC_S3`) high-speed site (`422.4 × 325.08 µm` dig + `493.29 × 322.54 µm` analog, `80` ports, `796` devices, `0.0 µm²` VCO halo intrusion) integrating **`SG13_dev::inductor3` `TM2` VCO**, **4-stage CML `/16`**, **`tx_slew_cap2_1v2`**, **`dcc_hr_1v2`**, and **external `32 Gb/s` South TX / East RX `100 µm` Bridged-T GSSG launches**. Digital closes **strict `250 ps / ±5%` OCV `SS +0.465 ns / 282.9 MHz`** (`0` violations, `3/3` full-`INTERCONNECT` SDF GLS **`9/9` PASS**). Physical passes **`0` `sg13g2_maximal` DRC** & **`-rd no_simplify=true` Flat LVS MATCH** (`combo_site3_signoff.json`). Real BiCMOS RC-PEX (`0` Magic err, `684 R / 1,108 C = 11.58 pF`, `site3_unchained_signoff.json`) verifies: **`TT` `13.77–17.26 GHz`**, **`397.1 mVppd`** external `32 Gb/s` TX, **`3.98×`** `tx_slew_cap2_1v2` rise-time slowdown (`31.34–124.67 ps`), **`10.1×`** `dcc_hr_1v2` DCD reduction (`3.237 → 0.320 ps`), **`SS 125 °C / 1.14 V / ×1.58 R` `13.07–16.58 GHz`** (exact `/128.0`), **`FF -40 °C / 1.26 V / +25% Q` @ `0.5 ps` `max V_CE = 1.325 V < 1.35 V`** (`Δ 0.24–0.36%`), and `0.373 µA` off leakage.
 - **Site 4 — 7 Passive & TLP Calibration Coupons (`combo_site4_coupons`, `site4_coupons_signoff.json`):** `cal_gsg_open`, `cal_gsg_short`, `cal_gsg_thru`, `cal_tm1_ind_clean`, `cal_tm1_ind_ovtm2`, `cal_tm2_ind_vco` (`PAD_CAL_VCO_A/B`), and `cal_esd_tlp_pad` (`PAD_TLP_PAD/VDD`), placed `674.2–1112.6 µm` from the Site 3 VCO. All `7/7` coupons and combined top pass **`0` `sg13g2_maximal` DRC** and **strict `-rd no_simplify=true` LVS MATCH**.
-- **Companion KiCad 8 Eval Carrier + Combo Mezzanine & Multi-Site CLI:**
-  - **Eval Carrier (`eval_pcb/sigelink_eval_carrier/`):** 4-layer RO4350B/FR-4 (`129` BOM, `$196.35`, `408` pins, `0/77` single-pin nets) with hardware-bounded `VDPWR <= 1.317 V` (`10.8k/2.37k`) & `VAPWR <= 3.297 V` (`29.4k/3.57k`), `BAV199` clamps, `ua[4] <= 1.250 V`, and passive Kelvin `SMA_KELVIN_UA5` PSRR tap.
-  - **Combo Die COB/RF Mezzanine (`eval_pcb/sigelink_combo_adapter/`):** `75 × 65 mm` 4-layer RO4350B/Isola 370HR ENEPIG adapter (`59` BOM, `$232.68`, `196` pins, **`0/56` single-pin nets**, **`4/4` ERC mutation tests caught**, max sheet `82,930 B`) docking directly to `J_TT_QFN_DOCK`, adding a hardware-bounded Site 3 `1.20 V` `VCC_S3` `LT3045` (`1.080–1.306 V`, open-pot `1.317 V <= 1.320 V`), `PCB-SIM-2` 4-decade MLCC (`10 µF 0805 + 1 µF 0402 + 100 nF 0402 + 10 nF 0201`) + `1.0 Ω / 100 nF` damping snubber banks (`C31..C42`, `R31..R33`) on all 3 primary Combo Die rails (`PAD_VDPWR_S1`, `PAD_VAPWR_S2`, `PAD_VCC_S3`), `4×` `40 GHz` `2.92 mm` K-connectors + Thru cal coupon, per-site power/enable jumpers, and Site 4 bare-probe keepout. **Board-Level `PCB-SIM-1..4` Verification:** Live `ngspice-47` (`18/18` PASS, `eval_pcb_sim_power_pdn.json`: `1.44 µs` `INA228->SAFE_KILL_N`, `337.3 MHz` `LTC6268+LMH6702` AFE, `<= 0.40 dB` direct `SMA_KELVIN_UA5` PSRR accuracy, `8.5×` bias-tee kick suppression, board `|Z_PDN| <= 0.302 Ω` to `200 MHz` with `-10 dB` `80–400 MHz` anti-resonance damping), 3D `openEMS PML_8` `2–40 GHz` RO4350B launches (`12/12` PASS, `eval_pcb_openems_launch.json`: `50 Ω` CPWG `|S11| <= -34.5 dB`, `0402` L2 antipad **`+10.8 dB`** @ `28G` to `-28.5 dB`, `2.92 mm` K-launch `|S11| <= -22.6 dB` to `36G`, dual-Au COB wedge bond `|Sdd11| = -21.6 / -13.9 dB @ 16/28G`, `L_bond_eff = 109–121 pH/leg`), and routed KiCad 8 `sigelink_combo_adapter.kicad_pcb` (`93.4 KiB` / `95,598 B`, `59/59` BOM, `56/56` nets, `415` traces, `254` vias, `14/14` geometric copper DRC + `4/4` mutation tests PASS, `0` opens, `0` shorts, `|ΔL| = 0.000 mm` TX/RX length match, `24.7 mm >= 12 mm` Site 4 probe keepout).
+- **Companion KiCad 8 Eval Carrier (Rev 7.1) + Combo Mezzanine (Rev 2.1), `132/132` Checklist & Multi-Site CLI:**
+  - **Eval Carrier Rev 7.1 (`eval_pcb/sigelink_eval_carrier/`):** `120 × 90 × 1.6 mm` 4-layer Rogers RO4350B (`254 µm`) + Isola 370HR ENIG (`255` BOM items, `$177.57`, `802` pins, **`0/141` single-pin nets**, `13` explicit NC, `0` pin-type conflicts, `5` hierarchical sub-sheets all `<= 88 KiB`, `4/4` ERC mutations). Includes protected inlet (`J8/J10 -> JP7 -> F1 1.1 A PTC -> Q2 AO3401A 10 ms soft-start -> D5 SMBJ5.0A`), ceramic-stable `U22 LDL1117S33R`, hardware-bounded `VDPWR <= 1.317 V` (`10.8k/2.37k`) & `VAPWR <= 3.297 V` (`29.4k/3.57k`) with `PGFB` dividers (`0.963 / 2.661 V`) & `4.70 kΩ` POR pull-downs (`0.195 V`), upstream-`VBUS` `INA228` (`0x40/0x41`), `U25` (`SN74LVC1G125`) tri-state MISO isolator + `7×` `CS_N` PUs, `U26` (`SN74LVC1G17`) `SMA1` `REF_CLK` Schmitt conditioning, `J3` `Samtec TST-120-01-G-D` right-handed `40/40` dock (`det = +6.45 > 0`, mates `J20` 1:1 via `IDSD-20-D-04.00-G` cable), `J4` 12-pin Pmod + `JP9`, off-board coaxial `ZFBT-4R2GW+` via `J17/J18` SMAs + `D2 SMF3.3A` + passive Kelvin `SMA_KELVIN_UA5`, `C79 = 100 nF` AC-coupled `SMA2`, `REF6225` (`58 mΩ` ESR) + matched `U23/R72/C38` `AINN`, `U14 TMP117` (`0x48`, `0.90 mm` to `J3` shroud, EP float) + `U18 MAX31865` Pt1000 RTD, and `100% F.Cu` 0-via `90 Ω` USB-C diff pair (`6.7/6.7 mm`, `ΔL = 0.00 mm`). Full textbook `sigelink_eval_carrier.kicad_pcb` (`655,275 B`, regenerated via `--pcb`) passes **`25/25` geometric CCW DRC + `4/4` DRC mutations** (`1,952` segs, `708` vias, `6` `In2.Cu` zones, `14` L2 voids, `6` asym fiducials, `0` opens/shorts/silk/non-thermal VIP, `max decap = 8.27 mm`).
+  - **Combo Die COB/RF Mezzanine Rev 2.1 (`eval_pcb/sigelink_combo_adapter/`):** `75 × 65 × 1.6 mm` 4-layer RO4350B/Isola 370HR ENEPIG adapter (`97` BOM items, `$235.14`, `278` pins, **`0/63` single-pin nets**, `10` `PWR_FLAG`s, `3` sub-sheets all `<= 77 KiB`, **`6/6` ERC mutations**) docking 1:1 to Carrier `J3` via `J20` `TST-120-01-G-D` (`40/40` parity, `det = +6.45 > 0`), adding hardware-bounded Site 3 `1.20 V` `VCC_S3` `LT3045` (`<= 1.317 V`, `PGFB = 0.963 V`), `U24` (`SN74LVC1G08`) hardware kill gate + `R21 = 4.70 kΩ` POR PD, `U21` `INA228` (`0x44`, upstream `VBUS`), `PCB-SIM-2` 4-decade MLCC + `1.0 Ω / 100 nF` damping snubber banks (`C31..C42`, `R31..R33`) on `PAD_VDPWR_S1`, `PAD_VAPWR_S2`, `PAD_VCC_S3`, `4×` `40 GHz` `2.92 mm` K-connectors + `20 mm` Thru coupon, and `24.74 mm >= 12 mm` Site 4 probe keepout. Full textbook `sigelink_combo_adapter.kicad_pcb` (`129,752 B`, regenerated via `--pcb`) passes **`33/33` geometric CCW DRC + `7/7` DRC mutations** (`97/97` BOM + `6` asym fiducials, `63/63` nets, `366` segs, `220` vias, `10` L2 antipads, `21` RF mask strips, `0` opens/shorts/silk, `|ΔL| = 0.000 mm` TX/RX).
+  - **Board-Level `PCB-SIM-1..4` & `132/132` `azonenberg/pcb-checklist` Signoff:** Live `ngspice-47` (`23/23` PASS, `eval_pcb_sim_power_pdn.json`: bounded `LT3045` + `PGFB` startup, inlet `F1+Q2+D5` surge/reverse/soft-start, `1.44 µs` Carrier / `1.19 µs` Site 3 kill, `U25` MISO isolator, `U26` `SMA1` Schmitt, `338.5 MHz` `LTC6268+LMH6702+C79` AFE, `REF6225` `58 mΩ` ESR + `U23` `0.0 dB` peaking, `<= 0.40 dB` direct `SMA_KELVIN_UA5` PSRR, `SMF3.3A` + `8.5×` snubber, board `|Z_PDN| <= 0.302 Ω` to `200 MHz`), 3D `openEMS PML_8` `2–40 GHz` launches (`12/12` PASS, `eval_pcb_openems_launch.json`), and **`132/132` verbatim `azonenberg/pcb-checklist`** (`PASS=112, NA=15, PRE_FAB=5, FAIL=0, OPEN=0, 8/8` mutations caught; `sim/results/azonenberg_pcb_checklist_signoff.json`, `docs/pcb_checklist_audit.md`).
+  - **Multi-Site Host Bring-Up CLI (`scripts/sigelink_bringup.py`):** FT232H, Linux `spidev`, mock, and **true Python-drives-RTL `IverilogPipeTransport` co-simulation** (`set-site3`, `combo-ab-compare`, **`1,010` live SPI transfers**: `289` OptB `0x22C4` + `417` OptA `0x22C2` + `304` Site 3 `0x22C8`, all PASS, hard `<= 10 MHz` SPI cap; `sim/results/eval_pcb_and_bringup_signoff.json`).
 
-> **Figure (reproducible via `./scripts/reproduce_all.sh --figures-fast` / `--figures`):** Eval PCB 3D openEMS RF Launches, Board-to-Die PDN, AFE/Protection & KiCad 8 Copper Layout (`docs/figures/fig8_eval_pcb_em_pdn_layout.png`)
-  - **Multi-Site Host Bring-Up CLI (`scripts/sigelink_bringup.py`):** FT232H, Linux `spidev`, mock, and **true Python-drives-RTL `IverilogPipeTransport` co-simulation** (`set-site3`, `combo-ab-compare`, **`1,010` live SPI transfers**: `289` OptB `0x22C4` + `417` OptA `0x22C2` + `304` Site 3 `0x22C8`, all PASS, hard `<= 10 MHz` SPI cap).
+> **Figure (reproducible via `./scripts/reproduce_all.sh --pcb` → `docs/figures/fig8_eval_pcb_em_pdn_layout.png`):** *Combo Mezzanine Rev 2.1 3D openEMS RF Launches (`12/12`), `ngspice-47` PDN/Safety/AFE (`23/23`), and Exact KiCad 8 CCW 4L Copper Layout (`33/33` DRC + `7/7` muts).*
+>
+> **Figure (reproducible via `./scripts/reproduce_all.sh --pcb` → `docs/figures/fig9_eval_carrier_pcb_layout.png`):** *Eval Carrier Rev 7.1 Exact KiCad 8 CCW 4L Layout (`120 × 90 mm`, `255` BOM, `6` `In2.Cu` zones, `14` L2 voids, `0`-via `90 Ω` USB pair, `25/25` DRC + `4/4` muts).*
 
 **Archived Exploratory Study (Not Pursued for Tapeout Right Now):**
 - **Compact Full-Die MPW (`sigelink_ultra_mpw_top`, `3200.0 × 4400.0 µm = 14.08 mm²`, SPI ID `0x5A3C`) & Flagship Schematic SPICE Library:** Combines Flagship `v3.1` 128b/64b PCS + 24-bit MASH 1-1-1 PLL (`10/10` Verilator RTL PASS), `sg13g2_serdes_analog_core` (`5.792 mm²`), passive bridged-T GSSG/C4 RF pads, and 6 RF/TLP test structures. Retained honestly as an archived exploratory/schematic study only; uncompacted MPW RC-PEX and schematic-only blocks are not pursued for tapeout right now.
 
-> **Figure (reproducible via `./scripts/reproduce_all.sh --figures-fast` / `--figures`):** SiGeLink-Ultra 4-Site 2.0 x 2.0 mm IHP OpenMPW Combo Die Floorplan & Site 3 Real RC-PEX (`docs/figures/fig7_openmpw_combo_2x2mm.png`)
-
-> **Figure (reproducible via `./scripts/reproduce_all.sh --figures-fast` / `--figures`):** SiGeLink-Ultra 4-Site OpenMPW Combo Die Verification Scorecard (`docs/figures/fig2_tapeout_risk_dashboard.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --combo` → `docs/figures/fig7_openmpw_combo_2x2mm.png`):** *SiGeLink-Ultra 4-Site `2.0 × 2.0 mm` IHP OpenMPW Combo Die Floorplan & Site 3 Real RC-PEX.*
+>
+> **Figure (reproducible via `./scripts/reproduce_all.sh --figures-fast` → `docs/figures/fig2_tapeout_risk_dashboard.png`):** *SiGeLink-Ultra 4-Site OpenMPW Combo Die & `132/132` PCB Checklist Verification Scorecard (`32` primary JSONs).*
 
 ---
 
@@ -39,16 +42,19 @@ Pre-silicon 4-site `2.0 × 2.0 mm` (`4.00 mm²`) BiCMOS test-chip package (`sige
 │   ├── sigelink_ultra_signoff_report.md            # Complete pre-silicon signoff, 4-Site Combo Die & closure matrix
 │   ├── sigelink_ultra_si_characterization_report.md # 12-category, 7-figure SI & datasheet characterization (archived study)
 │   ├── tt_2x2_eval_board_design.md                 # 4-Site Combo Die & Canary bench bring-up handbook + PCB/BOM design
+│   ├── pcb_checklist_audit.md                      # 132/132 azonenberg/pcb-checklist audit across Carrier Rev 7.1 & Combo Rev 2.1
 │   ├── open_pdk_serdes_catalog.md                  # Open-PDK SerDes survey and process comparison
-│   └── figures/fig1..7_*.png, fig_si_1..7_*.png    # Overview, 4-Site Combo Die (fig7) & SI figures from live JSONs & KLayout GDS
+│   └── figures/fig1..9_*.png, fig_si_1..7_*.png    # Regenerable PNGs (excluded from <=100 KiB text repo; built via --figures/--pcb/--si)
 ├── scripts/
-│   ├── reproduce_all.sh               # Portable end-to-end reproduction driver (--quick/--combo/--spice/--em/--rtl/--pnr/--layout/--si/--all)
-│   ├── verify_reproducibility.py      # Automated syntax, JSON integrity, portability, size, & isolated STAGING_FILES clone smoke audit
+│   ├── reproduce_all.sh               # Portable end-to-end reproduction driver (--quick/--combo/--pcb/--spice/--em/--rtl/--pnr/--layout/--si/--all)
+│   ├── verify_reproducibility.py      # Automated syntax, 32-JSON integrity, portability, size, & isolated STAGING_FILES clone smoke audit
 │   └── sigelink_bringup.py            # Multi-site host SPI bring-up CLI (set-site3, combo-ab-compare, 1,010 live RTL pipe xfers)
 ├── eval_pcb/
-│   ├── gen_eval_kicad.py, gen_combo_adapter_kicad.py # Procedural KiCad 8 carrier & 4-Site Combo COB/RF mezzanine generators + ERC
-│   ├── sigelink_eval_carrier/         # ERC-clean KiCad 8 carrier (129 BOM, 0/77 1-pin nets, bounded VDPWR/VAPWR)
-│   └── sigelink_combo_adapter/        # ERC-clean KiCad 8 Combo Die COB/40G K-conn mezzanine (59 BOM, 0/56 1-pin nets, 4/4 mut)
+│   ├── pcb_dock_spec.py, eval_carrier_bom_spec.py, gen_eval_kicad.py, gen_eval_pcb_layout.py, eval_carrier_pcb_drc.py, gen_eval_bringup_signoff.py
+│   ├── gen_combo_adapter_kicad.py, gen_combo_pcb_layout.py, combo_pcb_drc.py, azonenberg_pcb_parser.py, verify_azonenberg_checklist.py
+│   ├── sim/                           # verify_pcb_power_afe_pdn.py + pcb_checklist_spice.py (23/23 ngspice), run_openems_pcb_launch.py (12/12), fig8 & fig9
+│   ├── sigelink_eval_carrier/         # Rev 7.1 KiCad 8 carrier (5 sub-sheets, 255 BOM, 802 pins, 0/141 1-pin, 25/25 DRC + 4/4 muts)
+│   └── sigelink_combo_adapter/        # Rev 2.1 KiCad 8 Combo COB/40G mezzanine (3 sub-sheets, 97 BOM, 278 pins, 0/63 1-pin, 6/6 ERC + 33/33 DRC)
 ├── spice/
 │   ├── canonical_params.json          # Single-source-of-truth device geometry & bias manifest
 │   ├── sg13g2_serdes_v5_ultra.sp      # Flagship analog/RF transistor-level SPICE library (archived exploratory study)
@@ -211,16 +217,16 @@ export PYTHON_EM="${PYTHON_EM:-$HOME/.mamba/envs/em/bin/python}"                
 ### Unified Runner (`scripts/reproduce_all.sh`)
 
 ```bash
-# Fast portability, consistency, device SPICE, and syntax smoke check (~5 s)
+# Fast portability, consistency, 132-item PCB checklist, device SPICE, and syntax smoke check (~10 s)
 ./scripts/reproduce_all.sh --quick
 
-# Fast (<10 s) JSON-only PNG figure regeneration on a text-only git clone (fig1, fig2, fig6, fig8)
+# Fast (<10 s) JSON-only PNG figure regeneration on a text-only git clone (fig1, fig2, fig6; skips unbuilt fig8/fig9 gracefully)
 ./scripts/reproduce_all.sh --figures-fast
 
 # Individual verification domains (run selectively or sequentially)
 ./scripts/reproduce_all.sh --combo        # 4-Site 2.0x2.0 mm OpenMPW Combo Die: Site 3 PnR/analog/RC-PEX, Site 4 coupons, combo top, adapter ERC & fig7
-./scripts/reproduce_all.sh --pcb          # KiCad 8 carrier + Combo mezzanine ERC/PCB DRC, PCB-SIM-1..4 (ngspice+openEMS), 3-site bring-up CLI & fig8
-./scripts/reproduce_all.sh --figures      # Regenerate fig1..fig8 + 3x3 Combo Die layer audit PNGs (skips GDS panels if GDSII is not built yet)
+./scripts/reproduce_all.sh --pcb          # KiCad 8 Carrier + Combo schematics & full .kicad_pcb layouts, 23/23 ngspice, 12/12 openEMS, 1,010 SPI xfers, 132/132 checklist, fig8 & fig9
+./scripts/reproduce_all.sh --figures      # Regenerate fig1..fig9 + 3x3 Combo Die layer audit PNGs (skips GDS/.kicad_pcb panels if not built yet)
 ./scripts/reproduce_all.sh --spice        # All ngspice-47 analog/RF, TX FFE, SI polish, ESD, canary, MC/PDA signoff JSONs
 ./scripts/reproduce_all.sh --em           # 3D openEMS geometry generation, single-structure PML_8 extraction & coil coupling
 ./scripts/reproduce_all.sh --rtl          # Verilator RTL + OpenSTA audit + 3-corner post-PnR GLS
@@ -228,37 +234,39 @@ export PYTHON_EM="${PYTHON_EM:-$HOME/.mamba/envs/em/bin/python}"                
 ./scripts/reproduce_all.sh --layout       # GSSG & C4 pad-rings, analog_core, TT strips/tops, MPW top + CDL/RC-PEX/AMS + Option A/B hardened corners
 ./scripts/reproduce_all.sh --si           # 12-category, 7-figure SI & JSSC datasheet suite (fig_si_1..7 + summary JSON)
 
-# Full end-to-end regeneration (regenerates 100% of excluded GDS, >100 KiB CDL & 16 PNG binaries)
+# Full end-to-end regeneration (regenerates 100% of excluded GDS, >100 KiB CDL, >100 KiB .kicad_pcb & 17 PNG binaries)
 ./scripts/reproduce_all.sh --all
 
-# Automated repository & reproducibility audit (incl. isolated STAGING_FILES-only clone `--quick` smoke gate)
+# Automated repository & reproducibility audit (9/9 PASS incl. isolated STAGING_FILES-only clone `--quick` smoke gate)
 python3 scripts/verify_reproducibility.py
 
-# Multi-site bring-up CLI (1,010 live RTL pipe SPI transfers across 0x22C4/0x22C2/0x22C8) & KiCad 8 generators
-python3 scripts/sigelink_bringup.py --verify-rtlsim --rtlsim-target all
+# Standalone PCB CAD, 132-item checklist & multi-site bring-up signoff commands
 python3 eval_pcb/gen_eval_kicad.py
+python3 eval_pcb/gen_eval_pcb_layout.py
 python3 eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
 python3 eval_pcb/gen_combo_pcb_layout.py
+python3 eval_pcb/gen_eval_bringup_signoff.py
+python3 eval_pcb/verify_azonenberg_checklist.py --run-mutation-tests
 ```
 
-### Regenerating Excluded Binary Artifacts (GDS, >100 KiB CDL & PNG Figures)
+### Regenerating Excluded Binary & >100 KiB Artifacts (GDS, Top CDL, Full `.kicad_pcb` & PNG Figures)
 
-Because the git repository enforces a strict `<= 100 KiB` text-only policy (excluding `.gds`, `> 100 KiB` flattened top `.cdl`, and `.png` images), **100% of excluded binaries can be systematically regenerated** from a clean text-only checkout in exact dependency order:
+Because the git repository enforces a strict `<= 100 KiB` text-only policy (excluding `.gds`, `> 100 KiB` flattened top `.cdl`, full textbook `> 100 KiB` `.kicad_pcb` layouts, and `.png` images), **100% of excluded artifacts can be deterministically regenerated** from a clean text-only checkout in exact dependency order:
 
 | Excluded Artifact Class | Exact Files Regenerated | Prerequisite Stage(s) | Exact Command |
 | :--- | :--- | :--- | :--- |
-| **JSON-backed Overview & PCB PNGs (4)** | `docs/figures/fig1_multistandard_eyes.png`, `fig2_tapeout_risk_dashboard.png`, `fig6_eval_board_architecture.png`, `fig8_eval_pcb_em_pdn_layout.png` | None (uses committed JSONs + `.kicad_pcb`; `< 10 s`) | `./scripts/reproduce_all.sh --figures-fast` |
+| **JSON-backed Overview PNGs (3; +fig8/fig9 if `.kicad_pcb` present)** | `docs/figures/fig1_multistandard_eyes.png`, `fig2_tapeout_risk_dashboard.png`, `fig6_eval_board_architecture.png` (`fig8`/`fig9` skipped cleanly via `--skip-if-missing` until `--pcb` builds `.kicad_pcb`) | None (uses committed JSONs; `< 10 s`) | `./scripts/reproduce_all.sh --figures-fast` |
+| **Full Textbook KiCad 8 `.kicad_pcb` Layouts (2) + PCB PNGs (`fig8`, `fig9`)** | `eval_pcb/sigelink_eval_carrier/sigelink_eval_carrier.kicad_pcb` (`655,275 B`, SHA-256 in `carrier_pcb_drc_report.json`), `eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb` (`129,752 B`, SHA-256 in `combo_pcb_drc_report.json`), `docs/figures/fig8_eval_pcb_em_pdn_layout.png`, `docs/figures/fig9_eval_carrier_pcb_layout.png`, plus `23/23` `ngspice-47`, `12/12` `openEMS`, `1,010` CLI SPI xfers & `132/132` `azonenberg/pcb-checklist` | None (`ngspice-47` + `openEMS` + `iverilog`) | `./scripts/reproduce_all.sh --pcb` |
 | **Datasheet SI Characterization PNGs (7)** | `docs/figures/fig_si_1_tdr_sparam_erl.png` … `fig_si_7_acq_psrr_mc_fec_esd.png` | None (`ngspice-47` + committed EM Touchstone/RLCK) | `./scripts/reproduce_all.sh --si` |
 | **LibreLane Digital Macro GDS/LEF/SDF/SPEF** | `pnr/{dig_v3_1_signoff,tt_2x2_compact_dig,tt_2x2_canary_dig,combo_site3_dig}/runs/*/final/*` | None (`LibreLane 3.0.17` + IHP `sg13g2`) | `./scripts/reproduce_all.sh --pnr` |
 | **Phase-1 Canary, Pad-Ring & Archived MPW GDS + `>100 KiB` Top CDLs** | `layout/sg13g2_hsio_*.gds`, `layout/tt_canary_analog/*.gds`, `layout/top_assemblies/tt_um_sigelink_*_top.{gds,cdl}`, `layout/analog_core/*.{gds,cdl}`, `layout/top_assemblies/sigelink_ultra_mpw_top*.{gds,cdl}` | `--pnr` | `./scripts/reproduce_all.sh --layout` |
 | **4-Site `2.0 × 2.0 mm` OpenMPW Combo Die GDS + `>100 KiB` CDL + `fig7`** | `layout/openmpw_combo/{combo_site3_unchained_analog,combo_site4_coupons,sigelink_openmpw_combo_2x2mm*}.{gds,cdl}`, `docs/figures/fig7_openmpw_combo_2x2mm.png` | `--pnr` + `--layout` (Sites 1 & 2 hard macros) | `./scripts/reproduce_all.sh --combo` |
 | **GDS-Backed Layout PNGs & `3×3` Layer Audit Poster (5)** | `docs/figures/fig3_analog_rf_gds_layout.png`, `fig4_gssg_100um_padring.png`, `fig5_tt_2x2_canary_floorplan.png`, `fig7_openmpw_combo_2x2mm.png`, `combo_die_2x2mm_layer_by_layer.png` | `--layout` + `--combo` | `./scripts/reproduce_all.sh --figures` |
-| **Eval Carrier + Combo Mezzanine PCB Models, EM & `fig8`** | `eval_pcb/sigelink_{eval_carrier,combo_adapter}/*`, `sim/results/eval_pcb_{sim_power_pdn,openems_launch}.json`, `docs/figures/fig8_eval_pcb_em_pdn_layout.png` | None (`ngspice-47` + `openEMS` + `iverilog`) | `./scripts/reproduce_all.sh --pcb` |
-| **Complete Clean-Room Regeneration (All `16` PNGs + All GDS + All CDLs + All `30` JSONs)** | Every binary & signoff file in the project | IHP `sg13g2` PDK + open-source EDA stack | `./scripts/reproduce_all.sh --all` |
+| **Complete Clean-Room Regeneration (All `17` PNGs + `2` `.kicad_pcb` + All GDS/CDLs + All `32` JSONs)** | Every excluded binary & signoff file in the project | IHP `sg13g2` PDK + open-source EDA stack | `./scripts/reproduce_all.sh --all` |
 
 ### Primary Result JSON → Generator Script Mapping
 
-Every authoritative JSON result file in the repository maps directly to a committed generator script (plus staged reference datasets `sim/results/tt2x2_process_canaries.json`, `eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json`, `eval_pcb/sigelink_eval_carrier/kicad_erc_report.json`, and `eval_pcb/sigelink_combo_adapter/combo_adapter_stackup.json`):
+Every authoritative JSON result file (`32` primary JSONs + `4` staged reference datasets: `sim/results/tt2x2_process_canaries.json`, `eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json`, `eval_pcb/sigelink_eval_carrier/kicad_erc_report.json`, and `eval_pcb/sigelink_combo_adapter/combo_adapter_stackup.json`) maps directly to a committed generator script:
 
 | Authoritative JSON / Deliverable | Generator Command |
 | :--- | :--- |
@@ -266,11 +274,14 @@ Every authoritative JSON result file in the repository maps directly to a commit
 | `layout/openmpw_combo/combo_site3_signoff.json` + `combo_site3_unchained_analog.{gds,cdl}` | `KLAYOUT_PATH=$PDK_ROOT/ihp-sg13g2/libs.tech/klayout $EDA_SHELL klayout -zz -r layout/openmpw_combo/site3_unchained_analog.py` |
 | `layout/openmpw_combo/site4_coupons_signoff.json` + `combo_site4_coupons.{gds,cdl}` | `KLAYOUT_PATH=$PDK_ROOT/ihp-sg13g2/libs.tech/klayout $EDA_SHELL klayout -zz -r layout/openmpw_combo/site4_cal_coupons.py` |
 | `sim/results/site3_unchained_signoff.json` | `$PYTHON_AMS sim/verify_site3_unchained_rcpex.py` |
-| `eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json` + KiCad 8 mezzanine | `$PYTHON_AMS eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter` |
-| `eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json` + `.kicad_pcb` (`PCB-SIM-4`) | `$PYTHON_AMS eval_pcb/gen_combo_pcb_layout.py` |
-| `sim/results/eval_pcb_sim_power_pdn.json` (`PCB-SIM-1/2` ngspice power/AFE/PDN) | `$PYTHON_AMS eval_pcb/sim/verify_pcb_power_afe_pdn.py` |
-| `sim/results/eval_pcb_openems_launch.json` (`PCB-SIM-3` 3D openEMS `2–40 GHz`) | `$PYTHON_EM eval_pcb/sim/run_openems_pcb_launch.py` |
+| `eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json` + `sigelink_eval_carrier.kicad_pcb` (`25/25` DRC) | `$PYTHON_AMS eval_pcb/gen_eval_pcb_layout.py` |
+| `eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json` + KiCad 8 mezzanine (`6/6` ERC muts) | `$PYTHON_AMS eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter` |
+| `eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json` + `sigelink_combo_adapter.kicad_pcb` (`33/33` DRC) | `$PYTHON_AMS eval_pcb/gen_combo_pcb_layout.py` |
+| `sim/results/eval_pcb_sim_power_pdn.json` (`PCB-SIM-1/2` `23/23` live `ngspice-47`) | `$PYTHON_AMS eval_pcb/sim/verify_pcb_power_afe_pdn.py` |
+| `sim/results/eval_pcb_openems_launch.json` (`PCB-SIM-3` `12/12` 3D `openEMS` `2–40 GHz`) | `$PYTHON_EM eval_pcb/sim/run_openems_pcb_launch.py` |
+| `sim/results/azonenberg_pcb_checklist_signoff.json` + `docs/pcb_checklist_audit.md` (`132/132`, `8/8` muts) | `$PYTHON_AMS eval_pcb/verify_azonenberg_checklist.py --run-mutation-tests` |
 | `docs/figures/fig8_eval_pcb_em_pdn_layout.png` | `$PYTHON_AMS eval_pcb/sim/generate_pcb_fig8.py` |
+| `docs/figures/fig9_eval_carrier_pcb_layout.png` | `$PYTHON_AMS eval_pcb/sim/generate_carrier_pcb_fig9.py` |
 | `docs/figures/fig7_openmpw_combo_2x2mm.png` | `$PYTHON_AMS sim/generate_combo_figure.py` |
 | `docs/figures/combo_die_2x2mm_layer_by_layer.png` (`3×3` GDS Layer Audit) | `$PYTHON_AMS sim/render_combo_die_layers.py` |
 | `sim/results/post_em_signoff.json` | `$PYTHON_AMS sim/verify_post_em_signoff.py` |
@@ -288,7 +299,7 @@ Every authoritative JSON result file in the repository maps directly to a commit
 | `sim/results/tt_asbuilt_cdl_pex_ams_signoff.json` | `$PYTHON_AMS sim/verify_tt_asbuilt_cdl_and_pex.py` |
 | `sim/results/optb_hardened_corners.json` | `$PYTHON_AMS sim/verify_optb_hardened_corners.py` |
 | `sim/results/opta_asbuilt_ldo_and_corners.json` | `$PYTHON_AMS sim/verify_opta_asbuilt_ldo_and_corners.py` |
-| `sim/results/eval_pcb_and_bringup_signoff.json` | `$PYTHON_AMS eval_pcb/gen_eval_kicad.py && $PYTHON_AMS scripts/sigelink_bringup.py --verify-rtlsim` |
+| `sim/results/eval_pcb_and_bringup_signoff.json` | `$PYTHON_AMS eval_pcb/gen_eval_bringup_signoff.py` (`--regen-kicad` runs `gen_eval_kicad.py` + `1,010`-xfer RTL pipe co-sim) |
 | `sim/results/mpw_asbuilt_cdl_pex_ams_signoff.json` | `$PYTHON_AMS sim/verify_mpw_asbuilt_cdl_and_pex.py` |
 | `sim/results/doc_rtl_cdl_consistency.json` | `python3 sim/verify_doc_rtl_cdl_consistency.py --run-mutation-tests` |
 | `layout/sg13g2_hsio_gssg_padring_tile.gds` (`4/4` GSSG tiles) | `bash layout/run_rev4_signoff.sh` |

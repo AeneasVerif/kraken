@@ -524,6 +524,40 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
     s3_pex = load_json("sim/results/site3_unchained_signoff.json")
     s4_so = load_json("layout/openmpw_combo/site4_coupons_signoff.json")
     cadp_erc = load_json("eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json")
+    carrier_drc = load_json("eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json")
+    combo_drc = load_json("eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json")
+    az_chk = load_json("sim/results/azonenberg_pcb_checklist_signoff.json")
+    pcb_sp = load_json("sim/results/eval_pcb_sim_power_pdn.json")
+
+    def _cnt_pass_flags(obj) -> tuple[int, int]:
+        p, t = 0, 0
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k in ("pass", "all_pass") and isinstance(v, bool):
+                    t += 1
+                    if v:
+                        p += 1
+                else:
+                    cp, ct = _cnt_pass_flags(v)
+                    p += cp
+                    t += ct
+        elif isinstance(obj, list):
+            for it in obj:
+                cp, ct = _cnt_pass_flags(it)
+                p += cp
+                t += ct
+        return p, t
+
+    sp_p, sp_t = _cnt_pass_flags(pcb_sp)
+    c_drc_p = sum(1 for v in carrier_drc["drc_summary"]["checks"].values() if v)
+    c_drc_t = len(carrier_drc["drc_summary"]["checks"])
+    m_drc_p = sum(1 for v in combo_drc["drc_summary"]["checks"].values() if v)
+    m_drc_t = len(combo_drc["drc_summary"]["checks"])
+    m_erc_mut_p = sum(1 for k, v in cadp_erc.get("erc_mutation_tests", {}).items() if k != "pass" and v)
+    m_erc_mut_t = sum(1 for k in cadp_erc.get("erc_mutation_tests", {}).keys() if k != "pass")
+    az_sum = az_chk["summary"]
+    az_mut = az_chk["mutation_tests"]
+    live_xfers = eval_so.get("bringup_cli_rtlsim_verification", {}).get("total_live_spi_xfers_all_sites", 1010)
 
     fig = plt.figure(figsize=(17.2, 11.0), facecolor=BG_FIG)
     fig.suptitle(
@@ -532,7 +566,7 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
     )
     fig.text(
         0.5, 0.938,
-        "Verbatim rollup across 27 primary signoff JSONs + reproducibility audit | 4.00 mm² 4-Site IHP OpenMPW Combo Die (0x22C4 + 0x22C2 + 0x22C8 + 7 Coupons) GO | Full-Die MPW Archived Study",
+        f"Verbatim rollup across 32 primary signoff JSONs + reproducibility audit | 4.00 mm² 4-Site OpenMPW Combo Die GO | {az_sum['total_items']}/132 azonenberg PCB Checklist (FAIL={az_sum['failed_count']}, {az_mut['caught_count']}/{az_mut['total_count']} mut)",
         ha="center", fontsize=8.8, color=FG_DIM,
     )
 
@@ -571,8 +605,10 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
          f"TM2 VCO 13.77–17.26G · 32G {s3_tx32_mv:.1f}mV\nSlew {s3_slew_x:.2f}× · DCC {s3_dcc_x:.1f}× · 0.0µm² Halo\nSS125 13.07–16.58G · FF Vce {s3_vce:.3f}V"),
         ("SITES 1 & 2 + SITE 4 (7×)", "ALL PASS", C_CYAN,
          f"S1 OptB 0x22C4 (Vce {ob_vce:.3f}V) Verbatim\nS2 OptA 0x22C2 (Vce {oa_vce:.3f}V) Verbatim\nS4 {s4_so['coupon_count']}/7 Coupons 0 DRC · LVS MATCH"),
-        ("CARRIER + COMBO ADAPTER", "0 1-PIN NETS", C_TEAL,
-         f"Carrier: {erc_pcb['bom_line_items']} BOM · 0/{erc_pcb['parsed_nets_total']} 1-pin nets\nCombo Mezz: {cadp_erc['bom_line_items']} BOM · 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin · 4/4 Mut\nCLI: 1,010 Live SPI Xfers (<=10 MHz)"),
+        ("PCBs + 132-ITEM CHECKLIST", f"{az_sum['total_items']}/132 · {az_sum['failed_count']} FAIL", C_TEAL,
+         f"Carrier R7.1: {erc_pcb['bom_line_items']} BOM · 0/{erc_pcb['parsed_nets_total']} net · {c_drc_p}/{c_drc_t} DRC\n"
+         f"Combo R2.1: {cadp_erc['bom_line_items']} BOM · 0/{cadp_erc['strict_netlist_erc']['total_nets']} net · {m_drc_p}/{m_drc_t} DRC\n"
+         f"{sp_p}/{sp_t} SPICE · {az_mut['caught_count']}/{az_mut['total_count']} mut · {live_xfers:,} SPI xfers"),
         ("STRICT OCV & REPRO GATE", f"{mut_c}/{mut_t} MUT · {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}", C_PURPLE,
          f"S1/S2/S3 OCV SS: 256 / 251 / {s3_ss_fmax:.0f} MHz\nDoc-RTL-CDL {doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} caught)\nClone Smoke rc=0 · All <=100 KiB"),
     ]
@@ -588,19 +624,19 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
 
     gs = gridspec.GridSpec(2, 2, figure=fig, hspace=0.31, wspace=0.22, top=0.77, bottom=0.055, left=0.045, right=0.965)
 
-    # --- Panel A: Complete 28-Primary-JSON Verification Scorecard ---
+    # --- Panel A: Complete 32-Primary-JSON Verification Scorecard ---
     axA = fig.add_subplot(gs[0, 0])
     axA.set_xlim(0, 10)
     axA.set_ylim(0, 10.9)
     axA.axis("off")
-    axA.set_title("A. Authoritative 27-Primary-JSON + Repro Audit Signoff Matrix", loc="left", pad=6)
+    axA.set_title("A. Authoritative 32-Primary-JSON + Repro Audit Signoff Matrix", loc="left", pad=6)
 
     rows = [
         ("4-Site 2×2mm Combo Top (1)", "openmpw_combo_signoff (35 ports, 4.00 mm²)", "PASS", C_GREEN, "0 max DRC/Den/fill ovlp; no_simplify LVS; 3-site AMS"),
         ("Site 3 Physical & RC-PEX (2)", "combo_site3_signoff, site3_unchained_signoff", "PASS", C_PINK, f"TM2 VCO; 32G {s3_tx32_mv:.1f}mV; {s3_slew_x:.2f}× slew; {s3_dcc_x:.1f}× DCC; SS/FF"),
         ("Site 4 Cal & TLP Coupons (1)", "site4_coupons_signoff (7/7 passive/TLP coupons)", "PASS", C_GREEN, "0 sg13g2_maximal DRC; strict LVS MATCH; >=674µm VCO"),
         ("Sites 1 & 2 Hardened (5)", "optb_hardened, opta_ldo, tt_canary, tt_top, tt_pex", "PASS", C_GREEN, "OptB 6/6 SS125; OptA 12/12 PM>=83.5°; 0 DRC/LVS"),
-        ("Carrier + Combo Adapter (2)", "eval_pcb_and_bringup, combo_adapter_erc_report", "PASS", C_GREEN, f"0/{erc_pcb['parsed_nets_total']} + 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin; 4/4 mut; 1,010 live SPI xfers"),
+        ("PCBs, SPICE/EM & Checklist (7)", "carrier/combo ERC+DRC, ngspice, openEMS, 132-chk", "PASS", C_GREEN, f"0/{erc_pcb['parsed_nets_total']}+0/{cadp_erc['strict_netlist_erc']['total_nets']} net; {c_drc_p}/{c_drc_t}+{m_drc_p}/{m_drc_t} DRC; {sp_p}/{sp_t} SPICE; {az_sum['total_items']}/132"),
         ("Strict-OCV Digital PnR (1)", "rtl_gls_pnr_signoff + Site 3 OCV (3 active cores)", "PASS", C_GREEN, f"250ps/±5% 0 vio (S3 {s3_ss_fmax:.1f} MHz); 3/3 SDF GLS"),
         ("3D EM & Coupling (2)", "openems_3d_em_signoff, openems_coil_coupling", "PASS", C_GREEN, "5 structs <=0.75µm; TM2 Rp 717Ω, TM1 394/268Ω"),
         ("Consistency & Repro (1+1)", "doc_rtl_cdl_consistency, reproducibility_audit", "PASS", C_GREEN, f"{doc_con['summary']['passed_checks']}/{doc_con['summary']['total_checks']} ({mut_c}/{mut_t} mut); Clone {repro['summary']['passed_checks']}/{repro['summary']['total_checks']}"),
@@ -728,10 +764,10 @@ def build_fig2(out_dir: Path, also_copy: Path | None) -> Path:
          "sigelink_openmpw_combo_2x2mm (4.00 mm², 35 ports, SG13_dev::sealring) integrates Site 1\n"
          "OptB (0x22C4), Site 2 OptA (0x22C2), Site 3 Unchained (0x22C8: TM2 VCO + 100µm GSSG +\n"
          "tx_slew_cap2_1v2 + dcc_hr_1v2), & Site 4 (7 passive/TLP coupons). IHP OpenMPW-only scope."),
-        ("2. Companion KiCad 8 Eval Carrier + Combo Mezzanine & Multi-Site CLI", C_CYAN,
-         f"Carrier ({erc_pcb['bom_line_items']} BOM, 0/{erc_pcb['parsed_nets_total']} 1-pin nets) docks Combo Mezzanine ({cadp_erc['bom_line_items']} BOM, ${cadp_erc['bom_total_usd']:.2f}, 0/{cadp_erc['strict_netlist_erc']['total_nets']} 1-pin,\n"
-         "4/4 ERC muts, 4-decade+1Ω/100nF PDN, bounded VCC_S3 <=1.317V, 40G K-conns + COB keepout).\n"
-         "Bring-up CLI verifies 1,010 live IverilogPipeTransport SPI xfers across 0x22C4/0x22C2/0x22C8."),
+        ("2. Companion KiCad 8 Carrier (Rev 7.1) + Combo Mezzanine (Rev 2.1) & Checklist", C_CYAN,
+         f"Carrier ({erc_pcb['bom_line_items']} BOM, USD {erc_pcb['bom_key_components_usd']:.2f}, 0/{erc_pcb['parsed_nets_total']} net, {c_drc_p}/{c_drc_t} DRC) docks Combo ({cadp_erc['bom_line_items']} BOM, USD {cadp_erc['bom_total_usd']:.2f},\n"
+         f"0/{cadp_erc['strict_netlist_erc']['total_nets']} net, {m_erc_mut_p}/{m_erc_mut_t} ERC muts, {m_drc_p}/{m_drc_t} DRC) via 40/40 TST-120-01-G-D. {az_sum['total_items']}/132 azonenberg\n"
+         f"({az_sum['pass_count']}P/{az_sum['na_justified_count']}NA/{az_sum['pre_fab_gate_documented_count']}PF, {az_mut['caught_count']}/{az_mut['total_count']} mut), {sp_p}/{sp_t} ngspice-47, {live_xfers:,} live SPI xfers."),
         ("3. Archived Exploratory Full-Die MPW Study (Not Pursued for Tapeout)", C_AMBER,
          "sigelink_ultra_mpw_top (14.08 mm², 0x5A3C) & flagship schematic SPICE suite remain\n"
          "archived honestly as an exploratory study (uncompacted MPW RC-PEX baseline: R_term_eff=\n"
@@ -1178,11 +1214,21 @@ def build_fig5(gds_map: dict, out_dir: Path, also_copy: Path | None) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Figure 6: Hardened Rev 6.4 Companion Eval Board Architecture (KiCad 8)
+# Figure 6: Hardened Rev 7.1 Companion Eval Board Architecture (KiCad 8)
 # ---------------------------------------------------------------------------
 def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
     pcb = load_json("eval_pcb/sigelink_eval_carrier/pcb_stackup_and_drc.json")
     erc = load_json("eval_pcb/sigelink_eval_carrier/kicad_erc_report.json")
+    cdrc = load_json("eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json")
+    az = load_json("sim/results/azonenberg_pcb_checklist_signoff.json")
+    eval_so = load_json("sim/results/eval_pcb_and_bringup_signoff.json")
+    c_drc_p = sum(1 for v in cdrc["drc_summary"]["checks"].values() if v)
+    c_drc_t = len(cdrc["drc_summary"]["checks"])
+    c_mut_p = sum(1 for k, v in cdrc["drc_mutation_tests"].items() if k != "pass" and v)
+    c_mut_t = sum(1 for k in cdrc["drc_mutation_tests"].keys() if k != "pass")
+    az_s = az["summary"]
+    az_m = az["mutation_tests"]
+    live_xfers = eval_so.get("bringup_cli_rtlsim_verification", {}).get("total_live_spi_xfers_all_sites", 1010)
 
     fig, ax = plt.subplots(figsize=(17.0, 9.8), facecolor=BG_FIG)
     ax.set_facecolor(BG_FIG)
@@ -1192,13 +1238,13 @@ def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
 
     w_mm, h_mm = pcb["pcb_dimensions_mm"]
     fig.suptitle(
-        f"SiGeLink-Ultra Rev 6.5 — Hardened Companion Evaluation Carrier PCB Architecture (KiCad 8 · {w_mm:.0f} × {h_mm:.0f} mm · 4-Layer RO4350B/FR-4)",
-        fontsize=13.5, fontweight="bold", color=FG_TXT, y=0.968,
+        f"SiGeLink-Ultra Rev 7.1 — Hardened Companion Evaluation Carrier PCB Architecture (KiCad 8 · {w_mm:.0f} × {h_mm:.0f} mm · 4-Layer RO4350B/370HR)",
+        fontsize=13.3, fontweight="bold", color=FG_TXT, y=0.968,
     )
     fig.text(
         0.5, 0.930,
-        f"eval_pcb/sigelink_eval_carrier/ (ERC PASS · {erc['bom_line_items']} BOM items · {erc['parsed_pins_total']} pins · {erc['single_pin_nets_count']}/{erc['parsed_nets_total']} single-pin nets · ${erc['bom_key_components_usd']:.2f}) + IverilogPipeTransport CLI (<=10 MHz SPI)",
-        ha="center", fontsize=8.8, color=FG_DIM,
+        f"eval_pcb/sigelink_eval_carrier/ (5 sub-sheets · {erc['bom_line_items']} BOM · ${erc['bom_key_components_usd']:.2f} · {erc['parsed_pins_total']} pins · {erc['single_pin_nets_count']}/{erc['parsed_nets_total']} 1-pin · {c_drc_p}/{c_drc_t} DRC) | azonenberg {az_s['total_items']}/132 ({az_m['caught_count']}/{az_m['total_count']} mut)",
+        ha="center", fontsize=8.6, color=FG_DIM,
     )
 
     def draw_block(x: float, y: float, w: float, h: float, title: str, lines: list[str], edge: str, fill: str) -> None:
@@ -1209,23 +1255,22 @@ def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
         ax.add_patch(box)
         ax.text(x + w / 2, y + h - 1.9, title, ha="center", va="top", fontsize=9.3, fontweight="bold", color=edge)
         ax.plot([x + 1.0, x + w - 1.0], [y + h - 4.3, y + h - 4.3], color=edge, lw=0.7, alpha=0.5)
-        ax.text(x + 1.2, y + h - 5.3, "\n".join(lines), ha="left", va="top", fontsize=7.55, color=FG_TXT, linespacing=1.40)
+        ax.text(x + 1.2, y + h - 5.3, "\n".join(lines), ha="left", va="top", fontsize=7.45, color=FG_TXT, linespacing=1.38)
 
-    # 1. Top-Left: Fail-Safe Power & Dual-Range Current Monitor
+    # 1. Top-Left: Inlet Protection, Bounded LDOs & Dual-Range Current Monitor
     draw_block(
         1.0, 34.5, 29.8, 23.5,
-        "Hardware-Bounded Power & Dual-Range Monitor",
+        "Protected Inlet, Bounded LDOs & INA228",
         [
-            "• 2× ADI LT3045 (0.8 µVrms, 76 dB PSRR, 100k EN PD)",
-            "  R_ILIM = 1.50 kΩ -> 100 mA guaranteed spec limit",
-            "• 2× ADI AD5270-50k on VDD = +5.0 V (VLOGIC +3.3 V)",
-            "  >1.70 V headroom above 3.297 V VAPWR SET pin",
-            "• Hardware-Bounded SPDT POR Fail-Safe Jumpers:",
-            "  JP_VDPWR_SAFE: 12.0k POR; 10.8k + (50k||2.37k) ->",
-            "  1.080–1.306 V (1.317 V open-pot <= 1.320 V!)",
-            "  JP_VAPWR_SAFE: 33.0k POR; 29.4k + (50k||3.57k) ->",
-            "  2.940–3.273 V (3.297 V open-pot <= 3.300 V!)",
-            "• 2× TI INA228 (100 mΩ || JP_SLEEP 10k) + ALERT gate",
+            "• Inlet: J8/J10 -> JP7 -> F1 1.1A PTC -> Q2 AO3401A",
+            "  PMOS (10ms soft-start) -> D5 SMBJ5.0A -> +5V0_IN",
+            "• U22 LDL1117S33R (+3V3_IO) + 2× LT3045 (0.8 µVrms,",
+            "  R_ILIM=1.50k 100mA, PGFB dividers 0.963/2.661V)",
+            "• 2× AD5270-50k (VDD=+5.0V, 1µF EXT_CAP) behind",
+            "  JP1 VDPWR: 12.0k POR; 10.8k+(50k||2.37k)<=1.317V",
+            "  JP2 VAPWR: 33.0k POR; 29.4k+(50k||3.57k)<=3.297V",
+            "• 2× INA228 (0x40/0x41, 100mΩ || JP_SLEEP 10k,",
+            "  VBUS upstream 0µA leak) + ALERT -> U19 kill gate",
         ],
         C_GREEN, "#10241D",
     )
@@ -1233,77 +1278,74 @@ def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
     # 2. Middle-Left: Single-Supply +3.3 V DAC + 2:1 Ceiling + BAV199
     draw_block(
         1.0, 13.5, 29.8, 18.0,
-        "Single-Supply +3.3 V Precision DAC & Clamps",
+        "Single-Supply +3.3 V DAC, REF6225 & Clamps",
         [
             "• TI DAC80504 (+3.3 V ONLY, REF-DIV ÷2 / GAIN ×2,",
             "  RSTSEL = GND -> 0..2.500 V @ 38.15 µV/LSB)",
             "• Ch B -> Precision 2:1 Divider (10.0k / 10.0k, 0.1%)",
             "  -> Hard <= 1.250 V ceiling (19.07 µV/LSB) on ua[4]",
-            "• OPA320 unity buffer + 1 kΩ + BAV199 clamps",
+            "• U16 OPA320 unity buffer + 1 kΩ + BAV199 clamps",
             "  (< 5 nA typ @ 25 °C -> < 5 µV error; 0 BAT54S)",
-            "• Layered over on-die bandgap OVP (<= 2.60 V clamp)",
+            "• U12 REF6225 (R55=50mΩ + C36=22µF -> 58mΩ ESR)",
         ],
         C_PURPLE, "#1E142D",
     )
 
-    # 3. Center: Dual-Mode DUT Dock (TT Breakout & OpenMPW COB)
+    # 3. Center: 40-Pin Right-Handed DUT Dock, Interlock & Thermal Metrology
     draw_block(
         36.4, 18.0, 27.2, 34.5,
-        "Dual-Config DUT Site & Thermal Metrology",
+        "40-Pin Right-Handed Dock & Thermal Metrology",
         [
-            "Config 1 — TT QFN Breakout Dock (OptB Primary):",
-            "• Accepts official breakout-ihp-qfn (bypass AP2112K)",
-            "• OptB 4×2 (0x22C4): 45 ports, 1.20 V VDPWR ONLY,",
-            "  0 VAPWR, 0 ua[], 0 TM2/TGO (4-stg CML /16)",
-            "• Mezzanine active buffer <= 1 cm from breakout pin",
+            "J3 Dock (Samtec TST-120-01-G-D, det = +6.45 > 0):",
+            "• Mates 1:1 to Combo J20 via IDSD-20-D-04.00-G cable",
+            "  (40/40 parity, 11 GND) or TT breakout-ihp-qfn",
+            "• Supports Site 1 OptB (0x22C4), Site 2 OptA (0x22C2)",
+            "  & Site 3 Unchained (0x22C8, 32G COB Mezzanine)",
             "",
-            "Config 2 — OpenMPW COB / 4-Site ~2×2mm Combo:",
-            "• OptA 2×2 (0x22C2): 54 ports, VDPWR + <=3.30V VAPWR",
-            "  + 8× ua[0..7] (0 npn13G2v catchers, PM >= 83.5°)",
-            "• Bare-die H-probe window (plastic QFN NOT viable",
-            "  for 1–100 MHz 16 GHz near-field VCO PN!)",
+            "Interlock, MISO Isolation & ESD:",
+            "• U25 SN74LVC1G125 tri-states SPI_MISO_DUT gated",
+            "  by SPI_CS_N_DUT (0 bus contention; R46 4.7k PU)",
+            "• SW1 4-pad E-Stop + INA228 ALERT -> U19 kill gate",
+            "  & ui_in[7]; 4.7k POR PDs defeat FT232HL 75k PU",
+            "• uio[7:0]: passive LA header J5 ONLY (0 DIP sw)",
             "",
-            "Thermal & Safety:",
-            "• TI TMP117 (±0.1 °C, 1.5 mm pocket) + Chuck Pt1000",
-            "  RTD on paddle (0.22 °C 1σ; watch 2-40 µV/°C EMF)",
-            "• Hardware E-stop + INA228 ALERT -> ui_in[7] safe_kill",
-            "• uio[7:0]: passive LA header ONLY (0 DIP switches)",
+            "Thermal Metrology:",
+            "• U14 TMP117 (0x48, 1.6mm to J3, EP float TI §10.1)",
+            "• U18 MAX31865 (5×5 TQFN-20) + T1 Pt1000 chuck RTD",
         ],
         C_BLUE, "#121E33",
     )
 
-    # 4. Top-Right: Mezzanine High-Z & Wideband 50 Ohm + Non-Saturating ADC
+    # 4. Top-Right: Wideband High-Z AFE, AC-Coupled 50 Ohm & Non-Saturating ADC
     draw_block(
         69.2, 34.5, 29.8, 23.5,
-        "Mezzanine High-Z Buffer, 50 Ω Driver & ADC",
+        "Wideband AFE, AC-Coupled 50 Ω & 24-Bit ADC",
         [
-            "• 2× ADI LTC6268 (+5.0 V, Cin=0.45 pF, 400 V/µs)",
-            "  Mounted <= 1 cm from breakout pin (low-C tap)",
-            "• Cascade into TI LMH6702 / OPA695 (±5.0 V split)",
-            "  (>100 mA, >3,100 V/µs) -> 49.9 Ω -> SMA2 (FSWP)",
-            "  uo_out[3] ÷512 (31.25 MHz, 324 V/µs) & ua[1] ÷128",
-            "  (450 Ω TT mux ideal 0dB-NF PM floor ~-164.5 dBc/Hz)",
-            "• TI ADS127L11 24-bit ADC (AVDD1=+5 V, REF6225=2.5 V)",
-            "  Biased at AINN = +1.250 V -> -1.25..+3.75 V linear",
-            "  AINP span (zero saturation on 2.4 V ua[5] & 3.3 V!)",
-            "  + jumper 2:1 divider; reads ua[0] ATEST & ua[5]",
+            "• U8/U9 LTC6268 (+5V, Cin=0.45pF, <=6.5mm to J3)",
+            "• U10 LMH6702 (±5V via U17 CP, L2 void under -IN/",
+            "  OUT) -> 49.9Ω + C79=100nF AC-coupled -> SMA2",
+            "  (338.5 MHz BW, 0.0 mV DC into 50 Ω, 0 clipping)",
+            "  uo_out[3] ÷512 (31.25MHz) & ua[1] ÷128 (2:1 tap)",
+            "• U11 ADS127L11 24-bit ADC (AVDD1=+5V, 2.5V REF)",
+            "  U23 OPA320 + R72=100Ω/C38=1nF -> AINN=+1.250V",
+            "  (matched to R59/C57 AAF; 0.0 dB peaking; linear",
+            "  -1.25..+3.75V AINP span, 0 saturation @ 3.30V)",
         ],
         C_ORANGE, "#2A180F",
     )
 
-    # 5. Middle-Right: Hardened PSRR Bias-T, Direct Kelvin & RF Cal Coupons
+    # 5. Middle-Right: Off-Board Coax PSRR Bias-T, RefClk Schmitt & TRL Coupons
     draw_block(
         69.2, 13.5, 29.8, 18.0,
-        "Direct-Kelvin PSRR (Test 9a), RefClk & Coupons",
+        "Coax PSRR (Test 9a), RefClk Schmitt & TRL",
         [
-            "• Normal: JP_PSRR_DECAP CLOSED (10 µF + 100 nF + TVS)",
-            "• Test 9a: Open JP_PSRR_DECAP -> Mini-Circuits",
-            "  ZFBT-4R2GW+ (0.1 MHz–4.2 GHz, 4.5 Ω DCR = 216 mV)",
-            "  + 10 Ω / 100 nF snubber + SMA_PSRR_REF Kelvin tap",
-            "• Direct passive Kelvin SMA_KELVIN_UA5 + VNA ground-",
-            "  loop isolation (38.3 dB @10k; NO S21_LDO-S21_REF!)",
-            "• SMA1 (10–50 MHz RefClk) & SMA3 (ber_err / pat_sync)",
-            "• 50 Ω CPWG Cal Coupons (PCB_THRU/LINE/SHORT)",
+            "• Normal: JP3 CLOSED (10µF+100nF + D2 SMF3.3A TVS)",
+            "• Test 9a: Open JP3 -> off-board coax ZFBT-4R2GW+",
+            "  via J17/J18 SMAs (0.1MHz–4.2GHz, 4.5Ω DCR=216mV)",
+            "  + 10Ω/100nF snubber + SMA_PSRR_REF + SMA_KELVIN_UA5",
+            "• J9 SMA1 RefClk -> 49.9Ω + C80 100nF + D8 BAV199",
+            "  -> U26 SN74LVC1G17 Schmitt (1.15ns rise, 0.005µA)",
+            "• 50 Ω CPWG TRL Coupons: 20/30/10mm (J12..J16)",
         ],
         C_TEAL, "#0E2528",
     )
@@ -1311,23 +1353,23 @@ def build_fig6(out_dir: Path, also_copy: Path | None) -> Path:
     # 6. Bottom-Left/Center: Host Controller + Live-Co-Sim Bring-Up CLI
     draw_block(
         1.0, 1.2, 62.6, 9.8,
-        "USB-C Host Controller (FT232H / RP2040) & scripts/sigelink_bringup.py Live-Co-Sim CLI",
+        "USB-C FT232HL Host (100% F.Cu 90 Ω Pair), 12-Pin Pmod & Live-Co-Sim Bring-Up CLI",
         [
-            "• 4-Pin SPI Mode 0 HARD <= 10 MHz CAP (12 MHz rejected without --unsafe-override-spi-hz) + I2C (INA228, TMP117) + TT Mux",
-            "• Strict OptA Power Sequencing: raise VDPWR (1.20 V) FIRST -> verify PGOOD -> raise VAPWR (<=3.30 V); INA228 alert init",
-            "• True Python-drives-RTL IverilogPipeTransport co-sim verified LIVE: 289 OptB (0x22C4) + 417 OptA (0x22C2) SPI transfers PASS!",
+            "• J10 USB4105 -> D6 USBLC6 -> U15 FT232HL (VREGIN=+5V0_IN, Y1 ABM3B 12MHz, 6.7/6.7mm 0-via USB) + J4 2×6 Pmod (JP9, D7)",
+            "• U24 TCA9534 (0x20) + 7× 10k SPI CS_N PUs + hard <= 10 MHz SPI cap (12 MHz rejected without --unsafe-override-spi-hz)",
+            f"• Live IverilogPipeTransport co-sim PASS: {live_xfers:,} SPI transfers (289 OptB 0x22C4 + 417 OptA 0x22C2 + 304 Site 3 0x22C8)",
         ],
         C_CYAN, "#11202B",
     )
 
-    # 7. Bottom-Right: 4-Layer PCB Stackup Summary
+    # 7. Bottom-Right: 4-Layer PCB Stackup & DRC Summary
     draw_block(
         69.2, 1.2, 29.8, 9.8,
-        "4-Layer RO4350B / FR-4 Stackup (120 × 90 mm)",
+        f"4-Layer RO4350B / 370HR Layout ({c_drc_p}/{c_drc_t} DRC)",
         [
-            "• L1 (1 oz ENIG): 50 Ω CPWG (460/200 µm), 100 Ω diff (360/220 µm)",
-            "• Core1: 254 µm Rogers RO4350B (er=3.66, df=0.0037) | L2: Solid GND",
-            "• Core2: 1.0 mm FR-4 370HR | L3: Split Power | L4: Low-Speed / Chuck",
+            "• L1 ENIG: 50Ω CPWG, 90Ω USB (0 vias), F.Mask RF",
+            "• Core1: 254µm RO4350B | L2: Solid GND + 14× voids",
+            f"• L3: 6 Power Zones | 6 asym FID | {c_mut_p}/{c_mut_t} DRC mut (fig9)",
         ],
         C_AMBER, "#241D0E",
     )

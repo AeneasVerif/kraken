@@ -20,9 +20,13 @@
     "tt_builder": "717cd1dd0c42dfb231bb266473a5a65a90bb26c28ae0939a9b6da1549b1d7e0b",
     "tt_signoff": "7550ffdd587c51d3972b405dc1ccb999cd2a1f7813b84774032f87c70bdc2087",
     "mpw_signoff": "3ba86c1eee7e927fe34ea344e9f40da51c69465dcd210608bcdf07ed0a905182",
-    "kicad_erc": "08482cddf5768fbccc26413565ef9c7ab770a6330ba622d469a0955221587189",
-    "eval_signoff": "7fec52f71103fdf1418a32c85a9c9d3af7f7a331c43d87fc9528c06865b41545",
-    "doc_portable": "4cd25d6ce6afdb2ad26db6096c46c51bf4c1ded1c571274023373d8bb9460ed3",
+    "kicad_erc": "c9c3092de247b262886e1f3160693bc0ebff10100abcfe3549252992ba42fde7",
+    "carrier_drc": "e27879435416738ffeb1090fa2f3dfd61143839781f8755cb991712cb3b1a1f1",
+    "combo_erc": "485df48345f97ce3e8ebe58cc8f6cc55540b85c93b025354b19794a5e9dddeb4",
+    "combo_drc": "10c5b0118da38c1aeacad3468969ff702dfae251b73a12948635bc7d3c248a1e",
+    "azonenberg_checklist": "0d07f8d12097b1269bc785c792f7c213586925c56fe0451aa453107262b62303",
+    "eval_signoff": "026c9b865c94f31e1e13267b34a273fd5d3dfa6724cd85fc7dc729fa8a88da3d",
+    "doc_portable": "8c1aa4ba0836ad49589a279b89b730e3ced51286ccb4074e2c9c803f5eb0b8a3",
     "cdl_opta": "c735e5aa2cf3f8e84fd8eeec56402316880ca5047a75355e960f64d1d0d94a53",
     "cdl_optb": "579a149bf7830d4ddb869abf1b43201e80414d0ad7062d0b206e4a19e7e51f09",
     "cdl_mpw": "c879125fc69c5c7559b95c24853842487135947024aa208a6b7059589ed1768c"
@@ -183,7 +187,11 @@
       "detail": {
         "kicad_vdpwr_open_V": 1.317,
         "kicad_vapwr_open_V": 3.297,
-        "kicad_single_pin_nets": "0/77",
+        "carrier_erc": "255BOM/802pins/0/141nets",
+        "carrier_drc": "25/25",
+        "combo_erc": "97BOM/278pins/0/63nets",
+        "combo_drc": "33/33",
+        "azonenberg_checklist": "132/132 (FAIL=0, mut=8/8)",
         "doc_vdp_max_vals": [
           1.306,
           1.306,
@@ -248,8 +256,8 @@
     "file_size_under_100kib": {
       "pass": true,
       "detail": {
-        "doc_bytes": 88352,
-        "script_bytes": 49534,
+        "doc_bytes": 96986,
+        "script_bytes": 53018,
         "limit_bytes": 102400
       }
     },

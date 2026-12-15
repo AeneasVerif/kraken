@@ -1,60 +1,98 @@
 RefDes,Qty,Value,MPN,Footprint,Sheet,Supply,Unit_USD,Ext_USD,Notes
-J20,1,J_CARRIER_DOCK,TSW-120-07-G-D,Connector_PinHeader_2.54mm:PinHeader_2x20_P2.54mm_Vertical,sheet_combo_site3_power,Carrier Interface,2.80,2.80,Mates 1-to-1 with J_TT_QFN_DOCK + power/I2C header on hardened Phase-1 Eval Carrier
-U20,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_combo_site3_power,+5.0V_IN,6.80,6.80,"Site 3 dedicated low-noise 1.20 V VCC_S3 analog LDO (0.8uVrms, 76dB PSRR, R_ILIM=1.50k 100mA, 100k EN pulldown)"
-R20,1,1.50k 0.1%,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_ILIM,0.15,0.15,Site 3 LT3045 100 mA hardware current limit
-R21,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_EN,0.05,0.05,Fail-safe EN/UV pull-down keeping Site 3 LDO OFF at boot
-JP20,1,JP_VCC_S3_EN,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3_EN,0.20,0.20,Manual enable jumper for Site 3 1.20 V LDO (+3.3V -> EN)
-R22,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_PG,0.05,0.05,Open-drain PGOOD pull-up for Site 3 LDO
-R23,1,12.0k 0.1%,ERA-3AEB123V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.15,0.15,Hardwired POR 1.200 V setpoint for Site 3 VCC_S3 LDO
-R24,1,10.8k 0.1%,ERA-3AEB1082V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.15,0.15,Bounded lower leg (1.080 V min) for Site 3 AD5270 trim
-R25,1,2.37k 0.1%,ERA-3AEB2371V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.15,0.15,Parallel shunt capping open-pot Site 3 VCC_S3 <= 1.317 V (<= 1.320 V)
-U22,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_combo_site3_power,+5.0V VDD/+3.3V VLOGIC,4.90,4.90,10-bit 50k SPI digipot trimming Site 3 VCC_S3 safely across 1.080..1.306 V
-JP21,1,JP_VCC_S3_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3_SET,0.30,0.30,SPDT jumper: fixed 12.0k (1.200 V) vs bounded AD5270 trim
-C20,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,VCC_S3_LDO,0.15,0.15,Site 3 LT3045 bulk output decap
-R26,1,0.100 0.5% 4T,CSNL1206FT100M,Resistor_SMD:R_1206_3216Metric,sheet_combo_site3_power,VCC_S3,0.45,0.45,100 mOhm Kelvin shunt for Site 3 INA228 U21
-JP22,1,JP_SLEEP_S3,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3,0.20,0.20,Closed for active 100 mOhm shunt; open for 10.0k sleep shunt
-R27,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3,0.15,0.15,Sleep-leakage 10.0k shunt (0.1 nA floor) when JP_SLEEP_S3 open
-U21,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_combo_site3_power,+3.3V,4.10,4.10,20-bit I2C Site 3 1.20 V VCC_S3 monitor; open-drain ALERT wire-OR -> PAD_SAFE_KILL_N
-JP23,1,JP_PWR_S1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_VDPWR_S1,0.20,0.20,Isolate Site 1 (OptB 0x22C4) 1.20 V rail
-JP24,1,JP_PWR_S2_D,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_VDPWR_S2,0.20,0.20,Isolate Site 2 (OptA 0x22C2) 1.20 V digital rail
-JP25,1,JP_PWR_S2_A,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_VAPWR_S2,0.20,0.20,Isolate Site 2 (OptA 0x22C2) <= 3.30 V VAPWR rail
-JP26,1,JP_PWR_S3_D,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_VDD_S3,0.20,0.20,Isolate Site 3 (Unchained 0x22C8) 1.20 V digital rail
-JP27,1,JP_PWR_S3_ANA,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_VCC_S3,0.20,0.20,Isolate Site 3 (Unchained 0x22C8) dedicated low-noise 1.20 V VCC_S3 rail
-JP28,1,JP_ENA_S1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_ENA_S1_OPTB,0.20,0.20,Enable Site 1 (0x22C4); install only one of JP28/JP29/JP30
-JP29,1,JP_ENA_S2,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_ENA_S2_OPTA,0.20,0.20,Enable Site 2 (0x22C2); install only one of JP28/JP29/JP30
-JP30,1,JP_ENA_S3,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,PAD_ENA_S3_UNCH,0.20,0.20,Enable Site 3 (0x22C8); install only one of JP28/JP29/JP30
-R28,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S1_OPTB,0.05,0.05,Site 1 ENA pull-down (cleanly disabled when JP28 removed)
-R29,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S2_OPTA,0.05,0.05,Site 2 ENA pull-down (cleanly disabled when JP29 removed)
-R30,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,PAD_ENA_S3_UNCH,0.05,0.05,Site 3 ENA pull-down (cleanly disabled when JP30 removed)
-C31,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 1 PAD_VDPWR_S1 (ESR=8m, ESL=0.70nH)"
-C32,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 1 PAD_VDPWR_S1 (ESR=12m, ESL=0.45nH)"
-C33,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 1 PAD_VDPWR_S1 (ESR=35m, ESL=0.25nH)"
-R31,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VDPWR_S1,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 1 PAD_VDPWR_S1
-C34,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VDPWR_S1,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 1 PAD_VDPWR_S1
-C35,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=8m, ESL=0.70nH)"
-C36,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 2 PAD_VAPWR_S2 (16V, ESR=12m, ESL=0.45nH)"
-C37,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=35m, ESL=0.25nH)"
-R32,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VAPWR_S2,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 2 PAD_VAPWR_S2
-C38,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VAPWR_S2,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 2 PAD_VAPWR_S2
-C39,1,10uF X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,PAD_VCC_S3,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 3 PAD_VCC_S3 (ESR=8m, ESL=0.70nH)"
-C40,1,1uF 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,PAD_VCC_S3,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 3 PAD_VCC_S3 (ESR=12m, ESL=0.45nH)"
-C41,1,10nF 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_site3_power,PAD_VCC_S3,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 3 PAD_VCC_S3 (ESR=35m, ESL=0.25nH)"
-R33,1,1.0 1% 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,PAD_VCC_S3,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 3 PAD_VCC_S3
-C42,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,SNUB_VCC_S3,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 3 PAD_VCC_S3
-U23,1,SIGELINK_COMBO_2X2MM,IHP-SG13G2-COMBO-4SITE,Custom_COB:COB_BareDie_2p0x2p0mm_41Bond,sheet_combo_die_and_rf,S1/S2/S3 Isolated,0.00,0.00,2.0x2.0mm 4-Site OpenMPW bare die (31 wirebonded top ports + 4 unbonded Site 4 probe-only pads = 35 CDL ports)
-C21,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S1,0.05,0.05,Local COB bypass for Site 1 PAD_VDPWR_S1 (dual-wirebond)
-C22,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S2,0.05,0.05,Local COB bypass for Site 2 PAD_VDPWR_S2 (dual-wirebond)
-C23,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VAPWR_S2,0.05,0.05,Local COB bypass for Site 2 PAD_VAPWR_S2 (dual-wirebond)
-C24,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDD_S3,0.05,0.05,Local COB bypass for Site 3 PAD_VDD_S3 (dual-wirebond)
-C25,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VCC_S3,0.05,0.05,Local COB bypass for Site 3 1.20 V PAD_VCC_S3 (dual-wirebond)
-C30,1,100nF 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDD_IO,0.05,0.05,Local COB bypass for North IO ring & mux 1.20 V PAD_VDD_IO
-C26,1,100nF 40GHz,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_TXP,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_TXP
-C27,1,100nF 40GHz,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_TXN,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_TXN
-C28,1,100nF 40GHz,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_RXP,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_RXP
-C29,1,100nF 40GHz,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_RXN,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_RXN
-J21,1,K_S3_TXP,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_TXP,32.00,32.00,40 GHz 2.92 mm end-launch K-connector for Site 3 TXP
-J22,1,K_S3_TXN,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_TXN,32.00,32.00,40 GHz 2.92 mm end-launch K-connector for Site 3 TXN
-J23,1,K_S3_RXP,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_RXP,32.00,32.00,40 GHz 2.92 mm end-launch K-connector for Site 3 RXP
-J24,1,K_S3_RXN,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_RXN,32.00,32.00,40 GHz 2.92 mm end-launch K-connector for Site 3 RXN
-J25,1,K_CAL_THRU_A,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,CAL_THRU,32.00,32.00,40 GHz PCB Thru calibration port A (20 mm 50 Ohm CPWG)
-J26,1,K_CAL_THRU_B,145-0701-852,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,CAL_THRU,32.00,32.00,40 GHz PCB Thru calibration port B (20 mm 50 Ohm CPWG)
+J20,1,J_CARRIER_DOCK,TST-120-01-G-D,Connector_Samtec:Samtec_TST-120-01-G-D_2x20_P2.54mm_Vertical,sheet_combo_site3_power,Carrier Interface,3.40,3.40,"F.Cu right-handed det>0 keyed shrouded 2x20 IDC header (Pin 1 SW, key notch South, 40/40 DOCK_40PIN_SPEC, 11x GND); mates 1:1 via Samtec IDSD-20-D-04.00-G ribbon cable to Carrier J3 (bare die U23 UP on probe chuck)"
+U20,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_combo_site3_power,+5V0_IN,6.80,6.80,"Site 3 ultra-low-noise 1.20 V VCC_S3 LDO (0.8uVrms, 76dB PSRR, R_ILIM=1.50k 100mA, PGFB=0.963V via R34/R35, C_SET=4.7uF C45, EP_GND=Pin 11)"
+C43,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,+5V0_IN,0.15,0.15,Mandatory U20 LT3045 bulk input decap (16V X7R >=3.2x derated on 5V rail)
+C44,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,+5V0_IN,0.05,0.05,Mandatory U20 LT3045 HF input decap placed directly beside IN1/IN2
+C45,1,4.7uF 16V X5R 0603,GRM188R61C475KAAJ,Capacitor_SMD:C_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.12,0.12,"Mandatory U20 LT3045 C_SET noise/PSRR bypass (0.8uVrms, 76dB PSRR; 16V on 1.2V -> >13x derating)"
+C20,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,VCC_S3_LDO,0.15,0.15,Site 3 LT3045 ceramic-stable output decap (>9.5uF eff at 1.2V; Kelvin OUTS sense point)
+R20,1,1.50k 0.1% 0.1W,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_ILIM,0.15,0.15,Site 3 LT3045 100 mA hardware current limit (P_max=0.38W -> dT=12.9C)
+R34,1,22.1k 0.1% 0.1W,ERA-3AEB2212V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_PGFB,0.15,0.15,U20 PGFB upper divider leg (V_PG_trip=0.963V; cleanly disables 2mA fast-startup <1.0V)
+R35,1,10.0k 0.1% 0.1W,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_PGFB,0.15,0.15,U20 PGFB lower divider leg (V_PG_trip=0.300*(1+22.1/10.0)=0.963V)
+JP20,1,JP_VCC_S3_EN,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3_EN_REQ,0.30,0.30,"3-pin SPDT EN selector (1-2: HOST_VCC_S3_EN from FT232HL, 2-3: +3V3_IO force-ON, open: OFF via R21)"
+U24,1,SN74LVC1G08DBVR,SN74LVC1G08DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_combo_site3_power,+3V3_IO,0.18,0.18,Hardware safety AND gate: VCC_S3_EN = VCC_S3_EN_REQ & PAD_SAFE_KILL_N (INA228 ALERT / E-stop kills U20 in hardware)
+C46,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,+3V3_IO,0.05,0.05,Local +3V3_IO decoupling cap for U24 SN74LVC1G08DBVR safety gate
+R21,1,4.70k 1% 0.1W,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_EN_REQ,0.05,0.05,Fail-safe POR pull-down overcoming FT232HL 75k internal PU (V_POR = 3.3*4.7/(75+4.7) = 0.195V << 0.80V VIL)
+R39,1,100k 1% 0.1W,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_EN,0.05,0.05,Fail-safe pull-down on U20 EN/UV keeping Site 3 LDO OFF if +3V3_IO is unpowered
+R22,1,10.0k 1% 0.1W,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_PG,0.05,0.05,Open-drain PGOOD pull-up to +3V3_IO for Site 3 LT3045 U20
+R23,1,12.0k 0.1% 0.1W,ERA-3AEB123V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.15,0.15,Hardwired POR 1.200 V setpoint for Site 3 VCC_S3 LDO
+R24,1,10.8k 0.1% 0.1W,RG1608P-1082-B-T5,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.22,0.22,Susumu E192 bounded lower leg (1.080 V min) for Site 3 AD5270 trim
+R25,1,2.37k 0.1% 0.1W,ERA-3AEB2371V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3_SET,0.15,0.15,Parallel shunt capping open-pot Site 3 VCC_S3 <= 1.317 V (<= 1.320 V ceiling)
+U22,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_combo_site3_power,+5V0_IN,4.90,4.90,"10-bit 50k SPI digipot (exact MSOP-10 ADI pins 1..10, no VLOGIC pin; 3.3V SPI VIH=2.0V compatible at VDD=5V, open-drain SDO)"
+C47,1,1uF 25V X7R 0603,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_combo_site3_power,U22_EXTCAP,0.08,0.08,Mandatory AD5270 Pin 5 EXT_CAP LDO stability cap (1uF 25V X7R; NEVER tie EXT_CAP to GND)
+C48,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,+5V0_IN,0.05,0.05,Local +5V0_IN VDD decoupling cap for U22 AD5270BRMZ-50
+JP21,1,JP_VCC_S3_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3_SET,0.30,0.30,SPDT jumper: fixed 12.0k (1.200 V POR) vs bounded AD5270 trim (1.080..1.306 V)
+R26,1,0.100 1% 0.5W 1206,CSR1206FTR100,Resistor_SMD:R_1206_3216Metric,sheet_combo_site3_power,VCC_S3,0.45,0.45,Stackpole verified active 100 mOhm 0.5W Kelvin shunt after U20 C20 output cap (P_max=1mW at 100mA)
+JP22,1,JP_SLEEP_S3,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_site3_power,VCC_S3,0.20,0.20,Closed for active 100 mOhm shunt; open for 10.0k sleep-leakage shunt
+R27,1,10.0k 0.1% 0.1W,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,VCC_S3,0.15,0.15,Sleep-leakage 10.0k shunt (0.1 nA floor; U21 VBUS upstream on VCC_S3_LDO -> 0 VBUS leakage; R_DIFF=92k parallel calibration R_eff=9.020 kOhm)
+U21,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_combo_site3_power,+3V3_IO,4.10,4.10,"20-bit I2C Site 3 VCC_S3 monitor (exact TI DGS pins 1..10; A1=VS, A0=GND -> I2C 0x44; VBUS upstream on VCC_S3_LDO -> 0 sleep shunt leakage; ALERT -> PAD_SAFE_KILL_N)"
+R36,1,0R 0402,RC0402JR-070RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,U21_A1,0.03,0.03,0-ohm reworkable I2C address strap U21 A1=+3V3_IO (sets 7-bit I2C addr 0x44)
+R37,1,0R 0402,RC0402JR-070RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_site3_power,U21_A0,0.03,0.03,0-ohm reworkable I2C address strap U21 A0=GND (sets 7-bit I2C addr 0x44)
+C49,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_site3_power,+3V3_IO,0.05,0.05,Local +3V3_IO VS decoupling cap for U21 INA228AIDGSR
+R38,1,100k 1% 0.1W,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_site3_power,COMB_SAFE_KILL_HI,0.05,0.05,Pull-down on J20 Pin 18 COMB_SAFE_KILL_HI active-high fault mirror (prevents floating input / single-pin net)
+C51,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_site3_power,+3V3_IO,0.15,0.15,Mezzanine bulk +3V3_IO rail decoupling cap (16V X7R >=4.8x derated on 3.3V rail)
+JP23,1,JP_PWR_S1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.20,0.20,Isolate Site 1 (OptB 0x22C4) 1.20 V rail
+JP24,1,JP_PWR_S2_D,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_VDPWR_S2,0.20,0.20,Isolate Site 2 (OptA 0x22C2) 1.20 V digital rail
+JP25,1,JP_PWR_S2_A,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.20,0.20,Isolate Site 2 (OptA 0x22C2) <= 3.30 V VAPWR rail
+JP26,1,JP_PWR_S3_D,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_VDD_S3,0.20,0.20,Isolate Site 3 (Unchained 0x22C8) 1.20 V digital rail
+JP27,1,JP_PWR_S3_ANA,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.20,0.20,Isolate Site 3 (Unchained 0x22C8) dedicated low-noise 1.20 V VCC_S3 rail
+JP28,1,JP_ENA_S1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_ENA_S1_OPTB,0.20,0.20,Enable Site 1 (0x22C4); install only one of JP28/JP29/JP30
+JP29,1,JP_ENA_S2,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_ENA_S2_OPTA,0.20,0.20,Enable Site 2 (0x22C2); install only one of JP28/JP29/JP30
+JP30,1,JP_ENA_S3,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_combo_pdn_testpoints,PAD_ENA_S3_UNCH,0.20,0.20,Enable Site 3 (0x22C8); install only one of JP28/JP29/JP30
+R28,1,10.0k 1% 0.1W,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_pdn_testpoints,PAD_ENA_S1_OPTB,0.05,0.05,Site 1 ENA pull-down (cleanly disabled when JP28 removed)
+R29,1,10.0k 1% 0.1W,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_pdn_testpoints,PAD_ENA_S2_OPTA,0.05,0.05,Site 2 ENA pull-down (cleanly disabled when JP29 removed)
+R30,1,10.0k 1% 0.1W,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_combo_pdn_testpoints,PAD_ENA_S3_UNCH,0.05,0.05,Site 3 ENA pull-down (cleanly disabled when JP30 removed)
+C31,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 1 PAD_VDPWR_S1 (ESR=8m, ESL=0.70nH)"
+C32,1,1uF 16V X5R 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 1 PAD_VDPWR_S1 (ESR=12m, ESL=0.45nH)"
+C33,1,10nF 16V X7R 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 1 PAD_VDPWR_S1 (ESR=35m, ESL=0.25nH)"
+R31,1,1.0 1% 0.063W 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 1 PAD_VDPWR_S1
+C34,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,SNUB_VDPWR_S1,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 1 PAD_VDPWR_S1
+C35,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=8m, ESL=0.70nH)"
+C36,1,1uF 16V X5R 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 2 PAD_VAPWR_S2 (16V, ESR=12m, ESL=0.45nH)"
+C37,1,10nF 16V X7R 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 2 PAD_VAPWR_S2 (16V X7R, ESR=35m, ESL=0.25nH)"
+R32,1,1.0 1% 0.063W 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 2 PAD_VAPWR_S2
+C38,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,SNUB_VAPWR_S2,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 2 PAD_VAPWR_S2
+C39,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.15,0.15,"PCB-SIM-2 4-decade bulk MLCC for Site 3 PAD_VCC_S3 (ESR=8m, ESL=0.70nH)"
+C40,1,1uF 16V X5R 0402,GRM155R61C105KA12D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.06,0.06,"PCB-SIM-2 4-decade mid-band MLCC for Site 3 PAD_VCC_S3 (ESR=12m, ESL=0.45nH)"
+C41,1,10nF 16V X7R 0201,GRM033R71C103KA88D,Capacitor_SMD:C_0201_0603Metric,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.05,0.05,"PCB-SIM-2 4-decade HF MLCC for Site 3 PAD_VCC_S3 (ESR=35m, ESL=0.25nH)"
+R33,1,1.0 1% 0.063W 0402,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.05,0.05,PCB-SIM-2 1.0 Ohm PDN damping snubber resistor for Site 3 PAD_VCC_S3
+C42,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_pdn_testpoints,SNUB_VCC_S3,0.05,0.05,PCB-SIM-2 100 nF PDN damping snubber capacitor for Site 3 PAD_VCC_S3
+C52,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_pdn_testpoints,PAD_VDPWR_S2,0.15,0.15,Site 2 digital bulk MLCC for PAD_VDPWR_S2 placed <=10mm from U23:24 (16V X7R on 1.2V)
+C53,1,10uF 16V X7R 0805,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_combo_pdn_testpoints,PAD_VDD_S3,0.15,0.15,Site 3 digital bulk MLCC for PAD_VDD_S3 placed <=10mm from U23:26 (16V X7R on 1.2V)
+TP20,1,TP_VDPWR_S1,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_VDPWR_S1,0.00,0.00,SMD 1.2mm test point (no paste): Site 1 1.20V PAD_VDPWR_S1
+TP21,1,TP_VAPWR_S2,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_VAPWR_S2,0.00,0.00,SMD 1.2mm test point (no paste): Site 2 <=3.30V PAD_VAPWR_S2
+TP22,1,TP_VCC_S3,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_VCC_S3,0.00,0.00,SMD 1.2mm test point (no paste): Site 3 1.20V PAD_VCC_S3
+TP23,1,TP_VDD_S3,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_VDD_S3,0.00,0.00,SMD 1.2mm test point (no paste): Site 3 1.20V digital PAD_VDD_S3
+TP24,1,TP_VCC_S3_PG,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,VCC_S3_PG,0.00,0.00,SMD 1.2mm test point (no paste): Site 3 LT3045 PGOOD
+TP25,1,TP_SAFE_KILL_N,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_SAFE_KILL_N,0.00,0.00,SMD 1.2mm test point (no paste): Wire-OR fault bus PAD_SAFE_KILL_N
+TP26,1,TP_SPI_SCK,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_SPI_SCK,0.00,0.00,SMD 1.2mm test point (no paste): DUT SPI clock PAD_SPI_SCK
+TP27,1,TP_UO_DIV_MON,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_UO_DIV_MON,0.00,0.00,SMD 1.2mm test point (no paste): DUT f_VCO/512 monitor PAD_UO_DIV_MON
+TP28,1,TP_UA5_KELVIN,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_UA5_KELVIN,0.00,0.00,SMD 1.2mm analog test point (no paste): Site 2 ua[5] Kelvin sense (paired with adjacent TPG3)
+TP29,1,TP_SAFE_KILL_HI,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,COMB_SAFE_KILL_HI,0.00,0.00,SMD 1.2mm test point (no paste): J20 Pin 18 active-high fault mirror COMB_SAFE_KILL_HI
+TP30,1,TP_5V0_IN,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,+5V0_IN,0.00,0.00,SMD 1.2mm power rail test point (no paste): Main +5V0_IN rail
+TP31,1,TP_3V3_IO,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,+3V3_IO,0.00,0.00,SMD 1.2mm power rail test point (no paste): +3V3_IO logic rail
+TP32,1,TP_VDPWR_S2,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,PAD_VDPWR_S2,0.00,0.00,SMD 1.2mm power rail test point (no paste): Site 2 1.20V digital PAD_VDPWR_S2
+TPG1,1,TP_GND_PWR,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,GND,0.00,0.00,Dedicated GND scope clip #1 (North power rail terrace beside TP30/TP31)
+TPG2,1,TP_GND_PDN,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,GND,0.00,0.00,Dedicated GND scope clip #2 (SW PDN terrace)
+TPG3,1,TP_GND_ANA,PCB-TP-1P2MM,TestPoint:TestPoint_Pad_D1.2mm,sheet_combo_pdn_testpoints,GND,0.00,0.00,Dedicated analog GND scope clip #3 placed <=3mm from TP28 (PAD_UA5_KELVIN)
+MH1,1,MH_M3_NPTH_ISO,MECH-MH-3P2MM-ISO,MountingHole:MountingHole_3.2mm_M3,sheet_combo_pdn_testpoints,Mechanical_Isolated,0.00,0.00,"NW M3 isolated NPTH mounting hole (3.2mm drill, 6.5mm screw clearance; isolated from RF GND to prevent ground loops)"
+MH2,1,MH_M3_NPTH_ISO,MECH-MH-3P2MM-ISO,MountingHole:MountingHole_3.2mm_M3,sheet_combo_pdn_testpoints,Mechanical_Isolated,0.00,0.00,"NE M3 isolated NPTH mounting hole (3.2mm drill, 6.5mm screw clearance; isolated from RF GND)"
+MH3,1,MH_M3_NPTH_ISO,MECH-MH-3P2MM-ISO,MountingHole:MountingHole_3.2mm_M3,sheet_combo_pdn_testpoints,Mechanical_Isolated,0.00,0.00,"SW M3 isolated NPTH mounting hole (3.2mm drill, 6.5mm screw clearance; clear of Thru cal coupon)"
+MH4,1,MH_M3_NPTH_ISO,MECH-MH-3P2MM-ISO,MountingHole:MountingHole_3.2mm_M3,sheet_combo_pdn_testpoints,Mechanical_Isolated,0.00,0.00,"SE M3 isolated NPTH mounting hole (3.2mm drill, 6.5mm screw clearance; >=26mm SE of U23, outside Site 4 probe keepout)"
+U23,1,SIGELINK_COMBO_2X2MM,IHP-SG13G2-COMBO-4SITE,Custom_COB:COB_BareDie_2p0x2p0mm_41Bond,sheet_combo_die_and_rf,S1/S2/S3 Isolated,0.00,0.00,2.0x2.0mm 4-Site OpenMPW bare die (31 wirebonded ports + Pin 32 EP_DIE_PADDLE_GND + 4 unbonded Site 4 probe-only pads = 35 CDL ports)
+C21,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S1,0.05,0.05,Local COB bypass for Site 1 PAD_VDPWR_S1 (dual-wirebond)
+C22,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDPWR_S2,0.05,0.05,Local COB bypass for Site 2 PAD_VDPWR_S2 (<=10mm from U23:24)
+C23,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VAPWR_S2,0.05,0.05,Local COB bypass for Site 2 PAD_VAPWR_S2 (dual-wirebond)
+C24,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDD_S3,0.05,0.05,Local COB bypass for Site 3 PAD_VDD_S3 (<=10mm from U23:26)
+C25,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VCC_S3,0.05,0.05,Local COB bypass for Site 3 1.20 V PAD_VCC_S3 (dual-wirebond)
+C30,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_VDD_IO,0.05,0.05,Local COB bypass for North IO ring & mux 1.20 V PAD_VDD_IO
+C50,1,100nF 16V X7R 0402,GRM155R71C104KA88D,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_IOVDD,0.05,0.05,Local COB bypass for North IO ring +3V3_IO PAD_IOVDD near U23
+C26,1,100nF 16V 40GHz 0402,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_TXP,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_TXP
+C27,1,100nF 16V 40GHz 0402,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_TXN,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_TXN
+C28,1,100nF 16V 40GHz 0402,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_RXP,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_RXP
+C29,1,100nF 16V 40GHz 0402,550L104KT16T,Capacitor_SMD:C_0402_1005Metric,sheet_combo_die_and_rf,PAD_RXN,4.20,4.20,ATC 550L broadband 16kHz-40GHz DC block on Site 3 PAD_RXN
+J21,1,K_S3_TXP,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_TXP,32.00,32.00,Cinch Johnson 40 GHz 2.92mm end-launch K-connector (0.062 in / 1.57mm PCB) for Site 3 TXP
+J22,1,K_S3_TXN,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_TXN,32.00,32.00,Cinch Johnson 40 GHz 2.92mm end-launch K-connector (0.062 in / 1.57mm PCB) for Site 3 TXN
+J23,1,K_S3_RXP,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_RXP,32.00,32.00,Cinch Johnson 40 GHz 2.92mm end-launch K-connector (0.062 in / 1.57mm PCB) for Site 3 RXP
+J24,1,K_S3_RXN,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,RF_RXN,32.00,32.00,Cinch Johnson 40 GHz 2.92mm end-launch K-connector (0.062 in / 1.57mm PCB) for Site 3 RXN
+J25,1,K_CAL_THRU_A,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,CAL_THRU,32.00,32.00,"Cinch Johnson 40 GHz 2.92mm Thru calibration port A (20.0mm 50 Ohm CPWG, 0.062 in PCB)"
+J26,1,K_CAL_THRU_B,145-0701-841,Connector_Coaxial:K_2p92mm_EdgeLaunch_40GHz,sheet_combo_die_and_rf,CAL_THRU,32.00,32.00,"Cinch Johnson 40 GHz 2.92mm Thru calibration port B (20.0mm 50 Ohm CPWG, 0.062 in PCB)"

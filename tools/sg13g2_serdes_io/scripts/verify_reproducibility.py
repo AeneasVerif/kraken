@@ -4,7 +4,7 @@
 Verifies:
   1. Every staged .py script passes ast.parse and executable scripts carry line-1 shebangs.
   2. Every staged .sh script passes `bash -n` and carries a line-1 shebang.
-  3. All 27 authoritative primary signoff JSON files (+ 4 staged reference JSONs) parse with
+  3. All 32 authoritative primary signoff JSON files (+ 4 staged reference JSONs) parse with
      0 NaN/Infinity and every signoff pass flag evaluates to True.
   4. Every staged text/script/doc/JSON/CDL/RTL/SPICE file has 0 hardcoded home paths and
      0 conversation UUIDs.
@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "sim/results/reproducibility_audit.json"
 MAX_FILE_BYTES = 100 * 1024  # 102,400 B
 
-# Authoritative 27 primary signoff JSONs -> committed generator script(s)
+# Authoritative 32 primary signoff JSONs -> committed generator script(s)
 PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
     "layout/openmpw_combo/openmpw_combo_signoff.json": [
         "layout/openmpw_combo/build_openmpw_combo_2x2mm.py",
@@ -58,17 +58,32 @@ PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
     "sim/results/site3_unchained_signoff.json": [
         "sim/verify_site3_unchained_rcpex.py",
     ],
+    "eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json": [
+        "eval_pcb/gen_eval_pcb_layout.py",
+        "eval_pcb/eval_carrier_pcb_drc.py",
+        "eval_pcb/eval_carrier_bom_spec.py",
+        "eval_pcb/pcb_dock_spec.py",
+    ],
     "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json": [
         "eval_pcb/gen_combo_adapter_kicad.py",
+        "eval_pcb/pcb_dock_spec.py",
     ],
     "eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json": [
         "eval_pcb/gen_combo_pcb_layout.py",
+        "eval_pcb/combo_pcb_drc.py",
+        "eval_pcb/pcb_dock_spec.py",
     ],
     "sim/results/eval_pcb_sim_power_pdn.json": [
         "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+        "eval_pcb/sim/pcb_checklist_spice.py",
     ],
     "sim/results/eval_pcb_openems_launch.json": [
         "eval_pcb/sim/run_openems_pcb_launch.py",
+    ],
+    "sim/results/azonenberg_pcb_checklist_signoff.json": [
+        "eval_pcb/verify_azonenberg_checklist.py",
+        "eval_pcb/azonenberg_pcb_parser.py",
+        "eval_pcb/pcb_dock_spec.py",
     ],
     "sim/results/post_em_signoff.json": ["sim/verify_post_em_signoff.py"],
     "sim/results/tx_ffe_dac_signoff.json": ["sim/verify_tx_ffe_dac_signoff.py"],
@@ -105,6 +120,9 @@ PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
     ],
     "sim/results/eval_pcb_and_bringup_signoff.json": [
         "eval_pcb/gen_eval_kicad.py",
+        "eval_pcb/eval_carrier_bom_spec.py",
+        "eval_pcb/pcb_dock_spec.py",
+        "eval_pcb/gen_eval_bringup_signoff.py",
         "scripts/sigelink_bringup.py",
     ],
     "sim/results/mpw_asbuilt_cdl_pex_ams_signoff.json": [
@@ -153,30 +171,43 @@ STAGING_FILES: list[str] = sorted(
             "scripts/reproduce_all.sh",
             "scripts/verify_reproducibility.py",
             "scripts/sigelink_bringup.py",
-            # KiCad 8 eval carrier PCB project, generator & BOM
+            # KiCad 8 eval carrier PCB project, generator & BOM (Rev 7.1; >100 KiB .kicad_pcb built via --pcb)
+            "eval_pcb/pcb_dock_spec.py",
+            "eval_pcb/eval_carrier_bom_spec.py",
             "eval_pcb/gen_eval_kicad.py",
+            "eval_pcb/eval_carrier_pcb_drc.py",
+            "eval_pcb/gen_eval_pcb_layout.py",
+            "eval_pcb/gen_eval_bringup_signoff.py",
             "eval_pcb/sigelink_eval_carrier/sigelink_eval_carrier.kicad_pro",
             "eval_pcb/sigelink_eval_carrier/sigelink_eval_carrier.kicad_sch",
-            "eval_pcb/sigelink_eval_carrier/sheet_power_monitor.kicad_sch",
+            "eval_pcb/sigelink_eval_carrier/sheet_power_inlet_ldos.kicad_sch",
+            "eval_pcb/sigelink_eval_carrier/sheet_power_monitors_psrr.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sheet_analog_frontend.kicad_sch",
-            "eval_pcb/sigelink_eval_carrier/sheet_dut_host.kicad_sch",
+            "eval_pcb/sigelink_eval_carrier/sheet_dut_interlock_thermal.kicad_sch",
+            "eval_pcb/sigelink_eval_carrier/sheet_usb_ft232h_host.kicad_sch",
             "eval_pcb/sigelink_eval_carrier/sigelink_eval_bom.csv",
-            # KiCad 8 4-Site OpenMPW Combo Die COB/RF adapter mezzanine + PCB layout & PCB-SIM-1..4
+            # KiCad 8 4-Site OpenMPW Combo Die COB/RF adapter mezzanine + PCB-SIM-1..4 & 132-item Checklist
             "eval_pcb/gen_combo_adapter_kicad.py",
+            "eval_pcb/combo_pcb_drc.py",
             "eval_pcb/gen_combo_pcb_layout.py",
+            "eval_pcb/azonenberg_pcb_parser.py",
+            "eval_pcb/verify_azonenberg_checklist.py",
             "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+            "eval_pcb/sim/pcb_checklist_spice.py",
             "eval_pcb/sim/run_openems_pcb_launch.py",
             "eval_pcb/sim/generate_pcb_fig8.py",
+            "eval_pcb/sim/generate_carrier_pcb_fig9.py",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pro",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_sch",
             "eval_pcb/sigelink_combo_adapter/sheet_combo_die_and_rf.kicad_sch",
+            "eval_pcb/sigelink_combo_adapter/sheet_combo_pdn_testpoints.kicad_sch",
             "eval_pcb/sigelink_combo_adapter/sheet_combo_site3_power.kicad_sch",
-            "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb",
             "eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter_bom.csv",
             # Portable docs
             "docs/sigelink_ultra_signoff_report.md",
             "docs/sigelink_ultra_si_characterization_report.md",
             "docs/tt_2x2_eval_board_design.md",
+            "docs/pcb_checklist_audit.md",
             "docs/open_pdk_serdes_catalog.md",
             # SPICE libraries & canonical manifest
             "spice/canonical_params.json",
@@ -348,6 +379,7 @@ def find_legacy_orphans() -> dict[str, list[str]]:
         ROOT / "layout/top_assemblies",
         ROOT / "layout/analog_core",
         ROOT / "layout/openmpw_combo",
+        ROOT / "eval_pcb/sigelink_eval_carrier",
         ROOT / "eval_pcb/sigelink_combo_adapter",
     ]:
         if not scan_dir.is_dir():
@@ -433,7 +465,7 @@ def main() -> int:
         "missing_shebang": sh_shebang_missing,
     }
 
-    # 4. Authoritative 19 primary JSONs + staged reference JSONs: 0 NaN/Inf, all pass flags True
+    # 4. Authoritative 32 primary JSONs + 4 staged reference JSONs: 0 NaN/Inf, all pass flags True
     json_parse_errs: list[dict] = []
     json_nan_hits: list[dict] = []
     json_false_flags: list[dict] = []
@@ -534,6 +566,7 @@ def main() -> int:
         "docs/open_pdk_serdes_catalog.md",
         "docs/sigelink_ultra_si_characterization_report.md",
         "docs/tt_2x2_eval_board_design.md",
+        "docs/pcb_checklist_audit.md",
     ]
     boast_hits: list[dict] = []
     for rel in tone_docs:

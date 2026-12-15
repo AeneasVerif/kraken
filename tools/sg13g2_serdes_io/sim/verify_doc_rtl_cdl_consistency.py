@@ -19,7 +19,9 @@ portable evaluation handbook (`docs/tt_2x2_eval_board_design.md`) to enforce
     (f_ref * fcnt / 2 OptA 256 cycles; f_ref * fcnt / 4 OptB 512 cycles)
   - Exact hardware-bounded VDPWR (1.080-1.306 V, open-pot 1.317 V <= 1.320 V,
     10.8k / 2.37k, fixed 12.0k) & VAPWR (2.940-3.273 V, open-pot 3.297 V <= 3.300 V,
-    29.4k / 3.57k, fixed 33.0k) matching kicad_erc_report.json & 0/77 single-pin nets
+    29.4k / 3.57k, fixed 33.0k) matching kicad_erc_report.json (255 BOM, 802 pins,
+    0/141 single-pin nets, 25/25 Carrier DRC), combo_adapter_erc/drc (97 BOM, 278 pins,
+    0/63 nets, 33/33 Combo DRC), and azonenberg/pcb-checklist (132/132, FAIL=0, 8/8 muts)
   - Exact PSRR Test 9a direct passive Kelvin ua[5] method + VNA ground-loop isolation
     (banning flawed 2*(S21_LDO - S21_REF) subtraction) & ua[4] <= 1.250 V ceiling
   - Exact divided phase-noise wideband aliasing (-10 log10 N vs close-in -20 log10 N)
@@ -57,6 +59,10 @@ REQUIRED_FILES = {
     "tt_signoff": ROOT / "layout/top_assemblies/tt_top_assemblies_signoff.json",
     "mpw_signoff": ROOT / "layout/top_assemblies/mpw_top_signoff.json",
     "kicad_erc": ROOT / "eval_pcb/sigelink_eval_carrier/kicad_erc_report.json",
+    "carrier_drc": ROOT / "eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json",
+    "combo_erc": ROOT / "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json",
+    "combo_drc": ROOT / "eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json",
+    "azonenberg_checklist": ROOT / "sim/results/azonenberg_pcb_checklist_signoff.json",
     "eval_signoff": ROOT / "sim/results/eval_pcb_and_bringup_signoff.json",
     "doc_portable": ROOT / "docs/tt_2x2_eval_board_design.md",
 }
@@ -344,6 +350,10 @@ def load_ground_truth() -> dict:
     tt_signoff = json.loads(REQUIRED_FILES["tt_signoff"].read_text())
     mpw_signoff = json.loads(REQUIRED_FILES["mpw_signoff"].read_text())
     kicad_erc = json.loads(REQUIRED_FILES["kicad_erc"].read_text())
+    carrier_drc = json.loads(REQUIRED_FILES["carrier_drc"].read_text())
+    combo_erc = json.loads(REQUIRED_FILES["combo_erc"].read_text())
+    combo_drc = json.loads(REQUIRED_FILES["combo_drc"].read_text())
+    azonenberg_checklist = json.loads(REQUIRED_FILES["azonenberg_checklist"].read_text())
     eval_signoff = json.loads(REQUIRED_FILES["eval_signoff"].read_text())
 
     opta_so = tt_signoff["option_a_2x2_analog_openmpw"]
@@ -354,6 +364,10 @@ def load_ground_truth() -> dict:
         bool(tt_signoff.get("all_tt_top_assemblies_pass"))
         and bool(mpw_signoff.get("all_gates_pass"))
         and bool(kicad_erc.get("erc_all_pass"))
+        and bool(carrier_drc.get("all_pass"))
+        and bool(combo_erc.get("all_pass"))
+        and bool(combo_drc.get("all_pass"))
+        and bool(azonenberg_checklist.get("all_pass"))
         and bool(eval_signoff.get("all_pass"))
         and hashes["lef_opta"] == opta_so.get("lef_sha256")
         and hashes["lef_optb"] == optb_so.get("lef_sha256")
@@ -483,6 +497,10 @@ def load_ground_truth() -> dict:
         "opta_no_pdn_hijack": opta_no_pdn_hijack,
         "optb_no_pdn_hijack": optb_no_pdn_hijack,
         "kicad_erc": kicad_erc,
+        "carrier_drc": carrier_drc,
+        "combo_erc": combo_erc,
+        "combo_drc": combo_drc,
+        "azonenberg_checklist": azonenberg_checklist,
         "eval_signoff": eval_signoff,
         "tt_signoff": tt_signoff,
         "script_bytes": Path(__file__).resolve().stat().st_size,
@@ -496,6 +514,10 @@ def evaluate_consistency(ctx: dict, doc_txt: str) -> tuple[dict, bool]:
     rtl_mpw = ctx["rtl_mpw"]
     strip_a = ctx["strip_a"]
     kicad_erc = ctx["kicad_erc"]
+    carrier_drc = ctx["carrier_drc"]
+    combo_erc = ctx["combo_erc"]
+    combo_drc = ctx["combo_drc"]
+    az_chk = ctx["azonenberg_checklist"]
     eval_so = ctx["eval_signoff"]
     opta_top_ports = ctx["opta_top_ports"]
     optb_top_ports = ctx["optb_top_ports"]
@@ -778,6 +800,12 @@ def evaluate_consistency(ctx: dict, doc_txt: str) -> tuple[dict, bool]:
     bad_vdp_over = [float(x) for x in re.findall(r"(?:10\.8\s*k|2\.37\s*k|JP_VDPWR_SAFE)[^\n]{0,160}?(1\.[3-9]\d{2})\s*V", sec3) if float(x) > 1.3201]
     bad_vap_over = [float(x) for x in re.findall(r"(?:29\.4\s*k|3\.57\s*k|JP_VAPWR_SAFE)[^\n]{0,160}?(3\.[3-9]\d{2})\s*V", sec3) if float(x) > 3.3001]
 
+    c_drc_chks = carrier_drc.get("drc_summary", {}).get("checks", {})
+    m_drc_chks = combo_drc.get("drc_summary", {}).get("checks", {})
+    m_erc_net = combo_erc.get("strict_netlist_erc", {})
+    az_sum = az_chk.get("summary", {})
+    az_mut = az_chk.get("mutation_tests", {})
+
     rails_erc_ok = (
         vdp_a["r_fixed_ohm"] == 12000.0
         and vdp_a["r_ser_ohm"] == 10800.0
@@ -788,9 +816,28 @@ def evaluate_consistency(ctx: dict, doc_txt: str) -> tuple[dict, bool]:
         and vap_a["r_par_ohm"] == 3570.0
         and vap_a["v_max_open_pot_V"] <= 3.300
         and kicad_erc["single_pin_nets_count"] == 0
-        and kicad_erc["parsed_nets_total"] == 77
-        and kicad_erc["bom_line_items"] == 129
-        and kicad_erc["parsed_pins_total"] == 408
+        and kicad_erc["parsed_nets_total"] == 141
+        and kicad_erc["bom_line_items"] == 255
+        and kicad_erc["parsed_pins_total"] == 802
+        and bool(kicad_erc.get("erc_mutation_tests", {}).get("pass"))
+        and bool(carrier_drc.get("all_pass"))
+        and len(c_drc_chks) == 25 and all(c_drc_chks.values())
+        and bool(carrier_drc.get("drc_mutation_tests", {}).get("pass"))
+        and combo_erc.get("bom_line_items") == 97
+        and m_erc_net.get("total_pins") == 278
+        and m_erc_net.get("total_nets") == 63
+        and m_erc_net.get("single_pin_nets_count") == 0
+        and bool(combo_erc.get("erc_mutation_tests", {}).get("pass"))
+        and bool(combo_drc.get("all_pass"))
+        and len(m_drc_chks) == 33 and all(m_drc_chks.values())
+        and bool(combo_drc.get("drc_mutation_tests", {}).get("pass"))
+        and bool(az_chk.get("all_pass"))
+        and az_sum.get("total_items") == 132
+        and az_sum.get("failed_count") == 0
+        and az_sum.get("open_count") == 0
+        and az_mut.get("caught_count") == 8
+        and az_mut.get("total_count") == 8
+        and bool(az_mut.get("pass"))
         and bool(eval_so.get("bringup_cli_rtlsim_verification", {}).get("pass"))
         and ("10.8 kΩ" in sec3 or "10.8k" in sec3)
         and ("2.37 kΩ" in sec3 or "2.37k" in sec3)
@@ -802,8 +849,13 @@ def evaluate_consistency(ctx: dict, doc_txt: str) -> tuple[dict, bool]:
         and ("3.297 V" in sec3)
         and ("1.080–1.306 V" in sec3 or "1.080..1.306 V" in sec3)
         and ("2.940–3.273 V" in sec3 or "2.940..3.273 V" in sec3)
-        and ("0/77" in doc_txt or "0 single-pin" in doc_txt)
-        and ("129" in sec3)
+        and ("0/141" in doc_txt)
+        and ("255" in sec3 and "802" in sec3)
+        and ("0/63" in doc_txt)
+        and ("97" in sec3 and "278" in sec3)
+        and ("25/25" in sec3 and "33/33" in sec3)
+        and ("132/132" in doc_txt and "azonenberg/pcb-checklist" in doc_txt)
+        and ("SMF3.3A" in sec3 and "U25" in sec3 and "J17" in sec3 and "J18" in sec3 and "TST-120-01-G-D" in sec3)
         and ("IverilogPipeTransport" in doc_txt)
         and len(vdp_max_vals) >= 1 and all(v <= 1.320 for v in vdp_max_vals)
         and len(vap_max_vals) >= 1 and all(v <= 3.300 for v in vap_max_vals)
@@ -818,7 +870,11 @@ def evaluate_consistency(ctx: dict, doc_txt: str) -> tuple[dict, bool]:
         {
             "kicad_vdpwr_open_V": vdp_a["v_max_open_pot_V"],
             "kicad_vapwr_open_V": vap_a["v_max_open_pot_V"],
-            "kicad_single_pin_nets": f"{kicad_erc['single_pin_nets_count']}/{kicad_erc['parsed_nets_total']}",
+            "carrier_erc": f"{kicad_erc['bom_line_items']}BOM/{kicad_erc['parsed_pins_total']}pins/{kicad_erc['single_pin_nets_count']}/{kicad_erc['parsed_nets_total']}nets",
+            "carrier_drc": f"{sum(1 for v in c_drc_chks.values() if v)}/{len(c_drc_chks)}",
+            "combo_erc": f"{combo_erc.get('bom_line_items')}BOM/{m_erc_net.get('total_pins')}pins/{m_erc_net.get('single_pin_nets_count')}/{m_erc_net.get('total_nets')}nets",
+            "combo_drc": f"{sum(1 for v in m_drc_chks.values() if v)}/{len(m_drc_chks)}",
+            "azonenberg_checklist": f"{az_sum.get('total_items')}/132 (FAIL={az_sum.get('failed_count')}, mut={az_mut.get('caught_count')}/{az_mut.get('total_count')})",
             "doc_vdp_max_vals": vdp_max_vals,
             "doc_vap_max_vals": vap_max_vals,
             "bad_vdp_over": bad_vdp_over,
