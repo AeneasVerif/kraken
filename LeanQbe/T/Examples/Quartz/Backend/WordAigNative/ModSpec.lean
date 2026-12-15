@@ -57,19 +57,17 @@ theorem w2agOpBytes_eq_1 (p0 : Nat) : w2agOpBytes 1 p0 = 12 := rfl
 theorem w2agOpBytes_eq_16 {tag p0 : Nat}
     (h : (2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18)) :
     w2agOpBytes tag p0 = 16 := by
+  have h2 : 2 ≤ tag := h.elim And.left fun h =>
+    h.elim (fun h => Nat.le_trans (by decide) h.1) (fun h => Nat.le_trans (by decide) h.1)
   unfold w2agOpBytes
-  have h0 : tag ≠ 0 := by omega
-  have h1 : tag ≠ 1 := by omega
-  simp only [h0, h1, h, ↓reduceIte]
+  simp only [Nat.ne_of_gt (Nat.lt_of_lt_of_le Nat.zero_lt_two h2), Nat.ne_of_gt h2, h, ↓reduceIte]
 
 theorem w2agOpBytes_eq_20 {tag p0 : Nat}
     (h1 : 1 < tag) (hle : tag ≤ 20)
     (h16 : ¬ ((2 ≤ tag ∧ tag ≤ 7) ∨ (11 ≤ tag ∧ tag ≤ 13) ∨ (16 ≤ tag ∧ tag ≤ 18))) :
     w2agOpBytes tag p0 = 20 := by
   unfold w2agOpBytes
-  have h0 : tag ≠ 0 := by omega
-  have h1' : tag ≠ 1 := by omega
-  simp only [h0, h1', h16, hle, ↓reduceIte]
+  simp only [Nat.ne_of_gt (Nat.lt_trans Nat.zero_lt_one h1), Nat.ne_of_gt h1, h16, hle, ↓reduceIte]
 
 /-- `MWW1` section byte offsets given header counts. -/
 @[expose] def mwwFnMetaOff : Nat := 40

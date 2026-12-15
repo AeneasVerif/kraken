@@ -116,9 +116,10 @@ theorem checkAndLit_sound {g : Aig} (hwf : g.Wf) {res a b : UInt32}
             rw [Aig.evalLit_zero, Aig.evalLit_xor_one]; cases g.evalLit ρ b <;> rfl
           · rw [ite_eq_right hinv] at hbody
             rcases hbody with ⟨heven, hge, hlt, hpair⟩
-            refine ⟨by omega, fun ρ => ?_⟩
+            have hndEq : (res >>> 1).toNat = g.A + 1 + ((res >>> 1).toNat - (g.A + 1)) :=
+              (Nat.add_sub_of_le hge).symm
+            refine ⟨hndEq ▸ Nat.add_lt_add_left hlt (g.A + 1), fun ρ => ?_⟩
             dsimp only [Aig.evalLit]
-            have hndEq : (res >>> 1).toNat = g.A + 1 + ((res >>> 1).toNat - (g.A + 1)) := by omega
             have hbit0 : (res &&& 1 != 0) = false := by rw [heven]; rfl
             rw [hbit0, Bool.xor_false, hndEq, Aig.evalNode_gate hwf ρ hlt]
             dsimp only at hpair
@@ -137,7 +138,7 @@ theorem checkOrLit_sound {g : Aig} (hwf : g.Wf) {res a b : UInt32}
   obtain ⟨hbd, hev⟩ := checkAndLit_sound hwf h
   have hbd' : (res >>> 1).toNat < g.A + 1 + g.nodes.size := by
     have : ((res ^^^ 1) >>> 1).toNat = (res >>> 1).toNat := by aig_step_grind
-    omega
+    exact this ▸ hbd
   refine ⟨hbd', fun ρ => ?_⟩
   have := hev ρ
   rw [Aig.evalLit_xor_one, Aig.evalLit_xor_one, Aig.evalLit_xor_one] at this
@@ -233,14 +234,15 @@ theorem addChain_sound {g : Aig} (hwf : g.Wf) {w : Nat} {cin0 : Bool}
       intro _; rw [hcin0, bv_carry_zero]; cases cin0 <;> simp [Aig.evalLit_zero, Aig.evalLit_one]
     | succ k ih =>
       intro hk
-      obtain ⟨w1, w2, axb, w3, w4, ab, cAxb, hfak⟩ := hfa k (by omega)
+      have hkl : k < w := Nat.lt_of_succ_le hk
+      obtain ⟨w1, w2, axb, w3, w4, ab, cAxb, hfak⟩ := hfa k hkl
       have hev := (checkFaLit_sound hwf hfak).2.2 ρ
-      have hsub : k + 1 - 1 = k := Nat.add_sub_cancel k 1
-      rw [hev.2, ha k (by omega), hb k (by omega), ih (by omega), BitVec.carry_succ]
+      rw [hev.2, ha k hkl, hb k hkl, ih (Nat.le_of_succ_le hk), BitVec.carry_succ]
   refine ⟨hcarry w (Nat.le_refl w), fun j hj => ?_⟩
   obtain ⟨w1, w2, axb, w3, w4, ab, cAxb, hfaj⟩ := hfa j hj
   have hev := (checkFaLit_sound hwf hfaj).2.2 ρ
-  rw [hev.1, ha j hj, hb j hj, hcarry j (by omega), BitVec.getLsbD_add_add_bool hj, Bool.xor_assoc]
+  rw [hev.1, ha j hj, hb j hj, hcarry j (Nat.le_of_lt hj), BitVec.getLsbD_add_add_bool hj,
+    Bool.xor_assoc]
 
 /-- `eq` reduction chain soundness. -/
 theorem eqChain_sound {g : Aig} (hwf : g.Wf) {w : Nat}
@@ -260,23 +262,23 @@ theorem eqChain_sound {g : Aig} (hwf : g.Wf) {w : Nat}
     | zero => intro _; rw [hacc0, Aig.evalLit_one]; simp
     | succ k ih =>
       intro hk
-      obtain ⟨w1, w2, xj, hx, ha'⟩ := hstep k (by omega)
+      have hkl : k < w := Nat.lt_of_succ_le hk
+      obtain ⟨w1, w2, xj, hx, ha'⟩ := hstep k hkl
       have ex := (checkXorLit_sound hwf hx).2 ρ
       have ea := (checkAndLit_sound hwf ha').2 ρ
-      rw [ea, ih (by omega), Aig.evalLit_xor_one, ex, ha k (by omega), hb k (by omega)]
+      rw [ea, ih (Nat.le_of_succ_le hk), Aig.evalLit_xor_one, ex, ha k hkl, hb k hkl]
       by_cases hprev : ∀ i < k, va.getLsbD i = vb.getLsbD i
       · by_cases hcur : va.getLsbD k = vb.getLsbD k
-        · have hall : ∀ i < k + 1, va.getLsbD i = vb.getLsbD i := fun i hi => by
-            by_cases hik : i = k
-            · subst hik; exact hcur
-            · exact hprev i (by omega)
+        · have hall : ∀ i < k + 1, va.getLsbD i = vb.getLsbD i := fun i hi =>
+            if hik : i = k then hik ▸ hcur
+            else hprev i (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hi) hik)
           rw [decide_eq_true hprev, decide_eq_true hall, hcur]; simp
         · have hnot : ¬ ∀ i < k + 1, va.getLsbD i = vb.getLsbD i := fun hall =>
             hcur (hall k (Nat.lt_succ_self k))
           rw [decide_eq_true hprev, decide_eq_false hnot, Bool.true_and]
           cases h1 : va.getLsbD k <;> cases h2 : vb.getLsbD k <;> simp_all
       · have hnot : ¬ ∀ i < k + 1, va.getLsbD i = vb.getLsbD i := fun hall =>
-          hprev (fun i hi => hall i (by omega))
+          hprev (fun i hi => hall i (Nat.lt_succ_of_lt hi))
         rw [decide_eq_false hprev, decide_eq_false hnot, Bool.false_and]
   rw [hinv w (Nat.le_refl w)]
   by_cases heq : va = vb
@@ -318,20 +320,22 @@ private theorem evalShiftByKind_add (kind : Nat) {w : Nat} (v : BitVec w) (a b :
       simp only [BitVec.getLsbD_ushiftRight, Nat.add_assoc]
     · simp only [h0, h1, Bool.false_eq_true, ↓reduceIte]
       apply BitVec.eq_of_getLsbD_eq; intro i hi
-      simp only [BitVec.getLsbD_sshiftRight, decide_eq_false (show ¬ w ≤ i by omega),
+      have hwm1 : w - 1 < w := Nat.sub_lt (Nat.zero_lt_of_lt hi) Nat.zero_lt_one
+      simp only [BitVec.getLsbD_sshiftRight, decide_eq_false (Nat.not_le_of_gt hi),
         Bool.not_false, Bool.true_and, BitVec.msb_eq_getLsbD_last]
       by_cases hb : b + i < w
-      · simp only [hb, ↓reduceIte, decide_eq_false (show ¬ w ≤ b + i by omega),
+      · simp only [hb, ↓reduceIte, decide_eq_false (Nat.not_le_of_gt hb),
+          Bool.not_false, Bool.true_and, Nat.add_assoc]
+      · have hnab : ¬ a + b + i < w := fun h =>
+          hb (Nat.lt_of_le_of_lt (Nat.add_assoc a b i ▸ Nat.le_add_left (b + i) a) h)
+        simp only [hb, ↓reduceIte, hnab, decide_eq_false (Nat.not_le_of_gt hwm1),
           Bool.not_false, Bool.true_and]
-        have hadd : a + (b + i) = a + b + i := by omega
-        by_cases hab : a + b + i < w
-        · simp [hab, hadd]
-        · simp [hab, hadd]
-      · simp only [hb, ↓reduceIte, show ¬ a + b + i < w by omega,
-          decide_eq_false (show ¬ w ≤ w - 1 by omega), Bool.not_false, Bool.true_and]
         by_cases ha : a + (w - 1) < w
-        · have ha0 : a = 0 := by omega
-          subst ha0; simp only [Nat.zero_add, show w - 1 < w by omega, ↓reduceIte]
+        · have ha0 : a = 0 := by
+            have h1 : a + (w - 1) < 1 + (w - 1) := by
+              rwa [Nat.add_comm 1 (w - 1), Nat.sub_add_cancel (Nat.zero_lt_of_lt hi)]
+            exact Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (Nat.lt_of_add_lt_add_right h1))
+          subst ha0; simp only [Nat.zero_add, hwm1, ↓reduceIte]
         · simp only [ha, ↓reduceIte]
 
 private theorem shiftBitLit_eval {g : Aig} {kind w p : Nat} {curLit : Nat → UInt32}
@@ -342,52 +346,43 @@ private theorem shiftBitLit_eval {g : Aig} {kind w p : Nat} {curLit : Nat → UI
     ∀ j < w, g.evalLit ρ (shiftBitLit kind w step curLit j) =
       (evalShiftByKind kind v (2 ^ p)).getLsbD j := by
   intro step j hj
-  have hge24 : ¬ p < 24 → w ≤ 2 ^ p := fun hge => by
-    have h24 : 24 ≤ p := by omega
-    have hpow : 2 ^ 24 ≤ 2 ^ p := Nat.pow_le_pow_right (by decide) h24
-    omega
-  unfold shiftBitLit evalShiftByKind
+  have hge24 : ¬ p < 24 → w ≤ 2 ^ p := fun hge =>
+    Nat.le_trans (Nat.le_of_lt hw24) (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hge))
+  have hwm1 : w - 1 < w := Nat.sub_lt (Nat.zero_lt_of_lt hj) Nat.zero_lt_one
+  unfold shiftBitLit evalShiftByKind; dsimp only [step]
   by_cases h0 : kind == 0
   · simp only [h0, ↓reduceIte, BitVec.getLsbD_shiftLeft, hj, decide_true, Bool.true_and]
     by_cases hp : p < 24
-    · have hst : step = 2 ^ p := ite_eq_left hp
-      rw [hst]
+    · simp only [hp, ↓reduceIte]
       by_cases hle : 2 ^ p ≤ j
-      · simp [hle, show ¬ j < 2 ^ p by omega, hcur (j - 2 ^ p) (by omega)]
-      · simp [hle, show j < 2 ^ p by omega, Aig.evalLit_zero]
-    · have hst : step = w := ite_eq_right hp
-      have h2p : w ≤ 2 ^ p := hge24 hp
-      rw [hst]
-      simp [show ¬ w ≤ j by omega, show j < 2 ^ p by omega, Aig.evalLit_zero]
+      · simp [hle, Nat.not_lt_of_ge hle, hcur (j - 2 ^ p) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hj)]
+      · simp [hle, Nat.lt_of_not_ge hle, Aig.evalLit_zero]
+    · have h2p : w ≤ 2 ^ p := hge24 hp
+      simp [hp, Nat.not_le_of_gt hj, Nat.lt_of_lt_of_le hj h2p, Aig.evalLit_zero]
   · by_cases h1 : kind == 1
     · simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_ushiftRight,
         Nat.add_comm (2 ^ p) j]
       by_cases hp : p < 24
-      · have hst : step = 2 ^ p := ite_eq_left hp
-        rw [hst]
+      · simp only [hp, ↓reduceIte]
         by_cases hlt : j + 2 ^ p < w
         · simp only [hlt, ↓reduceIte]; exact hcur (j + 2 ^ p) hlt
         · simp only [hlt, ↓reduceIte, Aig.evalLit_zero]
-          exact (BitVec.getLsbD_of_ge v (j + 2 ^ p) (by omega)).symm
-      · have hst : step = w := ite_eq_right hp
-        have h2p : w ≤ 2 ^ p := hge24 hp
-        rw [hst]
-        simp only [show ¬ j + w < w by omega, ↓reduceIte, Aig.evalLit_zero]
-        exact (BitVec.getLsbD_of_ge v (j + 2 ^ p) (by omega)).symm
+          exact (BitVec.getLsbD_of_ge v (j + 2 ^ p) (Nat.le_of_not_lt hlt)).symm
+      · have h2p : w ≤ 2 ^ p := hge24 hp
+        simp only [hp, Nat.not_lt_of_ge (Nat.le_add_left w j), ↓reduceIte, Aig.evalLit_zero]
+        exact (BitVec.getLsbD_of_ge v (j + 2 ^ p) (Nat.le_trans h2p (Nat.le_add_left _ _))).symm
     · simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_sshiftRight,
-        decide_eq_false (show ¬ w ≤ j by omega), Bool.not_false, Bool.true_and,
+        decide_eq_false (Nat.not_le_of_gt hj), Bool.not_false, Bool.true_and,
         BitVec.msb_eq_getLsbD_last, Nat.add_comm (2 ^ p) j]
       by_cases hp : p < 24
-      · have hst : step = 2 ^ p := ite_eq_left hp
-        rw [hst]
+      · simp only [hp, ↓reduceIte]
         by_cases hlt : j + 2 ^ p < w
         · simp only [hlt, ↓reduceIte]; exact hcur (j + 2 ^ p) hlt
-        · simp only [hlt, ↓reduceIte]; exact hcur (w - 1) (by omega)
-      · have hst : step = w := ite_eq_right hp
-        have h2p : w ≤ 2 ^ p := hge24 hp
-        rw [hst]
-        simp only [show ¬ j + w < w by omega, show ¬ j + 2 ^ p < w by omega, ↓reduceIte]
-        exact hcur (w - 1) (by omega)
+        · simp only [hlt, ↓reduceIte]; exact hcur (w - 1) hwm1
+      · have h2p : w ≤ 2 ^ p := hge24 hp
+        simp only [hp, Nat.not_lt_of_ge (Nat.le_add_left w j),
+          Nat.not_lt_of_ge (Nat.le_trans h2p (Nat.le_add_left _ _)), ↓reduceIte]
+        exact hcur (w - 1) hwm1
 
 private theorem nat_mod_two_pow_succ_wa (n p : Nat) :
     n % 2 ^ (p + 1) = n % 2 ^ p + if n.testBit p then 2 ^ p else 0 := by
@@ -395,23 +390,22 @@ private theorem nat_mod_two_pow_succ_wa (n p : Nat) :
   have hdiv := Nat.div_add_mod n (2 ^ p)
   have hq := Nat.div_add_mod (n / 2 ^ p) 2
   have hrm : n % 2 ^ p < 2 ^ p := Nat.mod_lt n (Nat.pow_pos (by decide))
-  have hdm : (n / 2 ^ p) % 2 < 2 := Nat.mod_lt _ (by decide)
-  have hmod : n % (2 ^ p * 2) = n % 2 ^ p + 2 ^ p * ((n / 2 ^ p) % 2) := by
-    have heq : n = (2 ^ p * 2) * (n / 2 ^ p / 2) + (n % 2 ^ p + 2 ^ p * ((n / 2 ^ p) % 2)) := by
-      have h1 : 2 ^ p * (n / 2 ^ p) = 2 ^ p * (2 * (n / 2 ^ p / 2) + (n / 2 ^ p) % 2) := by
-        rw [hq]
-      rw [Nat.mul_add, ← Nat.mul_assoc] at h1; omega
-    have hlt : n % 2 ^ p + 2 ^ p * ((n / 2 ^ p) % 2) < 2 ^ p * 2 := by
-      have : (n / 2 ^ p) % 2 ≤ 1 := by omega
-      have hle : 2 ^ p * ((n / 2 ^ p) % 2) ≤ 2 ^ p * 1 := Nat.mul_le_mul_left _ this
-      omega
+  have h1 : 2 ^ p * (n / 2 ^ p) = 2 ^ p * 2 * (n / 2 ^ p / 2) + 2 ^ p * ((n / 2 ^ p) % 2) := by
+    have := congrArg (2 ^ p * ·) hq.symm; rwa [Nat.mul_add, ← Nat.mul_assoc] at this
+  have heq : n = 2 ^ p * 2 * (n / 2 ^ p / 2) + (2 ^ p * ((n / 2 ^ p) % 2) + n % 2 ^ p) := by
+    rw [← Nat.add_assoc, ← h1, hdiv]
+  rw [hpow, Nat.testBit_eq_decide_div_mod_eq]
+  rcases Nat.mod_two_eq_zero_or_one (n / 2 ^ p) with hm | hm <;> rw [hm] at heq ⊢
+  · rw [Nat.mul_zero, Nat.zero_add] at heq
+    have hlt : n % 2 ^ p < 2 ^ p * 2 :=
+      Nat.lt_of_lt_of_le hrm (Nat.le_mul_of_pos_right _ (by decide))
     conv => lhs; rw [heq]
-    rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
-  rw [hpow, hmod, Nat.testBit_eq_decide_div_mod_eq]
-  by_cases hb : (n / 2 ^ p) % 2 = 1
-  · simp [hb]
-  · have hb0 : (n / 2 ^ p) % 2 = 0 := by omega
-    simp [hb0]
+    rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]; simp
+  · rw [Nat.mul_one] at heq
+    have hlt : 2 ^ p + n % 2 ^ p < 2 ^ p * 2 :=
+      Nat.mul_two (2 ^ p) ▸ Nat.add_lt_add_left hrm (2 ^ p)
+    conv => lhs; rw [heq]
+    rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hlt, Nat.add_comm]; simp
 
 /-- Barrel-shifter witness soundness for `shl` (`kind=0`), `lshr` (`kind=1`), `ashr` (`kind=2`). -/
 theorem shiftChain_sound {g : Aig} (hwf : g.Wf) {kind w nw : Nat} (hw24 : w < 2 ^ 24)
@@ -436,13 +430,15 @@ theorem shiftChain_sound {g : Aig} (hwf : g.Wf) {kind w nw : Nat} (hw24 : w < 2 
       rw [ha j hj, Nat.pow_zero, Nat.mod_one, evalShiftByKind_zero]
     | succ p ih =>
       intro hp j hj
-      obtain ⟨w1, w2, hite⟩ := hstage p (by omega) j hj
+      have hpl : p < nw := Nat.lt_of_succ_le hp
+      have hple : p ≤ nw := Nat.le_of_succ_le hp
+      obtain ⟨w1, w2, hite⟩ := hstage p hpl j hj
       have hev := (checkIteLit_sound hwf hite).2 ρ
       have hsh := shiftBitLit_eval (kind := kind) (p := p) ρ
-        (evalShiftByKind kind va (vs.toNat % 2 ^ p)) (ih (by omega)) hw24 j hj
+        (evalShiftByKind kind va (vs.toNat % 2 ^ p)) (ih hple) hw24 j hj
       have hsp : g.evalLit ρ (sLit p) = vs.toNat.testBit p := by
-        rw [hs p (by omega), BitVec.getLsbD_eq_getElem (by omega), BitVec.getElem_eq_testBit_toNat]
-      rw [hev, hsp, hsh, ih (by omega) j hj, nat_mod_two_pow_succ_wa vs.toNat p]
+        rw [hs p hpl, BitVec.getLsbD_eq_getElem hpl, BitVec.getElem_eq_testBit_toNat]
+      rw [hev, hsp, hsh, ih hple j hj, nat_mod_two_pow_succ_wa vs.toNat p]
       cases vs.toNat.testBit p
       · simp
       · simp [evalShiftByKind_add]
@@ -484,34 +480,35 @@ theorem mulChain_sound {g : Aig} (hwf : g.Wf) {w : Nat} (hw : 0 < w)
       cases vb.getLsbD 0 <;> simp
     | succ k ih =>
       intro hk j hj
-      obtain ⟨carryLit, hc0, hfa⟩ := hadd (k + 1) (by omega) hk
+      obtain ⟨carryLit, hc0, hfa⟩ := hadd (k + 1) (Nat.succ_pos k) hk
       have htEv : ∀ i < w, g.evalLit ρ (termLit (k + 1) i) =
           (if vb.getLsbD (k + 1) then va <<< (k + 1) else 0#w).getLsbD i := by
         intro i hi
-        obtain ⟨w1, w2, hite⟩ := hterm (k + 1) (by omega) hk i hi
+        obtain ⟨w1, w2, hite⟩ := hterm (k + 1) (Nat.succ_pos k) hk i hi
         have hev := (checkIteLit_sound hwf hite).2 ρ
         rw [hev, hb (k + 1) hk, Aig.evalLit_zero]
         cases vb.getLsbD (k + 1)
         · simp
         · simp only [↓reduceIte, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
           by_cases hle : k + 1 ≤ i
-          · simp [hle, show ¬ i < k + 1 by omega, ha (i - (k + 1)) (by omega)]
-          · simp [hle, show i < k + 1 by omega, Aig.evalLit_zero]
+          · simp [hle, Nat.not_lt_of_ge hle,
+              ha (i - (k + 1)) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hi)]
+          · simp [hle, Nat.lt_of_not_ge hle, Aig.evalLit_zero]
       have hsum := (addChain_sound hwf (cin0 := false) hc0 hfa ρ (va.mulRec vb k)
-        (if vb.getLsbD (k + 1) then va <<< (k + 1) else 0#w) (ih (by omega)) htEv).2 j hj
+        (if vb.getLsbD (k + 1) then va <<< (k + 1) else 0#w)
+        (ih (Nat.lt_of_succ_lt hk)) htEv).2 j hj
       rw [hsum, show va.mulRec vb (k + 1) =
         va.mulRec vb k + (if vb.getLsbD (k + 1) then va <<< (k + 1) else 0#w) by
         rw [BitVec.mulRec_succ_eq]; rfl]
       simp
   intro j hj
   cases w with
-  | zero => omega
+  | zero => exact nomatch hw
   | succ m =>
     have hmulEq : va * vb = va.mulRec vb m := by
       apply BitVec.eq_of_getLsbD_eq; intro i hi
       rw [BitVec.getLsbD_mul, BitVec.mulRec_succ_eq]; simp
     rw [hmulEq]; exact hinv m (Nat.lt_succ_self m) j hj
-
 
 end
 
