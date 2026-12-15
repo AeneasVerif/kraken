@@ -18,6 +18,10 @@ Main theorems (`<= std3`):
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option genSizeOf false
+set_option genInjectivity false
 
 public section
 
@@ -35,7 +39,6 @@ structure FunItem where
   params : List LcParam
   retTy  : LcTy
   body   : LcMonoCode
-  deriving Repr, BEq, Inhabited
 
 /-- Free variables of a local function item (excluding its own formal parameters). -/
 @[expose] def FunItem.freeVars (fi : FunItem) : List Nat :=
@@ -61,8 +64,9 @@ structure FunItem where
 
 /-- Extract the first hoistable `.fun_` from `c`'s leading `.fun_` prefix, bubbling it past any
 earlier blocked `.fun_`s when independent of them. -/
-@[expose] def extractOneHoistable (forbidUsed forbidIds : List Nat) :
-    LcMonoCode → Option (FunItem × LcMonoCode)
+@[expose] def extractOneHoistable (forbidUsed forbidIds : List Nat) (c : LcMonoCode) :
+    Option (FunItem × LcMonoCode) :=
+  match c with
   | .fun_ f ps rTy body rest =>
     let fi : FunItem := { id := f, params := ps, retTy := rTy, body := body }
     if canHoistItem forbidUsed forbidIds fi then
@@ -74,17 +78,20 @@ earlier blocked `.fun_`s when independent of them. -/
       | some (fi2, rest') => some (fi2, fi.attach rest')
       | none => none
   | _ => none
+termination_by structural c
 
 /-- Extract up to `fuel` hoistable `.fun_` items from `c`'s leading `.fun_` prefix. -/
-@[expose] def extractAllHoistable :
-    Nat → List Nat → List Nat → LcMonoCode → List FunItem × LcMonoCode
-  | 0, _, _, c => ([], c)
-  | n + 1, forbidUsed, forbidIds, c =>
+@[expose] def extractAllHoistable (fuel : Nat) (forbidUsed forbidIds : List Nat) (c : LcMonoCode) :
+    List FunItem × LcMonoCode :=
+  match fuel with
+  | 0 => ([], c)
+  | n + 1 =>
     match extractOneHoistable forbidUsed forbidIds c with
     | none => ([], c)
     | some (fi, rest) =>
       let (more, tail) := extractAllHoistable n forbidUsed forbidIds rest
       (fi :: more, tail)
+termination_by structural fuel
 
 /-! ## 2. Bottom-Up `pullFunDecls` Pass -/
 
@@ -116,24 +123,28 @@ earlier blocked `.fun_`s when independent of them. -/
     attachFunItems bItems (.fun_ g gps rTy bRest k')
 
 /-- Pull hoistable `.fun_`s out of `cases x rTy alts'` across every alternative. -/
-@[expose] def pullAltsStep (x : Nat) :
-    List LcMonoAlt → List LcMonoAlt → List FunItem × List LcMonoAlt
-  | _, [] => ([], [])
-  | seenRev, .alt layout ps b :: rest =>
-    let pIds := paramIds ps
-    let otherFvs := LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest
-    let (items, bRest) :=
-      extractAllHoistable (funPrefixLen b) pIds (x :: (pIds ++ otherFvs)) b
-    let alt' := LcMonoAlt.alt layout ps bRest
-    let (restItems, restAlts) := pullAltsStep x (alt' :: seenRev) rest
-    (items ++ restItems, alt' :: restAlts)
-  | seenRev, .dflt b :: rest =>
-    let otherFvs := LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest
-    let (items, bRest) :=
-      extractAllHoistable (funPrefixLen b) [] (x :: otherFvs) b
-    let alt' := LcMonoAlt.dflt bRest
-    let (restItems, restAlts) := pullAltsStep x (alt' :: seenRev) rest
-    (items ++ restItems, alt' :: restAlts)
+@[expose] def pullAltsStep (x : Nat) (seenRev alts : List LcMonoAlt) :
+    List FunItem × List LcMonoAlt :=
+  match alts with
+  | [] => ([], [])
+  | a :: rest =>
+    match a with
+    | .alt layout ps b =>
+      let pIds := paramIds ps
+      let otherFvs := LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest
+      let (items, bRest) :=
+        extractAllHoistable (funPrefixLen b) pIds (x :: (pIds ++ otherFvs)) b
+      let alt' := LcMonoAlt.alt layout ps bRest
+      let (restItems, restAlts) := pullAltsStep x (alt' :: seenRev) rest
+      (items ++ restItems, alt' :: restAlts)
+    | .dflt b =>
+      let otherFvs := LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest
+      let (items, bRest) :=
+        extractAllHoistable (funPrefixLen b) [] (x :: otherFvs) b
+      let alt' := LcMonoAlt.dflt bRest
+      let (restItems, restAlts) := pullAltsStep x (alt' :: seenRev) rest
+      (items ++ restItems, alt' :: restAlts)
+termination_by structural alts
 
 /-- Pull hoistable `.fun_`s out of `cases x rTy alts'`. -/
 @[expose] def pullOverCases (x : Nat) (rTy : LcTy) (alts' : List LcMonoAlt) : LcMonoCode :=
@@ -142,7 +153,8 @@ earlier blocked `.fun_`s when independent of them. -/
 
 mutual
 /-- Bottom-up `PullFunDecls` pass on `LcMonoCode`. -/
-@[expose] def pullFunDecls : LcMonoCode → LcMonoCode
+@[expose] def pullFunDecls (c : LcMonoCode) : LcMonoCode :=
+  match c with
   | .let_ x ty v k => pullOverLet x ty v (pullFunDecls k)
   | .fun_ f ps rTy body k => pullOverFunBody f ps rTy (pullFunDecls body) (pullFunDecls k)
   | .jp j ps rTy body k => pullOverJp j ps rTy (pullFunDecls body) (pullFunDecls k)
@@ -150,12 +162,17 @@ mutual
   | .cases x rTy alts => pullOverCases x rTy (pullFunDeclsAlts alts)
   | .ret a => .ret a
   | .unreach ty => .unreach ty
+termination_by structural c
 
 /-- Map `pullFunDecls` across `List LcMonoAlt`. -/
-@[expose] def pullFunDeclsAlts : List LcMonoAlt → List LcMonoAlt
+@[expose] def pullFunDeclsAlts (alts : List LcMonoAlt) : List LcMonoAlt :=
+  match alts with
   | [] => []
-  | .alt layout ps b :: rest => .alt layout ps (pullFunDecls b) :: pullFunDeclsAlts rest
-  | .dflt b :: rest => .dflt (pullFunDecls b) :: pullFunDeclsAlts rest
+  | a :: rest =>
+    match a with
+    | .alt layout ps b => .alt layout ps (pullFunDecls b) :: pullFunDeclsAlts rest
+    | .dflt b => .dflt (pullFunDecls b) :: pullFunDeclsAlts rest
+termination_by structural alts
 end
 
 /-- Apply `pullFunDecls` to a top-level `LcMonoDecl`. -/
@@ -166,27 +183,45 @@ end
 @[expose] def pullFunDeclsMod (m : LcMonoModule) : LcMonoModule :=
   { m with decls := m.decls.map pullFunDeclsDecl }
 
-/-! ## 3. Guard Unpacking & Core 1-Step Hoisting Lemmas (`<= std3`) -/
+/-! ## 3. Guard Unpacking, Compact Environment Lemmas & Core 1-Step Hoisting -/
 
 /-- Decoded proposition equivalent of `canHoistItem forbidUsed forbidIds fi = true`. -/
-structure HoistItemOk (forbidUsed forbidIds : List Nat) (fi : FunItem) : Prop where
+private structure HoistItemOk (forbidUsed forbidIds : List Nat) (fi : FunItem) : Prop where
   nonEmpty  : fi.params.isEmpty = false
   idFresh   : fi.id ∉ forbidIds
   usedFresh : ∀ u ∈ fi.freeVars, u ∉ forbidUsed
+
+private theorem mfSet_self (F : MFEnv) (x : Nat) (v : Nat × PSpec) : (F.set x v) x = some v := by
+  dsimp only [MFEnv.set]; exact ite_eq_left rfl
+
+private theorem mfSet_ne (F : MFEnv) {x y : Nat} (v : Nat × PSpec) (h : y ≠ x) :
+    (F.set x v) y = F y := by
+  dsimp only [MFEnv.set]; exact ite_eq_right h
+
+private theorem pvalSet_self (ρ : PValEnv) (x : Nat) (v : PVal) : (ρ.set x v) x = some v := by
+  dsimp only [PValEnv.set]; exact ite_eq_left rfl
+
+private theorem pvalSet_ne (ρ : PValEnv) {x y : Nat} (v : PVal) (h : y ≠ x) :
+    (ρ.set x v) y = ρ y := by
+  dsimp only [PValEnv.set]; exact ite_eq_right h
+
+private theorem ne_of_mem {a b : Nat} {l : List Nat} (ha : a ∈ l) (hb : b ∉ l) : a ≠ b :=
+  fun he => hb (he ▸ ha)
 
 private theorem hoistItemOk_of_bool {forbidUsed forbidIds : List Nat} {fi : FunItem}
     (h : canHoistItem forbidUsed forbidIds fi = true) :
     HoistItemOk forbidUsed forbidIds fi := by
   dsimp only [canHoistItem] at h
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  rcases h with ⟨⟨hne, hid⟩, hused⟩
-  refine ⟨hne, ?_, ?_⟩
-  · intro hm; rw [List.contains_iff_mem.mpr hm] at hid; contradiction
-  · intro u hu hm
-    have hany : fi.freeVars.any (fun z => forbidUsed.contains z) = true :=
-      List.any_eq_true.mpr ⟨u, hu, List.contains_iff_mem.mpr hm⟩
-    rw [hany] at hused
-    contradiction
+  have h1 := Bool.and_eq_true _ _ |>.mp h
+  have h0 := Bool.and_eq_true _ _ |>.mp h1.1
+  have hne : fi.params.isEmpty = false := Bool.not_eq_true' _ |>.mp h0.1
+  have hid : forbidIds.contains fi.id = false := Bool.not_eq_true' _ |>.mp h0.2
+  have hused : fi.freeVars.any (fun u => forbidUsed.contains u) = false :=
+    Bool.not_eq_true' _ |>.mp h1.2
+  refine ⟨hne, fun hm => ?_, fun u hu hm => ?_⟩
+  · rw [List.contains_iff_mem.mpr hm] at hid; exact nomatch hid
+  · have hany := List.any_eq_true.mpr ⟨u, hu, List.contains_iff_mem.mpr hm⟩
+    rw [hany] at hused; exact nomatch hused
 
 private theorem funBody_env_agree {ar : PArity} {Δ : PEnv} {F₁ F₂ : MFEnv} {ρ₁ ρ₂ : PValEnv}
     {fi : FunItem} {as : List PVal} {P : PPost} {E : PXPost}
@@ -208,50 +243,99 @@ private theorem funBody_env_agree {ar : PArity} {Δ : PEnv} {F₁ F₂ : MFEnv} 
           PValEnv.bindAll_eq_of_not_mem ρ₂ fi.params as hm]
       exact hρ u (mem_eraseNats_of_not_mem hu hm)
 
+/-- Shared lemma: hoisting a `FunItem` out of a parameter-bound body (`jp` body, `fun_` body,
+or `cases` ctor alternative) to the enclosing `(F, ρ)`. -/
+private theorem hoistOneUnderBindAll_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {ps : List LcParam} {vs : List PVal}
+    {fi : FunItem} {b : LcMonoCode}
+    (hlen : vs.length = ps.length) (hne : fi.params.isEmpty = false)
+    (hnotPs : fi.id ∉ paramIds ps) (husedPs : ∀ w ∈ fi.freeVars, w ∉ paramIds ps)
+    (h : MWp ar Δ (F.eraseList (paramIds ps)) J (ρ.bindAll ps vs) Q X (fi.attach b)) :
+    let Sf : PSpec := fun as P E =>
+      as.length = fi.params.length ∧
+      MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
+    MWp ar Δ ((F.set fi.id (fi.params.length, Sf)).eraseList (paramIds ps)) J
+      ((valEnvErase ρ fi.id).bindAll ps vs) Q X b := by
+  intro Sf
+  dsimp only [FunItem.attach, MWp] at h
+  rw [hne, ite_eq_right Bool.false_ne_true] at h
+  have hρEq : valEnvErase (ρ.bindAll ps vs) fi.id = (valEnvErase ρ fi.id).bindAll ps vs := by
+    funext z
+    by_cases hm : z ∈ paramIds ps
+    · rw [valEnvErase_ne _ (ne_of_mem hm hnotPs)]
+      exact PValEnv.bindAll_mem_agree ps vs ρ (valEnvErase ρ fi.id) hlen hm
+    · rw [PValEnv.bindAll_eq_of_not_mem (valEnvErase ρ fi.id) ps vs hm]
+      by_cases hzf : z = fi.id
+      · subst hzf; rw [valEnvErase_eq_none, valEnvErase_eq_none]
+      · rw [valEnvErase_ne _ hzf, PValEnv.bindAll_eq_of_not_mem ρ ps vs hm, valEnvErase_ne _ hzf]
+  rw [hρEq] at h
+  refine MWp_conseq (PEnv.le_refl Δ) (fun z => ?_) (PJEnv.le_refl J)
+    (fun _ hr => hr) (fun _ hc => hc) h
+  by_cases hm : z ∈ paramIds ps
+  · rw [mfSet_ne _ _ (ne_of_mem hm hnotPs),
+        MFEnv.eraseList_eq_none_of_mem F _ hm, MFEnv.eraseList_eq_none_of_mem _ _ hm]; trivial
+  · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm]
+    by_cases hzf : z = fi.id
+    · subst hzf; rw [mfSet_self, mfSet_self]
+      refine ⟨rfl, fun xs P E h => ⟨h.1, funBody_env_agree h.1
+        (fun w hw => MFEnv.eraseList_eq_of_not_mem F _ (husedPs w hw))
+        (fun w hw => PValEnv.bindAll_eq_of_not_mem ρ ps vs (husedPs w hw)) h.2⟩⟩
+    · rw [mfSet_ne _ _ hzf, mfSet_ne _ _ hzf, MFEnv.eraseList_eq_of_not_mem F _ hm]
+      exact MFOptLe.refl (F z)
+
+/-- Shared lemma: framing a parameter-bound body under setting an unused `fi.id`. -/
+private theorem bindAll_frame_not_free {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {ps : List LcParam} {vs : List PVal}
+    {fid : Nat} {sv : Nat × PSpec} {b : LcMonoCode}
+    (hlen : vs.length = ps.length) (hnot : fid ∉ eraseNats b.freeVars (paramIds ps))
+    (h : MWp ar Δ (F.eraseList (paramIds ps)) J (ρ.bindAll ps vs) Q X b) :
+    MWp ar Δ ((F.set fid sv).eraseList (paramIds ps)) J
+      ((valEnvErase ρ fid).bindAll ps vs) Q X b := by
+  refine MWp_env_agree (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) h
+  · by_cases hm : u ∈ paramIds ps
+    · rw [MFEnv.eraseList_eq_none_of_mem _ _ hm, MFEnv.eraseList_eq_none_of_mem _ _ hm]
+    · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm, MFEnv.eraseList_eq_of_not_mem _ _ hm,
+          mfSet_ne _ _ (ne_of_mem (mem_eraseNats_of_not_mem hu hm) hnot)]
+  · by_cases hm : u ∈ paramIds ps
+    · exact PValEnv.bindAll_mem_agree ps vs ρ (valEnvErase ρ fid) hlen hm
+    · rw [PValEnv.bindAll_eq_of_not_mem _ ps vs hm, PValEnv.bindAll_eq_of_not_mem _ ps vs hm,
+          valEnvErase_ne _ (ne_of_mem (mem_eraseNats_of_not_mem hu hm) hnot)]
+
 /-- Swap two independent adjacent local `.fun_` declarations. -/
-theorem swapFunFun_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
+private theorem swapFunFun_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} {fi₁ fi₂ : FunItem} {k : LcMonoCode}
-    (hne₁ : fi₁.params.isEmpty = false)
-    (hne₂ : fi₂.params.isEmpty = false)
-    (hid : fi₂.id ≠ fi₁.id)
-    (h12 : fi₁.id ∉ fi₂.freeVars)
-    (h21 : fi₂.id ∉ fi₁.freeVars)
+    (hne₁ : fi₁.params.isEmpty = false) (hne₂ : fi₂.params.isEmpty = false)
+    (hid : fi₂.id ≠ fi₁.id) (h12 : fi₁.id ∉ fi₂.freeVars) (h21 : fi₂.id ∉ fi₁.freeVars)
     (h : MWp ar Δ F J ρ Q X (fi₁.attach (fi₂.attach k))) :
     MWp ar Δ F J ρ Q X (fi₂.attach (fi₁.attach k)) := by
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hne₁, hne₂] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  rw [hne₁, ite_eq_right Bool.false_ne_true] at h
+  rw [hne₂, ite_eq_right Bool.false_ne_true] at h
+  rw [hne₂, ite_eq_right Bool.false_ne_true, hne₁, ite_eq_right Bool.false_ne_true]
   have hρEq : valEnvErase (valEnvErase ρ fi₁.id) fi₂.id =
       valEnvErase (valEnvErase ρ fi₂.id) fi₁.id := by
-    funext u; dsimp only [valEnvErase]
-    by_cases h1 : u = fi₂.id <;> by_cases h2 : u = fi₁.id <;> simp [h1, h2]
+    funext u
+    by_cases h2 : u = fi₂.id
+    · subst h2; rw [valEnvErase_eq_none, valEnvErase_ne _ hid, valEnvErase_eq_none]
+    · by_cases h1 : u = fi₁.id
+      · subst h1; rw [valEnvErase_ne _ h2, valEnvErase_eq_none, valEnvErase_eq_none]
+      · rw [valEnvErase_ne _ h2, valEnvErase_ne _ h1, valEnvErase_ne _ h1, valEnvErase_ne _ h2]
   rw [hρEq] at h
-  refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl J) (fun _ hr => hr) (fun _ hc => hc) h
-  intro u
-  dsimp only [MFEnv.set]
+  refine MWp_conseq (PEnv.le_refl Δ) (fun u => ?_) (PJEnv.le_refl J)
+    (fun _ hr => hr) (fun _ hc => hc) h
   by_cases hu2 : u = fi₂.id
-  · subst hu2
-    have hne' : ¬ (fi₂.id = fi₁.id) := hid
-    simp only [↓reduceIte, hne', MFOptLe, true_and]
-    intro as P E ⟨hlen, hb⟩
-    refine ⟨hlen, funBody_env_agree hlen (fun z hz => ?_) (fun z hz => ?_) hb⟩
-    · have hz1 : z ≠ fi₁.id := fun he => h12 (he ▸ hz)
-      simp [MFEnv.set, hz1]
-    · have hz1 : z ≠ fi₁.id := fun he => h12 (he ▸ hz)
-      simp [valEnvErase, hz1]
+  · subst hu2; rw [mfSet_self, mfSet_ne _ _ hid, mfSet_self]
+    refine ⟨rfl, fun as P E h => ⟨h.1, funBody_env_agree h.1
+      (fun z hz => mfSet_ne _ _ (ne_of_mem hz h12))
+      (fun z hz => valEnvErase_ne _ (ne_of_mem hz h12)) h.2⟩⟩
   · by_cases hu1 : u = fi₁.id
-    · subst hu1
-      simp only [hu2, ↓reduceIte, MFOptLe, true_and]
-      intro as P E ⟨hlen, hb⟩
-      refine ⟨hlen, funBody_env_agree hlen (fun z hz => ?_) (fun z hz => ?_) hb⟩
-      · have hz2 : z ≠ fi₂.id := fun he => h21 (he ▸ hz)
-        simp [MFEnv.set, hz2]
-      · have hz2 : z ≠ fi₂.id := fun he => h21 (he ▸ hz)
-        simp [valEnvErase, hz2]
-    · simp only [hu2, hu1, ↓reduceIte]
+    · subst hu1; rw [mfSet_ne _ _ hu2, mfSet_self, mfSet_self]
+      refine ⟨rfl, fun as P E h => ⟨h.1, funBody_env_agree h.1
+        (fun z hz => (mfSet_ne _ _ (ne_of_mem hz h21)).symm)
+        (fun z hz => (valEnvErase_ne _ (ne_of_mem hz h21)).symm) h.2⟩⟩
+    · rw [mfSet_ne _ _ hu2, mfSet_ne _ _ hu1, mfSet_ne _ _ hu1, mfSet_ne _ _ hu2]
       exact MFOptLe.refl (F u)
 
-/-- Congruence under attaching one valid `FunItem`. -/
 private theorem attach_congr_mwp {ar : PArity} {Δ : PEnv} {fi : FunItem} {k₁ k₂ : LcMonoCode}
     (himp : ∀ F J ρ Q X, MWp ar Δ F J ρ Q X k₁ → MWp ar Δ F J ρ Q X k₂) :
     ∀ F J ρ Q X, MWp ar Δ F J ρ Q X (fi.attach k₁) → MWp ar Δ F J ρ Q X (fi.attach k₂) := by
@@ -259,57 +343,77 @@ private theorem attach_congr_mwp {ar : PArity} {Δ : PEnv} {fi : FunItem} {k₁ 
   dsimp only [FunItem.attach, MWp] at h ⊢
   by_cases hemp : fi.params.isEmpty = true
   · rw [ite_eq_left hemp] at h; exact False.elim h
-  · rw [ite_eq_right hemp] at h ⊢
-    exact himp _ _ _ _ _ h
+  · rw [ite_eq_right hemp] at h ⊢; exact himp _ _ _ _ _ h
 
-/-- Soundness and postconditions of `extractOneHoistable`. -/
-private theorem extractOneHoistable_spec :
-    ∀ (c : LcMonoCode) (forbidUsed forbidIds : List Nat) (fi : FunItem) (rest : LcMonoCode),
+private theorem attachList_congr_mwp {ar : PArity} {Δ : PEnv}
+    (items : List FunItem) {k₁ k₂ : LcMonoCode}
+    (himp : ∀ F J ρ Q X, MWp ar Δ F J ρ Q X k₁ → MWp ar Δ F J ρ Q X k₂) :
+    ∀ F J ρ Q X,
+      MWp ar Δ F J ρ Q X (attachFunItems items k₁) →
+      MWp ar Δ F J ρ Q X (attachFunItems items k₂) := by
+  induction items with
+  | nil => exact himp
+  | cons _ _ ih => exact attach_congr_mwp ih
+
+/-- Generic list-hoisting induction shared across `let_`, `jp`, `fun_`, and `cases`. -/
+private theorem hoistList_mwp {ar : PArity} {Δ : PEnv} {P : FunItem → Prop}
+    (wrap : LcMonoCode → LcMonoCode)
+    (hstep : ∀ fi body, P fi →
+      ∀ F J ρ Q X, MWp ar Δ F J ρ Q X (wrap (fi.attach body)) →
+        MWp ar Δ F J ρ Q X (fi.attach (wrap body)))
+    (items : List FunItem) (rest : LcMonoCode) :
+    (∀ fi ∈ items, P fi) →
+    ∀ F J ρ Q X,
+      MWp ar Δ F J ρ Q X (wrap (attachFunItems items rest)) →
+      MWp ar Δ F J ρ Q X (attachFunItems items (wrap rest)) := by
+  induction items with
+  | nil => intro _ _ _ _ _ _ h; exact h
+  | cons fi _ ih =>
+    intro hok F J ρ Q X h
+    exact attach_congr_mwp (ih fun it hm => hok it (List.mem_cons_of_mem fi hm))
+      F J ρ Q X (hstep fi _ (hok fi (List.mem_cons_self ..)) F J ρ Q X h)
+
+private theorem extractOneHoistable_spec (c : LcMonoCode) :
+    ∀ (forbidUsed forbidIds : List Nat) (fi : FunItem) (rest : LcMonoCode),
       extractOneHoistable forbidUsed forbidIds c = some (fi, rest) →
       HoistItemOk forbidUsed forbidIds fi ∧
-      ∀ ar Δ F J ρ Q X, MWp ar Δ F J ρ Q X c → MWp ar Δ F J ρ Q X (fi.attach rest)
-  | .let_ .., _, _, _, _, h | .jp .., _, _, _, _, h | .jmp .., _, _, _, _, h
-  | .cases .., _, _, _, _, h | .ret .., _, _, _, _, h | .unreach .., _, _, _, _, h => by
-    simp [extractOneHoistable] at h
-  | .fun_ f ps rTy body k, forbidUsed, forbidIds, fi, rest, h => by
+      ∀ ar Δ F J ρ Q X, MWp ar Δ F J ρ Q X c → MWp ar Δ F J ρ Q X (fi.attach rest) := by
+  cases c with
+  | fun_ f ps rTy body k =>
+    intro forbidUsed forbidIds fi rest h
     dsimp only [extractOneHoistable] at h
     let cur : FunItem := { id := f, params := ps, retTy := rTy, body := body }
     by_cases hcan : canHoistItem forbidUsed forbidIds cur = true
     · rw [ite_eq_left hcan] at h
-      injection h with hp
-      injection hp with hfi hrest
-      subst hfi; subst hrest
+      rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
       exact ⟨hoistItemOk_of_bool hcan, fun _ _ _ _ _ _ _ h0 => h0⟩
     · rw [ite_eq_right hcan] at h
       by_cases hemp : ps.isEmpty = true
-      · rw [ite_eq_left hemp] at h; simp at h
+      · rw [ite_eq_left hemp] at h; exact nomatch h
       · rw [ite_eq_right hemp] at h
         cases hex : extractOneHoistable (f :: forbidUsed) (f :: (cur.freeVars ++ forbidIds)) k with
-        | none => rw [hex] at h; simp at h
+        | none => rw [hex] at h; exact nomatch h
         | some pair =>
-          rw [hex] at h
-          rcases pair with ⟨fi2, rest'⟩
-          injection h with hp
-          injection hp with hfi hrest
-          subst hfi; subst hrest
+          rw [hex] at h; rcases pair with ⟨fi2, rest'⟩
+          rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
           rcases extractOneHoistable_spec k (f :: forbidUsed) (f :: (cur.freeVars ++ forbidIds))
             fi2 rest' hex with ⟨hok2, hwp2⟩
           have hne_cur : cur.params.isEmpty = false := Bool.eq_false_iff.mpr hemp
           have hid_ne : fi2.id ≠ cur.id := fun he => hok2.idFresh (List.mem_cons.mpr (.inl he))
           have hnot_cur_fv : fi2.id ∉ cur.freeVars := fun hm =>
             hok2.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
-          have hnot_forbid_id : fi2.id ∉ forbidIds := fun hm =>
+          have hnot_fid : fi2.id ∉ forbidIds := fun hm =>
             hok2.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ hm)))
           have hcur_not_fi2 : cur.id ∉ fi2.freeVars := fun hm =>
             hok2.usedFresh cur.id hm (List.mem_cons_self ..)
           have hused_ok : ∀ u ∈ fi2.freeVars, u ∉ forbidUsed := fun u hu hm =>
             hok2.usedFresh u hu (List.mem_cons_of_mem f hm)
-          refine ⟨⟨hok2.nonEmpty, hnot_forbid_id, hused_ok⟩, fun ar Δ F J ρ Q X hc => ?_⟩
-          have hc1 : MWp ar Δ F J ρ Q X (cur.attach (fi2.attach rest')) :=
-            attach_congr_mwp (hwp2 ar Δ) F J ρ Q X hc
-          exact swapFunFun_mwp hne_cur hok2.nonEmpty hid_ne hcur_not_fi2 hnot_cur_fv hc1
+          refine ⟨⟨hok2.nonEmpty, hnot_fid, hused_ok⟩, fun ar Δ F J ρ Q X hc =>
+            swapFunFun_mwp hne_cur hok2.nonEmpty hid_ne hcur_not_fi2 hnot_cur_fv
+              (attach_congr_mwp (hwp2 ar Δ) F J ρ Q X hc)⟩
+  | _ => intro _ _ _ _ h; exact nomatch h
+termination_by structural c
 
-/-- Soundness and postconditions of `extractAllHoistable`. -/
 private theorem extractAllHoistable_spec :
     ∀ (fuel : Nat) (forbidUsed forbidIds : List Nat) (c : LcMonoCode),
       (∀ fi ∈ (extractAllHoistable fuel forbidUsed forbidIds c).1,
@@ -325,22 +429,20 @@ private theorem extractAllHoistable_spec :
     | none => exact ⟨(fun _ h => nomatch h), fun _ _ _ _ _ _ _ h => h⟩
     | some pair =>
       rcases pair with ⟨fi, rest1⟩
-      dsimp only
       rcases extractOneHoistable_spec c forbidUsed forbidIds fi rest1 hex with ⟨hok1, hwp1⟩
       have ih := extractAllHoistable_spec n forbidUsed forbidIds rest1
       rcases hexAll : extractAllHoistable n forbidUsed forbidIds rest1 with ⟨more, tail⟩
-      rw [hexAll] at ih
-      dsimp only at ih ⊢
+      rw [hexAll] at ih; dsimp only at ih ⊢
       refine ⟨fun item hmem => ?_, fun ar Δ F J ρ Q X hc => ?_⟩
-      · rcases List.mem_cons.mp hmem with rfl | hmore
+      · rw [hexAll] at hmem; dsimp only at hmem
+        rcases List.mem_cons.mp hmem with rfl | hmore
         · exact hok1
         · exact ih.1 item hmore
-      · dsimp only [attachFunItems, List.foldr]
+      · rw [hexAll]; dsimp only [attachFunItems, List.foldr]
         exact attach_congr_mwp (ih.2 ar Δ) F J ρ Q X (hwp1 ar Δ F J ρ Q X hc)
 
 /-! ## 4. Hoisting Across `let_`, `jp`, `fun_`, and `cases` -/
 
-/-- Hoist one valid `FunItem` above `let_ x ty v k`. -/
 private theorem hoistOneOverLet_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {ty : LcTy}
     {v : LcMonoVal} {fi : FunItem} {k : LcMonoCode}
     (hok : HoistItemOk [x] (x :: v.freeVars) fi) :
@@ -352,56 +454,32 @@ private theorem hoistOneOverLet_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {ty : Lc
   have hfv : fi.id ∉ v.freeVars := fun hm => hok.idFresh (List.mem_cons.mpr (.inr hm))
   have hxfi : x ∉ fi.freeVars := fun hm => hok.usedFresh x hm (List.mem_singleton.mpr rfl)
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hok.nonEmpty] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true]
   refine MVal.wp_frame_conseq (fun _ _ => rfl) (PEnv.le_refl Δ)
-    (fun u hu => ?_) (fun u hu => ?_) (fun r hk => ?_) (fun _ hc => hc) h
-  · have hne : u ≠ fi.id := fun he => hfv (he ▸ hu)
-    simp only [MFEnv.set, hne, ↓reduceIte]
-    exact MFOptLe.refl (F u)
-  · have hne : u ≠ fi.id := fun he => hfv (he ▸ hu)
-    simp [valEnvErase, hne]
-  · have hρEq : valEnvErase (ρ.set x r) fi.id = (valEnvErase ρ fi.id).set x r := by
-      funext u; dsimp only [valEnvErase, PValEnv.set]
-      by_cases h1 : u = fi.id
-      · simp [h1, hfx]
-      · by_cases h2 : u = x
-        · simp [h2, hfx.symm]
-        · simp [h1, h2]
-    rw [hρEq] at hk
-    refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl J) (fun _ hr => hr) (fun _ hc => hc) hk
-    intro u
-    dsimp only [MFEnv.set, MFEnv.erase]
-    by_cases hux : u = x
-    · simp [hux, hfx.symm, MFOptLe]
-    · by_cases huf : u = fi.id
-      · subst huf
-        simp only [hux, ↓reduceIte, MFOptLe, true_and]
-        intro as P E ⟨hlen, hb⟩
-        refine ⟨hlen, funBody_env_agree hlen (fun z hz => ?_) (fun z hz => ?_) hb⟩
-        · have hzx : z ≠ x := fun he => hxfi (he ▸ hz)
-          simp [MFEnv.erase, hzx]
-        · have hzx : z ≠ x := fun he => hxfi (he ▸ hz)
-          simp [PValEnv.set, hzx]
-      · simp only [hux, huf, ↓reduceIte]
-        exact MFOptLe.refl (F u)
+    (fun u hu => by rw [mfSet_ne _ _ (ne_of_mem hu hfv)]; exact MFOptLe.refl (F u))
+    (fun u hu => (valEnvErase_ne _ (ne_of_mem hu hfv)).symm)
+    (fun r hk => ?_) (fun _ hc => hc) h
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true] at hk
+  have hρEq : valEnvErase (ρ.set x r) fi.id = (valEnvErase ρ fi.id).set x r := by
+    funext u
+    by_cases h1 : u = fi.id
+    · subst h1; rw [valEnvErase_eq_none, pvalSet_ne _ _ hfx, valEnvErase_eq_none]
+    · by_cases h2 : u = x
+      · subst h2; rw [valEnvErase_ne _ h1, pvalSet_self, pvalSet_self]
+      · rw [valEnvErase_ne _ h1, pvalSet_ne _ _ h2, pvalSet_ne _ _ h2, valEnvErase_ne _ h1]
+  rw [hρEq] at hk
+  refine MWp_conseq (PEnv.le_refl Δ) (fun u => ?_) (PJEnv.le_refl J)
+    (fun _ hr => hr) (fun _ hc => hc) hk
+  by_cases hux : u = x
+  · subst hux; rw [mfSet_ne _ _ hfx.symm, MFEnv.erase_eq_none, MFEnv.erase_eq_none]; trivial
+  · by_cases huf : u = fi.id
+    · subst huf; rw [mfSet_self, MFEnv.erase_ne _ hux, mfSet_self]
+      refine ⟨rfl, fun as P E h => ⟨h.1, funBody_env_agree h.1
+        (fun z hz => MFEnv.erase_ne _ (ne_of_mem hz hxfi))
+        (fun z hz => pvalSet_ne _ _ (ne_of_mem hz hxfi)) h.2⟩⟩
+    · rw [mfSet_ne _ _ huf, MFEnv.erase_ne _ hux, MFEnv.erase_ne _ hux, mfSet_ne _ _ huf]
+      exact MFOptLe.refl (F u)
 
-private theorem hoistListOverLet_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {ty : LcTy}
-    {v : LcMonoVal} :
-    ∀ (items : List FunItem) (rest : LcMonoCode),
-      (∀ fi ∈ items, HoistItemOk [x] (x :: v.freeVars) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X (.let_ x ty v (attachFunItems items rest)) →
-        MWp ar Δ F J ρ Q X (attachFunItems items (.let_ x ty v rest))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, rest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have h1 := hoistOneOverLet_mwp (hok fi (List.mem_cons_self ..)) F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListOverLet_mwp more rest (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
-
-/-- Hoist one valid `FunItem` out of `jp`'s continuation `k` above `jp`. -/
 private theorem hoistOneOverJpCont_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps : List LcParam}
     {rTy : LcTy} {body k : LcMonoCode} {fi : FunItem}
     (hok : HoistItemOk [] (eraseNats body.freeVars (paramIds ps)) fi) :
@@ -410,38 +488,12 @@ private theorem hoistOneOverJpCont_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps :
       MWp ar Δ F J ρ Q X (fi.attach (.jp j ps rTy body k)) := by
   intro F J ρ Q X h
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hok.nonEmpty] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true]
   intro Jj hcl
-  refine h Jj fun as hlen hbody => hcl as hlen ?_
-  refine MWp_env_agree (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) hbody
-  · by_cases hm : u ∈ paramIds ps
-    · rw [MFEnv.eraseList_eq_none_of_mem _ _ hm, MFEnv.eraseList_eq_none_of_mem _ _ hm]
-    · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm, MFEnv.eraseList_eq_of_not_mem _ _ hm]
-      have hne : u ≠ fi.id := fun he => hok.idFresh (he ▸ mem_eraseNats_of_not_mem hu hm)
-      simp [MFEnv.set, hne]
-  · by_cases hm : u ∈ paramIds ps
-    · exact PValEnv.bindAll_mem_agree ps as ρ (valEnvErase ρ fi.id) hlen hm
-    · rw [PValEnv.bindAll_eq_of_not_mem _ ps as hm, PValEnv.bindAll_eq_of_not_mem _ ps as hm]
-      have hne : u ≠ fi.id := fun he => hok.idFresh (he ▸ mem_eraseNats_of_not_mem hu hm)
-      simp [valEnvErase, hne]
+  have hk := h Jj fun as hlen hbody => hcl as hlen (bindAll_frame_not_free hlen hok.idFresh hbody)
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true] at hk
+  exact hk
 
-private theorem hoistListOverJpCont_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps : List LcParam}
-    {rTy : LcTy} {body : LcMonoCode} :
-    ∀ (items : List FunItem) (kRest : LcMonoCode),
-      (∀ fi ∈ items, HoistItemOk [] (eraseNats body.freeVars (paramIds ps)) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X (.jp j ps rTy body (attachFunItems items kRest)) →
-        MWp ar Δ F J ρ Q X (attachFunItems items (.jp j ps rTy body kRest))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, kRest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have h1 := hoistOneOverJpCont_mwp (hok fi (List.mem_cons_self ..)) F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListOverJpCont_mwp more kRest (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
-
-/-- Hoist one valid `FunItem` out of `jp`'s body above `jp`. -/
 private theorem hoistOneOverJpBody_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps : List LcParam}
     {rTy : LcTy} {bRest kRest : LcMonoCode} {fi : FunItem}
     (hok : HoistItemOk (paramIds ps) (paramIds ps ++ kRest.freeVars) fi) :
@@ -452,64 +504,15 @@ private theorem hoistOneOverJpBody_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps :
   have hnotPs : fi.id ∉ paramIds ps := fun hm => hok.idFresh (List.mem_append_left _ hm)
   have hnotK : fi.id ∉ kRest.freeVars := fun hm => hok.idFresh (List.mem_append_right _ hm)
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hok.nonEmpty] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true]
   intro Jj hcl
-  have hk := h Jj fun as hlen hbody => hcl as hlen (by
-    have hρEq : valEnvErase (ρ.bindAll ps as) fi.id = (valEnvErase ρ fi.id).bindAll ps as := by
-      funext u
-      by_cases hm : u ∈ paramIds ps
-      · have hne : u ≠ fi.id := fun he => hnotPs (he ▸ hm)
-        rw [valEnvErase_ne _ hne]
-        exact PValEnv.bindAll_mem_agree ps as ρ (valEnvErase ρ fi.id) hlen hm
-      · rw [PValEnv.bindAll_eq_of_not_mem (valEnvErase ρ fi.id) ps as hm]
-        by_cases huf : u = fi.id
-        · subst huf; simp [valEnvErase]
-        · rw [valEnvErase_ne _ huf, PValEnv.bindAll_eq_of_not_mem ρ ps as hm,
-              valEnvErase_ne _ huf]
-    rw [hρEq] at hbody
-    refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl _) (fun _ hr => hr) (fun _ hc => hc) hbody
-    intro u
-    by_cases hm : u ∈ paramIds ps
-    · have hne : u ≠ fi.id := fun he => hnotPs (he ▸ hm)
-      dsimp only [MFEnv.set]
-      simp only [hne, ↓reduceIte]
-      rw [MFEnv.eraseList_eq_none_of_mem F _ hm, MFEnv.eraseList_eq_none_of_mem _ _ hm]
-      trivial
-    · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm]
-      dsimp only [MFEnv.set]
-      by_cases huf : u = fi.id
-      · subst huf
-        simp only [↓reduceIte, MFOptLe, true_and]
-        intro xs P E ⟨hxlen, hfb⟩
-        refine ⟨hxlen, funBody_env_agree hxlen (fun z hz => ?_) (fun z hz => ?_) hfb⟩
-        · exact MFEnv.eraseList_eq_of_not_mem F _ (hok.usedFresh z hz)
-        · exact PValEnv.bindAll_eq_of_not_mem ρ ps as (hok.usedFresh z hz)
-      · simp only [huf, ↓reduceIte]
-        rw [MFEnv.eraseList_eq_of_not_mem F _ hm]
-        exact MFOptLe.refl (F u))
-  refine MWp_env_agree (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) hk
-  · have hne : u ≠ fi.id := fun he => hnotK (he ▸ hu)
-    simp [MFEnv.set, hne]
-  · have hne : u ≠ fi.id := fun he => hnotK (he ▸ hu)
-    simp [valEnvErase, hne]
+  have hk := h Jj fun as hlen hbody => hcl as hlen
+    (hoistOneUnderBindAll_mwp hlen hok.nonEmpty hnotPs hok.usedFresh hbody)
+  exact MWp_env_agree
+    (fun u hu => (mfSet_ne _ _ (ne_of_mem hu hnotK)).symm)
+    (fun _ _ _ hj => hj)
+    (fun u hu => (valEnvErase_ne _ (ne_of_mem hu hnotK)).symm) hk
 
-private theorem hoistListOverJpBody_mwp {ar : PArity} {Δ : PEnv} {j : Nat} {ps : List LcParam}
-    {rTy : LcTy} {kRest : LcMonoCode} :
-    ∀ (items : List FunItem) (bRest : LcMonoCode),
-      (∀ fi ∈ items, HoistItemOk (paramIds ps) (paramIds ps ++ kRest.freeVars) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X (.jp j ps rTy (attachFunItems items bRest) kRest) →
-        MWp ar Δ F J ρ Q X (attachFunItems items (.jp j ps rTy bRest kRest))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, bRest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have h1 := hoistOneOverJpBody_mwp (hok fi (List.mem_cons_self ..)) F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListOverJpBody_mwp more bRest (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
-
-/-- Hoist one valid `FunItem` out of an outer `fun_ g` body above `fun_ g`. -/
 private theorem hoistOneOverFunBody_mwp {ar : PArity} {Δ : PEnv} {g : Nat} {gps : List LcParam}
     {rTy : LcTy} {bRest k' : LcMonoCode} {fi : FunItem}
     (hgne : gps.isEmpty = false)
@@ -518,735 +521,531 @@ private theorem hoistOneOverFunBody_mwp {ar : PArity} {Δ : PEnv} {g : Nat} {gps
       MWp ar Δ F J ρ Q X (.fun_ g gps rTy (fi.attach bRest) k') →
       MWp ar Δ F J ρ Q X (fi.attach (.fun_ g gps rTy bRest k')) := by
   intro F J ρ Q X h
-  have hfg : fi.id ≠ g := fun he => hok.idFresh (List.mem_cons.mpr (.inl he))
   have hnotPs : fi.id ∉ paramIds gps := fun hm =>
     hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
   have hnotK : fi.id ∉ eraseNats k'.freeVars [g] := fun hm =>
     hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ hm)))
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hgne, hok.nonEmpty] at h ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  rw [hgne, ite_eq_right Bool.false_ne_true] at h
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true, hgne, ite_eq_right Bool.false_ne_true]
   refine MWp_frame_conseq (PEnv.le_refl Δ) k' (fun _ _ => rfl)
     (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) (fun _ hr => hr) (fun _ hc => hc) h
   · by_cases hug : u = g
-    · subst hug
-      simp only [MFEnv.set, ↓reduceIte, MFOptLe, true_and]
-      intro as P E ⟨hlen, hbody⟩
-      refine ⟨hlen, ?_⟩
-      have hρEq : valEnvErase (ρ.bindAll gps as) fi.id = (valEnvErase ρ fi.id).bindAll gps as := by
-        funext z
-        by_cases hm : z ∈ paramIds gps
-        · have hne : z ≠ fi.id := fun he => hnotPs (he ▸ hm)
-          rw [valEnvErase_ne _ hne]
-          exact PValEnv.bindAll_mem_agree gps as ρ (valEnvErase ρ fi.id) hlen hm
-        · rw [PValEnv.bindAll_eq_of_not_mem (valEnvErase ρ fi.id) gps as hm]
-          by_cases hzf : z = fi.id
-          · subst hzf; simp [valEnvErase]
-          · rw [valEnvErase_ne _ hzf, PValEnv.bindAll_eq_of_not_mem ρ gps as hm,
-                valEnvErase_ne _ hzf]
-      rw [hρEq] at hbody
-      refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl _)
-        (fun _ hr => hr) (fun _ hc => hc) hbody
-      intro z
-      by_cases hm : z ∈ paramIds gps
-      · have hne : z ≠ fi.id := fun he => hnotPs (he ▸ hm)
-        dsimp only [MFEnv.set]
-        simp only [hne, ↓reduceIte]
-        rw [MFEnv.eraseList_eq_none_of_mem F _ hm, MFEnv.eraseList_eq_none_of_mem _ _ hm]
-        trivial
-      · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm]
-        dsimp only [MFEnv.set]
-        by_cases hzf : z = fi.id
-        · subst hzf
-          simp only [↓reduceIte, MFOptLe, true_and]
-          intro xs P2 E2 ⟨hxlen, hfb⟩
-          refine ⟨hxlen, funBody_env_agree hxlen (fun w hw => ?_) (fun w hw => ?_) hfb⟩
-          · exact MFEnv.eraseList_eq_of_not_mem F _ (hok.usedFresh w hw)
-          · exact PValEnv.bindAll_eq_of_not_mem ρ gps as (hok.usedFresh w hw)
-        · simp only [hzf, ↓reduceIte]
-          rw [MFEnv.eraseList_eq_of_not_mem F _ hm]
-          exact MFOptLe.refl (F z)
-    · have hne_f : u ≠ fi.id := fun he =>
-        hnotK (he ▸ mem_eraseNats_of_not_mem hu (by simp [hug]))
-      simp only [MFEnv.set, hug, hne_f, ↓reduceIte]
-      exact MFOptLe.refl (F u)
+    · subst hug; rw [mfSet_self, mfSet_self]
+      exact ⟨rfl, fun as P E h =>
+        ⟨h.1, hoistOneUnderBindAll_mwp h.1 hok.nonEmpty hnotPs hok.usedFresh h.2⟩⟩
+    · have hne_f : u ≠ fi.id :=
+        ne_of_mem (mem_eraseNats_of_not_mem hu (fun hm => hug (List.mem_singleton.mp hm))) hnotK
+      rw [mfSet_ne _ _ hug, mfSet_ne _ _ hug, mfSet_ne _ _ hne_f]; exact MFOptLe.refl (F u)
   · by_cases hug : u = g
-    · subst hug; simp [valEnvErase]
-    · have hne_f : u ≠ fi.id := fun he =>
-        hnotK (he ▸ mem_eraseNats_of_not_mem hu (by simp [hug]))
-      simp [valEnvErase, hug, hne_f]
-
-private theorem hoistListOverFunBody_mwp {ar : PArity} {Δ : PEnv} {g : Nat} {gps : List LcParam}
-    {rTy : LcTy} {k' : LcMonoCode} (hgne : gps.isEmpty = false) :
-    ∀ (items : List FunItem) (bRest : LcMonoCode),
-      (∀ fi ∈ items,
-        HoistItemOk (paramIds gps) (g :: (paramIds gps ++ eraseNats k'.freeVars [g])) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X (.fun_ g gps rTy (attachFunItems items bRest) k') →
-        MWp ar Δ F J ρ Q X (attachFunItems items (.fun_ g gps rTy bRest k'))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, bRest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have h1 := hoistOneOverFunBody_mwp hgne (hok fi (List.mem_cons_self ..)) F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListOverFunBody_mwp hgne more bRest
-        (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
+    · subst hug; rw [valEnvErase_eq_none, valEnvErase_eq_none]
+    · have hne_f : u ≠ fi.id :=
+        ne_of_mem (mem_eraseNats_of_not_mem hu (fun hm => hug (List.mem_singleton.mp hm))) hnotK
+      rw [valEnvErase_ne _ hug, valEnvErase_ne _ hug, valEnvErase_ne _ hne_f]
 
 /-! ### Hoisting Out of `cases` Alternatives -/
 
-private theorem alts_frame_not_free {ar : PArity} {Δ : PEnv} {fi : FunItem} :
-    ∀ (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
-      {Q : PPost} {X : PXPost} (xv : PVal) (tag : Nat) {kD₁ kD₂ : Prop},
-      fi.id ∉ LcMonoAlt.freeVarsList alts →
-      (kD₁ → kD₂) →
-      let Sf : PSpec := fun as P E =>
-        as.length = fi.params.length ∧
-        MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
-      (MWpCtorAlts ar Δ F J ρ Q X xv tag alts kD₁ →
-        MWpCtorAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
-          Q X xv tag alts kD₂) ∧
-      (MWpDfltAlts ar Δ F J ρ Q X alts →
-        MWpDfltAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
-          Q X alts) := by
-  intro alts F J ρ Q X xv tag kD₁ kD₂ hnot hkD Sf
-  refine ⟨?_, ?_⟩
-  · refine MWpCtorAlts_frame_conseq (PEnv.le_refl Δ) xv tag alts hkD
-      (fun _ _ => rfl) (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_)
-      (fun _ hr => hr) (fun _ hc => hc)
-    · have hne : u ≠ fi.id := fun he => hnot (he ▸ hu)
-      simp only [MFEnv.set, hne, ↓reduceIte]; exact MFOptLe.refl (F u)
-    · have hne : u ≠ fi.id := fun he => hnot (he ▸ hu)
-      simp [valEnvErase, hne]
-  · refine MWpDfltAlts_frame_conseq (PEnv.le_refl Δ) alts
-      (fun _ _ => rfl) (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_)
-      (fun _ hr => hr) (fun _ hc => hc)
-    · have hne : u ≠ fi.id := fun he => hnot (he ▸ hu)
-      simp only [MFEnv.set, hne, ↓reduceIte]; exact MFOptLe.refl (F u)
-    · have hne : u ≠ fi.id := fun he => hnot (he ▸ hu)
-      simp [valEnvErase, hne]
+private theorem alts_frame_not_free {ar : PArity} {Δ : PEnv} {fi : FunItem}
+    (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
+    {Q : PPost} {X : PXPost} (xv : PVal) (tag : Nat) {kD₁ kD₂ : Prop}
+    (hnot : fi.id ∉ LcMonoAlt.freeVarsList alts) (hkD : kD₁ → kD₂) :
+    let Sf : PSpec := fun as P E =>
+      as.length = fi.params.length ∧
+      MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
+    (MWpCtorAlts ar Δ F J ρ Q X xv tag alts kD₁ →
+      MWpCtorAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+        Q X xv tag alts kD₂) ∧
+    (MWpDfltAlts ar Δ F J ρ Q X alts →
+      MWpDfltAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+        Q X alts) :=
+  ⟨MWpCtorAlts_frame_conseq (PEnv.le_refl Δ) xv tag alts hkD
+    (fun _ _ => rfl)
+    (fun u hu => by rw [mfSet_ne _ _ (ne_of_mem hu hnot)]; exact MFOptLe.refl (F u))
+    (fun _ _ _ hj => hj)
+    (fun u hu => (valEnvErase_ne _ (ne_of_mem hu hnot)).symm)
+    (fun _ hr => hr) (fun _ hc => hc),
+   MWpDfltAlts_frame_conseq (PEnv.le_refl Δ) alts
+    (fun _ _ => rfl)
+    (fun u hu => by rw [mfSet_ne _ _ (ne_of_mem hu hnot)]; exact MFOptLe.refl (F u))
+    (fun _ _ _ hj => hj)
+    (fun u hu => (valEnvErase_ne _ (ne_of_mem hu hnot)).symm)
+    (fun _ hr => hr) (fun _ hc => hc)⟩
 
-private theorem hoistOneAltAt_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
-    {fi : FunItem} (pre post : List LcMonoAlt) (altOrig altNew : LcMonoAlt)
-    (hne : fi.params.isEmpty = false)
-    (hfx : fi.id ≠ x)
-    (hpre : fi.id ∉ LcMonoAlt.freeVarsList pre)
-    (hpost : fi.id ∉ LcMonoAlt.freeVarsList post)
-    (halt : match altOrig, altNew with
-      | .alt layout ps bOrig, .alt layout' ps' bNew =>
-        layout' = layout ∧ ps' = ps ∧ bOrig = fi.attach bNew ∧
-        fi.id ∉ paramIds ps ∧ ∀ u ∈ fi.freeVars, u ∉ paramIds ps
-      | .dflt bOrig, .dflt bNew => bOrig = fi.attach bNew
-      | _, _ => False) :
+private theorem hoistOneAltPre_dflt {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {fi : FunItem} {altOrig altNew : LcMonoAlt}
+    {post : List LcMonoAlt}
+    (h0 : let Sf : PSpec := fun as P E => as.length = fi.params.length ∧
+            MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty
+              (ρ.bindAll fi.params as) P E fi.body
+          MWpDfltAlts ar Δ F J ρ Q X (altOrig :: post) →
+          MWpDfltAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+            Q X (altNew :: post))
+    (pre : List LcMonoAlt) :
+    fi.id ∉ LcMonoAlt.freeVarsList pre →
+    let Sf : PSpec := fun as P E => as.length = fi.params.length ∧
+      MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
+    MWpDfltAlts ar Δ F J ρ Q X (pre ++ altOrig :: post) →
+    MWpDfltAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+      Q X (pre ++ altNew :: post) := by
+  induction pre with
+  | nil => intro _ _ h; exact h0 h
+  | cons a rest ih =>
+    intro hpre _ h
+    cases a with
+    | alt _ _ _ => exact ih (fun hm => hpre (List.mem_append_right _ hm)) h
+    | dflt b =>
+      have haNot : fi.id ∉ b.freeVars := fun hm => hpre (List.mem_append_left _ hm)
+      exact MWp_env_agree
+        (fun _ hu => (mfSet_ne _ _ (ne_of_mem hu haNot)).symm)
+        (fun _ _ _ hj => hj)
+        (fun _ hu => (valEnvErase_ne _ (ne_of_mem hu haNot)).symm) h
+
+private theorem hoistOneAltPre_ctor {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {xv : PVal} {tag : Nat}
+    {fi : FunItem} {altOrig altNew : LcMonoAlt} {post : List LcMonoAlt}
+    (h0 : ∀ {kD₁ kD₂ : Prop}, (kD₁ → kD₂) →
+          let Sf : PSpec := fun as P E => as.length = fi.params.length ∧
+            MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty
+              (ρ.bindAll fi.params as) P E fi.body
+          MWpCtorAlts ar Δ F J ρ Q X xv tag (altOrig :: post) kD₁ →
+          MWpCtorAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+            Q X xv tag (altNew :: post) kD₂)
+    (pre : List LcMonoAlt) :
+    ∀ {kD₁ kD₂ : Prop}, fi.id ∉ LcMonoAlt.freeVarsList pre → (kD₁ → kD₂) →
+      let Sf : PSpec := fun as P E => as.length = fi.params.length ∧
+        MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
+      MWpCtorAlts ar Δ F J ρ Q X xv tag (pre ++ altOrig :: post) kD₁ →
+      MWpCtorAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
+        Q X xv tag (pre ++ altNew :: post) kD₂ := by
+  induction pre with
+  | nil => intro _ _ _ hkD _ h; exact h0 hkD h
+  | cons a rest ih =>
+    intro _ _ hpre hkD _ hc
+    cases a with
+    | dflt _ => exact ih (fun hm => hpre (List.mem_append_right _ hm)) hkD hc
+    | alt layout ps b =>
+      have haNot : fi.id ∉ eraseNats b.freeVars (paramIds ps) :=
+        fun hm => hpre (List.mem_append_left _ hm)
+      have hrNot : fi.id ∉ LcMonoAlt.freeVarsList rest :=
+        fun hm => hpre (List.mem_append_right _ hm)
+      dsimp only [List.cons_append, MWpCtorAlts] at hc ⊢
+      by_cases hci : layout.ctor.cidx = tag
+      · rw [ite_eq_left hci] at hc ⊢
+        dsimp only [bindAltParams] at hc ⊢
+        cases hfs : evalAltFields layout.ctor xv layout.fields with
+        | none => rw [hfs] at hc; exact False.elim hc
+        | some fvs =>
+          rw [hfs] at hc; dsimp only at hc ⊢
+          by_cases hlen : (fvs.length == ps.length) = true
+          · rw [ite_eq_left hlen] at hc ⊢
+            exact bindAll_frame_not_free (LawfulBEq.eq_of_beq hlen) haNot hc
+          · rw [ite_eq_right hlen] at hc; exact False.elim hc
+      · rw [ite_eq_right hci] at hc ⊢; exact ih hrNot hkD hc
+
+private theorem hoistOneAltCtor_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
+    {layout : LcCtorLayout} {ps : List LcParam} {pre post : List LcMonoAlt}
+    {fi : FunItem} {bNew : LcMonoCode}
+    (hok : HoistItemOk (paramIds ps)
+      (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList pre ++ LcMonoAlt.freeVarsList post))) fi) :
     ∀ F J ρ Q X,
-      MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ altOrig :: post)) →
-      MWp ar Δ F J ρ Q X (fi.attach (.cases x rTy (pre ++ altNew :: post))) := by
+      MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .alt layout ps (fi.attach bNew) :: post)) →
+      MWp ar Δ F J ρ Q X (fi.attach (.cases x rTy (pre ++ .alt layout ps bNew :: post))) := by
   intro F J ρ Q X h
+  have hfx : fi.id ≠ x := fun he => hok.idFresh (List.mem_cons.mpr (.inl he))
+  have hnotPs : fi.id ∉ paramIds ps := fun hm =>
+    hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
+  have hpre : fi.id ∉ LcMonoAlt.freeVarsList pre := fun hm =>
+    hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ (List.mem_append_left _ hm))))
+  have hpost : fi.id ∉ LcMonoAlt.freeVarsList post := fun hm =>
+    hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ (List.mem_append_right _ hm))))
   dsimp only [FunItem.attach, MWp] at h ⊢
-  rw [hne]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rw [valEnvErase_ne ρ hfx.symm]
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true, valEnvErase_ne ρ hfx.symm]
   cases hrx : ρ x with
   | none => rw [hrx] at h; exact False.elim h
   | some xv =>
-    rw [hrx] at h
-    dsimp only at h ⊢
+    rw [hrx] at h; dsimp only at h ⊢
     cases htag : xv.tag? with
     | none => rw [htag] at h; exact False.elim h
     | some tag =>
-      rw [htag] at h
-      dsimp only at h ⊢
-      let Sf : PSpec := fun as P E =>
-        as.length = fi.params.length ∧
-        MWp ar Δ (F.eraseList (paramIds fi.params)) PJEnv.empty (ρ.bindAll fi.params as) P E fi.body
-      have hdflt : MWpDfltAlts ar Δ F J ρ Q X (pre ++ altOrig :: post) →
-          MWpDfltAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
-            Q X (pre ++ altNew :: post) := by
-        clear h
-        induction pre with
-        | nil =>
-          dsimp only [List.nil_append]
-          cases altOrig <;> cases altNew <;> try exact False.elim halt
-          · rcases halt with ⟨rfl, rfl, _, _, _⟩
-            dsimp only [MWpDfltAlts]
-            exact (alts_frame_not_free (kD₁ := False) (kD₂ := False) post xv tag hpost id).2
-          · subst halt
-            dsimp only [MWpDfltAlts, FunItem.attach, MWp]
-            rw [hne]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            exact id
-        | cons a rest ih =>
-          dsimp only [LcMonoAlt.freeVarsList] at hpre
-          have haNot : fi.id ∉ a.freeVars := fun hm => hpre (List.mem_append_left _ hm)
-          have hrNot : fi.id ∉ LcMonoAlt.freeVarsList rest :=
-            fun hm => hpre (List.mem_append_right _ hm)
-          cases a with
-          | alt _ _ _ =>
-            dsimp only [List.cons_append, MWpDfltAlts]
-            exact ih hrNot
-          | dflt b =>
-            dsimp only [List.cons_append, MWpDfltAlts, LcMonoAlt.freeVars] at haNot ⊢
-            intro hb
-            refine MWp_env_agree (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) hb
-            · have hne' : u ≠ fi.id := fun he => haNot (he ▸ hu)
-              simp [MFEnv.set, hne']
-            · have hne' : u ≠ fi.id := fun he => haNot (he ▸ hu)
-              simp [valEnvErase, hne']
-      have hctor : ∀ (l : List LcMonoAlt) {kD₁ kD₂ : Prop},
-          fi.id ∉ LcMonoAlt.freeVarsList l →
-          (kD₁ → kD₂) →
-          MWpCtorAlts ar Δ F J ρ Q X xv tag (l ++ altOrig :: post) kD₁ →
-          MWpCtorAlts ar Δ (F.set fi.id (fi.params.length, Sf)) J (valEnvErase ρ fi.id)
-            Q X xv tag (l ++ altNew :: post) kD₂ := by
-        intro l
-        induction l with
-        | nil =>
-          intro kD₁ kD₂ _ hkD hc
-          dsimp only [List.nil_append] at hc ⊢
-          cases altOrig with
-          | alt l1 p1 bOrig =>
-            cases altNew with
-            | dflt _ => exact False.elim halt
-            | alt l2 p2 bNew =>
-              rcases halt with ⟨hl, hp, hbEq, hnotPs, husedPs⟩
-              subst l2; subst p2; subst bOrig
-              dsimp only [MWpCtorAlts] at hc ⊢
-              by_cases hci : l1.ctor.cidx = tag
-              · rw [ite_eq_left hci] at hc ⊢
-                dsimp only [bindAltParams] at hc ⊢
-                cases hfs : evalAltFields l1.ctor xv l1.fields with
-                | none => rw [hfs] at hc; exact False.elim hc
-                | some fvs =>
-                  rw [hfs] at hc
-                  dsimp only at hc ⊢
-                  by_cases hlen : (fvs.length == p1.length) = true
-                  · rw [ite_eq_left hlen] at hc ⊢
-                    have hlenEq : fvs.length = p1.length := LawfulBEq.eq_of_beq hlen
-                    dsimp only [FunItem.attach, MWp] at hc
-                    rw [hne] at hc
-                    simp only [Bool.false_eq_true, ↓reduceIte] at hc
-                    have hρEq : valEnvErase (ρ.bindAll p1 fvs) fi.id =
-                        (valEnvErase ρ fi.id).bindAll p1 fvs := by
-                      funext z
-                      by_cases hm : z ∈ paramIds p1
-                      · have hne' : z ≠ fi.id := fun he => hnotPs (he ▸ hm)
-                        rw [valEnvErase_ne _ hne']
-                        exact PValEnv.bindAll_mem_agree p1 fvs ρ (valEnvErase ρ fi.id) hlenEq hm
-                      · rw [PValEnv.bindAll_eq_of_not_mem (valEnvErase ρ fi.id) p1 fvs hm]
-                        by_cases hzf : z = fi.id
-                        · subst hzf; simp [valEnvErase]
-                        · rw [valEnvErase_ne _ hzf, PValEnv.bindAll_eq_of_not_mem ρ p1 fvs hm,
-                              valEnvErase_ne _ hzf]
-                    rw [hρEq] at hc
-                    refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl J)
-                      (fun _ hr => hr) (fun _ hc0 => hc0) hc
-                    intro z
-                    by_cases hm : z ∈ paramIds p1
-                    · have hne' : z ≠ fi.id := fun he => hnotPs (he ▸ hm)
-                      dsimp only [MFEnv.set]
-                      simp only [hne', ↓reduceIte]
-                      rw [MFEnv.eraseList_eq_none_of_mem F _ hm,
-                          MFEnv.eraseList_eq_none_of_mem _ _ hm]
-                      trivial
-                    · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm]
-                      dsimp only [MFEnv.set]
-                      by_cases hzf : z = fi.id
-                      · subst hzf
-                        simp only [↓reduceIte, MFOptLe, true_and]
-                        intro xs P E ⟨hxlen, hfb⟩
-                        refine ⟨hxlen,
-                          funBody_env_agree hxlen (fun w hw => ?_) (fun w hw => ?_) hfb⟩
-                        · exact MFEnv.eraseList_eq_of_not_mem F _ (husedPs w hw)
-                        · exact PValEnv.bindAll_eq_of_not_mem ρ p1 fvs (husedPs w hw)
-                      · simp only [hzf, ↓reduceIte]
-                        rw [MFEnv.eraseList_eq_of_not_mem F _ hm]
-                        exact MFOptLe.refl (F z)
-                  · rw [ite_eq_right hlen] at hc; exact False.elim hc
-              · rw [ite_eq_right hci] at hc ⊢
-                exact (alts_frame_not_free post xv tag hpost hkD).1 hc
-          | dflt bOrig =>
-            cases altNew with
-            | alt _ _ _ => exact False.elim halt
-            | dflt bNew =>
-              subst halt
-              dsimp only [MWpCtorAlts] at hc ⊢
-              exact (alts_frame_not_free post xv tag hpost hkD).1 hc
-        | cons a rest ih =>
-          intro kD₁ kD₂ hlNot hkD hc
-          dsimp only [LcMonoAlt.freeVarsList] at hlNot
-          have haNot : fi.id ∉ a.freeVars := fun hm => hlNot (List.mem_append_left _ hm)
-          have hrNot : fi.id ∉ LcMonoAlt.freeVarsList rest :=
-            fun hm => hlNot (List.mem_append_right _ hm)
-          cases a with
-          | dflt _ =>
-            dsimp only [List.cons_append, MWpCtorAlts] at hc ⊢
-            exact ih hrNot hkD hc
-          | alt layout ps b =>
-            dsimp only [List.cons_append, MWpCtorAlts, LcMonoAlt.freeVars] at haNot hc ⊢
-            by_cases hci : layout.ctor.cidx = tag
-            · rw [ite_eq_left hci] at hc ⊢
-              dsimp only [bindAltParams] at hc ⊢
-              cases hfs : evalAltFields layout.ctor xv layout.fields with
-              | none => rw [hfs] at hc; exact False.elim hc
-              | some fvs =>
-                rw [hfs] at hc
-                dsimp only at hc ⊢
-                by_cases hlen : (fvs.length == ps.length) = true
-                · rw [ite_eq_left hlen] at hc ⊢
-                  have hlenEq : fvs.length = ps.length := LawfulBEq.eq_of_beq hlen
-                  refine MWp_env_agree (fun u hu => ?_) (fun _ _ _ hj => hj) (fun u hu => ?_) hc
-                  · by_cases hm : u ∈ paramIds ps
-                    · rw [MFEnv.eraseList_eq_none_of_mem _ _ hm,
-                          MFEnv.eraseList_eq_none_of_mem _ _ hm]
-                    · rw [MFEnv.eraseList_eq_of_not_mem _ _ hm,
-                          MFEnv.eraseList_eq_of_not_mem _ _ hm]
-                      have hne' : u ≠ fi.id := fun he =>
-                        haNot (he ▸ mem_eraseNats_of_not_mem hu hm)
-                      simp [MFEnv.set, hne']
-                  · by_cases hm : u ∈ paramIds ps
-                    · exact PValEnv.bindAll_mem_agree ps fvs ρ (valEnvErase ρ fi.id) hlenEq hm
-                    · rw [PValEnv.bindAll_eq_of_not_mem _ ps fvs hm,
-                          PValEnv.bindAll_eq_of_not_mem _ ps fvs hm]
-                      have hne' : u ≠ fi.id := fun he =>
-                        haNot (he ▸ mem_eraseNats_of_not_mem hu hm)
-                      simp [valEnvErase, hne']
-                · rw [ite_eq_right hlen] at hc; exact False.elim hc
-            · rw [ite_eq_right hci] at hc ⊢
-              exact ih hrNot hkD hc
-      exact hctor pre hpre hdflt h
+      rw [htag] at h; dsimp only at h ⊢
+      refine hoistOneAltPre_ctor (fun hkD hc => ?_) pre hpre
+        (hoistOneAltPre_dflt
+          (alts_frame_not_free (kD₁ := False) (kD₂ := False) post xv tag hpost id).2
+          pre hpre) h
+      dsimp only [MWpCtorAlts] at hc ⊢
+      by_cases hci : layout.ctor.cidx = tag
+      · rw [ite_eq_left hci] at hc ⊢
+        dsimp only [bindAltParams] at hc ⊢
+        cases hfs : evalAltFields layout.ctor xv layout.fields with
+        | none => rw [hfs] at hc; exact False.elim hc
+        | some fvs =>
+          rw [hfs] at hc; dsimp only at hc ⊢
+          by_cases hlen : (fvs.length == ps.length) = true
+          · rw [ite_eq_left hlen] at hc ⊢
+            exact hoistOneUnderBindAll_mwp (LawfulBEq.eq_of_beq hlen)
+              hok.nonEmpty hnotPs hok.usedFresh hc
+          · rw [ite_eq_right hlen] at hc; exact False.elim hc
+      · rw [ite_eq_right hci] at hc ⊢
+        exact (alts_frame_not_free post xv tag hpost hkD).1 hc
+
+private theorem hoistOneAltDflt_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
+    {pre post : List LcMonoAlt} {fi : FunItem} {bNew : LcMonoCode}
+    (hok : HoistItemOk [] (x :: (LcMonoAlt.freeVarsList pre ++ LcMonoAlt.freeVarsList post)) fi) :
+    ∀ F J ρ Q X,
+      MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .dflt (fi.attach bNew) :: post)) →
+      MWp ar Δ F J ρ Q X (fi.attach (.cases x rTy (pre ++ .dflt bNew :: post))) := by
+  intro F J ρ Q X h
+  have hfx : fi.id ≠ x := fun he => hok.idFresh (List.mem_cons.mpr (.inl he))
+  have hpre : fi.id ∉ LcMonoAlt.freeVarsList pre := fun hm =>
+    hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
+  have hpost : fi.id ∉ LcMonoAlt.freeVarsList post := fun hm =>
+    hok.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ hm)))
+  dsimp only [FunItem.attach, MWp] at h ⊢
+  rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true, valEnvErase_ne ρ hfx.symm]
+  cases hrx : ρ x with
+  | none => rw [hrx] at h; exact False.elim h
+  | some xv =>
+    rw [hrx] at h; dsimp only at h ⊢
+    cases htag : xv.tag? with
+    | none => rw [htag] at h; exact False.elim h
+    | some tag =>
+      rw [htag] at h; dsimp only at h ⊢
+      refine hoistOneAltPre_ctor (fun hkD hc => (alts_frame_not_free post xv tag hpost hkD).1 hc)
+        pre hpre (hoistOneAltPre_dflt (fun hd => by
+          dsimp only [MWpDfltAlts, FunItem.attach, MWp] at hd
+          rw [hok.nonEmpty, ite_eq_right Bool.false_ne_true] at hd; exact hd) pre hpre) h
+
+private theorem freeVarsList_append :
+    ∀ (l₁ l₂ : List LcMonoAlt),
+      LcMonoAlt.freeVarsList (l₁ ++ l₂) = LcMonoAlt.freeVarsList l₁ ++ LcMonoAlt.freeVarsList l₂
+  | [], _ => rfl
+  | _ :: tl, l₂ => by
+    dsimp only [List.cons_append, LcMonoAlt.freeVarsList]
+    rw [freeVarsList_append tl l₂, List.append_assoc]
 
 private theorem freeVarsList_reverse_mem {u : Nat} :
     ∀ (xs : List LcMonoAlt),
       u ∈ LcMonoAlt.freeVarsList xs.reverse ↔ u ∈ LcMonoAlt.freeVarsList xs
   | [] => Iff.rfl
   | a :: as => by
-    have h_app : ∀ (l₁ l₂ : List LcMonoAlt),
-        LcMonoAlt.freeVarsList (l₁ ++ l₂) =
-          LcMonoAlt.freeVarsList l₁ ++ LcMonoAlt.freeVarsList l₂ := by
-      intro l₁ l₂
-      induction l₁ with
-      | nil => rfl
-      | cons hd tl ih =>
-        dsimp only [List.cons_append, LcMonoAlt.freeVarsList]
-        rw [ih, List.append_assoc]
-    simp only [List.reverse_cons, h_app, LcMonoAlt.freeVarsList, List.append_nil,
-      List.mem_append, freeVarsList_reverse_mem as, or_comm]
+    rw [List.reverse_cons, freeVarsList_append, List.mem_append]
+    dsimp only [LcMonoAlt.freeVarsList]
+    rw [List.append_nil, List.mem_append, freeVarsList_reverse_mem as, or_comm]
 
-private theorem hoistListAltCtor_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
-    {layout : LcCtorLayout} {ps : List LcParam} {pre post : List LcMonoAlt} :
-    ∀ (items : List FunItem) (bRest : LcMonoCode),
-      (∀ fi ∈ items,
-        HoistItemOk (paramIds ps)
-          (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList pre ++ LcMonoAlt.freeVarsList post))) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X
-          (.cases x rTy (pre ++ LcMonoAlt.alt layout ps (attachFunItems items bRest) :: post)) →
-        MWp ar Δ F J ρ Q X
-          (attachFunItems items (.cases x rTy (pre ++ LcMonoAlt.alt layout ps bRest :: post)))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, bRest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have hfi := hok fi (List.mem_cons_self ..)
-    have hfx : fi.id ≠ x := fun he => hfi.idFresh (List.mem_cons.mpr (.inl he))
-    have hnotPs : fi.id ∉ paramIds ps := fun hm =>
-      hfi.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
-    have hpre : fi.id ∉ LcMonoAlt.freeVarsList pre := fun hm =>
-      hfi.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ (List.mem_append_left _ hm))))
-    have hpost : fi.id ∉ LcMonoAlt.freeVarsList post := fun hm =>
-      hfi.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ (List.mem_append_right _ hm))))
-    have h1 := hoistOneAltAt_mwp pre post
-      (.alt layout ps (fi.attach (attachFunItems more bRest)))
-      (.alt layout ps (attachFunItems more bRest))
-      hfi.nonEmpty hfx hpre hpost ⟨rfl, rfl, rfl, hnotPs, hfi.usedFresh⟩ F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListAltCtor_mwp more bRest (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
+private theorem attachFunItems_append :
+    ∀ (xs ys : List FunItem) (k : LcMonoCode),
+      attachFunItems (xs ++ ys) k = attachFunItems xs (attachFunItems ys k)
+  | [], _, _ => rfl
+  | _ :: rest, ys, k => congrArg _ (attachFunItems_append rest ys k)
 
-private theorem hoistListAltDflt_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
-    {pre post : List LcMonoAlt} :
-    ∀ (items : List FunItem) (bRest : LcMonoCode),
-      (∀ fi ∈ items,
-        HoistItemOk []
-          (x :: (LcMonoAlt.freeVarsList pre ++ LcMonoAlt.freeVarsList post)) fi) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X
-          (.cases x rTy (pre ++ LcMonoAlt.dflt (attachFunItems items bRest) :: post)) →
-        MWp ar Δ F J ρ Q X
-          (attachFunItems items (.cases x rTy (pre ++ LcMonoAlt.dflt bRest :: post)))
-  | [], _, _, _, _, _, _, _, h => h
-  | fi :: more, bRest, hok, F, J, ρ, Q, X, h => by
-    dsimp only [attachFunItems, List.foldr] at h ⊢
-    have hfi := hok fi (List.mem_cons_self ..)
-    have hfx : fi.id ≠ x := fun he => hfi.idFresh (List.mem_cons.mpr (.inl he))
-    have hpre : fi.id ∉ LcMonoAlt.freeVarsList pre := fun hm =>
-      hfi.idFresh (List.mem_cons.mpr (.inr (List.mem_append_left _ hm)))
-    have hpost : fi.id ∉ LcMonoAlt.freeVarsList post := fun hm =>
-      hfi.idFresh (List.mem_cons.mpr (.inr (List.mem_append_right _ hm)))
-    have h1 := hoistOneAltAt_mwp pre post
-      (.dflt (fi.attach (attachFunItems more bRest)))
-      (.dflt (attachFunItems more bRest))
-      hfi.nonEmpty hfx hpre hpost rfl F J ρ Q X h
-    exact attach_congr_mwp
-      (hoistListAltDflt_mwp more bRest (fun item hm => hok item (List.mem_cons_of_mem fi hm)))
-      F J ρ Q X h1
+private theorem cases_replace_pre_dflt {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {a₁ a₂ : LcMonoAlt} {post : List LcMonoAlt}
+    (h0 : MWpDfltAlts ar Δ F J ρ Q X (a₁ :: post) → MWpDfltAlts ar Δ F J ρ Q X (a₂ :: post))
+    (pre : List LcMonoAlt) :
+    MWpDfltAlts ar Δ F J ρ Q X (pre ++ a₁ :: post) →
+    MWpDfltAlts ar Δ F J ρ Q X (pre ++ a₂ :: post) := by
+  induction pre with
+  | nil => exact h0
+  | cons a _ ih => cases a with | dflt _ => exact id | alt _ _ _ => exact ih
 
-private theorem attachFunItems_append (xs ys : List FunItem) (k : LcMonoCode) :
-    attachFunItems (xs ++ ys) k = attachFunItems xs (attachFunItems ys k) := by
-  induction xs with
-  | nil => rfl
-  | cons fi rest ih =>
-    dsimp only [List.cons_append, attachFunItems, List.foldr] at ih ⊢
-    rw [ih]
+private theorem cases_replace_pre_ctor {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {xv : PVal} {tag : Nat}
+    {a₁ a₂ : LcMonoAlt} {post : List LcMonoAlt}
+    (h0 : ∀ {kD₁ kD₂ : Prop}, (kD₁ → kD₂) →
+      MWpCtorAlts ar Δ F J ρ Q X xv tag (a₁ :: post) kD₁ →
+      MWpCtorAlts ar Δ F J ρ Q X xv tag (a₂ :: post) kD₂)
+    (pre : List LcMonoAlt) :
+    ∀ {kD₁ kD₂ : Prop}, (kD₁ → kD₂) →
+      MWpCtorAlts ar Δ F J ρ Q X xv tag (pre ++ a₁ :: post) kD₁ →
+      MWpCtorAlts ar Δ F J ρ Q X xv tag (pre ++ a₂ :: post) kD₂ := by
+  induction pre with
+  | nil => exact fun hkD h => h0 hkD h
+  | cons a _ ih =>
+    intro _ _ hkD hc
+    cases a with
+    | dflt _ => exact ih hkD hc
+    | alt l0 _ _ =>
+      dsimp only [List.cons_append, MWpCtorAlts] at hc ⊢
+      by_cases hci : l0.ctor.cidx = tag
+      · rw [ite_eq_left hci] at hc ⊢; exact hc
+      · rw [ite_eq_right hci] at hc ⊢; exact ih hkD hc
 
-private theorem attachList_congr_mwp {ar : PArity} {Δ : PEnv} :
-    ∀ (items : List FunItem) {k₁ k₂ : LcMonoCode},
-      (∀ F J ρ Q X, MWp ar Δ F J ρ Q X k₁ → MWp ar Δ F J ρ Q X k₂) →
-      ∀ F J ρ Q X,
-        MWp ar Δ F J ρ Q X (attachFunItems items k₁) →
-        MWp ar Δ F J ρ Q X (attachFunItems items k₂)
-  | [], _, _, himp, F, J, ρ, Q, X, h => himp F J ρ Q X h
-  | _ :: rest, _, _, himp, F, J, ρ, Q, X, h =>
-    attach_congr_mwp (attachList_congr_mwp rest himp) F J ρ Q X h
+private theorem mwpCtorAlts_kD_mono {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {xv : PVal} {tag : Nat}
+    {post : List LcMonoAlt} {kD₁ kD₂ : Prop} (hkD : kD₁ → kD₂) :
+    MWpCtorAlts ar Δ F J ρ Q X xv tag post kD₁ →
+    MWpCtorAlts ar Δ F J ρ Q X xv tag post kD₂ :=
+  MWpCtorAlts_frame_conseq (PEnv.le_refl Δ) xv tag post hkD
+    (fun _ _ => rfl) (fun f _ => MFOptLe.refl (F f)) (fun _ _ _ hj => hj)
+    (fun _ _ => rfl) (fun _ hr => hr) (fun _ hc => hc)
 
-private theorem cases_replace_alt_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
-    {ρ : PValEnv} {Q : PPost} {X : PXPost} {x : Nat} {rTy : LcTy} :
-    ∀ (pre : List LcMonoAlt) {a₁ a₂ : LcMonoAlt} {post : List LcMonoAlt},
-      (match a₁, a₂ with
-       | .alt l1 p1 b1, .alt l2 p2 b2 =>
-         l2 = l1 ∧ p2 = p1 ∧
-         ∀ ρ', MWp ar Δ (F.eraseList (paramIds p1)) J ρ' Q X b1 →
-           MWp ar Δ (F.eraseList (paramIds p1)) J ρ' Q X b2
-       | .dflt b1, .dflt b2 =>
-         MWp ar Δ F J ρ Q X b1 → MWp ar Δ F J ρ Q X b2
-       | _, _ => False) →
-      MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ a₁ :: post)) →
-      MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ a₂ :: post)) := by
-  intro pre a₁ a₂ post ha h
+private theorem cases_replace_alt_ctor_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {x : Nat} {rTy : LcTy}
+    {layout : LcCtorLayout} {ps : List LcParam} {b₁ b₂ : LcMonoCode}
+    (pre post : List LcMonoAlt)
+    (hb : ∀ ρ', MWp ar Δ (F.eraseList (paramIds ps)) J ρ' Q X b₁ →
+      MWp ar Δ (F.eraseList (paramIds ps)) J ρ' Q X b₂)
+    (h : MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .alt layout ps b₁ :: post))) :
+    MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .alt layout ps b₂ :: post)) := by
   dsimp only [MWp] at h ⊢
   cases hrx : ρ x with
   | none => rw [hrx] at h; exact False.elim h
   | some xv =>
-    rw [hrx] at h
-    dsimp only at h ⊢
+    rw [hrx] at h; dsimp only at h ⊢
     cases htag : xv.tag? with
     | none => rw [htag] at h; exact False.elim h
     | some tag =>
-      rw [htag] at h
-      dsimp only at h ⊢
-      have hdflt : MWpDfltAlts ar Δ F J ρ Q X (pre ++ a₁ :: post) →
-          MWpDfltAlts ar Δ F J ρ Q X (pre ++ a₂ :: post) := by
-        clear h
-        induction pre with
-        | nil =>
-          cases a₁ <;> cases a₂ <;> try exact False.elim ha
-          · exact id
-          · exact ha
-        | cons hd tl ih =>
-          cases hd with
-          | dflt _ => exact id
-          | alt _ _ _ => exact ih
-      have hctor : ∀ (l : List LcMonoAlt) {kD₁ kD₂ : Prop},
-          (kD₁ → kD₂) →
-          MWpCtorAlts ar Δ F J ρ Q X xv tag (l ++ a₁ :: post) kD₁ →
-          MWpCtorAlts ar Δ F J ρ Q X xv tag (l ++ a₂ :: post) kD₂ := by
-        intro l
-        induction l with
-        | nil =>
-          intro kD₁ kD₂ hkD hc
-          cases a₁ with
-          | alt l1 p1 b1 =>
-            cases a₂ with
-            | dflt _ => exact False.elim ha
-            | alt l2 p2 b2 =>
-              rcases ha with ⟨hl, hp, hbody⟩
-              subst l2; subst p2
-              dsimp only [List.nil_append, MWpCtorAlts] at hc ⊢
-              by_cases hci : l1.ctor.cidx = tag
-              · rw [ite_eq_left hci] at hc ⊢
-                cases hbp : bindAltParams ρ xv l1.ctor l1.fields p1 with
-                | none => rw [hbp] at hc; exact False.elim hc
-                | some ρ' => rw [hbp] at hc; exact hbody ρ' hc
-              · rw [ite_eq_right hci] at hc ⊢
-                exact MWpCtorAlts_frame_conseq (PEnv.le_refl Δ) xv tag post hkD
-                  (fun _ _ => rfl) (fun f _ => MFOptLe.refl (F f)) (fun _ _ _ hj => hj)
-                  (fun _ _ => rfl) (fun _ hr => hr) (fun _ hc0 => hc0) hc
-          | dflt b1 =>
-            cases a₂ with
-            | alt _ _ _ => exact False.elim ha
-            | dflt b2 =>
-              dsimp only [List.nil_append, MWpCtorAlts] at hc ⊢
-              exact MWpCtorAlts_frame_conseq (PEnv.le_refl Δ) xv tag post hkD
-                (fun _ _ => rfl) (fun f _ => MFOptLe.refl (F f)) (fun _ _ _ hj => hj)
-                (fun _ _ => rfl) (fun _ hr => hr) (fun _ hc0 => hc0) hc
-        | cons hd tl ih =>
-          intro kD₁ kD₂ hkD hc
-          cases hd with
-          | dflt _ =>
-            dsimp only [List.cons_append, MWpCtorAlts] at hc ⊢
-            exact ih hkD hc
-          | alt l0 p0 b0 =>
-            dsimp only [List.cons_append, MWpCtorAlts] at hc ⊢
-            by_cases hci : l0.ctor.cidx = tag
-            · rw [ite_eq_left hci] at hc ⊢; exact hc
-            · rw [ite_eq_right hci] at hc ⊢; exact ih hkD hc
-      exact hctor pre hdflt h
+      rw [htag] at h; dsimp only at h ⊢
+      refine cases_replace_pre_ctor (a₁ := .alt layout ps b₁) (a₂ := .alt layout ps b₂)
+        (fun hkD hc => ?_) pre
+        (cases_replace_pre_dflt (a₁ := .alt layout ps b₁) (a₂ := .alt layout ps b₂) id pre) h
+      dsimp only [MWpCtorAlts] at hc ⊢
+      by_cases hci : layout.ctor.cidx = tag
+      · rw [ite_eq_left hci] at hc ⊢
+        cases hbp : bindAltParams ρ xv layout.ctor layout.fields ps with
+        | none => rw [hbp] at hc; exact False.elim hc
+        | some ρ' => rw [hbp] at hc; exact hb ρ' hc
+      · rw [ite_eq_right hci] at hc ⊢; exact mwpCtorAlts_kD_mono hkD hc
 
-private theorem pullAltsStep_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy} :
-    ∀ (todo seenRev : List LcMonoAlt) (F : MFEnv) (J : PJEnv) (ρ : PValEnv)
+private theorem cases_replace_alt_dflt_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {x : Nat} {rTy : LcTy}
+    {b₁ b₂ : LcMonoCode} (pre post : List LcMonoAlt)
+    (hb : MWp ar Δ F J ρ Q X b₁ → MWp ar Δ F J ρ Q X b₂)
+    (h : MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .dflt b₁ :: post))) :
+    MWp ar Δ F J ρ Q X (.cases x rTy (pre ++ .dflt b₂ :: post)) := by
+  dsimp only [MWp] at h ⊢
+  cases hrx : ρ x with
+  | none => rw [hrx] at h; exact False.elim h
+  | some xv =>
+    rw [hrx] at h; dsimp only at h ⊢
+    cases htag : xv.tag? with
+    | none => rw [htag] at h; exact False.elim h
+    | some tag =>
+      rw [htag] at h; dsimp only at h ⊢
+      exact cases_replace_pre_ctor (a₁ := .dflt b₁) (a₂ := .dflt b₂)
+        (fun hkD hc => mwpCtorAlts_kD_mono hkD hc)
+        pre (cases_replace_pre_dflt (a₁ := .dflt b₁) (a₂ := .dflt b₂) hb pre) h
+
+private theorem rev_cons_append (xs ys : List LcMonoAlt) (a : LcMonoAlt) :
+    xs.reverse ++ a :: ys = (a :: xs).reverse ++ ys := by
+  rw [List.reverse_cons, List.append_assoc]; rfl
+
+private theorem pullAltsStep_mwp {ar : PArity} {Δ : PEnv} {x : Nat} {rTy : LcTy}
+    (todo : List LcMonoAlt) :
+    ∀ (seenRev : List LcMonoAlt) (F : MFEnv) (J : PJEnv) (ρ : PValEnv)
       (Q : PPost) (X : PXPost),
       MWp ar Δ F J ρ Q X (.cases x rTy (seenRev.reverse ++ todo)) →
       MWp ar Δ F J ρ Q X
         (attachFunItems (pullAltsStep x seenRev todo).1
-          (.cases x rTy (seenRev.reverse ++ (pullAltsStep x seenRev todo).2)))
-  | [], _, _, _, _, _, _, h => h
-  | .alt layout ps b :: rest, seenRev, F, J, ρ, Q, X, h => by
-    dsimp only [pullAltsStep]
-    have hex := extractAllHoistable_spec (funPrefixLen b) (paramIds ps)
-      (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest))) b
-    rcases hEq : extractAllHoistable (funPrefixLen b) (paramIds ps)
-      (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest))) b
-      with ⟨items1, bRest⟩
-    rw [hEq] at hex
-    dsimp only at hex ⊢
-    rcases hRest : pullAltsStep x (LcMonoAlt.alt layout ps bRest :: seenRev) rest
-      with ⟨restItems, restAlts⟩
-    dsimp only
-    rw [attachFunItems_append]
-    have hstep1 : MWp ar Δ F J ρ Q X
-        (.cases x rTy (seenRev.reverse ++
-          LcMonoAlt.alt layout ps (attachFunItems items1 bRest) :: rest)) :=
-      cases_replace_alt_mwp seenRev.reverse
-        (a₁ := .alt layout ps b)
-        (a₂ := .alt layout ps (attachFunItems items1 bRest))
-        ⟨rfl, rfl, fun ρ' hb => hex.2 ar Δ _ J ρ' Q X hb⟩ h
-    have hokRev : ∀ fi ∈ items1, HoistItemOk (paramIds ps)
-        (x :: (paramIds ps ++
-          (LcMonoAlt.freeVarsList seenRev.reverse ++ LcMonoAlt.freeVarsList rest))) fi := by
-      intro fi hfi
-      have h0 := hex.1 fi hfi
-      refine ⟨h0.nonEmpty, fun hm => h0.idFresh ?_, h0.usedFresh⟩
-      rcases List.mem_cons.mp hm with rfl | h1
-      · exact List.mem_cons_self ..
-      · refine List.mem_cons_of_mem x ?_
-        rcases List.mem_append.mp h1 with hps | h2
-        · exact List.mem_append_left _ hps
-        · refine List.mem_append_right _ ?_
+          (.cases x rTy (seenRev.reverse ++ (pullAltsStep x seenRev todo).2))) := by
+  cases todo with
+  | nil => intro _ _ _ _ _ _ h; exact h
+  | cons a rest =>
+    intro seenRev F J ρ Q X h
+    cases a with
+    | alt layout ps b =>
+      dsimp only [pullAltsStep]
+      have hex := extractAllHoistable_spec (funPrefixLen b) (paramIds ps)
+        (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest))) b
+      rcases hEq : extractAllHoistable (funPrefixLen b) (paramIds ps)
+        (x :: (paramIds ps ++ (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest))) b
+        with ⟨items1, bRest⟩
+      rw [hEq] at hex; dsimp only at hex ⊢
+      rcases hRest : pullAltsStep x (LcMonoAlt.alt layout ps bRest :: seenRev) rest
+        with ⟨restItems, restAlts⟩
+      dsimp only; rw [attachFunItems_append]
+      have hstep1 := cases_replace_alt_ctor_mwp seenRev.reverse rest
+        (fun ρ' hb => hex.2 ar Δ _ J ρ' Q X hb) h
+      have hokRev : ∀ fi ∈ items1, HoistItemOk (paramIds ps)
+          (x :: (paramIds ps ++
+            (LcMonoAlt.freeVarsList seenRev.reverse ++ LcMonoAlt.freeVarsList rest))) fi := by
+        intro fi hfi; have h0 := hex.1 fi hfi
+        refine ⟨h0.nonEmpty, fun hm => h0.idFresh ?_, h0.usedFresh⟩
+        rcases List.mem_cons.mp hm with rfl | h1
+        · exact List.mem_cons_self ..
+        · refine List.mem_cons_of_mem x ?_
+          rcases List.mem_append.mp h1 with hps | h2
+          · exact List.mem_append_left _ hps
+          · refine List.mem_append_right _ ?_
+            rcases List.mem_append.mp h2 with hsr | hr
+            · exact List.mem_append_left _ ((freeVarsList_reverse_mem seenRev).mp hsr)
+            · exact List.mem_append_right _ hr
+      have hstep2 := hoistList_mwp
+        (fun body => .cases x rTy (seenRev.reverse ++ .alt layout ps body :: rest))
+        (fun _ _ hok => hoistOneAltCtor_mwp hok) items1 bRest hokRev F J ρ Q X hstep1
+      refine attachList_congr_mwp items1 (fun F' J' ρ' Q' X' hc => ?_) F J ρ Q X hstep2
+      rw [rev_cons_append] at hc
+      have h3 := pullAltsStep_mwp rest (.alt layout ps bRest :: seenRev) F' J' ρ' Q' X' hc
+      rw [hRest] at h3; dsimp only at h3; rw [← rev_cons_append] at h3; exact h3
+    | dflt b =>
+      dsimp only [pullAltsStep]
+      have hex := extractAllHoistable_spec (funPrefixLen b) []
+        (x :: (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest)) b
+      rcases hEq : extractAllHoistable (funPrefixLen b) []
+        (x :: (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest)) b
+        with ⟨items1, bRest⟩
+      rw [hEq] at hex; dsimp only at hex ⊢
+      rcases hRest : pullAltsStep x (LcMonoAlt.dflt bRest :: seenRev) rest
+        with ⟨restItems, restAlts⟩
+      dsimp only; rw [attachFunItems_append]
+      have hstep1 := cases_replace_alt_dflt_mwp seenRev.reverse rest (hex.2 ar Δ F J ρ Q X) h
+      have hokRev : ∀ fi ∈ items1, HoistItemOk []
+          (x :: (LcMonoAlt.freeVarsList seenRev.reverse ++ LcMonoAlt.freeVarsList rest)) fi := by
+        intro fi hfi; have h0 := hex.1 fi hfi
+        refine ⟨h0.nonEmpty, fun hm => h0.idFresh ?_, h0.usedFresh⟩
+        rcases List.mem_cons.mp hm with rfl | h2
+        · exact List.mem_cons_self ..
+        · refine List.mem_cons_of_mem x ?_
           rcases List.mem_append.mp h2 with hsr | hr
           · exact List.mem_append_left _ ((freeVarsList_reverse_mem seenRev).mp hsr)
           · exact List.mem_append_right _ hr
-    have hstep2 := hoistListAltCtor_mwp items1 bRest hokRev F J ρ Q X hstep1
-    refine attachList_congr_mwp items1 (fun F' J' ρ' Q' X' hc => ?_) F J ρ Q X hstep2
-    have hrevEq : seenRev.reverse ++ LcMonoAlt.alt layout ps bRest :: rest =
-        (LcMonoAlt.alt layout ps bRest :: seenRev).reverse ++ rest := by
-      simp [List.reverse_cons]
-    have hrevEq2 : (LcMonoAlt.alt layout ps bRest :: seenRev).reverse ++ restAlts =
-        seenRev.reverse ++ LcMonoAlt.alt layout ps bRest :: restAlts := by
-      simp [List.reverse_cons]
-    rw [hrevEq] at hc
-    have h3 := pullAltsStep_mwp rest (LcMonoAlt.alt layout ps bRest :: seenRev) F' J' ρ' Q' X' hc
-    rw [hRest] at h3
-    dsimp only at h3
-    rw [hrevEq2] at h3
-    exact h3
-  | .dflt b :: rest, seenRev, F, J, ρ, Q, X, h => by
-    dsimp only [pullAltsStep]
-    have hex := extractAllHoistable_spec (funPrefixLen b) []
-      (x :: (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest)) b
-    rcases hEq : extractAllHoistable (funPrefixLen b) []
-      (x :: (LcMonoAlt.freeVarsList seenRev ++ LcMonoAlt.freeVarsList rest)) b
-      with ⟨items1, bRest⟩
-    rw [hEq] at hex
-    dsimp only at hex ⊢
-    rcases hRest : pullAltsStep x (LcMonoAlt.dflt bRest :: seenRev) rest
-      with ⟨restItems, restAlts⟩
-    dsimp only
-    rw [attachFunItems_append]
-    have hstep1 : MWp ar Δ F J ρ Q X
-        (.cases x rTy (seenRev.reverse ++ LcMonoAlt.dflt (attachFunItems items1 bRest) :: rest)) :=
-      cases_replace_alt_mwp seenRev.reverse
-        (a₁ := .dflt b)
-        (a₂ := .dflt (attachFunItems items1 bRest))
-        (hex.2 ar Δ F J ρ Q X) h
-    have hokRev : ∀ fi ∈ items1, HoistItemOk []
-        (x :: (LcMonoAlt.freeVarsList seenRev.reverse ++ LcMonoAlt.freeVarsList rest)) fi := by
-      intro fi hfi
-      have h0 := hex.1 fi hfi
-      refine ⟨h0.nonEmpty, fun hm => h0.idFresh ?_, h0.usedFresh⟩
-      rcases List.mem_cons.mp hm with rfl | h2
-      · exact List.mem_cons_self ..
-      · refine List.mem_cons_of_mem x ?_
-        rcases List.mem_append.mp h2 with hsr | hr
-        · exact List.mem_append_left _ ((freeVarsList_reverse_mem seenRev).mp hsr)
-        · exact List.mem_append_right _ hr
-    have hstep2 := hoistListAltDflt_mwp items1 bRest hokRev F J ρ Q X hstep1
-    refine attachList_congr_mwp items1 (fun F' J' ρ' Q' X' hc => ?_) F J ρ Q X hstep2
-    have hrevEq : seenRev.reverse ++ LcMonoAlt.dflt bRest :: rest =
-        (LcMonoAlt.dflt bRest :: seenRev).reverse ++ rest := by
-      simp [List.reverse_cons]
-    have hrevEq2 : (LcMonoAlt.dflt bRest :: seenRev).reverse ++ restAlts =
-        seenRev.reverse ++ LcMonoAlt.dflt bRest :: restAlts := by
-      simp [List.reverse_cons]
-    rw [hrevEq] at hc
-    have h3 := pullAltsStep_mwp rest (LcMonoAlt.dflt bRest :: seenRev) F' J' ρ' Q' X' hc
-    rw [hRest] at h3
-    dsimp only at h3
-    rw [hrevEq2] at h3
-    exact h3
+      have hstep2 := hoistList_mwp
+        (fun body => .cases x rTy (seenRev.reverse ++ .dflt body :: rest))
+        (fun _ _ hok => hoistOneAltDflt_mwp hok) items1 bRest hokRev F J ρ Q X hstep1
+      refine attachList_congr_mwp items1 (fun F' J' ρ' Q' X' hc => ?_) F J ρ Q X hstep2
+      rw [rev_cons_append] at hc
+      have h3 := pullAltsStep_mwp rest (.dflt bRest :: seenRev) F' J' ρ' Q' X' hc
+      rw [hRest] at h3; dsimp only at h3; rw [← rev_cons_append] at h3; exact h3
+termination_by structural todo
 
 /-! ## 5. Main `pullFunDecls_mwp` & Module Theorems (`<= std3`) -/
 
+private theorem let_cont_congr_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {x : Nat} {ty : LcTy} {v : LcMonoVal}
+    {k₁ k₂ : LcMonoCode}
+    (hk : ∀ r, MWp ar Δ (F.erase x) J (ρ.set x r) Q X k₁ →
+      MWp ar Δ (F.erase x) J (ρ.set x r) Q X k₂)
+    (h : MWp ar Δ F J ρ Q X (.let_ x ty v k₁)) :
+    MWp ar Δ F J ρ Q X (.let_ x ty v k₂) :=
+  MVal.wp_frame_conseq (fun _ _ => rfl) (PEnv.le_refl Δ)
+    (fun f _ => MFOptLe.refl (F f)) (fun _ _ => rfl) hk (fun _ hc => hc) h
+
+private theorem fun_body_congr_mwp {ar : PArity} {Δ : PEnv} {F : MFEnv} {J : PJEnv}
+    {ρ : PValEnv} {Q : PPost} {X : PXPost} {f : Nat} {ps : List LcParam} {rTy : LcTy}
+    {b₁ b₂ k : LcMonoCode} (hemp : ¬ ps.isEmpty = true)
+    (hb : ∀ as P E, MWp ar Δ (F.eraseList (paramIds ps)) PJEnv.empty (ρ.bindAll ps as) P E b₁ →
+      MWp ar Δ (F.eraseList (paramIds ps)) PJEnv.empty (ρ.bindAll ps as) P E b₂)
+    (h : MWp ar Δ F J ρ Q X (.fun_ f ps rTy b₁ k)) :
+    MWp ar Δ F J ρ Q X (.fun_ f ps rTy b₂ k) := by
+  dsimp only [MWp] at h ⊢
+  rw [ite_eq_right hemp] at h ⊢
+  refine MWp_conseq (PEnv.le_refl Δ) (fun u => ?_) (PJEnv.le_refl J)
+    (fun _ hr => hr) (fun _ hc => hc) h
+  by_cases huf : u = f
+  · subst huf; rw [mfSet_self, mfSet_self]
+    exact ⟨rfl, fun as P E h => ⟨h.1, hb as P E h.2⟩⟩
+  · rw [mfSet_ne _ _ huf, mfSet_ne _ _ huf]; exact MFOptLe.refl (F u)
+
 mutual
 /-- Weakest-precondition preservation for `pullFunDecls` (`<= std3`). -/
-theorem pullFunDecls_mwp {ar : PArity} {Δ : PEnv} :
-    ∀ (c : LcMonoCode) {F : MFEnv} {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost},
-      MWp ar Δ F J ρ Q X c → MWp ar Δ F J ρ Q X (pullFunDecls c)
-  | .let_ x ty v k, F, J, ρ, Q, X, h => by
+theorem pullFunDecls_mwp {ar : PArity} {Δ : PEnv}
+    (c : LcMonoCode) {F : MFEnv} {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost}
+    (h : MWp ar Δ F J ρ Q X c) : MWp ar Δ F J ρ Q X (pullFunDecls c) := by
+  cases c with
+  | let_ x ty v k =>
     dsimp only [pullFunDecls, pullOverLet]
-    have hk : MWp ar Δ F J ρ Q X (.let_ x ty v (pullFunDecls k)) := by
-      dsimp only [MWp] at h ⊢
-      exact MVal.wp_frame_conseq (fun _ _ => rfl) (PEnv.le_refl Δ)
-        (fun f _ => MFOptLe.refl (F f)) (fun _ _ => rfl)
-        (fun r hr => pullFunDecls_mwp k hr) (fun _ hc => hc) h
+    have hk := let_cont_congr_mwp (fun _ hr => pullFunDecls_mwp k hr) h
     have hex := extractAllHoistable_spec (funPrefixLen (pullFunDecls k))
       [x] (x :: v.freeVars) (pullFunDecls k)
     rcases hEq : extractAllHoistable (funPrefixLen (pullFunDecls k))
       [x] (x :: v.freeVars) (pullFunDecls k) with ⟨items, rest⟩
-    rw [hEq] at hex
-    dsimp only at hex ⊢
-    have hk2 : MWp ar Δ F J ρ Q X (.let_ x ty v (attachFunItems items rest)) := by
-      dsimp only [MWp] at hk ⊢
-      exact MVal.wp_frame_conseq (fun _ _ => rfl) (PEnv.le_refl Δ)
-        (fun f _ => MFOptLe.refl (F f)) (fun _ _ => rfl)
-        (fun r hr => hex.2 ar Δ _ J _ Q X hr) (fun _ hc => hc) hk
-    exact hoistListOverLet_mwp items rest hex.1 F J ρ Q X hk2
-  | .fun_ f ps rTy body k, F, J, ρ, Q, X, h => by
+    rw [hEq] at hex; dsimp only at hex ⊢
+    exact hoistList_mwp (.let_ x ty v) (fun _ _ hok => hoistOneOverLet_mwp hok)
+      items rest hex.1 F J ρ Q X (let_cont_congr_mwp (fun _ hr => hex.2 ar Δ _ J _ Q X hr) hk)
+  | fun_ f ps rTy body k =>
     dsimp only [pullFunDecls, pullOverFunBody]
     by_cases hemp : ps.isEmpty = true
-    · rw [ite_eq_left hemp]
-      dsimp only [MWp] at h
-      rw [ite_eq_left hemp] at h
-      exact False.elim h
+    · rw [ite_eq_left hemp]; dsimp only [MWp] at h; rw [ite_eq_left hemp] at h; exact False.elim h
     · rw [ite_eq_right hemp]
       have hne : ps.isEmpty = false := Bool.eq_false_iff.mpr hemp
-      have h1 : MWp ar Δ F J ρ Q X (.fun_ f ps rTy (pullFunDecls body) (pullFunDecls k)) := by
-        dsimp only [MWp] at h ⊢
-        rw [ite_eq_right hemp] at h ⊢
-        have hk' := pullFunDecls_mwp k h
-        refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl J)
-          (fun _ hr => hr) (fun _ hc => hc) hk'
-        intro u
-        dsimp only [MFEnv.set]
-        by_cases huf : u = f
-        · subst huf
-          simp only [↓reduceIte, MFOptLe, true_and]
-          exact fun as P E ⟨hlen, hb⟩ => ⟨hlen, pullFunDecls_mwp body hb⟩
-        · simp only [huf, ↓reduceIte]; exact MFOptLe.refl (F u)
+      have hk1 : MWp ar Δ F J ρ Q X (.fun_ f ps rTy body (pullFunDecls k)) := by
+        dsimp only [MWp] at h ⊢; rw [ite_eq_right hemp] at h ⊢; exact pullFunDecls_mwp k h
+      have h1 := fun_body_congr_mwp hemp (fun _ _ _ hb => pullFunDecls_mwp body hb) hk1
       have hex := extractAllHoistable_spec (funPrefixLen (pullFunDecls body)) (paramIds ps)
         (f :: (paramIds ps ++ eraseNats (pullFunDecls k).freeVars [f])) (pullFunDecls body)
       rcases hEq : extractAllHoistable (funPrefixLen (pullFunDecls body)) (paramIds ps)
         (f :: (paramIds ps ++ eraseNats (pullFunDecls k).freeVars [f])) (pullFunDecls body)
         with ⟨bItems, bRest⟩
-      rw [hEq] at hex
-      dsimp only at hex ⊢
-      have h2 : MWp ar Δ F J ρ Q X
-          (.fun_ f ps rTy (attachFunItems bItems bRest) (pullFunDecls k)) := by
-        dsimp only [MWp] at h1 ⊢
-        rw [ite_eq_right hemp] at h1 ⊢
-        refine MWp_conseq (PEnv.le_refl Δ) ?_ (PJEnv.le_refl J)
-          (fun _ hr => hr) (fun _ hc => hc) h1
-        intro u
-        dsimp only [MFEnv.set]
-        by_cases huf : u = f
-        · subst huf
-          simp only [↓reduceIte, MFOptLe, true_and]
-          exact fun as P E ⟨hlen, hb⟩ => ⟨hlen, hex.2 ar Δ _ PJEnv.empty _ P E hb⟩
-        · simp only [huf, ↓reduceIte]; exact MFOptLe.refl (F u)
-      exact hoistListOverFunBody_mwp hne bItems bRest hex.1 F J ρ Q X h2
-  | .jp j ps rTy body k, F, J, ρ, Q, X, h => by
+      rw [hEq] at hex; dsimp only at hex ⊢
+      exact hoistList_mwp (fun b => .fun_ f ps rTy b (pullFunDecls k))
+        (fun _ _ hok => hoistOneOverFunBody_mwp hne hok) bItems bRest hex.1 F J ρ Q X
+        (fun_body_congr_mwp hemp (fun _ _ _ hb => hex.2 ar Δ _ PJEnv.empty _ _ _ hb) h1)
+  | jp j ps rTy body k =>
     dsimp only [pullFunDecls, pullOverJp]
-    have h1 : MWp ar Δ F J ρ Q X (.jp j ps rTy (pullFunDecls body) (pullFunDecls k)) := by
-      dsimp only [MWp] at h ⊢
-      intro Jj hcl
-      exact pullFunDecls_mwp k (h Jj fun as hlen hb => hcl as hlen (pullFunDecls_mwp body hb))
+    have h1 : MWp ar Δ F J ρ Q X (.jp j ps rTy (pullFunDecls body) (pullFunDecls k)) :=
+      fun Jj hcl =>
+        pullFunDecls_mwp k (h Jj fun as hlen hb => hcl as hlen (pullFunDecls_mwp body hb))
     have hexK := extractAllHoistable_spec (funPrefixLen (pullFunDecls k)) []
       (eraseNats (pullFunDecls body).freeVars (paramIds ps)) (pullFunDecls k)
     rcases hEqK : extractAllHoistable (funPrefixLen (pullFunDecls k)) []
-      (eraseNats (pullFunDecls body).freeVars (paramIds ps)) (pullFunDecls k)
-      with ⟨kItems, kRest⟩
-    rw [hEqK] at hexK
-    dsimp only at hexK ⊢
-    have h2 : MWp ar Δ F J ρ Q X
-        (.jp j ps rTy (pullFunDecls body) (attachFunItems kItems kRest)) := by
-      dsimp only [MWp] at h1 ⊢
-      intro Jj hcl
-      exact hexK.2 ar Δ F (J.set j Jj) ρ Q X (h1 Jj hcl)
-    have h3 := hoistListOverJpCont_mwp kItems kRest hexK.1 F J ρ Q X h2
+      (eraseNats (pullFunDecls body).freeVars (paramIds ps)) (pullFunDecls k) with ⟨kItems, kRest⟩
+    rw [hEqK] at hexK; dsimp only at hexK ⊢
+    have h3 := hoistList_mwp (.jp j ps rTy (pullFunDecls body))
+      (fun _ _ hok => hoistOneOverJpCont_mwp hok) kItems kRest hexK.1 F J ρ Q X
+      (fun Jj hcl => hexK.2 ar Δ F (J.set j Jj) ρ Q X (h1 Jj hcl))
     have hexB := extractAllHoistable_spec (funPrefixLen (pullFunDecls body)) (paramIds ps)
       (paramIds ps ++ kRest.freeVars) (pullFunDecls body)
     rcases hEqB : extractAllHoistable (funPrefixLen (pullFunDecls body)) (paramIds ps)
-      (paramIds ps ++ kRest.freeVars) (pullFunDecls body)
-      with ⟨bItems, bRest⟩
-    rw [hEqB] at hexB
-    dsimp only at hexB ⊢
+      (paramIds ps ++ kRest.freeVars) (pullFunDecls body) with ⟨bItems, bRest⟩
+    rw [hEqB] at hexB; dsimp only at hexB ⊢
     refine attachList_congr_mwp kItems (fun F' J' ρ' Q' X' hj => ?_) F J ρ Q X h3
-    have h4 : MWp ar Δ F' J' ρ' Q' X' (.jp j ps rTy (attachFunItems bItems bRest) kRest) := by
-      dsimp only [MWp] at hj ⊢
-      intro Jj hcl
-      exact hj Jj fun as hlen hb => hcl as hlen (hexB.2 ar Δ _ _ _ Q' X' hb)
-    exact hoistListOverJpBody_mwp bItems bRest hexB.1 F' J' ρ' Q' X' h4
-  | .jmp _ _, _, _, _, _, _, h => h
-  | .cases x rTy alts, F, J, ρ, Q, X, h => by
+    exact hoistList_mwp (fun b => .jp j ps rTy b kRest)
+      (fun _ _ hok => hoistOneOverJpBody_mwp hok) bItems bRest hexB.1 F' J' ρ' Q' X'
+      (fun Jj hcl => hj Jj fun as hlen hb => hcl as hlen (hexB.2 ar Δ _ _ _ Q' X' hb))
+  | jmp _ _ => exact h
+  | cases x rTy alts =>
     dsimp only [pullFunDecls, pullOverCases]
     have h1 : MWp ar Δ F J ρ Q X (.cases x rTy (pullFunDeclsAlts alts)) := by
       dsimp only [MWp] at h ⊢
       cases hrx : ρ x with
       | none => rw [hrx] at h; exact False.elim h
       | some xv =>
-        rw [hrx] at h
-        dsimp only at h ⊢
+        rw [hrx] at h; dsimp only at h ⊢
         cases htag : xv.tag? with
         | none => rw [htag] at h; exact False.elim h
         | some tag =>
-          rw [htag] at h
-          dsimp only at h ⊢
+          rw [htag] at h; dsimp only at h ⊢
           exact pullFunDeclsCtorAlts_mwp xv tag alts (pullFunDeclsDfltAlts_mwp alts) h
     have hp := pullAltsStep_mwp (pullFunDeclsAlts alts) [] F J ρ Q X h1
     rcases hEq : pullAltsStep x [] (pullFunDeclsAlts alts) with ⟨items, altsRest⟩
-    rw [hEq] at hp
-    exact hp
-  | .ret _, _, _, _, _, _, h => h
-  | .unreach _, _, _, _, _, _, h => h
+    rw [hEq] at hp; exact hp
+  | ret _ => exact h
+  | unreach _ => exact h
+termination_by structural c
 
 /-- `MWpCtorAlts` preservation under `pullFunDeclsAlts`. -/
-theorem pullFunDeclsCtorAlts_mwp {ar : PArity} {Δ : PEnv} (xv : PVal) (tag : Nat) :
-    ∀ (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
-      {Q : PPost} {X : PXPost} {kD₁ kD₂ : Prop},
-      (kD₁ → kD₂) →
-      MWpCtorAlts ar Δ F J ρ Q X xv tag alts kD₁ →
-      MWpCtorAlts ar Δ F J ρ Q X xv tag (pullFunDeclsAlts alts) kD₂
-  | [], _, _, _, _, _, _, _, hkD, h => hkD h
-  | .alt layout ps b :: rest, F, J, ρ, Q, X, _, _, hkD, h => by
-    dsimp only [pullFunDeclsAlts, MWpCtorAlts] at h ⊢
-    by_cases hci : layout.ctor.cidx = tag
-    · rw [ite_eq_left hci] at h ⊢
-      cases hbp : bindAltParams ρ xv layout.ctor layout.fields ps with
-      | none => rw [hbp] at h; exact False.elim h
-      | some ρ' => rw [hbp] at h; exact pullFunDecls_mwp b h
-    · rw [ite_eq_right hci] at h ⊢
-      exact pullFunDeclsCtorAlts_mwp xv tag rest hkD h
-  | .dflt _ :: rest, _, _, _, _, _, _, _, hkD, h => by
-    dsimp only [pullFunDeclsAlts, MWpCtorAlts] at h ⊢
-    exact pullFunDeclsCtorAlts_mwp xv tag rest hkD h
+private theorem pullFunDeclsCtorAlts_mwp {ar : PArity} {Δ : PEnv} (xv : PVal) (tag : Nat)
+    (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
+    {Q : PPost} {X : PXPost} {kD₁ kD₂ : Prop}
+    (hkD : kD₁ → kD₂) (h : MWpCtorAlts ar Δ F J ρ Q X xv tag alts kD₁) :
+    MWpCtorAlts ar Δ F J ρ Q X xv tag (pullFunDeclsAlts alts) kD₂ := by
+  cases alts with
+  | nil => exact hkD h
+  | cons a rest =>
+    cases a with
+    | alt layout ps b =>
+      dsimp only [pullFunDeclsAlts, MWpCtorAlts] at h ⊢
+      by_cases hci : layout.ctor.cidx = tag
+      · rw [ite_eq_left hci] at h ⊢
+        cases hbp : bindAltParams ρ xv layout.ctor layout.fields ps with
+        | none => rw [hbp] at h; exact False.elim h
+        | some ρ' => rw [hbp] at h; exact pullFunDecls_mwp b h
+      · rw [ite_eq_right hci] at h ⊢; exact pullFunDeclsCtorAlts_mwp xv tag rest hkD h
+    | dflt _ => exact pullFunDeclsCtorAlts_mwp xv tag rest hkD h
+termination_by structural alts
 
 /-- `MWpDfltAlts` preservation under `pullFunDeclsAlts`. -/
-theorem pullFunDeclsDfltAlts_mwp {ar : PArity} {Δ : PEnv} :
-    ∀ (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
-      {Q : PPost} {X : PXPost},
-      MWpDfltAlts ar Δ F J ρ Q X alts →
-      MWpDfltAlts ar Δ F J ρ Q X (pullFunDeclsAlts alts)
-  | [], _, _, _, _, _, h => False.elim h
-  | .dflt b :: _, _, _, _, _, _, h => pullFunDecls_mwp b h
-  | .alt _ _ _ :: rest, _, _, _, _, _, h => pullFunDeclsDfltAlts_mwp rest h
+private theorem pullFunDeclsDfltAlts_mwp {ar : PArity} {Δ : PEnv}
+    (alts : List LcMonoAlt) {F : MFEnv} {J : PJEnv} {ρ : PValEnv}
+    {Q : PPost} {X : PXPost} (h : MWpDfltAlts ar Δ F J ρ Q X alts) :
+    MWpDfltAlts ar Δ F J ρ Q X (pullFunDeclsAlts alts) := by
+  cases alts with
+  | nil => exact False.elim h
+  | cons a rest =>
+    cases a with
+    | dflt b => exact pullFunDecls_mwp b h
+    | alt _ _ _ => exact pullFunDeclsDfltAlts_mwp rest h
+termination_by structural alts
 end
 
 private theorem pullFunDeclsMod_arityOf (m : LcMonoModule) :
