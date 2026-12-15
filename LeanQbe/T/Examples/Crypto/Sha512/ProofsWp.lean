@@ -31,6 +31,36 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Crypto.Sha512.Spec
 open Std.ExtHashMap
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
+  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
+private theorem n_mul8_add_le {i n m : Nat} (hi : i < n) (h : 8 * n ≤ m) : 8 * i + 8 ≤ m :=
+  Nat.le_trans (Nat.mul_succ 8 i ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hi)) h
+private theorem n_mul8_add_lt {k j m : Nat} (hk : k < m) (hj : j < 8) : 8 * k + j < 8 * m :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+    (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hk))
+private theorem n_mul8_add_div {k j : Nat} (hj : j < 8) : (8 * k + j) / 8 = k := by
+  rw [Nat.mul_add_div (d_true rfl), Nat.div_eq_of_lt hj, Nat.add_zero]
+private theorem n_mul8_add_mod {k j : Nat} (hj : j < 8) : (8 * k + j) % 8 = j := by
+  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
+private theorem n_add_lt {a b c d : Nat} (h : a + b ≤ c) (hd : decide (d < b) = true) : a + d < c :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left (d_true hd) a) h
+private theorem n_mod16_ne {i k : Nat} (hk : k < 15) : i % 16 ≠ (i + 1 + k) % 16 := by
+  intro h; rw [Nat.add_assoc, Nat.add_comm 1 k, Nat.add_mod] at h
+  have hr : i % 16 < 16 := Nat.mod_lt i (d_true rfl)
+  have hd : k + 1 < 16 := Nat.succ_lt_succ hk
+  rw [Nat.mod_eq_of_lt hd] at h
+  by_cases h16 : i % 16 + (k + 1) < 16
+  · rw [Nat.mod_eq_of_lt h16] at h
+    exact Nat.not_lt.mpr (Nat.le_of_eq h.symm) (Nat.lt_add_of_pos_right (Nat.zero_lt_succ k))
+  · have hge := Nat.le_of_not_lt h16
+    have hlt16 : i % 16 + (k + 1) - 16 < 16 :=
+      Nat.sub_lt_left_of_lt_add hge (Nat.add_lt_add hr hd)
+    rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt hlt16] at h
+    have hlt : i % 16 + (k + 1) - 16 < i % 16 :=
+      Nat.sub_lt_left_of_lt_add hge (Nat.add_comm 16 _ ▸ Nat.add_lt_add_left hd _)
+    exact Nat.ne_of_gt hlt h
+
 private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs} (h : storeOk m t p)
     (hk : wp Γ Q X k (storeMem m t p v)) :
@@ -55,23 +85,34 @@ public theorem k512Imm_eq {t : Nat} (ht : t < 80) : k512Imm t = k512 t := k512Im
 private theorem getLsbD_bswapBits_go (x : BitVec 64) :
     ∀ n i, i < 8 * n → n ≤ 8 →
       (bswapBits.go x n).getLsbD i = x.getLsbD (8 * (n - 1 - i / 8) + i % 8)
-  | 0, _, _, _ => by omega
+  | 0, _, hi, _ => absurd hi (Nat.not_lt_zero _)
   | n + 1, i, hi, hn => by
     rw [bswapBits.go.eq_2, BitVec.getLsbD_cast, BitVec.getLsbD_append]
     by_cases h8 : i < 8
-    · simp [h8, show i / 8 = 0 by omega, show i % 8 = i by omega]
-    · have ih := getLsbD_bswapBits_go x n (i - 8) (by omega) (by omega)
-      simp only [h8, ↓reduceIte]; rw [ih, show i / 8 = (i - 8) / 8 + 1 by omega,
-        show i % 8 = (i - 8) % 8 by omega]; congr 1; omega
+    · simp [h8, Nat.div_eq_of_lt h8, Nat.mod_eq_of_lt h8]
+    · have hge : 8 ≤ i := Nat.le_of_not_lt h8
+      have hi' : i - 8 < 8 * n := by
+        rw [Nat.mul_succ, Nat.add_comm] at hi; exact Nat.sub_lt_left_of_lt_add hge hi
+      have ih := getLsbD_bswapBits_go x n (i - 8) hi' (Nat.le_of_succ_le hn)
+      have hdiv : i / 8 = (i - 8) / 8 + 1 := by
+        conv => lhs; rw [← Nat.sub_add_cancel hge]
+        exact Nat.add_div_right _ (d_true rfl)
+      have hmod : i % 8 = (i - 8) % 8 := by
+        conv => lhs; rw [← Nat.sub_add_cancel hge]
+        exact Nat.add_mod_right _ 8
+      simp only [h8, ↓reduceIte]; rw [ih, hdiv, hmod, Nat.add_sub_cancel, Nat.sub_add_eq,
+        Nat.sub_right_comm]
 theorem getLsbD_bswapBits64 (x : BitVec 64) (i : Nat) (hi : i < 64) :
     (bswapBits x).getLsbD i = x.getLsbD (8 * (7 - i / 8) + i % 8) := by
-  rw [bswapBits]; simpa [BitVec.getLsbD_setWidth, hi] using getLsbD_bswapBits_go x 8 i hi (by omega)
+  rw [bswapBits]
+  simpa [BitVec.getLsbD_setWidth, hi] using getLsbD_bswapBits_go x 8 i hi (Nat.le_refl 8)
 public theorem bv64_ule_maxMsg (x : BitVec 64) :
     ((BitVec.ofNat 64 maxMsgBytes).ule x = true → ¬ x.toNat < maxMsgBytes) ∧
       ((BitVec.ofNat 64 maxMsgBytes).ule x = false → x.toNat < maxMsgBytes) := by
   have hm : (BitVec.ofNat 64 maxMsgBytes).toNat = maxMsgBytes := by decide
-  refine ⟨fun h => ?_, fun h => ?_⟩ <;> dsimp only [BitVec.ule] at h <;> rw [hm] at h <;>
-    simp_all <;> omega
+  refine ⟨fun h => ?_, fun h => ?_⟩ <;> dsimp only [BitVec.ule] at h <;> rw [hm] at h
+  · exact Nat.not_lt.mpr (of_decide_eq_true h)
+  · exact Nat.lt_of_not_le (of_decide_eq_false h)
 
 theorem bswapBits_packLE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     bswapBits (BitVec.ofNat 64 b0.toNat ||| BitVec.ofNat 64 b1.toNat <<< 8 |||
@@ -80,7 +121,10 @@ theorem bswapBits_packLE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
         BitVec.ofNat 64 b6.toNat <<< 48 ||| BitVec.ofNat 64 b7.toNat <<< 56) =
       bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; rw [getLsbD_bswapBits64 _ i hi]
-  let j := 8 * (7 - i / 8) + i % 8; have hj : j < 64 := (by omega)
+  have hr : i % 8 < 8 := Nat.mod_lt i (d_true rfl)
+  let j := 8 * (7 - i / 8) + i % 8
+  have hj : j < 64 :=
+    n_mul8_add_lt (m := 8) (Nat.lt_of_le_of_lt (Nat.sub_le 7 (i / 8)) (d_true rfl)) hr
   simp only [bytesToU64BE, BitVec.getLsbD_or]
   have gL0 := getLsbD_u8_lane64 b0 0 j hj; have gR7 := getLsbD_u8_lane64 b7 0 i hi
   rw [Nat.mul_zero, BitVec.shiftLeft_zero] at gL0 gR7
@@ -88,8 +132,13 @@ theorem bswapBits_packLE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
   have gR := fun (b : UInt8) k => getLsbD_u8_lane64 b k i hi
   rw [gL0, gL b1 1, gL b2 2, gL b3 3, gL b4 4, gL b5 5, gL b6 6, gL b7 7,
       gR b0 7, gR b1 6, gR b2 5, gR b3 4, gR b4 3, gR b5 2, gR b6 1, gR7]
-  simp only [show j / 8 = 7 - i / 8 by omega, show j % 8 = i % 8 by omega]
-  match hq : i / 8 with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp | _ + 8 => omega
+  simp only [show j / 8 = 7 - i / 8 from n_mul8_add_div hr,
+    show j % 8 = i % 8 from n_mul8_add_mod hr]
+  rcases hq : i / 8 with _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first
+    | (simp; done)
+    | (have hq8 : i / 8 < 8 := Nat.div_lt_of_lt_mul hi; rw [hq] at hq8
+       exact absurd hq8 (Nat.not_lt.mpr (Nat.le_add_left 8 n)))
 
 theorem storeLE_bswapBits_eq_u64ToBytesBE (v : BitVec 64) :
     [{ toBitVec := BitVec.setWidth 8 (bswapBits v) },
@@ -104,13 +153,13 @@ theorem storeLE_bswapBits_eq_u64ToBytesBE (v : BitVec 64) :
       { toBitVec := BitVec.setWidth 8 (v >>> (56 - 8 * k)) } := by
     intro k hk; congr 1; apply BitVec.eq_of_getLsbD_eq; intro j hj
     simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and, BitVec.getLsbD_ushiftRight]
-    rw [getLsbD_bswapBits64 v (8 * k + j) (by omega), show (8 * k + j) / 8 = k by omega,
-      show (8 * k + j) % 8 = j by omega]; congr 1; omega
+    rw [getLsbD_bswapBits64 v (8 * k + j) (n_mul8_add_lt hk hj), n_mul8_add_div hj,
+      n_mul8_add_mod hj, Nat.mul_sub_left_distrib]
   dsimp only [u64ToBytesBE]; simp only [List.cons.injEq, and_true]
-  exact ⟨by simpa using hs 0 (by decide), by simpa using hs 1 (by decide),
-    by simpa using hs 2 (by decide), by simpa using hs 3 (by decide),
-    by simpa using hs 4 (by decide), by simpa using hs 5 (by decide),
-    by simpa using hs 6 (by decide), by simpa using hs 7 (by decide)⟩
+  exact ⟨by simpa using hs 0 (d_true rfl), by simpa using hs 1 (d_true rfl),
+    by simpa using hs 2 (d_true rfl), by simpa using hs 3 (d_true rfl),
+    by simpa using hs 4 (d_true rfl), by simpa using hs 5 (d_true rfl),
+    by simpa using hs 6 (d_true rfl), by simpa using hs 7 (d_true rfl)⟩
 theorem repByteWord64_ipad : repByteWord64 0x36 = ipadWord64 := by decide
 theorem repByteWord64_opad : repByteWord64 0x5c = opadWord64 := by decide
 private theorem toBytes1_bv8 (x : BitVec 8) : Int.toBytes 1 x.toInt = [⟨x⟩] := by revert x; decide
@@ -128,30 +177,39 @@ public theorem store_bytes_u8 {base : BitVec 64} {bs : List UInt8} {i : Nat} (v 
       ← List.singleton_append]
   have htake : (bs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
   have hdrop : (bs.drop (i + 1)).length = bs.length - (i + 1) := List.length_drop
+  have hfit1 : (bs.take i).length + (1 + (bs.drop (i + 1)).length) ≤ 2 ^ 64 := by
+    rw [htake, hdrop, ← Nat.add_assoc, Nat.add_sub_of_le (Nat.succ_le_of_lt hi)]; exact hlen
+  have hfit2 : 1 + (bs.drop (i + 1)).length ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.le_add_left _ _) hfit1
   unfold bytes at hm ⊢; have hm1 := hm; conv at hm1 => arg 1; rw [hcat]
-  rw [Mem.At_append_sep _ _ base (by simp [htake]; omega),
-    Mem.At_append_sep _ _ _ (by simp [hdrop]; omega), htake] at hm1
+  rw [Mem.At_append_sep _ _ base (by simpa only [List.length_append, List.length_singleton]
+      using hfit1),
+    Mem.At_append_sep _ _ _ (by simpa only [List.length_singleton] using hfit2), htake] at hm1
   have hm_focus : (Eq ([bs[i]].At (base + BitVec.ofNat 64 i)) ⋆ (Eq ((bs.take i).At base) ⋆
       Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + BitVec.ofNat 64 1)) ⋆ R)) m :=
     fperm% hm1
-  refine ⟨⟨_, Mem.loadInt_sep [bs[i]] _ 1 _ m hm_focus rfl (by decide)⟩, ?_⟩
+  refine ⟨⟨_, Mem.loadInt_sep [bs[i]] _ 1 _ m hm_focus rfl (d_true rfl)⟩, ?_⟩
   have hst := Mem.storeInt_sep (base + BitVec.ofNat 64 i) 1 [bs[i]] _ m ⟨hm_focus, rfl⟩
     ((toBits i8 v).setWidth 8).toInt
   rw [show (toBits i8 v).setWidth 8 = v from rfl, toBytes1_bv8 v] at hst
   change (Eq ((bs.set i ⟨v⟩).At base) ⋆ R) (storeMem m i8 (base + BitVec.ofNat 64 i) v)
   have hset : bs.set i ⟨v⟩ = bs.take i ++ ([⟨v⟩] ++ bs.drop (i + 1)) := by
     apply List.ext_getElem?; intro k; by_cases hlt : k < i
-    · simp [List.getElem?_set_ne (by omega : i ≠ k),
-        List.getElem?_append_left (by rw [htake]; exact hlt), List.getElem?_take_of_lt hlt]
+    · simp [List.getElem?_set_ne (Nat.ne_of_gt hlt),
+        List.getElem?_append_left (htake.symm ▸ hlt), List.getElem?_take_of_lt hlt]
     · by_cases heq : k = i
       · subst heq; simp [List.getElem?_set_self hi, htake]
-      · rw [List.getElem?_set_ne (by omega : i ≠ k),
-          List.getElem?_append_right (by rw [htake]; omega), htake,
-          show k - i = (k - i - 1) + 1 by omega]
+      · have hgt : i < k := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm heq)
+        have hsub : k - i = (k - i - 1) + 1 := (Nat.sub_add_cancel (Nat.sub_pos_of_lt hgt)).symm
+        rw [List.getElem?_set_ne (Nat.ne_of_lt hgt),
+          List.getElem?_append_right (htake.symm ▸ Nat.le_of_lt hgt), htake, hsub]
         change bs[k]? = (⟨v⟩ :: bs.drop (i + 1))[(k - i - 1) + 1]?
-        rw [List.getElem?_cons_succ, List.getElem?_drop, show i + 1 + (k - i - 1) = k by omega]
-  rw [hset, Mem.At_append_sep _ _ base (by simp [htake]; omega),
-    Mem.At_append_sep _ _ _ (by simp [hdrop]; omega), htake,
+        rw [List.getElem?_cons_succ, List.getElem?_drop,
+          show i + 1 + (k - i - 1) = k by
+            rw [Nat.add_assoc, Nat.add_comm 1, ← hsub, Nat.add_sub_of_le (Nat.le_of_lt hgt)]]
+  rw [hset, Mem.At_append_sep _ _ base (by simpa only [List.length_append, List.length_singleton]
+      using hfit1),
+    Mem.At_append_sep _ _ _ (by simpa only [List.length_singleton] using hfit2), htake,
     show storeMem m i8 (base + BitVec.ofNat 64 i) v =
       m.storeInt (base + BitVec.ofNat 64 i) 1 v.toInt from rfl]
   exact fperm% hst
@@ -162,9 +220,12 @@ theorem loadVal_bytes_u64_readU64BE {base : BitVec 64} {bs : List UInt8} {off : 
   refine ⟨_, loadVal_bytes_u64 hoff hlen hm, ?_⟩; rw [bswapBits_packLE]
   have hget : ∀ k (hk : off + k < bs.length), bs.getD (off + k) 0 = bs[off + k]'hk :=
     fun k hk => by simp [List.getD, List.getElem?_eq_getElem hk]
-  have h0 : bs.getD off 0 = bs[off]'(by omega) := by simpa using hget 0 (by omega)
-  dsimp only [readU64BE]; rw [h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega),
-    hget 4 (by omega), hget 5 (by omega), hget 6 (by omega), hget 7 (by omega)]
+  have h0 : bs.getD off 0 =
+      bs[off]'(Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (d_true rfl)) hoff) :=
+    by simpa using hget 0 (n_add_lt hoff rfl)
+  dsimp only [readU64BE]; rw [h0, hget 1 (n_add_lt hoff rfl), hget 2 (n_add_lt hoff rfl),
+    hget 3 (n_add_lt hoff rfl), hget 4 (n_add_lt hoff rfl), hget 5 (n_add_lt hoff rfl),
+    hget 6 (n_add_lt hoff rfl), hget 7 (n_add_lt hoff rfl)]
 public theorem store_bytes_u64_be {base : BitVec 64} {bs : List UInt8} {off : Nat} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hoff : off + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) : storeOk m i64 (base + BitVec.ofNat 64 off) ∧ (bytes base
@@ -186,24 +247,28 @@ public theorem store_bytes_u64_xorPad {dst src : BitVec 64} {dbs sbs : List UInt
       dbs.drop (off + 8)) ⋆ bytes src sbs ⋆ R) (storeMem m i64 (dst + BitVec.ofNat 64 off) (v ^^^
       repByteWord64 pad)) := by
   have hms : (bytes src sbs ⋆ (bytes dst dbs ⋆ R)) m := fperm% hm
-  let w : BitVec 64 := BitVec.ofNat 64 sbs[off].toNat |||
-    BitVec.ofNat 64 sbs[off + 1].toNat <<< 8 ||| BitVec.ofNat 64 sbs[off + 2].toNat <<< 16 |||
-    BitVec.ofNat 64 sbs[off + 3].toNat <<< 24 ||| BitVec.ofNat 64 sbs[off + 4].toNat <<< 32 |||
-    BitVec.ofNat 64 sbs[off + 5].toNat <<< 40 ||| BitVec.ofNat 64 sbs[off + 6].toNat <<< 48 |||
-    BitVec.ofNat 64 sbs[off + 7].toNat <<< 56
+  have h0 : off < sbs.length := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (d_true rfl)) hs
+  let b := fun k (hk : decide (k < 8) = true) => sbs[off + k]'(n_add_lt hs hk)
+  let w : BitVec 64 := BitVec.ofNat 64 (sbs[off]'h0).toNat |||
+    BitVec.ofNat 64 (b 1 rfl).toNat <<< 8 ||| BitVec.ofNat 64 (b 2 rfl).toNat <<< 16 |||
+    BitVec.ofNat 64 (b 3 rfl).toNat <<< 24 ||| BitVec.ofNat 64 (b 4 rfl).toNat <<< 32 |||
+    BitVec.ofNat 64 (b 5 rfl).toNat <<< 40 ||| BitVec.ofNat 64 (b 6 rfl).toNat <<< 48 |||
+    BitVec.ofNat 64 (b 7 rfl).toNat <<< 56
   have hld : loadVal m i64 (src + BitVec.ofNat 64 off) = some w := loadVal_bytes_u64 hs hslen hms
   have hst := store_bytes_u64 (off := off) (w ^^^ repByteWord64 pad) hd hdlen
     (fperm% hm : (bytes dst dbs ⋆ (bytes src sbs ⋆ R)) m)
   rw [storeLE_xor_repByte] at hst
-  have hslice : ((sbs.drop off).take 8).map (· ^^^ pad) = [sbs[off] ^^^ pad, sbs[off + 1] ^^^ pad,
-      sbs[off + 2] ^^^ pad, sbs[off + 3] ^^^ pad, sbs[off + 4] ^^^ pad, sbs[off + 5] ^^^ pad,
-      sbs[off + 6] ^^^ pad, sbs[off + 7] ^^^ pad] := by
-    have hdt : (sbs.drop off).take 8 = [sbs[off], sbs[off + 1], sbs[off + 2], sbs[off + 3],
-        sbs[off + 4], sbs[off + 5], sbs[off + 6], sbs[off + 7]] := by
-      apply List.ext_getElem (by simp [List.length_take, List.length_drop]; omega)
-      intro k hk1 _; have hk8 : k < 8 := by simp [List.length_take] at hk1; omega
+  have hslice : ((sbs.drop off).take 8).map (· ^^^ pad) = [sbs[off]'h0 ^^^ pad, b 1 rfl ^^^ pad,
+      b 2 rfl ^^^ pad, b 3 rfl ^^^ pad, b 4 rfl ^^^ pad, b 5 rfl ^^^ pad, b 6 rfl ^^^ pad,
+      b 7 rfl ^^^ pad] := by
+    have hdt : (sbs.drop off).take 8 =
+        [sbs[off]'h0, b 1 rfl, b 2 rfl, b 3 rfl, b 4 rfl, b 5 rfl, b 6 rfl, b 7 rfl] := by
+      apply List.ext_getElem (by
+        rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' hs)]; rfl)
+      intro k hk1 _; have hk8 : k < 8 := Nat.lt_of_lt_of_le hk1 (List.length_take_le _ _)
       rw [List.getElem_take, List.getElem_drop]
-      match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => rfl | _ + 8 => omega
+      rcases k with _ | _ | _ | _ | _ | _ | _ | _ | n
+      all_goals first | rfl | exact absurd hk8 (Nat.not_lt.mpr (Nat.le_add_left 8 n))
     rw [hdt]; simp
   rw [hslice]; exact ⟨w, hld, hst.1, fperm% hst.2⟩
 public theorem wp_call_has {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -218,9 +283,9 @@ public theorem bytes_append_sep (a : BitVec 64) (bs1 bs2 : List UInt8)
 public theorem bytes_split_at (a : BitVec 64) (bs : List UInt8) (off : Nat) (hoff : off ≤
     bs.length) (hlen : bs.length ≤ 2 ^ 64) : bytes a bs = bytes a (bs.take off) ⋆ bytes (a +
     BitVec.ofNat 64 off) (bs.drop off) := by
-  have h1 : (bs.take off).length = off := by simp [List.length_take]; omega
+  have h1 : (bs.take off).length = off := List.length_take_of_le hoff
   have hlen' : (bs.take off).length + (bs.drop off).length ≤ 2 ^ 64 := by
-    simp [List.length_take, List.length_drop]; omega
+    rw [h1, List.length_drop, Nat.add_sub_of_le hoff]; exact hlen
   conv => lhs; rw [← List.take_append_drop off bs]
   rw [bytes_append_sep a _ _ hlen', h1]
 public theorem sep_bytes_to_region {a : BitVec 64} {bs : List UInt8} {n : Nat} {R : Mem 64 → Prop}
@@ -253,9 +318,10 @@ public theorem sep_region_merge {a : BitVec 64} {n1 n2 : Nat} {R : Mem 64 → Pr
   have hm' : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) ⋆ R) m := fperm% hm
   rw [← region_split hle] at hm'; exact hm'
 @[expose] public def k512Words : List (BitVec 64) := List.ofFn (fun i : Fin 80 => k512 i.1)
-public theorem k512Words_length : k512Words.length = 80 := by simp [k512Words]
+public theorem k512Words_length : k512Words.length = 80 := List.length_ofFn
 public theorem k512Words_getElem {t : Nat} (ht : t < 80) :
-    k512Words[t]'(by simp [k512Words, ht]) = k512 t := by simp only [k512Words, List.getElem_ofFn]
+    k512Words[t]'(by rw [k512Words_length]; exact ht) = k512 t := by
+  simp only [k512Words, List.getElem_ofFn]
 public theorem array64_eq_bytesOf_At (p : BitVec 64) (ws : List (BitVec 64))
     (h : 8 * ws.length ≤ 2 ^ 64) : array64 p ws = bytes p (bytesOf (t := i64) ws) := by
   rw [array64_eq_array]; funext m; apply propext
@@ -291,20 +357,30 @@ theorem wp_initKRangeK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : 
         (array64 kptr ks' ⋆ R) m' → wp Γ Q X cont m') →
       wp Γ Q X (initKRangeK kptr n t cont) m
   | 0, t, ks, m, _, hlen, hm, hk =>
-    hk ks m hlen (fun j _ => by simp only [show ¬ (t ≤ j ∧ j < t + 0) by omega, ↓reduceIte]) hm
+    hk ks m hlen (fun j _ => by
+      simp only [show ¬ (t ≤ j ∧ j < t + 0) from fun ⟨h1, h2⟩ =>
+        Nat.not_lt.mpr h1 (Nat.add_zero t ▸ h2), ↓reduceIte]) hm
   | n + 1, t, ks, m, hle, hlen, hm, hk => by
     dsimp only [initKRangeK]; fsteps_straight
-    refine wp_store_array64 rfl (by omega) hm fun m' hm' => wp_initKRangeK kptr cont n (t + 1)
-      (ks.set t (k512Imm t)) m' (by omega) (by simp [hlen]) hm' fun ks' m'' hlen' hupd hm'' =>
+    have ht80 : t < 80 := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.zero_lt_succ n)) hle
+    have ht1n : t + 1 + n = t + (n + 1) := by rw [Nat.add_right_comm, Nat.add_assoc]
+    have hle' : t + 1 + n ≤ 80 := ht1n.symm ▸ hle
+    refine wp_store_array64 rfl (hlen.symm ▸ ht80) hm fun m' hm' => wp_initKRangeK kptr cont n
+      (t + 1) (ks.set t (k512Imm t)) m' hle' (by simp [hlen]) hm' fun ks' m'' hlen' hupd hm'' =>
         hk ks' m'' hlen' (fun j hj => by
           rw [hupd j hj]; by_cases h1 : t + 1 ≤ j ∧ j < t + 1 + n
-          · simp [h1, show t ≤ j ∧ j < t + (n + 1) by omega]
+          · have h2 : t ≤ j ∧ j < t + (n + 1) := ⟨Nat.le_of_succ_le h1.1, ht1n ▸ h1.2⟩
+            simp [h1, h2]
           · by_cases heq : j = t
-            · subst heq; simp only [show ¬ (j + 1 ≤ j ∧ j < j + 1 + n) by omega, ↓reduceIte,
-                show j ≤ j ∧ j < j + (n + 1) by omega, List.getElem_set_self]
-              exact k512Imm_eq (by omega)
-            · simp [h1, show ¬ (t ≤ j ∧ j < t + (n + 1)) by omega,
-                List.getElem_set_ne (by omega : t ≠ j)]) hm''
+            · subst heq
+              simp only [show ¬ (j + 1 ≤ j ∧ j < j + 1 + n) from fun h =>
+                  Nat.not_le.mpr (Nat.lt_succ_self j) h.1, ↓reduceIte,
+                show j ≤ j ∧ j < j + (n + 1) from ⟨Nat.le_refl j,
+                  Nat.lt_add_of_pos_right (Nat.zero_lt_succ n)⟩, List.getElem_set_self]
+              exact k512Imm_eq ht80
+            · have hno : ¬ (t ≤ j ∧ j < t + (n + 1)) := fun ⟨hlo, hhi⟩ =>
+                h1 ⟨Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hlo (Ne.symm heq)), ht1n.symm ▸ hhi⟩
+              simp [h1, hno, List.getElem_set_ne (Ne.symm heq)]) hm''
 theorem wp_zeroU64K {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : Mem 64 → Prop}
     (dst count : BitVec 64) (cont : Expr Val Cont rs) (bs : List UInt8) (m : Mem 64)
     (hbs : 8 * count.toNat ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes dst bs ⋆ R) m)
@@ -320,21 +396,22 @@ theorem wp_zeroU64K {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : Mem
   fsteps_straight; have hlt264 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi count.isLt
   have hult := bv64_ult_iff (c := count) hlt264
   refine ⟨fun hc => ?_, fun hc => by
-    fsteps_straight; obtain rfl : i = count.toNat := by have := hult.2 hc; omega
+    fsteps_straight; obtain rfl : i = count.toNat := Nat.le_antisymm hi (hult.2 hc)
     exact hB ml hml⟩
   fsteps_straight; have hlt : i < count.toNat := hult.1 hc
+  have h8i : 8 * i ≤ bs.length := Nat.le_trans (Nat.mul_le_mul_left 8 hi) hbs
   have hlen_cur : (List.replicate (8 * i) 0 ++ bs.drop (8 * i)).length = bs.length := by
-    simp only [List.length_append, List.length_replicate, List.length_drop]; omega
+    rw [List.length_append, List.length_replicate, List.length_drop, Nat.add_sub_of_le h8i]
   have hst := store_bytes_u64_zero (base := dst) (bs := List.replicate (8 * i) 0 ++ bs.drop (8 * i))
-    (off := 8 * i) (by rw [hlen_cur]; omega) (by rw [hlen_cur]; exact hlen) hml
+    (off := 8 * i) (hlen_cur.symm ▸ n_mul8_add_le hlt hbs) (hlen_cur.symm ▸ hlen) hml
   have hstep : (List.replicate (8 * i) 0 ++ bs.drop (8 * i)).take (8 * i) ++ List.replicate 8 0 ++
       (List.replicate (8 * i) 0 ++ bs.drop (8 * i)).drop (8 * i + 8) =
       List.replicate (8 * (i + 1)) 0 ++ bs.drop (8 * (i + 1)) := by
-    rw [list_chunk8_replace _ _ _ _ List.length_replicate, ← replicate_add, List.drop_drop]
-    congr 2 <;> omega
+    rw [list_chunk8_replace _ _ _ _ List.length_replicate, ← replicate_add, List.drop_drop,
+      Nat.mul_succ]
   rw [hstep] at hst; rw [shl_three, bv64_toNat_ofNat_lt hlt264]
   refine ⟨hst.1, ?_⟩; fsteps_straight; rw [bv64_add1_eq hlt264]
-  exact ih (i + 1) _ (by omega) ⟨by omega, hst.2⟩
+  exact ih (i + 1) _ (n_sub_lt hlt) ⟨Nat.succ_le_of_lt hlt, hst.2⟩
 theorem wp_copyBytesK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : Mem 64 → Prop}
     (dst src n : BitVec 64) (cont : Expr Val Cont rs) (dbs sbs : List UInt8) (m : Mem 64)
     (hd : n.toNat ≤ dbs.length) (hs : n.toNat ≤ sbs.length)
@@ -352,21 +429,23 @@ theorem wp_copyBytesK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : M
   fsteps_straight; have hlt264 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi n.isLt
   have hult := bv64_ult_iff (c := n) hlt264
   refine ⟨fun hc => ?_, fun hc => by
-    fsteps_straight; obtain rfl : i = n.toNat := by have := hult.2 hc; omega
+    fsteps_straight; obtain rfl : i = n.toNat := Nat.le_antisymm hi (hult.2 hc)
     exact hB ml hml⟩
   fsteps_straight; have hlt : i < n.toNat := hult.1 hc
+  have his : i < sbs.length := Nat.lt_of_lt_of_le hlt hs
+  have hid : i < dbs.length := Nat.lt_of_lt_of_le hlt hd
   have hcur_len : (sbs.take i ++ dbs.drop i).length = dbs.length := by
-    simp [List.length_take, List.length_drop]; omega
+    rw [List.length_append, List.length_take_of_le (Nat.le_of_lt his), List.length_drop,
+      Nat.add_sub_of_le (Nat.le_of_lt hid)]
   refine ⟨sbs[i].toBitVec, loadVal_bytes_u8 (base := src) (bs := sbs) (R := bytes dst (sbs.take i
-    ++ dbs.drop i) ⋆ R) (by omega) hslen (fperm% hml), ?_⟩
+    ++ dbs.drop i) ⋆ R) his hslen (fperm% hml), ?_⟩
   fsteps_straight
   have hst := store_bytes_u8 (base := dst) (bs := sbs.take i ++ dbs.drop i) (i := i) sbs[i].toBitVec
-    (R := bytes src sbs ⋆ R) (by rw [hcur_len]; omega) (by rw [hcur_len]; exact hdlen)
-    (fperm% hml)
+    (R := bytes src sbs ⋆ R) (hcur_len.symm ▸ hid) (hcur_len.symm ▸ hdlen) (fperm% hml)
   rw [show (⟨sbs[i].toBitVec⟩ : UInt8) = sbs[i] from rfl,
-    list_copy_prefix_step dbs sbs i (by omega) (by omega)] at hst
+    list_copy_prefix_step dbs sbs i his hid] at hst
   refine wp_st hst.1 ?_; fsteps_straight; rw [bv64_add1_eq hlt264]
-  exact ih (i + 1) _ (by omega) ⟨by omega, fperm% hst.2⟩
+  exact ih (i + 1) _ (n_sub_lt hlt) ⟨Nat.succ_le_of_lt hlt, fperm% hst.2⟩
 theorem wp_xorPadBlockK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R : Mem 64 → Prop}
     (dst src : BitVec 64) (pad : UInt8) (cont : Expr Val Cont rs)
     (dbs sbs : List UInt8) (m : Mem 64) (hd : dbs.length = 128) (hs : sbs.length = 128)
@@ -380,25 +459,29 @@ theorem wp_xorPadBlockK {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {R :
       (bytes dst ((sbs.take (8 * i)).map (· ^^^ pad) ++ dbs.drop (8 * i)) ⋆ bytes src sbs ⋆ R) ml)
     (fun J hJ => by fsteps_straight; exact hJ 0 m ⟨Nat.zero_le _, by simpa using hm⟩)
     fun J i ml ⟨hi, hml⟩ ih => ?_
-  fsteps_straight; have hlt264 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi (by decide)
+  fsteps_straight; have hlt264 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi (d_true rfl)
   have hult := bv64_ult_iff (c := (16 : BitVec 64)) hlt264
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · fsteps_straight; have hlt : i < 16 := (show (16 : BitVec 64).toNat = 16 from rfl) ▸ hult.1 hc
+    have h8i : 8 * i ≤ 128 := Nat.mul_le_mul_left 8 hi
     have hcur_len : ((sbs.take (8 * i)).map (· ^^^ pad) ++ dbs.drop (8 * i)).length = 128 := by
-      simp [List.length_take, List.length_drop, hs, hd]; omega
+      rw [List.length_append, List.length_map, List.length_take_of_le (hs.symm ▸ h8i),
+        List.length_drop, hd, Nat.add_sub_of_le h8i]
+    have h8i8 : 8 * i + 8 ≤ 128 := n_mul8_add_le hlt (Nat.le_refl 128)
     rcases store_bytes_u64_xorPad (dst := dst) (src := src)
         (dbs := (sbs.take (8 * i)).map (· ^^^ pad) ++ dbs.drop (8 * i)) (sbs := sbs) (off := 8 * i)
-        pad (R := R) (by rw [hcur_len]; omega) (by rw [hs]; omega) (by rw [hcur_len]; decide)
-        (by rw [hs]; decide) hml with ⟨v, hld, hok, hml'⟩
+        pad (R := R) (hcur_len.symm ▸ h8i8) (hs.symm ▸ h8i8) (hcur_len.symm ▸ d_true rfl)
+        (hs.symm ▸ d_true rfl) hml with ⟨v, hld, hok, hml'⟩
     rw [list_xorPad_prefix_step dbs sbs pad i hs hlt] at hml'
     rw [shl_three, bv64_toNat_ofNat_lt hlt264]
     refine ⟨v, hld, ?_⟩; fsteps_straight; refine ⟨hok, ?_⟩; fsteps_straight
-    rw [bv64_add1_eq hlt264]; exact ih (i + 1) _ (by omega) ⟨by omega, hml'⟩
-  · fsteps_straight; obtain rfl : i = 16 := by
-      have := hult.2 hc; rw [show (16 : BitVec 64).toNat = 16 from rfl] at this; omega
+    rw [bv64_add1_eq hlt264]; exact ih (i + 1) _ (n_sub_lt hlt) ⟨Nat.succ_le_of_lt hlt, hml'⟩
+  · fsteps_straight
+    have h16 : 16 ≤ i := (show (16 : BitVec 64).toNat = 16 from rfl) ▸ hult.2 hc
+    obtain rfl : i = 16 := Nat.le_antisymm hi h16
     rw [show (sbs.take 128).map (· ^^^ pad) ++ dbs.drop 128 = xorPad sbs pad by
-      rw [List.take_of_length_le (by omega), List.drop_of_length_le (by omega), List.append_nil]
-      rfl] at hml
+      rw [List.take_of_length_le (hs ▸ Nat.le_refl 128),
+        List.drop_of_length_le (hd ▸ Nat.le_refl 128), List.append_nil]; rfl] at hml
     exact hB ml hml
 
 /-! ## 4. Module Specs (`sha512_init_k` .. `sha512_store_be` & Core Functions) -/
@@ -492,31 +575,35 @@ public theorem sha512StoreBe_wp (Γ : Env) : ∀ xs m Q X, sha512StoreBeSpec xs 
   have hult := bv64_ult_iff (c := (8 : BitVec 64)) hlt264; refine ⟨fun hc => ?_, fun hc => ?_⟩
   · fsteps_straight; have hlt : i < 8 := (show (8 : BitVec 64).toNat = 8 from rfl) ▸ hult.1 hc
     have hcur_len : ((s.toList.take i).flatMap u64ToBytesBE ++ outBs.drop (8 * i)).length = 64 := by
-      rw [List.length_append, flatMap_u64ToBytesBE_length, List.length_take, List.length_drop,
-        hsl, ho_len]; omega
+      rw [List.length_append, flatMap_u64ToBytesBE_length, List.length_take_of_le (hsl.symm ▸ hi),
+        List.length_drop, ho_len, Nat.add_sub_of_le (Nat.mul_le_mul_left 8 hi)]
     rw [shl_three, bv64_toNat_ofNat_lt hlt264]
-    refine ⟨s.toList[i]'(by omega), load_array64 st _ s.toList i rfl (by omega)
+    refine ⟨s.toList[i]'(hsl.symm ▸ hlt), load_array64 st _ s.toList i rfl (hsl.symm ▸ hlt)
       (R := bytes out _ ⋆ R) (fperm% hml), ?_⟩
     fsteps_straight
-    have hst := store_bytes_u64_be (base := out) (off := 8 * i) (s.toList[i]'(by omega))
+    have hst := store_bytes_u64_be (base := out) (off := 8 * i) (s.toList[i]'(hsl.symm ▸ hlt))
       (bs := (s.toList.take i).flatMap u64ToBytesBE ++ outBs.drop (8 * i))
-      (R := array64 st s.toList ⋆ R) (by rw [hcur_len]; omega) (by rw [hcur_len]; decide)
-      (fperm% hml)
+      (R := array64 st s.toList ⋆ R) (hcur_len.symm ▸ n_mul8_add_le hlt (Nat.le_refl 64))
+      (hcur_len.symm ▸ d_true rfl) (fperm% hml)
     rw [show (List.take (8 * i) (List.flatMap u64ToBytesBE (List.take i s.toList) ++ List.drop
         (8 * i) outBs) ++ u64ToBytesBE s.toList[i] ++ List.drop (8 * i + 8) (List.flatMap
         u64ToBytesBE (List.take i s.toList) ++ List.drop (8 * i) outBs)) = List.flatMap
         u64ToBytesBE (List.take (i + 1) s.toList) ++ List.drop (8 * (i + 1)) outBs
       from list_storeBe_step outBs s i hlt] at hst
     refine wp_st hst.1 ?_; fsteps_straight; rw [bv64_add1_eq hlt264]
-    exact ih (i + 1) _ (by omega) ⟨by omega, fperm% hst.2⟩
-  · fsteps_straight; have heq : i = 8 := by
-      have := hult.2 hc; rw [show (8 : BitVec 64).toNat = 8 from rfl] at this; omega
-    subst heq; rw [List.take_of_length_le (by omega), List.drop_of_length_le (by omega),
+    exact ih (i + 1) _ (n_sub_lt hlt) ⟨Nat.succ_le_of_lt hlt, fperm% hst.2⟩
+  · fsteps_straight
+    have heq : i = 8 := Nat.le_antisymm hi ((show (8 : BitVec 64).toNat = 8 from rfl) ▸ hult.2 hc)
+    subst heq; rw [List.take_of_length_le (hsl ▸ Nat.le_refl 8),
+      List.drop_of_length_le (ho_len ▸ Nat.le_refl 64),
       List.append_nil, ← state512_toBytesBE_eq_flatMap] at hml; exact hB ml hml
 private theorem bswapBits_bswapBits (x : BitVec 64) : bswapBits (bswapBits x) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; have hb : 8 * (7 - i / 8) + i % 8 < 64 := by omega
-  rw [getLsbD_bswapBits64 _ _ hi, getLsbD_bswapBits64 _ _ hb, show (8 * (7 - i / 8) + i % 8) / 8 =
-    7 - i / 8 by omega, show (8 * (7 - i / 8) + i % 8) % 8 = i % 8 by omega]; congr 1; omega
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hr : i % 8 < 8 := Nat.mod_lt i (d_true rfl)
+  have hb : 8 * (7 - i / 8) + i % 8 < 64 :=
+    n_mul8_add_lt (m := 8) (Nat.lt_of_le_of_lt (Nat.sub_le 7 (i / 8)) (d_true rfl)) hr
+  rw [getLsbD_bswapBits64 _ _ hi, getLsbD_bswapBits64 _ _ hb, n_mul8_add_div hr, n_mul8_add_mod hr,
+    Nat.sub_sub_self (Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul hi)), Nat.div_add_mod]
 /-- Specification for `sha512_compress_w(st, blk, kptr, wptr)`. -/
 @[expose] public def sha512CompressWSpec : Spec [i64, i64, i64, i64] [] :=
   fun (st, blk, kptr, wptr, ()) m Q _ => ∃ s bs R, bs.length = 128 ∧
@@ -528,11 +615,12 @@ private theorem wp_compressW_loop_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {
     {Jdone : Cont [i64, i64, i64, i64, i64, i64, i64, i64]} {s : State512} {b : Block512}
     {i limit : Nat} {c : BitVec 64} (hi : i < limit) (hlim : limit ≤ 80)
     (hc : c = BitVec.ofNat 64 limit) (wt : BitVec 64) {mm : Mem 64}
-    (hwt : sha512Round (k512Words[i]'(by rw [k512Words_length]; omega)) wt (rollingState s b i) =
-      rollingState s b (i + 1)) (hlt : i + 1 < limit → Jloop (BitVec.ofNat 64 (i + 1),
-      (rollingState s b (i + 1)).h0, (rollingState s b (i + 1)).h1, (rollingState s b (i + 1)).h2,
-      (rollingState s b (i + 1)).h3, (rollingState s b (i + 1)).h4, (rollingState s b (i + 1)).h5,
-      (rollingState s b (i + 1)).h6, (rollingState s b (i + 1)).h7, ()) mm)
+    (hwt : sha512Round (k512Words[i]'(k512Words_length.symm ▸ Nat.lt_of_lt_of_le hi hlim)) wt
+      (rollingState s b i) = rollingState s b (i + 1)) (hlt : i + 1 < limit → Jloop
+      (BitVec.ofNat 64 (i + 1), (rollingState s b (i + 1)).h0, (rollingState s b (i + 1)).h1,
+      (rollingState s b (i + 1)).h2, (rollingState s b (i + 1)).h3, (rollingState s b (i + 1)).h4,
+      (rollingState s b (i + 1)).h5, (rollingState s b (i + 1)).h6, (rollingState s b (i + 1)).h7,
+      ()) mm)
     (hge : i + 1 = limit → Jdone ((rollingState s b limit).h0, (rollingState s b limit).h1,
       (rollingState s b limit).h2, (rollingState s b limit).h3, (rollingState s b limit).h4,
       (rollingState s b limit).h5, (rollingState s b limit).h6, (rollingState s b limit).h7, ())
@@ -540,7 +628,8 @@ private theorem wp_compressW_loop_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {
     wp Γ Q X (sha512Round1K (rollingState s b i).h0 (rollingState s b i).h1
       (rollingState s b i).h2 (rollingState s b i).h3 (rollingState s b i).h4
       (rollingState s b i).h5 (rollingState s b i).h6 (rollingState s b i).h7
-      (k512Words[i]'(by rw [k512Words_length]; omega)) wt fun a' b' c' d' e' f' g' h' =>
+      (k512Words[i]'(k512Words_length.symm ▸ Nat.lt_of_lt_of_le hi hlim)) wt
+        fun a' b' c' d' e' f' g' h' =>
         .let_ (op2 (.add i64) (.var (BitVec.ofNat 64 i)) (.imm 1)) fun (nx, _) =>
         .let_ (op2 (.cmp .ult i64 .bool rfl) (.var nx) (.imm c)) fun (more, _) =>
         .jnz (.var more) (.jump Jloop (.var nx, .var a', .var b', .var c', .var d',
@@ -548,24 +637,27 @@ private theorem wp_compressW_loop_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {
           (.jump Jdone (.var a', .var b', .var c', .var d',
             .var e', .var f', .var g', .var h', ()))) mm := by
   subst hc; refine wp_sha512Round1K _ _ _ _ _ _ _ _ _ _ _ ?_
-  fsteps_straight; rw [hwt, bv64_add1_eq (Nat.lt_trans hi (by omega))]
-  have hult := bv64_ult_iff (i := i + 1) (c := BitVec.ofNat 64 limit) (by omega)
-  rw [bv64_toNat_ofNat_lt (by omega : limit < 2 ^ 64)] at hult
+  have hlim264 : limit < 2 ^ 64 := Nat.lt_of_le_of_lt hlim (d_true rfl)
+  fsteps_straight; rw [hwt, bv64_add1_eq (Nat.lt_trans hi hlim264)]
+  have hult := bv64_ult_iff (i := i + 1) (c := BitVec.ofNat 64 limit)
+    (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hlim264)
+  rw [bv64_toNat_ofNat_lt hlim264] at hult
   exact ⟨fun h => by fsteps_straight; exact hlt (hult.1 h), fun h => by
-    fsteps_straight; have heq : i + 1 = limit := by have := hult.2 h; omega
+    fsteps_straight; have heq : i + 1 = limit := Nat.le_antisymm (Nat.succ_le_of_lt hi) (hult.2 h)
     exact heq ▸ hge heq⟩
 
 public theorem sha512CompressW_wp (Γ : Env) :
     ∀ xs m Q X, sha512CompressWSpec xs m Q X → Func.wp Γ sha512CompressWFn.body xs m Q X := by
   rintro ⟨st, blk, kptr, wptr, ⟨⟩⟩ m Q X ⟨s, bs, R, hbs, hm, hQ⟩
   let b := Block512.ofBytesBE bs; have hsl : s.toList.length = 8 := by cases s; rfl
-  obtain ⟨ws0, hws0_len, hm_ws0⟩ := sep_region_to_array64 (by decide) (fperm% hm :
+  obtain ⟨ws0, hws0_len, hm_ws0⟩ := sep_region_to_array64 (d_true rfl) (fperm% hm :
     (region wptr (8 * 16) ⋆ (array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆ R)) m)
   have hm0 : (array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆ array64 wptr ws0 ⋆
     R) m := fperm% hm_ws0
   have hm0_st : (array64 st s.toList ⋆ (bytes blk bs ⋆ array64 kptr k512Words ⋆ array64 wptr ws0 ⋆
     R)) m := fperm% hm0
-  have hl k off (hk : k < 8) hoff := load_array64 st (st + off) s.toList k hoff (by omega) hm0_st
+  have hl k off (hk : k < 8) hoff :=
+    load_array64 st (st + off) s.toList k hoff (hsl.symm ▸ hk) hm0_st
   dsimp only [Func.wp, sha512CompressWFn]
   refine ⟨s.h0, load_array64 st st s.toList 0 (by simp) (by simp [hsl]) hm0_st, ?_⟩
   fsteps_straight; refine ⟨s.h1, hl 1 8 (by decide) rfl, ?_⟩
@@ -604,9 +696,9 @@ public theorem sha512CompressW_wp (Γ : Env) :
           (∀ k (hk : k < 16), ws[(i + k) % 16]'(hlen.symm ▸ Nat.mod_lt _ (by decide : 0 < 16)) =
             (blockAt b (i - 16)).get k) ∧ (array64 st s.toList ⋆ bytes blk bs ⋆
               array64 kptr k512Words ⋆ array64 wptr ws ⋆ R) ml) ?_ ?_
-      · intro J hJ; fsteps_straight; simpa [hm_st.symm] using hJ 16 mm ⟨Nat.le_refl 16, by decide,
-          wws0, hwws0, fun k hk => by simp only [show (16 + k) % 16 = k by omega]; exact hget0 k hk,
-          hmm⟩
+      · intro J hJ; fsteps_straight; simpa [hm_st.symm] using hJ 16 mm ⟨Nat.le_refl 16, d_true rfl,
+          wws0, hwws0, fun k hk => by
+            simp only [Nat.add_mod_left, Nat.mod_eq_of_lt hk]; exact hget0 k hk, hmm⟩
       · intro J i ml ⟨hi16, hi80, ws, hws_len, hws_get, hml⟩ ih; fsteps_straight
         have hlt264 : i < 2 ^ 64 := Nat.lt_trans hi80 (by decide)
         have hml_w : (array64 wptr ws ⋆ (array64 st s.toList ⋆ bytes blk bs ⋆
@@ -634,83 +726,88 @@ public theorem sha512CompressW_wp (Γ : Env) :
             (array64 st s.toList ⋆ bytes blk bs ⋆ R)))
             (storeMem ml i64 (wptr + BitVec.ofNat 64 (8 * (i % 16))) wnew) :=
           fperm% hst_w.2
+        have hadd264 : ∀ c, decide (80 + c < 2 ^ 64) = true → i + c < 2 ^ 64 := fun c hc =>
+          Nat.lt_trans (Nat.add_lt_add_right hi80 c) (d_true hc)
         rw [shl_three, ha0]; refine ⟨_, hwld (i % 16) (hmod16 _) rfl, ?_⟩
         fsteps_straight; rw [shl_three]
         refine ⟨_, hwld ((i + 1) % 16) (hmod16 _) (bv64_ring_addr wptr (i := i) (k := 1)
-          (by omega)),
-          ?_⟩
+          (hadd264 1 rfl)), ?_⟩
         fsteps_straight; rw [shl_three]
         refine ⟨_, hwld ((i + 9) % 16) (hmod16 _) (bv64_ring_addr wptr (i := i) (k := 9)
-          (by omega)),
-          ?_⟩
+          (hadd264 9 rfl)), ?_⟩
         fsteps_straight; rw [shl_three]
         refine ⟨_, hwld ((i + 14) % 16) (hmod16 _) (bv64_ring_addr wptr (i := i) (k := 14)
-          (by omega)), ?_⟩
+          (hadd264 14 rfl)), ?_⟩
         fsteps_straight; rw [hwnext_val]
         refine ⟨hst_w.1, ?_⟩; fsteps_straight; rw [shl_three, bv64_toNat_ofNat_lt hlt264]
         refine ⟨_, load_array64 kptr (kptr + BitVec.ofNat 64 (8 * i)) k512Words i rfl
-          (by rw [k512Words_length]; exact hi80) hm_k2, ?_⟩
+          (k512Words_length.symm ▸ hi80) hm_k2, ?_⟩
         have hm_next : (array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆
             array64 wptr (ws.set (i % 16) wnew) ⋆ R)
             (storeMem ml i64 (wptr + BitVec.ofNat 64 (8 * (i % 16))) wnew) :=
           fperm% hm_k2
         have hws_next : ∀ k (hk : k < 16), (ws.set (i % 16) wnew)[(i + 1 + k) % 16]'(by
             rw [List.length_set, hws_len]; exact hmod16 _) = (blockAt b (i + 1 - 16)).get k := by
-          intro k hk; rw [show i + 1 - 16 = (i - 16) + 1 by omega, blockAt_succ]
+          intro k hk; rw [Nat.sub_add_comm hi16, blockAt_succ]
           by_cases hk15 : k < 15
-          · rw [List.getElem_set_ne (by omega), schedStep_get_lt15 curBlk hk15]
-            simpa only [show (i + 1 + k) % 16 = (i + (k + 1)) % 16 by omega] using hws_get (k + 1)
-              (by omega)
-          · rw [show k = 15 by omega]; simp [show (i + 1 + 15) % 16 = i % 16 by omega,
-              schedStep_get_15]; rfl
+          · rw [List.getElem_set_ne (n_mod16_ne hk15), schedStep_get_lt15 curBlk hk15]
+            simpa only [Nat.add_assoc, Nat.add_comm 1 k] using
+              hws_get (k + 1) (Nat.succ_lt_succ hk15)
+          · have hk15e : k = 15 := Nat.le_antisymm (Nat.le_of_lt_succ hk) (Nat.le_of_not_lt hk15)
+            subst hk15e
+            simp only [show (i + 1 + 15) % 16 = i % 16 by rw [Nat.add_assoc, Nat.add_mod_right],
+              List.getElem_set_self, schedStep_get_15]; rfl
         have hk_w0 : sha512Round (k512Words[i]'(k512Words_length ▸ hi80)) wnew
             (rollingState s b i) = rollingState s b (i + 1) := by
           rw [k512Words_getElem hi80]; dsimp only [rollingState, wnew, curBlk]
           rw [← blockAt_ge16_w0 hi16 b]
-        refine wp_compressW_loop_tail hi80 (by decide) rfl wnew hk_w0
-          (fun hlt => ih (i + 1) _ (by omega) ⟨by omega, hlt, _, by simp [hws_len], hws_next,
-            hm_next⟩) (fun _ => hD (_, _, _, _, _, _, _, _, ()) _ ⟨rfl, _, by simp [hws_len],
-            hm_next⟩)
+        refine wp_compressW_loop_tail hi80 (Nat.le_refl 80) rfl wnew hk_w0
+          (fun hlt => ih (i + 1) _ (n_sub_lt (Nat.lt_of_succ_lt_succ hlt))
+            ⟨Nat.le_trans hi16 (Nat.le_succ i), hlt, _, by simp [hws_len], hws_next, hm_next⟩)
+          (fun _ => hD (_, _, _, _, _, _, _, _, ()) _ ⟨rfl, _, by simp [hws_len], hm_next⟩)
   · intro M hM
     refine wp_while_state (fun i : Nat => let sr := rollingState s b i
         (BitVec.ofNat 64 i, sr.h0, sr.h1, sr.h2, sr.h3, sr.h4, sr.h5, sr.h6, sr.h7, ()))
       (fun i => 15 - i) (fun i ml => i < 16 ∧ ∃ ws, ∃ hlen : ws.length = 16,
         (∀ k, k < i → ∀ hk16 : k < 16, ws[k]'(hlen ▸ hk16) = b.get k) ∧ (array64 st s.toList ⋆
           bytes blk bs ⋆ array64 kptr k512Words ⋆ array64 wptr ws ⋆ R) ml) ?_ ?_
-    · intro J hJ; fsteps_straight; exact hJ 0 m ⟨by decide, ws0, hws0_len, fun _ _ _ => by omega,
-        hm0⟩
+    · intro J hJ; fsteps_straight
+      exact hJ 0 m ⟨d_true rfl, ws0, hws0_len, fun _ h0 _ => absurd h0 (Nat.not_lt_zero _), hm0⟩
     · intro J i ml ⟨hi16, ws, hws_len, hws_get, hml⟩ ih; fsteps_straight
-      have hlt264 : i < 2 ^ 64 := Nat.lt_trans hi16 (by decide)
+      have hlt264 : i < 2 ^ 64 := Nat.lt_trans hi16 (d_true rfl)
       obtain ⟨rwv, hld_b, hbswap⟩ := loadVal_bytes_u64_readU64BE (base := blk) (bs := bs)
         (off := 8 * i) (R := array64 st s.toList ⋆ array64 kptr k512Words ⋆ array64 wptr ws ⋆ R)
-        (by omega) (by omega) (fperm% hml)
+        (hbs.symm ▸ n_mul8_add_le hi16 (Nat.le_refl 128)) (hbs.symm ▸ d_true rfl) (fperm% hml)
       have hbw_eq : bswapBits rwv = b.get i := by
         rw [hbswap, block512_ofBytesBE_get bs 0 i hi16, Nat.zero_add]
       have hst_w := store_array64 wptr (wptr + BitVec.ofNat 64 (8 * i)) ws i (b.get i)
         (R := array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆ R) rfl
-        (by rw [hws_len]; exact hi16) (fperm% hml)
+        (hws_len.symm ▸ hi16) (fperm% hml)
       have hm_k2 : (array64 kptr k512Words ⋆ (array64 wptr (ws.set i (b.get i)) ⋆
           (array64 st s.toList ⋆ bytes blk bs ⋆ R)))
           (storeMem ml i64 (wptr + BitVec.ofNat 64 (8 * i)) (b.get i)) :=
         fperm% hst_w.2
+      have hi80 : i < 80 := Nat.lt_trans hi16 (d_true rfl)
       rw [shl_three, bv64_toNat_ofNat_lt hlt264]; refine ⟨rwv, hld_b, ?_⟩; fsteps_straight
       rw [hbw_eq]; refine ⟨hst_w.1, ?_⟩; fsteps_straight
       refine ⟨_, load_array64 kptr (kptr + BitVec.ofNat 64 (8 * i)) k512Words i rfl
-        (by rw [k512Words_length]; omega) hm_k2, ?_⟩
+        (k512Words_length.symm ▸ hi80) hm_k2, ?_⟩
       have hws_next : ∀ k, k < i + 1 → ∀ hk16 : k < 16,
           (ws.set i (b.get i))[k]'(by rw [List.length_set, hws_len]; exact hk16) = b.get k := by
         intro k hk hk16; by_cases hki : k = i
         · subst hki; simp
-        · rw [List.getElem_set_ne (Ne.symm hki)]; exact hws_get k (by omega) hk16
+        · rw [List.getElem_set_ne (Ne.symm hki)]
+          exact hws_get k (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hki) hk16
       have hm_next : (array64 st s.toList ⋆ bytes blk bs ⋆ array64 kptr k512Words ⋆
           array64 wptr (ws.set i (b.get i)) ⋆ R)
           (storeMem ml i64 (wptr + BitVec.ofNat 64 (8 * i)) (b.get i)) :=
         fperm% hm_k2
-      refine wp_compressW_loop_tail hi16 (by decide) rfl (b.get i) (by
-          rw [k512Words_getElem (by omega)]; dsimp only [rollingState]; rw [blockAt_lt16_w0 hi16 b])
-        (fun hlt => ih (i + 1) _ (by omega) ⟨hlt, _, by simp [hws_len], hws_next, hm_next⟩)
-        (fun _ => hM (_, _, _, _, _, _, _, _, ()) _
-          ⟨rfl, _, by simp [hws_len], fun k hk => hws_next k (by omega) hk, hm_next⟩)
+      refine wp_compressW_loop_tail hi16 (d_true rfl) rfl (b.get i) (by
+          rw [k512Words_getElem hi80]; dsimp only [rollingState]; rw [blockAt_lt16_w0 hi16 b])
+        (fun hlt => ih (i + 1) _ (n_sub_lt (Nat.lt_of_succ_lt_succ hlt))
+          ⟨hlt, _, by simp [hws_len], hws_next, hm_next⟩)
+        (fun heq => hM (_, _, _, _, _, _, _, _, ()) _
+          ⟨rfl, _, by simp [hws_len], fun k hk => hws_next k (heq.symm ▸ hk) hk, hm_next⟩)
 
 /-- Specification for `sha512_compress(st, blk, wk)`. -/
 @[expose] public def sha512CompressSpec : Spec [i64, i64, i64] [] :=
@@ -775,10 +872,10 @@ private theorem bytes_chunk128 (a : BitVec 64) (bs : List UInt8) (off : Nat)
     (hoff : off + 128 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     bytes a bs = bytes a (bs.take off) ⋆ bytes (a + BitVec.ofNat 64 off) ((bs.drop off).take 128) ⋆
       bytes (a + BitVec.ofNat 64 (off + 128)) (bs.drop (off + 128)) := by
-  have hs1 := bytes_split_at a bs off (by omega) hlen; have hd : (bs.drop off).length = bs.length -
-    off := List.length_drop
-  have hs2 := bytes_split_at (a + BitVec.ofNat 64 off) (bs.drop off) 128 (by rw [hd]; omega)
-    (by rw [hd]; omega)
+  have hs1 := bytes_split_at a bs off (Nat.le_trans (Nat.le_add_right off 128) hoff) hlen
+  have hd : (bs.drop off).length = bs.length - off := List.length_drop
+  have hs2 := bytes_split_at (a + BitVec.ofNat 64 off) (bs.drop off) 128
+    (hd.symm ▸ Nat.le_sub_of_add_le' hoff) (hd.symm ▸ Nat.le_trans (Nat.sub_le _ _) hlen)
   have haddr : (a + BitVec.ofNat 64 off) + 128#64 = a + BitVec.ofNat 64 (off + 128) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -806,9 +903,11 @@ public theorem sha512CompressBlocks_wp {Γ : Env}
   fsteps_straight; have hlt264 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi nblocks.isLt
   have hult := bv64_ult_iff (c := nblocks) hlt264
   refine ⟨fun hc => ?_, fun hc => by
-    fsteps_straight; obtain rfl : i = nblocks.toNat := by have := hult.2 hc; omega
+    fsteps_straight; obtain rfl : i = nblocks.toNat := Nat.le_antisymm hi (hult.2 hc)
     rw [blocksState_n] at hml; exact hB ml hml⟩
-  have hlt : i < nblocks.toNat := hult.1 hc; have hoff : 128 * i + 128 ≤ bs.length := by omega
+  have hlt : i < nblocks.toNat := hult.1 hc
+  have hoff : 128 * i + 128 ≤ bs.length :=
+    Nat.le_trans (Nat.mul_succ 128 i ▸ Nat.mul_le_mul_left 128 (Nat.succ_le_of_lt hlt)) hlen_nb
   have hchunk := bytes_chunk128 data bs (128 * i) hoff hlen_bs
   obtain ⟨Rrest, hRrest⟩ : ∃ Rrest, Rrest = bytes data (bs.take (128 * i)) ⋆
     bytes (data + BitVec.ofNat 64 (128 * i + 128)) (bs.drop (128 * i + 128)) ⋆ R := ⟨_, rfl⟩
@@ -817,7 +916,8 @@ public theorem sha512CompressBlocks_wp {Γ : Env}
     rw [hchunk] at hml; rw [hRrest]; exact fperm% hml
   refine wp_compressW_call hCompW st (data + BitVec.ofNat 64 (128 * i)) kptr wptr
     (blocksState s bs i) ((bs.drop (128 * i)).take 128) Rrest
-    (by rw [List.length_take, List.length_drop]; omega) hml_sub fun ml2 hml2 => by
+    (by rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' hoff)])
+    hml_sub fun ml2 hml2 => by
       fsteps_straight; rw [block512_slice_eq bs (128 * i) hoff, hRrest] at hml2
       have hm_data : (array64 st (blocksState s bs (i + 1)).toList ⋆ bytes data bs ⋆
           array64 kptr k512Words ⋆ region wptr 128 ⋆ R) ml2 := by
@@ -825,8 +925,10 @@ public theorem sha512CompressBlocks_wp {Γ : Env}
       have haddr : (data + BitVec.ofNat 64 (128 * i)) + (128 : BitVec 64) =
           data + BitVec.ofNat 64 (128 * (i + 1)) := by
         rw [BitVec.add_assoc]; congr 1
-        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      rw [haddr, bv64_add1_eq hlt264]; exact ih (i + 1) ml2 (by omega) ⟨by omega, hm_data⟩
+        rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, ← BitVec.ofNat_add,
+          Nat.mul_succ]
+      rw [haddr, bv64_add1_eq hlt264]
+      exact ih (i + 1) ml2 (n_sub_lt hlt) ⟨Nat.succ_le_of_lt hlt, hm_data⟩
 private theorem store_u64_be_112_120 {buf : BitVec 64} {pfx sfx : List UInt8}
     {hi lo : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hp : pfx.length = 112) (hs : sfx.length = 16) (hm : (bytes buf (pfx ++ sfx) ⋆ R) m) :
@@ -836,12 +938,12 @@ private theorem store_u64_be_112_120 {buf : BitVec 64} {pfx sfx : List UInt8}
         (storeMem m1 i64 (buf + 120#64) (bswapBits lo)) := by
   have h0len : (pfx ++ sfx).length = 128 := by simp [hp, hs]
   have hs1 := store_bytes_u64_be (base := buf) (bs := pfx ++ sfx) (off := 112) hi (R := R)
-    (by omega) (by rw [h0len]; decide) hm
+    (h0len.symm ▸ d_true rfl) (h0len.symm ▸ d_true rfl) hm
   have h1len : ((pfx ++ sfx).take 112 ++ u64ToBytesBE hi ++ (pfx ++ sfx).drop 120).length = 128 :=
     by simp [List.length_take, List.length_drop, u64ToBytesBE_length, h0len]
   have hs2 := store_bytes_u64_be (base := buf)
     (bs := (pfx ++ sfx).take 112 ++ u64ToBytesBE hi ++ (pfx ++ sfx).drop 120)
-    (off := 120) lo (R := R) (by omega) (by rw [h1len]; decide) hs1.2
+    (off := 120) lo (R := R) (h1len.symm ▸ d_true rfl) (h1len.symm ▸ d_true rfl) hs1.2
   rw [store112_120_step pfx sfx hp hs hi lo] at hs2; exact ⟨hs1.1, hs2.1, hs2.2⟩
 /-- Workspace size (in bytes) required by `sha512_finalize_tail`. -/
 @[expose] public def finalizeWorkBytes : Nat := 256
@@ -886,20 +988,24 @@ public theorem sha512FinalizeTail_wp {Γ : Env}
     (by rw [hbuf_len]; decide) hm_buf fun m1 hm1 => ?_
   rw [show List.replicate (8 * (16#64 : BitVec 64).toNat) (0 : UInt8) ++ bufBs.drop (8 * (16#64 :
       BitVec 64).toNat) = List.replicate 128 0 by
-    simp only [show (16#64 : BitVec 64).toNat = 16 by decide, Nat.reduceMul]
-    rw [List.drop_of_length_le (by omega), List.append_nil]] at hm1
+    simp only [show (16#64 : BitVec 64).toNat = 16 from rfl, Nat.reduceMul]
+    rw [List.drop_of_length_le (hbuf_len ▸ Nat.le_refl 128), List.append_nil]] at hm1
   refine wp_copyBytesK (wk + 128) tail tlen _ (List.replicate 128 0) tailBs m1 (R := array64 st
-      s.toList ⋆ array64 kptr k512Words ⋆ region wk 128 ⋆ R) (by simp [htlen]; omega)
-    (by simp [htlen]) (by simp) (by omega) (fperm% hm1) fun m2 hm2 => ?_
+      s.toList ⋆ array64 kptr k512Words ⋆ region wk 128 ⋆ R)
+    (by rw [List.length_replicate, htlen]; exact Nat.le_of_lt hlt128)
+    (by rw [htlen]; exact Nat.le_refl _) (by simp)
+    (Nat.le_of_lt (Nat.lt_trans hlt128 (d_true rfl))) (fperm% hm1) fun m2 hm2 => ?_
   rw [show tailBs.take tlen.toNat ++ (List.replicate 128 (0 : UInt8)).drop tlen.toNat = tailBs ++
     (List.replicate 128 (0 : UInt8)).drop tailBs.length by rw [htlen, List.take_of_length_le
       (Nat.le_refl _)]] at hm2
   fsteps_straight
   have hbuf2_len :
       (tailBs ++ (List.replicate 128 (0 : UInt8)).drop tailBs.length).length = 128 := by
-    simp [List.length_append, List.length_drop]; omega
+    rw [List.length_append, List.length_drop, List.length_replicate,
+      Nat.add_sub_of_le (Nat.le_of_lt hlt128)]
   have htlen_bv : tlen = BitVec.ofNat 64 tailBs.length := by
-    apply BitVec.eq_of_toNat_eq; rw [htlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    apply BitVec.eq_of_toNat_eq
+    rw [htlen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hlt128 (d_true rfl))]
   have hst80 := store_bytes_u8 (base := wk + 128) (bs := tailBs ++ (List.replicate 128
       (0 : UInt8)).drop tailBs.length) (i := tailBs.length) 128 (R := bytes tail tailBs ⋆
       array64 st s.toList ⋆ array64 kptr k512Words ⋆ region wk 128 ⋆ R) (by rw [hbuf2_len]; exact
@@ -909,13 +1015,16 @@ public theorem sha512FinalizeTail_wp {Γ : Env}
     totalBytes.toNat)
   refine wp_st_imm hst80.1 ?_; fsteps_straight; rw [shl_three, bv64_ushiftRight61_eq totalBytes]
   refine wp_jnz_var (fun hc => ?_) (fun hc => ?_)
-  · have hlt112 : tailBs.length < 112 := htlen ▸ (bv64_ult_const (by decide)).1 hc
+  · have hlt112 : tailBs.length < 112 := htlen ▸ (bv64_ult_const (d_true rfl)).1 hc
     let rawPfx := tailBs ++ [0x80] ++ List.replicate (111 - tailBs.length) 0
-    have hraw_p : rawPfx.length = 112 := by simp [rawPfx]; omega
+    have hraw_p : rawPfx.length = 112 := by
+      simp only [rawPfx, List.length_append, List.length_singleton, List.length_replicate]
+      rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ hlt112)]
     have hb0_eq : tailBs ++ [0x80] ++ List.replicate (127 - tailBs.length) 0 =
         rawPfx ++ List.replicate 16 0 := by
-      dsimp only [rawPfx]; rw [show 127 - tailBs.length = (111 - tailBs.length) + 16 by omega,
-        replicate_add]; simp [List.append_assoc]
+      dsimp only [rawPfx]
+      rw [Nat.sub_add_comm (n := 111) (m := 16) (Nat.le_of_lt_succ hlt112), replicate_add]
+      simp [List.append_assoc]
     have hst_len := store_u64_be_112_120 (buf := wk + 128) hraw_p (sfx := List.replicate 16 0)
       List.length_replicate (hi := hi) (lo := lo) (hb0_eq ▸ hst80.2)
     have hfin : sha512FinalizeTail s tailBs totalBytes.toNat = sha512Compress s ((packPaddedBlock
@@ -926,9 +1035,11 @@ public theorem sha512FinalizeTail_wp {Γ : Env}
       (by simp [hraw_p, u64ToBytesBE_length])
       (by rw [hfin, finalizeTail_bytes_short tailBs hlt112 hi lo])
       (fperm% hst_len.2.2) (fun mf hmf => hQ mf (fperm% hmf))))
-  · have hge112 : 112 ≤ tailBs.length := htlen ▸ (bv64_ult_const (by decide)).2 hc
+  · have hge112 : 112 ≤ tailBs.length := htlen ▸ (bv64_ult_const (d_true rfl)).2 hc
     let b1 := tailBs ++ [0x80] ++ List.replicate (127 - tailBs.length) 0
-    have hb1_len : b1.length = 128 := by simp [b1]; omega
+    have hb1_len : b1.length = 128 := by
+      simp only [b1, List.length_append, List.length_singleton, List.length_replicate]
+      rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ hlt128)]
     refine wp_compressW_call hCompW st (wk + 128) kptr wk s b1 (bytes tail tailBs ⋆ R) hb1_len
       (by dsimp only [b1]; exact fperm% hst80.2) fun m3 hm3 => ?_
     rw [finalizeTail_bytes_long tailBs hlt128] at hm3
@@ -978,7 +1089,7 @@ private theorem wp_sha512_compress_blocks_step {Γ : Env} {rs : List Ty} {Q : Po
   have hm1_w := sep_region_merge (a := wk256) (n1 := 128) (n2 := 128)
     (R := array64 st st1.toList ⋆ bytes data bs ⋆ array64 kptr k512Words ⋆ R)
     (by decide) (fperm% hm1)
-  rw [bytes_split_at data bs (128 * q) (by omega) hbs_lt] at hm1_w
+  rw [bytes_split_at data bs (128 * q) (Nat.mul_div_le _ 128) hbs_lt] at hm1_w
   have hm1_fin : (array64 st st1.toList ⋆ bytes (data + BitVec.ofNat 64 (128 * q))
       (bs.drop (128 * q)) ⋆ array64 kptr k512Words ⋆ region wk256 finalizeWorkBytes ⋆
       (bytes data (bs.take (128 * q)) ⋆ R)) m1 := by
@@ -1045,7 +1156,8 @@ private theorem wp_sha512_stream_k {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   fsteps_straight; have ⟨_, hrem_s, halign_s⟩ := bv64_stream_split dlen
   have hrem : (dlen &&& (127 : BitVec 64)).toNat =
       (bs.drop (128 * (bs.length / 128))).length := by
-    rw [hrem_s, ← hlen, List.length_drop]; have := Nat.div_add_mod bs.length 128; omega
+    rw [hrem_s, ← hlen, List.length_drop]
+    exact (Nat.sub_eq_of_eq_add' (Nat.div_add_mod bs.length 128).symm).symm
   rw [show data + (dlen &&& ~~~(127 : BitVec 64)) = data + BitVec.ofNat 64 (128 * (bs.length / 128))
     by rw [halign_s, ← hlen]]
   exact wp_sha512_fin_store hFin hStore (out := out) (pfxLen := pfxLen) (s1 := _) (R := R) rfl
@@ -1100,8 +1212,8 @@ private theorem rep0_set_step (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
     (List.replicate i (0 : UInt8) ++ bs.drop i).set i 0 =
       List.replicate (i + 1) 0 ++ bs.drop (i + 1) := by
   have hrep : (List.replicate i (0 : UInt8)).length = i := List.length_replicate
-  rw [List.set_append_right _ _ (by omega), hrep, Nat.sub_self, List.drop_eq_getElem_cons hi,
-    List.set_cons_zero, List.replicate_succ', List.append_assoc]; rfl
+  rw [List.set_append_right _ _ (Nat.le_of_eq hrep), hrep, Nat.sub_self,
+    List.drop_eq_getElem_cons hi, List.set_cons_zero, List.replicate_succ', List.append_assoc]; rfl
 
 public theorem sha512Memzero_wp (Γ : Env) :
     ∀ xs m Q X, sha512MemzeroSpec xs m Q X → Func.wp Γ sha512MemzeroFn.body xs m Q X := by
@@ -1113,33 +1225,39 @@ public theorem sha512Memzero_wp (Γ : Env) :
     fsteps_straight
     simp only [BitVec.toNat_ofNat, Nat.zero_mod, region_zero, List.replicate_zero] at hm hQ
     unfold bytes at hQ; rw [← eq_nil_At buf] at hQ; exact hQ m hm
-  · have hpos : 0 < len.toNat := by
-      have : len.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
+  · have hpos : 0 < len.toNat :=
+      Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz))
     obtain ⟨bs0, hbs0Len, hm0⟩ := sep_region_to_bytes (a := buf) (n := len.toNat) (R := R) hm
     refine wp_jnz_var (fun heq => absurd (beq_iff_eq.mp heq) h0) (fun _ => ?_)
     refine wp_loop_break_group (fun () mEnd => (bytes buf (List.replicate len.toNat 0) ⋆ R) mEnd)
       (fun rem (iv, ()) mL => ∃ i : Nat, i < len.toNat ∧ rem = len.toNat - i ∧ iv = BitVec.ofNat
         64 i ∧ (bytes buf (List.replicate i 0 ++ bs0.drop i) ⋆ R) mL) (fun _ () mEnd hEnd => by
           dsimp only [Blocks.get_here]; fsteps_straight; exact hQ mEnd hEnd) ?_
-      (fun _ L _ hL => by fsteps_straight; exact hL len.toNat (0#64, ()) m ⟨0, hpos, by omega, rfl,
-        by simpa using hm0⟩)
+      (fun _ L _ hL => by fsteps_straight; exact hL len.toNat (0#64, ()) m ⟨0, hpos,
+        (Nat.sub_zero _).symm, rfl, by simpa using hm0⟩)
     rintro B L rem ⟨iv, ⟨⟩⟩ mL hB hL ⟨i, hilt, hrem, rfl, hmL⟩
     dsimp only [Blocks.get_here]; fsteps_straight
     have hcurLen : (List.replicate i (0 : UInt8) ++ bs0.drop i).length = len.toNat := by
-      simp [hbs0Len]; omega
-    obtain ⟨hok, hmNext⟩ := store_bytes_u8 (i := i) 0#8 (by rw [hcurLen]; exact hilt)
-      (by rw [hcurLen]; exact hlenFit) hmL
-    rw [show (⟨0#8⟩ : UInt8) = (0 : UInt8) from rfl, rep0_set_step bs0 i (by omega)] at hmNext
+      rw [List.length_append, List.length_replicate, List.length_drop, hbs0Len,
+        Nat.add_sub_of_le (Nat.le_of_lt hilt)]
+    obtain ⟨hok, hmNext⟩ := store_bytes_u8 (i := i) 0#8 (hcurLen.symm ▸ hilt)
+      (hcurLen.symm ▸ hlenFit) hmL
+    rw [show (⟨0#8⟩ : UInt8) = (0 : UInt8) from rfl, rep0_set_step bs0 i (hbs0Len.symm ▸ hilt)]
+      at hmNext
     have hlt264 : i < 2 ^ 64 := Nat.lt_trans hilt len.isLt
+    have hlt264' : i + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hilt) len.isLt
     refine wp_st_imm hok ?_; fsteps_straight
     rw [bv64_add1_eq hlt264, show (BitVec.ofNat 64 (i + 1)).ult len = decide (i + 1 < len.toNat) by
-      rw [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 64)]]
+      rw [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt264']]
     refine wp_jnz_var (fun hlt => ?_) (fun hge => ?_)
     · fsteps_straight
-      exact hL (len.toNat - (i + 1)) _ _ (by have := of_decide_eq_true hlt; omega)
+      exact hL (len.toNat - (i + 1)) _ _ (hrem.symm ▸ n_sub_lt hilt)
         ⟨i + 1, of_decide_eq_true hlt, rfl, rfl, hmNext⟩
-    · fsteps_straight; have heq : i + 1 = len.toNat := by have := of_decide_eq_false hge; omega
-      rw [heq, List.drop_of_length_le (by omega), List.append_nil] at hmNext; exact hB () _ hmNext
+    · fsteps_straight
+      have heq : i + 1 = len.toNat :=
+        Nat.le_antisymm (Nat.succ_le_of_lt hilt) (Nat.le_of_not_lt (of_decide_eq_false hge))
+      rw [heq, List.drop_of_length_le (hbs0Len ▸ Nat.le_refl _), List.append_nil] at hmNext
+      exact hB () _ hmNext
 
 public theorem stepMemzero512_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hZero : Γ.Has "sha512_memzero" sha512MemzeroSpec) {buf len : BitVec 64} {n : Nat}
@@ -1202,15 +1320,14 @@ public theorem sha512Hash_wp {Γ : Env} (hInitK : Γ.Has "sha512_init_k" sha512I
   rintro ⟨out, msg, mlen, wk, ⟨⟩⟩ m Q X hspec
   refine sha512HashWiped_wp hInitK hHashK hZero _ m Q X ?_
   dsimp only [sha512HashWipedSpec, sha512HashSpec] at hspec ⊢
-  split at hspec
-  · next hok =>
-    rw [ite_eq_left hok]; rcases hspec with ⟨bs, R, hbs, hm, hQ⟩
+  by_cases hok : mlen.toNat < maxMsgBytes
+  · rw [ite_eq_left hok] at hspec ⊢; rcases hspec with ⟨bs, R, hbs, hm, hQ⟩
     refine ⟨bs, R, hbs, hm, fun m' hm' => hQ m' ?_⟩
     have hr := sep_bytes_to_region (a := wk) (n := hashWorkBytes)
       (R := bytes out (sha512 bs) ⋆ bytes msg bs ⋆ R) List.length_replicate
       (fperm% hm')
     exact fperm% hr
-  · next hno => rwa [ite_eq_right hno]
+  · rw [ite_eq_right hok] at hspec ⊢; exact hspec
 /-! ### 4c. HMAC-SHA-512 & HKDF-Extract (`hmac_sha512`, `hkdf_extract_sha512`) -/
 namespace Detail
 
@@ -1349,7 +1466,8 @@ private theorem hmac_norm_key_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       fsteps_straight; rw [hR1] at hm3
       rw [show kbs.take klen.toNat ++ (List.replicate 128 0).drop klen.toNat = k0 by
         dsimp only [k0, hmacNormalizeKey]
-        rw [ite_eq_right (by omega), ← hklen, List.take_length, List.drop_replicate]] at hm3
+        rw [ite_eq_right (Nat.not_lt.mpr hk128), ← hklen, List.take_length,
+          List.drop_replicate]] at hm3
       exact hJ m3 (fperm% hm3)
 
 /-- Specification for `hmac_sha512(out, key, klen, msg, mlen, wk)` (compat `region`). -/
@@ -1413,8 +1531,8 @@ public theorem hmacSha512Wiped_wp {Γ : Env}
       have hk0_len : k0.length = 128 := hmacNormalizeKey_length kbs
       have hm2_z : (bytes (wk + 960) (List.replicate 128 0) ⋆ array64 wk k512Words ⋆
           region (wk + 640) 64 ⋆ region (wk + 704) 256 ⋆ bytes key kbs ⋆ Rext) m2 := by
-        rw [show 8 * (16#64 : BitVec 64).toNat = 128 by decide,
-          List.drop_eq_nil_of_le (by omega : k0Init.length ≤ 128), List.append_nil, hRz] at hm2
+        rw [show 8 * (16#64 : BitVec 64).toNat = 128 from rfl,
+          List.drop_eq_nil_of_le (hk0Init_len ▸ Nat.le_refl 128), List.append_nil, hRz] at hm2
         exact fperm% hm2
       refine wp_join0 (fun mj => (array64 wk k512Words ⋆ bytes (wk + 960) k0 ⋆ region (wk + 640)
           64 ⋆ region (wk + 704) 256 ⋆ bytes key kbs ⋆ Rext) mj) (fun _ mj hmj => ?_)
@@ -1427,8 +1545,9 @@ public theorem hmacSha512Wiped_wp {Γ : Env}
       fsteps_straight; let R_in := bytes (wk + 960) k0 ⋆ region out 64 ⋆ bytes key kbs ⋆ R
       refine wp_sha512_stream_k hBlk hFin hStore (out := wk + 1088) (st := wk + 640)
         (wk256 := wk + 704) (s0 := sI) (tot := mlen + 128#64) (pfxLen := 128) (R := R_in) hmlen
-        (by have : mbs.length < 2 ^ 56 := hmlen ▸ hmok
-            rw [BitVec.toNat_add, ← hmlen]; simp only [BitVec.toNat_ofNat]; omega)
+        (by rw [BitVec.toNat_add, ← hmlen, show (128#64 : BitVec 64).toNat = 128 from rfl]
+            exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right (hmlen ▸ hmok) 128)
+              (d_true rfl)))
         (fperm% [R_in] hm3) fun stIn m5 hstIn hm5 => ?_
       fsteps_straight
       let R_st := region (wk + 704) 256 ⋆ bytes (wk + 1088) stIn.toBytesBE ⋆ bytes msg mbs ⋆
@@ -1498,15 +1617,14 @@ public theorem hmacSha512_wp {Γ : Env}
   rintro ⟨out, key, klen, msg, mlen, wk, ⟨⟩⟩ m Q X hspec
   refine hmacSha512Wiped_wp hInitK hIv hCw hBlk hFin hStore hHashK hZero _ m Q X ?_
   dsimp only [hmacSha512WipedSpec, hmacSha512Spec] at hspec ⊢
-  split at hspec
-  · next hok =>
-    rw [ite_eq_left hok]; rcases hspec with ⟨kbs, mbs, R, hklen, hmlen, hm, hQ⟩
+  by_cases hok : klen.toNat < maxMsgBytes ∧ mlen.toNat < maxMsgBytes
+  · rw [ite_eq_left hok] at hspec ⊢; rcases hspec with ⟨kbs, mbs, R, hklen, hmlen, hm, hQ⟩
     refine ⟨kbs, mbs, R, hklen, hmlen, hm, fun m' hm' => hQ m' ?_⟩
     have hr := sep_bytes_to_region (a := wk) (n := hmacWorkBytes)
       (R := bytes out (hmacSha512 kbs mbs) ⋆ bytes key kbs ⋆ bytes msg mbs ⋆ R)
       List.length_replicate (fperm% hm')
     exact fperm% hr
-  · next hno => rwa [ite_eq_right hno]
+  · rw [ite_eq_right hok] at hspec ⊢; exact hspec
 
 /-- Specification for `hkdf_extract_sha512(prk, salt, slen, ikm, ilen, wk)`. -/
 @[expose] public def hkdfExtractSha512Spec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -1545,7 +1663,11 @@ public theorem store_region_u64 {a : BitVec 64} {len off : Nat} (v : BitVec 64) 
     64 off) v) := by
   obtain ⟨bs, hbs, h⟩ := sep_region_to_bytes hm
   have hst := store_bytes_u64 v (hbs ▸ hoff) (hbs ▸ hle) h
-  exact ⟨hst.1, sep_bytes_to_region (by simp [hbs]; omega) hst.2⟩
+  exact ⟨hst.1, sep_bytes_to_region (by
+    simp only [List.length_append, List.length_cons, List.length_nil,
+      List.length_take_of_le (Nat.le_trans (Nat.le_add_right off 8) (hbs ▸ hoff)),
+      List.length_drop, hbs]
+    exact Nat.add_sub_of_le hoff) hst.2⟩
 
 end Detail
 
