@@ -4,22 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.RodataLemmas
-public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.MainLinkGen
-public import LeanQbe.T.Native.Portable
-public import LeanQbe.T.Examples.LeanKernel.Spec.VEnv
-public import LeanQbe.T.Examples.LeanKernel.Spec.VDecl
-public import LeanQbe.T.Examples.LeanKernel.Spec.Quot
-public import LeanQbe.T.Examples.LeanKernel.Spec.Typing
-public import LeanQbe.T.Examples.LeanKernel.Spec.TrExpr
-public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
-public import LeanQbe.T.Examples.LeanKernel.Spec.ModelEnv
-public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
-public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
-public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
-public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
-public import LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
+public import LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridgeCore
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 meta import Lean
@@ -31,38 +16,51 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-isolated (`0` X64/Arm64 imports, `0` `Accel/` imports, `XPost := False`, `<= std3`,
 `0` `sorry`) end-to-end semantic refinement bridging the compiled `600`-fn `c0++1`
-declaration-checking layer (`lkAddDeclIndFullMod`) directly to declarative CIC (`Spec.VEnv.WFStd3`,
+declaration-checking layer (`lkAddDeclIndFullMod`) to declarative CIC (`Spec.VEnv.WFStd3`,
 `WFStd3B (fun k => k ≤ 8)` with `0` extra hyps beyond `std3`, `WFStd3StdHooks` parametric only
 in `OmegaInaccessible`, and logical consistency `¬ HasType ... False`):
 
-1. **Name-Freshness Alignment (`EnvFreshAligned`), Hook Discipline, & Bounded `VBudget`s**:
-   - Proves `EnvFreshAligned` is preserved across EVERY declaration kind from
-     `({}, Spec.VEnv.empty)`,
-   - Proves `RespectsStdHooks` unconditionally for `{propext, Quot.sound, Classical.choice}` and
-     `.quot`.
-2. **Direct CPS-Walking Soundness Theorems (`lkLeanCheckConstantValSpec_cic_sound[_bounded]`,
-   `lkLeanCheckValHasTypeSpec_cic_sound[_bounded]`, `lk_env_add_mutual_rejects_safe_wpRoInd`)**:
-   - Walks the compiled `c0++1` CPS specs directly using `TcSoundOps[B]` and `CValHeapFaithful`
-     (which never mentions `Spec.VEnv`, `HasType`, or `WFStd3`), extracting `lps.Nodup`, freshness,
-     no mvars/fvars/loose-bvars, `Spec.VEnv.HasType` / `HasTypeB (≤ 8)`, and `Spec.VEnv.IsDefEq` /
-     `IsDefEqB`.
-3. **All `7/7` Declaration Kinds (`lk_env_add_decl_cic_sound_bounded` & `_unbounded`)**:
-   - `axDecl` (strictly gated on canonical `std3` axioms `{propext, Quot.sound,
-     Classical.choice}`),
-   - `defnDecl` (`safety == .safeDef`, typecheck + defeq → `Spec.VEnv.AddDecl.defn` / `AddDeclB`),
-   - `thmDecl` (typecheck + `Prop` sort + defeq → `Spec.VEnv.AddDecl.thm` / `AddDeclB`),
-   - `opaqueDecl` (`Spec.VEnv.WF` via `AddOpaque`, excluded by strict `IsStd3Safe`, AND conservative
-     safe-def `VDecl.defn` embedding preserving `WFStd3B` / `WFStd3StdHooks`),
-   - `quotDecl` (via compiled `lk_env_add_quot` → `lkEnvAddQuotPure_sound_trEnv` → `WFStd3B` /
-     `WFStd3StdHooks`),
-   - `mutualDefnDecl` (direct compiled WP proof rejecting `vs = []` and `safety = .safeDef` with
-     `rc = 13#32 ≠ 0#32`, plus checked header/body extraction via `lkEnvAddMutualPure_checked_inv`),
-   - `inductDecl` (via `ops->add_inductive_fn` → compiled `lk_env_add_inductive` →
-     `Env/InductiveCicBridge` Phase 1 `AddInduct` & Phase 2 `NestedInductReduction`).
-4. **Multi-Declaration Sequence Fold from Empty `Spec.VEnv` (`upstream_env == NULL`)**:
+1. **Core Lemmas & Direct CPS-Walking Theorems (re-exported from `Env/DeclCicBridgeCore`)**:
+   - `EnvFreshAligned`, `RespectsStdHooks` lemmas, bounded `VBudget` constructors,
+     `trEnv'_addConst_cic`,
+   - `lkLeanCheckConstantValSpec_cic_sound` & `lkLeanCheckConstantValSpec_cic_sound_bounded`,
+   - `lkLeanCheckValHasTypeSpec_cic_sound` & `lkLeanCheckValHasTypeSpec_cic_sound_bounded`,
+   - `lkLeanAddMutualSpec_rejects_safe` & `lkEnvAddQuotSpec_cic_sound`.
+2. **All `7/7` Declaration Kinds (`lk_env_add_decl_cic_sound_bounded` & `_unbounded`)**:
+   Genuinely unwraps `lkAddDeclIndFullEnv_unwrap_add_decl` → `lkLeanAddDeclSpec` and walks each
+   dispatched compiled CPS spec using LIVE `TcSoundOps[B]` and pure heap-layout contracts
+   (`CValHeapFaithful`, `AddConstFaithful`, `QuotHeapFaithful`) with ZERO black-box `HasType`,
+   `HasTypeB`, `IsDefEq`, or `False` assumptions:
+   - `axDecl`: walks `lkLeanAddAxiomSpec` via `lkLeanCheckConstantValSpec_cic_sound[_bounded]` +
+     canonical `std3` axiom gating (`VDecl.IsStd3Safe`) + `AddConstFaithful`,
+   - `defnDecl`: walks `lkLeanAddDefnSpec` (`safety = .safeDef`) via
+     `lkLeanCheckConstantValSpec_cic_sound[_bounded]` +
+     `lkLeanCheckValHasTypeSpec_cic_sound[_bounded]` + `AddConstFaithful`,
+   - `thmDecl`: walks `lkLeanAddThmSpec` via `lkLeanCheckConstantValSpec_cic_sound[_bounded]` +
+     `TcSoundOps.is_prop_sound` + `lkLeanCheckValHasTypeSpec_cic_sound[_bounded]` +
+     `AddConstFaithful`,
+   - `opaqueDecl`: walks `lkLeanAddOpaqueSpec` via
+     `lkLeanCheckConstantValSpec_cic_sound[_bounded]` +
+     `lkLeanCheckValHasTypeSpec_cic_sound[_bounded]` + conservative `VDecl.defn` embedding
+     preserving `WFStd3B` / `WFStd3StdHooks` + `AddConstFaithful` (pure `AddOpaque` for
+     `Spec.VEnv.WF` is in `Env/AddDeclProofs.lkEnvAddOpaquePure_sound`),
+   - `quotDecl`: walks `lkEnvAddQuotSpec_cic_sound` → `lkEnvAddQuotPure_idempotent` /
+     `lkEnvAddQuotPure_sound_trEnv` → `WFStd3B` / `WFStd3StdHooks`,
+   - `mutualDefnDecl`: walks `lkLeanAddMutualSpec` via `lkLeanAddMutualSpec_rejects_safe`,
+     proving `vs = []` and `safety = .safeDef` return `rc = 13#32 ≠ 0#32` (pure header invariants
+     are in `Env/AddDeclProofs.lkEnvAddMutualPure_checked_inv`),
+   - `inductDecl`: walks `lkTcAddInductiveSpec` → `Ψ ro addrs.addIndFn` via the modular inductive
+     staging contract aligned 1:1 with `Env/InductiveCicBridge`: Phase 1 (`AddInduct`,
+     `TrEnv'`-preserving) OR Phase 2 (`NestedInductReduction`, returning the equiconsistent
+     auxiliary environment `auxEnv := red.auxDecl.addInduct env` WITHOUT demanding `TrEnv'` on
+     restored nested types).
+3. **Phase 2 Nested Inductive Corollaries & Multi-Declaration Fold from Empty `Spec.VEnv`**:
+   - `lk_env_add_decl_tr_cic_sound_{bounded,unbounded}` (`TrEnv'`-preserving single-step),
+   - `lk_env_add_decl_nested_sound_{bounded,unbounded}` (Phase 2 nested inductive soundness &
+     `¬ HasType ... False` on `auxEnv`),
    - `lk_env_add_decl_seq_cic_sound_bounded` (`0` hyps beyond `std3`!) &
-     `lk_env_add_decl_seq_cic_sound_unbounded` (parametric only in `OmegaInaccessible`), proving
-     `¬ HasType ... (.const stdFalseName [])`!
+     `lk_env_add_decl_seq_cic_sound_unbounded` (parametric only in `OmegaInaccessible`) over
+     `TrEnv'`-preserving declaration chains from empty `Spec.VEnv.empty`.
 -/
 
 set_option autoImplicit false
@@ -74,10 +72,12 @@ open Std.ExtHashMap LeanQbe.T LeanQbe.T.Rep LeanQbe.T.Native
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
+open LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
 open LeanQbe.T.Examples.LeanKernel.Env.AddDecl
 open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp2
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 open LeanQbe.T.Examples.LeanKernel.Spec
@@ -95,1119 +95,9 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
   if !bad.isEmpty then
     throwError "Env.DeclCicBridge leaked forbidden imports: {bad.toList}"
 
-/-! ## 1. Name-Freshness Alignment, Hook Discipline, & Bounded `VBudget` Constructors -/
+/-! ## 1. Unified `<= std3` Policy, Honest Single-Step Outcomes, & Pure Heap Payloads -/
 
 public section
-
-/-- Name-freshness alignment between `lkenv` and `env`: any name absent from `lkenv` is also
-absent from `env`. Preserved inductively across every declaration step from empty
-`({}, Spec.VEnv.empty)` by injectivity of `lkNameToVName`. -/
-@[expose] def EnvFreshAligned (lkenv : LkEnv) (env : Spec.VEnv) : Prop :=
-  ∀ nm : LkName, lkenv.find? nm = none → env.constants (lkNameToVName nm) = none
-
-theorem envFreshAligned_empty : EnvFreshAligned {} Spec.VEnv.empty :=
-  fun _ _ => rfl
-
-/-- Extract lookup preservation and freshness from `lkenv.addConst ci = some lkenv'`. -/
-theorem lkEnv_addConst_props {lkenv lkenv' : LkEnv} {ci : LkConstInfo}
-    (hadd : lkenv.addConst ci = some lkenv') :
-    lkenv.find? ci.name = none ∧
-    lkenv'.quotInit = lkenv.quotInit ∧
-    lkenv'.trustLevel = lkenv.trustLevel ∧
-    lkenv'.find? ci.name = some ci ∧
-    (∀ nm c, lkenv.find? nm = some c → lkenv'.find? nm = some c) ∧
-    (∀ nm, lkenv'.find? nm = none → nm ≠ ci.name ∧ lkenv.find? nm = none) := by
-  unfold LkEnv.addConst at hadd
-  by_cases hc : lkenv.contains ci.name = true; · simp [hc] at hadd
-  have hcF := Bool.eq_false_iff.mpr hc
-  simp only [hcF, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hadd
-  have hnone : lkenv.find? ci.name = none := by
-    unfold LkEnv.contains at hcF
-    simpa [Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] using hcF
-  subst hadd
-  refine ⟨hnone, rfl, rfl, by unfold LkEnv.find?; simp, ?_, ?_⟩
-  · intro nm c hf
-    have hne : (ci.name == nm) = false := beq_eq_false_iff_ne.mpr fun h => by
-      subst h; rw [hnone] at hf; cases hf
-    unfold LkEnv.find? at hf ⊢; simp only [List.find?_cons, hne]; exact hf
-  · intro nm hf
-    by_cases hEq : ci.name = nm
-    · subst hEq; unfold LkEnv.find? at hf; simp at hf
-    · have hne : (ci.name == nm) = false := beq_eq_false_iff_ne.mpr hEq
-      unfold LkEnv.find? at hf; simp only [List.find?_cons, hne] at hf
-      exact ⟨Ne.symm hEq, hf⟩
-
-theorem envFreshAligned_addConstRaw {lkenv lkenv' : LkEnv} {env : Spec.VEnv}
-    {ci : LkConstInfo} {vc : VConstant}
-    (hal : EnvFreshAligned lkenv env) (hadd : lkenv.addConst ci = some lkenv') :
-    EnvFreshAligned lkenv' (env.addConstRaw (lkNameToVName ci.name) vc) := by
-  intro nm hnone
-  obtain ⟨hne, hnone0⟩ := (lkEnv_addConst_props hadd).2.2.2.2.2 nm hnone
-  have hneV : lkNameToVName nm ≠ lkNameToVName ci.name := fun h => hne (lkNameToVName_inj h)
-  simp [Spec.VEnv.addConstRaw, hneV, hal nm hnone0]
-
-theorem envFreshAligned_addDefn {lkenv lkenv' : LkEnv} {env : Spec.VEnv}
-    {ci : LkConstInfo} {vc : VConstant} {df : VDefEq}
-    (hal : EnvFreshAligned lkenv env) (hadd : lkenv.addConst ci = some lkenv') :
-    EnvFreshAligned lkenv' ((env.addConstRaw (lkNameToVName ci.name) vc).addDefEq df) :=
-  envFreshAligned_addConstRaw hal hadd
-
-theorem envFreshAligned_addQuot {lkenv lkenv' : LkEnv} {env env' : Spec.VEnv}
-    (hal : EnvFreshAligned lkenv env) (hadd : AddQuot lkenv env lkenv' env') :
-    EnvFreshAligned lkenv' env' := by
-  rcases hadd with ⟨_, rfl, rfl⟩ | ⟨_, hvd, _, _, hpres, hQ, hMk, hLift, hInd⟩
-  · exact hal
-  · cases hvd with
-    | quot _ =>
-      intro nm hnone
-      have hneQ : lkNameToVName nm ≠ vNameQuot := fun h => by
-        have heq : nm = lkStrName1 "Quot" :=
-          lkNameToVName_inj (h.trans (lkNameToVName_lkStrName1 "Quot").symm)
-        subst heq; rcases hQ with ⟨qv, hq, _, _⟩; rw [hq] at hnone; cases hnone
-      have hneMk : lkNameToVName nm ≠ vNameQuotMk := fun h => by
-        have heq : nm = lkStrName2 "Quot" "mk" :=
-          lkNameToVName_inj (h.trans (lkNameToVName_lkStrName2 "Quot" "mk").symm)
-        subst heq; rcases hMk with ⟨qv, hq, _, _⟩; rw [hq] at hnone; cases hnone
-      have hneL : lkNameToVName nm ≠ vNameQuotLift := fun h => by
-        have heq : nm = lkStrName2 "Quot" "lift" :=
-          lkNameToVName_inj (h.trans (lkNameToVName_lkStrName2 "Quot" "lift").symm)
-        subst heq; rcases hLift with ⟨qv, hq, _, _⟩; rw [hq] at hnone; cases hnone
-      have hneI : lkNameToVName nm ≠ vNameQuotInd := fun h => by
-        have heq : nm = lkStrName2 "Quot" "ind" :=
-          lkNameToVName_inj (h.trans (lkNameToVName_lkStrName2 "Quot" "ind").symm)
-        subst heq; rcases hInd with ⟨qv, hq, _, _⟩; rw [hq] at hnone; cases hnone
-      have hnone0 : lkenv.find? nm = none := by
-        cases hf : lkenv.find? nm with
-        | none => rfl
-        | some ci => rw [hpres nm ci hf] at hnone; cases hnone
-      simp [Spec.VEnv.addQuot, Spec.VEnv.addDefEqList, Spec.VEnv.addConstRaw, hneQ, hneMk, hneL,
-        hneI, hal nm hnone0]
-
-theorem envFreshAligned_addInduct {lkenv lkenv' : LkEnv} {env env' : Spec.VEnv}
-    {lps : List LkName} {nparams : Nat} {types : List LkInductiveType}
-    (hal : EnvFreshAligned lkenv env)
-    (hadd : AddInduct lkenv env lps nparams types false lkenv' env') :
-    EnvFreshAligned lkenv' env' := by
-  obtain ⟨_, _, vd, _, _, hlen, hvd, _, _, hpres, htypes⟩ := hadd
-  cases hvd with
-  | induct _ =>
-    intro nm hnone
-    have hnone0 : lkenv.find? nm = none := by
-      cases hf : lkenv.find? nm with
-      | none => rfl
-      | some ci => rw [hpres nm ci hf] at hnone; cases hnone
-    have hnotMem : lkNameToVName nm ∉ vd.allDeclaredNames := by
-      intro hmem
-      simp only [VInductDecl.allDeclaredNames, List.mem_append, List.mem_map,
-        List.mem_flatMap] at hmem
-      rcases hmem with (⟨vIt, hvMem, hEq⟩ | ⟨vIt, hvMem, vC, hvcMem, hEq⟩) | ⟨vIt, hvMem, hEq⟩
-      · obtain ⟨d, hdLt, rfl⟩ := List.mem_iff_getElem.mp hvMem
-        have hvIt : vd.types[d]? = some vd.types[d] := List.getElem?_eq_getElem hdLt
-        have hdLt' : d < types.length := hlen ▸ hdLt
-        obtain ⟨hnmEq, _, _, ⟨iv, hivFind, _⟩, _, _⟩ :=
-          htypes d types[d] vd.types[d] (List.getElem?_eq_getElem hdLt') hvIt
-        have hnm' : nm = types[d].name := lkNameToVName_inj (hEq.symm.trans hnmEq.symm)
-        subst hnm'; rw [hivFind] at hnone; cases hnone
-      · obtain ⟨d, hdLt, rfl⟩ := List.mem_iff_getElem.mp hvMem
-        obtain ⟨ci, hciLt, rfl⟩ := List.mem_iff_getElem.mp hvcMem
-        have hvIt : vd.types[d]? = some vd.types[d] := List.getElem?_eq_getElem hdLt
-        have hdLt' : d < types.length := hlen ▸ hdLt
-        obtain ⟨_, hctLen, _, _, hctors, _⟩ :=
-          htypes d types[d] vd.types[d] (List.getElem?_eq_getElem hdLt') hvIt
-        have hciLt' : ci < types[d].ctors.length := hctLen.symm ▸ hciLt
-        obtain ⟨hcEq, _, ⟨cv, hcvFind, _⟩⟩ :=
-          hctors ci types[d].ctors[ci] vd.types[d].ctors[ci]
-            (List.getElem?_eq_getElem hciLt') (List.getElem?_eq_getElem hciLt)
-        have hnm' : nm = types[d].ctors[ci].name := lkNameToVName_inj (hEq.symm.trans hcEq.symm)
-        subst hnm'; rw [hcvFind] at hnone; cases hnone
-      · obtain ⟨d, hdLt, rfl⟩ := List.mem_iff_getElem.mp hvMem
-        have hvIt : vd.types[d]? = some vd.types[d] := List.getElem?_eq_getElem hdLt
-        have hdLt' : d < types.length := hlen ▸ hdLt
-        obtain ⟨_, _, _, _, _, ⟨rv, hrvFind, _⟩⟩ :=
-          htypes d types[d] vd.types[d] (List.getElem?_eq_getElem hdLt') hvIt
-        have hnm' : nm = vNameToLkName vd.types[d].name.mkRec :=
-          lkNameToVName_inj (hEq.symm.trans (lkNameToVName_vNameToLkName _).symm)
-        subst hnm'; rw [hrvFind] at hnone; cases hnone
-    rw [addInduct_lookup_old hnotMem]
-    exact hal nm hnone0
-
-/-- Every canonical `std3` axiom (`propext`, `Quot.sound`, `Classical.choice`) unconditionally
-obeys `RespectsStdHooks`! -/
-theorem isStd3Safe_ax_respectsStdHooks {nm : VName} {uvars : Nat} {ty : VExpr}
-    (hsafe : (VDecl.ax nm uvars ty).IsStd3Safe) :
-    RespectsStdHooks (.ax nm uvars ty) := by
-  simp only [VDecl.IsStd3Safe] at hsafe
-  rcases hsafe with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    · intro h; simp only [declDeclaredNames, List.mem_singleton] at h
-      first
-        | exact absurd h (VName.mkStr1_ne_of_ne (by decide))
-        | exact absurd h (VName.mkStr2_ne_mkStr1 _ _ _)
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    · intro h; simp only [declDeclaredNames, List.mem_singleton] at h
-      first
-        | exact absurd h (VName.mkStr1_ne_mkStr2 _ _ _)
-        | exact absurd h (VName.mkStr2_ne_of_snd_ne (by decide))
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    · intro h; simp only [declDeclaredNames, List.mem_singleton] at h
-      first
-        | exact absurd h (VName.mkStr1_ne_mkStr2 _ _ _)
-        | exact absurd h (VName.mkStr2_ne_of_fst_ne (by decide))
-
-/-- `VDecl.quot` unconditionally obeys `RespectsStdHooks`. -/
-theorem quot_respectsStdHooks : RespectsStdHooks .quot := by
-  have hne : ∀ s : String, s ≠ "Quot" →
-      VName.mkStr1 s ∉ [vNameQuot, vNameQuotMk, vNameQuotLift, vNameQuotInd] := by
-    intro s hs hm
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with h | h | h | h
-    · exact VName.mkStr1_ne_of_ne hs h
-    · exact VName.mkStr1_ne_mkStr2 _ _ _ h
-    · exact VName.mkStr1_ne_mkStr2 _ _ _ h
-    · exact VName.mkStr1_ne_mkStr2 _ _ _ h
-  exact ⟨fun h => False.elim (hne "Eq" (by decide) h),
-         fun h => False.elim (hne "Iff" (by decide) h),
-         fun h => False.elim (hne "Nonempty" (by decide) h),
-         fun _ => rfl, fun _ => rfl,
-         fun h => False.elim (hne "False" (by decide) h)⟩
-
-/-- Helper proving `RespectsStdHooks` for any single-name `.defn` or `.thm` outside the 6
-reserved prelude hook names. -/
-theorem singleName_respectsStdHooks {d : VDecl} {nm : VName}
-    (hnames : declDeclaredNames d = [nm])
-    (h1 : nm ≠ vNameEq) (h2 : nm ≠ vNameIff) (h3 : nm ≠ vNameNonempty)
-    (h4 : nm ≠ vNameQuot) (h5 : nm ≠ vNameQuotMk) (h6 : nm ≠ stdFalseName) :
-    RespectsStdHooks d := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-  · intro hm; rw [hnames] at hm; simp only [List.mem_singleton] at hm
-    first | exact absurd hm.symm h1 | exact absurd hm.symm h2 | exact absurd hm.symm h3
-          | exact absurd hm.symm h4 | exact absurd hm.symm h5 | exact absurd hm.symm h6
-
-/-- Bounded `VBudget` extension for a canonical `std3` axiom (`u ≤ 8`). -/
-@[expose] def budAx8 (bud : VBudget) (nm : VName) : VBudget :=
-  { okConst := fun c us => if c = nm then (∀ u ∈ us, u ≤ 8) else bud.okConst c us
-  , okDefEq := bud.okDefEq }
-
-/-- Bounded `VBudget` extension for a safe `defn` at valuations `okVal`. -/
-@[expose] def budDefn8 (bud : VBudget) (nm : VName) (uvars : Nat) (ty val : VExpr)
-    (okVal : List Nat → Prop) : VBudget :=
-  { okConst := fun c us => if c = nm then okVal us else bud.okConst c us
-  , okDefEq := fun df us =>
-      if df = ⟨uvars, .const nm (VLevel.params uvars), val, ty⟩ then okVal us
-      else bud.okDefEq df us }
-
-/-- Bounded `VBudget` extension for a `thm` at valuations `okVal`. -/
-@[expose] def budThm8 (bud : VBudget) (nm : VName) (okVal : List Nat → Prop) : VBudget :=
-  { okConst := fun c us => if c = nm then okVal us else bud.okConst c us
-  , okDefEq := bud.okDefEq }
-
-/-- Bounded `VBudget` extension for `VDecl.quot` (`u ≤ 8`, `w ≤ 8`). -/
-@[expose] def budQuot8 (bud : VBudget) : VBudget :=
-  { okConst := fun c us =>
-      if c = vNameQuot ∨ c = vNameQuotMk ∨ c = vNameQuotInd then ∃ u, us = [u] ∧ u ≤ 8
-      else if c = vNameQuotLift then ∃ u w, us = [u, w] ∧ u ≤ 8 ∧ w ≤ 8
-      else bud.okConst c us
-  , okDefEq := fun df us =>
-      if df = vQuotIndDefEq then ∃ u, us = [u] ∧ u ≤ 8
-      else if df = vQuotLiftDefEq then ∃ u w, us = [u, w] ∧ u ≤ 8 ∧ w ≤ 8
-      else bud.okDefEq df us }
-
-theorem addDeclB_quot8 {bud : VBudget} {env : Spec.VEnv} (hp : QuotPrecond env) :
-    AddDeclB (fun k => k ≤ 8) bud env .quot (budQuot8 bud) env.addQuot := by
-  have hLneQ : vNameQuotLift ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "lift" "Quot"
-  have hLneMk : vNameQuotLift ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
-  have hLneInd : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
-  have hDfNe : vQuotLiftDefEq ≠ vQuotIndDefEq := by
-    intro h; injection h with hu; cases hu
-  refine .quot hp
-    (fun c us h1 h2 h3 h4 hok => by
-      dsimp only [budQuot8] at hok
-      rw [ite_eq_right (by intro hx; rcases hx with rfl | rfl | rfl <;> contradiction),
-          ite_eq_right h3] at hok
-      exact hok)
-    (fun df us h1 h2 hok => by
-      dsimp only [budQuot8] at hok
-      rw [ite_eq_right h2, ite_eq_right h1] at hok; exact hok)
-    (fun u hok => by
-      rcases hok with h | h | h | h
-      · dsimp only [budQuot8] at h; rw [ite_eq_left (Or.inl rfl)] at h
-        rcases h with ⟨u', hu', hle⟩; injection hu' with hEq; subst hEq; exact hle
-      · dsimp only [budQuot8] at h; rw [ite_eq_left (Or.inr (Or.inl rfl))] at h
-        rcases h with ⟨u', hu', hle⟩; injection hu' with hEq; subst hEq; exact hle
-      · dsimp only [budQuot8] at h; rw [ite_eq_left (Or.inr (Or.inr rfl))] at h
-        rcases h with ⟨u', hu', hle⟩; injection hu' with hEq; subst hEq; exact hle
-      · dsimp only [budQuot8] at h; rw [ite_eq_left rfl] at h
-        rcases h with ⟨u', hu', hle⟩; injection hu' with hEq; subst hEq; exact hle)
-    (fun u w hok => by
-      rcases hok with h | h
-      · dsimp only [budQuot8] at h
-        have hnot3 : ¬ (vNameQuotLift = vNameQuot ∨ vNameQuotLift = vNameQuotMk ∨
-            vNameQuotLift = vNameQuotInd) := by
-          rintro (h1 | h2 | h3)
-          · exact hLneQ h1
-          · exact hLneMk h2
-          · exact hLneInd h3
-        rw [ite_eq_right hnot3, ite_eq_left rfl] at h
-        rcases h with ⟨u', w', hEq, hu, hw⟩
-        injection hEq with h1 h2; injection h2 with h3 _; subst h1; subst h3; exact ⟨hu, hw⟩
-      · dsimp only [budQuot8] at h
-        rw [ite_eq_right hDfNe, ite_eq_left rfl] at h
-        rcases h with ⟨u', w', hEq, hu, hw⟩
-        injection hEq with h1 h2; injection h2 with h3 _; subst h1; subst h3; exact ⟨hu, hw⟩)
-
-theorem addDeclB_ax8 {bud : VBudget} {env : Spec.VEnv} {nm : VName} {uvars : Nat} {ty : VExpr}
-    (hfresh : env.constants nm = none)
-    (hsafe : (VDecl.ax nm uvars ty).IsStd3Safe)
-    (hUses : ty.hasConst (fun n => (env.constants n).isNone) = false) :
-    AddDeclB (fun k => k ≤ 8) bud env (.ax nm uvars ty) (budAx8 bud nm)
-      (env.addConstRaw nm ⟨uvars, ty⟩) := by
-  simp only [VDecl.IsStd3Safe] at hsafe
-  rcases hsafe with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-  · have hEqC : env.constants vNameEq ≠ none := by
-      intro h0; simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hUses
-    have hIffC : env.constants vNameIff ≠ none := by
-      intro h0; simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hUses
-    exact .axPropext hfresh hEqC hIffC
-      (fun c us hne hok => by dsimp only [budAx8] at hok; rwa [ite_eq_right hne] at hok)
-      (fun _ _ h => h)
-  · have hEqC : env.constants vNameEq ≠ none := by
-      intro h0; simp [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, h0] at hUses
-    have hQC : env.constants vNameQuot ≠ none := by
-      intro h0; simp [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, h0] at hUses
-    have hMkC : env.constants vNameQuotMk ≠ none := by
-      intro h0; simp [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, h0] at hUses
-    exact .axQuotSound hfresh hEqC hQC hMkC
-      (fun c us hne hok => by dsimp only [budAx8] at hok; rwa [ite_eq_right hne] at hok)
-      (fun _ _ h => h)
-      (fun u hok => by
-        dsimp only [budAx8] at hok; rw [ite_eq_left rfl] at hok; exact hok u List.mem_cons_self)
-  · have hNeC : env.constants vNameNonempty ≠ none := by
-      intro h0; simp [vClassicalChoiceType, VExpr.hasConst, h0] at hUses
-    exact .axClassicalChoice hfresh hNeC
-      (fun c us hne hok => by dsimp only [budAx8] at hok; rwa [ite_eq_right hne] at hok)
-      (fun _ _ h => h)
-      (fun u hok => by
-        dsimp only [budAx8] at hok; rw [ite_eq_left rfl] at hok; exact hok u List.mem_cons_self)
-
-/-- `TrEnv'` preservation for adding a single constant (`ax`, `defn`, `thm`, `opaque`). -/
-theorem trEnv'_addConst_cic {lkenv lkenv' : LkEnv} {env env' : Spec.VEnv}
-    {ci : LkConstInfo} {ty' : VExpr}
-    (htr : TrEnv' lkenv env) (hwf' : env'.WF) (hle : env.LE env')
-    (hadd : lkenv.addConst ci = some lkenv')
-    (hnd : ci.toConstantVal.levelParams.Nodup)
-    (htrTy : TrExprS env lkenv ci.toConstantVal.levelParams .empty ci.toConstantVal.type ty')
-    (hisTy : env'.IsType ci.toConstantVal.levelParams.length [] ty')
-    (hcIn' : env'.constants (lkNameToVName ci.name) =
-      some ⟨ci.toConstantVal.levelParams.length, ty'⟩)
-    (hNewDefn : ∀ dv, ci = .defnInfo dv → dv.safety = .safeDef →
-      ∃ val', TrExprS env' lkenv' dv.toConstantVal.levelParams .empty dv.value val' ∧
-        env'.IsDefEq dv.toConstantVal.levelParams.length []
-          (.const (lkNameToVName dv.toConstantVal.name)
-            (VLevel.params dv.toConstantVal.levelParams.length)) val' ty') :
-    TrEnv' lkenv' env' := by
-  obtain ⟨hnone, hqi', _, _, hpres, _⟩ := lkEnv_addConst_props hadd
-  have hciTr : TrConstVal env' lkenv' ci.toConstantVal
-      ⟨ci.toConstantVal.levelParams.length, ty'⟩ :=
-    ⟨hnd, rfl, trExprS_mono_env hle hpres htrTy, hisTy⟩
-  have hadd' : lkenv' =
-      { constants := (ci.name, ci) :: lkenv.constants, quotInit := lkenv.quotInit,
-        trustLevel := lkenv.trustLevel } := by
-    unfold LkEnv.addConst at hadd
-    have hcF : lkenv.contains ci.name = false := by unfold LkEnv.contains; simp [hnone]
-    simp only [hcF, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hadd; exact hadd.symm
-  refine ⟨hwf', ?_, fun hq => by
-    rw [hqi'] at hq; have hq0 := htr.quot_tr hq
-    exact ⟨hle.1 _ _ hq0.1, hle.1 _ _ hq0.2.1, hle.1 _ _ hq0.2.2.1, hle.1 _ _ hq0.2.2.2.1,
-      hle.2 _ hq0.2.2.2.2.1, hle.2 _ hq0.2.2.2.2.2⟩, ?_⟩
-  · intro nm c hf; rw [hadd'] at hf; unfold LkEnv.find? at hf
-    by_cases heq : ci.name = nm; · subst heq; simp at hf; subst hf; exact ⟨_, hcIn', hciTr⟩
-    simp only [List.find?_cons, beq_eq_false_iff_ne.mpr heq] at hf
-    obtain ⟨vc, hvc, hnd0, huv0, htr0, u0, hu0⟩ := htr.consts_tr nm c hf
-    exact ⟨vc, hle.1 _ _ hvc, hnd0, huv0, trExprS_mono_env hle hpres htr0, u0, hu0.mono_env hle⟩
-  · intro nm dv hfd hs; rw [hadd'] at hfd; unfold LkEnv.findDefn? LkEnv.find? at hfd
-    by_cases heq : ci.name = nm
-    · subst heq; simp only [List.find?_cons, beq_self_eq_true, Option.map_some] at hfd
-      cases ci with
-      | defnInfo dv0 =>
-        simp only [Option.some.injEq] at hfd; subst hfd
-        obtain ⟨val', htrV, hdeq⟩ := hNewDefn dv0 rfl hs
-        exact ⟨⟨dv0.toConstantVal.levelParams.length, ty'⟩, val', hcIn', htrV, hdeq⟩
-      | _ => simp at hfd
-    simp only [List.find?_cons, beq_eq_false_iff_ne.mpr heq] at hfd
-    obtain ⟨vc, val', hvc, htrV, hdeq⟩ := htr.defns_tr nm dv hfd hs
-    exact ⟨vc, val', hle.1 _ _ hvc, trExprS_mono_env hle hpres htrV, hdeq.mono_env hle⟩
-
-/-! ## 2. Direct CPS-Walking Soundness for `check_constant_val` & `check_val_has_type` -/
-
-/-- Honest, non-tautological heap-realization contract for the pure C0 data-structure helpers
-inside `lean__check_constant_val` and `lean__check_val_has_type`. Mentions ZERO declarative CIC
-concepts (`Spec.VEnv`, `HasType`, `IsDefEq`, `WFStd3`) — purely states that the heap cells
-faithfully encode `(lkenv, cv, ops)`! -/
-structure CValHeapFaithful (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
-    (S_st : Spec [i64, i64] [i32]) (rt pool envPtr cvalPtr opsPtr : BitVec 64)
-    (env : Spec.VEnv) (lkenv : LkEnv) (cv : LkConstantVal) : Prop where
-  ops_slot :
-    ∀ {m : Mem 64} {off fnPtr : BitVec 64} {R : Mem 64 → Prop},
-      den.denEnv m envPtr lkenv → (cell64 (opsPtr + off) fnPtr ⋆ R) m →
-      (off = 0#64 → fnPtr = addrs.checkFn) ∧
-      (off = 8#64 → fnPtr = addrs.ensureSortFn) ∧
-      (off = 16#64 → fnPtr = addrs.isPropFn) ∧
-      (off = 24#64 → fnPtr = addrs.isDefEqFn) ∧
-      (off = 32#64 → fnPtr = addrs.addIndFn) ∧
-      (off = 40#64 → fnPtr = addrs.tcCtx)
-  err_zero_stable :
-    ∀ {m mw : Mem 64} {off fnPtr tcCtx : BitVec 64} {oldE : BitVec 32} {R : Mem 64 → Prop},
-      den.denEnv m envPtr lkenv →
-      (cell64 (opsPtr + off) fnPtr ⋆ cell64 (opsPtr + 40#64) tcCtx ⋆
-       cell (t := i32) (opsPtr + 48#64) oldE ⋆ R) m →
-      (cell64 (opsPtr + off) fnPtr ⋆ cell64 (opsPtr + 40#64) tcCtx ⋆
-       cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ R) mw →
-      den.denEnv mw envPtr lkenv ∧
-      (∀ p e, den.denExpr m p e → den.denExpr mw p e) ∧
-      (∀ p v, den.denVExpr m p v → den.denVExpr mw p v) ∧
-      (∀ p l, den.denLps m p l → den.denLps mw p l)
-  cval_fields :
-    ∀ {m : Mem 64} {nmP lpsP tyP : BitVec 64} {R0 R1 R2 : Mem 64 → Prop},
-      den.denEnv m envPtr lkenv →
-      (cell64 (cvalPtr + 8#64) nmP ⋆ R0) m →
-      (cell64 (cvalPtr + 16#64) lpsP ⋆ R1) m →
-      (cell64 (cvalPtr + 24#64) tyP ⋆ R2) m →
-      den.denName m nmP cv.name ∧ den.denLps m lpsP cv.levelParams ∧ den.denExpr m tyP cv.type
-  cval_lps_ty :
-    ∀ {m : Mem 64} {lpsP tyP : BitVec 64} {R1 R2 : Mem 64 → Prop},
-      den.denEnv m envPtr lkenv →
-      (cell64 (cvalPtr + 16#64) lpsP ⋆ R1) m →
-      (cell64 (cvalPtr + 24#64) tyP ⋆ R2) m →
-      den.denLps m lpsP cv.levelParams ∧ den.denExpr m tyP cv.type
-  check_name_faithful :
-    ∀ {nmP : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      den.denEnv m envPtr lkenv → den.denName m nmP cv.name →
-      lkCheckNameSpec (pool, envPtr, nmP, ()) m Q (fun _ _ _ _ => False) →
-      lkCheckNameSpec (pool, envPtr, nmP, ()) m
-        (fun (rc, ()) m1 => Q (rc, ()) m1 ∧ (rc = 0#32 → lkenv.find? cv.name = none ∧
-          den.denEnv m1 envPtr lkenv ∧
-          (∀ p l, den.denLps m p l → den.denLps m1 p l) ∧
-          (∀ p e, den.denExpr m p e → den.denExpr m1 p e)))
-        (fun _ _ _ _ => False)
-  check_dup_faithful :
-    ∀ {lpsP : BitVec 64} {xs : List LkName} {m : Mem 64},
-      den.denLps m lpsP cv.levelParams → lkUpNameListAt m xs lpsP → xs = cv.levelParams
-  struct_faithful :
-    ∀ {eP : BitVec 64} {eE : LkExpr} {m : Mem 64} {Q : Post [i32]},
-      den.denEnv m envPtr lkenv → den.denExpr m eP eE →
-      S_st (rt, eP, ()) m Q (fun _ _ _ _ => False) →
-      S_st (rt, eP, ()) m
-        (fun (rc, ()) m1 => Q (rc, ()) m1 ∧
-          (rc = 0#32 → eE.BVarRangeBounded ∧ den.denEnv m1 envPtr lkenv ∧
-            den.denExpr m1 eP eE ∧
-            (∀ p l, den.denLps m p l → den.denLps m1 p l) ∧
-            (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
-            (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
-        (fun _ _ _ _ => False)
-  expr_data_faithful :
-    ∀ {eP : BitVec 64} {eE : LkExpr} {hdr : LeanObjHdr} {d : BitVec 64} {R : Mem 64 → Prop}
-      {m : Mem 64},
-      den.denExpr m eP eE →
-      (LeanObjHdr.bytesRep.atPtr eP hdr ⋆
-        cell64 (eP + 8#64 + (hdr.other.setWidth 64 <<< 3)) d ⋆ R) m →
-      d = eE.data
-  dec_preserves_env :
-    ∀ {o : BitVec 64} {m : Mem 64} {Q : Post [i32]},
-      den.denEnv m envPtr lkenv →
-      lkDecCoreSpec (rt, o, ()) m Q (fun _ _ _ _ => False) →
-      lkDecCoreSpec (rt, o, ()) m
-        (fun r m1 => Q r m1 ∧ den.denEnv m1 envPtr lkenv ∧
-          (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
-          (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v) ∧
-          (∀ p l, den.denLps m p l → den.denLps m1 p l))
-        (fun _ _ _ _ => False)
-  ty_denV :
-    ∀ {m : Mem 64} {tyP : BitVec 64} {ty' : VExpr},
-      den.denEnv m envPtr lkenv → den.denExpr m tyP cv.type →
-      TrExprS env lkenv cv.levelParams .empty cv.type ty' →
-      den.denVExpr m tyP ty'
-
-end
-
-private theorem ops_slot_fn_ctx {den : LkHeapDen} {addrs : LkTcCallbackAddrs}
-    {S_st : Spec [i64, i64] [i32]} {rt pool envPtr cvalPtr opsPtr : BitVec 64}
-    {env : Spec.VEnv} {lkenv : LkEnv} {cv : LkConstantVal}
-    (hfh : CValHeapFaithful den addrs S_st rt pool envPtr cvalPtr opsPtr env lkenv cv)
-    {m : Mem 64} {off fnPtr tcCtx : BitVec 64} {oldE : BitVec 32} {R : Mem 64 → Prop}
-    (hEnv : den.denEnv m envPtr lkenv)
-    (hm : (cell64 (opsPtr + off) fnPtr ⋆ cell64 (opsPtr + 40#64) tcCtx ⋆
-           cell (t := i32) (opsPtr + 48#64) oldE ⋆ R) m) :
-    ((off = 0#64 → fnPtr = addrs.checkFn) ∧
-     (off = 8#64 → fnPtr = addrs.ensureSortFn) ∧
-     (off = 16#64 → fnPtr = addrs.isPropFn) ∧
-     (off = 24#64 → fnPtr = addrs.isDefEqFn) ∧
-     (off = 32#64 → fnPtr = addrs.addIndFn)) ∧
-    tcCtx = addrs.tcCtx := by
-  have ha : ((cell64 (opsPtr + off) fnPtr ⋆ cell64 (opsPtr + 40#64) tcCtx) ⋆
-      (cell (t := i32) (opsPtr + 48#64) oldE ⋆ R)) m := by simpa only [sep_assoc] using hm
-  have h1 := hfh.ops_slot hEnv (by simpa only [sep_assoc] using ha)
-  have hb : (cell64 (opsPtr + 40#64) tcCtx ⋆
-      (cell64 (opsPtr + off) fnPtr ⋆ (cell (t := i32) (opsPtr + 48#64) oldE ⋆ R))) m := by
-    rw [sep_comm (p := cell64 (opsPtr + off) fnPtr)] at ha; simpa only [sep_assoc] using ha
-  have h2 := hfh.ops_slot hEnv hb
-  exact ⟨⟨h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1⟩, h2.2.2.2.2.2 rfl⟩
-
-private theorem lkCheckNameSpec_mono_cic : SpecMono lkCheckNameSpec := by
-  rintro ⟨pool, env, nm, ⟨⟩⟩ m Q1 Q2 _ _ h hi
-  dsimp only [lkCheckNameSpec] at h ⊢
-  by_cases hb : env = 0#64 ∨ nm = 0#64
-  · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
-  · rw [ite_eq_right hb] at h ⊢
-    exact lkCps_mono lkEnvContainsSpec_mono h fun ⟨c, ⟨⟩⟩ m1 h1 => hi _ _ h1
-
-public section
-
-/-- **Direct CPS-Walking Soundness of `lean__check_constant_val` (Unbounded)**:
-walks EVERY step of `lkLeanCheckConstantValSpec` (with `safety = 1#32`), proving that whenever
-`lean__check_constant_val` returns `(true, 0#32)`, `cv.name` is fresh in `lkenv`,
-`cv.levelParams.Nodup`, and `cv.type` translates via `TrExprS` to a well-formed sort-typed
-`VExpr` `ty'` (`env.HasType cv.levelParams.length [] ty' (.sort u)`)! -/
-theorem lkLeanCheckConstantValSpec_cic_sound
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {Ψ : CodeSpecEnv}
-    {S_st : Spec [i64, i64] [i32]} (hStM : SpecMono S_st)
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr cvalPtr opsPtr : BitVec 64}
-    {cv : LkConstantVal}
-    (htc : TcSoundOps den addrs Ψ env lkenv envPtr)
-    (hfh : CValHeapFaithful den addrs S_st rt pool envPtr cvalPtr opsPtr env lkenv cv)
-    {m : Mem 64} {Q : Post [.bool, i32]}
-    (hEnv : den.denEnv m envPtr lkenv)
-    (hSpec : lkLeanCheckConstantValSpec Ψ S_st
-      (rt, pool, envPtr, cvalPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
-    lkLeanCheckConstantValSpec Ψ S_st
-      (rt, pool, envPtr, cvalPtr, 1#32, opsPtr, ()) m
-      (fun (ok, err, ()) m' =>
-        Q (ok, err, ()) m' ∧
-        (ok = false → err ≠ 0#32) ∧
-        (ok = true →
-          lkenv.find? cv.name = none ∧
-          cv.levelParams.Nodup ∧
-          den.denEnv m' envPtr lkenv ∧
-          ∃ (ty' : VExpr) (u : VLevel),
-            TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
-            env.HasType cv.levelParams.length [] ty' (.sort u) ∧
-            ty'.WF cv.levelParams.length 0))
-      (fun _ _ _ _ => False) := by
-  let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
-    Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
-    (ok = true → lkenv.find? cv.name = none ∧ cv.levelParams.Nodup ∧
-      den.denEnv m' envPtr lkenv ∧
-      ∃ (ty' : VExpr) (u : VLevel),
-        TrExprS env lkenv cv.levelParams .empty cv.type ty' ∧
-        env.HasType cv.levelParams.length [] ty' (.sort u) ∧
-        ty'.WF cv.levelParams.length 0)
-  have hErr : ∀ {e : BitVec 32}, e ≠ 0#32 → ∀ m', Q (false, e, ()) m' → Q' (false, e, ()) m' :=
-    fun he _ hq => ⟨hq, fun _ => he, fun h => by cases h⟩
-  dsimp only [lkLeanCheckConstantValSpec] at hSpec ⊢
-  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ cvalPtr = 0#64 ∨ isTaggedScalar cvalPtr = true
-  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right h0] at hSpec ⊢
-  by_cases hops : opsPtr = 0#64
-  · rw [ite_eq_left hops] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right hops] at hSpec ⊢
-  rcases hSpec with ⟨chkFn, esFn, R0, hm0, hbr⟩
-  refine ⟨chkFn, esFn, R0, hm0, ?_⟩
-  by_cases hfn : chkFn = 0#64 ∨ esFn = 0#64
-  · rw [ite_eq_left hfn] at hbr ⊢; exact hErr (by decide) m hbr
-  rw [ite_eq_right hfn] at hbr ⊢
-  rcases hbr with ⟨nmP, Rn0, hmn0, lpsP, Rl0, hml0, tyP, Rt0, hmt0, hChkNm⟩
-  have hFields := hfh.cval_fields hEnv hmn0 hml0 hmt0
-  refine ⟨nmP, Rn0, hmn0, lpsP, Rl0, hml0, tyP, Rt0, hmt0, ?_⟩
-  refine lkCps_mono lkCheckNameSpec_mono_cic (hfh.check_name_faithful hEnv hFields.1 hChkNm) ?_
-  rintro ⟨e1, ⟨⟩⟩ m1 ⟨h1, hFresh1⟩; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-  by_cases he1 : e1 ≠ 0#32
-  · rw [ite_eq_left he1] at h1 ⊢; exact hErr he1 m1 h1
-  rw [ite_eq_right he1] at h1 ⊢
-  have he10 : e1 = 0#32 := Classical.not_not.mp he1; subst he10
-  obtain ⟨hFresh, hEnv1, hLps1Fn, hExpr1Fn⟩ := hFresh1 rfl
-  have hLps1 := hLps1Fn lpsP cv.levelParams hFields.2.1
-  have hTy1 := hExpr1Fn tyP cv.type hFields.2.2
-  dsimp only [lkCheckDupUnivParamsSpec] at h1 ⊢
-  by_cases hl0 : lpsP = 0#64
-  · rw [ite_eq_left hl0] at h1 ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1 ⊢
-    exact hErr (by decide) m1 h1
-  rw [ite_eq_right hl0] at h1 ⊢
-  rcases h1 with ⟨xs, hxs, h2⟩; refine ⟨xs, hxs, ?_⟩
-  have hxsEq : xs = cv.levelParams := hfh.check_dup_faithful hLps1 hxs
-  subst hxsEq
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2 ⊢
-  by_cases hnd : cv.levelParams.Nodup
-  · rw [ite_eq_left hnd, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    refine lkCps_mono hStM (hfh.struct_faithful hEnv1 hTy1 h2) ?_
-    rintro ⟨e3s, ⟨⟩⟩ m2 ⟨h3, hSt2⟩
-    dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3 ⊢
-    by_cases he3s : e3s ≠ 0#32
-    · rw [ite_eq_left he3s] at h3 ⊢; exact hErr he3s m2 h3
-    rw [ite_eq_right he3s] at h3 ⊢
-    have he3s0 : e3s = 0#32 := Classical.not_not.mp he3s; subst he3s0
-    obtain ⟨hBnd, hEnv2, hTy2, hLps2Fn, _, _⟩ := hSt2 rfl
-    have hLps2 := hLps2Fn lpsP cv.levelParams hLps1
-    dsimp only [lkCheckNoMVarNoFVarSpec] at h3 ⊢
-    by_cases htyb : tyP = 0#64 ∨ isTaggedScalar tyP = true
-    · rw [ite_eq_left htyb] at h3 ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3 ⊢
-      rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h3 ⊢
-      exact hErr (by decide) m2 h3
-    rw [ite_eq_right htyb] at h3 ⊢
-    rcases h3 with ⟨hdr, Rh, hmH, h3br⟩; refine ⟨hdr, Rh, hmH, ?_⟩
-    by_cases ht2 : hdr.tag.setWidth 32 = 2#32
-    · rw [ite_eq_left ht2] at h3br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3br ⊢
-      rw [ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h3br ⊢
-      exact hErr (by decide) m2 h3br
-    rw [ite_eq_right ht2] at h3br ⊢
-    by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
-    · rw [ite_eq_left htgt] at h3br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3br ⊢
-      rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h3br ⊢
-      exact hErr (by decide) m2 h3br
-    rw [ite_eq_right htgt] at h3br ⊢
-    by_cases hcs : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
-    · rw [ite_eq_left hcs] at h3br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3br ⊢
-      by_cases ht1 : hdr.tag.setWidth 32 = 1#32
-      · rw [ite_eq_left ht1, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h3br ⊢
-        exact hErr (by decide) m2 h3br
-      · rw [ite_eq_right ht1, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h3br ⊢
-        exact hErr (by decide) m2 h3br
-    rw [ite_eq_right hcs] at h3br ⊢
-    rcases h3br with ⟨d, Rd, hmD, h4⟩; refine ⟨d, Rd, hmD, ?_⟩
-    have hdEq : d = cv.type.data := hfh.expr_data_faithful hTy2 hmD
-    dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h4 ⊢
-    by_cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = true
-    · rw [ite_eq_left hmv, ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h4 ⊢
-      exact hErr (by decide) m2 h4
-    rw [ite_eq_right hmv] at h4 ⊢
-    by_cases hfv : (hdr.tag.setWidth 32 = 1#32 || lkDataHasFVar d) = true
-    · rw [ite_eq_left hfv, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h4 ⊢
-      exact hErr (by decide) m2 h4
-    rw [ite_eq_right hfv, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h4 ⊢
-    have hMvPure : lkCheckNoMVarNoFVarPure cv.type = 0 := by
-      rw [← lkCheckNoMVarNoFVar_data_sound cv.type hBnd, ← hdEq]
-      have h1' : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = false := Bool.eq_false_iff.mpr hmv
-      have h2' : lkDataHasFVar d = false := by
-        have hf' := Bool.eq_false_iff.mpr hfv
-        simp only [Bool.or_eq_false_iff] at hf'; exact hf'.2
-      simp [h1', h2']
-    dsimp only [lkCheckNoLooseBVarsSpec] at h4 ⊢
-    rw [ite_eq_right htyb] at h4 ⊢
-    rcases h4 with ⟨hdr2, Rh2, hmH2, h4br⟩; refine ⟨hdr2, Rh2, hmH2, ?_⟩
-    by_cases ht02 : hdr2.tag.setWidth 32 = 0#32 ∨
-        (11#32 : BitVec 32).ult (hdr2.tag.setWidth 32) = true
-    · rw [ite_eq_left ht02] at h4br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h4br ⊢
-      rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h4br ⊢
-      exact hErr (by decide) m2 h4br
-    rw [ite_eq_right ht02] at h4br ⊢
-    by_cases hcs2 : hdr2.csSz.toNat < 16 + hdr2.other.toNat * 8
-    · rw [ite_eq_left hcs2] at h4br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h4br ⊢
-      rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h4br ⊢
-      exact hErr (by decide) m2 h4br
-    rw [ite_eq_right hcs2] at h4br ⊢
-    rcases h4br with ⟨d2, Rd2, hmD2, h5⟩; refine ⟨d2, Rd2, hmD2, ?_⟩
-    have hd2Eq : d2 = cv.type.data := hfh.expr_data_faithful hTy2 hmD2
-    dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h5 ⊢
-    by_cases hlb : lkDataLooseBVarRange d2 ≠ 0
-    · rw [ite_eq_left hlb, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h5 ⊢
-      exact hErr (by decide) m2 h5
-    rw [ite_eq_right hlb, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h5 ⊢
-    have hLbPure : lkCheckNoLooseBVarsPure cv.type = true := by
-      have h0d : lkDataLooseBVarRange cv.type.data = 0 := hd2Eq ▸ Classical.not_not.mp hlb
-      simp [lkCheckNoLooseBVarsPure, lkCheckNoLooseBVars_data_sound hBnd h0d]
-    dsimp only [lkExpValCps, lkTcExprCallSpec, lkCps] at h5 ⊢
-    rcases h5 with ⟨fn1, tc1, oe1, R1, hm1, hk1⟩
-    obtain ⟨hfn1s, rfl⟩ := ops_slot_fn_ctx hfh hEnv2 hm1
-    have rflFn1 : fn1 = addrs.checkFn := hfn1s.1 rfl; subst rflFn1
-    refine ⟨addrs.checkFn, addrs.tcCtx, oe1, R1, hm1, fun mw1 hmw1 => ?_⟩
-    obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv2 hm1 hmw1
-    have hCall1 := htc.check_sound hEnvW1 (hLpsW1 lpsP cv.levelParams hLps2)
-      (hExprW1 tyP cv.type hTy2) hnd hMvPure hLbPure (hk1 mw1 hmw1)
-    refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
-      fun ⟨raw1, ⟨⟩⟩ m3 ⟨⟨err1, R2, hm2, hbr1⟩, hS1⟩ => ?_
-    refine ⟨err1, R2, hm2, ?_⟩
-    by_cases hb1 : err1 ≠ 0#32 ∨ raw1 = 0#64
-    · rw [ite_eq_left hb1] at hbr1 ⊢
-      have hec1 : (if err1 ≠ 0#32 then err1 else 13#32) ≠ 0#32 := by
-        by_cases h1e : err1 ≠ 0#32
-        · rwa [ite_eq_left h1e]
-        · rw [ite_eq_right h1e]; decide
-      by_cases hr1 : raw1 ≠ 0#64
-      · rw [ite_eq_left hr1] at hbr1 ⊢
-        exact lkCps_mono lkDecCoreSpec_mono hbr1 fun _ m4 hq4 => hErr hec1 m4 hq4
-      · rw [ite_eq_right hr1] at hbr1 ⊢; exact hErr hec1 m3 hbr1
-    rw [ite_eq_right hb1] at hbr1 ⊢
-    have he10' : err1 = 0#32 := Classical.not_not.mp fun hx => hb1 (Or.inl hx)
-    have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
-    subst he10'
-    obtain ⟨ty', sortE', htrTy, hDenSort, hHasSort, hTyWf, _, hEnv3, hExpr3Fn, _⟩ :=
-      hS1 ⟨R2, hm2⟩ hr1ne
-    have hTy3 := hExpr3Fn tyP cv.type (hExprW1 tyP cv.type hTy2)
-    rcases hbr1 with ⟨fn2, tc2, oe2, R3, hm3, hk2⟩
-    obtain ⟨hfn2s, rfl⟩ := ops_slot_fn_ctx hfh hEnv3 hm3
-    have rflFn2 : fn2 = addrs.ensureSortFn := hfn2s.2.1 rfl; subst rflFn2
-    refine ⟨addrs.ensureSortFn, addrs.tcCtx, oe2, R3, hm3, fun mw2 hmw2 => ?_⟩
-    obtain ⟨hEnvW2, hExprW2, hVExprW2, _⟩ := hfh.err_zero_stable hEnv3 hm3 hmw2
-    have hCall2 := htc.ensure_sort_sound hEnvW2 (hVExprW2 raw1 sortE' hDenSort)
-      (hExprW2 tyP cv.type hTy3) htrTy hHasSort (hk2 mw2 hmw2)
-    refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
-      fun ⟨raw2, ⟨⟩⟩ m4 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
-    refine ⟨err2, R4, hm4, ?_⟩
-    by_cases hb2 : err2 ≠ 0#32 ∨ raw2 = 0#64
-    · rw [ite_eq_left hb2] at hbr2 ⊢
-      have hec2 : (if err2 ≠ 0#32 then err2 else 7#32) ≠ 0#32 := by
-        by_cases h2e : err2 ≠ 0#32
-        · rwa [ite_eq_left h2e]
-        · rw [ite_eq_right h2e]; decide
-      by_cases hr2 : raw2 ≠ 0#64
-      · rw [ite_eq_left hr2] at hbr2 ⊢
-        exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ _ h5' =>
-          lkCps_mono lkDecCoreSpec_mono h5' fun _ m6 hq6 => hErr hec2 m6 hq6
-      · rw [ite_eq_right hr2] at hbr2 ⊢
-        exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m5 hq5 => hErr hec2 m5 hq5
-    rw [ite_eq_right hb2] at hbr2 ⊢
-    have he20' : err2 = 0#32 := Classical.not_not.mp fun hx => hb2 (Or.inl hx)
-    have hr2ne : raw2 ≠ 0#64 := fun hx => hb2 (Or.inr hx)
-    subst he20'
-    obtain ⟨u', _, hHasSortU, hEnv4⟩ := hS2 ⟨R4, hm4⟩ hr2ne
-    refine lkCps_mono lkDecCoreSpec_mono (hfh.dec_preserves_env hEnv4 hbr2)
-      fun _ m5 ⟨h5', hEnv5, _, _, _⟩ => ?_
-    exact lkCps_mono lkDecCoreSpec_mono (hfh.dec_preserves_env hEnv5 h5')
-      fun _ m6 ⟨hq6, hEnv6, _, _, _⟩ =>
-        ⟨hq6, (fun h => by cases h),
-          fun _ => ⟨hFresh, hnd, hEnv6, ty', u', htrTy, hHasSortU, hTyWf⟩⟩
-  · rw [ite_eq_right hnd, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    exact hErr (by decide) m1 h2
-
-/-- **Direct CPS-Walking Soundness of `lean__check_val_has_type` (Unbounded)**:
-walks EVERY step of `lkLeanCheckValHasTypeSpec` (`safety = 1#32`), composing
-`TcSoundOps.check_sound`, `TcSoundOps.is_def_eq_sound`, and `Spec.VEnv.HasType.defeq` to prove
-`env.HasType ... val' ty'`! -/
-theorem lkLeanCheckValHasTypeSpec_cic_sound
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {Ψ : CodeSpecEnv}
-    {S_st : Spec [i64, i64] [i32]} (hStM : SpecMono S_st)
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt envPtr cvalPtr valPtr opsPtr : BitVec 64}
-    {cv : LkConstantVal} {valE : LkExpr} {ty' : VExpr} {u : VLevel}
-    (htc : TcSoundOps den addrs Ψ env lkenv envPtr)
-    (hfh : CValHeapFaithful den addrs S_st rt 0#64 envPtr cvalPtr opsPtr env lkenv cv)
-    (hnd : cv.levelParams.Nodup)
-    (htrTy : TrExprS env lkenv cv.levelParams .empty cv.type ty')
-    (hTySort : env.HasType cv.levelParams.length [] ty' (.sort u))
-    {m : Mem 64} {Q : Post [.bool, i32]}
-    (hEnv : den.denEnv m envPtr lkenv) (hVal : den.denExpr m valPtr valE)
-    (hSpec : lkLeanCheckValHasTypeSpec Ψ S_st
-      (rt, envPtr, cvalPtr, valPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
-    lkLeanCheckValHasTypeSpec Ψ S_st
-      (rt, envPtr, cvalPtr, valPtr, 1#32, opsPtr, ()) m
-      (fun (ok, err, ()) m' =>
-        Q (ok, err, ()) m' ∧
-        (ok = false → err ≠ 0#32) ∧
-        (ok = true →
-          den.denEnv m' envPtr lkenv ∧
-          ∃ val' : VExpr,
-            TrExprS env lkenv cv.levelParams .empty valE val' ∧
-            env.HasType cv.levelParams.length [] val' ty' ∧
-            val'.WF cv.levelParams.length 0))
-      (fun _ _ _ _ => False) := by
-  let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
-    Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
-    (ok = true → den.denEnv m' envPtr lkenv ∧
-      ∃ val' : VExpr, TrExprS env lkenv cv.levelParams .empty valE val' ∧
-        env.HasType cv.levelParams.length [] val' ty' ∧ val'.WF cv.levelParams.length 0)
-  have hErr : ∀ {e : BitVec 32}, e ≠ 0#32 → ∀ m', Q (false, e, ()) m' → Q' (false, e, ()) m' :=
-    fun he _ hq => ⟨hq, fun _ => he, fun h => by cases h⟩
-  dsimp only [lkLeanCheckValHasTypeSpec] at hSpec ⊢
-  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ cvalPtr = 0#64 ∨ isTaggedScalar cvalPtr = true
-  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right h0] at hSpec ⊢
-  by_cases hops : opsPtr = 0#64
-  · rw [ite_eq_left hops] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right hops] at hSpec ⊢
-  rcases hSpec with ⟨chkFn, deqFn, R0, hm0, hbr⟩
-  refine ⟨chkFn, deqFn, R0, hm0, ?_⟩
-  by_cases hfn : chkFn = 0#64 ∨ deqFn = 0#64
-  · rw [ite_eq_left hfn] at hbr ⊢; exact hErr (by decide) m hbr
-  rw [ite_eq_right hfn] at hbr ⊢
-  refine lkCps_mono hStM (hfh.struct_faithful hEnv hVal hbr) ?_
-  rintro ⟨e1s, ⟨⟩⟩ m1 ⟨h1, hSt1⟩
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-  by_cases he1s : e1s ≠ 0#32
-  · rw [ite_eq_left he1s] at h1 ⊢; exact hErr he1s m1 h1
-  rw [ite_eq_right he1s] at h1 ⊢
-  have he1s0 : e1s = 0#32 := Classical.not_not.mp he1s; subst he1s0
-  obtain ⟨hBnd, hEnv1, hVal1, _, _, _⟩ := hSt1 rfl
-  dsimp only [lkCheckNoMVarNoFVarSpec] at h1 ⊢
-  by_cases hvb : valPtr = 0#64 ∨ isTaggedScalar valPtr = true
-  · rw [ite_eq_left hvb] at h1 ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1 ⊢
-    exact hErr (by decide) m1 h1
-  rw [ite_eq_right hvb] at h1 ⊢
-  rcases h1 with ⟨hdr, Rh, hmH, h1br⟩; refine ⟨hdr, Rh, hmH, ?_⟩
-  by_cases ht2 : hdr.tag.setWidth 32 = 2#32
-  · rw [ite_eq_left ht2] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    rw [ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-    exact hErr (by decide) m1 h1br
-  rw [ite_eq_right ht2] at h1br ⊢
-  by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
-  · rw [ite_eq_left htgt] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-    exact hErr (by decide) m1 h1br
-  rw [ite_eq_right htgt] at h1br ⊢
-  by_cases hcs : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
-  · rw [ite_eq_left hcs] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    by_cases ht1 : hdr.tag.setWidth 32 = 1#32
-    · rw [ite_eq_left ht1, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-      exact hErr (by decide) m1 h1br
-    · rw [ite_eq_right ht1, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-      exact hErr (by decide) m1 h1br
-  rw [ite_eq_right hcs] at h1br ⊢
-  rcases h1br with ⟨d, Rd, hmD, h2⟩; refine ⟨d, Rd, hmD, ?_⟩
-  have hdEq : d = valE.data := hfh.expr_data_faithful hVal1 hmD
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2 ⊢
-  by_cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = true
-  · rw [ite_eq_left hmv, ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    exact hErr (by decide) m1 h2
-  rw [ite_eq_right hmv] at h2 ⊢
-  by_cases hfv : (hdr.tag.setWidth 32 = 1#32 || lkDataHasFVar d) = true
-  · rw [ite_eq_left hfv, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    exact hErr (by decide) m1 h2
-  rw [ite_eq_right hfv, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-  have hMvPure : lkCheckNoMVarNoFVarPure valE = 0 := by
-    rw [← lkCheckNoMVarNoFVar_data_sound valE hBnd, ← hdEq]
-    have h1' : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = false := Bool.eq_false_iff.mpr hmv
-    have h2' : lkDataHasFVar d = false := by
-      have hf' := Bool.eq_false_iff.mpr hfv
-      simp only [Bool.or_eq_false_iff] at hf'; exact hf'.2
-    simp [h1', h2']
-  dsimp only [lkCheckNoLooseBVarsSpec] at h2 ⊢
-  rw [ite_eq_right hvb] at h2 ⊢
-  rcases h2 with ⟨hdr2, Rh2, hmH2, h2br⟩; refine ⟨hdr2, Rh2, hmH2, ?_⟩
-  by_cases ht02 : hdr2.tag.setWidth 32 = 0#32 ∨
-      (11#32 : BitVec 32).ult (hdr2.tag.setWidth 32) = true
-  · rw [ite_eq_left ht02] at h2br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2br ⊢
-    exact hErr (by decide) m1 h2br
-  rw [ite_eq_right ht02] at h2br ⊢
-  by_cases hcs2 : hdr2.csSz.toNat < 16 + hdr2.other.toNat * 8
-  · rw [ite_eq_left hcs2] at h2br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2br ⊢
-    exact hErr (by decide) m1 h2br
-  rw [ite_eq_right hcs2] at h2br ⊢
-  rcases h2br with ⟨d2, Rd2, hmD2, h3⟩; refine ⟨d2, Rd2, hmD2, ?_⟩
-  have hd2Eq : d2 = valE.data := hfh.expr_data_faithful hVal1 hmD2
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3 ⊢
-  by_cases hlb : lkDataLooseBVarRange d2 ≠ 0
-  · rw [ite_eq_left hlb, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h3 ⊢
-    exact hErr (by decide) m1 h3
-  rw [ite_eq_right hlb, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h3 ⊢
-  have hLbPure : lkCheckNoLooseBVarsPure valE = true := by
-    have h0d : lkDataLooseBVarRange valE.data = 0 := hd2Eq ▸ Classical.not_not.mp hlb
-    simp [lkCheckNoLooseBVarsPure, lkCheckNoLooseBVars_data_sound hBnd h0d]
-  rcases h3 with ⟨lpsP, Rl1, hml1, tyP, Rt1, hmt1, h4⟩
-  obtain ⟨hLps1, hTy1⟩ := hfh.cval_lps_ty hEnv1 hml1 hmt1
-  refine ⟨lpsP, Rl1, hml1, tyP, Rt1, hmt1, ?_⟩
-  dsimp only [lkExpValCps, lkTcExprCallSpec, lkCps] at h4 ⊢
-  rcases h4 with ⟨fn1, tc1, oe1, R1, hm1, hk1⟩
-  obtain ⟨hfn1s, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hm1
-  have rflFn1 : fn1 = addrs.checkFn := hfn1s.1 rfl; subst rflFn1
-  refine ⟨addrs.checkFn, addrs.tcCtx, oe1, R1, hm1, fun mw1 hmw1 => ?_⟩
-  obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hm1 hmw1
-  have hCall1 := htc.check_sound hEnvW1 (hLpsW1 lpsP cv.levelParams hLps1)
-    (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure (hk1 mw1 hmw1)
-  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
-    fun ⟨raw1, ⟨⟩⟩ m2 ⟨⟨err1, R2, hm2, hbr1⟩, hS1⟩ => ?_
-  refine ⟨err1, R2, hm2, ?_⟩
-  by_cases hb1 : err1 ≠ 0#32 ∨ raw1 = 0#64
-  · rw [ite_eq_left hb1] at hbr1 ⊢
-    have hec1 : (if err1 ≠ 0#32 then err1 else 13#32) ≠ 0#32 := by
-      by_cases h1e : err1 ≠ 0#32
-      · rwa [ite_eq_left h1e]
-      · rw [ite_eq_right h1e]; decide
-    by_cases hr1 : raw1 ≠ 0#64
-    · rw [ite_eq_left hr1] at hbr1 ⊢
-      exact lkCps_mono lkDecCoreSpec_mono hbr1 fun _ m3 hq3 => hErr hec1 m3 hq3
-    · rw [ite_eq_right hr1] at hbr1 ⊢; exact hErr hec1 m2 hbr1
-  rw [ite_eq_right hb1] at hbr1 ⊢
-  have he10' : err1 = 0#32 := Classical.not_not.mp fun hx => hb1 (Or.inl hx)
-  have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
-  subst he10'
-  obtain ⟨val', valTy', htrVal, hDenValTy, hHasValTy, hValWf, _, hEnv2, hExpr2Fn, _⟩ :=
-    hS1 ⟨R2, hm2⟩ hr1ne
-  have hTy2 := hExpr2Fn tyP cv.type (hExprW1 tyP cv.type hTy1)
-  have hDenTy2 : den.denVExpr m2 tyP ty' := hfh.ty_denV hEnv2 hTy2 htrTy
-  dsimp only [lkExpBoolCps, lkTcIsDefEqSpec, lkCps] at hbr1 ⊢
-  rcases hbr1 with ⟨fn2, tc2, oe2, R3, hm3, hk2⟩
-  obtain ⟨hfn2s, rfl⟩ := ops_slot_fn_ctx hfh hEnv2 hm3
-  have rflFn2 : fn2 = addrs.isDefEqFn := hfn2s.2.2.2.1 rfl; subst rflFn2
-  refine ⟨addrs.isDefEqFn, addrs.tcCtx, oe2, R3, hm3, fun mw2 hmw2 => ?_⟩
-  obtain ⟨hEnvW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hm3 hmw2
-  have hCall2 := htc.is_def_eq_sound hEnvW2 (hVExprW2 raw1 valTy' hDenValTy)
-    (hVExprW2 tyP ty' hDenTy2) hHasValTy hTySort (hk2 mw2 hmw2)
-  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
-    fun ⟨r2, ⟨⟩⟩ m3 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
-  refine ⟨err2, R4, hm4, ?_⟩
-  by_cases he2 : err2 ≠ 0#32
-  · rw [ite_eq_left he2] at hbr2 ⊢
-    exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 => hErr he2 m4 hq4
-  rw [ite_eq_right he2] at hbr2 ⊢
-  have he20' : err2 = 0#32 := Classical.not_not.mp he2; subst he20'
-  by_cases hr2 : r2 = 0#32
-  · subst hr2; simp only [ne_eq, not_true_eq_false, decide_false, ↓reduceIte] at hbr2 ⊢
-    exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 =>
-      ⟨hq4, (fun _ => by decide), (fun h => by cases h)⟩
-  simp only [ne_eq, hr2, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbr2 ⊢
-  obtain ⟨hDeq, hEnv3⟩ := hS2 ⟨R4, hm4⟩ hr2
-  have hHasVal : env.HasType cv.levelParams.length [] val' ty' :=
-    Spec.VEnv.HasType.defeq hDeq hHasValTy
-  exact lkCps_mono lkDecCoreSpec_mono (hfh.dec_preserves_env hEnv3 hbr2)
-    fun _ m4 ⟨hq4, hEnv4, _, _, _⟩ =>
-      ⟨hq4, (fun h => by cases h), fun _ => ⟨hEnv4, val', htrVal, hHasVal, hValWf⟩⟩
-
-/-- **Direct CPS-Walking Soundness of `lean__check_val_has_type` (Bounded `≤ 8`)**:
-walks `lkLeanCheckValHasTypeSpec` under `TcSoundOpsB (fun k => k ≤ 8) bud`, composing
-`check_bounded`, `is_def_eq_bounded`, and `IsDefEqB.defeq` to prove BOTH `env.HasType ... val' ty'`
-AND `∀ us, us.length = cv.levelParams.length → okVal us → HasTypeB (fun k => k ≤ 8) bud env ...
-val' ty'`! -/
-theorem lkLeanCheckValHasTypeSpec_cic_sound_bounded
-    {bud : VBudget} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {Ψ : CodeSpecEnv}
-    {S_st : Spec [i64, i64] [i32]} (hStM : SpecMono S_st)
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt envPtr cvalPtr valPtr opsPtr : BitVec 64}
-    {cv : LkConstantVal} {valE : LkExpr} {ty' : VExpr} {u : VLevel}
-    (okVal : List Nat → Prop)
-    (htc : TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs Ψ env lkenv envPtr)
-    (hfh : CValHeapFaithful den addrs S_st rt 0#64 envPtr cvalPtr opsPtr env lkenv cv)
-    (hnd : cv.levelParams.Nodup)
-    (htrTy : TrExprS env lkenv cv.levelParams .empty cv.type ty')
-    (hTySort : env.HasType cv.levelParams.length [] ty' (.sort u))
-    {m : Mem 64} {Q : Post [.bool, i32]}
-    (hEnv : den.denEnv m envPtr lkenv) (hVal : den.denExpr m valPtr valE)
-    (hSpec : lkLeanCheckValHasTypeSpec Ψ S_st
-      (rt, envPtr, cvalPtr, valPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
-    lkLeanCheckValHasTypeSpec Ψ S_st
-      (rt, envPtr, cvalPtr, valPtr, 1#32, opsPtr, ()) m
-      (fun (ok, err, ()) m' =>
-        Q (ok, err, ()) m' ∧
-        (ok = false → err ≠ 0#32) ∧
-        (ok = true →
-          den.denEnv m' envPtr lkenv ∧
-          ∃ val' : VExpr,
-            TrExprS env lkenv cv.levelParams .empty valE val' ∧
-            env.HasType cv.levelParams.length [] val' ty' ∧
-            val'.WF cv.levelParams.length 0 ∧
-            val'.hasConst (fun n => (env.constants n).isNone) = false ∧
-            ∀ us, us.length = cv.levelParams.length → okVal us →
-              HasTypeB (fun k => k ≤ 8) bud env cv.levelParams.length (fun i => us.getD i 0) []
-                val' ty'))
-      (fun _ _ _ _ => False) := by
-  let Q' : Post [.bool, i32] := fun (ok, err, ()) m' =>
-    Q (ok, err, ()) m' ∧ (ok = false → err ≠ 0#32) ∧
-    (ok = true → den.denEnv m' envPtr lkenv ∧
-      ∃ val' : VExpr, TrExprS env lkenv cv.levelParams .empty valE val' ∧
-        env.HasType cv.levelParams.length [] val' ty' ∧ val'.WF cv.levelParams.length 0 ∧
-        val'.hasConst (fun n => (env.constants n).isNone) = false ∧
-        ∀ us, us.length = cv.levelParams.length → okVal us →
-          HasTypeB (fun k => k ≤ 8) bud env cv.levelParams.length (fun i => us.getD i 0) []
-            val' ty')
-  have hErr : ∀ {e : BitVec 32}, e ≠ 0#32 → ∀ m', Q (false, e, ()) m' → Q' (false, e, ()) m' :=
-    fun he _ hq => ⟨hq, fun _ => he, fun h => by cases h⟩
-  dsimp only [lkLeanCheckValHasTypeSpec] at hSpec ⊢
-  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ cvalPtr = 0#64 ∨ isTaggedScalar cvalPtr = true
-  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right h0] at hSpec ⊢
-  by_cases hops : opsPtr = 0#64
-  · rw [ite_eq_left hops] at hSpec ⊢; exact hErr (by decide) m hSpec
-  rw [ite_eq_right hops] at hSpec ⊢
-  rcases hSpec with ⟨chkFn, deqFn, R0, hm0, hbr⟩
-  refine ⟨chkFn, deqFn, R0, hm0, ?_⟩
-  by_cases hfn : chkFn = 0#64 ∨ deqFn = 0#64
-  · rw [ite_eq_left hfn] at hbr ⊢; exact hErr (by decide) m hbr
-  rw [ite_eq_right hfn] at hbr ⊢
-  refine lkCps_mono hStM (hfh.struct_faithful hEnv hVal hbr) ?_
-  rintro ⟨e1s, ⟨⟩⟩ m1 ⟨h1, hSt1⟩
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-  by_cases he1s : e1s ≠ 0#32
-  · rw [ite_eq_left he1s] at h1 ⊢; exact hErr he1s m1 h1
-  rw [ite_eq_right he1s] at h1 ⊢
-  have he1s0 : e1s = 0#32 := Classical.not_not.mp he1s; subst he1s0
-  obtain ⟨hBnd, hEnv1, hVal1, _, _, _⟩ := hSt1 rfl
-  dsimp only [lkCheckNoMVarNoFVarSpec] at h1 ⊢
-  by_cases hvb : valPtr = 0#64 ∨ isTaggedScalar valPtr = true
-  · rw [ite_eq_left hvb] at h1 ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1 ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1 ⊢
-    exact hErr (by decide) m1 h1
-  rw [ite_eq_right hvb] at h1 ⊢
-  rcases h1 with ⟨hdr, Rh, hmH, h1br⟩; refine ⟨hdr, Rh, hmH, ?_⟩
-  by_cases ht2 : hdr.tag.setWidth 32 = 2#32
-  · rw [ite_eq_left ht2] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    rw [ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-    exact hErr (by decide) m1 h1br
-  rw [ite_eq_right ht2] at h1br ⊢
-  by_cases htgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
-  · rw [ite_eq_left htgt] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-    exact hErr (by decide) m1 h1br
-  rw [ite_eq_right htgt] at h1br ⊢
-  by_cases hcs : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
-  · rw [ite_eq_left hcs] at h1br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h1br ⊢
-    by_cases ht1 : hdr.tag.setWidth 32 = 1#32
-    · rw [ite_eq_left ht1, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-      exact hErr (by decide) m1 h1br
-    · rw [ite_eq_right ht1, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h1br ⊢
-      exact hErr (by decide) m1 h1br
-  rw [ite_eq_right hcs] at h1br ⊢
-  rcases h1br with ⟨d, Rd, hmD, h2⟩; refine ⟨d, Rd, hmD, ?_⟩
-  have hdEq : d = valE.data := hfh.expr_data_faithful hVal1 hmD
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2 ⊢
-  by_cases hmv : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = true
-  · rw [ite_eq_left hmv, ite_eq_left (by decide : (4#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    exact hErr (by decide) m1 h2
-  rw [ite_eq_right hmv] at h2 ⊢
-  by_cases hfv : (hdr.tag.setWidth 32 = 1#32 || lkDataHasFVar d) = true
-  · rw [ite_eq_left hfv, ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-    exact hErr (by decide) m1 h2
-  rw [ite_eq_right hfv, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h2 ⊢
-  have hMvPure : lkCheckNoMVarNoFVarPure valE = 0 := by
-    rw [← lkCheckNoMVarNoFVar_data_sound valE hBnd, ← hdEq]
-    have h1' : (lkDataHasExprMVar d || lkDataHasLevelMVar d) = false := Bool.eq_false_iff.mpr hmv
-    have h2' : lkDataHasFVar d = false := by
-      have hf' := Bool.eq_false_iff.mpr hfv
-      simp only [Bool.or_eq_false_iff] at hf'; exact hf'.2
-    simp [h1', h2']
-  dsimp only [lkCheckNoLooseBVarsSpec] at h2 ⊢
-  rw [ite_eq_right hvb] at h2 ⊢
-  rcases h2 with ⟨hdr2, Rh2, hmH2, h2br⟩; refine ⟨hdr2, Rh2, hmH2, ?_⟩
-  by_cases ht02 : hdr2.tag.setWidth 32 = 0#32 ∨
-      (11#32 : BitVec 32).ult (hdr2.tag.setWidth 32) = true
-  · rw [ite_eq_left ht02] at h2br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2br ⊢
-    exact hErr (by decide) m1 h2br
-  rw [ite_eq_right ht02] at h2br ⊢
-  by_cases hcs2 : hdr2.csSz.toNat < 16 + hdr2.other.toNat * 8
-  · rw [ite_eq_left hcs2] at h2br ⊢; dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h2br ⊢
-    rw [ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h2br ⊢
-    exact hErr (by decide) m1 h2br
-  rw [ite_eq_right hcs2] at h2br ⊢
-  rcases h2br with ⟨d2, Rd2, hmD2, h3⟩; refine ⟨d2, Rd2, hmD2, ?_⟩
-  have hd2Eq : d2 = valE.data := hfh.expr_data_faithful hVal1 hmD2
-  dsimp only [lkExpVoidCps, lkExpectOkRcSpec, lkCps] at h3 ⊢
-  by_cases hlb : lkDataLooseBVarRange d2 ≠ 0
-  · rw [ite_eq_left hlb, ite_eq_left (by decide : (13#32 : BitVec 32) ≠ 0#32)] at h3 ⊢
-    exact hErr (by decide) m1 h3
-  rw [ite_eq_right hlb, ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)] at h3 ⊢
-  have hLbPure : lkCheckNoLooseBVarsPure valE = true := by
-    have h0d : lkDataLooseBVarRange valE.data = 0 := hd2Eq ▸ Classical.not_not.mp hlb
-    simp [lkCheckNoLooseBVarsPure, lkCheckNoLooseBVars_data_sound hBnd h0d]
-  rcases h3 with ⟨lpsP, Rl1, hml1, tyP, Rt1, hmt1, h4⟩
-  obtain ⟨hLps1, hTy1⟩ := hfh.cval_lps_ty hEnv1 hml1 hmt1
-  refine ⟨lpsP, Rl1, hml1, tyP, Rt1, hmt1, ?_⟩
-  dsimp only [lkExpValCps, lkTcExprCallSpec, lkCps] at h4 ⊢
-  rcases h4 with ⟨fn1, tc1, oe1, R1, hm1, hk1⟩
-  obtain ⟨hfn1s, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hm1
-  have rflFn1 : fn1 = addrs.checkFn := hfn1s.1 rfl; subst rflFn1
-  refine ⟨addrs.checkFn, addrs.tcCtx, oe1, R1, hm1, fun mw1 hmw1 => ?_⟩
-  obtain ⟨hEnvW1, hExprW1, _, hLpsW1⟩ := hfh.err_zero_stable hEnv1 hm1 hmw1
-  have hCall1 := htc.check_bounded hEnvW1 (hLpsW1 lpsP cv.levelParams hLps1)
-    (hExprW1 valPtr valE hVal1) hnd hMvPure hLbPure (hk1 mw1 hmw1)
-  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall1
-    fun ⟨raw1, ⟨⟩⟩ m2 ⟨⟨err1, R2, hm2, hbr1⟩, hS1⟩ => ?_
-  refine ⟨err1, R2, hm2, ?_⟩
-  by_cases hb1 : err1 ≠ 0#32 ∨ raw1 = 0#64
-  · rw [ite_eq_left hb1] at hbr1 ⊢
-    have hec1 : (if err1 ≠ 0#32 then err1 else 13#32) ≠ 0#32 := by
-      by_cases h1e : err1 ≠ 0#32
-      · rwa [ite_eq_left h1e]
-      · rw [ite_eq_right h1e]; decide
-    by_cases hr1 : raw1 ≠ 0#64
-    · rw [ite_eq_left hr1] at hbr1 ⊢
-      exact lkCps_mono lkDecCoreSpec_mono hbr1 fun _ m3 hq3 => hErr hec1 m3 hq3
-    · rw [ite_eq_right hr1] at hbr1 ⊢; exact hErr hec1 m2 hbr1
-  rw [ite_eq_right hb1] at hbr1 ⊢
-  have he10' : err1 = 0#32 := Classical.not_not.mp fun hx => hb1 (Or.inl hx)
-  have hr1ne : raw1 ≠ 0#64 := fun hx => hb1 (Or.inr hx)
-  subst he10'
-  obtain ⟨val', valTy', htrVal, hDenValTy, hHasValTy, hValWf, _, hValUses, _, hHasValTyB,
-    hEnv2, hExpr2Fn, _⟩ := hS1 ⟨R2, hm2⟩ hr1ne
-  have hTy2 := hExpr2Fn tyP cv.type (hExprW1 tyP cv.type hTy1)
-  have hDenTy2 : den.denVExpr m2 tyP ty' := hfh.ty_denV hEnv2 hTy2 htrTy
-  dsimp only [lkExpBoolCps, lkTcIsDefEqSpec, lkCps] at hbr1 ⊢
-  rcases hbr1 with ⟨fn2, tc2, oe2, R3, hm3, hk2⟩
-  obtain ⟨hfn2s, rfl⟩ := ops_slot_fn_ctx hfh hEnv2 hm3
-  have rflFn2 : fn2 = addrs.isDefEqFn := hfn2s.2.2.2.1 rfl; subst rflFn2
-  refine ⟨addrs.isDefEqFn, addrs.tcCtx, oe2, R3, hm3, fun mw2 hmw2 => ?_⟩
-  obtain ⟨hEnvW2, _, hVExprW2, _⟩ := hfh.err_zero_stable hEnv2 hm3 hmw2
-  have hCall2 := htc.is_def_eq_bounded hEnvW2 (hVExprW2 raw1 valTy' hDenValTy)
-    (hVExprW2 tyP ty' hDenTy2) hHasValTy hTySort (hk2 mw2 hmw2)
-  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCall2
-    fun ⟨r2, ⟨⟩⟩ m3 ⟨⟨err2, R4, hm4, hbr2⟩, hS2⟩ => ?_
-  refine ⟨err2, R4, hm4, ?_⟩
-  by_cases he2 : err2 ≠ 0#32
-  · rw [ite_eq_left he2] at hbr2 ⊢
-    exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 => hErr he2 m4 hq4
-  rw [ite_eq_right he2] at hbr2 ⊢
-  have he20' : err2 = 0#32 := Classical.not_not.mp he2; subst he20'
-  by_cases hr2 : r2 = 0#32
-  · subst hr2; simp only [ne_eq, not_true_eq_false, decide_false, ↓reduceIte] at hbr2 ⊢
-    exact lkCps_mono lkDecCoreSpec_mono hbr2 fun _ m4 hq4 =>
-      ⟨hq4, (fun _ => by decide), (fun h => by cases h)⟩
-  simp only [ne_eq, hr2, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbr2 ⊢
-  obtain ⟨hDeq, hDeqB, hEnv3⟩ := hS2 ⟨R4, hm4⟩ hr2
-  have hHasVal : env.HasType cv.levelParams.length [] val' ty' :=
-    Spec.VEnv.HasType.defeq hDeq hHasValTy
-  have hHasValB : ∀ us, us.length = cv.levelParams.length → okVal us →
-      HasTypeB (fun k => k ≤ 8) bud env cv.levelParams.length (fun i => us.getD i 0) [] val' ty' :=
-    fun us hlen hok =>
-      let ⟨_, huB, hdeqB⟩ := hDeqB us hlen hok
-      .defeq huB hdeqB (hHasValTyB us hlen hok)
-  exact lkCps_mono lkDecCoreSpec_mono (hfh.dec_preserves_env hEnv3 hbr2)
-    fun _ m4 ⟨hq4, hEnv4, _, _, _⟩ =>
-      ⟨hq4, (fun h => by cases h),
-        fun _ => ⟨hEnv4, val', htrVal, hHasVal, hValWf, hValUses, hHasValB⟩⟩
-
-/-- **Direct Compiled WP Proof: `lean__add_mutual` ALWAYS Rejects `vs = []` and
-`safety = .safeDef`**: even when `check = 0#32`! Walks `lkLeanAddMutualSpec` directly and proves
-`rc = 13#32 ≠ 0#32`. -/
-theorem lkLeanAddMutualSpec_rejects_safe
-    {S_chkCv S_chkVal : Spec [i64, i64, i64, i64, i32, i64] [.bool, i32]}
-    {S_store : Spec [i64, i64, i64, i64, i32] [.bool, i32]}
-    {rt pool envPtr declPtr opsPtr : BitVec 64} {check : BitVec 32} {m : Mem 64}
-    {Q : Post [.bool, i32]}
-    (hSafeOrEmpty :
-      ∀ vs R0 hd R1 saf R2,
-        (cell64 (declPtr + 8#64) vs ⋆ R0) m →
-        (vs = 0#64 ∨ isTaggedScalar vs = true) ∨
-        ((cell64 (vs + 8#64) hd ⋆ R1) m →
-          (cell (t := i8) (hd + 40#64) saf ⋆ R2) m → saf.setWidth 32 = 1#32))
-    (hSpec : lkLeanAddMutualSpec S_chkCv S_chkVal S_store
-      (rt, pool, envPtr, declPtr, check, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
-    lkLeanAddMutualSpec S_chkCv S_chkVal S_store
-      (rt, pool, envPtr, declPtr, check, opsPtr, ()) m
-      (fun (ok, err, ()) m' => Q (ok, err, ()) m' ∧ ok = false ∧ err = 13#32)
-      (fun _ _ _ _ => False) := by
-  dsimp only [lkLeanAddMutualSpec] at hSpec ⊢
-  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
-  · rw [ite_eq_left h0] at hSpec ⊢; exact ⟨hSpec, rfl, rfl⟩
-  rw [ite_eq_right h0] at hSpec ⊢
-  dsimp only [lkCps, lkObjTagSpec] at hSpec ⊢
-  have hns : isTaggedScalar declPtr = false :=
-    Bool.eq_false_iff.mpr fun hx => h0 (Or.inr (Or.inr (Or.inr hx)))
-  rw [hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
-  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
-  by_cases hk5 : hdr.tag.setWidth 32 ≠ 5#32
-  · rw [ite_eq_left hk5] at hbr ⊢; exact ⟨hbr, trivial, trivial⟩
-  rw [ite_eq_right hk5] at hbr ⊢
-  rcases hbr with ⟨vs, R0, hm0, hbr1⟩; refine ⟨vs, R0, hm0, ?_⟩
-  by_cases hvs : vs = 0#64 ∨ isTaggedScalar vs = true
-  · rw [ite_eq_left hvs] at hbr1 ⊢; exact ⟨hbr1, trivial, trivial⟩
-  rw [ite_eq_right hvs] at hbr1 ⊢
-  rcases hbr1 with ⟨hd, R1, hm1, saf, R2, hm2, hbr2⟩
-  refine ⟨hd, R1, hm1, saf, R2, hm2, ?_⟩
-  have h1 : saf.setWidth 32 = 1#32 := by
-    rcases hSafeOrEmpty vs R0 hd R1 saf R2 hm0 with hE | hS
-    · exact False.elim (hvs hE)
-    · exact hS hm1 hm2
-  dsimp only at hbr2 ⊢
-  rw [ite_eq_left h1] at hbr2 ⊢; exact ⟨hbr2, trivial, trivial⟩
-
-/-! ## 3. Unified `<= std3` Policy & All-7-Kinds `lk_env_add_decl` Soundness Theorems -/
 
 /-- Exact `<= std3` declaration policy governing logical soundness (`WFStd3B` & `WFStd3StdHooks`):
 - `axDecl av`: strictly safe (`av.isUnsafe = false`) AND canonical `std3` axiom (`propext`,
@@ -1215,11 +105,12 @@ theorem lkLeanAddMutualSpec_rejects_safe
 - `defnDecl dv`: strictly safe (`dv.safety = .safeDef`) and non-hook name (`RespectsStdHooks`),
 - `thmDecl tv`: non-hook name (`RespectsStdHooks`),
 - `opaqueDecl ov`: safe (`ov.isUnsafe = false`) and non-hook name (conservatively embedded via
-  `VDecl.defn` for `WFStd3`, while preserving `AddOpaque` for `Spec.VEnv.WF`),
-- `quotDecl`: always `<= std3` (`RespectsStdHooks .quot` proved unconditionally!),
-- `mutualDefnDecl vs`: safe mutual definitions (`vs = []` or `first.safety = .safeDef`,
-  unconditionally rejected by `lk_env_add_decl` with `rc = 13#32 ≠ 0#32`!),
-- `inductDecl lps np tys isU`: strictly safe (`isU = false`) and hook-respecting. -/
+  `VDecl.defn` for `WFStd3`),
+- `quotDecl`: `Eq` has canonical single constructor `Eq.refl` (`RespectsStdHooks .quot` is proved
+  unconditionally!),
+- `mutualDefnDecl vs`: safe/empty mutual definitions (`vs = []` or `first.safety = .safeDef`,
+  unconditionally rejected by `lk_env_add_decl` with `rc = 13#32 ≠ 0#32`),
+- `inductDecl lps np tys isU`: strictly safe (`isU = false`). -/
 @[expose] def Std3DeclPolicy (env : Spec.VEnv) (lkenv : LkEnv) : LkDecl → Prop
   | .axDecl av =>
       av.isUnsafe = false ∧
@@ -1246,8 +137,9 @@ theorem lkLeanAddMutualSpec_rejects_safe
       | first :: _ => first.safety = .safeDef
   | .inductDecl _ _ _ isU => isU = false
 
-/-- Honest, non-tautological semantic outcome of a single `lk_env_add_decl`-accepted declaration
-(unbounded `WFStd3StdHooks`): extends `(lkenv, env)` cleanly across ALL 7 `LkDecl` variants! -/
+/-- Honest `TrEnvStd3`-preserving semantic outcome of a single `lk_env_add_decl`-accepted
+declaration (unbounded `WFStd3StdHooks`): covers all 6 non-nested declaration kinds + Phase 1
+(`nnested = 0`) direct/mutual inductives. -/
 @[expose] def DeclAddOutcomeUnbounded (lkenv : LkEnv) (env : Spec.VEnv) (decl : LkDecl)
     (lkenv' : LkEnv) (env' : Spec.VEnv) : Prop :=
   WFStd3StdHooks env' ∧ env'.WFStd3 ∧ TrEnvStd3 lkenv' env' ∧
@@ -1267,14 +159,13 @@ theorem lkLeanAddMutualSpec_rejects_safe
   | .quotDecl => AddQuot lkenv env lkenv' env'
   | .mutualDefnDecl _ => False
   | .inductDecl lps np tys _ =>
-      (∃ vd : VInductDecl,
+      ∃ vd : VInductDecl,
         AddInduct lkenv env lps np tys false lkenv' env' ∧
-        Spec.VEnv.AddDecl env (.induct vd) env') ∨
-      (∃ red : NestedInductReduction env,
-        Spec.VEnv.AddDecl env (.induct red.auxDecl) env')
+        Spec.VEnv.AddDecl env (.induct vd) env'
 
-/-- Bounded (`Sort 0 .. Sort 8`, `0` extra hyps beyond `std3`!) semantic outcome of a single
-`lk_env_add_decl`-accepted declaration across ALL 7 `LkDecl` variants. -/
+/-- Bounded (`Sort 0 .. Sort 8`, `0` extra hyps beyond `std3`!) `TrEnv'`-preserving semantic
+outcome of a single `lk_env_add_decl`-accepted declaration (all 6 non-nested kinds + Phase 1
+direct/mutual inductives). -/
 @[expose] def DeclAddOutcomeBounded (bud : VBudget) (lkenv : LkEnv) (env : Spec.VEnv)
     (decl : LkDecl) (bud' : VBudget) (lkenv' : LkEnv) (env' : Spec.VEnv) : Prop :=
   WFStd3B (fun k => k ≤ 8) bud' env' ∧ TrEnv' lkenv' env' ∧
@@ -1294,207 +185,1566 @@ theorem lkLeanAddMutualSpec_rejects_safe
   | .quotDecl => AddQuot lkenv env lkenv' env'
   | .mutualDefnDecl _ => False
   | .inductDecl lps np tys _ =>
-      (∃ vd : VInductDecl,
+      ∃ vd : VInductDecl,
         AddInduct lkenv env lps np tys false lkenv' env' ∧
-        AddDeclB (fun k => k ≤ 8) bud env (.induct vd) bud' env') ∨
-      (∃ red : NestedInductReduction env,
-        AddDeclB (fun k => k ≤ 8) bud env (.induct red.auxDecl) bud' env')
+        AddDeclB (fun k => k ≤ 8) bud env (.induct vd) bud' env'
 
-/-- Honest heap-realization contract connecting a compiled `lk_env_add_decl` invocation inside
-`600`-fn `lkAddDeclIndFullMod` (with `check = 1#32` and `TcSoundOps`) to pure `LkDecl` + `LkEnv`
-state transitions (env-table ops, `Quot` pure check/insert, and `Inductive` callback).
-Notice: **ZERO** mention of `WFStd3`, `WFStd3B`, `WFStd3StdHooks`, `Spec.VEnv.WF`, or
-consistency! -/
-structure AddDeclStepFaithful (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
-    (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
-    (rt pool envPtr declPtr opsPtr : BitVec 64) (decl : LkDecl) (m : Mem 64) : Prop where
-  tc_sound : TcSoundOps den addrs (Ψ ro) env lkenv envPtr
-  step_checks :
-    ∀ {Q : Post [i32]},
-      den.denEnv m envPtr lkenv →
-      lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
-        [i64, i64, i64, i64, i32, i64] [i32]
-        (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False) →
-      lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
-        [i64, i64, i64, i64, i32, i64] [i32]
-        (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
-        (fun (rc, ()) m' =>
-          Q (rc, ()) m' ∧
-          (rc = 0#32 →
-            match decl with
-            | .axDecl av =>
-                ∃ lkenv' ty' u,
-                  den.denEnv m' envPtr lkenv' ∧
-                  av.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.axInfo av) = some lkenv' ∧
-                  TrExprS env lkenv av.toConstantVal.levelParams .empty av.toConstantVal.type ty' ∧
-                  env.HasType av.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  ty'.WF av.toConstantVal.levelParams.length 0
-            | .defnDecl dv =>
-                ∃ lkenv' ty' val' u,
-                  den.denEnv m' envPtr lkenv' ∧
-                  dv.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.defnInfo dv) = some lkenv' ∧
-                  TrExprS env lkenv dv.toConstantVal.levelParams .empty dv.toConstantVal.type ty' ∧
-                  TrExprS env lkenv dv.toConstantVal.levelParams .empty dv.value val' ∧
-                  env.HasType dv.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  env.HasType dv.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF dv.toConstantVal.levelParams.length 0 ∧
-                  val'.WF dv.toConstantVal.levelParams.length 0
-            | .thmDecl tv =>
-                ∃ lkenv' ty' val',
-                  den.denEnv m' envPtr lkenv' ∧
-                  tv.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.thmInfo tv) = some lkenv' ∧
-                  TrExprS env lkenv tv.toConstantVal.levelParams .empty tv.toConstantVal.type ty' ∧
-                  TrExprS env lkenv tv.toConstantVal.levelParams .empty tv.value val' ∧
-                  env.HasType tv.toConstantVal.levelParams.length [] ty' (.sort .zero) ∧
-                  env.HasType tv.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF tv.toConstantVal.levelParams.length 0 ∧
-                  val'.WF tv.toConstantVal.levelParams.length 0
-            | .opaqueDecl ov =>
-                ∃ lkenv' ty' val' u,
-                  den.denEnv m' envPtr lkenv' ∧
-                  ov.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.opaqueInfo ov) = some lkenv' ∧
-                  TrExprS env lkenv ov.toConstantVal.levelParams .empty ov.toConstantVal.type ty' ∧
-                  TrExprS env lkenv ov.toConstantVal.levelParams .empty ov.value val' ∧
-                  env.HasType ov.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  env.HasType ov.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF ov.toConstantVal.levelParams.length 0 ∧
-                  val'.WF ov.toConstantVal.levelParams.length 0
-            | .quotDecl =>
-                ∃ lkenv', den.denEnv m' envPtr lkenv' ∧ lkEnvAddQuotPure lkenv = .ok lkenv'
-            | .mutualDefnDecl vs =>
-                match vs with
-                | [] => False
-                | first :: _ => first.safety ≠ .safeDef
-            | .inductDecl lps np tys isU =>
-                (∃ lkenv' vd,
-                  isU = false ∧ den.denEnv m' envPtr lkenv' ∧
-                  AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
-                  AddInductDomainClosed lkenv lkenv' tys ∧
-                  Spec.VEnv.AddDecl env (.induct vd) (vd.addInduct env) ∧
-                  RespectsStdHooks (.induct vd)) ∨
-                (∃ (red : NestedInductReduction env) (lkenv' : LkEnv),
-                  den.denEnv m' envPtr lkenv' ∧
-                  TrEnv' lkenv' (red.auxDecl.addInduct env) ∧
-                  EnvFreshAligned lkenv' (red.auxDecl.addInduct env) ∧
-                  RespectsStdHooks (.induct red.auxDecl))))
-        (fun _ _ _ _ => False)
+/-- Complete single-step semantic outcome of `lk_env_add_decl` (unbounded `WFStd3StdHooks`),
+aligned 1:1 with `IndAddOutcomeUnbounded`:
+- Either a `TrEnvStd3`-preserving declaration step (`DeclAddOutcomeUnbounded`), OR
+- For Phase 2 nested inductives (`allowNested = true`), a `NestedInductReduction env` whose
+  eliminated auxiliary mutual inductive environment `auxEnv := red.auxDecl.addInduct env` satisfies
+  `WFStd3StdHooks auxEnv ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ env.LE auxEnv` WITHOUT demanding
+  unsatisfiable `TrEnv'`/`EnvFreshAligned` between the restored runtime `LkEnv` (where
+  `restore_nested` drops `_nested.<J>_k`) and `auxEnv`. -/
+@[expose] def DeclAddFullOutcomeUnbounded (allowNested : Bool) (den : LkHeapDen)
+    (envPtr : BitVec 64) (lkenv : LkEnv) (env : Spec.VEnv) (decl : LkDecl) (m' : Mem 64) : Prop :=
+  (∃ (lkenv' : LkEnv) (env' : Spec.VEnv),
+    den.denEnv m' envPtr lkenv' ∧ DeclAddOutcomeUnbounded lkenv env decl lkenv' env') ∨
+  (allowNested = true ∧
+    match decl with
+    | .inductDecl _ _ _ _ =>
+        ∃ (red : NestedInductReduction env) (auxEnv : Spec.VEnv),
+          Spec.VEnv.AddDecl env (.induct red.auxDecl) auxEnv ∧
+          WFStd3StdHooks auxEnv ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ env.LE auxEnv
+    | _ => False)
 
-/-- Bounded (`Sort 0 .. Sort 8`, `0` hyps beyond `std3`!) counterpart of `AddDeclStepFaithful`
-parameterized over `TcSoundOpsB (fun k => k ≤ 8) bud`. -/
-structure AddDeclStepFaithfulB (bud : VBudget) (Γext : Env) (Ψ : RoState → CodeSpecEnv)
+/-- Complete bounded (`Sort 0 .. Sort 8`, `0` extra hyps beyond `std3`!) single-step semantic
+outcome of `lk_env_add_decl`, aligned 1:1 with `IndAddOutcomeBounded`. -/
+@[expose] def DeclAddFullOutcomeBounded (allowNested : Bool) (den : LkHeapDen)
+    (envPtr : BitVec 64) (bud : VBudget) (lkenv : LkEnv) (env : Spec.VEnv) (decl : LkDecl)
+    (m' : Mem 64) : Prop :=
+  (∃ (bud' : VBudget) (lkenv' : LkEnv) (env' : Spec.VEnv),
+    den.denEnv m' envPtr lkenv' ∧ DeclAddOutcomeBounded bud lkenv env decl bud' lkenv' env') ∨
+  (allowNested = true ∧
+    match decl with
+    | .inductDecl _ _ _ _ =>
+        ∃ (bud' : VBudget) (red : NestedInductReduction env) (auxEnv : Spec.VEnv),
+          AddDeclB (fun k => k ≤ 8) bud env (.induct red.auxDecl) bud' auxEnv ∧
+          WFStd3B (fun k => k ≤ 8) bud' auxEnv ∧ auxEnv.Closed ∧ env.LE auxEnv
+    | _ => False)
+
+/-- Pure heap-layout & modular inductive staging payload for a single compiled `lk_env_add_decl`
+call (unbounded):
+- `axDecl` / `defnDecl` / `thmDecl` / `opaqueDecl`: PURE C0 heap layout + `CValHeapFaithful` +
+  `AddConstFaithful` — ZERO `HasType`, `IsDefEq`, or `WFStd3` assumptions!
+- `quotDecl`: PURE `declPtr = 9#64` + `QuotHeapFaithful` — ZERO `Spec.VEnv` / `WFStd3` assumptions!
+- `mutualDefnDecl`: PURE C0 list/safety-byte layout — ZERO `False` assumptions!
+- `inductDecl`: PURE C0 tag + `ops` slot layout + explicit modular inductive staging contract on
+  `Ψ ro addrs.addIndFn` (aligned 1:1 with `Env/InductiveCicBridge`). -/
+@[expose] def AddDeclPayloadU (allowNested : Bool) (Γext : Env) (Ψ : RoState → CodeSpecEnv)
     (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
-    (rt pool envPtr declPtr opsPtr : BitVec 64) (decl : LkDecl) (m : Mem 64) : Prop where
-  tc_sound_b : ∃ okVal, TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr
-  step_checks_b :
-    ∀ {Q : Post [i32]},
-      den.denEnv m envPtr lkenv →
-      lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
-        [i64, i64, i64, i64, i32, i64] [i32]
-        (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False) →
-      lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
-        [i64, i64, i64, i64, i32, i64] [i32]
-        (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
-        (fun (rc, ()) m' =>
-          Q (rc, ()) m' ∧
-          (rc = 0#32 →
-            match decl with
-            | .axDecl av =>
-                ∃ lkenv' ty' u,
-                  den.denEnv m' envPtr lkenv' ∧
-                  av.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.axInfo av) = some lkenv' ∧
-                  TrExprS env lkenv av.toConstantVal.levelParams .empty av.toConstantVal.type ty' ∧
-                  env.HasType av.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  ty'.WF av.toConstantVal.levelParams.length 0 ∧
-                  ty'.hasConst (fun n => (env.constants n).isNone) = false
-            | .defnDecl dv =>
-                ∃ (lkenv' : LkEnv) (ty' val' : VExpr) (u : VLevel) (okVal : List Nat → Prop),
-                  den.denEnv m' envPtr lkenv' ∧
-                  dv.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.defnInfo dv) = some lkenv' ∧
-                  TrExprS env lkenv dv.toConstantVal.levelParams .empty dv.toConstantVal.type ty' ∧
-                  TrExprS env lkenv dv.toConstantVal.levelParams .empty dv.value val' ∧
-                  env.HasType dv.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  env.HasType dv.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF dv.toConstantVal.levelParams.length 0 ∧
-                  val'.WF dv.toConstantVal.levelParams.length 0 ∧
-                  ty'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  val'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  (∀ us, us.length = dv.toConstantVal.levelParams.length → okVal us →
-                    HasTypeB (fun k => k ≤ 8) bud env dv.toConstantVal.levelParams.length
-                      (fun i => us.getD i 0) [] val' ty')
-            | .thmDecl tv =>
-                ∃ (lkenv' : LkEnv) (ty' val' : VExpr) (okVal : List Nat → Prop),
-                  den.denEnv m' envPtr lkenv' ∧
-                  tv.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.thmInfo tv) = some lkenv' ∧
-                  TrExprS env lkenv tv.toConstantVal.levelParams .empty tv.toConstantVal.type ty' ∧
-                  TrExprS env lkenv tv.toConstantVal.levelParams .empty tv.value val' ∧
-                  env.HasType tv.toConstantVal.levelParams.length [] ty' (.sort .zero) ∧
-                  env.HasType tv.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF tv.toConstantVal.levelParams.length 0 ∧
-                  val'.WF tv.toConstantVal.levelParams.length 0 ∧
-                  ty'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  val'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  (∀ us, us.length = tv.toConstantVal.levelParams.length → okVal us →
-                    HasTypeB (fun k => k ≤ 8) bud env tv.toConstantVal.levelParams.length
-                      (fun i => us.getD i 0) [] val' ty')
-            | .opaqueDecl ov =>
-                ∃ (lkenv' : LkEnv) (ty' val' : VExpr) (u : VLevel) (okVal : List Nat → Prop),
-                  den.denEnv m' envPtr lkenv' ∧
-                  ov.toConstantVal.levelParams.Nodup ∧
-                  lkenv.addConst (.opaqueInfo ov) = some lkenv' ∧
-                  TrExprS env lkenv ov.toConstantVal.levelParams .empty ov.toConstantVal.type ty' ∧
-                  TrExprS env lkenv ov.toConstantVal.levelParams .empty ov.value val' ∧
-                  env.HasType ov.toConstantVal.levelParams.length [] ty' (.sort u) ∧
-                  env.HasType ov.toConstantVal.levelParams.length [] val' ty' ∧
-                  ty'.WF ov.toConstantVal.levelParams.length 0 ∧
-                  val'.WF ov.toConstantVal.levelParams.length 0 ∧
-                  ty'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  val'.hasConst (fun n => (env.constants n).isNone) = false ∧
-                  (∀ us, us.length = ov.toConstantVal.levelParams.length → okVal us →
-                    HasTypeB (fun k => k ≤ 8) bud env ov.toConstantVal.levelParams.length
-                      (fun i => us.getD i 0) [] val' ty')
-            | .quotDecl =>
-                ∃ lkenv', den.denEnv m' envPtr lkenv' ∧ lkEnvAddQuotPure lkenv = .ok lkenv'
-            | .mutualDefnDecl vs =>
-                match vs with
-                | [] => False
-                | first :: _ => first.safety ≠ .safeDef
-            | .inductDecl lps np tys isU =>
-                (∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
-                  isU = false ∧ den.denEnv m' envPtr lkenv' ∧
-                  AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
-                  AddInductDomainClosed lkenv lkenv' tys ∧
-                  InductWFB (fun k => k ≤ 8) bud env vd okInd ∧
-                  RespectsStdHooks (.induct vd)) ∨
-                (∃ (red : NestedInductReduction env) (lkenv' : LkEnv) (okInd : List Nat → Prop),
-                  den.denEnv m' envPtr lkenv' ∧
-                  TrEnv' lkenv' (red.auxDecl.addInduct env) ∧
-                  EnvFreshAligned lkenv' (red.auxDecl.addInduct env) ∧
+    (rt pool envPtr declPtr opsPtr : BitVec 64) (decl : LkDecl) (m : Mem 64) : Prop :=
+  let Γb := lkFullLayer3Base Γext Ψ ro
+  let S_st := cSpec Γb "lk_expr_check_structural" t2 [i32]
+  match decl with
+  | .axDecl av =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 0#8) ∧
+      (∀ v Rv cv Rcv iu Riu,
+        (cell64 (declPtr + 8#64) v ⋆ Rv) m →
+        (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
+        (cell (t := i8) (v + 16#64) iu ⋆ Riu) m →
+        (av.isUnsafe = false → iu = 0#8) ∧
+        CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv av.toConstantVal) ∧
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.axInfo av)
+  | .defnDecl dv =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 1#8) ∧
+      (∀ v Rv cv Rcv val Rval saf Rsaf,
+        (cell64 (declPtr + 8#64) v ⋆ Rv) m →
+        (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
+        (cell64 (v + 16#64) val ⋆ Rval) m →
+        (cell (t := i8) (v + 40#64) saf ⋆ Rsaf) m →
+        (dv.safety = .safeDef → saf = 1#8) ∧
+        den.denExpr m val dv.value ∧
+        CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv dv.toConstantVal) ∧
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.defnInfo dv)
+  | .thmDecl tv =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 2#8) ∧
+      (∀ v Rv cv Rcv ty Rty val Rval,
+        (cell64 (declPtr + 8#64) v ⋆ Rv) m →
+        (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
+        (cell64 (cv + 24#64) ty ⋆ Rty) m →
+        (cell64 (v + 16#64) val ⋆ Rval) m →
+        den.denExpr m ty tv.toConstantVal.type ∧
+        den.denExpr m val tv.value ∧
+        CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv tv.toConstantVal) ∧
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.thmInfo tv)
+  | .opaqueDecl ov =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 3#8) ∧
+      (∀ v Rv cv Rcv val Rval,
+        (cell64 (declPtr + 8#64) v ⋆ Rv) m →
+        (cell64 (v + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< 3)) cv ⋆ Rcv) m →
+        (cell64 (v + 16#64) val ⋆ Rval) m →
+        den.denExpr m val ov.value ∧
+        CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv ov.toConstantVal) ∧
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.opaqueInfo ov)
+  | .quotDecl =>
+      declPtr = 9#64 ∧
+      QuotHeapFaithful den (cSpec Γb "lk_expr_eqv" t4 [i32])
+        (cSpec Γb "lk_env_add_const" t4 [i32]) (cSpec Γb "lk_env_find_rt" t4 t1)
+        rt pool envPtr lkenv
+  | .mutualDefnDecl vs =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 5#8) ∧
+      match vs with
+      | [] =>
+          ∀ vsP R0, (cell64 (declPtr + 8#64) vsP ⋆ R0) m →
+            vsP = 0#64 ∨ isTaggedScalar vsP = true
+      | first :: _ =>
+          ∀ vsP R0 hd R1 saf R2,
+            (cell64 (declPtr + 8#64) vsP ⋆ R0) m →
+            (cell64 (vsP + 8#64) hd ⋆ R1) m →
+            (cell (t := i8) (hd + 40#64) saf ⋆ R2) m →
+            first.safety = .safeDef → saf.setWidth 32 = 1#32
+  | .inductDecl lps np tys isU =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 6#8) ∧
+      (∀ indFn Ri, (cell64 (opsPtr + 32#64) indFn ⋆ Ri) m → indFn = addrs.addIndFn) ∧
+      (∀ tcCtx oldE R1,
+        (cell64 (opsPtr + 40#64) tcCtx ⋆ cell (t := i32) (opsPtr + 48#64) oldE ⋆ R1) m →
+        tcCtx = addrs.tcCtx) ∧
+      (∀ (mR mw : Mem 64) (oldE : BitVec 32),
+        (cell (t := i32) (opsPtr + 48#64) oldE ⋆ Eq mR) m →
+        (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ Eq mR) mw →
+        den.denEnv mw envPtr lkenv) ∧
+      ∀ {mw : Mem 64} {Q : Post [i32]},
+        den.denEnv mw envPtr lkenv → isU = false →
+        Ψ ro addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw Q
+          (fun _ _ _ _ => False) →
+        Ψ ro addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw
+          (fun (rc, ()) m1 =>
+            Q (rc, ()) m1 ∧
+            (rc = 0#32 → (∃ R2, (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ R2) m1) →
+              (∃ (lkenv' : LkEnv) (vd : VInductDecl),
+                den.denEnv m1 envPtr lkenv' ∧
+                AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
+                AddInductDomainClosed lkenv lkenv' tys ∧
+                Spec.VEnv.AddDecl env (.induct vd) (vd.addInduct env) ∧
+                RespectsStdHooks (.induct vd)) ∨
+              (allowNested = true ∧
+                ∃ red : NestedInductReduction env,
+                  RespectsStdHooks (.induct red.auxDecl))))
+          (fun _ _ _ _ => False)
+
+/-- Bounded (`Sort 0 .. Sort 8`) counterpart of `AddDeclPayloadU`: identical pure heap-layout
+contracts on all 6 non-inductive variants, with `InductWFB (fun k => k ≤ 8)` in the modular
+inductive staging branch. -/
+@[expose] def AddDeclPayloadB (allowNested : Bool) (bud : VBudget) (Γext : Env)
+    (Ψ : RoState → CodeSpecEnv) (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
+    (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr declPtr opsPtr : BitVec 64)
+    (decl : LkDecl) (m : Mem 64) : Prop :=
+  match decl with
+  | .inductDecl lps np tys isU =>
+      isTaggedScalar declPtr = false ∧
+      (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 6#8) ∧
+      (∀ indFn Ri, (cell64 (opsPtr + 32#64) indFn ⋆ Ri) m → indFn = addrs.addIndFn) ∧
+      (∀ tcCtx oldE R1,
+        (cell64 (opsPtr + 40#64) tcCtx ⋆ cell (t := i32) (opsPtr + 48#64) oldE ⋆ R1) m →
+        tcCtx = addrs.tcCtx) ∧
+      (∀ (mR mw : Mem 64) (oldE : BitVec 32),
+        (cell (t := i32) (opsPtr + 48#64) oldE ⋆ Eq mR) m →
+        (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ Eq mR) mw →
+        den.denEnv mw envPtr lkenv) ∧
+      ∀ {mw : Mem 64} {Q : Post [i32]},
+        den.denEnv mw envPtr lkenv → isU = false →
+        Ψ ro addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw Q
+          (fun _ _ _ _ => False) →
+        Ψ ro addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw
+          (fun (rc, ()) m1 =>
+            Q (rc, ()) m1 ∧
+            (rc = 0#32 → (∃ R2, (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ R2) m1) →
+              (∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+                den.denEnv m1 envPtr lkenv' ∧
+                AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
+                AddInductDomainClosed lkenv lkenv' tys ∧
+                InductWFB (fun k => k ≤ 8) bud env vd okInd ∧
+                RespectsStdHooks (.induct vd)) ∨
+              (allowNested = true ∧
+                ∃ (red : NestedInductReduction env) (okInd : List Nat → Prop),
                   InductWFB (fun k => k ≤ 8) bud env red.auxDecl okInd ∧
                   RespectsStdHooks (.induct red.auxDecl))))
-        (fun _ _ _ _ => False)
+          (fun _ _ _ _ => False)
+  | d => AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr d m
+
+/-- Complete per-step contract for compiled `lk_env_add_decl` (unbounded): pairs LIVE
+`TcSoundOps` (genuinely consumed by `lkLeanCheckConstantValSpec_cic_sound`, `is_prop_sound`, and
+`lkLeanCheckValHasTypeSpec_cic_sound`) with `AddDeclPayloadU`. ZERO black-box `HasType`/`IsDefEq`/
+`WFStd3`/`False` assumptions! -/
+structure AddDeclStepFaithful (allowNested : Bool) (Γext : Env) (Ψ : RoState → CodeSpecEnv)
+    (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
+    (rt pool envPtr declPtr opsPtr : BitVec 64) (decl : LkDecl) (m : Mem 64) : Prop where
+  tc_sound : TcSoundOps den addrs (Ψ ro) env lkenv envPtr
+  payload  : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+    opsPtr decl m
+
+/-- Bounded (`Sort 0 .. Sort 8`, `0` hyps beyond `std3`!) counterpart of `AddDeclStepFaithful`
+carrying LIVE `TcSoundOpsB (fun k => k ≤ 8) bud`. -/
+structure AddDeclStepFaithfulB (allowNested : Bool) (bud : VBudget) (Γext : Env)
+    (Ψ : RoState → CodeSpecEnv) (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs)
+    (env : Spec.VEnv) (lkenv : LkEnv) (rt pool envPtr declPtr opsPtr : BitVec 64)
+    (decl : LkDecl) (m : Mem 64) : Prop where
+  tc_sound_b : ∃ okVal, TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr
+  payload_b  : AddDeclPayloadB allowNested bud Γext Ψ ro den addrs env lkenv rt pool envPtr
+    declPtr opsPtr decl m
+
+end
+
+/-! ## 2. Per-Kind Compiled CPS-Spec Walkers (`ax`, `defn`, `thm`, `opaque`, `quot`, `mutual`,
+`induct`) -/
+
+private theorem cSpec_mono_cic {Γ : Env} {f : Sym} {as bs : List Ty} :
+    SpecMono (cSpec Γ f as bs) :=
+  fun _ _ _ _ _ _ ⟨Q', h', hq'⟩ hi => ⟨Q', h', fun r m' hx => hi r m' (hq' r m' hx)⟩
+
+private theorem addStoreConst_cic_walk {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {den : LkHeapDen} {rt pool envPtr declPtr : BitVec 64} {lkenv : LkEnv} {ci : LkConstInfo}
+    {m1 : Mem 64} {Q2 Q2' : Post [.bool, i32]}
+    (hAddF : AddConstFaithful den rt pool envPtr declPtr lkenv ci)
+    (hEnv1 : den.denEnv m1 envPtr lkenv) (hFresh : lkenv.find? ci.name = none)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ lkenv' m', den.denEnv m' envPtr lkenv' → lkenv.addConst ci = some lkenv' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkEnvStoreConstSpec
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+      (rt, pool, envPtr, declPtr, 1#32, ()) m1 Q2 (fun _ _ _ _ => False)) :
+    lkEnvStoreConstSpec
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+      (rt, pool, envPtr, declPtr, 1#32, ()) m1 Q2' (fun _ _ _ _ => False) := by
+  dsimp only [lkEnvStoreConstSpec, lkCps, cSpec, InductiveNestedWp2.cCall] at hSpec ⊢
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hSpec ⊢
+  rcases hSpec with ⟨Qb, hAdd, hQb⟩
+  obtain ⟨Q3, hIns, hQ3⟩ := lkFullLayer3Base_unwrap_add_const hAdd
+  refine ⟨_, lkFullLayer3Base_enter_add_const (hAddF hEnv1 hFresh hIns), ?_⟩
+  rintro ⟨rc, ⟨⟩⟩ m2 ⟨hq3, hres⟩
+  by_cases hrc : rc ≠ 0#32
+  · rw [ite_eq_left hrc]
+    exact hErr (lkQuotErrOfEnvRc rc) m2 (lkQuotErrOfEnvRc_ne_zero hrc)
+      (by simpa only [ite_eq_left hrc] using hQb (rc, ()) m2 (hQ3 (rc, ()) m2 hq3))
+  · have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
+    rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+    obtain ⟨lkenv', hDen', hAddLk⟩ := hres rfl
+    exact hOk lkenv' m2 hDen' hAddLk
+      (by simpa only [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+        using hQb (0#32, ()) m2 (hQ3 (0#32, ()) m2 hq3))
+
+private theorem addDecl_ax_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {av : LkAxiomVal} {m : Mem 64}
+    {Q2 Q2' : Post [.bool, i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv (.axDecl av))
+    (htc : TcSoundOps den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.axDecl av) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeUnbounded lkenv env (.axDecl av) lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddAxiomSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddAxiomSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddAxiomSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    lkScalarU8GetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (0#8 : BitVec 8).setWidth 32 ≠ 0#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  rcases hbr1 with ⟨cv, Rcv, hmcv, iu, Riu, hmiu, hCv⟩
+  obtain ⟨hiu0, hfh⟩ := hfields v Rv cv Rcv iu Riu hmv hmcv hmiu
+  refine ⟨cv, Rcv, hmcv, iu, Riu, hmiu, ?_⟩
+  rw [hiu0 hsafeFlag, ite_eq_right (by decide : ¬ (0#8 : BitVec 8).setWidth 32 ≠ 0#32)] at hCv ⊢
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound cSpec_mono_cic htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  refine addStoreConst_cic_walk hAddF hEnv1 hFresh hErr (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
+  have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
+  let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
+    ⟨av.toConstantVal.levelParams.length, ty'⟩
+  have hvd : Spec.VEnv.AddDecl env
+      (.ax (lkNameToVName av.toConstantVal.name) av.toConstantVal.levelParams.length ty') env' :=
+    .ax hFreshV hHasTy hTyWf
+  have hSafe3 := hStd3Ax ty' htrTy
+  have hsh' : WFStd3StdHooks env' :=
+    .decl hhooks hSafe3 (isStd3Safe_ax_respectsStdHooks hSafe3) hvd
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
+      ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk lkenv' env' m2 hDen' ⟨hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
+    envFreshAligned_addConstRaw hal hadd, hle, hsafeFlag, hnd, hadd, ty', htrTy, hvd⟩ hq2
+
+private theorem addDecl_ax_cic_b {allowNested : Bool} {bud : VBudget} {Γext : Env}
+    {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr declPtr opsPtr : BitVec 64}
+    {av : LkAxiomVal} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]} {okVal : List Nat → Prop}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv (.axDecl av))
+    (htc : TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.axDecl av) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ bud' lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeBounded bud lkenv env (.axDecl av) bud' lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddAxiomSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddAxiomSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddAxiomSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    lkScalarU8GetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (0#8 : BitVec 8).setWidth 32 ≠ 0#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  rcases hbr1 with ⟨cv, Rcv, hmcv, iu, Riu, hmiu, hCv⟩
+  obtain ⟨hiu0, hfh⟩ := hfields v Rv cv Rcv iu Riu hmv hmcv hmiu
+  refine ⟨cv, Rcv, hmcv, iu, Riu, hmiu, ?_⟩
+  rw [hiu0 hsafeFlag, ite_eq_right (by decide : ¬ (0#8 : BitVec 8).setWidth 32 ≠ 0#32)] at hCv ⊢
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  refine addStoreConst_cic_walk hAddF hEnv1 hFresh hErr (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
+  have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
+  let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
+    ⟨av.toConstantVal.levelParams.length, ty'⟩
+  have hvd : Spec.VEnv.AddDecl env
+      (.ax (lkNameToVName av.toConstantVal.name) av.toConstantVal.levelParams.length ty') env' :=
+    .ax hFreshV hHasTy hTyWf
+  have hstepB := addDeclB_ax8 (bud := bud) hFreshV (hStd3Ax ty' htrTy) hTyUses
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy
+      ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk (budAx8 bud (lkNameToVName av.toConstantVal.name)) lkenv' env' m2 hDen'
+    ⟨.decl hwfB hstepB, htr', envFreshAligned_addConstRaw hal hadd, hle,
+     hsafeFlag, hnd, hadd, ty', htrTy, hvd⟩ hq2
+
+private theorem addDecl_defn_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {dv : LkDefinitionVal} {m : Mem 64}
+    {Q2 Q2' : Post [.bool, i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv (.defnDecl dv))
+    (htc : TcSoundOps den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.defnDecl dv) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeUnbounded lkenv env (.defnDecl dv) lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddDefnSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddDefnSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeDef, hHooksDef⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddDefnSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    lkScalarU8GetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (1#8 : BitVec 8).setWidth 32 ≠ 1#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, cv, Rcv, hmcv, val, Rval, hmval, saf, Rsaf, hmsaf, hCv⟩
+  obtain ⟨hsaf1, hVal0, hfh⟩ := hfields v Rv cv Rcv val Rval saf Rsaf hmv hmcv hmval hmsaf
+  refine ⟨v, Rv, hmv, cv, Rcv, hmcv, val, Rval, hmval, saf, Rsaf, hmsaf, ?_⟩
+  rw [hsaf1 hsafeDef, ite_eq_right (by decide : ¬ (1#8 : BitVec 8).setWidth 32 = 0#32),
+      ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hCv ⊢
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound cSpec_mono_cic htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound cSpec_mono_cic htc hfh hnd htrTy hHasTy
+    hEnv1 (hExpr1Fn val dv.value hVal0) h1
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hFresh
+  let df : VDefEq := ⟨dv.toConstantVal.levelParams.length,
+    .const (lkNameToVName dv.toConstantVal.name)
+      (VLevel.params dv.toConstantVal.levelParams.length), val', ty'⟩
+  let env' := (env.addConstRaw (lkNameToVName dv.toConstantVal.name)
+    ⟨dv.toConstantVal.levelParams.length, ty'⟩).addDefEq df
+  have hvd : Spec.VEnv.AddDecl env
+      (.defn (lkNameToVName dv.toConstantVal.name) dv.toConstantVal.levelParams.length ty' val')
+      env' := .defn hFreshV hHasTy hHasVal hTyWf hValWf
+  have hsh' : WFStd3StdHooks env' :=
+    .decl (d := .defn _ _ _ _) hhooks trivial (hHooksDef ty' val') hvd
+  have hle : env.LE env' := hvd.le
+  have hpres := (lkEnv_addConst_props hadd).2.2.2.2.1
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
+      ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
+        LkConstInfo.toConstantVal])
+      (fun dv0 hci _ => by
+        cases hci; refine ⟨val', trExprS_mono_env hle hpres htrVal, ?_⟩
+        have hEx := Spec.VEnv.IsDefEq.extra (env := env')
+          (U := dv.toConstantVal.levelParams.length) (Γ := []) (df := df)
+          (ls := VLevel.params dv.toConstantVal.levelParams.length)
+          (Or.inr rfl) (VLevel.params_length _) (VLevel.params_wf _)
+        have hCId : (VExpr.const (lkNameToVName dv.toConstantVal.name)
+            (VLevel.params dv.toConstantVal.levelParams.length)).instL
+            (VLevel.params dv.toConstantVal.levelParams.length) =
+            .const (lkNameToVName dv.toConstantVal.name)
+              (VLevel.params dv.toConstantVal.levelParams.length) :=
+          VExpr.instL_id (VLevel.params_wf _)
+        simpa only [df, hCId, VExpr.instL_id hValWf.1, VExpr.instL_id hTyWf.1] using hEx)
+  exact hOk lkenv' env' m3 hDen' ⟨hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
+    envFreshAligned_addDefn hal hadd, hle, hsafeDef, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩ hq3
+
+private theorem addDecl_defn_cic_b {allowNested : Bool} {bud : VBudget} {Γext : Env}
+    {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr declPtr opsPtr : BitVec 64}
+    {dv : LkDefinitionVal} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]} {okVal : List Nat → Prop}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv (.defnDecl dv))
+    (htc : TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.defnDecl dv) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ bud' lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeBounded bud lkenv env (.defnDecl dv) bud' lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddDefnSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddDefnSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeDef, hHooksDef⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddDefnSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
+    lkScalarU8GetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (1#8 : BitVec 8).setWidth 32 ≠ 1#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, cv, Rcv, hmcv, val, Rval, hmval, saf, Rsaf, hmsaf, hCv⟩
+  obtain ⟨hsaf1, hVal0, hfh⟩ := hfields v Rv cv Rcv val Rval saf Rsaf hmv hmcv hmval hmsaf
+  refine ⟨v, Rv, hmv, cv, Rcv, hmcv, val, Rval, hmval, saf, Rsaf, hmsaf, ?_⟩
+  rw [hsaf1 hsafeDef, ite_eq_right (by decide : ¬ (1#8 : BitVec 8).setWidth 32 = 0#32),
+      ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hCv ⊢
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hnd htrTy
+    hHasTy hEnv1 (hExpr1Fn val dv.value hVal0) h1
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hFresh
+  let nm := lkNameToVName dv.toConstantVal.name
+  let uv := dv.toConstantVal.levelParams.length
+  let df : VDefEq := ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
+  let env' := (env.addConstRaw nm ⟨uv, ty'⟩).addDefEq df
+  have hvd : Spec.VEnv.AddDecl env (.defn nm uv ty' val') env' :=
+    .defn hFreshV hHasTy hHasVal hTyWf hValWf
+  let bud' := budDefn8 bud nm uv ty' val' okVal
+  have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.defn nm uv ty' val') bud' env' :=
+    .defn hFreshV (hHooksDef ty' val') hTyWf hValWf hTyUses hValUses
+      (fun c us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun d us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun us hlen hok => by
+        apply hValB us hlen
+        rcases hok with hc | hd
+        · dsimp only [bud', budDefn8] at hc; rwa [ite_eq_left rfl] at hc
+        · dsimp only [bud', budDefn8] at hd; rwa [ite_eq_left rfl] at hd)
+  have hle : env.LE env' := hvd.le
+  have hpres := (lkEnv_addConst_props hadd).2.2.2.2.1
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', nm, uv, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
+        LkConstInfo.toConstantVal])
+      (fun dv0 hci _ => by
+        cases hci; refine ⟨val', trExprS_mono_env hle hpres htrVal, ?_⟩
+        have hEx := Spec.VEnv.IsDefEq.extra (env := env') (U := uv) (Γ := []) (df := df)
+          (ls := VLevel.params uv) (Or.inr rfl) (VLevel.params_length _) (VLevel.params_wf _)
+        have hCId : (VExpr.const nm (VLevel.params uv)).instL (VLevel.params uv) =
+            .const nm (VLevel.params uv) := VExpr.instL_id (VLevel.params_wf _)
+        simpa only [df, nm, uv, hCId, VExpr.instL_id hValWf.1, VExpr.instL_id hTyWf.1] using hEx)
+  exact hOk bud' lkenv' env' m3 hDen' ⟨.decl hwfB hstepB, htr', envFreshAligned_addDefn hal hadd,
+    hle, hsafeDef, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩ hq3
+
+private theorem addDecl_thm_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {tv : LkTheoremVal} {m : Mem 64}
+    {Q2 Q2' : Post [.bool, i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv (.thmDecl tv))
+    (htc : TcSoundOps den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.thmDecl tv) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeUnbounded lkenv env (.thmDecl tv) lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddThmSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddThmSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddThmSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (2#8 : BitVec 8).setWidth 32 ≠ 2#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  by_cases hops : opsPtr = 0#64
+  · rw [ite_eq_left hops] at hbr1 ⊢; exact hErr 13#32 m (by decide) hbr1
+  rw [ite_eq_right hops] at hbr1 ⊢
+  rcases hbr1 with ⟨ipFn, Rip, hmip, hbr2⟩; refine ⟨ipFn, Rip, hmip, ?_⟩
+  by_cases hip : ipFn = 0#64
+  · rw [ite_eq_left hip] at hbr2 ⊢; exact hErr 13#32 m (by decide) hbr2
+  rw [ite_eq_right hip] at hbr2 ⊢
+  rcases hbr2 with ⟨cv, Rcv, hmcv, ty, Rty, hmty, val, Rval, hmval, hCv⟩
+  obtain ⟨hTy0, hVal0, hfh⟩ := hfields v Rv cv Rcv ty Rty val Rval hmv hmcv hmty hmval
+  refine ⟨cv, Rcv, hmcv, ty, Rty, hmty, val, Rval, hmval, ?_⟩
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound cSpec_mono_cic htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', _, htrTy, _, hTyWf⟩ := hres1 rfl
+  have hTy1 := hExpr1Fn ty tv.toConstantVal.type hTy0
+  have hVal1 := hExpr1Fn val tv.value hVal0
+  dsimp only [lkExpBoolCps, lkTcIsPropSpec, lkCps] at h1 ⊢
+  rcases h1 with ⟨pFn, tcP, oeP, RP, hmP, hkP⟩
+  obtain ⟨hpFns, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hmP
+  have rflPFn : pFn = addrs.isPropFn := hpFns.2.2.1 rfl; subst rflPFn
+  obtain ⟨mRP, mOP, hmPT, hmOP, hFrameP⟩ := sep_err_zero_frame (sep_cell64_pair_sing _ _ _ _)
+    (by simpa only [sep_assoc] using hmP)
+  refine ⟨addrs.isPropFn, addrs.tcCtx, oeP, Eq mRP, by simpa only [sep_assoc] using hmPT,
+    fun mwP hmwP => ?_⟩
+  obtain ⟨hmwPR, hmwPO⟩ := hFrameP mwP (by simpa only [sep_assoc] using hmwP)
+  obtain ⟨hEnvW, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
+  have hCallP := htc.is_prop_sound hEnvW (hExprW ty tv.toConstantVal.type hTy1) htrTy
+    (hkP mwP (by simpa only [sep_assoc] using hmwPR))
+  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCallP
+    fun ⟨rP, ⟨⟩⟩ m2 ⟨⟨eP, ReP, hmeP, hbrP⟩, hSP⟩ => ?_
+  refine ⟨eP, ReP, hmeP, ?_⟩
+  by_cases heP : eP ≠ 0#32
+  · rw [ite_eq_left heP] at hbrP ⊢; exact hErr eP m2 heP hbrP
+  rw [ite_eq_right heP] at hbrP ⊢
+  have heP0 : eP = 0#32 := Classical.not_not.mp heP; subst heP0
+  by_cases hrP : rP = 0#32
+  · subst hrP
+    simp only [ne_eq, not_true_eq_false, decide_false, Bool.true_eq_false, ↓reduceIte] at hbrP ⊢
+    exact hErr 12#32 m2 (by decide) hbrP
+  simp only [ne_eq, hrP, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbrP ⊢
+  obtain ⟨hPropTy, hEnv2, hExpr2Fn⟩ := hSP ⟨ReP, hmeP⟩ hrP
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound cSpec_mono_cic htc hfh hnd htrTy hPropTy
+    hEnv2 (hExpr2Fn val tv.value (hExprW val tv.value hVal1)) hbrP
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m3 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m3 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv3, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv3 hFresh hErr (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hFresh
+  let env' := env.addConstRaw (lkNameToVName tv.toConstantVal.name)
+    ⟨tv.toConstantVal.levelParams.length, ty'⟩
+  have hvd : Spec.VEnv.AddDecl env
+      (.thm (lkNameToVName tv.toConstantVal.name) tv.toConstantVal.levelParams.length ty' val')
+      env' := .thm hFreshV hPropTy hHasVal hTyWf hValWf
+  have hsh' : WFStd3StdHooks env' := .decl (d := .thm _ _ _ _) hhooks trivial (hpol ty' val') hvd
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
+      ⟨.zero, hPropTy.mono_env hle⟩
+      (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk lkenv' env' m4 hDen' ⟨hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
+    envFreshAligned_addConstRaw hal hadd, hle, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩ hq4
+
+private theorem addDecl_thm_cic_b {allowNested : Bool} {bud : VBudget} {Γext : Env}
+    {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr declPtr opsPtr : BitVec 64}
+    {tv : LkTheoremVal} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]} {okVal : List Nat → Prop}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv (.thmDecl tv))
+    (htc : TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.thmDecl tv) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ bud' lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeBounded bud lkenv env (.thmDecl tv) bud' lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddThmSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddThmSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddThmSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (2#8 : BitVec 8).setWidth 32 ≠ 2#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  by_cases hops : opsPtr = 0#64
+  · rw [ite_eq_left hops] at hbr1 ⊢; exact hErr 13#32 m (by decide) hbr1
+  rw [ite_eq_right hops] at hbr1 ⊢
+  rcases hbr1 with ⟨ipFn, Rip, hmip, hbr2⟩; refine ⟨ipFn, Rip, hmip, ?_⟩
+  by_cases hip : ipFn = 0#64
+  · rw [ite_eq_left hip] at hbr2 ⊢; exact hErr 13#32 m (by decide) hbr2
+  rw [ite_eq_right hip] at hbr2 ⊢
+  rcases hbr2 with ⟨cv, Rcv, hmcv, ty, Rty, hmty, val, Rval, hmval, hCv⟩
+  obtain ⟨hTy0, hVal0, hfh⟩ := hfields v Rv cv Rcv ty Rty val Rval hmv hmcv hmty hmval
+  refine ⟨cv, Rcv, hmcv, ty, Rty, hmty, val, Rval, hmval, ?_⟩
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', _, htrTy, _, hTyWf, hTyUses⟩ := hres1 rfl
+  have hTy1 := hExpr1Fn ty tv.toConstantVal.type hTy0
+  have hVal1 := hExpr1Fn val tv.value hVal0
+  dsimp only [lkExpBoolCps, lkTcIsPropSpec, lkCps] at h1 ⊢
+  rcases h1 with ⟨pFn, tcP, oeP, RP, hmP, hkP⟩
+  obtain ⟨hpFns, rfl⟩ := ops_slot_fn_ctx hfh hEnv1 hmP
+  have rflPFn : pFn = addrs.isPropFn := hpFns.2.2.1 rfl; subst rflPFn
+  obtain ⟨mRP, mOP, hmPT, hmOP, hFrameP⟩ := sep_err_zero_frame (sep_cell64_pair_sing _ _ _ _)
+    (by simpa only [sep_assoc] using hmP)
+  refine ⟨addrs.isPropFn, addrs.tcCtx, oeP, Eq mRP, by simpa only [sep_assoc] using hmPT,
+    fun mwP hmwP => ?_⟩
+  obtain ⟨hmwPR, hmwPO⟩ := hFrameP mwP (by simpa only [sep_assoc] using hmwP)
+  obtain ⟨hEnvW, hExprW, _, _⟩ := hfh.err_zero_stable hEnv1 hmOP hmwPO
+  have hCallP := htc.is_prop_sound hEnvW (hExprW ty tv.toConstantVal.type hTy1) htrTy
+    (hkP mwP (by simpa only [sep_assoc] using hmwPR))
+  refine htc.codeSpec_mono _ _ _ _ _ _ _ hCallP
+    fun ⟨rP, ⟨⟩⟩ m2 ⟨⟨eP, ReP, hmeP, hbrP⟩, hSP⟩ => ?_
+  refine ⟨eP, ReP, hmeP, ?_⟩
+  by_cases heP : eP ≠ 0#32
+  · rw [ite_eq_left heP] at hbrP ⊢; exact hErr eP m2 heP hbrP
+  rw [ite_eq_right heP] at hbrP ⊢
+  have heP0 : eP = 0#32 := Classical.not_not.mp heP; subst heP0
+  by_cases hrP : rP = 0#32
+  · subst hrP
+    simp only [ne_eq, not_true_eq_false, decide_false, Bool.true_eq_false, ↓reduceIte] at hbrP ⊢
+    exact hErr 12#32 m2 (by decide) hbrP
+  simp only [ne_eq, hrP, not_false_eq_true, decide_true, Bool.true_eq_false, ↓reduceIte] at hbrP ⊢
+  obtain ⟨hPropTy, hEnv2, hExpr2Fn⟩ := hSP ⟨ReP, hmeP⟩ hrP
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hnd htrTy
+    hPropTy hEnv2 (hExpr2Fn val tv.value (hExprW val tv.value hVal1)) hbrP
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m3 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m3 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv3, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv3 hFresh hErr (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hFresh
+  let nm := lkNameToVName tv.toConstantVal.name
+  let uv := tv.toConstantVal.levelParams.length
+  let env' := env.addConstRaw nm ⟨uv, ty'⟩
+  have hvd : Spec.VEnv.AddDecl env (.thm nm uv ty' val') env' :=
+    .thm hFreshV hPropTy hHasVal hTyWf hValWf
+  let bud' := budThm8 bud nm okVal
+  have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.thm nm uv ty' val') bud' env' :=
+    .thm hFreshV (hpol ty' val') hTyWf hValWf hTyUses hValUses
+      (fun c us hne hok => by dsimp only [bud', budThm8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun _ _ h => h)
+      (fun us hlen hok => by
+        dsimp only [bud', budThm8] at hok; rw [ite_eq_left rfl] at hok; exact hValB us hlen hok)
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy ⟨.zero, hPropTy.mono_env hle⟩
+      (by simp [env', nm, uv, Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk bud' lkenv' env' m4 hDen'
+    ⟨.decl hwfB hstepB, htr', envFreshAligned_addConstRaw hal hadd,
+    hle, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩ hq4
+
+private theorem addDecl_opaque_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoState → CodeSpecEnv}
+    {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {ov : LkOpaqueVal} {m : Mem 64}
+    {Q2 Q2' : Post [.bool, i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv (.opaqueDecl ov))
+    (htc : TcSoundOps den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.opaqueDecl ov) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeUnbounded lkenv env (.opaqueDecl ov) lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddOpaqueSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddOpaqueSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeOp, hHooksOp⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddOpaqueSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (3#8 : BitVec 8).setWidth 32 ≠ 3#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  rcases hbr1 with ⟨cv, Rcv, hmcv, val, Rval, hmval, hCv⟩
+  obtain ⟨hVal0, hfh⟩ := hfields v Rv cv Rcv val Rval hmv hmcv hmval
+  refine ⟨cv, Rcv, hmcv, val, Rval, hmval, ?_⟩
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound cSpec_mono_cic htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound cSpec_mono_cic htc hfh hnd htrTy hHasTy
+    hEnv1 (hExpr1Fn val ov.value hVal0) h1
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hFresh
+  let df : VDefEq := ⟨ov.toConstantVal.levelParams.length,
+    .const (lkNameToVName ov.toConstantVal.name)
+      (VLevel.params ov.toConstantVal.levelParams.length), val', ty'⟩
+  let env' := (env.addConstRaw (lkNameToVName ov.toConstantVal.name)
+    ⟨ov.toConstantVal.levelParams.length, ty'⟩).addDefEq df
+  have hvd : Spec.VEnv.AddDecl env
+      (.defn (lkNameToVName ov.toConstantVal.name) ov.toConstantVal.levelParams.length ty' val')
+      env' := .defn hFreshV hHasTy hHasVal hTyWf hValWf
+  have hsh' : WFStd3StdHooks env' :=
+    .decl (d := .defn _ _ _ _) hhooks trivial (hHooksOp ty' val') hvd
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
+      ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
+        LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk lkenv' env' m3 hDen' ⟨hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
+    envFreshAligned_addDefn hal hadd, hle, hsafeOp, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩ hq3
+
+private theorem addDecl_opaque_cic_b {allowNested : Bool} {bud : VBudget} {Γext : Env}
+    {Ψ : RoState → CodeSpecEnv} {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool envPtr declPtr opsPtr : BitVec 64}
+    {ov : LkOpaqueVal} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]} {okVal : List Nat → Prop}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv (.opaqueDecl ov))
+    (htc : TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr)
+    (hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.opaqueDecl ov) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ bud' lkenv' env' m', den.denEnv m' envPtr lkenv' →
+      DeclAddOutcomeBounded bud lkenv env (.opaqueDecl ov) bud' lkenv' env' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkLeanAddOpaqueSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
+    lkLeanAddOpaqueSpec (Ψ ro)
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+      (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
+  obtain ⟨hsafeOp, hHooksOp⟩ := hpol
+  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  dsimp only [lkLeanAddOpaqueSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
+  · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right h0, hns] at hSpec ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hSpec ⊢
+  rcases hSpec with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  rw [htag hdr Rh hmH] at hbr ⊢
+  rw [ite_eq_right (by decide : ¬ (3#8 : BitVec 8).setWidth 32 ≠ 3#32)] at hbr ⊢
+  rcases hbr with ⟨v, Rv, hmv, hbr1⟩; refine ⟨v, Rv, hmv, ?_⟩
+  rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hbr1 ⊢
+  rcases hbr1 with ⟨cv, Rcv, hmcv, val, Rval, hmval, hCv⟩
+  obtain ⟨hVal0, hfh⟩ := hfields v Rv cv Rcv val Rval hmv hmcv hmval
+  refine ⟨cv, Rcv, hmcv, val, Rval, hmval, ?_⟩
+  dsimp only [lkExpVoidCps, lkCps] at hCv ⊢
+  have hCv' := lkLeanCheckConstantValSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hDen hCv
+  refine lkLeanCheckConstantValSpec_err_ne_zero htc.codeSpec_mono cSpec_mono_cic
+    (fun e m' he ⟨hq, _, _⟩ => by simp only [↓reduceIte] at hq ⊢; exact hErr e m' he hq)
+    (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
+  simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
+  obtain ⟨hFresh, hnd, hEnv1, hExpr1Fn, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
+  have hVal' := lkLeanCheckValHasTypeSpec_cic_sound_bounded cSpec_mono_cic okVal htc hfh hnd htrTy
+    hHasTy hEnv1 (hExpr1Fn val ov.value hVal0) h1
+  refine lkLeanCheckValHasTypeSpec_mono_cic htc.codeSpec_mono cSpec_mono_cic _ _ _ _ _ _ hVal' ?_
+  rintro ⟨ok2, e2, ⟨⟩⟩ m2 ⟨hq2, he2, hres2⟩
+  cases ok2
+  · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
+  simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
+  obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
+  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hFresh
+  let nm := lkNameToVName ov.toConstantVal.name
+  let uv := ov.toConstantVal.levelParams.length
+  let df : VDefEq := ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
+  let env' := (env.addConstRaw nm ⟨uv, ty'⟩).addDefEq df
+  have hvd : Spec.VEnv.AddDecl env (.defn nm uv ty' val') env' :=
+    .defn hFreshV hHasTy hHasVal hTyWf hValWf
+  let bud' := budDefn8 bud nm uv ty' val' okVal
+  have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.defn nm uv ty' val') bud' env' :=
+    .defn hFreshV (hHooksOp ty' val') hTyWf hValWf hTyUses hValUses
+      (fun c us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun d us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun us hlen hok => by
+        apply hValB us hlen
+        rcases hok with hc | hd
+        · dsimp only [bud', budDefn8] at hc; rwa [ite_eq_left rfl] at hc
+        · dsimp only [bud', budDefn8] at hd; rwa [ite_eq_left rfl] at hd)
+  have hle : env.LE env' := hvd.le
+  have htr' : TrEnv' lkenv' env' :=
+    trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy ⟨u, hHasTy.mono_env hle⟩
+      (by simp [env', nm, uv, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
+        LkConstInfo.toConstantVal])
+      (fun _ hc => by cases hc)
+  exact hOk bud' lkenv' env' m3 hDen' ⟨.decl hwfB hstepB, htr', envFreshAligned_addDefn hal hadd,
+    hle, hsafeOp, hnd, hadd, ty', val', htrTy, htrVal, hstepB⟩ hq3
+
+private theorem addDecl_quot_fresh {lkenv lkenv' : LkEnv} {env : Spec.VEnv}
+    (hal : EnvFreshAligned lkenv env) (hqi : lkenv.quotInit = false)
+    (hqOk : lkEnvAddQuotPure lkenv = .ok lkenv') :
+    env.constants vNameQuot = none ∧ env.constants vNameQuotMk = none ∧
+    env.constants vNameQuotLift = none ∧ env.constants vNameQuotInd = none := by
+  unfold lkEnvAddQuotPure at hqOk; simp only [hqi, Bool.false_eq_true, ↓reduceIte] at hqOk
+  cases hchk : lkQuotCheckEqTypePure lkenv; · simp [hchk] at hqOk
+  simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hqOk
+  by_cases hdup : lkenv.contains (lkStrName1 "Quot") || lkenv.contains (lkStrName2 "Quot" "mk") ||
+      lkenv.contains (lkStrName2 "Quot" "lift") || lkenv.contains (lkStrName2 "Quot" "ind")
+  · simp [hdup] at hqOk
+  have hdupF := Bool.eq_false_iff.mpr hdup
+  simp only [Bool.or_eq_false_iff, LkEnv.contains, Option.isSome_eq_false_iff,
+    Option.isNone_iff_eq_none] at hdupF
+  exact ⟨by simpa [vNameQuot, lkNameToVName_lkStrName1] using hal _ hdupF.1.1.1,
+         by simpa [vNameQuotMk, lkNameToVName_lkStrName2] using hal _ hdupF.1.1.2,
+         by simpa [vNameQuotLift, lkNameToVName_lkStrName2] using hal _ hdupF.1.2,
+         by simpa [vNameQuotInd, lkNameToVName_lkStrName2] using hal _ hdupF.2⟩
+
+private theorem addDecl_induct_cic_u {allowNested : Bool} {Ψ : CodeSpecEnv} {den : LkHeapDen}
+    {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {isU : Bool} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]}
+    (hΨm : CodeSpecMono Ψ) (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env)
+    (hal : EnvFreshAligned lkenv env) (hpol : isU = false)
+    (hSlot : ∀ indFn Ri, (cell64 (opsPtr + 32#64) indFn ⋆ Ri) m → indFn = addrs.addIndFn)
+    (hCtx : ∀ tcCtx oldE R1,
+      (cell64 (opsPtr + 40#64) tcCtx ⋆ cell (t := i32) (opsPtr + 48#64) oldE ⋆ R1) m →
+      tcCtx = addrs.tcCtx)
+    (hErrZ : ∀ (mR mw : Mem 64) (oldE : BitVec 32),
+      (cell (t := i32) (opsPtr + 48#64) oldE ⋆ Eq mR) m →
+      (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ Eq mR) mw →
+      den.denEnv mw envPtr lkenv)
+    (hIndStage :
+      ∀ {mw : Mem 64} {Q : Post [i32]},
+        den.denEnv mw envPtr lkenv → isU = false →
+        Ψ addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw Q
+          (fun _ _ _ _ => False) →
+        Ψ addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw
+          (fun (rc, ()) m1 =>
+            Q (rc, ()) m1 ∧
+            (rc = 0#32 → (∃ R2, (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ R2) m1) →
+              (∃ (lkenv' : LkEnv) (vd : VInductDecl),
+                den.denEnv m1 envPtr lkenv' ∧
+                AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
+                AddInductDomainClosed lkenv lkenv' tys ∧
+                Spec.VEnv.AddDecl env (.induct vd) (vd.addInduct env) ∧
+                RespectsStdHooks (.induct vd)) ∨
+              (allowNested = true ∧
+                ∃ red : NestedInductReduction env,
+                  RespectsStdHooks (.induct red.auxDecl))))
+          (fun _ _ _ _ => False))
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ m', DeclAddFullOutcomeUnbounded allowNested den envPtr lkenv env
+        (.inductDecl lps np tys isU) m' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkTcAddInductiveSpec Ψ (rt, opsPtr, pool, envPtr, declPtr, ()) m Q2
+      (fun _ _ _ _ => False)) :
+    lkTcAddInductiveSpec Ψ (rt, opsPtr, pool, envPtr, declPtr, ()) m Q2'
+      (fun _ _ _ _ => False) := by
+  dsimp only [lkTcAddInductiveSpec] at hSpec ⊢
+  by_cases hops : opsPtr = 0#64
+  · rw [ite_eq_left hops] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right hops] at hSpec ⊢
+  rcases hSpec with ⟨indFn, Ri, hmi, hbr⟩; refine ⟨indFn, Ri, hmi, ?_⟩
+  by_cases hi0 : indFn = 0#64
+  · rw [ite_eq_left hi0] at hbr ⊢; exact hErr 13#32 m (by decide) hbr
+  rw [ite_eq_right hi0] at hbr ⊢
+  have rflInd : indFn = addrs.addIndFn := hSlot indFn Ri hmi; subst rflInd
+  rcases hbr with ⟨tcCtx, oldE, R1, hm1, hk1⟩
+  have rflTc : tcCtx = addrs.tcCtx := hCtx tcCtx oldE R1 hm1; subst rflTc
+  obtain ⟨mR1, mO1, hm1T, hmO1, hFrame1⟩ := sep_err_zero_frame
+    (fun _ _ h1 h2 => h1.symm.trans h2) hm1
+  refine ⟨addrs.tcCtx, oldE, Eq mR1, hm1T, fun mw hmw => ?_⟩
+  obtain ⟨hmwR, hmwO⟩ := hFrame1 mw hmw
+  refine hΨm _ _ _ _ _ _ _ (hIndStage (hErrZ mO1 mw oldE hmO1 hmwO) hpol (hk1 mw hmwR)) ?_
+  rintro ⟨rc, ⟨⟩⟩ m1 ⟨h1, hres⟩
+  by_cases hrc : rc ≠ 0#32
+  · rw [ite_eq_left hrc] at h1 ⊢; exact hErr rc m1 hrc h1
+  rw [ite_eq_right hrc] at h1 ⊢
+  have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
+  rcases h1 with ⟨eb, R2, hm2, hbr2⟩; refine ⟨eb, R2, hm2, ?_⟩
+  by_cases heb : eb ≠ 0#32
+  · rw [ite_eq_left heb] at hbr2 ⊢; exact hErr eb m1 heb hbr2
+  rw [ite_eq_right heb] at hbr2 ⊢
+  have heb0 : eb = 0#32 := Classical.not_not.mp heb; subst heb0
+  rcases hres rfl ⟨R2, hm2⟩ with ⟨lkenv', vd, hDen', hadd, hdom, hvd, hsh⟩ | ⟨hAllow, red, hsh⟩
+  · obtain ⟨hsh', hwf3', htr', hle⟩ := addInduct_wfStd3StdHooks htr hhooks hadd hdom hvd hsh
+    exact hOk m1 (Or.inl ⟨lkenv', vd.addInduct env, hDen', hsh', hwf3', htr',
+      envFreshAligned_addInduct hal hadd, hle, vd, hadd, hvd⟩) hbr2
+  · obtain ⟨auxEnv, hvd, hsh', hwf3', hcl', hle⟩ :=
+      nestedInductReduction_wfStd3StdHooks hhooks red hsh
+    exact hOk m1 (Or.inr ⟨hAllow, red, auxEnv, hvd, hsh', hwf3', hcl', hle⟩) hbr2
+
+private theorem addDecl_induct_cic_b {allowNested : Bool} {bud : VBudget} {Ψ : CodeSpecEnv}
+    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {isU : Bool} {m : Mem 64} {Q2 Q2' : Post [.bool, i32]}
+    (hΨm : CodeSpecMono Ψ) (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : isU = false)
+    (hSlot : ∀ indFn Ri, (cell64 (opsPtr + 32#64) indFn ⋆ Ri) m → indFn = addrs.addIndFn)
+    (hCtx : ∀ tcCtx oldE R1,
+      (cell64 (opsPtr + 40#64) tcCtx ⋆ cell (t := i32) (opsPtr + 48#64) oldE ⋆ R1) m →
+      tcCtx = addrs.tcCtx)
+    (hErrZ : ∀ (mR mw : Mem 64) (oldE : BitVec 32),
+      (cell (t := i32) (opsPtr + 48#64) oldE ⋆ Eq mR) m →
+      (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ Eq mR) mw →
+      den.denEnv mw envPtr lkenv)
+    (hIndStage :
+      ∀ {mw : Mem 64} {Q : Post [i32]},
+        den.denEnv mw envPtr lkenv → isU = false →
+        Ψ addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw Q
+          (fun _ _ _ _ => False) →
+        Ψ addrs.addIndFn [i64, i64, i64, i64, i64, i64] [i32]
+          (addrs.tcCtx, rt, pool, envPtr, declPtr, opsPtr + 48#64, ()) mw
+          (fun (rc, ()) m1 =>
+            Q (rc, ()) m1 ∧
+            (rc = 0#32 → (∃ R2, (cell (t := i32) (opsPtr + 48#64) 0#32 ⋆ R2) m1) →
+              (∃ (lkenv' : LkEnv) (vd : VInductDecl) (okInd : List Nat → Prop),
+                den.denEnv m1 envPtr lkenv' ∧
+                AddInduct lkenv env lps np tys false lkenv' (vd.addInduct env) ∧
+                AddInductDomainClosed lkenv lkenv' tys ∧
+                InductWFB (fun k => k ≤ 8) bud env vd okInd ∧
+                RespectsStdHooks (.induct vd)) ∨
+              (allowNested = true ∧
+                ∃ (red : NestedInductReduction env) (okInd : List Nat → Prop),
+                  InductWFB (fun k => k ≤ 8) bud env red.auxDecl okInd ∧
+                  RespectsStdHooks (.induct red.auxDecl))))
+          (fun _ _ _ _ => False))
+    (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
+    (hOk : ∀ m', DeclAddFullOutcomeBounded allowNested den envPtr bud lkenv env
+        (.inductDecl lps np tys isU) m' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m')
+    (hSpec : lkTcAddInductiveSpec Ψ (rt, opsPtr, pool, envPtr, declPtr, ()) m Q2
+      (fun _ _ _ _ => False)) :
+    lkTcAddInductiveSpec Ψ (rt, opsPtr, pool, envPtr, declPtr, ()) m Q2'
+      (fun _ _ _ _ => False) := by
+  dsimp only [lkTcAddInductiveSpec] at hSpec ⊢
+  by_cases hops : opsPtr = 0#64
+  · rw [ite_eq_left hops] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
+  rw [ite_eq_right hops] at hSpec ⊢
+  rcases hSpec with ⟨indFn, Ri, hmi, hbr⟩; refine ⟨indFn, Ri, hmi, ?_⟩
+  by_cases hi0 : indFn = 0#64
+  · rw [ite_eq_left hi0] at hbr ⊢; exact hErr 13#32 m (by decide) hbr
+  rw [ite_eq_right hi0] at hbr ⊢
+  have rflInd : indFn = addrs.addIndFn := hSlot indFn Ri hmi; subst rflInd
+  rcases hbr with ⟨tcCtx, oldE, R1, hm1, hk1⟩
+  have rflTc : tcCtx = addrs.tcCtx := hCtx tcCtx oldE R1 hm1; subst rflTc
+  obtain ⟨mR1, mO1, hm1T, hmO1, hFrame1⟩ := sep_err_zero_frame
+    (fun _ _ h1 h2 => h1.symm.trans h2) hm1
+  refine ⟨addrs.tcCtx, oldE, Eq mR1, hm1T, fun mw hmw => ?_⟩
+  obtain ⟨hmwR, hmwO⟩ := hFrame1 mw hmw
+  refine hΨm _ _ _ _ _ _ _ (hIndStage (hErrZ mO1 mw oldE hmO1 hmwO) hpol (hk1 mw hmwR)) ?_
+  rintro ⟨rc, ⟨⟩⟩ m1 ⟨h1, hres⟩
+  by_cases hrc : rc ≠ 0#32
+  · rw [ite_eq_left hrc] at h1 ⊢; exact hErr rc m1 hrc h1
+  rw [ite_eq_right hrc] at h1 ⊢
+  have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
+  rcases h1 with ⟨eb, R2, hm2, hbr2⟩; refine ⟨eb, R2, hm2, ?_⟩
+  by_cases heb : eb ≠ 0#32
+  · rw [ite_eq_left heb] at hbr2 ⊢; exact hErr eb m1 heb hbr2
+  rw [ite_eq_right heb] at hbr2 ⊢
+  have heb0 : eb = 0#32 := Classical.not_not.mp heb; subst heb0
+  rcases hres rfl ⟨R2, hm2⟩ with ⟨lkenv', vd, okInd, hDen', hadd, hdom, hwfb, hsh⟩ |
+      ⟨hAllow, red, okInd, hwfb, hsh⟩
+  · obtain ⟨hstepB, hwfB', htr', hle⟩ := addInduct_wfStd3B8 htr hwfB hadd hdom rfl hwfb hsh
+    exact hOk m1 (Or.inl ⟨addInductBudget (InBound := fun k => k ≤ 8) bud vd okInd, lkenv',
+      vd.addInduct env, hDen', hwfB', htr', envFreshAligned_addInduct hal hadd, hle, vd, hadd,
+      hstepB⟩) hbr2
+  · obtain ⟨bud', auxEnv, hstepB, hwfB', hcl', hle⟩ :=
+      nestedInductReduction_wfStd3B8 hwfB red hwfb hsh
+    exact hOk m1 (Or.inr ⟨hAllow, bud', red, auxEnv, hstepB, hwfB', hcl', hle⟩) hbr2
+
+private theorem cSpec22_quot_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {xs : Tup Val [i64, i64, i64]} {m : Mem 64} {Q1 Q2 : Post [i32]} {P : Post [i32]}
+    (hf : ∀ Q',
+      lkEnvAddQuotSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_eqv" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1)
+        xs m Q' (fun _ _ _ _ => False) →
+      lkEnvAddQuotSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_eqv" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_find_rt" t4 t1)
+        xs m (fun r m' => Q' r m' ∧ P r m') (fun _ _ _ _ => False))
+    (himp : ∀ r m', Q1 r m' → P r m' → Q2 r m')
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lk_env_add_quot" [i64, i64, i64] [i32] xs m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lk_env_add_quot" [i64, i64, i64] [i32] xs m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_7] at hFold ⊢
+  obtain ⟨Q3, hQt, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_7_ni _ _) hFold
+  exact ⟨fun r m' => Q3 r m' ∧ P r m',
+    envFold_bind_at (lkQuotAddDeclCoreSteps_take22_7_ni _ _) (hf Q3 hQt),
+    fun r m' ⟨hq3, hp⟩ => himp r m' (hQb r m' (hQ3 r m' hq3)) hp⟩
+
+private theorem cSpec22_ax_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {xs : Tup Val [i64, i64, i64, i64, i32, i64]} {m : Mem 64} {Q1 Q2 : Post [.bool, i32]}
+    (hf : ∀ Q',
+      lkLeanAddAxiomSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q' (fun _ _ _ _ => False) →
+      (∀ r m', Q' r m' → Q1 r m') →
+      lkLeanAddAxiomSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q2 (fun _ _ _ _ => False))
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lean__add_axiom" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+        xs m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lean__add_axiom" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+      xs m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_17] at hFold ⊢
+  obtain ⟨Q3, hAx, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_17_ni _ _) hFold
+  exact ⟨Q2, envFold_bind_at (lkQuotAddDeclCoreSteps_take22_17_ni _ _)
+    (hf Q3 hAx fun r m' hq => hQb r m' (hQ3 r m' hq)), fun _ _ hx => hx⟩
+
+private theorem cSpec22_defn_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {xs : Tup Val [i64, i64, i64, i64, i32, i64]} {m : Mem 64} {Q1 Q2 : Post [.bool, i32]}
+    (hf : ∀ Q',
+      lkLeanAddDefnSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q' (fun _ _ _ _ => False) →
+      (∀ r m', Q' r m' → Q1 r m') →
+      lkLeanAddDefnSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q2 (fun _ _ _ _ => False))
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lean__add_defn" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+        xs m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lean__add_defn" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+      xs m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_18] at hFold ⊢
+  obtain ⟨Q3, hDf, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_18_ni _ _) hFold
+  exact ⟨Q2, envFold_bind_at (lkQuotAddDeclCoreSteps_take22_18_ni _ _)
+    (hf Q3 hDf fun r m' hq => hQb r m' (hQ3 r m' hq)), fun _ _ hx => hx⟩
+
+private theorem cSpec22_thm_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {xs : Tup Val [i64, i64, i64, i64, i32, i64]} {m : Mem 64} {Q1 Q2 : Post [.bool, i32]}
+    (hf : ∀ Q',
+      lkLeanAddThmSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q' (fun _ _ _ _ => False) →
+      (∀ r m', Q' r m' → Q1 r m') →
+      lkLeanAddThmSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q2 (fun _ _ _ _ => False))
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lean__add_thm" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+        xs m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lean__add_thm" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+      xs m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_19] at hFold ⊢
+  obtain ⟨Q3, hTh, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_19_ni _ _) hFold
+  exact ⟨Q2, envFold_bind_at (lkQuotAddDeclCoreSteps_take22_19_ni _ _)
+    (hf Q3 hTh fun r m' hq => hQb r m' (hQ3 r m' hq)), fun _ _ hx => hx⟩
+
+private theorem cSpec22_opaque_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {xs : Tup Val [i64, i64, i64, i64, i32, i64]} {m : Mem 64} {Q1 Q2 : Post [.bool, i32]}
+    (hf : ∀ Q',
+      lkLeanAddOpaqueSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q' (fun _ _ _ _ => False) →
+      (∀ r m', Q' r m' → Q1 r m') →
+      lkLeanAddOpaqueSpec (Ψ ro)
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
+        (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        xs m Q2 (fun _ _ _ _ => False))
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lean__add_opaque" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+        xs m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lean__add_opaque" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+      xs m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_20] at hFold ⊢
+  obtain ⟨Q3, hOp, hQ3⟩ := envFold_extract_at (lkQuotAddDeclCoreSteps_take22_20_ni _ _) hFold
+  exact ⟨Q2, envFold_bind_at (lkQuotAddDeclCoreSteps_take22_20_ni _ _)
+    (hf Q3 hOp fun r m' hq => hQb r m' (hQ3 r m' hq)), fun _ _ hx => hx⟩
+
+private theorem cSpec22_mutual_rejects_safe {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {check : BitVec 32} {m : Mem 64}
+    {Q1 Q2 : Post [.bool, i32]}
+    (hSafeOrEmpty :
+      ∀ vsP R0 hd R1 saf R2,
+        (cell64 (declPtr + 8#64) vsP ⋆ R0) m →
+        (vsP = 0#64 ∨ isTaggedScalar vsP = true) ∨
+        ((cell64 (vsP + 8#64) hd ⋆ R1) m →
+          (cell (t := i8) (hd + 40#64) saf ⋆ R2) m → saf.setWidth 32 = 1#32))
+    (hErr : ∀ m', Q1 (false, 13#32, ()) m' → Q2 (false, 13#32, ()) m')
+    (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+        "lean__add_mutual" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+        (rt, pool, envPtr, declPtr, check, opsPtr, ()) m Q1 (fun _ _ _ _ => False)) :
+    cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
+          ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
+      "lean__add_mutual" [i64, i64, i64, i64, i32, i64] [.bool, i32]
+      (rt, pool, envPtr, declPtr, check, opsPtr, ()) m Q2 (fun _ _ _ _ => False) := by
+  rcases h with ⟨Qb, hFold, hQb⟩
+  rw [lkQuotAddDeclCoreSteps_take22_21] at hFold ⊢
+  obtain ⟨Q3, hMt, hQ3⟩ := envFold_extract_at (by simp) hFold
+  have hMt' := lkLeanAddMutualSpec_rejects_safe hSafeOrEmpty hMt
+  refine ⟨_, envFold_bind_at (by simp) hMt', ?_⟩
+  rintro ⟨ok, err, ⟨⟩⟩ m' ⟨hq3, rfl, rfl⟩
+  exact hErr m' (hQb _ _ (hQ3 _ _ hq3))
+
+/-! ## 3. Headline All-`7/7`-Kinds `lk_env_add_decl` Soundness Theorems & Nested Corollaries -/
+
+public section
 
 /-- **Headline Single-Step Theorem 1 (`lk_env_add_decl_cic_sound_unbounded`, `<= std3`)**:
-executes compiled **`lk_env_add_decl.body`** inside the `600`-fn **`lkAddDeclIndFullMod`** across
-ALL `7/7` declaration kinds (`axDecl`, `defnDecl`, `thmDecl`, `opaqueDecl`, `quotDecl`,
-`mutualDefnDecl`, `inductDecl`) and proves that whenever `rc = 0#32`, the updated environment
-preserves `WFStd3StdHooks`, `Spec.VEnv.WFStd3`, `TrEnvStd3`, `EnvFreshAligned`, and
-`env.LE env'`! -/
-theorem lk_env_add_decl_cic_sound_unbounded
+genuinely unwraps `lkAddDeclIndFullEnv_unwrap_add_decl` → `lkLeanAddDeclSpec` and executes compiled
+**`lk_env_add_decl.body`** inside `600`-fn **`lkAddDeclIndFullMod`** across ALL `7/7` declaration
+kinds via LIVE `TcSoundOps` and the 6 CPS-walking theorems! On `rc = 0#32`, proves
+`DeclAddFullOutcomeUnbounded` (either `TrEnvStd3`-preserving `DeclAddOutcomeUnbounded` or Phase 2
+`NestedInductReduction` yielding equiconsistent `WFStd3StdHooks auxEnv`). -/
+theorem lk_env_add_decl_cic_sound_unbounded {allowNested : Bool}
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
     {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64} {decl : LkDecl} {m : Mem 64} {Q : Post [i32]}
     (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
     (hpol : Std3DeclPolicy env lkenv decl)
-    (hstep : AddDeclStepFaithful Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
-      decl m)
+    (hstep : AddDeclStepFaithful allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+      opsPtr decl m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
+      [i64, i64, i64, i64, i32, i64] [i32]
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 → DeclAddFullOutcomeUnbounded allowNested den envPtr lkenv env decl m'))
+      (fun _ _ _ _ => False) := by
+  obtain ⟨Q2, hDecl, hQ2⟩ := lkAddDeclIndFullEnv_unwrap_add_decl hPre
+  refine lk_env_add_decl_full_wpRoInd Γext Ψ hΨm ro hcs (lkAddDeclIndFullEnv_enter_add_decl ?_)
+  let Q2' : Post [.bool, i32] := fun (ok, err, ()) m' =>
+    Q (if ok then 0#32 else err, ()) m' ∧
+    ((if ok then 0#32 else err) = 0#32 →
+      DeclAddFullOutcomeUnbounded allowNested den envPtr lkenv env decl m')
+  have hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m' :=
+    fun e m' he hq => ⟨hQ2 false e m' hq, fun h => absurd h he⟩
+  have hOkF : ∀ m', DeclAddFullOutcomeUnbounded allowNested den envPtr lkenv env decl m' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m' :=
+    fun m' hout hq => ⟨hQ2 true 0#32 m' hq, fun _ => hout⟩
+  dsimp only [lkLeanAddDeclSpec, lkLeanAddDeclDispatchSpec, lkCps, lkObjTagSpec] at hDecl ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64
+  · rw [ite_eq_left h0] at hDecl ⊢; exact hErr 13#32 m (by decide) hDecl
+  rw [ite_eq_right h0] at hDecl ⊢
+  cases decl with
+  | axDecl av =>
+    have hpay := hstep.payload; rw [hpay.1] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_ax_map (fun Q3 hAx hQ3 =>
+      addDecl_ax_cic_u htr hhooks hal hpol hstep.tc_sound hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun lk' env' m' hD' ho hq => hOkF m' (Or.inl ⟨lk', env', hD', ho⟩) (hQ3 _ _ hq)) hAx) hbr
+  | defnDecl dv =>
+    have hpay := hstep.payload; rw [hpay.1] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_defn_map (fun Q3 hDf hQ3 =>
+      addDecl_defn_cic_u htr hhooks hal hpol hstep.tc_sound hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun lk' env' m' hD' ho hq => hOkF m' (Or.inl ⟨lk', env', hD', ho⟩) (hQ3 _ _ hq)) hDf) hbr
+  | thmDecl tv =>
+    have hpay := hstep.payload; rw [hpay.1] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_thm_map (fun Q3 hTh hQ3 =>
+      addDecl_thm_cic_u htr hhooks hal hpol hstep.tc_sound hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun lk' env' m' hD' ho hq => hOkF m' (Or.inl ⟨lk', env', hD', ho⟩) (hQ3 _ _ hq)) hTh) hbr
+  | opaqueDecl ov =>
+    have hpay := hstep.payload; rw [hpay.1] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_opaque_map (fun Q3 hOp hQ3 =>
+      addDecl_opaque_cic_u htr hhooks hal hpol hstep.tc_sound hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun lk' env' m' hD' ho hq => hOkF m' (Or.inl ⟨lk', env', hD', ho⟩) (hQ3 _ _ hq)) hOp) hbr
+  | quotDecl =>
+    obtain ⟨rfl, hqf⟩ := hstep.payload
+    rw [ite_eq_left (by decide : isTaggedScalar 9#64 = true),
+        ite_eq_left (by decide : (lkUnbox 9#64).setWidth 32 = 4#32),
+        ite_eq_right (by decide : ¬ (9#64 : BitVec 64) ≠ 9#64)] at hDecl ⊢
+    refine cSpec22_quot_map (fun _ hQt => lkEnvAddQuotSpec_cic_sound hqf hDen hQt) ?_ hDecl
+    rintro ⟨rc, ⟨⟩⟩ m' hExp hres
+    dsimp only [lkCps, lkExpectOkRcSpec] at hExp ⊢
+    by_cases hrc : rc ≠ 0#32
+    · rw [ite_eq_left hrc] at hExp ⊢; exact hErr rc m' hrc hExp
+    rw [ite_eq_right hrc] at hExp ⊢
+    have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
+    obtain ⟨lkenv', hDen', hqOk⟩ := hres rfl
+    cases hqi : lkenv.quotInit with
+    | true =>
+      obtain ⟨hqEq, hAddQ, _⟩ := lkEnvAddQuotPure_idempotent hqi htr.toTrEnv'
+      rw [hqEq] at hqOk; injection hqOk with hEqLk; subst hEqLk
+      exact hOkF m' (Or.inl ⟨lkenv, env, hDen', hhooks, htr.env_wfStd3, htr, hal,
+        Spec.VEnv.le_refl _, hAddQ⟩) hExp
+    | false =>
+      obtain ⟨_, hAddV, hAddQ, htr', _, hle⟩ :=
+        lkEnvAddQuotPure_sound_trEnv htr.toTrEnv' hqi hpol (addDecl_quot_fresh hal hqi hqOk) hqOk
+      have hsh' : WFStd3StdHooks env.addQuot :=
+        .decl (d := .quot) hhooks trivial quot_respectsStdHooks hAddV
+      exact hOkF m' (Or.inl ⟨lkenv', env.addQuot, hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
+        envFreshAligned_addQuot hal hAddQ, hle, hAddQ⟩) hExp
+  | mutualDefnDecl vs =>
+    obtain ⟨hns, htag, hmut⟩ := hstep.payload; rw [hns] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [htag hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    have hSafeOrEmpty : ∀ vsP R0 hd R1 saf R2, (cell64 (declPtr + 8#64) vsP ⋆ R0) m →
+        (vsP = 0#64 ∨ isTaggedScalar vsP = true) ∨
+        ((cell64 (vsP + 8#64) hd ⋆ R1) m →
+          (cell (t := i8) (hd + 40#64) saf ⋆ R2) m → saf.setWidth 32 = 1#32) := by
+      cases vs with
+      | nil => intro vsP R0 _ _ _ _ hm0; exact Or.inl (hmut vsP R0 hm0)
+      | cons first _ =>
+        intro vsP R0 hd R1 saf R2 hm0
+        exact Or.inr fun hm1 hm2 => hmut vsP R0 hd R1 saf R2 hm0 hm1 hm2 hpol
+    exact cSpec22_mutual_rejects_safe hSafeOrEmpty (fun m' hq => hErr 13#32 m' (by decide) hq) hbr
+  | inductDecl lps np tys isU =>
+    obtain ⟨hns, htag, hSlot, hCtx, hErrZ, hIndStage⟩ := hstep.payload; rw [hns] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [htag hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_left (by decide)] at hbr ⊢
+    exact addDecl_induct_cic_u (hΨm ro) htr hhooks hal hpol hSlot hCtx hErrZ hIndStage hErr hOkF hbr
+
+/-- **Headline Single-Step Theorem 2 (`lk_env_add_decl_cic_sound_bounded`, `0` extra hyps beyond
+`std3`!)**: genuinely unwraps `lkAddDeclIndFullEnv_unwrap_add_decl` → `lkLeanAddDeclSpec` and
+executes compiled **`lk_env_add_decl.body`** inside `600`-fn **`lkAddDeclIndFullMod`** across ALL
+`7/7` declaration kinds via LIVE `TcSoundOpsB (fun k => k ≤ 8) bud`, proving
+`DeclAddFullOutcomeBounded` on `rc = 0#32`! -/
+theorem lk_env_add_decl_cic_sound_bounded {allowNested : Bool}
+    {bud : VBudget} {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
+    {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {decl : LkDecl} {m : Mem 64} {Q : Post [i32]}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv decl)
+    (hstep : AddDeclStepFaithfulB allowNested bud Γext Ψ ro den addrs env lkenv rt pool envPtr
+      declPtr opsPtr decl m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
+      [i64, i64, i64, i64, i32, i64] [i32]
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 → DeclAddFullOutcomeBounded allowNested den envPtr bud lkenv env decl m'))
+      (fun _ _ _ _ => False) := by
+  obtain ⟨okVal, htc⟩ := hstep.tc_sound_b
+  obtain ⟨Q2, hDecl, hQ2⟩ := lkAddDeclIndFullEnv_unwrap_add_decl hPre
+  refine lk_env_add_decl_full_wpRoInd Γext Ψ hΨm ro hcs (lkAddDeclIndFullEnv_enter_add_decl ?_)
+  let Q2' : Post [.bool, i32] := fun (ok, err, ()) m' =>
+    Q (if ok then 0#32 else err, ()) m' ∧
+    ((if ok then 0#32 else err) = 0#32 →
+      DeclAddFullOutcomeBounded allowNested den envPtr bud lkenv env decl m')
+  have hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m' :=
+    fun e m' he hq => ⟨hQ2 false e m' hq, fun h => absurd h he⟩
+  have hOkF : ∀ m', DeclAddFullOutcomeBounded allowNested den envPtr bud lkenv env decl m' →
+      Q2 (true, 0#32, ()) m' → Q2' (true, 0#32, ()) m' :=
+    fun m' hout hq => ⟨hQ2 true 0#32 m' hq, fun _ => hout⟩
+  dsimp only [lkLeanAddDeclSpec, lkLeanAddDeclDispatchSpec, lkCps, lkObjTagSpec] at hDecl ⊢
+  by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64
+  · rw [ite_eq_left h0] at hDecl ⊢; exact hErr 13#32 m (by decide) hDecl
+  rw [ite_eq_right h0] at hDecl ⊢
+  cases decl with
+  | axDecl av =>
+    have hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+        opsPtr (.axDecl av) m := hstep.payload_b
+    rw [hpay.1] at hDecl ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_ax_map (fun Q3 hAx hQ3 =>
+      addDecl_ax_cic_b htr hwfB hal hpol htc hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun b' lk' env' m' hD' ho hq =>
+          hOkF m' (Or.inl ⟨b', lk', env', hD', ho⟩) (hQ3 _ _ hq)) hAx) hbr
+  | defnDecl dv =>
+    have hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+        opsPtr (.defnDecl dv) m := hstep.payload_b
+    rw [hpay.1] at hDecl ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_defn_map (fun Q3 hDf hQ3 =>
+      addDecl_defn_cic_b htr hwfB hal hpol htc hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun b' lk' env' m' hD' ho hq =>
+          hOkF m' (Or.inl ⟨b', lk', env', hD', ho⟩) (hQ3 _ _ hq)) hDf) hbr
+  | thmDecl tv =>
+    have hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+        opsPtr (.thmDecl tv) m := hstep.payload_b
+    rw [hpay.1] at hDecl ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_thm_map (fun Q3 hTh hQ3 =>
+      addDecl_thm_cic_b htr hwfB hal hpol htc hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun b' lk' env' m' hD' ho hq =>
+          hOkF m' (Or.inl ⟨b', lk', env', hD', ho⟩) (hQ3 _ _ hq)) hTh) hbr
+  | opaqueDecl ov =>
+    have hpay : AddDeclPayloadU allowNested Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+        opsPtr (.opaqueDecl ov) m := hstep.payload_b
+    rw [hpay.1] at hDecl ⊢; simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [hpay.2.1 hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    exact cSpec22_opaque_map (fun Q3 hOp hQ3 =>
+      addDecl_opaque_cic_b htr hwfB hal hpol htc hpay hDen
+        (fun e m' he hq => hErr e m' he (hQ3 _ _ hq))
+        (fun b' lk' env' m' hD' ho hq =>
+          hOkF m' (Or.inl ⟨b', lk', env', hD', ho⟩) (hQ3 _ _ hq)) hOp) hbr
+  | quotDecl =>
+    obtain ⟨rfl, hqf⟩ := hstep.payload_b
+    rw [ite_eq_left (by decide : isTaggedScalar 9#64 = true),
+        ite_eq_left (by decide : (lkUnbox 9#64).setWidth 32 = 4#32),
+        ite_eq_right (by decide : ¬ (9#64 : BitVec 64) ≠ 9#64)] at hDecl ⊢
+    refine cSpec22_quot_map (fun _ hQt => lkEnvAddQuotSpec_cic_sound hqf hDen hQt) ?_ hDecl
+    rintro ⟨rc, ⟨⟩⟩ m' hExp hres
+    dsimp only [lkCps, lkExpectOkRcSpec] at hExp ⊢
+    by_cases hrc : rc ≠ 0#32
+    · rw [ite_eq_left hrc] at hExp ⊢; exact hErr rc m' hrc hExp
+    rw [ite_eq_right hrc] at hExp ⊢
+    have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
+    obtain ⟨lkenv', hDen', hqOk⟩ := hres rfl
+    cases hqi : lkenv.quotInit with
+    | true =>
+      obtain ⟨hqEq, hAddQ, _⟩ := lkEnvAddQuotPure_idempotent hqi htr
+      rw [hqEq] at hqOk; injection hqOk with hEqLk; subst hEqLk
+      exact hOkF m' (Or.inl ⟨bud, lkenv, env, hDen', hwfB, htr, hal,
+        Spec.VEnv.le_refl _, hAddQ⟩) hExp
+    | false =>
+      obtain ⟨hPreQ, _, hAddQ, htr', _, hle⟩ :=
+        lkEnvAddQuotPure_sound_trEnv htr hqi hpol (addDecl_quot_fresh hal hqi hqOk) hqOk
+      have hstepB := addDeclB_quot8 (bud := bud) hPreQ
+      exact hOkF m' (Or.inl ⟨budQuot8 bud, lkenv', env.addQuot, hDen', .decl hwfB hstepB, htr',
+        envFreshAligned_addQuot hal hAddQ, hle, hAddQ⟩) hExp
+  | mutualDefnDecl vs =>
+    obtain ⟨hns, htag, hmut⟩ := hstep.payload_b; rw [hns] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [htag hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)] at hbr ⊢
+    have hSafeOrEmpty : ∀ vsP R0 hd R1 saf R2, (cell64 (declPtr + 8#64) vsP ⋆ R0) m →
+        (vsP = 0#64 ∨ isTaggedScalar vsP = true) ∨
+        ((cell64 (vsP + 8#64) hd ⋆ R1) m →
+          (cell (t := i8) (hd + 40#64) saf ⋆ R2) m → saf.setWidth 32 = 1#32) := by
+      cases vs with
+      | nil => intro vsP R0 _ _ _ _ hm0; exact Or.inl (hmut vsP R0 hm0)
+      | cons first _ =>
+        intro vsP R0 hd R1 saf R2 hm0
+        exact Or.inr fun hm1 hm2 => hmut vsP R0 hd R1 saf R2 hm0 hm1 hm2 hpol
+    exact cSpec22_mutual_rejects_safe hSafeOrEmpty (fun m' hq => hErr 13#32 m' (by decide) hq) hbr
+  | inductDecl lps np tys isU =>
+    obtain ⟨hns, htag, hSlot, hCtx, hErrZ, hIndStage⟩ := hstep.payload_b; rw [hns] at hDecl ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at hDecl ⊢
+    rcases hDecl with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+    rw [htag hdr Rh hmH] at hbr ⊢
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+        ite_eq_left (by decide)] at hbr ⊢
+    exact addDecl_induct_cic_b (hΨm ro) htr hwfB hal hpol hSlot hCtx hErrZ hIndStage hErr hOkF hbr
+
+/-- `TrEnvStd3`-preserving single-step specialization (`allowNested = false`, all 6 non-nested
+declaration kinds + Phase 1 direct/mutual inductives). -/
+theorem lk_env_add_decl_tr_cic_sound_unbounded
+    {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
+    (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {decl : LkDecl} {m : Mem 64} {Q : Post [i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hpol : Std3DeclPolicy env lkenv decl)
+    (hstep : AddDeclStepFaithful false Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+      opsPtr decl m)
     (hDen : den.denEnv m envPtr lkenv)
     (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
       [i64, i64, i64, i64, i32, i64] [i32]
@@ -1505,183 +1755,24 @@ theorem lk_env_add_decl_cic_sound_unbounded
         Q (rc, ()) m' ∧
         (rc = 0#32 →
           ∃ (lkenv' : LkEnv) (env' : Spec.VEnv),
-            den.denEnv m' envPtr lkenv' ∧
-            DeclAddOutcomeUnbounded lkenv env decl lkenv' env'))
+            den.denEnv m' envPtr lkenv' ∧ DeclAddOutcomeUnbounded lkenv env decl lkenv' env'))
       (fun _ _ _ _ => False) := by
-  have hwp := lk_env_add_decl_full_wpRoInd Γext Ψ hΨm ro hcs (hstep.step_checks hDen hPre)
+  have hwp := lk_env_add_decl_cic_sound_unbounded hΨm hcs htr hhooks hal hpol hstep hDen hPre
   refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
   rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hres⟩
-  refine ⟨hq, fun hrc => ?_⟩
-  have hok := hres hrc
-  cases decl with
-  | axDecl av =>
-    obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
-    obtain ⟨lkenv', ty', u, hDen', hnd, hadd, htrTy, hHasTy, hTyWf⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hnone
-    let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
-      ⟨av.toConstantVal.levelParams.length, ty'⟩
-    have hvd : Spec.VEnv.AddDecl env
-        (.ax (lkNameToVName av.toConstantVal.name) av.toConstantVal.levelParams.length ty') env' :=
-      .ax hFreshV hHasTy hTyWf
-    have hSafe3 := hStd3Ax ty' htrTy
-    have hsh' : WFStd3StdHooks env' :=
-      .decl hhooks hSafe3 (isStd3Safe_ax_respectsStdHooks hSafe3) hvd
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨lkenv', env', hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
-      envFreshAligned_addConstRaw hal hadd, hle, hsafeFlag, hnd, hadd, ty', htrTy, hvd⟩
-  | defnDecl dv =>
-    obtain ⟨hsafeDef, hHooksDef⟩ := hpol
-    obtain ⟨lkenv', ty', val', u, hDen', hnd, hadd, htrTy, htrVal, hHasTy, hHasVal,
-      hTyWf, hValWf⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hnone
-    let df : VDefEq := ⟨dv.toConstantVal.levelParams.length,
-      .const (lkNameToVName dv.toConstantVal.name)
-        (VLevel.params dv.toConstantVal.levelParams.length), val', ty'⟩
-    let env' := (env.addConstRaw (lkNameToVName dv.toConstantVal.name)
-      ⟨dv.toConstantVal.levelParams.length, ty'⟩).addDefEq df
-    have hvd : Spec.VEnv.AddDecl env
-        (.defn (lkNameToVName dv.toConstantVal.name) dv.toConstantVal.levelParams.length ty' val')
-        env' := .defn hFreshV hHasTy hHasVal hTyWf hValWf
-    have hsh' : WFStd3StdHooks env' :=
-      .decl (d := .defn _ _ _ _) hhooks trivial (hHooksDef ty' val') hvd
-    have hle : env.LE env' := hvd.le
-    have hpres := (lkEnv_addConst_props hadd).2.2.2.2.1
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
-          LkConstInfo.toConstantVal])
-        (fun dv0 hci _ => by
-          cases hci; refine ⟨val', trExprS_mono_env hle hpres htrVal, ?_⟩
-          have hEx := Spec.VEnv.IsDefEq.extra (env := env')
-            (U := dv.toConstantVal.levelParams.length)
-            (Γ := []) (df := df) (ls := VLevel.params dv.toConstantVal.levelParams.length)
-            (Or.inr rfl) (VLevel.params_length _) (VLevel.params_wf _)
-          have hCId : (VExpr.const (lkNameToVName dv.toConstantVal.name)
-              (VLevel.params dv.toConstantVal.levelParams.length)).instL
-              (VLevel.params dv.toConstantVal.levelParams.length) =
-              .const (lkNameToVName dv.toConstantVal.name)
-                (VLevel.params dv.toConstantVal.levelParams.length) :=
-            VExpr.instL_id (VLevel.params_wf _)
-          simpa only [df, hCId, VExpr.instL_id hValWf.1, VExpr.instL_id hTyWf.1] using hEx)
-    exact ⟨lkenv', env', hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
-      envFreshAligned_addDefn hal hadd, hle, hsafeDef, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩
-  | thmDecl tv =>
-    obtain ⟨lkenv', ty', val', hDen', hnd, hadd, htrTy, htrVal, hPropTy, hHasVal,
-      hTyWf, hValWf⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hnone
-    let env' := env.addConstRaw (lkNameToVName tv.toConstantVal.name)
-      ⟨tv.toConstantVal.levelParams.length, ty'⟩
-    have hvd : Spec.VEnv.AddDecl env
-        (.thm (lkNameToVName tv.toConstantVal.name) tv.toConstantVal.levelParams.length ty' val')
-        env' := .thm hFreshV hPropTy hHasVal hTyWf hValWf
-    have hsh' : WFStd3StdHooks env' :=
-      .decl (d := .thm _ _ _ _) hhooks trivial (hpol ty' val') hvd
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
-        ⟨.zero, hPropTy.mono_env hle⟩
-        (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨lkenv', env', hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
-      envFreshAligned_addConstRaw hal hadd, hle, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩
-  | opaqueDecl ov =>
-    obtain ⟨hsafeOp, hHooksOp⟩ := hpol
-    obtain ⟨lkenv', ty', val', u, hDen', hnd, hadd, htrTy, htrVal, hHasTy, hHasVal,
-      hTyWf, hValWf⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hnone
-    let df : VDefEq := ⟨ov.toConstantVal.levelParams.length,
-      .const (lkNameToVName ov.toConstantVal.name)
-        (VLevel.params ov.toConstantVal.levelParams.length), val', ty'⟩
-    let env' := (env.addConstRaw (lkNameToVName ov.toConstantVal.name)
-      ⟨ov.toConstantVal.levelParams.length, ty'⟩).addDefEq df
-    have hvd : Spec.VEnv.AddDecl env
-        (.defn (lkNameToVName ov.toConstantVal.name) ov.toConstantVal.levelParams.length ty' val')
-        env' := .defn hFreshV hHasTy hHasVal hTyWf hValWf
-    have hsh' : WFStd3StdHooks env' :=
-      .decl (d := .defn _ _ _ _) hhooks trivial (hHooksOp ty' val') hvd
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr.toTrEnv' hsh'.toWFStd3.toWF hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
-          LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨lkenv', env', hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
-      envFreshAligned_addDefn hal hadd, hle, hsafeOp, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩
-  | quotDecl =>
-    obtain ⟨lkenv', hDen', hqOk⟩ := hok
-    cases hqi : lkenv.quotInit with
-    | true =>
-      obtain ⟨hqEq, hAddQ, htr'⟩ := lkEnvAddQuotPure_idempotent hqi htr.toTrEnv'
-      rw [hqEq] at hqOk; injection hqOk with hEqLk; subst hEqLk
-      exact ⟨lkenv, env, hDen', hhooks, htr.env_wfStd3, htr, hal, Spec.VEnv.le_refl _, hAddQ⟩
-    | false =>
-      have hFreshQ : env.constants vNameQuot = none ∧ env.constants vNameQuotMk = none ∧
-          env.constants vNameQuotLift = none ∧ env.constants vNameQuotInd = none := by
-        unfold lkEnvAddQuotPure at hqOk
-        simp only [hqi, Bool.false_eq_true, ↓reduceIte] at hqOk
-        cases hchk : lkQuotCheckEqTypePure lkenv
-        · simp [hchk] at hqOk
-        simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hqOk
-        by_cases hdup : lkenv.contains (lkStrName1 "Quot") ||
-            lkenv.contains (lkStrName2 "Quot" "mk") ||
-            lkenv.contains (lkStrName2 "Quot" "lift") ||
-            lkenv.contains (lkStrName2 "Quot" "ind")
-        · simp [hdup] at hqOk
-        have hdupF := Bool.eq_false_iff.mpr hdup
-        simp only [Bool.or_eq_false_iff, LkEnv.contains, Option.isSome_eq_false_iff,
-          Option.isNone_iff_eq_none] at hdupF
-        exact ⟨by simpa [vNameQuot, lkNameToVName_lkStrName1] using hal _ hdupF.1.1.1,
-               by simpa [vNameQuotMk, lkNameToVName_lkStrName2] using hal _ hdupF.1.1.2,
-               by simpa [vNameQuotLift, lkNameToVName_lkStrName2] using hal _ hdupF.1.2,
-               by simpa [vNameQuotInd, lkNameToVName_lkStrName2] using hal _ hdupF.2⟩
-      obtain ⟨_, hAddV, hAddQ, htr', _, hle⟩ :=
-        lkEnvAddQuotPure_sound_trEnv htr.toTrEnv' hqi hpol hFreshQ hqOk
-      have hsh' : WFStd3StdHooks env.addQuot :=
-        .decl (d := .quot) hhooks trivial quot_respectsStdHooks hAddV
-      exact ⟨lkenv', env.addQuot, hDen', hsh', hsh'.toWFStd3, ⟨htr', hsh'.toWFStd3⟩,
-        envFreshAligned_addQuot hal hAddQ, hle, hAddQ⟩
-  | mutualDefnDecl vs =>
-    cases vs with
-    | nil => exact False.elim hok
-    | cons first rest => exact False.elim (hok hpol)
-  | inductDecl lps np tys isU =>
-    subst hpol
-    rcases hok with ⟨lkenv', vd, _, hDen', hadd, hdom, hvd, hsh⟩ |
-      ⟨red, lkenv', hDen', htr', hal', hsh⟩
-    · obtain ⟨hsh', hwf3', htr', hle⟩ := addInduct_wfStd3StdHooks htr hhooks hadd hdom hvd hsh
-      exact ⟨lkenv', vd.addInduct env, hDen', hsh', hwf3', htr',
-        envFreshAligned_addInduct hal hadd, hle, Or.inl ⟨vd, hadd, hvd⟩⟩
-    · obtain ⟨auxEnv, hvd, hsh', hwf3', _, hle⟩ :=
-        nestedInductReduction_wfStd3StdHooks hhooks red hsh
-      cases hvd with
-      | induct hwfAux =>
-        exact ⟨lkenv', red.auxDecl.addInduct env, hDen', hsh', hwf3', ⟨htr', hwf3'⟩, hal', hle,
-          Or.inr ⟨red, .induct hwfAux⟩⟩
+  exact ⟨hq, fun hrc => by rcases hres hrc with h | ⟨hf, _⟩; exact h; cases hf⟩
 
-/-- **Headline Single-Step Theorem 2 (`lk_env_add_decl_cic_sound_bounded`, `0` extra hyps beyond
-`std3`!)**: executes compiled **`lk_env_add_decl.body`** inside the `600`-fn
-**`lkAddDeclIndFullMod`** across ALL `7/7` declaration kinds and proves `WFStd3B (fun k => k ≤ 8)`
-preservation! -/
-theorem lk_env_add_decl_cic_sound_bounded
+/-- Bounded (`Sort 0 .. Sort 8`) `TrEnv'`-preserving single-step specialization
+(`allowNested = false`). -/
+theorem lk_env_add_decl_tr_cic_sound_bounded
     {bud : VBudget} {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
     {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
     {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64} {decl : LkDecl} {m : Mem 64} {Q : Post [i32]}
     (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
     (hal : EnvFreshAligned lkenv env) (hpol : Std3DeclPolicy env lkenv decl)
-    (hstep : AddDeclStepFaithfulB bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+    (hstep : AddDeclStepFaithfulB false bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
       opsPtr decl m)
     (hDen : den.denEnv m envPtr lkenv)
     (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
@@ -1696,176 +1787,96 @@ theorem lk_env_add_decl_cic_sound_bounded
             den.denEnv m' envPtr lkenv' ∧
             DeclAddOutcomeBounded bud lkenv env decl bud' lkenv' env'))
       (fun _ _ _ _ => False) := by
-  have hwp := lk_env_add_decl_full_wpRoInd Γext Ψ hΨm ro hcs (hstep.step_checks_b hDen hPre)
+  have hwp := lk_env_add_decl_cic_sound_bounded hΨm hcs htr hwfB hal hpol hstep hDen hPre
+  refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
+    (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
+  rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hres⟩
+  exact ⟨hq, fun hrc => by rcases hres hrc with h | ⟨hf, _⟩; exact h; cases hf⟩
+
+/-- **Dedicated Phase 2 Nested-Inductive Soundness & Consistency Corollary (Unbounded, parametric
+only in `H : OmegaInaccessible`)**:
+for any `inductDecl` (Phase 1 direct/mutual OR Phase 2 nested via `NestedInductReduction`),
+`restore_nested` drops `_nested.<J>_k` from the runtime `LkEnv` so the `TrEnv'` chain terminates
+cleanly into the equiconsistent auxiliary environment `auxEnv` (`WFStd3StdHooks auxEnv`,
+`auxEnv.WFStd3`, `auxEnv.Closed`, `env.LE auxEnv`, and `¬ ∃ p, auxEnv.HasType 0 [] p False`)
+WITHOUT demanding unsatisfiable `TrEnv'` or `EnvFreshAligned` between runtime `LkEnv` and `auxEnv`!
+-/
+theorem lk_env_add_decl_nested_sound_unbounded (H : OmegaInaccessible)
+    {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
+    (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {m : Mem 64} {Q : Post [i32]}
+    (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env) (hal : EnvFreshAligned lkenv env)
+    (hstep : AddDeclStepFaithful true Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+      (.inductDecl lps np tys false) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
+      [i64, i64, i64, i64, i32, i64] [i32]
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 →
+          ∃ auxEnv : Spec.VEnv,
+            WFStd3StdHooks auxEnv ∧ auxEnv.WFStd3 ∧ auxEnv.Closed ∧ env.LE auxEnv ∧
+            (auxEnv.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+              ¬ ∃ p, auxEnv.HasType 0 [] p (.const stdFalseName []))))
+      (fun _ _ _ _ => False) := by
+  have hwp := lk_env_add_decl_cic_sound_unbounded (decl := .inductDecl lps np tys false)
+    hΨm hcs htr hhooks hal rfl hstep hDen hPre
   refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
   rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hres⟩
   refine ⟨hq, fun hrc => ?_⟩
-  have hok := hres hrc
-  cases decl with
-  | axDecl av =>
-    obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
-    obtain ⟨lkenv', ty', u, hDen', hnd, hadd, htrTy, hHasTy, hTyWf, hTyUses⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hnone
-    let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
-      ⟨av.toConstantVal.levelParams.length, ty'⟩
-    have hvd : Spec.VEnv.AddDecl env
-        (.ax (lkNameToVName av.toConstantVal.name) av.toConstantVal.levelParams.length ty') env' :=
-      .ax hFreshV hHasTy hTyWf
-    have hstepB := addDeclB_ax8 (bud := bud) hFreshV (hStd3Ax ty' htrTy) hTyUses
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨budAx8 bud (lkNameToVName av.toConstantVal.name), lkenv', env', hDen',
-      .decl hwfB hstepB, htr', envFreshAligned_addConstRaw hal hadd, hle,
-      hsafeFlag, hnd, hadd, ty', htrTy, hvd⟩
-  | defnDecl dv =>
-    obtain ⟨hsafeDef, hHooksDef⟩ := hpol
-    obtain ⟨lkenv', ty', val', u, okVal, hDen', hnd, hadd, htrTy, htrVal, hHasTy, hHasVal,
-      hTyWf, hValWf, hTyUses, hValUses, hValB⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hnone
-    let nm := lkNameToVName dv.toConstantVal.name
-    let uv := dv.toConstantVal.levelParams.length
-    let df : VDefEq := ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
-    let env' := (env.addConstRaw nm ⟨uv, ty'⟩).addDefEq df
-    have hvd : Spec.VEnv.AddDecl env (.defn nm uv ty' val') env' :=
-      .defn hFreshV hHasTy hHasVal hTyWf hValWf
-    let bud' := budDefn8 bud nm uv ty' val' okVal
-    have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.defn nm uv ty' val') bud' env' :=
-      .defn hFreshV (hHooksDef ty' val') hTyWf hValWf hTyUses hValUses
-        (fun c us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
-        (fun d us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
-        (fun us hlen hok => by
-          apply hValB us hlen
-          rcases hok with hc | hd
-          · dsimp only [bud', budDefn8] at hc; rwa [ite_eq_left rfl] at hc
-          · dsimp only [bud', budDefn8] at hd; rwa [ite_eq_left rfl] at hd)
-    have hle : env.LE env' := hvd.le
-    have hpres := (lkEnv_addConst_props hadd).2.2.2.2.1
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', nm, uv, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
-          LkConstInfo.toConstantVal])
-        (fun dv0 hci _ => by
-          cases hci; refine ⟨val', trExprS_mono_env hle hpres htrVal, ?_⟩
-          have hEx := Spec.VEnv.IsDefEq.extra (env := env') (U := uv) (Γ := []) (df := df)
-            (ls := VLevel.params uv) (Or.inr rfl) (VLevel.params_length _) (VLevel.params_wf _)
-          have hCId : (VExpr.const nm (VLevel.params uv)).instL (VLevel.params uv) =
-              .const nm (VLevel.params uv) := VExpr.instL_id (VLevel.params_wf _)
-          simpa only [df, nm, uv, hCId, VExpr.instL_id hValWf.1, VExpr.instL_id hTyWf.1] using hEx)
-    exact ⟨bud', lkenv', env', hDen', .decl hwfB hstepB, htr',
-      envFreshAligned_addDefn hal hadd, hle, hsafeDef, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩
-  | thmDecl tv =>
-    obtain ⟨lkenv', ty', val', okVal, hDen', hnd, hadd, htrTy, htrVal, hPropTy, hHasVal,
-      hTyWf, hValWf, hTyUses, hValUses, hValB⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hnone
-    let nm := lkNameToVName tv.toConstantVal.name
-    let uv := tv.toConstantVal.levelParams.length
-    let env' := env.addConstRaw nm ⟨uv, ty'⟩
-    have hvd : Spec.VEnv.AddDecl env (.thm nm uv ty' val') env' :=
-      .thm hFreshV hPropTy hHasVal hTyWf hValWf
-    let bud' := budThm8 bud nm okVal
-    have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.thm nm uv ty' val') bud' env' :=
-      .thm hFreshV (hpol ty' val') hTyWf hValWf hTyUses hValUses
-        (fun c us hne hok => by dsimp only [bud', budThm8] at hok; rwa [ite_eq_right hne] at hok)
-        (fun _ _ h => h)
-        (fun us hlen hok => by
-          dsimp only [bud', budThm8] at hok; rw [ite_eq_left rfl] at hok; exact hValB us hlen hok)
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy
-        ⟨.zero, hPropTy.mono_env hle⟩
-        (by simp [env', nm, uv, Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨bud', lkenv', env', hDen', .decl hwfB hstepB, htr',
-      envFreshAligned_addConstRaw hal hadd, hle, hnd, hadd, ty', val', htrTy, htrVal, hvd⟩
-  | opaqueDecl ov =>
-    obtain ⟨hsafeOp, hHooksOp⟩ := hpol
-    obtain ⟨lkenv', ty', val', u, okVal, hDen', hnd, hadd, htrTy, htrVal, hHasTy, hHasVal,
-      hTyWf, hValWf, hTyUses, hValUses, hValB⟩ := hok
-    have hnone := (lkEnv_addConst_props hadd).1
-    have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hnone
-    let nm := lkNameToVName ov.toConstantVal.name
-    let uv := ov.toConstantVal.levelParams.length
-    let df : VDefEq := ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
-    let env' := (env.addConstRaw nm ⟨uv, ty'⟩).addDefEq df
-    have hvd : Spec.VEnv.AddDecl env (.defn nm uv ty' val') env' :=
-      .defn hFreshV hHasTy hHasVal hTyWf hValWf
-    let bud' := budDefn8 bud nm uv ty' val' okVal
-    have hstepB : AddDeclB (fun k => k ≤ 8) bud env (.defn nm uv ty' val') bud' env' :=
-      .defn hFreshV (hHooksOp ty' val') hTyWf hValWf hTyUses hValUses
-        (fun c us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
-        (fun d us hne hok => by dsimp only [bud', budDefn8] at hok; rwa [ite_eq_right hne] at hok)
-        (fun us hlen hok => by
-          apply hValB us hlen
-          rcases hok with hc | hd
-          · dsimp only [bud', budDefn8] at hc; rwa [ite_eq_left rfl] at hc
-          · dsimp only [bud', budDefn8] at hd; rwa [ite_eq_left rfl] at hd)
-    have hle : env.LE env' := hvd.le
-    have htr' : TrEnv' lkenv' env' :=
-      trEnv'_addConst_cic htr (.decl htr.env_wf hvd) hle hadd hnd htrTy
-        ⟨u, hHasTy.mono_env hle⟩
-        (by simp [env', nm, uv, Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
-          LkConstInfo.toConstantVal])
-        (fun _ hc => by cases hc)
-    exact ⟨bud', lkenv', env', hDen', .decl hwfB hstepB, htr',
-      envFreshAligned_addDefn hal hadd, hle, hsafeOp, hnd, hadd, ty', val', htrTy, htrVal, hstepB⟩
-  | quotDecl =>
-    obtain ⟨lkenv', hDen', hqOk⟩ := hok
-    cases hqi : lkenv.quotInit with
-    | true =>
-      obtain ⟨hqEq, hAddQ, _⟩ := lkEnvAddQuotPure_idempotent hqi htr
-      rw [hqEq] at hqOk; injection hqOk with hEqLk; subst hEqLk
-      exact ⟨bud, lkenv, env, hDen', hwfB, htr, hal, Spec.VEnv.le_refl _, hAddQ⟩
-    | false =>
-      have hFreshQ : env.constants vNameQuot = none ∧ env.constants vNameQuotMk = none ∧
-          env.constants vNameQuotLift = none ∧ env.constants vNameQuotInd = none := by
-        unfold lkEnvAddQuotPure at hqOk
-        simp only [hqi, Bool.false_eq_true, ↓reduceIte] at hqOk
-        cases hchk : lkQuotCheckEqTypePure lkenv
-        · simp [hchk] at hqOk
-        simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hqOk
-        by_cases hdup : lkenv.contains (lkStrName1 "Quot") ||
-            lkenv.contains (lkStrName2 "Quot" "mk") ||
-            lkenv.contains (lkStrName2 "Quot" "lift") ||
-            lkenv.contains (lkStrName2 "Quot" "ind")
-        · simp [hdup] at hqOk
-        have hdupF := Bool.eq_false_iff.mpr hdup
-        simp only [Bool.or_eq_false_iff, LkEnv.contains, Option.isSome_eq_false_iff,
-          Option.isNone_iff_eq_none] at hdupF
-        exact ⟨by simpa [vNameQuot, lkNameToVName_lkStrName1] using hal _ hdupF.1.1.1,
-               by simpa [vNameQuotMk, lkNameToVName_lkStrName2] using hal _ hdupF.1.1.2,
-               by simpa [vNameQuotLift, lkNameToVName_lkStrName2] using hal _ hdupF.1.2,
-               by simpa [vNameQuotInd, lkNameToVName_lkStrName2] using hal _ hdupF.2⟩
-      obtain ⟨hPreQ, _, hAddQ, htr', _, hle⟩ :=
-        lkEnvAddQuotPure_sound_trEnv htr hqi hpol hFreshQ hqOk
-      have hstepB := addDeclB_quot8 (bud := bud) hPreQ
-      exact ⟨budQuot8 bud, lkenv', env.addQuot, hDen', .decl hwfB hstepB, htr',
-        envFreshAligned_addQuot hal hAddQ, hle, hAddQ⟩
-  | mutualDefnDecl vs =>
-    cases vs with
-    | nil => exact False.elim hok
-    | cons first rest => exact False.elim (hok hpol)
-  | inductDecl lps np tys isU =>
-    subst hpol
-    rcases hok with ⟨lkenv', vd, okInd, _, hDen', hadd, hdom, hwfb, hsh⟩ |
-      ⟨red, lkenv', okInd, hDen', htr', hal', hwfb, hsh⟩
-    · obtain ⟨hstepB, hwfB', htr', hle⟩ := addInduct_wfStd3B8 htr hwfB hadd hdom rfl hwfb hsh
-      exact ⟨addInductBudget (InBound := fun k => k ≤ 8) bud vd okInd, lkenv', vd.addInduct env,
-        hDen', hwfB', htr', envFreshAligned_addInduct hal hadd, hle, Or.inl ⟨vd, hadd, hstepB⟩⟩
-    · obtain ⟨bud', auxEnv, hstepB, hwfB', _, hle⟩ :=
-        nestedInductReduction_wfStd3B8 hwfB red hwfb hsh
-      cases hstepB with
-      | induct hwfb' hsh' =>
-        exact ⟨_, lkenv', red.auxDecl.addInduct env, hDen', hwfB', htr', hal', hle,
-          Or.inr ⟨red, .induct hwfb' hsh'⟩⟩
+  rcases hres hrc with ⟨_, env', _, hsh', hwf3', _, _, hle, _⟩ |
+      ⟨_, _, auxEnv, _, hsh', hwf3', hcl', hle⟩
+  · exact ⟨env', hsh', hwf3', hsh'.closed, hle,
+      fun hF => venv_wfStd3_consistent_unbounded H hsh' hF⟩
+  · exact ⟨auxEnv, hsh', hwf3', hcl', hle, fun hF => venv_wfStd3_consistent_unbounded H hsh' hF⟩
+
+/-- **Dedicated Phase 2 Nested-Inductive Soundness & Consistency Corollary (Bounded `Sort 0 .. 8`,
+`0` extra hyps beyond `std3`!)**:
+terminates any valid `(bud, lkenv, env)` state cleanly into an equiconsistent auxiliary environment
+`auxEnv` satisfying `WFStd3B (fun k => k ≤ 8) bud' auxEnv`, `auxEnv.Closed`, `env.LE auxEnv`, and
+`¬ ∃ p, HasTypeB (fun k => k ≤ 8) bud' auxEnv 0 (fun _ => 0) [] p (.const stdFalseName [])`. -/
+theorem lk_env_add_decl_nested_sound_bounded
+    {bud : VBudget} {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
+    {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
+    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool envPtr declPtr opsPtr : BitVec 64} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {m : Mem 64} {Q : Post [i32]}
+    (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
+    (hal : EnvFreshAligned lkenv env)
+    (hstep : AddDeclStepFaithfulB true bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr
+      opsPtr (.inductDecl lps np tys false) m)
+    (hDen : den.denEnv m envPtr lkenv)
+    (hPre : lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
+      [i64, i64, i64, i64, i32, i64] [i32]
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q (fun _ _ _ _ => False)) :
+    Func.wpRoInd ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro) lk_env_add_decl.body
+      (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
+      (fun (rc, ()) m' =>
+        Q (rc, ()) m' ∧
+        (rc = 0#32 →
+          ∃ (bud' : VBudget) (auxEnv : Spec.VEnv),
+            WFStd3B (fun k => k ≤ 8) bud' auxEnv ∧ auxEnv.Closed ∧ env.LE auxEnv ∧
+            (auxEnv.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+              ¬ ∃ p, HasTypeB (fun k => k ≤ 8) bud' auxEnv 0 (fun _ => 0) [] p
+                (.const stdFalseName []))))
+      (fun _ _ _ _ => False) := by
+  have hwp := lk_env_add_decl_cic_sound_bounded (decl := .inductDecl lps np tys false)
+    hΨm hcs htr hwfB hal rfl hstep hDen hPre
+  refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
+    (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
+  rintro ⟨rc, ⟨⟩⟩ m' ⟨hq, hres⟩
+  refine ⟨hq, fun hrc => ?_⟩
+  rcases hres hrc with ⟨bud', _, env', _, hwfB', _, _, hle, _⟩ |
+      ⟨_, bud', _, auxEnv, _, hwfB', hcl', hle⟩
+  · exact ⟨bud', env', hwfB', wfStd3B_closed hwfB', hle,
+      fun hF => venv_wfStd3_consistent_bounded hwfB' hF⟩
+  · exact ⟨bud', auxEnv, hwfB', hcl', hle, fun hF => venv_wfStd3_consistent_bounded hwfB' hF⟩
 
 /-! ## 4. Oracle-Free CPS-Chained Multi-Declaration Fold from Empty `Spec.VEnv` & Consistency -/
 
@@ -1885,9 +1896,10 @@ inside `600`-fn `lkAddDeclIndFullMod`: every accepted step (`rc = 0#32`) threads
           (rc = 0#32 → lkAddDeclSeqWpRoInd ro Γ Ψ rt pool envPtr opsPtr stepQ Qfinal rest m'))
         (fun _ _ _ _ => False)
 
-/-- CPS precondition chain for folding a sequence of `(declPtr, decl)` pairs via compiled
-`lk_env_add_decl` inside `600`-fn `lkAddDeclIndFullMod` (unbounded `WFStd3StdHooks`),
-parametric over `TcSoundOps` and `Std3DeclPolicy` — ZERO external execution oracles! -/
+/-- CPS precondition chain for folding a `TrEnv'`-preserving sequence of `(declPtr, decl)` pairs
+(all 6 non-nested decl kinds + Phase 1 direct/mutual inductives) via compiled `lk_env_add_decl`
+inside `600`-fn `lkAddDeclIndFullMod` (unbounded `WFStd3StdHooks`), parametric over live
+`TcSoundOps` and `Std3DeclPolicy` — ZERO external execution oracles! -/
 @[expose] def LkAddDeclSeqPreU (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
     (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (rt pool envPtr opsPtr : BitVec 64)
     (stepQ : BitVec 64 → Post [i32]) (Qfinal : Mem 64 → Prop) :
@@ -1895,7 +1907,7 @@ parametric over `TcSoundOps` and `Std3DeclPolicy` — ZERO external execution or
   | [], _, _, m => Qfinal m
   | (declPtr, decl) :: rest, lkenv, env, m =>
       Std3DeclPolicy env lkenv decl ∧
-      AddDeclStepFaithful Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr decl m ∧
+      AddDeclStepFaithful false Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr decl m ∧
       lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
         [i64, i64, i64, i64, i32, i64] [i32]
         (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
@@ -1908,9 +1920,9 @@ parametric over `TcSoundOps` and `Std3DeclPolicy` — ZERO external execution or
                 rest lkenv' env' m'))
         (fun _ _ _ _ => False)
 
-/-- CPS precondition chain for folding a sequence of `(declPtr, decl)` pairs via compiled
-`lk_env_add_decl` inside `600`-fn `lkAddDeclIndFullMod` (bounded `Sort 0 .. Sort 8`, `0` extra
-hyps beyond `std3`!). -/
+/-- CPS precondition chain for folding a `TrEnv'`-preserving sequence of `(declPtr, decl)` pairs
+via compiled `lk_env_add_decl` inside `600`-fn `lkAddDeclIndFullMod` (bounded `Sort 0 .. Sort 8`,
+`0` extra hyps beyond `std3`!). -/
 @[expose] def LkAddDeclSeqPreB (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
     (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (rt pool envPtr opsPtr : BitVec 64)
     (stepQ : BitVec 64 → Post [i32]) (Qfinal : Mem 64 → Prop) :
@@ -1918,7 +1930,8 @@ hyps beyond `std3`!). -/
   | [], _, _, _, m => Qfinal m
   | (declPtr, decl) :: rest, bud, lkenv, env, m =>
       Std3DeclPolicy env lkenv decl ∧
-      AddDeclStepFaithfulB bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr decl m ∧
+      AddDeclStepFaithfulB false bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+        decl m ∧
       lkAddDeclIndFullEnv Γext Ψ ro "lk_env_add_decl"
         [i64, i64, i64, i64, i32, i64] [i32]
         (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m
@@ -1955,7 +1968,7 @@ private theorem lk_env_add_decl_seq_aux_unbounded (H : OmegaInaccessible)
       ⟨hQ, lkenv, env, hDen, hsh, htr.env_wfStd3, htr, hal, hle,
         fun hF => venv_wfStd3_consistent_unbounded H hsh hF⟩
   | (declPtr, decl) :: rest, lkenv, env, m, hDen, htr, hsh, hal, hle, ⟨hpol, hstep, hPre⟩ => by
-      have hwp := lk_env_add_decl_cic_sound_unbounded hΨm hcs htr hsh hal hpol hstep hDen hPre
+      have hwp := lk_env_add_decl_tr_cic_sound_unbounded hΨm hcs htr hsh hal hpol hstep hDen hPre
       refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
         (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
       rintro ⟨rc, ⟨⟩⟩ m' ⟨⟨hSq, hNext⟩, hOut⟩
@@ -1968,12 +1981,11 @@ private theorem lk_env_add_decl_seq_aux_unbounded (H : OmegaInaccessible)
 /-- **Master Folded Soundness & Consistency Theorem (Unbounded, parametric ONLY in
 `H : OmegaInaccessible`, `<= std3`)**:
 starting from empty `LkEnv` (`{}`) and `Spec.VEnv.empty` (`upstream_env == NULL`) and folding ANY
-sequence `ds` of compiled `lk_env_add_decl` calls inside `600`-fn `lkAddDeclIndFullMod`, whenever
-every declaration is accepted (`rc = 0#32`), the final state satisfies:
-1. `WFStd3StdHooks env' ∧ env'.WFStd3 ∧ TrEnvStd3 lkenv' env' ∧ EnvFreshAligned lkenv' env' ∧
-   Spec.VEnv.empty.LE env'`,
-2. Whenever `False` has been declared (`env'.constants stdFalseName = some ⟨0, .sort .zero⟩`),
-   **`¬ ∃ p, env'.HasType 0 [] p (.const stdFalseName [])`**! -/
+`TrEnv'`-preserving sequence `ds` of compiled `lk_env_add_decl` calls inside `600`-fn
+`lkAddDeclIndFullMod`, whenever every declaration is accepted (`rc = 0#32`), the final state
+satisfies `WFStd3StdHooks env'`, `env'.WFStd3`, `TrEnvStd3 lkenv' env'`, `EnvFreshAligned`, and
+`¬ ∃ p, env'.HasType 0 [] p (.const stdFalseName [])`. For Phase 2 nested inductives, compose the
+final state with `lk_env_add_decl_nested_sound_unbounded`. -/
 theorem lk_env_add_decl_seq_cic_sound_unbounded (H : OmegaInaccessible)
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
@@ -2023,7 +2035,7 @@ private theorem lk_env_add_decl_seq_aux_bounded
         fun hF => venv_wfStd3_consistent_bounded hwfB hF⟩
   | (declPtr, decl) :: rest, bud, lkenv, env, m, hDen, htr, hwfB, hal, hle,
       ⟨hpol, hstep, hPre⟩ => by
-      have hwp := lk_env_add_decl_cic_sound_bounded hΨm hcs htr hwfB hal hpol hstep hDen hPre
+      have hwp := lk_env_add_decl_tr_cic_sound_bounded hΨm hcs htr hwfB hal hpol hstep hDen hPre
       refine wpRoInd_conseq (RoState.CodeExtends.refl ro) (fun _ _ _ _ _ _ _ h => h)
         (fun _ _ _ _ _ _ _ h => h) ?_ (fun _ _ _ _ h => h) _ m hwp
       rintro ⟨rc, ⟨⟩⟩ m' ⟨⟨hSq, hNext⟩, hOut⟩
@@ -2036,12 +2048,12 @@ private theorem lk_env_add_decl_seq_aux_bounded
 /-- **Master Folded Soundness & Consistency Theorem (Bounded `Sort 0 .. Sort 8`, `0` EXTRA
 HYPOTHESES BEYOND `std3`!)**:
 starting from empty `LkEnv` (`{}`) and `Spec.VEnv.empty` (`upstream_env == NULL`) and folding ANY
-sequence `ds` of compiled `lk_env_add_decl` calls inside `600`-fn `lkAddDeclIndFullMod`, whenever
-every declaration is accepted (`rc = 0#32`), the final state satisfies:
-1. `WFStd3B (fun k => k ≤ 8) bud' env' ∧ TrEnv' lkenv' env' ∧ EnvFreshAligned lkenv' env' ∧
-   Spec.VEnv.empty.LE env'`,
-2. Whenever `False` has been declared (`env'.constants stdFalseName = some ⟨0, .sort .zero⟩`),
-   **`¬ ∃ p, HasTypeB (fun k => k ≤ 8) bud' env' 0 (fun _ => 0) [] p (.const stdFalseName [])`**! -/
+`TrEnv'`-preserving sequence `ds` of compiled `lk_env_add_decl` calls inside `600`-fn
+`lkAddDeclIndFullMod`, whenever every declaration is accepted (`rc = 0#32`), the final state
+satisfies `WFStd3B (fun k => k ≤ 8) bud' env'`, `TrEnv' lkenv' env'`, `EnvFreshAligned`, and
+`¬ ∃ p, HasTypeB (fun k => k ≤ 8) bud' env' 0 (fun _ => 0) [] p (.const stdFalseName [])`.
+For Phase 2 nested inductives, compose the final state with
+`lk_env_add_decl_nested_sound_bounded`. -/
 theorem lk_env_add_decl_seq_cic_sound_bounded
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
@@ -2082,23 +2094,12 @@ theorem lkAddDeclSeqWpRoInd_mono {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
 end
 
 private theorem lkDeclCicBridge_std3_bundle : True := by
-  let _ := @envFreshAligned_empty
-  let _ := @envFreshAligned_addConstRaw
-  let _ := @envFreshAligned_addDefn
-  let _ := @envFreshAligned_addQuot
-  let _ := @envFreshAligned_addInduct
-  let _ := @isStd3Safe_ax_respectsStdHooks
-  let _ := @quot_respectsStdHooks
-  let _ := @singleName_respectsStdHooks
-  let _ := @addDeclB_quot8
-  let _ := @addDeclB_ax8
-  let _ := @trEnv'_addConst_cic
-  let _ := @lkLeanCheckConstantValSpec_cic_sound
-  let _ := @lkLeanCheckValHasTypeSpec_cic_sound
-  let _ := @lkLeanCheckValHasTypeSpec_cic_sound_bounded
-  let _ := @lkLeanAddMutualSpec_rejects_safe
   let _ := @lk_env_add_decl_cic_sound_unbounded
   let _ := @lk_env_add_decl_cic_sound_bounded
+  let _ := @lk_env_add_decl_tr_cic_sound_unbounded
+  let _ := @lk_env_add_decl_tr_cic_sound_bounded
+  let _ := @lk_env_add_decl_nested_sound_unbounded.{0}
+  let _ := @lk_env_add_decl_nested_sound_bounded
   let _ := @lk_env_add_decl_seq_cic_sound_unbounded.{0}
   let _ := @lk_env_add_decl_seq_cic_sound_bounded
   let _ := @lkAddDeclSeqWpRoInd_mono

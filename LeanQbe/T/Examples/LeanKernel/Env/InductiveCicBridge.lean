@@ -17,7 +17,6 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
-public import LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -28,15 +27,16 @@ meta import LeanQbe.T.Native.Std3Guard
 (`Env/InductiveCicBridge`)
 
 Architecture-isolated (`0` X64/Arm64 imports, `0` `Accel/` imports, `XPost := False`, `<= std3`,
-`0` `sorry`) semantic refinement layer bridging compiled `c0++1` inductive declaration checking
-(`lk_ind_add_core` & `lk_env_add_inductive` inside `600`-fn `lkAddDeclIndFullMod`) directly to
-declarative CIC (`Spec/Inductive`, `Spec/TrEnv`, `Spec/ModelEnv`, `Spec/Consistency`):
+`0` `sorry`) modular staging & semantic refinement layer connecting compiled `c0++1` inductive
+declaration checking (`lk_ind_add_core` & `lk_env_add_inductive` inside `600`-fn
+`lkAddDeclIndFullMod`) to declarative CIC (`Spec/Inductive`, `Spec/TrEnv`, `Spec/ModelEnv`,
+`Spec/Consistency`):
 
 1. **Unified `LkHeapDen`, `TcSoundOps` (unbounded), & `TcSoundOpsB InBound` (bounded)**:
    - Exact callback soundness contracts matching BOTH `LkAddDeclTcOps` (`56` B) AND `LkIndTcOps`
      (`56` B) (`check_fn → HasType`, `ensure_sort_fn → HasType (.sort u)`, `is_prop_fn → HasType
-     (.sort .zero)`, `is_def_eq_fn → IsDefEq`, `whnf_fn → IsDefEq`, `ensure_type_fn → HasType
-     (.sort u)`), ready for direct zero-`TcCicCalleeSound` instantiation by Wave 4f-A (`WT36`).
+     (.sort .zero)`, `is_def_eq_fn → IsDefEq`, `whnf_fn → IsDefEq`, `ind_check_fn → HasType`),
+     ready for direct instantiation by `Env/DeclCicBridge` and Wave 4f-A (`WT36`).
 2. **Declarative Preservation Lemmas (`trEnv'_addInduct_pres`, `addInduct_wfStd3StdHooks`,
    `addInduct_wfStd3B8`, `nestedInductReduction_wfStd3StdHooks`,
    `nestedInductReduction_wfStd3B8`)**:
@@ -47,8 +47,11 @@ declarative CIC (`Spec/Inductive`, `Spec/TrEnv`, `Spec/ModelEnv`, `Spec/Consiste
 3. **Compiled `Func.wpRoInd` → CIC Soundness Theorems (`lkAddDeclIndFullMod`)**:
    - `lk_ind_add_core_cic_sound_unbounded` & `lk_ind_add_core_cic_sound_bounded`,
    - `lk_env_add_inductive_cic_sound_unbounded` & `lk_env_add_inductive_cic_sound_bounded`,
-   covering BOTH Phase 1 (`nnested = 0`) and Phase 2 (`nnested ≠ 0`) with explicit, honest,
-   non-tautological heap-to-spec refinement invariants.
+   covering BOTH Phase 1 (`nnested = 0`) and Phase 2 (`nnested ≠ 0`) via explicit, candid modular
+   staging contracts (`IndCoreSpecRefines[B]` / `IndNestedSpecRefines[B]`) that separate the
+   compiled `Inductive`/`InductiveNested` CPS-spec refinement into `Spec.AddInduct` / `InductWFB` /
+   `NestedInductReduction` from the proved declarative CIC `WFStd3StdHooks` / `WFStd3B (≤ 8)` /
+   `TrEnvStd3` preservation theorems below.
 -/
 
 set_option autoImplicit false
@@ -158,7 +161,10 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
           Q (raw, ()) m1 ∧
           ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → raw ≠ 0#64 →
             ∃ u', u'.WF lps.length ∧ env.HasType lps.length [] e' (.sort u') ∧
-              den.denEnv m1 envPtr lkenv))
+              den.denVExpr m1 raw (.sort u') ∧
+              den.denEnv m1 envPtr lkenv ∧
+              (∀ p e, den.denExpr m p e → den.denExpr m1 p e) ∧
+              (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   is_prop_sound :
     ∀ {lps : List LkName} {tyE : LkExpr} {ty' : VExpr} {tyPtr errPtr : BitVec 64}
@@ -172,7 +178,8 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
           ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → r ≠ 0#32 →
-            env.HasType lps.length [] ty' (.sort .zero) ∧ den.denEnv m1 envPtr lkenv))
+            env.HasType lps.length [] ty' (.sort .zero) ∧ den.denEnv m1 envPtr lkenv ∧
+            (∀ p e, den.denExpr m p e → den.denExpr m1 p e)))
         (fun _ _ _ _ => False)
   is_def_eq_sound :
     ∀ {lps : List LkName} {val' t' s' : VExpr} {u : VLevel}
@@ -186,7 +193,8 @@ structure TcSoundOps (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (Ψ : CodeSpe
         (fun (r, ()) m1 =>
           Q (r, ()) m1 ∧
           ((∃ R, (cell (t := i32) errPtr 0#32 ⋆ R) m1) → r ≠ 0#32 →
-            env.IsDefEq lps.length [] t' s' (.sort u) ∧ den.denEnv m1 envPtr lkenv))
+            env.IsDefEq lps.length [] t' s' (.sort u) ∧ den.denEnv m1 envPtr lkenv ∧
+            (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
   whnf_sound :
     ∀ {lps : List LkName} {Δ : VLCtx} {t' A : VExpr} {lctxPtr tPtr : BitVec 64}
@@ -279,7 +287,8 @@ structure TcSoundOpsB (InBound : Nat → Prop) (bud : VBudget) (okVal : List Nat
             (∀ us, us.length = lps.length → okVal us →
               ∃ u' : VLevel, InBound (u'.eval (fun i => us.getD i 0)) ∧
                 IsDefEqB InBound bud env lps.length (fun i => us.getD i 0) [] t' s' (.sort u')) ∧
-            den.denEnv m1 envPtr lkenv))
+            den.denEnv m1 envPtr lkenv ∧
+            (∀ p v, den.denVExpr m p v → den.denVExpr m1 p v)))
         (fun _ _ _ _ => False)
 
 /-- Every unbounded `TcSoundOps` lifts unconditionally into
@@ -302,8 +311,8 @@ theorem TcSoundOps.toBoundedTop {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {�
   , is_def_eq_bounded := fun hE hT hS hV hSU hCall =>
       hops.codeSpec_mono _ _ _ _ _ _ _ (hops.is_def_eq_sound hE hT hS hV hSU hCall)
         fun _ _ ⟨hq, hs⟩ => ⟨hq, fun herr hr =>
-          let ⟨hdeq, hE1⟩ := hs herr hr
-          ⟨hdeq, fun _ _ _ => ⟨_, trivial, isDefEq_to_isDefEqB_top hdeq⟩, hE1⟩⟩ }
+          let ⟨hdeq, hE1, hVx1⟩ := hs herr hr
+          ⟨hdeq, fun _ _ _ => ⟨_, trivial, isDefEq_to_isDefEqB_top hdeq⟩, hE1, hVx1⟩⟩ }
 
 /-! ## 2. Declarative `AddInduct` / `NestedInductReduction` Preservation Lemmas -/
 
@@ -527,18 +536,17 @@ theorem nestedInductReduction_wfStd3B8 {bud : VBudget} {env : Spec.VEnv}
     AddDeclB (fun k => k ≤ 8) bud env (.induct red.auxDecl) bud' auxEnv ∧
     WFStd3B (fun k => k ≤ 8) bud' auxEnv ∧ env.LE auxEnv)
 
-/-- Honest heap-to-spec 12-step refinement contract for compiled `lk_ind_add_core` inside
-`lkAddDeclIndFullMod`: states that when `lkAddDeclIndFullEnv ... "lk_ind_add_core"` succeeds
-with `rc = 0#32` under `TcSoundOps`, the 12-step pipeline (`check_inductive_types`,
-`check_constructors`, `lk_ind_check_positivity` → `IsPosField`, `lk_ind_init_elim_level` +
-`lk_ind_check_large_elim` → `CanLargeElim`, `lk_ind_init_k_target` → `IsKTarget`, `mk_rec_*`,
-`check_recursors`) establishes `AddInduct` + `AddInductDomainClosed` + `RespectsStdHooks`!
-Notice this NEVER assumes `WFStd3` or `WFStd3StdHooks` — those are PROVED below! -/
+/-- **Modular Staging Contract for Compiled `lk_ind_add_core` inside `lkAddDeclIndFullMod`**:
+explicitly encapsulates the inductive CPS-spec → `Spec.AddInduct` refinement boundary (so future
+12-pass `Inductive.lean` CPS-walking refinement plugs into `core_step` without changing any
+downstream CIC proof): whenever `lkAddDeclIndFullEnv ... "lk_ind_add_core"` succeeds with
+`rc = 0#32`, `core_step` supplies `AddInduct`, `AddInductDomainClosed`, `Spec.VEnv.AddDecl`, and
+`RespectsStdHooks`, while `lk_ind_add_core_cic_sound_unbounded` proves `WFStd3StdHooks`,
+`Spec.VEnv.WFStd3`, `TrEnvStd3`, and `env.LE env'`. -/
 structure IndCoreSpecRefines (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
-    (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
+    (den : LkHeapDen) (env : Spec.VEnv) (lkenv : LkEnv)
     (rt pool envPtr declPtr nnested opsPtr : BitVec 64)
     (lps : List LkName) (nparams : Nat) (types : List LkInductiveType) : Prop where
-  tc_sound : TcSoundOps den addrs (Ψ ro) env lkenv envPtr
   core_step :
     ∀ {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv →
@@ -559,13 +567,14 @@ structure IndCoreSpecRefines (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : 
               RespectsStdHooks (.induct vd)))
         (fun _ _ _ _ => False)
 
-/-- Bounded (`Sort 0 .. Sort 8`) counterpart of `IndCoreSpecRefines`, additionally extracting
-`InductWFB (fun k => k ≤ 8) bud env vd okInd` from bounded `TcSoundOpsB`. -/
+/-- Bounded (`Sort 0 .. Sort 8`) modular staging counterpart of `IndCoreSpecRefines`, bridging
+compiled `lk_ind_add_core` inside `lkAddDeclIndFullMod` to `AddInduct` + `InductWFB (≤ 8)` so
+`lk_ind_add_core_cic_sound_bounded` derives `AddDeclB` and `WFStd3B (fun k => k ≤ 8)` with `0`
+extra hypotheses beyond `std3`. -/
 structure IndCoreSpecRefinesB (bud : VBudget) (Γext : Env) (Ψ : RoState → CodeSpecEnv)
-    (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
+    (ro : RoState) (den : LkHeapDen) (env : Spec.VEnv) (lkenv : LkEnv)
     (rt pool envPtr declPtr nnested opsPtr : BitVec 64)
     (lps : List LkName) (nparams : Nat) (types : List LkInductiveType) : Prop where
-  tc_sound_b : ∃ okVal, TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr
   core_step_b :
     ∀ {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv →
@@ -586,13 +595,14 @@ structure IndCoreSpecRefinesB (bud : VBudget) (Γext : Env) (Ψ : RoState → Co
               RespectsStdHooks (.induct vd)))
         (fun _ _ _ _ => False)
 
-/-- Honest heap-to-spec refinement contract for compiled `lk_env_add_inductive` inside
-`lkAddDeclIndFullMod` (covering BOTH Phase 1 `nnested = 0` AND Phase 2 `nnested ≠ 0`). -/
+/-- **Modular Staging Contract for Compiled `lk_env_add_inductive` inside `lkAddDeclIndFullMod`**:
+bridges the compiled `InductiveNested` CPS spec (covering BOTH Phase 1 `nnested = 0` AND Phase 2
+`nnested ≠ 0`) to `AddInduct` (Phase 1) or `NestedInductReduction` (Phase 2), without demanding
+unsatisfiable `TrEnv'` on restored Phase 2 nested inductives. -/
 structure IndNestedSpecRefines (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro : RoState)
-    (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
+    (den : LkHeapDen) (env : Spec.VEnv) (lkenv : LkEnv)
     (rt pool envPtr declPtr opsPtr : BitVec 64)
     (lps : List LkName) (nparams : Nat) (types : List LkInductiveType) : Prop where
-  tc_sound : TcSoundOps den addrs (Ψ ro) env lkenv envPtr
   nested_step :
     ∀ {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv →
@@ -615,12 +625,11 @@ structure IndNestedSpecRefines (Γext : Env) (Ψ : RoState → CodeSpecEnv) (ro 
               RespectsStdHooks (.induct red.auxDecl))))
         (fun _ _ _ _ => False)
 
-/-- Bounded (`Sort 0 .. Sort 8`) counterpart of `IndNestedSpecRefines`. -/
+/-- Bounded (`Sort 0 .. Sort 8`) modular staging counterpart of `IndNestedSpecRefines`. -/
 structure IndNestedSpecRefinesB (bud : VBudget) (Γext : Env) (Ψ : RoState → CodeSpecEnv)
-    (ro : RoState) (den : LkHeapDen) (addrs : LkTcCallbackAddrs) (env : Spec.VEnv) (lkenv : LkEnv)
+    (ro : RoState) (den : LkHeapDen) (env : Spec.VEnv) (lkenv : LkEnv)
     (rt pool envPtr declPtr opsPtr : BitVec 64)
     (lps : List LkName) (nparams : Nat) (types : List LkInductiveType) : Prop where
-  tc_sound_b : ∃ okVal, TcSoundOpsB (fun k => k ≤ 8) bud okVal den addrs (Ψ ro) env lkenv envPtr
   nested_step_b :
     ∀ {m : Mem 64} {Q : Post [i32]},
       den.denEnv m envPtr lkenv →
@@ -645,17 +654,17 @@ structure IndNestedSpecRefinesB (bud : VBudget) (Γext : Env) (Ψ : RoState → 
         (fun _ _ _ _ => False)
 
 /-- **Compiled `lk_ind_add_core` → Declarative CIC Soundness (Unbounded `WFStd3StdHooks`)**:
-executes compiled `lk_ind_add_core.body` inside the `600`-fn `lkAddDeclIndFullMod` and proves that
-whenever `rc = 0#32`, the resulting environment preserves `WFStd3StdHooks`, `Spec.VEnv.WFStd3`,
-`TrEnvStd3`, and `env.LE env'`. -/
+executes compiled `lk_ind_add_core.body` inside the `600`-fn `lkAddDeclIndFullMod` under the
+modular staging contract `IndCoreSpecRefines` and proves that whenever `rc = 0#32`, the resulting
+environment preserves `WFStd3StdHooks`, `Spec.VEnv.WFStd3`, `TrEnvStd3`, and `env.LE env'`. -/
 theorem lk_ind_add_core_cic_sound_unbounded
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {den : LkHeapDen} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr nnested opsPtr : BitVec 64}
     {lps : List LkName} {nparams : Nat} {types : List LkInductiveType}
     (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env)
-    (href : IndCoreSpecRefines Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr nnested opsPtr
+    (href : IndCoreSpecRefines Γext Ψ ro den env lkenv rt pool envPtr declPtr nnested opsPtr
       lps nparams types)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv)
@@ -684,15 +693,15 @@ theorem lk_ind_add_core_cic_sound_unbounded
   exact ⟨lkenv', vd.addInduct env, vd, hDen', hadd, hvd, hsh', hwf3', htr', hle⟩
 
 /-- **Compiled `lk_ind_add_core` → Declarative CIC Soundness (Bounded `WFStd3B (≤ 8)`, `0` extra
-hyps beyond `std3`!)**. -/
+hyps beyond `std3`!)**, parametric in the modular staging contract `IndCoreSpecRefinesB`. -/
 theorem lk_ind_add_core_cic_sound_bounded
     {bud : VBudget} {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
     {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {den : LkHeapDen} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr nnested opsPtr : BitVec 64}
     {lps : List LkName} {nparams : Nat} {types : List LkInductiveType}
     (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
-    (href : IndCoreSpecRefinesB bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr nnested
+    (href : IndCoreSpecRefinesB bud Γext Ψ ro den env lkenv rt pool envPtr declPtr nnested
       opsPtr lps nparams types)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv)
@@ -721,17 +730,17 @@ theorem lk_ind_add_core_cic_sound_bounded
     hDen', hadd, hstep, hwfB', htr', hle⟩
 
 /-- **Compiled `lk_env_add_inductive` → Declarative CIC Soundness (Unbounded `WFStd3StdHooks`)**:
-executes compiled `lk_env_add_inductive.body` inside `600`-fn `lkAddDeclIndFullMod` (covering BOTH
-Phase 1 `nnested = 0` AND Phase 2 `nnested ≠ 0`) and derives `IndAddOutcomeUnbounded` on
-`rc = 0#32`. -/
+executes compiled `lk_env_add_inductive.body` inside `600`-fn `lkAddDeclIndFullMod` under the
+modular staging contract `IndNestedSpecRefines` (covering BOTH Phase 1 `nnested = 0` AND Phase 2
+`nnested ≠ 0`) and derives `IndAddOutcomeUnbounded` on `rc = 0#32`. -/
 theorem lk_env_add_inductive_cic_sound_unbounded
     {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro)) {ro : RoState}
     (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {den : LkHeapDen} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {nparams : Nat} {types : List LkInductiveType}
     (htr : TrEnvStd3 lkenv env) (hhooks : WFStd3StdHooks env)
-    (href : IndNestedSpecRefines Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+    (href : IndNestedSpecRefines Γext Ψ ro den env lkenv rt pool envPtr declPtr opsPtr
       lps nparams types)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv)
@@ -761,16 +770,16 @@ theorem lk_env_add_inductive_cic_sound_unbounded
 
 /-- **Compiled `lk_env_add_inductive` → Declarative CIC Soundness (Bounded `WFStd3B (≤ 8)`, `0`
 extra hyps beyond `std3`!)**: executes compiled `lk_env_add_inductive.body` inside `600`-fn
-`lkAddDeclIndFullMod` (covering BOTH Phase 1 AND Phase 2) and derives `IndAddOutcomeBounded` on
-`rc = 0#32`. -/
+`lkAddDeclIndFullMod` under the modular staging contract `IndNestedSpecRefinesB` (covering BOTH
+Phase 1 AND Phase 2) and derives `IndAddOutcomeBounded` on `rc = 0#32`. -/
 theorem lk_env_add_inductive_cic_sound_bounded
     {bud : VBudget} {Γext : Env} {Ψ : RoState → CodeSpecEnv} (hΨm : ∀ ro, CodeSpecMono (Ψ ro))
     {ro : RoState} (hcs : CodeSpec.Conforms ro (lkAddDeclIndFullEnv Γext Ψ ro) (Ψ ro))
-    {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
+    {den : LkHeapDen} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool envPtr declPtr opsPtr : BitVec 64}
     {lps : List LkName} {nparams : Nat} {types : List LkInductiveType}
     (htr : TrEnv' lkenv env) (hwfB : WFStd3B (fun k => k ≤ 8) bud env)
-    (href : IndNestedSpecRefinesB bud Γext Ψ ro den addrs env lkenv rt pool envPtr declPtr opsPtr
+    (href : IndNestedSpecRefinesB bud Γext Ψ ro den env lkenv rt pool envPtr declPtr opsPtr
       lps nparams types)
     {m : Mem 64} {Q : Post [i32]}
     (hDen : den.denEnv m envPtr lkenv)

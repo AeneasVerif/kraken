@@ -1148,7 +1148,7 @@ private theorem lkQuotAddDeclCoreSteps_ok (Γext : Env) (Ψ : RoState → CodeSp
     lk_env_add_decl_wp ro Γ (Ψ ro) _ (cSpec_mono _ _ _ _) (cSpec_has hsub hm _ _ _) xs m Q X h)
     fun _ _ _ => trivial
 
-/-! ## 4. Whole-Module Well-Formedness, Coverage, & Closed `590`-Fn `ModuleOkRoInd` -/
+/-! ## 4. Whole-Module Well-Formedness, Coverage, & Closed `600`-Fn `ModuleOkRoInd` -/
 
 public section
 
@@ -1919,6 +1919,37 @@ theorem lkDecCoreSpec_tagged_elim {rt p : BitVec 64} {m : Mem 64} {Q : Post [i32
     · rw [hn] at hsome; cases hsome
   · dsimp only [lkDecNonFreeSpec] at hnf; rwa [ite_eq_left (Or.inr htag)] at hnf
 
+/-- Enter `lkFullLayer3Base Γext Ψ ro "lk_env_add_const"` unconditionally from
+`lkEnvInsertCoreSpec (rt, pool, envPtr, ciPtr, 0#32, ())`. -/
+theorem lkFullLayer3Base_enter_add_const {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro : RoState}
+    {rt pool envPtr ciPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
+    (h : lkEnvInsertCoreSpec (rt, pool, envPtr, ciPtr, 0#32, ()) m Q (fun _ _ _ _ => False)) :
+    lkFullLayer3Base Γext Ψ ro "lk_env_add_const" t4 [i32]
+      (rt, pool, envPtr, ciPtr, ()) m Q X :=
+  ⟨Q, fun _ _ _ _ => False,
+    Or.inl (Or.inl (base0_has_env (mem_env_tbl (List.mem_of_getElem? (i := 20) rfl))
+      (rt, pool, envPtr, ciPtr, ()) m Q (fun _ _ _ _ => False) h)),
+    fun _ _ hq => hq, fun _ _ _ _ hf => False.elim hf⟩
+
+/-- List split exposing `lk_env_add_quot` at index 7 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`. -/
+theorem lkQuotAddDeclCoreSteps_take22_7 (Γb : Env) (Ψ : CodeSpecEnv) :
+    (lkQuotAddDeclCoreSteps Γb Ψ).take 22 =
+      (lkQuotAddDeclCoreSteps Γb Ψ).take 7 ++
+        ⟨lk_env_add_quot, fun _ => lkEnvAddQuotSpec
+          (cSpec Γb "lk_expr_eqv" t4 [i32]) (cSpec Γb "lk_env_add_const" t4 [i32])
+          (cSpec Γb "lk_env_find_rt" t4 t1)⟩ ::
+        ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 8 := rfl
+
+/-- List split exposing `lean__add_axiom` at index 17 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`. -/
+theorem lkQuotAddDeclCoreSteps_take22_17 (Γb : Env) (Ψ : CodeSpecEnv) :
+    (lkQuotAddDeclCoreSteps Γb Ψ).take 22 =
+      (lkQuotAddDeclCoreSteps Γb Ψ).take 17 ++
+        ⟨lean__add_axiom, fun _ => lkLeanAddAxiomSpec Ψ
+          (cSpec Γb "lk_expr_check_structural" t2 [i32])
+          (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
+            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+        ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 18 := rfl
+
 /-- List split exposing `lean__add_defn` at index 18 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`. -/
 theorem lkQuotAddDeclCoreSteps_take22_18 (Γb : Env) (Ψ : CodeSpecEnv) :
     (lkQuotAddDeclCoreSteps Γb Ψ).take 22 =
@@ -1939,12 +1970,46 @@ theorem lkQuotAddDeclCoreSteps_take22_19 (Γb : Env) (Ψ : CodeSpecEnv) :
             (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
         ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 20 := rfl
 
+/-- List split exposing `lean__add_opaque` at index 20 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`.
+-/
+theorem lkQuotAddDeclCoreSteps_take22_20 (Γb : Env) (Ψ : CodeSpecEnv) :
+    (lkQuotAddDeclCoreSteps Γb Ψ).take 22 =
+      (lkQuotAddDeclCoreSteps Γb Ψ).take 20 ++
+        ⟨lean__add_opaque, fun _ => lkLeanAddOpaqueSpec Ψ
+          (cSpec Γb "lk_expr_check_structural" t2 [i32])
+          (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
+            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+        ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 21 := rfl
+
+/-- List split exposing `lean__add_mutual` at index 21 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`.
+-/
+theorem lkQuotAddDeclCoreSteps_take22_21 (Γb : Env) (Ψ : CodeSpecEnv) :
+    (lkQuotAddDeclCoreSteps Γb Ψ).take 22 =
+      (lkQuotAddDeclCoreSteps Γb Ψ).take 21 ++
+        [⟨lean__add_mutual, fun Γc =>
+          lkLeanAddMutualSpec
+            (cSpec Γc "lean__check_constant_val" [i64, i64, i64, i64, i32, i64] [.bool, i32])
+            (cSpec Γc "lean__check_val_has_type" [i64, i64, i64, i64, i32, i64] [.bool, i32])
+            (cSpec Γc "lean__env_store_const" [i64, i64, i64, i64, i32] [.bool, i32])⟩] := rfl
+
+theorem lkQuotAddDeclCoreSteps_take22_7_ni (Γb : Env) (Ψ : CodeSpecEnv) :
+    "lk_env_add_quot" ∉ (((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 8).map (·.fn.name) := by
+  dsimp only [lkQuotAddDeclCoreSteps, List.take, List.drop, List.map]; decide
+
+theorem lkQuotAddDeclCoreSteps_take22_17_ni (Γb : Env) (Ψ : CodeSpecEnv) :
+    "lean__add_axiom" ∉ (((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 18).map (·.fn.name) := by
+  dsimp only [lkQuotAddDeclCoreSteps, List.take, List.drop, List.map]; decide
+
 theorem lkQuotAddDeclCoreSteps_take22_18_ni (Γb : Env) (Ψ : CodeSpecEnv) :
     "lean__add_defn" ∉ (((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 19).map (·.fn.name) := by
   dsimp only [lkQuotAddDeclCoreSteps, List.take, List.drop, List.map]; decide
 
 theorem lkQuotAddDeclCoreSteps_take22_19_ni (Γb : Env) (Ψ : CodeSpecEnv) :
     "lean__add_thm" ∉ (((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 20).map (·.fn.name) := by
+  dsimp only [lkQuotAddDeclCoreSteps, List.take, List.drop, List.map]; decide
+
+theorem lkQuotAddDeclCoreSteps_take22_20_ni (Γb : Env) (Ψ : CodeSpecEnv) :
+    "lean__add_opaque" ∉ (((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 21).map (·.fn.name) := by
   dsimp only [lkQuotAddDeclCoreSteps, List.take, List.drop, List.map]; decide
 
 /-- Unified Wave 4f Track 4f-B Part 1 certificate bundle (`600` fns, `100%` declaration layer). -/
@@ -1992,6 +2057,7 @@ private theorem lkAddDeclFullCert_std3_bundle : True := by
   let _ := @lkAddDeclIndFullEnv_enter_add_decl
   let _ := @lkAddDeclIndFullEnv_unwrap_add_decl
   let _ := @lkFullLayer3Base_unwrap_add_const
+  let _ := @lkFullLayer3Base_enter_add_const
   let _ := @lkExprFlags_err_ne_zero
   let _ := @lkLeanCheckConstantValSpec_err_ne_zero
   let _ := @lkDecCoreSpec_tagged_elim

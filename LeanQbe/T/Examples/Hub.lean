@@ -1317,6 +1317,7 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Cert
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridge
+public import LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridgeCore
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
