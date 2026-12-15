@@ -49,7 +49,7 @@ set_option maxRecDepth 32768 in
     let hs := nat_s11.map fun f => Spill.hints armIsa f []
     return Lean.toExpr hs
 
-set_option maxRecDepth 262144 in
+set_option maxRecDepth 98304 in
 @[expose] def raw : List _root_.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux bsslDirectCtx armIsa armIsa.frame.raBytes

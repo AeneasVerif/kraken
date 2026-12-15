@@ -49,7 +49,7 @@ set_option maxRecDepth 32768 in
     let hs := s2_sha384b.map fun f => Spill.hints x64Isa f []
     return Lean.toExpr hs
 
-set_option maxRecDepth 262144 in
+set_option maxRecDepth 98304 in
 @[expose] def raw : List _root_.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux bsslDirectCtx x64Isa x64Isa.frame.raBytes
