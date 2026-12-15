@@ -69,7 +69,7 @@ public theorem cec_clear_local_wp (Γ : Env) :
               rw [Std.ExtHashMap.sep_emp]
               refine ⟨n2l, hn2l_len, fun _ hj => absurd hj (Nat.not_lt_zero _),
                 fun nd hnd hall => hnone nd hnd fun k hk => hall k (Nat.zero_le _) hk, ?_⟩
-              framecalc
+              fperm
       · rename_i J st ml hi_le hml _ih
         rcases st with ⟨i, ⟨⟩⟩
         rw [Std.ExtHashMap.sep_emp] at hml
@@ -132,13 +132,13 @@ public theorem cec_clear_local_wp (Γ : Env) :
                             using this
                         · exact hall j (by omega) hj2
                     · rw [← hset_eq]
-                      framecalc
+                      fperm
           · tactic =>
               have hi_eq : i.toNat = nv.toNat := by wnf_omega
               refine hpost n2l' ml ⟨hn2l'_len, fun nd hnd => ?_⟩ ?_
               · refine hrest nd hnd fun j hj1 hj2 =>
                   absurd (Nat.lt_of_le_of_lt hj1 hj2) (by omega)
               · rw [cecCtxMem_eq_At]
-                framecalc
+                fperm
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

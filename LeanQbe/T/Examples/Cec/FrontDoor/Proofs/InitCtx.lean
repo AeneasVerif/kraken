@@ -85,10 +85,10 @@ private theorem fd_rejoin_work_ctx {wPtr wCap ctxPtr : BitVec 64}
   have hmReg : (region ctxPtr fdCtxBytesNat ⋆ (bytesMem wPtr workPre ⋆
       region (ctxPtr + BitVec.ofNat 64 fdCtxBytesNat)
         (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R)) m :=
-    sep_mono (P := fdCtxMem ctxPtr s) (fun _ h => fdCtxMem_to_region h) (by framecalc using hm)
+    sep_mono (P := fdCtxMem ctxPtr s) (fun _ h => fdCtxMem_to_region h) (by fperm hm)
   exact bytesMem_glue_region_frame (wPtr := wPtr) (cx := ctxPtr) (sz := fdCtxBytesNat)
     (wCap := wCap.toNat) (workPre := workPre) (m := m) hWle hCtxLe hNoWrap hPreLen
-    (by framecalc using hmReg)
+    (by fperm hmReg)
 
 private theorem fd_init_fail_tail {P : Mem 64 → Prop} {wPtr wCap cx : BitVec 64}
     {workPre : List UInt8} {s : FdCtxState}
@@ -104,8 +104,8 @@ private theorem fd_init_fail_tail {P : Mem 64 → Prop} {wPtr wCap cx : BitVec 6
         (wPtr.toNat + wCap.toNat - (cx.toNat + fdCtxBytesNat)) ⋆ R) m) :
     Q (0#64, ()) m := by
   obtain ⟨workBs', hLen', hm'⟩ := fd_rejoin_work_ctx (m := m)
-    (R := P ⋆ R) hWle hCtxLe hNoWrap hPreLen (by framecalc using hm)
-  exact hQFail workBs' m hLen' (by framecalc using hm')
+    (R := P ⋆ R) hWle hCtxLe hNoWrap hPreLen (by fperm hm)
+  exact hQFail workBs' m hLen' (by fperm hm')
 
 private theorem pairwise_lt_len_le_aux :
     ∀ (l : List Nat) (lo n : Nat),
@@ -642,7 +642,7 @@ private theorem fd_init_after_scan
       bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆ R),
     hWle', hCtxLe', hNoWrap', hPreLen', hSOEq, hSOBd,
     hSI0, hSL0, hSA0, hSL1, hSA1, hSFree, hSMap,
-    by framecalc using hm4, ?_⟩
+    by fperm hm4, ?_⟩
   intro okL s5 cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 m5 hOkL hFailL
   rw [wp_jnz]; constructor
   · intro hOk
@@ -666,7 +666,7 @@ private theorem fd_init_after_scan
     have hmF := hFailL hF
     rw [hs4_wp, hs4_wc] at hmF
     rw [wp_ret]
-    exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen (by framecalc using hmF)
+    exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen (by fperm hmF)
 
 private theorem fd_init_after_hdr0
     {Hdr : Type} {toHdr : Hdr → AigerHdr} {parseHdrSym : Sym}
@@ -742,7 +742,7 @@ private theorem fd_init_after_hdr0
         (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆ R),
     by simp only [hb1, Bool.false_eq_true, ↓reduceIte, hA1Len'],
     by simp only [hb1, Bool.false_eq_true, ↓reduceIte, hA1Nw'],
-    by simp only [hb1, Bool.false_eq_true, ↓reduceIte]; framecalc using hm2, ?_⟩
+    by simp only [hb1, Bool.false_eq_true, ↓reduceIte]; fperm hm2, ?_⟩
   intro ok1 s3 m3 hSpec1 hm3
   simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hSpec1 hm3
   rw [wp_jnz]; constructor
@@ -754,7 +754,7 @@ private theorem fd_init_after_hdr0
         bytesMem d.rmap_ptr rmapBs ⋆ bytesMem d.work_ptr workPre ⋆
         region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
           (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆ R) m3 := by
-      rw [← fdCtxMem_eq_At]; framecalc using hm3
+      rw [← fdCtxMem_eq_At]; fperm hm3
     clear hm2 hm3
     generalize hkScan :
       (Expr.call "fd_scan_rmap" (as := [i64]) (bs := [.bool])
@@ -767,15 +767,15 @@ private theorem fd_init_after_hdr0
       · ftactic =>
           rw [← fdCtxMem_eq_At] at hm3At
           exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen
-            (by framecalc using hm3At)
+            (by fperm hm3At)
       · ftactic =>
           rw [← fdCtxMem_eq_At] at hm3At
           exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen
-            (by framecalc using hm3At)
+            (by fperm hm3At)
       · ftactic =>
           rw [← fdCtxMem_eq_At] at hm3At
           exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen
-            (by framecalc using hm3At)
+            (by fperm hm3At)
       · tactic =>
           rw [← hkScan]; clear hkScan kScan
           obtain ⟨raw1, pos1, hWrap1⟩ := hSpec1 hOk1
@@ -824,7 +824,7 @@ private theorem fd_init_after_hdr0
               bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.work_ptr workPre ⋆
               region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
                 (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆ R),
-            hRmLen', hRmNw', by framecalc using hm3At, ?_⟩
+            hRmLen', hRmNw', by fperm hm3At, ?_⟩
           intro okR s4 m4 hSpecR hm4
           rw [wp_jnz]; constructor
           · intro hOkR
@@ -851,16 +851,16 @@ private theorem fd_init_after_hdr0
               hs1Eq hs2Eq hs3Eq hs4Eq hHdr0 hHdr1 hRmap' hFreeMap hIEq hOEq hOBd
               hA0Len hA1Len hRmLen hA0Nz hA1Nz hA0Nw hA1Nw hRmNw hWPtrNz hWAlign
               hNoWrap hWle hCtxLe hCxNz hPreLen hQFailOrig hQFail' hQOk
-              (by framecalc using hm4)
+              (by fperm hm4)
           · intro _
             rw [hs3_rmp] at hm4
             rw [wp_ret]
             exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen
-              (by framecalc using hm4)
+              (by fperm hm4)
   · intro _
     rw [hs2_a1p] at hm3
     rw [wp_ret]
-    exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen (by framecalc using hm3)
+    exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen (by fperm hm3)
 
 /-- Header- & tail-parametric FrameCalc V2 WP soundness for `fdInitCtxBodyOf`. -/
 public theorem fd_init_ctx_wp_of
@@ -890,7 +890,7 @@ public theorem fd_init_ctx_wp_of
       ((Eq ((toPairDesc d).At descPtr) ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
         bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs) ⋆
         bytesMem d.work_ptr workBs' ⋆ R) m' → Q (0#64, ()) m' := fun wb m' hl hm' =>
-    hQFail wb m' hl (by framecalc using hm')
+    hQFail wb m' hl (by fperm hm')
   sym =>
     fsteps_nogrp
     all_goals try (ftactic => exact hQFail workBs m hWCapLen hm)
@@ -953,7 +953,7 @@ public theorem fd_init_ctx_wp_of
           (workBs := workBs) (sz := fdCtxBytesNat) (m := m0)
           (R := Eq ((toPairDesc d).At descPtr) ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
             bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)
-          hWle (by omega) (by omega) (by framecalc using hm0)
+          hWle (by omega) (by omega) (by fperm hm0)
         have hmTailReg : (region cxPtr fdCtxBytesNat ⋆
             (bytesMem d.work_ptr workPre ⋆
             region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
@@ -964,15 +964,14 @@ public theorem fd_init_ctx_wp_of
               (workBs.drop (preLen + fdCtxBytesNat)) ⋆
               (region cxPtr fdCtxBytesNat ⋆ bytesMem d.work_ptr workPre ⋆
               Eq ((toPairDesc d).At descPtr) ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-              bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m0 := by
-            framecalc using hmCarve
+              bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m0 := by fperm hmCarve
           have hmR : (region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
                 (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆
               (region cxPtr fdCtxBytesNat ⋆ bytesMem d.work_ptr workPre ⋆
               Eq ((toPairDesc d).At descPtr) ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
               bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m0 :=
             sep_mono (fun _ h => bytesMem_to_region_len hPostLen (by omega) h) hmSwap
-          framecalc using hmR
+          fperm hmR
         obtain ⟨s0, hmCx⟩ := region_to_fdCtxMem_frame hmTailReg
         clear hm0 hmCarve hmTailReg
         obtain ⟨s1, hs1Eq⟩ : ∃ s1 : FdCtxState, s1 = { s0 with
@@ -989,7 +988,7 @@ public theorem fd_init_ctx_wp_of
         have hmCx3 :
             (Eq ((toFdCtx s0).At cxPtr) ⋆ Eq ((toPairDesc d).At descPtr) ⋆ Rrest) m0 := by
           rw [fdCtxMem_eq_At] at hmCx
-          rw [hRrest]; framecalc using hmCx
+          rw [hRrest]; fperm hmCx
         clear hmCx
         sym =>
           fsteps_nogrp
@@ -1007,8 +1006,7 @@ public theorem fd_init_ctx_wp_of
                 bytesMem d.rmap_ptr rmapBs ⋆ bytesMem d.work_ptr workPre ⋆
                 region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
                   (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆
-                R) m10 := by
-              framecalc using hm10
+                R) m10 := by fperm hm10
             clear hm10 hmCx3 hRrest
             apply wp_call_of_spec; apply hParseHdr
             dsimp only [vals, Arg.val, fdParseHdrSpecOf]
@@ -1022,7 +1020,7 @@ public theorem fd_init_ctx_wp_of
                   (d.work_ptr.toNat + d.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆ R),
               by simp only [hb0, ↓reduceIte, hs1_a0l, hA0Len],
               by simp only [hb0, ↓reduceIte, hs1_a0p, hs1_a0l, hA0Nw],
-              by simp only [hb0, ↓reduceIte, hs1_a0p]; framecalc using hm10', ?_⟩
+              by simp only [hb0, ↓reduceIte, hs1_a0p]; fperm hm10', ?_⟩
             intro ok0 s2 m2 hSpec0 hm2
             simp only [hb0, ↓reduceIte] at hSpec0 hm2
             rw [hs1_a0p] at hm2
@@ -1036,11 +1034,11 @@ public theorem fd_init_ctx_wp_of
                 (fun h => hWrap h) (fun h => hHdrProps h) hAfter
                 hs1Eq hs2Eq hHdr0 hA0Len hA1Len hRmLen hA0Nz hA1Nz hA0Nw hA1Nw hRmNw
                 hWPtrNz hWAlign hNoWrap hWle hCtxLe hCxNz hPreLen hQFailOrig hQFail' hQOk
-                (by framecalc using hm2)
+                (by fperm hm2)
             · intro _
               rw [wp_ret]
               exact fd_init_fail_tail hQFail' hWle hCtxLe hNoWrap hPreLen
-                (by framecalc using hm2)
+                (by fperm hm2)
       · intro J hJ
         sym =>
           fsteps_nogrp

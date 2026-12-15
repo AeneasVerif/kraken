@@ -207,7 +207,7 @@ public theorem cec_art_read_aux_wp (Γ : Env)
                                         exact hdone k (cec_lt_of_lt_succ_ne hk hki)
                                     · clear hr0Def hr1Def
                                       subst_vars
-                                      framecalc
+                                      fperm
                             · simp only [hrem1, ↓reduceIte]
                               sym =>
                                 fsteps

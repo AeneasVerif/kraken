@@ -178,7 +178,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                             · fsteps_nogrp
                               · fcall hPnum
                                 fsteps_nogrp
-                                · ftactic => apply hRetFalse curOut _ hLen; framecalc
+                                · ftactic => apply hRetFalse curOut _ hLen; fperm
                                 · fcall hPch
                                   fsteps_nogrp
                                   · ftactic =>
@@ -220,10 +220,10 @@ private theorem fd_parse_outs_core (Γ : Env)
                                             exact latch_prefix_push (nxt := lit1) hJCur hAcc hPref
                                               k hk,
                                           by rw [hJAdd]; exact hPNext,
-                                          by framecalc⟩,
+                                          by fperm⟩,
                                         by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
-                                  · ftactic => apply hRetFalse curOut _ hLen; framecalc
-                                · ftactic => apply hRetFalse curOut _ hLen; framecalc
+                                  · ftactic => apply hRetFalse curOut _ hLen; fperm
+                                · ftactic => apply hRetFalse curOut _ hLen; fperm
                               · ftactic =>
                                   refine wp_join_group (ts := [])
                                     (fun () m' =>
@@ -256,14 +256,14 @@ private theorem fd_parse_outs_core (Γ : Env)
                                               { s with pos1 := pCur }) =
                                               { s with pos0 := pCur } := by
                                             simp [‹isImpl = 0#32›]
-                                          rw [hEq]; framecalc
+                                          rw [hEq]; fperm
                                       · ftactic =>
                                           have hEq : (if isImpl == 0#32 then
                                               { s with pos0 := pCur } else
                                               { s with pos1 := pCur }) =
                                               { s with pos1 := pCur } := by
                                             simp [beq_false_of_ne ‹isImpl ≠ 0#32›]
-                                          rw [hEq]; framecalc
+                                          rw [hEq]; fperm
 
 private theorem fdArenaMem_frame_out0 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs cec2Bs : List UInt8)
@@ -716,15 +716,15 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                   ftactic =>
                                     refine ⟨(cec2Init, #[]), Nat.zero_le _, rfl, rfl, rfl, rfl,
                                       by simp [u32sLE], by simp, ?_⟩
-                                    framecalc using hm7
+                                    fperm hm7
                                 · fsteps_nogrp
                                   · fcall hPvar
                                     fsteps_nogrp
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                     · fcall hPvar
                                       fsteps_nogrp
-                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                       · tactic =>
                                           rename_i hJLtLt ok0 p1 d0 hV0T hV0F hok0 hd0Ne hd0Le
                                             ok1 p2 d1 hV1T hV1F hok1
@@ -782,7 +782,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                 fsteps_nogrp
                                                 ftactic =>
                                                   rw [hLitDef, hr1EqBV]
-                                                  refine ⟨rfl, ?_⟩; framecalc)
+                                                  refine ⟨rfl, ?_⟩; fperm)
                                           rintro _ ⟨m1v, ⟨⟩⟩ mA1 ⟨hm1Eq, hmA1⟩
                                           refine wp_join_group (ts := [i32])
                                             (fun (m0v, ()) m' =>
@@ -802,7 +802,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                 fsteps_nogrp
                                                 ftactic =>
                                                   rw [hLitDef, hr0EqBV]
-                                                  refine ⟨rfl, ?_⟩; framecalc)
+                                                  refine ⟨rfl, ?_⟩; fperm)
                                           rintro _ ⟨m0v, ⟨⟩⟩ mA0 ⟨hm0Eq, hmA0⟩
                                           have hCurFit : 20 + 8 * hdr0.A ≤ curCec2.length :=
                                             hCecLen'.symm ▸ hCecFit
@@ -818,7 +818,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                 (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                                               Rloop)
                                             (m := mA0) hJLt hCurFit hDstEq
-                                            (by framecalc using hmA0)
+                                            (by fperm hmA0)
                                           clear hmA0
                                           sym =>
                                             fsteps_nogrp
@@ -839,7 +839,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                       s.L0.toNat rm) ⋆
                                                   Rloop)
                                                 (fd_pair_end_le hJLt hCurFit)
-                                                hDstEq (by framecalc using hm)
+                                                hDstEq (by fperm hm)
                                               obtain ⟨hL', hPre', hPost', hEm'⟩ :=
                                                 cec2_write_pair_props
                                                   (mid := u32LE m1v.toNat ++ u32LE m0v.toNat)
@@ -857,9 +857,9 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                  by rw [hJAdd]; exact hPNext,
                                                  ?_⟩,
                                                 by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
-                                              framecalc using hmBack
-                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                              fperm hmBack
+                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                   · ftactic =>
                                       refine wp_join_group (ts := [])
                                         (fun () m' =>
@@ -893,7 +893,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                         rw [fdCtxMem_eq_At] at hm
                                         sym =>
                                           fsteps_nogrp
-                                          ftactic => rw [fdCtxMem_eq_At]; framecalc
+                                          ftactic => rw [fdCtxMem_eq_At]; fperm
 
 private theorem fd_emit_ands_impl (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec) (hPvar : Γ.Has "fd_pvarint" fdPvarintSpec)
@@ -1052,15 +1052,15 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                   ftactic =>
                                     refine ⟨(cec2Init, #[]), Nat.zero_le _, rfl, rfl, rfl, rfl,
                                       by simp [u32sLE], by simp, ?_⟩
-                                    framecalc using hm7
+                                    fperm hm7
                                 · fsteps_nogrp
                                   · fcall hPvar
                                     fsteps_nogrp
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                     · fcall hPvar
                                       fsteps_nogrp
-                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                       · tactic =>
                                           rename_i hJLtLt ok0 p1 d0 hV0T hV0F hok0 hd0Ne hd0Le
                                             ok1 p2 d1 hV1T hV1F hok1
@@ -1118,7 +1118,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                 fsteps_nogrp
                                                 ftactic =>
                                                   rw [hLitDef, hr1EqBV]
-                                                  refine ⟨rfl, ?_⟩; framecalc)
+                                                  refine ⟨rfl, ?_⟩; fperm)
                                           rintro _ ⟨m1v, ⟨⟩⟩ mA1 ⟨hm1Eq, hmA1⟩
                                           refine wp_join_group (ts := [i32])
                                             (fun (m0v, ()) m' =>
@@ -1138,7 +1138,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                 fsteps_nogrp
                                                 ftactic =>
                                                   rw [hLitDef, hr0EqBV]
-                                                  refine ⟨rfl, ?_⟩; framecalc)
+                                                  refine ⟨rfl, ?_⟩; fperm)
                                           rintro _ ⟨m0v, ⟨⟩⟩ mA0 ⟨hm0Eq, hmA0⟩
                                           have hCurFit : baseOff + 8 * hdr1.A ≤ curCec2.length :=
                                             hCecLen'.symm ▸ hCecBaseFit
@@ -1154,7 +1154,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                 (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                                               Rloop)
                                             (m := mA0) hJLt hCurFit hDstEq
-                                            (by framecalc using hmA0)
+                                            (by fperm hmA0)
                                           clear hmA0
                                           sym =>
                                             fsteps_nogrp
@@ -1175,7 +1175,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                       s.L0.toNat rm) ⋆
                                                   Rloop)
                                                 (fd_pair_end_le hJLt hCurFit)
-                                                hDstEq (by framecalc using hm)
+                                                hDstEq (by fperm hm)
                                               obtain ⟨hL', hPre', hPost', hEm'⟩ :=
                                                 cec2_write_pair_props
                                                   (mid := u32LE m1v.toNat ++ u32LE m0v.toNat)
@@ -1193,9 +1193,9 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                  by rw [hJAdd]; exact hPNext,
                                                  ?_⟩,
                                                 by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
-                                              framecalc using hmBack
-                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
-                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
+                                              fperm hmBack
+                                      · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
+                                    · ftactic => exact hRetFalse curCec2 _ hCecLen' (by fperm)
                                   · ftactic =>
                                       refine wp_join_group (ts := [])
                                         (fun () m' =>
@@ -1231,7 +1231,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                         rw [fdCtxMem_eq_At] at hm
                                         sym =>
                                           fsteps_nogrp
-                                          ftactic => rw [fdCtxMem_eq_At]; framecalc
+                                          ftactic => rw [fdCtxMem_eq_At]; fperm
 
 private theorem fdArenaMem_frame_ands0 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs : List UInt8)

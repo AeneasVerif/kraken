@@ -190,10 +190,9 @@ public theorem cec_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" cecBvHash
                               have hExt' : NgExtends ng ng' :=
                                 ma_ext_push a b hInv.1.2.2.1 hLtCap hInv.1.2.2.2.2.1
                               have hMem' : (strashStateMem cx s' pkNew pkHt ⋆ R) mF := by
-                                rw [strashStateMem, cecCtxMem_eq_At]
-                                dsimp only [s']
-                                rw [← toCecCtx_set_new_len]
-                                framecalc
+                                rw [strashStateMem, cecCtxMem_eq_At, Std.ExtHashMap.sep_assoc,
+                                  Std.ExtHashMap.sep_assoc]
+                                dsimp only [s']; rw [← toCecCtx_set_new_len]; assumption
                               have hOut :=
                                 mkAndPost_push hInv.1 hLtCap hLhsLen hR haLen hbLen hEv
                               rw [← mul2_eq_shl1] at hOut

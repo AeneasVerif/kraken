@@ -339,11 +339,11 @@ public theorem cpc_bytes_focus_slice {base ptr : BitVec 64} {bs : List UInt8}
   refine ⟨rfl, sliceBytes_len hbnd, bytes base (bs.take off) ⋆
     bytes (base + BitVec.ofNat 64 (off + len)) (bs.drop (off + len)) ⋆ R,
     ?_, fun m' hm' => ?_⟩
-  · have h1 := hm; rw [hsp, ← hptr] at h1; unfold sliceBytes; framecalc using h1
+  · have h1 := hm; rw [hsp, ← hptr] at h1; unfold sliceBytes; fperm h1
   · have h1 : ((bytes (base + BitVec.ofNat 64 off) ((bs.drop off).take len) ⋆
         (bytes base (bs.take off) ⋆
          bytes (base + BitVec.ofNat 64 (off + len)) (bs.drop (off + len)))) ⋆ R) m' := by
-      rw [← hptr]; unfold sliceBytes at hm'; framecalc using hm'
+      rw [← hptr]; unfold sliceBytes at hm'; fperm hm'
     rwa [← hsp] at h1
 
 public theorem cpc_bytes_split_two_ordered (a : BitVec 64) (bs : List UInt8)
@@ -598,14 +598,14 @@ public theorem cpcWork_at_eq (workPtr : BitVec 64) (wl : WorkLayout) (remScr : N
   dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
     cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
     CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
+  constructor <;> intro hm <;> fperm hm
 
 public theorem cpcWork_focus_state {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat} {ws : CpcWork}
     {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
     ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m := by
-  rw [cpcWork_at_eq] at hm; exact ⟨_, by framecalc using hm⟩
+  rw [cpcWork_at_eq] at hm; exact ⟨_, fperm% hm⟩
 
 public theorem cpcWork_focus_fact {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat} {ws : CpcWork}
@@ -613,7 +613,7 @@ public theorem cpcWork_focus_fact {in0Ptr certPtr workPtr : BitVec 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
     ∃ R : Mem 64 → Prop,
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ R) m := by
-  rw [cpcWork_at_eq] at hm; exact ⟨_, by framecalc using hm⟩
+  rw [cpcWork_at_eq] at hm; exact ⟨_, fperm% hm⟩
 
 @[expose] public def cpcWorkRestFrame (in0Ptr certPtr workPtr : BitVec 64)
     (in0 cert : List UInt8) (wl : WorkLayout) (remScr cnt : Nat)
@@ -668,7 +668,7 @@ public theorem cpcWorkRestFrame_state {in0Ptr certPtr workPtr : BitVec 64}
     (hm : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stk ⋆
       cpcWorkRestFrame in0Ptr certPtr workPtr in0 cert wl remScr cnt ws F) m) :
     ∃ Rst, (bytes workPtr ws.state.toBytes ⋆ Rst) m := by
-  unfold cpcWorkRestFrame at hm; exact ⟨_, by framecalc using hm⟩
+  unfold cpcWorkRestFrame at hm; exact ⟨_, fperm% hm⟩
 
 public theorem cpcWorkRestFrame_dag {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {remScr cnt : Nat} {ws : CpcWork}
@@ -676,7 +676,7 @@ public theorem cpcWorkRestFrame_dag {in0Ptr certPtr workPtr : BitVec 64}
     (hm : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stk ⋆
       cpcWorkRestFrame in0Ptr certPtr workPtr in0 cert wl remScr cnt ws F) m) :
     ∃ Rdag, (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rdag) m := by
-  unfold cpcWorkRestFrame at hm; exact ⟨_, by framecalc using hm⟩
+  unfold cpcWorkRestFrame at hm; exact ⟨_, fperm% hm⟩
 
 /-- Carve `swLen ≤ remScr` bytes of `CpcWork.At` scratch into a mutable `bytes scrBase wb`
 buffer (keeping caller frame `R` separate), restoring any same-length `wb'` to `CpcWork.At`. -/
@@ -702,7 +702,7 @@ public theorem cpcWork_carve_sub_work_bytes {workPtr : BitVec 64} {wl : WorkLayo
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark
   have hmRegSw : (region scrBase swLen ⋆ (Rrest ⋆ R)) m := by
-    have h1 := hm; rw [cpcWork_at_eq, hspSw] at h1; dsimp only [scrBase, Rrest]; framecalc using h1
+    have h1 := hm; rw [cpcWork_at_eq, hspSw] at h1; dsimp only [scrBase, Rrest]; fperm h1
   obtain ⟨wb, hwbL, hmWb0⟩ := region_to_byteArr_frame hswFit hmRegSw
   have hmWb := byteArr_to_bytes_frame (hwbL ▸ hswFit) hmWb0
   refine ⟨wb, Rrest, hwbL, (by fperm hmWb), fun {R'} wb' m' hwb'L hm' => ?_⟩

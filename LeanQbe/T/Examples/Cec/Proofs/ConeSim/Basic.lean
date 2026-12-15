@@ -180,10 +180,11 @@ public theorem dimBs_split_sim {p : BitVec 64} {dimBs : List UInt8}
   have htake : (dimBs.take (8 * k)).length = 8 * k := by simp [List.length_take]; omega
   have hdrop : (dimBs.drop (8 * k)).length = dimBs.length - 8 * k := by simp
   have hm1 : (bytesMem p (dimBs.take (8 * k)) ⋆
-      (bytesMem (p + BitVec.ofNat 64 (8 * k)) (dimBs.drop (8 * k)) ⋆ R)) m := by
-    framecalc using hm
+      (bytesMem (p + BitVec.ofNat 64 (8 * k)) (dimBs.drop (8 * k)) ⋆ R)) m :=
+    FC.pred_cast (Std.ExtHashMap.sep_assoc _ _ _) hm
   obtain ⟨vals, hlen, hm2⟩ := bytesMem_to_array64_frame k htake (by omega) hm1
-  exact ⟨vals, dimBs.drop (8 * k), hlen, hdrop, by framecalc using hm2⟩
+  exact ⟨vals, dimBs.drop (8 * k), hlen, hdrop,
+    FC.pred_cast (Std.ExtHashMap.sep_assoc _ _ _).symm hm2⟩
 
 public theorem dimBs_join_sim {p : BitVec 64} {vals : List (BitVec 64)}
     {tail : List UInt8} {k dimCap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -191,12 +192,12 @@ public theorem dimBs_join_sim {p : BitVec 64} {vals : List (BitVec 64)}
     (hm : (array64 p vals ⋆ bytesMem (p + BitVec.ofNat 64 (8 * k)) tail ⋆ R) m) :
     ∃ dimBs' : List UInt8, dimBs'.length = dimCap ∧ (bytesMem p dimBs' ⋆ R) m := by
   have hm1 : (array64 p vals ⋆
-      (bytesMem (p + BitVec.ofNat 64 (8 * k)) tail ⋆ R)) m := by
-    framecalc using hm
+      (bytesMem (p + BitVec.ofNat 64 (8 * k)) tail ⋆ R)) m :=
+    FC.pred_cast (Std.ExtHashMap.sep_assoc _ _ _) hm
   obtain ⟨bs, hbs_len, hm2⟩ := array64_to_bytesMem_frame hm1
   have hm3 : ((bytesMem p bs ⋆ bytesMem (p + BitVec.ofNat 64 bs.length) tail) ⋆ R) m := by
     rw [hbs_len, hv]
-    framecalc using hm2
+    exact FC.pred_cast (Std.ExtHashMap.sep_assoc _ _ _).symm hm2
   rw [bytesMem_join rfl] at hm3
   exact ⟨bs ++ tail, by simp [hbs_len, hv, ht]; omega, hm3⟩
 

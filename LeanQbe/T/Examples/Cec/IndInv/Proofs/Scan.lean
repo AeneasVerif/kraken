@@ -532,7 +532,7 @@ private theorem ii_carve_unpack {T : BitVec 64} {n nG nO : Nat}
   rcases w with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | _⟩⟩⟩⟩⟩⟩ <;> simp at hlw
   rcases hdr with _ | ⟨h0, _ | ⟨h1, _ | ⟨h2, _ | ⟨h3, _ | ⟨h4, _ | _⟩⟩⟩⟩⟩ <;> simp at hl2
   exact ⟨u0, u1, w0, w1, w2, w3, w4, w5, h0, h1, h2, h3, h4, gJ, oJ, hl3, hl4,
-    by framecalc using hm4'⟩
+    by fperm hm4'⟩
 
 private theorem ii_setup_post {s : WcCtxState} {invBs : List UInt8} {lrst : Array LatchReset}
     {T : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -667,7 +667,7 @@ private theorem ii_setup_post {s : WcCtxState} {invBs : List UInt8} {lrst : Arra
       show ix.n_out.toNat = 1 + nCl.toNat from hNo32]
     unfold indInvCtxMem
     dsimp only [IndInvCtxState.u64s, IndInvCtxState.u32s, ix, nG64] at hm ⊢
-    framecalc using hm
+    fperm hm
 
 /-- FrameCalc V2 WP soundness for `ii_setup`. -/
 public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
@@ -705,7 +705,7 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
             apply wp_call_of_spec; apply hScan
             dsimp only [vals, Arg.val]
             refine ⟨s, invBs, lrst, region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R,
-              hInvLen, hGe16, hInvFit, hLrst, by rw [wcCtxMem_eq_At]; framecalc using hm0, ?_⟩
+              hInvLen, hGe16, hInvFit, hLrst, by rw [wcCtxMem_eq_At]; fperm hm0, ?_⟩
             intro okS nLits hScanOk
             cases okS
             · sym =>
@@ -736,8 +736,7 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                     have hFit := hc; wnf at hFit; rw [hTn] at hFit; omega
                   have hm1 : (region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
                       (Eq ((toWcCtx s).At s.work_ptr) ⋆ bytesMem s.wit_ptr invBs ⋆
-                        bytesMem s.lrst (wcRstBytes lrst) ⋆ R)) m := by
-                    framecalc using hm0
+                        bytesMem s.lrst (wcRstBytes lrst) ⋆ R)) m := by fperm hm0
                   obtain ⟨u0, u1, w0, w1, w2, w3, w4, w5, h0, h1, h2, h3, h4, gJ, oJ,
                     hl3, hl4, hmC⟩ := ii_carve_unpack hFitN (by omega) hm1
                   have hTnz : iiTail s ≠ 0#64 := by
@@ -751,6 +750,6 @@ public theorem ii_setup_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                       simp only [wcCtxMem_eq_At]
                       exact ii_setup_post hT hPtrs hNw hGe16 hMag hVer rfl rfl
                         hPropLt hClParse hClsLen hTotEq hAllSat hNoLe hNLitsLt hNodesLt
-                        hFitN hl3 hl4 (by framecalc)
+                        hFitN hl3 hl4 (by fperm)
 
 end LeanQbe.T.Examples.Cec.IndInv.Proofs

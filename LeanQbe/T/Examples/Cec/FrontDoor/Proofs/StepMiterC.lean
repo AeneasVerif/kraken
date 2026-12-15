@@ -78,7 +78,7 @@ private theorem fd_hdr20_slice {p : BitVec 64} {bs : List UInt8}
     bytesMem_split (p + 16#64) (bs.drop 16) (off := 4) (by simp; omega)] at hm
   simp only [ptr_add_ofNat_assoc, List.drop_drop] at hm
   rw [show (16 + 4 : Nat) = 20 by rfl] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem fd_hdr20_rejoin {p : BitVec 64} {bs : List UInt8} {w0 w1 w2 w3 w4 : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -104,7 +104,7 @@ private theorem fd_hdr20_rejoin {p : BitVec 64} {bs : List UInt8} {w0 w1 w2 w3 w
   rw [bytesMem_append, u32LE_len4, ptr_add_ofNat_assoc, show (8 + 4 : Nat) = 12 by rfl]
   rw [bytesMem_append, u32LE_len4, ptr_add_ofNat_assoc, show (12 + 4 : Nat) = 16 by rfl]
   rw [bytesMem_append, u32LE_len4, ptr_add_ofNat_assoc, show (16 + 4 : Nat) = 20 by rfl]
-  framecalc using hm
+  fperm hm
 
 private theorem list_ofFn_snoc {α : Type _} (n : Nat) (f : Fin (n + 1) → α) :
     List.ofFn f =
@@ -243,7 +243,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
     (R := Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
       array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
       array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail)
-    (m := m) h20LeCec (by framecalc using hm)
+    (m := m) h20LeCec (by fperm hm)
   clear hm hFr0
   obtain ⟨hdrBytes, hHdrDef⟩ : ∃ hb, hb = u32sLE [fdCec2Magic32.toNat, fdCec2Version32.toNat,
       s.n_pi_m.toNat, s.n_gates_m.toNat, s.n_out_m.toNat] := ⟨_, rfl⟩
@@ -272,7 +272,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
         (R := Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
           array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
           array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail)
-        (m := mPost) (by dsimp only [fdCec2Magic32, fdCec2Version32]; framecalc)
+        (m := mPost) (by dsimp only [fdCec2Magic32, fdCec2Version32]; fperm)
       rw [← hHdrDef, hI0, hL0] at hmHdr
       sym =>
         floop (j : BitVec 32) ghost (curCec2 : List UInt8)
@@ -297,7 +297,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
           ftactic =>
             refine ⟨hdrBytes ++ cec2Bs.drop 20, Nat.zero_le _, hCec1Len, hCec1Take20,
               hCec1Gates, hCec1Post, by simp [u32sLE], ?_⟩
-            framecalc using hmHdr
+            fperm hmHdr
         · fsteps_nogrp
           · tactic =>
               have hjLt : j.toNat < hdr0.O := hO0 ▸ BitVec.lt_def.mp ‹j < s.O0›
@@ -314,7 +314,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                 (R := Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
                   array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
                   array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail)
-                (m := mL) hjLt hBaseLeCur hDstEq (by framecalc using hm)
+                (m := mL) hjLt hBaseLeCur hDstEq (by fperm hm)
               clear hm
               have hjO0 : j.toNat < out0.length := hO0Len.symm ▸ hjLt
               have hjO1 : j.toNat < out1.length := hO1Len.symm ▸ hOEq ▸ hjLt
@@ -363,7 +363,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                     (R := fdCtxMem cx s ⋆ array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
                       array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                       array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail)
-                    hPairLe hDstEq (by rw [← hGLitEq, ← hILitEq]; framecalc using hm)
+                    hPairLe hDstEq (by rw [← hGLitEq, ← hILitEq]; fperm hm)
                   rw [hI0, hL0, fdCtxMem_eq_At] at hmBack
                   obtain ⟨hL', hPre', hPost', hEm'⟩ := cec2_write_pair_props
                     (mid := u32LE gLit.toBitVec.toNat ++ u32LE iLit.toBitVec.toNat)
@@ -392,7 +392,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                   refine ⟨nextCec2,
                     ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hjLt, by rw [hL', hLen], hPre20,
                      hGates', by rw [hPost', hPost], by rw [hJAdd]; exact hEmNext,
-                     by framecalc using hmBack⟩,
+                     by fperm hmBack⟩,
                     by rw [hJAdd]; exact cec_sub_succ_lt hjLt⟩
           · ftactic =>
               have hjEq : j.toNat = hdr0.O :=

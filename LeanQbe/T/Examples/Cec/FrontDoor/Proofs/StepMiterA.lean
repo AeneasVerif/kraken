@@ -217,7 +217,7 @@ private theorem bytesMem_split16 {rb : BitVec 64} {bs : List UInt8}
     bytesMem_split (rb + 12#64) (bs.drop 12) (off := 4) (by simp; omega)] at hm
   simp only [ptr_add_ofNat_assoc, List.drop_drop] at hm
   rw [show (12 + 4 : Nat) = 16 by rfl] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem bytesMem_rejoin16 {rb : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -238,7 +238,7 @@ private theorem bytesMem_rejoin16 {rb : BitVec 64} {bs : List UInt8}
     bytesMem_split (rb + 12#64) (bs.drop 12) (off := 4) (by simp; omega)]
   simp only [ptr_add_ofNat_assoc, List.drop_drop]
   rw [show (12 + 4 : Nat) = 16 by rfl]
-  framecalc using hm
+  fperm hm
 
 private theorem fd_rejoin16_ctx {cx rb : BitVec 64} {s : FdCtxState} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (h16 : 16 ≤ bs.length)
@@ -250,7 +250,7 @@ private theorem fd_rejoin16_ctx {cx rb : BitVec 64} {s : FdCtxState} {bs : List 
     (fdCtxMem cx s ⋆ bytesMem rb bs ⋆ R) m := by
   have h := bytesMem_rejoin16 h16 hm
   rw [← fdCtxMem_eq_At] at h
-  framecalc using h
+  fperm h
 
 private theorem fd_scan_rmap_finish {cx : BitVec 64} {s : FdCtxState}
     {rmapBs : List UInt8} {R : Mem 64 → Prop} {Q : Post [.bool]} {m : Mem 64}
@@ -478,7 +478,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
         have hEq : s.L0.toNat = s.L1.toNat := by simp [‹s.L0 = s.L1›]
         obtain ⟨rm, hParse, hnf, hnm, hnp⟩ := parseRMap_empty_ok (I0 := s.I0.toNat) hemp hEq
         refine hQ true { s with n_free := 0#32, n_mapped := s.L1, n_pi_const := 0#32 } _
-          (fun _ => ⟨rm, hParse, ?_⟩) (by rw [fdCtxMem_eq_At]; framecalc)
+          (fun _ => ⟨rm, hParse, ?_⟩) (by rw [fdCtxMem_eq_At]; fperm)
         rw [hnf, hnm, hnp]
         simp [BitVec.ofNat_toNat]
     · ftactic => exact hFail0
@@ -546,7 +546,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                         ftactic =>
                           refine ⟨#[], Nat.zero_le _, rfl, by simp [countFreeBefore], rfl,
                             fun _ ht => by simp at ht, rfl, ?_⟩
-                          framecalc using hmFull
+                          fperm hmFull
                       · fsteps_nogrp
                         · tactic =>
                             have hiLt : i.toNat < s.L1.toNat := BitVec.lt_def.mp hc
@@ -583,7 +583,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                     ftactic =>
                                       exact ⟨acc.push (rmapDecodeEntry w),
                                         ⟨hPush.1, hPush.2.1, hPush.2.2.1, hPush.2.2.2.1,
-                                         hPush.2.2.2.2.1, hPush.2.2.2.2.2.1, by framecalc⟩,
+                                         hPush.2.2.2.2.1, hPush.2.2.2.2.2.1, by fperm⟩,
                                         hPush.2.2.2.2.2.2⟩
                                 · intro Js hJs
                                   sym =>
@@ -593,7 +593,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                           rw [hwEq]
                                           exact ‹(fdRd32At (rmapBs.drop (16 + 4 * i.toNat))
                                             0).toBitVec = 4294967295#32›)
-                                        simp [hwF, hNfAdd]; framecalc
+                                        simp [hwF, hNfAdd]; fperm
                                     · tactic =>
                                         have hwNeF : w ≠ rmapFree := fun h => by
                                           apply ‹(fdRd32At (rmapBs.drop (16 + 4 * i.toNat))
@@ -625,7 +625,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                             sym =>
                                               fsteps_nogrp
                                               ftactic =>
-                                                refine ⟨rfl, ?_, by framecalc using hmC⟩
+                                                refine ⟨rfl, ?_, by fperm hmC⟩
                                                 intro ⟨hBad0, hBad1⟩
                                                 rcases hC01 with hW0 | hW1
                                                 · exact absurd hW0 hBad0
@@ -640,7 +640,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                                       exact ‹(fdRd32At (rmapBs.drop
                                                         (16 + 4 * i.toNat)) 0).toBitVec =
                                                         4294967294#32›)
-                                                  exact ⟨Or.inl hw0, by framecalc⟩
+                                                  exact ⟨Or.inl hw0, by fperm⟩
                                               · ftactic =>
                                                   have hw1 : w = rmapConst1 :=
                                                     UInt32.eq_of_toBitVec_eq (by
@@ -648,10 +648,10 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                                       exact ‹(fdRd32At (rmapBs.drop
                                                         (16 + 4 * i.toNat)) 0).toBitVec =
                                                         4294967293#32›)
-                                                  exact ⟨Or.inr hw1, by framecalc⟩
+                                                  exact ⟨Or.inr hw1, by fperm⟩
                                               · ftactic =>
                                                   refine hQ false s _ (fun h => by cases h) ?_
-                                                  rw [fdCtxMem_eq_At]; framecalc
+                                                  rw [fdCtxMem_eq_At]; fperm
                                               · ftactic =>
                                                   have hL0Lt :
                                                       (w >>> 1).toNat < s.L0.toNat := by
@@ -660,7 +660,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                                       (by simpa [hwEq, BitVec.toNat_ushiftRight,
                                                         Nat.shiftRight_eq_div_pow,
                                                         Nat.pow_one] using hc)
-                                                  refine ⟨rfl, fun _ => hL0Lt, by framecalc⟩
+                                                  refine ⟨rfl, fun _ => hL0Lt, by fperm⟩
                         · tactic =>
                             have hIEq : i.toNat = s.L1.toNat := rmap_loop_end hI ‹¬ i < s.L1›
                             have hEnt :
@@ -690,7 +690,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                               · fsteps_nogrp
                                 ftactic =>
                                   refine ⟨([], none), Nat.zero_le _, rfl, fun _ => rfl,
-                                    fun h => absurd rfl h, rfl, by framecalc⟩
+                                    fun h => absurd rfl h, rfl, by fperm⟩
                               · fsteps_nogrp
                                 · tactic =>
                                     have hkLt : k.toNat < nPc32.toNat := by
@@ -718,12 +718,12 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                           rw [hPtr2, hPtr1, ← bytesMem_slice s.rmap_ptr rmapBs
                                             (off := pcBase + 8 * k.toNat) (len := 4) hOff1] at hm
                                           refine hQ false s _ (fun h => by cases h) ?_
-                                          rw [fdCtxMem_eq_At]; framecalc
+                                          rw [fdCtxMem_eq_At]; fperm
                                       · ftactic =>
                                           rw [hPtr2, hPtr1, ← bytesMem_slice s.rmap_ptr rmapBs
                                             (off := pcBase + 8 * k.toNat) (len := 4) hOff1] at hm
                                           refine hQ false s _ (fun h => by cases h) ?_
-                                          rw [fdCtxMem_eq_At]; framecalc
+                                          rw [fdCtxMem_eq_At]; fperm
                                       · tactic =>
                                           rw [hPtr2, hPtr1, ← bytesMem_slice s.rmap_ptr rmapBs
                                             (off := pcBase + 8 * k.toNat) (len := 4) hOff1] at hm
@@ -777,19 +777,19 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                               fsteps_nogrp
                                               · ftactic =>
                                                   refine hQ false s _ (fun h => by cases h) ?_
-                                                  rw [fdCtxMem_eq_At]; framecalc
+                                                  rw [fdCtxMem_eq_At]; fperm
                                               · ftactic =>
                                                   obtain ⟨p, hpOpt, hpEq⟩ := hHasPrev1 ‹_›
                                                   have hNotLeBv : ¬ pi32.toBitVec ≤ prev :=
                                                     hPiEq ▸ ‹_›
                                                   have hNotLe : ¬ pi32.toNat ≤ prev.toNat :=
                                                     fun h => hNotLeBv (BitVec.le_def.mpr h)
-                                                  refine ⟨fun q hq => ?_, by framecalc⟩
+                                                  refine ⟨fun q hq => ?_, by fperm⟩
                                                   rw [hpOpt] at hq; cases hq
                                                   exact hpEq ▸ Nat.lt_of_not_le hNotLe
                                               · ftactic =>
                                                   have hNone := hHasPrev0 ‹_›
-                                                  refine ⟨fun q hq => ?_, by framecalc⟩
+                                                  refine ⟨fun q hq => ?_, by fperm⟩
                                                   rw [hNone] at hq; cases hq
                                 · ftactic =>
                                     have hkEq : k.toNat = nPc32.toNat :=
@@ -802,7 +802,7 @@ public theorem fd_scan_rmap_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
                                         show (Eq (((((toFdCtx s).set_n_free nf).set_n_mapped
                                           nm).set_n_pi_const nPc32.toBitVec).At cx) ⋆
                                           bytesMem s.rmap_ptr rmapBs ⋆ R) _
-                                        rw [hnPc32]; framecalc)
+                                        rw [hnPc32]; fperm)
 
 private theorem split_region_head {a : BitVec 64} {n m1 : Nat}
     (hle : m1 ≤ n) (hn : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -814,7 +814,7 @@ private theorem split_region_head {a : BitVec 64} {n m1 : Nat}
     conv => lhs; rw [hEq]
     exact region_split (a := a) (n1 := m1) (n2 := n - m1) (by omega)
   rw [hSplit] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem split_aligned_i32 {p next : BitVec 64} {rem k : Nat}
     (hSz : align8Nat (4 * k) ≤ rem) (hBd : rem ≤ 2 ^ 64)
@@ -836,7 +836,7 @@ private theorem split_aligned_i32 {p next : BitVec 64} {rem k : Nat}
       (array (t := i32) p xs ⋆ R)) m := by
     have hJoin := sep_iff.mpr ⟨mArr, mMidR, hun1, hd1, hArr, hmMidR⟩
     clear hArr hmMidR hun1 hd1
-    framecalc using hJoin
+    fperm hJoin
   clear hArr hmMidR hun1 hd1
   have hPadLe : align8Nat (4 * k) - 4 * k ≤ rem - 4 * k := by
     have := align8Nat_le (4 * k); omega
@@ -848,7 +848,7 @@ private theorem split_aligned_i32 {p next : BitVec 64} {rem k : Nat}
       next := by
     rw [ptr_add_ofNat_assoc, Nat.add_sub_of_le (align8Nat_le (4 * k)), hNext]
   rw [hSub, hPtr] at h2
-  exact ⟨xs, hxs, by framecalc using h2⟩
+  exact ⟨xs, hxs, by fperm h2⟩
 
 private theorem bytesMem_to_region_frame {a : BitVec 64} {xs : List UInt8} {n : Nat}
     (hlen : xs.length = n) (hn : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -953,7 +953,7 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
       (bytesMem s.work_ptr cec2Bs ⋆ fdCtxMem cxPtr s ⋆
         region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
           (s.work_ptr.toNat + s.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆ R)) m := by
-    rw [hCecLen, hCecDef]; framecalc using hm
+    rw [hCecLen, hCecDef]; fperm hm
   clear hm
   have h1 := bytesMem_to_region_frame hDropLen hBd0 h0
   clear h0
@@ -972,8 +972,7 @@ private theorem bytesMem_to_fdArenaMem {s : FdCtxState} {cxPtr : BitVec 64}
         (bytesMem s.work_ptr cec2Bs ⋆ fdCtxMem cxPtr s ⋆
           region (cxPtr + BitVec.ofNat 64 fdCtxBytesNat)
             (s.work_ptr.toNat + s.work_cap.toNat - (cxPtr.toNat + fdCtxBytesNat)) ⋆
-          R))) m := by
-    framecalc using h2
+          R))) m := by fperm h2
   clear h2
   obtain ⟨piVal, hPiL, h4⟩ := split_aligned_i32 (next := s.remap1_latch)
     (hSzPi ▸ hPiLe) hPiBd hPtrR1 h3
@@ -1356,7 +1355,7 @@ public theorem fd_setup_layout_wp (Γ : Env) :
                 rw [← toFdCtx_fdSetupNextState]
                 dsimp only [fdSetupCec2Bv, fdSetupAlign32]
                 rw [hRrest] at hmEnd
-                framecalc using hmEnd)
+                fperm hmEnd)
               hQ
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

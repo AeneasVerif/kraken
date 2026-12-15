@@ -154,7 +154,7 @@ public theorem cec_art_read_targets_wp (Γ : Env)
                                     exact ⟨t', l',
                                       by rw [List.getElem?_set_ne (Ne.symm hkj)]; exact htk,
                                       hpk, h1, h2, h3⟩
-                                · framecalc
+                                · rename_i hm_s; fold_pk at hm_s; fperm hm_s
                   · simp only [hrem, ↓reduceIte]
                     sym =>
                       fsteps

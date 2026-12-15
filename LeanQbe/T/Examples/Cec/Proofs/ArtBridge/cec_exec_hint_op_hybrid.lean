@@ -264,7 +264,8 @@ public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
                                 hcx, hex, hne, ?_, ?_⟩
                               · simpa only [sep_assoc] using
                                   (cecFullMem_join_ctx_eq hcx2 hs2Eq
-                                    (by rw [← hsRest]; framecalc))
+                                    (by rw [show toCecCtx s = (toCecCtx s2).set_hints_pos
+                                          s.hints_pos by rw [← hsRest]; rfl]; fperm))
                               · intro ok s3 b3 ng3 m3 hex3 hfields3 hm3
                                 have hcx3 : cxPtr = s3.work_base := by rw [hfields3.1, ← hcx]
                                 have hm3At := cecFullMem_split_ctx hcx3
@@ -280,7 +281,11 @@ public theorem cec_exec_hint_op_hybrid_wp (Γ : Env)
                                       ⟨hfields3.1, hfields3.2.1, hfields3.2.2.1, hfields3.2.2.2.1,
                                        hfields3.2.2.2.2.1, hfields3.2.2.2.2.2.1,
                                        hfields3.2.2.2.2.2.2, rfl, rfl⟩ ?_
+                                    have hto4 : toCecCtx s4 = ((toCecCtx s3).set_vm_ctx
+                                        s2.vm_ctx).set_wasm_fuel s2.wasm_fuel := by
+                                      dsimp only [s4]; rw [hvm2, show s2.wasm_fuel = s.wasm_fuel by
+                                        rw [← hs20]]; rfl
                                     exact cecFullMem_join_ctx_eq hcx3 (s' := s4) rfl
-                                      (by dsimp only [s4]; framecalc)))
+                                      (by rw [hto4]; fperm)))
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

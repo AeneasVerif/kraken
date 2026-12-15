@@ -255,7 +255,7 @@ public theorem cec_map_local_wp (Γ : Env) :
             · intro nd hnd hne
               rw [List.getElem?_set_ne (Ne.symm hne)]
             · rw [cecCtxMem_eq_At]
-              framecalc
+              fperm
     · tactic =>
         have hidx : (lit >>> 1).toNat = lit.toNat / 2 ^ 1 := by
           simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]

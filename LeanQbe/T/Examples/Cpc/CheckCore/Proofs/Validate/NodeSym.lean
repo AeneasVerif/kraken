@@ -264,8 +264,7 @@ private theorem focus_probHdr_certHdr_and_anyNodeRec {in0Ptr certPtr : BitVec 64
     let rOff := 16 * ((probHdrAt in0).toWire.nSorts.toNat +
       (probHdrAt in0).toWire.nSyms.toNat + nid)
     have hm1 : (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆
-        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ bytes certPtr cert ⋆ R)) m := by
-      framecalc using hm0
+        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ bytes certPtr cert ⋆ R)) m := fperm% hm0
     have hm2 := bytes_focus_nodeRec (off := rOff)
       (by simp only [List.length_drop, rOff]; omega)
       (by have := hdag.2.1; simp only [List.length_drop]; omega) hm1
@@ -280,8 +279,7 @@ private theorem focus_probHdr_certHdr_and_anyNodeRec {in0Ptr certPtr : BitVec 64
          bytes (rawNodeAddr in0Ptr certPtr in0 cert nid) (rawNodeRec in0 cert nid).toBytes ⋆
          bytes (in0Ptr + 64#64) ((in0.drop 64).take rOff) ⋆
          bytes (in0Ptr + 64#64 + BitVec.ofNat 64 (rOff + 16))
-           ((in0.drop 64).drop (rOff + 16)) ⋆ R)) m := by
-      framecalc using hm2
+           ((in0.drop 64).drop (rOff + 16)) ⋆ R)) m := fperm% hm2
     have hm4 := bytes_focus_certHdr hcB.1.1 (by have := hcB.2.1; omega) hm3
     have hm5 :
         (bytes in0Ptr (probHdrAt in0).toBytes ⋆ bytes certPtr (certHdrAt cert).toBytes ⋆
@@ -289,7 +287,7 @@ private theorem focus_probHdr_certHdr_and_anyNodeRec {in0Ptr certPtr : BitVec 64
           (bytes (certPtr + 64#64) (cert.drop 64) ⋆
            bytes (in0Ptr + 64#64) ((in0.drop 64).take rOff) ⋆
            bytes (in0Ptr + 64#64 + BitVec.ofNat 64 (rOff + 16))
-             ((in0.drop 64).drop (rOff + 16)) ⋆ R)) m := by framecalc using hm4
+             ((in0.drop 64).drop (rOff + 16)) ⋆ R)) m := fperm% hm4
     exact ⟨_, hm5⟩
   · exact focus_probHdr_certHdr_and_certNodeRec hdag (Nat.le_of_not_lt hsN) hnid hm
 
@@ -307,11 +305,11 @@ private theorem focus_probHdr_and_certHdr {isCert : Bool} {in0Ptr certPtr : BitV
   simp only [↓reduceIte] at hm0
   have hm1 : (bytes certPtr cert ⋆
       (bytes in0Ptr (probHdrAt in0).toBytes ⋆ bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-    framecalc using hm0
+    fperm hm0
   have hm2 := bytes_focus_certHdr hcB.1.1 (by have := hcB.2.1; omega) hm1
   have hm3 : (bytes in0Ptr (probHdrAt in0).toBytes ⋆ bytes certPtr (certHdrAt cert).toBytes ⋆
       (bytes (certPtr + 64#64) (cert.drop 64) ⋆ bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-    framecalc using hm2
+    fperm hm2
   exact ⟨hlim, _, hm3⟩
 
 public theorem rawLocalPoolLit_bounds_proj {isCert : Bool} {in0Ptr certPtr : BitVec 64}

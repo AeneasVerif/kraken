@@ -986,7 +986,7 @@ public theorem cpcWorkAt_eq (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Na
   dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
     cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
     CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
+  constructor <;> intro hm <;> fperm hm
 
 public theorem u16_eq_of_bv32 {u want : UInt16} {raw : BitVec 32}
     (hop : raw = BitVec.ofNat 32 u.toNat) {v : BitVec 32}

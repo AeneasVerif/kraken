@@ -154,7 +154,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
               refine hJ ⟨1#32, sub.set 0 0#32, by decide, cec_one32_le_succ _,
                 by simp [hsubLen], List.getElem?_set_self hsubPos,
                 fun _ hj1 hj2 => False.elim (it_empty_pi hj1 hj2)⟩ _ trivial ?_
-              framecalc
+              rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
         · rintro J st ml _ hm1 ih
           dsimp only
           rw [Blocks.get_here]
@@ -184,7 +184,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
                         congr 1
                       · rw [List.getElem?_set_ne (Ne.symm hje)]
                         exact st.hpi j hj1 (cec_lt_of_lt_succ_ne hj2 hje)
-                    · framecalc
+                    · rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
             · ftactic =>
                 have hiEq : st.i.toNat = s.n_pi.toNat + 1 :=
                   cec_eq_succ_of_le_not_le st.hi_le ‹¬ st.i.toNat ≤ s.n_pi.toNat›
@@ -229,7 +229,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
                               rw [List.getElem?_set_ne (it_ne_of_le_lt hj2 st2.hi_ge).symm]
                               exact st2.hpi j hj1 hj2
                             · unfold cecNone32
-                              framecalc
+                              rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
                     · ftactic =>
                         have hm2R3 : (Eq ((toCecCtx s).At s.work_base) ⋆ array (t := i32) s.ht ht ⋆
                             initTabR3 s newW st2.sub n2l R) ml2 := by
@@ -272,7 +272,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
                                     refine ih3 ⟨st3.i + 1#32, st3.xs.set st3.i.toNat cecNone32,
                                       h1, h2, h3⟩ _ (hi1 ▸ cec_sub_succ_lt hlt) trivial ?_
                                     unfold cecNone32
-                                    framecalc
+                                    rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
                             · ftactic =>
                                 have hhtEq : st3.i.toNat = s.ht_cap.toNat :=
                                   cec_eq_of_le_not_lt st3.hi_le ‹¬ st3.i.toNat < s.ht_cap.toNat›
@@ -320,7 +320,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
                                               st4.xs.set st4.i.toNat cecNone32, h1, h2, h3⟩ _
                                               (hi1 ▸ cec_sub_succ_lt hlt) trivial ?_
                                             unfold cecNone32
-                                            framecalc
+                                            rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
                                     · ftactic =>
                                         have hn2lEq : st4.i.toNat = s.new_cap.toNat :=
                                           cec_eq_of_le_not_lt st4.hi_le
@@ -386,6 +386,6 @@ public theorem cec_init_tables_wp (Γ : Env) :
                                             · exact ⟨st4.hlen, fun i hi =>
                                                 st4.hall i (hn2lEq.symm ▸ hi)⟩
                                             · unfold initTabR4 at *
-                                              framecalc
+                                              fperm
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

@@ -268,7 +268,7 @@ private theorem finish_one_step_factOnly
         (Ws.Rest S.toSetLens.toStateLens ws [.state, .fact, .scope] ⋆
          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R))))) m' := by
     dsimp only [ws', Ws.Store.set, CpcWork.state, CpcWork.fact, CpcWork.scope]
-    framecalc using hmFact'
+    fperm hmFact'
   have hmWs' := cpcWork_unfocus3_mem
     (Ws.AgreeOutside.mono (sub₁ := [.fact]) (by decide)
       (SetLens.agreeOutside_set1 S.toSetLens ws .fact _)) hmFocus'
@@ -349,7 +349,7 @@ private theorem finish_one_step_push
         (Ws.Rest S.toSetLens.toStateLens ws [.state, .fact, .scope] ⋆
          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R))))) m4 := by
     dsimp only [ws', Ws.Store.set, CpcWork.state, CpcWork.fact, CpcWork.scope, st', d]
-    framecalc using hmFact4
+    fperm hmFact4
   have hmWs' := cpcWork_unfocus3_mem
     (SetLens.agreeOutside_set3 S.toSetLens ws .state .fact .scope st' fact' scope') hmFocus'
   have hinv' := rawStepLoopInv_of_push (nextPos := nextPos.toNat) hinvOrig hstepLt
@@ -447,7 +447,7 @@ private theorem finish_one_step_pop
         (Ws.Rest S.toSetLens.toStateLens ws [.state, .fact, .scope] ⋆
          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R))))) m3 := by
     dsimp only [ws', Ws.Store.set, CpcWork.state, CpcWork.fact, CpcWork.scope, st', topD]
-    framecalc using hmSt3
+    fperm hmSt3
   have hmWs' := cpcWork_unfocus3_mem
     (Ws.AgreeOutside.mono (sub₁ := [.state, .fact]) (by decide)
       (SetLens.agreeOutside_set2 S.toSetLens ws .state .fact st' fact')) hmFocus'
@@ -862,7 +862,7 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
   have hmSt : (bytes workPtr ws.state.toBytes ⋆
       (array (t := i32) factBase ws.fact ⋆ array (t := i32) scopeBase ws.scope ⋆
        restMem ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m := by
-    dsimp only [factBase, scopeBase, restMem]; framecalc using hmWsFocus
+    dsimp only [factBase, scopeBase, restMem]; fperm hmWsFocus
   unfold Func.wp cpc_validate_one_step_body
   fsteps_straight
   refine wp_load_bytes_zero rfl (by decide) hmSh hshAddr

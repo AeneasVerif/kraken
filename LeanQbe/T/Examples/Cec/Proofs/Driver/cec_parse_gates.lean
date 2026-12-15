@@ -230,11 +230,11 @@ public theorem cec_parse_gates_wp (Γ : Env)
                           · ftactic =>
                               refine hQ false _ origW _ hinv.2.2.2.2.2.1 hsEq2 ?_
                                 (fun h => by cases h)
-                              rw [cecCtxMem_eq_At]; framecalc using hm2
+                              rw [cecCtxMem_eq_At]; fperm hm2
                           · ftactic =>
                               refine hQ false _ origW _ hinv.2.2.2.2.2.1 hsEq2 ?_
                                 (fun h => by cases h)
-                              rw [cecCtxMem_eq_At]; framecalc using hm2
+                              rw [cecCtxMem_eq_At]; fperm hm2
                           · ftactic =>
                               have hl0 : (l0 >>> 1).toNat < g.toNat :=
                                 Nat.lt_of_not_le (by assumption)
@@ -255,7 +255,7 @@ public theorem cec_parse_gates_wp (Γ : Env)
                                     true, l0, l1⟩ _
                                     (by dsimp only; rw [cec_bv32_add1_lit_lt hglt]
                                         exact cec_sub_succ_lt hglt) hinv' ?_
-                                  dsimp only; framecalc
+                                  rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
             · ftactic =>
                 rcases hinv with
                   ⟨hsEq, hstr, _, hgLe, hpos, horigLen, hnodesSz, hwf, hgate, hpref⟩
@@ -282,6 +282,6 @@ public theorem cec_parse_gates_wp (Γ : Env)
                   simp [ga]
                 refine hQ true s origW ml horigLen hsEq ?_
                   (fun _ => ⟨hstr, ga, hOrigInv, hprefEnd, hposEnd⟩)
-                rw [cecCtxMem_eq_At]; framecalc using hmst
+                rw [cecCtxMem_eq_At]; fperm hmst
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

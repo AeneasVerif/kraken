@@ -115,6 +115,10 @@ private theorem bv8_zext32_xor_and (a b c d : BitVec 8) :
   ext i hi
   simp
 
+private theorem bv8_zext32_xor (a b : BitVec 8) :
+    BitVec.setWidth 8 (BitVec.setWidth 32 a ^^^ BitVec.setWidth 32 b) = (a ^^^ b) := by
+  ext i hi; simp
+
 private theorem bv8_trunc_zext32 (x : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 x) = x := by
   ext i hi
@@ -555,7 +559,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                       have hS := list_take_set_drop_u8 (v := 0) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
                         bytes dstPtr (curDst.set j.toNat 0) ⋆ R) _
-                      rw [← hS]; framecalc
+                      rw [← hS]; subst_vars; fperm
                   · ftactic =>
                       have hC120 : witBs[pCur.toNat] = 120 :=
                         u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteC] using hc)
@@ -563,7 +567,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                       have hS := list_take_set_drop_u8 (v := 0) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
                         bytes dstPtr (curDst.set j.toNat 0) ⋆ R) _
-                      rw [← hS]; framecalc
+                      rw [← hS]; subst_vars; fperm
                   · ftactic =>
                       have hC49 : witBs[pCur.toNat] = 49 :=
                         u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteC] using hc)
@@ -571,7 +575,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                       have hS := list_take_set_drop_u8 (v := 1) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
                         bytes dstPtr (curDst.set j.toNat 1) ⋆ R) _
-                      rw [← hS]; framecalc
+                      rw [← hS]; subst_vars; fperm
                   · ftactic =>
                       rw [← bytesMem_eq_bytes s.wit_ptr witBs hWitFit,
                         ← bytesMem_eq_bytes dstPtr curDst hCurFit] at hm
@@ -776,7 +780,7 @@ public theorem wc_init_state_wp (Γ : Env)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
                         bytes s.lrst (wcRstBytes g.base.latchReset) ⋆
                         bytes s.state (curSt.set j.toNat 0) ⋆ R) _
-                      rw [← hS]; framecalc
+                      rw [← hS]; subst_vars; fperm
                   · tactic =>
                       refine wp_join_group (ts := []) invJ
                         (fun _ ⟨⟩ _ h => by sym => fsteps_nogrp) ?_
@@ -802,7 +806,7 @@ public theorem wc_init_state_wp (Γ : Env)
                             change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
                               bytes s.lrst (wcRstBytes g.base.latchReset) ⋆
                               bytes s.state (curSt.set j.toNat 1) ⋆ R) _
-                            rw [← hS]; framecalc
+                            rw [← hS]; subst_vars; fperm
                         · tactic =>
                             have hC120 : witBs[pCur.toNat] = 120 :=
                               u8_eq_of_zext_wc (by decide)
@@ -825,7 +829,7 @@ public theorem wc_init_state_wp (Γ : Env)
                                     bytes s.lrst (wcRstBytes g.base.latchReset) ⋆
                                     bytes s.state (curSt.set j.toNat _) ⋆ R) _
                                   rw [← hS, ← bv8_trunc_zext32 (wcGroundInitByte rj none).toBitVec]
-                                  framecalc
+                                  subst_vars; fperm
                             · intro JT hJT
                               sym =>
                                 fsteps_nogrp
@@ -916,7 +920,7 @@ public theorem wc_eval_frame_wp (Γ : Env) :
         refine ⟨val0.set 0 0, Nat.zero_le _, by simp [hVal0], eval_frame_init_pref hVal0 hInp, ?_⟩
         have hS := list_take_set_drop_u8 (v := 0) (by rw [hVal0]; exact Nat.zero_lt_succ _)
         simp only [List.take_zero, List.nil_append] at hS
-        rw [← hS]; framecalc
+        rw [← hS]; subst_vars; fperm
     · fsteps_nogrp
       · tactic =>
           have hJLt : j.toNat < g.L := by rw [hGL]; exact ‹j.toNat < s.L.toNat›
@@ -943,7 +947,7 @@ public theorem wc_eval_frame_wp (Γ : Env) :
                  by
                    have hS := list_take_set_drop_u8 (v := wcBoolByte (st ⟨j.toNat, hJLt⟩)) hIdxLt
                    rw [← hByteSt] at hS
-                   rw [← hS, ← hIdxNat]; framecalc⟩,
+                   rw [← hS, hGI]; subst_vars; fperm⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self g.L j.toNat hJLt⟩
       · floop (j2 : BitVec 32)
           ghost (curVal2 : List UInt8)
@@ -1042,8 +1046,9 @@ public theorem wc_eval_frame_wp (Γ : Env) :
                            (wcEvalVals_length g inp st) ▸ hDstM)) hDstLt
                        rw [hResBv, ← bv8_zext32_xor_and] at hS
                        dsimp only [r1, r0] at hS
-                       rw [← hS, ← hDstNat, ← hl1Eq, ← hl0Eq]
-                       framecalc⟩,
+                       have hGIGL : g.I + g.L = s.I.toNat + s.L.toNat := by rw [hGI, hGL]
+                       rw [← hS, hGIGL, ← hl1Eq, ← hl0Eq]
+                       simp only [h2j, h2j1]; subst_vars; fperm⟩,
                     by rw [hJ2Add]; exact Nat.sub_succ_lt_self g.A j2.toNat hJ2Lt⟩
           · ftactic =>
               have hJ2Eq : j2.toNat = g.A :=
@@ -1210,8 +1215,8 @@ public theorem wc_step_state_wp (Γ : Env) :
                    have hS := list_take_set_drop_u8
                      (v := wcBoolByte (g.toSeqCircuit.nextState inp st ⟨j.toNat, hJLt⟩))
                      (hStLen ▸ hJLt)
-                   rw [hResBv] at hS
-                   rw [← hS, ← hNlAt]; framecalc⟩,
+                   rw [hResBv, ← bv8_zext32_xor] at hS
+                   rw [← hS, ← hNlAt]; subst_vars; fperm⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self g.L j.toNat hJLt⟩
       · ftactic =>
           have hJEq : j.toNat = g.L :=

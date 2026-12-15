@@ -382,7 +382,11 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             rw [h0m, h1m, h0v, h1v]
                           · rw [List.getElem?_set_ne (Ne.symm hvi)]
                             exact hvalsOk v (ck_lt_prev (hi1 ▸ hv) hvi) b hb
-                        · rw [← hdstIdx]; framecalc
+                        · rw [← hdstIdx]; rename_i pk hpk _ hm_s
+                          rw [show pk = valsL.set (1 + nCut + i).toNat wNew from hpk] at hm_s
+                          rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_assoc,
+                            Std.ExtHashMap.sep_assoc]
+                          exact hm_s
           · tactic =>
               have hiEq : i.toNat = nCone.toNat :=
                 cec_eq_of_le_not_lt hiLe ‹¬ i.toNat < nCone.toNat›
@@ -499,7 +503,8 @@ public theorem cec_sim_chunk_wp (Γ : Env)
           refine ⟨vals.set 0 0#64, by simp [hvalsLen],
             List.getElem?_set_self (hvalsLen.symm ▸ ck_pos_add3 _ _),
             fun _ hu => False.elim (ck_lt_zero_false hu), ?_⟩
-          unfold simChunkCutRest; rw [cecCtxMem_eq_At]; framecalc
+          unfold simChunkCutRest; rw [cecCtxMem_eq_At]
+          rename_i pk hpk _ hm_s; rw [hpk] at hm_s; fperm hm_s
     · tactic =>
         rename_i st ml hjLe hmem ih
         rcases st with ⟨j, ⟨⟩⟩
@@ -537,7 +542,7 @@ public theorem cec_sim_chunk_wp (Γ : Env)
                         exact hw b hb
                       · rw [List.getElem?_set_ne (ck_add1_ne_add1 huj).symm]
                         exact hcuts u (cec_lt_of_lt_succ_ne (hj1 ▸ hu) huj) b hb
-                    · rw [← h1j]; framecalc
+                    · rw [← h1j]; rename_i pk hpk _ hm_s; rw [hpk] at hm_s; exact hm_s
           · tactic =>
               have hjEq : j.toNat = nCut.toNat :=
                 cec_eq_of_le_not_lt hjLe ‹¬ j.toNat < nCut.toNat›

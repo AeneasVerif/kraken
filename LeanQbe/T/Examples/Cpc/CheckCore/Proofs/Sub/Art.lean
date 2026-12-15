@@ -137,11 +137,11 @@ private theorem cert_slice_mem {certPtr ptr : BitVec 64} {cert : List UInt8}
     unfold sliceBytes; simp [List.length_take, List.length_drop]; omega
   refine ⟨rfl, hlen, bytes certPtr (cert.take off) ⋆
     bytes (certPtr + BitVec.ofNat 64 (off + len)) (cert.drop (off + len)) ⋆ R, ?_, fun m' hm' => ?_⟩
-  · have h1 := hm; rw [hsp, ← hptr] at h1; unfold sliceBytes; framecalc using h1
+  · have h1 := hm; rw [hsp, ← hptr] at h1; unfold sliceBytes; fperm h1
   · have h1 : ((bytes (certPtr + BitVec.ofNat 64 off) ((cert.drop off).take len) ⋆
         (bytes certPtr (cert.take off) ⋆
          bytes (certPtr + BitVec.ofNat 64 (off + len)) (cert.drop (off + len)))) ⋆ R) m' := by
-      rw [← hptr]; unfold sliceBytes at hm'; framecalc using hm'
+      rw [← hptr]; unfold sliceBytes at hm'; fperm hm'
     rwa [← hsp] at h1
 
 private theorem subArt_hdr_so_focus {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
@@ -212,51 +212,59 @@ private theorem subArt_coi_pack {wb' wb ap mp : BitVec 64} {av len : Nat} {hdr :
     (bvCoiMem wb ap mp av hdr au ms ⋆ R') m := by
   rw [hwb, hap, hmp, ← hmlen] at hm; fperm [bvCoiMem] hm
 
-section SubArtHdrRegion
-attribute [local framecalc →] bvHdrMem_to_region
+private theorem subArt_region_merge {scrPtr wb : BitVec 64} {workCap avail padNat : Nat}
+    {R' : Mem 64 → Prop} {m : Mem 64}
+    (hwb : wb = scrPtr + BitVec.ofNat 64 padNat) (_hfit : wb.toNat + avail < 2 ^ 64)
+    (hscrFit : scrPtr.toNat + workCap < 2 ^ 64) (hpad : padNat ≤ workCap)
+    (hav : avail = workCap - padNat) (hm : (region wb avail ⋆ (region scrPtr padNat ⋆ R')) m) :
+    (region scrPtr workCap ⋆ R') m := by
+  have h1 : ((region scrPtr padNat ⋆ region wb avail) ⋆ R') m := fperm% hm
+  rwa [region_merge_of_sum (n := workCap) hwb (by omega) (by omega)] at h1
 
 private theorem subArt_lrat_pre_fc {wb ds : BitVec 64} {hdr : BVHdrState}
     {dbs : List UInt8} {R' : Mem 64 → Prop} {m : Mem 64}
-    (_h128 : wb.toNat + 128 ≤ ds.toNat) (_hk : (ds - wb).toNat = ds.toNat - wb.toNat)
+    (h128 : wb.toNat + 128 ≤ ds.toNat) (hk : (ds - wb).toNat = ds.toNat - wb.toNat)
     (hm : (bvHdrMem wb hdr ⋆ region (wb + 128) (ds.toNat - (wb.toNat + 128)) ⋆
       bytes ds dbs ⋆ R') m) :
     (bytes ds dbs ⋆ region wb (ds - wb).toNat ⋆ R') m := by
-  framecalc using hm
+  fsep_apply [bvHdrMem_to_region] at hm
+  have h1 : ((region wb 128 ⋆ region (wb + 128) (ds.toNat - (wb.toNat + 128))) ⋆
+      (bytes ds dbs ⋆ R')) m := fperm% hm
+  rw [region_merge_of_sum (a := wb) (p := wb + 128) (n1 := 128) (n := (ds - wb).toNat) rfl
+    (by omega) (by have := ds.isLt; omega)] at h1
+  fperm h1
 
 private theorem subArt_dimacs_fail_fc {scrPtr wb : BitVec 64} {hdr : BVHdrState}
     {workCap avail padNat : Nat} {R' : Mem 64 → Prop} {m : Mem 64}
-    (_hwb : wb = scrPtr + BitVec.ofNat 64 padNat)
-    (_h128 : 128 ≤ avail) (_hfit : wb.toNat + avail < 2 ^ 64)
-    (_hscrFit : scrPtr.toNat + workCap < 2 ^ 64)
-    (_hpad : padNat ≤ workCap) (_hav : avail = workCap - padNat)
+    (hwb : wb = scrPtr + BitVec.ofNat 64 padNat) (h128 : 128 ≤ avail)
+    (hfit : wb.toNat + avail < 2 ^ 64) (hscrFit : scrPtr.toNat + workCap < 2 ^ 64)
+    (hpad : padNat ≤ workCap) (hav : avail = workCap - padNat)
     (hm : (bvHdrMem wb hdr ⋆ region (wb + 128) (avail - 128) ⋆
       (region scrPtr padNat ⋆ R')) m) :
     (region scrPtr workCap ⋆ R') m := by
-  framecalc using hm
-
-end SubArtHdrRegion
+  fsep_apply [bvHdrMem_to_region] at hm
+  have h1 : ((region wb 128 ⋆ region (wb + 128) (avail - 128)) ⋆
+      (region scrPtr padNat ⋆ R')) m := fperm% hm
+  rw [region_merge_of_sum (a := wb) (p := wb + 128) (n1 := 128) (n := avail) rfl
+    (by omega) (by omega)] at h1
+  exact subArt_region_merge hwb hfit hscrFit hpad hav h1
 
 private theorem subArt_lrat_post_fc {wb ds scrPtr : BitVec 64} {workCap avail padNat : Nat}
     {dbs : List UInt8} {R' : Mem 64 → Prop} {m : Mem 64}
-    (_hwb : wb = scrPtr + BitVec.ofNat 64 padNat)
-    (_hdend : ds.toNat + dbs.length = wb.toNat + avail)
-    (_hk : (ds - wb).toNat = ds.toNat - wb.toNat)
-    (_hds_ge : wb.toNat ≤ ds.toNat) (_hwc_fit : wb.toNat + avail < 2 ^ 64)
-    (_hscrFit : scrPtr.toNat + workCap < 2 ^ 64)
-    (_hpad : padNat ≤ workCap) (_hav : avail = workCap - padNat)
+    (hwb : wb = scrPtr + BitVec.ofNat 64 padNat)
+    (hdend : ds.toNat + dbs.length = wb.toNat + avail)
+    (hk : (ds - wb).toNat = ds.toNat - wb.toNat) (hds_ge : wb.toNat ≤ ds.toNat)
+    (hwc_fit : wb.toNat + avail < 2 ^ 64) (hscrFit : scrPtr.toNat + workCap < 2 ^ 64)
+    (hpad : padNat ≤ workCap) (hav : avail = workCap - padNat)
     (hm : (bytes ds dbs ⋆ region wb (ds - wb).toNat ⋆ (region scrPtr padNat ⋆ R')) m) :
     (region scrPtr workCap ⋆ R') m := by
-  framecalc using hm
-
-private theorem subArt_region_merge {scrPtr wb : BitVec 64} {workCap avail padNat : Nat}
-    {R' : Mem 64 → Prop} {m : Mem 64}
-    (_hwb : wb = scrPtr + BitVec.ofNat 64 padNat)
-    (_hfit : wb.toNat + avail < 2 ^ 64)
-    (_hscrFit : scrPtr.toNat + workCap < 2 ^ 64)
-    (_hpad : padNat ≤ workCap) (_hav : avail = workCap - padNat)
-    (hm : (region wb avail ⋆ (region scrPtr padNat ⋆ R')) m) :
-    (region scrPtr workCap ⋆ R') m := by
-  framecalc using hm
+  fsep_apply [bytes_to_region] at hm
+  have hds : ds = wb + BitVec.ofNat 64 (ds - wb).toNat := BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; have := ds.isLt; omega)
+  have h1 : ((region wb (ds - wb).toNat ⋆ region ds dbs.length) ⋆
+      (region scrPtr padNat ⋆ R')) m := fperm% hm
+  rw [region_merge_of_sum (n := avail) hds (by omega) (by omega)] at h1
+  exact subArt_region_merge hwb hwc_fit hscrFit hpad hav h1
 
 private theorem subArt_pad_bv (scrPtr : BitVec 64) :
     (((8 : BitVec 64) - (scrPtr &&& (7 : BitVec 64))) &&& (7 : BitVec 64)) =
@@ -734,7 +742,7 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
     subArt_aigWordsMatch_take hwordsM haigLenEq (hawLen ▸ haigLeCap),
     hlenTake, hm0Len, fun h0 => hmpNe0 (hdrMp ▸ h0),
     by rw [hdrMp]; omega,
-    by rw [← hcfgWb]; framecalc using hmCoi,
+    by rw [← hcfgWb]; fperm hmCoi,
     fun marks1 m3 hm1Len _ hm3 => ?_⟩
   have hrootLtAig : (rootLit >>> 1).toNat < hdr''.aig_len.toNat := by
     rw [haigLenEq]; unfold NodeDenotes at hrootNd; rw [hp.root_get] at hrootNd
@@ -766,7 +774,7 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
           have hpre : (bytes hdr3.dimacs_start dbs ⋆
               region workBase (hdr3.dimacs_start - workBase).toNat ⋆
               (bytes progPtr progBytes ⋆ (region scrPtr padNat ⋆ Fprog))) m4 :=
-            subArt_lrat_pre_fc (hdr := hdr3) h128wb hkcap (by framecalc using hm4)
+            subArt_lrat_pre_fc (hdr := hdr3) h128wb hkcap (fperm% hm4)
           have hlratPtrEq : auxBase + lratOff =
               certPtr + BitVec.ofNat 64 (auxOff + lratOff.toNat) := by
             rw [hauxBaseEq, BitVec.add_assoc]; congr 1
@@ -777,7 +785,7 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
           have hpreSplit : ((bytes progPtr progBytes ⋆ Fprog) ⋆
               (bytes hdr3.dimacs_start dbs ⋆
                region workBase (hdr3.dimacs_start - workBase).toNat ⋆
-               region scrPtr padNat)) m4 := by framecalc using hpre
+               region scrPtr padNat)) m4 := fperm% hpre
           obtain ⟨mc1, mc2, hu, hd, hmc1, hmc2⟩ := sep_iff.mp hpreSplit
           obtain ⟨_, hll, Flrat, hmLrat1, hjoinLrat⟩ :=
             cert_slice_mem hlratPtrEq hlratBound (by omega) (hprogJoin mc1 hmc1)
@@ -787,7 +795,7 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
               region workBase (hdr3.dimacs_start - workBase).toNat ⋆
               (region scrPtr padNat ⋆ Flrat)) m4 := by
             have h1 := sep_iff.mpr ⟨mc1, mc2, hu, hd, hmLrat1, hmc2⟩
-            framecalc using h1
+            fperm h1
           have hdlen64 : BitVec.setWidth 64 hdr3.dimacs_len = BitVec.ofNat 64 dbs.length := by
             apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
@@ -816,17 +824,17 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
             have h1 : ((bytes (auxBase + lratOff) lratBytes ⋆ Flrat) ⋆
                 (bytes hdr3.dimacs_start dbs ⋆
                  region workBase (hdr3.dimacs_start - workBase).toNat ⋆
-                 region scrPtr padNat)) m5 := by framecalc using hm5
+                 region scrPtr padNat)) m5 := fperm% hm5
             obtain ⟨md1, md2, hu5, hd5, hmd1, hmd2⟩ := sep_iff.mp h1
             have h2 : (bytes hdr3.dimacs_start dbs ⋆
                 region workBase (hdr3.dimacs_start - workBase).toNat ⋆
                 (region scrPtr padNat ⋆ (bytes certPtr cert ⋆ Rrest))) m5 := by
               have h2a := sep_iff.mpr ⟨md1, md2, hu5, hd5, hjoinLrat md1 hmd1, hmd2⟩
-              framecalc using h2a
+              fperm h2a
             have h3 := subArt_lrat_post_fc hwbEq
               (by rw [← hcfgWb, ← hcfgAv]; exact hdend) hkcap (by omega)
               hwbFit hscrFit hpadLe havEq h2
-            framecalc using h3
+            fperm h3
           simp only [wp]
           cases hrun : runLratCheckBytes dbs lratBytes (hdr3.dimacs_start - workBase).toNat
           · rw [hrun] at hrcL; simp only [Bool.false_eq_true, ↓reduceIte] at hrcL; subst hrcL
@@ -842,14 +850,12 @@ private theorem cpc_check_sub_art_coi_lrat_wp (Γ : Env)
       fsteps_nogrp
       tactic =>
           have h1 : (bvHdrMem workBase hdr3 ⋆ region (workBase + 128) (avail - 128) ⋆
-              (region scrPtr padNat ⋆ (bytes progPtr progBytes ⋆ Fprog))) m4 := by
-            framecalc using hm4
+              (region scrPtr padNat ⋆ (bytes progPtr progBytes ⋆ Fprog))) m4 := fperm% hm4
           have h2 := subArt_dimacs_fail_fc hwbEq hav128 hwbFit hscrFit hpadLe havEq h1
-          have h3 : ((bytes progPtr progBytes ⋆ Fprog) ⋆ region scrPtr workCap) m4 := by
-            framecalc using h2
+          have h3 : ((bytes progPtr progBytes ⋆ Fprog) ⋆ region scrPtr workCap) m4 := fperm% h2
           obtain ⟨mc1, mc2, hu, hd, hmc1, hmc2⟩ := sep_iff.mp h3
           have h4 := sep_iff.mpr ⟨mc1, mc2, hu, hd, hprogJoin mc1 hmc1, hmc2⟩
-          exact hret0Full m4 (by framecalc using h4)
+          exact hret0Full m4 (fperm% h4)
 
 private theorem cpc_check_sub_art_blast_wp (Γ : Env)
     (hInit : Γ.Has "bv_init_workspace" bvInitWorkspaceSpec)
@@ -949,11 +955,10 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
   have hJoinPack : ∀ m', (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) m' →
       (region scrPtr workCapBv.toNat ⋆ bytes certPtr cert ⋆ Rrest) m' := by
     intro m' hm'
-    have h1 : ((bytes progPtr progBytes ⋆ Fprog) ⋆ region scrPtr workCapBv.toNat) m' := by
-      framecalc using hm'
+    have h1 : ((bytes progPtr progBytes ⋆ Fprog) ⋆ region scrPtr workCapBv.toNat) m' := fperm% hm'
     obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h1
     have h2 := sep_iff.mpr ⟨m1, m2, hu, hd, hprogJoin m1 hm1, hm2⟩
-    framecalc using h2
+    fperm h2
   have hret0 : ∀ m', (bytes progPtr progBytes ⋆ region scrPtr workCapBv.toNat ⋆ Fprog) m' →
       Q (0#64, ()) m' := fun m' hm' => hret0Full m' (hJoinPack m' hm')
   let padNat := (8 - scrPtr.toNat % 8) % 8
@@ -983,14 +988,16 @@ private theorem cpc_check_sub_art_blast_wp (Γ : Env)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hmPad : (bytes progPtr progBytes ⋆
       (region workBase avail ⋆ (region scrPtr padNat ⋆ Fprog))) m0 := by
-    framecalc using hm0
+    have hsp := region_split_eq (a := scrPtr) (n1 := padNat) (n2 := avail)
+      (n := workCapBv.toNat) (by dsimp only [avail]; omega) (by omega)
+    have h1 := hm0; rw [hsp] at h1; dsimp only [workBase]; fperm h1
   c0s; rw [havBv]
   refine wp_call_of_spec _ _ (hInit _ _ _ _ ?_)
   dsimp only [vals, Arg.val, Prod.fst, Prod.snd]
   have hSplitInit : ∀ {A P Q' : Prop}, P → (¬ A → Q') → (A → P) ∧ (¬ A → P ∧ Q') :=
     fun hP hQ' => ⟨fun _ => hP, fun h => ⟨hP, hQ' h⟩⟩
   refine ⟨progBytes, vars, cwords, nodes, prog, region scrPtr padNat ⋆ Fprog, rfl, hp, hprogFit,
-    by rw [hav64]; exact hwbFit, by rw [hav64]; framecalc using hmPad, hSplitInit ?_ (fun _ => by
+    by rw [hav64]; exact hwbFit, by rw [hav64]; fperm hmPad, hSplitInit ?_ (fun _ => by
       simp only [wp, Arg.val]; exact ⟨fun h => absurd h (by decide), fun _ => hret0 m0 hm0⟩)⟩
   intro cfg hdr ab so aw ht lp m1 hcfgWb hcfgAv hoom1 hinv1 hm1
   have hcfgAv' : cfg.avail = avail := by rw [hcfgAv, hav64]
@@ -1395,22 +1402,22 @@ public theorem cpc_check_sub_art_wp (Γ : Env)
       Rws ⋆ bytes in0Ptr in0 ⋆ F
     have hmCertSw : ((bytes certPtr cert ⋆ Rrest) ⋆ region scrPtr wcap.toNat) m := by
       have h1 := hm; rw [cpcWorkAt_eq, hspSw] at h1
-      dsimp only [scrPtr, Rrest, Rws]; framecalc using h1
+      dsimp only [scrPtr, Rrest, Rws]; fperm h1
     have hToInv : ∀ m', (region scrPtr wcap.toNat ⋆ bytes certPtr cert ⋆ Rrest) m' → InvMem m' := by
       intro m' hm'
       let pTail := scrPtr + BitVec.ofNat 64 wcap.toNat
       have h1 : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           (Rws ⋆ (region scrPtr wcap.toNat ⋆ region pTail (remScr - wcap.toNat))) ⋆ F) m' := by
-        dsimp only [pTail]; dsimp only [Rrest] at hm'; framecalc using hm'
+        dsimp only [pTail]; dsimp only [Rrest] at hm'; fperm hm'
       dsimp only [pTail] at h1; rw [← hspSw] at h1
       dsimp only [InvMem]; rw [cpcWorkAt_eq]
-      dsimp only [scrPtr, Rws] at h1; framecalc using h1
+      dsimp only [scrPtr, Rws] at h1; fperm h1
     obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hmCertSw
     obtain ⟨_, _, Fprog, hmProg1, hjoinProg1⟩ := cert_slice_mem hprogPtrEq
       (len := progLen.toNat) (by omega) (by omega) hm1
     have hmProgSw : (bytes progPtr progBytes ⋆ region scrPtr wcap.toNat ⋆ Fprog) m := by
       have h1 := sep_iff.mpr ⟨m1, m2, hu, hd, hmProg1, hm2⟩
-      dsimp only [progBytes]; framecalc using h1
+      dsimp only [progBytes]; fperm h1
     exact cpc_check_sub_art_blast_wp Γ hInit hEval hCoi hDimacs hLrat hp hprogFit hcertFit rfl
       hlratBound (by change scrPtr.toNat + wcap.toNat < 2 ^ 64; omega) hwcapMax
       hjoinProg1 hmProgSw

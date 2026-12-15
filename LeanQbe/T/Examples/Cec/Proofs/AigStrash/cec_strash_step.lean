@@ -182,7 +182,7 @@ public theorem cec_strash_step_wp (Γ : Env)
                       have h1 : s1.orig_aig = s.orig_aig := by rw [← hEq1]
                       have h2 : s1.subst = s.subst := by rw [← hEq1]
                       rw [strashStepMem, cecCtxMem_eq_At, h1, h2]
-                      framecalc
+                      fperm
                     exact hQ false s1 newW1 subL ht1 ng1 m1 hStrash1 hSubst1 hEq1 hOk1
                       (ngExtends_trans hExtL hExt1) hMem1 (fun h => by cases h)
                 · ftactic =>
@@ -233,7 +233,7 @@ public theorem cec_strash_step_wp (Γ : Env)
                         array (t := i32) s.subst (subL.set sL.cur.toNat out1) ⋆
                         array (t := i32) s.ht ht1 ⋆ R) m2
                       rw [← hPtrs.1, ← hPtrs.2, ← hPk]
-                      framecalc
+                      fperm
                     · dsimp only [s2]; rw [hCur1, hCurAdd]; exact hDec1
         · ftactic =>
             have hCurEq : sL.cur = stopNode :=

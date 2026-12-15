@@ -255,7 +255,7 @@ private theorem cec_empty_refute_tail (Γ : Env)
             rw [cecCtxMem_eq_At]
             dsimp only [s4]
             rw [← toCecCtx_set_out_ok, kpp, hpp0, khp, hhp0]
-            framecalc
+            fperm
     · ftactic =>
         refine hQ false s3 b4 ng2 m3 hExec4
           (by rw [kwb, hwb0]) (by rw [kwe, hwe0]) (by rw [kpp, hpp0]) (by rw [khp, hhp0])
@@ -393,7 +393,8 @@ private theorem cec_empty_cone_step (Γ : Env)
                     refine ih ⟨st.i + 1#32,
                       st.cone.set st.i.toNat (s2.n_pi + 1#32 + st.i),
                       hi1 ▸ hle', by simp [hslen], ?_⟩
-                      _ (hi1 ▸ hdec') trivial (by dsimp only; framecalc)
+                      _ (hi1 ▸ hdec') trivial (by
+                        rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s)
                     intro j hj; rw [hi1] at hj
                     by_cases hje : j = st.i.toNat
                     · subst hje; rw [List.getElem?_set_self hib, hval]

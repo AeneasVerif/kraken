@@ -75,7 +75,7 @@ public theorem cec_art_commit_wp (Γ : Env) :
             fsteps
             tactic =>
               refine ⟨sub, Nat.zero_le _, hsubInv, hsok0, ?_⟩
-              framecalc)
+              fperm)
         (fun J (j, ()) ml ⟨sub', hjLe, hsubInv', hsok', hml⟩ ih => by
           sym =>
             fsteps
@@ -124,13 +124,13 @@ public theorem cec_art_commit_wp (Γ : Env) :
                         rw [htGet, hrGet]
                       refine ⟨sub'.set t.toNat r, hj1 ▸ Nat.succ_le_of_lt hjLt,
                         hsubInv'', hsok'', ?_⟩
-                      rw [← hsetEq]
+                      rw [← hsetEq]; simp only [hwjNat]
                       clear htGet hrGet hlEq
                       subst_vars
-                      framecalc
+                      fperm
             · tactic =>
                 refine hQ sub' ml hsubInv' hsok' ?_
                 rw [cecCtxMem_eq_At]
-                framecalc)
+                fperm)
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

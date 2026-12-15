@@ -661,13 +661,12 @@ public theorem fd19_parse_hdr_wp (Γ : Env)
             refine ⟨?_, hm1⟩
             dsimp [bufLen]; rw [show (isImpl == 0#32) = false from beq_false_of_ne hc]; rfl)
   rintro _ ⟨n, ⟨⟩⟩ m2 ⟨hn, hm2⟩; subst n; dsimp only [Blocks.get]
-  have hm2' : (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).toBytes.At cx) ⋆ R)) m2 := by
-    framecalc using hm2
+  have hm2' : (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).toBytes.At cx) ⋆ R)) m2 := by fperm hm2
   have hFailQ : ∀ m', (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).toBytes.At cx) ⋆ R)) m' →
       Q (false, ()) m' := by
     intro m' hm'
     refine hQ false s m' (fun h => by cases h) ?_
-    rw [fdCtxMem_eq_At]; framecalc using hm'
+    rw [fdCtxMem_eq_At]; fperm hm'
   have hFail : wp Γ Q X (Expr.ret (Arg.imm false, ())) m2 := by
     rw [wp_ret]; exact hFailQ m2 hm2'
   clear hm hm1 hm2
@@ -688,9 +687,9 @@ public theorem fd19_parse_hdr_wp (Γ : Env)
   sym =>
     fcall hTail; rename_i okT pEnd cVal mT hTT hTF
     fsteps_nogrp
-    · ftactic => exact hFailQ mT (by framecalc)
-    · ftactic => exact hFailQ mT (by framecalc)
-    · ftactic => exact hFailQ mT (by framecalc)
+    · ftactic => exact hFailQ mT (by fperm)
+    · ftactic => exact hFailQ mT (by fperm)
+    · ftactic => exact hFailQ mT (by fperm)
     · fsteps
       · ftactic =>
           obtain ⟨fields, hTailEq, hValEq⟩ := hTT ‹okT = true›
@@ -715,7 +714,7 @@ public theorem fd19_parse_hdr_wp (Γ : Env)
             refine ⟨_, pEnd.toNat, hHdr, hCEq, ?_⟩
             rw [show (isImpl == 0#32) = true from beq_iff_eq.mpr hc, hs']
             simp [BitVec.ofNat_toNat]
-          · rw [fdCtxMem_eq_At, hs', ← toFdCtx_set_hdr0]; framecalc
+          · rw [fdCtxMem_eq_At, hs', ← toFdCtx_set_hdr0]; fperm
       · ftactic =>
           obtain ⟨fields, hTailEq, hValEq⟩ := hTT ‹okT = true›
           have hCEq : fields.getD 1 0 = 0 := by
@@ -739,8 +738,8 @@ public theorem fd19_parse_hdr_wp (Γ : Env)
             refine ⟨_, pEnd.toNat, hHdr, hCEq, ?_⟩
             rw [show (isImpl == 0#32) = false from beq_false_of_ne hc, hs']
             simp [BitVec.ofNat_toNat]
-          · rw [fdCtxMem_eq_At, hs', ← toFdCtx_set_hdr1]; framecalc
-    · ftactic => exact hFailQ mT (by framecalc)
+          · rw [fdCtxMem_eq_At, hs', ← toFdCtx_set_hdr1]; fperm
+    · ftactic => exact hFailQ mT (by fperm)
 
 private theorem parseAigerHdr19_field_eq {bs : List UInt8} {n pos' : BitVec 64}
     {hdr : AigerHdr19} {pos : Nat} {val : BitVec 32} {target : BitVec 32}
@@ -963,7 +962,7 @@ private theorem fd19_skip_props_core (Γ : Env)
                       rw [hBufTake, hFCnt] at hFair
                       refine hRetTrue0 hc p8 bad jSizes justice fair p4.toNat p6.toNat p7.toNat _
                         hBad hJSz hJust hFair ?_
-                      rw [← toFdCtx_set_pos0]; framecalc
+                      rw [← toFdCtx_set_pos0]; fperm
                   · ftactic =>
                       have hB_eq : valB.toNat = bufHdr.B :=
                         (parseAigerHdr19_field_eq hBufTake hHdrSide (hBT ‹okB = true›)).1 rfl
@@ -988,14 +987,14 @@ private theorem fd19_skip_props_core (Γ : Env)
                       rw [hBufTake, hFCnt] at hFair
                       refine hRetTrue1 hc p8 bad jSizes justice fair p4.toNat p6.toNat p7.toNat _
                         hBad hJSz hJust hFair ?_
-                      rw [← toFdCtx_set_pos1]; framecalc
-                · ftactic => apply hRetFalse m11; framecalc
-              · ftactic => apply hRetFalse m10; framecalc
-            · ftactic => apply hRetFalse m9; framecalc
-          · ftactic => apply hRetFalse m8; framecalc
-        · ftactic => apply hRetFalse m7; framecalc
-      · ftactic => apply hRetFalse m6; framecalc
-    · ftactic => apply hRetFalse m5; framecalc
+                      rw [← toFdCtx_set_pos1]; fperm
+                · ftactic => apply hRetFalse m11; fperm
+              · ftactic => apply hRetFalse m10; fperm
+            · ftactic => apply hRetFalse m9; fperm
+          · ftactic => apply hRetFalse m8; fperm
+        · ftactic => apply hRetFalse m7; fperm
+      · ftactic => apply hRetFalse m6; fperm
+    · ftactic => apply hRetFalse m5; fperm
 
 /-- FrameCalc V2 WP soundness for `fd19_skip_props`. -/
 public theorem fd19_skip_props_wp (Γ : Env)

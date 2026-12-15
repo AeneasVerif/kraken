@@ -703,6 +703,6 @@ public theorem wp_parse_hdr_store4 {Γ : Env}
         rw [hs5d]]
       rw [← toCecCtx_set_n_out s5c nOut, ← toCecCtx_set_orig_len s5b (nPi + 1#32 + nGates),
         ← toCecCtx_set_n_gates s5a nGates, ← toCecCtx_set_n_pi s5 nPi]
-      framecalc
+      fperm
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

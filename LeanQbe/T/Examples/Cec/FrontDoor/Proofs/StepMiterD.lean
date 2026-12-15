@@ -316,7 +316,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
       ftactic =>
         refine ⟨cec2Bs, Nat.zero_le _, rfl, Nat.zero_le _, rfl, rfl,
           List.drop_eq_nil_of_le (Nat.le_of_eq hCecBaseEq), by simp [u32sLE], ?_⟩
-        framecalc using hm0
+        fperm hm0
     · fsteps_nogrp
       · tactic =>
           have hiLt : i.toNat < hdr1.L := hL1 ▸ BitVec.lt_def.mp ‹i < s.L1›
@@ -430,7 +430,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                           array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆
                           Rtail)
                         (m := m'') (j := m_k.toNat) (total := fdNMapped rm)
-                        hMkLt hBaseLeCur hDstEq (by framecalc using hm'')
+                        hMkLt hBaseLeCur hDstEq (by fperm hm'')
                       have hiLn1 : i.toNat < lnxt1.length := hL1Len.symm ▸ hiLt
                       obtain ⟨⟨hl1Eq, hl1Bd⟩, hPairRhs⟩ := fd_emit_latch_rhs_eq hLn1Eq hG1Wf
                         (by rw [hM1, hg1M]) (by rw [hI0, hg0I]) (by rw [hL0, hg0L])
@@ -456,7 +456,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                     (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                                   array (t := i32) s.lnxt0 lnxt0 ⋆
                                   array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
-                                hPairLe hDstEq (by rw [← hPairRhs]; framecalc)
+                                hPairLe hDstEq (by rw [← hPairRhs]; fperm)
                               rw [fdCtxMem_eq_At] at hmBack
                               obtain ⟨hL', hPre', hPost', hEm'⟩ := cec2_write_pair_props
                                 (baseOff := baseOff)
@@ -480,7 +480,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                               exact ⟨nextCec2, hMkAdd ▸ hMkStep,
                                 hMkAdd ▸ Nat.succ_le_of_lt hMkLt,
                                 hLen ▸ hL', hPre ▸ hPre',
-                                hPost ▸ hPost', hMkAdd ▸ hEmNext, by framecalc using hmBack⟩
+                                hPost ▸ hPost', hMkAdd ▸ hEmNext, by fperm hmBack⟩
                     · intro Js_3 hJs_3
                       sym =>
                         fsteps_nogrp
@@ -491,7 +491,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                               simp [decodeRMapWord, rmapFree, rmapConst0]
                             have hLhs0 : pair.1 = 0 := by
                               rw [hPairDef]; dsimp only [fdLatchPairOf]; simp [hE]
-                            exact ⟨by rw [hLhs0]; rfl, by framecalc using hm'⟩
+                            exact ⟨by rw [hLhs0]; rfl, by fperm hm'⟩
                         · tactic =>
                             have hwNe0 : w ≠ rmapConst0 := fun h => by
                               apply ‹¬ w.toBitVec = 4294967294#32›
@@ -521,7 +521,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                         simp [decodeRMapWord, rmapFree, rmapConst0, rmapConst1]
                                       have hLhs1 : pair.1 = 1 := by
                                         rw [hPairDef]; dsimp only [fdLatchPairOf]; simp [hE]
-                                      exact ⟨by rw [hLhs1]; rfl, by framecalc using hm'⟩
+                                      exact ⟨by rw [hLhs1]; rfl, by fperm hm'⟩
                                   · tactic =>
                                       have hwNe1 : w ≠ rmapConst1 := fun h => by
                                         apply ‹¬ w.toBitVec = 4294967293#32›
@@ -574,7 +574,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                         · fsteps_nogrp
                                           ftactic =>
                                             rw [fdCtxMem_eq_At] at hm
-                                            refine ⟨hLhsEq'.symm, by framecalc using hm⟩)
+                                            refine ⟨hLhsEq'.symm, by fperm hm⟩)
                 · ftactic =>
                     have hwF : w = rmapFree := UInt32.eq_of_toBitVec_eq ‹w.toBitVec = _›
                     have hFreeEnt : rm.entries.getD i.toNat .free = .free := by
@@ -625,7 +625,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                         refine ⟨rfl, ?_⟩
                         rw [bytesMem_slice s.rmap_ptr rmapBs (off := 16 + 4 * i.toNat)
                           (len := 4) hOff, ← hPtr]
-                        framecalc
+                        fperm
       · ftactic =>
           have hiEq : i.toNat = hdr1.L :=
             Nat.le_antisymm hI (Nat.le_of_not_lt
@@ -734,7 +734,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
             array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
             array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
           (m := m) (j := 0) (total := 1) (by decide)
-          (Nat.le_of_eq hCecZLen.symm) hDstEq (by framecalc using hm0)
+          (Nat.le_of_eq hCecZLen.symm) hDstEq (by fperm hm0)
         sym =>
           fcall hWr32; fsteps_nogrp
           fcall hWr32; fsteps_nogrp
@@ -747,7 +747,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
                 array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                 array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
               (by rw [Nat.mul_zero, Nat.add_zero]; exact Nat.le_of_eq hCecZLen.symm)
-              hDstEq (by framecalc)
+              hDstEq (by fperm)
             have hNextEq := fd_emit_latch_zero_next_eq hCecZLen
               (by rw [hBase20, hNGM, hg0A, hg1A])
               (by rw [hO0Z, Nat.mul_zero, Nat.add_zero, ← hBase20] at hTakeP; exact hTakeP)
@@ -758,7 +758,7 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
             refine hQ _ _ rfl ?_
             rw [hI0, hL0] at hmBack
             rw [hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)]
-            framecalc using hmBack
+            fperm hmBack
     · tactic =>
         have hSumNz := fd_latch_sumnz_facts ‹¬ s.O0 + s.n_mapped = 0#32› hO0 hNM
         have hCecNzLen : cec2Bs.length = 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O +

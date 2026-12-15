@@ -373,7 +373,9 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
                                                 hmapNew hdstL hdstR hdoneR t
                                                 (by rw [show (k + 1).toNat = k.toNat + 1 from hk1]
                                                       at ht; exact ht),
-                                              by rw [← hsetEq]; framecalc⟩
+                                              by
+                                                rw [← hsetEq]; rename_i hm_s
+                                                fold_pk at hm_s; fperm hm_s⟩
                                     · intro J3 hJ3
                                       sym =>
                                         fsteps

@@ -83,8 +83,7 @@ private theorem cec_next_u32_wp (Γ : Env) (hRdAt : Γ.Has "cec_rd32_at" cecRd32
       fcall hRdAt
       fsteps
       ftactic =>
-        rw [cecCtxMem_eq_bytes, ← toCecCtx_set_pos_ptr]
-        framecalc
+        rw [cecCtxMem_eq_At, ← toCecCtx_set_pos_ptr]; fperm
   · simp only [hOk] at hQ
     sym =>
       fsteps
@@ -103,8 +102,7 @@ private theorem cec_hint_u32_wp (Γ : Env) (hRdAt : Γ.Has "cec_rd32_at" cecRd32
       fcall hRdAt
       fsteps
       ftactic =>
-        rw [cecCtxMem_eq_bytes, ← toCecCtx_set_hints_pos]
-        framecalc
+        rw [cecCtxMem_eq_At, ← toCecCtx_set_hints_pos]; fperm
   · simp only [hOk] at hQ
     sym =>
       fsteps
@@ -314,8 +312,7 @@ private theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHi
               · ftactic =>
                   have ⟨_, hB1, hB2⟩ := hints_pos_add4_bounds hS hRdL ‹_› ‹_›
                   apply hQ false { sL with hints_pos := sL.hints_pos + 4#64 } coneL m'
-                  · rw [cecCtxMem_eq_At]
-                    framecalc
+                  · rw [cecCtxMem_eq_At, hPtr]; fperm hm'
                   · exact hConeLen
                   · simp
                   · intro _
@@ -325,8 +322,7 @@ private theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHi
               · ftactic =>
                   have ⟨_, hB1, hB2⟩ := hints_pos_add4_bounds hS hRdL ‹_› ‹_›
                   apply hQ false { sL with hints_pos := sL.hints_pos + 4#64 } coneL m'
-                  · rw [cecCtxMem_eq_At]
-                    framecalc
+                  · rw [cecCtxMem_eq_At, hPtr]; fperm hm'
                   · exact hConeLen
                   · simp
                   · intro _
@@ -368,7 +364,7 @@ private theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHi
                     simp only [hNe0, ↓reduceIte, hINext, Nat.add_sub_cancel]
                     refine ⟨by rw [hPtr, List.getElem?_set_self hConeB],
                       Nat.lt_of_le_of_lt hNpiPrev (hPtr.symm ▸ hGtPrev)⟩
-                  · framecalc
+                  · subst_vars; dsimp only; rw [hPtr] at *; fperm
             · fsteps
               ftactic =>
                 apply hQ false sL coneL mL

@@ -177,7 +177,7 @@ public theorem ii_copy_ands_wp (Γ : Env) :
                 simpa [h2j1, Array.getD, hjA] using wcAndsFlat_get_odd hjA
               rw [hev, h2j] at hpk1
               rw [hod, h2j1] at hpk
-              refine ⟨pk, ⟨by rw [hJAdd]; omega, by simp [hpk, hpk1, hDstLen], ?_, by framecalc⟩,
+              refine ⟨pk, ⟨by rw [hJAdd]; omega, by simp [hpk, hpk1, hDstLen], ?_, by fperm⟩,
                 by rw [hJAdd]; omega⟩
               rw [hJAdd, hpk, hpk1]
               exact pair_pref_step (by omega) hPref
@@ -319,7 +319,7 @@ public theorem ii_emit_cur_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
               rw [h2j] at hpk1
               rw [h2j1, hCurLit] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
-                by framecalc⟩, by rw [hJAdd]; omega⟩
+                by fperm⟩, by rw [hJAdd]; omega⟩
               · rw [hJAdd]; exact ii_cur_clause_acc_step hAcc (by omega) (Nat.add_one_ne_zero _)
               · rw [hJAdd, hpk, hpk1, hAcc]
                 exact pair_pref_step (by omega) hPref
@@ -347,9 +347,9 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
   have hm0 : (Eq ((toWcCtx s).At cx) ⋆ Eq ((toIndInvCtx ix).At ixPtr) ⋆ bytesMem s.wit_ptr invBs ⋆
       array (t := i32) (iiGateAddr ix nd0.toNat) (iiPairsFlat []) ⋆
       array (t := i32) (iiGateAddr ix nd0.toNat) dst0 ⋆ R) m := by
-    rw [show iiPairsFlat [] = [] from rfl, array_nil (t := i32), wcCtxMem_eq_At,
-      indInvCtxMem_eq_At] at *
-    framecalc using hm
+    rw [show iiPairsFlat [] = [] from rfl, array_nil (t := i32),
+      wcCtxMem_eq_At, indInvCtxMem_eq_At] at *
+    fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -575,7 +575,7 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
               rw [hX, h2j1, show ∀ x y : Nat, (8 * x + 4 * y - 8 * x) / 4 = y by intros; omega,
                 hConsAt] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
-                by framecalc⟩, by rw [hJAdd]; omega⟩
+                by fperm⟩, by rw [hJAdd]; omega⟩
               · rw [hJAdd]; exact ii_cons_chain_bv_step hCur (by omega)
               · rw [hJAdd, hpk, hpk1, hCur]
                 exact pair_pref_step (by omega) hPref
@@ -605,7 +605,7 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
                 wcCtxMem_eq_At, indInvCtxMem_eq_At, ← hEqDst, ← hOutEq]
               simp only [hX, h2C, h2C1, hBadAt,
                 show ∀ x y : Nat, (8 * x + 4 * y - 8 * x) / 4 = y by intros; omega] at *
-              framecalc
+              fperm
 
 /-! ## 6. `ii_emit_nxt_clause_wp` -/
 
@@ -670,7 +670,7 @@ public theorem ii_emit_nxt_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
                   rw [h2j] at hpk1
                   rw [h2j1, hNxtLit] at hpk
                   refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
-                    by framecalc⟩, by rw [hJAdd]; omega⟩
+                    by fperm⟩, by rw [hJAdd]; omega⟩
                   · rw [hJAdd]; exact ii_nxt_clause_acc_step hAcc (by omega) (Nat.add_one_ne_zero _)
                   · rw [hJAdd, hpk, hpk1, hAcc]
                     exact pair_pref_step (by omega) hPref
@@ -702,9 +702,9 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
       array (t := i32) (iiGateAddr ix nd0.toNat) dst0 ⋆
       array (t := i32) (ix.out0 + 8#64) (iiPairsFlat []) ⋆
       array (t := i32) (ix.out0 + 8#64) out0 ⋆ R) m := by
-    rw [show iiPairsFlat [] = [] from rfl, array_nil (t := i32), wcCtxMem_eq_At,
-      indInvCtxMem_eq_At] at *
-    framecalc using hm
+    rw [show iiPairsFlat [] = [] from rfl, array_nil (t := i32), array_nil (t := i32),
+      wcCtxMem_eq_At, indInvCtxMem_eq_At] at *
+    fperm hm
   clear hm
   sym =>
     fsteps_nogrp

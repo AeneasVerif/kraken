@@ -424,7 +424,9 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                                 exact ⟨n2lL.set nd.toNat nvL, l2nL.set nvL.toNat nd,
                                   by rw [hnv1]; simpa only [hnvOf] using hstep.1,
                                   by rw [hi1]; simpa only [hnvOf] using hstep.2,
-                                  by rw [← hconeAt, ← hnvOf]; framecalc⟩
+                                  by
+                                    rw [← hconeAt]; rename_i hm_s
+                                    (iterate 2 fold_pk at hm_s); fperm hm_s⟩
                 · tactic =>
                     have hiEq : i.toNat = nCone.toNat :=
                       Nat.le_antisymm hiLe (Nat.le_of_not_lt ‹¬ i.toNat < nCone.toNat›)
@@ -497,7 +499,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
           rw [Std.ExtHashMap.sep_emp]
           refine ⟨s, n2l.set 0 0#32, l2n.set 0 0#32, rfl, hstr,
             simCutMapInv_init_zero hnew1 hnewLe hcapLt hclr hl2nLen, ?_⟩
-          framecalc
+          rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s
     · tactic =>
         rename_i st ml hkLe hmem ih
         rw [Std.ExtHashMap.sep_emp] at hmem
@@ -588,7 +590,8 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                                   simCutMapInv_insert hcmL hnvLt hcapLt hndPos hndLt hndNone
                               rw [Std.ExtHashMap.sep_emp]
                               exact ⟨s1, n2lL.set nd.toNat nv, l2nL.set nv.toNat nd,
-                                hs1Eq, hstr1, hcmNext, by framecalc⟩
+                                hs1Eq, hstr1, hcmNext, by
+                                  rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s⟩
                 · simp only [hrem, ↓reduceIte]
                   sym =>
                     fsteps
