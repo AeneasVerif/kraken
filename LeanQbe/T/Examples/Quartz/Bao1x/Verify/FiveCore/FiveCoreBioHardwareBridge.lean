@@ -37,9 +37,12 @@ loaded `ramsLoaded[0..3]` under arbitrary `BusLive readys` including silicon `RE
    Part 1's `100`-cycle `11,849`-FF `runBioBdmaClosedLoop` directly into all 4 hardware cores
    (`qPicoRv32` and `CoreSlice`), concluding `event[1] = 1`, `event[0] = 1`, `gpio.out[0] = 1`, and
    `(shFinal.fifos.get 0).pop.1 = fiveCoreSpec x`.
-6. `fiveCore_bioHw_nonvacuous`: constructive non-vacuity witness instantiating `x = 10#32 → 435#32`
-   from non-zero `0xDEAD_BEEF#32` power-on SRAM under `BioClockTicks.allActive`,
-   `witnessSiliconReadys`, and `witnessSiliconEnvs`.
+6. `fiveCore_bioHw_nonvacuous`: unified constructive non-vacuity witness instantiating `100`-cycle
+   `11,849`-FF closed-loop IMEM load + `5`-cycle APB readback + BOTH `1,202`-FF `qPicoRv32` 4-core
+   pipeline (`fiveCore_hw_imemLoad_and_all4_qPicoRv32_pipeline`) AND `1,426`-FF `CoreSlice` 4-core
+   pipeline (`fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline`) on `x = 10#32 → 435#32` from
+   non-zero `0xDEAD_BEEF#32` power-on SRAM under `BioClockTicks.allActive`, `witnessSiliconReadys`,
+   and `witnessSiliconEnvs`.
 
 Strictly Tier-0 (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/`unsafe`).
 -/
@@ -1708,7 +1711,7 @@ private theorem bioSharedState_eq_of_fields {a b : BioSharedState}
 
 /-- **End-to-End Hardware IMEM Load + All 4 Real `1,426`-FF `CoreSlice`s Pipeline
 (`fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline`, `<= std3`, non-vacuous — instantiated
-directly inside `fiveCore_coreSlice_pipeline_nonvacuous`):**
+directly inside `fiveCore_bioHw_nonvacuous` and `fiveCore_coreSlice_pipeline_nonvacuous`):**
 Chains Part 1's `100`-cycle `11,849`-FF `runBioBdmaClosedLoop` (loading all `25` words from
 arbitrary power-on `initRams : BioRams4`) directly into all 4 real `1,426`-FF hardware core slices
 (`stepCoreSliceFn ⊗ bioram1kx32Step` via `coreSlice_imem_refines_stepPicoCore_orIdle`) from
@@ -2054,16 +2057,19 @@ private theorem absBioRegs_witnessQ0 :
 private theorem fetchNoQuantaRd_witnessQ0 : FetchNoQuantaRd witnessQ0.core.dec :=
   ⟨by decide, by decide⟩
 
-/-- **Constructive Non-Vacuity Witness (`fiveCore_bioHw_nonvacuous`, `<= std3`):**
-Instantiates BOTH Part 1 (`100`-cycle `11,849`-FF `runBioBdmaClosedLoop` loading all `25` words
-plus `5`-cycle APB readback on `apbx_imem[3]`) AND Part 2 (all 4 real `1,202`-FF `qPicoRv32`
-hardware cores executing from reset) on:
-- non-zero power-on SRAM `fiveCoreDeadBeefInitRams` (`0xDEAD_BEEF#32` everywhere),
-- `BioClockTicks.allActive` (`fiveCoreImemLoadTrace`),
-- `witnessSiliconReadys` (`t % 2 == 1`, silicon `REGISTER_RAM` 1-cycle wait states),
-- `witnessSiliconEnvs` (advancing `clkCount = 100 + t`, 1-cycle `quantum` pulses), and
-- seed `x = 10#32`, concluding `event[1] = 1`, `event[0] = 1`, `gpio.out[0] = 1`, and
-  `(shFinal.fifos.get 0).pop.1 = 435#32` (`= fiveCoreSpec 10#32`)! -/
+/-- **Unified Constructive Non-Vacuity Witness (`fiveCore_bioHw_nonvacuous`, `<= std3`):**
+Directly instantiates ALL THREE hardware pillars in one zero-hypothesis theorem:
+- Part 1: `100`-cycle `11,849`-FF `runBioBdmaClosedLoop` loading all `25` words from non-zero
+  `fiveCoreDeadBeefInitRams` (`0xDEAD_BEEF#32` everywhere) + `5`-cycle APB readback on
+  `apbx_imem[3]` under `BioClockTicks.allActive` (`fiveCoreImemLoadTrace`),
+- Part 2: `fiveCore_hw_imemLoad_and_all4_qPicoRv32_pipeline` (all 4 real `1,202`-FF `qPicoRv32`
+  hardware cores executing from reset under `witnessSiliconReadys` 1-cycle `REGISTER_RAM` wait
+  states and `witnessSiliconEnvs` advancing `clkCount = 100 + t`), AND
+- Part 3: `fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline` (all 4 real `1,426`-FF `CoreSlice`
+  hardware slices `stepCoreSliceFn ⊗ bioram1kx32Step` executing from reset via
+  `fiveCore_deadbeef_all5_coreSliceStreamOk`),
+on seed `x = 10#32`, concluding `event[1] = 1`, `event[0] = 1`, `gpio.out[0] = 1`, and
+`(shFinal.fifos.get 0).pop.1 = 435#32` (`= fiveCoreSpec 10#32`) on BOTH hardware pipelines! -/
 theorem fiveCore_bioHw_nonvacuous :
     let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
     let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
@@ -2072,6 +2078,9 @@ theorem fiveCore_bioHw_nonvacuous :
     let shSeed : BioSharedState :=
       { shReady with fifos := shReady.fifos.set 0 ((shReady.fifos.get 0).push 10#32) }
     let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1
+    let sInit (c : CoreId) : CoreSliceLocalState :=
+      { coreSt := qRst, pcSt := fiveCoreWitnessPcInit
+      , imemSt := { undft_q := 0#32 }, ram := st100.rams c }
     -- 1. All 25 words loaded from `0xDEAD_BEEF` power-on SRAM + 5-cycle APB readback on port 3
     (∀ (c : CoreId) (i : Nat) (hi : i < (bioProgWords c).length),
       (st100.rams c).mem (BitVec.ofNat 10 i) = (bioProgWords c)[i]) ∧
@@ -2080,7 +2089,7 @@ theorem fiveCore_bioHw_nonvacuous :
         (fiveCoreImemLoadTrace 105)).2 3 =
       { prdata := bioProg3Words[7]'(by decide), pready := 1#1, pslverr := 0#1 } ∧
     -- 2. All 4 real `1,202`-FF `qPicoRv32` cores compute `fiveCoreSpec 10#32 = 435#32`
-    ∃ (K0a K0b K1 K2 K3 : Nat)
+    (∃ (K0a K0b K1 K2 K3 : Nat)
       (q0Ready q0Done q1Done q2Done q3Done : PicoRv32State)
       (sh1 sh2 sh3 shFinal : BioSharedState),
       runPicoCoreStream 0 qRst sh0 witnessSiliconEnvs witnessSiliconReadys 0 (1 + K0a) =
@@ -2096,7 +2105,20 @@ theorem fiveCore_bioHw_nonvacuous :
       shFinal.eventBits.getLsbD 1 = true ∧
       shFinal.eventBits.getLsbD 0 = true ∧
       shFinal.gpio.out.getLsbD 0 = true ∧
-      (shFinal.fifos.get 0).pop.1 = 435#32 := by
+      (shFinal.fifos.get 0).pop.1 = 435#32) ∧
+    -- 3. All 4 real `1,426`-FF `CoreSlice` hardware slices compute `fiveCoreSpec 10#32 = 435#32`
+    (∃ (K0a K0b K1 K2 K3 : Nat)
+      (s0Ready s0Done s1Done s2Done s3Done : CoreSliceLocalState)
+      (sh1 sh2 sh3 shFinal : BioSharedState),
+      runCoreSliceClosedLoop 0 (sInit 0) sh0 (fun _ => {}) 0 (1 + K0a) = (s0Ready, shReady) ∧
+      runCoreSliceClosedLoop 0 s0Ready shSeed (fun _ => {}) (1 + K0a) K0b = (s0Done, sh1) ∧
+      runCoreSliceClosedLoop 1 (sInit 1) sh1 (fun _ => {}) 0 (1 + K1) = (s1Done, sh2) ∧
+      runCoreSliceClosedLoop 2 (sInit 2) sh2 (fun _ => {}) 0 (1 + K2) = (s2Done, sh3) ∧
+      runCoreSliceClosedLoop 3 (sInit 3) sh3 (fun _ => {}) 0 (1 + K3) = (s3Done, shFinal) ∧
+      shFinal.eventBits.getLsbD 1 = true ∧
+      shFinal.eventBits.getLsbD 0 = true ∧
+      shFinal.gpio.out.getLsbD 0 = true ∧
+      (shFinal.fifos.get 0).pop.1 = 435#32) := by
   let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
   have hRb := qBioBdma_closedLoop_readback_last_word fiveCoreDeadBeefInitRams
   have hPipe := fiveCore_hw_imemLoad_and_all4_qPicoRv32_pipeline
@@ -2113,17 +2135,34 @@ theorem fiveCore_bioHw_nonvacuous :
   rcases hPipe with ⟨hLoaded, K0a, K0b, K1, K2, K3, q0R, q0D, q1D, q2D, q3D, _, _, _, _,
     sh1, sh2, sh3, shF, _, _, _, _, _, h0a, _, h0b, h1, h2, h3, _, _, _, _, hEv1, hEv0, hGp0, _,
     hPop⟩
-  refine ⟨hLoaded, hRb.2.2, K0a, K0b, K1, K2, K3, q0R, q0D, q1D, q2D, q3D, sh1, sh2, sh3, shF,
-    h0a, ?_, h1, h2, h3, hEv1, hEv0, hGp0, hPop.trans fiveCoreSpec_10⟩
-  simpa [Nat.zero_add] using h0b
+  have hSlice := fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
+    fiveCoreDeadBeefInitRams 10#32
+    witnessQ0 witnessQ0 witnessQ0 witnessQ0 preCore preCore preCore preCore witnessRstInp
+    fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit
+    { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 }
+    (fun _ => {}) (fun _ => {}) (fun _ => {}) (fun _ => {})
+    0 0 0 0
+    absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0
+    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0
+    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0 rfl
+    fiveCore_deadbeef_all5_coreSliceStreamOk
+  rcases hSlice with ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, _, _, _, _,
+    ssh1, ssh2, ssh3, sshF, _, _, _, _, _, sh0a, sh0b, sh1r, sh2r, sh3r, _, _, _, _,
+    sEv1, sEv0, sGp0, sPop⟩
+  exact ⟨hLoaded, hRb.2.2,
+    ⟨K0a, K0b, K1, K2, K3, q0R, q0D, q1D, q2D, q3D, sh1, sh2, sh3, shF,
+     h0a, by simpa [Nat.zero_add] using h0b, h1, h2, h3, hEv1, hEv0, hGp0,
+     hPop.trans fiveCoreSpec_10⟩,
+    ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, ssh1, ssh2, ssh3, sshF,
+     sh0a, by simpa [Nat.zero_add] using sh0b, sh1r, sh2r, sh3r, sEv1, sEv0, sGp0,
+     sPop.trans fiveCoreSpec_10⟩⟩
 
 /-- **Constructive Concrete `CoreSlice` Non-Vacuity Witness
 (`fiveCore_coreSlice_pipeline_nonvacuous`, `<= std3`):**
-Directly instantiates `fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline` on non-zero
-`0xDEAD_BEEF#32` power-on SRAM (`fiveCoreDeadBeefInitRams`), `st100.rams[0..3]`,
-`fiveCore_deadbeef_all5_coreSliceStreamOk`, and seed `x = 10#32 → 435#32`, proving in Lean's
-kernel that all 4 real `1,426`-FF `CoreSlice` hardware slices (`stepCoreSliceFn ⊗ bioram1kx32Step`)
-execute cooperatively with zero hypotheses! -/
+Projects the `1,426`-FF `CoreSlice` hardware pipeline witness directly from
+`fiveCore_bioHw_nonvacuous` (instantiating `fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline` on
+non-zero `0xDEAD_BEEF#32` power-on SRAM, `st100.rams[0..3]`,
+`fiveCore_deadbeef_all5_coreSliceStreamOk`, and seed `x = 10#32 → 435#32`). -/
 theorem fiveCore_coreSlice_pipeline_nonvacuous :
     let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
     let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
@@ -2146,29 +2185,12 @@ theorem fiveCore_coreSlice_pipeline_nonvacuous :
       shFinal.eventBits.getLsbD 1 = true ∧
       shFinal.eventBits.getLsbD 0 = true ∧
       shFinal.gpio.out.getLsbD 0 = true ∧
-      (shFinal.fifos.get 0).pop.1 = 435#32 := by
-  let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
-  have hSlice := fiveCore_hw_imemLoad_and_all4_coreSlice_pipeline
-    fiveCoreDeadBeefInitRams 10#32
-    witnessQ0 witnessQ0 witnessQ0 witnessQ0 preCore preCore preCore preCore witnessRstInp
-    fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit fiveCoreWitnessPcInit
-    { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 } { undft_q := 0#32 }
-    (fun _ => {}) (fun _ => {}) (fun _ => {}) (fun _ => {})
-    0 0 0 0
-    absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0 absBioRegs_witnessQ0
-    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0
-    fetchNoQuantaRd_witnessQ0 fetchNoQuantaRd_witnessQ0 rfl
-    fiveCore_deadbeef_all5_coreSliceStreamOk
-  rcases hSlice with ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, _, _, _, _,
-    ssh1, ssh2, ssh3, sshF, _, _, _, _, _, sh0a, sh0b, sh1r, sh2r, sh3r, _, _, _, _,
-    sEv1, sEv0, sGp0, sPop⟩
-  exact ⟨SK0a, SK0b, SK1, SK2, SK3, s0R, s0D, s1D, s2D, s3D, ssh1, ssh2, ssh3, sshF,
-    sh0a, by simpa [Nat.zero_add] using sh0b, sh1r, sh2r, sh3r, sEv1, sEv0, sGp0,
-    sPop.trans fiveCoreSpec_10⟩
+      (shFinal.fifos.get 0).pop.1 = 435#32 :=
+  fiveCore_bioHw_nonvacuous.2.2.2
 
-/-- Combined constructive non-vacuity witness pairing `fiveCore_bioHw_nonvacuous` (100-cycle
-`qBioBdma` load + APB readback + 4× `qPicoRv32`) and `fiveCore_coreSlice_pipeline_nonvacuous`
-(4× `1,426`-FF `CoreSlice`). -/
+/-- Combined constructive non-vacuity witness pairing the `qBioBdma` load + APB readback + 4×
+`qPicoRv32` projection and the 4× `1,426`-FF `CoreSlice` projection of
+`fiveCore_bioHw_nonvacuous`. -/
 theorem fiveCore_bioHw_and_coreSlice_nonvacuous :
     (let f0 := fiveCoreInitBioFullState fiveCoreDeadBeefInitRams
      let st100 := runBioBdmaClosedLoop f0 fiveCoreImemLoadTrace 100
@@ -2222,7 +2244,8 @@ theorem fiveCore_bioHw_and_coreSlice_nonvacuous :
        shFinal.eventBits.getLsbD 0 = true ∧
        shFinal.gpio.out.getLsbD 0 = true ∧
        (shFinal.fifos.get 0).pop.1 = 435#32) :=
-  ⟨fiveCore_bioHw_nonvacuous, fiveCore_coreSlice_pipeline_nonvacuous⟩
+  let h := fiveCore_bioHw_nonvacuous
+  ⟨⟨h.1, h.2.1, h.2.2.1⟩, h.2.2.2⟩
 
 /-! ## 6. Tier-0 Axiom Hygiene Guards (`<= std3`) -/
 
