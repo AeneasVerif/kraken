@@ -2457,7 +2457,60 @@ int flint_nf_eval_sign(const FlintNfField *nf, const FlintBigRat *poly, size_t l
       fmpq_poly_t g;
       rc = fs_fmpq_poly_from_flint_arr(&env, poly, len, &g);
       if (rc == FLINT_SOLVE_OK) {
-        rc = fs_nf_eval_sign_poly(&env, &fnf, &g, sgn_out);
+        int handled = 0;
+#ifdef FLINT_SOLVE_LINK_VERIFIED_RUR_X64
+        if (fnf.minpoly.length >= 2ULL && fnf.minpoly.length - 1ULL <= FLINT_SOLVE_MAX_DEG) {
+          u64 saved_top = env.arena.top;
+          int erc = fs_nf_ensure_enc(&env, &fnf, QQBAR_DEFAULT_PREC);
+          if (erc != FLINT_SOLVE_OK) {
+            rc = erc;
+            handled = 1;
+          } else {
+            fmpq_poly_t mod_q;
+            erc = fs_fmpz_poly_to_fmpq(&env, &fnf.minpoly, &mod_q);
+            if (erc != FLINT_SOLVE_OK) {
+              rc = erc;
+              handled = 1;
+            } else {
+              BrepNumFieldPrim nfp;
+              memset(&nfp, 0, sizeof(nfp));
+              nfp.min_poly.den = BI_ONE;
+              fmpq_poly_t g_red;
+              memset(&g_red, 0, sizeof(g_red));
+              g_red.den = BI_ONE;
+              if (fmpq_poly_make_monic(&env.poly, &nfp.min_poly, &mod_q) != 1ULL) {
+                rc = FLINT_SOLVE_ERR_OOM;
+                handled = 1;
+              } else {
+                nfp.theta.poly = fnf.minpoly;
+                nfp.theta.enclosure = fnf.enc;
+                nfp.deg = fnf.minpoly.length - 1ULL;
+                if (leanqbe_brep_nfp_reduce(&env.poly, &g_red, &g, &nfp) != 1ULL) {
+                  rc = FLINT_SOLVE_ERR_OOM;
+                  handled = 1;
+                } else {
+                  i64 vsgn = 0;
+                  u64 vrc = leanqbe_brep_nfp_d5_sgn(&env.qctx, &nfp, &vsgn, &g_red,
+                                                    QQBAR_MAX_PREC);
+                  if (vrc == BREP_NFP_OK) {
+                    *sgn_out = (int)vsgn;
+                    rc = FLINT_SOLVE_OK;
+                    handled = 1;
+                  } else if (vrc == BREP_NFP_ERR_OOM) {
+                    rc = FLINT_SOLVE_ERR_OOM;
+                    handled = 1;
+                  } else {
+                    env.arena.top = saved_top;
+                  }
+                }
+              }
+            }
+          }
+        }
+#endif
+        if (!handled) {
+          rc = fs_nf_eval_sign_poly(&env, &fnf, &g, sgn_out);
+        }
       }
     }
     fs_env_free(&env);

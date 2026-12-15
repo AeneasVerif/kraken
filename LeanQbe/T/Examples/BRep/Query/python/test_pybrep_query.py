@@ -23,6 +23,7 @@ import math
 import os
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -765,6 +766,170 @@ class TestBenchmarksSmoke(unittest.TestCase):
         by_id = {row["id"]: row for row in report["cad_ab_suite"]}
         self.assertEqual(by_id["tight_clearance_1e8"]["pybrep_query"]["n_shells"], 2)
         self.assertTrue(by_id["tight_clearance_1e8"]["pybrep_query"]["watertight"])
+
+
+class TestVerifiedX64LiveWiring(unittest.TestCase):
+    def test_all_five_verified_images_live_on_silicon(self) -> None:
+        info = pq.backend_info()
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") == "1":
+            self.assertFalse(info["verified_x64_active"])
+            return
+        self.assertTrue(info["verified_x64_active"], f"Expected verified x86-64 active: {info}")
+        self.assertEqual(info["verified_x64_active_mask"], 63)
+        for img in (
+            "pure_gpr_full",
+            "constraints_solve",
+            "step_export",
+            "validmap2d_cert",
+            "slvs1_krawczyk",
+            "rur_nfp",
+        ):
+            self.assertTrue(info["verified_x64_images"][img], f"Missing verified image {img}")
+
+        pq.reset_verified_x64_stats()
+
+        # 1. PureGprFull + StepExport live silicon check
+        box_a = pq.Solid.make_box(0, 0, 0, 10, 10, 10)
+        box_b = pq.Solid.make_box(5, 0, 0, 15, 10, 10)
+        diff = box_a.cut(box_b)
+        self.assertTrue(diff.check_watertight(segs_per_quad=8))
+        canon_step = diff.export_step_canonical_x64()
+        self.assertIn(b"ISO-10303-21;", canon_step)
+        self.assertIn(b"CLOSED_SHELL", canon_step)
+        self.assertIn(b"END-ISO-10303-21;", canon_step)
+        _, srep = diff.export_step_bytes()
+        self.assertTrue(srep.ok)
+        diff.close()
+        box_b.close()
+        box_a.close()
+
+        # 2. NativeConstraintsSolve live silicon check
+        self.assertEqual(pq.quad_sgn(3, -2, 2), 1)
+        pts = pq.solve_2d([pq.circle_eq(0, 0, 1), pq.circle_eq(1, 0, 1)])
+        self.assertEqual(len(pts), 2)
+
+        # 3. NativeValidMap2DCert live silicon pass + tamper reject
+        self.assertTrue(pq.check_vm2d_cell_bounds(0, 10, 0, 10, 5, 5, 0, 1, 1, 1))
+        self.assertFalse(pq.check_vm2d_cell_bounds(0, 10, 0, 10, 5, 5, 0, 1, 0, 1))
+        fibers = [(0, 10, 5, 1), (10, 20, 15, 1)]
+        cells = [
+            (0, 10, 0, 10, 5, 5, 0, 1, 1, 1),
+            (0, 10, 10, 20, 5, 15, 0, 0, 0, 1),
+            (10, 20, 0, 20, 15, 10, 1, 1, 1, 1),
+        ]
+        self.assertTrue(pq.check_vm2d_cover(fibers, cells, (0, 20), (0, 20)))
+        bad_cells = list(cells)
+        bad_cells[2] = (10, 20, 1, 20, 15, 10, 1, 1, 1, 1)  # gap at v=[0,1]
+        self.assertFalse(pq.check_vm2d_cover(fibers, bad_cells, (0, 20), (0, 20)))
+
+        # 4. NativeSlvs1Krawczyk live silicon Krawczyk certification + tamper reject
+        # System: x^2 + y^2 - 1 = 0, (x - 1)^2 + y^2 - 1 = 0 at (1/2, sqrt(3)/2)
+        n_vars, m_eqs, n_nodes, n_consts = 2, 2, 10, 1
+        exp_len = pq.slvs1_expected_bytes(0, n_vars, m_eqs, n_nodes, n_consts, 0)
+        scr_len = pq.slvs1_scratch_bytes(0, n_vars, m_eqs, n_nodes)
+        self.assertGreater(exp_len, 64)
+        self.assertGreater(scr_len, 0)
+        # DAG nodes: (op, a, b, pad)
+        nodes = [
+            (1, 0, 0, 0),  # 0: x
+            (1, 1, 0, 0),  # 1: y
+            (0, 0, 0, 0),  # 2: const 1.0
+            (8, 0, 0, 0),  # 3: x^2
+            (8, 1, 0, 0),  # 4: y^2
+            (2, 3, 4, 0),  # 5: x^2 + y^2
+            (3, 5, 2, 0),  # 6: f0 = x^2 + y^2 - 1
+            (3, 0, 2, 0),  # 7: x - 1
+            (8, 7, 0, 0),  # 8: (x - 1)^2
+            (3, 2, 2, 0),  # placeholder overwritten below
+        ]
+        # Need 11 nodes: add (x-1)^2 + y^2, then subtract 1
+        nodes[9] = (2, 8, 4, 0)  # 9: (x-1)^2 + y^2
+        nodes.append((3, 9, 2, 0))  # 10: f1 = (x-1)^2 + y^2 - 1
+        n_nodes = len(nodes)
+        exp_len = pq.slvs1_expected_bytes(0, n_vars, m_eqs, n_nodes, n_consts, 0)
+        scr_len = pq.slvs1_scratch_bytes(0, n_vars, m_eqs, n_nodes)
+        s3 = math.sqrt(3.0)
+        # J = [[1, s3], [-1, s3]] => R = [[0.5, -0.5], [1/(2*s3), 1/(2*s3)]]
+        r_mat = [0.5, -0.5, 0.5 / s3, 0.5 / s3]
+        hdr = struct.pack(
+            "<IIIIIIIIddQQ",
+            0x3153564C,
+            1,
+            0,
+            n_vars,
+            m_eqs,
+            n_nodes,
+            n_consts,
+            0,
+            1e-9,
+            0.5,
+            exp_len,
+            0,
+        )
+        body = (
+            b"".join(struct.pack("<IIII", *nd) for nd in nodes)
+            + struct.pack("<d", 1.0)
+            + struct.pack("<II", 6, 10)
+            + struct.pack("<II", 0, 1)
+            + struct.pack("<dd", 0.5, 0.5 * s3)
+            + struct.pack("<dd", 1e-6, 1e-6)
+            + struct.pack("<dddd", *r_mat)
+        )
+        pkt = hdr + body
+        self.assertEqual(len(pkt), exp_len)
+        rc, out_bs = pq.slvs1_check_krawczyk(pkt, scr_len)
+        self.assertEqual(rc, 1)  # SLVS1_OK_KRAWCZYK
+        status_u64, dof_u64, max_res, kappa_inf, cert_rad, _ = struct.unpack("<QQdddQ", out_bs)
+        self.assertEqual(status_u64, 1)
+        self.assertEqual(dof_u64, 0)
+        self.assertLess(max_res, 1e-12)
+        self.assertLess(kappa_inf, 1e-3)
+        self.assertAlmostEqual(cert_rad, 1e-6, places=12)
+
+        # Tampered candidate x_star must fail closed (SLVS1_ERR_RESIDUAL = 4)
+        bad_body = (
+            b"".join(struct.pack("<IIII", *nd) for nd in nodes)
+            + struct.pack("<d", 1.0)
+            + struct.pack("<II", 6, 10)
+            + struct.pack("<II", 0, 1)
+            + struct.pack("<dd", 0.6, 0.5 * s3)
+            + struct.pack("<dd", 1e-6, 1e-6)
+            + struct.pack("<dddd", *r_mat)
+        )
+        rc_bad, _ = pq.slvs1_check_krawczyk(hdr + bad_body, scr_len)
+        self.assertEqual(rc_bad, 4)
+
+        stats = pq.verified_x64_stats()
+        self.assertGreater(stats["pure_gpr_full"]["distinct_syms"], 0)
+        self.assertGreater(stats["constraints_solve"]["distinct_syms"], 0)
+        self.assertEqual(stats["step_export"]["distinct_syms"], 4)
+        self.assertEqual(stats["validmap2d_cert"]["distinct_syms"], 3)
+        self.assertEqual(stats["slvs1_krawczyk"]["distinct_syms"], 3)
+        self.assertTrue(stats["rur_nfp"]["active"])
+        self.assertEqual(stats["constraints_solve"]["fallbacks"], 0)
+        self.assertGreater(stats["total_calls"], 0)
+
+        # P1-3 FFI bounds regressions: negative, bool, and oversized lengths must raise ValueError
+        with self.assertRaises(ValueError):
+            pq.slvs1_check_krawczyk(pkt, -1)
+        with self.assertRaises(ValueError):
+            pq.slvs1_check_krawczyk(pkt, scr_len, -1)
+        with self.assertRaises(ValueError):
+            pq.slvs1_check_krawczyk(pkt, True)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.slvs1_check_krawczyk(pkt, scr_len, False)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.slvs1_check_krawczyk(pkt, 1 << 30)
+        with self.assertRaises(ValueError):
+            pq.slvs1_expected_bytes(-1, 1, 1, 1, 1, 0)
+        with self.assertRaises(ValueError):
+            pq.slvs1_scratch_bytes(0, True, 1, 1)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.check_vm2d_cell_bounds(-1, 10, 0, 10, 5, 5, 0, 1, 1, 1)
+        with self.assertRaises(ValueError):
+            pq.check_vm2d_cell_bounds(0, 10, 0, 10, 5, 5, 0, True, 1, 1)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            pq.check_vm2d_cover(fibers, cells, (-1, 20), (0, 20))
 
 
 if __name__ == "__main__":

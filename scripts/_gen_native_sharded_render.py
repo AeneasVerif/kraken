@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import _gen_native_prefix as _pfx
+
 MAX_LINE_LEN = 100
 
 LICENSE_HEADER = [
@@ -122,6 +124,7 @@ class TargetSpec:
     seg_batch_groups: tuple[tuple[int, ...], ...] = ()
     inline_sk_into_meta: bool = False
     x64_sort_files: int = 0
+    prefix: _pfx.PrefixSpec | None = None
 
     def native_ns(self, arch: ArchConfig) -> str:
         """Return target namespace (`<prefix>.<Arch>.<NativeName>` or legacy `Examples`)."""
@@ -213,6 +216,8 @@ def _gen_comment(manifest_label: str) -> str:
 def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
     """Render arch-free single-file `<build_ns>/Flat.lean` materializing `fnSlice0..K-1`."""
     ns = t.build_ns
+    flat_sym = t.prefix.tail_src_sym if t.prefix else t.src_mod_sym
+    flat_cnt = (t.fn_count - t.prefix.fn_count) if t.prefix else t.fn_count
     slice_lines = format_array_pairs(t.slices, indent="    ")
     lines = [
         *LICENSE_HEADER,
@@ -227,10 +232,10 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         f"meta import {t.src_mod}",
         "",
         "/-!",
-        f"# Materialized `TFlatFn` Slices for `{t.src_mod_sym}` (`{t.id}`)",
+        f"# Materialized `TFlatFn` Slices for `{flat_sym}` (`{t.id}`)",
         "",
         "Arch-free (`0` Amd64/Arm64 imports, `0` `MainHints`/`Spill`/`Live` imports)",
-        f"materialization of all `{t.fn_count}` functions of `{t.src_mod_sym}` into",
+        f"materialization of all `{flat_cnt}` functions of `{flat_sym}` into",
         f"`{len(t.slices)}` balanced slices (`fnSlice0..fnSlice{len(t.slices) - 1}`) with",
         f"per-function kernel `rfl` bridges (`{t.stem}FlatMod_fns_eq`, `{t.stem}FlatMod_eq`).",
         "-/",
@@ -276,11 +281,11 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         f"  let pfx := ns ++ `{t.stem}FlatMod",
         f"  let fnsNm := ns ++ `{t.stem}FlatFns",
         f"  let modNm := ns ++ `{t.stem}FlatMod",
-        f"  let srcModE := Lean.mkConst ``{t.src_mod_sym}",
+        f"  let srcModE := Lean.mkConst ``{flat_sym}",
         "  let srcModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE",
         "  let srcArr ← liftTermElabM <| peelListElems srcModFnsE",
         "  let tfs : List TFlatFn :=",
-        f"    {t.src_mod_sym}.fns.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩",
+        f"    {flat_sym}.fns.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩",
         "  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn",
         "  let fnTy := Lean.mkConst ``LeanQbe.T.Fn",
         "  let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy",
@@ -289,8 +294,8 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         "  let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false",
         "  if srcArr.size != fnConsts.length then",
         f'    throwError "Flat ({t.id}): srcArr {{srcArr.size}} != fnConsts {{fnConsts.length}}"',
-        f"  if srcArr.size != {t.fn_count} then",
-        f'    throwError "Flat ({t.id}): expected {t.fn_count} functions, got {{srcArr.size}}"',
+        f"  if srcArr.size != {flat_cnt} then",
+        f'    throwError "Flat ({t.id}): expected {flat_cnt} functions, got {{srcArr.size}}"',
         "  let flatArr := flatConsts.toArray",
         "  let fnArr := fnConsts.toArray",
         "  let slices : Array (Nat × Nat) :=",
@@ -367,8 +372,8 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         "",
         "end",
         "",
-        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{t.src_mod_sym}`. -/",
-        f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {t.src_mod_sym} :=",
+        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/",
+        f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {flat_sym} :=",
         "  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))",
         f"    {t.stem}FlatMod_fns_eq",
         "",
@@ -389,6 +394,8 @@ def render_flat_batch(
 ) -> str:
     """Render arch-free batch `<build_ns>/FlatB{batch_idx}.lean` for large (`> 160`-fn) modules."""
     ns = t.build_ns
+    flat_sym = t.prefix.tail_src_sym if t.prefix else t.src_mod_sym
+    flat_cnt = (t.fn_count - t.prefix.fn_count) if t.prefix else t.fn_count
     a0 = t.slices[slice_idxs[0]][0]
     b1 = t.slices[slice_idxs[-1]][1]
     batch_triples = [f"({si}, {t.slices[si][0]}, {t.slices[si][1]})" for si in slice_idxs]
@@ -410,7 +417,7 @@ def render_flat_batch(
         "/-!",
         f"# Materialized `TFlatFn` Batch `{batch_idx}/{n_batches}` (`[{a0}..{b1})`, `{b1 - a0}` fns)",
         "",
-        f"Arch-free slice materialization for `{t.src_mod_sym}` (`fnSlice{slice_idxs[0]}..`",
+        f"Arch-free slice materialization for `{flat_sym}` (`fnSlice{slice_idxs[0]}..`",
         f"`fnSlice{slice_idxs[-1]}`). Zero Amd64/Arm64 or `MainHints`/`Spill`/`Live` imports.",
         "-/",
         "",
@@ -449,12 +456,12 @@ def render_flat_batch(
         "run_cmd do",
         "  let ns ← getCurrNamespace",
         f"  let pfx := ns ++ `{t.stem}FlatB{batch_idx}",
-        f"  let srcModE := Lean.mkConst ``{t.src_mod_sym}",
+        f"  let srcModE := Lean.mkConst ``{flat_sym}",
         "  let srcModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE",
         "  let srcArr ← liftTermElabM <| peelListElems srcModFnsE",
-        f"  if srcArr.size != {t.fn_count} then",
-        f'    throwError "FlatB{batch_idx} ({t.id}): expected {t.fn_count} fns, got {{srcArr.size}}"',
-        f"  let subSrc := ({t.src_mod_sym}.fns.drop {a0}).take {b1 - a0}",
+        f"  if srcArr.size != {flat_cnt} then",
+        f'    throwError "FlatB{batch_idx} ({t.id}): expected {flat_cnt} fns, got {{srcArr.size}}"',
+        f"  let subSrc := ({flat_sym}.fns.drop {a0}).take {b1 - a0}",
         "  let tfs : List TFlatFn :=",
         "    subSrc.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩",
         "  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn",
@@ -513,6 +520,8 @@ def render_flat_batch(
 def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
     """Render arch-free `<build_ns>/Flat.lean` joining batched `FlatB0..FlatB{B-1}`."""
     ns = t.build_ns
+    flat_sym = t.prefix.tail_src_sym if t.prefix else t.src_mod_sym
+    flat_cnt = (t.fn_count - t.prefix.fn_count) if t.prefix else t.fn_count
     pub_imps = [
         "public import LeanQbe.T.Main",
         "public import LeanQbe.T.Flat",
@@ -529,9 +538,9 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
         "meta import LeanQbe.T.MainCertInline",
         "",
         "/-!",
-        f"# Materialized `TFlatFn` Hub for `{t.src_mod_sym}` (`{t.id}`)",
+        f"# Materialized `TFlatFn` Hub for `{flat_sym}` (`{t.id}`)",
         "",
-        f"Joins `{n_batches}` arch-free `FlatB*` batches (`{len(t.slices)}` slices, `{t.fn_count}` fns)",
+        f"Joins `{n_batches}` arch-free `FlatB*` batches (`{len(t.slices)}` slices, `{flat_cnt}` fns)",
         f"into `{t.stem}FlatMod` with `O(#slices)` proof `{t.stem}FlatMod_fns_eq`.",
         "-/",
         "",
@@ -556,7 +565,7 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
         "  let ns ← getCurrNamespace",
         f"  let fnsNm := ns ++ `{t.stem}FlatFns",
         f"  let modNm := ns ++ `{t.stem}FlatMod",
-        f"  let srcModE := Lean.mkConst ``{t.src_mod_sym}",
+        f"  let srcModE := Lean.mkConst ``{flat_sym}",
         "  let srcModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE",
         "  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn",
         "  let fnTy := Lean.mkConst ``LeanQbe.T.Fn",
@@ -610,8 +619,8 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
         "",
         "end",
         "",
-        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{t.src_mod_sym}`. -/",
-        f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {t.src_mod_sym} :=",
+        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/",
+        f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {flat_sym} :=",
         "  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))",
         f"    {t.stem}FlatMod_fns_eq",
         "",

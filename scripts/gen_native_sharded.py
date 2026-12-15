@@ -49,6 +49,8 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+import _gen_native_prefix as _pfx  # noqa: E402
+import _gen_native_sharded_render as _render  # noqa: E402
 from _gen_native_sharded_render import (  # noqa: E402, F401
     ARCH_CONFIGS,
     LICENSE_HEADER,
@@ -452,6 +454,9 @@ def load_manifest(
         fn_count = int(entry["fn_count"])
         if fn_count <= 0:
             raise ValueError(f"{tid}: fn_count must be > 0, got {fn_count}")
+        prefix_spec = _pfx.parse_prefix_spec(tid, entry.get("prefix"), fn_count)
+        slice_fn_count = (fn_count - prefix_spec.fn_count) if prefix_spec else fn_count
+        slice_src_sym = prefix_spec.tail_src_sym if prefix_spec else str(entry["src_mod_sym"])
         seg_size = int(entry.get("seg_size", DEFAULT_SEG_SIZE))
         flat_batch_size = int(entry.get("flat_batch_size", DEFAULT_FLAT_BATCH_SIZE))
 
@@ -466,9 +471,9 @@ def load_manifest(
 
         if raw_slices is not None:
             slices = tuple((int(pair[0]), int(pair[1])) for pair in raw_slices)
-            if not slices or slices[0][0] != 0 or slices[-1][1] != fn_count:
+            if not slices or slices[0][0] != 0 or slices[-1][1] != slice_fn_count:
                 raise ValueError(
-                    f"{tid}: explicit slices must start at 0 and end at fn_count={fn_count}"
+                    f"{tid}: explicit slices must start at 0 and end at fn_count={slice_fn_count}"
                 )
             for idx, (a, b) in enumerate(slices):
                 if a >= b:
@@ -477,7 +482,7 @@ def load_manifest(
                     raise ValueError(
                         f"{tid}: non-contiguous slices at {idx}: {slices[idx - 1]} -> ({a}, {b})"
                     )
-            if raw_weights is not None and len(raw_weights) == fn_count:
+            if raw_weights is not None and len(raw_weights) == slice_fn_count:
                 resolved_dir_counts = [int(w) for w in raw_weights]
         elif use_auto_slice:
             if raw_weights is not None:
@@ -485,12 +490,12 @@ def load_manifest(
             else:
                 src_root = _find_src_root(manifest_path, repo_root, str(entry["src_mod"]))
                 fn_ws = resolve_module_fn_weights(
-                    src_root, str(entry["src_mod"]), str(entry["src_mod_sym"])
+                    src_root, str(entry["src_mod"]), slice_src_sym
                 )
                 dir_counts = [w for _, w in fn_ws]
-            if len(dir_counts) != fn_count:
+            if len(dir_counts) != slice_fn_count:
                 raise ValueError(
-                    f"{tid}: auto_slice got {len(dir_counts)} fn weights != fn_count={fn_count}"
+                    f"{tid}: auto_slice got {len(dir_counts)} fn weights != fn_count={slice_fn_count}"
                 )
             resolved_dir_counts = dir_counts
             max_seg_dirs = int(entry.get("max_seg_dirs", DEFAULT_MAX_SEG_DIRS))
@@ -506,7 +511,7 @@ def load_manifest(
                 n_image_shards=n_img_opt,
             )
         else:
-            slices = partition_even_ranges(fn_count, seg_size)
+            slices = partition_even_ranges(slice_fn_count, seg_size)
 
         n_segs = len(slices)
         raw_groups = entry.get("image_groups")
@@ -532,6 +537,8 @@ def load_manifest(
             multi_file = max(est_x64, est_arm) > threshold
         else:
             raise ValueError(f"{tid}: multi_file_image must be bool or 'auto', got {raw_mfi!r}")
+        if prefix_spec is not None and not multi_file:
+            raise ValueError(f"{tid}: prefix reuse requires multi_file_image=True")
 
         exports = tuple(str(e) for e in entry.get("exports", []))
         if not exports:
@@ -555,9 +562,12 @@ def load_manifest(
             )
 
         n_shards = len(image_groups)
+        total_shards = (prefix_spec.image_shards + n_shards) if prefix_spec else n_shards
         sk_files = max(1, min(int(entry.get("sk_files", max(1, math.ceil(n_shards / 4)))), n_shards))
-        enc_files = max(1, min(int(entry.get("enc_files", sk_files)), n_shards))
-        chk_files = max(1, min(int(entry.get("chk_files", max(1, math.ceil(n_shards / 2)))), n_shards))
+        enc_files = max(1, min(int(entry.get("enc_files", sk_files)), total_shards))
+        chk_files = max(
+            1, min(int(entry.get("chk_files", max(1, math.ceil(total_shards / 2)))), total_shards)
+        )
         x64_sort_shards = int(entry.get("x64_sort_shards", 0))
         if x64_sort_shards < 0:
             raise ValueError(f"{tid}: x64_sort_shards must be >= 0")
@@ -641,6 +651,10 @@ def load_manifest(
         inline_sk_into_meta = bool(entry.get("inline_sk_into_meta", False))
         if inline_sk_into_meta:
             sk_files = 0
+        if prefix_spec is not None and (inline_sk_into_meta or seg_batch_groups):
+            raise ValueError(
+                f"{tid}: prefix reuse is not compatible with inline_sk_into_meta or seg_batches"
+            )
 
         targets.append(
             TargetSpec(
@@ -681,6 +695,7 @@ def load_manifest(
                 seg_batch_groups=seg_batch_groups,
                 inline_sk_into_meta=inline_sk_into_meta,
                 x64_sort_files=x64_sort_files,
+                prefix=prefix_spec,
             )
         )
     return threshold, tuple(targets)
@@ -719,8 +734,18 @@ def plan_target_files(
         )
 
     # 2. Per-arch shards & top-level realization
-    n_shards = len(t.image_groups)
-    sk_groups = () if t.inline_sk_into_meta else group_indices_even(n_shards, t.sk_files)
+    pfx = t.prefix
+    n_tail_shards = len(t.image_groups)
+    n_pfx_shards = pfx.image_shards if pfx else 0
+    n_shards = n_pfx_shards + n_tail_shards
+    sk_groups = (
+        ()
+        if t.inline_sk_into_meta
+        else tuple(
+            tuple(n_pfx_shards + j for j in grp)
+            for grp in group_indices_even(n_tail_shards, t.sk_files)
+        )
+    )
     enc_groups = group_indices_even(n_shards, t.enc_files)
     chk_groups = group_indices_even(n_shards, t.chk_files)
     enc_file_of_shard = {j: fi for fi, grp in enumerate(enc_groups) for j in grp}
@@ -729,7 +754,12 @@ def plan_target_files(
         arch = ARCH_CONFIGS[arch_key]
         base_mod = t.native_ns(arch)
 
-        files.append((ns_to_rel_path(f"{base_mod}.Bounds"), render_bounds(t, arch, manifest_label)))
+        bounds_txt = (
+            _pfx.render_prefix_bounds(_render, t, arch, manifest_label)
+            if pfx
+            else render_bounds(t, arch, manifest_label)
+        )
+        files.append((ns_to_rel_path(f"{base_mod}.Bounds"), bounds_txt))
 
         if t.seg_batch_groups:
             for bi, seg_idxs in enumerate(t.seg_batch_groups):
@@ -752,7 +782,12 @@ def plan_target_files(
                     )
                 )
 
-        files.append((ns_to_rel_path(f"{base_mod}.Cert"), render_cert(t, arch, manifest_label)))
+        cert_txt = (
+            _pfx.render_prefix_cert(_render, t, arch, manifest_label)
+            if pfx
+            else render_cert(t, arch, manifest_label)
+        )
+        files.append((ns_to_rel_path(f"{base_mod}.Cert"), cert_txt))
 
         if t.multi_file_image:
             if not t.inline_sk_into_meta:
@@ -763,12 +798,12 @@ def plan_target_files(
                             render_sk_shard(t, arch, fi, len(sk_groups), grp, manifest_label),
                         )
                     )
-            files.append(
-                (
-                    ns_to_rel_path(f"{base_mod}.Meta"),
-                    render_meta(t, arch, len(sk_groups), n_shards, manifest_label),
-                )
+            meta_txt = (
+                _pfx.render_prefix_meta(_render, t, arch, len(sk_groups), manifest_label)
+                if pfx
+                else render_meta(t, arch, len(sk_groups), n_shards, manifest_label)
             )
+            files.append((ns_to_rel_path(f"{base_mod}.Meta"), meta_txt))
             if arch.key == "amd64" and t.x64_sort_shards > 0:
                 sort_groups = group_indices_even(t.x64_sort_shards, t.x64_sort_files)
                 for fi, grp in enumerate(sort_groups):
@@ -781,12 +816,14 @@ def plan_target_files(
                         )
                     )
             for fi, grp in enumerate(enc_groups):
-                files.append(
-                    (
-                        ns_to_rel_path(f"{base_mod}.Enc{fi}"),
-                        render_enc_shard(t, arch, fi, len(enc_groups), grp, manifest_label),
+                enc_txt = (
+                    _pfx.render_prefix_enc_shard(
+                        _render, t, arch, fi, len(enc_groups), grp, manifest_label
                     )
+                    if pfx
+                    else render_enc_shard(t, arch, fi, len(enc_groups), grp, manifest_label)
                 )
+                files.append((ns_to_rel_path(f"{base_mod}.Enc{fi}"), enc_txt))
             files.append(
                 (
                     ns_to_rel_path(f"{base_mod}.Lit"),
@@ -794,22 +831,26 @@ def plan_target_files(
                 )
             )
             for fi, grp in enumerate(chk_groups):
-                files.append(
-                    (
-                        ns_to_rel_path(f"{base_mod}.Chk{fi}"),
-                        render_chk_shard(
-                            t, arch, fi, len(chk_groups), grp, enc_file_of_shard, manifest_label
-                        ),
+                chk_txt = (
+                    _pfx.render_prefix_chk_shard(
+                        _render, t, arch, fi, len(chk_groups), grp, enc_file_of_shard, manifest_label
+                    )
+                    if pfx
+                    else render_chk_shard(
+                        t, arch, fi, len(chk_groups), grp, enc_file_of_shard, manifest_label
                     )
                 )
-            files.append(
-                (
-                    ns_to_rel_path(base_mod),
-                    render_native_top_sharded(
-                        t, arch, len(sk_groups), len(chk_groups), n_shards, manifest_label
-                    ),
+                files.append((ns_to_rel_path(f"{base_mod}.Chk{fi}"), chk_txt))
+            top_txt = (
+                _pfx.render_prefix_native_top_sharded(
+                    _render, t, arch, len(sk_groups), len(chk_groups), manifest_label
+                )
+                if pfx
+                else render_native_top_sharded(
+                    t, arch, len(sk_groups), len(chk_groups), n_shards, manifest_label
                 )
             )
+            files.append((ns_to_rel_path(base_mod), top_txt))
         else:
             files.append(
                 (

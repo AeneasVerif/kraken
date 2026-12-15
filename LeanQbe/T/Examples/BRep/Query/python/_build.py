@@ -36,6 +36,7 @@ import concurrent.futures
 import hashlib
 import importlib.util
 import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -51,8 +52,62 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v2"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v5"
 MAX_COMPILE_WORKERS = 4
+
+VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
+    (
+        "pure_gpr_full",
+        "verified_brep_pure_gpr_full_x64",
+        "LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean",
+    ),
+    (
+        "constraints_solve",
+        "verified_brep_constraints_solve_x64",
+        "LeanQbe/T/Examples/BRep/Query/Amd64/NativeConstraintsSolve.lean",
+    ),
+    (
+        "step_export",
+        "verified_brep_step_export_x64",
+        "LeanQbe/T/Examples/BRep/Amd64/NativeBRepStepExport.lean",
+    ),
+    (
+        "validmap2d_cert",
+        "verified_brep_validmap2d_cert_x64",
+        "LeanQbe/T/Examples/BRep/Amd64/NativeValidMap2DCert.lean",
+    ),
+    (
+        "slvs1_krawczyk",
+        "verified_slvs1_krawczyk_x64",
+        "LeanQbe/T/Examples/NumOpt/Amd64/NativeSlvs1Krawczyk.lean",
+    ),
+    (
+        "rur_nfp",
+        "verified_brep_rur_nfp_x64",
+        "LeanQbe/T/Examples/BRep/Amd64/NativeBRepRurNfp.lean",
+    ),
+)
+
+VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
+    "LeanQbe/T/Examples/BRep/Src/PureGprFull.lean",
+    "LeanQbe/T/Examples/BRep/Src/Tier0.lean",
+    "LeanQbe/T/Examples/BRep/Src/CertCheck.lean",
+    "LeanQbe/T/Examples/BRep/Src/CertCheckV2.lean",
+    "LeanQbe/T/Examples/BRep/Src/PointInFace.lean",
+    "LeanQbe/T/Examples/BRep/Src/QuadricSurf.lean",
+    "LeanQbe/T/Examples/BRep/Src/UvArrange.lean",
+    "LeanQbe/T/Examples/BRep/Src/ShellExport.lean",
+    "LeanQbe/T/Examples/BRep/Src/TopoName.lean",
+    "LeanQbe/T/Examples/BRep/Src/StepExport.lean",
+    "LeanQbe/T/Examples/BRep/Src/NumFieldPrim.lean",
+    "LeanQbe/T/Examples/BRep/Src/RurNfpMod.lean",
+    "LeanQbe/T/Examples/BRep/Query/Src/ConstraintsSolve.lean",
+    "LeanQbe/T/Examples/BRep/Query/Src/ValidMap2DCert.lean",
+    "LeanQbe/T/Examples/BRep/Query/Src/RurCheck.lean",
+    "LeanQbe/T/Examples/NumOpt/Slvs/Src/KrawczykCheck.lean",
+    "LeanQbe/T/Examples/Flint/Src/FmpqPoly.lean",
+    "LeanQbe/T/Examples/Flint/Src/QqbarRoots.lean",
+)
 
 FLINT_VR_EXPORTED_SYMS = (
     "flint_vr_isolate_factors_i64",
@@ -237,14 +292,26 @@ def _flint_source_paths(repo_root: Path, include_solve: bool) -> list[Path]:
     return paths
 
 
-def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
+def ensure_flint_vr_pic_archive(
+    force: bool = False,
+    rur_nfp_obj: Path | None = None,
+    use_asan: bool = False,
+) -> tuple[Path, str]:
     """Build or return cached symbol-isolated `-fPIC` `libflint_vr_pic_<hash>.a`."""
     repo_root = detect_repo_root()
     cache_dir = resolve_cache_dir(repo_root)
     include_solve = has_flint_solve_sources()
     exported_syms = FLINT_EXPORTED_SYMS if include_solve else FLINT_VR_EXPORTED_SYMS
-    tag = "flint_vr_solve_pic_O2" if include_solve else "flint_vr_pic_O2"
+    use_rur_x64 = include_solve and rur_nfp_obj is not None and rur_nfp_obj.is_file()
+    base_tag = (
+        ("flint_vr_solve_rurx64_pic_O2" if use_rur_x64 else "flint_vr_solve_pic_O2")
+        if include_solve
+        else "flint_vr_pic_O2"
+    )
+    tag = f"{base_tag}_asan" if use_asan else base_tag
     src_paths = _flint_source_paths(repo_root, include_solve=include_solve)
+    if use_rur_x64 and rur_nfp_obj is not None:
+        src_paths.append(rur_nfp_obj)
     flint_hash = _hash_files(tag, src_paths)
 
     archive_path = cache_dir / f"libflint_vr_pic_{flint_hash}.a"
@@ -279,6 +346,11 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
             encoding="utf-8",
         )
 
+        san_flags = (
+            ["-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+            if use_asan
+            else []
+        )
         strict_flags = [
             "-std=c11",
             "-O2",
@@ -288,6 +360,7 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
             "-Werror",
             "-Wpedantic",
             "-Wno-unused-but-set-variable",
+            *san_flags,
             f"-I{c0_h_dir}",
             f"-I{tmp_dir}",
             f"-I{QUERY_RUNTIME_DIR}",
@@ -311,6 +384,7 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
                     "-std=c11",
                     "-O2",
                     "-fPIC",
+                    *san_flags,
                     f"-I{c0_h_dir}",
                     f"-I{tmp_dir}",
                     "-c",
@@ -346,6 +420,8 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
                 "-Wextra",
                 "-Werror",
                 "-Wpedantic",
+                *(["-DFLINT_SOLVE_LINK_VERIFIED_RUR_X64"] if use_rur_x64 else []),
+                *san_flags,
                 f"-I{c0_h_dir}",
                 f"-I{tmp_dir}",
                 f"-I{QUERY_RUNTIME_DIR}",
@@ -372,6 +448,8 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
                 fut.result()
 
         objs = [str(obj) for _, obj in compile_jobs]
+        if use_rur_x64 and rur_nfp_obj is not None:
+            objs.append(str(rur_nfp_obj))
         merged_o = tmp_dir / "flint_vr_merged.o"
         isolated_o = tmp_dir / "flint_vr_isolated.o"
         keep_file = tmp_dir / "keep_syms.txt"
@@ -389,7 +467,12 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
 
         nm_res = _run_cmd(["nm", "--defined-only", "-g", str(isolated_o)])
         exported = [line.split()[-1] for line in nm_res.stdout.splitlines() if line.strip()]
-        bad = [s for s in exported if s not in exported_syms]
+        bad = [
+            s
+            for s in exported
+            if s not in exported_syms
+            and not (use_asan and (s.startswith("__asan") or s.startswith("__ubsan")))
+        ]
         missing = [s for s in exported_syms if s not in exported]
         if bad or missing:
             raise RuntimeError(
@@ -407,9 +490,109 @@ def ensure_flint_vr_pic_archive(force: bool = False) -> tuple[Path, str]:
     return archive_path, flint_hash
 
 
+def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
+    paths: list[Path] = [repo_root / "scripts" / "EmitBRepAsm.lean"]
+    olean_root = repo_root / ".lake" / "build" / "lib" / "lean"
+    for _, _, rel in VERIFIED_X64_TARGETS:
+        p = repo_root / rel
+        if p.is_file():
+            paths.append(p)
+        lit = p.with_suffix("") / "Lit.lean"
+        if lit.is_file():
+            paths.append(lit)
+        # Hash compiled .olean artifacts (which hold the actual verified machine-code bytes)
+        # so recompiling any verified target invalidates the emitted .o cache.
+        rel_path = Path(rel)
+        top_olean = olean_root / rel_path.with_suffix(".olean")
+        if top_olean.is_file():
+            paths.append(top_olean)
+        lit_olean = olean_root / rel_path.with_suffix("") / "Lit.olean"
+        if lit_olean.is_file():
+            paths.append(lit_olean)
+    for src_rel in VERIFIED_X64_C0_SOURCES:
+        sp = repo_root / src_rel
+        if sp.is_file():
+            paths.append(sp)
+    return paths
+
+
+def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
+    """Emit (or reuse cached) kernel-verified relocation-free SysV x86-64 `.o` objects."""
+    repo_root = detect_repo_root()
+    cache_dir = resolve_cache_dir(repo_root)
+
+    prebuilt_dir = os.environ.get("PYBREP_VERIFIED_X64_OBJ_DIR", "").strip()
+    if prebuilt_dir and not force:
+        pdir = Path(prebuilt_dir).expanduser()
+        cand = [pdir / f"{stem}.o" for _, stem, _ in VERIFIED_X64_TARGETS]
+        if all(p.is_file() for p in cand):
+            vhash = _hash_files("verified_x64_prebuilt", cand)
+            return cand, vhash
+
+    src_paths = _verified_x64_source_paths(repo_root)
+    vhash = _hash_files("verified_x64_objs_v1", src_paths)
+    obj_dir = cache_dir / f"verified_x64_{vhash}"
+    cached_objs = [obj_dir / f"{stem}.o" for _, stem, _ in VERIFIED_X64_TARGETS]
+    if not force and all(p.is_file() for p in cached_objs):
+        return cached_objs, vhash
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"verified_x64_{vhash}_", dir=str(cache_dir)))
+    try:
+        targets_csv = ",".join(t for t, _, _ in VERIFIED_X64_TARGETS)
+        emit_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitBRepAsm.lean"),
+            "--targets",
+            targets_csv,
+            "--out-dir",
+            str(tmp_dir),
+        ]
+        proc = subprocess.run(
+            emit_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 emission failed (rc={proc.returncode}): {' '.join(emit_cmd)}\n"
+                f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+            )
+
+        asm_jobs: list[tuple[list[str], Path]] = []
+        for _, stem, _ in VERIFIED_X64_TARGETS:
+            s_path = tmp_dir / f"{stem}.S"
+            o_path = tmp_dir / f"{stem}.o"
+            if not s_path.is_file():
+                raise RuntimeError(f"EmitBRepAsm.lean did not produce expected file: {s_path}")
+            asm_jobs.append((["gcc", "-c", str(s_path), "-o", str(o_path)], o_path))
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_COMPILE_WORKERS) as pool:
+            futs = [pool.submit(_run_cmd, cmd) for cmd, _ in asm_jobs]
+            for fut in futs:
+                fut.result()
+
+        obj_dir.mkdir(mode=0o700, exist_ok=True)
+        for _, stem, _ in VERIFIED_X64_TARGETS:
+            src_o = tmp_dir / f"{stem}.o"
+            dst_o = obj_dir / f"{stem}.o"
+            tmp_o = obj_dir / f".{stem}.{os.getpid()}.tmp.o"
+            shutil.copy2(src_o, tmp_o)
+            os.replace(tmp_o, dst_o)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    return cached_objs, vhash
+
+
 def ensure_bridge_library(
     use_flint_vr: bool | None = None,
     force: bool = False,
+    use_verified_x64: bool | None = None,
 ) -> Path:
     """Build or return cached `libpybrep_bridge_<hash>.so`."""
     override = os.environ.get("PYBREP_BRIDGE_SO", "").strip()
@@ -425,6 +608,9 @@ def ensure_bridge_library(
                     "flint_vr_enabled": True,
                     "flint_solve_enabled": True,
                     "flint_archive": None,
+                    "verified_x64_enabled": True,
+                    "verified_x64_objs": [],
+                    "opt_level": "override",
                     "cache_hit": True,
                 }
             )
@@ -432,15 +618,40 @@ def ensure_bridge_library(
 
     if use_flint_vr is None:
         use_flint_vr = os.environ.get("PYBREP_NO_FLINT_VR", "0") != "1"
+    if use_verified_x64 is None:
+        is_x64 = platform.machine().lower() in ("x86_64", "amd64")
+        use_verified_x64 = is_x64 and (os.environ.get("PYBREP_NO_VERIFIED_X64", "0") != "1")
+
+    opt_level = os.environ.get("PYBREP_OPT_LEVEL", "2").strip()
+    if opt_level not in ("0", "1", "2", "3"):
+        opt_level = "2"
+    use_asan = os.environ.get("PYBREP_ASAN", "0") == "1"
 
     cache_dir = resolve_cache_dir()
+    verified_objs: list[Path] = []
+    bridge_verified_objs: list[Path] = []
+    rur_nfp_obj: Path | None = None
+    verified_tag = "no_x64"
+    if use_verified_x64:
+        verified_objs, vhash = ensure_verified_x64_objects(force=force)
+        verified_tag = f"x64_{vhash}"
+        for vo in verified_objs:
+            if vo.name == "verified_brep_rur_nfp_x64.o":
+                rur_nfp_obj = vo
+            else:
+                bridge_verified_objs.append(vo)
+
     flint_archive: Path | None = None
     flint_tag = "no_flint_vr"
     use_flint_solve = False
     if use_flint_vr:
-        flint_archive, flint_hash = ensure_flint_vr_pic_archive(force=force)
+        flint_archive, flint_hash = ensure_flint_vr_pic_archive(
+            force=force, rur_nfp_obj=rur_nfp_obj, use_asan=use_asan
+        )
         use_flint_solve = has_flint_solve_sources()
         flint_tag = f"flint_vr_{'solve_' if use_flint_solve else ''}{flint_hash}"
+
+    build_tag = f"{flint_tag}_{verified_tag}_O{opt_level}{'_asan' if use_asan else ''}"
 
     v02_bridge_c = PYTHON_DIR / "pybrep_bridge_v02.c"
     has_v02_c = v02_bridge_c.is_file()
@@ -451,6 +662,7 @@ def ensure_bridge_library(
         BREP_RUNTIME_DIR / "brep_exact_core.c",
         QUERY_RUNTIME_DIR / "constraints_solve.h",
         QUERY_RUNTIME_DIR / "constraints_solve.c",
+        QUERY_RUNTIME_DIR / "constraints_solve_verified_x64.inc",
         QUERY_RUNTIME_DIR / "query_runtime_helpers.h",
         QUERY_RUNTIME_DIR / "flint_valid_range.h",
         PYTHON_DIR / "pybrep_bridge.c",
@@ -460,7 +672,7 @@ def ensure_bridge_library(
     if has_v02_c:
         bridge_sources.append(v02_bridge_c)
 
-    bridge_hash = _hash_files(flint_tag, bridge_sources)
+    bridge_hash = _hash_files(build_tag, bridge_sources)
     so_path = cache_dir / f"libpybrep_bridge_{bridge_hash}.so"
 
     _LAST_BUILD_INFO.clear()
@@ -472,6 +684,10 @@ def ensure_bridge_library(
             "flint_vr_enabled": bool(use_flint_vr),
             "flint_solve_enabled": bool(use_flint_solve),
             "flint_archive": str(flint_archive) if flint_archive is not None else None,
+            "verified_x64_enabled": bool(use_verified_x64),
+            "verified_x64_objs": [str(p) for p in verified_objs],
+            "opt_level": f"-O{opt_level}",
+            "asan": bool(use_asan),
             "cache_hit": bool(so_path.is_file() and not force),
         }
     )
@@ -487,6 +703,31 @@ def ensure_bridge_library(
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=1")
         else:
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=0")
+
+        x64_core_defs = ["-DBREP_LINK_VERIFIED_X64"] if use_verified_x64 else []
+        x64_cs_defs = ["-DBQ_LINK_VERIFIED_X64"] if use_verified_x64 else []
+        x64_bridge_defs = (
+            [
+                "-DBREP_LINK_VERIFIED_X64",
+                "-DBQ_LINK_VERIFIED_X64",
+                "-DBREP_LINK_VERIFIED_STEP_X64",
+                "-DBREP_LINK_VERIFIED_VM2D_X64",
+                "-DBREP_LINK_VERIFIED_SLVS1_X64",
+                *(
+                    ["-DBREP_LINK_VERIFIED_RUR_NFP_X64"]
+                    if (use_flint_vr and use_flint_solve and rur_nfp_obj is not None)
+                    else []
+                ),
+            ]
+            if use_verified_x64
+            else []
+        )
+        san_flags = (
+            ["-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+            if use_asan
+            else []
+        )
+        opt_flag = f"-O{opt_level}"
         inc_flags = [f"-I{BREP_RUNTIME_DIR}", f"-I{QUERY_RUNTIME_DIR}"]
 
         core_o = tmp_dir / "brep_exact_core.o"
@@ -498,11 +739,13 @@ def ensure_bridge_library(
             [
                 "gcc",
                 "-std=c11",
-                "-O2",
+                opt_flag,
                 "-fPIC",
                 "-Wall",
                 "-Wextra",
                 "-Wno-unused-function",
+                *san_flags,
+                *x64_core_defs,
                 *inc_flags,
                 "-c",
                 str(BREP_RUNTIME_DIR / "brep_exact_core.c"),
@@ -512,12 +755,14 @@ def ensure_bridge_library(
             [
                 "gcc",
                 "-std=c11",
-                "-O2",
+                opt_flag,
                 "-fPIC",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                *san_flags,
                 *vr_defs,
+                *x64_cs_defs,
                 *inc_flags,
                 "-c",
                 str(QUERY_RUNTIME_DIR / "constraints_solve.c"),
@@ -527,12 +772,14 @@ def ensure_bridge_library(
             [
                 "gcc",
                 "-std=c11",
-                "-O2",
+                opt_flag,
                 "-fPIC",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                *san_flags,
                 *vr_defs,
+                *x64_bridge_defs,
                 *inc_flags,
                 "-c",
                 str(PYTHON_DIR / "pybrep_bridge.c"),
@@ -545,12 +792,14 @@ def ensure_bridge_library(
                 [
                     "gcc",
                     "-std=c11",
-                    "-O2",
+                    opt_flag,
                     "-fPIC",
                     "-Wall",
                     "-Wextra",
                     "-Werror",
+                    *san_flags,
                     *vr_defs,
+                    *x64_core_defs,
                     *inc_flags,
                     "-c",
                     str(v02_bridge_c),
@@ -569,12 +818,15 @@ def ensure_bridge_library(
             "gcc",
             "-shared",
             "-fPIC",
+            *(["-fsanitize=address,undefined"] if use_asan else []),
             str(core_o),
             str(cs_o),
             str(br_o),
         ]
         if has_v02_c:
             link_cmd.append(str(br_v02_o))
+        for vo in bridge_verified_objs:
+            link_cmd.append(str(vo))
         if flint_archive is not None:
             link_cmd.append(str(flint_archive))
         link_cmd.extend(["-lpthread", "-lm", "-o", str(tmp_so)])

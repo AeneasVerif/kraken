@@ -418,6 +418,65 @@ class _PybFlintGbInfo(ctypes.Structure):
     ]
 
 
+class _PybVm2dFiber(ctypes.Structure):
+    _fields_ = [
+        ("u_lo", ctypes.c_uint32),
+        ("u_hi", ctypes.c_uint32),
+        ("u_sample", ctypes.c_uint32),
+        ("proj_nonzero", ctypes.c_uint32),
+        ("pad0", ctypes.c_uint32),
+        ("pad1", ctypes.c_uint32),
+        ("pad2", ctypes.c_uint32),
+        ("pad3", ctypes.c_uint32),
+    ]
+
+
+class _PybVm2dCell(ctypes.Structure):
+    _fields_ = [
+        ("u_lo", ctypes.c_uint32),
+        ("u_hi", ctypes.c_uint32),
+        ("v_lo", ctypes.c_uint32),
+        ("v_hi", ctypes.c_uint32),
+        ("u_sample", ctypes.c_uint32),
+        ("v_sample", ctypes.c_uint32),
+        ("fiber_idx", ctypes.c_uint32),
+        ("status", ctypes.c_uint32),
+        ("sample_valid", ctypes.c_uint32),
+        ("barriers_nonzero", ctypes.c_uint32),
+        ("pad0", ctypes.c_uint32),
+        ("pad1", ctypes.c_uint32),
+    ]
+
+
+class _PybVerifiedX64Stats(ctypes.Structure):
+    _fields_ = [
+        ("active_mask", ctypes.c_uint32),
+        ("total_distinct_syms", ctypes.c_uint32),
+        ("total_calls", ctypes.c_uint64),
+        ("pure_gpr_fn_mask", ctypes.c_uint64),
+        ("pure_gpr_distinct", ctypes.c_uint32),
+        ("pad0", ctypes.c_uint32),
+        ("pure_gpr_calls", ctypes.c_uint64),
+        ("cs_fn_mask", ctypes.c_uint64),
+        ("cs_distinct", ctypes.c_uint32),
+        ("pad1", ctypes.c_uint32),
+        ("cs_calls", ctypes.c_uint64),
+        ("cs_fallbacks", ctypes.c_uint64),
+        ("step_fn_mask", ctypes.c_uint64),
+        ("step_distinct", ctypes.c_uint32),
+        ("pad2", ctypes.c_uint32),
+        ("step_calls", ctypes.c_uint64),
+        ("vm2d_fn_mask", ctypes.c_uint64),
+        ("vm2d_distinct", ctypes.c_uint32),
+        ("pad3", ctypes.c_uint32),
+        ("vm2d_calls", ctypes.c_uint64),
+        ("slvs1_fn_mask", ctypes.c_uint64),
+        ("slvs1_distinct", ctypes.c_uint32),
+        ("pad4", ctypes.c_uint32),
+        ("slvs1_calls", ctypes.c_uint64),
+    ]
+
+
 _PRED_CB_TYPE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int64, ctypes.c_int64)
 
 _LIB_LOCK = threading.Lock()
@@ -593,6 +652,54 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
         ctypes.POINTER(_PybFlintGbInfo),
     ]
     lib.pyb_flint_buchberger_elim_i64.restype = c_i32
+
+    lib.pyb_verified_x64_active_mask.argtypes = []
+    lib.pyb_verified_x64_active_mask.restype = c_u32
+    lib.pyb_verified_x64_stats.argtypes = [c_vp, ctypes.POINTER(_PybVerifiedX64Stats)]
+    lib.pyb_verified_x64_stats.restype = None
+    lib.pyb_verified_x64_stats_reset.argtypes = [c_vp]
+    lib.pyb_verified_x64_stats_reset.restype = None
+
+    lib.pyb_export_step_canonical_x64.argtypes = [
+        c_vp,
+        ctypes.POINTER(ctypes.c_uint8),
+        c_sz,
+        ctypes.POINTER(c_sz),
+    ]
+    lib.pyb_export_step_canonical_x64.restype = c_i32
+
+    lib.pyb_check_vm2d_cell_bounds.argtypes = [ctypes.POINTER(_PybVm2dCell)]
+    lib.pyb_check_vm2d_cell_bounds.restype = c_u64
+    lib.pyb_check_vm2d_fiber_partition.argtypes = [
+        ctypes.POINTER(_PybVm2dFiber),
+        c_u64,
+        c_u64,
+        c_u64,
+    ]
+    lib.pyb_check_vm2d_fiber_partition.restype = c_u64
+    lib.pyb_check_vm2d_cover_all.argtypes = [
+        ctypes.POINTER(_PybVm2dFiber),
+        c_u64,
+        ctypes.POINTER(_PybVm2dCell),
+        c_u64,
+        c_u64,
+        c_u64,
+    ]
+    lib.pyb_check_vm2d_cover_all.restype = c_u64
+
+    lib.pyb_slvs1_expected_bytes.argtypes = [c_u64] * 6
+    lib.pyb_slvs1_expected_bytes.restype = c_u64
+    lib.pyb_slvs1_scratch_bytes.argtypes = [c_u64] * 4
+    lib.pyb_slvs1_scratch_bytes.restype = c_u64
+    lib.pyb_slvs1_check_krawczyk_iv64.argtypes = [
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+        ctypes.POINTER(ctypes.c_uint8),
+        c_u64,
+    ]
+    lib.pyb_slvs1_check_krawczyk_iv64.restype = c_u64
     return lib
 
 
@@ -1360,6 +1467,7 @@ def backend_info() -> dict[str, Any]:
     lib = _get_lib()
     caps = int(lib.pyb_capabilities())
     max_deg = int(lib.pyb_max_field_deg())
+    x64_mask = int(lib.pyb_verified_x64_active_mask())
     info = _build.get_build_info()
     return {
         "capabilities": caps,
@@ -1368,12 +1476,211 @@ def backend_info() -> dict[str, Any]:
         "flint_solve_active": bool(caps & _CAP_FLINT_SOLVE),
         "nf_primitive_active": bool(caps & _CAP_NF_PRIMITIVE),
         "max_field_deg": max_deg,
+        "verified_x64_active": bool(x64_mask != 0),
+        "verified_x64_active_mask": x64_mask,
+        "verified_x64_images": {
+            "pure_gpr_full": bool(x64_mask & (1 << 0)),
+            "constraints_solve": bool(x64_mask & (1 << 1)),
+            "step_export": bool(x64_mask & (1 << 2)),
+            "validmap2d_cert": bool(x64_mask & (1 << 3)),
+            "slvs1_krawczyk": bool(x64_mask & (1 << 4)),
+            "rur_nfp": bool(x64_mask & (1 << 5)),
+        },
         "so_path": info.get("so_path"),
         "flint_archive": info.get("flint_archive"),
         "cache_dir": info.get("cache_dir"),
         "bridge_hash": info.get("bridge_hash"),
         "cache_hit": info.get("cache_hit"),
     }
+
+
+def verified_x64_stats() -> dict[str, Any]:
+    """Return live verified x86-64 machine-code symbol invocation statistics."""
+    lib = _get_lib()
+    ctx = _get_ctx()
+    st = _PybVerifiedX64Stats()
+    lib.pyb_verified_x64_stats(ctx, ctypes.byref(st))
+    return {
+        "active_mask": int(st.active_mask),
+        "total_distinct_syms": int(st.total_distinct_syms),
+        "total_calls": int(st.total_calls),
+        "pure_gpr_full": {
+            "active": bool(st.active_mask & (1 << 0)),
+            "fn_mask": int(st.pure_gpr_fn_mask),
+            "distinct_syms": int(st.pure_gpr_distinct),
+            "calls": int(st.pure_gpr_calls),
+        },
+        "constraints_solve": {
+            "active": bool(st.active_mask & (1 << 1)),
+            "fn_mask": int(st.cs_fn_mask),
+            "distinct_syms": int(st.cs_distinct),
+            "calls": int(st.cs_calls),
+            "fallbacks": int(st.cs_fallbacks),
+        },
+        "step_export": {
+            "active": bool(st.active_mask & (1 << 2)),
+            "fn_mask": int(st.step_fn_mask),
+            "distinct_syms": int(st.step_distinct),
+            "calls": int(st.step_calls),
+        },
+        "validmap2d_cert": {
+            "active": bool(st.active_mask & (1 << 3)),
+            "fn_mask": int(st.vm2d_fn_mask),
+            "distinct_syms": int(st.vm2d_distinct),
+            "calls": int(st.vm2d_calls),
+        },
+        "slvs1_krawczyk": {
+            "active": bool(st.active_mask & (1 << 4)),
+            "fn_mask": int(st.slvs1_fn_mask),
+            "distinct_syms": int(st.slvs1_distinct),
+            "calls": int(st.slvs1_calls),
+        },
+        "rur_nfp": {
+            "active": bool(st.active_mask & (1 << 5)),
+        },
+    }
+
+
+def _require_uint_range(val: Any, name: str, max_val: int) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name} must be a non-bool integer, got {type(val).__name__}")
+    if val < 0 or val > max_val:
+        raise ValueError(f"{name} out of range [0, {max_val}]: {val}")
+    return val
+
+
+def reset_verified_x64_stats() -> None:
+    """Reset live verified x86-64 machine-code invocation counters."""
+    lib = _get_lib()
+    ctx = _get_ctx()
+    lib.pyb_verified_x64_stats_reset(ctx)
+
+
+def check_vm2d_cell_bounds(
+    u_lo: int,
+    u_hi: int,
+    v_lo: int,
+    v_hi: int,
+    u_sample: int,
+    v_sample: int,
+    fiber_idx: int,
+    status: int,
+    sample_valid: int,
+    barriers_nonzero: int = 1,
+) -> bool:
+    """Invoke kernel-verified x86-64 `bq_check_vm2d_cell_bounds` live on silicon."""
+    lib = _get_lib()
+    cell = _PybVm2dCell(
+        u_lo=_require_uint_range(u_lo, "u_lo", 0xFFFFFFFF),
+        u_hi=_require_uint_range(u_hi, "u_hi", 0xFFFFFFFF),
+        v_lo=_require_uint_range(v_lo, "v_lo", 0xFFFFFFFF),
+        v_hi=_require_uint_range(v_hi, "v_hi", 0xFFFFFFFF),
+        u_sample=_require_uint_range(u_sample, "u_sample", 0xFFFFFFFF),
+        v_sample=_require_uint_range(v_sample, "v_sample", 0xFFFFFFFF),
+        fiber_idx=_require_uint_range(fiber_idx, "fiber_idx", 0xFFFFFFFF),
+        status=_require_uint_range(status, "status", 0xFFFFFFFF),
+        sample_valid=_require_uint_range(sample_valid, "sample_valid", 0xFFFFFFFF),
+        barriers_nonzero=_require_uint_range(barriers_nonzero, "barriers_nonzero", 0xFFFFFFFF),
+    )
+    return int(lib.pyb_check_vm2d_cell_bounds(ctypes.byref(cell))) == 1
+
+
+def check_vm2d_cover(
+    fibers: Sequence[tuple[int, int, int, int]],
+    cells: Sequence[tuple[int, int, int, int, int, int, int, int, int, int]],
+    dom_u: tuple[int, int],
+    dom_v: tuple[int, int],
+) -> bool:
+    """Invoke kernel-verified x86-64 `#validMap2D` fiber partition & 2D cover checkers live."""
+    lib = _get_lib()
+    if not fibers or not cells:
+        return False
+    du0 = _require_uint_range(dom_u[0], "dom_u[0]", 0xFFFFFFFF)
+    du1 = _require_uint_range(dom_u[1], "dom_u[1]", 0xFFFFFFFF)
+    dv0 = _require_uint_range(dom_v[0], "dom_v[0]", 0xFFFFFFFF)
+    dv1 = _require_uint_range(dom_v[1], "dom_v[1]", 0xFFFFFFFF)
+    c_fibers = (_PybVm2dFiber * len(fibers))(
+        *(
+            _PybVm2dFiber(
+                _require_uint_range(a, "fiber.u_lo", 0xFFFFFFFF),
+                _require_uint_range(b, "fiber.u_hi", 0xFFFFFFFF),
+                _require_uint_range(s, "fiber.u_sample", 0xFFFFFFFF),
+                _require_uint_range(p, "fiber.proj_nonzero", 0xFFFFFFFF),
+            )
+            for a, b, s, p in fibers
+        )
+    )
+    c_cells = (_PybVm2dCell * len(cells))(
+        *(
+            _PybVm2dCell(
+                _require_uint_range(ul, "cell.u_lo", 0xFFFFFFFF),
+                _require_uint_range(uh, "cell.u_hi", 0xFFFFFFFF),
+                _require_uint_range(vl, "cell.v_lo", 0xFFFFFFFF),
+                _require_uint_range(vh, "cell.v_hi", 0xFFFFFFFF),
+                _require_uint_range(us, "cell.u_sample", 0xFFFFFFFF),
+                _require_uint_range(vs, "cell.v_sample", 0xFFFFFFFF),
+                _require_uint_range(fi, "cell.fiber_idx", 0xFFFFFFFF),
+                _require_uint_range(st, "cell.status", 0xFFFFFFFF),
+                _require_uint_range(sv, "cell.sample_valid", 0xFFFFFFFF),
+                _require_uint_range(bnz, "cell.barriers_nonzero", 0xFFFFFFFF),
+            )
+            for ul, uh, vl, vh, us, vs, fi, st, sv, bnz in cells
+        )
+    )
+    ok_f = int(lib.pyb_check_vm2d_fiber_partition(c_fibers, len(fibers), du0, du1))
+    if ok_f != 1:
+        return False
+    ok_c = int(lib.pyb_check_vm2d_cover_all(c_fibers, len(fibers), c_cells, len(cells), dv0, dv1))
+    return ok_c == 1
+
+
+def slvs1_expected_bytes(
+    flags: int, n_vars: int, m_eqs: int, n_nodes: int, n_consts: int, n_guards: int
+) -> int:
+    """Invoke kernel-verified x86-64 `slvs1_expected_bytes` live on silicon."""
+    lib = _get_lib()
+    u64_max = (1 << 64) - 1
+    return int(
+        lib.pyb_slvs1_expected_bytes(
+            _require_uint_range(flags, "flags", u64_max),
+            _require_uint_range(n_vars, "n_vars", u64_max),
+            _require_uint_range(m_eqs, "m_eqs", u64_max),
+            _require_uint_range(n_nodes, "n_nodes", u64_max),
+            _require_uint_range(n_consts, "n_consts", u64_max),
+            _require_uint_range(n_guards, "n_guards", u64_max),
+        )
+    )
+
+
+def slvs1_scratch_bytes(flags: int, n_vars: int, m_eqs: int, n_nodes: int) -> int:
+    """Invoke kernel-verified x86-64 `slvs1_scratch_bytes` live on silicon."""
+    lib = _get_lib()
+    u64_max = (1 << 64) - 1
+    return int(
+        lib.pyb_slvs1_scratch_bytes(
+            _require_uint_range(flags, "flags", u64_max),
+            _require_uint_range(n_vars, "n_vars", u64_max),
+            _require_uint_range(m_eqs, "m_eqs", u64_max),
+            _require_uint_range(n_nodes, "n_nodes", u64_max),
+        )
+    )
+
+
+def slvs1_check_krawczyk(in_bytes: bytes, scr_len: int, out_len: int = 48) -> tuple[int, bytes]:
+    """Invoke kernel-verified x86-64 `slvs1_check_krawczyk_iv64` live on silicon."""
+    if not isinstance(in_bytes, (bytes, bytearray)):
+        raise ValueError(f"in_bytes must be bytes or bytearray, got {type(in_bytes).__name__}")
+    scr_n = _require_uint_range(scr_len, "scr_len", 64 * 1024 * 1024)
+    out_n = _require_uint_range(out_len, "out_len", 64 * 1024 * 1024)
+    lib = _get_lib()
+    raw = bytes(in_bytes)
+    in_buf = (ctypes.c_uint8 * max(1, len(raw))).from_buffer_copy(raw if raw else b"\x00")
+    scr_buf = (ctypes.c_uint8 * max(1, scr_n))()
+    out_buf = (ctypes.c_uint8 * max(1, out_n))()
+    rc = int(
+        lib.pyb_slvs1_check_krawczyk_iv64(in_buf, len(raw), scr_buf, scr_n, out_buf, out_n)
+    )
+    return rc, bytes(out_buf[:out_n])
 
 
 def solve_poly_system(sys_obj: Any) -> Any:
@@ -1769,6 +2076,20 @@ class Solid:
                 os.unlink(tmp_name)
             except OSError:
                 pass
+
+    def export_step_canonical_x64(self, cap: int = 262144) -> bytes:
+        """Emit canonical STEP AP214 bytes directly via verified x86-64 `NativeBRepStepExport`."""
+        lib = _get_lib()
+        buf = (ctypes.c_uint8 * int(cap))()
+        out_len = ctypes.c_size_t(0)
+        ok = int(
+            lib.pyb_export_step_canonical_x64(
+                self._require_ptr(), buf, int(cap), ctypes.byref(out_len)
+            )
+        )
+        if not ok:
+            raise RuntimeError("pyb_export_step_canonical_x64 failed or image inactive")
+        return bytes(buf[: int(out_len.value)])
 
     def classify_point(
         self,

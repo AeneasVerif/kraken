@@ -175,6 +175,52 @@ int bq_valid_range_1d(const BqPolyI64 *barriers, size_t n_barriers,
  * sz > 0. */
 void bq_intervals_snprint(const BqInterval *ivs, size_t n, char *buf, size_t sz);
 
+/* ============================================================================
+ * 4. Live Verified x86-64 Machine-Code Call Statistics (NativeConstraintsSolve)
+ * ============================================================================ */
+
+/* Per-symbol bit positions in BqX64CallStats.fn_mask (26 exported symbols in
+ * NativeConstraintsSolve: 9 bq_* kernels + 17 BigInt/BigRat helpers). */
+#define BQ_X64_FN_QUAD_SGN          0u
+#define BQ_X64_FN_SOLVE_LINE_LINE   1u
+#define BQ_X64_FN_SOLVE_LINE_CIRCLE 2u
+#define BQ_X64_FN_SOLVE_CIRC_CIRC   3u
+#define BQ_X64_FN_EVAL_LINE_SGN     4u
+#define BQ_X64_FN_POLY_EVAL         5u
+#define BQ_X64_FN_POLY_NEG_REM      6u
+#define BQ_X64_FN_STURM_VAR         7u
+#define BQ_X64_FN_ISO_BISECT        8u
+#define BQ_X64_FN_BI_POOL_INIT      9u
+#define BQ_X64_FN_BI_FROM_I64       10u
+#define BQ_X64_FN_BI_IS_NEG         11u
+#define BQ_X64_FN_BI_LIMB_LEN       12u
+#define BQ_X64_FN_BI_UNPACK_MAG     13u
+#define BQ_X64_FN_BI_ADD            14u
+#define BQ_X64_FN_BI_SUB            15u
+#define BQ_X64_FN_BI_MUL            16u
+#define BQ_X64_FN_BR_NORMALIZE      17u
+#define BQ_X64_FN_BR_FROM_I64_PAIR  18u
+
+typedef struct {
+    int      verified_x64_active;
+    uint32_t distinct_fns;
+    uint64_t fn_mask;
+    uint64_t total_calls;
+    uint64_t quad_sgn_calls;
+    uint64_t line_line_calls;
+    uint64_t line_circle_calls;
+    uint64_t circle_circle_calls;
+    uint64_t eval_line_sgn_calls;
+    uint64_t poly_eval_calls;
+    uint64_t poly_neg_rem_calls;
+    uint64_t sturm_var_calls;
+    uint64_t bisect_step_calls;
+    uint64_t fallback_calls;
+} BqX64CallStats;
+
+void bq_x64_stats_get(BqX64CallStats *out);
+void bq_x64_stats_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

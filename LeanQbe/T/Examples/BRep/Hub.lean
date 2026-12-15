@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
+public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.BezierCertWp
@@ -53,6 +54,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp
 public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomUnit
 public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSurfWp
+public import LeanQbe.T.Examples.BRep.Proofs.RurNfpUnit
 public import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 public import LeanQbe.T.Examples.BRep.Proofs.ShellExportWp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportCoreWp
@@ -157,6 +159,7 @@ public import LeanQbe.T.Examples.BRep.Src.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Src.PureGprFull
 public import LeanQbe.T.Examples.BRep.Src.QqbarGeom
 public import LeanQbe.T.Examples.BRep.Src.QuadricSurf
+public import LeanQbe.T.Examples.BRep.Src.RurNfpMod
 public import LeanQbe.T.Examples.BRep.Src.ShellExport
 public import LeanQbe.T.Examples.BRep.Src.StepExport
 public import LeanQbe.T.Examples.BRep.Src.Tier0
