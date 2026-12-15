@@ -8,29 +8,11 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAssign
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenPropagate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyzeClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenComputeFailingCid
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSaveCoreToTop
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenFlipLiteral
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepApplyCore
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepAddCone
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepRandomizePhases
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepRefinePartitionStack
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariable
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepCollectCandidates
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariables
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.FnG0
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.FnG1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainChunkHints
 

@@ -8,34 +8,11 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceMerge
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceUnitFold
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceEquivFold
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceEvalEquiv
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceHasClauseK
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractXorK
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceTryXorIte
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceCountBinaries
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceMatchBinary
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractBinaries
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceFindUnitsEquivs
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractAndClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractGates
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceMatchAnd
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceMatchXor
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceHtRemove
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceEvalGate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceWorklistExtract
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceWorklistMerge
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FnG0
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FnG1
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FnG2
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceForwardSubsume
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceU64Sort
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceCopyCondbin
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractCondeq
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceMergeCondeq
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractItes
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongSaveClearBins
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongRestoreBins
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruence
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FnG3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainChunkHints
 

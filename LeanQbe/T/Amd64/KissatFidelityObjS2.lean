@@ -8,36 +8,20 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyMarkGarbage
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortByCounts
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCollect
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivify
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.FnG0
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.FnG1
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.KissatBackboneRound
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.KissatBinaryClausesBackbone
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.KissatTransitiveReduceLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.KissatTransitiveSortCandidates
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Substitute
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.KissatDetermineRepresentatives
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.KissatSubstituteBinaries
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.KissatSubstituteClauses
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dense
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dense.KissatDensePropagateLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dense.KissatDenseFlushUnits
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dense.FnG0
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainChunkHints
 

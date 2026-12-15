@@ -480,10 +480,10 @@ class GenBuildSegsTest(unittest.TestCase):
                 ]
                 self.assertIn("kissat_propagate_ignore_hot", prop_seg)
                 long_leaf = univ_files[
-                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Definition/"
-                    "KissatDefKittenAnalyzeClauseFallback.lean"
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Definition/FnG0.lean"
                 ]
                 self.assertIn("kissat_def_kitten_analyze_clause_fallback", long_leaf)
+                self.assertIn("namespace KissatDefKittenAnalyzeClauseFallback", long_leaf)
                 self.assertTrue(all(len(ln) <= 100 for ln in long_leaf.splitlines()))
                 full = univ_files[f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Full.lean"]
                 self.assertIn(f"{arch_dir}.PropSearch.cert.part0", full)
@@ -556,8 +556,7 @@ class GenBuildSegsTest(unittest.TestCase):
                     rel = f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{fast}.lean"
                     self.assertEqual(tail_files[rel], base_files[rel])
                 cong_long = tail_files[
-                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Congruence/"
-                    "KissatCongruenceExtractAndClause.lean"
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Congruence/FnG0.lean"
                 ]
                 self.assertIn(
                     f"(hints := Oracle.{arch_dir}.Congruence."
@@ -844,6 +843,32 @@ class GenBuildSegsTest(unittest.TestCase):
             mpath = Path(tmp) / "bad.json"
             mpath.write_text(json.dumps(bad_manifest), encoding="utf-8")
             self.assertEqual(gbs.main(["--manifest", str(mpath), "--dry-run"]), 1)
+
+    def test_fn_batch_coalescing_balanced_and_unbatched_optout(self) -> None:
+        # 1. Node-weight-balanced DP packing keeps singletons as <FnId> and packs >=2 into FnG*
+        heavy = ("f_a", "f_b", "f_huge", "f_c", "f_d")
+        weights = {"f_a": 400, "f_b": 500, "f_huge": 2100, "f_c": 600, "f_d": 700}
+        batches = gbs.pack_heavy_fn_batches(heavy, weights, max_fns=4, max_nodes=2500)
+        self.assertEqual(
+            [(b.mod_id, b.fns, b.is_grouped) for b in batches],
+            [
+                ("FnG0", ("f_a", "f_b"), True),
+                ("FHuge", ("f_huge",), False),
+                ("FnG1", ("f_c", "f_d"), True),
+            ],
+        )
+        # 2. Unbatched opt-out (max_fns=1) preserves 1-to-1 single-fn leaves
+        unbatched = gbs.pack_heavy_fn_batches(heavy, weights, max_fns=1, max_nodes=2500)
+        self.assertEqual(len(unbatched), 5)
+        self.assertTrue(all(not b.is_grouped for b in unbatched))
+        # 3. Single heavy fn always stays ungrouped
+        single = gbs.pack_heavy_fn_batches(("f_only",), {"f_only": 1500}, max_fns=10, max_nodes=2500)
+        self.assertEqual([(b.mod_id, b.fns, b.is_grouped) for b in single], [("FOnly", ("f_only",), False)])
+        # 4. --from-existing-build --dry-run succeeds on live Kissat tree with 0 [H1] violations
+        self.assertEqual(
+            gbs.main(["--root", str(REPO_ROOT), "--from-existing-build", "--dry-run"]),
+            0,
+        )
 
 
 if __name__ == "__main__":
