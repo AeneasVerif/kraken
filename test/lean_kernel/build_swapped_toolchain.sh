@@ -332,12 +332,10 @@ private def escCStr (s : String) : String := Id.run do
       if visited.contains nm then continue
       visited := visited.insert nm
       let some ci := env.find? nm | throwError "missing {nm}"
-      match ci with
-      | .quotInfo _ =>
+      if let .quotInfo _ := ci then
         if nm != ``Quot && nm != ``Quot.mk && nm != ``Quot.lift && nm != ``Quot.ind then
           throwError "refusing unexpected quotInfo {nm}"
-      | _ =>
-        constList := constList.push (nm, ci)
+      constList := constList.push (nm, ci)
       for m in ci.getUsedConstantsAsSet do
         q := pushNm visited q m
       match ci with
@@ -365,7 +363,8 @@ private def escCStr (s : String) : String := Id.run do
     ``Prod, ``Prod.mk,
     ``LeanQbe.T.Examples.LeanKernel.Accel.Res,
     ``LeanQbe.T.Examples.LeanKernel.Accel.Res.ok,
-    ``propext, ``Quot.sound, ``Classical.choice
+    ``propext, ``Quot.sound, ``Classical.choice,
+    ``Quot, ``Quot.mk, ``Quot.lift, ``Quot.ind
   ] {} #[]
   let baseNumPins := listBase.size
   let (_visWp, constList) ← runClosure [
@@ -573,6 +572,9 @@ private def escCStr (s : String) : String := Id.run do
         rulesC := s!"lk_cons({rs}, {rulesC})"
       let rk := if r.k then 1 else 0
       pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_rec({cvExpr}, {allC}, {r.numParams}u, {r.numIndices}u, {r.numMotives}u, {r.numMinors}u, {rulesC}, {rk}u, 0u), LK_PIN_KIND_REC);"
+    | .quotInfo q =>
+      let qk : Nat := match q.kind with | .type => 0 | .ctor => 1 | .lift => 2 | .ind => 3
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_quot({cvExpr}, {qk}u), LK_PIN_KIND_QUOT);"
     | _ => throwError "unexpected ConstantInfo variant for {nm}"
 
   let (rslIdx, nameMap2, nameNodes2) ← emitName ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 nameMap nameNodes
@@ -681,6 +683,10 @@ private def escCStr (s : String) : String := Id.run do
     "  lean_ctor_set_uint8(v, 7 * sizeof(void*) + 0, k);",
     "  lean_ctor_set_uint8(v, 7 * sizeof(void*) + 1, iu);",
     "  lean_object* o = lean_alloc_ctor(7, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_quot(lean_object* cv, uint8_t k) {",
+    "  lean_object* v = lean_alloc_ctor(0, 1, 1); lean_ctor_set(v, 0, cv); lean_ctor_set_uint8(v, sizeof(void*), k);",
+    "  lean_object* o = lean_alloc_ctor(4, 1, 0); lean_ctor_set(o, 0, v); return o;",
     "}",
     "static inline LkPinEntry lk_pin(lean_object* nm, lean_object* ci, uint32_t kind) {",
     "  lean_mark_persistent(nm); lean_mark_persistent(ci);",
@@ -2247,6 +2253,14 @@ private def loadParts (m : Name) : IO (Array ModuleData) := do
     let p := lv.adjustFileName f
     if ← p.pathExists then fs := fs.push p
   return (← readModuleDataParts fs).map Prod.fst
+private partial def collectF (m : Name) (seen : NameHashSet)
+    (cs : Std.HashMap Name ConstantInfo) : IO (NameHashSet × Std.HashMap Name ConstantInfo) := do
+  if seen.contains m then return (seen, cs)
+  let mut s := seen.insert m; let mut c := cs
+  for md in (← loadParts m) do
+    for i in md.imports do let r ← collectF i.module s c; s := r.1; c := r.2
+    for n in md.constNames, ci in md.constants do c := c.insert n ci
+  return (s, c)
 def main (args : List String) : IO UInt32 := do
   let (flags, rest) := args.partition (·.startsWith "-")
   if "--from-export" ∈ flags then
@@ -2263,15 +2277,19 @@ def main (args : List String) : IO UInt32 := do
     return 0
   initSearchPath (← findSysroot)
   for s in rest do
-    let parts ← loadParts (parseMod s)
-    let imps := (parts.foldl (init := #[]) (· ++ ·.imports)).map fun i =>
-      { i with importAll := true, isExported := true }
-    let env ← if imps.isEmpty then mkEmptyEnvironment
-      else importModules imps {} 0 (loadExts := false) (level := .private)
-    let mut cs : Std.HashMap Name ConstantInfo := {}
-    for md in parts do
-      for n in md.constNames, c in md.constants do cs := cs.insert n c
-    let _ ← env.toKernelEnv.replay cs
+    let m := parseMod s
+    if "--fresh" ∈ flags then
+      let _ ← (← mkEmptyEnvironment).toKernelEnv.replay (← collectF m {} {}).2
+    else
+      let parts ← loadParts m
+      let imps := (parts.foldl (init := #[]) (· ++ ·.imports)).map fun i =>
+        { i with importAll := true, isExported := true }
+      let env ← if imps.isEmpty then mkEmptyEnvironment
+        else importModules imps {} 0 (loadExts := false) (level := .private)
+      let mut cs : Std.HashMap Name ConstantInfo := {}
+      for md in parts do
+        for n in md.constNames, c in md.constants do cs := cs.insert n c
+      let _ ← env.toKernelEnv.replay cs
   return 0
 EOF
 "$TC/bin/lean" -R "$WORK_DIR" -c "$WORK_DIR/lk_replay_main.c" "$REPLAY_LEAN"
