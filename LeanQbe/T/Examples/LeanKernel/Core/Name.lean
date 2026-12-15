@@ -27,7 +27,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 
 100% LP64 byte-for-byte faithful port of Lean `4.38.0-nightly-2026-12-07` `Name`, `_hyg`/`_@`
 macro scopes, `mixHash`, `mixHash32`, and `lean_string_hash` (`Init/Prelude.lean:4893-5942`,
-`Init/Meta/Defs.lean:308-327`, `Lean/Data/Name.lean:67-115`, `lean.h:2393-2410`,
+`Init/Meta/Defs.lean:308-327`, `Lean/Data/Name.lean:180-228`, `lean.h:2421-2438`,
 `src/util/name.{h,cpp}`, `src/runtime/hash.cpp`):
 - 3 constructors:
   - `Name.anonymous = box(0) = 1ULL` (hash `1723ULL`)
@@ -210,15 +210,41 @@ u32 lk_string_cmp(u64 a, u64 b) {
   return LK_ORD_EQ;
 }
 
+/* Upstream `lean_nat_hash` / `mpz::hash64()` (`lean.h:1893-1895`, `mpz.cpp:22-34,254-257`):
+   trims trailing zero 64-bit limbs and folds `w_0, ..., w_k` via `mix_hash`. */
 u64 lk_nat_hash(u64 n) {
   if ((n & LK_SCALAR_MASK) != 0ULL) {
     return n >> 1ULL;
   }
   LkMpz *z = (LkMpz *)n;
-  if (z->mp_size == 0) {
+  i32 raw_sz = z->mp_size;
+  if (raw_sz <= 0) {
     return 0ULL;
   }
-  return z->mp_d[0];
+  u64 sz = (u64)(u32)raw_sz;
+  u64 *ds = z->mp_d;
+  while (sz > 0ULL) {
+    if (ds[sz - 1ULL] != 0ULL) {
+      break;
+    }
+    sz = sz - 1ULL;
+  }
+  if (sz == 0ULL) {
+    return 0ULL;
+  }
+  u64 h = ds[0ULL];
+  u64 i = 1ULL;
+  u64 m = 0xc6a4a7935bd1e995ULL;
+  while (i < sz) {
+    u64 k = ds[i];
+    k = k * m;
+    k = k ^ (k >> 47ULL);
+    k = k ^ m;
+    h = h ^ k;
+    h = h * m;
+    i = i + 1ULL;
+  }
+  return h;
 }
 
 u64 lk_name_num_hash_part(u64 n) {
@@ -759,7 +785,7 @@ u64 lk_name_get_root(u64 n) {
   return n;
 }
 
-/* Upstream `Lean.Name.isPrefixOf` / `is_prefix_of` (`Lean/Data/Name.lean:55-58`): returns `1`
+/* Upstream `Lean.Name.isPrefixOf` / `is_prefix_of` (`Lean/Data/Name.lean:168-171`): returns `1`
    iff `p` is a prefix of `n` (zero-alloc, cannot OOM). */
 u32 lk_name_is_prefix_of(BiPool *pool, u64 p, u64 n) {
   while (1) {

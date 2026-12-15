@@ -1275,6 +1275,12 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgWorldWitnessExpr
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonical
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalBase
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalDom
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalLoop
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalMain
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsLevelCanonicalStep
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevel
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters

@@ -706,6 +706,12 @@ theorem lkPersistLevelWorldOps (rt pool : BitVec 64)
     refine lkLevelMemAt_data_lift (F := MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F)
       hF (lkPersExpLevelAt_to_memAt (NatAt := NatAt) hu) ?_
     rw [(lkLevel_data_hasMVar_hasParam u).2]; exact hQ
+  level_is_one_ok := by
+    intro s ext u p F m Q X hu hm hQ
+    obtain ⟨_, rm, hF⟩ := inv_unpack_eq hm
+    exact ⟨NatAt, u, lkLevelMemAt_lift_m
+      (F := MultiHeapInv rt [] AllocMap.empty ⋆ lkRtMetaMem rt rm ⋆ F)
+      hF (lkPersExpLevelAt_to_memAt hu), hQ⟩
   level_is_already_norm_cheap_ok := by
     intro s ext u p F m Q X hu hm hQ
     obtain ⟨_, rm, hF⟩ := inv_unpack_eq hm

@@ -41,7 +41,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Replace
 /-!
 # Upstream-Faithful `for_each_tpl` & `find_tpl` (`Examples/LeanKernel/Core/ForEach`)
 
-100% faithful iterative, acyclic C++0 header template port of Lean `4.37.0`
+100% faithful iterative, acyclic C++0 header template port of Lean `4.38.0` (`6cb9bf8b09`)
 `src/kernel/for_each_fn.{h,cpp}` and `src/kernel/find_fn.h`:
 - `lean::for_each_tpl<partial_apps, Fn>(rt, e, fn)`: DAG-memoized traversal backed by
   `LkPtrPairSet` (`!lk_is_likely_unshared`), skipping cache on `Const`/`BVar`/`Sort` leaves,
@@ -487,14 +487,19 @@ extern \"C\" u64 lk_expr_find_const(LkRuntime *rt, BiPool *pool, u64 e, u64 targ
   });
 }
 
-/* Find first loose `bvar (target + off)` via `find_tpl`, returning borrowed `Expr` or `0`/`2`. */
+/* Find first loose `bvar (target + off)` via `find_tpl`, returning borrowed `Expr` or `0`/`2`.
+   Matches upstream `expr.cpp:353-357` with `loose_bvar_range` fast-path and overflow guard. */
 extern \"C\" u64 lk_expr_find_loose_bvar(LkRuntime *rt, u64 e, u64 target) {
+  if (lk_expr_loose_bvar_range(e) <= target) {
+    return 0ULL;
+  }
   return lean::find_tpl(rt, e, [target](u64 cur, u64 off) -> bool {
     if (lk_obj_tag(cur) != LK_EXPR_BVAR) {
       return false;
     }
     u64 bi = lk_ctor_get(cur, 0u);
-    return (bi & LK_SCALAR_MASK) != 0ULL && (bi >> 1ULL) == target + off;
+    return (bi & LK_SCALAR_MASK) != 0ULL &&
+      off <= 0xFFFFFFFFFFFFFFFFULL - target && (bi >> 1ULL) == target + off;
   });
 }
 "

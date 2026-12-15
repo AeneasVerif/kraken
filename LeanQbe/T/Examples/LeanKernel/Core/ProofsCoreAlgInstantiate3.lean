@@ -78,6 +78,20 @@ theorem lkExpr_bVarRangeBounded_levelsDepthLt {e : LkExpr} (hb : e.BVarRangeBoun
   | mdata _ _ ih | proj _ _ _ ih => exact ih hb
   | bvar _ | fvar _ | mvar _ | lit _ => trivial
 
+/-- Every universe level occurring inside `e` satisfies `LkLevel.IsReduced`. -/
+@[expose] def lkExprLevelsReduced (e : LkExpr) : Prop :=
+  match e with
+  | .sort u => u.IsReduced
+  | .const _ us => ∀ u ∈ us, u.IsReduced
+  | .app f a => lkExprLevelsReduced f ∧ lkExprLevelsReduced a
+  | .lam _ t b _ => lkExprLevelsReduced t ∧ lkExprLevelsReduced b
+  | .forallE _ t b _ => lkExprLevelsReduced t ∧ lkExprLevelsReduced b
+  | .letE _ t v b _ =>
+    lkExprLevelsReduced t ∧ lkExprLevelsReduced v ∧ lkExprLevelsReduced b
+  | .mdata _ e' => lkExprLevelsReduced e'
+  | .proj _ _ e' => lkExprLevelsReduced e'
+  | .bvar _ | .fvar _ | .mvar _ | .lit _ => True
+
 /-- Capability predicate certifying `lk_list_len` on `W.RealNList` and `W.RealLList`. -/
 @[expose] def LkListLenOk {rt pool : BitVec 64} {σ : Type}
     (W : LkBaseWorld rt pool σ) : Prop :=
@@ -96,6 +110,7 @@ theorem lkExpr_bVarRangeBounded_levelsDepthLt {e : LkExpr} (hb : e.BVarRangeBoun
       (F : Mem 64 → Prop),
       (∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2) ∧
       (∀ s' p us1 us2, W.RealLList s' us1 p → W.RealLList s' us2 p → us1 = us2) ∧
+      lkExprLevelsReduced e ∧
       lkExprLevelsDepthLt e (2 ^ 63) ∧ (∀ v ∈ lvs, v.getOffset < 2 ^ 63) ∧
       W.RealE s0 e ep ∧ W.RealNList s0 lps psp ∧ W.RealLList s0 lvs vsp ∧
       (W.Inv s0 ext ⋆ F) m ∧
@@ -112,6 +127,7 @@ theorem lkExpr_bVarRangeBounded_levelsDepthLt {e : LkExpr} (hb : e.BVarRangeBoun
       (lps : List LkName) (lvs : List LkLevel) (F : Mem 64 → Prop),
       (∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2) ∧
       (∀ s' p us1 us2, W.RealLList s' us1 p → W.RealLList s' us2 p → us1 = us2) ∧
+      lkExprLevelsReduced e ∧
       lkExprLevelsDepthLt e (2 ^ 63) ∧ (∀ v ∈ lvs, v.getOffset < 2 ^ 63) ∧
       lps.length < 2 ^ 64 ∧ lvs.length < 2 ^ 64 ∧
       W.RealE s0 e ep ∧ W.RealNList s0 lps psp ∧ W.RealLList s0 lvs vsp ∧
@@ -540,6 +556,20 @@ private theorem lkLInstFramesOk_topE_depth {W : LkBaseWorld rt pool σ} {lps : L
     cases orig <;> dsimp only at hexp <;> try (subst hexp; exact hd)
     all_goals split at hexp <;> (try split at hexp) <;> subst hexp <;>
       first | exact hd.1 | exact hd.2.1 | exact hd.2.2 | exact hd.2
+private theorem lkLInstFramesOk_topE_reduced {W : LkBaseWorld rt pool σ} {lps : List LkName}
+    {lvs : List LkLevel} {e0 : LkExpr} {s : σ} {frames : List LkLInstFrame} {topE : LkExpr}
+    (hred0 : lkExprLevelsReduced e0) (hok : LkLInstFramesOk W lps lvs e0 s frames topE) :
+    lkExprLevelsReduced topE := by
+  induction frames generalizing topE with
+  | nil => subst hok; exact hred0
+  | cons fr rest ih =>
+    rcases hok with ⟨_, hexp, hrest⟩
+    have hr := ih hrest
+    dsimp only [LkLInstFrame.expectChild] at hexp
+    cases ho : fr.orig <;> rw [ho] at hr hexp <;> dsimp only at hexp <;>
+      try (subst hexp; exact hr)
+    all_goals split at hexp <;> (try split at hexp) <;> subst hexp <;>
+      first | exact hr.1 | exact hr.2.1 | exact hr.2.2 | exact hr.2
 end FramePreds
 
 private abbrev LInstLoopTs : List Ty := [i64, i64, i64, i64, i32, i64, i32]
@@ -1051,6 +1081,7 @@ private theorem lk_linst_descent_sort_wp (env : LkLInstEnv Γ) (Lops : LkLevelWo
     {B L Jc Jd3 : Cont LInstLoopTs} {st : LkLInstLoopSt σ craw} {m : Mem 64}
     (hdetL : ∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2)
     (hpsNe : lps ≠ []) (hvsNe : lvs ≠ [])
+    (hred0 : lkExprLevelsReduced e0)
     (hd0 : lkExprLevelsDepthLt e0 (2 ^ 63)) (hvOff : ∀ v ∈ lvs, v.getOffset < 2 ^ 63)
     (hpsR : W.RealNList s0 lps psp) (hvsR : W.RealLList s0 lvs vsp)
     (hinv : LkLInstLoopInv W s0 ext0 crawCap e0 lps lvs st)
@@ -1061,7 +1092,9 @@ private theorem lk_linst_descent_sort_wp (env : LkLInstEnv Γ) (Lops : LkLevelWo
   have hstep0 := hinv.1
   obtain ⟨_, hfrs, hhr0Ok, _⟩ := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hoom0
   have hcurR := hhr0Ok hhr0; have htopD := lkLInstFramesOk_topE_depth hd0 hfrs
-  rw [he] at hcurR htopD; unfold LkLInstLoopMem at hm; unfold LInstContOk LkLInstLoopMem at hJd3
+  have htopR := lkLInstFramesOk_topE_reduced hred0 hfrs
+  rw [he] at hcurR htopD htopR; unfold LkLInstLoopMem at hm
+  unfold LInstContOk LkLInstLoopMem at hJd3
   have hm_w : (W.Inv st.stW st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (linstFramesWords st.frames.reverse) ++ st.tail) ⋆ F1))
       m := by fperm hm
@@ -1071,7 +1104,7 @@ private theorem lk_linst_descent_sort_wp (env : LkLInstEnv Γ) (Lops : LkLevelWo
   refine wpCall env.hGet <| Eops.expr_sort_level_ok hcurR hm_w fun up hupR =>
     wpCall env.hLvlInst ⟨σ, W, Lops, st.stW, st.ext, u, lps, lvs,
       st.cb.mem ⋆ bytes st.stk (bytes64 (linstFramesWords st.frames.reverse) ++ st.tail) ⋆ F1,
-      hdetL, htopD, hvOff, hm_w, hupR, W.realNList_mono hstep0 hpsR,
+      hdetL, htopR, htopD, hvOff, hm_w, hupR, W.realNList_mono hstep0 hpsR,
       W.realLList_mono hstep0 hvsR, fun nu sw1 m1 hst1 hm1 hnu => ?_⟩
   refine wp_fwd_join fun Js1 hJs1 => ?_; fsimp [wpu]
   rcases hnu with rfl | ⟨hnuNe, hnuR⟩
@@ -1101,6 +1134,7 @@ private theorem lk_linst_descent_const_wp (env : LkLInstEnv Γ) (Lops : LkLevelW
     (hdetL : ∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2)
     (hdetLL : ∀ s' p us1 us2, W.RealLList s' us1 p → W.RealLList s' us2 p → us1 = us2)
     (hpsNe : lps ≠ []) (hvsNe : lvs ≠ [])
+    (hred0 : lkExprLevelsReduced e0)
     (hd0 : lkExprLevelsDepthLt e0 (2 ^ 63)) (hvOff : ∀ v ∈ lvs, v.getOffset < 2 ^ 63)
     (hpsR : W.RealNList s0 lps psp) (hvsR : W.RealLList s0 lvs vsp)
     (hinv : LkLInstLoopInv W s0 ext0 crawCap e0 lps lvs st)
@@ -1112,7 +1146,9 @@ private theorem lk_linst_descent_const_wp (env : LkLInstEnv Γ) (Lops : LkLevelW
   have hstep0 := hinv.1
   obtain ⟨_, hfrs, hhr0Ok, _⟩ := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hoom0
   have hcurR := hhr0Ok hhr0; have htopD := lkLInstFramesOk_topE_depth hd0 hfrs
-  rw [he] at hcurR htopD; unfold LkLInstLoopMem at hm; unfold LInstContOk LkLInstLoopMem at hJd4
+  have htopR := lkLInstFramesOk_topE_reduced hred0 hfrs
+  rw [he] at hcurR htopD htopR; unfold LkLInstLoopMem at hm
+  unfold LInstContOk LkLInstLoopMem at hJd4
   have hm_w : (W.Inv st.stW st.ext ⋆
       (st.cb.mem ⋆ bytes st.stk (bytes64 (linstFramesWords st.frames.reverse) ++ st.tail) ⋆ F1))
       m := by fperm hm
@@ -1122,7 +1158,7 @@ private theorem lk_linst_descent_const_wp (env : LkLInstEnv Γ) (Lops : LkLevelW
   refine wpCall env.hGet <| Eops.expr_const_levels_ok hcurR hm_w fun usp huspR =>
     wpCall env.hLvlListInst ⟨σ, W, Lops, st.stW, st.ext, us, lps, lvs,
       st.cb.mem ⋆ bytes st.stk (bytes64 (linstFramesWords st.frames.reverse) ++ st.tail) ⋆ F1,
-      hdetL, htopD, hvOff, hm_w, huspR, W.realNList_mono hstep0 hpsR,
+      hdetL, htopR, htopD, hvOff, hm_w, huspR, W.realNList_mono hstep0 hpsR,
       W.realLList_mono hstep0 hvsR, fun nus sw1 m1 hst1 hm1 hnus => ?_⟩
   refine wp_fwd_join fun Jc1 hJc1 => ?_; fsimp [wpu]
   rcases hnus with rfl | ⟨hnusNe, hnusR⟩
@@ -1312,6 +1348,7 @@ private theorem lk_linst_descent_wp (env : LkLInstEnv Γ) (Lops : LkLevelWorldOp
     (hdetL : ∀ s' p u1 u2, W.RealL s' u1 p → W.RealL s' u2 p → u1 = u2)
     (hdetLL : ∀ s' p us1 us2, W.RealLList s' us1 p → W.RealLList s' us2 p → us1 = us2)
     (hpsNe : lps ≠ []) (hvsNe : lvs ≠ [])
+    (hred0 : lkExprLevelsReduced e0)
     (hd0 : lkExprLevelsDepthLt e0 (2 ^ 63)) (hvOff : ∀ v ∈ lvs, v.getOffset < 2 ^ 63)
     (hpsR : W.RealNList s0 lps psp) (hvsR : W.RealLList s0 lvs vsp)
     (hinv : LkLInstLoopInv W s0 ext0 crawCap e0 lps lvs st)
@@ -1363,13 +1400,14 @@ private theorem lk_linst_descent_wp (env : LkLInstEnv Γ) (Lops : LkLevelWorldOp
         rcases htagCases with ⟨u, he, htag3⟩ | ⟨nm, us, he, htag4⟩ | ⟨hne3, hne4, hcomp⟩
         · exact jnz_t (beq_iff_eq.mpr htag3) (lk_linst_descent_sort_wp (e0p := e0p) (psp := psp)
             (vsp := vsp) (sraw := sraw) (B := B) (L := L) (Jc := Jc) (Jd3 := Jd3)
-            env Lops Eops hdetL hpsNe hvsNe hd0 hvOff hpsR hvsR hinvFull hoom0 hhr0 he hm hJd3')
+            env Lops Eops hdetL hpsNe hvsNe hred0 hd0 hvOff hpsR hvsR hinvFull hoom0 hhr0 he hm
+            hJd3')
         · refine jnz_f (by rw [htag4]; decide) (wp_fwd_join fun Jd4 hJd4 => ?_)
           apply FC.Head.head_wp_cmp_eq rfl rfl
           exact jnz_t (beq_iff_eq.mpr htag4) (lk_linst_descent_const_wp (e0p := e0p) (psp := psp)
             (vsp := vsp) (sraw := sraw) (B := B) (L := L) (Jc := Jc) (Jd3 := Jd3) (Jd4 := Jd4)
-            env Lops Eops hdetL hdetLL hpsNe hvsNe hd0 hvOff hpsR hvsR hinvFull hoom0 hhr0 he hm
-            fun st' m' hmt hi' hm' => hJd4 _ m' (hJd3' st' m' hmt hi' hm'))
+            env Lops Eops hdetL hdetLL hpsNe hvsNe hred0 hd0 hvOff hpsR hvsR hinvFull hoom0 hhr0
+            he hm fun st' m' hmt hi' hm' => hJd4 _ m' (hJd3' st' m' hmt hi' hm'))
         · refine jnz_f (beq_false_of_ne hne3) (wp_fwd_join fun Jd4 hJd4 => ?_)
           apply FC.Head.head_wp_cmp_eq rfl rfl
           exact jnz_f (beq_false_of_ne hne4) (lk_linst_descent_push_wp (e0p := e0p) (psp := psp)
@@ -1804,8 +1842,8 @@ theorem lk_expr_instantiate_lparams_wp (Γ : Env)
     hUpdMd, hUpdProj⟩
   dsimp [lk_expr_instantiate_lparams]
   rintro ⟨rt, pool, e0p, psp, vsp, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, Lops, Eops, s0, ext0, e0, lps, lvs, F, hdetL, hdetLL, hd0, hvOff, he0, hpsR, hvsR,
-     hm0, hQ0⟩
+    ⟨σ, W, Lops, Eops, s0, ext0, e0, lps, lvs, F, hdetL, hdetLL, hred0, hd0, hvOff, he0, hpsR,
+     hvsR, hm0, hQ0⟩
   unfold Func.wp lk_expr_instantiate_lparams_body
   refine wp_join_state0 (α := Unit)
     (fun _ m' => m' = m0 ∧ (e0.structHasLevelParam = false ∨ lps = [] ∨ lvs = []))
@@ -1883,8 +1921,8 @@ theorem lk_expr_instantiate_lparams_wp (Γ : Env)
                   rcases (hinvL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hoom0).1 with hhr0 | hhr1
                   · exact jnz_t (beq_iff_eq.mpr hhr0) (lk_linst_descent_wp (e0p := e0p)
                       (psp := psp) (vsp := vsp) (sraw := sraw) (B := B) (L := L) (Jc := Jc)
-                      env Lops Eops hdetL hdetLL hpsNil hvsNil hd0 hvOff hpsR hvsR hinvL hoom0
-                      hhr0 hml (fun st' m' hmt hi' hm' => ih st' m' hmt hi'
+                      env Lops Eops hdetL hdetLL hpsNil hvsNil hred0 hd0 hvOff hpsR hvsR hinvL
+                      hoom0 hhr0 hml (fun st' m' hmt hi' hm' => ih st' m' hmt hi'
                         (by rw [sep_emp]; exact hm')) fun st' m' hmt hi' hm' =>
                         hJc st' m' ⟨hmt, hi', hm'⟩)
                   · exact jnz_f (by dsimp only [Arg.val, Prod.fst, Prod.snd]; rw [hhr1]; decide)
@@ -1916,7 +1954,7 @@ theorem lk_expr_instantiate_lparams_checked_wp (Γ : Env)
       Func.wp Γ lk_expr_instantiate_lparams_checked.body xs m Q X := by
   dsimp [lk_expr_instantiate_lparams_checked]
   rintro ⟨rt, pool, e0p, psp, vsp, ⟨⟩⟩ m0 Q X
-    ⟨σ, W, Lops, Eops, hLenOk, s0, ext0, e0, lps, lvs, F, hdetL, hdetLL, hd0, hvOff,
+    ⟨σ, W, Lops, Eops, hLenOk, s0, ext0, e0, lps, lvs, F, hdetL, hdetLL, hred0, hd0, hvOff,
      hpsLen, hvsLen, he0, hpsR, hvsR, hm0, hQ0⟩
   unfold Func.wp lk_expr_instantiate_lparams_checked_body
   refine wpCall hLen <| hLenOk.1 hpsR hm0 hpsLen <| wpCall hLen <| hLenOk.2 hvsR hm0 hvsLen ?_
@@ -1943,7 +1981,7 @@ theorem lk_expr_instantiate_lparams_checked_wp (Γ : Env)
       cases hlp : e0.structHasLevelParam
       · exact jnz_p rfl (hJsc () m0 ⟨rfl, Or.inl hlp⟩)
       · refine jnz_np (by decide) (wpCall hInst ⟨σ, W, Lops, Eops, s0, ext0, e0, lps, lvs, F,
-          hdetL, hdetLL, hd0, hvOff, he0, hpsR, hvsR, hm0, fun r s' m' hst hm' hr => ?_⟩)
+          hdetL, hdetLL, hred0, hd0, hvOff, he0, hpsR, hvsR, hm0, fun r s' m' hst hm' hr => ?_⟩)
         exact hQ0 r s' m' hst hm' (by
           rcases hr with rfl | ⟨hne, hre⟩; exact Or.inl rfl; exact Or.inr ⟨hne, hlenEq, hre⟩)
   · have hbvNe : BitVec.ofNat 64 lps.length ≠ BitVec.ofNat 64 lvs.length := fun h => by

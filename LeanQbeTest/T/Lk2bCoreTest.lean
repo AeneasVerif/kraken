@@ -323,14 +323,14 @@ private def abiOracleSrc : String :=
   assertEqIO (lkMdA1.eqWith false lkMdBar) (Lean.Expr.eqv mdA1 mdBar) "Spec Syntax eqv diff atom"
   assertEqIO (lkMdA1.eqWith true lkMdBar) (Lean.Expr.equal mdA1 mdBar) "Spec Syntax equal diff atom"
 
-  -- P1-4 succ (imax u (succ v)) normalization in upstream Lean 4.37.0
+  -- P1-4 succ (imax u (succ v)) normalization & Lean 4.38.0 Level.Canonical equivalence
   let lu := Lean.Level.param (.str .anonymous "u")
   let lv := Lean.Level.param (.str .anonymous "v")
   let lSuccIMax := Lean.Level.succ (Lean.Level.imax lu (Lean.Level.succ lv))
   let lSuccMax := Lean.Level.succ (Lean.Level.max lu (Lean.Level.succ lv))
   let lPushed := Lean.Level.max (Lean.Level.succ lu) (Lean.Level.succ (Lean.Level.succ lv))
-  assertEqIO lSuccIMax.normalize lSuccMax "Lean 4.37.0 normalize(succ(imax u (succ v)))"
-  assertEqIO (Lean.Level.isEquiv lSuccIMax lPushed) false "Lean 4.37.0 isEquiv(succ imax, pushed)"
+  assertEqIO lSuccIMax.normalize lSuccMax "Lean 4.38.0 normalize(succ(imax u (succ v)))"
+  assertEqIO (Lean.Level.isEquiv lSuccIMax lPushed) true "Lean 4.38.0 isEquiv(succ imax, pushed)"
 
 /-! ## 4. Closed Stackalloc-Free C0 Test Suite (`lk2bTestMod`, 5 Drivers, `0` Leaks) -/
 
@@ -1230,7 +1230,7 @@ u64 lk2b_test_r100_bvar_level_cache(u64 arena, u64 arena_len) {
   u64 pushed = lk_level_mk_max_raw(rt, lsu, lssv);
   u64 normSi = lk_level_normalize(rt, pool, siUV);
   if (normSi == 0ULL || lk_level_eq(rt, pool, normSi, smUV) != 1u ||
-      lk_level_is_equivalent(rt, pool, siUV, pushed) != 0u) {
+      lk_level_is_equivalent(rt, pool, siUV, pushed) != 1u) {
     return 616ULL;
   }
   lk_inc(nW);
@@ -1432,7 +1432,7 @@ private def lk2bC0AsanDriver : String :=
   "  return 0;\n" ++
   "}\n"
 
--- 5.4 Live `libleanshared.so` (`v4.37.0-nightly-2026-11-08`) C ABI Differential Oracle
+-- 5.4 Live `libleanshared.so` (`v4.38.0-nightly`) C ABI Differential Oracle
 private def lk2bLiveLeanOracleDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++
@@ -1450,7 +1450,8 @@ private def lk2bLiveLeanOracleDriver : String :=
   "extern lean_object *lean_level_mk_imax(lean_object *u, lean_object *v);\n" ++
   "extern lean_object *lean_level_mk_param(lean_object *n);\n" ++
   "extern lean_object *l_Lean_Level_normalize(lean_object *u);\n" ++
-  "extern uint8_t l_Lean_Level_isEquiv(lean_object *u, lean_object *v);\n" ++
+  "extern uint8_t lean_level_is_equiv(b_lean_obj_arg u, b_lean_obj_arg v);\n" ++
+  "extern uint8_t lean_level_geq(b_lean_obj_arg u, b_lean_obj_arg v);\n" ++
   "extern lean_object *lean_expr_mk_bvar(lean_object *idx);\n" ++
   "extern lean_object *lean_expr_mk_mdata(lean_object *md, lean_object *e);\n" ++
   "extern uint8_t lean_data_value_beq(lean_object *a, lean_object *b);\n" ++
@@ -1551,10 +1552,28 @@ private def lk2bLiveLeanOracleDriver : String :=
   "  uint64_t lk_norm = lk_level_normalize(rt, pool, (uint64_t)(uintptr_t)si);\n" ++
   "  if (lk_norm == 0ULL ||\n" ++
   "      lk_level_eq(rt, pool, lk_norm, (uint64_t)(uintptr_t)lean_norm) != 1u ||\n" ++
-  "      l_Lean_Level_isEquiv(si, pushed) != 0 ||\n" ++
+  "      lean_level_is_equiv(si, pushed) != 1 ||\n" ++
   "      lk_level_is_equivalent(rt, pool, (uint64_t)(uintptr_t)si,\n" ++
-  "                             (uint64_t)(uintptr_t)pushed) != 0u) {\n" ++
+  "                             (uint64_t)(uintptr_t)pushed) != 1u ||\n" ++
+  "      lean_level_geq(si, pushed) != 1 ||\n" ++
+  "      lk_level_is_geq(rt, pool, (uint64_t)(uintptr_t)si,\n" ++
+  "                      (uint64_t)(uintptr_t)pushed) != 1u) {\n" ++
   "    fprintf(stderr, \"DIFF Level.normalize succ(imax)\\n\"); return 9;\n" ++
+  "  }\n" ++
+  "  lean_object *lu1 = lean_level_mk_succ(lu);\n" ++
+  "  lean_mark_persistent(lu1);\n" ++
+  "  lean_object *im_u1_u = lean_level_mk_imax(lu1, lu);\n" ++
+  "  lean_mark_persistent(im_u1_u);\n" ++
+  "  if (lean_level_is_equiv(im_u1_u, lu1) != 0 ||\n" ++
+  "      lk_level_is_equivalent(rt, pool, (uint64_t)(uintptr_t)im_u1_u,\n" ++
+  "                             (uint64_t)(uintptr_t)lu1) != 0u ||\n" ++
+  "      lean_level_geq(lu1, im_u1_u) != 1 ||\n" ++
+  "      lk_level_is_geq(rt, pool, (uint64_t)(uintptr_t)lu1,\n" ++
+  "                      (uint64_t)(uintptr_t)im_u1_u) != 1u ||\n" ++
+  "      lean_level_geq(im_u1_u, lu1) != 0 ||\n" ++
+  "      lk_level_is_geq(rt, pool, (uint64_t)(uintptr_t)im_u1_u,\n" ++
+  "                      (uint64_t)(uintptr_t)lu1) != 0u) {\n" ++
+  "    fprintf(stderr, \"DIFF Level.Canonical neg witness\\n\"); return 10;\n" ++
   "  }\n" ++
   "  (void)lk_dec(rt, lk_norm);\n" ++
   "  lk_rt_destroy(rt);\n" ++

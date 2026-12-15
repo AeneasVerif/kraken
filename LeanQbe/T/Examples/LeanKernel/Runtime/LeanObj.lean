@@ -19,10 +19,10 @@ meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 
 /-!
-# Byte-Faithful `lean.h` (v4.37.0) `LeanObj` Runtime (`Examples/LeanKernel/Runtime/LeanObj`)
+# Byte-Faithful `lean.h` (v4.38.0) `LeanObj` Runtime (`Examples/LeanKernel/Runtime/LeanObj`)
 
 Sequential (single-threaded, non-atomic) LP64 byte-for-byte faithful `lean.h`
-(Lean 4.37.0-nightly-2026-11-08) runtime over `C0MultiHeap` (`0` externs, `0` exits,
+(Lean 4.38.0-nightly-2026-12-07 @ `6cb9bf8b09`) runtime over `C0MultiHeap` (`0` externs, `0` exits,
 `0` syscalls, acyclic, `0` stackalloc):
 - Exact 8-byte `LkObj` header (`i32 m_rc; u16 m_cs_sz; u8 m_other; u8 m_tag;`), tagged scalars
   `(o & 1ULL) == 1ULL`, and all `12` upstream tag bands (`LK_MAX_CTOR_TAG = 243` through
@@ -44,7 +44,7 @@ Sequential (single-threaded, non-atomic) LP64 byte-for-byte faithful `lean.h`
   `LkMpz::mp_d`, clearing dropped child slots to `1ULL` and freezing unpushable last-ref children
   to `LK_RC_STUCK_ST` on `del_stack` OOM so `lk_dec` always drains `del_stack` and returns `1u`).
 - `lk_alloc_ctor` enforces `tag <= 243`, `num_objs <= 255`, `scalar_sz <= 1023`, `align8(m_cs_sz)`,
-  and tail-word zeroing (`lean.h:554-566`), plus full `lk_ctor_*` accessors and `lk_ctor_release`.
+  and tail-word zeroing (`lean.h:864-869`), plus full `lk_ctor_*` accessors and `lk_ctor_release`.
 -/
 
 set_option autoImplicit false
@@ -571,7 +571,6 @@ u32 lk_dec(LkRuntime *rt, u64 o) {
     rt->del_len = rem;
     cur = rt->del_stack[rem];
   }
-  return 1u;
 }
 "
 
@@ -763,6 +762,8 @@ void lk_array_set(u64 o, u64 i, u64 v) {
   *(u64 *)(o + 24ULL + (i << 3ULL)) = v;
 }
 
+/* Caller-exclusive in-place linear mark (matches upstream `lean_array_mark_linear_core`;
+   no exclusivity copy — caller must guarantee unique ownership). */
 void lk_array_mark_linear(u64 o) {
   u64 hdr = *(u64 *)o;
   *(u64 *)o = hdr | (((u64)LK_LINEAR_MARK_MASK) << 48ULL);
@@ -805,6 +806,8 @@ u64 lk_sarray_capacity(u64 o) {
   return *(u64 *)(o + 16ULL);
 }
 
+/* Caller-exclusive in-place linear mark (matches upstream `lean_sarray_mark_linear_core`;
+   no exclusivity copy — caller must guarantee unique ownership). */
 void lk_sarray_mark_linear(u64 o) {
   u64 hdr = *(u64 *)o;
   *(u64 *)o = hdr | (((u64)LK_LINEAR_MARK_MASK) << 48ULL);
@@ -849,6 +852,9 @@ u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len) {
   return p;
 }
 
+/* [DIV-EXN] Matches upstream `lean_mk_string_from_bytes_unchecked` (`object.cpp:2170-2172`):
+   skips `validate_utf8` + lossy U+FFFD recovery (assumes well-formed UTF-8 input, as upheld by
+   all kernel static ASCII literals and validated `.olean` imports). Returns `0ULL` on OOM. */
 u64 lk_mk_string_from_bytes(LkRuntime *rt, u8 *src, u64 byte_len) {
   if (byte_len >= 0x10000000ULL) {
     return 0ULL;
