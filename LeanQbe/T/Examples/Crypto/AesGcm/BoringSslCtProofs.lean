@@ -285,6 +285,32 @@ disjoint and exact in-place (`out = ct_tag`) valid invocations. -/
 
 /-! ## 2. Shared CT Helpers (`Refines`, Stack Workspace, `callExpandKeyK`, `gcmInitWsK`) -/
 
+private theorem dec_sub1_lt {n k : Nat} (hk1 : k + 1 < n) : n - 1 - (k + 1) < n - 1 - k := by
+  rw [Nat.sub_sub, Nat.sub_sub, Nat.add_comm 1 (k + 1), Nat.add_comm 1 k]
+  exact Nat.sub_succ_lt_self n (k + 1) hk1
+private theorem bv64_ne_zero_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
+    BitVec.ofNat 64 n ≠ 0#64 := fun h => by
+  have h1 := congrArg BitVec.toNat h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h1
+  exact Nat.ne_of_gt hpos h1
+private theorem pt_lt_u64 {n : Nat} (h : n ≤ gcmMaxPtBytes) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by unfold gcmMaxPtBytes; decide)
+private theorem aad_lt_u64 {n : Nat} (h : n ≤ gcmMaxAadBytes) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by unfold gcmMaxAadBytes; decide)
+private theorem pt_add_lt_u64 {n t : Nat} (h : n ≤ gcmMaxPtBytes) (ht : t ≤ 16) :
+    n + t < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add h ht) (by unfold gcmMaxPtBytes; decide)
+private theorem region_split_sub (p : BitVec 64) {k n : Nat} (hkn : k ≤ n) (hn : n ≤ 2 ^ 64) :
+    region p n = (region p k ⋆ region (p + BitVec.ofNat 64 k) (n - k)) := by
+  have h := region_split (a := p) (n1 := k) (n2 := n - k) (by rw [Nat.add_sub_of_le hkn]; exact hn)
+  rwa [Nat.add_sub_of_le hkn] at h
+private theorem ct_ult_false {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hle : b ≤ a) :
+    CmpOp.ult.evalBits (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = false := by
+  rw [bv64_ult_const_iff a b ha hb]; exact decide_eq_false (Nat.not_lt.mpr hle)
+private theorem ct_ugt_false {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hle : a ≤ b) :
+    CmpOp.ugt.evalBits (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = false := by
+  rw [bv64_ofNat_ugt_const_iff a b ha hb]; exact decide_eq_false (Nat.not_lt.mpr hle)
+
 private theorem bsslCtEnv_check_alias :
     aesGcmBsslCtEnv.call "gcm_check_alias" [i64, i64, i64, i64] [i64] = gcmCheckAliasCtSpec := by
   dsimp only [aesGcmBsslCtEnv, ctEnvEntry]
@@ -382,7 +408,7 @@ private theorem gcmCtEqN_ct (Γ : WpEnvG LeakTrace) :
     ∀ args m tr Q X, gcmCtEqNCtSpec args m tr Q X →
       Func.wpGen ObsSem.ct Γ gcmCtEqNFn.body args m tr Q X := by
   rintro ⟨pa, pb, n, ⟨⟩⟩ m tr₀ Q X ⟨len, R, hlenLt, rfl, hm, hQ⟩
-  let Inv := fun m' : Mem 64 => (region pa len ⋆ region pb len ⋆ R) m'
+  let Inv : Mem 64 → Prop := region pa len ⋆ region pb len ⋆ R
   dsimp only [Func.wpGen, gcmCtEqNFn, gcmCtEqNBody]; t_ct_unfold
   rw [show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl,
     bv64_eq_const_iff len 0 hlenLt (by decide)]
@@ -405,27 +431,26 @@ private theorem gcmCtEqN_ct (Γ : WpEnvG LeakTrace) :
           using hQ _ m' hm')
       ?_ (fun B L _ hL => by
         t_ct_unfold
-        exact hL (len - 1) (0#64, 0#64, ()) m _
-          ⟨0, hpos, by omega, rfl, hm, by simp [iterLeak]⟩)
-    rintro B L rem ⟨i, diff, ⟨⟩⟩ m' tr' hB hL ⟨k, hk, _, rfl, hm', htr'⟩
+        exact hL (len - 1) (0#64, 0#64, ()) m _ ⟨0, hpos, rfl, rfl, hm, by simp [iterLeak]⟩)
+    rintro B L rem ⟨i, diff, ⟨⟩⟩ m' tr' hB hL ⟨k, hk, hrem, rfl, hm', htr'⟩
     dsimp only [Blocks.get_here]; t_ct_unfold
-    obtain ⟨va, hva⟩ := load_region_bits (b := 1) (by decide) (off := k) (by omega) (by omega)
-      (by dsimp only [Inv] at hm'; fperm hm' : (region pa len ⋆ (region pb len ⋆ R)) m')
-    obtain ⟨vb, hvb⟩ := load_region_bits (b := 1) (by decide) (off := k) (by omega) (by omega)
-      (by dsimp only [Inv] at hm'; fperm hm' : (region pb len ⋆ (region pa len ⋆ R)) m')
+    obtain ⟨va, hva⟩ := load_region_bits (b := 1) (by decide) (off := k) hk (Nat.le_of_lt hlenLt)
+      (fperm% [Inv] hm' : (region pa len ⋆ (region pb len ⋆ R)) m')
+    obtain ⟨vb, hvb⟩ := load_region_bits (b := 1) (by decide) (off := k) hk (Nat.le_of_lt hlenLt)
+      (fperm% [Inv] hm' : (region pb len ⋆ (region pa len ⋆ R)) m')
     refine ⟨va, hva, vb, hvb, ?_⟩
-    rw [bv64_add1_ult (i := k) (by omega) (BitVec.ofNat 64 len),
+    rw [bv64_add1_ult (i := k) (Nat.lt_of_le_of_lt hk hlenLt) (BitVec.ofNat 64 len),
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlenLt,
       show BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) from (BitVec.ofNat_add k 1).symm]
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · have hk1 : k + 1 < len := of_decide_eq_true hlt
       rw [hlt]
-      refine hL (len - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), _, ()) m' _ (by omega)
-        ⟨k + 1, hk1, by omega, rfl, hm', ?_⟩
+      refine hL (len - 1 - (k + 1)) (BitVec.ofNat 64 (k + 1), _, ()) m' _
+        (hrem ▸ dec_sub1_lt hk1) ⟨k + 1, hk1, rfl, rfl, hm', ?_⟩
       have hs := doWhileLeak_step (tr₀ ++ [.branch false]) 0 k len body hk1
       simp only [Nat.zero_add] at hs
       rw [htr']; simpa only [body, List.append_assoc, List.cons_append, List.nil_append] using hs
-    · have heq : k + 1 = len := by have := of_decide_eq_false hge; omega
+    · have heq : k + 1 = len := Nat.le_antisymm hk (Nat.le_of_not_lt (of_decide_eq_false hge))
       rw [hge]
       refine hB (_, ()) m' _ ⟨hm', ?_⟩
       have hl := doWhileLeak_last (tr₀ ++ [.branch false]) 0 k len body heq
@@ -459,7 +484,7 @@ private theorem gcmCopyBytes_ct (Γ : WpEnvG LeakTrace) :
     ∀ args m tr Q X, gcmCopyBytesCtSpec args m tr Q X →
       Func.wpGen ObsSem.ct Γ gcmCopyBytesFn.body args m tr Q X := by
   rintro ⟨dst, src, len, ⟨⟩⟩ m tr₀ Q X ⟨n, R, hnLt, rfl, hm, hQ⟩
-  let Inv := fun m' : Mem 64 => (region dst n ⋆ region src n ⋆ R) m'
+  let Inv : Mem 64 → Prop := region dst n ⋆ region src n ⋆ R
   dsimp only [Func.wpGen, gcmCopyBytesFn, gcmCopyBytesBody]; t_ct_unfold
   rw [show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl,
     bv64_eq_const_iff n 0 hnLt (by decide)]
@@ -468,10 +493,7 @@ private theorem gcmCopyBytes_ct (Γ : WpEnvG LeakTrace) :
     simpa [gcmCopyBytesLeak, List.append_assoc] using hQ m hm
   · have hdec0 : decide (n = 0) = false := decide_eq_false (Nat.ne_of_gt hpos)
     rw [hdec0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hne0 : BitVec.ofNat 64 n ≠ 0#64 := fun h => by
-      have h1 := congrArg BitVec.toNat h
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnLt] at h1
-      have h0t : (0#64 : BitVec 64).toNat = 0 := rfl; rw [h0t] at h1; omega
+    have hne0 : BitVec.ofNat 64 n ≠ 0#64 := bv64_ne_zero_of_pos hpos hnLt
     let body : Nat → LeakTrace := fun k =>
       [.load i8 (src + BitVec.ofNat 64 k), .store i8 (dst + BitVec.ofNat 64 k)]
     refine wpGen_ct_doWhile_u64 Inv (BitVec.ofNat 64 n) (fun _ => ()) body hne0 hm ?_
@@ -481,14 +503,13 @@ private theorem gcmCopyBytes_ct (Γ : WpEnvG LeakTrace) :
         Nat.mod_eq_of_lt hnLt, List.append_assoc] using hQ mEnd hmEnd
     · intro _ _ i mL trL hi hmL hkX
       have hi' : i < n := by simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnLt] using hi
-      obtain ⟨b, hb⟩ := load_region_bits (b := 1) (by decide) (off := i) (by omega) (by omega)
-        (by dsimp only [Inv] at hmL; fperm hmL : (region src n ⋆ (region dst n ⋆ R)) mL)
+      obtain ⟨b, hb⟩ := load_region_bits (b := 1) (by decide) (off := i) hi' (Nat.le_of_lt hnLt)
+        (fperm% [Inv] hmL : (region src n ⋆ (region dst n ⋆ R)) mL)
       obtain ⟨hok, hmL'⟩ := store_region_bits (b := 1) b (by decide) (off := i)
-        (by omega) (by omega)
-        (by dsimp only [Inv] at hmL; fperm hmL : (region dst n ⋆ (region src n ⋆ R)) mL)
+        hi' (Nat.le_of_lt hnLt)
+        (fperm% [Inv] hmL : (region dst n ⋆ (region src n ⋆ R)) mL)
       dsimp only [Blocks.get_here]; t_ct_unfold
-      exact ⟨b, hb, hok, hkX _ _ (by dsimp only [Inv]; fperm hmL')
-        (by simp [body, List.append_assoc])⟩
+      exact ⟨b, hb, hok, hkX _ _ (fperm% [Inv] hmL') (by simp [body, List.append_assoc])⟩
 
 /-! ## 4. In-Place `$gcm_gctr_core` CT Proof & Disjunctive `gcmGctrCoreBssl_ct` -/
 
@@ -500,10 +521,10 @@ private theorem gcmGctrCore_inplace_ct :
     ⟨rfl, n, midN, R, hnLt, hge1, hle32, rfl, rfl, hm, hQ⟩
   exact gcmGctrCore_ct_gen aesGcmCtEnv_refines_bssl out out rk_buf j0_ws144 n midN R
     hnLt hge1 hle32
-    (fun hmL _ hoff => load_region_bits (b := 1) (by decide) hoff (by omega)
-      (by fperm hmL : (region out n ⋆ (R ⋆ region rk_buf (64 * (midN + 2)) ⋆
+    (fun hmL _ hoff => load_region_bits (b := 1) (by decide) hoff (Nat.le_of_lt hnLt)
+      (fperm% hmL : (region out n ⋆ (R ⋆ region rk_buf (64 * (midN + 2)) ⋆
         region j0_ws144 144)) _))
-    (by fperm hm) (fun m' hm' => hQ m' (by fperm hm'))
+    (fperm% hm) (fun m' hm' => hQ m' (fperm% hm'))
 
 /-- Disjunctive CT soundness for `$gcm_gctr_core`: supports both disjoint and exact in-place. -/
 private theorem gcmGctrCoreBssl_ct :
@@ -545,9 +566,9 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
   rintro ⟨out, cfg, aad, aad_len, pt, pt_len, ⟨⟩⟩ m tr₀ Q X
     ⟨aadLen, ptLen, tagLen, maxOutLen, R, htagLo, htagHi, hneedLe, hmoLt, haadMax, hptMax,
      rfl, rfl, hMode⟩
-  have hptLt : ptLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hptMax; omega
-  have haadLt : aadLen < 2 ^ 64 := by unfold gcmMaxAadBytes at haadMax; omega
-  have htlLt : tagLen < 2 ^ 64 := by omega
+  have hptLt : ptLen < 2 ^ 64 := pt_lt_u64 hptMax
+  have haadLt : aadLen < 2 ^ 64 := aad_lt_u64 haadMax
+  have htlLt : tagLen < 2 ^ 64 := Nat.lt_of_le_of_lt htagHi (by decide)
   obtain ⟨Rcfg', hmCfg'⟩ : ∃ R', (aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ R') m := by
     rcases hMode with ⟨_, hm, _⟩ | ⟨_, hm, _⟩
     · exact ⟨_, by fperm hm⟩
@@ -587,23 +608,12 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
   refine wpGen_ct_join_group (fun () _ _ => False) (fun _ () _ _ hf => False.elim hf) fun _ _ => ?_
   t_ct_unfold
   rw [show CmpOp.ne.evalBits (BitVec.ofNat 64 12) 12#64 = false by decide,
-    show CmpOp.ult.evalBits (BitVec.ofNat 64 tagLen) 1#64 = false by
-      rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
-        bv64_ult_const_iff tagLen 1 htlLt (by decide)]; exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 tagLen) 16#64 = false by
-      rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
-        bv64_ofNat_ugt_const_iff tagLen 16 htlLt (by decide)]; exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 aadLen) (BitVec.ofNat 64 gcmMaxAadBytes) = false by
-      rw [bv64_ofNat_ugt_const_iff aadLen gcmMaxAadBytes haadLt (by unfold gcmMaxAadBytes; decide)]
-      exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 ptLen) (BitVec.ofNat 64 gcmMaxPtBytes) = false by
-      rw [bv64_ofNat_ugt_const_iff ptLen gcmMaxPtBytes hptLt (by unfold gcmMaxPtBytes; decide)]
-      exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 ptLen + BitVec.ofNat 64 tagLen)
-        (BitVec.ofNat 64 maxOutLen) = false by
-      rw [bv64_add_ofNat_nat,
-        bv64_ofNat_ugt_const_iff (ptLen + tagLen) maxOutLen (by omega) hmoLt]
-      exact decide_eq_false (by omega)]
+    show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+    show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, bv64_add_ofNat_nat,
+    ct_ult_false htlLt (by decide) htagLo, ct_ugt_false htlLt (by decide) htagHi,
+    ct_ugt_false haadLt (by unfold gcmMaxAadBytes; decide) haadMax,
+    ct_ugt_false hptLt (by unfold gcmMaxPtBytes; decide) hptMax,
+    ct_ugt_false (Nat.lt_of_le_of_lt hneedLe hmoLt) hmoLt hneedLe]
   refine ⟨fun h => Bool.noConfusion h, fun _ =>
     ⟨fun h => Bool.noConfusion h, fun _ =>
       ⟨fun h => Bool.noConfusion h, fun _ =>
@@ -619,7 +629,7 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
       (region out ptLen ⋆ region tag_out tagLen ⋆
         region (out + BitVec.ofNat 64 (ptLen + tagLen)) (maxOutLen - ptLen - tagLen)) := by
     simpa [tag_out] using region_slice out (off := ptLen) (slice := tagLen) (len := maxOutLen)
-      (by omega) (by omega)
+      hneedLe (Nat.le_of_lt hmoLt)
   obtain ⟨Rpt, hm, hGctrStep, hQ⟩ :
       ∃ Rpt : Mem 64 → Prop,
         let BaseInv := region out maxOutLen ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆
@@ -641,20 +651,16 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
         region (out + BitVec.ofNat 64 (ptLen + tagLen)) (maxOutLen - ptLen - tagLen) ⋆
         aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ region aad aadLen ⋆ R
     rcases hMode with ⟨_, hm, hQ⟩ | ⟨rfl, hm, hQ⟩
-    · refine ⟨region pt ptLen ⋆ R, by fperm hm, fun m2 tr2 hm2 => Or.inl ⟨ptLen, midN, Fseal,
+    · refine ⟨region pt ptLen ⋆ R, fperm% hm, fun m2 tr2 hm2 => Or.inl ⟨ptLen, midN, Fseal,
         hptLt, by cases is256 <;> decide, by cases is256 <;> decide, rfl, rfl, ?_,
-        fun m3 hm3 => ⟨?_, rfl⟩⟩, fun rc m' ws' hm' => hQ rc m' ws' (by fperm hm')⟩
-      · dsimp only [Fseal]; rw [ct_ws_region_split is256 ws, hOutSp] at hm2
-        rw [hrkEq]; fperm hm2
-      · dsimp only [Fseal] at hm3; rw [hrkEq] at hm3
-        rw [ct_ws_region_split is256 ws, hOutSp]; fperm hm3
+        fun m3 hm3 => ⟨?_, rfl⟩⟩, fun rc m' ws' hm' => hQ rc m' ws' (fperm% hm')⟩
+      · rw [ct_ws_region_split is256 ws, hOutSp] at hm2; rw [hrkEq]; exact fperm% [Fseal] hm2
+      · rw [hrkEq] at hm3; rw [ct_ws_region_split is256 ws, hOutSp]; exact fperm% [Fseal] hm3
     · refine ⟨R, hm, fun m2 tr2 hm2 => Or.inr ⟨rfl, ptLen, midN, Fseal, hptLt,
         by cases is256 <;> decide, by cases is256 <;> decide, rfl, rfl, ?_,
         fun m3 hm3 => ⟨?_, rfl⟩⟩, hQ⟩
-      · dsimp only [Fseal]; rw [ct_ws_region_split is256 ws, hOutSp] at hm2
-        rw [hrkEq]; fperm hm2
-      · dsimp only [Fseal] at hm3; rw [hrkEq] at hm3
-        rw [ct_ws_region_split is256 ws, hOutSp]; fperm hm3
+      · rw [ct_ws_region_split is256 ws, hOutSp] at hm2; rw [hrkEq]; exact fperm% [Fseal] hm2
+      · rw [hrkEq] at hm3; rw [ct_ws_region_split is256 ws, hOutSp]; exact fperm% [Fseal] hm3
   let BaseInv : Mem 64 → Prop :=
     region out maxOutLen ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆
       region aad aadLen ⋆ Rpt
@@ -671,7 +677,7 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
   t_ct_unfold
   have hm2Full : FullInv m2 := by
     dsimp only [FullInv, BaseInv, aesGcmBsslCfgCt]
-    rw [hrkEq] at hm2; rw [ct_ws_region_split is256 ws]; fperm hm2
+    rw [hrkEq] at hm2; rw [ct_ws_region_split is256 ws]; exact fperm% hm2
   refine ct_call_inv FullInv (gcmGctrCoreLeak out pt ptLen rk_buf j0_ws midN)
     (by dsimp only [vals, Arg.val]; exact hGctrStep m2 _ hm2Full)
     fun () m3 hm3 => ?_
@@ -682,13 +688,12 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
       fun m4 hm4 => ⟨by
         dsimp only [vals, Arg.val] at hm4
         dsimp only [FullInv, BaseInv]; rw [ct_ws_region_split is256 ws, hOutSp]
-        fperm hm4, rfl⟩⟩
+        exact fperm% hm4, rfl⟩⟩
     fun () m4 hm4 => ?_
   t_ct_unfold
   have hwsTagSp : region ws 16 =
-      (region ws tagLen ⋆ region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen)) := by
-    simpa [show tagLen + (16 - tagLen) = 16 by omega] using
-      region_split (a := ws) (n1 := tagLen) (n2 := 16 - tagLen) (by omega)
+      (region ws tagLen ⋆ region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen)) :=
+    region_split_sub ws htagHi (by decide)
   have hm4Sp : ((region ws tagLen ⋆ region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen)) ⋆
       region (ws + 16#64) rkN ⋆ region (ws + 16#64 + BitVec.ofNat 64 rkN) 144 ⋆
       region (ws + 16#64 + BitVec.ofNat 64 rkN + 144#64) 80 ⋆
@@ -696,14 +701,14 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
         region (out + BitVec.ofNat 64 (ptLen + tagLen)) (maxOutLen - ptLen - tagLen)) ⋆
       aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ region aad aadLen ⋆ Rpt) m4 := by
     dsimp only [FullInv, BaseInv] at hm4
-    rw [ct_ws_region_split is256 ws, hOutSp, hwsTagSp] at hm4; fperm hm4
+    rw [ct_ws_region_split is256 ws, hOutSp, hwsTagSp] at hm4; exact fperm% hm4
   refine ct_call_inv FullInv (gcmCopyBytesLeak tag_out ws tagLen)
     ⟨tagLen, _, htlLt, rfl,
       by dsimp only [vals, Arg.val]; fperm hm4Sp,
       fun m5 hm5 => ⟨by
         dsimp only [vals, Arg.val] at hm5
         dsimp only [FullInv, BaseInv]; rw [ct_ws_region_split is256 ws, hOutSp, hwsTagSp]
-        fperm hm5, rfl⟩⟩
+        exact fperm% hm5, rfl⟩⟩
     fun () m5 hm5 => ?_
   refine ct_call_inv FullInv (gcmMemzeroLeak ws workBytes)
     ⟨workBytes, _,
@@ -712,8 +717,7 @@ private theorem aesGcmBsslSeal_ct_aux (is256 : Bool) :
       fun m6 hm6 => ⟨by dsimp only [vals, Arg.val] at hm6; exact hm6, rfl⟩⟩
     fun () m6 hm6 => ?_
   t_ct_unfold
-  dsimp only [FullInv] at hm6
-  obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (P := BaseInv) (by fperm hm6)
+  obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (P := BaseInv) (fperm% [FullInv] hm6)
   refine hdone (1#64, ()) m6 _ ⟨m', hsep, ?_⟩
   dsimp only [wpGen, vals, Arg.val]
   have hq := hQ 1#64 m' ws hm'
@@ -738,10 +742,10 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
   rintro ⟨out, cfg, aad, aad_len, ct_tag, ct_tag_len, ⟨⟩⟩ m tr₀ Q X
     ⟨aadLen, ctLen, tagLen, maxOutLen, R, htagLo, htagHi, hctLeMo, hmoLt, haadMax, hctMax,
      rfl, rfl, hMode⟩
-  have hctLt : ctLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hctMax; omega
-  have hctTagLt : ctLen + tagLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hctMax; omega
-  have haadLt : aadLen < 2 ^ 64 := by unfold gcmMaxAadBytes at haadMax; omega
-  have htlLt : tagLen < 2 ^ 64 := by omega
+  have hctLt : ctLen < 2 ^ 64 := pt_lt_u64 hctMax
+  have hctTagLt : ctLen + tagLen < 2 ^ 64 := pt_add_lt_u64 hctMax htagHi
+  have haadLt : aadLen < 2 ^ 64 := aad_lt_u64 haadMax
+  have htlLt : tagLen < 2 ^ 64 := Nat.lt_of_le_of_lt htagHi (by decide)
   obtain ⟨Rcfg', hmCfg'⟩ : ∃ R', (aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ R') m := by
     rcases hMode with ⟨_, hm, _⟩ | ⟨_, _, _, _, _, hm, _⟩
     · exact ⟨_, by fperm hm⟩
@@ -784,29 +788,17 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
       BitVec.ofNat 64 ctLen := by
     rw [← bv64_add_ofNat_nat, BitVec.add_sub_cancel]
   rw [show CmpOp.ne.evalBits (BitVec.ofNat 64 12) 12#64 = false by decide,
-    show CmpOp.ult.evalBits (BitVec.ofNat 64 tagLen) 1#64 = false by
-      rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
-        bv64_ult_const_iff tagLen 1 htlLt (by decide)]; exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 tagLen) 16#64 = false by
-      rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
-        bv64_ofNat_ugt_const_iff tagLen 16 htlLt (by decide)]; exact decide_eq_false (by omega),
-    show CmpOp.ult.evalBits (BitVec.ofNat 64 (ctLen + tagLen)) (BitVec.ofNat 64 tagLen) = false by
-      rw [bv64_ult_const_iff (ctLen + tagLen) tagLen hctTagLt htlLt]
-      exact decide_eq_false (by omega)]
+    show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+    show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl,
+    ct_ult_false htlLt (by decide) htagLo, ct_ugt_false htlLt (by decide) htagHi,
+    ct_ult_false hctTagLt htlLt (Nat.le_add_left _ _)]
   refine ⟨fun h => Bool.noConfusion h, fun _ =>
     ⟨fun h => Bool.noConfusion h, fun _ =>
       ⟨fun h => Bool.noConfusion h, fun _ =>
         ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩⟩⟩⟩
-  rw [hsub,
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 aadLen) (BitVec.ofNat 64 gcmMaxAadBytes) = false by
-      rw [bv64_ofNat_ugt_const_iff aadLen gcmMaxAadBytes haadLt (by unfold gcmMaxAadBytes; decide)]
-      exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 ctLen) (BitVec.ofNat 64 gcmMaxPtBytes) = false by
-      rw [bv64_ofNat_ugt_const_iff ctLen gcmMaxPtBytes hctLt (by unfold gcmMaxPtBytes; decide)]
-      exact decide_eq_false (by omega),
-    show CmpOp.ugt.evalBits (BitVec.ofNat 64 ctLen) (BitVec.ofNat 64 maxOutLen) = false by
-      rw [bv64_ofNat_ugt_const_iff ctLen maxOutLen hctLt hmoLt]
-      exact decide_eq_false (by omega)]
+  rw [hsub, ct_ugt_false haadLt (by unfold gcmMaxAadBytes; decide) haadMax,
+    ct_ugt_false hctLt (by unfold gcmMaxPtBytes; decide) hctMax,
+    ct_ugt_false hctLt hmoLt hctLeMo]
   refine ⟨fun h => Bool.noConfusion h, fun _ =>
     ⟨fun h => Bool.noConfusion h, fun _ =>
       ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩⟩⟩
@@ -816,9 +808,8 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
   let rk_buf := ws + 16#64; let iv12 := cfg + ivOff
   let j0_ws := rk_buf + BitVec.ofNat 64 rkN; let tag_ws := j0_ws + 144#64
   have hwsTagSp : region ws 16 =
-      (region ws tagLen ⋆ region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen)) := by
-    simpa [show tagLen + (16 - tagLen) = 16 by omega] using
-      region_split (a := ws) (n1 := tagLen) (n2 := 16 - tagLen) (by omega)
+      (region ws tagLen ⋆ region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen)) :=
+    region_split_sub ws htagHi (by decide)
   obtain ⟨outTot, Rpt, Rtag, ReqN, hmoLeTot, htotLe64, hm, hTagIn, hEqNIn, hGctrStep, hQ⟩ :
       ∃ (outTot : Nat) (Rpt Rtag ReqN : Mem 64 → Prop),
         let BaseInv := region out outTot ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆
@@ -846,11 +837,10 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
       aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ R
     rcases hMode with ⟨_, hm, hQ⟩ | ⟨rfl, totalLen, hctTagLeTot, hmoLeTot, htotLe64, hm, hQ⟩
     · have hOutSp : region out maxOutLen =
-          (region out ctLen ⋆ region (out + BitVec.ofNat 64 ctLen) (maxOutLen - ctLen)) := by
-        simpa [show ctLen + (maxOutLen - ctLen) = maxOutLen by omega] using
-          region_split (a := out) (n1 := ctLen) (n2 := maxOutLen - ctLen) (by omega)
+          (region out ctLen ⋆ region (out + BitVec.ofNat 64 ctLen) (maxOutLen - ctLen)) :=
+        region_split_sub out hctLeMo (Nat.le_of_lt hmoLt)
       have hCtSp : region ct_tag (ctLen + tagLen) = (region ct_tag ctLen ⋆ region tag_in tagLen) :=
-        region_split (by omega)
+        region_split (Nat.le_of_lt hctTagLt)
       let Fgctr := region ws 16 ⋆ region tag_ws 80 ⋆
         region (out + BitVec.ofNat 64 ctLen) (maxOutLen - ctLen) ⋆
         aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ region aad aadLen ⋆
@@ -859,24 +849,22 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
         region out maxOutLen ⋆ region tag_in tagLen ⋆ FwsRest,
         region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen) ⋆ region tag_ws 80 ⋆
           region out maxOutLen ⋆ region aad aadLen ⋆ region ct_tag ctLen ⋆ FwsRest,
-        Nat.le_refl _, by omega, by fperm hm,
-        fun m2 hm2 => ⟨by dsimp only [FwsRest]; rw [ct_ws_region_split is256 ws, hCtSp] at hm2
-                          fperm hm2,
-          fun m3 hm3 => by dsimp only [FwsRest] at hm3; rw [ct_ws_region_split is256 ws, hCtSp]
-                           fperm hm3⟩,
+        Nat.le_refl _, Nat.le_of_lt hmoLt, fperm% hm,
+        fun m2 hm2 =>
+          ⟨by rw [ct_ws_region_split is256 ws, hCtSp] at hm2; exact fperm% [FwsRest] hm2,
+          fun m3 hm3 => by rw [ct_ws_region_split is256 ws, hCtSp]; exact fperm% [FwsRest] hm3⟩,
         fun m3 hm3 =>
-          ⟨by dsimp only [FwsRest]; rw [ct_ws_region_split is256 ws, hwsTagSp, hCtSp] at hm3
-              fperm hm3,
-          fun m4 hm4 => by dsimp only [FwsRest] at hm4
-                           rw [ct_ws_region_split is256 ws, hwsTagSp, hCtSp]; fperm hm4⟩,
+          ⟨by rw [ct_ws_region_split is256 ws, hwsTagSp, hCtSp] at hm3; exact fperm% [FwsRest] hm3,
+          fun m4 hm4 => by
+            rw [ct_ws_region_split is256 ws, hwsTagSp, hCtSp]; exact fperm% [FwsRest] hm4⟩,
         fun m4 tr4 hm4 => Or.inl ⟨ctLen, midN, Fgctr, hctLt, by cases is256 <;> decide,
           by cases is256 <;> decide, rfl, rfl,
-          by dsimp only [Fgctr]; rw [ct_ws_region_split is256 ws, hOutSp, hCtSp] at hm4
-             rw [hrkEq]; fperm hm4,
-          fun m5 hm5 => ⟨by dsimp only [Fgctr] at hm5; rw [hrkEq] at hm5
+          by rw [ct_ws_region_split is256 ws, hOutSp, hCtSp] at hm4
+             rw [hrkEq]; exact fperm% [Fgctr] hm4,
+          fun m5 hm5 => ⟨by rw [hrkEq] at hm5
                             rw [ct_ws_region_split is256 ws, hOutSp, hCtSp]
-                            fperm hm5, rfl⟩⟩,
-        fun rc m' ws' hm' => hQ rc m' ws' (by fperm hm')⟩
+                            exact fperm% [Fgctr] hm5, rfl⟩⟩,
+        fun rc m' ws' hm' => hQ rc m' ws' (fperm% hm')⟩
     · have hTotSpCt : region out totalLen =
           (region out ctLen ⋆ region tag_in tagLen ⋆
             region (out + BitVec.ofNat 64 (ctLen + tagLen)) (totalLen - ctLen - tagLen)) := by
@@ -890,29 +878,28 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
         region (ws + BitVec.ofNat 64 tagLen) (16 - tagLen) ⋆ region tag_ws 80 ⋆
           region out ctLen ⋆ Ftail ⋆ region aad aadLen ⋆ FwsRest,
         hmoLeTot, htotLe64, hm,
-        fun m2 hm2 => ⟨by dsimp only [Ftail, FwsRest]
-                          rw [ct_ws_region_split is256 ws, hTotSpCt] at hm2; fperm hm2,
-          fun m3 hm3 => by dsimp only [Ftail, FwsRest] at hm3
-                           rw [ct_ws_region_split is256 ws, hTotSpCt]; fperm hm3⟩,
+        fun m2 hm2 => ⟨by rw [ct_ws_region_split is256 ws, hTotSpCt] at hm2
+                          exact fperm% [Ftail, FwsRest] hm2,
+          fun m3 hm3 => by rw [ct_ws_region_split is256 ws, hTotSpCt]
+                           exact fperm% [Ftail, FwsRest] hm3⟩,
         fun m3 hm3 =>
-          ⟨by dsimp only [Ftail, FwsRest]
-              rw [ct_ws_region_split is256 ws, hwsTagSp, hTotSpCt] at hm3; fperm hm3,
-          fun m4 hm4 => by dsimp only [Ftail, FwsRest] at hm4
-                           rw [ct_ws_region_split is256 ws, hwsTagSp, hTotSpCt]; fperm hm4⟩,
+          ⟨by rw [ct_ws_region_split is256 ws, hwsTagSp, hTotSpCt] at hm3
+              exact fperm% [Ftail, FwsRest] hm3,
+          fun m4 hm4 => by rw [ct_ws_region_split is256 ws, hwsTagSp, hTotSpCt]
+                           exact fperm% [Ftail, FwsRest] hm4⟩,
         fun m4 tr4 hm4 => Or.inr ⟨rfl, ctLen, midN, Fgctr, hctLt, by cases is256 <;> decide,
           by cases is256 <;> decide, rfl, rfl,
-          by dsimp only [Fgctr, Ftail]; rw [ct_ws_region_split is256 ws, hTotSpCt] at hm4
-             rw [hrkEq]; fperm hm4,
-          fun m5 hm5 => ⟨by dsimp only [Fgctr, Ftail] at hm5; rw [hrkEq] at hm5
-                            rw [ct_ws_region_split is256 ws, hTotSpCt]; fperm hm5, rfl⟩⟩,
+          by rw [ct_ws_region_split is256 ws, hTotSpCt] at hm4
+             rw [hrkEq]; exact fperm% [Fgctr, Ftail] hm4,
+          fun m5 hm5 => ⟨by rw [hrkEq] at hm5; rw [ct_ws_region_split is256 ws, hTotSpCt]
+                            exact fperm% [Fgctr, Ftail] hm5, rfl⟩⟩,
         hQ⟩
   let BaseInv : Mem 64 → Prop :=
     region out outTot ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆ region aad aadLen ⋆ Rpt
   let FullInv : Mem 64 → Prop := region ws workBytes ⋆ BaseInv
   have hTotSpMo : region out outTot =
-      (region out maxOutLen ⋆ region (out + BitVec.ofNat 64 maxOutLen) (outTot - maxOutLen)) := by
-    simpa [show maxOutLen + (outTot - maxOutLen) = outTot by omega] using
-      region_split (a := out) (n1 := maxOutLen) (n2 := outTot - maxOutLen) (by omega)
+      (region out maxOutLen ⋆ region (out + BitVec.ofNat 64 maxOutLen) (outTot - maxOutLen)) :=
+    region_split_sub out hmoLeTot htotLe64
   have hmFull : FullInv m_all := sep_bytes_to_region hbs hm hm_all
   t_ct_unfold
   refine callExpandKeyK_ct aesGcmCtEnv_refines_bssl is256 rk_buf cfg
@@ -924,7 +911,7 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
     (by rw [hrkEq]; fperm hm1) _ fun m2 hm2 => ?_
   have hm2Full : FullInv m2 := by
     dsimp only [FullInv, BaseInv, aesGcmBsslCfgCt]
-    rw [hrkEq] at hm2; rw [ct_ws_region_split is256 ws]; fperm hm2
+    rw [hrkEq] at hm2; rw [ct_ws_region_split is256 ws]; exact fperm% hm2
   obtain ⟨hm2Tag, hTagBack⟩ := hTagIn m2 hm2Full
   refine ct_call_inv FullInv (gcmTagCoreLeak ws tag_ws aad aadLen ct_tag ctLen)
     ⟨aadLen, ctLen, Rtag, haadMax, hctMax, rfl, rfl,
@@ -948,7 +935,7 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
          rw [hTotSpMo] at hm5; fperm hm5,
       fun m6 hm6 => ⟨by
         dsimp only [vals, Arg.val] at hm6
-        dsimp only [FullInv, BaseInv]; rw [hTotSpMo]; fperm hm6, rfl⟩⟩
+        dsimp only [FullInv, BaseInv]; rw [hTotSpMo]; exact fperm% hm6, rfl⟩⟩
     fun () m6 hm6 => ?_
   refine ct_call_inv FullInv (gcmMemzeroLeak ws workBytes)
     ⟨workBytes, _,
@@ -957,8 +944,7 @@ private theorem aesGcmBsslOpen_ct_aux (is256 : Bool) :
       fun m7 hm7 => ⟨by dsimp only [vals, Arg.val] at hm7; exact hm7, rfl⟩⟩
     fun () m7 hm7 => ?_
   t_ct_unfold
-  dsimp only [FullInv] at hm7
-  obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (P := BaseInv) (by fperm hm7)
+  obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (P := BaseInv) (fperm% [FullInv] hm7)
   refine hdone (ok, ()) m7 _ ⟨m', hsep, ?_⟩
   dsimp only [wpGen, vals, Arg.val]
   have hq := hQ ok m' ws hm'
@@ -983,37 +969,27 @@ private theorem aesGcmInplaceOpenEntry_ct_aux (is256 : Bool) :
   rintro ⟨buf, cfg, aad, aad_len, src_ct_tag, ct_tag_len, ⟨⟩⟩ m tr₀ Q X
     ⟨aadLen, ctLen, tagLen, maxOutLen, R, htagLo, htagHi, hctLeMo, hmoLeTot,
      haadMax, hctMax, rfl, rfl, hm, hQ⟩
-  have hctTagLt : ctLen + tagLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hctMax; omega
-  let Inv := fun m' : Mem 64 =>
-    (region buf (ctLen + tagLen) ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆
-      region aad aadLen ⋆ region src_ct_tag (ctLen + tagLen) ⋆ R) m'
+  have hctTagLt : ctLen + tagLen < 2 ^ 64 := pt_add_lt_u64 hctMax htagHi
+  have hmoLt : maxOutLen < 2 ^ 64 := Nat.lt_of_le_of_lt hmoLeTot hctTagLt
+  let Inv : Mem 64 → Prop :=
+    region buf (ctLen + tagLen) ⋆ aesGcmBsslCfgCt is256 cfg 12 tagLen maxOutLen ⋆
+      region aad aadLen ⋆ region src_ct_tag (ctLen + tagLen) ⋆ R
   dsimp only [Func.wpGen, aesGcmInplaceOpenEntryBody]
   refine ct_call_inv Inv (gcmCopyBytesLeak buf src_ct_tag (ctLen + tagLen))
     ⟨ctLen + tagLen, _, hctTagLt, rfl,
       by dsimp only [vals, Arg.val]; fperm hm,
-      fun m1 hm1 => ⟨by
-        dsimp only [vals, Arg.val] at hm1; dsimp only [Inv]; fperm hm1, rfl⟩⟩
+      fun m1 hm1 => ⟨by dsimp only [vals, Arg.val] at hm1; exact fperm% [Inv] hm1, rfl⟩⟩
     fun () m1 hm1 => ?_
-  cases is256
-  · refine wpGen_ct_call_has Q
+  cases is256 <;>
+    refine wpGen_ct_call_has Q
       ⟨aadLen, ctLen, tagLen, maxOutLen, region src_ct_tag (ctLen + tagLen) ⋆ R,
-       htagLo, htagHi, hctLeMo, by omega, haadMax, hctMax, rfl, rfl,
-       Or.inr ⟨rfl, ctLen + tagLen, Nat.le_refl _, hmoLeTot, by omega,
-         by dsimp only [vals, Arg.val, Inv] at hm1 ⊢; fperm hm1,
+       htagLo, htagHi, hctLeMo, hmoLt, haadMax, hctMax, rfl, rfl,
+       Or.inr ⟨rfl, ctLen + tagLen, Nat.le_refl _, hmoLeTot, Nat.le_of_lt hctTagLt,
+         by dsimp only [vals, Arg.val]; exact fperm% [Inv] hm1,
          fun rc m2 ws hm2 => by
            dsimp only [vals, Arg.val] at hm2
            simpa [aesGcmInplaceOpenEntryLeak, List.append_assoc, List.cons_append,
-             List.nil_append] using hQ rc m2 ws (by fperm hm2)⟩⟩
-      fun ⟨rc, ⟨⟩⟩ m2 tr2 h => h
-  · refine wpGen_ct_call_has Q
-      ⟨aadLen, ctLen, tagLen, maxOutLen, region src_ct_tag (ctLen + tagLen) ⋆ R,
-       htagLo, htagHi, hctLeMo, by omega, haadMax, hctMax, rfl, rfl,
-       Or.inr ⟨rfl, ctLen + tagLen, Nat.le_refl _, hmoLeTot, by omega,
-         by dsimp only [vals, Arg.val, Inv] at hm1 ⊢; fperm hm1,
-         fun rc m2 ws hm2 => by
-           dsimp only [vals, Arg.val] at hm2
-           simpa [aesGcmInplaceOpenEntryLeak, List.append_assoc, List.cons_append,
-             List.nil_append] using hQ rc m2 ws (by fperm hm2)⟩⟩
+             List.nil_append] using hQ rc m2 ws (fperm% hm2)⟩⟩
       fun ⟨rc, ⟨⟩⟩ m2 tr2 h => h
 
 public theorem aes128GcmInplaceOpenEntry_ct :
