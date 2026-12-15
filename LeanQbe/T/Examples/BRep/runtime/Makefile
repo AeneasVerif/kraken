@@ -9,7 +9,8 @@ ifeq ($(X64_LINK),1)
 CFLAGS += -DBREP_LINK_VERIFIED_X64
 endif
 
-all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o
+all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o \
+     $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o
 
 $(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h
 	@mkdir -p $(BUILD_DIR)
@@ -27,5 +28,18 @@ $(BUILD_DIR)/brep_minkowski.o: brep_minkowski.c brep_minkowski.h brep_minkowski_
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
+$(BUILD_DIR)/brep_hlr.o: brep_hlr.c brep_hlr.h brep_hlr_geom.inc brep_hlr_silh.inc \
+  brep_hlr_vis.inc brep_exact_core.h brep_tier0_proto.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/brep_freeform.o: brep_freeform.c brep_freeform.h brep_freeform_core.inc \
+  brep_freeform_step.inc brep_freeform_local.inc brep_freeform_r01.inc \
+  brep_freeform_pipe.inc brep_freeform_loft_bez.inc brep_exact_core.h brep_profiles.h \
+  brep_minkowski.h brep_superpowers_certs_proto.h brep_tier0_proto.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
 clean:
-	rm -f $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o
+	rm -f $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o \
+	      $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o
