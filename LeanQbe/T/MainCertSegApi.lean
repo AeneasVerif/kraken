@@ -16,6 +16,12 @@ identities on top of `MainCertSlices`.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
@@ -80,29 +86,45 @@ variable {T : Target} {lt : LegalTarget} {exits : List Sym} {nX maxBound : Nat}
   | s :: rest => s.chunks ++ allChunks rest
 
 theorem allFns_append : ∀ (ss₁ ss₂ : List (SegChunks T lt exits nX maxBound)),
-    allFns (ss₁ ++ ss₂) = allFns ss₁ ++ allFns ss₂
-  | [], _ => rfl
-  | _ :: rest, ss₂ => by
-      dsimp only [List.cons_append, allFns]; rw [allFns_append rest ss₂, List.append_assoc]
+    allFns (ss₁ ++ ss₂) = allFns ss₁ ++ allFns ss₂ := by
+  intro ss₁
+  induction ss₁ with
+  | nil => intro _; rfl
+  | cons s rest ih =>
+    intro ss₂
+    dsimp only [List.cons_append, allFns]
+    rw [ih ss₂, List.append_assoc]
 
 theorem allChunks_append : ∀ (ss₁ ss₂ : List (SegChunks T lt exits nX maxBound)),
-    allChunks (ss₁ ++ ss₂) = allChunks ss₁ ++ allChunks ss₂
-  | [], _ => rfl
-  | _ :: rest, ss₂ => by
-      dsimp only [List.cons_append, allChunks]; rw [allChunks_append rest ss₂, List.append_assoc]
+    allChunks (ss₁ ++ ss₂) = allChunks ss₁ ++ allChunks ss₂ := by
+  intro ss₁
+  induction ss₁ with
+  | nil => intro _; rfl
+  | cons s rest ih =>
+    intro ss₂
+    dsimp only [List.cons_append, allChunks]
+    rw [ih ss₂, List.append_assoc]
 
 theorem chunksCode_append {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat} :
     ∀ (c₁ c₂ : List (CompiledChunk T lt exits nX)),
-      chunksCode (c₁ ++ c₂) = chunksCode c₁ ++ chunksCode c₂
-  | [], _ => rfl
-  | _ :: cs, c₂ => by
-      dsimp only [List.cons_append, chunksCode]; rw [chunksCode_append cs c₂, List.append_assoc]
+      chunksCode (c₁ ++ c₂) = chunksCode c₁ ++ chunksCode c₂ := by
+  intro c₁
+  induction c₁ with
+  | nil => intro _; rfl
+  | cons c cs ih =>
+    intro c₂
+    dsimp only [List.cons_append, chunksCode]
+    rw [ih c₂, List.append_assoc]
 
 theorem allFns_eq_chunksFns :
-    ∀ (segs : List (SegChunks T lt exits nX maxBound)), allFns segs = chunksFns (allChunks segs)
-  | [] => rfl
-  | s :: rest => by
-      dsimp only [allFns, allChunks]; rw [chunksFns_append, s.fns_eq, allFns_eq_chunksFns rest]
+    ∀ (segs : List (SegChunks T lt exits nX maxBound)),
+      allFns segs = chunksFns (allChunks segs) := by
+  intro segs
+  induction segs with
+  | nil => rfl
+  | cons s rest ih =>
+    dsimp only [allFns, allChunks]
+    rw [chunksFns_append, s.fns_eq, ih]
 
 theorem maxBound_allChunks (segs : List (SegChunks T lt exits nX maxBound)) :
     chunksMaxBound (allChunks segs) ≤ maxBound :=
@@ -126,10 +148,15 @@ theorem supportsAll_allFns (segs : List (SegChunks T lt exits nX maxBound)) :
 
 theorem mem_allChunks {s : SegChunks T lt exits nX maxBound}
     {c : CompiledChunk T lt exits nX} (hc : c ∈ s.chunks) :
-    ∀ {segs}, s ∈ segs → c ∈ allChunks segs
-  | [], hs => nomatch hs
-  | _ :: _, hs => (List.mem_cons.mp hs).elim (fun h => List.mem_append_left _ (h ▸ hc))
-      (fun h => List.mem_append_right _ (mem_allChunks hc h))
+    ∀ {segs}, s ∈ segs → c ∈ allChunks segs := by
+  intro segs
+  induction segs with
+  | nil => intro hs; cases hs
+  | cons hd tl ih =>
+    intro hs
+    exact (List.mem_cons.mp hs).elim
+      (fun h => List.mem_append_left _ (h ▸ hc))
+      (fun h => List.mem_append_right _ (ih h))
 
 end SegChunks
 

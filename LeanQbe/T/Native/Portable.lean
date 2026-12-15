@@ -39,6 +39,12 @@ kernel-checked consequence.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Native
 
@@ -146,9 +152,9 @@ public theorem NativeProc.dom_of_returns {P : NativeProc} {ins : NativeInputs} {
 public theorem QbeCallSpec.arenaDom_of_dom {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
     {dom : NativeDom} {post : NativePost} (h : QbeCallSpec U fn abi dom post)
     {ins : NativeInputs} (hdom : dom ins = true) :
-    nativeArenaDom abi maxNativeArenaBytes ins = true := by
-  obtain ⟨_, _, _, harena, _⟩ := h
-  exact harena ins hdom
+    nativeArenaDom abi maxNativeArenaBytes ins = true :=
+  let ⟨_, hbody⟩ := h
+  hbody.2.2.1 ins hdom
 
 /-- Every `dom`-admitted input fits the ABI's buffer counts. -/
 public theorem QbeCallSpec.abi_wellFormed_of_dom {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
@@ -158,9 +164,9 @@ public theorem QbeCallSpec.abi_wellFormed_of_dom {U : QbeUnit} {fn : Sym} {abi :
 
 public theorem QbeCallSpec.scratchWellFormed {U : QbeUnit} {fn : Sym} {abi : NativeAbi}
     {dom : NativeDom} {post : NativePost} (h : QbeCallSpec U fn abi dom post) :
-    abi.scratchWellFormed = true := by
-  obtain ⟨_, _, hscr, _⟩ := h
-  exact hscr
+    abi.scratchWellFormed = true :=
+  let ⟨_, hbody⟩ := h
+  hbody.2.1
 
 /-- **Soundness of minting.** If `R` realizes `P`'s unit and exports `P.fn`, then every
 observation `obs` that the machine semantics admits for the loaded image on an admitted input is
@@ -193,10 +199,10 @@ public theorem Realization.exists_returns {sem : NativeSem} {P : NativeProc}
     (R : Realization sem P.unit) (hfn : P.fn ∈ R.exports)
     {ins : NativeInputs} (hdom : P.dom ins = true) :
     ∃ obs, R.image.Returns sem P.fn P.abi ins obs ∧
-      P.Returns ins obs ∧ P.post ins obs := by
-  obtain ⟨obs, hret, _⟩ := CodeImage.exists_returns_of_spec (R.lift hfn P.spec) hdom
-  have h := R.returns hfn hdom hret
-  exact ⟨obs, hret, h, NativeProc.post_of_returns h⟩
+      P.Returns ins obs ∧ P.post ins obs :=
+  let ⟨obs, hret, _⟩ := CodeImage.exists_returns_of_spec (R.lift hfn P.spec) hdom
+  let h := R.returns hfn hdom hret
+  ⟨obs, hret, h, NativeProc.post_of_returns h⟩
 
 /-! ## 3. Monotonicity and Weakening -/
 
@@ -204,12 +210,14 @@ public theorem Realization.exists_returns {sem : NativeSem} {P : NativeProc}
 public theorem QbeCallSpec.mono {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
     {post post' : NativePost}
     (himpl : ∀ ins obs, dom ins = true → post ins obs → post' ins obs)
-    (h : QbeCallSpec U fn abi dom post) : QbeCallSpec U fn abi dom post' := by
-  obtain ⟨body, hmem, hsw, hwf, hwp⟩ := h
-  refine ⟨body, hmem, hsw, hwf, fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm => ?_⟩
-  exact wp_mono (fun (rets : Tup Val [i64]) _ ⟨outs, houts, hq⟩ =>
-      ⟨outs, houts, himpl ins ⟨rets.1, outs⟩ hdom hq⟩)
-    (fun _ _ _ _ hx => hx) _ m (hwp ins hdom inBufs scrBufs hin hscr hnwi hnws m hm)
+    (h : QbeCallSpec U fn abi dom post) : QbeCallSpec U fn abi dom post' :=
+  let ⟨body, hb⟩ := h
+  ⟨body, hb.1, hb.2.1, hb.2.2.1,
+    fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm =>
+      wp_mono (fun (rets : Tup Val [i64]) _ ⟨outs, houts, hq⟩ =>
+          ⟨outs, houts, himpl ins ⟨rets.1, outs⟩ hdom hq⟩)
+        (fun _ _ _ _ hx => hx) _ m
+        (hb.2.2.2 ins hdom inBufs scrBufs hin hscr hnwi hnws m hm)⟩
 
 /-- Weaken a `NativeProc`'s postcondition on admitted inputs. -/
 @[expose] public def NativeProc.weaken (P : NativeProc) {post' : NativePost}
@@ -247,32 +255,35 @@ shape consumed by the compiler's `legalEnv`-based native-spec theorems. -/
     ∃ body : Func as bs, (⟨g, as, bs, body⟩ : Fn) ∈ U.mod.fns ∧ Func.wp U.env body xs m Q X
 
 private theorem fn_eq_of_name_eq : ∀ {fns : List Fn}, (fns.map Fn.name).Nodup →
-    ∀ {f g : Fn}, f ∈ fns → g ∈ fns → f.name = g.name → f = g
-  | [], _, _, _, hf, _, _ => nomatch hf
-  | _ :: _, hnd, f, g, hf, hg, hnm => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    ∀ {f g : Fn}, f ∈ fns → g ∈ fns → f.name = g.name → f = g := by
+  intro fns
+  induction fns with
+  | nil => intro _ _ _ hf; cases hf
+  | cons hd tl ih =>
+    intro hnd f g hf hg hnm
+    rw [List.map_cons, List.nodup_cons] at hnd
     rcases List.mem_cons.mp hf with rfl | hf' <;> rcases List.mem_cons.mp hg with rfl | hg'
     · rfl
-    · exact absurd hnm.symm (hnd.1 g hg')
-    · exact absurd hnm (hnd.1 f hf')
-    · exact fn_eq_of_name_eq hnd.2 hf' hg' hnm
+    · exact absurd (hnm ▸ List.mem_map_of_mem hg') hnd.1
+    · exact absurd (hnm.symm ▸ List.mem_map_of_mem hf') hnd.1
+    · exact ih hnd.2 hf' hg' hnm
 
 /-- `U.bodyEnv` is again a sound contract environment for `U.mod`. -/
 public theorem QbeUnit.bodyEnv_ok (U : QbeUnit) : ModuleOk U.bodyEnv U.mod := by
   refine ⟨U.modOk.nodup, fun pre fn post hsplit => ?_⟩
-  obtain ⟨hwf, hcalls, hwp⟩ := U.modOk.fnsOk pre fn post hsplit
-  refine ⟨hwf, hcalls, fun xs m Q X hΓ => ?_⟩
+  have hfnOk := U.modOk.fnsOk pre fn post hsplit
+  refine ⟨hfnOk.1, hfnOk.2.1, fun xs m Q X hΓ => ?_⟩
   have hle : ∀ g as bs ys m' P E, U.env g as bs ys m' P E → U.bodyEnv g as bs ys m' P E :=
     fun _ _ _ _ _ _ _ h => Or.inl h
   rcases hΓ with hΓ | ⟨body, hmem, hbody⟩
-  · exact wp_env_mono hle _ m (hwp xs m Q X hΓ)
+  · exact wp_env_mono hle _ m (hfnOk.2.2 xs m Q X hΓ)
   · have hfn : fn ∈ U.mod.fns := hsplit ▸ List.mem_append_right _ List.mem_cons_self
     have hnd : (U.mod.fns.map Fn.name).Nodup := (List.nodup_append.mp U.modOk.nodup).1
-    have hb : body = fn.body := by
-      have heq := fn_eq_of_name_eq hnd hmem hfn rfl
-      cases fn
-      simpa using heq
-    exact hb ▸ wp_env_mono hle _ m hbody
+    have heq := fn_eq_of_name_eq hnd hmem hfn rfl
+    cases fn with
+    | mk nm as rs fbody =>
+      cases heq
+      exact wp_env_mono hle _ m hbody
 
 /-- The unit `U` re-packaged over `U.bodyEnv`. -/
 @[expose] public def QbeUnit.withBodies (U : QbeUnit) : QbeUnit :=
@@ -281,19 +292,20 @@ public theorem QbeUnit.bodyEnv_ok (U : QbeUnit) : ModuleOk U.bodyEnv U.mod := by
 /-- Every `QbeCallSpec` is a contract of the sound environment `U.bodyEnv`. -/
 public theorem QbeCallSpec.toIn {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
     {post : NativePost} (h : QbeCallSpec U fn abi dom post) :
-    QbeCallSpecIn U.bodyEnv U.mod fn abi dom post := by
-  obtain ⟨body, hmem, hsw, hwf, hwp⟩ := h
-  exact ⟨⟨_, hmem, rfl⟩, hsw, hwf, fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm =>
-    Or.inr ⟨body, hmem, hwp ins hdom inBufs scrBufs hin hscr hnwi hnws m hm⟩⟩
+    QbeCallSpecIn U.bodyEnv U.mod fn abi dom post :=
+  let ⟨body, hb⟩ := h
+  ⟨⟨_, hb.1, rfl⟩, hb.2.1, hb.2.2.1,
+    fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm =>
+      Or.inr ⟨body, hb.1, hb.2.2.2 ins hdom inBufs scrBufs hin hscr hnwi hnws m hm⟩⟩
 
 /-- A contract stated in `U.env` itself is a `QbeCallSpec` (via `U.modOk`). -/
 public theorem QbeCallSpec.ofIn {U : QbeUnit} {fn : Sym} {abi : NativeAbi} {dom : NativeDom}
     {post : NativePost} (h : QbeCallSpecIn U.env U.mod fn abi dom post) :
     QbeCallSpec U fn abi dom post := by
-  obtain ⟨⟨f, hmem, hsig⟩, hsw, hwf, hΓ⟩ := h
-  obtain ⟨name, as, rs, body⟩ := f
-  simp only [Fn.sig, Prod.mk.injEq] at hsig
-  obtain ⟨rfl, rfl, rfl⟩ := hsig
+  rcases h with ⟨⟨⟨name, as, rs, body⟩, hmem, hsig⟩, hsw, hwf, hΓ⟩
+  have h1 := Prod.mk.inj hsig
+  have h2 := Prod.mk.inj h1.2
+  cases h1.1; cases h2.1; cases h2.2
   obtain ⟨pre, post', hsplit⟩ := List.mem_iff_append.mp hmem
   exact ⟨body, hmem, hsw, hwf, fun ins hdom inBufs scrBufs hin hscr hnwi hnws m hm =>
     (U.modOk.fnsOk pre _ post' hsplit).2.2 _ m _ _
@@ -322,9 +334,10 @@ public theorem nativeArenaDom_sizedInputs (abi : NativeAbi) (bs : Array SizedByt
     (maxBytes : Nat) :
     nativeArenaDom abi maxBytes (sizedInputs bs) = nativeArenaDomSized abi bs maxBytes := by
   have hlen : (sizedInputs bs).toList.map List.length = bs.toList.map SizedBytes.len := by
-    simp [sizedInputs, List.map_map, Function.comp_def, SizedBytes.toList_length]
-  simp only [nativeArenaDom, NativeAbi.guardDom, nativeArenaDomSized, hlen]
-  simp [sizedInputs]
+    rw [sizedInputs, Array.toList_map, List.map_map]
+    exact List.map_congr_left fun b _ => SizedBytes.toList_length b
+  dsimp only [nativeArenaDom, NativeAbi.guardDom, nativeArenaDomSized]
+  rw [hlen, sizedInputs, Array.size_map]
 
 /-- The form the hook uses: a length-only kernel evaluation admits the `SizedBytes` inputs. -/
 public theorem nativeArenaDom_of_sized {abi : NativeAbi} {bs : Array SizedBytes}
@@ -343,35 +356,53 @@ public theorem exists_arena_of_nativeArenaDom {abi : NativeAbi} {maxBytes : Nat}
     ∃ (inBufs scrBufs : List (BitVec 64 × List UInt8)) (m : Mem 64),
       ArenaMatchesInputs inBufs ins ∧ ArenaMatchesScratch scrBufs abi.scratch ∧
       ArenaNoWrap inBufs ∧ ArenaNoWrap scrBufs ∧ (arenaMem inBufs ⋆ arenaMem scrBufs) m := by
-  have hsum : (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ maxBytes := by
-    have hx := NativeAbi.extra_of_guardDom hdom; simpa using hx
-  unfold maxNativeArenaBytes at hmax
+  have hsum : (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ maxBytes :=
+    of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
   let inList : List (List UInt8) := ins.toList
   let scrList : List (List UInt8) := abi.scratch.toList.map fun n => List.replicate n 0
   let scrPtr0 : BitVec 64 := 0x1000#64 + BitVec.ofNat 64 inList.flatten.length
+  have hscrMap : scrList.map List.length = abi.scratch.toList := by
+    rw [List.map_map]
+    exact (List.map_congr_left fun n _ => List.length_replicate (n := n) (a := (0 : UInt8))).trans
+      (List.map_id _)
   have hscrFlat : scrList.flatten.length = abi.scratch.toList.sum := by
-    rw [list_flatten_length_eq_sum]; simp [scrList, List.map_map, Function.comp_def]
+    rw [list_flatten_length_eq_sum, hscrMap]
   have hinFlat : inList.flatten.length = (ins.toList.map List.length).sum :=
     list_flatten_length_eq_sum inList
   have hpay : (inList ++ scrList).flatten.length ≤ 2 ^ 40 := by
-    simp only [List.flatten_append, List.length_append]; omega
+    rw [List.flatten_append, List.length_append, hinFlat, hscrFlat]
+    exact Nat.le_trans hsum hmax
+  have hpay64 : (inList ++ scrList).flatten.length ≤ 2 ^ 64 :=
+    Nat.le_trans hpay (by decide)
   have hmem : (arenaMem (layoutBufs 0x1000#64 inList) ⋆ arenaMem (layoutBufs scrPtr0 scrList))
       ((inList ++ scrList).flatten.At 0x1000#64) := by
-    have h1 := layoutBufs_arenaMem 0x1000#64 (inList ++ scrList) (by omega)
+    have h1 := layoutBufs_arenaMem 0x1000#64 (inList ++ scrList) hpay64
     rwa [layoutBufs_append, arenaMem_append] at h1
+  have hinLe : inList.flatten.length ≤ 2 ^ 40 := by
+    rw [List.flatten_append, List.length_append] at hpay
+    exact Nat.le_trans (Nat.le_add_right _ _) hpay
+  have hfitIn : 0x1000 + inList.flatten.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hinLe 0x1000) (by decide)
   have hscrPtr0 : scrPtr0.toNat = 0x1000 + inList.flatten.length := by
     change (0x1000#64 + BitVec.ofNat 64 inList.flatten.length).toNat = _
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by decide : 0x1000 < 2 ^ 64),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ 0x1000) hfitIn),
+      Nat.mod_eq_of_lt hfitIn]
+  have hfitScr : scrPtr0.toNat + scrList.flatten.length < 2 ^ 64 := by
+    rw [hscrPtr0, Nat.add_assoc]
+    rw [List.flatten_append, List.length_append] at hpay
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hpay 0x1000) (by decide)
   refine ⟨layoutBufs 0x1000#64 inList, layoutBufs scrPtr0 scrList, _, ?_, ?_, ?_, ?_, hmem⟩
-  · exact ⟨by simp [inList, layoutBufs_length], fun i hi => by
-      have h := layoutBufs_getElem_snd 0x1000#64 inList i (by simpa [inList] using hi)
-      simpa [inList] using h⟩
-  · exact ⟨by simp [scrList, layoutBufs_length], fun j hj => by
-      have h := layoutBufs_getElem_snd scrPtr0 scrList j (by simpa [scrList] using hj)
-      simpa [scrList] using h⟩
-  · exact layoutBufs_noWrap 0x1000#64 inList (by
-      change 0x1000 + inList.flatten.length < 2 ^ 64; omega)
-  · exact layoutBufs_noWrap scrPtr0 scrList (by rw [hscrPtr0]; omega)
+  · exact ⟨(layoutBufs_length 0x1000#64 inList).trans Array.length_toList, fun i hi =>
+      layoutBufs_getElem_snd 0x1000#64 inList i (Array.length_toList.symm ▸ hi)⟩
+  · exact ⟨(layoutBufs_length scrPtr0 scrList).trans
+      ((List.length_map _).trans Array.length_toList), fun j hj => by
+      have h := layoutBufs_getElem_snd scrPtr0 scrList j
+        (((List.length_map _).trans Array.length_toList).symm ▸ hj)
+      rw [h]
+      exact List.getElem_map _⟩
+  · exact layoutBufs_noWrap 0x1000#64 inList hfitIn
+  · exact layoutBufs_noWrap scrPtr0 scrList hfitScr
 
 end LeanQbe.T.Native
