@@ -17,21 +17,78 @@
 #pragma once
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <unordered_set>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <locale.h>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
+#endif
 
 extern "C" {
 #include "brep_exact_core.h"
 }
 
 namespace dune3d::brep_common {
+
+/* ============================================================================
+ * 0. Thread-Safe POSIX/Win32 C-Locale LC_NUMERIC Guard
+ *    Prevents GTK4 / Glib::init() European locales (e.g. de_DE.utf8) from
+ *    emitting comma decimals in C stdio STEP/SVG writers (`snprintf`/`fprintf`).
+ * ============================================================================ */
+
+struct ScopedCLocaleNumeric {
+#if defined(_WIN32)
+    int prev_per_thread = -1;
+    std::string prev_loc;
+    ScopedCLocaleNumeric()
+    {
+        prev_per_thread = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
+        if (const char *cur = std::setlocale(LC_NUMERIC, nullptr))
+            prev_loc = cur;
+        std::setlocale(LC_NUMERIC, "C");
+    }
+    ~ScopedCLocaleNumeric()
+    {
+        if (!prev_loc.empty())
+            std::setlocale(LC_NUMERIC, prev_loc.c_str());
+        if (prev_per_thread != -1)
+            _configthreadlocale(prev_per_thread);
+    }
+#else
+    locale_t c_loc = (locale_t)0;
+    locale_t prev_loc = (locale_t)0;
+    ScopedCLocaleNumeric()
+    {
+        c_loc = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+        if (c_loc != (locale_t)0)
+            prev_loc = uselocale(c_loc);
+    }
+    ~ScopedCLocaleNumeric()
+    {
+        if (c_loc != (locale_t)0) {
+            if (prev_loc != (locale_t)0)
+                uselocale(prev_loc);
+            freelocale(c_loc);
+        }
+    }
+#endif
+    ScopedCLocaleNumeric(const ScopedCLocaleNumeric &) = delete;
+    ScopedCLocaleNumeric &operator=(const ScopedCLocaleNumeric &) = delete;
+    ScopedCLocaleNumeric(ScopedCLocaleNumeric &&) = delete;
+    ScopedCLocaleNumeric &operator=(ScopedCLocaleNumeric &&) = delete;
+};
 
 /* ============================================================================
  * 1. Arbitrary BrepNumField & Exact Rational/NF Lifecycle Helpers
@@ -306,11 +363,12 @@ inline bool fit_geom_curve_circle(const BrepGeomCurve &gc, FittedCircle3D &out)
  * STEP `CIRCLE` entities, and inject complete ISO 10303-214 AP214 product-structure
  * root entities referencing every `MANIFOLD_SOLID_BREP` before the DATA section's `ENDSEC;`.
  * Preserves exact GeomVert-ID topology so both `brep_verify_step_watertight == BREP_OK`
- * and OCCT `STEPControl_Reader` round-trip with exact analytical volume! */
+ * and external STEP readers (e.g. FreeCAD) round-trip with exact analytical volume! */
 inline u64 export_step_ap214(const BrepShell *sh, const char *path, const char *part_name = "SolidModelVerified")
 {
     if (!sh || !path)
         return BREP_ERR_DEGENERATE;
+    ScopedCLocaleNumeric loc_guard{};
     u64 rc = brep_export_step(sh, path);
     if (rc != BREP_OK)
         return rc;
@@ -468,6 +526,7 @@ inline u64 export_step_ap214(const BrepShell *sh, const char *path, const char *
     std::ofstream out(path, std::ios::trunc);
     if (!out)
         return BREP_ERR_OOM;
+    out.imbue(std::locale::classic());
     for (size_t i = 0; i < lines.size(); i++) {
         if (i == data_endsec_idx) {
             for (const auto &rl : root_lines)
@@ -576,7 +635,7 @@ inline u32 toponame_to_stable_edge_key(const BrepX64TopoName &tn)
     h = mix64(h, ((u64)tn.origin_face << 32) | (u64)tn.cell_rank);
     h = mix64(h, (u64)tn.orient_bit);
     u32 k = (u32)(h ^ (h >> 32));
-    /* Keep in [0x80000000u, 0xFFFFFFFEu]: never collides with sequential OCCT indices or UINT32_MAX */
+    /* Keep in [0x80000000u, 0xFFFFFFFEu]: never collides with sequential edge indices or UINT32_MAX */
     k |= 0x80000000u;
     if (k == UINT32_MAX)
         k = 0x80000001u;

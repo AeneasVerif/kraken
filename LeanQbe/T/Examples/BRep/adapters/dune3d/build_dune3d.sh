@@ -3,9 +3,11 @@
 # Released under Apache-2.0 license (see adapters/dune3d/LICENSE).
 # Combined binaries linked with upstream Dune 3D are GPL-3.0-or-later.
 #
-# Reproducible builder for full interactive Dune 3D (`dune3d`) and the
-# real-Document verification suite (`dune3d_verified_doc_test`) backed by
-# LeanQbe's kernel-verified exact B-Rep kernel.
+# Reproducible zero-OpenCASCADE builder for full interactive Dune 3D (`dune3d`)
+# and the real-Document verification suite (`dune3d_verified_doc_test`) backed
+# exclusively by LeanQbe's exact B-Rep kernel (`brep_exact_core`, `brep_profiles`,
+# `brep_minkowski`, `brep_hlr`, `brep_freeform`) and live kernel-verified
+# SysV x86-64 machine-code objects.
 set -euo pipefail
 
 DUNE3D_PINNED_SHA="8f740a5e87e36f5bf8fe68d38216506c0feec7f1"
@@ -24,9 +26,10 @@ Environment variables (all optional):
   BUILD_DIR=/tmp/leanqbe_dune3d_build
                                Staging and Meson/Ninja build root.
   X64_OBJ_DIR=/path/to/objs    Directory containing pre-emitted
-                               verified_brep_pure_gpr_full_x64.o and
-                               verified_brep_exact_rat_x64.o.
-                               If unset, emits both via scripts/EmitBRepAsm.lean.
+                               verified_brep_pure_gpr_full_x64.o,
+                               verified_brep_exact_rat_x64.o, and
+                               verified_brep_bezier_cert_x64.o.
+                               If unset, emits all three via scripts/EmitBRepAsm.lean.
   MESON_CMD="meson"            Meson command (e.g. "meson",
                                "$HOME/.local/share/meson-venv/bin/meson", or
                                "python3 /path/to/meson/meson.py"). Auto-detected
@@ -111,8 +114,9 @@ echo "=== Using Meson: ${MESON_ARR[*]} ($("${MESON_ARR[@]}" --version)) ==="
 if [ -n "${X64_OBJ_DIR:-}" ]; then
   PURE_O="$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
   RAT_O="$X64_OBJ_DIR/verified_brep_exact_rat_x64.o"
-  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ]; then
-    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain both verified_brep_pure_gpr_full_x64.o and verified_brep_exact_rat_x64.o" >&2
+  BEZ_O="$X64_OBJ_DIR/verified_brep_bezier_cert_x64.o"
+  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
+    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain verified_brep_pure_gpr_full_x64.o, verified_brep_exact_rat_x64.o, and verified_brep_bezier_cert_x64.o" >&2
     exit 1
   fi
   echo "=== Using pre-emitted verified x86-64 objects from $X64_OBJ_DIR ==="
@@ -123,12 +127,15 @@ else
   PURE_O="$OBJ_OUT/verified_brep_pure_gpr_full_x64.o"
   RAT_S="$OBJ_OUT/verified_brep_exact_rat_x64.S"
   RAT_O="$OBJ_OUT/verified_brep_exact_rat_x64.o"
-  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ]; then
+  BEZ_S="$OBJ_OUT/verified_brep_bezier_cert_x64.S"
+  BEZ_O="$OBJ_OUT/verified_brep_bezier_cert_x64.o"
+  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
     echo "=== Emitting kernel-verified SysV x86-64 objects via scripts/EmitBRepAsm.lean ==="
-    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
-    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
+    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean \
+      --targets pure_gpr_full,exact_rat,bezier_cert --out-dir "$OBJ_OUT")
     gcc -c "$PURE_S" -o "$PURE_O"
     gcc -c "$RAT_S" -o "$RAT_O"
+    gcc -c "$BEZ_S" -o "$BEZ_O"
   else
     echo "=== Reusing verified x86-64 objects in $OBJ_OUT ==="
   fi
@@ -187,12 +194,13 @@ else
 fi
 
 # --- 5. Copy clean-room runtime, verified_brep bridge, and verified x86-64 objects ---
-echo "=== Staging runtime + verified_brep adapter + verified x86-64 objects ==="
+echo "=== Staging zero-OCCT runtime + verified_brep adapter + verified x86-64 objects ==="
 DEST_VB="$STAGE_DIR/src/document/solid_model/verified_brep"
 mkdir -p "$DEST_VB"
 cp "$BREP_ROOT/runtime/brep_exact_core.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_exact_core.c" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_tier0_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_superpowers_certs_proto.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles.c" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles_extrude.inc" "$DEST_VB/"
@@ -205,17 +213,31 @@ cp "$BREP_ROOT/runtime/brep_minkowski_poly.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski_round.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski_ops.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski_step.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_hlr.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_hlr.c" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_hlr_geom.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_hlr_silh.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_hlr_vis.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform.c" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_core.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_step.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_local.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_r01.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_pipe.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_freeform_loft_bez.inc" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/brep_adapter_common.hpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified.hpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified_internal.hpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified.cpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified_profiles.cpp" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/solid_model_verified_freeform.cpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/solid_model_verified_topo.cpp" "$DEST_VB/"
-cp "$SCRIPT_DIR/verified_brep/solid_model_verified_occ.cpp" "$DEST_VB/"
 cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test.cpp" "$DEST_VB/"
-cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test_isolation.inc" "$DEST_VB/"
+cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test_freeform.inc" "$DEST_VB/"
 cp "$PURE_O" "$DEST_VB/verified_brep_pure_gpr_full_x64.o"
 cp "$RAT_O" "$DEST_VB/verified_brep_exact_rat_x64.o"
+cp "$BEZ_O" "$DEST_VB/verified_brep_bezier_cert_x64.o"
 
 # --- 6. Configure and build dune3d + dune3d_verified_doc_test ---
 echo "=== Configuring Meson build ($STAGE_DIR/build, buildtype=$BUILD_TYPE) ==="
@@ -225,11 +247,10 @@ else
   "${MESON_ARR[@]}" setup "$STAGE_DIR/build" "$STAGE_DIR" -Dbuildtype="$BUILD_TYPE"
 fi
 
-echo "=== Building dune3d and dune3d_verified_doc_test (-j $JOBS) ==="
+echo "=== Building zero-OCCT dune3d and dune3d_verified_doc_test (-j $JOBS) ==="
 ninja -C "$STAGE_DIR/build" -j "$JOBS" dune3d dune3d_verified_doc_test
 
 echo ""
-echo "=== BUILD COMPLETE ==="
-echo "  Interactive GUI:  DUNE3D_VERIFIED_BREP=1 $STAGE_DIR/build/dune3d"
-echo "  Pure OCCT mode:   DUNE3D_VERIFIED_BREP=0 $STAGE_DIR/build/dune3d"
+echo "=== ZERO-OCCT BUILD COMPLETE ==="
+echo "  Interactive GUI:  $STAGE_DIR/build/dune3d"
 echo "  Real .d3ddoc E2E: $STAGE_DIR/build/dune3d_verified_doc_test"

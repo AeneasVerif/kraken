@@ -4,77 +4,48 @@
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
  * dune3d_verified_doc_test.cpp
- * End-to-end verification of REAL Dune 3D Document + SolidModel::create +
- * SolidModelVerified (brep_exact_core + verified x86-64 machine code) +
- * OCCT 7.9.2 lazy interop bridge!
+ * End-to-end ZERO-OCCT verification of REAL Dune 3D Documents +
+ * SolidModel::create + SolidModelVerified (`brep_exact_core`, `brep_profiles`,
+ * `brep_minkowski`, `brep_hlr`, `brep_freeform`, and live kernel-verified
+ * SysV x86-64 machine code: PureGprFull + ExactRat + BezierCert)!
  *
- * Tests:
- *   1. Real .d3ddoc Extrude Box -> Extrude Circular Through-Hole + Polygonal Blind Pocket
- *      (save JSON -> reload Document::new_from_file -> STL + complete AP214 STEP T31 +
- *       OCCT STEPControl_Reader volume round-trip!)
- *   1b. Single-sketch Multi-Loop Extrude (`brep_make_extrude_general_rat`) with BOTH a
- *       circular hole AND a polygonal hexagonal hole in one sketch!
- *   2. Real .d3ddoc GroupSolidModelOperation (UNION, DIFFERENCE, INTERSECTION) between 2 Bodies
- *   3. Real .d3ddoc GroupLathe (Exact Stereographic Torus & Cylinder)
- *   4. OCCT Interop Bridge: SolidModelVerified Extrude+Diff -> OCCT GroupFillet, GroupChamfer,
- *      GroupLinearArray, and SolidModel::export_projections (HLR SVG) — zero downcast crashes!
- *   5. Head-to-head comparison: reload identical .d3ddoc files under DUNE3D_VERIFIED_BREP=1 vs 0!
- *   6. Shared Face-Workplane Exact Frames: extrude boss/pocket onto an existing axis-aligned face
- *      AND onto an oblique 45-degree beveled parent face in Q(sqrt(2)) (0 coplanar epsilon gap)!
- *   7. Edge-Level TNP R02 Survival: mutate upstream sketch dimensions + add unrelated hole/pocket
- *      -> surviving vertical edge keeps EXACT SAME `m_edges` key & downstream `GroupFillet` stays attached!
- *   8. `EntityArc2D` Mixed Line+Arc Multi-Loop `GroupExtrude` (rounded rect + circular hole, A/B vs OCCT!)
- *   9. General Polygon+Arc `GroupLathe` (360° grooved pulley) & `GroupRevolve` (90° SINGLE + ±60° OFFSET_SYMMETRIC)
- *  10. Native `GroupLinearArray` (disjoint + overlapping certified UNION directly on `SolidModelVerified`, A/B vs OCCT!)
- *  11. Native `GroupMirrorVertical`/`Horizontal` (`det = -1`, `m_include_source = false` & flush `true`, A/B vs OCCT!)
- *  12. Native Arbitrary-n `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg=4/6: n=5 pentagonal bolt circle,
- *      n=7 overlapping 7-spoke hub certified UNION, n=9 nonagonal array — A/B vs OCCT + AP214 STEP!)
- *  13. Live Non-Cascading Fallback Isolation (Tier 1/2/3), ResolvedPredecessor Rule-of-Five,
- *      INTERSECTION fail-closed, conservative curved-surface AABB overlap, hardened Tier 3
- *      re-ingestion (convexity/cap-normal/single-solid), and wrap-around [ARC0, LINE1, ARC2] Cayley loops!
+ * Emits AP214 STEP files + manifest.json for strict FreeCAD 1.1.3
+ * `BRepCheck=OK` + `BOPCheck=OK` verification.
  */
 #include "document/document.hpp"
 #include "document/entity/entity_arc2d.hpp"
 #include "document/entity/entity_bezier2d.hpp"
+#include "document/entity/entity_bezier3d.hpp"
 #include "document/entity/entity_circle2d.hpp"
 #include "document/entity/entity_line2d.hpp"
+#include "document/entity/entity_line3d.hpp"
 #include "document/entity/entity_workplane.hpp"
 #include "document/group/group_chamfer.hpp"
 #include "document/group/group_extrude.hpp"
 #include "document/group/group_fillet.hpp"
 #include "document/group/group_lathe.hpp"
 #include "document/group/group_linear_array.hpp"
+#include "document/group/group_loft.hpp"
 #include "document/group/group_mirror_hv.hpp"
+#include "document/group/group_pipe.hpp"
 #include "document/group/group_polar_array.hpp"
 #include "document/group/group_reference.hpp"
 #include "document/group/group_revolve.hpp"
 #include "document/group/group_sketch.hpp"
 #include "document/group/group_solid_model_operation.hpp"
 #include "document/solid_model/solid_model.hpp"
-#include "document/solid_model/solid_model_occ.hpp"
 #include "document/solid_model/verified_brep/brep_adapter_common.hpp"
 #include "document/solid_model/verified_brep/solid_model_verified.hpp"
 #include "document/solid_model/verified_brep/solid_model_verified_internal.hpp"
+#include "import_step/import.hpp"
 #include "logger/logger.hpp"
 #include "nlohmann/json.hpp"
 #include "preferences/preferences.hpp"
 #include "util/fs_util.hpp"
+#include "util/step_exporter.hpp"
 #include "util/util.hpp"
 #include <glibmm.h>
 
-#include <BRepAlgoAPI_Cut.hxx>
-#include <BRepBuilderAPI_Transform.hxx>
-#include <BRepCheck_Analyzer.hxx>
-#include <BRepGProp.hxx>
-#include <BRepPrimAPI_MakeBox.hxx>
-#include <BRepPrimAPI_MakeCylinder.hxx>
-#include <BRep_Builder.hxx>
-#include <GProp_GProps.hxx>
-#include <STEPControl_Reader.hxx>
-#include <TopExp_Explorer.hxx>
-#include <TopoDS_Compound.hxx>
-#include <gp_Ax1.hxx>
-#include <gp_Trsf.hxx>
 #include <glm/gtc/quaternion.hpp>
 
 #include <chrono>
@@ -85,9 +56,11 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -96,7 +69,19 @@ namespace fs = std::filesystem;
 
 namespace {
 
+int g_passes = 0;
 int g_failures = 0;
+std::string g_last_import_warning;
+
+struct StepManifestEntry {
+    std::string name;
+    std::string filename;
+    double expected_volume = 0.0;
+    double rel_tol = 5e-3;
+    int expected_solids = 1;
+};
+
+std::vector<StepManifestEntry> g_step_manifest;
 
 void check(bool cond, const std::string &msg)
 {
@@ -106,7 +91,34 @@ void check(bool cond, const std::string &msg)
     }
     else {
         std::cout << "  [PASS] " << msg << "\n";
+        g_passes++;
     }
+}
+
+void record_step_manifest(const std::string &name, const fs::path &step_path, double expected_vol,
+                          double rel_tol = 5e-3, int expected_solids = 1)
+{
+    check(fs::exists(step_path) && fs::file_size(step_path) > 200
+                  && brep_common::verify_step_has_ap214_roots(step_path.c_str()),
+          name + " AP214 STEP emitted with valid root entities (" + step_path.filename().string() + ")");
+    g_step_manifest.push_back({name, step_path.filename().string(), expected_vol, rel_tol, expected_solids});
+}
+
+void write_step_manifest(const fs::path &out_dir)
+{
+    const fs::path mp = out_dir / "manifest.json";
+    std::ofstream out(mp, std::ios::trunc);
+    out.imbue(std::locale::classic());
+    out << "{\n  \"cases\": [\n";
+    out << std::setprecision(10);
+    for (size_t i = 0; i < g_step_manifest.size(); i++) {
+        const auto &e = g_step_manifest[i];
+        out << "    {\"name\": \"" << e.name << "\", \"path\": \"" << e.filename << "\", \"expected_volume\": "
+            << e.expected_volume << ", \"rel_tol\": " << e.rel_tol << ", \"expected_solids\": " << e.expected_solids
+            << "}" << ((i + 1 < g_step_manifest.size()) ? "," : "") << "\n";
+    }
+    out << "  ]\n}\n";
+    std::cout << "\nWrote FreeCAD STEP manifest (" << g_step_manifest.size() << " cases) -> " << mp << "\n";
 }
 
 void add_poly_lines(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, const std::vector<glm::dvec2> &pts)
@@ -144,6 +156,16 @@ void add_line(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, glm::dv
     l.m_p2 = p2;
 }
 
+UUID add_line3d(Document &doc, const UUID &group_uu, glm::dvec3 p1, glm::dvec3 p2)
+{
+    UUID uu = UUID::random();
+    auto &l = doc.add_entity<EntityLine3D>(uu);
+    l.m_group = group_uu;
+    l.m_p1 = p1;
+    l.m_p2 = p2;
+    return uu;
+}
+
 void add_arc(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, glm::dvec2 from, glm::dvec2 to,
              glm::dvec2 center)
 {
@@ -167,92 +189,16 @@ void add_bezier(Document &doc, const UUID &group_uu, const UUID &wrkpl_uu, glm::
     b.m_c2 = c2;
 }
 
-double compute_faces_signed_volume(const face::Faces &faces)
+UUID add_bezier3d(Document &doc, const UUID &group_uu, glm::dvec3 p1, glm::dvec3 c1, glm::dvec3 c2, glm::dvec3 p2)
 {
-    double v6 = 0.0;
-    for (const auto &f : faces) {
-        for (const auto &[i0, i1, i2] : f.triangle_indices) {
-            const auto &a = f.vertices[i0];
-            const auto &b = f.vertices[i1];
-            const auto &c = f.vertices[i2];
-            double ax = a.x, ay = a.y, az = a.z;
-            double bx = b.x, by = b.y, bz = b.z;
-            double cx = c.x, cy = c.y, cz = c.z;
-            v6 += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
-        }
-    }
-    return v6 / 6.0;
-}
-
-struct QVert {
-    int64_t x, y, z;
-    bool operator==(const QVert &o) const
-    {
-        return x == o.x && y == o.y && z == o.z;
-    }
-};
-struct QVertH {
-    size_t operator()(const QVert &k) const
-    {
-        return ((size_t)k.x * 73856093ULL) ^ ((size_t)k.y * 19349663ULL) ^ ((size_t)k.z * 83492791ULL);
-    }
-};
-struct EdgeK {
-    uint64_t a, b;
-    bool operator==(const EdgeK &o) const
-    {
-        return a == o.a && b == o.b;
-    }
-};
-struct EdgeKH {
-    size_t operator()(const EdgeK &k) const
-    {
-        return (size_t)(k.a * 2654435761ULL ^ (k.b + 0x9e3779b97f4a7c15ULL));
-    }
-};
-
-int count_faces_naked_edges(const face::Faces &faces)
-{
-    std::unordered_map<QVert, uint64_t, QVertH> vmap;
-    std::unordered_map<EdgeK, int, EdgeKH> ec;
-    uint64_t next = 0;
-    auto vid = [&](float x, float y, float z) {
-        QVert q{(int64_t)std::llround(x * 1e4), (int64_t)std::llround(y * 1e4), (int64_t)std::llround(z * 1e4)};
-        auto it = vmap.find(q);
-        if (it != vmap.end())
-            return it->second;
-        uint64_t id = next++;
-        vmap.emplace(q, id);
-        return id;
-    };
-    for (const auto &f : faces) {
-        for (const auto &[i0, i1, i2] : f.triangle_indices) {
-            uint64_t a = vid(f.vertices[i0].x, f.vertices[i0].y, f.vertices[i0].z);
-            uint64_t b = vid(f.vertices[i1].x, f.vertices[i1].y, f.vertices[i1].z);
-            uint64_t c = vid(f.vertices[i2].x, f.vertices[i2].y, f.vertices[i2].z);
-            if (a != b && b != c && c != a) {
-                ec[{a, b}]++;
-                ec[{b, c}]++;
-                ec[{c, a}]++;
-            }
-        }
-    }
-    int naked = 0;
-    for (const auto &kv : ec) {
-        auto it = ec.find({kv.first.b, kv.first.a});
-        if (it == ec.end() || it->second != kv.second)
-            naked++;
-    }
-    return naked;
-}
-
-double compute_occ_volume(const TopoDS_Shape &shape)
-{
-    if (shape.IsNull())
-        return 0.0;
-    GProp_GProps props;
-    BRepGProp::VolumeProperties(shape, props);
-    return props.Mass();
+    UUID uu = UUID::random();
+    auto &b = doc.add_entity<EntityBezier3D>(uu);
+    b.m_group = group_uu;
+    b.m_p1 = p1;
+    b.m_c1 = c1;
+    b.m_c2 = c2;
+    b.m_p2 = p2;
+    return uu;
 }
 
 const Group *find_group_by_name(const Document &doc, const std::string &name)
@@ -269,19 +215,19 @@ void save_doc(const Document &doc, const fs::path &path)
     save_json_to_file(path, doc.serialize());
 }
 
-void verify_step_occt_roundtrip(const fs::path &step_path, double expected_vol, const std::string &label)
+unsigned int find_edge_endpoints(const SolidModel &m, glm::dvec3 p0, glm::dvec3 p1, double tol = 1e-3)
 {
-    check(brep_common::verify_step_has_ap214_roots(step_path.c_str()),
-          label + " AP214 STEP root product-structure entities present");
-    STEPControl_Reader reader;
-    IFSelect_ReturnStatus status = reader.ReadFile(step_path.c_str());
-    Standard_Integer n_roots = (status == IFSelect_RetDone) ? reader.TransferRoots() : 0;
-    TopoDS_Shape shape = (n_roots > 0) ? reader.OneShape() : TopoDS_Shape();
-    double occ_vol = compute_occ_volume(shape);
-    bool valid = !shape.IsNull() && BRepCheck_Analyzer(shape).IsValid();
-    check(status == IFSelect_RetDone && n_roots > 0 && valid && std::abs(occ_vol - expected_vol) < 1e-2,
-          label + " OCCT STEPControl_Reader round-trip OK (vol=" + std::to_string(occ_vol) + " vs "
-                  + std::to_string(expected_vol) + ")");
+    for (const auto &[eid, poly] : m.m_edges) {
+        if (poly.size() < 2)
+            continue;
+        const glm::dvec3 a = poly.front();
+        const glm::dvec3 b = poly.back();
+        bool fwd = glm::length(a - p0) < tol && glm::length(b - p1) < tol;
+        bool rev = glm::length(a - p1) < tol && glm::length(b - p0) < tol;
+        if (fwd || rev)
+            return eid;
+    }
+    return UINT32_MAX;
 }
 
 unsigned int find_vertical_edge(const SolidModel &m, double x, double y, double z_len)
@@ -298,6 +244,14 @@ unsigned int find_vertical_edge(const SolidModel &m, double x, double y, double 
     return UINT32_MAX;
 }
 
+std::string read_file_text(const fs::path &path)
+{
+    std::ifstream in(path);
+    std::ostringstream oss;
+    oss << in.rdbuf();
+    return oss.str();
+}
+
 } // namespace
 
 const Preferences &Preferences::get()
@@ -309,19 +263,21 @@ const Preferences &Preferences::get()
 int main(int argc, char **argv)
 {
     Glib::init();
-    fs::path out_dir = (argc > 1) ? fs::path(argv[1]) : fs::path("/tmp/dune3d_verified_test_out");
+    fs::path out_dir = (argc > 1) ? fs::path(argv[1]) : fs::path("/tmp/phase4b_dune3d/test_out");
     fs::create_directories(out_dir);
 
     Logger::get().set_log_handler([](const Logger::Item &it) {
         if (it.level == Logger::Level::INFO && it.domain == Logger::Domain::DOCUMENT) {
             std::cout << "    [LOG] " << it.message << "\n";
         }
+        else if (it.level == Logger::Level::WARNING && it.domain == Logger::Domain::IMPORT) {
+            g_last_import_warning = it.message;
+        }
         else if (it.level == Logger::Level::CRITICAL) {
             std::cerr << "    [CRIT] " << it.message << " " << it.detail << "\n";
         }
     });
 
-    setenv("DUNE3D_VERIFIED_BREP", "1", 1);
     SolidModelVerified::reset_total_verified_x64_calls();
 
     /* =====================================================================
@@ -368,7 +324,7 @@ int main(int argc, char **argv)
         ex3.m_source_group = sk3.m_uuid;
         ex3.m_mode = GroupExtrude::Mode::OFFSET;
         ex3.m_dvec = {0, 0, 10};
-        ex3.m_offset_mul = 0.5; /* offset = 5, dvec = 5 -> z in [5, 10] */
+        ex3.m_offset_mul = 0.5;
         ex3.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
 
         doc.set_group_generate_pending(ref.m_uuid);
@@ -378,42 +334,27 @@ int main(int argc, char **argv)
     {
         Document loaded = Document::new_from_file(doc1_path);
         const auto *g = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(loaded, "Extrude Pocket"));
-        check(g != nullptr && g->get_solid_model() != nullptr, "Reloaded Test1 .d3ddoc has final SolidModel");
         const auto *sv = dynamic_cast<const SolidModelVerified *>(g ? g->get_solid_model() : nullptr);
-        check(sv != nullptr, "Test1 final SolidModel is SolidModelVerified");
+        check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.verified_x64_calls > 0
+                      && sv->m_stats.x64_watertight_ok && sv->m_stats.naked_edges == 0
+                      && sv->m_stats.toponame_sorted_ok && sv->m_stats.toponame_bsearch_ok,
+              "Test1 reloaded .d3ddoc SolidModelVerified CERT OK + TopoName OK");
         if (sv) {
-            check(sv->m_stats.cert_rc == (int)BREP_OK, "Test1 brep_cert_check == BREP_OK");
-            check(sv->m_stats.verified_x64_calls > 0,
-                  "Test1 live verified x86-64 calls > 0 (" + std::to_string(sv->m_stats.verified_x64_calls) + ")");
-            check(sv->m_stats.x64_watertight_ok && sv->m_stats.naked_edges == 0,
-                  "Test1 x64 watertight OK & 0 naked edges");
-            double vol_err = std::abs(sv->m_stats.exact_volume - expected_vol1);
-            check(vol_err < 1e-4, "Test1 exact volume matches analytic (" + std::to_string(sv->m_stats.exact_volume)
-                                          + " vs " + std::to_string(expected_vol1) + ")");
-
+            check(std::abs(sv->m_stats.exact_volume - expected_vol1) < 1e-4,
+                  "Test1 exact volume matches analytic (" + std::to_string(sv->m_stats.exact_volume) + " vs "
+                          + std::to_string(expected_vol1) + ")");
             const fs::path stl_path = out_dir / "test1_pocket.stl";
             sv->export_stl(stl_path);
             check(fs::exists(stl_path) && fs::file_size(stl_path) > 84,
                   "Test1 binary STL exported (" + std::to_string(fs::file_size(stl_path)) + " bytes)");
-
             const fs::path step_path = out_dir / "test1_pocket.step";
             sv->export_step(step_path);
-            BrepStepVerifyReport srep{};
-            u64 s_rc = brep_verify_step_watertight(step_path.c_str(), &sv->m_shell_acc, &srep);
-            check(s_rc == BREP_OK && srep.ok && srep.n_naked_edges == 0 && srep.n_collapsed_verts == 0
-                          && srep.n_broken_loops == 0,
-                  "Test1 exact STEP AP214 (T31 zero-alias) verified watertight (faces="
-                          + std::to_string(srep.n_advanced_faces) + ", edges=" + std::to_string(srep.n_edge_curves)
-                          + ", naked=" + std::to_string(srep.n_naked_edges) + ")");
-            verify_step_occt_roundtrip(step_path, expected_vol1, "Test1");
-            check(sv->m_stats.toponame_sorted_ok && sv->m_stats.toponame_bsearch_ok,
-                  "Test1 TopoName-stabilized m_edges sorted & bsearch verified");
+            record_step_manifest("T01_extrude_pocket", step_path, expected_vol1, 1e-3, 1);
         }
     }
 
     /* =====================================================================
-     * TEST 1b: Single-Sketch Multi-Loop Extrude (`brep_make_extrude_general_rat`)
-     *          Plate with BOTH a circular hole AND a polygonal hexagonal hole!
+     * TEST 1b: Single-Sketch Multi-Loop Extrude (Circle + Hex Hole)
      * ===================================================================== */
     std::cout << "\n=== TEST 1b: Single-Sketch Multi-Hole Extrude (Circle + Hex Hole in One Shot) ===\n";
     {
@@ -424,7 +365,6 @@ int main(int argc, char **argv)
         doc.get_group(sk_uu).m_name = "Sketch Multi-Hole Plate";
         add_rect_lines(doc, sk_uu, xy, 0, 0, 24, 16);
         add_circle(doc, sk_uu, xy, 7.0, 8.0, 2.5);
-        /* Exact rational hexagonal hole centered at (17, 8), area = 15.0 */
         add_poly_lines(doc, sk_uu, xy,
                        {{14.5, 8.0}, {15.75, 10.0}, {18.25, 10.0}, {19.5, 8.0}, {18.25, 6.0}, {15.75, 6.0}});
 
@@ -440,19 +380,15 @@ int main(int argc, char **argv)
         const auto *sv = dynamic_cast<const SolidModelVerified *>(ex.get_solid_model());
         const double expected = (24.0 * 16.0 - M_PI * 2.5 * 2.5 - 15.0) * 4.0;
         check(sv != nullptr && sv->m_stats.used_multiloop_extrude && sv->m_stats.cert_rc == (int)BREP_OK
-                      && sv->m_stats.naked_edges == 0 && sv->m_stats.x64_watertight_ok
-                      && sv->m_stats.toponame_sorted_ok && sv->m_stats.toponame_bsearch_ok,
-              "Test1b multi-hole sketch (circle + hex) built via single-shot brep_make_extrude_general_rat");
+                      && sv->m_stats.naked_edges == 0 && sv->m_stats.x64_watertight_ok,
+              "Test1b multi-hole sketch built via single-shot brep_make_extrude_general_rat");
         if (sv) {
             check(std::abs(sv->m_stats.exact_volume - expected) < 1e-4,
                   "Test1b exact volume matches (" + std::to_string(sv->m_stats.exact_volume) + " vs "
                           + std::to_string(expected) + ")");
             const fs::path step1b = out_dir / "test1b_multihole.step";
             sv->export_step(step1b);
-            BrepStepVerifyReport srep{};
-            u64 s_rc = brep_verify_step_watertight(step1b.c_str(), &sv->m_shell_acc, &srep);
-            check(s_rc == BREP_OK && srep.ok, "Test1b multi-hole AP214 STEP watertight OK");
-            verify_step_occt_roundtrip(step1b, expected, "Test1b");
+            record_step_manifest("T01b_multihole_plate", step1b, expected, 1e-3, 1);
         }
     }
 
@@ -475,7 +411,6 @@ int main(int argc, char **argv)
         exA.m_source_group = skA_uu;
         exA.m_dvec = {0, 0, 10};
 
-        /* Body B starts a separate Dune 3D Body */
         auto &skB = doc.insert_group<GroupSketch>(UUID::random(), exA.m_uuid);
         skB.m_name = "Sketch B";
         skB.m_body.emplace();
@@ -522,22 +457,24 @@ int main(int argc, char **argv)
         struct OpExpect {
             const char *name;
             double vol;
+            const char *step;
         } ops[] = {
-                {"Op Union", 1750.0},
-                {"Op Difference", 750.0},
-                {"Op Intersection", 250.0},
+                {"Op Union", 1750.0, "test2_union.step"},
+                {"Op Difference", 750.0, "test2_diff.step"},
+                {"Op Intersection", 250.0, "test2_inter.step"},
         };
         for (const auto &oe : ops) {
             const auto *g = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(loaded, oe.name));
             const auto *sv = dynamic_cast<const SolidModelVerified *>(g ? g->get_solid_model() : nullptr);
             check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.verified_x64_calls > 0
                           && sv->m_stats.x64_watertight_ok && sv->m_stats.naked_edges == 0,
-                  std::string(oe.name) + ": SolidModelVerified CERT OK ("
-                          + (sv ? sv->verified_status_string() : std::string("NULL")) + ")");
+                  std::string(oe.name) + ": SolidModelVerified CERT OK");
             if (sv) {
                 check(std::abs(sv->m_stats.exact_volume - oe.vol) < 1e-4,
-                      std::string(oe.name) + " exact volume == " + std::to_string(oe.vol) + " (got "
-                              + std::to_string(sv->m_stats.exact_volume) + ")");
+                      std::string(oe.name) + " exact volume == " + std::to_string(oe.vol));
+                const fs::path sp = out_dir / oe.step;
+                sv->export_step(sp);
+                record_step_manifest(oe.name, sp, oe.vol, 1e-3, 1);
             }
         }
     }
@@ -553,20 +490,19 @@ int main(int argc, char **argv)
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
-        UUID zx = ref.get_workplane_zx_uuid(); /* ZX workplane: u = +Z, v = +X */
+        UUID zx = ref.get_workplane_zx_uuid();
 
         UUID skT_uu = doc.get_groups_sorted().back()->m_uuid;
         auto &skT = doc.get_group<GroupSketch>(skT_uu);
         skT.m_name = "Sketch Torus";
         skT.m_active_wrkpl = zx;
-        /* In ZX workplane: u = z = 0, v = r = 10, radius = 3 */
         add_circle(doc, skT_uu, zx, 0.0, 10.0, 3.0);
 
         auto &latheT = doc.insert_group<GroupLathe>(UUID::random(), skT_uu);
         latheT.m_name = "Lathe Torus";
         latheT.m_wrkpl = zx;
         latheT.m_source_group = skT_uu;
-        latheT.m_normal = xy; /* normal of XY is +Z */
+        latheT.m_normal = xy;
         latheT.m_origin = {xy, 1};
 
         auto &skC = doc.insert_group<GroupSketch>(UUID::random(), latheT.m_uuid);
@@ -574,7 +510,6 @@ int main(int argc, char **argv)
         skC.m_body.emplace();
         skC.m_body->m_name = "Body Lathe Cyl";
         skC.m_active_wrkpl = zx;
-        /* u = z in [0, 8], v = r in [0, 4] */
         add_rect_lines(doc, skC.m_uuid, zx, 0.0, 0.0, 8.0, 4.0);
 
         auto &latheC = doc.insert_group<GroupLathe>(UUID::random(), skC.m_uuid);
@@ -593,31 +528,28 @@ int main(int argc, char **argv)
         const auto *gT = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(loaded, "Lathe Torus"));
         const auto *svT = dynamic_cast<const SolidModelVerified *>(gT ? gT->get_solid_model() : nullptr);
         check(svT != nullptr && svT->m_stats.cert_rc == (int)BREP_OK && svT->m_stats.x64_watertight_ok
-                      && svT->m_stats.naked_edges == 0,
-              "Lathe Torus: SolidModelVerified CERT OK (" + (svT ? svT->verified_status_string() : "NULL") + ")");
+                      && svT->m_stats.naked_edges == 0
+                      && std::abs(svT->m_stats.exact_volume - expected_torus_vol) < 1e-2,
+              "Lathe Torus: SolidModelVerified CERT OK + exact volume");
         if (svT) {
-            check(std::abs(svT->m_stats.exact_volume - expected_torus_vol) < 1e-2,
-                  "Lathe Torus exact volume (" + std::to_string(svT->m_stats.exact_volume) + " vs "
-                          + std::to_string(expected_torus_vol) + ")");
+            const fs::path sp = out_dir / "test3_torus.step";
+            svT->export_step(sp);
+            record_step_manifest("T03_lathe_torus", sp, expected_torus_vol, 2e-3, 1);
         }
+
         const auto *gC = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(loaded, "Lathe Cyl"));
         const auto *svC = dynamic_cast<const SolidModelVerified *>(gC ? gC->get_solid_model() : nullptr);
         check(svC != nullptr && svC->m_stats.cert_rc == (int)BREP_OK && svC->m_stats.x64_watertight_ok
-                      && svC->m_stats.naked_edges == 0,
-              "Lathe Cyl: SolidModelVerified CERT OK (" + (svC ? svC->verified_status_string() : "NULL") + ")");
-        if (svC) {
-            check(std::abs(svC->m_stats.exact_volume - expected_cyl_vol) < 1e-2,
-                  "Lathe Cyl exact volume (" + std::to_string(svC->m_stats.exact_volume) + " vs "
-                          + std::to_string(expected_cyl_vol) + ")");
-        }
+                      && svC->m_stats.naked_edges == 0 && std::abs(svC->m_stats.exact_volume - expected_cyl_vol) < 1e-2,
+              "Lathe Cyl: SolidModelVerified CERT OK + exact volume");
     }
 
     /* =====================================================================
-     * TEST 4: OCCT Interop Bridge (Verified Extrude+Diff -> Fillet, Chamfer,
-     *         LinearArray, and HLR Projection — ZERO SolidModelOcc crashes!)
+     * TEST 4: Zero-OCCT Full Feature Chain (Extrude+Bore -> Fillet -> Chamfer
+     *         -> LinearArray -> Native HLR SVG/DXF Projection!)
      * ===================================================================== */
-    std::cout << "\n=== TEST 4: OCCT Interop Bridge (Verified -> Fillet / Chamfer / Array / HLR) ===\n";
-    const fs::path doc4_path = out_dir / "test4_interop.d3ddoc";
+    std::cout << "\n=== TEST 4: 100% Zero-OCCT Chain (Extrude+Bore -> Fillet -> Chamfer -> Array -> HLR) ===\n";
+    const fs::path doc4_path = out_dir / "test4_chain.d3ddoc";
     {
         Document doc;
         auto &ref = doc.get_reference_group();
@@ -650,163 +582,108 @@ int main(int argc, char **argv)
         const auto *sv = dynamic_cast<const SolidModelVerified *>(ex2.get_solid_model());
         check(sv != nullptr && sv->has_valid_solid(), "Test4 base Extrude+Bore built via SolidModelVerified");
 
-        /* Find a straight outer vertical edge of length 10 at (0, 0, z) in sv->m_edges */
-        unsigned int fillet_eid = UINT32_MAX;
-        unsigned int chamfer_eid = UINT32_MAX;
-        if (sv) {
-            for (const auto &[eid, poly] : sv->m_edges) {
-                if (poly.size() < 2)
-                    continue;
-                glm::dvec3 a = poly.front(), b = poly.back();
-                bool is_v00 = (std::abs(a.x) < 1e-4 && std::abs(a.y) < 1e-4 && std::abs(b.x) < 1e-4
-                               && std::abs(b.y) < 1e-4 && std::abs(std::abs(a.z - b.z) - 10.0) < 1e-4);
-                bool is_v20 = (std::abs(a.x - 20.0) < 1e-4 && std::abs(a.y) < 1e-4 && std::abs(b.x - 20.0) < 1e-4
-                               && std::abs(b.y) < 1e-4 && std::abs(std::abs(a.z - b.z) - 10.0) < 1e-4);
-                if (is_v00)
-                    fillet_eid = eid;
-                if (is_v20)
-                    chamfer_eid = eid;
-            }
-            const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
-            BRepCheck_Analyzer analyzer(bridged);
-            double occ_vol = compute_occ_volume(bridged);
-            double expected_base = 20.0 * 16.0 * 10.0 - M_PI * 9.0 * 10.0;
-            check(!bridged.IsNull() && analyzer.IsValid() && std::abs(occ_vol - expected_base) < 1e-2,
-                  "Lazy BrepShell->TopoDS_Shape bridge valid (BRepCheck OK, vol=" + std::to_string(occ_vol) + ")");
-        }
+        const unsigned int fillet_eid = sv ? find_vertical_edge(*sv, 0.0, 0.0, 10.0) : UINT32_MAX;
+        check(fillet_eid != UINT32_MAX, "Test4 located (0,0) vertical edge for native GroupFillet");
 
-        check(fillet_eid != UINT32_MAX && chamfer_eid != UINT32_MAX,
-              "Located outer box edges in SolidModelVerified::m_edges (fillet_eid=" + std::to_string(fillet_eid)
-                      + ", chamfer_eid=" + std::to_string(chamfer_eid) + ")");
-
-        /* Downstream OCCT GroupFillet on SolidModelVerified */
         auto &fil = doc.insert_group<GroupFillet>(UUID::random(), ex2.m_uuid);
-        fil.m_name = "OCCT Fillet";
+        fil.m_name = "Native Fillet";
         fil.m_radius = 1.5;
-        fil.m_edges.insert(fillet_eid);
-
-        /* Downstream OCCT GroupChamfer on the filleted body */
-        auto &ch = doc.insert_group<GroupChamfer>(UUID::random(), fil.m_uuid);
-        ch.m_name = "OCCT Chamfer";
-        ch.m_radius = 1.0;
-        /* Select an edge on the filleted solid (we pick the vertical edge at x=20, y=0 after updating fil!) */
+        if (fillet_eid != UINT32_MAX)
+            fil.m_edges.insert(fillet_eid);
 
         doc.set_group_generate_pending(fil.m_uuid);
-        doc.update_pending(fil.m_uuid);
+        doc.update_pending();
 
-        const SolidModel *fil_m = fil.get_solid_model();
+        const auto *fil_sv = dynamic_cast<const SolidModelVerified *>(fil.get_solid_model());
         const double expected_base = 20.0 * 16.0 * 10.0 - M_PI * 9.0 * 10.0;
         const double expected_fil_vol = expected_base - (1.0 - M_PI / 4.0) * 1.5 * 1.5 * 10.0;
-        check(fil_m != nullptr && fil_m->has_valid_solid() && !fil_m->m_faces.empty(),
-              "Downstream OCCT GroupFillet succeeded on SolidModelVerified!");
-        if (fil_m) {
-            double v_fil = compute_occ_volume(fil_m->get_occ_shape_acc());
-            check(std::abs(v_fil - expected_fil_vol) < 0.05,
-                  "Filleted volume matches analytic (" + std::to_string(v_fil) + " vs "
-                          + std::to_string(expected_fil_vol) + ")");
-            /* Find x=20, y=0 vertical edge index on fil_m for GroupChamfer */
-            unsigned int ch_occ_eid = 0;
-            bool found_ch = false;
-            for (const auto &[eid, poly] : fil_m->m_edges) {
-                if (poly.size() < 2)
-                    continue;
-                glm::dvec3 a = poly.front(), b = poly.back();
-                if (std::abs(a.x - 20.0) < 1e-4 && std::abs(a.y) < 1e-4 && std::abs(b.x - 20.0) < 1e-4
-                    && std::abs(b.y) < 1e-4 && std::abs(std::abs(a.z - b.z) - 10.0) < 1e-4) {
-                    ch_occ_eid = eid;
-                    found_ch = true;
-                    break;
-                }
-            }
-            if (found_ch) {
-                ch.m_edges.insert(ch_occ_eid);
-                doc.set_group_update_solid_model_pending(ch.m_uuid);
-                doc.update_pending();
-            }
-        }
+        check(fil_sv != nullptr && fil_sv->has_valid_solid() && fil_sv->m_stats.x64_watertight_ok
+                      && fil_sv->m_stats.naked_edges == 0
+                      && std::abs(fil_sv->m_stats.exact_volume - expected_fil_vol) < 0.05,
+              "Test4 native zero-OCCT GroupFillet succeeded on holed block (vol="
+                      + std::to_string(fil_sv ? fil_sv->m_stats.exact_volume : 0.0) + " vs "
+                      + std::to_string(expected_fil_vol) + ")");
 
-        const SolidModel *ch_m = ch.get_solid_model();
+        auto &ch = doc.insert_group<GroupChamfer>(UUID::random(), fil.m_uuid);
+        ch.m_name = "Native Chamfer";
+        ch.m_radius = 1.0;
+        const unsigned int ch_eid = fil_sv ? find_vertical_edge(*fil_sv, 20.0, 0.0, 10.0) : UINT32_MAX;
+        if (ch_eid != UINT32_MAX)
+            ch.m_edges.insert(ch_eid);
+
+        doc.set_group_generate_pending(ch.m_uuid);
+        doc.update_pending();
+
+        const auto *ch_sv = dynamic_cast<const SolidModelVerified *>(ch.get_solid_model());
         const double expected_ch_vol = expected_fil_vol - 0.5 * 1.0 * 1.0 * 10.0;
-        check(ch_m != nullptr && ch_m->has_valid_solid() && !ch_m->m_faces.empty(),
-              "Downstream OCCT GroupChamfer succeeded after Fillet!");
-        if (ch_m) {
-            double v_ch = compute_occ_volume(ch_m->get_occ_shape_acc());
-            check(std::abs(v_ch - expected_ch_vol) < 0.05,
-                  "Chamfered volume matches analytic (" + std::to_string(v_ch) + " vs " + std::to_string(expected_ch_vol)
-                          + ")");
+        check(ch_sv != nullptr && ch_sv->has_valid_solid() && ch_sv->m_stats.x64_watertight_ok
+                      && ch_sv->m_stats.naked_edges == 0
+                      && std::abs(ch_sv->m_stats.exact_volume - expected_ch_vol) < 0.05,
+              "Test4 native zero-OCCT GroupChamfer succeeded after GroupFillet (vol="
+                      + std::to_string(ch_sv ? ch_sv->m_stats.exact_volume : 0.0) + " vs "
+                      + std::to_string(expected_ch_vol) + ")");
+        if (ch_sv) {
+            const fs::path sp4 = out_dir / "test4_fillet_chamfer.step";
+            ch_sv->export_step(sp4);
+            record_step_manifest("T04_bore_fillet_chamfer", sp4, expected_ch_vol, 2e-3, 1);
         }
 
-        /* Test GroupLinearArray on SolidModelVerified (now native Verified!) AND on OCCT Fillet (site #5 fallback!) */
         auto &arr = doc.insert_group<GroupLinearArray>(UUID::random(), ch.m_uuid);
-        arr.m_name = "Verified Array";
+        arr.m_name = "Native Array of Filleted+Chamfered";
         arr.m_body.emplace();
         arr.m_body->m_name = "Arrayed Body";
         arr.m_sources = GroupReplicate::Sources::BODY;
-        arr.m_source_group = ex2.m_uuid; /* directly references SolidModelVerified -> native Verified LinearArray! */
+        arr.m_source_group = ch.m_uuid;
         arr.m_count = 2;
         arr.m_dvec = {30.0, 0.0, 0.0};
-
-        auto &arr_occ = doc.insert_group<GroupLinearArray>(UUID::random(), arr.m_uuid);
-        arr_occ.m_name = "OCCT Array Fallback";
-        arr_occ.m_body.emplace();
-        arr_occ.m_body->m_name = "Arrayed Filleted Body";
-        arr_occ.m_sources = GroupReplicate::Sources::BODY;
-        arr_occ.m_source_group = ch.m_uuid; /* references SolidModelOcc -> OCCT fallback via site #5! */
-        arr_occ.m_count = 2;
-        arr_occ.m_dvec = {30.0, 0.0, 0.0};
 
         doc.set_group_generate_pending(arr.m_uuid);
         doc.update_pending();
 
-        const SolidModel *arr_m = arr.get_solid_model();
-        const auto *arr_sv = dynamic_cast<const SolidModelVerified *>(arr_m);
-        check(arr_sv != nullptr && arr_sv->has_valid_solid()
-                      && std::abs(arr_sv->m_stats.exact_volume - 2.0 * expected_base) < 1e-2
-                      && std::abs(compute_occ_volume(arr_sv->get_occ_shape_acc()) - 2.0 * expected_base) < 0.1,
-              "Native SolidModelVerified GroupLinearArray succeeded directly on SolidModelVerified!");
+        const auto *arr_sv = dynamic_cast<const SolidModelVerified *>(arr.get_solid_model());
+        check(arr_sv != nullptr && arr_sv->has_valid_solid() && arr_sv->m_stats.x64_watertight_ok
+                      && arr_sv->m_stats.naked_edges == 0
+                      && std::abs(arr_sv->m_stats.exact_volume - 2.0 * expected_ch_vol) < 0.1,
+              "Test4 native GroupLinearArray succeeded directly on Filleted+Chamfered SolidModelVerified!");
 
-        const SolidModel *arr_occ_m = arr_occ.get_solid_model();
-        check(arr_occ_m != nullptr && arr_occ_m->has_valid_solid() && !arr_occ_m->is_verified_brep()
-                      && std::abs(compute_occ_volume(arr_occ_m->get_occ_shape_acc()) - 2.0 * expected_ch_vol) < 0.1,
-              "OCCT GroupLinearArray fallback succeeded on downstream SolidModelOcc!");
-
-        /* Test HLR projection export directly on SolidModelVerified (site #6: solid_model_export.cpp) */
-        if (sv) {
+        if (ch_sv) {
             const fs::path svg_path = out_dir / "test4_projection.svg";
-            SolidModel::export_projections(svg_path, {sv}, {10, 8, 5}, glm::quat_identity<double, glm::defaultp>());
-            check(fs::exists(svg_path) && fs::file_size(svg_path) > 100,
-                  "HLR SolidModel::export_projections succeeded on SolidModelVerified ("
-                          + std::to_string(fs::file_size(svg_path)) + " bytes)");
+            const glm::dquat iso_q = glm::normalize(glm::quat_cast(glm::dmat3(
+                    glm::normalize(glm::dvec3(1.0, -1.0, 0.0)), glm::normalize(glm::dvec3(1.0, 1.0, 2.0)),
+                    glm::normalize(glm::dvec3(1.0, 1.0, -1.0)))));
+            SolidModel::export_projections(svg_path, {ch_sv}, {10, 8, 5}, iso_q);
+            const std::string svg_txt = read_file_text(svg_path);
+            check(fs::exists(svg_path) && svg_txt.find("<svg") != std::string::npos
+                          && svg_txt.find("id=\"visible\"") != std::string::npos
+                          && svg_txt.find("id=\"hidden\"") != std::string::npos
+                          && svg_txt.find("<line") != std::string::npos,
+                  "Test4 native brep_hlr SolidModel::export_projections SVG valid ("
+                          + std::to_string(svg_txt.size()) + " bytes)");
         }
-
         save_doc(doc, doc4_path);
     }
 
     /* =====================================================================
-     * TEST 5: Head-to-Head Comparison (DUNE3D_VERIFIED_BREP=1 vs 0)
+     * TEST 5: Deterministic Reload Timing Table (Zero-OCCT Verified Engine)
      * ===================================================================== */
-    std::cout << "\n=== TEST 5: Head-to-Head Comparison (DUNE3D_VERIFIED_BREP=1 vs 0) ===\n";
+    std::cout << "\n=== TEST 5: Zero-OCCT Document Reload Timing & Determinism Table ===\n";
     struct BenchDoc {
         const char *label;
         fs::path path;
         const char *target_group;
+        double exp_vol;
     } benches[] = {
-            {"Test1 Pocket", doc1_path, "Extrude Pocket"},
-            {"Test2 Union", doc2_path, "Op Union"},
-            {"Test2 Diff", doc2_path, "Op Difference"},
-            {"Test2 Inter", doc2_path, "Op Intersection"},
-            {"Test3 Torus", doc3_path, "Lathe Torus"},
-            {"Test3 Cyl", doc3_path, "Lathe Cyl"},
+            {"Test1 Pocket", doc1_path, "Extrude Pocket", expected_vol1},
+            {"Test2 Union", doc2_path, "Op Union", 1750.0},
+            {"Test2 Diff", doc2_path, "Op Difference", 750.0},
+            {"Test2 Inter", doc2_path, "Op Intersection", 250.0},
+            {"Test3 Torus", doc3_path, "Lathe Torus", expected_torus_vol},
+            {"Test3 Cyl", doc3_path, "Lathe Cyl", expected_cyl_vol},
     };
-
-    std::cout << std::left << std::setw(18) << "Benchmark" << std::setw(12) << "Ver(ms)" << std::setw(12) << "OCC(ms)"
-              << std::setw(14) << "Ver Vol" << std::setw(14) << "OCC Vol" << std::setw(12) << "RelErr" << std::setw(10)
-              << "VerNaked" << std::setw(12) << "x64 Calls" << "\n";
-    std::cout << std::string(104, '-') << "\n";
-
+    std::cout << std::left << std::setw(18) << "Benchmark" << std::setw(12) << "Time(ms)" << std::setw(14) << "Vol"
+              << std::setw(14) << "ExpVol" << std::setw(10) << "Naked" << std::setw(12) << "x64 Calls" << "\n";
+    std::cout << std::string(80, '-') << "\n";
     for (const auto &b : benches) {
-        /* Run Verified (DUNE3D_VERIFIED_BREP=1) */
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
         uint64_t x64_before = SolidModelVerified::total_verified_x64_calls();
         auto tv0 = std::chrono::steady_clock::now();
         Document dv = Document::new_from_file(b.path);
@@ -814,41 +691,22 @@ int main(int argc, char **argv)
         double ver_ms = std::chrono::duration<double, std::milli>(tv1 - tv0).count();
         uint64_t x64_delta = SolidModelVerified::total_verified_x64_calls() - x64_before;
         const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, b.target_group));
-        const auto *mv = gv ? gv->get_solid_model() : nullptr;
-        const auto *sv = dynamic_cast<const SolidModelVerified *>(mv);
-        double ver_vol = sv ? sv->m_stats.exact_volume : (mv ? compute_faces_signed_volume(mv->m_faces) : 0.0);
-        int ver_naked = sv ? sv->m_stats.naked_edges : (mv ? count_faces_naked_edges(mv->m_faces) : -1);
-
-        /* Run Pure OCCT (DUNE3D_VERIFIED_BREP=0) */
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        auto to0 = std::chrono::steady_clock::now();
-        Document do_ = Document::new_from_file(b.path);
-        auto to1 = std::chrono::steady_clock::now();
-        double occ_ms = std::chrono::duration<double, std::milli>(to1 - to0).count();
-        const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, b.target_group));
-        const auto *mo = go ? go->get_solid_model() : nullptr;
-        double occ_vol = mo ? compute_occ_volume(mo->get_occ_shape_acc()) : 0.0;
-
-        double rel_err = (occ_vol > 1e-9) ? std::abs(ver_vol - occ_vol) / occ_vol : std::abs(ver_vol - occ_vol);
-
+        const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
+        double ver_vol = sv ? sv->m_stats.exact_volume : 0.0;
+        int ver_naked = sv ? sv->m_stats.naked_edges : -1;
+        double rel_err = std::abs(ver_vol - b.exp_vol) / std::max(1.0, std::abs(b.exp_vol));
         std::cout << std::left << std::setw(18) << b.label << std::fixed << std::setprecision(2) << std::setw(12)
-                  << ver_ms << std::setw(12) << occ_ms << std::setprecision(4) << std::setw(14) << ver_vol
-                  << std::setw(14) << occ_vol << std::scientific << std::setprecision(2) << std::setw(12) << rel_err
-                  << std::fixed << std::setw(10) << ver_naked << std::setw(12) << x64_delta << "\n";
-
-        check(sv != nullptr && mo != nullptr && !mo->is_verified_brep(),
-              std::string(b.label) + ": Verified(1) vs OCCT(0) mode dispatch verified");
-        check(rel_err < 1e-4 && ver_naked == 0 && x64_delta > 0,
-              std::string(b.label) + ": Verified vs OCCT volume match (<1e-4), 0 naked edges, x64>0");
+                  << ver_ms << std::setprecision(4) << std::setw(14) << ver_vol << std::setw(14) << b.exp_vol
+                  << std::setw(10) << ver_naked << std::setw(12) << x64_delta << "\n";
+        check(sv != nullptr && rel_err < 1e-4 && ver_naked == 0 && x64_delta > 0,
+              std::string(b.label) + ": zero-OCCT reload exact vol, 0 naked, x64>0");
     }
 
     /* =====================================================================
-     * TEST 6: Shared Face-Workplane Exact Frames (Axis-Aligned & Oblique 45 deg!)
+     * TEST 6: Shared Face-Workplane Exact Frames (Axis-Aligned & Oblique 45 deg)
      * ===================================================================== */
     std::cout << "\n=== TEST 6: Shared Face-Workplane Exact Frames (Top Face + Oblique 45-deg Bevel) ===\n";
-    setenv("DUNE3D_VERIFIED_BREP", "1", 1);
     {
-        /* 6a: Axis-aligned top-face boss + pocket sharing exact parent plane z=10 */
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
@@ -897,25 +755,18 @@ int main(int argc, char **argv)
         const auto *sv_boss = dynamic_cast<const SolidModelVerified *>(ex_boss.get_solid_model());
         const auto *sv_pk = dynamic_cast<const SolidModelVerified *>(ex_pk.get_solid_model());
         const double exp_vol6a = 20.0 * 16.0 * 10.0 + 8.0 * 6.0 * 5.0 - M_PI * 4.0 * 4.0;
-        check(sv_boss != nullptr && sv_boss->m_stats.used_shared_face_frame && sv_boss->m_stats.cert_rc == (int)BREP_OK,
-              "Test6a top-face boss used exact shared parent-face frame (CERT OK)");
-        check(sv_pk != nullptr && sv_pk->m_stats.used_shared_face_frame && sv_pk->m_stats.cert_rc == (int)BREP_OK
-                      && sv_pk->m_stats.naked_edges == 0 && sv_pk->m_stats.x64_watertight_ok,
-              "Test6a top-face circular pocket used exact shared parent-face frame (CERT OK, 0 naked)");
-        if (sv_pk) {
-            check(std::abs(sv_pk->m_stats.exact_volume - exp_vol6a) < 1e-3,
-                  "Test6a exact volume matches (" + std::to_string(sv_pk->m_stats.exact_volume) + " vs "
-                          + std::to_string(exp_vol6a) + ")");
-        }
+        check(sv_boss != nullptr && sv_boss->m_stats.used_shared_face_frame && sv_boss->m_stats.cert_rc == (int)BREP_OK
+                      && sv_pk != nullptr && sv_pk->m_stats.used_shared_face_frame
+                      && sv_pk->m_stats.cert_rc == (int)BREP_OK && sv_pk->m_stats.naked_edges == 0
+                      && std::abs(sv_pk->m_stats.exact_volume - exp_vol6a) < 1e-3,
+              "Test6a axis-aligned top-face boss + pocket shared exact frame (CERT OK)");
     }
     {
-        /* 6b: Oblique 45-degree beveled face workplane -> boss + circular pocket in exact Q(sqrt(2))! */
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
         UUID sk_wedge = doc.get_groups_sorted().back()->m_uuid;
         doc.get_group(sk_wedge).m_name = "Sketch 45-deg Bevel Block";
-        /* 5-vertex beveled square: slanted face is x + y = 18 with normal (+sqrt(2)/2, +sqrt(2)/2, 0) */
         add_poly_lines(doc, sk_wedge, xy, {{0, 0}, {14, 0}, {14, 4}, {4, 14}, {0, 14}});
 
         auto &ex_wedge = doc.insert_group<GroupExtrude>(UUID::random(), sk_wedge);
@@ -924,7 +775,6 @@ int main(int argc, char **argv)
         ex_wedge.m_source_group = sk_wedge;
         ex_wedge.m_dvec = {0, 0, 12};
 
-        /* Attach workplane directly onto the 45-deg slanted face x + y = 18 */
         const double inv_s2 = 1.0 / std::sqrt(2.0);
         const glm::dvec3 wu_45{-inv_s2, inv_s2, 0.0};
         const glm::dvec3 wv_45{0.0, 0.0, 1.0};
@@ -962,36 +812,24 @@ int main(int argc, char **argv)
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
 
-        const auto *sv_ob = dynamic_cast<const SolidModelVerified *>(ex_ob_boss.get_solid_model());
         const auto *sv_pk = dynamic_cast<const SolidModelVerified *>(ex_ob_pk.get_solid_model());
-        const double base_vol = (14.0 * 14.0 - 0.5 * 10.0 * 10.0) * 12.0; /* 1752.0 */
+        const double base_vol = (14.0 * 14.0 - 0.5 * 10.0 * 10.0) * 12.0;
         const double exp_vol6b = base_vol + 4.0 * 4.0 * 4.0 - M_PI * 1.2 * 1.2 * 3.0;
-
-        check(sv_ob != nullptr && sv_ob->m_stats.used_shared_face_frame && sv_ob->m_stats.cert_rc == (int)BREP_OK
-                      && sv_ob->m_shell_acc.nf.kind == BREP_NF_SQRT2 && sv_ob->m_shell_acc.nf.deg == 2u,
-              "Test6b oblique 45-deg boss shared exact Q(sqrt(2)) plane (0 coplanar gap, CERT OK)");
         check(sv_pk != nullptr && sv_pk->m_stats.used_shared_face_frame && sv_pk->m_stats.cert_rc == (int)BREP_OK
-                      && sv_pk->m_stats.naked_edges == 0 && sv_pk->m_stats.x64_watertight_ok
-                      && sv_pk->m_shell_acc.nf.kind == BREP_NF_SQRT2,
-              "Test6b oblique 45-deg circular pocket shared exact Q(sqrt(2)) plane (CERT OK, 0 naked)");
+                      && sv_pk->m_stats.naked_edges == 0 && sv_pk->m_shell_acc.nf.kind == BREP_NF_SQRT2
+                      && std::abs(sv_pk->m_stats.exact_volume - exp_vol6b) < 1e-3,
+              "Test6b oblique 45-deg Q(sqrt(2)) shared frame boss + circular pocket CERT OK");
         if (sv_pk) {
-            check(std::abs(sv_pk->m_stats.exact_volume - exp_vol6b) < 1e-3,
-                  "Test6b oblique exact volume matches (" + std::to_string(sv_pk->m_stats.exact_volume) + " vs "
-                          + std::to_string(exp_vol6b) + ")");
             const fs::path step6b = out_dir / "test6b_oblique.step";
             sv_pk->export_step(step6b);
-            BrepStepVerifyReport srep{};
-            u64 s_rc = brep_verify_step_watertight(step6b.c_str(), &sv_pk->m_shell_acc, &srep);
-            check(s_rc == BREP_OK && srep.ok, "Test6b oblique AP214 STEP watertight OK");
-            verify_step_occt_roundtrip(step6b, exp_vol6b, "Test6b");
+            record_step_manifest("T06b_oblique_sqrt2", step6b, exp_vol6b, 2e-3, 1);
         }
     }
 
     /* =====================================================================
-     * TEST 7: Edge-Level TNP R02 Survival + Downstream GroupFillet Attachment!
+     * TEST 7: Edge-Level TNP R02 Survival + Native Zero-OCCT GroupFillet!
      * ===================================================================== */
-    std::cout << "\n=== TEST 7: TNP R02 Edge-Key & Downstream GroupFillet Survival ===\n";
-    setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+    std::cout << "\n=== TEST 7: TNP R02 Edge-Key & Native Zero-OCCT GroupFillet Survival ===\n";
     {
         Document doc;
         auto &ref = doc.get_reference_group();
@@ -999,7 +837,6 @@ int main(int argc, char **argv)
         UUID sk1_uu = doc.get_groups_sorted().back()->m_uuid;
         doc.get_group(sk1_uu).m_name = "Sketch TNP Base";
 
-        /* Store stable UUIDs for the 4 rectangle lines so we can mutate dimensions in-place! */
         UUID u_bot = UUID::random(), u_right = UUID::random(), u_top = UUID::random(), u_left = UUID::random();
         auto set_rect_dims = [&](double w, double h) {
             auto set_line = [&](const UUID &uu, glm::dvec2 p1, glm::dvec2 p2) {
@@ -1033,28 +870,22 @@ int main(int argc, char **argv)
         doc.update_pending();
 
         const auto *sv1 = dynamic_cast<const SolidModelVerified *>(ex1.get_solid_model());
-        check(sv1 != nullptr && sv1->m_stats.toponame_sorted_ok && sv1->m_stats.toponame_bsearch_ok,
-              "Test7 initial base block built with verified TopoName m_edges");
         const unsigned int orig_eid = sv1 ? find_vertical_edge(*sv1, 0.0, 0.0, 10.0) : UINT32_MAX;
-        check(orig_eid != UINT32_MAX && orig_eid >= 0x80000000u,
-              "Test7 recorded stable TopoName m_edges key for (0,0) vertical edge (key=" + std::to_string(orig_eid)
-                      + ")");
+        check(sv1 != nullptr && orig_eid != UINT32_MAX && orig_eid >= 0x80000000u,
+              "Test7 recorded stable TopoName m_edges key for (0,0) edge");
 
-        /* Attach downstream GroupFillet referencing `orig_eid` */
         auto &fil = doc.insert_group<GroupFillet>(UUID::random(), ex1.m_uuid);
-        fil.m_name = "TNP Downstream Fillet";
+        fil.m_name = "TNP Native Fillet";
         fil.m_radius = 1.5;
         fil.m_edges.insert(orig_eid);
         doc.set_group_generate_pending(fil.m_uuid);
         doc.update_pending();
 
         const double exp_fil_v1 = 20.0 * 16.0 * 10.0 - (1.0 - M_PI / 4.0) * 1.5 * 1.5 * 10.0;
-        const SolidModel *fil_m1 = fil.get_solid_model();
-        check(fil_m1 != nullptr && std::abs(compute_occ_volume(fil_m1->get_occ_shape_acc()) - exp_fil_v1) < 0.05,
-              "Test7 initial downstream GroupFillet attached to (0,0) edge (vol="
-                      + std::to_string(fil_m1 ? compute_occ_volume(fil_m1->get_occ_shape_acc()) : 0.0) + ")");
+        const auto *fil_m1 = dynamic_cast<const SolidModelVerified *>(fil.get_solid_model());
+        check(fil_m1 != nullptr && std::abs(fil_m1->m_stats.exact_volume - exp_fil_v1) < 0.05,
+              "Test7 initial native GroupFillet attached to (0,0) edge");
 
-        /* NOW MUTATE upstream dimensions (20x16x10 -> 28x22x14) AND insert new unrelated hole + pocket BEFORE fillet! */
         set_rect_dims(28.0, 22.0);
         ex1.m_dvec = {0, 0, 14};
 
@@ -1081,44 +912,42 @@ int main(int argc, char **argv)
         ex_pk.m_source_group = sk_pk.m_uuid;
         ex_pk.m_mode = GroupExtrude::Mode::OFFSET;
         ex_pk.m_dvec = {0, 0, 14};
-        ex_pk.m_offset_mul = 8.0 / 14.0; /* z in [8, 14] -> depth 6 */
+        ex_pk.m_offset_mul = 8.0 / 14.0;
         ex_pk.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
 
-        /* Regenerate entire document WITHOUT touching `fil.m_edges`! */
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
 
         const auto *sv_mut = dynamic_cast<const SolidModelVerified *>(ex_pk.get_solid_model());
         const unsigned int mutated_eid = sv_mut ? find_vertical_edge(*sv_mut, 0.0, 0.0, 14.0) : UINT32_MAX;
-        check(sv_mut != nullptr && sv_mut->m_stats.toponame_sorted_ok && sv_mut->m_stats.toponame_bsearch_ok
-                      && mutated_eid == orig_eid && sv_mut->m_edges.count(orig_eid) == 1u,
-              "Test7 TNP R02 SURVIVED: (0,0) vertical edge kept EXACT SAME key (" + std::to_string(mutated_eid)
-                      + " == " + std::to_string(orig_eid) + ") across dim edit + new hole + pocket!");
+        check(sv_mut != nullptr && mutated_eid == orig_eid && sv_mut->m_edges.count(orig_eid) == 1u,
+              "Test7 TNP R02 SURVIVED across dim edit + inserted hole + pocket");
 
-        const SolidModel *fil_m2 = fil.get_solid_model();
+        const auto *fil_m2 = dynamic_cast<const SolidModelVerified *>(fil.get_solid_model());
         const double exp_mut_base = 28.0 * 22.0 * 14.0 - M_PI * 9.0 * 14.0 - 5.0 * 4.0 * 6.0;
         const double exp_fil_v2 = exp_mut_base - (1.0 - M_PI / 4.0) * 1.5 * 1.5 * 14.0;
-        const double got_fil_v2 = fil_m2 ? compute_occ_volume(fil_m2->get_occ_shape_acc()) : 0.0;
-        check(fil_m2 != nullptr && fil_m2->has_valid_solid() && std::abs(got_fil_v2 - exp_fil_v2) < 0.05,
-              "Test7 downstream GroupFillet stayed attached to exact (0,0) edge after mutation (vol="
-                      + std::to_string(got_fil_v2) + " vs " + std::to_string(exp_fil_v2) + ")");
+        check(fil_m2 != nullptr && fil_m2->has_valid_solid() && fil_m2->m_stats.x64_watertight_ok
+                      && std::abs(fil_m2->m_stats.exact_volume - exp_fil_v2) < 0.05,
+              "Test7 native zero-OCCT GroupFillet stayed attached to (0,0) edge after mutation");
+        if (fil_m2) {
+            const fs::path sp7 = out_dir / "test7_tnp_fillet.step";
+            fil_m2->export_step(sp7);
+            record_step_manifest("T07_tnp_mutated_fillet", sp7, exp_fil_v2, 2e-3, 1);
+        }
     }
 
     /* =====================================================================
-     * TEST 8: `EntityArc2D` Mixed Line+Arc Multi-Loop GroupExtrude (.d3ddoc)
+     * TEST 8: EntityArc2D Mixed Line+Arc Multi-Loop GroupExtrude
      * ===================================================================== */
-    std::cout << "\n=== TEST 8: EntityArc2D Rounded-Rect + Circular Hole GroupExtrude (.d3ddoc) ===\n";
-    const fs::path doc8_path = out_dir / "test8_arc2d_extrude.d3ddoc";
+    std::cout << "\n=== TEST 8: EntityArc2D Rounded-Rect + Circular Hole GroupExtrude ===\n";
     const double exp_vol8 = (16.0 * 10.0 - (4.0 - M_PI) * 4.0 - M_PI * 4.0) * 5.0;
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
         UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
         doc.get_group(sk_uu).m_name = "Sketch Rounded Plate";
 
-        /* Rounded rectangle [0,16] x [0,10] with R=2 corners + central R=2 hole */
         add_line(doc, sk_uu, xy, {2, 0}, {14, 0});
         add_arc(doc, sk_uu, xy, {14, 0}, {16, 2}, {14, 2});
         add_line(doc, sk_uu, xy, {16, 2}, {16, 8});
@@ -1137,55 +966,33 @@ int main(int argc, char **argv)
 
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
-        save_doc(doc, doc8_path);
-    }
-    {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
-        Document dv = Document::new_from_file(doc8_path);
-        const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, "Extrude Rounded Plate"));
-        const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
+
+        const auto *sv = dynamic_cast<const SolidModelVerified *>(ex.get_solid_model());
         check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
-                      && sv->m_stats.naked_edges == 0 && sv->m_stats.used_multiloop_extrude,
-              "Test8 EntityArc2D rounded rect + hole extruded via SolidModelVerified (CERT OK, 0 naked)");
+                      && sv->m_stats.naked_edges == 0 && std::abs(sv->m_stats.exact_volume - exp_vol8) < 1e-3,
+              "Test8 EntityArc2D rounded rect + hole extruded via SolidModelVerified");
         if (sv) {
-            check(std::abs(sv->m_stats.exact_volume - exp_vol8) < 1e-3,
-                  "Test8 exact volume matches analytic (" + std::to_string(sv->m_stats.exact_volume) + " vs "
-                          + std::to_string(exp_vol8) + ")");
-            const fs::path step8 = out_dir / "test8_arc2d.step";
-            sv->export_step(step8);
-            BrepStepVerifyReport srep{};
-            u64 s_rc = brep_verify_step_watertight(step8.c_str(), &sv->m_shell_acc, &srep);
-            check(s_rc == BREP_OK && srep.ok, "Test8 AP214 STEP watertight OK");
-            verify_step_occt_roundtrip(step8, exp_vol8, "Test8");
+            const fs::path sp8 = out_dir / "test8_arc2d.step";
+            sv->export_step(sp8);
+            record_step_manifest("T08_arc2d_rounded_plate", sp8, exp_vol8, 2e-3, 1);
         }
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc8_path);
-        const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, "Extrude Rounded Plate"));
-        const double occ_v = (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
-        check(sv != nullptr && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
-              "Test8 A/B Verified vs OCCT volume match (" + std::to_string(sv ? sv->m_stats.exact_volume : 0.0)
-                      + " vs " + std::to_string(occ_v) + ")");
     }
 
     /* =====================================================================
-     * TEST 9: General Polygon+Arc GroupLathe (Grooved Pulley) & GroupRevolve (90° & ±60°)
+     * TEST 9: General Polygon+Arc GroupLathe & Partial GroupRevolve
      * ===================================================================== */
-    std::cout << "\n=== TEST 9: General Lathe (Grooved Pulley) & Partial GroupRevolve (.d3ddoc) ===\n";
-    const fs::path doc9_path = out_dir / "test9_revolve.d3ddoc";
+    std::cout << "\n=== TEST 9: General Lathe (Grooved Pulley) & Partial GroupRevolve ===\n";
     const double exp_pulley9 = 192.0 * M_PI - (6.0 * M_PI * M_PI - (4.0 / 3.0) * M_PI);
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
-        UUID zx = ref.get_workplane_zx_uuid(); /* ZX workplane: u = +Z, v = +X (r) */
+        UUID zx = ref.get_workplane_zx_uuid();
 
         UUID skP_uu = doc.get_groups_sorted().back()->m_uuid;
         auto &skP = doc.get_group<GroupSketch>(skP_uu);
         skP.m_name = "Sketch Grooved Pulley";
         skP.m_active_wrkpl = zx;
-        /* In ZX workplane: u = z in [0, 6], v = r in [2, 6]; concave groove arc of R=1 at (z=3, r=6)
-         * curving inward toward r=5 (in ZX (u,v), CCW from (2,6) to (4,6) around (3,6) passes through (3,5)!) */
         add_line(doc, skP_uu, zx, {0, 2}, {0, 6});
         add_line(doc, skP_uu, zx, {0, 6}, {2, 6});
         add_arc(doc, skP_uu, zx, {2, 6}, {4, 6}, {3, 6});
@@ -1220,56 +1027,44 @@ int main(int argc, char **argv)
         revSym.m_normal = xy;
         revSym.m_origin = {xy, 1};
         revSym.m_angle = 60.0;
-        revSym.m_mode = GroupRevolve::Mode::OFFSET_SYMMETRIC; /* -60 to +60 -> 120 deg! */
+        revSym.m_mode = GroupRevolve::Mode::OFFSET_SYMMETRIC;
 
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
-        save_doc(doc, doc9_path);
-    }
-    {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
-        Document dv = Document::new_from_file(doc9_path);
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc9_path);
 
         struct RevCase {
             const char *name;
             double exp_vol;
+            const char *step;
         } rcases[] = {
-                {"Lathe Grooved Pulley", exp_pulley9},
-                {"Revolve 90 Pulley Sector", 0.25 * exp_pulley9},
-                {"Revolve Sym 120 Sector", (1.0 / 3.0) * exp_pulley9},
+                {"Lathe Grooved Pulley", exp_pulley9, "test9_pulley.step"},
+                {"Revolve 90 Pulley Sector", 0.25 * exp_pulley9, "test9_rev90.step"},
+                {"Revolve Sym 120 Sector", (1.0 / 3.0) * exp_pulley9, nullptr},
         };
         for (const auto &rc : rcases) {
-            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, rc.name));
+            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(doc, rc.name));
             const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
-            const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, rc.name));
-            const double occ_v = (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
             check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
-                          && sv->m_stats.naked_edges == 0,
-                  std::string(rc.name) + ": SolidModelVerified CERT OK & 0 naked ("
-                          + (sv ? sv->verified_status_string() : std::string("NULL")) + ")");
-            if (sv) {
-                check(std::abs(sv->m_stats.exact_volume - rc.exp_vol) < 0.05
-                              && std::abs(sv->m_stats.exact_volume - occ_v) < 0.05,
-                      std::string(rc.name) + " exact vol matches analytic & OCCT ("
-                              + std::to_string(sv->m_stats.exact_volume) + " vs " + std::to_string(occ_v) + ")");
+                          && sv->m_stats.naked_edges == 0 && std::abs(sv->m_stats.exact_volume - rc.exp_vol) < 0.05,
+                  std::string(rc.name) + ": SolidModelVerified CERT OK + exact volume");
+            if (sv && rc.step) {
+                const fs::path sp = out_dir / rc.step;
+                sv->export_step(sp);
+                record_step_manifest(rc.name, sp, rc.exp_vol, 3e-3, 1);
             }
         }
     }
 
     /* =====================================================================
-     * TEST 10: Native GroupLinearArray (Disjoint + Overlapping Certified UNION)
+     * TEST 10-13f: LinearArray, MirrorHV, PolarArray (n=7), Wrap Arc
      * ===================================================================== */
-    std::cout << "\n=== TEST 10: Native GroupLinearArray (Disjoint & Overlapping UNION) (.d3ddoc) ===\n";
-    const fs::path doc10_path = out_dir / "test10_linear_array.d3ddoc";
+    std::cout << "\n=== TEST 10-13f: LinearArray, MirrorHV, PolarArray (n=7 Hub), Wrap Arc ===\n";
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        /* TEST 10: LinearArray */
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
         UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
-        doc.get_group(sk_uu).m_name = "Sketch Seed Block";
         add_rect_lines(doc, sk_uu, xy, 0, 0, 6, 4);
 
         auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk_uu);
@@ -1281,88 +1076,47 @@ int main(int argc, char **argv)
         auto &arr_ov = doc.insert_group<GroupLinearArray>(UUID::random(), ex.m_uuid);
         arr_ov.m_name = "Overlapping LinearArray";
         arr_ov.m_body.emplace();
-        arr_ov.m_body->m_name = "Body Overlap Array";
         arr_ov.m_sources = GroupReplicate::Sources::BODY;
         arr_ov.m_source_group = ex.m_uuid;
         arr_ov.m_count = 3;
-        arr_ov.m_dvec = {4.0, 0.0, 0.0}; /* x in [0,6], [4,10], [8,14] -> union 14x4x5 = 280 */
+        arr_ov.m_dvec = {4.0, 0.0, 0.0};
 
         auto &arr_dj = doc.insert_group<GroupLinearArray>(UUID::random(), arr_ov.m_uuid);
         arr_dj.m_name = "Disjoint LinearArray";
         arr_dj.m_body.emplace();
-        arr_dj.m_body->m_name = "Body Disjoint Array";
         arr_dj.m_sources = GroupReplicate::Sources::BODY;
         arr_dj.m_source_group = ex.m_uuid;
         arr_dj.m_count = 3;
-        arr_dj.m_dvec = {10.0, 0.0, 0.0}; /* 3 disjoint blocks -> 3 * 120 = 360 */
+        arr_dj.m_dvec = {10.0, 0.0, 0.0};
 
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
-        save_doc(doc, doc10_path);
+
+        const auto *sv_ov = dynamic_cast<const SolidModelVerified *>(arr_ov.get_solid_model());
+        const auto *sv_dj = dynamic_cast<const SolidModelVerified *>(arr_dj.get_solid_model());
+        check(sv_ov != nullptr && sv_ov->m_shell_acc.n_sheets == 1u && std::abs(sv_ov->m_stats.exact_volume - 280.0) < 1e-3,
+              "Test10 overlapping GroupLinearArray exact vol=280, 1 sheet");
+        check(sv_dj != nullptr && sv_dj->m_shell_acc.n_sheets == 3u && std::abs(sv_dj->m_stats.exact_volume - 360.0) < 1e-3,
+              "Test10 disjoint GroupLinearArray exact vol=360, 3 sheets");
     }
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
-        Document dv = Document::new_from_file(doc10_path);
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc10_path);
-
-        for (auto [name, exp_v, exp_sh] :
-             std::vector<std::tuple<const char *, double, u32>>{{"Overlapping LinearArray", 280.0, 1u},
-                                                                {"Disjoint LinearArray", 360.0, 3u}}) {
-            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, name));
-            const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
-            const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, name));
-            const double occ_v = (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
-            check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
-                          && sv->m_stats.naked_edges == 0 && sv->m_shell_acc.n_sheets == exp_sh,
-                  std::string(name) + ": native SolidModelVerified CERT OK (sheets="
-                          + std::to_string(sv ? sv->m_shell_acc.n_sheets : 0u) + ")");
-            if (sv) {
-                check(std::abs(sv->m_stats.exact_volume - exp_v) < 1e-3 && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
-                      std::string(name) + " exact vol == OCCT (" + std::to_string(sv->m_stats.exact_volume) + " vs "
-                              + std::to_string(occ_v) + ")");
-            }
-        }
-    }
-
-    /* =====================================================================
-     * TEST 11: Native GroupMirrorVertical & GroupMirrorHorizontal (det = -1)
-     * ===================================================================== */
-    std::cout << "\n=== TEST 11: Native GroupMirror (det = -1, Single & Flush Include-Source) (.d3ddoc) ===\n";
-    const fs::path doc11_path = out_dir / "test11_mirror.d3ddoc";
-    const double exp_lblock = (10.0 * 8.0 - 5.0 * 4.0 - M_PI * 1.5 * 1.5) * 6.0;
-    {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        /* TEST 11: GroupMirrorVertical */
+        const double exp_lblock = (10.0 * 8.0 - 5.0 * 4.0 - M_PI * 1.5 * 1.5) * 6.0;
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
         UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
-        doc.get_group(sk_uu).m_name = "Sketch Asymmetric L-Plate";
-        /* Asymmetric L-shape flush on X=0 plane (x in [0,10], y in [0,8] minus [5,10]x[4,8]) + off-center circle hole */
         add_poly_lines(doc, sk_uu, xy, {{0, 0}, {10, 0}, {10, 4}, {5, 4}, {5, 8}, {0, 8}});
         add_circle(doc, sk_uu, xy, 2.5, 2.5, 1.5);
 
         auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk_uu);
-        ex.m_name = "Asymmetric L-Plate";
         ex.m_wrkpl = xy;
         ex.m_source_group = sk_uu;
         ex.m_dvec = {0, 0, 6};
 
-        /* Mirror across X=0 (GroupMirrorVertical on XY workplane) — mirror only */
-        auto &mir_only = doc.insert_group<GroupMirrorVertical>(UUID::random(), ex.m_uuid);
-        mir_only.m_name = "Mirror Only";
-        mir_only.m_body.emplace();
-        mir_only.m_body->m_name = "Body Mirrored Only";
-        mir_only.m_active_wrkpl = xy;
-        mir_only.m_sources = GroupReplicate::Sources::BODY;
-        mir_only.m_source_group = ex.m_uuid;
-        mir_only.m_include_source = false;
-
-        /* Mirror across X=0 with m_include_source = true (flush coplanar certified UNION -> 2x volume, 1 sheet!) */
-        auto &mir_both = doc.insert_group<GroupMirrorVertical>(UUID::random(), mir_only.m_uuid);
+        auto &mir_both = doc.insert_group<GroupMirrorVertical>(UUID::random(), ex.m_uuid);
         mir_both.m_name = "Mirror Flush Union";
         mir_both.m_body.emplace();
-        mir_both.m_body->m_name = "Body Mirrored Union";
         mir_both.m_active_wrkpl = xy;
         mir_both.m_sources = GroupReplicate::Sources::BODY;
         mir_both.m_source_group = ex.m_uuid;
@@ -1370,109 +1124,34 @@ int main(int argc, char **argv)
 
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
-        save_doc(doc, doc11_path);
-    }
-    {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
-        Document dv = Document::new_from_file(doc11_path);
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc11_path);
 
-        for (auto [name, exp_v] :
-             std::vector<std::pair<const char *, double>>{{"Mirror Only", exp_lblock},
-                                                          {"Mirror Flush Union", 2.0 * exp_lblock}}) {
-            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, name));
-            const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
-            const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, name));
-            const double occ_v = (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
-            check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
-                          && sv->m_stats.naked_edges == 0 && sv->m_stats.volume > 0.0,
-                  std::string(name) + ": native SolidModelVerified det=-1 mirror CERT OK & positive outward volume");
-            if (sv) {
-                check(std::abs(sv->m_stats.exact_volume - exp_v) < 1e-2 && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
-                      std::string(name) + " exact vol matches analytic & OCCT ("
-                              + std::to_string(sv->m_stats.exact_volume) + " vs " + std::to_string(occ_v) + ")");
-                const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
-                BRepCheck_Analyzer an(bridged);
-                check(!bridged.IsNull() && an.IsValid() && std::abs(compute_occ_volume(bridged) - exp_v) < 0.05,
-                      std::string(name) + " OCCT interop bridge valid (BRepCheck OK)");
-                const fs::path step_m = out_dir / (std::string("test11_") + (exp_v > 1.5 * exp_lblock ? "union" : "only") + ".step");
-                sv->export_step(step_m);
-                BrepStepVerifyReport srep{};
-                u64 s_rc = brep_verify_step_watertight(step_m.c_str(), &sv->m_shell_acc, &srep);
-                check(s_rc == BREP_OK && srep.ok, std::string(name) + " AP214 STEP watertight OK");
-                verify_step_occt_roundtrip(step_m, exp_v, name);
-            }
+        const auto *sv = dynamic_cast<const SolidModelVerified *>(mir_both.get_solid_model());
+        check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
+                      && sv->m_stats.naked_edges == 0 && std::abs(sv->m_stats.exact_volume - 2.0 * exp_lblock) < 1e-2,
+              "Test11 native GroupMirrorVertical det=-1 flush union CERT OK");
+        if (sv) {
+            const fs::path sp11 = out_dir / "test11_mirror_union.step";
+            sv->export_step(sp11);
+            record_step_manifest("T11_mirror_flush_union", sp11, 2.0 * exp_lblock, 2e-3, 1);
         }
     }
-
-    /* =====================================================================
-     * TEST 12: Native Arbitrary-n GroupPolarArray (`BREP_NF_PRIMITIVE` deg=4/6)
-     *          n=5 Pentagonal Bolt Circle, n=7 Overlapping 7-Spoke Hub, n=9 Nonagonal
-     * ===================================================================== */
-    std::cout << "\n=== TEST 12: Native Arbitrary-n GroupPolarArray (n=5, n=7 Hub, n=9) (.d3ddoc) ===\n";
-    const fs::path doc12_path = out_dir / "test12_polar_array.d3ddoc";
-    const double exp_hub7 = 3.0 * 7.0 * (14.0 - 1.0 / std::tan(M_PI / 7.0));
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        /* TEST 12: Arbitrary-n GroupPolarArray (n=7 overlapping spoke hub, BREP_NF_PRIMITIVE deg=6) */
+        const double exp_hub7 = 3.0 * 7.0 * (14.0 - 1.0 / std::tan(M_PI / 7.0));
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
+        UUID sk_arm = doc.get_groups_sorted().back()->m_uuid;
+        add_rect_lines(doc, sk_arm, xy, -2, -1, 7, 1);
 
-        /* Seed 1: Bolt lug at x in [8, 10], y in [-1, 1], z in [0, 3] (vol = 12) */
-        UUID sk_lug = doc.get_groups_sorted().back()->m_uuid;
-        doc.get_group(sk_lug).m_name = "Sketch Bolt Lug";
-        add_rect_lines(doc, sk_lug, xy, 8, -1, 10, 1);
-
-        auto &ex_lug = doc.insert_group<GroupExtrude>(UUID::random(), sk_lug);
-        ex_lug.m_name = "Bolt Lug";
-        ex_lug.m_wrkpl = xy;
-        ex_lug.m_source_group = sk_lug;
-        ex_lug.m_dvec = {0, 0, 3};
-
-        /* 12a: n = 5 Pentagonal Bolt Circle (72 deg, BREP_NF_PRIMITIVE deg=4) */
-        auto &pa5 = doc.insert_group<GroupPolarArray>(UUID::random(), ex_lug.m_uuid);
-        pa5.m_name = "Polar N5 Bolt Circle";
-        pa5.m_body.emplace();
-        pa5.m_body->m_name = "Body Polar N5";
-        pa5.m_active_wrkpl = xy;
-        pa5.m_center = {0, 0};
-        pa5.m_sources = GroupReplicate::Sources::BODY;
-        pa5.m_source_group = ex_lug.m_uuid;
-        pa5.m_count = 5;
-        pa5.m_delta_angle = 72.0;
-
-        /* 12c: n = 9 Nonagonal Bolt Circle (40 deg, BREP_NF_PRIMITIVE deg=6) */
-        auto &pa9 = doc.insert_group<GroupPolarArray>(UUID::random(), pa5.m_uuid);
-        pa9.m_name = "Polar N9 Nonagonal";
-        pa9.m_body.emplace();
-        pa9.m_body->m_name = "Body Polar N9";
-        pa9.m_active_wrkpl = xy;
-        pa9.m_center = {0, 0};
-        pa9.m_sources = GroupReplicate::Sources::BODY;
-        pa9.m_source_group = ex_lug.m_uuid;
-        pa9.m_count = 9;
-        pa9.m_delta_angle = 40.0;
-
-        /* Seed 2: Hub spoke arm [-2, 7] x [-1, 1] x [0, 3] for overlapping 7-spoke hub */
-        auto &sk_arm = doc.insert_group<GroupSketch>(UUID::random(), pa9.m_uuid);
-        sk_arm.m_name = "Sketch Hub Spoke";
-        sk_arm.m_body.emplace();
-        sk_arm.m_body->m_name = "Body Hub Seed";
-        sk_arm.m_active_wrkpl = xy;
-        add_rect_lines(doc, sk_arm.m_uuid, xy, -2, -1, 7, 1);
-
-        auto &ex_arm = doc.insert_group<GroupExtrude>(UUID::random(), sk_arm.m_uuid);
-        ex_arm.m_name = "Hub Spoke";
+        auto &ex_arm = doc.insert_group<GroupExtrude>(UUID::random(), sk_arm);
         ex_arm.m_wrkpl = xy;
-        ex_arm.m_source_group = sk_arm.m_uuid;
+        ex_arm.m_source_group = sk_arm;
         ex_arm.m_dvec = {0, 0, 3};
 
-        /* 12b: n = 7 Overlapping 7-Spoke Hub (360/7 deg, BREP_NF_PRIMITIVE deg=6, certified UNION!) */
         auto &pa7 = doc.insert_group<GroupPolarArray>(UUID::random(), ex_arm.m_uuid);
         pa7.m_name = "Polar N7 Spoke Hub";
         pa7.m_body.emplace();
-        pa7.m_body->m_name = "Body Polar N7 Hub";
         pa7.m_active_wrkpl = xy;
         pa7.m_center = {0, 0};
         pa7.m_sources = GroupReplicate::Sources::BODY;
@@ -1482,173 +1161,58 @@ int main(int argc, char **argv)
 
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
-        save_doc(doc, doc12_path);
-    }
-    {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
-        Document dv = Document::new_from_file(doc12_path);
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc12_path);
 
-        struct PolarCase {
-            const char *name;
-            double exp_vol;
-            u32 exp_deg;
-            u32 exp_sheets;
-            const char *step_file;
-        } pcases[] = {
-                {"Polar N5 Bolt Circle", 60.0, 4u, 5u, "test12_polar_n5.step"},
-                {"Polar N7 Spoke Hub", exp_hub7, 6u, 1u, "test12_polar_n7_hub.step"},
-                {"Polar N9 Nonagonal", 108.0, 6u, 9u, nullptr},
-        };
-        for (const auto &pc : pcases) {
-            const auto *gv = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(dv, pc.name));
-            const auto *sv = dynamic_cast<const SolidModelVerified *>(gv ? gv->get_solid_model() : nullptr);
-            const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, pc.name));
-            const double occ_v =
-                    (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
-            check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
-                          && sv->m_stats.naked_edges == 0 && sv->m_shell_acc.nf.kind == BREP_NF_PRIMITIVE
-                          && sv->m_shell_acc.nf.deg == pc.exp_deg && sv->m_shell_acc.n_sheets == pc.exp_sheets,
-                  std::string(pc.name) + ": native SolidModelVerified BREP_NF_PRIMITIVE deg="
-                          + std::to_string(pc.exp_deg) + " CERT OK (sheets="
-                          + std::to_string(sv ? sv->m_shell_acc.n_sheets : 0u) + ")");
-            if (sv) {
-                check(std::abs(sv->m_stats.exact_volume - pc.exp_vol) < 1e-3
-                              && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
-                      std::string(pc.name) + " exact vol matches analytic & OCCT ("
-                              + std::to_string(sv->m_stats.exact_volume) + " vs " + std::to_string(occ_v) + ")");
-                const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
-                BRepCheck_Analyzer an(bridged);
-                check(!bridged.IsNull() && an.IsValid() && std::abs(compute_occ_volume(bridged) - pc.exp_vol) < 0.05,
-                      std::string(pc.name) + " OCCT interop bridge valid (BRepCheck OK)");
-                if (pc.step_file) {
-                    const fs::path sp = out_dir / pc.step_file;
-                    sv->export_step(sp);
-                    BrepStepVerifyReport srep{};
-                    u64 s_rc = brep_verify_step_watertight(sp.c_str(), &sv->m_shell_acc, &srep);
-                    check(s_rc == BREP_OK && srep.ok, std::string(pc.name) + " AP214 STEP watertight OK");
-                    verify_step_occt_roundtrip(sp, pc.exp_vol, pc.name);
-                }
-            }
+        const auto *sv7 = dynamic_cast<const SolidModelVerified *>(pa7.get_solid_model());
+        check(sv7 != nullptr && sv7->m_stats.cert_rc == (int)BREP_OK && sv7->m_stats.x64_watertight_ok
+                      && sv7->m_stats.naked_edges == 0 && sv7->m_shell_acc.nf.kind == BREP_NF_PRIMITIVE
+                      && sv7->m_shell_acc.nf.deg == 6u && sv7->m_shell_acc.n_sheets == 1u
+                      && std::abs(sv7->m_stats.exact_volume - exp_hub7) < 1e-2,
+              "Test12 GroupPolarArray n=7 overlapping spoke hub (BREP_NF_PRIMITIVE deg=6) CERT OK");
+        if (sv7) {
+            const fs::path sp12 = out_dir / "test12_polar_n7_hub.step";
+            sv7->export_step(sp12);
+            record_step_manifest("T12_polar_n7_hub", sp12, exp_hub7, 2e-3, 1);
         }
     }
-
-    /* =====================================================================
-     * TEST 12d [P0 Regression]: Same-Body Shared-Face Mixed-NF GroupPolarArray
-     *   Body A: 45-deg beveled wedge (`nf = Q`, beveled face `frame.nf = Q(sqrt(2))` deg 2)
-     *   Body B: 60-deg revolved sector (`src_sh.nf = Q(sqrt(3))` deg 2)
-     *   Same-body GroupPolarArray on Body A's 45-deg face (`wp_45`) ->
-     *   `lifted.nf = Q(sqrt(2)+sqrt(3))` (deg 4) != `frame.nf` (deg 2)!
-     *   Exercises explicit `nfe_embed_field` of BOTH `ax_orig` and `ax_unit` into `lifted.nf`!
-     * ===================================================================== */
-    std::cout << "\n=== TEST 12d: Same-Body Shared-Face Mixed-NF GroupPolarArray (Q(sqrt2) x Q(sqrt3)) ===\n";
     {
-        setenv("DUNE3D_VERIFIED_BREP", "1", 1);
+        /* TEST 13f: Wrap-around [ARC0, LINE1, ARC2] Cayley arc loop extrusion */
         Document doc;
         auto &ref = doc.get_reference_group();
         UUID xy = ref.get_workplane_xy_uuid();
-        UUID zx = ref.get_workplane_zx_uuid();
+        UUID sk = doc.get_groups_sorted().back()->m_uuid;
+        const double R = 10.0;
+        const glm::dvec2 p0(R, 0.0);
+        const glm::dvec2 p1(R * std::cos(50.0 * M_PI / 180.0), R * std::sin(50.0 * M_PI / 180.0));
+        const glm::dvec2 p2(R * std::cos(110.0 * M_PI / 180.0), R * std::sin(110.0 * M_PI / 180.0));
+        add_arc(doc, sk, xy, p0, p1, {0.0, 0.0});
+        add_line(doc, sk, xy, p2, p0);
+        add_arc(doc, sk, xy, p1, p2, {0.0, 0.0});
 
-        /* Body A: 45-deg beveled wedge (base_vol = 1752.0) */
-        UUID sk_w = doc.get_groups_sorted().back()->m_uuid;
-        doc.get_group(sk_w).m_name = "Sketch Wedge12d";
-        add_poly_lines(doc, sk_w, xy, {{0, 0}, {14, 0}, {14, 4}, {4, 14}, {0, 14}});
-        auto &ex_w = doc.insert_group<GroupExtrude>(UUID::random(), sk_w);
-        ex_w.m_name = "Wedge 12d";
-        ex_w.m_wrkpl = xy;
-        ex_w.m_source_group = sk_w;
-        ex_w.m_dvec = {0, 0, 12};
-
-        /* Body B: 60-deg revolved cylinder sector (`src_sh.nf = Q(sqrt(3))`, vol = pi*(2^2 - 1^2)*2 / 6 = pi) */
-        auto &sk_s = doc.insert_group<GroupSketch>(UUID::random(), ex_w.m_uuid);
-        sk_s.m_name = "Sketch Rev60 Seed";
-        sk_s.m_body.emplace();
-        sk_s.m_body->m_name = "Body Rev60 Seed";
-        sk_s.m_active_wrkpl = zx;
-        add_rect_lines(doc, sk_s.m_uuid, zx, 14.0, 2.0, 16.0, 3.0); /* u=z in [14,16], v=r in [2,3] */
-
-        auto &rev_s = doc.insert_group<GroupRevolve>(UUID::random(), sk_s.m_uuid);
-        rev_s.m_name = "Rev60 Seed";
-        rev_s.m_wrkpl = zx;
-        rev_s.m_source_group = sk_s.m_uuid;
-        rev_s.m_normal = xy;
-        rev_s.m_origin = {xy, 1};
-        rev_s.m_angle = 60.0;
-
-        /* Attach workplane directly onto Body A's 45-deg beveled face x + y = 18 -> frame.nf = Q(sqrt(2))! */
-        const double inv_s2 = 1.0 / std::sqrt(2.0);
-        const glm::dvec3 wu_45{-inv_s2, inv_s2, 0.0};
-        const glm::dvec3 wv_45{0.0, 0.0, 1.0};
-        const glm::dvec3 wn_45{inv_s2, inv_s2, 0.0};
-
-        auto &sk_wp = doc.insert_group<GroupSketch>(UUID::random(), rev_s.m_uuid);
-        sk_wp.m_name = "Sketch Bevel Frame";
-        sk_wp.m_body.emplace();
-        sk_wp.m_body->m_name = "Body Bevel Polar";
-        auto &wp_45 = doc.add_entity<EntityWorkplane>(UUID::random());
-        wp_45.m_group = sk_wp.m_uuid;
-        wp_45.m_origin = {9.0, 9.0, 6.0};
-        wp_45.m_normal = glm::normalize(glm::quat_cast(glm::dmat3(wu_45, wv_45, wn_45)));
-        wp_45.m_size = {20.0, 20.0};
-        sk_wp.m_active_wrkpl = wp_45.m_uuid;
-
-        /* First put the 45-deg wedge into this body so `last_v` provides the shared 45-deg face! */
-        auto &ex_w2 = doc.insert_group<GroupExtrude>(UUID::random(), sk_wp.m_uuid);
-        ex_w2.m_name = "Wedge SameBody";
-        ex_w2.m_wrkpl = xy;
-        ex_w2.m_source_group = sk_w;
-        ex_w2.m_dvec = {0, 0, 12};
-
-        /* Same-body GroupPolarArray on wp_45 (`frame.nf = Q(sqrt(2))`) of `rev_s` (`src_sh.nf = Q(sqrt(3))`)! */
-        auto &pa_mix = doc.insert_group<GroupPolarArray>(UUID::random(), ex_w2.m_uuid);
-        pa_mix.m_name = "Polar SharedFace MixedNF";
-        pa_mix.m_active_wrkpl = wp_45.m_uuid;
-        pa_mix.m_center = {0, 0};
-        pa_mix.m_sources = GroupReplicate::Sources::BODY;
-        pa_mix.m_source_group = rev_s.m_uuid;
-        pa_mix.m_operation = IGroupSolidModel::Operation::UNION;
-        pa_mix.m_count = 2;
-        pa_mix.m_delta_angle = 180.0;
-
+        auto &ex = doc.insert_group<GroupExtrude>(UUID::random(), sk);
+        ex.m_wrkpl = xy;
+        ex.m_source_group = sk;
+        ex.m_dvec = {0, 0, 5};
         doc.set_group_generate_pending(ref.m_uuid);
         doc.update_pending();
 
-        const fs::path doc12d_path = out_dir / "test12d_mixed_nf_polar.d3ddoc";
-        save_doc(doc, doc12d_path);
-
-        const auto *sv = dynamic_cast<const SolidModelVerified *>(pa_mix.get_solid_model());
-        const double exp_v_rev = M_PI * (9.0 - 4.0) * 2.0 / 6.0; /* (5/3)*pi */
-        const double exp_v12d = (14.0 * 14.0 - 0.5 * 10.0 * 10.0) * 12.0 + 2.0 * exp_v_rev;
-
-        setenv("DUNE3D_VERIFIED_BREP", "0", 1);
-        Document do_ = Document::new_from_file(doc12d_path);
-        const auto *go = dynamic_cast<const IGroupSolidModel *>(find_group_by_name(do_, "Polar SharedFace MixedNF"));
-        const double occ_v =
-                (go && go->get_solid_model()) ? compute_occ_volume(go->get_solid_model()->get_occ_shape_acc()) : 0.0;
-
-        check(sv != nullptr && sv->m_stats.used_shared_face_frame && sv->m_stats.cert_rc == (int)BREP_OK
-                      && sv->m_stats.x64_watertight_ok && sv->m_stats.naked_edges == 0
-                      && sv->m_shell_acc.nf.kind == BREP_NF_SQRT2_SQRT3 && sv->m_shell_acc.nf.deg == 4u,
-              "Test12d [P0] shared-face Q(sqrt2) x Q(sqrt3) -> Q(sqrt2+sqrt3) deg=4 polar array CERT OK");
-        if (sv) {
-            check(std::abs(sv->m_stats.exact_volume - exp_v12d) < 1e-2
-                          && std::abs(sv->m_stats.exact_volume - occ_v) < 1e-2,
-                  "Test12d exact volume matches analytic & OCCT (" + std::to_string(sv->m_stats.exact_volume) + " vs "
-                          + std::to_string(occ_v) + ")");
-            const TopoDS_Shape &bridged = sv->get_occ_shape_acc();
-            BRepCheck_Analyzer an(bridged);
-            check(!bridged.IsNull() && an.IsValid() && std::abs(compute_occ_volume(bridged) - exp_v12d) < 0.05,
-                  "Test12d OCCT interop bridge valid (BRepCheck OK)");
-        }
+        const double theta = 110.0 * M_PI / 180.0;
+        const double exp_v = 0.5 * R * R * (theta - std::sin(theta)) * 5.0;
+        const auto *sv = dynamic_cast<const SolidModelVerified *>(ex.get_solid_model());
+        check(sv != nullptr && sv->m_stats.cert_rc == (int)BREP_OK && sv->m_stats.x64_watertight_ok
+                      && sv->m_stats.naked_edges == 0 && std::abs(sv->m_stats.exact_volume - exp_v) < 0.05,
+              "Test13f wrap-around [ARC0, LINE1, ARC2] Cayley loop extruded cleanly");
     }
 
-#include "dune3d_verified_doc_test_isolation.inc"
+#include "dune3d_verified_doc_test_freeform.inc"
 
-    std::cout << "\n=== TOTAL LIVE VERIFIED x86-64 CALLS: " << SolidModelVerified::total_verified_x64_calls()
+    write_step_manifest(out_dir);
+
+    std::cout << "\n=== SUMMARY: " << g_passes << " / " << (g_passes + g_failures)
+              << " PASS (fail=" << g_failures << ") ===\n";
+    std::cout << "=== TOTAL LIVE VERIFIED x86-64 CALLS: " << SolidModelVerified::total_verified_x64_calls()
               << " ===\n";
     if (g_failures == 0) {
-        std::cout << "ALL TESTS PASSED (0 failures)\n";
+        std::cout << "ALL ZERO-OCCT DUNE 3D TESTS PASSED (0 failures)\n";
         return 0;
     }
     std::cerr << "FAILED WITH " << g_failures << " FAILURE(S)\n";

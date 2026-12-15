@@ -23,9 +23,10 @@ and https://www.apache.org/licenses/LICENSE-2.0 for the full Apache-2.0 text):
 - `verified_brep/solid_model_verified_internal.hpp`
 - `verified_brep/solid_model_verified.cpp`
 - `verified_brep/solid_model_verified_profiles.cpp`
+- `verified_brep/solid_model_verified_freeform.cpp`
 - `verified_brep/solid_model_verified_topo.cpp`
-- `verified_brep/solid_model_verified_occ.cpp`
 - `verified_brep/dune3d_verified_doc_test.cpp`
+- `verified_brep/dune3d_verified_doc_test_freeform.inc`
 
 ## 2. Upstream Integration Diff & Linked Binaries — GPL-3.0-or-later (SPDX: `GPL-3.0-or-later`)
 
