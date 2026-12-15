@@ -25,6 +25,9 @@ Lowers flat first-order `WordOp` and `WordModule` circuits directly to `Bitblast
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
 
 namespace LeanQbe.T.Examples.Quartz.Backend
 
@@ -43,10 +46,7 @@ def flipMsbVec (w : Nat) (src : Array UInt32) : Array UInt32 :=
 
 /-- Checked signed less-than predicate (`BitVec.slt lhs rhs`) via MSB flip + `blastUltVec`. -/
 def blastSltVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × UInt32) :=
-  if w == 0 then
-    some (g, 0)
-  else
-    blastUltVec g w (flipMsbVec w lhs) (flipMsbVec w rhs)
+  if w == 0 then some (g, 0) else blastUltVec g w (flipMsbVec w lhs) (flipMsbVec w rhs)
 
 /-- Zero-extension / truncation `BitVec.setWidth w'` (zero AND gates). -/
 def blastZextVec (w' : Nat) (src : Array UInt32) : Array UInt32 :=
@@ -55,18 +55,13 @@ def blastZextVec (w' : Nat) (src : Array UInt32) : Array UInt32 :=
 /-- Sign-extension / truncation `BitVec.signExtend w'` (zero AND gates). -/
 def blastSextVec (w w' : Nat) (src : Array UInt32) : Array UInt32 :=
   Array.ofFn fun j : Fin w' =>
-    if j.val < w then
-      src.getD j.val 0
-    else if 0 < w then
-      src.getD (w - 1) 0
-    else
-      0
+    if j.val < w then src.getD j.val 0
+    else if 0 < w then src.getD (w - 1) 0
+    else 0
 
 /-- Checked `w`-bit subtraction `lhs - rhs` reusing `blastSubBorrow`. -/
 def blastSubVec (g : Aig) (w : Nat) (lhs rhs : Array UInt32) : Option (Aig × Array UInt32) :=
-  match blastSubBorrow g w lhs rhs with
-  | some (g', diff, _) => some (g', diff)
-  | none => none
+  Option.casesOn (blastSubBorrow g w lhs rhs) none fun p => some (p.1, p.2.1)
 
 /-- Package a single AIG literal as a 1-bit literal vector. -/
 def bitToVec1 (lit : UInt32) : Array UInt32 := #[lit]
@@ -81,75 +76,70 @@ abbrev LitVec (_w : Nat) : Type := Array UInt32
 
 /-- Look up slot `idx` of expected width `w` in a compiled literal environment `env`. -/
 def lookupLitVec (env : Array (Σ w : Nat, LitVec w)) (w idx : Nat) : Array UInt32 :=
-  match env[idx]? with
-  | some ⟨w', lv⟩ => if w' = w then lv else blastConstVec w 0#w
-  | none => blastConstVec w 0#w
+  Option.casesOn env[idx]? (blastConstVec w 0#w) fun s =>
+    if s.1 = w then s.2 else blastConstVec w 0#w
 
 /-- Compile a single `WordOp` directly against `env`. -/
-def compileWordOp (g : Aig) (env : Array (Σ w : Nat, LitVec w)) :
-    WordOp → Option (Aig × Array UInt32)
-  | .const w val => some (g, blastConstVec w val)
-  | .not w a => some (g, blastNotVec w (lookupLitVec env w a))
-  | .and w a b => blastAndVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .or w a b => blastOrVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .xor w a b => blastXorVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .add w a b => blastAddVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .sub w a b => blastSubVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .mul w a b => blastMulVec g w (lookupLitVec env w a) (lookupLitVec env w b)
-  | .shl w nw a s =>
-    blastVarShiftVec .shl g w nw (lookupLitVec env w a) (lookupLitVec env nw s)
-  | .lshr w nw a s =>
-    blastVarShiftVec .ushr g w nw (lookupLitVec env w a) (lookupLitVec env nw s)
-  | .ashr w nw a s =>
-    blastVarShiftVec .ashr g w nw (lookupLitVec env w a) (lookupLitVec env nw s)
-  | .eq w a b =>
-    (blastEqVec g w (lookupLitVec env w a) (lookupLitVec env w b)).map fun (g1, bit) =>
-      (g1, bitToVec1 bit)
-  | .ult w a b =>
-    (blastUltVec g w (lookupLitVec env w a) (lookupLitVec env w b)).map fun (g1, bit) =>
-      (g1, bitToVec1 bit)
-  | .slt w a b =>
-    (blastSltVec g w (lookupLitVec env w a) (lookupLitVec env w b)).map fun (g1, bit) =>
-      (g1, bitToVec1 bit)
-  | .extract aw lo len a => some (g, blastExtractVec lo len (lookupLitVec env aw a))
-  | .concat w1 w2 hi lo =>
-    some (g, blastAppendVec w1 w2 (lookupLitVec env w1 hi) (lookupLitVec env w2 lo))
-  | .zext aw w' a => some (g, blastZextVec w' (lookupLitVec env aw a))
-  | .sext aw w' a => some (g, blastSextVec aw w' (lookupLitVec env aw a))
-  | .rep ew n a => some (g, blastReplicateVec ew n (lookupLitVec env ew a))
-  | .ite w c t f =>
-    blastMuxVec g w ((lookupLitVec env 1 c).getD 0 0)
-      (lookupLitVec env w t) (lookupLitVec env w f)
+def compileWordOp (g : Aig) (env : Array (Σ w : Nat, LitVec w)) (op : WordOp) :
+    Option (Aig × Array UInt32) :=
+  let lk (w s : Nat) : Array UInt32 := lookupLitVec env w s
+  let cmp (r : Option (Aig × UInt32)) : Option (Aig × Array UInt32) :=
+    Option.map (fun p => (p.1, bitToVec1 p.2)) r
+  WordOp.casesOn op
+    (fun w val => some (g, blastConstVec w val))
+    (fun w a => some (g, blastNotVec w (lk w a)))
+    (fun w a b => blastAndVec g w (lk w a) (lk w b))
+    (fun w a b => blastOrVec g w (lk w a) (lk w b))
+    (fun w a b => blastXorVec g w (lk w a) (lk w b))
+    (fun w a b => blastAddVec g w (lk w a) (lk w b))
+    (fun w a b => blastSubVec g w (lk w a) (lk w b))
+    (fun w a b => blastMulVec g w (lk w a) (lk w b))
+    (fun w nw a s => blastVarShiftVec .shl g w nw (lk w a) (lk nw s))
+    (fun w nw a s => blastVarShiftVec .ushr g w nw (lk w a) (lk nw s))
+    (fun w nw a s => blastVarShiftVec .ashr g w nw (lk w a) (lk nw s))
+    (fun w a b => cmp (blastEqVec g w (lk w a) (lk w b)))
+    (fun w a b => cmp (blastUltVec g w (lk w a) (lk w b)))
+    (fun w a b => cmp (blastSltVec g w (lk w a) (lk w b)))
+    (fun aw lo len a => some (g, blastExtractVec lo len (lk aw a)))
+    (fun w1 w2 hi lo => some (g, blastAppendVec w1 w2 (lk w1 hi) (lk w2 lo)))
+    (fun aw w' a => some (g, blastZextVec w' (lk aw a)))
+    (fun aw w' a => some (g, blastSextVec aw w' (lk aw a)))
+    (fun ew n a => some (g, blastReplicateVec ew n (lk ew a)))
+    (fun w c t f => blastMuxVec g w ((lk 1 c).getD 0 0) (lk w t) (lk w f))
 
 /-- Compile a slice of `WordOp`s sequentially, threading `(g, env)`. -/
-def compileWordRange :
-    List WordOp → Aig → Array (Σ w : Nat, LitVec w) →
-      Option (Aig × Array (Σ w : Nat, LitVec w))
-  | [], g, env => some (g, env)
-  | op :: rest, g, env =>
-    match compileWordOp g env op with
-    | none => none
-    | some (g1, lv) => compileWordRange rest g1 (env.push ⟨op.outWidth, lv⟩)
+def compileWordRange (ops : List WordOp) (g : Aig) (env : Array (Σ w : Nat, LitVec w)) :
+    Option (Aig × Array (Σ w : Nat, LitVec w)) :=
+  List.casesOn ops (some (g, env)) fun op rest =>
+    Option.casesOn (compileWordOp g env op) none fun p =>
+      compileWordRange rest p.1 (env.push ⟨op.outWidth, p.2⟩)
+termination_by structural ops
 
 /-! ## 3. Atom Allocation, Flattening & `compileWordToAigSeq` / `compileWordToAig19` -/
 
 /-- Allocate contiguous 1-based AIG atoms starting at `base` for each signal width in `ws`. -/
-def allocHVec (base : Nat) : (ws : List Nat) → HVec LitVec ws
-  | [] => ()
-  | w :: ws =>
-    (Array.ofFn fun j : Fin w => UInt32.ofNat (2 * (base + j.val)),
-     allocHVec (base + w) ws)
+def allocHVec (base : Nat) (ws : List Nat) : HVec LitVec ws :=
+  List.casesOn (motive := fun ws => Nat → HVec LitVec ws) ws
+    (fun _ => ())
+    (fun w ws b =>
+      (Array.ofFn fun j : Fin w => UInt32.ofNat (2 * (b + j.val)),
+       allocHVec (b + w) ws)) base
+termination_by structural ws
 
 /-- Flatten an `HVec LitVec ws` into a contiguous `Array UInt32` of size `ws.sum`. -/
-def flattenHVecLits : {ws : List Nat} → HVec LitVec ws → Array UInt32
-  | [], () => #[]
-  | _ :: _, (lv, rest) => lv ++ flattenHVecLits rest
+def flattenHVecLits {ws : List Nat} (ls : HVec LitVec ws) : Array UInt32 :=
+  List.casesOn (motive := fun ws => HVec LitVec ws → Array UInt32) ws
+    (fun _ => #[])
+    (fun _ _ ls => ls.1 ++ flattenHVecLits ls.2) ls
+termination_by structural ws
 
 /-- Read an `HVec LitVec ws` directly from compiled `env` via `slots`. -/
-def readHVecLits (env : Array (Σ w : Nat, LitVec w)) (slots : Array Nat) :
-    (ws : List Nat) → Nat → HVec LitVec ws
-  | [], _ => ()
-  | w :: ws, k => (lookupLitVec env w (slots.getD k 0), readHVecLits env slots ws (k + 1))
+def readHVecLits (env : Array (Σ w : Nat, LitVec w)) (slots : Array Nat)
+    (ws : List Nat) (k : Nat) : HVec LitVec ws :=
+  List.casesOn (motive := fun ws => Nat → HVec LitVec ws) ws
+    (fun _ => ())
+    (fun w ws k => (lookupLitVec env w (slots.getD k 0), readHVecLits env slots ws (k + 1))) k
+termination_by structural ws
 
 /-- Extract 1-bit AIG literals for each slot in `badSlots`. -/
 def readBadLits (env : Array (Σ w : Nat, LitVec w)) (badSlots : Array Nat) : Array UInt32 :=
@@ -164,8 +154,7 @@ def compileWordCore {In Reg Out : List Nat} (m : WordModule In Reg Out) :
     let g0 : Aig := { A := nIn + nReg, nodes := #[] }
     let env0 := pushHVec (allocHVec (1 + nIn) Reg) (pushHVec (allocHVec 1 In) #[])
     compileWordRange m.stmts.toList g0 env0
-  else
-    none
+  else none
 
 /-- Assemble an `AigerSeq` from compiled `(g', env')` of `m : WordModule In Reg Out`. -/
 def mkAigerSeqOfEnv {In Reg Out : List Nat} (m : WordModule In Reg Out)
@@ -181,22 +170,15 @@ def mkAigerSeqOfEnv {In Reg Out : List Nat} (m : WordModule In Reg Out)
 
 /-- Compile a `WordModule` directly to a binary AIGER 1.0/1.9 `AigerSeq`. -/
 def compileWordToAigSeq {In Reg Out : List Nat} (m : WordModule In Reg Out) : Option AigerSeq :=
-  match compileWordCore m with
-  | none => none
-  | some (g', env') => some (mkAigerSeqOfEnv m g' env')
+  Option.casesOn (compileWordCore m) none fun p => some (mkAigerSeqOfEnv m p.1 p.2)
 
 /-- Compile a `WordModule` directly to `Aiger19`, populating `Aiger19.bad` from `m.badSlots`. -/
 def compileWordToAig19 {In Reg Out : List Nat} (m : WordModule In Reg Out) : Option Aiger19 :=
-  match compileWordCore m with
-  | none => none
-  | some (g', env') =>
-    let bads := readBadLits env' m.badSlots
+  Option.casesOn (compileWordCore m) none fun p =>
+    let bads := readBadLits p.2 m.badSlots
     some {
-      base := mkAigerSeqOfEnv m g' env'
-      bad := bads
-      cons := #[]
-      justice := #[]
-      fair := #[]
+      base := mkAigerSeqOfEnv m p.1 p.2
+      bad := bads, cons := #[], justice := #[], fair := #[]
       nFields := if bads.size == 0 then 5 else 6
     }
 
