@@ -20,3 +20,12 @@ LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.
 LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_total_returns
 LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_residual_sound
 LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness LeanQbe.T.Examples.NumOpt.Arm64.NativeSlvs1KrawczykSoundness.slvs1Krawczyk_arm64_krawczyk_sound
+
+# SLVS2 56-fn pure-GPR transcendental Krawczyk headlines verified bad=0 under
+# `audit_axioms --strict-std3` (full Slvs2Bridge/Slvs2CheckUnit/NativeSlvs2Krawczyk{,Soundness}
+# theorems additionally carry in-file `#assert_std3` guards).
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Wire LeanQbe.T.Examples.NumOpt.Slvs.Proofs.decodeSlvs1Bytes_to_decodeSlvs2Bytes
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2Wire LeanQbe.T.Examples.NumOpt.Slvs.Proofs.decodeSlvs2Words_valid_and_extract
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2CheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs2KrawczykFns_eq
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2CheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs2KrawczykMod_checkAcyclic
+LeanQbe.T.Examples.NumOpt.Slvs.Proofs.Slvs2CheckUnit LeanQbe.T.Examples.NumOpt.Slvs.Proofs.slvs2KrawczykMod_allFns_wf
