@@ -102,6 +102,7 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 lkKernel_modeV_accel_preserves_consistency
 #assert_std3 lkKernel_master_cert_bundle
 #assert_std3 lkKernel_faithful_lqb0_and_subEnv_sound
+#assert_std3 mutation_trSpecGate_no_std3_refuted_pinnedOn
 #assert_std3 nv_master_bounded_prelude_fullStd3
 #assert_std3 nv_master_unbounded_prelude_tcCheck_no_false
 
@@ -120,6 +121,13 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 nv_faithful_lqb0_trap_uninhabited_bounded
 #assert_std3 nv_faithful_lqb0_trap_uninhabited_unbounded
 #assert_std3 nv_sorryAx_polluted_subEnv_trEnvStd3
+#assert_std3 subEnvProjB8Concrete
+#assert_std3 subEnvProjUnboundedConcrete
+#assert_std3 nv_subEnvProj_polluted_dom_and_accept
+#assert_std3 nv_subEnvProj_polluted_callSafeWithin_accept
+#assert_std3 nv_subEnvProj_trap_rejected_bounded
+#assert_std3 nv_subEnvProj_trap_rejected_unbounded
+#assert_std3 mutation_trSpecGate_no_std3_refuted_of
 #assert_std3 mutation_trSpecGate_no_std3_refuted
 
 -- Lean `4.38.0` `Quot` (`Sort (max 1 u)`) spec & semantic model soundness theorems
@@ -488,6 +496,37 @@ private theorem test_envModel_addQuot438_unbounded (H : OmegaInaccessible) :
     (fun _ _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ => trivial)
   exact ⟨interpQuot H M, hM438, interpQuot_hasCanonicalQuot M, hMSound⟩
 
+/-- Concrete non-vacuous sub-env projection check via `lkKernel_master_cert_bundle`:
+instantiates `modeV_topSpec_subEnv_{bounded,unbounded}` concretely on `subEnvProjB8Concrete` &
+`subEnvProjUnboundedConcrete`, verifies `subEnvProj_exists_nonvacuous`, and checks
+`mutation11_trSpecGate_no_std3_refuted_pinnedOn`! -/
+private theorem test_subenv_proj_master_concrete.{u} (H : OmegaInaccessible.{u})
+    (B : JitWpBackend) :
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel {} (fun lkenv => lkTrSubEnvGateB8 subEnvProjB8Concrete lkenv)
+        B.toSoundInterp) ∧
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel {} (fun lkenv => lkTrSubEnvGate subEnvProjUnboundedConcrete lkenv)
+        B.toSoundInterp) ∧
+    (∃ P : LkSubEnvProjB (fun k => k ≤ 8) {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGateB8 P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)) ∧
+    (∃ P : LkSubEnvProjUnbounded {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGate P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)) ∧
+    (¬ LkWhnfAccelTopSpec
+      (mutatedTrSpecGateNoStd3Kernel {}
+        (fun env => LkEnvPinnedOn {} env mutationCallDomain)
+        envFaithfulWithSorryAx)) :=
+  ⟨lkKernel_master_cert_bundle.{u}.modeV_topSpec_subEnv_bounded {} B subEnvProjB8Concrete,
+   lkKernel_master_cert_bundle.{u}.modeV_topSpec_subEnv_unbounded H {} B
+     subEnvProjUnboundedConcrete,
+   lkKernel_master_cert_bundle.{u}.subEnvProj_exists_nonvacuous.1,
+   lkKernel_master_cert_bundle.{u}.subEnvProj_exists_nonvacuous.2,
+   lkKernel_master_cert_bundle.{u}.mutation11_trSpecGate_no_std3_refuted_pinnedOn⟩
+
 #assert_std3 test_e2e_bounded_nonvacuity
 #assert_std3 test_e2e_unbounded_nonvacuity
 #assert_std3 test_zero_hadeq_modeV_cert
@@ -495,6 +534,7 @@ private theorem test_envModel_addQuot438_unbounded (H : OmegaInaccessible) :
 #assert_std3 test_wave3_wp_nonvacuity
 #assert_std3 test_envModel_addQuot438_bounded8
 #assert_std3 test_envModel_addQuot438_unbounded
+#assert_std3 test_subenv_proj_master_concrete
 
 /-! ## 3. Machine-Checked Summary Banner -/
 

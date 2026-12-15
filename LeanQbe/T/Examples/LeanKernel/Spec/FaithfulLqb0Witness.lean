@@ -29,17 +29,24 @@ the TCB panel:
    - Concrete positive (`progRet0` inhabited via `Eq.refl.{1} Bool Bool.true`) and negative
      (`progTrap` provably uninhabited in both bounded `≤ 8` and unbounded `OmegaInaccessible`)
      `CallSafeWithin` witnesses on `envFaithfulLqb0`.
-2. **Concrete `LkExprClosedStd3` Sub-Environment Restriction & Mutation Refutation**:
+2. **Concrete `LkExprClosedStd3` Sub-Environment Restriction, Concrete `LkSubEnvProj{B,Unbounded}`
+   Inhabitants & Mutation Refutation**:
    - **`nv_sorryAx_polluted_subEnv_trEnvStd3`**: concrete `lkenvPolluted` polluted with `sorryAx`,
      `boom : False`, `.opaqueInfo`, and `.partialDef` — provably NOT globally translatable to any
      `WFStd3StdHooks` `VEnv` (under `OmegaInaccessible`) — whose sub-environment restriction
      `lkenv|_h := lkEnvRestrictClosedStd3 lkenvPolluted hClean` strips ALL four bad declarations
      (`find? = none`), satisfies `LkEnvClosedSafeStd3`, and genuinely translates
      (`TrEnvStd3 lkenv|_h envFaithfulLqb0 ∧ WFStd3StdHooks envFaithfulLqb0`)!
-   - **`mutation_trSpecGate_no_std3_refuted`**: dropping `LkExprClosedStd3` from `lkTrSpecGate`
-     admits `sorryAx` in a `VEnv.WF` (non-`WFStd3`) extension `envWithBadAx` of `envFaithfulLqb0`,
-     genuinely typing `CallSafeWithin progTrap ...` via `VEnv.HasType 0 []` and formally refuting
-     BOTH `LkKernelStd3Sound` AND `LkWhnfAccelTopSpec`!
+   - **`subEnvProjB8Concrete` & `subEnvProjUnboundedConcrete`**: concrete non-vacuous inhabitants
+     of `LkSubEnvProjB (fun k => k ≤ 8) {}` and `LkSubEnvProjUnbounded {}` on
+     `Dom lkenvSub := TrEnvStd3 lkenvSub envFaithfulLqb0`, positively accepting BOTH `True.intro`
+     on `lkenvPolluted` (`nv_subEnvProj_polluted_dom_and_accept`) AND `Eq.refl.{1} Bool Bool.true`
+     at `CallSafeWithin progRet0 emptyInBuf 0 4` on `sorryAx`-polluted `lkenvPollutedRefl`
+     (`nv_subEnvProj_polluted_callSafeWithin_accept`), while rejecting `progTrap` unconditionally!
+   - **`mutation_trSpecGate_no_std3_refuted[_of]`**: dropping `LkExprClosedStd3` from
+     `lkTrSpecGate` admits `sorryAx` in a `VEnv.WF` (non-`WFStd3`) extension
+     `envFaithfulWithSorryAx` of `envFaithfulLqb0`, genuinely typing `CallSafeWithin prog ...` via
+     `VEnv.HasType 0 []` and formally refuting BOTH `LkKernelStd3Sound` AND `LkWhnfAccelTopSpec`!
 -/
 
 set_option autoImplicit false
@@ -217,6 +224,22 @@ private theorem budLqb0Base8_ok_eq1 : budLqb0Base8.okConst vNameEq [1] :=
 private theorem budLqb0Base8_ok_eqRefl1 : budLqb0Base8.okConst vNameEqRefl [1] :=
   budEq8_lift_to_lqb0Base8 rfl
     (by simp [budEq8, addInductBudget, VInductDecl.indNames, vEqDecl, okLe6])
+
+private theorem budLqb0Base8_ok_trueIntro : budLqb0Base8.okConst vNameTrueIntro [] := by
+  have hT : budTrue8.okConst vNameTrueIntro [] := by
+    simp [budTrue8, addInductBudget, VInductDecl.indNames, vTrueDecl]
+  have hneId : vNameTrueIntro ≠ vNameId := VName.mkStr2_ne_mkStr1 "True" "intro" "id"
+  have hneIdRfl : vNameTrueIntro ≠ vNameIdRfl := VName.mkStr2_ne_mkStr1 "True" "intro" "id_rfl"
+  have hPre : budPrelude8.okConst vNameTrueIntro [] := by
+    simp [budPrelude8, budId8, hneId, hneIdRfl, hT]
+  have hRes := budPreludeFullStd3_lift_to_lqb0Res8 (rk := "True") rfl
+    (by decide) (by decide) (by decide)
+    (budPrelude8_lift_to_fullStd3_8 (rk := "True") rfl
+      (by decide) (by decide) (by decide) (by decide) (by decide) hPre)
+  dsimp only [budLqb0Base8]
+  split
+  · trivial
+  · exact hRes
 
 /-! ## 2. Concrete `envFaithfulLqb0` (`runSafeLqb0`, `CallSafeWithin`, `CallSafe`) -/
 
@@ -1612,6 +1635,412 @@ theorem nv_sorryAx_polluted_subEnv_trEnvStd3 :
   exact ⟨hFindSorry, hFindBoom, hNoGlobal, hStd3, hSafeSub, hNoSorry, hNoBoom, hNoOpq, hNoPart,
     hTrSub, envFaithfulLqb0_wfStd3StdHooks, .const rfl⟩
 
+/-! ### Concrete Non-Vacuity Inhabitants of `LkSubEnvProjB` & `LkSubEnvProjUnbounded` -/
+
+/-- **Concrete Bounded Sub-Env Projection Inhabitant (`subEnvProjB8Concrete`):**
+Non-vacuously inhabits `LkSubEnvProjB (fun k => k ≤ 8) {}` on the domain
+`Dom lkenvSub := TrEnvStd3 lkenvSub envFaithfulLqb0` using `budFaithfulLqb0_8` and
+`envFaithfulLqb0` (compiled 43-defn System-T `Lqb0` interpreter). -/
+@[expose] def subEnvProjB8Concrete : LkSubEnvProjB (fun k => k ≤ 8) {} where
+  Dom lkenvSub := TrEnvStd3 lkenvSub envFaithfulLqb0
+  budOf _ _ _ := budFaithfulLqb0_8
+  envOf _ _ _ := envFaithfulLqb0
+  sub_tr _ _ hdom := hdom
+  sub_wfB _ _ _ := envFaithfulLqb0_wfStd3B8
+  sub_faithful _ _ _ := envFaithfulLqb0_faithful_bud8
+
+/-- **Concrete Unbounded Sub-Env Projection Inhabitant (`subEnvProjUnboundedConcrete`):**
+Non-vacuously inhabits `LkSubEnvProjUnbounded {}` on `Dom lkenvSub := TrEnvStd3 lkenvSub
+envFaithfulLqb0` using `envFaithfulLqb0`. -/
+@[expose] def subEnvProjUnboundedConcrete : LkSubEnvProjUnbounded {} where
+  Dom lkenvSub := TrEnvStd3 lkenvSub envFaithfulLqb0
+  envOf _ _ _ := envFaithfulLqb0
+  sub_tr _ _ hdom := hdom
+  sub_wfHooks _ _ _ := envFaithfulLqb0_wfStd3StdHooks
+  sub_faithful _ _ _ := envFaithfulLqb0_faithful_top
+
+/-- Concrete non-vacuity witness on `lkenvPolluted` (containing `sorryAx`, `boom : False`,
+`badOpaque`, `badPartial`): `lkenvPolluted|_{True.intro}` lies in `subEnvProjB8Concrete.Dom` and
+`subEnvProjUnboundedConcrete.Dom`, and BOTH `lkTrSubEnvGateB8` and `lkTrSubEnvGate` genuinely
+accept `True.intro : True`! -/
+theorem nv_subEnvProj_polluted_dom_and_accept :
+    subEnvProjB8Concrete.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+    subEnvProjUnboundedConcrete.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+    lkTrSubEnvGateB8 subEnvProjB8Concrete lkenvPolluted hCleanTrueIntro
+      (.const (lkStrName1 "True") []) ∧
+    lkTrSubEnvGate subEnvProjUnboundedConcrete lkenvPolluted hCleanTrueIntro
+      (.const (lkStrName1 "True") []) := by
+  have hS := nv_sorryAx_polluted_subEnv_trEnvStd3.{0}
+  have hStd3 : LkExprClosedStd3 lkenvPolluted hCleanTrueIntro := hS.2.2.2.1
+  have hDom : TrEnvStd3 (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) envFaithfulLqb0 :=
+    hS.2.2.2.2.2.2.2.2.2.1
+  have hIntroC : envFaithfulLqb0.constants vNameTrueIntro = some ⟨0, .const vNameTrue []⟩ :=
+    envLqb0Base_le_faithful.1 _ _ envLqb0Base_trueIntro_const
+  have hTyB : HasTypeB (fun k => k ≤ 8) budFaithfulLqb0_8 envFaithfulLqb0 0 (fun _ => 0) []
+      (.const vNameTrueIntro []) (.const vNameTrue []) :=
+    .constDF hIntroC rfl rfl (fun _ h => by cases h) (fun _ h => by cases h) .nil
+      (budLqb0Base8_le_faithful.1 _ _ budLqb0Base8_ok_trueIntro)
+  exact ⟨hDom, hDom,
+    ⟨hStd3, hDom, .const vNameTrueIntro [], .const vNameTrue [], .const rfl, .const rfl, hTyB⟩,
+    ⟨hStd3, hDom, .const vNameTrueIntro [], .const vNameTrue [],
+      .const rfl, .const rfl, hTyB.toIsDefEq⟩⟩
+
+@[expose] def lkEqIndVal : LkInductiveVal :=
+  { toConstantVal :=
+      ⟨lkStrName1 "Eq", [lkStrName1 "u"],
+       .forallE (lkStrName1 "α") (.sort (.param (lkStrName1 "u")))
+         (.forallE (lkStrName1 "a") (.bvar 0)
+           (.forallE (lkStrName1 "b") (.bvar 1) (.sort .zero) .default) .default)
+         .implicit⟩
+    numParams := 2, numIndices := 1, all := [lkStrName1 "Eq"]
+    ctors := [lkStrName2 "Eq" "refl"], numNested := 0
+    isRec := false, isUnsafe := false, isImpredicative := true, isK := true
+    hasProjections := false, hasEta := false, hasLargeElim := false }
+
+@[expose] def lkEqReflCtorVal : LkConstructorVal :=
+  { toConstantVal :=
+      ⟨lkStrName2 "Eq" "refl", [lkStrName1 "u"],
+       .forallE (lkStrName1 "α") (.sort (.param (lkStrName1 "u")))
+         (.forallE (lkStrName1 "a") (.bvar 0)
+           (.app (.app (.app (.const (lkStrName1 "Eq") [.param (lkStrName1 "u")]) (.bvar 1))
+             (.bvar 0)) (.bvar 0)) .default) .implicit⟩
+    induct := lkStrName1 "Eq", cidx := 0, numParams := 2, numFields := 0, isUnsafe := false }
+
+@[expose] def lkBoolIndVal : LkInductiveVal :=
+  { toConstantVal := ⟨lkStrName1 "Bool", [], .sort (.succ .zero)⟩
+    numParams := 0, numIndices := 0, all := [lkStrName1 "Bool"]
+    ctors := [lkStrName2 "Bool" "false", lkStrName2 "Bool" "true"], numNested := 0
+    isRec := false, isUnsafe := false, isImpredicative := false, isK := false
+    hasProjections := false, hasEta := false, hasLargeElim := true }
+
+@[expose] def lkBoolFalseCtorVal : LkConstructorVal :=
+  { toConstantVal := ⟨lkStrName2 "Bool" "false", [], .const (lkStrName1 "Bool") []⟩
+    induct := lkStrName1 "Bool", cidx := 0, numParams := 0, numFields := 0, isUnsafe := false }
+
+@[expose] def lkBoolTrueCtorVal : LkConstructorVal :=
+  { toConstantVal := ⟨lkStrName2 "Bool" "true", [], .const (lkStrName1 "Bool") []⟩
+    induct := lkStrName1 "Bool", cidx := 1, numParams := 0, numFields := 0, isUnsafe := false }
+
+/-- Polluted ambient `LkEnv` extending `lkenvPolluted` (still containing `sorryAx`, `boom : False`,
+`badOpaque`, and `badPartial`) with clean `Eq`, `Eq.refl`, `Bool`, `Bool.false`, and `Bool.true`. -/
+@[expose] def lkenvPollutedRefl : LkEnv :=
+  { constants :=
+      lkenvPolluted.constants ++
+      [ (lkStrName1 "Eq", .inductInfo lkEqIndVal)
+      , (lkStrName2 "Eq" "refl", .ctorInfo lkEqReflCtorVal)
+      , (lkStrName1 "Bool", .inductInfo lkBoolIndVal)
+      , (lkStrName2 "Bool" "false", .ctorInfo lkBoolFalseCtorVal)
+      , (lkStrName2 "Bool" "true", .ctorInfo lkBoolTrueCtorVal) ] }
+
+/-- Clean closed proof term `@Eq.refl.{1} Bool Bool.true` inhabiting `CallSafeWithin progRet0`! -/
+@[expose] def hCleanEqReflBoolTrue : LkExpr :=
+  .app (.app (.const (lkStrName2 "Eq" "refl") [.succ .zero]) (.const (lkStrName1 "Bool") []))
+    (.const (lkStrName2 "Bool" "true") [])
+
+private theorem lkName_str2_ne_of_fst {a b c d : String} (h : a ≠ c) :
+    lkStrName2 a b ≠ lkStrName2 c d := by
+  intro heq; unfold lkStrName2 at heq; injection heq with h1 _
+  exact lkName_str1_ne h h1
+
+private theorem lkName_str2_ne_of_snd {a b c d : String} (h : b ≠ d) :
+    lkStrName2 a b ≠ lkStrName2 c d := by
+  intro heq; unfold lkStrName2 at heq; injection heq with _ h2
+  exact h (String.toUTF8_toList_inj h2)
+
+private theorem lkName_not_quotPrim_str1 {s : String} (h : s ≠ "Quot") :
+    ¬ lkNameIsQuotPrimitive (lkStrName1 s) := by
+  rintro (h1 | h2 | h3 | h4)
+  · exact lkName_str1_ne h h1
+  · exact lkName_str1_ne_str2 _ _ _ h2
+  · exact lkName_str1_ne_str2 _ _ _ h3
+  · exact lkName_str1_ne_str2 _ _ _ h4
+
+private theorem lkName_not_quotPrim_str2 {a b : String} (h : a ≠ "Quot") :
+    ¬ lkNameIsQuotPrimitive (lkStrName2 a b) := by
+  rintro (h1 | h2 | h3 | h4)
+  · exact lkName_str1_ne_str2 _ _ _ h1.symm
+  · exact lkName_str2_ne_of_fst h h2
+  · exact lkName_str2_ne_of_fst h h3
+  · exact lkName_str2_ne_of_fst h h4
+
+/-- **Concrete Positive `CallSafeWithin` Sub-Env Gate Acceptance on a `sorryAx`-Polluted Env:**
+Even though `lkenvPollutedRefl` declares `sorryAx`, `boom : False`, `badOpaque`, and `badPartial`,
+restricting along `hCleanEqReflBoolTrue` strips `sorryAx`, lies in `subEnvProjB8Concrete.Dom` and
+`subEnvProjUnboundedConcrete.Dom`, and **genuinely accepts** `CallSafeWithin progRet0 emptyInBuf
+0 4` in BOTH `lkTrSubEnvGateB8` and `lkTrSubEnvGate`! -/
+theorem nv_subEnvProj_polluted_callSafeWithin_accept :
+    let lkenvSub := lkEnvRestrictClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue
+    lkenvPollutedRefl.find? (lkStrName1 "sorryAx") = some (.axInfo lkSorryAxPollutedVal) ∧
+    lkenvSub.find? (lkStrName1 "sorryAx") = none ∧
+    subEnvProjB8Concrete.Dom lkenvSub ∧
+    lkTrSubEnvGateB8 subEnvProjB8Concrete lkenvPollutedRefl hCleanEqReflBoolTrue
+      (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4) ∧
+    lkTrSubEnvGate subEnvProjUnboundedConcrete lkenvPollutedRefl hCleanEqReflBoolTrue
+      (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4) := by
+  have hFindSorry :
+      lkenvPollutedRefl.find? (lkStrName1 "sorryAx") = some (.axInfo lkSorryAxPollutedVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?]
+  have hFindEq : lkenvPollutedRefl.find? (lkStrName1 "Eq") = some (.inductInfo lkEqIndVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?,
+      beq_false_of_ne (lkName_str1_ne (by decide : "sorryAx" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "boom" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "badOpaque" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "badPartial" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "False" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "True" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Eq" "True" "intro").symm]
+  have hFindEqRefl :
+      lkenvPollutedRefl.find? (lkStrName2 "Eq" "refl") = some (.ctorInfo lkEqReflCtorVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?,
+      beq_false_of_ne (lkName_str1_ne_str2 "sorryAx" "Eq" "refl"),
+      beq_false_of_ne (lkName_str1_ne_str2 "boom" "Eq" "refl"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badOpaque" "Eq" "refl"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badPartial" "Eq" "refl"),
+      beq_false_of_ne (lkName_str1_ne_str2 "False" "Eq" "refl"),
+      beq_false_of_ne (lkName_str1_ne_str2 "True" "Eq" "refl"),
+      beq_false_of_ne (lkName_str2_ne_of_fst (by decide : "True" ≠ "Eq")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Eq" "Eq" "refl")]
+  have hFindBool :
+      lkenvPollutedRefl.find? (lkStrName1 "Bool") = some (.inductInfo lkBoolIndVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?,
+      beq_false_of_ne (lkName_str1_ne (by decide : "sorryAx" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "boom" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "badOpaque" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "badPartial" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "False" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne (by decide : "True" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Bool" "True" "intro").symm,
+      beq_false_of_ne (lkName_str1_ne (by decide : "Eq" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Bool" "Eq" "refl").symm]
+  have hFindBoolFalse :
+      lkenvPollutedRefl.find? (lkStrName2 "Bool" "false") =
+        some (.ctorInfo lkBoolFalseCtorVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?,
+      beq_false_of_ne (lkName_str1_ne_str2 "sorryAx" "Bool" "false"),
+      beq_false_of_ne (lkName_str1_ne_str2 "boom" "Bool" "false"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badOpaque" "Bool" "false"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badPartial" "Bool" "false"),
+      beq_false_of_ne (lkName_str1_ne_str2 "False" "Bool" "false"),
+      beq_false_of_ne (lkName_str1_ne_str2 "True" "Bool" "false"),
+      beq_false_of_ne (lkName_str2_ne_of_fst (by decide : "True" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Eq" "Bool" "false"),
+      beq_false_of_ne (lkName_str2_ne_of_fst (by decide : "Eq" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Bool" "Bool" "false")]
+  have hFindBoolTrue :
+      lkenvPollutedRefl.find? (lkStrName2 "Bool" "true") =
+        some (.ctorInfo lkBoolTrueCtorVal) := by
+    simp [lkenvPollutedRefl, lkenvPolluted, LkEnv.find?,
+      beq_false_of_ne (lkName_str1_ne_str2 "sorryAx" "Bool" "true"),
+      beq_false_of_ne (lkName_str1_ne_str2 "boom" "Bool" "true"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badOpaque" "Bool" "true"),
+      beq_false_of_ne (lkName_str1_ne_str2 "badPartial" "Bool" "true"),
+      beq_false_of_ne (lkName_str1_ne_str2 "False" "Bool" "true"),
+      beq_false_of_ne (lkName_str1_ne_str2 "True" "Bool" "true"),
+      beq_false_of_ne (lkName_str2_ne_of_fst (by decide : "True" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Eq" "Bool" "true"),
+      beq_false_of_ne (lkName_str2_ne_of_fst (by decide : "Eq" ≠ "Bool")),
+      beq_false_of_ne (lkName_str1_ne_str2 "Bool" "Bool" "true"),
+      beq_false_of_ne (lkName_str2_ne_of_snd (by decide : "false" ≠ "true"))]
+  let inCone (nm : LkName) : Prop :=
+    nm = lkStrName1 "Eq" ∨ nm = lkStrName2 "Eq" "refl" ∨
+    nm = lkStrName1 "Bool" ∨ nm = lkStrName2 "Bool" "false" ∨ nm = lkStrName2 "Bool" "true"
+  have hStepClosed : ∀ a b, inCone a → LkConstStep lkenvPollutedRefl a b → inCone b := by
+    intro a b ha ⟨ci, hfa, hdep⟩
+    rcases ha with rfl | rfl | rfl | rfl | rfl
+    · rw [hFindEq] at hfa; injection hfa with hci; subst hci
+      rcases hdep with hdir | ⟨e, he, hce⟩
+      · simp [lkConstInfoDirectNames, lkEqIndVal] at hdir
+        rcases hdir with rfl | rfl
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inl rfl
+      · simp [lkConstInfoDeclExprs, lkEqIndVal] at he; subst he
+        simp [lkExprConsts] at hce
+    · rw [hFindEqRefl] at hfa; injection hfa with hci; subst hci
+      rcases hdep with hdir | ⟨e, he, hce⟩
+      · simp [lkConstInfoDirectNames, lkEqReflCtorVal] at hdir; exact Or.inl hdir
+      · simp [lkConstInfoDeclExprs, lkEqReflCtorVal] at he; subst he
+        simp [lkExprConsts] at hce; exact Or.inl hce
+    · rw [hFindBool] at hfa; injection hfa with hci; subst hci
+      rcases hdep with hdir | ⟨e, he, hce⟩
+      · simp [lkConstInfoDirectNames, lkBoolIndVal] at hdir
+        rcases hdir with rfl | rfl | rfl
+        · exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+        · exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+        · exact Or.inr (Or.inr (Or.inl rfl))
+      · simp [lkConstInfoDeclExprs, lkBoolIndVal] at he; subst he
+        simp [lkExprConsts] at hce
+    · rw [hFindBoolFalse] at hfa; injection hfa with hci; subst hci
+      rcases hdep with hdir | ⟨e, he, hce⟩
+      · simp [lkConstInfoDirectNames, lkBoolFalseCtorVal] at hdir
+        exact Or.inr (Or.inr (Or.inl hdir))
+      · simp [lkConstInfoDeclExprs, lkBoolFalseCtorVal] at he; subst he
+        simp [lkExprConsts] at hce; exact Or.inr (Or.inr (Or.inl hce))
+    · rw [hFindBoolTrue] at hfa; injection hfa with hci; subst hci
+      rcases hdep with hdir | ⟨e, he, hce⟩
+      · simp [lkConstInfoDirectNames, lkBoolTrueCtorVal] at hdir
+        exact Or.inr (Or.inr (Or.inl hdir))
+      · simp [lkConstInfoDeclExprs, lkBoolTrueCtorVal] at he; subst he
+        simp [lkExprConsts] at hce; exact Or.inr (Or.inr (Or.inl hce))
+  have hReachSub : ∀ nm, LkExprReachesConst lkenvPollutedRefl hCleanEqReflBoolTrue nm →
+      inCone nm := by
+    intro nm ⟨nm0, hmem0, hreach⟩
+    have h0 : inCone nm0 := by
+      simp [hCleanEqReflBoolTrue, lkExprConsts] at hmem0
+      rcases hmem0 with rfl | rfl | rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr (Or.inl rfl))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+    have hgo : ∀ a b, LkConstReach lkenvPollutedRefl a b → inCone a → inCone b := by
+      intro a b hr
+      induction hr with
+      | refl => exact id
+      | step hst _ ih => intro ha; exact ih (hStepClosed _ _ ha hst)
+    exact hgo _ _ hreach h0
+  have hStd3 : LkExprClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue := by
+    refine ⟨by decide, fun nm hreach => ?_⟩
+    rcases hReachSub nm hreach with rfl | rfl | rfl | rfl | rfl
+    · refine ⟨.inductInfo lkEqIndVal, hFindEq,
+        ⟨by decide, lkName_not_quotPrim_str1 (by decide), lkName_not_quotPrim_str1 (by decide)⟩,
+        fun e he => ?_⟩
+      simp [lkConstInfoDeclExprs, lkEqIndVal] at he; subst he
+      simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+        LkConstInfo.levelParams, LkConstInfo.toConstantVal, lkEqIndVal, LkExpr.structHasFVar,
+        LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar, LkExpr.structLooseBVarRange,
+        LkLevel.structHasMVar]
+    · refine ⟨.ctorInfo lkEqReflCtorVal, hFindEqRefl,
+        ⟨by decide, lkName_not_quotPrim_str2 (by decide), lkName_not_quotPrim_str2 (by decide)⟩,
+        fun e he => ?_⟩
+      simp [lkConstInfoDeclExprs, lkEqReflCtorVal] at he; subst he
+      simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+        LkConstInfo.levelParams, LkConstInfo.toConstantVal, lkEqReflCtorVal, LkExpr.structHasFVar,
+        LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar, LkExpr.structLooseBVarRange,
+        LkLevel.structHasMVar]
+    · refine ⟨.inductInfo lkBoolIndVal, hFindBool,
+        ⟨by decide, lkName_not_quotPrim_str1 (by decide), lkName_not_quotPrim_str1 (by decide)⟩,
+        fun e he => ?_⟩
+      simp [lkConstInfoDeclExprs, lkBoolIndVal] at he; subst he; decide
+    · refine ⟨.ctorInfo lkBoolFalseCtorVal, hFindBoolFalse,
+        ⟨by decide, lkName_not_quotPrim_str2 (by decide), lkName_not_quotPrim_str2 (by decide)⟩,
+        fun e he => ?_⟩
+      simp [lkConstInfoDeclExprs, lkBoolFalseCtorVal] at he; subst he; decide
+    · refine ⟨.ctorInfo lkBoolTrueCtorVal, hFindBoolTrue,
+        ⟨by decide, lkName_not_quotPrim_str2 (by decide), lkName_not_quotPrim_str2 (by decide)⟩,
+        fun e he => ?_⟩
+      simp [lkConstInfoDeclExprs, lkBoolTrueCtorVal] at he; subst he; decide
+  have hNoSorry := lkEnvRestrictClosedStd3_no_sorryAx hStd3 hFindSorry
+  have hEqC : envFaithfulLqb0.constants vNameEq = some ⟨1, vEqType⟩ :=
+    envLqb0Base_le_faithful.1 _ _ envLqb0Base_eq_const
+  have hEqReflC : envFaithfulLqb0.constants vNameEqRefl = some ⟨1, vEqReflType⟩ :=
+    envLqb0Base_le_faithful.1 _ _ envLqb0Base_eqRefl_const
+  have hBoolS := envFaithfulLqb0_hasSystemT.hasBool
+  have hSortU : envFaithfulLqb0.HasType 1 [] (.sort (.param 0)) (.sort (.succ (.param 0))) :=
+    .sortDF Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl)
+  have hEqIsTy : envFaithfulLqb0.IsType 1 [] vEqType :=
+    ⟨_, .forallEDF hSortU (.forallEDF (.bvar .zero) (.forallEDF (.bvar (.succ .zero))
+      (.sortDF trivial trivial (fun _ => rfl))))⟩
+  have hEqReflIsTy : envFaithfulLqb0.IsType 1 [] vEqReflType := by
+    let Γ2 : List VExpr := [.bvar 0, .sort (.param 0)]
+    have hEqAt : envFaithfulLqb0.HasType 1 Γ2 (.const vNameEq [.param 0]) vEqType := by
+      have h0 := VEnv.IsDefEq.constDF (env := envFaithfulLqb0) (U := 1) (Γ := Γ2)
+        (c := vNameEq) (ci := ⟨1, vEqType⟩) (ls1 := [.param 0]) (ls2 := [.param 0])
+        hEqC rfl rfl
+        (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.zero_lt_one)
+        (fun l hl => by simp only [List.mem_singleton] at hl; subst hl; exact Nat.zero_lt_one)
+        (.cons (fun _ => rfl) .nil)
+      simpa [VEnv.HasType, vEqType, VExpr.instL, VLevel.inst] using h0
+    have hEqApp : envFaithfulLqb0.HasType 1 Γ2
+        (VExpr.apps (.const vNameEq [.param 0]) [.bvar 1, .bvar 0, .bvar 0]) (.sort .zero) := by
+      have h1 := VEnv.IsDefEq.appDF hEqAt (.bvar (.succ .zero))
+      have h2 := VEnv.IsDefEq.appDF h1 (.bvar .zero)
+      have h3 := VEnv.IsDefEq.appDF h2 (.bvar .zero)
+      simpa [VEnv.HasType, VExpr.apps, VExpr.inst, VExpr.liftN] using h3
+    exact ⟨_, .forallEDF hSortU (.forallEDF (.bvar .zero) hEqApp)⟩
+  have hBoolTy : envFaithfulLqb0.HasType 0 [] (.const vNameBool []) (.sort (.succ .zero)) :=
+    .constDF hBoolS.bool_const rfl rfl (fun _ h => by cases h) (fun _ h => by cases h) .nil
+  have hTrSub :
+      TrEnvStd3 (lkEnvRestrictClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue)
+        envFaithfulLqb0 := by
+    refine
+      { env_wf := envFaithfulLqb0_wfStd3StdHooks.toWFStd3.toWF
+      , env_wfStd3 := envFaithfulLqb0_wfStd3StdHooks.toWFStd3
+      , consts_tr := fun nm ci hfind => by
+          obtain ⟨hreach, hfind0⟩ := lkEnvRestrictTo_find?_some_iff.mp hfind
+          rcases hReachSub nm hreach with rfl | rfl | rfl | rfl | rfl
+          · rw [hFindEq] at hfind0; injection hfind0 with hci; subst hci
+            refine ⟨⟨1, vEqType⟩, hEqC, .cons (fun _ h => nomatch h) .nil, rfl, ?_, hEqIsTy⟩
+            exact .forallE
+              (.sort (by simp [lkLevelToVLevel, lkLookupParamIdx, LkConstInfo.toConstantVal,
+                lkEqIndVal]))
+              (.forallE (.bvar rfl) (.forallE (.bvar rfl) (.sort rfl)))
+          · rw [hFindEqRefl] at hfind0; injection hfind0 with hci; subst hci
+            refine ⟨⟨1, vEqReflType⟩, hEqReflC, .cons (fun _ h => nomatch h) .nil, rfl, ?_,
+              hEqReflIsTy⟩
+            exact .forallE
+              (.sort (by simp [lkLevelToVLevel, lkLookupParamIdx, LkConstInfo.toConstantVal,
+                lkEqReflCtorVal]))
+              (.forallE (.bvar rfl)
+                (.app (.app (.app (.const (by simp [lkLevelsToVLevels, lkLevelToVLevel,
+                  lkLookupParamIdx, LkConstInfo.toConstantVal, lkEqReflCtorVal]))
+                  (.bvar rfl)) (.bvar rfl)) (.bvar rfl)))
+          · rw [hFindBool] at hfind0; injection hfind0 with hci; subst hci
+            exact ⟨⟨0, .sort (.succ .zero)⟩, hBoolS.bool_const, .nil, rfl, .sort rfl,
+              .succ (.succ .zero), .sortDF trivial trivial (fun _ => rfl)⟩
+          · rw [hFindBoolFalse] at hfind0; injection hfind0 with hci; subst hci
+            exact ⟨⟨0, .const vNameBool []⟩, hBoolS.false_const, .nil, rfl, .const rfl,
+              .succ .zero, hBoolTy⟩
+          · rw [hFindBoolTrue] at hfind0; injection hfind0 with hci; subst hci
+            exact ⟨⟨0, .const vNameBool []⟩, hBoolS.true_const, .nil, rfl, .const rfl,
+              .succ .zero, hBoolTy⟩
+      , quot_tr := fun hq => by
+          simp [lkEnvRestrictClosedStd3, lkEnvRestrictTo, lkenvPollutedRefl, lkenvPolluted] at hq
+      , defns_tr := fun nm dv hfind _ => by
+          unfold LkEnv.findDefn? at hfind
+          cases hf : (lkEnvRestrictClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue).find? nm with
+          | none => simp [hf] at hfind
+          | some ci =>
+            rw [hf] at hfind
+            obtain ⟨hreach, hfind0⟩ := lkEnvRestrictTo_find?_some_iff.mp hf
+            rcases hReachSub nm hreach with rfl | rfl | rfl | rfl | rfl
+            · rw [hFindEq] at hfind0; injection hfind0 with hci; subst hci; simp at hfind
+            · rw [hFindEqRefl] at hfind0; injection hfind0 with hci; subst hci; simp at hfind
+            · rw [hFindBool] at hfind0; injection hfind0 with hci; subst hci; simp at hfind
+            · rw [hFindBoolFalse] at hfind0; injection hfind0 with hci; subst hci; simp at hfind
+            · rw [hFindBoolTrue] at hfind0; injection hfind0 with hci; subst hci; simp at hfind }
+  have hTrH : TrExprS envFaithfulLqb0
+      (lkEnvRestrictClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue) [] .empty
+      hCleanEqReflBoolTrue
+      (VExpr.apps (.const vNameEqRefl [.succ .zero])
+        [.const vNameBool [], .const vNameBoolTrue []]) :=
+    .app (.app (.const rfl) (.const rfl)) (.const rfl)
+  have hTrTy : TrExprS envFaithfulLqb0
+      (lkEnvRestrictClosedStd3 lkenvPollutedRefl hCleanEqReflBoolTrue) [] .empty
+      (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)
+      (vCallSafeWithinApp {} progRet0 emptyInBuf 0 4) :=
+    .app (.app (.app (.app (.const rfl) .lit) .lit) .lit) .lit
+  exact ⟨hFindSorry, hNoSorry, hTrSub,
+    ⟨hStd3, hTrSub, _, _, hTrH, hTrTy, nv_faithful_lqb0_safe_inhabited.1⟩,
+    ⟨hStd3, hTrSub, _, _, hTrH, hTrTy, nv_faithful_lqb0_safe_inhabited.2⟩⟩
+
+/-- **Negative Rejection Witness (Bounded `≤ 8`):** No proof term in ANY ambient `lkenv`
+(even `sorryAx`-polluted `lkenvPollutedRefl`!) can pass `lkTrSubEnvGateB8 subEnvProjB8Concrete`
+at trapping `progTrap`! -/
+theorem nv_subEnvProj_trap_rejected_bounded (lkenv : LkEnv) (h : LkExpr) :
+    ¬ lkTrSubEnvGateB8 subEnvProjB8Concrete lkenv h
+      (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4) := fun hgate =>
+  progTrap_not_callSafeWithin
+    ((lkVEnvCallSafeAdequate_of_subEnv_projection_bounded subEnvProjB8Concrete lkenv).sound_within
+      progTrap emptyInBuf 0 4 h hgate)
+
+/-- **Negative Rejection Witness (Unbounded `∀ u` under `OmegaInaccessible`):** No proof term in
+ANY ambient `lkenv` can pass `lkTrSubEnvGate subEnvProjUnboundedConcrete` at trapping `progTrap`! -/
+theorem nv_subEnvProj_trap_rejected_unbounded (H : OmegaInaccessible) (lkenv : LkEnv)
+    (h : LkExpr) :
+    ¬ lkTrSubEnvGate subEnvProjUnboundedConcrete lkenv h
+      (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4) := fun hgate =>
+  progTrap_not_callSafeWithin
+    ((lkVEnvCallSafeAdequate_of_subEnv_projection H subEnvProjUnboundedConcrete lkenv).sound_within
+      progTrap emptyInBuf 0 4 h hgate)
+
 /-! ### Mutation Refutation: Dropping `LkExprClosedStd3` from `lkTrSpecGate` Breaks Soundness! -/
 
 /-- Mutated `lkTrSpecGate` dropping `LkExprClosedStd3 lkenv h`. -/
@@ -1644,16 +2073,17 @@ theorem nv_sorryAx_polluted_subEnv_trEnvStd3 :
 @[expose] def envFaithfulWithSorryAx : SpecVEnv :=
   envFaithfulLqb0.addConstRaw vNameSorryAx ⟨1, vSorryAxType⟩
 
-/-- **Deliverable 2b (`mutation_trSpecGate_no_std3_refuted`, `<= std3`):**
-Dropping `LkExprClosedStd3` from `lkTrSpecGate` admits `sorryAx` in the `VEnv.WF` (non-`WFStd3`)
-extension `envFaithfulWithSorryAx` of `envFaithfulLqb0`, genuinely typing
-`hSorry : CallSafeWithin progTrap emptyInBuf 0 4` in empty context `[]` via `VEnv.HasType`, and
-formally refuting BOTH `LkKernelStd3Sound` AND `LkWhnfAccelTopSpec`! -/
-theorem mutation_trSpecGate_no_std3_refuted :
+/-- Parametric `sorryAx` gate-mutation refutation for ANY ambient `LkEnv` `env` and ANY trapping
+`(prog, inBuf, scrLen, fuel)` (`runSafeLqb0 ... = .stuck`): dropping `LkExprClosedStd3` from
+`lkTrSpecGate` admits `sorryAx` in `envFaithfulWithSorryAx` (`VEnv.WF`, non-`WFStd3`), genuinely
+typing `CallSafeWithin prog inBuf scrLen fuel` via `VEnv.HasType 0 []` and refuting BOTH
+`LkKernelStd3Sound` AND `LkWhnfAccelTopSpec` (for any pinning predicate satisfied by `env`,
+including concrete `LkEnvPinnedOn`)! -/
+theorem mutation_trSpecGate_no_std3_refuted_of (env : LkEnv) (prog inBuf scrLen fuel : Nat)
+    (hStuck : runSafeLqb0 prog inBuf scrLen fuel = .stuck) :
     envFaithfulWithSorryAx.WF ∧
-    (¬ LkKernelStd3Sound {} lkenvPolluted
-      (lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted)) ∧
-    (∀ (isPinned : LkEnv → Prop), isPinned lkenvPolluted →
+    (¬ LkKernelStd3Sound {} env (lkTrSpecGateNoStd3 envFaithfulWithSorryAx env)) ∧
+    (∀ (isPinned : LkEnv → Prop), isPinned env →
       ¬ LkWhnfAccelTopSpec
         (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx)) := by
   -- 1. `envFaithfulWithSorryAx.WF` holds via `VEnv.AddDecl.ax` (only `WFStd3` rejects it!)
@@ -1694,15 +2124,15 @@ theorem mutation_trSpecGate_no_std3_refuted :
   have hWf : envFaithfulWithSorryAx.WF :=
     .decl envFaithfulLqb0_wfStd3StdHooks.toWFStd3.toWF
       (.ax hSorryFresh hSorrySort hSorryTyWf)
-  -- 2. Genuine `VEnv.HasType` derivation of `sorryAx.{0} (CallSafeWithin progTrap ...)`!
-  let tyLk := lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4
+  -- 2. Genuine `VEnv.HasType` derivation of `sorryAx.{0} (CallSafeWithin prog ...)`!
+  let tyLk := lkMkCallSafeWithinType {} prog inBuf scrLen fuel
   let hSorryLk : LkExpr := .app (.const (lkStrName1 "sorryAx") [.zero]) tyLk
-  let tyV := vCallSafeWithinApp {} progTrap emptyInBuf 0 4
+  let tyV := vCallSafeWithinApp {} prog inBuf scrLen fuel
   let hSorryV : VExpr := .app (.const vNameSorryAx [.zero]) tyV
   have hLe : envFaithfulLqb0.LE envFaithfulWithSorryAx := VEnv.le_addConstRaw hSorryFresh
   have hTyProp : envFaithfulWithSorryAx.HasType 0 [] tyV (.sort .zero) :=
     VEnv.IsDefEq.mono_env hLe
-      (IsDefEqB.refl_l (vCallSafeWithinApp_defEq_eq_isOk progTrap emptyInBuf 0 4)).toIsDefEq
+      (IsDefEqB.refl_l (vCallSafeWithinApp_defEq_eq_isOk prog inBuf scrLen fuel)).toIsDefEq
   have hSorryC : envFaithfulWithSorryAx.HasType 0 [] (.const vNameSorryAx [.zero])
       (.forallE (.sort .zero) (.bvar 0)) := by
     have h0 := VEnv.IsDefEq.constDF (env := envFaithfulWithSorryAx) (U := 0) (Γ := [])
@@ -1715,15 +2145,17 @@ theorem mutation_trSpecGate_no_std3_refuted :
   have hSorryHasTy : envFaithfulWithSorryAx.HasType 0 [] hSorryV tyV := by
     have h := VEnv.IsDefEq.appDF hSorryC hTyProp
     simpa [VEnv.HasType, VExpr.inst, VExpr.liftN_zero] using h
-  have hTrTy : TrExprS envFaithfulWithSorryAx lkenvPolluted [] .empty tyLk tyV :=
+  have hTrTy : TrExprS envFaithfulWithSorryAx env [] .empty tyLk tyV :=
     .app (.app (.app (.app (.const rfl) .lit) .lit) .lit) .lit
-  have hTrH : TrExprS envFaithfulWithSorryAx lkenvPolluted [] .empty hSorryLk hSorryV :=
+  have hTrH : TrExprS envFaithfulWithSorryAx env [] .empty hSorryLk hSorryV :=
     .app (.const rfl) hTrTy
-  have hGate : lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted hSorryLk tyLk :=
+  have hGate : lkTrSpecGateNoStd3 envFaithfulWithSorryAx env hSorryLk tyLk :=
     ⟨hSorryV, tyV, hTrH, hTrTy, hSorryHasTy⟩
   -- 3. Refute BOTH `LkKernelStd3Sound` AND `LkWhnfAccelTopSpec`!
   refine ⟨hWf, fun hSnd =>
-      progTrap_not_callSafeWithin (hSnd.sound_within progTrap emptyInBuf 0 4 hSorryLk hGate),
+      runSafeLqb0_ne_stuck
+        (callSafeWithin_to_callSafe (hSnd.sound_within prog inBuf scrLen fuel hSorryLk hGate))
+        fuel hStuck,
     fun isPinned hPin hTop => ?_⟩
   have hGroundH : lkExprIsGround hSorryLk = true :=
     lkExprIsGround_app (by decide)
@@ -1735,15 +2167,30 @@ theorem mutation_trSpecGate_no_std3_refuted :
           (lkExprIsGround_lit _))
         (lkExprIsGround_lit _))
   have hGroundE :
-      lkExprIsGround (lkMkRunSafeLqb0WpApp {} progTrap emptyInBuf 0 4 hSorryLk) = true :=
-    lkMkRunSafeLqb0WpApp_isGround {} progTrap emptyInBuf 0 4 hGroundH
+      lkExprIsGround (lkMkRunSafeLqb0WpApp {} prog inBuf scrLen fuel hSorryLk) = true :=
+    lkMkRunSafeLqb0WpApp_isGround {} prog inBuf scrLen fuel hGroundH
   have hDisp : (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx).dispatchesNative
-      lkenvPolluted [] true (lkMkRunSafeLqb0WpApp {} progTrap emptyInBuf 0 4 hSorryLk)
-      progTrap emptyInBuf 0 :=
-    ⟨rfl, 4, hSorryLk, rfl, hGroundE, hGroundH, hPin, hGate⟩
-  have hSafe := (hTop.native_only_when_callSafe lkenvPolluted [] true
-    (lkMkRunSafeLqb0WpApp {} progTrap emptyInBuf 0 4 hSorryLk) progTrap emptyInBuf 0 hDisp).2.2
-  exact runSafeLqb0_ne_stuck hSafe 4 progTrap_runSafe_stuck
+      env [] true (lkMkRunSafeLqb0WpApp {} prog inBuf scrLen fuel hSorryLk)
+      prog inBuf scrLen :=
+    ⟨rfl, fuel, hSorryLk, rfl, hGroundE, hGroundH, hPin, hGate⟩
+  have hSafe := (hTop.native_only_when_callSafe env [] true
+    (lkMkRunSafeLqb0WpApp {} prog inBuf scrLen fuel hSorryLk) prog inBuf scrLen hDisp).2.2
+  exact runSafeLqb0_ne_stuck hSafe fuel hStuck
+
+/-- **Deliverable 2b (`mutation_trSpecGate_no_std3_refuted`, `<= std3`):**
+Dropping `LkExprClosedStd3` from `lkTrSpecGate` admits `sorryAx` in the `VEnv.WF` (non-`WFStd3`)
+extension `envFaithfulWithSorryAx` of `envFaithfulLqb0`, genuinely typing
+`hSorry : CallSafeWithin progTrap emptyInBuf 0 4` in empty context `[]` via `VEnv.HasType`, and
+formally refuting BOTH `LkKernelStd3Sound` AND `LkWhnfAccelTopSpec`! -/
+theorem mutation_trSpecGate_no_std3_refuted :
+    envFaithfulWithSorryAx.WF ∧
+    (¬ LkKernelStd3Sound {} lkenvPolluted
+      (lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted)) ∧
+    (∀ (isPinned : LkEnv → Prop), isPinned lkenvPolluted →
+      ¬ LkWhnfAccelTopSpec
+        (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx)) :=
+  mutation_trSpecGate_no_std3_refuted_of lkenvPolluted progTrap emptyInBuf 0 4
+    progTrap_runSafe_stuck
 
 end
 
@@ -1759,6 +2206,13 @@ end
 #assert_std3 nv_faithful_lqb0_trap_uninhabited_bounded
 #assert_std3 nv_faithful_lqb0_trap_uninhabited_unbounded
 #assert_std3 nv_sorryAx_polluted_subEnv_trEnvStd3
+#assert_std3 subEnvProjB8Concrete
+#assert_std3 subEnvProjUnboundedConcrete
+#assert_std3 nv_subEnvProj_polluted_dom_and_accept
+#assert_std3 nv_subEnvProj_polluted_callSafeWithin_accept
+#assert_std3 nv_subEnvProj_trap_rejected_bounded
+#assert_std3 nv_subEnvProj_trap_rejected_unbounded
+#assert_std3 mutation_trSpecGate_no_std3_refuted_of
 #assert_std3 mutation_trSpecGate_no_std3_refuted
 
 end LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness

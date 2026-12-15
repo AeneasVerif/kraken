@@ -1567,55 +1567,57 @@ theorem trExprS_lkEnvRestrictClosedStd3_iff {env : SpecVEnv} {lkenv : LkEnv}
       ⟨nm0, hmem0, lkConstReach_trans hreach (.step hstep (.refl b))⟩)
     (fun c hc => ⟨c, hc, .refl c⟩)
 
-/-- Bounded (`InBound`) sub-environment projection translator defined strictly on
-`LkEnvClosedSafeStd3` sub-environments `lkenv|_h` (avoiding the uninhabitable global `TrEnvStd3`
-over `sorryAx`-polluted ambient `lkenv`s!). -/
+/-- Bounded (`InBound`) sub-environment projection translator defined on a domain `Dom` of
+`LkEnvClosedSafeStd3` sub-environments `lkenv|_h` (avoiding both uninhabitable global `TrEnvStd3`
+over `sorryAx`-polluted `lkenv`s and vacuous quantification over ill-typed syntactic `LkEnv`s). -/
 structure LkSubEnvProjB (InBound : Nat → Prop) (ns : LkAccelNames) where
-  budOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → VBudget
-  envOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → SpecVEnv
-  sub_tr : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    TrEnvStd3 lkenvSub (envOf lkenvSub hsafe)
-  sub_wfB : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    WFStd3B InBound (budOf lkenvSub hsafe) (envOf lkenvSub hsafe)
-  sub_faithful : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    VEnvFaithfulLqb0 InBound ns (budOf lkenvSub hsafe) (envOf lkenvSub hsafe)
+  Dom : LkEnv → Prop
+  budOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → Dom lkenvSub → VBudget
+  envOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → Dom lkenvSub → SpecVEnv
+  sub_tr : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    TrEnvStd3 lkenvSub (envOf lkenvSub hsafe hdom)
+  sub_wfB : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    WFStd3B InBound (budOf lkenvSub hsafe hdom) (envOf lkenvSub hsafe hdom)
+  sub_faithful : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    VEnvFaithfulLqb0 InBound ns (budOf lkenvSub hsafe hdom) (envOf lkenvSub hsafe hdom)
 
-/-- Unbounded (`∀ u`) sub-environment projection translator defined strictly on
+/-- Unbounded (`∀ u`) sub-environment projection translator defined on a domain `Dom` of
 `LkEnvClosedSafeStd3` sub-environments `lkenv|_h`. -/
 structure LkSubEnvProjUnbounded (ns : LkAccelNames) where
-  envOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → SpecVEnv
-  sub_tr : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    TrEnvStd3 lkenvSub (envOf lkenvSub hsafe)
-  sub_wfHooks : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    WFStd3StdHooks (envOf lkenvSub hsafe)
-  sub_faithful : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub),
-    VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOf lkenvSub hsafe)
+  Dom : LkEnv → Prop
+  envOf : (lkenvSub : LkEnv) → LkEnvClosedSafeStd3 lkenvSub → Dom lkenvSub → SpecVEnv
+  sub_tr : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    TrEnvStd3 lkenvSub (envOf lkenvSub hsafe hdom)
+  sub_wfHooks : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    WFStd3StdHooks (envOf lkenvSub hsafe hdom)
+  sub_faithful : ∀ lkenvSub (hsafe : LkEnvClosedSafeStd3 lkenvSub) (hdom : Dom lkenvSub),
+    VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top (envOf lkenvSub hsafe hdom)
 
 /-- Coupled bounded-universe (`Sort 0 .. Sort 8`) sub-environment proof gate `lkTrSubEnvGateB8`:
-data-dependently consumes `hstd3 : LkExprClosedStd3 lkenv h` to form `lkenvSub := lkenv|_h` and
-`envSub := P.envOf lkenvSub (lkEnvRestrictClosedStd3_closedSafeStd3 hstd3)` (coupled by
-`TrEnvStd3 lkenvSub envSub`)! -/
+consumes `hstd3 : LkExprClosedStd3 lkenv h` and `hdom : P.Dom lkenv|_h` to form `envSub` coupled
+by `TrEnvStd3 lkenvSub envSub`. -/
 @[expose] def lkTrSubEnvGateB8 {ns : LkAccelNames} (P : LkSubEnvProjB (fun k => k ≤ 8) ns)
     (lkenv : LkEnv) (h ty : LkExpr) : Prop :=
-  ∃ (hstd3 : LkExprClosedStd3 lkenv h) (h' ty' : VExpr),
+  ∃ (hstd3 : LkExprClosedStd3 lkenv h)
+    (hdom : P.Dom (lkEnvRestrictClosedStd3 lkenv h)) (h' ty' : VExpr),
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     let hsafe := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
-    let envSub := P.envOf lkenvSub hsafe
-    let budSub := P.budOf lkenvSub hsafe
+    let envSub := P.envOf lkenvSub hsafe hdom
+    let budSub := P.budOf lkenvSub hsafe hdom
     TrExprS envSub lkenvSub [] .empty h h' ∧
     TrExprS envSub lkenvSub [] .empty ty ty' ∧
     HasTypeB (fun k => k ≤ 8) budSub envSub 0 (fun _ => 0) [] h' ty'
 
 /-- Coupled unbounded-universe (`∀ u`) sub-environment proof gate `lkTrSubEnvGate`:
-data-dependently consumes `hstd3 : LkExprClosedStd3 lkenv h` to form `lkenvSub := lkenv|_h` and
-`envSub := P.envOf lkenvSub (lkEnvRestrictClosedStd3_closedSafeStd3 hstd3)` (coupled by
-`TrEnvStd3 lkenvSub envSub`)! -/
+consumes `hstd3 : LkExprClosedStd3 lkenv h` and `hdom : P.Dom lkenv|_h` to form `envSub` coupled
+by `TrEnvStd3 lkenvSub envSub`. -/
 @[expose] def lkTrSubEnvGate {ns : LkAccelNames} (P : LkSubEnvProjUnbounded ns)
     (lkenv : LkEnv) (h ty : LkExpr) : Prop :=
-  ∃ (hstd3 : LkExprClosedStd3 lkenv h) (h' ty' : VExpr),
+  ∃ (hstd3 : LkExprClosedStd3 lkenv h)
+    (hdom : P.Dom (lkEnvRestrictClosedStd3 lkenv h)) (h' ty' : VExpr),
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     let hsafe := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
-    let envSub := P.envOf lkenvSub hsafe
+    let envSub := P.envOf lkenvSub hsafe hdom
     TrExprS envSub lkenvSub [] .empty h h' ∧
     TrExprS envSub lkenvSub [] .empty ty ty' ∧
     envSub.HasType 0 [] h' ty'
@@ -1623,25 +1625,23 @@ data-dependently consumes `hstd3 : LkExprClosedStd3 lkenv h` to form `lkenvSub :
 /-- **Sub-Environment Projection Adequacy Theorem (`lkVEnvCallSafeAdequate_of_subEnv_projection`,
 `<= std3`, genuinely using `hstd3 : LkExprClosedStd3 lkenv h`!):**
 For ANY (possibly `sorryAx`-polluted!) ambient `lkenv` and ANY proof term `h` obeying
-`hstd3 : LkExprClosedStd3 lkenv h`, projecting `lkenv` to the `std3`-clean cone `lkenv|_h`
-(`lkEnvRestrictClosedStd3_closedSafeStd3 hstd3`) and translating via `P` directly discharges BOTH
-`CallSafeWithin` and `CallSafe` (in bounded `Sort 0..8` unconditionally, and in unbounded `∀ u`
-under `H : OmegaInaccessible`)! -/
+`hstd3 : LkExprClosedStd3 lkenv h` with `P.Dom lkenv|_h`, projecting `lkenv` to `lkenv|_h` and
+translating via `P` directly discharges BOTH `CallSafeWithin` and `CallSafe`! -/
 theorem lkVEnvCallSafeAdequate_of_subEnv_projection_bounded {ns : LkAccelNames}
     (P : LkSubEnvProjB (fun k => k ≤ 8) ns) (lkenv : LkEnv) :
     LkKernelStd3Sound ns lkenv (lkTrSubEnvGateB8 P lkenv) where
   gate_closedStd3 := fun _ _ ⟨hstd3, _⟩ => hstd3
-  sound_within := fun prog inBuf scrLen fuel h ⟨hstd3, h', ty', _, htyTr, htyB⟩ => by
+  sound_within := fun prog inBuf scrLen fuel h ⟨hstd3, hdom, h', ty', _, htyTr, htyB⟩ => by
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     have hsafe : LkEnvClosedSafeStd3 lkenvSub := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
     have hadeq := lkVEnvCallSafeAdequateB8_of_consistency (lkenv := lkenvSub)
-      (P.sub_wfB lkenvSub hsafe) (P.sub_faithful lkenvSub hsafe)
+      (P.sub_wfB lkenvSub hsafe hdom) (P.sub_faithful lkenvSub hsafe hdom)
     exact hadeq.within_adequate prog inBuf scrLen fuel h' ty' htyTr htyB
-  sound_safe := fun prog inBuf scrLen h ⟨hstd3, h', ty', _, htyTr, htyB⟩ => by
+  sound_safe := fun prog inBuf scrLen h ⟨hstd3, hdom, h', ty', _, htyTr, htyB⟩ => by
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     have hsafe : LkEnvClosedSafeStd3 lkenvSub := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
     have hadeq := lkVEnvCallSafeAdequateB8_of_consistency (lkenv := lkenvSub)
-      (P.sub_wfB lkenvSub hsafe) (P.sub_faithful lkenvSub hsafe)
+      (P.sub_wfB lkenvSub hsafe hdom) (P.sub_faithful lkenvSub hsafe hdom)
     exact hadeq.safe_adequate prog inBuf scrLen h' ty' htyTr htyB
 
 /-- **Unbounded Sub-Environment Projection Adequacy Theorem
@@ -1651,20 +1651,20 @@ theorem lkVEnvCallSafeAdequate_of_subEnv_projection (H : OmegaInaccessible)
     {ns : LkAccelNames} (P : LkSubEnvProjUnbounded ns) (lkenv : LkEnv) :
     LkKernelStd3Sound ns lkenv (lkTrSubEnvGate P lkenv) where
   gate_closedStd3 := fun _ _ ⟨hstd3, _⟩ => hstd3
-  sound_within := fun prog inBuf scrLen fuel h ⟨hstd3, h', ty', _, htyTr, hty⟩ => by
+  sound_within := fun prog inBuf scrLen fuel h ⟨hstd3, hdom, h', ty', _, htyTr, hty⟩ => by
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     have hsafe : LkEnvClosedSafeStd3 lkenvSub := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
     have hadeq := lkVEnvCallSafeAdequate_unbounded (lkenv := lkenvSub) H
-      (P.sub_wfHooks lkenvSub hsafe) (P.sub_faithful lkenvSub hsafe)
+      (P.sub_wfHooks lkenvSub hsafe hdom) (P.sub_faithful lkenvSub hsafe hdom)
     exact hadeq.within_adequate prog inBuf scrLen fuel h' ty'
-      (P.sub_wfHooks lkenvSub hsafe).toWFStd3 htyTr hty
-  sound_safe := fun prog inBuf scrLen h ⟨hstd3, h', ty', _, htyTr, hty⟩ => by
+      (P.sub_wfHooks lkenvSub hsafe hdom).toWFStd3 htyTr hty
+  sound_safe := fun prog inBuf scrLen h ⟨hstd3, hdom, h', ty', _, htyTr, hty⟩ => by
     let lkenvSub := lkEnvRestrictClosedStd3 lkenv h
     have hsafe : LkEnvClosedSafeStd3 lkenvSub := lkEnvRestrictClosedStd3_closedSafeStd3 hstd3
     have hadeq := lkVEnvCallSafeAdequate_unbounded (lkenv := lkenvSub) H
-      (P.sub_wfHooks lkenvSub hsafe) (P.sub_faithful lkenvSub hsafe)
+      (P.sub_wfHooks lkenvSub hsafe hdom) (P.sub_faithful lkenvSub hsafe hdom)
     exact hadeq.safe_adequate prog inBuf scrLen h' ty'
-      (P.sub_wfHooks lkenvSub hsafe).toWFStd3 htyTr hty
+      (P.sub_wfHooks lkenvSub hsafe hdom).toWFStd3 htyTr hty
 
 /-- End-to-end bounded (`Sort 0 .. Sort 8`, `0` `OmegaInaccessible`, `<= std3`) Mode-V top-spec
 theorem via coupled sub-environment projection `lkenv|_h → envSub`! -/
