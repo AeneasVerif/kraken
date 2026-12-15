@@ -136,19 +136,26 @@ def evalModWordOpsWith (pkg : ModWordPkg)
           0#outW
       evalModWordOpsWith pkg evalCallee myIdx (env.push ⟨outW, v⟩) rest
 
-/-- Denotational evaluator of a `ModWordPkg` (well-founded recursion on `idx`, since every valid
-call satisfies `calleeIdx < idx`). -/
+/-- Fuel-indexed structural helper for `ModWordPkg.evalFn` (zero `_unsafe_rec`). -/
+def ModWordPkg.evalFnAux (pkg : ModWordPkg) :
+    Nat → (idx : Nat) → BitVec (pkg.fns.getD idx default).inW →
+    BitVec (pkg.fns.getD idx default).outW
+  | 0, idx, _ => 0#(pkg.fns.getD idx default).outW
+  | fuel + 1, idx, inp =>
+    let f := pkg.fns.getD idx default
+    let env0 : Array (Σ w : Nat, BitVec w) := #[⟨f.inW, inp⟩]
+    let evalC (c : Nat) (v : BitVec (pkg.fns.getD c default).inW) :
+        BitVec (pkg.fns.getD c default).outW :=
+      if c < idx then pkg.evalFnAux fuel c v else 0#(pkg.fns.getD c default).outW
+    let env1 := evalModWordOpsWith pkg evalC idx env0 f.stmts.toList
+    lookupBv env1 f.outW f.outSlot
+
+/-- Denotational evaluator of a `ModWordPkg` (structural recursion on fuel `idx + 1`,
+since every valid call satisfies `calleeIdx < idx`). -/
 def ModWordPkg.evalFn (pkg : ModWordPkg) (idx : Nat)
     (inp : BitVec (pkg.fns.getD idx default).inW) :
     BitVec (pkg.fns.getD idx default).outW :=
-  let f := pkg.fns.getD idx default
-  let env0 : Array (Σ w : Nat, BitVec w) := #[⟨f.inW, inp⟩]
-  let evalC (c : Nat) (v : BitVec (pkg.fns.getD c default).inW) :
-      BitVec (pkg.fns.getD c default).outW :=
-    if _ : c < idx then pkg.evalFn c v else 0#(pkg.fns.getD c default).outW
-  let env1 := evalModWordOpsWith pkg evalC idx env0 f.stmts.toList
-  lookupBv env1 f.outW f.outSlot
-termination_by idx
+  pkg.evalFnAux (idx + 1) idx inp
 
 /-- Width-explicit cast-free wrapper around `ModWordPkg.evalFn` (equals `pkg.evalFn` directly
 whenever `(pkg.fns.getD idx default).inW = inW` and `.outW = outW`). -/
@@ -353,6 +360,39 @@ end
 
 public section
 
+private theorem evalModWordOpsWith_congr_lt (pkg : ModWordPkg)
+    (e1 e2 : (c : Nat) → BitVec (pkg.fns.getD c default).inW →
+      BitVec (pkg.fns.getD c default).outW)
+    (myIdx : Nat) (h : ∀ c, c < myIdx → ∀ v, e1 c v = e2 c v) :
+    ∀ (ops : List ModWordOp) (env : Array (Σ w : Nat, BitVec w)),
+      evalModWordOpsWith pkg e1 myIdx env ops = evalModWordOpsWith pkg e2 myIdx env ops
+  | [], _ => rfl
+  | .prim op :: rest, env =>
+      evalModWordOpsWith_congr_lt pkg e1 e2 myIdx h rest
+        (env.push ⟨op.outWidth, evalWordOp env op⟩)
+  | .call c inW outW argSlot :: rest, env => by
+      dsimp only [evalModWordOpsWith]
+      split
+      · rename_i hc
+        rw [h c hc]
+        exact evalModWordOpsWith_congr_lt pkg e1 e2 myIdx h rest _
+      · exact evalModWordOpsWith_congr_lt pkg e1 e2 myIdx h rest _
+
+private theorem evalFnAux_eq_of_lt (pkg : ModWordPkg) :
+    ∀ (f1 f2 idx : Nat) (inp : BitVec (pkg.fns.getD idx default).inW),
+      idx < f1 → idx < f2 → pkg.evalFnAux f1 idx inp = pkg.evalFnAux f2 idx inp
+  | 0, _, _, _, h1, _ => absurd h1 (Nat.not_lt_zero _)
+  | _ + 1, 0, _, _, _, h2 => absurd h2 (Nat.not_lt_zero _)
+  | k1 + 1, k2 + 1, idx, inp, h1, h2 => by
+      dsimp only [ModWordPkg.evalFnAux]
+      congr 1
+      apply evalModWordOpsWith_congr_lt
+      intro c hc v
+      simp only [hc, ↓reduceIte]
+      exact evalFnAux_eq_of_lt pkg k1 k2 c v
+        (Nat.lt_of_lt_of_le hc (Nat.le_of_lt_succ h1))
+        (Nat.lt_of_lt_of_le hc (Nat.le_of_lt_succ h2))
+
 /-- Unfolding equation for `ModWordPkg.evalFn`. -/
 theorem ModWordPkg.evalFn_unfold (pkg : ModWordPkg) (idx : Nat)
     (inp : BitVec (pkg.fns.getD idx default).inW) :
@@ -363,7 +403,12 @@ theorem ModWordPkg.evalFn_unfold (pkg : ModWordPkg) (idx : Nat)
           BitVec (pkg.fns.getD c default).outW :=
         if _ : c < idx then pkg.evalFn c v else 0#(pkg.fns.getD c default).outW
       lookupBv (evalModWordOpsWith pkg evalC idx env0 f.stmts.toList) f.outW f.outSlot := by
-  conv => lhs; unfold ModWordPkg.evalFn
+  conv => lhs; dsimp only [ModWordPkg.evalFn, ModWordPkg.evalFnAux]
+  congr 1
+  apply evalModWordOpsWith_congr_lt
+  intro c hc v
+  simp only [hc, ↓reduceIte, ↓reduceDIte]
+  exact evalFnAux_eq_of_lt pkg idx (c + 1) c v hc (Nat.lt_succ_self c)
 
 theorem checkModWordOpsWf_append (pkg : ModWordPkg) (myIdx : Nat) :
     ∀ (xs ys : List ModWordOp) (widths : Array Nat),
