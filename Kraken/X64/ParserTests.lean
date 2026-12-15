@@ -596,6 +596,59 @@ info: ⸨prog|
 #guard_msgs in
 #check include_x64 "Kraken/X64/Test/asm/test_nop.S"
 
+-- `stripDirectivesStrict` drops the semantics-free directives of compiler output and keeps labels.
+#guard Kraken.Parser.stripDirectivesStrict "
+  .text
+  .file \"f.c\"
+  .globl f # -- Begin function f
+  .type f,@function
+f:
+  .cfi_startproc
+  .loc 1 2 0 prologue_end
+.LBB0_1:
+  ret
+.Lfunc_end0:
+  .size f, .Lfunc_end0-f
+  .cfi_endproc
+  .ident \"clang (https://github.com/llvm/llvm-project.git)\"
+  .section .note.GNU-stack,\"\",@progbits
+  .addrsig
+  .addrsig_sym g
+" matches .ok "\n\n\n\n\nf:\n\n\n.LBB0_1:\n  ret\n.Lfunc_end0:\n\n\n\n\n\n\n"
+
+-- `stripDirectivesStrict` names every other directive, including alignment and data directives.
+#guard Kraken.Parser.stripDirectivesStrict "  .p2align 4, 0x90\nf:\n  ret\n  .section .rodata\n  .quad 1"
+  matches .error "line 1: unsupported directive: .p2align 4, 0x90
+line 4: unsupported directive: .section .rodata
+line 5: unsupported directive: .quad 1"
+
+-- A `.text` subsection can reorder the code.
+#guard Kraken.Parser.stripDirectivesStrict "  .text 1\n  nop"
+  matches .error "line 1: unsupported directive: .text 1"
+
+-- Statements after `.section .note.GNU-stack` are not in `.text`.
+#guard Kraken.Parser.stripDirectivesStrict "  .section .note.GNU-stack,\"\",@progbits\n  .text\n  nop"
+  matches .error "line 3: statement after .section .note.GNU-stack: nop"
+
+-- Directives that share a line with other statements are not dropped.
+#guard Kraken.Parser.stripDirectivesStrict "  .globl f; nop\nf: .p2align 4\n  nop; nop"
+  matches .error "line 1: directive on a line with other statements: .globl f; nop
+line 2: directive on a line with other statements: f: .p2align 4"
+
+-- Debug and call frame information directives that define symbols are not dropped.
+#guard Kraken.Parser.stripDirectivesStrict "  .loc 1 1 0 view .Lview\n  .cfi_label .Lcfi"
+  matches .error "line 1: unsupported directive: .loc 1 1 0 view .Lview
+line 2: unsupported directive: .cfi_label .Lcfi"
+
+-- Labels can have whitespace before the colon, and lines can end with CRLF.
+#guard Kraken.Parser.stripDirectivesStrict "  .text\r\n.Lfoo :\r\n  nop\r\n"
+  matches .ok "\n.Lfoo :\r\n  nop\r\n"
+
+-- Callers can drop more directives than the semantics-free ones.
+#guard Kraken.Parser.stripDirectivesStrict "  .p2align 4, 0x90\nf:\n  ret"
+  (fun d => Kraken.Parser.isSemanticsFreeDirective d || d.startsWith ".p2align")
+  matches .ok "\nf:\n  ret"
+
 /--
 info: ⸨prog|
   aa.1.aa.1:
