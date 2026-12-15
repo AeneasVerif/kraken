@@ -630,7 +630,7 @@ and `DefEq`. -/
   , e "lk_defn_val_safety" t1 [i32], e "lk_induct_val_ctors" t1 t1
   , e "lk_cinfo_val" t1 t1, e "lk_cinfo_lparams" t1 t1, e "lk_cinfo_type" t1 t1
   , e "lk_list_length" t1 t1, e "lk_cinfo_is_unsafe" t1 [i32], e "lk_cinfo_is_defn" t1 [i32]
-  , e "lk_env_is_quot_init" t1 [i32], e "lk_env_find" t3 t1
+  , e "lk_env_is_quot_init" t1 [i32], e "lk_env_find_rt" t4 t1
   , e "lk_str_lit_to_ctor" t2 t1, e "lk_is_str_oflist_app" t1 [i32]
   , e "lk_expr_map_find" t4 t1, e "lk_expr_map_insert" t5 [i32]
   , e "lk_expr_pset_contains" t5 [i32], e "lk_expr_pset_insert" t5 [i32]

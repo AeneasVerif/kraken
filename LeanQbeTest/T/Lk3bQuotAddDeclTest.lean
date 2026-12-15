@@ -197,7 +197,10 @@ extern u64 lk_box(u64 n);
 extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u32 lk_obj_tag(u64 o);
+extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
 extern u64 lk_ctor_get(u64 o, u32 i);
+extern void lk_ctor_set(u64 o, u32 i, u64 v);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
 extern u64 lk_list_length(u64 xs);
 extern u64 lk_level_mk_one(LkRuntime *rt);
@@ -208,6 +211,8 @@ extern u64 lk_expr_mk_fvar(LkRuntime *rt, u64 nm);
 extern u64 lk_expr_mk_mvar(LkRuntime *rt, u64 nm);
 extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
 extern u64 lk_expr_mk_app(LkRuntime *rt, u64 f, u64 a);
+extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 nm, u64 ty, u64 body, u32 bi);
+extern u64 lk_expr_mk_let(LkRuntime *rt, u64 nm, u64 ty, u64 val, u64 body, u32 nd);
 extern u32 lk_expr_binder_info(u64 e);
 extern u64 lk_cval_mk(LkRuntime *rt, u64 nm, u64 lps, u64 ty);
 extern u64 lk_ax_val_mk(LkRuntime *rt, u64 cv, u32 iu);
@@ -247,6 +252,9 @@ extern u32 lk_check_name(void *pool, LkEnv *env, u64 nm);
 extern u32 lk_check_dup_univ_params(void *pool, u64 lps);
 extern u32 lk_check_no_mvar_no_fvar(u64 e);
 extern u32 lk_check_no_loose_bvars(u64 e);
+extern u64 lk_level_check_with_vis(LkRuntime *rt, BiPool *pool, LkHashMap *vis, u64 l, u64 lps);
+extern u64 lk_level_check_structural(LkRuntime *rt, BiPool *pool, u64 l, u64 lparams);
+extern u32 lk_expr_check_structural(LkRuntime *rt, u64 e);
 extern u32 lk_env_add_decl(LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 check,
                            LkAddDeclTcOps *ops);
 
@@ -513,6 +521,121 @@ u64 lk3b_test_add_decl(u64 arena, u64 arena_len) {
   if (lk_check_no_mvar_no_fvar(e_lmv) != LK_ERR_DECL_HAS_MVARS) { return 208ULL; }
   if (lk_check_no_loose_bvars(prop) != LK_ERR_OK) { return 209ULL; }
   if (lk_check_no_loose_bvars(e_bv0) != LK_ERR_DECL_HAS_LOOSE_BVARS) { return 210ULL; }
+  /* 1b. TCB-P0-2 negative regressions: forged `.olean` `Expr.Data = 0` / `Level.Data = 0`! */
+  lk_inc(nm_a);
+  u64 f_fv = lk_expr_mk_fvar(rt, nm_a);
+  lk_ctor_set_uint64(f_fv, 8u, 0ULL); /* forge `hasFVar = 0`! */
+  if (lk_check_no_mvar_no_fvar(f_fv) != LK_ERR_DECL_HAS_FVARS) { return 260ULL; }
+  if (lk_expr_check_structural(rt, f_fv) != LK_ERR_DECL_HAS_FVARS) { return 261ULL; }
+  /* Nested Panelist-3 exploit: `let x : Prop := Prop; Prop (fvar a [Data=0])` -> Data=0! */
+  lk_inc(prop);
+  u64 f_app = lk_expr_mk_app(rt, prop, f_fv);
+  lk_inc(nm_a); lk_inc(prop); lk_inc(prop);
+  u64 f_let = lk_expr_mk_let(rt, nm_a, prop, prop, f_app, 0u);
+  if (lk_expr_check_structural(rt, f_let) != LK_ERR_DECL_HAS_FVARS) { return 262ULL; }
+  lk_inc(nm_a); lk_inc(prop);
+  u64 d_forged = lk_decl_mk_defn(rt, lk_defn_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, prop),
+    f_let, LK_RH_OPAQUE, LK_SAFETY_SAFE, LK_LIST_NIL));
+  if (lk_env_add_decl(rt, (void *)0, env, d_forged, 1u, ops) != LK_ERR_DECL_HAS_FVARS) {
+    return 263ULL;
+  }
+  (void)lk_dec(rt, d_forged);
+  /* Forged nested `Level.mvar` with `Level.Data = 0` inside `Sort` (`Expr.Data = 0`) */
+  lk_inc(nm_u);
+  u64 lmv_f = lk_level_mk_mvar(rt, nm_u);
+  lk_ctor_set_uint64(lmv_f, 8u, 0ULL);
+  u64 s_lmv_f = lk_expr_mk_sort(rt, lmv_f);
+  if (lk_expr_check_structural(rt, s_lmv_f) != LK_ERR_DECL_HAS_MVARS) { return 264ULL; }
+  (void)lk_dec(rt, s_lmv_f);
+  /* Forged loose `Expr.bvar 1` under 1 `lam` with `Expr.Data = 0` (`looseBVarRange = 0`) */
+  u64 f_bv1 = lk_expr_mk_bvar(rt, lk_box(1ULL));
+  lk_ctor_set_uint64(f_bv1, 8u, 0ULL);
+  if (lk_check_no_loose_bvars(f_bv1) != LK_ERR_DECL_HAS_LOOSE_BVARS) { return 265ULL; }
+  lk_inc(nm_a); lk_inc(prop);
+  u64 f_lam = lk_expr_mk_lam(rt, nm_a, prop, f_bv1, 0u);
+  if (lk_expr_check_structural(rt, f_lam) != LK_ERR_OTHER) { return 266ULL; }
+  (void)lk_dec(rt, f_lam);
+  /* Forged `Level.param` with `Level.Data = 0` (`has_param = 0`) inside `Sort` */
+  lk_inc(nm_u);
+  u64 lp_f = lk_level_mk_param(rt, nm_u);
+  lk_ctor_set_uint64(lp_f, 8u, 0ULL);
+  u64 s_lp_f = lk_expr_mk_sort(rt, lp_f);
+  if (lk_expr_check_structural(rt, s_lp_f) != LK_ERR_OTHER) { return 267ULL; }
+  (void)lk_dec(rt, s_lp_f);
+  /* 1c. P1-2/P1-3/P2-2: truncated Expr, cyclic lists, bad Lit, null Const, null rt */
+  u64 trunc_e = lk_alloc_ctor(rt, LK_EXPR_SORT, 1u, 0u);
+  lk_ctor_set(trunc_e, 0u, LK_LEVEL_ZERO);
+  if (lk_check_no_mvar_no_fvar(trunc_e) != LK_ERR_OTHER) { return 268ULL; }
+  if (lk_check_no_loose_bvars(trunc_e) != LK_ERR_OTHER) { return 269ULL; }
+  if (lk_expr_check_structural(rt, trunc_e) != LK_ERR_OTHER) { return 270ULL; }
+  lk_inc(nm_a);
+  u64 d_trunc = lk_decl_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, trunc_e), 0u));
+  if (lk_env_add_decl(rt, (void *)0, env, d_trunc, 1u, ops) != LK_ERR_OTHER) { return 271ULL; }
+  (void)lk_dec(rt, d_trunc);
+  /* Forged Expr.lit: bad tag=2, scalar String payload, non-MPZ Nat payload */
+  u64 bad_lit1 = lk_alloc_ctor(rt, 2u, 1u, 0u);
+  lk_ctor_set(bad_lit1, 0u, lk_box(0ULL));
+  u64 e_blit1 = lk_alloc_ctor(rt, LK_EXPR_LIT, 1u, 8u);
+  lk_ctor_set(e_blit1, 0u, bad_lit1);
+  lk_ctor_set_uint64(e_blit1, 8u, 0ULL);
+  if (lk_expr_check_structural(rt, e_blit1) != LK_ERR_OTHER) { return 272ULL; }
+  (void)lk_dec(rt, e_blit1);
+  u64 bad_lit2 = lk_alloc_ctor(rt, 1u, 1u, 0u);
+  lk_ctor_set(bad_lit2, 0u, lk_box(0ULL));
+  u64 e_blit2 = lk_alloc_ctor(rt, LK_EXPR_LIT, 1u, 8u);
+  lk_ctor_set(e_blit2, 0u, bad_lit2);
+  lk_ctor_set_uint64(e_blit2, 8u, 0ULL);
+  if (lk_expr_check_structural(rt, e_blit2) != LK_ERR_OTHER) { return 273ULL; }
+  (void)lk_dec(rt, e_blit2);
+  lk_inc(prop);
+  u64 bad_lit3 = lk_alloc_ctor(rt, 0u, 1u, 0u);
+  lk_ctor_set(bad_lit3, 0u, prop);
+  u64 e_blit3 = lk_alloc_ctor(rt, LK_EXPR_LIT, 1u, 8u);
+  lk_ctor_set(e_blit3, 0u, bad_lit3);
+  lk_ctor_set_uint64(e_blit3, 8u, 0ULL);
+  if (lk_expr_check_structural(rt, e_blit3) != LK_ERR_OTHER) { return 274ULL; }
+  (void)lk_dec(rt, e_blit3);
+  /* Forged Expr.const with null Name (0ULL) */
+  u64 bad_cnull = lk_alloc_ctor(rt, LK_EXPR_CONST, 2u, 8u);
+  lk_ctor_set(bad_cnull, 0u, 0ULL);
+  lk_ctor_set(bad_cnull, 1u, LK_LIST_NIL);
+  lk_ctor_set_uint64(bad_cnull, 16u, 0ULL);
+  if (lk_expr_check_structural(rt, bad_cnull) != LK_ERR_OTHER) { return 275ULL; }
+  lk_ctor_set(bad_cnull, 0u, LK_NAME_ANON);
+  (void)lk_dec(rt, bad_cnull);
+  /* Forged cyclic `us` list (1-cycle & 2-cycle) in Expr.const */
+  u64 cyc1 = lk_list_cons(rt, LK_LEVEL_ZERO, LK_LIST_NIL);
+  lk_ctor_set(cyc1, 1u, cyc1);
+  lk_inc(nm_a);
+  u64 e_cyc1 = lk_alloc_ctor(rt, LK_EXPR_CONST, 2u, 8u);
+  lk_ctor_set(e_cyc1, 0u, nm_a);
+  lk_ctor_set(e_cyc1, 1u, cyc1);
+  lk_ctor_set_uint64(e_cyc1, 16u, 0ULL);
+  if (lk_expr_check_structural(rt, e_cyc1) != LK_ERR_OTHER) { return 276ULL; }
+  u64 cyc2 = lk_list_cons(rt, LK_LEVEL_ZERO, cyc1);
+  lk_ctor_set(cyc1, 1u, cyc2);
+  lk_ctor_set(e_cyc1, 1u, cyc2);
+  if (lk_expr_check_structural(rt, e_cyc1) != LK_ERR_OTHER) { return 277ULL; }
+  lk_ctor_set(cyc1, 1u, LK_LIST_NIL);
+  (void)lk_dec(rt, e_cyc1);
+  /* Forged cyclic `lparams` list & non-nil scalar tail (3ULL) in lk_level_check_structural */
+  lk_inc(nm_u);
+  u64 lp_u = lk_level_mk_param(rt, nm_u);
+  lk_inc(nm_v);
+  u64 cyc_lp = lk_list_cons(rt, nm_v, LK_LIST_NIL);
+  lk_ctor_set(cyc_lp, 1u, cyc_lp);
+  if (lk_level_check_structural(rt, (BiPool *)0, lp_u, cyc_lp) != LK_LEVEL_STRUCT_BAD) {
+    return 278ULL;
+  }
+  lk_ctor_set(cyc_lp, 1u, 3ULL);
+  if (lk_level_check_structural(rt, (BiPool *)0, lp_u, cyc_lp) != LK_LEVEL_STRUCT_BAD) {
+    return 279ULL;
+  }
+  lk_ctor_set(cyc_lp, 1u, LK_LIST_NIL);
+  (void)lk_dec(rt, cyc_lp);
+  (void)lk_dec(rt, lp_u);
+  if (lk_level_check_with_vis((LkRuntime *)0, (BiPool *)0, (LkHashMap *)0, LK_LEVEL_ZERO, 0ULL) !=
+      LK_LEVEL_STRUCT_OOM) { return 280ULL; }
   /* 2. add_axiom (safe -> safety=1, dup rejected) */
   lk_inc(nm_a); lk_inc(prop);
   u64 d_ax = lk_decl_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, prop), 0u));

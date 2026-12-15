@@ -697,11 +697,25 @@ u64 lk3a_test_up_import_obj(u64 arena, u64 arena_len) {
   if (lk_up_import_obj(rt, fbad) != 0ULL || rt->live_objs != 0ULL) {
     return 208ULL;
   }
-  /* 5. P0-A2: fail-closed when foreign ctor scalar_sz > LK_MAX_CTOR_SCALARS_SIZE (1023u) */
-  u64 fovf = lk3a_bump_alloc(fcur, 1040ULL);
-  *(u64 *)fovf = 1ULL | (1032ULL << 32ULL) | (0ULL << 48ULL) | (0ULL << 56ULL);
-  if (lk_up_import_obj(rt, fovf) != 0ULL || rt->live_objs != 0ULL) {
+  /* 5. P2-01 / P0-A2: aligned `raw_sc = 1024` (from `scalar_sz` in `1017..1023`) is accepted
+   * cleanly with all 1024 scalar bytes preserved, while `raw_sc = 1032 > 1024` fails closed! */
+  u64 f1024 = lk3a_bump_alloc(fcur, 1032ULL);
+  *(u64 *)f1024 = 1ULL | (1032ULL << 32ULL) | (0ULL << 48ULL) | (0ULL << 56ULL);
+  *(u8 *)(f1024 + 8ULL) = (u8)0xA5u;
+  *(u8 *)(f1024 + 8ULL + 1023ULL) = (u8)0x5Au;
+  u64 i1024 = lk_up_import_obj(rt, f1024);
+  if (i1024 == 0ULL || i1024 == f1024 || *(u8 *)(i1024 + 8ULL) != (u8)0xA5u ||
+      *(u8 *)(i1024 + 8ULL + 1023ULL) != (u8)0x5Au) {
     return 209ULL;
+  }
+  (void)lk_dec(rt, i1024);
+  if (rt->live_objs != 0ULL) {
+    return 219ULL;
+  }
+  u64 fovf = lk3a_bump_alloc(fcur, 1048ULL);
+  *(u64 *)fovf = 1ULL | (1040ULL << 32ULL) | (0ULL << 48ULL) | (0ULL << 56ULL);
+  if (lk_up_import_obj(rt, fovf) != 0ULL || rt->live_objs != 0ULL) {
+    return 229ULL;
   }
   /* 6. P1-12: signed negative `LeanMPZ` (`mp_size < 0`) preserved cleanly on ingress (both
    * 1-limb small-magnitude `-(2^31+1)` and 2-limb multi-word negative MPZ) with `live_objs == 0`,
@@ -1206,7 +1220,7 @@ u64 lk3a_test_p0_whnf_fidelity(u64 arena, u64 arena_len) {
 "
 
 private def lk3aTestMod : LeanQbe.T.Module :=
-  { fns := lkEnvFullMod.fns ++ lkEnvRt_fns ++ lk3aDrvUp_fns ++ lk3aDrvP0_fns
+  { fns := lkEnvFullMod.fns ++ lk3aDrvUp_fns ++ lk3aDrvP0_fns
     externs := []
     exits := [] }
 
