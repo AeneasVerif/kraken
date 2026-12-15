@@ -85,7 +85,7 @@ private theorem wlWrMem_of_flat {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
       F hp h ⋆ R) m) :
     WlWrMem h.tarjan_mark h.tarjan_reach wl wr (WlWrRestMem hp h vs0 F R) m := by
   dsimp only [WlWrMem, WlWrRestMem, ReorderFlatMem, FullHdr.At] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private theorem flat_of_wlWrMem {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
     {wl wr : List (BitVec 64)} {F : ReorderExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
@@ -94,7 +94,7 @@ private theorem flat_of_wlWrMem {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
       vs0.wsort vs0.q_prev vs0.q_next vs0.q_stamp wl wr vs0.score vs0.heap vs0.pos ⋆
       F hp h ⋆ R) m := by
   dsimp only [WlWrMem, WlWrRestMem, ReorderFlatMem, FullHdr.At] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private def WlWrInv (tmkPtr trcPtr : BitVec 64) (tmkLen trcLen : Nat)
     (Rw : Mem 64 → Prop) (mw : Mem 64) : Prop :=
@@ -124,7 +124,7 @@ private theorem watchScanMem_of_flat {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVa
     WatchScanMem h.values h.flags h.watch_stk h.tarjan_mark h.tarjan_reach
       vs0.values vs0.flags vs0.watch_stk wl wr (WatchRestMem hp h vs0 F R) m := by
   dsimp only [WatchScanMem, WatchRestMem, ReorderFlatMem, FullHdr.At] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private theorem flat_of_watchScanMem {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
     {wl wr : List (BitVec 64)} {F : ReorderExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
@@ -134,7 +134,7 @@ private theorem flat_of_watchScanMem {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVa
       vs0.wsort vs0.q_prev vs0.q_next vs0.q_stamp wl wr vs0.score vs0.heap vs0.pos ⋆
       F hp h ⋆ R) m := by
   dsimp only [WatchScanMem, WatchRestMem, ReorderFlatMem, FullHdr.At] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private def WatchWInv (valsPtr flagsPtr wstkPtr tmkPtr trcPtr : BitVec 64)
     (vals : List (BitVec 8)) (flags wstk : List (BitVec 32))
@@ -162,7 +162,7 @@ private theorem step_store_wl {Γ : Env} {Q : Post [i64]} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i m' pk _ hpk hm'
-      exact ⟨pk, wr, hpk.trans hwl, hwr, by dsimp only [WatchScanMem]; framecalc using hm'⟩
+      exact ⟨pk, wr, hpk.trans hwl, hwr, by dsimp only [WatchScanMem]; fperm hm'⟩
 
 /-- Store `nw` into `wr[idx]` and jump to `J ()` inside the 5-array `WatchScanMem`. -/
 private theorem step_store_wr {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -183,7 +183,7 @@ private theorem step_store_wr {Γ : Env} {Q : Post [i64]} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i m' pk _ hpk hm'
-      exact ⟨wl, pk, hwl, hpk.trans hwr, by dsimp only [WatchScanMem]; framecalc using hm'⟩
+      exact ⟨wl, pk, hwl, hpk.trans hwr, by dsimp only [WatchScanMem]; fperm hm'⟩
 
 /-! ## 2. Loop 3 Binary-Watch Inner Loop (`reorder_loop3_watch_wp`) -/
 
@@ -399,7 +399,7 @@ private theorem reorder_loop4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · ftactic =>
                   rename_i m_wl pk_wl _ hpk_wl hm_wl
                   exact ⟨by pruned_omega, pk_wl, wr4, hpk_wl.trans hwl4, hwr4,
-                    by dsimp only [WlWrMem]; framecalc using hm_wl⟩)
+                    by dsimp only [WlWrMem]; fperm hm_wl⟩)
           (fun Jt hJt => by
             sym =>
               fsteps_nogrp
@@ -585,7 +585,7 @@ public theorem kissat_reorder_impl_wp_framed {Γ : Env} {F : ReorderExtraFrame}
             have hz1 : (z + 1).toNat = z.toNat + 1 := bv64_add1_toNat (by pruned_omega)
             rename_i m_wl pk_wl _ hpk_wl hm_wl m_wr pk_wr _ hpk_wr hm_wr
             exact ⟨by pruned_omega, pk_wl, pk_wr, hpk_wl.trans hwl1,
-              hpk_wr.trans hwr1, by dsimp only [WlWrMem]; framecalc using hm_wr⟩
+              hpk_wr.trans hwr1, by dsimp only [WlWrMem]; fperm hm_wr⟩
         · ftactic =>
             have hm1 := flat_of_wlWrMem hm1_w
             refine wp_join_group (ts := [i64])

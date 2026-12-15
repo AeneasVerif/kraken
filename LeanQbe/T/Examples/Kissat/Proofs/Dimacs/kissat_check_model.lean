@@ -30,10 +30,12 @@ private theorem loadVal_dimacs_cur (d : KissatDimacs) (d_ptr : BitVec 64)
     (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (Eq (d.At d_ptr) ⋆ R) m) :
     loadVal m i64 (d_ptr + 16#64) = some d.cur := by
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 (d_ptr + 16#64) d.cur ⋆ F) m := by
-    framecalc using hm
-  obtain ⟨F, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hm_c : (bytes d_ptr d.toBytes ⋆ R) m := hm
+  rw [FC.bytes_slice d_ptr d.toBytes 16 8 (by rw [KissatDimacs.toBytes_length]; decide)
+    (by rw [KissatDimacs.toBytes_length]; decide), KissatDimacs.slice_cur] at hm_c
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64)
+    (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l,
+      Std.ExtHashMap.sep_comm_l] at hm_c; exact hm_c) (by decide)
 
 private theorem vals_load_eq {valsBytes : List UInt8} {l mv : Nat}
     (hl1 : l < 2 * mv) (hmv : mv < dimacsBound) (hvl : 2 * mv ≤ valsBytes.length) :
@@ -113,7 +115,7 @@ public theorem kissat_check_model_wp (Γ : Env)
       refine wp_call_of_spec _ _ ?_
       dsimp only [LeanQbe.T.vals, Arg.val]
       apply hHdr
-      · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by framecalc, ?_⟩
+      · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by fperm, ?_⟩
         cases hph : parseHeader bs with
         | none =>
           rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
@@ -124,7 +126,7 @@ public theorem kissat_check_model_wp (Γ : Env)
             fsteps
             ftactic =>
               refine hQ 0#64 d' m' rfl ?_
-              framecalc using hm'
+              fperm hm'
         | some p =>
           rcases p with ⟨mv, nc, rest⟩
           intro j0 m0 hmv_b hnc_b hj0l hdrop0 hm0
@@ -140,7 +142,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                 rw [show runKissatCheckModel bs valsBytes mv_max_v.toNat = false from by
                   simp [runKissatCheckModel, hph, hgt]] at hQ
                 refine hQ 0#64 d0 m0 rfl ?_
-                framecalc using hm0
+                fperm hm0
             · ftactic =>
                 have hle : mv ≤ mv_max_v.toNat := by
                   unfold dimacsBound at hmv_b; grind (instances := 0)
@@ -166,7 +168,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                     fsteps
                     ftactic =>
                       refine ⟨0, j0, d0.val, Nat.zero_le _, hj0l, rfl, by simp, ?_⟩
-                      framecalc using hm0
+                      fperm hm0
                 · subst hi_eq
                   rw [Blocks.get_here]; dsimp only
                   sym =>
@@ -210,7 +212,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                   { d0 with
                                     cur := cnf_ptr + BitVec.ofNat 64 j',
                                     val := curVal' } _ rfl ?_
-                                framecalc using hm_br
+                                fperm hm_br
                           | true =>
                             simp only [↓reduceIte] at hbr
                             sym =>
@@ -253,7 +255,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                   val := curVal' }
                               have hl := loadVal_dimacs_cur dj d_ptr
                                 (bytes cnf_ptr bs ⋆ bytes vals_ptr valsBytes ⋆ R) mI
-                                (by framecalc)
+                                (by fperm)
                               rw [hl]; rfl
                             sym =>
                               fsteps_nogrp
@@ -265,7 +267,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                       cur := cnf_ptr + BitVec.ofNat 64 j',
                                       val := curVal' },
                                     cnf_ptr, bs, j', bytes vals_ptr valsBytes ⋆ R,
-                                    rfl, rfl, hbound, hj'l, by framecalc, ?_⟩
+                                    rfl, rfl, hbound, hj'l, by fperm, ?_⟩
                                   have hcva :
                                       checkClauseValsAux ((bs.drop j').length + 1)
                                         mv valsBytes sat (bs.drop j') =
@@ -292,7 +294,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                       ftactic =>
                                         refine hQ 0#64
                                           { d0 with cur := cur', val := val' } m' rfl ?_
-                                        framecalc using hm'
+                                        fperm hm'
                                   | endClause rest' =>
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     rw [hic] at hstep_chk
@@ -303,7 +305,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                       ftactic =>
                                         refine ⟨j'', 0#64, hj''l, ?_, ?_⟩
                                         · cases sat <;> simp [hstep_chk, hdrop'']
-                                        · framecalc using hm''
+                                        · fperm hm''
                                   | lit l rest' =>
                                     rw [hcva, hn] at hic; dsimp only at hic
                                     intro j'' m'' hl1 hl2 hjj'' hj''l hdrop'' hm''
@@ -330,7 +332,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                                   have hl := loadVal_dimacs_cur d'' d_ptr
                                                     (bytes cnf_ptr bs ⋆
                                                       bytes vals_ptr valsBytes ⋆ R)
-                                                    m_g (by framecalc using hm'')
+                                                    m_g (by fperm hm'')
                                                   rw [hl]; rfl
                                                 rw [hload_j', hload_j'']; grind (instances := 0)
                                             · ftactic =>
@@ -347,7 +349,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                                     (by simp only [List.length_drop]; omega)
                                                 refine ⟨j'', BitVec.ofNat 64 l, by omega, hj''l,
                                                   hic', ?_⟩
-                                                framecalc using hm''
+                                                fperm hm''
                                         · intro Js hJs
                                           sym =>
                                             fsteps_nogrp
@@ -416,7 +418,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                               cur := cnf_ptr + BitVec.ofNat 64 j,
                               val := curVal }.At d_ptr) ⋆
                               bytes vals_ptr valsBytes ⋆ R,
-                            rfl, rfl, hbound, hjl, by framecalc, fun j_end hij' hj'l hdrop' => ?_⟩
+                            rfl, rfl, hbound, hjl, by fperm, fun j_end hij' hj'l hdrop' => ?_⟩
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
@@ -433,7 +435,7 @@ public theorem kissat_check_model_wp (Γ : Env)
                                   { d0 with
                                     cur := cnf_ptr + BitVec.ofNat 64 j_end,
                                     val := curVal } _ rfl ?_
-                                framecalc
+                                fperm
                             · ftactic =>
                                 have heq : j_end = bs.length := by grind (instances := 0)
                                 have hemp : (skipWsComments (bs.drop j)).isEmpty = true := by
@@ -443,6 +445,6 @@ public theorem kissat_check_model_wp (Γ : Env)
                                   { d0 with
                                     cur := cnf_ptr + BitVec.ofNat 64 j_end,
                                     val := curVal } _ rfl ?_
-                                framecalc
+                                fperm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dimacs

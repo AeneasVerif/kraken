@@ -61,36 +61,36 @@ private theorem cntFix_mono (vals : List (BitVec 8)) (lvl : List (BitVec 32))
 private theorem cre_focus_hdr {H A1 A2 A3 A4 R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ R) m) :
     (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) m := by
-  framecalc
+  fperm
 
 private theorem cre_unfocus_hdr {H A1 A2 A3 A4 R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) m) :
     (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ R) m := by
-  framecalc
+  fperm
 
 private theorem cre_to_l1 {H A1 A2 A3 A4 R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) m) :
     (A1 ⋆ (A2 ⋆ (H ⋆ (A3 ⋆ (A4 ⋆ R))))) m := by
-  framecalc
+  fperm
 
 private theorem cre_to_l2 {H A1 A2 A3 A4 R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) m) :
     (A1 ⋆ (A2 ⋆ (A4 ⋆ (A3 ⋆ (H ⋆ R))))) m := by
-  framecalc
+  fperm
 
 private theorem cre_l2_to_tag {A1 A2 A4 A3 H R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A1 ⋆ (A2 ⋆ (A4 ⋆ (A3 ⋆ (H ⋆ R))))) m) :
     (A4 ⋆ (A3 ⋆ (H ⋆ (A1 ⋆ (A2 ⋆ R))))) m := by
-  framecalc
+  fperm
 
 private theorem cre_tag_to_l3 {A4 A3 Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (A4 ⋆ (A3 ⋆ Rest)) m) : (A3 ⋆ (A4 ⋆ Rest)) m := by
-  framecalc
+  fperm
 
 private theorem cre_l3_to_exit {A3 A4 H A1 A2 R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A3 ⋆ (A4 ⋆ (H ⋆ (A1 ⋆ (A2 ⋆ R))))) m) :
     (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) m := by
-  framecalc
+  fperm
 
 /-! ## Sub-AST Extraction -/
 
@@ -339,10 +339,10 @@ private theorem creL2In_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 
               fsteps
               · ftactic =>
                   rename_i mJ extJ hpk hlenJ hmJ
-                  exact ⟨by rw [hp1_eq, ite_eq_left hnz2], extJ, hlenJ, by framecalc using hmJ⟩
+                  exact ⟨by rw [hp1_eq, ite_eq_left hnz2], extJ, hlenJ, fperm% hmJ⟩
               · ftactic =>
                   rename_i mJ extJ hpk hlenJ hmJ
-                  exact ⟨by rw [hp1_eq, ite_eq_left hnz2], extJ, hlenJ, by framecalc using hmJ⟩
+                  exact ⟨by rw [hp1_eq, ite_eq_left hnz2], extJ, hlenJ, fperm% hmJ⟩
         · ftactic =>
             have hsext :
                 BitVec.signExtend 32 (vals[(v2 <<< (1 : BitVec 64)).toNat]'h2v2_lt) = 0#32 := by
@@ -468,7 +468,7 @@ private theorem creL3In_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 
     fsteps_nogrp
     ftactic =>
       rename_i m3' ext3' _ hlen3' hm3'
-      exact hk ext3' m3' hp3_1_eq hnv1_eq hlen3' (by framecalc using hm3')
+      exact hk ext3' m3' hp3_1_eq hnv1_eq hlen3' (fperm% hm3')
 
 private theorem creG3_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
     {hp ncv p_ws2 p_ext p_init : BitVec 64} {p0 : Nat}
@@ -518,7 +518,7 @@ private theorem creExit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 
   unfold creExit
   sym =>
     fsteps_nogrp
-    ftactic => framecalc
+    ftactic => fperm
 
 /-- Canonical FrameCalc WP proof for `kissat_compact_record_extend`. -/
 public theorem kissat_compact_record_extend_wp (Γ : Env) :

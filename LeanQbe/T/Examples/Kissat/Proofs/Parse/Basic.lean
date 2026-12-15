@@ -75,7 +75,7 @@ public theorem parseClauseMem_carve_sub (sub : List ArrayFieldTag)
       (ArrSet h (parseClauseArrs.filter (· ∉ sub)) vs ⋆ Rest)) m := by
   unfold ParseClauseMem at hm
   rw [ArrSet.carve sub hsub parseClauseArrs_nodup hnd] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem parseClauseMem_merge_sub (sub : List ArrayFieldTag)
     (hsub : sub ⊆ parseClauseArrs) (hnd : sub.Nodup) (hp : BitVec 64) {h h' : FullHdr}
@@ -93,8 +93,7 @@ public theorem parseClauseMem_merge_sub (sub : List ArrayFieldTag)
       simp only [List.mem_filter, decide_eq_true_eq] at ha
       exact (mergeArrVals_not_mem ha.2).symm
   unfold ParseClauseMem
-  rw [← ArrSet.merge sub hsub parseClauseArrs_nodup hnd, ← h1, ← h2]
-  framecalc using hm'
+  rw [← ArrSet.merge sub hsub parseClauseArrs_nodup hnd, ← h1, ← h2]; fperm hm'
 
 public theorem parseM6Mem_carve_sub (sub : List ArrayFieldTag)
     (hsub : sub ⊆ parseArrs) (hnd : sub.Nodup) (hp : BitVec 64) (h : FullHdr)
@@ -104,7 +103,7 @@ public theorem parseM6Mem_carve_sub (sub : List ArrayFieldTag)
       (ArrSet h (parseArrs.filter (· ∉ sub)) vs ⋆ Rest)) m := by
   unfold ParseM6Mem at hm
   rw [ArrSet.carve sub hsub parseArrs_nodup hnd] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem parseM6Mem_merge_sub (sub : List ArrayFieldTag)
     (hsub : sub ⊆ parseArrs) (hnd : sub.Nodup) (hp : BitVec 64) {h h' : FullHdr}
@@ -123,8 +122,7 @@ public theorem parseM6Mem_merge_sub (sub : List ArrayFieldTag)
       simp only [List.mem_filter, decide_eq_true_eq] at ha
       exact (mergeArrVals_not_mem ha.2).symm
   unfold ParseM6Mem
-  rw [← ArrSet.merge sub hsub parseArrs_nodup hnd, ← h1, ← h2]
-  framecalc using hm'
+  rw [← ArrSet.merge sub hsub parseArrs_nodup hnd, ← h1, ← h2]; fperm hm'
 
 /-! ## 2. `FullHdr.At` ↔ `KissatDimacs.At` Splitting & Pure Helpers -/
 

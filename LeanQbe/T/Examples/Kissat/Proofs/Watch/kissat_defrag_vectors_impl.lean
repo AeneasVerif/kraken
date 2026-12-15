@@ -73,14 +73,14 @@ private theorem defragNoHdr_of_full {hp : BitVec 64} {h : FullHdr}
     (hm : DefragFullMem hp h wvec wstk wsort R m) :
     DefragNoHdrMem hp h wvec wstk wsort R m := by
   dsimp only [DefragFullMem] at hm; unfold DefragNoHdrMem DefragHdrTail
-  exact by framecalc using hm
+  fperm hm
 
 private theorem defragFull_of_noHdr {hp : BitVec 64} {h : FullHdr}
     {wvec wstk wsort : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : DefragNoHdrMem hp h wvec wstk wsort R m) :
     DefragFullMem hp h wvec wstk wsort R m := by
   unfold DefragNoHdrMem DefragHdrTail at hm; dsimp only [DefragFullMem]
-  exact by framecalc using hm
+  fperm hm
 
 private abbrev DefragSortPost (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (wvec1 : List (BitVec 32)) (n : Nat)
@@ -262,8 +262,7 @@ private theorem defrag_radix1_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     defrag_radix_keys hwv1 hb.cur_vars_le hoff1 hcov1 hkeys_m, ?_, ?_⟩
   · dsimp only [DefragNoHdrMem] at hm1
     rw [defrag_wsort_split4 (ws := wsort1) (by rw [hws1]; exact h2n_le)] at hm1
-    rw [hp1, hp2]
-    framecalc
+    rw [hp1, hp2]; fperm
   · intro ws' tmp' cnt' m' hws' htmp' hcnt' hperm' hsrt' _ hm'
     rw [hp1, hp2] at hm'
     have hperm1 := hperm'
@@ -277,8 +276,7 @@ private theorem defrag_radix1_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     refine hk m' ⟨vs.watch_stk, ws' ++ tmp' ++ cnt' ++ wsort1.drop (2 * n.toNat + 256),
       hst_len, huns.1, fun _ _ => rfl, hpost.1, hpost.2, ?_⟩
     dsimp only [DefragNoHdrMem]
-    rw [huns.2.2]
-    framecalc
+    rw [huns.2.2]; fperm
 
 private theorem defrag_radix2_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {wvec1 wsort1 : List (BitVec 32)} {n max_off : BitVec 64}
@@ -319,8 +317,7 @@ private theorem defrag_radix2_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     rw [defrag_wstk_split4 (p := h.watch_stk) (wstk := vs.watch_stk)
         (by rw [hst_len]; exact hcap_le),
       array_i32_split_at (a := h.wsort) (xs := wsort1) n.toNat, hlen_w] at hm1
-    rw [hq2, hq1]
-    framecalc
+    rw [hq2, hq1]; fperm
   · intro ws' tmp' cnt' m' hws' htmp' hcnt' hperm' hsrt' _ hm'
     rw [hq2, hq1] at hm'
     have hperm2 := hperm'
@@ -346,8 +343,7 @@ private theorem defrag_radix2_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       dsimp only [wsortNew]
       have hb4 : i32.bytes = 4 := rfl
       rw [array_append, hb4, hws'_eq]
-    rw [harr_ws, huns_st.2.2]
-    framecalc
+    rw [harr_ws, huns_st.2.2]; fperm
 
 private theorem defrag_extract_step_inv {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {wvec1 wsE wsSwap ws' : List (BitVec 32)} {n : Nat} {e : BitVec 64}
@@ -494,8 +490,7 @@ private theorem defrag_compact_next_inv {hp : BitVec 64} {h : FullHdr} {vs : Arr
       (p + (wvecC[2 * (wsort2[i.toNat]'h_i).toNat + 1]'hbd).setWidth 64, i + 1#64, ()) mD := by
   have hcov_i := hcov2.1 i.toNat hi_lt
   have hlay_b := hlay.bounds _ hcov_i.1
-  have hps_le : p.toNat + watchSize vs.watch_vec (wsVal wsort2 i.toNat) ≤ h.wlen.toNat := by
-    omega
+  have hps_le : p.toNat + watchSize vs.watch_vec (wsVal wsort2 i.toNat) ≤ h.wlen.toNat := by omega
   have hmv_lt32 := wt_watchHdrBounds_max_vars_lt32 hb
   have hcv_le := hb.cur_vars_le
   have hip1 : (i + 1#64).toNat = i.toNat + 1 := by bv_alg
@@ -649,7 +644,7 @@ private theorem defrag_heap_sift_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
     (array (t := i32) h.watch_stk vs.watch_stk ⋆ DefragHdrTail hp h R),
     by omega, by omega, by omega, by omega, fun i hi => (hcovB.1 i hi).1,
     by rw [hstm1, show st.toNat - 1 + 1 = st.toNat by omega]; exact hmaxB,
-    by dsimp only [DefragNoHdrMem] at hmB; framecalc, ?_⟩
+    by dsimp only [DefragNoHdrMem] at hmB; fperm, ?_⟩
   intro ws' m' hws' hperm' hsuf' hmax' hm'
   have hcov' := wsCovers_of_perm_suffix hcovB
     (list_perm_take_of_drop_eq hperm' (List.ext_getElem? fun i => by
@@ -657,7 +652,7 @@ private theorem defrag_heap_sift_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
       exact hsuf' (n.toNat + i) (Or.inr (by omega))))
     (by omega) (by rw [hws']; omega)
   refine hk m' ⟨by rw [hstm1]; omega, ws', hws'.trans hwsB, hcov', hstm1 ▸ hmax', ?_⟩
-  dsimp only [DefragNoHdrMem]; framecalc
+  dsimp only [DefragNoHdrMem]; fperm
 
 private theorem defrag_extract_sift_call {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {wvec1 wsE : List (BitVec 32)} {n : Nat} {e : BitVec 64}
@@ -690,11 +685,11 @@ private theorem defrag_extract_sift_call {hp : BitVec 64} {h : FullHdr} {vs : Ar
     (array (t := i32) h.watch_stk vs.watch_stk ⋆ DefragHdrTail hp h R),
     by omega, by bv_alg, by omega, by rw [swapIdx_length, hwsE]; omega,
     fun i hi => (hsw_cov.1 i (by omega)).1, hsw_step.1,
-    by rw [hsw_idx]; framecalc, ?_⟩
+    by rw [hsw_idx]; fperm, ?_⟩
   intro ws' m' hws' hperm' hsuf' hmax' hm'
   refine hk m' (defrag_extract_step_inv he_pos he_lt (by omega) hwsE rfl
     hws' hperm' hsuf' hsw_cov hsw_step.2.1 hsw_step.2.2 hmax'
-    (by dsimp only [DefragNoHdrMem]; framecalc))
+    (by dsimp only [DefragNoHdrMem]; fperm))
 
 /-- FrameCalc WP soundness proof for `kissat_defrag_vectors_impl`. -/
 public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
@@ -763,7 +758,7 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                         bv_alg
                       refine defrag_scan_zero_inv hcv_le hl_lt hn_le hmax_le hprev_le hwv1 hws1
                         hsz1 hoff1 hzero1 hcov1 hmax_elt hsrt1 hsz0 hl2 (by bv_alg) ?_
-                      rw [hl2]; try subst_vars; dsimp only [DefragFullMem]; framecalc
+                      rw [hl2]; try subst_vars; dsimp only [DefragFullMem]; fperm
                   · ftactic =>
                       have hszp : 0 < watchSize vs.watch_vec l.toNat := by
                         unfold watchSize
@@ -799,7 +794,7 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                               ?_
                             try subst hm_n
                             try subst_vars
-                            dsimp only [DefragFullMem]; framecalc
+                            dsimp only [DefragFullMem]; fperm
                         · intro Js2 hJs2
                           sym =>
                             fsteps_nogrp
@@ -988,8 +983,7 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic =>
                               clear hm1_full
-                              have h2n_le : 2 * n.toNat + 256 ≤ 2 * h.max_vars.toNat := by
-                                bv_alg
+                              have h2n_le : 2 * n.toNat + 256 ≤ 2 * h.max_vars.toNat := by bv_alg
                               refine wp_call_of_spec _ _ ?_
                               dsimp only [LeanQbe.T.vals, Arg.val]
                               apply hRadix

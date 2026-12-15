@@ -53,7 +53,7 @@ private theorem im_rk {hp : BitVec 64} {h : FullHdr} {qs ana ws sb : List (BitVe
     (array64 h.repr rk ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆
       array (t := i32) h.work_stk1 ana ⋆ array (t := i32) h.wsort ws ⋆
       array (t := i32) h.scratch_buf sb ⋆ R)) m := by
-  dsimp only [InsMem] at hm; framecalc using hm
+  dsimp only [InsMem] at hm; fperm hm
 
 private theorem im_of_rk {hp : BitVec 64} {h : FullHdr} {qs ana ws sb : List (BitVec 32)}
     {rk : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -61,7 +61,7 @@ private theorem im_of_rk {hp : BitVec 64} {h : FullHdr} {qs ana ws sb : List (Bi
       array (t := i32) h.work_stk1 ana ⋆ array (t := i32) h.wsort ws ⋆
       array (t := i32) h.scratch_buf sb ⋆ R)) m) :
     InsMem hp h qs ana rk ws sb R m := by
-  dsimp only [InsMem]; framecalc using hm
+  dsimp only [InsMem]; fperm hm
 
 private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : BitVec 64}
     {h : FullHdr} {qs ana rp ws sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -103,11 +103,11 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
         have hm1_ana : (array (t := i32) h.work_stk1 ana ⋆ (Eq (h.At hp) ⋆
             array (t := i32) h.q_stamp qs ⋆ array64 h.repr rk1 ⋆ array (t := i32) h.wsort ws ⋆
             array (t := i32) h.scratch_buf sb ⋆ R)) m1 := by
-          dsimp only [InsMem] at hm1; framecalc using hm1
+          dsimp only [InsMem] at hm1; fperm hm1
         have hm1_qs : (array (t := i32) h.q_stamp qs ⋆ (Eq (h.At hp) ⋆
             array (t := i32) h.work_stk1 ana ⋆ array64 h.repr rk1 ⋆ array (t := i32) h.wsort ws ⋆
             array (t := i32) h.scratch_buf sb ⋆ R)) m1 := by
-          dsimp only [InsMem] at hm1; framecalc using hm1
+          dsimp only [InsMem] at hm1; fperm hm1
         refine bv_load_u32 hm1_ana hi_ana <| bv_tarjan_join _ hm1_qs hcv_qs _ fun q => ?_
         refine rdx_addr_u64 <| rdx_zext_32_64 <| rdx_sext_32_64 ?_
         rw [wp_let_shl_eq]
@@ -194,7 +194,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
         · have hm2_cp : (array (t := i32) h.work_stk1 ana ⋆ array64 h.repr rk2 ⋆
               (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.wsort ws ⋆
                 array (t := i32) h.scratch_buf sb ⋆ R)) m2 := by
-            dsimp only [InsMem] at hm2; framecalc using hm2
+            dsimp only [InsMem] at hm2; fperm hm2
           refine rdx_copy_trunc64_to_32_wp hn_ana (hrk2 ▸ (hrk0_len ▸ hn_rk0)) hm2_cp
             fun _ ana3 m3 _ hana3 hcp3 htl3 hm3 => ?_
           rw [wp_ret]
@@ -203,7 +203,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bit
           have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆
               array (t := i32) h.work_stk1 ana3 ⋆ array64 h.repr rk2 ⋆
               array (t := i32) h.wsort ws ⋆ array (t := i32) h.scratch_buf sb ⋆ R) m3 := by
-            framecalc using hm3
+            fperm hm3
           rw [array64_eq_array_i32_unpack h.repr rk2] at hm3'
           exact hQ ana3 (unpackU64ToU32 rk2) ws sb m3
             ⟨hana3, by rw [unpackU64ToU32_length, hrk2]; have := hok.rp_even; omega,
@@ -253,11 +253,11 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
             array (t := i32) h.scratch_buf sb ⋆ R,
           ⟨hcv_qs, by rw [bv_OfNat_eq 64 1, hsm1]; pruned_omega, hana1 ▸ hn_ana,
            Nat.lt_of_le_of_lt hn_ana hana_lt, hcov1⟩,
-          by framecalc using hm1, fun ana2 m2 ⟨hlen2, hpm2, htl2, hcov2⟩ hm2' => ?_⟩
+          fperm% hm1, fun ana2 m2 ⟨hlen2, hpm2, htl2, hcov2⟩ hm2' => ?_⟩
         rw [wp_jump]
         exact ihb (start - 1#64, ana2) m2 (by dsimp only; rw [hsm1]; pruned_omega)
           ⟨hlen2.trans hana1, by rw [hsm1]; pruned_omega, hpm2.trans hpm1,
-           fun k hk => (htl2 k hk).trans (htl1 k hk), hcov2, by framecalc using hm2'⟩
+           fun k hk => (htl2 k hk).trans (htl1 k hk), hcov2, fperm% hm2'⟩
       · have hnm1 : (n - 1#64).toNat = n.toNat - 1 := by bv_arith
         refine bv_sub_u64 ?_
         refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32))
@@ -283,7 +283,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
         have hm2_a : (array (t := i32) h.work_stk1 ana2 ⋆ (Eq (h.At hp) ⋆
             array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.repr rp ⋆
             array (t := i32) h.wsort ws ⋆ array (t := i32) h.scratch_buf sb ⋆ R)) m2 := by
-          framecalc using hm2
+          fperm hm2
         refine rdx_swap0_u32 hm2_a h0_ana2 he_ana2 fun m2' hm2' => ?_
         let ana2' := swapIdx ana2 0 endv.toNat
         have hana2'_len : ana2'.length = ana.length := swapIdx_length.trans hana2
@@ -300,7 +300,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
           ⟨hcv_qs, Nat.zero_le _, by rw [hana2'_len]; pruned_omega,
            Nat.lt_trans he_lt (Nat.lt_of_le_of_lt hn_ana hana_lt),
            fun k hk => hcov2' k (Nat.lt_trans hk he_lt)⟩,
-          by dsimp only [ana2']; rw [swapIdx_eq_set h0_ana2 he_ana2]; framecalc using hm2',
+          by dsimp only [ana2']; rw [swapIdx_eq_set h0_ana2 he_ana2]; fperm hm2',
           fun ana3 m3 ⟨hlen3, hpm3, htl3, hcov3⟩ hm3' => ?_⟩
         have hpm_n : (ana3.take n.toNat).Perm (ana2'.take n.toNat) :=
           list_perm_take_split ana2' ana3 (Nat.le_of_lt he_lt) hpm3 htl3
@@ -312,7 +312,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
         exact ihe (endv - 1#64, ana3) m3 (by dsimp only; rw [hem1]; pruned_omega)
           ⟨hlen3.trans hana2'_len, by rw [hem1]; pruned_omega, hpm_n.trans hpm2',
            fun k hk => (htl3 k (Nat.le_trans (Nat.le_of_lt he_lt) hk)).trans (htl2' k hk),
-           hcov3', by framecalc using hm3'⟩
+           hcov3', fperm% hm3'⟩
 
 /-- WP soundness proof for `kissat_sort_bump_queue` against `sortBumpQueueSpec`. -/
 public theorem kissat_sort_bump_queue_wp (Γ : Env)

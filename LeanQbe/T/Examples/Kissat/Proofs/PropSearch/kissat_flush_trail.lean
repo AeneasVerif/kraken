@@ -89,7 +89,7 @@ private theorem ft_focus_hdr {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 
     (hm : (FlushTrailM6Mem hp h ext vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ FlushTrailRest hp h ext vs R) m := by
   dsimp only [FlushTrailM6Mem, FlushTrailRest] at hm ⊢
-  framecalc using hm
+  fperm hm
 
 private theorem ft_unfocus_hdr {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h.CfgEq h')
@@ -97,23 +97,23 @@ private theorem ft_unfocus_hdr {hp : BitVec 64} {h h' : FullHdr} {ext : List (Bi
     (FlushTrailM6Mem hp h' ext vs ⋆ R) m := by
   dsimp only [FlushTrailM6Mem, FlushTrailRest] at hm ⊢
   rw [ArrSet.congr_hdr hcfg] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem sep_ft_carve_bt {H E A1 A2 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ E ⋆ (A1 ⋆ A2)) ⋆ R) m) : ((H ⋆ A1) ⋆ (E ⋆ A2 ⋆ R)) m := by
-  framecalc using hm
+  fperm hm
 
 private theorem sep_ft_uncarve_bt {H E A1 A2 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ A1) ⋆ (E ⋆ A2 ⋆ R)) m) : ((H ⋆ E ⋆ (A1 ⋆ A2)) ⋆ R) m := by
-  framecalc using hm
+  fperm hm
 
 private theorem sep_ft_carve_pr {H E A1 A2 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ E ⋆ (A1 ⋆ A2)) ⋆ R) m) : ((H ⋆ E ⋆ A1) ⋆ (A2 ⋆ R)) m := by
-  framecalc using hm
+  fperm hm
 
 private theorem sep_ft_uncarve_pr {H E A1 A2 R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((H ⋆ E ⋆ A1) ⋆ (A2 ⋆ R)) m) : ((H ⋆ E ⋆ (A1 ⋆ A2)) ⋆ R) m := by
-  framecalc using hm
+  fperm hm
 
 private def FlushTrailPostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h0 : FullHdr) (ext : List (BitVec 64)) (vs0 : ArrVals)

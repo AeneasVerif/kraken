@@ -96,7 +96,7 @@ public theorem kissat_pop_heap_wp (Γ : Env)
                       rename_i pk1 _ _ hpk1 _ pk2 _ _ hpk2 _ hp2 ps2 m2 hhp2 hps2 hm2
                       exact hJ2 (hp2, ps2) m2
                         ⟨by simp [hhp1, hhp2, hpk1], by simp [hps1, hps2, hpk2],
-                         by framecalc using hm2⟩
+                         by fperm hm2⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
                   · ftactic => exact hJ2 (hp1, ps1) m1 ⟨hhp1, hps1, hm1⟩
             · intro J1 hJ1
@@ -104,8 +104,8 @@ public theorem kissat_pop_heap_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     exact hJ1 (hp, ps.set top.toNat 0xFFFFFFFF#32) _
-                      ⟨rfl, by simp, by framecalc⟩
+                      ⟨rfl, by simp, by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
                 · ftactic =>
-                    exact hJ1 (hp, ps) _ ⟨rfl, rfl, by framecalc⟩
+                    exact hJ1 (hp, ps) _ ⟨rfl, rfl, by fperm⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Heap

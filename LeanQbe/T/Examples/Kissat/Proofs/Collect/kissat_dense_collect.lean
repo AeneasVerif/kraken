@@ -426,8 +426,9 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
         (BitVec.ofNat 64 ni)).set_num_redundant (BitVec.ofNat 64 nr))
         collectDenseArrs ((vs.set .arena ar).set .last_learned llL) ⋆ R) mL := by
     simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
-    dsimp only [DenseMem] at hmL; rw [denseHdrBox_eq] at hmL
-    framecalc using hmL
+    dsimp only [DenseMem, FullHdr.set_arena_len, FullHdr.set_arena_garbage,
+      FullHdr.set_first_reducible, FullHdr.set_num_irred, FullHdr.set_num_redundant] at hmL ⊢
+    rw [denseHdrBox_eq] at hmL; fperm hmL
   exact hQ (BitVec.ofNat 64 dst) (BitVec.ofNat 64 fred)
     (BitVec.ofNat 64 ni) (BitVec.ofNat 64 nr) ar llL mL
     (by rw [hal']; exact hdst_le) hlen'
@@ -513,7 +514,8 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
                 exact hsuf (src + 1) (by omega) (by omega)
               · dsimp only [arStart]
                 rw [List.getElem?_set_self (by simp [har_len]; omega)]
-              · dsimp only [arStart]; framecalc
+              · dsimp only [arStart]; rename_i hm_s; (iterate 3 fold_pk at hm_s)
+                fperm hm_s
         · intro Jk ⟨k, arK⟩ mK
             ⟨hk_le, harK_len, hpreK, houtK, hsufK, h0K, h1K, h2K, hlitsK, hmK⟩ ihk
           dsimp only; rw [Blocks.get_here]; dsimp only
@@ -546,7 +548,8 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
                         rw [List.getElem?_set_self hdst_lt', List.getElem?_eq_getElem hsrc_lt'] at *
                         exact hl_eq
                       · rw [List.getElem?_set_ne (by omega)]; exact hlitsK j (by omega)
-                    · framecalc
+                    · rename_i hm_s; fold_pk at hm_s
+                      simp only [Nat.add_right_comm _ k 3] at hm_s; fperm hm_s
             · ftactic =>
                 have hk_ge : sz ≤ k := by first | omega | bv_alg
                 have hksz : k = sz := by omega
@@ -571,7 +574,7 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
               fun j hj => by
                 rw [List.getElem?_set_ne (by omega), hds_eq]
                 exact hsuf _ (by omega) (by omega),
-              by framecalc⟩
+              by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
 
 public theorem kissat_dense_collect_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
@@ -589,8 +592,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
   have hmv_b : h.max_vars.toNat < 2 ^ 30 := by unfold dimacsBound at hmv; omega
   have hm0_d : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i32) h.last_learned vs.last_learned ⋆ R) m0 := by
-    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
-    framecalc using hm0
+    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0; fperm hm0
   clear hm0
   sym =>
     fsteps_nogrp
@@ -626,7 +628,11 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                 ftactic =>
                   refine hJll (0, vs.last_learned) _
                     ⟨Nat.zero_le _, hll0_len, fun _ hi => by omega, ?_⟩
-                  rw [denseHdrBox_eq]; framecalc
+                  rename_i hm_s; rw [denseHdrBox_eq]
+                  dsimp only [FullHdr.set_arena_len, FullHdr.set_arena_garbage,
+                    FullHdr.set_first_reducible, FullHdr.set_num_irred,
+                    FullHdr.set_num_redundant] at hm_s ⊢
+                  fperm hm_s
             · intro Jll ⟨li, llL⟩ mL ⟨hli_le, hllL_len, hdone, hmL⟩ ihL
               dsimp only; rw [Blocks.get_here]; dsimp only
               sym =>
@@ -643,7 +649,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                         · by_cases heq : i = li
                           · subst heq; exact List.getElem?_set_self (by omega)
                           · rw [List.getElem?_set_ne (by omega)]; exact hdone i (by omega)
-                        · framecalc
+                        · rename_i hm_s; fold_pk at hm_s; fperm hm_s
                 · ftactic =>
                     have hli_eq : li = 16 := by first | omega | bv_alg
                     subst hli_eq
@@ -710,7 +716,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                 have hnext_pos := arenaClauseRefs_next_mem ha0 hsrc_mem
                 have hmL_carve : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
                     (array (t := i32) h.last_learned vs.last_learned ⋆ R)) mL := by
-                  rw [← dcHdrBox_eq]; framecalc using hmL
+                  rw [← dcHdrBox_eq]; fperm hmL
                 have hok_ar : ArenaOk h ar :=
                   { len_le := hal, cap := har_len, cap_lt := by omega }
                 have htr : (BitVec.setWidth 32 (BitVec.ofNat 64 src), ()).fst =
@@ -784,8 +790,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                         let sz := szw.toNat
                         let nhdr := hdr &&& ~~~0x00800000#32
                         have hbits := bv32_clear_shrk_bits hdr
-                        have hng_nh : (nhdr &&& 0x00080000#32) = 0#32 := by
-                          rw [hbits.2, hgarb_eq]
+                        have hng_nh : (nhdr &&& 0x00080000#32) = 0#32 := by rw [hbits.2, hgarb_eq]
                         have hnsrc_ge_sz : src + 3 + sz ≤ nsrc := by
                           have h1 := hwf0.2.2.1
                           have h2 : sz = arenaClauseSize vs.arena src := by
@@ -905,10 +910,10 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                 rfl rfl hsuf
                                 (Rf := DcHdrBox hp h ⋆
                                   array (t := i32) h.last_learned vs.last_learned ⋆ R)
-                                (by framecalc using hmL)
+                                (by fperm hmL)
                                 fun m1 ⟨ar1, h1, h2, h3, h4, h5, h6, h7, hm1⟩ =>
                                   hJcp m1 ⟨ar1, h1, h2, h3, h4, h5, h6, h7,
-                                    by framecalc using hm1⟩
+                                    by fperm hm1⟩
             · ftactic =>
                 have hsrc_ge : h.arena_len.toNat ≤ src := by first | omega | bv_alg
                 have hsrc_eq : src = h.arena_len.toNat := by omega

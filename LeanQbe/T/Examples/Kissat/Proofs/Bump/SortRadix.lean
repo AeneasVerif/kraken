@@ -58,38 +58,38 @@ variable {hp s_arr d_arr : BitVec 64} {h : FullHdr} {qs ana cnt tail : List (Bit
 private theorem brm_src (hm : BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m) :
     (array64 s_arr s_list ⋆ (array (t := i32) h.work_stk1 ana ⋆ array64 d_arr d_list ⋆
       array (t := i32) h.scratch_buf cnt ⋆ BumpRadixTail hp h qs tail R)) m := by
-  dsimp only [BumpRadixMem] at hm; framecalc
+  dsimp only [BumpRadixMem] at hm; fperm
 private theorem brm_dst (hm : BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m) :
     (array64 d_arr d_list ⋆ (array (t := i32) h.work_stk1 ana ⋆ array64 s_arr s_list ⋆
       array (t := i32) h.scratch_buf cnt ⋆ BumpRadixTail hp h qs tail R)) m := by
-  dsimp only [BumpRadixMem] at hm; framecalc
+  dsimp only [BumpRadixMem] at hm; fperm
 private theorem brm_of_dst (hm : (array64 d_arr d_list ⋆ (array (t := i32) h.work_stk1 ana ⋆
     array64 s_arr s_list ⋆ array (t := i32) h.scratch_buf cnt ⋆
     BumpRadixTail hp h qs tail R)) m) :
     BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m := by
-  dsimp only [BumpRadixMem]; framecalc
+  dsimp only [BumpRadixMem]; fperm
 private theorem brm_cnt (hm : BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m) :
     (array (t := i32) h.scratch_buf cnt ⋆ (array (t := i32) h.work_stk1 ana ⋆
       array64 s_arr s_list ⋆ array64 d_arr d_list ⋆ BumpRadixTail hp h qs tail R)) m := by
-  dsimp only [BumpRadixMem] at hm; framecalc
+  dsimp only [BumpRadixMem] at hm; fperm
 private theorem brm_of_cnt (hm : (array (t := i32) h.scratch_buf cnt ⋆
     (array (t := i32) h.work_stk1 ana ⋆ array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
       BumpRadixTail hp h qs tail R)) m) :
     BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m := by
-  dsimp only [BumpRadixMem]; framecalc
+  dsimp only [BumpRadixMem]; fperm
 private theorem brm_swap (hm : BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m) :
     BumpRadixMem hp h qs ana d_arr s_arr d_list s_list cnt tail R m := by
-  dsimp only [BumpRadixMem] at hm ⊢; framecalc
+  dsimp only [BumpRadixMem] at hm ⊢; fperm
 private theorem brm_copy (hm : BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m) :
     (array (t := i32) h.work_stk1 ana ⋆ array64 s_arr s_list ⋆
       (array64 d_arr d_list ⋆ array (t := i32) h.scratch_buf cnt ⋆
         BumpRadixTail hp h qs tail R)) m := by
-  dsimp only [BumpRadixMem] at hm; framecalc
+  dsimp only [BumpRadixMem] at hm; fperm
 private theorem brm_of_copy (hm : (array (t := i32) h.work_stk1 ana ⋆ array64 s_arr s_list ⋆
     (array64 d_arr d_list ⋆ array (t := i32) h.scratch_buf cnt ⋆
       BumpRadixTail hp h qs tail R)) m) :
     BumpRadixMem hp h qs ana s_arr d_arr s_list d_list cnt tail R m := by
-  dsimp only [BumpRadixMem]; framecalc
+  dsimp only [BumpRadixMem]; fperm
 
 end MemFocus
 
@@ -143,7 +143,7 @@ private theorem sort_radix_finish {Q : Post []} {hp n : BitVec 64} {h : FullHdr}
     have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana3 ⋆
         array64 h.repr d_list ⋆ array64 h.wsort s_list ⋆
         (array (t := i32) h.scratch_buf cnt2 ⋆
-          array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by framecalc
+          array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by fperm
     rw [array64_eq_array_i32_unpack h.repr d_list,
       array64_eq_array_i32_unpack h.wsort s_list,
       array32_cnt256_replace h.scratch_buf sb cnt2 hcl] at hm3'
@@ -154,7 +154,7 @@ private theorem sort_radix_finish {Q : Post []} {hp n : BitVec 64} {h : FullHdr}
     have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.work_stk1 ana3 ⋆
         array64 h.repr s_list ⋆ array64 h.wsort d_list ⋆
         (array (t := i32) h.scratch_buf cnt2 ⋆
-          array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by framecalc
+          array (t := i32) (h.scratch_buf + 1024#64) (sb.drop 256)) ⋆ R) m3 := by fperm
     rw [array64_eq_array_i32_unpack h.repr s_list,
       array64_eq_array_i32_unpack h.wsort d_list,
       array32_cnt256_replace h.scratch_buf sb cnt2 hcl] at hm3'
@@ -222,11 +222,11 @@ private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hi_rk1 : i.toNat < rk1.length := hrk1 ▸ Nat.lt_of_lt_of_le hi_lt hn_rk0
     have hip1 : (i + 1#64).toNat = i.toNat + 1 := by bv_arith
     have hm1_ana : (array (t := i32) h.work_stk1 ana ⋆ (array (t := i32) h.q_stamp qs ⋆
-        array64 h.repr rk1 ⋆ Frame)) m1 := by framecalc using hm1
+        array64 h.repr rk1 ⋆ Frame)) m1 := fperm% hm1
     have hm1_qs : (array (t := i32) h.q_stamp qs ⋆ (array (t := i32) h.work_stk1 ana ⋆
-        array64 h.repr rk1 ⋆ Frame)) m1 := by framecalc using hm1
+        array64 h.repr rk1 ⋆ Frame)) m1 := fperm% hm1
     have hm1_rk : (array64 h.repr rk1 ⋆ (array (t := i32) h.q_stamp qs ⋆
-        array (t := i32) h.work_stk1 ana ⋆ Frame)) m1 := by framecalc using hm1
+        array (t := i32) h.work_stk1 ana ⋆ Frame)) m1 := fperm% hm1
     refine bv_load_u32 hm1_ana hi_ana <| bv_tarjan_join _ hm1_qs hcv_qs _ fun q => ?_
     rw [wp_let_xor_eq]; refine rdx_zext_32_64 ?_; rw [wp_let_or_eq]
     refine rdx_addr_u64 <| rdx_zext_32_64 <| rdx_sext_32_64 ?_
@@ -239,7 +239,7 @@ private theorem sort_radix_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost}
       (by dsimp only; rw [hip1]; pruned_omega)
       ⟨by rw [List.length_set, hrk1], by rw [hip1]; pruned_omega,
        by rw [hip1]; exact pack_rk_step hi_ana hi_rk1 q hpk1,
-       by dsimp only [u32PairToU64]; framecalc using hm2⟩
+       by dsimp only [u32PairToU64]; fperm hm2⟩
   · cases BitVec.eq_of_toNat_eq (Nat.le_antisymm hi_le hi_ge)
     exact hnext rk1 hib m1 hrk1 hpk1 hm1
 
@@ -273,10 +273,10 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine bv_tarjan_join (ana[0]'h0_ana) (by framecalc) hcv_qs _ fun q0 => ?_
+      refine bv_tarjan_join (ana[0]'h0_ana) (by fperm) hcv_qs _ fun q0 => ?_
       refine sort_radix_pack_hibits_wp (q0 := q0)
         (Frame := BumpPackTail hp h ws0 cnt0 (sb.drop 256) R)
-        hcv_qs hn_ana hn_rk0 (by unfold BumpPackTail; framecalc)
+        hcv_qs hn_ana hn_rk0 (by unfold BumpPackTail; fperm)
         fun rk1 hib m1 hrk1 hpk1 hm1 => ?_
       unfold BumpPackTail at hm1
       sym =>
@@ -299,7 +299,7 @@ public theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
               rw [wp_jump]; dsimp only [vals, Arg.val]
               exact hJo _ m1 ⟨by decide, by decide, by decide,
                 true, rk1, ws0, cnt0, rfl, rfl, hrk1.trans hrk0_len, hws0_len, hcnt0_len,
-                .refl _, by dsimp only [BumpRadixMem]; unfold BumpRadixTail; framecalc⟩)
+                .refl _, by dsimp only [BumpRadixMem]; unfold BumpRadixTail; fperm⟩)
             fun Jo ⟨iv, s_arr, d_arr, shift, ()⟩ m2
               ⟨hsh_ge, hsh_le, hsh_m8, sir, s_list, d_list, cnt2,
                 hsa, hda, hsl, hdl, hcl, hpm_s, hm2⟩ iho => ?_

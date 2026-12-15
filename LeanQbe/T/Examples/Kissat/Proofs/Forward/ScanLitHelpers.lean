@@ -664,7 +664,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
     · ftactic =>
         have hmb_box : (array (t := i32) h.watch_stk wstk ⋆
             SlCompactBox F hp h vals lm fl ar wvec0 occ ag R) mb := by
-          unfold SlCompactBox; framecalc using hmb
+          unfold SlCompactBox; fperm hmb
         clear hmb
         refine wp_loop_inv (ts := [i64, i64])
           (fun (p_c, q_c, ()) mc => q_b.toNat ≤ q_c.toNat ∧ p_b.toNat ≤ p_c.toNat ∧
@@ -712,7 +712,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                   fun idx hi => ?_,
                   fun idx hi1 hi2 => by
                     rw [List.getElem?_set_ne (by omega)]; exact hsuf_c idx (by omega) hi2,
-                  by framecalc⟩
+                  by rename_i hm_s; fold_pk at hm_s; fperm! hm_s⟩
                 rcases Nat.lt_or_eq_of_le (by omega : idx ≤ q_c.toNat - q_b.toNat) with h | h
                 · rw [List.getElem?_set_ne (by omega)]; exact hmid_c idx h
                 · rw [show q_b.toNat + idx = q_c.toNat by omega,
@@ -763,7 +763,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                             rw [List.getElem?_set_ne (by omega)]; exact hpref_d idx hi,
                           fun idx hi => by
                             rw [List.getElem?_set_ne (by omega)]; exact hmid_d idx hi,
-                          by framecalc⟩
+                          by rename_i hm_s; fold_pk at hm_s; fperm! hm_s⟩
                     · ftactic =>
                         unfold SlCompactBox at hmd
                         have h2l1 : 2 * scan_lit.toNat + 1 < wvec0.length := by
@@ -774,6 +774,7 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                         sym =>
                           fsteps_nogrp
                           ftactic =>
+                            rename_i hm_wv; fold_pk at hm_wv; rw [slHdr_set_wu] at hm_wv
                             let wv1 := wvec0.set (2 * scan_lit.toNat + 1)
                               ((q_c - off_s).setWidth 32)
                             refine wp_join_group (ts := [i32])
@@ -816,16 +817,14 @@ public theorem sl_compact_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X 
                                   rw [hF_eq]
                                   dsimp only [slHdr, wv1] at hwu_hdr ⊢
                                   rw [← hwu_hdr]
-                                  framecalc
+                                  rename_i hm_s; fold_pk at hm_s; fperm! hm_s
                             · intro _ hJt
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    refine (fun {wvx} (hx : wvx = wv1) => ?_) (by assumption)
-                                    subst hx; framecalc
+                                    dsimp only [slHdr, wv1] at hm_wv ⊢; fperm! hm_wv
                                 · ftactic =>
-                                    refine (fun {wvx} (hx : wvx = wv1) => ?_) (by assumption)
-                                    subst hx; framecalc
+                                    dsimp only [slHdr, wv1] at hm_wv ⊢; fperm! hm_wv
     · ftactic =>
         have heq_nat : p_b.toNat = q_b.toNat := by grind (instances := 0)
         exact hJf p_b q_b h.wusable wvec0 wstk occ mb

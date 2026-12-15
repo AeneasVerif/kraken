@@ -431,8 +431,7 @@ public theorem otfsBin_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
       (Eq (h'.At hp) ⋆ ArrSet h' otfsBinArrs vs' ⋆ R) m'' → Q (ok, ()) m'') :
     Q (false, ()) m' := by
   let h' := ((h.set_wlen wl).set_wusable wu).set_oom 1#64
-  have hpres : OtfsBinHdrPres h h' := by
-    cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
+  have hpres : OtfsBinHdrPres h h' := by cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
   have hok' : OtfsBinOk h' ({ vs with watch_vec := wv, watch_stk := ws, wsort := wso }) := by
     have h0 := otfsBin_ok_upd wl wu h.num_binary h.arena_garbage h.confl_type h.confl_lit0
       h.confl_lit1 h.confl_ref 1#64 h.otfs_cnt hok hwl hok.arena_len_arr hwv hws hwso
@@ -726,8 +725,7 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hct5, hcl0_5, hcl1_5, hcv5, hclv5, hto0, hto1]
     simp only [↓reduceIte]
     exact ⟨Or.inl ⟨trivial, hf0_lt, hf1_lt, p0.1, p1.1, hent_f⟩, p0.2, p1.2⟩
-  have hpres5_hdr : OtfsBinHdrPres h h5 := by
-    cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
+  have hpres5_hdr : OtfsBinHdrPres h h5 := by cases h; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
   have hok5 : OtfsBinOk h5 vs5 := by
     cases h; exact ⟨⟨hok.max_vars_lt, hok.arena_cap_lt, hok.cur_vars_le, hok.arena_len_le,
       hok.trail_end_le, har5_len⟩, hok.wcap_lt, hwl4, hok.level_len,
@@ -879,8 +877,7 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                     ArrSet ((h.set_wlen wl_i).set_wusable wu_i) otfsBinArrs
                       { vs with watch_vec := wv_i, watch_stk := ws_i, wsort := wso_i } := by
                   cases h; rfl
-                rw [hset_eq]
-                framecalc
+                rw [hset_eq]; fperm
             · ftactic =>
                 exact ⟨wl_i, wu_i, wv_i, ws_i, wso_i, hwl_i, hwv_i, hws_i, hwso_i, hw_i, hlp_i,
                   hm_i⟩
@@ -895,7 +892,7 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                     array (t := i32) h.glue_used vs.glue_used ⋆ R),
                   hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le, hok.watch_vec_len,
                   hok.watch_stk_len, hok.wsort_len, SparseWatchesInv.layout hw.watches,
-                  (by dsimp only [Arg.val]; framecalc),
+                  (by dsimp only [Arg.val]; fperm),
                   fun wl_i wv_i ws_i wso_i m_i hwl_i _ hwv_i hws_i hwso_i hlay_i hslices
                       hm_i => ?_⟩)
                 dsimp only [Arg.val] at hm_i
@@ -923,8 +920,7 @@ public theorem otfsBin_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]}
                         ((h.set_wlen wl_i).set_wusable 0#64).flags = h.flags ∧
                         ((h.set_wlen wl_i).set_wusable 0#64).glue_used = h.glue_used := by
                       cases h; exact ⟨rfl, rfl, rfl, rfl⟩
-                    rw [otfsBin_carve_defrag, h_al.1, h_al.2.1, h_al.2.2.1, h_al.2.2.2]
-                    framecalc
+                    rw [otfsBin_carve_defrag, h_al.1, h_al.2.1, h_al.2.2.1, h_al.2.2.2]; fperm
             · ftactic =>
                 exact ⟨h.wlen, h.wusable, vs.watch_vec, vs.watch_stk, vs.wsort,
                   hok.wlen_le, hok.watch_vec_len, hok.watch_stk_len, hok.wsort_len, hw,
@@ -1156,8 +1152,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         SparseWatchesInv.layout hw2.watches, hdm2, ?_,
         fun wu3 wv3 ws3 m3 hwv3 hws3 hlay3 hsl3 hsub3 _hne3 hm3 => ?_⟩)
       · have hset2 : ArrSet h2 unwatchArrs vs2 = ArrSet h unwatchArrs vs2 := by cases h; rfl
-        dsimp only [Arg.val]
-        framecalc
+        dsimp only [Arg.val]; fperm
       · let h3 := h2.set_wusable wu3
         let vs3 := { vs with watch_vec := wv3, watch_stk := ws3, wsort := wso2 }
         have hal30 : h2.arena_len.toNat < 2 ^ 30 := by
@@ -1198,10 +1193,8 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (by rw [h3_cv, h3_mv]; exact hok.cur_vars_le), (by rw [h3_wl, h3_wc]; exact hwl2),
               (by rw [h3_mv]; exact hwv3), (by rw [h3_wc]; exact hws3), hlay3, hdm3, ?_,
               fun wu4 wv4 ws4 m4 hwv4 hws4 hlay4 hsl4 hsub4 _hne4 hm4 => ?_⟩)
-            · have hset3 : ArrSet h3 unwatchArrs vs3 = ArrSet h2 unwatchArrs vs3 := by
-                cases h; rfl
-              dsimp only [Arg.val]
-              framecalc
+            · have hset3 : ArrSet h3 unwatchArrs vs3 = ArrSet h2 unwatchArrs vs3 := by cases h; rfl
+              dsimp only [Arg.val]; fperm
             · let h4 := h3.set_wusable wu4
               let vs4 := { vs with watch_vec := wv4, watch_stk := ws4, wsort := wso2 }
               have hal3' : h3.arena_len.toNat < 2 ^ 30 := by
@@ -1225,8 +1218,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               have h4_ws : h4.wsort = h.wsort := by cases h; rfl
               have h4_gu : h4.glue_used = h.glue_used := by cases h; rfl
               have h4_cv : h4.cur_vars = h.cur_vars := by cases h; rfl
-              have hset4 : ArrSet h4 unwatchArrs vs4 = ArrSet h3 unwatchArrs vs4 := by
-                cases h; rfl
+              have hset4 : ArrSet h4 unwatchArrs vs4 = ArrSet h3 unwatchArrs vs4 := by cases h; rfl
               clear hm3
               dsimp only [Arg.val, vs3, vs2] at hm4
               rw [← h4_fl] at hm4
@@ -1247,17 +1239,15 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     rw [Blocks.get_here]
                     have h4_cv_to : h4.cur_vars.toNat = h.cur_vars.toNat :=
                       congrArg BitVec.toNat h4_cv
-                    have hf0_not : ¬ h4.cur_vars.toNat ≤ f0.toNat / 2 := by
-                      rw [h4_cv_to]; omega
-                    have hf1_not : ¬ h4.cur_vars.toNat ≤ f1.toNat / 2 := by
-                      rw [h4_cv_to]; omega
+                    have hf0_not : ¬ h4.cur_vars.toNat ≤ f0.toNat / 2 := by rw [h4_cv_to]; omega
+                    have hf1_not : ¬ h4.cur_vars.toNat ≤ f1.toNat / 2 := by rw [h4_cv_to]; omega
                     refine wp_call_of_spec _ _ (hMark _ _ _ _ ⟨h4, fl_a, vs.glue_used,
                       (ArrSet h4 unwatchArrs vs4 ⋆ array (t := i32) h.arena vs.arena ⋆
                         array (t := i32) h.level vs.level ⋆
                         array (t := i32) h.wsort wso2 ⋆ R),
                       (by rw [h4_cv]; omega), (by rw [h4_cv, hfl_a]; exact hcv_le),
                       hok.glue_used_len,
-                      (by rw [h4_fl, h4_gu]; dsimp only [Arg.val]; framecalc), ?_⟩)
+                      (by rw [h4_fl, h4_gu]; dsimp only [Arg.val]; fperm), ?_⟩)
                     split; { next h_abs => exact absurd h_abs hf0_not }
                     dsimp only [Arg.val]
                     intro m_b hm_b
@@ -1285,7 +1275,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         array (t := i32) h.wsort wso2 ⋆ R),
                       (by rw [h4_cv]; omega), (by rw [h4_cv, hfl_b]; exact hcv_le),
                       hgu_b,
-                      (by rw [h4_fl, h4_gu]; dsimp only [Arg.val]; framecalc), ?_⟩)
+                      (by rw [h4_fl, h4_gu]; dsimp only [Arg.val]; fperm), ?_⟩)
                     split; { next h_abs => exact absurd h_abs hf1_not }
                     dsimp only [Arg.val]
                     intro m_c hm_c
@@ -1309,7 +1299,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · rfl
                     have hm_fin : (Eq (h4.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
                         OtfsBinFinTail h h4 vs vs4 fl_c wso2 gu_c R) m_c := by
-                      unfold OtfsBinFinTail; framecalc using hm_c
+                      unfold OtfsBinFinTail; fperm hm_c
                     clear hm_c
                     refine wp_call_of_spec _ _ (hNext _ _ _ _ ⟨h4, vs.arena,
                       OtfsBinFinTail h h4 vs vs4 fl_c wso2 gu_c R,
@@ -1330,7 +1320,7 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           refine wp_call_of_spec _ _ (hDec _ _ _ _ ⟨h4,
                             (array (t := i32) h.arena vs.arena ⋆
                               OtfsBinFinTail h h4 vs vs4 fl_c wso2 gu_c R),
-                            (by dsimp only [Arg.val]; framecalc using hm_fin), ?_⟩)
+                            (by dsimp only [Arg.val]; fperm hm_fin), ?_⟩)
                           intro m_e hm_e
                           clear hm_fin
                           dsimp only [Arg.val] at hm_e
@@ -1387,9 +1377,9 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                   (BitVec.setWidth 64 nxt - BitVec.setWidth 64 cref)
                                   fl_c _ wv4 ws4 wso2 gu_c
                                   h4_ar h4_lv h4_fl h4_ws h4_gu
+                              fold_pk at hmem
                               rw [h5a, h5l, h5f, h5w, h5g, h5u]
-                              dsimp only [nxt, Arg.val] at *
-                              framecalc
+                              dsimp only [nxt, Arg.val] at *; fperm hmem
                   · intro Jfl hJfl
                     sym =>
                       fsteps_nogrp
@@ -1397,9 +1387,9 @@ public theorem otfsBin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           rename_i pk_fl _ hpk_fl hm_fl
                           refine ⟨pk_fl, hpk_fl.trans hfl_len, ?_⟩
                           rw [h4_fl] at hm_fl
-                          framecalc
+                          fperm
                       · ftactic =>
-                          exact ⟨vs.flags, hfl_len, by rw [h4_fl] at hm4; framecalc⟩
+                          exact ⟨vs.flags, hfl_len, by rw [h4_fl] at hm4; fperm⟩
 
 @[expose] public noncomputable def otfsBin_scan_expr (ar_ptr lvl_ptr : BitVec 64) (cref uip sz_v
     : BitVec 32)

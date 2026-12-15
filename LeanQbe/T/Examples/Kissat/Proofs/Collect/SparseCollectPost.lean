@@ -534,7 +534,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
                     (((((vsM.set .last_learned llL).set .arena arW).set
                       .watch_vec wvecW).set .watch_stk wstkW).set .wsort wsortW) mW
                     hscf' hb' hlen' hunw' hr_or hll' hfrok' hw' hdwl' hnd' hpg' hpg0' hcl'
-                    hoom' hpos' hte0' hr1' hvm' hr1v' hr2' hr3' (by framecalc using hm)
+                    hoom' hpos' hte0' hr1' hvm' hr1v' hr2' hr3' (by fperm hm)
               · intro _ _
                 sym =>
                   fsteps_nogrp
@@ -554,7 +554,7 @@ private theorem postMoveRewatch_wp (Γ : Env)
                 mW hscf' hb' hlen' hunw' (Or.inr (Or.inr (Or.inr rfl))) hll' hfrok' hw' hdwl'
                 hnd' hpg' hpg0' hcl' hoom' hpos' hte0' (fun h => absurd h (by decide))
                 hvm' (fun h => absurd h (by decide)) hr2' (fun _ => hr3' rfl)
-                (by framecalc using hm)
+                (by fperm hm)
     · ftactic =>
         have hS_mv : hS.max_vars = hM.max_vars := by
           dsimp only [hS, sparseCollectOutHdr]; cases hM; rfl
@@ -664,7 +664,7 @@ private theorem postMoveJoin_wp (Γ : Env)
       ArrSet.carve [.last_learned] hsub sparseCollectArrs_nodup (by decide),
       ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hmS
     dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hmS
-    rw [postJoinTailBox_eq]; framecalc using hmS
+    rw [postJoinTailBox_eq]; fperm hmS
   have hS_pack_ll : ∀ (llL : List (BitVec 32)) (mL : Mem 64),
       (array (t := i32) hS.last_learned llL ⋆ PostJoinTailBox hp hS vsM R) mL →
       (Eq (hS.At hp) ⋆ ArrSet hS sparseCollectArrs (vsM.set .last_learned llL) ⋆ R) mL := by
@@ -677,8 +677,7 @@ private theorem postMoveJoin_wp (Γ : Env)
           have := (List.mem_filter.mp ha).2; simp [e] at this) llL).symm
     rw [ArrSet.carve [.last_learned] (by decide) sparseCollectArrs_nodup (by decide), ← hrest_eq,
       ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
-    dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
-    framecalc using hmL
+    dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]; fperm hmL
   have hll_len0 : vsM.last_learned.length = 16 := hlenM .last_learned (by decide)
   have hunitM : new_unit = true → hM.cur_level = 0#64 ∧
       (h0.cur_level = 0#64 → h0.trail_end.toNat < hM.trail_end.toNat) ∧
@@ -696,7 +695,7 @@ private theorem postMoveJoin_wp (Γ : Env)
       · intro JL hLoop
         refine hLoop 0 _ ⟨Nat.zero_le _, vsM.last_learned, hll_len0,
           fun _ hk => absurd hk (Nat.not_lt_zero _), hS_at_ll _ ?_⟩
-        rw [hS_rew]; framecalc
+        rw [hS_rew]; fperm
       · intro JL j mL ⟨hj_le, llL, hll_l, hll_pre, hmL⟩ hLoop
         have hjm : (BitVec.ofNat 64 j).toNat = j := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -717,7 +716,7 @@ private theorem postMoveJoin_wp (Γ : Env)
               · by_cases hkj : k = j
                 · subst hkj; rw [List.getElem?_set_self (by omega)]
                 · rw [List.getElem?_set_ne (Ne.symm hkj)]; exact hll_pre k (by omega)
-              · rw [← hidx_eq]; framecalc
+              · rename_i hm_s; fold_pk at hm_s; fperm hm_s
           · ftactic =>
               have hj_eq : j = 16 := by first | omega | bv_omega
               subst hj_eq
@@ -1250,7 +1249,7 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ArrSet.cons, ArrSet.nil, arrAtom_eq_array] at hm
       dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm
       rw [hC1_ar_eq] at hm
-      rw [postClrTailBox_eq]; framecalc using hm
+      rw [postClrTailBox_eq]; fperm hm
     have pack_arC : ∀ (arL : List (BitVec 32)) (mL : Mem 64),
         (array (t := i32) arPtr arL ⋆ PostClrTailBox hp hC1 vsC R) mL →
         (Eq (hC1.At hp) ⋆ ArrSet hC1 sparseCollectArrs (vsC.set .arena arL) ⋆ R) mL := by
@@ -1263,8 +1262,7 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [ArrSet.carve [.arena] hsub_ar sparseCollectArrs_nodup hnd_ar1, ← hrest_eq,
         ArrSet.cons, ArrSet.nil, arrAtom_eq_array]
       dsimp only [ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
-      rw [hC1_ar_eq]
-      framecalc using hmL
+      rw [hC1_ar_eq]; fperm hmL
     refine wp_while_state (fun cp : Nat => (BitVec.ofNat 64 cp, PUnit.unit))
       (fun cp => dst.toNat - cp)
       (fun cp mL =>
@@ -1319,8 +1317,8 @@ private theorem postSweep_clr_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · ftactic => rw [h1', h2']; omega
               · ftactic =>
                   rw [h1', h2']
-                  refine ⟨h1, h2, _, rwR', h3', h4, h5, h6, h7, h8, h9, h10, ?_⟩
-                  framecalc
+                  rename_i hm_s; fold_pk at hm_s
+                  refine ⟨h1, h2, _, rwR', h3', h4, h5, h6, h7, h8, h9, h10, by fperm hm_s⟩
         · ftactic =>
             have hcp_eq : cp = dst.toNat := by first | omega | bv_omega
             subst hcp_eq
@@ -1432,23 +1430,30 @@ public theorem postSweep_wp (Γ : Env)
                     hcmpCD hst_inC (fun hp0 => by
                       have hcl0 := hat_rootC hat_t
                       rw [hcl0] at hp0; exact absurd hp0 (Nat.lt_irrefl _))
-                    hfrC_ok (by rw [hvs_id]; framecalc))
+                    hfrC_ok (by
+                      rw [hvs_id, ArrSet.congr_hdr (h := hC.set_first_reducible first_red)
+                        (h' := hC) rfl]; fperm))
               · ftactic =>
                   have hfr_lt : first_red.toNat < dst.toNat := by bv_omega
                   exact postSweep_clr_loop_wp harPtr hb0 hdst_cap hcapC harC_l hrelC hcmpCD
-                    hst_inC hfrC (fun hp0 => (hposC hp0).2.2.2.2.2.2.2.2) hfr_lt (by framecalc)
+                    hst_inC hfrC (fun hp0 => (hposC hp0).2.2.2.2.2.2.2.2) hfr_lt
+                    (by
+                      rw [ArrSet.congr_hdr (h := hC.set_first_reducible first_red)
+                        (h' := hC) rfl]; fperm)
                     hclr_pre hJs_ex
               · ftactic =>
                   exact hJs_ex () _ (hclr_pre vsC.arena _ harC_l (fun _ _ => rfl)
                     hcmpCD hst_inC (fun hp0 => (hposC hp0).2.2.2.2.2.2.2.2)
-                    hfrC_ok (by rw [hvs_id]; framecalc))
+                    hfrC_ok (by
+                      rw [hvs_id, ArrSet.congr_hdr (h := hC.set_first_reducible first_red)
+                        (h' := hC) rfl]; fperm))
     · intro Js_1 hJs1
       sym =>
         fsteps_nogrp
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
               hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE, hnu_rootE, hposE,
-              by framecalc⟩
+              by fperm⟩
         · ftactic =>
             have huns_f : unsat = false := by assumption
             have hoom0 : hE.oom = 0#64 := by assumption
@@ -1521,18 +1526,18 @@ public theorem postSweep_wp (Γ : Env)
                           { hrelM with cf := hrelE.cf, oom_eq := by cases hE; rfl },
                           Or.inl hrelM.oom_eq,
                           fun hu => ⟨hunsat_cl0 hu, hunsat_F0 hu⟩, hwEndM, hwokM, hltM, hcmpM,
-                          hst_inM, hrootM, hnuM, hposM, hfredM_ok, by framecalc⟩
+                          hst_inM, hrootM, hnuM, hposM, hfredM_ok, by fperm⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
               hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE, hnu_rootE, hposE,
-              by framecalc⟩
+              by fperm⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
               hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE, hnu_rootE, hposE,
-              by framecalc⟩
+              by fperm⟩
         · ftactic =>
             exact hJs1 () mE ⟨hE, vsE, rwE, hbE, hlenE, hrelE, hoomE, hcmpD, hcmpS,
               hlayE, hltE, hwokE, hst_inE, hfrE, hunsat_cl0, hat_rootE, hrootE, hnu_rootE, hposE,
-              by framecalc⟩
+              by fperm⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

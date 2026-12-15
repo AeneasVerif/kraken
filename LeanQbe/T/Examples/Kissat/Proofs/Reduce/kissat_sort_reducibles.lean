@@ -63,65 +63,65 @@ variable {hp src dst cntP : BitVec 64} {h : FullHdr} {ar rr sb srcA dstA : List 
 
 private theorem srm_ar (hm : (SortRedsMem hp h ar rr sb ⋆ R) m) :
     (array (t := i32) h.arena ar ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.red_refs rr ⋆
-      array (t := i32) h.scratch_buf sb ⋆ R)) m := by dsimp only [SortRedsMem] at hm; framecalc
+      array (t := i32) h.scratch_buf sb ⋆ R)) m := by dsimp only [SortRedsMem] at hm; fperm
 private theorem srm_rr (hm : (SortRedsMem hp h ar rr sb ⋆ R) m) :
     (array (t := i32) h.red_refs rr ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
-      array (t := i32) h.scratch_buf sb ⋆ R)) m := by dsimp only [SortRedsMem] at hm; framecalc
+      array (t := i32) h.scratch_buf sb ⋆ R)) m := by dsimp only [SortRedsMem] at hm; fperm
 private theorem srm_of_rr (hm : (array (t := i32) h.red_refs rr ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.scratch_buf sb ⋆ R)) m) :
-    (SortRedsMem hp h ar rr sb ⋆ R) m := by dsimp only [SortRedsMem]; framecalc
+    (SortRedsMem hp h ar rr sb ⋆ R) m := by dsimp only [SortRedsMem]; fperm
 private theorem rh_ar (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array (t := i32) h.arena ar ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.red_refs rr ⋆
       array64 h.scratch_buf rks ⋆ array (t := i32) src srcA ⋆ array (t := i32) dst dstA ⋆
-      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_rr (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array (t := i32) h.red_refs rr ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array64 h.scratch_buf rks ⋆ array (t := i32) src srcA ⋆ array (t := i32) dst dstA ⋆
-      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_rks (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array64 h.scratch_buf rks ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) src srcA ⋆ array (t := i32) dst dstA ⋆
-      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_of_rks (hm : (array64 h.scratch_buf rks ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆ array (t := i32) src srcA ⋆
     array (t := i32) dst dstA ⋆ array64 cntP cnt ⋆ RT)) m) :
-    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; framecalc
+    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; fperm
 private theorem rh_src (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array (t := i32) src srcA ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆ array (t := i32) dst dstA ⋆
-      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_of_src (hm : (array (t := i32) src srcA ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆
     array (t := i32) dst dstA ⋆ array64 cntP cnt ⋆ RT)) m) :
-    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; framecalc
+    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; fperm
 private theorem rh_dst (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array (t := i32) dst dstA ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆ array (t := i32) src srcA ⋆
-      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array64 cntP cnt ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_of_dst (hm : (array (t := i32) dst dstA ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆
     array (t := i32) src srcA ⋆ array64 cntP cnt ⋆ RT)) m) :
-    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; framecalc
+    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; fperm
 private theorem rh_cnt (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array64 cntP cnt ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆ array (t := i32) src srcA ⋆
-      array (t := i32) dst dstA ⋆ RT)) m := by dsimp only [RadixHeap] at hm; framecalc
+      array (t := i32) dst dstA ⋆ RT)) m := by dsimp only [RadixHeap] at hm; fperm
 private theorem rh_of_cnt (hm : (array64 cntP cnt ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
     array (t := i32) h.red_refs rr ⋆ array64 h.scratch_buf rks ⋆ array (t := i32) src srcA ⋆
     array (t := i32) dst dstA ⋆ RT)) m) :
-    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; framecalc
+    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; fperm
 private theorem rh_swap (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     RadixHeap hp h ar rr rks dst src dstA srcA cntP cnt RT m := by
-  dsimp only [RadixHeap] at hm ⊢; framecalc
+  dsimp only [RadixHeap] at hm ⊢; fperm
 private theorem rh_cp2 (hm : RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m) :
     (array (t := i32) h.red_refs rr ⋆ array (t := i32) dst dstA ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array64 h.scratch_buf rks ⋆
         array (t := i32) src srcA ⋆ array64 cntP cnt ⋆ RT)) m := by
-  dsimp only [RadixHeap] at hm; framecalc
+  dsimp only [RadixHeap] at hm; fperm
 private theorem rh_of_cp2 (hm : (array (t := i32) h.red_refs rr ⋆ array (t := i32) dst dstA ⋆
     (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array64 h.scratch_buf rks ⋆
       array (t := i32) src srcA ⋆ array64 cntP cnt ⋆ RT)) m) :
-    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; framecalc
+    RadixHeap hp h ar rr rks src dst srcA dstA cntP cnt RT m := by dsimp only [RadixHeap]; fperm
 
 end Focus
 
@@ -213,8 +213,7 @@ private theorem sort_reds_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : Bi
   have hip1 : (i + 1#64).toNat = i.toNat + 1 := by bv_arith
   have hx_bd := redRefsBounded_getElem (redRefsBounded_of_subset hrefs hsub1) hi_lt hi_rr
   obtain ⟨jx, hjx, hxeq⟩ := hsub1 i.toNat hi_lt
-  have hxeq' : rr[jx]? = some (rr1[i.toNat]'hi_rr) := by
-    rw [← hxeq, List.getElem?_eq_getElem hi_rr]
+  have hxeq' : rr[jx]? = some (rr1[i.toNat]'hi_rr) := by rw [← hxeq, List.getElem?_eq_getElem hi_rr]
   refine bv_load_u32 (srm_rr hm1) hi_rr <| reds_load_key (srm_ar hm1) hx_bd fun kx => ?_
   let InInv : BitVec 64 × List (BitVec 32) → Mem 64 → Prop := fun (j, rr2) m2 =>
     j.toNat ≤ i.toNat ∧ rr2.length = rr.length ∧
@@ -478,12 +477,12 @@ private theorem sort_reds_radix_shift_wp {Γ : Env} {Q : Post []} {X : XPost} {h
             array (t := i32) h.red_refs rr1 ⋆ R)) m3 := by
         rcases hsd with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
         · exact scratch_buf_radix_merge hcap hrk_l hsrc_l hd1_l hcnt_l htail
-            (by dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP] at hm3'; framecalc using hm3')
+            (by dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP] at hm3'; fperm hm3')
         · exact scratch_buf_radix_merge hcap hrk_l hd1_l hsrc_l hcnt_l htail
-            (by dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP] at hm3'; framecalc using hm3')
+            (by dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP] at hm3'; fperm hm3')
       obtain ⟨sb', hsb'_len, hmb'⟩ := hm_m
       refine hQ rr1 sb' m3 hr1_l hsb'_len (fun k hk => ?_)
-        (by dsimp only [SortRedsMem]; framecalc using hmb')
+        (by dsimp only [SortRedsMem]; fperm hmb')
       obtain ⟨j, hj, heq⟩ := hd1_sub k (hic1_eq ▸ hk)
       exact ⟨j, hj, (hcp2 k hk).trans heq⟩
 
@@ -499,7 +498,7 @@ private theorem sort_reds_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : 
   let tailP := h.scratch_buf + BitVec.ofNat 64 (4 * (4 * n.toNat + 512))
   have hm_sb : (array (t := i32) h.scratch_buf sb ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆ R)) m := by
-    dsimp only [SortRedsMem] at hm; framecalc using hm
+    dsimp only [SortRedsMem] at hm; fperm hm
   obtain ⟨ranks0, idx0_0, idx1_0, cnt0, tail, hrk0, hi0_0, hi1_0, hcnt0, htail, hm_sp⟩ :=
     scratch_buf_radix_split hn_lt hcap hm_sb
   let RT : Mem 64 → Prop := array (t := i32) tailP tail ⋆ R
@@ -507,7 +506,7 @@ private theorem sort_reds_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : 
   let idx1P := idx0P + n * 4#64
   let cntP := h.scratch_buf + 2#64 * n * 8#64
   have hm_r0 : RadixHeap hp h ar rr ranks0 idx0P idx1P idx0_0 idx1_0 cntP cnt0 RT m := by
-    dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP]; framecalc using hm_sp
+    dsimp only [RadixHeap, RT, tailP, idx0P, idx1P, cntP]; fperm hm_sp
   clear hm hm_sb hm_sp; dsimp only [redsRadixSub]
   refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 64) × List (BitVec 32))
     (·.1) (fun (i, _) => n.toNat - i.toNat)
@@ -575,12 +574,12 @@ private theorem sort_reds_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : B
       by rw [bv_OfNat_eq 64 1, hsm1]; pruned_omega, hlen1 ▸ hn_rr,
       Nat.lt_trans hn_lt (by decide),
       redRefsBounded_of_subset hrefs hsub1,
-      by dsimp only [SortRedsMem] at hm1; framecalc using hm1,
+      by dsimp only [SortRedsMem] at hm1; fperm hm1,
       fun rr2 m2 hlen2 _ hsub2 hm2 => ?_⟩
     rw [wp_jump]
     exact hL1 (st - 1#64, rr2) m2 (by dsimp only; rw [hsm1]; pruned_omega)
       ⟨by rw [hsm1]; pruned_omega, hlen2.trans hlen1, redRefsSubset_trans hsub1 hsub2,
-       by dsimp only [SortRedsMem]; framecalc using hm2⟩
+       by dsimp only [SortRedsMem]; fperm hm2⟩
   · have hnm1 : (n - 1#64).toNat = n.toNat - 1 := by bv_arith
     refine bv_sub_u64 ?_
     refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32))
@@ -607,13 +606,13 @@ private theorem sort_reds_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : B
     dsimp only [reducibleSiftSpec, vals, Arg.val]
     refine ⟨ar, rr_sw, Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf sb ⋆ R,
       Nat.zero_le _, by simp only [rr_sw, List.length_set, hlen2]; pruned_omega,
-      Nat.lt_trans hed_lt (Nat.lt_trans hn_lt (by decide)), hb_sw, by framecalc using hm2',
+      Nat.lt_trans hed_lt (Nat.lt_trans hn_lt (by decide)), hb_sw, by fperm hm2',
       fun rr3 m3 hlen3 hout3 hsub3 hm3 => ?_⟩
     rw [wp_let_sub_eq, wp_jump]
     refine hL2 (ed - 1#64, rr3) m3 (by dsimp only; rw [hem1]; pruned_omega)
       ⟨by rw [hem1]; pruned_omega,
        by simp only [rr_sw, List.length_set, hlen2] at hlen3; exact hlen3,
-       fun k hk => ?_, by dsimp only [SortRedsMem]; framecalc using hm3⟩
+       fun k hk => ?_, by dsimp only [SortRedsMem]; fperm hm3⟩
     by_cases hke : k < ed.toNat
     · obtain ⟨j, hj, heq⟩ := hsub3 k hke
       obtain ⟨j0, hj0, heq0⟩ := hsub_sw j (Nat.lt_trans hj hed_lt)

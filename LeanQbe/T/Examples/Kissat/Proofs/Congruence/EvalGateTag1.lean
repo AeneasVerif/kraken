@@ -536,8 +536,7 @@ private theorem ev_unit_garb_wp (Γ : Env)
         · change (cgOverlay congUnitFoldArrs vs_uf vs_g) a = (vs'.set .scratch_buf scr'_g) a
           have hset_r : (vs'.set .scratch_buf scr'_g) a = vs' a := by
             cases a <;> first | exact absurd rfl ha | rfl
-          have hset_l : vs_g a = vs a := by
-            cases a <;> first | exact absurd rfl ha | rfl
+          have hset_l : vs_g a = vs a := by cases a <;> first | exact absurd rfl ha | rfl
           rw [hset_r]
           by_cases hm_a : a ∈ congUnitFoldArrs
           · rw [cgOverlay_mem hm_a, cgOverlay_mem hm_a]
@@ -738,10 +737,8 @@ private theorem ev_equiv_garb_wp (Γ : Env)
         · change (cgOverlay congEvalEquivArrs vs_ee_g vs_g) c = (vs'.set .scratch_buf scr'_g) c
           have hset_r : (vs'.set .scratch_buf scr'_g) c = vs' c := by
             cases c <;> first | exact absurd rfl hc_s | rfl
-          have hset_ee : vs_ee_g c = vs_ee c := by
-            cases c <;> first | exact absurd rfl hc_s | rfl
-          have hset_g : vs_g c = vs c := by
-            cases c <;> first | exact absurd rfl hc_s | rfl
+          have hset_ee : vs_ee_g c = vs_ee c := by cases c <;> first | exact absurd rfl hc_s | rfl
+          have hset_g : vs_g c = vs c := by cases c <;> first | exact absurd rfl hc_s | rfl
           rw [hset_r]
           by_cases hm_c : c ∈ congEvalEquivArrs
           · rw [cgOverlay_mem hm_c, cgOverlay_mem hm_c, hset_ee]
@@ -891,7 +888,7 @@ public theorem ev_finish_garb_wp (Γ : Env)
               (vs.scratch_buf.set (g.toNat + 1)
                 ((vs.scratch_buf[g.toNat + 1]?.getD 0#32) ||| 67108864#32)) ⋆
               (ArrSet h (congEvalGateArrs.filter (· ≠ .scratch_buf)) vs ⋆ R)) m_new
-            rw [← hmv_eq, ← hidx_eq]; framecalc using hm_new
+            fold_pk at hm_new; rw [← hmv_eq]; simp only [hidx_eq]; fperm hm_new
           have hm_pack : EvHeap h hp (vs.set .scratch_buf scr') R m_new :=
             ev_set_single_heap (a := .scratch_buf) (by decide) rfl (v := scr') (by
               change (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf
@@ -1023,7 +1020,7 @@ private theorem t1_write_pad_scr_wp (Γ : Env)
                 · subst hjk
                   rw [List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
                 · rw [List.getElem?_set_ne (by omega)]; exact hcp_k j (by omega)),
-              by framecalc using hm_new⟩
+              by rw [Nat.add_right_comm]; fperm hm_new⟩
         · ftactic =>
             have hk_eq : k.toNat = ua.toNat := by omega
             refine wp_loop_inv (ts := [i32])
@@ -1071,7 +1068,7 @@ private theorem t1_write_pad_scr_wp (Γ : Env)
                           · subst hrj; exact List.getElem?_set_self (by omega)
                           · rw [List.getElem?_set_ne (by omega)]
                             exact hpad_j r hr1 (by omega)),
-                        by framecalc using hm_new⟩
+                        by rw [Nat.add_right_comm]; fperm hm_new⟩
                   · ftactic =>
                       have hj_eq : j.toNat = p16_0.toNat := by omega
                       have htake_eq : (s'.drop (g.toNat + 2)).take ua.toNat =
@@ -1267,7 +1264,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
                       (fun α hα => by
                         rw [hua1, hsi1, hget_si]
                         exact t1_xor_dedup_keep α (by omega) hsi_lt (by omega) (hev_d α hα)),
-                      by framecalc using hm_new⟩) ?_
+                      fperm% hm_new⟩) ?_
               intro J854 hJ854
               sym =>
                 fsteps_nogrp
@@ -1419,7 +1416,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
             change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits vsi.tmp_lits ⋆
               (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi ⋆ R)) m0 at hm_tl
             refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
-            refine ⟨vsi.tmp_lits, _, by omega, by framecalc using hm_tl, ?_⟩
+            refine ⟨vsi.tmp_lits, _, by omega, fperm% hm_tl, ?_⟩
             intro tmps m1 htl_s hperm htail_s hm1
             have hlt_s : ∀ k < na.toNat, (tmps[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat := by
               intro k hk
@@ -1442,7 +1439,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
               change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits
                 ((vsi.set .tmp_lits tmps).get .tmp_lits) ⋆
                 (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi ⋆ R)) m1
-              rw [ArrVals.get_set_self vsi .tmp_lits tmps]; framecalc using hm1)
+              rw [ArrVals.get_set_self vsi .tmp_lits tmps]; fperm hm1)
             sym =>
               fsteps_nogrp
               ftactic => exact ⟨tmps, htl_s.trans htl_len, hlt_s, hxor_s, hms⟩
@@ -1715,7 +1712,7 @@ private theorem t1_eval_loop_wp (Γ : Env)
                               have h1 := hev_t α hα
                               rw [hdrop_il, xorEvalList_cons] at h1
                               exact t1_il_step_eval α hfl h1),
-                            by framecalc using hm_new⟩) ?_
+                            fperm% hm_new⟩) ?_
             intro J653 hJ653
             exact ev_subst_is_simp_wp Γ (hJ653 _ mk ⟨by rw [hget_il]; rfl, rfl⟩)
         · ftactic =>
@@ -1841,8 +1838,7 @@ public theorem ev_tag1_wp (Γ : Env)
               change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.scratch_buf
                 ((vsi1.set .scratch_buf scr_g).get .scratch_buf) ⋆
                 (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .scratch_buf)) vsi1 ⋆ R)) m_new
-              rw [ArrVals.get_set_self vsi1 .scratch_buf scr_g]
-              framecalc using hm_new)
+              rw [ArrVals.get_set_self vsi1 .scratch_buf scr_g]; fperm hm_new)
           have hs0_g : vsi_g.scratch_buf[g.toNat]? = some lhs1 := List.getElem?_set_self hgn_lt
           have hs1_g : vsi_g.scratch_buf[g.toNat + 1]? = some mword := by
             change scr_g[g.toNat + 1]? = some mword

@@ -211,8 +211,7 @@ private theorem wl_ext_pushs_wp (Γ : Env)
             bkt_off + bs.toNat := by wnf_omega
         have htl_n : (BitVec.ofNat 64 tail_off + BitVec.setWidth 64 bs).toNat =
             tail_off + bs.toNat := by wnf_omega
-        have hsc_s : hj.scratch_cap.toNat < dimacsBound := by
-          rw [hscp_eq, ← hscp_j]; exact hsc
+        have hsc_s : hj.scratch_cap.toNat < dimacsBound := by rw [hscp_eq, ← hscp_j]; exact hsc
         have hpres := wl_push_fresh_pres (gn := BitVec.setWidth 32 g) (raw_r := raw_r)
           hsc_s hlay_s hscrl_s hseq_s hht_s hocc_s (by omega) hbs_lt
           (by rw [hgn_32]; exact hg_lt) (by rw [hgn_32]; exact hin_gs)
@@ -342,8 +341,7 @@ private theorem wl_ext_pushs_wp (Γ : Env)
                           wl_pack_set_scr (by
                             dsimp only [FullHdr.At]
                             rw [hpk', hbs_nat_eq, hoe_ofNat] at hm_new
-                            rw [wl_set_res_sz_self hj, hsc_eq]
-                            framecalc using hm_new)
+                            rw [wl_set_res_sz_self hj, hsc_eq]; fperm hm_new)
                         simpa [wl_set_res_sz_self hj] using hm_p
                       have hok_ps : WlStOk F0 F_cur g_len ctrl_off occ_bkt bkt_off tail_off
                           inq_off q_off ht_off ht_sz (occ_s.toNat + 3) h0 hj vs0
@@ -374,19 +372,17 @@ private theorem wl_ext_pushs_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hpt_sent : pt = 0xFFFFFFFF#32 := by
-                        rw [hget_pt] at hc; exact hc
+                      have hpt_sent : pt = 0xFFFFFFFF#32 := by rw [hget_pt] at hc; exact hc
                       rename_i m_new pk4 pk4_h _ hm_new
                       rw [hscr2_t hpt_sent]
                       rw [pk4_h, hbs_nat_eq, hoe_ofNat] at hm_new
-                      framecalc using hm_new
+                      rw [hsc_eq]; fperm hm_new
                   · ftactic =>
-                      have hpt_ne : pt ≠ 0xFFFFFFFF#32 := by
-                        rw [hget_pt] at hc; exact hc
+                      have hpt_ne : pt ≠ 0xFFFFFFFF#32 := by rw [hget_pt] at hc; exact hc
                       rename_i m_new pk4 pk4_h _ hm_new
                       rw [hscr2_f hpt_ne]
                       rw [pk4_h, hget_pt, hoe_ofNat] at hm_new
-                      framecalc using hm_new)
+                      rw [hsc_eq]; fperm hm_new)
     · ftactic =>
         rw [← hsc_eq] at hm_scr
         have hm_pack := ev_pack_single_heap (a := .scratch_buf) (by decide)
@@ -732,11 +728,9 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
   have hscp_c := wl_scap_congr hok_clr.1.hdr.cfg
   have hscp_g := wl_scap_congr hst_g.hdr.cfg
   have hsc_g := wl_scr_congr hst_g.hdr.cfg
-  have hsc_g0 : hg.scratch_cap.toNat < dimacsBound := by
-    rw [hscp_g, ← hscp_c]; exact hsc
+  have hsc_g0 : hg.scratch_cap.toNat < dimacsBound := by rw [hscp_g, ← hscp_c]; exact hsc
   unfold dimacsBound at hsc_g0
-  have hc_cap_g : ctrl_off.toNat < hg.scratch_cap.toNat := by
-    rw [hscp_g]; exact hc_cap
+  have hc_cap_g : ctrl_off.toNat < hg.scratch_cap.toNat := by rw [hscp_g]; exact hc_cap
   have hco10_n : (ctrl_off + 10#64).toNat = ctrl_off.toNat + 10 := by wnf_omega
   refine wp_join_group
     (fun _ m_ex => ∃ he vse,
@@ -748,8 +742,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
     (fun _ _ m_ex ⟨he, vse, hnxt_e, _, hc11_e, hoke, hme⟩ => by
       have hsc_e := wl_scr_congr hoke.1.hdr.cfg
       have hscp_e := wl_scap_congr hoke.1.hdr.cfg
-      have hsc_e0 : he.scratch_cap.toNat < dimacsBound := by
-        rw [hscp_e, ← hscp_c]; exact hsc
+      have hsc_e0 : he.scratch_cap.toNat < dimacsBound := by rw [hscp_e, ← hscp_c]; exact hsc
       unfold dimacsBound at hsc_e0
       have hco12_e := hoke.2.2.1.2.2.1
       have hgl_e := hoke.2.2.1.2.2.2.1
@@ -774,7 +767,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                 dsimp only [FullHdr.At]
                 rw [wl_set_res_sz_self he, hsc_e]
                 rw [hpk', show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl] at hm_new
-                framecalc using hm_new)
+                fperm hm_new)
             simpa [wl_set_res_sz_self he] using hm_p
           have hok' := wlStOk_with_scr (rs' := he.res_sz) hoke hpres.1 hpres.2.1 hpres.2.2.1
             hpres.2.2.2.1 hpres.2.2.2.2
@@ -1106,7 +1099,7 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                       rw [wl_set_res_sz_self ha, hsc_a]
                       rw [hpk', show (ht_sz_o <<< (1 : Nat)) = new_sz from by simp [new_sz]]
                         at hm_new
-                      framecalc using hm_new)
+                      fperm hm_new)
                   simpa [wl_set_res_sz_self ha] using hm_p
                 have hno7 : ∀ idx, idx ≠ ctrl_off.toNat + 7 →
                     scr'[idx]? = vsa.scratch_buf[idx]? :=
@@ -1183,7 +1176,7 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                                     Nat.add_comm _ _,
                                   show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl]
                                   at hm_new2
-                                framecalc using hm_new2)
+                                fperm hm_new2)
                             simpa [wl_set_res_sz_self ha] using hm_p
                           have hsb_h' : vsh'.scratch_buf = scrh' :=
                             ArrVals.get_set_self vsh .scratch_buf scrh'
@@ -1237,10 +1230,10 @@ public theorem wl_ext_growRehash_wp (Γ : Env)
                               have hm_clr : EvHeap h_clr hp vs_clr R m_new3 :=
                                 wl_pack_set_scr (by
                                   dsimp only [FullHdr.At, h_clr, vs_clr, scr_clr]
-                                  rw [pk2_h, pk1_h, ← hco10_n, ← hco11_n,
+                                  rw [pk2_h, pk1_h, ← hsc_a,
                                     show (4294967294#32 : BitVec 32) = 0xFFFFFFFE#32 from rfl]
                                     at hm_new3
-                                  framecalc using hm_new3)
+                                  fperm hm_new3)
                               have hht_clr : CongHtInv congAndArityMax F_cur h_clr.cur_vars.toNat
                                   vsh.scratch_buf vsh.scratch_buf g_len ht_off new_sz.toNat := by
                                 exact fun k hk => Or.inl (by rw [← hih_eq] at hk; exact hht_h k hk)

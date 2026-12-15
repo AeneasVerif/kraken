@@ -816,8 +816,7 @@ public theorem t2_pack_tmp_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       change (Eq (h.At hp) ⋆ (array (t := i32) h.tmp_lits vs'.tmp_lits ⋆
         array (t := i32) h.scratch_buf vs'.scratch_buf) ⋆
         (ArrSet h (congEvalGateArrs.filter (· ∉ [.tmp_lits, .scratch_buf])) vs ⋆ R)) m
-      rw [ht', hs']
-      framecalc using hm)
+      rw [ht', hs']; fperm hm)
   have hov : cgOverlay [.tmp_lits, .scratch_buf] vs' vs = vs' := by
     apply ArrVals.ext; intro a
     by_cases hmem : a ∈ ([.tmp_lits, .scratch_buf] : List ArrayFieldTag)
@@ -950,7 +949,7 @@ private theorem ev_tag2_ite_norm_wp (Γ : Env)
           have hm_p : EvHeap hi0 hp ((vsi0.set .tmp_lits tmp').set .scratch_buf scr') R m_new :=
             t2_pack_tmp_scr (tmp' := tmp') (scr' := scr') (by
               simp only [tmp', scr'] at hm_new ⊢
-              framecalc using hm_new)
+              (iterate 7 fold_pk at hm_new); fperm hm_new)
           have htl' : tmp'.length = hi0.max_vars.toNat := by simp [tmp', htmpl0]
           have hok_t := evCoreOk_tmp hok0 htl'
           have hno_col : (mword &&& 0x08000000#32) = 0#32 := by
@@ -1228,7 +1227,7 @@ public theorem ev_tag2_and2_norm_wp (Γ : Env)
                                           show (0x08000000#32 ||| 2#32) = 134217730#32 from rfl]
                                           at hm_new2 ht_get0 ht_get1 ⊢
                                         rw [ht_get0, ht_get1] at hm_new2
-                                        framecalc using hm_new2)
+                                        fperm hm_new2)
                                     have hok_t := evCoreOk_tmp hok0 htl'
                                     have hgat' : CongGateAt maxA F_cur hi0.cur_vars.toNat scr'
                                         g_len g.toNat :=
@@ -1259,11 +1258,11 @@ public theorem ev_tag2_and2_norm_wp (Γ : Env)
                                   · ftactic =>
                                       refine ⟨Or.inl ⟨(hm0v.resolve_right
                                         fun h => by omega).1, rfl⟩, ?_⟩
-                                      framecalc using hm_new
+                                      fold_pk at hm_new; fperm hm_new
                                   · ftactic =>
                                       refine ⟨Or.inr ⟨(hm0v.resolve_left
                                         fun h => by omega).1, rfl⟩, ?_⟩
-                                      framecalc using hm_new
+                                      fold_pk at hm_new; fperm hm_new
                         · intro J1394 hJ1394
                           sym =>
                             fsteps_nogrp

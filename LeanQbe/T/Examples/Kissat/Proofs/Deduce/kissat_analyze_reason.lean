@@ -252,7 +252,7 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             refine ihu (ui + 1#64, ftrl3) _ (by
               dsimp only; rw [bv64_add1_toNat hstep.2.2.1]; omega) ?_
             refine ⟨by simpa only [pwLitMask] using hstep.2.2.2, ?_⟩
-            rw [hft3_eq]; framecalc
+            rename_i hm_s; fold_pk at hm_s; rw [hft3_eq]; fperm hm_s
       · have hui_eq : ui = ng :=
           BitVec.eq_of_toNat_eq (Nat.le_antisymm hunm.2.1 (Nat.not_lt.mp hui))
         have hunm' : RsnUnmarkInv h vs ng.toNat mclr1 ng ftrl2 := hui_eq ▸ hunm
@@ -295,8 +295,9 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         refine ⟨hhdr_u, hng_19, hupd.1, hgl.2.1, rsn_cutCore_min_clr hupd.2.1,
                           hupd.2.2.1, hupd.2.2.2, ?_⟩
                         unfold RsnGlueTail at *; dsimp only [RsnArrsMem]
-                        rw [show phGlueMask = 524287#32 from rfl, ← hhdr_eq0]
-                        framecalc
+                        rename_i hm_s; fold_pk at hm_s
+                        rw [show phGlueMask = 524287#32 from rfl]
+                        simp only [and_self, ↓reduceIte]; fperm hm_s
                   · have hng_upd : ¬ (0 < ng.toNat ∧ ng.toNat < glue0.toNat) :=
                       fun hc => hng_lt hc.2
                     sym =>
@@ -307,7 +308,7 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         exact ⟨rfl, hgl_lt, hal_arr, hgl.2.1, rsn_cutCore_min_clr hw, rfl,
                           fun _ _ => ⟨rfl, rfl, rfl⟩,
                           by unfold RsnGlueTail at hm_u; dsimp only [RsnArrsMem]
-                             exact by framecalc using hm_u⟩
+                             fperm hm_u⟩
                 · have hng_upd : ¬ (0 < ng.toNat ∧ ng.toNat < glue0.toNat) :=
                     fun hc => hng0 hc.1
                   sym =>
@@ -318,7 +319,7 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       exact ⟨rfl, hgl_lt, hal_arr, hgl.2.1, rsn_cutCore_min_clr hw, rfl,
                         fun _ _ => ⟨rfl, rfl, rfl⟩,
                         by unfold RsnGlueTail at hm_u; dsimp only [RsnArrsMem]
-                           exact by framecalc using hm_u⟩))
+                           fperm hm_u⟩))
 
 private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -508,7 +509,8 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp
                             ftactic =>
                               refine hB (ng + 1#64, k, ftrl2, mclr2) _ ⟨trivial, hgl'_inv, ?_⟩
-                              rw [hfl2_step, hmcl2_step]; framecalc
+                              rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                              rw [hfl2_step, hmcl2_step]; fperm hm_s
                         · have hng1_lt : (ng + 1#64).toNat < glue0.toNat := by
                             have : (ng + 1#64).toNat = ng.toNat + 1 := bv64_add1_toNat hst.2.1
                             omega
@@ -518,7 +520,8 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp
                             ftactic =>
                               refine hJs1 (ng + 1#64, ftrl2, mclr2) _ ⟨hng1_lt, hgl'_inv, ?_⟩
-                              rw [hfl2_step, hmcl2_step]; framecalc
+                              rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                              rw [hfl2_step, hmcl2_step]; fperm hm_s
                       · have hfl_nz :
                             (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
                               (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
@@ -554,7 +557,7 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         refine hL (0#64, 0#32, vs.frame_trail, vs.min_clr) _
           ⟨⟨Nat.zero_le _, Nat.lt_trans Nat.zero_lt_one (by simpa [glue0] using hgl_gt1)⟩,
             rsn_glue_init h vs glue0 hok.frame_trail_len hok.min_clr_len_arr, ?_⟩
-        dsimp only [RsnArrsMem] at hm; unfold RsnGlueTail; exact by framecalc using hm
+        dsimp only [RsnArrsMem] at hm; unfold RsnGlueTail; fperm hm
 
 private noncomputable def rsnRedBlockAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   (hp pAr : V i64) (rsn hdr0 szv : V i32) (Js : Tup L [[i32]]) : Expr V L rs :=
@@ -694,7 +697,8 @@ private theorem rsn_red_block_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 have ⟨hs, hg, hl⟩ := hupd.2.2.2 r hr'
                                 have ⟨hs0, hg0, hl0⟩ := hcl_g r hr
                                 exact ⟨hs.trans hs0, hg.trans hg0, hl.trans hl0⟩
-                              · dsimp only [RsnArrsMem, hdr_u]; framecalc
+                              · rename_i hm_s; fold_pk at hm_s
+                                dsimp only [RsnArrsMem, hdr_u]; fperm hm_s
                         · sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -708,10 +712,10 @@ private theorem rsn_red_block_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       apply wp_call_of_spec
                       dsimp only [LeanQbe.T.vals, Arg.val]
                       apply hRec
-                      refine ⟨h, ext, _, hm6, by framecalc, ?_⟩
+                      refine ⟨h, ext, _, hm6, by fperm, ?_⟩
                       intro ext1 m1 hm6_1 hi1 hwb1 hm1
                       refine hJ2 ext1 m1 ⟨hm6_1, fun h0 => ⟨hi1, hwb1 h0⟩, ?_⟩
-                      dsimp only [RsnArrsMem]; framecalc
+                      dsimp only [RsnArrsMem]; fperm
                 · sym =>
                   fsteps_nogrp; ftactic => exact hJ2 ext m_g ⟨hm6, M6ExtW2aRel.refl ext, hm_g⟩
         · intro J1 hJ1
@@ -1024,7 +1028,7 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     ftactic =>
                       rw [htc1]
                       refine hJ4 (tmpF, tcF + 1, tlF) _ ⟨hsc.2.2.2.2.2, ?_⟩
-                      framecalc
+                      fperm
                 · have hcur_nbv : vlvl ≠ h.cur_level.truncate 32 := fun heq => hcur (by
                     have hto := congrArg BitVec.toNat heq
                     change vlvl.toNat = h.cur_level.toNat % 2 ^ 32 at hto
@@ -1049,9 +1053,9 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       fsteps_nogrp
                       ftactic =>
                         rw [htl1]
+                        rename_i hm_s; fold_pk at hm_s
                         refine hJ4 (tmpF.set tlF l_bv, tcF, tlF + 1) _
-                          ⟨hlow.2.2.2.2.2.2, ?_⟩
-                        framecalc
+                          ⟨hlow.2.2.2.2.2.2, fperm% hm_s⟩
                   · have htl_ge_bv : h.cur_vars ≤ BitVec.ofNat 64 tlF := by
                       rw [BitVec.le_def, bv64_ofNat_toNat hinv.tl_lt64]
                       exact Nat.le_of_not_gt htl_lt
@@ -1091,14 +1095,15 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           (by rw [List.length_set]; exact hinv.ws1_len) (by omega)
                           hinv.tl_ge hinv.tl_le hinv.tc_ge hinv.tc_lt64 hmcl64 hinv.tl_lt64
                           hcov2 hpre2 (fun hf => by cases hf) ?_ hQ
-                        rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; framecalc)
+                        rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; fperm)
       · intro J3 hJ3
         sym =>
           fsteps_nogrp
           ftactic =>
             rw [hmcl1_eq]
             refine hJ3 ws1_2 _ ⟨rfl, ?_⟩
-            dsimp only [ws1_2, mrk2]; rw [← hpVar]; framecalc
+            rename_i hm_s; (iterate 2 fold_pk at hm_s)
+            dsimp only [ws1_2, mrk2]; rw [← hpVar]; fperm hm_s
 
 private theorem rsn_lit_skip_or_mark_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -1178,7 +1183,7 @@ private theorem rsn_lit_skip_or_mark_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
           refine rsn_lit_unmarked_wp (mrk_new := mrk_s) hne hlarge hm6_1 hwb1 hok hcov0 htc_fit
             href har1_len hmclr1_len hw1 hrefs1 hcl1 hinv hsz_eq hi_lt har_bd0 hl_src hfl_len
             hcv hpVar hv_sk hmrk0 hv_lvl hvl_eq hvl_pos hvl_le ?_ ?_ hJ2 hQ
-          · dsimp only [mrk_s]; framecalc
+          · rename_i hm_s; fold_pk at hm_s; dsimp only [mrk_s]; fperm hm_s
           · dsimp only [mrk_s]; rw [hm_idx_eq]; rfl
     · have hmrk_b0 : (mrkF[(pVar.setWidth 64).toNat]'hm_idx_bv).setWidth 32 ≠ (0 : BitVec 32) := by
         rw [show mrkF[(pVar.setWidth 64).toNat]'hm_idx_bv = mrkF[l_bv.toNat / 2]'hv_eq_mrk by
@@ -1259,7 +1264,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             exact hL (0, vs.mark, vs.tmp_lits, vs.work_stk1,
               h.min_clr_len.toNat, h.tmp_cnt.toNat, h.tmp_len.toNat, h.ant_sz, h.res_sz) m1
               ⟨rsn_lit_loop_init hok hcov0,
-                by dsimp only [RsnArrsMem] at hm1; unfold RsnLitTail; exact by framecalc using hm1⟩
+                by dsimp only [RsnArrsMem] at hm1; unfold RsnLitTail; fperm hm1⟩
       · intro J ⟨i, mrkF, tmpF, ws1F, mclF, tcF, tlF, antF, resF⟩ mF ⟨hinv, hmF⟩ ih
         clear hm1
         dsimp only [RsnLitLoopInv, rsnLoopProj] at hinv hmF ⊢
@@ -1353,7 +1358,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           ftactic =>
                             refine rsn_lit_loop_fail_post hne hlarge hok hcov0 hm6_1 hwb1 hw1
                               har1_len hmclr1_len hrefs1 hcl1 hinv ?_ hQ
-                            rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; framecalc
+                            rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; fperm
                       · have hvl_le : vlvl.toNat ≤ h.cur_level.toNat := Nat.le_of_not_gt hvl_gt
                         have hng_bv : ¬ h.cur_level.truncate 32 <
                             vs.level[(ar1[rsn.toNat + i % 2 ^ 32 + 3]'hl_step_bd >>>
@@ -1410,7 +1415,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               ftactic =>
                 refine rsn_lit_loop_fail_post hne hlarge hok hcov0 hm6_1 hwb1 hw1
                   har1_len hmclr1_len hrefs1 hcl1 hinv ?_ hQ
-                rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; framecalc
+                rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; fperm
         · have hi_eq : i = szNat :=
             Nat.le_antisymm hinv.i_le (Nat.not_lt.mp hi_lt)
           have hi_nsv : ¬ BitVec.ofNat 32 i < szv := by
@@ -1421,7 +1426,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             ftactic =>
               refine rsn_lit_loop_done_post hne hlarge hok hcov0 hm6_1 hwb1 hw1
                 har1_len hmclr1_len hrefs1 hcl1 hinv hi_eq har_bd0 ?_ hQ
-              rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; framecalc
+              rw [← anaLitHdr_eq_stores, arrSet_unpack_analyzeRsn]; fperm
 
 private theorem rsn_large_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -1492,7 +1497,7 @@ public theorem kissat_analyze_reason_wp (Γ : Env)
           apply hLit
           refine ⟨h, vs, array64 (hp - 2304#64) ext ⋆
             ArrSet h (analyzeRsnArrs.filter (· ∉ anaLitArrs)) vs ⋆ R,
-            hal_ok, hcov0, htc_lt1, by framecalc, ?_⟩
+            hal_ok, hcov0, htc_lt1, by fperm, ?_⟩
           intro ok mrk' tmp' ws1' tc' tl' mcl' ant' res' m' h' vs' hal' hcov' htl_ge htl_le1
             htl_cv' htc_ge hant' hres' htc_eq hmpres htpres hnewm hnewt hok hm'
           have hfr : DeduceHdrFrame h h' := deduceHdrFrame_of_anaLitHdr h mcl' tc' tl' ant' res'
@@ -1506,7 +1511,7 @@ public theorem kissat_analyze_reason_wp (Γ : Env)
               ArrSet h' analyzeRsnArrs vs' ⋆ R) m' := by
             rw [arrSet_carve_sub analyzeRsnArrs_nodup anaLitArrs_sub_analyzeRsn anaLitArrs_nodup,
               ← hrest_eq]
-            framecalc
+            fperm
           dsimp only
           exact rsn_bin_post hrsn_none hbin hm6 hok_ars hw htc_fit ok mrk' tmp' ws1' tc' tl'
             mcl' ant' res' m' hal' hcov' htl_ge htl_le1 htl_cv' htc_ge hant' hres' htc_eq

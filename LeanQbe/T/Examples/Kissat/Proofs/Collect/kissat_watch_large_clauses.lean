@@ -384,7 +384,7 @@ private theorem wlRank_box {h hL : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R) m) :
     (array (t := i32) h.arena ar ⋆ array (t := i8) h.values vs.values ⋆
       array (t := i32) h.level vs.level ⋆ WLRankFrame h hL hp wvec wstk wsort R) m := by
-  unfold WLRankFrame; framecalc using hm
+  unfold WLRankFrame; fperm hm
 
 private theorem wlRank_unbox {h hL : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {ar wvec wstk wsort : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -393,7 +393,7 @@ private theorem wlRank_unbox {h hL : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (Eq (hL.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vs.values ⋆
       array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec ⋆
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R) m := by
-  unfold WLRankFrame at hm; framecalc using hm
+  unfold WLRankFrame at hm; fperm hm
 
 private abbrev WLRankPost (F_cur : List (List Nat))
     (hp : BitVec 64) (h hL : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
@@ -465,7 +465,7 @@ private theorem wl_mk_rank {F_cur : List (List Nat)}
   simp only [hL_cv, hL_mv] at hcv_le hvl hll
   refine ⟨vs.values, vs.level,
     array (t := i32) h.arena ar ⋆ WLRankFrame h hL hp wvec wstk wsort R,
-    by subst hidx; omega, by subst hidx; omega, by framecalc, hK⟩
+    by subst hidx; omega, by subst hidx; omega, by fperm, hK⟩
 
 private theorem wl_rank_swap_step
     {F_cur : List (List Nat)}
@@ -783,10 +783,10 @@ private theorem wl_push_clause_wp (Γ : Env)
     · fsteps_nogrp
       ftactic =>
         rename_i _ mO hO wlenO wuO wvecO wstkO wsortO hhO hokO hwO hwatO hmO _ _
-        exact wl_oom_exit hhO rfl hokO haS hwO hsrchS hwatO hpermS (by framecalc) hQ
+        exact wl_oom_exit hhO rfl hokO haS hwO hsrchS hwatO hpermS (by fperm) hQ
     · fsteps_nogrp
       ftactic =>
-        rename_i pk hpk _ _ _ _
+        rename_i pk hpk _ hm_s _ _
         have hpk_eq : pk = arS := by rw [hpk, hidx1]
         have hpk_ld8 : ∀ pf, pk[((p + 3#64) * 4#64).toNat / 4]'pf = ld_8 := fun pf =>
           Option.some.inj ((List.getElem?_eq_getElem pf).symm.trans (by
@@ -798,7 +798,7 @@ private theorem wl_push_clause_wp (Γ : Env)
         refine wl_push_pre (R := R) (fun _ => p.toNat) hhL hokS hwS hwatS hltS (Nat.le_refl _)
           hp32 (by omega) hpS ?_ ?_
           (by dsimp only [Arg.val]; refine wl_mem_to_arrSet hcfgL ?_
-              rw [← hidx1]; framecalc) ?_
+              rw [← hidx1]; rw [hpk] at hm_s; fperm hm_s) ?_
         · rw [hpk_ld]; exact hld_lt
         · dsimp only [Arg.val]; rw [hpk_ld8]; exact Or.inl (by rw [hld8_eq])
         intro ok1 wlen1 wu1 wvec1 wstk1 wsort1 m1 h1 hok1 hw1 hwat1 hlt1 hm1
@@ -1062,7 +1062,7 @@ private theorem wl_core_mk_rank
       array (t := i32) lvlPtr lvl ⋆ Rf) m)
     (hK : ∀ r : BitVec 64, Q (r, ()) m) :
     collectLitRankSpec (valsPtr, lvlPtr, ar[idx]'hlt, ()) m Q X :=
-  ⟨vals, lvl, array (t := i32) arPtr ar ⋆ Rf, hvl, hll, by framecalc, hK⟩
+  ⟨vals, lvl, array (t := i32) arPtr ar ⋆ Rf, hvl, hll, by fperm, hK⟩
 
 private theorem wl_rank1_core_wp (Γ : Env)
     (hRank : Γ.Has "kissat_collect_lit_rank" collectLitRankSpec)
@@ -1121,7 +1121,8 @@ private theorem wl_rank1_core_wp (Γ : Env)
             · ftactic =>
                 have h3i1 := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p i1 (by omega)
                 refine ⟨_, Or.inr ⟨i1.toNat, hi1_lt, by omega, by omega, rfl⟩, ?_⟩
-                simp only [hp4_idx, h3i1] at *; framecalc
+                rename_i _ _ h1 _ _ _ _ h2 _ hm_s; rw [h2, h1] at hm_s
+                simp only [hp4_idx, h3i1] at hm_s; fperm hm_s
             · ftactic => exact ⟨ar1, Or.inl rfl, hm1⟩
       · fjoin0_same
         · sym =>
@@ -1459,7 +1460,8 @@ private theorem wl_rank0_core_wp (Γ : Env)
                 · ftactic =>
                     have h3i0 := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p i0 (by omega)
                     refine ⟨_, Or.inr ⟨i0.toNat, hi0_lt, by omega, by omega, rfl⟩, ?_⟩
-                    simp only [hp3_idx, h3i0] at *; framecalc
+                    rename_i _ _ h1 _ _ _ _ h2 _ hm_s; rw [h2, h1] at hm_s
+                    simp only [hp3_idx, h3i0] at hm_s; fperm hm_s
                 · ftactic => exact ⟨arL, Or.inl rfl, hmL⟩
           · floop_inv
               (inv := fun (ii, i0, _, ()) => i0.toNat < szv.toNat ∧ ii.toNat ≤ szv.toNat)
@@ -1630,7 +1632,7 @@ public theorem kissat_watch_large_clauses_wp (Γ : Env)
                   (fun l hl _ hmem => by rw [hpairs0 l hl] at hmem; exact nomatch hmem)⟩
               refine ⟨h, h.wlen, h.wusable, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
                 by cases h; rfl, hok0, ha0, hw0, hwi0, arenaPermEq_refl _ _, hmem0, ?_⟩
-              framecalc
+              fperm
         · rename_i _ ml hLoop hL wlenL wuL arL wvecL wstkL wsortL hhL hokL haL hwL hwiL hpermL
             hpL hmL
           have hcfgL : h.CfgEq hL := by rw [hhL]; rfl
@@ -1667,8 +1669,7 @@ public theorem kissat_watch_large_clauses_wp (Γ : Env)
                       ⟨by rw [hL_al, hL_ac]; exact hal_le, by rw [hL_ac]; exact harL_len,
                         by rw [hL_ac]; omega⟩,
                       (by
-                        rw [show hL.arena = h.arena from congrArg FullHdrCfg.arena hcfgL]
-                        framecalc),
+                        rw [show hL.arena = h.arena from congrArg FullHdrCfg.arena hcfgL]; fperm),
                       ?_⟩
                     have hnext_eq :
                         arenaNextOff arL hL.arena_len.toNat (p.setWidth 32).toNat =

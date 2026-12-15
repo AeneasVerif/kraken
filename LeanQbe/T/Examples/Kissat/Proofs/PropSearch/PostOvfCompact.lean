@@ -275,7 +275,7 @@ private theorem carve_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : B
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
   simp only [arrset_simp] at hm
   rw [← hwstk] at hm
-  unfold WstkRestBox; framecalc using hm
+  unfold WstkRestBox; fperm hm
 
 private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {ws' : List (BitVec 32)}
@@ -291,8 +291,7 @@ private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne ws'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrset_simp, ← hwstk]
-  framecalc using hm
+  simp only [arrset_simp, ← hwstk]; fperm hm
 
 private theorem carve_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (hwvec : wvecPtr = h.watch_vec)
@@ -302,7 +301,7 @@ private theorem carve_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : B
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
   simp only [arrset_simp] at hm
   rw [← hwvec] at hm
-  unfold WvecRestBox; framecalc using hm
+  unfold WvecRestBox; fperm hm
 
 private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {wv' : List (BitVec 32)}
@@ -318,8 +317,7 @@ private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne wv'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrset_simp, ← hwvec]
-  framecalc using hm
+  simp only [arrset_simp, ← hwvec]; fperm hm
 
 /-! ## 4. Compaction & Sentinel-Fill WP Proofs (`fillSentinelExpr_wp`, `compactSliceExpr_wp`) -/
 
@@ -373,7 +371,7 @@ private theorem fillSentinelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
                   have hm_ws : (array (t := i32) wstkPtr (ws.set k.toNat 0xFFFFFFFF#32) ⋆
                       WstkRestBox ctx_hp hMem h vs R) m_next := by
                     rw [hpk] at hm_next
-                    framecalc
+                    fperm
                   refine hj4 (k + 1#64, ws.set k.toNat 0xFFFFFFFF#32) m_next
                     (by dsimp only; rw [hk1_to]; omega)
                     ⟨by rw [hk1_to]; omega, by rw [hk1_to]; omega, by simp [hlen_ws],
@@ -470,7 +468,7 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                   have hm_ws : (array (t := i32) wstkPtr (ws.set q'.toNat (ws[p'.toNat]'hp_bd')) ⋆
                       WstkRestBox ctx.hp hMem h vs R) m_next := by
                     rw [hpk] at hm_next
-                    framecalc
+                    fperm
                   refine hj2 (p' + 1#64, q' + 1#64, ws.set q'.toNat (ws[p'.toNat]'hp_bd'))
                     m_next (by dsimp only; rw [hp1_to]; omega) ?_
                   dsimp only
@@ -521,7 +519,7 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                         WvecRestBox ctx.hp hMem h (vs.set .watch_stk ws) R) m_mid := by
                       have hnl_plus : nl64.toNat + 1 = 2 * notLit32.toNat + 1 := by omega
                       rw [hpk_wv, hnl_plus, hnsz] at hm_step
-                      framecalc
+                      fperm
                     exact pack_wvec hm_ctx hpre_wv
                   clear hm_step hm_wv hm_pack hm'
                   let J3Inv : Mem 64 → Prop := fun m'' =>
@@ -553,8 +551,7 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                               WstkRestBox ctx.hp hMem1 h1 vs_mid R) m_wu := by
                             have h0 : (Eq (hMem1.At ctx.hp) ⋆
                                 ArrSet h1 propSearchArrs vs_mid ⋆ R) m_wu := by
-                              rw [ArrSet.congr_hdr hcfg_1.symm]
-                              framecalc
+                              rw [ArrSet.congr_hdr hcfg_1.symm]; fperm
                             exact carve_wstk hwstk h0
                           have hws_mid : vs_mid.watch_stk = ws := rfl
                           refine fillSentinelExpr_wp (h := h1) hwstk

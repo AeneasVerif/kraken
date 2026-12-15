@@ -178,7 +178,7 @@ public theorem hdr_ext_to_wmMem_false (h : FullHdr) (hp : BitVec 64) (ext : List
          bytes (hp + 568#64) ((FullHdr.toBytes h).drop 568) ⋆ R)) := by
   rw [fullHdr_eq_switched_sep h hp, wmMem_false_eq]
   funext m
-  exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+  exact propext ⟨fun hm => fperm% hm, fun hm => fperm% hm⟩
 
 /-! ## 4. Parameterized Internal-Callee Interfaces (`Spec.Tiers` & `Shim`) -/
 

@@ -97,7 +97,7 @@ private theorem otfs_flags_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         ftactic =>
           refine wp_call_of_spec _ _ (hMark _ _ _ _ ⟨h, fl, gu,
             (array (t := i32) h.arena ar_a ⋆ R), hcv_32, (by rw [hfl_l]; exact hcv_le), hgu_l,
-            (by dsimp only [Arg.val]; framecalc), ?_⟩)
+            (by dsimp only [Arg.val]; fperm), ?_⟩)
           split; { next h_abs => exact absurd h_abs hlit_not }
           dsimp only [Arg.val]
           intro m_n hm_n
@@ -123,7 +123,7 @@ private theorem otfs_flags_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             { rw [show BitVec.ofNat 32 k_nat + (1 : BitVec 32) = BitVec.ofNat 32 (k_nat + 1) from by
                 rw [show (1 : BitVec 32) = 1#32 from rfl, hk1_32]]
               exact ih (k_nat + 1, fl', gu') _ (by omega)
-                ⟨by omega, by omega, hfl', hgu', hgu'_23, by framecalc⟩ }
+                ⟨by omega, by omega, hfl', hgu', hgu'_23, by fperm⟩ }
     · fsa { exact hJ_out fl gu ml hfl_l hgu_l hgu_23 hml }
 @[expose] public noncomputable def otfsHdrShrinkAst {V : Ty → Type} {L : List Ty → Type} {rs
     : List Ty}
@@ -216,7 +216,8 @@ private theorem otfs_shrk_bit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       let ar3 := (ar_g.set cref.toNat (hdr_g ||| phShrk)).set (cref.toNat + 3 + old_sz - 1)
         0xFFFFFFFF#32
       fsa
-        { simp only [bv32_setWidth64_toNat, ho_sub, show (8388608#32 : BitVec 32) = phShrk from rfl]
+        { rename_i hm_s; (iterate 2 fold_pk at hm_s)
+          simp only [bv32_setWidth64_toNat, ho_sub, show (8388608#32 : BitVec 32) = phShrk from rfl]
             at *
           refine hJs_s ar3 _ ⟨by simp [ar3, ← hcap_eq], ⟨hdr_g ||| phShrk,
             by rw [(bv32_or_shrk_bits hdr_g).1, hgb_eq],
@@ -235,7 +236,9 @@ private theorem otfs_shrk_bit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               omega), List.getElem?_set_ne (by rcases hq with h1 | h1 <;> omega), hout_g q hq],
             fun k hk => by dsimp only [ar3]; rw [List.getElem?_set_ne (by omega),
               List.getElem?_set_ne (by omega), har_oth _ (by omega)]; exact hmap_a k hk⟩,
-            by framecalc⟩ }
+            by dsimp only [ar3]
+               rw [show cref.toNat + 3 + old_sz - 1 = cref.toNat + old_sz + 2 by omega]
+               fperm hm_s⟩ }
     · have hsh0' : (hdr0 &&& phShrk) ≠ 0#32 := fun hc => hsh0 (hsh_iff.mpr hc)
       fsa { exact hJs_s ar_g _ ⟨hcap_eq.symm, ⟨hdr_g, hgb_eq,
               by simp only [hsh0', ↓reduceIte, hsh_eq], har0_eq,
@@ -285,7 +288,8 @@ private theorem otfs_glue_tighten_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fsa { try simp only [bv32_setWidth64_toNat, show (1 : BitVec 32) = 1#32 from rfl] at *
             refine hJ_g (hg, ar_a.set cref.toNat hg) _ ⟨by simp [har_a_len], htb.1, htb.2,
               by rw [List.getElem?_set_self (by rw [har_a_len]; exact hcr0_lt)],
-              fun q hq => by rw [List.getElem?_set_ne (Ne.symm hq)], by framecalc⟩ }
+              fun q hq => by rw [List.getElem?_set_ne (Ne.symm hq)],
+              by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩ }
     · have hgl_32 : ¬ (BitVec.ofNat 32 nsz).toNat ≤ (hdr0 &&& 524287#32).toNat := by
         rw [bv32_ofNat_toNat hnsz_lt32]; exact hgl
       fsa { exact hJ_g (hdr0, ar_a) _ ⟨har_a_len, rfl, rfl, har_a_hdr, fun _ _ => rfl, hm_a⟩ }
@@ -420,7 +424,7 @@ public theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (R := OtfsHdrTail hp h2_real fl_g gu_g R) (by omega) rfl
           (h2ac ▸ har_g_l.symm) ctx.hvs2_ar (h2ac ▸ h3o) (by omega) hnsz_lt h4_old hgb_eq hsh_eq
           har0_eq har_oth har_a_srch har_a_sz har_a_pad hout_ar_a hlast_old hmap_a
-          (by unfold OtfsHdrTail; framecalc using hm_g) cont
+          (by unfold OtfsHdrTail; fperm hm_g) cont
           fun ar3 m3 har3_l ⟨_, hgb_f, hsh_f, hhdr3, hsrch3, hsz3, hpad3, hs3, hk3, hout3, hmap3⟩
             hm3 =>
             let P := otfs_hdr_post ctx hnsz3 hnsz_lt hinv (h2r_mv ▸ hfl_l) (h2ac ▸ har3_l) hgb_f
@@ -433,23 +437,25 @@ public theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             hcont fl_g ar3 gu_g m3 hok3 (otfs_cutCore_with_gu gu_g P.2.1)
               P.2.2.1 hgu_23 P.2.2.2.1 P.2.2.2.2.1 P.2.2.2.2.2.1 P.2.2.2.2.2.2.1
               P.2.2.2.2.2.2.2.1 P.2.2.2.2.2.2.2.2 hout3 hmap3
-              (by unfold OtfsHdrTail at hm3; framecalc using hm3)
+              (by unfold OtfsHdrTail at hm3; fperm hm3)
       · intro Js hJs; by_cases hred : (hdr0 &&& 4194304#32) ≠ 0#32
         · fsa { exact otfs_glue_tighten_wp (h2 := h2_real) (hdr0 := hdr0)
                   (R := OtfsHdrTail hp h2_real vs2.flags vs2.glue_used R) (by omega)
                   (h2ac ▸ har_a_len) (h2ac ▸ by omega) har_a_hdr hnsz3 (by omega)
-                  (by unfold OtfsHdrTail; framecalc)
+                  (by unfold OtfsHdrTail; rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                      dsimp only [ar_a]; fperm hm_s)
                   fun ⟨hdr_g, ar_g⟩ m_g ⟨har_l, hgb, hsh, h0, ho, hm_g⟩ =>
                   hJs (hdr_g, vs2.flags, ar_g, vs2.glue_used) m_g
                     ⟨h2r_mv ▸ ctx.hok2.flags_len, h2ac ▸ har_l, ctx.hok2.glue_used_len, rfl,
-                      hgb, hsh, h0, ho, by unfold OtfsHdrTail at hm_g; framecalc using hm_g⟩ }
+                      hgb, hsh, h0, ho, by unfold OtfsHdrTail at hm_g; fperm hm_g⟩ }
         · fsa { have hcv_le2r : h2_real.cur_vars.toNat ≤ h2_real.max_vars.toNat := by
                   rw [h2r_cv, h2r_mv]; exact ctx.hok2.cur_vars_le
                 have hcv_32 : h2_real.cur_vars.toNat < 2 ^ 32 := by
                   have := h2mv ▸ hmv; omega
                 exact otfs_flags_loop_wp hMark (h := h2_real) (hdr0 := hdr0)
                   (by rw [h2ac]; exact hac) hcv_le2r hcv_32 (by rw [h2ac]; exact har_a_len)
-                  (by rw [h2ac]; exact h3o) (by omega) hnsz_lt hlits_a (by framecalc)
+                  (by rw [h2ac]; exact h3o) (by omega) hnsz_lt hlits_a
+                  (by rename_i hm_s; (iterate 3 fold_pk at hm_s); dsimp only [ar_a]; fperm hm_s)
                   (by simp_all [ctx.hok2.flags_len]) ctx.hok2.glue_used_len
                   fun fl3 gu3 m' hfl3 hgu3 hgu3_23 hm' =>
                   hJs (hdr0, fl3, ar_a, gu3) m'
@@ -543,7 +549,10 @@ public theorem otfs_swap_bp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           List.getElem?_set_ne (by rcases hq with h1 | h1 <;> omega)]
       fsa
         { simp only [hcr4_64', hbp_64] at hbp_val h1_val
-          exact hJ ar4 _ ⟨hok4, hw4, hr4, hg4, hp4, har4_3, har4_4, hout4, by framecalc⟩ }
+          exact hJ ar4 _ ⟨hok4, hw4, hr4, hg4, hp4, har4_3, har4_4, hout4,
+            by rename_i hm_s; (iterate 2 fold_pk at hm_s); dsimp only [ar4]
+               simp only [Nat.add_right_comm cref.toNat bp 3] at hm_s
+               rw [hbp_val, h1_val] at hm_s; fperm hm_s⟩ }
     · obtain rfl : bp = 1 := by omega
       fs { exact hJ vs3.arena m ⟨hok3, hw3, rfl, hng3, List.Perm.refl _, rfl, rfl, fun _ _ => rfl,
              hm⟩ }
@@ -632,7 +641,7 @@ private theorem otfs_cnt_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   rw [arrSet_unpack_otfsLarge] at hm'
   fs { refine hPost h5 wstk' _ hpr5 hok5 hw5 hlp5 ?_; dsimp only [h5]
        rw [← ArrSet.congr_hdr hpr5.cfg (as := otfsLargeArrs)
-         (vs := { vs4 with watch_stk := wstk' }), arrSet_unpack_otfsLarge]; framecalc }
+         (vs := { vs4 with watch_stk := wstk' }), arrSet_unpack_otfsLarge]; fperm }
 private def OtfsLoop4Tail (hp : BitVec 64) (h4 : FullHdr) (vs4 : ArrVals)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (h4.At hp) ⋆ array (t := i32) h4.arena vs4.arena ⋆
@@ -696,7 +705,7 @@ private theorem otfs_watch_loop4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     rw [Blocks.get_here]; by_cases hp_ge2 : off0 + 2 ≤ p_nat
     · have hm_stk :
           (array (t := i32) h4.watch_stk vs4.watch_stk ⋆ OtfsLoop4Tail hp h4 vs4 R) m := by
-        rw [arrSet_unpack_otfsLarge] at hm; unfold OtfsLoop4Tail; framecalc using hm
+        rw [arrSet_unpack_otfsLarge] at hm; unfold OtfsLoop4Tail; fperm hm
       clear hm
       have hp1_eq : (BitVec.ofNat 64 p_nat - (1 : BitVec 64)).toNat = p_nat - 1 := by
         rw [otfs_bv64_sub1_toNat (p := BitVec.ofNat 64 p_nat) (by omega), hp_64]
@@ -736,7 +745,7 @@ private theorem otfs_watch_loop4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 clear hm_stk
                 unfold OtfsLoop4Tail at *
                 refine ⟨_, hws'', hp2_64 ▸ hmw', hp2_64 ▸ hlp', ?_⟩
-                rw [arrSet_unpack_otfsLarge]; framecalc }
+                rename_i hm_s; fold_pk at hm_s; rw [arrSet_unpack_otfsLarge, hp2_64]; fperm hm_s }
       · have hw_ne : vs4.watch_stk[p_nat - 1]?.getD 0#32 ≠ cref := by rwa [← hm_p1]
         let w' := vs4.watch_stk[p_nat - 1]'(by rw [hws_len]; omega)
         have hw_eq' : w' = vs4.watch_stk[(BitVec.ofNat 64 p_nat - (1 : BitVec 64)).toNat]'hp1_lt :=

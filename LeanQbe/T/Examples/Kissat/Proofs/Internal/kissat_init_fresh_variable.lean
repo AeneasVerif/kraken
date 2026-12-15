@@ -298,11 +298,11 @@ private theorem ifv_b2_wp {Γ : Env} {Q : Post []} {X : XPost} {p : BitVec 64} {
             .let_ (Op.mk (.add i64) (Arg.var p, Arg.imm 792, ())) fun p_10 =>
               .store (Arg.var p_9.fst) (Arg.var p_10.fst) (.ret ())) m := by
   rw [ifvMem_eq_pack] at hm; unfold ifvRestMem at hm
-  refine ifv_b2_core_wp (by framecalc using hm) fun m' hm' => hcont m' ?_
+  refine ifv_b2_core_wp (by fperm hm) fun m' hm' => hcont m' ?_
   rw [ifvMem_eq_pack, ifvRestMem_cfg
       (h1 := h.set_unassigned (h.unassigned + 1#64)) (h2 := h) rfl,
     ifvFixed10_cfg (h1 := h.set_unassigned (h.unassigned + 1#64)) (h2 := h) rfl]
-  framecalc using hm'
+  fperm hm'
 
 private theorem ifv_b1_head_wp {Γ : Env} {Q : Post []} {X : XPost}
     {p : BitVec 64} {fv : BitVec 32} {h : FullHdr} {qs : List (BitVec 32)}
@@ -329,7 +329,7 @@ private theorem ifv_b1_head_wp {Γ : Env} {Q : Post []} {X : XPost}
       subst_vars
       rw [show (h.set_q_first (BitVec.setWidth 64 fv)).toBytes.At p =
           (h.set_q_first (BitVec.setWidth 64 fv)).At p from rfl] at hm'
-      exact hcont m' (by framecalc using hm')
+      exact hcont m' (by fperm hm')
 
 private theorem ifv_b1_wp {Γ : Env}
     {P : BitVec 64 → FullHdr → IfvArrs → (Mem 64 → Prop) → Prop}
@@ -372,14 +372,14 @@ private theorem ifv_b1_wp {Γ : Env}
                                 (Arg.var p, Arg.var fv, ()) fun _ => .jump Js.fst ())
                               (.jump Js.fst ())))) m := by
   rw [ifvMem_eq_pack] at hm; unfold ifvRestMem at hm
-  refine ifv_b1_head_wp (qs := a.qs) (by omega) (by framecalc using hm) fun m1 hm1 => ?_
+  refine ifv_b1_head_wp (qs := a.qs) (by omega) (by fperm hm) fun m1 hm1 => ?_
   clear hm
   have hm1_pack : (ifvMem p (h.set_q_first (BitVec.setWidth 64 fv))
       { a with qs := a.qs.set fv.toNat 0#32 } ⋆ R) m1 := by
     rw [ifvMem_eq_pack, ifvRestMem_cfg (h1 := h.set_q_first (BitVec.setWidth 64 fv)) (h2 := h) rfl,
       ifvFixed10_cfg (h1 := h.set_q_first (BitVec.setWidth 64 fv)) (h2 := h) rfl,
       show ifvFixed10 h { a with qs := a.qs.set fv.toNat 0#32 } = ifvFixed10 h a from rfl]
-    framecalc using hm1
+    fperm hm1
   have hm1_hdr : (Eq ((h.set_q_first (BitVec.setWidth 64 fv)).At p) ⋆
       (array (t := i32) h.q_stamp (a.qs.set fv.toNat 0#32) ⋆
         (array (t := i32) h.q_prev a.qp ⋆ array (t := i32) h.q_next a.qn ⋆
@@ -471,12 +471,12 @@ private theorem ifv_q_group_core_wp {Γ : Env} {Q : Post []} {X : XPost} {p : Bi
         subst_vars
         refine ⟨h.q_last, qp.set (BitVec.setWidth 32 h.q_first).toNat fv,
           qn.set fv.toNat (BitVec.setWidth 32 h.q_first), List.length_set, List.length_set, ?_⟩
-        rw [hself_ql]; framecalc
+        rw [hself_ql]; fperm
     · ftactic =>
         subst_vars
         refine ⟨BitVec.setWidth 64 fv, qp, qn.set fv.toNat 0xFFFFFFFF#32,
           rfl, List.length_set, ?_⟩
-        framecalc
+        fperm
 
 private theorem ifv_q_group_wp {Γ : Env} {Q : Post []} {X : XPost} {p : BitVec 64}
     {fv : Val i32} {h : FullHdr} {a1 : IfvArrs} {R : Mem 64 → Prop} {m : Mem 64}
@@ -521,13 +521,13 @@ private theorem ifv_q_group_wp {Γ : Env} {Q : Post []} {X : XPost} {p : BitVec 
     (R_q := array (t := i32) h.q_stamp a1.qs ⋆ array (t := i32) h.heap a1.hp ⋆
       array (t := i32) h.pos a1.ps ⋆ array (t := i32) h.glue_used a1.gu ⋆
       array64 h.score a1.sc ⋆ (ifvFixed10 h a1 ⋆ R))
-    hfv hqp hqn (fun xs m' hex => ?_) (by framecalc using hm1)
+    hfv hqp hqn (fun xs m' hex => ?_) (by fperm hm1)
   rcases hex with ⟨ql', qp1, qn1, h1, h2, hm'⟩
   refine hJ1 xs m' ⟨ql', qp1, qn1, h1, h2, ?_⟩
   rw [ifvMem_eq_pack, ifvRestMem_cfg (h1 := h.set_q_last ql') (h2 := h) rfl,
     ifvFixed10_cfg (h1 := h.set_q_last ql') (h2 := h) rfl,
     show ifvFixed10 h { a1 with qp := qp1, qn := qn1 } = ifvFixed10 h a1 from rfl]
-  framecalc using hm'
+  fperm hm'
 
 private theorem ifv_score_core_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hInv : Γ.Has "f64u_inv_u64" f64uInvU64Spec)
@@ -567,7 +567,7 @@ private theorem ifv_score_core_wp {Γ : Env} {Q : Post []} {X : XPost}
         fsteps_nogrp
         ftactic =>
           subst_vars
-          exact hcont sc_r _ (by framecalc)
+          exact hcont sc_r _ (by fperm)
 
 private theorem ifv_score_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hInv : Γ.Has "f64u_inv_u64" f64uInvU64Spec)
@@ -595,11 +595,11 @@ private theorem ifv_score_step_wp {Γ : Env} {Q : Post []} {X : XPost}
                         .store (Arg.var p_8.fst) (Arg.var p_5.fst) cont)) m := by
   rw [ifvMem_eq_pack] at hm; unfold ifvRestMem at hm
   refine ifv_score_core_wp (gu := a.gu) (sc := a.sc) hInv hSub hgu (by omega)
-    (by framecalc using hm) fun sc_r m' hm' => hcont sc_r m' ?_
+    (by fperm hm) fun sc_r m' hm' => hcont sc_r m' ?_
   rw [ifvMem_eq_pack,
     show ifvFixed10 h { a with gu := a.gu.set 31 k, sc := a.sc.set fv.toNat sc_r } =
       ifvFixed10 h a from rfl]
-  unfold ifvRestMem; framecalc using hm'
+  unfold ifvRestMem; fperm hm'
 
 private def ifvMarkBox14 (h : FullHdr) (a : IfvArrs) : Mem 64 → Prop :=
   array (t := i8) h.values a.vals ⋆ array (t := i8) h.mark a.mrk ⋆
@@ -663,7 +663,7 @@ private theorem ifv_mark_head_wp {Γ : Env} {Q : Post []} {X : XPost}
       have hnot_le' : ¬ h.cur_vars.toNat ≤ (fv <<< (1 : Nat)).toNat / 2 := by omega
       subst_vars
       rw [show h.toBytes.At p = h.At p from rfl] at *
-      refine ⟨h, _, gu, _, hcv32, ?_, hgu, by framecalc, ?_⟩
+      refine ⟨h, _, gu, _, hcv32, ?_, hgu, by fperm, ?_⟩
       · simp [List.length_set, hfl]
       rw [ite_eq_right (fun hc => absurd hc (by simpa [BitVec.shiftLeft_eq'] using hnot_le'))]
       intro m_m hm_m
@@ -695,7 +695,7 @@ private theorem ifv_mark_head_wp {Γ : Env} {Q : Post []} {X : XPost}
           rw [show h.toBytes.At p = h.At p from rfl] at hm_fin
           exact hcont pk_fl pk_qp gu1 _ (by simp [h_fl, List.length_set])
             (by simp [h_qp, List.length_set]) (h_gu1_eq ▸ l_gu_val) (h_gu1_eq ▸ l_gu23_val)
-            (by framecalc using hm_fin)
+            (by fperm hm_fin)
 
 private theorem ifv_mark_tail_wp {Γ : Env}
     {P : BitVec 64 → FullHdr → IfvArrs → (Mem 64 → Prop) → Prop}
@@ -969,7 +969,7 @@ private theorem ifv_stores_a_wp {Γ : Env} {Q : Post []} {X : XPost}
         (fun v _ hne => list_set_oth_eq hz32 hne)
         (fun k' hk => wvec4_at hshl2 hshl2_1 hshl2_2 hshl2_3 rfl rfl rfl rfl (by omega) hk)
         (fun i _ hne => wvec4_oth hshl2 hshl2_1 hshl2_2 hshl2_3 hne)
-        (by framecalc using hm1)
+        (by fperm hm1)
 
 private theorem ifv_prologue_b_wp {Γ : Env} {Q : Post []} {X : XPost}
     {fv : BitVec 32} {lvlP rsnP posP phP ptgtP pbstP wbstP : BitVec 64}
@@ -1011,7 +1011,7 @@ private theorem ifv_prologue_b_wp {Γ : Env} {Q : Post []} {X : XPost}
         (fun v _ hne => list_set_oth_eq hz32 hne)
         (list_set_at_eq hz32 hrsns)
         (fun v _ hne => list_set_oth_eq hz32 hne)
-        (by framecalc using hm1)
+        (by fperm hm1)
 
 private theorem ifv_k_group_wp {Γ : Env} {Q : Post []} {X : XPost}
     {p : BitVec 64} {h : FullHdr} {gu : List (BitVec 32)}

@@ -109,9 +109,28 @@ private theorem kissat_classify_wp_gen (Γ : Env)
                         have hb : bigbig = false := by assumption
                         exact ⟨by simp [hb], rfl⟩
       · intro J hJ
-        sym =>
-          fsteps
-          all_goals ftactic => refine ⟨by grind [BitVec.ult, BitVec.ule], rfl⟩
+        have hnb : loadVal m i64 (hp + 504#64) = some hd.num_binary := by
+          have hm' : (bytes hp hd.toBytes ⋆ array64 (hp - 2304#64) ext ⋆ R) m := hm
+          rw [FC.bytes_slice hp hd.toBytes 504 8 (by rw [FullHdr.toBytes_length]; decide)
+            (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_num_binary] at hm'
+          exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64)
+            (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l,
+              Std.ExtHashMap.sep_comm_l, Std.ExtHashMap.sep_assoc] at hm'; exact hm')
+            (by decide)
+        fsteps_straight
+        refine ⟨fun h1 => ?_, fun h1 => hJ _ _ ⟨by
+          have h1' : (100000#64).ult (hd.num_binary + hd.num_irred) = false := h1
+          dsimp only [bigbig]; rw [h1']; rfl, rfl⟩⟩
+        have h1' : (100000#64).ult (hd.num_binary + hd.num_irred) = true := h1
+        fsteps_straight; refine ⟨hd.num_binary, hnb, ?_⟩; fsteps_straight
+        exact ⟨fun h2 => hJ _ _ ⟨by
+            have h2' : ((hd.num_binary + hd.num_irred) * 990#64).ule
+                (hd.num_binary * 1000#64) = true := h2
+            dsimp only [bigbig]; rw [h1', h2']; rfl, rfl⟩,
+          fun h2 => hJ _ _ ⟨by
+            have h2' : ((hd.num_binary + hd.num_irred) * 990#64).ule
+                (hd.num_binary * 1000#64) = false := h2
+            dsimp only [bigbig]; rw [h1', h2']; rfl, rfl⟩⟩
 
 /-- WP soundness proof for `kissat_classify`. -/
 public theorem kissat_classify_wp (Γ : Env)
@@ -128,15 +147,15 @@ public theorem kissat_classify_wp (Γ : Env)
       h2 = h0 ∧ R2 = R0 ∧
         e2 = wm4Write e0 (if bb then wm4Read e0 ||| 2#64 else wm4Read e0 &&& ~~~2#64))
     (by rintro p' hd' ext' R' m' Q' X' hgeom' hm' hk
-        exact hGet (p', ()) m' Q' X' ⟨ext', Eq (hd'.At p') ⋆ R', hgeom', by framecalc using hm',
+        exact hGet (p', ()) m' Q' X' ⟨ext', Eq (hd'.At p') ⋆ R', hgeom', fperm% hm',
           fun r hr hm1 => hk r hd' ext' R' _ ⟨rfl, rfl, rfl, hgeom', hr⟩
-            (by framecalc using hm1)⟩)
+            (fperm% hm1)⟩)
     (by rintro p' hd0 hd1 w0 ext0 ext1 R0 R1 val m1 Q' X' ⟨hhd, hext, hR, hgeom1, hw0⟩ hval hm1 hk
         subst hhd; subst hext; subst hR
         exact hSet (p', val, ()) m1 Q' X'
-          ⟨ext1, Eq (hd1.At p') ⋆ R1, hgeom1, by framecalc using hm1, fun ext' m' hext' hm' =>
+          ⟨ext1, Eq (hd1.At p') ⋆ R1, hgeom1, fperm% hm1, fun ext' m' hext' hm' =>
             hk hd1 ext' R1 m' ⟨rfl, rfl, hext'.trans (by rw [hval, hw0])⟩
-              (by framecalc using hm')⟩)
+              (fperm% hm')⟩)
     hgeom hm (fun _ ext' _ m' ⟨rfl, rfl, hext'⟩ hm' => hQ ext' m' hext' hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

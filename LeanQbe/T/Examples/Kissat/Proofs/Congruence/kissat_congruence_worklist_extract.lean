@@ -228,8 +228,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
             have hsm_g1 : vsm.scratch_buf[(g_m + 1#64).toNat]'hg1_arr = mw := by
               apply Option.some.inj
               rw [← List.getElem?_eq_getElem hg1_arr, hg1_n, hscr_g1]
-            have hg1_arr' : g_m.toNat + 1 < vsm.scratch_buf.length := by
-              rw [← hg1_n]; exact hg1_arr
+            have hg1_arr' : g_m.toNat + 1 < vsm.scratch_buf.length := by rw [← hg1_n]; exact hg1_arr
             have hsm_g1' : vsm.scratch_buf[g_m.toNat + 1]'hg1_arr' = mw := by
               rw [wl_getElem_congr hg1_n.symm hg1_arr' hg1_arr, hsm_g1]
             sym =>
@@ -253,8 +252,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
                             g_len.toNat := by rw [hng, hstr_eq]; exact hbd_g
                         have htk2 : (tk_m + 2#64).toNat = tk_m.toNat + 2 := by
                           have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_alg
-                        have htk2_le : (tk_m + 2#64).toNat ≤ tlim.toNat + 1 := by
-                          rw [htk2]; omega
+                        have htk2_le : (tk_m + 2#64).toNat ≤ tlim.toNat + 1 := by rw [htk2]; omega
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -487,7 +485,7 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
                         show ia.toNat + bkt_off = bkt_off + ia.toNat from Nat.add_comm _ _,
                         show ia.toNat + tail_off = tail_off + ia.toNat from Nat.add_comm _ _,
                         show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl] at hm_new
-                      framecalc using hm_new)
+                      fperm hm_new)
                   simpa [wl_set_res_sz_self h0] using hm_p
                 have hsb_a' : vs_a'.scratch_buf = scr_a' :=
                   ArrVals.get_set_self vsa .scratch_buf scr_a'
@@ -587,7 +585,7 @@ private theorem wl_ext_clearInq_wp (Γ : Env)
                       rw [wl_set_res_sz_self h0]
                       rw [hpk', show ib.toNat + inq_off = inq_off + ib.toNat from Nat.add_comm _ _]
                         at hm_new
-                      framecalc using hm_new)
+                      fperm hm_new)
                   simpa [wl_set_res_sz_self h0] using hm_p
                 have hsb_b' : vs_b'.scratch_buf = scr_b' :=
                   ArrVals.get_set_self vsb .scratch_buf scr_b'
@@ -725,8 +723,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
                 simpa only [← hiw_eq] using hagree_b
               have hm_scrb := wl_carve_scr hmb
               clear hmb
-              have hco4_arr : ctrl_off.toNat + 4 < vsb.scratch_buf.length := by
-                rw [hscrl_b]; omega
+              have hco4_arr : ctrl_off.toNat + 4 < vsb.scratch_buf.length := by rw [hscrl_b]; omega
               have hco5_arr : ctrl_off.toNat + 5 <
                   (vsb.scratch_buf.set (ctrl_off.toNat + 4) 0#32).length := by
                 rw [List.length_set, hscrl_b]; omega
@@ -755,7 +752,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
                         rw [wl_set_res_sz_self h0]
                         rw [pk4_h, pk3_h, pk2_h, pk1_h,
                           show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl] at hm_init
-                        framecalc using hm_init)
+                        fperm hm_init)
                     simpa [wl_set_res_sz_self h0] using hm_p
                   have hsb_i : vs_i.scratch_buf = scr_i :=
                     ArrVals.get_set_self vsb .scratch_buf scr_i

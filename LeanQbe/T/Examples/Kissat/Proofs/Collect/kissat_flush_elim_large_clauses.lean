@@ -27,10 +27,12 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
+
 open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -39,6 +41,20 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Common
+
+private theorem fe_hdr_nr (h : FullHdr) (ag ag1 nr nr' ni : BitVec 64) :
+    ((((h.set_arena_garbage ag).set_num_redundant nr).set_num_irred ni).set_arena_garbage
+      ag1).set_num_redundant nr' =
+    ((h.set_arena_garbage ag1).set_num_redundant nr').set_num_irred ni := rfl
+
+private theorem fe_hdr_ni (h : FullHdr) (ag ag1 nr ni ni' : BitVec 64) :
+    ((((h.set_arena_garbage ag).set_num_redundant nr).set_num_irred ni).set_arena_garbage
+      ag1).set_num_irred ni' =
+    ((h.set_arena_garbage ag1).set_num_redundant nr).set_num_irred ni' := rfl
+
+private theorem fe_hdr_ag (h : FullHdr) (ag ag1 nr ni : BitVec 64) :
+    (((h.set_arena_garbage ag).set_num_redundant nr).set_num_irred ni).set_arena_garbage ag1 =
+    ((h.set_arena_garbage ag1).set_num_redundant nr).set_num_irred ni := rfl
 
 private theorem fe_hdr_self (h : FullHdr) :
     ((h.set_arena_garbage h.arena_garbage).set_num_redundant h.num_redundant).set_num_irred
@@ -115,8 +131,7 @@ private theorem fe_mark_garb_pres {F_cur : List (List Nat)} {cv alen p : Nat}
     unfold arenaNextOff
     have hr3 : ¬ (r + 3 > alen) := by omega
     simp only [hr3, ↓reduceIte]
-    have hsz_e : ar'[r + 2]? = ar[r + 2]? := by
-      dsimp only [ar']; rw [List.getElem?_set_ne hp2]
+    have hsz_e : ar'[r + 2]? = ar[r + 2]? := by dsimp only [ar']; rw [List.getElem?_set_ne hp2]
     simp only [hsz_e]
     split
     · rfl
@@ -244,8 +259,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
       vs.arena vs.values vs.flags R m0 := by
     unfold FlushElimMem
     rw [fe_hdr_self h]
-    simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
-    framecalc using hm0
+    simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0; fperm hm0
   clear hm0
   sym =>
     fsteps_nogrp
@@ -281,8 +295,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
               · exact hfl0_len
             have hm' : (Eq (h'.At hp) ⋆ ArrSet h' collectFlushElimArrs (vs.set .arena ar) ⋆ R)
                 mE := by
-              simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
-              framecalc using hmL
+              simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hmL
             exact hQ ag nr ni ar mE hlen' haL hndL hrefsL hsrchL hmetaL hm'
       · intro Jbrk hJbrk
         refine wp_while_state1 (t := i64)
@@ -332,7 +345,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                           hp) ⋆ array (t := i32) h.arena ar ⋆
                         (array (t := i8) h.values vs.values ⋆
                           array (t := i32) h.flags vs.flags ⋆ R)) mL := by
-                      framecalc using hmL
+                      fperm hmL
                     let hCur := ((h.set_arena_garbage ag).set_num_redundant nr).set_num_irred ni
                     have hok_ar : ArenaOk hCur ar :=
                       { len_le := hal, cap := har_len, cap_lt := by
@@ -486,6 +499,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                                 sym =>
                                                   fsteps_nogrp
                                                   ftactic =>
+                                                    rename_i hm_s; fold_pk at hm_s
                                                     refine wp_join0 (fun m => ∃ nr' ni',
                                                       FlushElimMem hp h ag1 nr' ni' ar1 vs.values
                                                         vs.flags R m) ?_ ?_
@@ -513,9 +527,14 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                                               sym =>
                                                                 fsteps_nogrp
                                                                 · ftactic =>
-                                                                    exact ⟨nr - 1, by framecalc⟩
+                                                                    rename_i hm_t; fold_pk at hm_t
+                                                                    exact ⟨nr - 1, by
+                                                                      rw [fe_hdr_nr] at hm_t
+                                                                      fperm hm_t⟩
                                                                 · ftactic =>
-                                                                    exact ⟨nr, by framecalc⟩
+                                                                    exact ⟨nr, by
+                                                                      rw [fe_hdr_ag] at hm_s
+                                                                      fperm hm_s⟩
                                                         · ftactic =>
                                                             refine wp_join0 (fun m => ∃ ni',
                                                               FlushElimMem hp h ag1 nr ni' ar1
@@ -529,9 +548,14 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                                               sym =>
                                                                 fsteps_nogrp
                                                                 · ftactic =>
-                                                                    exact ⟨ni - 1, by framecalc⟩
+                                                                    rename_i hm_t; fold_pk at hm_t
+                                                                    exact ⟨ni - 1, by
+                                                                      rw [fe_hdr_ni] at hm_t
+                                                                      fperm hm_t⟩
                                                                 · ftactic =>
-                                                                    exact ⟨ni, by framecalc⟩
+                                                                    exact ⟨ni, by
+                                                                      rw [fe_hdr_ag] at hm_s
+                                                                      fperm hm_s⟩
                                             · ftactic =>
                                                 exact ⟨ar, ag, nr, ni, har_len, haL, hndL, hrefsL,
                                                   hsrchL, hmetaL, hmD_fe⟩

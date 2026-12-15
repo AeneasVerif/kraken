@@ -454,7 +454,7 @@ private theorem rewatch_i0_loop_wp {Γ : Env}
             · ftactic =>
                 refine LeanQbe.T.wp_call_of_spec _ _ ?_
                 refine hRank (h.values, h.level, ar[p + ii + 3]'(by omega), ()) mp _ X
-                  ⟨vals, lvl, _, ?_, ?_, by framecalc, fun rk => ?_⟩
+                  ⟨vals, lvl, _, ?_, ?_, by fperm, fun rk => ?_⟩
                 · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hlit_bd.2.1
                 · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hlit_bd.2.2
                 · refine wp_join_state_pure (ts := [i32, i64]) (α := Nat × BitVec 64)
@@ -707,7 +707,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                 exact hwokO l hl)
               (fun _ => rfl) (fun h => by contradiction)
               (rewatchMem_to_arrSet ?_)
-            framecalc
+            rename_i hm_s; dsimp only [FullHdr.set_oom] at hm_s ⊢; fperm hm_s
       · intro Jo hJo
         have hcr_ref : (BitVec.truncate 32 (BitVec.ofNat 64 p)).toNat ∈
             arenaClauseRefs ar1 h.arena_len.toNat := by
@@ -769,7 +769,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                 fun ok1 wvec1 wstk1 wsort1 wl1 wu1 m1 hb1 hlen1 hlay1 hoth1 hok1 hfail1 hm1 => ?_⟩
             · refine rewatchMem_to_push_pre (?_ : RwRankMem hp h wl wu h.oom ar1 vs.values
                   vs.level wvec wstk wsort R _)
-              framecalc
+              fperm
             have hwv1 : wvec1.length = 4 * h.max_vars.toNat := by
               have := hlen1 .watch_vec (by decide); exact this
             have hwl1 : wstk1.length = h.wcap.toNat := by
@@ -1112,7 +1112,7 @@ private theorem rewatch_i1_loop_wp {Γ : Env}
                     refine LeanQbe.T.wp_call_of_spec _ _ ?_
                     refine hRank (h.values, h.level, ar0'[p + ii + 3]'(by omega), ()) m0' _ X
                       ⟨vals, lvl, _, by rw [hl_eq]; exact hbd_i.2.1,
-                        by rw [hl_eq]; exact hbd_i.2.2, by framecalc, fun rk => ?_⟩
+                        by rw [hl_eq]; exact hbd_i.2.2, by fperm, fun rk => ?_⟩
                     refine wp_join_state_pure (ts := [i32, i64]) (α := Nat × BitVec 64)
                       (fun st => (BitVec.ofNat 32 st.1, st.2, PUnit.unit))
                       (fun st => 1 ≤ st.1 ∧ st.1 < sz) ?_ ?_
@@ -1385,6 +1385,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
       sym =>
         fsteps_nogrp
         · ftactic =>
+            rename_i hm_s; (iterate 2 fold_pk at hm_s)
             obtain ⟨harS, hp_refS, hinvS, hwS, hpermS, hnoS, hsrchS, hwokS⟩ :=
               rw_swap_ar_preserves halle har0 har0' hstart hp_ref0' hno0' hinv0' hw0' hperm0' hsz0'
                 (by omega : 1 < sz) hi1.2 hfit hsrch0' hwok0' hlt_p
@@ -1399,7 +1400,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
                 ((hno0' p (hperm0'.1 ▸ hp_ref0')).2.1.symm.trans hsz0')
             rw [hsw_idx] at harS hp_refS hinvS hwS hpermS hnoS hszS hsrchS hwokS
             refine ⟨_, harS, hp_refS, hinvS, hwS, hpermS, hnoS, hszS, hsrchS, hwokS, ?_⟩
-            framecalc
+            fperm hm_s
         · ftactic =>
             exact ⟨ar0', har0', hp_ref0', hinv0', hw0', hperm0', hno0', hsz0', hsrch0', hwok0',
               hm0'⟩
@@ -1415,7 +1416,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
           refine LeanQbe.T.wp_call_of_spec _ _ ?_
           refine hRank (h.values, h.level, ar0'[p + 4]'(by omega), ()) m0' _ X
             ⟨vals, lvl, _, by simpa using hbd_v4.2.1, by simpa using hbd_v4.2.2,
-              by framecalc, fun r1 => ?_⟩
+              by fperm, fun r1 => ?_⟩
           exact rewatch_i1_loop_wp hRank hszv h3 hac hcv halle har0' hv_l hlvl_l hinv0' hp_ref0'
             hng0' hsz0' hfit hm0' hJafter
     · intro Jif1 _hJif1
@@ -1638,11 +1639,11 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                     array (t := i32) h.watch_vec wvec ⋆
                                     array (t := i32) h.watch_stk wstk ⋆
                                     array (t := i32) h.wsort wsort ⋆ R)
-                                  (by framecalc using hm0')
+                                  (by fperm hm0')
                                   (fun arS mS harS hp_refS hinvS hwS hpermS hnoS hszS hsrchS
                                     hwokS hmS =>
                                     hJs1 _ ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS,
-                                      hszS, hsrchS, hwokS, by framecalc using hmS⟩)
+                                      hszS, hsrchS, hwokS, by fperm hmS⟩)
                           · intro Ji0 hJi0
                             sym =>
                               fsteps_nogrp
@@ -1650,14 +1651,14 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                   refine LeanQbe.T.wp_call_of_spec _ _ ?_
                                   refine hRank (h.values, h.level, ar[p + 3]'(by omega), ()) mp _ X
                                     ⟨vs.values, vs.level, _, by simpa using hbd0.2.1,
-                                      by simpa using hbd0.2.2, by framecalc, fun r0 => ?_⟩
+                                      by simpa using hbd0.2.2, by fperm, fun r0 => ?_⟩
                                   refine rewatch_i0_loop_wp hRank hszv h3 hac hcv halle har_l hv_len
                                     hlvl_len hinv_p hp_ref hng_p hsz_eq hfit
                                     (Rf := RwHdrBox hp h wl wu h.oom ⋆
                                       array (t := i32) h.watch_vec wvec ⋆
                                       array (t := i32) h.watch_stk wstk ⋆
                                       array (t := i32) h.wsort wsort ⋆ R)
-                                    (by framecalc using hmp)
+                                    (by fperm hmp)
                                     (fun ii i0 _ hi0 => ?_)
                                   refine wp_join0 (fun m0' => ∃ ar0',
                                       ar0'.length = h.arena_cap.toNat ∧
@@ -1686,6 +1687,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
+                                          rename_i hm_s; (iterate 2 fold_pk at hm_s)
                                           have hp3_idx : (BitVec.ofNat 64 p + 3).toNat = p + 3 :=
                                             bv64_add3_toNat (by omega)
                                           have hpi0_idx : (BitVec.ofNat 64 p + 3 +
@@ -1719,7 +1721,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                           rw [hsw0_idx] at hperm0' hno0' hsz0' hsrch0' hwok0'
                                           refine ⟨_, har0', hp_ref0', hinv0', hw0', hperm0',
                                             hno0', hsz0', hsrch0', hwok0', ?_⟩
-                                          framecalc
+                                          fperm hm_s
                                       · ftactic =>
                                           exact ⟨ar, har_l, hp_ref, hinv_p, hw_p, hperm_p,
                                             hno_p, hsz_eq, hsrch_p, hwok_p, hmp⟩

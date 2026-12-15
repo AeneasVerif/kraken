@@ -791,7 +791,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                                       ArrVals.get_set_self vsp
                                                                         .scratch_buf scr_ins,
                                                                       hsc_p_eq]
-                                                                    framecalc using hm_new)
+                                                                    fperm hm_new)
                                                                 exact ⟨hp', vs_ins, htmp_p,
                                                                   hok_ins, hm_ins⟩
                                                         · ftactic =>
@@ -851,7 +851,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                                             ArrVals.get_set_self vsp
                                                                               .scratch_buf scr_ins,
                                                                             hsc_ins]
-                                                                          framecalc using hm_new)
+                                                                          fperm hm_new)
                                                                       exact ⟨h_ins, vs_ins, htmp_p,
                                                                         hok_ins, hm_ins⟩
                                                                   · ftactic =>
@@ -945,7 +945,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                   rw [show vs_tb.get .scratch_buf = scr_tb from
                                                     ArrVals.get_set_self vsp .scratch_buf scr_tb,
                                                     hsc_p_eq]
-                                                  framecalc using hm_new)
+                                                  fperm hm_new)
                                               refine wp_join_group (ts := [i64])
                                                 (fun (tb', ()) mt => mt = m_new ∧
                                                   (tb' ≠ 0xFFFFFFFFFFFFFFFF#64 →

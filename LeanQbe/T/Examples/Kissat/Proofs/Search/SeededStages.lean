@@ -60,17 +60,16 @@ public theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
 
 private theorem fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ R) m) : loadVal m i64 hp = some h.d.mv := by
-  have htake : h.toBytes.take 32 = h.d.toBytes := FullHdr.slice_d h
-  have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
-  have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
-  rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m := by
-    fperm (sep_mono (P' := Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (h.toBytes.drop 32))
-      (fun _ ht => (congrFun hsep _).mp ht) hm)
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
-    framecalc using hm_d
-  obtain ⟨_, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hl : h.toBytes.length = 1152 := FullHdr.toBytes_length h
+  have hmv : h.toBytes.take 8 = Int.toBytes 8 h.d.mv.toInt := by
+    rw [show h.toBytes.take 8 = (h.toBytes.take 32).take 8 by rw [List.take_take]; rfl,
+      FullHdr.slice_d]
+    simpa using KissatDimacs.slice_mv h.d
+  have hsep := Mem.At_append_sep (h.toBytes.take 8) (h.toBytes.drop 8) hp (by simp [hl])
+  rw [List.take_append_drop, hmv] at hsep
+  change (Eq (h.toBytes.At hp) ⋆ R) m at hm
+  rw [hsep] at hm
+  simpa using loadVal_toBytes_bits (n := 64) (a := hp) (x := h.d.mv.toInt) (by decide) (fperm% hm)
 
 private theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' : ArrVals}
     (heq : ∀ a ∈ preprocessArrs, vs' a = vs a) (hsp : SearchSparseInv F0 h vs) :
@@ -380,8 +379,7 @@ private theorem solve_bytes_post_prep_wp {Γ : Env}
                       hok2r hm62 hcr hb2r hl2r hsp2r hlvl2 ?_
                       fun rs h3 ext3 vs3 m3 hm63 hcomp3 hb3 hl3 hrs h20_3 h10_3 hm3 => ?_
                     · dsimp only [h2_rng]
-                      rw [← ArrSet.congr_hdr (h := h2) (h' := h2_rng) rfl]
-                      framecalc
+                      rw [← ArrSet.congr_hdr (h := h2) (h' := h2_rng) rfl]; fperm
                     · sym =>
                         fsteps_nogrp
                         ftactic =>

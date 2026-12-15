@@ -165,7 +165,7 @@ private theorem dfuCompact_of_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVa
       array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m) :
     (array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
       DfuCompactTail hp h hL vsL R) m := by
-  unfold DfuCompactTail; exact by framecalc using hm
+  unfold DfuCompactTail; fperm hm
 
 private theorem dfuCompact_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -175,7 +175,7 @@ private theorem dfuCompact_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVa
       array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
       array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
       array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m := by
-  unfold DfuCompactTail at hm; exact by framecalc using hm
+  unfold DfuCompactTail at hm; fperm hm
 
 private theorem dfu_compact_wp (Γ : Env)
     (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
@@ -339,7 +339,7 @@ private theorem dfu_compact_wp (Γ : Env)
               ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
             have htail1 : DfuCompactTail hp h hL vs1 R = DfuCompactTail hp h hL vsL R := by
               unfold DfuCompactTail; rw [hrest1]
-            rw [htail1]; dsimp only [vs1]; exact by framecalc using hm1
+            rw [htail1]; dsimp only [vs1]; fperm hm1
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hge : end64.toNat ≤ (p + 1#64).toNat := by assumption
@@ -438,7 +438,7 @@ private theorem dfu_compact_wp (Γ : Env)
                           array (t := i32) h.watch_stk vsL.watch_stk ⋆
                           array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
                           array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R)) ml := by
-                        have hu := dfuCompact_to_mem hmL; exact by framecalc using hu
+                        have hu := dfuCompact_to_mem hmL; fperm hu
                       refine wp_call_of_spec _ _ (hDec _ ml _ X ?_)
                       dsimp only [decClauseCountSpec, vals, Arg.val]
                       refine ⟨hL, _, hm_pre, fun mD hmD => ?_⟩
@@ -449,7 +449,7 @@ private theorem dfu_compact_wp (Γ : Env)
                           array (t := i32) h.watch_stk vsL.watch_stk ⋆
                           array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
                           array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) mD := by
-                        framecalc
+                        fperm
                       obtain ⟨hfrD, hbD, hlenD, hwD, halD, hteD, hl0D, hmD'⟩ :=
                         dfu_dec_clause_count_pres hfrL hbL hlenL hwL hmD1
                       clear hmD hmD1
@@ -561,12 +561,7 @@ private theorem dfu_zero_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
             ⟨by simp only [hz1_eq]; omega, by simp only [hz1_eq]; omega,
               by rw [List.length_set, hlenZ],
               fun idx hidx => by rw [hpr1 idx hidx]; exact hprefZ idx hidx, hbn1, hou1, ?_⟩
-          have hidx_z_raw : z.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = z.toNat :=
-            idx_mul4_div4 (by omega)
-          first
-            | framecalc
-            | (rw [← hidx_z]; framecalc)
-            | (rw [← hidx_z_raw]; framecalc)
+          rename_i hm_s; fold_pk at hm_s; fperm hm_s
       · ftactic =>
           exact hDone wstkZ mz hlenZ hprefZ hbinZ houtZ hmZ
 
@@ -692,7 +687,7 @@ private theorem dfu_post_compact_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
             array (t := i32) h.watch_vec vsC.watch_vec ⋆
             array (t := i32) h.arena vsC.arena ⋆ array (t := i32) h.flags vsC.flags ⋆
             array (t := i8) h.values vsC.values ⋆ ArrSet h DfuRest vsC ⋆ R)) mC := by
-          framecalc
+          fperm
         refine dfu_zero_wp Γ Q X h.watch_stk vsL.watch_stk
           vsC.watch_stk offBv qE endBv _ _ mC (by omega) hbdC_stk
           (by rw [hoff_toNat]; exact hq_ge) (by rw [hend_toNat]; exact hqp)
@@ -717,7 +712,7 @@ private theorem dfu_post_compact_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
             array (t := i32) h.trail vsC.trail ⋆ array (t := i32) h.watch_stk wstkZ ⋆
             array (t := i32) h.arena vsC.arena ⋆ array (t := i32) h.flags vsC.flags ⋆
             array (t := i8) h.values vsC.values ⋆ ArrSet h DfuRest vsC ⋆ R) mZ := by
-          framecalc
+          fperm
         clear hmZ
         sym =>
           fsteps_nogrp
@@ -799,8 +794,7 @@ private theorem dfu_post_compact_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
               (htrC.trans htrL) ?_
             dsimp only [hN, vsN] at hmN ⊢
             rw [← hend_eq] at hmN
-            rw [hrestN]
-            framecalc
+            rw [hrestN]; fperm
     · ftactic =>
         have hdwC' : DenseWatchesInv F_cur hC.cur_vars.toNat
             hC.arena_len.toNat hC.wlen.toNat vsC.arena vsC.watch_vec vsC.watch_stk := by
@@ -850,7 +844,7 @@ private theorem dfuOuter_of_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals
       array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m) :
     (Eq (hL.At hp) ⋆ array (t := i32) h.trail vsL.trail ⋆
       array (t := i32) h.watch_vec vsL.watch_vec ⋆ DfuOuterTail h vsL R) m := by
-  unfold DfuOuterTail; exact by framecalc using hm
+  unfold DfuOuterTail; fperm hm
 
 private theorem dfuOuter_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -860,7 +854,7 @@ private theorem dfuOuter_to_mem {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals
       array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
       array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.flags vsL.flags ⋆
       array (t := i8) h.values vsL.values ⋆ ArrSet h DfuRest vsL ⋆ R) m := by
-  unfold DfuOuterTail at hm; exact by framecalc using hm
+  unfold DfuOuterTail at hm; fperm hm
 
 /-- Small-footprint WP soundness proof for `kissat_dense_flush_units`. -/
 public theorem kissat_dense_flush_units_wp (Γ : Env)

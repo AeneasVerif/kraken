@@ -66,7 +66,7 @@ private theorem t2_pack_tl_vals {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       change (Eq (h.At hp) ⋆ (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
         array (t := i8) h.values vs.values) ⋆
         (ArrSet h (congEvalGateArrs.filter (· ∉ [.tmp_lits, .values])) vs ⋆ R)) m
-      framecalc using hm)
+      fperm hm)
   have hov : cgOverlay [.tmp_lits, .values] vs vs = vs := by
     apply ArrVals.ext; intro a
     by_cases hmem : a ∈ ([.tmp_lits, .values] : List ArrayFieldTag)
@@ -234,7 +234,7 @@ private theorem ev_tag2_case7_wp (Γ : Env)
                         (1 <<< 28 ||| 0x08000000 ||| 2 : BitVec 32) from by decide]
                       at hm_new2 h0_s h1_s ⊢
                     rw [h0_s, h1_s] at hm_new2
-                    framecalc using hm_new2)
+                    fperm hm_new2)
                 have hok_t := evCoreOk_tmp hok0 htl'
                 have hxor_m : XorListGateDef (cnfOfClauses F_cur) lhs'.toNat
                     [m0v.toNat, m1v.toNat] := fun α hα => by
@@ -269,11 +269,11 @@ private theorem ev_tag2_case7_wp (Γ : Env)
               · ftactic =>
                   have hult : r0.toNat < r1.toNat := by rw [hr0_and, hr1_and]; exact hc
                   exact ⟨Or.inl ⟨(hm0v.resolve_right fun h => Nat.not_lt_of_le h.2 hult).1, rfl⟩,
-                    by framecalc using hm_new⟩
+                    by fold_pk at hm_new; fperm hm_new⟩
               · ftactic =>
                   have hge : r1.toNat ≤ r0.toNat := by rw [hr0_and, hr1_and]; exact hc
                   exact ⟨Or.inr ⟨(hm0v.resolve_left fun h => Nat.not_le_of_lt h.2 hge).1, rfl⟩,
-                    by framecalc using hm_new⟩
+                    by fold_pk at hm_new; fperm hm_new⟩
           · ftactic =>
               have h429 : (~~~1#32 : BitVec 32).toNat = 4294967294 := by decide
               have hr0_and : r0.toNat = lc.toNat &&& 4294967294 := by
@@ -618,7 +618,7 @@ private theorem ev_tag2_body_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       rw [← htk0, ← hvl0] at hm_tv
-      have hm_p : EvHeap hi0 hp vsi0 R m0 := t2_pack_tl_vals (m := m0) (by framecalc using hm_tv)
+      have hm_p : EvHeap hi0 hp vsi0 R m0 := t2_pack_tl_vals (m := m0) (fperm% hm_tv)
       clear hm_tv
     fjoin P_mid
     · ftactic =>

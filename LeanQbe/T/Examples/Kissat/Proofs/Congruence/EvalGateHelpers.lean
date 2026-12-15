@@ -64,7 +64,7 @@ public theorem ev_carve_heap {sub : List ArrayFieldTag} {h : FullHdr} {hp : BitV
       (ArrSet h (congEvalGateArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
   dsimp only [EvHeap] at hm
   rw [ArrSet.carve sub hsub congEvalGateArrs_nodup hnd] at hm
-  framecalc
+  fperm
 
 public theorem ev_overlay_heap {sub : List ArrayFieldTag} {h h' : FullHdr} {hp : BitVec 64}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -75,7 +75,7 @@ public theorem ev_overlay_heap {sub : List ArrayFieldTag} {h h' : FullHdr} {hp :
   dsimp only [EvHeap]
   rw [cgOverlay_arrSet hsub congEvalGateArrs_nodup hnd,
     ← ArrSet.congr_hdr (as := congEvalGateArrs.filter (· ∉ sub)) (vs := vs) hcfg]
-  framecalc
+  fperm
 
 public theorem ev_carve_single_heap {a : ArrayFieldTag} {h : FullHdr} {hp : BitVec 64}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -84,7 +84,7 @@ public theorem ev_carve_single_heap {a : ArrayFieldTag} {h : FullHdr} {hp : BitV
       (ArrSet h (congEvalGateArrs.filter (· ≠ a)) vs ⋆ R)) m := by
   dsimp only [EvHeap] at hm
   rw [ArrSet.extract_filter ha congEvalGateArrs_nodup] at hm
-  framecalc
+  fperm
 
 public theorem ev_pack_single_heap {a : ArrayFieldTag} {h : FullHdr} {hp : BitVec 64}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -93,8 +93,7 @@ public theorem ev_pack_single_heap {a : ArrayFieldTag} {h : FullHdr} {hp : BitVe
       (ArrSet h (congEvalGateArrs.filter (· ≠ a)) vs ⋆ R)) m) :
     EvHeap h hp vs R m := by
   dsimp only [EvHeap]
-  rw [ArrSet.extract_filter ha congEvalGateArrs_nodup]
-  framecalc
+  rw [ArrSet.extract_filter ha congEvalGateArrs_nodup]; fperm
 
 public theorem ev_set_single_heap {a : ArrayFieldTag} {h h' : FullHdr} {hp : BitVec 64}
     {vs : ArrVals} {v : List (Val a.elemTy)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -108,8 +107,7 @@ public theorem ev_set_single_heap {a : ArrayFieldTag} {h h' : FullHdr} {hp : Bit
     (ArrSet.congr_hdr hcfg).trans (ArrSet.congr_vals fun b hb => by
       have hne : b ≠ a := by simpa only [decide_eq_true_eq] using (List.mem_filter.mp hb).2
       exact (ArrVals.get_set_ne vs hne v).symm)
-  rw [ArrSet.extract_filter ha congEvalGateArrs_nodup, ← hrem]
-  framecalc
+  rw [ArrSet.extract_filter ha congEvalGateArrs_nodup, ← hrem]; fperm
 
 @[expose] public def EvCoreOk (maxA : Nat) (F0 : CNF Nat) (F_cur : List (List Nat))
     (g_len g_n ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat)
@@ -415,8 +413,7 @@ public theorem evCoreOk_evalEquiv {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
   have hslots : ∀ k < ht_sz, vs_ee.scratch_buf[ht_off + k]? = vs.scratch_buf[ht_off + k]? :=
     fun k hk => hfr (ht_off + k) (by omega) (by omega) (by omega)
   have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
-  have hgn_bd : g_n + 2 ≤ g_len := by
-    have hbd := (congGateAt_end_le hgat_n); omega
+  have hgn_bd : g_n + 2 ≤ g_len := by have hbd := (congGateAt_end_le hgat_n); omega
   have hlay_out : CongCtrlLayout h' vs_ee.scratch_buf g_len ctrl_off o b t i q ht_off ht_sz := by
     rcases hq' with hc0' | hc_cap' | ⟨o2, b2, t2, i2, q2, hlay2⟩
     · exact absurd hc0' (by omega)
@@ -479,8 +476,7 @@ public theorem evCoreOk_htRemove {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List
   have hpre : ∀ idx < g_len, scr'[idx]? = vs.scratch_buf[idx]? :=
     fun idx hi => hlt_ht idx (by omega)
   have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
-  have hgn_bd : g_n + 2 ≤ g_len := by
-    have := congGateAt_end_le hgat_n; omega
+  have hgn_bd : g_n + 2 ≤ g_len := by have := congGateAt_end_le hgat_n; omega
   have hht' : CongHtInv maxA F_cur h.cur_vars.toNat scr' scr' g_len ht_off ht_sz := fun k hk => by
     rcases hslots k hk with hsame | htomb
     · have h0 := hht k hk
@@ -556,8 +552,7 @@ public theorem evCoreOk_set_ht {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List N
       (vs.scratch_buf.set (ht_off + slot) gv)[idx]? = vs.scratch_buf[idx]? :=
     fun idx hi => List.getElem?_set_ne (by omega)
   have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
-  have hgn_bd : g_n + 2 ≤ g_len := by
-    have := congGateAt_end_le hgat_n; omega
+  have hgn_bd : g_n + 2 ≤ g_len := by have := congGateAt_end_le hgat_n; omega
   let h' := h.set_res_sz rsz'
   let scr' := vs.scratch_buf.set (ht_off + slot) gv
   let vs' := vs.set .scratch_buf scr'
@@ -1168,13 +1163,13 @@ private theorem ev_add_bin_step_wp (Γ : Env)
             intro Jg1 hJg1
             dsimp only
             refine ev_add_bin_tail_wp Γ (R_tail := ArrSet h_ab congEvalGateArrs vs_m ⋆ R)
-              (by framecalc using hm_m) ?_ ?_ ?_
+              (fperm% hm_m) ?_ ?_ ?_
             · intro m' hm'
               have hm_oom : EvHeap ((h_ab.set_oom 1#64).set_ant_sz 1#64) hp vs_m R m' := by
                 dsimp only [EvHeap]
                 rw [← ArrSet.congr_hdr (as := congEvalGateArrs) (vs := vs_m)
                   (rfl : h_ab.CfgEq ((h_ab.set_oom 1#64).set_ant_sz 1#64))]
-                framecalc using hm'
+                sep_perm using hm'
               exact hJg1 (ch_in.val, ()) m' ⟨Or.inr rfl, _, vs_m, htmp_m,
                 evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · intro Jg2 hJg2
@@ -1316,7 +1311,7 @@ public theorem ev_finish_wp (Γ : Env)
                 (vs.scratch_buf.set (g.toNat + 1)
                   (vs.scratch_buf[(g + 1#64).toNat]'hscr_arr ||| 67108864#32)) ⋆
                 (ArrSet h (congEvalGateArrs.filter (· ≠ .scratch_buf)) vs ⋆ R)) m_new := by
-              rw [← hidx_eq]; framecalc using hm_new
+              fold_pk at hm_new; simp only [hidx_eq]; fperm hm_new
             let mv := vs.scratch_buf[(g + 1#64).toNat]'hscr_arr
             have hmv_get : vs.scratch_buf[g.toNat + 1]? = some mv := by
               change vs.scratch_buf[g.toNat + 1]? = some (vs.scratch_buf[(g + 1#64).toNat]'hscr_arr)

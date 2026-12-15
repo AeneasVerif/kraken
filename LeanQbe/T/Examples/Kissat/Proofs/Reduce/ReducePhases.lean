@@ -197,7 +197,7 @@ public theorem red_unflushed_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl)
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl)
                           (by cases hP; rfl) (by cases hP; rfl) (by cases hP; rfl) (by
-                            unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfgU]; framecalc))
+                            unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfgU]; fperm))
                         (Or.inr (Or.inl rfl)) (fun h => by cases h) (fun _ => by cases hP; rfl)
                         (fun _ ho0 => by change hP.oom = 0#64; exact h0P ‹_› (hoomB.trans ho0))
         · intro _ hJbt
@@ -263,7 +263,7 @@ private theorem red_decr_num_redundant_wp {Γ : Env} {rs : List Ty} {Q : Post rs
   unfold redDecrNumRedundantExpr
   sym =>
     fsteps_nogrp
-    · ftactic => exact hJ (h.num_redundant - 1#64) _ (by framecalc)
+    · ftactic => exact hJ (h.num_redundant - 1#64) _ (by fperm)
     · ftactic => exact hJ h.num_redundant m (by rwa [hnr_id])
     · ftactic => exact hJ h.num_redundant m (by rwa [hnr_id])
 
@@ -456,7 +456,7 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                           (array64 (hp - 2304#64) ext ⋆
                             ArrSet hL (reduceArrays.filter (· ∉ [.arena, .red_refs])) vsL ⋆ R))
                           mG' := by
-                        rw [← hpk', har_ptr, hrr_ptr]; framecalc
+                        rw [← hpk', har_ptr, hrr_ptr]; fperm
                       have hmG_ins := reduceMem_insert_arena_red hcfgG hmG'
                       have hvs_eq : ((vsL.set .arena (vsL.arena.set cr32.toNat
                           (arenaHdr vsL.arena cr32.toNat ||| 0x00080000#32))).set .red_refs
@@ -474,8 +474,8 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                           array64 (hp - 2304#64) ext ⋆
                           ArrSet hG (reduceArrays.filter (· ∉ [.arena, .red_refs])) vsL ⋆ R))
                           mG' := by
-                        rw [← har_ptr, ← hrr_ptr, ArrSet.congr_hdr hcfgG] at hmG
-                        framecalc using hmG
+                        rw [ArrSet.congr_hdr hcfgG] at hmG
+                        fperm hmG
                       refine wp_join_state0 (fun st : FullHdr × ArrVals => fun mN =>
                         RedSt F0 F_cur hp h0 vs0 R st.1 ext st.2 mN ∧
                         ReasonsMarked st.1 st.2 ∧ RedRefsOk st.1 st.2 rc.toNat ∧
@@ -501,8 +501,7 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                               (array64 (hp - 2304#64) ext ⋆
                                 ArrSet hG (reduceArrays.filter (· ∉ [.arena, .red_refs]))
                                   vsL ⋆ R)) mN' := by
-                            rw [harG, hrrG, ← hpk']
-                            framecalc
+                            rw [harG, hrrG, ← hpk']; fperm
                           have hmN1 := reduceMem_insert_arena_red hcfgN hmN''
                           rw [hvs_eq] at hmN1
                           exact hmN1
@@ -816,7 +815,7 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                         (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
                         (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
                         (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl) (by
-                          unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfgU]; framecalc),
+                          unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfgU]; fperm),
                        fun _ => by change hB.oom = 0#64; exact h0B ‹_› hoomA0,
                        fun hpos => by
                          change 0 < hB.cur_level.toNat at hpos; rw [hcl0B] at hpos; simp at hpos⟩

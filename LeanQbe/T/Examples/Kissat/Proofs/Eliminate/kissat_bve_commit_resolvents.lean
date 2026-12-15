@@ -71,7 +71,7 @@ private theorem commitMem_read_scr {F : ElimExtraFrame} {hp : BitVec 64}
   unfold CommitMem at hm
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice .scratch_buf at hm; dsimp only [ArrVals.get] at hm; rw [hscr] at hm
-  exact ⟨_, by framecalc using hm, hsave⟩
+  exact ⟨_, fperm% hm, hsave⟩
 
 private theorem commitMem_read_ar_scr {F : ElimExtraFrame} {hp ar_p : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {arK : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -84,7 +84,7 @@ private theorem commitMem_read_ar_scr {F : ElimExtraFrame} {hp ar_p : BitVec 64}
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice [.arena, .scratch_buf] at hm; dsimp only [ArrVals.get] at hm
   rw [har, hscr, ← hp_ar] at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem commitMem_read_ar {F : ElimExtraFrame} {hp ar_p : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {arK : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -93,7 +93,7 @@ private theorem commitMem_read_ar {F : ElimExtraFrame} {hp ar_p : BitVec 64}
   unfold CommitMem at hm
   rw [arrSet_eq_wsAt h bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice .arena at hm; dsimp only [ArrVals.get] at hm; rw [hp_ar, har] at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem commitMem_read_tmp {F : ElimExtraFrame} {hp : BitVec 64}
     {h0 h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -102,7 +102,7 @@ private theorem commitMem_read_tmp {F : ElimExtraFrame} {hp : BitVec 64}
   unfold CommitMem at hm
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice .tmp_lits at hm; dsimp only [ArrVals.get] at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem commitMem_read_hdr_tmp_wv {F : ElimExtraFrame} {hp : BitVec 64}
     {h0 h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -115,7 +115,7 @@ private theorem commitMem_read_hdr_tmp_wv {F : ElimExtraFrame} {hp : BitVec 64}
   unfold CommitMem at hm
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice [.tmp_lits, .watch_vec] at hm; dsimp only [ArrVals.get] at hm; rw [← hpwv] at hm
-  exact ⟨_, by framecalc using hm, hsave⟩
+  exact ⟨_, fperm% hm, hsave⟩
 
 private theorem commitMem_lens_ws2 {F : ElimExtraFrame} {hp : BitVec 64}
     {h1 : FullHdr} {vs1 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -126,14 +126,14 @@ private theorem commitMem_lens_ws2 {F : ElimExtraFrame} {hp : BitVec 64}
   unfold CommitMem at hm
   rw [arrSet_eq_wsAt h1 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice .work_stk2 at hm; dsimp only [ArrVals.get] at hm
-  refine ⟨_, by framecalc using hm, fun ws2' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun ws2' m' hm' => ?_⟩
   have h1' : (Eq (h1.At hp) ⋆ (array (t := i32) h1.work_stk2 ws2' ⋆
       Ws.Rest (arrSetLens h1 bveCommitArrs bveCommitArrs_nodup).toStateLens vs1 [.work_stk2]) ⋆
-      F hp h1 ⋆ R) m' := by framecalc using hm'
+      F hp h1 ⋆ R) m' := fperm% hm'
   unfocus_slice at h1'
   rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup] at h1'
   dsimp only [SetLens.set, id, ArrVals.set] at h1'
-  unfold CommitMem; framecalc using h1'
+  unfold CommitMem; fperm h1'
 
 private theorem commitMem_lens_wv_ws2 {F : ElimExtraFrame} {hp wv_p : BitVec 64}
     {h1 : FullHdr} {vs1 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -146,16 +146,16 @@ private theorem commitMem_lens_wv_ws2 {F : ElimExtraFrame} {hp wv_p : BitVec 64}
   unfold CommitMem at hm
   rw [arrSet_eq_wsAt h1 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice [.watch_vec, .work_stk2] at hm; dsimp only [ArrVals.get] at hm; rw [hpwv] at hm
-  refine ⟨_, by framecalc using hm, fun ws2' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun ws2' m' hm' => ?_⟩
   rw [← hpwv] at hm'
   have h1' : (Eq (h1.At hp) ⋆ (array (t := i32) h1.watch_vec vs1.watch_vec ⋆
       (array (t := i32) h1.work_stk2 ws2' ⋆
         Ws.Rest (arrSetLens h1 bveCommitArrs bveCommitArrs_nodup).toStateLens
-          vs1 [.watch_vec, .work_stk2])) ⋆ F hp h1 ⋆ R) m' := by framecalc using hm'
+          vs1 [.watch_vec, .work_stk2])) ⋆ F hp h1 ⋆ R) m' := fperm% hm'
   unfocus_slice at h1'
   rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup] at h1'
   dsimp only [SetLens.set, id, ArrVals.set] at h1'
-  unfold CommitMem; framecalc using h1'
+  unfold CommitMem; fperm h1'
 
 private theorem commitMem_lens_ar_tmp {F : ElimExtraFrame} {hp ar_p : BitVec 64}
     {h0 hA : FullHdr} {vsF : ArrVals} {arK flK guK : List (BitVec 32)}
@@ -169,17 +169,17 @@ private theorem commitMem_lens_ar_tmp {F : ElimExtraFrame} {hp ar_p : BitVec 64}
   unfold CommitMem at hm
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice [.arena, .tmp_lits] at hm; dsimp only [ArrVals.get] at hm; rw [← hp_ar] at hm
-  refine ⟨_, by framecalc using hm, fun arK1 m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun arK1 m' hm' => ?_⟩
   rw [hp_ar] at hm'
   have h1' : (Eq (hA.At hp) ⋆ (array (t := i32) h0.arena arK1 ⋆
       (array (t := i32) h0.tmp_lits vsF.tmp_lits ⋆
         Ws.Rest (arrSetLens h0 bveCommitArrs bveCommitArrs_nodup).toStateLens
           { vsF with arena := arK, flags := flK, glue_used := guK } [.arena, .tmp_lits])) ⋆
-      F hp hA ⋆ R) m' := by framecalc using hm'
+      F hp hA ⋆ R) m' := fperm% hm'
   unfocus_slice at h1'
   rw [wsAt_eq_arrSet h0 bveCommitArrs bveCommitArrs_nodup, ArrSet.congr_hdr hcfg] at h1'
   dsimp only [SetLens.set, id, ArrVals.set] at h1'
-  unfold CommitMem; framecalc using h1'
+  unfold CommitMem; fperm h1'
 
 private theorem commitMem_lens_ar_hdr {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {hp ar_p : BitVec 64} {h1 : FullHdr} {vs1 : ArrVals} {arK : List (BitVec 32)}
@@ -191,16 +191,16 @@ private theorem commitMem_lens_ar_hdr {F : ElimExtraFrame} (hF : ElimFrameOk F)
   unfold CommitMem at hm
   rw [arrSet_eq_wsAt h1 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice .arena at hm; dsimp only [ArrVals.get] at hm; rw [hp_ar, har] at hm
-  refine ⟨_, by framecalc using hm, fun h2 ar' m' hcfg hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun h2 ar' m' hcfg hm' => ?_⟩
   rw [← hp_ar] at hm'
   have h1' : (Eq (h2.At hp) ⋆ (array (t := i32) h1.arena ar' ⋆
       Ws.Rest (arrSetLens h1 bveCommitArrs bveCommitArrs_nodup).toStateLens vs1 [.arena]) ⋆
-      F hp h1 ⋆ R) m' := by framecalc using hm'
+      F hp h1 ⋆ R) m' := fperm% hm'
   unfocus_slice at h1'
   rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup,
       ArrSet.congr_hdr hcfg, hF hp h1 h2 hcfg] at h1'
   dsimp only [SetLens.set, id, ArrVals.set] at h1'
-  unfold CommitMem; framecalc using h1'
+  unfold CommitMem; fperm h1'
 
 private theorem commitMem_lens_flt {F : ElimExtraFrame} {hp : BitVec 64}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -217,17 +217,17 @@ private theorem commitMem_lens_flt {F : ElimExtraFrame} {hp : BitVec 64}
   rw [← ArrSet.congr_hdr hcfg, arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hm
   focus_slice [.scratch_buf, .tmp_lits, .values] at hm; dsimp only [ArrVals.get] at hm
   rw [hscr] at hm
-  refine ⟨_, by framecalc using hm, fun tmpF m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun tmpF m' hm' => ?_⟩
   rw [← hscr] at hm'
   have h1' : (Eq (hL.At hp) ⋆ (array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆
       (array (t := i32) h0.tmp_lits tmpF ⋆
         (array (t := i8) h0.values vsL.values ⋆
           Ws.Rest (arrSetLens h0 bveCommitArrs bveCommitArrs_nodup).toStateLens
-            vsL [.scratch_buf, .tmp_lits, .values]))) ⋆ F hp hL ⋆ R) m' := by framecalc using hm'
+            vsL [.scratch_buf, .tmp_lits, .values]))) ⋆ F hp hL ⋆ R) m' := fperm% hm'
   unfocus_slice at h1'
   rw [wsAt_eq_arrSet h0 bveCommitArrs bveCommitArrs_nodup, ArrSet.congr_hdr hcfg] at h1'
   dsimp only [SetLens.set, id, ArrVals.set] at h1'
-  unfold CommitMem; framecalc using h1'
+  unfold CommitMem; fperm h1'
 
 private c0_subexpr_slice! commitHdrLoadsSlice from kissat_bve_commit_resolvents_body at
   []
@@ -638,7 +638,10 @@ private theorem commit_call_assignUnit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF
     ⟨hst.bounds.max_vars_lt, hst.bounds.cur_vars_le, hst.bounds.trail_end_le,
      hst.bounds.propagated_le, by rw [hst.frame.cur_level_zero]; simp,
      by arr_lens_sub, coreWitnessInv_to_clauseTrailOk hst.witness⟩,
-    fun _ => hlit_ent, by unfold CommitMem at hmL; framecalc,
+    fun _ => hlit_ent,
+    by unfold CommitMem at hmL
+       rw [ArrSet.carve assignUnitArrs (by decide) (by decide) (by decide)] at hmL
+       fperm hmL,
     fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs1 m1 hpost hm1 => ?_⟩
   let h1 := assignUnitHdr hL te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   have hcfg1 : hL.CfgEq h1 := rfl
@@ -650,7 +653,7 @@ private theorem commit_call_assignUnit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF
   exact hk ok h1 vs1 m1 (commit_after_assignUnit hst hpost)
     (fun hf => (hpost.on_false_lt hlit_lt hf).1)
     (by unfold CommitMem
-        rw [ArrSet.carve assignUnitArrs (by decide) (by decide) (by decide), hrem]; framecalc)
+        rw [ArrSet.carve assignUnitArrs (by decide) (by decide) (by decide), hrem]; fperm)
 
 private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {l0 l1 : BitVec 32}
@@ -673,7 +676,10 @@ private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
      by arr_lens_sub, coreWitnessInv_to_clauseTrailOk hst.witness,
      modeWatchesInv_layout hst.witness.watches⟩,
     ⟨F_cur, hL.arena_len.toNat, vsL.arena, hst.witness.watches⟩,
-    fun _ _ => hent, by unfold CommitMem at hmL; framecalc,
+    fun _ _ => hent,
+    by unfold CommitMem at hmL
+       rw [ArrSet.carve addBinArrs (by decide) (by decide) (by decide)] at hmL
+       fperm hmL,
     fun br te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs1 m1 hpost hm1 => ?_⟩
   let h1 := addBinHdr hL te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   have hcfg1 : hL.CfgEq h1 := rfl
@@ -685,7 +691,7 @@ private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
   exact hk br h1 vs1 m1 (commit_after_addBin hst hpost)
     (fun h20 => (hpost.on_20 h20).1)
     (by unfold CommitMem
-        rw [ArrSet.carve addBinArrs (by decide) (by decide) (by decide), hrem]; framecalc)
+        rw [ArrSet.carve addBinArrs (by decide) (by decide) (by decide), hrem]; fperm)
 
 private theorem commit_after_ws2 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {ws2' : List (BitVec 32)}
@@ -724,12 +730,17 @@ private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
       hst.arr_lens .work_stk1 (by decide), hst.arr_lens .sim_sig (by decide)⟩⟩,
     hst.arr_lens .work_stk2 (by decide),
     modeWatchesInv_layout hst.witness.watches,
-    by unfold CommitMem at hmL; framecalc, fun ws1' ss' m1 hws1' hss' hm1 => ?_⟩
+    by unfold CommitMem at hmL
+       fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
+         at hmL
+       simp only [ArrSet.cons, ArrSet.nil,
+         arrset_simp] at hmL
+       fperm hmL, fun ws1' ss' m1 hws1' hss' hm1 => ?_⟩
   let vs1 := { vsL with work_stk1 := ws1', sim_sig := ss' }
   exact hk vs1 m1 rfl (commit_after_heap_upd hst hws1' hss')
     (by unfold CommitMem
         fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
-        simp only [vs1, ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc)
+        simp only [vs1, ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm)
 
 private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64}
     {lk : BitVec 32} {hA : FullHdr} {vsF : ArrVals} {arK flK guK : List (BitVec 32)}
@@ -750,7 +761,9 @@ private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64
   dsimp only [markAddedLiteralSpecWith, vals, Arg.val]
   refine ⟨hA, flK, guK,
     ArrSet hA (bveCommitArrs.filter (· ∉ ([.flags, .glue_used] : List ArrayFieldTag))) vsK ⋆ R,
-    hcv_lt, hcv_le, hgu_len, by unfold CommitMem at hmK; framecalc, ?_⟩
+    hcv_lt, hcv_le, hgu_len,
+    by unfold CommitMem at hmK; fcarve [.flags, .glue_used] at hmK
+       dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hmK; fperm hmK, ?_⟩
   split
   · exact hk flK guK mK rfl hgu_len rfl hmK
   · intro m' hm'
@@ -760,8 +773,7 @@ private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64
     let fl' := flK.set v (fv ||| 8#32 ||| fbit)
     let gu' := if (fv &&& fbit) = 0#32
       then extSet64List guK 24 (extGet64Val guK 24 + 1#64) else guK
-    have hgu' : gu'.length = 64 := by
-      dsimp only [gu']; split <;> simp [extSet64List, hgu_len]
+    have hgu' : gu'.length = 64 := by dsimp only [gu']; split <;> simp [extSet64List, hgu_len]
     have hgu23' : gu'[23]? = guK[23]? := by
       dsimp only [gu']; split
       · unfold extSet64List
@@ -776,7 +788,7 @@ private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64
               { vsF with arena := arK, flags := fl', glue_used := gu' } =
             ArrSet hA (bveCommitArrs.filter (· ∉
               ([.flags, .glue_used] : List ArrayFieldTag))) vsK := by arr_congr
-          rw [hrem]; framecalc)
+          rw [hrem]; fperm)
 
 private theorem commit_flt_facts
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 hL : FullHdr} {vs0 vsL : ArrVals}
@@ -977,7 +989,8 @@ private theorem commit_ps_loop_slice_wp (Γ : Env) (F : ElimExtraFrame) (hF : El
                 modeWatchesInv_layout hstP.witness.watches, fun h => by simp at h,
                 fun _ => ⟨by simpa [hsz_mask] using fwd_bv32_ne_sent_of_lt hsz_lt31,
                   fwd_bv32_ne_sent_of_lt (by rw [hcr32_n]; exact hcr_lt31)⟩,
-                by framecalc,
+                by fcarve [.watch_vec, .watch_stk, .wsort] at hmP
+                   dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hmP; fperm hmP,
                 fun ok wlen' wusable' wvec' wstk' wsort' mP1 hpost hmP1 => ?_⟩
               let hP1 := (hP.set_wlen wlen').set_wusable wusable'
               let vsP1 := { vsP with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
@@ -988,7 +1001,7 @@ private theorem commit_ps_loop_slice_wp (Γ : Env) (F : ElimExtraFrame) (hF : El
                 unfold CommitMem
                 rw [← ArrSet.congr_hdr (rfl : hP.CfgEq hP1)]
                 fcarve [.watch_vec, .watch_stk, .wsort]
-                simp only [vsP1, ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc
+                simp only [vsP1, ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm
               clear hmP1 hmP
               sym =>
                 fsteps_nogrp
@@ -1049,8 +1062,9 @@ private theorem commit_ps_loop_slice_wp (Γ : Env) (F : ElimExtraFrame) (hF : El
                           (fun h => by cases h) ?_
                         rw [← harG']
                         exact hback_ar1 hG arG mG2 rfl (by
-                          dsimp only [hG, ag, hP1, FullHdr.set_wlen, FullHdr.set_wusable]
-                          framecalc using hmG2)
+                          dsimp only [hG, ag, hP1, FullHdr.set_wlen, FullHdr.set_wusable,
+                            FullHdr.set_arena_garbage, FullHdr.set_oom] at hmG2 ⊢
+                          fperm hmG2)
       · ftactic => exact hkAfter hP vsP mP harP_eq hstP hmP
 
 private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
@@ -1093,7 +1107,7 @@ private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
       have hstN := commit_after_num_irred hstP (hP.num_irred + 1#64)
       have hmN_c : CommitMem F hp hN vsP R mN := by
         unfold CommitMem
-        rw [← hF hp hP hN rfl, ← ArrSet.congr_hdr (rfl : hP.CfgEq hN)]; framecalc
+        rw [← hF hp hP hN rfl, ← ArrSet.congr_hdr (rfl : hP.CfgEq hN)]; sep_perm
       exact commit_up_loop_wp Γ F hUpd hStep2 (fun kB vsU mU => hStep2_ok kB hN vsU mU)
         hb0 hhidx_lt hcap_ok harK_len (harA_eq.trans har0_eq) harP_eq hstN hmN_c
 
@@ -1270,10 +1284,8 @@ private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     ((hhold hL.arena_len.toNat (by omega)).trans harS0_0)
     ((hhold (hL.arena_len.toNat + 1) (by omega)).trans harS0_1)
     ((hhold (hL.arena_len.toNat + 2) (by omega)).trans harS0_2) hlits
-  have hcr_lt31 : hL.arena_len.toNat < 2 ^ 31 := by
-    have := hstF.bounds.arena_len_le; omega
-  have hsz_lt31 : nsz.toNat < 2 ^ 31 := by
-    have := hb0.cur_vars_le; omega
+  have hcr_lt31 : hL.arena_len.toNat < 2 ^ 31 := by have := hstF.bounds.arena_len_le; omega
+  have hsz_lt31 : nsz.toNat < 2 ^ 31 := by have := hb0.cur_vars_le; omega
   let hA := hL.set_arena_len (hL.arena_len + 3#64 + nsz.setWidth 64)
   exact commit_ps_loop_wp (hA := hA) Γ F hF hPush hUpd hRet hStep2 hStep2_ok hb0 hhidx_lt
     (hacL ▸ hcap_ok) hdm0 hnsz_ge3 hsz_lt31 hcr_lt31 harK_len (by omega)
@@ -1483,7 +1495,8 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
     ⟨hstF.bounds.arena_len_le, hstF.arr_lens .arena (by decide), by omega⟩,
     by change (Eq (hL.At hp) ⋆ ArrSet hL bveCommitArrs { vsL with tmp_lits := tmpF } ⋆
          F hp hL ⋆ R) mF at hmF_c
-       framecalc, ?_⟩
+       fcarve [.arena] at hmF_c; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hmF_c
+       fperm hmF_c, ?_⟩
   split
   · sym =>
       fsteps_nogrp
@@ -1493,7 +1506,7 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
           (commit_after_oom hstF) (Or.inr (Or.inl rfl)) (fun h => by cases h) ?_
         rw [← hF hp hL (hL.set_oom 1#64) rfl,
             ← ArrSet.congr_hdr (rfl : hL.CfgEq (hL.set_oom 1#64))]
-        framecalc
+        sep_perm
   · intro mA hmA
     let hA := hL.set_arena_len (hL.arena_len + 3#64 + nsz.setWidth 64)
     let arA := (((vsL.arena.set hL.arena_len.toNat (arenaHdrWord 0#32 false)).set
@@ -1511,7 +1524,7 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
       unfold CommitMem
       rw [← ArrSet.congr_hdr (rfl : hL.CfgEq hA)]
       fcarve [.arena]
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm
     have hmAr0 := hmA_c
     clear hmA hmA_c
     unfold CommitMem at hmAr0
@@ -1526,11 +1539,10 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
         unfocus_slice at hmS0
         rw [wsAt_eq_arrSet hA bveCommitArrs bveCommitArrs_nodup] at hmS0
         have harS0_len : arS0.length = h0.arena_cap.toNat := hpk_len.trans harA_len
-        have harA_0 : arA[hL.arena_len.toNat] = arenaHdrWord 0#32 false := by
-          simp only [arA]; flist
+        have harA_0 : arA[hL.arena_len.toNat] = arenaHdrWord 0#32 false := by simp only [arA]; flist
         have hmS0_c : CommitMem F hp hA
             { vsL with tmp_lits := tmpF, arena := arS0 } R mS0 := by
-          unfold CommitMem; dsimp only [ArrVals.set] at hmS0; framecalc
+          unfold CommitMem; dsimp only [ArrVals.set] at hmS0; fperm
         have harS0_0 : arS0[hL.arena_len.toNat]? =
             some (arenaHdrWord 0#32 false ||| 0x01000000#32) := by
           rw [harS0, List.getElem?_set_self (by omega)]
@@ -1540,8 +1552,7 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
             List.getElem?_set_self (by rw [List.length_set, harL_len]; omega)]
         have harS0_2 : arS0[hL.arena_len.toNat + 2]? = some nsz := by
           rw [harS0, List.getElem?_set_ne (by omega),
-            List.getElem?_set_self (by
-              rw [List.length_set, List.length_set, harL_len]; omega)]
+            List.getElem?_set_self (by rw [List.length_set, List.length_set, harL_len]; omega)]
         have harS0_pref : ∀ i < hL.arena_len.toNat, arS0[i]? = vsL.arena[i]? :=
           fun i hi => by
             rw [harS0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
@@ -1951,7 +1962,7 @@ private theorem commit_post_flt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (Or.inr (Or.inr rfl)) (fun _ => huns0) ?_
             rw [← hF hp hL (hL.set_inconsistent 1#64) rfl,
                 ← ArrSet.congr_hdr (rfl : hL.CfgEq (hL.set_inconsistent 1#64))]
-            framecalc
+            sep_perm
     · ftactic =>
         have hsat_f : sat = false := by cases sat <;> first | rfl | contradiction
         obtain ⟨hnsz_len, htmp_flt, horig_nsat⟩ := hsatF hsat_f
@@ -2109,8 +2120,7 @@ private theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
       hQ r hL vsL mL hst.frame hst.bounds hst.arr_lens hst.witness hst.nodup hst.scr_eq
         hst.refs_mono hr huns hst.gu23 hm
   unfold Func.wp
-  have hm0_hdr : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := by
-    fperm hm0
+  have hm0_hdr : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := fperm% hm0
   fsplit_wp (commit_hdr_loads_wp hm0_hdr)
   clear hm0_hdr
   fjoin_same fun (hidx, ()) => hidx.toNat = bveHeapIdx h0
@@ -2128,8 +2138,7 @@ private theorem kissat_bve_commit_resolvents_wp_framed (Γ : Env)
       rw [Blocks.get_here]
       exact commit_outer_iter_wp hF hUnit hBin hAlloc hPush hMark hUpd
         hb0 hsc0' hscr0_len hdm0 hre0 hhidx_lt hinv hLoop hRet
-  · have hm0_sc : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := by
-      fperm hm0
+  · have hm0_sc : (Eq (h0.At hp) ⋆ (ArrSet h0 bveCommitArrs vs0 ⋆ F hp h0 ⋆ R)) m := fperm% hm0
     clear hm0
     sym =>
       fsteps_nogrp

@@ -50,28 +50,28 @@ variable {hp : BitVec 64} {h : FullHdr} {ws1 ws2 fl qs : List (BitVec 32)}
 private theorem sm_ws1 (hm : SortMem5 hp h ws1 ws2 fl sc qs R m) :
     (array (t := i32) h.work_stk1 ws1 ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.work_stk2 ws2 ⋆
       array (t := i32) h.flags fl ⋆ array64 h.score sc ⋆ array (t := i32) h.q_stamp qs ⋆ R)) m := by
-  dsimp only [SortMem5] at hm; framecalc using hm
+  dsimp only [SortMem5] at hm; fperm hm
 
 private theorem sm_of_ws1 (hm : (array (t := i32) h.work_stk1 ws1 ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.work_stk2 ws2 ⋆ array (t := i32) h.flags fl ⋆ array64 h.score sc ⋆
     array (t := i32) h.q_stamp qs ⋆ R)) m) : SortMem5 hp h ws1 ws2 fl sc qs R m := by
-  dsimp only [SortMem5]; framecalc using hm
+  dsimp only [SortMem5]; fperm hm
 
 private theorem sm_ws2 (hm : SortMem5 hp h ws1 ws2 fl sc qs R m) :
     (array (t := i32) h.work_stk2 ws2 ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 ws1 ⋆
       array (t := i32) h.flags fl ⋆ array64 h.score sc ⋆ array (t := i32) h.q_stamp qs ⋆ R)) m := by
-  dsimp only [SortMem5] at hm; framecalc using hm
+  dsimp only [SortMem5] at hm; fperm hm
 
 private theorem sm_of_ws2 (hm : (array (t := i32) h.work_stk2 ws2 ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.flags fl ⋆ array64 h.score sc ⋆
     array (t := i32) h.q_stamp qs ⋆ R)) m) : SortMem5 hp h ws1 ws2 fl sc qs R m := by
-  dsimp only [SortMem5]; framecalc using hm
+  dsimp only [SortMem5]; fperm hm
 
 private theorem sm_less (hm : SortMem5 hp h ws1 ws2 fl sc qs R m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.flags fl ⋆ array64 h.score sc ⋆
       array (t := i32) h.q_stamp qs ⋆
       (array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  dsimp only [SortMem5] at hm; framecalc using hm
+  dsimp only [SortMem5] at hm; fperm hm
 
 end MemFocus
 

@@ -58,10 +58,10 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 /-! ## 1. Pre-Sweep `PH_RSN` Clearing (`preSweep_wp`) -/
 
 private theorem sc_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by framecalc using hm
+    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm hm
 
 private theorem sc_sep_reassoc4 {E A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (E ⋆ A ⋆ (B ⋆ C)) m) : (E ⋆ (A ⋆ B) ⋆ C) m := by framecalc using hm
+    (hm : (E ⋆ A ⋆ (B ⋆ C)) m) : (E ⋆ (A ⋆ B) ⋆ C) m := by fperm hm
 
 private noncomputable def preSweepClrBody (hp arPtr : Val i64)
     (Js_clr : Cont [i64]) (p_16 : Val i64) :
@@ -217,8 +217,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact ArrVals.get_set_ne vs hne arC)
     rw [ArrSet.carve [.arena] hsub_ar hnd_col hnd_ar1, ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-    framecalc using hmA
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hmA
   have hmL_carve :
       (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆ ArrSet h arenaRest vs ⋆ R) mC := by
     have hrest_eq : ArrSet h arenaRest vs = ArrSet h arenaRest (vs.set .arena arL) :=
@@ -226,8 +225,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact ArrVals.get_set_ne vs hne arL)
     rw [ArrSet.carve [.arena] hsub_ar hnd_col hnd_ar1, ← hrest_eq] at hmL
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmL
-    framecalc using hmL
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmL; fperm hmL
   have hlenL : ArrLensOk h sparseCollectArrs (vs.set .arena arL) :=
     col_arrLensOk_set hlen (a := .arena) harL_l
   have harL_0 :
@@ -293,7 +291,7 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
                     have hrsn_ne : (hdr &&& 0x00200000#32) ≠ 0#32 := by
                       have : (2097152#32) = 0x00200000#32 := rfl; bv_alg
                     refine hJc (arL.set cp0 (hdr &&& ~~~0x00200000#32)) _
-                      ⟨by simp [hrsn_ne], by framecalc⟩
+                      ⟨by simp [hrsn_ne], by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
                 · ftactic =>
                     try simp only [harL_0] at *
                     have hrsn_0 : (hdr &&& 0x00200000#32) = 0#32 := by
@@ -333,8 +331,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
   have hm_ar : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       ArrSet h arenaRest vs ⋆ R) m := by
     rw [ArrSet.carve [.arena] (by decide) sparseCollectArrs_nodup (by decide)] at hm
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
-    framecalc using hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm; fperm hm
   refine wp_while_break_state
     (fun ((p, cnt, gw, ok) : Nat × Nat × Nat × Bool) =>
       (BitVec.ofNat 64 p, BitVec.ofNat 64 cnt, BitVec.ofNat 64 gw, ok, PUnit.unit))
@@ -364,8 +361,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
             have hok_t : ok = true := by assumption
             have hp_eq : p = fp := by bv_alg
             have hcl_fp : PreIrredChain vs.arena h.arena_len.toNat 0 fp gw := hp_eq ▸ hok hok_t
-            have hgw_fp : gw ≤ fp := by
-              simpa [Nat.sub_zero] using hcl_fp.gw_le hfp_lt
+            have hgw_fp : gw ≤ fp := by simpa [Nat.sub_zero] using hcl_fp.gw_le hfp_lt
             refine wp_while_state
               (fun cp0 : Nat => (BitVec.ofNat 64 cp0, PUnit.unit))
               (fun cp0 => fp - cp0)
@@ -745,7 +741,7 @@ private theorem call_sweepClause_sparse (Γ : Env)
       (ArrSet h (sparseCollectArrs.filter (· ∉ collectSweepClauseArrs)) vs ⋆ R)) m := by
     rw [ArrSet.carve collectSweepClauseArrs collectSweepClauseArrs_sub_sparse
       sparseCollectArrs_nodup collectSweepClauseArrs_nodup] at hm
-    framecalc using hm
+    fperm hm
   refine wp_call_of_spec _ _ (hSweep (hp, src, dst, old_sz, at_root, ()) m _ X
     ⟨h, F0, F_cur, vs, ArrSet h (sparseCollectArrs.filter (· ∉ collectSweepClauseArrs)) vs ⋆ R,
       hb, col_arrLensOk_mono collectSweepClauseArrs_sub_sparse hlen, hds, hsz, hfit, hdm, hlits,

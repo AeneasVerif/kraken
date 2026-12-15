@@ -279,7 +279,8 @@ private theorem cc_garb_store_nolm_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFr
     refine cc_uncarve_body_mod (vs := vs) hcfg
       (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     unfold CcBodyMem
-    rw [← hF hp h h' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; framecalc
+    rw [← hF hp h h' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
+    rename_i hm_s; fold_pk at hm_s; fperm! hm_s
 
 private theorem cc_garb_store_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -494,7 +495,8 @@ private theorem cc_nsz2_garb_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
     refine cc_uncarve_body_mod (vs := vs) hcfg
       (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     unfold CcBodyMem
-    rw [← hF hp h h' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; framecalc
+    rw [← hF hp h h' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
+    rename_i hm_s; (iterate 3 fold_pk at hm_s); fperm! hm_s
 
 private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
@@ -605,7 +607,7 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                         fsteps_nogrp
                         · ftactic =>
                             rename_i mA' occx _ hx hmA'
-                            exact hJ2 occx mA' ⟨hx.trans hoccA_len, by framecalc using hmA'⟩
+                            exact hJ2 occx mA' ⟨hx.trans hoccA_len, fperm% hmA'⟩
                         · ftactic => exact hJ2 occA mA ⟨hoccA_len, hmA⟩
                   · ftactic => exact hJ1 occA mA ⟨hoccA_len, hmA⟩
             · intro _ hJ0
@@ -613,7 +615,7 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                 fsteps_nogrp
                 · ftactic =>
                     rename_i m2' occx _ hx hm2'
-                    exact hJ0 occx m2' ⟨hx.trans hocc2_len, by framecalc using hm2'⟩
+                    exact hJ0 occx m2' ⟨hx.trans hocc2_len, fperm% hm2'⟩
                 · ftactic => exact hJ0 vs2.work_stk2 m2 ⟨hocc2_len, hm2_wo⟩
 
 /-! ## 3. `nsz ≥ 3` Sub-Proof (`cc_v2_nsz3_wp`) -/
@@ -648,8 +650,7 @@ private theorem cc_carve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullH
     ccNsz3Arrs_nodup] at hm
   change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .flags, .glue_used, .tmp_lits] vs ⋆
     ArrSet h0 (checkClauseArrs.filter (· ∉ ccNsz3Arrs)) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
-  framecalc
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm; fperm
 
 private theorem cc_uncarve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
     {ar fl gu : List (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -670,7 +671,7 @@ private theorem cc_uncarve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : Ful
     ArrSet h0 (checkClauseArrs.filter (· ∉ ccNsz3Arrs)) vs') ⋆ F hp h ⋆ R) m
   rw [hrest]
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
-  unfold ccNsz3Mem ccNsz3RestBox at hm; framecalc
+  unfold ccNsz3Mem ccNsz3RestBox at hm; fperm
 
 private noncomputable def ccV2Nsz3CopyAst (hp arPtr tmpPtr : BitVec 64) (cref nsz : Val i32)
     (cont : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
@@ -738,6 +739,7 @@ private theorem cc_v2_nsz3_shrink_core_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
   have _ := hsz3; have _ := hsz_ar; have _ := hac_lt
   unfold ccV2Nsz3ShrinkAst
   sym => fsteps_nogrp; ftactic =>
+    rename_i hm_w; (iterate 2 fold_pk at hm_w)
     refine wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 32))
       (fun x => (x.1, ()))
       (fun (hdr_s, ar_s) ms' =>
@@ -751,7 +753,7 @@ private theorem cc_v2_nsz3_shrink_core_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
       rw [Blocks.get_here]; dsimp only
       have _ : cref.toNat < ar_s.length := by rw [hars_l]; omega
       sym => fsteps_nogrp; ftactic =>
-        exact hDone hdr_s ar_s _ hcase (by framecalc)
+        exact hDone hdr_s ar_s _ hcase (by rename_i hm_s; fold_pk at hm_s; fperm! hm_s)
     · intro _ hJsh
       sym =>
         fsteps_nogrp
@@ -761,12 +763,12 @@ private theorem cc_v2_nsz3_shrink_core_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
               (hdr ||| 0x00800000#32)
             exact hJsh (hdr ||| 0x00800000#32, ar_s) _
               ⟨by simp [ar_s, ar_w], Or.inl ⟨hsh0, rfl, rfl⟩,
-               by dsimp only [ar_s, ar_w]; framecalc⟩
+               by dsimp only [ar_s, ar_w]; rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm! hm_s⟩
         · ftactic =>
             have hsh1 : (hdr &&& 0x00800000#32) ≠ 0#32 := by assumption
             exact hJsh (hdr, ar_w) _
               ⟨by simp [ar_w], Or.inr ⟨hsh1, rfl, rfl⟩,
-               by dsimp only [ar_w]; framecalc⟩
+               by dsimp only [ar_w]; fperm! hm_w⟩
 
 private theorem cc_v2_nsz3_copy_wp (Γ : Env) (F : FwdExtraFrame)
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
@@ -827,19 +829,21 @@ private theorem cc_v2_nsz3_copy_wp (Γ : Env) (F : FwdExtraFrame)
           sym =>
             fsteps_nogrp
             ftactic =>
+              rename_i hm_c1; fold_pk at hm_c1
               refine wp_call_of_spec _ _ (hMarkAdd (hp, lit, ()) _ _ X
                 ⟨hf, fl_c, gu_c,
                  array (t := i32) h0.arena ar_c1 ⋆ array (t := i32) h0.tmp_lits vsf.tmp_lits ⋆
                    ArrSet h0 (checkClauseArrs.filter (· ∉ ccNsz3Arrs)) vsf ⋆ R,
                  hcv_lt, by have := hb.cur_vars_le; omega, hguc_l,
-                 by rw [hfl_ptr, hgu_ptr]; framecalc, ?_⟩)
+                 by rw [hfl_ptr, hgu_ptr]; fperm! hm_c1, ?_⟩)
               by_cases hle : hf.cur_vars.toNat ≤ lit.toNat / 2
               · simp only [hle, ↓reduceIte]
                 sym => fsteps_nogrp; ftactic =>
                   exact hLc (ic + 1#32, ar_c1, fl_c, gu_c) _ (by dsimp only; omega)
                     ⟨hl', hflc_l, hguc_l, hgu23_c, by omega, by rw [hic1]; exact ho',
                      by rw [hic1]; exact hc', by
-                       unfold ccNsz3Mem ccNsz3RestBox; rw [← hfl_ptr, ← hgu_ptr]; framecalc⟩
+                       unfold ccNsz3Mem ccNsz3RestBox
+                       fperm! hm_c1⟩
               · simp only [hle, ↓reduceIte]
                 intro m_ma hm_ma
                 let v := lit.toNat / 2
@@ -860,7 +864,7 @@ private theorem cc_v2_nsz3_copy_wp (Γ : Env) (F : FwdExtraFrame)
                     ⟨hl', by simp [fl', hflc_l],
                      by dsimp only [gu']; split <;> simp [extSet64List, hguc_l], hgu23',
                      by omega, by rw [hic1]; exact ho', by rw [hic1]; exact hc', by
-                       unfold ccNsz3Mem ccNsz3RestBox; rw [← hfl_ptr, ← hgu_ptr]; framecalc⟩
+                       unfold ccNsz3Mem ccNsz3RestBox; rw [← hfl_ptr, ← hgu_ptr]; fperm⟩
       · ftactic =>
           have hic_eq : ic.toNat = nsz.toNat := by omega
           exact hCont ar_c fl_c gu_c mc harc_l hflc_l hguc_l hgu23_c
@@ -905,7 +909,7 @@ private theorem cc_v2_nsz3_wp (Γ : Env) (F : FwdExtraFrame)
   let ar_w := (ar_c.set (cref.toNat + 2) nsz).set (cref.toNat + 1) 2#32
   have hmc_p : (array (t := i32) h0.arena ar_c ⋆
       ccNsz3PostBox F hp h0 hf fl_c gu_c vsf.tmp_lits vsf R) mc := by
-    unfold ccNsz3PostBox; unfold ccNsz3Mem at hmc; framecalc using hmc
+    unfold ccNsz3PostBox; unfold ccNsz3Mem at hmc; fperm hmc
   refine cc_v2_nsz3_shrink_core_wp (by omega) (by omega) (by omega) hmc_p
     fun hdr_s ar_s m_end hcase hm_end => ?_
   have hpost_s : CcStateOk F0 F_cur h0 refs0 gu23 hf { vsf_fg with arena := ar_s } ∧
@@ -963,7 +967,7 @@ private theorem cc_v2_nsz3_wp (Γ : Env) (F : FwdExtraFrame)
     { vsf_fg with arena := ar_s.set cref.toNat (hdr_s ||| 0x01000000#32) }
     m_end hsub.1 (fun h => by cases h) ?_
   exact cc_uncarve_nsz3 (vs := vsf) hcfg (by
-    unfold ccNsz3Mem; unfold ccNsz3PostBox at hm_end; framecalc using hm_end)
+    unfold ccNsz3Mem; unfold ccNsz3PostBox at hm_end; fperm hm_end)
 
 /-! ## 4. Filter & Post-Scan Sub-Proofs (`cc_v2_filter_wp`, `cc_v2_post_scan_wp`) -/
 
@@ -983,14 +987,14 @@ private theorem ccBodyMem_to_B {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : Full
     {vsR : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : CcBodyMem F hp h0 h ar fl wv tmp vals lm vsR R m) :
     CcBodyMemB F hp h0 h ar fl wv tmp vals lm vsR R m := by
-  unfold CcBodyMemB CcLoopBox; unfold CcBodyMem at hm; framecalc using hm
+  unfold CcBodyMemB CcLoopBox; unfold CcBodyMem at hm; fperm hm
 
 private theorem ccBodyMem_of_B {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
     {ar fl wv tmp : List (BitVec 32)} {vals lm : List (BitVec 8)}
     {vsR : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : CcBodyMemB F hp h0 h ar fl wv tmp vals lm vsR R m) :
     CcBodyMem F hp h0 h ar fl wv tmp vals lm vsR R m := by
-  unfold CcBodyMem; unfold CcBodyMemB CcLoopBox at hm; framecalc using hm
+  unfold CcBodyMem; unfold CcBodyMemB CcLoopBox at hm; fperm hm
 
 private noncomputable abbrev ccDropElimFlagAst (valsPtr flPtr : BitVec 64) (drop : Val i32)
     (cont : Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
@@ -1158,7 +1162,7 @@ private theorem cc_drop_elim_flag_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     · ftactic =>
         let idx_f := (drop_f >>> (1 : Nat)).toNat
         exact hJf (fl0.set idx_f (fl0[idx_f]'hdrop_fl ||| 16#32)) _
-          ⟨by simp, by dsimp only [idx_f]; framecalc⟩
+          ⟨by simp, by dsimp only [idx_f]; rename_i hm_s; fold_pk at hm_s; fperm! hm_s⟩
     · ftactic => exact hJf fl0 mf ⟨rfl, hmf⟩
 
 private theorem cc_v2_filter_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
@@ -1240,7 +1244,7 @@ private theorem cc_v2_filter_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       ⟨by simp [htl'], by rw [hnsz1]; omega, by
                         rw [hnsz1]
                         exact cc_filter_take_keep2 hnsz_tmp (by omega) hli_s hne_n hzt hfilt,
-                       by framecalc⟩
+                       by rename_i hm_s; fold_pk at hm_s; fperm! hm_s⟩
                 · ftactic =>
                     have hnz : (vals[l_i.toNat]'hli_v).signExtend 32 ≠ 0#32 := by assumption
                     have hzf : (vals[l_i.toNat]?.getD 0#8 == 0#8) = false := by
@@ -1311,7 +1315,8 @@ private theorem cc_v2_filter_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
   refine cc_drop_elim_flag_wp (vals := vsf.values) (fl0 := vsf.flags)
     (R_df := array (t := i32) h0.arena vsf.arena ⋆ array (t := i8) h0.lit_mark vsf.lit_mark ⋆
       array (t := i32) h0.tmp_lits vsf.tmp_lits ⋆ CcLoopBox F hp h0 hf vsf.watch_vec vsf R)
-    hdrop_v0 hdrop_fl (by omega) (by omega) (by framecalc using hmf_b)
+    hdrop_v0 hdrop_fl (by omega) (by omega)
+    (by dsimp only [CcBodyMemB, CcLoopBox] at hmf_b ⊢; fperm hmf_b)
     fun fl1 mf1 hfl1' hmf1 => ?_
   have hfl1 : fl1.length = hf.max_vars.toNat := hfl1'.trans hfl_len
   have hok1 := cc_set_flags_ok hok hfl1
@@ -1323,11 +1328,11 @@ private theorem cc_v2_filter_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
     (fun idx hidx => by
       obtain ⟨_, hcri, hli_get, _, hli_lt⟩ := cc_lit_at hal hw.arena href hng hsz hidx
       exact ⟨hcri, hli_get, by have := hb.cur_vars_le; omega⟩)
-    (by framecalc using hmf1)
+    (fperm% hmf1)
     fun i nsz tmp' m_i htl'' hi_eq hnsz_le hfilt hmi => ?_
   have htl' : tmp'.length = hf.max_vars.toNat := htl''.trans htmp_len
   have hmi_b : CcBodyMemB F hp h0 hf vsf.arena fl1 vsf.watch_vec tmp'
-      vsf.values vsf.lit_mark vsf R m_i := by dsimp only [CcBodyMemB]; framecalc using hmi
+      vsf.values vsf.lit_mark vsf R m_i := by dsimp only [CcBodyMemB]; fperm hmi
   have hm_f' := cc_uncarve_body_mod (vs := vsf)
     (vs' := { vsf with flags := fl1, tmp_lits := tmp' }) hcfg
     (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)
@@ -1425,7 +1430,7 @@ private theorem cc_v2_post_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrame
           refine cc_uncarve_body_mod hok1.1.hdr.cfg
             (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
           unfold CcBodyMem
-          rw [← hF hp h1 h2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; framecalc
+          rw [← hF hp h1 h2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; fperm
     · ftactic => exact hQ true hf vsf mf hok (fun h => by cases h) hmf
     · ftactic =>
         obtain ⟨hent_drop, hdrop_lt, hdrop_mem⟩ := hdrop (by assumption) (by assumption)
@@ -1474,7 +1479,7 @@ private theorem cc_v2_post_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrame
         unfold CcMem
         rw [← ArrSet.congr_hdr (show hf.CfgEq h1 from rfl),
             ← hF hp hf h1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
-        framecalc
+        fperm
     · ftactic =>
         obtain ⟨hent_drop, hdrop_lt, hdrop_mem⟩ := hdrop (by assumption) (by assumption)
         let h1 := hf.set_fwd_str_cnt (hf.fwd_str_cnt + 1#64)
@@ -1489,7 +1494,7 @@ private theorem cc_v2_post_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrame
         unfold CcMem
         rw [← ArrSet.congr_hdr (show hf.CfgEq h1 from rfl),
             ← hF hp hf h1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
-        framecalc
+        fperm
 
 /-! ## 5. Non-False Scan Loop & Main Framed / Unframed Proofs -/
 
@@ -1619,21 +1624,20 @@ private theorem cc_sat_retire_wp_clean (Γ : Env) (F : FwdExtraFrame) (hF : FwdF
     hb.max_vars_lt, hb.arena_cap_lt, hb.cur_vars_le, hb.arena_len_le, har_len,
     hvals_len, hfl_len, by omega, fun _ => by
       unfold arenaClauseSize at hwf; exact Nat.le_trans hwf.2.2.1 hwf.2.2.2.1,
-    by framecalc, fun fl1 m1 hfl1_len _ hm1 => ?_⟩
+    by fperm, fun fl1 m1 hfl1_len _ hm1 => ?_⟩
   have hfl1 : fl1.length = h.max_vars.toNat := hfl1_len.trans hfl_len
   let vs1 := { vs_lm with flags := fl1 }
   have hm1_u : CcMem F hp h vs1 R m1 := cc_uncarve_sub ccMarkRemArrs_sub ccMarkRemArrs_nodup rfl
     (vs := vs_lm) (vs' := vs1)
     (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) (by
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs1]; framecalc)
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs1]; fperm)
   refine wp_call_of_spec _ _ (hDec (hp, hdr, ()) m1 _ X ⟨h, ArrSet h checkClauseArrs vs1 ⋆ R,
-    by unfold CcMem at hm1_u; framecalc, fun m2 hm2 => ?_⟩)
+    by unfold CcMem at hm1_u; fperm, fun m2 hm2 => ?_⟩)
   let hd := decClauseCountHdr h hdr
   have hcfg_d : h.CfgEq hd := by
     unfold hd decClauseCountHdr
     split <;> (try split) <;> (try split) <;> rfl
-  have hm2_u : CcMem F hp hd vs1 R m2 := by
-    unfold CcMem; rw [← ArrSet.congr_hdr hcfg_d]; framecalc
+  have hm2_u : CcMem F hp hd vs1 R m2 := by unfold CcMem; rw [← ArrSet.congr_hdr hcfg_d]; fperm
   have hok_dummy1 : CcStateOk F0 F_cur h0 refs0 gu23 h { vs with flags := fl1 } :=
     cc_set_flags_ok hok hfl1
   have hok_dummy2 := cc_dec_count_ok hdr hok_dummy1
@@ -1715,7 +1719,7 @@ private theorem cc_lm_clear_core_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           sym => fsteps_nogrp; ftactic =>
             exact hLu (iu + 1#32, lmu.set (ar[cref.toNat + iu.toNat + 3]'hcri).toNat 0#8) _
               (by dsimp only; omega)
-              ⟨by simp [hlmu], by omega, hrem', by framecalc⟩
+              ⟨by simp [hlmu], by omega, hrem', by rename_i hm_s; fold_pk at hm_s; fperm! hm_s⟩
       · ftactic =>
           have hlm_clr : LitMarksClear mv lmu :=
             fun x hx => Classical.byContradiction fun hnz => by
@@ -1748,11 +1752,11 @@ private theorem cc_lm_clear_garb_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       array (t := i32) h0.tmp_lits vs.tmp_lits ⋆ CcLoopBox F hp h0 h vs.watch_vec vs R)
     (by omega) (by omega) hlm_len hsz_lt
     (fun idx hidx => by have := hb.cur_vars_le; have := hlit_lt idx hidx; omega)
-    hlm_sub (by framecalc using hm_c)
+    hlm_sub (by dsimp only [CcBodyMemB, CcLoopBox] at hm_c ⊢; fperm hm_c)
     fun lm' m' hlm' hlm_clr hm' =>
       hK lm' m' hlm' hlm_clr (cc_uncarve_body_mod (vs := vs) (vs' := { vs with lit_mark := lm' })
         hfr (fun a ha' => by cases a <;> first | rfl | exact absurd (by decide) ha')
-        (ccBodyMem_of_B (vsR := vs) (by dsimp only [CcBodyMemB]; framecalc using hm')))
+        (ccBodyMem_of_B (vsR := vs) (by dsimp only [CcBodyMemB]; fperm hm')))
 
 private theorem cc_non_false_lit_step_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {lmPtr : BitVec 64} {nf unit i l_i : BitVec 32} {ldv : BitVec 8}
@@ -1777,6 +1781,7 @@ private theorem cc_non_false_lit_step_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
   sym =>
     fsteps_nogrp
     · ftactic =>
+        rename_i hm_s; fold_pk at hm_s
         have hz0 : ldv = 0#8 := Common.bv8_sext32_eq0_of_eq0 (by assumption)
         refine wp_join_state1 (t := i32) (α := BitVec 32) (fun x => x)
           (fun u' mj => u' = (if nf = 0#32 then l_i else unit ^^^ l_i) ∧
@@ -1791,10 +1796,10 @@ private theorem cc_non_false_lit_step_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
           fsteps_nogrp
           · ftactic =>
               have hnf0 : nf = 0#32 := by assumption
-              exact ⟨by simp [hnf0], by framecalc⟩
+              exact ⟨by simp [hnf0], fperm% hm_s⟩
           · ftactic =>
               have hnf_ne0 : nf ≠ 0#32 := by assumption
-              exact ⟨by simp [hnf_ne0], by framecalc⟩
+              exact ⟨by simp [hnf_ne0], fperm% hm_s⟩
     · ftactic =>
         have hnz : ldv.signExtend 32 ≠ 0#32 := by assumption
         exact hJn (nf, unit) mi (hNonZero fun h0 => hnz (by rw [h0]; decide))
@@ -1876,7 +1881,7 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
         ⟨Nat.zero_le _, rfl, hlm_len, by simp, fun _ hl => by simp at hl,
          fun x hx hnz => absurd (hok.2.2.2.2.1 x hx) hnz,
          fun h => absurd h (by decide), fun h => absurd h (by decide),
-         by dsimp only [R_nfl]; framecalc using hm_init⟩
+         by dsimp only [R_nfl]; fperm hm_init⟩
   · rintro Ln_k ⟨nf, unit, i, unass, lm⟩ mi
       ⟨hi_le, hun_len, hlm_l, hun_eq, hno_pos, hlm_sub, hnf1, hnf2, hmi⟩ hLn
     rw [Blocks.get_here]; dsimp only
@@ -1902,15 +1907,14 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
           let l_i := vs.arena[cref.toNat + i.toNat + 3]'hcri
           have hli_v : l_i.toNat < vs.values.length := by
             dsimp only [l_i]; have := hb.cur_vars_le; omega
-          have hli_lm : l_i.toNat < lm.length := by
-            dsimp only [l_i]; have := hb.cur_vars_le; omega
+          have hli_lm : l_i.toNat < lm.length := by dsimp only [l_i]; have := hb.cur_vars_le; omega
           have hi1 := cc_add1_bv32 (i := i) (by omega)
           sym =>
             fsteps_nogrp
             · ftactic =>
                 have hmi_b : CcBodyMemB F hp h0 h vs.arena vs.flags vs.watch_vec vs.tmp_lits
                     vs.values lm vs R mi := by
-                  dsimp only [CcBodyMemB]; dsimp only [R_nfl] at hmi; framecalc using hmi
+                  dsimp only [CcBodyMemB]; dsimp only [R_nfl] at hmi; fperm hmi
                 have hm_u : CcMem F hp h { vs with lit_mark := lm } R mi :=
                   cc_uncarve_body_mod hcfg
                     (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)
@@ -1951,7 +1955,7 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
                 exact cc_non_false_lit_step_wp (lm := lm)
                   (R_nf := array (t := i32) h0.arena vs.arena ⋆
                     array (t := i8) h0.values vs.values ⋆ R_nfl)
-                  hli_lm (by omega) (by framecalc using hmi)
+                  hli_lm (by omega) (fperm% hmi)
                   (fun hz0 mj hmj => by
                     have hzt : (vs.values[l_i.toNat]?.getD 0#8 == 0#8) = true := by
                       rw [List.getElem?_eq_getElem hli_v, Option.getD_some]
@@ -1963,7 +1967,7 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
                       ⟨by omega, by simp [hun_len, hnf1_32], by simp [hlm_l],
                        by rw [hi1]; exact hst.1, by rw [hi1]; exact hno_pos',
                        fun x hx => hst.2.2.2 x (by simp [hlm_l]; exact hx),
-                       hst.2.1, hst.2.2.1, by framecalc using hmj⟩)
+                       hst.2.1, hst.2.2.1, fperm% hmj⟩)
                   (fun hnz0 => by
                     have hzf : (vs.values[l_i.toNat]?.getD 0#8 == 0#8) = false := by
                       rw [List.getElem?_eq_getElem hli_v, Option.getD_some]
@@ -1995,7 +1999,7 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
                 rfl rfl rfl rfl rfl rfl rfl rfl rfl
           have hmi_b : CcBodyMemB F hp h0 h vs.arena vs.flags vs.watch_vec vs.tmp_lits
               vs.values lm vs R mi := by
-            dsimp only [CcBodyMemB]; dsimp only [R_nfl] at hmi; framecalc using hmi
+            dsimp only [CcBodyMemB]; dsimp only [R_nfl] at hmi; fperm hmi
           have hm_fin := cc_uncarve_body_mod (vs := vs) (vs' := vs_fin) hcfg
             (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)
             (ccBodyMem_of_B hmi_b)
@@ -2080,8 +2084,7 @@ private theorem cc_nf_ge2_after_scan (Γ : Env)
      hsl.2.2.2.2.2.2.2.2.2.2.2.2.trans _hokc.2.2.2.2.2.2⟩
   have hlen_f : vsf.arena.length = hf.arena_cap.toNat := hsl.2.2.1 .arena (by decide)
   have hwf_f := hsl.2.2.2.1.arena.refs_wf cref.toNat href_f
-  have hal_f : hf.arena_len.toNat ≤ vsf.arena.length := by
-    have := hsl.2.1.arena_len_le; omega
+  have hal_f : hf.arena_len.toNat ≤ vsf.arena.length := by have := hsl.2.1.arena_len_le; omega
   have hmv_f : hf.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hsl.1.hdr.cfg
   refine cc_lm_clear_garb_wp hok_nolm (by rw [← hsz_f]; omega)
     (fun idx hidx => by
@@ -2309,7 +2312,7 @@ private theorem cc_post_brk_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F
           refine hQ' false h2 vsc _ hok2 (fun _ => hf0_uns) ?_
           dsimp only [CcMem, R_hdr] at *
           rw [← ArrSet.congr_hdr (show hb1.CfgEq h2 from rfl),
-              ← hF hp hb1 h2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; framecalc
+              ← hF hp hb1 h2 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; fperm
       · ftactic =>
           have hsat_f : sat = false := by assumption
           have hnf1_b : nf = 1#32 := by assumption
@@ -2357,7 +2360,7 @@ private theorem cc_post_brk_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F
           let h_a := hb1.set_ant_sz (hb1.ant_sz + 1#64)
           dsimp only [CcMem, R_hdr] at *
           rw [← ArrSet.congr_hdr (show hb1.CfgEq h_a from rfl),
-              ← hF hp hb1 h_a ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; framecalc
+              ← hF hp hb1 h_a ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]; fperm
   · intro _ hJs_cl
     refine wp_join_state0 (α := Unit)
       (fun _ mj => (sat = true ∨ nf.toNat ≤ 1) ∧ mj = mb) ?_ ?_
@@ -2424,7 +2427,7 @@ private theorem kissat_forward_check_clause_wp_framed (Γ : Env)
       array (t := i32) h0.tmp_lits vs0.tmp_lits ⋆ array (t := i8) h0.values vs0.values ⋆
       array (t := i8) h0.lit_mark vs0.lit_mark ⋆ ArrSet h0 ccBodyRest vs0 ⋆ F hp h0 ⋆ R)
     (by omega) (by omega)
-    (by unfold CcBodyMem at hm0_b; framecalc using hm0_b)
+    (by unfold CcBodyMem at hm0_b; fperm hm0_b)
     (hQ' true h0 vs0 m0 hok0 (fun h => Bool.noConfusion h) hm0)
     fun hgr_zero hsz3_0 => ?_
   let hdr0 := vs0.arena[cref.toNat]'(by omega)

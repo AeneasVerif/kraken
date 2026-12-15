@@ -156,8 +156,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
     have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
     rw [heq] at hsp
     rw [hsp, ← hav_eq] at hm0
-    dsimp only [work_base]
-    framecalc using hm0
+    dsimp only [work_base]; fperm hm0
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hInit
@@ -170,11 +169,11 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
           (bytes cnf_ptr cnfBytes ⋆ R)) m' := by
-        framecalc using hm'
+        fperm hm'
       rw [hav_eq] at hr1
       dsimp only [work_base] at hr1
       rw [region_merge_eq (by omega) hwlen] at hr1
-      framecalc using hr1
+      fperm hr1
     refine hk_done 0#64 m' (.inl rfl) (fun h => absurd h (by decide))
       (by
         rintro ⟨mv, nc, i0, _, _, _, ⟨hfit, hnc⟩, _, hhdr, _⟩
@@ -206,7 +205,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
   exact solve_bytes_after_init_dual_wp Ok hOk Pad (hParseBody Pad) (hPrep Pad) (hSearch Pad)
     hExtend hCheck hfit_cnf hfit_w' hwlen hne0 hok0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hte0 hpr0 hlvl0 hoom0 hinc0 hprob0 hvals0 hwvec0 hreg
-    (by framecalc using hm') hk_done
+    (by fperm hm') hk_done
 
 private theorem preprocessSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactCfgFrame F) :

@@ -295,7 +295,7 @@ private theorem red_collect_jr_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List 
                               have hmP_ins := reduceMem_insert_arena_red (h' := hF) (m' := mP') rfl
                                 (ar' := vsU.arena)
                                 (rr' := vsU.red_refs.set rc.toNat (BitVec.ofNat 32 pos.toNat))
-                                (by rw [← hpkP', hpAr, hpRr]; framecalc)
+                                (by rw [← hpkP', hpAr, hpRr]; fperm)
                               have hvsP_eq : ((vsU.set .arena vsU.arena).set .red_refs
                                   (vsU.red_refs.set rc.toNat (BitVec.ofNat 32 pos.toNat))) =
                                   vsU.set .red_refs (vsU.red_refs.set rc.toNat
@@ -336,11 +336,10 @@ private theorem red_collect_jr_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List 
                   let yU := (ld_6 >>> (27 : Nat) &&& 31#32) - 1#32
                   let arU := vsC.arena.set pos.toNat
                     ((arenaHdr vsC.arena pos.toNat &&& 0x07FFFFFF#32) ||| (yU <<< (27 : Nat)))
-                  have hpkU' : pkU = arU := by
-                    simpa only [hpos4, hld_eq, arU, yU] using hpkU
+                  have hpkU' : pkU = arU := by simpa only [hpos4, hld_eq, arU, yU] using hpkU
                   have hmU_ins := reduceMem_insert_arena_red (h' := hF) (m' := mU') rfl
                     (ar' := arU) (rr' := vsC.red_refs)
-                    (by rw [← hpkU', hpAr, hpRr]; framecalc)
+                    (by rw [← hpkU', hpAr, hpRr]; fperm)
                   have hvsU_eq : ((vsC.set .arena arU).set .red_refs vsC.red_refs) =
                       vsC.set .arena arU := by ext a; cases a <;> rfl
                   rw [hvsU_eq] at hmU_ins
@@ -455,7 +454,7 @@ private theorem red_check_compact_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
             refine ⟨h1, vs1.flags,
               array64 (hp - 2304#64) ext1 ⋆ ArrSet h1 (reduceArrays.erase .flags) vs1 ⋆ R',
               hmv_lt, hst1.invW.lengths.cur_vars_le, hst1.invW.lengths.flags_len,
-              by framecalc using hm1_fl, fun res _ => ?_⟩
+              by fperm hm1_fl, fun res _ => ?_⟩
             sym =>
               fsteps_nogrp
               · ftactic => exact fun _ => hff
@@ -492,7 +491,7 @@ public theorem kissat_reduce_wp (Γ : Env)
         (RedWorkMem hp h0 ext0 vs0 ⋆ R') m := by
     cases force <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm0
     · refine ⟨swpSchedRegion h0 ⋆ R, rfl, ?_⟩
-      rw [reduceMem_eq] at hm0; unfold RedWorkMem; framecalc
+      rw [reduceMem_eq] at hm0; unfold RedWorkMem; fperm
     · exact ⟨R, rfl, hm0⟩
   have hst0 := redSt_refl hinv0 hm0'
   unfold Func.wp kissat_reduce_body
@@ -512,7 +511,7 @@ public theorem kissat_reduce_wp (Γ : Env)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by
-                unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfg_rl]; framecalc) (by cases h0; rfl)
+                unfold RedWorkMem; rw [← ArrSet.congr_hdr hcfg_rl]; fperm) (by cases h0; rfl)
           refine wp_join_state1 (fun st => st.1) (RedUnfJoinInv F0 F_cur hp h0 vs0 R') ?_ ?_
           · rintro _ ⟨r_u, h1, ext1, vs1⟩ m1 ⟨hst1, hr1, huns1, _huf1, hoom1⟩
             rw [Blocks.get_here]
@@ -525,7 +524,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                   hQ r' h' ext' vs' m' hc hi hr hcv hfu htl hmcl h20 hc1 hf hgu (by
                     cases force <;> simp only [Bool.false_eq_true, ↓reduceIte] at hR'_eq ⊢
                     · rw [hR'_eq, ← hc.swpSchedRegion_eq] at hm'
-                      unfold RedWorkMem at hm'; framecalc
+                      unfold RedWorkMem at hm'; fperm
                     · rw [hR'_eq] at hm'; exact hm')
             · intro _ hExit
               sym =>
@@ -589,7 +588,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                       have hstF : RedSt F0 F_cur hp h0 vs0 R' hF ext2 vs3 mF' :=
                                         redSt_set_first_reducible hst3 fr_v hfrok_v
                                           (by unfold RedWorkMem
-                                              rw [← ArrSet.congr_hdr hcfgF]; framecalc)
+                                              rw [← ArrSet.congr_hdr hcfgF]; fperm)
                                       have hrmF : ReasonsMarked hF vs3 := by
                                         intro idx hidx; exact hrm3 idx (by cases h2; exact hidx)
                                       have hfr_al : hF.arena_len = h2.arena_len := by cases h2; rfl
@@ -661,7 +660,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                                           (· ∉ [.arena, .red_refs])) vsC ⋆ R'),
                                                     arenaOk_of_purge
                                                       hstC.invW.lengths.toReducePurgeLengthsOk,
-                                                    by rw [harC_ptr]; framecalc, ?_⟩
+                                                    by rw [harC_ptr]; fperm, ?_⟩
                                                   dsimp only [Arg.val]
                                                   have hld_eq :
                                                       vsC.arena[(pC * 4#64).toNat / 4]'(by
@@ -781,7 +780,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                               (· ∉ [.arena, .red_refs])) vs3 ⋆ R'),
                                         arenaOk_of_purge
                                           hst3.invW.lengths.toReducePurgeLengthsOk,
-                                        by framecalc, ?_⟩
+                                        by fperm, ?_⟩
                                       dsimp only [Arg.val]
                                       sym =>
                                         fsteps_nogrp

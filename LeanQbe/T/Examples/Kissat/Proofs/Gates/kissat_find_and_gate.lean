@@ -65,7 +65,7 @@ private theorem lm_set0_preserve {lm : List (BitVec 8)} {idx : Nat} {P : Nat →
   intro y hy hnz
   rw [List.length_set] at hy
   by_cases heq : y = idx
-  · subst heq; flist at hnz; exact absurd rfl hnz
+  · subst heq; flist at hnz
   · rw [List.getElem?_set_ne (Ne.symm heq)] at hnz; exact hprev y hy hnz
 
 private theorem gateEntry_bin_lt {ar : List (BitVec 32)} {nv : Nat} {w : BitVec 32}
@@ -115,7 +115,7 @@ private c0_subexpr! andFinishOppSub from andRest5 at
 private theorem gmem_to_spec {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : GMem hp h vs R m) :
     (Eq (h.At hp) ⋆ ArrSet h bveGateM8Arrs vs ⋆ R) m := by
-  unfold GMem AndHdrBox at hm; rw [wsAt_eq_arrSet] at hm; framecalc using hm
+  unfold GMem AndHdrBox at hm; rw [wsAt_eq_arrSet] at hm; fperm hm
 
 private theorem gmem_with_scr_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm1 : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64} {P : Prop}
@@ -139,7 +139,7 @@ private theorem gmem_with_scr_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark])) vs by arr_congr] at hm
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   refine k (ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark])) vs ⋆ AndHdrBox hp h R)
-    (by framecalc using hm)
+    (by fperm hm)
     (fun lm' m' hm' => by
       unfold GMem
       rw [wsAt_eq_arrSet,
@@ -147,8 +147,7 @@ private theorem gmem_with_scr_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         show ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark]))
           (vs.set .lit_mark lm') =
           ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark])) vs by arr_congr]
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-      framecalc using hm')
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm')
     (fun scr' lm' m' hm' => by
       unfold GMem
       rw [wsAt_eq_arrSet,
@@ -156,8 +155,7 @@ private theorem gmem_with_scr_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         show ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark]))
           ((vs.set .lit_mark lm').set .scratch_buf scr') =
           ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .lit_mark])) vs by arr_congr]
-      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-      framecalc using hm')
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm')
 
 private theorem gmem_with_ar_vals_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm1 : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64} {P : Prop}
@@ -180,15 +178,14 @@ private theorem gmem_with_ar_vals_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVal
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   refine k
     (ArrSet h (bveGateM8Arrs.filter (· ∉ [.arena, .values, .lit_mark])) vs ⋆ AndHdrBox hp h R)
-    (by framecalc using hm) fun lm' m' hm' => ?_
+    (by fperm hm) fun lm' m' hm' => ?_
   unfold GMem
   rw [wsAt_eq_arrSet,
     ArrSet.carve [.arena, .values, .lit_mark] hsub bveGateM8Arrs_nodup (by decide),
     show ArrSet h (bveGateM8Arrs.filter (· ∉ [.arena, .values, .lit_mark]))
       (vs.set .lit_mark lm') =
       ArrSet h (bveGateM8Arrs.filter (· ∉ [.arena, .values, .lit_mark])) vs by arr_congr]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-  framecalc using hm'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm'
 
 private theorem gmem_with_scr_vals_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {P : Prop}
@@ -209,15 +206,14 @@ private theorem gmem_with_scr_vals_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
   refine k
     (ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .values, .lit_mark])) vs ⋆
       AndHdrBox hp h R)
-    (by framecalc using hm) fun lm' m' hm' => ?_
+    (by fperm hm) fun lm' m' hm' => ?_
   unfold GMem
   rw [wsAt_eq_arrSet,
     ArrSet.carve [.scratch_buf, .values, .lit_mark] hsub bveGateM8Arrs_nodup (by decide),
     show ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .values, .lit_mark]))
       (vs.set .lit_mark lm') =
       ArrSet h (bveGateM8Arrs.filter (· ∉ [.scratch_buf, .values, .lit_mark])) vs by arr_congr]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-  framecalc using hm'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm'
 
 private theorem and_clear_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {scrPtr lmPtr : BitVec 64} {scr : List (BitVec 32)} {lm1 : List (BitVec 8)} {nv : Nat}
@@ -254,7 +250,7 @@ private theorem and_clear_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hoj_sc : (BitVec.setWidth 64 (oppOff + jc)).toNat < scr.length := by c0_grind
           have hoj_idx : oppOff.toNat + jc.toNat < scr.length := by omega
           let wc := scr[oppOff.toNat + jc.toNat]'hoj_idx
-          have hwc_get : scr[oppOff.toNat + jc.toNat]?.getD 0#32 = wc := by flist; rfl
+          have hwc_get : scr[oppOff.toNat + jc.toNat]?.getD 0#32 = wc := by flist
           have hjc1 : (jc + 1).toNat = jc.toNat + 1 := by c0_grind
           sym => fsteps_nogrp; ftactic =>
           fjoin0! (fun m2' => ∃ (lm2' : List (BitVec 8)),
@@ -385,8 +381,7 @@ private theorem and_unmark_clause_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   rename_i m_st pk_st hpk_st _ hm_st
-                  have hlen_st : pk_st.length = lm1.length := by
-                    rw [hpk_st, List.length_set, hlm2]
+                  have hlen_st : pk_st.length = lm1.length := by rw [hpk_st, List.length_set, hlm2]
                   have hmk_st : ∀ x < lm1.length, pk_st[x]?.getD 0#8 ≠ 0#8 →
                       ∃ u < oppN.toNat, let w := scr[oppOff.toNat + u]?.getD 0#32
                         (w &&& 0x80000000#32) ≠ 0#32 ∧ x = (w &&& 0x7FFFFFFF#32).toNat := by
@@ -441,7 +436,7 @@ private theorem and_finish_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hoj_idx : oppOff.toNat + jf.toNat < scrf.length := by omega
           let wf := scrf[oppOff.toNat + jf.toNat]'hoj_idx
           have hwf_eq : scr0[oppOff.toNat + jf.toNat]?.getD 0#32 = wf := by
-            rw [← hfrf.2 (oppOff.toNat + jf.toNat) (by omega) (Or.inl (by omega))]; flist; rfl
+            rw [← hfrf.2 (oppOff.toNat + jf.toNat) (by omega) (Or.inl (by omega))]; flist
           have hjf1 : (jf + 1).toNat = jf.toNat + 1 := by c0_grind
           sym => fsteps_nogrp; ftactic =>
           fjoin0! (fun mf' => ∃ (lmf' : List (BitVec 8)) (scrf' : List (BitVec 32)),
@@ -512,7 +507,7 @@ private theorem and_finish_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               (wf &&& 0x7FFFFFFF#32).toNat := by dsimp only [wf]; c0_grind
                           have hlm_z : lmf[(wf &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 = 0#8 := by
                             have h0 := congrArg (BitVec.setWidth 8) hc
-                            flist; simp only [← hmod] at *; simpa using h0
+                            flist
                           rename_i m_st scr_st hscr_st _ hm_st
                           have hlo_m : 4002 ≤ oppMask.toNat + jf.toNat / 32 := by
                             rw [← hmf_bd.1]; exact hmf_bd.2.1
@@ -621,7 +616,7 @@ private theorem and_clause_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [hk1] at hk'
                   rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hk') with hlt | rfl
                   · exact hok_lits k' hlt
-                  · flist; exact hl_lt
+                  · flist
           · sym =>
               fsteps_nogrp
               · ftactic =>
@@ -760,7 +755,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               · ftactic =>
                   have hw_ok_i : GateClauseOk vsi.arena hi.cur_vars.toNat w.toNat := by
                     rw [hcv_i]
-                    refine ⟨by flist; rw [← hsz_val]; exact hsz_lt, fun k' hk' => ?_⟩
+                    refine ⟨by flist, fun k' hk' => ?_⟩
                     flist at hk'; rw [← hsz_val] at hk'; exact hsat_c (by assumption) k' hk'
                   have hlay_i : WatchStackLayout hi.cur_vars.toNat hi.wlen.toNat
                       vsi.watch_vec vsi.watch_stk := by
@@ -776,7 +771,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   refine wp_call_of_spec _ _ (hElim _ _ _ X ?_)
                   dsimp only [bveElimClauseSpec, vals, Arg.val]
                   refine ⟨hi, vsi, array (t := i8) hi.lit_mark lm1 ⋆ R, hb_i, by arr_lens_sub,
-                    hw_ok_i, hlay_i, hhidx_ii, by framecalc using hmi_arr,
+                    hw_ok_i, hlay_i, hhidx_ii, by fperm hmi_arr,
                     fun h' vs' m' hrel' hlen' hv' hwv' hws' hqs' hsc' hfl' hgarb'
                       hfr' hhidx' hm' => ?_⟩
                   have hfr_f := scrFrame_4133_trans hfr_i hfr'.1 (fun k' hk' hne =>
@@ -810,7 +805,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       rcases hgarb'.2 (w.toNat + 2) (by omega) with heq | ⟨_, _⟩
                       · exact heq
                       · omega
-                    refine ⟨by rw [hgarb'.1, h2_eq]; flist; rw [← hsz_val]; exact hsz_lt,
+                    refine ⟨by rw [hgarb'.1, h2_eq]; flist,
                       fun k' hk' => ?_⟩
                     rw [h2_eq] at hk'; flist at hk'; rw [← hsz_val] at hk'
                     have hk_eq : vs'.arena[w.toNat + 3 + k']? = vsi.arena[w.toNat + 3 + k']? := by
@@ -818,7 +813,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · exact heq
                       · omega
                     rw [hk_eq, ← hcv_i]
-                    exact hw_ok_i.2 k' (by flist; rw [← hsz_val]; exact hk')
+                    exact hw_ok_i.2 k' (by flist)
                   refine hJsat m' ⟨h', vs'_m8, ⟨by rw [hi1]; omega, hrel_tot, hlen_m8,
                     hv'_orig, hwv'.trans hwv_i, hws'.trans hws_i, hqs'.trans hqs_i,
                     hsc'.trans hsc_i, bveFlagsRel_trans hfl_i hfl'_i,
@@ -829,11 +824,10 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     show ArrSet h' bveElimClauseArrs (vs'.set .lit_mark lm1) =
                       ArrSet h' bveElimClauseArrs vs' by arr_congr,
                     hlm_ptr_h', ← hlm_f_i]
-                  simp only [arrset_simp]
-                  framecalc using hm'
+                  simp only [arrset_simp]; fperm hm'
               · ftactic =>
                   refine ⟨hi, vsi, hinv_next, fun hok_t => ⟨hw_cur,
-                    ⟨by flist; rw [← hsz_val]; exact hsz_lt, fun k' hk' => ?_⟩⟩⟩
+                    ⟨by flist, fun k' hk' => ?_⟩⟩⟩
                   flist at hk'; rw [← hsz_val] at hk'; exact hok_c hok_t k' hk'
       · ftactic => exact ⟨hi, vsi, hinv_next⟩
 
@@ -916,7 +910,7 @@ private theorem and_search_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             c0_grind
           have hlo_idx : litOff.toNat + i.toNat < vsi.scratch_buf.length := by omega
           let w := vsi.scratch_buf[litOff.toNat + i.toNat]'hlo_idx
-          have hw_cur : vsi.scratch_buf[litOff.toNat + i.toNat]?.getD 0#32 = w := by flist; rfl
+          have hw_cur : vsi.scratch_buf[litOff.toNat + i.toNat]?.getD 0#32 = w := by flist
           have hw_eq_orig : vs.scratch_buf[litOff.toNat + i.toNat]?.getD 0#32 = w := by
             have := hfr_i.1
             rw [← hfr_i.2 (litOff.toNat + i.toNat) (by omega) (Or.inl (by omega)), hw_cur]
@@ -1042,7 +1036,7 @@ private theorem and_mark_opp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hoj_sc : (BitVec.setWidth 64 (oppOff + j)).toNat < scr.length := by c0_grind
           have hoj_idx : oppOff.toNat + j.toNat < scr.length := by omega
           let w1 := scr[oppOff.toNat + j.toNat]'hoj_idx
-          have hw1_eq : scr[oppOff.toNat + j.toNat]?.getD 0#32 = w1 := by flist; rfl
+          have hw1_eq : scr[oppOff.toNat + j.toNat]?.getD 0#32 = w1 := by flist
           have hj1 : (j + 1).toNat = j.toNat + 1 := by c0_grind
           sym => fsteps_nogrp; ftactic =>
           fjoin! (fun (_, _) mj => ∃ (lm1' : List (BitVec 8)),
@@ -1133,7 +1127,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
   have hhidx_eq : bveHeapIdx h = 4133 := bveHeapIdx_m8 hcap16
   unfold Func.wp
   rw [andPrologueSub_eq]
-  refine and_prologue_wp (by framecalc using hm0)
+  refine and_prologue_wp (by fperm hm0)
     fun litOff oppOff litMask oppMask hlo hoo hlmk homk => ?_
   have hlo_cases : litOff = 0#32 ∨ litOff = 2001#32 := by
     rw [hlo]; by_cases hp1 : (lit &&& 1#32) = 0#32 <;> simp [litOffSpec, hp1]
@@ -1156,7 +1150,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
     rw [hlo]; by_cases hp1 : (lit &&& 1#32) = 0#32 <;> simp [litOffSpec, hp1, gatesM8]
   have hm0_g : GMem hp h vs R m0 := by
     rw [arrSet_eq_wsAt h bveGateM8Arrs bveGateM8Arrs_nodup] at hm0
-    unfold GMem AndHdrBox; framecalc using hm0
+    unfold GMem AndHdrBox; fperm hm0
   clear hm0
   refine wp_congr_expr
     (e₂ := andRest5 hp lit lit_n opp_n litOff oppOff litMask oppMask
@@ -1191,8 +1185,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
         obtain ⟨_, _hcv_f, hmv_f, _hac_f, hsc_cap_f, _hwl_f, har_f, hv_ptr_f, hlm_ptr_f,
           hscr_f⟩ := gatesBveHdrRel_fields hrel_f
         have hscr_f_len : vsf.scratch_buf.length = vs.scratch_buf.length := hfr_f.1
-        have har_f_len : vsf.arena.length = h.arena_cap.toNat := by
-          rw [hgarb_f.1, har_len]
+        have har_f_len : vsf.arena.length = h.arena_cap.toNat := by rw [hgarb_f.1, har_len]
         have ho_ok_f : ∀ j < opp_n.toNat,
             GateBinEntryOk h.cur_vars.toNat (vsf.scratch_buf[oppOff.toNat + j]?.getD 0#32) := by
           intro j hj
@@ -1236,8 +1229,7 @@ public theorem kissat_find_and_gate_wp (Γ : Env)
                   vsf.scratch_buf.length := by c0_grind
               have hlo_idx : litOff.toNat + fi.toNat < vsf.scratch_buf.length := by omega
               let cr := vsf.scratch_buf[litOff.toNat + fi.toNat]'hlo_idx
-              have hcr_eq : vsf.scratch_buf[litOff.toNat + fi.toNat]?.getD 0#32 = cr := by
-                flist; rfl
+              have hcr_eq : vsf.scratch_buf[litOff.toNat + fi.toNat]?.getD 0#32 = cr := by flist
               have hcr_ok' : GateClauseOk vsf.arena h.cur_vars.toNat cr.toNat := by
                 rwa [hcr_eq] at hcr_ok
               have hcr_ar2 : cr.toNat + 2 < vsf.arena.length := by have := hcr_ok'.1; omega
