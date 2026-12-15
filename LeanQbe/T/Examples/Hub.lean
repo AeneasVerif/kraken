@@ -1419,6 +1419,7 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.ModelQuot
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelSetoid
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelUniv
 public import LeanQbe.T.Examples.LeanKernel.Spec.Quot
+public import LeanQbe.T.Examples.LeanKernel.Spec.Std3CleanCache
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.TrExpr
 public import LeanQbe.T.Examples.LeanKernel.Spec.Typing
