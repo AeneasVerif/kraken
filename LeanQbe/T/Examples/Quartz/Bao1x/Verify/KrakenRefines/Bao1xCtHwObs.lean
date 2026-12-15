@@ -557,17 +557,6 @@ Extracts all 11 microarchitectural unit transitions and outputs by projecting th
 theorem stepCpuAclk_ctView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (CtStepView st inp) := by
   obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
-  rcases v.hW1 with ⟨hAxiOut, hDcWbValid, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩
-  rcases v.hW2 with ⟨hIcMmu, hIcRes, hIbusCls, hStitch, hDec, hIcFlush, hWbOut⟩
-  rcases v.hDp2 with ⟨hSrcOut, hExAlu, hExBr, hExSh1, hExStD, _, hMemRf⟩
-  rcases v.hW3 with ⟨hWbCom, hRs1, hRs2, hDecFlDef, hArbOut, hJumpOut, hPcSel,
-    hIbusFl, hS1Out, hS1In, hForceDp, hPtwShare, hMmuClr⟩
-  rcases v.hW4Front with ⟨hFetchN, hDecompN, hIcN, hFIn, hDIn, hIcNextIn⟩
-  rcases v.hW4Pipe with ⟨hStgN, hStgArb, hStgDp, hRfN, hMdN, _⟩
-  rcases v.hW4PrivMem with ⟨hCsrN, hCsrNextIn, hMmuN, hMmuL1, hMmuL2, hMmuL3, hMmuL4,
-    hMmuL5, hMmuL6, hMmuL7, hMmuL8, hMmuL9, hMmuL10, hMmuL11, _, hMmuL13,
-    hDcN, hDc1, hDc2, hDc3, _, _, hDcExec0, hDc5, hDc6, hDc7, hDc8, hAxiN, hAxiNextIn⟩
-  rcases v.hCoreOut with ⟨_, _, _, _, _, hIbusCmd, hCoreAxi, hIcBanks, hIcTags, hDcCmd⟩
   have hDecFlArb : v.decFlushNext = v.arbIn.2.1.2.2.2.2.1 :=
     (congrArg (fun x : PipeArb.FourStageArbIn.interp => x.2.1.2.2.2.2.1) v.hArbDet).symm
   refine ⟨{
@@ -582,28 +571,46 @@ theorem stepCpuAclk_ctView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     fIn := v.fIn, dIn := v.dIn, stgArb := v.stgArb, stgDp := v.stgDp
     csrNextIn := v.csrNextIn, mmuLateIn := v.mmuLateIn, icNextIn := v.icNextIn
     dcIn := v.dcIn, axiNextIn := v.axiNextIn
-    hW1 := ⟨hAxiOut, hCoreAxi, hDcWbValid, hDcComb,
-      hCsrEarly.trans (congrArg CsrTrap.csrTrapEarlyMod.eval hCsrEIn),
-      hMmuComb.trans (congrArg Mmu.mmuLookup.eval hMmuLIn)⟩
-    hW2 := ⟨hIcMmu, hIcRes, hIbusCmd, hIbusCls, hStitch, hDec, hIcFlush, hWbOut⟩
-    hDp2 := ⟨hSrcOut, hExAlu, hExBr, hExSh1, hExStD, hMemRf⟩
-    hW3 := ⟨hWbCom, hRs1, hRs2, hArbOut, hJumpOut, hPcSel⟩
-    hArbDet := by have h := v.hArbDet; rw [hDecFlDef] at h; exact h
+    hW1 := ⟨v.hW1.1, v.hCoreOut.2.2.2.2.2.2.1, v.hW1.2.1, v.hW1.2.2.1,
+      v.hW1.2.2.2.1.trans (congrArg CsrTrap.csrTrapEarlyMod.eval v.hW1.2.2.2.2.1),
+      v.hW1.2.2.2.2.2.1.trans (congrArg Mmu.mmuLookup.eval v.hW1.2.2.2.2.2.2)⟩
+    hW2 := ⟨v.hW2.1, v.hW2.2.1, v.hCoreOut.2.2.2.2.2.1, v.hW2.2.2.1, v.hW2.2.2.2.1,
+      v.hW2.2.2.2.2.1, v.hW2.2.2.2.2.2.1, v.hW2.2.2.2.2.2.2⟩
+    hDp2 := ⟨v.hDp2.1, v.hDp2.2.1, v.hDp2.2.2.1, v.hDp2.2.2.2.1, v.hDp2.2.2.2.2.1,
+      v.hDp2.2.2.2.2.2.2⟩
+    hW3 := ⟨v.hW3.1, v.hW3.2.1, v.hW3.2.2.1, v.hW3.2.2.2.2.1, v.hW3.2.2.2.2.2.1,
+      v.hW3.2.2.2.2.2.2.1⟩
+    hArbDet := by have h := v.hArbDet; rw [v.hW3.2.2.2.1] at h; exact h
     hJmpDet := v.hJmpDet
-    hW4Front := ⟨hFetchN, hDecompN, hIcN, hIcBanks, hIcTags,
-      by rw [hFIn, hIbusFl, hDecFlArb],
-      by rw [hDIn, hDecFlArb],
-      by rw [hIcNextIn, hS1In, hS1Out, hDecFlArb]⟩
-    hW4Pipe := ⟨hStgN, hStgArb, hStgDp,
+    hW4Front := ⟨v.hW4Front.1, v.hW4Front.2.1, v.hW4Front.2.2.1,
+      v.hCoreOut.2.2.2.2.2.2.2.1, v.hCoreOut.2.2.2.2.2.2.2.2.1,
+      by rw [v.hW4Front.2.2.2.1, v.hW3.2.2.2.2.2.2.2.1, hDecFlArb],
+      by rw [v.hW4Front.2.2.2.2.1, hDecFlArb],
+      by rw [v.hW4Front.2.2.2.2.2, v.hW3.2.2.2.2.2.2.2.2.2.1, v.hW3.2.2.2.2.2.2.2.2.1, hDecFlArb]⟩
+    hW4Pipe := ⟨v.hW4Pipe.1, v.hW4Pipe.2.1, v.hW4Pipe.2.2.1,
       fun hP0 => by
-        have hF : v.forceDp = 0#1 := by rw [hForceDp, hP0]; simp
-        exact ⟨hF, by rw [hPtwShare, hF]; simp⟩,
-      fun hW0 => by rw [hMmuClr, hW0]; simp,
-      hRfN, hMdN⟩
-    hW4PrivMem := ⟨hCsrN, hCsrNextIn, hMmuN, hMmuL1, hMmuL2, hMmuL3, hMmuL4,
-      hMmuL5, hMmuL6, hMmuL7, hMmuL8, hMmuL9, hMmuL10, hMmuL11,
-      fun hW0 => by rw [hMmuL13, hW0]; simp,
-      hDcN, hDcCmd, hDc1, hDc2, hDc3, hDcExec0, hDc5, hDc6, hDc7, hDc8, hAxiN, hAxiNextIn⟩
+        have hF : v.forceDp = 0#1 := by rw [v.hW3.2.2.2.2.2.2.2.2.2.2.1, hP0]; exact bv1_zero_and _
+        exact ⟨hF, by rw [v.hW3.2.2.2.2.2.2.2.2.2.2.2.1, hF]; exact bv1_and_zero _⟩,
+      fun hW0 => by rw [v.hW3.2.2.2.2.2.2.2.2.2.2.2.2, hW0]; exact bv1_zero_and _,
+      v.hW4Pipe.2.2.2.1, v.hW4Pipe.2.2.2.2.1⟩
+    hW4PrivMem := ⟨v.hW4PrivMem.1, v.hW4PrivMem.2.1, v.hW4PrivMem.2.2.1,
+      v.hW4PrivMem.2.2.2.1, v.hW4PrivMem.2.2.2.2.1, v.hW4PrivMem.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.1, v.hW4PrivMem.2.2.2.2.2.2.2.1, v.hW4PrivMem.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.1, v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.1, v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      fun hW0 => by rw [v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hW0]; exact bv1_zero_and _,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, v.hCoreOut.2.2.2.2.2.2.2.2.2,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
   }⟩
 
 /-! ## 3. Live RTL 1-Cycle Data-Independence Lockstep (`coreBusStep_pubStateEq_lockstep`) -/
@@ -1083,7 +1090,102 @@ private theorem coreBusStep_mmuNext_ns
   · rw [hCpu₁, v₁.hW4PrivMem.2.2.1]
     exact mmuNext_ptwRspValid_zero _ _ _ _ (by rw [h1])
 
-set_option maxHeartbeats 400000 in
+private theorem coreBusStep_dcacheTags_srams_ns
+    {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams} {eff₁ eff₂ : Core.CpuAclkIn.interp}
+    (v₁ : CtStepView s₁.1 eff₁) (v₂ : CtStepView s₂.1 eff₂)
+    (hRams₁ :
+      CacheRams16Step (CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2) s₁.2 s₁'.2)
+    (hRams₂ :
+      CacheRams16Step (CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2) s₂.2 s₂'.2)
+    (hRdw :
+      PublicSramRdwAgree s₁'.2 s₂'.2 (CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2))
+    (hDcTagsMem : ∀ w : Fin 4, (s₁.2.dcacheTags w).mem = (s₂.2.dcacheTags w).mem)
+    (hDcTagsRd :
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.valid = 1#1 →
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.ctrl.wb.memEn = 1#1 →
+      ∀ w : Fin 4, (s₁.2.dcacheTags w).rdReg = (s₂.2.dcacheTags w).rdReg)
+    (hStgN1 : cpuStages s₁'.1 = (StageRegs.qStageRegsStep.stepFn (cpuStages s₁.1)
+      (0#1, v₁.stgArb, v₁.stgDp, ())).1)
+    (hDcTagWrN : ∀ w : Fin 4,
+      RamCmdWrEq (qvec4Get (DataCache.dcacheNextMod.eval v₁.dcIn).2.1.2.1 w)
+                 (qvec4Get (DataCache.dcacheNextMod.eval v₂.dcIn).2.1.2.1 w))
+    (hDcTagPubN :
+      (((cpuStages s₁.1).1.1 &&& (cpuStages s₁.1).1.2.2.2.2.1.1.1.2.2.2.1) = 1#1 →
+        v₁.srcOut.2.2.1.extractLsb' 0 12 = v₂.srcOut.2.2.1.extractLsb' 0 12) →
+      ∀ w : Fin 4,
+        RamCmdPubEq (qvec4Get (DataCache.dcacheNextMod.eval v₁.dcIn).2.1.2.1 w)
+                    (qvec4Get (DataCache.dcacheNextMod.eval v₂.dcIn).2.1.2.1 w))
+    (hDcIn1_ev : v₁.dcIn.2.2.2.1.1 =
+      ((cpuStages s₁.1).1.1 &&& (cpuStages s₁.1).1.2.2.2.2.1.1.1.2.2.2.1))
+    (hDcIn1_ms : v₁.dcIn.2.2.2.2.1.2.1 = v₁.arbOut.2.2.1.2.2.2.1)
+    (hDcIn2_ms : v₂.dcIn.2.2.2.2.1.2.1 = v₁.arbOut.2.2.1.2.2.2.1)
+    (hExAddrNS : v₁.arbOut.2.1.2.2.2.2.1 = 1#1 →
+      (cpuStages s₁.1).1.1 = 1#1 → (cpuStages s₁.1).1.2.2.2.2.1.1.1.2.2.2.1 = 1#1 →
+      v₁.srcOut.2.2.1 = v₂.srcOut.2.2.1) :
+    (∀ w : Fin 4, (s₁'.2.dcacheTags w).mem = (s₂'.2.dcacheTags w).mem) ∧
+    ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).mem.valid = 1#1 →
+     (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).mem.ctrl.wb.memEn = 1#1 →
+     ∀ w : Fin 4, (s₁'.2.dcacheTags w).rdReg = (s₂'.2.dcacheTags w).rdReg) ∧
+    (s₁.2.dcacheTags = s₂.2.dcacheTags →
+     ((cpuStages s₁.1).1.1 = 1#1 → (cpuStages s₁.1).1.2.2.2.2.1.1.1.2.2.2.1 = 1#1 →
+      v₁.srcOut.2.2.1 = v₂.srcOut.2.2.1) →
+     s₁'.2.dcacheTags = s₂'.2.dcacheTags) := by
+  have hDcTagCmdEq1 : qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.dcache) =
+      (DataCache.dcacheNextMod.eval v₁.dcIn).2.1 := v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hDcTagCmdEq2 : qget((cpuAclkStepFn s₂.1 eff₂).2 .sramCmd.dcache) =
+      (DataCache.dcacheNextMod.eval v₂.dcIn).2.1 := v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  refine ⟨?_, ?_, ?_⟩
+  · intro w
+    exact syncRamStep_mem_eq_of_wrEq (hDcTagsMem w)
+      (by
+        change RamCmdWrEq (qvec4Get qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.dcache).2.1 w)
+                          (qvec4Get qget((cpuAclkStepFn s₂.1 eff₂).2 .sramCmd.dcache).2.1 w)
+        rw [hDcTagCmdEq1, hDcTagCmdEq2]; exact hDcTagWrN w)
+      (hRams₁.2.2.1 w) (hRams₂.2.2.1 w)
+  · intro hMv' hMm' w
+    rw [hStgN1] at hMv' hMm'
+    have hO := (stageRegsNext_memEn_origin_ns (cpuStages s₁.1) v₁.stgArb v₁.stgDp).1 hMv' hMm'
+    rw [v₁.hW4Pipe.2.1] at hO
+    rcases hO with ⟨hMs0, hExM1, hEx1⟩ | ⟨hMs1, hM1⟩
+    · have hCmdPub : RamCmdPubEq
+          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)
+          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w) := by
+        rw [projCmds_dcacheTags_eq, projCmds_dcacheTags_eq, hDcTagCmdEq1, hDcTagCmdEq2]
+        refine hDcTagPubN (fun hEx1' => ?_) w
+        obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1'
+        rw [hExAddrNS hExM1 hEv1 hEm1]
+      have hRdEn1 : ramRdEn (ramCmdRd
+          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)) = 1#1 := by
+        rw [projCmds_dcacheTags_eq, hDcTagCmdEq1, dcacheNext_tagRdEn_eq v₁.dcIn w,
+          hDcIn1_ev, hDcIn1_ms, hMs0, hEx1]; decide
+      exact syncRamStep_rdReg_eq_of_cmdPubEq (hDcTagsMem w)
+        (fun hRd0 => by exfalso; rw [hRdEn1] at hRd0; cases hRd0)
+        hCmdPub (hRams₁.2.2.1 w) (hRams₂.2.2.1 w) (hRdw.2.2 w)
+    · obtain ⟨hMv1, hMm1⟩ := (bv1_and_eq_one_iff _ _).mp hM1
+      have hRd0₁ : ramRdEn (ramCmdRd
+          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)) = 0#1 := by
+        rw [projCmds_dcacheTags_eq, hDcTagCmdEq1, dcacheNext_tagRdEn_eq v₁.dcIn w,
+          hDcIn1_ms, hMs1]
+        exact bv1_and_zero _
+      have hRd0₂ : ramRdEn (ramCmdRd
+          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w)) = 0#1 := by
+        rw [projCmds_dcacheTags_eq, hDcTagCmdEq2, dcacheNext_tagRdEn_eq v₂.dcIn w,
+          hDcIn2_ms, hMs1]
+        exact bv1_and_zero _
+      exact ((hRams₁.2.2.1 w).2.1 hRd0₁).trans
+        ((hDcTagsRd hMv1 hMm1 w).trans ((hRams₂.2.2.1 w).2.1 hRd0₂).symm)
+  · intro hTagsEq hExAll
+    funext w
+    have hCmdPub : RamCmdPubEq
+        ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)
+        ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w) := by
+      rw [projCmds_dcacheTags_eq, projCmds_dcacheTags_eq, hDcTagCmdEq1, hDcTagCmdEq2]
+      refine hDcTagPubN (fun hEx1' => ?_) w
+      obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1'
+      rw [hExAll hEv1 hEm1]
+    have hR2 := hRams₂.2.2.1 w; rw [← hTagsEq] at hR2
+    exact syncRamStep_eq_of_cmdPubEq hCmdPub (hRams₁.2.2.1 w) hR2 (hRdw.2.2 w)
+
 private theorem coreBusStep_dcacheAndSrams_ns
     {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams} {eff₁ eff₂ : Core.CpuAclkIn.interp}
     (v₁ : CtStepView s₁.1 eff₁) (v₂ : CtStepView s₂.1 eff₂)
@@ -1303,86 +1405,38 @@ private theorem coreBusStep_dcacheAndSrams_ns
     rw [hCpu₁, v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
   have hDcSt2 : cpuDCache s₂'.1 = (DataCache.dcacheNextMod.eval v₂.dcIn).1 := by
     rw [hCpu₂, v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-  have hDcTagCmdEq1 : qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.dcache) =
-      (DataCache.dcacheNextMod.eval v₁.dcIn).2.1 := v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hDcTagCmdEq2 : qget((cpuAclkStepFn s₂.1 eff₂).2 .sramCmd.dcache) =
-      (DataCache.dcacheNextMod.eval v₂.dcIn).2.1 := v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [hDcSt1, hDcSt2]
-    refine ⟨hDcCtrlN, ?_, ?_, ?_⟩
-    · intro hMv hMm
-      rw [hStgN1] at hMv hMm
-      have hO := hOrig.1 hMv hMm; rw [v₁.hW4Pipe.2.1] at hO
-      apply hDcStAN
-      rcases hO with ⟨hMs0, hExM1, hEx1⟩ | ⟨hMs1, hM1⟩
-      · obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1
-        exact Or.inl ⟨hMs0, hEx1, by rw [hExAddrNS hExM1 hEv1 hEm1]⟩
-      · exact Or.inr ⟨hMs1, by rw [hPtwShM0, bv1_or_zero]; exact hM1⟩
-    · intro hOr
-      apply hDcMmuN
-      rcases hOr with ⟨hWv, hWm⟩ | hL
-      · rw [hStgN1] at hWv hWm
-        have hO := hOrig.2 hWv hWm; rw [v₁.hW4Pipe.2.1] at hO
-        rcases hO with ⟨hS, hM⟩ | ⟨hS, hW⟩
-        · exact Or.inl ⟨hS, by rw [hPtwShM0, bv1_or_zero]; exact hM⟩
-        · exact Or.inr (Or.inl ⟨hS, by rw [hDcWbEq]; exact hW⟩)
-      · exact Or.inr (Or.inr hL)
-    · intro hWv hWm
-      rw [hStgN1] at hWv hWm
+  refine ⟨?_, coreBusStep_dcacheTags_srams_ns v₁ v₂ hRams₁ hRams₂ hRdw hDcTagsMem hDcTagsRd hStgN1
+    hDcTagWrN hDcTagPubN
+    (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.1.1) hDcIn1)
+    (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.2.1.2.1) hDcIn1)
+    (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.2.1.2.1) hDcIn2)
+    hExAddrNS⟩
+  rw [hDcSt1, hDcSt2]
+  refine ⟨hDcCtrlN, ?_, ?_, ?_⟩
+  · intro hMv hMm
+    rw [hStgN1] at hMv hMm
+    have hO := hOrig.1 hMv hMm; rw [v₁.hW4Pipe.2.1] at hO
+    apply hDcStAN
+    rcases hO with ⟨hMs0, hExM1, hEx1⟩ | ⟨hMs1, hM1⟩
+    · obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1
+      exact Or.inl ⟨hMs0, hEx1, by rw [hExAddrNS hExM1 hEv1 hEm1]⟩
+    · exact Or.inr ⟨hMs1, by rw [hPtwShM0, bv1_or_zero]; exact hM1⟩
+  · intro hOr
+    apply hDcMmuN
+    rcases hOr with ⟨hWv, hWm⟩ | hL
+    · rw [hStgN1] at hWv hWm
       have hO := hOrig.2 hWv hWm; rw [v₁.hW4Pipe.2.1] at hO
-      apply hDcStBN
       rcases hO with ⟨hS, hM⟩ | ⟨hS, hW⟩
       · exact Or.inl ⟨hS, by rw [hPtwShM0, bv1_or_zero]; exact hM⟩
-      · exact Or.inr ⟨hS, by rw [hDcWbEq]; exact hW⟩
-  · intro w
-    exact syncRamStep_mem_eq_of_wrEq (hDcTagsMem w)
-      (by
-        change RamCmdWrEq (qvec4Get qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.dcache).2.1 w)
-                          (qvec4Get qget((cpuAclkStepFn s₂.1 eff₂).2 .sramCmd.dcache).2.1 w)
-        rw [hDcTagCmdEq1, hDcTagCmdEq2]; exact hDcTagWrN w)
-      (hRams₁.2.2.1 w) (hRams₂.2.2.1 w)
-  · intro hMv' hMm' w
-    rw [hStgN1] at hMv' hMm'
-    have hO := hOrig.1 hMv' hMm'; rw [v₁.hW4Pipe.2.1] at hO
-    rcases hO with ⟨hMs0, hExM1, hEx1⟩ | ⟨hMs1, hM1⟩
-    · have hCmdPub : RamCmdPubEq
-          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)
-          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w) := by
-        rw [projCmds_dcacheTags_eq, projCmds_dcacheTags_eq, hDcTagCmdEq1, hDcTagCmdEq2]
-        refine hDcTagPubN (fun hEx1' => ?_) w
-        obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1'
-        rw [hExAddrNS hExM1 hEv1 hEm1]
-      have hRdEn1 : ramRdEn (ramCmdRd
-          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)) = 1#1 := by
-        rw [projCmds_dcacheTags_eq, hDcTagCmdEq1, dcacheNext_tagRdEn_eq v₁.dcIn w, hDcIn1]
-        dsimp only; rw [hMs0, hEx1]; decide
-      exact syncRamStep_rdReg_eq_of_cmdPubEq (hDcTagsMem w)
-        (fun hRd0 => by exfalso; rw [hRdEn1] at hRd0; cases hRd0)
-        hCmdPub (hRams₁.2.2.1 w) (hRams₂.2.2.1 w) (hRdw.2.2 w)
-    · obtain ⟨hMv1, hMm1⟩ := (bv1_and_eq_one_iff _ _).mp hM1
-      have hRd0₁ : ramRdEn (ramCmdRd
-          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)) = 0#1 := by
-        rw [projCmds_dcacheTags_eq, hDcTagCmdEq1, dcacheNext_tagRdEn_eq v₁.dcIn w, hDcIn1]
-        dsimp only; rw [hMs1]
-        exact bv1_and_zero _
-      have hRd0₂ : ramRdEn (ramCmdRd
-          ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w)) = 0#1 := by
-        rw [projCmds_dcacheTags_eq, hDcTagCmdEq2, dcacheNext_tagRdEn_eq v₂.dcIn w, hDcIn2]
-        dsimp only; rw [hMs1]
-        exact bv1_and_zero _
-      exact ((hRams₁.2.2.1 w).2.1 hRd0₁).trans
-        ((hDcTagsRd hMv1 hMm1 w).trans ((hRams₂.2.2.1 w).2.1 hRd0₂).symm)
-  · intro hTagsEq hExAll
-    funext w
-    have hCmdPub : RamCmdPubEq
-        ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₁.1 eff₁).2).dcacheTags w)
-        ((CoreBridge.projCmdsFromCoreOut (cpuAclkStepFn s₂.1 eff₂).2).dcacheTags w) := by
-      rw [projCmds_dcacheTags_eq, projCmds_dcacheTags_eq, hDcTagCmdEq1, hDcTagCmdEq2]
-      refine hDcTagPubN (fun hEx1' => ?_) w
-      obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1'
-      rw [hExAll hEv1 hEm1]
-    have hR2 := hRams₂.2.2.1 w; rw [← hTagsEq] at hR2
-    exact syncRamStep_eq_of_cmdPubEq hCmdPub (hRams₁.2.2.1 w) hR2 (hRdw.2.2 w)
+      · exact Or.inr (Or.inl ⟨hS, by rw [hDcWbEq]; exact hW⟩)
+    · exact Or.inr (Or.inr hL)
+  · intro hWv hWm
+    rw [hStgN1] at hWv hWm
+    have hO := hOrig.2 hWv hWm; rw [v₁.hW4Pipe.2.1] at hO
+    apply hDcStBN
+    rcases hO with ⟨hS, hM⟩ | ⟨hS, hW⟩
+    · exact Or.inl ⟨hS, by rw [hPtwShM0, bv1_or_zero]; exact hM⟩
+    · exact Or.inr ⟨hS, by rw [hDcWbEq]; exact hW⟩
 
 private theorem coreBusStep_icacheRamsAndBusEnv_ns
     {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams}

@@ -47,7 +47,6 @@ bridges for `Bao1xCtEndToEnd.lean`!
 
 set_option autoImplicit false
 set_option maxRecDepth 200000
-set_option maxHeartbeats 400000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
