@@ -175,7 +175,7 @@ public theorem elimVar_call_dec_clause {Γ : Env} {F : ElimExtraFrame} (hF : Eli
       (Arg.var hp, Arg.var hdr, ()) k) m := by
   have _ := hs.mem
   refine wp_call_of_spec _ _ (hDec (hp, hdr, ()) m _ _ ?_)
-  refine ⟨h, ArrSet h elimVarArrs vs ⋆ R, by framecalc, fun m' hm' => ?_⟩
+  refine ⟨h, ArrSet h elimVarArrs vs ⋆ R, by fperm, fun m' hm' => ?_⟩
   let hD := decClauseCountHdr h hdr
   have hcases : (h.CfgEq hD ∧ hD.cur_vars = h.cur_vars ∧ hD.arena_len = h.arena_len ∧
       hD.wlen = h.wlen ∧ hD.trail_end = h.trail_end ∧ hD.propagated = h.propagated ∧
@@ -200,7 +200,7 @@ public theorem elimVar_call_dec_clause {Γ : Env} {F : ElimExtraFrame} (hF : Eli
       (fun hi => hs.wit.inconsistent_sound (hinc ▸ hi)) (by rw [hfu]; exact Nat.le_refl _)
       hmcl hdel (by rw [hel, hec]; exact hs.cap.extend_len_le)
       (by rw [htl, hmv]; exact hs.cap.tmp_len_le) hdc hdv hfr
-      (by rw [← hF hp h hD hcfg] at hm'; framecalc))
+      (by rw [← hF hp h hD hcfg] at hm'; fperm))
     hcv hal hsc hel hec hcfg.symm
 
 public theorem ev_set_fl_elim_c {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -215,7 +215,7 @@ public theorem ev_set_fl_elim_c {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
-   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
+   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm⟩
 
 public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -229,7 +229,7 @@ public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
-   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
+   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm⟩
 
 private theorem ev_set_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -257,19 +257,19 @@ private theorem elimVar_lens_fl_val_scr {F : ElimExtraFrame} {F0 : CNF Nat}
   have hm := hs.mem
   rw [arrSet_eq_wsAt h elimVarArrs elimVarArrs_nodup] at hm
   focus_slice [.flags, .values, .scratch_buf] at hm; dsimp only [ArrVals.get] at hm
-  refine ⟨_, by framecalc using hm, fun pkF mF hpkF hmF => ?_⟩
+  refine ⟨_, fperm% hm, fun pkF mF hpkF hmF => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ ((array (t := i32) h.flags pkF ⋆
       (array (t := i8) h.values vs.values ⋆
         (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
           Ws.Rest (arrSetLens h elimVarArrs elimVarArrs_nodup).toStateLens
-            vs [.flags, .values, .scratch_buf]))) ⋆ (F hp h ⋆ R))) mF := by framecalc using hmF
+            vs [.flags, .values, .scratch_buf]))) ⋆ (F hp h ⋆ R))) mF := fperm% hmF
   unfocus_slice at h1
   dsimp only [SetLens.set, arrSetLens, id] at h1
   rw [wsAt_eq_arrSet h elimVarArrs elimVarArrs_nodup] at h1
   exact ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .flags pkF (hpkF.trans hfl_len),
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23, by framecalc using h1⟩
+    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23, fperm% h1⟩
 
 private theorem elimVar_lens_scr {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs1 : ArrVals}
@@ -283,10 +283,10 @@ private theorem elimVar_lens_scr {F : ElimExtraFrame} {F0 : CNF Nat}
   have hm1 := hs1.mem
   rw [arrSet_eq_wsAt h elimVarArrs elimVarArrs_nodup] at hm1
   focus_slice .scratch_buf at hm1; dsimp only [ArrVals.get] at hm1
-  refine ⟨_, by framecalc using hm1, fun pkS mS hpkS hmS => ?_⟩
+  refine ⟨_, fperm% hm1, fun pkS mS hpkS hmS => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ ((array (t := i32) h.scratch_buf pkS ⋆
       Ws.Rest (arrSetLens h elimVarArrs elimVarArrs_nodup).toStateLens vs1 [.scratch_buf]) ⋆
-      (F hp h ⋆ R))) mS := by framecalc using hmS
+      (F hp h ⋆ R))) mS := fperm% hmS
   unfocus_slice at h1
   dsimp only [SetLens.set, arrSetLens, id] at h1
   rw [wsAt_eq_arrSet h elimVarArrs elimVarArrs_nodup] at h1
@@ -294,7 +294,7 @@ private theorem elimVar_lens_scr {F : ElimExtraFrame} {F0 : CNF Nat}
     arrLensOk_set hs1.lens .scratch_buf pkS (hpkS.trans hscr_len1),
     coreWitnessInv_congr hs1.wit rfl rfl rfl rfl rfl rfl hs1.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs1.lm, hs1.tmk, hs1.nodup, hs1.refs_mono, hs1.dense, hs1.gu23, by framecalc using h1⟩
+    hs1.lm, hs1.tmk, hs1.nodup, hs1.refs_mono, hs1.dense, hs1.gu23, fperm% h1⟩
 
 private theorem elimVar_read_wv {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp wv_p : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals}
@@ -304,7 +304,7 @@ private theorem elimVar_read_wv {F : ElimExtraFrame} {F0 : CNF Nat}
   have hm := hsL.mem
   rw [arrSet_eq_wsAt hL elimVarArrs elimVarArrs_nodup] at hm
   focus_slice .watch_vec at hm; dsimp only [ArrVals.get] at hm; rw [hpwv] at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem elimVar_lens_wv_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp wv_p : BitVec 64} {h0 hR : FullHdr} {vs0 vsR : ArrVals}
@@ -319,16 +319,16 @@ private theorem elimVar_lens_wv_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
   have hm := hsR.mem
   rw [arrSet_eq_wsAt hR elimVarArrs elimVarArrs_nodup] at hm
   focus_slice [.watch_vec, .work_stk2] at hm; dsimp only [ArrVals.get] at hm; rw [hpwv] at hm
-  refine ⟨_, by framecalc using hm, fun ws2' mD hlen hmD => ?_⟩
+  refine ⟨_, fperm% hm, fun ws2' mD hlen hmD => ?_⟩
   rw [← hpwv] at hmD
   have h1 : (Eq (hR.At hp) ⋆ ((array (t := i32) hR.watch_vec vsR.watch_vec ⋆
       (array (t := i32) hR.work_stk2 ws2' ⋆
         Ws.Rest (arrSetLens hR elimVarArrs elimVarArrs_nodup).toStateLens
-          vsR [.watch_vec, .work_stk2])) ⋆ (F hp hR ⋆ R))) mD := by framecalc using hmD
+          vsR [.watch_vec, .work_stk2])) ⋆ (F hp hR ⋆ R))) mD := fperm% hmD
   unfocus_slice at h1
   rw [wsAt_eq_arrSet hR elimVarArrs elimVarArrs_nodup] at h1
   dsimp only [SetLens.set, id, ArrVals.set] at h1
-  exact ev_set_ws2 hsR hlen (by framecalc using h1)
+  exact ev_set_ws2 hsR hlen (fperm% h1)
 
 private theorem elimVar_lens_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hClr : FullHdr} {vs0 vsClr : ArrVals}
@@ -341,14 +341,14 @@ private theorem elimVar_lens_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
   have hm := hsClr.mem
   rw [arrSet_eq_wsAt hClr elimVarArrs elimVarArrs_nodup] at hm
   focus_slice .work_stk2 at hm; dsimp only [ArrVals.get] at hm
-  refine ⟨_, by framecalc using hm, fun ws2' mO hlen hmO => ?_⟩
+  refine ⟨_, fperm% hm, fun ws2' mO hlen hmO => ?_⟩
   have h1 : (Eq (hClr.At hp) ⋆ ((array (t := i32) hClr.work_stk2 ws2' ⋆
       Ws.Rest (arrSetLens hClr elimVarArrs elimVarArrs_nodup).toStateLens vsClr [.work_stk2]) ⋆
-      (F hp hClr ⋆ R))) mO := by framecalc using hmO
+      (F hp hClr ⋆ R))) mO := fperm% hmO
   unfocus_slice at h1
   rw [wsAt_eq_arrSet hClr elimVarArrs elimVarArrs_nodup] at h1
   dsimp only [SetLens.set, id, ArrVals.set] at h1
-  exact ev_set_ws2 hsClr hlen (by framecalc using h1)
+  exact ev_set_ws2 hsClr hlen (fperm% h1)
 
 /-! ## 3. Sub-Block Expressions Extracted via `c0_subexpr!` -/
 
@@ -573,7 +573,8 @@ private theorem ev_pure_occ_mark_loop_wp {Γ : Env} {F : ElimExtraFrame} {F0 : C
           have har_idx_lt : cr.toNat + 3 + jj.toNat < h.arena_cap.toNat := by omega
           have hm_ar : (Eq (h.At hp) ⋆ (array (t := i32) h.arena vsL.arena ⋆
               (ArrSet h (elimVarArrs.filter (· ∉ evArenaArrs)) vsL ⋆ (F hp h ⋆ R)))) mL := by
-            have _ := hsL.mem; framecalc
+            have hmL := hsL.mem; fcarve [.arena] at hmL
+            dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, evArenaArrs] at hmL ⊢; fperm hmL
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -991,7 +992,7 @@ private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : Eli
       array (t := i32) h0.watch_vec vsL.watch_vec ⋆
       (ArrSet hL (elimVarArrs.filter (· ∉ evPureArrs)) vsL ⋆ (F hp hL ⋆ R))) = R_ws
   have hmL_ws : (array (t := i32) h0.watch_stk vsL.watch_stk ⋆ R_ws) mL := by
-    rw [← hR_ws]; framecalc using hmL_p
+    rw [← hR_ws]; fperm hmL_p
   clear hmL_p
   refine wp_while_record_mem (ts := [i64]) (α := BitVec 64 × List (BitVec 32))
     (fun s => (s.1, ())) (fun s => pend.toNat - s.1.toNat)
@@ -1019,7 +1020,7 @@ private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : Eli
               (array (t := i32) h0.watch_vec vsL.watch_vec ⋆
                 (array (t := i32) h0.watch_stk wstkK ⋆
                   (ArrSet hL (elimVarArrs.filter (· ∉ evPureArrs)) vsL ⋆ (F hp hL ⋆ R)))))) mK := by
-            framecalc using hmK_ws
+            fperm hmK_ws
           clear hmK_ws hmL_ws
           sym =>
             fsteps_nogrp
@@ -1160,7 +1161,7 @@ private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameO
         (Eq (hL.At hp) ⋆ array (t := i32) h0.arena vsL.arena ⋆
           array (t := i32) h0.watch_vec vsL.watch_vec ⋆
           (ArrSet hL (elimVarArrs.filter (· ∉ evPureArrs)) vsL ⋆ (F hp hL ⋆ R)))) mL := by
-      framecalc using hmL_p
+      fperm hmL_p
     change wp Γ Q X (evPureLoopIterSub hp v h0.scratch_buf h0.values h0.watch_vec pure_lit
       h0.arena h0.watch_stk h0.flags h0.cur_vars hidx poff psz pend (Jloop, ()) p) mL
     fsplit_wp (ev_pure_loop_iter_slice_wp hpend_ws hmL_ws ?_ ?_)

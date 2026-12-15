@@ -270,7 +270,7 @@ public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hm_c : (Eq (((h.set_wusable wu).set_num_binary nb).At hp) ⋆
       array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
       array (t := i32) h.flags fl ⋆ Rest) m := by
-    unfold FlushMem at hm; dsimp only [Rest]; framecalc using hm
+    unfold FlushMem at hm; dsimp only [Rest]; fperm hm
   clear hm
   have hclose : ∀ nb' fl' m',
       (Eq (((h.set_wusable wu).set_num_binary nb').At hp) ⋆
@@ -278,7 +278,7 @@ public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
         array (t := i32) h.flags fl' ⋆ Rest) m' →
       FlushMem hp h wu nb' vals lvl fl' wvec wstk wsort R m' := by
     intro nb' fl' m' hm'
-    unfold FlushMem; dsimp only [Rest] at hm'; framecalc using hm'
+    unfold FlushMem; dsimp only [Rest] at hm'; fperm hm'
   unfold fbDelBinAst
   sym =>
     fsteps_nogrp
@@ -312,7 +312,7 @@ public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine ⟨_, ?_, by framecalc⟩
+                          refine ⟨_, ?_, by fperm⟩
                           exact Eq.trans (by assumption) hfl1
                     · intro _ _
                       sym =>
@@ -331,7 +331,7 @@ public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        refine ⟨_, ?_, by framecalc⟩
+                        refine ⟨_, ?_, by fperm⟩
                         exact Eq.trans (by assumption) hfl
                   · intro _ _
                     sym =>
@@ -343,7 +343,9 @@ public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
         · intro _ _
           sym =>
             fsteps_nogrp
-            · ftactic => exact ⟨nb - 1#64, by framecalc⟩
+            · ftactic =>
+                rename_i hm_s; dsimp only [FullHdr.set_num_binary] at hm_s ⊢
+                exact ⟨nb - 1#64, by fperm hm_s⟩
             · ftactic => exact ⟨nb, hm_c⟩
     · ftactic => exact hJ nb fl m hfl (hclose nb fl m hm_c)
 

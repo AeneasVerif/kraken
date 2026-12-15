@@ -78,7 +78,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
       dsimp only [LeanQbe.T.vals, Arg.val]
       apply hSwc
       · refine ⟨cnf_ptr, bs, 0, Eq (d.At d_ptr) ⋆ R, by simp, rfl, hbound, Nat.zero_le _,
-          by framecalc, fun j1 _ hj1 hdrop1 => ?_⟩
+          by fperm, fun j1 _ hj1 hdrop1 => ?_⟩
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -110,7 +110,8 @@ public theorem kissat_parse_header_wp (Γ : Env)
               dsimp only [LeanQbe.T.vals, Arg.val]
               apply hWs1
               · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 (j1 + 1) }, cnf_ptr, bs,
-                  j1 + 1, R, rfl, rfl, hbound, hj1_lt, by framecalc, ?_⟩
+                  j1 + 1, R, rfl, rfl, hbound, hj1_lt,
+                  by rw [BitVec.ofNat_add, ← BitVec.add_assoc]; fperm, ?_⟩
                 cases hws1 : skipWs1 (bs.drop (j1 + 1)) with
                 | none =>
                   rw [parseHeaderAfterP_of_none hws1] at hQ; dsimp only at hQ
@@ -119,7 +120,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                     fsteps
                     ftactic =>
                       refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 (j1 + 1) } _ ?_
-                      framecalc
+                      rw [BitVec.ofNat_add, ← BitVec.add_assoc]; fperm
                 | some rest2 =>
                   intro j2 m2 hj2 hj2l hdrop2 hm2
                   dsimp only
@@ -132,7 +133,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                         have hshort : rest2.length < 3 := by omega
                         rw [parseHeaderAfterP_of_short hws1 hshort] at hQ; dsimp only at hQ
                         refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 j2 } _ ?_
-                        framecalc using hm2
+                        fperm hm2
                     · ftactic =>
                         have hge3 := ge3_of_not_mod_sub_lt3 hbound hj2l (by assumption)
                         have hne99 : bs[j2] ≠ 99 :=
@@ -141,7 +142,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                         rw [parseHeaderAfterP_bad_cnf hge3 hws1 (Or.inl hne99)] at hQ
                         dsimp only at hQ
                         refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 j2 } _ ?_
-                        framecalc using hm2
+                        fperm hm2
                     · ftactic =>
                         have hge3 := ge3_of_not_mod_sub_lt3 hbound hj2l (by assumption)
                         have hne110 : bs[j2 + 1] ≠ 110 :=
@@ -150,7 +151,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                         rw [parseHeaderAfterP_bad_cnf hge3 hws1 (Or.inr (Or.inl hne110))] at hQ
                         dsimp only at hQ
                         refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 j2 } _ ?_
-                        framecalc using hm2
+                        fperm hm2
                     · ftactic =>
                         have hge3 := ge3_of_not_mod_sub_lt3 hbound hj2l (by assumption)
                         have hne102 : bs[j2 + 2] ≠ 102 :=
@@ -159,7 +160,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                         rw [parseHeaderAfterP_bad_cnf hge3 hws1 (Or.inr (Or.inr hne102))] at hQ
                         dsimp only at hQ
                         refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 j2 } _ ?_
-                        framecalc using hm2
+                        fperm hm2
                     · ftactic =>
                         have hge3 := ge3_of_not_mod_sub_lt3 hbound hj2l (by assumption)
                         have hc99 : bs[j2] = 99 :=
@@ -181,7 +182,8 @@ public theorem kissat_parse_header_wp (Γ : Env)
                         · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 (j2 + 3) },
                             cnf_ptr, bs, j2 + 3, R, ?_, rfl, hbound, hge3, ?_, ?_⟩
                           · bv_omega
-                          · framecalc
+                          · rename_i hm_s; dsimp only at hm_s
+                            rw [BitVec.ofNat_add, ← BitVec.add_assoc]; fperm hm_s
                           · cases hws2 : skipWs1 (bs.drop (j2 + 3)) with
                             | none =>
                               rw [parseHeaderAfterP_cnf_ws2_none hws1' hws2] at hQ
@@ -192,7 +194,8 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                 ftactic =>
                                   refine hQ { d with cur := cnf_ptr + BitVec.ofNat 64 (j2 + 3) }
                                     _ ?_
-                                  framecalc
+                                  rename_i hm_s; dsimp only at hm_s
+                                  rw [BitVec.ofNat_add, ← BitVec.add_assoc]; fperm hm_s
                             | some bs4 =>
                               intro j4 m4 hj4 hj4l hdrop4 hm4
                               dsimp only
@@ -204,7 +207,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                   apply hNat
                                   · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 j4 },
                                       cnf_ptr, bs, j4, R, rfl, rfl, hbound, hj4l,
-                                      by framecalc, ?_⟩
+                                      by fperm, ?_⟩
                                     rw [← hdrop4] at hws2
                                     cases hnat1 : parseNat (bs.drop j4) with
                                     | none =>
@@ -216,7 +219,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                         ftactic =>
                                           refine hQ
                                             { d with cur := cnf_ptr + BitVec.ofNat 64 j4 } _ ?_
-                                          framecalc
+                                          fperm
                                     | some p1 =>
                                       rcases p1 with ⟨mv, bs5⟩
                                       intro j5 m5 hmv_b hj5 hj5l hdrop5 hm5
@@ -231,7 +234,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                                 cur := cnf_ptr + BitVec.ofNat 64 j5,
                                                 val := BitVec.ofNat 64 mv },
                                               cnf_ptr, bs, j5, R, rfl, rfl, hbound, hj5l,
-                                              by framecalc, ?_⟩
+                                              by fperm, ?_⟩
                                             cases hws3 : skipWs1 (bs.drop j5) with
                                             | none =>
                                               rw [← hdrop5] at hnat1
@@ -245,7 +248,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                                   refine hQ { d with
                                                     cur := cnf_ptr + BitVec.ofNat 64 j5,
                                                     val := BitVec.ofNat 64 mv } _ ?_
-                                                  framecalc
+                                                  fperm
                                             | some bs6 =>
                                               intro j6 m6 hj6 hj6l hdrop6 hm6
                                               dsimp only
@@ -259,7 +262,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                                         cur := cnf_ptr + BitVec.ofNat 64 j6,
                                                         val := BitVec.ofNat 64 mv },
                                                       cnf_ptr, bs, j6, R, rfl, rfl, hbound, hj6l,
-                                                      by framecalc, ?_⟩
+                                                      by fperm, ?_⟩
                                                     rw [← hdrop6] at hws3
                                                     cases hnat2 : parseNat (bs.drop j6) with
                                                     | none =>
@@ -274,7 +277,7 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                                           refine hQ { d with
                                                             cur := cnf_ptr + BitVec.ofNat 64 j6,
                                                             val := BitVec.ofNat 64 mv } _ ?_
-                                                          framecalc
+                                                          fperm
                                                     | some p2 =>
                                                       rcases p2 with ⟨nc, bs7⟩
                                                       intro j7 m7 hnc_b hj7 hj7l hdrop7 hm7
@@ -288,6 +291,6 @@ public theorem kissat_parse_header_wp (Γ : Env)
                                                         ftactic =>
                                                           refine hQ j7 _ hmv_b hnc_b hj7l
                                                             hdrop7 ?_
-                                                          framecalc
+                                                          fperm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dimacs

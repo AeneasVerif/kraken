@@ -396,8 +396,7 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
           have hscr_len : vsb.scratch_buf.length = hb.scratch_cap.toNat :=
             hcb.arr_lens .scratch_buf (by decide)
           have hg1_lt : (g + 1#64).toNat = g.toNat + 1 := by bv_alg
-          have hidx_lt : g.toNat + 1 < vsb.scratch_buf.length := by
-            rw [hscr_len, ← hscap_eq]; omega
+          have hidx_lt : g.toNat + 1 < vsb.scratch_buf.length := by rw [hscr_len, ← hscap_eq]; omega
           clear hmb
           have hm_sc := wl_carve_scr hmb_sav
           rw [← hlhs_l] at hm_sc
@@ -514,13 +513,11 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         refine ⟨rfl, ?_⟩
-                        have hf : (mw &&& 134217728#32) ≠ 0#32 := by
-                          rw [← hld_eq]; simpa using hc
+                        have hf : (mw &&& 134217728#32) ≠ 0#32 := by rw [← hld_eq]; simpa using hc
                         exact (congGateStride_of_flag hf).symm
                     · ftactic =>
                         refine ⟨rfl, ?_⟩
-                        have hnf : (mw &&& 134217728#32) = 0#32 := by
-                          rw [← hld_eq]; simpa using hc
+                        have hnf : (mw &&& 134217728#32) = 0#32 := by rw [← hld_eq]; simpa using hc
                         rw [congGateStride_eq_arity hnf, ← har32]
               · intro J30 hJ30
                 sym =>
@@ -528,14 +525,12 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
                   · ftactic =>
                       rw [hld_eq]
                       refine ⟨rfl, ?_⟩
-                      have ht3 : (mw >>> 28) = 3#32 := by
-                        rw [← hld_eq]; simpa using hc
+                      have ht3 : (mw >>> 28) = 3#32 := by rw [← hld_eq]; simpa using hc
                       exact (congGateArity_of_eq3 ht3).symm
                   · ftactic =>
                       rw [hld_eq]
                       refine ⟨rfl, ?_⟩
-                      have hnt3 : (mw >>> 28) ≠ 3#32 := by
-                        rw [← hld_eq]; simpa using hc
+                      have hnt3 : (mw >>> 28) ≠ 3#32 := by rw [← hld_eq]; simpa using hc
                       exact (congGateArity_of_ne3 hnt3).symm
       · ftactic =>
           exact hkExit (tk, g, ()) hb vsb mb htk_lo htk_hi htk_eq hc4 hc8
@@ -821,7 +816,7 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                           · rw [List.getElem?_set_ne (by omega)]; exact hc4h
                           · rw [List.getElem?_set_ne (by omega)]; exact hc5h
                           · rw [List.getElem?_set_ne (by omega)]; exact hc8h
-                          · rw [hpk_eq] at hm'; framecalc using hm'
+                          · rw [hpk_eq] at hm'; fperm hm'
                       · ftactic =>
                           rename_i pk1 pk1_h _ _ m'2 pk2 pk2_h _ hm'
                           dsimp only at hih_le hzeroh
@@ -843,13 +838,12 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                             (mval := 0#32)
                           let scr_m := (scrh.set (ctrl_off.toNat + 10) 4294967294#32).set
                             (ctrl_off.toNat + 11) 0#32
-                          have hpk2_eq : pk2 = scr_m := by
-                            rw [pk2_h, pk1_h]
+                          have hpk2_eq : pk2 = scr_m := by rw [pk2_h, pk1_h]
                           have hmh_pack : EvHeap (ha.set_res_sz 0#64) hp
                               (vsb.set .scratch_buf scr_m) R m'2 := by
                             apply wl_pack_set_scr (rs' := 0#64)
                             rw [hpk2_eq] at hm'
-                            framecalc using hm'
+                            fperm hm'
                           have hc_m := wl_mrg_coreState_set_scr_res (rs' := 0#64) hcb hm11_s.1
                           have hclr_m : CongLitMarksClear (ha.set_res_sz 0#64).max_vars.toNat
                               (vsb.set .scratch_buf scr_m).lit_mark := by
@@ -943,14 +937,13 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                               wl_mrg_grow_occ_pres hlaya (hocca ⟨hi, htk_lt⟩)
                             let scr_g := vsa.scratch_buf.set (ctrl_off.toNat + 7)
                               (BitVec.setWidth 32 (ht_sz_in <<< 1#64))
-                            have hpk_eq : pk = scr_g := by
-                              rw [pk_h]; dsimp only [scr_g]; congr 1
+                            have hpk_eq : pk = scr_g := by rw [pk_h]; dsimp only [scr_g]; congr 1
                             have hres_self : ha.set_res_sz ha.res_sz = ha := by cases ha; rfl
                             have hma_p : EvHeap ha hp (vsa.set .scratch_buf scr_g) R m'1 := by
                               have hp : EvHeap (ha.set_res_sz ha.res_sz) hp
                                   (vsa.set .scratch_buf scr_g) R m'1 := by
                                 apply wl_pack_set_scr (rs' := ha.res_sz)
-                                rw [hres_self]; rw [hpk_eq] at hm'; framecalc using hm'
+                                rw [hres_self]; rw [hpk_eq] at hm'; fperm hm'
                               rwa [hres_self] at hp
                             have hc_g : CongCoreState F0 F_cur congEvalGateArrs h0 ha vs0
                                 (vsa.set .scratch_buf scr_g) := by
@@ -1266,10 +1259,8 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                   hca.core, hseqa, hlaya, hhta, ?_, hma_sav⟩
                 rw [hnxt]; exact wlMergeBktOk_step_skip hbkt
               have hval_lt : nraw.toNat < vsa.values.length := by dsimp only at hnraw_lt; omega
-              have hu1_lt : nd32.toNat + 1 < vsa.scratch_buf.length := by
-                have := hu_off.2.1; omega
-              have hu2_lt : nd32.toNat + 2 < vsa.scratch_buf.length := by
-                have := hu_off.2.1; omega
+              have hu1_lt : nd32.toNat + 1 < vsa.scratch_buf.length := by have := hu_off.2.1; omega
+              have hu2_lt : nd32.toNat + 2 < vsa.scratch_buf.length := by have := hu_off.2.1; omega
               let bdst32 := nraw &&& (BitVec.ofNat 32 occ_bkt - 1#32)
               have hbdst_eq : bdst32.toNat = nraw.toNat % occ_bkt :=
                 cong_and_sub1_u32_eq_mod hpow nraw
@@ -1279,8 +1270,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                 dsimp only [bdst32]
                 rw [BitVec.toNat_and, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
                   rw [hob_nat]; exact ho_pos)), hob_nat]; rfl
-              have hbdst_lt : bdst32.toNat < occ_bkt := by
-                rw [hbdst_eq]; exact Nat.mod_lt _ ho_pos
+              have hbdst_lt : bdst32.toNat < occ_bkt := by rw [hbdst_eq]; exact Nat.mod_lt _ ho_pos
               have htl_lt : tail_off + bdst32.toNat < vsa.scratch_buf.length := by omega
               sym =>
                 fsteps_nogrp
@@ -1362,7 +1352,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                             simp only [scr_fin, scr_mid, BitVec.ofNat_toNat]; rfl
                           have hpack : EvHeap ha hp (vsa.set .scratch_buf scr_fin) R m_f := by
                             apply wl_pack_scr_vals_trl
-                            rw [hpkf] at hm_f; framecalc using hm_f
+                            rw [hpkf] at hm_f; fperm hm_f
                           have hres_self : ha.set_res_sz ha.res_sz = ha := by cases ha; rfl
                           have hc_f : CongCoreState F0 F_cur congEvalGateArrs h0 ha vs0
                               (vsa.set .scratch_buf scr_fin) := by
@@ -1413,7 +1403,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                             have hpkm : pkm = scr_mid := by
                               dsimp only [scr_mid]; simp only [hpt_t, ↓reduceIte]
                               simpa [hctrl_a.2.2.2.1, hbdst_and] using pkm_h
-                            rw [hpkm] at hm_m; framecalc using hm_m
+                            rw [hpkm] at hm_m; fperm hm_m
                         · ftactic =>
                             have hpt_f : pt ≠ 4294967295#32 := by
                               rw [← hpt_get]
@@ -1431,7 +1421,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                                 have hpkm : pkm = scr_mid := by
                                   dsimp only [scr_mid]; simp only [hpt_f, ↓reduceIte]
                                   simpa [scr2_n, scr1, hbdst_and, hpt_get] using pkm_h
-                                rw [hpkm] at hm_m; framecalc using hm_m
+                                rw [hpkm] at hm_m; fperm hm_m
                 · ftactic => exact hskip _ rfl
           · intro Js8_j hJ8_j
             -- Scan loop `Js8`
@@ -1635,7 +1625,7 @@ private theorem wl_mrg_bktStale_wp (Γ : Env)
               have hp : EvHeap (hb.set_res_sz hb.res_sz) hp
                   (vsb.set .scratch_buf scr_fin) R m_f := by
                 apply wl_pack_set_scr (rs' := hb.res_sz)
-                rw [hres_self]; rw [hpkf] at hm_f; framecalc using hm_f
+                rw [hres_self]; rw [hpkf] at hm_f; fperm hm_f
               rwa [hres_self] at hp
             have hcb_f : CongCoreState F0 F_cur congEvalGateArrs h0 hb vs0
                 (vsb.set .scratch_buf scr_fin) := by
@@ -1683,7 +1673,7 @@ private theorem wl_mrg_bktStale_wp (Γ : Env)
               have hpkm : pkm = scr_mid := by
                 dsimp only [scr_mid]; simp only [hpt_t, ↓reduceIte]
                 simpa [hctrl_b.2.2.2.1] using pkm_h
-              rw [hpkm] at hm_m; framecalc using hm_m
+              rw [hpkm] at hm_m; fperm hm_m
           · ftactic =>
               have hpt_f : pt ≠ 4294967295#32 := by
                 rw [← hpt_get]
@@ -1699,7 +1689,7 @@ private theorem wl_mrg_bktStale_wp (Γ : Env)
                   have hpkm : pkm = scr_mid := by
                     dsimp only [scr_mid]; simp only [hpt_f, ↓reduceIte]
                     simpa [scr1, hctrl_b.2.2.2.2.1, hpt_get] using pkm_h
-                  rw [hpkm] at hm_m; framecalc using hm_m
+                  rw [hpkm] at hm_m; fperm hm_m
 
 /-- QBE IR subexpression for `eval_gate` + optional reappend inside `wl_mrg_bktLoopExpr`. -/
 @[expose] public noncomputable def wl_mrg_bktEvalExpr {V : Ty → Type} {L : List Ty → Type}
@@ -1911,8 +1901,7 @@ private theorem wl_mrg_bktEval_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic => exact hskip_e _ rfl
                 · ftactic =>
-                    have hr_lt_e : r32.toNat < 2 * hc_e.cur_vars.toNat := by
-                      rw [hcv']; exact hr_lt
+                    have hr_lt_e : r32.toNat < 2 * hc_e.cur_vars.toNat := by rw [hcv']; exact hr_lt
                     have hg_in_c : CongGateInSeq vsc.scratch_buf g_len
                         (BitVec.setWidth 64 g32).toNat 0 := by
                       rw [hgev_eq]

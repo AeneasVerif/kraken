@@ -526,6 +526,7 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
           sym =>
            fsteps_nogrp
            ftactic =>
+            rename_i _ _ hp1 _ _ _ _ hp2 _ hm_s; rw [hp2, hp1] at hm_s
             let scr' := (vs2.scratch_buf.set 1056 0#32).set 1057 0#32
             have hbhi2_eq : bveHeapIdx h2 = 1059 := by
               unfold bveHeapIdx; simp [Nat.not_le.mpr hsc2_lt16]
@@ -536,7 +537,7 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
               simpa [scr', List.getElem?_set_ne hne1, List.getElem?_set_ne hne2, hbhi2_eq]
                 using hhi2
             refine hJg (h2, { vs2 with scratch_buf := scr' }) _
-              ⟨elimVar_update_scr_res hs2 (by simp [scr', hscr_len]) (by rw [hsp_eq]; framecalc),
+              ⟨elimVar_update_scr_res hs2 (by simp [scr', hscr_len]) (by rw [hsp_eq]; fperm hm_s),
                by rw [hal2], hal2, hcv2, hsc2, hhiG,
                fun i hi => by
                  have hlt : i < 512 := by simpa [hm8] using Nat.lt_of_lt_of_le hi hnp_le
@@ -613,7 +614,10 @@ private theorem ev_entry_tern_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hm_sc : (bytes hp h0.toBytes ⋆ R_hdr) m := hm
     rw [FC.bytes_slice hp h0.toBytes 928 8 (by rw [FullHdr.toBytes_length]; decide)
       (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_scratch_cap] at hm_sc
-    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64) (by framecalc using hm_sc) (by decide)
+    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64)
+      (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l,
+        Std.ExtHashMap.sep_comm_l] at hm_sc; exact hm_sc)
+      (by decide)
   refine ev_wp_let_add64 ?_
   refine wp_load_of (v := h0.scratch_cap) (by dsimp only [Arg.val]; exact h_sc_load) ?_
   refine wp_let_cmp _ _ _ _ _ _ rfl ?_
@@ -1142,8 +1146,7 @@ private theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFra
     have hdom := hw0.vals_domain (2 * v.toNat + 1) (by omega)
     have h1 := hw0.vals_neg_iff (2 * v.toNat) (by omega)
     have h2 := hw0.vals_neg_iff (2 * v.toNat + 1) (by omega)
-    have h2x : (2 * v.toNat + 1) ^^^ 1 = 2 * v.toNat := by
-      rw [← nat_two_mul_xor1, nat_xor1_xor1]
+    have h2x : (2 * v.toNat + 1) ^^^ 1 = 2 * v.toNat := by rw [← nat_two_mul_xor1, nat_xor1_xor1]
     rw [nat_two_mul_xor1] at h1
     rw [h2x] at h2
     rcases hdom with h0v | h1v | hfv
@@ -1151,7 +1154,7 @@ private theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFra
     · have := h1.mpr h1v; rw [hval0] at this; cases this
     · have := h2.mp hfv; rw [hval0] at this; cases this
   have hm_hdr0 : (Eq (h0.At hp) ⋆ (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m := by
-    fperm hm0
+    simpa only [Std.ExtHashMap.sep_assoc] using hm0
   unfold Func.wp
   fsplit_wp (ev_entry_tern_slice_wp hm_hdr0
     (fun _ => ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h))

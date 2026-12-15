@@ -683,8 +683,7 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
         exact (ArrVals.get_set_ne vsC ha1 arH).trans
           ((ArrVals.get_set_ne _ ha2 rsns').trans (ArrVals.get_set_ne vsC ha1 ar')).symm
     rw [ArrSet.carve [.arena, .values, .reason] (by decide) (by decide) (by decide), ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-    framecalc using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm'
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -738,19 +737,24 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
                     PostCopyTailBox hp hC vsC arH R) m4)
                   (fun _ _ _ => by
                     sym => fsteps_nogrp; ftactic =>
+                      rename_i hm_s; fold_pk at hm_s
                       refine harR_mk _ (pack_avr _ _ _ ?_)
-                      try rw [← hidx0]
-                      framecalc)
+                      rw [← hdst_tr]; fperm hm_s)
                   (fun Js_4 hJs4 => ?_)
                 · sym =>
                     fsteps_nogrp
-                    · ftactic => dsimp only [rsnsR]; rw [← hdst_tr]; framecalc
-                    · ftactic => dsimp only [rsnsR]; rw [← hdst_tr]; framecalc
                     · ftactic =>
+                        rename_i hm_s; fold_pk at hm_s; dsimp only [rsnsR]; rw [← hdst_tr]
+                        fperm hm_s
+                    · ftactic =>
+                        rename_i hm_s _; fold_pk at hm_s; dsimp only [rsnsR]; rw [← hdst_tr]
+                        fperm hm_s
+                    · ftactic =>
+                        rename_i hm_s _; fold_pk at hm_s
                         have hfr_e : first_red = 0xFFFFFFFF#64 := by assumption
                         have hred_e : (hdr0 &&& 0x00400000#32) = 0#32 := by assumption
                         refine hnohdr_mk hfr_e hred_e _ (pack_avr _ _ _ ?_)
-                        rw [← hdst_tr]; framecalc
+                        rw [← hdst_tr]; fperm hm_s
           · ftactic =>
               have hne_s : (vsC.reason[(lit >>> 1#32).toNat]'hrs_v).toNat ≠ src.toNat := by
                 have hc_eq : BitVec.setWidth 64
@@ -1029,7 +1033,7 @@ private theorem postCopy_rsn_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64
     let avr := ([.arena, .values, .reason] : List ArrayFieldTag)
     rw [ArrSet.carve avr (by decide) (by decide) (by decide)] at hm0
     simp only [avr, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
-    rw [postCopyTailBox_eq]; framecalc using hm0
+    rw [postCopyTailBox_eq]; fperm hm0
   have hmH_orig := hmH; clear hmH
   rw [← harC_ptr, ← hvalC_ptr, ← hrsnC_ptr, ← hcvC]
   sym =>
@@ -1250,8 +1254,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     intro a ha; by_cases har : a = .arena
     · subst har; exact harC_len
     · rw [hCL, hna a har]; exact hlenL a ha
-  have hvsC_v : vsC.values = vsL.values := by
-    simpa [arrset_simp] using hna .values (by decide)
+  have hvsC_v : vsC.values = vsL.values := by simpa [arrset_simp] using hna .values (by decide)
   have hrelC : SweepHdrRel h0 hC vs0 vsC :=
     { cf := hCL ▸ hrelL.cf, cl_le := hCL ▸ hrelL.cl_le,
       ft_pos := fun hp => (hna .frame_trail (by decide)).trans (hrelL.ft_pos (hCL ▸ hp)),
@@ -1600,7 +1603,7 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
   have hmC_box : (array (t := i32) hC.arena vsC.arena ⋆ PostCopyArTailBox hp hC vsC R) mC := by
     rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide)] at hmC
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmC
-    rw [postCopyArTailBox_eq]; framecalc using hmC
+    rw [postCopyArTailBox_eq]; fperm hmC
   clear hmC
   have pack_arC : ∀ (ar' : List (BitVec 32)) (m' : Mem 64),
       (array (t := i32) hC.arena ar' ⋆ PostCopyArTailBox hp hC vsC R) m' →
@@ -1612,12 +1615,12 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact (ArrVals.get_set_ne vsC hne ar').symm
     rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide), ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
-    framecalc using hm'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; fperm hm'
   rw [← harC_ptr]
   sym =>
     fsteps_nogrp
     ftactic =>
+      rename_i hm_s; (iterate 3 fold_pk at hm_s)
       refine postCopy_postHdr_wp Γ hp hC.arena valsPtr rsnsPtr _ Q X h0 hPre hL hC F0 F_cur vs0
         vsPre vsL vsC R start rwL src dst first_red irred redd st nsrc hdr0
         (hdr0 &&& ~~~(8388608#32 ||| 2097152#32)) (BitVec.setWidth 32 st) old_sz has_iar new_unit
@@ -1626,7 +1629,6 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
         hnsrc_eq hsz3 hsrc_lits hhas_iar hbL hlenL hrelL hcmpD hcmpS hlayL hltL hwokL hst_inL
         htailL hfrL hrootL hnu_root hposL hpreC hCL hna harC_len hnew3 hst_le hnew_lt hsub hdrop
         hent (pack_arC _ _ ?_) hLoop
-      rw [hd1_eq, hd2_eq]
-      framecalc
+      rw [hd1_eq, hd2_eq]; fperm hm_s
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

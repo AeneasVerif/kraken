@@ -34,6 +34,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_elim_heap_update`. -/
+private theorem eh_to_score {H Wv Ws Qs Sc W1 W2 Ss R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ Wv ⋆ Ws ⋆ Qs ⋆ Sc ⋆ W1 ⋆ W2 ⋆ Ss ⋆ R) m) :
+    (H ⋆ Wv ⋆ Ws ⋆ Qs ⋆ Sc ⋆ W2 ⋆ (W1 ⋆ Ss ⋆ R)) m := fperm% h
+
+private theorem eh_to_up {H Wv Ws Qs Sc W1 W2 Ss R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (Wv ⋆ (Ws ⋆ (Qs ⋆ (Sc ⋆ (W1 ⋆ (W2 ⋆ (Ss ⋆ R)))))))) m) :
+    (H ⋆ W1 ⋆ Ss ⋆ (Wv ⋆ Ws ⋆ Qs ⋆ Sc ⋆ W2 ⋆ R)) m := fperm% h
+
+private theorem eh_from_up {H Wv Ws Qs Sc W1 W2 Ss R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ W1 ⋆ Ss ⋆ (Wv ⋆ Ws ⋆ Qs ⋆ Sc ⋆ W2 ⋆ R)) m) :
+    (H ⋆ Wv ⋆ Ws ⋆ Qs ⋆ Sc ⋆ W1 ⋆ W2 ⋆ Ss ⋆ R) m := fperm% h
+
 public theorem kissat_elim_heap_update_wp (Γ : Env)
     (hScore : Γ.Has "kissat_eliminate_variable_score" eliminateVariableScoreSpec)
     (hUp : Γ.Has "kissat_elim_heap_up" elimHeapUpSpec)
@@ -66,29 +78,33 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
             dsimp only [eliminateVariableScoreSpec, vals, Arg.val]
             refine ⟨h, wvec, wstk, qs, sc, some ws2,
               array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ R,
-              hok.score, hws2, hlay, by dsimp only [bveOccFrame]; framecalc using hm, fun nk => ?_⟩
+              hok.score, hws2, hlay,
+              by dsimp only [bveOccFrame]; exact eh_to_score hm,
+              fun nk => ?_⟩
             sym =>
               fsteps_nogrp
               ftactic =>
                 rename_i m1 ss1 hss1_eq hss1_len hm1
                 refine wp_join_group (ts := []) (fun _ mJ => Q () mJ)
                   (fun _ _ mJ hJ => by rw [Blocks.get_here, wp_ret]; exact hJ) (fun _ hJ => ?_)
+                let Rf := array (t := i32) h.watch_vec wvec ⋆
+                  array (t := i32) h.watch_stk wstk ⋆
+                  array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
+                  array (t := i32) h.work_stk2 ws2 ⋆ R
+                have hm1_up : (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                    array64 h.sim_sig ss1 ⋆ Rf) m1 := eh_to_up hm1
+                have hpost : ∀ ws1' m2, ws1'.length = 2 * h.max_vars.toNat →
+                    (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 ws1' ⋆
+                      array64 h.sim_sig ss1 ⋆ Rf) m2 → Q () m2 := fun ws1' m2 hws1' hm2 =>
+                  hQ ws1' ss1 m2 hws1' (by rw [hss1_len, hss_len]) (eh_from_up hm2)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       refine wp_call_of_spec _ _ (hUp _ _ _ X ?_)
                       dsimp only [elimHeapUpSpec, vals, Arg.val]
-                      refine ⟨h, ws1, ss1,
-                        array (t := i32) h.watch_vec wvec ⋆
-                          array (t := i32) h.watch_stk wstk ⋆
-                          array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
-                          array (t := i32) h.work_stk2 ws2 ⋆ R,
-                        ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le, hws1_len,
-                          by rw [hss1_len, hss_len]⟩,
-                        by framecalc using hm1,
-                        fun ws1' m2 hws1' hm2 => ?_⟩
-                      exact hJ () m2 (hQ ws1' ss1 m2 hws1' (by rw [hss1_len, hss_len])
-                        (by framecalc using hm2))
+                      exact ⟨h, ws1, ss1, Rf, ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le,
+                        hws1_len, by rw [hss1_len, hss_len]⟩, hm1_up,
+                        fun ws1' m2 hws1' hm2 => hJ () m2 (hpost ws1' m2 hws1' hm2)⟩
                   · ftactic =>
                       refine wp_join_group (ts := []) (fun _ mJ => Q () mJ)
                         (fun _ _ mJ hJ2 => by rw [Blocks.get_here]; exact hJ () mJ hJ2)
@@ -98,19 +114,9 @@ public theorem kissat_elim_heap_update_wp (Γ : Env)
                         · ftactic =>
                             refine wp_call_of_spec _ _ (hDown _ _ _ X ?_)
                             dsimp only [elimHeapDownSpec, vals, Arg.val]
-                            refine ⟨h, ws1, ss1,
-                              array (t := i32) h.watch_vec wvec ⋆
-                                array (t := i32) h.watch_stk wstk ⋆
-                                array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
-                                array (t := i32) h.work_stk2 ws2 ⋆ R,
-                              ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le, hws1_len,
-                                by rw [hss1_len, hss_len]⟩,
-                              by framecalc using hm1,
-                              fun ws1' m2 hws1' hm2 => ?_⟩
-                            exact hJ2 () m2 (hQ ws1' ss1 m2 hws1' (by rw [hss1_len, hss_len])
-                              (by framecalc using hm2))
-                        · ftactic =>
-                            exact hQ ws1 ss1 m1 hws1_len (by rw [hss1_len, hss_len])
-                              (by framecalc using hm1)
+                            exact ⟨h, ws1, ss1, Rf, ⟨hok.heap.max_vars_lt, hok.heap.cur_vars_le,
+                              hws1_len, by rw [hss1_len, hss_len]⟩, hm1_up,
+                              fun ws1' m2 hws1' hm2 => hJ2 () m2 (hpost ws1' m2 hws1' hm2)⟩
+                        · ftactic => exact hpost ws1 m1 hws1_len hm1_up
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

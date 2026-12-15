@@ -142,7 +142,7 @@ public theorem ingest_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
           · rw [hpkeq, hshift]
             exact ingest_clear_step hinv hk_lt (by omega)
           · rw [hpklen, hlen]
-          · framecalc using hm1
+          · fperm hm1
         }
       · ftactic => {
           exfalso
@@ -401,7 +401,7 @@ public theorem ingest_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
                     (Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self i))
                     ⟨hpklen.trans hlen_tmp, Nat.succ_le_succ hkept_le, hi_lt, ?_, ?_⟩
                   · exact hvs' ▸ hstep
-                  · framecalc using hm1
+                  · fperm hm1
                 · exfalso; simp only [hval_get, hv, h_s1] at *; contradiction
                 · exfalso; simp only [hval_get, hv, h_e255] at *; contradiction
               }
@@ -897,7 +897,7 @@ public theorem ingest_loop0_tumble_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
               first | rfl | exact absurd rfl hnv | exact absurd rfl hnf | exact absurd rfl hnw
           refine hJs2 _ _ _ _ m9 hcs' hcfg
             ⟨rfl, hvp, hfdp, hwvp, rfl, rfl⟩ rfl rfl hoth_t (fun _ => hfd_ne) hilit' hiv_eq ?_
-          framecalc
+          fperm
         }
       · ftactic => {
           exfalso

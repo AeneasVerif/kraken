@@ -94,7 +94,7 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
             exact hJloop ⟨0#64, false, 0#64, ws1₀, ws2₀, Nat.zero_le _, Nat.zero_le _, rfl, rfl,
               (fun _ hu => by simp at hu), (fun _ hnv => by simp at hnv),
               (fun _ _ hnv => by simp at hnv), (fun _ _ h1 => by simp at h1)⟩ m
-              (by unfold AssignHdrBox; framecalc using hm)
+              (by unfold AssignHdrBox; fperm hm)
       · rintro Jloop st mL hmL hstep
         rw [Blocks.get_here]; dsimp only
         sym =>
@@ -113,14 +113,11 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
               have hv_ws1 : st.v.toNat < st.ws1.length := by omega
               have hncv_lt : st.ncv.toNat < st.ws2.length := by omega
               have hv4_div : (st.v * 4#64).toNat / 4 = st.v.toNat := by grind (instances := 0)
-              have hncv4_div : (st.ncv * 4#64).toNat / 4 = st.ncv.toNat := by
-                grind (instances := 0)
-              have hncv1_eq : (st.ncv + 1#64).toNat = st.ncv.toNat + 1 := by
-                grind (instances := 0)
+              have hncv4_div : (st.ncv * 4#64).toNat / 4 = st.ncv.toNat := by grind (instances := 0)
+              have hncv1_eq : (st.ncv + 1#64).toNat = st.ncv.toNat + 1 := by grind (instances := 0)
               have hncv32 : st.ncv.setWidth 32 = BitVec.ofNat 32 st.ncv.toNat := by
                 grind (instances := 0)
-              have hv32 : st.v.setWidth 32 = BitVec.ofNat 32 st.v.toNat := by
-                grind (instances := 0)
+              have hv32 : st.v.setWidth 32 = BitVec.ofNat 32 st.v.toNat := by grind (instances := 0)
               let PostJ := fun (xs : Tup Val [i64, .bool]) (mN : Mem 64) =>
                 xs.1.toNat ≤ st.v.toNat + 1 ∧
                 ∃ ws1' ws2' : List (BitVec 32),
@@ -316,6 +313,6 @@ public theorem kissat_compact_assign_map_wp (Γ : Env) :
               sym => fstep; ftactic =>
                 exact hQ st.ncv st.ws1 st.ws2 mL st.hlen1 st.hlen2
                   ⟨hv_eq ▸ st.hnv, hcv_lt, hv_eq ▸ st.hmap, hv_eq ▸ st.hinv⟩
-                  st.hfix_uniq (by unfold AssignHdrBox at hmL; framecalc using hmL)
+                  st.hfix_uniq (by unfold AssignHdrBox at hmL; fperm hmL)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

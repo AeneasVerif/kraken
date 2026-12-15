@@ -339,7 +339,7 @@ private theorem wl_mrg_flipLoop_wp (Γ : Env)
                         have hp : EvHeap (hb.set_res_sz hb.res_sz) hp
                             (vsc.set .scratch_buf scr_pop) R m_p := by
                           apply wl_pack_set_scr (rs' := hb.res_sz)
-                          rw [hres_self]; rw [hpk2] at hm_p; framecalc using hm_p
+                          rw [hres_self]; rw [hpk2] at hm_p; fperm hm_p
                         rwa [hres_self] at hp
                       have hcp : CongCoreState F0 F_cur congEvalGateArrs h0 hb vs0
                           (vsc.set .scratch_buf scr_pop) := by
@@ -468,7 +468,7 @@ private theorem wl_mrg_flipLoop_wp (Γ : Env)
                       have hp : EvHeap (hb.set_res_sz hb.res_sz) hp
                           (vsb.set .scratch_buf scr_m) R m_s := by
                         apply wl_pack_set_scr (rs' := hb.res_sz)
-                        rw [hres_self]; framecalc using hm_s
+                        rw [hres_self]; fperm hm_s
                       rwa [hres_self] at hp
                     have hc_m : CongCoreState F0 F_cur congEvalGateArrs h0 hb vs0
                         (vsb.set .scratch_buf scr_m) := by
@@ -511,7 +511,7 @@ private theorem wl_mrg_flipLoop_wp (Γ : Env)
                           rw [pk2_h, pk1_h]
                         rw [hpk2] at hm_s
                         exact hmk_mode 4294967293#32 0#32 m_s
-                          (fun h => absurd rfl h.2.2) (by framecalc using hm_s)
+                          (fun h => absurd rfl h.2.2) (fperm% hm_s)
                     · ftactic =>
                         rename_i pk1 pk1_h _ _ m_s pk2 pk2_h _ hm_s
                         have his_f : is_unit = false := by simpa using hc
@@ -520,7 +520,7 @@ private theorem wl_mrg_flipLoop_wp (Γ : Env)
                           rw [pk2_h, pk1_h]
                         rw [hpk2] at hm_s
                         exact hmk_mode litP r32 m_s
-                          (fun _ => ⟨hr_lt, hr_eq his_f⟩) (by framecalc using hm_s)
+                          (fun _ => ⟨hr_lt, hr_eq his_f⟩) (fperm% hm_s)
               · intro Js12 hJ12
                 sym =>
                   fsteps_nogrp
@@ -1071,7 +1071,7 @@ public theorem kissat_congruence_worklist_merge_wp (Γ : Env)
                                   obtain ⟨hq5_d, hcq_st, hclr_q, hseq_q, hlay_q, hht_q, hocc_q,
                                     hm_qp⟩ := wl_mrg_popQ_state (m_q := m_q) hg_le hql_pos hcb
                                       hclrb hseqb hlayb hhtb hocc_ok
-                                      (by dsimp only; framecalc using hm_q)
+                                      (by dsimp only; fperm hm_q)
                                   have hte_b : hb.trail_end.toNat ≤ h0.max_vars.toNat := by
                                     have h1' := hcb.core.bounds.trail_end_le
                                     have h2' := hcb.core.bounds.cur_vars_le
@@ -1093,7 +1093,7 @@ public theorem kissat_congruence_worklist_merge_wp (Γ : Env)
                                   obtain ⟨hq5_d, hcq_st, hclr_q, hseq_q, hlay_q, hht_q, hocc_q,
                                     hm_qp⟩ := wl_mrg_popQ_state (m_q := m_q) hg_le hql_pos hcb
                                       hclrb hseqb hlayb hhtb hocc_ok
-                                      (by dsimp only; framecalc using hm_q)
+                                      (by dsimp only; fperm hm_q)
                                   have hm_rep := wl_carve_repr hm_qp
                                   rw [hrep_ptr]
                                   refine wp_call_of_spec _ _ ?_

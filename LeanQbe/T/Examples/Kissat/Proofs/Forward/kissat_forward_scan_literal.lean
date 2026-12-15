@@ -45,46 +45,46 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 /-! ## 1. Pure Helpers -/
 
 private theorem sl_perm4_u {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ B ⋆ (C ⋆ D)) m := by framecalc using h
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ B ⋆ (C ⋆ D)) m := fperm% h
 private theorem sl_perm6_2 {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F)) m := by framecalc using h
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F)) m := fperm% h
 private theorem sl_perm6_5 {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F)) m := by framecalc using h
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F)) m := fperm% h
 private theorem sl_perm6_5_un {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := by framecalc using h
+    (h : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m := fperm% h
 private theorem sl_perm6_j {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (A ⋆ B ⋆ D ⋆ (C ⋆ E ⋆ F)) m := by framecalc using h
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m) : (A ⋆ B ⋆ D ⋆ (C ⋆ E ⋆ F)) m := fperm% h
 private theorem sl_perm_bin {Ws Ar V L Fl HdrBox : Mem 64 → Prop} {m : Mem 64}
     (h : (Ws ⋆ (Ar ⋆ (V ⋆ L ⋆ Fl ⋆ HdrBox))) m) :
-    (L ⋆ (V ⋆ Fl ⋆ Ar ⋆ Ws ⋆ HdrBox)) m := by framecalc using h
+    (L ⋆ (V ⋆ Fl ⋆ Ar ⋆ Ws ⋆ HdrBox)) m := fperm% h
 private theorem sl_perm_ob_in {Ws Ar Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : (Ws ⋆ (Ar ⋆ Rest)) m) : (Ar ⋆ Ws ⋆ Rest) m := by framecalc using h
+    (h : (Ws ⋆ (Ar ⋆ Rest)) m) : (Ar ⋆ Ws ⋆ Rest) m := fperm% h
 private theorem sl_perm_ob_out {Ar Ws Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : (Ar ⋆ Ws ⋆ Rest) m) : (Ws ⋆ (Ar ⋆ Rest)) m := by framecalc using h
+    (h : (Ar ⋆ Ws ⋆ Rest) m) : (Ws ⋆ (Ar ⋆ Rest)) m := fperm% h
 private theorem sl_perm_ob_full {Ar Ws V L Fl HdrBox : Mem 64 → Prop} {m : Mem 64}
     (h : (Ar ⋆ Ws ⋆ (V ⋆ L ⋆ Fl ⋆ HdrBox)) m) :
-    (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ HdrBox) m := by framecalc using h
+    (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ HdrBox) m := fperm% h
 private theorem sl_perm_full_outer {V L Fl Ar Ws HdrBox : Mem 64 → Prop} {m : Mem 64}
     (h : (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ HdrBox) m) :
-    (Ws ⋆ (Ar ⋆ (V ⋆ L ⋆ Fl ⋆ HdrBox))) m := by framecalc using h
+    (Ws ⋆ (Ar ⋆ (V ⋆ L ⋆ Fl ⋆ HdrBox))) m := fperm% h
 private theorem sl_perm_mark {V L Fl Ar Ws Hdr Wv Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ (Hdr ⋆ Wv ⋆ Fh ⋆ R)) m) :
-    (Hdr ⋆ Ar ⋆ V ⋆ Fl ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ R)) m := by framecalc using h
+    (Hdr ⋆ Ar ⋆ V ⋆ Fl ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ R)) m := fperm% h
 private theorem sl_perm_dec {Hdr Ar V Fl Fh L Wv Ws R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Ar ⋆ V ⋆ Fl ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ R)) m) :
-    (Hdr ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Ar ⋆ R)) m := by framecalc using h
+    (Hdr ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Ar ⋆ R)) m := fperm% h
 private theorem sl_perm_ret1 {Hdr Fh L Wv Ws V Fl Ar R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Fh ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Ar ⋆ R)) m) :
-    (Hdr ⋆ Ar ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Fh ⋆ R)) m := by framecalc using h
+    (Hdr ⋆ Ar ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Fh ⋆ R)) m := fperm% h
 private theorem sl_perm_ret2 {Hdr Ar L Wv Ws V Fl Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Ar ⋆ (L ⋆ Wv ⋆ Ws ⋆ V ⋆ Fl ⋆ Fh ⋆ R)) m) :
-    (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ (Hdr ⋆ Wv ⋆ Fh ⋆ R)) m := by framecalc using h
+    (V ⋆ L ⋆ Fl ⋆ Ar ⋆ Ws ⋆ (Hdr ⋆ Wv ⋆ Fh ⋆ R)) m := fperm% h
 private theorem sl_perm10_to_outer {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
     (h : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) :
-    (P6 ⋆ (P4 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P5 ⋆ P8 ⋆ (P7 ⋆ P9))))) m := by framecalc using h
+    (P6 ⋆ (P4 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P5 ⋆ P8 ⋆ (P7 ⋆ P9))))) m := fperm% h
 private theorem sl_perm10_compact {Ar Ws V L Fl Hdr Wv Fh Occ R : Mem 64 → Prop} {m : Mem 64}
     (h : (Ws ⋆ (Ar ⋆ (V ⋆ L ⋆ Fl ⋆ (Hdr ⋆ Wv ⋆ Fh ⋆ (Occ ⋆ R))))) m) :
-    (Hdr ⋆ V ⋆ L ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ Occ ⋆ Fh ⋆ R) m := by framecalc using h
+    (Hdr ⋆ V ⋆ L ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ Occ ⋆ Fh ⋆ R) m := fperm% h
 
 private theorem sl_lm_nz_getD {lm : List (BitVec 8)} {x : Nat}
     (hbd : x < lm.length) (hnz : (lm[x]'hbd).setWidth 32 ≠ 0#32) :
@@ -278,7 +278,7 @@ private theorem sl_retire_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have _ := hcr_ar; have _ := harc'
   sym =>
     fsteps_nogrp
-    ftactic => framecalc
+    ftactic => rename_i hm_s; fold_pk at hm_s; fperm hm_s
 
 private theorem sl_inner_sat_retire_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {X : XPost}
     (hF : FwdFrameOk F)
@@ -705,13 +705,9 @@ private theorem sl_occ_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
-            (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
-        subst h1 h2; framecalc
+        rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s
     · ftactic =>
-        refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
-            (h2 : ws2 = ws1.set (q.toNat + 1) cr) => ?_) (by assumption) (by assumption)
-        subst h1 h2
+        rename_i hm_s; (iterate 2 fold_pk at hm_s)
       fjoin (fun (r, ()) mJ =>
         (r = cand_b ∧ cand_b ≠ 0xFFFFFFFF#32 ∨ r = res) ∧
         (array (t := i32) pwstk ((wstk_p.set q.toNat w0).set (q.toNat + 1) cr) ⋆ R_ws) mJ)
@@ -721,8 +717,8 @@ private theorem sl_occ_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           · rw [wp_jump]; exact hCand hne mJ hmJ
           · rw [wp_jump]; exact hKeep mJ hmJ
       · fsteps_nogrp
-        · ftactic => exact ⟨Or.inl ⟨rfl, by assumption⟩, by framecalc⟩
-        · ftactic => exact ⟨Or.inr rfl, by framecalc⟩
+        · ftactic => exact ⟨Or.inl ⟨rfl, by assumption⟩, fperm% hm_s⟩
+        · ftactic => exact ⟨Or.inr rfl, fperm% hm_s⟩
 
 /-- Combined inner `j`-scan + post-scan `wstk` push & `subs_d`/`cand` check
 (`Src/Forward.lean:348-380`). -/
@@ -993,10 +989,7 @@ private theorem sl_occ_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           subst hm_eq
         fsteps_nogrp
         ftactic =>
-          refine (fun {ws1 ws2} (h1 : ws1 = wstk_p.set q.toNat w0)
-              (h2 : ws2 = ws1.set (q.toNat + 1) (wstk_p[p1.toNat]'hp1_ws)) => ?_)
-            (by assumption) (by assumption)
-          subst h1 h2; exact hPush _ (by framecalc)
+          rename_i hm_s; (iterate 2 fold_pk at hm_s); exact hPush _ (fperm% hm_s)
       · fsteps_nogrp
         · ftactic => exact rfl
         · ftactic => exact rfl
@@ -1115,18 +1108,16 @@ private theorem sl_outer_loop_slice_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post 
               sl_push_bin hinv_p hp_lt hp_ws hflag
           fsteps_nogrp
           ftactic =>
-            refine (fun {ws1} (hws1 : ws1 = wstk_p.set q.toNat (wstk_p[p.toNat]'hp_ws)) =>
-              ?_) (by assumption)
-            subst hws1
+            rename_i hm_s _; fold_pk at hm_s
             rw [slH_cur_vars] at hot_lt
             exact hBin _ _ p q res (wstk_p[p.toNat]'hp_ws) ag_p ni_p nr_p fl_p ar_p _ _
-              hot_lt hent_bin hres_p (by framecalc)
+              hot_lt hent_bin hres_p (fperm% hm_s)
               (fun res_b hr => hBrk _ _ ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _,
-                by rw [hp1, hq1]; exact hinv_bin, hr, by framecalc⟩)
+                by rw [hp1, hq1]; exact hinv_bin, hr, fperm% hm_s⟩)
               (fun res_n hr => hLoop _ _
                 (by change end_s.toNat - (p + 1).toNat < end_s.toNat - p.toNat; omega)
                 ⟨ag_p, ni_p, nr_p, fl_p, ar_p, _,
-                  by rw [hp1, hq1]; exact hinv_bin, hr, by framecalc⟩)
+                  by rw [hp1, hq1]; exact hinv_bin, hr, fperm% hm_s⟩)
         · ftactic =>
             have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by assumption
             exact hOccBr _ _ p q res (wstk_p[p.toNat]'hp_ws) ag_p ni_p nr_p fl_p ar_p wstk_p mp
@@ -1321,7 +1312,7 @@ private theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFr
       (array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
         array (t := i32) h.flags fl0 ⋆ array (t := i32) h.arena ar0 ⋆
         array (t := i32) h.watch_stk wstk0 ⋆ F hp h ⋆ R)) m0 := by
-    framecalc using hm0
+    fperm hm0
   have hent_C := ha0.entails cref.toNat href0 hng0
   have hcv_lm : 2 * h.cur_vars.toNat ≤ lm.length :=
     hok0.lm_len.symm ▸ Nat.mul_le_mul_left 2 hok0.cur_vars_le

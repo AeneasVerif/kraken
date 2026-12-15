@@ -372,15 +372,14 @@ public theorem ticksWrapExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hp_nz : hMem.probing ≠ 0#64 := by assumption
             have hp0_nz : h0.probing ≠ 0#64 := by rwa [← hpr]
             c0_hcall (hAddTicks rfl)
-            refine ⟨hMem, ext, R, hm6, by framecalc, fun m'' hm'' => ?_⟩
+            refine ⟨hMem, ext, R, hm6, by fperm, fun m'' hm'' => ?_⟩
             have hsw : hMem.switched = h0.switched := by rw [hpres.exact_eq]; cases h0; rfl
             have hstb : hMem.stable = h0.stable := by rw [hpres.exact_eq]; cases h0; rfl
             let ext' := addTicksExt h0.switched h0.probing h0.stable ext ticks
             have hext'_eq :
                 addTicksExt hMem.switched hMem.probing hMem.stable ext ticks = ext' := by
               rw [hsw, hpr, hstb]
-            have hdr_eq : addTicksHdr hMem ticks = hMem := by
-              dsimp only [addTicksHdr]; simp [hp_nz]
+            have hdr_eq : addTicksHdr hMem ticks = hMem := by dsimp only [addTicksHdr]; simp [hp_nz]
             have hset_eq : hMem.set_search_ticks
                 (if h0.probing = 0#64 then h0.search_ticks + ticks else h0.search_ticks) =
                 hMem := by
@@ -390,14 +389,14 @@ public theorem ticksWrapExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             rw [← hset_eq] at hm''
             dsimp only
             rw [wp_jump]
-            exact hJ _ ⟨ext', m6Geom_addTicksExt hm6, Or.inr ⟨hp0_nz, ticks, rfl⟩, by framecalc⟩
+            exact hJ _ ⟨ext', m6Geom_addTicksExt hm6, Or.inr ⟨hp0_nz, ticks, rfl⟩, by fperm⟩
         · ftactic =>
             have hp_z : hMem.probing = 0#64 := by assumption
             have hp0_z : h0.probing = 0#64 := by rwa [← hpr]
             have hst_eq : hMem.search_ticks + ticks =
                 if h0.probing = 0#64 then h0.search_ticks + ticks else h0.search_ticks := by
               simp [hp0_z, hst]
-            exact ⟨ext, hm6, Or.inl rfl, by rw [← hst_eq]; framecalc⟩
+            exact ⟨ext, hm6, Or.inl rfl, by rw [← hst_eq]; fperm⟩
   | false =>
     have hp0_z : h0.probing = 0#64 := hdyn rfl
     simp only [ticksWrapExpr, Bool.false_eq_true, ↓reduceIte, outerLd, outerBin, outerSt,
@@ -408,7 +407,7 @@ public theorem ticksWrapExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
           have hst_eq : hMem.search_ticks + ticks =
               if h0.probing = 0#64 then h0.search_ticks + ticks else h0.search_ticks := by
             simp [hp0_z, hst]
-          exact hk ext _ hm6 (Or.inl rfl) (by rw [← hst_eq]; framecalc)
+          exact hk ext _ hm6 (Or.inl rfl) (by rw [← hst_eq]; fperm)
 
 /-- WP proof for `searchRootFlushExpr`: flushes `trail_end`, `propagated`, `unflushed`,
 `confl_ref`, and `confl_type` when `cur_level = 0 ∧ unflushed ≠ 0 ∧ probing = 0`, otherwise
@@ -453,19 +452,19 @@ public theorem searchRootFlushExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             have huf : hMem.unflushed ≠ 0#64 := by bv_omega
             have hpr : hMem.probing = 0#64 := by assumption
             exact ⟨true, _, fun _ => ⟨hcl, huf, hpr, rfl⟩,
-              fun h => absurd h (by decide), by framecalc⟩
+              fun h => absurd h (by decide), by fperm⟩
         · ftactic =>
             have hpr : hMem.probing ≠ 0#64 := by assumption
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inr (Or.inr hpr), rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inr (Or.inr hpr), rfl⟩, by fperm⟩
         · ftactic =>
             have huf : hMem.unflushed = 0#64 := by bv_omega
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inr (Or.inl huf), rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inr (Or.inl huf), rfl⟩, by fperm⟩
         · ftactic =>
             have hcl : hMem.cur_level ≠ 0#64 := by assumption
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inl hcl, rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inl hcl, rfl⟩, by fperm⟩
   | false =>
     have huf_eq : ufReg = hMem.unflushed := hufReg rfl
     dsimp only [searchRootFlushExpr]
@@ -483,19 +482,19 @@ public theorem searchRootFlushExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             have huf : hMem.unflushed ≠ 0#64 := by bv_omega
             have hpr : hMem.probing = 0#64 := by assumption
             exact ⟨true, _, fun _ => ⟨hcl, huf, hpr, rfl⟩,
-              fun h => absurd h (by decide), by framecalc⟩
+              fun h => absurd h (by decide), by fperm⟩
         · ftactic =>
             have hpr : hMem.probing ≠ 0#64 := by assumption
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inr (Or.inr hpr), rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inr (Or.inr hpr), rfl⟩, by fperm⟩
         · ftactic =>
             have huf : hMem.unflushed = 0#64 := by bv_omega
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inr (Or.inl huf), rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inr (Or.inl huf), rfl⟩, by fperm⟩
         · ftactic =>
             have hcl : hMem.cur_level ≠ 0#64 := by assumption
             exact ⟨false, hMem, fun h => absurd h (by decide),
-              fun _ => ⟨Or.inl hcl, rfl⟩, by framecalc⟩
+              fun _ => ⟨Or.inl hcl, rfl⟩, by fperm⟩
 
 /-- Updating `glue_used` in `ArrVals` preserves `CoreWitnessInv`. -/
 public theorem coreWitnessInv_set_glue_used {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -538,12 +537,12 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hsub : ([.glue_used] : List ArrayFieldTag) ⊆ propSearchArrs := by decide
           have hnd1 : ([.glue_used] : List ArrayFieldTag).Nodup := by decide
           have hm1 : (Eq (hMem.At hp) ⋆ ArrSet hMem propSearchArrs vs ⋆ R) m := by
-            rw [← hcarve]; framecalc
+            rw [← hcarve]; fperm
           rw [ArrSet.carve [.glue_used] hsub propSearchArrs_nodup hnd1,
             ArrSet.cons, ArrSet.nil, sep_emp] at hm1
           simp only [arrset_simp] at hm1
           c0_hcall hExtGet
-          refine ⟨hMem, vs.glue_used, _, hgu_len, by framecalc using hm1, ?_⟩
+          refine ⟨hMem, vs.glue_used, _, hgu_len, fperm% hm1, ?_⟩
           refine wp_join0 (fun m2 =>
             ∃ (gu' : List (BitVec 32)),
               gu'.length = 64 ∧ gu'[23]? = vs.glue_used[23]? ∧
@@ -566,8 +565,7 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hself : (vs.set .glue_used gu').glue_used = gu' :=
                 ArrVals.get_set_self vs .glue_used gu'
               dsimp only [vs']
-              rw [hself]
-              framecalc using hm2'
+              rw [hself]; fperm hm2'
             exact hJ _ ⟨gu', hlen', h23', hm2''⟩
           · intro J2 hJ2
             dsimp only [outerBin, cLet]
@@ -575,7 +573,7 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   c0_hcall hExtSet
-                  refine ⟨hMem, vs.glue_used, _, hgu_len, by framecalc using hm1,
+                  refine ⟨hMem, vs.glue_used, _, hgu_len, fperm% hm1,
                     fun m2 hm2' => ?_⟩
                   dsimp only
                   rw [wp_jump]
@@ -583,20 +581,19 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   simp only [hlt56, ↓reduceIte] at hm2'
                   let rrem1 := extGet64Val vs.glue_used (56#64).toNat - 1#64
                   let gu' := extSet64List vs.glue_used (56#64).toNat rrem1
-                  have hlen' : gu'.length = 64 := by
-                    dsimp only [gu', extSet64List]; simp [hgu_len]
+                  have hlen' : gu'.length = 64 := by dsimp only [gu', extSet64List]; simp [hgu_len]
                   have h23' : gu'[23]? = vs.glue_used[23]? := by
                     dsimp only [gu', extSet64List]
                     rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
-                  exact hJ2 _ ⟨gu', hlen', h23', by framecalc using hm2'⟩
+                  exact hJ2 _ ⟨gu', hlen', h23', fperm% hm2'⟩
               · ftactic =>
-                  exact ⟨vs.glue_used, hgu_len, rfl, by framecalc using hm1⟩
+                  exact ⟨vs.glue_used, hgu_len, rfl, fperm% hm1⟩
       · ftactic =>
           have hself : vs.set .glue_used vs.glue_used = vs := by cases vs; rfl
-          exact ⟨vs.glue_used, hgu_len, rfl, by rw [hself]; framecalc⟩
+          exact ⟨vs.glue_used, hgu_len, rfl, by rw [hself]; fperm⟩
       · ftactic =>
           have hself : vs.set .glue_used vs.glue_used = vs := by cases vs; rfl
-          exact ⟨vs.glue_used, hgu_len, rfl, by rw [hself]; framecalc⟩
+          exact ⟨vs.glue_used, hgu_len, rfl, by rw [hself]; fperm⟩
 
 /-- Finalize `ticksWrapExpr` + optional `searchRootFlushExpr` / `Expr.ret (retVal, ())` directly
 into `SearchPropPost` for any of the three exit paths of `outerLoopBodyExpr`. -/
@@ -669,7 +666,7 @@ public theorem outerExitToPost_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     wp Γ Q X (ticksWrapExpr mode.dynProb hp ticks
       (if doFlush then searchRootFlushExpr false uf hp else Expr.ret (retArg, ()))) m := by
   refine ticksWrapExpr_wp hAddTicks hm6 hpres_mem hdyn hMem_fields.2.2.2.2.2.2.2.2.2.2.2.2.2
-    hMem_fields.2.2.2.2.2.2.2.2.2.2.2.2.1 (by framecalc) ?_
+    hMem_fields.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm) ?_
   intro ext' m' hm6' hext' hm'
   let stFin := if h0.probing = 0#64 then h0.search_ticks + ticks else h0.search_ticks
   let hMemFin := hMemStored.set_search_ticks stFin
@@ -763,13 +760,12 @@ public theorem outerExitToPost_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     (as := propSearchArrs) (vs := vsPost)
   have hmFin : (Eq (hFin.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
       ArrSet hFin propSearchArrs vsPost ⋆ R) m' := by
-    rw [← hcarve, ← hEqFin]
-    framecalc
+    rw [← hcarve, ← hEqFin]; fperm
   cases hfl_case : doFlush with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     have hm_pack : (PropSearchM6Mem hp hFin ext' vsPost ⋆ R) m' := by
-      dsimp only [PropSearchM6Mem]; framecalc using hmFin
+      dsimp only [PropSearchM6Mem]; fperm hmFin
     rw [wp_ret]
     dsimp only [vals]
     rw [hret_val]
@@ -829,13 +825,13 @@ public theorem outerExitToPost_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     refine searchRootFlushExpr_wp (hMem := hFin)
       (hufReg := fun _ => by dsimp only [hFin]; cases hPost; rfl)
       (S := array64 (hp - 2304#64) ext' ⋆ ArrSet hFin propSearchArrs vsPost ⋆ R)
-      (by framecalc using hmFin) ?_
+      (fperm% hmFin) ?_
     intro flushed hFin' m'' hflT hflF hm''
     cases flushed with
     | false =>
       obtain ⟨hneg, rfl⟩ := hflF rfl
       have hm_pack : (PropSearchM6Mem hp hFin ext' vsPost ⋆ R) m'' := by
-        dsimp only [PropSearchM6Mem]; framecalc using hm''
+        dsimp only [PropSearchM6Mem]; fperm hm''
       exact hQ 0#64 hFin ext' vsPost m''
         { m6 := hm6'
           ext_step := hext'
@@ -927,7 +923,7 @@ public theorem outerExitToPost_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       have hcarve' := ArrSet.congr_hdr (h := hFin) (h' := hFin')
         (by rw [hFin'_eq]; cases hFin; rfl) (as := propSearchArrs) (vs := vsPost)
       have hm_pack : (PropSearchM6Mem hp hFin' ext' vsPost ⋆ R) m'' := by
-        dsimp only [PropSearchM6Mem]; rw [← hcarve']; framecalc using hm''
+        dsimp only [PropSearchM6Mem]; rw [← hcarve']; fperm hm''
       have hcl0 : h0.cur_level = 0#64 := by
         rw [← hPost_fields.2.2.2.2.2.1, ← hfin_eq_common.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hcl_fin
       have hpr0 : h0.probing = 0#64 := by

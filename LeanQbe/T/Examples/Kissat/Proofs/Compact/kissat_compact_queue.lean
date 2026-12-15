@@ -80,79 +80,79 @@ private c0_subexpr! queue_finish_reset_sub from queue_finish_sub at
 
 private theorem sep_q_to_hdr {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (H ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_from_hdr {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R)) m) : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_to_l1 {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (H ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_from_l1 {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (H ⋆ R)) m) : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_to_sort {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ D ⋆ (H ⋆ B ⋆ C ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_from_sort {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ D ⋆ (H ⋆ B ⋆ C ⋆ E ⋆ R)) m) : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_to_lnk {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ B ⋆ C ⋆ D ⋆ (H ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_lnk_to_qfql {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ (H ⋆ E ⋆ R)) m) : (H ⋆ D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_qfql_to_fin {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R))) m) : (H ⋆ A ⋆ E ⋆ (B ⋆ C ⋆ D ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_q_from_fin {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ E ⋆ (B ⋆ C ⋆ D ⋆ R)) m) : (H ⋆ A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_lnk_focus_ws {A B C D R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ R) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_lnk_focus_ws_p {A B C D R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_fin_focus_hdr {H A E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ E ⋆ R) m) : (H ⋆ (A ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_fin_unfocus_hdr {H A E R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (A ⋆ E ⋆ R)) m) : (H ⋆ A ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_l1_focus_fl {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_l1_focus_ws {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_l1_unfocus_ws {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_l1_focus_q3 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (A ⋆ B ⋆ C ⋆ (D ⋆ E ⋆ R)) m := by
-  framecalc using h
+  fperm h
 
 private theorem sep_l1_unfocus_q3 {A B C D E R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m := by
-  framecalc using h
+  fperm h
 
 private structure QLoop1Inv (qs qp qn ws : List (BitVec 32)) (ncv : Nat)
     (qlen i : BitVec 64) (qsL qpL qnL wsL : List (BitVec 32)) : Prop where
@@ -343,8 +343,7 @@ private theorem queue_finish_sub_wp (Γ : Env) {hp ncv qsp flp qlen : BitVec 64}
                     (h0.q_search_idx, (qsL[h0.q_search_idx.toNat]'hsi_lt_qs).setWidth 64) mE
                     (by
                       dsimp only
-                      rw [hdr_set_search_idx_self]
-                      fperm hmE)
+                      rw [hdr_set_search_idx_self]; fperm hmE)
               · ftactic => exact hJs_1 () _ hm4
         · ftactic => exact hJs_1 () _ hm4
 
@@ -518,7 +517,7 @@ private theorem queue_link_loop_wp (Γ : Env)
                                     by rw [List.length_set]; exact st4.hqs,
                                     by rw [List.length_set]; exact st4.hqp,
                                     by rw [List.length_set]; exact st4.hqn⟩,
-                                  by framecalc⟩
+                                  by rename_i hm_s; (iterate 3 fold_pk at hm_s); fperm hm_s⟩
                         · intro Jn hJn
                           fsplit_wp (queue_link_nxt_sub_wp Γ Q X hi1
                             (Nat.le_trans hqlen_le hws2_ge)

@@ -232,8 +232,7 @@ private theorem act_stable_wp (Γ : Env)
           ⟨h3_cv, by rw [h3_cv_eq]; omega, by rw [h3_cv_eq]; omega, by rw [h3_cv_eq]; omega⟩,
           ?_, ?_⟩
         · unfold HeapMem
-          rw [h3_hp, h3_ps, h3_sc]
-          framecalc using hm_sc
+          rw [h3_hp, h3_ps, h3_sc]; fperm hm_sc
         · intro hl' hp1 ps1 m' hhp1 hps1 hm'
           sym =>
             fsteps_nogrp
@@ -252,7 +251,7 @@ private theorem act_stable_wp (Γ : Env)
                 dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
                 rw [f1, f2, f3, f4, f5, f6, f7, f8]
                 rw [f6, f7, f8] at hm'
-                framecalc using hm'
+                fperm hm'
     · ftactic =>
         refine hQ (h.unassigned + 1#64) (v.setWidth 64) qf1
           (h.q_cur_stamp + 1#64) (v.setWidth 64) qss64 h.heap_len
@@ -266,8 +265,7 @@ private theorem act_stable_wp (Γ : Env)
           rw [h3_eq] at hm_sc
           dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
           rw [t1, t2, t3, t4, t5, t6, t7, t8]
-          rw [h2_fl, h2_gu, h2_qp, h2_qn, h2_qs, h2_sc, h2_hp, h2_ps]
-          framecalc using hm_sc
+          rw [h2_fl, h2_gu, h2_qp, h2_qn, h2_qs, h2_sc, h2_hp, h2_ps]; fperm hm_sc
 
 /-- WP soundness proof for `kissat_activate_literal` against `Spec.Parse.activateLiteralSpec`. -/
 public theorem kissat_activate_literal_wp (Γ : Env)
@@ -300,14 +298,14 @@ public theorem kissat_activate_literal_wp (Γ : Env)
           (by
             rw [activateHdr_self]
             dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
-            framecalc using hm0)
+            fperm hm0)
     · ftactic =>
         exact hQ h.unassigned h.q_last h.q_first h.q_cur_stamp h.q_search_idx h.q_search_stamp
           h.heap_len vs m0 (by rw [activateHdr_self]; exact hl) rfl
           (by
             rw [activateHdr_self]
             dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
-            framecalc using hm0)
+            fperm hm0)
     · ftactic =>
         rename_i m_f pk1 pk1_h hpk1 hm_f
         have hv_lt : v.toNat < h.cur_vars.toNat := act_lt_of_not_le64 (by omega) ‹_›
@@ -326,7 +324,7 @@ public theorem kissat_activate_literal_wp (Γ : Env)
           array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
             array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
             array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆ R,
-          hcv_lt32, by omega, hgu0, by framecalc using hm_f, ?_⟩
+          hcv_lt32, by omega, hgu0, by fperm hm_f, ?_⟩
         dsimp only [Arg.val]
         rw [ite_eq_right (fun hge => absurd hge (by rw [hv_lit]; omega))]
         intro m_mk hm_mk
@@ -455,13 +453,13 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                                     m_sc hmx_lt hcv_le hfl1 (hgu1.trans hgu_mk) (hqp1.trans hqp0)
                                     hqn1 (hqs1.trans hqs0) (hsc1.trans hsc0) hhp0 hps0 hcv_lt32
                                     hv_lt h2_eq' h2_fl h2_gu h2_qp h2_qn h2_qs h2_sc h2_hp h2_ps
-                                    h2_cv h2_st h2_hl hgu1_23 (by framecalc using hm_sc)
+                                    h2_cv h2_st h2_hl hgu1_23 (by fperm hm_sc)
                                     (by assumption) hQ
                   · intro _ _
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          exact ⟨v.setWidth 64, qn0, hqn0.trans hqn_init, by framecalc⟩
+                          exact ⟨v.setWidth 64, qn0, hqn0.trans hqn_init, by fperm⟩
                       · ftactic =>
                           have hold_lt : (h.q_last.setWidth 32).toNat < h.cur_vars.toNat := by
                             have hc_ql : ¬ h.cur_vars.toNat ≤ h1.q_last.toNat % 2 ^ 32 % 2 ^ 64 :=
@@ -480,14 +478,21 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                               have hqf : ((h1.set_q_last (v.setWidth 64)).set_q_first
                                   h1.q_first) = h1.set_q_last (v.setWidth 64) := by
                                 cases h1; rfl
-                              rw [← h1_qf, hqf]
-                              framecalc using hm_qn2
+                              rw [← h1_qf, hqf]; fperm hm_qn2
             · intro _ _
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact ⟨fl_mk, hfl_mk, by rw [h1_eq]; framecalc using hm_u⟩
+                    exact ⟨fl_mk, hfl_mk, by
+                      fold_pk at hm_u; dsimp only [fl_mk, gu_mk, fv_a, fbit_a, lit_a]
+                      have hsh : v <<< 1#32 = v <<< 1 := by
+                        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
+                      simp only [hsh, hv_lit] at hm_u ⊢; rw [h1_eq]; fperm hm_u⟩
                 · ftactic =>
-                    exact ⟨fl_mk, hfl_mk, by rw [h1_eq]; framecalc using hm_u⟩
+                    exact ⟨fl_mk, hfl_mk, by
+                      fold_pk at hm_u; dsimp only [fl_mk, gu_mk, fv_a, fbit_a, lit_a]
+                      have hsh : v <<< 1#32 = v <<< 1 := by
+                        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
+                      simp only [hsh, hv_lit] at hm_u ⊢; rw [h1_eq]; fperm hm_u⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

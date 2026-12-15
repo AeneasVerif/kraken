@@ -49,14 +49,14 @@ private theorem moveEnd_box_ar {h : FullHdr} {hp : BitVec 64}
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i32) h.scratch_buf scr ⋆
       array (t := i8) h.values vals ⋆ array (t := i32) h.reason rsns ⋆ R) m) :
     (array (t := i32) h.arena ar ⋆ MoveEndArFrame h hp scr rsns vals R) m := by
-  unfold MoveEndArFrame; framecalc using hm
+  unfold MoveEndArFrame; fperm hm
 
 private theorem moveEnd_unbox_ar {h : FullHdr} {hp : BitVec 64}
     {ar scr rsns : List (BitVec 32)} {vals : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) h.arena ar ⋆ MoveEndArFrame h hp scr rsns vals R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i32) h.scratch_buf scr ⋆
       array (t := i8) h.values vals ⋆ array (t := i32) h.reason rsns ⋆ R) m := by
-  unfold MoveEndArFrame at hm; framecalc using hm
+  unfold MoveEndArFrame at hm; fperm hm
 
 private c0_subexpr! moveEndCountSub from kissat_move_redundant_clauses_to_end_body at [to_group]
 private c0_subexpr_slice! moveEndCountSlice from moveEndCountSub at []
@@ -466,12 +466,10 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
             fsteps_nogrp
             · ftactic => rw [harC_2, hq_next_eq]; omega
             · ftactic =>
-                have hset_eq : arCurr.set (q % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4)
-                    (arCurr[q % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                      have : q % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q := by omega
-                      rw [harC_len]; omega) &&& ~~~2097152#32) = arCurr' := by
-                  have hqm : q % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q := by omega
-                  dsimp [arCurr', hdr]; congr 1; congr 1; congr 1
+                rename_i hm_s; fold_pk at hm_s
+                have hqm : (BitVec.ofNat 64 q * 4#64).toNat / 4 = q :=
+                  Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 (by pruned_omega)
+                simp only [hqm] at hm_s
                 rw [harC_2, hq_next_eq]
                 refine ⟨by omega, hfit, arCurr', by simp [arCurr', harC_len],
                   fun i hi => by
@@ -480,7 +478,7 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
                     dsimp [arCurr']; rw [List.getElem?_set_ne (by omega)]
                     exact harC_suf i (by omega) hi2,
                   _, rwRem', hrw_sum_next, hmv_next, hmv_r_next, hmvC'_next,
-                  hrc_fwd_next, hblkC_next, by rw [← hset_eq]; framecalc⟩
+                  hrc_fwd_next, hblkC_next, by dsimp only [arCurr', hdr]; fperm hm_s⟩
       · ftactic =>
           have hq_ge : dst.toNat ≤ q := by bv_arith
           have hq_eq : q = dst.toNat := by pruned_omega
@@ -555,7 +553,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                   rw [array_i32_split_at h.arena (arOut ++ ar.drop dst.toNat) dst.toNat
                       (by rw [List.length_append, harOut_len, htail_len]; omega),
                     List.take_left' harOut_len, List.drop_left' harOut_len]
-                  framecalc
+                  fperm
               · ftactic =>
                   exact ⟨Nat.le_of_lt hfr_dst, hdst_bd, htake_len,
                     by rw [hscr_len]; exact hrw_scr,
@@ -588,7 +586,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                   rw [array_i32_split_at h.arena (arOut ++ bufOut) dst.toNat
                       (by rw [List.length_append, harOut_len, hbufOut_len]; omega),
                     List.take_left' harOut_len, List.drop_left' harOut_len, hp_eq2]
-                  framecalc
+                  fperm
               · ftactic =>
                   exact ⟨Nat.le_of_lt hfr_dst, hdst_bd, htake_len, by omega, by omega, hcv_bd,
                     hcv_vals, hvals_bd, hcv_rsn, hrsn_bd, hmv_take, hvals_tri, huniq⟩
@@ -602,7 +600,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
                 refine hQ arCurr scr rsns first_red rw0 _ ⟨harC_len, hscr_len,
                   rfl, harC_pre, hmvC_p, fun r hr => ?_, fun v _ => ?_⟩
                   (Or.inr (moveRangeChain_head_of_lt hmvC_p hfr_dst))
-                  (by framecalc)
+                  (by fperm)
                 · obtain ⟨h0, hsrc, h1_eq, hsz_r, hcp_r⟩ := hblkC r hr
                   exact ⟨h0, r, hsrc, Or.inr h1_eq, hsz_r, hcp_r⟩
                 · dsimp only

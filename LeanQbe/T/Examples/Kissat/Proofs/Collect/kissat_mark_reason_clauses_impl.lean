@@ -46,7 +46,7 @@ private theorem markRsn_box {h : FullHdr} {hp : BitVec 64}
       array (t := i32) h.arena arL ⋆ R) m) :
     (array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
       array (t := i32) h.arena arL ⋆ MarkRsnFrame h hp trl ftrl R) m := by
-  unfold MarkRsnFrame; framecalc using hm
+  unfold MarkRsnFrame; fperm hm
 
 private theorem markRsn_unbox {h : FullHdr} {hp : BitVec 64}
     {trl lvl rsns ftrl arL : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -55,7 +55,7 @@ private theorem markRsn_unbox {h : FullHdr} {hp : BitVec 64}
     (Eq (h.At hp) ⋆ array (t := i32) h.trail trl ⋆ array (t := i32) h.level lvl ⋆
       array (t := i32) h.reason rsns ⋆ array (t := i32) h.frame_trail ftrl ⋆
       array (t := i32) h.arena arL ⋆ R) m := by
-  unfold MarkRsnFrame at hm; framecalc using hm
+  unfold MarkRsnFrame at hm; fperm hm
 
 private theorem mark_loop_step_ar {set_flag : Bool} {cv alen : Nat}
     {trl lvl rsns ar0 : List (BitVec 32)} {i0 i : Nat} (hi0 : i0 ≤ i)
@@ -166,7 +166,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [hstep, ite_eq_left ⟨hv_lt, hl_pos⟩, ite_eq_left ⟨hr_lt, hr3⟩]
             simp only [List.getElem?_eq_getElem hv_rs, Option.getD_some]
             rw [ite_eq_left hsf, List.getElem?_eq_getElem hr_a, Option.getD_some]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; rename_i hm_s; fold_pk at hm_s; fperm hm_s
       · ftactic =>
           have hv_lt : v32.toNat < h.cur_vars.toNat := by bv_arith
           have hv_lv : v32.toNat < lvl.length := Nat.lt_of_lt_of_le hv_lt hcv_lvl
@@ -195,7 +195,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
             simp only [List.getElem?_eq_getElem hv_rs, Option.getD_some]
             rw [ite_eq_right (by rw [hsf]; decide),
               List.getElem?_eq_getElem hr_a, Option.getD_some]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; rename_i hm_s; fold_pk at hm_s; fperm hm_s
       · ftactic =>
           have hv_lt : v32.toNat < h.cur_vars.toNat := by bv_arith
           have hv_lv : v32.toNat < lvl.length := Nat.lt_of_lt_of_le hv_lt hcv_lvl
@@ -212,7 +212,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
                 trl lvl rsns (i + 1 - i0) i0 ar = arL := by
             rw [hstep, ite_eq_left ⟨hv_lt, hl_pos⟩,
               ite_eq_right (fun hcnd => hnr3 hcnd.2)]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; fperm
       · ftactic =>
           have hv_lt : v32.toNat < h.cur_vars.toNat := by bv_arith
           have hv_lv : v32.toNat < lvl.length := Nat.lt_of_lt_of_le hv_lt hcv_lvl
@@ -227,7 +227,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
                 trl lvl rsns (i + 1 - i0) i0 ar = arL := by
             rw [hstep, ite_eq_left ⟨hv_lt, hl_pos⟩,
               ite_eq_right (fun hcnd => hnr hcnd.1)]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; fperm
       · ftactic =>
           have hv_lt : v32.toNat < h.cur_vars.toNat := by bv_arith
           have hv_lv : v32.toNat < lvl.length := Nat.lt_of_lt_of_le hv_lt hcv_lvl
@@ -238,14 +238,14 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
               markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                 trl lvl rsns (i + 1 - i0) i0 ar = arL := by
             rw [hstep, ite_eq_right (fun hcnd => hnl hcnd.2)]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; fperm
       · ftactic =>
           have hnv : ¬ (v32.toNat < h.cur_vars.toNat) := by bv_arith
           have har'_eq :
               markReasonsLoop set_flag h.cur_vars.toNat h.arena_len.toNat
                 trl lvl rsns (i + 1 - i0) i0 ar = arL := by
             rw [hstep, ite_eq_right (fun hcnd => hnv hcnd.1)]
-          rw [har'_eq]; framecalc
+          rw [har'_eq]; fperm
 
 public theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
     ∀ xs m Q X, markReasonsSpec xs m Q X →

@@ -976,8 +976,7 @@ public theorem wl_carve_repr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (array (t := i32) h.repr vs.repr ⋆
       (Eq (h.At hp) ⋆ ArrSet h (congEvalGateArrs.filter (· ≠ .repr)) vs ⋆ R)) m := by
   have hc := ev_carve_single_heap (a := .repr) (by decide) hm
-  dsimp only [arrAtom] at hc
-  framecalc using hc
+  dsimp only [arrAtom] at hc; fperm hc
 
 public theorem wl_pack_set_repr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {repr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -986,8 +985,7 @@ public theorem wl_pack_set_repr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     EvHeap h hp (vs.set .repr repr') R m := by
   refine ev_set_single_heap (a := .repr) (by decide) rfl (v := repr') ?_
   dsimp only [arrAtom]
-  rw [show (vs.set .repr repr').repr = repr' from ArrVals.get_set_self vs .repr repr']
-  framecalc using hm
+  rw [show (vs.set .repr repr').repr = repr' from ArrVals.get_set_self vs .repr repr']; fperm hm
 
 public theorem wl_carve_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : EvHeap h hp vs R m) :
@@ -1016,7 +1014,7 @@ public theorem wl_carve_scr_vals_trl {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
   have hc := ev_carve_heap (sub := [.scratch_buf, .values, .trail]) (by decide) (by decide) hm
   dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hc
   rw [Std.ExtHashMap.sep_emp] at hc
-  framecalc using hc
+  fperm hc
 
 public theorem wl_pack_scr_vals_trl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {scr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1040,7 +1038,7 @@ public theorem wl_pack_scr_vals_trl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals
       ArrVals.get_set_ne (a := .scratch_buf) (b := .values) vs (by decide) scr',
     show vs'.trail = vs.trail from
       ArrVals.get_set_ne (a := .scratch_buf) (b := .trail) vs (by decide) scr']
-  framecalc using hm
+  fperm hm
 
 /-! ## 4. `WlStOk` State Transitions -/
 
@@ -1355,7 +1353,7 @@ private theorem wl_load_c5 {h : FullHdr} {hp ctrl_off : BitVec 64} {vs : ArrVals
   have hm_scr := wl_carve_scr hmo
   have hm_arr : (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
       (Eq (h.At hp) ⋆ ArrSet h (congEvalGateArrs.filter (· ≠ .scratch_buf)) vs ⋆ R)) mo := by
-    framecalc using hm_scr
+    fperm hm_scr
   have ha_c5 : h.scratch_buf + ctrl_off * 4 + 20 =
       h.scratch_buf + BitVec.ofNat 64 ((i32).bytes * (ctrl_off + 5#64).toNat) := by
     rw [hc5_n]

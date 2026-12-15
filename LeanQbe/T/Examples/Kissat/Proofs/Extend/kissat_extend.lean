@@ -41,10 +41,10 @@ public theorem kissat_extend_wp (Γ : Env)
       refine ⟨h, _, ext, array (t := i32) h.flags fl ⋆ R,
         ⟨(by assumption : List.length _ = _).symm ▸ hok.vals_len,
           hok.ext_len, hok.el_le, hok.mv_bound, hok.ec_bound⟩,
-        by framecalc, fun vals2 m2 hlen2 hm2 => ?_⟩
+        by fperm, fun vals2 m2 hlen2 hm2 => ?_⟩
       sym =>
         fsteps
         tactic =>
-          exact hQ vals2 m2 (hlen2.trans (by assumption)) (by framecalc using hm2)
+          exact hQ vals2 m2 (hlen2.trans (by assumption)) (by fperm hm2)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Extend

@@ -377,7 +377,7 @@ public theorem innerReplDelOvfExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                 dsimp only [vs', ar', ArrVals.set, ArrVals.get]
                 rw [hcbase3, Nat.add_assoc]
               case hd_eq => rfl
-              case hm => framecalc
+              case hm => fperm
     · ftactic =>
         have hdi_lt : ¬ st.di.toNat < ctx.dlim.toNat := by assumption
         have har_len : vs.arena.length = h.arena_cap.toNat := inv.lens .arena (by decide)
@@ -864,7 +864,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                         simp only [ArrSet, propSearchArrs, List.map_cons, List.map_nil, arrset_simp,
                           hC];
                         rfl]
-                      framecalc } hend_eq
+                      fperm } hend_eq
     · ftactic =>
         have hnslt : (BitVec.signExtend 32 ov).slt
             (BitVec.signExtend 32 (BitVec.truncate 8 0#32)) = false := by assumption
@@ -953,8 +953,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                 intro hnlt k hk lk hne
                 have heq : nl_lvl.toNat = ctx.cur_lvl32.toNat := by omega
                 rw [heq]; exact hlits_le k hk hne
-              have hm_sw : (ArrSet h propSearchArrs vs ⋆ (Eq (hMem.At ctx.hp) ⋆ R)) m := by
-                framecalc
+              have hm_sw : (ArrSet h propSearchArrs vs ⋆ (Eq (hMem.At ctx.hp) ⋆ R)) m := by fperm
               have hm_al := arrSet_carve_ar_lvl inv.ctx_valid.2.2.2.2.2.2.2.1
                 inv.ctx_valid.2.2.1 hm_sw
               clear hm
@@ -965,7 +964,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
               have hm_back : (ArrSet h propSearchArrs vs ⋆ (Eq (hMem.At ctx.hp) ⋆ R)) m := by
                 have hp_ar := arrSet_pack_ar_lvl inv.ctx_valid.2.2.2.2.2.2.2.1
                   inv.ctx_valid.2.2.1 hm_al
-                framecalc using hp_ar
+                fperm hp_ar
               have hoth_eq : other = (vs.arena[cref.toNat + 3]?.getD 0#32) ^^^
                   (vs.arena[cref.toNat + 4]?.getD 0#32) ^^^ notLit32 := by
                 rcases hl01 with ⟨h3, h4⟩ | ⟨h4, h3⟩
@@ -1027,7 +1026,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                   dsimp only
                   by_cases hbin : cref &&& pwBinFlag = 0#32 <;> simp [hbin] at h2 ⊢
                   exact h2⟩
-                (by framecalc) ?_
+                (by fperm) ?_
               intro hMem' h' vs' unfl' hMemPres hh' hb' hl' hw' hte' hrsn' hvlp'
                 hun_arr hufl' m' hm'
               have hinv'_pre := propInnerInv_assignCore_large (tk2 := st.ticks + 1#64)
@@ -1039,7 +1038,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                     rw [inv.hdr_sync.1]
                     exact hk_loop hMem' h' vs' _ m' hinv'
                       (by rw [hMemPres.exact_eq]; rfl) (by rw [hMemPres.exact_eq]; rfl) rfl
-                      (by framecalc :
+                      (by fperm :
                         (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m')
 
 /-! ## 5. `innerNoReplExpr` & WP Proof -/
@@ -1232,6 +1231,6 @@ public theorem innerNoReplExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
           ?hp2 ?hp1 hws_eq ?hm
         case hp1 => assumption
         case hp2 => assumption
-        case hm => framecalc
+        case hm => fperm
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

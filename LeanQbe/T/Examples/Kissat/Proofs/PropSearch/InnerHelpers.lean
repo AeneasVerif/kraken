@@ -447,9 +447,9 @@ private theorem binRsnInner_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
     sym =>
       fsteps_nogrp
       · ftactic =>
+          rename_i hm_s; fold_pk at hm_s
           dsimp only [jrExpected] at *
-          refine hk _ ?_
-          framecalc
+          refine hk _ (fperm% hm_s)
   · intro Js hJ
     cases hbb : bigbig
     · sym =>
@@ -596,7 +596,7 @@ private theorem assignRsnGroup_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
           refine ⟨hMem, vals, fl, qp, qn, qs, hpArr, ps, sc,
             array (t := i32) rsnPtr (rsn.set v64.toNat 4294967295#32) ⋆ R,
             hcv32, hvals_len, hfl_len, hqp_len, hqn_len, hqs_len, hhp_len, hps_len, hsc_len,
-            by framecalc, ?_⟩
+            by rename_i hm_s; fold_pk at hm_s; fperm hm_s, ?_⟩
           have hnot_le : ¬ hMem.cur_vars.toNat ≤ (BitVec.truncate 32 v64).toNat := by
             simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v64.toNat < 2 ^ 32)]
             omega
@@ -613,7 +613,7 @@ private theorem assignRsnGroup_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
                 rw [hrsn']
                 change (array (t := i32) rsnPtr (rsn.set v64.toNat 4294967295#32) ⋆
                   deactivateMem hp hMem' vals fl' qp' qn' qs hpArr' ps' sc ⋆ R) m'
-                framecalc
+                fperm
       · ftactic =>
           have halnz : assignLvl ≠ 0#32 := by assumption
           have hun' : unfl' = unfl := by simp [unfl', halnz]
@@ -625,19 +625,17 @@ private theorem assignRsnGroup_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
                   have hrsn' : rsnWord = cr32 := by simp [rsnWord, halnz, hb]
                   refine ⟨hun'.symm, hMem, fl, qp, qn, hpArr, ps, PropDeactHdrPres.refl hMem,
                     rfl, rfl, rfl, rfl, rfl, ?_⟩
-                  rw [hrsn']
-                  framecalc
+                  rename_i hm_s; fold_pk at hm_s; rw [hrsn']; fperm hm_s
           · simp only [↓reduceIte]
             have hnot_lt' := hnot_rsn hb
             have hm_rot : (array (t := i32) rsnPtr rsn ⋆
                 (deactivateMem hp hMem vals fl qp qn qs hpArr ps sc ⋆ R)) m := by
-              framecalc
+              fperm
             refine binRsnInner_wp hv_rsn hnot_lt' hm_rot fun m' hm' => ?_
             have hrsn' : rsnWord = binRsn := by simp [rsnWord, halnz, hb]
             refine hJ unfl m' ⟨hun'.symm, hMem, fl, qp, qn, hpArr, ps,
               PropDeactHdrPres.refl hMem, rfl, rfl, rfl, rfl, rfl, ?_⟩
-            rw [hrsn']
-            framecalc
+            rw [hrsn']; fperm
 
 private theorem coreWitnessInv_congr_noncore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs₁ vs₂ : ArrVals}
@@ -804,7 +802,7 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
       array (t := i8) ctx.phasesPtr vs.phases ⋆
       array (t := i32) ctx.lvlPtr vs.level ⋆
       AssignPreTail ctx hMem h vs assignSub R) m := by
-    unfold AssignPreTail; framecalc using hm
+    unfold AssignPreTail; fperm hm
   clear hm
   dsimp only [assignCoreExpr, cLet, cSt]
   sym =>
@@ -814,7 +812,7 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
         refine phaseStoreWrap_wp (phases := vs.phases)
           (by change ((lit >>> 1#32).setWidth 64).toNat < vs.phases.length
               rw [hv64_eq, hph_len]; exact hv_lt)
-          (by framecalc) fun phases' hph_len' m1 hm1 => ?_
+          (by fperm) fun phases' hph_len' m1 hm1 => ?_
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -847,7 +845,8 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                   array (t := i8) ctx.phasesPtr phases' ⋆
                   ArrSet h (propSearchArrs.filter (· ∉ assignSub)) vs ⋆ R))
                 (by unfold deactivateMem; simp only [array64_eq_array]
-                    rw [hm_ptrs.1, ← hvals_ptr]; framecalc using hm1_lvl)
+                    (iterate 3 fold_pk at hm1_lvl); dsimp only [vals1]
+                    rw [hm_ptrs.1, ← hvals_ptr]; fperm hm1_lvl)
                 fun hMem' fl' qp' qn' hpArr' ps' hMemPres hfl' hqp' hqn' hhp' hps' m2 hm2 => ?_
               clear hm1_lvl
               have hv64_tp_lt : ((lit >>> 1#32).setWidth 64).toNat < vs.trail_pos.length := by
@@ -864,7 +863,7 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                   array (t := i32) ctx.trailPtr vs.trail ⋆
                   AssignPostTail ctx hMem' h vs vals1 phases' assignLvl rsnWord
                     ((lit >>> 1#32).setWidth 64).toNat fl' qp' qn' hpArr' ps' assignSub R) m2 := by
-                unfold AssignPostTail; framecalc using hm2
+                unfold AssignPostTail; fperm hm2
               clear hm2
               sym =>
                 fsteps_nogrp
@@ -1031,8 +1030,8 @@ public theorem assignCoreExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Me
                       have hmv_eq : hMem'.values = ctx.valsPtr :=
                         (hmp_ptrs.1.trans hm_ptrs.1).trans hvals_ptr.symm
                       rw [hmv_eq] at hm_end
-                      rw [hlt_eq, hlvl_eq, hrsn_eq, htr_eq, htp_eq]
-                      framecalc using hm_end
+                      (iterate 2 fold_pk at hm_end)
+                      rw [hlt_eq, hlvl_eq, hrsn_eq, htr_eq, htp_eq]; fperm hm_end
 
 /-- Register state of the `7`-argument inner watch scan loop (`J_322`). -/
 public structure PropInnerState where

@@ -31,10 +31,12 @@ private theorem loadVal_dimacs_cur (d : KissatDimacs) (d_ptr : BitVec 64)
     (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (Eq (d.At d_ptr) ⋆ R) m) :
     loadVal m i64 (d_ptr + 16#64) = some d.cur := by
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 (d_ptr + 16#64) d.cur ⋆ F) m := by
-    framecalc using hm
-  obtain ⟨F, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hm_c : (bytes d_ptr d.toBytes ⋆ R) m := hm
+  rw [FC.bytes_slice d_ptr d.toBytes 16 8 (by rw [KissatDimacs.toBytes_length]; decide)
+    (by rw [KissatDimacs.toBytes_length]; decide), KissatDimacs.slice_cur] at hm_c
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64)
+    (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l,
+      Std.ExtHashMap.sep_comm_l] at hm_c; exact hm_c) (by decide)
 
 public theorem kissat_skip_clause_wp (Γ : Env)
     (hNL : Γ.Has "kissat_next_lit" kissatNextLitSpec) :
@@ -69,7 +71,8 @@ public theorem kissat_skip_clause_wp (Γ : Env)
             (loadVal mL i64 (d_ptr + 16#64)).getD 0#64 = cnf_ptr + BitVec.ofNat 64 j := by
           have hl := loadVal_dimacs_cur
             ({ d with cur := cnf_ptr + BitVec.ofNat 64 j, val := curVal })
-            d_ptr (bytes cnf_ptr bs ⋆ R) mL (by framecalc)
+            d_ptr (bytes cnf_ptr bs ⋆ R) mL
+            (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l] at hmL; exact hmL)
           rw [hl]; rfl
         sym =>
           fsteps_nogrp
@@ -117,7 +120,8 @@ public theorem kissat_skip_clause_wp (Γ : Env)
                             cur := cnf_ptr + BitVec.ofNat 64 j',
                             val := BitVec.ofNat 64 l }
                         have hl := loadVal_dimacs_cur d' d_ptr (bytes cnf_ptr bs ⋆ R) m'
-                          (by framecalc)
+                          (by rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l] at hm'
+                              exact hm')
                         rw [hl]; rfl
                       rw [hload_j, hload_j']; grind (instances := 0)
                   · ftactic =>

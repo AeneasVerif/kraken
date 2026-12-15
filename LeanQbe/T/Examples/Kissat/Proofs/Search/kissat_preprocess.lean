@@ -52,8 +52,7 @@ private theorem prepFrame_set_hdr
     (SearchPrepMem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   have hm1 : (SearchPrepMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchPrepMem
-    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
-    fperm hm
+    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]; fperm hm
   exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
     hm1) (by fperm)
@@ -264,7 +263,7 @@ public theorem prepScaleProbeTail_wp {Γ : Env}
       have hv4d : searchView (h4.set_probe_limit d1) = searchView h4 := rfl
       refine ⟨h4.set_probe_limit d1, ext4, vs4, R,
         searchHdrBounds_of_view hv4d hb4, arrLensOk_of_cfgEq rfl hl4,
-        prepFrame_set_hdr hF h4 (h4.set_probe_limit d1) hce4d (by framecalc),
+        prepFrame_set_hdr hF h4 (h4.set_probe_limit d1) hce4d (by fperm),
         fun d2 => ?_⟩
       let h4p := (h4.set_probe_limit d1).set_elim_limit d2
       have hv4 : searchView h4p = searchView h4 := rfl
@@ -278,7 +277,7 @@ public theorem prepScaleProbeTail_wp {Γ : Env}
           dsimp only [vals, Arg.val]
           apply hProbe
           refine ⟨F0, h4p, ext4, vs4, R, hm64, hb4p, hl4p, hsp4p, hcl4,
-            prepFrame_set_hdr hF h4 h4p rfl (by framecalc),
+            prepFrame_set_hdr hF h4 h4p rfl (by fperm),
             fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
           have hc_p := hc4.trans (.of_cfgEq hcp)
           have hflp_le := Nat.le_trans hflp hfl4
@@ -316,7 +315,7 @@ public theorem prepScaleProbeTail_wp {Γ : Env}
                     have hv5d : searchView (hp'.set_probe_limit e1) = searchView hp' := rfl
                     refine ⟨hp'.set_probe_limit e1, extp, vsp, R,
                       searchHdrBounds_of_view hv5d hbp, arrLensOk_of_cfgEq rfl hlp,
-                      prepFrame_set_hdr hF hp' (hp'.set_probe_limit e1) hce5d (by framecalc),
+                      prepFrame_set_hdr hF hp' (hp'.set_probe_limit e1) hce5d (by fperm),
                       fun e2 => ?_⟩
                     let h5p := (hp'.set_probe_limit e1).set_elim_limit e2
                     have hv5 : searchView h5p = searchView hp' := rfl
@@ -329,7 +328,7 @@ public theorem prepScaleProbeTail_wp {Γ : Env}
                           (fun x => absurd x (by decide))
                           (fun _ => ⟨searchSparseInv_of_view hv5 hspp, hclp⟩)
                           (fun x => absurd x (by decide))
-                          (prepFrame_set_hdr hF hp' h5p rfl (by framecalc))
+                          (prepFrame_set_hdr hF hp' h5p rfl (by fperm))
 
 private theorem prepPostCompact_wp {Γ : Env}
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (hF : CompactCfgFrame F)
@@ -392,7 +391,7 @@ public theorem prepSweep_wp {Γ : Env}
             ⟨hm6b, hcb.trans (.of_cfgEq rfl), searchHdrBounds_of_view hvb hbb,
               arrLensOk_of_cfgEq rfl hlb, searchSparseInv_of_view hvb hspb, hclb, hflb⟩, ?_⟩
           refine prepFrame_set_hdr hF hb_s hbf rfl ?_
-          framecalc
+          fperm
     · intro Jb hJb
       refine wp_while_state0
         (fun st : PrepLoopSt =>
@@ -594,8 +593,7 @@ private theorem prepPostProp_wp {Γ : Env}
                   swpSchedRegion h2 ⋆ F hp h2 ⋆ R)) m2 := by
             have hm2' := hm2
             rw [ArrSet.carve [.level, .values] (by decide) preprocessArrs_nodup (by decide)] at hm2'
-            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2'
-            framecalc using hm2'
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2'; fperm hm2'
           clear hm2 hm2_pre
           sym =>
             fsteps_nogrp
@@ -694,7 +692,7 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
               refine ret20 h1s ext1 vs1 _ hm61 (.of_cfgEq hcfg1)
                 (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1) hfl1
                 (h20_1 hr1_eq) (prepFrame_set_hdr hF h1 h1s rfl ?_)
-              framecalc
+              fperm
           · ftactic =>
               have hr1_eq : r1 = 10#64 := by assumption
               rw [hr1_eq]
@@ -703,7 +701,7 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
               refine ret10 h1s ext1 vs1 _ hm61 (.of_cfgEq hcfg1)
                 (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1) hfl1
                 (hex1 hr1_eq) (prepFrame_set_hdr hF h1 h1s rfl ?_)
-              framecalc
+              fperm
           · ftactic =>
               have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
                 rcases hr1 with rfl | rfl | rfl | rfl
@@ -719,7 +717,7 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
                 (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1) hfl1
                 (searchSparseInv_inconsistent_unsat hsp1s (by assumption))
                 (prepFrame_set_hdr hF h1 h1s rfl ?_)
-              framecalc
+              fperm
           · ftactic =>
               have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
                 rcases hr1 with rfl | rfl | rfl | rfl
@@ -742,7 +740,7 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
                 fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
                   hm2 => ?_⟩
               · refine prepFrame_set_hdr hF h1 h1s rfl ?_
-                framecalc
+                fperm
               have hcl2s : h2.cur_level = 0#64 := hcl2.trans hcl1
               have hc2 : CompactCfgCompat h0 h2 := hc1s.trans (.of_cfgEq hcfg2)
               have hfl2_le : h2.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hfl2 hfl1

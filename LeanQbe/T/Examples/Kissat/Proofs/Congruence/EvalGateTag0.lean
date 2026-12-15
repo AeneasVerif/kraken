@@ -365,7 +365,7 @@ private theorem ev_carve_scr_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
   change (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
     array (t := i32) h.tmp_lits vs.tmp_lits) ⋆
     (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m at hm1
-  framecalc using hm1
+  fperm hm1
 
 private theorem ev_pack_scr_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {s : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -384,7 +384,7 @@ private theorem ev_pack_scr_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
         ArrVals.get_set_self vs .scratch_buf s,
       show (vs.set .scratch_buf s).get .tmp_lits = vs.tmp_lits from
         ArrVals.get_set_ne (a := .scratch_buf) (b := .tmp_lits) vs (by decide) s]
-    framecalc using hm
+    fperm hm
   have hm2 := ev_overlay_heap (sub := [.scratch_buf, .tmp_lits]) (by decide) (by decide) rfl hm1
   dsimp only [EvHeap] at hm2 ⊢
   have heq : ArrSet h congEvalGateArrs
@@ -507,7 +507,7 @@ private theorem ev_write_pad_scr_wp (Γ : Env)
                   rw [List.getElem?_set_self (by omega),
                     List.getElem?_eq_getElem (by omega)]
                 · rw [List.getElem?_set_ne (by omega)]; exact hcp_k j (by omega)),
-              by framecalc using hm_new⟩
+              by rw [Nat.add_right_comm]; fperm hm_new⟩
         · ftactic =>
             have hk_eq : k.toNat = ua.toNat := by omega
             refine wp_loop_inv (ts := [i32])
@@ -555,7 +555,7 @@ private theorem ev_write_pad_scr_wp (Γ : Env)
                           · subst hrj; exact List.getElem?_set_self (by omega)
                           · rw [List.getElem?_set_ne (by omega)]
                             exact hpad_j r hr1 (by omega)),
-                        by framecalc using hm_new⟩
+                        by rw [Nat.add_right_comm]; fperm hm_new⟩
                   · ftactic =>
                       have hj_eq : j.toNat = p16_0.toNat := by omega
                       have htake_eq : (s'.drop (g.toNat + 2)).take ua.toNat =
@@ -624,7 +624,7 @@ private theorem ev_carve_tmp_vals {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
   change (Eq (h.At hp) ⋆ (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
     array (t := i8) h.values vs.values) ⋆
     (ArrSet h (congEvalGateArrs.filter (· ∉ [.tmp_lits, .values])) vs ⋆ R)) m at hm1
-  framecalc using hm1
+  fperm hm1
 
 private theorem ev_pack_tmp_vals {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {t : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -641,7 +641,7 @@ private theorem ev_pack_tmp_vals {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     rw [show (vs.set .tmp_lits t).get .tmp_lits = t from ArrVals.get_set_self vs .tmp_lits t,
       show (vs.set .tmp_lits t).get .values = vs.values from
         ArrVals.get_set_ne (a := .tmp_lits) (b := .values) vs (by decide) t]
-    framecalc using hm
+    fperm hm
   have hm2 := ev_overlay_heap (sub := [.tmp_lits, .values]) (by decide) (by decide) rfl hm1
   dsimp only [EvHeap] at hm2 ⊢
   have heq : ArrSet h congEvalGateArrs (cgOverlay [.tmp_lits, .values] (vs.set .tmp_lits t) vs) =
@@ -938,7 +938,7 @@ private theorem ev_tag0_dedup_wp (Γ : Env)
                           (fun j hj => hs' j (by rw [hua1] at hj; omega)),
                           (fun j hj => by
                             rw [hua1]; exact hc' j (by rw [hsi1] at hj; omega)),
-                          hm_pack_back (tmpd.set ua.toNat cur) (by framecalc using hm_new)⟩) ?_
+                          hm_pack_back (tmpd.set ua.toNat cur) (fperm% hm_new)⟩) ?_
               intro J854 hJ854
               sym =>
                 fsteps_nogrp
@@ -946,8 +946,7 @@ private theorem ev_tag0_dedup_wp (Γ : Env)
                     rename_i hc_ua
                     have hua_pos : 0 < ua.toNat := by simpa using hc_ua
                     have hum1_d : ua.toNat - 1 < tmpd.length := by omega
-                    have hcp : cur = tmpd[ua.toNat - 1]'hum1_d := by
-                      simpa [cur, hcur_tl] using hc
+                    have hcp : cur = tmpd[ua.toNat - 1]'hum1_d := by simpa [cur, hcur_tl] using hc
                     exact hLd (na.toNat - (si + 1).toNat) (ua, si + 1, ()) md
                       (by rw [hsi1]; omega)
                       ⟨rfl, tmpd, htl_d, by rw [hsi1]; omega, by rw [hsi1]; omega,
@@ -1197,7 +1196,7 @@ public theorem ev_tag0_wp (Γ : Env)
                             (vsi0.set .tmp_lits tmpl) ⋆ R))
                         refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
                         refine ⟨tmpl, R_sort, by omega,
-                          by dsimp only [R_sort]; framecalc using hm_tl,
+                          by dsimp only [R_sort]; fperm hm_tl,
                           fun tmps ms htl_s hperm_s _ hms => ?_⟩
                         have hm_p : EvHeap hi0 hp (vsi0.set .tmp_lits tmps) R ms :=
                           ev_set_single_heap (a := .tmp_lits) (by decide) rfl (v := tmps) (by
@@ -1214,7 +1213,7 @@ public theorem ev_tag0_wp (Γ : Env)
                               ArrSet.congr_vals fun a ha =>
                                 ArrVals.get_set_ne (a := .tmp_lits) (b := a) vsi0
                                   (by simpa using (List.mem_filter.mp ha).2) tmpl
-                            rw [← h_eq]; framecalc using hms)
+                            rw [← h_eq]; fperm hms)
                         obtain ⟨hsub_s, hfwd_s⟩ := t0_post_sort (htl_s.trans htl_l) htl_l
                           hna_le (Nat.le_trans (hcv_nat ▸ heff_cv) hcv_le) hperm_s hsub_l hfwd_l
                         sym =>
@@ -1255,8 +1254,7 @@ public theorem ev_tag0_wp (Γ : Env)
             have h1 := (htail_l il.toNat (Nat.le_refl _) hil_lt).trans
               (List.getElem?_eq_getElem hil_raw)
             rw [List.getElem?_eq_getElem hil_tl] at h1; exact Option.some.inj h1
-          have hrS_eq : rawS[il.toNat]'hil_rawS = substLit (raw[il.toNat]'hil_raw) := by
-            simp [rawS]
+          have hrS_eq : rawS[il.toNat]'hil_rawS = substLit (raw[il.toNat]'hil_raw) := by simp [rawS]
           have hr_lt : (rawS[il.toNat]'hil_rawS).toNat < 2 * h0.cur_vars.toNat := by
             simpa [List.getElem?_eq_getElem hil_rawS] using hrawS_lt il.toNat hil_lt
           have hr_vals' : (rawS[il.toNat]'hil_rawS).toNat < vsi0.values.length := by omega
@@ -1322,7 +1320,7 @@ public theorem ev_tag0_wp (Γ : Env)
                                     (fun j hj => hs' j (by rw [hna1] at hj; omega)),
                                     (fun k hk => by
                                       rw [hna1]; exact hn' k (by rw [hil1_32] at hk; omega)),
-                                    hpack_l _ (by framecalc using hm_new)⟩
+                                    hpack_l _ (fperm% hm_new)⟩
                               · ftactic =>
                                   have h1_val := t0_vals_1_of_nslt0_ne0 hil_rawS hr_vals' hrv_dom
                                     hnslt hc

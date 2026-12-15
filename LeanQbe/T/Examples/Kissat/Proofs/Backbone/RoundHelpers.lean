@@ -1201,8 +1201,7 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               rw [Lib.BvIndex.bv64_mul4_div4 (by pruned_omega), hfk_idx]
                             rw [arrSet_bbRound]; subst_vars
                             dsimp only [fl_new, rem]
-                            simp only [hfk_eq4] at *
-                            framecalc
+                            simp only [hfk_eq4] at *; fperm
                       · intro Jm hJm
                         sym =>
                           fsteps_nogrp
@@ -1218,7 +1217,7 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             ws1'.set (fo.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) rem =
                               ws1'.set fo.toNat rem := by
                           rw [hfo_idx]
-                        rw [arrSet_bbRound, ← hws1_eq]; subst_vars; framecalc
+                        rw [arrSet_bbRound, ← hws1_eq]; subst_vars; fperm
                       · rw [show fo + 1 = fo + 1#64 from rfl, hfo1]; omega
                       · rw [show fo + 1 = fo + 1#64 from rfl, hfo1]; exact h1
       · ftactic =>
@@ -1350,7 +1349,7 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               refine iht (kt + 1#64, ct + 1#64, ws1.set kt.toNat rem) _ (by dsimp only; omega)
                 ⟨by rw [hkt1, hct1]; omega, by rw [hct1]; omega, by simp [hws1],
                  by rwa [hkt1], by rwa [hct1], ?_⟩
-              rw [arrSet_bbRound, ← hws1_eq]; subst_vars; framecalc
+              rw [arrSet_bbRound, ← hws1_eq]; subst_vars; fperm
       · ftactic =>
           have hct_eq : ct.toNat = cand_n.toNat := by pruned_omega
           let vs_w : ArrVals := { vs with work_stk1 := ws1 }
@@ -1386,7 +1385,7 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 change (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
                   (0#64 : BitVec 64).toNat
                 rw [htp, hlp.1]; omega,
-              (by dsimp only [Arg.val]; framecalc using hmk'), fun vals_f mf hu hm_f => ?_⟩
+              (by dsimp only [Arg.val]; fperm hmk'), fun vals_f mf hu hm_f => ?_⟩
             let h_f := (h_cur.set_trail_end h0.trail_end).set_cur_level 0#64
             let vs_f : ArrVals := { vs_w' with values := vals_f }
             dsimp only [Arg.val] at hm_f
@@ -1434,7 +1433,7 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                      by simpa [huc_msk] using huc_le,
                      by simpa [huc_msk] using huc_ok⟩ ?_
                   rw [← ArrSet.congr_hdr hcfg_fin, ← hF hfr_fin]
-                  subst_vars; framecalc
+                  subst_vars; fperm
             · intro Jm hJm
               sym =>
                 fsteps_nogrp

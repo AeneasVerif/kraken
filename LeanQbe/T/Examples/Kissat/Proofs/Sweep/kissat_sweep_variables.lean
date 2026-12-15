@@ -438,21 +438,19 @@ private theorem vars_set_gu {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cur hp
 private theorem vars_ext {hp h vs R m} (a : ArrayFieldTag) (ha : a ∈ sweepVarsArrs)
     (atom : Mem 64 → Prop) (hat : arrAtom h a vs = atom) (hm : VarsMem hp h vs R m) :
     (Eq (h.At hp) ⋆ atom ⋆ ArrSet h (sweepVarsArrs.erase a) vs ⋆ R) m := by
-  dsimp only [VarsMem] at hm; rw [ArrSet.extract (a := a) ha, hat] at hm
-  fperm hm
+  dsimp only [VarsMem] at hm; rw [ArrSet.extract (a := a) ha, hat] at hm; fperm hm
 
 private theorem vars_carve {hp h vs R m} (sub : List ArrayFieldTag) (hsub : sub ⊆ sweepVarsArrs)
     (hnd : sub.Nodup) (hm : VarsMem hp h vs R m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆ (ArrSet h (sweepVarsArrs.filter (· ∉ sub)) vs ⋆ R)) m := by
-  dsimp only [VarsMem] at hm; rw [ArrSet.carve sub hsub sweepVarsArrs_nodup hnd] at hm
-  fperm hm
+  dsimp only [VarsMem] at hm; rw [ArrSet.carve sub hsub sweepVarsArrs_nodup hnd] at hm; fperm hm
 
 private theorem vars_arr_reasm {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {R : Mem 64 → Prop}
     {m : Mem 64} (a : ArrayFieldTag) (ha : a ∈ sweepVarsArrs) (hne : a ∉ sweepVarsArrs.erase a)
     (xs : List (Val a.elemTy)) (atom : Mem 64 → Prop) (hat : arrAtom h a (vs.set a xs) = atom)
     (hm : (Eq (h.At hp) ⋆ (atom ⋆ (ArrSet h (sweepVarsArrs.erase a) vs ⋆ R))) m) :
     VarsMem hp h (vs.set a xs) R m := by
-  rw [VarsMem, ArrSet.extract (a := a) ha, hat, ArrSet.set_of_not_mem hne xs]; framecalc
+  rw [VarsMem, ArrSet.extract (a := a) ha, hat, ArrSet.set_of_not_mem hne xs]; fperm
 
 private theorem vars_nlits_eq {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cur hp h₀ h vs) :
     (h.cur_vars <<< BitVec.signExtend 64 1#32).toNat = 2 * h.cur_vars.toNat := by
@@ -514,8 +512,7 @@ private theorem vars_k6_bounds {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       rw [hmv_n, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
       have hmax : L.maxV = kittenMaxVars h.scratch_cap.toNat := rfl
       rw [hmax] at hmv_le ⊢; omega)
-  have hbase : 1280 + 2 * L.mv32.toNat = L.k6Base := by
-    rw [hmv_n]; rfl
+  have hbase : 1280 + 2 * L.mv32.toNat = L.k6Base := by rw [hmv_n]; rfl
   refine ⟨hL, hmv_n, hmv_eq, hk6, hbase, ?_, ?_, ?_, ?_⟩ <;>
     · rw [hk6'] at *
       have h1 : (11#64 : BitVec 64).toNat = 11 := rfl
@@ -557,7 +554,7 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
     fun ok h' vs_s m' hfr' hb' hlen' hl0' hnd' _ hok1 hok0 hm' => ?_⟩
   let vs' := ArrVals.ofFn fun a => if a ∈ densePropArrs then vs_s a else vs a
   obtain ⟨hm_m', h_in, h_out⟩ := arrSet_merge_call densePropArrs_sub_sweepVars sweepVarsArrs_nodup
-    densePropArrs_nodup hfr'.hdr.cfg (vs_sub := vs_s) (R := R) (m := m') (by framecalc)
+    densePropArrs_nodup hfr'.hdr.cfg (vs_sub := vs_s) (R := R) (m := m') (by fperm)
   change VarsMem hp h' vs' R m' at hm_m'
   have hcfg : h.CfgEq h' := hfr'.hdr.cfg; have hcv : h'.cur_vars = h.cur_vars := hfr'.hdr.cur_vars
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -607,7 +604,7 @@ private theorem vars_count_occ_wp {Γ Q X F0 F_cur h vs hp R m}
   dsimp only [arrAtom] at hm'; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOcc
   refine ⟨h, vs.watch_vec, vs.watch_stk, _, occCountOk_of_layout hb hlit
     (hlens .watch_vec (by decide)) (hlens .watch_stk (by decide)) (vars_watch_layout dw),
-    by framecalc using hm', fun r => hk r hm⟩
+    by fperm hm', fun r => hk r hm⟩
 
 private theorem vars_trc_gu_upd {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cur hp h₀ h vs)
     (trc' gu' : List (BitVec 32)) (htrc : trc'.length = 2 * h.max_vars.toNat)
@@ -623,8 +620,7 @@ private theorem vars_trc_gu_upd {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cu
     hgu_o swpGuSchedLen (by decide) (by decide) (by decide)
   have h33 : gu'[swpGuHwm]? = vs.glue_used[swpGuHwm]? :=
     hgu_o swpGuHwm (by decide) (by decide) (by decide)
-  have hst2 := vars_set_gu hst1 hgu (by
-    rw [h23]; exact hst.slen)
+  have hst2 := vars_set_gu hst1 hgu (by rw [h23]; exact hst.slen)
   have htrc_eq : vs'.tarjan_reach = trc' :=
     (@ArrVals.get_set_ne (vs.set .tarjan_reach trc') .glue_used .tarjan_reach (by decide) gu').trans
       (@ArrVals.get_set_self vs .tarjan_reach trc')
@@ -1065,8 +1061,7 @@ private theorem vars_post_wp {Γ Q X F0 F_cur hp h₀ h vs nodes swept_cnt R m}
             sched' ⋆ R) m1) ?_ ?_
         · rintro _ m1 ⟨sched', hsch'_len, hm1⟩; rw [Blocks.get_here]
           have hm1_reg : (swpSchedRegion h ⋆ (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs vs ⋆ R)) m1 :=
-            swpSched_pack hst.khdr.toBounds hsch'_len (by
-              dsimp only [VarsMem] at hm1; fperm hm1)
+            swpSched_pack hst.khdr.toBounds hsch'_len (by dsimp only [VarsMem] at hm1; fperm hm1)
           rw [swpSchedRegion_cfgEq hcfg0] at hm1_reg
           have hm1_v : VarsMem hp h vs (swpSchedRegion h₀ ⋆ R) m1 := by
             unfold VarsMem; fperm hm1_reg
@@ -1163,8 +1158,7 @@ private theorem vars_eq_sched_wp {Γ Q X F0 F_cur hp h₀ h vs neq R R' m} {J_ne
     · ftactic =>
       have hei_z : (BitVec.setWidth 64 ei).toNat = ei.toNat := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans ei.isLt (by decide))]
-      have hei_lt : ei.toNat < h.cur_vars.toNat := by
-        have := ei.isLt; omega
+      have hei_lt : ei.toNat < h.cur_vars.toNat := by have := ei.isLt; omega
       have hei1 : (ei + 1#32).toNat = ei.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega)]
@@ -1579,8 +1573,7 @@ private theorem vars_init_repr_wp {Γ Q X F0 F_cur hp h₀ h vs nodes tlim R m}
           @ArrVals.get_set_ne vs .repr .tarjan_reach (by decide) rp
         have hsb' : vs'.scratch_buf = vs.scratch_buf :=
           @ArrVals.get_set_ne vs .repr .scratch_buf (by decide) rp
-        have hhwm' : VarsHwm h vs' := by
-          dsimp only [VarsHwm] at hhwm ⊢; rw [hgu', hsb']; exact hhwm
+        have hhwm' : VarsHwm h vs' := by dsimp only [VarsHwm] at hhwm ⊢; rw [hgu', hsb']; exact hhwm
         have hs' : SweepSchedList h.cur_vars.toNat vs'.glue_used vs'.tarjan_reach nodes := by
           rw [hgu', htr']; exact hs
         have hrp_inv : CongReprInv F_cur (2 * h.cur_vars.toNat) vs'.repr := by
@@ -1973,8 +1966,7 @@ private theorem vars_load_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim slen R 
       have hm_reg : (swpSchedRegion h ⋆ (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs st ⋆ R)) mp :=
         swpSched_pack hsti.khdr.toBounds hsch_len (by fperm hmpi)
       rw [swpSchedRegion_cfgEq hcfg0] at hm_reg
-      have hmp_v : VarsMem hp h st (swpSchedRegion h₀ ⋆ R) mp := by
-        unfold VarsMem; fperm hm_reg
+      have hmp_v : VarsMem hp h st (swpSchedRegion h₀ ⋆ R) mp := by unfold VarsMem; fperm hm_reg
       have h23_bd := hsti.gu_lt (i := (23#64 : BitVec 64).toNat) (by decide)
       have hmp_gu := vars_ext .glue_used (by decide) (array _ _) rfl hmp_v
       sym => fsteps_nogrp; ftactic =>
@@ -2079,8 +2071,7 @@ private theorem vars_init_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim R m}
         have hsb' : vs'.scratch_buf = vs.scratch_buf :=
           @ArrVals.get_set_ne vs .tarjan_reach .scratch_buf (by decide) trc
         have htr' : vs'.tarjan_reach = trc := @ArrVals.get_set_self vs .tarjan_reach trc
-        have hhwm' : VarsHwm h vs' := by
-          dsimp only [VarsHwm] at hhwm ⊢; rw [hgu', hsb']; exact hhwm
+        have hhwm' : VarsHwm h vs' := by dsimp only [VarsHwm] at hhwm ⊢; rw [hgu', hsb']; exact hhwm
         have hs' : SweepSchedList h.cur_vars.toNat vs'.glue_used vs'.tarjan_reach [] := by
           rw [hgu', htr']
           exact sweepSchedList_empty hf hl (fun u hu => (hinit u (by omega)).1)
@@ -2160,8 +2151,7 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
     have hgu_len' : gu'.length = 64 := by rw [hgu_eq]; simp only [List.length_set, hgu_len]
     have h23_eq : gu'[swpGuSchedLen]? = vs₀.glue_used[swpGuSchedLen]? := by
       rw [hgu_eq]; unfold swpGuSchedLen; flist
-    have h33_eq : gu'[swpGuHwm]?.getD 0#32 = 0xFFFFFFFF#32 := by
-      rw [hgu_eq]; unfold swpGuHwm; flist
+    have h33_eq : gu'[swpGuHwm]?.getD 0#32 = 0xFFFFFFFF#32 := by rw [hgu_eq]; unfold swpGuHwm; flist
     have h6_eq : gu'[swpGuFirst]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
       rw [hgu_eq]; unfold swpGuFirst; flist
     have h7_eq : gu'[swpGuLast]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by

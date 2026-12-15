@@ -125,7 +125,7 @@ public theorem sub_set_flags {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (L
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     hs.lm, hs.nodup, hs.refs, hs.gu23,
-    by fcarve [.flags]; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']; framecalc using hm'⟩
+    by fcarve [.flags]; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']; sep_perm using hm'⟩
 
 public theorem sub_set_occ {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m m' : Mem 64}
@@ -144,7 +144,7 @@ public theorem sub_set_occ {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (Lis
     hs.lm, hs.nodup, hs.refs, hs.gu23,
     by fcarve [.work_stk2, .watch_vec]
        dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-       framecalc using hm'⟩
+       sep_perm using hm'⟩
 
 public theorem sub_set_occ_trl {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m m' : Mem 64}
@@ -163,7 +163,7 @@ public theorem sub_set_occ_trl {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List 
     hs.lm, hs.nodup, hs.refs, hs.gu23,
     by fcarve [.trail, .work_stk2, .watch_vec]
        dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-       framecalc using hm'⟩
+       sep_perm using hm'⟩
 
 public theorem sub_set_ant_sz {F : FwdExtraFrame} (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -234,7 +234,7 @@ public theorem sub_clear_subsume_bit {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur :
         (fun _ hne => List.getElem?_set_ne hne.symm) hgb_eq),
     hs.lm, hnd', hrefs'.trans hs.refs, hs.gu23,
     by fcarve [.flags, .arena]; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-       framecalc using hm'⟩
+       sep_perm using hm'⟩
 
 /-! ## 4. One-Shot Callee Bridges (`SubsumeInv` → `SubsumeInv`) -/
 
@@ -252,6 +252,8 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hdm := hs.dense_nz hdm0
   have hlens := hs.lens
   have hm := hs.mem
+  fcarve [.values, .flags, .arena, .watch_vec, .watch_stk, .wsort] at hm
+  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hRec _ m _ X ?_)
   dsimp only [forwardReconnectIrredundantSpecWith, vals, Arg.val]
   refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, _,
@@ -259,7 +261,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hlens .values (by decide),
      hlens .flags (by decide), hlens .arena (by decide), hlens .watch_vec (by decide),
      hlens .watch_stk (by decide), hlens .wsort (by decide), hdm⟩,
-    hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, by framecalc using hm, ?_⟩
+    hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, fperm% hm, ?_⟩
   intro oom' wl' wu' ag' ni' nr' fl' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs'
     hsrch' hm'
   let h' := (((((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag').set_num_irred
@@ -283,7 +285,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
         fcarve [.values, .flags, .arena, .watch_vec, .watch_stk, .wsort]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-        framecalc using hm'⟩ rfl
+        sep_perm using hm'⟩ rfl
 
 public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -298,10 +300,11 @@ public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       (Arg.var hp, PUnit.unit) k) m := by
   have hlens := hs.lens
   have hm := hs.mem
+  rw [ArrSet.carve dedupBinsArrs (by decide) (by decide) (by decide)] at hm
   refine wp_call_of_spec _ _ (hDedup _ m _ X ?_)
   dsimp only [removeDuplicatedBinariesSpecWith, vals, Arg.val]
   refine ⟨h, F0, F_cur, vs, _, hs.bounds, by arr_lens_sub, hs.wit, hs.lm,
-    hs.frame.cur_level_zero, hs.dense_nz hdm0, by framecalc using hm, ?_⟩
+    hs.frame.cur_level_zero, hs.dense_nz hdm0, fperm% hm, ?_⟩
   intro ok h' vs' m' hfr' _ har' hb' hlen' hw' hlm' huns hm'
   let vs'' := ArrVals.ofFn fun a => if a ∈ dedupBinsArrs then vs' a else vs a
   have hcfg := hfr'.hdr.cfg
@@ -315,7 +318,7 @@ public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
      by change arenaClauseRefs vs.arena h'.arena_len.toNat = _; rw [hfr'.arena_len]; exact hs.refs,
      hs.gu23,
      by rw [← arrSet_merge_ofFn hcfg (sub := dedupBinsArrs) (by decide) (by decide) (by decide)]
-        framecalc using hm'⟩ huns
+        fperm hm'⟩ huns
 
 public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -330,10 +333,11 @@ public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Arg.var hp, PUnit.unit) k) m := by
   have hlens := hs.lens
   have hm := hs.mem
+  rw [ArrSet.carve denseUnitArrs (by decide) (by decide) (by decide)] at hm
   refine wp_call_of_spec _ _ (hFlush _ m _ X ?_)
   dsimp only [denseFlushUnitsSpecWithFwd, vals, Arg.val]
   refine ⟨h, F0, F_cur, vs, _, hs.bounds, by arr_lens_sub, hs.wit, hs.nodup,
-    hs.frame.cur_level_zero, hs.dense_nz hdm0, by framecalc using hm, ?_⟩
+    hs.frame.cur_level_zero, hs.dense_nz hdm0, fperm% hm, ?_⟩
   intro ok h' vs' m' hdp' hb' hlen' hw' hnd' hl0' huns hm'
   have hfr' := ForwardDenseFrame.of_denseFlushFrame hdp' hl0'
   have hcfg := hfr'.hdr.cfg
@@ -349,7 +353,7 @@ public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         rw [hdp'.arena_refs]; exact hs.refs,
      hs.gu23,
      by rw [← arrSet_merge_ofFn hcfg (sub := denseUnitArrs) (by decide) (by decide) (by decide)]
-        framecalc using hm'⟩ huns
+        fperm hm'⟩ huns
 
 public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -367,6 +371,8 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (Arg.var hp, PUnit.unit) k) m := by
   have hlens := hs.lens
   have hm := hs.mem
+  fcarve [.values, .flags, .arena, .red_refs, .scratch_buf] at hm
+  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hCol _ m _ X ?_)
   dsimp only [forwardCollectAndSortSpecWith, vals, Arg.val]
   refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.red_refs, vs.scratch_buf, _,
@@ -374,7 +380,7 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hlens .values (by decide),
      hlens .flags (by decide), hlens .arena (by decide), hlens .red_refs (by decide),
      hlens .scratch_buf (by decide)⟩,
-    hs.wit.arena, hs.nodup, hs.wit.srch_ok, by framecalc using hm, ?_⟩
+    hs.wit.arena, hs.nodup, hs.wit.srch_ok, fperm% hm, ?_⟩
   intro ncand ag' ni' nr' fl' ar' rr' scr' m' hcok' ha' hnd' hrefs' hsrch' hnc hrr hm'
   let h' := ((h.set_arena_garbage ag').set_num_irred ni').set_num_redundant nr'
   let vs' := { vs with flags := fl', arena := ar', red_refs := rr', scratch_buf := scr' }
@@ -393,7 +399,7 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
         fcarve [.values, .flags, .arena, .red_refs, .scratch_buf]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-        framecalc using hm'⟩ hnc hrr
+        sep_perm using hm'⟩ hnc hrr
 
 public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -408,12 +414,14 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Arg.var hp, PUnit.unit) k) m := by
   have hlens := hs.lens
   have hm := hs.mem
+  fcarve [.watch_vec, .watch_stk, .wsort] at hm
+  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hFl _ m _ X ?_)
   dsimp only [forwardFlushLargeSpecWith, vals, Arg.val]
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort, _,
     ⟨hs.bounds.max_vars_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le, hs.bounds.wlen_le,
      hlens .watch_vec (by decide), hlens .watch_stk (by decide), hlens .wsort (by decide)⟩,
-    (hs.denseWatches hdm0).layout, by framecalc using hm, ?_⟩
+    (hs.denseWatches hdm0).layout, fperm% hm, ?_⟩
   intro wlen' wu' wvec' wstk' wsort' m' hfok' _ _ hmode' hm'
   let h' := (h.set_wlen wlen').set_wusable wu'
   let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
@@ -432,7 +440,7 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
         fcarve [.watch_vec, .watch_stk, .wsort]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-        framecalc using hm'⟩ rfl
+        sep_perm using hm'⟩ rfl
 
 public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -449,10 +457,11 @@ public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       (Arg.var hp, Arg.var cr, PUnit.unit) k) m := by
   have hlens := hs.lens
   have hm := hs.mem
+  rw [ArrSet.carve checkClauseArrs (by decide) (by decide) (by decide)] at hm
   refine wp_call_of_spec _ _ (hChk _ m _ X ?_)
   dsimp only [forwardCheckClauseSpecWith, vals, Arg.val]
   refine ⟨h, F0, F_cur, vs, _, hs.bounds, by arr_lens_sub, hs.wit, hs.lm, hs.nodup,
-    hs.frame.cur_level_zero, hs.dense_nz hdm0, href, by framecalc using hm, ?_⟩
+    hs.frame.cur_level_zero, hs.dense_nz hdm0, href, fperm% hm, ?_⟩
   intro ok h' vs' m' hfr' hb' hlen' hw' hlm' hnd' hrefs' huns hgu23' hm'
   let vs'' := ArrVals.ofFn fun a => if a ∈ checkClauseArrs then vs' a else vs a
   have hcfg := hfr'.hdr.cfg
@@ -464,7 +473,7 @@ public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
      hlm', hnd', hrefs'.trans hs.refs,
      by change vs'.glue_used[23]? = vs0.glue_used[23]?; rw [hgu23']; exact hs.gu23,
      by rw [← arrSet_merge_ofFn hcfg (sub := checkClauseArrs) (by decide) (by decide) (by decide)]
-        framecalc using hm'⟩ rfl huns
+        fperm hm'⟩ rfl huns
 
 public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -481,6 +490,8 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hdm := hs.dense_nz hdm0
   have hlens := hs.lens
   have hm := hs.mem
+  fcarve [.flags, .arena, .watch_vec, .watch_stk, .wsort, .work_stk2] at hm
+  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hConn _ m _ X ?_)
   dsimp only [forwardConnectSubsumerSpecWith, vals, Arg.val]
   refine ⟨h, F_cur, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, vs.work_stk2, _,
@@ -488,7 +499,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hlens .flags (by decide),
      hlens .arena (by decide), hlens .watch_vec (by decide), hlens .watch_stk (by decide),
      hlens .wsort (by decide), hlens .work_stk2 (by decide), hdm⟩,
-    hs.wit.arena, hs.denseWatches hdm0, href, by framecalc using hm, ?_⟩
+    hs.wit.arena, hs.denseWatches hdm0, href, fperm% hm, ?_⟩
   intro oom' wl' wu' wvec' wstk' wsort' occ' m' hcok' hdw' hm'
   let h' := ((h.set_oom oom').set_wlen wl').set_wusable wu'
   let vs' :=
@@ -510,7 +521,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
         fcarve [.flags, .arena, .watch_vec, .watch_stk, .wsort, .work_stk2]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
-        framecalc using hm'⟩ rfl
+        sep_perm using hm'⟩ rfl
 
 public theorem sub_call_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -522,11 +533,12 @@ public theorem sub_call_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.call (as := [i64, i32]) "kissat_arena_next"
       (Arg.var hp, Arg.var cr, PUnit.unit) k) m := by
   have hm := hs.mem
+  fcarve [.arena] at hm; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm
   refine wp_call_of_spec _ _ (hNext _ m _ X ?_)
   dsimp only [arenaNextSpecWith, vals, Arg.val]
   exact ⟨h, vs.arena, _,
     ⟨hs.bounds.arena_len_le, hs.lens .arena (by decide), by
       have := hs.bounds.arena_cap_lt; unfold dimacsBound at this; omega⟩,
-    by framecalc using hm, hK⟩
+    fperm% hm, hK⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

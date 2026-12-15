@@ -344,7 +344,7 @@ private theorem cg_attach_step_wp (Γ : Env)
   have hncr_ref := cg_arenaClauseRefs_next_or_end hsta.core.witness.arena hap_mem
   have hm_ar : (Eq (ha.At hp) ⋆ array (t := i32) ha.arena vsa.arena ⋆
       ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa ⋆ R) ma := by
-    rw [cg_carve_arena] at hma; framecalc
+    rw [cg_carve_arena] at hma; fperm
   rw [har_e, hval_e]
   dsimp only [cg_attach_step_expr]
   sym =>
@@ -353,9 +353,9 @@ private theorem cg_attach_step_wp (Γ : Env)
         refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
         refine ⟨ha, vsa.arena, ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa ⋆ R,
           cg_arenaOk_of_dense hsta.core.bounds har_len, ?_, ?_⟩
-        · framecalc using hm_ar
+        · fperm hm_ar
         · have hm_back : (Eq (ha.At hp) ⋆ ArrSet ha congAllArrs vsa ⋆ R) ma := by
-            rw [cg_carve_arena]; framecalc using hm_ar
+            rw [cg_carve_arena]; fperm hm_ar
           clear hma hm_ar
           let hdr := vsa.arena[ap.toNat]'hap0
           have hap2_n : (ap + 2).toNat = ap.toNat + 2 := by bv_alg
@@ -462,7 +462,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                         array (t := i32) hb.arena vsb.arena ⋆
                                         ArrSet hb (congAllArrs.filter (· ∉ [.arena])) vsb ⋆ R)
                                         mp := by
-                                      rw [cg_carve_arena] at hmp; framecalc
+                                      rw [cg_carve_arena] at hmp; fperm
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
@@ -487,7 +487,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                               ArrSet hb watchPushArrs vsb ⋆
                                               (ArrSet hb (congAllArrs.filter
                                                 (· ∉ watchPushArrs)) vsb ⋆ R)) mp := by
-                                            rw [cg_carve_watchPush] at hmp; framecalc using hmp
+                                            rw [cg_carve_watchPush] at hmp; fperm hmp
                                           have hcl_ar : vsb.arena[(ap + 3 +
                                               pk.setWidth 64).toNat]'hpk_ar =
                                               vsb.arena[(ap.toNat + 3 + pk.toNat)]'(by
@@ -513,7 +513,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                               unfold ModeWatchesInv at hwt
                                               simpa [hstb.core.dense_nonzero] using hwt
                                             exact hwt'.layout
-                                          · framecalc using hmp_wp
+                                          · fperm hmp_wp
                                           · let h' := pushWatchHdr hb wlen' wu'
                                             let vs_wp := ((vsb.set .watch_vec wvec').set
                                               .watch_stk wstk').set .wsort wsort'
@@ -541,8 +541,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                                     (· ∉ watchPushArrs)) vsb :=
                                                 ArrSet.congr_hdr
                                                   (rfl : (pushWatchHdr hb wlen' wu').CfgEq hb)
-                                              rw [hres_eq]
-                                              fperm [FullHdr.At] hmp'
+                                              rw [hres_eq]; fperm [FullHdr.At] hmp'
                                             clear hmp'
                                             have hpk1_le : (pk + 1).toNat ≤ sz.toNat := by
                                               rw [hpk1]; exact hpk_lt
@@ -570,14 +569,14 @@ private theorem cg_attach_step_wp (Γ : Env)
                                                   refine ⟨h'.set_oom 1#64, vs', hcb',
                                                     hst_oom.hdr.arena_len, hpr, hst_oom, ?_⟩
                                                   rw [ArrSet.congr_hdr (h := h'.set_oom 1#64)
-                                                    (h' := h') rfl]; fold_pk; framecalc
+                                                    (h' := h') rfl]; fold_pk; fperm
                                       · ftactic =>
                                           exact ⟨hb, vsb, hcfg.trans hcb, halb.trans hal, hpb,
                                             hstb, hmp⟩
                           · have hm_ar1 : (Eq (ha.At hp) ⋆ array (t := i32) ha.arena vsa.arena ⋆
                                 ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa ⋆ R) ms := by
                               dsimp only at hms
-                              rw [cg_carve_arena] at hms; framecalc using hms
+                              rw [cg_carve_arena] at hms; fperm hms
                             clear hms
                             sym =>
                               fsteps_nogrp
@@ -602,8 +601,9 @@ private theorem cg_attach_step_wp (Γ : Env)
                                 have hm_mg : (Eq (h_mg.At hp) ⋆
                                     ArrSet h_mg congAllArrs vs_mg ⋆ R) m_mg := by
                                   rw [cg_carve_arena, hres_mg, har_g]
-                                  dsimp only [h_mg, vs_mg, ArrVals.set]; rw [hsz_e]; fold_pk
-                                  framecalc
+                                  dsimp only [h_mg, vs_mg, ArrVals.set]; rw [hsz_e]
+                                  fold_pk at hm_mg0
+                                  fperm hm_mg0
                                 clear hm_ar1 hm_mg0
                                 refine wp_join_group (ts := [])
                                   (fun () mj => ∃ hb, hb.CfgEq h0 ∧ hb.arena_len = h0.arena_len ∧
@@ -626,7 +626,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                             hal, hst_i, ?_⟩
                                           rw [ArrSet.congr_hdr (h := h_mg.set_num_irred
                                             (h_mg.num_irred - 1#64)) (h' := h_mg) rfl]
-                                          fold_pk; framecalc
+                                          fold_pk; fperm
                                       · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
                       · intro Jsat hJsat
                         refine wp_loop_inv (ts := [i32])
@@ -643,7 +643,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                               array (t := i8) ha.values vsa.values ⋆
                               ArrSet ha (congAllArrs.filter (· ∉ [.arena, .values])) vsa ⋆ R)
                               mk := by
-                            rw [cg_carve_attach] at hmk; framecalc
+                            rw [cg_carve_attach] at hmk; fperm
                           clear hmk
                           sym =>
                             fsteps_nogrp
@@ -652,8 +652,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                                 have hlt64 : ap.toNat + 3 + pk.toNat < 2 ^ 64 := by omega
                                 have hpk_n : (ap + 3 + pk.setWidth 64).toNat =
                                     ap.toNat + 3 + pk.toNat := by bv_alg
-                                have hpk_ar : ap.toNat + pk.toNat + 3 < vsa.arena.length := by
-                                  omega
+                                have hpk_ar : ap.toNat + pk.toNat + 3 < vsa.arena.length := by omega
                                 have hpk1 : (pk + 1).toNat = pk.toNat + 1 := by
                                   have := sz.isLt; bv_alg
                                 refine wp_join_group (ts := []) (fun () m =>
@@ -671,11 +670,11 @@ private theorem cg_attach_step_wp (Γ : Env)
                                     fsteps_nogrp
                                     all_goals
                                       ftactic =>
-                                        rw [cg_carve_attach]; framecalc
+                                        rw [cg_carve_attach]; fperm
                             · ftactic =>
                                 have hmk_back : (Eq (ha.At hp) ⋆ ArrSet ha congAllArrs vsa ⋆ R)
                                     mk := by
-                                  rw [cg_carve_attach]; framecalc
+                                  rw [cg_carve_attach]; fperm
                                 exact hmk_back
                   · ftactic => exact ⟨ha, vsa, hcfg, hal, ⟨rfl, rfl⟩, hsta, hm_back⟩
                   · ftactic => exact ⟨ha, vsa, hcfg, hal, ⟨rfl, rfl⟩, hsta, hm_back⟩
@@ -865,7 +864,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
       have hm_fl : (Eq (hf.At hp) ⋆ array (t := i32) hf.watch_vec vsf.watch_vec ⋆
           array (t := i32) hf.watch_stk vsf.watch_stk ⋆
           ArrSet hf (congAllArrs.filter (· ∉ [.watch_vec, .watch_stk])) vsf ⋆ R) mf := by
-        rw [cg_carve_flush] at hmf; framecalc
+        rw [cg_carve_flush] at hmf; fperm
       have hwv_e : h5.watch_vec = hf.watch_vec :=
         show h5.cfg.watch_vec = hf.cfg.watch_vec from congrArg FullHdrCfg.watch_vec hcfgf
       have hws_e : h5.watch_stk = hf.watch_stk :=
@@ -1029,7 +1028,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                   rw [hwq1]
                                                   simpa only [hwoff_n] using hstep.2.2.2),
                                                 ?_⟩
-                                              framecalc
+                                              rename_i hm_s; fold_pk at hm_s; fperm hm_s
                                       · ftactic =>
                                           have hw0_z : (wstk1[wp.toNat]'hwp_arr) &&&
                                               2147483648 = 0 := by bv_alg
@@ -1106,7 +1105,9 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                   ftactic =>
                                                     refine ⟨wstk1, Nat.le_refl _, by bv_alg, hwl1,
                                                       fun _ _ => rfl, ?_⟩
-                                                    rw [← hq5_eq, ← hwv1_idx]; framecalc)
+                                                    rw [← hq5_eq]; dsimp only [woff]
+                                                    rename_i hm_s; fold_pk at hm_s
+                                                    fperm hm_s)
                                               fun Jf (wq2, ()) mw2 ⟨wstk2, hq2_lo, hq2_end, hwl2,
                                                 hkeep2, hmw2⟩ ihf => by
                                                 by_cases hq2_lt : wq2.toNat < wend.toNat
@@ -1127,7 +1128,8 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                             rw [List.getElem?_set_ne (by omega)]
                                                             exact hkeep2 idx (by omega),
                                                           ?_⟩
-                                                        framecalc
+                                                        rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                                                        fperm hm_s
                                                 · sym =>
                                                     fsteps_nogrp
                                                     ftactic =>
@@ -1157,7 +1159,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                         hst', hlm_f, ?_⟩
                                                       rw [cg_carve_flush, cg_flush_arrset_eq]
                                                       dsimp only [ArrVals.set]
-                                                      fold_pk; framecalc
+                                                      fold_pk; sep_perm
                                         · ftactic =>
                                             have hq_ge : wend.toNat ≤ wq.toNat := by
                                               rw [hwend_v]; omega
@@ -1178,12 +1180,12 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                               (2 * li.toNat + 1) (BitVec.ofNat 32 new_sz) wstk1
                                             have hhdr_id : hf.set_wusable hf.wusable = hf := rfl
                                             rw [hhdr_id] at hres_e
-                                            rw [hres_e, ← hq5_eq, ← hwv1_idx]
-                                            dsimp only [ArrVals.set]
-                                            fold_pk; framecalc
+                                            rw [hres_e, ← hq5_eq]
+                                            dsimp only [ArrVals.set, woff]
+                                            rename_i hm_s; fold_pk at hm_s; fperm hm_s
                       · ftactic =>
                           have hmf' : (Eq (hf.At hp) ⋆ ArrSet hf congAllArrs vsf ⋆ R) mf := by
-                            rw [cg_carve_flush]; framecalc using hm_fl
+                            rw [cg_carve_flush]; fperm hm_fl
                           exact ⟨hf, vsf, hcfgf, hli1 ▸ Nat.succ_le_of_lt (hcv_f ▸ hli_lt), hlm_f,
                             hstf, hmf'⟩
       · have hli_eq_nl : li.toNat = nlits.toNat := by
@@ -1194,7 +1196,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             have hmf' : (Eq (hf.At hp) ⋆ ArrSet hf congAllArrs vsf ⋆ R) mf := by
-              rw [cg_carve_flush]; framecalc using hmf
+              rw [cg_carve_flush]; sep_perm using hmf
             refine wp_join_group (ts := [])
               (fun () md => ∃ hd vsd, vsd.lit_mark = vs5.lit_mark ∧
                 CongCoreState F0 F_cur congAllArrs h0 hd vs0 vsd ∧
@@ -1210,7 +1212,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                     refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDefrag
                     have hm_df : (Eq (hf.At hp) ⋆ ArrSet hf watchPushArrs vsf ⋆
                         (ArrSet hf (congAllArrs.filter (· ∉ watchPushArrs)) vsf ⋆ R)) mf := by
-                      rw [cg_carve_watchPush] at hmf'; framecalc using hmf'
+                      rw [cg_carve_watchPush] at hmf'; fperm hmf'
                     refine ⟨hf, vsf, ArrSet hf (congAllArrs.filter (· ∉ watchPushArrs)) vsf ⋆ R,
                       cg_watchHdrBounds_of_denseHdr hstf.core.bounds,
                       (fun _ ha => hstf.arr_lens _ (watchPushArrs_sub_all ha)),
@@ -1234,7 +1236,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                         have hres_e : ArrSet h' (congAllArrs.filter (· ∉ watchPushArrs)) vsf =
                             ArrSet hf (congAllArrs.filter (· ∉ watchPushArrs)) vsf :=
                           ArrSet.congr_hdr (rfl : h'.CfgEq hf)
-                        rw [hres_e]; fold_pk; framecalc
+                        rw [hres_e]; fold_pk; fperm
                       sym =>
                         fsteps_nogrp
                         ftactic => exact ⟨h', vs', hlm_d, hst', hmd_all⟩

@@ -56,7 +56,7 @@ public theorem kissat_tumble_finish_wp (Γ : Env) :
         refine hQ h.extend_len vs m0 hl (fun hlt => absurd hlt hno) (fun _ => ⟨rfl, rfl⟩) ?_
         rw [hid]
         dsimp only [TumbleFinishMem, ArrSet, tumbleFinishArrs, List.map, ArrSet.sepL, arrAtom]
-        framecalc using hm0
+        fperm hm0
     · ftactic =>
         have htum : h.d.mv.toNat < h.extend_cap.toNat := by bv_omega
         sym =>
@@ -75,7 +75,7 @@ public theorem kissat_tumble_finish_wp (Γ : Env) :
                   fsteps_nogrp
                   ftactic =>
                     refine ⟨vs.frame_dec, vs.extend_stk, Nat.zero_le _, hfdl0, hesl0, ?_⟩
-                    framecalc using hm0)
+                    fperm hm0)
               (by
                 rintro _ ⟨e, ⟨⟩⟩ m1 ⟨fd1, ext1, he_le, hfdl1, hesl1, hm1⟩ ih
                 rw [Blocks.get_here]
@@ -105,7 +105,7 @@ public theorem kissat_tumble_finish_wp (Γ : Env) :
                                   rename_i m_s1 pk1 _ hpk1 hm_s1 m_s2 pk2 _ hpk2 hm_s2
                                   exact ⟨pk2, pk1,
                                     (by change (e + 1#64).toNat ≤ h.d.mv.toNat; rw [he1_eq]; omega),
-                                    by omega, by omega, by framecalc using hm_s2⟩
+                                    by omega, by omega, fperm% hm_s2⟩
                           · intro _ _
                             sym =>
                               fsteps_nogrp
@@ -143,7 +143,6 @@ public theorem kissat_tumble_finish_wp (Γ : Env) :
                             rfl
                           have hexp :
                               (h.set_extend_len (h.d.mv + 1#64)).extend_stk = h.extend_stk := rfl
-                          rw [hfr, hexp, hev]
-                          framecalc)
+                          rw [hfr, hexp, hev]; fperm)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

@@ -159,10 +159,8 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
                  ⟨wvec3', hwv3',
                   fun w hw1 hw2 d hd => hzero3' w hw1 (by erw [hv3_1] at hw2; exact hw2) d hd,
                   hpres3', ?_⟩
-               have heq_w' : wvec3_raw = wvec3' := by
-                 rw [heq_w, h_c, h_b, h_a]
-               rw [← heq_w']
-               fperm hm3')
+               have heq_w' : wvec3_raw = wvec3' := by rw [heq_w, h_c, h_b, h_a]
+               rw [← heq_w']; fperm hm3')
       · ftactic =>
           have := st3.hle
           have hv3_eq : st3.v3.toNat = old_cv.toNat := by omega
@@ -257,8 +255,7 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
              i = j → wvec2[i]'hi = wvec2[j]'hj := by
          rintro _ _ _ _ rfl; rfl
        have hw0_eq :
-           wvec2[(st2_v <<< (2 : Nat) * 4#64).toNat / 4]'(by
-             rw [h4v_m4]; exact h4v_bds.1) = w0 :=
+           wvec2[(st2_v <<< (2 : Nat) * 4#64).toNat / 4]'(by rw [h4v_m4]; exact h4v_bds.1) = w0 :=
          h_wvec2_eq _ h4v_bds.1 h4v_m4
        have hw1_eq :
            pk_a[((st2_v <<< (2 : Nat) + 1#64) * 4#64).toNat / 4]'(by
@@ -281,9 +278,7 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
          erw [hw1_eq]
          rw [h_a]
          erw [hw0_eq, h4nv_m4, h4nv1_m4, h4nv2_m4, h4nv3_m4]
-       exact ⟨wvec2', hwv2', hhi2', hmap2', by
-         rw [← heq_wv']
-         fperm hm2'⟩)
+       exact ⟨wvec2', hwv2', hhi2', hmap2', by rw [← heq_wv']; fperm hm2'⟩)
 
 set_option framecalc.canonAddr false in
 private theorem kissat_compact_binaries_loop2 {Γ : Env} {Q : Post []} {X : XPost}
@@ -536,8 +531,7 @@ private theorem kissat_compact_binaries_loop1 {Γ : Env} {Q : Post []} {X : XPos
             bv64_shl1_bv_toNat (by omega)
           have h2l1_eq : (st1.l <<< (1 : BitVec 64) + 1#64).toNat = 2 * st1.l.toNat + 1 :=
             bv64_shl1_add1_toNat (by omega)
-          have h2l_lt : (st1.l <<< (1 : BitVec 64)).toNat < wvecL.length := by
-            rw [h2l_eq]; omega
+          have h2l_lt : (st1.l <<< (1 : BitVec 64)).toNat < wvecL.length := by rw [h2l_eq]; omega
           have h2l1_lt : (st1.l <<< (1 : BitVec 64) + 1#64).toNat < wvecL.length := by
             rw [h2l1_eq]; omega
           let off0 := watchOff wvecL st1.l.toNat
@@ -581,8 +575,7 @@ private theorem kissat_compact_binaries_loop1 {Γ : Env} {Q : Post []} {X : XPos
                          (hwatL ol (by omega) hol)
                      · have hweq : wvec_raw = wvec' := by
                          rw [heq_w]; dsimp only [wvec']; erw [h2l_m4]
-                       rw [← hweq]
-                       fperm hm')
+                       rw [← hweq]; fperm hm')
             · ftactic =>
                 have hsz_pos : 0 < sz0 := by grind
                 clear hc
@@ -656,7 +649,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
   unfold Func.wp
   rw [binsPrologueSub_eq]
-  refine bins_prologue_wp (by framecalc using hm) ?_
+  refine bins_prologue_wp (fperm% hm) ?_
   refine wp_congr_expr
     (e₂ := binsLoop1Full hp old_cv ncv (old_cv <<< (1 : BitVec 64))
       h.values h.level h.work_stk1 h.watch_vec h.watch_stk)
@@ -674,11 +667,11 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
     Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
       array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
       array (t := i32) h.watch_stk wstkL ⋆ R
-  refine bins_nb_store_wp (by framecalc using hmL) fun m0 hm0 => ?_
+  refine bins_nb_store_wp (fperm% hmL) fun m0 hm0 => ?_
   clear hmL
   have hm0_l2 : (array (t := i32) h.work_stk1 ws1 ⋆
       array (t := i32) h.watch_vec wvecL ⋆ R_tail) m0 := by
-    unfold R_tail; framecalc using hm0
+    unfold R_tail; fperm hm0
   clear hm0
   refine wp_congr_expr
     (e₂ := binsTailLoop2 old_cv ncv h.work_stk1 h.watch_vec)
@@ -689,7 +682,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
   clear hm0_l2
   have hm2_l3 : (array (t := i32) h.watch_vec wvec2 ⋆
       (array (t := i32) h.work_stk1 ws1 ⋆ R_tail)) m2 := by
-    framecalc using hm2
+    fperm hm2
   clear hm2
   refine wp_congr_expr
     (e₂ := binsLoop3Sub old_cv ncv h.watch_vec)
@@ -701,7 +694,6 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
   have hbin3 := compactBins_finalize hbij hlayL hhi3 hmap3 hpreL
   refine hQ wuL (kept >>> (1 : Nat)) wvec3 wstkL m3
     (hwv3.trans hwv_len.symm) (hwsL.trans hws_len.symm) hbin3 ?_
-  unfold R_tail at hm3
-  framecalc using hm3
+  unfold R_tail at hm3; fperm hm3
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

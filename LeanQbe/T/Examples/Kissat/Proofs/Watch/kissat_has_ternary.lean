@@ -473,7 +473,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                 (array (t := i8) h.values vs.values ⋆
                                   array (t := i32) h.arena vs.arena ⋆
                                   array (t := i32) h.watch_stk vs.watch_stk ⋆ R_ht) m0 :=
-                              ⟨_, by framecalc using hmem0⟩
+                              ⟨_, by fperm hmem0⟩
                             clear hmem0
                             rw [Blocks.get_here]; dsimp only
                             have hlt_w : p < vs.watch_stk.length ∨ p = off + mnN := by omega

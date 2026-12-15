@@ -316,7 +316,7 @@ private theorem cg_step_wkl_wp (Γ : Env)
       m_pre := by
   have hm_wkl : (Eq (h_r.At hp) ⋆ ArrSet h_r congEvalGateArrs vs_r ⋆
       (ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R)) m_pre := by
-    rw [cg_carve_worklist] at hm_pre; framecalc using hm_pre
+    rw [cg_carve_worklist] at hm_pre; fperm hm_pre
   refine wp_join_group (ts := [.bool])
     (fun (e', ()) mb => ∃ hb vsb, CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb ∧
       CongLitMarksClear hb.max_vars.toNat vsb.lit_mark ∧
@@ -365,7 +365,7 @@ private theorem cg_step_wkl_wp (Γ : Env)
               have hre : ArrSet hw (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r =
                   ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r :=
                 (ArrSet.congr_hdr hcfgw).symm
-              rw [hre]; framecalc
+              rw [hre]; fperm
             by_cases hr20 : r = 20#64
             · sym =>
                 fsteps_nogrp
@@ -487,8 +487,8 @@ private theorem cg_worklist_ctrl_exit_wp (Γ : Env)
         hgates_r hlay_r hht_r hJ_out
       rw [h_eq_arr]
       dsimp only [h_r, vs_r, scr_c, ArrVals.set]
-      rw [← hco1, ← hco2, ← hco3, ← hco4, ← hco5, ← hco6, ← hco7, ← hco8, ← hco9]
-      framecalc
+      rename_i hm_s; (iterate 10 fold_pk at hm_s)
+      fperm hm_s
 
 private theorem cg_worklist_ctrl_wp (Γ : Env)
     (hWork : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
@@ -533,7 +533,7 @@ private theorem cg_worklist_ctrl_wp (Γ : Env)
   have har_d0 := hsta.arr_lens .scratch_buf (by decide)
   have hm_scr : (Eq (ha.At hp) ⋆ array (t := i32) ha.scratch_buf vsa.scratch_buf ⋆
       ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa ⋆ R) ma := by
-    rw [cg_carve_scr] at hma; framecalc
+    rw [cg_carve_scr] at hma; fperm
   unfold cg_worklist_ctrl_expr
   refine wp_loop_inv (ts := [i64])
     (fun (k, ()) m7 => ∃ scr7 : List (BitVec 32),
@@ -567,7 +567,7 @@ private theorem cg_worklist_ctrl_wp (Γ : Env)
                   · subst ht_k; rw [List.getElem?_set_self hidx_lt]
                   · rw [List.getElem?_set_ne (by omega)]; exact hclr7 t (by omega),
                 ?_⟩
-              framecalc
+              rename_i hm_s; fold_pk at hm_s; fperm hm_s
       · sym =>
           fsteps_nogrp
           ftactic =>
@@ -727,8 +727,7 @@ private theorem cg_occ_bkt_wp (Γ : Env)
           refine ⟨fun hc1 => ⟨fun hc2 => ⟨fun hc3 => ⟨fun hc4 => ?_,
             fun _ => hJ5 () m3 hm3⟩, fun _ => hJ5 () m3 hm3⟩,
             fun _ => hJ5 () m3 hm3⟩, fun _ => hJ5 () m3 hm3⟩
-          have hsh1 : (occ_bkt <<< 1#64).toNat ≤ 4194304 := by
-            simpa [BitVec.ule] using hc1
+          have hsh1 : (occ_bkt <<< 1#64).toNat ≤ 4194304 := by simpa [BitVec.ule] using hc1
           have hsh3_bv : (((occ_bkt <<< 1#64) * 19#64 + inq_words) + 12#64).toNat ≤
               rem_occ.toNat := by simpa [BitVec.ule] using hc3
           have hsh_mul19 : (((occ_bkt <<< 1#64) * 19#64 + inq_words) + 12#64).toNat =

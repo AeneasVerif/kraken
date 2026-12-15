@@ -187,14 +187,14 @@ private theorem flSeedBox_to_push {hp : BitVec 64} {h h1 : FullHdr} {ext : List 
     (Eq (h1.At hp) ⋆ array (t := i8) h.mark vs1.mark ⋆ array (t := i32) h.level vs1.level ⋆
       array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
       (array (t := i32) h.arena vs1.arena ⋆ FlPushTail hp h h1 ext vs1 F R)) m := by
-  unfold FlSeedBox FlFocusMem at hm; unfold FlPushTail; exact by framecalc using hm
+  unfold FlSeedBox FlFocusMem at hm; unfold FlPushTail; fperm hm
 
 private theorem flSeedBox_to_aml {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
     {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FlSeedBox hp h h1 ext vs1 F R m) :
     (array (t := i32) h.arena vs1.arena ⋆ array (t := i32) h.level vs1.level ⋆
       array (t := i8) h.mark vs1.mark ⋆ FlScanTail hp h h1 ext vs1 F R) m := by
-  unfold FlSeedBox FlFocusMem at hm; unfold FlScanTail FlPushTail; exact by framecalc using hm
+  unfold FlSeedBox FlFocusMem at hm; unfold FlScanTail FlPushTail; fperm hm
 
 private theorem fl_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)} {vs vs1 : ArrVals}
@@ -233,8 +233,7 @@ private theorem fl_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut :
   rw [hF12] at hm
   unfold FlSeedBox FlFocusMem
   dsimp only [vs2, h2]
-  rw [flRest_set_mark_ws1]
-  exact by framecalc using hm
+  rw [flRest_set_mark_ws1]; fperm hm
 
 public theorem fl_seed_bin_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -392,7 +391,7 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                         hF hw0 hcl1 hoka (by omega) hmrk0 hlvl_pos
                                         (hc1_to ▸ hm_t1 (by simpa only [hc1_to] using hlvl_pos))
                                         (hc1_to ▸ hconfl2.2 (hc1_to ▸ hlv1_cl))
-                                        (by framecalc)
+                                        (by fperm)
                                     have hu2_eq : (u1 + 1).toNat =
                                         (flIdxs (vsa.mark.set (c1.toNat / 2) 1#8) vs.trail
                                           h.trail_end.toNat).length := by
@@ -488,7 +487,7 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                     hF hw0 hcl1 hok0 (by omega) hmrk0 hlvl_pos
                                     (hc0_to ▸ hm_t0 (by simpa only [hc0_to] using hlvl_pos))
                                     (hc0_to ▸ hconfl2.1 (hc0_to ▸ hlv0_cl))
-                                    (by framecalc)
+                                    (by fperm)
                                 exact ⟨_, _, by change (0#64 + 1#64).toNat ≤ _; change 1 ≤ _; omega,
                                   hoka, by rw [hlen_a, hfl0_nil]; rfl, hc0_in, hm1'⟩
                         · ftactic =>
@@ -892,7 +891,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                                               (m := m2) hF hw0 hcl1 hoki hlit_lt hmrk0
                                               hlvl_pos (hlit_trail hlvl_pos)
                                               (hconfl2 _ hlit_mem hlv_cl)
-                                              (by framecalc)
+                                              (by fperm)
                                           have hcovi2 := fun q hq =>
                                             (hcovi q hq).elim Or.inl fun hm => Or.inr (hpres2 q hm)
                                           have hcov2 := fl_take_succ_list _ hlit_ll _ hcovi2

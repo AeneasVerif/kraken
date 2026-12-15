@@ -1148,7 +1148,7 @@ private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       have hk2_eq : (sz3 + cnt.setWidth 64).toNat = watchSize vs3.watch_vec lit.toNat + cnt.toNat :=
         by clear hctx hp3 hm8; bv_alg
       exact ⟨by omega, by omega, wstk_d, hlen_d, hlt_d, ha0_d, ha1_d,
-        by unfold PushStkTail; exact by framecalc using hm8⟩
+        by unfold PushStkTail; fperm hm8⟩
   · intro _ k2 mF ⟨hlo, hk2_le, wstk_f, hlen_f, hcp_f, ha0_f, ha1_f, hmF⟩ _
     clear hm8
     rw [Blocks.get_here]
@@ -1159,7 +1159,7 @@ private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
           dsimp only [id]; have hk2_lt : k2.toNat < ncap2.toNat := by assumption
           (try subst_vars); exact push_slow_fill_step_bv hp3.st
             (by rcases hc12 with h | h <;> omega) hfit3 hlo hk2_lt hlen_f hcp_f ha0_f ha1_f
-            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by framecalc)
+            (p_dst := h3.wlen.toNat + (id k2).toNat) rfl (by fperm)
       · ftactic =>
           unfold PushStkTail at hmF
           dsimp only [FullHdr.At] at hmF
@@ -1170,7 +1170,7 @@ private theorem push_slow_caseD_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
               (try subst_vars); exact push_slow_caseD_fin_bv hctx.post hp3.eq hp3.st hlit hc12
                 hctx.w0_ok hctx.w1_ok hsz3 hsz_cnt hfit3 hinv_fin hlen_f hcp_f ha0_f ha1_f
                 (wu' := h3.wusable + sz3 + (ncap2 - (sz3 + BitVec.setWidth 64 cnt)))
-                (by framecalc)
+                (by fperm)
 
 private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {hp : BitVec 64} {lit w0 w1 cnt : BitVec 32}
@@ -1306,7 +1306,7 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     sym => fsteps_nogrp; ftactic =>
       refine ⟨Nat.zero_le _, vs3.watch_stk, by omega, wpush_reloc_init _ _ _ _ _,
         by rw [← ha3.1, ← ha3.2.1, ← ha3.2.2] at hm7
-           unfold PushStkTail; exact by framecalc using hm7⟩
+           unfold PushStkTail; fperm hm7⟩
   · intro _ k mK ⟨hk_le, wstk_k, hlen_k, hinv_k, hmK⟩ _; clear hm7; rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -1319,7 +1319,7 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (try subst_vars); exact push_slow_reloc_step_bv hp3.st hlit (ncap := ncap2)
             (p_dst := h3.wlen.toNat + (id k).toNat) (p_off := off3.toNat + (id k).toNat)
             (hoff_bd := by dsimp only [id]; omega) hfit3 (by omega) hk_lt hlen_k hinv_k rfl
-            (by dsimp only [id]; omega) (by framecalc)
+            (by dsimp only [id]; omega) (by fperm)
       · ftactic =>
           clear hmK
           unfold PushStkTail at *
@@ -1338,13 +1338,13 @@ private theorem push_slow_caseD_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
                   have hp1 := congrArg (· + 1) hp0
                   (try subst_vars); exact push_slow_write2_witness hlen_k (by omega) hp0 hp1 hcnt2
-                    (by framecalc)
+                    (by fperm)
               · ftactic =>
                   have hne2 : cnt.toNat ≠ 2 := by clear hctx hp3; bv_alg
                   have hp0 : sz3.toNat + h3.wlen.toNat =
                       h3.wlen.toNat + watchSize vs3.watch_vec lit.toNat := by omega
                   (try subst_vars); exact push_slow_write1_witness w1 hlen_k (by omega) hp0 hne2
-                    (by framecalc)
+                    (by fperm)
           rintro _ ⟨⟩ m8 ⟨wstk_d, hlen_d, hlt_d, ha0_d, ha1_d, hm8⟩; rw [Blocks.get_here]
           sym => fsteps_nogrp; ftactic =>
             exact push_slow_caseD_fill_wp hctx hlit hc12 hp3 ha3 hsz3 hsz_cnt hfit3

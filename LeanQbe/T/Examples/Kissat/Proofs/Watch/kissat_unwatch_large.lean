@@ -880,7 +880,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                     exact unwatchLarge_tail_end_post (m := m) hb hlen hlay hlit_lt
                                       h2l h2l1 rfl rfl hoff_eq hsz_eq (by omega)
                                       ⟨rfl, hq0_ge, hq0_le, hq0_fn, hq0_cr⟩ hq0_lt hinvF hpF
-                                      hpk1 hpk2 hpk3 (by framecalc using hm_end) hQ
+                                      hpk1 hpk2 hpk3 (fperm% hm_end) hQ
                               · intro Js₄ hJ₄
                                 sym =>
                                   fsteps_nogrp
@@ -956,7 +956,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                 · intro Js₂ hJ₂
                   have hm_sh : (array (t := i32) h.watch_stk vs.watch_stk ⋆
                       UnwShiftTail hp h vs R) m := by
-                    unfold UnwShiftTail; exact by framecalc using hm
+                    unfold UnwShiftTail; fperm hm
                   clear hm hQ
                   sym =>
                     fsteps_nogrp
@@ -988,7 +988,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
         · intro Js hJ
           obtain ⟨R_stk, hm_stk⟩ : ∃ R_stk : Mem 64 → Prop,
               (array (t := i32) h.watch_stk vs.watch_stk ⋆ R_stk) m :=
-            ⟨_, by framecalc using hm⟩
+            ⟨_, fperm% hm⟩
           clear hm hQ
           sym =>
             fsteps_nogrp
@@ -1096,8 +1096,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                           (unwatchLarge_scan_bwd_hit hpb_ge2 hpb_le (by omega) hcref_nb
                             hc_eq hbd_fn)
                     · ftactic =>
-                        have hc : vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by
-                          assumption
+                        have hc : vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by assumption
                         rw [hoff_eq] at hc
                         obtain ⟨hsh_le, haddr, haddr'⟩ := unwatchLarge_bwd_addr pb off sz
                           (vs.watch_stk[pb.toNat - 1]'(by omega))
@@ -1105,8 +1104,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                           (by rw [← hsz_eq]; exact BitVec.isLt _) hc hpb_le
                         first | (rw [haddr]; omega) | (rw [haddr']; omega)
                     · ftactic =>
-                        have hc : vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by
-                          assumption
+                        have hc : vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by assumption
                         rw [hoff_eq] at hc
                         have hne_w : vs.watch_stk[pb.toNat - 1]'(by omega) ≠ cref := by assumption
                         have hst := unwatchLarge_bwd_step_inv (m := m)
@@ -1117,8 +1115,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                     · ftactic =>
                         rw [hend_eq]
                         have hnot_lt : ¬ off + 2 ≤ pb.toNat := by
-                          have hnot : ¬ vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by
-                            omega
+                          have hnot : ¬ vs.watch_vec[2 * lit.toNat].toNat + 2 ≤ pb.toNat := by omega
                           rw [← hoff_eq]; exact hnot
                         exact hB (BitVec.ofNat 64 (off + sz), pb) m
                           (unwatchLarge_end_qinv (by omega) hpb_ge hnot_lt hbd_fn hpost_p)

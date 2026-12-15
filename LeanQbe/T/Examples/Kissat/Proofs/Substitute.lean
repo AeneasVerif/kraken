@@ -111,8 +111,7 @@ private theorem tarjanSccCall_of_spec :
     (substHdrBounds_of_denseFrame hfr { hb.dense with } hb) hlen' hsp'
     (denseWatchLargeOk_congr hwat rfl rfl rfl rfl rfl rfl rfl)
     hl0 rfl hr_le hus hrep (fun hpre l hl => hpre l hl) rfl ?_
-  dsimp only [substEmpFrame] at hm2 ⊢
-  framecalc using hm2
+  dsimp only [substEmpFrame] at hm2 ⊢; rwa [Std.ExtHashMap.sep_assoc]
 
 private theorem substElimVarsCall_of_spec :
     (substElimVarsCallSpecWith substEmpFrame).Le substElimVarsSpec := by
@@ -151,8 +150,7 @@ private theorem substElimVarsCall_of_spec :
     { witness := hw''
       lit_mark_zero := fun l hl => by rw [hlm'']; exact hsp.lit_mark_zero l (hmv ▸ hl)
       arena_nodup := by rw [e_ar]; exact hcore'.arena_nodup
-      last_learned := by
-        rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      last_learned := by rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
       first_red_ok := by
         rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hcore'.dense_zero }
@@ -161,8 +159,7 @@ private theorem substElimVarsCall_of_spec :
     (by rw [hrp'']; exact hrep') hfail
     (fun hpre l hl => by rw [e_ws, e_wv]; exact hnol hpre l hl)
     (by rw [hgu'']; exact hgu) ?_
-  dsimp only [substEmpFrame] at hm2 ⊢
-  framecalc using hm2
+  dsimp only [substEmpFrame] at hm2 ⊢; rwa [Std.ExtHashMap.sep_assoc]
 
 private theorem substBinsCall_of_spec :
     (substBinsCallSpecWith substEmpFrame).Le substBinsSpec := by
@@ -199,8 +196,7 @@ private theorem substBinsCall_of_spec :
     { witness := hw''
       lit_mark_zero := by rw [hlm'']; exact hrw'.lit_mark_zero
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
-      last_learned := by
-        rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq har' hsp.last_learned
+      last_learned := by rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq har' hsp.last_learned
       first_red_ok := by
         rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' har' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
@@ -209,8 +205,7 @@ private theorem substBinsCall_of_spec :
     hrw'.core.cur_level_zero hfl' (by rw [hrp'']; exact hrep') hfail
     (fun hok hoom l hl => by rw [e_ws, e_wv]; exact hnol hok hoom l hl)
     (by rw [hgu'']; exact hgu) ?_
-  dsimp only [substEmpFrame] at hm2 ⊢
-  framecalc using hm2
+  dsimp only [substEmpFrame] at hm2 ⊢; rwa [Std.ExtHashMap.sep_assoc]
 
 private theorem substClausesCall_of_spec :
     (substClausesCallSpecWith substEmpFrame).Le substClausesSpec := by
@@ -248,8 +243,7 @@ private theorem substClausesCall_of_spec :
     { witness := hw''
       lit_mark_zero := by rw [hlm'']; exact hrw'.lit_mark_zero
       arena_nodup := by rw [e_ar]; exact hrw'.core.arena_nodup
-      last_learned := by
-        rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
+      last_learned := by rw [e_ar, hll'']; exact lastLearnedWf_of_refs_eq hrefs' hsp.last_learned
       first_red_ok := by
         rw [FirstReducibleOk, e_ar]; exact firstReducibleOk_of_refs_eq hfrd' hrefs' hsp.first_red_ok
       dense_zero := hrw'.core.dense_zero }
@@ -258,8 +252,7 @@ private theorem substClausesCall_of_spec :
     hrw'.core.cur_level_zero hfl' (by rw [hrp'']; exact hrep') hfail
     (fun hpre l hl => by rw [e_ws, e_wv]; exact hnol hpre l hl)
     (by rw [hgu'']; exact hgu) ?_
-  dsimp only [substEmpFrame] at hm2 ⊢
-  framecalc using hm2
+  dsimp only [substEmpFrame] at hm2 ⊢; rwa [Std.ExtHashMap.sep_assoc]
 
 public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := by
   intro Γ hDeps hOwn

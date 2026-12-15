@@ -73,27 +73,27 @@ private theorem dedup_carve_assign (h : FullHdr) (vs : ArrVals) :
 
 private theorem dedup_sep_to_assign {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ P2) ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m :=
-  ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  ⟨fun h => fperm% h, fun h => fperm% h⟩
 
 private theorem dedup_perm_dup_in {Ws Lm Fl Va Hdr Wv Rest Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Ws ⋆ Lm ⋆ Fl ⋆ (Va ⋆ (Hdr ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R))) m) :
-    (Hdr ⋆ Fl ⋆ Va ⋆ (Ws ⋆ Lm ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R)) m := by framecalc using h
+    (Hdr ⋆ Fl ⋆ Va ⋆ (Ws ⋆ Lm ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R)) m := fperm% h
 
 private theorem dedup_perm_dup_out {Hdr Fl Va Ws Lm Wv Rest Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Fl ⋆ Va ⋆ (Ws ⋆ Lm ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R)) m) :
-    (Ws ⋆ Lm ⋆ Fl ⋆ (Va ⋆ (Hdr ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R))) m := by framecalc using h
+    (Ws ⋆ Lm ⋆ Fl ⋆ (Va ⋆ (Hdr ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R))) m := fperm% h
 
 private theorem dedup_perm_outer_p {Hdr Wv Ws Lm Fl Va Rest Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Wv ⋆ Ws ⋆ Lm ⋆ Fl ⋆ Va ⋆ Rest ⋆ Fh ⋆ R) m) :
-    (Ws ⋆ Lm ⋆ Fl ⋆ (Va ⋆ (Hdr ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R))) m := by framecalc using h
+    (Ws ⋆ Lm ⋆ Fl ⋆ (Va ⋆ (Hdr ⋆ Wv ⋆ Rest ⋆ Fh ⋆ R))) m := fperm% h
 
 private theorem dedup_perm_outer_l {Hdr Wv Ws Lm Fl Va Rest Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Hdr ⋆ Wv ⋆ Ws ⋆ Lm ⋆ Fl ⋆ Va ⋆ Rest ⋆ Fh ⋆ R) m) :
-    (Wv ⋆ Fl ⋆ (Hdr ⋆ Ws ⋆ Lm ⋆ Va ⋆ Rest ⋆ Fh ⋆ R)) m := by framecalc using h
+    (Wv ⋆ Fl ⋆ (Hdr ⋆ Ws ⋆ Lm ⋆ Va ⋆ Rest ⋆ Fh ⋆ R)) m := fperm% h
 
 private theorem dedup_perm_outer_l_un {Wv Fl Hdr Ws Lm Va Rest Fh R : Mem 64 → Prop} {m : Mem 64}
     (h : (Wv ⋆ Fl ⋆ (Hdr ⋆ Ws ⋆ Lm ⋆ Va ⋆ Rest ⋆ Fh ⋆ R)) m) :
-    (Hdr ⋆ Wv ⋆ Ws ⋆ Lm ⋆ Fl ⋆ Va ⋆ Rest ⋆ Fh ⋆ R) m := by framecalc using h
+    (Hdr ⋆ Wv ⋆ Ws ⋆ Lm ⋆ Fl ⋆ Va ⋆ Rest ⋆ Fh ⋆ R) m := fperm% h
 
 private theorem dedup_rest_congr_set {h h' : FullHdr} {vs vs' : ArrVals}
     (hcfg : h.CfgEq h') (hrest : ∀ a, a ∉ dedupDirectArrs → vs' a = vs a) :
@@ -1044,7 +1044,7 @@ private theorem dedup_keep_bin_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
           (dedup_bin_keep_inv hoff_q hq_p hp_lt hq_ws hwsP hlmP hflP houtP hprefP hrem_p1 hlmInvP
             hul' hbin0 hne0 (hot_eq ▸ hot_lt) (hot_eq ▸ hent0) hp1_n hq1_n wstk'_h
             (by rw [lm'_h, hot_eq, bv32_and_7fffffff_toNat])
-            (by unfold DedupHeap; framecalc using hm2))
+            (by unfold DedupHeap; fperm hm2))
   · intro _ hU1
     sym =>
       fsteps_nogrp
@@ -1162,12 +1162,12 @@ private theorem dedup_two_flags_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · fsteps_nogrp
         · ftactic =>
             rename_i m3 fl3 fl3_h _ hm3
-            exact ⟨fl3, by rw [fl3_h, List.length_set]; exact hlen2, by framecalc using hm3⟩
+            exact ⟨fl3, by rw [fl3_h, List.length_set]; exact hlen2, fperm% hm3⟩
         · ftactic => exact ⟨fl2, hlen2, hm2⟩
     · fsteps_nogrp
       · ftactic =>
           rename_i m2 fl2 fl2_h _ hm2
-          exact ⟨fl2, by rw [fl2_h, List.length_set], by framecalc using hm2⟩
+          exact ⟨fl2, by rw [fl2_h, List.length_set], fperm% hm2⟩
       · ftactic => exact ⟨fl1, rfl, hm1⟩
 
 private theorem dedup_dup_flags_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -1194,7 +1194,7 @@ private theorem dedup_dup_flags_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
             rename_i m1 nb1 hm1
             exact hTwo nb1 m1 J0 hm1 fun mD hd => hJ0 mD hd
         · fsteps_nogrp
-          · ftactic => exact ⟨hD.num_binary - 1#64, by framecalc⟩
+          · ftactic => exact ⟨hD.num_binary - 1#64, by fperm⟩
           · ftactic => exact ⟨hD.num_binary, hmP⟩
       · ftactic => exact hSkip hmP
 
@@ -1230,7 +1230,7 @@ private theorem dedup_shrink_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     ftactic =>
       rename_i _ pk pk_h _ _ mU hmU
       subst pk_h
-      exact hCont mU (by framecalc using hmU)
+      exact hCont mU (fperm% hmU)
 
 private theorem dedup_post_p_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
     (F : FwdExtraFrame) (hF : FwdFrameOk F)
@@ -1302,7 +1302,7 @@ private theorem dedup_post_p_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
   have hmC2_shrk :
       (Eq ((hL.set_num_binary nbP).At hp) ⋆ array (t := i32) h0.watch_vec vsL.watch_vec ⋆
         R_shrk) mC2 := by
-    dsimp only [R_shrk]; framecalc using hmC2
+    dsimp only [R_shrk]; fperm hmC2
   refine dedup_shrink_hdr_wp h2l1_n h2l1_lt (by omega) hmC2_shrk fun mU hmU => ?_
   have hsliceC := denseWatchSliceOk_relocate
     (fun k hk => hprefC (offv.toNat + k) (by omega) (by omega)) hprefP
@@ -1322,7 +1322,7 @@ private theorem dedup_post_p_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
       have hwu_eq : (hL.set_num_binary nbP).wusable = hL.wusable := rfl
       rw [hwu_eq] at hmU
       dsimp only [R_shrk, wu', wvec'] at hmU ⊢
-      framecalc using hmU)
+      fperm hmU)
   have hlmU : LitMarksClear hU.max_vars.toNat vsU.lit_mark := by
     change LitMarksClear hL.max_vars.toNat lmC; rw [hmvL]; exact hlm_clear
   refine wp_join_state0 (α := FullHdr × ArrVals)
@@ -1359,7 +1359,7 @@ private theorem dedup_occ_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · fsteps_nogrp
       ftactic =>
         rename_i _ pk1 pk1_h hpk1 _ mP2 pk2 pk2_h _ hmP2
-        exact hDone pk1 pk2 mP2 (by rw [hpk1]; exact hp1_ws) pk1_h pk2_h (by framecalc using hmP2)
+        exact hDone pk1 pk2 mP2 (by rw [hpk1]; exact hp1_ws) pk1_h pk2_h (fperm% hmP2)
 
 private theorem dedup_bin_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {nlits wstkPtr lmPtr flPtr q p1 : BitVec 64} {ul : Bool} {w0 : BitVec 32}
@@ -1403,7 +1403,7 @@ private theorem dedup_bin_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         fsteps_nogrp
         ftactic =>
           rename_i m2 wstk' wstk'_h _ hm2
-          subst wstk'_h; framecalc using hm2
+          subst wstk'_h; fperm hm2
       · fsteps_nogrp
         · fjoin (fun (qB, ulB, ()) mB => Jp (p1, qB, ulB, ()) mB)
           · ftactic =>
@@ -1779,7 +1779,7 @@ private theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                 refine dedup_two_flags_wp
                   (by rw [hflP]; exact hmv_lt) (by rw [hva_len]; omega)
                   (by rw [hflP, ← hfl_len]; exact hl_fl_lt) hot_fl_lt hl_val_lt hot_val
-                  (by framecalc using hm1)
+                  (fperm% hm1)
                   fun fl' mD hfl' hmD => by
                     rw [hFnb] at hmD
                     exact hJ0 mD (hJb q ul mD
@@ -1788,7 +1788,9 @@ private theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                          hwsP, hlmP, hfl'.trans hflP, houtP, hprefP, hrem_p1, hlmInvP, hulP,
                          by
                            unfold DedupHeap DedupPValsHdrBox DedupHdrRestBox
-                           exact dedup_perm_dup_out (by framecalc using hmD)⟩)))
+                           have hnb : (hL.set_num_binary nbP).set_num_binary nb1 =
+                             hL.set_num_binary nb1 := rfl
+                           rw [hnb] at hmD; exact dedup_perm_dup_out (fperm% hmD)⟩)))
               (fun _ =>
                 hJb q ul mP
                   (hNextP q ul nbP wstkP lmP flP mP

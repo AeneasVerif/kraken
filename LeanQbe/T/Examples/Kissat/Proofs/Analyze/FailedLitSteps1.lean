@@ -84,14 +84,14 @@ private theorem flRsnBox_to_push {hp : BitVec 64} {h h1 : FullHdr} {ext : List (
     (Eq (h1.At hp) ⋆ array (t := i8) h.mark vs1.mark ⋆ array (t := i32) h.level vs1.level ⋆
       array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
       (array (t := i32) h.arena vs1.arena ⋆ FlRsnPushTail hp h h1 ext vs1 F R)) m := by
-  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnPushTail; exact by framecalc using hm
+  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnPushTail; fperm hm
 
 private theorem flRsnBox_to_aml {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
     {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FlRsnBox hp h h1 ext vs1 F R m) :
     (array (t := i32) h.arena vs1.arena ⋆ array (t := i32) h.level vs1.level ⋆
       array (t := i8) h.mark vs1.mark ⋆ FlRsnScanTail hp h h1 ext vs1 F R) m := by
-  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnScanTail FlRsnPushTail; exact by framecalc using hm
+  unfold FlRsnBox FlFocusMem at hm; unfold FlRsnScanTail FlRsnPushTail; fperm hm
 
 private theorem fl_rsn_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t' : Nat}
     {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)} {vs vs1 : ArrVals}
@@ -129,8 +129,7 @@ private theorem fl_rsn_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t'
   rw [hF12] at hm
   unfold FlRsnBox FlFocusMem
   dsimp only [vs2, h2]
-  rw [flRest_set_mark_ws1]
-  exact by framecalc using hm
+  rw [flRest_set_mark_ws1]; fperm hm
 
 /-! ## 2. Trail Scan Helper (`flFindLitExpr`, `fl_find_lit_wp`) -/
 
@@ -187,7 +186,7 @@ public theorem fl_find_lit_wp {Γ Q X}
   have htrl_lp : vs_lp.trail = vs.trail := by rw [hok_lp.vals]
   obtain ⟨R_find, hm_find⟩ : ∃ R_find : Mem 64 → Prop,
       (array (t := i32) h.trail vs_lp.trail ⋆ array (t := i8) h.mark vs_lp.mark ⋆ R_find) m1 :=
-    ⟨_, by dsimp only [FlFocusMem] at hm1; exact by framecalc using hm1⟩
+    ⟨_, by dsimp only [FlFocusMem] at hm1; fperm hm1⟩
   clear hm1
   dsimp only [flFindLitExpr]
   refine wp_loop_inv (ts := [i64])
@@ -477,7 +476,7 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                             fl_rsn_lit_step (hp := hp) (ext := ext) (R := R) (m := m3)
                               hF hw0 hcl1 hok1 (by omega) hot_lt hmrk0 hlvl_pos
                               ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ ⟨m_ot, by omega, hm_ot_eq⟩
-                              (by framecalc)
+                              (by fperm)
                           have hu1 : (unres + 1).toNat = unres.toNat + 1 := by
                             have : (1 : BitVec 64).toNat = 1 := rfl; bv_omega
                           exact ⟨_, _, hok2, rfl, by rw [hu1, hunres_t'_s, hlen2],
@@ -937,7 +936,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                                           (by omega) hot_lt hmrk0 hlvl_pos
                                                           ⟨m_ot, hm_ot_lt, hm_ot_eq⟩
                                                           ⟨m_ot, by omega, hm_ot_eq⟩
-                                                          (by framecalc)
+                                                          (by fperm)
                                                       have hpres_all := fun l hl =>
                                                         hpres2 l (hpresj l hl)
                                                       have hcovj2 := fun q hq =>

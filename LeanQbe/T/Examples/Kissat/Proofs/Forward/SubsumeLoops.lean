@@ -94,8 +94,7 @@ public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}
     have hrest : ArrSet h (forwardSubArrs.filter (· ∉ subFlRrArArrs)) vs' =
         ArrSet h (forwardSubArrs.filter (· ∉ subFlRrArArrs)) vs :=
       ArrSet.congr_vals fun a ha => by
-        have hnot : a ∉ subFlRrArArrs := by
-          simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+        have hnot : a ∉ subFlRrArArrs := by simpa [List.mem_filter] using (List.mem_filter.mp ha).2
         cases a <;> first | rfl | exact absurd (by decide) hnot
     rw [hrest]; simp only [subFlRrArArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
     exact sub_sep_arr3.mpr hm'
@@ -104,8 +103,7 @@ public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}
   have hrest2 : ArrSet h (forwardSubArrs.filter (· ∉ subFlagsArrs)) vs' =
       ArrSet h (forwardSubArrs.filter (· ∉ subFlagsArrs)) vs :=
     ArrSet.congr_vals fun a ha => by
-      have hnot : a ∉ subFlagsArrs := by
-        simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+      have hnot : a ∉ subFlagsArrs := by simpa [List.mem_filter] using (List.mem_filter.mp ha).2
       cases a <;> first | rfl | exact absurd (by decide) hnot
   rw [hrest2] at hmem1; simp only [subFlagsArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hmem1
   exact sub_set_flags hs hfl' (sub_sep_arr1.mp hmem1)
@@ -1057,7 +1055,7 @@ private theorem sub_init_occ_wp (Γ : Env) (Q : Post [i64]) (X : XPost)
             ftactic =>
               rename_i m' occ' _ hocc'_len hm'
               refine hJ (li + 1, occ') m' (by dsimp only; rw [hli1]; omega)
-                ⟨by rw [hli1]; omega, hocc'_len.trans hlen, by framecalc using hm'⟩
+                ⟨by rw [hli1]; omega, hocc'_len.trans hlen, fperm% hm'⟩
       · ftactic => exact hCont occ m hlen hm
 
 public theorem sub_init_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1192,7 +1190,7 @@ private theorem sub_sync_prop_occ_wp (Γ : Env) (Q : Post [i64]) (X : XPost)
                         fsteps_nogrp
                         ftactic =>
                           rename_i m' occ' _ hocc'_len hm'
-                          exact hIf occ' m' ⟨hocc'_len.trans hlen, by framecalc using hm'⟩
+                          exact hIf occ' m' ⟨hocc'_len.trans hlen, fperm% hm'⟩
                   · ftactic => exact hIf occ m ⟨hlen, hm⟩
       · ftactic => exact hCont occ m hlen hm
 
