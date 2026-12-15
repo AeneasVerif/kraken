@@ -24,6 +24,8 @@ Also provides:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T.Examples.Quartz
 
@@ -38,6 +40,10 @@ abbrev QVarCtx (var1 var2 : QType → Type) :=
 /-- Paired PHOAS function context for relational parametricity. -/
 abbrev QFnCtx (fn1 fn2 : QType → QType → Type) :=
   List (Σ sig : QType × QType, fn1 sig.1 sig.2 × fn2 sig.1 sig.2)
+
+end
+
+public section
 
 /-! ## 2. Inductive Parametricity Relations (`QExprRel`, `QEExprRel`, `QFnsRel`) -/
 
@@ -145,6 +151,10 @@ inductive QFnsRel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Ty
                  QEExprRel [⟨a, (x1, x2)⟩] Γf (body1 x1) (body2 x2)) :
       QFnsRel Γf (.retFn fnH argH body1) (.retFn fnH argH body2)
 
+end
+
+@[expose] public section
+
 /-! ## 3. Closed PHOAS Well-Formedness Predicates -/
 
 /-- Closed PHOAS well-formedness of a polymorphic `QExpr`. -/
@@ -170,9 +180,11 @@ end
 public section
 
 private theorem mem_cons_mono {α : Type} {Γ Γ' : List α} (h : ∀ p, p ∈ Γ → p ∈ Γ') (x : α) :
-    ∀ p, p ∈ x :: Γ → p ∈ x :: Γ'
-  | _, .head _ => .head _
-  | _, .tail _ hp => .tail _ (h _ hp)
+    ∀ p, p ∈ x :: Γ → p ∈ x :: Γ' := by
+  intro p hp
+  cases hp with
+  | head => exact .head _
+  | tail _ hp' => exact .tail _ (h _ hp')
 
 theorem QExprRel.mono {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {Γv Γv' : QVarCtx var1 var2} {Γf Γf' : QFnCtx fn1 fn2}
@@ -249,7 +261,7 @@ theorem QFnsRel.bindClosed {var1 var2 : QType → Type} {fn1 fn2 : QType → QTy
     {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
     (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
     QFnsRel Γf (bindQFns (sub var1 fn1) c1) (bindQFns (sub var2 fn2) c2) :=
-  QFnsRel.bindWeak (hsub var1 var2 fn1 fn2) (fun _ h => nomatch h) hc
+  QFnsRel.bindWeak (hsub var1 var2 fn1 fn2) (fun _ h => absurd h (List.not_mem_nil)) hc
 
 /-! ### Preservation of Relational Parametricity Under AST Rewrites & `QEExpr.pack` -/
 
@@ -262,7 +274,14 @@ theorem QExprRel.rmap {var1 var2 : QType → Type} {fn1 fn2 : QType → QType �
     {t : QType} {e1 : QExpr var1 fn1 t} {e2 : QExpr var2 fn2 t}
     (h : QExprRel Γv Γf e1 e2) :
     QExprRel Γv Γf (QExpr.rmap f1 e1) (QExpr.rmap f2 e2) := by
-  induction h <;> exact hf (by constructor <;> assumption)
+  induction h with
+  | const c => rw [QExpr.rmap_const, QExpr.rmap_const]; exact hf (.const c)
+  | var hm => rw [QExpr.rmap_var, QExpr.rmap_var]; exact hf (.var hm)
+  | get p _ _ ihr ihi => rw [QExpr.rmap_get, QExpr.rmap_get]; exact hf (.get p ihr ihi)
+  | unop op _ ihe => rw [QExpr.rmap_unop, QExpr.rmap_unop]; exact hf (.unop op ihe)
+  | binop op _ _ iha ihb => rw [QExpr.rmap_binop, QExpr.rmap_binop]; exact hf (.binop op iha ihb)
+  | ite _ _ _ ihc iha ihb => rw [QExpr.rmap_ite, QExpr.rmap_ite]; exact hf (.ite ihc iha ihb)
+  | call hm _ ihe => rw [QExpr.rmap_call, QExpr.rmap_call]; exact hf (.call hm ihe)
 
 theorem QEExprRel.rmap {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     (fe1 : ∀ {t : QType}, QExpr var1 fn1 t → QExpr var1 fn1 t)
@@ -280,12 +299,19 @@ theorem QEExprRel.rmap {var1 var2 : QType → Type} {fn1 fn2 : QType → QType �
     (h : QEExprRel Γv Γf e1 e2) :
     QEExprRel Γv Γf (QEExpr.rmap fe1 fee1 e1) (QEExpr.rmap fe2 fee2 e2) := by
   induction h with
-  | ret he => exact hfee (.ret (he.rmap fe1 fe2 _ _ hfe))
-  | letE nm ha _ ihb => exact hfee (.letE nm (ha.rmap fe1 fe2 _ _ hfe) ihb)
-  | bind nm _ _ iha ihb => exact hfee (.bind nm iha ihb)
-  | ite hc _ _ iha ihb => exact hfee (.ite (hc.rmap fe1 fe2 _ _ hfe) iha ihb)
-  | case hs _ _ ihL ihR => exact hfee (.case (hs.rmap fe1 fe2 _ _ hfe) ihL ihR)
+  | ret he => rw [QEExpr.rmap_ret, QEExpr.rmap_ret]; exact hfee (.ret (he.rmap fe1 fe2 _ _ hfe))
+  | letE nm ha _ ihb =>
+      rw [QEExpr.rmap_letE, QEExpr.rmap_letE]
+      exact hfee (.letE nm (ha.rmap fe1 fe2 _ _ hfe) ihb)
+  | bind nm _ _ iha ihb =>
+      rw [QEExpr.rmap_bind, QEExpr.rmap_bind]; exact hfee (.bind nm iha ihb)
+  | ite hc _ _ iha ihb =>
+      rw [QEExpr.rmap_ite, QEExpr.rmap_ite]; exact hfee (.ite (hc.rmap fe1 fe2 _ _ hfe) iha ihb)
+  | case hs _ _ ihL ihR =>
+      rw [QEExpr.rmap_case, QEExpr.rmap_case]
+      exact hfee (.case (hs.rmap fe1 fe2 _ _ hfe) ihL ihR)
   | upd p hi hs hv =>
+      rw [QEExpr.rmap_upd, QEExpr.rmap_upd]
       exact hfee (.upd p (hi.rmap fe1 fe2 _ _ hfe)
         (hs.rmap fe1 fe2 _ _ hfe) (hv.rmap fe1 fe2 _ _ hfe))
 
@@ -311,9 +337,11 @@ theorem QFnsRel.rmap {var1 var2 : QType → Type} {fn1 fn2 : QType → QType →
     QFnsRel Γf (QFns.rmap fe1 fee1 ffns1 fs1) (QFns.rmap fe2 fee2 ffns2 fs2) := by
   induction h with
   | letFn fnH argH hbody _ ihcont =>
+      rw [QFns.rmap_letFn, QFns.rmap_letFn]
       exact hffns (.letFn fnH argH
         (fun x1 x2 => (hbody x1 x2).rmap fe1 fe2 fee1 fee2 hfe hfee) ihcont)
   | retFn fnH argH hbody =>
+      rw [QFns.rmap_retFn, QFns.rmap_retFn]
       exact hffns (.retFn fnH argH
         (fun x1 x2 => (hbody x1 x2).rmap fe1 fe2 fee1 fee2 hfe hfee))
 
@@ -324,12 +352,8 @@ theorem QExprRel.unapp0l {var1 var2 : QType → Type} {fn1 fn2 : QType → QType
     QExprRel Γv Γf (QExpr.unapp0l e1) (QExpr.unapp0l e2) := by
   cases h with
   | binop op ha hb =>
-      cases op with
-      | @app n m =>
-          cases n
-          · exact .unop (.resize false (n := m) (m := 0 + m)) hb
-          · exact .binop .app ha hb
-      | _ => exact .binop _ ha hb
+      exact QExpr.unapp0l_binop_elim (P := QExprRel Γv Γf) op
+        (fun h2 ht => by subst h2; subst ht; exact .unop _ hb) (.binop op ha hb)
   | _ => constructor <;> assumption
 
 theorem QExprRel.unapp0r {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
@@ -339,12 +363,8 @@ theorem QExprRel.unapp0r {var1 var2 : QType → Type} {fn1 fn2 : QType → QType
     QExprRel Γv Γf (QExpr.unapp0r e1) (QExpr.unapp0r e2) := by
   cases h with
   | binop op ha hb =>
-      cases op with
-      | @app n m =>
-          cases m
-          · exact .unop (.resize false (n := n) (m := n + 0)) ha
-          · exact .binop .app ha hb
-      | _ => exact .binop _ ha hb
+      exact QExpr.unapp0r_binop_elim (P := QExprRel Γv Γf) op
+        (fun h1 ht => by subst h1; subst ht; exact .unop _ ha) (.binop op ha hb)
   | _ => constructor <;> assumption
 
 theorem QExprRel.unresizesame {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
@@ -354,19 +374,16 @@ theorem QExprRel.unresizesame {var1 var2 : QType → Type} {fn1 fn2 : QType → 
     QExprRel Γv Γf (QExpr.unresizesame e1) (QExpr.unresizesame e2) := by
   cases h with
   | unop op he =>
-      cases op with
-      | resize s =>
-          dsimp only [QExpr.unresizesame]
-          split
-          · next heq => subst heq; exact he
-          · exact .unop (.resize s) he
-      | _ => exact .unop _ he
+      exact QExpr.unresizesame_unop_elim (P := QExprRel Γv Γf) op
+        (fun heq => by subst heq; exact he) (.unop op he)
   | _ => constructor <;> assumption
 
 theorem QFns.wf_simplifyForEmit {a b : QType}
     (fs : ∀ var fn, QFns var fn a b) (hwf : QFns.Wf fs) :
-    QFns.Wf (fun var fn => QFns.simplifyForEmit (fs var fn)) := fun var1 var2 fn1 fn2 =>
-  (hwf var1 var2 fn1 fn2).rmap _ _ _ _ _ _
+    QFns.Wf (fun var fn => QFns.simplifyForEmit (fs var fn)) := fun var1 var2 fn1 fn2 => by
+  dsimp only
+  rw [QFns.simplifyForEmit_eq, QFns.simplifyForEmit_eq]
+  exact (hwf var1 var2 fn1 fn2).rmap _ _ _ _ _ _
     (fun h => h.unapp0r.unapp0l.unresizesame) (fun h => h) (fun h => h)
 
 private theorem QExprRel.castBits {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
@@ -393,44 +410,47 @@ private theorem QEExprRel.packArrayWith {var1 var2 : QType → Type} {fn1 fn2 : 
     {e1 : QExpr var1 fn1 (.array t n)} {e2 : QExpr var2 fn2 (.array t n)}
     (he : QExprRel Γv Γf e1 e2) :
     ∀ (off k : Nat),
-      QEExprRel Γv Γf (QEExpr.packArrayWith p1 n e1 off k) (QEExpr.packArrayWith p2 n e2 off k)
-  | _, 0 => .ret (.const (t := .unit) 0#0)
-  | off, k' + 1 =>
-      .bind "elem_packed"
+      QEExprRel Γv Γf
+        (QEExpr.packArrayWith p1 n e1 off k) (QEExpr.packArrayWith p2 n e2 off k) := by
+  intro off k
+  induction k generalizing off Γv with
+  | zero => exact .ret (.const (t := .unit) 0#0)
+  | succ k' ih =>
+      exact .bind "elem_packed"
         (hp (.get (.array n .hole (QType.indexWidth n)) he
           (.const (t := .pair (.bits (QType.indexWidth n)) .unit) _))) fun _ _ =>
       .bind "rest_packed"
-        (QEExprRel.packArrayWith p1 p2 hp n (he.mono (fun _ h => .tail _ h) (fun _ h => h))
-          (off + 1) k') fun _ _ =>
+        (ih (he.mono (fun _ h => .tail _ h) (fun _ h => h)) (off + 1)) fun _ _ =>
       .ret (QExprRel.castBits _ (.binop .app (.var (.tail _ (.head _))) (.var (.head _))))
 
 mutual
-  theorem QEExprRel.pack {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+  private theorem pack_rel_aux {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
       {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2} :
       (t : QType) → {e1 : QExpr var1 fn1 t} → {e2 : QExpr var2 fn2 t} →
       QExprRel Γv Γf e1 e2 → QEExprRel Γv Γf (QEExpr.pack t e1) (QEExpr.pack t e2)
     | .bits _, _, _, he => .ret he
     | .pair a b, _, _, he =>
         .bind "fst_packed"
-          (QEExprRel.pack a (.get (.pairL .hole b) he (.const (t := .unit) 0#0))) fun _ _ =>
+          (pack_rel_aux a (.get (.pairL .hole b) he (.const (t := .unit) 0#0))) fun _ _ =>
         .bind "snd_packed"
-          (QEExprRel.pack b (.get (.pairR a .hole)
+          (pack_rel_aux b (.get (.pairR a .hole)
             (he.mono (fun _ h => .tail _ h) (fun _ h => h)) (.const (t := .unit) 0#0))) fun _ _ =>
         .ret (QExprRel.castBits _ (.binop .app (.var (.head _)) (.var (.tail _ (.head _)))))
     | .either l r, _, _, he =>
         .case he
-          (fun _ _ => .bind "l_packed" (QEExprRel.pack l (.var (.head _))) fun _ _ =>
+          (fun _ _ => .bind "l_packed" (pack_rel_aux l (.var (.head _))) fun _ _ =>
             .ret (QExprRel.castBits _
               (.binop .app (.unop (.resize false) (.var (.head _))) (.const (t := .bool) 0#1))))
-          (fun _ _ => .bind "r_packed" (QEExprRel.pack r (.var (.head _))) fun _ _ =>
+          (fun _ _ => .bind "r_packed" (pack_rel_aux r (.var (.head _))) fun _ _ =>
             .ret (QExprRel.castBits _
               (.binop .app (.unop (.resize false) (.var (.head _))) (.const (t := .bool) 1#1))))
-    | .struct name fs, _, _, he => QEExprRel.packStruct name [] fs he
+    | .struct name fs, _, _, he => packStruct_rel_aux name [] fs he
     | .array t n, _, _, he =>
-        QEExprRel.packArrayWith (QEExpr.pack t) (QEExpr.pack t) (fun h => QEExprRel.pack t h)
+        QEExprRel.packArrayWith (QEExpr.pack t) (QEExpr.pack t) (fun h => pack_rel_aux t h)
           n he 0 n
+  termination_by structural t => t
 
-  theorem QEExprRel.packStruct {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+  private theorem packStruct_rel_aux {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
       {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
       (name : String) (l : QStruct) :
       (r : QStruct) →
@@ -441,29 +461,47 @@ mutual
     | [], _, _, _ => .ret (.const (t := .unit) 0#0)
     | (n, t) :: fs', _, _, he =>
         .bind "f_packed"
-          (QEExprRel.pack t (.get (.struct name l n .hole fs') he (.const (t := .unit) 0#0)))
+          (pack_rel_aux t (.get (.struct name l n .hole fs') he (.const (t := .unit) 0#0)))
           fun _ _ =>
         .bind "fs_packed"
-          (QEExprRel.packStruct name (l ++ [(n, t)]) fs'
+          (packStruct_rel_aux name (l ++ [(n, t)]) fs'
             (QExprRel.castStruct _ (he.mono (fun _ h => .tail _ h) (fun _ h => h)))) fun _ _ =>
         .ret (QExprRel.castBits _ (.binop .app (.var (.head _)) (.var (.tail _ (.head _)))))
+  termination_by structural r => r
 end
+
+theorem QEExprRel.pack {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
+    (t : QType) {e1 : QExpr var1 fn1 t} {e2 : QExpr var2 fn2 t}
+    (h : QExprRel Γv Γf e1 e2) : QEExprRel Γv Γf (QEExpr.pack t e1) (QEExpr.pack t e2) :=
+  pack_rel_aux t h
+
+theorem QEExprRel.packStruct {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
+    (name : String) (l r : QStruct)
+    {e1 : QExpr var1 fn1 (.struct name (l ++ r))}
+    {e2 : QExpr var2 fn2 (.struct name (l ++ r))}
+    (h : QExprRel Γv Γf e1 e2) :
+    QEExprRel Γv Γf (QEExpr.packStruct name l r e1) (QEExpr.packStruct name l r e2) :=
+  packStruct_rel_aux name l r h
 
 /-! ## 5. Automated PHOAS Well-Formedness Tactic (`quartz_wf`) -/
 
 /-- Empty bad-predicate list well-formedness helper for `quartz_wf`. -/
 theorem QSeqModule.wf_bads_nil {In State : QType} :
     ∀ b ∈ ([] : List (∀ var fn, QFns var fn (.pair State In) .bool)), QFns.Wf b :=
-  fun _ h => nomatch h
+  fun _ h => absurd h List.not_mem_nil
 
 /-- Cons bad-predicate list well-formedness helper for `quartz_wf`. -/
 theorem QSeqModule.wf_bads_cons {In State : QType}
     {b0 : ∀ var fn, QFns var fn (.pair State In) .bool}
     {bs : List (∀ var fn, QFns var fn (.pair State In) .bool)}
     (h0 : QFns.Wf b0) (hs : ∀ b ∈ bs, QFns.Wf b) :
-    ∀ b ∈ b0 :: bs, QFns.Wf b
-  | _, .head _ => h0
-  | _, .tail _ hb' => hs _ hb'
+    ∀ b ∈ b0 :: bs, QFns.Wf b := by
+  intro b hb
+  cases hb with
+  | head => exact h0
+  | tail _ hb' => exact hs _ hb'
 
 /-- Core syntax-directed PHOAS parametricity solver for `QExprRel`/`QEExprRel`/`QFnsRel`. -/
 macro "quartz_wf_core" : tactic =>
