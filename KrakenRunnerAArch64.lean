@@ -90,7 +90,7 @@ def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs)
 
 /-- The four status flag values as bits, in the layout of `NondetSupportingType.from_hash`
 (n, z, c, v = bits 0..3). -/
-instance : StatusFlagBits StatusFlags where
+def statusFlagBits : StatusFlagBits StatusFlags where
   numBits := 4
   toBits f := f.n.toNat ||| f.z.toNat <<< 1 ||| f.c.toNat <<< 2 ||| f.v.toNat <<< 3
   ofBits := Kraken.NondetSupportingType.from_hash
@@ -171,6 +171,7 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)
   setStatus s status := { s with status }
+  statusFlagBits := statusFlagBits
   parseSteps asmCode := do
     let .ok prog ← (Kraken.AArch64.Parser.parse asmCode).toBaseIO | failure
     let exe := Program.fakeLayout prog
