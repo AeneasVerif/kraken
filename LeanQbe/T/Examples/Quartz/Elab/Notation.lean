@@ -22,6 +22,9 @@ zero-cast `QPath.struct` terms without `NoDup_pf` or runtime field lookups.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
 
 public section
 
@@ -147,402 +150,394 @@ syntax:10 "match " qexpr " with "
   "| " &"inl" ident " => " qeexpr:10
   "| " &"inr" ident " => " qeexpr:10 : qeexpr
 
-/-! ### Hygiene-Preserving Macro Expansions -/
-
-macro_rules
-  | `(quartz_expr:( ( $e:qexpr ) )) => `(quartz_expr:( $e ))
-  | `(quartz_expr:( ( $e1:qexpr , $e2:qexpr ) )) =>
-      `(.binop QBinop.mkPair quartz_expr:($e1) quartz_expr:($e2))
-  | `(quartz_expr:( ( $e1:qexpr , $e2:qexpr , $es:qexpr,* ) )) =>
-      `(.binop QBinop.mkPair quartz_expr:($e1) quartz_expr:(($e2, $es,*)))
-  | `(quartz_expr:( #$x:ident )) => `(.var $x)
-  | `(quartz_expr:( ⟨$t:term⟩ )) => `($t)
-  | `(quartz_expr:( const($c:term) )) => `(.const $c)
-  | `(quartz_expr:( bits($w:term, $v:term) )) =>
-      `(.const (t := QType.bits $w) (BitVec.ofNat $w $v))
-  | `(quartz_expr:( zero($w:term) )) => `(.const (t := QType.bits $w) (0#$w))
-  | `(quartz_expr:( $v:num#$w:num )) =>
-      `(.const (t := QType.bits $w) (BitVec.ofNat $w $v))
-  | `(quartz_expr:( tt )) => `(.tt)
-  | `(quartz_expr:( true )) => `(.btrue)
-  | `(quartz_expr:( false )) => `(.bfalse)
-  | `(quartz_expr:( zext($m:term, $e:qexpr) )) =>
-      `(.unop (QUnop.resize false (m := $m)) quartz_expr:($e))
-  | `(quartz_expr:( sext($m:term, $e:qexpr) )) =>
-      `(.unop (QUnop.resize true (m := $m)) quartz_expr:($e))
-  | `(quartz_expr:( slice($e:qexpr, $s:term, $l:term) )) =>
-      `(.unop (QUnop.slice $s $l) quartz_expr:($e))
-  | `(quartz_expr:( mul($z:term, $e1:qexpr, $e2:qexpr) )) =>
-      `(.binop (QBinop.mul (z := $z)) quartz_expr:($e1) quartz_expr:($e2))
-  | `(quartz_expr:( call $f:term ($e:qexpr) )) =>
-      `(.call $f quartz_expr:($e))
-  | `(quartz_expr:( $f:ident($e:qexpr) )) =>
-      `(.call $f quartz_expr:($e))
-  | `(quartz_expr:( $e:qexpr .$n:num )) =>
-      if n.getNat == 1 then
-        `(.get (QPath.pairL QPath.hole _) quartz_expr:($e) .tt)
-      else if n.getNat == 2 then
-        `(.get (QPath.pairR _ QPath.hole) quartz_expr:($e) .tt)
-      else
-        Lean.Macro.throwErrorAt n "quartz_expr: pair projection must be `.1` or `.2`"
-  | `(quartz_expr:( $e:qexpr .$s:scientific )) => do
-      let some (m, true, 1) := s.raw.isScientificLit?
-        | Lean.Macro.throwErrorAt s "quartz_expr: invalid chained pair projection"
-      let a := m / 10
-      let b := m % 10
-      let step1 ←
-        if a == 1 then `(.get (QPath.pairL QPath.hole _) quartz_expr:($e) .tt)
-        else if a == 2 then `(.get (QPath.pairR _ QPath.hole) quartz_expr:($e) .tt)
-        else Lean.Macro.throwErrorAt s "quartz_expr: pair projection must be `.1` or `.2`"
-      if b == 1 then `(.get (QPath.pairL QPath.hole _) $step1 .tt)
-      else if b == 2 then `(.get (QPath.pairR _ QPath.hole) $step1 .tt)
-      else Lean.Macro.throwErrorAt s "quartz_expr: pair projection must be `.1` or `.2`"
-  | `(quartz_expr:( $e:qexpr .. $f:ident )) =>
-      `(qfield_get% quartz_expr:($e) @ $f)
-  | `(quartz_expr:( $e:qexpr [ $i:qexpr ] )) =>
-      `(.get (QPath.array _ QPath.hole _) quartz_expr:($e)
-        (.binop QBinop.mkPair quartz_expr:($i) .tt))
-  | `(quartz_expr:( $e:qexpr .[ $p:term , $i:qexpr ] )) =>
-      `(.get $p quartz_expr:($e) quartz_expr:($i))
-  | `(quartz_expr:( - $e:qexpr )) => `(.unop QUnop.opp quartz_expr:($e))
-  | `(quartz_expr:( ! $e:qexpr )) => `(.unop QUnop.isZero quartz_expr:($e))
-  | `(quartz_expr:( ~ $e:qexpr )) => `(.unop QUnop.not quartz_expr:($e))
-  | `(quartz_expr:( left $e:qexpr )) => `(.unop QUnop.left quartz_expr:($e))
-  | `(quartz_expr:( inl $e:qexpr )) => `(.unop QUnop.left quartz_expr:($e))
-  | `(quartz_expr:( right $e:qexpr )) => `(.unop QUnop.right quartz_expr:($e))
-  | `(quartz_expr:( inr $e:qexpr )) => `(.unop QUnop.right quartz_expr:($e))
-  | `(quartz_expr:( $a:qexpr * $b:qexpr )) =>
-      `(.binop QBinop.mul quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr + $b:qexpr )) =>
-      `(.binop QBinop.add quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr - $b:qexpr )) =>
-      `(.binop QBinop.sub quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr ++ $b:qexpr )) =>
-      `(.binop QBinop.app quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr & $b:qexpr )) =>
-      `(.binop QBinop.and quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr ^ $b:qexpr )) =>
-      `(.binop QBinop.xor quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr | $b:qexpr )) =>
-      `(.binop QBinop.or quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr << $b:qexpr )) =>
-      `(.binop QBinop.slu quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr >> $b:qexpr )) =>
-      `(.binop QBinop.sru quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr .>> $b:qexpr )) =>
-      `(.binop QBinop.srs quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr == $b:qexpr )) =>
-      `(.binop QBinop.eqBits quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr < $b:qexpr )) =>
-      `(.binop (QBinop.compare false QCompare.lt) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr <= $b:qexpr )) =>
-      `(.binop (QBinop.compare false QCompare.le) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr > $b:qexpr )) =>
-      `(.binop (QBinop.compare false QCompare.gt) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr >= $b:qexpr )) =>
-      `(.binop (QBinop.compare false QCompare.ge) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr .< $b:qexpr )) =>
-      `(.binop (QBinop.compare true QCompare.lt) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr .<= $b:qexpr )) =>
-      `(.binop (QBinop.compare true QCompare.le) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr .> $b:qexpr )) =>
-      `(.binop (QBinop.compare true QCompare.gt) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( $a:qexpr .>= $b:qexpr )) =>
-      `(.binop (QBinop.compare true QCompare.ge) quartz_expr:($a) quartz_expr:($b))
-  | `(quartz_expr:( if $c:qexpr then $a:qexpr else $b:qexpr )) =>
-      `(.ite quartz_expr:($c) quartz_expr:($a) quartz_expr:($b))
-
-macro_rules
-  | `(quartz_eexpr:( ( $e:qeexpr ) )) => `(quartz_eexpr:( $e ))
-  | `(quartz_eexpr:( ⟨$t:term⟩ )) => `($t)
-  | `(quartz_eexpr:( return $e:qexpr )) => `(.ret quartz_expr:($e))
-  | `(quartz_eexpr:( $s:qexpr .. $fc:qfchain := $v:qexpr )) =>
-      `(qfield_upd% quartz_expr:($s) @ $fc := quartz_expr:($v))
-  | `(quartz_eexpr:( $s:qexpr [ $i:qexpr ] := $v:qexpr )) =>
-      `(.upd (QPath.array _ QPath.hole _)
-        (.binop QBinop.mkPair quartz_expr:($i) .tt)
-        quartz_expr:($s) quartz_expr:($v))
-  | `(quartz_eexpr:( $s:qexpr .[ $p:term , $i:qexpr ] := $v:qexpr )) =>
-      `(.upd $p quartz_expr:($i) quartz_expr:($s) quartz_expr:($v))
-  | `(quartz_eexpr:( let $x:ident := $a:qexpr ; $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.letE $hint quartz_expr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident : $t:term := $a:qexpr ; $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.letE $hint (tx := $t) quartz_expr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident := $a:qexpr in $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.letE $hint quartz_expr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident : $t:term := $a:qexpr in $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.letE $hint (tx := $t) quartz_expr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident <- $a:qeexpr ; $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.bind $hint quartz_eexpr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident : $t:term <- $a:qeexpr ; $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.bind $hint (tx := $t) quartz_eexpr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident <- $a:qeexpr in $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.bind $hint quartz_eexpr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( let $x:ident : $t:term <- $a:qeexpr in $b:qeexpr )) =>
-      let hint := Lean.Syntax.mkStrLit x.getId.toString
-      `(.bind $hint (tx := $t) quartz_eexpr:($a) fun $x => quartz_eexpr:($b))
-  | `(quartz_eexpr:( if $c:qexpr then $a:qeexpr else $b:qeexpr )) =>
-      `(.ite quartz_expr:($c) quartz_eexpr:($a) quartz_eexpr:($b))
-  | `(quartz_eexpr:(
-        match $s:qexpr with | left $l:ident => $a:qeexpr | right $r:ident => $b:qeexpr )) =>
-      `(.case quartz_expr:($s) (fun $l => quartz_eexpr:($a)) (fun $r => quartz_eexpr:($b)))
-  | `(quartz_eexpr:(
-        match $s:qexpr with | inl $l:ident => $a:qeexpr | inr $r:ident => $b:qeexpr )) =>
-      `(.case quartz_expr:($s) (fun $l => quartz_eexpr:($a)) (fun $r => quartz_eexpr:($b)))
-
 end LeanQbe.T.Examples.Quartz.Elab
 
 end
 
-public meta section
+meta section
 
 namespace LeanQbe.T.Examples.Quartz.Elab
 
 open Lean Meta Elab Term
 
-private def qFieldElemTy : Expr :=
-  mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) (mkConst ``String) (mkConst ``QType)
+/-! ### Compact Hygiene-Preserving Macro Expanders -/
 
-private def mkQStructListExpr (elems : List (Expr × Expr)) : Expr :=
-  elems.foldr
-    (fun (nmE, tyE) acc =>
-      let pairE := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero])
-        (mkConst ``String) (mkConst ``QType) nmE tyE
-      mkApp3 (mkConst ``List.cons [Level.zero]) qFieldElemTy pairE acc)
-    (mkApp (mkConst ``List.nil [Level.zero]) qFieldElemTy)
+@[noinline] private def qNs : Name := `LeanQbe.T.Examples.Quartz
+@[noinline] private def notationElabNs : Name := Name.str qNs "Elab"
+@[noinline] private def qName (a b : String) : Name := Name.str (Name.str qNs a) b
+@[noinline] private def qConst (a b : String) : Expr := mkConst (qName a b)
+@[noinline] private def isQApp (e : Expr) (a b : String) (n : Nat) : Bool :=
+  e.isAppOfArity (qName a b) n
+
+@[noinline] private def kindTag (k : SyntaxNodeKind) : String :=
+  match k with | .str p s => if p == notationElabNs then s else "" | _ => ""
+
+@[noinline] private def wrapQExpr (e : Syntax) : Term :=
+  ⟨Syntax.node .none (Name.str notationElabNs "termQuartz_expr:(_)")
+    #[mkAtom "quartz_expr:(", e, mkAtom ")"]⟩
+@[noinline] private def wrapQEExpr (e : Syntax) : Term :=
+  ⟨Syntax.node .none (Name.str notationElabNs "termQuartz_eexpr:(_)")
+    #[mkAtom "quartz_eexpr:(", e, mkAtom ")"]⟩
+@[noinline] private def mkDot (s : String) : Term :=
+  ⟨Syntax.node .none ``Lean.Parser.Term.dotIdent #[mkAtom ".", mkIdent (Name.mkSimple s)]⟩
+@[noinline] private def mkAppT (fn : Term) (args : Array Term) : Term :=
+  ⟨Syntax.node .none ``Lean.Parser.Term.app #[fn.raw, mkNullNode (args.map (·.raw))]⟩
+@[noinline] private def mkDot1 (s : String) (a : Term) : Term := mkAppT (mkDot s) #[a]
+@[noinline] private def mkDot2 (s : String) (a b : Term) : Term := mkAppT (mkDot s) #[a, b]
+@[noinline] private def mkDot3 (s : String) (a b c : Term) : Term := mkAppT (mkDot s) #[a, b, c]
+@[noinline] private def mkDot4 (s : String) (a b c d : Term) : Term :=
+  mkAppT (mkDot s) #[a, b, c, d]
+@[noinline] private def mkNamedArgT (nm : String) (v : Term) : Term :=
+  ⟨Syntax.node .none ``Lean.Parser.Term.namedArgument
+    #[mkAtom "(", mkIdent (Name.mkSimple nm), mkAtom ":=", v.raw, mkAtom ")"]⟩
+@[noinline] private def mkHoleT : Term :=
+  ⟨Syntax.node .none ``Lean.Parser.Term.hole #[mkAtom "_"]⟩
+@[noinline] private def mkFunT (x : Syntax) (body : Term) : Term :=
+  ⟨Syntax.node .none ``Lean.Parser.Term.fun #[mkAtom "fun",
+    Syntax.node .none ``Lean.Parser.Term.basicFun
+      #[mkNullNode #[x], mkNullNode, mkAtom "=>", body.raw]]⟩
+@[noinline] private def mkQId (a b : String) : Term := mkCIdent (qName a b)
+@[noinline] private def mkBvConstT (w v : Term) : Term :=
+  mkDot2 "const" (mkNamedArgT "t" (mkAppT (mkQId "QType" "bits") #[w]))
+    (mkAppT (mkCIdent ``BitVec.ofNat) #[w, v])
+@[noinline] private def mkArrPathT : Term :=
+  mkAppT (mkQId "QPath" "array") #[mkHoleT, mkQId "QPath" "hole", mkHoleT]
+@[noinline] private def mkIdxPairT (i : Syntax) : Term :=
+  mkDot3 "binop" (mkQId "QBinop" "mkPair") (wrapQExpr i) (mkDot "tt")
+
+@[noinline] private def mkPairProjT (idx : Nat) (e : Term) (ref : Syntax) : MacroM Term :=
+  if idx == 1 then
+    let p := mkAppT (mkQId "QPath" "pairL") #[mkQId "QPath" "hole", mkHoleT]
+    pure (mkDot3 "get" p e (mkDot "tt"))
+  else if idx == 2 then
+    let p := mkAppT (mkQId "QPath" "pairR") #[mkHoleT, mkQId "QPath" "hole"]
+    pure (mkDot3 "get" p e (mkDot "tt"))
+  else Macro.throwErrorAt ref "quartz_expr: pair projection must be `.1` or `.2`"
+
+private def lookupStr (t : String) : List (String × String) → Option String
+  | [] => none
+  | (k, v) :: rest => if k == t then some v else lookupStr t rest
+private def expandQTuple (e1 : Syntax) : List Syntax → MacroM Term
+  | [e2] => pure (mkDot3 "binop" (mkQId "QBinop" "mkPair") (wrapQExpr e1) (wrapQExpr e2))
+  | e2 :: rest => do
+    pure (mkDot3 "binop" (mkQId "QBinop" "mkPair") (wrapQExpr e1) (← expandQTuple e2 rest))
+  | [] => Macro.throwUnsupported
+@[noinline] private def expandQuartzExpr (e : Syntax) : MacroM Term := do
+  let t := kindTag e.getKind
+  let a0 := e.getArg 0; let a1 := e.getArg 1; let a2 := e.getArg 2
+  if let some op := lookupStr t [("qexpr-_", "opp"), ("qexpr!_", "isZero"), ("qexpr~_", "not"),
+      ("qexprLeft_", "left"), ("qexprInl_", "left"),
+      ("qexprRight_", "right"), ("qexprInr_", "right")] then
+    return mkDot2 "unop" (mkQId "QUnop" op) (wrapQExpr a1)
+  if let some op := lookupStr t [("qexpr_*_", "mul"), ("qexpr_+_", "add"), ("qexpr_-_", "sub"),
+      ("qexpr_++_", "app"), ("qexpr_&_", "and"), ("qexpr_^_", "xor"), ("qexpr_|_", "or"),
+      ("qexpr_<<_", "slu"), ("qexpr_>>_", "sru"), ("qexpr_.>>_", "srs"),
+      ("qexpr_==_", "eqBits")] then
+    return mkDot3 "binop" (mkQId "QBinop" op) (wrapQExpr a0) (wrapQExpr a2)
+  let cmp? : Option (Bool × String) :=
+    match lookupStr t [("qexpr_<_", "lt"), ("qexpr_<=_", "le"),
+        ("qexpr_>_", "gt"), ("qexpr_>=_", "ge")] with
+    | some c => some (false, c)
+    | none => (lookupStr t [("qexpr_.<_", "lt"), ("qexpr_.<=_", "le"),
+        ("qexpr_.>_", "gt"), ("qexpr_.>=_", "ge")]).map (true, ·)
+  if let some (signed, cmp) := cmp? then
+    let sId := mkCIdent (if signed then ``Bool.true else ``Bool.false)
+    let opT := mkAppT (mkQId "QBinop" "compare") #[sId, mkQId "QCompare" cmp]
+    return mkDot3 "binop" opT (wrapQExpr a0) (wrapQExpr a2)
+  if t == "qexpr(_)" then pure (wrapQExpr a1)
+  else if t == "qexpr(_,_)" then expandQTuple a1 (e.getArg 3).getSepArgs.toList
+  else if t == "qexpr#_" then pure (mkDot1 "var" ⟨a1⟩)
+  else if t == "qexpr⟨_⟩" then pure ⟨a1⟩
+  else if t == "qexprConst_(_)" then pure (mkDot1 "const" ⟨a2⟩)
+  else if t == "qexprBits_(_,_)" then pure (mkBvConstT ⟨a2⟩ ⟨e.getArg 4⟩)
+  else if t == "qexprZero_(_)" then pure (mkBvConstT ⟨a2⟩ (Syntax.mkNumLit "0"))
+  else if t == "qexpr_#_" then pure (mkBvConstT ⟨a2⟩ ⟨a0⟩)
+  else if t == "qexprTt" then pure (mkDot "tt")
+  else if t == "qexprTrue" then pure (mkDot "btrue")
+  else if t == "qexprFalse" then pure (mkDot "bfalse")
+  else if t == "qexprZext_(_,_)" || t == "qexprSext_(_,_)" then
+    let sId := mkCIdent (if t == "qexprSext_(_,_)" then ``Bool.true else ``Bool.false)
+    let opT := mkAppT (mkQId "QUnop" "resize") #[sId, mkNamedArgT "m" ⟨a2⟩]
+    pure (mkDot2 "unop" opT (wrapQExpr (e.getArg 4)))
+  else if t == "qexprSlice_(_,_,_)" then
+    let opT := mkAppT (mkQId "QUnop" "slice") #[⟨e.getArg 4⟩, ⟨e.getArg 6⟩]
+    pure (mkDot2 "unop" opT (wrapQExpr a2))
+  else if t == "qexprMul_(_,_,_)" then
+    let opT := mkAppT (mkQId "QBinop" "mul") #[mkNamedArgT "z" ⟨a2⟩]
+    pure (mkDot3 "binop" opT (wrapQExpr (e.getArg 4)) (wrapQExpr (e.getArg 6)))
+  else if t == "qexprCall__(_)" then pure (mkDot2 "call" ⟨a1⟩ (wrapQExpr (e.getArg 3)))
+  else if t == "qexpr__(_)" then pure (mkDot2 "call" ⟨a0⟩ (wrapQExpr a2))
+  else if t == "qexpr_.__" then
+    let some n := a2.isNatLit? | Macro.throwUnsupported
+    mkPairProjT n (wrapQExpr a0) a2
+  else if t == "qexpr_.___1" then
+    let some (m, true, 1) := a2.isScientificLit?
+      | Macro.throwErrorAt a2 "quartz_expr: invalid chained pair projection"
+    mkPairProjT (m % 10) (← mkPairProjT (m / 10) (wrapQExpr a0) a2) a2
+  else if t == "qexpr_.._" then
+    pure ⟨Syntax.node .none (Name.str notationElabNs "qfieldGetTerm")
+      #[mkAtom "qfield_get%", (wrapQExpr a0).raw, mkAtom "@", a2]⟩
+  else if t == "qexpr_[_]" then pure (mkDot3 "get" mkArrPathT (wrapQExpr a0) (mkIdxPairT a2))
+  else if t == "qexpr_.[_,_]" then pure (mkDot3 "get" ⟨a2⟩ (wrapQExpr a0) (wrapQExpr (e.getArg 4)))
+  else if t == "qexprIf_Then_Else_" then
+    pure (mkDot3 "ite" (wrapQExpr a1) (wrapQExpr (e.getArg 3)) (wrapQExpr (e.getArg 5)))
+  else Macro.throwUnsupported
+
+@[noinline] private def mkQLetT (isBind : Bool) (xStx tyOpt a b : Syntax) : Term :=
+  let hint : Term := Syntax.mkStrLit xStx.getId.toString
+  let aT := if isBind then wrapQEExpr a else wrapQExpr a
+  let fnT := mkFunT xStx (wrapQEExpr b)
+  let ctor := if isBind then "bind" else "letE"
+  if tyOpt.isNone then mkDot3 ctor hint aT fnT
+  else mkDot4 ctor hint (mkNamedArgT "tx" ⟨tyOpt.getArg 1⟩) aT fnT
+
+@[noinline] private def expandQuartzEExpr (e : Syntax) : MacroM Term := do
+  let t := kindTag e.getKind
+  let a0 := e.getArg 0; let a1 := e.getArg 1; let a2 := e.getArg 2
+  if t == "qeexpr(_)" then pure (wrapQEExpr a1)
+  else if t == "qeexpr⟨_⟩" then pure ⟨a1⟩
+  else if t == "qeexprReturn_" then pure (mkDot1 "ret" (wrapQExpr a1))
+  else if t == "qeexpr_.._:=_" then
+    pure ⟨Syntax.node .none (Name.str notationElabNs "qfieldUpdTerm")
+      #[mkAtom "qfield_upd%", (wrapQExpr a0).raw, mkAtom "@", a2,
+        mkAtom ":=", (wrapQExpr (e.getArg 4)).raw]⟩
+  else if t == "qeexpr_[_]:=_" then
+    pure (mkDot4 "upd" mkArrPathT (mkIdxPairT a2) (wrapQExpr a0) (wrapQExpr (e.getArg 5)))
+  else if t == "qeexpr_.[_,_]:=_" then
+    pure (mkDot4 "upd" ⟨a2⟩ (wrapQExpr (e.getArg 4)) (wrapQExpr a0) (wrapQExpr (e.getArg 7)))
+  else if t == "qeexprLet_:_:=_;_" || t == "qeexprLet_:_:=_In_" then
+    pure (mkQLetT false a1 a2 (e.getArg 4) (e.getArg 6))
+  else if t == "qeexprLet_:_<-_;_" || t == "qeexprLet_:_<-_In_" then
+    pure (mkQLetT true a1 a2 (e.getArg 4) (e.getArg 6))
+  else if t == "qeexprIf_Then_Else_" then
+    pure (mkDot3 "ite" (wrapQExpr a1) (wrapQEExpr (e.getArg 3)) (wrapQEExpr (e.getArg 5)))
+  else if t == "qeexprMatch_With|Left_=>_|Right_=>_" ||
+          t == "qeexprMatch_With|Inl_=>_|Inr_=>_" then
+    pure (mkDot3 "case" (wrapQExpr a1) (mkFunT (e.getArg 5) (wrapQEExpr (e.getArg 7)))
+      (mkFunT (e.getArg 10) (wrapQEExpr (e.getArg 12))))
+  else Macro.throwUnsupported
+
+/-! ### Type-Directed Struct Field Projection & Update Elaborators -/
+
+@[noinline] private def qTypeE : Expr := mkConst (Name.str qNs "QType")
+@[noinline] private def qFieldElemTy : Expr :=
+  mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) (mkConst ``String) qTypeE
+
+private def mkQStructListExpr : List (Expr × Expr) → Expr
+  | [] => mkApp (mkConst ``List.nil [Level.zero]) qFieldElemTy
+  | (nmE, tyE) :: rest =>
+    let pairE := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero])
+      (mkConst ``String) qTypeE nmE tyE
+    mkApp3 (mkConst ``List.cons [Level.zero]) qFieldElemTy pairE (mkQStructListExpr rest)
+
+@[noinline, nospecialize] private def throwMetaMsg {α : Type} (msg : MessageData) : MetaM α :=
+  throwError msg
 
 private partial def unpackQStructList (e : Expr) : MetaM (List (String × Expr × Expr)) := do
   let e ← whnf e
-  match_expr e with
-  | List.nil _ => return []
-  | List.cons _ hd tl =>
-    let hd ← whnf hd
-    match_expr hd with
-    | Prod.mk _ _ nmE tyE =>
-      let nmE ← whnf nmE
+  if e.isAppOfArity ``List.nil 1 then return []
+  if e.isAppOfArity ``List.cons 3 then
+    let hd ← whnf (e.getArg! 1)
+    if hd.isAppOfArity ``Prod.mk 4 then
+      let nmE ← whnf (hd.getArg! 2)
       let .lit (.strVal nm) := nmE
-        | throwError "quartz field path: expected string literal field name, got {nmE}"
-      let rest ← unpackQStructList tl
-      return (nm, nmE, tyE) :: rest
-    | _ => throwError "quartz field path: expected `(String × QType)` field entry, got {hd}"
-  | _ => throwError "quartz field path: expected concrete `QStruct` list, got {e}"
+        | throwMetaMsg m!"quartz field path: expected string literal field name, got {nmE}"
+      return (nm, nmE, hd.getArg! 3) :: (← unpackQStructList (e.getArg! 2))
+    throwMetaMsg m!"quartz field path: expected `(String × QType)` field entry, got {hd}"
+  throwMetaMsg m!"quartz field path: expected concrete `QStruct` list, got {e}"
+
+private def splitStructFields (snExpr : Expr) (fname : String) (pfx : List (Expr × Expr)) :
+    List (String × Expr × Expr) →
+    MetaM (List (Expr × Expr) × Expr × Expr × List (Expr × Expr))
+  | [] => throwMetaMsg m!"quartz field path: struct {snExpr} has no field `{fname}`"
+  | (nm, nmE, fTy) :: tail =>
+    if nm == fname then return (pfx.reverse, nmE, fTy, tail.map fun (_, n, t) => (n, t))
+    else splitStructFields snExpr fname ((nmE, fTy) :: pfx) tail
+
+private partial def buildStructFieldPathCore (structTy : Expr) (fieldNames : List String) :
+    MetaM (Expr × Expr) := do
+  match fieldNames with
+  | [] => return (qConst "QPath" "hole", structTy)
+  | fname :: rest =>
+    let tyW ← whnf structTy
+    if isQApp tyW "QType" "struct" 2 then
+      let snExpr := tyW.getArg! 0
+      let fields ← unpackQStructList (tyW.getArg! 1)
+      let (pfxList, nmE, fieldTy, sfxList) ← splitStructFields snExpr fname [] fields
+      let (innerPath, leafTy) ← buildStructFieldPathCore fieldTy rest
+      let pathExpr := mkApp5 (qConst "QPath" "struct")
+        snExpr (mkQStructListExpr pfxList) nmE innerPath (mkQStructListExpr sfxList)
+      return (pathExpr, leafTy)
+    throwMetaMsg m!"quartz field path: expected `QType.struct` for field `{fname}`, got {tyW}"
 
 /-- Build a concrete `QPath.struct` expression and leaf `QType` for a chain of field names
 starting from `structTy : QType`. -/
-def buildStructFieldPath (structTy : Expr) (fieldNames : List String) :
-    MetaM (Expr × Expr) := withoutExporting do
-  match fieldNames with
-  | [] => return (mkConst ``QPath.hole, structTy)
-  | fname :: rest =>
-    let tyW ← whnf structTy
-    match_expr tyW with
-    | QType.struct snExpr fieldsExpr =>
-      let fields ← unpackQStructList fieldsExpr
-      let rec splitFields (pfx : List (Expr × Expr)) :
-          List (String × Expr × Expr) →
-          MetaM (List (Expr × Expr) × Expr × Expr × List (Expr × Expr))
-        | [] =>
-          throwError "quartz field path: struct {snExpr} has no field `{fname}`"
-        | (nm, nmE, fTy) :: tail =>
-          if nm == fname then
-            return (pfx.reverse, nmE, fTy, tail.map fun (_, n, t) => (n, t))
-          else
-            splitFields ((nmE, fTy) :: pfx) tail
-      let (pfxList, nmE, fieldTy, sfxList) ← splitFields [] fields
-      let (innerPath, leafTy) ← buildStructFieldPath fieldTy rest
-      let pathExpr := mkApp5 (mkConst ``QPath.struct)
-        snExpr (mkQStructListExpr pfxList) nmE innerPath (mkQStructListExpr sfxList)
-      return (pathExpr, leafTy)
-    | _ =>
-      throwError "quartz field path: expected `QType.struct` for field `{fname}`, got {tyW}"
+public def buildStructFieldPath (structTy : Expr) (fieldNames : List String) :
+    MetaM (Expr × Expr) := do
+  let oldExp := (← getEnv).isExporting
+  if oldExp then modifyEnv (·.setExporting false)
+  try buildStructFieldPathCore structTy fieldNames
+  finally if oldExp then modifyEnv (·.setExporting true)
 
-private inductive QExprFlavor where
-  | firstOrder (var fn : Expr)
-  | higherOrder (var : Expr)
+private abbrev QExprFlavor := Expr × Option Expr
 
-private def detectExprFlavor (expectedType? : Option Expr) : TermElabM QExprFlavor := do
+@[noinline] private def QExprFlavor.exprTy (fl : QExprFlavor) (t : Expr) : Expr :=
+  match fl with
+  | (var, some fn) => mkApp3 (mkConst (Name.str qNs "QExpr")) var fn t
+  | (var, none) => mkApp2 (mkConst (Name.str qNs "QFnExpr")) var t
+@[noinline] private def QExprFlavor.mkTt (fl : QExprFlavor) : Expr :=
+  match fl with
+  | (var, some fn) => mkApp2 (qConst "QExpr" "tt") var fn
+  | (var, none) => mkApp (qConst "QFnExpr" "tt") var
+@[noinline] private def detectFlavor (isExt : Bool) (expectedType? : Option Expr) :
+    TermElabM QExprFlavor := do
   if let some exp := expectedType? then
-    let exp ← instantiateMVars exp
-    let exp ← whnf exp
-    match_expr exp with
-    | QExpr var fn _ => return .firstOrder var fn
-    | QFnExpr var _ => return .higherOrder var
-    | _ => pure ()
-  let var ← mkFreshExprMVar (some (.forallE `t (mkConst ``QType) (.sort 1) .default))
-  return .higherOrder var
+    let exp ← whnf (← instantiateMVars exp)
+    let foNm := Name.str qNs (if isExt then "QEExpr" else "QExpr")
+    let hoNm := Name.str qNs (if isExt then "QFnEExpr" else "QFnExpr")
+    if exp.isAppOfArity foNm 3 then return (exp.getArg! 0, some (exp.getArg! 1))
+    if exp.isAppOfArity hoNm 2 then return (exp.getArg! 0, none)
+  return (← mkFreshExprMVar (some (.forallE `t qTypeE (.sort 1) .default)), none)
+@[noinline] private def elabFlavorSubject (fl : QExprFlavor) (stx : Syntax) :
+    TermElabM (Expr × Expr) := do
+  let tyMVar ← mkFreshExprMVar (some qTypeE)
+  let expTy := fl.exprTy tyMVar
+  let expr ← elabTerm stx (some expTy)
+  synthesizeSyntheticMVarsNoPostponing
+  let _ ← isDefEq expTy (← whnf (← inferType expr))
+  return (expr, ← instantiateMVars tyMVar)
+@[noinline] private def checkExpectedRes (res : Expr) (expectedType? : Option Expr) :
+    TermElabM Expr := do
+  if let some exp := expectedType? then let _ ← isDefEq (← inferType res) exp
+  return res
 
-private def detectEExprFlavor (expectedType? : Option Expr) : TermElabM QExprFlavor := do
-  if let some exp := expectedType? then
-    let exp ← instantiateMVars exp
-    let exp ← whnf exp
-    match_expr exp with
-    | QEExpr var fn _ => return .firstOrder var fn
-    | QFnEExpr var _ => return .higherOrder var
-    | _ => pure ()
-  let var ← mkFreshExprMVar (some (.forallE `t (mkConst ``QType) (.sort 1) .default))
-  return .higherOrder var
-
-private partial def parseQFChain (stx : TSyntax `qfchain) : MetaM (List String) := do
-  match stx with
-  | `(qfchain| $id:ident) => return [id.getId.toString]
-  | `(qfchain| $rest:qfchain .. $id:ident) =>
-    let pfx ← parseQFChain rest
-    return pfx ++ [id.getId.toString]
-  | _ => throwErrorAt stx "quartz field path: expected field name chain"
+private partial def parseQFChain (stx : Syntax) : MetaM (List String) := do
+  let t := kindTag stx.getKind
+  if t == "qfchain_" && stx.getNumArgs == 1 && (stx.getArg 0).isIdent then
+    return [(stx.getArg 0).getId.toString]
+  if t == "qfchain_.._" && stx.getNumArgs == 3 && (stx.getArg 2).isIdent then
+    return (← parseQFChain (stx.getArg 0)) ++ [(stx.getArg 2).getId.toString]
+  withRef stx (throwMetaMsg m!"quartz field path: expected field name chain")
 
 @[term_elab qfieldGetTerm]
-def elabQFieldGet : TermElab := fun stx expectedType? => do
-  match stx with
-  | `(qfield_get% $rStx @ $f:ident) =>
-    let flavor ← detectExprFlavor expectedType?
-    let rTyMVar ← mkFreshExprMVar (some (mkConst ``QType))
-    let rExpTy := match flavor with
-      | .firstOrder var fn => mkApp3 (mkConst ``QExpr) var fn rTyMVar
-      | .higherOrder var => mkApp2 (mkConst ``QFnExpr) var rTyMVar
-    let rExpr ← elabTerm rStx (some rExpTy)
-    synthesizeSyntheticMVarsNoPostponing
-    let rInferredTy ← whnf (← inferType rExpr)
-    let _ ← isDefEq rExpTy rInferredTy
-    let rTy ← instantiateMVars rTyMVar
-    let (pathExpr, leafTy) ← buildStructFieldPath rTy [f.getId.toString]
-    let res := match flavor with
-      | .firstOrder var fn =>
-        let ttExpr := mkApp2 (mkConst ``QExpr.tt) var fn
-        mkApp6 (mkConst ``QExpr.get) var fn leafTy pathExpr rExpr ttExpr
-      | .higherOrder var =>
-        let ttExpr := mkApp (mkConst ``QFnExpr.tt) var
-        mkApp5 (mkConst ``QFnExpr.get) var leafTy pathExpr rExpr ttExpr
-    if let some exp := expectedType? then
-      let _ ← isDefEq (← inferType res) exp
-    return res
-  | _ => throwUnsupportedSyntax
+public def elabQFieldGet : TermElab := fun stx expectedType? => do
+  let fStx := stx.getArg 3
+  if kindTag stx.getKind != "qfieldGetTerm" || stx.getNumArgs != 4 || !fStx.isIdent then
+    throwUnsupportedSyntax
+  let fl ← detectFlavor false expectedType?
+  let (rExpr, rTy) ← elabFlavorSubject fl (stx.getArg 1)
+  let (pathExpr, leafTy) ← buildStructFieldPath rTy [fStx.getId.toString]
+  let ttExpr := fl.mkTt
+  let res := match fl with
+    | (var, some fn) => mkApp6 (qConst "QExpr" "get") var fn leafTy pathExpr rExpr ttExpr
+    | (var, none) => mkApp5 (qConst "QFnExpr" "get") var leafTy pathExpr rExpr ttExpr
+  checkExpectedRes res expectedType?
 
 @[term_elab qfieldUpdTerm]
-def elabQFieldUpd : TermElab := fun stx expectedType? => do
-  match stx with
-  | `(qfield_upd% $sStx @ $fc:qfchain := $vStx) =>
-    let flavor ← detectEExprFlavor expectedType?
-    let sTyMVar ← mkFreshExprMVar (some (mkConst ``QType))
-    let sExpTy := match flavor with
-      | .firstOrder var fn => mkApp3 (mkConst ``QExpr) var fn sTyMVar
-      | .higherOrder var => mkApp2 (mkConst ``QFnExpr) var sTyMVar
-    let sExpr ← elabTerm sStx (some sExpTy)
-    synthesizeSyntheticMVarsNoPostponing
-    let sInferredTy ← whnf (← inferType sExpr)
-    let _ ← isDefEq sExpTy sInferredTy
-    let sTy ← instantiateMVars sTyMVar
-    let fieldNames ← parseQFChain fc
-    let (pathExpr, leafTy) ← buildStructFieldPath sTy fieldNames
-    let vExpTy := match flavor with
-      | .firstOrder var fn => mkApp3 (mkConst ``QExpr) var fn leafTy
-      | .higherOrder var => mkApp2 (mkConst ``QFnExpr) var leafTy
-    let vExpr ← elabTerm vStx (some vExpTy)
-    synthesizeSyntheticMVarsNoPostponing
-    let res := match flavor with
-      | .firstOrder var fn =>
-        let ttExpr := mkApp2 (mkConst ``QExpr.tt) var fn
-        mkApp7 (mkConst ``QEExpr.upd) var fn leafTy pathExpr ttExpr sExpr vExpr
-      | .higherOrder var =>
-        let ttExpr := mkApp (mkConst ``QFnExpr.tt) var
-        mkApp6 (mkConst ``QFnEExpr.upd) var leafTy pathExpr ttExpr sExpr vExpr
-    if let some exp := expectedType? then
-      let _ ← isDefEq (← inferType res) exp
-    return res
-  | _ => throwUnsupportedSyntax
+public def elabQFieldUpd : TermElab := fun stx expectedType? => do
+  if kindTag stx.getKind != "qfieldUpdTerm" || stx.getNumArgs != 6 then throwUnsupportedSyntax
+  let fl ← detectFlavor true expectedType?
+  let (sExpr, sTy) ← elabFlavorSubject fl (stx.getArg 1)
+  let fieldNames ← parseQFChain (stx.getArg 3)
+  let (pathExpr, leafTy) ← buildStructFieldPath sTy fieldNames
+  let vExpr ← elabTerm (stx.getArg 5) (some (fl.exprTy leafTy))
+  synthesizeSyntheticMVarsNoPostponing
+  let ttExpr := fl.mkTt
+  let res := match fl with
+    | (var, some fn) =>
+      mkApp7 (qConst "QEExpr" "upd") var fn leafTy pathExpr ttExpr sExpr vExpr
+    | (var, none) =>
+      mkApp6 (qConst "QFnEExpr" "upd") var leafTy pathExpr ttExpr sExpr vExpr
+  checkExpectedRes res expectedType?
 
-/-- Extract the underlying `QType` `t` from a Lean value type `ty` of the form `QType.interp t`
-(unfolding abbreviations above `QType.interp` without reducing `QType.interp` itself). -/
 private partial def extractQInterpType (ref : Syntax) (ty : Expr) : MetaM Expr := do
   let ty ← instantiateMVars ty
-  match_expr ty with
-  | QType.interp t => return t
-  | _ =>
-    if let some ty' ← unfoldDefinition? ty then
-      extractQInterpType ref ty'
-    else
-      throwErrorAt ref "qget/qupd: expected value of type `QType.interp _`, got `{ty}`"
+  if isQApp ty "QType" "interp" 1 then return ty.getArg! 0
+  if let some ty' ← unfoldDefinition? ty then extractQInterpType ref ty'
+  else withRef ref (throwMetaMsg m!"qget/qupd: expected value of type `QType.interp _`, got `{ty}`")
 
-private def mkQZeroUnitVal : Expr :=
+@[noinline] private def mkQZeroUnitVal : Expr :=
   mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 0) (mkNatLit 0)
+@[noinline] private def elabQInterpVal (stx : Syntax) : TermElabM (Expr × Expr) := do
+  let vExpr ← elabTerm stx none
+  synthesizeSyntheticMVarsNoPostponing
+  return (vExpr, ← extractQInterpType stx (← inferType vExpr))
+@[noinline] private def throwTermStr (ref : Syntax) (msg : String) : TermElabM Expr := do
+  let r := Elab.getBetterRef ref (← read).macroStack
+  throw (Exception.error r (MessageData.ofFormat (format msg)))
+private def buildPrefixName (acc : Name) : List Name → Nat → Name
+  | _, 0 => acc
+  | [], _ => acc
+  | n :: rest, k + 1 => buildPrefixName (Name.str acc n.toString) rest k
+private partial def findQInterpPrefix (id : Ident) (comps : List Name) (splitIdx : Nat) :
+    TermElabM (Option (Expr × Expr × List String)) := do
+  if splitIdx ≥ comps.length then return none
+  let baseId := mkIdentFrom id (buildPrefixName .anonymous comps splitIdx)
+  let saved ← saveState
+  try
+    let (vExpr, structQTy) ← elabQInterpVal baseId
+    return some (vExpr, structQTy, (comps.drop splitIdx).map Name.toString)
+  catch _ => restoreState saved; findQInterpPrefix id comps (splitIdx + 1)
+@[noinline] private def finishQValGet (structQTy vExpr : Expr) (fields : List String)
+    (expectedType? : Option Expr) : TermElabM Expr := do
+  let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
+  let res := mkApp4 (qConst "QPath" "get") pathExpr leafTy vExpr mkQZeroUnitVal
+  checkExpectedRes res expectedType?
 
 @[term_elab qvalGetIdentTerm]
-def elabQValGetIdent : TermElab := fun stx expectedType? => do
-  match stx with
-  | `(qvalGetIdentTerm| qget($id:ident)) =>
-    let comps := id.getId.eraseMacroScopes.components
-    if comps.length < 2 then
-      throwErrorAt id "qget: expected `var.field` or `var.f1.f2`, got `{id.getId}`"
-    -- Find shortest prefix that elaborates to a `QType.interp _` value (supports both
-    -- `qget(out.mboxRam0)` and `qget(s.soc.crossbar)` where `s` is a Lean structure).
-    let mut found? : Option (Expr × Expr × List String) := none
-    for splitIdx in [1:comps.length] do
-      if found?.isNone then
-        let pfxName := (comps.take splitIdx).foldl (fun acc n => Name.str acc n.toString) .anonymous
-        let baseId := mkIdentFrom id pfxName
-        let saved ← saveState
-        try
-          let vExpr ← elabTerm baseId none
-          synthesizeSyntheticMVarsNoPostponing
-          let vTy ← inferType vExpr
-          let structQTy ← extractQInterpType baseId vTy
-          found? := some (vExpr, structQTy, (comps.drop splitIdx).map Name.toString)
-        catch _ =>
-          restoreState saved
-    let some (vExpr, structQTy, fields) := found?
-      | throwErrorAt id "qget: could not find a `QType.interp _` prefix in `{id.getId}`"
-    let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
-    let res := mkApp4 (mkConst ``QPath.get) pathExpr leafTy vExpr mkQZeroUnitVal
-    if let some exp := expectedType? then
-      let _ ← isDefEq (← inferType res) exp
-    return res
-  | _ => throwUnsupportedSyntax
+public def elabQValGetIdent : TermElab := fun stx expectedType? => do
+  let idStx := stx.getArg 1
+  if kindTag stx.getKind != "qvalGetIdentTerm" || stx.getNumArgs != 3 || !idStx.isIdent then
+    throwUnsupportedSyntax
+  let id : Ident := ⟨idStx⟩
+  let comps := id.getId.eraseMacroScopes.components
+  if comps.length < 2 then
+    return ← throwTermStr id s!"qget: expected `var.field` or `var.f1.f2`, got `{id.getId}`"
+  let some (vExpr, structQTy, fields) ← findQInterpPrefix id comps 1
+    | return ← throwTermStr id s!"qget: could not find a `QType.interp _` prefix in `{id.getId}`"
+  finishQValGet structQTy vExpr fields expectedType?
 
 @[term_elab qvalGetTerm]
-def elabQValGet : TermElab := fun stx expectedType? => do
-  match stx with
-  | `(qvalGetTerm| qget($vStx:term .$fId:ident)) =>
-    let fields := fId.getId.eraseMacroScopes.components.map Name.toString
-    let vExpr ← elabTerm vStx none
-    synthesizeSyntheticMVarsNoPostponing
-    let vTy ← inferType vExpr
-    let structQTy ← extractQInterpType vStx vTy
+public def elabQValGet : TermElab := fun stx expectedType? => do
+  let fStx := stx.getArg 3
+  if kindTag stx.getKind != "qvalGetTerm" || stx.getNumArgs != 5 || !fStx.isIdent then
+    throwUnsupportedSyntax
+  let fields := fStx.getId.eraseMacroScopes.components.map Name.toString
+  let (vExpr, structQTy) ← elabQInterpVal (stx.getArg 1)
+  finishQValGet structQTy vExpr fields expectedType?
+
+private def applyQValUpds (structQTy : Expr) (curExpr : Expr) : List Syntax → TermElabM Expr
+  | [] => return curExpr
+  | a :: rest => do
+    let fStx := a.getArg 0
+    if kindTag a.getKind != "qvalUpdAssign_:=_" || a.getNumArgs != 3 || !fStx.isIdent then
+      return ← throwTermStr a "qupd: expected `field := value`"
+    let fields := fStx.getId.eraseMacroScopes.components.map Name.toString
     let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
-    let res := mkApp4 (mkConst ``QPath.get) pathExpr leafTy vExpr mkQZeroUnitVal
-    if let some exp := expectedType? then
-      let _ ← isDefEq (← inferType res) exp
-    return res
-  | _ => throwUnsupportedSyntax
+    let leafLeanTy := mkApp (qConst "QType" "interp") leafTy
+    let rhsExpr ← elabTermEnsuringType (a.getArg 2) leafLeanTy
+    synthesizeSyntheticMVarsNoPostponing
+    let lam ← withLocalDeclD `_ leafLeanTy fun uVar => mkLambdaFVars #[uVar] rhsExpr
+    let next := mkApp5 (qConst "QPath" "upd") pathExpr leafTy curExpr mkQZeroUnitVal lam
+    applyQValUpds structQTy next rest
 
 @[term_elab qvalUpdTerm]
-def elabQValUpd : TermElab := fun stx expectedType? => do
-  match stx with
-  | `(qvalUpdTerm| qupd($vStx:term with $[$assigns:qvalUpdAssign],*)) =>
-    let mut curExpr ← elabTerm vStx none
-    synthesizeSyntheticMVarsNoPostponing
-    let vTy ← inferType curExpr
-    let structQTy ← extractQInterpType vStx vTy
-    for a in assigns do
-      match a with
-      | `(qvalUpdAssign| $fId:ident := $rhsStx:term) =>
-        let fields := fId.getId.eraseMacroScopes.components.map Name.toString
-        let (pathExpr, leafTy) ← buildStructFieldPath structQTy fields
-        let leafLeanTy := mkApp (mkConst ``QType.interp) leafTy
-        let rhsExpr ← elabTermEnsuringType rhsStx leafLeanTy
-        synthesizeSyntheticMVarsNoPostponing
-        let lam ← withLocalDeclD `_ leafLeanTy fun uVar => mkLambdaFVars #[uVar] rhsExpr
-        curExpr := mkApp5 (mkConst ``QPath.upd) pathExpr leafTy curExpr mkQZeroUnitVal lam
-      | _ => throwErrorAt a "qupd: expected `field := value`"
-    if let some exp := expectedType? then
-      let _ ← isDefEq (← inferType curExpr) exp
-    return curExpr
-  | _ => throwUnsupportedSyntax
+public def elabQValUpd : TermElab := fun stx expectedType? => do
+  if kindTag stx.getKind != "qvalUpdTerm" || stx.getNumArgs != 5 then throwUnsupportedSyntax
+  let (curExpr, structQTy) ← elabQInterpVal (stx.getArg 1)
+  let res ← applyQValUpds structQTy curExpr (stx.getArg 3).getSepArgs.toList
+  checkExpectedRes res expectedType?
+
+end LeanQbe.T.Examples.Quartz.Elab
+
+end
+
+public section
+
+namespace LeanQbe.T.Examples.Quartz.Elab
+
+macro_rules | `(quartz_expr:( $e:qexpr )) => expandQuartzExpr e.raw
+macro_rules | `(quartz_eexpr:( $e:qeexpr )) => expandQuartzEExpr e.raw
 
 end LeanQbe.T.Examples.Quartz.Elab
 
