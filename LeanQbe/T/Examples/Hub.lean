@@ -1342,6 +1342,11 @@ public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacyBase
 public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Compiler
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Prog
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0ProgA
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Recs
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 public import LeanQbe.T.Examples.LeanKernel.Spec.Inductive
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.ModelExpr

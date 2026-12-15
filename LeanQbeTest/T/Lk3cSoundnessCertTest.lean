@@ -62,6 +62,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+open LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
@@ -100,14 +101,26 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 lkKernel_unbounded_sound_and_consistent
 #assert_std3 lkKernel_modeV_accel_preserves_consistency
 #assert_std3 lkKernel_master_cert_bundle
+#assert_std3 lkKernel_faithful_lqb0_and_subEnv_sound
 #assert_std3 nv_master_bounded_prelude_fullStd3
 #assert_std3 nv_master_unbounded_prelude_tcCheck_no_false
 
--- Discharged `Spec/CallSafeAdequacy` zero-`hadeq` Mode-V theorems
+-- Discharged `Spec/CallSafeAdequacy` zero-`hadeq` Mode-V & `Spec/FaithfulLqb0Witness` theorems
 #assert_std3 lkVEnvCallSafeAdequateB8_of_consistency
 #assert_std3 lkVEnvCallSafeAdequate_unbounded
 #assert_std3 lkTcEngine_modeV_topSpec_bounded_of_consistency
 #assert_std3 lkTcEngine_modeV_topSpec_unbounded_of_inaccessible
+#assert_std3 lkVEnvCallSafeAdequate_of_subEnv_projection_bounded
+#assert_std3 lkVEnvCallSafeAdequate_of_subEnv_projection
+#assert_std3 lkTcEngine_modeV_topSpec_subEnv_bounded
+#assert_std3 lkTcEngine_modeV_topSpec_subEnv_unbounded
+#assert_std3 exists_faithful_lqb0_bounded8
+#assert_std3 exists_faithful_lqb0_unbounded
+#assert_std3 nv_faithful_lqb0_safe_inhabited
+#assert_std3 nv_faithful_lqb0_trap_uninhabited_bounded
+#assert_std3 nv_faithful_lqb0_trap_uninhabited_unbounded
+#assert_std3 nv_sorryAx_polluted_subEnv_trEnvStd3
+#assert_std3 mutation_trSpecGate_no_std3_refuted
 
 -- Lean `4.38.0` `Quot` (`Sort (max 1 u)`) spec & semantic model soundness theorems
 #assert_std3 VEnv.le_addQuot438
