@@ -20,6 +20,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Unit
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckWp
 public import LeanQbe.T.Examples.BRep.Proofs.CertStage1Unit
+public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath
+public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp
 public import LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit
 public import LeanQbe.T.Examples.BRep.Proofs.FullUnit
 public import LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge
@@ -107,6 +110,7 @@ public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
+public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
@@ -120,6 +124,7 @@ public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
 public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
+public import LeanQbe.T.Examples.BRep.Spec.Dcel2DCert
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Spec.NumField
 public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
@@ -138,6 +143,7 @@ public import LeanQbe.T.Examples.BRep.Src.BivPoly
 public import LeanQbe.T.Examples.BRep.Src.CertCheck
 public import LeanQbe.T.Examples.BRep.Src.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Src.CertStage1
+public import LeanQbe.T.Examples.BRep.Src.Dcel2DCert
 public import LeanQbe.T.Examples.BRep.Src.ExactRat
 public import LeanQbe.T.Examples.BRep.Src.FullModule
 public import LeanQbe.T.Examples.BRep.Src.Header

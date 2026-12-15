@@ -5,18 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert
+import LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D
 
 /-!
 Standalone emitter invoked via `lake env lean --run scripts/EmitBRepCertsAsm.lean`:
 emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from the
-Phase-2 B-Rep Superpowers `Realization byteSem` `CodeImage`s:
+B-Rep `Realization byteSem` `CodeImage`s:
 * `minkowski_cert`: `NativeBRepMinkowskiCert.brepMinkowskiCertImg` (5 exported pure-GPR fns)
 * `profiles_cert`:  `NativeBRepProfilesCert.brepProfilesCertImg` (9 exported pure-GPR fns)
 * `bezier_cert`:    `NativeBRepBezierCert.brepBezierCertImg` (5 exported pure-GPR fns)
+* `dcel2d_cert`:    `NativeBRepDcel2D.brepDcel2DImg` (11 exported pure-GPR fns)
 
 Usage:
   lake env lean --run scripts/EmitBRepCertsAsm.lean \
-    --target minkowski_cert|profiles_cert|bezier_cert [--out <file.S>]
+    --target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert [--out <file.S>]
 -/
 
 private def hexByte (b : UInt8) : String :=
@@ -59,7 +61,7 @@ private def parseArgs :
   | arg :: _, _, _ =>
     .error <| s!"unknown argument '{arg}'; " ++
       "usage: EmitBRepCertsAsm.lean " ++
-      "[--target minkowski_cert|profiles_cert|bezier_cert] [--out <file.S>]"
+      "[--target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert] [--out <file.S>]"
 
 def main (args : List String) : IO UInt32 := do
   let (target, out?) ←
@@ -85,8 +87,14 @@ def main (args : List String) : IO UInt32 := do
       pure <| renderAsm
         "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertReal"
         "brep_bezier_cert_img_base" img.text img.entries
+    | "dcel2d_cert" =>
+      let img := LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DImg
+      pure <| renderAsm
+        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal"
+        "brep_dcel2d_cert_img_base" img.text img.entries
     | other =>
-      IO.eprintln s!"unknown target '{other}' (expected minkowski_cert, profiles_cert, bezier_cert)"
+      IO.eprintln <| s!"unknown target '{other}' " ++
+        "(expected minkowski_cert, profiles_cert, bezier_cert, dcel2d_cert)"
       return 2
   match out? with
   | some p =>
