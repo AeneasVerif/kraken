@@ -17,6 +17,9 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0Solver
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512
+public import LeanQbe.T.Examples.NumOpt.Amd64.SpectralCond
+public import LeanQbe.T.Examples.NumOpt.Amd64.RashomonUq
+public import LeanQbe.T.Examples.NumOpt.Amd64.VarProShift
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
@@ -31,7 +34,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Single-entry presentation module for EVERY closed host-free x86-64 `byteSem` machine-code theorem
 in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`):
 
-1. **Nine Closed x86-64 `CodeImage` Realizations (`Realization byteSem`)**:
+1. **Twelve Closed x86-64 `CodeImage` Realizations (`Realization byteSem`)**:
    - `checkerReal` (`bwenCheckerImg`, `39` fns)
    - `cscCheckerReal` (`bwenCscCheckerImg`, `33` fns)
    - `dualShardReal` (`bwenDualShardImg`, `44` fns, `3` exports: worker / reduce / single)
@@ -39,8 +42,11 @@ in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`)
    - `solverReal` (`bwenVerifiedSolverImg`, `58` fns, exporting `bwen_verified_solve_arena`)
    - `l0SolverReal` (`bwenL0VerifiedSolverImg`, `55` fns, exporting `bwen_l0_verified_solve_arena`)
    - `l0CardSolverReal` (`bwenL0CardSolverImg`, `55` fns, exporting `bwen_l0_card_*_arena`)
-   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `42` fns, `L0C1` proof-tree checker)
-   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `44` fns, EVEX-512 `v8f64` `L0C1`)
+   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `46` fns, `L0C1` + `EL0PS` + `#4` OBBT + `xOk`)
+   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `48` fns, EVEX-512 `v8f64` `L0C1`)
+   - `spectralCondReal` (`bwenSpectralCondImg`, `40` fns, `2` exports, `SPC1`/`SPC2`)
+   - `rashomonUqReal` (`bwenRashomonUqImg`, `24` fns, `RUQ1` `EBIC_γ` + Boltzmann + tail mass)
+   - `varProShiftReal` (`bwenVarProShiftImg`, `21` fns, opt-in `SHF1` 1D wavelength-shift applier)
 2. **Primary Universal Omnisemantic Total `Wp` (`img.Spec byteSem` + Unfolded
    `Eventually (byteStep1 img baseAddr)`) over EVERY `[ArchimedeanField R]`**:
    - **Convex Solver (`bwenVerifiedSolverImg`)**:
@@ -96,7 +102,7 @@ open LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 open LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512
 open LeanQbe.T.Examples.GrindCheckers.Common
 
-/-! ## 1. Closed x86-64 `byteSem` Realizations (All 9 Verified `CodeImage`s) -/
+/-! ## 1. Closed x86-64 `byteSem` Realizations (All 12 Verified `CodeImage`s) -/
 
 public noncomputable abbrev checkerReal := Checker.bwenCheckerReal
 public noncomputable abbrev cscCheckerReal := CscChecker.bwenCscCheckerReal
@@ -114,6 +120,9 @@ public noncomputable abbrev l0CardRelaxedReal := L0CardSolver.bwenL0CardRelaxedR
 public noncomputable abbrev l0CardCheckerReal := L0CardChecker.bwenL0CardCheckerReal
 public noncomputable abbrev l0CardCheckerAvx512Real :=
   L0CardCheckerAvx512.bwenL0CardCheckerAvx512Real
+public noncomputable abbrev spectralCondReal := SpectralCond.bwenSpectralCondReal
+public noncomputable abbrev rashomonUqReal := RashomonUq.bwenRuqReal
+public noncomputable abbrev varProShiftReal := VarProShift.bwenVarProShiftReal
 
 /-! ## 2. Total Termination & `hRun`-Free Machine-Code Certification (`<= std3`) -/
 
@@ -2047,5 +2056,41 @@ public abbrev l0c1_checker_avx512_wp_global_opt_archimedean :=
 #assert_std3 l0c1_checker_avx512_wp_rashomon_archimedean
 #assert_std3 l0c1_checker_wp_global_opt_archimedean
 #assert_std3 l0c1_checker_avx512_wp_global_opt_archimedean
+
+/-! ## 10. Opt-In Verified Spectral Conditioning (`SPC1`/`SPC2`), `RUQ1` UQ, & `SHF1` VarPro -/
+
+public abbrev spectral_apply_wp := @SpectralCond.bwenSpectralApplyX64_wp
+public abbrev spectral_cond_wp := @SpectralCond.bwenSpectralCondX64_wp
+public abbrev spectral_apply_dual_shard_e2e_archimedean :=
+  @SpectralCond.bwenSpectralApplyX64_dual_shard_e2e_archimedean
+public abbrev spectral_cond_dual_shard_e2e_archimedean :=
+  @SpectralCond.bwenSpectralCondX64_dual_shard_e2e_archimedean
+public abbrev spectral_apply_l0c1_rashomon_e2e_archimedean :=
+  @SpectralCond.bwenSpectralApplyX64_l0c1_rashomon_e2e_archimedean
+public abbrev spectral_cond_l0c1_rashomon_e2e_archimedean :=
+  @SpectralCond.bwenSpectralCondX64_l0c1_rashomon_e2e_archimedean
+
+public abbrev rashomon_uq_wp_certified_R := @RashomonUq.bwenRuqX64_wp_certified_R
+public abbrev rashomon_uq_certified_R := @RashomonUq.bwenRuqX64_certified_R
+public abbrev rashomon_uq_l0c1_tail_mass_R := @RashomonUq.bwenRuqX64_l0c1_tail_mass_R
+
+public abbrev varpro_shift_wp := @VarProShift.bwenVarProShiftX64_wp
+public abbrev varpro_shift_dual_shard_e2e_archimedean :=
+  @VarProShift.varpro_shift_dual_shard_e2e_archimedean
+public abbrev varpro_shift_l0c1_e2e_archimedean :=
+  @VarProShift.varpro_shift_l0c1_e2e_archimedean
+
+#assert_std3 spectral_apply_wp
+#assert_std3 spectral_cond_wp
+#assert_std3 spectral_apply_dual_shard_e2e_archimedean
+#assert_std3 spectral_cond_dual_shard_e2e_archimedean
+#assert_std3 spectral_apply_l0c1_rashomon_e2e_archimedean
+#assert_std3 spectral_cond_l0c1_rashomon_e2e_archimedean
+#assert_std3 rashomon_uq_wp_certified_R
+#assert_std3 rashomon_uq_certified_R
+#assert_std3 rashomon_uq_l0c1_tail_mass_R
+#assert_std3 varpro_shift_wp
+#assert_std3 varpro_shift_dual_shard_e2e_archimedean
+#assert_std3 varpro_shift_l0c1_e2e_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Claims

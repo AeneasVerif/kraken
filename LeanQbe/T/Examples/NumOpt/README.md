@@ -24,46 +24,54 @@ LeanQbe/T/Examples/NumOpt/
 │   └── Iv64.lean, Iv64Norm.lean, VecF64LoopKit.lean
 ├── Spec/                     # Mathematical specifications (`Init`-only, `0` Mathlib, `<= std3`)
 │   ├── RatKit.lean, Wire.lean, WireCsc.lean, WireShard.lean, MixedPrecCert.lean, RateGuard.lean
-│   ├── ArchimedeanField.lean, ArchimedeanLifts.lean  # Q^p -> R^p lifts & sharp primal distance
+│   ├── ArchimedeanField.lean, ArchimedeanGrind.lean, ArchimedeanLifts.lean  # Q^p -> R^p lifts
 │   ├── Convex/               # BwenDuality, BwenConvergence, DualGapTermination, GapSafeScreen,
 │   │                         # Tier2BlockBase, Tier2BlockConvergence, Tier2DualGapTermination,
 │   │                         # CoerciveSublevel
-│   └── L0/                   # L0BnbDuality, L0Completeness, L0CardDuality, L0CardCompleteness,
-│                             # L0CardTreeBound, L0RscAndCoercive, L0Path, L0TopMPool,
-│                             # L0El0psScreen, L0El0psTricks
+│   ├── L0/                   # L0BnbDuality, L0Completeness, L0CardDuality, L0CardCompleteness,
+│   │                         # L0CardTreeBound, L0RscAndCoercive, L0Path, L0TopMPool,
+│   │                         # L0El0psScreen, L0El0psTricks, L0ObbtSoundness
+│   └── Spectral/             # SpectralCond (SPC1/SPC2), RashomonUq (RUQ1), VarProShift (SHF1)
 ├── Src/                      # Dual-compiled C0++/C++17 sources & elaborated IR (`0` tests here)
 │   ├── HeaderElab.lean       # C0 header search dirs (`Interval/`, `Src/c0/`, `Src/Stage1Untrusted/c0/`)
 │   ├── c0/                   # VERIFIED Stage-2 C0 headers ONLY:
 │   │   ├── bwen_checker.h, bwen_csc_checker.h, bwen_dual_shard{,_avx512}.h,
 │   │   ├── bwen_verified_solver.h, bwen_l0_verified_solver.h, bwen_l0_card_solver.h,
-│   │   └── bwen_l0_card_checker{,_avx512}.h
+│   │   ├── bwen_l0_card_checker{,_avx512}.h, bwen_spectral_cond.h,
+│   │   └── bwen_rashomon_uq_checker.h, bwen_varpro_shift_apply.h
 │   ├── Convex/               # Checker, CscChecker, DualShard{,Avx512}, VerifiedSolver
 │   ├── L0/                   # L0VerifiedSolver, L0CardSolver, L0CardChecker{,Avx512}
+│   ├── Spectral/             # SpectralCond, RashomonUq, VarProShift
 │   └── Stage1Untrusted/      # Explicitly isolated UNTRUSTED Stage-1 proposal kernels:
-│       ├── c0/               # bwen_solver{,_accel,_f32}.h, bwen_csc.h, bwen_l0_card_fast*.h,
-│       │                     # bwen_shard.h, bwen_mixed_prec.h, bwen_l0_bnb.h, bwen_l0_checker.h
+│       ├── c0/               # bwen_solver{,_accel,_f32}.h, bwen_f32_warmstart.h, bwen_csc.h,
+│       │                     # bwen_l0_card_fast*.h, bwen_shard.h, bwen_mixed_prec.h,
+│       │                     # bwen_l0_bnb.h, bwen_l0_checker.h
 │       └── Solver.lean, MixedPrecF32.lean, CscSolver.lean, L0CardFast{,F32}.lean
 ├── Proofs/                   # Modular C0 WP proofs (`Common`, `Tactics`, `PrimalResMath`)
 │   ├── Convex/               # Checker/*, Solver/*, DualGap/*, Csc/*, DualShard{,Avx512}/*
-│   └── L0/                   # L0Solver/*, L0Card/*, L0CardChecker{,Avx512}/*
+│   ├── L0/                   # L0Solver/*, L0Card/*, L0CardChecker{,Avx512}/*
+│   └── Spectral/             # SpectralCond/*, RashomonUq/*, VarProShift/*
 ├── Proc.lean + Proc/*.lean   # Arch-free `QbeUnit` / `NativeProc` bundles (Convex, Csc, DualGap,
 │                             # Tier2, Coercive, DualShard{,Avx512}, L0, L0Card,
-│                             # L0CardChecker{,Avx512})
+│                             # L0CardChecker{,Avx512}, SpectralCond, RashomonUq, VarProShift)
 ├── Amd64/                    # Closed host-free x86-64 `byteSem` realizations & Stage-1 images
-│   ├── Claims.lean           # Unified universal `Eventually byteStep1` `Wp` x86-64 facade
+│   ├── Claims.lean           # Unified universal `Eventually byteStep1` `Wp` x86-64 facade (12 imgs)
 │   ├── Checker{,Img}.lean, Solver{,Img}.lean, DualGap.lean, Tier2Conv.lean, Coercive.lean
 │   ├── CscChecker{,Img}.lean, DualShard{,Avx512}{,Img}.lean
 │   ├── L0Solver{,Img}.lean, L0CardSolver{,Img}.lean, L0CardChecker{,Avx512}{,Img}.lean
-│   ├── Convex/, Csc/, DualShard*/, L0*/, L0Card*/  # Coalesced cert & `AsmV2.ImageCheck` shards
+│   ├── SpectralCond{,Img}.lean, RashomonUq{,Img}.lean, VarProShift{,Img}.lean
+│   ├── Convex/, Csc/, DualShard*/, L0*/, L0Card*/, SpectralCond/, RashomonUq/, VarProShift/
 │   └── Stage1/               # Pre-compiled untrusted Stage-1 W^X JIT images:
 │                             # Stage1Img, Stage1Avx512Img, Stage1F32Img, Stage1CscImg,
 │                             # Stage1L0CardImg, Stage1L0CardF32Img
-├── test/                     # Standalone C++17 ASan + UBSan + -Werror test suite (12 targets)
-│   ├── test_*.cpp            # Dense, CSC, DualShard (AVX2 & AVX-512), mixed-prec, L0 BnB,
-│   │                         # L0Card fast/verified & L0C1 checker (AVX2 & AVX-512)
+├── test/                     # Standalone C++17 ASan + UBSan + -Werror test suite (17 targets)
+│   ├── test_*.cpp            # Dense, CSC, DualShard (AVX2 & AVX-512), f32 warm-start, mixed-prec,
+│   │                         # L0 BnB, L0Card fast/verified, L0C1 (AVX2 & AVX-512), SpectralCond,
+│   │                         # RUQ1 checker, VarPro SHF1 applier, & EBIC/VarPro UQ
 │   └── run_tests.sh          # One-command ASan+UBSan+-Werror test runner
 └── bench/                    # Reproducible benchmarks (`0` multi-MB data blobs in git)
     ├── SPECTRAL_CATALOG.md   # 16-band EM spectral catalog & primary-source DOIs
+    ├── bwen_rashomon_uq.h, bwen_varpro_shift.h  # Untrusted #10 EBIC/Boltzmann & opt-in #6 VarPro
     ├── fetch_spectral_datasets.py  # Offline Voigt synthetic-catalog benchmark generator -> `.cache/`
     ├── bench_bwen.cpp, bench_l0_card_288.cpp, bench_noisy_topm.cpp
     ├── generate_charts.py    # Zero-dependency SVG chart generator
@@ -110,13 +118,13 @@ Thin Tier-1 W^X JIT entrypoints live in:
 
 ## 2. Verified Theorem Inventory
 
-All `489` registered Tier-0 & Amd64 headline theorems are machine-checked under `<= std3`
+All `607` registered Tier-0 & Amd64 headline theorems are machine-checked under `<= std3`
 (`propext`, `Classical.choice`, `Quot.sound`), with `0` Mathlib dependencies and `0` `sorry`, and
 are listed in [scripts/headlines.d/numopt.txt](../../../../scripts/headlines.d/numopt.txt).
 
 | Domain | Key Modules | Headline Guarantees |
 |---|---|---|
-| **Unified Universal `Eventually byteStep1` `Wp` Facades** | [Claims.lean](Claims.lean), [Amd64/Claims.lean](Amd64/Claims.lean) | Unified arch-free & closed x86-64 presentation facades exposing both `img.Spec byteSem` and unfolded **`Eventually (byteStep1 img baseAddr)`** total-correctness `Wp` theorems over EVERY `[ArchimedeanField R]` across all `9` verified x86-64 `CodeImage`s (`solver_wp_certified_archimedean`, `solver_tier2_wp_certified_archimedean`, `solver_coercive_{enet,lasso}_wp_archimedean`, `l0_wp_*_archimedean`, `l0_card_wp_*_archimedean`, `checker_wp_archimedean`, `csc_checker_wp_archimedean`, `dual_shard{,_avx512}_*_wp*`, `l0c1_checker{,_avx512}_wp_rashomon_archimedean`). |
+| **Unified Universal `Eventually byteStep1` `Wp` Facades** | [Claims.lean](Claims.lean), [Amd64/Claims.lean](Amd64/Claims.lean) | Unified arch-free & closed x86-64 presentation facades exposing both `img.Spec byteSem` and unfolded **`Eventually (byteStep1 img baseAddr)`** total-correctness `Wp` theorems over EVERY `[ArchimedeanField R]` across all `12` verified x86-64 `CodeImage`s (`solver_wp_*`, `l0_wp_*`, `l0_card_wp_*`, `checker_wp_*`, `csc_checker_wp_*`, `dual_shard{,_avx512}_*`, `l0c1_checker{,_avx512}_*`, `spectral_{apply,cond}_*`, `rashomon_uq_*`, `varpro_shift_*`). |
 | **IEEE-754 ↔ ℚ Interval Kit** | [Interval/Float64Rat.lean](Interval/Float64Rat.lean), [Interval/Float64ModelBridge.lean](Interval/Float64ModelBridge.lean), [Interval/Iv64.lean](Interval/Iv64.lean), [Interval/Iv64Norm.lean](Interval/Iv64Norm.lean) | Exact `f64ValRat`, sound `nextUp`/`nextDn` directed rounding, Higham `ν/(1-2ν)` dot/norm interval enclosure, vectorized 256-bit `v4f64` & 512-bit `v8f64` loop kits. |
 | **Dense Convex Checker & Solver (`BWN1`)** | [Proc/Convex.lean](Proc/Convex.lean), [Amd64/Checker.lean](Amd64/Checker.lean), [Amd64/Solver.lean](Amd64/Solver.lean) | `bwen_checker_duality_sound`, `bwen_vsolv_duality_sound_arena`, `bwen_vsolv_code_convergence_arena` (`ρ_min > 0` geometric rate), `bwen_vsolv_rho0_convergence_arena` (`O(1/K)` reciprocal rate), certified Gap-Safe `screen[0..p)` soundness over `[ArchimedeanField R]`, closed x86-64 `bwenCheckerReal` (`39` fns) & `bwenVerifiedSolverReal` (`58` fns). |
 | **Dual-Gap Finite Termination (Tier-1 & Tier-2)** | [Spec/Convex/DualGapTermination.lean](Spec/Convex/DualGapTermination.lean), [Spec/Convex/Tier2DualGapTermination.lean](Spec/Convex/Tier2DualGapTermination.lean), [Proc/DualGap.lean](Proc/DualGap.lean), [Proc/Tier2.lean](Proc/Tier2.lean), [Amd64/DualGap.lean](Amd64/DualGap.lean), [Amd64/Tier2Conv.lean](Amd64/Tier2Conv.lean) | `bwenVerifiedSolverX64_total_certified_archimedean` (Tier-1 `BWEN`) & `bwenVerifiedSolverX64_tier2_total_certified_archimedean` (Tier-2 `ELITIST_L12` / `GROUP_SGL` / heterogeneous mixes): `hRun`-free guaranteed halting + `obs.rc = 1#64` + sharp primal distance `ρ_min * ‖βOut - β*‖₂² ≤ 2 * tol`. |
@@ -125,7 +133,8 @@ are listed in [scripts/headlines.d/numopt.txt](../../../../scripts/headlines.d/n
 | **Sparse CSC (`BWN2`) & Mixed Precision (`BWF1` `f32`)** | [Proc/Csc.lean](Proc/Csc.lean), [Amd64/CscChecker.lean](Amd64/CscChecker.lean), [Spec/WireShard.lean](Spec/WireShard.lean), [Spec/MixedPrecCert.lean](Spec/MixedPrecCert.lean) | `bwen_csc_checker_duality_sound`, `bwenCscCheckerX64_duality_sound` (`33` fns), exact `fcvt_s_to_d_exact` (`vcvtps2pd` `f32 → f64` powering `Stage1F32Img` & `Stage1L0CardF32Img`), sharded and mixed-precision weak duality. |
 | **Exact `ℓ₀` BnB Solver & `CR-2` Relaxed Completeness** | [Spec/L0/L0BnbDuality.lean](Spec/L0/L0BnbDuality.lean), [Spec/L0/L0Completeness.lean](Spec/L0/L0Completeness.lean), [Spec/L0/L0RscAndCoercive.lean](Spec/L0/L0RscAndCoercive.lean), [Proc/L0.lean](Proc/L0.lean), [Amd64/L0Solver.lean](Amd64/L0Solver.lean) | `55`-fn `bwenL0VerifiedSolverImg` (`leaf_iters ≤ 2³²`): `bwenL0VerifiedSolverX64_wp_global_opt_archimedean` across `ρ > 0`, `ρ = 0` finite-box `O(1/K)`, and `ρ = 0` Pure BSS RSC `O(log(1/tol))`, plus coercive unbounded `[-∞, +∞]^p` (`bwenL0VerifiedSolverX64_wp_coercive_unbounded_archimedean`). |
 | **Exact `ℓ₀`-Card / Path / Rashomon & `CR-1`/`CR-3` (`p ≤ 16,384` & Pure BSS `ρ = 0`)** | [Spec/L0/L0CardDuality.lean](Spec/L0/L0CardDuality.lean), [Spec/L0/L0CardTreeBound.lean](Spec/L0/L0CardTreeBound.lean), [Spec/L0/L0Path.lean](Spec/L0/L0Path.lean), [Spec/L0/L0TopMPool.lean](Spec/L0/L0TopMPool.lean), [Proc/L0Card.lean](Proc/L0Card.lean), [Amd64/L0CardSolver.lean](Amd64/L0CardSolver.lean) | `55`-fn `bwenL0CardSolverImg` (`p ≤ 16,384`, `leaf_iters ≤ 2³²`): polynomial `2·binomSum(p,K)-1` & root-screened `p_surv` BnB termination (`CR-1`), `CR-3` relaxed completeness & Pure BSS `ρ = 0` RSC (`bwenL0CardSolverX64_wp_global_opt_archimedean`, `bwenL0CardSolverX64_wp_unbounded_rsc_pure_bss_archimedean`), path (`q = 1..Q`), and Top-`M` Rashomon optimality. |
-| **Batched `B_tile = 16` `EL0PS-1+2+4` `L0C1` Proof-Tree Checkers (`bwenL0CardCheckerImg`, `bwenL0CardCheckerAvx512Img`)** | [Spec/L0/L0El0psScreen.lean](Spec/L0/L0El0psScreen.lean), [Spec/L0/L0El0psTricks.lean](Spec/L0/L0El0psTricks.lean), [Proc/L0CardChecker.lean](Proc/L0CardChecker.lean), [Proc/L0CardCheckerAvx512.lean](Proc/L0CardCheckerAvx512.lean), [Amd64/L0CardChecker.lean](Amd64/L0CardChecker.lean), [Amd64/L0CardCheckerAvx512.lean](Amd64/L0CardCheckerAvx512.lean) | `38/38` pure Tier-0 `EL0PS-1..4` soundness theorems (`FIX1`, `COMP_DISTINCT` `MP_COMP`/`MP_DOM0`, `OP_RESCREEN_MU` cascade, Kelley perspective multi-cut dual + exact `2^48` dyadic simplex) + closed AVX2 (`42` fns) & EVEX-512 (`44` fns) 1-pass `B_tile = 16` `L0C1` checkers with unfolded universal `Eventually (byteStep1 ...)` `Wp` theorems over `[ArchimedeanField R]`. |
+| **Batched `B_tile = 16` `EL0PS-1+2+4` + `#4` Nonneg OBBT `L0C1` Proof-Tree Checkers** | [Spec/L0/L0El0psScreen.lean](Spec/L0/L0El0psScreen.lean), [Spec/L0/L0El0psTricks.lean](Spec/L0/L0El0psTricks.lean), [Spec/L0/L0ObbtSoundness.lean](Spec/L0/L0ObbtSoundness.lean), [Proc/L0CardChecker.lean](Proc/L0CardChecker.lean), [Amd64/L0CardChecker.lean](Amd64/L0CardChecker.lean), [Amd64/L0CardCheckerAvx512.lean](Amd64/L0CardCheckerAvx512.lean) | `38` `EL0PS-1..4` + `21` Nonnegative OBBT (`BoxSublevelRefines`) Tier-0 soundness theorems + closed AVX2 (`46` fns) & EVEX-512 (`48` fns) 1-pass `B_tile = 16` `L0C1` checkers with self-certifying `xOk` (`∃ P, decodeProbWords pws = some P`), `L0C1_FLAG_OBBT` (`mode ∈ {0, 1}`), and half-line `[0, +∞)^p` `UnifiedProb.l0ObjR` `Eventually (byteStep1 ...)` `Wp` theorems over `[ArchimedeanField R]`. |
+| **Opt-In Verified Spectral Conditioning (`SPC1`/`SPC2`), `RUQ1` UQ, & `SHF1` VarPro** | [Spec/Spectral/SpectralCond.lean](Spec/Spectral/SpectralCond.lean), [Spec/Spectral/RashomonUq.lean](Spec/Spectral/RashomonUq.lean), [Spec/Spectral/VarProShift.lean](Spec/Spectral/VarProShift.lean), [Amd64/SpectralCond.lean](Amd64/SpectralCond.lean), [Amd64/RashomonUq.lean](Amd64/RashomonUq.lean), [Amd64/VarProShift.lean](Amd64/VarProShift.lean) | Three standalone opt-in verified x86-64 `CodeImage`s (`0` edits to exact-data solvers/checkers): `bwenSpectralCondImg` (`40` fns, `SPC1`/`SPC2` banded Cholesky + AR(q) + weighted-OLS filter with E2E `DualShard`/`L0C1` chaining), `bwenRashomonUqImg` (`24` fns, `RUQ1` pure-C0 `iv_ln`/`iv_exp_neg` `EBIC_γ` + Boltzmann PIPs + global Rashomon tail mass over `[OrderedExpLogField R]`), and `bwenVarProShiftImg` (`21` fns, `SHF1` 1D wavelength-shift applier with affine reproduction, linear nonnegativity, & E2E chaining). |
 | **`ℚ^p → R^p` Archimedean Density & Primal Distance** | [Spec/ArchimedeanField.lean](Spec/ArchimedeanField.lean), [Spec/ArchimedeanLifts.lean](Spec/ArchimedeanLifts.lean) | Lifts `BwenProblem`, `UnifiedProb`, `L0BwenProb`, `CardFeas`, `MinEffectFeas`, `L0C1Feas`, and Top-`M` Rashomon certificates from `ℚ^p` to **any** `[ArchimedeanField R]` (e.g. `ℝ`, `CReal`, `ℚ`), plus sharp `ρ_min * ‖βOut - β*‖₂² ≤ 2 * tol` primal-distance bounds. |
 | **Tier-1 Attested W^X JIT Showcase (`0` Concurrency Axioms)** | [tier1/Examples/NativeNumOptX64.lean](../../../../tier1/Examples/NativeNumOptX64.lean) | `16` concrete attested x86-64 theorems (`<= std3 + _native_obs`), including 2-way parallel multi-shard `bwen_lasso_multishard_2way_certified` (`0` concurrency axioms) & live `Stage1L0CardImg -> L0C1 -> bwenL0CardCheckerImg` `l0_card_l0c1_checker_beers_law_attested`, plus hostile rejection & non-vacuity impossibility theorems (`0` obs axioms). |
 
@@ -162,7 +171,7 @@ are listed in [scripts/headlines.d/numopt.txt](../../../../scripts/headlines.d/n
 
 ### Root Lean Build (`--wfail`)
 ```bash
-# Build the arch-free NumOpt hub and unified x86-64 presentation facade (all 9 verified CodeImages)
+# Build the arch-free NumOpt hub and unified x86-64 presentation facade (all 12 verified CodeImages)
 unset LAKE_CACHE_DIR
 bash scripts/build_bounded.sh --stop-beam -j 4 -m 24G --wfail -- \
   LeanQbe.T.Examples.NumOpt.Hub \

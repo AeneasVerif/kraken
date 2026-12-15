@@ -347,7 +347,8 @@ static void test_e2e_chain_dual_shard_and_l0c1() {
     u64 flags2 = rd_u64(cert.data(), 24);
     u64 m2 = (flags2 >> 8ULL) & 255ULL;
     u64 md2 = (flags2 >> 16ULL) & 65535ULL;
-    u64 w2b = l0c1_work_bytes(n, p, m2, md2);
+    u64 obbt_ex = ((flags2 & L0C1_FLAG_OBBT) != 0ULL) ? (p * 8ULL) : 0ULL;
+    u64 w2b = l0c1_work_bytes(n, p, m2, md2) + obbt_ex;
     std::vector<u8> w2(w2b + 64ULL, 0);
     u64 rc2 = bwen_l0_card_check_bytes(pb, plen, cert.data(), cert.size(),
                                        w2.data(), w2b);
