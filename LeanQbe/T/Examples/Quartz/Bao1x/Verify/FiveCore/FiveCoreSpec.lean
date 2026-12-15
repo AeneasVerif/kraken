@@ -841,7 +841,7 @@ def FiveCoreMemLayout (dmem : Mem 32) (x : BitVec 32) : Prop :=
 
 /-- Post-`boot0` / Stage-1 entry state predicate under `A4 BioResetOK` with arbitrary power-on
 BIO `initRams : Vec4 Imem`, arbitrary unreset `bus.pclkSnap`, arbitrary `bus.imemLatch`, and
-symbolic seed `x : BitVec 32` in Main SRAM `0x6101_0000`. -/
+symbolic seed `x : BitVec 32` in M2 RRAM `0x6002_0500`. -/
 def FiveCoreStage1Init (initRams : Vec4 Imem) (x : BitVec 32) (st : FiveCoreState) : Prop :=
   let (vex, bus, bio) := st
   Boot0.JumpedToBoot1 vex BOOT1_START ∧

@@ -371,3 +371,7 @@ bash scripts/check_bio_netlist_placeholder.sh
 
 For opt-in live commands using `BAOCHIP_BIO_NETLIST_DIR`, see [`Netlist/README.md`](Netlist/README.md)
 and [`tier1/Bao1xBioNetlist/README.md`](../../../../../../tier1/Bao1xBioNetlist/README.md).
+For the coupled 5-core `VexRiscv` + 4 BIO `PicoRV32` demo (starting from `v0.10.0` `boot0` at
+`pc = 0x6000_0000` over conservative `AmbaBus`, with `11,849`-FF closed-loop IMEM loading, 4×
+`qPicoRv32` / `CoreSlice` execution, and `OssBus/` two-clock / Path 1 and Path 2 APB bus
+refinement), see [`../Verify/FiveCore/README.md`](../Verify/FiveCore/README.md).
