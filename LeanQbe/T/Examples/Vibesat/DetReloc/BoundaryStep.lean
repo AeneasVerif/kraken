@@ -890,8 +890,7 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
       rcases h24_to_cells with ⟨v0, v1, v2, hm2_c⟩
       have hm2_c' : (cell64 (workPtr + BitVec.ofNat 64 offV) v0 ⋆
           (cell64 (workPtr + BitVec.ofNat 64 offV + 8#64) v1 ⋆
-           cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) v2 ⋆ Rrest)) m2 := by
-        fperm hm2_c
+           cell64 (workPtr + BitVec.ofNat 64 offV + 16#64) v2 ⋆ Rrest)) m2 := by fperm hm2_c
       have hmul0 : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 0) * 8 : BitVec 64) = 0 := by
         decide
       have hadd0 : (workPtr + BitVec.ofNat 64 offV + 0 : BitVec 64) =
@@ -1068,9 +1067,9 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
       (fun _ _ _ _ => False) := by
     refine fullEnv_has_parse_header _ _ _ _
       ⟨d0, cnfBytes, bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wPost2336,
-        rfl, hbuf.in_fit, by rw [hd0_eq']; framecalc using hm_split, ?_⟩
+        rfl, hbuf.in_fit, by rw [hd0_eq']; fperm! hm_split, ?_⟩
     rw [hph]
-    exact fun j m' hmv hnc hj _ hm' => ⟨rfl, j, hmv, hnc, hj, by framecalc using hm'⟩
+    exact fun j m' hmv hnc hj _ hm' => ⟨rfl, j, hmv, hnc, hj, fperm!% hm'⟩
   obtain ⟨⟨hph_fst, j, hmv_b, hnc_b, _, hm_ph⟩, f_ph, hrun_ph⟩ :=
     detOutcome_spec full_moduleOk rfl fnMem_parseHeader hwp_ph
   let d' : KissatDimacs :=
@@ -1097,7 +1096,7 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
         KissatDimacs.toBytes_length]
       rfl
     have hm_a : (bytes inPtr cnfBytes ⋆ bytes workPtr wAfterHdr) m_ph := by
-      rw [hsp]; framecalc using hm_ph
+      rw [hsp]; fperm! hm_ph
     rcases sep_iff.mp hm_a with ⟨_, _, hu, _, rfl, rfl⟩
     exact hu.symm
   have hdim_b : dimacsBound ≤ 10 ^ 9 := by unfold dimacsBound; decide
@@ -1123,18 +1122,18 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
     have hcell : ∃ F : Mem 64 → Prop, (cell64 (workPtr + 2304#64) d'.mv ⋆ F) m_ph := by
       have hm_d : (Eq (d'.At (workPtr + 2304#64)) ⋆
           (bytes inPtr cnfBytes ⋆ bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wPost2336))
-          m_ph := by framecalc using hm_ph
+          m_ph := fperm!% hm_ph
       rw [dimacs_At_cells d' (workPtr + 2304#64)] at hm_d
-      exact ⟨_, by framecalc using hm_d⟩
+      exact ⟨_, fperm!% hm_d⟩
     obtain ⟨_, hF⟩ := hcell
     exact loadVal_cell64 hF
   have hld_nc : loadVal m_ph i64 (workPtr + 2304#64 + 8#64) = some (BitVec.ofNat 64 nc) := by
     have hcell : ∃ F : Mem 64 → Prop, (cell64 (workPtr + 2304#64 + 8#64) d'.nc ⋆ F) m_ph := by
       have hm_d : (Eq (d'.At (workPtr + 2304#64)) ⋆
           (bytes inPtr cnfBytes ⋆ bytes workPtr wPre ⋆ bytes (workPtr + 2336#64) wPost2336))
-          m_ph := by framecalc using hm_ph
+          m_ph := fperm!% hm_ph
       rw [dimacs_At_cells d' (workPtr + 2304#64)] at hm_d
-      exact ⟨_, by framecalc using hm_d⟩
+      exact ⟨_, fperm!% hm_d⟩
     obtain ⟨_, hF⟩ := hcell
     exact loadVal_cell64 hF
   have hba_sub :

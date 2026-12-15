@@ -420,7 +420,7 @@ public theorem wasm_cnf_copy_u32_wp (Γ : Env) :
               rename_i hlt mm pk hpkeq hpk hmem
               have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
               simp only [idx32_bv _ (by omega : i.toNat < 2 ^ 60)] at hpkeq
-              refine ⟨pk, by omega, by omega, ?_, ?_, by framecalc⟩
+              refine ⟨pk, by omega, by omega, ?_, ?_, by fperm!⟩
               · rw [hi1, hpkeq, take_set_self_snoc _ _ _ (by omega), htk,
                   List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some]
               · rw [hpkeq, drop_set_of_lt _ _ _ _ (by omega), hdr]
@@ -446,7 +446,7 @@ public theorem wasm_cnf_zero_u32_wp (Γ : Env) :
               rename_i hlt pk hpkeq hpk hmem
               have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
               simp only [idx32_bv _ (by omega : i.toNat < 2 ^ 60)] at hpkeq
-              refine ⟨pk, by omega, by omega, fun k hk => ?_, by framecalc⟩
+              refine ⟨pk, by omega, by omega, fun k hk => ?_, by fperm!⟩
               rw [hi1] at hk; rw [hpkeq]
               by_cases hki : k = i.toNat
               · subst hki; exact getD_set_self _ _ _ _ (by omega)
@@ -577,7 +577,7 @@ public theorem wasm_cnf_scan_clauses_wp (Γ : Env) :
                         have htrunc : BitVec.setWidth 32 pos = BitVec.ofNat 32 pos.toNat :=
                           BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
                         refine ⟨pkO, cls ++ [decodeClauseAt cs pos.toNat], by omega, by omega,
-                          by omega, by omega, ?_, by framecalc⟩
+                          by omega, by omega, ?_, by fperm!⟩
                         rw [hci1, hposNext, hpkeqO, take_set_self_snoc _ _ _ (by omega), htrunc]
                         exact scanClausesRel_append hscan (.cons (by omega) (by omega) (by omega)
                           (by unfold decodeClauseAt; dsimp only [clLen] at hjEq; rwa [← hjEq])
@@ -646,7 +646,7 @@ public theorem carve_wasm_cnf_work {work : BitVec 64} {n : Nat}
   obtain ⟨s0, s1, s2, s3, s4, s5, s6, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hmem⟩ :=
     region_carve_array32_7 (cnt := 16384) (by omega) hfit hm
   exact ⟨s0, s1, s2, s3, s4, s5, s6, ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩,
-    by unfold WasmCnfWorkSlices; framecalc using hmem⟩
+    fperm!% [WasmCnfWorkSlices] hmem⟩
 
 public theorem collapse_wasm_cnf_work_tail {work : BitVec 64} {n : Nat}
     {s0 s1 s2 s3 s4 s5 s6 : List (BitVec 32)} (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
@@ -667,12 +667,12 @@ public theorem collapse_wasm_cnf_work_tail {work : BitVec 64} {n : Nat}
       array (t := i32) (work + 196608#64) s3 ⋆ array (t := i32) (work + 262144#64) s4 ⋆
       array (t := i32) (work + 327680#64) s5 ⋆ array (t := i32) (work + 393216#64) s6 ⋆
       region (work + 458752#64) (n - 458752) ⋆ (array (t := i32) work s0 ⋆ R)) m
-    framecalc using hm
+    fperm! [WasmCnfWorkSlices] hm
   have hcol := region_collapse_array32_6_tail (p := work) (cnt := 16384) (tailRem := n - 458752)
     hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hm'
   rw [show 6 * (4 * 16384) + (n - 458752) = n - 65536 by omega,
     show BitVec.ofNat 64 (4 * 16384) = 65536#64 from rfl] at hcol
-  framecalc using hcol
+  fperm! hcol
 
 public theorem collapse_wasm_cnf_work_all {work : BitVec 64} {n : Nat}
     {s0 s1 s2 s3 s4 s5 s6 : List (BitVec 32)} (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64)
@@ -693,13 +693,12 @@ public theorem collapse_wasm_cnf_out_and_tail {outWork inCnf in2 : BitVec 64} {n
     (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ region outWork n ⋆ R) m := by
   have h1 := array16384_to_region (m := m) houtL
     (R := region (outWork + 65536#64) (n - 65536) ⋆ bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ R)
-    (by framecalc using hm)
+    (fperm!% hm)
   have h2 : ((region outWork 65536 ⋆ region (outWork + BitVec.ofNat 64 65536) (n - 65536)) ⋆
       (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ R)) m := by
     change ((region outWork 65536 ⋆ region (outWork + 65536#64) (n - 65536)) ⋆ _) m
-    framecalc using h1
-  rw [region_merge_eq_at (n := n) (by omega) (by omega)] at h2
-  framecalc using h2
+    fperm! h1
+  rw [region_merge_eq_at (n := n) (by omega) (by omega)] at h2; fperm! h2
 
 private def WasmVmCells (vm v0 v1 v2 : BitVec 64) : Mem 64 → Prop :=
   cell64 vm v0 ⋆ cell64 (vm + 8#64) v1 ⋆ cell64 (vm + 16#64) v2
@@ -727,7 +726,7 @@ private theorem carve_wasm_arena {work wcap : BitVec 64} {n : Nat}
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt wcap.isLt])) (by omega)] at hm
   have hm24 : (region (work + 458752#64) (8 * 3) ⋆
       (region (work + 524288#64) wcap.toNat ⋆ WasmArenaPad work wcap n ⋆ R)) m := by
-    change (region (work + 458752#64) 24 ⋆ _) m; dsimp only [WasmArenaPad]; framecalc using hm
+    change (region (work + 458752#64) 24 ⋆ _) m; dsimp only [WasmArenaPad]; fperm! hm
   have hmArr := sep_mono (fun _ hr => region_to_array64 3 (by decide) hr) hm24
   rw [sep_ex_l] at hmArr; obtain ⟨vs, hmArr⟩ := hmArr
   rw [sep_pure_l] at hmArr; obtain ⟨hvlen, hmArr⟩ := hmArr
@@ -735,7 +734,7 @@ private theorem carve_wasm_arena {work wcap : BitVec 64} {n : Nat}
   simp only [array64_cons, array64_nil, sep_emp] at hmArr
   rw [show (work + 458752#64) + (8 : BitVec 64) + (8 : BitVec 64) = (work + 458752#64) + 16#64 by
     rw [BitVec.add_assoc]; rfl, show ((8 : BitVec 64) : BitVec 64) = 8#64 from rfl] at hmArr
-  exact ⟨v0, v1, v2, by dsimp only [WasmVmCells]; framecalc using hmArr⟩
+  exact ⟨v0, v1, v2, by dsimp only [WasmVmCells]; fperm! hmArr⟩
 
 private theorem uncarve_wasm_arena {work wcap v0 v1 v2 : BitVec 64} {n : Nat}
     (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64) (_hwcapLo : 524288 ≤ wcap.toNat)
@@ -747,7 +746,7 @@ private theorem uncarve_wasm_arena {work wcap v0 v1 v2 : BitVec 64} {n : Nat}
     simp only [array64_cons, array64_nil, sep_emp]
     rw [show (work + 458752#64) + (8 : BitVec 64) + (8 : BitVec 64) = (work + 458752#64) + 16#64 by
       rw [BitVec.add_assoc]; rfl, show ((8 : BitVec 64) : BitVec 64) = 8#64 from rfl]
-    dsimp only [WasmVmCells] at hm; framecalc using hm
+    dsimp only [WasmVmCells] at hm; fperm! hm
   have hr24 := sep_mono (fun _ ha => array64_to_region (by simp) ha) h24
   change (region (work + 458752#64) 24 ⋆ _) m at hr24
   dsimp only [WasmArenaPad] at hr24
@@ -756,20 +755,20 @@ private theorem uncarve_wasm_arena {work wcap v0 v1 v2 : BitVec 64} {n : Nat}
   have hm3 : ((region (work + 524288#64) wcap.toNat ⋆
       region ((work + 524288#64) + BitVec.ofNat 64 wcap.toNat) (n - 524288 - wcap.toNat)) ⋆
       (region (work + 458752#64) 24 ⋆ region (work + 458776#64) 65512 ⋆ R)) m := by
-    rw [← hwcapBv]; framecalc using hr24
+    rw [← hwcapBv]; fperm! hr24
   rw [region_merge_eq_at (n := n - 524288) (by omega) (by omega)] at hm3
   have hm2 : ((region (work + 458776#64) 65512 ⋆
       region ((work + 458776#64) + BitVec.ofNat 64 65512) (n - 524288)) ⋆
       (region (work + 458752#64) 24 ⋆ R)) m := by
     rw [show (work + 458776#64) + BitVec.ofNat 64 65512 = work + 524288#64 by
       rw [BitVec.add_assoc]; congr 1]
-    framecalc using hm3
+    fperm! hm3
   rw [region_merge_eq_at (n := n - 458776) (by omega) (by omega)] at hm2
   have hm1 : ((region (work + 458752#64) 24 ⋆
       region ((work + 458752#64) + BitVec.ofNat 64 24) (n - 458776)) ⋆ R) m := by
     rw [show (work + 458752#64) + BitVec.ofNat 64 24 = work + 458776#64 by
       rw [BitVec.add_assoc]; rfl]
-    framecalc using hm2
+    fperm! hm2
   rwa [region_merge_eq_at (n := n - 458752) (by omega) (by omega)] at hm1
 
 private theorem carve_wasm_win {mb : BitVec 64} {wcapNat : Nat}
@@ -784,12 +783,12 @@ private theorem carve_wasm_win {mb : BitVec 64} {wcapNat : Nat}
       (b := mb + 81920#64) (by omega) (by rw [BitVec.add_assoc]; congr 1) (by omega)] at hm
   have hm64 : (region (mb + 16384#64) (4 * 16384) ⋆
       (region mb 16384 ⋆ region (mb + 81920#64) (wcapNat - 81920) ⋆ R)) m := by
-    change (region (mb + 16384#64) 65536 ⋆ _) m; framecalc using hm
+    change (region (mb + 16384#64) 65536 ⋆ _) m; fperm! hm
   have hmArr := sep_mono
     (fun _ hr => region_to_array_bits (b := 4) (mb + 16384#64) 16384 (by decide) hr) hm64
   rw [sep_ex_l] at hmArr; obtain ⟨wIn0, hmArr⟩ := hmArr
   rw [sep_pure_l] at hmArr; obtain ⟨hwL, hmArr⟩ := hmArr
-  exact ⟨wIn0, hwL, by framecalc using hmArr⟩
+  exact ⟨wIn0, hwL, fperm!% hmArr⟩
 
 private theorem uncarve_wasm_win {mb : BitVec 64} {wcapNat : Nat} {wIn1 : List (BitVec 32)}
     (hwLo : 524288 ≤ wcapNat) (hwHi : wcapNat ≤ 2 ^ 64) (hwL : wIn1.length = 16384)
@@ -797,16 +796,16 @@ private theorem uncarve_wasm_win {mb : BitVec 64} {wcapNat : Nat} {wIn1 : List (
     (hm : (array (t := i32) (mb + 16384#64) wIn1 ⋆ region mb 16384 ⋆
       region (mb + 81920#64) (wcapNat - 81920) ⋆ R) m) : (region mb wcapNat ⋆ R) m := by
   have h1 := array16384_to_region (m := m) hwL
-    (R := region mb 16384 ⋆ region (mb + 81920#64) (wcapNat - 81920) ⋆ R) (by framecalc using hm)
+    (R := region mb 16384 ⋆ region (mb + 81920#64) (wcapNat - 81920) ⋆ R) (fperm!% hm)
   have h2 : ((region (mb + 16384#64) 65536 ⋆
       region ((mb + 16384#64) + BitVec.ofNat 64 65536) (wcapNat - 81920)) ⋆
       (region mb 16384 ⋆ R)) m := by
     rw [show (mb + 16384#64) + BitVec.ofNat 64 65536 = mb + 81920#64 by
       rw [BitVec.add_assoc]; congr 1]
-    framecalc using h1
+    fperm! h1
   rw [region_merge_eq_at (n := wcapNat - 16384) (by omega) (by omega)] at h2
   have h3 : ((region mb 16384 ⋆ region (mb + BitVec.ofNat 64 16384) (wcapNat - 16384)) ⋆ R) m := by
-    framecalc using h2
+    fperm! h2
   rwa [region_merge_eq_at (n := wcapNat) (by omega) (by omega)] at h3
 
 private theorem carve_wasm_cert {mb : BitVec 64} {wcapNat cwordsNat : Nat}
@@ -824,12 +823,12 @@ private theorem carve_wasm_cert {mb : BitVec 64} {wcapNat cwordsNat : Nat}
       (b := (mb + 81920#64) + BitVec.ofNat 64 (4 * cwordsNat)) (by omega) rfl (by omega)] at hm
   have hmPre : (region (mb + 81920#64) (4 * cwordsNat) ⋆
       (region mb 81920 ⋆ region ((mb + 81920#64) + BitVec.ofNat 64 (4 * cwordsNat))
-        (wcapNat - 81920 - 4 * cwordsNat) ⋆ R)) m := by framecalc using hm
+        (wcapNat - 81920 - 4 * cwordsNat) ⋆ R)) m := fperm!% hm
   have hmArr := sep_mono
     (fun _ hr => region_to_array_bits (b := 4) (mb + 81920#64) cwordsNat (by omega) hr) hmPre
   rw [sep_ex_l] at hmArr; obtain ⟨certWs, hmArr⟩ := hmArr
   rw [sep_pure_l] at hmArr; obtain ⟨hcL, hmArr⟩ := hmArr
-  exact ⟨certWs, hcL, by framecalc using hmArr⟩
+  exact ⟨certWs, hcL, fperm!% hmArr⟩
 
 private theorem uncarve_cert_and_work_tail
     {outWork inCnf in2 wcap memLen' : BitVec 64} {n cwordsNat : Nat}
@@ -858,7 +857,7 @@ private theorem uncarve_cert_and_work_tail
   let R_tl := region ((mb + 81920#64) + BitVec.ofNat 64 (4 * cwordsNat))
     (wcap.toNat - 81920 - 4 * cwordsNat)
   have hm5' : (array (t := i32) (mb + 81920#64) certWs ⋆ (region mb 81920 ⋆ R_tl ⋆ R_c)) m5 := by
-    dsimp only [R_c, R_tl, mb]; framecalc using hm5
+    dsimp only [R_c, R_tl, mb]; fperm! hm5
   have hmCertReg :
       (region (mb + 81920#64) (4 * cwordsNat) ⋆ (region mb 81920 ⋆ R_tl ⋆ R_c)) m5 :=
     sep_mono (fun _ ha => by
@@ -867,21 +866,20 @@ private theorem uncarve_cert_and_work_tail
         array_to_region (t := i32) (by change 4 * certWs.length ≤ 2 ^ 64; omega) ha) hm5'
   have hcMerge1 :
       ((region (mb + 81920#64) (4 * cwordsNat) ⋆ R_tl) ⋆ (region mb 81920 ⋆ R_c)) m5 := by
-    dsimp only [R_tl] at hmCertReg ⊢; framecalc using hmCertReg
+    dsimp only [R_tl] at hmCertReg ⊢; fperm! hmCertReg
   dsimp only [R_tl] at hcMerge1
   rw [region_merge_eq_at (n := wcap.toNat - 81920) (by omega) (by omega)] at hcMerge1
   have hcMerge2 :
       ((region mb 81920 ⋆ region (mb + BitVec.ofNat 64 81920) (wcap.toNat - 81920)) ⋆ R_c) m5 := by
-    framecalc using hcMerge1
+    fperm! hcMerge1
   rw [region_merge_eq_at (n := wcap.toNat) (by omega) (by omega)] at hcMerge2
   dsimp only [R_c, mb] at hcMerge2
   have hmUncarve5 := uncarve_wasm_arena (work := outWork) (wcap := wcap)
     (v0 := outWork + 524288#64) (v1 := memLen') (v2 := wcap) (n := n) (m := m5) hn hfitW
-    hwcapLo hwcapHi (by framecalc using hcMerge2)
+    hwcapLo hwcapHi (fperm!% hcMerge2)
   have hmTail5 := collapse_wasm_cnf_work_tail (work := outWork) (n := n) (m := m5) hn hfitW hlensF
-    (by framecalc using hmUncarve5)
-  rw [array32_eq_bytes inCnf inWs hinWsFit, hinBytes] at hmTail5
-  framecalc using hmTail5
+    (fperm!% hmUncarve5)
+  rw [array32_eq_bytes inCnf inWs hinWsFit, hinBytes] at hmTail5; fperm! hmTail5
 
 /-! ## 5. Shared Wasm-Host Bytes Driver WP & Tail-Call Transport -/
 
@@ -1049,7 +1047,7 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
         have hinWsBnd : 4 ≤ inWs.length ∧ inWs.length ≤ 16384 := by omega
         obtain ⟨out0, offs0, s2, s3, s4, s5, s6, hlens0, hmCarved⟩ :=
           carve_wasm_cnf_work (work := outWork) (n := n.toNat) (m := mem) (by omega) (by omega)
-            (R := bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ R) (by framecalc using hm)
+            (R := bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ R) (fperm!% hm)
         rw [← hinBytes, ← array32_eq_bytes inCnf inWs (by omega)] at hmCarved
         let R_s26 := array (t := i32) (outWork + 131072#64) s2 ⋆
           array (t := i32) (outWork + 196608#64) s3 ⋆ array (t := i32) (outWork + 262144#64) s4 ⋆
@@ -1058,7 +1056,7 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
         refine wp_call_of_spec _ _ (hScanD
           (inCnf, len1 >>> (2 : BitVec 64), outWork + 65536#64, 16384#64, ()) mem _ X
           ⟨inWs, offs0, array (t := i32) outWork out0 ⋆ R_s26,
-            by dsimp only [R_s26]; unfold WasmCnfWorkSlices at hmCarved; framecalc using hmCarved,
+            by dsimp only [R_s26]; unfold WasmCnfWorkSlices at hmCarved; fperm! hmCarved,
             hinWsLen.symm, hlens0.2.1.symm, by omega, by rw [hlens0.2.1]; decide, ?_⟩)
         intro rScan offs1 m1 hoffs1L hrScan01 hm1 hscanOk
         sym =>
@@ -1068,9 +1066,9 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                 ⟨hlens0.1, hoffs1L.trans hlens0.2.1, hlens0.2.2⟩
               have hmReg := collapse_wasm_cnf_work_all (n := n.toNat) (m := m1)
                 (by omega) (by omega) hlens1 (R := array (t := i32) inCnf inWs ⋆ bytes in2 bs2 ⋆ R)
-                (by dsimp only [R_s26] at hm1; unfold WasmCnfWorkSlices; framecalc using hm1)
+                (by dsimp only [R_s26] at hm1; unfold WasmCnfWorkSlices; fperm! hm1)
               rw [array32_eq_bytes inCnf inWs (by omega), hinBytes] at hmReg
-              exact onRet0 m1 (by framecalc using hmReg)
+              exact onRet0 m1 (fperm!% hmReg)
           · ftactic =>
               have hrScan1 : rScan = 1#64 := by
                 rcases hrScan01 with rfl | rfl; exact absurd rfl hc; rfl
@@ -1090,7 +1088,7 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                 fsteps_nogrp; ftactic =>
                   refine wp_call_of_spec _ _ (hCopyD (outWork, inCnf, totWBv, ()) m1 _ X
                     ⟨out0, inWs, array (t := i32) (outWork + 65536#64) offs1 ⋆ R_s26,
-                      by framecalc using hm1, by rw [htotWBvNat, hlens0.1]; omega, htotIn,
+                      fperm!% hm1, by rw [htotWBvNat, hlens0.1]; omega, htotIn,
                       by rw [hlens0.1]; decide, by omega, ?_⟩)
                   intro out1 m2 hout1L htk1 _ hm2
                   dsimp only [R_s26] at hm2
@@ -1107,16 +1105,16 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                     have htail := collapse_wasm_cnf_work_tail (by omega) (by omega) hlens2 hmF
                     rw [array32_eq_bytes inCnf inWs (by omega), hinBytes] at htail
                     exact onFallback1 mF inWs out1 inNv inCls (by omega) hinBytes hout1L16
-                      hinDec hout1Dec (by framecalc using htail)
+                      hinDec hout1Dec (fperm!% htail)
                   let wcap := (n - 524288#64) &&& (~~~65535#64)
                   by_cases hwcapBad : wcap.toNat < 524288 ∨ 33554432 < wcap.toNat
                   · rcases hwcapBad with hwLt | hwGt
                     · sym => fsteps_nogrp; tactic =>
-                        exact retFallback1 m2 (by unfold WasmCnfWorkSlices; framecalc using hm2)
+                        exact retFallback1 m2 (fperm!% [WasmCnfWorkSlices] hm2)
                     · by_cases hwLt : wcap.toNat < 524288
                       · exact False.elim (by omega)
                       · sym => fsteps_nogrp; tactic =>
-                          exact retFallback1 m2 (by unfold WasmCnfWorkSlices; framecalc using hm2)
+                          exact retFallback1 m2 (fperm!% [WasmCnfWorkSlices] hm2)
                   · have hwcapLoB : ¬ wcap.toNat < (524288 : BitVec 64).toNat :=
                       fun h => hwcapBad (Or.inl h)
                     have hwcapHiB : ¬ (33554432 : BitVec 64).toNat < wcap.toNat :=
@@ -1131,18 +1129,21 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                     obtain ⟨v0, v1, v2, hmArena⟩ :=
                       carve_wasm_arena (work := outWork) (wcap := wcap) (n := n.toNat) (m := m2)
                         (by omega) (by omega) (by omega) hwcapLe (R := R_work)
-                        (by dsimp only [R_work]; unfold WasmCnfWorkSlices; framecalc using hm2)
+                        (by dsimp only [R_work]; unfold WasmCnfWorkSlices; fperm! hm2)
                     let vmCtx := outWork + 458752#64
                     let memBase := outWork + 524288#64
                     obtain ⟨wIn0, hwIn0L, hmWinArr⟩ :=
                       carve_wasm_win (mb := memBase) (wcapNat := wcap.toNat) (m := m2)
                         (by omega) (by omega)
                         (R := WasmVmCells vmCtx v0 v1 v2 ⋆ WasmArenaPad outWork wcap n.toNat ⋆
-                          R_work) (by framecalc using hmArena)
+                          R_work) (fperm!% hmArena)
                     dsimp only [WasmVmCells, R_work] at hmWinArr
+                    ffocus [cell64 vmCtx v0, cell64 (vmCtx + 8#64) v1, cell64 (vmCtx + 16#64) v2]
+                      at hmWinArr as F_vm
                     sym =>
                       fsteps_nogrp; ftactic =>
                         rename_i hm2c
+                        funfocus F_vm at hm2c
                         let R_host : Mem 64 → Prop := WasmArenaPad outWork wcap n.toNat ⋆
                           WasmCnfWorkSlices outWork out1 offs1 s2 s3 s4 s5 s6 ⋆
                           array (t := i32) inCnf inWs ⋆ bytes in2 bs2 ⋆ R
@@ -1154,16 +1155,16 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                             WasmArenaPad outWork wcap n.toNat ⋆
                             WasmCnfWorkSlices outWork out1 offs1 s2 s3 s4 s5 s6 ⋆
                             bytes in2 bs2 ⋆ R,
-                            by framecalc using hm2c,
+                            fperm!% [WasmVmCells] hm2c,
                             by rw [hwIn0L]; omega, htotIn, by rw [hwIn0L]; decide, by omega, ?_⟩)
                         intro wIn1 m3 hwIn1L _ _ hm3
                         have hwMerged := uncarve_wasm_win (mb := memBase) (wcapNat := wcap.toNat)
                           (m := m3) (by omega) (by omega) (hwIn1L.trans hwIn0L)
                           (R := WasmVmCells vmCtx memBase wcap wcap ⋆ R_host)
-                          (by dsimp only [R_host]; framecalc using hm3)
+                          (by dsimp only [R_host]; fperm! hm3)
                         have hWmem3 : WasmMemInv true vmCtx memBase wcap wcap R_host m3 := by
                           unfold WasmMemInv; simp only [↓reduceIte]; refine ⟨Nat.le_refl _, ?_⟩
-                          framecalc using hwMerged
+                          fperm! [WasmVmCells] hwMerged
                         refine wp_call_of_spec _ _ (hWasmD
                           (vmCtx, 80000000#64, 16384#32, 81920#32, 131072#32, ()) m3 _ X
                           ⟨memBase, wcap, wcap, R_host, hWmem3, ?_⟩)
@@ -1176,8 +1177,8 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                           have hF4 := hFrame4; dsimp only [R_host] at hF4
                           have hmUncarve := uncarve_wasm_arena (work := outWork) (wcap := wcap)
                             (v0 := memBase) (v1 := memLen') (v2 := wcap) (n := n.toNat) (m := m4)
-                            (by omega) (by omega) (by omega) hwcapLe (by framecalc using hF4)
-                          exact retFallback1 m4 (by framecalc using hmUncarve)
+                            (by omega) (by omega) (by omega) hwcapLe (fperm!% [WasmVmCells] hF4)
+                          exact retFallback1 m4 (fperm!% hmUncarve)
                         by_cases hwAlign : wLen &&& 3#32 ≠ 0#32
                         · sym =>
                             fsteps <;> · tactic => exact retWasmFallback
@@ -1204,7 +1205,7 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                                     WasmArenaPad outWork wcap n.toNat ⋆
                                     WasmCnfWorkSlices outWork out1 offs1 s2 s3 s4 s5 s6 ⋆
                                     array (t := i32) inCnf inWs ⋆ bytes in2 bs2 ⋆ R)
-                                  (by framecalc using hFrame4)
+                                  (fperm!% [WasmVmCells] hFrame4)
                               let R_tail : Mem 64 → Prop :=
                                 region memBase 81920 ⋆
                                   region ((memBase + 81920#64) + BitVec.ofNat 64 (4 * cwordsNat))
@@ -1212,7 +1213,8 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                                   WasmVmCells vmCtx memBase memLen' wcap ⋆
                                   WasmArenaPad outWork wcap n.toNat ⋆ bytes in2 bs2 ⋆ R
                               have hTailD : Env.Has Γd "wasm_cnf_tail"
-                                  (fun xs m P E => ∀ e₂, TailAt xs e₂ → wp Γ P E e₂ m) := by
+                                  (fun (xs : Tup Val [i64, i64, i64, i64]) m P E =>
+                                    ∀ e₂, TailAt xs e₂ → wp Γ P E e₂ m) := by
                                 subst hΓd; intro xs m P E h; dsimp only [mkDriverEnv]
                                 simp only [
                                   show ("wasm_cnf_tail" == "wasm_cnf_scan_clauses") = false
@@ -1235,7 +1237,7 @@ public theorem wasm_cnf_bytes_driver_wp {Γ : Env} {scanSym copySym wasmSym : Sy
                                   hcwords := by rw [bv_setWidth64_toNat, hcertWsL]
                                   hcert32 := by omega, hlens2 := hlens2, hinDec := hinDec
                                   hscanRel := hscanRel
-                                  hm4 := by dsimp only [R_tail]; framecalc using hmCertArr
+                                  hm4 := by dsimp only [R_tail]; fperm! hmCertArr
                                   finishOut := fun hlF hm5 =>
                                     uncarve_cert_and_work_tail (by omega) (by omega) (by omega)
                                       hwcapLe (by omega) hcertWsL (by omega) hinBytes hlF hm5

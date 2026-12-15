@@ -54,8 +54,7 @@ public theorem BaCanon.wf {o : LcnfObj} (h : BaCanon o) : o.Wf := by
 public theorem ArrCanon.wf {o : LcnfObj} (h : ArrCanon o) : o.Wf := by
   rcases h with ⟨h0, h8, hrc, hcs, ho, ht, hfc, hcap⟩
   have ha : o.cap ≤ 33554428 := by unfold arrMaxCap at hcap; exact hcap
-  have htb : o.totalBytes = 24 + 8 * o.cap := by
-    simp [LcnfObj.totalBytes, ht, arrayTag]
+  have htb : o.totalBytes = 24 + 8 * o.cap := by simp [LcnfObj.totalBytes, ht, arrayTag]
   refine ⟨h0, h8, hrc, by omega, by omega, by simp [ht, arrayTag], ?_, ?_, ?_, ?_⟩
   · rw [htb]; unfold rtMinObjBytes; omega
   · rw [htb]; unfold rtMaxObjBytes; omega
@@ -161,8 +160,7 @@ public theorem r2_bv64_mul8_eq_ofNat (i : BitVec 64) :
   simp [BitVec.toNat_mul, Nat.mul_comm]
 
 public theorem bv64_8mul_eq_ofNat (i : BitVec 64) :
-    8#64 * i = BitVec.ofNat 64 (8 * i.toNat) := by
-  rw [BitVec.mul_comm, r2_bv64_mul8_eq_ofNat]
+    8#64 * i = BitVec.ofNat 64 (8 * i.toNat) := by rw [BitVec.mul_comm, r2_bv64_mul8_eq_ofNat]
 
 public theorem bv64_setWidth8_ofNat (n : Nat) :
     ((BitVec.ofNat 64 n).setWidth 8).toNat = n % 256 := by
@@ -243,41 +241,54 @@ public theorem store_bytes_at_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec
     simp only [List.length_singleton] at hm; fperm hm
   obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide) hm'
   refine ⟨hok, ?_⟩
-  have hvEq : v = BitVec.ofNat 8 (UInt8.ofNat v.toNat).toNat := by
-    apply BitVec.eq_of_toNat_eq; simp
-  rw [hvEq, ← bytes_singleton_eq_cell8] at hst
+  have hcell : cell (t := i8) (a + i) v = bytes (a + i) [UInt8.ofNat v.toNat] := by
+    rw [bytes_singleton_eq_cell8]; congr 1; apply BitVec.eq_of_toNat_eq; simp
+  rw [hcell] at hst
   have hset : bs.set i.toNat (UInt8.ofNat v.toNat) =
       bs.take i.toNat ++ [UInt8.ofNat v.toNat] ++ bs.drop (i.toNat + 1) := by
     conv => lhs; rw [← List.take_append_drop i.toNat (bs.set i.toNat (UInt8.ofNat v.toNat))]
     rw [List.take_set_of_le (Nat.le_refl _), List.drop_eq_getElem_cons (by simp [hi]),
       List.getElem_set_self, List.drop_set_of_lt (Nat.lt_succ_self _), List.append_assoc,
       List.singleton_append]
-  rw [hset]
-  framecalc using hst
+  have hlen1 : (bs.take i.toNat ++ [UInt8.ofNat v.toNat]).length +
+      (bs.drop (i.toNat + 1)).length ≤ 2 ^ 64 := by
+    rw [← List.length_append, ← hset, List.length_set]; exact hlen
+  have hlen2 : (bs.take i.toNat).length + ([UInt8.ofNat v.toNat]).length ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.le_add_right _ _) (by simpa only [List.length_append] using hlen1)
+  rw [hset, bytes_append _ _ _ hlen1, bytes_append _ _ _ hlen2]
+  simp only [List.length_append, List.length_take, List.length_singleton,
+    Nat.min_eq_left (Nat.le_of_lt hi), BitVec.ofNat_toNat, BitVec.setWidth_eq,
+    BitVec.ofNat_add, ← BitVec.add_assoc]
+  fperm hst
 
 public theorem region_pop_byte {a : BitVec 64} {rem : Nat} (hrem : 0 < rem) (hfit : rem ≤ 2 ^ 64)
     {m : Mem 64} (hm : region a rem m) :
     ∃ v0 : BitVec 8, (cell (t := i8) a v0 ⋆ region (a + 1#64) (rem - 1)) m := by
-  framecalc
+  rw [← region_merge_eq (a := a) (n1 := 1) (n2 := rem - 1) (Nat.add_sub_of_le hrem) hfit] at hm
+  obtain ⟨m1, m2, rfl, hd, ⟨bs, hbs, rfl⟩, h2⟩ := sep_iff.mp hm
+  rcases bs with _ | ⟨b, _ | _⟩
+  · cases hbs
+  · refine ⟨BitVec.ofNat 8 b.toNat, sep_iff.mpr ⟨_, m2, rfl, hd, ?_, h2⟩⟩
+    rw [← bytes_singleton_eq_cell8]; rfl
+  · cases hbs
 
 public theorem region_pop_store_byte {a : BitVec 64} {rem : Nat} (v : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64} (hrem : 0 < rem) (hfit : rem ≤ 2 ^ 64)
     (hm : (region a rem ⋆ R) m) :
     storeOk m i8 a ∧
       (bytes a [UInt8.ofNat v.toNat] ⋆ region (a + 1#64) (rem - 1) ⋆ R) (storeMem m i8 a v) := by
-  have hm1 : ∃ v0 : BitVec 8, (cell (t := i8) a v0 ⋆ (region (a + 1#64) (rem - 1) ⋆ R)) m := by
-    framecalc
-  obtain ⟨v0, hm1⟩ := hm1
-  obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide) hm1
+  obtain ⟨m1, mR, rfl, hdR, h1, hR⟩ := sep_iff.mp hm
+  obtain ⟨v0, hm1⟩ := region_pop_byte hrem hfit h1
+  obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide)
+    (by rw [← sep_assoc]; exact sep_iff.mpr ⟨m1, mR, rfl, hdR, hm1, hR⟩)
   refine ⟨hok, ?_⟩
-  have hvEq : v = BitVec.ofNat 8 (UInt8.ofNat v.toNat).toNat := by
-    apply BitVec.eq_of_toNat_eq; simp
-  rw [hvEq, ← bytes_singleton_eq_cell8] at hst
-  framecalc using hst
+  have hcell : cell (t := i8) a v = bytes a [UInt8.ofNat v.toNat] := by
+    rw [bytes_singleton_eq_cell8]; congr 1; apply BitVec.eq_of_toNat_eq; simp
+  rw [hcell] at hst
+  rw [sep_assoc]; exact hst
 
 public theorem byte_to_region {a : BitVec 64} {b : UInt8} {m : Mem 64}
-    (h : bytes a [b] m) : region a 1 m := by
-  simpa using bytes_to_region h
+    (h : bytes a [b] m) : region a 1 m := by simpa using bytes_to_region h
 
 @[expose] public def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
   | [] => emp
@@ -400,16 +411,13 @@ public theorem lcnfObjMem_array_incChildren_map (fields : List (BitVec 64)) (y :
       else y := rfl
 
 public theorem incChildrenObjs_length (fields : List (BitVec 64)) (objs : List LcnfObj) :
-    (incChildrenObjs fields objs).length = objs.length := by
-  simp [incChildrenObjs]
+    (incChildrenObjs fields objs).length = objs.length := by simp [incChildrenObjs]
 
 public theorem lcnfObjMem_incChildren_step (fields : List (BitVec 64))
     (objs : List LcnfObj) :
-    incChildrenObjs (fields.take 0) objs = objs := by
-  simp [incChildrenObjs, LcnfObj.withRc]
+    incChildrenObjs (fields.take 0) objs = objs := by simp [incChildrenObjs, LcnfObj.withRc]
 
-public theorem align8_idemp (n : Nat) : align8 (align8 n) = align8 n := by
-  unfold align8; omega
+public theorem align8_idemp (n : Nat) : align8 (align8 n) = align8 n := by unfold align8; omega
 
 public theorem baAllocBytes_ge (cap : Nat) : 24 + cap ≤ baAllocBytes cap := by
   unfold baAllocBytes align8; omega

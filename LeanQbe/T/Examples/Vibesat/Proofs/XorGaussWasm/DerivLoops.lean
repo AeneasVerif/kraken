@@ -248,8 +248,7 @@ public theorem vg_clear_marks_deriv_step {Γ : Env}
         bytes (memBase + BitVec.ofNat 64 (tqOff + 4 * tcnt)) (wmem.drop (tqOff + 4 * tcnt)) ⋆
         R)) m := by
     have hmk_eq : (vs.set .mark mrkCur).mark = mrkCur := rfl
-    rw [searchPrepMem_carve_mark, hmk_eq, hrest, hw1] at hm
-    framecalc
+    rw [searchPrepMem_carve_mark, hmk_eq, hrest, hw1] at hm; fperm!
   have htcnt64 : (BitVec.ofNat 64 tcnt).toNat = tcnt := by wnf_omega
   refine wp_call_of_spec _ _ (hClr (h.mark, memBase + BitVec.ofNat 64 tqOff,
     BitVec.ofNat 64 tcnt, ()) m _ X ?_)
@@ -292,8 +291,7 @@ public theorem vg_clear_marks_deriv_step {Γ : Env}
         exact hp1.trans (hmrkTail v (by omega) hv1')
     subst hmrkEq
     have hmBack : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
-      rw [searchPrepMem_carve_mark, hw1]
-      framecalc
+      rw [searchPrepMem_carve_mark, hw1]; fperm!
     sym =>
       fsteps_nogrp
       ftactic => exact hPost wmem m' hwlen hpres0 hmBack

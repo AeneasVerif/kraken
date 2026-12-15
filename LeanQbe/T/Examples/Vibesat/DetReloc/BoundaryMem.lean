@@ -576,7 +576,7 @@ private theorem memRel_vibesat_34 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : Bit
                 (wD.At (workPtr + BitVec.ofNat 64 ka)) := by rw [← h0]; rfl
             rw [BitVec.add_zero]
             exact loadVal_cell64 (R := bytes (workPtr + BitVec.ofNat 64 ka) w1 ⋆
-              bytes (workPtr + BitVec.ofNat 64 (offV + 8)) wRest) (by framecalc using hsep_wD)
+              bytes (workPtr + BitVec.ofNat 64 (offV + 8)) wRest) (fperm!% hsep_wD)
           change loadVal ((wPost₁.drop ka).At (workPtr₁ + BitVec.ofNat 64 ka)) i64
             (workPtr₁ + BitVec.ofNat 64 (vibesatVmBaseOff wPost₁.length) + 0#64) = some v1 at hl1
           change loadVal ((wPost₂.drop ka).At (workPtr₂ + BitVec.ofNat 64 ka)) i64

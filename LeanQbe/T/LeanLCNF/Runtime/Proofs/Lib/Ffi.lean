@@ -70,7 +70,7 @@ public theorem FfiResOkCanon.wf {o : LcnfObj} {val : BitVec 64}
   rcases h with ⟨h0, h8, hrc, hcs, ho, ht, hf, hs⟩
   have htb : o.totalBytes = 16 := by
     simp [LcnfObj.totalBytes, ht, hcs, arrayTag, sarrayTag, stringTag, mpzTag]
-  refine ⟨h0, h8, by simp [hrc], by omega, by omega, by omega,
+  refine ⟨h0, h8, by simp [hrc], by rw [hcs]; decide, by rw [ho]; decide, by rw [ht]; decide,
     by rw [htb]; decide, by rw [htb]; decide, by rw [htb], ?_⟩
   simp [ht, closureTag, arrayTag, sarrayTag, stringTag, mpzTag, hf, ho, hs, hcs]
 
@@ -84,15 +84,11 @@ public theorem bv64_and_not7_toNat (x : BitVec 64) :
       revert i; decide
     rw [hm]
     by_cases h3 : i < 3
-    · have hnot : ¬ (3 ≤ i) := by omega
-      simp [h3, hnot]
-    · have h3le : 3 ≤ i := by omega
-      simp [h3le, hi, h3]
+    · simp [h3, Nat.not_le_of_gt h3]
+    · simp [Nat.le_of_not_lt h3, hi, h3]
   rw [hbits, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
     Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl]
-  have hx := x.isLt
-  have hlt : x.toNat / 8 * 8 < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hlt]
+  rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) x.isLt)]
 
 public theorem ffiCarveWend_props (sEnd : BitVec 64) :
     (ffiCarveWend sEnd).toNat ≤ sEnd.toNat ∧
@@ -135,8 +131,7 @@ public theorem ffiCarveWptr_props {st : RtC0State} {reqBytes : BitVec 64}
     have := congrArg BitVec.toNat h0
     simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
     omega
-  have hwptrMod : (ffiCarveWptr st reqBytes).toNat % 8 = 0 := by
-    rw [hwptrNat]; omega
+  have hwptrMod : (ffiCarveWptr st reqBytes).toNat % 8 = 0 := by rw [hwptrNat]; omega
   have hadd1 : st.hdr.s_cur +
       BitVec.ofNat 64 ((ffiCarveWptr st reqBytes).toNat - st.hdr.s_cur.toNat) =
       ffiCarveWptr st reqBytes := by
@@ -398,8 +393,7 @@ public theorem mpzNatCanon_natOfBytesS_bytesN8 {obj : LcnfObj} {bs : List UInt8}
     exact Nat.le_of_not_lt fun hlt =>
       Nat.not_lt_of_ge hge63 (natOfBytesS_lt_2p63 (by omega))
   have hne : obj.limbs ≠ [] := fun he => by simp [he] at h1
-  have hlog : (limbsVal obj.limbs).log2 = 8 * bs.length := by
-    rw [hval, natOfBytesS_log2]
+  have hlog : (limbsVal obj.limbs).log2 = 8 * bs.length := by rw [hval, natOfBytesS_log2]
   have hlb : 2 ^ (64 * (obj.limbs.length - 1)) ≤ limbsVal obj.limbs := by
     rw [list_getLast!_eq_getLast _ hne] at hlast
     exact limbsVal_ge_pow_of_nonzero_last hne hlast
@@ -409,8 +403,7 @@ public theorem mpzNatCanon_natOfBytesS_bytesN8 {obj : LcnfObj} {bs : List UInt8}
     (Nat.le_log2 hpos).mpr hlb
   have hhiLog : (limbsVal obj.limbs).log2 < 64 * obj.limbs.length :=
     (Nat.log2_lt hpos).mpr hub
-  have hlimbsLen : obj.limbs.length = natSLimbCount bs.length := by
-    unfold natSLimbCount; omega
+  have hlimbsLen : obj.limbs.length = natSLimbCount bs.length := by unfold natSLimbCount; omega
   have hpadLen : (bs ++ [1] ++ List.replicate (8 * obj.limbs.length - bs.length - 1) 0).length =
       (bytesN 8 obj.limbs).length := by
     rw [bytesN_length]
@@ -496,8 +489,7 @@ public theorem sentinelByteIdx_mpz_spec {obj : LcnfObj} {n : Nat}
     rw [hlogEq, hclz]; omega
   have htopEq : obj.limbs.getLast! = obj.limbs.getLast hne := list_getLast!_eq_getLast _ hne
   have hposN : 0 < n := by omega
-  have hmodIff : (obj.limbs.getLast hne).toNat.log2 % 8 = 0 ↔ n.log2 % 8 = 0 := by
-    rw [hnLog]; omega
+  have hmodIff : (obj.limbs.getLast hne).toNat.log2 % 8 = 0 ↔ n.log2 % 8 = 0 := by rw [hnLog]; omega
   constructor
   · constructor
     · intro hk
@@ -551,6 +543,21 @@ public theorem region_to_2cells_rem_ffi {p : BitVec 64} {bytes : Nat} (hge : 16 
     (hm : (region p bytes ⋆ R) m) :
     ∃ w0 w1 : BitVec 64,
       (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (bytes - 16) ⋆ R) m := by
-  framecalc
+  have h8 : 8 ≤ bytes := Nat.le_trans (by decide) hge
+  have h16 : 8 + (bytes - 16) = bytes - 8 := by
+    rw [show (16 : Nat) = 8 + 8 from rfl, ← Nat.sub_sub,
+      Nat.add_sub_of_le (Nat.le_sub_of_add_le hge)]
+  rw [← region_merge_eq (a := p) (n1 := 8) (n2 := bytes - 8) (Nat.add_sub_of_le h8) hfit,
+      ← region_merge_eq (a := p + 8#64) (n1 := 8) (n2 := bytes - 16) h16
+        (Nat.le_trans (Nat.sub_le _ _) hfit)] at hm
+  obtain ⟨m1, mR, rfl, hdR, h1, hR⟩ := sep_iff.mp hm
+  obtain ⟨m1a, m1b, rfl, hd1, h1a, h1b⟩ := sep_iff.mp h1
+  obtain ⟨m2a, m2b, rfl, hd2, h2a, h2b⟩ := sep_iff.mp h1b
+  obtain ⟨w0, hw0⟩ := region_to_cell64 h1a
+  obtain ⟨w1, hw1⟩ := region_to_cell64 h2a
+  rw [BitVec.add_assoc] at h2b
+  exact ⟨w0, w1, sep_iff.mpr ⟨m1a.union (m2a.union m2b), mR, rfl, hdR,
+    by rw [sep_assoc]; exact sep_iff.mpr ⟨m1a, m2a.union m2b, rfl, hd1, hw0,
+      sep_iff.mpr ⟨m2a, m2b, rfl, hd2, hw1, h2b⟩⟩, hR⟩⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

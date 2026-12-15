@@ -34,8 +34,7 @@ public theorem bn_copy_wp (Γ : Env) :
     ∀ xs m Q X, bnCopySpec xs m Q X → Func.wp Γ bn_copy.body xs m Q X := by
   rintro ⟨dst, src, n, ⟨⟩⟩ m Q X ⟨dstXs, srcXs, R, hndst, hnsrc, hm, hQ⟩
   have hlenDst : dstXs.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (show (array64 dst dstXs ⋆ (array64 src srcXs ⋆ R)) m by
-      framecalc using hm)
+    array64_length_le_pow61 (by rw [← Std.ExtHashMap.sep_assoc]; exact hm)
   dsimp only [Func.wp, bn_copy, bn_copy_body]
   refine wp_while_record (α := Nat × List (BitVec 64))
     (fun q => (BitVec.ofNat 64 q.1, ()))
@@ -45,7 +44,9 @@ public theorem bn_copy_wp (Γ : Env) :
   · intro Js hJs
     sym =>
       fsteps
-      ftactic => exact hJs (0, dstXs) m ⟨Nat.zero_le _, rfl, rfl⟩ (by framecalc)
+      ftactic =>
+        exact hJs (0, dstXs) m ⟨Nat.zero_le _, rfl, rfl⟩
+          (by rw [← Std.ExtHashMap.sep_assoc]; exact hm)
   · rintro Js ⟨idx, xs⟩ mL ⟨hidxLe, hlenEq, hxsEq⟩ hmL hRec
     dsimp only at hidxLe hlenEq hxsEq hmL ⊢
     have hlt64 : idx < 2 ^ 64 := Nat.lt_of_le_of_lt hidxLe n.isLt
@@ -68,11 +69,11 @@ public theorem bn_copy_wp (Γ : Env) :
               refine hRec (idx + 1, xs.set idx srcXs[idx]) _ (by omega)
                 ⟨hiLt, by simp [hlenEq],
                   by dsimp only; rw [hxsEq, replacePrefix_set (by omega) (by omega)]⟩
-                (by framecalc using hmPost)
+                (fperm!% hmPost)
       · ftactic =>
           have hDone : idx = n.toNat := by wnf_omega
           rw [hDone] at hxsEq
           rw [hxsEq] at hmL
-          framecalc
+          rw [Std.ExtHashMap.sep_assoc]; exact hmL
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

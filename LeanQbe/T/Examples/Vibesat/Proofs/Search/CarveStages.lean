@@ -88,9 +88,10 @@ private theorem zero_wasm_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
             ftactic =>
               have hi1_le : (i + 1#64).toNat ≤ 2048 := by wnf_omega
               have hlt_m : 2048 - (i + 1#64).toNat < 2048 - i.toNat := by wnf_omega
-              rw [hidx8] at *
+              have hpk := ‹_ = xs.set ((i * 8#64).toNat / 8) 0#64›
+              rw [hidx8] at hpk
               exact ih (i + 1#64, xs.set i.toNat 0#64) _ hlt_m
-                ⟨hi1_le, by simp [hxlen]⟩ (by framecalc)
+                ⟨hi1_le, by simp [hxlen]⟩ (by dsimp only; rw [← hpk]; fperm!)
       · ftactic =>
           have hreg := sep_mono (fun _ ha => by
             have hr := array64_to_region (by rw [hxlen]; decide) ha
@@ -194,18 +195,24 @@ public noncomputable abbrev vibesatCarveBodyExpr
 private theorem loadVal_dimacs_mv (d : KissatDimacs) (d_ptr : BitVec 64)
     (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (d.At d_ptr) ⋆ R) m) :
     loadVal m i64 d_ptr = some d.mv := by
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 d_ptr d.mv ⋆ F) m := by
-    framecalc using hm
-  obtain ⟨_, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hsep := Mem.At_append_sep (d.toBytes.take 8) (d.toBytes.drop 8) d_ptr
+    (by simp [KissatDimacs.toBytes_length])
+  rw [List.take_append_drop, KissatDimacs.slice_mv d] at hsep
+  rw [hsep] at hm
+  exact loadVal_cell64 (fperm!% [cell64] hm : (cell64 d_ptr d.mv ⋆ _) m)
 
 private theorem loadVal_dimacs_nc (d : KissatDimacs) (d_ptr : BitVec 64)
     (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (d.At d_ptr) ⋆ R) m) :
     loadVal m i64 (d_ptr + 8#64) = some d.nc := by
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 (d_ptr + 8#64) d.nc ⋆ F) m := by
-    framecalc using hm
-  obtain ⟨_, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have h1 := Mem.At_append_sep (d.toBytes.take 8) (d.toBytes.drop 8) d_ptr
+    (by simp [KissatDimacs.toBytes_length])
+  have h2 := Mem.At_append_sep ((d.toBytes.drop 8).take 8) ((d.toBytes.drop 8).drop 8)
+    (d_ptr + 8#64) (by simp [KissatDimacs.toBytes_length])
+  rw [List.take_append_drop,
+    List.length_take_of_le (by rw [KissatDimacs.toBytes_length]; decide)] at h1
+  rw [List.take_append_drop, KissatDimacs.slice_nc d] at h2
+  rw [h1, h2] at hm
+  exact loadVal_cell64 (fperm!% [cell64] hm : (cell64 (d_ptr + 8#64) d.nc ⋆ _) m)
 
 private theorem vibesat_carve_after_hdr_wp {Γ : Env}
     (hFixed : Γ.Has "kissat_fixed_bytes" kissatFixedBytesSpec)
@@ -318,8 +325,7 @@ private theorem vibesat_carve_after_hdr_wp {Γ : Env}
                     (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
                       region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
                       region (vmCtx + 24#64) tailRem ⋆
-                      region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by
-                  framecalc using hm1_reg
+                      region work_ptr (alignPad work_ptr) ⋆ R)) m1 := fperm!% hm1_reg
                 have h1 : ((region memBase 16384 ⋆
                     region (memBase + 16384#64) (memBytes.toNat - 16384)) ⋆
                     (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
@@ -327,7 +333,7 @@ private theorem vibesat_carve_after_hdr_wp {Γ : Env}
                       region (vmCtx + 24#64) tailRem ⋆
                       region work_ptr (alignPad work_ptr) ⋆ R)) m1 :=
                   sep_mono (fun _ h => (hreg_mem_split _).mp h) hm1_r'
-                framecalc using h1
+                fperm! h1
               unfold vibesatCarveZeroExpr
               refine zero_wasm_loop_wp hm1_z fun m2 hm2 => ?_
               have hm2_mem : (region vmCtx 24 ⋆
@@ -340,15 +346,14 @@ private theorem vibesat_carve_after_hdr_wp {Γ : Env}
                     (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
                       region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
                       region (vmCtx + 24#64) tailRem ⋆
-                      region work_ptr (alignPad work_ptr) ⋆ R)) m2 := by
-                  framecalc using hm2
+                      region work_ptr (alignPad work_ptr) ⋆ R)) m2 := fperm!% hm2
                 have h1 : (region memBase memBytes.toNat ⋆
                     (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
                       region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
                       region (vmCtx + 24#64) tailRem ⋆
                       region work_ptr (alignPad work_ptr) ⋆ R)) m2 :=
                   sep_mono (fun _ h => (hreg_mem_split _).mpr h) hm2'
-                framecalc using h1
+                fperm! h1
               have hcells_ex := sep_mono (fun _ h => region24_to_cells3 h) hm2_mem
               simp only [sep_ex_l] at hcells_ex
               obtain ⟨c0, c1, c2, hm2_cells⟩ := hcells_ex
@@ -356,8 +361,7 @@ private theorem vibesat_carve_after_hdr_wp {Γ : Env}
                   cell64 (vmCtx + 16#64) c2 ⋆ bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
                   region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                   region (vmCtx + 24#64) tailRem ⋆
-                  region work_ptr (alignPad work_ptr) ⋆ R)) m2 := by
-                framecalc using hm2_cells
+                  region work_ptr (alignPad work_ptr) ⋆ R)) m2 := fperm!% hm2_cells
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -385,8 +389,7 @@ private theorem vibesat_carve_after_hdr_wp {Γ : Env}
                       have hex : fullM6ExtBytes = 2304 := rfl
                       omega
                   · refine ⟨Nat.le_refl _, ?_⟩
-                    dsimp only [Arg.val, base] at *
-                    framecalc
+                    dsimp only [Arg.val, base] at *; fperm!
           · ftactic => exact hmerge_all m1 hm1_reg
           · ftactic => exact hmerge_all m1 hm1_reg
 
@@ -459,7 +462,7 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
                 region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                 region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
                 region work_ptr (alignPad work_ptr) ⋆ R,
-              by rw [hclen], hfit_cnf, by framecalc using hm_ds, ?_⟩)
+              by rw [hclen], hfit_cnf, fperm!% hm_ds, ?_⟩)
         cases hph : Ref.parseHeader cnfBytes with
         | none =>
           intro d1 m1 hm1
@@ -472,7 +475,7 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
                   region (base + 2336#64) (avail'.toNat - 2336) ⋆
                   region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                   region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
-                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by framecalc using hm1
+                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := fperm!% hm1
             have h1 : (region (base + 2304#64) 32 ⋆
                 (bytes cnf_ptr cnfBytes ⋆ region base 2304 ⋆
                   region (base + 2336#64) (avail'.toNat - 2336) ⋆
@@ -485,13 +488,13 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
                 (bytes cnf_ptr cnfBytes ⋆ region memBase memBytes.toNat ⋆
                   region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
                   region (vmCtx + 24#64) tailRem ⋆
-                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by framecalc using h1
+                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := fperm!% h1
             have h2 : (region base avail'.toNat ⋆ (bytes cnf_ptr cnfBytes ⋆
                 region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                 region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
                 region work_ptr (alignPad work_ptr) ⋆ R)) m1 :=
               sep_mono (fun _ h => (hreg_base_split _).mpr h) h1'
-            framecalc using h2
+            fperm! h2
           sym =>
             fsteps_nogrp
             ftactic => exact hmerge_all m1 hm1_r
@@ -506,7 +509,7 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
                 region (base + 2336#64) (avail'.toNat - 2336) ⋆
                 region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                 region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
-                region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by framecalc using hm1
+                region work_ptr (alignPad work_ptr) ⋆ R)) m1 := fperm!% hm1
           have hld_mv : loadVal m1 i64 (base + 2304#64) = some (BitVec.ofNat 64 mv) :=
             loadVal_dimacs_mv d1 (base + 2304#64) _ m1 hm1_d
           have hld_nc : loadVal m1 i64 (base + 2304#64 + 8#64) = some (BitVec.ofNat 64 nc) :=
@@ -528,13 +531,13 @@ private theorem vibesat_carve_parse_hdr_wp {Γ : Env}
                 (bytes cnf_ptr cnfBytes ⋆ region memBase memBytes.toNat ⋆
                   region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
                   region (vmCtx + 24#64) tailRem ⋆
-                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by framecalc using h1
+                  region work_ptr (alignPad work_ptr) ⋆ R)) m1 := fperm!% h1
             have h2 : (region base avail'.toNat ⋆ (bytes cnf_ptr cnfBytes ⋆
                 region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
                 region vmCtx 24 ⋆ region (vmCtx + 24#64) tailRem ⋆
                 region work_ptr (alignPad work_ptr) ⋆ R)) m1 :=
               sep_mono (fun _ h => (hreg_base_split _).mpr h) h1'
-            framecalc using h2
+            fperm! h2
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -655,7 +658,7 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
         congrArg (memBase + ·) (BitVec.eq_of_toNat_eq
           (by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt memBytes.isLt)),
       h3, hvm24_eq, h4] at hm1
-    framecalc using hm1
+    fperm! hm1
   have hmerge_all : ∀ m',
       (bytes cnf_ptr cnfBytes ⋆ region base avail'.toNat ⋆
         region memBase memBytes.toNat ⋆ region (memBase + memBytes) gap1 ⋆
@@ -680,7 +683,7 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
           congrArg (memBase + ·) (BitVec.eq_of_toNat_eq
             (by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt memBytes.isLt)),
         h3, hvm24_eq, h4]
-      framecalc using hm'
+      fperm! hm'
     unfold CarveInv; simp only [↓reduceIte]
     exact ⟨rfl, hfit_hdr, hbase_fit, hm_out⟩
   have hasplit : avail'.toNat = 2304 + (32 + (avail'.toNat - 2336)) := by omega
@@ -697,13 +700,13 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
       rw [BitVec.add_assoc]; rfl
     rw [← hasplit] at hs1
     rw [hs1, show BitVec.ofNat 64 2304 = 2304#64 from rfl, hs2, h2336]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm!% h, fun h => fperm!% h⟩
   obtain ⟨d0, hm_ds⟩ := by
     have ht0' : (region base avail'.toNat ⋆
         (bytes cnf_ptr cnfBytes ⋆ region memBase memBytes.toNat ⋆
           region (memBase + memBytes) gap1 ⋆ region vmCtx 24 ⋆
           region (vmCtx + 24#64) tailRem ⋆
-          region work_ptr (alignPad work_ptr) ⋆ R)) m := by framecalc using hsplit_all
+          region work_ptr (alignPad work_ptr) ⋆ R)) m := fperm!% hsplit_all
     have ht : (region (base + 2304#64) 32 ⋆
         (bytes cnf_ptr cnfBytes ⋆ region base 2304 ⋆
           region (base + 2336#64) (avail'.toNat - 2336) ⋆
@@ -718,7 +721,7 @@ private theorem vibesat_solve_bytes_carve_body_wp {Γ : Env}
             region (vmCtx + 24#64) tailRem ⋆
             region work_ptr (alignPad work_ptr) ⋆ R)) m :=
         sep_mono (fun _ h => (hreg_base_split _).mp h) ht0'
-      framecalc using ht0
+      fperm! ht0
     have hm_d := sep_mono (fun _ h => KissatDimacs.of_region h) ht
     simp only [sep_ex_l] at hm_d
     exact hm_d

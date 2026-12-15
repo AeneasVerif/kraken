@@ -124,8 +124,7 @@ private theorem l2e_muldiv_ediv_emod_facts (a b : Int) (hb : b ≠ 0) :
   have htd_abs : (a.tdiv b).natAbs = a.natAbs / b.natAbs := Int.natAbs_tdiv a b
   have hem_ge : 0 ≤ a.emod b := Int.emod_nonneg a hb
   have hem_lt : a.emod b < (b.natAbs : Int) := Int.emod_lt a hb
-  have hmul_sub : b * (a.ediv b - a.tdiv b) = a.tmod b - a.emod b := by
-    rw [Int.mul_sub]; omega
+  have hmul_sub : b * (a.ediv b - a.tdiv b) = a.tmod b - a.emod b := by rw [Int.mul_sub]; omega
   constructor
   · intro h
     rcases h with ha | hmod0
@@ -216,12 +215,10 @@ private theorem l2e_muldiv_trim_facts (xs : List (BitVec 64)) : ∀ n, n ≤ xs.
     by_cases hxe : xs[k]! = 0#64
     · have ht : trimLenLoop xs (k + 1) = trimLenLoop xs k := by
         simp only [trimLenLoop, hxe, beq_self_eq_true, ↓reduceIte]
-      have hvs : limbsVal (xs.take (k + 1)) = limbsVal (xs.take k) := by
-        rw [hval_step, hxe]; simp
+      have hvs : limbsVal (xs.take (k + 1)) = limbsVal (xs.take k) := by rw [hval_step, hxe]; simp
       rw [ht, hvs]
       exact ⟨by omega, ih.2.1, ih.2.2.1, ih.2.2.2⟩
-    · have hneq : (xs[k]! == 0#64) = false := by
-        simp only [beq_eq_false_iff_ne, ne_eq]; exact hxe
+    · have hneq : (xs[k]! == 0#64) = false := by simp only [beq_eq_false_iff_ne, ne_eq]; exact hxe
       have ht : trimLenLoop xs (k + 1) = k + 1 := by
         simp only [trimLenLoop, hneq, Bool.false_eq_true, ↓reduceIte]
       have hpos : 0 < (xs[k]!).toNat := by
@@ -283,8 +280,7 @@ public theorem muldiv_finish_hk {Q : Post [i64]} {rt scr : BitVec 64}
   have hj := array64_join3 scr sA' sB' sRest'
     (limbLenNat aVal.natAbs) (limbLenNat bVal.natAbs) hsA hsB
   unfold bigNumRtInv
-  rw [hlen_app, ← hj]
-  framecalc
+  rw [hlen_app, ← hj]; fperm!
 
 public theorem muldiv_divmod_compute_wp {Γ : Env}
     (hCmp : Γ.Has "bn_cmp" bnCmpSpec)
@@ -349,7 +345,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
   have hmCmp : (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
       (array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ ⋆
        array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 (8 * na)) sR ⋆ F)) m := by
-    framecalc
+    fperm!
   apply bn_cmp_call_wp _ hCmp (by omega) (by omega) hmCmp
   rw [hna_bv, hnb_bv, List.take_of_length_le (by omega),
     List.take_of_length_le (by omega), ha_val, hb_val]
@@ -372,8 +368,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
         have hmCp : (array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 (8 * na)) sR ⋆
             array64 scr sA' ⋆
             (array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
-             array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ ⋆ F)) m := by
-          framecalc using hmCmp
+             array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ ⋆ F)) m := fperm!% hmCmp
         apply bn_copy_call_wp hCopy (by omega) (by omega) hmCp
         intro m' hm'
         sym =>
@@ -397,7 +392,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
                 rw [Nat.div_eq_of_lt hlt]; rfl
               exact hk 0 na sQ sR' m' hq0 (by rw [Nat.mod_eq_of_lt hlt]; exact hna_eq)
                 (by omega) hna_le_nb
-                (by simp [trimLenLoop]) hqs0 htrimR hsR'_val hq_len hsR'_len (by framecalc)
+                (by simp [trimLenLoop]) hqs0 htrimR hsR'_val hq_len hsR'_len (by fperm!)
     · tactic =>
         have hle : bVal.natAbs ≤ aVal.natAbs := by
           by_cases hle' : bVal.natAbs ≤ aVal.natAbs
@@ -414,8 +409,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
         have hmDiv : (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
             array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ ⋆
             array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) +
-              BitVec.ofNat 64 (8 * na)) sR ⋆ F) m := by
-          framecalc using hmCmp
+              BitVec.ofNat 64 (8 * na)) sR ⋆ F) m := fperm!% hmCmp
         apply bn_divmod_call_wp _ hDivMod (by omega) (by omega) (by omega) (by omega)
           (by omega) (by omega) (by rw [hnb_bv]; exact hlast) hmDiv
         intro sQ' sR' m1 hsQ'_len hsR'_len hq_val hr_val hm1
@@ -425,14 +419,12 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
         have hmTq : (array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ' ⋆
             (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
              array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 (8 * na)) sR' ⋆ F))
-            m1 := by
-          framecalc
+            m1 := by fperm!
         apply bn_trim_call_wp _ hTrim (by rw [hna_bv]; omega) hmTq
         have hmTr : (array64 (scr + BitVec.ofNat 64 (8 * (na + nb)) +
               BitVec.ofNat 64 (8 * na)) sR' ⋆
             (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
-             array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ' ⋆ F)) m1 := by
-          framecalc using hm1
+             array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sQ' ⋆ F)) m1 := fperm!% hm1
         apply bn_trim_call_wp _ hTrim (by rw [hnb_bv]; omega) hmTr
         sym =>
           fsteps_nogrp
@@ -446,7 +438,7 @@ public theorem muldiv_divmod_compute_wp {Γ : Env}
               rw [htakeR, hr_val] at htR
               exact hk (trimLenLoop sQ' na) (trimLenLoop sR' nb) sQ' sR' m1
                 htQ.2.2.1 htR.2.2.1 htQ.1 htR.1 htQ.2.2.2 htQ.2.1 htR.2.2.2 htR.2.1
-                (by omega) (by omega) (by framecalc using hm1)
+                (by omega) (by omega) (fperm!% hm1)
 
 private theorem muldiv_from_limbs_ret {Γ : Env}
     (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
@@ -534,12 +526,12 @@ private theorem muldiv_tdiv_group_wp {Γ : Env}
   · intro _ xs m_j ⟨hxs, hm_eq⟩
     subst m_j; rw [hxs]
     have hmQ : (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆
-        (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+        (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆ F)) m := by fperm!
     apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
       (by rw [hq_len_eq, hz_nat]) hwf_b hq_trim (by rw [hq_val, hz_nat]) rfl hz_max halloc hmQ
     intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
     exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-      (by framecalc)
+      (by fperm!)
   · intro _ _
     sym =>
       fsteps_nogrp
@@ -606,12 +598,12 @@ private theorem muldiv_tmod_group_wp {Γ : Env}
   · intro _ xs m_j ⟨hxs, hm_eq⟩
     subst m_j; rw [hxs]
     have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
-        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by fperm!
     apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
       (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat]) rfl hz_max halloc hmR
     intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
     exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-      (by framecalc)
+      (by fperm!)
   · intro _ _
     sym =>
       fsteps_nogrp
@@ -723,7 +715,7 @@ private theorem muldiv_ediv_group_wp {Γ : Env}
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
           have hmA1 : (array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆
               (rtC0Inv rt st ⋆ array64 bufB sB' ⋆ array64 bufR sR' ⋆
-               lcnfHeap objs ⋆ F)) m := by framecalc
+               lcnfHeap objs ⋆ F)) m := by fperm!
           apply bn_add_one_call_wp _ hAddOne (by omega) (by omega) (by omega) hmA1
           intro sOut' m1 sum tn1 hsOut'_len htn_le hsOut'_val hm1
           dsimp only [sum, tn1] at htn_le hsOut'_val ⊢
@@ -743,7 +735,7 @@ private theorem muldiv_ediv_group_wp {Γ : Env}
                 Classical.byContradiction fun hne => hneg (hz_sign.mpr hne)
               simp [hneg, heq]
           have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
-              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by framecalc
+              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by fperm!
           sym =>
             fsteps_nogrp
             · tactic =>
@@ -752,7 +744,7 @@ private theorem muldiv_ediv_group_wp {Γ : Env}
                   hneg_val hz_max halloc hmOut
                 intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
                 exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
-                  hsQ_len hsR_len hsOut'_len (by framecalc)
+                  hsQ_len hsR_len hsOut'_len (by fperm!)
       · tactic =>
           have hr0 : rLen = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
           have hmod0 : aVal.natAbs % bVal.natAbs = 0 := by
@@ -821,14 +813,14 @@ private theorem muldiv_emod_group_wp {Γ : Env}
     have hz_nat : z.natAbs = aVal.natAbs % bVal.natAbs := by rw [hz_t]; exact Int.natAbs_natCast _
     have hz_nneg : ¬z < 0 := by rw [hz_t]; omega
     have hmR : (rtC0Inv rt st ⋆ array64 bufR sR' ⋆ lcnfHeap objs ⋆
-        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by framecalc
+        (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufOut sOut ⋆ F)) m := by fperm!
     apply muldiv_from_limbs_ret hIntFromLimbs (by omega) (by omega)
       (by rw [hr_len_eq, hz_nat]) hwf_b hr_trim (by rw [hr_val, hz_nat])
       (by dsimp only [Arg.val]; simp [hz_nneg])
       hz_max halloc hmR
     intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
     exact hk res st' objs' sQ' sR' sOut m' hpm hrem hb' hrep' hpres' hsQ_len hsR_len rfl
-      (by framecalc)
+      (by fperm!)
   · intro _ _
     sym =>
       fsteps_nogrp
@@ -871,7 +863,7 @@ private theorem muldiv_emod_group_wp {Γ : Env}
               limbsVal (sB'.take (BitVec.ofNat 64 nb).toNat) := by
             rw [hnb_bv, hr_bv, htakeB, hsB_val, hr_val]; omega
           have hmS : (array64 bufB sB' ⋆ array64 bufR sR' ⋆ array64 bufOut sOut ⋆
-              (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆ F)) m := by framecalc
+              (rtC0Inv rt st ⋆ array64 bufQ sQ' ⋆ lcnfHeap objs ⋆ F)) m := by fperm!
           apply bn_sub_call_wp _ hSub (by omega) (by omega) (by omega) hle_sub hmS
           intro sOut' m1 diff tn1 hsOut'_len htn_le hsOut'_val hm1
           dsimp only [diff, tn1] at htn_le hsOut'_val ⊢
@@ -882,14 +874,14 @@ private theorem muldiv_emod_group_wp {Γ : Env}
           have htrim : trimLenLoop sOut' tn = tn :=
             l2e_trimLenLoop_of_le (by rw [hsOut'_len]; exact htn_le) (by rw [hsOut'_val])
           have hmOut : (rtC0Inv rt st ⋆ array64 bufOut sOut' ⋆ lcnfHeap objs ⋆
-              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by framecalc
+              (array64 bufB sB' ⋆ array64 bufQ sQ' ⋆ array64 bufR sR' ⋆ F)) m1 := by fperm!
           apply muldiv_from_limbs_ret hIntFromLimbs htn_lt
             (by rw [hsOut'_len]; exact htn_le) rfl hwf_b htrim hsOut'_val
             (by dsimp only [Arg.val]; simp [hz_nneg])
             hz_max halloc hmOut
           intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
           exact hk res st' objs' sQ' sR' sOut' m' hpm hrem hb' hrep' hpres'
-            hsQ_len hsR_len hsOut'_len (by framecalc)
+            hsQ_len hsR_len hsOut'_len (by fperm!)
 
 public theorem muldiv_divmod_post_wp {Γ : Env}
     (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)

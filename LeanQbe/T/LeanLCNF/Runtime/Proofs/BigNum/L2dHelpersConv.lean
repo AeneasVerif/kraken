@@ -45,8 +45,7 @@ private theorem lcnfHeap_addr_uniq {objs : List LcnfObj} {R : Mem 64 → Prop} {
   rcases List.mem_iff_getElem.mp ho1 with ⟨i, hi, rfl⟩
   rcases List.mem_iff_getElem.mp ho2 with ⟨j, hj, rfl⟩
   have heq : (objs.map LcnfObj.addr)[i]'(by simp [hi]) =
-      (objs.map LcnfObj.addr)[j]'(by simp [hj]) := by
-    simp [haddr]
+      (objs.map LcnfObj.addr)[j]'(by simp [hj]) := by simp [haddr]
   have hij : i = j := by
     by_cases hlt : i < j
     · exact absurd heq
@@ -79,8 +78,7 @@ public theorem bv64_ofInt_small_enc (x : BitVec 64)
   let k : Nat := x.toNat % 2 ^ 63
   have hkLt : k < 2 ^ 63 := Nat.mod_lt _ (by decide)
   let y : BitVec 64 := BitVec.ofNat 64 k
-  have hyNat : y.toNat = k := by
-    dsimp [y]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hyNat : y.toNat = k := by dsimp [y]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hshlEq : x <<< (1 : BitVec 64) = y <<< (1 : BitVec 64) := by
     apply BitVec.eq_of_toNat_eq
     rw [bv64_shl1_toNat x, bv64_shl1_toNat y, hyNat]
@@ -93,8 +91,7 @@ public theorem bv64_ofInt_small_enc (x : BitVec 64)
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofInt]
   have htoInt := BitVec.toInt_eq_toNat_cond x
   have hlt64 := x.isLt
-  have hkInt : (k : Int) = if 0 ≤ x.toInt then x.toInt else x.toInt + 2 ^ 63 := by
-    dsimp [k]; omega
+  have hkInt : (k : Int) = if 0 ≤ x.toInt then x.toInt else x.toInt + 2 ^ 63 := by dsimp [k]; omega
   have hmodInt : (2 * x.toInt + 1) % (2 ^ 64 : Int) =
       if 0 ≤ x.toInt then 2 * x.toInt + 1 else 2 * x.toInt + 1 + 2 ^ 64 := by
     split
@@ -226,8 +223,7 @@ private theorem nonPersistReach_mpz_eq {objs : List LcnfObj} {obj : LcnfObj} {a 
     have htag1 : o1.tag = mpzTag := heq ▸ htag
     have hcf : o1.childFields = [] := by
       delta LcnfObj.childFields
-      have : ¬ (o1.tag ≤ 244 ∨ o1.tag = closureTag ∨ o1.tag = arrayTag) := by
-        rw [htag1]; decide
+      have : ¬ (o1.tag ≤ 244 ∨ o1.tag = closureTag ∨ o1.tag = arrayTag) := by rw [htag1]; decide
       simp [this]
     rw [hcf] at hb
     simp at hb
@@ -406,8 +402,7 @@ public theorem lcnfIntConv_op1_helper (Γ : Env)
                     lcnfObjMem_mpz_eq (rfl : newObj.tag = mpzTag)]
                   have hhdr : newObj.header = obj0.header := rfl
                   have hmeta : newObj.mpzMeta = obj0.mpzMeta := rfl
-                  rw [hhdr, hmeta]
-                  framecalc using hmStore
+                  rw [hhdr, hmeta]; fperm! hmStore
 
 public theorem lcnfIntConv_op16_helper (Γ : Env)
     (rt op a : Val i64) (m : Mem 64)
@@ -462,8 +457,7 @@ public theorem lcnfIntConv_op16_helper (Γ : Env)
   · have haEven : a &&& 1#64 = 0#64 := Classical.byContradiction haOdd
     obtain ⟨_, obj, hmem, haddr, hwf, htag, hother, hsz, h1le, hmax, hlast, hval, hnegIff, _⟩ :=
       intRep_big_elim hz haEven
-    have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by
-      framecalc using hm
+    have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := fperm!% hm
     rcases List.mem_iff_getElem.mp hmem with ⟨idx, hlt, hobj⟩
     rw [lcnfHeap_focus objs hlt, hobj, lcnfObjMem_mpz_eq htag, haddr] at hmHeap
     have hotherExtract := header_other_extract obj hwf
@@ -602,8 +596,7 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
                           have hhdr : newObj.header = obj1.header := rfl
                           have hmeta : newObj.mpzMeta = obj0.mpzMeta := rfl
                           have hlimbs : newObj.limbs = [BitVec.ofNat 64 a.toInt.natAbs] := rfl
-                          rw [hhdr, hmeta, hlimbs]
-                          framecalc using hmStore
+                          rw [hhdr, hmeta, hlimbs]; fperm! hmStore
                     · intro _ _
                       have hhdrBytes :
                           BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 obj0.header.toInt)) =
@@ -613,8 +606,7 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
                         fsteps_nogrp
                         · ftactic =>
                             rename_i hmStore
-                            have hne : (if a.toInt < 0 then 1#64 else 0#64) ≠ 0#64 := by
-                              assumption
+                            have hne : (if a.toInt < 0 then 1#64 else 0#64) ≠ 0#64 := by assumption
                             have hneg : a.toInt < 0 :=
                               Classical.byContradiction fun hc => by simp [hc] at hne
                             have hotherEq : obj0.header |||
@@ -636,17 +628,14 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
                                           (BitVec.ofNat 64 scrLimbs.length) ⋆
                                           (array64 scr scrLimbs ⋆
                                             (lcnfHeap objs ⋆ R)))))))) _ at hmStore
-                            rw [hotherEq] at hmStore
-                            framecalc using hmStore
+                            rw [hotherEq] at hmStore; fperm! hmStore
                         · ftactic =>
-                            have heq0 : (if a.toInt < 0 then 1#64 else 0#64) = 0#64 := by
-                              assumption
+                            have heq0 : (if a.toInt < 0 then 1#64 else 0#64) = 0#64 := by assumption
                             have hnneg : ¬ a.toInt < 0 := fun hlt => by simp [hlt] at heq0
                             have hotherEq : obj0.header = obj1.header := by
                               dsimp only [obj1]; simp [hnneg]; rfl
                             dsimp only [obj0] at hm
-                            rw [← hotherEq]
-                            framecalc using hm
+                            rw [← hotherEq]; fperm! hm
               · intro _ _
                 sym =>
                   fsteps_nogrp
@@ -664,8 +653,7 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     have hslt : a.slt 0#64 = true := by assumption
-                    have hneg : a.toInt < 0 := by
-                      simpa using BitVec.slt_iff_toInt_lt.mp hslt
+                    have hneg : a.toInt < 0 := by simpa using BitVec.slt_iff_toInt_lt.mp hslt
                     exact ⟨rfl, by simp [hneg]⟩
                 · ftactic =>
                     have hnslt : a.slt 0#64 = false := by assumption
@@ -677,10 +665,8 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hsge : (-((1 : BitVec 64) <<< (62 : BitVec 64))).sle a = true := by
-                assumption
-              have hslt : a.slt ((1 : BitVec 64) <<< (62 : BitVec 64)) = true := by
-                assumption
+              have hsge : (-((1 : BitVec 64) <<< (62 : BitVec 64))).sle a = true := by assumption
+              have hslt : a.slt ((1 : BitVec 64) <<< (62 : BitVec 64)) = true := by assumption
               have hlo : -2 ^ 62 ≤ a.toInt := by
                 have := BitVec.sle_iff_toInt_le.mp hsge
                 rw [hnlimInt] at this; exact this
@@ -697,15 +683,13 @@ public theorem lcnfIntConv_op13_helper (Γ : Env)
               exact hPost _ st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hWf
                 hir (fun _ ho => ho) hm
           · ftactic =>
-              have hslt : a.slt ((1 : BitVec 64) <<< (62 : BitVec 64)) = false := by
-                assumption
+              have hslt : a.slt ((1 : BitVec 64) <<< (62 : BitVec 64)) = false := by assumption
               have hhi : 2 ^ 62 ≤ a.toInt := Int.not_lt.mp fun hlt =>
                 Bool.noConfusion
                   (hslt.symm.trans (BitVec.slt_iff_toInt_lt.mpr (by rw [hlimInt]; exact hlt)))
               exact ⟨rfl, Or.inr hhi⟩
           · ftactic =>
-              have hsge : (-((1 : BitVec 64) <<< (62 : BitVec 64))).sle a = false := by
-                assumption
+              have hsge : (-((1 : BitVec 64) <<< (62 : BitVec 64))).sle a = false := by assumption
               have hlo : a.toInt < -2 ^ 62 := Int.lt_of_not_ge fun hge =>
                 Bool.noConfusion
                   (hsge.symm.trans (BitVec.sle_iff_toInt_le.mpr (by rw [hnlimInt]; exact hge)))

@@ -261,7 +261,7 @@ private theorem alloc_nat_body (Γ : Env)
         · intro J hJ
           sym =>
             fstep
-            ftactic => exact hJ (0, limbs) _ ⟨Nat.zero_le _, rfl, by simp⟩ (by framecalc)
+            ftactic => exact hJ (0, limbs) _ ⟨Nat.zero_le _, rfl, by simp⟩ (by fperm!)
         · rintro J ⟨idx, xs⟩ ml ⟨hidxLe, hxsLen, hInvEq⟩ hmLoop hRec
           dsimp only at hidxLe hxsLen hInvEq hmLoop ⊢
           sym =>
@@ -287,7 +287,7 @@ private theorem alloc_nat_body (Γ : Env)
                       cell64 (p + 16#64 + BitVec.ofNat 64 (8 * idx)) xs[idx] by
                       simp only [array64, Std.ExtHashMap.sep_emp],
                     ← zero_loop_idx_addr p idx] at hmLoop
-                  framecalc
+                  fperm!
               fstep
               fsteps
               ftactic =>
@@ -314,7 +314,7 @@ private theorem alloc_nat_body (Γ : Env)
                   cell64 (p + (2#64 + BitVec.ofNat 64 idx) * 8#64) 0#64 by
                   simp only [array64, Std.ExtHashMap.sep_emp, zero_loop_idx_addr],
                   ← htake, ← hdrop]
-                framecalc
+                fperm!
             · fsteps
               ftactic =>
                 clear hm
@@ -338,9 +338,8 @@ private theorem alloc_nat_body (Γ : Env)
                     apply lcnfObjMem_mpz_intro (o := obj) rfl
                     change _ = obj.header at hh
                     change _ = obj.mpzMeta at hm'
-                    rw [← hh, ← hm']
-                    framecalc
-                  framecalc
+                    rw [← hh, ← hm']; fperm!
+                  fperm!
                 exact hQ p st' ml
                   (mpz_alloc_obj_wf p csSzVal.toNat capVal.toNat hpNz hpAlign hCsSz hCapGe hCapLe)
                   (bv64_and1_eq_zero_of_mod8 hpAlign) hMeta hRem (hszAlign ▸ hRemLo) hb48' hObjMem
@@ -586,10 +585,9 @@ private theorem nat_from_limbs_mpz (Γ : Env)
             cell64 (p + 8#64) allocObj.mpzMeta ⋆ array64 (p + 16#64) allocObj.limbs ⋆
             array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m' := by
           have hmPre : (lcnfObjMem allocObj ⋆
-              (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R)) m' := by
-            framecalc using hm
+              (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R)) m' := fperm!% hm
           have hmL := lcnfObjMem_mpz_elim (o := allocObj) rfl hmPre
-          framecalc using hmL
+          fperm! hmL
       fsteps
       fcall hCopy
       ftactic =>
@@ -637,10 +635,8 @@ private theorem nat_from_limbs_mpz (Γ : Env)
             rw [hhEq, hmEq]
             change (cell64 p allocObj.header ⋆ cell64 (p + 8#64) allocObj.mpzMeta ⋆
               array64 (p + 16#64) newLimbs ⋆ _) mCopy
-            rw [← hLimbsEq, ← htnMod]
-            framecalc using hm
-          rw [lcnfHeap_cons_eq]
-          framecalc using hmObj
+            rw [← hLimbsEq, ← htnMod]; fperm! hm
+          rw [lcnfHeap_cons_eq]; fperm! hmObj
         exact hQ p st' (newObj :: objs) mCopy hMeta hRem hb48' hNatRep
           (fun hlt => absurd hlt hNotLt)
           (fun _ => ⟨newObj, rfl, hCanon, rfl⟩) hmOut
@@ -750,8 +746,7 @@ public theorem bn_nat_len_wp (Γ : Env) :
             rw [hmeta, ← hlen]; exact hQ
 
 private theorem toInt_ofInt_small {z : Int} (h1 : -2 ^ 62 ≤ z) (h2 : z < 2 ^ 62) :
-    (BitVec.ofInt 64 z).toInt = z := by
-  rw [BitVec.toInt_ofInt]; simp only [Int.bmod]; omega
+    (BitVec.ofInt 64 z).toInt = z := by rw [BitVec.toInt_ofInt]; simp only [Int.bmod]; omega
 
 /-- `Γ`-parametric WP soundness proof for `bn_int_len` against `bnIntLenSpec`. -/
 public theorem bn_int_len_wp (Γ : Env) :
@@ -833,7 +828,7 @@ private theorem load_mpz_restore_post {x buf : BitVec 64} {mag : Nat}
   have hmR : (lcnfHeap objs ⋆ (array64 buf dstXs' ⋆ R)) m' := by
     apply lcnfHeap_mpz_restore (R := array64 buf dstXs' ⋆ R) hlt hidxEq hoTag
     rw [hoAddr]; rw [hMetaN, hArrMod] at hm
-    framecalc using hm
+    fperm! hm
   fperm hmR
 
 /-- `Γ`-parametric WP soundness proof for `bn_load_nat` against `bnLoadNatSpec`. -/
@@ -874,9 +869,8 @@ public theorem bn_load_nat_wp (Γ : Env)
             refine hQ (BitVec.ofNat 64 val :: dstXs.drop 1) _ hlen' htake' hdrop' ?_
             have har : array64 buf (BitVec.ofNat 64 val :: dstXs.drop 1) =
                 cell64 buf (x >>> (BitVec.signExtend 64 1#32 : BitVec 64)) ⋆
-                  array64 (buf + 8#64) (dstXs.drop 1) := by
-              rw [hsVal]; simp only [array64]; rfl
-            rw [har]; framecalc
+                  array64 (buf + 8#64) (dstXs.drop 1) := by rw [hsVal]; simp only [array64]; rfl
+            rw [har]; fperm!
     · ftactic =>
         have heven : x &&& 1#64 = 0#64 := by assumption
         have hbig : ¬ val < 2 ^ 63 := natRep_big_of_even hRep heven
@@ -886,7 +880,7 @@ public theorem bn_load_nat_wp (Γ : Env)
           hoLast, hoVal, _⟩
         obtain ⟨idx, hlt, hidxEq, hllEq, hArrLt64, hMetaShift, hmFocus⟩ :=
           mpz_focus_meta hoMem hoAddr hoWf hoTag hoArrLen.symm (hoArrLen ▸ hoGe1) hoLast hoVal
-            (by framecalc using hm : (lcnfHeap objs ⋆ (array64 buf dstXs ⋆ R)) m)
+            (by fperm! hm : (lcnfHeap objs ⋆ (array64 buf dstXs ⋆ R)) m)
         replace hm := hmFocus
       fsteps
       fcall hCopy
@@ -895,7 +889,7 @@ public theorem bn_load_nat_wp (Γ : Env)
           rename_i mCopy
           obtain ⟨hMetaEq, hlen', htake', hdrop', hmOut⟩ :=
             load_mpz_restore_post (buf := buf) (R := R) (m' := mCopy) hlt hidxEq hoAddr hoTag
-              hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (by framecalc using hm)
+              hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (fperm!% hm)
           rw [hMetaEq]
           exact hQ _ _ hlen' htake' hdrop' hmOut
 
@@ -951,7 +945,7 @@ public theorem bn_load_int_wp (Γ : Env)
                   array64 (buf + 8#64) (dstXs.drop 1) := by
               change _ = cell64 buf (x.sshiftRight 1) ⋆ _
               rw [hvalLimb]; simp only [array64]; rfl
-            rw [har]; framecalc
+            rw [har]; fperm!
     · ftactic =>
         have hodd : ¬ x &&& 1#64 = 0#64 := by assumption
         have hnz : ¬ x.sshiftRight 1 = 0#64 := by assumption
@@ -985,7 +979,7 @@ public theorem bn_load_int_wp (Γ : Env)
                   array64 (buf + 8#64) (dstXs.drop 1) := by
               change _ = cell64 buf (0#64 - x.sshiftRight 1) ⋆ _
               rw [hvalLimb]; simp only [array64]; rfl
-            rw [har]; framecalc
+            rw [har]; fperm!
     · ftactic =>
         have heven : x &&& 1#64 = 0#64 := by assumption
         have hbig : ¬ (-2 ^ 62 ≤ val ∧ val < 2 ^ 62) := intRep_big_of_even hRep heven
@@ -995,7 +989,7 @@ public theorem bn_load_int_wp (Γ : Env)
           hoLast, hoVal, hoSign, _⟩
         obtain ⟨idx, hlt, hidxEq, hllEq, hArrLt64, hMetaShift, hmFocus⟩ :=
           mpz_focus_meta hoMem hoAddr hoWf hoTag hoArrLen.symm (hoArrLen ▸ hoGe1) hoLast hoVal
-            (by framecalc using hm : (lcnfHeap objs ⋆ (array64 buf dstXs ⋆ R)) m)
+            (by fperm! hm : (lcnfHeap objs ⋆ (array64 buf dstXs ⋆ R)) m)
         replace hm := hmFocus
       fsteps
       · fcall hCopy
@@ -1011,7 +1005,7 @@ public theorem bn_load_int_wp (Γ : Env)
             have hvneg : val < 0 := hoSign.mp ho1
             obtain ⟨hMetaEq, hlen', htake', hdrop', hmOut⟩ :=
               load_mpz_restore_post (buf := buf) (R := R) (m' := mCopy) hlt hidxEq hoAddr hoTag
-                hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (by framecalc using hm)
+                hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (fperm!% hm)
             rw [hMetaEq,
               show (1 : BitVec 64) = if val < 0 then 1#64 else 0#64 by simp [hvneg]]
             exact hQ _ _ hlen' htake' hdrop' hmOut
@@ -1028,7 +1022,7 @@ public theorem bn_load_int_wp (Γ : Env)
             have hvnneg : ¬ val < 0 := fun hv => by have := hoSign.mpr hv; omega
             obtain ⟨hMetaEq, hlen', htake', hdrop', hmOut⟩ :=
               load_mpz_restore_post (buf := buf) (R := R) (m' := mCopy) hlt hidxEq hoAddr hoTag
-                hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (by framecalc using hm)
+                hoArrLen hllEq hArrLt64 hMetaShift hoVal hlen (fperm!% hm)
             rw [hMetaEq,
               show (0 : BitVec 64) = if val < 0 then 1#64 else 0#64 by simp [hvnneg]]
             exact hQ _ _ hlen' htake' hdrop' hmOut

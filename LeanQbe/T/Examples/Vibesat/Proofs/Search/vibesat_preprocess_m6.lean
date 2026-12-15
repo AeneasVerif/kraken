@@ -63,8 +63,7 @@ private theorem prepWasm_set_hdr {hp : BitVec 64} (h h' : FullHdr)
       swpSchedRegion h ⋆ R) m) :
     (SearchPrepMem hp h' ext vs ⋆ R) m := by
   unfold SearchPrepMem
-  rw [← ArrSet.congr_hdr hc, (CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]
-  framecalc
+  rw [← ArrSet.congr_hdr hc, (CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]; fperm!
 
 private abbrev VibesatPrepPost (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
     (vmCtx memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
@@ -203,7 +202,7 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
           have hvm : vmCtx ≠ 0#64 := by assumption
           have hvm_b : (vmCtx != 0#64) = true := bne_iff_ne.mpr hvm
           have hm_vm := wasmMemInv_unpack hcap4
-            (prepWasm_set_hdr (m := m4) h4 h4 rfl (by framecalc using hm4))
+            (prepWasm_set_hdr (m := m4) h4 h4 rfl (fperm!% hm4))
           rw [hvm_b] at hm_vm
           refine wp_call_of_spec _ _ (hXg (hp, vmCtx, ()) m4 _ X
             ⟨F0, h4, ext4, vs4, memBase, memLen, memCap, R, hvm, hm64, hb4, hl4, hsp4, hcl4,
@@ -262,19 +261,19 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
                   · exact absurd rfl (by assumption)
                 have ⟨hsp5, hcl5'⟩ := h1_5 hr1
                 exact ⟨h5, ext5, vs5, memLen5, ⟨hm65, hc5, hb5, hl5, hsp5, hcl5', hfl5_le⟩,
-                  hml5, hcap5, prepWasm_set_hdr h5 h5 rfl (by framecalc)⟩
+                  hml5, hcap5, prepWasm_set_hdr h5 h5 rfl (by fperm!)⟩
       · ftactic =>
           exact ⟨h4, ext4, vs4, memLen, ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩,
-            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by framecalc)⟩
+            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by fperm!)⟩
       · ftactic =>
           exact ⟨h4, ext4, vs4, memLen, ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩,
-            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by framecalc)⟩
+            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by fperm!)⟩
       · ftactic =>
           exact ⟨h4, ext4, vs4, memLen, ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩,
-            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by framecalc)⟩
+            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by fperm!)⟩
       · ftactic =>
           exact ⟨h4, ext4, vs4, memLen, ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩,
-            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by framecalc)⟩
+            Nat.le_refl _, hcap4, prepWasm_set_hdr h4 h4 rfl (by fperm!)⟩
 
 private theorem vibesat_prep_post_prop_wp {Γ : Env}
     (hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec)
@@ -329,7 +328,7 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
             have hm2' := hm2
             rw [ArrSet.carve [.level, .values] (by decide) preprocessArrs_nodup (by decide)] at hm2'
             simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2'
-            framecalc using hm2'
+            fperm! hm2'
           clear hm2 hm2_pre
           sym =>
             fsteps_nogrp
@@ -366,7 +365,7 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
               · ftactic =>
                   exact vibesat_prep_xg_wp hXg hScale hProbe hcap0 hQ
                     ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩
-                    (prepWasm_set_hdr h4 h4 rfl (by framecalc))
+                    (prepWasm_set_hdr h4 h4 rfl (by fperm!))
           · intro J4 hJ4
             refine FC.Ext.wp_join0 (fun m' => m' = m3) ?_ ?_
             · intro _ m' hm'
@@ -378,7 +377,7 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
                       (prepCompactSpecWith_of_spec empHdrFrame_ok) (hp, ()) m3 _ X
                       ⟨F0, h3, ext3, vs3, wasmOptFrame vmCtx memBase memLen memCap R,
                         hm63, hb3, hl3, hsp3,
-                        (by unfold empHdrFrame SearchPrepMem; framecalc using hm3),
+                        (fperm!% [empHdrFrame, SearchPrepMem] hm3),
                         fun rc hc' extc vsc mc hm6c hcc hbc hlc hrc hflc hc20 hc1 hmc => ?_⟩)
                     · unfold empHdrFrame at hmc
                       rw [sep_emp] at hmc
@@ -449,7 +448,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
         refine wp_call_of_spec _ _ (Env.Has.of_le hLucky (prepLuckySpecWith_of_spec empHdrFrame_ok)
           (hp, ()) m _ X
           ⟨F0, h0, ext0, vs0, wasmOptFrame vmCtx memBase memLen memCap R,
-            hm60, hb0, hl0, hsp0, (by unfold empHdrFrame SearchPrepMem; framecalc using hm0),
+            hm60, hb0, hl0, hsp0, (fperm!% [empHdrFrame, SearchPrepMem] hm0),
             fun r1 h1 ext1 vs1 m1 hm61 hcfg1 hb1 hl1 hr1 hfl1 h20_1 h02_1 hex1 hm1 => ?_⟩)
         · unfold empHdrFrame at hm1
           rw [sep_emp] at hm1
@@ -464,7 +463,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                 exact prepRet20 hQ h1s ext1 vs1 memLen _ hm61 (.of_cfgEq hcfg1)
                   (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1)
                   (Nat.le_refl _) hcap0 hfl1 (h20_1 hr1_eq)
-                  (prepWasm_set_hdr h1 h1s rfl (by framecalc))
+                  (prepWasm_set_hdr h1 h1s rfl (by fperm!))
             · ftactic =>
                 have hr1_eq : r1 = 10#64 := by assumption
                 rw [hr1_eq]
@@ -473,7 +472,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                 exact prepRet10 hQ h1s ext1 vs1 memLen _ hm61 (.of_cfgEq hcfg1)
                   (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1)
                   (Nat.le_refl _) hcap0 hfl1 (hex1 hr1_eq)
-                  (prepWasm_set_hdr h1 h1s rfl (by framecalc))
+                  (prepWasm_set_hdr h1 h1s rfl (by fperm!))
             · ftactic =>
                 have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
                   rcases hr1 with rfl | rfl | rfl | rfl
@@ -488,7 +487,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                 exact prepRet20 hQ h1s ext1 vs1 memLen _ hm61 (.of_cfgEq hcfg1)
                   (searchHdrBounds_of_view hv1 hb1) (arrLensOk_of_cfgEq rfl hl1)
                   (Nat.le_refl _) hcap0 hfl1 (searchSparseInv_inconsistent_unsat hsp1s
-                    (by assumption)) (prepWasm_set_hdr h1 h1s rfl (by framecalc))
+                    (by assumption)) (prepWasm_set_hdr h1 h1s rfl (by fperm!))
             · ftactic =>
                 have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
                   rcases hr1 with rfl | rfl | rfl | rfl
@@ -512,7 +511,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                       unfold empHdrFrame SearchPrepMem
                       rw [← ArrSet.congr_hdr (h := h1) (h' := h1s) rfl,
                         show swpSchedRegion h1s = swpSchedRegion h1 from rfl]
-                      framecalc),
+                      fperm!),
                     fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
                       hm2 => ?_⟩)
                 · unfold empHdrFrame at hm2

@@ -316,7 +316,7 @@ private theorem bn_nat_pow_main_wp {Γ : Env}
       array64 bufProd sProd0 ⋆ R_loop)) m := by
     rw [hsplit4] at hm; rw [hbufBase, hbufTmp, hbufProd]
     dsimp only [R_loop, bufRes, sRes0, sBase0, sTmp0, sProd0]
-    simp only [Nat.add_assoc] at hm ⊢; framecalc using hm
+    simp only [Nat.add_assoc] at hm ⊢; fperm! hm
   have h0_lt_slice : 0 < sliceNat :=
     Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le Nat.zero_lt_one htn_pos) (Nat.le_of_succ_le hslice_ge)
   refine wp_store_array64 (xs := sRes0) (i := 0) (v := Arg.imm 1#64) (base := bufRes)
@@ -330,7 +330,7 @@ private theorem bn_nat_pow_main_wp {Γ : Env}
       array64 bufTmp sTmp0 ⋆ array64 bufProd sProd0 ⋆ (rtC0Inv rt st ⋆
       cell64 (rt + 33672#64) scr ⋆
       cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R))) m1 := by
-    dsimp only [Arg.val, R_loop] at hm1; dsimp only [sRes1]; framecalc using hm1
+    dsimp only [Arg.val, R_loop] at hm1; dsimp only [sRes1]; fperm! hm1
   apply bn_load_nat_call_wp Γ hLoad hna
     (hsBase0_len ▸ Nat.le_trans hna_le_tn (Nat.le_of_succ_le hslice_ge)) hm1_load
   intro sBase1 m2 hsBase1_len hsBase1_val _ hm2
@@ -358,7 +358,7 @@ private theorem bn_nat_pow_main_wp {Γ : Env}
     · simp [limbLenNat_eq_one]
     · simpa [limbLenNat_eq_one] using htn_pos
     · simpa [limbLenNat_eq_one] using hsRes1_val
-    · dsimp [R_loop]; framecalc using hm2
+    · dsimp [R_loop]; fperm! hm2
   · rintro J ⟨expBV, rnBV, bnBV, ⟨⟩⟩ mL ⟨resVal, baseVal, sResL, sBaseL, sTmpL, sProdL,
       hres_pos, hbase_pos, heq, hrn_eq, hbn_eq, hrn_le, hbn_le, hsResL, hsBaseL, hsTmpL,
       hsProdL, hresVal, hbaseVal, hmL⟩ hrec

@@ -175,8 +175,7 @@ private theorem ffi_nat_wrap_sz_rhs_eq (len : BitVec 64)
       (16 : BitVec 64).toNat) % 2 ^ 64 =
       natSAllocBytes len.toNat + 16 := by
   have hnl : len.toNat / 8 + 1 < 2 ^ 64 := by unfold ffiNatMaxBytes at hmax; omega
-  have hsz : 16 + 8 * (len.toNat / 8 + 1) + 16 < 2 ^ 64 := by
-    unfold ffiNatMaxBytes at hmax; omega
+  have hsz : 16 + 8 * (len.toNat / 8 + 1) + 16 < 2 ^ 64 := by unfold ffiNatMaxBytes at hmax; omega
   change (16 + 8 * ((len.toNat / 8 + 1) % 2 ^ 64) + 16) % 2 ^ 64 = natSAllocBytes len.toNat + 16
   unfold natSAllocBytes natSLimbCount
   rw [ite_eq_right (by omega : ¬ len.toNat ≤ 7), Nat.mod_eq_of_lt hnl, Nat.mod_eq_of_lt hsz]
@@ -251,8 +250,7 @@ public theorem lcnf_ffi_carve_scratch_wp (Γ : Env) :
       have hwptrNz := hwprops.2.2.2.2.2.1
       have hwptrMod := hwprops.2.2.2.2.2.2.1
       have hsplit := rtC0Inv_carve_top_split hok
-      have hwcapGe : reqBytes.toNat ≤ ffiCarveWcap reqBytes := by
-        unfold ffiCarveWcap align8; omega
+      have hwcapGe : reqBytes.toNat ≤ ffiCarveWcap reqBytes := by unfold ffiCarveWcap align8; omega
       have hwptrEq : (st.hdr.s_end &&& 18446744073709551608) -
           (reqBytes + 7 &&& 18446744073709551608) = ffiCarveWptr st reqBytes := by
         rw [show (7 : BitVec 64) = 7#64 from rfl,
@@ -360,7 +358,7 @@ public theorem lcnf_ffi_mk_ok_wp (Γ : Env) (hAlloc : Γ.Has "lcnf_alloc" lcnfAl
             fun p st' m1 hp0 hp8 hpr hremLe hremLo hm1 => ?_⟩
           rw [show align8 (BitVec.toNat 16) = 16 by decide] at hm1
           obtain ⟨w0, w1, hp2⟩ := region_to_2cells_rem_ffi (by decide) (by decide)
-            (by framecalc using hm1 : (region p 16 ⋆ (rtC0Inv rt st' ⋆ R)) m1)
+            (by fperm! hm1 : (region p 16 ⋆ (rtC0Inv rt st' ⋆ R)) m1)
           clear hm1
           change LeanQbe.T.wp _ _ _ _ _
           sym =>
@@ -415,10 +413,10 @@ public theorem lcnf_ffi_ba_of_bytes_wp (Γ : Env)
           rw [hbaEq, hid]
           refine ⟨st, bytes srcPtr srcData ⋆ R, by rw [← hbaEq]; exact hbaLe,
             hbounds.1, hbounds.2.1, Or.inr hvalid.2,
-            (by framecalc : (rtC0Inv rt st ⋆ (bytes srcPtr srcData ⋆ R)) m),
+            (by fperm! : (rtC0Inv rt st ⋆ (bytes srcPtr srcData ⋆ R)) m),
             fun p st' m1 hp0 hp8 hpr hremLe hremLo hm1 => ?_⟩
           obtain ⟨w0, w1, w2, hp3⟩ := region_to_3cells_rem hbounds.2.2.1 hbounds.2.2.2.1
-            (by framecalc using hm1 :
+            (by fperm! hm1 :
               (region p (baAllocBytes len.toNat) ⋆
                 (rtC0Inv rt st' ⋆ bytes srcPtr srcData ⋆ R)) m1)
           clear hm1
@@ -492,12 +490,12 @@ public theorem lcnf_ffi_ba_wrap_ok_wp (Γ : Env)
           refine wp_call_of_spec _ _ (hMkOk _ _ _ _ ?_)
           dsimp only [ffiMkOkSpec, vals, Tup.map, Arg.val]
           refine ⟨st1, lcnfObjMem (mkBaObj ba 1#32 len.toNat srcData) ⋆ bytes srcPtr srcData ⋆ R,
-            by framecalc, ?_⟩
+            by fperm!, ?_⟩
           rw [ite_eq_left (by omega : 16 ≤ st1.rem)]
           intro p st2 m2 hp0 hp8 hpr2 hrem2Le hrem2Lo hokCanon hm2
           dsimp only [wp, vals, Arg.val]
           exact hPost p ba st2 m2 hp0 hp8 hba0 hba8 (hpr1.trans hpr2) (by omega) (by omega)
-            hbaCanon hokCanon (by framecalc)
+            hbaCanon hokCanon (by fperm!)
   · rw [ite_eq_right hvalid] at hPost
     sym =>
       fsteps
@@ -808,8 +806,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
     have hlimLt : objs[idx].limbs.length < 2 ^ 64 := by unfold ffiMpzMaxLimbs at hleMax; omega
     have hne : objs[idx].limbs ≠ [] := fun h => by simp [h] at hge1
     have htopEq : objs[idx].limbs[objs[idx].limbs.length - 1]'(by omega) =
-        objs[idx].limbs.getLast! := by
-      rw [list_getLast!_eq_getLast _ hne, List.getLast_eq_getElem]
+        objs[idx].limbs.getLast! := by rw [list_getLast!_eq_getLast _ hne, List.getLast_eq_getElem]
     have hspec := sentinelByteIdx_mpz_spec hcanon
     rw [lcnfObjMem_mpz_eq htag] at hm
     have hmeta' : objs[idx].mpzMeta >>> (OfNat.ofNat 32 : Nat) =
@@ -865,8 +862,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
             exact hlt8
           have hsum : 8 * (BitVec.ofNat 64 objs[idx].limbs.length - 1) +
                 BitVec.ofNat 64 (sentinelByteIdx objs[idx].limbs.getLast!) =
-                BitVec.ofNat 64 bs.length := by
-            rw [← hlenEq]; wnf_omega
+                BitVec.ofNat 64 bs.length := by rw [← hlenEq]; wnf_omega
           sym =>
             fsteps
             ftactic => rw [hmeta', hsum]; exact hPost
@@ -1042,7 +1038,10 @@ private theorem ffi_alloc_split_2cells {p : BitVec 64} {n : Nat} {RT Rest : Mem 
     {m1 : Mem 64} (hn : 16 + n ≤ 2 ^ 64) (hm1 : (RT ⋆ region p (16 + n) ⋆ Rest) m1) :
     ∃ w0 w1 : BitVec 64,
       (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) n ⋆ RT ⋆ Rest) m1 := by
-  framecalc
+  obtain ⟨w0, w1, h⟩ := region_to_2cells_rem_ffi (by omega) hn
+    (fperm!% hm1 : (region p (16 + n) ⋆ (RT ⋆ Rest)) m1)
+  exact ⟨w0, w1, by simpa only [Nat.add_sub_cancel_left] using (fperm!% h :
+    (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (16 + n - 16) ⋆ RT ⋆ Rest) m1)⟩
 
 private theorem ffi_copy_pre {p : BitVec 64} {n : Nat} {w0 w1 : BitVec 64}
     {srcPtr : BitVec 64} {srcData : List UInt8} {RT R : Mem 64 → Prop} {m : Mem 64}
@@ -1295,8 +1294,7 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
                    have htbNat : (BitVec.ofNat 64 totalB).toNat = totalB := by
                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotalB64]
                    have htotalBv : 8 * ((len >>> (OfNat.ofNat 3 : Nat)) + 1) =
-                       BitVec.ofNat 64 totalB := by
-                     dsimp only [totalB]; rw [hnlimbsEq]; wnf_omega
+                       BitVec.ofNat 64 totalB := by dsimp only [totalB]; rw [hnlimbsEq]; wnf_omega
                    have hlenBv : BitVec.ofNat 64 srcData.length = len := by wnf_omega
                    have hremSent : 0 < totalB - len.toNat := by
                      dsimp only [totalB]; unfold natSLimbCount; omega
@@ -1422,11 +1420,11 @@ public theorem lcnf_ffi_nat_wrap_ok_wp (Γ : Env)
                rw [ite_eq_left hle7]
                refine wp_call_of_spec _ _ (hMkOk _ _ _ _ ?_)
                dsimp only [ffiMkOkSpec, vals, Tup.map, Arg.val]
-               refine ⟨st, bytes srcPtr srcData ⋆ R, by framecalc, ?_⟩
+               refine ⟨st, bytes srcPtr srcData ⋆ R, by fperm!, ?_⟩
                rw [ite_eq_left hrem16]
                intro p st' m' hp0 hp8 hpr hremLe hremLo hokCanon hm'
                dsimp only [wp, vals, Arg.val]
-               exact hPost p st' m' hp0 hp8 hpr hremLe hremLo hokCanon (by framecalc))
+               exact hPost p st' m' hp0 hp8 hpr hremLe hremLo hokCanon (by fperm!))
             | frecipe ffiCloseRem16 st hPost
     · rw [ite_eq_right hrem16] at hPost
       sym =>
@@ -1451,13 +1449,13 @@ public theorem lcnf_ffi_nat_wrap_ok_wp (Γ : Env)
                  hmpzCan hm1
                refine wp_call_of_spec _ _ (hMkOk _ _ _ _ ?_)
                dsimp only [ffiMkOkSpec, vals, Tup.map, Arg.val]
-               refine ⟨st1, lcnfObjMem newObj ⋆ bytes srcPtr srcData ⋆ R, by framecalc, ?_⟩
+               refine ⟨st1, lcnfObjMem newObj ⋆ bytes srcPtr srcData ⋆ R, by fperm!, ?_⟩
                rw [ite_eq_left (by omega : 16 ≤ st1.rem)]
                intro p st2 m2 hp0 hp8 hpr2 hrem2Le hrem2Lo hokCanon hm2
                dsimp only [wp, vals, Arg.val]
                exact hPost p natP st2 newObj m2 hp0 hp8 hnat0 hnat8 hnatEven
                  (RtC0State.PreservesMeta.trans hpr1 hpr2) (by omega) (by omega)
-                 haddr hrtCan hmpzCan hokCanon (by framecalc))
+                 haddr hrtCan hmpzCan hokCanon (by fperm!))
             | (exfalso
                have hsub := ffi_sub_rem st; have := st.curLeEnd
                unfold ffiNatMaxBytes at hvalid
@@ -1491,7 +1489,7 @@ public theorem lcnf_ffi_ba_to_nat_s_wp (Γ : Env)
   change LeanQbe.T.wp _ _ _ _ _
   refine wp_call_of_spec _ _ (hBaLen _ _ _ _ ?_)
   dsimp only [ffiBaLenSpec, vals, Tup.map, Arg.val]
-  refine ⟨baObj, rtC0Inv rt st ⋆ R, rfl, hcanon, by framecalc, ?_⟩
+  refine ⟨baObj, rtC0Inv rt st ⋆ R, rfl, hcanon, by fperm!, ?_⟩
   sym =>
     fsteps
     ftactic =>

@@ -150,8 +150,7 @@ private theorem muldiv_mul_call_ret {Γ : Env}
       array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆
       (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-       lcnfHeap objs ⋆ R)) m := by
-    framecalc
+       lcnfHeap objs ⋆ R)) m := by fperm!
   have hleA : (BitVec.ofNat 64 na).toNat ≤ sA'.length := by
     rw [hna_bv, hsA'_len]; exact Nat.le_refl _
   have hleB : (BitVec.ofNat 64 nb).toNat ≤ sB'.length := by
@@ -205,8 +204,7 @@ private theorem muldiv_mul_call_ret {Γ : Env}
       array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest' ⋆ lcnfHeap objs ⋆
       (cell64 (rt + 33672#64) scr ⋆
        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-       array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆ R)) m1 := by
-    framecalc
+       array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆ R)) m1 := by fperm!
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -214,7 +212,7 @@ private theorem muldiv_mul_call_ret {Γ : Env}
           (by rw [hsRest'_len]; exact htn_le) htn_max hwf.1 htrim hval halloc' hmOut
         intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
         exact muldiv_finish_hk hwf hk hsA'_len hsB'_len
-          (by rw [hsRest'_len]; exact hscr_eq) hpm hrem hb' hrep' hpres' (by framecalc)
+          (by rw [hsRest'_len]; exact hscr_eq) hpm hrem hb' hrep' hpres' (by fperm!)
 
 private theorem muldiv_divmod_group_wp {Γ : Env}
     (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
@@ -434,8 +432,7 @@ private theorem muldiv_divmod_group_wp {Γ : Env}
        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
        array64 bufOut sOut ⋆ lcnfHeap objs ⋆ R)) m := by
     rw [hsplit] at hm
-    rw [hbufOut_eq]
-    framecalc
+    rw [hbufOut_eq]; fperm!
   have hb_nz : bVal ≠ 0 := by
     intro h0; have : nb = 0 := by simp [nb, h0, limbLenNat]
     omega
@@ -467,8 +464,7 @@ private theorem muldiv_divmod_group_wp {Γ : Env}
         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
         array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
         array64 bufQ (sQ'' ++ sR'' ++ sOut'') ⋆ lcnfHeap objs' ⋆ R) m' := by
-      rw [← hjoin, ← hbufOut_eq]
-      framecalc
+      rw [← hjoin, ← hbufOut_eq]; fperm!
     exact muldiv_finish_hk hwf hk hsA'_len hsB'_len
       (by simp only [List.length_append]; omega) hpm hrem hb' hrep' hpres' hm'_rest
   · intro _ hJ
@@ -477,7 +473,7 @@ private theorem muldiv_divmod_group_wp {Γ : Env}
     intro qLen rLen sQ' sR' m' qNat rNat hq_len hr_len hq_le hr_le hq_trim hq_val
       hr_trim hr_val hsQ'_len hsR'_len hm'
     exact hJ _ _ ⟨qLen, rLen, sQ', sR', rfl, hq_len, hr_len, hq_le, hr_le, hq_trim, hq_val,
-      hr_trim, hr_val, hsQ'_len, hsR'_len, by framecalc⟩
+      hr_trim, hr_val, hsQ'_len, hsR'_len, by fperm!⟩
 
 public theorem lcnf_int_muldiv_wp (Γ : Env)
     (hIntLen : Γ.Has "bn_int_len" bnIntLenSpec)
@@ -500,7 +496,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
   have hnb_max : limbLenNat bVal.natAbs ≤ mpzMaxLimbs := intRep_limbLen_le hbRep
   have hna_lt : limbLenNat aVal.natAbs ≤ 33554429 := hna_max
   have hnb_lt : limbLenNat bVal.natAbs ≤ 33554429 := hnb_max
-  have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by framecalc
+  have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by fperm!
   dsimp only [lcnf_int_muldiv]
   apply bn_int_len_call_wp hIntLen haRep hm1
   apply bn_int_len_call_wp hIntLen hbRep hm1
@@ -522,7 +518,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                   have hmReq : (cell64 (rt + 33672#64) scr ⋆
                       cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                       (rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R)) m := by
-                    unfold bigNumRtInv at hm; framecalc
+                    unfold bigNumRtInv at hm; fperm!
                   have hneed_le : (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) +
                       BitVec.ofNat 64 (max na nb) + 2#64).toNat ≤ scrLimbs.length := by
                     wnf_omega at hna_lt hnb_lt hscrLen ⊢
@@ -540,8 +536,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                        array64 (scr + BitVec.ofNat 64 (8 * na)) sB ⋆
                        array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆ R)) m := by
                     unfold bigNumRtInv at hm
-                    rw [hsplit] at hm
-                    framecalc
+                    rw [hsplit] at hm; fperm!
                   have hbufB : scr + (8 : BitVec 64) * BitVec.ofNat 64 na =
                       scr + BitVec.ofNat 64 (8 * na) :=
                     bv64_mul8_add (by omega : na < 2 ^ 60)
@@ -556,7 +551,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                              cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                              array64 scr sA' ⋆
                              array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆ R)) m2 := by
-                          rw [hbufB]; framecalc
+                          rw [hbufB]; fperm!
                         apply bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
                         intro sB' m3 hsB'_len hsB'_val hm3'
                         have ⟨hlenA, hnegA⟩ := info_lshr1_and1 (len := na)
@@ -567,6 +562,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                           (by by_cases h : bVal < 0 <;> simp [h])
                         have hm8a : (8 : BitVec 64) * BitVec.ofNat 64 na =
                             BitVec.ofNat 64 (8 * na) := by wnf_omega at ⊢
+                        rw [hm8a] at hm3'
                         have hm8b : (8 : BitVec 64) * BitVec.ofNat 64 nb =
                             BitVec.ofNat 64 (8 * nb) := by wnf_omega at ⊢
                         have hm8ab : (8 : BitVec 64) * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) =
@@ -581,14 +577,14 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                                 (by simpa using hc)
                               have hop6 : op.toNat = 6 := by rw [‹op = 6#64›]; decide
                               exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
-                                (by simp [intMulDivRes, hop6, ha0]) (by framecalc)
+                                (by simp [intMulDivRes, hop6, ha0]) (by fperm!)
                           · tactic =>
                               rw [hlenB] at hc
                               have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
                                 (by simpa using hc)
                               have hop6 : op.toNat = 6 := by rw [‹op = 6#64›]; decide
                               exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
-                                (by simp [intMulDivRes, hop6, hb0]) (by framecalc)
+                                (by simp [intMulDivRes, hop6, hb0]) (by fperm!)
                           · tactic =>
                               have hna_ne : na ≠ 0 := fun h0 => by
                                 have : ¬ BitVec.ofNat 64 na = 0#64 := by rw [← hlenA]; assumption
@@ -603,21 +599,21 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                                 (by omega) (by omega) (by omega) (by omega)
                                 hsA'_len hsA'_val hsB'_len hsB'_val hscr_eq (by omega)
                                 htn_max halloc
-                              framecalc
+                              fperm!
                           · tactic =>
                               have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
                                 (by rw [← hlenB]; assumption)
                               have hop7 : op.toNat = 7 := by rw [‹op = 7#64›]; decide
                               exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
                                 (by rw [hop7, hb0]; exact intMulDivRes_ediv_zero aVal)
-                                (by framecalc)
+                                (by fperm!)
                           · tactic =>
                               have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
                                 (by rw [← hlenB]; assumption)
                               have hop14 : op.toNat = 14 := by rw [‹op = 14#64›]; decide
                               exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
                                 (by rw [hop14, hb0]; exact intMulDivRes_tdiv_zero aVal)
-                                (by framecalc)
+                                (by fperm!)
                           · tactic =>
                               have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
                                 (by rw [← hlenB]; assumption)
@@ -639,13 +635,12 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                                    array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
                                    array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆
-                                   R)) m3 := by
-                                framecalc
+                                   R)) m3 := by fperm!
                               apply addsub_zero_side_call_ret hIntFromLimbs (by omega) hsA'_len
                                 hsA'_val rfl hz_a htn_max halloc hwf.1 hmA
                               intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
                               exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq hpm hrem hb'
-                                hrep' hpres' (by framecalc)
+                                hrep' hpres' (by fperm!)
                           · tactic =>
                               have hnb_ne : nb ≠ 0 := fun h0 => by
                                 have : ¬ BitVec.ofNat 64 nb = 0#64 := by rw [← hlenB]; assumption
@@ -659,7 +654,7 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                                 hAddOne hSub hwf hk (by omega) (by omega) (by omega) hop_div
                                 hsA'_len hsA'_val hsB'_len hsB'_val hscr_eq hscrLen
                                 htn_max halloc
-                              framecalc
+                              fperm!
           · intro _ _
             sym =>
               fsteps_nogrp <;>

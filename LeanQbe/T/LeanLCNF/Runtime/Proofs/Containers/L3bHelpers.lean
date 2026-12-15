@@ -115,8 +115,7 @@ public theorem ba_load_cap_mid {o : LcnfObj} (hc : BaCanon o) {A R : Mem 64 → 
 /-! ## 2. `Array` Memory, Layout, and Heap-List Helpers -/
 
 public theorem arr_align8_allocBytes (n : Nat) :
-    align8 (arrAllocBytes n) = arrAllocBytes n := by
-  unfold arrAllocBytes align8; omega
+    align8 (arrAllocBytes n) = arrAllocBytes n := by unfold arrAllocBytes align8; omega
 
 public theorem arr_allocBytes_fit {cap : BitVec 64} (h : cap.toNat ≤ arrMaxCap) :
     ((24 : BitVec 64) + 8#64 * cap).toNat = arrAllocBytes cap.toNat ∧
@@ -133,8 +132,7 @@ public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat
         region (p + BitVec.ofNat 64 (24 + 8 * elems.length)) (8 * (cap - elems.length)) ⋆ R) m) :
     (lcnfObjMem (mkArrObj p rc cap elems) ⋆ R) m := by
   have htag : (mkArrObj p rc cap elems).tag = arrayTag := rfl
-  rw [lcnfObjMem_array_eq htag]
-  fperm hm
+  rw [lcnfObjMem_array_eq htag]; fperm hm
 
 public theorem mkArrObj_mem_rt_of_parts {rt p : BitVec 64} {st : RtC0State} {rc : BitVec 32}
     {cap : Nat} {elems : List (BitVec 64)} {K H R : Mem 64 → Prop} {m : Mem 64}
@@ -148,14 +146,17 @@ public theorem mkArrObj_mem_rt_of_parts {rt p : BitVec 64} {st : RtC0State} {rc 
   fperm (mkArrObj_mem_of_parts hm)
 
 public theorem ptr_add_24_mul8 (p : BitVec 64) (n : Nat) :
-    p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by
-  c0_grind
+    p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by c0_grind
 
 public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 a v ⋆ region (a + 8#64) n ⋆ R) m) :
     (region a (8 + n) ⋆ R) m := by
-  framecalc
+  have h1 : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := fperm!%
+    (sep_mono (fun _ h => cell64_to_region h)
+      (fperm!% hm : (cell64 a v ⋆ (region (a + 8#64) n ⋆ R)) m))
+  rw [region_merge_eq (a := a) (n1 := 8) (n2 := n) rfl hfit] at h1
+  exact h1
 
 public theorem lcnfHeap_insertIdx {xs : List LcnfObj} {k : Nat} (hk : k ≤ xs.length)
     (x : LcnfObj) :
@@ -380,8 +381,7 @@ public theorem arr_cow_closed_bound {arrObj : LcnfObj} {objs : List LcnfObj} {k 
     (hnotSelf : ¬ arrObj.addr ∈ arrObj.fields) (hclosed : lcnfHeapClosed objs) :
     ∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ objs.eraseIdx k, y.addr = f := by
   intro f hfMem hf0
-  have hcf : f ∈ arrObj.childFields := by
-    simp [LcnfObj.childFields, hcanon.2.2.2.2.2.1, hfMem]
+  have hcf : f ∈ arrObj.childFields := by simp [LcnfObj.childFields, hcanon.2.2.2.2.2.1, hfMem]
   obtain ⟨y, hyMem, hyAddr⟩ := hclosed arrObj (hobj ▸ List.getElem_mem hk) f hcf hf0
   refine ⟨y, mem_eraseIdx_of_addr_ne hk hyMem fun heq => ?_, hyAddr⟩
   exact hnotSelf ((show arrObj.addr = f by rw [← hobj, ← heq, hyAddr]) ▸ hfMem)

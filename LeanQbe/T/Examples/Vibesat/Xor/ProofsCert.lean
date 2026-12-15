@@ -349,8 +349,8 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
                 array (t := i32) (work + 65536#64) offsWs ⋆
                 array (t := i32) (work + 196608#64) poolWs ⋆
                 array (t := i32) (work + 262144#64) mrkF ⋆
-                array (t := i32) (work + 327680#64) tqJ ⋆ R)) mlQ := by
-            framecalc using hmlF
+                array (t := i32) (work + 327680#64) tqJ ⋆ R)) mlQ :=
+              by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlF
           clear hmlF
           sym =>
             fsteps_nogrp
@@ -364,11 +364,11 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
                   (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
                   (fun _ => unsat_of_conflicting_vals hvals hulBvLt
                     (by dsimp only [ulBv]; rw [hulEq]; exact huEnt) hnegNz)
-                  (by unfold Vxg2WorkSlices; framecalc using hmU1Pre)
+                  (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmU1Pre)
             · tactic =>
                 rename_i _ vals1 hvals1Eq hvals1L hmU1
                 refine hJu1 () _ ⟨vals1, by rw [hvals1L, hvalsL], ?_,
-                  by unfold Vxg2WorkSlices; framecalc using hmU1⟩
+                  by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmU1⟩
                 rw [hvals1Eq, getElem_eq_getD_u32 tmpJ 0 (by rw [htmpJL]; decide)]
                 exact valsSound_set hvals huEnt
       · tactic => exact hJu1 () mlQ ⟨valsWs, hvalsL, hvals, hmlF⟩
@@ -383,7 +383,7 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
           array (t := i32) (work + 196608#64) poolWs ⋆
           array (t := i32) (work + 262144#64) mrkF ⋆
           array (t := i32) (work + 327680#64) tqJ ⋆ R,
-        by framecalc using hmlU, houtL, htotLeTmp, by rw [htmpJL]; decide,
+        by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlU, houtL, htotLeTmp, by rw [htmpJL]; decide,
         hdecOut, hinv, hclBnd, hclEnt, ?_⟩)
     intro _ out1 mE hout1L _ hinvE hmE
     sym =>
@@ -392,7 +392,7 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
         exact hctx.hQ 1#64 out1 valsU mrkF tqJ tmpJ mE
           ⟨hout1L, hctx.hoffsL, hvalsUL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
           (Or.inr (Or.inl rfl)) hmrkZero hvalsUSnd hinvE (fun h => absurd h (by decide))
-          (by unfold Vxg2WorkSlices; framecalc using hmE)
+          (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmE)
 
 private def vxg2CertLoop2EmitExpr (work clOff tcntJ : BitVec 64) (nRv32 : BitVec 32) :
     Expr Val Cont [i64] :=
@@ -500,8 +500,8 @@ private theorem vxg2_cert_loop2_emit_wp {Γ : Env}
                 array (t := i32) (work + 65536#64) offsWs ⋆
                 array (t := i32) (work + 131072#64) valsWs ⋆
                 array (t := i32) (work + 196608#64) poolWs ⋆
-                array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlQ := by
-            framecalc using hmlF
+                array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlQ :=
+              by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlF
           clear hmlF
           generalize hRq : (array (t := i32) cert certs ⋆
             array (t := i32) work outWs ⋆
@@ -520,7 +520,7 @@ private theorem vxg2_cert_loop2_emit_wp {Γ : Env}
                       ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hL, htqJL, htmpJL⟩
                       (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
                       (fun h => absurd h (by decide))
-                      (by unfold Vxg2WorkSlices; framecalc using hm')
+                      (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm')
             · tactic => wnf_omega
             · tactic =>
                 have hmrkQ0 : mrkF.getD (tqJ.getD q.toNat 0#32).toNat 0#32 = 0#32 := by
@@ -583,11 +583,11 @@ private theorem vxg2_cert_clear_ret0_wp {Γ : Env} {cert work nv tcnt : BitVec 6
       (Arg.var (work + 262144#64), Arg.var (work + 327680#64), Arg.var tcnt, ()) fun _ =>
         .ret (Arg.imm 0, ())) m := by
   refine vxg2_clear_marks_ret_wp hctx.hClear hmrkL htqL hnv8192 htcntLe htqBnd hcov
-    (by unfold Vxg2WorkSlices at hm; framecalc using hm) fun mrk' m' hL hZ hm' =>
+    (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm) fun mrk' m' hL hZ hm' =>
       hctx.hQ 0#64 outWs valsWs mrk' tq tmp m'
         ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hL, htqL, htmpL⟩
         (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩ (fun h => absurd h (by decide))
-        (by unfold Vxg2WorkSlices; framecalc using hm')
+        (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm')
 
 private def CertRvLoopInv (cert work nv clOff : BitVec 64) (impLitBv nRv32 : BitVec 32)
     (certs outWs offsWs valsWs poolWs : List (BitVec 32))
@@ -662,7 +662,7 @@ private theorem cert_rv_step_inv
     by rw [hmrkNL, hmrkJL], by rw [htqNL, htqJL], by rw [htmpNL, htmpJL],
     by rw [hj1]; wnf_omega, by rw [htcnt1]; wnf_omega,
     xor_u32_01_le1 hxorJLe1 hpolLe1, hs1, hs2, hs3, hs4, hs5, hs6,
-    by unfold Vxg2WorkSlices; framecalc using hmJN⟩
+    by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmJN⟩
 
 private def vxg2CertPostRvExpr (work clOff tcntJ : BitVec 64)
     (impLitBv xorRhsJ nRv32 : BitVec 32) : Expr Val Cont [i64] :=
@@ -783,19 +783,19 @@ private theorem vxg2_cert_post_rv_wp {Γ : Env}
                 array (t := i32) (work + 65536#64) offsWs ⋆
                 array (t := i32) (work + 131072#64) valsWs ⋆
                 array (t := i32) (work + 196608#64) poolWs ⋆
-                array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlJ := by
-            framecalc using hmlJ
+                array (t := i32) (work + 393216#64) tmpJ ⋆ R)) mlJ :=
+              by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlJ
           clear hmlJ
           sym =>
             fsteps
             · ftactic =>
                 exact vxg2_cert_clear_ret0_wp hctx houtL hvalsL hmrkJL htqJL htmpJL hnv8192
                   htcntJLe htqJBnd hcovJ hvals hdecOut hinv
-                  (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
+                  (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmIvPre)
             · ftactic =>
                 exact vxg2_cert_clear_ret0_wp hctx houtL hvalsL hmrkJL htqJL htmpJL hnv8192
                   htcntJLe htqJBnd hcovJ hvals hdecOut hinv
-                  (by unfold Vxg2WorkSlices; framecalc using hmIvPre)
+                  (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmIvPre)
             · tactic =>
                 rename_i _ mrkC hmrkCEq hmrkCL hmC
                 have hmrkIv1 : mrkJ.getD (impLitBv >>> (1 : BitVec 32)).toNat 0#32 = 1#32 := by
@@ -808,7 +808,7 @@ private theorem vxg2_cert_post_rv_wp {Γ : Env}
                   hmrkIv1 hxorReq hcovJ hsumJ
                 rw [← hmrkCEq] at hc1 hc2
                 exact hJpost () _ ⟨mrkC, by rw [hmrkCL, hmrkJL], hc1, hc2,
-                  by unfold Vxg2WorkSlices; framecalc using hmC⟩
+                  by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmC⟩
   · simp only [Blocks.get_here]
     rcases hInvF with ⟨mrkF, hmrkFL, hcovF, hsumF, hmlF⟩
     exact vxg2_cert_loop2_emit_wp hctx houtL hvalsL hmrkFL htqJL htmpJL hnv8192 hclOffLe1
@@ -937,8 +937,8 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                             array (t := i32) (work + 131072#64) valsWs ⋆
                             array (t := i32) (work + 196608#64) poolWs ⋆
                             array (t := i32) (work + 262144#64) mrk1 ⋆
-                            array (t := i32) (work + 327680#64) tq1 ⋆ R)) m1 := by
-                        framecalc using hm1
+                            array (t := i32) (work + 327680#64) tq1 ⋆ R)) m1 :=
+                          by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm1
                       clear hm1
                       sym =>
                         fsteps_nogrp
@@ -946,7 +946,7 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                           rename_i _ tmp0 htmp0Eq htmp0L hm2
                           refine hJimp () _ ⟨tmp0, by rw [htmp0L, hlens.2.2.2.2.2.2],
                             Or.inr ⟨himpNe, hcl1, himpLt, ?_⟩,
-                            by unfold Vxg2WorkSlices; framecalc using hm2⟩
+                            by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm2⟩
                           rw [htmp0Eq,
                             getD_set_self _ _ _ _ (by rw [hlens.2.2.2.2.2.2]; decide)]
                   · tactic =>
@@ -1001,8 +1001,8 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                             (array (t := i32) work outWs ⋆
                               array (t := i32) (work + 65536#64) offsWs ⋆
                               array (t := i32) (work + 131072#64) valsWs ⋆
-                              array (t := i32) (work + 196608#64) poolWs ⋆ R)) mlJ := by
-                          framecalc using hmlJ
+                              array (t := i32) (work + 196608#64) poolWs ⋆ R)) mlJ :=
+                            by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlJ
                         clear hmlJ
                         generalize hRj : (array (t := i32) work outWs ⋆
                           array (t := i32) (work + 65536#64) offsWs ⋆
@@ -1017,14 +1017,14 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                               (fun _ () _ hmEqF => by
                                 subst hmEqF; simp only [Blocks.get_here]; subst hRj
                                 exact vxg2_clear_marks_ret_wp hctx.hClear hmrkJL htqJL hnv8192
-                                  htcntJLe htqJBnd hcovJ (by framecalc using hmJPre)
+                                  htcntJLe htqJBnd hcovJ (by fperm hmJPre)
                                   fun mrk' m' hL hZ hm' =>
                                     hctx.hQ 0#64 outWs valsWs mrk' tqJ tmpJ m'
                                       ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hL,
                                         htqJL, htmpJL⟩
                                       (Or.inl rfl) hZ hvals ⟨Facc, hdecOut, hinv⟩
                                       (fun h => absurd h (by decide))
-                                      (by unfold Vxg2WorkSlices; framecalc using hm'))
+                                      (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm'))
                               (fun Jfail hJfail => ?_)
                             sym =>
                               fsteps_nogrp

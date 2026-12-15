@@ -291,7 +291,7 @@ private theorem card_pass1_edge_wp {Γ : Env}
                             csz2.set ra'.toNat
                               ((csz2[ra'.toNat]?.getD 0#32) + (csz2[rb'.toNat]?.getD 0#32)),
                             by simp [hpar4_len], by simp [hcsz2L], hFor5, hCsz5, hMono5, hSameUV,
-                            by framecalc using hm_st2⟩
+                            fperm!% hm_st2⟩
                     · intro J_sw hJ_sw
                       have hru2_toNat : (BitVec.ofNat 32 ru2).toNat = ru2 := by
                         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -350,7 +350,7 @@ private theorem card_pass1_edge_wp {Γ : Env}
                 exact ⟨r, hr⟩
               refine ⟨par1.set v.toNat (BitVec.ofNat 32 v.toNat), csz1.set v.toNat 1#32,
                 by simp [hpar1L], by simp [hcsz1L], hFor2, hCsz2, hMono2, hRu2, hRv2,
-                by framecalc using hm_v2⟩
+                fperm!% hm_v2⟩
           · ftactic =>
               -- par1[v] != 0xFFFFFFFF
               have hne_v : par1[v.toNat]'(by omega) ≠ 0xFFFFFFFF#32 := by assumption
@@ -380,7 +380,7 @@ private theorem card_pass1_edge_wp {Γ : Env}
               card_activate_step hFor0 hCsz0 (by omega) hu_lt hsent_u
             refine ⟨par0.set u.toNat (BitVec.ofNat 32 u.toNat), csz0.set u.toNat 1#32,
               by simp [hparL0], by simp [hcszL0], hFor1, hCsz1, hMono1, hRu1,
-              by framecalc using hm_u2⟩
+              fperm!% hm_u2⟩
         · ftactic =>
             -- par0[u] != 0xFFFFFFFF
             have hne_u : par0[u.toNat]'(by omega) ≠ 0xFFFFFFFF#32 := by
@@ -422,7 +422,7 @@ private theorem card_pass1_edge_wp {Γ : Env}
           refine ⟨deg0.set u.toNat ((deg0[u.toNat]'(by omega)) + 1#32),
             seen0.set v.toNat (BitVec.ofNat 32 u.toNat), v.toNat :: S0,
             by simp [hdegL0], by simp [hseenL0], ?_, ?_, ?_,
-            List.nodup_cons.mpr ⟨hv_not_mem, hS0nd⟩, ?_, ?_, by framecalc using hm_s2⟩
+            List.nodup_cons.mpr ⟨hv_not_mem, hS0nd⟩, ?_, ?_, fperm!% hm_s2⟩
           · intro w hw
             by_cases hwv : w = v.toNat
             · subst hwv; right

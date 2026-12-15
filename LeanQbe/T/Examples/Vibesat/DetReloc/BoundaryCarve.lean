@@ -449,25 +449,6 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
     simp only [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
       show offW + 16384 + (wb - 16384) = offW + wb by omega,
       show offW + wb + (offV - (offW + wb)) = offV by omega] at hm_sep
-    have hreg_pre : region workPtr offW (wCanon.take offW |>.At workPtr) :=
-      ⟨wCanon.take offW, hwa_len, rfl⟩
-    have hreg_wb : region (b2 + 16384#64) (wb - 16384)
-        (((wInit.drop (offW + 16384)).take (wb - 16384)).At
-          (workPtr + BitVec.ofNat 64 (offW + 16384))) := by
-      have ha : b2 + 16384#64 = workPtr + BitVec.ofNat 64 (offW + 16384) :=
-        LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offW 16384
-      rw [ha]; exact ⟨_, hsplit_len3, rfl⟩
-    have hreg_gap1 : region b3 (offV - (offW + wb))
-        (((wInit.drop (offW + wb)).take (offV - (offW + wb))).At
-          (workPtr + BitVec.ofNat 64 (offW + wb))) := by
-      have ha : b3 = workPtr + BitVec.ofNat 64 (offW + wb) :=
-        LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offW wb
-      rw [ha]; exact ⟨_, hsplit_len4, rfl⟩
-    have hreg_tail : region (vmCtx + 24#64) (wInit.length - (offV + 24))
-        ((wInit.drop (offV + 24)).At (workPtr + BitVec.ofNat 64 (offV + 24))) := by
-      have ha : vmCtx + 24#64 = workPtr + BitVec.ofNat 64 (offV + 24) :=
-        LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offV 24
-      rw [ha]; exact ⟨_, by rw [List.length_drop], rfl⟩
     have hvm_cells :
         Eq (((wInit.drop offV).take 24).At vmCtx) =
           (cell64 vmCtx b2 ⋆ cell64 (vmCtx + 8#64) (BitVec.ofNat 64 wb) ⋆
@@ -500,9 +481,13 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
       have hsub4 : workPtr + BitVec.ofNat 64 offV = vmCtx := rfl
       have hsub5 : workPtr + BitVec.ofNat 64 (offV + 24) = vmCtx + 24#64 :=
         (LeanQbe.T.DetGrind.bv64_add_ofNat_assoc workPtr offV 24).symm
-      rw [hsub1, hsub2, hsub3, hsub4, hsub5] at hm_sep
-      framecalc using hm_sep
+      rw [hsub1, hsub2, hsub3, hsub4, hsub5] at hm_sep; fperm! hm_sep
     rw [hvm_cells] at h2
+    have hAt : ∀ {a : BitVec 64} {bs : List UInt8} {n : Nat},
+        bs.length = n → ∀ {m}, Eq (bs.At a) m → region a n m :=
+      fun hl _ h => ⟨_, hl, h.symm⟩
+    fsep_apply [hAt hwa_len, hAt hsplit_len2, hAt hsplit_len3, hAt hsplit_len4,
+      hAt List.length_drop] at h2
     have h_wb_eq : (BitVec.ofNat 64 wb).toNat = wb := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hreg_all :
@@ -511,8 +496,7 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
          region b2 16384 ⋆ region (b2 + 16384#64) (wb - 16384) ⋆
          bytes inPtr cnfBytes ⋆ region workPtr offW ⋆
          region b3 (offV - (offW + wb)) ⋆
-         region (vmCtx + 24#64) (wInit.length - (offV + 24))) m₂ := by
-      framecalc using h2
+         region (vmCtx + 24#64) (wInit.length - (offV + 24))) m₂ := fperm!% h2
     have hsplit_wb : region b2 wb = (region b2 16384 ⋆ region (b2 + 16384#64) (wb - 16384)) := by
       have hr := region_split (a := b2) (n1 := 16384) (n2 := wb - 16384) (by
         have hb2_nat : b2.toNat = workPtr.toNat + offW := by
@@ -528,8 +512,7 @@ theorem vibesat_wasmMemInv_of_prefix {inPtr workPtr : BitVec 64}
         (bytes inPtr cnfBytes ⋆ region workPtr offW ⋆
           (region b3 (offV - (offW + wb)) ⋆
            region (vmCtx + 24#64) (wInit.length - (offV + 24)))) := rfl
-    rw [hfun]
-    framecalc using hreg_all
+    rw [hfun]; fperm! hreg_all
 
 theorem fnMem_fixedBytes_bnd {topoMod : Module} :
     Src.Internal.fns[2] ∈ (vibesatLinkedMod topoMod).fns :=

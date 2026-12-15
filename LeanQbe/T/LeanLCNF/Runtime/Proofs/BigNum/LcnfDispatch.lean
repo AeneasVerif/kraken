@@ -133,8 +133,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
       have hna_leA' : (BitVec.ofNat 64 (limbLenNat aVal)).toNat ≤ scrA'.length := by
         rw [hna_bv, hlenA, List.length_take_of_le hna_le_scr]; exact Nat.le_refl _
       have hna_leOut : (BitVec.ofNat 64 (limbLenNat aVal)).toNat ≤
-          (scrLimbs.drop (limbLenNat aVal)).length := by
-        rw [List.length_drop, hna_bv]; omega
+          (scrLimbs.drop (limbLenNat aVal)).length := by rw [List.length_drop, hna_bv]; omega
       have haVal_take : limbsVal (scrA'.take (BitVec.ofNat 64 (limbLenNat aVal)).toNat) = aVal := by
         rwa [hna_bv]
       have h8mul := bv64_mul8_of_lt (limbLenNat aVal) (by unfold mpzMaxLimbs at hna_max; omega)
@@ -169,7 +168,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
           cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ array64 scr scrA' ⋆ R)
         htl_leOut (by rw [htl_bv]; exact htl_max) hb48
         (fun hge => by rw [hvalOut'] at hge; rw [htrimOut]; exact halloc hge)
-        (by framecalc using hm2)
+        (by fperm! hm2)
       intro p st' objs' m3 hmst hrem hb' hrep hsm hbg hm3
       rw [wp_ret]
       have hlenA' : scrA'.length = limbLenNat aVal := by
@@ -179,8 +178,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
       have hm3' : (bigNumRtInv rt st' scr (scrA' ++ outXs') ⋆ lcnfHeap objs' ⋆ R) m3 := by
         dsimp only [bigNumRtInv]
         rw [h8mul, Nat.mul_comm 8 (limbLenNat aVal)] at hm3
-        rw [hlenTot, array64_append, hlenA']
-        framecalc using hm3
+        rw [hlenTot, array64_append, hlenA']; fperm! hm3
       rw [hvalOut'] at hrep hsm hbg
       exact hQ p st' (scrA' ++ outXs') objs' m3 hmst hrem
         (BigNumRtWf.with_state_len hwf' hb' hlenTot)
@@ -388,7 +386,7 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
                       array64 (scr + BitVec.ofNat 64 (8 * limbLenNat aVal)) xs2 ⋆
                       array64 (scr + BitVec.ofNat 64
                         (8 * (limbLenNat aVal + limbLenNat bVal))) xs3 ⋆ R)) m := by
-                  rw [hsplit] at hm; framecalc using hm
+                  rw [hsplit] at hm; fperm! hm
                 sym =>
                   fsteps_nogrp
                   fcall hLoadNat
@@ -405,7 +403,7 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
                           cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                           array64 (scr + BitVec.ofNat 64
                             (8 * (limbLenNat aVal + limbLenNat bVal))) xs3 ⋆ R)) m1 := by
-                      rw [hptr2]; framecalc using hm
+                      rw [hptr2]; fperm! hm
                     sym =>
                       fcall hLoadNat
                       fsteps_nogrp
@@ -422,7 +420,7 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
                               BitVec.ofNat 64 (limbLenNat bVal))) xs3 ⋆
                             (lcnfHeap objs ⋆ rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                               cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m2 :=
-                          by rw [hptr3]; framecalc using hm
+                          by rw [hptr3]; fperm! hm
                         have hnaToNat : (BitVec.ofNat 64 (limbLenNat aVal)).toNat =
                             limbLenNat aVal := by wnf_omega at hnaMax hmpz ⊢
                         have hnbToNat : (BitVec.ofNat 64 (limbLenNat bVal)).toNat =
@@ -466,7 +464,7 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
                               array64 (scr + 8 * BitVec.ofNat 64 (limbLenNat aVal)) xs2' ⋆
                               cell64 (rt + 33672#64) scr ⋆
                               cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                              R)) m3 := by framecalc using hm3
+                              R)) m3 := fperm!% hm3
                         rw [hvalBw] at htnLe hbwVal ⊢
                         apply wp_call_of
                         apply hNatFromLimbs
@@ -502,8 +500,7 @@ private theorem lcnfNatBits_bw_helper (Γ : Env)
                                 by simpa [resVal, h] using hrepRes⟩)
                           refine hPost res st' (xs1' ++ xs2' ++ xs3') objs' m' hPres hRem
                             (BigNumRtWf.with_state_len hWf hBnd' hlenJoin) hpost ?_
-                          rw [bigNumRtInv_eq, hlenJoin, ← hjoin, h8]
-                          framecalc using hm'
+                          rw [bigNumRtInv_eq, hlenJoin, ← hjoin, h8]; fperm! hm'
           · intro _ _
             have hna64 : limbLenNat aVal < 2 ^ 64 := by omega
             have hnb64 : limbLenNat bVal < 2 ^ 64 := by omega
@@ -633,7 +630,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
     sym =>
       fcall hNatArith
       fstep
-      ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
+      ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by fperm!)
   · fjoin0 (fun (m' : Mem 64) => m' = m ∧ op.toNat ∉ [1, 2, 3, 4, 5, 6, 7, 8])
     · rename_i m1 hmEq hop18; subst m1
       sym =>
@@ -650,7 +647,7 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
               sym =>
                 fcall hNatBits
                 fstep
-                ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› (by fperm!)
             · fjoin0 (fun (m' : Mem 64) =>
                   m' = m ∧ op.toNat ∉ [9, 10, 11, 12, 13, 14, 15])
               · rename_i m2 hmEq hnotB; subst m2
@@ -663,14 +660,14 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
                       sym =>
                         fcall hNatPow
                         fstep
-                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by fperm!)
                   · ftactic =>
                       simp only [bv_toNat_eq_of_eq (h := ‹_›) (k := 18)] at hOp
                       rcases hOp with ⟨aVal, bVal, ha, hb, hOk, hPost⟩
                       sym =>
                         fcall hNatGcd
                         fstep
-                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc)
+                        ftactic => exact hPost _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_› (by fperm!)
                   · ftactic =>
                       have hne19 := bv_toNat_ne_of_ne (k := 19) ‹_›
                       have hne16 := bv_toNat_ne_of_ne (k := 16) ‹_›

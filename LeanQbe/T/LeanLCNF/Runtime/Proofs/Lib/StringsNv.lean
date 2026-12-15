@@ -67,8 +67,7 @@ private theorem bytes_u64_eq_cell64 (a w : BitVec 64) :
 
 @[local framecalc →]
 private theorem bytes_u64_to_cell64 (a w : BitVec 64) (m : Mem 64)
-    (h : bytes a (u64ListBytes [w]) m) : cell64 a w m := by
-  rw [bytes_u64_eq_cell64] at h; exact h
+    (h : bytes a (u64ListBytes [w]) m) : cell64 a w m := by rw [bytes_u64_eq_cell64] at h; exact h
 
 private theorem hdr4_bytes_to_cells_mem (a w0 w1 w2 w3 : BitVec 64) (m : Mem 64)
     (h : bytes a (u64ListBytes [w0, w1, w2, w3]) m) :
@@ -84,7 +83,7 @@ private theorem hdr4_bytes_to_cells_mem (a w0 w1 w2 w3 : BitVec 64) (m : Mem 64)
   dsimp only [bytesSeq] at hm1
   simp only [u64ListBytes_len, List.length_cons, List.length_nil,
     BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
-  framecalc using hm1
+  fperm! hm1
 
 private theorem hdr3_bytes_to_cells_mem (a w0 w1 w2 : BitVec 64) (m : Mem 64)
     (h : bytes a (u64ListBytes [w0, w1, w2]) m) :
@@ -98,7 +97,7 @@ private theorem hdr3_bytes_to_cells_mem (a w0 w1 w2 : BitVec 64) (m : Mem 64)
   dsimp only [bytesSeq] at hm1
   simp only [u64ListBytes_len, List.length_cons, List.length_nil,
     BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
-  framecalc using hm1
+  fperm! hm1
 
 @[expose] public def mkStrBytes (cap : Nat) (payload : List UInt8) (len : Nat) : List UInt8 :=
   u64ListBytes [strHeaderWord, BitVec.ofNat 64 (payload.length + 1),
@@ -127,11 +126,16 @@ private theorem strObjMem_of_bytes_mem {p : BitVec 64} {cap len : Nat} {payload 
     simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
       u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; omega) hm0
   dsimp only [bytesSeq] at hm1
-  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
-    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil, Nat.zero_add, Nat.mul_one,
+    Nat.reduceAdd, BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  have hB2R : ∀ {a n m}, bytes a (List.replicate n 0) m → region a n m := fun h => by
+    simpa only [List.length_replicate] using bytes_to_region h
+  fsep_apply [hB2R] at hm1
   rw [← Std.ExtHashMap.sep_emp (lcnfObjMem _)]
   refine mkStrObj_mem_of_parts hcap hlen ?_
-  framecalc using hm1
+  rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
+    ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← Nat.add_assoc]
+  fperm! hm1
 
 /-! ## Concrete `Mem 64` Non-Vacuity Witnesses -/
 
@@ -265,8 +269,7 @@ private theorem nvArr1_wf : nvArr1.Wf := nvArr1_canon.wf
 private theorem nvMpz1_canon : MpzCanon nvMpz1 := by
   refine ⟨by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide, by decide⟩
 
-private theorem natToDecimalBytes_0 : natToDecimalBytes 0 = [48] := by
-  simp [natToDecimalBytes]
+private theorem natToDecimalBytes_0 : natToDecimalBytes 0 = [48] := by simp [natToDecimalBytes]
 
 private theorem natToDecimalBytes_7 : natToDecimalBytes 7 = [55] := by
   rw [natToDecimalBytes, ite_eq_right (by decide),
@@ -344,13 +347,11 @@ public theorem nv_lcnf_string_push_of {Γ : Env}
       [65, 66, 67] := by decide
   have hnMax :
       ¬ strMaxCap ≤
-        (strPayload nvStr1 ++ utf8EncodeBytes (67#64 &&& 4294967295#64).toNat).length := by
-    decide
+        (strPayload nvStr1 ++ utf8EncodeBytes (67#64 &&& 4294967295#64).toNat).length := by decide
   rw [ite_eq_right hnMax]
   have hin : nvStr1.rc = 1#32 ∧
       (strPayload nvStr1 ++ utf8EncodeBytes (67#64 &&& 4294967295#64).toNat).length + 1 ≤
-        nvStr1.cap := by
-    decide
+        nvStr1.cap := by decide
   refine ⟨fun h => absurd hin h, fun r st' m' _ _ _ _ hin' hcan hm' => ?_⟩
   rcases hin' hin with ⟨rfl, rfl⟩
   rw [hbs] at hm'
@@ -731,8 +732,7 @@ public theorem nv_lcnf_clo_under_of {Γ : Env}
       by decide, by decide, by decide, ?_⟩
     simp [nvClo0, closureTag]
   have hm0 : (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvClo0 ⋆ lcnfHeap [] ⋆ Std.ExtHashMap.emp)
-      nvCloSlabMem := by
-    simp only [lcnfHeap, Std.ExtHashMap.sep_emp]; exact nvCloSlabMem_split
+      nvCloSlabMem := by simp only [lcnfHeap, Std.ExtHashMap.sep_emp]; exact nvCloSlabMem_split
   refine ⟨nvRtSt, nvClo0, [], Std.ExtHashMap.emp, rfl, rfl, hwf,
     fun o ho => by contradiction, fun o ho => by contradiction,
     fun p hp hp0 => by simp [nvClo0] at hp; subst hp; exact absurd hp0 (by decide),

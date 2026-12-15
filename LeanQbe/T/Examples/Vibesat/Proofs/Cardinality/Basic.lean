@@ -525,8 +525,8 @@ public theorem card_uf_find {Γ : Env}
     wp Γ Q X (.call (as := [i64, i32]) (bs := [i32]) "vibesat_card_uf_find"
       (Arg.var h.work_stk1, Arg.var x, ()) k) m := by
   refine wp_call_of_spec _ _ (hFind (h.work_stk1, x, ()) m _ X
-    ⟨cv, r, par, _, hFor, hParLt, hRoot, by unfold CardMem at hm; framecalc,
+    ⟨cv, r, par, _, hFor, hParLt, hRoot, by unfold CardMem at hm; fperm!,
       fun par' m' h1 h2 h3 h4 h5 h6 h7 hm' =>
-        hk par' m' h1 h2 h3 h4 h5 h6 h7 (by unfold CardMem; framecalc using hm')⟩)
+        hk par' m' h1 h2 h3 h4 h5 h6 h7 (by fperm! [CardMem] hm')⟩)
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Cardinality

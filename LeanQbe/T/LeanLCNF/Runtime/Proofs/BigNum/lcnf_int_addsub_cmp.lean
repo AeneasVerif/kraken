@@ -140,8 +140,7 @@ private theorem addsub_arith_branch_wp {Γ : Env}
       ((aVal + bEff) < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ (aVal + bEff) →
         canAllocBytes st (16 + 8 * limbLenNat (aVal + bEff).natAbs)) := by
     simpa only [hbEff_val] using hopAdd
-  have hbeff_nat : bEff.natAbs = bVal.natAbs := by
-    simp only [bEff]; split <;> simp [Int.natAbs_neg]
+  have hbeff_nat : bEff.natAbs = bVal.natAbs := by simp only [bEff]; split <;> simp [Int.natAbs_neg]
   have hbeff_val : limbsVal sB' = bEff.natAbs := by rw [hsB'_val, hbeff_nat]
   have hna_lt : na < 2 ^ 60 := by unfold mpzMaxLimbs at hna_max; omega
   have hnb_lt : nb < 2 ^ 60 := by unfold mpzMaxLimbs at hnb_max; omega
@@ -172,11 +171,11 @@ private theorem addsub_arith_branch_wp {Γ : Env}
           have hmZ : (rtC0Inv rt st ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
               lcnfHeap objs ⋆
               (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ F)) m := by
-            framecalc
+            fperm!
           apply addsub_zero_side_call_ret hIntFromLimbs hnb_lt hsB'_len hbeff_val
             (by rw [hnb_eq, hbeff_nat]) (by omega) hz_meta.1 hz_meta.2 hwf_b hmZ
           intro res st' objs' m1 hpm hrem hb' hrep' hpres' hm1
-          exact hk_eff res st' objs' sOut m1 hpm hrem hb' hrep' hpres' rfl (by framecalc)
+          exact hk_eff res st' objs' sOut m1 hpm hrem hb' hrep' hpres' rfl (by fperm!)
       · tactic =>
           have hnb0 : nb = 0 := l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
           have hsB0 : sB' = [] := List.eq_nil_of_length_eq_zero (by rw [hsB'_len, hnb0])
@@ -186,17 +185,14 @@ private theorem addsub_arith_branch_wp {Γ : Env}
           have hbe0 : bEff = 0 := by simp only [bEff, hbz]; split <;> omega
           have hmZ : (rtC0Inv rt st ⋆ array64 scr sA' ⋆ lcnfHeap objs ⋆
               (array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
-               array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ F)) m := by
-            framecalc
+               array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ F)) m := by fperm!
           apply addsub_zero_side_call_ret hIntFromLimbs hna_lt hsA'_len hsA'_val
             hna_eq.symm (by omega) hz_meta.1 hz_meta.2 hwf_b hmZ
           intro res st' objs' m1 hpm hrem hb' hrep' hpres' hm1
-          exact hk_eff res st' objs' sOut m1 hpm hrem hb' hrep' hpres' rfl (by framecalc)
+          exact hk_eff res st' objs' sOut m1 hpm hrem hb' hrep' hpres' rfl (by fperm!)
       · tactic =>
-          have hna_ne : ¬BitVec.ofNat 64 na = 0#64 := by
-            simpa using ‹¬BitVec.ofNat 64 na = 0#64›
-          have hnb_ne : ¬BitVec.ofNat 64 nb = 0#64 := by
-            simpa using ‹¬BitVec.ofNat 64 nb = 0#64›
+          have hna_ne : ¬BitVec.ofNat 64 na = 0#64 := by simpa using ‹¬BitVec.ofNat 64 na = 0#64›
+          have hnb_ne : ¬BitVec.ofNat 64 nb = 0#64 := by simpa using ‹¬BitVec.ofNat 64 nb = 0#64›
           have ha_nz : aVal ≠ 0 := fun h0 => hna_ne (by rw [hna_eq, h0]; simp [limbLenNat])
           have hb_nz : bEff ≠ 0 := fun h0 => hnb_ne (by
             have hbz : bVal = 0 := by simp only [bEff] at h0; split at h0 <;> omega
@@ -204,16 +200,13 @@ private theorem addsub_arith_branch_wp {Γ : Env}
           have heq_sign : (if aVal < 0 then 1#64 else 0#64) =
               (if bEff < 0 then 1#64 else 0#64) := by simpa using hc
           have hs := int_add_same_sign ha_nz hb_nz rfl rfl heq_sign
-          have hmax_lt : max na nb + 1 < 2 ^ 60 := by
-            unfold mpzMaxLimbs at hna_max hnb_max; omega
+          have hmax_lt : max na nb + 1 < 2 ^ 60 := by unfold mpzMaxLimbs at hna_max hnb_max; omega
           exact addsub_add_call_ret hAdd hIntFromLimbs ha_nz hsA'_len hsA'_val hsB'_len hbeff_val
             hsOut_le hmax_lt hs.1 hs.2.2 (by by_cases h : aVal < 0 <;> simp [h])
             hz_meta.1 hz_meta.2 hwf_b hm hk_eff
       · tactic =>
-          have hna_ne : ¬BitVec.ofNat 64 na = 0#64 := by
-            simpa using ‹¬BitVec.ofNat 64 na = 0#64›
-          have hnb_ne : ¬BitVec.ofNat 64 nb = 0#64 := by
-            simpa using ‹¬BitVec.ofNat 64 nb = 0#64›
+          have hna_ne : ¬BitVec.ofNat 64 na = 0#64 := by simpa using ‹¬BitVec.ofNat 64 na = 0#64›
+          have hnb_ne : ¬BitVec.ofNat 64 nb = 0#64 := by simpa using ‹¬BitVec.ofNat 64 nb = 0#64›
           have ha_nz : aVal ≠ 0 := fun h0 => hna_ne (by rw [hna_eq, h0]; simp [limbLenNat])
           have hb_nz : bEff ≠ 0 := fun h0 => hnb_ne (by
             have hbz : bVal = 0 := by simp only [bEff] at h0; split at h0 <;> omega
@@ -281,7 +274,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
   have hna_lt : limbLenNat aVal.natAbs ≤ 33554429 := hna_max
   have hnb_lt : limbLenNat bVal.natAbs ≤ 33554429 := hnb_max
   have hscr_lt : scrLimbs.length < 2 ^ 64 := hwf.2.2.2.2.1
-  have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by framecalc
+  have hm1 : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by fperm!
   dsimp only [lcnf_int_addsub_cmp]
   apply bn_int_len_call_wp hIntLen haRep hm1
   apply bn_int_len_call_wp hIntLen hbRep hm1
@@ -303,7 +296,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                   have hmReq : (cell64 (rt + 33672#64) scr ⋆
                       cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                       (rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R)) m := by
-                    unfold bigNumRtInv at hm; framecalc
+                    unfold bigNumRtInv at hm; fperm!
                   have hneed_eq : BitVec.ofNat 64 na + BitVec.ofNat 64 nb +
                       BitVec.ofNat 64 (max na nb) + 1#64 =
                       BitVec.ofNat 64 (na + nb + max na nb + 1) := by
@@ -329,8 +322,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                        array64 (scr + BitVec.ofNat 64 (8 * na)) sB ⋆
                        array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ R)) m := by
                     unfold bigNumRtInv at hm
-                    rw [hsplit] at hm
-                    framecalc
+                    rw [hsplit] at hm; fperm!
                   have hbufB : scr + (8 : BitVec 64) * BitVec.ofNat 64 na =
                       scr + BitVec.ofNat 64 (8 * na) :=
                     bv64_mul8_add (by omega : na < 2 ^ 60)
@@ -354,7 +346,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                              cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                              array64 scr sA' ⋆
                              array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆ R)) m2 := by
-                          rw [hbufB]; framecalc
+                          rw [hbufB]; fperm!
                         apply bn_load_int_call_wp hLoadInt hbRep hsB_len hmLoadB
                         intro sB' m3 hsB'_len hsB'_val hm3'
                         have ⟨hlenA, hnegA⟩ := info_lshr1_and1 (len := na)
@@ -380,8 +372,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                               have hm3_canon : (rtC0Inv rt st ⋆ array64 scr sA' ⋆
                                   array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
                                   array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆
-                                  lcnfHeap objs ⋆ R_meta) m3 := by
-                                dsimp only [R_meta]; framecalc
+                                  lcnfHeap objs ⋆ R_meta) m3 := by dsimp only [R_meta]; fperm!
                               apply wp_join_group (fun _ m' => op.toNat ∈ [4, 5] ∧ m' = m3)
                               · intro _ _ m4 ⟨hop45, hm4⟩
                                 subst m4
@@ -409,7 +400,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                                   (by simp [List.length_append, hsA'_len, hsB'_len,
                                       hsOut', hsOut_len]; omega)
                                   hpm hrem hb' hsum_op
-                                  (by dsimp only [R_meta] at hm'; framecalc)
+                                  (by dsimp only [R_meta] at hm'; fperm!)
                               · intro _ _
                                 sym =>
                                   fsteps_nogrp
@@ -434,8 +425,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                                           array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
                                           (rtC0Inv rt st ⋆
                                            array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sOut ⋆
-                                           lcnfHeap objs ⋆ R_meta)) m3 := by
-                                        framecalc using hm3_canon
+                                           lcnfHeap objs ⋆ R_meta)) m3 := fperm!% hm3_canon
                                       apply addsub_cmp_eval_branch_wp hCmp (by omega) (by omega)
                                         hsA'_len hsA'_val hsB'_len hsB'_val hmCmp
                                       intro res hres
@@ -444,7 +434,7 @@ public theorem lcnf_int_addsub_cmp_wp (Γ : Env)
                                           hsB'_len, hsOut_len]; omega)
                                         (preservesMeta_refl st) (Nat.le_refl _) hwf.1 ?_
                                         (by dsimp only [R_meta] at hm3_canon
-                                            framecalc using hm3_canon)
+                                            fperm! hm3_canon)
                                       simp only [hop4, hop5, ↓reduceIte]
                                       by_cases h10 : op.toNat = 10
                                       · simp only [h10, ↓reduceIte] at hres ⊢
