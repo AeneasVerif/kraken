@@ -6,6 +6,7 @@ import LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D
+import LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert
 
 /-!
 Standalone emitter invoked via `lake env lean --run scripts/EmitBRepCertsAsm.lean`:
@@ -15,10 +16,11 @@ B-Rep `Realization byteSem` `CodeImage`s:
 * `profiles_cert`:  `NativeBRepProfilesCert.brepProfilesCertImg` (9 exported pure-GPR fns)
 * `bezier_cert`:    `NativeBRepBezierCert.brepBezierCertImg` (5 exported pure-GPR fns)
 * `dcel2d_cert`:    `NativeBRepDcel2D.brepDcel2DImg` (11 exported pure-GPR fns)
+* `cad2d_cert`:     `NativeCad2DCert.bqCad2DCertImg` (22 exported pure-GPR fns)
 
 Usage:
   lake env lean --run scripts/EmitBRepCertsAsm.lean \
-    --target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert [--out <file.S>]
+    --target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert|cad2d_cert [--out <file.S>]
 -/
 
 private def hexByte (b : UInt8) : String :=
@@ -77,8 +79,8 @@ private def parseArgs : List String → CertOpts → Except String CertOpts
   | arg :: _, _ =>
     .error <| s!"unknown argument '{arg}'; " ++
       "usage: EmitBRepCertsAsm.lean " ++
-      "[--target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert] [--out <file.S>] " ++
-      "[--sym-prefix <pfx>] [--stats]"
+      "[--target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert|cad2d_cert] " ++
+      "[--out <file.S>] [--sym-prefix <pfx>] [--stats]"
 
 def main (args : List String) : IO UInt32 := do
   let opts ←
@@ -109,9 +111,14 @@ def main (args : List String) : IO UInt32 := do
       pure (
         "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal",
         "brep_dcel2d_cert_img_base", img.text, img.entries)
+    | "cad2d_cert" =>
+      let img := LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert.bqCad2DCertImg
+      pure (
+        "LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert.bqCad2DCertReal",
+        "bq_cad2d_cert_img_base", img.text, img.entries)
     | other =>
       IO.eprintln <| s!"unknown target '{other}' " ++
-        "(expected minkowski_cert, profiles_cert, bezier_cert, dcel2d_cert)"
+        "(expected minkowski_cert, profiles_cert, bezier_cert, dcel2d_cert, cad2d_cert)"
       return 2
   let asm := renderAsm thmName baseSym opts.symPrefix bytes entries
   match opts.out? with

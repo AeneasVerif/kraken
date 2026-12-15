@@ -162,6 +162,39 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     dual-arch SysV x86-64 (`Amd64`) + AAPCS64 (`Arm64`) `Realization byteSem` machine-code
     certificates, and the formal `Nat` order-key → `CReal²` soundness bridge
     (`vm2d_cover_all_sound_creal2`, `vm2d_cover_all_offgrid_validAt2D`, `<= std3`, `0` `sorry`).
+  - `Query/Ref/Cad2DCertAutoBarrier.lean` & `Query/Proofs/AutoBarrier.lean` (`46/46` `#assert_std3`):
+    production Tier-A automatic parametric barrier synthesizer covering box/cylinder/sphere/cone/torus
+    clearance, tangency, bolt-hole collision, feature collapse, and Collins/McCallum discriminant/resultant
+    projection barriers (`bivSplitContent_preserves_rel_coeff_signs`, `symPolyResIn_high_deg_prs_exact`),
+    exact flange deg-4 bolt-collision barriers (`2p^4 - 20p^2 + 5`, `2p - 25`, `2p - 55`), tripod-boss
+    clearance barriers (`p^2 + 8p - 112`), torus clearance, and curved `flange2D` fiber proofs (`<= std3`, `0 sorry`).
+    **Explicit Scope:** `autoBarrier_nonzero_implies_topologically_invariant`,
+    `autoBarrier2D_nonzero_implies_topologically_invariant`, `autoBarrier_sound_set3`, and
+    `autoBarrier1D_sound_set3` prove **well-posedness & non-empty 3D interior equivalence**
+    (`ValidAt prog p ↔ ValidAt prog q`, NOT 3D homeomorphism or shell-count invariance) for the
+    explicit `synthGuardBarriers1D`/`synthGuardBarriers2D` combinator given `hChar`; the general PHOAS
+    `walkGExpr` symbolic walker (`autoBarriers1D`/`autoBarriers2D`, including `includeContacts`
+    conservative proxy-box distance guards) is an unverified symbolic barrier generator whose extracted
+    polynomials are formally certified per-program (`BarrierOk`/`BarrierOk2D`) or checked fail-closed
+    at runtime by `Cad2DCert`.
+  - `Query/{Ref,Src,Spec}/Cad2DCert.lean`, `Query/Proofs/Cad2DCert{Math,CoreWp,EvalWp,FiberWp,Wp}.lean`
+    (`45/45` `#assert_std3`, FrameCalc V2.10), & `Query/{Amd64,Arm64}/NativeCad2DCert.lean` (`4/4` `#assert_std3`):
+    `22`-function pure-GPR Extended C0 2D algebraic CAD & IA box-exclusion certifier (`bq_cad2d_eval_biv_iv`,
+    `bq_cad2d_check_barriers`, `bq_cad2d_check_box_sign_inv`, `bq_cad2d_check_fiber_lift`,
+    `bq_cad2d_check_quadtree_cover`, `bq_cad2d_check_all` with `CAD2D_MODE_ALL` fiber-to-quadtree
+    domain cross-linking; `deg <= 8`, dyadic shift `<= 16`, LP64 `_Static_assert` structs, `0` floats,
+    `0` externs, `0` exits, `0` malloc, read-only heap), proved sound over `CReal` (`evalBivIv_sound`,
+    `boxSignInv_no_barrier_zeros`, `fiberLift_sector_sign_invariant`, `quadtreeCover_exact_partition`,
+    `cad2d_all_sound`) with closed `bqCad2DCertMod_ok` / `bqCad2DCertUnit` and closed host-free dual-arch
+    `Realization byteSem` (`6,207 B` x86-64 / `4,784 B` Arm64, `0` relocations; emitted via
+    `scripts/EmitCad2DAsm.lean` or `scripts/EmitBRepCertsAsm.lean --target cad2d_cert`, validated
+    live on x86-64 silicon by `Query/test/verified_cad2d_test.c`: `78/78` PASS under `-O3` and
+    ASan/UBSan/LSan).
+    **Honest `ROOT` Bracket Semantics:** `SECTOR` spans certify strict zero-free sign invariance for ALL
+    barriers across `[y_lo, y_hi]`; `ROOT` spans certify odd-crossing root *existence*
+    (`∃ r ∈ (y_lo, y_hi), P_b(x_s, r) = 0` via IVT from strict opposite endpoint signs while all other
+    barriers stay strictly nonzero), NOT unique root isolation (no `∂P/∂y ≠ 0` monotonicity check), so
+    `expected_roots` is a certified lower bound on real roots along the fiber.
   - `Query/{Src,Spec}/RurCheck.lean` & `Query/Proofs/RurCheck{Math,SignWp,D5Wp,Wp,Unit}.lean`
     (`110` `#assert_std3` guards — `105/105` `public theorem`s + `5` unit defs, FrameCalc V2.8):
     `13` pure-GPR Extended C0 functions (`brep_rur_check_root`, `brep_nf_prim_sgn` with squarefree
@@ -254,6 +287,9 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `Ref/Demos.lean`: Four end-to-end v0.1 parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
 - `Ref/DemosV02.lean`: Four flagship v0.2 higher-degree algebraic CAD demos (`truss_3radical` deg-8, `apollonius_pocket`, `pentagon_flange` deg-4, `tripod_boss`).
 - `Ref/ValidMap2D.lean`: Pure-Lean `#validMap2D` bivariate polynomial, Collins/McCallum projection, and cylindrical cell model.
+- `Ref/Cad2DCertAutoBarrier.lean`, `Proofs/AutoBarrier.lean`: Production Tier-A automatic 1D/2D barrier synthesizer & soundness proofs (`46/46` `#assert_std3`, `<= std3`, `0 sorry`).
+- `Ref/Cad2DCert.lean`, `Src/Cad2DCert.lean`, `Spec/Cad2DCert.lean`, `Proofs/Cad2DCert{Math,CoreWp,EvalWp,FiberWp,Wp}.lean`, `{Amd64,Arm64}/NativeCad2DCert.lean`: Verified `22`-fn pure-GPR Extended C0 2D algebraic CAD cell-sign, McCallum fiber-lift, & quadtree cover certifier (`bqCad2DCertUnit : QbeUnit`, `49/49` `#assert_std3`, dual-arch `byteSem` `6,207 B` x86-64 / `4,784 B` Arm64, `0` relocations).
+- `test/verified_cad2d_test.c`: Live SysV x86-64 silicon suite (`78/78` PASS under `-O3` and ASan/UBSan/LSan) covering all `22` exported `leanqbe_bq_cad2d_*` symbols across flange deg-4, tripod boss, McCallum conic fiber lift, curved `#validMap2D` quadtree cover, `CAD2D_MODE_ALL` cross-linking, direct helper ABI bounds, and adversarial counterexamples.
 - `Src/ValidMap2DCert.lean`, `Spec/ValidMap2DCert.lean`, `Proofs/ValidMap2DCertWp.lean`, `Proofs/ValidMap2DCertBridge.lean`: Verified pure-GPR Extended C0 2D cover-certificate checker (`validMap2DCertUnit : QbeUnit`, `10/10` `#assert_std3`, FrameCalc V2.8) and formal `Nat` order-key → `CReal²` soundness bridge (`7/7` `#assert_std3`).
 - `Src/RurCheck.lean`, `Spec/RurCheck.lean`, `Proofs/RurCheck{Math,SignWp,D5Wp,Wp,Unit}.lean`: Verified Extended C0 RUR root checker & D5 primitive-field sign evaluator (`13` pure-GPR fns composed into closed `339`-fn `brepRurCheckUnit : QbeUnit`, `110` `#assert_std3` guards, FrameCalc V2.8, bridged end-to-end via `Func.wp` to `Flint/Proofs/RurCert.lean`).
 - `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).

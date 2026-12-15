@@ -76,7 +76,13 @@ public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp
 public import LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve.Flat
+public import LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier
 public import LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory
+public import LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertCoreWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertFiberWp
+public import LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath
+public import LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveGeomWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveHelpers
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ConstraintsSolveMath
@@ -97,6 +103,8 @@ public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertBridge
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DCertWp
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidMap2DProofs
 public import LeanQbe.T.Examples.BRep.Query.Proofs.ValidRangeBridge
+public import LeanQbe.T.Examples.BRep.Query.Ref.Cad2DCert
+public import LeanQbe.T.Examples.BRep.Query.Ref.Cad2DCertAutoBarrier
 public import LeanQbe.T.Examples.BRep.Query.Ref.Decompose
 public import LeanQbe.T.Examples.BRep.Query.Ref.Demos
 public import LeanQbe.T.Examples.BRep.Query.Ref.DemosV02
@@ -104,9 +112,11 @@ public import LeanQbe.T.Examples.BRep.Query.Ref.EmitC
 public import LeanQbe.T.Examples.BRep.Query.Ref.Semantics
 public import LeanQbe.T.Examples.BRep.Query.Ref.Syntax
 public import LeanQbe.T.Examples.BRep.Query.Ref.ValidMap2D
+public import LeanQbe.T.Examples.BRep.Query.Spec.Cad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Spec.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Spec.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Spec.ValidMap2DCert
+public import LeanQbe.T.Examples.BRep.Query.Src.Cad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Src.ConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert

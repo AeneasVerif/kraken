@@ -436,6 +436,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert
+public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Bounds
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Cert
