@@ -726,31 +726,32 @@ private theorem acb_log_zero_wp (Γ : Env)
       (if res = z then emp else AcbAt st z vz) ⋆ R) m := by
     by_cases h : res = z
     · simp only [h, ↓reduceIte] at hm ⊢
-      have hs := acbAt_to_slot_sep (by framecalc using hm : (AcbAt st z vz ⋆ _) m)
-      framecalc using hs
-    · simp only [h, ↓reduceIte] at hm ⊢; framecalc using hm
+      have hs := acbAt_to_slot_sep (fperm% hm : (AcbAt st z vz ⋆ _) m)
+      fperm hs
+    · simp only [h, ↓reduceIte] at hm ⊢; fperm hm
   have hHasZ : ∃ Rz : Mem 64 → Prop, (AcbCtxPtrs ctx pool st scr cap ⋆ AcbAt st z vz ⋆ Rz) m := by
     by_cases h : res = z
-    · simp only [h, ↓reduceIte] at hm; exact ⟨R, by framecalc using hm⟩
-    · simp only [h, ↓reduceIte] at hm; exact ⟨AcbSlot res ⋆ R, by framecalc using hm⟩
+    · simp only [h, ↓reduceIte] at hm; exact ⟨R, fperm% hm⟩
+    · simp only [h, ↓reduceIte] at hm; exact ⟨AcbSlot res ⋆ R, fperm% hm⟩
   refine wp_join_state_pure (α := Unit) (fun _ => ()) (fun _ => True) ?_ ?_
   · intro _ _ _; dsimp only [Blocks.get_here]
     refine wp_call_spec hAcbIndet ?_; dsimp only [vals, Arg.val]
     refine ⟨st, AcbCtxPtrs ctx pool st scr cap ⋆ (if res = z then emp else AcbAt st z vz) ⋆ R,
-      hwf, by framecalc using hToFail, fun m1 hm1 => ?_⟩
-    dsimp only; wp_unfold; exact hQ m1 (by framecalc using hm1)
+      hwf, fperm% hToFail, fun m1 hm1 => ?_⟩
+    dsimp only; fsteps_straight; exact hQ m1 (fperm% hm1)
   intro Jind hJind; obtain ⟨Rz, hmz⟩ := hHasZ
   refine wp_call_spec hAcbFin ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vz, AcbCtxPtrs ctx pool st scr cap ⋆ Rz, hwf, by framecalc using hmz, ?_⟩
-  dsimp only; fbranch _hf0 _hfNz; · wp_unfold; exact hJind () trivial
-  wp_unfold
-  refine ⟨pool, loadVal_cell64 (by unfold AcbCtxPtrs at hmz; framecalc using hmz), ?_⟩
+  refine ⟨st, vz, AcbCtxPtrs ctx pool st scr cap ⋆ Rz, hwf, fperm% hmz, ?_⟩
+  dsimp only; fbranch _hf0 _hfNz; · fsteps_straight; exact hJind () trivial
+  fsteps_straight
+  refine ⟨pool, loadVal_cell64 (by unfold AcbCtxPtrs at hmz; fperm hmz), ?_⟩
+  fsteps_straight
   refine wp_call_spec hAcbCz ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vz, cell64 ctx pool ⋆ cell64 (ctx + 8#64) scr ⋆
     cell64 (ctx + 16#64) (BitVec.ofNat 64 cap) ⋆ region scr cap ⋆ Rz, hwf,
-    by unfold AcbCtxPtrs at hmz; framecalc using hmz, fun rc _ hcz => ?_⟩
+    by unfold AcbCtxPtrs at hmz; fperm hmz, fun rc _ hcz => ?_⟩
   dsimp only; fbranch _hczNz hczZ
-  · wp_unfold; exact hJind () trivial
+  · fsteps_straight; exact hJind () trivial
   · exact False.elim (hcz hczZ hvz0)
 
 private theorem acb_log_total_wp (hLaws : RealTransLaws) :
@@ -774,13 +775,13 @@ private theorem acb_log_total_wp (hLaws : RealTransLaws) :
     ⟨pool, scr, cap, st, vz, R, heq, hwf, hc, hp, hf, hm, hQ⟩
   · by_cases h0 : vz.contains (0, 0)
     · have hne : res ≠ z :=
-        acbSlot_ne_acbAt (by framecalc using hm : (AcbSlot res ⋆ AcbAt st z vz ⋆ _) m)
+        acbSlot_ne_acbAt (fperm% hm : (AcbSlot res ⋆ AcbAt st z vz ⋆ _) m)
       refine acb_log_zero_wp flintAcbFullEnv (has_acb_is_finite hAcbSat)
         (has_acb_contains_zero hAcbSat) (has_acb_indeterminate hAcbSat) hwf h0
-        (by simp only [hne, ↓reduceIte]; framecalc using hm) fun m1 hm1 => ?_
+        (by simp only [hne, ↓reduceIte]; fperm hm) fun m1 hm1 => ?_
       simp only [hne, ↓reduceIte] at hm1
       exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-        (fun _ _ _ => ⟨trivial, trivial⟩) (by framecalc using hm1)
+        (fun _ _ _ => ⟨trivial, trivial⟩) (fperm% hm1)
     · exact hLogFull _ m Q X ⟨hprec, Or.inl ⟨pool, scr, cap, st, vz, R, hwf, hc, hp, hf, hm,
         fun rc st' vr m' h01 hw he => ⟨fun h1 hinc hm' => (hQ rc st' vr m' h01 hw he).1 h1
           (fun w hw _ => hinc w hw (fun hw0 => h0 (hw0 ▸ hw))) hm',
@@ -788,10 +789,10 @@ private theorem acb_log_total_wp (hLaws : RealTransLaws) :
   · subst heq; by_cases h0 : vz.contains (0, 0)
     · refine acb_log_zero_wp flintAcbFullEnv (has_acb_is_finite hAcbSat)
         (has_acb_contains_zero hAcbSat) (has_acb_indeterminate hAcbSat) hwf h0
-        (by simp only [↓reduceIte]; framecalc using hm) fun m1 hm1 => ?_
+        (by simp only [↓reduceIte]; fperm hm) fun m1 hm1 => ?_
       simp only [↓reduceIte] at hm1
       exact (hQ 1#64 st (.indet, .indet) m1 (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-        (fun _ _ _ => ⟨trivial, trivial⟩) (by framecalc using hm1)
+        (fun _ _ _ => ⟨trivial, trivial⟩) (fperm% hm1)
     · exact hLogFull _ m Q X ⟨hprec, Or.inr ⟨pool, scr, cap, st, vz, R, rfl, hwf, hc, hp, hf, hm,
         fun rc st' vr m' h01 hw he => ⟨fun h1 hinc hm' => (hQ rc st' vr m' h01 hw he).1 h1
           (fun w hw _ => hinc w hw (fun hw0 => h0 (hw0 ▸ hw))) hm',
@@ -1043,50 +1044,42 @@ private theorem sep_pack_w_c {A B C : Mem 64 → Prop} {mW mC : Mem 64}
     (hd : mW.inter mC = ∅) (hW : (A ⋆ B) mW) (hC : C mC) :
     (A ⋆ B ⋆ C ⋆ emp) (mW.union mC) := by
   have h1 : ((A ⋆ B) ⋆ C) (mW.union mC) := sep_iff.mpr ⟨mW, mC, rfl, hd, hW, hC⟩
-  framecalc using h1
+  fperm h1
 
 private theorem sep_unpack_w_c {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ emp) m) : ((A ⋆ B) ⋆ C) m := by framecalc using h
-
+    (h : (A ⋆ B ⋆ C ⋆ emp) m) : ((A ⋆ B) ⋆ C) m := fperm% h
 private theorem sep_pack_w_c2 {A B C D : Mem 64 → Prop} {mW mC : Mem 64}
     (hd : mW.inter mC = ∅) (hW : (A ⋆ B) mW) (hC : (C ⋆ D) mC) :
     (A ⋆ B ⋆ C ⋆ D ⋆ emp) (mW.union mC) := by
   have h1 : ((A ⋆ B) ⋆ (C ⋆ D)) (mW.union mC) := sep_iff.mpr ⟨mW, mC, rfl, hd, hW, hC⟩
-  framecalc using h1
+  fperm h1
 
 private theorem sep_unpack_w_c2 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ emp) m) : ((A ⋆ B) ⋆ (C ⋆ D)) m := by framecalc using h
-
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ emp) m) : ((A ⋆ B) ⋆ (C ⋆ D)) m := fperm% h
 private theorem sep_pack_w1_c2 {A C D : Mem 64 → Prop} {mW mC : Mem 64}
     (hd : mW.inter mC = ∅) (hW : A mW) (hC : (C ⋆ D) mC) :
     (A ⋆ C ⋆ D ⋆ emp) (mW.union mC) := by
   have h1 : (A ⋆ (C ⋆ D)) (mW.union mC) := sep_iff.mpr ⟨mW, mC, rfl, hd, hW, hC⟩
-  framecalc using h1
+  fperm h1
 
 private theorem sep_unpack_w1_c2 {A C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ C ⋆ D ⋆ emp) m) : (A ⋆ (C ⋆ D)) m := by framecalc using h
-
+    (h : (A ⋆ C ⋆ D ⋆ emp) m) : (A ⋆ (C ⋆ D)) m := fperm% h
 private theorem sep_split_abc {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : ((A ⋆ B) ⋆ C) m := by framecalc using h
-
+    (h : (A ⋆ B ⋆ C) m) : ((A ⋆ B) ⋆ C) m := fperm% h
 private theorem sep_split_abcd {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (((A ⋆ B) ⋆ C) ⋆ D) m := by framecalc using h
-
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (((A ⋆ B) ⋆ C) ⋆ D) m := fperm% h
 private theorem sep_pack_mul {A B C D : Mem 64 → Prop} {mW mC : Mem 64}
     (hd : mW.inter mC = ∅) (hW : ((A ⋆ B) ⋆ C) mW) (hC : D mC) :
     (A ⋆ B ⋆ D ⋆ C ⋆ emp) (mW.union mC) := by
   have h1 : (((A ⋆ B) ⋆ C) ⋆ D) (mW.union mC) := sep_iff.mpr ⟨mW, mC, rfl, hd, hW, hC⟩
-  framecalc using h1
+  fperm h1
 
 private theorem sep_unpack_mul {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ D ⋆ C ⋆ emp) m) : ((A ⋆ (B ⋆ C)) ⋆ D) m := by framecalc using h
-
+    (h : (A ⋆ B ⋆ D ⋆ C ⋆ emp) m) : ((A ⋆ (B ⋆ C)) ⋆ D) m := fperm% h
 private theorem sep_unassoc_4 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C) ⋆ D) m) : (A ⋆ B ⋆ C ⋆ D) m := by framecalc using h
-
+    (h : (A ⋆ (B ⋆ C) ⋆ D) m) : (A ⋆ B ⋆ C ⋆ D) m := fperm% h
 private theorem sep_unsplit_abc {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ B ⋆ C) m := by framecalc using h
-
+    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ B ⋆ C) m := fperm% h
 private theorem ca_repack_ctx {ctx pool scr : BitVec 64} {cap : Nat} {st' : PoolState}
     {P R : Mem 64 → Prop} {mW' mR : Mem 64} (hcap : cap < 2 ^ 58) (hpos : 0 < scr.toNat)
     (hfit : scr.toNat + cap < 2 ^ 64) (hdR' : mW'.inter mR = ∅)

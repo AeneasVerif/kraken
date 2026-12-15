@@ -548,7 +548,7 @@ private theorem decodeQqbarHdr_loadLen {bs : List UInt8} {hdr : QqbarHdr}
         rw [hdrop] at hm
         have hld : loadVal m i64 (p + 8#64) =
             some (qqbarDecodeWord64LE ((bs.drop 8).take 8)) :=
-          loadVal_cell (by decide) (by framecalc using hm)
+          loadVal_cell64 (fperm% hm)
         rw [BitVec.ofNat_toNat]
         exact ⟨by simpa using hld, hlt⟩
     · cases hdec
@@ -571,8 +571,8 @@ private theorem qqbar_degree_hdr_wp (Γ : Env) (xPtr : BitVec 64) (len : Nat) (m
     Func.wp Γ qqbar_degree.body (xPtr, ()) m Q X := by
   dsimp only [Func.wp, qqbar_degree, qqbar_degree_body]
   fjoin_vars (inv := fun rc mJ => m = mJ ∧ rc = BitVec.ofNat 64 (len - 1))
-  · rintro ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · wp_unfold; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩
+  · rintro ⟨rfl, rfl⟩; fsteps_straight; exact hQ
+  · fsteps_straight; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩; fsteps_straight
     fbranch hgt hle
     · have hpos : 0 < len := by
         have h1 := hgt
@@ -585,7 +585,8 @@ private theorem qqbar_degree_hdr_wp (Γ : Env) (xPtr : BitVec 64) (len : Nat) (m
         rw [BitVec.toNat_sub_of_le h1Le]
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : len < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : len - 1 < 2 ^ 64)]
-      exact ⟨BitVec.ofNat 64 len, hld, hJ (BitVec.ofNat 64 len - 1#64) m ⟨rfl, hsub⟩⟩
+      fsteps_straight; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩; fsteps_straight
+      exact hJ (BitVec.ofNat 64 len - 1#64) m ⟨rfl, hsub⟩
     · have h0 : len = 0 := by
         have h1 := hle
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
@@ -600,8 +601,8 @@ private theorem qqbar_is_rational_hdr_wp (Γ : Env) (xPtr : BitVec 64) (len : Na
     Func.wp Γ qqbar_is_rational.body (xPtr, ()) m Q X := by
   dsimp only [Func.wp, qqbar_is_rational, qqbar_is_rational_body]
   fjoin_vars (inv := fun rc mJ => m = mJ ∧ rc = if len = 2 then 1#64 else 0#64)
-  · rintro ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · wp_unfold; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩
+  · rintro ⟨rfl, rfl⟩; fsteps_straight; exact hQ
+  · fsteps_straight; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩; fsteps_straight
     fbranch heq hne
     · have h2 : len = 2 := by
         have h1 := congrArg BitVec.toNat heq
@@ -617,8 +618,8 @@ private theorem qqbar_is_zero_nonRat_wp (Γ : Env) (xPtr : BitVec 64) (len : Nat
     Func.wp Γ qqbar_is_zero.body (xPtr, ()) m Q X := by
   dsimp only [Func.wp, qqbar_is_zero, qqbar_is_zero_body]
   fjoin_vars (inv := fun rc mJ => m = mJ ∧ rc = 0#64)
-  · rintro ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · wp_unfold; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩
+  · rintro ⟨rfl, rfl⟩; fsteps_straight; exact hQ
+  · fsteps_straight; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩; fsteps_straight
     fbranch h2 hne
     · exfalso
       have h1 := congrArg BitVec.toNat h2
@@ -633,8 +634,8 @@ private theorem qqbar_is_one_nonRat_wp (Γ : Env) (xPtr : BitVec 64) (len : Nat)
     Func.wp Γ qqbar_is_one.body (xPtr, ()) m Q X := by
   dsimp only [Func.wp, qqbar_is_one, qqbar_is_one_body]
   fjoin_vars (inv := fun rc mJ => m = mJ ∧ rc = 0#64)
-  · rintro ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · wp_unfold; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩
+  · rintro ⟨rfl, rfl⟩; fsteps_straight; exact hQ
+  · fsteps_straight; refine ⟨BitVec.ofNat 64 len, hld, ?_⟩; fsteps_straight
     fbranch h2 hne
     · exfalso
       have h1 := congrArg BitVec.toNat h2

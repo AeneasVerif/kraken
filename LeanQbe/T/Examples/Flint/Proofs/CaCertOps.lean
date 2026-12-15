@@ -54,25 +54,30 @@ open LeanQbe.T.Examples.Flint.Src.CaCert
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
 /-! ## Private BitVec, Heap, & Algebraic Powering Helpers -/
 
 private theorem bipool_load_len {pool : BitVec 64} {st : PoolState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (BiPool.At pool st ⋆ R) m) :
     loadVal m i64 (pool + 8#64) = some (BitVec.ofNat 64 st.len) := by
   unfold BiPool.At BiPool.LimbsAt at hm
-  exact loadVal_cell64 (by framecalc using hm)
+  exact loadVal_cell64 (fperm% hm)
 
 private theorem bipool_load_cap {pool : BitVec 64} {st : PoolState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (BiPool.At pool st ⋆ R) m) :
     loadVal m i64 (pool + 16#64) = some (BitVec.ofNat 64 st.limbs.length) := by
   unfold BiPool.At BiPool.LimbsAt at hm
-  exact loadVal_cell64 (by framecalc using hm)
+  exact loadVal_cell64 (fperm% hm)
 
 private theorem bipool_load_scratch_cap {pool : BitVec 64} {st : PoolState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (BiPool.At pool st ⋆ R) m) :
     loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
   unfold BiPool.At BiPool.LimbsAt at hm
-  exact loadVal_cell64 (by framecalc using hm)
+  exact loadVal_cell64 (fperm% hm)
 
 private theorem pool_free_bv_toNat {st : PoolState} (hwf : st.Wf) :
     (BitVec.ofNat 64 st.limbs.length - BitVec.ofNat 64 st.len).toNat = st.freeLimbs := by
@@ -271,33 +276,29 @@ theorem ca_bi_can_op_wp (Γ : Env) (hLimb : Γ.Has "bi_limb_len" biLimbLenSpec) 
   refine ⟨st, za, R, hwf, hda, hm, ?_⟩
   refine wp_call_spec hLimb ?_; dsimp only [vals, Arg.val]
   refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-  wp_unfold
   have hFail : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  refine ⟨fun _ => hFail, fun hnaF => ⟨fun _ => hFail, fun hnbF => ?_⟩⟩
+  fguard_ok hFail => hnaF
+  fguard_ok hFail => hnbF
   have hnaLe : biLimbs za ≤ biOpLimbLimit := by
-    have h1 := bv64_ult_false hnaF
     have h2 : (BitVec.ofNat 64 (biLimbs za)).toNat = biLimbs za := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold biOpLimbLimit; rw [← h2]; exact h1
+    unfold biOpLimbLimit; rw [← h2]; exact hnaF
   have hnbLe : biLimbs zb ≤ biOpLimbLimit := by
-    have h1 := bv64_ult_false hnbF
     have h2 : (BitVec.ofNat 64 (biLimbs zb)).toNat = biLimbs zb := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold biOpLimbLimit; rw [← h2]; exact h1
-  refine ⟨BitVec.ofNat 64 st.limbs.length, bipool_load_cap hm, ?_⟩
-  refine ⟨BitVec.ofNat 64 st.len, bipool_load_len hm, ?_⟩
-  refine ⟨fun _ => hFail, fun hfreeF => ?_⟩
+    unfold biOpLimbLimit; rw [← h2]; exact hnbF
+  fsteps_straight; refine wp_ld (bipool_load_cap hm) ?_; fsteps_straight
+  refine wp_ld (bipool_load_len hm) ?_
+  fguard_ok hFail => hfreeF
   have hfreeLe : biLimbs za + biLimbs zb + 2 ≤ st.freeLimbs := by
-    have h1 := bv64_ult_false hfreeF
-    rw [pool_free_bv_toNat hwf] at h1
+    rw [pool_free_bv_toNat hwf] at hfreeF
     have h2 : (BitVec.ofNat 64 (biLimbs za) + BitVec.ofNat 64 (biLimbs zb) + 2#64).toNat =
         biLimbs za + biLimbs zb + 2 := by
       unfold biOpLimbLimit at hnaLe hnbLe; c0_grind
-    rw [← h2]; exact h1
-  refine ⟨BitVec.ofNat 64 st.scratch.length, bipool_load_scratch_cap hm, ?_⟩
-  refine ⟨fun _ => hFail, fun hscrF => ?_⟩
+    rw [← h2]; exact hfreeF
+  fsteps_straight; refine wp_ld (bipool_load_scratch_cap hm) ?_
+  fguard_ok hFail => hscrF
   have hscrLe : 2 * (biLimbs za + biLimbs zb) + 1 ≤ st.scratch.length := by
-    have h1 := bv64_ult_false hscrF
     have hwfS := hwf.2.2
     have h2 : (BitVec.ofNat 64 st.scratch.length).toNat = st.scratch.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -305,26 +306,21 @@ theorem ca_bi_can_op_wp (Γ : Env) (hLimb : Γ.Has "bi_limb_len" biLimbLenSpec) 
         (BitVec.ofNat 64 (biLimbs za) + BitVec.ofNat 64 (biLimbs zb)) + 1#64).toNat =
         2 * (biLimbs za + biLimbs zb) + 1 := by
       unfold biOpLimbLimit at hnaLe hnbLe; c0_grind
-    rw [← h3, ← h2]; exact h1
-  exact hQ 1#64 (Or.inr rfl) (fun _ => ⟨hnaLe, hnbLe, hfreeLe, hscrLe⟩)
+    rw [← h3, ← h2]; exact hscrF
+  fsteps_straight; exact hQ 1#64 (Or.inr rfl) (fun _ => ⟨hnaLe, hnbLe, hfreeLe, hscrLe⟩)
 
 theorem ca_bi_from_i64_safe_wp (Γ : Env) (hFrom : Γ.Has "bi_from_i64" biFromI64Spec) :
     ∀ xs m Q X, caBiFromI64SafeSpec xs m Q X → Func.wp Γ ca_bi_from_i64_safe.body xs m Q X := by
   rintro ⟨pool, x, ⟨⟩⟩ m Q X ⟨st, R, hwf, hm, hQ⟩
   dsimp only [Func.wp, ca_bi_from_i64_safe, ca_bi_from_i64_safe_body]
-  wp_unfold
-  refine ⟨BitVec.ofNat 64 st.limbs.length, bipool_load_cap hm, ?_⟩
-  refine ⟨BitVec.ofNat 64 st.len, bipool_load_len hm, ?_⟩
-  refine ⟨fun _ => hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm,
-    fun hge => ?_⟩
+  fsteps_straight; refine wp_ld (bipool_load_cap hm) ?_; fsteps_straight
+  refine wp_ld (bipool_load_len hm) ?_
+  fguard_ok (hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm) => hge
   have hfree2 : 2 ≤ st.freeLimbs := by
-    have h1 : (2#64 : BitVec 64).toNat ≤
-        (BitVec.ofNat 64 st.limbs.length - BitVec.ofNat 64 st.len).toNat := by
-      simpa [BitVec.ult] using hge
-    rw [pool_free_bv_toNat hwf] at h1; simpa using h1
+    rw [pool_free_bv_toNat hwf] at hge; exact hge
   refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
   refine ⟨st, R, hwf, hfree2, hm, ?_⟩
-  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; wp_unfold
+  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; fsteps_straight
   exact hQ res st' m' hwf' hExt (fun _ => hden) hm'
 
 theorem ca_bi_add_safe_wp (Γ : Env)
@@ -335,14 +331,13 @@ theorem ca_bi_add_safe_wp (Γ : Env)
   dsimp only [Func.wp, ca_bi_add_safe, ca_bi_add_safe_body]
   refine wp_call_spec hCan ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hm, ?_⟩
-  dsimp only; intro rc hrc01 hrc1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm,
-    fun hne0 => ?_⟩
+  dsimp only; intro rc hrc01 hrc1
+  fguard_ok (hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm) => hne0
   have hrcEq1 : rc = 1#64 := by rcases hrc01 with rfl | rfl; exact absurd rfl hne0; rfl
   obtain ⟨hna, hnb, hfree, hscr⟩ := hrc1 hrcEq1
   refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hna, hnb, by omega, by omega, hm, ?_⟩
-  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; wp_unfold
+  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; fsteps_straight
   exact hQ res st' m' hwf' hExt (fun _ => hden) hm'
 
 theorem ca_bi_sub_safe_wp (Γ : Env)
@@ -353,14 +348,13 @@ theorem ca_bi_sub_safe_wp (Γ : Env)
   dsimp only [Func.wp, ca_bi_sub_safe, ca_bi_sub_safe_body]
   refine wp_call_spec hCan ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hm, ?_⟩
-  dsimp only; intro rc hrc01 hrc1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm,
-    fun hne0 => ?_⟩
+  dsimp only; intro rc hrc01 hrc1
+  fguard_ok (hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm) => hne0
   have hrcEq1 : rc = 1#64 := by rcases hrc01 with rfl | rfl; exact absurd rfl hne0; rfl
   obtain ⟨hna, hnb, hfree, hscr⟩ := hrc1 hrcEq1
   refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hna, hnb, by omega, by omega, hm, ?_⟩
-  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; wp_unfold
+  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; fsteps_straight
   exact hQ res st' m' hwf' hExt (fun _ => hden) hm'
 
 theorem ca_bi_mul_safe_wp (Γ : Env)
@@ -371,14 +365,13 @@ theorem ca_bi_mul_safe_wp (Γ : Env)
   dsimp only [Func.wp, ca_bi_mul_safe, ca_bi_mul_safe_body]
   refine wp_call_spec hCan ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hm, ?_⟩
-  dsimp only; intro rc hrc01 hrc1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm,
-    fun hne0 => ?_⟩
+  dsimp only; intro rc hrc01 hrc1
+  fguard_ok (hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm) => hne0
   have hrcEq1 : rc = 1#64 := by rcases hrc01 with rfl | rfl; exact absurd rfl hne0; rfl
   obtain ⟨hna, hnb, hfree, hscr⟩ := hrc1 hrcEq1
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zb, R, hwf, hda, hdb, hna, hnb, by omega, by omega, hm, ?_⟩
-  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; wp_unfold
+  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; fsteps_straight
   exact hQ res st' m' hwf' hExt (fun _ => hden) hm'
 
 theorem ca_bi_neg_safe_wp (Γ : Env)
@@ -391,27 +384,24 @@ theorem ca_bi_neg_safe_wp (Γ : Env)
   dsimp only [Func.wp, ca_bi_neg_safe, ca_bi_neg_safe_body]
   refine wp_call_spec hLimb ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, R, hwf, hda, hm, ?_⟩
-  wp_unfold
   have hFail : Q (0#64, ()) m :=
     hQ 0#64 st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm
-  refine ⟨fun _ => hFail, fun hnaF => ?_⟩
+  fguard_ok hFail => hnaF
   have hnaLe : biLimbs za ≤ biOpLimbLimit := by
-    have h1 := bv64_ult_false hnaF
     have h2 : (BitVec.ofNat 64 (biLimbs za)).toNat = biLimbs za := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold biOpLimbLimit; rw [← h2]; exact h1
-  refine ⟨BitVec.ofNat 64 st.limbs.length, bipool_load_cap hm, ?_⟩
-  refine ⟨BitVec.ofNat 64 st.len, bipool_load_len hm, ?_⟩
-  refine ⟨fun _ => hFail, fun hfreeF => ?_⟩
+    unfold biOpLimbLimit; rw [← h2]; exact hnaF
+  fsteps_straight; refine wp_ld (bipool_load_cap hm) ?_; fsteps_straight
+  refine wp_ld (bipool_load_len hm) ?_
+  fguard_ok hFail => hfreeF
   have hfreeLe : biLimbs za + 1 ≤ st.freeLimbs := by
-    have h1 := bv64_ult_false hfreeF
-    rw [pool_free_bv_toNat hwf] at h1
+    rw [pool_free_bv_toNat hwf] at hfreeF
     have h2 : (BitVec.ofNat 64 (biLimbs za) + 1#64).toNat = biLimbs za + 1 := by
       unfold biOpLimbLimit at hnaLe; c0_grind
-    rw [← h2]; exact h1
+    rw [← h2]; exact hfreeF
   refine wp_call_spec hNeg ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, R, hwf, hda, hfreeLe, hm, ?_⟩
-  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; wp_unfold
+  dsimp only; intro res st' m' hwf' hExt _ _ hden hm'; fsteps_straight
   exact hQ res st' m' hwf' hExt (fun _ => hden) hm'
 
 /-! ## 2. Multi-Limb `BigInt` Decoder WP Proof (`ca_cert_read_bi_wp`) -/
@@ -422,34 +412,30 @@ theorem ca_cert_read_bi_wp (Γ : Env) (hPack : Γ.Has "bi_pack_limbs" biPackLimb
   have hFail : Q (0#64, pos, ()) m :=
     hQ 0#64 pos st m hwf (PoolState.Extends.refl st) (fun h => absurd rfl h) hm
   dsimp only [Func.wp, ca_cert_read_bi, ca_cert_read_bi_body]
-  wp_unfold
-  refine ⟨fun _ => hFail, fun hposF => ?_⟩
-  have hposLt : pos.toNat < inWs.length := by
-    have h1 : pos.toNat < inWords.toNat := by simpa [BitVec.ule] using hposF
-    omega
+  fguard_ok hFail => hposF
+  have hposLt : pos.toNat < inWs.length := by omega
   let hdr := inWs[pos.toNat]'hposLt
   have hLdHdr : loadVal m i64 (inPtr + pos * 8#64) = some hdr :=
-    array64_load_at hposLt (bv64_ptr_mul8_ca inPtr pos) (by framecalc using hm)
-  refine ⟨hdr, hLdHdr, ?_⟩
-  refine ⟨fun _ => hFail, fun hkMaxF => ⟨fun _ => hFail, fun hkRemF => ?_⟩⟩
+    array64_load_at hposLt (bv64_ptr_mul8_ca inPtr pos) (fperm% hm)
+  fsteps_straight; refine wp_ld hLdHdr ?_
+  fguard_ok hFail => hkMaxF
+  fguard_ok hFail => hkRemF
   let kBv := hdr >>> 1
-  have hkMax : kBv.toNat < biMaxLimbs := by
-    have h1 := bv64_ule_false hkMaxF
-    unfold biMaxLimbs; exact h1
+  have hkMax : kBv.toNat < biMaxLimbs := hkMaxF
   have hRemToNat : (inWords - pos - 1#64).toNat = inWs.length - pos.toNat - 1 := by
     have h1 : (inWords - pos).toNat = inWords.toNat - pos.toNat :=
       BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; omega)
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1]; change 1 ≤ _; omega), h1]
     change inWords.toNat - pos.toNat - 1 = _; omega
   have hkFit : kBv.toNat ≤ inWs.length - pos.toNat - 1 := by
-    have h1 := bv64_ult_false hkRemF
-    rw [← hRemToNat]; exact h1
+    rw [← hRemToNat]; exact hkRemF
   have hNoFail : ¬ (kBv.toNat ≥ biMaxLimbs ∨ kBv.toNat > inWs.length - pos.toNat - 1) := by omega
-  refine ⟨fun hk0 => ?_, fun hkNz => ?_⟩
+  fguard => hk0 hkNz
   · have hk0N : kBv.toNat = 0 := by dsimp only [kBv]; rw [hk0]; rfl
     have hpos1 : (pos + 1#64).toNat = pos.toNat + 1 := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
+    fsteps_straight
     refine hQ 1#64 (pos + 1#64) st m hwf (PoolState.Extends.refl st) (fun _ => ?_) hm
     refine ⟨0, ?_, BigInt.Denotes.zero st, by omega⟩
     unfold decodeBiAt
@@ -458,15 +444,14 @@ theorem ca_cert_read_bi_wp (Γ : Env) (hPack : Γ.Has "bi_pack_limbs" biPackLimb
     rw [ite_eq_right hNoFail, ite_eq_left hk0N, hpos1]
   · have hkPos : 0 < kBv.toNat :=
       Nat.pos_of_ne_zero fun h0 => hkNz (BitVec.eq_of_toNat_eq h0)
-    refine ⟨BitVec.ofNat 64 st.limbs.length, bipool_load_cap (by framecalc using hm), ?_⟩
-    refine ⟨BitVec.ofNat 64 st.len, bipool_load_len (by framecalc using hm), ?_⟩
-    refine ⟨fun _ => hFail, fun hfreeF => ?_⟩
+    fsteps_straight; refine wp_ld (bipool_load_cap (fperm% hm)) ?_; fsteps_straight
+    refine wp_ld (bipool_load_len (fperm% hm)) ?_
+    fguard_ok hFail => hfreeF
     have hfreeK : kBv.toNat + 1 ≤ st.freeLimbs := by
-      have h1 := bv64_ult_false hfreeF
-      rw [pool_free_bv_toNat hwf] at h1
+      rw [pool_free_bv_toNat hwf] at hfreeF
       have h2 : (kBv + 1#64).toNat = kBv.toNat + 1 := by
         unfold biMaxLimbs at hkMax; c0_grind
-      rw [← h2]; exact h1
+      rw [← h2]; exact hfreeF
     let negBv := hdr &&& 1#64
     let srcXs := inWs.drop (pos.toNat + 1)
     let v := limbsVal (srcXs.take kBv.toNat)
@@ -487,26 +472,26 @@ theorem ca_cert_read_bi_wp (Γ : Env) (hPack : Γ.Has "bi_pack_limbs" biPackLimb
       rw [bv64_ptr_add1_mul8 inPtr pos (by omega)]
       unfold BiPool.At at hm
       rw [array64_split2 inPtr inWs (pos.toNat + 1) (by omega)] at hm
-      framecalc using hm
+      fperm hm
     have hkEq : (hdr >>> 1).toNat = kBv.toNat := rfl
     have hnegEq : (hdr &&& 1) = negBv := rfl
     have hzDef : (if (hdr &&& 1) = 0#64 then (limbsVal (srcXs.take (hdr >>> 1).toNat) : Int)
         else -(limbsVal (srcXs.take (hdr >>> 1).toNat) : Int)) = z := by
       rw [hnegEq, hkEq]
-    refine wp_call_spec hPack ?_; dsimp only [vals, Arg.val]
+    fsteps_straight; refine wp_call_spec hPack ?_; dsimp only [vals, Arg.val]
     refine ⟨st, srcXs, array64 st.scratchPtr st.scratch ⋆
         array64 inPtr (inWs.take (pos.toNat + 1)) ⋆ R,
       hwf, bv64_and1_zero_or_one hdr, by rw [hkEq]; omega, by rw [hzDef]; omega,
       by rw [hzDef]; omega, hmSplit, ?_⟩
     dsimp only; intro h st' m' hwf' hExt _ hscrEq _ hden hm'
-    wp_unfold
+    fsteps_straight
     have hmRejoin : (BiPool.At pool st' ⋆ array64 inPtr inWs ⋆ R) m' := by
       have hptr : inPtr + (pos + 1) * 8 = inPtr + BitVec.ofNat 64 (8 * (pos.toNat + 1)) :=
         bv64_ptr_add1_mul8 inPtr pos (by omega)
       rw [hptr] at hm'
       unfold BiPool.At
       rw [hExt.2.1, hscrEq, array64_split2 inPtr inWs (pos.toNat + 1) (by omega)]
-      framecalc using hm'
+      fperm hm'
     have hnextToNat : (pos + 1#64 + kBv).toNat = pos.toNat + 1 + kBv.toNat := by
       unfold biMaxLimbs at hkMax; c0_grind
     refine hQ h (pos + 1#64 + kBv) st' m' hwf' hExt (fun _ => ?_) hmRejoin
@@ -536,57 +521,57 @@ theorem ca_cert_phi_mul_wp (Γ : Env)
   dsimp only [Func.wp, ca_cert_phi_mul, ca_cert_phi_mul_body]
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st, zu1, zu2, R, hwf, hdu1, hdu2, hm, ?_⟩
-  dsimp only; intro uu st1 m1 hwf1 hExt1 huu hm1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 0#64 st1 m1 hwf1 hExt1 (fun h => absurd rfl h) hm1, fun huuNe => ?_⟩
+  dsimp only; intro uu st1 m1 hwf1 hExt1 huu hm1
+  fguard_ok (hQ 0#64 0#64 st1 m1 hwf1 hExt1 (fun h => absurd rfl h) hm1) => huuNe
   have hduu1 := huu huuNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st1, zv1, zv2, R, hwf1, BigInt.Denotes.mono hExt1 hdv1,
     BigInt.Denotes.mono hExt1 hdv2, hm1, ?_⟩
-  dsimp only; intro vv st2 m2 hwf2 hExt12 hvv hm2; wp_unfold
+  dsimp only; intro vv st2 m2 hwf2 hExt12 hvv hm2
   have hExt02 := PoolState.Extends.trans hExt1 hExt12
-  refine ⟨fun _ => hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2, fun hvvNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2) => hvvNe
   have hdvv2 := hvv hvvNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st2, zu1, zv2, R, hwf2, BigInt.Denotes.mono hExt02 hdu1,
     BigInt.Denotes.mono hExt02 hdv2, hm2, ?_⟩
-  dsimp only; intro uv st3 m3 hwf3 hExt23 huv hm3; wp_unfold
+  dsimp only; intro uv st3 m3 hwf3 hExt23 huv hm3
   have hExt03 := PoolState.Extends.trans hExt02 hExt23
-  refine ⟨fun _ => hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3, fun huvNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3) => huvNe
   have hduv3 := huv huvNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st3, zv1, zu2, R, hwf3, BigInt.Denotes.mono hExt03 hdv1,
     BigInt.Denotes.mono hExt03 hdu2, hm3, ?_⟩
-  dsimp only; intro vu st4 m4 hwf4 hExt34 hvu hm4; wp_unfold
+  dsimp only; intro vu st4 m4 hwf4 hExt34 hvu hm4
   have hExt04 := PoolState.Extends.trans hExt03 hExt34
-  refine ⟨fun _ => hQ 0#64 0#64 st4 m4 hwf4 hExt04 (fun h => absurd rfl h) hm4, fun hvuNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st4 m4 hwf4 hExt04 (fun h => absurd rfl h) hm4) => hvuNe
   have hdvu4 := hvu hvuNe
   have hExt14 := PoolState.Extends.trans hExt12 (PoolState.Extends.trans hExt23 hExt34)
   have hExt24 := PoolState.Extends.trans hExt23 hExt34
   refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨st4, zu1 * zu2, zv1 * zv2, R, hwf4, BigInt.Denotes.mono hExt14 hduu1,
     BigInt.Denotes.mono hExt24 hdvv2, hm4, ?_⟩
-  dsimp only; intro ru st5 m5 hwf5 hExt45 hru hm5; wp_unfold
+  dsimp only; intro ru st5 m5 hwf5 hExt45 hru hm5
   have hExt05 := PoolState.Extends.trans hExt04 hExt45
-  refine ⟨fun _ => hQ 0#64 0#64 st5 m5 hwf5 hExt05 (fun h => absurd rfl h) hm5, fun hruNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st5 m5 hwf5 hExt05 (fun h => absurd rfl h) hm5) => hruNe
   have hdru5 := hru hruNe
   have hExt35 := PoolState.Extends.trans hExt34 hExt45
   refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨st5, zu1 * zv2, zv1 * zu2, R, hwf5, BigInt.Denotes.mono hExt35 hduv3,
     BigInt.Denotes.mono hExt45 hdvu4, hm5, ?_⟩
-  dsimp only; intro t1 st6 m6 hwf6 hExt56 ht1 hm6; wp_unfold
+  dsimp only; intro t1 st6 m6 hwf6 hExt56 ht1 hm6
   have hExt06 := PoolState.Extends.trans hExt05 hExt56
-  refine ⟨fun _ => hQ 0#64 0#64 st6 m6 hwf6 hExt06 (fun h => absurd rfl h) hm6, fun ht1Ne => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st6 m6 hwf6 hExt06 (fun h => absurd rfl h) hm6) => ht1Ne
   have hdt16 := ht1 ht1Ne
   have hExt26 := PoolState.Extends.trans hExt24 (PoolState.Extends.trans hExt45 hExt56)
   refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨st6, zu1 * zv2 + zv1 * zu2, zv1 * zv2, R, hwf6, hdt16,
     BigInt.Denotes.mono hExt26 hdvv2, hm6, ?_⟩
-  dsimp only; intro rv st7 m7 hwf7 hExt67 hrv hm7; wp_unfold
+  dsimp only; intro rv st7 m7 hwf7 hExt67 hrv hm7
   have hExt07 := PoolState.Extends.trans hExt06 hExt67
-  refine ⟨fun _ => hQ 0#64 0#64 st7 m7 hwf7 hExt07 (fun h => absurd rfl h) hm7, fun hrvNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st7 m7 hwf7 hExt07 (fun h => absurd rfl h) hm7) => hrvNe
   have hdrv7 := hrv hrvNe
   have hdru7 := BigInt.Denotes.mono (PoolState.Extends.trans hExt56 hExt67) hdru5
-  exact hQ ru rv st7 m7 hwf7 hExt07 (fun _ => ⟨hdru7, hdrv7⟩) hm7
+  fsteps_straight; exact hQ ru rv st7 m7 hwf7 hExt07 (fun _ => ⟨hdru7, hdrv7⟩) hm7
 
 theorem ca_cert_binet_wp (Γ : Env)
     (hRead : Γ.Has "ca_cert_read_bi" caCertReadBiSpec)
@@ -595,24 +580,21 @@ theorem ca_cert_binet_wp (Γ : Env)
     ∀ xs m Q X, caCertBinetSpec xs m Q X → Func.wp Γ ca_cert_binet.body xs m Q X := by
   rintro ⟨pool, inPtr, inWords, ⟨⟩⟩ m Q X ⟨st, inWs, R, hwf, hinLen, hinFit, hm, hQ⟩
   dsimp only [Func.wp, ca_cert_binet, ca_cert_binet_body]
-  wp_unfold
-  refine ⟨fun _ => hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st)
-      (fun h => absurd h (by decide)) hm, fun hlen3F => ?_⟩
-  have hlen3 : 3 ≤ inWs.length := by
-    have h1 : 3 ≤ inWords.toNat := by simpa [BitVec.ult] using hlen3F
-    omega
+  fguard_ok (hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st)
+      (fun h => absurd h (by decide)) hm) => hlen3F
+  have hlen3 : 3 ≤ inWs.length := by omega
   have hi1 : 1 < inWs.length := by omega
   let nBv := inWs[1]'hi1
   have hLdN : loadVal m i64 (inPtr + 8#64) = some nBv :=
-    array64_load_at hi1 rfl (by framecalc using hm)
-  refine ⟨nBv, hLdN, ?_⟩
+    array64_load_at hi1 rfl (fperm% hm)
+  fsteps_straight; refine wp_ld hLdN ?_; fsteps_straight
   have hnGetD : inWs.getD 1 0#64 = nBv := by
     simp [nBv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1]
   refine wp_call_spec hRead ?_; dsimp only [vals, Arg.val]
   refine ⟨st, inWs, R, hwf, hinLen, hinFit, hm, ?_⟩
-  dsimp only; intro expH endPos st1 m1 hwf1 hExt1 hdec1 hm1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1 (fun h => absurd h (by decide)) hm1,
-    fun hexpNe => ?_⟩
+  dsimp only; intro expH endPos st1 m1 hwf1 hExt1 hdec1 hm1
+  fguard_ok (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1
+      (fun h => absurd h (by decide)) hm1) => hexpNe
   obtain ⟨expZ, hdec, hexpDen, _⟩ := hdec1 hexpNe
   refine wp_loop_group (fun k tup ml =>
     let au := tup.1; let av := tup.2.1; let bu := tup.2.2.1
@@ -628,8 +610,7 @@ theorem ca_cert_binet_wp (Γ : Env)
   · rintro J _ ⟨au, av, bu, bv, e, ⟨⟩⟩ ml hBack
       ⟨stl, zau, zav, zbu, zbv, hwfL, hExtL, rfl, hdeL, hdau, hdav, hdbu, hdbv, hInv, hml⟩
     dsimp only [Blocks.get_here] at hInv ⊢
-    wp_unfold
-    refine ⟨fun heNz => ?_, fun he0 => ?_⟩
+    fguard => heNz he0
     · have hePos : 0 < e.toNat :=
         Nat.pos_of_ne_zero fun h0 => heNz (BitVec.eq_of_toNat_eq h0)
       have heShr : (e >>> 1).toNat = e.toNat / 2 := by
@@ -650,7 +631,7 @@ theorem ca_cert_binet_wp (Γ : Env)
       · rintro _ ⟨au2, av2, ⟨⟩⟩ m2
           ⟨st2, zau2, zav2, hwf2, hExt02, hde2, hdau2, hdav2, hdbu2, hdbv2, hInv2, hm2⟩
         dsimp only [Blocks.get_here] at hInv2 ⊢
-        wp_unfold
+        fsteps_straight
         refine wp_join_group (fun tup3 m3 =>
           ∃ (st3 : PoolState) (zbu3 zbv3 : Int),
             st3.Wf ∧ st.Extends st3 ∧
@@ -662,50 +643,52 @@ theorem ca_cert_binet_wp (Γ : Env)
             (BiPool.At pool st3 ⋆ array64 inPtr inWs ⋆ R) m3) ?_ ?_
         · rintro _ ⟨bu3, bv3, ⟨⟩⟩ m3
             ⟨st3, zbu3, zbv3, hwf3, hExt03, hde3, hdau3, hdav3, hdbu3, hdbv3, hInv3, hm3⟩
-          dsimp only [Blocks.get_here] at hInv3 ⊢; wp_unfold
+          dsimp only [Blocks.get_here] at hInv3 ⊢; fsteps_straight
           exact hBack (e >>> 1).toNat (au2, av2, bu3, bv3, e >>> 1, ()) m3 (by dsimp only; omega)
             ⟨st3, zau2, zav2, zbu3, zbv3, hwf3, hExt03, rfl, hde3, hdau3, hdav3, hdbu3, hdbv3,
               hInv3, hm3⟩
-        · intro Jb hJb; wp_unfold
-          refine ⟨fun hne0 => ?_, fun heq0 => ?_⟩
+        · intro Jb hJb; fguard => hne0 heq0
           · refine wp_call_spec hPhiMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st2, zbu, zbv, zbu, zbv, array64 inPtr inWs ⋆ R, hwf2,
-              hdbu2, hdbv2, hdbu2, hdbv2, by framecalc using hm2, ?_⟩
-            dsimp only; intro bu3 bv3 st3 m3 hwf3 hExt23 hmul3 hm3; wp_unfold
+              hdbu2, hdbv2, hdbu2, hdbv2, fperm% hm2, ?_⟩
+            dsimp only; intro bu3 bv3 st3 m3 hwf3 hExt23 hmul3 hm3
             have hExt03 := PoolState.Extends.trans hExt02 hExt23
-            refine ⟨fun _ => hQ 0#64 st3 m3 (Or.inl rfl) hwf3 hExt03
-                (fun h => absurd h (by decide)) (by framecalc using hm3), fun hbu3Ne => ?_⟩
+            fguard_ok (hQ 0#64 st3 m3 (Or.inl rfl) hwf3 hExt03
+                (fun h => absurd h (by decide)) (fperm% hm3)) => hbu3Ne
             obtain ⟨hdbu3, hdbv3⟩ := hmul3 hbu3Ne
+            fsteps_straight
             refine hJb (bu3, bv3, ()) m3 ⟨st3, (phiMulRef zbu zbv zbu zbv).1,
               (phiMulRef zbu zbv zbu zbv).2, hwf3, hExt03, BigInt.Denotes.mono hExt23 hde2,
               BigInt.Denotes.mono hExt23 hdau2, BigInt.Denotes.mono hExt23 hdav2,
-              hdbu3, hdbv3, ?_, by framecalc using hm3⟩
+              hdbu3, hdbv3, ?_, fperm% hm3⟩
             rw [heShr]; exact hInv2
           · have hdiv0 : e.toNat / 2 = 0 := by
               have := congrArg BitVec.toNat heq0; rw [heShr] at this; exact this
+            fsteps_straight
             refine hJb (bu, bv, ()) m2 ⟨st2, zbu, zbv, hwf2, hExt02, hde2, hdau2, hdav2,
               hdbu2, hdbv2, ?_, hm2⟩
             rw [heShr, hdiv0]; rw [hdiv0] at hInv2; simpa [phiPowRef] using hInv2
-      · intro Ja hJa; wp_unfold
+      · intro Ja hJa
         have hbit : (e &&& 1#64).toNat = e.toNat % 2 := by
           rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
-        refine ⟨fun hodd => ?_, fun heven => ?_⟩
+        fguard => hodd heven
         · have hmod1 : e.toNat % 2 = 1 := by
             have hne : e.toNat % 2 ≠ 0 := fun h0 =>
               hodd (BitVec.eq_of_toNat_eq (by change (e &&& 1#64).toNat = 0; rw [hbit]; exact h0))
             omega
           refine wp_call_spec hPhiMul ?_; dsimp only [vals, Arg.val]
           refine ⟨stl, zau, zav, zbu, zbv, array64 inPtr inWs ⋆ R, hwfL,
-            hdau, hdav, hdbu, hdbv, by framecalc using hml, ?_⟩
-          dsimp only; intro au2 av2 st2 m2 hwf2 hExtL2 hmul2 hm2; wp_unfold
+            hdau, hdav, hdbu, hdbv, fperm% hml, ?_⟩
+          dsimp only; intro au2 av2 st2 m2 hwf2 hExtL2 hmul2 hm2
           have hExt02 := PoolState.Extends.trans hExtL hExtL2
-          refine ⟨fun _ => hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02
-              (fun h => absurd h (by decide)) (by framecalc using hm2), fun hau2Ne => ?_⟩
+          fguard_ok (hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02
+              (fun h => absurd h (by decide)) (fperm% hm2)) => hau2Ne
           obtain ⟨hdau2, hdav2⟩ := hmul2 hau2Ne
+          fsteps_straight
           refine hJa (au2, av2, ()) m2 ⟨st2, (phiMulRef zau zav zbu zbv).1,
             (phiMulRef zau zav zbu zbv).2, hwf2, hExt02, BigInt.Denotes.mono hExtL2 hdeL,
             hdau2, hdav2, BigInt.Denotes.mono hExtL2 hdbu, BigInt.Denotes.mono hExtL2 hdbv,
-            ?_, by framecalc using hm2⟩
+            ?_, fperm% hm2⟩
           rw [hsqEq, phiMulRef_assoc]
           have hcomm : phiMulRef zbu zbv (phiPowRef zbu zbv (2 * (e.toNat / 2))).1
               (phiPowRef zbu zbv (2 * (e.toNat / 2))).2 = phiPowRef zbu zbv e.toNat := by
@@ -716,6 +699,7 @@ theorem ca_cert_binet_wp (Γ : Env)
           rw [hcomm]; exact hInv
         · have hmod0 : e.toNat % 2 = 0 := by
             have := congrArg BitVec.toNat heven; simpa [hbit] using this
+          fsteps_straight
           refine hJa (au, av, ()) ml ⟨stl, zau, zav, hwfL, hExtL, hdeL, hdau, hdav,
             hdbu, hdbv, ?_, hml⟩
           rw [hsqEq, show 2 * (e.toNat / 2) = e.toNat by omega]; exact hInv
@@ -725,18 +709,18 @@ theorem ca_cert_binet_wp (Γ : Env)
       refine wp_join_group (fun tup m' =>
         ml = m' ∧ (tup.1 = 0#64 ∨ tup.1 = 1#64) ∧ (tup.1 = 1#64 → zav = expZ)) ?_ ?_
       · rintro _ ⟨rc, ⟨⟩⟩ m' ⟨rfl, hrc01, hrc1⟩
-        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; wp_unfold
+        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; fsteps_straight
         refine hQ rc stl ml hrc01 hwfL hExtL (fun h1 => ⟨hlen3, expZ, endPos.toNat, hdec, ?_⟩) hml
         rw [hnGetD, ← hzvEq, hrc1 h1]
       · intro Jt hJt
         refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
-        refine ⟨stl, zav, expZ, array64 inPtr inWs ⋆ R, hwfL, hdav, hdeL,
-          by framecalc using hml, ?_⟩
-        wp_unfold
-        refine ⟨fun heq => hJt (1#64, ()) ml ⟨rfl, Or.inr rfl, fun _ =>
-            (cmpInt64_eq_zero_iff zav expZ).mp heq⟩,
-          fun _ => hJt (0#64, ()) ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩⟩
-  · intro J hJ; wp_unfold
+        refine ⟨stl, zav, expZ, array64 inPtr inWs ⋆ R, hwfL, hdav, hdeL, fperm% hml, ?_⟩
+        fguard => heq _
+        · fsteps_straight
+          exact hJt (1#64, ()) ml ⟨rfl, Or.inr rfl, fun _ => (cmpInt64_eq_zero_iff zav expZ).mp heq⟩
+        · fsteps_straight
+          exact hJt (0#64, ()) ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩
+  · intro J hJ; fsteps_straight
     refine hJ nBv.toNat (3#64, 1#64, 1#64, 3#64, nBv, ()) m1
       ⟨st1, 1, 0, 0, 1, hwf1, hExt1, rfl, hexpDen, BigInt.Denotes.one st1,
         BigInt.Denotes.zero st1, BigInt.Denotes.zero st1, BigInt.Denotes.one st1,
@@ -754,49 +738,49 @@ theorem ca_cert_zi_mul_wp (Γ : Env)
   dsimp only [Func.wp, ca_cert_zi_mul, ca_cert_zi_mul_body]
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st, za, zc, R, hwf, hda, hdc, hm, ?_⟩
-  dsimp only; intro ac st1 m1 hwf1 hExt1 hac hm1; wp_unfold
-  refine ⟨fun _ => hQ 0#64 0#64 st1 m1 hwf1 hExt1 (fun h => absurd rfl h) hm1, fun hacNe => ?_⟩
+  dsimp only; intro ac st1 m1 hwf1 hExt1 hac hm1
+  fguard_ok (hQ 0#64 0#64 st1 m1 hwf1 hExt1 (fun h => absurd rfl h) hm1) => hacNe
   have hdac1 := hac hacNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st1, zb, zd, R, hwf1, BigInt.Denotes.mono hExt1 hdb,
     BigInt.Denotes.mono hExt1 hdd, hm1, ?_⟩
-  dsimp only; intro bd st2 m2 hwf2 hExt12 hbd hm2; wp_unfold
+  dsimp only; intro bd st2 m2 hwf2 hExt12 hbd hm2
   have hExt02 := PoolState.Extends.trans hExt1 hExt12
-  refine ⟨fun _ => hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2, fun hbdNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2) => hbdNe
   have hdbd2 := hbd hbdNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st2, za, zd, R, hwf2, BigInt.Denotes.mono hExt02 hda,
     BigInt.Denotes.mono hExt02 hdd, hm2, ?_⟩
-  dsimp only; intro ad st3 m3 hwf3 hExt23 had hm3; wp_unfold
+  dsimp only; intro ad st3 m3 hwf3 hExt23 had hm3
   have hExt03 := PoolState.Extends.trans hExt02 hExt23
-  refine ⟨fun _ => hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3, fun hadNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3) => hadNe
   have hdad3 := had hadNe
   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st3, zb, zc, R, hwf3, BigInt.Denotes.mono hExt03 hdb,
     BigInt.Denotes.mono hExt03 hdc, hm3, ?_⟩
-  dsimp only; intro bc st4 m4 hwf4 hExt34 hbc hm4; wp_unfold
+  dsimp only; intro bc st4 m4 hwf4 hExt34 hbc hm4
   have hExt04 := PoolState.Extends.trans hExt03 hExt34
-  refine ⟨fun _ => hQ 0#64 0#64 st4 m4 hwf4 hExt04 (fun h => absurd rfl h) hm4, fun hbcNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st4 m4 hwf4 hExt04 (fun h => absurd rfl h) hm4) => hbcNe
   have hdbc4 := hbc hbcNe
   have hExt14 := PoolState.Extends.trans hExt12 (PoolState.Extends.trans hExt23 hExt34)
   have hExt24 := PoolState.Extends.trans hExt23 hExt34
   refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
   refine ⟨st4, za * zc, zb * zd, R, hwf4, BigInt.Denotes.mono hExt14 hdac1,
     BigInt.Denotes.mono hExt24 hdbd2, hm4, ?_⟩
-  dsimp only; intro re st5 m5 hwf5 hExt45 hre hm5; wp_unfold
+  dsimp only; intro re st5 m5 hwf5 hExt45 hre hm5
   have hExt05 := PoolState.Extends.trans hExt04 hExt45
-  refine ⟨fun _ => hQ 0#64 0#64 st5 m5 hwf5 hExt05 (fun h => absurd rfl h) hm5, fun hreNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st5 m5 hwf5 hExt05 (fun h => absurd rfl h) hm5) => hreNe
   have hdre5 := hre hreNe
   have hExt35 := PoolState.Extends.trans hExt34 hExt45
   refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨st5, za * zd, zb * zc, R, hwf5, BigInt.Denotes.mono hExt35 hdad3,
     BigInt.Denotes.mono hExt45 hdbc4, hm5, ?_⟩
-  dsimp only; intro im st6 m6 hwf6 hExt56 him hm6; wp_unfold
+  dsimp only; intro im st6 m6 hwf6 hExt56 him hm6
   have hExt06 := PoolState.Extends.trans hExt05 hExt56
-  refine ⟨fun _ => hQ 0#64 0#64 st6 m6 hwf6 hExt06 (fun h => absurd rfl h) hm6, fun himNe => ?_⟩
+  fguard_ok (hQ 0#64 0#64 st6 m6 hwf6 hExt06 (fun h => absurd rfl h) hm6) => himNe
   have hdim6 := him himNe
   have hdre6 := BigInt.Denotes.mono hExt56 hdre5
-  exact hQ re im st6 m6 hwf6 hExt06 (fun _ => ⟨hdre6, hdim6⟩) hm6
+  fsteps_straight; exact hQ re im st6 m6 hwf6 hExt06 (fun _ => ⟨hdre6, hdim6⟩) hm6
 
 theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiMulSpec) :
     ∀ xs m Q X, caCertZiPowSpec xs m Q X → Func.wp Γ ca_cert_zi_pow.body xs m Q X := by
@@ -815,8 +799,7 @@ theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiM
   · rintro J _ ⟨e, rr, ri, br, bi, ⟨⟩⟩ ml hBack
       ⟨stl, zrr, zri, zbr, zbi, hwfL, hExtL, rfl, hdrr, hdri, hdbr, hdbi, hInv, hml⟩
     dsimp only [Blocks.get_here] at hInv ⊢
-    wp_unfold
-    refine ⟨fun heNz => ?_, fun he0 => ?_⟩
+    fguard => heNz he0
     · have hePos : 0 < e.toNat :=
         Nat.pos_of_ne_zero fun h0 => heNz (BitVec.eq_of_toNat_eq h0)
       have heShr : (e >>> 1).toNat = e.toNat / 2 := by
@@ -836,7 +819,7 @@ theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiM
       · rintro _ ⟨rr2, ri2, ⟨⟩⟩ m2 ⟨st2, zrr2, zri2, hwf2, hExt02, hdrr2, hdri2, hdbr2, hdbi2,
           hInv2, hm2⟩
         dsimp only [Blocks.get_here] at hInv2 ⊢
-        wp_unfold
+        fsteps_straight
         refine wp_join_group (fun tup3 m3 =>
           ∃ (st3 : PoolState) (zbr3 zbi3 : Int),
             st3.Wf ∧ st.Extends st3 ∧
@@ -847,43 +830,43 @@ theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiM
             (BiPool.At pool st3 ⋆ R) m3) ?_ ?_
         · rintro _ ⟨br3, bi3, ⟨⟩⟩ m3
             ⟨st3, zbr3, zbi3, hwf3, hExt03, hdrr3, hdri3, hdbr3, hdbi3, hInv3, hm3⟩
-          dsimp only [Blocks.get_here] at hInv3 ⊢; wp_unfold
+          dsimp only [Blocks.get_here] at hInv3 ⊢; fsteps_straight
           exact hBack (e >>> 1).toNat (e >>> 1, rr2, ri2, br3, bi3, ()) m3 (by dsimp only; omega)
             ⟨st3, zrr2, zri2, zbr3, zbi3, hwf3, hExt03, rfl, hdrr3, hdri3, hdbr3, hdbi3,
               hInv3, hm3⟩
-        · intro Jb hJb; wp_unfold
-          refine ⟨fun _ => ?_, fun heq0 => ?_⟩
+        · intro Jb hJb; fguard => _ heq0
           · refine wp_call_spec hZiMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st2, zbr, zbi, zbr, zbi, R, hwf2, hdbr2, hdbi2, hdbr2, hdbi2, hm2, ?_⟩
-            dsimp only; intro br3 bi3 st3 m3 hwf3 hExt23 hmul3 hm3; wp_unfold
+            dsimp only; intro br3 bi3 st3 m3 hwf3 hExt23 hmul3 hm3
             have hExt03 := PoolState.Extends.trans hExt02 hExt23
-            refine ⟨fun _ => hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3,
-              fun hbr3Ne => ?_⟩
+            fguard_ok (hQ 0#64 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3) => hbr3Ne
             obtain ⟨hdbr3, hdbi3⟩ := hmul3 hbr3Ne
+            fsteps_straight
             refine hJb (br3, bi3, ()) m3 ⟨st3, (ziMulRef zbr zbi zbr zbi).1,
               (ziMulRef zbr zbi zbr zbi).2, hwf3, hExt03, BigInt.Denotes.mono hExt23 hdrr2,
               BigInt.Denotes.mono hExt23 hdri2, hdbr3, hdbi3, ?_, hm3⟩
             rw [heShr]; exact hInv2
           · have hdiv0 : e.toNat / 2 = 0 := by
               have := congrArg BitVec.toNat heq0; rw [heShr] at this; exact this
+            fsteps_straight
             refine hJb (br, bi, ()) m2 ⟨st2, zbr, zbi, hwf2, hExt02, hdrr2, hdri2,
               hdbr2, hdbi2, ?_, hm2⟩
             rw [heShr, hdiv0]; rw [hdiv0] at hInv2; simpa [ziPowRef] using hInv2
-      · intro Ja hJa; wp_unfold
+      · intro Ja hJa
         have hbit : (e &&& 1#64).toNat = e.toNat % 2 := by
           rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
-        refine ⟨fun hodd => ?_, fun heven => ?_⟩
+        fguard => hodd heven
         · have hmod1 : e.toNat % 2 = 1 := by
             have hne : e.toNat % 2 ≠ 0 := fun h0 =>
               hodd (BitVec.eq_of_toNat_eq (by change (e &&& 1#64).toNat = 0; rw [hbit]; exact h0))
             omega
           refine wp_call_spec hZiMul ?_; dsimp only [vals, Arg.val]
           refine ⟨stl, zrr, zri, zbr, zbi, R, hwfL, hdrr, hdri, hdbr, hdbi, hml, ?_⟩
-          dsimp only; intro rr2 ri2 st2 m2 hwf2 hExtL2 hmul2 hm2; wp_unfold
+          dsimp only; intro rr2 ri2 st2 m2 hwf2 hExtL2 hmul2 hm2
           have hExt02 := PoolState.Extends.trans hExtL hExtL2
-          refine ⟨fun _ => hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2,
-            fun hrr2Ne => ?_⟩
+          fguard_ok (hQ 0#64 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2) => hrr2Ne
           obtain ⟨hdrr2, hdri2⟩ := hmul2 hrr2Ne
+          fsteps_straight
           refine hJa (rr2, ri2, ()) m2 ⟨st2, (ziMulRef zrr zri zbr zbi).1,
             (ziMulRef zrr zri zbr zbi).2, hwf2, hExt02, hdrr2, hdri2,
             BigInt.Denotes.mono hExtL2 hdbr, BigInt.Denotes.mono hExtL2 hdbi, ?_, hm2⟩
@@ -897,6 +880,7 @@ theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiM
           rw [hcomm]; exact hInv
         · have hmod0 : e.toNat % 2 = 0 := by
             have := congrArg BitVec.toNat heven; simpa [hbit] using this
+          fsteps_straight
           refine hJa (rr, ri, ()) ml ⟨stl, zrr, zri, hwfL, hExtL, hdrr, hdri, hdbr, hdbi, ?_, hml⟩
           rw [hsqEq, show 2 * (e.toNat / 2) = e.toNat by omega]; exact hInv
     · have he0N : e.toNat = 0 := by have := congrArg BitVec.toNat he0; simpa using this
@@ -904,8 +888,8 @@ theorem ca_cert_zi_pow_wp (Γ : Env) (hZiMul : Γ.Has "ca_cert_zi_mul" caCertZiM
       have hrrEq : zrr = (ziPowRef za zb e0.toNat).1 := congrArg Prod.fst hInv
       have hriEq : zri = (ziPowRef za zb e0.toNat).2 := congrArg Prod.snd hInv
       rw [hrrEq] at hdrr; rw [hriEq] at hdri
-      exact hQ rr ri stl ml hwfL hExtL (fun _ => ⟨hdrr, hdri⟩) hml
-  · intro J hJ; wp_unfold
+      fsteps_straight; exact hQ rr ri stl ml hwfL hExtL (fun _ => ⟨hdrr, hdri⟩) hml
+  · intro J hJ; fsteps_straight
     refine hJ e0.toNat (e0, 3#64, 1#64, a, b, ()) m
       ⟨st, 1, 0, za, zb, hwf, PoolState.Extends.refl st, rfl, BigInt.Denotes.one st,
         BigInt.Denotes.zero st, hda, hdb, ziMulRef_one_left _ _, hm⟩
@@ -920,29 +904,24 @@ theorem ca_cert_machin_pi_wp (Γ : Env)
   have hFail0 : Q (0#64, ()) m :=
     hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st) (fun h => absurd h (by decide)) hm
   dsimp only [Func.wp, ca_cert_machin_pi, ca_cert_machin_pi_body]
-  wp_unfold
-  refine ⟨fun _ => hFail0, fun hlen2F => ?_⟩
-  have hlen2 : 2 ≤ inWs.length := by
-    have h1 : 2 ≤ inWords.toNat := by simpa [BitVec.ult] using hlen2F
-    omega
+  fguard_ok hFail0 => hlen2F
+  have hlen2 : 2 ≤ inWs.length := by omega
   have hi1 : 1 < inWs.length := by omega
   let kBv := inWs[1]'hi1
   have hLdK : loadVal m i64 (inPtr + 8#64) = some kBv :=
-    array64_load_at hi1 rfl (by framecalc using hm)
-  refine ⟨kBv, hLdK, ?_⟩
+    array64_load_at hi1 rfl (fperm% hm)
+  fsteps_straight; refine wp_ld hLdK ?_
   have hkGetD : inWs.getD 1 0#64 = kBv := by
     simp [kBv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1]
-  refine ⟨fun _ => hFail0, fun hkNz => ⟨fun _ => hFail0, fun hk64F =>
-    ⟨fun _ => hFail0, fun hkFitF => ?_⟩⟩⟩
+  fguard_ok hFail0 => hkNz
+  fguard_ok hFail0 => hk64F
+  fguard_ok hFail0 => hkFitF
   have hkGe1 : 1 ≤ kBv.toNat :=
     Nat.pos_of_ne_zero fun h0 => hkNz (BitVec.eq_of_toNat_eq h0)
-  have hkLe64 : kBv.toNat ≤ 64 := by
-    have h1 : kBv.toNat ≤ (64#64 : BitVec 64).toNat := by simpa [BitVec.ult] using hk64F
-    simpa using h1
+  have hkLe64 : kBv.toNat ≤ 64 := hk64F
   have hkFit : 2 + 3 * kBv.toNat ≤ inWs.length := by
-    have h1 : (2#64 + 3#64 * kBv).toNat ≤ inWords.toNat := by simpa [BitVec.ult] using hkFitF
     have h2 : (2#64 + 3#64 * kBv).toNat = 2 + 3 * kBv.toNat := by c0_grind
-    omega
+    rw [h2] at hkFitF; omega
   refine wp_loop_group (fun cnt tup ml =>
     let rr := tup.1; let ri := tup.2.1; let j := tup.2.2.1
     ∃ (stl : PoolState) (zrr zri : Int),
@@ -953,38 +932,34 @@ theorem ca_cert_machin_pi_wp (Γ : Env)
   · rintro J _ ⟨rr, ri, j, ⟨⟩⟩ ml hBack
       ⟨stl, zrr, zri, hwfL, hExtL, hjLe, rfl, hdrr, hdri, hProd, hml⟩
     dsimp only [Blocks.get_here] at hjLe hProd ⊢
-    wp_unfold
-    refine ⟨fun hjLtB => ?_, fun hjGeB => ?_⟩
-    · have hjLt : j.toNat < kBv.toNat := by simpa [BitVec.ult] using hjLtB
-      have hi0 : 2 + 3 * j.toNat < inWs.length := by omega
+    fguard => hjLt hjGeB
+    · have hi0 : 2 + 3 * j.toNat < inWs.length := by omega
       have hi1' : 2 + 3 * j.toNat + 1 < inWs.length := by omega
       have hi2' : 2 + 3 * j.toNat + 2 < inWs.length := by omega
       let c := inWs[2 + 3 * j.toNat]'hi0
       let p := inWs[2 + 3 * j.toNat + 1]'hi1'
       let q := inWs[2 + 3 * j.toNat + 2]'hi2'
-      refine ⟨c, array64_load_at hi0 (bv64_triple_addr0 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
-      refine ⟨p, array64_load_at hi1' (bv64_triple_addr1 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
-      refine ⟨q, array64_load_at hi2' (bv64_triple_addr2 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
+      fsteps_straight
+      refine wp_ld (array64_load_at hi0 (bv64_triple_addr0 inPtr j (by omega)) (fperm% hml)) ?_
+      fsteps_straight
+      refine wp_ld (array64_load_at hi1' (bv64_triple_addr1 inPtr j (by omega)) (fperm% hml)) ?_
+      fsteps_straight
+      refine wp_ld (array64_load_at hi2' (bv64_triple_addr2 inPtr j (by omega)) (fperm% hml)) ?_
       have hFailL : Q (0#64, ()) ml :=
         hQ 0#64 stl ml (Or.inl rfl) hwfL hExtL (fun h => absurd h (by decide)) hml
-      refine ⟨fun _ => hFailL, fun hqGt0F => ⟨fun _ => hFailL, fun hcMin =>
-        ⟨fun _ => hFailL, fun hpMin => ?_⟩⟩⟩
+      fguard_ok hFailL => hqGt0F
+      fguard_ok hFailL => hcMin
+      fguard_ok hFailL => hpMin
       have hqPos : 0 < q.toInt := by simpa [BitVec.sle] using hqGt0F
       have hcGtMin := bv64_ne_intMin hcMin
       have hpGtMin := bv64_ne_intMin hpMin
       refine wp_join_group (fun te m' => m' = ml ∧ te.1.toNat = c.toInt.natAbs) ?_ ?_
       · rintro _ ⟨eBv, ⟨⟩⟩ m' ⟨rfl, heNat⟩
         dsimp only [Blocks.get_here] at heNat ⊢
-        wp_unfold
-        refine ⟨fun _ => hFailL, fun he4096F => ?_⟩
-        have heLe : c.toInt.natAbs ≤ 4096 := by
-          have h1 : eBv.toNat ≤ (4096#64 : BitVec 64).toNat := by simpa [BitVec.ult] using he4096F
-          rw [heNat] at h1; simpa using h1
+        fguard_ok hFailL => he4096F
+        have heLe : c.toInt.natAbs ≤ 4096 := by rw [heNat] at he4096F; exact he4096F
         refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
-        refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, by framecalc using hml, ?_⟩
+        refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, fperm% hml, ?_⟩
         dsimp only; intro qh st2 m2 hwf2 hExtL2 hqh hm2
         have hExt02 := PoolState.Extends.trans hExtL hExtL2
         refine wp_join_group (fun tp m'' =>
@@ -993,22 +968,23 @@ theorem ca_cert_machin_pi_wp (Γ : Env)
           dsimp only [Blocks.get_here] at hpArg ⊢
           refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
           refine ⟨st2, array64 inPtr inWs ⋆ R, hwf2, hm2, ?_⟩
-          dsimp only; intro ph st3 m3 hwf3 hExt23 hph hm3; wp_unfold
+          dsimp only; intro ph st3 m3 hwf3 hExt23 hph hm3
           have hExt03 := PoolState.Extends.trans hExt02 hExt23
           have hFail3 : Q (0#64, ()) m3 :=
             hQ 0#64 st3 m3 (Or.inl rfl) hwf3 hExt03 (fun h => absurd h (by decide))
-              (by framecalc using hm3)
-          refine ⟨fun _ => hFail3, fun hqhNe => ⟨fun _ => hFail3, fun hphNe => ?_⟩⟩
+              (fperm% hm3)
+          fguard_ok hFail3 => hqhNe
+          fguard_ok hFail3 => hphNe
           have hdqh3 := BigInt.Denotes.mono hExt23 (hqh hqhNe)
           have hdph3 := hph hphNe
           rw [hpArg] at hdph3
           refine wp_call_spec hZiPow ?_; dsimp only [vals, Arg.val]
           refine ⟨st3, q.toInt, if 0 ≤ c.toInt then p.toInt else -p.toInt,
             array64 inPtr inWs ⋆ R, hwf3, hdqh3, hdph3, hm3, ?_⟩
-          dsimp only; intro tr ti st4 m4 hwf4 hExt34 hpow4 hm4; wp_unfold
+          dsimp only; intro tr ti st4 m4 hwf4 hExt34 hpow4 hm4
           have hExt04 := PoolState.Extends.trans hExt03 hExt34
-          refine ⟨fun _ => hQ 0#64 st4 m4 (Or.inl rfl) hwf4 hExt04
-              (fun h => absurd h (by decide)) (by framecalc using hm4), fun htrNe => ?_⟩
+          fguard_ok (hQ 0#64 st4 m4 (Or.inl rfl) hwf4 hExt04
+              (fun h => absurd h (by decide)) (fperm% hm4)) => htrNe
           obtain ⟨hdtr4, hdti4⟩ := hpow4 htrNe
           have hExtL4 := PoolState.Extends.trans hExtL2 (PoolState.Extends.trans hExt23 hExt34)
           refine wp_call_spec hZiMul ?_; dsimp only [vals, Arg.val]
@@ -1017,16 +993,17 @@ theorem ca_cert_machin_pi_wp (Γ : Env)
             (ziPowRef q.toInt (if 0 ≤ c.toInt then p.toInt else -p.toInt) eBv.toNat).2,
             array64 inPtr inWs ⋆ R, hwf4, BigInt.Denotes.mono hExtL4 hdrr,
             BigInt.Denotes.mono hExtL4 hdri, hdtr4, hdti4, hm4, ?_⟩
-          dsimp only; intro rr' ri' st5 m5 hwf5 hExt45 hmul5 hm5; wp_unfold
+          dsimp only; intro rr' ri' st5 m5 hwf5 hExt45 hmul5 hm5
           have hExt05 := PoolState.Extends.trans hExt04 hExt45
-          refine ⟨fun _ => hQ 0#64 st5 m5 (Or.inl rfl) hwf5 hExt05
-              (fun h => absurd h (by decide)) (by framecalc using hm5), fun hrr'Ne => ?_⟩
+          fguard_ok (hQ 0#64 st5 m5 (Or.inl rfl) hwf5 hExt05
+              (fun h => absurd h (by decide)) (fperm% hm5)) => hrr'Ne
           obtain ⟨hdrr', hdri'⟩ := hmul5 hrr'Ne
           have hj1 : (j + 1#64).toNat = j.toNat + 1 := by c0_grind
+          fsteps_straight
           refine hBack (kBv.toNat - (j + 1#64).toNat) (rr', ri', j + 1#64, ()) m5
             (by dsimp only; omega)
             ⟨st5, _, _, hwf5, hExt05, by dsimp only; omega, rfl, hdrr', hdri',
-              ?_, by framecalc using hm5⟩
+              ?_, fperm% hm5⟩
           rw [hj1]; unfold machinPiProdRef; rw [hProd]; dsimp only
           have hcEq : inWs.getD (2 + 3 * j.toNat) 0#64 = c := by
             simp [c, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi0]
@@ -1035,46 +1012,44 @@ theorem ca_cert_machin_pi_wp (Γ : Env)
           have hqEq : inWs.getD (2 + 3 * j.toNat + 2) 0#64 = q := by
             simp [q, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2']
           rw [hcEq, hpEq, hqEq, ite_eq_right (by omega), heNat]
-        · intro Jp hJp; wp_unfold
-          refine ⟨fun hcGe => ?_, fun hcLt => ?_⟩
+        · intro Jp hJp; fguard => hcGe hcLt
           · have hcNn : 0 ≤ c.toInt := by simpa [BitVec.sle] using hcGe
-            exact hJp (p, ()) m2 ⟨rfl, by simp [hcNn]⟩
+            fsteps_straight; exact hJp (p, ()) m2 ⟨rfl, by simp [hcNn]⟩
           · have hcNeg : c.toInt < 0 := by simpa [BitVec.sle] using hcLt
             have hnot : ¬ 0 ≤ c.toInt := by omega
-            exact hJp (0#64 - p, ()) m2 ⟨rfl, by simp [hnot, bv64_neg_toInt_of_gt_min hpGtMin]⟩
-      · intro Je hJe; wp_unfold
-        refine ⟨fun hcGe => ?_, fun hcLt => ?_⟩
+            fsteps_straight
+            exact hJp (0#64 - p, ()) m2 ⟨rfl, by
+              simp only [hnot, ↓reduceIte, BitVec.zero_sub]
+              exact bv64_neg_toInt_of_gt_min hpGtMin⟩
+      · intro Je hJe; fguard => hcGe hcLt
         · have hcNn : 0 ≤ c.toInt := by simpa [BitVec.sle] using hcGe
-          exact hJe (c, ()) ml ⟨rfl, bv64_abs_toNat_nonneg hcNn⟩
+          fsteps_straight; exact hJe (c, ()) ml ⟨rfl, bv64_abs_toNat_nonneg hcNn⟩
         · have hcNeg : c.toInt < 0 := by simpa [BitVec.sle] using hcLt
-          exact hJe (0#64 - c, ()) ml ⟨rfl, bv64_abs_toNat_neg hcNeg hcGtMin⟩
-    · have hjEq : j.toNat = kBv.toNat := by
-        have h1 : kBv.toNat ≤ j.toNat := by simpa [BitVec.ult] using hjGeB
-        omega
+          fsteps_straight; exact hJe (0#64 - c, ()) ml ⟨rfl, bv64_abs_toNat_neg hcNeg hcGtMin⟩
+    · have hjEq : j.toNat = kBv.toNat := by omega
       rw [hjEq] at hProd
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
-      refine ⟨stl, zrr, zri, array64 inPtr inWs ⋆ R, hwfL, hdrr, hdri,
-        by framecalc using hml, ?_⟩
-      wp_unfold
-      refine ⟨fun _ => hQ 0#64 stl ml (Or.inl rfl) hwfL hExtL
-          (fun h => absurd h (by decide)) hml, fun heq => ?_⟩
+      refine ⟨stl, zrr, zri, array64 inPtr inWs ⋆ R, hwfL, hdrr, hdri, fperm% hml, ?_⟩
+      fguard_ok (hQ 0#64 stl ml (Or.inl rfl) hwfL hExtL
+          (fun h => absurd h (by decide)) hml) => heq
       have hrrEqRi : zrr = zri := (cmpInt64_eq_zero_iff zrr zri).mp heq
       refine wp_join_group (fun tup m' =>
         ml = m' ∧ (tup.1 = 0#64 ∨ tup.1 = 1#64) ∧ (tup.1 = 1#64 → 0 < zrr)) ?_ ?_
       · rintro _ ⟨rc, ⟨⟩⟩ m' ⟨rfl, hrc01, hrc1⟩
-        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; wp_unfold
+        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; fsteps_straight
         refine hQ rc stl ml hrc01 hwfL hExtL (fun h1 => ?_) hml
         dsimp only; rw [hkGetD]
         exact ⟨hkGe1, hkLe64, hkFit, zrr, zri, hProd, hrrEqRi, hrc1 h1⟩
       · intro Jt hJt
         refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
         refine ⟨stl, zrr, 0, array64 inPtr inWs ⋆ R, hwfL, hdrr, BigInt.Denotes.zero stl,
-          by framecalc using hml, ?_⟩
-        wp_unfold
-        refine ⟨fun hgt => hJt (1#64, ()) ml ⟨rfl, Or.inr rfl, fun _ =>
-            (cmpInt64_sgt_zero_iff zrr 0).mp hgt⟩,
-          fun _ => hJt (0#64, ()) ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩⟩
-  · intro J hJ; wp_unfold
+          fperm% hml, ?_⟩
+        fguard => hgt _
+        · fsteps_straight
+          exact hJt (1#64, ()) ml ⟨rfl, Or.inr rfl, fun _ => (cmpInt64_sgt_zero_iff zrr 0).mp hgt⟩
+        · fsteps_straight
+          exact hJt (0#64, ()) ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩
+  · intro J hJ; fsteps_straight
     refine hJ kBv.toNat (3#64, 1#64, 0#64, ()) m
       ⟨st, 1, 0, hwf, PoolState.Extends.refl st, by simp, by simp,
         BigInt.Denotes.one st, BigInt.Denotes.zero st, rfl, hm⟩
@@ -1094,8 +1069,7 @@ theorem ca_cert_bi_pow_wp (Γ : Env) (hMul : Γ.Has "ca_bi_mul_safe" caBiMulSafe
       (BiPool.At pool stl ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨e, acc, b, ⟨⟩⟩ ml hBack ⟨stl, zacc, zbCur, hwfL, hExtL, rfl, hdacc, hdbL, hInv, hml⟩
     dsimp only [Blocks.get_here] at hInv ⊢
-    wp_unfold
-    refine ⟨fun heNz => ?_, fun he0 => ?_⟩
+    fguard => heNz he0
     · have hePos : 0 < e.toNat :=
         Nat.pos_of_ne_zero fun h0 => heNz (BitVec.eq_of_toNat_eq h0)
       have heShr : (e >>> 1).toNat = e.toNat / 2 := by
@@ -1110,7 +1084,7 @@ theorem ca_cert_bi_pow_wp (Γ : Env) (hMul : Γ.Has "ca_bi_mul_safe" caBiMulSafe
           (BiPool.At pool st2 ⋆ R) m2) ?_ ?_
       · rintro _ ⟨acc2, ⟨⟩⟩ m2 ⟨st2, zacc2, hwf2, hExt02, hdacc2, hdb2, hInv2, hm2⟩
         dsimp only [Blocks.get_here] at hInv2 ⊢
-        wp_unfold
+        fsteps_straight
         refine wp_join_group (fun tup3 m3 =>
           ∃ (st3 : PoolState) (zb3 : Int),
             st3.Wf ∧ st.Extends st3 ∧
@@ -1118,37 +1092,37 @@ theorem ca_cert_bi_pow_wp (Γ : Env) (hMul : Γ.Has "ca_bi_mul_safe" caBiMulSafe
             zacc2 * zb3 ^ (e >>> 1).toNat = zb ^ e0.toNat ∧
             (BiPool.At pool st3 ⋆ R) m3) ?_ ?_
         · rintro _ ⟨b3, ⟨⟩⟩ m3 ⟨st3, zb3, hwf3, hExt03, hdacc3, hdb3, hInv3, hm3⟩
-          dsimp only [Blocks.get_here] at hInv3 ⊢; wp_unfold
+          dsimp only [Blocks.get_here] at hInv3 ⊢; fsteps_straight
           exact hBack (e >>> 1).toNat (e >>> 1, acc2, b3, ()) m3 (by dsimp only; omega)
             ⟨st3, zacc2, zb3, hwf3, hExt03, rfl, hdacc3, hdb3, hInv3, hm3⟩
-        · intro Jb hJb; wp_unfold
-          refine ⟨fun _ => ?_, fun heq0 => ?_⟩
+        · intro Jb hJb; fguard => _ heq0
           · refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st2, zbCur, zbCur, R, hwf2, hdb2, hdb2, hm2, ?_⟩
-            dsimp only; intro b3 st3 m3 hwf3 hExt23 hmul3 hm3; wp_unfold
+            dsimp only; intro b3 st3 m3 hwf3 hExt23 hmul3 hm3
             have hExt03 := PoolState.Extends.trans hExt02 hExt23
-            refine ⟨fun _ => hQ 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3,
-              fun hb3Ne => ?_⟩
+            fguard_ok (hQ 0#64 st3 m3 hwf3 hExt03 (fun h => absurd rfl h) hm3) => hb3Ne
+            fsteps_straight
             refine hJb (b3, ()) m3 ⟨st3, zbCur * zbCur, hwf3, hExt03,
               BigInt.Denotes.mono hExt23 hdacc2, hmul3 hb3Ne, by rw [heShr]; exact hInv2, hm3⟩
           · have hdiv0 : e.toNat / 2 = 0 := by
               have := congrArg BitVec.toNat heq0; rw [heShr] at this; exact this
+            fsteps_straight
             refine hJb (b, ()) m2 ⟨st2, zbCur, hwf2, hExt02, hdacc2, hdb2, ?_, hm2⟩
             rw [heShr, hdiv0, Int.pow_zero]; rw [hdiv0, Int.pow_zero] at hInv2; exact hInv2
-      · intro Ja hJa; wp_unfold
+      · intro Ja hJa
         have hbit : (e &&& 1#64).toNat = e.toNat % 2 := by
           rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
-        refine ⟨fun hodd => ?_, fun heven => ?_⟩
+        fguard => hodd heven
         · have hmod1 : e.toNat % 2 = 1 := by
             have hne : e.toNat % 2 ≠ 0 := fun h0 =>
               hodd (BitVec.eq_of_toNat_eq (by change (e &&& 1#64).toNat = 0; rw [hbit]; exact h0))
             omega
           refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
           refine ⟨stl, zacc, zbCur, R, hwfL, hdacc, hdbL, hml, ?_⟩
-          dsimp only; intro acc2 st2 m2 hwf2 hExtL2 hmul2 hm2; wp_unfold
+          dsimp only; intro acc2 st2 m2 hwf2 hExtL2 hmul2 hm2
           have hExt02 := PoolState.Extends.trans hExtL hExtL2
-          refine ⟨fun _ => hQ 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2,
-            fun hacc2Ne => ?_⟩
+          fguard_ok (hQ 0#64 st2 m2 hwf2 hExt02 (fun h => absurd rfl h) hm2) => hacc2Ne
+          fsteps_straight
           refine hJa (acc2, ()) m2 ⟨st2, zacc * zbCur, hwf2, hExt02, hmul2 hacc2Ne,
             BigInt.Denotes.mono hExtL2 hdbL, ?_, hm2⟩
           rw [hsqEq, Int.mul_assoc, Int.mul_comm zbCur, ← Int.pow_succ,
@@ -1156,13 +1130,14 @@ theorem ca_cert_bi_pow_wp (Γ : Env) (hMul : Γ.Has "ca_bi_mul_safe" caBiMulSafe
           exact hInv
         · have hmod0 : e.toNat % 2 = 0 := by
             have := congrArg BitVec.toNat heven; simpa [hbit] using this
+          fsteps_straight
           refine hJa (acc, ()) ml ⟨stl, zacc, hwfL, hExtL, hdacc, hdbL, ?_, hml⟩
           rw [hsqEq, show 2 * (e.toNat / 2) = e.toNat by omega]; exact hInv
     · have he0N : e.toNat = 0 := by have := congrArg BitVec.toNat he0; simpa using this
       rw [he0N, Int.pow_zero, Int.mul_one] at hInv
       rw [hInv] at hdacc
-      exact hQ acc stl ml hwfL hExtL (fun _ => hdacc) hml
-  · intro J hJ; wp_unfold
+      fsteps_straight; exact hQ acc stl ml hwfL hExtL (fun _ => hdacc) hml
+  · intro J hJ; fsteps_straight
     refine hJ e0.toNat (e0, 3#64, base, ()) m
       ⟨st, 1, zb, hwf, PoolState.Extends.refl st, rfl, BigInt.Denotes.one st, hdb,
         Int.one_mul _, hm⟩
@@ -1179,29 +1154,24 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
   have hFail0 : Q (0#64, ()) m :=
     hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st) (fun h => absurd h (by decide)) hm
   dsimp only [Func.wp, ca_cert_machin_log2, ca_cert_machin_log2_body]
-  wp_unfold
-  refine ⟨fun _ => hFail0, fun hlen2F => ?_⟩
-  have hlen2 : 2 ≤ inWs.length := by
-    have h1 : 2 ≤ inWords.toNat := by simpa [BitVec.ult] using hlen2F
-    omega
+  fguard_ok hFail0 => hlen2F
+  have hlen2 : 2 ≤ inWs.length := by omega
   have hi1 : 1 < inWs.length := by omega
   let kBv := inWs[1]'hi1
   have hLdK : loadVal m i64 (inPtr + 8#64) = some kBv :=
-    array64_load_at hi1 rfl (by framecalc using hm)
-  refine ⟨kBv, hLdK, ?_⟩
+    array64_load_at hi1 rfl (fperm% hm)
+  fsteps_straight; refine wp_ld hLdK ?_
   have hkGetD : inWs.getD 1 0#64 = kBv := by
     simp [kBv, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi1]
-  refine ⟨fun _ => hFail0, fun hkNz => ⟨fun _ => hFail0, fun hk64F =>
-    ⟨fun _ => hFail0, fun hkFitF => ?_⟩⟩⟩
+  fguard_ok hFail0 => hkNz
+  fguard_ok hFail0 => hk64F
+  fguard_ok hFail0 => hkFitF
   have hkGe1 : 1 ≤ kBv.toNat :=
     Nat.pos_of_ne_zero fun h0 => hkNz (BitVec.eq_of_toNat_eq h0)
-  have hkLe64 : kBv.toNat ≤ 64 := by
-    have h1 : kBv.toNat ≤ (64#64 : BitVec 64).toNat := by simpa [BitVec.ult] using hk64F
-    simpa using h1
+  have hkLe64 : kBv.toNat ≤ 64 := hk64F
   have hkFit : 2 + 3 * kBv.toNat ≤ inWs.length := by
-    have h1 : (2#64 + 3#64 * kBv).toNat ≤ inWords.toNat := by simpa [BitVec.ult] using hkFitF
     have h2 : (2#64 + 3#64 * kBv).toNat = 2 + 3 * kBv.toNat := by c0_grind
-    omega
+    rw [h2] at hkFitF; omega
   refine wp_loop_group (fun cnt tup ml =>
     let num := tup.1; let den := tup.2.1; let j := tup.2.2.1
     ∃ (stl : PoolState) (znum zden : Int),
@@ -1212,39 +1182,39 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
   · rintro J _ ⟨num, den, j, ⟨⟩⟩ ml hBack
       ⟨stl, znum, zden, hwfL, hExtL, hjLe, rfl, hdnum, hdden, hProd, hml⟩
     dsimp only [Blocks.get_here] at hjLe hProd ⊢
-    wp_unfold
-    refine ⟨fun hjLtB => ?_, fun hjGeB => ?_⟩
-    · have hjLt : j.toNat < kBv.toNat := by simpa [BitVec.ult] using hjLtB
-      have hi0 : 2 + 3 * j.toNat < inWs.length := by omega
+    fguard => hjLt hjGeB
+    · have hi0 : 2 + 3 * j.toNat < inWs.length := by omega
       have hi1' : 2 + 3 * j.toNat + 1 < inWs.length := by omega
       have hi2' : 2 + 3 * j.toNat + 2 < inWs.length := by omega
       let c := inWs[2 + 3 * j.toNat]'hi0
       let p := inWs[2 + 3 * j.toNat + 1]'hi1'
       let q := inWs[2 + 3 * j.toNat + 2]'hi2'
-      refine ⟨c, array64_load_at hi0 (bv64_triple_addr0 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
-      refine ⟨p, array64_load_at hi1' (bv64_triple_addr1 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
-      refine ⟨q, array64_load_at hi2' (bv64_triple_addr2 inPtr j (by omega))
-        (by framecalc using hml), ?_⟩
+      fsteps_straight
+      refine wp_ld (array64_load_at hi0 (bv64_triple_addr0 inPtr j (by omega)) (fperm% hml)) ?_
+      fsteps_straight
+      refine wp_ld (array64_load_at hi1' (bv64_triple_addr1 inPtr j (by omega)) (fperm% hml)) ?_
+      fsteps_straight
+      refine wp_ld (array64_load_at hi2' (bv64_triple_addr2 inPtr j (by omega)) (fperm% hml)) ?_
       have hFailL : Q (0#64, ()) ml :=
         hQ 0#64 stl ml (Or.inl rfl) hwfL hExtL (fun h => absurd h (by decide)) hml
-      refine ⟨fun _ => hFailL, fun hqGt0F => ⟨fun _ => hFailL, fun hcMin =>
-        ⟨fun _ => hFailL, fun _ => ?_⟩⟩⟩
+      fguard_ok hFailL => hqGt0F
+      fguard_ok hFailL => hcMin
+      fguard_ok hFailL => _
       have hqPos : 0 < q.toInt := by simpa [BitVec.sle] using hqGt0F
       have hcGtMin := bv64_ne_intMin hcMin
       refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
-      refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, by framecalc using hml, ?_⟩
+      refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, fperm% hml, ?_⟩
       dsimp only; intro qh st1 m1 hwf1 hExtL1 hqh hm1
       have hExt01 := PoolState.Extends.trans hExtL hExtL1
       refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
       refine ⟨st1, array64 inPtr inWs ⋆ R, hwf1, hm1, ?_⟩
-      dsimp only; intro ph st2 m2 hwf2 hExt12 hph hm2; wp_unfold
+      dsimp only; intro ph st2 m2 hwf2 hExt12 hph hm2
       have hExt02 := PoolState.Extends.trans hExt01 hExt12
       have hFail2 : Q (0#64, ()) m2 :=
         hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02 (fun h => absurd h (by decide))
-          (by framecalc using hm2)
-      refine ⟨fun _ => hFail2, fun hqhNe => ⟨fun _ => hFail2, fun hphNe => ?_⟩⟩
+          (fperm% hm2)
+      fguard_ok hFail2 => hqhNe
+      fguard_ok hFail2 => hphNe
       have hdqh2 := BigInt.Denotes.mono hExt12 (hqh hqhNe)
       have hdph2 := hph hphNe
       refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
@@ -1254,34 +1224,30 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
       refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
       refine ⟨st3, q.toInt, p.toInt, array64 inPtr inWs ⋆ R, hwf3,
         BigInt.Denotes.mono hExt23 hdqh2, BigInt.Denotes.mono hExt23 hdph2, hm3, ?_⟩
-      dsimp only; intro qm st4 m4 hwf4 hExt34 hqm hm4; wp_unfold
+      dsimp only; intro qm st4 m4 hwf4 hExt34 hqm hm4
       have hExt04 := PoolState.Extends.trans hExt03 hExt34
       have hFail4 : Q (0#64, ()) m4 :=
         hQ 0#64 st4 m4 (Or.inl rfl) hwf4 hExt04 (fun h => absurd h (by decide))
-          (by framecalc using hm4)
-      refine ⟨fun _ => hFail4, fun hqpNe => ⟨fun _ => hFail4, fun hqmNe => ?_⟩⟩
+          (fperm% hm4)
+      fguard_ok hFail4 => hqpNe
+      fguard_ok hFail4 => hqmNe
       have hdqp4 := BigInt.Denotes.mono hExt34 (hqp hqpNe)
       have hdqm4 := hqm hqmNe
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
       refine ⟨st4, q.toInt + p.toInt, 0, array64 inPtr inWs ⋆ R, hwf4, hdqp4,
         BigInt.Denotes.zero st4, hm4, ?_⟩
-      wp_unfold
-      refine ⟨fun _ => hFail4, fun hqpPosF => ?_⟩
+      fguard_ok hFail4 => hqpPosF
       have hqpPos : 0 < q.toInt + p.toInt := (cmpInt64_sle_zero_false_iff _ 0).mp hqpPosF
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
       refine ⟨st4, q.toInt - p.toInt, 0, array64 inPtr inWs ⋆ R, hwf4, hdqm4,
         BigInt.Denotes.zero st4, hm4, ?_⟩
-      wp_unfold
-      refine ⟨fun _ => hFail4, fun hqmPosF => ?_⟩
+      fguard_ok hFail4 => hqmPosF
       have hqmPos : 0 < q.toInt - p.toInt := (cmpInt64_sle_zero_false_iff _ 0).mp hqmPosF
       refine wp_join_group (fun te m' => m' = m4 ∧ te.1.toNat = c.toInt.natAbs) ?_ ?_
       · rintro _ ⟨eBv, ⟨⟩⟩ m' ⟨rfl, heNat⟩
         dsimp only [Blocks.get_here] at heNat ⊢
-        wp_unfold
-        refine ⟨fun _ => hFail4, fun he4096F => ?_⟩
-        have heLe : c.toInt.natAbs ≤ 4096 := by
-          have h1 : eBv.toNat ≤ (4096#64 : BitVec 64).toNat := by simpa [BitVec.ult] using he4096F
-          rw [heNat] at h1; simpa using h1
+        fguard_ok hFail4 => he4096F
+        have heLe : c.toInt.natAbs ≤ 4096 := by rw [heNat] at he4096F; exact he4096F
         refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
         refine ⟨st4, q.toInt + p.toInt, array64 inPtr inWs ⋆ R, hwf4, hdqp4, hm4, ?_⟩
         dsimp only; intro tp st5 m5 hwf5 hExt45 htp hm5
@@ -1289,12 +1255,13 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
         refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
         refine ⟨st5, q.toInt - p.toInt, array64 inPtr inWs ⋆ R, hwf5,
           BigInt.Denotes.mono hExt45 hdqm4, hm5, ?_⟩
-        dsimp only; intro tm st6 m6 hwf6 hExt56 htm hm6; wp_unfold
+        dsimp only; intro tm st6 m6 hwf6 hExt56 htm hm6
         have hExt06 := PoolState.Extends.trans hExt05 hExt56
         have hFail6 : Q (0#64, ()) m6 :=
           hQ 0#64 st6 m6 (Or.inl rfl) hwf6 hExt06 (fun h => absurd h (by decide))
-            (by framecalc using hm6)
-        refine ⟨fun _ => hFail6, fun htpNe => ⟨fun _ => hFail6, fun htmNe => ?_⟩⟩
+            (fperm% hm6)
+        fguard_ok hFail6 => htpNe
+        fguard_ok hFail6 => htmNe
         have hdtp6 := BigInt.Denotes.mono hExt56 (htp htpNe)
         have hdtm6 := htm htmNe
         rw [heNat] at hdtp6 hdtm6
@@ -1314,11 +1281,12 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
             (BiPool.At pool st7 ⋆ array64 inPtr inWs ⋆ R) m7) ?_ ?_
         · rintro _ ⟨num', den', ⟨⟩⟩ m7 ⟨st7, hwf7, hExt07, hnum', hden', hm7⟩
           dsimp only [Blocks.get_here] at hnum' hden' ⊢
-          wp_unfold
           have hFail7 : Q (0#64, ()) m7 :=
             hQ 0#64 st7 m7 (Or.inl rfl) hwf7 hExt07 (fun h => absurd h (by decide)) hm7
-          refine ⟨fun _ => hFail7, fun hnum'Ne => ⟨fun _ => hFail7, fun hden'Ne => ?_⟩⟩
+          fguard_ok hFail7 => hnum'Ne
+          fguard_ok hFail7 => hden'Ne
           have hj1 : (j + 1#64).toNat = j.toNat + 1 := by c0_grind
+          fsteps_straight
           refine hBack (kBv.toNat - (j + 1#64).toNat) (num', den', j + 1#64, ()) m7
             (by dsimp only; omega) ⟨st7, _, _, hwf7, hExt07, by dsimp only; omega, rfl,
               hnum' hnum'Ne, hden' hden'Ne, ?_, hm7⟩
@@ -1331,8 +1299,7 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
             simp [q, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2']
           rw [hcEq, hpEq, hqEq, ite_eq_right (by omega)]
           dsimp only [ztp, ztm]; split <;> rfl
-        · intro Jm hJm; wp_unfold
-          refine ⟨fun hcGe => ?_, fun hcLt => ?_⟩
+        · intro Jm hJm; fguard => hcGe hcLt
           · have hcNn : 0 ≤ c.toInt := by simpa [BitVec.sle] using hcGe
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st6, znum, ztp, array64 inPtr inWs ⋆ R, hwf6, hdnum6, hdtp6, hm6, ?_⟩
@@ -1341,12 +1308,11 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st7a, zden, ztm, array64 inPtr inWs ⋆ R, hwf7a,
               BigInt.Denotes.mono hExt67a hdden6, BigInt.Denotes.mono hExt67a hdtm6, hm7a, ?_⟩
-            dsimp only; intro den' st7b m7b hwf7b hExt7ab hden' hm7b; wp_unfold
+            dsimp only; intro den' st7b m7b hwf7b hExt7ab hden' hm7b; fsteps_straight
             refine hJm (num', den', ()) m7b ⟨st7b, hwf7b, PoolState.Extends.trans hExt07a hExt7ab,
               fun hne => by
                 simp only [hcNn, ↓reduceIte]; exact BigInt.Denotes.mono hExt7ab (hnum' hne),
-              fun hne => by simp only [hcNn, ↓reduceIte]; exact hden' hne,
-              by framecalc using hm7b⟩
+              fun hne => by simp only [hcNn, ↓reduceIte]; exact hden' hne, fperm% hm7b⟩
           · have hcNeg : c.toInt < 0 := by simpa [BitVec.sle] using hcLt
             have hnot : ¬ 0 ≤ c.toInt := by omega
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
@@ -1356,39 +1322,35 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨st7a, zden, ztp, array64 inPtr inWs ⋆ R, hwf7a,
               BigInt.Denotes.mono hExt67a hdden6, BigInt.Denotes.mono hExt67a hdtp6, hm7a, ?_⟩
-            dsimp only; intro den' st7b m7b hwf7b hExt7ab hden' hm7b; wp_unfold
+            dsimp only; intro den' st7b m7b hwf7b hExt7ab hden' hm7b; fsteps_straight
             refine hJm (num', den', ()) m7b ⟨st7b, hwf7b, PoolState.Extends.trans hExt07a hExt7ab,
               fun hne => by
                 simp only [hnot, ↓reduceIte]; exact BigInt.Denotes.mono hExt7ab (hnum' hne),
-              fun hne => by simp only [hnot, ↓reduceIte]; exact hden' hne,
-              by framecalc using hm7b⟩
-      · intro Je hJe; wp_unfold
-        refine ⟨fun hcGe => ?_, fun hcLt => ?_⟩
+              fun hne => by simp only [hnot, ↓reduceIte]; exact hden' hne, fperm% hm7b⟩
+      · intro Je hJe; fguard => hcGe hcLt
         · have hcNn : 0 ≤ c.toInt := by simpa [BitVec.sle] using hcGe
-          exact hJe (c, ()) m4 ⟨rfl, bv64_abs_toNat_nonneg hcNn⟩
+          fsteps_straight; exact hJe (c, ()) m4 ⟨rfl, bv64_abs_toNat_nonneg hcNn⟩
         · have hcNeg : c.toInt < 0 := by simpa [BitVec.sle] using hcLt
-          exact hJe (0#64 - c, ()) m4 ⟨rfl, bv64_abs_toNat_neg hcNeg hcGtMin⟩
-    · have hjEq : j.toNat = kBv.toNat := by
-        have h1 : kBv.toNat ≤ j.toNat := by simpa [BitVec.ult] using hjGeB
-        omega
+          fsteps_straight; exact hJe (0#64 - c, ()) m4 ⟨rfl, bv64_abs_toNat_neg hcNeg hcGtMin⟩
+    · have hjEq : j.toNat = kBv.toNat := by omega
       rw [hjEq] at hProd
       refine wp_call_spec hFrom ?_; dsimp only [vals, Arg.val]
-      refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, by framecalc using hml, ?_⟩
-      dsimp only; intro four st1 m1 hwf1 hExtL1 hfour hm1; wp_unfold
+      refine ⟨stl, array64 inPtr inWs ⋆ R, hwfL, fperm% hml, ?_⟩
+      dsimp only; intro four st1 m1 hwf1 hExtL1 hfour hm1
       have hExt01 := PoolState.Extends.trans hExtL hExtL1
-      refine ⟨fun _ => hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt01
-          (fun h => absurd h (by decide)) (by framecalc using hm1), fun hfourNe => ?_⟩
+      fguard_ok (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt01
+          (fun h => absurd h (by decide)) (fperm% hm1)) => hfourNe
       have hdfour1 : BigInt.Denotes st1 four 4 := by
         have h := hfour hfourNe; simpa using h
       refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
       refine ⟨st1, zden, 4, array64 inPtr inWs ⋆ R, hwf1,
         BigInt.Denotes.mono hExtL1 hdden, hdfour1, hm1, ?_⟩
-      dsimp only; intro den4 st2 m2 hwf2 hExt12 hden4 hm2; wp_unfold
+      dsimp only; intro den4 st2 m2 hwf2 hExt12 hden4 hm2
       have hExt02 := PoolState.Extends.trans hExt01 hExt12
       have hFail2 : Q (0#64, ()) m2 :=
         hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02 (fun h => absurd h (by decide))
-          (by framecalc using hm2)
-      refine ⟨fun _ => hFail2, fun hden4Ne => ?_⟩
+          (fperm% hm2)
+      fguard_ok hFail2 => hden4Ne
       have hdden4 := hden4 hden4Ne
       have hExtL2 := PoolState.Extends.trans hExtL1 hExt12
       have hdnum2 := BigInt.Denotes.mono hExtL2 hdnum
@@ -1396,24 +1358,25 @@ theorem ca_cert_machin_log2_wp (Γ : Env)
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
       refine ⟨st2, zden, 0, array64 inPtr inWs ⋆ R, hwf2, hdden2,
         BigInt.Denotes.zero st2, hm2, ?_⟩
-      wp_unfold
-      refine ⟨fun _ => hFail2, fun hdenPosF => ?_⟩
+      fguard_ok hFail2 => hdenPosF
       have hdenPos : 0 < zden := (cmpInt64_sle_zero_false_iff zden 0).mp hdenPosF
       refine wp_join_group (fun tup m' =>
         m2 = m' ∧ (tup.1 = 0#64 ∨ tup.1 = 1#64) ∧ (tup.1 = 1#64 → znum = 4 * zden)) ?_ ?_
       · rintro _ ⟨rc, ⟨⟩⟩ m' ⟨rfl, hrc01, hrc1⟩
-        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; wp_unfold
-        refine hQ rc st2 m2 hrc01 hwf2 hExt02 (fun h1 => ?_) (by framecalc using hm2)
+        dsimp only [Blocks.get_here] at hrc01 hrc1 ⊢; fsteps_straight
+        refine hQ rc st2 m2 hrc01 hwf2 hExt02 (fun h1 => ?_) (fperm% hm2)
         dsimp only; rw [hkGetD]
         exact ⟨hkGe1, hkLe64, hkFit, znum, zden, hProd, hdenPos, hrc1 h1⟩
       · intro Jt hJt
         refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
         refine ⟨st2, znum, zden * 4, array64 inPtr inWs ⋆ R, hwf2, hdnum2, hdden4, hm2, ?_⟩
-        wp_unfold
-        refine ⟨fun heq => hJt (1#64, ()) m2 ⟨rfl, Or.inr rfl, fun _ => by
-            have := (cmpInt64_eq_zero_iff znum (zden * 4)).mp heq; omega⟩,
-          fun _ => hJt (0#64, ()) m2 ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩⟩
-  · intro J hJ; wp_unfold
+        fguard => heq _
+        · fsteps_straight
+          exact hJt (1#64, ()) m2 ⟨rfl, Or.inr rfl, fun _ => by
+            have := (cmpInt64_eq_zero_iff znum (zden * 4)).mp heq; omega⟩
+        · fsteps_straight
+          exact hJt (0#64, ()) m2 ⟨rfl, Or.inl rfl, fun h => absurd h (by decide)⟩
+  · intro J hJ; fsteps_straight
     refine hJ kBv.toNat (3#64, 3#64, 0#64, ()) m
       ⟨st, 1, 1, hwf, PoolState.Extends.refl st, by simp, by simp,
         BigInt.Denotes.one st, BigInt.Denotes.one st, rfl, hm⟩

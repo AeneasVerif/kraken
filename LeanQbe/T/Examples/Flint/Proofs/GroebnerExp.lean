@@ -93,7 +93,7 @@ theorem mpoly_exp_lcm_wp (Γ : Env) :
       fbranch hlt hge
       · omega
       · exact hQ ml (by simpa [mpolyExpLcm] using hm)
-    · wp_unfold; exact hJ 0#64 m ⟨rfl, rfl⟩
+    · fsteps_straight; exact hJ 0#64 m ⟨rfl, rfl⟩
   · simp only [optExpArrayAt, hnv0, ↓reduceIte] at hm hQ
     fwhile_vars (μ := fun v => nvars.toNat - v.toNat)
       (inv := fun v ml =>
@@ -108,10 +108,10 @@ theorem mpoly_exp_lcm_wp (Γ : Env) :
       fbranch hvlt hvge
       · have hlda : loadVal ml i32 (aPtr + v * 4#64) =
             some ((ea.map (BitVec.ofNat 32))[v.toNat]'(by simp [hla]; omega)) :=
-          array32_load_idx (by simp [hla]; omega) (by framecalc using hml)
+          array32_load_idx (by simp [hla]; omega) (fperm% hml)
         have hldb : loadVal ml i32 (bPtr + v * 4#64) =
             some ((eb.map (BitVec.ofNat 32))[v.toNat]'(by simp [hlb]; omega)) :=
-          array32_load_idx (by simp [hlb]; omega) (by framecalc using hml)
+          array32_load_idx (by simp [hlb]; omega) (fperm% hml)
         let av : BitVec 32 := BitVec.ofNat 32 (ea[v.toNat]'(by omega))
         let bv : BitVec 32 := BitVec.ofNat 32 (eb[v.toNat]'(by omega))
         have hav : av.toNat = ea[v.toNat]'(by omega) := by
@@ -138,18 +138,16 @@ theorem mpoly_exp_lcm_wp (Γ : Env) :
         have hv1 : (v + 1#64).toNat = v.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by have := BitVec.isLt nvars; omega)]
-        wp_unfold
-        refine ⟨av, hlda', bv, hldb', ?_⟩
+        fsteps_straight; refine ⟨av, hlda', ?_⟩; fsteps_straight; refine ⟨bv, hldb', ?_⟩
         intro Js hJs
         have hJ1 : ∀ (x : Val i32) (ml' : Mem 64), ml' = ml ∧ x = mv → Js.1 (x, ()) ml' := by
           rintro x ml' ⟨rfl, rfl⟩
           apply hJs.1 (mv, ()) ml'
           obtain ⟨hst, hml1⟩ := array32_store_idx (i := v) (v := mv) (by omega)
-            (by framecalc using hml : (array (t := i32) dstPtr dsL ⋆ _) ml')
-          wp_unfold; refine ⟨hst, ?_⟩
+            (fperm% hml : (array (t := i32) dstPtr dsL ⋆ _) ml')
+          fsteps_straight; refine ⟨hst, ?_⟩; fsteps_straight
           refine hBack (v + 1#64) (storeMem ml' i32 (dstPtr + v * 4#64) mv) (by omega)
-            ⟨dsL.set v.toNat mv, by omega, by simp [hdsLen], fun k hk => ?_,
-              by framecalc using hml1⟩
+            ⟨dsL.set v.toNat mv, by omega, by simp [hdsLen], fun k hk => ?_, fperm% hml1⟩
           by_cases hkv : k < v.toNat
           · rw [List.getElem_set_ne (by omega)]; exact hpref k hkv
           · have hkEq : k = v.toNat := by omega
@@ -169,7 +167,7 @@ theorem mpoly_exp_lcm_wp (Γ : Env) :
               mpolyExpLcm_getElem ea eb (hla.trans hlb.symm) k (by omega)]
         rw [hdsEq] at hml
         exact hQ ml hml
-    · wp_unfold
+    · fsteps_straight
       exact hJ 0#64 m ⟨old, Nat.zero_le _, hlo, fun _ hk => absurd hk (Nat.not_lt_zero _), hm⟩
 
 theorem mpoly_exp_disjoint_wp (Γ : Env) :
@@ -185,7 +183,7 @@ theorem mpoly_exp_disjoint_wp (Γ : Env) :
       fbranch hlt hge
       · omega
       · simpa [mpolyExpDisjoint] using hQ
-    · wp_unfold; exact hJ 0#64 m ⟨rfl, rfl⟩
+    · fsteps_straight; exact hJ 0#64 m ⟨rfl, rfl⟩
   · simp only [optExpArrayAt, hnv0, ↓reduceIte] at hm
     fwhile_vars (μ := fun v => nvars.toNat - v.toNat)
       (inv := fun v ml =>
@@ -195,10 +193,10 @@ theorem mpoly_exp_disjoint_wp (Γ : Env) :
       fbranch hvlt hvge
       · have hlda : loadVal ml i32 (aPtr + v * 4#64) =
             some ((ea.map (BitVec.ofNat 32))[v.toNat]'(by simp [hla]; omega)) :=
-          array32_load_idx (by simp [hla]; omega) (by framecalc using hm)
+          array32_load_idx (by simp [hla]; omega) (fperm% hm)
         have hldb : loadVal ml i32 (bPtr + v * 4#64) =
             some ((eb.map (BitVec.ofNat 32))[v.toNat]'(by simp [hlb]; omega)) :=
-          array32_load_idx (by simp [hlb]; omega) (by framecalc using hm)
+          array32_load_idx (by simp [hlb]; omega) (fperm% hm)
         let av : BitVec 32 := BitVec.ofNat 32 (ea[v.toNat]'(by omega))
         let bv : BitVec 32 := BitVec.ofNat 32 (eb[v.toNat]'(by omega))
         have hav : av.toNat = ea[v.toNat]'(by omega) := by
@@ -218,16 +216,16 @@ theorem mpoly_exp_disjoint_wp (Γ : Env) :
         have hJ1 : (ea[v.toNat]'(by omega) = 0 ∨ eb[v.toNat]'(by omega) = 0) → Js.1 () ml := by
           intro hdisj
           apply hJs.1 () ml
-          wp_unfold
+          fsteps_straight
           refine hBack (v + 1#64) ml (by omega) ⟨rfl, by omega, fun k hk => ?_⟩
           by_cases hkv : k < v.toNat
           · exact hpref k hkv
           · have hkEq : k = v.toNat := by omega
             subst hkEq
             exact hdisj
-        wp_unfold; refine ⟨av, hlda', ?_⟩
+        fsteps_straight; refine ⟨av, hlda', ?_⟩
         fbranch haNz haZ
-        · refine ⟨bv, hldb', ?_⟩
+        · fsteps_straight; refine ⟨bv, hldb', ?_⟩
           fbranch hbNz hbZ
           · have hfalse : mpolyExpDisjoint ea eb = false := by
               cases hd : mpolyExpDisjoint ea eb with
@@ -248,7 +246,8 @@ theorem mpoly_exp_disjoint_wp (Γ : Env) :
           exact ⟨hla.trans hlb.symm, fun k h1 h2 => hpref k (by omega)⟩
         simp only [htrue, ↓reduceIte] at hQ
         exact hQ
-    · wp_unfold; exact hJ 0#64 m ⟨rfl, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+    · fsteps_straight
+      exact hJ 0#64 m ⟨rfl, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
 
 #assert_std3 mpoly_exp_lcm_wp
 #assert_std3 mpoly_exp_disjoint_wp

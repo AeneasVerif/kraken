@@ -62,6 +62,16 @@ open LeanQbe.T.Examples.Flint.Src.NmodVec
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
 /-! ## Private Byte/Word Buffer & Pointer Helpers -/
 
 private theorem toNat_mod8_of_and7 {x : BitVec 64} (h : x &&& 7#64 = 0#64) : x.toNat % 8 = 0 := by
@@ -339,11 +349,10 @@ theorem flint_nmod_exec_wp (Γ : Env)
       (bytes inPtr inBs ⋆ bytes auxPtr auxBs ⋆ bytes outPtr outBs' ⋆ R) m' → Q (0#64, ()) m' :=
     fun outBs' m' hl hm' => hQ 0#64 outBs' m' hl (Or.inl rfl) (fun h => absurd h (by decide)) hm'
   dsimp only [Func.wp, flint_nmod_exec, flint_nmod_exec_body]
-  wp_unfold
   -- Alignment checks (`(in_len & 7) != 0 || (aux_len & 7) != 0 || (out_len & 7) != 0`)
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun hinA => ?_⟩
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun hauxA => ?_⟩
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun houtA => ?_⟩
+  fguard_ok (hret0 outBs m rfl hm) => hinA
+  fguard_ok (hret0 outBs m rfl hm) => hauxA
+  fguard_ok (hret0 outBs m rfl hm) => houtA
   obtain ⟨inWs, hinWsL, hinWsB⟩ := exists_words64_of_and7 hinL hinA
   obtain ⟨auxWs, hauxWsL, hauxWsB⟩ := exists_words64_of_and7 hauxL hauxA
   obtain ⟨outWs, houtWsL, houtWsB⟩ := exists_words64_of_and7 houtL houtA
@@ -368,25 +377,20 @@ theorem flint_nmod_exec_wp (Γ : Env)
   have hauxWTo : (auxLen >>> 3).toNat = auxWs.length := by rw [toNat_shr3_fl, hauxWsL]
   have houtWTo : (outLen >>> 3).toNat = outWs.length := by rw [toNat_shr3_fl, houtWsL]
   -- Length header checks (`in_words < 3 || out_words < 4`)
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun hinGe3 => ?_⟩
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun houtGe4 => ?_⟩
-  have h3in : 3 ≤ inWs.length := by
-    have : ¬ (inLen >>> 3).toNat < 3 := by simpa [BitVec.ult] using hinGe3
-    omega
-  have h4out : 4 ≤ outWs.length := by
-    have : ¬ (outLen >>> 3).toNat < 4 := by simpa [BitVec.ult] using houtGe4
-    omega
+  fguard_ok (hret0 outBs m rfl hm) => hinGe3
+  fguard_ok (hret0 outBs m rfl hm) => houtGe4
+  have h3in : 3 ≤ inWs.length := by omega
+  have h4out : 4 ≤ outWs.length := by omega
   -- Load `op = in_w[0]`, `n = in_w[1]`
   have hLdOp : loadVal m i64 (inPtr + 0 * 8) = some (inWs[0]'(by omega)) :=
     loadVal_array64 (m := m) (a := inPtr) (xs := inWs) (i := 0)
-      (R := array64 auxPtr auxWs ⋆ array64 outPtr outWs ⋆ R) (by omega) (by framecalc using hmArr)
+      (R := array64 auxPtr auxWs ⋆ array64 outPtr outWs ⋆ R) (by omega) (fperm% hmArr)
   have hLdN : loadVal m i64 (inPtr + 8#64) = some (inWs[1]'(by omega)) :=
     loadVal_array64 (m := m) (a := inPtr) (xs := inWs) (i := 1)
-      (R := array64 auxPtr auxWs ⋆ array64 outPtr outWs ⋆ R) (by omega) (by framecalc using hmArr)
-  refine ⟨inWs[0]'(by omega), hLdOp, ?_⟩
-  refine ⟨inWs[1]'(by omega), hLdN, ?_⟩
+      (R := array64 auxPtr auxWs ⋆ array64 outPtr outWs ⋆ R) (by omega) (fperm% hmArr)
+  fsteps_straight; refine wp_ld hLdOp ?_; fsteps_straight; refine wp_ld hLdN ?_
   -- `if (n == 0) return 0;`
-  refine ⟨fun _ => hret0 outBs m rfl hm, fun hnNz => ?_⟩
+  fguard_ok (hret0 outBs m rfl hm) => hnNz
   let n := inWs[1]'(by omega)
   have hnPos : 0 < n.toNat := Nat.pos_of_ne_zero fun h0 => hnNz (BitVec.eq_of_toNat_eq h0)
   -- Split `outWs` into `outPre` (`outWs.length - 3` words) and `outTail` (`3` words for `nmod_t`)
@@ -401,14 +405,13 @@ theorem flint_nmod_exec_wp (Γ : Env)
     have hs := array64_split_tail3 outPtr outWs (by omega) houtFit
     rw [← hmodPtrEq] at hs
     rw [hs] at hmArr
-    framecalc using hmArr
+    fperm hmArr
   -- Call `nmod_init(mod, n)`
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hInit _ m _ X ⟨outTail,
     array64 outPtr outPre ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R,
     hnPos, by simp [outTail]; omega, hmSplit, ?_⟩
   intro m1 hm1
-  wp_unfold
   -- Helper to rejoin `outPre'` + `NmodCtxAt` back to `bytes outPtr outBs'` and discharge `Q`
   have hrejoin0 : ∀ (outPre' : List (BitVec 64)) (m' : Mem 64),
       outPre'.length = outWs.length - 3 →
@@ -422,11 +425,11 @@ theorem flint_nmod_exec_wp (Γ : Env)
       have ha := array64_append outPtr outPre' tail'
       rw [hlen', ← hmodPtrEq] at ha
       have h1 : ((array64 outPtr outPre' ⋆ array64 modPtr tail') ⋆
-          (array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m' := by framecalc using hmTail
+          (array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m' := fperm% hmTail
       rw [← ha] at h1
-      framecalc using h1
+      fperm h1
     exact hret0Arr (outPre' ++ tail') m' (by simp [hlen', htailL]; omega)
-      (by framecalc using hjoin)
+      (fperm% hjoin)
   have hrejoin1 : ∀ (outPre' : List (BitVec 64)) (m' : Mem 64),
       outPre'.length = outWs.length - 3 →
       (NmodCtxAt modPtr n ⋆
@@ -443,9 +446,9 @@ theorem flint_nmod_exec_wp (Γ : Env)
       have ha := array64_append outPtr outPre' tail'
       rw [hlen', ← hmodPtrEq] at ha
       have h1 : ((array64 outPtr outPre' ⋆ array64 modPtr tail') ⋆
-          (array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m' := by framecalc using hmTail
+          (array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m' := fperm% hmTail
       rw [← ha] at h1
-      framecalc using h1
+      fperm h1
     refine hQ 1#64 (bytesOf (t := i64) outWs') m'
       (by rw [bytesOf_len64, ← houtWsB, bytesOf_len64, houtL']) (Or.inr rfl)
       (fun _ => ⟨inWs, auxWs, outWs', hinWsB, hauxWsB, rfl, hval tail' htailL⟩) ?_
@@ -455,47 +458,41 @@ theorem flint_nmod_exec_wp (Γ : Env)
   have houtPreL : outPre.length = outWs.length - 3 := by simp [outPre]
   -- Dispatch on `op` (`0..4`)
   -- Op 0: `FLINT_NMOD_OP_POW`
-  refine ⟨fun hopPow => ?_, fun hnePow => ?_⟩
-  · refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hinGe4 => ?_⟩
-    have h4in : 4 ≤ inWs.length := by
-      have : ¬ (inLen >>> 3).toNat < 4 := by simpa [BitVec.ult] using hinGe4
-      omega
+  fguard => hopPow hnePow
+  · fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hinGe4
+    have h4in : 4 ≤ inWs.length := by omega
     have hLdA : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
-      loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (by framecalc using hm1)
+      loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (fperm% hm1)
     have hLdE : loadVal m1 i64 (inPtr + 24#64) = some (inWs[3]'(by omega)) :=
-      loadVal_array64 (a := inPtr) (xs := inWs) (i := 3) (by omega) (by framecalc using hm1)
-    refine ⟨inWs[2]'(by omega), hLdA, ?_⟩
-    refine ⟨inWs[3]'(by omega), hLdE, ?_⟩
-    refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun haLt => ?_⟩
-    have haLtN : (inWs[2]'(by omega)).toNat < n.toNat := by simpa [BitVec.ule] using haLt
+      loadVal_array64 (a := inPtr) (xs := inWs) (i := 3) (by omega) (fperm% hm1)
+    fsteps_straight; refine wp_ld hLdA ?_; fsteps_straight; refine wp_ld hLdE ?_
+    fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => haLtN
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hPow _ m1 _ X ⟨n, array64 outPtr outPre ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R,
       haLtN, hm1, ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     let resW := BitVec.ofNat 64
       (nmodPowRef (inWs[2]'(by omega)).toNat (inWs[3]'(by omega)).toNat n.toNat)
     have hprePos : 0 < outPre.length := by simp [outPre]; omega
     have hst := store_array64 (m := m1) (a := outPtr) (xs := outPre) (i := 0) (v := resW)
       (R := NmodCtxAt modPtr n ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)
-      hprePos (by framecalc using hm1)
+      hprePos (fperm% hm1)
     have hst0 : storeOk m1 i64 (outPtr + 0 * 8) := hst.1
     have hstM : (NmodCtxAt modPtr n ⋆
         (array64 outPtr (outPre.set 0 resW) ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R))
         (storeMem m1 i64 (outPtr + 0 * 8) resW) := by
-      have h := hst.2; framecalc using h
-    refine ⟨hst0, hrejoin1 (outPre.set 0 resW) _ (by simp [houtPreL]) hstM
-      fun tail' htailL => nmod_exec_valid_pow hnPos h4in hprePos htailL hopPow rfl haLtN rfl⟩
+      have h := hst.2; rw [show BitVec.ofNat 64 (8 * 0) = 0 * 8 by decide] at h; fperm h
+    refine wp_st hst0 ?_; fsteps_straight
+    exact hrejoin1 (outPre.set 0 resW) _ (by simp [houtPreL]) hstM
+      fun tail' htailL => nmod_exec_valid_pow hnPos h4in hprePos htailL hopPow rfl haLtN rfl
   -- Op 1: `FLINT_NMOD_OP_GCDINV`
-  · refine ⟨fun hopGcd => ?_, fun hneGcd => ?_⟩
-    · refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun houtGe5 => ?_⟩
-      have h5out : 5 ≤ outWs.length := by
-        have : ¬ (outLen >>> 3).toNat < 5 := by simpa [BitVec.ult] using houtGe5
-        omega
+  · fguard => hopGcd hneGcd
+    · fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => houtGe5
+      have h5out : 5 ≤ outWs.length := by omega
       have hLdA : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
-        loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (by framecalc using hm1)
-      refine ⟨inWs[2]'(by omega), hLdA, ?_⟩
-      refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun haLt => ?_⟩
-      have haLtN : (inWs[2]'(by omega)).toNat < n.toNat := by simpa [BitVec.ule] using haLt
+        loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (fperm% hm1)
+      fsteps_straight; refine wp_ld hLdA ?_
+      fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => haLtN
       have hpreGe2 : 2 ≤ outPre.length := by simp [outPre]; omega
       -- Split `outPre` into `[w0, w1] ++ outPre.drop 2` to expose `cell (outPtr + 8) w1`
       obtain ⟨w0, w1, rest, houtEq⟩ : ∃ w0 w1 rest, outPre = w0 :: w1 :: rest := by
@@ -515,13 +512,13 @@ theorem flint_nmod_exec_wp (Γ : Env)
           rw [show outPtr + 0 * 8 = outPtr by simp, show outPtr + 1 * 8 = outPtr + 8 by simp,
             show (8 : BitVec 64) + 8 = 16#64 by decide]
         rw [ha] at hm1
-        framecalc using hm1
+        fperm hm1
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hGcd _ m1 _ X ⟨w1, _, hnPos, haLtN, hmCell, ?_⟩
       intro s m2 hsLt hsBez hm2
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       let gW := BitVec.ofNat 64 (Nat.gcd (inWs[2]'(by omega)).toNat n.toNat)
-      obtain ⟨hok, hm3⟩ := store_cell gW (by decide) (by framecalc using hm2 :
+      obtain ⟨hok, hm3⟩ := store_cell gW (by decide) (fperm% hm2 :
         (cell (t := i64) (outPtr + 0 * 8) w0 ⋆
           (cell (t := i64) (outPtr + 1 * 8) s ⋆ array64 (outPtr + 16#64) rest ⋆
             NmodCtxAt modPtr n ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m2)
@@ -535,41 +532,40 @@ theorem flint_nmod_exec_wp (Γ : Env)
           dsimp only [outPre']; simp only [array64, cell64_eq_cell_i64, BitVec.add_assoc]
           rw [show outPtr + 0 * 8 = outPtr by simp, show outPtr + 1 * 8 = outPtr + 8 by simp,
             show (8 : BitVec 64) + 8 = 16#64 by decide]
-        rw [ha]; framecalc using hm3
-      refine ⟨hok, hrejoin1 outPre' _ (by
+        rw [ha]; fperm hm3
+      refine wp_st hok ?_; fsteps_straight
+      exact hrejoin1 outPre' _ (by
         have : outPre'.length = outPre.length := by simp [outPre', houtEq]
         rw [this, houtPreL]) hrepack
         fun tail' htailL =>
-          nmod_exec_valid_gcdinv hnPos h3in htailL hopGcd rfl haLtN rfl hsLt hsBez⟩
+          nmod_exec_valid_gcdinv hnPos h3in htailL hopGcd rfl haLtN rfl hsLt hsBez
     -- Op 2: `FLINT_NMOD_OP_VEC_DOT`
-    · refine ⟨fun hopDot => ?_, fun hneDot => ?_⟩
+    · fguard => hopDot hneDot
       · have hLdLen : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
-          loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (by framecalc using hm1)
-        refine ⟨inWs[2]'(by omega), hLdLen, ?_⟩
+          loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (fperm% hm1)
+        fsteps_straight; refine wp_ld hLdLen ?_
         let len := inWs[2]'(by omega)
         have hinSub3 : (inLen >>> 3 - 3#64).toNat = inWs.length - 3 := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 3 ≤ (inLen >>> 3).toNat; omega),
             hinWTo]; rfl
-        refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenIn => ?_⟩
-        refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenAux => ?_⟩
+        fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenIn
+        fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenAux
         have hlenInN : len.toNat ≤ inWs.length - 3 := by
-          have : ¬ (inLen >>> 3 - 3#64).toNat < len.toNat := by simpa [BitVec.ult] using hlenIn
-          omega
+          change len.toNat ≤ (inLen >>> 3 - 3#64).toNat at hlenIn; omega
         have hlenAuxN : len.toNat ≤ auxWs.length := by
-          have : ¬ (auxLen >>> 3).toNat < len.toNat := by simpa [BitVec.ult] using hlenAux
-          omega
+          change len.toNat ≤ (auxLen >>> 3).toNat at hlenAux; omega
         have hinSplit : array64 inPtr inWs =
             (array64 inPtr (inWs.take 3) ⋆ array64 (inPtr + 3 * 8) (inWs.drop 3)) :=
           array64_split inPtr inWs 3 h3in hinFit
         -- `flint_vec_lt(v1, len, n)`
-        apply wp_call_of_spec; dsimp only [vals, Arg.val]
+        fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hLt _ m1 _ X ⟨inWs.drop 3,
           NmodCtxAt modPtr n ⋆ array64 outPtr outPre ⋆ array64 inPtr (inWs.take 3) ⋆
             array64 auxPtr auxWs ⋆ R,
-          by simp; omega, by rw [hinSplit] at hm1; framecalc using hm1, ?_⟩
+          by simp; omega, by rw [hinSplit] at hm1; fperm hm1, ?_⟩
         intro rc1 hrc1 hiff1
-        dsimp only; wp_unfold
-        refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hrc1Nz => ?_⟩
+        dsimp only
+        fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hrc1Nz
         have hrc1Eq : rc1 = 1#64 := by
           rcases hrc1 with rfl | rfl
           · exact absurd rfl hrc1Nz
@@ -579,10 +575,10 @@ theorem flint_nmod_exec_wp (Γ : Env)
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hLt _ m1 _ X ⟨auxWs,
           NmodCtxAt modPtr n ⋆ array64 outPtr outPre ⋆ array64 inPtr inWs ⋆ R,
-          hlenAuxN, by framecalc using hm1, ?_⟩
+          hlenAuxN, fperm% hm1, ?_⟩
         intro rc2 hrc2 hiff2
-        dsimp only; wp_unfold
-        refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hrc2Nz => ?_⟩
+        dsimp only
+        fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hrc2Nz
         have hrc2Eq : rc2 = 1#64 := by
           rcases hrc2 with rfl | rfl
           · exact absurd rfl hrc2Nz
@@ -592,28 +588,29 @@ theorem flint_nmod_exec_wp (Γ : Env)
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hDot _ m1 _ X ⟨inWs.drop 3, auxWs, n,
           array64 outPtr outPre ⋆ array64 inPtr (inWs.take 3) ⋆ R,
-          by simp; omega, hlenAuxN, by rw [hinSplit] at hm1; framecalc using hm1, ?_⟩
-        dsimp only; wp_unfold
+          by simp; omega, hlenAuxN, by rw [hinSplit] at hm1; fperm hm1, ?_⟩
+        dsimp only; fsteps_straight
         let resW := BitVec.ofNat 64
           (nmodVecDotRef n.toNat (wordsToNat ((inWs.drop 3).take len.toNat))
             (wordsToNat (auxWs.take len.toNat)))
         have hprePos : 0 < outPre.length := by rw [houtPreL]; omega
         have hst := store_array64 (m := m1) (a := outPtr) (xs := outPre) (i := 0) (v := resW)
           (R := NmodCtxAt modPtr n ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)
-          hprePos (by framecalc using hm1)
+          hprePos (fperm% hm1)
         have hst0 : storeOk m1 i64 (outPtr + 0 * 8) := hst.1
         have hstM : (NmodCtxAt modPtr n ⋆
             (array64 outPtr (outPre.set 0 resW) ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R))
             (storeMem m1 i64 (outPtr + 0 * 8) resW) := by
-          have h := hst.2; framecalc using h
-        refine ⟨hst0, hrejoin1 (outPre.set 0 resW) _ (by simp [houtPreL]) hstM
+          have h := hst.2; rw [show BitVec.ofNat 64 (8 * 0) = 0 * 8 by decide] at h; fperm h
+        refine wp_st hst0 ?_; fsteps_straight
+        exact hrejoin1 (outPre.set 0 resW) _ (by simp [houtPreL]) hstM
           fun tail' htailL => nmod_exec_valid_vec_dot hnPos h3in hprePos htailL hopDot rfl rfl
-            hlenInN hlenAuxN hv1Lt hv2Lt rfl⟩
+            hlenInN hlenAuxN hv1Lt hv2Lt rfl
       -- Op 3: `FLINT_NMOD_OP_VEC_ADD`
-      · refine ⟨fun hopAdd => ?_, fun hneAdd => ?_⟩
+      · fguard => hopAdd hneAdd
         · have hLdLen : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
-            loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (by framecalc using hm1)
-          refine ⟨inWs[2]'(by omega), hLdLen, ?_⟩
+            loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (fperm% hm1)
+          fsteps_straight; refine ⟨inWs[2]'(by omega), hLdLen, ?_⟩
           let len := inWs[2]'(by omega)
           have hinSub3 : (inLen >>> 3 - 3#64).toNat = inWs.length - 3 := by
             rw [BitVec.toNat_sub_of_le
@@ -621,47 +618,44 @@ theorem flint_nmod_exec_wp (Γ : Env)
           have houtSub3 : (outLen >>> 3 - 3#64).toNat = outWs.length - 3 := by
             rw [BitVec.toNat_sub_of_le
               (by rw [BitVec.le_def]; change 3 ≤ (outLen >>> 3).toNat; omega), houtWTo]; rfl
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenIn => ?_⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenAux => ?_⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenOut => ?_⟩
+          fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenIn
+          fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenAux
+          fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenOut
           have hlenInN : len.toNat ≤ inWs.length - 3 := by
-            have : ¬ (inLen >>> 3 - 3#64).toNat < len.toNat := by simpa [BitVec.ult] using hlenIn
-            omega
+            change len.toNat ≤ (inLen >>> 3 - 3#64).toNat at hlenIn; omega
           have hlenAuxN : len.toNat ≤ auxWs.length := by
-            have : ¬ (auxLen >>> 3).toNat < len.toNat := by simpa [BitVec.ult] using hlenAux
-            omega
+            change len.toNat ≤ (auxLen >>> 3).toNat at hlenAux; omega
           have hlenOutN : len.toNat ≤ outWs.length - 3 := by
-            have : ¬ (outLen >>> 3 - 3#64).toNat < len.toNat := by simpa [BitVec.ult] using hlenOut
-            omega
+            change len.toNat ≤ (outLen >>> 3 - 3#64).toNat at hlenOut; omega
           have hinSplit : array64 inPtr inWs =
               (array64 inPtr (inWs.take 3) ⋆ array64 (inPtr + 3 * 8) (inWs.drop 3)) :=
             array64_split inPtr inWs 3 h3in hinFit
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]
+          fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
           refine hLt _ m1 _ X ⟨inWs.drop 3,
             NmodCtxAt modPtr n ⋆ array64 outPtr outPre ⋆ array64 inPtr (inWs.take 3) ⋆
               array64 auxPtr auxWs ⋆ R,
-            by simp; omega, by rw [hinSplit] at hm1; framecalc using hm1, ?_⟩
+            by simp; omega, by rw [hinSplit] at hm1; fperm hm1, ?_⟩
           intro rc1 hrc1 hiff1
-          dsimp only; wp_unfold
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hrc1Nz => ?_⟩
+          dsimp only
+          fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hrc1Nz
           have hv1Lt := hiff1.mp (by rcases hrc1 with rfl | rfl; exact absurd rfl hrc1Nz; rfl)
           apply wp_call_of_spec; dsimp only [vals, Arg.val]
           refine hLt _ m1 _ X ⟨auxWs,
             NmodCtxAt modPtr n ⋆ array64 outPtr outPre ⋆ array64 inPtr inWs ⋆ R,
-            hlenAuxN, by framecalc using hm1, ?_⟩
+            hlenAuxN, fperm% hm1, ?_⟩
           intro rc2 hrc2 hiff2
-          dsimp only; wp_unfold
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hrc2Nz => ?_⟩
+          dsimp only
+          fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hrc2Nz
           have hv2Lt := hiff2.mp (by rcases hrc2 with rfl | rfl; exact absurd rfl hrc2Nz; rfl)
           apply wp_call_of_spec; dsimp only [vals, Arg.val]
           refine hAdd _ m1 _ X ⟨outPre, inWs.drop 3, auxWs, n,
             array64 inPtr (inWs.take 3) ⋆ R,
             by rw [houtPreL]; exact hlenOutN, by simp; omega, hlenAuxN, hv1Lt, hv2Lt,
-            by rw [hinSplit] at hm1; framecalc using hm1, ?_⟩
+            by rw [hinSplit] at hm1; fperm hm1, ?_⟩
           intro m2
           dsimp only
           intro hm2
-          wp_unfold
+          fsteps_straight
           let addRes := natToWords (nmodVecAddRef n.toNat
             (wordsToNat ((inWs.drop 3).take len.toNat)) (wordsToNat (auxWs.take len.toNat)))
           let outPre' := addRes ++ outPre.drop len.toNat
@@ -678,78 +672,70 @@ theorem flint_nmod_exec_wp (Γ : Env)
           have hm2' : (NmodCtxAt modPtr n ⋆
               (array64 outPtr outPre' ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m2 := by
             have h1 : ((array64 inPtr (inWs.take 3) ⋆ array64 (inPtr + 3 * 8) (inWs.drop 3)) ⋆
-                (NmodCtxAt modPtr n ⋆ array64 outPtr outPre' ⋆ array64 auxPtr auxWs ⋆ R)) m2 := by
-              framecalc using hm2
+                (NmodCtxAt modPtr n ⋆ array64 outPtr outPre' ⋆ array64 auxPtr auxWs ⋆ R)) m2 :=
+              fperm% hm2
             rw [← hinSplit] at h1
-            framecalc using h1
+            fperm h1
           refine hrejoin1 outPre' m2 (by simp [outPre', haddLen, houtPreL]; omega) hm2'
             fun tail' htailL => nmod_exec_valid_vec_add hnPos h3in (by rw [houtPreL]; omega)
               htailL hopAdd rfl rfl hlenInN hlenAuxN (by rw [houtPreL]; exact hlenOutN) hv1Lt hv2Lt
         -- Op 4: `FLINT_NMOD_OP_VEC_SHOUP`
-        · refine ⟨fun hopShoup => ?_, fun _ => hrejoin0 outPre m1 houtPreL hm1⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hinGe4 => ?_⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hnLe63 => ?_⟩
-          have h4in : 4 ≤ inWs.length := by
-            have : ¬ (inLen >>> 3).toNat < 4 := by simpa [BitVec.ult] using hinGe4
-            omega
-          have hnLe63N : n.toNat ≤ 2 ^ 63 := by
-            have : ¬ (0x8000000000000000#64 : BitVec 64).toNat < n.toNat := by
-              simpa [BitVec.ult] using hnLe63
-            change ¬ 2 ^ 63 < n.toNat at this; omega
-          have hLdLen : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
-            loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (by framecalc using hm1)
-          have hLdC : loadVal m1 i64 (inPtr + 24#64) = some (inWs[3]'(by omega)) :=
-            loadVal_array64 (a := inPtr) (xs := inWs) (i := 3) (by omega) (by framecalc using hm1)
-          refine ⟨inWs[2]'(by omega), hLdLen, ?_⟩
-          refine ⟨inWs[3]'(by omega), hLdC, ?_⟩
-          let len := inWs[2]'(by omega)
-          let c := inWs[3]'(by omega)
-          have hinSub4 : (inLen >>> 3 - 4#64).toNat = inWs.length - 4 := by
-            rw [BitVec.toNat_sub_of_le
-              (by rw [BitVec.le_def]; change 4 ≤ (inLen >>> 3).toNat; omega), hinWTo]; rfl
-          have houtSub3 : (outLen >>> 3 - 3#64).toNat = outWs.length - 3 := by
-            rw [BitVec.toNat_sub_of_le
-              (by rw [BitVec.le_def]; change 3 ≤ (outLen >>> 3).toNat; omega), houtWTo]; rfl
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hcLt => ?_⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenIn => ?_⟩
-          refine ⟨fun _ => hrejoin0 outPre m1 houtPreL hm1, fun hlenOut => ?_⟩
-          have hcLtN : c.toNat < n.toNat := by simpa [BitVec.ule] using hcLt
-          have hlenInN : len.toNat ≤ inWs.length - 4 := by
-            have : ¬ (inLen >>> 3 - 4#64).toNat < len.toNat := by simpa [BitVec.ult] using hlenIn
-            omega
-          have hlenOutN : len.toNat ≤ outWs.length - 3 := by
-            have : ¬ (outLen >>> 3 - 3#64).toNat < len.toNat := by simpa [BitVec.ult] using hlenOut
-            omega
-          have hinSplit : array64 inPtr inWs =
-              (array64 inPtr (inWs.take 4) ⋆ array64 (inPtr + 4 * 8) (inWs.drop 4)) :=
-            array64_split inPtr inWs 4 h4in hinFit
-          apply wp_call_of_spec; dsimp only [vals, Arg.val]
-          refine hShoup _ m1 _ X ⟨outPre, inWs.drop 4, n,
-            array64 inPtr (inWs.take 4) ⋆ array64 auxPtr auxWs ⋆ R,
-            by rw [houtPreL]; exact hlenOutN, by simp; omega, hnLe63N, hcLtN,
-            by rw [hinSplit] at hm1; framecalc using hm1, ?_⟩
-          intro m2
-          dsimp only
-          intro hm2
-          wp_unfold
-          let sRes := natToWords (nmodVecScalarMulRef n.toNat c.toNat
-            (wordsToNat ((inWs.drop 4).take len.toNat)))
-          let outPre' := sRes ++ outPre.drop len.toNat
-          have hsLen : sRes.length = len.toNat := by
-            dsimp only [sRes, natToWords]
-            rw [List.length_map, nmodVecScalarMulRef_length]
-            simp [wordsToNat, List.length_take]; omega
-          have hm2' : (NmodCtxAt modPtr n ⋆
-              (array64 outPtr outPre' ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m2 := by
-            have h1 : ((array64 inPtr (inWs.take 4) ⋆ array64 (inPtr + 4 * 8) (inWs.drop 4)) ⋆
-                (NmodCtxAt modPtr n ⋆ array64 outPtr outPre' ⋆ array64 auxPtr auxWs ⋆ R)) m2 := by
-              framecalc using hm2
-            rw [← hinSplit] at h1
-            framecalc using h1
-          refine hrejoin1 outPre' m2 (by simp [outPre', hsLen, houtPreL]; omega) hm2'
-            fun tail' htailL => nmod_exec_valid_vec_shoup hnPos hnLe63N h4in
-              (by rw [houtPreL]; omega) htailL hopShoup rfl rfl rfl hcLtN hlenInN
-              (by rw [houtPreL]; exact hlenOutN)
+        · fguard => hopShoup _
+          · fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hinGe4
+            fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hnLe63
+            have h4in : 4 ≤ inWs.length := by omega
+            have hnLe63N : n.toNat ≤ 2 ^ 63 := hnLe63
+            have hLdLen : loadVal m1 i64 (inPtr + 16#64) = some (inWs[2]'(by omega)) :=
+              loadVal_array64 (a := inPtr) (xs := inWs) (i := 2) (by omega) (fperm% hm1)
+            have hLdC : loadVal m1 i64 (inPtr + 24#64) = some (inWs[3]'(by omega)) :=
+              loadVal_array64 (a := inPtr) (xs := inWs) (i := 3) (by omega) (fperm% hm1)
+            fsteps_straight; refine wp_ld hLdLen ?_; fsteps_straight; refine wp_ld hLdC ?_
+            let len := inWs[2]'(by omega)
+            let c := inWs[3]'(by omega)
+            have hinSub4 : (inLen >>> 3 - 4#64).toNat = inWs.length - 4 := by
+              rw [BitVec.toNat_sub_of_le
+                (by rw [BitVec.le_def]; change 4 ≤ (inLen >>> 3).toNat; omega), hinWTo]; rfl
+            have houtSub3 : (outLen >>> 3 - 3#64).toNat = outWs.length - 3 := by
+              rw [BitVec.toNat_sub_of_le
+                (by rw [BitVec.le_def]; change 3 ≤ (outLen >>> 3).toNat; omega), houtWTo]; rfl
+            fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hcLtN
+            fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenIn
+            fguard_ok (hrejoin0 outPre m1 houtPreL hm1) => hlenOut
+            have hlenInN : len.toNat ≤ inWs.length - 4 := by
+              change len.toNat ≤ (inLen >>> 3 - 4#64).toNat at hlenIn; omega
+            have hlenOutN : len.toNat ≤ outWs.length - 3 := by
+              change len.toNat ≤ (outLen >>> 3 - 3#64).toNat at hlenOut; omega
+            have hinSplit : array64 inPtr inWs =
+                (array64 inPtr (inWs.take 4) ⋆ array64 (inPtr + 4 * 8) (inWs.drop 4)) :=
+              array64_split inPtr inWs 4 h4in hinFit
+            fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
+            refine hShoup _ m1 _ X ⟨outPre, inWs.drop 4, n,
+              array64 inPtr (inWs.take 4) ⋆ array64 auxPtr auxWs ⋆ R,
+              by rw [houtPreL]; exact hlenOutN, by simp; omega, hnLe63N, hcLtN,
+              by rw [hinSplit] at hm1; fperm hm1, ?_⟩
+            intro m2
+            dsimp only
+            intro hm2
+            fsteps_straight
+            let sRes := natToWords (nmodVecScalarMulRef n.toNat c.toNat
+              (wordsToNat ((inWs.drop 4).take len.toNat)))
+            let outPre' := sRes ++ outPre.drop len.toNat
+            have hsLen : sRes.length = len.toNat := by
+              dsimp only [sRes, natToWords]
+              rw [List.length_map, nmodVecScalarMulRef_length]
+              simp [wordsToNat, List.length_take]; omega
+            have hm2' : (NmodCtxAt modPtr n ⋆
+                (array64 outPtr outPre' ⋆ array64 inPtr inWs ⋆ array64 auxPtr auxWs ⋆ R)) m2 := by
+              have h1 : ((array64 inPtr (inWs.take 4) ⋆ array64 (inPtr + 4 * 8) (inWs.drop 4)) ⋆
+                  (NmodCtxAt modPtr n ⋆ array64 outPtr outPre' ⋆ array64 auxPtr auxWs ⋆ R)) m2 :=
+                fperm% hm2
+              rw [← hinSplit] at h1
+              fperm h1
+            refine hrejoin1 outPre' m2 (by simp [outPre', hsLen, houtPreL]; omega) hm2'
+              fun tail' htailL => nmod_exec_valid_vec_shoup hnPos hnLe63N h4in
+                (by rw [houtPreL]; omega) htailL hopShoup rfl rfl rfl hcLtN hlenInN
+                (by rw [houtPreL]; exact hlenOutN)
+          · fsteps_straight; exact hrejoin0 outPre m1 houtPreL hm1
 
 /-! ## 2. Closed `ModuleOk` (`30` Functions, `0` Externs, `0` Exits) & `QbeUnit` -/
 
@@ -938,7 +924,7 @@ theorem flintNmod_callSpec (scrLen : Nat := 4096) :
       by simpa [bytes] using hm, ?_⟩
     intro rc outBs' m' houtL' hrc hok hm'
     refine ⟨outBs', bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R,
-      by simpa using houtL', by simpa [bytes] using (by framecalc using hm' :
+      by simpa using houtL', by simpa [bytes] using (fperm% hm' :
         (bytes ps outBs' ⋆ (bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ R)) m'), hrc, fun hr => ?_⟩
     obtain ⟨inWs, auxWs, outWs, h1', h2', h3', hv⟩ := hok hr
     exact ⟨hi, by simp, inWs, auxWs, outWs, h1', h2', h3', hv⟩
