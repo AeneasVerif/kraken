@@ -70,6 +70,20 @@ LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelFac
 LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DCertMod_ok
 LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DUnit
 
+# Live Silicon uv_loops_ok & hBvhModels Discharge Bridge (LiveUvBvhBridge.lean, 17/17 #assert_std3, bad=0)
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.dcel2d_check_all_discharges_uv_loops_ok
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_face_entry_ok
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.convexComb_inBox3
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_plane
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_cylinder
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_cone
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_sphere
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_torus
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_hyperboloid
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_bezier
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_hBvhModels_discharge_of_face_boxes
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_bvh_discharge_bundle
+
 # Phase 3a Universal Arb-Filtered Qqbar Geometry & Knife-Edge Curvature-Jet Sector Ordering
 # (all 23 fns + 349-fn brepQqbarGeomUnit carry in-file #assert_std3; headlines below are audit_axioms --strict-std3 bad=0)
 LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_vec2_eq_wp
