@@ -881,10 +881,10 @@ private theorem cells64_at_bytes64 (base : BitVec 64) (ws : List (BitVec 64))
 
 /-- Contiguous 208-byte concrete finite `Mem 64` at `0x20100` holding `LkWhnfCtx`,
 `LkEnv.upstream_env`, `LkSfWpTrigger`, `LkTypeChecker.diag.err`, `LkSfModeVCtx`, `LkSfHookCfg`. -/
-@[expose] def mutModeVMem (trigKind : BitVec 32) : Mem 64 :=
+@[expose] def mutModeVMem (trigKind : BitVec 32) (scrL fuelV : BitVec 64) : Mem 64 :=
   let bHdr := bytes64 [mutEnvPtr, 0#64]
   let bTrig := Int.toBytes 4 trigKind.toInt ++ Int.toBytes 4 (0#32 : BitVec 32).toInt ++
-    bytes64 [mutProgNat, mutInbufNat, 8#64, 64#64, mutProofExprPtr]
+    bytes64 [mutProgNat, mutInbufNat, scrL, fuelV, mutProofExprPtr]
   let bErrs := Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (0#32 : BitVec 32).toInt
   let bTail := bytes64
     [ mutTcStPtr, mutHookCfgPtr, mutTrigPtr, mutResOkHead, mutProdMkHead, 0x55410#64, 0x55420#64
@@ -892,18 +892,18 @@ private theorem cells64_at_bytes64 (base : BitVec 64) (ws : List (BitVec 64))
     , 0x55800#64, 0x55810#64, 0x55820#64, 1#64 ]
   (bHdr ++ bTrig ++ bErrs ++ bTail).At mutWctxPtr
 
-private theorem mutModeVMem_split (trigKind : BitVec 32) :
+private theorem mutModeVMem_split (trigKind : BitVec 32) (scrL fuelV : BitVec 64) :
     (cell64 mutWctxPtr mutEnvPtr ⋆ cell (t := i32) (mutWctxPtr + 64#64) 0#32 ⋆
      cell64 (mutEnvPtr + 48#64) 0#64 ⋆
      lkSfModeVCtxMem mutCbCtxPtr mutTcStPtr mutHookCfgPtr mutTrigPtr mutResOkHead mutProdMkHead
        0x55410#64 0x55420#64 mutJitFnAddr 0#64 0#64 0#64 0#64 0#64 ⋆
      lkSfHookCfgMem mutHookCfgPtr 0x55800#64 0x55810#64 0x55820#64 1#64 ⋆
-     lkSfWpTriggerMem mutTrigPtr trigKind 0#32 mutProgNat mutInbufNat 8#64 64#64 mutProofExprPtr ⋆
-     cell (t := i32) (mutTcRawPtr + 72#64) 0#32) (mutModeVMem trigKind) := by
+     lkSfWpTriggerMem mutTrigPtr trigKind 0#32 mutProgNat mutInbufNat scrL fuelV mutProofExprPtr ⋆
+     cell (t := i32) (mutTcRawPtr + 72#64) 0#32) (mutModeVMem trigKind scrL fuelV) := by
   let bHdr := bytes64 [mutEnvPtr, 0#64]
   let bK := Int.toBytes 4 trigKind.toInt
   let bP := Int.toBytes 4 (0#32 : BitVec 32).toInt
-  let tbWs := [mutProgNat, mutInbufNat, 8#64, 64#64, mutProofExprPtr]
+  let tbWs := [mutProgNat, mutInbufNat, scrL, fuelV, mutProofExprPtr]
   let bTb := bytes64 tbWs
   let bE1 := Int.toBytes 4 (0#32 : BitVec 32).toInt
   let bE2 := Int.toBytes 4 (0#32 : BitVec 32).toInt
@@ -919,7 +919,7 @@ private theorem mutModeVMem_split (trigKind : BitVec 32) :
   have hLE2 : bE2.length = 4 := Int.toBytes_length 4 _
   have hLTail : bTail.length = 136 := by simp [bTail, tailWs, bytes64_length]
   have hHdr := cells64_at_bytes64 mutWctxPtr [mutEnvPtr, 0#64] (by decide)
-  have hTb := cells64_at_bytes64 (mutTrigPtr + 8#64) tbWs (by decide)
+  have hTb := cells64_at_bytes64 (mutTrigPtr + 8#64) tbWs (by simp [tbWs])
   have hTail := cells64_at_bytes64 mutCbCtxPtr tailWs (by decide)
   have s1 := Mem.At_append_sep (bHdr ++ ((bK ++ bP) ++ bTb) ++ (bE1 ++ bE2)) bTail mutWctxPtr
     (by simp only [List.length_append, hLH, hLK, hLP, hLTb, hLE1, hLE2, hLTail]; decide)
@@ -951,7 +951,7 @@ private theorem mutModeVMem_split (trigKind : BitVec 32) :
     (sep_mono_r (fun _ h => by subst h; exact hTrig) (s3 ▸ rfl))
   have hPre := sep_mono (fun _ h => by subst h; exact hPfx)
     (sep_mono_r (fun _ h => by subst h; exact hErrs) (s2 ▸ rfl))
-  have hTop : mutModeVMem trigKind =
+  have hTop : mutModeVMem trigKind scrL fuelV =
       ((bHdr ++ ((bK ++ bP) ++ bTb) ++ (bE1 ++ bE2)) ++ bTail).At mutWctxPtr := rfl
   have hAll := sep_mono (fun _ h => by subst h; exact hPre)
     (sep_mono_r (fun _ h => by subst h; exact hTail) (hTop ▸ (s1 ▸ rfl)))
@@ -961,12 +961,12 @@ private theorem mutModeVMem_split (trigKind : BitVec 32) :
       8#64 + 8#64 + 8#64 = mutHookCfgPtr by decide] at hAll
   unfold lkSfModeVCtxMem lkSfHookCfgMem lkSfWpTriggerMem; framecalc using hAll
 
-private theorem mutModeVMem_ctrlMem (trigKind : BitVec 32) :
+private theorem mutModeVMem_ctrlMem (trigKind : BitVec 32) (scrL fuelV : BitVec 64) :
     SfModeVCtrlMem mutWctxPtr mutEnvPtr mutCbCtxPtr mutTcStPtr mutHookCfgPtr mutTrigPtr
       mutResOkHead mutProdMkHead 0x55410#64 0x55420#64 mutJitFnAddr 0x55800#64 0x55810#64
-      0x55820#64 1#64 mutProgNat mutInbufNat 8#64 64#64 mutProofExprPtr trigKind
-      (mutModeVMem trigKind) := by
-  have hm := mutModeVMem_split trigKind
+      0x55820#64 1#64 mutProgNat mutInbufNat scrL fuelV mutProofExprPtr trigKind
+      (mutModeVMem trigKind scrL fuelV) := by
+  have hm := mutModeVMem_split trigKind scrL fuelV
   exact ⟨0#32, cell (t := i32) (mutTcRawPtr + 72#64) 0#32, by framecalc using hm⟩
 
 /-- Deterministic live `CodeSpecEnv` modeling `mctx->jit_exec_fn` writing `(mutRcNat, mutBufNat)`
@@ -1030,10 +1030,10 @@ private theorem mut_det_mono {as bs : List Ty} (ret : Tup Val bs) :
   fun _ _ _ _ _ _ h f => f _ _ h
 
 private theorem mut_run_jit_fires (stdOk pinOk deqOk : BitVec 32) (trigKind : BitVec 32)
-    {extraCond : Prop} (hex : extraCond) :
+    (scrL fuelV : BitVec 64) {extraCond : Prop} (hex : extraCond) :
     Func.wpRoInd RoState.empty (mutBaseEnv stdOk pinOk deqOk) (mutLivePsi extraCond)
       lk_sf_mode_v_run_jit.body (mutRtPtr, mutWctxPtr, mutCbCtxPtr, trigKind, ())
-      (mutModeVMem trigKind) (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64)
+      (mutModeVMem trigKind scrL fuelV) (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64)
       (fun _ _ _ _ => False) := by
   refine lk_sf_mode_v_run_jit_wp RoState.empty (mutBaseEnv stdOk pinOk deqOk)
     (mutLivePsi extraCond)
@@ -1042,10 +1042,10 @@ private theorem mut_run_jit_fires (stdOk pinOk deqOk : BitVec 32) (trigKind : Bi
     (S_mkProd := fun _ m Q _ => Q (mutOutExprPtr, ()) m)
     (mut_det_mono _) (mut_det_mono _) (mut_det_mono _)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    _ (mutModeVMem trigKind) _ _ ?_
-  have hm := mutModeVMem_split trigKind
+    _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
+  have hm := mutModeVMem_split trigKind scrL fuelV
   unfold lkSfModeVRunJitSpec
-  refine ⟨mutTrigPtr, mutProgNat, mutInbufNat, 8#64, mutJitFnAddr, 0#64, 0#64, _,
+  refine ⟨mutTrigPtr, mutProgNat, mutInbufNat, scrL, mutJitFnAddr, 0#64, 0#64, _,
     (by unfold lkSfModeVCtxMem lkSfWpTriggerMem at hm; framecalc using hm), ?_⟩
   intro m1 hm1
   have hst1 := store_cell64 mutRcNat
@@ -1068,16 +1068,18 @@ private theorem mut_run_jit_fires (stdOk pinOk deqOk : BitVec 32) (trigKind : Bi
     dsimp only [lkCps]; rw [ite_eq_right (by unfold mutOutExprPtr; decide)]
     exact ⟨rfl, by unfold mutOutExprPtr; decide⟩
 
-private theorem mut_check_proof_spec (deqOk trigKind : BitVec 32) {Q : Post [i32]}
-    (hq : Q (if deqOk = 1#32 then 1#32 else 0#32, ()) (mutModeVMem trigKind)) :
+private theorem mut_check_proof_spec (deqOk trigKind : BitVec 32) (scrL fuelV : BitVec 64)
+    {Q : Post [i32]}
+    (hq : Q (if deqOk = 1#32 then 1#32 else 0#32, ()) (mutModeVMem trigKind scrL fuelV)) :
     lkSfModeVCheckProofSpec
       (fun _ m Q _ => Q (mutExpTyPtr, ()) m) (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q (mutTcRawPtr, ()) m) (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q () m) (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q (mutInfTyPtr, ()) m) (fun _ m Q _ => Q (deqOk, ()) m)
       (fun _ m Q _ => Q (0#32, ()) m)
-      (mutRtPtr, mutWctxPtr, mutCbCtxPtr, ()) (mutModeVMem trigKind) Q (fun _ _ _ _ => False) := by
-  have hm := mutModeVMem_split trigKind
+      (mutRtPtr, mutWctxPtr, mutCbCtxPtr, ()) (mutModeVMem trigKind scrL fuelV) Q
+      (fun _ _ _ _ => False) := by
+  have hm := mutModeVMem_split trigKind scrL fuelV
   unfold lkSfModeVCheckProofSpec
   refine ⟨mutEnvPtr, mutTrigPtr, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
   dsimp only [lkCps]; rw [ite_eq_right (by unfold mutExpTyPtr; decide)]
@@ -1094,11 +1096,11 @@ private theorem mut_check_proof_spec (deqOk trigKind : BitVec 32) {Q : Post [i32
     rw [ite_eq_right (by decide)]; simpa [hd1] using hq
 
 private theorem mut_exec_fires (stdOk pinOk : BitVec 32) (trigKind : BitVec 32)
-    {extraCond : Prop} (hex : extraCond) :
+    (scrL fuelV : BitVec 64) {extraCond : Prop} (hex : extraCond) :
     Func.wpRoInd RoState.empty
       (sfModeVEnvL1 RoState.empty (mutBaseEnv stdOk pinOk 1#32) (mutLivePsi extraCond))
       (mutLivePsi extraCond) lk_sf_mode_v_exec.body
-      (mutRtPtr, mutWctxPtr, mutCbCtxPtr, trigKind, ()) (mutModeVMem trigKind)
+      (mutRtPtr, mutWctxPtr, mutCbCtxPtr, trigKind, ()) (mutModeVMem trigKind scrL fuelV)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) := by
   let Γ₀ := mutBaseEnv stdOk pinOk 1#32
   let Ψ := mutLivePsi extraCond
@@ -1107,7 +1109,7 @@ private theorem mut_exec_fires (stdOk pinOk : BitVec 32) (trigKind : BitVec 32)
     (S_runJit := wpRoIndNoExit RoState.empty Γ₀ Ψ lk_sf_mode_v_run_jit.body)
     (wpRoIndNoExit_mono _) (wpRoIndNoExit_mono _)
     (sfModeVEnvL1_has_chk RoState.empty Γ₀ Ψ) (sfModeVEnvL1_has_jit RoState.empty Γ₀ Ψ)
-    _ (mutModeVMem trigKind) _ _ ?_
+    _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
   unfold lkSfModeVExecSpec lkCps wpRoIndNoExit
   refine lk_sf_mode_v_check_proof_wp RoState.empty Γ₀ Ψ
     (S_mkExp := fun _ m Q _ => Q (mutExpTyPtr, ()) m) (S_sync := fun _ m Q _ => Q () m)
@@ -1119,10 +1121,10 @@ private theorem mut_exec_fires (stdOk pinOk : BitVec 32) (trigKind : BitVec 32)
     (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ (mutModeVMem trigKind) _ _ ?_
-  exact mut_check_proof_spec 1#32 trigKind (by
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
+  exact mut_check_proof_spec 1#32 trigKind scrL fuelV (by
     simp only [↓reduceIte, show (1#32 : BitVec 32) ≠ 0#32 by decide]
-    exact mut_run_jit_fires stdOk pinOk 1#32 trigKind hex)
+    exact mut_run_jit_fires stdOk pinOk 1#32 trigKind scrL fuelV hex)
 
 private def mkMutQuery (stdOk pinOk deqOk trigKind : BitVec 32)
     (lkenv : Env.Spec.LkEnv) (proofExpr : Core.Spec.LkExpr)
@@ -1135,20 +1137,23 @@ private def mkMutQuery (stdOk pinOk deqOk trigKind : BitVec 32)
     (hDeqSnd : deqOk = 1#32 → typedOk) : SfModeVCbQuery where
   ro := RoState.empty; Γ₀ := mutBaseEnv stdOk pinOk deqOk
   rt := mutRtPtr; wctx := mutWctxPtr; e := 0x55900#64; cbCtx := mutCbCtxPtr
-  m0 := mutModeVMem trigKind
+  m0 := mutModeVMem trigKind (BitVec.ofNat 64 scrLen) (BitVec.ofNat 64 fuel)
   envPtr := mutEnvPtr; tcSt := mutTcStPtr; hCfg := mutHookCfgPtr; trBuf := mutTrigPtr
   resOk := mutResOkHead; prodMk := mutProdMkHead; csW := 0x55410#64; cs := 0x55420#64
   jitFn := mutJitFnAddr; rslNm := 0x55800#64; evNm := 0x55810#64
   pinsPtr := 0x55820#64; numPins := 1#64; progN := mutProgNat; inbufN := mutInbufNat
-  scrL := 8#64; fuelV := 64#64; proofE := mutProofExprPtr; kind := trigKind
+  scrL := BitVec.ofNat 64 scrLen; fuelV := BitVec.ofNat 64 fuel
+  proofE := mutProofExprPtr; kind := trigKind
   lkenv := lkenv; proofExpr := proofExpr
   prog := prog; inBuf := inBuf; scrLen := scrLen; fuel := fuel
   pinnedOk := pinnedOk; typedOk := typedOk; envAgreesWithJit := envAgreesWithJit
   hNz := mut_nz_ptrs
   hKind := hKind; hResOkNz := fun _ => by unfold mutResOkHead; decide
   hPinAgrees := hPinAgrees; hAdequacy := hAdequacy
-  P_mem := fun m => m = mutModeVMem trigKind; hMem0 := rfl
-  hPmemCtrl := fun _ hm => hm ▸ mutModeVMem_ctrlMem trigKind
+  P_mem := fun m => m = mutModeVMem trigKind (BitVec.ofNat 64 scrLen) (BitVec.ofNat 64 fuel)
+  hMem0 := rfl
+  hPmemCtrl := fun _ hm =>
+    hm ▸ mutModeVMem_ctrlMem trigKind (BitVec.ofNat 64 scrLen) (BitVec.ofNat 64 fuel)
   S_recog := fun _ m Q _ => Q (0#32, ()) m; S_std3 := fun _ m Q _ => Q (stdOk, ()) m
   S_pin := fun _ m Q _ => Q (pinOk, ()) m; S_mkExp := fun _ m Q _ => Q (mutExpTyPtr, ()) m
   S_sync := fun _ m Q _ => Q () m; S_mal := fun _ m Q _ => Q (mutTcRawPtr, ()) m
@@ -1167,7 +1172,7 @@ private def mkMutQuery (stdOk pinOk deqOk trigKind : BitVec 32)
   hPinRun := fun _ hm => ⟨hm, hPinSnd⟩
   hTcRun := fun m3 hm3 => by
     subst hm3
-    exact mut_check_proof_spec deqOk trigKind (by
+    exact mut_check_proof_spec deqOk trigKind (BitVec.ofNat 64 scrLen) (BitVec.ofNat 64 fuel) (by
       by_cases hd1 : deqOk = 1#32
       · simp only [hd1, ↓reduceIte]; intro _; exact hDeqSnd hd1
       · simp only [hd1, ↓reduceIte]; intro h; exact absurd rfl h)
@@ -1291,8 +1296,8 @@ theorem lk_sf_mode_v_cb_satisfies_sound : LkSfModeVCbSound lk_sf_mode_v_cb := by
       lk_sf_mode_v_cb_gates.body)
     (mut_det_mono _) (wpRoIndNoExit_mono _)
     (sfModeVEnv_has_recog RoState.empty Γ₀ Ψ _ (fun _ _ _ _ h => h))
-    (sfModeVEnv_has_gates RoState.empty Γ₀ Ψ) _ (mutModeVMem 3#32) _ _ ?_
-  have hm := mutModeVMem_split 3#32
+    (sfModeVEnv_has_gates RoState.empty Γ₀ Ψ) _ (mutModeVMem 3#32 8#64 64#64) _ _ ?_
+  have hm := mutModeVMem_split 3#32 8#64 64#64
   dsimp only [lkSfModeVCbSpec]
   rw [ite_eq_right (by unfold mutRtPtr mutWctxPtr mutCbCtxPtr; decide)]
   refine ⟨mutEnvPtr, 0#64, _, (by
@@ -1318,7 +1323,7 @@ theorem lk_sf_mode_v_cb_satisfies_sound : LkSfModeVCbSound lk_sf_mode_v_cb := by
     (mut_det_mono _) (mut_det_mono _) (wpRoIndNoExit_mono _)
     (sfModeVEnvL2_has_std3 RoState.empty Γ₀ Ψ _ (fun _ _ _ _ h => h))
     (sfModeVEnvL2_has_pin RoState.empty Γ₀ Ψ _ (fun _ _ _ _ h => h))
-    (sfModeVEnvL2_has_exec RoState.empty Γ₀ Ψ) _ (mutModeVMem 3#32) _ _ ?_
+    (sfModeVEnvL2_has_exec RoState.empty Γ₀ Ψ) _ (mutModeVMem 3#32 8#64 64#64) _ _ ?_
   unfold lkSfModeVCbGatesSpec
   refine ⟨mutEnvPtr, mutHookCfgPtr, mutTrigPtr, mutProofExprPtr, _,
     (by unfold lkSfModeVCtxMem lkSfWpTriggerMem at hm; framecalc using hm), ?_⟩
@@ -1326,7 +1331,7 @@ theorem lk_sf_mode_v_cb_satisfies_sound : LkSfModeVCbSound lk_sf_mode_v_cb := by
   refine ⟨0x55820#64, 1#64, _, (by unfold lkSfHookCfgMem at hm; framecalc using hm), ?_⟩
   rw [ite_eq_right (by decide)]
   exact wpRoInd_mono (fun _ _ h => h.2) (fun _ _ _ _ g => g) _ _
-    (mut_exec_fires 1#32 1#32 3#32 nv_progCopyXor_runSafe)
+    (mut_exec_fires 1#32 1#32 3#32 8#64 64#64 nv_progCopyXor_runSafe)
 
 /-! ## 4. FrameCalc V2.10 WPs of the 3 Compiled C0 Mutants -/
 
@@ -1596,11 +1601,11 @@ theorem mutation_c0_1_skip_proofgate_refuted :
       (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ (fun _ _ _ _ _ _ _ => False))
       (fun _ _ _ _ _ _ _ => False) lk_sf_mode_v_cb.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_proofgate.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) ∧
     (¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_proofgate) := by
   dsimp only
@@ -1630,12 +1635,12 @@ theorem mutation_c0_1_skip_proofgate_refuted :
     (fun _ => hSorryTyped)
   have hProdRej : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψ0) Ψ0
       lk_sf_mode_v_cb.body (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ())
-      (mutModeVMem 2#32) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
+      (mutModeVMem 2#32 0#64 4#64) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
     sfModeVCb_fail_closed_of_query q1 (Or.inl progTrap_not_callSafe)
-  have hm := mutModeVMem_split 2#32
+  have hm := mutModeVMem_split 2#32 0#64 4#64
   have hMutFire : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_proofgate.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) := by
     refine lk_sf_mode_v_cb_mut_no_proofgate_wp RoState.empty
       (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
@@ -1658,7 +1663,7 @@ theorem mutation_c0_1_skip_proofgate_refuted :
       _, _, _, (by unfold lkSfWpTriggerMem at hm; framecalc using hm),
       (by simp only [↓reduceIte]; unfold lkSfModeVCtxMem at hm; framecalc using hm),
       (by unfold lkSfHookCfgMem at hm; framecalc using hm), by decide,
-      mut_exec_fires 0#32 1#32 2#32 progTrap_runSafe_stuck⟩
+      mut_exec_fires 0#32 1#32 2#32 0#64 4#64 progTrap_runSafe_stuck⟩
   have hRefute : ¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_proofgate :=
     refute_cb_sound_of_fire rfl rfl lk_sf_mode_v_cb_mut_no_proofgate_wf
       lk_sf_mode_v_cb_mut_no_proofgate_noStackAlloc (q := q1) (Or.inl progTrap_not_callSafe)
@@ -1809,11 +1814,11 @@ theorem mutation_c0_2_skip_envpinned_refuted :
     ((4, sampleOutBuf) ≠ (0, 0)) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ (fun _ _ _ _ _ _ _ => False))
       (fun _ _ _ _ _ _ _ => False) lk_sf_mode_v_cb.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32 8#64 64#64)
       (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_envpinned.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32 8#64 64#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) ∧
     (¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_envpinned) := by
   dsimp only
@@ -1833,12 +1838,12 @@ theorem mutation_c0_2_skip_envpinned_refuted :
   have hBad2 : ¬ CallSafe q2.prog q2.inBuf q2.scrLen ∨ ¬ q2.envAgreesWithJit := Or.inr hNeqPair
   have hProdRej : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψ0) Ψ0
       lk_sf_mode_v_cb.body (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ())
-      (mutModeVMem 3#32) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
+      (mutModeVMem 3#32 8#64 64#64) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
     sfModeVCb_fail_closed_of_query q2 hBad2
-  have hm := mutModeVMem_split 3#32
+  have hm := mutModeVMem_split 3#32 8#64 64#64
   have hMutFire : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_envpinned.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 3#32 8#64 64#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) := by
     refine lk_sf_mode_v_cb_mut_no_envpinned_wp RoState.empty
       (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
@@ -1860,7 +1865,7 @@ theorem mutation_c0_2_skip_envpinned_refuted :
       _, _, _, (by unfold lkSfWpTriggerMem at hm; framecalc using hm),
       (by simp only [show (3#32 : BitVec 32) ≠ 2#32 by decide, ↓reduceIte]; exact hm),
       (by unfold lkSfWpTriggerMem at hm; framecalc using hm), by decide,
-      mut_exec_fires 1#32 0#32 3#32 nv_progCopyXor_runSafe⟩
+      mut_exec_fires 1#32 0#32 3#32 8#64 64#64 nv_progCopyXor_runSafe⟩
   have hRefute : ¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_envpinned :=
     refute_cb_sound_of_fire rfl rfl lk_sf_mode_v_cb_mut_no_envpinned_wf
       lk_sf_mode_v_cb_mut_no_envpinned_noStackAlloc (q := q2) hBad2
@@ -1893,11 +1898,11 @@ theorem mutation_c0_3_skip_tc_check_refuted :
       (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4)) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ (fun _ _ _ _ _ _ _ => False))
       (fun _ _ _ _ _ _ _ => False) lk_sf_mode_v_cb.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) ∧
     Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_tccheck.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) ∧
     (¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_tccheck) := by
   dsimp only
@@ -1924,12 +1929,12 @@ theorem mutation_c0_3_skip_tc_check_refuted :
     (fun h => absurd h (by decide))
   have hProdRej : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψ0) Ψ0
       lk_sf_mode_v_cb.body (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ())
-      (mutModeVMem 2#32) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
+      (mutModeVMem 2#32 0#64 4#64) (fun (outE, ()) _ => outE = 0#64) (fun _ _ _ _ => False) :=
     sfModeVCb_fail_closed_of_query q3 (Or.inl progTrap_not_callSafe)
-  have hm := mutModeVMem_split 2#32
+  have hm := mutModeVMem_split 2#32 0#64 4#64
   have hMutFire : Func.wpRoInd RoState.empty (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
       lk_sf_mode_v_cb_mut_no_tccheck.body
-      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32)
+      (mutRtPtr, mutWctxPtr, 0x55900#64, mutCbCtxPtr, ()) (mutModeVMem 2#32 0#64 4#64)
       (fun (outE, ()) _ => outE = mutOutExprPtr ∧ outE ≠ 0#64) (fun _ _ _ _ => False) := by
     refine lk_sf_mode_v_cb_mut_no_tccheck_wp RoState.empty
       (sfModeVEnv RoState.empty Γ₀ Ψlive) Ψlive
@@ -1954,7 +1959,7 @@ theorem mutation_c0_3_skip_tc_check_refuted :
       (by simp only [↓reduceIte]; unfold lkSfModeVCtxMem at hm; framecalc using hm),
       (by unfold lkSfWpTriggerMem at hm; framecalc using hm), by decide,
       _, (by unfold lkSfHookCfgMem at hm; framecalc using hm), by decide,
-      mut_run_jit_fires 1#32 1#32 0#32 2#32 progTrap_runSafe_stuck⟩
+      mut_run_jit_fires 1#32 1#32 0#32 2#32 0#64 4#64 progTrap_runSafe_stuck⟩
   have hRefute : ¬ LkSfModeVCbSound lk_sf_mode_v_cb_mut_no_tccheck :=
     refute_cb_sound_of_fire rfl rfl lk_sf_mode_v_cb_mut_no_tccheck_wf
       lk_sf_mode_v_cb_mut_no_tccheck_noStackAlloc (q := q3) (Or.inl progTrap_not_callSafe)

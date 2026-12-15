@@ -382,7 +382,7 @@ extern \"C\" u64 lk4f_sf_mut_direct_probe(
   if (lk_rt_add_region(rt, slab_ptr + 2048ULL, slab_len - 2048ULL) == 0ULL) {
     lk_rt_destroy(rt); return 102ULL;
   }
-  u64 blk = c0_mheap_malloc(&rt->mh, 640ULL);
+  u64 blk = c0_mheap_malloc(&rt->mh, 656ULL);
   if (blk == 0ULL) { lk_rt_destroy(rt); return 103ULL; }
   LkSfArenaBuf *ab = (LkSfArenaBuf *)blk;
   ab->decls = (u64 *)0ULL; ab->n_decls = 0ULL;
@@ -556,7 +556,6 @@ private def runRb64All (fused : Bool) : IO Unit := do
     | .ok p => pure p
     | .error e => throw (IO.userError s!"RB64({tag},fused={fused}): {repr e}")
   let pDirect ← comp "direct" lk4fDirectProbeMod
-  let pProd ← comp "prod" lkSfFullMod
   let pMut1 ← comp "mut1" lk4fMut1ArenaMod
   let pMut2 ← comp "mut2" lk4fMut2ArenaMod
   let slabAddr : Nat := 0x10000; let slabLen : Nat := 262144
@@ -574,7 +573,7 @@ private def runRb64All (fused : Bool) : IO Unit := do
     | .outOfFuel => throw (IO.userError s!"RB64(fused={fused})/{c.name}: outOfFuel")
     | .trap => throw (IO.userError s!"RB64(fused={fused})/{c.name}: trap")
   for c in arenaCases do
-    let prog := if c.modTag == "mut1" then pMut1 else if c.modTag == "mut2" then pMut2 else pProd
+    let prog := if c.modTag == "mut1" then pMut1 else if c.modTag == "mut2" then pMut2 else pDirect
     let mem0 := mkArenaMem (BitVec.ofNat 64 slabAddr) slabLen (BitVec.ofNat 64 inAddr) c.stream
       (BitVec.ofNat 64 mvAddr) c.mv (BitVec.ofNat 64 hitsAddr)
     let args : List UInt64 :=
@@ -620,20 +619,26 @@ private def runRb64All (fused : Bool) : IO Unit := do
     | .outOfFuel => throw (IO.userError s!"FlatInterpRo/{c.name}: outOfFuel")
     | .exit f _ _ => throw (IO.userError s!"FlatInterpRo/{c.name}: exit {f}")
 
--- Engine 4: `PrintC` C99 (`-O2 -Wall -Wextra -Werror` + ASan/UBSan) on `lk4fDirectProbeMod`!
+-- Engine 4: `PrintC` C99 (`-O2 -Wall -Wextra -Werror` + ASan/UBSan) on 9 direct + 7 arena cases!
 private def bytesToCArray (name : String) (bs : List UInt8) : String :=
   s!"static const uint8_t {name}[{bs.length}] = \{" ++
   String.intercalate "," (bs.map fun b => toString b.toNat) ++ "};\n"
 
-private def mkDirectAsanDriver : String :=
-  let decls := String.join (directCases.map fun c =>
-    bytesToCArray s!"st_{c.name}" c.stream ++ bytesToCArray s!"mv_{c.name}" c.mv)
-  let checks := String.join (directCases.map fun c =>
+private def mkDirectAndProdAsanDriver : String :=
+  let prodCases := arenaCases.filter fun c => c.modTag == "prod"
+  let declsD := String.join (directCases.map fun c =>
+    bytesToCArray s!"st_d_{c.name}" c.stream ++ bytesToCArray s!"mv_d_{c.name}" c.mv)
+  let declsA := String.join (prodCases.map fun c =>
+    bytesToCArray s!"st_a_{c.name}" c.stream ++ bytesToCArray s!"mv_a_{c.name}" c.mv)
+  let checksD := String.join (directCases.map fun c =>
     let exp := if c.expectFired then "1ULL" else "0ULL"
-    s!"  run_probe(\"{c.name}\", st_{c.name}, {c.stream.length}ULL, mv_{c.name}, " ++
+    s!"  run_probe(\"{c.name}\", st_d_{c.name}, {c.stream.length}ULL, mv_d_{c.name}, " ++
     s!"{c.whichCb}ULL, {exp});\n")
+  let checksA := String.join (prodCases.map fun c =>
+    let expAcc := if c.expectAccept then "1" else "0"
+    s!"  run_arena(\"{c.name}\", st_a_{c.name}, {c.stream.length}ULL, mv_a_{c.name}, {expAcc});\n")
   "#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n" ++
-  "#include \"lk4f_mut.h\"\n\nstatic uint64_t slab[32768];\n" ++ decls ++ "\n" ++
+  "#include \"lk4f_mut.h\"\n\nstatic uint64_t slab[32768];\n" ++ declsD ++ declsA ++ "\n" ++
   "static void run_probe(const char *nm, const uint8_t *st, uint64_t slen, const uint8_t *mv,\n" ++
   "    uint64_t which_cb, uint64_t exp) {\n" ++
   "  memset(slab, 0, sizeof(slab));\n" ++
@@ -641,23 +646,57 @@ private def mkDirectAsanDriver : String :=
   "      (uint64_t)(uintptr_t)st, slen, (uint64_t)(uintptr_t)mv, which_cb);\n" ++
   "  if (rc != exp) { fprintf(stderr, \"FAIL %s rc=%llu exp=%llu\\n\", nm,\n" ++
   "      (unsigned long long)rc, (unsigned long long)exp); exit(1); }\n}\n\n" ++
+  "static void run_arena(const char *nm, const uint8_t *st, uint64_t slen, const uint8_t *mv,\n" ++
+  "    int exp_acc) {\n" ++
+  "  memset(slab, 0, sizeof(slab));\n  uint64_t hits = 0xDEADBEEFULL;\n" ++
+  "  uint64_t rc = lk_sf_check_arena_native((uint64_t)(uintptr_t)slab, sizeof(slab),\n" ++
+  "      (uint64_t)(uintptr_t)st, slen, (uint64_t)(uintptr_t)mv, (uint64_t)(uintptr_t)&hits);\n" ++
+  "  if (exp_acc) {\n    if (rc != 0ULL || hits < 1ULL) {\n" ++
+  "      fprintf(stderr, \"FAIL %s rc=%llu hits=%llu\\n\", nm,\n" ++
+  "          (unsigned long long)rc, (unsigned long long)hits); exit(1); }\n  } else {\n" ++
+  "    if (rc == 0ULL || hits != 0ULL) {\n" ++
+  "      fprintf(stderr, \"FAIL %s rc=%llu hits=%llu\\n\", nm,\n" ++
+  "          (unsigned long long)rc, (unsigned long long)hits); exit(1); }\n  }\n}\n\n" ++
+  "int main(void) {\n" ++ checksD ++ checksA ++
+  "  printf(\"LK4F_SF_MUT_ASAN_OK\\n\");\n  return 0;\n}\n"
+
+private def mkArenaAsanDriver (modTag : String) : String :=
+  let cases := arenaCases.filter fun c => c.modTag == modTag
+  let decls := String.join (cases.map fun c =>
+    bytesToCArray s!"st_{c.name}" c.stream ++ bytesToCArray s!"mv_{c.name}" c.mv)
+  let checks := String.join (cases.map fun c =>
+    let expAcc := if c.expectAccept then "1" else "0"
+    s!"  run_arena(\"{c.name}\", st_{c.name}, {c.stream.length}ULL, mv_{c.name}, {expAcc});\n")
+  "#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n" ++
+  "#include \"lk4f_mut.h\"\n\nstatic uint64_t slab[32768];\n" ++ decls ++ "\n" ++
+  "static void run_arena(const char *nm, const uint8_t *st, uint64_t slen, const uint8_t *mv,\n" ++
+  "    int exp_acc) {\n" ++
+  "  memset(slab, 0, sizeof(slab));\n  uint64_t hits = 0xDEADBEEFULL;\n" ++
+  "  uint64_t rc = lk_sf_check_arena_native((uint64_t)(uintptr_t)slab, sizeof(slab),\n" ++
+  "      (uint64_t)(uintptr_t)st, slen, (uint64_t)(uintptr_t)mv, (uint64_t)(uintptr_t)&hits);\n" ++
+  "  if (exp_acc) {\n    if (rc != 0ULL || hits < 1ULL) {\n" ++
+  "      fprintf(stderr, \"FAIL %s rc=%llu hits=%llu\\n\", nm,\n" ++
+  "          (unsigned long long)rc, (unsigned long long)hits); exit(1); }\n  } else {\n" ++
+  "    if (rc == 0ULL || hits != 0ULL) {\n" ++
+  "      fprintf(stderr, \"FAIL %s rc=%llu hits=%llu\\n\", nm,\n" ++
+  "          (unsigned long long)rc, (unsigned long long)hits); exit(1); }\n  }\n}\n\n" ++
   "int main(void) {\n" ++ checks ++ "  printf(\"LK4F_SF_MUT_ASAN_OK\\n\");\n  return 0;\n}\n"
 
-#eval show IO Unit from do
+private def runAsanBinary (tag : String) (m : LeanQbe.T.Module) (drv : String) : IO Unit := do
   let cc := match ← IO.getEnv "CC" with
     | some s => if !s.isEmpty then s else "gcc"
     | none => "gcc"
-  let cSrc ← match PrintC.ppTModule lk4fDirectProbeMod with
+  let cSrc ← match PrintC.ppTModule m with
     | .ok s => pure s | .error e => throw (IO.userError e)
-  let hSrc ← match PrintC.ppTHeader lk4fDirectProbeMod with
+  let hSrc ← match PrintC.ppTHeader m with
     | .ok s => pure s | .error e => throw (IO.userError e)
   let stamp ← IO.monoNanosNow
-  let dir : System.FilePath := s!"/tmp/lk4f_sf_mut_{stamp}"
+  let dir : System.FilePath := s!"/tmp/lk4f_sf_mut_{tag}_{stamp}"
   IO.FS.createDirAll dir
   try
     IO.FS.writeFile (dir / "lk4f_mut.h") hSrc
     IO.FS.writeFile (dir / "lk4f_mut.c") cSrc
-    IO.FS.writeFile (dir / "driver.c") mkDirectAsanDriver
+    IO.FS.writeFile (dir / "driver.c") drv
     let bin := dir / "lk4f_sf_mut_asan"
     let cOut ← IO.Process.output
       { cmd := cc
@@ -667,11 +706,20 @@ private def mkDirectAsanDriver : String :=
                  , (dir / "lk4f_mut.c").toString, (dir / "driver.c").toString
                  , "-o", bin.toString ] }
     if cOut.exitCode != 0 then
-      throw (IO.userError s!"{cc} failed:\n{cOut.stderr}\n{cOut.stdout}")
+      throw (IO.userError s!"{cc}({tag}) failed:\n{cOut.stderr}\n{cOut.stdout}")
     let rOut ← IO.Process.output { cmd := bin.toString, args := #[] }
     if rOut.exitCode != 0 || !rOut.stdout.trimAscii.toString.endsWith "LK4F_SF_MUT_ASAN_OK" then
-      throw (IO.userError s!"ASan probe failed ({rOut.exitCode}):\n{rOut.stderr}\n{rOut.stdout}")
+      throw (IO.userError s!"ASan({tag}) failed ({rOut.exitCode}):\n{rOut.stderr}\n{rOut.stdout}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
+
+#eval show IO Unit from do
+  let t1 ← IO.asTask (runAsanBinary "direct_prod" lk4fDirectProbeMod mkDirectAndProdAsanDriver)
+  let t2 ← IO.asTask (runAsanBinary "mut1" lk4fMut1ArenaMod (mkArenaAsanDriver "mut1"))
+  let t3 ← IO.asTask (runAsanBinary "mut2" lk4fMut2ArenaMod (mkArenaAsanDriver "mut2"))
+  for t in [t1, t2, t3] do
+    match t.get with
+    | .ok () => pure ()
+    | .error e => throw e
 
 end LeanQbeTest.T.Lk4fSingleFileMutationTest
