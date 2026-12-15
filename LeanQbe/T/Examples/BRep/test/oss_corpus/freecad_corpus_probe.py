@@ -239,7 +239,15 @@ def _try_replay_verified_csg(doc: Any, so_path: str) -> dict[str, Any]:
                 ptr = lib.fc_make_cylinder(tag, tx, ty, tz, tz + h, r)
         elif tid == "Part::Sphere":
             r = float(obj.Radius)
-            if r > 0 and abs(float(getattr(obj, "Angle3", 360.0)) - 360.0) < 1e-4:
+            a1 = float(getattr(obj, "Angle1", -90.0))
+            a2 = float(getattr(obj, "Angle2", 90.0))
+            a3 = float(getattr(obj, "Angle3", 360.0))
+            if (
+                r > 0
+                and abs(a1 - (-90.0)) < 1e-4
+                and abs(a2 - 90.0) < 1e-4
+                and abs(a3 - 360.0) < 1e-4
+            ):
                 ptr = lib.fc_make_sphere(tag, tx, ty, tz, r)
             else:
                 bump_skip("Part::Sphere(partial)")
@@ -249,7 +257,8 @@ def _try_replay_verified_csg(doc: Any, so_path: str) -> dict[str, Any]:
                 bump_skip("Part::Cone(rotated_placement)")
                 return None
             r1, r2, h = float(obj.Radius1), float(obj.Radius2), float(obj.Height)
-            if r1 > 0 and abs(r2) < 1e-7 and h > 0:
+            ang = float(getattr(obj, "Angle", 360.0))
+            if r1 > 0 and abs(r2) < 1e-7 and h > 0 and abs(ang - 360.0) < 1e-4:
                 ptr = lib.fc_make_cone(tag, tx, ty, tz, tz + h, r1)
             else:
                 bump_skip("Part::Cone(frustum_or_partial)")
@@ -259,8 +268,19 @@ def _try_replay_verified_csg(doc: Any, so_path: str) -> dict[str, Any]:
                 bump_skip("Part::Torus(non_origin_placement)")
                 return None
             r1, r2 = float(obj.Radius1), float(obj.Radius2)
-            if r1 > r2 > 0:
+            a1 = float(getattr(obj, "Angle1", -180.0))
+            a2 = float(getattr(obj, "Angle2", 180.0))
+            a3 = float(getattr(obj, "Angle3", 360.0))
+            if (
+                r1 > r2 > 0
+                and abs(a1 - (-180.0)) < 1e-4
+                and abs(a2 - 180.0) < 1e-4
+                and abs(a3 - 360.0) < 1e-4
+            ):
                 ptr = lib.fc_make_torus(tag, r1, r2)
+            else:
+                bump_skip("Part::Torus(partial_angle)")
+                return None
         elif tid == "Part::Fuse":
             if not ident_rot or abs(tx) > 1e-7 or abs(ty) > 1e-7 or abs(tz) > 1e-7:
                 bump_skip("Part::Fuse(placement)")
@@ -295,22 +315,26 @@ def _try_replay_verified_csg(doc: Any, so_path: str) -> dict[str, Any]:
                 if all(built):
                     acc = built[0]
                     owned_temps: list[int] = []
-                    for nxt in built[1:]:
-                        op_fn = (
-                            lib.fc_boolean_fuse
-                            if tid == "Part::MultiFuse"
-                            else lib.fc_boolean_common
-                        )
-                        res_p = op_fn(ctx, next_tag[0], acc, nxt)
-                        next_tag[0] += 1
-                        if not res_p:
-                            acc = None
-                            break
-                        owned_temps.append(res_p)
-                        acc = res_p
-                    for tmp in owned_temps[:-1]:
-                        lib.fc_shape_destroy(tmp)
-                    ptr = acc
+                    try:
+                        for nxt in built[1:]:
+                            op_fn = (
+                                lib.fc_boolean_fuse
+                                if tid == "Part::MultiFuse"
+                                else lib.fc_boolean_common
+                            )
+                            res_p = op_fn(ctx, next_tag[0], acc, nxt)
+                            next_tag[0] += 1
+                            if not res_p:
+                                acc = None
+                                break
+                            owned_temps.append(res_p)
+                            acc = res_p
+                        ptr = acc
+                    finally:
+                        # Destroy every intermediate temp (and ALL temps if final ptr is None).
+                        to_free = owned_temps[:-1] if ptr else owned_temps
+                        for tmp in to_free:
+                            lib.fc_shape_destroy(tmp)
         else:
             if tid.startswith(("Part::", "PartDesign::")):
                 bump_skip(tid)
@@ -347,30 +371,31 @@ def _try_replay_verified_csg(doc: Any, so_path: str) -> dict[str, Any]:
             return ptr
         return None
 
-    for obj in doc.Objects:
-        if obj.TypeId in (
-            "Part::Box",
-            "Part::Cylinder",
-            "Part::Sphere",
-            "Part::Cone",
-            "Part::Torus",
-            "Part::Fuse",
-            "Part::Cut",
-            "Part::Common",
-            "Part::MultiFuse",
-            "Part::MultiCommon",
-        ):
-            build_obj(obj)
-        elif obj.TypeId.startswith(("Part::", "PartDesign::")):
-            bump_skip(obj.TypeId)
-
     total_calls = ctypes.c_uint64(0)
     distinct_calls = ctypes.c_uint32(0)
-    lib.fc_ctx_get_stats(ctx, None, ctypes.byref(total_calls), ctypes.byref(distinct_calls))
+    try:
+        for obj in doc.Objects:
+            if obj.TypeId in (
+                "Part::Box",
+                "Part::Cylinder",
+                "Part::Sphere",
+                "Part::Cone",
+                "Part::Torus",
+                "Part::Fuse",
+                "Part::Cut",
+                "Part::Common",
+                "Part::MultiFuse",
+                "Part::MultiCommon",
+            ):
+                build_obj(obj)
+            elif obj.TypeId.startswith(("Part::", "PartDesign::")):
+                bump_skip(obj.TypeId)
 
-    for ptr in handles.values():
-        lib.fc_shape_destroy(ptr)
-    lib.fc_ctx_destroy(ctx)
+        lib.fc_ctx_get_stats(ctx, None, ctypes.byref(total_calls), ctypes.byref(distinct_calls))
+    finally:
+        for ptr in handles.values():
+            lib.fc_shape_destroy(ptr)
+        lib.fc_ctx_destroy(ctx)
 
     n_bools_replayed = sum(
         1
@@ -469,9 +494,18 @@ def _mode_probe_fcstd(cfg: dict[str, Any]) -> dict[str, Any]:
 def _main() -> int:
     raw_cfg = os.environ.get("OSS_CORPUS_FC_ARGS", "")
     if not raw_cfg:
-        print(json.dumps({"ok": False, "error": "OSS_CORPUS_FC_ARGS env var missing"}))
+        payload = json.dumps({"ok": False, "error": "OSS_CORPUS_FC_ARGS env var missing"})
+        print("OSS_CORPUS_JSON:" + payload)
         return 2
-    cfg = json.loads(raw_cfg)
+    try:
+        cfg = json.loads(raw_cfg)
+        if not isinstance(cfg, dict):
+            raise ValueError("OSS_CORPUS_FC_ARGS must decode to a JSON object")
+    except Exception as exc:
+        payload = json.dumps({"ok": False, "error": f"Invalid OSS_CORPUS_FC_ARGS JSON: {exc}"})
+        print("OSS_CORPUS_JSON:" + payload)
+        return 1
+
     mode = cfg.get("mode", "")
     out_file = cfg.get("out_json", "")
     try:

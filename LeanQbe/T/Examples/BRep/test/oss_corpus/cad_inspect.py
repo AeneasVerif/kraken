@@ -20,8 +20,10 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
+import xml.parsers.expat as expat
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -29,6 +31,12 @@ from typing import Any
 
 # Size limit for "modest" OSS corpus models (5 MiB).
 DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+# Hard cap on uncompressed Document.xml read from a .FCStd ZIP (prevents zip-bombs).
+MAX_DOC_XML_BYTES = 16 * 1024 * 1024
+# Hard cap on local file read by inspect_file() unless caller overrides max_bytes.
+MAX_INSPECT_FILE_BYTES = 32 * 1024 * 1024
+
+_XML_FORBIDDEN_DECL_RE = re.compile(rb"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 # ---- SolveSpace enum tables (from upstream src/sketch.h) ----
 
@@ -192,8 +200,19 @@ def classify_tier(feature_count: int, size_bytes: int) -> str:
 
 def inspect_solvespace_bytes(raw: bytes) -> dict[str, Any]:
     """Parse SolveSpace `.slvs` bytes and return structured metrics."""
-    # SolveSpace files optionally begin with 3-byte magic (\xb1\xb2\xb3) + header.
-    text = raw.decode("latin-1")
+    # SolveSpace files optionally begin with 3-byte magic (\xb1\xb2\xb3) + "SolveSpaceREV..." header.
+    body = raw[3:] if raw.startswith(b"\xb1\xb2\xb3") else raw
+    text = body.decode("latin-1")
+    first_line = ""
+    for line in text.splitlines():
+        if line.strip():
+            first_line = line.strip()
+            break
+    if not first_line.startswith("SolveSpaceREV"):
+        raise ValueError(
+            f"Invalid SolveSpace file: missing 'SolveSpaceREV' header (got {first_line[:32]!r})"
+        )
+
     groups: list[dict[str, str]] = []
     cur_group: dict[str, str] | None = None
     entity_types: Counter[str] = Counter()
@@ -303,14 +322,25 @@ def inspect_solvespace_bytes(raw: bytes) -> dict[str, Any]:
 
 def inspect_dune3d_bytes(raw: bytes) -> dict[str, Any]:
     """Parse Dune 3D `.d3ddoc` JSON bytes and return structured metrics."""
-    doc = json.loads(raw.decode("utf-8"))
-    groups = doc.get("groups", {})
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid Dune 3D JSON document: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise ValueError("Invalid Dune 3D document: top-level JSON must be an object")
+    groups = doc.get("groups")
+    if not isinstance(groups, dict):
+        raise ValueError("Invalid Dune 3D document: missing or non-object 'groups'")
     entities = doc.get("entities", {})
     constraints = doc.get("constraints", {})
+    if not isinstance(entities, dict) or not isinstance(constraints, dict):
+        raise ValueError("Invalid Dune 3D document: 'entities' and 'constraints' must be objects")
 
     op_hist: Counter[str] = Counter()
     bool_ops: Counter[str] = Counter()
     for g in groups.values():
+        if not isinstance(g, dict):
+            raise ValueError("Invalid Dune 3D document: group entry must be an object")
         gtype = str(g.get("type", "unknown"))
         op_hist[gtype] += 1
         if "operation" in g and gtype in D3D_SOLID_GROUP_TYPES:
@@ -320,6 +350,8 @@ def inspect_dune3d_bytes(raw: bytes) -> dict[str, Any]:
     step_refs: list[str] = []
     doc_refs: list[str] = []
     for e in entities.values():
+        if not isinstance(e, dict):
+            raise ValueError("Invalid Dune 3D document: entity entry must be an object")
         etype = str(e.get("type", "unknown"))
         ent_hist[etype] += 1
         if etype == "step" and isinstance(e.get("path"), str):
@@ -370,16 +402,56 @@ def inspect_dune3d_bytes(raw: bytes) -> dict[str, Any]:
     }
 
 
-def inspect_freecad_bytes(raw: bytes) -> dict[str, Any]:
+def _parse_xml_safe(xml_bytes: bytes) -> ET.Element:
+    """Parse XML while failing closed on DTD / ENTITY declarations (XXE / billion-laughs guard)."""
+    if _XML_FORBIDDEN_DECL_RE.search(xml_bytes):
+        raise ValueError("Unsafe XML: DOCTYPE / ENTITY declarations are forbidden")
+
+    parser = expat.ParserCreate()
+
+    def _forbid(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("Unsafe XML: DTD / entity declaration rejected by expat guard")
+
+    parser.StartDoctypeDeclHandler = _forbid
+    parser.EntityDeclHandler = _forbid
+    parser.UnparsedEntityDeclHandler = _forbid
+    parser.NotationDeclHandler = _forbid
+    try:
+        parser.Parse(xml_bytes, True)
+    except expat.ExpatError as exc:
+        raise ValueError(f"Malformed Document.xml: {exc}") from exc
+
+    try:
+        return ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        raise ValueError(f"Malformed Document.xml: {exc}") from exc
+
+
+def inspect_freecad_bytes(raw: bytes, max_doc_xml_bytes: int = MAX_DOC_XML_BYTES) -> dict[str, Any]:
     """Parse FreeCAD `.FCStd` ZIP `Document.xml` bytes and return metrics."""
-    with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+    try:
+        zf_ctx = zipfile.ZipFile(io.BytesIO(raw), "r")
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"Invalid .FCStd ZIP archive: {exc}") from exc
+
+    with zf_ctx as zf:
         names = zf.namelist()
         if "Document.xml" not in names:
             raise ValueError("Invalid .FCStd archive: missing Document.xml")
-        xml_bytes = zf.read("Document.xml")
+        info = zf.getinfo("Document.xml")
+        if info.file_size > max_doc_xml_bytes:
+            raise ValueError(
+                f"Document.xml uncompressed size {info.file_size} B exceeds cap {max_doc_xml_bytes} B"
+            )
+        with zf.open("Document.xml", "r") as fp:
+            xml_bytes = fp.read(max_doc_xml_bytes + 1)
+        if len(xml_bytes) > max_doc_xml_bytes:
+            raise ValueError(
+                f"Document.xml stream exceeded cap {max_doc_xml_bytes} B (possible zip-bomb)"
+            )
         brep_entries = [n for n in names if n.lower().endswith(".brp")]
 
-    root = ET.fromstring(xml_bytes)
+    root = _parse_xml_safe(xml_bytes)
     objs = root.findall(".//Objects/Object")
     all_types: Counter[str] = Counter()
     op_hist: Counter[str] = Counter()
@@ -474,11 +546,24 @@ def inspect_bytes(raw: bytes, app: str) -> dict[str, Any]:
     return res
 
 
-def inspect_file(path: str | Path, app: str | None = None) -> dict[str, Any]:
-    """Inspect a local CAD file on disk."""
+def inspect_file(
+    path: str | Path,
+    app: str | None = None,
+    max_bytes: int = MAX_INSPECT_FILE_BYTES,
+) -> dict[str, Any]:
+    """Inspect a local CAD file on disk with upfront file-size cap."""
     p = Path(path)
     resolved_app = app or detect_app_from_path(p)
+    st_size = p.stat().st_size
+    if st_size > max_bytes:
+        raise ValueError(
+            f"CAD file {p} size {st_size} B exceeds inspect cap {max_bytes} B"
+        )
     raw = p.read_bytes()
+    if len(raw) > max_bytes:
+        raise ValueError(
+            f"CAD file {p} read size {len(raw)} B exceeds inspect cap {max_bytes} B"
+        )
     res = inspect_bytes(raw, resolved_app)
     res["path"] = str(p)
     return res

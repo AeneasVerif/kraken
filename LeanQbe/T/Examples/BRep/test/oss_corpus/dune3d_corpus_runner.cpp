@@ -71,6 +71,13 @@ const char *msg_status_name(GroupStatusMessage::Status s)
     return "NONE";
 }
 
+struct ScopedLogHandlerReset {
+    ~ScopedLogHandlerReset()
+    {
+        Logger::get().set_log_handler({});
+    }
+};
+
 } // namespace
 
 const Preferences &Preferences::get()
@@ -87,16 +94,36 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    fs::path doc_path = path_from_string(argv[1]);
+    const std::string doc_arg = argv[1];
+    if (doc_arg.empty() || doc_arg[0] == '-') {
+        std::cerr << "Error: first argument must be an input .d3ddoc path (got '" << doc_arg << "')\n";
+        std::cerr << "Usage: dune3d_corpus_runner <input.d3ddoc> [--step-out <path>] [--stl-out <path>]\n";
+        return 2;
+    }
+
+    fs::path doc_path = path_from_string(doc_arg);
     fs::path step_out;
     fs::path stl_out;
     for (int i = 2; i < argc; i++) {
         std::string arg = argv[i];
-        if (arg == "--step-out" && i + 1 < argc) {
+        if (arg == "--step-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --step-out requires a file path argument\n";
+                return 2;
+            }
             step_out = path_from_string(argv[++i]);
         }
-        else if (arg == "--stl-out" && i + 1 < argc) {
+        else if (arg == "--stl-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --stl-out requires a file path argument\n";
+                return 2;
+            }
             stl_out = path_from_string(argv[++i]);
+        }
+        else {
+            std::cerr << "Error: unknown argument '" << arg << "'\n";
+            std::cerr << "Usage: dune3d_corpus_runner <input.d3ddoc> [--step-out <path>] [--stl-out <path>]\n";
+            return 2;
         }
     }
 
@@ -110,6 +137,7 @@ int main(int argc, char **argv)
             log_criticals.push_back(it.message + (it.detail.empty() ? "" : (": " + it.detail)));
         }
     });
+    ScopedLogHandlerReset log_guard;
 
     SolidModelVerified::reset_total_verified_x64_calls();
     slvs2_solve_cert_reset_stats();
@@ -195,12 +223,15 @@ int main(int argc, char **argv)
         if (last_valid_sm != nullptr) {
             if (!step_out.empty()) {
                 try {
-                    fs::create_directories(step_out.parent_path());
+                    if (!step_out.parent_path().empty()) {
+                        fs::create_directories(step_out.parent_path());
+                    }
                     last_valid_sm->export_step(step_out);
                     step_exported = fs::exists(step_out) && fs::file_size(step_out) > 200;
                     if (step_exported) {
+                        const std::string step_str = path_to_string(step_out);
                         step_ap214_roots_ok =
-                                brep_common::verify_step_has_ap214_roots(step_out.c_str());
+                                brep_common::verify_step_has_ap214_roots(step_str.c_str());
                     }
                 }
                 catch (const std::exception &ex) {
@@ -209,7 +240,9 @@ int main(int argc, char **argv)
             }
             if (!stl_out.empty()) {
                 try {
-                    fs::create_directories(stl_out.parent_path());
+                    if (!stl_out.parent_path().empty()) {
+                        fs::create_directories(stl_out.parent_path());
+                    }
                     last_valid_sm->export_stl(stl_out);
                     stl_exported = fs::exists(stl_out) && fs::file_size(stl_out) > 84;
                 }
@@ -272,6 +305,13 @@ int main(int argc, char **argv)
         report["criticals"] = log_criticals;
     }
 
-    std::cout << report.dump() << "\n";
+    try {
+        std::cout << report.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+    }
+    catch (const std::exception &ex) {
+        json fallback = {{"ok", false}, {"error", std::string("json serialization failed: ") + ex.what()}};
+        std::cout << fallback.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+        return 1;
+    }
     return report["ok"].get<bool>() ? 0 : 1;
 }

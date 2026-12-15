@@ -12,11 +12,13 @@ Run (zero network required, zero __pycache__ written):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import sys
 import tempfile
 import unittest
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -306,6 +308,311 @@ class TestOssCorpusCli(unittest.TestCase):
         }
         errs = oss_corpus.validate_manifest_data(bad)
         self.assertGreaterEqual(len(errs), 8)
+
+
+class _DummyStreamResp:
+    """In-memory mock HTTP response for testing bounded streaming in download_bytes."""
+
+    def __init__(self, url: str, data: bytes, headers: dict[str, str] | None = None) -> None:
+        self._url = url
+        self._bio = io.BytesIO(data)
+        self.headers = headers or {}
+
+    def geturl(self) -> str:
+        return self._url
+
+    def read(self, amt: int = -1) -> bytes:
+        return self._bio.read(amt)
+
+    def __enter__(self) -> "_DummyStreamResp":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self._bio.close()
+
+
+class _DummyOpener:
+    def __init__(self, resp: _DummyStreamResp) -> None:
+        self._resp = resp
+
+    def open(self, _req: urllib.request.Request, timeout: int = 30) -> _DummyStreamResp:
+        _ = timeout
+        return self._resp
+
+
+class TestSecurityHardening(unittest.TestCase):
+    """Regression suite covering 1P adversarial review findings P0-1, P1-1..P1-3, P2-1..P2-5."""
+
+    def test_p0_1_file_url_ssrf_redirects_and_bounded_stream(self) -> None:
+        sha = "d" * 40
+        # 1. Direct file://, http://, and non-allowlisted host URLs fail closed.
+        for bad_url in (
+            "file:///etc/passwd",
+            "FILE:///etc/hosts",
+            f"http://raw.githubusercontent.com/org/repo/{sha}/a.slvs",
+            f"https://evil.example.com/org/repo/{sha}/a.slvs",
+            f"https://user:pass@raw.githubusercontent.com/org/repo/{sha}/a.slvs",
+            f"https://raw.githubusercontent.com:8443/org/repo/{sha}/a.slvs",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected rejection for {bad_url}"):
+                oss_corpus.download_bytes(bad_url)
+
+        # 2. Redirect to file:// or disallowed host fails closed in _SafeRedirectHandler.
+        handler = oss_corpus._SafeRedirectHandler()
+        orig_req = urllib.request.Request(
+            f"https://raw.githubusercontent.com/org/repo/{sha}/part.slvs"
+        )
+        for bad_redir in (
+            "file:///etc/passwd",
+            "http://raw.githubusercontent.com/org/repo/main/part.slvs",
+            "https://169.254.169.254/latest/meta-data/",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected redirect rejection for {bad_redir}"):
+                handler.redirect_request(orig_req, None, 302, "Found", {}, bad_redir)
+
+        # 3. Oversized HTTP stream rejected without buffering past max_bytes + 1.
+        ok_url = f"https://raw.githubusercontent.com/org/repo/{sha}/part.slvs"
+        big_resp = _DummyStreamResp(ok_url, b"A" * 2048)
+        with self.assertRaises(ValueError):
+            oss_corpus.download_bytes(ok_url, max_bytes=1024, opener=_DummyOpener(big_resp))  # type: ignore[arg-type]
+
+        # 4. cmd_inspect rejects file:// URL fail-closed.
+        with self.assertRaises(ValueError):
+            oss_corpus.main(["inspect", "file:///etc/passwd"])
+
+    def test_p0_1_path_traversal_and_url_segment_injection_rejected(self) -> None:
+        sha = "e" * 40
+        # 1. Traversal / unsafe characters in GitHub/GitLab URLs fail closed.
+        for bad_url in (
+            f"https://github.com/org/repo/blob/{sha}/../../etc/passwd.slvs",
+            f"https://github.com/org/repo/blob/{sha}/%2e%2e/secret.slvs",
+            f"https://github.com/org/repo/blob/{sha}/dir/%2f/part.slvs",
+            f"https://github.com/org/repo/blob/{sha}/dir/part.slvs?raw=1",
+            f"http://github.com/org/repo/blob/{sha}/part.slvs",
+            f"https://github.com/org/repo/blob/--upload-pack=evil/part.slvs",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected URL rejection for {bad_url}"):
+                oss_corpus.parse_remote_cad_url(bad_url)
+
+        # 2. Traversal in manifest ID or suffix fails closed in cached_model_path().
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = Path(td)
+            for bad_entry in (
+                {"id": "../../../escape", "app": "solvespace", "path": "part.slvs"},
+                {"id": "ok_id", "app": "solvespace", "path": "part.sh"},
+                {"id": "ok_id", "app": "../escape", "path": "part.slvs"},
+            ):
+                with self.assertRaises(ValueError):
+                    oss_corpus.cached_model_path(bad_entry, cache_dir)
+
+            # 3. Malicious manifest with traversal ID / file:// raw_url fails closed in fetch & run.
+            bad_manifest = {
+                "schema_version": 1,
+                "models": [
+                    {
+                        "id": "../../../escape",
+                        "app": "solvespace",
+                        "name": "evil",
+                        "category": "evil",
+                        "repo": "a/b",
+                        "repo_url": "https://github.com/a/b",
+                        "author": "a",
+                        "license": "MIT",
+                        "license_source": "LICENSE",
+                        "commit": sha,
+                        "path": "part.slvs",
+                        "raw_url": "file:///etc/passwd",
+                        "sha256": "0" * 64,
+                        "size_bytes": 100,
+                        "metrics": {
+                            "feature_count": 8,
+                            "op_histogram": {"EXTRUDE": 1},
+                            "complexity_tier": "modest",
+                        },
+                        "expected_status": "PASS",
+                        "notes": "evil",
+                    }
+                ],
+            }
+            mp = cache_dir / "bad_manifest.json"
+            mp.write_text(json.dumps(bad_manifest), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                oss_corpus.main(["--manifest", str(mp), "fetch", "--cache-dir", str(cache_dir)])
+            with self.assertRaises(SystemExit):
+                oss_corpus.main(
+                    [
+                        "--manifest", str(mp),
+                        "run", "--no-fetch",
+                        "--cache-dir", str(cache_dir),
+                        "--report", str(cache_dir / "rep.json"),
+                    ]
+                )
+
+    def test_p1_1_corrupted_cache_fails_closed_under_no_fetch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            d3d_p = tmp / "orig.d3ddoc"
+            _make_synthetic_d3ddoc(d3d_p)
+            orig_bytes = d3d_p.read_bytes()
+            sha = "f" * 40
+            m = {
+                "schema_version": 1,
+                "models": [
+                    {
+                        "id": "d3d_test_corrupt_guard",
+                        "app": "dune3d",
+                        "name": "Test Corrupt Guard",
+                        "category": "bracket",
+                        "repo": "acme/cad",
+                        "repo_url": "https://github.com/acme/cad",
+                        "author": "acme",
+                        "license": "MIT",
+                        "license_source": "LICENSE",
+                        "commit": sha,
+                        "path": "part.d3ddoc",
+                        "raw_url": f"https://raw.githubusercontent.com/acme/cad/{sha}/part.d3ddoc",
+                        "sha256": hashlib.sha256(orig_bytes).hexdigest(),
+                        "size_bytes": len(orig_bytes),
+                        "metrics": {
+                            "feature_count": 9,
+                            "op_histogram": {"extrude": 2},
+                            "complexity_tier": "modest",
+                        },
+                        "expected_status": "PENDING_BASELINE",
+                        "notes": "test",
+                    }
+                ],
+            }
+            mp = tmp / "manifest.json"
+            mp.write_text(json.dumps(m), encoding="utf-8")
+            cache_dir = tmp / "cache_root"
+            cached = oss_corpus.cached_model_path(m["models"][0], cache_dir)
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            # Corrupt cached bytes while preserving exact file length (catches SHA-256 check).
+            tampered = b"X" + orig_bytes[1:]
+            cached.write_bytes(tampered)
+
+            rep_p = tmp / "report.json"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = oss_corpus.main(
+                    [
+                        "--manifest", str(mp),
+                        "run", "--no-fetch",
+                        "--cache-dir", str(cache_dir),
+                        "--report", str(rep_p),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            rep = json.loads(rep_p.read_text(encoding="utf-8"))
+            self.assertEqual(rep["results"][0]["status"], "ERROR")
+            self.assertIn("SHA-256 mismatch", rep["results"][0]["error"])
+
+    def test_p1_1_add_duplicate_and_dry_run_preserve_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            manifest_copy = tmp / "manifest.json"
+            manifest_copy.write_text(
+                oss_corpus.DEFAULT_MANIFEST.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            d3d_p = tmp / "new_part.d3ddoc"
+            _make_synthetic_d3ddoc(d3d_p)
+            sha = "1" * 40
+
+            # 1. Duplicate ID without --update must fail BEFORE touching existing cache file.
+            cache_dir = tmp / "cache_dup"
+            existing_id = "d3d_carrot_macro_lens_adapter"
+            sentinel = cache_dir / "cache" / "dune3d" / f"{existing_id}.d3ddoc"
+            sentinel.parent.mkdir(parents=True, exist_ok=True)
+            sentinel.write_bytes(b"ORIGINAL_SENTINEL_BYTES")
+
+            with self.assertRaises(SystemExit):
+                oss_corpus.main(
+                    [
+                        "--manifest", str(manifest_copy),
+                        "add",
+                        f"https://github.com/acme/cad/blob/{sha}/new_part.d3ddoc",
+                        "--id", existing_id,
+                        "--local-file", str(d3d_p),
+                        "--license", "MIT",
+                        "--cache-dir", str(cache_dir),
+                    ]
+                )
+            self.assertEqual(sentinel.read_bytes(), b"ORIGINAL_SENTINEL_BYTES")
+
+            # 2. --dry-run must NOT create or mutate anything inside cache_dir.
+            dry_cache = tmp / "cache_dry"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = oss_corpus.main(
+                    [
+                        "--manifest", str(manifest_copy),
+                        "add",
+                        f"https://github.com/acme/cad/blob/{sha}/fresh_part.d3ddoc",
+                        "--local-file", str(d3d_p),
+                        "--license", "MIT",
+                        "--cache-dir", str(dry_cache),
+                        "--dry-run",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse(dry_cache.exists())
+
+    def test_p1_2_fcstd_zip_bomb_and_dtd_entity_bomb_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+
+            # 1. < 50 KiB .FCStd zip-bomb expanding > MAX_DOC_XML_BYTES (17 MiB).
+            bomb_p = tmp / "zip_bomb.FCStd"
+            huge_xml = (
+                b'<?xml version="1.0" encoding="utf-8"?><Document>'
+                + b" " * (cad_inspect.MAX_DOC_XML_BYTES + 1024 * 1024)
+                + b"</Document>"
+            )
+            with zipfile.ZipFile(bomb_p, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("Document.xml", huge_xml)
+            self.assertLess(bomb_p.stat().st_size, 50 * 1024)
+            with self.assertRaises(ValueError):
+                cad_inspect.inspect_file(bomb_p)
+
+            # 2. DTD / billion-laughs ENTITY bomb inside .FCStd Document.xml.
+            dtd_p = tmp / "dtd_bomb.FCStd"
+            dtd_xml = (
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]>'
+                "<Document><Objects>&lol2;</Objects></Document>"
+            )
+            with zipfile.ZipFile(dtd_p, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("Document.xml", dtd_xml)
+            with self.assertRaises(ValueError):
+                cad_inspect.inspect_file(dtd_p)
+
+    def test_p2_2_malformed_inputs_and_p2_3_guards(self) -> None:
+        # Garbage .slvs missing SolveSpaceREV header raises ValueError.
+        with self.assertRaises(ValueError):
+            cad_inspect.inspect_solvespace_bytes(b"not a solvespace file at all\n")
+
+        # Non-dict / missing-groups .d3ddoc raises ValueError (not AttributeError).
+        for bad_json in (b"[1, 2, 3]", b"{}", b'{"groups": []}', b'{"groups": {"g1": 42}}'):
+            with self.assertRaises(ValueError):
+                cad_inspect.inspect_dune3d_bytes(bad_json)
+
+        # Leading '-' ref rejected in resolve_commit_sha (option injection guard).
+        with self.assertRaises(ValueError):
+            oss_corpus.resolve_commit_sha(
+                "https://github.com/acme/repo.git", "--upload-pack=evil", "github", "acme/repo"
+            )
+
+        # Newline in model_path rejected in run_solvespace_model (stdin command injection guard).
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ValueError):
+                oss_corpus.run_solvespace_model(
+                    {"id": "slvs_safe_id", "app": "solvespace"},
+                    Path("/tmp/evil\nLOAD 1 /etc/passwd"),
+                    Path(td),
+                    timeout=5,
+                )
 
 
 if __name__ == "__main__":

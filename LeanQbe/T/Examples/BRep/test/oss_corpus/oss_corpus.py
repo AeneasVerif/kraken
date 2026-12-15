@@ -73,7 +73,164 @@ VALID_STATUSES = (
     "PENDING_BASELINE",
 )
 
+ALLOWED_REMOTE_HOSTS = frozenset(
+    {
+        "raw.githubusercontent.com",
+        "gitlab.com",
+        "github.com",
+        "api.github.com",
+    }
+)
+ALLOWED_CAD_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "solvespace": (".slvs",),
+    "dune3d": (".d3ddoc",),
+    "freecad": (".fcstd",),
+}
+REPO_SEG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+URL_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+
 USER_AGENT = "leanqbe-oss-cad-corpus/1.0"
+DOWNLOAD_CHUNK_BYTES = 64 * 1024
+MAX_API_JSON_BYTES = 2 * 1024 * 1024
+
+
+# ---------------------------------------------------------------------------
+# Security & atomic I/O helpers (P0-1 / P1-1 / P2-1 / P2-3)
+# ---------------------------------------------------------------------------
+
+
+def _has_control_chars(s: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in s)
+
+
+def _validate_remote_url(url: str) -> urllib.parse.ParseResult:
+    """Enforce https-only scheme and strict host allowlist (SSRF / file:// guard)."""
+    if not isinstance(url, str) or not url or _has_control_chars(url):
+        raise ValueError(f"Invalid or control-char URL rejected: {url!r}")
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"Forbidden URL scheme '{parsed.scheme}' (only https:// allowed): {url}")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"Credentials in URL are forbidden: {url}")
+    host = (parsed.hostname or "").lower()
+    if host not in ALLOWED_REMOTE_HOSTS:
+        raise ValueError(f"Host '{host}' not in allowlist {sorted(ALLOWED_REMOTE_HOSTS)}: {url}")
+    if parsed.port not in (None, 443):
+        raise ValueError(f"Non-443 port '{parsed.port}' is forbidden: {url}")
+    return parsed
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that re-validates every hop against HTTPS + host allowlist."""
+
+    max_redirections = 5
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_remote_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _build_safe_https_opener() -> urllib.request.OpenerDirector:
+    """Build an OpenerDirector with ONLY HTTPS + SafeRedirect (no file:// or http://)."""
+    opener = urllib.request.OpenerDirector()
+    opener.add_handler(urllib.request.HTTPSHandler())
+    opener.add_handler(_SafeRedirectHandler())
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    return opener
+
+
+def _atomic_write_bytes(dst: Path, data: bytes) -> None:
+    """Atomically write bytes via NamedTemporaryFile + fsync + os.replace."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=str(dst.parent),
+            prefix=f".{dst.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tf:
+            tmp_path = Path(tf.name)
+            tf.write(data)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, dst)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def _safe_contained_path(base: Path, *rel_parts: str) -> Path:
+    """Build a path strictly contained under `base`, rejecting traversal or absolute parts."""
+    for part in rel_parts:
+        if (
+            not part
+            or _has_control_chars(part)
+            or "/" in part
+            or "\\" in part
+            or part in (".", "..")
+        ):
+            raise ValueError(f"Unsafe path component rejected: {part!r}")
+    base_resolved = base.resolve()
+    candidate = base_resolved.joinpath(*rel_parts).resolve()
+    if not candidate.is_relative_to(base_resolved) or candidate == base_resolved:
+        raise ValueError(f"Path traversal escaped base directory {base_resolved}: {candidate}")
+    return candidate
+
+
+def _validate_repo_rel_path(rel_path: str) -> list[str]:
+    """Validate a repo-relative path and return its sanitized segments."""
+    if not rel_path or rel_path.startswith("/") or "\\" in rel_path or _has_control_chars(rel_path):
+        raise ValueError(f"Unsafe repo-relative path: {rel_path!r}")
+    raw_segs = rel_path.split("/")
+    for seg in raw_segs:
+        if (
+            not seg
+            or seg in (".", "..")
+            or "\\" in seg
+            or "?" in seg
+            or "#" in seg
+            or _has_control_chars(seg)
+        ):
+            raise ValueError(f"Unsafe path segment {seg!r} in '{rel_path}'")
+    return raw_segs
+
+
+def _is_owned_by_uid_if_tmp(path: Path) -> bool:
+    """Verify fallback paths under /tmp are owned by the current user (UID check)."""
+    try:
+        resolved = path.resolve()
+        if not resolved.exists():
+            return False
+        tmp_root = Path("/tmp").resolve()
+        if resolved.is_relative_to(tmp_root):
+            uid = os.getuid()
+            if resolved.stat().st_uid != uid:
+                return False
+            # Also check the immediate /tmp/<top> directory owner.
+            rel_parts = resolved.relative_to(tmp_root).parts
+            if rel_parts:
+                top_dir = tmp_root / rel_parts[0]
+                if top_dir.stat().st_uid != uid:
+                    return False
+        return True
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -90,37 +247,80 @@ def save_manifest(manifest: dict[str, Any], path: Path = DEFAULT_MANIFEST) -> No
     manifest["models"] = sorted(
         manifest["models"], key=lambda m: (app_order.get(m["app"], 99), m["id"])
     )
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    payload = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    _atomic_write_bytes(path, payload)
+
+
+def _validate_repo_segment(seg: str, label: str) -> str:
+    if not seg or seg in (".", "..") or not REPO_SEG_RE.match(seg):
+        raise ValueError(f"Invalid {label} segment in URL: {seg!r}")
+    return seg
+
+
+def _validate_git_ref(ref: str) -> str:
+    if (
+        not ref
+        or ref.startswith("-")
+        or _has_control_chars(ref)
+        or any(ch.isspace() for ch in ref)
+        or ".." in ref
+        or "\\" in ref
+        or "?" in ref
+        or "#" in ref
+    ):
+        raise ValueError(f"Invalid git ref rejected: {ref!r}")
+    return ref
 
 
 def parse_remote_cad_url(url: str) -> dict[str, str]:
-    """Parse a GitHub/GitLab blob or raw URL into structured repo/ref/path parts."""
-    parsed = urllib.parse.urlparse(url)
-    host = parsed.netloc.lower()
-    segs = [urllib.parse.unquote(s) for s in parsed.path.split("/") if s]
+    """Parse an HTTPS GitHub/GitLab blob or raw URL into validated repo/ref/path parts."""
+    parsed = _validate_remote_url(url)
+    if parsed.query or parsed.fragment:
+        raise ValueError(f"Query string or fragment not allowed in CAD URL: {url}")
+    host = (parsed.hostname or "").lower()
+
+    raw_parts = [s for s in parsed.path.split("/") if s]
+    segs: list[str] = []
+    for raw_seg in raw_parts:
+        unq = urllib.parse.unquote(raw_seg)
+        if (
+            not unq
+            or unq in (".", "..")
+            or "/" in unq
+            or "\\" in unq
+            or "?" in unq
+            or "#" in unq
+            or _has_control_chars(unq)
+        ):
+            raise ValueError(f"Unsafe segment {unq!r} in remote URL: {url}")
+        segs.append(unq)
 
     if host == "github.com" and len(segs) >= 5 and segs[2] in ("blob", "raw"):
-        owner, repo, _kind, ref = segs[0], segs[1], segs[2], segs[3]
+        owner = _validate_repo_segment(segs[0], "owner")
+        repo_name = _validate_repo_segment(segs[1], "repo")
+        ref = _validate_git_ref(segs[3])
         rel_path = "/".join(segs[4:])
+        _validate_repo_rel_path(rel_path)
         return {
             "forge": "github",
-            "repo": f"{owner}/{repo}",
-            "repo_url": f"https://github.com/{owner}/{repo}",
-            "git_url": f"https://github.com/{owner}/{repo}.git",
+            "repo": f"{owner}/{repo_name}",
+            "repo_url": f"https://github.com/{owner}/{repo_name}",
+            "git_url": f"https://github.com/{owner}/{repo_name}.git",
             "ref": ref,
             "path": rel_path,
         }
 
     if host == "raw.githubusercontent.com" and len(segs) >= 4:
-        owner, repo, ref = segs[0], segs[1], segs[2]
+        owner = _validate_repo_segment(segs[0], "owner")
+        repo_name = _validate_repo_segment(segs[1], "repo")
+        ref = _validate_git_ref(segs[2])
         rel_path = "/".join(segs[3:])
+        _validate_repo_rel_path(rel_path)
         return {
             "forge": "github",
-            "repo": f"{owner}/{repo}",
-            "repo_url": f"https://github.com/{owner}/{repo}",
-            "git_url": f"https://github.com/{owner}/{repo}.git",
+            "repo": f"{owner}/{repo_name}",
+            "repo_url": f"https://github.com/{owner}/{repo_name}",
+            "git_url": f"https://github.com/{owner}/{repo_name}.git",
             "ref": ref,
             "path": rel_path,
         }
@@ -128,9 +328,11 @@ def parse_remote_cad_url(url: str) -> dict[str, str]:
     if host == "gitlab.com" and "-" in segs:
         dash = segs.index("-")
         if dash >= 2 and dash + 3 < len(segs) and segs[dash + 1] in ("blob", "raw"):
-            repo = "/".join(segs[:dash])
-            ref = segs[dash + 2]
+            repo_parts = [_validate_repo_segment(s, "gitlab namespace") for s in segs[:dash]]
+            repo = "/".join(repo_parts)
+            ref = _validate_git_ref(segs[dash + 2])
             rel_path = "/".join(segs[dash + 3 :])
+            _validate_repo_rel_path(rel_path)
             return {
                 "forge": "gitlab",
                 "repo": repo,
@@ -141,28 +343,36 @@ def parse_remote_cad_url(url: str) -> dict[str, str]:
             }
 
     raise ValueError(
-        f"Unsupported remote URL (expected GitHub blob/raw or GitLab blob/raw): {url}"
+        f"Unsupported remote URL (expected HTTPS GitHub blob/raw or GitLab blob/raw): {url}"
     )
 
 
 def build_pinned_raw_url(forge: str, repo: str, commit: str, rel_path: str) -> str:
-    quoted = "/".join(urllib.parse.quote(seg, safe="") for seg in rel_path.split("/"))
+    if not HEX40_RE.match(commit):
+        raise ValueError(f"commit must be 40-hex SHA, got {commit!r}")
+    segs = _validate_repo_rel_path(rel_path)
+    quoted = "/".join(urllib.parse.quote(seg, safe="") for seg in segs)
     if forge == "github":
-        return f"https://raw.githubusercontent.com/{repo}/{commit}/{quoted}"
-    if forge == "gitlab":
-        return f"https://gitlab.com/{repo}/-/raw/{commit}/{quoted}"
-    raise ValueError(f"Unsupported forge: {forge}")
+        url = f"https://raw.githubusercontent.com/{repo}/{commit}/{quoted}"
+    elif forge == "gitlab":
+        url = f"https://gitlab.com/{repo}/-/raw/{commit}/{quoted}"
+    else:
+        raise ValueError(f"Unsupported forge: {forge}")
+    _validate_remote_url(url)
+    return url
 
 
 def resolve_commit_sha(git_url: str, ref: str, forge: str, repo: str) -> str:
     """Resolve branch/tag ref to a 40-hex commit SHA using git ls-remote (no API quota)."""
+    _validate_remote_url(git_url)
+    _validate_git_ref(ref)
     if HEX40_RE.match(ref):
         return ref
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     candidates = [f"refs/heads/{ref}", f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", ref]
     try:
         out = subprocess.check_output(
-            ["git", "ls-remote", git_url, *candidates],
+            ["git", "ls-remote", "--", git_url, *candidates],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=20,
@@ -177,12 +387,13 @@ def resolve_commit_sha(git_url: str, ref: str, forge: str, repo: str) -> str:
 
     if forge == "github":
         api_url = f"https://api.github.com/repos/{repo}/commits/{urllib.parse.quote(ref, safe='')}"
-        req = urllib.request.Request(
+        raw = download_bytes(
             api_url,
-            headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+            timeout=20,
+            max_bytes=MAX_API_JSON_BYTES,
+            extra_headers={"Accept": "application/vnd.github+json"},
         )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        data = json.loads(raw.decode("utf-8"))
         sha = data.get("sha", "")
         if HEX40_RE.match(sha):
             return sha
@@ -193,13 +404,14 @@ def resolve_commit_sha(git_url: str, ref: str, forge: str, repo: str) -> str:
 def detect_github_license(repo: str) -> tuple[str, str]:
     """Best-effort SPDX license lookup via public GitHub API."""
     api_url = f"https://api.github.com/repos/{repo}"
-    req = urllib.request.Request(
-        api_url,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        raw = download_bytes(
+            api_url,
+            timeout=15,
+            max_bytes=MAX_API_JSON_BYTES,
+            extra_headers={"Accept": "application/vnd.github+json"},
+        )
+        data = json.loads(raw.decode("utf-8"))
         lic = data.get("license") or {}
         spdx = lic.get("spdx_id")
         if spdx and spdx not in ("NOASSERTION", "NONE"):
@@ -209,39 +421,105 @@ def detect_github_license(repo: str) -> tuple[str, str]:
     return "UNKNOWN", "UNSPECIFIED"
 
 
-def download_bytes(url: str, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+def download_bytes(
+    url: str,
+    timeout: int = 30,
+    max_bytes: int = cad_inspect.DEFAULT_MAX_BYTES,
+    extra_headers: dict[str, str] | None = None,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> bytes:
+    """Download bytes from an allowlisted HTTPS URL with redirect guard & bounded streaming."""
+    _validate_remote_url(url)
+    if max_bytes <= 0:
+        raise ValueError(f"max_bytes must be positive, got {max_bytes}")
+    headers = {"User-Agent": USER_AGENT}
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, headers=headers)
+    active_opener = opener if opener is not None else _build_safe_https_opener()
+    with active_opener.open(req, timeout=timeout) as resp:
+        final_url = resp.geturl() if hasattr(resp, "geturl") else url
+        if final_url:
+            _validate_remote_url(final_url)
+        cl = resp.headers.get("Content-Length") if getattr(resp, "headers", None) else None
+        if cl is not None and cl.strip().isdigit() and int(cl.strip()) > max_bytes:
+            raise ValueError(
+                f"Remote Content-Length {cl.strip()} B exceeds max_bytes={max_bytes} B: {url}"
+            )
+        buf = bytearray()
+        while True:
+            remaining = (max_bytes + 1) - len(buf)
+            chunk = resp.read(min(DOWNLOAD_CHUNK_BYTES, remaining))
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > max_bytes:
+                raise ValueError(
+                    f"Remote response exceeded max_bytes={max_bytes} B while streaming: {url}"
+                )
+        return bytes(buf)
 
 
 def cached_model_path(entry: dict[str, Any], cache_dir: Path) -> Path:
-    ext = Path(entry["path"]).suffix
-    return cache_dir / "cache" / entry["app"] / f"{entry['id']}{ext}"
+    """Return a strictly contained cache file path for a validated manifest entry."""
+    entry_id = str(entry.get("id", ""))
+    app = str(entry.get("app", ""))
+    rel_path = str(entry.get("path", ""))
+    if not ID_RE.match(entry_id):
+        raise ValueError(f"Unsafe model id rejected for cache path: {entry_id!r}")
+    if app not in VALID_APPS:
+        raise ValueError(f"Invalid app rejected for cache path: {app!r}")
+    _validate_repo_rel_path(rel_path)
+    ext = Path(rel_path).suffix
+    if ext.lower() not in ALLOWED_CAD_SUFFIXES[app]:
+        raise ValueError(
+            f"Suffix '{ext}' does not match allowed suffixes {ALLOWED_CAD_SUFFIXES[app]} for app '{app}'"
+        )
+    return _safe_contained_path(cache_dir / "cache", app, f"{entry_id}{ext}")
 
 
-def fetch_entry(entry: dict[str, Any], cache_dir: Path, force: bool = False) -> Path:
-    """Download one pinned manifest entry with SHA-256 verification."""
+def _verify_cached_file(path: Path, entry: dict[str, Any]) -> tuple[bool, str]:
+    """Verify an existing cached CAD file matches manifest size_bytes and sha256."""
+    if not path.is_file():
+        return False, "not fetched"
+    expected_size = int(entry["size_bytes"])
+    expected_sha = str(entry["sha256"])
+    actual_size = path.stat().st_size
+    if actual_size != expected_size:
+        return False, f"cached size mismatch: expected {expected_size} B, got {actual_size} B"
+    actual_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual_sha != expected_sha:
+        return False, f"cached SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"
+    return True, "ok"
+
+
+def fetch_entry(
+    entry: dict[str, Any],
+    cache_dir: Path,
+    force: bool = False,
+    max_bytes: int = cad_inspect.DEFAULT_MAX_BYTES,
+) -> Path:
+    """Download one pinned manifest entry with HTTPS allowlist, SHA-256, and atomic write."""
     dst = cached_model_path(entry, cache_dir)
-    expected_sha = entry["sha256"]
-    if dst.is_file() and not force:
-        actual = hashlib.sha256(dst.read_bytes()).hexdigest()
-        if actual == expected_sha:
+    expected_sha = str(entry["sha256"])
+    expected_size = int(entry["size_bytes"])
+    if not force:
+        ok, _reason = _verify_cached_file(dst, entry)
+        if ok:
             return dst
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    raw = download_bytes(entry["raw_url"])
+    raw_url = str(entry["raw_url"])
+    _validate_remote_url(raw_url)
+    raw = download_bytes(raw_url, max_bytes=max(max_bytes, expected_size))
     actual = hashlib.sha256(raw).hexdigest()
     if actual != expected_sha:
         raise RuntimeError(
             f"SHA-256 mismatch for {entry['id']}: expected {expected_sha}, got {actual}"
         )
-    if len(raw) != int(entry["size_bytes"]):
+    if len(raw) != expected_size:
         raise RuntimeError(
-            f"Size mismatch for {entry['id']}: expected {entry['size_bytes']}, got {len(raw)}"
+            f"Size mismatch for {entry['id']}: expected {expected_size}, got {len(raw)}"
         )
-    tmp = dst.with_suffix(dst.suffix + ".tmp")
-    tmp.write_bytes(raw)
-    os.replace(tmp, dst)
+    _atomic_write_bytes(dst, raw)
     return dst
 
 
@@ -305,11 +583,18 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 def cmd_fetch(args: argparse.Namespace) -> int:
     manifest = load_manifest(Path(args.manifest))
+    errs = validate_manifest_data(manifest, check_min_counts=False)
+    if errs:
+        raise SystemExit(
+            "REJECTED: manifest failed security/schema validation:\n  - "
+            + "\n  - ".join(errs[:10])
+        )
     models = filter_models(manifest["models"], app=args.app, ids=args.id)
     cache_dir = Path(args.cache_dir)
+    max_bytes = int(manifest.get("max_model_bytes", cad_inspect.DEFAULT_MAX_BYTES))
     ok = 0
     for m in models:
-        p = fetch_entry(m, cache_dir, force=args.force)
+        p = fetch_entry(m, cache_dir, force=args.force, max_bytes=max_bytes)
         ok += 1
         print(f"  [OK] {m['id']:38s} -> {p} ({m['size_bytes']} B, sha256={m['sha256'][:12]})")
     print(f"Fetched & verified {ok}/{len(models)} models in {cache_dir / 'cache'}")
@@ -318,7 +603,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 
 def cmd_inspect(args: argparse.Namespace) -> int:
     target = args.target
-    if target.startswith(("http://", "https://")):
+    if URL_SCHEME_RE.match(target):
         parsed = parse_remote_cad_url(target)
         sha = resolve_commit_sha(
             parsed["git_url"], parsed["ref"], parsed["forge"], parsed["repo"]
@@ -370,9 +655,23 @@ def cmd_add(args: argparse.Namespace) -> int:
     manifest = load_manifest(manifest_path)
     cache_dir = Path(args.cache_dir)
 
+    parsed = parse_remote_cad_url(args.url)
+    app = args.app or cad_inspect.detect_app_from_path(parsed["path"])
+    entry_id = args.id or _slugify_id(app, parsed["repo"], parsed["path"])
+    if not ID_RE.match(entry_id):
+        raise SystemExit(f"REJECTED: invalid model id '{entry_id}'")
+
+    # Check duplicate ID BEFORE downloading or writing anything to disk (P1-1).
+    existing_idx = next(
+        (i for i, m in enumerate(manifest["models"]) if m["id"] == entry_id), None
+    )
+    if existing_idx is not None and not args.update and not args.dry_run:
+        raise SystemExit(
+            f"REJECTED: model id '{entry_id}' already exists (pass --update to overwrite)"
+        )
+
     if args.local_file:
         # Offline / test path: inspect a local file paired with a pinned URL
-        parsed = parse_remote_cad_url(args.url)
         sha = (
             parsed["ref"]
             if HEX40_RE.match(parsed["ref"])
@@ -383,33 +682,36 @@ def cmd_add(args: argparse.Namespace) -> int:
         raw_url = build_pinned_raw_url(
             parsed["forge"], parsed["repo"], sha, parsed["path"]
         )
-        raw = Path(args.local_file).read_bytes()
+        local_src = Path(args.local_file)
+        if local_src.stat().st_size > args.max_bytes:
+            raise SystemExit(
+                f"REJECTED: file size {local_src.stat().st_size} B exceeds --max-bytes={args.max_bytes} B"
+            )
+        raw = local_src.read_bytes()
     else:
-        parsed = parse_remote_cad_url(args.url)
         sha = resolve_commit_sha(
             parsed["git_url"], parsed["ref"], parsed["forge"], parsed["repo"]
         )
         raw_url = build_pinned_raw_url(
             parsed["forge"], parsed["repo"], sha, parsed["path"]
         )
-        raw = download_bytes(raw_url)
+        raw = download_bytes(raw_url, max_bytes=args.max_bytes)
 
-    app = args.app or cad_inspect.detect_app_from_path(parsed["path"])
     if len(raw) > args.max_bytes:
         raise SystemExit(
             f"REJECTED: file size {len(raw)} B exceeds --max-bytes={args.max_bytes} B"
         )
 
     info = cad_inspect.inspect_bytes(raw, app)
+    if int(info.get("feature_count", 0)) < 1 or not info.get("op_histogram"):
+        raise SystemExit(
+            f"REJECTED: model '{entry_id}' contains 0 features/operations"
+        )
     if info["complexity_tier"] == "large" and not args.allow_large:
         raise SystemExit(
             f"REJECTED: complexity_tier='large' (features={info['feature_count']}, "
             f"size={len(raw)} B); pass --allow-large to override"
         )
-
-    entry_id = args.id or _slugify_id(app, parsed["repo"], parsed["path"])
-    if not ID_RE.match(entry_id):
-        raise SystemExit(f"REJECTED: invalid model id '{entry_id}'")
 
     lic = args.license
     lic_src = args.license_source
@@ -460,10 +762,35 @@ def cmd_add(args: argparse.Namespace) -> int:
         "notes": args.notes or f"Onboarded via oss_corpus.py add ({info['static_compat']}).",
     }
 
-    # Cache the downloaded bytes immediately.
+    # Validate candidate entry / manifest before mutating cache or manifest (P2-2).
+    candidate_models = list(manifest["models"])
+    if existing_idx is not None:
+        candidate_models[existing_idx] = entry
+    else:
+        candidate_models.append(entry)
+    candidate_manifest = dict(manifest, models=candidate_models)
+    val_errs = validate_manifest_data(candidate_manifest, check_min_counts=False)
+    if val_errs:
+        raise SystemExit(
+            "REJECTED: candidate manifest entry failed validation:\n  - "
+            + "\n  - ".join(val_errs[:10])
+        )
+
+    if args.dry_run:
+        if args.probe:
+            # Never touch cache_dir during --dry-run (P1-1).
+            with tempfile.TemporaryDirectory(prefix="oss_corpus_dryrun_") as td:
+                tmp_cache = Path(td)
+                tmp_model = cached_model_path(entry, tmp_cache)
+                _atomic_write_bytes(tmp_model, raw)
+                probe_res = run_single_model(entry, tmp_model, tmp_cache, timeout=args.timeout)
+                entry["expected_status"] = probe_res["status"]
+        print(json.dumps(entry, indent=2))
+        return 0
+
+    # Cache the downloaded bytes atomically only after all gates pass.
     local_dst = cached_model_path(entry, cache_dir)
-    local_dst.parent.mkdir(parents=True, exist_ok=True)
-    local_dst.write_bytes(raw)
+    _atomic_write_bytes(local_dst, raw)
 
     if args.probe:
         probe_res = run_single_model(entry, local_dst, cache_dir, timeout=args.timeout)
@@ -473,21 +800,17 @@ def cmd_add(args: argparse.Namespace) -> int:
             f"elapsed_ms={probe_res.get('elapsed_ms')}"
         )
 
-    if args.dry_run:
-        print(json.dumps(entry, indent=2))
-        return 0
-
-    existing_idx = next(
-        (i for i, m in enumerate(manifest["models"]) if m["id"] == entry_id), None
-    )
     if existing_idx is not None:
-        if not args.update:
-            raise SystemExit(
-                f"REJECTED: model id '{entry_id}' already exists (pass --update to overwrite)"
-            )
         manifest["models"][existing_idx] = entry
     else:
         manifest["models"].append(entry)
+
+    post_errs = validate_manifest_data(manifest, check_min_counts=False)
+    if post_errs:
+        raise SystemExit(
+            "REJECTED: updated manifest failed validation:\n  - "
+            + "\n  - ".join(post_errs[:10])
+        )
 
     save_manifest(manifest, manifest_path)
     print(
@@ -503,18 +826,20 @@ def cmd_add(args: argparse.Namespace) -> int:
 
 
 def _find_solvespace_bins() -> tuple[Path | None, Path | None]:
-    candidates: list[Path] = []
+    candidates: list[tuple[Path, bool]] = []
     if os.environ.get("SOLVESPACE_BIN_DIR"):
-        candidates.append(Path(os.environ["SOLVESPACE_BIN_DIR"]))
+        candidates.append((Path(os.environ["SOLVESPACE_BIN_DIR"]), False))
     candidates.extend(
         [
-            Path("/tmp/leanqbe_solvespace_build/solvespace_src/build/bin"),
-            Path("/tmp/phase4d_slvs2_hook/solvespace_build/solvespace_src/build/bin"),
+            (Path("/tmp/leanqbe_solvespace_build/solvespace_src/build/bin"), True),
+            (Path("/tmp/phase4d_slvs2_hook/solvespace_build/solvespace_src/build/bin"), True),
         ]
     )
     cli = None
     worker = None
-    for d in candidates:
+    for d, check_uid in candidates:
+        if check_uid and not _is_owned_by_uid_if_tmp(d):
+            continue
         if cli is None and (d / "solvespace-cli").is_file():
             cli = d / "solvespace-cli"
         if worker is None and (d / "slvs_studio_worker").is_file():
@@ -523,69 +848,39 @@ def _find_solvespace_bins() -> tuple[Path | None, Path | None]:
 
 
 def _find_dune3d_build_dir() -> Path | None:
-    candidates: list[Path] = []
+    candidates: list[tuple[Path, bool]] = []
     if os.environ.get("DUNE3D_BUILD_DIR"):
         p = Path(os.environ["DUNE3D_BUILD_DIR"])
-        candidates.extend([p / "dune3d_src" / "build", p])
+        candidates.extend([(p / "dune3d_src" / "build", False), (p, False)])
     candidates.extend(
         [
-            Path("/tmp/leanqbe_dune3d_build/dune3d_src/build"),
-            Path("/tmp/phase4d_slvs2_hook/dune3d/dune3d_src/build"),
-            Path("/tmp/phase4b_dune3d/dune3d_src/build"),
+            (Path("/tmp/leanqbe_dune3d_build/dune3d_src/build"), True),
+            (Path("/tmp/phase4d_slvs2_hook/dune3d/dune3d_src/build"), True),
+            (Path("/tmp/phase4b_dune3d/dune3d_src/build"), True),
         ]
     )
-    for d in candidates:
+    for d, check_uid in candidates:
+        if check_uid and not _is_owned_by_uid_if_tmp(d):
+            continue
         if (d / "build.ninja").is_file() and (d / "dune3d_verified_doc_test.p").is_dir():
             return d
     return None
 
 
 def _ensure_dune3d_corpus_runner(cache_dir: Path) -> Path | None:
-    """Compile dune3d_corpus_runner.cpp against an existing Zero-OCCT Dune 3D build."""
+    """Compile dune3d_corpus_runner.cpp atomically against an existing Zero-OCCT Dune 3D build."""
     build_dir = _find_dune3d_build_dir()
     if build_dir is None:
         return None
     src = SCRIPT_DIR / "dune3d_corpus_runner.cpp"
-    out_bin = cache_dir / "bin" / "dune3d_corpus_runner"
-    out_bin.parent.mkdir(parents=True, exist_ok=True)
-    if out_bin.is_file() and out_bin.stat().st_mtime >= src.stat().st_mtime:
-        return out_bin
+    bin_dir = cache_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    out_bin = bin_dir / "dune3d_corpus_runner"
 
     cc_path = build_dir / "compile_commands.json"
     ninja_path = build_dir / "build.ninja"
     if not cc_path.is_file() or not ninja_path.is_file():
         return None
-
-    cc = json.loads(cc_path.read_text(encoding="utf-8"))
-    compile_cmd = None
-    for item in cc:
-        if "dune3d_verified_doc_test.cpp" in item.get("file", ""):
-            compile_cmd = shlex.split(item["command"])
-            break
-    if not compile_cmd:
-        return None
-
-    # Build object file from dune3d_corpus_runner.cpp using the exact Dune 3D flags.
-    obj_path = cache_dir / "bin" / "dune3d_corpus_runner.o"
-    filtered_cc: list[str] = []
-    skip_next = False
-    for tok in compile_cmd:
-        if skip_next:
-            skip_next = False
-            continue
-        if tok in ("-o", "-c", "-MF", "-MQ", "-MT"):
-            skip_next = True
-            continue
-        if tok in ("-MD", "-MMD") or tok.endswith("dune3d_verified_doc_test.cpp"):
-            continue
-        filtered_cc.append(tok)
-
-    filtered_cc.extend(["-c", str(src), "-o", str(obj_path)])
-    res = subprocess.run(
-        filtered_cc, cwd=str(build_dir), capture_output=True, text=True, timeout=60
-    )
-    if res.returncode != 0:
-        raise RuntimeError(f"Failed to compile dune3d_corpus_runner.cpp:\n{res.stderr}")
 
     # Extract link inputs + LINK_ARGS from build.ninja for dune3d_verified_doc_test.
     ninja_lines = ninja_path.read_text(encoding="utf-8").splitlines()
@@ -607,35 +902,109 @@ def _ensure_dune3d_corpus_runner(cache_dir: Path) -> Path | None:
     if not link_inputs:
         return None
 
-    link_cmd = [
-        compile_cmd[0],
-        "-o",
-        str(out_bin),
-        str(obj_path),
-        *link_inputs,
-        *link_args,
-    ]
-    res2 = subprocess.run(
-        link_cmd, cwd=str(build_dir), capture_output=True, text=True, timeout=60
-    )
-    if res2.returncode != 0:
-        raise RuntimeError(f"Failed to link dune3d_corpus_runner:\n{res2.stderr}")
-    return out_bin
+    # Rebuild if runner is missing OR older than source OR older than any linked build object.
+    newest_dep_mtime = src.stat().st_mtime
+    for inp in link_inputs:
+        p = Path(inp) if os.path.isabs(inp) else (build_dir / inp)
+        if p.is_file():
+            newest_dep_mtime = max(newest_dep_mtime, p.stat().st_mtime)
+    doc_test_bin = build_dir / "dune3d_verified_doc_test"
+    if doc_test_bin.is_file():
+        newest_dep_mtime = max(newest_dep_mtime, doc_test_bin.stat().st_mtime)
+
+    if out_bin.is_file() and out_bin.stat().st_mtime >= newest_dep_mtime:
+        return out_bin
+
+    cc = json.loads(cc_path.read_text(encoding="utf-8"))
+    compile_cmd = None
+    for item in cc:
+        if "dune3d_verified_doc_test.cpp" in item.get("file", ""):
+            compile_cmd = shlex.split(item["command"])
+            break
+    if not compile_cmd:
+        return None
+
+    filtered_cc: list[str] = []
+    skip_next = False
+    for tok in compile_cmd:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in ("-o", "-c", "-MF", "-MQ", "-MT"):
+            skip_next = True
+            continue
+        if tok in ("-MD", "-MMD") or tok.endswith("dune3d_verified_doc_test.cpp"):
+            continue
+        filtered_cc.append(tok)
+
+    tmp_obj: Path | None = None
+    tmp_bin: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=str(bin_dir), prefix=".dune3d_runner_", suffix=".o", delete=False
+        ) as tf_o:
+            tmp_obj = Path(tf_o.name)
+        with tempfile.NamedTemporaryFile(
+            dir=str(bin_dir), prefix=".dune3d_runner_", suffix=".bin", delete=False
+        ) as tf_b:
+            tmp_bin = Path(tf_b.name)
+
+        res = subprocess.run(
+            [*filtered_cc, "-c", str(src), "-o", str(tmp_obj)],
+            cwd=str(build_dir),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"Failed to compile dune3d_corpus_runner.cpp:\n{res.stderr}")
+
+        link_cmd = [
+            compile_cmd[0],
+            "-o",
+            str(tmp_bin),
+            str(tmp_obj),
+            *link_inputs,
+            *link_args,
+        ]
+        res2 = subprocess.run(
+            link_cmd, cwd=str(build_dir), capture_output=True, text=True, timeout=60
+        )
+        if res2.returncode != 0:
+            raise RuntimeError(f"Failed to link dune3d_corpus_runner:\n{res2.stderr}")
+
+        os.chmod(tmp_bin, 0o755)
+        os.replace(tmp_bin, out_bin)
+        tmp_bin = None
+        return out_bin
+    finally:
+        for p in (tmp_obj, tmp_bin):
+            if p is not None and p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
 
 
 def _find_freecad_tools(cache_dir: Path) -> tuple[str | None, Path | None]:
     fc_cmd = os.environ.get("FREECAD_CMD") or shutil.which("freecadcmd")
-    so_candidates: list[Path] = []
+    so_candidates: list[tuple[Path, bool]] = []
     if os.environ.get("VERIFIED_BREP_FC_LIB"):
-        so_candidates.append(Path(os.environ["VERIFIED_BREP_FC_LIB"]))
+        so_candidates.append((Path(os.environ["VERIFIED_BREP_FC_LIB"]), False))
     so_candidates.extend(
         [
-            cache_dir / "freecad_build" / "libverified_brep_fc.so",
-            Path("/tmp/leanqbe_oss_cad_corpus/freecad_build/libverified_brep_fc.so"),
-            Path("/tmp/leanqbe_brep_freecad_build/libverified_brep_fc.so"),
+            (cache_dir / "freecad_build" / "libverified_brep_fc.so", False),
+            (Path("/tmp/leanqbe_oss_cad_corpus/freecad_build/libverified_brep_fc.so"), True),
+            (Path("/tmp/leanqbe_brep_freecad_build/libverified_brep_fc.so"), True),
         ]
     )
-    so_path = next((p for p in so_candidates if p.is_file()), None)
+    so_path = None
+    for p, check_uid in so_candidates:
+        if check_uid and not _is_owned_by_uid_if_tmp(p):
+            continue
+        if p.is_file():
+            so_path = p
+            break
     return fc_cmd, so_path
 
 
@@ -685,10 +1054,17 @@ def run_solvespace_model(
     timeout: int,
     strict_slvs2: bool = False,
 ) -> dict[str, Any]:
+    entry_id = str(entry.get("id", ""))
+    if not ID_RE.match(entry_id):
+        raise ValueError(f"Unsafe model id rejected: {entry_id!r}")
+    model_str = str(model_path)
+    if "\n" in model_str or "\r" in model_str or "\x00" in model_str:
+        raise ValueError(f"Control/newline character in model_path rejected: {model_str!r}")
+
     cli, worker = _find_solvespace_bins()
     if not cli and not worker:
         return {
-            "id": entry["id"],
+            "id": entry_id,
             "app": "solvespace",
             "status": "ERROR",
             "error": "solvespace-cli / slvs_studio_worker not found (build adapters/solvespace/build_solvespace.sh)",
@@ -704,7 +1080,7 @@ def run_solvespace_model(
         try:
             proc = subprocess.run(
                 [str(worker)],
-                input=f"LOAD 1 {model_path}\nQUIT\n",
+                input=f"LOAD 1 {model_str}\nQUIT\n",
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -719,14 +1095,14 @@ def run_solvespace_model(
                         break
         except subprocess.TimeoutExpired:
             return {
-                "id": entry["id"],
+                "id": entry_id,
                 "app": "solvespace",
                 "status": "TIMEOUT",
                 "elapsed_ms": round((time.monotonic() - t0) * 1000.0, 2),
                 "error": f"slvs_studio_worker timeout>{timeout}s",
             }
 
-    step_out = cache_dir / "out" / "solvespace" / f"{entry['id']}.step"
+    step_out = _safe_contained_path(cache_dir / "out", "solvespace", f"{entry_id}.step")
     step_out.parent.mkdir(parents=True, exist_ok=True)
     if step_out.is_file():
         step_out.unlink()
@@ -836,25 +1212,28 @@ def run_dune3d_model(
     timeout: int,
     strict_slvs2: bool = False,
 ) -> dict[str, Any]:
+    entry_id = str(entry.get("id", ""))
+    if not ID_RE.match(entry_id):
+        raise ValueError(f"Unsafe model id rejected: {entry_id!r}")
     try:
         runner = _ensure_dune3d_corpus_runner(cache_dir)
     except Exception as exc:
         return {
-            "id": entry["id"],
+            "id": entry_id,
             "app": "dune3d",
             "status": "ERROR",
             "error": str(exc),
         }
     if runner is None:
         return {
-            "id": entry["id"],
+            "id": entry_id,
             "app": "dune3d",
             "status": "ERROR",
             "error": "Zero-OCCT Dune 3D build not found (run adapters/dune3d/build_dune3d.sh)",
         }
 
-    step_out = cache_dir / "out" / "dune3d" / f"{entry['id']}.step"
-    stl_out = cache_dir / "out" / "dune3d" / f"{entry['id']}.stl"
+    step_out = _safe_contained_path(cache_dir / "out", "dune3d", f"{entry_id}.step")
+    stl_out = _safe_contained_path(cache_dir / "out", "dune3d", f"{entry_id}.stl")
     step_out.parent.mkdir(parents=True, exist_ok=True)
     for p in (step_out, stl_out):
         if p.is_file():
@@ -1098,19 +1477,37 @@ def _format_markdown_report(results: list[dict[str, Any]], manifest: dict[str, A
 
 def cmd_run(args: argparse.Namespace) -> int:
     manifest = load_manifest(Path(args.manifest))
+    errs = validate_manifest_data(manifest, check_min_counts=False)
+    if errs:
+        raise SystemExit(
+            "REJECTED: manifest failed security/schema validation:\n  - "
+            + "\n  - ".join(errs[:10])
+        )
     models = filter_models(manifest["models"], app=args.app, ids=args.id)
     cache_dir = Path(args.cache_dir)
+    max_bytes = int(manifest.get("max_model_bytes", cad_inspect.DEFAULT_MAX_BYTES))
 
     results: list[dict[str, Any]] = []
     for m in models:
         p = cached_model_path(m, cache_dir)
-        if not p.is_file():
-            if args.no_fetch:
-                results.append(
-                    {"id": m["id"], "app": m["app"], "status": "ERROR", "error": "not fetched"}
+        if args.no_fetch:
+            ok, reason = _verify_cached_file(p, m)
+            if not ok:
+                res = {
+                    "id": m["id"],
+                    "app": m["app"],
+                    "status": "ERROR",
+                    "error": reason,
+                }
+                results.append(res)
+                print(
+                    f"  [{res['status']:20s}] {m['id']:38s} ({m['app']:10s}) "
+                    f"cache verify failed: {reason}"
                 )
                 continue
-            p = fetch_entry(m, cache_dir)
+        else:
+            # Always verify cache integrity (re-downloading on missing/corrupted cache, P1-1).
+            p = fetch_entry(m, cache_dir, max_bytes=max_bytes)
         res = run_single_model(
             m, p, cache_dir, timeout=args.timeout, strict_slvs2=args.strict_slvs2
         )
@@ -1152,9 +1549,13 @@ def cmd_run(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
-def validate_manifest_data(manifest: dict[str, Any]) -> list[str]:
-    """Validate oss_cad_corpus.json schema without touching the network."""
+def validate_manifest_data(
+    manifest: dict[str, Any], check_min_counts: bool = True
+) -> list[str]:
+    """Validate oss_cad_corpus.json schema & security invariants without touching the network."""
     errs: list[str] = []
+    if not isinstance(manifest, dict):
+        return ["manifest top-level JSON must be an object"]
     if manifest.get("schema_version") != 1:
         errs.append("schema_version must be 1")
     models = manifest.get("models")
@@ -1188,6 +1589,9 @@ def validate_manifest_data(manifest: dict[str, Any]) -> list[str]:
     )
 
     for idx, m in enumerate(models):
+        if not isinstance(m, dict):
+            errs.append(f"models[{idx}]: entry must be a JSON object")
+            continue
         tag = f"models[{idx}]({m.get('id', '?')})"
         for fld in required_fields:
             if fld not in m:
@@ -1221,24 +1625,35 @@ def validate_manifest_data(manifest: dict[str, Any]) -> list[str]:
             errs.append(f"{tag}: invalid SPDX license expression '{lic}'")
 
         raw_url = str(m.get("raw_url", ""))
-        if not raw_url.startswith("https://"):
-            errs.append(f"{tag}: raw_url must use https://")
+        try:
+            _validate_remote_url(raw_url)
+        except ValueError as exc:
+            errs.append(f"{tag}: {exc}")
         if commit and commit not in raw_url:
             errs.append(f"{tag}: raw_url must pin exact commit SHA {commit}")
         if "/Users/" in raw_url or "/home/" in raw_url or "file://" in raw_url:
             errs.append(f"{tag}: raw_url contains forbidden local path")
 
         path = str(m.get("path", ""))
-        if path.startswith("/") or ".." in path.split("/"):
-            errs.append(f"{tag}: path must be repo-relative without '..'")
+        try:
+            _validate_repo_rel_path(path)
+        except ValueError as exc:
+            errs.append(f"{tag}: {exc}")
         try:
             detected = cad_inspect.detect_app_from_path(path)
             if app in VALID_APPS and detected != app:
                 errs.append(f"{tag}: path extension implies '{detected}', expected '{app}'")
+            if app in VALID_APPS:
+                ext = Path(path).suffix.lower()
+                if ext not in ALLOWED_CAD_SUFFIXES[app]:
+                    errs.append(f"{tag}: disallowed suffix '{ext}' for app '{app}'")
         except ValueError as exc:
             errs.append(f"{tag}: {exc}")
 
-        sz = int(m.get("size_bytes", 0))
+        try:
+            sz = int(m.get("size_bytes", 0))
+        except (TypeError, ValueError):
+            sz = 0
         if sz <= 0 or sz > max_bytes:
             errs.append(f"{tag}: size_bytes {sz} out of range (1..{max_bytes})")
 
@@ -1254,9 +1669,10 @@ def validate_manifest_data(manifest: dict[str, Any]) -> list[str]:
         if not isinstance(met.get("op_histogram"), dict) or not met["op_histogram"]:
             errs.append(f"{tag}: op_histogram must be non-empty dict")
 
-    for a, cnt in app_counts.items():
-        if cnt < 6:
-            errs.append(f"app '{a}' has only {cnt} models (minimum 6 required)")
+    if check_min_counts:
+        for a, cnt in app_counts.items():
+            if cnt < 6:
+                errs.append(f"app '{a}' has only {cnt} models (minimum 6 required)")
     return errs
 
 
