@@ -326,7 +326,7 @@ def vmStep (r : BareRom) (wire : ByteArray) (pos : Nat) (ks : List (Nat × Nat))
       else none
     | k + 1 =>
       if hbd : foff + 1 < r.fields.size then
-        let ktid := (r.fields[foff]'(by omega)).toNat
+        let ktid := (r.fields[foff]'(Nat.lt_of_succ_lt hbd)).toNat
         let vtid := r.fields[foff + 1].toNat
         if hk : ktid < r.nodes.size then
           match vmEvalLeaf r r.nodes[ktid] wire pos with
@@ -391,18 +391,51 @@ deriving instance DecidableEq, Repr, Inhabited for TapeNode, VmFrame
 
 /-! ## 4. `BareRom` Invariants & Binary Search Equivalences (`<= std3`) -/
 
+private theorem nat_add1_add (a b : Nat) : a + 1 + b = a + (b + 1) := by
+  rw [Nat.add_assoc, Nat.add_comm 1 b]
+private theorem nat_add2_mul2 (a b : Nat) : a + 2 + 2 * b = a + 2 * (b + 1) := by
+  rw [Nat.mul_succ, ← Nat.add_assoc, Nat.add_right_comm]
+private theorem nat_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
+private theorem nat_sub_succ_add1 {a b : Nat} (h : b < a) : a - (b + 1) + 1 = a - b := by
+  rw [← Nat.sub_sub, Nat.sub_add_cancel (Nat.sub_pos_of_lt h)]
+private theorem nat_off_add_lt {off idx cnt sz : Nat} (h1 : off + cnt ≤ sz) (h2 : idx < cnt) :
+    off + idx < sz := Nat.lt_of_lt_of_le (Nat.add_lt_add_left h2 off) h1
+private theorem nat_off_mul2_1_lt {off idx cnt sz : Nat}
+    (h1 : off + 2 * cnt ≤ sz) (h2 : idx < cnt) : off + 2 * idx + 1 < sz := by
+  have h3 : 2 * idx + 2 ≤ 2 * cnt := Nat.mul_succ 2 idx ▸ Nat.mul_le_mul_left 2 h2
+  exact Nat.lt_of_lt_of_le (Nat.add_assoc off (2 * idx) 1 ▸ Nat.add_lt_add_left h3 off) h1
+private theorem nat_off_mul2_lt {off idx cnt sz : Nat}
+    (h1 : off + 2 * cnt ≤ sz) (h2 : idx < cnt) : off + 2 * idx < sz :=
+  Nat.lt_of_succ_lt (nat_off_mul2_1_lt h1 h2)
+private theorem bsearch_mid_lt {lo hi : Nat} (hlt : lo < hi) : lo + (hi - lo) / 2 < hi := by
+  have h := Nat.add_lt_add_left (Nat.div_lt_self (Nat.sub_pos_of_lt hlt) (Nat.lt_succ_self 1)) lo
+  rwa [Nat.add_sub_of_le (Nat.le_of_lt hlt)] at h
+private theorem bsearch_left_sub_lt {lo hi : Nat} (hlt : lo < hi) :
+    lo + (hi - lo) / 2 - lo < hi - lo :=
+  Nat.add_sub_cancel_left lo _ ▸ Nat.div_lt_self (Nat.sub_pos_of_lt hlt) (Nat.lt_succ_self 1)
+private theorem bsearch_right_sub_lt {lo hi : Nat} (hlt : lo < hi) :
+    hi - (lo + (hi - lo) / 2 + 1) < hi - lo :=
+  Nat.sub_lt_sub_left hlt (Nat.lt_succ_of_le (Nat.le_add_right lo _))
+private theorem nat_eq_of_not_lt_gt {a b : Nat} (h1 : ¬ a < b) (h2 : ¬ a > b) : a = b :=
+  Nat.le_antisymm (Nat.le_of_not_lt h2) (Nat.le_of_not_lt h1)
+private theorem u64_lt_of_not_lt_ne {a b : UInt64} (hne : b ≠ a) (hnl : ¬ (b < a)) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_not_lt hnl)
+    (fun h => hne (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h.symm)))
+
 theorem allRomNodesWfB_at {nodes : Array RomNode} {tags : Array UInt64} {fields : Array UInt32} :
     ∀ k tid, (htid : tid < k) → (hk : k ≤ nodes.size) →
       allRomNodesWfB nodes tags fields k = true →
-      romNodeWfB nodes tags fields tid (nodes[tid]'(by omega)) = true
-  | 0, _, hlt, _, _ => by omega
+      romNodeWfB nodes tags fields tid (nodes[tid]'(Nat.lt_of_lt_of_le htid hk)) = true
+  | 0, _, hlt, _, _ => absurd hlt (Nat.not_lt_zero _)
   | k + 1, tid, hlt, hsz, hall => by
     dsimp only [allRomNodesWfB] at hall
     simp only [Bool.and_eq_true] at hall
-    have hk : k < nodes.size := by omega
+    have hk : k < nodes.size := hsz
     by_cases heq : tid = k
     · subst heq; simp only [hk, ↓reduceDIte] at hall; exact hall.1
-    · exact allRomNodesWfB_at k tid (by omega) (by omega) hall.2
+    · exact allRomNodesWfB_at k tid (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt) heq)
+        (Nat.le_of_lt hsz) hall.2
 
 theorem romWf_node {r : BareRom} (hwf : r.Wf) {tid : Nat} (htid : tid < r.nodes.size) :
     romNodeWfB r.nodes r.tags r.fields tid r.nodes[tid] = true := by
@@ -415,13 +448,13 @@ theorem allRomNodesDepthLeB_at {nodes : Array RomNode} {tags : Array UInt64}
     ∀ k tid, (htid : tid < k) →
       allRomNodesDepthLeB nodes tags fields lim k = true →
       romNodeDepth nodes tags fields tid ≤ lim
-  | 0, _, hlt, _ => by omega
+  | 0, _, hlt, _ => absurd hlt (Nat.not_lt_zero _)
   | k + 1, tid, hlt, hall => by
     dsimp only [allRomNodesDepthLeB] at hall
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hall
     by_cases heq : tid = k
     · subst heq; exact hall.1
-    · exact allRomNodesDepthLeB_at k tid (by omega) hall.2
+    · exact allRomNodesDepthLeB_at k tid (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlt) heq) hall.2
 
 theorem strictlySortedU64SliceAux_step {tags : Array UInt64} {off k idx : Nat} {prev : UInt64}
     (h : strictlySortedU64SliceAux tags off k idx prev = true) :
@@ -429,21 +462,23 @@ theorem strictlySortedU64SliceAux_step {tags : Array UInt64} {off k idx : Nat} {
     (∀ i j, idx ≤ i → i < j → j < idx + k → (hi : i < tags.size) → (hj : j < tags.size) →
       tags[i]'hi < tags[j]'hj) := by
   induction k generalizing idx prev with
-  | zero => exact ⟨fun _ _ _ _ => by omega, fun _ _ _ _ _ _ _ => by omega⟩
+  | zero =>
+    exact ⟨fun _ h1 h2 _ => absurd (Nat.lt_of_le_of_lt h1 h2) (Nat.lt_irrefl _),
+      fun _ _ h1 h2 h3 _ _ => absurd (Nat.lt_trans (Nat.lt_of_le_of_lt h1 h2) h3) (Nat.lt_irrefl _)⟩
   | succ k ih =>
     dsimp only [strictlySortedU64SliceAux] at h
     by_cases hidx : idx < tags.size
     · simp only [hidx, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨hgt, hmono⟩ := ih h.2
-      refine ⟨?_, ?_⟩
-      · intro i hi1 hi2 hi
-        by_cases heq : i = idx
+      refine ⟨fun i hi1 hi2 hi => ?_, fun i j hi hij hj hi' hj' => ?_⟩
+      · by_cases heq : i = idx
         · subst heq; exact h.1
-        · exact UInt64.lt_trans h.1 (hgt i (by omega) (by omega) hi)
-      · intro i j hi hij hj hi' hj'
-        by_cases heq : i = idx
-        · subst heq; exact hgt j (by omega) (by omega) hj'
-        · exact hmono i j (by omega) hij (by omega) hi' hj'
+        · exact UInt64.lt_trans h.1 (hgt i (Nat.lt_of_le_of_ne hi1 (Ne.symm heq))
+            (nat_add1_add idx k ▸ hi2) hi)
+      · by_cases heq : i = idx
+        · subst heq; exact hgt j hij (nat_add1_add i k ▸ hj) hj'
+        · exact hmono i j (Nat.lt_of_le_of_ne hi (Ne.symm heq)) hij (nat_add1_add idx k ▸ hj)
+            hi' hj'
     · simp only [hidx, ↓reduceDIte] at h; cases h
 
 theorem strictlySortedU64SliceB_props {tags : Array UInt64} {off cnt : Nat}
@@ -458,11 +493,12 @@ theorem strictlySortedU64SliceB_props {tags : Array UInt64} {off cnt : Nat}
     by_cases hbd : off + (k + 1) ≤ tags.size
     · simp only [hbd, ↓reduceDIte] at h
       obtain ⟨hgt, hmono⟩ := strictlySortedU64SliceAux_step h
-      refine ⟨by omega, hbd, ?_⟩
-      intro i j hij hj hi' hj'
+      refine ⟨Nat.succ_le_succ (Nat.zero_le _), hbd, fun i j hij hj hi' hj' => ?_⟩
+      have hjLt : off + j < off + 1 + k := nat_add1_add off k ▸ Nat.add_lt_add_left hj off
       by_cases hi0 : i = 0
-      · subst hi0; simpa using hgt (off + j) (by omega) (by omega) hj'
-      · exact hmono (off + i) (off + j) (by omega) (by omega) (by omega) hi' hj'
+      · subst hi0; simpa using hgt (off + j) (Nat.add_le_add_left hij off) hjLt hj'
+      · exact hmono (off + i) (off + j) (Nat.add_le_add_left (Nat.pos_of_ne_zero hi0) off)
+          (Nat.add_lt_add_left hij off) hjLt hi' hj'
     · simp only [hbd, ↓reduceDIte] at h; cases h
 
 theorem romEnumSearch_iff {tags : Array UInt64} {off cnt : Nat} {target : UInt64}
@@ -480,53 +516,46 @@ theorem romEnumSearch_iff {tags : Array UInt64} {off cnt : Nat} {target : UInt64
     by_cases hlt : lo < hi
     · simp only [hlt, ↓reduceDIte]
       let mid := lo + (hi - lo) / 2
-      have hmid_lo : lo ≤ mid := by omega
-      have hmid_hi : mid < hi := by omega
-      have hmid_bd : off + (lo + (hi - lo) / 2) < tags.size := by omega
+      have hmid_lo : lo ≤ mid := Nat.le_add_right lo _
+      have hmid_hi : mid < hi := bsearch_mid_lt hlt
+      have hmid_bd : off + (lo + (hi - lo) / 2) < tags.size :=
+        nat_off_add_lt hbd (Nat.lt_of_lt_of_le hmid_hi hhi)
       simp only [hmid_bd, ↓reduceDIte]
       by_cases heq : target = tags[off + (lo + (hi - lo) / 2)]'hmid_bd
-      · have hbeq : (target == tags[off + (lo + (hi - lo) / 2)]'hmid_bd) = true :=
-          beq_iff_eq.mpr heq
-        simp only [hbeq, ↓reduceIte, true_iff]
+      · simp only [beq_iff_eq.mpr heq, ↓reduceIte, true_iff]
         exact ⟨mid, hmid_lo, hmid_hi, hmid_bd, heq.symm⟩
-      · have hbeq : (target == tags[off + (lo + (hi - lo) / 2)]'hmid_bd) = false :=
-          beq_false_of_ne heq
-        simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+      · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
         by_cases htv : target < tags[off + (lo + (hi - lo) / 2)]'hmid_bd
         · simp only [htv, ↓reduceIte]
-          rw [ih (mid - lo) (by omega) lo mid hmid_lo (by omega) rfl]
-          constructor
-          · rintro ⟨idx, h1, h2, h3, h4⟩; exact ⟨idx, h1, by omega, h3, h4⟩
-          · rintro ⟨idx, h1, h2, h3, h4⟩
-            refine ⟨idx, h1, ?_, h3, h4⟩
-            by_cases hcm : idx < mid
-            · exact hcm
-            · by_cases hce : idx = mid
-              · subst hce; exact absurd h4.symm heq
-              · have hltm := hmono mid idx (by omega) (by omega) hmid_bd h3
-                rw [h4] at hltm
-                exact absurd (UInt64.lt_trans htv hltm) (UInt64.lt_irrefl target)
+          rw [ih (mid - lo) (hdiff ▸ bsearch_left_sub_lt hlt) lo mid hmid_lo
+            (Nat.le_trans (Nat.le_of_lt hmid_hi) hhi) rfl]
+          refine ⟨fun ⟨idx, h1, h2, h3, h4⟩ => ⟨idx, h1, Nat.lt_trans h2 hmid_hi, h3, h4⟩,
+            fun ⟨idx, h1, h2, h3, h4⟩ => ⟨idx, h1, ?_, h3, h4⟩⟩
+          by_cases hcm : idx < mid
+          · exact hcm
+          · by_cases hce : idx = mid
+            · subst hce; exact absurd h4.symm heq
+            · have hltm := hmono mid idx (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hcm) (Ne.symm hce))
+                (Nat.lt_of_lt_of_le h2 hhi) hmid_bd h3
+              rw [h4] at hltm
+              exact absurd (UInt64.lt_trans htv hltm) (UInt64.lt_irrefl target)
         · simp only [htv, ↓reduceIte]
-          have hvlt : tags[off + mid] < target := by
-            have h1 : tags[off + mid].toNat ≠ target.toNat := fun he =>
-              heq (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq he.symm))
-            have h2 : ¬ (target.toNat < tags[off + mid].toNat) := htv
-            change tags[off + mid].toNat < target.toNat
-            omega
-          rw [ih (hi - (mid + 1)) (by omega) (mid + 1) hi (by omega) hhi rfl]
-          constructor
-          · rintro ⟨idx, h1, h2, h3, h4⟩; exact ⟨idx, by omega, h2, h3, h4⟩
-          · rintro ⟨idx, h1, h2, h3, h4⟩
-            refine ⟨idx, ?_, h2, h3, h4⟩
-            by_cases hcm : mid + 1 ≤ idx
-            · exact hcm
-            · by_cases hce : idx = mid
-              · subst hce; exact absurd h4.symm heq
-              · have hltm := hmono idx mid (by omega) (by omega) h3 hmid_bd
-                rw [h4] at hltm
-                exact absurd (UInt64.lt_trans hltm hvlt) (UInt64.lt_irrefl target)
+          have hvlt : tags[off + mid]'hmid_bd < target := u64_lt_of_not_lt_ne heq htv
+          rw [ih (hi - (mid + 1)) (hdiff ▸ bsearch_right_sub_lt hlt) (mid + 1) hi hmid_hi hhi rfl]
+          refine ⟨fun ⟨idx, h1, h2, h3, h4⟩ =>
+              ⟨idx, Nat.le_trans hmid_lo (Nat.le_of_succ_le h1), h2, h3, h4⟩,
+            fun ⟨idx, h1, h2, h3, h4⟩ => ⟨idx, ?_, h2, h3, h4⟩⟩
+          by_cases hcm : mid + 1 ≤ idx
+          · exact hcm
+          · by_cases hce : idx = mid
+            · subst hce; exact absurd h4.symm heq
+            · have hltm := hmono idx mid
+                (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (Nat.lt_of_not_le hcm)) hce)
+                (Nat.lt_of_lt_of_le hmid_hi hhi) h3 hmid_bd
+              rw [h4] at hltm
+              exact absurd (UInt64.lt_trans hltm hvlt) (UInt64.lt_irrefl target)
     · simp only [hlt, ↓reduceDIte, Bool.false_eq_true, false_iff]
-      rintro ⟨idx, h1, h2, _, _⟩; omega
+      rintro ⟨idx, h1, h2, _, _⟩; exact hlt (Nat.lt_of_le_of_lt h1 h2)
 
 theorem collectEnumTags_any_iff {tags : Array UInt64} {off cnt : Nat} {target : UInt64}
     (hbd : off + cnt ≤ tags.size) :
@@ -539,19 +568,19 @@ theorem collectEnumTags_any_iff {tags : Array UInt64} {off cnt : Nat} {target : 
   | ind d ih =>
     unfold collectEnumTags
     by_cases hlt : k < cnt
-    · have hidx : off + k < tags.size := by omega
+    · have hidx : off + k < tags.size := nat_off_add_lt hbd hlt
       simp only [hlt, hidx, ↓reduceDIte, List.any_cons, Bool.or_eq_true, beq_iff_eq]
-      rw [ih (cnt - (k + 1)) (by omega) (k + 1) (by omega) rfl]
-      constructor
+      rw [ih (cnt - (k + 1)) (hdiff ▸ nat_sub_succ_lt hlt) (k + 1) hlt rfl]
+      refine ⟨?_, ?_⟩
       · rintro (heq | ⟨idx, h1, h2, h3, h4⟩)
         · exact ⟨k, Nat.le_refl _, hlt, hidx, heq⟩
-        · exact ⟨idx, by omega, h2, h3, h4⟩
+        · exact ⟨idx, Nat.le_of_succ_le h1, h2, h3, h4⟩
       · rintro ⟨idx, h1, h2, h3, h4⟩
         by_cases heq : idx = k
         · subst heq; exact Or.inl h4
-        · exact Or.inr ⟨idx, by omega, h2, h3, h4⟩
+        · exact Or.inr ⟨idx, Nat.lt_of_le_of_ne h1 (Ne.symm heq), h2, h3, h4⟩
     · simp only [hlt, ↓reduceDIte, List.any_nil, Bool.false_eq_true, false_iff]
-      rintro ⟨idx, h1, h2, _, _⟩; omega
+      rintro ⟨idx, h1, h2, _, _⟩; exact hlt (Nat.lt_of_le_of_lt h1 h2)
 
 theorem romEnumHasTagB_iff_collect {r : BareRom} {node : RomNode} {tag : UInt64}
     (hopc : node.opc = opEnum)
@@ -577,47 +606,48 @@ theorem unionArmsSliceAux_step {tags : Array UInt64} {tid k idx : Nat} {prev : U
     (∀ i j, i < j → j < k → (hi : idx + 2 * i < tags.size) → (hj : idx + 2 * j < tags.size) →
       tags[idx + 2 * i]'hi < tags[idx + 2 * j]'hj) := by
   induction k generalizing idx prev with
-  | zero => exact ⟨fun _ _ => by omega, fun _ _ _ _ => by omega, fun _ _ _ _ _ _ => by omega⟩
+  | zero =>
+    exact ⟨fun _ hj => absurd hj (Nat.not_lt_zero _),
+      fun _ hj _ _ => absurd hj (Nat.not_lt_zero _),
+      fun _ _ _ hj _ _ => absurd hj (Nat.not_lt_zero _)⟩
   | succ k ih =>
     dsimp only [unionArmsSliceAux] at h
     by_cases hidx : idx + 1 < tags.size
     · simp only [hidx, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
       obtain ⟨hbd, hgt, hmono⟩ := ih h.2
-      refine ⟨?_, ?_, ?_⟩
-      · intro j hj
-        cases j with
+      refine ⟨fun j hj => ?_, fun j hj h1 h2 => ?_, fun i j hij hj hi' hj' => ?_⟩
+      · cases j with
         | zero => exact hidx
-        | succ j' => have := hbd j' (by omega); omega
-      · intro j hj h1 h2
-        cases j with
+        | succ j' =>
+          exact congrArg (· + 1) (nat_add2_mul2 idx j') ▸ hbd j' (Nat.lt_of_succ_lt_succ hj)
+      · cases j with
         | zero => exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
         | succ j' =>
-          have hs := hgt j' (by omega) (by omega) (by omega)
-          have he1 : idx + 2 + 2 * j' = idx + 2 * (j' + 1) := by omega
-          have he2 : idx + 2 + 2 * j' + 1 = idx + 2 * (j' + 1) + 1 := by omega
-          have hs' : tags[idx]'(by omega) < tags[idx + 2 * (j' + 1)]'h1 ∧
+          have he1 := nat_add2_mul2 idx j'
+          have hs := hgt j' (Nat.lt_of_succ_lt_succ hj) (he1.symm ▸ h1)
+            (congrArg (· + 1) he1.symm ▸ h2)
+          have hs' : tags[idx]'(Nat.lt_of_succ_lt hidx) < tags[idx + 2 * (j' + 1)]'h1 ∧
               (tags[idx + 2 * (j' + 1) + 1]'h2 >>> 32) = 0 ∧
               (tags[idx + 2 * (j' + 1) + 1]'h2 &&& 0xFFFFFFFF).toNat < tid := by
-            simpa only [he1, he2] using hs
+            simpa only [he1] using hs
           exact ⟨UInt64.lt_trans h.1.1.1 hs'.1, hs'.2.1, hs'.2.2⟩
-      · intro i j hij hj hi' hj'
-        cases i with
+      · cases i with
         | zero =>
           cases j with
-          | zero => omega
+          | zero => exact absurd hij (Nat.lt_irrefl _)
           | succ j' =>
-            have h2 := hbd j' (by omega)
-            have hs := (hgt j' (by omega) (by omega) h2).1
-            have he1 : idx + 2 + 2 * j' = idx + 2 * (j' + 1) := by omega
-            have he0 : idx + 2 * 0 = idx := by omega
-            simpa only [he1, he0] using hs
+            have hj'lt := Nat.lt_of_succ_lt_succ hj
+            have h2 := hbd j' hj'lt
+            have hs := (hgt j' hj'lt (Nat.lt_of_succ_lt h2) h2).1
+            simpa only [nat_add2_mul2 idx j', Nat.mul_zero, Nat.add_zero] using hs
         | succ i' =>
           cases j with
-          | zero => omega
+          | zero => exact absurd hij (Nat.not_lt_zero _)
           | succ j' =>
-            have hm := hmono i' j' (by omega) (by omega) (by omega) (by omega)
-            have he1 : idx + 2 + 2 * i' = idx + 2 * (i' + 1) := by omega
-            have he2 : idx + 2 + 2 * j' = idx + 2 * (j' + 1) := by omega
+            have he1 := nat_add2_mul2 idx i'
+            have he2 := nat_add2_mul2 idx j'
+            have hm := hmono i' j' (Nat.lt_of_succ_lt_succ hij) (Nat.lt_of_succ_lt_succ hj)
+              (he1.symm ▸ hi') (he2.symm ▸ hj')
             simpa only [he1, he2] using hm
     · simp only [hidx, ↓reduceDIte] at h; cases h
 
@@ -636,31 +666,33 @@ theorem unionArmsSliceB_props {tags : Array UInt64} {off cnt tid : Nat}
     by_cases hbd : off + 2 * (k + 1) ≤ tags.size
     · simp only [hbd, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
       obtain ⟨_, hgt, hmono⟩ := unionArmsSliceAux_step h.2
-      refine ⟨by omega, hbd, ?_, ?_⟩
-      · intro j hj h2
-        cases j with
+      refine ⟨Nat.succ_le_succ (Nat.zero_le _), hbd, fun j hj h2 => ?_,
+        fun i j hij hj hi' hj' => ?_⟩
+      · cases j with
         | zero => exact h.1
         | succ j' =>
-          have hs := hgt j' (by omega) (by omega) (by omega)
-          have he2 : off + 2 + 2 * j' + 1 = off + 2 * (j' + 1) + 1 := by omega
+          have he2 := nat_add2_mul2 off j'
+          have h2' : off + 2 + 2 * j' + 1 < tags.size := congrArg (· + 1) he2.symm ▸ h2
+          have hs := hgt j' (Nat.lt_of_succ_lt_succ hj) (Nat.lt_of_succ_lt h2') h2'
           simpa only [he2] using hs.2
-      · intro i j hij hj hi' hj'
-        cases i with
+      · cases i with
         | zero =>
           cases j with
-          | zero => omega
+          | zero => exact absurd hij (Nat.lt_irrefl _)
           | succ j' =>
-            have hs := (hgt j' (by omega) (by omega) (by omega)).1
-            have he1 : off + 2 + 2 * j' = off + 2 * (j' + 1) := by omega
-            have he0 : off + 2 * 0 = off := by omega
-            simpa only [he1, he0] using hs
+            have he1 := nat_add2_mul2 off j'
+            have h2' : off + 2 + 2 * j' + 1 < tags.size :=
+              congrArg (· + 1) he1.symm ▸ nat_off_mul2_1_lt hbd hj
+            have hs := (hgt j' (Nat.lt_of_succ_lt_succ hj) (he1.symm ▸ hj') h2').1
+            simpa only [he1, Nat.mul_zero, Nat.add_zero] using hs
         | succ i' =>
           cases j with
-          | zero => omega
+          | zero => exact absurd hij (Nat.not_lt_zero _)
           | succ j' =>
-            have hm := hmono i' j' (by omega) (by omega) (by omega) (by omega)
-            have he1 : off + 2 + 2 * i' = off + 2 * (i' + 1) := by omega
-            have he2 : off + 2 + 2 * j' = off + 2 * (j' + 1) := by omega
+            have he1 := nat_add2_mul2 off i'
+            have he2 := nat_add2_mul2 off j'
+            have hm := hmono i' j' (Nat.lt_of_succ_lt_succ hij) (Nat.lt_of_succ_lt_succ hj)
+              (he1.symm ▸ hi') (he2.symm ▸ hj')
             simpa only [he1, he2] using hm
     · simp only [hbd, ↓reduceDIte] at h; cases h
 
@@ -681,65 +713,59 @@ theorem romUnionSearch_eq_some_iff {tags : Array UInt64} {off cnt : Nat} {target
     by_cases hlt : lo < hi
     · simp only [hlt, ↓reduceDIte]
       let mid := lo + (hi - lo) / 2
-      have hmid_lo : lo ≤ mid := by omega
-      have hmid_hi : mid < hi := by omega
-      have hmid_bd : off + 2 * (lo + (hi - lo) / 2) + 1 < tags.size := by omega
-      have hmid_bd0 : off + 2 * (lo + (hi - lo) / 2) < tags.size := by omega
+      have hmid_lo : lo ≤ mid := Nat.le_add_right lo _
+      have hmid_hi : mid < hi := bsearch_mid_lt hlt
+      have hmid_cnt : mid < cnt := Nat.lt_of_lt_of_le hmid_hi hhi
+      have hmid_bd : off + 2 * (lo + (hi - lo) / 2) + 1 < tags.size :=
+        nat_off_mul2_1_lt hbd hmid_cnt
+      have hmid_bd0 : off + 2 * (lo + (hi - lo) / 2) < tags.size := Nat.lt_of_succ_lt hmid_bd
       simp only [hmid_bd, ↓reduceDIte]
       by_cases heq : target = tags[off + 2 * (lo + (hi - lo) / 2)]'hmid_bd0
-      · have hbeq : (target == tags[off + 2 * (lo + (hi - lo) / 2)]'hmid_bd0) = true :=
-          beq_iff_eq.mpr heq
-        simp only [hbeq, ↓reduceIte, Option.some.injEq]
-        constructor
-        · intro ha; exact ⟨mid, hmid_lo, hmid_hi, hmid_bd0, hmid_bd, heq.symm, ha⟩
-        · rintro ⟨idx, h1, h2, hbd1, hbd2, ht, ha⟩
-          have hidx_eq : idx = mid := by
-            by_cases hlt1 : idx < mid
-            · have hm := hmono idx mid hlt1 (by omega) hbd1 hmid_bd0
+      · simp only [beq_iff_eq.mpr heq, ↓reduceIte, Option.some.injEq]
+        refine ⟨fun ha => ⟨mid, hmid_lo, hmid_hi, hmid_bd0, hmid_bd, heq.symm, ha⟩,
+          fun ⟨idx, h1, h2, hbd1, hbd2, ht, ha⟩ => ?_⟩
+        have hidx_eq : idx = mid := by
+          by_cases hlt1 : idx < mid
+          · have hm := hmono idx mid hlt1 hmid_cnt hbd1 hmid_bd0
+            rw [ht, heq] at hm; exact absurd hm (UInt64.lt_irrefl _)
+          · by_cases hlt2 : mid < idx
+            · have hm := hmono mid idx hlt2 (Nat.lt_of_lt_of_le h2 hhi) hmid_bd0 hbd1
               rw [ht, heq] at hm; exact absurd hm (UInt64.lt_irrefl _)
-            · by_cases hlt2 : mid < idx
-              · have hm := hmono mid idx hlt2 (by omega) hmid_bd0 hbd1
-                rw [ht, heq] at hm; exact absurd hm (UInt64.lt_irrefl _)
-              · omega
-          subst hidx_eq; exact ha
-      · have hbeq : (target == tags[off + 2 * (lo + (hi - lo) / 2)]'hmid_bd0) = false :=
-          beq_false_of_ne heq
-        simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+            · exact nat_eq_of_not_lt_gt hlt1 hlt2
+        subst hidx_eq; exact ha
+      · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
         by_cases htv : target < tags[off + 2 * (lo + (hi - lo) / 2)]'hmid_bd0
         · simp only [htv, ↓reduceIte]
-          rw [ih (mid - lo) (by omega) lo mid hmid_lo (by omega) rfl]
-          constructor
-          · rintro ⟨idx, h1, h2, h3, h4, ht, ha⟩; exact ⟨idx, h1, by omega, h3, h4, ht, ha⟩
-          · rintro ⟨idx, h1, h2, h3, h4, ht, ha⟩
-            refine ⟨idx, h1, ?_, h3, h4, ht, ha⟩
-            by_cases hcm : idx < mid
-            · exact hcm
-            · by_cases hce : idx = mid
-              · subst hce; exact absurd ht.symm heq
-              · have hltm := hmono mid idx (by omega) (by omega) hmid_bd0 h3
-                rw [ht] at hltm
-                exact absurd (UInt64.lt_trans htv hltm) (UInt64.lt_irrefl target)
+          rw [ih (mid - lo) (hdiff ▸ bsearch_left_sub_lt hlt) lo mid hmid_lo
+            (Nat.le_of_lt hmid_cnt) rfl]
+          refine ⟨fun ⟨idx, h1, h2, h3, h4, ht, ha⟩ =>
+              ⟨idx, h1, Nat.lt_trans h2 hmid_hi, h3, h4, ht, ha⟩,
+            fun ⟨idx, h1, h2, h3, h4, ht, ha⟩ => ⟨idx, h1, ?_, h3, h4, ht, ha⟩⟩
+          by_cases hcm : idx < mid
+          · exact hcm
+          · by_cases hce : idx = mid
+            · subst hce; exact absurd ht.symm heq
+            · have hltm := hmono mid idx (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hcm) (Ne.symm hce))
+                (Nat.lt_of_lt_of_le h2 hhi) hmid_bd0 h3
+              rw [ht] at hltm
+              exact absurd (UInt64.lt_trans htv hltm) (UInt64.lt_irrefl target)
         · simp only [htv, ↓reduceIte]
-          have hvlt : tags[off + 2 * mid]'hmid_bd0 < target := by
-            have h1 : (tags[off + 2 * mid]'hmid_bd0).toNat ≠ target.toNat := fun he =>
-              heq (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq he.symm))
-            have h2 : ¬ (target.toNat < (tags[off + 2 * mid]'hmid_bd0).toNat) := htv
-            change (tags[off + 2 * mid]'hmid_bd0).toNat < target.toNat
-            omega
-          rw [ih (hi - (mid + 1)) (by omega) (mid + 1) hi (by omega) hhi rfl]
-          constructor
-          · rintro ⟨idx, h1, h2, h3, h4, ht, ha⟩; exact ⟨idx, by omega, h2, h3, h4, ht, ha⟩
-          · rintro ⟨idx, h1, h2, h3, h4, ht, ha⟩
-            refine ⟨idx, ?_, h2, h3, h4, ht, ha⟩
-            by_cases hcm : mid + 1 ≤ idx
-            · exact hcm
-            · by_cases hce : idx = mid
-              · subst hce; exact absurd ht.symm heq
-              · have hltm := hmono idx mid (by omega) (by omega) h3 hmid_bd0
-                rw [ht] at hltm
-                exact absurd (UInt64.lt_trans hltm hvlt) (UInt64.lt_irrefl target)
+          have hvlt : tags[off + 2 * mid]'hmid_bd0 < target := u64_lt_of_not_lt_ne heq htv
+          rw [ih (hi - (mid + 1)) (hdiff ▸ bsearch_right_sub_lt hlt) (mid + 1) hi hmid_hi hhi rfl]
+          refine ⟨fun ⟨idx, h1, h2, h3, h4, ht, ha⟩ =>
+              ⟨idx, Nat.le_trans hmid_lo (Nat.le_of_succ_le h1), h2, h3, h4, ht, ha⟩,
+            fun ⟨idx, h1, h2, h3, h4, ht, ha⟩ => ⟨idx, ?_, h2, h3, h4, ht, ha⟩⟩
+          by_cases hcm : mid + 1 ≤ idx
+          · exact hcm
+          · by_cases hce : idx = mid
+            · subst hce; exact absurd ht.symm heq
+            · have hltm := hmono idx mid
+                (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (Nat.lt_of_not_le hcm)) hce)
+                hmid_cnt h3 hmid_bd0
+              rw [ht] at hltm
+              exact absurd (UInt64.lt_trans hltm hvlt) (UInt64.lt_irrefl target)
     · simp only [hlt, ↓reduceDIte, reduceCtorEq, false_iff]
-      rintro ⟨idx, h1, h2, _⟩; omega
+      rintro ⟨idx, h1, h2, _⟩; exact hlt (Nat.lt_of_le_of_lt h1 h2)
 
 /-! ### Struct Field Slice Properties & `maxDepth` Monotonicity -/
 
@@ -749,7 +775,7 @@ theorem structFieldsSliceAux_props {fields : Array UInt32} {nodes : Array RomNod
       ∀ j, j < k → (hj : idx + j < fields.size) →
         let ftid := (fields[idx + j]'hj).toNat
         ftid < tid ∧ ∃ hn : ftid < nodes.size, nodes[ftid].opc ≠ opVoid
-  | 0, _, _, _, hj, _ => by omega
+  | 0, _, _, _, hj, _ => absurd hj (Nat.not_lt_zero _)
   | k + 1, idx, h, j, hj, hbd => by
     dsimp only [structFieldsSliceAux] at h
     by_cases hidx : idx < fields.size
@@ -761,8 +787,9 @@ theorem structFieldsSliceAux_props {fields : Array UInt32} {nodes : Array RomNod
           cases j with
           | zero => exact ⟨hlt, hn, h.1⟩
           | succ j' =>
-            have hr := structFieldsSliceAux_props k (idx + 1) h.2 j' (by omega) (by omega)
-            have heq : idx + 1 + j' = idx + (j' + 1) := by omega
+            have heq := nat_add1_add idx j'
+            have hr := structFieldsSliceAux_props k (idx + 1) h.2 j'
+              (Nat.lt_of_succ_lt_succ hj) (heq.symm ▸ hbd)
             simpa only [heq] using hr
         · simp only [hn, ↓reduceDIte] at h; cases h
       · simp only [hlt, ↓reduceDIte] at h; cases h
@@ -784,14 +811,14 @@ theorem maxUnionDepth_ge {nodes : Array RomNode} {tags : Array UInt64} {fields :
       let armTid := (tags[off + 2 * j + 1]'hidx &&& 0xFFFFFFFF).toNat
       armTid < tid →
       romNodeDepth nodes tags fields armTid ≤ maxUnionDepth nodes tags fields tid off cnt
-  | 0, _, hj, _, _ => by omega
+  | 0, _, hj, _, _ => absurd hj (Nat.not_lt_zero _)
   | k + 1, j, hj, hidx, hlt => by
     unfold maxUnionDepth
     by_cases heq : j = k
-    · subst heq
-      simp only [hidx, hlt, ↓reduceDIte]
-      exact Nat.le_max_left _ _
-    · exact Nat.le_trans (maxUnionDepth_ge k j (by omega) hidx hlt) (Nat.le_max_right _ _)
+    · subst heq; simp only [hidx, hlt, ↓reduceDIte]; exact Nat.le_max_left _ _
+    · exact Nat.le_trans
+        (maxUnionDepth_ge k j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) heq) hidx hlt)
+        (Nat.le_max_right _ _)
 
 theorem maxStructDepth_ge {nodes : Array RomNode} {tags : Array UInt64} {fields : Array UInt32}
     {tid off : Nat} :
@@ -799,14 +826,14 @@ theorem maxStructDepth_ge {nodes : Array RomNode} {tags : Array UInt64} {fields 
       let ftid := (fields[off + j]'hidx).toNat
       ftid < tid →
       romNodeDepth nodes tags fields ftid ≤ maxStructDepth nodes tags fields tid off cnt
-  | 0, _, hj, _, _ => by omega
+  | 0, _, hj, _, _ => absurd hj (Nat.not_lt_zero _)
   | k + 1, j, hj, hidx, hlt => by
     unfold maxStructDepth
     by_cases heq : j = k
-    · subst heq
-      simp only [hidx, hlt, ↓reduceDIte]
-      exact Nat.le_max_left _ _
-    · exact Nat.le_trans (maxStructDepth_ge k j (by omega) hidx hlt) (Nat.le_max_right _ _)
+    · subst heq; simp only [hidx, hlt, ↓reduceDIte]; exact Nat.le_max_left _ _
+    · exact Nat.le_trans
+        (maxStructDepth_ge k j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) heq) hidx hlt)
+        (Nat.le_max_right _ _)
 
 /-! ## 5. Total Type Reconstruction `romToResolvedTy?_wf` (`<= std3`) -/
 
@@ -835,10 +862,10 @@ private theorem hasNoDupsB_of_strictly_sorted_enum {tags : Array UInt64} {off cn
   | ind d ih =>
     rw [collectEnumTags.eq_def]
     by_cases hlt : k < cnt
-    · have hidx : off + k < tags.size := by omega
+    · have hidx : off + k < tags.size := nat_off_add_lt hbd hlt
       simp only [hlt, hidx, ↓reduceDIte, List.map_cons, hasNoDupsB, Bool.and_eq_true,
         Bool.not_eq_true']
-      have hrec := ih (cnt - (k + 1)) (by omega) (k + 1) (by omega) rfl
+      have hrec := ih (cnt - (k + 1)) (hdiff ▸ nat_sub_succ_lt hlt) (k + 1) hlt rfl
       refine ⟨⟨?_, hrec.1⟩, ⟨?_, hrec.2⟩⟩
       · have hnc : ∀ m, m ≤ cnt → k < m →
             ((collectEnumTags tags off cnt m).map Prod.fst).contains s!"V{k}" = false := by
@@ -847,13 +874,14 @@ private theorem hasNoDupsB_of_strictly_sorted_enum {tags : Array UInt64} {off cn
           | ind dm ihm =>
             rw [collectEnumTags.eq_def]
             by_cases hmlt : m < cnt
-            · have hmidx : off + m < tags.size := by omega
+            · have hmidx : off + m < tags.size := nat_off_add_lt hbd hmlt
               simp only [hmlt, hmidx, ↓reduceDIte, List.map_cons, List.contains_cons,
                 Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-              refine ⟨?_, ihm (cnt - (m + 1)) (by omega) (m + 1) (by omega) (by omega) rfl⟩
-              exact prefix_nat_ne (pfx := "V") (by omega)
+              refine ⟨prefix_nat_ne (pfx := "V") (Nat.ne_of_lt hkm),
+                ihm (cnt - (m + 1)) (hdm ▸ nat_sub_succ_lt hmlt) (m + 1) hmlt
+                  (Nat.lt_succ_of_lt hkm) rfl⟩
             · simp only [hmlt, ↓reduceDIte]; rfl
-        exact hnc (k + 1) (by omega) (by omega)
+        exact hnc (k + 1) hlt (Nat.lt_succ_self k)
       · have hnc : ∀ m, m ≤ cnt → k < m →
             ((collectEnumTags tags off cnt m).map Prod.snd).contains
               (tags[off + k]'hidx) = false := by
@@ -862,15 +890,14 @@ private theorem hasNoDupsB_of_strictly_sorted_enum {tags : Array UInt64} {off cn
           | ind dm ihm =>
             rw [collectEnumTags.eq_def]
             by_cases hmlt : m < cnt
-            · have hmidx : off + m < tags.size := by omega
+            · have hmidx : off + m < tags.size := nat_off_add_lt hbd hmlt
               simp only [hmlt, hmidx, ↓reduceDIte, List.map_cons, List.contains_cons,
                 Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-              refine ⟨?_, ihm (cnt - (m + 1)) (by omega) (m + 1) (by omega) (by omega) rfl⟩
-              intro heq
-              have hltm := hmono k m hkm hmlt hidx hmidx
-              rw [heq] at hltm; exact UInt64.lt_irrefl _ hltm
+              refine ⟨fun heq => UInt64.lt_irrefl _ (heq ▸ hmono k m hkm hmlt hidx hmidx),
+                ihm (cnt - (m + 1)) (hdm ▸ nat_sub_succ_lt hmlt) (m + 1) hmlt
+                  (Nat.lt_succ_of_lt hkm) rfl⟩
             · simp only [hmlt, ↓reduceDIte]; rfl
-        exact hnc (k + 1) (by omega) (by omega)
+        exact hnc (k + 1) hlt (Nat.lt_succ_self k)
     · simp only [hlt, ↓reduceDIte, List.map_nil]; exact ⟨rfl, rfl⟩
 
 private theorem collectUnionArms_tags_map_eq {r : BareRom} {tid off cnt : Nat}
@@ -885,7 +912,7 @@ private theorem collectUnionArms_tags_map_eq {r : BareRom} {tid off cnt : Nat}
   | ind d ih =>
     rw [collectUnionArms.eq_def] at h
     by_cases hlt : k < cnt
-    · have hidx : off + 2 * k + 1 < r.tags.size := by omega
+    · have hidx : off + 2 * k + 1 < r.tags.size := nat_off_mul2_1_lt hbd hlt
       simp only [hlt, hidx, ↓reduceDIte] at h
       by_cases hlt' : (r.tags[off + 2 * k + 1]'hidx &&& 0xFFFFFFFF).toNat < tid
       · simp only [hlt', ↓reduceDIte] at h
@@ -897,22 +924,25 @@ private theorem collectUnionArms_tags_map_eq {r : BareRom} {tid off cnt : Nat}
           | some rest =>
             rw [ht1, ht2] at h
             simp only [Option.some.injEq] at h; subst h
-            obtain ⟨hlen, hget⟩ := ih (cnt - (k + 1)) (by omega) (k + 1) rest (by omega) ht2 rfl
-            refine ⟨by simp only [List.length_cons, hlen]; omega, ?_⟩
-            intro j hj ht
+            obtain ⟨hlen, hget⟩ := ih (cnt - (k + 1)) (hdiff ▸ nat_sub_succ_lt hlt)
+              (k + 1) rest hlt ht2 rfl
+            refine ⟨by rw [← hdiff]; simp only [List.length_cons, hlen, nat_sub_succ_add1 hlt],
+              fun j hj ht => ?_⟩
             cases j with
             | zero => rfl
             | succ j' =>
-              have hg := hget j' (by simp only [List.length_cons] at hj; omega) (by omega)
-              have heq : k + 1 + j' = k + (j' + 1) := by omega
-              simpa only [List.getElem_cons_succ, heq] using hg
+              have heq := nat_add1_add k j'
+              have ht' : off + 2 * (k + 1 + j') < r.tags.size :=
+                congrArg (fun x => off + 2 * x) heq.symm ▸ ht
+              simpa only [List.getElem_cons_succ, heq] using
+                hget j' (Nat.lt_of_succ_lt_succ hj) ht'
       · rw [dite_eq_right (fun hlt => absurd hlt hlt')] at h; cases h
     · simp only [hlt, ↓reduceDIte, Option.some.injEq] at h; subst h
-      exact ⟨by simp only [List.length_nil]; omega,
-        fun _ hj _ => by simp only [List.length_nil] at hj; omega⟩
+      exact ⟨by rw [← hdiff, List.length_nil, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt hlt)],
+        fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
 
 private theorem hasNoDupsB_of_strictly_sorted_u64 (xs : List UInt64)
-    (hmono : ∀ i j, (hi : i < j) → (hj : j < xs.length) → xs[i]'(by omega) < xs[j]'hj) :
+    (hmono : ∀ i j, (hi : i < j) → (hj : j < xs.length) → xs[i]'(Nat.lt_trans hi hj) < xs[j]'hj) :
     hasNoDupsB xs = true := by
   induction xs with
   | nil => rfl
@@ -920,13 +950,12 @@ private theorem hasNoDupsB_of_strictly_sorted_u64 (xs : List UInt64)
     simp only [hasNoDupsB, Bool.and_eq_true, Bool.not_eq_true']
     constructor
     · rw [Bool.eq_false_iff]; intro hc
-      have hmem : x ∈ rest := List.contains_iff_mem.mp hc
-      obtain ⟨j, hj, hget⟩ := List.getElem_of_mem hmem
-      have hlt := hmono 0 (j + 1) (Nat.zero_lt_succ j) (by simp; omega)
+      obtain ⟨j, hj, hget⟩ := List.getElem_of_mem (List.contains_iff_mem.mp hc)
+      have hlt := hmono 0 (j + 1) (Nat.zero_lt_succ j) (Nat.succ_lt_succ hj)
       simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hlt
-      rw [hget] at hlt; exact UInt64.lt_irrefl x hlt
+      exact UInt64.lt_irrefl x (hget ▸ hlt)
     · exact ih fun i j hij hj =>
-        hmono (i + 1) (j + 1) (by omega) (by simp; omega)
+        hmono (i + 1) (j + 1) (Nat.succ_lt_succ hij) (Nat.succ_lt_succ hj)
 
 private theorem collectStructFields_names_nodup {r : BareRom} {tid off cnt : Nat} :
     ∀ k fs, k ≤ cnt →
@@ -951,20 +980,20 @@ private theorem collectStructFields_names_nodup {r : BareRom} {tid off cnt : Nat
             | some rest =>
               rw [ht1, ht2] at h
               simp only [Option.some.injEq] at h; subst h
-              obtain ⟨hlen, hget⟩ := ih (cnt - (k + 1)) (by omega) (k + 1) rest (by omega) ht2 rfl
-              refine ⟨by simp only [List.length_cons, hlen]; omega, ?_⟩
-              intro j hj
+              obtain ⟨hlen, hget⟩ := ih (cnt - (k + 1)) (hdiff ▸ nat_sub_succ_lt hlt)
+                (k + 1) rest hlt ht2 rfl
+              refine ⟨by rw [← hdiff]; simp only [List.length_cons, hlen, nat_sub_succ_add1 hlt],
+                fun j hj => ?_⟩
               cases j with
               | zero => rfl
               | succ j' =>
-                have hg := hget j' (by simp only [List.length_cons] at hj; omega)
-                have heq : k + 1 + j' = k + (j' + 1) := by omega
-                simpa only [List.getElem_cons_succ, heq] using hg
+                have heq := nat_add1_add k j'
+                simpa only [List.getElem_cons_succ, heq] using hget j' (Nat.lt_of_succ_lt_succ hj)
         · simp only [hflt, ↓reduceDIte] at h; cases h
       · simp only [hidx, ↓reduceDIte] at h; cases h
     · simp only [hlt, ↓reduceDIte, Option.some.injEq] at h; subst h
-      exact ⟨by simp only [List.length_nil]; omega,
-        fun _ hj => by simp only [List.length_nil] at hj; omega⟩
+      exact ⟨by rw [← hdiff, List.length_nil, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt hlt)],
+        fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
 
 private theorem hasNoDupsB_indexed_fnames (k n : Nat) (xs : List String)
     (hlen : xs.length = n) (hget : ∀ j, (hj : j < xs.length) → xs[j]'hj = s!"f{k + j}") :
@@ -976,21 +1005,18 @@ private theorem hasNoDupsB_indexed_fnames (k n : Nat) (xs : List String)
     | nil => simp at hlen
     | cons x rest =>
       simp only [hasNoDupsB, Bool.and_eq_true, Bool.not_eq_true']
-      have hx : x = s!"f{k}" := by
-        have h0 := hget 0 (by simp)
-        simpa [Nat.add_zero] using h0
+      have hx : x = s!"f{k}" := Nat.add_zero k ▸ hget 0 (Nat.zero_lt_succ _)
       constructor
       · rw [Bool.eq_false_iff]; intro hc
-        have hmem : x ∈ rest := List.contains_iff_mem.mp hc
-        obtain ⟨j, hj, hgj⟩ := List.getElem_of_mem hmem
-        have h1 := hget (j + 1) (by simp; omega)
+        obtain ⟨j, hj, hgj⟩ := List.getElem_of_mem (List.contains_iff_mem.mp hc)
+        have h1 := hget (j + 1) (Nat.succ_lt_succ hj)
         simp only [List.getElem_cons_succ] at h1
         rw [hgj, hx] at h1
-        exact prefix_nat_ne (pfx := "f") (by omega) h1
-      · exact ih (k + 1) rest (by simp at hlen; omega) fun j hj => by
-          have h1 := hget (j + 1) (by simp; omega)
-          have heq : k + (j + 1) = k + 1 + j := by omega
-          simpa only [List.getElem_cons_succ, heq] using h1
+        exact prefix_nat_ne (pfx := "f")
+          (Nat.ne_of_lt (Nat.lt_add_of_pos_right (Nat.zero_lt_succ j))) h1
+      · exact ih (k + 1) rest (Nat.succ.inj hlen) fun j hj => by
+          have h1 := hget (j + 1) (Nat.succ_lt_succ hj)
+          simpa only [List.getElem_cons_succ, (nat_add1_add k j).symm] using h1
 
 private theorem dite_bool_true {p : Prop} [Decidable p] {f : p → Bool}
     (h : (if hp : p then f hp else false) = true) : ∃ hp : p, f hp = true := by
@@ -1050,60 +1076,49 @@ private theorem romToResolvedTy?_wf_fixed {r : BareRom} {tid : Nat} (htid : tid 
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnode
   rcases hnode with ⟨⟨⟨_, hb1⟩, _⟩, hfl⟩
   by_cases hfu : r.nodes[tid].flags = fixedFlagUint
-  · rw [hfu, ite_eq_left (by decide)] at hfl
-    simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+  · rw [hfu, ite_eq_left (by decide)] at hfl; simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+    have hstep := romToResolvedTy?_fixed_step htid h6; rw [hfu] at hstep
     rcases hfl with ((hb | hb) | hb) | hb
-    · refine ⟨.u8, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+    · exact ⟨.u8, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
         by rw [h6]; rfl, fun _ => ⟨.u8, rfl, rfl⟩⟩
-      rw [romToResolvedTy?_fixed_step htid h6, hfu, hb]; rfl
-    · refine ⟨.u16, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+    · exact ⟨.u16, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
         by rw [h6]; rfl, fun _ => ⟨.u16, rfl, rfl⟩⟩
-      rw [romToResolvedTy?_fixed_step htid h6, hfu, hb]; rfl
-    · refine ⟨.u32, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+    · exact ⟨.u32, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
         by rw [h6]; rfl, fun _ => ⟨.u32, rfl, rfl⟩⟩
-      rw [romToResolvedTy?_fixed_step htid h6, hfu, hb]; rfl
-    · refine ⟨.u64, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+    · exact ⟨.u64, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
         by rw [h6]; rfl, fun _ => ⟨.u64, rfl, rfl⟩⟩
-      rw [romToResolvedTy?_fixed_step htid h6, hfu, hb]; rfl
   · by_cases hfs : r.nodes[tid].flags = fixedFlagSint
-    · rw [hfs, ite_eq_left (by decide)] at hfl
-      simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+    · rw [hfs, ite_eq_left (by decide)] at hfl; simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+      have hstep := romToResolvedTy?_fixed_step htid h6; rw [hfs] at hstep
       rcases hfl with ((hb | hb) | hb) | hb
-      · refine ⟨.i8, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+      · exact ⟨.i8, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
           by rw [h6]; rfl, fun _ => ⟨.i8, rfl, rfl⟩⟩
-        rw [romToResolvedTy?_fixed_step htid h6, hfs, hb]; rfl
-      · refine ⟨.i16, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+      · exact ⟨.i16, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
           by rw [h6]; rfl, fun _ => ⟨.i16, rfl, rfl⟩⟩
-        rw [romToResolvedTy?_fixed_step htid h6, hfs, hb]; rfl
-      · refine ⟨.i32, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+      · exact ⟨.i32, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
           by rw [h6]; rfl, fun _ => ⟨.i32, rfl, rfl⟩⟩
-        rw [romToResolvedTy?_fixed_step htid h6, hfs, hb]; rfl
-      · refine ⟨.i64, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+      · exact ⟨.i64, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
           by rw [h6]; rfl, fun _ => ⟨.i64, rfl, rfl⟩⟩
-        rw [romToResolvedTy?_fixed_step htid h6, hfs, hb]; rfl
     · have hfus : (r.nodes[tid].flags == fixedFlagUint ||
           r.nodes[tid].flags == fixedFlagSint) = false := by
         simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]; exact ⟨hfu, hfs⟩
+      have hnk : nodeIsKeyB r.nodes[tid] = true → False := fun hk => by
+        rw [nodeIsKeyB_false_fixed h6 hfu hfs] at hk; cases hk
       rw [ite_eq_right (by rw [hfus]; decide)] at hfl
       by_cases hff : r.nodes[tid].flags = fixedFlagFloat
-      · rw [hff, ite_eq_left (by decide)] at hfl
-        simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+      · rw [hff, ite_eq_left (by decide)] at hfl; simp only [Bool.or_eq_true, beq_iff_eq] at hfl
+        have hstep := romToResolvedTy?_fixed_step htid h6; rw [hff] at hstep
         rcases hfl with hb | hb
-        · refine ⟨.f32, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-            by rw [h6]; rfl,
-            fun hk => by rw [nodeIsKeyB_false_fixed h6 hfu hfs] at hk; cases hk⟩
-          rw [romToResolvedTy?_fixed_step htid h6, hff, hb]; rfl
-        · refine ⟨.f64, ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-            by rw [h6]; rfl,
-            fun hk => by rw [nodeIsKeyB_false_fixed h6 hfu hfs] at hk; cases hk⟩
-          rw [romToResolvedTy?_fixed_step htid h6, hff, hb]; rfl
+        · exact ⟨.f32, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+            by rw [h6]; rfl, fun hk => (hnk hk).elim⟩
+        · exact ⟨.f64, by rw [hstep, hb]; rfl, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
+            by rw [h6]; rfl, fun hk => (hnk hk).elim⟩
       · rw [ite_eq_right hff] at hfl
-        have hbnz : (r.nodes[tid].b != 0) = true := by
-          simp only [bne_iff_ne]; intro hz; rw [hz] at hb1; contradiction
+        have hbnz : (r.nodes[tid].b != 0) = true :=
+          bne_iff_ne.mpr fun hz => by rw [hz] at hb1; contradiction
         refine ⟨.data (some r.nodes[tid].b), ?_,
           by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; exact hbnz,
-          by rw [h6]; rfl,
-          fun hk => by rw [nodeIsKeyB_false_fixed h6 hfu hfs] at hk; cases hk⟩
+          by rw [h6]; rfl, fun hk => (hnk hk).elim⟩
         rw [romToResolvedTy?_fixed_step htid h6, beq_false_of_ne hfu, beq_false_of_ne hfs,
           beq_false_of_ne hff, hfl]
         simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1122,105 +1137,81 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
     intro htid
     have hnode := romWf_node hwf htid
     by_cases h0 : r.nodes[tid].opc = opUint
-    · exact ⟨.uint,
-        by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-           rw [h0, ite_eq_left (by decide)],
-        by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-        by rw [h0]; rfl, fun _ => ⟨.uint, rfl, rfl⟩⟩
+    · exact ⟨.uint, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h0]; rfl,
+        by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def], by rw [h0]; rfl, fun _ => ⟨.uint, rfl, rfl⟩⟩
     · by_cases h1 : r.nodes[tid].opc = opInt
-      · exact ⟨.int,
-          by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-             rw [h1]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)],
-          by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-          by rw [h1]; rfl, fun _ => ⟨.int, rfl, rfl⟩⟩
+      · exact ⟨.int, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h1]; rfl,
+          by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def], by rw [h1]; rfl, fun _ => ⟨.int, rfl, rfl⟩⟩
       · by_cases h2 : r.nodes[tid].opc = opBool
-        · exact ⟨.bool,
-            by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-               rw [h2]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)],
+        · exact ⟨.bool, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h2]; rfl,
             by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
             by rw [h2]; rfl, fun _ => ⟨.bool, rfl, rfl⟩⟩
         · by_cases h3 : r.nodes[tid].opc = opStr
-          · exact ⟨.str,
-              by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                 rw [h3]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)],
+          · exact ⟨.str, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h3]; rfl,
               by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
               by rw [h3]; rfl, fun _ => ⟨.str, rfl, rfl⟩⟩
           · by_cases h4 : r.nodes[tid].opc = opDataVar
             · exact ⟨.data none,
-                by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                   rw [h4]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)],
-                by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-                by rw [h4]; rfl,
+                by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h4]; rfl,
+                by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def], by rw [h4]; rfl,
                 fun hk => by rw [nodeIsKeyB_false_of_opc (by rw [h4]; decide)] at hk; cases hk⟩
             · by_cases h5 : r.nodes[tid].opc = opVoid
               · exact ⟨.void,
-                  by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                     rw [h5]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)],
-                  by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def],
-                  by rw [h5]; rfl,
+                  by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h5]; rfl,
+                  by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def], by rw [h5]; rfl,
                   fun hk => by rw [nodeIsKeyB_false_of_opc (by rw [h5]; decide)] at hk; cases hk⟩
               · by_cases h6 : r.nodes[tid].opc = opFixed
                 · exact romToResolvedTy?_wf_fixed htid hnode h6
                 · dsimp only [romNodeWfB] at hnode
                   by_cases h7 : r.nodes[tid].opc = opEnum
-                  · rw [h7] at hnode
-                    repeat rw [ite_eq_right (by decide)] at hnode
-                    rw [ite_eq_left (by decide)] at hnode
-                    simp only [Bool.and_eq_true] at hnode
+                  · rw [h7] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
+                    rw [ite_eq_left (by decide)] at hnode; simp only [Bool.and_eq_true] at hnode
                     obtain ⟨hcnt1, hbd, hmono⟩ := strictlySortedU64SliceB_props hnode.2
                     have hnd := hasNoDupsB_of_strictly_sorted_enum hbd hmono 0 (Nat.zero_le _)
                     have hne : (collectEnumTags r.tags r.nodes[tid].a.toNat
                         r.nodes[tid].b.toNat 0).isEmpty = false := by
                       rw [collectEnumTags.eq_def]
-                      have h0lt : 0 < r.nodes[tid].b.toNat := by omega
-                      have h0bd : r.nodes[tid].a.toNat + 0 < r.tags.size := by omega
+                      have h0lt : 0 < r.nodes[tid].b.toNat := hcnt1
+                      have h0bd : r.nodes[tid].a.toNat + 0 < r.tags.size := nat_off_add_lt hbd hcnt1
                       simp only [h0lt, h0bd, ↓reduceDIte, List.isEmpty_cons]
                     refine ⟨.enum (collectEnumTags r.tags r.nodes[tid].a.toNat
                         r.nodes[tid].b.toNat 0),
-                      ?_,
-                      by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
-                         simp only [Bool.and_eq_true, Bool.not_eq_true']
-                         exact ⟨⟨hne, hnd.1⟩, hnd.2⟩,
+                      ?_, by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
+                             simp only [Bool.and_eq_true, Bool.not_eq_true']
+                             exact ⟨⟨hne, hnd.1⟩, hnd.2⟩,
                       by rw [h7]; rfl,
                       fun _ => ⟨.enum (collectEnumTags r.tags r.nodes[tid].a.toNat
-                          r.nodes[tid].b.toNat 0),
-                        rfl, by dsimp only [KeyTy.wfB]
-                                simp only [Bool.and_eq_true, Bool.not_eq_true']
-                                exact ⟨⟨hne, hnd.1⟩, hnd.2⟩⟩⟩
-                    rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                    rw [h7]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                          r.nodes[tid].b.toNat 0), rfl, by
+                        dsimp only [KeyTy.wfB]; simp only [Bool.and_eq_true, Bool.not_eq_true']
+                        exact ⟨⟨hne, hnd.1⟩, hnd.2⟩⟩⟩
+                    rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h7]
+                    (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                     simp only [hbd, ↓reduceIte]
                   · by_cases h8 : r.nodes[tid].opc = opOpt
-                    · rw [h8] at hnode
-                      repeat rw [ite_eq_right (by decide)] at hnode
-                      rw [ite_eq_left (by decide)] at hnode
-                      simp only [Bool.and_eq_true] at hnode
+                    · rw [h8] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
+                      rw [ite_eq_left (by decide)] at hnode; simp only [Bool.and_eq_true] at hnode
                       obtain ⟨halt, hopt2⟩ := dite_bool_true hnode.2
                       obtain ⟨habd, hnv0⟩ := dite_bool_true hopt2
                       simp only [bne_iff_ne] at hnv0
                       obtain ⟨ity, hity, hiwf, hivoid, _⟩ := ih r.nodes[tid].a.toNat halt habd
-                      have hnv : ity.isVoidB = false := by
-                        rw [hivoid]; exact beq_false_of_ne hnv0
+                      have hnv : ity.isVoidB = false := hivoid ▸ beq_false_of_ne hnv0
                       refine ⟨.optional ity, ?_,
                         by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
                            simp only [Bool.and_eq_true, Bool.not_eq_true']; exact ⟨hnv, hiwf⟩,
                         by rw [h8]; rfl,
                         fun hk => by
                           rw [nodeIsKeyB_false_of_opc (by rw [h8]; decide)] at hk; cases hk⟩
-                      rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                      rw [h8]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                      rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h8]
+                      (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                       simp only [halt, ↓reduceDIte, hity, Option.map_some]
                     · by_cases h9 : r.nodes[tid].opc = opListVar
-                      · rw [h9] at hnode
-                        repeat rw [ite_eq_right (by decide)] at hnode
-                        rw [ite_eq_left (by decide)] at hnode
-                        simp only [Bool.and_eq_true] at hnode
+                      · rw [h9] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
+                        rw [ite_eq_left (by decide)] at hnode; simp only [Bool.and_eq_true] at hnode
                         obtain ⟨halt, hopt2⟩ := dite_bool_true hnode.2
                         obtain ⟨habd, hnv0⟩ := dite_bool_true hopt2
                         simp only [bne_iff_ne] at hnv0
                         obtain ⟨ety, hety, hewf, hevoid, _⟩ := ih r.nodes[tid].a.toNat halt habd
-                        have hnv : ety.isVoidB = false := by
-                          rw [hevoid]; exact beq_false_of_ne hnv0
+                        have hnv : ety.isVoidB = false := hevoid ▸ beq_false_of_ne hnv0
                         refine ⟨.list ety none, ?_,
                           by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
                              simp only [Bool.and_eq_true, Bool.not_eq_true']
@@ -1228,13 +1219,11 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                           by rw [h9]; rfl,
                           fun hk => by
                             rw [nodeIsKeyB_false_of_opc (by rw [h9]; decide)] at hk; cases hk⟩
-                        rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                        rw [h9]; (repeat rw [ite_eq_right (by decide)])
-                        rw [ite_eq_left (by decide)]
+                        rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h9]
+                        (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                         simp only [halt, ↓reduceDIte, hety, Option.map_some]
                       · by_cases h10 : r.nodes[tid].opc = opListFixed
-                        · rw [h10] at hnode
-                          repeat rw [ite_eq_right (by decide)] at hnode
+                        · rw [h10] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
                           rw [ite_eq_left (by decide)] at hnode
                           simp only [Bool.and_eq_true, decide_eq_true_eq] at hnode
                           have hb1 := hnode.1.1.2
@@ -1242,10 +1231,9 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                           obtain ⟨habd, hnv0⟩ := dite_bool_true hopt2
                           simp only [bne_iff_ne] at hnv0
                           obtain ⟨ety, hety, hewf, hevoid, _⟩ := ih r.nodes[tid].a.toNat halt habd
-                          have hnv : ety.isVoidB = false := by
-                            rw [hevoid]; exact beq_false_of_ne hnv0
-                          have hbnz : (r.nodes[tid].b != 0) = true := by
-                            simp only [bne_iff_ne]; intro hz; rw [hz] at hb1; contradiction
+                          have hnv : ety.isVoidB = false := hevoid ▸ beq_false_of_ne hnv0
+                          have hbnz : (r.nodes[tid].b != 0) = true :=
+                            bne_iff_ne.mpr fun hz => by rw [hz] at hb1; contradiction
                           refine ⟨.list ety (some r.nodes[tid].b), ?_,
                             by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
                                simp only [Bool.and_eq_true, Bool.not_eq_true']
@@ -1254,9 +1242,8 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                             fun hk => by
                               rw [nodeIsKeyB_false_of_opc (by rw [h10]; decide)] at hk
                               cases hk⟩
-                          rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
-                          rw [h10]; (repeat rw [ite_eq_right (by decide)])
-                          rw [ite_eq_left (by decide)]
+                          rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h10]
+                          (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                           simp only [halt, ↓reduceDIte, hety, Option.map_some]
                         · by_cases h11 : r.nodes[tid].opc = opMap
                           · rw [h11] at hnode
@@ -1270,14 +1257,16 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                             obtain ⟨hvbd, hm5⟩ := dite_bool_true hm4
                             simp only [Bool.and_eq_true, bne_iff_ne] at hm5
                             rcases hm5 with ⟨hkIs, hvnv0⟩
+                            have hbd1 : r.nodes[tid].a.toNat + 1 < r.fields.size :=
+                              Nat.lt_of_succ_le hbd
                             obtain ⟨kty, hkty, _, _, hkey⟩ :=
-                              ih (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat hklt hkbd
+                              ih (r.fields[r.nodes[tid].a.toNat]'(Nat.lt_of_succ_lt hbd1)).toNat
+                                hklt hkbd
                             obtain ⟨vty, hvty, hvwf, hvvoid, _⟩ :=
-                              ih (r.fields[r.nodes[tid].a.toNat + 1]'(by omega)).toNat hvlt hvbd
+                              ih (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat hvlt hvbd
                             obtain ⟨k, hkas, hkwf⟩ := hkey hkIs
                             have hvnv : vty.isVoidB = false := by
                               rw [hvvoid]; exact beq_false_of_ne hvnv0
-                            have hbd1 : r.nodes[tid].a.toNat + 1 < r.fields.size := by omega
                             refine ⟨.map k vty, ?_,
                               by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
                                  simp only [Bool.and_eq_true, Bool.not_eq_true']
@@ -1308,16 +1297,15 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                   rw [collectUnionArms.eq_def]
                                   by_cases hlt : k < r.nodes[tid].b.toNat
                                   · have hidx : r.nodes[tid].a.toNat + 2 * k + 1 < r.tags.size :=
-                                      by omega
+                                      nat_off_mul2_1_lt hbd hlt
                                     have halt := (harms k hlt hidx).2
-                                    have habd : (r.tags[r.nodes[tid].a.toNat + 2 * k + 1]'hidx &&&
-                                        0xFFFFFFFF).toNat < r.nodes.size := by omega
-                                    obtain ⟨aty, haty, hawf, _, _⟩ := ih _ halt habd
+                                    obtain ⟨aty, haty, hawf, _, _⟩ :=
+                                      ih _ halt (Nat.lt_trans halt htid)
                                     obtain ⟨rest, hrest, hrwf⟩ := ihc
-                                      (r.nodes[tid].b.toNat - (k + 1)) (by omega)
-                                      (k + 1) (by omega) rfl
-                                    refine ⟨(r.tags[r.nodes[tid].a.toNat + 2 * k]'(by omega),
-                                        aty) :: rest,
+                                      (r.nodes[tid].b.toNat - (k + 1))
+                                      (hdiff ▸ nat_sub_succ_lt hlt) (k + 1) hlt rfl
+                                    refine ⟨(r.tags[r.nodes[tid].a.toNat + 2 * k]'(Nat.lt_of_succ_lt
+                                        hidx), aty) :: rest,
                                       by simp only [hlt, hidx, halt, ↓reduceDIte, haty, hrest],
                                       by rw [ResolvedTy.wfB.wfArmList.eq_def]
                                          simp only [Bool.and_eq_true]; exact ⟨hawf, hrwf⟩⟩
@@ -1326,17 +1314,24 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                               obtain ⟨arms, harmsEq, harmsWf⟩ := hcoll 0 (Nat.zero_le _)
                               obtain ⟨hlen, htagAt⟩ :=
                                 collectUnionArms_tags_map_eq hbd 0 arms (Nat.zero_le _) harmsEq
+                              rw [Nat.sub_zero] at hlen
                               have hne : arms.isEmpty = false := by
                                 cases arms with
-                                | nil => simp only [List.length_nil] at hlen; omega
+                                | nil => exact absurd (hlen ▸ hcnt1) (Nat.not_lt_zero _)
                                 | cons _ _ => rfl
                               have hnd : hasNoDupsB (arms.map Prod.fst) = true := by
                                 apply hasNoDupsB_of_strictly_sorted_u64
                                 intro i j hij hj
                                 simp only [List.length_map] at hj; simp only [List.getElem_map]
-                                rw [htagAt i (by omega) (by omega), htagAt j hj (by omega)]
-                                simpa only [Nat.zero_add] using
-                                  hmono i j hij (by omega) (by omega) (by omega)
+                                have hjB : j < r.nodes[tid].b.toNat := hlen ▸ hj
+                                have hiB : i < r.nodes[tid].b.toNat := Nat.lt_trans hij hjB
+                                have hiT : r.nodes[tid].a.toNat + 2 * (0 + i) < r.tags.size := by
+                                  rw [Nat.zero_add]; exact nat_off_mul2_lt hbd hiB
+                                have hjT : r.nodes[tid].a.toNat + 2 * (0 + j) < r.tags.size := by
+                                  rw [Nat.zero_add]; exact nat_off_mul2_lt hbd hjB
+                                rw [htagAt i (Nat.lt_trans hij hj) hiT, htagAt j hj hjT]
+                                simpa only [Nat.zero_add] using hmono i j hij hjB
+                                  (nat_off_mul2_lt hbd hiB) (nat_off_mul2_lt hbd hjB)
                               refine ⟨.union arms, ?_,
                                 by rw [ResolvedTy.Wf, ResolvedTy.wfB.eq_def]; dsimp only
                                    rw [ResolvedTy.wfB.wfUnionArmsB.eq_def]
@@ -1367,14 +1362,14 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                     rw [collectStructFields.eq_def]
                                     by_cases hlt : k < r.nodes[tid].b.toNat
                                     · have hidx : r.nodes[tid].a.toNat + k < r.fields.size :=
-                                        by omega
+                                        nat_off_add_lt hbd hlt
                                       obtain ⟨flt, fbd, fnv⟩ := hfs k hlt hidx
                                       obtain ⟨fty, hfty, hfwf, hfvoid, _⟩ := ih _ flt fbd
                                       have hfnv : fty.isVoidB = false := by
                                         rw [hfvoid]; exact beq_false_of_ne fnv
                                       obtain ⟨rest, hrest, hrwf⟩ := ihc
-                                        (r.nodes[tid].b.toNat - (k + 1)) (by omega)
-                                        (k + 1) (by omega) rfl
+                                        (r.nodes[tid].b.toNat - (k + 1))
+                                        (hdiff ▸ nat_sub_succ_lt hlt) (k + 1) hlt rfl
                                       refine ⟨(s!"f{k}", fty) :: rest,
                                         by simp only [hlt, hidx, flt, ↓reduceDIte, hfty, hrest],
                                         by rw [ResolvedTy.wfB.wfFieldList.eq_def]
@@ -1385,13 +1380,14 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                 obtain ⟨fs, hfsEq, hfsWf⟩ := hcoll 0 (Nat.zero_le _)
                                 obtain ⟨hlen, hnameAt⟩ :=
                                   collectStructFields_names_nodup 0 fs (Nat.zero_le _) hfsEq
+                                rw [Nat.sub_zero] at hlen
                                 have hne : fs.isEmpty = false := by
                                   cases fs with
-                                  | nil => simp only [List.length_nil] at hlen; omega
+                                  | nil => exact absurd (hlen ▸ hcnt1) (Nat.not_lt_zero _)
                                   | cons _ _ => rfl
                                 have hnd : hasNoDupsB (fs.map Prod.fst) = true := by
                                   apply hasNoDupsB_indexed_fnames 0 r.nodes[tid].b.toNat
-                                    (fs.map Prod.fst) (by simp only [List.length_map, hlen]; omega)
+                                    (fs.map Prod.fst) (by rw [List.length_map, hlen])
                                   intro j hj; simp only [List.length_map] at hj
                                   simp only [List.getElem_map]; simpa using hnameAt j hj
                                 refine ⟨.struct fs, ?_,
@@ -1449,7 +1445,7 @@ theorem lexBytesLe_refl : ∀ (xs : List UInt8), lexBytesLe xs xs = true
   | [] => rfl
   | x :: xs => by
     dsimp only [lexBytesLe]
-    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+    rw [ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _)]
     exact lexBytesLe_refl xs
 
 theorem lexBytesLe_total : ∀ (xs ys : List UInt8),
@@ -1462,7 +1458,7 @@ theorem lexBytesLe_total : ∀ (xs ys : List UInt8),
     · by_cases h2 : b.toNat < a.toNat
       · exact Or.inr (by simp only [h2, ↓reduceIte])
       · simp only [h1, h2, ↓reduceIte]
-        exact lexBytesLe_total as bs (by simp only [List.length_cons] at hlen; omega)
+        exact lexBytesLe_total as bs (Nat.succ.inj hlen)
 
 theorem lexBytesLe_trans : ∀ (xs ys zs : List UInt8),
     xs.length = ys.length → ys.length = zs.length →
@@ -1472,23 +1468,22 @@ theorem lexBytesLe_trans : ∀ (xs ys zs : List UInt8),
     dsimp only [lexBytesLe] at hab hbc ⊢
     by_cases hlt1 : a.toNat < b.toNat
     · by_cases hlt2 : b.toNat < c.toNat
-      · simp only [show a.toNat < c.toNat by omega, ↓reduceIte]
+      · simp only [Nat.lt_trans hlt1 hlt2, ↓reduceIte]
       · by_cases hgt2 : b.toNat > c.toNat
         · simp only [hlt2, hgt2, ↓reduceIte] at hbc; cases hbc
-        · simp only [show a.toNat < c.toNat by omega, ↓reduceIte]
+        · simp only [Nat.lt_of_lt_of_le hlt1 (Nat.le_of_not_lt hgt2), ↓reduceIte]
     · by_cases hgt1 : a.toNat > b.toNat
       · simp only [hlt1, hgt1, ↓reduceIte] at hab; cases hab
       · simp only [hlt1, hgt1, ↓reduceIte] at hab
         by_cases hlt2 : b.toNat < c.toNat
-        · simp only [show a.toNat < c.toNat by omega, ↓reduceIte]
+        · simp only [Nat.lt_of_le_of_lt (Nat.le_of_not_lt hgt1) hlt2, ↓reduceIte]
         · by_cases hgt2 : b.toNat > c.toNat
           · simp only [hlt2, hgt2, ↓reduceIte] at hbc; cases hbc
           · simp only [hlt2, hgt2, ↓reduceIte] at hbc
-            simp only [show ¬ (a.toNat < c.toNat) by omega, show ¬ (a.toNat > c.toNat) by omega,
-              ↓reduceIte]
-            exact lexBytesLe_trans as bs cs
-              (by simp only [List.length_cons] at h1; omega)
-              (by simp only [List.length_cons] at h2; omega) hab hbc
+            have heq : a.toNat = c.toNat :=
+              (nat_eq_of_not_lt_gt hlt1 hgt1).trans (nat_eq_of_not_lt_gt hlt2 hgt2)
+            rw [heq, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _)]
+            exact lexBytesLe_trans as bs cs (Nat.succ.inj h1) (Nat.succ.inj h2) hab hbc
 
 theorem lexBytesLe_antisymm : ∀ (xs ys : List UInt8),
     xs.length = ys.length →
@@ -1497,22 +1492,18 @@ theorem lexBytesLe_antisymm : ∀ (xs ys : List UInt8),
   | a :: as, b :: bs, hlen, hab, hba => by
     dsimp only [lexBytesLe] at hab hba
     by_cases hlt1 : a.toNat < b.toNat
-    · simp only [show ¬ (b.toNat < a.toNat) by omega, show b.toNat > a.toNat by omega,
-        ↓reduceIte] at hba
-      cases hba
+    · rw [ite_eq_right (Nat.not_lt_of_gt hlt1), ite_eq_left hlt1] at hba; cases hba
     · by_cases hgt1 : a.toNat > b.toNat
       · simp only [hlt1, hgt1, ↓reduceIte] at hab; cases hab
-      · have heq : a = b := UInt8.toNat.inj (by omega)
-        simp only [hlt1, hgt1, ↓reduceIte] at hab
-        simp only [show ¬ (b.toNat < a.toNat) by omega, show ¬ (b.toNat > a.toNat) by omega,
-          ↓reduceIte] at hba
-        rw [heq, lexBytesLe_antisymm as bs
-          (by simp only [List.length_cons] at hlen; omega) hab hba]
+      · have heq : a = b := UInt8.toNat.inj (nat_eq_of_not_lt_gt hlt1 hgt1)
+        subst heq
+        rw [ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _)] at hab hba
+        rw [lexBytesLe_antisymm as bs (Nat.succ.inj hlen) hab hba]
 
 theorem wireSlice_size_of_le {wire : ByteArray} {d : Nat × Nat} (h : d.1 + d.2 ≤ wire.size) :
     (wireSlice wire d).data.toList.length = d.2 := by
   change (wire.extract d.1 (d.1 + d.2)).size = d.2
-  rw [ByteArray.size_extract]; omega
+  rw [ByteArray.size_extract, Nat.min_eq_left h, Nat.add_sub_cancel_left]
 
 theorem sliceLe_total {wire : ByteArray} {d1 d2 : Nat × Nat}
     (h1 : d1.1 + d1.2 ≤ wire.size) (h2 : d2.1 + d2.2 ≤ wire.size) :
@@ -1521,8 +1512,8 @@ theorem sliceLe_total {wire : ByteArray} {d1 d2 : Nat × Nat}
   by_cases hlt : d1.2 < d2.2
   · exact Or.inl (by simp [hlt])
   · by_cases hgt : d1.2 > d2.2
-    · exact Or.inr (by simp [show d2.2 < d1.2 by omega])
-    · have heq : d1.2 = d2.2 := by omega
+    · exact Or.inr (by simp [hgt])
+    · have heq := nat_eq_of_not_lt_gt hlt hgt
       simp only [hlt, hgt, ↓reduceIte]
       exact lexBytesLe_total _ _ (by rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2, heq])
 
@@ -1533,22 +1524,24 @@ theorem sliceLe_trans {wire : ByteArray} {d1 d2 d3 : Nat × Nat}
   unfold sliceLe at hab hbc ⊢
   by_cases h12 : d1.2 < d2.2
   · by_cases h23 : d2.2 < d3.2
-    · simp [show d1.2 < d3.2 by omega]
+    · simp [Nat.lt_trans h12 h23]
     · by_cases hgt23 : d2.2 > d3.2
       · simp [h23, hgt23] at hbc
-      · simp [show d1.2 < d3.2 by omega]
+      · simp [Nat.lt_of_lt_of_le h12 (Nat.le_of_not_lt hgt23)]
   · by_cases hgt12 : d1.2 > d2.2
     · simp [h12, hgt12] at hab
     · simp only [h12, hgt12, ↓reduceIte] at hab
       by_cases h23 : d2.2 < d3.2
-      · simp [show d1.2 < d3.2 by omega]
+      · simp [Nat.lt_of_le_of_lt (Nat.le_of_not_lt hgt12) h23]
       · by_cases hgt23 : d2.2 > d3.2
         · simp [h23, hgt23] at hbc
         · simp only [h23, hgt23, ↓reduceIte] at hbc
-          simp only [show ¬ (d1.2 < d3.2) by omega, show ¬ (d1.2 > d3.2) by omega, ↓reduceIte]
+          have he12 := nat_eq_of_not_lt_gt h12 hgt12
+          have he23 := nat_eq_of_not_lt_gt h23 hgt23
+          rw [he12, he23, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _)]
           exact lexBytesLe_trans _ _ _
-            (by rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2]; omega)
-            (by rw [wireSlice_size_of_le h2, wireSlice_size_of_le h3]; omega) hab hbc
+            (by rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2, he12])
+            (by rw [wireSlice_size_of_le h2, wireSlice_size_of_le h3, he23]) hab hbc
 
 theorem sliceLe_antisymm {wire : ByteArray} {d1 d2 : Nat × Nat}
     (h1 : d1.1 + d1.2 ≤ wire.size) (h2 : d2.1 + d2.2 ≤ wire.size)
@@ -1556,23 +1549,22 @@ theorem sliceLe_antisymm {wire : ByteArray} {d1 d2 : Nat × Nat}
     wireSlice wire d1 = wireSlice wire d2 := by
   unfold sliceLe at hab hba
   by_cases h12 : d1.2 < d2.2
-  · simp [show ¬ (d2.2 < d1.2) by omega, show d2.2 > d1.2 by omega] at hba
+  · rw [ite_eq_right (Nat.not_lt_of_gt h12), ite_eq_left h12] at hba; cases hba
   · by_cases hgt12 : d1.2 > d2.2
     · simp [h12, hgt12] at hab
-    · simp only [h12, hgt12, ↓reduceIte] at hab
-      simp only [show ¬ (d2.2 < d1.2) by omega, show ¬ (d2.2 > d1.2) by omega, ↓reduceIte] at hba
-      have hl := lexBytesLe_antisymm _ _
-        (by rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2]; omega) hab hba
-      exact ByteArray.ext (Array.ext' hl)
+    · have he12 := nat_eq_of_not_lt_gt h12 hgt12
+      rw [he12, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _)] at hab hba
+      exact ByteArray.ext (Array.ext' (lexBytesLe_antisymm _ _
+        (by rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2, he12]) hab hba))
 
 theorem sliceLe_refl_of_eq {wire : ByteArray} {d1 d2 : Nat × Nat}
     (h1 : d1.1 + d1.2 ≤ wire.size) (h2 : d2.1 + d2.2 ≤ wire.size)
     (heq : wireSlice wire d1 = wireSlice wire d2) : sliceLe wire d1 d2 = true := by
   have hlen : d1.2 = d2.2 := by
     have h := congrArg (fun ba : ByteArray => ba.data.toList.length) heq
-    rw [wireSlice_size_of_le h1, wireSlice_size_of_le h2] at h; exact h
+    rwa [wireSlice_size_of_le h1, wireSlice_size_of_le h2] at h
   unfold sliceLe
-  simp only [show ¬ (d1.2 < d2.2) by omega, show ¬ (d1.2 > d2.2) by omega, ↓reduceIte, heq]
+  rw [hlen, ite_eq_right (Nat.lt_irrefl _), ite_eq_right (Nat.lt_irrefl _), heq]
   exact lexBytesLe_refl _
 
 theorem noAdjDupSlices_iff_nodup {wire : ByteArray} :
@@ -1652,29 +1644,28 @@ theorem encodeTapeNodes_append (wire : ByteArray) (xs ys : List TapeNode) :
 
 theorem depthWeight_pos (B : Nat) : ∀ d, 1 ≤ depthWeight B d
   | 0 => Nat.le_refl 1
-  | d + 1 => by dsimp only [depthWeight]; omega
+  | _ + 1 => Nat.le_trans (Nat.le_succ 1) (Nat.le_add_left 2 _)
 
 theorem depthWeight_mono (B : Nat) : ∀ {d1 d2}, d1 ≤ d2 → depthWeight B d1 ≤ depthWeight B d2
   | 0, 0, _ => Nat.le_refl _
-  | 0, d2 + 1, _ => by have := depthWeight_pos B (d2 + 1); dsimp only [depthWeight]; omega
-  | d1 + 1, 0, h => by omega
-  | d1 + 1, d2 + 1, h => by
-    have ih := depthWeight_mono B (show d1 ≤ d2 by omega)
-    dsimp only [depthWeight]
-    have hmul := Nat.mul_le_mul_left (B + 2) (Nat.add_le_add_right ih 1)
-    omega
+  | 0, d2 + 1, _ => depthWeight_pos B (d2 + 1)
+  | _ + 1, 0, h => absurd h (Nat.not_succ_le_zero _)
+  | _ + 1, _ + 1, h =>
+    Nat.add_le_add_right (Nat.mul_le_mul_left (B + 2)
+      (Nat.add_le_add_right (depthWeight_mono B (Nat.le_of_succ_le_succ h)) 1)) 2
 
 theorem depthWeight_lt_of_lt (B : Nat) {d1 d2 : Nat} (h : d1 < d2) :
     depthWeight B d1 < depthWeight B d2 := by
   cases d2 with
-  | zero => omega
+  | zero => exact absurd h (Nat.not_lt_zero _)
   | succ d2' =>
-    have hle := depthWeight_mono B (show d1 ≤ d2' by omega)
-    dsimp only [depthWeight]
-    have hpos := depthWeight_pos B d2'
-    have h1 : 1 * (depthWeight B d2' + 1) ≤ (B + 2) * (depthWeight B d2' + 1) :=
-      Nat.mul_le_mul_right _ (by omega)
-    omega
+    have h1 : depthWeight B d2' + 1 ≤ (B + 2) * (depthWeight B d2' + 1) := by
+      have hm := Nat.mul_le_mul_right (depthWeight B d2' + 1)
+        (Nat.le_trans (Nat.le_succ 1) (Nat.le_add_left 2 B))
+      rwa [Nat.one_mul] at hm
+    exact Nat.lt_of_le_of_lt
+      (Nat.le_trans (depthWeight_mono B (Nat.le_of_lt_succ h)) (Nat.le_trans (Nat.le_succ _) h1))
+      (Nat.lt_add_of_pos_right Nat.zero_lt_two)
 
 theorem stackDepthOk_length_le {r : BareRom} :
     ∀ fs, StackDepthOk r fs → (∀ f ∈ fs, frameDepthBound r f ≤ r.maxDepth.toNat) →
@@ -1684,12 +1675,14 @@ theorem stackDepthOk_length_le {r : BareRom} :
       fs.length ≤ lim + 1 - lo := by
     intro fs
     induction fs with
-    | nil => intro _ _ _ _; simp
+    | nil => intro _ _ _ _; exact Nat.zero_le _
     | cons f rest ih =>
       intro lo lim hok hbd
       cases rest with
       | nil =>
-        have hf := hbd f List.mem_cons_self; simp; omega
+        have hf := hbd f List.mem_cons_self
+        exact Nat.le_sub_of_add_le
+          (Nat.add_comm 1 lo ▸ Nat.succ_le_succ (Nat.le_trans hf.1 hf.2))
       | cons f2 tl =>
         rcases hok with ⟨hlt, hok2⟩
         have hf1 := hbd f List.mem_cons_self
@@ -1705,8 +1698,9 @@ theorem stackDepthOk_length_le {r : BareRom} :
               · exact Nat.le_refl _
               · rcases hok2 with ⟨hlt23, hok3⟩
                 exact Nat.le_trans (Nat.le_of_lt hlt23) (ih2 f3 hok3 hg')
-          exact ⟨by omega, hg0.2⟩
-        simp only [List.length_cons] at hrec ⊢; omega
+          exact ⟨Nat.le_trans (Nat.lt_of_le_of_lt hf1.1 hlt) hge, hg0.2⟩
+        exact nat_sub_succ_add1 (Nat.lt_succ_of_le (Nat.le_trans hf1.1 hf1.2)) ▸
+          Nat.succ_le_succ hrec
   intro fs hok hle
   simpa using haux fs 0 r.maxDepth.toNat hok (fun f hf => ⟨Nat.zero_le _, hle f hf⟩)
 

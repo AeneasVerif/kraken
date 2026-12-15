@@ -206,65 +206,59 @@ end
 
 /-! ## 3. Arch-Free `NativeAbi`, `NativeDom`, `NativePost`, `QbeCallSpec`, & `NativeProc` -/
 
-private theorem list_le_sum_of_mem : ∀ {xs : List Nat} {x : Nat}, x ∈ xs → x ≤ xs.sum
-  | _ :: _, _, .head _ => Nat.le_add_right _ _
-  | _ :: _, _, .tail _ h => Nat.le_trans (list_le_sum_of_mem h) (Nat.le_add_left _ _)
+private theorem list_le_sum_of_mem {xs : List Nat} {x : Nat} (h : x ∈ xs) : x ≤ xs.sum := by
+  induction xs with
+  | nil => cases h
+  | cons y ys ih =>
+    cases h with
+    | head => exact Nat.le_add_right _ _
+    | tail _ h' => exact Nat.le_trans (ih h') (Nat.le_add_left _ _)
 
 private theorem bare_arena_2in_1scr {inBufs scrBufs : List (BitVec 64 × List UInt8)}
     {ins : NativeInputs} {workLen : Nat} {abi : NativeAbi} {m : Mem 64}
     (hargs : abi.args = #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0])
-    (hscrSpec : abi.scratch = #[workLen])
-    (hdom : nativeArenaDom abi maxNativeArenaBytes ins = true)
-    (hin : ArenaMatchesInputs inBufs ins)
-    (hscr : ArenaMatchesScratch scrBufs abi.scratch)
+    (hscrSpec : abi.scratch = #[workLen]) (hdom : nativeArenaDom abi maxNativeArenaBytes ins = true)
+    (hin : ArenaMatchesInputs inBufs ins) (hscr : ArenaMatchesScratch scrBufs abi.scratch)
     (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) :
     ∃ p0 b0 p1 b1 inRest p2 b2,
-      inBufs = (p0, b0) :: (p1, b1) :: inRest ∧
-      scrBufs = [(p2, b2)] ∧
-      2 ≤ ins.size ∧
+      inBufs = (p0, b0) :: (p1, b1) :: inRest ∧ scrBufs = [(p2, b2)] ∧ 2 ≤ ins.size ∧
       b0 = ins[0]! ∧ b1 = ins[1]! ∧ b2.length = workLen ∧
       b0.length < 2 ^ 60 ∧ b1.length < 2 ^ 60 ∧ b2.length < 2 ^ 60 ∧
       (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-  have hwfAbi : abi.wellFormed ins.size = true := NativeAbi.wellFormed_of_guardDom hdom
+  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
   have hsum : (ins.toList.map List.length).sum + abi.scratch.toList.sum ≤ maxNativeArenaBytes :=
     of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
   have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, hargs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
+    simp [NativeAbi.wellFormed, hargs] at hwfAbi; exact hwfAbi.1.2.1
+  rcases hin with ⟨hinLen, hinEq⟩; rcases hscr with ⟨hscrLen, hscrEq⟩
   have hscrLen1 : scrBufs.length = 1 := by simpa [hscrSpec] using hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
+  · rw [List.length_nil] at hinLen; exact absurd (hinLen.symm ▸ hinsLen) (by decide)
+  · rw [List.length_singleton] at hinLen; exact absurd (hinLen.symm ▸ hinsLen) (by decide)
   · rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | _⟩
     · simp at hscrLen1
-    · have hb0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
-      have hb1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
-      have hbang0 : ins[0]! = ins[0]'(by omega) := getElem!_pos ins 0 (by omega)
-      have hbang1 : ins[1]! = ins[1]'(by omega) := getElem!_pos ins 1 (by omega)
-      have hb2 : b2 = List.replicate workLen 0 := by
-        have h := hscrEq 0 (by simp [hscrSpec])
-        simpa [hscrSpec] using h
-      have hb2Len : b2.length = workLen := by rw [hb2, List.length_replicate]
-      have hmem0 : b0.length ≤ (ins.toList.map List.length).sum := by
-        have hm0 : b0.length ∈ ins.toList.map List.length :=
-          List.mem_map.mpr
-            ⟨ins[0]'(by omega), Array.mem_toList_iff.mpr (Array.getElem_mem (by omega)),
-              by rw [hb0]⟩
-        exact list_le_sum_of_mem hm0
-      have hmem1 : b1.length ≤ (ins.toList.map List.length).sum := by
-        have hm1 : b1.length ∈ ins.toList.map List.length :=
-          List.mem_map.mpr
-            ⟨ins[1]'(by omega), Array.mem_toList_iff.mpr (Array.getElem_mem (by omega)),
-              by rw [hb1]⟩
-        exact list_le_sum_of_mem hm1
+    · have h0Lt : 0 < ins.size := Nat.lt_of_lt_of_le (by decide) hinsLen
+      have hb0 : b0 = ins[0]'h0Lt := hinEq 0 h0Lt
+      have hb1 : b1 = ins[1]'hinsLen := hinEq 1 hinsLen
+      have hb2Len : b2.length = workLen := by
+        have hb2 : b2 = List.replicate workLen 0 := by
+          simpa [hscrSpec] using hscrEq 0 (by simp [hscrSpec])
+        rw [hb2, List.length_replicate]
+      have hmem0 : b0.length ≤ (ins.toList.map List.length).sum := list_le_sum_of_mem
+        (List.mem_map.mpr ⟨ins[0]'h0Lt, Array.mem_toList_iff.mpr (Array.getElem_mem h0Lt),
+          by rw [hb0]⟩)
+      have hmem1 : b1.length ≤ (ins.toList.map List.length).sum := list_le_sum_of_mem
+        (List.mem_map.mpr ⟨ins[1]'hinsLen, Array.mem_toList_iff.mpr (Array.getElem_mem hinsLen),
+          by rw [hb1]⟩)
       have hscrSum : abi.scratch.toList.sum = workLen := by simp [hscrSpec]
       have hmax : maxNativeArenaBytes < 2 ^ 60 := by decide
       have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
         dsimp only [arenaMem, bytes] at hm ⊢; rw [Std.ExtHashMap.sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hinsLen,
-        by rw [hb0, hbang0], by rw [hb1, hbang1], hb2Len,
-        by omega, by omega, by omega, hm'⟩
+        by rw [hb0, getElem!_pos ins 0 h0Lt], by rw [hb1, getElem!_pos ins 1 hinsLen], hb2Len,
+        Nat.lt_of_le_of_lt (Nat.le_trans hmem0 (Nat.le_trans (Nat.le_add_right _ _) hsum)) hmax,
+        Nat.lt_of_le_of_lt (Nat.le_trans hmem1 (Nat.le_trans (Nat.le_add_right _ _) hsum)) hmax,
+        Nat.lt_of_le_of_lt (Nat.le_trans (hb2Len ▸ hscrSum ▸ Nat.le_add_left _ _) hsum) hmax, hm'⟩
     · simp at hscrLen1
 
 private theorem bv64_toNat_len {bs : List UInt8} (h : bs.length < 2 ^ 60) :
