@@ -44,23 +44,25 @@ public theorem wf_cons {rs : List Ty} {ts : List Ty} {sig' : List (List Ty)}
     b.wfCheck (pushTypes ts Γ) Δ = true ∧ bs.wfCheck Γ Δ = true :=
   (Bool.and_eq_true _ _).mp h
 
+private theorem none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) : P :=
+  nomatch h
+
 public theorem asSingleJoinGroup_some {rs : List Ty} {b joinBody hdrBody : TFlat rs}
     {tsJoin : List Ty} (h : asSingleJoinGroup b = some (tsJoin, joinBody, hdrBody)) :
     b = .group (sig := [tsJoin]) (.cons joinBody .nil) hdrBody := by
+  revert h
   cases b with
   | group bs k =>
     rename_i sig
     rcases sig with _ | ⟨tj, _ | _⟩
-    · cases h
+    · exact none_ne_some
     · cases bs with
       | cons jb bs' =>
-        cases bs'
-        rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩
-        rfl
-    · cases h
+        cases bs'; intro h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; rfl
+    · exact none_ne_some
   | let_ _ _ | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ _
   | callTable _ _ _ _ _ | callInd _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _
-  | hlt | stackalloc _ _ _ _ _ => cases h
+  | hlt | stackalloc _ _ _ _ _ => exact none_ne_some
 
 public abbrev VExtends (Γ₀ Γ₁ : List Ty) : Prop := PassFlatKit.LvlExtends Γ₀ Γ₁
 public abbrev VExtendsVal {V : Ty → Type} (vs₀ vs₁ : List ((t : Ty) × V t)) : Prop :=
@@ -117,11 +119,13 @@ private theorem denoteArgs_cons_inv {V : Ty → Type} {vs : List ((t : Ty) × V 
     {ts : List Ty} {a : Arg K t} {as : Tup (Arg K) ts} {a' : Arg V t} {as' : Tup (Arg V) ts}
     (h : denoteArgs (ts := t :: ts) vs (a, as) = some (a', as')) :
     denoteArg vs a = some a' ∧ denoteArgs vs as = some as' := by
-  dsimp only [denoteArgs] at h
-  match ha : denoteArg vs a, has : denoteArgs vs as, h with
-  | some _, some _, h =>
-    rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
-    exact ⟨rfl, rfl⟩
+  dsimp only [denoteArgs] at h; revert h
+  cases denoteArg vs a with
+  | none => exact none_ne_some
+  | some x =>
+    cases denoteArgs vs as with
+    | none => exact none_ne_some
+    | some xs => intro h; cases h; exact ⟨rfl, rfl⟩
 
 public theorem denoteArgs_tupAppend {V : Ty → Type} (vs : List ((t : Ty) × V t))
     {as bs : List Ty} {x : Tup (Arg K) as} {y : Tup (Arg K) bs}
@@ -152,29 +156,24 @@ private theorem tupSelectArgs_false {V : Ty → Type} {t : Ty} {ts : List Ty} {b
     (eq_mpr_of_heq _ _ _ .rfl)
 
 /-- Semantic counterpart of `tupSelectArgs` on `Val` tuples. -/
-public def tupSelectVals : (ts : List Ty) → (bs : List Bool) →
-    Tup Val ts → Tup Val (filterTys ts bs)
-  | [], _, () => ()
-  | _ :: ts, bs, (v, vs) =>
-    if h : bs.headD true = true then by
-      dsimp only [filterTys]; rw [ite_eq_left h]; exact (v, tupSelectVals ts bs.tail vs)
-    else by
-      dsimp only [filterTys]; rw [ite_eq_right h]; exact tupSelectVals ts bs.tail vs
+public noncomputable def tupSelectVals : (ts : List Ty) → (bs : List Bool) →
+    Tup Val ts → Tup Val (filterTys ts bs) :=
+  List.rec (fun _ _ => ()) fun t ts ih bs xs =>
+    List.casesOn (motive := fun l => Tup Val (filterTys (t :: ts) l)) bs
+      (xs.1, ih [] xs.2)
+      fun b bs => Bool.casesOn (motive := fun c => Tup Val (filterTys (t :: ts) (c :: bs))) b
+        (ih bs xs.2) (xs.1, ih bs xs.2)
 
 private theorem tupSelectVals_nil_mask {t : Ty} {ts : List Ty} (v : Val t) (vs : Tup Val ts) :
-    tupSelectVals (t :: ts) [] (v, vs) = (v, tupSelectVals ts [] vs) :=
-  (dite_eq_left (c := [].headD true = true) rfl).trans (eq_mpr_of_heq _ _ _ .rfl)
+    tupSelectVals (t :: ts) [] (v, vs) = (v, tupSelectVals ts [] vs) := rfl
 
 private theorem tupSelectVals_true {t : Ty} {ts : List Ty} {bs : List Bool}
     (v : Val t) (vs : Tup Val ts) :
-    tupSelectVals (t :: ts) (true :: bs) (v, vs) = (v, tupSelectVals ts bs vs) :=
-  (dite_eq_left (c := (true :: bs).headD true = true) rfl).trans (eq_mpr_of_heq _ _ _ .rfl)
+    tupSelectVals (t :: ts) (true :: bs) (v, vs) = (v, tupSelectVals ts bs vs) := rfl
 
 private theorem tupSelectVals_false {t : Ty} {ts : List Ty} {bs : List Bool}
     (v : Val t) (vs : Tup Val ts) :
-    tupSelectVals (t :: ts) (false :: bs) (v, vs) = tupSelectVals ts bs vs :=
-  (dite_eq_right (c := (false :: bs).headD true = true) Bool.false_ne_true).trans
-    (eq_mpr_of_heq _ _ _ .rfl)
+    tupSelectVals (t :: ts) (false :: bs) (v, vs) = tupSelectVals ts bs vs := rfl
 
 private theorem tupWiden_pair_cast {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List Bool}
     {α : Type} (h : α = (V t × Tup V (filterTys ts bs)))
@@ -230,7 +229,7 @@ public theorem checkArgs_tupSelectArgs {Γ : List Ty} {n : Nat}
   | nil => rfl
   | cons _ _ ih =>
     rcases args with ⟨a, as⟩
-    have ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
     rcases bs with _ | ⟨_ | _, bs⟩
     · rw [tupSelectArgs_nil_mask]
       exact (Bool.and_eq_true _ _).mpr ⟨hca, ih [] hcas⟩
@@ -255,17 +254,15 @@ public theorem denoteArgs_tupSelectArgs {vs : List ((t : Ty) × Val t)} {n : Nat
       exact denoteArgs_cons vs hda (ih bs hdas)
 
 /-- Values bound by each step of a loop header `hdr`. -/
-@[expose] public def HdrVals : HdrPlan → Type
-  | [] => PUnit
-  | st :: ss => Tup Val st.tys × HdrVals ss
+@[expose] public noncomputable def HdrVals : HdrPlan → Type :=
+  List.rec PUnit fun st _ ih => Tup Val st.tys × ih
 
 /-- Masked tuple of values collected across `hdr` plus trailing `tl`. -/
-@[expose] public def hdrSelect {tail : List Ty} :
+@[expose] public noncomputable def hdrSelect {tail : List Ty} :
     (hdr : HdrPlan) → (ms : List (List Bool)) → HdrVals hdr → Tup Val tail →
-    Tup Val (stepMasksSig hdr ms tail)
-  | [], _, (), tl => tl
-  | st :: ss, ms, (v, rest), tl =>
-    LoopRotate.tupAppend (tupSelectVals st.tys (ms.headD []) v) (hdrSelect ss ms.tail rest tl)
+    Tup Val (stepMasksSig hdr ms tail) :=
+  List.rec (fun _ _ tl => tl) fun st _ ih ms hv tl =>
+    LoopRotate.tupAppend (tupSelectVals st.tys (ms.headD []) hv.1) (ih ms.tail hv.2 tl)
 
 public theorem splitTail_hdrSelect {tail : List Ty}
     (hdr : HdrPlan) (ms : List (List Bool)) (hv : HdrVals hdr) (tl : Tup Val tail) :
@@ -277,19 +274,18 @@ public theorem splitTail_hdrSelect {tail : List Ty}
     dsimp only [hdrSelect, splitTail]; rw [tupSplit_tupAppend]; exact ih ms.tail rest
 
 /-- Source typing context extended by executing header steps `hdr`. -/
-@[expose] public def hdrPushTys : HdrPlan → List Ty → List Ty
-  | [], Γ => Γ
-  | .let_ dts :: ss, Γ => hdrPushTys ss (pushTypes dts Γ)
-  | .load t :: ss, Γ => hdrPushTys ss (t :: Γ)
-  | .test _ :: ss, Γ => hdrPushTys ss Γ
+@[expose] public noncomputable def hdrPushTys : HdrPlan → List Ty → List Ty :=
+  List.rec (fun Γ => Γ) fun st _ ih Γ =>
+    HdrStep.casesOn st (fun dts => ih (pushTypes dts Γ)) (fun t => ih (t :: Γ)) (fun _ => ih Γ)
 
 /-- Source value list extended by header step results `hv : HdrVals hdr`. -/
-@[expose] public def hdrPushVals : (hdr : HdrPlan) → HdrVals hdr →
-    List ((t : Ty) × Val t) → List ((t : Ty) × Val t)
-  | [], (), vs => vs
-  | .let_ _ :: ss, (ys, rest), vs => hdrPushVals ss rest (pushTup ys vs)
-  | .load t :: ss, ((v, ()), rest), vs => hdrPushVals ss rest (⟨t, v⟩ :: vs)
-  | .test _ :: ss, ((), rest), vs => hdrPushVals ss rest vs
+@[expose] public noncomputable def hdrPushVals : (hdr : HdrPlan) → HdrVals hdr →
+    List ((t : Ty) × Val t) → List ((t : Ty) × Val t) :=
+  List.rec (fun _ vs => vs) fun st _ ih =>
+    HdrStep.casesOn (motive := fun s => Tup Val s.tys × _ → _ → _) st
+      (fun _ hv vs => ih hv.2 (pushTup hv.1 vs))
+      (fun t hv vs => ih hv.2 (⟨t, hv.1.1⟩ :: vs))
+      (fun _ hv vs => ih hv.2 vs)
 
 /-! ## 2. Extension, `LevelsWf`/`LevelsAt`, `VEnvWf`, `VEnvOk`, and `NoneDeadFlat` -/
 
@@ -352,12 +348,12 @@ public theorem LevelsWf.toArgTup_checkArgs {Γ' : List Ty} : {ts : List Ty} → 
 
 /-- Runtime value agreement of output variable levels `ks` in `(Γ', vs')` with `xs`. -/
 public def LevelsAt (Γ' : List Ty) (vs' : List ((t : Ty) × Val t)) :
-    {ts : List Ty} → Tup K ts → Tup Val ts → Prop
-  | [], (), () => True
-  | t :: _, (k, ks), (v, vs) =>
-    checkArg Γ' t (idxArg Γ'.length (.var k)) = true ∧
-    (denoteArg vs' (idxArg Γ'.length (.var k))).map Arg.val = some v ∧
-    LevelsAt Γ' vs' ks vs
+    {ts : List Ty} → Tup K ts → Tup Val ts → Prop :=
+  fun {ts} => List.rec (fun _ _ => True)
+    (fun t _ ih ks xs =>
+      checkArg Γ' t (idxArg Γ'.length (.var ks.1)) = true ∧
+      (denoteArg vs' (idxArg Γ'.length (.var ks.1))).map Arg.val = some xs.1 ∧
+      ih ks.2 xs.2) ts
 
 public theorem LevelsAt.wf {Γ' : List Ty} {vs' : List ((t : Ty) × Val t)}
     {ts : List Ty} {ks : Tup K ts} {xs : Tup Val ts} (h : LevelsAt Γ' vs' ks xs) :
@@ -484,7 +480,7 @@ public theorem VEnvWf.push_someArgs {Γ Γ' : List Ty} {inVD outVD : Nat}
   | nil => exact hV
   | cons _ ts ih =>
     rcases args with ⟨a, args⟩
-    have ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
     rw [List.length_cons, nat_add_succ_comm]
     exact ih args (hV.cons (some a) (fun _ h => Option.some.inj h ▸ hca)) hcas
 
@@ -525,7 +521,7 @@ public theorem VEnvWf.push_widen {Γ Γ' : List Ty} {inVD outVD : Nat}
       rw [tupWiden_nil_eq (k, ks) k ks rfl]
       exact ih [] ks (hV.cons (some (.var k)) (fun _ h => Option.some.inj h ▸ hV.2.1 ▸ hk)) hks
     · rw [tupWiden_false_eq ks ks rfl]
-      exact ih bs ks (hV.cons (t := t) none (fun _ h => nomatch h)) hl
+      exact ih bs ks (hV.cons (t := t) none (fun _ h => by cases h)) hl
     · rcases ks with ⟨k, ks⟩; rcases hl with ⟨hk, hks⟩
       rw [tupWiden_true_eq (k, ks) k ks rfl]
       exact ih bs ks (hV.cons (some (.var k)) (fun _ h => Option.some.inj h ▸ hV.2.1 ▸ hk)) hks
@@ -560,7 +556,7 @@ public theorem checkArgs_flatOpt_resolve {Γ Γ' : List Ty} {inVD outVD : Nat}
   | nil => rfl
   | cons _ _ ih =>
     rcases args with ⟨a, as⟩
-    have ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
     exact (Bool.and_eq_true _ _).mpr ⟨checkArg_flatOpt_resolve hV hca, ih hcas⟩
 
 public theorem checkArgs_optVarsToArgs_tupWiden {Γ' : List Ty}
@@ -590,8 +586,7 @@ public theorem VEnvOk.wf {Γ Γ' : List Ty} {inVD outVD : Nat}
     {inVE : Trie ((t : Ty) × OptArg K t)} {vs vs' : List ((t : Ty) × Val t)}
     (hV : VEnvOk Γ Γ' inVD outVD inVE vs vs') : VEnvWf Γ Γ' inVD outVD inVE :=
   ⟨hV.1, hV.2.2.1, fun t idx hi hget =>
-    let ⟨ow, hf, how⟩ := hV.2.2.2.2 t idx hi hget
-    ⟨ow, hf, fun w hw => (how w hw).1⟩⟩
+    (hV.2.2.2.2 t idx hi hget).elim fun ow h => ⟨ow, h.1, fun w hw => (h.2 w hw).1⟩⟩
 
 private theorem sub_one_sub_lt {n i : Nat} (h : i < n) : n - 1 - i < n :=
   Nat.lt_of_le_of_lt (Nat.sub_le _ _)
@@ -649,7 +644,7 @@ public theorem VEnvOk.push_someArgs {Γ Γ' : List Ty} {inVD outVD : Nat}
   | nil => exact hV
   | cons _ ts ih =>
     rcases args with ⟨a, args⟩; rcases args' with ⟨a', args'⟩
-    have ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
     obtain ⟨hda, hdr⟩ := denoteArgs_cons_inv hd
     rw [List.length_cons, nat_add_succ_comm]
     have hV' := hV.cons (some a) a'.val fun _ h =>
@@ -705,7 +700,7 @@ public theorem VEnvOk.push_widen {Γ Γ' : List Ty} {inVD outVD : Nat}
         (hV.cons (some (.var k)) x fun _ h => Option.some.inj h ▸ ⟨hV.2.2.1 ▸ hc, hV.2.2.1 ▸ hd⟩)
         hks
     · rw [tupSelectVals_false] at hlat; rw [tupWiden_false_eq ks ks rfl]
-      exact ih bs ks xs (hV.cons (t := t) none x fun _ h => nomatch h) hlat
+      exact ih bs ks xs (hV.cons (t := t) none x fun _ h => by cases h) hlat
     · rcases ks with ⟨k, ks⟩
       rw [tupSelectVals_true] at hlat; rcases hlat with ⟨hc, hd, hks⟩
       rw [tupWiden_true_eq (k, ks) k ks rfl]
@@ -841,7 +836,7 @@ public theorem NoneDeadFlat.push_widen {s : Trie Unit} {inVD : Nat}
     rcases bs with _ | ⟨_ | _, bs⟩
     · rcases ks with ⟨k, ks⟩; rw [tupWiden_nil_eq (k, ks) k ks rfl]
       exact ih [] ks ((Bool.and_eq_true _ _).mp hchk).2 (hnd.cons_some (.var k))
-    · have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hchk
+    · obtain ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hchk
       rw [tupWiden_false_eq ks ks rfl]
       exact ih bs ks h2 (hnd.cons_none (Bool.not_eq_true' _ ▸ h1))
     · rcases ks with ⟨k, ks⟩; rw [tupWiden_true_eq (k, ks) k ks rfl]
@@ -853,9 +848,8 @@ public def ArgInTrie (nv : Nat) (s : Trie Unit) {t : Ty} : Arg K t → Prop
   | .var idx => idx < nv → (s.find? (nv - 1 - idx)).isSome = true
 
 /-- Tuple lift of `ArgInTrie`. -/
-public def ArgsInTrie (nv : Nat) (s : Trie Unit) : {ts : List Ty} → Tup (Arg K) ts → Prop
-  | [], () => True
-  | _ :: _, (a, as) => ArgInTrie nv s a ∧ ArgsInTrie nv s as
+public def ArgsInTrie (nv : Nat) (s : Trie Unit) : {ts : List Ty} → Tup (Arg K) ts → Prop :=
+  fun {ts} => List.rec (fun _ => True) (fun _ _ ih as => ArgInTrie nv s as.1 ∧ ih as.2) ts
 
 public theorem ArgInTrie.mono {nv : Nat} {s₁ s₂ : Trie Unit} (hsub : TrieSub s₁ s₂)
     {t : Ty} {a : Arg K t} : ArgInTrie nv s₁ a → ArgInTrie nv s₂ a := by
@@ -936,7 +930,7 @@ public theorem denoteArgs_flatOpt_resolve {Γ Γ' : List Ty} {inVD outVD : Nat}
   | nil => exact ⟨(), rfl, rfl⟩
   | cons _ _ ih =>
     rcases args with ⟨a, as⟩; rcases args₁ with ⟨a₁, as₁⟩
-    have ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
+    obtain ⟨hca, hcas⟩ := (Bool.and_eq_true _ _).mp hc
     obtain ⟨hda, hdas⟩ := denoteArgs_cons_inv hd
     obtain ⟨a₂, ha₂, hv₂⟩ := denoteArg_flatOpt_resolve hV hnd hca hin.1 a₁ hda
     obtain ⟨as₂, has₂, hvs₂⟩ := ih hcas hin.2 as₁ hdas
