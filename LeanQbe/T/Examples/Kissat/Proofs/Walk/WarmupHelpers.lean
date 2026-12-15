@@ -78,8 +78,7 @@ public theorem walk_warmup_enter_dec {h : FullHdr} {hp : BitVec 64} {ext : List 
     WarmupDecMem h hp ext vs vs R m := by
   have hc := walk_carve_x walkWarmupDecArrs_sub walkWarmupArrs_nodup walkWarmupDecArrs_nodup hm
   rw [walkWarmupDecArrs_eq] at hc
-  unfold WarmupDecMem
-  exact by framecalc using hc
+  unfold WarmupDecMem; fperm hc
 
 public theorem walk_warmup_exit_dec {h0 h : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)}
     {vsBase vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -91,8 +90,7 @@ public theorem walk_warmup_exit_dec {h0 h : FullHdr} {hp : BitVec 64} {ext : Lis
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h0 (walkWarmupArrs.filter (· ∉ walkWarmupDecArrs)) vsBase ⋆ R)) m := by
     rw [walkWarmupDecArrs_eq, ArrSet.congr_hdr hcfg]
-    unfold WarmupDecMem at hm
-    exact by framecalc using hm
+    unfold WarmupDecMem at hm; fperm hm
   exact walk_merge_x walkWarmupDecArrs_sub walkWarmupArrs_nodup walkWarmupDecArrs_nodup hcfg hun hc
 
 /-! ## 2. `WarmupInv`, Initialization & Exit Packaging -/
@@ -195,8 +193,7 @@ public theorem walkWarmup_mem_set_probing {h : FullHdr} {hp pb' : BitVec 64}
     WarmupMem (h.set_probing pb') hp ext vs R m := by
   have hcfg : h.CfgEq (h.set_probing pb') := rfl
   unfold WarmupMem
-  rw [← ArrSet.congr_hdr hcfg]
-  exact by framecalc using hm
+  rw [← ArrSet.congr_hdr hcfg]; fperm hm
 
 public theorem walkWarmupInv_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
@@ -235,8 +232,7 @@ public theorem walkWarmupInv_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcfg : h.CfgEq hSpec := by rw [← hSpec_eq]; rfl
   have hm' : WarmupMem hSpec hp ext vs R m := by
     unfold WarmupMem
-    rw [← hSpec_eq, ← ArrSet.congr_hdr (rfl : h.CfgEq hFin)]
-    exact by framecalc using hm
+    rw [← hSpec_eq, ← ArrSet.congr_hdr (h := h) (h' := hFin) rfl]; fperm hm
   have hcv : hSpec.cur_vars = h.cur_vars := by rw [← hSpec_eq]; rfl
   have hal : hSpec.arena_len = h.arena_len := by rw [← hSpec_eq]; rfl
   have hwl : hSpec.wlen = h.wlen := by rw [← hSpec_eq]; rfl
@@ -461,7 +457,7 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     · exact hne hval0
   have hm1 : (Eq (h1.At hp) ⋆ ArrSet h1 walkWarmupArrs vs1 ⋆
       (array64 (hp - 2304#64) ext ⋆ R)) m := by
-    unfold WarmupMem at hm; exact by framecalc using hm
+    unfold WarmupMem at hm; fperm hm
   refine hAssign (hp, lit, 0xFFFFFFFF#32, ()) m _ X
     ⟨h1, vs1, array64 (hp - 2304#64) ext ⋆ R, hok, hcur_nz, hm1, ?_⟩
   simp only [hnc, ↓reduceIte]
@@ -499,7 +495,7 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         rw [har]; exact hperm1
       fuel_le := hfu' ▸ hfu1 }
   have hm_post : WarmupMem h' hp ext vs' R m' := by
-    unfold WarmupMem; exact by framecalc using hm'
+    unfold WarmupMem; fperm hm'
   exact hk h' vs' m' hcv' inv' hm_post
 
 public theorem walkWarmup_call_prop_beyond {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -625,7 +621,7 @@ public theorem walkWarmup_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post rs
         have hlen : vs.score.length = h.max_vars.toNat := inv.lens .score (by decide)
         by rw [hlen]; exact hcv }
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h walkWarmupArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m := by
-    unfold WarmupMem at hm; exact by framecalc using hm
+    unfold WarmupMem at hm; fperm hm
   refine hBt (hp, 0#64, ()) m _ X ⟨h, vs, array64 (hp - 2304#64) ext ⋆ R, hok, hm1, ?_⟩
   dsimp only
   split
@@ -710,7 +706,7 @@ public theorem walkWarmup_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post rs
         perm := inv.perm
         fuel_le := hfu' ▸ inv.fuel_le }
     have hm_post : WarmupMem h' hp ext vs' R m' := by
-      unfold WarmupMem; exact by framecalc using hm'
+      unfold WarmupMem; fperm hm'
     exact hk h' vs' m' hcl' inv' hm_post
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

@@ -54,13 +54,13 @@ private theorem ra_m6_focus {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SubstM6Mem hp h ext substClausesArrs vs ⋆ F hp h ⋆ R) m) :
     (SubstMem hp h substClausesArrs vs ⋆ F hp h ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m := by
-  unfold SubstM6Mem at hm; unfold SubstMem; framecalc using hm
+  unfold SubstM6Mem at hm; fperm [SubstMem] hm
 
 private theorem ra_m6_unfocus {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SubstMem hp h substClausesArrs vs ⋆ F hp h ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m) :
     (SubstM6Mem hp h ext substClausesArrs vs ⋆ F hp h ⋆ R) m := by
-  unfold SubstMem at hm; unfold SubstM6Mem; framecalc using hm
+  unfold SubstMem at hm; fperm [SubstM6Mem] hm
 
 private structure RaEmitPure (F0 : CNF Nat) (F_cur : List (List Nat))
     (h0 h : FullHdr) (vs0 vs_t vs : ArrVals) (un k : Nat) : Prop where
@@ -305,7 +305,7 @@ private theorem ra_clear_tmk_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk 
               refine ⟨tmk'', by rw [htmk''_h, List.length_set, htmk'_len],
                 by rw [hk1_1]; omega, ?_⟩
               refine ra_close_mem0 hF ho.fr (raHdrEq_refl h_out) ?_
-              unfold RaScanMem0; rw [ra_scanRest_eq]; framecalc using hm_sr
+              unfold RaScanMem0; rw [ra_scanRest_eq]; fperm hm_sr
     · ftactic => exact hCont tmk' mk htmk'_len hmk
 
 private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : Env}
@@ -409,7 +409,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
             (by simpa only [sep_assoc] using hme)
           unfold SubstMem at h1
           simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, hws1_7, hva7] at h1
-          framecalc using h1
+          fperm h1
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -442,11 +442,11 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
                   sep_assoc]
                 rw [show (h7.set_inconsistent 1#64).work_stk1 = h0.work_stk1 from hws1_7,
                   show (h7.set_inconsistent 1#64).values = h0.values from hva7]
-                framecalc using hm_s
+                fperm hm_s
               have hsub := substMem_merge_sub substClausesArrs_nodup (sub := [.work_stk1, .values])
                 (by decide) (by decide) hp (h := h7) (h' := h7.set_inconsistent 1#64) rfl h2
               rw [hm_id] at hsub
-              unfold SubstM6Mem; unfold SubstMem at hsub; framecalc using hsub
+              unfold SubstM6Mem; fperm [SubstMem] hsub
           · ftactic =>
               refine wp_join_group (ts := [])
                 (fun _ me2 => ∃ h8 vs8,
@@ -514,7 +514,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
   unfold Func.wp kissat_substitute_clauses_body
   have hm0_u : (Eq (h0.At hp) ⋆ ArrSet h0 substClausesArrs vs0 ⋆ array64 (hp - 2304#64) ext ⋆
       F hp h0 ⋆ R) m := by
-    unfold SubstM6Mem at hm0; framecalc using hm0
+    fperm [SubstM6Mem] hm0
   dsimp only [FullHdr.At] at hm0_u
   sym =>
     fsteps_nogrp
@@ -731,7 +731,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                                     Eq.trans (by assumption) hsbC_len, ?_⟩
                                                 dsimp only
                                                 rw [ra_scanRest_eq]
-                                                framecalc
+                                                fperm
                                             · ftactic =>
                                                 refine ⟨sbC, hsbC_len, ?_⟩
                                                 rw [ra_scanRest_eq]; exact hmC
@@ -823,7 +823,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                   rw [Blocks.get_here]
                   have hm8_u : (Eq (h8.At hp) ⋆ array64 (hp - 2304#64) ext8 ⋆
                       ArrSet h8 substClausesArrs vs8 ⋆ F hp h8 ⋆ R) mf := by
-                    unfold SubstM6Mem at hm8; framecalc using hm8
+                    fperm [SubstM6Mem] hm8
                   dsimp only [FullHdr.At] at hm8_u
                   sym =>
                     fsteps_nogrp
@@ -839,7 +839,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                 (fun _ hPr => by
                   have hme_u : (Eq (h7.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
                       ArrSet h7 substClausesArrs vs7 ⋆ F hp h7 ⋆ R) me := by
-                    unfold SubstM6Mem at hme_m6; framecalc using hme_m6
+                    fperm [SubstM6Mem] hme_m6
                   dsimp only [FullHdr.At] at hme_u
                   sym =>
                     fsteps_nogrp
@@ -914,11 +914,11 @@ public theorem kissat_substitute_clauses_wp (Γ : Env)
     ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0, hnol0, hrepr0, hm0, hQ⟩
   exact kissat_substitute_clauses_wp_framed substEmpFrame substEmpFrame_ok Γ hArenaNext hAddUnit
     hAddBin hProp (hp, ()) m Q X ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0,
-      hnol0, hrepr0, by unfold substEmpFrame; framecalc using hm0,
+      hnol0, hrepr0, fperm% [substEmpFrame] hm0,
       fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrp hfail hnol
           hgu hm' =>
         hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrp hfail hnol
           hgu
-          (by unfold substEmpFrame at hm'; framecalc using hm')⟩
+          (fperm% [substEmpFrame] hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

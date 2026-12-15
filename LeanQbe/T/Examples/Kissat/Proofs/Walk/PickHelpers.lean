@@ -65,8 +65,7 @@ public theorem pick_scr_pack {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {R : 
   rw [h4] at hsp
   unfold PickMem at hm
   rw [hsp, hpk] at hm
-  unfold PickTblMem
-  exact by framecalc using hm
+  unfold PickTblMem; fperm hm
 
 public theorem pick_scr_unpack {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {R : Mem 64 → Prop}
     {wk1 : List (BitVec 32)} {wk2_64 tbl : List (BitVec 64)} {scr_tail : List (BitVec 32)}
@@ -99,8 +98,7 @@ public theorem pick_scr_unpack {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {R 
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       array (t := i32) h.scratch_buf scr' ⋆ R) m := by
-    rw [hun]
-    exact by framecalc using hm
+    rw [hun]; fperm hm
   exact ⟨scr', hlen', hexp', hm'⟩
 
 public theorem pick_ret_apply {h : FullHdr} {hp r : BitVec 64} {vs : ArrVals} {R : Mem 64 → Prop}
@@ -125,8 +123,7 @@ public theorem pick_ret_apply {h : FullHdr} {hp r : BitVec 64} {vs : ArrVals} {R
   rw [h64] at hm
   refine hQ wk1 (unpackU64ToU32 wk2_64) scr r m hwk1
     (by rw [unpackU64ToU32_length]; omega) hscr hexps ?_
-  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  exact by framecalc using hm
+  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm hm
 
 public theorem pick_call_break_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {h : FullHdr} {hp ncl : BitVec 64} {not_lit : BitVec 32} {vs : ArrVals}
@@ -157,13 +154,12 @@ public theorem pick_call_break_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · dsimp only [vs_b, ArrVals.set, ArrVals.get, expectedArrLen]
       exact hscr_len.trans hscr_cap
   · simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs_b, R_b]
-    unfold PickMem at hm
-    exact by framecalc using hm
+    unfold PickMem at hm; fperm hm
   · intro b m' hm'
     simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs_b, R_b]
       at hm'
     have hm_orig : PickMem h hp vs R wk1 wk2_64 scr m' := by
-      unfold PickMem; exact by framecalc using hm'
+      unfold PickMem; fperm hm'
     exact hcont b m' hm_orig
 
 public theorem pick_tbl_load_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -254,7 +250,7 @@ public theorem pick_rng_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨scr', hscr', hexps', hm''⟩ := pick_scr_unpack (m := m') (tbl := pk1)
         (scr_tail := scr.drop 2200) (htbl := by omega) hexp'
         (htail := by simp only [List.length_drop, hscr_len]) hcap
-        (by unfold PickTblMem; exact by framecalc using hm')
+        (by unfold PickTblMem; fperm hm')
       exact hcont (tbl[1082] * 6364136223846793005#64 + 1442695040888963407#64)
         scr' m' hscr' hexps' hm''
 

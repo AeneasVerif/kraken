@@ -649,7 +649,7 @@ public theorem viv_tier_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     have h0 : h.cur_level.toNat = 0 := Nat.le_zero.mp hle
     exact hne0 (BitVec.eq_of_toNat_eq h0)
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
-      (array64 (hp - 2304#64) ext ⋆ R)) m := by framecalc using hm
+      (array64 (hp - 2304#64) ext ⋆ R)) m := fperm% hm
   refine wp_call_of_spec _ _ (hBtArr (hp, 0#64, ()) m _ X
     ⟨h, vs, array64 (hp - 2304#64) ext ⋆ R,
       viv_tier_backtrackOk hdb hw.cur_level_le hlen, hm1, ?_⟩)
@@ -665,7 +665,7 @@ public theorem viv_tier_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   refine hk _ _ m' hcfg1 hdb1 hcb1 hlen1 hw1 hnd1 hlm1 hmrk1 hdm1 hcl1 hprob1 hfl1 hal1 hfr1
     htl1 hmcl1 hext1 hoom1 hdw1 rfl rfl rfl
     (fun a ha => hun1 a (fun hu => ha ((by decide : vivUnreasonArrs ⊆ vivFullArrs) hu)))
-    (by framecalc using hm')
+    (fperm% hm')
 
 public theorem viv_tier_flush_dedup_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -911,7 +911,7 @@ public theorem viv_tier_watch_large_call {Γ : Env} {rs : List Ty} {Q : Post rs}
       array64 (hp - 2304#64) ext0 ⋆
         ArrSet h (vivFullArrs.filter (· ∉ vivWatchLargeArrs)) vs ⋆ R,
       hwlok, hw.arena, hpre.nodup, hw.srch_ok, viv_binOnly_to_watchesInv hbin,
-      viv_binOnly_largePairs_nil hbin, by framecalc using hm_c,
+      viv_binOnly_largePairs_nil hbin, fperm% hm_c,
       fun oom' wlen' wu' ar' wvec' wstk' wsort' m' hwl' ha' hsrch' hwat' hdw' hperm hm' => ?_⟩)
   let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wu'
   let vs' := { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
@@ -951,8 +951,7 @@ public theorem viv_tier_watch_large_call {Γ : Env} {rs : List Ty} {Q : Post rs}
     have h4 : h'.watch_vec = h.watch_vec := rfl
     have h5 : h'.watch_stk = h.watch_stk := rfl
     have h6 : h'.wsort = h.wsort := rfl
-    rw [h1, h2, h3, h4, h5, h6]
-    framecalc using hm'
+    rw [h1, h2, h3, h4, h5, h6]; fperm hm'
   have hinv : VivTierInv F0 hp h0 vs0 ext0 bn_out ext0 h' vs' :=
     { cfg := hpre.cfg.trans hcfg, m6 := hpre.m6, m6_rel := vivM6Rel_refl ext0
       bounds := hdb', cap := viv_capBounds_of_cfgEq hcfg hpre.cap
@@ -984,7 +983,7 @@ public theorem viv_tier_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
       (Arg.var hp, Arg.imm 5#64, ()) k .auto) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
+      (ArrSet h vivFullArrs vs ⋆ R)) m := fperm% hm
   rw [hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
   have h5 : (5#64 : BitVec 64).toNat < 8 := by decide
   refine wp_call_of_spec _ _ (by
@@ -994,7 +993,7 @@ public theorem viv_tier_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     exact hs ⟨false, ext, h.switched, _, h5, hinv.m6.len, (fun hc => by cases hc), hm_wm,
       fun r ext' m' hi' heq _ _ hm' => by
         rw [← hdr_ext_to_wmMem_false h hp ext' (ArrSet h vivFullArrs vs ⋆ R)] at hm'
-        exact hk r ext' m' (viv_tier_of_wm hinv hi' heq) (by framecalc using hm')⟩)
+        exact hk r ext' m' (viv_tier_of_wm hinv hi' heq) (fperm% hm')⟩)
 
 public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp bn : BitVec 64} {cref : BitVec 32} {h0 h : FullHdr}

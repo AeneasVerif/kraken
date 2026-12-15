@@ -183,10 +183,10 @@ private theorem ra_garb_cnt {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} 
       · fsteps_nogrp
         · ftactic =>
             rename_i mr hm_r
-            exact ⟨h_ag.num_redundant - 1#64, by unfold RaWsMem; framecalc using hm_r⟩
+            exact ⟨h_ag.num_redundant - 1#64, fperm% [RaWsMem] hm_r⟩
         · ftactic =>
             refine ⟨h_ag.num_redundant, ?_⟩
-            rw [ra_set_num_redundant_self]; unfold RaWsMem; framecalc using hm_ag
+            rw [ra_set_num_redundant_self]; fperm [RaWsMem] hm_ag
     · fjoin0! (fun mi => ∃ ni4, RaWsMem F hp h0 h_out (h_ag.set_num_irred ni4) vs4 R mi)
       · ftactic =>
           rename_i mi ni4 hmi
@@ -200,10 +200,10 @@ private theorem ra_garb_cnt {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} 
       · fsteps_nogrp
         · ftactic =>
             rename_i mi hm_i
-            exact ⟨h_ag.num_irred - 1#64, by unfold RaWsMem; framecalc using hm_i⟩
+            exact ⟨h_ag.num_irred - 1#64, fperm% [RaWsMem] hm_i⟩
         · ftactic =>
             refine ⟨h_ag.num_irred, ?_⟩
-            rw [ra_set_num_irred_self]; unfold RaWsMem; framecalc using hm_ag
+            rw [ra_set_num_irred_self]; fperm [RaWsMem] hm_ag
 
 private theorem ra_mark_orig_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {hp p : BitVec 64} {hdr sz : BitVec 32} {saved : Bool}
@@ -276,10 +276,10 @@ private theorem ra_mark_orig_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.boo
                             sym =>
                               fsteps_nogrp
                               ftactic =>
-                                rename_i m_b' pk _ hpk hm_b'
+                                rename_i m_b' pk hpk_eq hpk hm_b'
                                 ra_unfocus at hm_b'
                                 refine ⟨pk, hpk.trans hflM, ?_⟩
-                                unfold RaWsMem; framecalc using hm_b'
+                                rw [hpk_eq]; fperm [RaWsMem] hm_b'
                           · have hmM_vl := hmM
                             ra_focus [.values, .level] at hmM_vl
                             sym =>
@@ -377,8 +377,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
     ftactic =>
       rename_i m_ag hm_ag_raw
       ra_unfocus at hm_ag_raw
-      have hm_ag : RaWsMem F hp h0 h_out h_ag vs4 R m_ag := by
-        unfold RaWsMem; framecalc using hm_ag_raw
+      have hm_ag : RaWsMem F hp h0 h_out h_ag vs4 R m_ag := fperm% [RaWsMem] hm_ag_raw
       clear hm_ag_raw
       refine wp_join0
         (fun m4 => ∃ nr4 ni4,
@@ -445,7 +444,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                                 rename_i mo hmo
                                 have hmo' : (Eq (h6.At hp) ⋆ ArrSet h6 substClausesArrs vs6 ⋆
                                     F hp h6 ⋆ R) mo := by
-                                  unfold SubstMem at hmo; framecalc using hmo
+                                  fperm [SubstMem] hmo
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
@@ -462,11 +461,11 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                                       hnol_o hd6.fuel_eq hd6.alen_eq hd6.fred_eq
                                         (hd6.refs_eq.trans ho.refs_eq)
                                       hd6.repr_eq (fun h => by cases h) (hd6.gu_eq.trans ho.gu_eq)
-                                      (ra_set_oom_mem hF 1#64 (by framecalc using hmo_s))
+                                      (ra_set_oom_mem hF 1#64 (fperm% hmo_s))
                             · ftactic =>
                                 have hm6' : (Eq (h6.At hp) ⋆ ArrSet h6 substClausesArrs vs6 ⋆
                                     F hp h6 ⋆ R) m6 := by
-                                  unfold SubstMem at hm6; framecalc using hm6
+                                  fperm [SubstMem] hm6
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic => exact hm6
@@ -522,7 +521,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                                     tarjan_mark := _,
                                     work_stk1 := vs4.work_stk1.set un.toNat
                                       (vs4.arena[p.toNat + 3]?.getD 0#32) },
-                                  ?_, by unfold RaWsMem; framecalc using hm_u'⟩
+                                  ?_, fperm% [RaWsMem] hm_u'⟩
                                 rw [hun1_eq]
                                 exact ra_push_unit_step hd4 hun_lt_mv hlit_lt4 hent_u _
                                   (by rw [List.length_set]; exact htmkl3)
@@ -574,7 +573,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                               rename_i hmz'
                               ra_unfocus at hmz'
                               refine ⟨_, ?_, by rw [hzk1]; omega,
-                                by unfold RaWsMem; framecalc using hmz'⟩
+                                fperm% [RaWsMem] hmz'⟩
                               rw [List.length_set]; exact htmk'_len
                     · ftactic =>
                         unfold RaWsMem at hmz; dsimp only [FullHdr.At] at hmz
@@ -594,7 +593,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                               (fun _ => hf0_unsat)
                               (hd4.gu_eq.trans ho.gu_eq)
                               (ra_ws_to_substMem hF ho.fr hfr_inc
-                                (by unfold RaWsMem; framecalc using hm_inc_raw))
+                                (fperm% [RaWsMem] hm_inc_raw))
         · sym => fsteps_nogrp
 
 /-! ## 3. Post-Clear Branch: Garbage vs In-Place Shrink (`ra_post_clear`) -/
@@ -680,7 +679,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
                         rename_i m4a _ _ _ hm4a_raw
                         ra_unfocus at hm4a_raw
                         have hm4a : RaWsMem F hp h0 h_out h_out { vs3 with arena := ar4a } R m4a :=
-                          by unfold RaWsMem; framecalc using hm4a_raw
+                          fperm% [RaWsMem] hm4a_raw
                         clear hm4a_raw
                         fjoin0! (fun ms => ∃ vs4,
                           RaDonePure F0 F_cur h0 h_out h_out vs0 vs_out vs4 un.toNat ∧
@@ -709,7 +708,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
                                     have hidx : p.toNat + sz.toNat + 2 =
                                         p.toNat + 3 + sz.toNat - 1 := by omega
                                     rw [hidx] at hm4b_raw
-                                    unfold RaWsMem; framecalc using hm4b_raw
+                                    fperm [RaWsMem] hm4b_raw
                             · ftactic =>
                                 have hshrk_ne : (hdr &&& 0x00800000#32) ≠ 0#32 := by assumption
                                 have hd4a := ra_shrink_lt_shrk1_step ho hp_ref hng hsz_eq hhdr_eq
@@ -815,7 +814,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
                     by rw [hk3_1]; exact hc3', ?_⟩
                   have hidx := congrArg BitVec.toNat hl3_eq
                   rw [hidx] at hm3'_raw
-                  unfold RaWsMem; framecalc using hm3'_raw
+                  fperm [RaWsMem] hm3'_raw
         · ftactic =>
             have hk3_eq : k3.toNat = nsz.toNat := by have := hc3.k3_le; omega
             rw [hk3_eq] at hc3
@@ -905,7 +904,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
                               have hidx : p.toNat + nsz.toNat + 3 =
                                   p.toNat + 3 + nsz.toNat := by omega
                               rw [hidx] at hm2'_raw
-                              unfold RaWsMem; framecalc using hm2'_raw
+                              fperm [RaWsMem] hm2'_raw
                       · ftactic =>
                           have hpos_nz8 : vs2.lit_mark[rl2.toNat]?.getD 0#8 ≠ 0#8 := by
                             fbox_ctx; dsimp only [rl2, l2] at *; c0_grind

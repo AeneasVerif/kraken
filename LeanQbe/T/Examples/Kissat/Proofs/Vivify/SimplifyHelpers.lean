@@ -995,7 +995,7 @@ public theorem viv_decr_red_irred_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
               · ftactic =>
                   exact ⟨h.num_redundant - 1#64,
                     by simp [show (0#64 : BitVec 64) < h.num_redundant by grind (instances := 0)],
-                    by framecalc⟩
+                    by fperm⟩
               · ftactic =>
                   refine ⟨h.num_redundant,
                     by simp [show ¬((0#64 : BitVec 64) < h.num_redundant) by
@@ -1024,7 +1024,7 @@ public theorem viv_decr_red_irred_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
               · ftactic =>
                   exact ⟨h.num_irred - 1#64,
                     by simp [show (0#64 : BitVec 64) < h.num_irred by grind (instances := 0)],
-                    by framecalc⟩
+                    by fperm⟩
               · ftactic =>
                   refine ⟨h.num_irred,
                     by simp [show ¬((0#64 : BitVec 64) < h.num_irred) by grind (instances := 0)],

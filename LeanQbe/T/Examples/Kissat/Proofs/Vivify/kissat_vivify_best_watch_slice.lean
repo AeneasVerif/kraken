@@ -158,10 +158,11 @@ public theorem kissat_vivify_best_watch_slice_wp (Γ : Env) :
                         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]),
                       ?_⟩
                     rw [bws_arrSet_eq]
-                    framecalc
+                    rename_i pk_h1 _ _ _ _ pk_h2 _ hm'
+                    rw [pk_h2, pk_h1] at hm'; fperm! hm'
             · ftactic =>
                 refine ⟨lits, rfl, .refl _, (fun _ _ => rfl), (fun _ _ _ => rfl), ?_⟩
-                rw [bws_arrSet_eq]; framecalc
+                rw [bws_arrSet_eq]; fperm
       · intro _ hJ
         sym =>
           fsteps_nogrp

@@ -51,8 +51,7 @@ public theorem probeMem_set_hdr_of_frame {F : ProbeExtraFrame} (hF : ProbeExtraF
       (ArrSet h probeArrs vs ⋆ (swpSchedRegion h ⋆ (F hp h ⋆ R))))) m) :
     (ProbeMem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   rw [ArrSet.congr_hdr hfr.cfg, ← swpSchedRegion_cfgEq hfr.cfg, hF hp h h' hfr] at hm
-  unfold ProbeMem
-  framecalc using hm
+  fperm [ProbeMem] hm
 
 public theorem probeSpState_set_probing {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} (v : BitVec 64)
@@ -93,7 +92,7 @@ public theorem probeMem_extract_glueUsed {F : ProbeExtraFrame} {hp : BitVec 64}
   unfold ProbeMem at hm
   rw [ArrSet.extract (a := .glue_used) glueUsed_mem_probeArrs] at hm
   dsimp only [arrAtom, ArrVals.get] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem probeMem_insert_glueUsed {F : ProbeExtraFrame} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {xs : List (BitVec 32)}
@@ -116,7 +115,7 @@ public theorem probeMem_insert_glueUsed {F : ProbeExtraFrame} {hp : BitVec 64}
     (array (t := i32) h.glue_used xs ⋆
       ArrSet h (probeArrs.erase .glue_used) (vs.set .glue_used xs))) ⋆
     swpSchedRegion h ⋆ F hp h ⋆ R) m
-  framecalc using hm
+  fperm hm
 
 public theorem probeMem_extract_flags {F : ProbeExtraFrame} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -127,7 +126,7 @@ public theorem probeMem_extract_flags {F : ProbeExtraFrame} {hp : BitVec 64}
   unfold ProbeMem at hm
   rw [ArrSet.extract (a := .flags) flags_mem_probeArrs] at hm
   dsimp only [arrAtom, ArrVals.get] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem probeMem_restore_flags {F : ProbeExtraFrame} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -138,7 +137,7 @@ public theorem probeMem_restore_flags {F : ProbeExtraFrame} {hp : BitVec 64}
   unfold ProbeMem
   rw [ArrSet.extract (a := .flags) flags_mem_probeArrs]
   dsimp only [arrAtom, ArrVals.get]
-  framecalc using hm
+  fperm hm
 
 /-! ## 3. Shared Exit Helpers (`set_watermark(0)` + `return`) -/
 
@@ -386,7 +385,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
     ⟨hm60, rfl, hb0, hl0, hsp0, Nat.le_refl _⟩
   have hm0_unp : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
       ArrSet h0 probeArrs vs0 ⋆ swpSchedRegion h0 ⋆ F hp h0 ⋆ R) m := by
-    unfold ProbeMem at hm0; framecalc using hm0
+    fperm [ProbeMem] hm0
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -416,7 +415,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                   probeSpState_of_core hm6_1 hv_d hc_d hb_d hl_d hfu_d hca_d hs_en
                 have hm1' : (Eq (h_d.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
                     ArrSet h_d probeArrs vs_d ⋆ swpSchedRegion h_d ⋆ F hp h_d ⋆ R) m1 := by
-                  unfold ProbeMem at hm1; framecalc using hm1
+                  fperm [ProbeMem] hm1
                 clear hm1
                 sym =>
                   fsteps_nogrp
@@ -452,7 +451,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                             have hm_e' : (Eq (h_e.At hp) ⋆ array64 (hp - 2304#64) ext_e ⋆
                                 ArrSet h_e probeArrs vs_e ⋆ swpSchedRegion h_e ⋆
                                 F hp h_e ⋆ R) m_e := by
-                              unfold ProbeMem at hm_e; framecalc using hm_e
+                              fperm [ProbeMem] hm_e
                             clear hm_e
                             sym =>
                               fsteps_nogrp
@@ -472,7 +471,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                             have hm_c' : (Eq (h_c.At hp) ⋆ array64 (hp - 2304#64) ext_c ⋆
                                 ArrSet h_c probeArrs vs_c ⋆ swpSchedRegion h_c ⋆
                                 F hp h_c ⋆ R) m_c := by
-                              unfold ProbeMem at hm_c; framecalc using hm_c
+                              fperm [ProbeMem] hm_c
                             sym =>
                               fsteps_nogrp
                               · ftactic => {
@@ -522,7 +521,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                           have hm_t' : (Eq (h_t.At hp) ⋆ array64 (hp - 2304#64) ext_t ⋆
                               ArrSet h_t probeArrs vs_t ⋆ swpSchedRegion h_t ⋆
                               F hp h_t ⋆ R) m_t := by
-                            unfold ProbeMem at hm_t; framecalc using hm_t
+                            fperm [ProbeMem] hm_t
                           sym =>
                             fsteps_nogrp
                             · ftactic => {
@@ -537,7 +536,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                                   have hm_ft' : (Eq (h_ft.At hp) ⋆ array64 (hp - 2304#64) ext_ft ⋆
                                       ArrSet h_ft probeArrs vs_ft ⋆ swpSchedRegion h_ft ⋆
                                       F hp h_ft ⋆ R) m_ft := by
-                                    unfold ProbeMem at hm_ft; framecalc using hm_ft
+                                    fperm [ProbeMem] hm_ft
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic => {
@@ -594,7 +593,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
         · intro J_en hJ_en
           have hm_p0_unp : (Eq (h_p0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
               ArrSet h_p0 probeArrs vs0 ⋆ swpSchedRegion h_p0 ⋆ F hp h_p0 ⋆ R) m_p0 := by
-            unfold ProbeMem at hm_p0'; framecalc using hm_p0'
+            fperm [ProbeMem] hm_p0'
           refine wp_join0 (fun m_j => m_j = m_p0) ?_ ?_
           · intro _ m_j hm_j
             rcases hm_j.symm with rfl
@@ -605,7 +604,7 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
               hr_ft h20_ft hsp_ft _hpr_ft hm_ft
             have hm_ft' : (Eq (h_ft.At hp) ⋆ array64 (hp - 2304#64) ext_ft ⋆
                 ArrSet h_ft probeArrs vs_ft ⋆ swpSchedRegion h_ft ⋆ F hp h_ft ⋆ R) m_ft := by
-              unfold ProbeMem at hm_ft; framecalc using hm_ft
+              fperm [ProbeMem] hm_ft
             sym =>
               fsteps_nogrp
               · ftactic => {

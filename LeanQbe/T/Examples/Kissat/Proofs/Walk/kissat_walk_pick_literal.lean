@@ -56,7 +56,7 @@ private theorem pmBox_to_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       PMLoopRest h hp vs R scr) m := by
-  unfold PMBox PickMem at hm; unfold PMLoopRest; exact by framecalc using hm
+  unfold PMBox PickMem at hm; unfold PMLoopRest; fperm hm
 
 private theorem pmBox_of_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {wk1 : List (BitVec 32)} {wk2_64 : List (BitVec 64)}
@@ -66,7 +66,7 @@ private theorem pmBox_of_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       PMLoopRest h hp vs R scr) m) :
     PMBox h hp vs R wk1 wk2_64 scr m := by
-  unfold PMBox PickMem; unfold PMLoopRest at hm; exact by framecalc using hm
+  unfold PMBox PickMem; unfold PMLoopRest at hm; fperm hm
 
 public theorem kissat_walk_pick_literal_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uAddSpec) (hMul : Γ.Has "f64u_mul" f64uMulSpec)
@@ -99,7 +99,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
   have hwk2_pk := array_i32_eq_array64_pack h.work_stk2 vs.work_stk2
     (by rw [hwk2_len]; omega)
   have hm0 : PickMem h hp vs R vs.work_stk1 wk2_0 vs.scratch_buf m := by
-    unfold PickMem; rw [← hwk2_pk]; exact by framecalc using hm
+    unfold PickMem; rw [← hwk2_pk]; fperm hm
   clear hm
   have hm_box : Unit → PickMem h hp vs R vs.work_stk1 wk2_0 vs.scratch_buf m := fun () => hm0
   obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
@@ -108,7 +108,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R,
-      by unfold PickMem at hm0; exact by framecalc using hm0⟩
+      by unfold PickMem at hm0; fperm hm0⟩
   clear hm0
   sym =>
     fsteps_nogrp
@@ -424,7 +424,7 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
                                                             rename_i pk1 hpk1 _ _ _ pk2 hpk2 _ hmN
                                                             rw [← hpk1, ← hpk2]
                                                             exact pmBox_of_loop
-                                                              (by framecalc using hmN)
+                                                              (by fperm hmN)
                                                   · ftactic =>
                                                       refine wp_join_group (ts := [i32])
                                                         (fun (p3 : Tup Val [i32]) m3 =>

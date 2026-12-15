@@ -48,9 +48,9 @@ public theorem kissat_probe_wp (Γ : Env) (deps : ProbeFramedDeps Γ probeEmpFra
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hm0, hQ⟩
   exact kissat_probe_wp_framed Γ probeEmpFrame probeEmpFrame_ok deps (hp, initial, ()) m Q X
     ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0,
-      (by unfold ProbeMem at hm0 ⊢; dsimp only [probeEmpFrame]; framecalc using hm0),
+      (by unfold ProbeMem at hm0 ⊢; dsimp only [probeEmpFrame]; fperm hm0),
       fun r h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hr h20 hsp' hm' =>
         hQ r h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hr h20 hsp'
-          (by unfold ProbeMem at hm' ⊢; dsimp only [probeEmpFrame] at hm'; framecalc using hm')⟩
+          (by unfold ProbeMem at hm' ⊢; dsimp only [probeEmpFrame] at hm'; fperm hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

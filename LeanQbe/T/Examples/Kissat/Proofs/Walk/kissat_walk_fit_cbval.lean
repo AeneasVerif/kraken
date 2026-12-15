@@ -174,8 +174,7 @@ private theorem cb_finish_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     dsimp only [scr']; rw [List.take_left' (by rw [unpackU64ToU32_length, htblF_len])]
   have hdrp : scr'.drop 2200 = vs.scratch_buf.drop 2200 := by
     dsimp only [scr']; rw [List.drop_left' (by rw [unpackU64ToU32_length, htblF_len])]
-  rw [htk, hdrp, ← array64_eq_array_i32_unpack]
-  framecalc using hmF
+  rw [htk, hdrp, ← array64_eq_array_i32_unpack]; fperm hmF
 
 public theorem kissat_walk_fit_cbval_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uAddSpec) (hSub : Γ.Has "f64u_sub" f64uSubSpec)
@@ -190,12 +189,10 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         exact hQ vs.scratch_buf 0#64 m rfl (fun hne => absurd rfl hne) (by
-          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-          framecalc)
+          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm)
     · ftactic =>
         exact hQ vs.scratch_buf 0#64 m rfl (fun hne => absurd rfl hne) (by
-          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-          framecalc)
+          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm)
     · ftactic =>
         have h2208 : 2208 ≤ h.scratch_cap.toNat := by
           have : ¬ h.scratch_cap.toNat < (2208#64 : BitVec 64).toNat := by assumption
@@ -213,8 +210,7 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
             have hpk := array_i32_eq_array64_pack h.scratch_buf (vs.scratch_buf.take 2200)
               (by rw [List.length_take_of_le h2200_le])
             rw [hsp, hpk] at hm
-            rw [hm_cb]
-            framecalc using hm
+            rw [hm_cb]; fperm hm
           clear hm
           sym =>
             fsteps_nogrp
@@ -248,11 +244,12 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         ftactic =>
+                          rename_i pk_h1 _ _ _ _ pk_h2 _ _ _ _ pk_h3 _ _ _ _ pk_h4 _ hm'
                           refine hQ _ i _
                             (cb_finish_len (epsilon := epsilon) hscr_len h2200_le htblL)
                             (fun _ => cb_finish_tbl (epsilon := epsilon) htblL hil)
                             (cb_finish_mem (epsilon := epsilon) hscr_len h2200_le htblL
-                              (by framecalc)))
+                              (by rw [pk_h4, pk_h3, pk_h2, pk_h1] at hm'; fperm hm')))
                     (fun _ _ => by
                       sym =>
                         fsteps_nogrp
@@ -263,13 +260,12 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
                               fsteps_nogrp
                               fcall! hMul
                               ftactic =>
-                                rename_i next'
+                                rename_i pk _ hpk hm' next'
                                 have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
                                   bv64_add1_lt hhi (by omega)
                                 exact ih (next', next, i + 1#64, ()) _
                                   (by dsimp only; rw [hi1]; omega)
-                                  ⟨tblL.set i.toNat next, by simp [htblL], by rw [hi1]; omega,
-                                    by framecalc⟩
+                                  ⟨pk, hpk.trans htblL, by rw [hi1]; omega, by fperm hm'⟩
                         · ftactic => rfl
                         · ftactic => rfl))
         · intro Jcb hJcb

@@ -81,7 +81,7 @@ public theorem substMem_carve_sub {as sub : List ArrayFieldTag}
     (SubstMem hp h sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ Rest) m := by
   unfold SubstMem at hm ⊢
   rw [ArrSet.carve (h := h) (as := as) (vs := vs) sub hsub hnd hsub_nd] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem substMem_merge_sub {as sub : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : sub ⊆ as) (hsub_nd : sub.Nodup)
@@ -98,7 +98,7 @@ public theorem substMem_merge_sub {as sub : List ArrayFieldTag}
       mergeArrVals_not_mem (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)
   unfold SubstMem at hm' ⊢
   rw [ArrSet.carve (h := h') (as := as) (vs := vs'') sub hsub hnd hsub_nd, h1, h2]
-  framecalc using hm'
+  fperm hm'
 
 public theorem substM6Mem_carve_sub {as sub : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : sub ⊆ as) (hsub_nd : sub.Nodup)
@@ -108,7 +108,7 @@ public theorem substM6Mem_carve_sub {as sub : List ArrayFieldTag}
     (SubstM6Mem hp h ext sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ Rest) m := by
   unfold SubstM6Mem at hm ⊢
   rw [ArrSet.carve (h := h) (as := as) (vs := vs) sub hsub hnd hsub_nd] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem substM6Mem_merge_sub {as sub : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : sub ⊆ as) (hsub_nd : sub.Nodup)
@@ -125,7 +125,7 @@ public theorem substM6Mem_merge_sub {as sub : List ArrayFieldTag}
       mergeArrVals_not_mem (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)
   unfold SubstM6Mem at hm' ⊢
   rw [ArrSet.carve (h := h') (as := as) (vs := vs'') sub hsub hnd hsub_nd, h1, h2]
-  framecalc using hm'
+  fperm hm'
 
 public theorem substM6Mem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (as : List ArrayFieldTag) (vs : ArrVals) (R : Mem 64 → Prop) :
@@ -137,7 +137,7 @@ public theorem substM6Mem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (B
   unfold SubstM6Mem
   rw [Proofs.Tiers.fullHdr_eq_switched_sep h hp, Proofs.Tiers.wmMem_false_eq]
   funext m
-  exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+  exact propext ⟨fun hm => fperm% hm, fun hm => fperm% hm⟩
 
 public theorem arrLensOk_merge_sub {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}

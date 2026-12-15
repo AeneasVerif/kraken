@@ -70,9 +70,9 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
       hext' hdw' hrefs' hun' hgu' hr' h20' hm' =>
       hQ r ext0 h' vs' m' hcfg hm6 (fun h => ⟨h, fun _ _ _ => rfl⟩) hb' hlen' hcw' hfd' hnd' hdm'
         hcv' hal' hfr' hpr' hfl' hcl' htl' hmcl' hext' hdw' hrefs' hun' hgu' hr' h20'
-        (by dsimp only [R_ext] at hm'; framecalc using hm')
+        (by dsimp only [R_ext] at hm'; fperm hm')
   have hm0_e : (Eq (h0.At hp) ⋆ ArrSet h0 vivCommitArrs vs0 ⋆ R_ext) m := by
-    dsimp only [R_ext]; framecalc using hm0
+    dsimp only [R_ext]; fperm hm0
   clear hm0
   have hm0c : (Eq (h0.At hp) ⋆ (array (t := i32) h0.arena vs0.arena ⋆
       (ArrSet h0 vivCommitArenaRem vs0 ⋆ R_ext))) m := by
@@ -149,7 +149,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
           viv_commit_merge_arena (h := h1) (vs := vs0) (by fperm hm1)
         have hm1_ext : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
             ArrSet h1 vivCommitArrs vs0 ⋆ R) m1 := by
-          dsimp only [R_ext] at hm1_m; framecalc using hm1_m
+          dsimp only [R_ext] at hm1_m; fperm hm1_m
         have hlt_sz : olen.toNat < arenaClauseSize vs0.arena cref.toNat := by
           unfold arenaClauseSize
           rw [List.getElem?_eq_getElem hcref2_lt0, Option.getD_some]

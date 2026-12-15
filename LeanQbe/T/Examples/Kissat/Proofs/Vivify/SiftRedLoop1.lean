@@ -205,8 +205,8 @@ private theorem red_copy_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                     rw [List.getElem?_set_self hk_tm, List.getElem?_eq_getElem (by omega)]
                   · rw [List.getElem?_set_ne (Ne.symm hjk)]; exact hcp0 j (by omega), by
                     dsimp only [RedMem] at hmk ⊢
-                    simp only [← hcr_idx]
-                    framecalc⟩
+                    rename_i pk_h _ hm'; rw [pk_h] at hm'; dsimp only at hm'
+                    simp only [Nat.add_right_comm cr.toNat 3 k.toNat]; fperm hm'⟩
       · ftactic =>
           have hk_eq : k.toNat = sz.toNat := by grind (instances := 0)
           rw [hk_eq] at hcp0
@@ -286,8 +286,8 @@ private theorem red_copy_sort_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   · rw [List.getElem?_set_ne (by omega)]
                                     exact hcp1 j (by omega), by
                                   dsimp only [RedMem] at hmk2 ⊢
-                                  simp only [← hcr_idx2]
-                                  framecalc⟩
+                                  rename_i pk_h _ hm'; rw [pk_h] at hm'; dsimp only at hm'
+                                  simp only [Nat.add_right_comm cr.toNat 3 k2.toNat]; fperm hm'⟩
                       · ftactic =>
                           have hk2_eq : k2.toNat = sz.toNat := by grind (instances := 0)
                           rw [hk2_eq] at hcp1

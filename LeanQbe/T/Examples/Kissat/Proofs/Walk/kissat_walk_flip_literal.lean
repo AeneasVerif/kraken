@@ -50,15 +50,13 @@ private theorem flipMem_to_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {wv : List (BitVec 8)} {scr : List (BitVec 32)} {m : Mem 64}
     (hm : FlipMem h hp vs R wv scr m) :
     (array (t := i32) h.scratch_buf scr ⋆ FlipScrFrame h hp vs R wv) m := by
-  unfold FlipMem at hm; unfold FlipScrFrame
-  exact by framecalc using hm
+  unfold FlipMem at hm; unfold FlipScrFrame; fperm hm
 
 private theorem flipMem_of_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {wv : List (BitVec 8)} {scr : List (BitVec 32)} {m : Mem 64}
     (hm : (array (t := i32) h.scratch_buf scr ⋆ FlipScrFrame h hp vs R wv) m) :
     FlipMem h hp vs R wv scr m := by
-  unfold FlipMem; unfold FlipScrFrame at hm
-  exact by framecalc using hm
+  unfold FlipMem; unfold FlipScrFrame at hm; fperm hm
 
 private noncomputable abbrev flipPhase2Expr (J2 : Cont [i64, i64])
     (scr scap sat_b upos_b unsat_b occ_b ncl off_b len_b cur_u : Val i64) :
@@ -337,7 +335,7 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                       rename_i _ pk_u pk_u_eq _ _ _ pk_n
                                                         pk_n_eq _ hm_n
                                                       refine ⟨(by rw [hcu1_eq]; omega), pk_n,
-                                                        ?_, ?_, by framecalc using hm_n⟩
+                                                        ?_, ?_, by fperm hm_n⟩
                                                       · simp only [*, List.length_set]
                                                       · rw [pk_n_eq, pk_u_eq]
                                                         exact walkScrPrefixPres_trans hpres_s
@@ -346,10 +344,10 @@ private theorem flip_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                             (walkScrPrefixPres_set_ge (by omega)))
                                               · ftactic =>
                                                   exact ⟨hcuL, pk_sc, hlen_s, hpres_s,
-                                                    by framecalc using hm_s⟩
+                                                    by fperm hm_s⟩
                                               · ftactic =>
                                                   exact ⟨hcuL, pk_sc, hlen_s, hpres_s,
-                                                    by framecalc using hm_s⟩
+                                                    by fperm hm_s⟩
                                       · ftactic => exact ⟨hcuL, scrL, hscrL, hpresL, hmL⟩
                           · ftactic => exact ⟨hcuL, scrL, hscrL, hpresL, hmL⟩
               · ftactic => exact hcuL
@@ -502,7 +500,7 @@ private theorem flip_phase1_swap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           exact ⟨pk_f,
                             by rw [pk_f_eq, List.length_set, hscrY],
                             by rw [pk_f_eq]; exact tr hpresY (sg (by omega)),
-                            by framecalc using hm_f⟩
+                            by fperm hm_f⟩
                   · intro _ _
                     sym =>
                       fsteps_nogrp
@@ -519,9 +517,9 @@ private theorem flip_phase1_swap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               rename_i pk_p pk_p_eq _ hm_p
                               exact ⟨pk_p, by rw [pk_p_eq, List.length_set, hlen_l],
                                 by rw [pk_p_eq]; exact tr hpres_l (sg (by omega)),
-                                by framecalc using hm_p⟩
+                                by fperm hm_p⟩
                       · ftactic =>
-                          exact ⟨pk_l, hlen_l, hpres_l, by framecalc using hm_l⟩
+                          exact ⟨pk_l, hlen_l, hpres_l, by fperm hm_l⟩
             · intro _ _
               sym =>
                 fsteps_nogrp <;> ftactic => exact hm_s
@@ -784,15 +782,13 @@ private theorem flip_phase1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                               · intro Js_sw hJs_sw
                                                 exact flip_phase1_swap_wp Js_sw hsc hscr_len
                                                   hlen_s hpres_s hupos hunsat (by assumption)
-                                                  hcu_pos hcu_le' (by framecalc using hm_s)
+                                                  hcu_pos hcu_le' (by fperm hm_s)
                                                   fun cu' sw' mP hcu' hscrP =>
                                                     hJs_sw (cu', sw', ()) mP ⟨hcu', hscrP⟩
                                       · ftactic =>
-                                          exact ⟨hcuL, pk_s, hlen_s, hpres_s,
-                                            by framecalc using hm_s⟩
+                                          exact ⟨hcuL, pk_s, hlen_s, hpres_s, by fperm hm_s⟩
                                       · ftactic =>
-                                          exact ⟨hcuL, pk_s, hlen_s, hpres_s,
-                                            by framecalc using hm_s⟩
+                                          exact ⟨hcuL, pk_s, hlen_s, hpres_s, by fperm hm_s⟩
                           · ftactic => exact ⟨hcuL, scrL, hscrL, hpresL, hmL⟩
               · ftactic => exact hcuL
               · ftactic => exact ⟨scrL, hscrL, hpresL, hmL⟩
@@ -828,13 +824,13 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
     exact hQ vs.walk_vals vs.scratch_buf r m rfl rfl (walkScrPrefixPres_refl _) hlow
       (by simpa only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm)
   have hm_box : Unit → FlipMem h hp vs R vs.walk_vals vs.scratch_buf m := fun () => by
-    unfold FlipMem; exact by framecalc using hm
+    unfold FlipMem; fperm hm
   obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
     ⟨array (t := i8) h.walk_vals vs.walk_vals ⋆
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R,
-      by have hb := hm_box (); unfold FlipMem at hb; exact by framecalc using hb⟩
+      by have hb := hm_box (); unfold FlipMem at hb; fperm hb⟩
   clear hm
   dsimp only [Func.wp, kissat_walk_flip_literal_body]
   sym =>
@@ -896,14 +892,14 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                   (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
                     array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
                     array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m := by
-                have hb := hm_box (); unfold FlipMem at hb; exact by framecalc using hb
+                have hb := hm_box (); unfold FlipMem at hb; fperm hb
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   rename_i m2' pk2 _ hpk2 hm_w
                   have hwv_fin : pk2.length = vs.walk_vals.length := by omega
                   have hm_w' : FlipMem h hp vs R pk2 vs.scratch_buf m2' := by
-                    unfold FlipMem; exact by framecalc using hm_w
+                    unfold FlipMem; fperm hm_w
                   clear hm_w
                   let sat_b : BitVec 64 := 2200#64 + (ncl <<< (1 : Nat))
                   let upos_b : BitVec 64 := sat_b + ncl

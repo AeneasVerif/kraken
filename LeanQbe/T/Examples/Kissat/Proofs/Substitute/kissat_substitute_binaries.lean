@@ -91,7 +91,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
   unfold Func.wp kissat_substitute_binaries_body
   have hm0_u : (Eq (h0.At hp) ⋆ ArrSet h0 substBinsArrs vs0 ⋆ array64 (hp - 2304#64) ext ⋆
       F hp h0 ⋆ R) m := by
-    unfold SubstM6Mem at hm0; framecalc using hm0
+    fperm [SubstM6Mem] hm0
   dsimp only [FullHdr.At] at hm0_u
   sym =>
     fsteps_nogrp
@@ -148,7 +148,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                     refine rb_close_mem0 hF (DenseHdrFrame.refl h0) (rbHdrEq_refl h0) ?_
                     unfold RbScanMem0; rw [rb_arrSet_scanRest_lm]
                     dsimp only [lmz']
-                    framecalc using hmz'
+                    fperm hmz'
           · ftactic =>
               have hzi_ge : ¬ zi.toNat < (h0.cur_vars <<< (1 : Nat)).toNat := by assumption
               rw [hnlits] at hzi_ge
@@ -224,7 +224,7 @@ public theorem kissat_substitute_binaries_wp_framed (F : SubstExtraFrame)
                     · rw [pk_h, h2l_div] at hml'
                       refine rb_close_mem0 hF hfr0 (rbHdrEq_refl h_out) ?_
                       unfold RbScanMem0; rw [rb_arrSet_scanRest_wv]; dsimp only [vs1]
-                      framecalc using hml'
+                      fperm hml'
                 · ftactic =>
                     have hc_lt : l.toNat < (h0.cur_vars <<< (1 : Nat)).toNat := by assumption
                     have hl_lt : l.toNat < 2 * h0.cur_vars.toNat := by rwa [hnlits] at hc_lt
@@ -404,11 +404,11 @@ public theorem kissat_substitute_binaries_wp (Γ : Env)
   exact kissat_substitute_binaries_wp_framed substEmpFrame substEmpFrame_ok Γ
     hPush hDefrag hAddUnit hProp (hp, ()) m Q X
     ⟨F0, F_cur, h0, ext, vs0, R, hm_ext, hb0, hlen0, hinv0, hwat0, hrepr0,
-      by unfold substEmpFrame; framecalc using hm0,
+      fperm% [substEmpFrame] hm0,
       fun ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
           hgu hm' =>
         hQ ok h' ext' vs' m' hm_g hm_r hfr hb' hlen' hinv' hwat' hfl hal hfred har hrepr hfail hnol
           hgu
-          (by unfold substEmpFrame at hm'; framecalc using hm')⟩
+          (fperm% [substEmpFrame] hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

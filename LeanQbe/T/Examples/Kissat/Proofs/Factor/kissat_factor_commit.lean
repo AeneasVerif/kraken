@@ -181,9 +181,9 @@ private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have hcv_le := pkg.st.bounds.toDenseHdrBounds.cur_vars_le
   have hv_lt : (lit >>> 1#32).toNat < vs.flags.length := by rw [bv32_var_toNat]; omega
   have hm := pkg.mem; dsimp only [CommitMem] at hm
-  refine phase4_flag_carve hv_lt (by framecalc using hm) fun fl' m' hlen hm' =>
+  refine phase4_flag_carve hv_lt (fperm% hm) fun fl' m' hlen hm' =>
     phase4_flag_finish pkg (fun vs' pkg' ha hsb hrep => hk vs' m' pkg' ha hsb hrep)
-      hlen (by framecalc using hm')
+      hlen (fperm% hm')
 
 private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
@@ -250,7 +250,11 @@ private theorem phase4_bin_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
                   refine epilogue_hdr_fin (h' := h5) rfl (fun hm5 =>
                     hJ13 h5 _ ⟨commitState_set_num_binary pkg4.st _, pkg4.hcv,
                       factorBvaCommittedOk_of_pres pkg4.comm rfl rfl rfl rfl rfl rfl rfl,
-                      pkg4.hqn, hm5⟩) (by dsimp only [CommitMem, h5]; framecalc)
+                      pkg4.hqn, hm5⟩) (by
+                    dsimp only [CommitMem, h5]
+                    rw [ArrSet.congr_hdr (h := h2.set_num_binary (h2.num_binary - 1#64))
+                      (h' := h2) rfl]
+                    fperm)
               · ftactic => exact hJ13 h2 m4 pkg4
 
 private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -315,7 +319,7 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                   (arenaHdr vs1.arena v132.toNat ||| 524288#32) := by
                 rw [har', h524]; unfold arenaHdr; rw [har_get]
               refine phase4_mg_fin (m := m2) (h := h.set_wusable wu') (vs := vs1) (ar' := ar')
-                (fun hm2 => ?_) (by rw [h1ar]; framecalc using hm_ar')
+                (fun hm2 => ?_) (by rw [h1ar]; fperm hm_ar')
               rw [har_eq] at hm2 hsb2
               have hst_mg : CommitState F0 F_cur h0 vs0 (h.set_wusable wu')
                   (vs1.set .arena (vs1.arena.set v132.toNat
@@ -328,6 +332,9 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
               · intro _ h2 m2 pkg2; rw [Blocks.get_here]; try dsimp only
                 sym => fsteps_nogrp; ftactic => exact hJ12 (_, h2, _) m2 ⟨hsb2, pkg2⟩
               · intro J13 hJ13; dsimp only [CommitMem] at hm2
+                have hgab : (h.set_wusable wu').set_arena_garbage
+                    (h.set_wusable wu').arena_garbage = h.set_wusable wu' := by cases h; rfl
+                rw [hgab] at hm2
                 clear hm_ar' hm1'
                 sym =>
                   fsteps_nogrp
@@ -338,7 +345,11 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                         hJ13 h2 _ ⟨commitState_set_num_irred hst_mg _, pkg.hcv,
                           factorBvaCommittedOk_of_pres hcomm2 rfl rfl rfl rfl rfl rfl rfl,
                           fun r hr => by rw [hsb2]; exact pkg.hqn r hr, hm3⟩)
-                        (by dsimp only [CommitMem, h2]; framecalc)
+                        (by
+                          dsimp only [CommitMem, h2]
+                          rw [ArrSet.congr_hdr (h := (h.set_wusable wu').set_num_irred
+                            ((h.set_wusable wu').num_irred - 1#64)) (h' := h.set_wusable wu') rfl]
+                          rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm')
                   · ftactic =>
                       exact hJ13 _ m2 ⟨hst_mg, pkg.hcv, hcomm2,
                         fun r hr => by rw [hsb2]; exact pkg.hqn r hr, hm2⟩
@@ -406,7 +417,7 @@ private theorem phase3_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.wsort vs.wsort ⋆
       array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.repr vs.repr ⋆
-      ArrSet h commitRestArrs vs ⋆ R)) m := by framecalc using hm_sb
+      ArrSet h commitRestArrs vs ⋆ R)) m := fperm% hm_sb
   refine phase3 hm_sb' hinv0 hscap_lt32 fun sb' m' hinv' hm' => ?_
   have hsb'_len : sb'.length = vs.scratch_buf.length := by
     have ha := hinv'.sb_len; have hsl : vs.scratch_buf.length = h.scratch_cap.toNat :=
@@ -680,7 +691,7 @@ private theorem commit_init_hdr_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
     wp Γ Q X (cwFld hp 776#64 fun fv64 => cwU (.trunc 64 32) (.var fv64) fun fv =>
       cwFld hp 776#64 fun cv64 => cwB (.add i64) (.var cv64) (.imm 1#64) fun cv1 =>
       cwSetFld hp 776#64 (.var cv1) (k fv)) m5 := by
-  sym => fsteps_nogrp; ftactic => refine hk _ ?_; framecalc
+  sym => fsteps_nogrp; ftactic => refine hk _ ?_; fperm
 
 private theorem commit_init_stores_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {m6 : Mem 64} {hp ws_p : Val i64} {h2 : FullHdr} {fv : Val i32} {cv0 : Nat}
@@ -720,7 +731,7 @@ private theorem commit_init_stores_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XP
       have hev_mod : 2 * fv.toNat % 2 ^ 32 = 2 * cv0 := by
         simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq] at heven; omega
       exact hk pk2 pk0 m7 (by rw [hpk2, hpk3, hev_mod, hodd])
-        (by rw [hpk0, hpk1, hev_mod, hodd]) (by framecalc using hm7)
+        (by rw [hpk0, hpk1, hev_mod, hodd]) (fperm% hm7)
 
 private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {m5 : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur F1_cur : List (List Nat)}
@@ -752,7 +763,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
   have hcv1_toNat : (h1.cur_vars + 1#64).toNat = h0.cur_vars.toNat + 1 := by
     have h1_64 : (1#64 : BitVec 64).toNat = 1 := rfl
     rw [BitVec.toNat_add, h1_64, hcv1]; exact Nat.mod_eq_of_lt hcv1_lt64
-  refine commit_init_hdr_carve (by framecalc using hm5) fun m5' hm5' => ?_
+  refine commit_init_hdr_carve (fperm% hm5) fun m5' hm5' => ?_
   let h1c := h1.set_cur_vars (h1.cur_vars + 1#64)
   have hb1c : FactorHdrBounds h1c :=
     factorHdrBounds_set_cur_vars_le hc1.bounds
@@ -772,7 +783,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
     rw [hfv_toNat, hcv1_toNat]; omega
   · refine commitMem_to_arrSet rfl (fun _ _ _ => rfl)
       (commitMem_set_hdr (h' := h1c) (h := h1) rfl ?_)
-    dsimp only [CommitMem]; framecalc using hm5'
+    dsimp only [CommitMem]; fperm hm5'
   · intro unass' hl' qf' ql' vs2 m6 h2 hlens2 hpres2 hv0 hv1 hvo hm0_v hmo
       _hlvn hlvo _hrsnn hrso hwv0 hwvo hgu23 hm6
     clear hm5'
@@ -804,7 +815,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
     have hm_ws : h2.wsort = ws_p := h2r.2.2.2.2.2.1.trans hws_eq
     rw [hm_ws] at hm6c
     refine commit_init_stores_carve (rep := vs2.repr) (ws := vs2.wsort) heven32 hodd32
-      (by omega) (by omega) (by framecalc using hm6c)
+      (by omega) (by omega) (fperm% hm6c)
       fun repr' wsort' m7 hrep_eq hws_eq' hm7 => ?_
     rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1] at hm7 ⊢
     let vs3 := (vs2.set .repr repr').set .wsort wsort'
@@ -820,8 +831,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
     · dsimp only [CommitMem, vs3]
       rw [arrSet_commitRest_set_repr_wsort]
       dsimp only [ArrVals.set]
-      rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1, hm_ws]
-      framecalc using hm7
+      rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1, hm_ws]; fperm hm7
 
 private noncomputable def phase1ReserveExpr (hp ws_p wat : Val i64)
     (cont : Arg Val Ty.bool → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
@@ -908,7 +918,7 @@ private theorem commit_phase1_check_step {Γ : Env} {Q : Post [Ty.bool]} {X : XP
       array (t := i32) h0.wsort vs_w4.wsort ⋆ array (t := i32) h0.flags vs_w4.flags ⋆
       array (t := i32) h0.repr vs_w4.repr ⋆ array (t := i32) h0.scratch_buf vs_w4.scratch_buf ⋆
       ArrSet h0 commitRestArrs vs_w4 ⋆ R)) m4 := by
-    have hm_u := hm_w4; dsimp only [CommitMem] at hm_u; framecalc using hm_u
+    have hm_u := hm_w4; dsimp only [CommitMem] at hm_u; fperm hm_u
   have hm_fail := commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm_w4
   refine commit_phase1_check_carve hm_hdr (hQ_fail h0 vs_w4 m4 hc_w4 hm_fail) fun hcv_lt0 => ?_
   refine wp_join_state1 (t := Ty.bool)
@@ -1037,12 +1047,12 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
   have hcm0 := hm0_mem
   dsimp only [CommitMem] at hcm0
   refine commitPass1A (m := m0) h0.scratch_buf h0.wsort (best_k + 1#32) vs0.scratch_buf
-    vs0.wsort _ _ (by framecalc using hcm0) (by rw [hmn32_toNat]; exact hbk1_sb)
+    vs0.wsort _ _ (fperm% hcm0) (by rw [hmn32_toNat]; exact hbk1_sb)
     (fun i hi => by rw [hmn32_toNat] at hi; exact (hsb_p1 i hi).1)
     fun wsort1 m1 hw1_len hm1 => ?_
   clear hcm0 hm0_mem
   refine commitPass1B (m := m1) best_k ro_val qn_val h0.arena h0.scratch_buf h0.wsort
-    vs0.arena vs0.scratch_buf wsort1 _ _ (by framecalc using hm1) (by omega) hsb_lt32
+    vs0.arena vs0.scratch_buf wsort1 _ _ (fperm% hm1) (by omega) hsb_lt32
     (by rw [hro_eq, hqn_eq]; exact hroqn_sb)
     (fun q hq hbin => by
       rw [hro_eq] at hbin ⊢; rw [hqn_eq] at hq
@@ -1054,7 +1064,7 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
     fun aw wsort2 m2 hw2_len hm2 => ?_
   clear hm1
   refine commitPass2A (m := m2) h0.scratch_buf h0.wsort h0.watch_vec (best_k + 1#32)
-    wat0 vs0.scratch_buf wsort2 vs0.watch_vec _ _ (by framecalc using hm2)
+    wat0 vs0.scratch_buf wsort2 vs0.watch_vec _ _ (fperm% hm2)
     (by rw [hmn32_toNat]; exact hbk1_sb)
     (fun i hi => by rw [hmn32_toNat] at hi; rw [hw2_len, hw1_len]; exact (hsb_p1 i hi).1)
     (fun i hi => by rw [hmn32_toNat] at hi; exact (hsb_p1 i hi).2)
@@ -1062,7 +1072,7 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
   clear hm2
   refine commitPass2B (m := m3) best_k ro_val qn_val h0.arena h0.scratch_buf h0.wsort
     h0.watch_vec wat1 vs0.arena vs0.scratch_buf wsort3 vs0.watch_vec _ _
-    (by framecalc using hm3) (by omega) hsb_lt32
+    (fperm% hm3) (by omega) hsb_lt32
     (by rw [hro_eq, hqn_eq]; exact hroqn_sb)
     (fun q hq hbin => by
       rw [hro_eq] at hbin ⊢; rw [hqn_eq] at hq
@@ -1078,7 +1088,9 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
   have hc_w4 : CommitState F0 F_cur h0 vs0 h0 vs_w4 :=
     commitState_set_wsort hc0 hw4
   have hm_w4 : CommitMem hp h0 h0 vs_w4 vs_w4 R m4 := by
-    dsimp only [CommitMem, vs_w4, ArrVals.set]; framecalc using hm4
+    dsimp only [CommitMem, vs_w4]
+    rw [ArrSet.set_of_not_mem (as := commitRestArrs) (vs := vs0) (a := .wsort) (by decide) wsort4]
+    dsimp only [ArrVals.set]; fperm hm4
   clear hm4
   exact hcont aw wat2 wsort4 m4 hc_w4 hm_w4
 
@@ -1277,7 +1289,7 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
       array (t := i32) h0.tmp_lits vs0.tmp_lits ⋆ array (t := i32) h0.wsort vs0.wsort ⋆
       array (t := i32) h0.flags vs0.flags ⋆ array (t := i32) h0.repr vs0.repr ⋆
       ArrSet h0 commitRestArrs vs0 ⋆ R)) m := by
-    have hcm0_u := hcm0; dsimp only [CommitMem] at hcm0_u; framecalc using hcm0_u
+    have hcm0_u := hcm0; dsimp only [CommitMem] at hcm0_u; fperm hcm0_u
   unfold commitPreExpr
   refine commit_preamble_carve hCap hsc_pos hsc_le hbk_lt
     (by have := hm0.2.2.2.1; have := hm0.2.2.2.2.1; omega)

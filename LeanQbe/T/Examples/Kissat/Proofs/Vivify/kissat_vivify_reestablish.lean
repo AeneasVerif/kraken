@@ -427,7 +427,7 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
             (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
               array (t := i8) h.values vs.values ⋆
               ArrSet h (vivReestablishArrs.filter (· ∉ [.arena, .values, .level])) vs ⋆ R)) m := by
-          framecalc using hm
+          fperm hm
         sym =>
           fsteps_nogrp
           ftactic =>

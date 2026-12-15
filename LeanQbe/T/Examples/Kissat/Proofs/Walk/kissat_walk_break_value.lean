@@ -52,11 +52,11 @@ public theorem kissat_walk_break_value_wp (Γ : Env) :
       (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
         array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-        (Eq (h.At hp) ⋆ R)) m := fun () => by framecalc using hm
+        (Eq (h.At hp) ⋆ R)) m := fun () => by fperm hm
   obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
     ⟨array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
-      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R, by framecalc using hm⟩
+      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R, by fperm hm⟩
   clear hm
   sym =>
     fsteps_nogrp
@@ -76,7 +76,7 @@ public theorem kissat_walk_break_value_wp (Γ : Env) :
           obtain ⟨R_scr, hm_scr⟩ :
               ∃ R_scr : Mem 64 → Prop,
                 (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R_scr) m :=
-            ⟨_, by have hb := hm_box (); exact by framecalc using hb⟩
+            ⟨_, by have hb := hm_box (); fperm hb⟩
           clear hm_box
           refine wp_join_group (fun (len, ()) m0 =>
               m0 = m ∧

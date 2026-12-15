@@ -59,7 +59,7 @@ public theorem kissat_probe_delta_ticks_wp_framed (Γ : Env) (F : ProbeExtraFram
         apply hGetWm
         dsimp only [dtGetWmSpec]
         refine ⟨h, ext, R, by decide, hm6, ?_, ?_⟩
-        · framecalc using hm
+        · fperm hm
         · intro last_p h' ext' m' hm6' hh' hrel hm'
           refine wp_join_group (ts := [i64]) (fun _ ml => m' = ml) ?_ ?_
           · rintro _ ⟨delta, ⟨⟩⟩ ml rfl
@@ -93,13 +93,13 @@ private theorem dtGetWm_implies_getWatermark :
     hlt, hm6.len, (fun hc => by cases hc), ?_, ?_⟩
   · rw [wmMem_false_eq]
     dsimp only [m6SwitchedOff] at hm ⊢
-    framecalc using hm
+    fperm hm
   · intro last_p ext' m' hinit' heq' _ _ hm'
     rw [wmMem_false_eq] at hm'
     have hm1 : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ probeEmpFrame hp h ⋆ R) m' := by
       rw [fullHdr_eq_switched_sep h hp]
       dsimp only [probeEmpFrame, m6SwitchedOff] at hm' ⊢
-      framecalc using hm'
+      fperm hm'
     have hm6' : M6Geom hp ext' := ⟨hm6.cfg, hinit'.1⟩
     have hw2a' : M6ExtW2aRel ext ext' := fun hi =>
       ⟨hinit', fun _ _ _ => by rw [heq' hi]⟩
@@ -115,10 +115,10 @@ public theorem kissat_probe_delta_ticks_wp (Γ : Env)
     m6ExtW2aRel_refl (fun xs m Q X hs => hGetWm xs m Q X (dtGetWm_implies_getWatermark xs m Q X hs))
   refine ⟨h, ext, R, hm6, ?_, ?_⟩
   · dsimp only [probeEmpFrame]
-    framecalc using hm
+    fperm hm
   · intro r h' ext' m' hm6' hheq hw2a' hm'
     subst hheq
     dsimp only [probeEmpFrame] at hm'
-    exact hQ r ext' m' hm6' hw2a' (by framecalc using hm')
+    exact hQ r ext' m' hm6' hw2a' (fperm% hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

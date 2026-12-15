@@ -59,7 +59,7 @@ private theorem elim_carve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : Fu
   have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.shrink_stk])
     (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm1
-  framecalc using hm1
+  fperm hm1
 
 private theorem elim_uncarve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -69,11 +69,11 @@ private theorem elim_uncarve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : 
   have hm1 : (SubstM6Mem hp h ext [.shrink_stk] vs ⋆ ArrSet h ElimRestShrink vs ⋆
       (F hp h ⋆ R)) m := by
     simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-    framecalc using hm
+    fperm hm
   have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.shrink_stk])
     (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1
   have hvs : mergeArrVals [.shrink_stk] vs vs = vs := by cases vs; rfl
-  rw [hvs] at hm2; framecalc using hm2
+  rw [hvs] at hm2; fperm hm2
 
 private theorem elim_carve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -83,7 +83,7 @@ private theorem elim_carve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : F
   have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.flags, .repr])
     (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm1
-  framecalc using hm1
+  fperm hm1
 
 private theorem elim_uncarve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -93,11 +93,11 @@ private theorem elim_uncarve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h :
   have hm1 : (SubstM6Mem hp h ext [.flags, .repr] vs ⋆ ArrSet h ElimRestFlRepr vs ⋆
       (F hp h ⋆ R)) m := by
     simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-    framecalc using hm
+    fperm hm
   have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.flags, .repr])
     (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1
   have hvs : mergeArrVals [.flags, .repr] vs vs = vs := by cases vs; rfl
-  rw [hvs] at hm2; framecalc using hm2
+  rw [hvs] at hm2; fperm hm2
 
 private theorem elim_arrSet_congr_repr {h : FullHdr} {vs : ArrVals} {repr' : List (BitVec 32)} :
     ArrSet h ElimRestFlRepr { vs with repr := repr' } = ArrSet h ElimRestFlRepr vs :=
@@ -319,7 +319,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                           have hmv_u : (SubstMem hp hv substElimArrs vsv ⋆
                               F hp hv ⋆ (array64 (hp - 2304#64) ext0 ⋆ R)) mv :=
                             by unfold SubstM6Mem at hmv; unfold SubstMem
-                               framecalc using hmv
+                               fperm hmv
                           refine elim_wp_call
                             (fun _ mp1 => ∃ hp1 vsp1,
                               ElimVarsPure F0 F_cur h0 hp1 vs0 vsp1 v.toNat ∧
@@ -390,8 +390,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                         have hm_s' : (SubstM6Mem hp hs ext0
                                             substElimArrs vss ⋆ F hp hs ⋆ R) ms :=
                                           by unfold SubstMem at hm_s
-                                             unfold SubstM6Mem
-                                             framecalc using hm_s
+                                             fperm [SubstM6Mem] hm_s
                                         exact ⟨hs, vss,
                                           elim_weaken_post hpv_p2 hfr_s hb_s
                                             hlen_s hinc_s hal_s hfrd_s hwl_s hdm_s hcl_s
@@ -438,7 +437,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                                 ArrSet hf substElimArrs vss =
                                                 ArrSet hs substElimArrs vss :=
                                               ArrSet.congr_hdr rfl
-                                            rw [ha_eq]; framecalc using hm_f
+                                            rw [ha_eq]; fperm hm_f
                       · ftactic =>
                           rename_i _ pk1 pk1_h _ _ _ pk2 pk2_h _ hm2
                           have h2v_32' : BitVec.setWidth 32 (v <<< (1 : Nat)) =
@@ -496,7 +495,7 @@ private theorem elim_mode2_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                              hpv.v_le⟩, ?_⟩
                           refine elim_uncarve_fl_repr ?_
                           rw [elim_arrSet_congr_repr, hfl_p, hrp_p]
-                          framecalc using hm2
+                          fperm hm2
                 · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
           · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
     · ftactic =>
@@ -533,7 +532,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
   have hrp_p : h1.repr = h0.repr := congrArg FullHdrCfg.repr hpv1.fr.cfg
   have hm1_u : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
       ArrSet h1 substElimArrs vs1 ⋆ F hp h1 ⋆ R) m1 := by
-    unfold SubstM6Mem at hm1; framecalc using hm1
+    fperm [SubstM6Mem] hm1
   dsimp only [FullHdr.At] at hm1_u
   unfold elimCountSub
   refine wp_join_group (ts := [i64]) (fun (_rem, ()) mr => mr = m1)
@@ -663,7 +662,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                                hpv.v_le⟩, ?_⟩
                             refine elim_uncarve_fl_repr ?_
                             rw [elim_arrSet_congr_repr, hfl_p, hrp_p]
-                            framecalc using hm2
+                            fperm hm2
                   · ftactic => exact ⟨vsv, hpv, hmv⟩
             · ftactic => exact ⟨vsv, hpv, hmv⟩
       · ftactic =>
@@ -689,7 +688,7 @@ private theorem elim_count_wp (Γ : Env) (F : SubstExtraFrame) (hF : SubstExtraF
                 ArrSet.congr_hdr rfl
               rw [← hF_rs, ha_eq, show hf.flags = h0.flags from hfl_p,
                 show hf.repr = h0.repr from hrp_p]
-              framecalc using hm_f
+              fperm hm_f
   · sym =>
       fsteps_nogrp
       · ftactic => rfl
@@ -759,7 +758,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                   have hml_u : (SubstMem hp h substElimArrs vs ⋆ F hp h ⋆
                       (array64 (hp - 2304#64) ext0 ⋆ R)) ml := by
                     have h1 : (SubstM6Mem hp h ext0 substElimArrs vs ⋆ F hp h ⋆ R) ml := hml
-                    unfold SubstM6Mem at h1; unfold SubstMem; framecalc using h1
+                    unfold SubstM6Mem at h1; fperm [SubstMem] h1
                   refine elim_wp_call
                     (fun (ok1, ()) m1 => ∃ h1 vs1,
                       ElimUnitsPure F0 F_cur h0 h1 vs0 vs1 ucnt.toNat k.toNat ∧
@@ -794,7 +793,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                         2 * h.cur_vars.toNat := by
                       rw [hlit_i, hpu.fr.cur_vars]; exact (hus0 k.toNat hk_lt).1
                     have hm1' : (SubstM6Mem hp h1 ext0 substElimArrs vs1 ⋆ F hp h1 ⋆ R) m1 := by
-                      unfold SubstMem at hm1; unfold SubstM6Mem; framecalc using hm1
+                      unfold SubstMem at hm1; fperm [SubstM6Mem] hm1
                     exact ⟨h1, vs1, hpu1, fun hf => (hfail1 hlit_lt hf).1, hm1'⟩
                   · clear hml hml_o hpu
                     cases ok1
@@ -891,9 +890,9 @@ public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
     (fun a m' Q' X' hs => hSetInact a m' Q' X' (deactivateVarSpecWith_of_spec a m' Q' X' hs))
     (hp, ucnt, ()) m Q X
     ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hwat0, hrepr0, huc_cond,
-      (by dsimp only [substEmpFrame]; framecalc using hm0),
+      (by dsimp only [substEmpFrame]; fperm hm0),
       fun ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal hfred href hr hok hnol hgu hm' =>
         hQ ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal hfred href hr hok hnol hgu
-          (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
+          (by dsimp only [substEmpFrame] at hm'; fperm hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

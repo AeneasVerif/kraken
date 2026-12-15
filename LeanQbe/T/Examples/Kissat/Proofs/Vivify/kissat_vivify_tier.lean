@@ -253,7 +253,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                                         exact hJret (rem - 1#64) 20#64 bi ext4
                                           (h4.set_inconsistent 1#64) vs4 m4i hinv4i
                                           (Or.inr (Or.inr rfl)) (fun _ => huns4)
-                                          (by framecalc using hm4i)
+                                          (fperm% hm4i)
                                     · ftactic =>
                                         exact hJret (rem - 1#64) 1#64 bi ext4 h4 vs4 m4 hinv4
                                           (Or.inl rfl) (fun h => by cases h) hm4
@@ -329,7 +329,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                     rfl rfl rfl rfl rfl rfl rfl rfl rfl
                 have hm1p' : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
                     ArrSet h2 vivFullArrs vs1 ⋆ R) m1p := by
-                  rw [← ArrSet.congr_hdr hcfg12]; framecalc using hm1p
+                  rw [← ArrSet.congr_hdr hcfg12]; fperm hm1p
                 clear hm1p
                 have hcfg02 : h.CfgEq h2 := FullHdr.CfgEq.trans hcfg1 hcfg12
                 refine viv_tier_flush_dedup_call hFlushDedup hcfg02 hm6 hdb2
@@ -359,7 +359,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                               rename_i m5p hm5p
                               rw [hpr1] at hm5p
                               exact viv_tier_restore_probing_ret hinv5 hcl5 (Or.inr (Or.inr rfl))
-                                (fun _ => huns4) hQ_post (by framecalc using hm5p)
+                                (fun _ => huns4) hQ_post (fperm% hm5p)
                       · ftactic =>
                           refine viv_tier_watch_large_call hWatchLarge hpre4 (bn_out := 0#64)
                             (Nat.zero_le _) (fun _ hk => by simp at hk) hm4 _ ?_
@@ -370,7 +370,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                               rename_i m5p hm5p
                               rw [hpr1] at hm5p
                               exact viv_tier_restore_probing_ret hinv5 hcl5 (Or.inr (Or.inl rfl))
-                                (fun h => by cases h) hQ_post (by framecalc using hm5p)
+                                (fun h => by cases h) hQ_post (fperm% hm5p)
                       · ftactic =>
                           have hinc0 : h4.inconsistent = 0#64 := by assumption
                           have hoom0 : h4.oom = 0#64 := by assumption
@@ -422,7 +422,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                                 rw [hpr1] at hm6p
                                 exact viv_tier_restore_probing_ret hinv6 hcl6
                                   (Or.inr (Or.inl rfl)) (fun h => by cases h) hQ_post
-                                  (by framecalc using hm6p)
+                                  (fperm% hm6p)
                             · ftactic =>
                                 let St5 := BitVec 64 × BitVec 64 × BitVec 64 ×
                                   List (BitVec 64) × FullHdr × ArrVals
@@ -454,7 +454,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                                         rename_i m_end hm_end
                                         rw [hpr1] at hm_end
                                         exact viv_tier_set_res_sz_probing (bi := bi_f) hinv7
-                                          hcl7 hresf hunsf hQ_post (by framecalc using hm_end)
+                                          hcl7 hresf hunsf hQ_post (fperm% hm_end)
                                   · intro _ hJbt
                                     sym =>
                                       fsteps_nogrp

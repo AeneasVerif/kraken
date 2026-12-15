@@ -52,7 +52,7 @@ private theorem colBox_to_vwv {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (hm : ColBox h hp vs R scr m) :
     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       ColVwvRest h hp vs R scr) m := by
-  unfold ColBox CollectMem at hm; unfold ColVwvRest; exact by framecalc using hm
+  unfold ColBox CollectMem at hm; unfold ColVwvRest; fperm hm
 
 public theorem kissat_walk_collect_clauses_wp (Γ : Env)
     (hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
@@ -80,9 +80,9 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
     rw [h_agn_eq]
     simpa only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
   have hm0_box : Unit → ColBox h hp vs R vs.scratch_buf m := fun () => by
-    unfold ColBox CollectMem; rw [h_agn_eq]; exact by framecalc using hm
+    unfold ColBox CollectMem; rw [h_agn_eq]; fperm hm
   obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
-    ⟨_, by framecalc using hm⟩
+    ⟨_, by fperm hm⟩
   clear hm
   sym =>
     fsteps_nogrp

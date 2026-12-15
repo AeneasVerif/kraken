@@ -66,17 +66,16 @@ public theorem kissat_factor_heap_up_wp (Γ : Env) :
         sym =>
           fsteps
           ftactic =>
-            let hpa' := hpa1.set p.toNat l
-            let psa' := psa1.set l.toNat p
-            refine hQ hpa' psa' _ (by simp [hpa', hlen1]) (by simp [psa', hlen2])
-              (fun i hi => ?_) (fun i hi => ?_) (by framecalc)
-            · by_cases hie : i = p.toNat
+            rename_i pk1 pk_h1 hpk1 _ _ pk2 pk_h2 hpk2 hm'
+            refine hQ pk1 pk2 _ (hpk1.trans hlen1) (hpk2.trans hlen2)
+              (fun i hi => ?_) (fun i hi => ?_) (fperm% hm')
+            · rw [pk_h1]; by_cases hie : i = p.toNat
               · subst hie
                 refine ⟨p0.toNat, Nat.le_refl _, ?_⟩
                 rw [List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
               · rw [List.getElem?_set_ne (Ne.symm hie)]
                 exact hsub i hi
-            · rw [List.getElem?_set_ne (by omega)]
+            · rw [pk_h1, List.getElem?_set_ne (by omega)]
               exact hout i hi
       · rintro _ _ ⟨p, hpa1, psa1⟩ m1 hB hL ⟨hp_le, hlen1, hlen2, hsub, hout, hm1⟩
         rw [Blocks.get_here]
@@ -98,28 +97,20 @@ public theorem kissat_factor_heap_up_wp (Γ : Env) :
                 fsteps_nogrp
                 · ftactic => exact hB (p, hpa1, psa1) m1 ⟨hp_le, hlen1, hlen2, hsub, hout, hm1⟩
                 · ftactic =>
+                    rename_i pk1 pk_h1 hpk1 _ _ pk2 pk_h2 hpk2 hm'
                     let par := (p - 1#32) >>> 1#32
-                    let pl := hpa1[(p.toNat - 1) / 2]'(by omega)
-                    let hpa' := hpa1.set p.toNat pl
-                    let psa' := psa1.set pl.toNat p
-                    refine hL (par, hpa', psa') _ (by dsimp only [par]; rw [hpar_n]; omega)
-                      ⟨by dsimp only [par]; rw [hpar_n]; omega, by simp [hpa', hlen1],
-                       by simp [psa', hlen2],
+                    refine hL (par, pk1, pk2) _ (by dsimp only [par]; rw [hpar_n]; omega)
+                      ⟨by dsimp only [par]; rw [hpar_n]; omega, hpk1.trans hlen1, hpk2.trans hlen2,
                        fun i hi => ?_,
-                       fun i hi => by
-                         dsimp only [hpa']
-                         rw [List.getElem?_set_ne (by omega)]
-                         exact hout i hi,
-                       by framecalc⟩
-                    by_cases hie : i = p.toNat
+                       fun i hi => by rw [pk_h1, List.getElem?_set_ne (by omega)]; exact hout i hi,
+                       fperm% hm'⟩
+                    rw [pk_h1]; by_cases hie : i = p.toNat
                     · subst hie
                       obtain ⟨j, hj, heq⟩ := hsub ((p.toNat - 1) / 2) (by omega)
                       refine ⟨j, hj, ?_⟩
-                      dsimp only [hpa', pl]
                       rw [List.getElem?_set_self (by omega), ← heq,
                         List.getElem?_eq_getElem (by omega)]
-                    · dsimp only [hpa']
-                      rw [List.getElem?_set_ne (Ne.symm hie)]
+                    · rw [List.getElem?_set_ne (Ne.symm hie)]
                       exact hsub i hi
           · ftactic => exact hB (p, hpa1, psa1) m1 ⟨hp_le, hlen1, hlen2, hsub, hout, hm1⟩
       · intro _ _ _ hL

@@ -92,7 +92,7 @@ private theorem collect_carve_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ArrSet h collectRestTr vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.tarjan_reach] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_tr] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem collect_merge_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {tr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -108,7 +108,7 @@ private theorem collect_merge_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [hr] at hm
   rw [ArrSet.carve [ArrayFieldTag.tarjan_reach] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_tr]
-  framecalc using hm
+  fperm hm
 
 private theorem collect_carve_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -116,7 +116,7 @@ private theorem collect_carve_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ ArrSet h collectRestAr vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_ar] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem collect_merge_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -125,7 +125,7 @@ private theorem collect_merge_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq (h.At hp) ⋆ ArrSet h vivCollectArrs vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_ar]
-  framecalc using hm
+  fperm hm
 
 private theorem collect_carve_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -134,7 +134,7 @@ private theorem collect_carve_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ArrSet h collectRestRr vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.red_refs] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_rr] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem collect_merge_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {rr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -150,7 +150,7 @@ private theorem collect_merge_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [hr] at hm
   rw [ArrSet.carve [ArrayFieldTag.red_refs] (by decide) vivCollectArrs_nodup (by decide),
     collect_sub_rr]
-  framecalc using hm
+  fperm hm
 
 private theorem collect_carve_ar_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -160,7 +160,7 @@ private theorem collect_carve_ar_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
       ArrSet h collectRestArTr vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena, .tarjan_reach] (by decide) vivCollectArrs_nodup
     (by decide), collect_sub_ar_tr] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem collect_merge_ar_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {tr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -177,7 +177,7 @@ private theorem collect_merge_ar_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
   rw [hr] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena, .tarjan_reach] (by decide) vivCollectArrs_nodup
     (by decide), collect_sub_ar_tr]
-  framecalc using hm
+  fperm hm
 
 private theorem collect_carve_ar_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -187,7 +187,7 @@ private theorem collect_carve_ar_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
       ArrSet h collectRestArRr vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena, .red_refs] (by decide) vivCollectArrs_nodup
     (by decide), collect_sub_ar_rr] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem collect_merge_ar_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -204,7 +204,7 @@ private theorem collect_merge_ar_rr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
   rw [hr] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena, .red_refs] (by decide) vivCollectArrs_nodup
     (by decide), collect_sub_ar_rr]
-  framecalc using hm
+  fperm hm
 
 /-! ## 2. Bitwise & State Invariant Helpers -/
 
@@ -597,9 +597,12 @@ private theorem collect_count_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         grind (instances := 0)
                       omega
                     sym => fsteps_nogrp; ftactic =>
+                      rename_i pk_h _ hm'
                       exact ⟨tr.set (ar[p.toNat + 3 + u.toNat]'har_u).toNat
                           ((tr[(ar[p.toNat + 3 + u.toNat]'har_u).toNat]'hl_tr) + 1#32),
-                        by simp [htr_l], by framecalc⟩
+                        by simp [htr_l], by
+                          rw [pk_h] at hm'
+                          simp only [Nat.add_right_comm p.toNat 3 u.toNat]; fperm hm'⟩
                 · ftactic => exact ⟨tr, htr_l, hmk⟩
                 · ftactic => exact ⟨tr, htr_l, hmk⟩
       · ftactic => exact hJret tr mk htr_l hmk
@@ -688,7 +691,7 @@ private theorem collect_mark_viv_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     have hm3' : (Eq (h1.At hp) ⋆ ArrSet h1 vivCollectArrs
                         { vs3 with arena := ar3' } ⋆ R) m_s :=
                       collect_merge_ar_rr
-                        (by dsimp only [ar3']; rw [har1_ptr, hrr1_ptr, ← hpk]; framecalc using hm_s)
+                        (by dsimp only [ar3']; rw [har1_ptr, hrr1_ptr, ← hpk]; fperm hm_s)
                     exact hLoop3 (k + 1#64, _) m_s (by grind (instances := 0))
                       ⟨by grind (instances := 0), hinv3', hm3'⟩
               · ftactic => exact ⟨vs3, hinv3, hm3⟩
@@ -751,7 +754,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
             have hl1 : (l + 1#64).toNat = l.toNat + 1 := by unfold dimacsBound at hmv0; wnf_omega
             refine hLoopZ (l + 1#64, tr.set l.toNat 0#32) _ (by dsimp only; rw [hl1]; omega)
               ⟨by rw [hl1]; omega, by simp [htr_l], ?_⟩
-            rw [← hpk]; framecalc using hm_z
+            rw [← hpk]; fperm hm_z
         · ftactic =>
             have hinvZ := hinv0.update_tarjan htr_l
             have hmZ := collect_merge_tr hmz
@@ -925,10 +928,10 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                                 exact hinv3.set_inconsistent_post
                                                                   (hcw3.inconsistent_sound
                                                                     (h20_3 hs20).2) hQ
-                                                                  (by framecalc)
+                                                                  (by fperm)
                                                             · ftactic =>
                                                                 exact hinv3.set_oom_post hQ
-                                                                  (by framecalc)
+                                                                  (by fperm)
                                                             · ftactic =>
                                                                 refine wp_join_group
                                                                   (ts := [i64, .bool])
@@ -998,8 +1001,7 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                                               collect_merge_rr
                                                                                 (by rw [hrr3_ptr,
                                                                                       ← hpk]
-                                                                                    framecalc using
-                                                                                      hm_r)
+                                                                                    fperm hm_r)
                                                                             refine wp_join_group
                                                                               (ts := [.bool])
                                                                               (fun _ m4 =>
@@ -1077,12 +1079,12 @@ public theorem kissat_vivify_collect_wp (Γ : Env)
                                                     hbd_c
                                                     (by rw [har2_len, hac2]
                                                         unfold dimacsBound at hac0; omega)
-                                                    (by framecalc using hm2_at)
+                                                    (fperm% hm2_at)
                                                     (fun tr_k m_k htrk_l hmk => ?_)
                                                   exact hJcnt () m_k ⟨tr_k, htrk_l.trans htr2_len,
                                                     collect_merge_ar_tr
                                                       (by rw [har2_ptr, htr2_ptr]
-                                                          framecalc using hmk)⟩
+                                                          fperm hmk)⟩
                                             · ftactic =>
                                                 have hvs_id : { vs2 with
                                                     tarjan_reach := vs2.tarjan_reach } = vs2 := by

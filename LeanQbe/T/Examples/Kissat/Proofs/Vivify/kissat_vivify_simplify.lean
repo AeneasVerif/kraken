@@ -396,7 +396,7 @@ private theorem viv_simplify_shrink_wp {Γ : Env}
             hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hbin2 har2 hun2 hgu2 href2 hgarb2 hcref2_lt
             hhdr0 hold_bv hold_bd har2_bd hnsz3 hnsz_lt har_in_eq harL_len hin hout
             hkept_len hlits_lt h_ent h_nodup hnh0 hnhdr har_s har_s_len har_fin hQ
-            (by fperm [FullHdr.At] hm3)
+            (fperm% [FullHdr.At] hm3)
     · intro Js2 hJs2
       dsimp only
       have hsw : hdr0 &&& 8388608#32 = 0#32 ↔ nh0 &&& 8388608#32 = 0#32 := by
@@ -1010,7 +1010,7 @@ private theorem viv_mark_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine hJn _ _ ?_ (by framecalc)
+        refine hJn _ _ ?_ (by fperm)
         assumption
     · ftactic => exact hJn fl m rfl hm
     · ftactic => exact hJn fl m rfl hm
@@ -1170,11 +1170,11 @@ private theorem viv_sat_mark_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (by change old_sz - (ks + 1#32).toNat < old_sz - ks.toNat; rw [hks1]; omega)
                   ⟨by rw [hks1]; omega, hflJ_len, hmJ⟩
           · intro _ hMJ
-            exact viv_mark_lit_wp (vals := vs0.values) (fl := flM) (by framecalc)
+            exact viv_mark_lit_wp (vals := vs0.values) (fl := flM) (by fperm)
               (by rw [hflM_len, hfl0_len]; exact hcv_le0)
               (by rw [hflM_len, hfl0_len]; exact hmv_lt0)
               (by rw [hflM_len, hfl0_len]; exact hval0_len)
-              fun fl' m' hlen' hm' => hMJ () m' ⟨fl', hlen'.trans hflM_len, by framecalc⟩
+              fun fl' m' hlen' hm' => hMJ () m' ⟨fl', hlen'.trans hflM_len, by fperm⟩
       · ftactic => exact hJ flM mM hflM_len hmM
 
 private theorem viv_mark_lit2_jmp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1607,8 +1607,8 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                               fsteps_nogrp
                               · ftactic =>
                                   exact viv_mark_lit_jmp_wp (vals := vs0.values) (fl := vs0.flags)
-                                    (by framecalc using hmLf) (by omega) (by omega) (by omega)
-                                    fun fl' m' hlen' hm' => hJ fl' m' hlen' (by framecalc using hm')
+                                    (fperm% hmLf) (by omega) (by omega) (by omega)
+                                    fun fl' m' hlen' hm' => hJ fl' m' hlen' (fperm% hm')
                               · ftactic => exact hJ vs0.flags mL rfl hmLf
                           · intro fl1 m_f hlen2 hcw2 hun2 hm_f2
                             clear hmL
@@ -1631,7 +1631,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                                     rcases hq with h | h; exact Or.inl h
                                     rw [hnsz1]; exact Or.inr h))
                                   (by rw [← hi2_eq, ← hnsz_len, hnsz1]; rfl)
-                                  hkp.2.2.2.1 hkp.1 rfl pk_h hQ (by fperm [FullHdr.At] hm')
+                                  hkp.2.2.2.1 hkp.1 rfl pk_h hQ (fperm% [FullHdr.At] hm')
                       · ftactic =>
                           have hi2_nlt : ¬ i2.toNat < vs0.arena[cref.toNat + 2].toNat := by
                             assumption
@@ -1653,9 +1653,9 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                               fsteps_nogrp
                               · ftactic =>
                                   exact viv_mark_lit2_jmp_wp (vals := vs0.values) (fl := vs0.flags)
-                                    (by framecalc using hmLf) (by omega) (by omega) (by omega)
+                                    (fperm% hmLf) (by omega) (by omega) (by omega)
                                     fun fl' m' hlen' hm' =>
-                                      hJ fl' m' hlen' (by framecalc using hm')
+                                      hJ fl' m' hlen' (fperm% hm')
                               · ftactic => exact hJ vs0.flags mL rfl hmLf
                           · intro fl1 m_f hlen2 hcw2 hun2 hm_f2
                             clear hmL
@@ -1696,6 +1696,6 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                             (by rw [pk2_h, pk1_h]) harL_len
                             (fun j hj => by rw [hold32, ← hi2_eq]; exact hin j hj) hout
                             hkept_len (hold32 ▸ hkp.2.2.2.1) (hold32 ▸ hkp.1) (hold32 ▸ hkp.2.1)
-                            rfl hQ (by fperm [FullHdr.At] hm')))
+                            rfl hQ (fperm% [FullHdr.At] hm')))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

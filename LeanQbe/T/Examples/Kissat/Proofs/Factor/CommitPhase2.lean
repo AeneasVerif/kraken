@@ -168,7 +168,7 @@ private theorem bin_push_two_flags_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine hk _ _ ?_ (by framecalc)
+      refine hk _ _ ?_ (by fperm)
       omega
 
 private theorem bin_push_inc_nb_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -180,7 +180,7 @@ private theorem bin_push_inc_nb_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       cwSetFld hp 0x1f8#64 (.var nbv2) (.jump J10 (.imm 1#64, ()))) m := by
   sym =>
     fsteps_nogrp
-    ftactic => framecalc
+    ftactic => fperm
 
 private theorem bin_push_flags_mark_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
@@ -203,11 +203,11 @@ private theorem bin_push_flags_mark_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {
   have hv1_lt : (fl_lit1 >>> 1#32).toNat < vs2.flags.length := by omega
   have hv2_lt : (l2 >>> 1#32).toNat < vs2.flags.length := by rw [bv32_var_toNat]; omega
   dsimp only [CommitMem] at hm2
-  refine bin_push_two_flags_wp hv1_lt hv2_lt (by framecalc using hm2) fun pk2 m2 hlen2 hm2' => ?_
+  refine bin_push_two_flags_wp hv1_lt hv2_lt (fperm% hm2) fun pk2 m2 hlen2 hm2' => ?_
   let vs3 := vs2.set .flags pk2
   have hc3 := commitState_set_flags hc2 hlen2
   have hm3 : CommitMem hp h2 h2 vs3 vs3 R m2 :=
-    commitMem_set_flags_mem (by framecalc using hm2')
+    commitMem_set_flags_mem (fperm% hm2')
   have stepMark1 : ∀ (m1v : Val i32) (m_in : Mem 64),
       m1v.toNat / 2 < h2.cur_vars.toNat → CommitMem hp h2 h2 vs3 vs3 R m_in →
       wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
@@ -223,11 +223,11 @@ private theorem bin_push_flags_mark_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {
     refine mark_added_commit_step hMarkArr hc4 hm4 (by omega)
       fun vs5 m5 hc5 har5 _ hsb5 hm5 => ?_
     dsimp only [CommitMem] at hm5
-    refine bin_push_inc_nb_wp J10 (by framecalc using hm5) fun m6 hm6 =>
+    refine bin_push_inc_nb_wp J10 (fperm% hm5) fun m6 hm6 =>
       hJ10 (h2.set_num_binary (h2.num_binary + 1#64)) vs5 m6
         ⟨commitState_set_num_binary hc5 (h2.num_binary + 1#64), hcv2, hal2, hrsz2,
           har5.trans (har4.trans har2), hsb5.trans (hsb4.trans hsb2),
-          commitMem_set_hdr rfl (by dsimp only [CommitMem]; framecalc using hm6)⟩
+          commitMem_set_hdr (h := h2) rfl (by dsimp only [CommitMem]; fperm hm6)⟩
   cases xor1
   · exact stepMark1 fl_lit1 m2 hm1_lt hm3
   · sym => fsteps_nogrp; ftactic => exact stepMark1 (fl_lit1 ^^^ 1#32) m2 hm1_lt hm3
@@ -266,8 +266,8 @@ private theorem bin_push_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     · intro _ _ m3 hm3; subst m3; rw [Blocks.get_here]; try dsimp only
       sym => fsteps_nogrp; ftactic =>
           refine hJ10 (2#64, _, _) _ ⟨commitState_set_oom hc2 1#64, hcv2, hal2, hrsz2, har2,
-            hsb2, commitMem_set_hdr rfl ?_⟩
-          dsimp only [CommitMem]; framecalc
+            hsb2, commitMem_set_hdr (h := h2) rfl ?_⟩
+          dsimp only [CommitMem]; fperm
     · intro J11 hJ11
       rw [wp_jnz]
       refine ⟨fun _ => ?_, fun _ => by sym => fsteps_nogrp; ftactic => exact hJ11 () m rfl⟩
@@ -321,7 +321,7 @@ private theorem bin_commit_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hmr := hdr_rel_ptrs hcState.rel
   dsimp only [CommitMem] at hm
   sym => fsteps_nogrp; ftactic =>
-    refine bin_push_step1 hPushArr hcState (by dsimp only [CommitMem]; framecalc using hm)
+    refine bin_push_step1 hPushArr hcState (by dsimp only [CommitMem]; fperm hm)
       hl1 hl2 rfl hent
       (fun r1 d3 => binPushMidExpr hp h.flags fl_lit1
         ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32) l2 xor1 r1 d3 cont) ?_
@@ -553,8 +553,12 @@ private theorem large_rollback {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         refine arena_prefix_eq_set_ge ?_ hncr_al
         intro i hi; rw [har']; exact hpfx i hi
       refine hJ12 _ _ _ _ ⟨commitState_set_oom hc2 1#64, hcv', hrsz', hpfx2, hsb', ?_⟩
-      refine commitMem_set_hdr rfl ?_
-      dsimp only [CommitMem, ArrVals.set]; rw [← hcr_eq]; framecalc
+      refine commitMem_set_hdr (h := h') rfl ?_
+      dsimp only [CommitMem]
+      rw [ArrSet.set_of_not_mem (as := commitRestArrs) (vs := vs') (a := .arena) (by decide)
+        (vs'.arena.set ncr.toNat (arenaHdr vs'.arena ncr.toNat ||| 524288#32))]
+      dsimp only [ArrVals.set]; rw [← hcr_eq]
+      rename_i pk_h _ _ _ hm'; rw [pk_h] at hm'; fperm hm'
 
 @[expose] public noncomputable def largePushLoopExpr {rs : List Ty}
     (hp tl_p ar_p fl_p : Val i64) (ncr gd id : Val i64) (new_len : Val i32)
@@ -716,7 +720,7 @@ private theorem large_push_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
             dsimp only [CommitMem] at hm1'; rw [htl_p1, hfl_p1]
             sym => fsteps_nogrp; ftactic =>
               refine large_push_flag_finish (hp := hp) (R := R) hc1 (by assumption)
-                (by dsimp only [CommitMem, ArrVals.set]; framecalc)
+                (by dsimp only [CommitMem, ArrVals.set]; fperm)
                 fun vs2 hc2 har2 htl2 hsb2 hm2 => ?_
               have hj_tl2 : j.toNat < vs2.tmp_lits.length := by rw [htl2]; exact hj_tl1
               have hlit2_lt : vs1.tmp_lits[j.toNat].toNat / 2 < h1.cur_vars.toNat := by
@@ -871,8 +875,9 @@ private theorem phase2b_large_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     have hmc := commitMem_of_arrSet hm_tl; clear hm2 hm_tl; dsimp only [CommitMem] at hmc
     sym => fsteps_nogrp; ftactic =>
       refine hJ6 (idx, d1, false, gd, id, h'.set_oom 1#64, vs_tl) _
-        ⟨commitState_set_oom hc_tl 1#64, hcv', hrsz', hpfx', hsb', commitMem_set_hdr rfl ?_⟩
-      dsimp only [CommitMem]; framecalc
+        ⟨commitState_set_oom hc_tl 1#64, hcv', hrsz', hpfx', hsb',
+          commitMem_set_hdr (h := h') rfl ?_⟩
+      dsimp only [CommitMem]; fperm
   · simp only [h_oom, ↓reduceIte]; intro m2' hm2'
     have hal_lt : h'.arena_len.toNat + 3 + new_len.toNat ≤ h'.arena_cap.toNat := by omega
     have hne_oom : h'.arena_len ≠ 0xffffffff#64 := by

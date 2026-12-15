@@ -500,8 +500,7 @@ public theorem scanMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     ScanMem hp h vs.values vs.lit_mark vs.flags vs.watch_vec vs.repr vs.arena vs.watch_stk
       vs.wsort vs.work_stk1 vs.work_stk2 vs.scratch_buf R m := by
   simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
-  dsimp only [ScanMem]
-  framecalc
+  dsimp only [ScanMem]; fperm
 
 /-! ## 5. Pure BitVec, Clause-Literal, and `ScanLmBit2ClrInv` Helpers -/
 
@@ -769,8 +768,7 @@ public theorem scanMem_to_arrSet_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
         ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
   simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
     FullHdr.set_ant_sz]
-  dsimp only [ScanMem, FullHdr.set_ant_sz] at hm
-  framecalc
+  dsimp only [ScanMem, FullHdr.set_ant_sz] at hm; fperm
 
 public theorem scan_arrLensOk_set_ar {h : FullHdr} {vs : ArrVals} {ant' : BitVec 64}
     {ar ws ws1 ws2 : List (BitVec 32)}

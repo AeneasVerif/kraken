@@ -301,7 +301,7 @@ private theorem tryLitAfterFilter_raw_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
     fsteps_nogrp
     · ftactic =>
         rename_i m_clr clr_lm hclr_lm hclr_len hm_clr
-        exact hLt2 clr_lm m_clr hclr_lm hclr_len (by framecalc using hm_clr)
+        exact hLt2 clr_lm m_clr hclr_lm hclr_len (fperm% hm_clr)
     · ftactic =>
         have hnqn_ge2 : 2 ≤ new_qn.toNat := by have := hc; simp at this; omega
         have hstep_sb : step.toNat < sb_f.length := by omega
@@ -328,7 +328,7 @@ private theorem tryLitAfterFilter_raw_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
                 hpk_sb3 hl3 _ m_5 pk_sb4 hpk_sb4 hl4 hm_5
               have hm_5' : (array (t := i8) lmPtr lm1 ⋆
                   array (t := i32) scrPtr pk_sb4 ⋆ R_ls) m_5 := by
-                framecalc using hm_5
+                fperm hm_5
               clear hm_ls hm_5
               apply wp_join_state (α := BitVec 32 × BitVec 64)
                 (fun (bk', br') => (bk', br', ()))
@@ -477,8 +477,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     rw [tryLit_split_clear_eq] at hm_f'
     change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark lm1 ⋆
       (array (t := i32) h_f.scratch_buf sb_f ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_f at hm_f'
-    rw [h_lm_sf, h_sc_sf]
-    framecalc using hm_f'
+    rw [h_lm_sf, h_sc_sf]; fperm hm_f'
   clear hm_f
   have hmv_s := hb_s.max_vars_lt; unfold dimacsBound at hmv_s
   refine tryLitAfterFilter_raw_wp hsc_le hstep1 hstep_lt hblo
@@ -519,7 +518,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     rw [h_lm_sf, h_sc_sf] at hm_clr
     change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark clr_lm ⋆
       (array (t := i32) h_f.scratch_buf sb_f ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_clr
-    framecalc using hm_clr
+    fperm hm_clr
   · clear hm_ls
     have hstep_sb : step.toNat < sb_f.length := by rw [hsb_len]; omega
     have hstep1_eq : (step + 1#32).toNat = step.toNat + 1 := by
@@ -540,7 +539,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       rw [h_lm_sf, h_sc_sf] at hm_5
       change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark lm1 ⋆
         (array (t := i32) h_f.scratch_buf pk_sb4 ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_5
-      framecalc using hm_5
+      fperm hm_5
     have hpk1_len : pk_sb1.length = h_f.scratch_cap.toNat := hl1.trans hsb_f_len
     have hpk2_len : pk_sb2.length = h_f.scratch_cap.toNat := hl2.trans hpk1_len
     have hpk3_len : pk_sb3.length = h_f.scratch_cap.toNat := hl3.trans hpk2_len
@@ -802,8 +801,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             ArrSet h_s tryLitClearRest vs_p :=
                           ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm1
                         rw [hrest]
-                        dsimp only [vs_m, ArrVals.set]
-                        fperm hm_m
+                        dsimp only [vs_m, ArrVals.set]; fperm hm_m
                       have hm_p_f := hm_m_tl
                       rw [tryLitArrs_split_filter h_s vs_m] at hm_p_f
                       have hpre_flt := tryLitCountedInv_to_filter_pre_mark hb_s hlm_len hbest_lt
@@ -1522,8 +1520,7 @@ private theorem tryLitRow0Phase_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hrest_r0 : ArrSet h tryLitRow0Rest vs_r0 = ArrSet h tryLitRow0Rest vs :=
               ArrSet.set_of_not_mem (a := .scratch_buf) (by decide) sb
             rw [hrest_r0]
-            dsimp only [vs_r0, ArrVals.set]
-            fperm hm_r0_out
+            dsimp only [vs_r0, ArrVals.set]; fperm hm_r0_out
           have hinv_r0' : TryLitRow0Inv F_cur h vs_r0 f0.toNat sc.toNat r0n.toNat := by
             simpa [hsc_def] using hinv_r0
           have hrm_le' : 4 * sc.toNat + r0n.toNat ≤ h.scratch_cap.toNat := by

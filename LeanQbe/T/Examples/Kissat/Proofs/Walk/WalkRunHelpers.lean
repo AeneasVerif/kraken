@@ -88,8 +88,7 @@ public theorem walk_run_enter_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     WalkRunLoopMem h hp vs vs R m := by
   have hc := walk_carve walkRunLoopArrs_sub walkRunArrs_nodup walkRunLoopArrs_nodup hm
   rw [walkRunLoopArrs_eq] at hc
-  unfold WalkRunLoopMem
-  exact by framecalc using hc
+  unfold WalkRunLoopMem; fperm hc
 
 public theorem walk_run_exit_loop {h0 h : FullHdr} {hp : BitVec 64} {vsBase vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -100,8 +99,7 @@ public theorem walk_run_exit_loop {h0 h : FullHdr} {hp : BitVec 64} {vsBase vs :
   have hc : (Eq (h.At hp) ⋆ ArrSet h walkRunLoopArrs vs ⋆
       (ArrSet h0 (walkRunArrs.filter (· ∉ walkRunLoopArrs)) vsBase ⋆ R)) m := by
     rw [walkRunLoopArrs_eq, ArrSet.congr_hdr hcfg]
-    unfold WalkRunLoopMem at hm
-    exact by framecalc using hm
+    unfold WalkRunLoopMem at hm; fperm hm
   exact walk_merge walkRunLoopArrs_sub walkRunArrs_nodup walkRunLoopArrs_nodup hcfg hun hc
 
 /-! ## 2. Pure Watch Conversion & Loop Invariant Packaging -/
@@ -397,9 +395,9 @@ public theorem walk_run_call_search_propagate {Γ : Env} {rs : List Ty} {Q : Pos
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hSp (hp, ()) m _ X
     ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hdel, hlen, hcw, hwat, hnd, hdm,
-      (by unfold WalkRunMem at hm; framecalc using hm),
+      (by unfold WalkRunMem at hm; fperm hm),
       fun r h' ext' vs' m' hpost hun hb' hlen' hm' =>
-        hk r h' ext' vs' m' hpost hun hb' hlen' (by unfold WalkRunMem; framecalc using hm')⟩
+        hk r h' ext' vs' m' hpost hun hb' hlen' (by unfold WalkRunMem; fperm hm')⟩
 
 public theorem walk_run_call_init_vals {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
@@ -601,9 +599,9 @@ public theorem walk_run_call_effort {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     wp Γ Q X (.call "kissat_walk_effort" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hEff (hp, mf, ()) m _ X ⟨h, ext, ArrSet h walkRunArrs vs ⋆ R, hm6,
-    (by unfold WalkRunMem at hm; framecalc using hm),
+    (by unfold WalkRunMem at hm; fperm hm),
     fun r ext' m' hm6' hw2a' hm' =>
-      hk r ext' m' hm6' hw2a' (by unfold WalkRunMem; framecalc using hm')⟩
+      hk r ext' m' hm6' hw2a' (by unfold WalkRunMem; fperm hm')⟩
 
 public theorem walk_run_call_pick {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i32, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -664,8 +662,7 @@ public theorem walk_run_call_pick {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hc := walk_carve walkRunLoopArrs_sub walkRunArrs_nodup walkRunLoopArrs_nodup hm''
   rw [walkRunLoopArrs_eq, ← walk_arrSet_congr_unowned (as := walkRunArrs) hcfg0 hun'] at hc
   refine hk r vs' m' hlen' hx hunMut hun' ?_
-  unfold WalkRunLoopMem
-  exact by framecalc using hc
+  unfold WalkRunLoopMem; fperm hc
 
 public theorem walk_run_call_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i32, i64, i64]}
@@ -718,8 +715,7 @@ public theorem walk_run_call_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hc := walk_carve walkRunLoopArrs_sub walkRunArrs_nodup walkRunLoopArrs_nodup hm''
   rw [walkRunLoopArrs_eq, ← walk_arrSet_congr_unowned (as := walkRunArrs) hcfg0 hun'] at hc
   refine hk r vs' m' hr hlen' (walkTblExpsOk_of_prefixPres hpres hexps) hunMut hun' ?_
-  unfold WalkRunLoopMem
-  exact by framecalc using hc
+  unfold WalkRunLoopMem; fperm hc
 
 public theorem walk_run_call_save_min {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i64, .bool]}
@@ -843,7 +839,7 @@ public theorem walk_run_ret_enter_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hnilR1 l hl]; exact ⟨List.nodup_nil, fun _ hm => by cases hm⟩
   have hm' : (Eq (hR1.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet hR1 walkRunArrs vsR1 ⋆ R)
       mR1 := by
-    unfold WalkRunMem at hmR1; framecalc using hmR1
+    unfold WalkRunMem at hmR1; fperm hmR1
   rw [heq] at hm'
   exact hQ h0.unassigned h0.unflushed wlen1 wu1 h0.fuel h0.confl_type h0.confl_ref h0.confl_lit0
     h0.confl_lit1 oom1 h0.trail_end h0.propagated h0.search_ticks h0.q_search_idx h0.q_search_stamp
@@ -1004,7 +1000,7 @@ private theorem walk_run_finish_ret_wp {Γ : Env} {Q : Post []} {X : XPost}
    have hm' : (Eq (hEnd.At hp) ⋆ array64 (hp - 2304#64) extF ⋆ ArrSet hEnd walkRunArrs vsF ⋆ R)
        mEnd := by
      rw [← ArrSet.congr_hdr hcfg]
-     unfold FullHdr.At; framecalc using hmEnd
+     unfold FullHdr.At; fperm hmEnd
    rw [hEnd_eq] at hm'
    exact hQ hF.unassigned hF.unflushed hF.wlen hF.wusable hF.fuel hF.confl_type hF.confl_ref
      hF.confl_lit0 hF.confl_lit1 hF.oom hF.trail_end hF.propagated hF.search_ticks hF.q_search_idx
@@ -1133,7 +1129,7 @@ public theorem walk_run_leave_dense_ret_wp {Γ : Env} {Q : Post []} {X : XPost}
        have hndW1 : ArenaVarsNodup hW1.arena_len.toNat vsW.arena := hndW
        have hdmW1 : hW1.dense_mode = 0#64 := hdmW
        have hmW_dm : WalkRunMem hW1 hp vsW (array64 (hp - 2304#64) ext0 ⋆ R) m_dm := by
-         unfold WalkRunMem; rw [← ArrSet.congr_hdr hcfgW1]; exact by framecalc using hm_dm
+         unfold WalkRunMem; rw [← ArrSet.congr_hdr hcfgW1]; fperm hm_dm
        refine wp_join_group (ts := [])
          (fun _ mF => WalkRunExitState F0 F_cur h0 hp nb ag ni vs0 R mF) ?_ ?_
        · intro _ ⟨⟩ mF hEx
@@ -1225,7 +1221,7 @@ public theorem walk_run_leave_dense_ret_wp {Γ : Env} {Q : Post []} {X : XPost}
                   reason_lit_mem := hc.reason_lit_mem
                   srch_ok := hc.srch_ok }
             have hmI : WalkRunMem hI hp vsS (array64 (hp - 2304#64) extS ⋆ R) mInc := by
-              unfold WalkRunMem; rw [← ArrSet.congr_hdr hcfgSI]; exact by framecalc using hmInc
+              unfold WalkRunMem; rw [← ArrSet.congr_hdr hcfgSI]; fperm hmInc
             exact ⟨hI, extS, vsS, hI_fin_eq, hpost.m6,
               walkHdrBounds_of_cfgEq hcfgSI hbdS
                 (by dsimp only [hI]; cases hS; rfl) (by dsimp only [hI]; cases hS; rfl)

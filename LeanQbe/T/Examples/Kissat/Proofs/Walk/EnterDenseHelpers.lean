@@ -67,8 +67,7 @@ public theorem enterDenseMem_unfold {hHdr h : FullHdr} {hp : BitVec 64} {vs : Ar
   simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1,
     ha.2.2.2.2.2.2.2] at hm
-  unfold EnterDenseUnfMem
-  framecalc using hm
+  unfold EnterDenseUnfMem; fperm hm
 
 public theorem enterDenseMem_fold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {lm : List (BitVec 8)} {wvec wstk scr : List (BitVec 32)}
@@ -85,7 +84,7 @@ public theorem enterDenseMem_fold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrV
   unfold EnterDenseUnfMem at hm
   rw [← ha.1, ← ha.2.1, ← ha.2.2.1, ← ha.2.2.2.1, ← ha.2.2.2.2.1, ← ha.2.2.2.2.2.1,
     ← ha.2.2.2.2.2.2.1, ← ha.2.2.2.2.2.2.2] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem enterDenseUnfMem_of_right {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {lm : List (BitVec 8)} {wvec wstk scr : List (BitVec 32)}
@@ -96,7 +95,7 @@ public theorem enterDenseUnfMem_of_right {hHdr h : FullHdr} {hp : BitVec 64} {vs
       (array (t := i32) h.wsort vs.wsort ⋆ (array (t := i32) h.scratch_buf scr ⋆
       (array (t := i32) h.flags vs.flags ⋆ R))))))))) m) :
     EnterDenseUnfMem hHdr h hp vs lm wvec wstk scr R m := by
-  unfold EnterDenseUnfMem; framecalc using hm
+  unfold EnterDenseUnfMem; fperm hm
 
 @[expose] public def PairsOk (F_cur : List (List Nat)) (cv : Nat) (scr : List (BitVec 32))
     (nb : Nat) : Prop :=

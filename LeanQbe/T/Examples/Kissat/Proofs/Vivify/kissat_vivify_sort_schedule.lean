@@ -81,27 +81,27 @@ variable {h : FullHdr} {hp kPtr : BitVec 64} {ar cnt rr ks : List (BitVec 32)}
 private theorem smem_ar (hm : SchedMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.arena ar ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_reach cnt ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [SchedMem] at hm; framecalc using hm
+  dsimp only [SchedMem] at hm; fperm hm
 
 private theorem smem_cnt (hm : SchedMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.tarjan_reach cnt ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [SchedMem] at hm; framecalc using hm
+  dsimp only [SchedMem] at hm; fperm hm
 
 private theorem smem_rr (hm : SchedMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.red_refs rr ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.tarjan_reach cnt ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [SchedMem] at hm; framecalc using hm
+  dsimp only [SchedMem] at hm; fperm hm
 
 private theorem smem_ks (hm : SchedMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) kPtr ks ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.tarjan_reach cnt ⋆ array (t := i32) h.red_refs rr ⋆ R)) m := by
-  dsimp only [SchedMem] at hm; framecalc using hm
+  dsimp only [SchedMem] at hm; fperm hm
 
 private theorem sof_ks (hm : (array (t := i32) kPtr ks ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.tarjan_reach cnt ⋆
     array (t := i32) h.red_refs rr ⋆ R)) m) : SchedMem h hp kPtr ar cnt rr ks R m := by
-  dsimp only [SchedMem]; framecalc using hm
+  dsimp only [SchedMem]; fperm hm
 
 end SchedFrame
 
@@ -154,10 +154,10 @@ private theorem sched_setup_keys {h : FullHdr} {hp kPtr bn : BitVec 64}
   cases useRr
   · refine ⟨vs.red_refs, vs.scratch_buf, h.scratch_cap.toNat, h.red_cap.toNat, R,
       hrr_len, hsc_len, (huF rfl).1, hbn_le, hmem, ?_, ?_⟩
-    · dsimp only [SchedMem]; rw [(huF rfl).2]; framecalc
+    · dsimp only [SchedMem]; rw [(huF rfl).2]; fperm
     · intro rrG ksG mg' hrrG hksG hmemG hmG
       refine hQ rrG ksG mg' hrrG hksG hmemG ?_
-      dsimp only [SchedMem] at hmG; rw [(huF rfl).2] at hmG; framecalc
+      dsimp only [SchedMem] at hmG; rw [(huF rfl).2] at hmG; fperm
   · have hmul : BitVec.ofNat 64 (4 * bn.toNat) = bn * 4#64 := bv64_mul4_eq bn
     have hsp := viv_array_i32_split_at h.red_refs vs.red_refs bn.toNat (by pruned_omega)
     refine ⟨vs.red_refs.take bn.toNat, vs.red_refs.drop bn.toNat,
@@ -165,13 +165,13 @@ private theorem sched_setup_keys {h : FullHdr} {hp kPtr bn : BitVec 64}
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R,
       by simp [hrr_len]; pruned_omega, by simp [hrr_len],
       by have := (huT rfl).1; pruned_omega, Nat.le_refl _, viv_rr_take_mem hmem, ?_, ?_⟩
-    · dsimp only [SchedMem]; rw [(huT rfl).2, ← hmul]; rw [hsp] at hm; framecalc
+    · dsimp only [SchedMem]; rw [(huT rfl).2, ← hmul]; rw [hsp] at hm; fperm
     · intro rrG ksG mg' hrrG hksG hmemG hmG
       have hjoin := viv_array_i32_join h.red_refs rrG ksG
       have hmul' : BitVec.ofNat 64 (4 * rrG.length) = bn * 4#64 := by rw [hrrG]; exact hmul
       refine hQ (rrG ++ ksG) vs.scratch_buf mg' (by simp [hrrG, hksG]; pruned_omega) hsc_len
         (viv_rr_append_mem hrrG hmemG) ?_
-      dsimp only [SchedMem] at hmG; rw [(huT rfl).2, ← hmul'] at hmG; rw [← hjoin]; framecalc
+      dsimp only [SchedMem] at hmG; rw [(huT rfl).2, ← hmul'] at hmG; rw [← hjoin]; fperm
 
 private theorem sched_part_wp {Γ : Env} {Q : Post []} {X : XPost}
     {F_cur : List (List Nat)} {h : FullHdr} {hp bn : BitVec 64}
@@ -206,11 +206,11 @@ private theorem sched_part_wp {Γ : Env} {Q : Post []} {X : XPost}
   · intro _ hLp; rw [wp_jump]
     have hbn1 : (bn - 1#64).toNat = bn.toNat - 1 := by bv_arith
     exact hLp (0#64, bn - 1#64, vs.red_refs) m
-      ⟨Nat.zero_le _, by rw [hbn1]; pruned_omega, hrr_len, hmem, by dsimp only [PAr]; framecalc⟩
+      ⟨Nat.zero_le _, by rw [hbn1]; pruned_omega, hrr_len, hmem, by dsimp only [PAr]; fperm⟩
   · rintro _ ⟨lo, hi, rr⟩ mp ⟨hlo_le, hhi_lt, hrr_l, hmem_p, hm_p⟩ hLp
     rw [Blocks.get_here]; dsimp only
     refine bv_jnz_ult (fun hlo_hi => ?_) (fun _ =>
-      hQ rr vs.scratch_buf mp hrr_l hsc_len hmem_p (by dsimp only [PAr] at hm_p; framecalc))
+      hQ rr vs.scratch_buf mp hrr_l hsc_len hmem_p (by dsimp only [PAr] at hm_p; fperm))
     have hlo_rr : lo.toNat < rr.length := by pruned_omega
     have hhi_rr : hi.toNat < rr.length := by pruned_omega
     have hlcr_mem := viv_rr_get_mem (by pruned_omega) hlo_rr hmem_p
@@ -225,7 +225,7 @@ private theorem sched_part_wp {Γ : Env} {Q : Post []} {X : XPost}
       (fun _ ⟨lo', hi', rr'⟩ m2 ⟨hd, hs⟩ => by
         rw [Blocks.get_here, wp_jump]; exact hLp (lo', hi', rr') m2 hd hs)
       fun _ hJ2 => ?_
-    refine sched_load_viv_cmp (by dsimp only [PAr] at hm_p; framecalc using hm_p)
+    refine sched_load_viv_cmp (by dsimp only [PAr] at hm_p; fperm hm_p)
       hlcr_bd.2.2.1 ?_ ?_
     · rw [wp_let_add_eq, wp_jump]
       exact hJ2 (lo + 1#64, hi, rr) mp ⟨by rw [hlo1]; pruned_omega, by rw [hlo1]; pruned_omega,
@@ -238,7 +238,7 @@ private theorem sched_part_wp {Γ : Env} {Q : Post []} {X : XPost}
         (fun _ ⟨lo', hi', rr'⟩ m3 hs => by
           rw [Blocks.get_here, wp_jump]; exact hJ2 (lo', hi', rr') m3 hs)
         fun _ hJ3 => ?_
-      refine sched_load_viv_cmp (by dsimp only [PAr] at hm_p; framecalc using hm_p)
+      refine sched_load_viv_cmp (by dsimp only [PAr] at hm_p; fperm hm_p)
         hhcr_bd.2.2.1 ?_ ?_
       · rw [wp_let_sub_eq, wp_jump]
         exact hJ3 (lo, hi - 1#64, rr) mp ⟨by rw [hhi1]; pruned_omega, hlo_le,
@@ -345,11 +345,11 @@ private theorem sched_sj_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine wp_join_state0 (α := Unit) (fun _ mk2 => mk2 = mj) ?_ ?_
     · intro _ _ mk2 hmk2; subst mk2; rw [Blocks.get_here]
       refine bv_store_u32 (smem_rr hmJ) hsj_rr fun m1 hm1 => ?_
-      refine bv_store_u32 (by framecalc using hm1) hsj_ks fun m2 hm2 => ?_
+      refine bv_store_u32 (fperm% hm1) hsj_ks fun m2 hm2 => ?_
       rw [wp_jump]
       exact hLshift (rrJ.set sj.toNat (rrJ[pj.toNat]'hpj_rr))
         (ksJ.set sj.toNat (ksJ[pj.toNat]'hpj_ks)) m2 (by simp [hrrJ_l]) (by simp [hksJ_l])
-        hmemJ' (by dsimp only [SchedMem]; framecalc using hm2)
+        hmemJ' (by dsimp only [SchedMem]; fperm hm2)
     · intro J2 hJ2
       rw [wp_let_ofBool_eq, wp_let_ofBool_eq]; dsimp only
       have h2 : wp Γ Q X (.jump J2 ()) mj := by rw [wp_jump]; exact hJ2 () mj rfl
@@ -414,12 +414,12 @@ private theorem sched_si_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hsjF_ks : sjF.toNat < ksF.length := by pruned_omega
         have hmemF' := viv_rr_set_mem hmemF hsjF_rr hcr_mem
         refine bv_store_u32 (smem_rr hmF) hsjF_rr fun m1 hm1 => ?_
-        refine bv_store_u32 (by framecalc using hm1) hsjF_ks fun m2 hm2 => ?_
+        refine bv_store_u32 (fperm% hm1) hsjF_ks fun m2 hm2 => ?_
         rw [wp_let_add_eq, wp_jump]
         exact hLsi (si + 1#64, rrF.set sjF.toNat (rrS[si.toNat]'hsi_rr),
           ksF.set sjF.toNat (ksS[si.toNat]'hsi_ks)) m2 (by dsimp only; rw [hsi1]; pruned_omega)
           ⟨by rw [hsi1]; pruned_omega, by rw [hsi1]; pruned_omega, by simp [hrrF_l],
-            by simp [hksF_l], hmemF', by dsimp only [SchedMem]; framecalc using hm2⟩
+            by simp [hksF_l], hmemF', by dsimp only [SchedMem]; fperm hm2⟩
       · rintro _ _ ⟨sj, rrJ, ksJ⟩ mj hBk hLsj ⟨hsj_le, hrrJ_l, hksJ_l, hmemJ, hmJ⟩
         rw [Blocks.get_here]; dsimp only
         refine bv_jnz_uge (fun hgp_sj => ?_) (fun _ => by
@@ -577,7 +577,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
             hrr_len hsc_len hnlits ha hbound hmem hm fun rr' scr' m' h1 h2 h3 h4 =>
               hQ rr' scr' m' h1 h2 h3 (by
                 simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-                framecalc using h4)
+                fperm h4)
         · intro _ hJs
           sym =>
             fsteps_nogrp
@@ -586,7 +586,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
                   hmem hm fun rr' scr' m' h1 h2 h3 h4 =>
                     hQ rr' scr' m' h1 h2 h3 (by
                       simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-                      framecalc using h4)
+                      fperm h4)
             · ftactic =>
                 refine hJs () m ⟨Or.inr ?_, rfl⟩
                 have : ¬ (h.scratch_cap.toNat < bn.toNat) := by bv_arith

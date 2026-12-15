@@ -156,7 +156,8 @@ public theorem ded_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
             · rw [hql1]
               exact (ded_mem_map_take_iff (by simp; omega)).mpr
                 ⟨qlen.toNat, by omega, by rw [List.getElem?_set_self hql_ws1]; rfl⟩
-            · framecalc
+            · rename_i pk_h1 _ _ _ _ _ _ pk_h2 _ hm'
+              rw [pk_h1, pk_h2] at hm'; fperm hm'
     · ftactic =>
         have hm0 : mrk[ov.toNat]?.getD 0#8 = 0#8 := by
           have h1 : BitVec.setWidth 32 mrk[ov.toNat] = BitVec.ofNat 32 0 := by assumption
@@ -174,13 +175,13 @@ public theorem ded_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
           · exact h1'
         exact hJ qlen mrk ws1 m (Nat.le_refl _) hql_le (fun _ _ => rfl) hq
           (Or.inr ((hq.mrk_iff ov.toNat hov_lt).mp hm1))
-          (by fperm [DedMem, FullHdr.At] hm)
+          (fperm% [DedMem, FullHdr.At] hm)
     · ftactic =>
         have hlvl0 : (vs.level[ov.toNat]?.getD 0#32).toNat = 0 := by
           have h1 : ¬(0 : BitVec 32).toNat < vs.level[ov.toNat].toNat := by assumption
           rw [List.getElem?_eq_getElem hov_lvl, Option.getD_some]; simp at h1; omega
         exact hJ qlen mrk ws1 m (Nat.le_refl _) hql_le (fun _ _ => rfl) hq (Or.inl hlvl0)
-          (by fperm [DedMem, FullHdr.At] hm)
+          (fperm% [DedMem, FullHdr.At] hm)
 
 /-! ## 3. `ded_clear_wp` (mark / literal-mark clearing and return) -/
 
@@ -304,7 +305,7 @@ public theorem ded_clear_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrV
               · have h1 := hinv_next u hu
                 rwa [List.getElem?_eq_getElem hqi_ws1, Option.getD_some, ← hqi1] at h1
               · simp only [ded_bv32_setWidth64_toNat] at *
-                framecalc
+                rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm! hm'
       · ftactic =>
           have hqi_eq : st.qi.toNat = qlen.toNat := by
             have : ¬st.qi.toNat < qlen.toNat := by assumption
@@ -370,7 +371,7 @@ public theorem ded_clear_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrV
                             exact hql hteq.symm
                           exact ⟨t, by dsimp only; omega, ht2, hteq⟩
                       · simp only [ded_bv32_setWidth64_toNat] at *
-                        framecalc
+                        rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm! hm'
               · ftactic =>
                   have hmi_eq : ls.mi.toNat = sz.toNat := by
                     have : ¬ls.mi.toNat < sz.toNat := by assumption
@@ -385,7 +386,7 @@ public theorem ded_clear_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrV
                   simp only [hset] at *
                   refine hQ 0xFFFFFFFF#32 st.mrk ls.lm 0xFFFFFFFFFFFFFFFF#64 _ hmc_len hlmc_len
                     hmc_clr hlm_clr (fun _ => ⟨rfl, rfl⟩) (fun hf => by simp [htaut] at hf) ?_
-                  framecalc
+                  fperm
               · ftactic =>
                   have hmi_eq : ls.mi.toNat = sz.toNat := by
                     have : ¬ls.mi.toNat < sz.toNat := by assumption
@@ -396,7 +397,7 @@ public theorem ded_clear_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrV
                   have htaut : taut = false := by assumption
                   refine hQ olen st.mrk ls.lm a ml hmc_len hlmc_len hmc_clr hlm_clr
                     (fun ht => by simp [htaut] at ht) (fun _ => ⟨rfl, rfl⟩) ?_
-                  framecalc
+                  fperm
 
 /-! ## 4. `ded_bin_push_wp` (queue push of the variable of a binary-conflict literal) -/
 
@@ -494,7 +495,8 @@ private theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : 
               exact (ded_mem_map_take_iff (by simp; omega)).mpr
                 ⟨qArg.val.toNat, by omega, by
                   rw [List.getElem?_set_self hql_ws1, Option.getD_some, hv_nat]⟩
-            · framecalc
+            · rename_i pk_h1 _ _ _ _ _ _ pk_h2 _ hm'
+              rw [pk_h1, pk_h2] at hm'; fperm hm'
     · ftactic =>
         have hm0 : mrk[(lit >>> 1#32).toNat]?.getD 0#8 = 0#8 := by
           have h1 : BitVec.setWidth 32 mrk[lit.toNat / 2] = BitVec.ofNat 32 0 := by assumption
@@ -536,7 +538,7 @@ private theorem ded_mem_subBin {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a 
        array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)]
   simp only [ArrSet, vivSubsumesBinArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm ⊢
-  framecalc
+  fperm
 
 /-- Carve the read-only `kissat_vivify_subsumes_clause` footprint out of `DedMem`. -/
 public theorem ded_mem_subCl {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r : BitVec 64}
@@ -551,7 +553,7 @@ public theorem ded_mem_subCl {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r 
        array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)]
   simp only [ArrSet, vivSubsumesClArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm ⊢
-  framecalc
+  fperm
 
 /-- Frame remainder of `DedMem` outside the `kissat_recompute_and_promote` footprint. -/
 public abbrev DedRecRest (h : FullHdr) (vs : ArrVals) (ws1 ws2 : List (BitVec 32))
@@ -727,7 +729,7 @@ public theorem ded_p1b_bin_wp (Γ : Env)
             simp only [hset] at *
             refine ⟨vs.mark, vs.work_stk1, 0xFFFFFFFFFFFFFFFE#64, hq0,
               fun hf => absurd hf (by decide), Or.inr rfl, fun _ => hsw, ?_⟩
-            framecalc
+            fperm
         · ftactic =>
             refine wp_join_group (ts := [i64])
               (fun (qa, ()) ma => ∃ (mrk_a : List (BitVec 8)) (ws1_a : List (BitVec 32)),

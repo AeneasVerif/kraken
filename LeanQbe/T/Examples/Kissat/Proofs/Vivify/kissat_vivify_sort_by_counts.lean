@@ -62,20 +62,20 @@ private theorem sb_tmp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {tmp : List
     {R : Mem 64 → Prop} {m : Mem 64} (hm : SortMem hp h vs tmp R m) :
     (array (t := i32) h.tmp_lits tmp ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R)) m := by
-  dsimp only [SortMem] at hm; framecalc using hm
+  dsimp only [SortMem] at hm; fperm hm
 
 private theorem sb_of_tmp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {tmp : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) h.tmp_lits tmp ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R)) m) :
     SortMem hp h vs tmp R m := by
-  dsimp only [SortMem]; framecalc using hm
+  dsimp only [SortMem]; fperm hm
 
 private theorem sb_cnt {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {tmp : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : SortMem hp h vs tmp R m) :
     (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆ R)) m := by
-  dsimp only [SortMem] at hm; framecalc using hm
+  dsimp only [SortMem] at hm; fperm hm
 
 private theorem sb_load_key {Γ : Env} {Q : Post []} {X : XPost}
     {base : BitVec 64} {lit : BitVec 32} {cnt : List (BitVec 32)}

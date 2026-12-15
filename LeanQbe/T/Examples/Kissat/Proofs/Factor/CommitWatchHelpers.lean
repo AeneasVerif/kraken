@@ -766,10 +766,12 @@ public theorem large_tmp_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     refine wp_while_state (fun st : BitVec 32 × BitVec 32 × List (BitVec 32) => (st.1, st.2.1, ()))
       (fun st => len.toNat - st.2.1.toNat)
       (LargeTmpCopyLoopInv ar_p tl_p ar tl fvLit0 cref len f_bk R)
-      (fun Jc hJc => hJc (1#32, 0#32, tl.set 0 (fvLit0 ^^^ 1#32)) _ ⟨Nat.zero_le _, by simp,
-        by change 1 = 1 + (tmpFilter ar cref.toNat f_bk 0).length; simp [tmpFilter],
-        by decide, take_one_set_zero tl (fvLit0 ^^^ 1#32) (by pruned_omega),
-        by framecalc⟩) ?_
+      (fun Jc hJc => by
+        rename_i pk_h _ hm'
+        exact hJc (1#32, 0#32, tl.set 0 (fvLit0 ^^^ 1#32)) _ ⟨Nat.zero_le _, by simp,
+          by change 1 = 1 + (tmpFilter ar cref.toNat f_bk 0).length; simp [tmpFilter],
+          by decide, take_one_set_zero tl (fvLit0 ^^^ 1#32) (by pruned_omega),
+          by rw [pk_h] at hm'; fperm hm'⟩) ?_
     intro L ⟨nl, j, tl1⟩ m1 ⟨hj_le, htl1_len, hnl_eq, hnl_le, htake, hm1⟩ hL
     rw [Blocks.get_here]; dsimp only
     by_cases hj : j.toNat < len.toNat
@@ -803,9 +805,12 @@ public theorem large_tmp_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
                   (fvLit0 ^^^ 1#32) :: tmpFilter ar cref.toNat f_bk (j.toNat + 1) := by
                 rw [hnl1, list_take_set_append hnl_lt, htake, htf, hget, List.cons_append]
               sym => fsteps_nogrp; ftactic =>
+                rename_i pk_h _ hm'
                 exact hJin (nl + 1#32, tl1.set nl.toNat _) _ ⟨by simp [htl1_len], by
                   rw [hnl1, htf, List.length_append, List.length_singleton]; pruned_omega,
-                  by rw [hnl1]; pruned_omega, htk', by framecalc⟩
+                  by rw [hnl1]; pruned_omega, htk', by
+                    rw [pk_h] at hm'
+                    simp only [ha_eq, Nat.add_right_comm cref.toNat 3 j.toNat]; fperm hm'⟩
     · have hc : j.ult len = false := by simp [BitVec.ult]; pruned_omega
       have hje : j = len := BitVec.eq_of_toNat_eq (by pruned_omega); subst hje
       sym => fsteps_nogrp; ftactic =>
@@ -864,9 +869,9 @@ private theorem cw_arenaCopy_step1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   have hk_tl := cw_get_eq tl (by omega : k.toNat < tl.length)
   rw [← hk_tl] at hstep
   refine wp_store_array (t := i32) (xs := ar') (by decide) (hp.trans (cw_u32_copy_addr ar_p ncr k))
-    (by omega) (by framecalc) fun m2 hm2 => ?_
+    (by omega) (by fperm) fun m2 hm2 => ?_
   dsimp only [Arg.val] at hm2
-  exact htail _ m2 hstep.1 hstep.2.1 hstep.2.2 (by framecalc using hm2)
+  exact htail _ m2 hstep.1 hstep.2.1 hstep.2.2 (fperm% hm2)
 
 private noncomputable def LargeArenaCopyDoneProp (ar_p tl_p ncr : Val i64)
     (ar1 tl : List (BitVec 32)) (new_len : Val i32) (R : Mem 64 → Prop)
@@ -929,13 +934,13 @@ public theorem large_arena_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                 rw [← hse]; simpa only [BitVec.setWidth_eq] using ha_ar
               sym => fsteps_nogrp; ftactic =>
                 apply wp_store_cell64 (hm := by
-                  dsimp only [Arg.val, lift2, lift1]; erw [ha_ar']; framecalc using hfm)
+                  dsimp only [Arg.val, lift2, lift1]; erw [ha_ar']; fperm hfm)
                 intro m2 hm2; dsimp only [Arg.val, lift2, lift1] at hm2; erw [ha_ar'] at hm2
                 have hset_eq : (array (t := i32) ar_p ((ar'.set (ncr.toNat + 3 + k.toNat)
                     tl[k.toNat]).set (ncr.toNat + 3 + k.toNat + 1) tl[k.toNat + 1]) ⋆
                     array (t := i32) tl_p tl ⋆ R) m2 := by
                   rw [Watch.array32_set_pair ar_p ar' hpair_ar, Watch.array32_focus_pair tl_p tl
-                    hpair_tl, ← ha_tl]; framecalc using hm2
+                    hpair_tl, ← ha_tl]; fperm hm2
                 have hstep := arenaCopy_set2 hl' (by pruned_omega) hk1 htl_bd hpfx' hcp'
                 rw [← cw_get_eq tl (by pruned_omega), ← cw_get_eq tl hpair_tl] at hstep
                 sym => fsteps_nogrp; ftactic =>
@@ -1129,11 +1134,12 @@ private theorem phase3_jm_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
           (sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat <
           sb3.length)
       dsimp only at hset_ro; rw [← hro_nat, ← he1, ← hs3] at hset_ro
+      rename_i pk_h _ hm'
       refine hLj (j + 1#32, _) _ (by dsimp only; rw [hj1]; omega)
         ⟨by rw [hj1]; omega,
           hset_ro, fun q hq => by
             rw [List.getElem?_set_ne (by rw [hro_nat]; have := hro_p3.2.1; omega), hhdr3 q hq],
-          by framecalc⟩
+          by rw [pk_h] at hm'; fperm! hm'⟩
   · intro Jm hJm
     sym =>
       fsteps_nogrp
@@ -1161,9 +1167,10 @@ private theorem phase3_jm_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                 (sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat <
                 sb2.length)
             dsimp only at hset_po; rw [← hpp_nat, he1.symm, ← hs2] at hset_po
+            rename_i pk_h _ hm'
             refine hJm _ _ ⟨hset_po, fun q hq => by
               rw [List.getElem?_set_ne (by omega), hhdr q hq],
-              by framecalc⟩
+              by rw [pk_h] at hm'; fperm! hm'⟩
       · ftactic => exact hJm sb2 m2 ⟨hinv2, hhdr, hm2⟩
 
 private theorem phase3_inner_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1214,8 +1221,9 @@ private theorem phase3_inner_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       have hfin' : Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat (cur - 1#32).toNat ar
           (sb2.set (2 * sc.toNat + (cur.toNat - 1)) mn) := by
         rw [hcur1]; simpa [BitVec.ofNat_toNat] using hfin
+      rename_i pk_h _ hm'
       refine hL (cur - 1#32, _) _ (by dsimp only; rw [hcur1]; pruned_omega)
-        ⟨hfin', by framecalc⟩
+        ⟨hfin', by rw [pk_h] at hm'; fperm! hm'⟩
 
 public theorem phase3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {sb_p : Val i64} {sb ar : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -1372,7 +1380,7 @@ public theorem phase4_unwatch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (h.set_wusable wu_cur).flags = h.flags), (by cases h; rfl :
       (h.set_wusable wu_cur).arena = h.arena)] at hm_c; clear hm1
     sym => fsteps_nogrp; ftactic =>
-      refine cw_unwatch_call st1 hu (by framecalc) (by assumption)
+      refine cw_unwatch_call st1 hu (by fperm) (by assumption)
         fun wu' vs2 m2 st2 h2a h2r h2s hm2 => ?_
       sym => fsteps_nogrp; ftactic =>
         exact hL (j + 1#32, h.set_wusable wu', vs2) m2 (by dsimp only; rw [hj1]; omega)

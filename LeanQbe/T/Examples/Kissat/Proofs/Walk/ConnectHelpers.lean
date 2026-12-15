@@ -162,7 +162,7 @@ private theorem connect_loop1_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             fsteps_nogrp
                             ftactic =>
                               exact ⟨trc1, htrc1l.trans htrcJ,
-                                by unfold L1TrcMem; exact by framecalc using hm1s⟩)
+                                by unfold L1TrcMem; fperm hm1s⟩)
                         (fun _ _ => by
                           sym =>
                             fsteps_nogrp
@@ -231,7 +231,7 @@ private theorem connect_loop1_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           fsteps_nogrp
                           ftactic =>
                             exact ⟨trc2, htrc2l.trans htrc1,
-                              by unfold L1BinMem; exact by framecalc using hm2s⟩)
+                              by unfold L1BinMem; fperm hm2s⟩)
                       (fun _ _ => by
                         sym =>
                           fsteps_nogrp
@@ -253,7 +253,7 @@ private theorem connect_loop1_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨trc1, htrc1l.trans htrcL,
-                      by unfold L1BinMem; exact by framecalc using hm1s⟩)
+                      by unfold L1BinMem; fperm hm1s⟩)
               (fun _ _ => by
                 sym =>
                   fsteps_nogrp
@@ -348,7 +348,7 @@ private theorem l1Full_to_scr {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     (array (t := i32) p_scr scr ⋆
       (array (t := i8) p_vals vals ⋆ array (t := i32) p_arena arena ⋆
         array (t := i8) p_wvals wvals ⋆ array (t := i32) p_trc trc ⋆ R0)) m := by
-  unfold L1FullMem at hm; exact by framecalc using hm
+  unfold L1FullMem at hm; fperm hm
 
 private theorem l1Full_of_scr {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     {vals wvals : List (BitVec 8)} {arena trc scr : List (BitVec 32)}
@@ -357,7 +357,7 @@ private theorem l1Full_of_scr {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
       (array (t := i8) p_vals vals ⋆ array (t := i32) p_arena arena ⋆
         array (t := i8) p_wvals wvals ⋆ array (t := i32) p_trc trc ⋆ R0)) m) :
     L1FullMem p_vals p_arena p_wvals p_trc p_scr vals wvals arena trc scr R0 m := by
-  unfold L1FullMem; exact by framecalc using hm
+  unfold L1FullMem; fperm hm
 
 private theorem l1Full_to_bin {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     {vals wvals : List (BitVec 8)} {arena trc scr : List (BitVec 32)}
@@ -365,7 +365,7 @@ private theorem l1Full_to_bin {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     (hm : L1FullMem p_vals p_arena p_wvals p_trc p_scr vals wvals arena trc scr R0 m) :
     L1BinMem p_vals p_wvals p_trc vals wvals trc
       (array (t := i32) p_arena arena ⋆ array (t := i32) p_scr scr ⋆ R0) m := by
-  unfold L1FullMem at hm; unfold L1BinMem; exact by framecalc using hm
+  unfold L1FullMem at hm; unfold L1BinMem; fperm hm
 
 private theorem l1Full_of_bin {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     {vals wvals : List (BitVec 8)} {arena trc scr : List (BitVec 32)}
@@ -373,7 +373,7 @@ private theorem l1Full_of_bin {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     (hm : L1BinMem p_vals p_wvals p_trc vals wvals trc
       (array (t := i32) p_arena arena ⋆ array (t := i32) p_scr scr ⋆ R0) m) :
     L1FullMem p_vals p_arena p_wvals p_trc p_scr vals wvals arena trc scr R0 m := by
-  unfold L1BinMem at hm; unfold L1FullMem; exact by framecalc using hm
+  unfold L1BinMem at hm; unfold L1FullMem; fperm hm
 
 private theorem l1Full_to_trc {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     {vals wvals : List (BitVec 8)} {arena trc scr : List (BitVec 32)}
@@ -381,7 +381,7 @@ private theorem l1Full_to_trc {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     (hm : L1FullMem p_vals p_arena p_wvals p_trc p_scr vals wvals arena trc scr R0 m) :
     L1TrcMem p_vals p_arena p_wvals p_trc vals wvals arena trc
       (array (t := i32) p_scr scr ⋆ R0) m := by
-  unfold L1FullMem at hm; unfold L1TrcMem; exact by framecalc using hm
+  unfold L1FullMem at hm; unfold L1TrcMem; fperm hm
 
 private theorem l1Full_of_trc {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     {vals wvals : List (BitVec 8)} {arena trc scr : List (BitVec 32)}
@@ -389,7 +389,7 @@ private theorem l1Full_of_trc {p_vals p_arena p_wvals p_trc p_scr : BitVec 64}
     (hm : L1TrcMem p_vals p_arena p_wvals p_trc vals wvals arena trc
       (array (t := i32) p_scr scr ⋆ R0) m) :
     L1FullMem p_vals p_arena p_wvals p_trc p_scr vals wvals arena trc scr R0 m := by
-  unfold L1TrcMem at hm; unfold L1FullMem; exact by framecalc using hm
+  unfold L1TrcMem at hm; unfold L1FullMem; fperm hm
 
 private theorem connect_loop1_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ncl two_v alen_bv p_vals p_wvals p_arena p_scr p_trc : BitVec 64}
@@ -492,7 +492,7 @@ private theorem connect_loop1_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   ftactic =>
                                     rename_i _ pk hpk hpkl hmpk
                                     refine ⟨pk, by omega, ?_, hulen_le,
-                                      l1Full_of_scr (by framecalc using hmpk)⟩
+                                      l1Full_of_scr (by fperm hmpk)⟩
                                     rw [hpk]
                                     exact walkScrPrefixPres_trans hpre2
                                       (walkScrPrefixPres_set_ge (by omega)))
@@ -503,18 +503,16 @@ private theorem connect_loop1_core_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                       have hult : ulen.toNat < ncl.toNat := by assumption
                                       rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 hpk2l hm2
                                       refine ⟨pk2, by omega, ?_, by bv_omega,
-                                        l1Full_of_scr (by framecalc using hm2)⟩
+                                        l1Full_of_scr (by fperm hm2)⟩
                                       rw [hpk2, hpk1]
                                       exact walkScrPrefixPres_trans hpre_sat
                                         (walkScrPrefixPres_trans
                                           (walkScrPrefixPres_set_ge (by omega))
                                           (walkScrPrefixPres_set_ge (by omega)))
                                   · ftactic =>
-                                      exact ⟨pk0, by omega, hpre_sat,
-                                        by framecalc using hmsat⟩
+                                      exact ⟨pk0, by omega, hpre_sat, by fperm hmsat⟩
                                   · ftactic =>
-                                      exact ⟨pk0, by omega, hpre_sat,
-                                        by framecalc using hmsat⟩)))
+                                      exact ⟨pk0, by omega, hpre_sat, by fperm hmsat⟩)))
               (fun _ hJs_sc => by
                 have hmL_scr2 := l1Full_to_scr hmL
                 sym =>
@@ -564,9 +562,9 @@ public theorem connect_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (R0 := Eq (h.At hp) ⋆ array (t := i32) h.wsort vs.wsort ⋆
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆ R)
     hsc hal_lt hcv_le hal_le hncl_le h5ncl hvals_len har_len hwv_len htrc_len hscr_len h2cv ?_ ?_
-  · unfold ConnectMem at hm; unfold L1FullMem; exact by framecalc using hm
+  · unfold ConnectMem at hm; unfold L1FullMem; fperm hm
   · intro ulen cb trc1 scr1 m1 htrc1 hscr1 hpre1 hulen hm1
     refine hrest ulen cb trc1 scr1 m1 htrc1 hscr1 hpre1 hulen ?_
-    unfold L1FullMem at hm1; unfold ConnectMem; exact by framecalc using hm1
+    unfold L1FullMem at hm1; unfold ConnectMem; fperm hm1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

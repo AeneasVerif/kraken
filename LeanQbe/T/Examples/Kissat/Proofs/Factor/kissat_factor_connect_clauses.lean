@@ -450,8 +450,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hc3_mem : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
       array (t := i8) h.values vs3.values ⋆
       array (t := i32) h.work_stk1 vs3.work_stk1 ⋆ R3) m2 := by
-    simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr] at hm2_carve
-    fperm hm2_carve
+    simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr] at hm2_carve; fperm hm2_carve
   have hNextCands := arenaNextArr_of_spec connCandsArrs hNext
   have har_v : vs3.arena.length = h.arena_cap.toNat := by
     rw [← hcap_eq]; exact hc3.hlen .arena (by decide)
@@ -493,8 +492,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hnext_gt := conn_arenaNext_gt har_inv3 hp3_mem
           have hm3_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs
               (vs3.set .work_stk1 ws1_c) ⋆ R3) m3 := by
-            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
-            fperm hm3
+            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]; fperm hm3
           sym => fsteps; ftactic =>
               fcall hNextCands
               · let np := BitVec.setWidth 64 (BitVec.ofNat 32
@@ -603,8 +601,7 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
           have hm3_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs
               (vs3.set .work_stk1 ws1_c) ⋆ R3) m3 := by
-            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]
-            fperm hm3
+            simp only [connCandsArrs_eq, har_ptr, hvl_ptr, hws1_ptr, arrset_simp]; fperm hm3
           have hp3_al : p3.toNat = h.arena_len.toNat := by
             have : ¬p3.toNat < h1.arena_len.toNat := by assumption
             rw [hal_eq] at this; omega
@@ -1426,8 +1423,7 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
               fsteps_nogrp; ftactic =>
                 have hm5_pk2 : (Eq (h5.At hp) ⋆ ArrSet h5 connPruneArrs vs5 ⋆
                     connRestArrs connPruneArrs h5 vs5 R) m5 := by
-                  simp only [connPruneArrs_eq, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2]
-                  fperm hm5_unp
+                  simp only [connPruneArrs_eq, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2]; fperm hm5_unp
                 clear hm5_unp
                 fcall hNextP
                 · have hp_next_eq : (BitVec.setWidth 64 (BitVec.ofNat 32
@@ -1784,12 +1780,12 @@ private theorem conn_loop2_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hm2_inner : ConnBinInnerMem h.watch_stk h.tarjan_mark vs2.watch_stk tm2
                       (array (t := i32) h.flags vs2.flags ⋆
                         array (t := i32) h.watch_vec vs2.watch_vec ⋆ R2) m2 := by
-                    unfold ConnBinInnerMem; framecalc using hm2
+                    unfold ConnBinInnerMem; fperm hm2
                   fsplit_wp (conn_loop2_inner_wp hc2.hbd hcv_eq hmv_eq hwcap_eq hnl_eq hi2_lt htm0_v
                     htm2_len hws_v h_obd hwlen_le hslice hoff_n hoff_cnt hm2_inner)
                   intro tm_out m_out htm_out hm_out
                   exact hJs1 () m_out ⟨tm_out, htm_out, by rw [hi2_1]; omega,
-                    by unfold ConnBinInnerMem at hm_out; framecalc using hm_out⟩
+                    by unfold ConnBinInnerMem at hm_out; fperm hm_out⟩
               all_goals ftactic =>
                 first
                 | exact hJs1 () m2 ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩
@@ -1841,9 +1837,8 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
               ArrSet (factorFlushHdr h wlen1 wu1)
                 (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs))
                 (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) ⋆ R) m1 := by
-            simp only [connZeroArrs_eq, htm_ptr, hws1_ptr] at hc1_carve
-            fperm hc1_carve
-          framecalc using hm_tmp
+            simp only [connZeroArrs_eq, htm_ptr, hws1_ptr] at hc1_carve; fperm hc1_carve
+          fperm hm_tmp
         clear hc1_carve
         fsplit_wp (conn_loop1_wp hc1.hbd hnl_eq (hc1.hlen .tarjan_mark (by decide))
           (hc1.hlen .work_stk1 (by decide)) hc1_mem)
@@ -1862,7 +1857,7 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
             (ArrSet (factorFlushHdr h wlen1 wu1)
               (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs))
               (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) ⋆ R)) m1'
-          framecalc using hm1'
+          fperm hm1'
         have hc2 := hc1.after_tm_ws1 htm_len hws1_len hm1_pk
         clear hm1' hm1_pk htm_len hws1_len hc1
         have hc2_carve := hc2.carve connBinArrs connBinArrs_sub connBinArrs_nodup
@@ -1908,7 +1903,7 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
                   .tarjan_mark tm').set .work_stk1 ws1') ⋆ R) m1' := by
             simp only [connBinArrs_eq, hfl_ptr, hvl_ptr, hwv_ptr, hws_ptr, htm_ptr] at hc2_carve
             fperm hc2_carve
-          framecalc using hm_tmp
+          fperm hm_tmp
         clear hc2_carve
         fsplit_wp (conn_loop2_wp hc2 rfl rfl rfl hnl_eq hc2_mem)
         intro i2_end tm2 m2 htm2_len hm2
@@ -1940,7 +1935,7 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
               (factorConnectArrs.filter fun x => decide (x ∉ connBinArrs))
               (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
                 .tarjan_mark tm').set .work_stk1 ws1') ⋆ R)) m2
-          framecalc using hm2
+          fperm hm2
         have hc3 := hc2.after_tm connBinArrs_sub connBinArrs_nodup (by decide) htm2_len hm2_pk
         clear hm2 hm2_pk htm2_len hc2
         have hc3_carve := hc3.carve connCandsArrs connCandsArrs_sub connCandsArrs_nodup

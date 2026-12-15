@@ -151,7 +151,7 @@ private theorem fin_mark_bt_ret1_wp {Γ : Env}
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl)
       have hmv' : finMem hp hv vs e R m_v := by
-        dsimp only [finMem]; rw [← ArrSet.congr_hdr hcv]; framecalc using hm_v
+        dsimp only [finMem]; rw [← ArrSet.congr_hdr hcv]; fperm hm_v
       refine viv_rel_markgarb_call hMark (Arg.var cref) rv (rv.refs_mem hcr0) hmv' _
         fun h1 vs1 m1 r1 hcl1 hm1 => ?_
       have hcl1' : h1.cur_level.toNat ≤ h0.cur_level.toNat := Nat.le_trans hcl1 hcl
@@ -258,7 +258,7 @@ private theorem fin_promo_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   16#32)
               have hm1' : finMem hp h { vs' with flags := fl1 } e R m1 := by
                 rw [← har_ptr] at hm1
-                exact fin_foldAF (by framecalc using hm1)
+                exact fin_foldAF (fperm% hm1)
               have r1 := viv_rel_flags (fl := fl1) r' (List.length_set ..)
               refine viv_rel_mark_added_call hMarkAdded _ r1 hm1' _ fun fl2 gu2 m2 r2 hm2 => ?_
               sym =>
@@ -378,7 +378,7 @@ private theorem fin_sub_glue_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
                 hsin
                 (by rw [hget]; exact bv32_and_or_mask _ _ _ _ _ (by decide) (by decide))
                 (by rw [hget]; exact bv32_and_or_mask _ _ _ _ _ (by decide) (by decide))
-                (by framecalc using hmn)
+                (fperm% hmn)
           · ftactic => exact hback
     all_goals ftactic => exact hback
 
@@ -451,7 +451,7 @@ private theorem fin_sub_flags_wp {Γ : Env}
         have hm3 : finMem hp h3 vs e R mm := by
           have hmn' : (Eq (h3.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
               (array64 (hp - 2304#64) e ⋆ ArrSet h0 finRestA vs ⋆ R)) mm := by
-            framecalc using hmn
+            fperm hmn
           have hf := fin_foldA hmn'
           rw [ArrSet.congr_hdr (r.cfg.trans hc3)] at hf
           exact hf
@@ -462,7 +462,7 @@ private theorem fin_sub_flags_wp {Γ : Env}
   · dsimp only [dfv]
     sym =>
       fsteps_nogrp
-      · ftactic => exact ⟨h.num_redundant - 1#64, by framecalc⟩
+      · ftactic => exact ⟨h.num_redundant - 1#64, by fperm⟩
       · ftactic => exact ⟨h.num_redundant, hm⟩
 
 private noncomputable def finSubBranchExpr
@@ -559,7 +559,7 @@ private theorem fin_sub_branch_wp {Γ : Env}
                     rw [hu.1.refs, ← r1.refs]; exact hsin
                   refine fin_sub_flags_wp hMarkAdded hu.1 hcl1 hsin2 ((hu.2 _ hsin).1.trans hsng)
                     ?_ hJ26
-                  rw [fin_rest_set]; framecalc using hmn
+                  rw [fin_rest_set]; fperm hmn
               · ftactic => rfl
     · ftactic => exact hback
 
@@ -935,7 +935,7 @@ public theorem kissat_vivify_finish_wp (Γ : Env)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl)
       have hmp : finMem hp hpre vs ext R mm := by
-        dsimp only [finMem]; rw [← ArrSet.congr_hdr hcpre]; framecalc using hmpre
+        dsimp only [finMem]; rw [← ArrSet.congr_hdr hcpre]; fperm hmpre
       clear hmpre hm
       refine wp_join_group (ts := [i32, .bool])
         (fun (olen, has_ded, ()) m1 => ∃ (h1 : FullHdr) (vs1 : ArrVals),
