@@ -75,7 +75,7 @@ def proveDecideAnd3 (g : MVarId) : MetaM Bool := do
   catch _ => s.restore; return false
 
 private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
-    (ext? : Option Name := none) : MetaM (Option MVarId) := g.withContext do
+    (ext? : Option Name := none) : MetaM (Option (FVarId × MVarId)) := g.withContext do
   let thms ← (Elab.Tactic.simpOnlyBuiltins ++ consts).foldlM (·.addConst ·) ({} : SimpTheorems)
   let mut allThms : Array SimpTheorems := #[thms]
   let mut sps : Simp.SimprocsArray := #[]
@@ -84,19 +84,50 @@ private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
     if let some pExt ← Simp.getSimprocExtension? extNm then sps := sps.push (← pExt.getSimprocs)
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := allThms)
     (congrTheorems := ← getSimpCongrTheorems)
-  try
-    match ← simpGoal g ctx sps (simplifyTarget := false) (fvarIdsToSimp := #[fv]) with
-    | (none, _) => return none
-    | (some (_, g1), _) => return some g1
-  catch _ => return some g
+  try return (← simpLocalDecl g fv ctx sps).1 catch _ => return some (fv, g)
+
+/-- Close `g` (`: Prop`) in `O(1)` if `fv` is directly contradictory (`False`, `true = false` /
+`false = true`, `a ≠ a`, or `¬ True`) without scanning `lctx` via `contradictionCore`. -/
+def tryCloseFVarContra (g : MVarId) (fv : FVarId) : MetaM Bool := g.withContext do
+  let ty := (← instantiateMVars (← fv.getType)).consumeMData
+  let tgt ← instantiateMVars (← g.getType)
+  let hc := Expr.fvar fv
+  let close (pf : Lean.Expr) : MetaM Bool := do
+    g.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pf); pure true
+  if ty.isConstOf ``False then close hc
+  else if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).consumeMData.isConstOf ``Bool then
+    let la := (ty.getArg! 1).consumeMData; let ra := (ty.getArg! 2).consumeMData
+    if (la.isConstOf ``Bool.true && ra.isConstOf ``Bool.false) ||
+       (la.isConstOf ``Bool.false && ra.isConstOf ``Bool.true) then
+      g.assign (mkApp4 (mkConst ``Bool.noConfusion [Level.zero]) tgt la ra hc); pure true
+    else pure false
+  else if ty.not?.map (·.consumeMData) == some (mkConst ``True) then
+    close (mkApp hc (mkConst ``True.intro))
+  else
+    let neArgs? :=
+      if ty.isAppOfArity ``Ne 3 then some (ty.getArg! 1, ty.getArg! 2)
+      else match ty.not? with
+        | some e =>
+          let e := e.consumeMData
+          if e.isAppOfArity ``Eq 3 then some (e.getArg! 1, e.getArg! 2) else none
+        | none => none
+    match neArgs? with
+    | some (la, ra) =>
+      let same ← if la == ra then pure true
+        else withNewMCtxDepth <|
+          if !la.hasFVar && !ra.hasFVar && !la.hasMVar && !ra.hasMVar then
+            withDefault (isDefEq la ra)
+          else withReducible (isDefEq la ra)
+      if same then close (mkApp hc (← mkEqRefl la)) else pure false
+    | none => pure false
 
 /-- Intro `hc`, normalize `jnz` condition with `bv_c0`, and optionally prune dead branch. -/
 def processJnzArm (pruneJnz : Bool) (arm : MVarId) : TacticM (Option MVarId) := do
   let (hcId, arm') ← arm.intro `hc
-  let some arm1 ← simpFVarOnly arm' hcId jnzSimpConsts (some `bv_c0) | return none
+  let some (hcId1, arm1) ← simpFVarOnly arm' hcId jnzSimpConsts (some `bv_c0) | return none
   setGoals [arm1]
   if pruneJnz then
-    if ← arm1.contradictionCore {} then setGoals []; return none
+    if ← tryCloseFVarContra arm1 hcId1 then setGoals []; return none
     let sPrune ← saveState
     try
       setGoals [← arm1.exfalso]
@@ -105,16 +136,19 @@ def processJnzArm (pruneJnz : Bool) (arm : MVarId) : TacticM (Option MVarId) := 
     catch _ => sPrune.restore
   return (← getUnsolvedGoals).head?
 
-private def clearStaleMem (m0 : Lean.Expr) : TacticM Unit := withMainContext do
-  let .fvar mId := m0 | return
-  for d in (← getLCtx).decls.toArray.reverse do
+private def clearStaleMem (g0 : MVarId) (m0 : Lean.Expr) : MetaM MVarId := do
+  let .fvar mId := m0 | return g0
+  let mut g := g0
+  let decls ← g.withContext do return (← getLCtx).decls.toArray.reverse
+  for d in decls do
     let some d := d | continue
-    let t ← instantiateMVars d.type
-    if t.isAppOf ``Std.ExtHashMap.sep && t.appArg! == m0 then
-      try liftMetaTactic1 fun g => some <$> g.clear d.fvarId catch _ => pure ()
-  try liftMetaTactic1 fun g => some <$> g.clear mId catch _ => pure ()
+    let isStale ← g.withContext do
+      let t ← instantiateMVars d.type
+      return t.isAppOf ``Std.ExtHashMap.sep && t.appArg! == m0
+    if isStale then g ← g.tryClear d.fvarId
+  g.tryClear mId
 
-private def findJoinHyp (jId : FVarId) : TacticM (Option Lean.Expr) := withMainContext do
+private def findJoinHyp (g : MVarId) (jId : FVarId) : MetaM (Option Lean.Expr) := g.withContext do
   for d in (← getLCtx).decls.toArray.reverse do
     let some d := d | continue
     let ok ← forallTelescopeReducing d.type fun xs concl => do
@@ -135,56 +169,56 @@ private def findJoinHyp (jId : FVarId) : TacticM (Option Lean.Expr) := withMainC
     if ok then return some d.toExpr
   return none
 
-private def tryReclaimStackalloc (g : MVarId) (ty : Lean.Expr) : TacticM Bool := g.withContext do
-  unless ty.isAppOfArity ``Exists 2 do return false
-  let .lam _ _ body _ := ty.getArg! 1 | return false
-  unless body.isAppOfArity ``And 2 do return false
-  let sepApp := body.getArg! 0
-  unless sepApp.getAppFn.isConstOf ``Std.ExtHashMap.sep && sepApp.getAppNumArgs ≥ 3 do
-    return false
-  let regApp := sepApp.getArg! (sepApp.getAppNumArgs - 2)
-  let mOut := sepApp.getArg! (sepApp.getAppNumArgs - 1)
-  unless regApp.isAppOfArity ``LeanQbe.T.region 2 do return false
-  let p := regApp.getArg! 0
-  let size := regApp.getArg! 1
-  for d in (← getLCtx).decls.toArray.reverse do
-    let some d := d | continue
-    if d.isImplementationDetail then continue
-    let dTy ← instantiateMVars d.type
-    unless dTy.getAppFn.isConstOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3 do continue
-    let dMem := dTy.getArg! (dTy.getAppNumArgs - 1)
-    unless ← withNewMCtxDepth (withReducible (isDefEq dMem mOut)) do continue
-    let lhs := dTy.getArg! (dTy.getAppNumArgs - 3)
-    unless lhs.isAppOfArity ``LeanQbe.T.bytes 2 do continue
-    let p' := lhs.getArg! 0
-    let bs := lhs.getArg! 1
-    unless ← withNewMCtxDepth (withDefault (isDefEq p' p)) do continue
-    let lenProp ← mkEq (← mkAppM ``List.length #[bs]) size
-    let mut hlen? : Option Lean.Expr := none
-    for dl in (← getLCtx).decls.toArray.reverse do
-      let some dl := dl | continue
-      if dl.isImplementationDetail then continue
-      if ← withNewMCtxDepth (withDefault (isDefEq (← instantiateMVars dl.type) lenProp)) then
-        hlen? := some dl.toExpr; break
-    let some hlen := hlen? | continue
-    let s ← saveState
-    try
-      let pf ← mkAppM ``FC.Head.reclaim_stackalloc_of_framed #[d.toExpr, hlen]
-      let [gCont] ← g.apply pf | s.restore; continue
-      let (_, gCont') ← gCont.intro `m'
-      let (_, gCont'') ← gCont'.intro `hm'
-      setGoals [gCont'']
-      return true
-    catch _ => s.restore
-  return false
+private def tryReclaimStackalloc (g : MVarId) (ty : Lean.Expr) : MetaM (Option MVarId) :=
+  g.withContext do
+    unless ty.isAppOfArity ``Exists 2 do return none
+    let .lam _ _ body _ := ty.getArg! 1 | return none
+    unless body.isAppOfArity ``And 2 do return none
+    let sepApp := body.getArg! 0
+    unless sepApp.getAppFn.isConstOf ``Std.ExtHashMap.sep && sepApp.getAppNumArgs ≥ 3 do
+      return none
+    let regApp := sepApp.getArg! (sepApp.getAppNumArgs - 2)
+    let mOut := sepApp.getArg! (sepApp.getAppNumArgs - 1)
+    unless regApp.isAppOfArity ``LeanQbe.T.region 2 do return none
+    let p := regApp.getArg! 0
+    let size := regApp.getArg! 1
+    for d in (← getLCtx).decls.toArray.reverse do
+      let some d := d | continue
+      if d.isImplementationDetail then continue
+      let dTy ← instantiateMVars d.type
+      unless dTy.getAppFn.isConstOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3 do continue
+      let dMem := dTy.getArg! (dTy.getAppNumArgs - 1)
+      unless ← withNewMCtxDepth (withReducible (isDefEq dMem mOut)) do continue
+      let lhs := dTy.getArg! (dTy.getAppNumArgs - 3)
+      unless lhs.isAppOfArity ``LeanQbe.T.bytes 2 do continue
+      let p' := lhs.getArg! 0
+      let bs := lhs.getArg! 1
+      unless ← withNewMCtxDepth (withDefault (isDefEq p' p)) do continue
+      let lenProp ← mkEq (← mkAppM ``List.length #[bs]) size
+      let mut hlen? : Option Lean.Expr := none
+      for dl in (← getLCtx).decls.toArray.reverse do
+        let some dl := dl | continue
+        if dl.isImplementationDetail then continue
+        if ← withNewMCtxDepth (withDefault (isDefEq (← instantiateMVars dl.type) lenProp)) then
+          hlen? := some dl.toExpr; break
+      let some hlen := hlen? | continue
+      let s ← saveState
+      try
+        let pf ← mkAppM ``FC.Head.reclaim_stackalloc_of_framed #[d.toExpr, hlen]
+        let [gCont] ← g.apply pf | s.restore; continue
+        let (_, gCont') ← gCont.intro `m'
+        let (_, gCont'') ← gCont'.intro `hm'
+        return some gCont''
+      catch _ => s.restore
+    return none
 
-/-- Single `O(1)` symbolic-execution step on the main goal (zero `MVarId.change` on straight-line
-`let_` / `load` / `store` / `jnz` / `jump` / `ret` / `exit` steps). -/
-def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMainContext do
-  let g ← getMainGoal
-  let ty0 ← instantiateMVars (← g.getType)
-  let ty := ty0.consumeMData.headBeta.consumeMData
-  -- 1. Strip `a ≤ b ∧ P` goals automatically
+private def mkValsRefl (ts args : Lean.Expr) : Lean.Expr × Lean.Expr :=
+  let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) ts args)
+  let tupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
+    (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) ts
+  (vs, FC.Head.mkRefl0 tupTy vs)
+
+private def stepPreWpMeta (g : MVarId) (ty : Lean.Expr) : MetaM (Option MVarId) := g.withContext do
   if ty.isAppOfArity ``And 2 then
     let lhs := (ty.getArg! 0).consumeMData.headBeta
     if lhs.isAppOfArity ``LE.le 4 && (lhs.getArg! 0).consumeMData.isConstOf ``Nat then
@@ -193,30 +227,48 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
         let hp ← mkFreshExprSyntheticOpaqueMVar rhs
         g.assign (Lean.mkAppN (Lean.mkConst ``FC.Head.head_strip_le)
           #[lhs.getArg! 2, lhs.getArg! 3, rhs, hlePf, hp])
-        setGoals [hp.mvarId!]
-        return .progressed
-    return .stuck
-  -- 2. Unfold `Func.wp` / `Func.wpRo` / `Func.wpRoInd` WITHOUT calling `c0_let_simp`
-  if ty.isAppOf ``LeanQbe.T.Func.wp && ty.getAppNumArgs ≥ 4 then
-    let arg3 := (ty.getArg! 3).consumeMData
-    if arg3.isAppOfArity ``LeanQbe.T.Fn.body 1 then
-      if let some fnC := arg3.appArg!.consumeMData.getAppFn.constName? then
-        let thms ← ({} : SimpTheorems).addDeclToUnfold fnC
-        let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
-          (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
-        dsimpLocation ctx #[] (.targets #[] true)
-        return .progressed
-    let some c := arg3.getAppFn.constName? | return .stuck
-    unfoldTarget ``LeanQbe.T.Func.wp; unfoldTarget c
-    return .progressed
-  if ty.isAppOf ``LeanQbe.T.Func.wpRo && ty.getAppNumArgs ≥ 5 then
-    let some c := (ty.getArg! 4).consumeMData.getAppFn.constName? | return .stuck
-    unfoldTarget ``LeanQbe.T.Func.wpRo; unfoldTarget c
-    return .progressed
-  if ty.isAppOf ``LeanQbe.T.Func.wpRoInd && ty.getAppNumArgs ≥ 6 then
-    let some c := (ty.getArg! 5).consumeMData.getAppFn.constName? | return .stuck
-    unfoldTarget ``LeanQbe.T.Func.wpRoInd; unfoldTarget c
-    return .progressed
+        return some hp.mvarId!
+    return none
+  let fnIdx? :=
+    if ty.isAppOf ``LeanQbe.T.Func.wp && ty.getAppNumArgs ≥ 4 then some (``LeanQbe.T.Func.wp, 3)
+    else if ty.isAppOf ``LeanQbe.T.Func.wpRo && ty.getAppNumArgs ≥ 5 then
+      some (``LeanQbe.T.Func.wpRo, 4)
+    else if ty.isAppOf ``LeanQbe.T.Func.wpRoInd && ty.getAppNumArgs ≥ 6 then
+      some (``LeanQbe.T.Func.wpRoInd, 5)
+    else none
+  let some (fnNm, idx) := fnIdx? | return none
+  let arg := (ty.getArg! idx).consumeMData
+  if idx == 3 && arg.isAppOfArity ``LeanQbe.T.Fn.body 1 then
+    if let some fnC := arg.appArg!.consumeMData.getAppFn.constName? then
+      let thms ← ({} : SimpTheorems).addDeclToUnfold fnC
+      let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
+        (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+      return (← dsimpGoal g ctx #[] (simplifyTarget := true)).1
+  let some c := arg.getAppFn.constName? | return none
+  let g1 ← Meta.unfoldTarget g fnNm
+  return some (← Meta.unfoldTarget g1 c)
+
+private def finishStoreMeta (hk : MVarId) (m : Lean.Expr) : MetaM (List MVarId) := do
+  let (_, hk') ← hk.intro `m
+  let (hMemId, hk'') ← hk'.intro `hm
+  let hasEmp ← hk''.withContext do
+    let hmTy ← instantiateMVars (← hMemId.getType)
+    return hmTy.isAppOf ``Std.ExtHashMap.sep &&
+      (FC.Head.sepClauses hmTy.appFn!).any (·.consumeMData.isConstOf ``Std.ExtHashMap.emp)
+  if hasEmp then
+    match ← simpFVarOnly hk'' hMemId [``Std.ExtHashMap.sep_emp] with
+    | some (_, hk''') => return [← clearStaleMem hk''' m]
+    | none => return []
+  return [← clearStaleMem hk'' m]
+
+/-- Single `O(1)` symbolic-execution step on the main goal (zero `MVarId.change` on straight-line
+`let_` / `load` / `store` / `jnz` / `jump` / `ret` / `exit` steps). -/
+def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMainContext do
+  let g ← getMainGoal
+  let ty := (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+  -- 1-2. Strip closed `a ≤ b ∧ P` or unfold `Func.wp` / `wpRo` / `wpRoInd`
+  if let some g' ← stepPreWpMeta g ty then
+    setGoals [g']; return .progressed
   -- 3. Dispatch on head constructor of `wp Γ Q X e m`
   if ty.isAppOfArity ``LeanQbe.T.wp 6 then
     let wpArgs := ty.getAppArgs
@@ -260,18 +312,7 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
           FC.Head.mkRefl0 (FC.Head.mkValTy t) val,
           FC.Head.mkRefl0 (FC.Head.mkBvTy (mkNatLit 64)) addr]
       match ← memSolve false hs addr cfg.useBound with
-      | .ok () =>
-        let (_, hk') ← hk.intro `m
-        let (hMemId, hk'') ← hk'.intro `hm
-        setGoals [hk'']
-        let hasEmp ← hk''.withContext do
-          let hmTy ← instantiateMVars (← hMemId.getType)
-          return hmTy.isAppOf ``Std.ExtHashMap.sep &&
-            (FC.Head.sepClauses hmTy.appFn!).any (·.consumeMData.isConstOf ``Std.ExtHashMap.emp)
-        if hasEmp then
-          setGoals ((← simpFVarOnly hk'' hMemId [``Std.ExtHashMap.sep_emp]).toList)
-        clearStaleMem m
-        return .progressed
+      | .ok () => setGoals (← finishStoreMeta hk m); return .progressed
       | .error msg => s.restore; return .memFailed msg
     | some ``LeanQbe.T.Expr.jnz =>
       if !cfg.splitJnz || e.getAppNumArgs != 6 then return .stuck
@@ -279,40 +320,30 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       let vc := FC.Head.reduceArgVal (Lean.mkConst ``LeanQbe.T.Ty.bool) c
       let (h1, h2) ← FC.Head.assignHead2 g ``FC.Head.head_wp_jnz
         #[Γ, rs, Q, X, m, c, vc, e1, e2, FC.Head.mkRefl0 (Lean.mkConst ``Bool) vc]
-      let mut out : Array MVarId := #[]
-      if let some a1 ← processJnzArm cfg.pruneJnz h1 then out := out.push a1
-      if let some a2 ← processJnzArm cfg.pruneJnz h2 then out := out.push a2
-      setGoals out.toList
+      setGoals ((← processJnzArm cfg.pruneJnz h1).toList ++
+        (← processJnzArm cfg.pruneJnz h2).toList)
       return .progressed
     | some ``LeanQbe.T.Expr.jump =>
       if e.getAppNumArgs != 6 then return .stuck
       let ts := e.getArg! 3; let L := e.getArg! 4; let args := e.getArg! 5
       let L' := FC.Head.reduceSmall L
-      let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) ts args)
-      let contTy := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Cont) ts
-      let tupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
-        (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) ts
+      let (vs, hvs) := mkValsRefl ts args
       let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_jump
         #[Γ, rs, Q, X, m, ts, L, L', args, vs,
-          FC.Head.mkRefl0 contTy L', FC.Head.mkRefl0 tupTy vs]
+          FC.Head.mkRefl0 (Lean.mkApp (Lean.mkConst ``LeanQbe.T.Cont) ts) L', hvs]
       setGoals [hk]; return .progressed
     | some ``LeanQbe.T.Expr.ret =>
       if e.getAppNumArgs != 4 then return .stuck
       let args := e.getArg! 3
-      let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) rs args)
-      let tupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
-        (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) rs
-      let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_ret
-        #[Γ, rs, Q, X, m, args, vs, FC.Head.mkRefl0 tupTy vs]
+      let (vs, hvs) := mkValsRefl rs args
+      let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_ret #[Γ, rs, Q, X, m, args, vs, hvs]
       setGoals [hk]; return .progressed
     | some ``LeanQbe.T.Expr.exit =>
       if e.getAppNumArgs != 6 then return .stuck
       let f := e.getArg! 3; let as := e.getArg! 4; let args := e.getArg! 5
-      let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) as args)
-      let tupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
-        (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) as
+      let (vs, hvs) := mkValsRefl as args
       let hk ← FC.Head.assignHead1 g ``FC.Head.head_wp_exit
-        #[Γ, rs, Q, X, m, as, f, args, vs, FC.Head.mkRefl0 tupTy vs]
+        #[Γ, rs, Q, X, m, as, f, args, vs, hvs]
       setGoals [hk]; return .progressed
     | some ``LeanQbe.T.Expr.stackalloc =>
       if e.getAppNumArgs != 8 then return .stuck
@@ -341,10 +372,10 @@ def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := withMa
       return .stuck
     | _ => return .stuck
   -- 4. Unfold join-continuation hypothesis `hJ` or auto-reclaim `stackalloc` `done`
-  if ← tryReclaimStackalloc g ty then
-    return .progressed
+  if let some gCont ← tryReclaimStackalloc g ty then
+    setGoals [gCont]; return .progressed
   if let .fvar jId := (FC.Head.reduceSmall ty.getAppFn).consumeMData then
-    if let some h ← findJoinHyp jId then
+    if let some h ← findJoinHyp g jId then
       let s ← saveState
       try let gs ← g.apply h; setGoals gs; return .progressed
       catch _ => s.restore; return .stuck
@@ -408,22 +439,15 @@ private def runHeadSplit (useBound : Bool := true) : TacticM Unit :=
     let _ ← headStepsLoop { unrollGroup := false, splitJnz := false, useBound } 2000
     let _ ← headStepOnce { unrollGroup := false, splitJnz := true, pruneJnz := false, useBound }
 
-/-- Single `O(1)` head step for `Expr.call f args k`: emits `head_wp_call_ret` when `k` is a
-direct tail `Expr.ret` (simplifying `vals` cleanly for forwarding wrappers), else `head_wp_call`. -/
-def stepCallHead : TacticM Bool := withMainContext do
-  let g ← FC.Head.normStoppedGoal (← getMainGoal)
-  replaceMainGoal [g]
+private def stepCallHeadMeta (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   let ty := (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
-  let some v := FC.Head.wpView? ty | return false
+  let some v := FC.Head.wpView? ty | return none
   let Γ := v.Γ; let rs := v.rs; let Q := v.Q; let X := v.X; let m := v.m
   let e ← FC.Head.whnfHeadExpr v.e
-  unless e.isAppOfArity ``LeanQbe.T.Expr.call 9 do return false
+  unless e.isAppOfArity ``LeanQbe.T.Expr.call 9 do return none
   let f := e.getArg! 3; let as := e.getArg! 4; let bs := e.getArg! 5
   let args := e.getArg! 6; let k := e.getArg! 7; let hint := e.getArg! 8
-  let vs := FC.Head.reduceSmall (Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.vals) as args)
-  let asTupTy := Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Tup)
-    (Lean.mkConst ``LeanQbe.T.Ty) (Lean.mkConst ``LeanQbe.T.Val) as
-  let hvs := FC.Head.mkRefl0 asTupTy vs
+  let (vs, hvs) := mkValsRefl as args
   let (callLem, callRetLem, pfx) : Name × Name × Array Lean.Expr := match v.kind, v.ro?, v.Ψ? with
     | .wpRo, some ro, _ => (`FC.Head.head_wpRo_call, `FC.Head.head_wpRo_call_ret, #[ro, Γ])
     | .wpRoInd, some ro, some Ψ =>
@@ -448,20 +472,27 @@ def stepCallHead : TacticM Bool := withMainContext do
           let lhsP ← mkLambdaFVars #[rFVar, mFVar] (Lean.mkApp2 Q retVals mFVar)
           return (outP, lhsP)
       if ← isDefEq lhsPost outPost then
-        let hk ← FC.Head.assignHead1 g callRetLem
+        return some (← FC.Head.assignHead1 g callRetLem
           (pfx ++ #[rs, Q, X, m, as, bs, hint, f, args, vs, retK, outPost, hvs,
-            FC.Head.mkRefl0 postTy outPost])
-        setGoals [hk]
-        return true
-  let hk ← FC.Head.assignHead1 g callLem (pfx ++ #[rs, Q, X, m, as, bs, hint, f, args, vs, k, hvs])
-  setGoals [hk]
-  return true
+            FC.Head.mkRefl0 postTy outPost]))
+  return some (← FC.Head.assignHead1 g callLem
+    (pfx ++ #[rs, Q, X, m, as, bs, hint, f, args, vs, k, hvs]))
 
-/-- `O(1)` head-only C0 step tactics (`c0_hstep*`, `c0_hsteps*`, `c0_hfast*`, `c0_hsplit*`). -/
-elab "c0_hstep" : tactic => do
-  unless ← headStepOnce {} do throwError "c0_hstep: no step applies"
-elab "c0_hstep_np" : tactic => do
-  unless ← headStepOnce { pruneJnz := false } do throwError "c0_hstep_np: no step applies"
+/-- Single `O(1)` head step for `Expr.call f args k`: emits `head_wp_call_ret` when `k` is a
+direct tail `Expr.ret` (simplifying `vals` cleanly for forwarding wrappers), else `head_wp_call`. -/
+def stepCallHead : TacticM Bool := do
+  let g ← FC.Head.normStoppedGoal (← getMainGoal)
+  replaceMainGoal [g]
+  match ← stepCallHeadMeta g with
+  | some hk => setGoals [hk]; return true
+  | none => return false
+
+private def headStepOrThrow (cfg : HeadStepConfig) (tag : String) : TacticM Unit := do
+  unless ← headStepOnce cfg do throwError "{tag}: no step applies"
+
+-- `O(1)` head-only C0 step tactics (`c0_hstep*`, `c0_hsteps*`, `c0_hfast*`, `c0_hsplit*`).
+elab "c0_hstep" : tactic => headStepOrThrow {} "c0_hstep"
+elab "c0_hstep_np" : tactic => headStepOrThrow { pruneJnz := false } "c0_hstep_np"
 elab "c0_hsteps" : tactic => headSteps {} 10000
 elab "c0_hsteps!" : tactic => headSteps { strictMem := true } 10000
 elab "c0_hfast" : tactic => headSteps { pruneJnz := false } 10000
@@ -469,9 +500,8 @@ elab "c0_hsteps_np" : tactic => headSteps { pruneJnz := false } 10000
 elab "c0_hsteps_nogrp" : tactic => headSteps { unrollGroup := false } 10000
 elab "c0_hfast_nogrp" : tactic => headSteps { unrollGroup := false, pruneJnz := false } 10000
 elab "c0_hsplit" : tactic => runHeadSplit true
-elab "c0_hstep_nobound" : tactic => do
-  unless ← headStepOnce { pruneJnz := false, useBound := false } do
-    throwError "c0_hstep_nobound: no step applies"
+elab "c0_hstep_nobound" : tactic =>
+  headStepOrThrow { pruneJnz := false, useBound := false } "c0_hstep_nobound"
 elab "c0_hsteps_nobound" : tactic => headSteps { useBound := false } 10000
 elab "c0_hsteps_nogrp_nobound" : tactic =>
   headSteps { unrollGroup := false, useBound := false } 10000
