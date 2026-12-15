@@ -50,8 +50,8 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
       | instr ins =>
         have hk' : k' ≤ rest.length := Nat.le_of_succ_le_succ hk
         have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k' hk'
-        simp only [List.mapIdx_cons, List.take_succ_cons, List.map_cons, List.sum_cons,
-          Kraken.LayoutSpec.size]
+        simp only [List.mapIdx_cons, List.take_succ_cons, List.map_cons, List.sum_cons]
+        dsimp only [Kraken.LayoutSpec.size]
         have hshift :
             (rest.mapIdx fun idx d =>
               ({ directive := d,
@@ -162,7 +162,9 @@ public theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
     have hpos : 0 < Host.layout.instrSize a := Host.layout.instrSize_pos a
     have hmono : Host.exe.sizeBefore (a + 1) ≤ Host.exe.sizeBefore b :=
       Host.exe.sizeBefore_mono (Nat.succ_le_of_lt hlt)
-    omega
+    have hlt' : Host.exe.sizeBefore a < Host.exe.sizeBefore b :=
+      Nat.lt_of_lt_of_le (hs1 ▸ Nat.lt_add_of_pos_right hpos) hmono
+    exact Nat.ne_of_lt hlt' hEq
   rcases Nat.lt_trichotomy i j with hlt | rfl | hgt
   · exact False.elim (hlt_contra hi hlt hsb)
   · rfl
@@ -296,10 +298,19 @@ public def ChunkPos.basePos : ChunkPos → Nat
 
 private theorem eq_zero_of_lt_one {n : Nat} (h : n < 1) : n = 0 := Nat.lt_one_iff.mp h
 
-private theorem eq_zero_or_one_of_lt_two {n : Nat} (h : n < 2) : n = 0 ∨ n = 1 := by omega
+private theorem eq_zero_or_one_of_lt_two {n : Nat} (h : n < 2) : n = 0 ∨ n = 1 := by
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ k => exact Or.inr (congrArg Nat.succ (Nat.lt_one_iff.mp (Nat.lt_of_succ_lt_succ h)))
 
 private theorem eq_zero_one_two_of_lt_three {n : Nat} (h : n < 3) :
-    n = 0 ∨ n = 1 ∨ n = 2 := by omega
+    n = 0 ∨ n = 1 ∨ n = 2 := by
+  cases n with
+  | zero => exact Or.inl rfl
+  | succ k =>
+    rcases eq_zero_or_one_of_lt_two (Nat.lt_of_succ_lt_succ h) with rfl | rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inr (Or.inr rfl)
 
 private theorem list_len_2 {α : Type} (a b : α) : [a, b].length = 2 := rfl
 private theorem list_len_3 {α : Type} (a b c : α) : [a, b, c].length = 3 := rfl
@@ -420,17 +431,21 @@ public theorem mapChunksPos_cons_ge (c : PairChunk) (rest : List PairChunk)
   | paired _ _ _ _ =>
     rw [PairChunk_orig_paired, list_len_2] at hge
     rw [PairChunk_out_paired, List.length_singleton] at hsh ⊢
-    rw [mapChunksPos_paired, ite_eq_right (by omega), ite_eq_right (by omega)]; exact hsh
+    rw [mapChunksPos_paired, ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hge)),
+      ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hge))]; exact hsh
   | paired3 _ _ _ _ _ _ =>
     rw [PairChunk_orig_paired3, list_len_3] at hge
     rw [PairChunk_out_paired3, list_len_2] at hsh ⊢
-    rw [mapChunksPos_paired3, ite_eq_right (by omega), ite_eq_right (by omega),
-      ite_eq_right (by omega)]; exact hsh
+    rw [mapChunksPos_paired3, ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hge)),
+      ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hge)),
+      ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hge))]; exact hsh
   | block orig out hb =>
     have hge2 := (pairBlock_props hb).1
     rw [PairChunk_orig_block] at hge
     rw [PairChunk_out_block] at hsh ⊢
-    rw [mapChunksPos_block, ite_eq_right (by omega), ite_eq_right (Nat.not_lt.mpr hge)]; exact hsh
+    have hpos : 0 < off := Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (by decide) hge2) hge
+    rw [mapChunksPos_block, ite_eq_right (Nat.ne_of_gt hpos), ite_eq_right (Nat.not_lt.mpr hge)]
+    exact hsh
 
 private theorem mapChunksPos_cons_succ_shift (c : PairChunk) (rest : List PairChunk) {off : Nat}
     (hge : c.orig.length ≤ off) :
@@ -452,6 +467,36 @@ public theorem mapChunksPos_past (cs : List PairChunk) (off : Nat) :
       Nat.add_sub_cancel_left, ih off]
     simp only [ChunkPos.shift, Nat.zero_add, List.flatMap_cons, List.length_append]
     rw [Nat.add_comm _ c.out.length, Nat.add_assoc]
+
+private theorem mapChunksPos_cons_lt_cases (c : PairChunk) (rest : List PairChunk)
+    {off : Nat} (hlt : off < c.orig.length) :
+    (off = 0 ∧ mapChunksPos (c :: rest) 0 0 off = .atBase 0) ∨
+    (∃ d1 d2 dp hp, c = .paired d1 d2 dp hp ∧ off = 1 ∧
+      mapChunksPos (c :: rest) 0 0 off = .inPair 0 0) ∨
+    (∃ d1 d2 d3 dp1 dp2 hp, c = .paired3 d1 d2 d3 dp1 dp2 hp ∧ off = 1 ∧
+      mapChunksPos (c :: rest) 0 0 off = .inPair3_1 0 0) ∨
+    (∃ d1 d2 d3 dp1 dp2 hp, c = .paired3 d1 d2 d3 dp1 dp2 hp ∧ off = 2 ∧
+      mapChunksPos (c :: rest) 0 0 off = .inPair3_2 0 0) ∨
+    (∃ orig out hb, c = .block orig out hb ∧ 1 ≤ off ∧ off < orig.length ∧
+      mapChunksPos (c :: rest) 0 0 off = .inBlk 0 0 off) := by
+  cases c with
+  | single d =>
+    have h0 := eq_zero_of_lt_one hlt; subst h0; exact Or.inl ⟨rfl, rfl⟩
+  | paired d1 d2 dp hp =>
+    rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
+    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inr (Or.inl ⟨d1, d2, dp, hp, rfl, rfl, rfl⟩)
+  | paired3 d1 d2 d3 dp1 dp2 hp =>
+    rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
+    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inr (Or.inr (Or.inl ⟨d1, d2, d3, dp1, dp2, hp, rfl, rfl, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨d1, d2, d3, dp1, dp2, hp, rfl, rfl, rfl⟩)))
+  | block orig out hb =>
+    rw [PairChunk_orig_block] at hlt
+    by_cases h0 : off = 0
+    · subst h0; exact Or.inl ⟨rfl, rfl⟩
+    · refine Or.inr (Or.inr (Or.inr (Or.inr ⟨orig, out, hb, rfl, Nat.pos_of_ne_zero h0, hlt, ?_⟩)))
+      rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt]
 
 public theorem mapChunksPos_atBase_spec (cs : List PairChunk) (off pIdx : Nat)
     (hoff : off < (cs.flatMap PairChunk.orig).length)
@@ -481,70 +526,51 @@ public theorem mapChunksPos_atBase_spec (cs : List PairChunk) (off pIdx : Nat)
   | nil => simp at hoff
   | cons c rest ih =>
     by_cases hlt : off < c.orig.length
-    · cases c with
-      | single d =>
-        have h0 := eq_zero_of_lt_one hlt
-        subst h0; rw [mapChunksPos_single, ite_eq_left rfl, ChunkPos.atBase.injEq] at hm; subst hm
-        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_single,
-          List.length_singleton]; exact Nat.add_pos_left Nat.zero_lt_one _,
-          0, Nat.zero_lt_succ _, rfl, ?_⟩
-        refine ⟨rfl, rfl, ?_⟩
-        rw [mapChunksPos_single, ite_eq_right Nat.one_ne_zero]; exact mapChunksPos_zero rest 1 1
-      | paired d1 d2 dp hp =>
-        rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
-        · rw [mapChunksPos_paired, ite_eq_left rfl, ChunkPos.atBase.injEq] at hm; subst hm
+    · rcases mapChunksPos_cons_lt_cases c rest hlt with
+        ⟨rfl, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, h⟩ |
+        ⟨_, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, h⟩
+      · rw [h] at hm; cases ChunkPos.atBase.inj hm
+        cases c with
+        | single d =>
+          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_single,
+            List.length_singleton]; exact Nat.add_pos_left Nat.zero_lt_one _,
+            0, Nat.zero_lt_succ _, rfl, rfl, rfl, ?_⟩
+          rw [mapChunksPos_single, ite_eq_right Nat.one_ne_zero]; exact mapChunksPos_zero rest 1 1
+        | paired d1 d2 dp hp =>
           refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired,
             List.length_singleton]; exact Nat.add_pos_left Nat.zero_lt_one _,
-            0, Nat.zero_lt_succ _, rfl, ?_⟩
-          refine ⟨rfl, rfl, ?_⟩
-          rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl]
-        · rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm
-          cases hm
-      | paired3 d1 d2 d3 dp1 dp2 hp =>
-        rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
-        · rw [mapChunksPos_paired3, ite_eq_left rfl, ChunkPos.atBase.injEq] at hm; subst hm
+            0, Nat.zero_lt_succ _, rfl, rfl, rfl, rfl⟩
+        | paired3 d1 d2 d3 dp1 dp2 hp =>
           refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired3, list_len_2]
-                     omega,
-            0, Nat.zero_lt_succ _, rfl, ?_⟩
-          refine ⟨rfl, rfl, rfl, ?_⟩
-          rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl]
-        · rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm
-          cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl] at hm
-          cases hm
-      | block orig out hb =>
-        have hpr := pairBlock_props hb
-        rw [PairChunk_orig_block] at hlt
-        have h0 : off = 0 := by
-          by_cases h0 : off = 0
-          · exact h0
-          · rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt] at hm; cases hm
-        subst h0; rw [mapChunksPos_block, ite_eq_left rfl, ChunkPos.atBase.injEq] at hm; subst hm
-        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_block]; omega,
-          0, Nat.zero_lt_succ _, rfl, ?_⟩
-        refine ⟨fun j hj => by
-            rw [List.flatMap_cons, PairChunk_orig_block, Nat.zero_add]
-            exact List.getElem?_append_left hj,
-          fun j hj => by
-            rw [List.flatMap_cons, PairChunk_out_block, Nat.zero_add]
-            exact List.getElem?_append_left hj,
-          by rw [mapChunksPos_block, ite_eq_right Nat.one_ne_zero, ite_eq_left (by omega)]⟩
+                     exact Nat.add_pos_left (by decide) _,
+            0, Nat.zero_lt_succ _, rfl, rfl, rfl, rfl, rfl⟩
+        | block orig out hb =>
+          have hpr := pairBlock_props hb
+          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_out_block]
+                     exact Nat.lt_add_right _ hpr.2.1,
+            0, Nat.zero_lt_succ _, rfl,
+            fun j hj => by rw [List.flatMap_cons, PairChunk_orig_block, Nat.zero_add]
+                           exact List.getElem?_append_left hj,
+            fun j hj => by rw [List.flatMap_cons, PairChunk_out_block, Nat.zero_add]
+                           exact List.getElem?_append_left hj,
+            by rw [mapChunksPos_block, ite_eq_right Nat.one_ne_zero,
+                   ite_eq_left (Nat.lt_of_lt_of_le (by decide) hpr.1)]⟩
+      all_goals (rw [h] at hm; cases hm)
     · have hge : c.orig.length ≤ off := Nat.le_of_not_lt hlt
       rw [mapChunksPos_cons_ge c rest 0 0 off hge] at hm
       cases hsub : mapChunksPos rest 0 0 (off - c.orig.length) with
       | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ | inBlk _ _ _ =>
-        simp [hsub, ChunkPos.shift] at hm
+        rw [hsub] at hm; cases hm
       | atBase p' =>
-        simp only [hsub, ChunkPos.shift, Nat.zero_add, ChunkPos.atBase.injEq] at hm; subst hm
+        rw [hsub] at hm; cases ChunkPos.atBase.inj hm
         rw [List.flatMap_cons, List.length_append] at hoff
         have hoff' : off - c.orig.length < (rest.flatMap PairChunk.orig).length :=
           Nat.sub_lt_left_of_lt_add hge hoff
         obtain ⟨hplt, c', hclt, hp', hrest⟩ := ih (off - c.orig.length) p' hoff' hsub
-        refine ⟨by rw [List.flatMap_cons, List.length_append]
+        refine ⟨by rw [List.flatMap_cons, List.length_append, Nat.zero_add]
                    exact Nat.add_comm p' c.out.length ▸ Nat.add_lt_add_left hplt _,
           c' + 1, Nat.add_lt_add_right hclt 1, ?_, ?_⟩
-        · rw [chunkOutPos_succ, hp', Nat.add_comm]
+        · rw [chunkOutPos_succ, hp', Nat.zero_add, Nat.add_comm]
         · have hnext := mapChunksPos_cons_succ_shift c rest hge
           have hflat : ∀ j, ((c :: rest).flatMap PairChunk.orig)[off + j]? =
               (rest.flatMap PairChunk.orig)[off - c.orig.length + j]? := fun j => by
@@ -555,15 +581,15 @@ public theorem mapChunksPos_atBase_spec (cs : List PairChunk) (off pIdx : Nat)
             rw [flatMap_cons_getElem_ge (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)),
               Nat.add_comm p' c.out.length, Nat.add_assoc, Nat.add_sub_cancel_left]
           cases hc : rest[c']? with
-          | none => simp [hc] at hrest
+          | none => rw [hc] at hrest; exact False.elim hrest
           | some x =>
             rw [hc] at hrest
-            simp only [List.getElem?_cons_succ, hc, hnext]
+            simp only [List.getElem?_cons_succ, hc, hnext, Nat.zero_add]
             cases x with
             | single d' =>
               rcases hrest with ⟨h1, h2, h3⟩
               refine ⟨by simpa using (hflat 0).trans h1, by simpa using (hout 0).trans h2, ?_⟩
-              rw [h3]; simp only [ChunkPos.shift]; congr 1; omega
+              rw [h3]; dsimp only [ChunkPos.shift]; rw [Nat.add_right_comm]
             | paired d1' d2' dp' hp' =>
               rcases hrest with ⟨h1, h2, h3⟩
               refine ⟨by simpa using (hflat 0).trans h1, by simpa using (hout 0).trans h2, ?_⟩
@@ -592,46 +618,30 @@ public theorem mapChunksPos_inPair_spec (cs : List PairChunk) (off cIdx pIdx : N
   | nil => rw [mapChunksPos_nil] at hm; cases hm
   | cons c rest ih =>
     by_cases hlt : off < c.orig.length
-    · cases c with
-      | single _ =>
-        have h0 := eq_zero_of_lt_one hlt
-        subst h0; rw [mapChunksPos_single, ite_eq_left rfl] at hm; cases hm
-      | paired d1 d2 dp hp =>
-        rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
-        · rw [mapChunksPos_paired, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl,
-            ChunkPos.inPair.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired, list_len_2]
-                     omega,
-            Nat.zero_lt_succ _,
-            by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired,
-              List.length_singleton]; exact Nat.add_pos_left Nat.zero_lt_one _,
-            rfl, d1, d2, dp, hp, rfl, rfl, rfl, ?_⟩
-          rw [mapChunksPos_paired, ite_eq_right (by decide), ite_eq_right (by decide)]
-          exact mapChunksPos_zero rest 1 1
-      | paired3 _ _ _ _ _ _ =>
-        rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
-        · rw [mapChunksPos_paired3, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl] at hm; cases hm
-      | block orig _ _ =>
-        rw [PairChunk_orig_block] at hlt
-        by_cases h0 : off = 0
-        · rw [mapChunksPos_block, ite_eq_left h0] at hm; cases hm
-        · rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt] at hm; cases hm
+    · rcases mapChunksPos_cons_lt_cases c rest hlt with
+        ⟨_, h⟩ | ⟨d1, d2, dp, hp, rfl, rfl, h⟩ | ⟨_, _, _, _, _, _, _, _, h⟩ |
+        ⟨_, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, h⟩
+      case inr.inl =>
+        rw [h] at hm; rcases ChunkPos.inPair.inj hm with ⟨rfl, rfl⟩
+        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired, list_len_2]
+                   exact Nat.lt_add_right _ Nat.one_lt_two,
+          Nat.zero_lt_succ _,
+          by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired,
+            List.length_singleton]; exact Nat.add_pos_left Nat.zero_lt_one _,
+          rfl, d1, d2, dp, hp, rfl, rfl, rfl, ?_⟩
+        rw [mapChunksPos_paired, ite_eq_right (by decide), ite_eq_right (by decide)]
+        exact mapChunksPos_zero rest 1 1
+      all_goals (rw [h] at hm; cases hm)
     · have hge : c.orig.length ≤ off := Nat.le_of_not_lt hlt
       rw [mapChunksPos_cons_ge c rest 0 0 off hge] at hm
       cases hsub : mapChunksPos rest 0 0 (off - c.orig.length) with
-      | atBase _ | inPair3_1 _ _ | inPair3_2 _ _ | inBlk _ _ _ =>
-        simp [hsub, ChunkPos.shift] at hm
+      | atBase _ | inPair3_1 _ _ | inPair3_2 _ _ | inBlk _ _ _ => rw [hsub] at hm; cases hm
       | inPair c' p' =>
-        simp only [hsub, ChunkPos.shift, Nat.zero_add, ChunkPos.inPair.injEq] at hm
-        rcases hm with ⟨rfl, rfl⟩
+        rw [hsub] at hm; rcases ChunkPos.inPair.inj hm with ⟨rfl, rfl⟩
         obtain ⟨hoff', hclt, hplt, hp', d1, d2, dp, hp, hget, hflat, hout, hnext⟩ :=
           ih (off - c.orig.length) c' p' hsub
         rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
+        simp only [Nat.zero_add]
         refine ⟨(Nat.sub_lt_iff_lt_add' hge).mp hoff', Nat.add_lt_add_right hclt 1,
           Nat.add_comm p' c.out.length ▸ Nat.add_lt_add_left hplt _,
           by rw [chunkOutPos_succ, hp', Nat.add_comm],
@@ -640,8 +650,8 @@ public theorem mapChunksPos_inPair_spec (cs : List PairChunk) (off cIdx pIdx : N
         · rw [List.getElem?_append_right (Nat.le_add_left _ _), Nat.add_sub_cancel_right]
           exact hout
         · have hn := mapChunksPos_cons_succ_shift c rest hge
-          rw [hnext] at hn
-          simpa [ChunkPos.shift, Nat.add_assoc, Nat.add_comm 1 c.out.length] using hn
+          rw [hnext] at hn; dsimp only [ChunkPos.shift] at hn
+          rwa [Nat.add_right_comm] at hn
 
 public theorem mapChunksPos_inPair3_1_spec (cs : List PairChunk) (off cIdx pIdx : Nat)
     (hm : mapChunksPos cs 0 0 off = .inPair3_1 cIdx pIdx) :
@@ -656,46 +666,33 @@ public theorem mapChunksPos_inPair3_1_spec (cs : List PairChunk) (off cIdx pIdx 
   | nil => rw [mapChunksPos_nil] at hm; cases hm
   | cons c rest ih =>
     by_cases hlt : off < c.orig.length
-    · cases c with
-      | single _ =>
-        have h0 := eq_zero_of_lt_one hlt
-        subst h0; rw [mapChunksPos_single, ite_eq_left rfl] at hm; cases hm
-      | paired _ _ _ _ =>
-        rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
-        · rw [mapChunksPos_paired, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-      | paired3 d1 d2 d3 dp1 dp2 hp =>
-        rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
-        · rw [mapChunksPos_paired3, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl,
-            ChunkPos.inPair3_1.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired3, list_len_3]
-                     omega,
-            Nat.zero_lt_succ _,
-            by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired3, list_len_2]; omega,
-            rfl, d1, d2, d3, dp1, dp2, hp, rfl, rfl, rfl, ?_⟩
-          rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl]
-        · rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl] at hm; cases hm
-      | block orig _ _ =>
-        rw [PairChunk_orig_block] at hlt
-        by_cases h0 : off = 0
-        · rw [mapChunksPos_block, ite_eq_left h0] at hm; cases hm
-        · rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt] at hm; cases hm
+    · rcases mapChunksPos_cons_lt_cases c rest hlt with
+        ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨d1, d2, d3, dp1, dp2, hp, rfl, rfl, h⟩ |
+        ⟨_, _, _, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, h⟩
+      case inr.inr.inl =>
+        rw [h] at hm; rcases ChunkPos.inPair3_1.inj hm with ⟨rfl, rfl⟩
+        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired3, list_len_3]
+                   exact Nat.lt_add_right _ (by decide),
+          Nat.zero_lt_succ _,
+          by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired3, list_len_2]
+             exact Nat.lt_add_right _ Nat.one_lt_two,
+          rfl, d1, d2, d3, dp1, dp2, hp, rfl, rfl, rfl, rfl⟩
+      all_goals (rw [h] at hm; cases hm)
     · have hge : c.orig.length ≤ off := Nat.le_of_not_lt hlt
       rw [mapChunksPos_cons_ge c rest 0 0 off hge] at hm
       cases hsub : mapChunksPos rest 0 0 (off - c.orig.length) with
-      | atBase _ | inPair _ _ | inPair3_2 _ _ | inBlk _ _ _ =>
-        simp [hsub, ChunkPos.shift] at hm
+      | atBase _ | inPair _ _ | inPair3_2 _ _ | inBlk _ _ _ => rw [hsub] at hm; cases hm
       | inPair3_1 c' p' =>
-        simp only [hsub, ChunkPos.shift, Nat.zero_add, ChunkPos.inPair3_1.injEq] at hm
-        rcases hm with ⟨rfl, rfl⟩
+        rw [hsub] at hm; rcases ChunkPos.inPair3_1.inj hm with ⟨rfl, rfl⟩
         obtain ⟨hoff', hclt, hplt, hp', d1, d2, d3, dp1, dp2, hp, hget, hf1, hf2, hnext⟩ :=
           ih (off - c.orig.length) c' p' hsub
         rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
-        refine ⟨by omega, Nat.add_lt_add_right hclt 1, by omega,
+        simp only [Nat.zero_add]
+        refine ⟨by rw [← Nat.sub_add_comm hge] at hoff'
+                   exact (Nat.sub_lt_iff_lt_add' (Nat.le_trans hge (Nat.le_succ off))).mp hoff',
+          Nat.add_lt_add_right hclt 1,
+          by rw [Nat.add_right_comm, Nat.add_comm (p' + 1) c.out.length]
+             exact Nat.add_lt_add_left hplt _,
           by rw [chunkOutPos_succ, hp', Nat.add_comm],
           d1, d2, d3, dp1, dp2, hp, hget, ?_, ?_, ?_⟩
         · rw [List.getElem?_append_right hge]; exact hf1
@@ -703,8 +700,7 @@ public theorem mapChunksPos_inPair3_1_spec (cs : List PairChunk) (off cIdx pIdx 
             Nat.succ_eq_add_one, Nat.sub_add_comm hge]
           exact hf2
         · have hn := mapChunksPos_cons_succ_shift c rest hge
-          rw [hnext] at hn
-          simpa [ChunkPos.shift] using hn
+          rw [hnext] at hn; exact hn
 
 public theorem mapChunksPos_inPair3_2_spec (cs : List PairChunk) (off cIdx pIdx : Nat)
     (hm : mapChunksPos cs 0 0 off = .inPair3_2 cIdx pIdx) :
@@ -718,52 +714,40 @@ public theorem mapChunksPos_inPair3_2_spec (cs : List PairChunk) (off cIdx pIdx 
   | nil => rw [mapChunksPos_nil] at hm; cases hm
   | cons c rest ih =>
     by_cases hlt : off < c.orig.length
-    · cases c with
-      | single _ =>
-        have h0 := eq_zero_of_lt_one hlt
-        subst h0; rw [mapChunksPos_single, ite_eq_left rfl] at hm; cases hm
-      | paired _ _ _ _ =>
-        rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
-        · rw [mapChunksPos_paired, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-      | paired3 d1 d2 d3 dp1 dp2 hp =>
-        rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
-        · rw [mapChunksPos_paired3, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl, ChunkPos.inPair3_2.injEq] at hm
-          rcases hm with ⟨rfl, rfl⟩
-          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired3, list_len_3]
-                     omega,
-            Nat.zero_lt_succ _,
-            by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired3, list_len_2]; omega,
-            rfl, d1, d2, d3, dp1, dp2, hp, rfl, rfl, ?_⟩
-          rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_right (by decide)]
-          exact mapChunksPos_zero rest 1 2
-      | block orig _ _ =>
-        rw [PairChunk_orig_block] at hlt
-        by_cases h0 : off = 0
-        · rw [mapChunksPos_block, ite_eq_left h0] at hm; cases hm
-        · rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt] at hm; cases hm
+    · rcases mapChunksPos_cons_lt_cases c rest hlt with
+        ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, h⟩ |
+        ⟨d1, d2, d3, dp1, dp2, hp, rfl, rfl, h⟩ | ⟨_, _, _, _, _, _, h⟩
+      case inr.inr.inr.inl =>
+        rw [h] at hm; rcases ChunkPos.inPair3_2.inj hm with ⟨rfl, rfl⟩
+        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_paired3, list_len_3]
+                   exact Nat.lt_add_right _ (by decide),
+          Nat.zero_lt_succ _,
+          by rw [List.flatMap_cons, List.length_append, PairChunk_out_paired3, list_len_2]
+             exact Nat.lt_add_right _ Nat.one_lt_two,
+          rfl, d1, d2, d3, dp1, dp2, hp, rfl, rfl, ?_⟩
+        rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
+          ite_eq_right (by decide)]
+        exact mapChunksPos_zero rest 1 2
+      all_goals (rw [h] at hm; cases hm)
     · have hge : c.orig.length ≤ off := Nat.le_of_not_lt hlt
       rw [mapChunksPos_cons_ge c rest 0 0 off hge] at hm
       cases hsub : mapChunksPos rest 0 0 (off - c.orig.length) with
-      | atBase _ | inPair _ _ | inPair3_1 _ _ | inBlk _ _ _ =>
-        simp [hsub, ChunkPos.shift] at hm
+      | atBase _ | inPair _ _ | inPair3_1 _ _ | inBlk _ _ _ => rw [hsub] at hm; cases hm
       | inPair3_2 c' p' =>
-        simp only [hsub, ChunkPos.shift, Nat.zero_add, ChunkPos.inPair3_2.injEq] at hm
-        rcases hm with ⟨rfl, rfl⟩
+        rw [hsub] at hm; rcases ChunkPos.inPair3_2.inj hm with ⟨rfl, rfl⟩
         obtain ⟨hoff', hclt, hplt, hp', d1, d2, d3, dp1, dp2, hp, hget, hf, hnext⟩ :=
           ih (off - c.orig.length) c' p' hsub
         rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
-        refine ⟨(Nat.sub_lt_iff_lt_add' hge).mp hoff', Nat.add_lt_add_right hclt 1, by omega,
+        simp only [Nat.zero_add]
+        refine ⟨(Nat.sub_lt_iff_lt_add' hge).mp hoff', Nat.add_lt_add_right hclt 1,
+          by rw [Nat.add_right_comm, Nat.add_comm (p' + 1) c.out.length]
+             exact Nat.add_lt_add_left hplt _,
           by rw [chunkOutPos_succ, hp', Nat.add_comm],
           d1, d2, d3, dp1, dp2, hp, hget, ?_, ?_⟩
         · rw [List.getElem?_append_right hge]; exact hf
         · have hn := mapChunksPos_cons_succ_shift c rest hge
-          rw [hnext] at hn
-          simpa [ChunkPos.shift, Nat.add_assoc, Nat.add_comm 2 c.out.length] using hn
+          rw [hnext] at hn; dsimp only [ChunkPos.shift] at hn
+          rwa [Nat.add_right_comm] at hn
 
 public theorem mapChunksPos_inBlk_spec (cs : List PairChunk) (off cIdx pIdx step : Nat)
     (hm : mapChunksPos cs 0 0 off = .inBlk cIdx pIdx step) :
@@ -781,56 +765,43 @@ public theorem mapChunksPos_inBlk_spec (cs : List PairChunk) (off cIdx pIdx step
   | nil => rw [mapChunksPos_nil] at hm; cases hm
   | cons c rest ih =>
     by_cases hlt : off < c.orig.length
-    · cases c with
-      | single _ =>
-        have h0 := eq_zero_of_lt_one hlt
-        subst h0; rw [mapChunksPos_single, ite_eq_left rfl] at hm; cases hm
-      | paired _ _ _ _ =>
-        rcases eq_zero_or_one_of_lt_two hlt with rfl | rfl
-        · rw [mapChunksPos_paired, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-      | paired3 _ _ _ _ _ _ =>
-        rcases eq_zero_one_two_of_lt_three hlt with rfl | rfl | rfl
-        · rw [mapChunksPos_paired3, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_paired3, ite_eq_right (by decide), ite_eq_right (by decide),
-            ite_eq_left rfl] at hm; cases hm
-      | block orig out hb =>
+    · rcases mapChunksPos_cons_lt_cases c rest hlt with
+        ⟨_, h⟩ | ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, h⟩ |
+        ⟨_, _, _, _, _, _, _, _, h⟩ | ⟨orig, out, hb, rfl, hge1, hltO, h⟩
+      case inr.inr.inr.inr =>
         have hpr := pairBlock_props hb
-        rw [PairChunk_orig_block] at hlt
-        by_cases h0 : off = 0
-        · subst h0; rw [mapChunksPos_block, ite_eq_left rfl] at hm; cases hm
-        · rw [mapChunksPos_block, ite_eq_right h0, ite_eq_left hlt, ChunkPos.inBlk.injEq] at hm
-          rcases hm with ⟨rfl, rfl, rfl⟩
-          refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_block]
-                     exact Nat.lt_add_right _ hlt,
-            Nat.zero_lt_succ _,
-            by rw [List.flatMap_cons, List.length_append, PairChunk_out_block]
-               exact Nat.lt_add_right _ hpr.2.1,
-            rfl, orig, out, hb, rfl, Nat.pos_of_ne_zero h0, hlt, ?_, ?_⟩
-          · intro j hj
-            rw [List.flatMap_cons, PairChunk_orig_block]
-            exact List.getElem?_append_left (by omega)
-          · by_cases hnxt : off + 1 < orig.length
-            · rw [mapChunksPos_block, ite_eq_right (Nat.succ_ne_zero off),
-                ite_eq_left hnxt, ite_eq_left hnxt]
-            · rw [ite_eq_right hnxt]
-              rw [mapChunksPos_cons_ge (.block orig out hb) rest 0 0 (off + 1) (by
-                rw [PairChunk_orig_block]; omega)]
-              have heq : off + 1 - orig.length = 0 := by omega
-              rw [PairChunk_orig_block, PairChunk_out_block, heq, mapChunksPos_zero]
-              simp only [ChunkPos.shift, Nat.zero_add]
+        rw [h] at hm; rcases ChunkPos.inBlk.inj hm with ⟨rfl, rfl, rfl⟩
+        refine ⟨by rw [List.flatMap_cons, List.length_append, PairChunk_orig_block]
+                   exact Nat.lt_add_right _ hltO,
+          Nat.zero_lt_succ _,
+          by rw [List.flatMap_cons, List.length_append, PairChunk_out_block]
+             exact Nat.lt_add_right _ hpr.2.1,
+          rfl, orig, out, hb, rfl, hge1, hltO, ?_, ?_⟩
+        · intro j hj
+          rw [List.flatMap_cons, PairChunk_orig_block]
+          have hsum : off + j < orig.length := by
+            have := Nat.add_lt_add_left hj off; rwa [Nat.add_sub_of_le (Nat.le_of_lt hltO)] at this
+          exact List.getElem?_append_left hsum
+        · by_cases hnxt : off + 1 < orig.length
+          · rw [mapChunksPos_block, ite_eq_right (Nat.succ_ne_zero off),
+              ite_eq_left hnxt, ite_eq_left hnxt]
+          · rw [ite_eq_right hnxt]
+            have hgeO : orig.length ≤ off + 1 := Nat.le_of_not_lt hnxt
+            have heqO : off + 1 = orig.length := Nat.le_antisymm hltO hgeO
+            rw [mapChunksPos_cons_ge (.block orig out hb) rest 0 0 (off + 1) hgeO,
+              PairChunk_orig_block, PairChunk_out_block, heqO, Nat.sub_self, mapChunksPos_zero]
+            simp only [ChunkPos.shift, Nat.zero_add]
+      all_goals (rw [h] at hm; cases hm)
     · have hge : c.orig.length ≤ off := Nat.le_of_not_lt hlt
       rw [mapChunksPos_cons_ge c rest 0 0 off hge] at hm
       cases hsub : mapChunksPos rest 0 0 (off - c.orig.length) with
-      | atBase _ | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ =>
-        simp [hsub, ChunkPos.shift] at hm
+      | atBase _ | inPair _ _ | inPair3_1 _ _ | inPair3_2 _ _ => rw [hsub] at hm; cases hm
       | inBlk c' p' step' =>
-        simp only [hsub, ChunkPos.shift, Nat.zero_add, ChunkPos.inBlk.injEq] at hm
-        rcases hm with ⟨rfl, rfl, rfl⟩
+        rw [hsub] at hm; rcases ChunkPos.inBlk.inj hm with ⟨rfl, rfl, rfl⟩
         obtain ⟨hoff', hclt, hplt, hp', orig, out, hb, hget, hs1, hslt, hflat, hnext⟩ :=
           ih (off - c.orig.length) c' p' step' hsub
         rw [List.flatMap_cons, List.flatMap_cons, List.length_append, List.length_append]
+        simp only [Nat.zero_add]
         refine ⟨(Nat.sub_lt_iff_lt_add' hge).mp hoff', Nat.add_lt_add_right hclt 1,
           Nat.add_comm p' c.out.length ▸ Nat.add_lt_add_left hplt _,
           by rw [chunkOutPos_succ, hp', Nat.add_comm],
@@ -842,7 +813,7 @@ public theorem mapChunksPos_inBlk_spec (cs : List PairChunk) (off cIdx pIdx step
         · rw [mapChunksPos_cons_succ_shift c rest hge, hnext]
           split
           · rfl
-          · dsimp only [ChunkPos.shift]; congr 1; omega
+          · dsimp only [ChunkPos.shift]; rw [Nat.add_right_comm]
 
 public theorem mapChunksPos_label_preimage (cs : List PairChunk) {pIdx : Nat} {l : Sym}
     (hc : (cs.flatMap PairChunk.out)[pIdx]? = some (.label l)) :
@@ -887,7 +858,7 @@ public theorem mapChunksPos_label_preimage (cs : List PairChunk) {pIdx : Nat} {l
         by rw [List.flatMap_cons, List.length_append]; exact Nat.add_lt_add_left hoff' _,
         ?_, ?_⟩
       · rw [mapChunksPos_cons_ge c rest 0 0 _ (Nat.le_add_right _ _), Nat.add_sub_cancel_left, hm']
-        simp only [ChunkPos.shift, Nat.zero_add]; congr 1; omega
+        dsimp only [ChunkPos.shift]; rw [Nat.zero_add, Nat.sub_add_cancel hge]
       · rw [List.flatMap_cons, List.getElem?_append_right (Nat.le_add_right _ _),
           Nat.add_sub_cancel_left]
         exact hget'
@@ -1116,37 +1087,33 @@ public theorem pairStep_mono {hp : PairHost} {st : PairState} {P Q : PairState �
     cases hch : (pairChunks hp.origCode)[cIdx]? with
     | none => rw [hch] at h; exact False.elim h
     | some ch =>
+      rw [hch] at h
       cases ch with
-      | single _ | paired3 _ _ _ _ _ _ | block _ _ _ =>
-        rw [hch] at h; exact False.elim h
-      | paired _ _ _ _ =>
-        rw [hch] at h; dsimp only at h ⊢; exact effects_all_mono h fun ms hms => hm _ hms
+      | paired _ _ _ _ => exact effects_all_mono h fun ms hms => hm _ hms
+      | _ => exact False.elim h
   | mid3_1 cIdx pIdx =>
     dsimp only [pairStep] at h ⊢
     cases hch : (pairChunks hp.origCode)[cIdx]? with
     | none => rw [hch] at h; exact False.elim h
     | some ch =>
+      rw [hch] at h
       cases ch with
-      | single _ | paired _ _ _ _ | block _ _ _ =>
-        rw [hch] at h; exact False.elim h
-      | paired3 _ _ _ _ _ _ =>
-        rw [hch] at h; dsimp only at h ⊢; exact effects_all_mono h fun ms hms => hm _ hms
+      | paired3 _ _ _ _ _ _ => exact effects_all_mono h fun ms hms => hm _ hms
+      | _ => exact False.elim h
   | mid3_2 cIdx arg =>
     dsimp only [pairStep] at h ⊢
     cases hch : (pairChunks hp.origCode)[cIdx]? with
     | none => rw [hch] at h; exact False.elim h
     | some ch =>
+      rw [hch] at h
       cases ch with
-      | single _ | paired _ _ _ _ =>
-        rw [hch] at h; exact False.elim h
-      | paired3 _ _ _ _ _ _ =>
-        rw [hch] at h; dsimp only at h ⊢; exact effects_all_mono h fun ms hms => hm _ hms
+      | paired3 _ _ _ _ _ _ => exact effects_all_mono h fun ms hms => hm _ hms
       | block orig out _ =>
-        rw [hch] at h; dsimp only at h ⊢
+        dsimp only at h ⊢
         cases hget : orig[arg]? with
         | none => rw [hget] at h; exact False.elim h
-        | some d' =>
-          rw [hget] at h; dsimp only at h ⊢; exact effects_all_mono h fun ms hms => hm _ hms
+        | some d' => rw [hget] at h; exact effects_all_mono h fun ms hms => hm _ hms
+      | _ => exact False.elim h
   | real a =>
     dsimp only [pairStep] at h ⊢
     rcases h with harm | ⟨cIdx, ha, hch⟩
@@ -1155,18 +1122,16 @@ public theorem pairStep_mono {hp : PairHost} {st : PairState} {P Q : PairState �
       cases hc : (pairChunks hp.origCode)[cIdx]? with
       | none => rw [hc] at hch; exact False.elim hch
       | some ch =>
+        rw [hc] at hch
         cases ch with
-        | single _ => rw [hc] at hch; exact False.elim hch
-        | paired _ _ _ _ =>
-          rw [hc] at hch; dsimp only at hch ⊢; exact effects_all_mono hch fun ms hms => hm _ hms
-        | paired3 _ _ _ _ _ _ =>
-          rw [hc] at hch; dsimp only at hch ⊢; exact effects_all_mono hch fun ms hms => hm _ hms
+        | single _ => exact False.elim hch
+        | paired _ _ _ _ => exact effects_all_mono hch fun ms hms => hm _ hms
+        | paired3 _ _ _ _ _ _ => exact effects_all_mono hch fun ms hms => hm _ hms
         | block orig out _ =>
-          rw [hc] at hch; dsimp only at hch ⊢
+          dsimp only at hch ⊢
           cases h0 : orig[0]? with
           | none => rw [h0] at hch; exact False.elim hch
-          | some d0 =>
-            rw [h0] at hch; dsimp only at hch ⊢; exact effects_all_mono hch fun ms hms => hm _ hms
+          | some d0 => rw [h0] at hch; exact effects_all_mono hch fun ms hms => hm _ hms
 
 public theorem eventually_pair_of_arm (hp : PairHost) {P : MachineState → Prop} {st : MachineState}
     (h : Eventually (armMach.step hp.base) P st) :
@@ -1230,15 +1195,15 @@ private theorem eventually_of_interpList (hp : PairHost) {P : MachineState → P
       rw [show k + (d :: rest).length = k + 1 + rest.length from by
         rw [List.length_cons, Nat.add_assoc, Nat.add_comm rest.length 1], interpList_cons] at h
       exact (isPureDir_all_iff hdP s p ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
-        _ _ _ _ _ _ fun s₁ => by simp [Kraken.Effects.All]).mp h
+        _ _ _ _ _ _ fun _ => (and_iff_right rfl).symm).mp h
     refine step_cps (armMach.step hp.base) P ⟨s, Host.addrOf k⟩ ?_
     dsimp only [armMach, hostStep]
     rw [Host.step1_iff_interp hdk hpos]
-    refine effects_all_mono hsplit fun ms ⟨hpc, hr⟩ => ?_
-    rcases ms with ⟨s₁, pc₁⟩; dsimp only at hpc; subst hpc
+    refine effects_all_mono hsplit fun ms hm => ?_
+    rcases ms with ⟨s₁, pc₁⟩; cases hm.1
     exact ih (k + 1) s₁ hrestP
       (fun j hj => by
-        rw [Nat.add_right_comm k 1 j]; exact hprog (j + 1) (Nat.add_lt_add_right hj 1)) hr
+        rw [Nat.add_right_comm k 1 j]; exact hprog (j + 1) (Nat.add_lt_add_right hj 1)) hm.2
 
 private theorem simInv_step_mid3_1 {hp : PairHost} {P : MachineState → Prop}
     {d : MachineData} {cIdx pIdx : Nat} {mid_p : PairState → Prop}
@@ -1401,20 +1366,19 @@ private theorem simInv_step_real_paired3 {hp : PairHost} {P : MachineState → P
               (fun s' => .done ⟨s', Host.addrOf (hp.k0 + pIdx + 2)⟩)
               (fun a' s' => .done ⟨s', a'⟩)).All
                 (fun ms' => Eventually (armMach.step hp.base) P ms')) := by
-    refine (isPureDir_all_iff hpur.2.2.2.1 d
+    exact (isPureDir_all_iff hpur.2.2.2.1 d
       ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
       ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
-      _ _ _ _ _ _ fun _ => ?_).mp hdp12
-    simp only [Kraken.Effects.All, true_and]
+      _ _ _ _ _ _ fun _ => (and_iff_right rfl).symm).mp hdp12
   have hstep1 :
       (dp1.interp d ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
         (fun s₁ => .done ⟨s₁, Host.addrOf (hp.k0 + pIdx + 1)⟩)
         (fun a' s' => .done ⟨s', a'⟩)).All
           (fun ms => Eventually (armMach.step hp.base) P ms) := by
-    refine effects_all_mono hsplit fun ms ⟨hpc, h2⟩ => ?_
-    rcases ms with ⟨s₁, pc₁⟩; dsimp only at hpc; subst hpc
+    refine effects_all_mono hsplit fun ms hm => ?_
+    rcases ms with ⟨s₁, pc₁⟩; cases hm.1
     exact step_cps (armMach.step hp.base) P ⟨s₁, Host.addrOf (hp.k0 + pIdx + 1)⟩
-      ((Host.step1_iff_interp hp_at2 hpos2).mpr (by simpa [Nat.add_assoc] using h2))
+      ((Host.step1_iff_interp hp_at2 hpos2).mpr (by simpa [Nat.add_assoc] using hm.2))
   refine step_cps (armMach.step hp.base) P ⟨d, a⟩ ?_
   rw [← ha]; exact (Host.step1_iff_interp hp_at1 hpos1).mpr hstep1
 
@@ -1434,11 +1398,12 @@ private theorem simInv_step_real_block {hp : PairHost} {P : MachineState → Pro
   let pIdx := chunkOutPos (pairChunks hp.origCode) cIdx
   have hpur := pairBlock_isPureDir hb
   have hlenO : 2 ≤ orig.length := (pairBlock_props hb).1
+  have hposO : 0 < orig.length := Nat.lt_of_lt_of_le (by decide) hlenO
   have hd0Eq : orig[0] = d0 := by
-    have := List.getElem?_eq_getElem (by omega : 0 < orig.length)
+    have := List.getElem?_eq_getElem hposO
     rw [h0] at this; exact Option.some.inj this.symm
   have horigCons : orig = d0 :: orig.drop 1 := by
-    simpa [hd0Eq] using List.drop_eq_getElem_cons (l := orig) (i := 0) (by omega)
+    simpa [hd0Eq] using List.drop_eq_getElem_cons (l := orig) (i := 0) hposO
   have hjoined :
       (interpList orig d
         ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + out.length)⟩
@@ -1476,39 +1441,34 @@ private theorem arm_of_eventually_pair_aux (hp : PairHost) {P : MachineState →
     rcases st' with ⟨d, pc⟩
     cases pc with
     | mid cIdx pIdx =>
-      dsimp only [pairMach, pairStep] at hs
-      dsimp only [SimInv]
+      dsimp only [pairMach, pairStep] at hs; dsimp only [SimInv]
       cases hch : (pairChunks hp.origCode)[cIdx]? with
       | none => rw [hch] at hs; exact False.elim hs
       | some ch =>
+        rw [hch] at hs
         cases ch with
-        | single _ | paired3 _ _ _ _ _ _ | block _ _ _ => rw [hch] at hs; exact False.elim hs
-        | paired _ _ _ _ =>
-          rw [hch] at hs; dsimp only at hs ⊢
-          exact effects_all_mono hs fun ms hms => ih ⟨ms.data, .real ms.pc⟩ hms
+        | paired _ _ _ _ => exact effects_all_mono hs fun ms hms => ih ⟨ms.data, .real ms.pc⟩ hms
+        | _ => exact False.elim hs
     | mid3_1 cIdx pIdx => exact simInv_step_mid3_1 hs ih
     | mid3_2 cIdx arg => exact simInv_step_mid3_2 hs ih
     | real a =>
-      dsimp only [SimInv]
-      dsimp only [pairMach, pairStep] at hs
+      dsimp only [SimInv]; dsimp only [pairMach, pairStep] at hs
       rcases hs with harm | ⟨cIdx, ha, hch⟩
       · exact step_cps (armMach.step hp.base) P ⟨d, a⟩
           (step1_mono harm fun ms hms => ih ⟨ms.data, .real ms.pc⟩ hms)
       · cases hc : (pairChunks hp.origCode)[cIdx]? with
         | none => rw [hc] at hch; exact False.elim hch
         | some ch =>
+          rw [hc] at hch
           cases ch with
-          | single _ => rw [hc] at hch; exact False.elim hch
-          | paired _ _ _ _ =>
-            rw [hc] at hch; dsimp only at hch; exact simInv_step_real_paired hc ha hch ih
-          | paired3 _ _ _ _ _ _ =>
-            rw [hc] at hch; dsimp only at hch; exact simInv_step_real_paired3 hc ha hch ih
+          | single _ => exact False.elim hch
+          | paired _ _ _ _ => exact simInv_step_real_paired hc ha hch ih
+          | paired3 _ _ _ _ _ _ => exact simInv_step_real_paired3 hc ha hch ih
           | block orig _ _ =>
-            rw [hc] at hch; dsimp only at hch
+            dsimp only at hch
             cases h0 : orig[0]? with
             | none => rw [h0] at hch; exact False.elim hch
-            | some d0 =>
-              rw [h0] at hch; dsimp only at hch; exact simInv_step_real_block hc ha h0 hch ih
+            | some d0 => rw [h0] at hch; exact simInv_step_real_block hc ha h0 hch ih
 
 public theorem arm_of_eventually_pair (hp : PairHost) {P : MachineState → Prop}
     {s : MachineData} {a : Int64} (h : Eventually (pairMach.step hp) (PairPost P) ⟨s, .real a⟩) :
@@ -1557,32 +1517,32 @@ private theorem origProg_get_gt {hp : PairHost} {idx : Nat}
       List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ _) hp.hk0)]
   rw [origProg, List.getElem?_append_right (by rw [hlen_t]; exact hge), hlen_t, List.getElem?_drop]
 
+private theorem mapChunksPos_past_gt {hp : PairHost} {idx : Nat}
+    (hge : hp.k0 + hp.origCode.length ≤ idx) :
+    mapChunksPos (pairChunks hp.origCode) 0 0 (idx - hp.k0) =
+      .atBase (((pairChunks hp.origCode).flatMap PairChunk.out).length +
+        (idx - (hp.k0 + hp.origCode.length))) := by
+  have hsub : idx - hp.k0 =
+      ((pairChunks hp.origCode).flatMap PairChunk.orig).length +
+        (idx - (hp.k0 + hp.origCode.length)) := by
+    rw [pairChunks_orig_len, Nat.sub_add_eq, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hge)]
+  rw [hsub]; exact mapChunksPos_past _ _
+
 private theorem baseIdxOf_gt {hp : PairHost} {idx : Nat}
     (hge : hp.k0 + hp.origCode.length ≤ idx) :
     baseIdxOf hp idx =
       hp.k0 + (pairDirs hp.origCode).length + (idx - (hp.k0 + hp.origCode.length)) := by
-  have hnot : ¬(idx < hp.k0) := by omega
-  have hm : mapChunksPos (pairChunks hp.origCode) 0 0 (idx - hp.k0) =
-      .atBase (((pairChunks hp.origCode).flatMap PairChunk.out).length +
-        (idx - (hp.k0 + hp.origCode.length))) := by
-    rw [show idx - hp.k0 = ((pairChunks hp.origCode).flatMap PairChunk.orig).length +
-      (idx - (hp.k0 + hp.origCode.length)) by rw [pairChunks_orig_len]; omega]
-    exact mapChunksPos_past _ _
+  have hnot : ¬(idx < hp.k0) := Nat.not_lt_of_ge (Nat.le_trans (Nat.le_add_right _ _) hge)
   dsimp only [baseIdxOf]
-  rw [ite_eq_right hnot, hm, ChunkPos.basePos, pairChunks_out_len, Nat.add_assoc]
+  rw [ite_eq_right hnot, mapChunksPos_past_gt hge, pairChunks_out_len, Nat.add_assoc]; rfl
 
 private theorem pairAddrOf_gt {hp : PairHost} {idx : Nat}
     (hge : hp.k0 + hp.origCode.length ≤ idx) :
     pairAddrOf hp idx = .real (@Host.addrOf hp.base (baseIdxOf hp idx)) := by
-  have hnot : ¬(idx < hp.k0) := by omega
-  have hm : mapChunksPos (pairChunks hp.origCode) 0 0 (idx - hp.k0) =
-      .atBase (((pairChunks hp.origCode).flatMap PairChunk.out).length +
-        (idx - (hp.k0 + hp.origCode.length))) := by
-    rw [show idx - hp.k0 = ((pairChunks hp.origCode).flatMap PairChunk.orig).length +
-      (idx - (hp.k0 + hp.origCode.length)) by rw [pairChunks_orig_len]; omega]
-    exact mapChunksPos_past _ _
+  have hnot : ¬(idx < hp.k0) := Nat.not_lt_of_ge (Nat.le_trans (Nat.le_add_right _ _) hge)
   delta pairAddrOf
-  rw [ite_eq_right hnot, hm, pairChunks_out_len, baseIdxOf_gt hge, Nat.add_assoc]
+  rw [ite_eq_right hnot, mapChunksPos_past_gt hge, pairChunks_out_len, baseIdxOf_gt hge,
+    Nat.add_assoc]
 
 private theorem block_contradicts_nonpair {hp : PairHost} {idx off step : Nat}
     {orig out : List Directive} {hb : pairBlock? orig = some out}
@@ -1601,35 +1561,44 @@ private theorem block_contradicts_nonpair {hp : PairHost} {idx off step : Nat}
   have hgetOrigProg : ∀ j < orig.length - step, (origProg hp)[idx + j]? = orig[step + j]? := by
     intro j hj
     have hfj := hflat j hj
-    have hgj := List.getElem?_eq_getElem (by omega : step + j < orig.length)
+    have hsum : step + j < orig.length := by
+      have := Nat.add_lt_add_left hj step; rwa [Nat.add_sub_of_le (Nat.le_of_lt hstep)] at this
+    have hgj := List.getElem?_eq_getElem hsum
     rw [hgj] at hfj
-    have hoff_j : off + j < hp.origCode.length := by
-      have := (List.getElem?_eq_some_iff.mp hfj).1; omega
+    have hoff_j : off + j < hp.origCode.length := hlen_o ▸ (List.getElem?_eq_some_iff.mp hfj).1
+    have hsub_eq : idx + j - hp.k0 = off + j := by rw [Nat.sub_add_comm hge0, hoff_eq]
     have hinf := origProg_get_mid (hp := hp) (idx := idx + j) (Nat.le_add_right_of_le hge0)
-      (by omega)
-    rw [show idx + j - hp.k0 = off + j from by omega, hfj] at hinf
+      (hsub_eq ▸ hoff_j)
+    rw [hsub_eq, hfj] at hinf
     exact hinf.symm.trans hgj.symm
   rcases hmid with hmidF | ⟨r, hall, dLast, hlastGet, hlastMid⟩
   · have h0 := hflat 0 (Nat.sub_pos_of_lt hstep)
     rw [Nat.add_zero, hget_o] at h0
     have := (hpr.2.2.1 d (List.mem_of_getElem? h0.symm)).2
-    simp [hmidF] at this
+    rw [hmidF] at this; cases this
   · by_cases hlt : r < orig.length - step
     · have hr := hgetOrigProg r hlt
       rw [hlastGet] at hr
       have := (hpr.2.2.1 dLast (List.mem_of_getElem? hr.symm)).2
-      simp [hlastMid] at this
+      rw [hlastMid] at this; cases this
     · let rem := orig.length - 1 - step
-      obtain ⟨d', hd'Get, hd'Nm⟩ := hall rem (by omega)
-      have hlastO := hgetOrigProg rem (by omega)
+      have hposO : 0 < orig.length := Nat.lt_of_le_of_lt (Nat.zero_le step) hstep
+      have hremLt : rem < orig.length - step := by
+        dsimp only [rem]; rw [Nat.sub_right_comm]
+        exact Nat.sub_lt (Nat.sub_pos_of_lt hstep) Nat.zero_lt_one
+      have hremLe : rem ≤ r := Nat.le_trans (Nat.le_of_lt hremLt) (Nat.le_of_not_lt hlt)
+      obtain ⟨d', hd'Get, hd'Nm⟩ := hall rem hremLe
+      have hlastO := hgetOrigProg rem hremLt
       rw [hd'Get] at hlastO
-      have hne : orig ≠ [] := by intro he; rw [he] at hpr; simp at hpr
+      have hne : orig ≠ [] := List.ne_nil_of_length_pos hposO
+      have hsr : step + rem = orig.length - 1 := by
+        dsimp only [rem]; exact Nat.add_sub_of_le (Nat.le_sub_one_of_lt hstep)
       have hgl : orig[step + rem]? = some (orig.getLast hne) := by
-        rw [show step + rem = orig.length - 1 from by omega, List.getLast_eq_getElem,
-          List.getElem?_eq_getElem (by omega)]
+        rw [hsr, List.getLast_eq_getElem,
+          List.getElem?_eq_getElem (Nat.sub_lt hposO Nat.zero_lt_one)]
       rw [hgl, Option.some.injEq] at hlastO; subst hlastO
       have := hpr.2.2.2.2 hne
-      simp [hd'Nm] at this
+      rw [hd'Nm] at this; cases this
 
 private theorem not_at_pairMid {hp : PairHost} {idx : Nat} {d : Directive}
     (hge : hp.k0 ≤ idx) (hget : (origProg hp)[idx]? = some d)
@@ -1679,7 +1648,7 @@ public theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
         delta pairAddrOf; rw [ite_eq_left hlt1]
       rw [hbi, hbi1, hpa, hpa1]
       exact ⟨hprog, rfl, rfl, rfl⟩
-    · have heq : idx + 1 = hp.k0 := by omega
+    · have heq : idx + 1 = hp.k0 := Nat.le_antisymm hlt0 (Nat.le_of_not_lt hlt1)
       have hbi : baseIdxOf hp idx = idx := by delta baseIdxOf; rw [ite_eq_left hlt0]
       have hbi1 : baseIdxOf hp (idx + 1) = hp.k0 := by
         delta baseIdxOf; rw [ite_eq_right hlt1, heq, Nat.sub_self, h0]; rfl
@@ -1700,62 +1669,65 @@ public theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
         obtain ⟨_, _, _, _, d1, d2, dp, hpair, _, hflat, _, _⟩ :=
           mapChunksPos_inPair_spec _ off cIdx pIdx hm
         rw [hget_o, Option.some.injEq] at hflat; subst hflat
-        have := (pairStep_isPairMemDir hpair).2; simp [hnm] at this
+        have := (pairStep_isPairMemDir hpair).2; rw [hnm] at this; cases this
       | inPair3_2 cIdx pIdx =>
         obtain ⟨_, _, _, _, d1, d2, d3, dp1, dp2, hpair3, _, hflat, _⟩ :=
           mapChunksPos_inPair3_2_spec _ off cIdx pIdx hm
         rw [hget_o, Option.some.injEq] at hflat; subst hflat
-        have := (pairStep3_props hpair3).2.2.2.2.2.2.2; simp [hnm] at this
+        have := (pairStep3_props hpair3).2.2.2.2.2.2.2; rw [hnm] at this; cases this
       | inPair3_1 cIdx pIdx =>
         obtain ⟨hoff1, _, _, _, d1, d2, d3, dp1, dp2, hpair3, _, hflat2, hflat3, _⟩ :=
           mapChunksPos_inPair3_1_spec _ off cIdx pIdx hm
         rw [hget_o, Option.some.injEq] at hflat2; subst hflat2
         have hp3 := pairStep3_props hpair3
         exact False.elim (not_at_pairMid hge0 hget hmid hp3.2.2.2.2.2.2.1 hp3.2.2.2.2.2.2.2
-          (by omega) hflat3)
+          (hlen_o ▸ hoff1) hflat3)
       | inBlk cIdx pIdx step =>
         obtain ⟨_, _, _, _, orig, out, hb, _, _, hstepLt, hflat, _⟩ :=
           mapChunksPos_inBlk_spec _ off cIdx pIdx step hm
         exact False.elim (block_contradicts_nonpair (hb := hb) hoff_eq hge0 hstepLt hflat
           hget_o hmid)
       | atBase pIdx =>
-        obtain ⟨_, cIdx, _, _, hspec⟩ := mapChunksPos_atBase_spec _ off pIdx (by omega) hm
+        obtain ⟨_, cIdx, _, _, hspec⟩ := mapChunksPos_atBase_spec _ off pIdx (hlen_o.symm ▸ hoff) hm
         cases hch : (pairChunks hp.origCode)[cIdx]? with
-        | none => simp [hch] at hspec
+        | none => rw [hch] at hspec; exact False.elim hspec
         | some ch =>
+          rw [hch] at hspec
           cases ch with
           | paired d1 d2 dp hpair =>
-            rw [hch] at hspec; dsimp only at hspec; rw [hget_o, Option.some.injEq] at hspec
+            dsimp only at hspec; rw [hget_o, Option.some.injEq] at hspec
             rcases hspec with ⟨hd1, _, hnext⟩; subst hd1
             have ⟨hm1_or, hm2⟩ := pairStep_isPairMemDir hpair
             rcases hm1_or with hm1 | hmid1
-            · simp [hnm] at hm1
+            · rw [hnm] at hm1; cases hm1
             obtain ⟨hoff1, _, _, _, _, _, _, _, hch', hflat2, _⟩ :=
               mapChunksPos_inPair_spec _ (off + 1) cIdx pIdx hnext
             rw [hch] at hch'; cases hch'
-            exact False.elim (not_at_pairMid hge0 hget hmid hmid1 hm2 (by omega) hflat2)
+            exact False.elim (not_at_pairMid hge0 hget hmid hmid1 hm2 (hlen_o ▸ hoff1) hflat2)
           | paired3 d1 d2 d3 dp1 dp2 hpair3 =>
-            rw [hch] at hspec; dsimp only at hspec; rw [hget_o, Option.some.injEq] at hspec
+            dsimp only at hspec; rw [hget_o, Option.some.injEq] at hspec
             rcases hspec with ⟨hd1, _, _, hnext⟩; subst hd1
             rcases (pairStep3_props hpair3).2.2.2.2.2.1 with hm1 | ⟨hmid1, hm2⟩
-            · simp [hnm] at hm1
+            · rw [hnm] at hm1; cases hm1
             obtain ⟨hoff1, _, _, _, _, _, _, _, _, _, hch', hflat2, _⟩ :=
               mapChunksPos_inPair3_1_spec _ (off + 1) cIdx pIdx hnext
             rw [hch] at hch'; cases hch'
-            exact False.elim (not_at_pairMid hge0 hget hmid hmid1 hm2 (by omega) hflat2)
+            exact False.elim (not_at_pairMid hge0 hget hmid hmid1 hm2
+              (hlen_o ▸ Nat.lt_trans (Nat.lt_succ_self _) hoff1) hflat2)
           | block orig out hb =>
-            rw [hch] at hspec
             rcases hspec with ⟨hflat, _, _⟩
             have hpr := pairBlock_props hb
+            have hposO : 0 < orig.length := Nat.lt_of_lt_of_le (by decide) hpr.1
             exact False.elim (block_contradicts_nonpair (hb := hb) (step := 0) hoff_eq hge0
-              (by omega) (fun j hj => by simpa using hflat j (by omega)) hget_o hmid)
+              hposO (fun j hj => by rw [Nat.zero_add]; exact hflat j (by rwa [Nat.sub_zero] at hj))
+              hget_o hmid)
           | single d' =>
-            rw [hch] at hspec; dsimp only at hspec
+            dsimp only at hspec
             rcases hspec with ⟨hflat, hout, hnext⟩
             rw [hget_o, Option.some.injEq] at hflat; subst hflat
             have hprog := pairChunks_out_prog hp hout
-            have hlt1 : ¬(idx + 1 < hp.k0) := by omega
-            have hsub1 : idx + 1 - hp.k0 = off + 1 := by omega
+            have hlt1 : ¬(idx + 1 < hp.k0) := Nat.not_lt_of_ge (Nat.le_succ_of_le hge0)
+            have hsub1 : idx + 1 - hp.k0 = off + 1 := Nat.sub_add_comm hge0
             have hbi : baseIdxOf hp idx = hp.k0 + pIdx := by
               delta baseIdxOf; rw [ite_eq_right hlt0, hoff_eq, hm]; rfl
             have hbi1 : baseIdxOf hp (idx + 1) = hp.k0 + (pIdx + 1) := by
@@ -1767,17 +1739,17 @@ public theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
               delta pairAddrOf; rw [ite_eq_right hlt1, hsub1, hnext]
             rw [hbi, hbi1, hpa, hpa1, Nat.add_assoc]
             exact ⟨hprog, rfl, rfl, rfl⟩
-    · have hge_o : hp.k0 + hp.origCode.length ≤ idx := by omega
+    · have hge_o : hp.k0 + hp.origCode.length ≤ idx := by
+        have := Nat.add_le_add_left (Nat.le_of_not_lt hoff) hp.k0
+        rwa [Nat.add_sub_of_le hge0] at this
       have hget_gt := origProg_get_gt hge_o
       rw [hget] at hget_gt
       have hge1 : hp.k0 + hp.origCode.length ≤ idx + 1 := Nat.le_succ_of_le hge_o
       have hb0 := baseIdxOf_gt hge_o
       have hb1 := baseIdxOf_gt hge1
-      refine ⟨?_, ?_, ?_, ?_⟩
+      refine ⟨?_, ?_, pairAddrOf_gt hge_o, pairAddrOf_gt hge1⟩
       · rw [hb0]; exact hget_gt.symm
-      · rw [hb0, hb1]; omega
-      · exact pairAddrOf_gt hge_o
-      · exact pairAddrOf_gt hge1
+      · rw [hb0, hb1, Nat.sub_add_comm hge_o, ← Nat.add_assoc]
 
 private theorem pureDir_all_lift {L1 L2 : Kraken.Labels} {d : Directive} (hd : isPureDir d = true)
     {sd : MachineData} {a0 a1 b0 b1 : Int64}
@@ -1794,7 +1766,9 @@ private theorem pureDir_all_lift {L1 L2 : Kraken.Labels} {d : Directive} (hd : i
     (fun a' s' => .done ⟨s', a'⟩) (fun a' s' => .done ⟨s', a'⟩)
     (fun ms => post ⟨ms.data, pairAddrOf hp (idx + 1)⟩)
     (fun ms => post ⟨ms.data, mkPc ms.pc⟩)
-    fun s' => by simp [hpc, Kraken.Effects.All]).mp hrun
+    fun s' => by
+      change post ⟨s', pairAddrOf hp (idx + 1)⟩ ↔ post ⟨s', mkPc b1⟩
+      rw [hpc]).mp hrun
 
 private theorem pureDir_real_step {L : Kraken.Labels} {hp : PairHost} {idx j : Nat} {ins : Instr}
     (hpure : isPureDir (.instr ins) = true)
@@ -1822,7 +1796,7 @@ private theorem pairAddrOf_at_ge_succ (hp : PairHost) {idx : Nat}
       | .inPair3_1 cIdx pIdx => .mid3_1 cIdx pIdx
       | .inPair3_2 cIdx pIdx => .mid3_2 cIdx pIdx
       | .inBlk cIdx _ step => .mid3_2 cIdx step := by
-  have hnot1 : ¬(idx + 1 < hp.k0) := by omega
+  have hnot1 : ¬(idx + 1 < hp.k0) := Nat.not_lt_of_ge (Nat.le_succ_of_le hge0)
   delta pairAddrOf
   rw [ite_eq_right hnot1, Nat.sub_add_comm hge0]
   cases mapChunksPos (pairChunks hp.origCode) 0 0 (idx - hp.k0 + 1) <;> rfl
@@ -1843,6 +1817,8 @@ private theorem origProg_pure_step_mid {hp : PairHost} {idx : Nat} {ins : Instr}
   have hget_o : ((pairChunks hp.origCode).flatMap PairChunk.orig)[off]? = some (.instr ins) := by
     rw [← hoff_eq, origProg_get_mid hge0 hoff, hget]
   have hlen_o := pairChunks_orig_len hp
+  delta pairMach pairStep pairAddrOf
+  rw [ite_eq_right hnot0, hoff_eq]
   cases hm : mapChunksPos (pairChunks hp.origCode) 0 0 off with
   | inPair cIdx pIdx =>
     obtain ⟨_, _, _, _, d1, d2, dp, hpair, hch, hflat, _, hnext⟩ :=
@@ -1850,100 +1826,75 @@ private theorem origProg_pure_step_mid {hp : PairHost} {idx : Nat} {ins : Instr}
     rw [hget_o, Option.some.injEq] at hflat; subst hflat
     have ha1 : pairAddrOf hp (idx + 1) = .real (@Host.addrOf hp.base (hp.k0 + pIdx + 1)) := by
       rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]; dsimp only; rw [Nat.add_assoc]
-    delta pairMach pairStep hostStep pairAddrOf
-    rw [ite_eq_right hnot0, hoff_eq, hm]; dsimp only
-    rw [hch]; dsimp only
-    exact pureDir_all_lift hpure ha1 hrun
+    dsimp only; rw [hch]; exact pureDir_all_lift hpure ha1 hrun
   | inPair3_1 cIdx pIdx =>
     obtain ⟨_, _, _, _, d1, d2, d3, dp1, dp2, hpair3, hch, hflat, _, hnext⟩ :=
       mapChunksPos_inPair3_1_spec _ off cIdx pIdx hm
     rw [hget_o, Option.some.injEq] at hflat; subst hflat
     have ha1 : pairAddrOf hp (idx + 1) = .mid3_2 cIdx pIdx := by
       rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]
-    delta pairMach pairStep hostStep pairAddrOf
-    rw [ite_eq_right hnot0, hoff_eq, hm]; dsimp only
-    rw [hch]; dsimp only
-    exact pureDir_all_lift (mkPc := fun _ => .mid3_2 cIdx pIdx) hpure ha1 hrun
+    dsimp only; rw [hch]; exact pureDir_all_lift (mkPc := fun _ => .mid3_2 cIdx pIdx) hpure ha1 hrun
   | inPair3_2 cIdx pIdx =>
     obtain ⟨_, _, _, _, d1, d2, d3, dp1, dp2, hpair3, hch, hflat, hnext⟩ :=
       mapChunksPos_inPair3_2_spec _ off cIdx pIdx hm
     rw [hget_o, Option.some.injEq] at hflat; subst hflat
     have ha1 : pairAddrOf hp (idx + 1) = .real (@Host.addrOf hp.base (hp.k0 + pIdx + 2)) := by
       rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]; dsimp only; rw [Nat.add_assoc]
-    delta pairMach pairStep hostStep pairAddrOf
-    rw [ite_eq_right hnot0, hoff_eq, hm]; dsimp only
-    rw [hch]; dsimp only
-    exact pureDir_all_lift hpure ha1 hrun
+    dsimp only; rw [hch]; exact pureDir_all_lift hpure ha1 hrun
   | inBlk cIdx pIdx step =>
     obtain ⟨_, _, _, hpEq, orig, out, hb, hch, _, hstepLt, hflat, hnext⟩ :=
       mapChunksPos_inBlk_spec _ off cIdx pIdx step hm
-    have hget0 := hflat 0 (by omega)
-    simp only [Nat.add_zero] at hget0
-    rw [hget_o] at hget0
+    have hget0 := hflat 0 (Nat.sub_pos_of_lt hstepLt)
+    rw [Nat.add_zero, Nat.add_zero, hget_o] at hget0
     have ha1 : pairAddrOf hp (idx + 1) =
         (if step + 1 < orig.length then PairAddr.mid3_2 cIdx (step + 1)
          else PairAddr.real (Host.addrOf (hp.k0 + pIdx + out.length))) := by
       rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]
       by_cases hlt : step + 1 < orig.length
-      · simp [hlt]
-      · simp [hlt, Nat.add_assoc]
-    delta pairMach pairStep hostStep pairAddrOf
-    rw [ite_eq_right hnot0, hoff_eq, hm]; dsimp only
-    rw [hch]; dsimp only; rw [← hpEq, hget0.symm]; dsimp only
+      · rw [ite_eq_left hlt, ite_eq_left hlt]
+      · rw [ite_eq_right hlt, ite_eq_right hlt]; dsimp only; rw [Nat.add_assoc]
+    dsimp only; rw [hch]; dsimp only; rw [← hpEq, hget0.symm]
     exact pureDir_all_lift
       (mkPc := fun _ => if step + 1 < orig.length then .mid3_2 cIdx (step + 1)
         else .real (Host.addrOf (hp.k0 + pIdx + out.length)))
       (b0 := Host.addrOf (hp.k0 + pIdx)) hpure ha1 hrun
   | atBase pIdx =>
-    obtain ⟨_, cIdx, _, hpEq, hspec⟩ := mapChunksPos_atBase_spec _ off pIdx (by omega) hm
+    obtain ⟨_, cIdx, _, hpEq, hspec⟩ := mapChunksPos_atBase_spec _ off pIdx (hlen_o.symm ▸ hoff) hm
     cases hch : (pairChunks hp.origCode)[cIdx]? with
-    | none => simp [hch] at hspec
+    | none => rw [hch] at hspec; exact False.elim hspec
     | some ch =>
+      rw [hch] at hspec
       cases ch with
       | single d' =>
-        rw [hch] at hspec; dsimp only at hspec
-        rcases hspec with ⟨hflat, hout, hnext⟩
+        dsimp only at hspec; rcases hspec with ⟨hflat, hout, hnext⟩
         rw [hget_o, Option.some.injEq] at hflat; subst hflat
         have ha1 : pairAddrOf hp (idx + 1) = .real (@Host.addrOf hp.base (hp.k0 + pIdx + 1)) := by
           rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]; dsimp only; rw [Nat.add_assoc]
-        delta pairMach pairStep pairAddrOf
-        rw [ite_eq_right hnot0, hoff_eq, hm]
         exact Or.inl (pureDir_real_step hpure (pairChunks_out_prog hp hout) ha1 hrun)
       | paired d1 d2 dp hpair =>
-        rw [hch] at hspec; dsimp only at hspec
-        rcases hspec with ⟨hflat, _, hnext⟩
+        dsimp only at hspec; rcases hspec with ⟨hflat, _, hnext⟩
         rw [hget_o, Option.some.injEq] at hflat; subst hflat
         have ha1 : pairAddrOf hp (idx + 1) = .mid cIdx pIdx := by
           rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]
-        delta pairMach pairStep hostStep pairAddrOf
-        rw [ite_eq_right hnot0, hoff_eq, hm]
         refine Or.inr ⟨cIdx, by rw [← hpEq], ?_⟩
         rw [hch]; dsimp only; rw [← hpEq]
         exact pureDir_all_lift (mkPc := fun _ => .mid cIdx pIdx) hpure ha1 hrun
       | paired3 d1 d2 d3 dp1 dp2 hpair3 =>
-        rw [hch] at hspec; dsimp only at hspec
-        rcases hspec with ⟨hflat, _, _, hnext⟩
+        dsimp only at hspec; rcases hspec with ⟨hflat, _, _, hnext⟩
         rw [hget_o, Option.some.injEq] at hflat; subst hflat
         have ha1 : pairAddrOf hp (idx + 1) = .mid3_1 cIdx pIdx := by
           rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]
-        delta pairMach pairStep hostStep pairAddrOf
-        rw [ite_eq_right hnot0, hoff_eq, hm]
         refine Or.inr ⟨cIdx, by rw [← hpEq], ?_⟩
         rw [hch]; dsimp only; rw [← hpEq]
         exact pureDir_all_lift (mkPc := fun _ => .mid3_1 cIdx pIdx) hpure ha1 hrun
       | block orig out hb =>
-        rw [hch] at hspec; dsimp only at hspec
-        rcases hspec with ⟨hflat, _, hnext⟩
-        have hpr := pairBlock_props hb
-        have hget0 := hflat 0 (by omega)
-        simp only [Nat.add_zero] at hget0
-        rw [hget_o] at hget0
+        dsimp only at hspec; rcases hspec with ⟨hflat, _, hnext⟩
+        have hget0 := hflat 0 (Nat.lt_of_lt_of_le (by decide) (pairBlock_props hb).1)
+        rw [Nat.add_zero, hget_o] at hget0
         have ha1 : pairAddrOf hp (idx + 1) = .mid3_2 cIdx 1 := by
           rw [pairAddrOf_at_ge_succ hp hge0, hoff_eq, hnext]
-        delta pairMach pairStep hostStep pairAddrOf
-        rw [ite_eq_right hnot0, hoff_eq, hm]
         refine Or.inr ⟨cIdx, by rw [← hpEq], ?_⟩
-        rw [hch]; dsimp only; rw [← hpEq, hget0.symm]; dsimp only
+        rw [hch]; dsimp only; rw [← hpEq, hget0.symm]
         exact pureDir_all_lift (mkPc := fun _ => .mid3_2 cIdx 1) hpure ha1 hrun
 
 public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
@@ -1965,7 +1916,7 @@ public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
         delta pairAddrOf
         by_cases hlt1 : idx + 1 < hp.k0
         · rw [ite_eq_left hlt1]
-        · have heq : idx + 1 = hp.k0 := by omega
+        · have heq : idx + 1 = hp.k0 := Nat.le_antisymm hlt0 (Nat.le_of_not_lt hlt1)
           rw [ite_eq_right hlt1, heq, Nat.sub_self, mapChunksPos_zero]; rfl
       delta pairMach pairStep pairAddrOf
       rw [ite_eq_left hlt0]
@@ -1973,7 +1924,9 @@ public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
     · have hge0 : hp.k0 ≤ idx := Nat.le_of_not_lt hlt0
       by_cases hoff : idx - hp.k0 < hp.origCode.length
       · exact origProg_pure_step_mid hget hpure' hge0 hoff L a0 a1 sd post hrun
-      · have hge_o : hp.k0 + hp.origCode.length ≤ idx := by omega
+      · have hge_o : hp.k0 + hp.origCode.length ≤ idx := by
+          have := Nat.add_le_add_left (Nat.le_of_not_lt hoff) hp.k0
+          rwa [Nat.add_sub_of_le hge0] at this
         let j := baseIdxOf hp idx
         have hprog : hp.base.prog[j]? = some (.instr ins) := by
           dsimp only [j]; rw [baseIdxOf_gt hge_o, ← origProg_get_gt hge_o, hget]
@@ -1981,16 +1934,11 @@ public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
           rw [pairAddrOf_gt (Nat.le_succ_of_le hge_o),
             show baseIdxOf hp (idx + 1) = j + 1 from by
               dsimp only [j]
-              rw [baseIdxOf_gt hge_o, baseIdxOf_gt (Nat.le_succ_of_le hge_o)]; omega]
+              rw [baseIdxOf_gt hge_o, baseIdxOf_gt (Nat.le_succ_of_le hge_o), Nat.succ_eq_add_one,
+                Nat.sub_add_comm hge_o, ← Nat.add_assoc]]
         delta pairMach pairStep pairAddrOf
-        rw [ite_eq_right hlt0]
-        have hm0 : mapChunksPos (pairChunks hp.origCode) 0 0 (idx - hp.k0) =
-            .atBase (((pairChunks hp.origCode).flatMap PairChunk.out).length +
-              (idx - (hp.k0 + hp.origCode.length))) := by
-          rw [show idx - hp.k0 = ((pairChunks hp.origCode).flatMap PairChunk.orig).length +
-            (idx - (hp.k0 + hp.origCode.length)) by rw [pairChunks_orig_len]; omega]
-          exact mapChunksPos_past _ _
-        rw [hm0]; dsimp only
+        rw [ite_eq_right hlt0, mapChunksPos_past_gt hge_o]
+        dsimp only
         rw [show hp.k0 + (((pairChunks hp.origCode).flatMap PairChunk.out).length +
             (idx - (hp.k0 + hp.origCode.length))) = j from by
           dsimp only [j]; rw [baseIdxOf_gt hge_o, pairChunks_out_len, Nat.add_assoc]]
@@ -2079,16 +2027,22 @@ public theorem nonpair_infix_map {hp : PairHost} {k : Nat} {c : List Directive}
           (∀ j ≤ r, ∃ d', (origProg hp)[k + m + j]? = some d' ∧ isPairMemDir d' = false) ∧
           ∃ dLast, (origProg hp)[k + m + r]? = some dLast ∧ isPairMidDir dLast = false := by
     intro m hm
+    have hpos : 0 < c.length := Nat.lt_of_le_of_lt (Nat.zero_le m) hm
+    have hlast_lt : c.length - 1 < c.length := Nat.sub_lt hpos Nat.zero_lt_one
+    have hml : m ≤ c.length - 1 := Nat.le_sub_one_of_lt hm
     refine Or.inr ⟨c.length - 1 - m, fun j hj => ?_, c.getLast hne, ?_, hlast⟩
-    · have hmj : m + j < c.length := by omega
+    · have hmj : m + j < c.length :=
+        Nat.lt_of_le_of_lt (by have := Nat.add_le_add_left hj m
+                               rwa [Nat.add_sub_of_le hml] at this) hlast_lt
       refine ⟨c[m + j], ?_, hnm c[m + j] (List.getElem_mem hmj)⟩
       have h1 := List.isInfixAt_iff_getElem?.mp hc (m + j) hmj
-      rw [show k + (m + j) = k + m + j from by omega] at h1
+      rw [← Nat.add_assoc] at h1
       simpa [List.getElem?_eq_getElem hmj] using h1
-    · have h1 := List.isInfixAt_iff_getElem?.mp hc (c.length - 1) (by omega)
-      rw [show k + (c.length - 1) = k + m + (c.length - 1 - m) from by omega] at h1
+    · have h1 := List.isInfixAt_iff_getElem?.mp hc (c.length - 1) hlast_lt
+      rw [show k + (c.length - 1) = k + m + (c.length - 1 - m) from by
+        rw [Nat.add_assoc, Nat.add_sub_of_le hml]] at h1
       rw [List.getLast_eq_getElem]
-      simpa [List.getElem?_eq_getElem (by omega : c.length - 1 < c.length)] using h1
+      simpa [List.getElem?_eq_getElem hlast_lt] using h1
   have hwalk : ∀ m ≤ c.length,
       baseIdxOf hp (k + m) = baseIdxOf hp k + m ∧
       pairAddrOf hp (k + m) = .real (@Host.addrOf hp.base (baseIdxOf hp k + m)) ∧
@@ -2176,29 +2130,27 @@ private theorem baseIdxOf_lt_origCode_bound (hp : PairHost) {k : Nat}
     (hk : k < hp.k0 + hp.origCode.length) :
     baseIdxOf hp k < hp.k0 + (pairDirs hp.origCode).length := by
   by_cases hlt0 : k < hp.k0
-  · simp [baseIdxOf, hlt0]
+  · dsimp only [baseIdxOf]; rw [ite_eq_left hlt0]
     exact Nat.lt_of_lt_of_le hlt0 (Nat.le_add_right _ _)
-  · have hoff : k - hp.k0 < ((pairChunks hp.origCode).flatMap PairChunk.orig).length := by
-      rw [pairChunks_orig]; omega
+  · have hge0 : hp.k0 ≤ k := Nat.le_of_not_lt hlt0
+    have hoff : k - hp.k0 < ((pairChunks hp.origCode).flatMap PairChunk.orig).length := by
+      rw [pairChunks_orig]; exact Nat.sub_lt_left_of_lt_add hge0 hk
     have hlen_p := pairChunks_out_len hp
-    dsimp only [baseIdxOf]
-    rw [ite_eq_right hlt0]
-    cases hm : mapChunksPos (pairChunks hp.origCode) 0 0 (k - hp.k0) with
-    | atBase pIdx =>
-      obtain ⟨hlt, _⟩ := mapChunksPos_atBase_spec _ _ _ hoff hm
-      dsimp only [ChunkPos.basePos]; omega
-    | inPair cIdx pIdx =>
-      obtain ⟨_, _, hlt, _⟩ := mapChunksPos_inPair_spec _ _ _ _ hm
-      dsimp only [ChunkPos.basePos]; omega
-    | inPair3_1 cIdx pIdx =>
-      obtain ⟨_, _, hlt, _⟩ := mapChunksPos_inPair3_1_spec _ _ _ _ hm
-      dsimp only [ChunkPos.basePos]; omega
-    | inPair3_2 cIdx pIdx =>
-      obtain ⟨_, _, hlt, _⟩ := mapChunksPos_inPair3_2_spec _ _ _ _ hm
-      dsimp only [ChunkPos.basePos]; omega
-    | inBlk cIdx pIdx step =>
-      obtain ⟨_, _, hlt, _⟩ := mapChunksPos_inBlk_spec _ _ _ _ _ hm
-      dsimp only [ChunkPos.basePos]; omega
+    dsimp only [baseIdxOf]; rw [ite_eq_right hlt0]
+    have hlt_out :
+        (mapChunksPos (pairChunks hp.origCode) 0 0 (k - hp.k0)).basePos <
+          (pairDirs hp.origCode).length := by
+      cases hm : mapChunksPos (pairChunks hp.origCode) 0 0 (k - hp.k0) with
+      | atBase pIdx => exact hlen_p ▸ (mapChunksPos_atBase_spec _ _ _ hoff hm).1
+      | inPair cIdx pIdx => exact hlen_p ▸ (mapChunksPos_inPair_spec _ _ _ _ hm).2.2.1
+      | inPair3_1 cIdx pIdx =>
+        exact hlen_p ▸ Nat.lt_trans (Nat.lt_succ_self _)
+          (mapChunksPos_inPair3_1_spec _ _ _ _ hm).2.2.1
+      | inPair3_2 cIdx pIdx =>
+        exact hlen_p ▸ Nat.lt_trans (Nat.lt_succ_self _)
+          (mapChunksPos_inPair3_2_spec _ _ _ _ hm).2.2.1
+      | inBlk cIdx pIdx step => exact hlen_p ▸ (mapChunksPos_inBlk_spec _ _ _ _ _ hm).2.2.1
+    exact Nat.add_lt_add_left hlt_out hp.k0
 
 public theorem origProg_labelAddr_eq {hp : PairHost} {k : Nat} {l : Sym}
     (hk : (origProg hp)[k]? = some (.label l))
@@ -2211,42 +2163,55 @@ public theorem origProg_labelAddr_eq {hp : PairHost} {k : Nat} {l : Sym}
     by_cases hj0 : j' < hp.k0
     · have hklt : j' < k := by
         by_cases hlt0 : k < hp.k0
-        · simp [baseIdxOf, hlt0] at hj'; exact hj'
-        · omega
+        · dsimp only [baseIdxOf] at hj'; rw [ite_eq_left hlt0] at hj'; exact hj'
+        · exact Nat.lt_of_lt_of_le hj0 (Nat.le_of_not_lt hlt0)
       exact hf j' hklt (by rw [origProg_get_lt hj0]; exact heq)
-    · by_cases hjp : j' < hp.k0 + (pairDirs hp.origCode).length
-      · have hnotk0 : ¬(k < hp.k0) := fun h => by simp [baseIdxOf, h] at hj'; omega
+    · have hgej0 : hp.k0 ≤ j' := Nat.le_of_not_lt hj0
+      by_cases hjp : j' < hp.k0 + (pairDirs hp.origCode).length
+      · have hnotk0 : ¬(k < hp.k0) := fun h => by
+          dsimp only [baseIdxOf] at hj'; rw [ite_eq_left h] at hj'
+          exact Nat.not_lt_of_ge hgej0 (Nat.lt_trans hj' h)
         let pIdx := j' - hp.k0
-        have hp_lt : pIdx < (pairDirs hp.origCode).length := by omega
+        have hp_lt : pIdx < (pairDirs hp.origCode).length := Nat.sub_lt_left_of_lt_add hgej0 hjp
         have hget_p :
             ((pairChunks hp.origCode).flatMap PairChunk.out)[pIdx]? = some (.label l) := by
           rw [pairChunks_paired]
           have := List.isInfixAt_iff_getElem?.mp hp.hInfix pIdx hp_lt
-          rw [Nat.add_sub_cancel' (Nat.le_of_not_lt hj0), heq] at this
+          rw [Nat.add_sub_cancel' hgej0, heq] at this
           simpa [List.getElem?_eq_getElem hp_lt] using this.symm
         obtain ⟨off, hoff_lt, hmap_off, hoff_get⟩ := mapChunksPos_label_preimage _ hget_p
-        have hlen_o := pairChunks_orig_len hp
-        have hoff_lt_o : off < hp.origCode.length := by omega
-        have hmono : ¬(k - hp.k0 ≤ off) := by
-          intro hle_ko
-          have hm := mapChunksPos_mono (pairChunks hp.origCode) (cIdx := 0) (pIdx := 0) hle_ko
-          rw [hmap_off, ChunkPos.basePos] at hm
+        have hoff_lt_o : off < hp.origCode.length := pairChunks_orig_len hp ▸ hoff_lt
+        have hmono : ¬(k - hp.k0 ≤ off) := fun hle_ko => by
+          have hm : (mapChunksPos (pairChunks hp.origCode) 0 0 (k - hp.k0)).basePos ≤ pIdx := by
+            have := mapChunksPos_mono (pairChunks hp.origCode) (cIdx := 0) (pIdx := 0) hle_ko
+            rwa [hmap_off] at this
           dsimp only [baseIdxOf] at hj'; rw [ite_eq_right hnotk0] at hj'
-          omega
+          have h1 :
+              hp.k0 + (mapChunksPos (pairChunks hp.origCode) 0 0 (k - hp.k0)).basePos ≤ j' := by
+            have := Nat.add_le_add_left hm hp.k0; rwa [Nat.add_sub_cancel' hgej0] at this
+          exact Nat.not_lt_of_ge h1 hj'
         have ho : (origProg hp)[hp.k0 + off]? = some (.label l) := by
           have := origProg_get_mid (hp := hp) (idx := hp.k0 + off) (Nat.le_add_right _ _)
             (by rw [Nat.add_sub_cancel_left]; exact hoff_lt_o)
           rw [Nat.add_sub_cancel_left, hoff_get] at this
           exact this.symm
-        exact hf (hp.k0 + off) (by omega) ho
-      · have hkge : hp.k0 + hp.origCode.length ≤ k := Nat.le_of_not_lt fun hlt => by
-          have hlt_b := baseIdxOf_lt_origCode_bound hp hlt; omega
+        have hk_gt : hp.k0 + off < k := by
+          have := Nat.add_lt_add_left (Nat.lt_of_not_ge hmono) hp.k0
+          rwa [Nat.add_sub_cancel' (Nat.le_of_not_lt hnotk0)] at this
+        exact hf (hp.k0 + off) hk_gt ho
+      · have hgejp : hp.k0 + (pairDirs hp.origCode).length ≤ j' := Nat.le_of_not_lt hjp
+        have hkge : hp.k0 + hp.origCode.length ≤ k := Nat.le_of_not_lt fun hlt =>
+          Nat.not_lt_of_ge hgejp (Nat.lt_trans hj' (baseIdxOf_lt_origCode_bound hp hlt))
         have hbm := baseIdxOf_gt hkge
         let m' := j' - (hp.k0 + (pairDirs hp.origCode).length)
-        have hidx' : hp.k0 + hp.origCode.length + m' < k := by omega
+        have hm'_lt : m' < k - (hp.k0 + hp.origCode.length) := by
+          rw [hbm] at hj'; exact Nat.sub_lt_left_of_lt_add hgejp hj'
+        have hidx' : hp.k0 + hp.origCode.length + m' < k := by
+          have := Nat.add_lt_add_left hm'_lt (hp.k0 + hp.origCode.length)
+          rwa [Nat.add_sub_cancel' hkge] at this
         have ho : (origProg hp)[hp.k0 + hp.origCode.length + m']? = some (.label l) := by
           rw [origProg_get_gt (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
-            Nat.add_sub_cancel' (Nat.le_of_not_lt hjp), heq]
+            Nat.add_sub_cancel' hgejp, heq]
         exact hf _ hidx' ho
   dsimp only [pairMach, pairStep, armMach, hostLabel]
   letI := hp.base
