@@ -937,8 +937,10 @@ theorem bao1xBoot0_verify_prehashed_implies_rfc8032 (env : MmioEnv 32)
     (calW frmW axW ayW azW atW hasherW : Nat → BitVec 32) (pkB sigB : Nat → UInt8)
     (payload : List UInt8) (A : ExtPoint)
     (hDecA : edPointDecode ((List.range 32).map pkB) = some A)
-    (hHasher : ∀ j < 42, hasherW j =
-      CombohashDriver.bytesU32LEAt (CombohashDriver.sha512HasherStateBytes payload) (4 * j))
+    (hHasher : ∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+      ∀ j < 42, hasherW j =
+        CombohashDriver.bytesU32LEAt
+          (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2) (4 * j))
     (hPc : stCall.mach.pc = pc64 PC_VERIFY_PREHASHED)
     (hSp : stCall.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)))
     (hA0 : stCall.mach.data.regs.get .a0 = vkPtr)

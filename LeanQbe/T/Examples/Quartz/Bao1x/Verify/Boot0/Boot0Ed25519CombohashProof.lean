@@ -1079,10 +1079,13 @@ private theorem sha512_finalize_zero_pad (env : MmioEnv 32)
       hRz4 ▸ h3Sp.trans (hSpz2.trans ((hRz1 .sp).1.trans (ezSp.trans hSp8))),
       hRz4 ▸ h3Cal.trans hCalz2'⟩
 
-/-- Prologue + 53-insn bit-length + `0x80` + zero-pad (`0x6000_6d02..0x6000_6e1c/6eb6`). -/
+/-- Prologue + 53-insn bit-length + `0x80` + zero-pad (`0x6000_6d02..0x6000_6e1c/6eb6`),
+parameterized by arbitrary Rust `#[repr(Rust)]` struct-padding bytes `pad1` (`28..31`, 4 B) and
+`pad2` (`161..167`, 7 B), neither of which is read or written by `PC_SHA512_FINALIZE`. -/
 private theorem sha512_finalize_prologue (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
-    (stackW outW : Nat → BitVec 32) (payload : List UInt8)
+    (stackW outW : Nat → BitVec 32) (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) (hp2 : pad2.length = 7)
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hPc : st.mach.pc = pc64 PC_SHA512_FINALIZE)
     (hSp : st.mach.data.regs.get .sp = spBase + 304#32)
     (hA0 : st.mach.data.regs.get .a0 = outPtr) (hA1 : st.mach.data.regs.get .a1 = hasherPtr)
@@ -1090,7 +1093,7 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
       (hSpSram : InSramSpan spBase 304)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHSram : InSramSpan hasherPtr 168)
     (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
-          Eq ((sha512HasherStateBytes payload).At hasherPtr) ⋆
+          Eq ((sha512HasherStateBytesWithPad payload pad1 pad2).At hasherPtr) ⋆
       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
     let blocks := payload.length / 128; let pos := payload.length % 128
     let tail := payload.drop (128 * blocks)
@@ -1098,10 +1101,10 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
       | 0 => HW_SEG_LKEY_MEM + 0x600#32 | 1 => 16#32
       | 2 => BitVec.ofNat 32 blocks | 3 => BitVec.ofNat 32 (blocks >>> 32)
       | 4 => BitVec.ofNat 32 (blocks >>> 64) | 5 => BitVec.ofNat 32 (blocks >>> 96)
-      | 6 => HW_COMBOHASH_BASE | _ => 0#32
+      | 6 => HW_COMBOHASH_BASE | _ => bytesU32LEAt pad1 0
     let blkF1 : Nat → UInt8 := fun i => if i < pos then tail.getD i 0 else if i = pos then 0x80
       else 0
-    let tailF0 : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else 0
+    let tailF0 : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else pad2.getD (i - 1) 0
     let w0 := bswap32 ((hdrW 2 <<< 10) ||| (BitVec.ofNat 32 pos <<< 3))
     let w1 := bswap32 ((hdrW 3 <<< 10) ||| (hdrW 2 >>> 22))
     let w2 := bswap32 ((hdrW 4 <<< 10) ||| (hdrW 3 >>> 22))
@@ -1131,7 +1134,7 @@ private theorem sha512_finalize_prologue (env : MmioEnv 32)
   intro blocks pos tail hdrW blkF1 tailF0 w0 w1 w2 w3
   have hT1a := chk_fin_1a; have hT1b := chk_fin_1b; have hT1c := chk_fin_1c; have hBr := chk_fin_br
   have hPosLt : pos < 128 := Nat.mod_lt _ (by decide)
-  rw [sha512HasherStateBytes_split hasherPtr payload,
+  rw [sha512HasherStateBytesWithPad_split hasherPtr payload pad1 pad2 hp1 hp2,
     wordRegionV2_congr hasherPtr 8 _ hdrW (fun i _ => by
       rcases i with _ | _ | _ | _ | _ | _ | _ | _ <;> rfl)] at hMem
   let blkF0 : Nat → UInt8 := fun i => if i < pos then tail.getD i 0 else 0
@@ -1577,16 +1580,15 @@ private theorem ch_glue_hasher42 (hasherPtr : BitVec 32) (hdrW : Nat → BitVec 
           (CryptoRegionV2.word (hasherPtr + BitVec.ofNat 32 (4 * 40)) 2 tailW).asSep := by sep_perm
     _ = (CryptoRegionV2.word hasherPtr 42 g2).asSep := by rw [h1, h2]
 
-/-- **Framed + Read-Address-Refined `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
-Strengthens `bao1xBoot0_sha512_finalize_correct` with:
-1. full separated post-heap `(word spBase 76 stackW' ⋆ word hasherPtr 42 hasherW' ⋆
-   byte outPtr 64 (sha512 payload) ⋆ frame)` matching `Sha512FinalizeContract`, and
-2. exact MMIO split `pfxR ++ pfxPad` where `pfxR` is the 16-word digest readback in `(+4, +0)`
-   order and every `.read` event in `pfxPad` targets `COMBOHASH_SFR_FR` (never the digest
-   window `HW_SEG_LKEY_MEM + 0x600..0x63f`). -/
-theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
+/-- **Arbitrary-Padding Framed + Read-Address-Refined `Sha512::finalize` (`0x6000_6d02`,
+`193` insns, `<= std3`):**
+Generalizes `bao1xBoot0_sha512_finalize_framed` to arbitrary Rust `#[repr(Rust)]` struct-padding
+bytes `pad1` (`28..31`, 4 B) and `pad2` (`161..167`, 7 B), matching real POR executions of
+`v0.10.0` `bao1x-boot0.img` where `validate_image` leaves stack-residual padding untouched. -/
+theorem bao1xBoot0_sha512_finalize_framed_withPad (env : MmioEnv 32)
     (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
-    (stackW outW : Nat → BitVec 32) (payload : List UInt8)
+    (stackW outW : Nat → BitVec 32) (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) (hp2 : pad2.length = 7)
     (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
     (hPc : st.mach.pc = pc64 PC_SHA512_FINALIZE)
     (hSp : st.mach.data.regs.get .sp = spBase + 304#32)
@@ -1596,7 +1598,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
     (hHAl : hasherPtr.toNat % 4 = 0) (hHSram : InSramSpan hasherPtr 168)
     (hOAl : outPtr.toNat % 4 = 0) (hOSram : InSramSpan outPtr 64)
     (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
-      Eq ((sha512HasherStateBytes payload).At hasherPtr) ⋆
+      Eq ((sha512HasherStateBytesWithPad payload pad1 pad2).At hasherPtr) ⋆
       (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
     ∃ (k : Nat) (st' : MmioState 32) (pfxR pfxPad : List (MmioEvent 32))
       (stackW' hasherW' rHi rLo : Nat → BitVec 32) (dBytes : List UInt8),
@@ -1636,9 +1638,9 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
     | 0 => HW_SEG_LKEY_MEM + 0x600#32 | 1 => 16#32
     | 2 => BitVec.ofNat 32 blocks | 3 => BitVec.ofNat 32 (blocks >>> 32)
     | 4 => BitVec.ofNat 32 (blocks >>> 64) | 5 => BitVec.ofNat 32 (blocks >>> 96)
-    | 6 => HW_COMBOHASH_BASE | _ => 0#32
+    | 6 => HW_COMBOHASH_BASE | _ => bytesU32LEAt pad1 0
   let blkF1 : Nat → UInt8 := fun i => if i < pos then tail.getD i 0 else if i = pos then 0x80 else 0
-  let tailF0 : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else 0
+  let tailF0 : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else pad2.getD (i - 1) 0
   let w0 := bswap32 ((hdrW 2 <<< 10) ||| (BitVec.ofNat 32 pos <<< 3))
   let w1 := bswap32 ((hdrW 3 <<< 10) ||| (hdrW 2 >>> 22))
   let w2 := bswap32 ((hdrW 4 <<< 10) ||| (hdrW 3 >>> 22))
@@ -1646,8 +1648,8 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
   let pad1Sep := (CryptoRegionV2.word (spBase + 64#32) 1 (fun i => stackW (16 + i))).asSep
   obtain ⟨_, sZ, ownW1, pad2F0, hBZ, hPcZ, hLZ, hLayZ, hMZ, hSpZ, hS2Z, hS3Z, hS4Z, hS6Z, hS7Z,
       hS8Z, hS9Z, hS10Z, hS11Z, hOwRa, hOwCal⟩ :=
-    sha512_finalize_prologue env st frame spBase hasherPtr outPtr ra stackW outW payload
-      hLayout hPc hSp hA0 hA1 hRa hSpAl hSpSram hHAl hHSram hMem
+    sha512_finalize_prologue env st frame spBase hasherPtr outPtr ra stackW outW
+      payload pad1 pad2 hp1 hp2 hLayout hPc hSp hA0 hA1 hRa hSpAl hSpSram hHAl hHSram hMem
   let restTail := (CryptoRegionV2.byte (spBase + 68#32) 64 (fun _ => 0)).asSep ⋆
     (CryptoRegionV2.word (spBase + 260#32) 11 ownW1).asSep ⋆ pad1Sep ⋆
     (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF0).asSep ⋆
@@ -1822,6 +1824,96 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
   refine ⟨hDBytesMatch, hasOrderedMmio_append_sfx (hPfxRMatch ▸ hasOrderedMmio_rev_self _), ?_, ?_⟩
   · dsimp only [dBytes] at hOutF hDBytesMatch; rwa [hDBytesMatch] at hOutF
   · rw [hDBytesMatch, hOutByteEq] at hSepGlued; exact hSepGlued
+
+/-- **Framed + Read-Address-Refined `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
+Zero-padded specialization of `bao1xBoot0_sha512_finalize_framed_withPad` (1-line corollary). -/
+theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
+    (stackW outW : Nat → BitVec 32) (payload : List UInt8)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
+    (hPc : st.mach.pc = pc64 PC_SHA512_FINALIZE)
+    (hSp : st.mach.data.regs.get .sp = spBase + 304#32)
+    (hA0 : st.mach.data.regs.get .a0 = outPtr) (hA1 : st.mach.data.regs.get .a1 = hasherPtr)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 304)
+    (hHAl : hasherPtr.toNat % 4 = 0) (hHSram : InSramSpan hasherPtr 168)
+    (hOAl : outPtr.toNat % 4 = 0) (hOSram : InSramSpan outPtr 64)
+    (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
+      Eq ((sha512HasherStateBytes payload).At hasherPtr) ⋆
+      (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
+    ∃ (k : Nat) (st' : MmioState 32) (pfxR pfxPad : List (MmioEvent 32))
+      (stackW' hasherW' rHi rLo : Nat → BitVec 32) (dBytes : List UInt8),
+      Boot0Steps env k st st' ∧ st'.mmioLog = (pfxR ++ pfxPad) ++ st.mmioLog ∧
+      dBytes.length = 64 ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 76 stackW').asSep ⋆
+        (CryptoRegionV2.word hasherPtr 42 hasherW').asSep ⋆
+        (CryptoRegionV2.byte outPtr 64 (fun i => dBytes.getD i 0)).asSep ⋆ frame) ∧
+      HasOrderedMmio (pfxR ++ pfxPad) (combohashBlockStreamWrites ((sha512Pad payload).drop
+            (128 * (payload.length / 128)))) ∧
+      pfxR = (((List.range 8).map fun w =>
+        [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
+         MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
+           32]).flatten).reverse ∧
+      (∀ a v w, MmioEvent.read a v w ∈ pfxPad → a = COMBOHASH_SFR_FR) ∧
+      MmioEvent.write COMBOHASH_SFR_OPT2 4#32 32 ∉ pfxPad ∧
+      ((∀ j < 16, ∀ v,
+          HasMmioEvent (pfxR ++ pfxPad)
+            (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
+          v = bytesU32LEAt (sha512 payload) (4 * j)) →
+        dBytes = sha512 payload ∧
+        HasOrderedMmio (pfxR ++ pfxPad) (combohashDigestReadEvents (sha512 payload)) ∧
+        MemBytesAt st'.mach.data.dmem outPtr (sha512 payload) ∧
+        (st'.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 76 stackW').asSep ⋆
+          (CryptoRegionV2.word hasherPtr 42 hasherW').asSep ⋆
+          (CryptoRegionV2.byte outPtr 64 (fun i => (sha512 payload).getD i 0)).asSep ⋆ frame)) ∧
+      st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem :=
+  bao1xBoot0_sha512_finalize_framed_withPad env st frame spBase hasherPtr outPtr ra stackW outW
+    payload (List.replicate 4 0) (List.replicate 7 0) List.length_replicate List.length_replicate
+    hLayout hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem
+
+/-- **Arbitrary-Padding `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
+On a `168`-byte `bao1x_hal::sha512::Sha512` struct matching
+`sha512HasherStateBytesWithPad payload pad1 pad2` for ANY `pad1` (`4` B) and `pad2` (`7` B),
+applies FIPS 180-4 SHA-512 padding, feeds the final 1 or 2 padded 128-byte blocks into `COMBOHASH`,
+reads back the 64-byte digest in exact `(+4, +0)` order, and writes all 64 bytes to `outPtr`. -/
+theorem bao1xBoot0_sha512_finalize_correct_withPad (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop) (spBase hasherPtr outPtr ra : BitVec 32)
+    (stackW outW : Nat → BitVec 32) (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) (hp2 : pad2.length = 7)
+    (hLayout : Bao1xMmioMemLayout st.mach.data.dmem) (hLive : CombohashDoneLiveness env)
+    (hPc : st.mach.pc = pc64 PC_SHA512_FINALIZE)
+    (hSp : st.mach.data.regs.get .sp = spBase + 304#32)
+    (hA0 : st.mach.data.regs.get .a0 = outPtr) (hA1 : st.mach.data.regs.get .a1 = hasherPtr)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpAl : spBase.toNat % 4 = 0) (hSpSram : InSramSpan spBase 304)
+    (hHAl : hasherPtr.toNat % 4 = 0) (hHSram : InSramSpan hasherPtr 168)
+    (hOAl : outPtr.toNat % 4 = 0) (hOSram : InSramSpan outPtr 64)
+    (hMem : ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
+      Eq ((sha512HasherStateBytesWithPad payload pad1 pad2).At hasherPtr) ⋆
+      (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem) :
+    ∃ (k : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)),
+      Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+      HasOrderedMmio pfx (combohashBlockStreamWrites ((sha512Pad payload).drop
+            (128 * (payload.length / 128)))) ∧
+      ((∀ j < 16, ∀ v,
+          HasMmioEvent pfx (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
+          v = bytesU32LEAt (sha512 payload) (4 * j)) →
+        HasOrderedMmio pfx (combohashDigestReadEvents (sha512 payload)) ∧
+        MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)) ∧
+      st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      Bao1xMmioMemLayout st'.mach.data.dmem := by
+  obtain ⟨k, st', pfxR, pfxPad, _, _, _, _, _, hB, hL, _, _, hOrd, _, _, _, hDig,
+    hPc', hSp', hCal, hLay⟩ :=
+    bao1xBoot0_sha512_finalize_framed_withPad env st frame spBase hasherPtr outPtr ra stackW outW
+      payload pad1 pad2 hp1 hp2
+      hLayout hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem
+  exact ⟨k, st', pfxR ++ pfxPad, hB, hL, hOrd, fun h => let ⟨_, h1, h2, _⟩ := hDig h; ⟨h1, h2⟩,
+    hPc', hSp', hCal, hLay⟩
 
 /-- **HEADLINE 3 — `Sha512::finalize` (`0x6000_6d02`, `193` insns, `<= std3`):**
 On a `168`-byte `bao1x_hal::sha512::Sha512` struct matching `sha512HasherStateBytes payload`,

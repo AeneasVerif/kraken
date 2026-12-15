@@ -70,6 +70,21 @@ public section
   let b2 := (bs.getD (off + 2) 0).toNat; let b3 := (bs.getD (off + 3) 0).toNat
   BitVec.ofNat 32 (b0 + (b1 <<< 8) + (b2 <<< 16) + (b3 <<< 24))
 
+/-- `rfl`-identical to `Boot0ValidateSound.sha512HasherStateBytesWithPad`: `168`-byte layout of
+`bao1x_hal::sha512::Sha512` parameterized by arbitrary `4`-byte internal padding `pad1` (bytes
+`28..31`) and `7`-byte trailing padding `pad2` (bytes `161..167`). -/
+@[expose] def sha512HasherStateBytesWithPad (payload pad1 pad2 : List UInt8) : List UInt8 :=
+  let blocks := payload.length / 128; let rem := payload.length % 128
+  let tail := payload.drop (128 * blocks)
+  let u32LE (w : BitVec 32) : List UInt8 :=
+    [ UInt8.ofBitVec (w.setWidth 8), UInt8.ofBitVec ((w >>> 8).setWidth 8),
+      UInt8.ofBitVec ((w >>> 16).setWidth 8), UInt8.ofBitVec ((w >>> 24).setWidth 8) ]
+  let u128LE (n : Nat) : List UInt8 :=
+    (List.range 16).map fun i => UInt8.ofNat ((n >>> (8 * i)) % 256)
+  u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++ u32LE 16#32 ++ u128LE blocks ++
+  u32LE HW_COMBOHASH_BASE ++ pad1 ++
+  tail ++ List.replicate (128 - rem) 0 ++ [UInt8.ofNat rem] ++ pad2
+
 /-- `rfl`-identical to R82 `Boot0ValidateSound.sha512HasherStateBytes`. -/
 @[expose] def sha512HasherStateBytes (payload : List UInt8) : List UInt8 :=
   let blocks := payload.length / 128; let rem := payload.length % 128
@@ -82,6 +97,19 @@ public section
   u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++ u32LE 16#32 ++ u128LE blocks ++
   u32LE HW_COMBOHASH_BASE ++ List.replicate 4 0 ++
   tail ++ List.replicate (128 - rem) 0 ++ [UInt8.ofNat rem] ++ List.replicate 7 0
+
+theorem sha512HasherStateBytesWithPad_zero (payload : List UInt8) :
+    sha512HasherStateBytesWithPad payload (List.replicate 4 0) (List.replicate 7 0) =
+      sha512HasherStateBytes payload := rfl
+
+theorem sha512HasherStateBytesWithPad_length (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) (hp2 : pad2.length = 7) :
+    (sha512HasherStateBytesWithPad payload pad1 pad2).length = 168 := by
+  unfold sha512HasherStateBytesWithPad
+  dsimp only
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
+    List.length_range, List.length_replicate, List.length_drop, hp1, hp2]
+  omega
 
 /-- Ordered M0 `COMBOHASH` SHA-256 1-block (`64`-byte) DMA & trigger write sequence. -/
 @[expose] def combohashSha256BlockWrites (blk : List UInt8) : List (MmioEvent 32) :=

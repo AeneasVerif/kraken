@@ -354,8 +354,10 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     (spCal vkPtr hasherPtr sigPtr ra s0Init s1Init : BitVec 32)
     (calW2 frmW axW ayW azW atW hasherW svW1 : Nat → BitVec 32)
     (pkB sigB sret68 : Nat → UInt8) (payload : List UInt8) (A : ExtPoint)
-    (hHasher : ∀ j < 42, hasherW j =
-      CombohashDriver.bytesU32LEAt (CombohashDriver.sha512HasherStateBytes payload) (4 * j))
+    (hHasher : ∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+      ∀ j < 42, hasherW j =
+        CombohashDriver.bytesU32LEAt
+          (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2) (4 * j))
     (hPc4 : st4.mach.pc = pc64 0x60006c9a#32)
     (hSp4 : st4.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * calWords))
     (hS0_4 : st4.mach.data.regs.get .s0 = vkPtr)
@@ -564,17 +566,17 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
   let spFin := spCal + BitVec.ofNat 32 (4 * (calWords - 76))
   let frFin := (CryptoRegionV2.word spCal (calWords - 76) calW8).asSep ⋆
     pPad0 ⋆ pSigCopy ⋆ pPad1 ⋆ pSv1 ⋆ pRest
-  have hHLen : (CombohashDriver.sha512HasherStateBytes payload).length = 168 := by
-    unfold CombohashDriver.sha512HasherStateBytes
-    simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
-      List.length_range, List.length_replicate, List.length_drop]; omega
+  rcases hHasher with ⟨pad1, pad2, hp1, hp2, hHasher⟩
+  have hHLen : (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2).length = 168 :=
+    CombohashDriver.sha512HasherStateBytesWithPad_length payload pad1 pad2 hp1 hp2
   have hMFin : ((CryptoRegionV2.word spFin 76 (fun i => calW8 (calWords - 76 + i))).asSep ⋆
-      Eq ((CombohashDriver.sha512HasherStateBytes payload).At (spF + 136#32)) ⋆
+      Eq ((CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2).At (spF + 136#32)) ⋆
       (CryptoRegionV2.word (spF + 72#32) 16 (fun i => frmW (18 + i))).asSep ⋆ frFin)
       st9.mach.data.dmem := by
     rw [hD9]
     have hHAt : (CryptoRegionV2.word (spF + 136#32) 42 hasherW).asSep =
-        Eq ((CombohashDriver.sha512HasherStateBytes payload).At (spF + 136#32)) := by
+        Eq ((CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2).At
+          (spF + 136#32)) := by
       rw [wordRegionV2_congr (spF + 136#32) 42 hasherW _ hHasher]
       exact wordRegionV2_bytesU32LEAt (spF + 136#32) 42 _ hHLen
     have hM8' : st8.mach.data.dmem =⋆
@@ -589,8 +591,9 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     hL9.trans (hLM2.trans (hL7.trans (hLM1.trans (hL5.trans hLPre4))))
   obtain ⟨_, st10, pfxFinR, pfxFinPad, finW', hCopyW', rHi, rLo, dBytes, hBFin, hLFin, hDBytesLen,
       hM10, _, hFinREq, hFinPadRds, hFinPadNoO, hFinDig, hPc10, hSp10, hCal10, hLay10⟩ :=
-    bao1xBoot0_sha512_finalize_framed env st9 frFin spFin (spF + 136#32) (spF + 72#32)
-      0x60006cc8#32 (fun i => calW8 (calWords - 76 + i)) (fun i => frmW (18 + i)) payload
+    bao1xBoot0_sha512_finalize_framed_withPad env st9 frFin spFin (spF + 136#32) (spF + 72#32)
+      0x60006cc8#32 (fun i => calW8 (calWords - 76 + i)) (fun i => frmW (18 + i))
+      payload pad1 pad2 hp1 hp2
       hLay9 ow.hLive hPc9
       ((evPh hR9 .sp (v := spF) (by rw [← hEq9]; try rfl)).trans hSpFin.symm)
       (evPh hR9 .a0 (v := spF + 72#32) (by rw [← hEq9]; try rfl))
@@ -780,8 +783,10 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
     (spCal vkPtr hasherPtr sigPtr ra : BitVec 32)
     (calW frmW axW ayW azW atW hasherW : Nat → BitVec 32) (pkB sigB : Nat → UInt8)
     (payload : List UInt8) (A : ExtPoint)
-    (hHasher : ∀ j < 42, hasherW j =
-      CombohashDriver.bytesU32LEAt (CombohashDriver.sha512HasherStateBytes payload) (4 * j))
+    (hHasher : ∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+      ∀ j < 42, hasherW j =
+        CombohashDriver.bytesU32LEAt
+          (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2) (4 * j))
     (hPc : st.mach.pc = pc64 PC_VERIFY_PREHASHED)
     (hSp : st.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)))
     (hA0 : st.mach.data.regs.get .a0 = vkPtr)
@@ -1107,8 +1112,10 @@ theorem bao1xBoot0_verify_prehashed_sound (env : MmioEnv 32) (ow : OuterWrapperC
     (spCal vkPtr hasherPtr sigPtr retPc : BitVec 32)
     (calW frmW axW ayW azW atW hasherW : Nat → BitVec 32) (pkB sigB : Nat → UInt8)
     (payload : List UInt8) (A : ExtPoint)
-    (hHasher : ∀ j < 42, hasherW j =
-      CombohashDriver.bytesU32LEAt (CombohashDriver.sha512HasherStateBytes payload) (4 * j))
+    (hHasher : ∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+      ∀ j < 42, hasherW j =
+        CombohashDriver.bytesU32LEAt
+          (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2) (4 * j))
     (hPc : stCall.mach.pc = pc64 PC_VERIFY_PREHASHED)
     (hSp : stCall.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 80)))
     (hA0 : stCall.mach.data.regs.get .a0 = vkPtr)

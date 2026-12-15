@@ -1224,16 +1224,11 @@ private theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32
   obtain ⟨A, P, axW, ayW, azW, atW, r2, hDecA, hPV, hPEqA, hBX, hBY, hBZ, hBT,
     hAX, hAY, hAZ, hAT, hSVk, hOut2, _⟩ := memHasVerifyingKey_to_verifyingKeyRegion
       (Nat.le_of_lt hVkNW) (memHasVerifyingKey_of_agree hVkAg hVk)
-  let hasherBs := CombohashDriver.sha512HasherStateBytes payload
-  have hHB : hasherBs = sha512HasherStateBytes payload := rfl
-  have hHLen : hasherBs.length = 168 := by
-    unfold hasherBs CombohashDriver.sha512HasherStateBytes
-    simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
-      List.length_range, List.length_replicate, List.length_drop]
-    have hrem : payload.length - 128 * (payload.length / 128) = payload.length % 128 :=
-      Nat.sub_eq_of_eq_add' (Nat.div_add_mod payload.length 128).symm
-    have hmod : payload.length % 128 ≤ 128 := Nat.le_of_lt (Nat.mod_lt _ (by decide))
-    rw [hrem, Nat.add_assoc (4 + 4 + 16 + 4 + 4), Nat.add_sub_cancel' hmod]
+  obtain ⟨pad1, pad2, hp1, hp2, hHashMem⟩ := hHash.1
+  let hasherBs := CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2
+  have hHB : hasherBs = sha512HasherStateBytesWithPad payload pad1 pad2 := rfl
+  have hHLen : hasherBs.length = 168 :=
+    CombohashDriver.sha512HasherStateBytesWithPad_length payload pad1 pad2 hp1 hp2
   let hasherW : Nat → BitVec 32 := fun j => CombohashDriver.bytesU32LEAt hasherBs (4 * j)
   obtain ⟨r3, hSH, hOut3, _⟩ := mem_carve_at r2 (spVal + 808#32) hasherBs
     (by rw [hHLen]; decide) (fun i hi => by
@@ -1242,7 +1237,7 @@ private theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32
             (by rw [hVkTo, hHTo]; exact nat_off_le (by decide)) hi'),
           hOutStack _ (disj_sp_le hSpCalNW' (Nat.le_of_lt hHNW)
             (nat_le_of_eq_add hSpLeVal hHTo) hi')]
-      have hMb := mem_loadInt1_get? (hHash.1 i (hHB ▸ hi))
+      have hMb := mem_loadInt1_get? (hHashMem i (hHB ▸ hi))
       rw [← hHB] at hMb
       simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi] using hMb)
   rw [← wordRegionV2_bytesU32LEAt (spVal + 808#32) 42 hasherBs hHLen] at hSH
@@ -1316,7 +1311,8 @@ private theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32
     bao1xBoot0_verify_prehashed_sound env ow calWords ⟨by decide, hVrStack⟩
       hRun.stSigCall (Eq r5) spCal (spVal + 408#32) (spVal + 808#32) (spVal + 744#32)
       0x6000_b66a#32 stTotW (fun i => stTotW (calWords + i)) axW ayW azW atW hasherW pkB sigB
-      payload P (fun _ _ => rfl) hNorm.2.2.1 (hSpSig.trans hSpEq) hA0 hA1 hA2 hNorm.2.2.2.1
+      payload P ⟨pad1, pad2, hp1, hp2, fun _ _ => rfl⟩ hNorm.2.2.1 (hSpSig.trans hSpEq) hA0 hA1 hA2
+      hNorm.2.2.2.1
       (by decide) hSpCalAl hSpCalSram (bv32_add_mod4 hSpAl (by decide) hVkTo) hVkNW hVkDom
       (bv32_add_mod4 hSpAl (by decide) hHTo) hHNW (bv32_add_mod4 hSpAl (by decide) hSigTo) hSigNW
       hBX hBY hBZ hBT hAX hAY hAZ hAT hLayF hMem
