@@ -702,6 +702,7 @@ public import LeanQbe.T.Examples.CircuitLib.RadixTree
 public import LeanQbe.T.Examples.Clipper2.Proofs.CoreMath
 public import LeanQbe.T.Examples.Clipper2.Proofs.CorePipMath
 public import LeanQbe.T.Examples.Clipper2.Proofs.EngineMath
+public import LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath
 public import LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath
 public import LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath
 public import LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath

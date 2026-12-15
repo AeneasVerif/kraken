@@ -15,20 +15,25 @@ import Init.Omega
   Proves:
   1. `doMiterQ_equidistant_both_lines`: exact miter vertex lies at signed distance `delta`
      from BOTH incident offset lines.
-  2. `tangentChord_normSq_formula`, `tangentChord_dist_ge_R`, `tangentChord_le_R_plus_tol`:
-     EVERY point on our tangent-circumscribed `DoRound` chord (Fix O2 / #1105) lies at
-     distance `∈ [R, R + arcTol]` from the vertex (tangent at midpoint, never dipping inside `R`).
-  3. `inscribedChord_midpoint_below_R`: proves original Clipper2's inscribed chord dips strictly
-     inside circle `C(0, R)` whenever `s ≠ 0` (exact cause of Issue #1105).
-  4. `concaveStripCorner_inside_next_disk`: proves the Concave Strip Containment Lemma
-     showing edge strip corner `v1 + R*n0` has squared distance `< R²` from `v2` whenever
-     `0 < L < 2*R*sin θ`, so Fix O2 mathematically prevents it from poking outside `DoRound(v2)`.
-  5. `cleanHoleWinding_no_outer_leak` & `cleanHoleWinding_inside_outer_iff`: proves Fix O3 (#1110)
-     makes it impossible for ANY shrinking or over-shrunk hole to create spurious solid artifacts
-     outside the offset outer contour, while carving all holes faithfully inside it.
-  6. `issue1110_uncleaned_leaks_fixed_clean`: concrete proof on Issue #1110's coordinates.
-  7. `issue1087_zcbOrig_suppresses` & `zcbFixed_spec`: proves Fix O1 (#1087) never suppresses
-     user `zCallback64_`, preserves `(ip.x, ip.y)`, and matches `zcbOrig` when no callback is set.
+  2. `inscribedChord_normSq_formula`, `inscribedChord_endpoints_on_circle`,
+     `inscribedChord_dist_le_R`, `inscribedChord_dist_ge_R_minus_tol`: complete specification of
+     Clipper2's intended inscribed `DoRound` chords — endpoints lie on `C(0, R)`, every point
+     for `t ∈ [0, 1]` stays inside/on `C(0, R)`, and under `steps_per_360 = PI / acos(1 - tol/R)`
+     every point lies in the `[R - tol, R]` radial envelope.
+  3. `inscribedChord_midpoint_below_R` & `concaveStripCorner_inside_next_disk`: exact geometric
+     characterization of Issue #1105 (the reflex strip corner lies at radius `r < R`, while the
+     inscribed chord midpoint sits at `R * c ≥ R - tol`, so any protrusion `r - R * c < tol`
+     lies strictly within the `[R - tol, R]` inscribed error envelope when `R - r < tol`, and
+     disappears whenever `tol < R - r`).
+  4. `cleanHoleWinding_no_outer_leak`, `cleanHoleWinding_inside_outer_iff`,
+     `issue1110_uncleaned_leaks_fixed_clean`, `validInput_outerCoversHole_masks_positive_loop`,
+     `bevelConstDelta_holeLoop_leaks_and_cleaned_safe`: complete winding safety for Fix O3
+     (#1110 + constant-delta `Bevel`), showing why per-hole cleaning is redundant for
+     constant-delta circumscribing joins (`Miter`/`Square`) on `ValidSimplePolygonWithHoles`
+     yet still required for constant-delta `Bevel`.
+  5. `issue1087_zcbOrig_suppresses`, `zcbFixed_spec`, `zcbFixed_invoked_on_coincident_xy`:
+     proves Fix O1 (#1087) never suppresses `userCb` (even on coincident `(x, y)` input vertices
+     with distinct `z`), preserves `(ip.x, ip.y)`, and matches `zcbOrig` when no callback is set.
 -/
 
 set_option autoImplicit false
@@ -64,18 +69,6 @@ private theorem rat_div_cancel {a b : Rat} (hb : b ≠ 0) : (a / b) * b = a := b
 
 private theorem rat_mul_div_cancel {a b : Rat} (hb : b ≠ 0) : b * (a / b) = a := by
   rw [Rat.mul_comm, rat_div_cancel hb]
-
-private theorem rat_le_of_mul_le_mul_pos {a b c : Rat} (hc : 0 < c) (h : a * c ≤ b * c) :
-    a ≤ b := by
-  by_cases hab : a ≤ b
-  · exact hab
-  · exfalso
-    have hba : b < a := Rat.not_le.mp hab
-    have hpos : 0 < (a - b) * c := Rat.mul_pos ((Rat.lt_iff_sub_pos b a).mp hba) hc
-    have hsub : (a - b) * c = a * c - b * c := by grind
-    rw [hsub] at hpos
-    have hlt : b * c < a * c := (Rat.lt_iff_sub_pos (b * c) (a * c)).mpr hpos
-    exact (Rat.not_lt.mpr h) hlt
 
 private theorem rat_mul_le_mul_of_nonneg_right {a b c : Rat} (h : a ≤ b) (hc : 0 ≤ c) :
     a * c ≤ b * c := by
@@ -125,183 +118,130 @@ theorem doMiterQ_equidistant_both_lines (v nk nj : VecQ) (delta : Rat)
     exact rat_div_cancel hno
 
 /--
-  2a. **Exact Norm-Squared Identity for Tangent-Circumscribed Chord (Fix O2 / #1105)**:
-  For ANY unit bisector `u0`, radius `R`, half-angle `(c, s)` with `c ≠ 0`, and ANY parameter `t`:
-    `|lerpQ P_- P_+ t|² = R² + ((2t - 1) * R * s / c)²`.
+  2a. **Exact Norm-Squared Identity for Clipper2 Inscribed `DoRound` Chord**:
+  For ANY unit bisector `u0`, radius `R`, half-angle `(c, s)`, and ANY parameter `t`:
+    `|lerpQ P_- P_+ t|² = R² * (c² + (2t - 1)² * s²)`.
 -/
-theorem tangentChord_normSq_formula (u0 : VecQ) (R c s t : Rat)
-    (hu : u0.normSq = 1) (hc : c ≠ 0) :
-    (lerpQ (tangentChordLeft u0 R c s) (tangentChordRight u0 R c s) t).normSq =
-      R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c) := by
-  unfold lerpQ tangentChordLeft tangentChordRight
+theorem inscribedChord_normSq_formula (u0 : VecQ) (R c s t : Rat)
+    (hu : u0.normSq = 1) :
+    (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) t).normSq =
+      R * R * (c * c + (2 * t - 1) * (2 * t - 1) * (s * s)) := by
+  unfold lerpQ inscribedChordLeft inscribedChordRight
     VecQ.add VecQ.sub VecQ.scale VecQ.perpCCW VecQ.normSq at *
   dsimp only
-  -- Multiply both sides by c² ≠ 0 to clear denominators cleanly.
-  have hc2 : c * c ≠ 0 := fun h => by rcases Rat.mul_eq_zero.mp h with h1 | h1 <;> exact hc h1
-  have hrc : (R / c) * c = R := rat_div_cancel hc
-  have hsc : ((2 * t - 1) * R * s / c) * c = (2 * t - 1) * R * s := rat_div_cancel hc
-  let px := (1 - t) * (R / c * (c * u0.x - s * -u0.y)) +
-            t * (R / c * (c * u0.x + s * -u0.y))
-  let py := (1 - t) * (R / c * (c * u0.y - s * u0.x)) +
-            t * (R / c * (c * u0.y + s * u0.x))
-  change px * px + py * py =
-      R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c)
-  have hL1 : px * c = R * c * u0.x - (2 * t - 1) * R * s * u0.y := by
-    have ha : px * c =
-        ((R / c) * c) * ((1 - t) * (c * u0.x - s * -u0.y) + t * (c * u0.x + s * -u0.y)) := by
-      dsimp only [px]; grind
-    rw [ha, hrc]; grind
-  have hL2 : py * c = R * c * u0.y + (2 * t - 1) * R * s * u0.x := by
-    have ha : py * c =
-        ((R / c) * c) * ((1 - t) * (c * u0.y - s * u0.x) + t * (c * u0.y + s * u0.x)) := by
-      dsimp only [py]; grind
-    rw [ha, hrc]; grind
-  have heq :
-      (px * px + py * py) * (c * c) =
-      (R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c)) * (c * c) := by
-    have hL : (px * px + py * py) * (c * c) = (px * c) * (px * c) + (py * c) * (py * c) := by
+  have hfact :
+      ((1 - t) * (R * (c * u0.x - s * -u0.y)) + t * (R * (c * u0.x + s * -u0.y))) *
+      ((1 - t) * (R * (c * u0.x - s * -u0.y)) + t * (R * (c * u0.x + s * -u0.y))) +
+      ((1 - t) * (R * (c * u0.y - s * u0.x)) + t * (R * (c * u0.y + s * u0.x))) *
+      ((1 - t) * (R * (c * u0.y - s * u0.x)) + t * (R * (c * u0.y + s * u0.x))) =
+      (u0.x * u0.x + u0.y * u0.y) *
+      (R * R * (c * c + (2 * t - 1) * (2 * t - 1) * (s * s))) := by grind
+  rw [hfact, hu, Rat.one_mul]
+
+/--
+  2b. **Inscribed Chord Endpoints Lie Exactly on `C(0, R)`**:
+  At `t = 0` and `t = 1` (with `c² + s² = 1`), both endpoints of Clipper2's `DoRound` chord
+  have exact squared radius `R²`.
+-/
+theorem inscribedChord_endpoints_on_circle (u0 : VecQ) (R c s : Rat)
+    (hu : u0.normSq = 1) (hcs : c * c + s * s = 1) :
+    (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) 0).normSq = R * R ∧
+    (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) 1).normSq = R * R := by
+  constructor
+  · rw [inscribedChord_normSq_formula u0 R c s 0 hu]
+    have h : c * c + (2 * (0 : Rat) - 1) * (2 * (0 : Rat) - 1) * (s * s) = c * c + s * s := by
       grind
-    rw [hL, hL1, hL2]
-    have hR : (R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c)) * (c * c) =
-        R * R * (c * c) +
-        (((2 * t - 1) * R * s / c) * c) * (((2 * t - 1) * R * s / c) * c) := by grind
-    rw [hR, hsc]
-    have hfact :
-        (R * c * u0.x - (2 * t - 1) * R * s * u0.y) *
-        (R * c * u0.x - (2 * t - 1) * R * s * u0.y) +
-        (R * c * u0.y + (2 * t - 1) * R * s * u0.x) *
-        (R * c * u0.y + (2 * t - 1) * R * s * u0.x) =
-        (u0.x * u0.x + u0.y * u0.y) *
-        (R * R * (c * c) + ((2 * t - 1) * R * s) * ((2 * t - 1) * R * s)) := by grind
-    rw [hfact, hu]; grind
+    rw [h, hcs, Rat.mul_one]
+  · rw [inscribedChord_normSq_formula u0 R c s 1 hu]
+    have h : c * c + (2 * (1 : Rat) - 1) * (2 * (1 : Rat) - 1) * (s * s) = c * c + s * s := by
+      grind
+    rw [h, hcs, Rat.mul_one]
+
+/--
+  2c. **Inscribed Chord Upper-Bound Theorem**:
+  For all `t ∈ [0, 1]` (with `c² + s² = 1`), EVERY point on Clipper2's inscribed `DoRound` chord
+  stays inside or on circle `C(0, R)`:
+    `|Q(t)|² ≤ R²`.
+  (This is the intended inscribed-arc invariant relied on by downstream Clipper2 users.)
+-/
+theorem inscribedChord_dist_le_R (u0 : VecQ) (R c s t : Rat)
+    (hu : u0.normSq = 1) (hcs : c * c + s * s = 1) (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+    (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) t).normSq ≤ R * R := by
+  rw [inscribedChord_normSq_formula u0 R c s t hu]
+  have h1mt : 0 ≤ 1 - t := (Rat.le_iff_sub_nonneg t 1).mp ht1
+  have h4t : 0 ≤ (4 : Rat) * t * (1 - t) :=
+    Rat.mul_nonneg (Rat.mul_nonneg (by decide) ht0) h1mt
   have hdiff :
-      (px * px + py * py -
-       (R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c))) * (c * c) = 0 := by
+      R * R - R * R * (c * c + (2 * t - 1) * (2 * t - 1) * (s * s)) =
+      (R * R) * (((4 : Rat) * t * (1 - t)) * (s * s)) := by
+    have : c * c = 1 - s * s := by grind
     grind
-  rcases Rat.mul_eq_zero.mp hdiff with h0 | h0
-  · grind
-  · exact absurd h0 hc2
+  have hnn : 0 ≤ (R * R) * (((4 : Rat) * t * (1 - t)) * (s * s)) :=
+    Rat.mul_nonneg (rat_sq_nonneg R) (Rat.mul_nonneg h4t (rat_sq_nonneg s))
+  exact (Rat.le_iff_sub_nonneg _ _).mpr (by rw [hdiff]; exact hnn)
 
 /--
-  2b. **MAIN LOWER-BOUND THEOREM FOR FIX O2 (Issue #1105)**:
-  EVERY point on the tangent-circumscribed chord (for ALL `t ∈ ℚ`) lies at squared distance `≥ R²`
-  from the vertex (never dipping inside circle `C(0, R)`), with exact tangency `= R²` at `t = 1/2`.
+  2d. **Inscribed Chord Lower-Bound Tolerance Theorem (`steps_per_360` Rule)**:
+  Under Clipper2's exact arc-step rule `steps_per_360 = PI / acos(1 - tol / R)` (i.e.
+  `1 - tol / R ≤ c` with `0 < R` and `tol ≤ R`, covering `0 ≤ tol ≤ R`, `0 ≤ c`, `c² + s² = 1`,
+  and all `t ∈ [0, 1]` — in fact all `t ∈ ℚ`), EVERY point on the inscribed `DoRound` chord
+  satisfies:
+    `(R - tol)² ≤ |Q(t)|²`.
+  Combined with `inscribedChord_dist_le_R`, every chord stays strictly within the `[R - tol, R]`
+  radial envelope.
 -/
-theorem tangentChord_dist_ge_R (u0 : VecQ) (R c s t : Rat)
-    (hu : u0.normSq = 1) (hc : c ≠ 0) :
-    R * R ≤ (lerpQ (tangentChordLeft u0 R c s) (tangentChordRight u0 R c s) t).normSq := by
-  rw [tangentChord_normSq_formula u0 R c s t hu hc]
-  have hnn := rat_sq_nonneg ((2 * t - 1) * R * s / c)
-  have hsub : R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c) - R * R =
-      ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c) := by grind
-  exact (Rat.le_iff_sub_nonneg _ _).mpr (by rw [hsub]; exact hnn)
-
-theorem tangentChord_midpoint_tangent (u0 : VecQ) (R c s : Rat)
-    (hu : u0.normSq = 1) (hc : c ≠ 0) :
-    (lerpQ (tangentChordLeft u0 R c s) (tangentChordRight u0 R c s) (1 / 2)).normSq = R * R := by
-  rw [tangentChord_normSq_formula u0 R c s (1 / 2) hu hc]
-  have hz : (2 * ((1 : Rat) / 2) - 1) = 0 := by
-    rw [rat_mul_div_cancel (by decide)]; grind
-  rw [hz]; grind
-
-/--
-  2c. **UPPER-BOUND TOLERANCE THEOREM FOR FIX O2**:
-  Covers the uncapped continuous geometric regime (`steps_per_360 = PI / acos(R / (R + tol))`,
-  prior to integer `Point64` rounding): when the half-step angle satisfies `c ≥ R / (R + tol)`
-  (`R > 0`, `tol ≥ 0`, `c > 0`, `c² + s² = 1`), EVERY point `t ∈ [0, 1]` on the
-  tangent-circumscribed chord lies within `[R, R + tol]`:
-    `R² ≤ |Q(t)|² ≤ (R + tol)²`.
--/
-theorem tangentChord_le_R_plus_tol (u0 : VecQ) (R tol c s t : Rat)
-    (hu : u0.normSq = 1) (hcs : c * c + s * s = 1)
-    (hR : 0 < R) (htol : 0 ≤ tol) (hc : 0 < c)
-    (hstep : R / (R + tol) ≤ c) (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
-    (lerpQ (tangentChordLeft u0 R c s) (tangentChordRight u0 R c s) t).normSq ≤
-      (R + tol) * (R + tol) := by
-  have hcne : c ≠ 0 := fun h => by rw [h] at hc; exact (Rat.not_lt.mpr Rat.le_refl) hc
-  rw [tangentChord_normSq_formula u0 R c s t hu hcne]
-  have hRt_pos : 0 < R + tol := by
-    have hsum : 0 < (R - 0) + tol := by
-      exact Rat.not_le.mp fun hle => by
-        have h1 : R ≤ -tol := by
-          have := (Rat.le_iff_sub_nonneg _ _).mp hle
-          exact (Rat.le_iff_sub_nonneg _ _).mpr (by grind)
-        have h2 : -tol ≤ 0 := (Rat.le_iff_sub_nonneg _ _).mpr (by grind)
-        exact (Rat.not_lt.mpr (Rat.le_trans h1 h2)) hR
-    have heq : (R - 0) + tol = R + tol := by grind
-    rwa [heq] at hsum
-  have hRt_ne : R + tol ≠ 0 := fun h => by
-    rw [h] at hRt_pos; exact (Rat.not_lt.mpr Rat.le_refl) hRt_pos
-  -- Step 1: (2t - 1)² ≤ 1 because 0 ≤ t ≤ 1 => 0 ≤ 4 * t * (1 - t) = 1 - (2t - 1)²
-  have h2t_sq : (2 * t - 1) * (2 * t - 1) ≤ 1 := by
-    have h1mt : 0 ≤ 1 - t := (Rat.le_iff_sub_nonneg t 1).mp ht1
-    have hprod : 0 ≤ (4 : Rat) * t * (1 - t) :=
-      Rat.mul_nonneg (Rat.mul_nonneg (by decide) ht0) h1mt
-    have heq : 1 - (2 * t - 1) * (2 * t - 1) = (4 : Rat) * t * (1 - t) := by grind
-    exact (Rat.le_iff_sub_nonneg _ _).mpr (by rw [heq]; exact hprod)
-  -- Step 2: Therefore |Q(t)|² ≤ (R / c)² (since R² + (R*s/c)² = R²*(c²+s²)/c² = (R/c)²)
-  have hc2_pos : 0 < c * c := Rat.mul_pos hc hc
-  have hbound1 :
-      R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c) ≤ (R / c) * (R / c) := by
-    apply rat_le_of_mul_le_mul_pos hc2_pos
-    have hLHS :
-        (R * R + ((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c)) * (c * c) =
-        R * R * (c * c) + ((2 * t - 1) * (2 * t - 1)) * (R * R * (s * s)) := by
-      have hsc : ((2 * t - 1) * R * s / c) * c = (2 * t - 1) * R * s := rat_div_cancel hcne
-      have h1 : (((2 * t - 1) * R * s / c) * ((2 * t - 1) * R * s / c)) * (c * c) =
-          (((2 * t - 1) * R * s / c) * c) * (((2 * t - 1) * R * s / c) * c) := by grind
-      grind
-    have hRHS : ((R / c) * (R / c)) * (c * c) =
-        R * R * (c * c) + 1 * (R * R * (s * s)) := by
-      have hrc : (R / c) * c = R := rat_div_cancel hcne
-      have h1 : ((R / c) * (R / c)) * (c * c) = ((R / c) * c) * ((R / c) * c) := by grind
-      rw [h1, hrc]
-      have h2 : R * R * (c * c) + 1 * (R * R * (s * s)) = R * R * (c * c + s * s) := by grind
-      rw [h2, hcs]; grind
-    rw [hLHS, hRHS]
-    have hRs_nn : 0 ≤ R * R * (s * s) := Rat.mul_nonneg (rat_sq_nonneg R) (rat_sq_nonneg s)
-    have hmul := rat_mul_le_mul_of_nonneg_right h2t_sq hRs_nn
-    exact (Rat.le_iff_sub_nonneg _ _).mpr (by
-      have := (Rat.le_iff_sub_nonneg _ _).mp hmul; grind)
-  -- Step 3: R / (R + tol) ≤ c implies R / c ≤ R + tol, hence (R / c)² ≤ (R + tol)².
-  have hRc_le : R / c ≤ R + tol := by
-    apply rat_le_of_mul_le_mul_pos hc
-    rw [rat_div_cancel hcne]
-    have hmul := rat_mul_le_mul_of_nonneg_right hstep (Rat.le_of_lt hRt_pos)
-    rw [rat_div_cancel hRt_ne] at hmul
-    rw [Rat.mul_comm (R + tol) c]
-    exact hmul
-  have hRc_nn : 0 ≤ R / c := by
-    have h1 : 0 ≤ R / c * c := by rw [rat_div_cancel hcne]; exact Rat.le_of_lt hR
-    exact rat_le_of_mul_le_mul_pos hc (by simpa using h1)
-  have hbound2 : (R / c) * (R / c) ≤ (R + tol) * (R + tol) := by
-    have h1 := rat_mul_le_mul_of_nonneg_right hRc_le hRc_nn
-    have h2 := rat_mul_le_mul_of_nonneg_left hRc_le (Rat.le_of_lt hRt_pos)
-    exact Rat.le_trans h1 h2
-  exact Rat.le_trans hbound1 hbound2
+theorem inscribedChord_dist_ge_R_minus_tol (u0 : VecQ) (R tol c s t : Rat)
+    (hu : u0.normSq = 1) (hR : 0 < R) (htolR : tol ≤ R) (hstep : 1 - tol / R ≤ c) :
+    (R - tol) * (R - tol) ≤
+      (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) t).normSq := by
+  rw [inscribedChord_normSq_formula u0 R c s t hu]
+  have hRne : R ≠ 0 := fun h => by
+    rw [h] at hR; exact (Rat.not_lt.mpr Rat.le_refl) hR
+  have hRnn : 0 ≤ R := Rat.le_of_lt hR
+  have hmul := rat_mul_le_mul_of_nonneg_left hstep hRnn
+  have hLHS : R * (1 - tol / R) = R - tol := by
+    have h1 : R * (1 - tol / R) = R - R * (tol / R) := by grind
+    rw [h1, rat_mul_div_cancel hRne]
+  rw [hLHS] at hmul
+  have hRmt_nn : 0 ≤ R - tol := (Rat.le_iff_sub_nonneg tol R).mp htolR
+  have hRc_nn : 0 ≤ R * c := Rat.le_trans hRmt_nn hmul
+  have hsq1 := rat_mul_le_mul_of_nonneg_right hmul hRmt_nn
+  have hsq2 := rat_mul_le_mul_of_nonneg_left hmul hRc_nn
+  have hsq : (R - tol) * (R - tol) ≤ R * R * (c * c) := by
+    have htrans := Rat.le_trans hsq1 hsq2
+    have heq : (R * c) * (R * c) = R * R * (c * c) := by grind
+    rwa [heq] at htrans
+  have hchord : R * R * (c * c) ≤
+      R * R * (c * c + (2 * t - 1) * (2 * t - 1) * (s * s)) := by
+    have hdiff :
+        R * R * (c * c + (2 * t - 1) * (2 * t - 1) * (s * s)) - R * R * (c * c) =
+        (R * R) * (((2 * t - 1) * (2 * t - 1)) * (s * s)) := by grind
+    have hnn : 0 ≤ (R * R) * (((2 * t - 1) * (2 * t - 1)) * (s * s)) :=
+      Rat.mul_nonneg (rat_sq_nonneg R)
+        (Rat.mul_nonneg (rat_sq_nonneg (2 * t - 1)) (rat_sq_nonneg s))
+    exact (Rat.le_iff_sub_nonneg _ _).mpr (by rw [hdiff]; exact hnn)
+  exact Rat.le_trans hsq hchord
 
 /--
-  3. **Original Clipper2 Defect Proof (Issue #1105)**:
-  Original `DoRound`'s inscribed chord midpoint dips STRICTLY inside circle `C(0, R)` whenever
-  `s ≠ 0` and `R ≠ 0`:
-    `|midpoint(inscribed)|² = R² * c² < R²`.
+  3. **Inscribed Chord Midpoint Sagitta (Issue #1105 Analysis)**:
+  At midpoint `t = 1/2`, Clipper2's intended inscribed `DoRound` chord has squared radius
+  `R² * c² < R²` whenever `s ≠ 0` and `R ≠ 0` (while `inscribedChord_dist_ge_R_minus_tol`
+  guarantees `R * c ≥ R - tol`).
+  Combined with `concaveStripCorner_inside_next_disk`, this explains Issue #1105: because the
+  reflex strip corner lies at radius `r < R` while the inscribed chord midpoint lies at
+  `R * c ≥ R - tol`, the strip corner protrudes by `r - R * c < tol` (strictly within the
+  `[R - tol, R]` inscribed error envelope) whenever `R - r < tol`, and disappears whenever
+  `tol < R - r`.
 -/
 theorem inscribedChord_midpoint_below_R (u0 : VecQ) (R c s : Rat)
     (hu : u0.normSq = 1) (hcs : c * c + s * s = 1) (hR : R ≠ 0) (hs : s ≠ 0) :
     (lerpQ (inscribedChordLeft u0 R c s) (inscribedChordRight u0 R c s) (1 / 2)).normSq <
       R * R := by
-  unfold lerpQ inscribedChordLeft inscribedChordRight
-    VecQ.add VecQ.sub VecQ.scale VecQ.perpCCW VecQ.normSq at *
-  dsimp only
-  have h1 : (1 - (1 : Rat) / 2) * (R * (c * u0.x - s * -u0.y)) +
-      (1 / 2) * (R * (c * u0.x + s * -u0.y)) = R * c * u0.x := by grind
-  have h2 : (1 - (1 : Rat) / 2) * (R * (c * u0.y - s * u0.x)) +
-      (1 / 2) * (R * (c * u0.y + s * u0.x)) = R * c * u0.y := by grind
-  rw [h1, h2]
-  have h3 : R * c * u0.x * (R * c * u0.x) + R * c * u0.y * (R * c * u0.y) =
-      (u0.x * u0.x + u0.y * u0.y) * (R * R * (c * c)) := by grind
-  rw [h3, hu]
-  have hsub : R * R - 1 * (R * R * (c * c)) = (R * R) * (s * s) := by
+  rw [inscribedChord_normSq_formula u0 R c s (1 / 2) hu]
+  have hz : (2 * ((1 : Rat) / 2) - 1) = 0 := by
+    rw [rat_mul_div_cancel (by decide)]; grind
+  rw [hz]
+  have hsub : R * R - R * R * (c * c + 0 * 0 * (s * s)) = (R * R) * (s * s) := by
     have : 1 - c * c = s * s := by grind
     grind
   have hpos : 0 < (R * R) * (s * s) :=
@@ -309,14 +249,16 @@ theorem inscribedChord_midpoint_below_R (u0 : VecQ) (R c s : Rat)
   exact (Rat.lt_iff_sub_pos _ _).mpr (by rw [hsub]; exact hpos)
 
 /--
-  4. **Concave Strip Containment Lemma (Issue #1105)**:
+  4. **Concave Strip Containment Lemma (Issue #1105 Analysis)**:
   At a concave vertex `v1` with outgoing edge `v2 - v1 = L * t1` (`|t1|² = 1, L > 0`) and
   incoming outward unit normal `n0` (`|n0|² = 1`) satisfying `n0 · t1 = sinTheta` and
   `L < 2 * R * sinTheta`, the edge-0 offset strip corner `p_k = v1 + R * n0` lies STRICTLY
-  inside the exact disk `D(v2, R)`:
-    `|p_k - v2|² = R² - 2*R*L*sinTheta + L² < R²`.
-  Combined with `tangentChord_dist_ge_R` (`|Q(t)|² ≥ R²`), this proves `p_k` can NEVER poke
-  outside Fix O2's tangent-circumscribed `DoRound(v2)` arc.
+  inside the exact disk `D(v2, R)` at radius `r = |p_k - v2| < R`:
+    `r² = |p_k - v2|² = R² - 2*R*L*sinTheta + L² < R²`.
+  Against Clipper2's intended inscribed `DoRound(v2)` chords (whose midpoint sits at
+  `R * c ≥ R - tol` by `inscribedChord_dist_ge_R_minus_tol`), the strip corner protrudes by at
+  most `r - R * c < tol` (within the `[R - tol, R]` inscribed error envelope) whenever
+  `R - r < tol`, and disappears completely whenever `tol < R - r` (since `r < R - tol ≤ R * c`).
 -/
 theorem concaveStripCorner_inside_next_disk (v1 n0 t1 : VecQ) (R L : Rat)
     (hn0 : n0.normSq = 1) (ht1 : t1.normSq = 1)
@@ -338,7 +280,7 @@ theorem concaveStripCorner_inside_next_disk (v1 n0 t1 : VecQ) (R L : Rat)
     Rat.mul_pos hLpos ((Rat.lt_iff_sub_pos L (2 * R * (n0.x * t1.x + n0.y * t1.y))).mp hshort)
   exact (Rat.lt_iff_sub_pos _ _).mpr (by rw [hsub]; exact hpos)
 
-/-! ### 5. Hole-Cleaning Winding Safety Theorems (Fix O3 / Issue #1110) -/
+/-! ### 5. Hole-Cleaning Winding Safety Theorems (Fix O3 / Issue #1110 + Bevel) -/
 
 private theorem foldl_cleanHole_bounds (isReversed : Bool) (ws : List Int) (init : Int) :
     (!isReversed = true →
@@ -427,7 +369,7 @@ private theorem foldl_cleanHole_none_hit (isReversed : Bool) (ws : List Int) (in
     exact ih init (fun x hx => hnone x (List.mem_cons_of_mem w hx))
 
 /--
-  **MAIN WINDING SAFETY THEOREM FOR FIX O3 (Issue #1110)**:
+  **MAIN WINDING SAFETY THEOREM FOR FIX O3 (Issue #1110 + Bevel)**:
   For ANY orientation (`isReversed`), ANY outer winding `wOuter`, and ANY list of raw hole
   windings `wHoles` (even with arbitrary opposite-sign backtrack loops `+1` or over-shrunk
   inversions):
@@ -480,6 +422,91 @@ theorem issue1110_uncleaned_leaks_fixed_clean :
     isFilledOffset false (wOuter + sumCleanedHoles false [wHoleBacktrack]) = false := by
   decide
 
+/--
+  **Outer-Coverage Masking on Valid Clean Polygons (Fix O3 Gating)**:
+  On a valid clean polygon with holes (`ValidSimplePolygonWithHoles`) under constant `delta > 0`
+  with a circumscribing outer join (`Miter` or `Square`), the inflated outer contour covers the
+  Minkowski `delta`-neighborhood of every interior hole (`wOuter = 1` whenever `wHoleRaw > 0`)
+  and has unit winding `wOuter ∈ {0, 1}`.
+  Then EVERY positive backtrack loop (`wHoleRaw > 0`) is masked by `wOuter = 1`:
+    `isFilledOffset false (wOuter + wHoleRaw) = true =`
+    `isFilledOffset false (wOuter + cleanHoleWinding false wHoleRaw)`
+  and in fact uncleaned and cleaned fill decisions agree for all `wHoleRaw : Int`.
+  Per-hole cleaning is therefore mathematically redundant for constant-delta `Miter`/`Square` on
+  valid inputs and can be gated to `deltaCallback64_ || (join_type_ == Bevel && delta_ > 0)`.
+-/
+theorem validInput_outerCoversHole_masks_positive_loop
+    (wOuter wHoleRaw : Int)
+    (hOuter : wOuter = 0 ∨ wOuter = 1)
+    (hCover : wHoleRaw > 0 → wOuter = 1) :
+    isFilledOffset false (wOuter + wHoleRaw) =
+      isFilledOffset false (wOuter + cleanHoleWinding false wHoleRaw) ∧
+    (wHoleRaw > 0 →
+      isFilledOffset false (wOuter + wHoleRaw) = true ∧
+      isFilledOffset false (wOuter + cleanHoleWinding false wHoleRaw) = true) := by
+  unfold isFilledOffset cleanHoleWinding
+  simp only [Bool.not_false, ↓reduceIte]
+  rcases hOuter with rfl | rfl
+  · have hle : ¬ (wHoleRaw > 0) := fun h => by have := hCover h; omega
+    constructor
+    · split <;> simp <;> omega
+    · intro hpos; exact absurd hpos hle
+  · constructor
+    · split <;> simp <;> omega
+    · intro hpos
+      have hnot : ¬ (wHoleRaw < 0) := by omega
+      simp [hnot]
+      omega
+
+/--
+  **Constant-Delta `Bevel` Non-Monotonicity Leak & Fix O3 Safety**:
+  Concrete witness on a valid clean simple polygon with a strictly interior CW hole
+  (`ValidSimplePolygonWithHoles outer [hole]`, `outer = [0, 100] × [0, 100]`,
+  `hole = [(90, 99), (98, 99), (98, 93)]`) under CONSTANT `delta = 50 > 0` (no `deltaCallback64_`):
+  - Because `JoinType::Bevel` cuts corner `(100, 100)` along `x + y = 250` instead of
+    circumscribing disk `D((100, 100), 50)`, point `pt = (122, 134)` lies strictly inside
+    `D((100, 100), 50)` (`22² + 34² = 1640 < 2500`) and inside `Miter(outer, 50)` (`wOuter = 1`),
+    yet strictly OUTSIDE `Bevel(outer, 50)` (`wOuter = 0`).
+  - Meanwhile, the exact 9-vertex Clipper2 concave-turn raw offset of `hole` extrudes hypotenuse
+    `(98, 93) → (90, 99)` along normal `(3/5, 4/5)` by `delta = 50` (shift `(30, 40)`) into a
+    `+1`-winding backtrack loop covering `pt` (`wHoleRaw = 1`).
+  - Without hole cleaning, `Bevel` leaks a spurious solid artifact at `pt` (`true`);
+    with Fix O3 hole cleaning (`cleanHoleWinding`), `pt` is cleanly excluded (`false`).
+-/
+theorem bevelConstDelta_holeLoop_leaks_and_cleaned_safe :
+    let outer : Path64 := #[⟨0, 0, 0⟩, ⟨100, 0, 0⟩, ⟨100, 100, 0⟩, ⟨0, 100, 0⟩]
+    let hole : Path64 := #[⟨90, 99, 0⟩, ⟨98, 99, 0⟩, ⟨98, 93, 0⟩]
+    let outerBevel : Path64 :=
+      #[⟨0, -50, 0⟩, ⟨100, -50, 0⟩, ⟨150, 0, 0⟩, ⟨150, 100, 0⟩,
+        ⟨100, 150, 0⟩, ⟨0, 150, 0⟩, ⟨-50, 100, 0⟩, ⟨-50, 0, 0⟩]
+    let outerMiter : Path64 :=
+      #[⟨-50, -50, 0⟩, ⟨150, -50, 0⟩, ⟨150, 150, 0⟩, ⟨-50, 150, 0⟩]
+    let holeRawOffset : Path64 :=
+      #[⟨120, 139, 0⟩, ⟨90, 99, 0⟩, ⟨90, 49, 0⟩, ⟨98, 49, 0⟩, ⟨98, 99, 0⟩,
+        ⟨48, 99, 0⟩, ⟨48, 93, 0⟩, ⟨98, 93, 0⟩, ⟨128, 133, 0⟩]
+    let pt : Point64 := ⟨122, 134, 0⟩
+    ValidSimplePolygonWithHoles outer [hole] ∧
+    (pt.x - 100) * (pt.x - 100) + (pt.y - 100) * (pt.y - 100) < 50 * 50 ∧
+    windingNumber64 pt outerMiter = 1 ∧
+    windingNumber64 pt outerBevel = 0 ∧
+    windingNumber64 pt holeRawOffset = 1 ∧
+    isFilledOffset false (windingNumber64 pt outerBevel + windingNumber64 pt holeRawOffset) =
+      true ∧
+    isFilledOffset false
+      (windingNumber64 pt outerBevel + sumCleanedHoles false [windingNumber64 pt holeRawOffset]) =
+      false := by
+  dsimp only
+  refine ⟨?_, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  refine ⟨by decide, ?_⟩
+  intro h hh
+  simp only [List.mem_singleton] at hh
+  subst hh
+  refine ⟨by decide, by decide, ?_⟩
+  intro p hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl <;>
+    (unfold pointInPolygon64; rw [findFirstNotY64]; decide)
+
 /-! ### 6. Z-Callback Non-Suppression Theorems (Fix O1 / Issue #1087) -/
 
 /-- Original `ZCB` suppresses user callback on Issue #1087 (`bot1.z = bot2.z = 7`). -/
@@ -522,6 +549,32 @@ theorem zcbFixed_spec
         · rfl
         · split <;> rfl
     | some cb => rfl
+
+/--
+  Coincident-XY Z-Callback Invocation (Fix O1 / Issue #1087):
+  Even when the intersection point `ip` equals an input vertex in 2D `(x, y)`
+  (`ip.eq2D bot1 = true`) and two coinciding input points share `(x, y)` (`bot1.eq2D bot2 = true`)
+  while carrying arbitrary (possibly distinct!) `z` values, `zcbFixed` preserves `(ip.x, ip.y)`
+  (so `ip'` still coincides in 2D with both `bot1` and `bot2`) and ALWAYS invokes `cb` with all
+  four original endpoints `(bot1, top1, bot2, top2)` and `ip'`.
+-/
+theorem zcbFixed_invoked_on_coincident_xy
+    (cb : Point64 → Point64 → Point64 → Point64 → Point64 → Point64)
+    (bot1 top1 bot2 top2 ip : Point64)
+    (hxy1 : ip.eq2D bot1 = true) (hxy2 : bot1.eq2D bot2 = true) :
+    let ip' := zcbDefault bot1 top1 bot2 top2 ip
+    ip'.eq2D bot1 = true ∧ ip'.eq2D bot2 = true ∧
+    zcbFixed (some cb) bot1 top1 bot2 top2 ip = cb bot1 top1 bot2 top2 ip' := by
+  have hspec := zcbFixed_spec (some cb) bot1 top1 bot2 top2 ip
+  dsimp only at hspec ⊢
+  rcases hspec with ⟨hx, hy, hcall⟩
+  refine ⟨?_, ?_, hcall⟩
+  · unfold Point64.eq2D at hxy1 ⊢
+    rw [hx, hy]
+    exact hxy1
+  · unfold Point64.eq2D at hxy1 hxy2 ⊢
+    simp only [Bool.and_eq_true, beq_iff_eq] at hxy1 hxy2 ⊢
+    exact ⟨by rw [hx, hxy1.1, hxy2.1], by rw [hy, hxy1.2, hxy2.2]⟩
 
 end
 

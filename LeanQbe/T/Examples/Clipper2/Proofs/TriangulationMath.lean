@@ -1346,6 +1346,255 @@ theorem isHorzBetween_iff (res : TriEdge) (y l r : Int) :
     · exact Or.inr (by omega)
     · exact Or.inl hxl
 
+/-! ## 6. Algebraic Degree & Bit-Width Bounds for T3 (`compareEdgeYAtX`) and T4 (`inCircleDet`) -/
+
+private theorem int_mul_abs_bound {a b M N : Int}
+    (ha1 : -M ≤ a) (ha2 : a ≤ M) (hb1 : -N ≤ b) (hb2 : b ≤ N) :
+    -(M * N) ≤ a * b ∧ a * b ≤ M * N := by
+  have h1 : 0 ≤ (M - a) * (N - b) := Int.mul_nonneg (by omega) (by omega)
+  have h2 : 0 ≤ (M + a) * (N + b) := Int.mul_nonneg (by omega) (by omega)
+  have h3 : 0 ≤ (M - a) * (N + b) := Int.mul_nonneg (by omega) (by omega)
+  have h4 : 0 ≤ (M + a) * (N - b) := Int.mul_nonneg (by omega) (by omega)
+  constructor
+  · have : 2 * (M * N + a * b) = (M + a) * (N + b) + (M - a) * (N - b) := by grind
+    omega
+  · have : 2 * (M * N - a * b) = (M - a) * (N + b) + (M + a) * (N - b) := by grind
+    omega
+
+/--
+  Algebraic degree-3 bit-width bound for `compareEdgeYAtX` (Fix T3):
+  For coordinates bounded by `|c| ≤ B` (`B ≥ 0`), the non-vertical `compareEdgeYAtX` numerator
+  `n1 * dx2 - n2 * dx1` cancels `yAbove`, identically equals
+  `((a1.y - a2.y) * dx1 + (x - a1.x) * dy1) * dx2 - (x - a2.x) * dy2 * dx1`, and has absolute
+  value at most `3 * (2 * B) ^ 3 = 24 * B ^ 3`.
+-/
+theorem compareEdgeYAtX_bitwidth_bound (e1 e2 : TriEdge) (x yAbove B : Int)
+    (hB : 0 ≤ B)
+    (ha1x : -B ≤ e1.vL.x ∧ e1.vL.x ≤ B) (ha1y : -B ≤ e1.vL.y ∧ e1.vL.y ≤ B)
+    (hb1x : -B ≤ e1.vR.x ∧ e1.vR.x ≤ B) (hb1y : -B ≤ e1.vR.y ∧ e1.vR.y ≤ B)
+    (ha2x : -B ≤ e2.vL.x ∧ e2.vL.x ≤ B) (ha2y : -B ≤ e2.vL.y ∧ e2.vL.y ≤ B)
+    (hb2x : -B ≤ e2.vR.x ∧ e2.vR.x ≤ B) (hb2y : -B ≤ e2.vR.y ∧ e2.vR.y ≤ B)
+    (hx : -B ≤ x ∧ x ≤ B) :
+    let a1 := e1.vL; let b1 := e1.vR
+    let a2 := e2.vL; let b2 := e2.vR
+    let dx1 := b1.x - a1.x; let dy1 := b1.y - a1.y
+    let dx2 := b2.x - a2.x; let dy2 := b2.y - a2.y
+    let n1 := (a1.y - yAbove) * dx1 + dy1 * (x - a1.x)
+    let n2 := (a2.y - yAbove) * dx2 + dy2 * (x - a2.x)
+    let num := ((a1.y - a2.y) * dx1 + (x - a1.x) * dy1) * dx2 - (x - a2.x) * dy2 * dx1
+    n1 * dx2 - n2 * dx1 = num ∧
+    -(24 * B ^ 3) ≤ num ∧ num ≤ 24 * B ^ 3 := by
+  have _ := hB
+  dsimp only
+  refine ⟨by grind, ?_⟩
+  let D : Int := 2 * B
+  have h12 : -(D * D) ≤ (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ∧
+      (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ≤ D * D :=
+    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
+  have ht1 : -(D * D * D) ≤ (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) * (e2.vR.x - e2.vL.x) ∧
+      (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) * (e2.vR.x - e2.vL.x) ≤ D * D * D :=
+    int_mul_abs_bound h12.1 h12.2 (by omega) (by omega)
+  have h34 : -(D * D) ≤ (x - e1.vL.x) * (e1.vR.y - e1.vL.y) ∧
+      (x - e1.vL.x) * (e1.vR.y - e1.vL.y) ≤ D * D :=
+    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
+  have ht2 : -(D * D * D) ≤ (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) ∧
+      (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) ≤ D * D * D :=
+    int_mul_abs_bound h34.1 h34.2 (by omega) (by omega)
+  have h56 : -(D * D) ≤ (x - e2.vL.x) * (e2.vR.y - e2.vL.y) ∧
+      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) ≤ D * D :=
+    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
+  have ht3 : -(D * D * D) ≤ (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ∧
+      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ≤ D * D * D :=
+    int_mul_abs_bound h56.1 h56.2 (by omega) (by omega)
+  have hpow : 3 * (D * D * D) = 24 * B ^ 3 := by
+    dsimp only [D]
+    have hB3 : B ^ 3 = B * B * B := by
+      simp only [Int.pow_succ, Int.pow_zero]; grind
+    rw [hB3]; grind
+  have hexp :
+      ((e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) +
+       (x - e1.vL.x) * (e1.vR.y - e1.vL.y)) * (e2.vR.x - e2.vL.x) -
+      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) =
+      (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) * (e2.vR.x - e2.vL.x) +
+      (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) -
+      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) := by
+    grind
+  rw [hexp]; omega
+
+/--
+  Specialization of `compareEdgeYAtX_bitwidth_bound` to `B = 2^61` (`MAX_COORD`):
+  `24 * (2^61)^3 < 2^188` (requires > 128 bits, fits cleanly in signed 192-bit `[-2^191, 2^191-1]`).
+-/
+theorem compareEdgeYAtX_bitwidth_maxCoord (e1 e2 : TriEdge) (x : Int)
+    (h1L : inCoordRange e1.vL = true) (h1R : inCoordRange e1.vR = true)
+    (h2L : inCoordRange e2.vL = true) (h2R : inCoordRange e2.vR = true)
+    (hx : MIN_COORD ≤ x ∧ x ≤ MAX_COORD) :
+    let dx1 := e1.vR.x - e1.vL.x; let dy1 := e1.vR.y - e1.vL.y
+    let dx2 := e2.vR.x - e2.vL.x; let dy2 := e2.vR.y - e2.vL.y
+    let num := ((e1.vL.y - e2.vL.y) * dx1 + (x - e1.vL.x) * dy1) * dx2 -
+               (x - e2.vL.x) * dy2 * dx1;
+    -(2 ^ 188 : Int) < num ∧ num < (2 ^ 188 : Int) := by
+  unfold inCoordRange at h1L h1R h2L h2R
+  unfold MIN_COORD MAX_COORD at h1L h1R h2L h2R hx
+  simp only [decide_eq_true_eq] at h1L h1R h2L h2R
+  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 61) (by decide)
+    (by omega) (by omega) (by omega) (by omega)
+    (by omega) (by omega) (by omega) (by omega) (by omega)
+  have hlt : (24 * (2 ^ 61 : Int) ^ 3) < (2 ^ 188 : Int) := by decide
+  dsimp only at h ⊢
+  omega
+
+/--
+  Specialization of `compareEdgeYAtX_bitwidth_bound` to `B = 2^40`:
+  `24 * (2^40)^3 < 2^125 < 2^127` (fits cleanly in signed 128-bit `[-2^127, 2^127 - 1]`).
+-/
+theorem compareEdgeYAtX_bitwidth_int128 (e1 e2 : TriEdge) (x : Int)
+    (ha1x : -(2 ^ 40 : Int) ≤ e1.vL.x ∧ e1.vL.x ≤ 2 ^ 40)
+    (ha1y : -(2 ^ 40 : Int) ≤ e1.vL.y ∧ e1.vL.y ≤ 2 ^ 40)
+    (hb1x : -(2 ^ 40 : Int) ≤ e1.vR.x ∧ e1.vR.x ≤ 2 ^ 40)
+    (hb1y : -(2 ^ 40 : Int) ≤ e1.vR.y ∧ e1.vR.y ≤ 2 ^ 40)
+    (ha2x : -(2 ^ 40 : Int) ≤ e2.vL.x ∧ e2.vL.x ≤ 2 ^ 40)
+    (ha2y : -(2 ^ 40 : Int) ≤ e2.vL.y ∧ e2.vL.y ≤ 2 ^ 40)
+    (hb2x : -(2 ^ 40 : Int) ≤ e2.vR.x ∧ e2.vR.x ≤ 2 ^ 40)
+    (hb2y : -(2 ^ 40 : Int) ≤ e2.vR.y ∧ e2.vR.y ≤ 2 ^ 40)
+    (hx : -(2 ^ 40 : Int) ≤ x ∧ x ≤ 2 ^ 40) :
+    let dx1 := e1.vR.x - e1.vL.x; let dy1 := e1.vR.y - e1.vL.y
+    let dx2 := e2.vR.x - e2.vL.x; let dy2 := e2.vR.y - e2.vL.y
+    let num := ((e1.vL.y - e2.vL.y) * dx1 + (x - e1.vL.x) * dy1) * dx2 -
+               (x - e2.vL.x) * dy2 * dx1;
+    -(2 ^ 125 : Int) < num ∧ num < (2 ^ 125 : Int) ∧
+    -(2 ^ 127 : Int) < num ∧ num < (2 ^ 127 : Int) := by
+  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 40) (by decide)
+    ha1x ha1y hb1x hb1y ha2x ha2y hb2x hb2y hx
+  have hlt1 : (24 * (2 ^ 40 : Int) ^ 3) < (2 ^ 125 : Int) := by decide
+  have hlt2 : (2 ^ 125 : Int) < (2 ^ 127 : Int) := by decide
+  dsimp only at h ⊢
+  omega
+
+/--
+  Algebraic degree-4 bit-width bound for `inCircleDet` (Fix T4):
+  Whenever the coordinate differences `|ax - dx|, |ay - dy|, ..., |cy - dy|` are bounded by
+  `2 * B` (`B ≥ 0`), each lifted column entry satisfies `0 ≤ m_i2 ≤ 8 * B ^ 2`, and the exact
+  3×3 determinant `inCircleDet ptA ptB ptC ptD` satisfies
+  `|inCircleDet| ≤ 6 * (2 * B) * (2 * B) * (8 * B ^ 2) = 192 * B ^ 4`.
+-/
+theorem inCircleDet_bitwidth_bound (ptA ptB ptC ptD : Point64) (B : Int) (hB : 0 ≤ B)
+    (hAx : -(2 * B) ≤ ptA.x - ptD.x ∧ ptA.x - ptD.x ≤ 2 * B)
+    (hAy : -(2 * B) ≤ ptA.y - ptD.y ∧ ptA.y - ptD.y ≤ 2 * B)
+    (hBx : -(2 * B) ≤ ptB.x - ptD.x ∧ ptB.x - ptD.x ≤ 2 * B)
+    (hBy : -(2 * B) ≤ ptB.y - ptD.y ∧ ptB.y - ptD.y ≤ 2 * B)
+    (hCx : -(2 * B) ≤ ptC.x - ptD.x ∧ ptC.x - ptD.x ≤ 2 * B)
+    (hCy : -(2 * B) ≤ ptC.y - ptD.y ∧ ptC.y - ptD.y ≤ 2 * B) :
+    -(192 * B ^ 4) ≤ inCircleDet ptA ptB ptC ptD ∧
+    inCircleDet ptA ptB ptC ptD ≤ 192 * B ^ 4 := by
+  have _ := hB
+  unfold inCircleDet
+  dsimp only
+  let D : Int := 2 * B
+  let m00 := ptA.x - ptD.x; let m01 := ptA.y - ptD.y; let m02 := m00 * m00 + m01 * m01
+  let m10 := ptB.x - ptD.x; let m11 := ptB.y - ptD.y; let m12 := m10 * m10 + m11 * m11
+  let m20 := ptC.x - ptD.x; let m21 := ptC.y - ptD.y; let m22 := m20 * m20 + m21 * m21
+  have hsq : ∀ u : Int, -D ≤ u → u ≤ D → 0 ≤ u * u ∧ u * u ≤ D * D :=
+    fun u h1 h2 => ⟨int_sq_nonneg u, (int_mul_abs_bound h1 h2 h1 h2).2⟩
+  have h00_sq := hsq m00 hAx.1 hAx.2
+  have h01_sq := hsq m01 hAy.1 hAy.2
+  have h10_sq := hsq m10 hBx.1 hBx.2
+  have h11_sq := hsq m11 hBy.1 hBy.2
+  have h20_sq := hsq m20 hCx.1 hCx.2
+  have h21_sq := hsq m21 hCy.1 hCy.2
+  have hm02 : -(2 * (D * D)) ≤ m02 ∧ m02 ≤ 2 * (D * D) := by dsimp only [m02]; omega
+  have hm12 : -(2 * (D * D)) ≤ m12 ∧ m12 ≤ 2 * (D * D) := by dsimp only [m12]; omega
+  have hm22 : -(2 * (D * D)) ≤ m22 ∧ m22 ≤ 2 * (D * D) := by dsimp only [m22]; omega
+  have hterm : ∀ u v w : Int,
+      -D ≤ u → u ≤ D → -D ≤ v → v ≤ D → -(2 * (D * D)) ≤ w → w ≤ 2 * (D * D) →
+      -(D * D * (2 * (D * D))) ≤ u * v * w ∧ u * v * w ≤ D * D * (2 * (D * D)) := by
+    intro u v w hu1 hu2 hv1 hv2 hw1 hw2
+    have huv := int_mul_abs_bound hu1 hu2 hv1 hv2
+    exact int_mul_abs_bound huv.1 huv.2 hw1 hw2
+  have ht1 := hterm m00 m11 m22 hAx.1 hAx.2 hBy.1 hBy.2 hm22.1 hm22.2
+  have ht2 := hterm m00 m21 m12 hAx.1 hAx.2 hCy.1 hCy.2 hm12.1 hm12.2
+  have ht3 := hterm m10 m01 m22 hBx.1 hBx.2 hAy.1 hAy.2 hm22.1 hm22.2
+  have ht4 := hterm m10 m21 m02 hBx.1 hBx.2 hCy.1 hCy.2 hm02.1 hm02.2
+  have ht5 := hterm m20 m01 m12 hCx.1 hCx.2 hAy.1 hAy.2 hm12.1 hm12.2
+  have ht6 := hterm m20 m11 m02 hCx.1 hCx.2 hBy.1 hBy.2 hm02.1 hm02.2
+  have hexp :
+      m00 * (m11 * m22 - m21 * m12) -
+      m10 * (m01 * m22 - m21 * m02) +
+      m20 * (m01 * m12 - m11 * m02) =
+      m00 * m11 * m22 - m00 * m21 * m12 -
+      m10 * m01 * m22 + m10 * m21 * m02 +
+      m20 * m01 * m12 - m20 * m11 * m02 := by
+    grind
+  have hpow : 6 * (D * D * (2 * (D * D))) = 192 * B ^ 4 := by
+    dsimp only [D]
+    have hB4 : B ^ 4 = B * B * B * B := by
+      simp only [Int.pow_succ, Int.pow_zero]; grind
+    rw [hB4]; grind
+  change -(192 * B ^ 4) ≤ m00 * (m11 * m22 - m21 * m12) -
+      m10 * (m01 * m22 - m21 * m02) + m20 * (m01 * m12 - m11 * m02) ∧
+      m00 * (m11 * m22 - m21 * m12) - m10 * (m01 * m22 - m21 * m02) +
+      m20 * (m01 * m12 - m11 * m02) ≤ 192 * B ^ 4
+  rw [hexp]; omega
+
+/--
+  Specialization of `inCircleDet_bitwidth_bound` to `B = 2^61` (`MAX_COORD`):
+  `|inCircleDet| ≤ 192 * (2^61)^4 < 2^252` (mathematically requires > 128 and > 192 bits;
+  fits in signed 256-bit `[-2^255, 2^255 - 1]`, or Shewchuk adaptive `double` expansion).
+-/
+theorem inCircleDet_bitwidth_maxCoord (ptA ptB ptC ptD : Point64)
+    (hA : inCoordRange ptA = true) (hB : inCoordRange ptB = true)
+    (hC : inCoordRange ptC = true) (hD : inCoordRange ptD = true) :
+    -(2 ^ 252 : Int) < inCircleDet ptA ptB ptC ptD ∧
+    inCircleDet ptA ptB ptC ptD < (2 ^ 252 : Int) := by
+  unfold inCoordRange MIN_COORD MAX_COORD at hA hB hC hD
+  simp only [decide_eq_true_eq] at hA hB hC hD
+  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 61) (by decide)
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+  have hlt : (192 * (2 ^ 61 : Int) ^ 4) < (2 ^ 252 : Int) := by decide
+  omega
+
+/--
+  Specialization of `inCircleDet_bitwidth_bound` to `B = 2^29`:
+  `|inCircleDet| ≤ 192 * (2^29)^4 < 2^124 < 2^127` (fits in signed 128-bit `[-2^127, 2^127 - 1]`).
+-/
+theorem inCircleDet_bitwidth_int128 (ptA ptB ptC ptD : Point64)
+    (hAx : -(2 ^ 29 : Int) ≤ ptA.x ∧ ptA.x ≤ 2 ^ 29)
+    (hAy : -(2 ^ 29 : Int) ≤ ptA.y ∧ ptA.y ≤ 2 ^ 29)
+    (hBx : -(2 ^ 29 : Int) ≤ ptB.x ∧ ptB.x ≤ 2 ^ 29)
+    (hBy : -(2 ^ 29 : Int) ≤ ptB.y ∧ ptB.y ≤ 2 ^ 29)
+    (hCx : -(2 ^ 29 : Int) ≤ ptC.x ∧ ptC.x ≤ 2 ^ 29)
+    (hCy : -(2 ^ 29 : Int) ≤ ptC.y ∧ ptC.y ≤ 2 ^ 29)
+    (hDx : -(2 ^ 29 : Int) ≤ ptD.x ∧ ptD.x ≤ 2 ^ 29)
+    (hDy : -(2 ^ 29 : Int) ≤ ptD.y ∧ ptD.y ≤ 2 ^ 29) :
+    -(2 ^ 124 : Int) < inCircleDet ptA ptB ptC ptD ∧
+    inCircleDet ptA ptB ptC ptD < (2 ^ 124 : Int) ∧
+    -(2 ^ 127 : Int) < inCircleDet ptA ptB ptC ptD ∧
+    inCircleDet ptA ptB ptC ptD < (2 ^ 127 : Int) := by
+  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 29) (by decide)
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+  have hlt1 : (192 * (2 ^ 29 : Int) ^ 4) < (2 ^ 124 : Int) := by decide
+  have hlt2 : (2 ^ 124 : Int) < (2 ^ 127 : Int) := by decide
+  omega
+
+/--
+  Concrete witness (Fix T4 / Issue #1058): even on modest coordinates `|c| ≤ 2^14 = 16384`,
+  `(2^14)^4 = 2^56 > 2^53` (IEEE-754 `double` mantissa) and `inCircleDet` reaches `2^58 > 2^53`,
+  demonstrating why unguarded `double` arithmetic fails even on small integer grids.
+-/
+theorem inCircleDet_exceeds_double_small_coords :
+    let B : Int := 2 ^ 14
+    let ptA : Point64 := ⟨B, 0, 0⟩
+    let ptB : Point64 := ⟨0, B, 0⟩
+    let ptC : Point64 := ⟨-B, -B, 0⟩
+    let ptD : Point64 := ⟨0, 0, 0⟩
+    B = 16384 ∧
+    B ^ 4 = (2 ^ 56 : Int) ∧
+    (2 ^ 53 : Int) < B ^ 4 ∧
+    inCircleDet ptA ptB ptC ptD = 4 * B ^ 4 ∧
+    (2 ^ 53 : Int) < inCircleDet ptA ptB ptC ptD := by
+  unfold inCircleDet
+  decide
+
 end
 
 end LeanQbe.T.Examples.Clipper2.Proofs
