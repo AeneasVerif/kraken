@@ -6,27 +6,18 @@ meta import LeanQbe.T.LeanLCNF.BasicElab
 /-!
 # Coverage Lean 4 Programs (`LeanQbe.T.LeanLCNF.Coverage`)
 
-Real Lean 4 functions compiled through impure `LCNF` → `LeanQbe.T` covering:
-1. String literals (ASCII, 8-byte boundaries, empty, UTF-8 multibyte) & string building
-   (`String.push`, `String.append`, `toString : Nat → String`, `String.toList`/`ofList`,
-   `String.Pos.Raw` traversal, `==`/`<`/`compare`).
-2. Big `Nat` literals (`≥ 2^63`, `≥ 2^64`, `> 2^128`) & arbitrary-precision `Nat` arithmetic
-   (`+`, `-`, `*`, `/`, `%`, `<`, `<=`, `==`, `<<<`, `>>>`, `&&&`, `|||`, `^^^`, `pow`, `gcd`,
-   `log2`, `pred`, `UInt64.toNat`/`ofNat`).
-3. `Array` primitives (`mkEmpty`, `mk`, `push` past 512 bytes, `get!`, `set!`, `size`, `pop`,
-   `swap`, `swapIfInBounds`, `toList`, `replicate`) + linear FBIP mutation vs shared copying.
-4. `ByteArray` primitives (`empty`, `emptyWithCapacity`, `mk`, `data`, `push`, `get!`, `set!`,
-   `size`, `==`, `<`).
-5. `Float` (`bits 64` + runtime externs: `+`, `-`, `*`, `/`, `neg`, `abs`, `sqrt`, comparisons,
-   `ofScientific`, `toBits`/`ofBits`, `toUInt64`/`UInt64.toFloat`, boxed `Float` in ctors/closures).
-
-The text between `BEGIN`/`END LCNF COVERAGE` is extracted verbatim by `test/lcnf/run.sh` into the
-native `lean -c` oracle so all backends execute the exact same source.
+Real Lean 4 functions compiled through impure `LCNF` → `LeanQbe.T` covering strings, big `Nat`,
+`Array` (linear FBIP & shared), `ByteArray`, `Float`, `Int`, `Int64`, `USize`, and non-ASCII names.
+Text between `BEGIN`/`END LCNF COVERAGE` is extracted verbatim by `test/lcnf/run.sh`.
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.LeanLCNF.Coverage
 
@@ -326,10 +317,11 @@ def shaApply : List (UInt32 → UInt32) → UInt32 → Nat → Nat
 def shaMix (n : Nat) : Nat := shaApply shaFns (UInt32.ofNat (n * 2654435761 + 1)) 0
 -- END LCNF COVERAGE
 
+set_option compiler.extract_closed false in
 lcnf_of_lean! covMod
   [strLitTest, strBuildBench, bigNatBench, arrBench, arrLinear, arrShared, byteArrBench, floatBench,
    intBench, bitVecIntBench, int64Bench, uintBvBench, shapeBench, usizeBench, shaMix]
 
-def covProgram : LcModule := covMod
+@[expose] def covProgram : LcModule := covMod
 
 end LeanQbe.T.LeanLCNF.Coverage
