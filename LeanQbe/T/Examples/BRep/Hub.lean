@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DMergeWp
 public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DWp
 public import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 public import LeanQbe.T.Examples.BRep.Proofs.CallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull
 public import LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2MapsWp
 public import LeanQbe.T.Examples.BRep.Proofs.CertCheckV2Unit

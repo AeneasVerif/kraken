@@ -152,6 +152,20 @@ LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_full_dual_partition_sound_set3
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_export_watertight_and_tnp_immune
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness.brep_arm64_ivbox3_disjoint_set3
+# Full multi-level BVH & arbitrary n_c > 0 TopoName lineage completeness WPs & concrete payload witnesses
+# (11 CallSpecsFull headlines below verified audit_axioms --strict-std3 bad=0; brepPureGprFullUnit-dependent
+#  and dual-arch {Amd64,Arm64}.NativeBRepSoundness ByteSteps lifts & witnesses carry in-file #assert_std3)
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.brep_check_bvh_cover_tree_ok_wp
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.brep_toponame_check_lineage_ok_wp
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhNodesA_wf
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhNodesB_wf
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhItems_disjoint
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhSteps_valid
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhPayload_length
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witBvhPayload_heap
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witLineage_certOk
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witLineagePayload_length
+LeanQbe.T.Examples.BRep.Proofs.CallSpecsFull LeanQbe.T.Examples.BRep.Proofs.witLineagePayload_heap
 LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert.validMap2DCertImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert.validMap2DCertImg_ok
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertReal
