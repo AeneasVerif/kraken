@@ -648,7 +648,7 @@ noncomputable def earlyInitAfterCoreUser (env : MmioEnv 32) (st0 : MmioState 32)
   Classical.choose
     (Classical.choose_spec (bao1xBoot0_entry_to_coreUser env st0 hDuart hPc0 hLayout0 hSram0))
 
-private theorem earlyInitAfterCoreUser_spec (env : MmioEnv 32) (st0 : MmioState 32)
+theorem earlyInitAfterCoreUser_spec (env : MmioEnv 32) (st0 : MmioState 32)
     (hDuart : DuartReadyLiveness env) (hPc0 : st0.mach.pc = pc64 BOOT0_START)
     (hLayout0 : Bao1xMmioMemLayout st0.mach.data.dmem)
     (hSram0 : SramMapped st0.mach.data.dmem) :
@@ -678,7 +678,7 @@ noncomputable def earlyInitAfterClock (env : MmioEnv 32) (stB1 : MmioState 32)
     (Classical.choose_spec
       (bao1xBoot0_clock_350mhz_init env stB1 hPc hS10 hLayout hSram hTimer hPllLock))
 
-private theorem earlyInitAfterClock_spec (env : MmioEnv 32) (stB1 : MmioState 32)
+theorem earlyInitAfterClock_spec (env : MmioEnv 32) (stB1 : MmioState 32)
     (hPc : stB1.mach.pc = pc64 0x6000_2f18#32)
     (hS10 : stB1.mach.data.regs.get .s10 = 0x0f1f#32)
     (hLayout : Bao1xMmioMemLayout stB1.mach.data.dmem)
@@ -707,7 +707,7 @@ noncomputable def earlyInitAfterIrq1 (env : MmioEnv 32) (stB2 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) : MmioState 32 :=
   Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).1 stB2 hPc hLayout)
 
-private theorem earlyInitAfterIrq1_spec (env : MmioEnv 32) (stB2 : MmioState 32)
+theorem earlyInitAfterIrq1_spec (env : MmioEnv 32) (stB2 : MmioState 32)
     (hPc : stB2.mach.pc = pc64 0x6000_3674#32)
     (hLayout : Bao1xMmioMemLayout stB2.mach.data.dmem) :
     let stIrq1 := earlyInitAfterIrq1 env stB2 hPc hLayout
@@ -746,7 +746,7 @@ noncomputable def earlyInitAfterIrq2 (env : MmioEnv 32) (stB3 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) : MmioState 32 :=
   Classical.choose ((bao1xBoot0_sram_irq_sensor_mesh_init env).2.1 stB3 hPc hLayout)
 
-private theorem earlyInitAfterIrq2_spec (env : MmioEnv 32) (stB3 : MmioState 32)
+theorem earlyInitAfterIrq2_spec (env : MmioEnv 32) (stB3 : MmioState 32)
     (hPc : stB3.mach.pc = pc64 0x6000_37fe#32)
     (hLayout : Bao1xMmioMemLayout stB3.mach.data.dmem) :
     let stIrq2 := earlyInitAfterIrq2 env stB3 hPc hLayout
@@ -782,7 +782,7 @@ noncomputable def earlyInitAfterTimer0 (env : MmioEnv 32) (stB4 : MmioState 32)
     (hLayout : Bao1xMmioMemLayout stB4.mach.data.dmem) : MmioState 32 :=
   Classical.choose (bao1xBoot0_timer0_init env stB4 hPc hS6 hA5 hA0 hA2 hLayout)
 
-private theorem earlyInitAfterTimer0_spec (env : MmioEnv 32) (stB4 : MmioState 32)
+theorem earlyInitAfterTimer0_spec (env : MmioEnv 32) (stB4 : MmioState 32)
     (hPc : stB4.mach.pc = pc64 0x6000_3994#32)
     (hS6 : stB4.mach.data.regs.get .s6 = HW_TIMER0_BASE)
     (hA5 : stB4.mach.data.regs.get .a5 = HW_TIMER0_BASE)
@@ -812,7 +812,7 @@ noncomputable def earlyInitAfterHash (env : MmioEnv 32) (stB5 : MmioState 32)
     (Classical.choose_spec
       (bao1xBoot0_init_hash env stB5 hHashLive hPc hSpAl hSpan hLayout hSram))
 
-private theorem earlyInitAfterHash_spec (env : MmioEnv 32) (stB5 : MmioState 32)
+theorem earlyInitAfterHash_spec (env : MmioEnv 32) (stB5 : MmioState 32)
     (hHashLive : CombohashDoneLiveness env)
     (hPc : stB5.mach.pc = pc64 0x6000_3b16#32)
     (hSpAl : (stB5.mach.data.regs.get .sp).toNat % 4 = 0)
