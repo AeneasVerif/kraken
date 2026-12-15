@@ -280,7 +280,7 @@ theorem qOssPxbar2x15Full_step_decomposes (st : Pxbar2x15State) (inp : Pxbar2x15
       AxilReqNP.toQ, AxilRsp.toQ, AxilWrReqNP.toQ, AxilWrRsp.toQ, AxilRdReqNP.toQ, AxilRdRsp.toQ,
       AxilReqNP.ofQ, AxilRsp.ofQ, AxilWrReqNP.ofQ, AxilWrRsp.ofQ, AxilRdReqNP.ofQ, AxilRdRsp.ofQ,
       pxbar2x15InToWr, pxbar2x15InToRd, combinePxbar2x15Out] at fWr fRd ⊢
-    simp only [bv4_toNat_small, QVec.qvecMap]
+    simp only [bv4_toNat_small]
     dsimp only [QVec.getD, QVec.modify, QVec.replicate, QVec.map, QVec.ofFn,
       Fin.succ, QType.structGetAt, QType.structUpdAt]
     generalize fWr _ = wR
@@ -821,7 +821,7 @@ theorem qOssPxbar2x15FullRd_step_eq (st : Pxbar2x15RdState) (inp : Pxbar2x15RdIn
       PxbarMasterRdS2In.qtype, PxbarMasterRdS2Out.qtype,
       Pxbar2x15RdState.toQ, Pxbar2x15RdState.ofQ, Pxbar2x15RdIn.toQ, Pxbar2x15RdOut.ofQ,
       PxbarMasterRdS2In.toQ, PxbarMasterRdS2Out.ofQ] at fM ⊢
-    simp only [bv4_toNat_small, QVec.qvecMap,
+    simp only [bv4_toNat_small,
       PxbarSlaveRdState.ofQ_toQ, AxilRdReqNP.ofQ_toQ, AxilRdRsp.ofQ_toQ]
     dsimp only [QVec.getD, QVec.modify, QVec.replicate, QVec.ofFn, Fin.succ, QType.structGetAt,
       PxbarSlaveRdState.toQ, PxbarSlaveFifoState.toQ, PxbarAddrRdState.toQ,
@@ -1002,7 +1002,7 @@ theorem qOssPxbar2x15FullWr_step_eq (st : Pxbar2x15WrState) (inp : Pxbar2x15WrIn
       PxbarMasterWrS2In.qtype, PxbarMasterWrS2Out.qtype,
       Pxbar2x15WrState.toQ, Pxbar2x15WrState.ofQ, Pxbar2x15WrIn.toQ, Pxbar2x15WrOut.ofQ,
       PxbarMasterWrS2In.toQ, PxbarMasterWrS2Out.ofQ] at fM ⊢
-    simp only [bv4_toNat_small, QVec.qvecMap,
+    simp only [bv4_toNat_small,
       PxbarSlaveWrState.ofQ_toQ, AxilWrReqNP.ofQ_toQ, AxilWrRsp.ofQ_toQ]
     dsimp only [QVec.getD, QVec.modify, QVec.replicate, QVec.ofFn, Fin.succ, QType.structGetAt,
       PxbarSlaveWrState.toQ, PxbarSlaveFifoState.toQ, PxbarAddrWrState.toQ,
