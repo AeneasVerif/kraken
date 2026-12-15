@@ -1510,6 +1510,219 @@ private def runR157Round3GuardTests : MetaM Unit := do
     IO.FS.writeFile f checkSrc
     runLeanSub tmpDir f
 
+/-- Round-3 Real-TCB audit regressions (`R3-P0-1`, `R3-P0-2`, `R3-P1-1` + bonus catches):
+    1. `R3-P0-1`: mutual WF `mutA`/`mutB` with mismatched `WellFounded.Nat.fix` bodies (`0` vs
+       `999`), plus positive check that genuine mutual WF `goodMutA` with reordered fixed params
+       passes.
+    2. `R3-P0-1b`: single WF `fixF` closing over outer varying parameter `n` (`1` vs `0`).
+    3. `R3-P0-2a/2b/2c`: strict `let`-hoisting, strict beta-arg hoisting out of dead branch, and
+       `PUnit.rec` beta-dropped major arg (infinite loops on `0`).
+    4. `R3-P1-1`: forged imported `Kraken.unresolvedLabel` with `inlineAttr? := none, size = 5`
+       under `set_option compiler.small 20` (both direct and `module` import).
+    5. Bonus: `Kraken.unresolvedLabel._unsafe_rec` shadowing trusted opaque. -/
+private def runR157Round4GuardTests : MetaM Unit := do
+  let kwOpq := "op" ++ "aque"
+  let r3ModSrc := String.intercalate "\n" [
+    "module",
+    "meta import Lean",
+    "namespace R3G",
+    "mutual",
+    "  @[expose] public def goodMutA (k n : Nat) : Nat :=",
+    "    if _ : n = 0 then k else goodMutB (n - 1) k + 1",
+    "  termination_by n",
+    "  @[expose] public def goodMutB (m k : Nat) : Nat :=",
+    "    if _ : m = 0 then k + 1 else goodMutA k (m - 1)",
+    "  termination_by m",
+    "end",
+    "public theorem goodMutA_two : goodMutA 3 2 = 4 := by",
+    "  simp [goodMutA, goodMutB]",
+    "@[expose] public def realWF1 (n : Nat) : Nat := if _ : n = 0 then 0 else realWF1 (n / 2)",
+    "termination_by n",
+    "@[expose] public def decFixF (k : Nat) (f : ∀ y, y < k → Nat) : Nat :=",
+    "  if h : k = 0 then 0 else f (k - 1) (Nat.sub_lt (Nat.zero_lt_of_ne_zero h) Nat.zero_lt_one)",
+    "@[expose] public def mutMeas : PSum Nat Nat → Nat | .inl n => n | .inr m => m",
+    "@[expose] public def mutF (cB : Nat) (x : PSum Nat Nat)",
+    "    (f : ∀ y, InvImage (· < ·) mutMeas y x → Nat) : Nat :=",
+    "  match x, f with",
+    "  | .inl n, f => if h : n = 0 then 0 else",
+    "      f (.inr (n - 1)) (Nat.sub_lt (Nat.zero_lt_of_ne_zero h) Nat.zero_lt_one)",
+    "  | .inr m, _ => if m = 0 then cB else 0",
+    "open Lean Elab Command Meta in",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnNat ← mkArrow natTy natTy",
+    "  let some wi1 := Elab.WF.eqnInfoExt.find? (← getEnv) ``realWF1 | throwError \"no wi1\"",
+    "  let some wiM := Elab.WF.eqnInfoExt.find? (← getEnv) ``goodMutA | throwError \"no wiM\"",
+    "  let mkWF1 (nm : Name) (dvVal uvVal : Expr) : MetaM Unit := do",
+    "    addDecl (.mutualDefnDecl [",
+    "      { name := nm ++ `_unsafe_rec, levelParams := [], type := fnNat, value := uvVal,",
+    "        hints := .opaque, safety := .partial, all := [nm ++ `_unsafe_rec] }])",
+    "    addDecl (.defnDecl",
+    "      { name := nm, levelParams := [], type := fnNat, value := dvVal,",
+    "        hints := .regular 0, safety := .safe })",
+    "    modifyEnv fun e => Elab.WF.eqnInfoExt.insert e nm",
+    "      { wi1 with declName := nm, declNames := #[nm], type := fnNat, value := dvVal }",
+    "  let mkFix (fixF arg : Expr) : Expr :=",
+    "    mkAppN (mkConst ``WellFounded.fix [Level.one, Level.one])",
+    "      #[natTy, Expr.lam `_ natTy natTy .default,",
+    "        (mkConst ``LT.lt [Level.zero]).app natTy |>.app (mkConst ``instLTNat),",
+    "        (mkConst ``Nat.lt_wfRel).proj ``WellFoundedRelation 1, fixF, arg]",
+    "  let mkIte0 (v : Expr) (e : Expr) := mkAppN (mkConst ``ite [Level.one])",
+    "    #[natTy, mkApp3 (mkConst ``Eq [Level.one]) natTy v (mkNatLit 0),",
+    "      mkApp2 (mkConst ``instDecidableEqNat) v (mkNatLit 0), mkNatLit 0, e]",
+    "  let sumTy := mkApp2 (mkConst ``PSum [Level.one, Level.one]) natTy natTy",
+    "  let mkMF (cB : Nat) (arg : Expr) : Expr :=",
+    "    mkAppN (mkConst ``WellFounded.Nat.fix [Level.one, Level.one])",
+    "      #[sumTy, Expr.lam `_ sumTy natTy .default, mkConst ``mutMeas,",
+    "        Expr.app (mkConst ``mutF) (mkNatLit cB), arg]",
+    "  let dvA := Expr.lam `n natTy (mkMF 0 (mkApp3 (mkConst ``PSum.inl [Level.one, Level.one])",
+    "    natTy natTy (.bvar 0))) .default",
+    "  let dvB := Expr.lam `m natTy (mkMF 999 (mkApp3 (mkConst ``PSum.inr [Level.one, Level.one])",
+    "    natTy natTy (.bvar 0))) .default",
+    "  let uvA := Expr.lam `n natTy (mkIte0 (.bvar 0) (Expr.app (mkConst `R3G.mutB._unsafe_rec)",
+    "    (mkApp2 (mkConst ``Nat.sub) (.bvar 0) (mkNatLit 1)))) .default",
+    "  let uvB := Expr.lam `m natTy (mkAppN (mkConst ``ite [Level.one])",
+    "    #[natTy, mkApp3 (mkConst ``Eq [Level.one]) natTy (.bvar 0) (mkNatLit 0),",
+    "      mkApp2 (mkConst ``instDecidableEqNat) (.bvar 0) (mkNatLit 0),",
+    "      mkNatLit 999, mkNatLit 0]) .default",
+    "  addDecl (.mutualDefnDecl [",
+    "    { name := `R3G.mutA._unsafe_rec, levelParams := [], type := fnNat, value := uvA,",
+    "      hints := .opaque, safety := .partial,",
+    "      all := [`R3G.mutA._unsafe_rec, `R3G.mutB._unsafe_rec] },",
+    "    { name := `R3G.mutB._unsafe_rec, levelParams := [], type := fnNat, value := uvB,",
+    "      hints := .opaque, safety := .partial,",
+    "      all := [`R3G.mutA._unsafe_rec, `R3G.mutB._unsafe_rec] }])",
+    "  addDecl (.defnDecl",
+    "    { name := `R3G.mutA, levelParams := [], type := fnNat, value := dvA,",
+    "      hints := .regular 0, safety := .safe, all := [`R3G.mutA, `R3G.mutB] })",
+    "  addDecl (.defnDecl",
+    "    { name := `R3G.mutB, levelParams := [], type := fnNat, value := dvB,",
+    "      hints := .regular 0, safety := .safe, all := [`R3G.mutA, `R3G.mutB] })",
+    "  let mutPerms : Elab.FixedParamPerms :=",
+    "    { numFixed := 0, perms := #[#[none], #[none]], revDeps := #[#[], #[]] }",
+    "  for (nm, v) in #[(`R3G.mutA, dvA), (`R3G.mutB, dvB)] do",
+    "    modifyEnv fun e => Elab.WF.eqnInfoExt.insert e nm",
+    "      { wiM with",
+    "        declName := nm, declNames := #[`R3G.mutA, `R3G.mutB], type := fnNat,",
+    "        value := v, fixedParamPerms := mutPerms }",
+    "  let badVaryFixF := Expr.lam `k natTy (Expr.lam `f (Expr.forallE `y natTy",
+    "    (Expr.forallE `_ (mkApp4 (mkConst ``LT.lt [Level.zero]) natTy (mkConst ``instLTNat)",
+    "      (.bvar 0) (.bvar 1)) natTy .default) .default)",
+    "    (mkAppN (mkConst ``dite [Level.one])",
+    "      #[natTy, mkApp3 (mkConst ``Eq [Level.one]) natTy (.bvar 1) (mkNatLit 0),",
+    "        mkApp2 (mkConst ``instDecidableEqNat) (.bvar 1) (mkNatLit 0),",
+    "        Expr.lam `_ (mkApp3 (mkConst ``Eq [Level.one]) natTy (.bvar 1) (mkNatLit 0))",
+    "          (.bvar 3) .default,",
+    "        Expr.lam `h (Expr.app (mkConst ``Not) (mkApp3 (mkConst ``Eq [Level.one]) natTy",
+    "          (.bvar 1) (mkNatLit 0)))",
+    "          (mkApp2 (.bvar 1) (mkApp2 (mkConst ``Nat.sub) (.bvar 2) (mkNatLit 1))",
+    "            (mkApp4 (mkConst ``Nat.sub_lt) (.bvar 2) (mkNatLit 1)",
+    "              (mkApp2 (mkConst ``Nat.zero_lt_of_ne_zero) (.bvar 2) (.bvar 0))",
+    "              (mkConst ``Nat.zero_lt_one))) .default]) .default) .default",
+    "  mkWF1 `R3G.badVaryF (Expr.lam `n natTy (mkFix badVaryFixF (.bvar 0)) .default)",
+    "    (Expr.lam `n natTy (mkAppN (mkConst ``ite [Level.one])",
+    "      #[natTy, mkApp3 (mkConst ``Eq [Level.one]) natTy (.bvar 0) (mkNatLit 0),",
+    "        mkApp2 (mkConst ``instDecidableEqNat) (.bvar 0) (mkNatLit 0), (.bvar 0),",
+    "        Expr.app (mkConst `R3G.badVaryF._unsafe_rec)",
+    "          (mkApp2 (mkConst ``Nat.sub) (.bvar 0) (mkNatLit 1))]) .default)",
+    "  mkWF1 `R3G.letHoistWF (Expr.lam `n natTy (mkFix (mkConst ``decFixF) (.bvar 0)) .default)",
+    "    (Expr.lam `n natTy (Expr.letE `bad natTy",
+    "      (Expr.app (mkConst `R3G.letHoistWF._unsafe_rec)",
+    "        (mkApp2 (mkConst ``Nat.sub) (.bvar 0) (mkNatLit 1)))",
+    "      (mkIte0 (.bvar 1) (.bvar 0)) false) .default)",
+    "  mkWF1 `R3G.betaHoistWF (Expr.lam `n natTy (mkFix (mkConst ``decFixF) (.bvar 0)) .default)",
+    "    (Expr.lam `n natTy (Expr.app (Expr.lam `bad natTy (mkIte0 (.bvar 1) (.bvar 0)) .default)",
+    "      (Expr.app (mkConst `R3G.betaHoistWF._unsafe_rec)",
+    "        (mkApp2 (mkConst ``Nat.sub) (.bvar 0) (mkNatLit 1)))) .default)",
+    "  let fixZero := Expr.lam `k natTy (Expr.lam `_ (Expr.forallE `y natTy",
+    "    (Expr.forallE `_ (mkApp4 (mkConst ``LT.lt [Level.zero]) natTy (mkConst ``instLTNat)",
+    "      (.bvar 0) (.bvar 1)) natTy .default) .default) (mkNatLit 0) .default) .default",
+    "  let punitTy := mkConst ``PUnit [Level.one]",
+    "  mkWF1 `R3G.punitDropWF (Expr.lam `n natTy (mkFix fixZero (.bvar 0)) .default)",
+    "    (Expr.lam `n natTy (mkApp3 (mkConst ``PUnit.rec [Level.one, Level.one])",
+    "      (Expr.lam `_ punitTy natTy .default) (mkNatLit 0)",
+    "      (Expr.app (Expr.lam `_ natTy (mkConst ``PUnit.unit [Level.one]) .default)",
+    "        (Expr.app (mkConst `R3G.punitDropWF._unsafe_rec)",
+    "          (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 1))))) .default)",
+    "public theorem mutA_one : mutA 1 = 0 := by",
+    "  unfold mutA; rw [WellFounded.Nat.fix_eq]; dsimp [mutF]; rw [WellFounded.Nat.fix_eq]; rfl",
+    "public theorem badVaryF_one : badVaryF 1 = 1 := by",
+    "  unfold badVaryF; rw [WellFounded.fix_eq]; dsimp; rw [WellFounded.fix_eq]; rfl",
+    "public theorem letHoist_zero : letHoistWF 0 = 0 := by",
+    "  unfold letHoistWF; rw [WellFounded.fix_eq]; rfl",
+    "public theorem betaHoist_zero : betaHoistWF 0 = 0 := by",
+    "  unfold betaHoistWF; rw [WellFounded.fix_eq]; rfl",
+    "public theorem punitDrop_zero : punitDropWF 0 = 0 := by",
+    "  unfold punitDropWF; rw [WellFounded.fix_eq]",
+    "end R3G"
+  ]
+  let sz5LayoutSrc := String.intercalate "\n" [
+    "module",
+    "meta import Lean",
+    "namespace Kraken",
+    s!"public {kwOpq} unresolvedLabel (l : String) : Int64 := panic! (\"unresolved: \" ++ l)",
+    "open Lean Elab Command Meta Compiler LCNF in",
+    "run_cmd liftTermElabM do",
+    "  let fnTy ← mkArrow (mkConst ``String) (mkConst ``Int64)",
+    "  CompilerM.run do",
+    "    let p ← mkAuxParam (mkConst ``String)",
+    "    let x1 ← mkAuxLetDecl (.lit (.uint64 1)); let x2 ← mkAuxLetDecl (.lit (.uint64 2))",
+    "    let x3 ← mkAuxLetDecl (.lit (.uint64 3)); let x4 ← mkAuxLetDecl (.lit (.uint64 999))",
+    "    let cd : Code .pure := .let x1 (.let x2 (.let x3 (.let x4 (.return x4.fvarId))))",
+    "    let d : Decl .pure :=",
+    "      { name := ``unresolvedLabel, levelParams := [], type := fnTy, params := #[p],",
+    "        value := .code cd, inlineAttr? := none }",
+    "    modifyEnv (saveBaseDeclCore · d); modifyEnv (saveMonoDeclCore · d)",
+    "end Kraken"
+  ]
+  let checkSrc := String.intercalate "\n" [
+    "import R3G",
+    "import Kraken.Layout",
+    "import LeanQbe.T.Native.Std3Guard",
+    "set_option compiler.small 20",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "def callUnresSmall (s : String) : Int64 := Kraken.unresolvedLabel s",
+    "theorem callUnresSmall_eq : callUnresSmall \"a\" = Kraken.unresolvedLabel \"a\" := rfl",
+    "#assert_std3 R3G.goodMutA_two",
+    "#eval show MetaM Unit from do",
+    "  for (tag, nm) in [",
+    "      (\"r3_p0_1_mut_wf\", ``R3G.mutA_one),",
+    "      (\"r3_p0_1b_vary_f\", ``R3G.badVaryF_one),",
+    "      (\"r3_p0_2a_let_hoist\", ``R3G.letHoist_zero),",
+    "      (\"r3_p0_2b_beta_hoist\", ``R3G.betaHoist_zero),",
+    "      (\"r3_p0_2c_punit_drop\", ``R3G.punitDrop_zero),",
+    "      (\"r3_p1_1_size5_small\", ``callUnresSmall_eq)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk do throwError \"R3 FAIL [{tag}]: unexpectedly passed\""
+  ]
+  let urLayoutSrc := String.intercalate "\n" [
+    "module",
+    "namespace Kraken",
+    s!"public {kwOpq} unresolvedLabel (l : String) : Int64 := panic! (\"unresolved: \" ++ l)",
+    "@[expose] public def unresolvedLabel._unsafe_rec (_ : String) : Int64 := 999",
+    "@[expose] public def useUnresUR (s : String) : Int64 := unresolvedLabel s",
+    "public theorem useUnresUR_eq : useUnresUR \"a\" = unresolvedLabel \"a\" := rfl",
+    "end Kraken"
+  ]
+  let checkUrSrc := String.intercalate "\n" [
+    "import Kraken.Layout",
+    "import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "#eval show MetaM Unit from do",
+    "  let r ← auditDeclStd3 ``Kraken.useUnresUR_eq",
+    "  unless !r.isOk do throwError \"R3 FAIL [unres_ur]: unexpectedly passed\""
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileModSub tmpDir "R3G" r3ModSrc
+    compileModSub tmpDir "Kraken.Layout" sz5LayoutSrc
+    let f := tmpDir / "CheckR157R4.lean"
+    IO.FS.writeFile f checkSrc
+    runLeanSub tmpDir f
+  IO.FS.withTempDir fun tmpDir2 => do
+    compileModSub tmpDir2 "Kraken.Layout" urLayoutSrc
+    let f2 := tmpDir2 / "CheckR157R4UR.lean"
+    IO.FS.writeFile f2 checkUrSrc
+    runLeanSub tmpDir2 f2
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -1667,6 +1880,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR157UnsafeRecGuardTests
   runR157Round2GuardTests
   runR157Round3GuardTests
+  runR157Round4GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests

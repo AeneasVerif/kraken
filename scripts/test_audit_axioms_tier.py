@@ -2231,6 +2231,37 @@ end R2P05UnsafeRec
             self.assertNotEqual(res5b.returncode, 0, f"p0_5b passed!\n{res5b.stdout}{res5b.stderr}")
             self.assertIn("baked IR mismatch", res5b.stderr, res5b.stderr)
 
+    def test_r157_r3_audit_mutual_wf_hoist_size5_unres_ur(self) -> None:
+        import _r157_audit_fixtures as fx
+
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r157_r3p0_") as td:
+            d = Path(td)
+            env = {**self._lean_env, "LEAN_PATH": f"{d}:{self._lean_env['LEAN_PATH']}"}
+            self._r157_compile(d, env, "R3P0", fx.R3_P0_1_2_SRC)
+            ok = self._r157_audit(d, env, "GROUP r3_ok\nR3P0 R3P0.goodMutA_two\n")
+            self.assertEqual(ok.returncode, 0, f"goodMutA failed!\n{ok.stdout}{ok.stderr}")
+            for tag, const in [
+                ("r3_p0_1_mut_wf", "R3P0.mutA_one"),
+                ("r3_p0_1b_vary_f", "R3P0.badVaryF_one"),
+                ("r3_p0_2a_let_hoist", "R3P0.letHoist_zero"),
+                ("r3_p0_2b_beta_hoist", "R3P0.betaHoist_zero"),
+                ("r3_p0_2c_punit_drop", "R3P0.punitDrop_zero"),
+            ]:
+                with self.subTest(r157_r3=tag):
+                    res = self._r157_audit(d, env, f"GROUP {tag}\nR3P0 {const}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn("shadowing _unsafe_rec", res.stderr, res.stderr)
+            (d / "Kraken").mkdir()
+            self._r157_compile(d, env, "Kraken/Layout", fx.R3_P1_1_SIZE5_SRC)
+            self._r157_compile(d, env, "R3Small", fx.R3_P1_1_CALLER_SRC)
+            res_sz5 = self._r157_audit(d, env, "GROUP r3_p1_1\nR3Small R3Small.callUnres_eq\n")
+            self.assertNotEqual(res_sz5.returncode, 0, f"r3_p1_1 passed!\n{res_sz5.stdout}{res_sz5.stderr}")
+            self.assertIn("baked IR mismatch", res_sz5.stderr, res_sz5.stderr)
+            self._r157_compile(d, env, "Kraken/Layout", fx.R3_UNRES_UNSAFE_REC_SRC)
+            res_ur = self._r157_audit(d, env, "GROUP r3_unres_ur\nKraken.Layout Kraken.useUnresUR_eq\n")
+            self.assertNotEqual(res_ur.returncode, 0, f"r3_ur passed!\n{res_ur.stdout}{res_ur.stderr}")
+            self.assertIn("partial/opaque decl", res_ur.stderr, res_ur.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

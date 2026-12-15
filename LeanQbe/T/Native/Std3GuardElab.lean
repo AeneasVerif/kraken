@@ -252,6 +252,70 @@ private def afterLastAt (n : Name) : Name := (go n []).getD n where
   | .anonymous, _ => none | .str _ "_at_", a => some (a.foldl (init := .anonymous) fun r =>
       fun | .inl s => .str r s | .inr k => .num r k)
   | .str p s, a => go p (.inl s :: a) | .num p k, a => go p (.inr k :: a)
+private def isOwnAux (e : Env) (c n : Name) : Bool := n == c ||
+  ((e.find? n).isNone && (c.isPrefixOf n || (n.toString.splitOn s!"._at_.{c}.").length > 1))
+private def clrSpec (hyd : Bool) (e : Env) : CoreM Env := do
+  let hs := #[`Lean.classExtension,`Lean.structureExt,`Lean.externAttr,`Lean.Compiler.inlineAttrs,
+    `Lean.Compiler.implementedByAttr,`Lean.Compiler.LCNF.trivialStructureInfoExt,
+    `Lean.Compiler.LCNF.impureTrivialStructureInfoExt,`reducibilityCore,`reducibilityExtra]
+  (← persistentEnvExtensionsRef.get).foldlM (init := e) fun acc x => do
+    let nm := privateToUserName x.name; let isS := nm == `Lean.Compiler.LCNF.Specialize.specCacheExt
+    if !isS && !(hyd && hs.contains nm) then pure acc else
+      let xee := x.toEnvExtension; let xs := xee.getState (asyncMode := .sync) acc
+      let xes := if hyd && isS then xs.importedEntries.map fun _ => #[] else xs.importedEntries
+      let xst ← x.addImportedFn xes { env := acc, opts := {} }
+      pure <| xee.setState (asyncMode := .sync) (log := .unlogged) acc ⟨xes, xst⟩
+private def chkRecompIR (sE e1 : Env) (c : Name) (isImp isOpq : Bool)
+    (getIR : Name → Option IR.Decl) : Bool := Id.run do
+  let mut (stk, vis) := (#[c], ({} : NS)); while !stk.isEmpty do
+    let f := stk.back!; stk := stk.pop; if vis.contains f then continue else vis := vis.insert f
+    let d0? := IR.findEnvDecl sE f; if d0?.map toString != (getIR f).map toString then return false
+    if let some (.fdecl _ _ _ b _) := d0? then for cal in irCalls b do
+      if (sE.find? cal).isNone && !vis.contains cal && isOwnAux sE c cal then stk := stk.push cal
+  let mut (cS, cV) := (vis.toArray.push (c ++ `_redArg), ({} : NS)); while !cS.isEmpty do
+    let f := cS.back!; cS := cS.pop; if cV.contains f then continue else cV := cV.insert f
+    for ext in #[LCNF.baseExt, LCNF.monoExt] do if let some d0 :=
+        (if isImp then LCNF.getDeclCore? sE ext f else (ext.getState sE).find? f) then
+      if (isOpq && f == c && d0.inlineAttr?.isSome) || !((ext.getState e1).find? f).any (lcnfEq d0)
+      then return false
+      if let .code cd := d0.value then for n in lcnfConsts cd #[] do
+        if (sE.find? n).isNone && !cV.contains n && (if isImp then isOwnAux sE c n else
+          (sE.getModuleIdxFor? n).isNone) then cS := cS.push n
+    if let some s0 := (if isImp then LCNF.getSigCore? sE LCNF.impureSigExt f
+        else (LCNF.impureSigExt.getState sE).find? f) then
+      if !(getIR f).any (fun | .fdecl _ xs r _ _ => sigOk s0 xs r | _ => false) then return false
+  return true
+private def runLcnf (doIR : Bool) (c : Name) : CoreM (Array IR.Decl) := LCNF.CompilerM.run do
+  let runP (iP oP : LCNF.Purity) (ps : Array LCNF.Pass) (ds : Array (LCNF.Decl iP)) :
+      LCNF.CompilerM (Array (LCNF.Decl oP)) := do
+    let st ← ps.foldlM (init := (⟨iP, ds⟩ : (p : LCNF.Purity) × Array (LCNF.Decl p))) fun s p =>
+      (⟨_, ·⟩) <$> LCNF.withPhase p.phase (s.1.withAssertPurity p.phase.toPurity (p.run <| · ▸ s.2))
+    return st.1.withAssertPurity oP (· ▸ st.2)
+  let m := LCNF.builtinPassManager; let mut out : Array IR.Decl := #[]
+  for scc in ← LCNF.splitScc (← runP .pure .pure (m.basePasses ++ m.monoPasses)
+      (LCNF.markRecDecls #[← LCNF.toDecl c])) do
+    let ch ← LCNF.withPhase .impure do IR.toIR (← runP .impure .impure m.impurePasses
+      (← runP .pure .impure m.monoPassesNoLambda scc))
+    out := out ++ ch; if doIR then LCNF.withPhase .impure do discard <| IR.compile ch
+  return out
+private def chkImpTrOp (pe cE : Env) (cI : Nat) (c : Name) : CoreM Bool := do
+  let some mI := cE.getModuleIdxFor? c | return false
+  if cI > 0 && #[LCNF.baseExt, LCNF.monoExt].any (fun e => (LCNF.getDeclCore? pe e c).any fun d =>
+      d.inlineAttr?.isSome || !(d.value matches .extern { entries := [.opaque] })) then return false
+  let stI {α β σ} [Inhabited σ] (ext : PersistentEnvExtension α β σ) (nm : α → Name) (e : Env) :=
+    let (ee, i) := (ext.toEnvExtension, mI.toNat); let s := ee.getState (asyncMode := .sync) e
+    if h : i < s.importedEntries.size then ee.setState (asyncMode := .sync) (log := .unlogged) e
+      { s with importedEntries := s.importedEntries.set i (s.importedEntries[i].filter
+        fun x => !isOwnAux cE c (nm x)) } else e
+  let e0 ← clrSpec true <| stI LCNF.impureSigExt (·.name) <| stI LCNF.monoExt (·.name) <|
+    stI LCNF.baseExt (·.name) <| LCNF.impureExt.setState (LCNF.auxDeclCacheExt.toEnvExtension
+      |>.setState (closedTermCacheExt.setState cE {}) ([], {})) {}
+  withoutModifyingEnv <| withOptions (fun _ => {}) do setEnv e0; try
+    let irDs ← runLcnf false c; let e1 ← getEnv
+    let irM : HashMap _ _ := irDs.foldl (init := {}) fun m d => m.insert d.name d
+    return (cI == 0 || (LCNF.getSigCore? pe LCNF.impureSigExt c).all (fun s0 => irM[c]?.any
+      (fun | .fdecl _ xs r _ _ => sigOk s0 xs r | _ => false))) && chkRecompIR cE e1 c true true
+      (irM[·]?) catch _ => return false
 private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := show CoreM _ from do
   let peC := pe.checked.get; let isImpN n := (pe.getModuleIdxFor? n).isSome ||
     ((pe.find? n).isNone && (pe.getModuleIdxFor? (irOwn peC (afterLastAt n))).isSome)
@@ -286,68 +350,33 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
   let isCtorT n := (match n with | .str b "_impl" => some b | _ => none).any fun b =>
     getImplementedBy? pe b == some n && (peC.find? b).any (isCtorIdxImpl pe peC b n)
   let okU (kO : Bool) n (u : CInfo) := !isExtern pe n && (getImplementedBy? pe n).isNone &&
-    match u with
-    | .defnInfo v => v.safety == .safe || (v.safety == .unsafe && isCtorT n)
-    | .opaqueInfo ov => kO && !ov.isUnsafe | _ => false
+    (match u with | .defnInfo v => v.safety == .safe || (v.safety == .unsafe && isCtorT n)
+                  | .opaqueInfo ov => kO && !ov.isUnsafe | _ => false)
   let dsSet := ds.foldl (init := ({} : NS)) fun s (n, _) => s.insert n; let mut seenR : NS := {}
   if chkC then for (c, u) in ds do
     if seenR.contains c then continue else seenR := seenR.insert c; Core.checkSystem "assert_std3"
     if (IR.findEnvDecl pe c).isSome && okU true c u && !(← withoutModifyingEnv do
-        let ownA n := n == c || ((pe.find? n).isNone &&
-          (c.isPrefixOf n || (n.toString.splitOn s!"._at_.{c}.").length > 1))
         let okF kO n ci := okU kO n ci && (IR.findEnvDecl pe n matches some (.fdecl ..))
-        let dropL kO n := ownA n || isImpN n || match pe.find? n with
+        let dropL kO n := isOwnAux pe c n || isImpN n || match pe.find? n with
           | some ci => !okF kO n ci | none => let o := irOwn peC (afterLastAt n)
             !dsSet.contains o || !(pe.find? o).any (okF kO o)
         let stL {α β} (ext : PersistentEnvExtension α β (PHashMap Name α)) k (e : Env) :=
-          ext.modifyState e (·.foldl (init := {}) fun r nm v =>
-            if dropL k nm then r else r.insert nm v)
-        let pe0 := LCNF.auxDeclCacheExt.toEnvExtension.setState (stL LCNF.impureSigExt true (stL
-          LCNF.monoExt false (stL LCNF.baseExt false (closedTermCacheExt.setState pe {})))) ([], {})
-        let pe1 ← (← persistentEnvExtensionsRef.get).foldlM (init := pe0) fun acc x =>
-          if privateToUserName x.name != `Lean.Compiler.LCNF.Specialize.specCacheExt then pure acc
-          else do
-            let xee := x.toEnvExtension; let xs := xee.getState (asyncMode := .sync) acc
-            let xst ← x.addImportedFn xs.importedEntries { env := acc, opts := {} }
-            pure <| xee.setState (asyncMode:=.sync) (log:=.unlogged) acc { xs with state := xst }
-        setEnv pe1; for e in (closedTermCacheExt.getState pe).revExprs.reverse do
+          ext.modifyState e (·.foldl (init := {}) fun r m v =>
+            if dropL k m then r else r.insert m v)
+        setEnv (← clrSpec false (LCNF.auxDeclCacheExt.toEnvExtension.setState (stL
+          LCNF.impureSigExt true (stL LCNF.monoExt false (stL LCNF.baseExt false
+            (closedTermCacheExt.setState pe {})))) ([], {})))
+        for e in (closedTermCacheExt.getState pe).revExprs.reverse do
           if let some n := (closedTermCacheExt.getState pe).map.find? e then if !c.isPrefixOf n then
             modifyEnv (cacheClosedTermName · e n)
         try if ← LCNF.shouldGenerateCode c then match u with
               | .defnInfo dv => Lean.compileDecl (.defnDecl dv) false
               | .opaqueInfo ov => Lean.compileDecl (.opaqueDecl ov) false | _ => return false
-            else if (u matches .defnInfo _) && isSparseCasesOn pe c then LCNF.CompilerM.run do
-              let runP (iP oP : LCNF.Purity) (ps : Array LCNF.Pass) (ds : Array (LCNF.Decl iP)) :
-                  LCNF.CompilerM (Array (LCNF.Decl oP)) := do
-                let st ← ps.foldlM (init := (⟨iP, ds⟩ : (p : LCNF.Purity) × Array (LCNF.Decl p)))
-                  fun s p => (⟨_, ·⟩) <$> LCNF.withPhase p.phase (s.1.withAssertPurity
-                    p.phase.toPurity fun h => p.run (h ▸ s.2))
-                return st.1.withAssertPurity oP fun h => h ▸ st.2
-              let m := LCNF.builtinPassManager; for scc in ← LCNF.splitScc (← runP .pure .pure
-                (m.basePasses ++ m.monoPasses) (LCNF.markRecDecls #[← LCNF.toDecl c])) do
-                  let scc ← runP .pure .impure m.monoPassesNoLambda scc; LCNF.withPhase .impure do
-                    discard <| IR.compile (← IR.toIR (← runP .impure .impure m.impurePasses scc))
+            else if (u matches .defnInfo _) && isSparseCasesOn pe c then discard <| runLcnf true c
             else return false
-            let e1 ← getEnv; let mut (stk, vis) := (#[c], ({} : NS)); while !stk.isEmpty do
-              let f := stk.back!; stk := stk.pop; if vis.contains f then continue
-              vis := vis.insert f; let d0? := IR.findEnvDecl pe f
-              if d0?.map toString != (IR.findEnvDecl e1 f).map toString then return false
-              if let some (.fdecl _ _ _ b _) := d0? then for cal in irCalls b do
-                if (pe.find? cal).isNone && !vis.contains cal && ownA cal then stk := stk.push cal
-            let mut (cS, cV) := (vis.toArray.push (c ++ `_redArg), ({} : NS))
-            while !cS.isEmpty do
-              let f := cS.back!; cS := cS.pop; if cV.contains f then continue else cV := cV.insert f
-              for ext in #[LCNF.baseExt, LCNF.monoExt] do
-                if let some d0 := (ext.getState pe).find? f then
-                  if ((u matches .opaqueInfo _) && d0.inlineAttr?.isSome) ||
-                      !((ext.getState e1).find? f).any (lcnfEq d0 ·) then return false
-                  if let .code cd := d0.value then for n in lcnfConsts cd #[] do
-                    if (pe.find? n).isNone && !cV.contains n && (pe.getModuleIdxFor? n).isNone then
-                      cS := cS.push n
-              if let some s0 := (LCNF.impureSigExt.getState pe).find? f then
-                if !(IR.findEnvDecl e1 f).any (fun d => match d with
-                    | .fdecl _ xs r _ _ => sigOk s0 xs r | _ => false) then return false
-            return true catch _ => pure false) then return some s!"@[csimp] / IR mismatch in {c}"
+            let e1 ← getEnv
+            return chkRecompIR pe e1 c false (u matches .opaqueInfo _) (IR.findEnvDecl e1)
+        catch _ => pure false) then return some s!"@[csimp] / IR mismatch in {c}"
   return none
 private partial def compExpr (dI : Nat) (g : IO.Ref (HashMap (Nat × Expr) Bool))
     (l : IO.Ref (HashMap Expr (NS × HashSet FVarId))) (e : Expr) : MetaM (NS × HashSet FVarId) := do
@@ -553,15 +582,7 @@ private partial def hasAnyFV (s : HashSet FVarId) (e : Expr) : Bool := e.hasFVar
   | .lam _ t b _ | .forallE _ t b _ => hasAnyFV s t || hasAnyFV s b
   | .letE _ t v b _ => hasAnyFV s t || hasAnyFV s v || hasAnyFV s b | _ => false
 private def isErE (e : Expr) : MetaM Bool :=
-  try let t ← inferType e; return t.isSort || (← isProp t) || (← isTypeFormerType t)
-  catch _ => return false
-private partial def hasNEFV (fv : FVarId) (e : Expr) : MetaM Bool := do
-  if !hasAnyFV (({} : HashSet FVarId).insert fv) e || (← isErE e) then return false
-  match e with
-  | .fvar f => return f == fv | .app f a => hasNEFV fv f <||> hasNEFV fv a
-  | .lam n t b bi => withLocalDecl n bi t fun x => hasNEFV fv (b.instantiate1 x)
-  | .letE n t v b _ => hasNEFV fv v <||> withLetDecl n t v fun x => hasNEFV fv (b.instantiate1 x)
-  | .mdata _ b | .proj _ _ b => hasNEFV fv b | _ => return false
+  (inferType e >>= fun t => pure t.isSort <||> isProp t <||> isTypeFormerType t) <|> pure false
 private def stepWfL (e : Expr) : Option Expr :=
   let e := e.consumeMData; if e.isHeadBetaTarget then some e.headBeta.consumeMData else match e with
   | .proj ``PSigma i s => let s := hbAll s; if s.getAppFn.constName? == some ``PSigma.mk &&
@@ -583,13 +604,12 @@ private def stepWf1C (env : Env) (fS : HashSet FVarId) (e : Expr) : Option Expr 
   match env.find? cn, cn with
   | some (.recInfo rv), _ =>
     let ind := rv.getMajorInduct; let iv ← is1C ind; let mj := rv.getMajorIdx
-    guard (rv.numMinors == 1 && mj < a.size); let maj := hbAll a[mj]!; guard (!hasAnyFV fS maj)
+    guard (rv.numMinors == 1 && mj < a.size && !hasAnyFV fS a[mj]!); let maj := hbAll a[mj]!
     let some (.ctorInfo cv) := (iv.ctors[0]?).bind env.find? | none
     return mkAppN (mkAppN a[rv.getFirstMinorIdx]! ((Array.range cv.numFields).map
       (Expr.proj ind · maj))) a[mj + 1:]
-  | some (.defnInfo dv), .str ind _ =>
-    guard (isCasesOnRecursor env cn && (is1C ind).isSome)
-    return mkAppN (dv.value.instantiateLevelParams dv.levelParams f.constLevels!) a
+  | some (.defnInfo dv), .str ind _ => if isCasesOnRecursor env cn && (is1C ind).isSome then
+      some (mkAppN (dv.value.instantiateLevelParams dv.levelParams f.constLevels!) a) else none
   | _, _ => none
 private partial def wfEqS (env : Env) (fS : HashSet FVarId) (fuel : Nat) (l r : Expr) :
     MetaM Bool := if fuel == 0 then pure false else do
@@ -597,17 +617,15 @@ private partial def wfEqS (env : Env) (fS : HashSet FVarId) (fuel : Nat) (l r : 
     if (!hasAnyFV fS l && !hasAnyFV fS r) || ((← isErE l) && (← isErE r)) then return true
     let go := wfEqS env fS fuel
     if let some l' := stepWfL l <|> stepWf1C env fS l then return ← go l' r
-    if r.isHeadBetaTarget then if let (.lam n t b bi, a) := (r.getAppFn.consumeMData, r.getAppArgs)
-      then if h : 0 < a.size then if ← (if !hasAnyFV fS a[0] then pure true else withLocalDecl n bi
-        t fun fv => hasNEFV fv.fvarId! (b.instantiate1 fv)) then
-          return ← go l (mkAppN (b.instantiate1 a[0]) a[1:])
+    if r.isHeadBetaTarget then if let (.lam _ _ b _, a) := (r.getAppFn.consumeMData, r.getAppArgs)
+      then if h : 0 < a.size then if !hasAnyFV fS a[0] then return ← go l (mkAppN (b.instantiate1
+        a[0]) a[1:])
     if let some r' := stepWf1C env fS r then return ← go l r' else if l == r then return true
     match l, r with
     | .letE n t v1 b1 _, .letE _ _ v2 b2 _ => (go v1 v2 <&&> withLetDecl n t v1 fun fv =>
         go (b1.instantiate1 fv) (b2.instantiate1 fv))
     | .letE _ _ v1 b1 _, _ => go (b1.instantiate1 v1) r
-    | _, .letE n t v2 b2 _ => ((if !hasAnyFV fS v2 then pure true else withLetDecl n t v2 fun f =>
-        hasNEFV f.fvarId! (b2.instantiate1 f)) <&&> go l (b2.instantiate1 v2))
+    | _, .letE _ _ v2 b2 _ => if !hasAnyFV fS v2 then go l (b2.instantiate1 v2) else return false
     | .lam n t b1 bi, .lam _ _ b2 _ => (withLocalDecl n bi t fun f =>
         go (b1.instantiate1 f) (b2.instantiate1 f))
     | .proj t1 i1 s1, .proj t2 i2 s2 => if t1 == t2 && i1 == i2 then go s1 s2 else return false
@@ -622,15 +640,14 @@ private partial def wfEqS (env : Env) (fS : HashSet FVarId) (fuel : Nat) (l r : 
           chkB la[4]! ra[4]!)
       if lf == rf && la.size == ra.size then
         let isFR := lf.isFVar && fS.contains lf.fvarId!
-        return ← (List.range la.size).allM fun i => go la[i]! ra[i]! <&&>
-          (if isFR && !hasAnyFV fS la[i]! && !hasAnyFV fS ra[i]! then withConfig (fun c =>
-            { c with etaStruct := .none }) (withTransparency .default (isDefEq la[i]! ra[i]!))
-          else pure true)
+        return ← (List.range la.size).allM fun i => go la[i]! ra[i]! <&&> (if isFR &&
+          !hasAnyFV fS la[i]! && !hasAnyFV fS ra[i]! then withConfig ({ · with etaStruct := .none })
+            (withTransparency .default (isDefEq la[i]! ra[i]!)) else pure true)
       if let (some ln, some rn) := (lf.constName?, rf.constName?) then
         let (lM, rM) := (← isMatcher ln, ← isMatcher rn)
         if (lM || isCasesOnRecursor env ln) && (rM || isCasesOnRecursor env rn) && (lM || rM) &&
-            (← (if !rM then pure true else (·.any (·.discrs.all (!hasAnyFV fS ·))) <$>
-              matchMatcherApp? r)) then
+            (← (if !rM then pure true else (·.any fun m => m.discrs.all (!hasAnyFV fS ·) &&
+              m.remaining.all (!hasAnyFV fS ·)) <$> matchMatcherApp? r)) then
           let unf m nm (f : Expr) as e := if let (true, some (.defnInfo d)) := (m, env.find? nm)
             then mkAppN (d.value.instantiateLevelParams d.levelParams f.constLevels!) as else e
           return ← go (unf lM ln lf la l) (unf rM rn rf ra r)
@@ -646,37 +663,60 @@ private def chkURWF (env : Env) (c : Name) (dv uv : DefinitionVal) (wi : Elab.WF
   withR dv.all #[] fun rFVs => do
     lambdaTelescope (uv.value.replace fun e => (e.constName?.bind isUnsafeRecName?).bind fun b =>
         (rFVs.find? (·.1 == b)).map (·.2)) fun xs rhs => do
-      let (fS, lhs0) := (rFVs.foldl (init := ({} : HashSet FVarId)) (·.insert ·.2.fvarId!),
-        hbAll (mkAppN dv.value xs))
-      let lhs := match lhs0.getAppFn.consumeMData with
-        | .const nrN nrU => if env.getModuleIdxFor? nrN == env.getModuleIdxFor? c then
-            (env.find? nrN).elim lhs0 fun ci => if let .defnInfo nrv := ci then
-              hbAll (mkAppN (nrv.value.instantiateLevelParams nrv.levelParams nrU) lhs0.getAppArgs)
-            else lhs0 else lhs0 | _ => lhs0
-      let (fn, as) := (lhs.getAppFn.consumeMData, lhs.getAppArgs)
+      let (fS, us) := (rFVs.foldl (init := ({} : HashSet FVarId)) (·.insert ·.2.fvarId!),
+        dv.levelParams.map Level.param)
+      let unfFix (nm : Name) (d : DefinitionVal) (ys : Array Expr) :=
+        let l0 := hbAll (mkAppN (d.value.instantiateLevelParams d.levelParams us) ys)
+        match l0.getAppFn.consumeMData with
+        | .const nr nrU => if env.getModuleIdxFor? nr == env.getModuleIdxFor? nm then
+            (env.find? nr).elim l0 fun ci => if let .defnInfo nrv := ci then
+              hbAll (mkAppN (nrv.value.instantiateLevelParams nrv.levelParams nrU) l0.getAppArgs)
+            else l0 else l0 | _ => l0
+      let lhs := unfFix c dv xs; let (fn, as) := (lhs.getAppFn.consumeMData, lhs.getAppArgs)
       let some (fM, fF, fA) := (match fn with
         | .const ``WellFounded.fix _ => if as.size==6 then some (as[1]!, as[4]!, as[5]!) else none
         | .const ``WellFounded.Nat.fix _ => if as.size==5 then some (as[1]!,as[3]!,as[4]!) else none
         | _ => none) | return none
       let .forallE _ fty _ _ ← inferType (mkApp fF fA) | return none
-      let some (myI, myP) := (dv.all.idxOf? c).bind fun i => if wi.fixedParamPerms.perms.size ==
-        dv.all.length && wi.argsPacker.varNamess.size == dv.all.length then
-        wi.fixedParamPerms.perms[i]?.map (i, ·) else none | return none
-      if myP.size != xs.size || !chkPackArg fA myI dv.all.length (myP.pickVarying xs) then
-        return none
+      let some myI := dv.all.idxOf? c | return none
+      let (nFix, ps0, vns0) := (wi.fixedParamPerms.numFixed, wi.fixedParamPerms.perms,
+        wi.argsPacker.varNamess)
+      let pOk (p : Elab.FixedParamPerm) (vn : Array Name) := let fs := p.filterMap id
+        vn.size > 0 && p.size == nFix + vn.size && fs.size == nFix &&
+          (Array.range nFix).all fs.contains
+      if dv.all.eraseDups != dv.all || ps0.size != dv.all.length || vns0.size != dv.all.length ||
+          !(List.range dv.all.length).all (fun i => pOk ps0[i]! vns0[i]!) then return none
+      let myP := ps0[myI]!; let vA := myP.pickVarying xs
+      let vS := vA.foldl (init := ({} : HashSet FVarId)) (·.insert ·.fvarId!)
+      if myP.size != xs.size || !chkPackArg fA myI dv.all.length vA ||
+          !(List.range (as.size - 1)).all (fun k => !hasAnyFV vS as[k]!) then return none
+      let fixAs := myP.pickFixed xs
+      if dv.all.length > 1 then for gI in [:dv.all.length] do
+        if gI == myI then continue
+        let (g, gP) := (dv.all[gI]!, ps0[gI]!)
+        let (some (.defnInfo gDv), some gWi) := (env.find? g, Elab.WF.eqnInfoExt.find? env g)
+          | return none
+        if gDv.safety != .safe || gDv.all != dv.all || gDv.levelParams != dv.levelParams ||
+            env.getModuleIdxFor? g != env.getModuleIdxFor? c || gWi.fixedParamPerms.numFixed != nFix
+            || gWi.fixedParamPerms.perms != ps0 || gWi.argsPacker.varNamess != vns0 then return none
+        if !(← forallBoundedTelescope (gDv.type.instantiateLevelParams gDv.levelParams us) gP.size
+            fun gXs _ => pure (gXs.size == gP.size &&
+              let gL := (unfFix g gDv gXs).replaceFVars (gP.pickFixed gXs) fixAs
+              let (gFn, gAs) := (gL.getAppFn.consumeMData, gL.getAppArgs)
+              gFn == fn && gAs.size == as.size && (List.range (as.size - 1)).all
+                (fun k => gAs[k]! == as[k]!) && chkPackArg gAs[as.size - 1]! gI dv.all.length
+                  (gP.pickVarying gXs))) then return none
       let some rLam ← forallBoundedTelescope fty (some 2) fun ys _ => do
         if ys.size < 2 then return none
         let rec unp (idx : Nat) (cy cm : Expr) : MetaM (Option Expr) := do
-          let unp1 fi tup := match wi.argsPacker.varNamess[fi]?, wi.fixedParamPerms.perms[fi]?,
-              rFVs[fi]? with
-            | some vn, some pm, some rf => let fixAs := myP.pickFixed xs
-                if vn.size == 0 || fixAs.size + vn.size != pm.size then none else some (mkAppN rf.2
-                  (pm.buildArgs fixAs ((List.range vn.size).foldl (init := (#[], tup)) fun (a, cr) k
-                  => if k + 1 == vn.size then (a.push cr, cr) else (a.push (mkProj ``PSigma 0 cr),
-                    mkProj ``PSigma 1 cr)).1)) | _, _, _ => none
+          let unp1 fi tup := match vns0[fi]?, ps0[fi]?, rFVs[fi]? with
+            | some vn, some pm, some rf => if vn.size == 0 || fixAs.size + vn.size != pm.size then
+                none else some (mkAppN rf.2 (pm.buildArgs fixAs ((List.range vn.size).foldl
+                  (init := (#[], tup)) (fun (a, cr) k => if k + 1 == vn.size then (a.push cr, cr)
+                  else (a.push (mkProj ``PSigma 0 cr), mkProj ``PSigma 1 cr))).1)) | _, _, _ => none
           if idx + 1 >= dv.all.length then pure (unp1 idx cy) else
             let ty ← inferType cy; let usP := ty.getAppFn.constLevels!
-            let some (α, β) := ty.app2? ``PSum | return unp1 idx cy
+            let some (α, β) := ty.app2? ``PSum | return none
             let some lB ← withLocalDeclD `_l α (fun l => (unp1 idx l).mapM (mkLambdaFVars #[l]))
               | return none
             let rM ← withLocalDeclD `_r β fun r =>
@@ -686,12 +726,11 @@ private def chkURWF (env : Env) (c : Name) (dv uv : DefinitionVal) (wi : Elab.WF
             return some (mkAppN (mkConst ``PSum.casesOn ((← getLevel (mkApp cm cy).headBeta) ::
               usP)) #[α, β, cm, cy, lB, rB])
         (← unp 0 ys[0]! fM).mapM (mkLambdaFVars ys) | return none
-      let lhsS ← withTransparency .reducible (whnf (mkApp2 fF fA rLam))
-      let bs := rFVs.map (·.2) ++ xs
-      let noE {α} (m : MetaM α) := withConfig (fun c => { c with etaStruct := .none }) m
-      let ver p := do return chkPrfK env (← getEnv) (← mkLambdaFVars bs p) (← mkForallFVars bs
-        (← mkEq lhsS rhs))
-      if ← noE (withTransparency .default (isDefEq lhsS rhs)) <&&> wfEqS env fS 1024 lhsS rhs then
+      let lS ← withTransparency .reducible (whnf (mkApp2 fF fA rLam)); let b := rFVs.map (·.2) ++ xs
+      let noE {α} (m : MetaM α) := withConfig ({ · with etaStruct := .none }) m
+      let ver p := do return chkPrfK env (← getEnv) (← mkLambdaFVars b p) (← mkForallFVars b
+                        (← mkEq lS rhs))
+      if ← noE (withTransparency .default (isDefEq lS rhs)) <&&> wfEqS env fS 1024 lS rhs then
         if let some rs ← ver (← mkEqRefl rhs) then return some rs
       let pushA (e : Expr) : Simp.SimpM Simp.Step := do
         let some mA ← matchMatcherApp? (alsoCasesOn := true) e | return .continue
@@ -715,11 +754,11 @@ private def chkURWF (env : Env) (c : Name) (dv uv : DefinitionVal) (wi : Elab.WF
         let some (_, _, pR) := (← inferType prf).eq? | return .continue
         return .continue (some (← ({ expr := pR, proof? := some prf } : Simp.Result).addExtraArgs
           mA.remaining[1:]))
-      let r ← noE <| withTransparency .all do return (← Simp.main lhsS (← Simp.mkContext (config :=
+      let r ← noE <| withTransparency .all do return (← Simp.main lS (← Simp.mkContext (config :=
         { dsimp := false, etaStruct := .none, letToHave := false, singlePass := true }))
         (methods := { pre := pushA })).1
-      if !(← wfEqS env fS 1024 r.expr rhs <&&> noE (withTransparency .all (isDefEq r.expr rhs)))
-      then return none else ver (← r.getProof)
+      if ← wfEqS env fS 1024 r.expr rhs <&&> noE (withTransparency .all (isDefEq r.expr rhs)) then
+        ver (← r.getProof) else return none
 private def chkUR1 (cE : Env) (c : Name) (dv uv : DefinitionVal) : CoreM (Option (Array Name)) := do
   if !uv.value.getUsedConstants.all (isUnsafeRecName? · |>.all dv.all.contains) then return none
   let uS := uv.value.replace fun e => (e.constName?.bind isUnsafeRecName?).bind fun b =>
@@ -816,10 +855,11 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
           (.extern _ _ _ { entries := [.opaque] })))
       let (trOp, isRec) := (op && isTrOp iI cE true c ci,
         (ci matches .defnInfo { safety := .safe, .. }) && !isExtern cE c && gIB.isNone && hasIR)
-      if impOvr.contains c || (!iM && ((trOp && #[LCNF.baseExt, LCNF.monoExt].any (fun e =>
-          (LCNF.getDeclCore? cE e c).any fun d => d.inlineAttr?.isSome || d.size <= 4)) || ((!trOp
-          && !isRec && !opq.contains c && !ext.contains c && !uns.contains c || trOp && !hasIR) &&
-          hasLcnfExt cE c))) then cs := pU cs (c, c, `lcnf_forged_ext)
+      if impOvr.contains c || (!iM && ((!trOp && !isRec && !opq.contains c && !ext.contains c &&
+          !uns.contains c || trOp && !hasIR) && hasLcnfExt cE c)) then
+        cs := pU cs (c, c, `lcnf_forged_ext)
+      else if !iM && trOp && (cE.getModuleIdxFor? c).isSome then
+        if !(← chkImpTrOp pe cE cI c) then cs := pU cs (c, c, `lcnf_forged_ext)
       if let some imp := gIB then
         if isCtorIdxImpl cE cC c imp ci && !isInitM iI cE imp then
           if cI == 0 && (pe.getModuleIdxFor? imp).isNone then
@@ -911,8 +951,8 @@ private def auditExprCore (h : Expr) (e? : Option Expr) cfg vI := show MetaM _ f
   return (mkReport sc fv hM hLM (hLP || kT?.any (·.hasLevelParam)) (kE? <|> sc.kernelError?), nI)
 def auditExprStd3 h (e? := none) (c : Std3Config := {}) := (·.1) <$> auditExprCore h e? c {}
 def ensureStd3Closed h (c : Std3Config := {}) := auditExprStd3 h none c >>= chkRep "expression"
-def ensureStd3ClosedOfType (h e : Expr) (c : Std3Config := {}) := auditExprStd3 h (some e) c >>=
-  chkRep "typed expression"
+def ensureStd3ClosedOfType (h e : Expr) (c : Std3Config := {}) :=
+  auditExprStd3 h (some e) c >>= chkRep "typed expression"
 private initialize impCache : Mutex (Option (ImportStamp × Std3Config × Vis)) ← Mutex.new none
 private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat × Name) := #[]) :
     IO Vis := k?.elim (pure {}) fun k => impCache.atomically do

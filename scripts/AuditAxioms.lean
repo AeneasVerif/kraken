@@ -62,15 +62,11 @@ private def hexChar (n : Nat) : Char :=
 private def u64HexGo : Nat → Nat → String → String
   | 0, _, a => a | k + 1, x, a => u64HexGo k (x / 16) (String.singleton (hexChar (x % 16)) ++ a)
 private def u64Hex (v : UInt64) : String := u64HexGo 16 v.toNat ""
-private def allIdxGo (n i : Nat) (f : Nat → Bool) : Bool :=
-  if _ : i < n then if f i then allIdxGo n (i + 1) f else false else true
-termination_by n - i
-private def allIdx (n : Nat) (f : Nat → Bool) : Bool := allIdxGo n 0 f
+private def allIdx (n : Nat) (f : Nat → Bool) : Bool := (List.range n).all f
 private def countForallBinders : Expr → Nat | .forallE _ _ b _ => 1 + countForallBinders b | _ => 0
 private def sigFingerprintLine (env : Environment) (modNm resolvedNm : Name) : String :=
-  match env.find? resolvedNm with
-  | some ci => s!"SIG {modNm} {resolvedNm} {u64Hex ci.type.hash} {countForallBinders ci.type}"
-  | none => s!"SIG {modNm} {resolvedNm} missing 0"
+  (env.find? resolvedNm).elim s!"SIG {modNm} {resolvedNm} missing 0" fun ci =>
+    s!"SIG {modNm} {resolvedNm} {u64Hex ci.type.hash} {countForallBinders ci.type}"
 private def getModuleName? (env : Environment) (c : Name) : Option Name :=
   (env.getModuleIdxFor? c).bind (env.header.moduleNames[·.toNat]?)
 private abbrev ModConstMap := Std.HashMap Name ConstantInfo
@@ -96,11 +92,9 @@ private def getSysLibInfo : IO (System.FilePath × String) := do
   let (sep, s) := (System.FilePath.pathSeparator.toString, sysLib.toString)
   let info := (sysLib, if s.endsWith sep then s else s ++ sep)
   sysLibRef.set (some info); return info
-private def buildModIdxMapGo (ms : Array Name) (i : Nat) (acc : Std.HashMap Name Nat) :
-    Std.HashMap Name Nat :=
-  if h : i < ms.size then buildModIdxMapGo ms (i + 1) (acc.insert ms[i] i) else acc
-termination_by ms.size - i
-private def buildModIdxMap (ms : Array Name) : Std.HashMap Name Nat := buildModIdxMapGo ms 0 {}
+private def buildModIdxMap (ms : Array Name) : Std.HashMap Name Nat := Id.run do
+  let mut m := {}; for h : i in [:ms.size] do m := m.insert ms[i] i
+  return m
 private partial def checkStdClosureMod (cand : Std.HashSet Name) (idxMap : Std.HashMap Name Nat)
     (modData : Array ModuleData) (m : Name) (memo : Std.HashMap Name Bool)
     (vis : Std.HashSet Name) : Bool × Std.HashMap Name Bool :=
@@ -412,7 +406,7 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
           let stk2 := (findEqDefName? env c).elim stk1 fun eqNm =>
             if vis.contains eqNm then stk1 else stk1.push eqNm
           (stk2, errs)
-        else if !isOp then
+        else if !isOp || isTrustedOpaque initMods env true c ci then
           (acc.stk, errs.push s!"shadowing _unsafe_rec decl {ur} on {c} (from {root})")
         else (acc.stk, errs)
     let (stk, errs, hasCsimpErr, axClean) :=
@@ -1348,15 +1342,6 @@ private partial def hasAnyFVar (fSet : Std.HashSet FVarId) (e : Expr) : Bool :=
 private def isErasedExpr (e : Expr) : MetaM Bool := do
   try let ty ← Meta.inferType e; if ty.isSort then return true
       Meta.isProp ty <||> Meta.isTypeFormerType ty catch _ => return false
-private partial def hasNonErasedFVar (fv : FVarId) (e : Expr) : MetaM Bool := do
-  if !hasAnyFVar (({} : Std.HashSet FVarId).insert fv) e || (← isErasedExpr e) then return false
-  match e with
-  | .fvar f => return f == fv
-  | .app f a => (hasNonErasedFVar fv f) <||> (hasNonErasedFVar fv a)
-  | .lam n t b bi => Meta.withLocalDecl n bi t fun x => hasNonErasedFVar fv (b.instantiate1 x)
-  | .letE n t v b _ => (hasNonErasedFVar fv v) <||>
-      (Meta.withLetDecl n t v fun x => hasNonErasedFVar fv (b.instantiate1 x))
-  | .mdata _ b | .proj _ _ b => hasNonErasedFVar fv b | _ => return false
 private partial def wfHeadBeta (e0 : Expr) : Expr :=
   let e := e0.consumeMData; if e.isHeadBetaTarget then wfHeadBeta e.headBeta else e
 private def stepWfLhs (e : Expr) : Option Expr :=
@@ -1392,8 +1377,8 @@ private def stepWfRec1Ctor (env : Environment) (fSet : Std.HashSet FVarId) (e : 
   match env.find? cn, cn with
   | some (.recInfo rv), _ =>
     let ind := rv.getMajorInduct; let iv ← is1C ind; let mj := rv.getMajorIdx
-    guard (rv.numMinors == 1 && mj < as.size); let maj := wfHeadBeta as[mj]!
-    guard (!hasAnyFVar fSet maj)
+    guard (rv.numMinors == 1 && mj < as.size && !hasAnyFVar fSet as[mj]!)
+    let maj := wfHeadBeta as[mj]!
     let some (.ctorInfo cv) := (iv.ctors[0]?).bind env.find? | none
     return mkAppN (mkAppN as[rv.getFirstMinorIdx]!
       ((Array.range cv.numFields).map (Expr.proj ind · maj))) as[mj + 1:]
@@ -1410,20 +1395,17 @@ private partial def wfEqStrict (env : Environment) (fSet : Std.HashSet FVarId) (
     let go := wfEqStrict env fSet (fuel - 1)
     if let some l' := stepWfLhs lhs <|> stepWfRec1Ctor env fSet lhs then return ← go l' rhs
     if rhs.isHeadBetaTarget then
-      if let (.lam n t b bi, as) := (rhs.getAppFn.consumeMData, rhs.getAppArgs) then
-        if h : 0 < as.size then
-          if ← (if !hasAnyFVar fSet as[0] then pure true else Meta.withLocalDecl n bi t fun fv =>
-              hasNonErasedFVar fv.fvarId! (b.instantiate1 fv)) then
-            return ← go lhs (mkAppN (b.instantiate1 as[0]) as[1:])
+      if let (.lam _ _ b _, as) := (rhs.getAppFn.consumeMData, rhs.getAppArgs) then
+        if h : 0 < as.size then if !hasAnyFVar fSet as[0] then
+          return ← go lhs (mkAppN (b.instantiate1 as[0]) as[1:])
     if let some r' := stepWfRec1Ctor env fSet rhs then return ← go lhs r'
     if lhs == rhs then return true
     match lhs, rhs with
     | .letE n t v1 b1 _, .letE _ _ v2 b2 _ =>
       (go v1 v2 <&&> Meta.withLetDecl n t v1 fun fv => go (b1.instantiate1 fv) (b2.instantiate1 fv))
     | .letE _ _ v1 b1 _, _ => go (b1.instantiate1 v1) rhs
-    | _, .letE n t v2 b2 _ =>
-      ((if !hasAnyFVar fSet v2 then pure true else Meta.withLetDecl n t v2 fun fv =>
-          hasNonErasedFVar fv.fvarId! (b2.instantiate1 fv)) <&&> go lhs (b2.instantiate1 v2))
+    | _, .letE _ _ v2 b2 _ =>
+      if !hasAnyFVar fSet v2 then go lhs (b2.instantiate1 v2) else return false
     | .lam n t b1 bi, .lam _ _ b2 _ =>
       Meta.withLocalDecl n bi t fun fv => go (b1.instantiate1 fv) (b2.instantiate1 fv)
     | .proj tn1 i1 s1, .proj tn2 i2 s2 => if tn1 == tn2 && i1 == i2 then go s1 s2 else return false
@@ -1445,7 +1427,8 @@ private partial def wfEqStrict (env : Environment) (fSet : Std.HashSet FVarId) (
       if let (some ln, some rn) := (lfn.constName?, rfn.constName?) then
         let (lM, rM) := (← Meta.isMatcher ln, ← Meta.isMatcher rn)
         if (lM || Lean.isCasesOnRecursor env ln) && (rM || Lean.isCasesOnRecursor env rn) &&
-            (lM || rM) && (← (if !rM then pure true else (·.any (·.discrs.all (!hasAnyFVar fSet ·)))
+            (lM || rM) && (← (if !rM then pure true else (·.any fun m =>
+              m.discrs.all (!hasAnyFVar fSet ·) && m.remaining.all (!hasAnyFVar fSet ·))
               <$> Meta.matchMatcherApp? rhs)) then
           let unf m nm (f : Expr) as e := if let (true, some (.defnInfo d)) := (m, env.find? nm)
             then mkAppN (d.value.instantiateLevelParams d.levelParams f.constLevels!) as else e
@@ -1469,28 +1452,54 @@ private def verifyUnsafeRecWF (env : Environment) (trustedStd : Std.HashSet Name
     Meta.lambdaTelescope uWithFVar fun xs rhs => do
       let fSet := recFVars.foldl (init := ({} : Std.HashSet FVarId)) fun s (_, fv) =>
         s.insert fv.fvarId!
-      let mut lhs := wfHeadBeta (mkAppN dv.value xs)
-      if let .const nrNm nrUs := lhs.getAppFn.consumeMData then
-        if env.getModuleIdxFor? nrNm == env.getModuleIdxFor? c then
-          if let some (.defnInfo nrv) := env.find? nrNm then
-            lhs := wfHeadBeta (mkAppN (nrv.value.instantiateLevelParams nrv.levelParams nrUs)
-              lhs.getAppArgs)
-      let (fn, args) := (lhs.getAppFn.consumeMData, lhs.getAppArgs)
-      let fixOpt := match fn with
+      let unfoldFix (nm : Name) (d : DefinitionVal) (ys : Array Expr) : Expr :=
+        let l0 := wfHeadBeta (mkAppN (d.value.instantiateLevelParams d.levelParams us) ys)
+        match l0.getAppFn.consumeMData with
+        | .const nr nrUs => if env.getModuleIdxFor? nr == env.getModuleIdxFor? nm then
+            if let some (.defnInfo nrv) := env.find? nr then
+              wfHeadBeta (mkAppN (nrv.value.instantiateLevelParams nrv.levelParams nrUs)
+                l0.getAppArgs) else l0 else l0
+        | _ => l0
+      let lhs := unfoldFix c dv xs; let (fn, args) := (lhs.getAppFn.consumeMData, lhs.getAppArgs)
+      let some (fixMotive, fixF, fixArg) := (match fn with
         | .const ``WellFounded.fix _ =>
           if args.size == 6 then some (args[1]!, args[4]!, args[5]!) else none
         | .const ``WellFounded.Nat.fix _ =>
           if args.size == 5 then some (args[1]!, args[3]!, args[4]!) else none
-        | _ => none
-      let some (fixMotive, fixF, fixArg) := fixOpt | return false
+        | _ => none) | return false
       let .forallE _ ftype _ _ ← Meta.inferType (mkApp fixF fixArg) | return false
       let some myIdx := dv.all.idxOf? c | return false
-      if wi.fixedParamPerms.perms.size != dv.all.length ||
-          wi.argsPacker.varNamess.size != dv.all.length then return false
-      let some myPerm := wi.fixedParamPerms.perms[myIdx]? | return false
-      if myPerm.size != xs.size then return false
-      if !checkPackedArg fixArg myIdx dv.all.length (myPerm.pickVarying xs) then return false
+      let nFix := wi.fixedParamPerms.numFixed
+      let permOk (p : Lean.Elab.FixedParamPerm) (vn : Array Name) :=
+        let fs := p.filterMap id; vn.size > 0 && p.size == nFix + vn.size && fs.size == nFix &&
+          (Array.range nFix).all fs.contains
+      if dv.all.eraseDups != dv.all || wi.fixedParamPerms.perms.size != dv.all.length ||
+          wi.argsPacker.varNamess.size != dv.all.length || !allIdx dv.all.length fun i =>
+            permOk wi.fixedParamPerms.perms[i]! wi.argsPacker.varNamess[i]! then return false
+      let myPerm := wi.fixedParamPerms.perms[myIdx]!; let varyArgs := myPerm.pickVarying xs
+      let varyS := varyArgs.foldl (init := ({} : Std.HashSet FVarId)) (·.insert ·.fvarId!)
+      if myPerm.size != xs.size || !checkPackedArg fixArg myIdx dv.all.length varyArgs ||
+          !allIdx (args.size - 1) (fun k => !hasAnyFVar varyS args[k]!) then return false
       let fixedArgs := myPerm.pickFixed xs
+      if dv.all.length > 1 then for gIdx in [:dv.all.length] do
+        if gIdx == myIdx then continue
+        let (g, gPerm) := (dv.all[gIdx]!, wi.fixedParamPerms.perms[gIdx]!)
+        let some (.defnInfo gDv) := env.find? g | return false
+        let some gWi := Lean.Elab.WF.eqnInfoExt.find? env g | return false
+        if gDv.safety != .safe || gDv.all != dv.all || gDv.levelParams != dv.levelParams ||
+            env.getModuleIdxFor? g != env.getModuleIdxFor? c ||
+            gWi.fixedParamPerms.numFixed != nFix || gWi.fixedParamPerms.perms !=
+              wi.fixedParamPerms.perms || gWi.argsPacker.varNamess != wi.argsPacker.varNamess then
+          return false
+        let okG ← Meta.forallBoundedTelescope
+            (gDv.type.instantiateLevelParams gDv.levelParams us) gPerm.size fun gXs _ => do
+          if gXs.size != gPerm.size then return false
+          let gLhs := (unfoldFix g gDv gXs).replaceFVars (gPerm.pickFixed gXs) fixedArgs
+          let (gFn, gArgs) := (gLhs.getAppFn.consumeMData, gLhs.getAppArgs)
+          return gFn == fn && gArgs.size == args.size &&
+            allIdx (args.size - 1) (fun k => gArgs[k]! == args[k]!) &&
+            checkPackedArg gArgs[args.size - 1]! gIdx dv.all.length (gPerm.pickVarying gXs)
+        if !okG then return false
       let some recLam ← Meta.forallBoundedTelescope ftype (some 2) fun ys _ => do
         if ys.size < 2 then return none
         let rec buildUnpack (idx : Nat) (curY curMotive : Expr) : MetaM (Option Expr) := do
@@ -1506,7 +1515,7 @@ private def verifyUnsafeRecWF (env : Environment) (trustedStd : Std.HashSet Name
           if idx + 1 >= dv.all.length then unpackSingle idx curY
           else
             let ty ← Meta.inferType curY
-            let some (α, β) := ty.app2? ``PSum | return ← unpackSingle idx curY
+            let some (α, β) := ty.app2? ``PSum | return none
             let usP := ty.getAppFn.constLevels!
             let some lhsB ← Meta.withLocalDeclD `_l α fun l => do
               (← unpackSingle idx l).mapM (Meta.mkLambdaFVars #[l]) | return none
@@ -2027,28 +2036,29 @@ private def auditResolvedConst (qEnv : Environment) (trustedStd initMods : Std.H
   if allowDeferPriv && acc.needsPriv then
     return { st1 with axClean := acc.axClean, needsPriv := true }
   let (_, errsFast) := acc.irRoots.foldl (init := (({} : Std.HashSet Name), acc.errs))
-    fun (iv, es) origC =>
-      scanIRFastGo qEnv initMods isPriv resolvedNm origC vis' acc.allowedImp #[origC] iv es
+    fun (iv, es) c => scanIRFastGo qEnv initMods isPriv resolvedNm c vis' acc.allowedImp #[c] iv es
   if errsFast.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
     let pendingNonStd := acc.nonStdDecls.fold (init := st1.pendingNonStd) fun m k v =>
       if m.contains k then m else m.insert k v
+    return
+      { st1 with
+        vis := vis', axClean := acc.axClean, errs := errsFast,
+        pendingRoots := st1.pendingRoots.push resolvedNm, pendingNonStd,
+        pendingIrRoots := st1.pendingIrRoots ++ acc.irRoots }
+  else
     return { st1 with
-      vis := vis', axClean := acc.axClean, errs := errsFast,
-      pendingRoots := st1.pendingRoots.push resolvedNm, pendingNonStd,
-      pendingIrRoots := st1.pendingIrRoots ++ acc.irRoots }
-  else return { st1 with
-    axClean := acc.axClean, errs := errsFast, needsPriv := st1.needsPriv || acc.needsPriv }
+      axClean := acc.axClean, errs := errsFast, needsPriv := st1.needsPriv || acc.needsPriv }
 private def flushPendingReplayAndIR (qEnv : Environment) (trustedStd initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (st : ObsVerifyState) :
     IO ObsVerifyState := do
   if st.pendingRoots.isEmpty || (allowDeferPriv && st.needsPriv) then return st
   let batchErrs ← runReplayAndIRIO qEnv trustedStd initMods st.pendingNonStd st.pendingIrRoots
     st.pendingRoots[0]! true true #[] 0
-  if batchErrs.isEmpty then return { st with
-    verifiedVis := st.vis, pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
-  if st.pendingRoots.size == 1 then return { st with
-    vis := st.verifiedVis, errs := st.errs ++ batchErrs,
-    pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
+  let clr (s : ObsVerifyState) :=
+    { s with pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
+  if batchErrs.isEmpty then return clr { st with verifiedVis := st.vis }
+  if st.pendingRoots.size == 1 then
+    return clr { st with vis := st.verifiedVis, errs := st.errs ++ batchErrs }
   let errsBeforeFb := st.errs.size
   let mut (vCur, axCur, errsCur, npCur) := (st.verifiedVis, st.axClean, st.errs, st.needsPriv)
   for r in st.pendingRoots do
@@ -2056,9 +2066,9 @@ private def flushPendingReplayAndIR (qEnv : Environment) (trustedStd initMods : 
       isPriv allowDeferPriv r vCur axCur errsCur false
     vCur := v'; axCur := ax'; errsCur := es'; npCur := npCur || np
   if errsCur.size == errsBeforeFb then errsCur := errsCur ++ batchErrs
-  return { st with
-    vis := vCur, verifiedVis := vCur, axClean := axCur, errs := errsCur,
-    needsPriv := npCur, pendingRoots := #[], pendingNonStd := {}, pendingIrRoots := #[] }
+  return clr
+    { st with
+      vis := vCur, verifiedVis := vCur, axClean := axCur, errs := errsCur, needsPriv := npCur }
 @[noinline] private def runAuditEntries (env : Environment) (isPriv allowDeferPriv : Bool)
     (grp : String) (tier : AuditTier) (entries : Array (Name × Name)) (printFp : Bool)
     (extraModsInit : Array Name := #[]) : IO AuditPassResult := do
@@ -2126,8 +2136,7 @@ private def checkTier0NamespaceGuard (grp : String) (tier : AuditTier)
   let mut bad := false
   for (modNm, nm) in entries do if isTier0Module modNm then
     IO.eprintln (s!"FAIL [{grp}] Tier-0 module '{modNm}' is forbidden in Tier-1 " ++
-      s!"attest_obs group (entry {nm})")
-    bad := true
+      s!"attest_obs group (entry {nm})"); bad := true
   return bad
 private def auditEnv (grp : String) (tier : AuditTier) (mods : Array Name)
     (entries : Array (Name × Name)) (printFp : Bool := false) : IO (Nat × Bool) := do
@@ -2167,14 +2176,12 @@ private def auditGroup (manifestPath : String) (allowAttestObs : Bool) (grp : St
     IO.println
       s!"audit_axioms [{grp}]: 0 theorems checked (obs_native=0, obs_interp=0, visited=0, bad=1)"
     return (0, true)
-  let mut (modSeen, mods) : Std.HashSet Name × Array Name := ({}, #[])
-  for (m, _) in entries do
-    if !modSeen.contains m then modSeen := modSeen.insert m; mods := mods.push m
-  try auditEnv grp tier mods entries printFp
-  catch e =>
-    let modFlag := if printFp then "--module-fp" else "--module"
-    let pfxArgs : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
-    retryPerModuleSubproc grp mods (fun m => pfxArgs ++ #[modFlag, grp, m.toString, manifestPath]) e
+  let mods := (entries.foldl (init := (({} : Std.HashSet Name), (#[] : Array Name)))
+    fun (s, a) (m, _) => if s.contains m then (s, a) else (s.insert m, a.push m)).2
+  try auditEnv grp tier mods entries printFp catch e =>
+    let pfx : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
+    let flg := if printFp then "--module-fp" else "--module"
+    retryPerModuleSubproc grp mods (fun m => pfx ++ #[flg, grp, m.toString, manifestPath]) e
 private structure ManifestGroup where
   (name : String) (tier : AuditTier) (entries : Array (Name × Name)) deriving Inhabited
 private def parseGroupHeaderTier (lineNo : Nat) (grp : String) (tag? : Option String)
@@ -2194,8 +2201,7 @@ private def parseManifest (content : String) (allowAttestObs : Bool) :
     if line.isEmpty || line.startsWith "#" then continue
     let parts := (line.splitOn " ").filter (!·.isEmpty)
     if parts[0]? == some "GROUP" then
-      if let some g := curName then
-        groups := groups.push { name := g, tier := curTier, entries := curEntries }
+      if let some g := curName then groups := groups.push ⟨g, curTier, curEntries⟩
       if parts.length < 2 then return .error s!"line {lineNo}: GROUP missing name"
       if parts.length > 3 then return .error s!"line {lineNo}: malformed GROUP header `{line}`"
       match parseGroupHeaderTier lineNo parts[1]! parts[2]? allowAttestObs with
@@ -2205,8 +2211,7 @@ private def parseManifest (content : String) (allowAttestObs : Bool) :
       if parts.length != 2 then return .error s!"line {lineNo}: malformed entry `{line}`"
       if curName.isNone then return .error s!"line {lineNo}: entry before GROUP header"
       curEntries := curEntries.push (parseName parts[0]!, parseName parts[1]!)
-  if let some g := curName then
-    groups := groups.push { name := g, tier := curTier, entries := curEntries }
+  if let some g := curName then groups := groups.push ⟨g, curTier, curEntries⟩
   return .ok groups
 private def childStdio : IO.Process.StdioConfig :=
   { stdin := .null, stdout := .piped, stderr := .piped }
@@ -2219,8 +2224,7 @@ private def runArgBatchesParallel (argBatches : Array (Array String)) (maxJobs :
     for j in [idx:endIdx] do children := children.push (← IO.Process.spawn
       { toStdioConfig := childStdio, cmd := exe.toString, args := argBatches[j]! })
     for child in children do
-      let errTask ← IO.asTask child.stderr.readToEnd
-      let stdout ← child.stdout.readToEnd
+      let (errTask, stdout) := (← IO.asTask child.stderr.readToEnd, ← child.stdout.readToEnd)
       let (stderr, rc) := (← IO.ofExcept errTask.get, ← child.wait)
       if !stdout.isEmpty then for ln in stdout.splitOn "\n" do
         if !ln.isEmpty && !ln.startsWith "audit_axioms: TOTAL " then IO.println ln
@@ -2230,19 +2234,19 @@ private def runArgBatchesParallel (argBatches : Array (Array String)) (maxJobs :
   return (total, failed)
 private def runGroupsParallel (manifestPath : String) (allowAttestObs : Bool)
     (groups : Array ManifestGroup) (printFp : Bool := false) : IO (Nat × Bool) :=
-  let grpFlag := if printFp then "--group-fp" else "--group"
-  let pfxArgs : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
-  runArgBatchesParallel (groups.map fun g => pfxArgs ++ #[grpFlag, g.name, manifestPath]) 6
+  let pfx : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
+  runArgBatchesParallel (groups.map fun g =>
+    pfx ++ #[if printFp then "--group-fp" else "--group", g.name, manifestPath]) 6
 /-! ## Elaborated Binder-Type Audit (`--check-binders <claims_manifest.json>`) -/
 private structure ClaimSpec where
   (id status arch fileStr axiomsKind : String) (fileMod mod : Name)
   (theorems : Array Name) (forbidHyps : Array String) (genericCompiler : Bool)
 private def inferClaimArch (s : String) : String :=
   if (s.splitOn "Arm64").length > 1 || (s.splitOn "AArch64").length > 1 then "arm64"
-  else if (s.splitOn "X64").length > 1 || (s.splitOn "Amd64").length > 1 ||
-      (s.splitOn "Bootstrap0").length > 1 then "x64" else "generic"
+  else if #["X64", "Amd64", "Bootstrap0"].any fun k => (s.splitOn k).length > 1 then "x64"
+  else "generic"
 private def getOptJson {α : Type} [FromJson α] (j : Json) (k : String) (dflt : α) : α :=
-  match j.getObjValAs? α k with | .ok v => v | .error _ => dflt
+  (j.getObjValAs? α k).toOption.getD dflt
 private def normalizeRelPath (raw : String) : Option String :=
   let s := String.intercalate "/" (raw.trimAscii.toString.splitOn "\\")
   if s.isEmpty || s.startsWith "/" then none else
@@ -2268,8 +2272,8 @@ private def validModulesForClaimFile (rawFile : String) : Array Name := Id.run d
   for pfx in #["native/","attest/","bv_decide_qbe/","sundance_tactic/","tier1/",
       "bench/grind_checkers/"] do if norm.startsWith pfx then
     let sub := (norm.drop pfx.length).toString; out := pushSafe out sub
-    for sd in #["Test/", "field/"] do
-      if sub.startsWith sd then out := pushSafe out (sub.drop sd.length).toString
+    for sd in #["Test/", "field/"] do if sub.startsWith sd then
+      out := pushSafe out (sub.drop sd.length).toString
     return out
   if norm.startsWith "examples/" then
     let parts := norm.splitOn "/"
@@ -2287,9 +2291,8 @@ private def parseClaimSpec (item : Json) : Except String ClaimSpec := do
   let (fileStr, rawModStr) := (← getOptTrimStrField item id "file" "",
     ← getOptTrimStrField item id "module" "")
   let dMod := deriveModuleFromFile ((normalizeRelPath fileStr).getD fileStr)
-  let modStr := if rawModStr.isEmpty then dMod else rawModStr
-  let aR := getOptJson item "arch" ""
-  let arch := if aR == "x64" || aR == "arm64" || aR == "generic" then aR
+  let modStr := if rawModStr.isEmpty then dMod else rawModStr; let aR := getOptJson item "arch" ""
+  let arch := if #["x64", "arm64", "generic"].contains aR then aR
     else if aR == "core" then "generic" else inferClaimArch modStr
   let axiomsKind ← getOptTrimStrField item id "axioms" "std3"
   return
@@ -2318,10 +2321,10 @@ private def checkClaimBinders (env : Environment) (claim : ClaimSpec) (resolvedN
     collectBinderConsts ci.type
   let mut errs : Array String := #[]
   if claim.status == "landed" then
-    let hasP (p : String) := binderConsts.any (constMatchesPattern · p)
-    let pfx := s!"claim '{claim.id}' ({resolvedNm}): landed "
-    for fh in claim.forbidHyps do
-      if hasP fh then errs := errs.push s!"{pfx}theorem carries forbidden binder '{fh}'"
+    let (hasP, pfx) := (fun p => binderConsts.any (constMatchesPattern · p),
+      s!"claim '{claim.id}' ({resolvedNm}): landed ")
+    for fh in claim.forbidHyps do if hasP fh then
+      errs := errs.push s!"{pfx}theorem carries forbidden binder '{fh}'"
     if !claim.genericCompiler then
       for fh in #["ModuleOk","PModuleOk","HModuleOk","LinkedCert","LinkedCertScc","XedDb.Wf"] do
         if hasP fh then errs := errs.push s!"{pfx}non-generic theorem carries '{fh}'"
@@ -2420,8 +2423,8 @@ private def runCheckBindersAll (jsonPath : String) : IO UInt32 := do
       (activeGrps.map fun g => #["--check-binders-group", g, jsonPath]) activeGrps.size
     if failed then
       IO.eprintln s!"audit_axioms --check-binders: FAILED (checked {total} theorems)"; return 1
-    IO.println s!"audit_axioms: TOTAL {total} theorems verified ({bindersSummaryLabel claims})"
-    return 0
+    let lbl := bindersSummaryLabel claims
+    IO.println s!"audit_axioms: TOTAL {total} theorems verified ({lbl})"; return 0
 private def manifestSummaryLabel (allowAttestObs : Bool) : String :=
   if allowAttestObs then "0 unsafe, <= std3 + attest_obs" else "0 unsafe, <= std3"
 private def runManifestMode (manifestPath : String) (allowAttestObs printFp : Bool) :
@@ -2436,9 +2439,8 @@ private def runManifestMode (manifestPath : String) (allowAttestObs printFp : Bo
         | some g => auditGroup manifestPath allowAttestObs g.name g.tier g.entries printFp
       else runGroupsParallel manifestPath allowAttestObs groups printFp
     if failed then IO.eprintln s!"audit_axioms: FAILED (checked {total} theorems)"; return 1
-    IO.println
-      s!"audit_axioms: TOTAL {total} theorems verified ({manifestSummaryLabel allowAttestObs})"
-    return 0
+    let lbl := manifestSummaryLabel allowAttestObs
+    IO.println s!"audit_axioms: TOTAL {total} theorems verified ({lbl})"; return 0
 private def runManifestTarget (targetGrp : String) (targetMod? : Option String)
     (manifestPath : String) (allowAttestObs printFp : Bool) : IO UInt32 := do
   initSearchPath (← findSysroot)
@@ -2453,9 +2455,8 @@ private def runManifestTarget (targetGrp : String) (targetMod? : Option String)
         let m := parseName targetMod
         auditEnv s!"{targetGrp}:{targetMod}" g.tier #[m] (g.entries.filter (·.1 == m)) printFp
     if failed then return 1
-    IO.println
-      s!"audit_axioms: TOTAL {cnt} theorems verified ({manifestSummaryLabel allowAttestObs})"
-    return 0
+    let lbl := manifestSummaryLabel allowAttestObs
+    IO.println s!"audit_axioms: TOTAL {cnt} theorems verified ({lbl})"; return 0
 private def usageMsg : String := "Usage: audit_axioms [--strict-std3 | --allow-attest-obs] " ++
   "[--fingerprints] <manifest> | audit_axioms --check-binders <claims.json>"
 private def conflictTierMsg : String :=
@@ -2475,24 +2476,22 @@ private def runCheckBindersSubset (jsonPath targetGrp : String)
   | .error err => IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"; return 2
   | .ok claims =>
     let sub := claims.filter fun c => c.arch == targetGrp && (modFilter?.elim true (c.mod == ·))
-    let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp sub
-    if failed then return 1
+    let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp sub; if failed then return 1
     IO.println s!"audit_axioms: TOTAL {cnt} theorems verified ({bindersSummaryLabel sub})"; return 0
 public def main (args : List String) : IO UInt32 := do
   match stripTierFlags args false false false with
   | .error msg => IO.eprintln s!"FAIL: {msg}\n{usageMsg}"; return 2
-  | .ok (allowObs, fp, rest) => match rest with
+  | .ok (allowObs, fp, rest) =>
+    let bad := do IO.eprintln usageMsg; return (2 : UInt32)
+    match rest with
     | ["--group", grp, p] => runManifestTarget grp none p allowObs fp
     | ["--group-fp", grp, p] => runManifestTarget grp none p allowObs true
     | ["--module", grp, m, p] => runManifestTarget grp (some m) p allowObs fp
     | ["--module-fp", grp, m, p] => runManifestTarget grp (some m) p allowObs true
-    | ["--check-binders", p] =>
-      if allowObs || fp then IO.eprintln usageMsg; return 2 else runCheckBindersAll p
+    | ["--check-binders", p] => if allowObs || fp then bad else runCheckBindersAll p
     | ["--check-binders-group", grp, p] =>
-      if allowObs || fp then IO.eprintln usageMsg; return 2 else runCheckBindersSubset p grp none
+      if allowObs || fp then bad else runCheckBindersSubset p grp none
     | ["--check-binders-module", grp, m, p] =>
-      if allowObs || fp then IO.eprintln usageMsg; return 2
-      else runCheckBindersSubset p grp (some (parseName m))
-    | [p] =>
-      if p.startsWith "-" then IO.eprintln usageMsg; return 2 else runManifestMode p allowObs fp
-    | _ => IO.eprintln usageMsg; return 2
+      if allowObs || fp then bad else runCheckBindersSubset p grp (some (parseName m))
+    | [p] => if p.startsWith "-" then bad else runManifestMode p allowObs fp
+    | _ => bad
