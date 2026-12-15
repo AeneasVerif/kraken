@@ -30,15 +30,10 @@ open LeanQbe.T.LeanLCNF
 
 /-- Proof lemma allowing `UInt32` fuel decrement without runtime `Nat` overhead. -/
 theorem u32Sub1Lt0 (n : UInt32) (h : n ≠ 0) : (n - 1).toNat < n.toNat := by
-  have hn : n.toNat ≠ 0 := by
-    intro hz
-    apply h
-    calc n = UInt32.ofNat n.toNat := UInt32.ofNat_toNat.symm
-      _ = UInt32.ofNat 0 := by rw [hz]
-      _ = 0 := rfl
-  have h1 : (1 : UInt32) ≤ n := Nat.succ_le_of_lt (Nat.pos_of_ne_zero hn)
-  rw [UInt32.toNat_sub_of_le n 1 h1]
-  exact Nat.sub_lt (Nat.pos_of_ne_zero hn) Nat.zero_lt_one
+  have hn : 0 < n.toNat := Nat.pos_of_ne_zero fun hz =>
+    h (UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
+  rw [UInt32.toNat_sub_of_le n 1 (Nat.succ_le_of_lt hn)]
+  exact Nat.sub_lt hn Nat.zero_lt_one
 
 /-! ## 1. Scalar `Ty0` / `Width` / `UInt32` Helpers and Array Accessors -/
 
@@ -1343,6 +1338,7 @@ def leanqbe0Compile (mod : TFlatModule0) : CompileRes0 :=
     let badFn := UInt64.toUInt32 (UInt64.land res 0xffffffff)
     .err ec badFn
 
+set_option compiler.extract_closed false in
 lcnf_of_lean! leanqbe0LcMod [leanqbe0Compile]
 
 end LeanQbe.T.Bootstrap0
