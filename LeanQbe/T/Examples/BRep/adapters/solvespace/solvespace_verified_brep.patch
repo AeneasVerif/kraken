@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b3f8022..8a39e52 100644
+index b3f8022..ad2cd5b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -13,7 +13,7 @@ endif()
@@ -11,7 +11,7 @@ index b3f8022..8a39e52 100644
  set(CMAKE_CXX_STANDARD_REQUIRED YES)
 
  # for /MT on MSVC
-@@ -74,6 +74,14 @@ set(ENABLE_OPENMP     OFF CACHE BOOL
+@@ -74,6 +74,16 @@ set(ENABLE_OPENMP     OFF CACHE BOOL
      "Whether geometric operations will be parallelized using OpenMP")
  set(ENABLE_LTO        OFF CACHE BOOL
      "Whether interprocedural (global) optimizations are enabled")
@@ -23,10 +23,12 @@ index b3f8022..8a39e52 100644
 +    "Path to verified_brep_pure_gpr_full_x64.o (defaults to VERIFIED_BREP_X64_OBJ_DIR/...)")
 +set(VERIFIED_BREP_X64_RAT_OBJ "" CACHE FILEPATH
 +    "Path to verified_brep_exact_rat_x64.o (defaults to VERIFIED_BREP_X64_OBJ_DIR/...)")
++set(VERIFIED_SLVS2_X64_OBJ "" CACHE FILEPATH
++    "Path to verified_slvs2_krawczyk_x64.o (defaults to VERIFIED_BREP_X64_OBJ_DIR/...)")
  option(FORCE_VENDORED_Eigen3
      "Whether we should use our bundled Eigen even in the presence of a system copy"
      OFF)
-@@ -280,6 +288,9 @@ set(MIMALLOC_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/extlib/mimalloc/include)
+@@ -280,6 +290,9 @@ set(MIMALLOC_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/extlib/mimalloc/include)
 
  if(NOT FORCE_VENDORED_Eigen3)
      find_package(Eigen3 CONFIG)
@@ -53,10 +55,10 @@ index c3d2267..275ba5e 100644
          set(GIT_COMMIT_HASH ${HEAD_REF} PARENT_SCOPE)
      endif()
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 9574a5b..d18aa07 100644
+index 9574a5b..ddca598 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -173,6 +173,56 @@ if(ENABLE_GUI OR ENABLE_CLI)
+@@ -173,6 +173,67 @@ if(ENABLE_GUI OR ENABLE_CLI)
      target_link_libraries(solvespace-core PRIVATE slvs-solver)
      target_link_libraries(solvespace-core PUBLIC slvs_deps)
 
@@ -71,11 +73,19 @@ index 9574a5b..d18aa07 100644
 +        else()
 +            set(VERIFIED_BREP_EXACT_RAT_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_exact_rat_x64.o")
 +        endif()
++        if(VERIFIED_SLVS2_X64_OBJ)
++            set(VERIFIED_SLVS2_OBJ "${VERIFIED_SLVS2_X64_OBJ}")
++        else()
++            set(VERIFIED_SLVS2_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_slvs2_krawczyk_x64.o")
++        endif()
 +        if(NOT EXISTS "${VERIFIED_BREP_PURE_GPR_OBJ}")
 +            message(FATAL_ERROR "Missing verified x64 object: ${VERIFIED_BREP_PURE_GPR_OBJ}")
 +        endif()
 +        if(NOT EXISTS "${VERIFIED_BREP_EXACT_RAT_OBJ}")
 +            message(FATAL_ERROR "Missing verified x64 object: ${VERIFIED_BREP_EXACT_RAT_OBJ}")
++        endif()
++        if(NOT EXISTS "${VERIFIED_SLVS2_OBJ}")
++            message(FATAL_ERROR "Missing verified x64 SLVS2 object: ${VERIFIED_SLVS2_OBJ}")
 +        endif()
 +
 +        add_library(brep-exact-core STATIC
@@ -97,23 +107,26 @@ index 9574a5b..d18aa07 100644
 +            verified_brep/cag_bridge.cpp
 +            verified_brep/cag_sketch_builders.cpp
 +            verified_brep/cag_sketch_gear_twist.cpp
-+            verified_brep/cag_sketch_r06_r08.cpp)
++            verified_brep/cag_sketch_r06_r08.cpp
++            verified_brep/slvs2_solve_cert.cpp)
 +        target_include_directories(solvespace-core PUBLIC
 +            ${CMAKE_CURRENT_SOURCE_DIR}/verified_brep)
 +        target_compile_definitions(solvespace-core PUBLIC
 +            ENABLE_VERIFIED_BREP=1
++            ENABLE_VERIFIED_SLVS2=1
 +            BREP_LINK_VERIFIED_X64=1)
 +        target_link_libraries(solvespace-core PUBLIC
 +            brep-exact-core
 +            "${VERIFIED_BREP_PURE_GPR_OBJ}"
 +            "${VERIFIED_BREP_EXACT_RAT_OBJ}"
++            "${VERIFIED_SLVS2_OBJ}"
 +            m)
 +    endif()
 +
      # solvespace translations
 
      if(HAVE_GETTEXT)
-@@ -471,7 +521,7 @@ target_include_directories(solvespace-headless
+@@ -471,7 +532,7 @@ target_include_directories(solvespace-headless
      PUBLIC ${EIGEN3_INCLUDE_DIRS})
 
  target_link_libraries(solvespace-headless
@@ -737,6 +750,46 @@ index b91f81b..58b631e 100644
      bool     cameraNav;
      bool     turntableNav;
      bool     immediatelyEditDimension;
+diff --git a/src/system.cpp b/src/system.cpp
+index 89f46cd..afc85d8 100644
+--- a/src/system.cpp
++++ b/src/system.cpp
+@@ -7,6 +7,9 @@
+ // Copyright 2008-2013 Jonathan Westhues.
+ //-----------------------------------------------------------------------------
+ #include "solvespace.h"
++#ifdef ENABLE_VERIFIED_SLVS2
++#include "verified_brep/slvs2_solve_cert.hpp"
++#endif
+
+ #include <Eigen/Core>
+ #include <Eigen/SparseQR>
+@@ -594,6 +597,25 @@ SolveResult System::Solve(Sketch *sketch, Group *g, int *dof, List<hConstraint>
+     } else {
+         MarkParamsFree(sketch, andFindFree);
+     }
++#ifdef ENABLE_VERIFIED_SLVS2
++    for(auto &p : param) {
++        auto it = subMap.find(p.h);
++        if(it != subMap.end()) {
++            p.substd = it->second;
++            p.val    = it->second->val;
++            p.free   = it->second->free;
++        } else {
++            p.substd = nullptr;
++        }
++    }
++    if(rankOk && eq.n > 0 && slvs2_solve_cert_is_enabled()) {
++        Slvs2SolveCertResult cert = slvs2_certify_system_solve(*this, sketch->param);
++        if(slvs2_solve_cert_is_strict_mode() &&
++           slvs2_solve_cert_is_rejection(cert.status)) {
++            return SolveResult::DIDNT_CONVERGE;
++        }
++    }
++#endif
+     // System solved correctly, so write the new values back in to the
+     // main parameter table.
+     for(auto &p : param) {
 diff --git a/src/textscreens.cpp b/src/textscreens.cpp
 index b242095..345a600 100644
 --- a/src/textscreens.cpp
@@ -809,10 +862,10 @@ index 17d1a37..444d8bf 100644
          dest.displayOutlines = {};
 
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index 4d57cea..9e5ef07 100644
+index 4d57cea..1b7ebdc 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
-@@ -157,3 +157,27 @@ target_link_libraries(solvespace-debugtool
+@@ -157,3 +157,38 @@ target_link_libraries(solvespace-debugtool
 
  add_dependencies(solvespace-debugtool
      resources)
@@ -826,6 +879,17 @@ index 4d57cea..9e5ef07 100644
 +            solvespace-core
 +            solvespace-headless)
 +        add_dependencies(verified_interactive_test
++            resources)
++    endif()
++
++    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_slvs2_solve_hook.cpp")
++        add_executable(test_slvs2_solve_hook
++            test_slvs2_solve_hook.cpp
++            $<TARGET_PROPERTY:resources,EXTRA_SOURCES>)
++        target_link_libraries(test_slvs2_solve_hook
++            solvespace-core
++            solvespace-headless)
++        add_dependencies(test_slvs2_solve_hook
 +            resources)
 +    endif()
 +

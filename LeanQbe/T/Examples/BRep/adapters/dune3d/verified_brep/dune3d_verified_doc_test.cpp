@@ -12,6 +12,7 @@
  * Emits AP214 STEP files + manifest.json for strict FreeCAD 1.1.3
  * `BRepCheck=OK` + `BOPCheck=OK` verification.
  */
+#include "document/constraint/all_constraints.hpp"
 #include "document/document.hpp"
 #include "document/entity/entity_arc2d.hpp"
 #include "document/entity/entity_bezier2d.hpp"
@@ -41,6 +42,8 @@
 #include "logger/logger.hpp"
 #include "nlohmann/json.hpp"
 #include "preferences/preferences.hpp"
+#include "solvespace/src/verified_slvs2/slvs2_solve_cert.hpp"
+#include "system/system.hpp"
 #include "util/fs_util.hpp"
 #include "util/step_exporter.hpp"
 #include "util/util.hpp"
@@ -1204,6 +1207,293 @@ int main(int argc, char **argv)
     }
 
 #include "dune3d_verified_doc_test_freeform.inc"
+
+    /* =====================================================================
+     * TEST 20: Live Verified SysV x86-64 SLVS2 `System::solve()` Certification
+     *          (Algebraic Bracket + Angular ConstraintLinesAngle Crank-Slider)
+     * ===================================================================== */
+    std::cout << "\n=== TEST 20: Live Verified SLVS2 System::solve() Certification (Algebraic + Angular Crank-Slider) ===\n";
+    {
+        /* Snapshot telemetry from Tests 1-19 first (confirm 0 SLVS2 rejections/errors across whole suite!) */
+        const char *perf_env = std::getenv("LEANQBE_SLVS2_PERF_CHECK");
+        const bool strict_perf = (perf_env != nullptr && perf_env[0] != '\0' && perf_env[0] != '0');
+        Slvs2SolveCertStats pre_st = {};
+        slvs2_solve_cert_get_stats(&pre_st);
+        std::cout << "  [Tests 1-19 SLVS2 telemetry] calls=" << pre_st.total_calls
+                  << " ok_krawczyk=" << pre_st.ok_krawczyk << " ok_res=" << pre_st.ok_residual
+                  << " ok_trig=" << pre_st.ok_krawczyk_trig
+                  << " rej=(res:" << pre_st.rejected_residual << " rank:" << pre_st.rejected_rank
+                  << " kraw:" << pre_st.rejected_krawczyk << " dom:" << pre_st.rejected_domain
+                  << " bad:" << pre_st.rejected_bad_wire << " unsup:" << pre_st.unsupported_op
+                  << " lim:" << pre_st.limit_exceeded << ") avg_us=" << pre_st.avg_us << "\n";
+        check(pre_st.ok_krawczyk > 0ULL && pre_st.rejected_residual == 0ULL && pre_st.rejected_rank == 0ULL
+                      && pre_st.rejected_krawczyk == 0ULL && pre_st.rejected_domain == 0ULL
+                      && pre_st.rejected_bad_wire == 0ULL && pre_st.unsupported_op == 0ULL
+                      && pre_st.limit_exceeded == 0ULL,
+              "Test20a Tests 1-19 live Dune 3D solves certified by SLVS2 (ok_krawczyk="
+                      + std::to_string(pre_st.ok_krawczyk) + ", ok_res=" + std::to_string(pre_st.ok_residual)
+                      + ", 0 rejections/errors)");
+
+        /* 20b: Algebraic constrained right-triangle sketch solved under STRICT=1 */
+        slvs2_solve_cert_reset_stats();
+        slvs2_solve_cert_set_strict_mode(1);
+        {
+            Document doc;
+            auto &ref = doc.get_reference_group();
+            UUID xy = ref.get_workplane_xy_uuid();
+            UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
+            doc.get_group(sk_uu).m_name = "Sketch Algebraic Triangle";
+
+            auto &l_base = doc.add_entity<EntityLine2D>(UUID::random());
+            l_base.m_group = sk_uu;
+            l_base.m_wrkpl = xy;
+            l_base.m_p1 = {0.0, 0.0};
+            l_base.m_p2 = {12.0, 0.5};
+
+            auto &l_leg = doc.add_entity<EntityLine2D>(UUID::random());
+            l_leg.m_group = sk_uu;
+            l_leg.m_wrkpl = xy;
+            l_leg.m_p1 = {12.0, 0.5};
+            l_leg.m_p2 = {11.5, 9.0};
+
+            auto &l_hyp = doc.add_entity<EntityLine2D>(UUID::random());
+            l_hyp.m_group = sk_uu;
+            l_hyp.m_wrkpl = xy;
+            l_hyp.m_p1 = {11.5, 9.0};
+            l_hyp.m_p2 = {0.2, 0.1};
+
+            auto add_coinc = [&](EntityAndPoint a, EntityAndPoint b) {
+                auto &c = doc.add_constraint<ConstraintPointsCoincident>(UUID::random());
+                c.m_group = sk_uu;
+                c.m_wrkpl = xy;
+                c.m_entity1 = a;
+                c.m_entity2 = b;
+            };
+            add_coinc({l_base.m_uuid, 1}, {xy, 1});
+            add_coinc({l_base.m_uuid, 2}, {l_leg.m_uuid, 1});
+            add_coinc({l_leg.m_uuid, 2}, {l_hyp.m_uuid, 1});
+            add_coinc({l_hyp.m_uuid, 2}, {l_base.m_uuid, 1});
+
+            auto &ch = doc.add_constraint<ConstraintHorizontal>(UUID::random());
+            ch.m_group = sk_uu;
+            ch.m_wrkpl = xy;
+            ch.m_entity1 = {l_base.m_uuid, 1};
+            ch.m_entity2 = {l_base.m_uuid, 2};
+
+            auto &cv = doc.add_constraint<ConstraintVertical>(UUID::random());
+            cv.m_group = sk_uu;
+            cv.m_wrkpl = xy;
+            cv.m_entity1 = {l_leg.m_uuid, 1};
+            cv.m_entity2 = {l_leg.m_uuid, 2};
+
+            auto &cd1 = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+            cd1.m_group = sk_uu;
+            cd1.m_wrkpl = xy;
+            cd1.m_entity1 = {l_base.m_uuid, 1};
+            cd1.m_entity2 = {l_base.m_uuid, 2};
+            cd1.m_distance = 12.0;
+
+            auto &cd2 = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+            cd2.m_group = sk_uu;
+            cd2.m_wrkpl = xy;
+            cd2.m_entity1 = {l_leg.m_uuid, 1};
+            cd2.m_entity2 = {l_leg.m_uuid, 2};
+            cd2.m_distance = 9.0;
+
+            System sys(doc, sk_uu);
+            auto sr = sys.solve();
+            sys.update_document();
+
+            Slvs2SolveCertResult last = {};
+            slvs2_solve_cert_get_last_result(&last);
+            const double hyp_len = glm::length(l_hyp.m_p1 - l_hyp.m_p2);
+            std::cout << "  [20b Algebraic] result=" << (int)sr.result << " dof=" << sr.dof
+                      << " hyp=" << hyp_len << " SLVS2=" << slvs2_solve_cert_status_name(last.status)
+                      << " res=" << last.max_abs_res << " kappa=" << last.kappa_inf
+                      << " us=" << last.elapsed_us << "\n";
+            check(sr.result == SolveResult::OKAY && sr.dof == 0 && std::abs(hyp_len - 15.0) < 1e-6
+                          && last.status == SLVS1_OK_KRAWCZYK && last.dof == 0ULL
+                          && std::isfinite(last.elapsed_us) && last.elapsed_us > 0.0
+                          && (!strict_perf || last.elapsed_us < 200.0),
+                  "Test20b algebraic constrained 9-12-15 triangle solved & SLVS2-certified OK_KRAWCZYK ("
+                          + std::to_string(last.elapsed_us) + " us)");
+        }
+
+        /* 20c: Angular ConstraintLinesAngle Crank-Slider sketch solved live under STRICT=1 */
+        slvs2_solve_cert_reset_stats();
+        {
+            Document doc;
+            auto &ref = doc.get_reference_group();
+            UUID xy = ref.get_workplane_xy_uuid();
+            UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
+            doc.get_group(sk_uu).m_name = "Sketch Angular Crank-Slider";
+
+            /* Horizontal guide axis L_ref from origin (0,0) to (80,0) */
+            auto &l_ref = doc.add_entity<EntityLine2D>(UUID::random());
+            l_ref.m_group = sk_uu;
+            l_ref.m_wrkpl = xy;
+            l_ref.m_p1 = {0.0, 0.0};
+            l_ref.m_p2 = {80.0, 0.0};
+
+            /* Crank L1 of length 20 at 37 deg above +X */
+            auto &l_crank = doc.add_entity<EntityLine2D>(UUID::random());
+            l_crank.m_group = sk_uu;
+            l_crank.m_wrkpl = xy;
+            l_crank.m_p1 = {0.0, 0.0};
+            l_crank.m_p2 = {15.0, 12.0};
+
+            /* Connecting rod L2 of length 50 from crank tip to slider on L_ref */
+            auto &l_rod = doc.add_entity<EntityLine2D>(UUID::random());
+            l_rod.m_group = sk_uu;
+            l_rod.m_wrkpl = xy;
+            l_rod.m_p1 = {15.0, 12.0};
+            l_rod.m_p2 = {64.0, 0.0};
+
+            auto add_coinc = [&](EntityAndPoint a, EntityAndPoint b) {
+                auto &c = doc.add_constraint<ConstraintPointsCoincident>(UUID::random());
+                c.m_group = sk_uu;
+                c.m_wrkpl = xy;
+                c.m_entity1 = a;
+                c.m_entity2 = b;
+            };
+            add_coinc({l_ref.m_uuid, 1}, {xy, 1});
+            add_coinc({l_crank.m_uuid, 1}, {xy, 1});
+            add_coinc({l_crank.m_uuid, 2}, {l_rod.m_uuid, 1});
+
+            auto &ch_ref = doc.add_constraint<ConstraintHorizontal>(UUID::random());
+            ch_ref.m_group = sk_uu;
+            ch_ref.m_wrkpl = xy;
+            ch_ref.m_entity1 = {l_ref.m_uuid, 1};
+            ch_ref.m_entity2 = {l_ref.m_uuid, 2};
+
+            auto &cd_ref = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+            cd_ref.m_group = sk_uu;
+            cd_ref.m_wrkpl = xy;
+            cd_ref.m_entity1 = {l_ref.m_uuid, 1};
+            cd_ref.m_entity2 = {l_ref.m_uuid, 2};
+            cd_ref.m_distance = 80.0;
+
+            auto &cd_crank = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+            cd_crank.m_group = sk_uu;
+            cd_crank.m_wrkpl = xy;
+            cd_crank.m_entity1 = {l_crank.m_uuid, 1};
+            cd_crank.m_entity2 = {l_crank.m_uuid, 2};
+            cd_crank.m_distance = 20.0;
+
+            auto &cd_rod = doc.add_constraint<ConstraintPointDistance>(UUID::random());
+            cd_rod.m_group = sk_uu;
+            cd_rod.m_wrkpl = xy;
+            cd_rod.m_entity1 = {l_rod.m_uuid, 1};
+            cd_rod.m_entity2 = {l_rod.m_uuid, 2};
+            cd_rod.m_distance = 50.0;
+
+            auto &c_ang = doc.add_constraint<ConstraintLinesAngle>(UUID::random());
+            c_ang.m_group = sk_uu;
+            c_ang.m_wrkpl = xy;
+            c_ang.m_entity1 = l_ref.m_uuid;
+            c_ang.m_entity2 = l_crank.m_uuid;
+            c_ang.m_angle = 37.0;
+
+            auto &c_slide = doc.add_constraint<ConstraintPointOnLine>(UUID::random());
+            c_slide.m_group = sk_uu;
+            c_slide.m_wrkpl = xy;
+            c_slide.m_point = {l_rod.m_uuid, 2};
+            c_slide.m_line = l_ref.m_uuid;
+            c_slide.m_val = 0.8;
+
+            System sys(doc, sk_uu);
+            auto sr = sys.solve();
+            sys.update_document();
+
+            Slvs2SolveCertStats st = {};
+            slvs2_solve_cert_get_stats(&st);
+            Slvs2SolveCertResult last = {};
+            slvs2_solve_cert_get_last_result(&last);
+
+            const double th = 37.0 * M_PI / 180.0;
+            const double exp_cx = 20.0 * std::cos(th);
+            const double exp_cy = 20.0 * std::sin(th);
+            const double exp_sx = exp_cx + std::sqrt(50.0 * 50.0 - exp_cy * exp_cy);
+
+            std::cout << "  [20c Crank-Slider] result=" << (int)sr.result << " dof=" << sr.dof
+                      << " crank=(" << l_crank.m_p2.x << ", " << l_crank.m_p2.y << ")"
+                      << " slider=(" << l_rod.m_p2.x << ", " << l_rod.m_p2.y << ") exp_sx=" << exp_sx
+                      << " | SLVS2=" << slvs2_solve_cert_status_name(last.status)
+                      << " trig=" << last.used_trig << " res=" << last.max_abs_res
+                      << " kappa=" << last.kappa_inf << " us=" << last.elapsed_us << "\n";
+
+            check(sr.result == SolveResult::OKAY && sr.dof == 0
+                          && std::abs(l_crank.m_p2.x - exp_cx) < 1e-6 && std::abs(l_crank.m_p2.y - exp_cy) < 1e-6
+                          && std::abs(l_rod.m_p2.x - exp_sx) < 1e-6 && std::abs(l_rod.m_p2.y) < 1e-6,
+                  "Test20c Dune 3D ConstraintLinesAngle crank-slider kinematics exact under STRICT=1");
+            check(last.status == SLVS1_OK_KRAWCZYK && last.used_trig == 1u && last.dof == 0ULL
+                          && st.ok_krawczyk >= 1ULL && st.ok_krawczyk_trig >= 1ULL
+                          && st.rejected_residual == 0ULL && st.rejected_rank == 0ULL
+                          && st.rejected_krawczyk == 0ULL && st.rejected_domain == 0ULL
+                          && st.rejected_bad_wire == 0ULL && st.unsupported_op == 0ULL
+                          && st.limit_exceeded == 0ULL
+                          && std::isfinite(st.avg_us) && st.avg_us > 0.0
+                          && (!strict_perf || st.avg_us < 200.0),
+                  "Test20d Dune 3D angular crank-slider live-certified by verified x86-64 SLVS2 (ok_krawczyk="
+                          + std::to_string(st.ok_krawczyk) + ", trig=1, rejected=0, avg="
+                          + std::to_string(st.avg_us) + " us)");
+        }
+
+        /* 20e (P0-1 regression): Cyclic redundant ConstraintPointsCoincident (p1=p2, p2=p3, p1=p3)
+         * in Dune 3D (where forceDofCheck=false) MUST fail closed SLVS1_ERR_RANK / DIDNT_CONVERGE! */
+        slvs2_solve_cert_reset_stats();
+        {
+            Document doc;
+            auto &ref = doc.get_reference_group();
+            UUID xy = ref.get_workplane_xy_uuid();
+            UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
+            doc.get_group(sk_uu).m_name = "Sketch Cyclic Coincident P0-1";
+
+            auto &l1 = doc.add_entity<EntityLine2D>(UUID::random());
+            l1.m_group = sk_uu; l1.m_wrkpl = xy; l1.m_p1 = {1.0, 1.0}; l1.m_p2 = {5.0, 1.0};
+            auto &l2 = doc.add_entity<EntityLine2D>(UUID::random());
+            l2.m_group = sk_uu; l2.m_wrkpl = xy; l2.m_p1 = {1.0, 1.0}; l2.m_p2 = {1.0, 5.0};
+            auto &l3 = doc.add_entity<EntityLine2D>(UUID::random());
+            l3.m_group = sk_uu; l3.m_wrkpl = xy; l3.m_p1 = {1.0, 1.0}; l3.m_p2 = {4.0, 4.0};
+
+            auto add_coinc = [&](EntityAndPoint a, EntityAndPoint b) {
+                auto &c = doc.add_constraint<ConstraintPointsCoincident>(UUID::random());
+                c.m_group = sk_uu;
+                c.m_wrkpl = xy;
+                c.m_entity1 = a;
+                c.m_entity2 = b;
+            };
+            add_coinc({l1.m_uuid, 1}, {l2.m_uuid, 1});
+            add_coinc({l2.m_uuid, 1}, {l3.m_uuid, 1});
+            add_coinc({l1.m_uuid, 1}, {l3.m_uuid, 1}); /* redundant 3-cycle! */
+
+            System::SolveResultWithDof sr_ns = {SolveResult::OKAY, -1};
+            Slvs2SolveCertResult last_ns = {};
+            {
+                slvs2_solve_cert_set_strict_mode(0);
+                System sys_ns(doc, sk_uu);
+                sr_ns = sys_ns.solve();
+                slvs2_solve_cert_get_last_result(&last_ns);
+            }
+
+            System::SolveResultWithDof sr_st = {SolveResult::OKAY, -1};
+            Slvs2SolveCertResult last_st = {};
+            {
+                slvs2_solve_cert_set_strict_mode(1);
+                System sys_st(doc, sk_uu);
+                sr_st = sys_st.solve();
+                slvs2_solve_cert_get_last_result(&last_st);
+            }
+
+            std::cout << "  [20e Cyclic P0-1] nonstrict=(" << (int)sr_ns.result << ", "
+                      << slvs2_solve_cert_status_name(last_ns.status) << ") strict=("
+                      << (int)sr_st.result << ", " << slvs2_solve_cert_status_name(last_st.status) << ")\n";
+            check(sr_ns.result == SolveResult::OKAY && last_ns.status == SLVS1_ERR_RANK
+                          && sr_st.result == SolveResult::DIDNT_CONVERGE && last_st.status == SLVS1_ERR_RANK,
+                  "Test20e (P0-1) Dune 3D cyclic redundant coincident sketch caught SLVS1_ERR_RANK & DIDNT_CONVERGE under STRICT=1");
+        }
+        slvs2_solve_cert_set_strict_mode(-1);
+    }
 
     write_step_manifest(out_dir);
 
