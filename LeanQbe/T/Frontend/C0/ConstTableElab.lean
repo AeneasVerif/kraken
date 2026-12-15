@@ -7,6 +7,9 @@ public meta import LeanQbe.T.Frontend.C0.Layout
 public meta import LeanQbe.T.Notation
 public meta import LeanQbe.T.Rodata
 public meta import Lean.Elab.Command
+public meta import Lean.Compiler.NoncomputableAttr
+public meta import Lean.Compiler.LCNF.PhaseExt
+public meta import Lean.Compiler.LCNF.AuxDeclCache
 
 /-!
 # Inline `static const` Table Elaborator & Bit-Packed Extraction Lemmas (`ConstTableElab`)
@@ -207,16 +210,46 @@ theorem packBvList_get_bool_and1 (vals : List Bool) (hfit : vals.length ≤ 64)
 
 /-! ## Shared Declaration Emitter & Inline Const-Table Elaboration -/
 
-/-- Add a non-polymorphic definition, compile it, and enable realizations. With
-`forceExpose := true` the body is exported even outside an `@[expose]` section (so downstream
-`module` proofs can unfold it); otherwise this is exactly `addAndCompile`. -/
-meta def addExposedDecl (name : Name) (type value : Lean.Expr) (forceExpose : Bool := false) :
-    CoreM Unit := do
+/-- Snapshot current pure LCNF `baseExt`/`monoExt` and `auxDeclCacheExt` states before compiling
+a PHOAS declaration. -/
+private meta def snapshotLcnfState : CoreM (
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    (List Lean.Compiler.LCNF.AuxDeclCacheKey ×
+      PersistentHashMap Lean.Compiler.LCNF.AuxDeclCacheKey Name)) := do
+  let env ← getEnv
+  return (Lean.Compiler.LCNF.baseExt.getState env,
+    Lean.Compiler.LCNF.monoExt.getState env,
+    Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.getState env)
+
+/-- Add a non-polymorphic definition, optionally compile it, and enable realizations.
+* `forceExpose := true` exports the body even outside an `@[expose]` section (so downstream
+  `module` proofs can unfold it).
+* `compile := false` skips `compileDecl` completely and marks `name` `noncomputable` (`0` LCNF,
+  `.ir`, or `.c` output).
+* `pruneLcnf`: when `some true` (or `none` on a `LeanQbe.T.Func` body), compiles `name` so
+  `.ir`/`.c` and runtime `reifyFunc` keep working, then restores `baseExt`, `monoExt`, and
+  `auxDeclCacheExt` to their pre-compile snapshot (`0` pure LCNF AST bloat in `.olean.private`,
+  no synthetic `.extern [.opaque]` stubs, and exact `Std3Guard`/`AuditAxioms` IR parity). -/
+meta def addExposedDecl (name : Name) (type value : Lean.Expr) (forceExpose : Bool := false)
+    (compile : Bool := true) (pruneLcnf : Option Bool := none) : CoreM Unit := do
   let decl := .defnDecl {
     name, levelParams := [], type, value, hints := .regular 0, safety := .safe
   }
   addDecl decl (forceExpose := forceExpose)
-  compileDecl decl
+  let doPrune := pruneLcnf.getD (type.isAppOfArity ``LeanQbe.T.Func 2)
+  if !compile then
+    modifyEnv (Lean.addNoncomputable · name)
+  else if doPrune then
+    withOptions (Elab.async.set · false) do
+      let (baseBefore, monoBefore, auxBefore) ← snapshotLcnfState
+      compileDecl decl
+      modifyEnv fun env =>
+        let env := Lean.Compiler.LCNF.baseExt.setState env baseBefore
+        let env := Lean.Compiler.LCNF.monoExt.setState env monoBefore
+        Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.setState env auxBefore
+  else
+    compileDecl decl
   enableRealizationsForConst name
 
 private meta def elabGeneratedConstCmd (src : String) : CommandElabM Unit := do
@@ -539,7 +572,7 @@ meta def elabConstTableDecls (ns : Name) (tbl : ResolvedConstTable)
   else
     let (treeExpr, treeTy) ← liftTermElabM (buildConstTreeExprM tbl.vals w tbl.isBool)
     let treeName := ns ++ Name.mkSimple (tblName ++ "_tree")
-    liftCoreM <| addExposedDecl treeName treeTy treeExpr forceExpose
+    liftCoreM <| addExposedDecl treeName treeTy treeExpr forceExpose (pruneLcnf := some true)
     let defElt := if tbl.isBool then "false" else s!"(0 : BitVec {w})"
     elabGeneratedConstCmd <|
       s!"{expAttr}def {tblName}_lookup (idx : BitVec 64) : {retTyStr} :=\n" ++
