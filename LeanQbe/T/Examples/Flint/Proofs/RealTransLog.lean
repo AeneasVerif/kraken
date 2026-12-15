@@ -385,411 +385,382 @@ private theorem rt_cAtanhHalf_inc_quad (hR : RealRefSpec) {a b : Rat}
   · apply CReal.le_of_forall_add_twoPowInv hCnn; intro N; have := (hstepN N).1; grind
   · apply CReal.le_of_forall_add_twoPowInv hCnn; intro N; have := (hstepN N).2; grind
 
+private noncomputable def rtAtanhG (t : CReal) : CReal :=
+  ((1 - t) / (1 + t)) * cExp (CReal.ofRat 2 * cAtanhHalf t)
+
+private theorem rt_cAtanhHalf_bnd (hR : RealRefSpec) {t : CReal}
+    (ht1 : CReal.ofRat (-(1 / 2)) ≤ t) (ht2 : t ≤ CReal.ofRat (1 / 2)) :
+    CReal.ofRat (-1) ≤ cAtanhHalf t ∧ cAtanhHalf t ≤ CReal.ofRat 1 := by
+  have h := hR.cAtanhHalf_lip (x := t) (y := 0) (δ := 1 / 2) (by grind) ⟨by grind, by grind⟩
+  rw [rt_cAtanhHalf_zero hR, CReal.sub_zero] at h
+  exact ⟨by have := h.1; grind, by have := h.2; grind⟩
+
+private theorem rt_cExp_two_cAtanhHalf_bnd (hR : RealRefSpec) {t : CReal}
+    (ht1 : CReal.ofRat (-(1 / 2)) ≤ t) (ht2 : t ≤ CReal.ofRat (1 / 2)) :
+    (0 : CReal) ≤ cExp (CReal.ofRat 2 * cAtanhHalf t) ∧
+    cExp (CReal.ofRat 2 * cAtanhHalf t) ≤ CReal.ofRat 9 := by
+  have ha := rt_cAtanhHalf_bnd hR ht1 ht2
+  have hle2 : CReal.ofRat 2 * cAtanhHalf t ≤ CReal.ofRat ((2 : Nat) : Rat) := by
+    have h1 := CReal.mul_le_mul_of_nonneg_left ha.2 ((CReal.ofRat_le_iff 0 2).mpr (by decide))
+    rwa [CReal.ofRat_one, CReal.mul_one] at h1
+  have h3 := rt_cExp_nat_le_pow3 hR 2
+  rw [show (3 : Rat) ^ 2 = 9 by decide] at h3
+  exact ⟨(rt_cExp_pos hR _).1, CReal.le_trans (rt_cExp_mono hR hle2) h3⟩
+
+private theorem rtAtanhG_quad (hR : RealRefSpec) {a b : Rat}
+    (ha1 : -(1 / 2 : Rat) ≤ a) (hab : a ≤ b) (hb2 : b ≤ 1 / 2) :
+    CReal.ofRat (-(200000 * (b - a) * (b - a))) ≤
+      rtAtanhG (CReal.ofRat b) - rtAtanhG (CReal.ofRat a) ∧
+    rtAtanhG (CReal.ofRat b) - rtAtanhG (CReal.ofRat a) ≤
+      CReal.ofRat (200000 * (b - a) * (b - a)) := by
+  have ha : a.abs ≤ 1 / 2 := rt_rat_abs_le_iff.mpr ⟨ha1, by grind⟩
+  have hb : b.abs ≤ 1 / 2 := rt_rat_abs_le_iff.mpr ⟨by grind, hb2⟩
+  let h : Rat := b - a
+  have hh0 : 0 ≤ h := by dsimp only [h]; grind
+  have hh1 : h ≤ 1 := by dsimp only [h]; grind
+  let Δ : CReal := CReal.ofRat 2 * (cAtanhHalf (CReal.ofRat b) - cAtanhHalf (CReal.ofRat a))
+  have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
+  have hΔlip : CReal.ofRat (-(4 * h)) ≤ Δ ∧ Δ ≤ CReal.ofRat (4 * h) := by
+    have hl := hR.cAtanhHalf_lip (x := CReal.ofRat b) (y := CReal.ofRat a) (δ := h) hh0
+      ⟨by dsimp only [h]; grind, by dsimp only [h]; grind⟩
+    have h1 := CReal.mul_le_mul_of_nonneg_left hl.1 h2nn
+    have h2 := CReal.mul_le_mul_of_nonneg_left hl.2 h2nn
+    rw [← CReal.ofRat_mul] at h1 h2
+    rw [show 2 * -(2 * h) = -(4 * h) by grind] at h1
+    rw [show 2 * (2 * h) = 4 * h by grind] at h2; exact ⟨h1, h2⟩
+  have hΔ4 : CReal.ofRat (-((4 : Nat) : Rat)) ≤ Δ ∧ Δ ≤ CReal.ofRat ((4 : Nat) : Rat) := by
+    change CReal.ofRat (-4) ≤ Δ ∧ Δ ≤ CReal.ofRat 4
+    exact ⟨CReal.le_trans ((CReal.ofRat_le_iff (-4) (-(4 * h))).mpr (by grind)) hΔlip.1,
+      CReal.le_trans hΔlip.2 ((CReal.ofRat_le_iff (4 * h) 4).mpr (by grind))⟩
+  have hExpQ := rt_cExp_quad_err hR (B := 4) (by decide) hΔ4
+  have h81 : (3 : Rat) ^ 4 = 81 := by decide
+  rw [h81] at hExpQ
+  have hΔsq : Δ * Δ ≤ CReal.ofRat (16 * h * h) := by
+    have hm := rt_creal_mul_abs_bound (u := Δ) (v := Δ) (Bu := CReal.ofRat (4 * h))
+      (Bv := CReal.ofRat (4 * h)) ⟨by rw [← CReal.ofRat_neg]; exact hΔlip.1, hΔlip.2⟩
+      ⟨by rw [← CReal.ofRat_neg]; exact hΔlip.1, hΔlip.2⟩
+    rw [← CReal.ofRat_mul, show (4 * h) * (4 * h) = 16 * h * h by grind] at hm; exact hm.2
+  have hExpΔ : CReal.ofRat (-(1296 * h * h)) ≤ cExp Δ - (1 + Δ) ∧
+      cExp Δ - (1 + Δ) ≤ CReal.ofRat (1296 * h * h) := by
+    have h1 := CReal.mul_le_mul_of_nonneg_left hΔsq ((CReal.ofRat_le_iff 0 81).mpr (by decide))
+    rw [← CReal.ofRat_mul, show (81 : Rat) * (16 * h * h) = 1296 * h * h by grind] at h1
+    exact ⟨by grind, by grind⟩
+  have hInc := rt_cAtanhHalf_inc_quad hR ha hb hab
+  let d : Rat := 2 * h / (1 - a * a)
+  have hΔd : CReal.ofRat (-(4 * h * h)) ≤ Δ - CReal.ofRat d ∧
+      Δ - CReal.ofRat d ≤ CReal.ofRat (4 * h * h) := by
+    have hd_eq : CReal.ofRat d = CReal.ofRat 2 * CReal.ofRat ((b - a) / (1 - a * a)) := by
+      rw [← CReal.ofRat_mul]; congr 1; dsimp only [d, h]; rw [Rat.div_def, Rat.div_def]; grind
+    have h1 := CReal.mul_le_mul_of_nonneg_left hInc.1 h2nn
+    have h2 := CReal.mul_le_mul_of_nonneg_left hInc.2 h2nn
+    rw [← CReal.ofRat_mul] at h1 h2
+    have hsub : CReal.ofRat 2 * ((cAtanhHalf (CReal.ofRat b) - cAtanhHalf (CReal.ofRat a)) -
+        CReal.ofRat ((b - a) / (1 - a * a))) = Δ - CReal.ofRat d := by
+      dsimp only [Δ]; rw [hd_eq]; grind
+    rw [show 2 * -(2 * (b - a) * (b - a)) = -(4 * h * h) by dsimp only [h]; grind, hsub] at h1
+    rw [show 2 * (2 * (b - a) * (b - a)) = 4 * h * h by dsimp only [h]; grind, hsub] at h2
+    exact ⟨h1, h2⟩
+  let e2 : CReal := cExp Δ - (1 + CReal.ofRat d)
+  have he2 : -CReal.ofRat (1300 * h * h) ≤ e2 ∧ e2 ≤ CReal.ofRat (1300 * h * h) := by
+    have hsplit : e2 = (cExp Δ - (1 + Δ)) + (Δ - CReal.ofRat d) := by dsimp only [e2]; grind
+    have hsum : CReal.ofRat (1296 * h * h) + CReal.ofRat (4 * h * h) =
+        CReal.ofRat (1300 * h * h) := by rw [← CReal.ofRat_add]; congr 1; grind
+    have hn1 : CReal.ofRat (-(1296 * h * h)) + CReal.ofRat (-(4 * h * h)) =
+        -CReal.ofRat (1300 * h * h) := by
+      rw [← CReal.ofRat_add, ← CReal.ofRat_neg]; congr 1; grind
+    rw [hsplit]
+    exact ⟨by rw [← hn1]; exact CReal.le_trans (CReal.add_le_add_right _ hExpΔ.1)
+                (CReal.add_le_add_left _ hΔd.1),
+           by rw [← hsum]; exact CReal.le_trans (CReal.add_le_add_right _ hExpΔ.2)
+                (CReal.add_le_add_left _ hΔd.2)⟩
+  have h1pa : (1 / 2 : Rat) ≤ 1 + a := by grind
+  have h1ma : (1 / 2 : Rat) ≤ 1 - a := by grind
+  have h1pb : (1 / 2 : Rat) ≤ 1 + b := by grind
+  have h1ma2 : (3 / 4 : Rat) ≤ 1 - a * a := by
+    have hm := Rat.mul_le_mul_of_nonneg_left ha (Rat.abs_nonneg (x := a))
+    have hm2 := Rat.mul_le_mul_of_nonneg_right ha (show (0 : Rat) ≤ 1 / 2 by grind)
+    have ha2 : 0 ≤ a * a := by
+      by_cases h0 : 0 ≤ a
+      · exact Rat.mul_nonneg h0 h0
+      · have := Rat.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -a by grind); grind
+    rw [← rt_rat_abs_mul, Rat.abs_of_nonneg ha2] at hm; grind
+  have hd_bnd : 0 ≤ d ∧ d ≤ 3 * h := by
+    dsimp only [d]
+    have hpos : 0 < 1 - a * a := by grind
+    have hnn : 0 ≤ 2 * h / (1 - a * a) := by
+      rw [Rat.div_def]; exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hpos))
+    have hle := rt_rat_div_le_div_left (a := 2 * h) (by grind)
+      (show (0 : Rat) < 3 / 4 by grind) h1ma2
+    rw [show 2 * h / (3 / 4 : Rat) = (8 / 3 : Rat) * h by rw [Rat.div_def]; grind] at hle
+    exact ⟨hnn, by grind⟩
+  let e1 : Rat := 2 * h * h / ((1 - a) * (1 + a) * (1 + b))
+  have he1_bnd : 0 ≤ e1 ∧ e1 ≤ 16 * h * h := by
+    dsimp only [e1]
+    have hden : (1 / 8 : Rat) ≤ (1 - a) * (1 + a) * (1 + b) := by
+      have h12 : (1 / 4 : Rat) ≤ (1 - a) * (1 + a) := by
+        have := Rat.mul_le_mul_of_nonneg_left h1pa (show (0 : Rat) ≤ 1 / 2 by grind)
+        have := Rat.mul_le_mul_of_nonneg_right h1ma (by grind : (0 : Rat) ≤ 1 + a); grind
+      have := Rat.mul_le_mul_of_nonneg_left h1pb (show (0 : Rat) ≤ 1 / 4 by grind)
+      have := Rat.mul_le_mul_of_nonneg_right h12 (by grind : (0 : Rat) ≤ 1 + b); grind
+    have hpos : 0 < (1 - a) * (1 + a) * (1 + b) := by grind
+    have hnn : 0 ≤ 2 * h * h := Rat.mul_nonneg (by grind) hh0
+    have hle := rt_rat_div_le_div_left hnn (show (0 : Rat) < 1 / 8 by grind) hden
+    rw [show 2 * h * h / (1 / 8 : Rat) = 16 * h * h by rw [Rat.div_def]; grind] at hle
+    exact ⟨by rw [Rat.div_def]; exact Rat.mul_nonneg hnn (Rat.le_of_lt (Rat.inv_pos.mpr hpos)), hle⟩
+  have hfrac : (1 - b) / (1 + b) = ((1 - a) / (1 + a)) * (1 - d + e1) := by
+    dsimp only [d, e1, h]
+    have hne1 : 1 - a ≠ 0 := by grind
+    have hne2 : 1 + a ≠ 0 := by grind
+    have hne3 : 1 + b ≠ 0 := by grind
+    have hne4 : 1 - a * a ≠ 0 := by grind
+    have hfac : (1 - a) * (1 + a) = 1 - a * a := by grind
+    rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def]
+    have hc1 := Rat.mul_inv_cancel (1 - a) hne1
+    have hc2 := Rat.mul_inv_cancel (1 + a) hne2
+    have hc3 := Rat.mul_inv_cancel (1 + b) hne3
+    have hc4 := Rat.mul_inv_cancel (1 - a * a) hne4
+    have hinv : ((1 - a) * (1 + a) * (1 + b))⁻¹ = (1 - a * a)⁻¹ * (1 + b)⁻¹ := by
+      rw [hfac, Rat.inv_mul_rev]; grind
+    rw [hinv]; grind
+  have hGdiff : rtAtanhG (CReal.ofRat b) - rtAtanhG (CReal.ofRat a) =
+      CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) *
+        ((CReal.ofRat (1 - d + e1)) * cExp Δ - 1) := by
+    dsimp only [rtAtanhG]
+    have hexp_eq : cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat b)) =
+        cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) * cExp Δ := by
+      rw [← rt_cExp_add hR]; congr 1; dsimp only [Δ]; grind
+    rw [hexp_eq]
+    have hfb : (1 - CReal.ofRat b) / (1 + CReal.ofRat b) = CReal.ofRat ((1 - b) / (1 + b)) := by
+      rw [CReal.ofRat_div]; grind
+    have hfa : (1 - CReal.ofRat a) / (1 + CReal.ofRat a) = CReal.ofRat ((1 - a) / (1 + a)) := by
+      rw [CReal.ofRat_div]; grind
+    rw [hfb, hfa, hfrac, CReal.ofRat_mul]; grind
+  rw [hGdiff]
+  have hcore_eq : CReal.ofRat (1 - d + e1) * cExp Δ - 1 =
+      CReal.ofRat (-(d * d)) + CReal.ofRat e1 * cExp Δ + CReal.ofRat (1 - d) * e2 := by
+    have hce : cExp Δ = 1 + CReal.ofRat d + e2 := by dsimp only [e2]; grind
+    rw [CReal.ofRat_add, CReal.ofRat_sub, CReal.ofRat_one, CReal.ofRat_neg, CReal.ofRat_mul]
+    conv => lhs; rw [hce]
+    grind
+  have hcExpΔ_bnd : -CReal.ofRat 81 ≤ cExp Δ ∧ cExp Δ ≤ CReal.ofRat 81 := by
+    have hpos := (rt_cExp_pos hR Δ).1
+    have hle := CReal.le_trans (rt_cExp_mono hR hΔ4.2) (rt_cExp_nat_le_pow3 hR 4)
+    rw [h81] at hle; exact ⟨by grind, hle⟩
+  have hm1 := rt_creal_mul_abs_bound (u := CReal.ofRat e1) (v := cExp Δ)
+    (Bu := CReal.ofRat (16 * h * h)) (Bv := CReal.ofRat 81)
+    ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
+     (CReal.ofRat_le_iff _ _).mpr he1_bnd.2⟩ hcExpΔ_bnd
+  have hm2 := rt_creal_mul_abs_bound (u := CReal.ofRat (1 - d)) (v := e2)
+    (Bu := CReal.ofRat 4) (Bv := CReal.ofRat (1300 * h * h))
+    ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
+     (CReal.ofRat_le_iff _ _).mpr (by grind)⟩ he2
+  have hdsq : 0 ≤ d * d ∧ d * d ≤ 9 * h * h := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left hd_bnd.2 hd_bnd.1
+    have h2 := Rat.mul_le_mul_of_nonneg_right hd_bnd.2 (by grind : 0 ≤ 3 * h)
+    exact ⟨Rat.mul_nonneg hd_bnd.1 hd_bnd.1, by grind⟩
+  have hcore : -CReal.ofRat (7000 * h * h) ≤ CReal.ofRat (1 - d + e1) * cExp Δ - 1 ∧
+      CReal.ofRat (1 - d + e1) * cExp Δ - 1 ≤ CReal.ofRat (7000 * h * h) := by
+    rw [hcore_eq]
+    have hdd : -CReal.ofRat (9 * h * h) ≤ CReal.ofRat (-(d * d)) ∧
+        CReal.ofRat (-(d * d)) ≤ CReal.ofRat (9 * h * h) :=
+      ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
+       (CReal.ofRat_le_iff _ _).mpr (by grind)⟩
+    have hnn := Rat.mul_nonneg hh0 hh0
+    have hsum_le : CReal.ofRat (9 * h * h) + CReal.ofRat (16 * h * h) * CReal.ofRat 81 +
+        CReal.ofRat 4 * CReal.ofRat (1300 * h * h) ≤ CReal.ofRat (7000 * h * h) := by
+      rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← CReal.ofRat_add, ← CReal.ofRat_add]
+      exact (CReal.ofRat_le_iff _ _).mpr (by grind)
+    exact ⟨by grind, by grind⟩
+  have hfac_bnd : (0 : CReal) ≤ CReal.ofRat ((1 - a) / (1 + a)) *
+      cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ∧
+      CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ≤
+        CReal.ofRat 27 := by
+    have hq : 0 ≤ (1 - a) / (1 + a) ∧ (1 - a) / (1 + a) ≤ 3 := by
+      have hpos : 0 < 1 + a := by grind
+      have hle := Rat.le_trans
+        (rt_rat_div_le_div_right (show 1 - a ≤ 3 / 2 by grind) (Rat.le_of_lt hpos))
+        (rt_rat_div_le_div_left (show (0 : Rat) ≤ 3 / 2 by grind)
+          (show (0 : Rat) < 1 / 2 by grind) h1pa)
+      rw [show (3 / 2 : Rat) / (1 / 2 : Rat) = 3 by rw [Rat.div_def]; grind] at hle
+      exact ⟨by
+          rw [Rat.div_def]; exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hpos)),
+        hle⟩
+    have hexp := rt_cExp_two_cAtanhHalf_bnd hR ((CReal.ofRat_le_iff _ _).mpr ha1)
+      ((CReal.ofRat_le_iff _ _).mpr (by grind))
+    have hq0 : (0 : CReal) ≤ CReal.ofRat ((1 - a) / (1 + a)) := (CReal.ofRat_le_iff 0 _).mpr hq.1
+    have hle27 : CReal.ofRat ((1 - a) / (1 + a)) *
+        cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ≤ CReal.ofRat 3 * CReal.ofRat 9 :=
+      CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hexp.2 hq0)
+        (CReal.mul_le_mul_of_nonneg_right ((CReal.ofRat_le_iff _ _).mpr hq.2)
+          ((CReal.ofRat_le_iff 0 9).mpr (by decide)))
+    rw [← CReal.ofRat_mul, show (3 : Rat) * 9 = 27 by grind] at hle27
+    exact ⟨CReal.mul_nonneg hq0 hexp.1, hle27⟩
+  have hfinal := rt_creal_mul_abs_bound
+    (u := CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)))
+    (v := CReal.ofRat (1 - d + e1) * cExp Δ - 1)
+    (Bu := CReal.ofRat 27) (Bv := CReal.ofRat (7000 * h * h))
+    ⟨by grind, hfac_bnd.2⟩ hcore
+  have hle200 : CReal.ofRat 27 * CReal.ofRat (7000 * h * h) ≤
+      CReal.ofRat (200000 * h * h) := by
+    rw [← CReal.ofRat_mul]
+    exact (CReal.ofRat_le_iff _ _).mpr (by have := Rat.mul_nonneg hh0 hh0; grind)
+  exact ⟨by grind, by grind⟩
+
+private theorem rtAtanhG_lip (hR : RealRefSpec) {M2 : Rat}
+    (hM2def : M2 = ((4 * (2 * 2) ^ (2 * 2) : Nat) : Rat))
+    {a b : CReal} {δ : Rat} (hδ : 0 ≤ δ)
+    (ha1 : CReal.ofRat (-(1 / 2)) ≤ a) (ha2 : a ≤ CReal.ofRat (1 / 2))
+    (hb1 : CReal.ofRat (-(1 / 2)) ≤ b) (hb2 : b ≤ CReal.ofRat (1 / 2))
+    (hxy : CReal.ofRat (-δ) ≤ a - b ∧ a - b ≤ CReal.ofRat δ) :
+    CReal.ofRat (-((3 * (4 * M2) + 9 * 8) * δ)) ≤ rtAtanhG a - rtAtanhG b ∧
+    rtAtanhG a - rtAtanhG b ≤ CReal.ofRat ((3 * (4 * M2) + 9 * 8) * δ) := by
+  have hhalf_pos : (0 : CReal) < CReal.ofRat (1 / 2) :=
+    (CReal.ofRat_lt_iff 0 (1 / 2)).mpr (by grind)
+  have h1p_ge : ∀ t : CReal, CReal.ofRat (-(1 / 2)) ≤ t → CReal.ofRat (1 / 2) ≤ 1 + t :=
+    fun t ht => by
+      have h1 : (1 : CReal) + CReal.ofRat (-(1 / 2)) = CReal.ofRat (1 / 2) := by
+        rw [← CReal.ofRat_one, ← CReal.ofRat_add]; congr 1; grind
+      have h2 := CReal.add_le_add_left (1 : CReal) ht; rwa [h1] at h2
+  have h1pa_ge := h1p_ge a ha1
+  have h1pb_ge := h1p_ge b hb1
+  have h1ma_ge : CReal.ofRat (1 / 2) ≤ 1 - a := by
+    have h1 : (1 : CReal) - CReal.ofRat (1 / 2) = CReal.ofRat (1 / 2) := by
+      rw [← CReal.ofRat_one, ← CReal.ofRat_sub]; congr 1; grind
+    have h2 := CReal.add_le_add_left (1 : CReal) (CReal.neg_le_neg ha2)
+    rwa [← CReal.sub_eq_add_neg, ← CReal.sub_eq_add_neg, h1] at h2
+  have h1ma_le : 1 - a ≤ CReal.ofRat (3 / 2) := by
+    have h1 : (1 : CReal) - CReal.ofRat (-(1 / 2)) = CReal.ofRat (3 / 2) := by
+      rw [← CReal.ofRat_one, ← CReal.ofRat_sub]; congr 1; grind
+    have h2 := CReal.add_le_add_left (1 : CReal) (CReal.neg_le_neg ha1)
+    rwa [← CReal.sub_eq_add_neg, ← CReal.sub_eq_add_neg, h1] at h2
+  have hpa : (0 : CReal) < 1 + a :=
+    ⟨CReal.le_trans hhalf_pos.1 h1pa_ge,
+     fun h0 => hhalf_pos.2 (CReal.le_antisymm hhalf_pos.1 (h0 ▸ h1pa_ge))⟩
+  have hpb : (0 : CReal) < 1 + b :=
+    ⟨CReal.le_trans hhalf_pos.1 h1pb_ge,
+     fun h0 => hhalf_pos.2 (CReal.le_antisymm hhalf_pos.1 (h0 ▸ h1pb_ge))⟩
+  have hfa_bnd : -CReal.ofRat 3 ≤ (1 - a) / (1 + a) ∧ (1 - a) / (1 + a) ≤ CReal.ofRat 3 := by
+    have hinv := rt_creal_inv_pos hpa
+    have hlo : (0 : CReal) ≤ (1 - a) / (1 + a) := by
+      rw [CReal.div_eq_mul_inv]; exact CReal.mul_nonneg (CReal.le_trans hhalf_pos.1 h1ma_ge) hinv.1
+    have hhi : (1 - a) / (1 + a) ≤ CReal.ofRat 3 := by
+      have h32 : CReal.ofRat (3 / 2) ≤ CReal.ofRat 3 * (1 + a) := by
+        have h := CReal.mul_le_mul_of_nonneg_left h1pa_ge ((CReal.ofRat_le_iff 0 3).mpr (by decide))
+        rwa [← CReal.ofRat_mul, show (3 : Rat) * (1 / 2) = 3 / 2 by grind] at h
+      have h2 := CReal.mul_le_mul_of_nonneg_right (CReal.le_trans h1ma_le h32) hinv.1
+      rwa [CReal.mul_assoc, CReal.mul_inv_cancel hpa.2.symm, CReal.mul_one,
+        ← CReal.div_eq_mul_inv] at h2
+    have h3nn : (0 : CReal) ≤ CReal.ofRat 3 := (CReal.ofRat_le_iff 0 3).mpr (by decide)
+    exact ⟨by grind, hhi⟩
+  have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
+  have hfb_diff : -CReal.ofRat (8 * δ) ≤ (1 - a) / (1 + a) - (1 - b) / (1 + b) ∧
+      (1 - a) / (1 + a) - (1 - b) / (1 + b) ≤ CReal.ofRat (8 * δ) := by
+    have hden_ge : CReal.ofRat (1 / 4) ≤ (1 + a) * (1 + b) := by
+      have h1 := CReal.mul_le_mul_of_nonneg_left h1pb_ge hhalf_pos.1
+      rw [← CReal.ofRat_mul, show (1 / 2 : Rat) * (1 / 2) = 1 / 4 by grind] at h1
+      exact CReal.le_trans h1 (CReal.mul_le_mul_of_nonneg_right h1pa_ge hpb.1)
+    have hden_pos : (0 : CReal) < (1 + a) * (1 + b) := by
+      have := CReal.mul_lt_mul_of_pos_left hpb hpa; rwa [CReal.mul_zero] at this
+    have hinv := rt_creal_inv_pos hden_pos
+    have hinv_le : ((1 + a) * (1 + b))⁻¹ ≤ CReal.ofRat 4 := by
+      have h1 := CReal.mul_le_mul_of_nonneg_right hden_ge hinv.1
+      rw [CReal.mul_inv_cancel hden_pos.2.symm] at h1
+      have h2 := CReal.mul_le_mul_of_nonneg_left h1 ((CReal.ofRat_le_iff 0 4).mpr (by decide))
+      have h41 : CReal.ofRat 4 * CReal.ofRat (1 / 4) = 1 := by
+        rw [← CReal.ofRat_mul]; congr 1; grind
+      rwa [← CReal.mul_assoc, h41, CReal.one_mul, CReal.mul_one] at h2
+    have hident : (1 - a) / (1 + a) - (1 - b) / (1 + b) =
+        -(CReal.ofRat 2 * (a - b)) * ((1 + a) * (1 + b))⁻¹ := by
+      have hmul : ((1 - a) / (1 + a) - (1 - b) / (1 + b)) * ((1 + a) * (1 + b)) =
+          -(CReal.ofRat 2 * (a - b)) := by
+        rw [CReal.sub_mul, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
+        have h1 : (1 - a) * (1 + a)⁻¹ * ((1 + a) * (1 + b)) = (1 - a) * (1 + b) := by
+          rw [← CReal.mul_assoc, CReal.mul_assoc (1 - a),
+            CReal.inv_mul_cancel hpa.2.symm, CReal.mul_one]
+        have h2 : (1 - b) * (1 + b)⁻¹ * ((1 + a) * (1 + b)) = (1 - b) * (1 + a) := by
+          rw [CReal.mul_comm (1 + a), ← CReal.mul_assoc, CReal.mul_assoc (1 - b),
+            CReal.inv_mul_cancel hpb.2.symm, CReal.mul_one]
+        rw [h1, h2]; grind
+      have h1 := congrArg (· * ((1 + a) * (1 + b))⁻¹) hmul
+      rwa [CReal.mul_assoc, CReal.mul_inv_cancel hden_pos.2.symm, CReal.mul_one] at h1
+    rw [hident]
+    have h2ab1 : -CReal.ofRat (2 * δ) ≤ -(CReal.ofRat 2 * (a - b)) := by
+      have h := CReal.mul_le_mul_of_nonneg_left hxy.2 h2nn
+      rw [← CReal.ofRat_mul] at h; exact CReal.neg_le_neg h
+    have h2ab2 : -(CReal.ofRat 2 * (a - b)) ≤ CReal.ofRat (2 * δ) := by
+      have h := CReal.mul_le_mul_of_nonneg_left hxy.1 h2nn
+      rw [← CReal.ofRat_mul, show (2 : Rat) * -δ = -(2 * δ) by grind, CReal.ofRat_neg] at h
+      have := CReal.neg_le_neg h; rwa [CReal.neg_neg] at this
+    have h4nn : (0 : CReal) ≤ CReal.ofRat 4 := (CReal.ofRat_le_iff 0 4).mpr (by decide)
+    have hm := rt_creal_mul_abs_bound (u := -(CReal.ofRat 2 * (a - b)))
+      (v := ((1 + a) * (1 + b))⁻¹) (Bu := CReal.ofRat (2 * δ)) (Bv := CReal.ofRat 4)
+      ⟨h2ab1, h2ab2⟩
+      ⟨CReal.le_trans (by have := CReal.neg_le_neg h4nn; rwa [CReal.neg_zero] at this)
+        hinv.1, hinv_le⟩
+    rwa [← CReal.ofRat_mul, show (2 * δ) * 4 = 8 * δ by grind] at hm
+  have hexp_diff : -CReal.ofRat (4 * M2 * δ) ≤
+      cExp (CReal.ofRat 2 * cAtanhHalf a) - cExp (CReal.ofRat 2 * cAtanhHalf b) ∧
+      cExp (CReal.ofRat 2 * cAtanhHalf a) - cExp (CReal.ofRat 2 * cAtanhHalf b) ≤
+        CReal.ofRat (4 * M2 * δ) := by
+    have h2bnd : ∀ t : CReal, CReal.ofRat (-(1 / 2)) ≤ t → t ≤ CReal.ofRat (1 / 2) →
+        CReal.ofRat (-((2 : Nat) : Rat)) ≤ CReal.ofRat 2 * cAtanhHalf t ∧
+        CReal.ofRat 2 * cAtanhHalf t ≤ CReal.ofRat ((2 : Nat) : Rat) := fun t ht1 ht2 => by
+      have htB := rt_cAtanhHalf_bnd hR ht1 ht2
+      have h1 := CReal.mul_le_mul_of_nonneg_left htB.1 h2nn
+      have h2 := CReal.mul_le_mul_of_nonneg_left htB.2 h2nn
+      rw [← CReal.ofRat_mul] at h1
+      rw [CReal.ofRat_one, CReal.mul_one] at h2
+      change CReal.ofRat (-2) ≤ _ ∧ _ ≤ CReal.ofRat 2
+      exact ⟨by rwa [show (2 : Rat) * -1 = -2 by grind] at h1, h2⟩
+    have hl1 := hR.cAtanhHalf_lip hδ hxy
+    have h2d1 : CReal.ofRat (-(4 * δ)) ≤
+        CReal.ofRat 2 * cAtanhHalf a - CReal.ofRat 2 * cAtanhHalf b := by
+      have h := CReal.mul_le_mul_of_nonneg_left hl1.1 h2nn
+      rwa [← CReal.ofRat_mul, show (2 : Rat) * -(2 * δ) = -(4 * δ) by grind, CReal.mul_sub] at h
+    have h2d2 : CReal.ofRat 2 * cAtanhHalf a - CReal.ofRat 2 * cAtanhHalf b ≤
+        CReal.ofRat (4 * δ) := by
+      have h := CReal.mul_le_mul_of_nonneg_left hl1.2 h2nn
+      rwa [← CReal.ofRat_mul, show (2 : Rat) * (2 * δ) = 4 * δ by grind, CReal.mul_sub] at h
+    have hlip := hR.cExp_lip 2 (by decide) (δ := 4 * δ) (by grind)
+      (h2bnd a ha1 ha2) (h2bnd b hb1 hb2) ⟨h2d1, h2d2⟩
+    dsimp only at hlip; rw [← hM2def, show M2 * (4 * δ) = 4 * M2 * δ by grind] at hlip
+    exact ⟨by rw [← CReal.ofRat_neg]; exact hlip.1, hlip.2⟩
+  have hexpB := rt_cExp_two_cAtanhHalf_bnd hR hb1 hb2
+  have hmul := rt_creal_mul_sub_lip hfa_bnd ⟨by grind, hexpB.2⟩ hfb_diff hexp_diff
+  have heq : CReal.ofRat 3 * CReal.ofRat (4 * M2 * δ) + CReal.ofRat 9 * CReal.ofRat (8 * δ) =
+      CReal.ofRat ((3 * (4 * M2) + 9 * 8) * δ) := by
+    rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← CReal.ofRat_add]; congr 1; grind
+  dsimp only [rtAtanhG]; rw [heq] at hmul
+  exact ⟨by rw [CReal.ofRat_neg]; exact hmul.1, hmul.2⟩
+
 public theorem rt_cExp_two_cAtanhHalf (hR : RealRefSpec) {u : CReal}
     (h1 : CReal.ofRat (-(1 / 2)) ≤ u) (h2 : u ≤ CReal.ofRat (1 / 2)) :
     cExp (CReal.ofRat 2 * cAtanhHalf u) = (1 + u) / (1 - u) := by
-  let G : CReal → CReal := fun t => ((1 - t) / (1 + t)) * cExp (CReal.ofRat 2 * cAtanhHalf t)
-  have hG0 : G 0 = 1 := by
-    dsimp only [G]; rw [rt_cAtanhHalf_zero hR, CReal.mul_zero, rt_cExp_zero hR]; grind
-  have hAtanhBnd : ∀ t : CReal, CReal.ofRat (-(1 / 2)) ≤ t → t ≤ CReal.ofRat (1 / 2) →
-      CReal.ofRat (-1) ≤ cAtanhHalf t ∧ cAtanhHalf t ≤ CReal.ofRat 1 := by
-    intro t ht1 ht2
-    have h := hR.cAtanhHalf_lip (x := t) (y := 0) (δ := 1 / 2) (by grind) ⟨by grind, by grind⟩
-    rw [rt_cAtanhHalf_zero hR, CReal.sub_zero] at h
-    exact ⟨by have := h.1; grind, by have := h.2; grind⟩
-  have hExpBnd : ∀ t : CReal, CReal.ofRat (-(1 / 2)) ≤ t → t ≤ CReal.ofRat (1 / 2) →
-      (0 : CReal) ≤ cExp (CReal.ofRat 2 * cAtanhHalf t) ∧
-      cExp (CReal.ofRat 2 * cAtanhHalf t) ≤ CReal.ofRat 9 := by
-    intro t ht1 ht2
-    have ha := hAtanhBnd t ht1 ht2
-    have hle2 : CReal.ofRat 2 * cAtanhHalf t ≤ CReal.ofRat ((2 : Nat) : Rat) := by
-      have h1 := CReal.mul_le_mul_of_nonneg_left ha.2 ((CReal.ofRat_le_iff 0 2).mpr (by decide))
-      rwa [CReal.ofRat_one, CReal.mul_one] at h1
-    have h3 := rt_cExp_nat_le_pow3 hR 2
-    have h9 : (3 : Rat) ^ 2 = 9 := by decide
-    rw [h9] at h3
-    exact ⟨(rt_cExp_pos hR _).1, CReal.le_trans (rt_cExp_mono hR hle2) h3⟩
-  have hquad : ∀ a b : Rat, -(1 / 2 : Rat) ≤ a → a ≤ b → b ≤ 1 / 2 →
-      CReal.ofRat (-(200000 * (b - a) * (b - a))) ≤ G (CReal.ofRat b) - G (CReal.ofRat a) ∧
-      G (CReal.ofRat b) - G (CReal.ofRat a) ≤ CReal.ofRat (200000 * (b - a) * (b - a)) := by
-    intro a b ha1 hab hb2
-    have ha : a.abs ≤ 1 / 2 := rt_rat_abs_le_iff.mpr ⟨ha1, by grind⟩
-    have hb : b.abs ≤ 1 / 2 := rt_rat_abs_le_iff.mpr ⟨by grind, hb2⟩
-    let h : Rat := b - a
-    have hh0 : 0 ≤ h := by dsimp only [h]; grind
-    have hh1 : h ≤ 1 := by dsimp only [h]; grind
-    let Δ : CReal := CReal.ofRat 2 * (cAtanhHalf (CReal.ofRat b) - cAtanhHalf (CReal.ofRat a))
-    have hΔlip : CReal.ofRat (-(4 * h)) ≤ Δ ∧ Δ ≤ CReal.ofRat (4 * h) := by
-      have hl := hR.cAtanhHalf_lip (x := CReal.ofRat b) (y := CReal.ofRat a) (δ := h) hh0
-        ⟨by dsimp only [h]; grind, by dsimp only [h]; grind⟩
-      have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
-      have h1 := CReal.mul_le_mul_of_nonneg_left hl.1 h2nn
-      have h2 := CReal.mul_le_mul_of_nonneg_left hl.2 h2nn
-      rw [← CReal.ofRat_mul] at h1 h2
-      have he1 : 2 * -(2 * h) = -(4 * h) := by grind
-      have he2 : 2 * (2 * h) = 4 * h := by grind
-      rw [he1] at h1; rw [he2] at h2; exact ⟨h1, h2⟩
-    have hΔ4 : CReal.ofRat (-((4 : Nat) : Rat)) ≤ Δ ∧ Δ ≤ CReal.ofRat ((4 : Nat) : Rat) := by
-      have h4cast : ((4 : Nat) : Rat) = 4 := rfl
-      rw [h4cast]
-      have := (CReal.ofRat_le_iff (4 * h) 4).mpr (by grind)
-      have := (CReal.ofRat_le_iff (-4) (-(4 * h))).mpr (by grind)
-      exact ⟨CReal.le_trans this hΔlip.1, CReal.le_trans hΔlip.2 ‹_›⟩
-    have hExpQ := rt_cExp_quad_err hR (B := 4) (by decide) hΔ4
-    have h81 : (3 : Rat) ^ 4 = 81 := by decide
-    rw [h81] at hExpQ
-    have hΔsq : Δ * Δ ≤ CReal.ofRat (16 * h * h) := by
-      have hm := rt_creal_mul_abs_bound (u := Δ) (v := Δ) (Bu := CReal.ofRat (4 * h))
-        (Bv := CReal.ofRat (4 * h)) ⟨by rw [← CReal.ofRat_neg]; exact hΔlip.1, hΔlip.2⟩
-        ⟨by rw [← CReal.ofRat_neg]; exact hΔlip.1, hΔlip.2⟩
-      have heq : CReal.ofRat (4 * h) * CReal.ofRat (4 * h) = CReal.ofRat (16 * h * h) := by
-        rw [← CReal.ofRat_mul]; congr 1; grind
-      rw [heq] at hm; exact hm.2
-    have hExpΔ : CReal.ofRat (-(1296 * h * h)) ≤ cExp Δ - (1 + Δ) ∧
-        cExp Δ - (1 + Δ) ≤ CReal.ofRat (1296 * h * h) := by
-      have h1 := CReal.mul_le_mul_of_nonneg_left hΔsq (by grind : (0 : CReal) ≤ CReal.ofRat 81)
-      have heq : CReal.ofRat 81 * CReal.ofRat (16 * h * h) = CReal.ofRat (1296 * h * h) := by
-        rw [← CReal.ofRat_mul]; congr 1; grind
-      rw [heq] at h1; exact ⟨by grind, by grind⟩
-    have hInc := rt_cAtanhHalf_inc_quad hR ha hb hab
-    let d : Rat := 2 * h / (1 - a * a)
-    have hΔd : CReal.ofRat (-(4 * h * h)) ≤ Δ - CReal.ofRat d ∧
-        Δ - CReal.ofRat d ≤ CReal.ofRat (4 * h * h) := by
-      have hd_eq : CReal.ofRat d = CReal.ofRat 2 * CReal.ofRat ((b - a) / (1 - a * a)) := by
-        rw [← CReal.ofRat_mul]; congr 1; dsimp only [d, h]; rw [Rat.div_def, Rat.div_def]; grind
-      have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
-      have h1 := CReal.mul_le_mul_of_nonneg_left hInc.1 h2nn
-      have h2 := CReal.mul_le_mul_of_nonneg_left hInc.2 h2nn
-      rw [← CReal.ofRat_mul] at h1 h2
-      have he1 : 2 * -(2 * (b - a) * (b - a)) = -(4 * h * h) := by dsimp only [h]; grind
-      have he2 : 2 * (2 * (b - a) * (b - a)) = 4 * h * h := by dsimp only [h]; grind
-      have hsub : CReal.ofRat 2 * ((cAtanhHalf (CReal.ofRat b) - cAtanhHalf (CReal.ofRat a)) -
-          CReal.ofRat ((b - a) / (1 - a * a))) = Δ - CReal.ofRat d := by
-        dsimp only [Δ]; rw [hd_eq]; grind
-      rw [he1, hsub] at h1; rw [he2, hsub] at h2; exact ⟨h1, h2⟩
-    let e2 : CReal := cExp Δ - (1 + CReal.ofRat d)
-    have he2 : -CReal.ofRat (1300 * h * h) ≤ e2 ∧ e2 ≤ CReal.ofRat (1300 * h * h) := by
-      have hsplit : e2 = (cExp Δ - (1 + Δ)) + (Δ - CReal.ofRat d) := by dsimp only [e2]; grind
-      have hsum : CReal.ofRat (1296 * h * h) + CReal.ofRat (4 * h * h) =
-          CReal.ofRat (1300 * h * h) := by rw [← CReal.ofRat_add]; congr 1; grind
-      have hn1 : CReal.ofRat (-(1296 * h * h)) + CReal.ofRat (-(4 * h * h)) =
-          -CReal.ofRat (1300 * h * h) := by
-        rw [← CReal.ofRat_add, ← CReal.ofRat_neg]; congr 1; grind
-      rw [hsplit]
-      exact ⟨by rw [← hn1]; exact CReal.le_trans (CReal.add_le_add_right _ hExpΔ.1)
-                  (CReal.add_le_add_left _ hΔd.1),
-             by rw [← hsum]; exact CReal.le_trans (CReal.add_le_add_right _ hExpΔ.2)
-                  (CReal.add_le_add_left _ hΔd.2)⟩
-    have h1pa : (1 / 2 : Rat) ≤ 1 + a := by grind
-    have h1ma : (1 / 2 : Rat) ≤ 1 - a := by grind
-    have h1pb : (1 / 2 : Rat) ≤ 1 + b := by grind
-    have h1ma2 : (3 / 4 : Rat) ≤ 1 - a * a := by
-      have : a * a ≤ 1 / 4 := by
-        have hm := Rat.mul_le_mul_of_nonneg_left ha (Rat.abs_nonneg (x := a))
-        have hm2 := Rat.mul_le_mul_of_nonneg_right ha (show (0 : Rat) ≤ 1 / 2 by grind)
-        have ha2 : 0 ≤ a * a := by
-          by_cases h0 : 0 ≤ a
-          · exact Rat.mul_nonneg h0 h0
-          · have := Rat.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -a by grind); grind
-        rw [← rt_rat_abs_mul, Rat.abs_of_nonneg ha2] at hm; grind
-      grind
-    have hd_bnd : 0 ≤ d ∧ d ≤ 3 * h := by
-      dsimp only [d]
-      have hpos : 0 < 1 - a * a := by grind
-      have hnn : 0 ≤ 2 * h / (1 - a * a) := by
-        rw [Rat.div_def]; exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hpos))
-      have hle : 2 * h / (1 - a * a) ≤ 2 * h / (3 / 4 : Rat) :=
-        rt_rat_div_le_div_left (by grind) (show (0 : Rat) < 3 / 4 by grind) h1ma2
-      have h34 : 2 * h / (3 / 4 : Rat) = (8 / 3 : Rat) * h := by rw [Rat.div_def]; grind
-      rw [h34] at hle; exact ⟨hnn, by grind⟩
-    let e1 : Rat := 2 * h * h / ((1 - a) * (1 + a) * (1 + b))
-    have he1_bnd : 0 ≤ e1 ∧ e1 ≤ 16 * h * h := by
-      dsimp only [e1]
-      have hden : (1 / 8 : Rat) ≤ (1 - a) * (1 + a) * (1 + b) := by
-        have h12 : (1 / 4 : Rat) ≤ (1 - a) * (1 + a) := by
-          have := Rat.mul_le_mul_of_nonneg_left h1pa (show (0 : Rat) ≤ 1 / 2 by grind)
-          have := Rat.mul_le_mul_of_nonneg_right h1ma (by grind : (0 : Rat) ≤ 1 + a); grind
-        have := Rat.mul_le_mul_of_nonneg_left h1pb (show (0 : Rat) ≤ 1 / 4 by grind)
-        have := Rat.mul_le_mul_of_nonneg_right h12 (by grind : (0 : Rat) ≤ 1 + b); grind
-      have hpos : 0 < (1 - a) * (1 + a) * (1 + b) := by grind
-      have hnn : 0 ≤ 2 * h * h := Rat.mul_nonneg (by grind) hh0
-      have hle : 2 * h * h / ((1 - a) * (1 + a) * (1 + b)) ≤ 2 * h * h / (1 / 8 : Rat) :=
-        rt_rat_div_le_div_left hnn (show (0 : Rat) < 1 / 8 by grind) hden
-      have h18 : 2 * h * h / (1 / 8 : Rat) = 16 * h * h := by rw [Rat.div_def]; grind
-      rw [h18] at hle
-      exact ⟨(by rw [Rat.div_def]; exact Rat.mul_nonneg hnn (Rat.le_of_lt (Rat.inv_pos.mpr hpos))),
-        hle⟩
-    have hfrac : (1 - b) / (1 + b) = ((1 - a) / (1 + a)) * (1 - d + e1) := by
-      dsimp only [d, e1, h]
-      have hne1 : 1 - a ≠ 0 := by grind
-      have hne2 : 1 + a ≠ 0 := by grind
-      have hne3 : 1 + b ≠ 0 := by grind
-      have hne4 : 1 - a * a ≠ 0 := by grind
-      have hfac : (1 - a) * (1 + a) = 1 - a * a := by grind
-      rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def]
-      have hc1 := Rat.mul_inv_cancel (1 - a) hne1
-      have hc2 := Rat.mul_inv_cancel (1 + a) hne2
-      have hc3 := Rat.mul_inv_cancel (1 + b) hne3
-      have hc4 := Rat.mul_inv_cancel (1 - a * a) hne4
-      have hinv : ((1 - a) * (1 + a) * (1 + b))⁻¹ = (1 - a * a)⁻¹ * (1 + b)⁻¹ := by
-        rw [hfac, Rat.inv_mul_rev]; grind
-      rw [hinv]; grind
-    have hGdiff : G (CReal.ofRat b) - G (CReal.ofRat a) =
-        CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) *
-          ((CReal.ofRat (1 - d + e1)) * cExp Δ - 1) := by
-      dsimp only [G]
-      have hexp_eq : cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat b)) =
-          cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) * cExp Δ := by
-        rw [← rt_cExp_add hR]; congr 1; dsimp only [Δ]; grind
-      rw [hexp_eq]
-      have hfb : (1 - CReal.ofRat b) / (1 + CReal.ofRat b) = CReal.ofRat ((1 - b) / (1 + b)) := by
-        rw [CReal.ofRat_div]; grind
-      have hfa : (1 - CReal.ofRat a) / (1 + CReal.ofRat a) = CReal.ofRat ((1 - a) / (1 + a)) := by
-        rw [CReal.ofRat_div]; grind
-      rw [hfb, hfa, hfrac, CReal.ofRat_mul]; grind
-    rw [hGdiff]
-    have hcore_eq : CReal.ofRat (1 - d + e1) * cExp Δ - 1 =
-        CReal.ofRat (-(d * d)) + CReal.ofRat e1 * cExp Δ + CReal.ofRat (1 - d) * e2 := by
-      have hce : cExp Δ = 1 + CReal.ofRat d + e2 := by dsimp only [e2]; grind
-      rw [CReal.ofRat_add, CReal.ofRat_sub, CReal.ofRat_one, CReal.ofRat_neg, CReal.ofRat_mul]
-      conv => lhs; rw [hce]
-      grind
-    have hcExpΔ_bnd : -CReal.ofRat 81 ≤ cExp Δ ∧ cExp Δ ≤ CReal.ofRat 81 := by
-      have hpos := (rt_cExp_pos hR Δ).1
-      have hle := CReal.le_trans (rt_cExp_mono hR hΔ4.2) (rt_cExp_nat_le_pow3 hR 4)
-      rw [h81] at hle; exact ⟨by grind, hle⟩
-    have hm1 := rt_creal_mul_abs_bound (u := CReal.ofRat e1) (v := cExp Δ)
-      (Bu := CReal.ofRat (16 * h * h)) (Bv := CReal.ofRat 81)
-      ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
-       (CReal.ofRat_le_iff _ _).mpr he1_bnd.2⟩ hcExpΔ_bnd
-    have hm2 := rt_creal_mul_abs_bound (u := CReal.ofRat (1 - d)) (v := e2)
-      (Bu := CReal.ofRat 4) (Bv := CReal.ofRat (1300 * h * h))
-      ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
-       (CReal.ofRat_le_iff _ _).mpr (by grind)⟩ he2
-    have hdsq : 0 ≤ d * d ∧ d * d ≤ 9 * h * h := by
-      have h1 := Rat.mul_le_mul_of_nonneg_left hd_bnd.2 hd_bnd.1
-      have h2 := Rat.mul_le_mul_of_nonneg_right hd_bnd.2 (by grind : 0 ≤ 3 * h)
-      exact ⟨Rat.mul_nonneg hd_bnd.1 hd_bnd.1, by grind⟩
-    have hcore : -CReal.ofRat (7000 * h * h) ≤ CReal.ofRat (1 - d + e1) * cExp Δ - 1 ∧
-        CReal.ofRat (1 - d + e1) * cExp Δ - 1 ≤ CReal.ofRat (7000 * h * h) := by
-      rw [hcore_eq]
-      have hdd : -CReal.ofRat (9 * h * h) ≤ CReal.ofRat (-(d * d)) ∧
-          CReal.ofRat (-(d * d)) ≤ CReal.ofRat (9 * h * h) :=
-        ⟨by rw [← CReal.ofRat_neg]; exact (CReal.ofRat_le_iff _ _).mpr (by grind),
-         (CReal.ofRat_le_iff _ _).mpr (by grind)⟩
-      have hnn := Rat.mul_nonneg hh0 hh0
-      have hsum_le : CReal.ofRat (9 * h * h) + CReal.ofRat (16 * h * h) * CReal.ofRat 81 +
-          CReal.ofRat 4 * CReal.ofRat (1300 * h * h) ≤ CReal.ofRat (7000 * h * h) := by
-        rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← CReal.ofRat_add, ← CReal.ofRat_add]
-        exact (CReal.ofRat_le_iff _ _).mpr (by grind)
-      exact ⟨by grind, by grind⟩
-    have hfac_bnd : (0 : CReal) ≤ CReal.ofRat ((1 - a) / (1 + a)) *
-        cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ∧
-        CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ≤
-          CReal.ofRat 27 := by
-      have hq : 0 ≤ (1 - a) / (1 + a) ∧ (1 - a) / (1 + a) ≤ 3 := by
-        have hpos : 0 < 1 + a := by grind
-        have hle := Rat.le_trans
-          (rt_rat_div_le_div_right (show 1 - a ≤ 3 / 2 by grind) (Rat.le_of_lt hpos))
-          (rt_rat_div_le_div_left (show (0 : Rat) ≤ 3 / 2 by grind)
-            (show (0 : Rat) < 1 / 2 by grind) h1pa)
-        have h3 : (3 / 2 : Rat) / (1 / 2 : Rat) = 3 := by rw [Rat.div_def]; grind
-        rw [h3] at hle
-        have hq_nn : 0 ≤ (1 - a) / (1 + a) := by
-          rw [Rat.div_def]; exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hpos))
-        exact ⟨hq_nn, hle⟩
-      have hexp := hExpBnd (CReal.ofRat a) ((CReal.ofRat_le_iff _ _).mpr ha1)
-        ((CReal.ofRat_le_iff _ _).mpr (by grind))
-      have hq0 : (0 : CReal) ≤ CReal.ofRat ((1 - a) / (1 + a)) := (CReal.ofRat_le_iff 0 _).mpr hq.1
-      have hq3 : CReal.ofRat ((1 - a) / (1 + a)) ≤ CReal.ofRat 3 :=
-        (CReal.ofRat_le_iff _ _).mpr hq.2
-      have hle27 : CReal.ofRat ((1 - a) / (1 + a)) *
-          cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)) ≤ CReal.ofRat 3 * CReal.ofRat 9 :=
-        CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hexp.2 hq0)
-          (CReal.mul_le_mul_of_nonneg_right hq3 (by grind))
-      rw [← CReal.ofRat_mul] at hle27
-      have h27 : (3 : Rat) * 9 = 27 := by grind
-      rw [h27] at hle27
-      exact ⟨CReal.mul_nonneg hq0 hexp.1, hle27⟩
-    have hfinal := rt_creal_mul_abs_bound
-      (u := CReal.ofRat ((1 - a) / (1 + a)) * cExp (CReal.ofRat 2 * cAtanhHalf (CReal.ofRat a)))
-      (v := CReal.ofRat (1 - d + e1) * cExp Δ - 1)
-      (Bu := CReal.ofRat 27) (Bv := CReal.ofRat (7000 * h * h))
-      ⟨by grind, hfac_bnd.2⟩ hcore
-    have hle200 : CReal.ofRat 27 * CReal.ofRat (7000 * h * h) ≤
-        CReal.ofRat (200000 * h * h) := by
-      rw [← CReal.ofRat_mul]; exact (CReal.ofRat_le_iff _ _).mpr (by
-        have := Rat.mul_nonneg hh0 hh0; grind)
-    exact ⟨by grind, by grind⟩
-  have hGrat : ∀ q : Rat, -(1 / 2 : Rat) ≤ q → q ≤ 1 / 2 → G (CReal.ofRat q) = 1 := by
+  have hG0 : rtAtanhG 0 = 1 := by
+    dsimp only [rtAtanhG]; rw [rt_cAtanhHalf_zero hR, CReal.mul_zero, rt_cExp_zero hR]; grind
+  have hGrat : ∀ q : Rat, -(1 / 2 : Rat) ≤ q → q ≤ 1 / 2 → rtAtanhG (CReal.ofRat q) = 1 := by
     intro q hq1 hq2
-    have hq := rt_const_of_quad_inc (F := G) (lo := -(1 / 2)) (hi := 1 / 2) (C := 200000)
-      (by decide) hquad hq1 hq2
-    have h0 := rt_const_of_quad_inc (F := G) (lo := -(1 / 2)) (hi := 1 / 2) (C := 200000)
-      (by decide) hquad (x := 0) (by grind) (by grind)
+    have hq := rt_const_of_quad_inc (F := rtAtanhG) (lo := -(1 / 2)) (hi := 1 / 2) (C := 200000)
+      (by decide) (fun a b ha hab hb => rtAtanhG_quad hR ha hab hb) hq1 hq2
+    have h0 := rt_const_of_quad_inc (F := rtAtanhG) (lo := -(1 / 2)) (hi := 1 / 2) (C := 200000)
+      (by decide) (fun a b ha hab hb => rtAtanhG_quad hR ha hab hb) (x := 0) (by grind) (by grind)
     rw [hq, ← h0]; exact hG0
   obtain ⟨M2, hM2def⟩ : ∃ M : Rat, M = ((4 * (2 * 2) ^ (2 * 2) : Nat) : Rat) := ⟨_, rfl⟩
   have hM2nn : 0 ≤ M2 := by rw [hM2def]; exact Rat.natCast_nonneg
-  have hGlip : ∀ a b : CReal, ∀ δ : Rat, 0 ≤ δ →
-      CReal.ofRat (-(1 / 2)) ≤ a → a ≤ CReal.ofRat (1 / 2) →
-      CReal.ofRat (-(1 / 2)) ≤ b → b ≤ CReal.ofRat (1 / 2) →
-      CReal.ofRat (-δ) ≤ a - b ∧ a - b ≤ CReal.ofRat δ →
-      CReal.ofRat (-((3 * (4 * M2) + 9 * 8) * δ)) ≤ G a - G b ∧
-      G a - G b ≤ CReal.ofRat ((3 * (4 * M2) + 9 * 8) * δ) := by
-    intro a b δ hδ ha1 ha2 hb1 hb2 hxy
-    have hhalf_pos : (0 : CReal) < CReal.ofRat (1 / 2) :=
-      (CReal.ofRat_lt_iff 0 (1 / 2)).mpr (by grind)
-    have h1pa_ge : CReal.ofRat (1 / 2) ≤ 1 + a := by
-      have h1 : (1 : CReal) + CReal.ofRat (-(1 / 2)) = CReal.ofRat (1 / 2) := by
-        rw [← CReal.ofRat_one, ← CReal.ofRat_add]; congr 1; grind
-      have h2 := CReal.add_le_add_left (1 : CReal) ha1; rwa [h1] at h2
-    have h1pb_ge : CReal.ofRat (1 / 2) ≤ 1 + b := by
-      have h1 : (1 : CReal) + CReal.ofRat (-(1 / 2)) = CReal.ofRat (1 / 2) := by
-        rw [← CReal.ofRat_one, ← CReal.ofRat_add]; congr 1; grind
-      have h2 := CReal.add_le_add_left (1 : CReal) hb1; rwa [h1] at h2
-    have h1ma_ge : CReal.ofRat (1 / 2) ≤ 1 - a := by
-      have h1 : (1 : CReal) - CReal.ofRat (1 / 2) = CReal.ofRat (1 / 2) := by
-        rw [← CReal.ofRat_one, ← CReal.ofRat_sub]; congr 1; grind
-      have h2 := CReal.add_le_add_left (1 : CReal) (CReal.neg_le_neg ha2)
-      rw [← CReal.sub_eq_add_neg, ← CReal.sub_eq_add_neg, h1] at h2; exact h2
-    have h1ma_le : 1 - a ≤ CReal.ofRat (3 / 2) := by
-      have h1 : (1 : CReal) - CReal.ofRat (-(1 / 2)) = CReal.ofRat (3 / 2) := by
-        rw [← CReal.ofRat_one, ← CReal.ofRat_sub]; congr 1; grind
-      have h2 := CReal.add_le_add_left (1 : CReal) (CReal.neg_le_neg ha1)
-      rw [← CReal.sub_eq_add_neg, ← CReal.sub_eq_add_neg, h1] at h2; exact h2
-    have hpa : (0 : CReal) < 1 + a :=
-      ⟨CReal.le_trans hhalf_pos.1 h1pa_ge,
-       fun h0 => hhalf_pos.2 (CReal.le_antisymm hhalf_pos.1 (h0 ▸ h1pa_ge))⟩
-    have hpb : (0 : CReal) < 1 + b :=
-      ⟨CReal.le_trans hhalf_pos.1 h1pb_ge,
-       fun h0 => hhalf_pos.2 (CReal.le_antisymm hhalf_pos.1 (h0 ▸ h1pb_ge))⟩
-    have hfa_bnd : -CReal.ofRat 3 ≤ (1 - a) / (1 + a) ∧ (1 - a) / (1 + a) ≤ CReal.ofRat 3 := by
-      have hinv := rt_creal_inv_pos hpa
-      have hlo : (0 : CReal) ≤ (1 - a) / (1 + a) := by
-        rw [CReal.div_eq_mul_inv]
-        exact CReal.mul_nonneg (CReal.le_trans hhalf_pos.1 h1ma_ge) hinv.1
-      have hhi : (1 - a) / (1 + a) ≤ CReal.ofRat 3 := by
-        have h32 : CReal.ofRat (3 / 2) ≤ CReal.ofRat 3 * (1 + a) := by
-          have h := CReal.mul_le_mul_of_nonneg_left h1pa_ge
-            ((CReal.ofRat_le_iff 0 3).mpr (by decide))
-          rw [← CReal.ofRat_mul] at h
-          have heq : (3 : Rat) * (1 / 2) = 3 / 2 := by grind
-          rwa [heq] at h
-        have h2 := CReal.mul_le_mul_of_nonneg_right (CReal.le_trans h1ma_le h32) hinv.1
-        rw [CReal.mul_assoc, CReal.mul_inv_cancel hpa.2.symm, CReal.mul_one,
-          ← CReal.div_eq_mul_inv] at h2
-        exact h2
-      have h3nn : (0 : CReal) ≤ CReal.ofRat 3 := (CReal.ofRat_le_iff 0 3).mpr (by decide)
-      exact ⟨by grind, hhi⟩
-    have hfb_diff : -CReal.ofRat (8 * δ) ≤ (1 - a) / (1 + a) - (1 - b) / (1 + b) ∧
-        (1 - a) / (1 + a) - (1 - b) / (1 + b) ≤ CReal.ofRat (8 * δ) := by
-      have hpa_ne : 1 + a ≠ 0 := hpa.2.symm
-      have hpb_ne : 1 + b ≠ 0 := hpb.2.symm
-      have hden_ge : CReal.ofRat (1 / 4) ≤ (1 + a) * (1 + b) := by
-        have h1 := CReal.mul_le_mul_of_nonneg_left h1pb_ge hhalf_pos.1
-        have h2 := CReal.mul_le_mul_of_nonneg_right h1pa_ge hpb.1
-        have h14 : CReal.ofRat (1 / 2) * CReal.ofRat (1 / 2) = CReal.ofRat (1 / 4) := by
-          rw [← CReal.ofRat_mul]; congr 1; grind
-        rw [h14] at h1; exact CReal.le_trans h1 h2
-      have hden_pos : (0 : CReal) < (1 + a) * (1 + b) := by
-        have := CReal.mul_lt_mul_of_pos_left hpb hpa; rwa [CReal.mul_zero] at this
-      have hinv := rt_creal_inv_pos hden_pos
-      have hinv_le : ((1 + a) * (1 + b))⁻¹ ≤ CReal.ofRat 4 := by
-        have h1 := CReal.mul_le_mul_of_nonneg_right hden_ge hinv.1
-        rw [CReal.mul_inv_cancel hden_pos.2.symm] at h1
-        have h2 := CReal.mul_le_mul_of_nonneg_left h1 ((CReal.ofRat_le_iff 0 4).mpr (by decide))
-        have h41 : CReal.ofRat 4 * CReal.ofRat (1 / 4) = 1 := by
-          rw [← CReal.ofRat_mul]; congr 1; grind
-        rw [← CReal.mul_assoc, h41, CReal.one_mul, CReal.mul_one] at h2; exact h2
-      have hident : (1 - a) / (1 + a) - (1 - b) / (1 + b) =
-          -(CReal.ofRat 2 * (a - b)) * ((1 + a) * (1 + b))⁻¹ := by
-        have hmul : ((1 - a) / (1 + a) - (1 - b) / (1 + b)) * ((1 + a) * (1 + b)) =
-            -(CReal.ofRat 2 * (a - b)) := by
-          rw [CReal.sub_mul, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
-          have h1 : (1 - a) * (1 + a)⁻¹ * ((1 + a) * (1 + b)) = (1 - a) * (1 + b) := by
-            rw [← CReal.mul_assoc, CReal.mul_assoc (1 - a),
-              CReal.inv_mul_cancel hpa_ne, CReal.mul_one]
-          have h2 : (1 - b) * (1 + b)⁻¹ * ((1 + a) * (1 + b)) = (1 - b) * (1 + a) := by
-            rw [CReal.mul_comm (1 + a), ← CReal.mul_assoc, CReal.mul_assoc (1 - b),
-              CReal.inv_mul_cancel hpb_ne, CReal.mul_one]
-          rw [h1, h2]; grind
-        have h1 := congrArg (· * ((1 + a) * (1 + b))⁻¹) hmul
-        rw [CReal.mul_assoc, CReal.mul_inv_cancel hden_pos.2.symm, CReal.mul_one] at h1
-        exact h1
-      rw [hident]
-      have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
-      have h2ab1 : -CReal.ofRat (2 * δ) ≤ -(CReal.ofRat 2 * (a - b)) := by
-        have h := CReal.mul_le_mul_of_nonneg_left hxy.2 h2nn
-        rw [← CReal.ofRat_mul] at h; exact CReal.neg_le_neg h
-      have h2ab2 : -(CReal.ofRat 2 * (a - b)) ≤ CReal.ofRat (2 * δ) := by
-        have h := CReal.mul_le_mul_of_nonneg_left hxy.1 h2nn
-        rw [← CReal.ofRat_mul, show (2 : Rat) * -δ = -(2 * δ) by grind, CReal.ofRat_neg] at h
-        have := CReal.neg_le_neg h; rwa [CReal.neg_neg] at this
-      have h4nn : (0 : CReal) ≤ CReal.ofRat 4 := (CReal.ofRat_le_iff 0 4).mpr (by decide)
-      have hm := rt_creal_mul_abs_bound (u := -(CReal.ofRat 2 * (a - b)))
-        (v := ((1 + a) * (1 + b))⁻¹) (Bu := CReal.ofRat (2 * δ)) (Bv := CReal.ofRat 4)
-        ⟨h2ab1, h2ab2⟩
-        ⟨CReal.le_trans (by have := CReal.neg_le_neg h4nn; rwa [CReal.neg_zero] at this)
-          hinv.1, hinv_le⟩
-      have heq : CReal.ofRat (2 * δ) * CReal.ofRat 4 = CReal.ofRat (8 * δ) := by
-        rw [← CReal.ofRat_mul]; congr 1; grind
-      rw [heq] at hm; exact hm
-    have hexp_diff : -CReal.ofRat (4 * M2 * δ) ≤
-        cExp (CReal.ofRat 2 * cAtanhHalf a) - cExp (CReal.ofRat 2 * cAtanhHalf b) ∧
-        cExp (CReal.ofRat 2 * cAtanhHalf a) - cExp (CReal.ofRat 2 * cAtanhHalf b) ≤
-          CReal.ofRat (4 * M2 * δ) := by
-      have haB := hAtanhBnd a ha1 ha2; have hbB := hAtanhBnd b hb1 hb2
-      have hl1 := hR.cAtanhHalf_lip hδ hxy
-      have h2nn : (0 : CReal) ≤ CReal.ofRat 2 := (CReal.ofRat_le_iff 0 2).mpr (by decide)
-      have h2cast : ((2 : Nat) : Rat) = 2 := rfl
-      have h2a1 : CReal.ofRat (-((2 : Nat) : Rat)) ≤ CReal.ofRat 2 * cAtanhHalf a := by
-        have h := CReal.mul_le_mul_of_nonneg_left haB.1 h2nn
-        rw [← CReal.ofRat_mul] at h; rw [h2cast]; simpa [show (2 : Rat) * -1 = -2 by grind] using h
-      have h2a2 : CReal.ofRat 2 * cAtanhHalf a ≤ CReal.ofRat ((2 : Nat) : Rat) := by
-        have h := CReal.mul_le_mul_of_nonneg_left haB.2 h2nn
-        rwa [CReal.ofRat_one, CReal.mul_one] at h
-      have h2b1 : CReal.ofRat (-((2 : Nat) : Rat)) ≤ CReal.ofRat 2 * cAtanhHalf b := by
-        have h := CReal.mul_le_mul_of_nonneg_left hbB.1 h2nn
-        rw [← CReal.ofRat_mul] at h; rw [h2cast]; simpa [show (2 : Rat) * -1 = -2 by grind] using h
-      have h2b2 : CReal.ofRat 2 * cAtanhHalf b ≤ CReal.ofRat ((2 : Nat) : Rat) := by
-        have h := CReal.mul_le_mul_of_nonneg_left hbB.2 h2nn
-        rwa [CReal.ofRat_one, CReal.mul_one] at h
-      have h2d1 : CReal.ofRat (-(4 * δ)) ≤
-          CReal.ofRat 2 * cAtanhHalf a - CReal.ofRat 2 * cAtanhHalf b := by
-        have h := CReal.mul_le_mul_of_nonneg_left hl1.1 h2nn
-        rw [← CReal.ofRat_mul, show (2 : Rat) * -(2 * δ) = -(4 * δ) by grind, CReal.mul_sub] at h
-        exact h
-      have h2d2 : CReal.ofRat 2 * cAtanhHalf a - CReal.ofRat 2 * cAtanhHalf b ≤
-          CReal.ofRat (4 * δ) := by
-        have h := CReal.mul_le_mul_of_nonneg_left hl1.2 h2nn
-        rw [← CReal.ofRat_mul, show (2 : Rat) * (2 * δ) = 4 * δ by grind, CReal.mul_sub] at h
-        exact h
-      have hlip := hR.cExp_lip 2 (by decide) (δ := 4 * δ) (by grind)
-        ⟨h2a1, h2a2⟩ ⟨h2b1, h2b2⟩ ⟨h2d1, h2d2⟩
-      dsimp only at hlip; rw [← hM2def] at hlip
-      have heq : M2 * (4 * δ) = 4 * M2 * δ := by grind
-      rw [heq] at hlip
-      exact ⟨by rw [← CReal.ofRat_neg]; exact hlip.1, hlip.2⟩
-    have hexpB := hExpBnd b hb1 hb2
-    have hmul := rt_creal_mul_sub_lip hfa_bnd ⟨by grind, hexpB.2⟩ hfb_diff hexp_diff
-    have heq : CReal.ofRat 3 * CReal.ofRat (4 * M2 * δ) + CReal.ofRat 9 * CReal.ofRat (8 * δ) =
-        CReal.ofRat ((3 * (4 * M2) + 9 * 8) * δ) := by
-      rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← CReal.ofRat_add]; congr 1; grind
-    dsimp only [G]; rw [heq] at hmul
-    exact ⟨by rw [CReal.ofRat_neg]; exact hmul.1, hmul.2⟩
-  have hGu : G u = 1 :=
-    rt_creal_eq_of_rat_eq_box (f := G) (g := fun _ => 1) (lo := -(1 / 2)) (hi := 1 / 2)
-      (Lf := 3 * (4 * M2) + 9 * 8) (Lg := 0) (by grind) Rat.le_refl hGlip
+  have hGu : rtAtanhG u = 1 :=
+    rt_creal_eq_of_rat_eq_box (f := rtAtanhG) (g := fun _ => 1) (lo := -(1 / 2)) (hi := 1 / 2)
+      (Lf := 3 * (4 * M2) + 9 * 8) (Lg := 0) (by grind) Rat.le_refl
+      (fun a b δ hδ ha1 ha2 hb1 hb2 hxy => rtAtanhG_lip hR hM2def hδ ha1 ha2 hb1 hb2 hxy)
       (fun _ _ _ _ _ _ _ _ _ => by simp [CReal.sub_self]; exact ⟨CReal.le_refl 0, CReal.le_refl 0⟩)
       hGrat h1 h2
-  dsimp only [G] at hGu
+  dsimp only [rtAtanhG] at hGu
   have hne1 : 1 - u ≠ 0 := by grind
   have hne2 : 1 + u ≠ 0 := by grind
   grind
 
 /-! ## 3. Odd/Even Doubling Proof of `cExp cLog2 = 2` -/
 
-private def rtLog1mSeq (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) : RegSeq where
+private noncomputable def rtLog1mSeq (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) : RegSeq where
   approx n := ratSum (fun k => r ^ (k + 1) / ((k + 1 : Nat) : Rat)) n
   regular m n := by
     have hterm : ∀ k : Nat, (r ^ (k + 1) / ((k + 1 : Nat) : Rat)).abs ≤ twoPowInv (k + 1) := by
@@ -811,7 +782,7 @@ private def rtLog1mSeq (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) : RegSeq whe
       have h2 := rt_ratSum_twoPowInv_tail (show n ≤ m by omega)
       have := rt_twoPowInv_nonneg m; grind
 
-private def rtLog1m (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) : CReal :=
+private noncomputable def rtLog1m (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) : CReal :=
   Quotient.mk RegSeq.setoid (rtLog1mSeq r hr0 hr)
 
 private theorem rtLog1m_approx (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) (n : Nat) :
@@ -975,57 +946,102 @@ private theorem rtLog1m_bounds (r : Rat) (hr0 : 0 ≤ r) (hr : r ≤ 1 / 2) :
         have := rt_twoPowInv_nonneg M; grind
     exact h
 
-private def rtSeqX : Nat → Rat
+private noncomputable def rtSeqX : Nat → Rat
   | 0 => 1 / 2
   | m + 1 => rtSeqX m * rtSeqX m
 
+private theorem rtSeqX_bounds (m : Nat) : 0 ≤ rtSeqX m ∧ rtSeqX m ≤ 1 / 2 := by
+  induction m with
+  | zero => exact ⟨by dsimp only [rtSeqX]; grind, Rat.le_refl⟩
+  | succ k ih =>
+    dsimp only [rtSeqX] at ih ⊢
+    have h1 := Rat.mul_le_mul_of_nonneg_left ih.2 ih.1
+    have h2 := Rat.mul_le_mul_of_nonneg_right ih.2 (show (0 : Rat) ≤ 1 / 2 by grind)
+    exact ⟨Rat.mul_nonneg ih.1 ih.1, by grind⟩
+
+private theorem rt_creal_pow_two_pow_unbdd {u : CReal} (hu : 1 < u) (K : Nat) :
+    ∃ m : Nat, CReal.ofRat (K : Rat) < u ^ (2 ^ m) := by
+  have hd : (0 : CReal) < u - 1 := by grind
+  obtain ⟨B, hB, _, hBhi⟩ := rt_creal_exists_nat_bound (u - 1)⁻¹
+  let m : Nat := (K + 1) * B + 1
+  refine ⟨m, ?_⟩
+  have hbern := rt_bernoulli_creal hd.1 (2 ^ m)
+  rw [show 1 + (u - 1) = u by grind] at hbern
+  have h1le : 1 ≤ (u - 1) * CReal.ofRat (B : Rat) := by
+    have := CReal.mul_le_mul_of_nonneg_left hBhi hd.1
+    rwa [CReal.mul_inv_cancel hd.2.symm] at this
+  have h2m_gt : (K + 1) * B < 2 ^ m := Nat.lt_of_lt_of_le (by dsimp only [m]; omega)
+    (Nat.le_of_lt (rt_nat_lt_two_pow m))
+  have hmul : CReal.ofRat ((K + 1 : Nat) : Rat) ≤ ((2 ^ m : Nat) : CReal) * (u - 1) := by
+    have h1 : CReal.ofRat (((K + 1) * B : Nat) : Rat) ≤ ((2 ^ m : Nat) : CReal) :=
+      (CReal.ofRat_le_iff _ _).mpr (Rat.natCast_le_natCast.mpr (Nat.le_of_lt h2m_gt))
+    have h2 := CReal.mul_le_mul_of_nonneg_right h1 hd.1
+    have h3 : CReal.ofRat ((K + 1 : Nat) : Rat) ≤
+        CReal.ofRat (((K + 1) * B : Nat) : Rat) * (u - 1) := by
+      rw [Rat.natCast_mul, CReal.ofRat_mul, CReal.mul_assoc,
+        CReal.mul_comm (CReal.ofRat (B : Rat))]
+      have := CReal.mul_le_mul_of_nonneg_left (c := CReal.ofRat ((K + 1 : Nat) : Rat)) h1le
+        ((CReal.ofRat_le_iff 0 ((K + 1 : Nat) : Rat)).mpr Rat.natCast_nonneg)
+      rwa [CReal.mul_one] at this
+    exact CReal.le_trans h3 h2
+  have hKlt : CReal.ofRat (K : Rat) < 1 + CReal.ofRat ((K + 1 : Nat) : Rat) := by
+    rw [Rat.natCast_add]; grind
+  grind
+
+private theorem rt_creal_inv_pow_mul_pow {x : CReal} (hx : x ≠ 0) (n : Nat) :
+    x⁻¹ ^ n * x ^ n = 1 := by
+  induction n with
+  | zero => change (1 : CReal) * 1 = 1; rw [CReal.mul_one]
+  | succ j ih =>
+    change (x⁻¹ * x⁻¹ ^ j) * (x * x ^ j) = 1
+    have hc := CReal.inv_mul_cancel hx; grind
+
+private theorem rt_creal_pow_nonneg {x : CReal} (hx : 0 ≤ x) (n : Nat) : 0 ≤ x ^ n := by
+  induction n with
+  | zero => exact CReal.zero_lt_one.1
+  | succ j ih => exact CReal.mul_nonneg hx ih
+
+private theorem rt_creal_not_lt_of_le {x y : CReal} (h1 : x ≤ y) (h2 : y < x) : False :=
+  h2.2 (CReal.le_antisymm h2.1 h1)
+
 public theorem rt_cExp_cLog2 (hR : RealRefSpec) : cExp cLog2 = CReal.ofRat 2 := by
-  let seqX : Nat → Rat := rtSeqX
-  have hseqX : ∀ m : Nat, 0 ≤ seqX m ∧ seqX m ≤ 1 / 2 := fun m => by
-    induction m with
-    | zero => exact ⟨by dsimp only [seqX, rtSeqX]; grind, Rat.le_refl⟩
-    | succ k ih =>
-      dsimp only [seqX, rtSeqX] at ih ⊢
-      have h1 := Rat.mul_le_mul_of_nonneg_left ih.2 ih.1
-      have h2 := Rat.mul_le_mul_of_nonneg_right ih.2 (show (0 : Rat) ≤ 1 / 2 by grind)
-      exact ⟨Rat.mul_nonneg ih.1 ih.1, by grind⟩
   let a : Nat → CReal := fun m =>
-    CReal.ofRat (1 - seqX m) * cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2)
+    CReal.ofRat (1 - rtSeqX m) * cExp (rtLog1m (rtSeqX m) (rtSeqX_bounds m).1 (rtSeqX_bounds m).2)
   have ha_sq : ∀ m : Nat, a m * a m = a (m + 1) := fun m => by
     dsimp only [a]
-    have hdbl := rtLog1m_double hR (hseqX m).1 (hseqX m).2
-    have hm1 : CReal.ofRat (-(1 / 2)) ≤ CReal.ofRat (seqX m) :=
-      (CReal.ofRat_le_iff _ _).mpr (by have := (hseqX m).1; grind)
-    have hm2 : CReal.ofRat (seqX m) ≤ CReal.ofRat (1 / 2) :=
-      (CReal.ofRat_le_iff _ _).mpr (hseqX m).2
-    have hexp2 : cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) *
-        cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) =
-        ((1 + CReal.ofRat (seqX m)) / (1 - CReal.ofRat (seqX m))) *
-          cExp (rtLog1m (seqX (m + 1)) (hseqX (m + 1)).1 (hseqX (m + 1)).2) := by
-      have hadd : rtLog1m (seqX m) (hseqX m).1 (hseqX m).2 +
-          rtLog1m (seqX m) (hseqX m).1 (hseqX m).2 =
-          CReal.ofRat 2 * rtLog1m (seqX m) (hseqX m).1 (hseqX m).2 := by grind
+    have hx := rtSeqX_bounds m
+    have hdbl := rtLog1m_double hR hx.1 hx.2
+    have hm1 : CReal.ofRat (-(1 / 2)) ≤ CReal.ofRat (rtSeqX m) :=
+      (CReal.ofRat_le_iff _ _).mpr (by have := hx.1; grind)
+    have hm2 : CReal.ofRat (rtSeqX m) ≤ CReal.ofRat (1 / 2) := (CReal.ofRat_le_iff _ _).mpr hx.2
+    have hexp2 : cExp (rtLog1m (rtSeqX m) hx.1 hx.2) * cExp (rtLog1m (rtSeqX m) hx.1 hx.2) =
+        ((1 + CReal.ofRat (rtSeqX m)) / (1 - CReal.ofRat (rtSeqX m))) *
+          cExp (rtLog1m (rtSeqX (m + 1)) (rtSeqX_bounds (m + 1)).1 (rtSeqX_bounds (m + 1)).2) := by
+      have hadd : rtLog1m (rtSeqX m) hx.1 hx.2 + rtLog1m (rtSeqX m) hx.1 hx.2 =
+          CReal.ofRat 2 * rtLog1m (rtSeqX m) hx.1 hx.2 := by grind
       rw [← rt_cExp_add hR, hadd, hdbl, rt_cExp_add hR, rt_cExp_two_cAtanhHalf hR hm1 hm2]; rfl
-    have hne : 1 - CReal.ofRat (seqX m) ≠ 0 := by
-      have hlt : CReal.ofRat (seqX m) < 1 :=
-        (CReal.ofRat_lt_iff _ 1).mpr (by have := (hseqX m).2; grind)
+    have hne : 1 - CReal.ofRat (rtSeqX m) ≠ 0 := by
+      have hlt : CReal.ofRat (rtSeqX m) < 1 :=
+        (CReal.ofRat_lt_iff _ 1).mpr (by have := hx.2; grind)
       grind
-    have h1mx : CReal.ofRat (1 - seqX m) = 1 - CReal.ofRat (seqX m) := by grind
-    have h1mx2 : CReal.ofRat (1 - seqX (m + 1)) =
-        (1 - CReal.ofRat (seqX m)) * (1 + CReal.ofRat (seqX m)) := by
-      change CReal.ofRat (1 - seqX m * seqX m) = _; grind
+    have h1mx : CReal.ofRat (1 - rtSeqX m) = 1 - CReal.ofRat (rtSeqX m) := by grind
+    have h1mx2 : CReal.ofRat (1 - rtSeqX (m + 1)) =
+        (1 - CReal.ofRat (rtSeqX m)) * (1 + CReal.ofRat (rtSeqX m)) := by
+      change CReal.ofRat (1 - rtSeqX m * rtSeqX m) = _; grind
     rw [h1mx2]
     calc
-      CReal.ofRat (1 - seqX m) * cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) *
-          (CReal.ofRat (1 - seqX m) * cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2))
-        = (1 - CReal.ofRat (seqX m)) * (1 - CReal.ofRat (seqX m)) *
-          (cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) *
-            cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2)) := by rw [h1mx]; grind
-      _ = (1 - CReal.ofRat (seqX m)) * (1 - CReal.ofRat (seqX m)) *
-          (((1 + CReal.ofRat (seqX m)) / (1 - CReal.ofRat (seqX m))) *
-            cExp (rtLog1m (seqX (m + 1)) (hseqX (m + 1)).1 (hseqX (m + 1)).2)) := by rw [hexp2]
-      _ = (1 - CReal.ofRat (seqX m)) * (1 + CReal.ofRat (seqX m)) *
-          cExp (rtLog1m (seqX (m + 1)) (hseqX (m + 1)).1 (hseqX (m + 1)).2) := by grind
+      CReal.ofRat (1 - rtSeqX m) * cExp (rtLog1m (rtSeqX m) hx.1 hx.2) *
+          (CReal.ofRat (1 - rtSeqX m) * cExp (rtLog1m (rtSeqX m) hx.1 hx.2))
+        = (1 - CReal.ofRat (rtSeqX m)) * (1 - CReal.ofRat (rtSeqX m)) *
+          (cExp (rtLog1m (rtSeqX m) hx.1 hx.2) * cExp (rtLog1m (rtSeqX m) hx.1 hx.2)) := by
+            rw [h1mx]; grind
+      _ = (1 - CReal.ofRat (rtSeqX m)) * (1 - CReal.ofRat (rtSeqX m)) *
+          (((1 + CReal.ofRat (rtSeqX m)) / (1 - CReal.ofRat (rtSeqX m))) *
+            cExp (rtLog1m (rtSeqX (m + 1)) (rtSeqX_bounds (m + 1)).1
+              (rtSeqX_bounds (m + 1)).2)) := by rw [hexp2]
+      _ = (1 - CReal.ofRat (rtSeqX m)) * (1 + CReal.ofRat (rtSeqX m)) *
+          cExp (rtLog1m (rtSeqX (m + 1)) (rtSeqX_bounds (m + 1)).1 (rtSeqX_bounds (m + 1)).2) := by
+            grind
   have ha_pow : ∀ m : Nat, (a 0) ^ (2 ^ m) = a m := fun m => by
     induction m with
     | zero => change a 0 * 1 = a 0; rw [CReal.mul_one]
@@ -1036,56 +1052,27 @@ public theorem rt_cExp_cLog2 (hR : RealRefSpec) : cExp cLog2 = CReal.ofRat 2 := 
       change (a 0) ^ (2 ^ k) * (a 0) ^ (2 ^ k) = a (k + 1)
       rw [ih, ha_sq]
   have ha_bnd : ∀ m : Nat, CReal.ofRat (1 / 2) ≤ a m ∧ a m ≤ CReal.ofRat 3 := fun m => by
-    dsimp only [a]
-    have hL := rtLog1m_bounds (seqX m) (hseqX m).1 (hseqX m).2
-    have hE1 : 1 ≤ cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) := by
+    dsimp only [a]; have hx := rtSeqX_bounds m
+    have hL := rtLog1m_bounds (rtSeqX m) hx.1 hx.2
+    have hE1 : 1 ≤ cExp (rtLog1m (rtSeqX m) hx.1 hx.2) := by
       have := rt_cExp_mono hR hL.1; rwa [rt_cExp_zero hR] at this
-    have hE3 : cExp (rtLog1m (seqX m) (hseqX m).1 (hseqX m).2) ≤ CReal.ofRat 3 :=
+    have hE3 : cExp (rtLog1m (rtSeqX m) hx.1 hx.2) ≤ CReal.ofRat 3 :=
       CReal.le_trans (rt_cExp_mono hR hL.2) (rt_cExp_one_le_three hR)
-    have h1x_lo : CReal.ofRat (1 / 2) ≤ CReal.ofRat (1 - seqX m) :=
-      (CReal.ofRat_le_iff _ _).mpr (by have := (hseqX m).2; grind)
-    have h1x_hi : CReal.ofRat (1 - seqX m) ≤ 1 :=
-      (CReal.ofRat_le_iff _ _).mpr (by have := (hseqX m).1; grind)
-    have h1x_nn : (0 : CReal) ≤ CReal.ofRat (1 - seqX m) :=
-      (CReal.ofRat_le_iff 0 _).mpr (by have := (hseqX m).2; grind)
+    have h1x_lo : CReal.ofRat (1 / 2) ≤ CReal.ofRat (1 - rtSeqX m) :=
+      (CReal.ofRat_le_iff _ _).mpr (by have := hx.2; grind)
+    have h1x_hi : CReal.ofRat (1 - rtSeqX m) ≤ 1 :=
+      (CReal.ofRat_le_iff _ _).mpr (by have := hx.1; grind)
+    have h1x_nn : (0 : CReal) ≤ CReal.ofRat (1 - rtSeqX m) :=
+      (CReal.ofRat_le_iff 0 _).mpr (by have := hx.2; grind)
     constructor
     · have := CReal.mul_le_mul_of_nonneg_left hE1 h1x_nn
       rw [CReal.mul_one] at this; exact CReal.le_trans h1x_lo this
     · have h1 := CReal.mul_le_mul_of_nonneg_left hE3 h1x_nn
       have h2 := CReal.mul_le_mul_of_nonneg_right h1x_hi ((CReal.ofRat_le_iff 0 3).mpr (by decide))
       rw [CReal.one_mul] at h2; exact CReal.le_trans h1 h2
-  have hpow_unbdd : ∀ (u : CReal), 1 < u → ∀ (K : Nat),
-      ∃ m : Nat, CReal.ofRat (K : Rat) < u ^ (2 ^ m) := by
-    intro u hu K
-    have hd : (0 : CReal) < u - 1 := by grind
-    obtain ⟨B, hB, _, hBhi⟩ := rt_creal_exists_nat_bound (u - 1)⁻¹
-    let m : Nat := (K + 1) * B + 1
-    refine ⟨m, ?_⟩
-    have hbern := rt_bernoulli_creal hd.1 (2 ^ m)
-    have hu_eq : 1 + (u - 1) = u := by grind
-    rw [hu_eq] at hbern
-    have h1le : 1 ≤ (u - 1) * CReal.ofRat (B : Rat) := by
-      have := CReal.mul_le_mul_of_nonneg_left hBhi hd.1
-      rwa [CReal.mul_inv_cancel hd.2.symm] at this
-    have h2m_gt : (K + 1) * B < 2 ^ m := Nat.lt_of_lt_of_le (by dsimp only [m]; omega)
-      (Nat.le_of_lt (rt_nat_lt_two_pow m))
-    have hBpos : (0 : CReal) < CReal.ofRat (B : Rat) :=
-      (CReal.ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr (by omega))
-    have hmul : CReal.ofRat ((K + 1 : Nat) : Rat) ≤ ((2 ^ m : Nat) : CReal) * (u - 1) := by
-      have h1 : CReal.ofRat (((K + 1) * B : Nat) : Rat) ≤ ((2 ^ m : Nat) : CReal) :=
-        (CReal.ofRat_le_iff _ _).mpr (Rat.natCast_le_natCast.mpr (Nat.le_of_lt h2m_gt))
-      have h2 := CReal.mul_le_mul_of_nonneg_right h1 hd.1
-      have h3 : CReal.ofRat ((K + 1 : Nat) : Rat) ≤
-          CReal.ofRat (((K + 1) * B : Nat) : Rat) * (u - 1) := by
-        rw [Rat.natCast_mul, CReal.ofRat_mul, CReal.mul_assoc,
-          CReal.mul_comm (CReal.ofRat (B : Rat))]
-        have := CReal.mul_le_mul_of_nonneg_left (c := CReal.ofRat ((K + 1 : Nat) : Rat)) h1le
-          ((CReal.ofRat_le_iff 0 ((K + 1 : Nat) : Rat)).mpr Rat.natCast_nonneg)
-        rwa [CReal.mul_one] at this
-      exact CReal.le_trans h3 h2
-    have hKlt : CReal.ofRat (K : Rat) < 1 + CReal.ofRat ((K + 1 : Nat) : Rat) := by
-      rw [Rat.natCast_add]; grind
-    grind
+  have hhalf2 : CReal.ofRat (1 / 2) * CReal.ofRat 2 = 1 := by
+    rw [← CReal.ofRat_mul]; congr 1
+    rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_mul_cancel 2 (by decide)
   have ha0_eq1 : a 0 = 1 := by
     rcases CReal.le_total (a 0) 1 with hle | hge
     · by_cases heq : a 0 = 1
@@ -1093,54 +1080,38 @@ public theorem rt_cExp_cLog2 (hR : RealRefSpec) : cExp cLog2 = CReal.ofRat 2 := 
       · exfalso
         have ha0_pos : (0 : CReal) < a 0 := by
           have hhalf0 : (0 : CReal) < CReal.ofRat (1 / 2) :=
-            (CReal.ofRat_lt_iff 0 (1 / 2)).mpr (by grind)
+            (CReal.ofRat_lt_iff 0 (1 / 2)).mpr
+              (by rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_pos.mpr (by decide))
           have hle0 := (ha_bnd 0).1
           exact ⟨CReal.le_trans hhalf0.1 hle0,
             fun h0 => hhalf0.2 (CReal.le_antisymm hhalf0.1 (h0 ▸ hle0))⟩
         have hinv_gt1 : 1 < (a 0)⁻¹ := by
-          have hlt : a 0 < 1 := ⟨hle, heq⟩
-          have h := CReal.mul_lt_mul_of_pos_right hlt (rt_creal_inv_pos ha0_pos)
+          have h := CReal.mul_lt_mul_of_pos_right ⟨hle, heq⟩ (rt_creal_inv_pos ha0_pos)
           rwa [CReal.mul_inv_cancel ha0_pos.2.symm, CReal.one_mul] at h
-        obtain ⟨m, hm⟩ := hpow_unbdd (a 0)⁻¹ hinv_gt1 2
-        have hprod1 : (a 0)⁻¹ ^ (2 ^ m) * (a 0) ^ (2 ^ m) = 1 := by
-          have hinv_pow : ∀ n : Nat, (a 0)⁻¹ ^ n * (a 0) ^ n = 1 := fun n => by
-            induction n with
-            | zero => change (1 : CReal) * 1 = 1; rw [CReal.mul_one]
-            | succ j ih =>
-              change ((a 0)⁻¹ * (a 0)⁻¹ ^ j) * (a 0 * (a 0) ^ j) = 1
-              have hc := CReal.inv_mul_cancel ha0_pos.2.symm; grind
-          exact hinv_pow (2 ^ m)
+        obtain ⟨m, hm⟩ := rt_creal_pow_two_pow_unbdd hinv_gt1 2
+        have hprod1 := rt_creal_inv_pow_mul_pow ha0_pos.2.symm (2 ^ m)
         rw [ha_pow m] at hprod1
-        have h2 : (a 0)⁻¹ ^ (2 ^ m) ≤ CReal.ofRat 2 := by
-          have hlo := (ha_bnd m).1
-          have hnn : 0 ≤ (a 0)⁻¹ ^ (2 ^ m) := by
-            have := rt_creal_inv_pos ha0_pos
-            have hpow_nn : ∀ n : Nat, 0 ≤ (a 0)⁻¹ ^ n := fun n => by
-              induction n with
-              | zero => exact CReal.zero_lt_one.1
-              | succ j ih => exact CReal.mul_nonneg this.1 ih
-            exact hpow_nn (2 ^ m)
-          have h1 := CReal.mul_le_mul_of_nonneg_left hlo hnn
-          rw [hprod1] at h1
-          have h2m := CReal.mul_le_mul_of_nonneg_right h1 ((CReal.ofRat_le_iff 0 2).mpr (by decide))
-          have hhalf2 : CReal.ofRat (1 / 2) * CReal.ofRat 2 = 1 := by
-            rw [← CReal.ofRat_mul]; congr 1; grind
-          rw [CReal.mul_assoc, hhalf2, CReal.mul_one, CReal.one_mul] at h2m; exact h2m
-        grind
+        have hnn := rt_creal_pow_nonneg (rt_creal_inv_pos ha0_pos).1 (2 ^ m)
+        have h1 := CReal.mul_le_mul_of_nonneg_left (ha_bnd m).1 hnn
+        rw [hprod1] at h1
+        have h2m := CReal.mul_le_mul_of_nonneg_right h1 ((CReal.ofRat_le_iff 0 2).mpr (by decide))
+        rw [CReal.mul_assoc, hhalf2, CReal.mul_one, CReal.one_mul] at h2m
+        exact rt_creal_not_lt_of_le h2m hm
     · by_cases heq : 1 = a 0
       · exact heq.symm
       · exfalso
-        obtain ⟨m, hm⟩ := hpow_unbdd (a 0) ⟨hge, heq⟩ 3
+        obtain ⟨m, hm⟩ := rt_creal_pow_two_pow_unbdd ⟨hge, heq⟩ 3
         rw [ha_pow m] at hm
-        have hhi := (ha_bnd m).2; grind
+        exact rt_creal_not_lt_of_le (ha_bnd m).2 hm
   have hhalf : a 0 = CReal.ofRat (1 / 2) * cExp cLog2 := by
     change CReal.ofRat (1 - 1 / 2) * cExp (rtLog1m (1 / 2) _ _) = _
-    have h12 : (1 : Rat) - 1 / 2 = 1 / 2 := by grind
+    have h12 : (1 : Rat) - 1 / 2 = 1 / 2 := by
+      clear a ha_sq ha_pow ha_bnd ha0_eq1 hhalf2; grind
     rw [h12, rtLog1m_half_eq_cLog2 hR]
   rw [hhalf] at ha0_eq1
   have h2 := congrArg (CReal.ofRat 2 * ·) ha0_eq1
-  have h2h : CReal.ofRat 2 * CReal.ofRat (1 / 2) = 1 := by rw [← CReal.ofRat_mul]; congr 1; grind
-  rw [← CReal.mul_assoc, h2h, CReal.one_mul, CReal.mul_one] at h2; exact h2
+  rw [← CReal.mul_assoc, CReal.mul_comm (CReal.ofRat 2), hhalf2, CReal.one_mul, CReal.mul_one] at h2
+  exact h2
 
 /-! ## 4. `cExp (cLog x) = x`, Derived `cLog` Laws, & `cAtanh` Laws -/
 
@@ -1315,7 +1286,250 @@ public theorem rt_cAtanh_neg (hR : RealRefSpec) (x : CReal) : cAtanh (-x) = -cAt
   · have hneg : ¬ (-(1 : CReal) < -x ∧ -x < 1) := fun ⟨a, b⟩ => h ⟨by grind, by grind⟩
     rw [hR.cAtanh_of_not_mem hneg, hR.cAtanh_of_not_mem h, CReal.neg_zero]
 
-set_option maxHeartbeats 400000 in
+private theorem rt_cLog_one_add_le (hR : RealRefSpec) {t : CReal} (ht : 0 ≤ t) :
+    cLog (1 + t) ≤ t := by
+  have h1 := rt_cLog_mono hR (show (0 : CReal) < 1 + t by grind)
+    (rt_one_add_le_cExp_of_nonneg hR ht)
+  rwa [rt_cLog_cExp hR] at h1
+
+private theorem rt_one_sub_sq_pos {B : Rat} (hB0 : 0 ≤ B) (hB1 : B < 1) : 0 < 1 - B * B := by
+  have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hB1) hB0
+  have h2 := Rat.mul_lt_mul_of_pos_right hB1 (by decide : (0 : Rat) < 1); grind
+
+private theorem rt_rat_one_div_nonneg {a : Rat} (ha : 0 < a) : (0 : Rat) ≤ 1 / a := by
+  rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr ha))
+
+private theorem rt_cAtanh_mem_of_bounds {B : Rat} (hB1 : B < 1) {u : CReal}
+    (hu1 : CReal.ofRat (-B) ≤ u) (hu2 : u ≤ CReal.ofRat B) :
+    -(1 : CReal) < u ∧ u < 1 := by
+  have hBm1 : CReal.ofRat B < 1 := (CReal.ofRat_lt_iff B 1).mpr hB1
+  have hn1B : -(1 : CReal) < CReal.ofRat (-B) := by
+    have h := (CReal.ofRat_lt_iff (-1) (-B)).mpr (by grind)
+    rwa [CReal.ofRat_neg, CReal.ofRat_one] at h
+  exact ⟨by grind, by grind⟩
+
+private theorem rt_cAtanh_diff_eq (hR : RealRefSpec) {u v : CReal}
+    (hu : -(1 : CReal) < u ∧ u < 1) (hv : -(1 : CReal) < v ∧ v < 1) :
+    cAtanh v - cAtanh u =
+      CReal.ofRat (1 / 2) * cLog (1 + CReal.ofRat 2 * (v - u) / ((1 + u) * (1 - v))) := by
+  rw [hR.cAtanh_of_mem hv.1 hv.2, hR.cAtanh_of_mem hu.1 hu.2]
+  have hpu : (0 : CReal) < 1 + u := by grind
+  have hmu : (0 : CReal) < 1 - u := by grind
+  have hpv : (0 : CReal) < 1 + v := by grind
+  have hmv : (0 : CReal) < 1 - v := by grind
+  have hsub : CReal.ofRat (1 / 2) * cLog ((1 + v) / (1 - v)) -
+      CReal.ofRat (1 / 2) * cLog ((1 + u) / (1 - u)) =
+      CReal.ofRat (1 / 2) * cLog (((1 + v) / (1 - v)) / ((1 + u) / (1 - u))) := by
+    rw [rt_cLog_div hR (rt_creal_div_pos hpv hmv) (rt_creal_div_pos hpu hmu)]; grind
+  rw [hsub]; congr 2
+  have h1 : 1 - v ≠ 0 := hmv.2.symm; have h2 : 1 + u ≠ 0 := hpu.2.symm
+  have h3 : 1 - u ≠ 0 := hmu.2.symm; grind
+
+private theorem rt_cAtanh_mono_bound (hR : RealRefSpec) {B : Rat} (hB1 : B < 1) {u v : CReal}
+    (hu : CReal.ofRat (-B) ≤ u) (huv : u ≤ v) (hv : v ≤ CReal.ofRat B) :
+    0 ≤ cAtanh v - cAtanh u ∧
+    cAtanh v - cAtanh u ≤ (v - u) * CReal.ofRat (1 / ((1 - B) * (1 - B))) := by
+  have h1mB : 0 < 1 - B := by grind
+  have hu_in := rt_cAtanh_mem_of_bounds hB1 hu (CReal.le_trans huv hv)
+  have hv_in := rt_cAtanh_mem_of_bounds hB1 (CReal.le_trans hu huv) hv
+  rw [rt_cAtanh_diff_eq hR hu_in hv_in]
+  have hpu : (0 : CReal) < 1 + u := by grind
+  have hmv : (0 : CReal) < 1 - v := by grind
+  have hden_pos : (0 : CReal) < (1 + u) * (1 - v) := by
+    have := CReal.mul_lt_mul_of_pos_left hmv hpu; rwa [CReal.mul_zero] at this
+  let t : CReal := CReal.ofRat 2 * (v - u) / ((1 + u) * (1 - v))
+  have ht_nn : 0 ≤ t := by
+    dsimp only [t]; rw [CReal.div_eq_mul_inv]
+    have h2vu : 0 ≤ CReal.ofRat 2 * (v - u) :=
+      CReal.mul_nonneg ((CReal.ofRat_le_iff 0 2).mpr (by decide)) (by grind)
+    exact CReal.mul_nonneg h2vu (rt_creal_inv_pos hden_pos).1
+  have hhalf_nn : (0 : CReal) ≤ CReal.ofRat (1 / 2) :=
+    (CReal.ofRat_le_iff 0 (1 / 2)).mpr (rt_rat_one_div_nonneg (by decide))
+  constructor
+  · have h0 := rt_cLog_mono hR CReal.zero_lt_one (show 1 ≤ 1 + t by grind)
+    rw [rt_cLog_one hR] at h0; exact CReal.mul_nonneg hhalf_nn h0
+  · have hle := rt_cLog_one_add_le hR ht_nn
+    have h1mB_cr : (0 : CReal) ≤ CReal.ofRat (1 - B) :=
+      (CReal.ofRat_le_iff 0 (1 - B)).mpr (Rat.le_of_lt h1mB)
+    have hden_ge : CReal.ofRat ((1 - B) * (1 - B)) ≤ (1 + u) * (1 - v) := by
+      rw [CReal.ofRat_mul]
+      exact CReal.le_trans
+        (CReal.mul_le_mul_of_nonneg_left (show CReal.ofRat (1 - B) ≤ 1 - v by grind) h1mB_cr)
+        (CReal.mul_le_mul_of_nonneg_right (show CReal.ofRat (1 - B) ≤ 1 + u by grind)
+          (show (0 : CReal) ≤ 1 - v by grind))
+    have hinv_le : ((1 + u) * (1 - v))⁻¹ ≤ CReal.ofRat (1 / ((1 - B) * (1 - B))) := by
+      have h1 := CReal.mul_le_mul_of_nonneg_right hden_ge (rt_creal_inv_pos hden_pos).1
+      rw [CReal.mul_inv_cancel hden_pos.2.symm] at h1
+      have hp : 0 < (1 - B) * (1 - B) := Rat.mul_pos h1mB h1mB
+      have h2 := CReal.mul_le_mul_of_nonneg_left h1
+        ((CReal.ofRat_le_iff 0 _).mpr (rt_rat_one_div_nonneg hp))
+      have hc : CReal.ofRat (1 / ((1 - B) * (1 - B))) * CReal.ofRat ((1 - B) * (1 - B)) = 1 := by
+        rw [← CReal.ofRat_mul, Rat.div_mul_cancel (Rat.ne_of_gt hp)]; rfl
+      rwa [← CReal.mul_assoc, hc, CReal.one_mul, CReal.mul_one] at h2
+    have hht : CReal.ofRat (1 / 2) * t = (v - u) * ((1 + u) * (1 - v))⁻¹ := by
+      dsimp only [t]; rw [CReal.div_eq_mul_inv]; grind
+    have hm := CReal.mul_le_mul_of_nonneg_left hinv_le (show 0 ≤ v - u by grind)
+    have hhalf := CReal.mul_le_mul_of_nonneg_left hle hhalf_nn
+    rw [hht] at hhalf; exact CReal.le_trans hhalf hm
+
+private theorem rt_cAtanh_rat_local_step (hR : RealRefSpec) {B : Rat} (hB0 : 0 ≤ B) (hB1 : B < 1)
+    {a b : Rat} (ha : -B ≤ a) (hab : a ≤ b) (hb : b ≤ B) :
+    CReal.ofRat (-(1 / (1 - B * B) * (b - a) +
+      (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a))) ≤
+      cAtanh (CReal.ofRat b) - cAtanh (CReal.ofRat a) ∧
+    cAtanh (CReal.ofRat b) - cAtanh (CReal.ofRat a) ≤
+      CReal.ofRat (1 / (1 - B * B) * (b - a) +
+        (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a)) := by
+  have h1mB : 0 < 1 - B := by grind
+  have h1mB2 := rt_one_sub_sq_pos hB0 hB1
+  have hdx : 0 ≤ b - a := by grind
+  have ha_in := rt_cAtanh_mem_of_bounds hB1 ((CReal.ofRat_le_iff _ _).mpr ha)
+    ((CReal.ofRat_le_iff _ _).mpr (Rat.le_trans hab hb))
+  have hb_in := rt_cAtanh_mem_of_bounds hB1 ((CReal.ofRat_le_iff _ _).mpr (Rat.le_trans ha hab))
+    ((CReal.ofRat_le_iff _ _).mpr hb)
+  constructor
+  · have hord_ab := rt_cAtanh_mono_bound hR hB1 ((CReal.ofRat_le_iff _ _).mpr ha)
+      ((CReal.ofRat_le_iff _ _).mpr hab) ((CReal.ofRat_le_iff _ _).mpr hb)
+    have hnn : 0 ≤ 1 / (1 - B * B) * (b - a) +
+        (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a) :=
+      Rat.add_nonneg (Rat.mul_nonneg (rt_rat_one_div_nonneg h1mB2) hdx)
+        (Rat.mul_nonneg (Rat.mul_nonneg (rt_rat_one_div_nonneg (Rat.mul_pos h1mB2 h1mB)) hdx) hdx)
+    exact CReal.le_trans ((CReal.ofRat_le_iff _ 0).mpr (by grind)) hord_ab.1
+  · rw [rt_cAtanh_diff_eq hR ha_in hb_in]
+    let t : Rat := 2 * (b - a) / ((1 + a) * (1 - b))
+    have hden_pos : 0 < (1 + a) * (1 - b) := Rat.mul_pos (by grind) (by grind)
+    have ht_nn : 0 ≤ t := by
+      dsimp only [t]; rw [Rat.div_def]
+      exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hden_pos))
+    have ht_cr : CReal.ofRat 2 * (CReal.ofRat b - CReal.ofRat a) /
+        ((1 + CReal.ofRat a) * (1 - CReal.ofRat b)) = CReal.ofRat t := by
+      dsimp only [t]
+      rw [← CReal.ofRat_sub, ← CReal.ofRat_mul, ← CReal.ofRat_one, ← CReal.ofRat_add,
+        ← CReal.ofRat_sub, ← CReal.ofRat_mul, CReal.ofRat_div]
+    rw [ht_cr]
+    have hle := CReal.mul_le_mul_of_nonneg_left
+      (rt_cLog_one_add_le hR ((CReal.ofRat_le_iff 0 t).mpr ht_nn))
+      ((CReal.ofRat_le_iff 0 (1 / 2)).mpr (rt_rat_one_div_nonneg (by decide)))
+    have h1ma2 : 1 - B * B ≤ 1 - a * a := by
+      have habs : a.abs ≤ B := rt_rat_abs_le_iff.mpr ⟨ha, by grind⟩
+      have h1 := Rat.mul_le_mul_of_nonneg_left habs (Rat.abs_nonneg (x := a))
+      have h2 := Rat.mul_le_mul_of_nonneg_right habs hB0
+      have ha2nn : 0 ≤ a * a := by
+        by_cases h0 : 0 ≤ a
+        · exact Rat.mul_nonneg h0 h0
+        · have := Rat.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -a by grind); grind
+      rw [← rt_rat_abs_mul, Rat.abs_of_nonneg ha2nn] at h1
+      have ha2 : a * a ≤ B * B := Rat.le_trans h1 h2; grind
+    have hident : (1 / 2 : Rat) * t =
+        (b - a) / (1 - a * a) + (b - a) * (b - a) / ((1 - a * a) * (1 - b)) := by
+      dsimp only [t]
+      have h1 : 1 + a ≠ 0 := by grind
+      have h2 : 1 - b ≠ 0 := by grind
+      have h3 : 1 - a * a ≠ 0 := by grind
+      rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev, Rat.inv_mul_rev]
+      have c1 := Rat.mul_inv_cancel (1 + a) h1
+      have c2 := Rat.mul_inv_cancel (1 - b) h2
+      have c3 := Rat.mul_inv_cancel (1 - a * a) h3
+      have h5 : (1 + a) * (1 - b) = (1 - a * a) - (1 + a) * (b - a) := by grind
+      grind
+    have hrat_le : (1 / 2 : Rat) * t ≤ 1 / (1 - B * B) * (b - a) +
+        (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a) := by
+      rw [hident]
+      have hterm1 : (b - a) / (1 - a * a) ≤ 1 / (1 - B * B) * (b - a) := by
+        have h := rt_rat_div_le_div_left (a := b - a) hdx h1mB2 h1ma2
+        rw [Rat.div_def, Rat.div_def] at h ⊢; grind
+      have hden : (1 - B * B) * (1 - B) ≤ (1 - a * a) * (1 - b) :=
+        Rat.le_trans
+          (Rat.mul_le_mul_of_nonneg_left (show 1 - B ≤ 1 - b by grind) (Rat.le_of_lt h1mB2))
+          (Rat.mul_le_mul_of_nonneg_right h1ma2 (by grind : 0 ≤ 1 - b))
+      have hterm2 : (b - a) * (b - a) / ((1 - a * a) * (1 - b)) ≤
+          1 / ((1 - B * B) * (1 - B)) * (b - a) * (b - a) := by
+        have h := rt_rat_div_le_div_left (a := (b - a) * (b - a))
+          (Rat.mul_nonneg hdx hdx) (Rat.mul_pos h1mB2 h1mB) hden
+        rw [Rat.div_def, Rat.div_def] at h ⊢; grind
+      grind
+    exact CReal.le_trans hle
+      (by rw [← CReal.ofRat_mul]; exact (CReal.ofRat_le_iff _ _).mpr hrat_le)
+
+private theorem rt_cAtanh_approx_err (hR : RealRefSpec) {B : Rat} (hB1 : B < 1)
+    {u : CReal} {q eps : Rat}
+    (hu1 : CReal.ofRat (-B) ≤ u) (hu2 : u ≤ CReal.ofRat B)
+    (hq1 : -B ≤ q) (hq2 : q ≤ B)
+    (hlo : CReal.ofRat (-eps) ≤ u - CReal.ofRat q)
+    (hhi : u - CReal.ofRat q ≤ CReal.ofRat eps) :
+    let L0 : Rat := 1 / ((1 - B) * (1 - B))
+    CReal.ofRat (-(L0 * eps)) ≤ cAtanh u - cAtanh (CReal.ofRat q) ∧
+    cAtanh u - cAtanh (CReal.ofRat q) ≤ CReal.ofRat (L0 * eps) := by
+  dsimp only
+  have h1mB : 0 < 1 - B := by grind
+  have hL0nn : (0 : Rat) ≤ 1 / ((1 - B) * (1 - B)) := rt_rat_one_div_nonneg (Rat.mul_pos h1mB h1mB)
+  rcases CReal.le_total u (CReal.ofRat q) with hle | hge
+  · have h := rt_cAtanh_mono_bound hR hB1 hu1 hle ((CReal.ofRat_le_iff _ _).mpr hq2)
+    have hm := CReal.mul_le_mul_of_nonneg_right
+      (show CReal.ofRat q - u ≤ CReal.ofRat eps by grind) ((CReal.ofRat_le_iff 0 _).mpr hL0nn)
+    exact ⟨by grind, by grind⟩
+  · have h := rt_cAtanh_mono_bound hR hB1 ((CReal.ofRat_le_iff _ _).mpr hq1) hge hu2
+    have hm := CReal.mul_le_mul_of_nonneg_right hhi ((CReal.ofRat_le_iff 0 _).mpr hL0nn)
+    exact ⟨by grind, by grind⟩
+
+private theorem rt_cAtanh_creal_lip (hR : RealRefSpec) {B : Rat} (hB0 : 0 ≤ B) (hB1 : B < 1)
+    {u v : CReal} (hu : CReal.ofRat (-B) ≤ u) (huv : u ≤ v) (hv : v ≤ CReal.ofRat B) :
+    cAtanh v - cAtanh u ≤ CReal.ofRat (1 / (1 - B * B)) * (v - u) := by
+  have h1mB : 0 < 1 - B := by grind
+  have h1mB2 := rt_one_sub_sq_pos hB0 hB1
+  let L0 : Rat := 1 / ((1 - B) * (1 - B))
+  let L1 : Rat := 1 / (1 - B * B)
+  have hL0nn : 0 ≤ L0 := rt_rat_one_div_nonneg (Rat.mul_pos h1mB h1mB)
+  have hL1nn : 0 ≤ L1 := rt_rat_one_div_nonneg h1mB2
+  have hCnn : 0 ≤ 1 / ((1 - B * B) * (1 - B)) := rt_rat_one_div_nonneg (Rat.mul_pos h1mB2 h1mB)
+  apply CReal.le_of_forall_add_twoPowInv (C := 2 * L0 + 2 * L1) (by grind)
+  intro n
+  obtain ⟨qu, hqu1, hqu2, hquLo, hquHi⟩ := rt_creal_approx_rat_in hu (CReal.le_trans huv hv) n
+  obtain ⟨qv, hqv1, hqv2, hqvLo, hqvHi⟩ := rt_creal_approx_rat_in (CReal.le_trans hu huv) hv n
+  have hdu := rt_cAtanh_approx_err hR hB1 hu (CReal.le_trans huv hv) hqu1 hqu2 hquLo hquHi
+  have hdv := rt_cAtanh_approx_err hR hB1 (CReal.le_trans hu huv) hv hqv1 hqv2 hqvLo hqvHi
+  have hq_diff : cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu) ≤
+      CReal.ofRat L1 * (v - u) + CReal.ofRat (2 * L1 * twoPowInv n) := by
+    rcases @Rat.le_total qu qv with hle | hge
+    · have h := (rt_lip_of_local_deriv hCnn
+        (fun a b ha hab hb => rt_cAtanh_rat_local_step hR hB0 hB1 ha hab hb) hqu1 hle hqv2).2
+      have hdif : CReal.ofRat (qv - qu) ≤ (v - u) + CReal.ofRat (2 * twoPowInv n) := by
+        have h1 : CReal.ofRat qv ≤ v + CReal.ofRat (twoPowInv n) := by grind
+        have h2 : -CReal.ofRat qu ≤ -u + CReal.ofRat (twoPowInv n) := by grind
+        have h2t : CReal.ofRat (twoPowInv n) + CReal.ofRat (twoPowInv n) =
+            CReal.ofRat (2 * twoPowInv n) := by rw [← CReal.ofRat_add]; congr 1; grind
+        grind
+      have hm := CReal.mul_le_mul_of_nonneg_left hdif ((CReal.ofRat_le_iff 0 _).mpr hL1nn)
+      rw [CReal.mul_add, ← CReal.ofRat_mul, ← CReal.ofRat_mul] at hm
+      have heq : L1 * (2 * twoPowInv n) = 2 * L1 * twoPowInv n := by grind
+      rw [heq] at hm; exact CReal.le_trans h hm
+    · have h := (rt_cAtanh_mono_bound hR hB1 ((CReal.ofRat_le_iff _ _).mpr hqv1)
+        ((CReal.ofRat_le_iff _ _).mpr hge) ((CReal.ofRat_le_iff _ _).mpr hqu2)).1
+      have hnn1 : 0 ≤ CReal.ofRat L1 * (v - u) :=
+        CReal.mul_nonneg ((CReal.ofRat_le_iff 0 _).mpr hL1nn) (by grind)
+      have hnn2 : (0 : CReal) ≤ CReal.ofRat (2 * L1 * twoPowInv n) :=
+        (CReal.ofRat_le_iff 0 _).mpr
+          (Rat.mul_nonneg (Rat.mul_nonneg (by decide) hL1nn) (rt_twoPowInv_nonneg n))
+      grind
+  have h1 := CReal.add_le_add_right (cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu)) hdv.2
+  have h2 := CReal.add_le_add_left (CReal.ofRat (L0 * twoPowInv n)) hq_diff
+  have hdu' : -cAtanh u + cAtanh (CReal.ofRat qu) ≤ CReal.ofRat (L0 * twoPowInv n) := by
+    have := CReal.neg_le_neg hdu.1; rw [← CReal.ofRat_neg, Rat.neg_neg] at this; grind
+  have h4 := CReal.le_trans (CReal.add_le_add_right (-cAtanh u + cAtanh (CReal.ofRat qu))
+    (CReal.le_trans h1 h2)) (CReal.add_le_add_left _ hdu')
+  have htel : (cAtanh v - cAtanh (CReal.ofRat qv)) +
+      (cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu)) +
+      (-cAtanh u + cAtanh (CReal.ofRat qu)) = cAtanh v - cAtanh u := by grind
+  have hsum : CReal.ofRat (L0 * twoPowInv n) +
+      (CReal.ofRat L1 * (v - u) + CReal.ofRat (2 * L1 * twoPowInv n)) +
+      CReal.ofRat (L0 * twoPowInv n) =
+      CReal.ofRat L1 * (v - u) + CReal.ofRat ((2 * L0 + 2 * L1) * twoPowInv n) := by
+    have hs : CReal.ofRat (L0 * twoPowInv n) + CReal.ofRat (2 * L1 * twoPowInv n) +
+        CReal.ofRat (L0 * twoPowInv n) = CReal.ofRat ((2 * L0 + 2 * L1) * twoPowInv n) := by
+      rw [← CReal.ofRat_add, ← CReal.ofRat_add]; congr 1; grind
+    grind
+  rwa [htel, hsum] at h4
+
 public theorem rt_cAtanh_lipschitz (hR : RealRefSpec) {x y : CReal} {B r : Rat}
     (hB0 : 0 ≤ B) (hB1 : B < 1) (hr : 0 ≤ r)
     (hx : CReal.ofRat (-B) ≤ x ∧ x ≤ CReal.ofRat B)
@@ -1323,321 +1537,31 @@ public theorem rt_cAtanh_lipschitz (hR : RealRefSpec) {x y : CReal} {B r : Rat}
     (hxy : CReal.ofRat (-r) ≤ x - y ∧ x - y ≤ CReal.ofRat r) :
     CReal.ofRat (-(r / (1 - B * B))) ≤ cAtanh x - cAtanh y ∧
     cAtanh x - cAtanh y ≤ CReal.ofRat (r / (1 - B * B)) := by
-  have h1mB : 0 < 1 - B := by grind
-  have h1mB2 : 0 < 1 - B * B := by
-    have : B * B < 1 := by
-      have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hB1) hB0
-      have h2 := Rat.mul_lt_mul_of_pos_right hB1 (by decide : (0 : Rat) < 1); grind
-    grind
-  have hlog_le_self : ∀ t : CReal, 0 ≤ t → cLog (1 + t) ≤ t := fun t ht => by
-    have h1 := rt_cLog_mono hR (show (0 : CReal) < 1 + t by grind)
-      (rt_one_add_le_cExp_of_nonneg hR ht)
-    rwa [rt_cLog_cExp hR] at h1
-  have hord : ∀ u v : CReal, CReal.ofRat (-B) ≤ u → u ≤ v → v ≤ CReal.ofRat B →
-      0 ≤ cAtanh v - cAtanh u ∧
-      cAtanh v - cAtanh u ≤ (v - u) * CReal.ofRat (1 / ((1 - B) * (1 - B))) := by
-    intro u v hu huv hv
-    have hBm1 : CReal.ofRat B < 1 := (CReal.ofRat_lt_iff B 1).mpr hB1
-    have hn1B : -(1 : CReal) < CReal.ofRat (-B) := by
-      have h := (CReal.ofRat_lt_iff (-1) (-B)).mpr (by grind)
-      rwa [CReal.ofRat_neg, CReal.ofRat_one] at h
-    have hu_in : -(1 : CReal) < u ∧ u < 1 := ⟨by grind, by grind⟩
-    have hv_in : -(1 : CReal) < v ∧ v < 1 := ⟨by grind, by grind⟩
-    rw [hR.cAtanh_of_mem hv_in.1 hv_in.2, hR.cAtanh_of_mem hu_in.1 hu_in.2]
-    have hpu : (0 : CReal) < 1 + u := by grind
-    have hmu : (0 : CReal) < 1 - u := by grind
-    have hpv : (0 : CReal) < 1 + v := by grind
-    have hmv : (0 : CReal) < 1 - v := by grind
-    have hqu := rt_creal_div_pos hpu hmu
-    have hqv := rt_creal_div_pos hpv hmv
-    have hsub : CReal.ofRat (1 / 2) * cLog ((1 + v) / (1 - v)) -
-        CReal.ofRat (1 / 2) * cLog ((1 + u) / (1 - u)) =
-        CReal.ofRat (1 / 2) * cLog (((1 + v) / (1 - v)) / ((1 + u) / (1 - u))) := by
-      rw [rt_cLog_div hR hqv hqu]; grind
-    rw [hsub]
-    let t : CReal := CReal.ofRat 2 * (v - u) / ((1 + u) * (1 - v))
-    have ht_nn : 0 ≤ t := by
-      dsimp only [t]; rw [CReal.div_eq_mul_inv]
-      have hden := CReal.mul_lt_mul_of_pos_left hmv hpu; rw [CReal.mul_zero] at hden
-      have h2vu : 0 ≤ CReal.ofRat 2 * (v - u) :=
-        CReal.mul_nonneg ((CReal.ofRat_le_iff 0 2).mpr (by decide)) (by grind)
-      exact CReal.mul_nonneg h2vu (rt_creal_inv_pos hden).1
-    have hq_eq : ((1 + v) / (1 - v)) / ((1 + u) / (1 - u)) = 1 + t := by
-      dsimp only [t]
-      have h1 : 1 - v ≠ 0 := hmv.2.symm; have h2 : 1 + u ≠ 0 := hpu.2.symm
-      have h3 : 1 - u ≠ 0 := hmu.2.symm; grind
-    rw [hq_eq]
-    have hhalf_nn : (0 : CReal) ≤ CReal.ofRat (1 / 2) :=
-      (CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind)
-    constructor
-    · have h0 := rt_cLog_mono hR CReal.zero_lt_one (show 1 ≤ 1 + t by grind)
-      rw [rt_cLog_one hR] at h0; exact CReal.mul_nonneg hhalf_nn h0
-    · have hle := hlog_le_self t ht_nn
-      have h1mB_cr : (0 : CReal) ≤ CReal.ofRat (1 - B) :=
-        (CReal.ofRat_le_iff 0 (1 - B)).mpr (Rat.le_of_lt h1mB)
-      have hden_ge : CReal.ofRat ((1 - B) * (1 - B)) ≤ (1 + u) * (1 - v) := by
-        rw [CReal.ofRat_mul]
-        have h1 := CReal.mul_le_mul_of_nonneg_left
-          (show CReal.ofRat (1 - B) ≤ 1 - v by grind) h1mB_cr
-        have h2 := CReal.mul_le_mul_of_nonneg_right (show CReal.ofRat (1 - B) ≤ 1 + u by grind)
-          (show (0 : CReal) ≤ 1 - v by grind)
-        exact CReal.le_trans h1 h2
-      have hden_pos : (0 : CReal) < (1 + u) * (1 - v) := by
-        have := CReal.mul_lt_mul_of_pos_left hmv hpu; rwa [CReal.mul_zero] at this
-      have hinv := rt_creal_inv_pos hden_pos
-      have hinv_le : ((1 + u) * (1 - v))⁻¹ ≤ CReal.ofRat (1 / ((1 - B) * (1 - B))) := by
-        have h1 := CReal.mul_le_mul_of_nonneg_right hden_ge hinv.1
-        rw [CReal.mul_inv_cancel hden_pos.2.symm] at h1
-        have hp : 0 < (1 - B) * (1 - B) := Rat.mul_pos h1mB h1mB
-        have hinv_nn : (0 : Rat) ≤ 1 / ((1 - B) * (1 - B)) := by
-          rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr hp))
-        have h2 := CReal.mul_le_mul_of_nonneg_left h1 ((CReal.ofRat_le_iff 0 _).mpr hinv_nn)
-        have hc : CReal.ofRat (1 / ((1 - B) * (1 - B))) * CReal.ofRat ((1 - B) * (1 - B)) = 1 := by
-          rw [← CReal.ofRat_mul, Rat.div_mul_cancel (Rat.ne_of_gt hp)]; rfl
-        rw [← CReal.mul_assoc, hc, CReal.one_mul, CReal.mul_one] at h2; exact h2
-      have hht : CReal.ofRat (1 / 2) * t = (v - u) * ((1 + u) * (1 - v))⁻¹ := by
-        dsimp only [t]; rw [CReal.div_eq_mul_inv]; grind
-      have hm := CReal.mul_le_mul_of_nonneg_left hinv_le (show 0 ≤ v - u by grind)
-      have hhalf := CReal.mul_le_mul_of_nonneg_left hle hhalf_nn
-      rw [hht] at hhalf; exact CReal.le_trans hhalf hm
-  have hstep_rat : ∀ a b : Rat, -B ≤ a → a ≤ b → b ≤ B →
-      CReal.ofRat (-(1 / (1 - B * B) * (b - a) +
-        (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a))) ≤
-        cAtanh (CReal.ofRat b) - cAtanh (CReal.ofRat a) ∧
-      cAtanh (CReal.ofRat b) - cAtanh (CReal.ofRat a) ≤
-        CReal.ofRat (1 / (1 - B * B) * (b - a) +
-          (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a)) := by
-    intro a b ha hab hb
-    have hdx : 0 ≤ b - a := by grind
-    have ha_in : -(1 : CReal) < CReal.ofRat a ∧ CReal.ofRat a < 1 := by
-      have h1 := (CReal.ofRat_lt_iff (-1) a).mpr (by grind)
-      rw [CReal.ofRat_neg, CReal.ofRat_one] at h1
-      exact ⟨h1, (CReal.ofRat_lt_iff a 1).mpr (by grind)⟩
-    have hb_in : -(1 : CReal) < CReal.ofRat b ∧ CReal.ofRat b < 1 := by
-      have h1 := (CReal.ofRat_lt_iff (-1) b).mpr (by grind)
-      rw [CReal.ofRat_neg, CReal.ofRat_one] at h1
-      exact ⟨h1, (CReal.ofRat_lt_iff b 1).mpr (by grind)⟩
-    have hord_ab := hord (CReal.ofRat a) (CReal.ofRat b) ((CReal.ofRat_le_iff _ _).mpr ha)
-      ((CReal.ofRat_le_iff _ _).mpr hab) ((CReal.ofRat_le_iff _ _).mpr hb)
-    constructor
-    · have hnn : 0 ≤ 1 / (1 - B * B) * (b - a) +
-          (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a) := by
-        have h1 : 0 ≤ 1 / (1 - B * B) := by
-          rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2))
-        have h2 : 0 ≤ 1 / ((1 - B * B) * (1 - B)) := by
-          rw [Rat.div_def]; exact Rat.mul_nonneg (by decide)
-            (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.mul_pos h1mB2 h1mB)))
-        exact Rat.add_nonneg (Rat.mul_nonneg h1 hdx) (Rat.mul_nonneg (Rat.mul_nonneg h2 hdx) hdx)
-      have hle0 : CReal.ofRat (-(1 / (1 - B * B) * (b - a) +
-          (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a))) ≤ 0 :=
-        (CReal.ofRat_le_iff _ 0).mpr (by grind)
-      exact CReal.le_trans hle0 hord_ab.1
-    · rw [hR.cAtanh_of_mem hb_in.1 hb_in.2, hR.cAtanh_of_mem ha_in.1 ha_in.2]
-      have hpu : (0 : CReal) < 1 + CReal.ofRat a := by grind
-      have hmu : (0 : CReal) < 1 - CReal.ofRat a := by grind
-      have hpv : (0 : CReal) < 1 + CReal.ofRat b := by grind
-      have hmv : (0 : CReal) < 1 - CReal.ofRat b := by grind
-      have hsub : CReal.ofRat (1 / 2) * cLog ((1 + CReal.ofRat b) / (1 - CReal.ofRat b)) -
-          CReal.ofRat (1 / 2) * cLog ((1 + CReal.ofRat a) / (1 - CReal.ofRat a)) =
-          CReal.ofRat (1 / 2) * cLog (((1 + CReal.ofRat b) / (1 - CReal.ofRat b)) /
-            ((1 + CReal.ofRat a) / (1 - CReal.ofRat a))) := by
-        rw [rt_cLog_div hR (rt_creal_div_pos hpv hmv) (rt_creal_div_pos hpu hmu)]; grind
-      rw [hsub]
-      let t : Rat := 2 * (b - a) / ((1 + a) * (1 - b))
-      have hden_pos : 0 < (1 + a) * (1 - b) := Rat.mul_pos (by grind) (by grind)
-      have ht_nn : 0 ≤ t := by
-        dsimp only [t]; rw [Rat.div_def]
-        exact Rat.mul_nonneg (by grind) (Rat.le_of_lt (Rat.inv_pos.mpr hden_pos))
-      have hq_eq : ((1 + CReal.ofRat b) / (1 - CReal.ofRat b)) /
-          ((1 + CReal.ofRat a) / (1 - CReal.ofRat a)) = 1 + CReal.ofRat t := by
-        dsimp only [t]; rw [CReal.ofRat_div]
-        have h1 : 1 - CReal.ofRat b ≠ 0 := hmv.2.symm
-        have h2 : 1 + CReal.ofRat a ≠ 0 := hpu.2.symm
-        have h3 : 1 - CReal.ofRat a ≠ 0 := hmu.2.symm; grind
-      rw [hq_eq]
-      have hle := CReal.mul_le_mul_of_nonneg_left
-        (hlog_le_self (CReal.ofRat t) ((CReal.ofRat_le_iff 0 t).mpr ht_nn))
-        ((CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind))
-      have hrat_le : (1 / 2 : Rat) * t ≤ 1 / (1 - B * B) * (b - a) +
-          (1 / ((1 - B * B) * (1 - B))) * (b - a) * (b - a) := by
-        dsimp only [t]
-        have h1ma2 : 1 - B * B ≤ 1 - a * a := by
-          have ha2 : a * a ≤ B * B := by
-            have habs : a.abs ≤ B := rt_rat_abs_le_iff.mpr ⟨ha, by grind⟩
-            have h1 := Rat.mul_le_mul_of_nonneg_left habs (Rat.abs_nonneg (x := a))
-            have h2 := Rat.mul_le_mul_of_nonneg_right habs hB0
-            have ha2nn : 0 ≤ a * a := by
-              by_cases h0 : 0 ≤ a
-              · exact Rat.mul_nonneg h0 h0
-              · have := Rat.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -a by grind); grind
-            rw [← rt_rat_abs_mul, Rat.abs_of_nonneg ha2nn] at h1; exact Rat.le_trans h1 h2
-          grind
-        have h1ma2_pos : 0 < 1 - a * a := by grind
-        have hident : (1 / 2 : Rat) * (2 * (b - a) / ((1 + a) * (1 - b))) =
-            (b - a) / (1 - a * a) + (b - a) * (b - a) / ((1 - a * a) * (1 - b)) := by
-          have h1 : 1 + a ≠ 0 := by grind
-          have h2 : 1 - b ≠ 0 := by grind
-          have h3 : 1 - a * a ≠ 0 := by grind
-          have h4 : (1 + a) * (1 - a) = 1 - a * a := by grind
-          have h5 : (1 + a) * (1 - b) = (1 - a * a) - (1 + a) * (b - a) := by grind
-          rw [Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def, Rat.inv_mul_rev, Rat.inv_mul_rev]
-          have c1 := Rat.mul_inv_cancel (1 + a) h1
-          have c2 := Rat.mul_inv_cancel (1 - b) h2
-          have c3 := Rat.mul_inv_cancel (1 - a * a) h3
-          grind
-        rw [hident]
-        have hterm1 : (b - a) / (1 - a * a) ≤ 1 / (1 - B * B) * (b - a) := by
-          have h := rt_rat_div_le_div_left (a := b - a) hdx h1mB2 h1ma2
-          rw [Rat.div_def, Rat.div_def] at h ⊢; grind
-        have hterm2 : (b - a) * (b - a) / ((1 - a * a) * (1 - b)) ≤
-            1 / ((1 - B * B) * (1 - B)) * (b - a) * (b - a) := by
-          have hden : (1 - B * B) * (1 - B) ≤ (1 - a * a) * (1 - b) :=
-            Rat.le_trans
-              (Rat.mul_le_mul_of_nonneg_left (show 1 - B ≤ 1 - b by grind) (Rat.le_of_lt h1mB2))
-              (Rat.mul_le_mul_of_nonneg_right h1ma2 (by grind : 0 ≤ 1 - b))
-          have h := rt_rat_div_le_div_left (a := (b - a) * (b - a))
-            (Rat.mul_nonneg hdx hdx) (Rat.mul_pos h1mB2 h1mB) hden
-          rw [Rat.div_def, Rat.div_def] at h ⊢; grind
-        grind
-      exact CReal.le_trans hle
-        (by rw [← CReal.ofRat_mul]; exact (CReal.ofRat_le_iff _ _).mpr hrat_le)
-  have hCnn : 0 ≤ 1 / ((1 - B * B) * (1 - B)) := by
-    rw [Rat.div_def]; exact Rat.mul_nonneg (by decide)
-      (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.mul_pos h1mB2 h1mB)))
-  have hrat_lip : ∀ a b : Rat, -B ≤ a → a ≤ b → b ≤ B →
-      cAtanh (CReal.ofRat b) - cAtanh (CReal.ofRat a) ≤ CReal.ofRat (1 / (1 - B * B) * (b - a)) :=
-    fun a b ha hab hb => (rt_lip_of_local_deriv hCnn hstep_rat ha hab hb).2
-  have hcreal_lip : ∀ u v : CReal, CReal.ofRat (-B) ≤ u → u ≤ v → v ≤ CReal.ofRat B →
-      cAtanh v - cAtanh u ≤ CReal.ofRat (1 / (1 - B * B)) * (v - u) := by
-    intro u v hu huv hv
-    let L0 : Rat := 1 / ((1 - B) * (1 - B))
-    have hL0nn : 0 ≤ L0 := by
-      dsimp only [L0]; rw [Rat.div_def]
-      exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.mul_pos h1mB h1mB)))
-    have hL1nn : 0 ≤ 1 / (1 - B * B) := by
-      rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2))
-    apply CReal.le_of_forall_add_twoPowInv (C := 2 * L0 + 2 * (1 / (1 - B * B))) (by grind)
-    intro n
-    obtain ⟨qu, hqu1, hqu2, hquLo, hquHi⟩ := rt_creal_approx_rat_in hu (CReal.le_trans huv hv) n
-    obtain ⟨qv, hqv1, hqv2, hqvLo, hqvHi⟩ := rt_creal_approx_rat_in (CReal.le_trans hu huv) hv n
-    have hdu : CReal.ofRat (-(L0 * twoPowInv n)) ≤ cAtanh u - cAtanh (CReal.ofRat qu) ∧
-        cAtanh u - cAtanh (CReal.ofRat qu) ≤ CReal.ofRat (L0 * twoPowInv n) := by
-      rcases CReal.le_total u (CReal.ofRat qu) with hle | hge
-      · have h := hord u (CReal.ofRat qu) hu hle ((CReal.ofRat_le_iff _ _).mpr hqu2)
-        have hm := CReal.mul_le_mul_of_nonneg_right
-          (show CReal.ofRat qu - u ≤ CReal.ofRat (twoPowInv n) by grind)
-          ((CReal.ofRat_le_iff 0 L0).mpr hL0nn)
-        exact ⟨by grind, by grind⟩
-      · have h := hord (CReal.ofRat qu) u ((CReal.ofRat_le_iff _ _).mpr hqu1) hge
-          (CReal.le_trans huv hv)
-        have hm := CReal.mul_le_mul_of_nonneg_right
-          (show u - CReal.ofRat qu ≤ CReal.ofRat (twoPowInv n) by grind)
-          ((CReal.ofRat_le_iff 0 L0).mpr hL0nn)
-        exact ⟨by grind, by grind⟩
-    have hdv : CReal.ofRat (-(L0 * twoPowInv n)) ≤ cAtanh v - cAtanh (CReal.ofRat qv) ∧
-        cAtanh v - cAtanh (CReal.ofRat qv) ≤ CReal.ofRat (L0 * twoPowInv n) := by
-      rcases CReal.le_total v (CReal.ofRat qv) with hle | hge
-      · have h := hord v (CReal.ofRat qv) (CReal.le_trans hu huv) hle
-          ((CReal.ofRat_le_iff _ _).mpr hqv2)
-        have hm := CReal.mul_le_mul_of_nonneg_right
-          (show CReal.ofRat qv - v ≤ CReal.ofRat (twoPowInv n) by grind)
-          ((CReal.ofRat_le_iff 0 L0).mpr hL0nn)
-        exact ⟨by grind, by grind⟩
-      · have h := hord (CReal.ofRat qv) v ((CReal.ofRat_le_iff _ _).mpr hqv1) hge hv
-        have hm := CReal.mul_le_mul_of_nonneg_right
-          (show v - CReal.ofRat qv ≤ CReal.ofRat (twoPowInv n) by grind)
-          ((CReal.ofRat_le_iff 0 L0).mpr hL0nn)
-        exact ⟨by grind, by grind⟩
-    have hq_diff : cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu) ≤
-        CReal.ofRat (1 / (1 - B * B)) * (v - u) +
-          CReal.ofRat (2 * (1 / (1 - B * B)) * twoPowInv n) := by
-      rcases @Rat.le_total qu qv with hle | hge
-      · have h := hrat_lip qu qv hqu1 hle hqv2
-        have h1 : CReal.ofRat qv ≤ v + CReal.ofRat (twoPowInv n) := by
-          have := CReal.add_le_add_right (CReal.ofRat qv + CReal.ofRat (twoPowInv n)) hqvLo
-          rw [CReal.ofRat_neg] at this; grind
-        have h2 : -CReal.ofRat qu ≤ -u + CReal.ofRat (twoPowInv n) := by
-          have := CReal.neg_le_neg hquHi
-          have := CReal.add_le_add_right (CReal.ofRat (twoPowInv n)) this; grind
-        have hdif : CReal.ofRat (qv - qu) ≤ (v - u) + CReal.ofRat (2 * twoPowInv n) := by
-          have hsum := CReal.le_trans (CReal.add_le_add_right (-CReal.ofRat qu) h1)
-            (CReal.add_le_add_left (v + CReal.ofRat (twoPowInv n)) h2)
-          have hl : CReal.ofRat qv + -CReal.ofRat qu = CReal.ofRat (qv - qu) := by
-            rw [← CReal.sub_eq_add_neg, CReal.ofRat_sub]
-          have hr : (v + CReal.ofRat (twoPowInv n)) + (-u + CReal.ofRat (twoPowInv n)) =
-              (v - u) + CReal.ofRat (2 * twoPowInv n) := by
-            have h2t : CReal.ofRat (twoPowInv n) + CReal.ofRat (twoPowInv n) =
-                CReal.ofRat (2 * twoPowInv n) := by rw [← CReal.ofRat_add]; congr 1; grind
-            grind
-          rw [hl, hr] at hsum; exact hsum
-        have hm := CReal.mul_le_mul_of_nonneg_left hdif ((CReal.ofRat_le_iff 0 _).mpr hL1nn)
-        rw [CReal.mul_add, ← CReal.ofRat_mul, ← CReal.ofRat_mul] at hm
-        have heq : (1 / (1 - B * B)) * (2 * twoPowInv n) =
-            2 * (1 / (1 - B * B)) * twoPowInv n := by grind
-        rw [heq] at hm
-        exact CReal.le_trans h hm
-      · have h := (hord (CReal.ofRat qv) (CReal.ofRat qu) ((CReal.ofRat_le_iff _ _).mpr hqv1)
-          ((CReal.ofRat_le_iff _ _).mpr hge) ((CReal.ofRat_le_iff _ _).mpr hqu2)).1
-        have hnn1 : 0 ≤ CReal.ofRat (1 / (1 - B * B)) * (v - u) :=
-          CReal.mul_nonneg ((CReal.ofRat_le_iff 0 _).mpr hL1nn) (by grind)
-        have hnn2 : (0 : CReal) ≤ CReal.ofRat (2 * (1 / (1 - B * B)) * twoPowInv n) :=
-          (CReal.ofRat_le_iff 0 _).mpr
-            (Rat.mul_nonneg (Rat.mul_nonneg (by decide) hL1nn) (rt_twoPowInv_nonneg n))
-        grind
-    have h1 := CReal.add_le_add_right (cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu)) hdv.2
-    have h2 := CReal.add_le_add_left (CReal.ofRat (L0 * twoPowInv n)) hq_diff
-    have h3 := CReal.add_le_add_right (-cAtanh u + cAtanh (CReal.ofRat qu)) (CReal.le_trans h1 h2)
-    have hdu' : -cAtanh u + cAtanh (CReal.ofRat qu) ≤ CReal.ofRat (L0 * twoPowInv n) := by
-      have := CReal.neg_le_neg hdu.1; rw [← CReal.ofRat_neg, Rat.neg_neg] at this; grind
-    have h4 := CReal.le_trans h3 (CReal.add_le_add_left _ hdu')
-    have htel : (cAtanh v - cAtanh (CReal.ofRat qv)) +
-        (cAtanh (CReal.ofRat qv) - cAtanh (CReal.ofRat qu)) +
-        (-cAtanh u + cAtanh (CReal.ofRat qu)) = cAtanh v - cAtanh u := by grind
-    have hsum : CReal.ofRat (L0 * twoPowInv n) +
-        (CReal.ofRat (1 / (1 - B * B)) * (v - u) +
-          CReal.ofRat (2 * (1 / (1 - B * B)) * twoPowInv n)) +
-        CReal.ofRat (L0 * twoPowInv n) =
-        CReal.ofRat (1 / (1 - B * B)) * (v - u) +
-        CReal.ofRat ((2 * L0 + 2 * (1 / (1 - B * B))) * twoPowInv n) := by
-      have hs : CReal.ofRat (L0 * twoPowInv n) + CReal.ofRat (2 * (1 / (1 - B * B)) * twoPowInv n) +
-          CReal.ofRat (L0 * twoPowInv n) =
-          CReal.ofRat ((2 * L0 + 2 * (1 / (1 - B * B))) * twoPowInv n) := by
-        rw [← CReal.ofRat_add, ← CReal.ofRat_add]; congr 1; grind
-      grind
-    rw [htel, hsum] at h4; exact h4
+  have h1mB2 := rt_one_sub_sq_pos hB0 hB1
   have h1mB2_cr : (0 : CReal) ≤ CReal.ofRat (1 / (1 - B * B)) :=
-    (CReal.ofRat_le_iff 0 _).mpr (by
-      rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2)))
+    (CReal.ofRat_le_iff 0 _).mpr (rt_rat_one_div_nonneg h1mB2)
   have hmul_r : CReal.ofRat (1 / (1 - B * B)) * CReal.ofRat r = CReal.ofRat (r / (1 - B * B)) := by
     rw [← CReal.ofRat_mul]; congr 1; rw [Rat.div_def, Rat.div_def]; grind
+  have h4 : (0 : CReal) ≤ CReal.ofRat (r / (1 - B * B)) :=
+    (CReal.ofRat_le_iff 0 _).mpr (by
+      rw [Rat.div_def]; exact Rat.mul_nonneg hr (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2)))
   rcases CReal.le_total y x with hle | hge
-  · have h1 := (hord y x hy.1 hle hx.2).1
-    have h2 := hcreal_lip y x hy.1 hle hx.2
+  · have h1 := (rt_cAtanh_mono_bound hR hB1 hy.1 hle hx.2).1
+    have h2 := rt_cAtanh_creal_lip hR hB0 hB1 hy.1 hle hx.2
     have h3 := CReal.mul_le_mul_of_nonneg_left hxy.2 h1mB2_cr
     rw [hmul_r] at h3
-    have h4 : (0 : CReal) ≤ CReal.ofRat (r / (1 - B * B)) :=
-      (CReal.ofRat_le_iff 0 _).mpr (by
-        rw [Rat.div_def]; exact Rat.mul_nonneg hr (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2)))
     exact ⟨by grind, CReal.le_trans h2 h3⟩
-  · have h1 := (hord x y hx.1 hge hy.2).1
-    have h2 := hcreal_lip x y hx.1 hge hy.2
+  · have h1 := (rt_cAtanh_mono_bound hR hB1 hx.1 hge hy.2).1
+    have h2 := rt_cAtanh_creal_lip hR hB0 hB1 hx.1 hge hy.2
     have hyx : y - x ≤ CReal.ofRat r := by
       have := CReal.neg_le_neg hxy.1; rw [← CReal.ofRat_neg, Rat.neg_neg] at this; grind
     have h3 := CReal.mul_le_mul_of_nonneg_left hyx h1mB2_cr
     rw [hmul_r] at h3
-    have h4 : (0 : CReal) ≤ CReal.ofRat (r / (1 - B * B)) :=
-      (CReal.ofRat_le_iff 0 _).mpr (by
-        rw [Rat.div_def]; exact Rat.mul_nonneg hr (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2)))
+    have hneg : -(cAtanh y - cAtanh x) = cAtanh x - cAtanh y := by grind
     exact ⟨by
         have := CReal.neg_le_neg (CReal.le_trans h2 h3)
-        rwa [← CReal.ofRat_neg, show -(cAtanh y - cAtanh x) = cAtanh x - cAtanh y by
-          clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind] at this,
-      CReal.le_trans (by
-        have := CReal.neg_le_neg h1
-        rwa [show -(cAtanh y - cAtanh x) = cAtanh x - cAtanh y by
-          clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind,
-          show -(0 : CReal) = 0 by
-            clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind] at this) h4⟩
+        rwa [← CReal.ofRat_neg, hneg] at this,
+      CReal.le_trans (by have := CReal.neg_le_neg h1; rwa [hneg, CReal.neg_zero] at this) h4⟩
 
 #assert_std3 rt_cAtanhHalf_ofRat_tail
 #assert_std3 rt_pow_diff_quad_err
