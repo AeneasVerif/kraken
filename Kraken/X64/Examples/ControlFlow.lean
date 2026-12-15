@@ -18,7 +18,7 @@ start:
   jnz start
   mov $2, %rax⸩
 
-theorem jnzNotTaken_correct [WellFormedLayout jnzNotTaken] :
+theorem jnzNotTaken_correct (wf : WellFormedLayout jnzNotTaken := by unique) :
     FragmentSpec jnzNotTaken (fun _ => True) fun _ s' => s'.regs.rax = 2 := by
   intro s _
   kprologue jnzNotTaken with s
@@ -35,7 +35,7 @@ loop:
   jnz loop
   mov $42, %rax⸩
 
-theorem jnzTaken_correct [WellFormedLayout jnzTaken] :
+theorem jnzTaken_correct (wf : WellFormedLayout jnzTaken := by unique) :
     FragmentSpec jnzTaken (fun _ => True) fun _ s' => s'.regs.rax = 42 := by
   intro s _
   kprologue jnzTaken with s

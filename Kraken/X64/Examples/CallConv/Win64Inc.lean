@@ -38,22 +38,20 @@ win64_caller:
   addq $40, %rsp
   ret⸩
 
-variable [WellFormedLayout prog]
-
-omit [WellFormedLayout prog] in
 private theorem shadow_split (r : BitVec 64) : Shadow r = Owned 8 (r + 8) ⋆ Owned 24 (r + 16) := by
   rw [Shadow, show (32 : Nat) = 8 + 24 from rfl, Owned.split 8 24 _ (by omega)]
   congr 2
   bv_omega
 
 abbrev IncSpec (d : Nat) (entry : Label)
-    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
+    (h : entry ∈ Kraken.Program.labels prog := by decide)
+    (wf : WellFormedLayout prog := by unique) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
     CallSpec prog entry ra
       (fun t => Win64.Call d R ra t ∧ ArgU64 t n)
       (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 "win64_inc" := by
+theorem inc_spec (wf : WellFormedLayout prog := by unique) : IncSpec 0 "win64_inc" := by
   intro n R ra
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
@@ -66,16 +64,14 @@ theorem inc_spec : IncSpec 0 "win64_inc" := by
   kstep 1
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact hmem
   case h_len => exact hbs
   kstep 1
   case h_mem =>
     tactic =>
-      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact hmem'
   case h_len => exact Int.toBytes_length _ _
@@ -88,8 +84,7 @@ theorem inc_spec : IncSpec 0 "win64_inc" := by
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
   · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
-  · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+  · simp only [BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
       show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
     show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
     refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hmem'') (Int.toBytes_length _ _)
@@ -98,7 +93,6 @@ theorem inc_spec : IncSpec 0 "win64_inc" := by
   · simp (config := { zetaDelta := true }) [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, harg,
       BitVec.add_comm]
 
-omit [WellFormedLayout prog] in
 /-- The caller's 48-byte reservation: the callee's return-address slot, its shadow space, and the padding. -/
 private theorem frame_eq (r : BitVec 64) :
     Reserve 48 r = Owned 8 (r - 40 - 8) ⋆ (Shadow (r - 40 - 8) ⋆ Owned 8 (r - 8)) := by
@@ -106,7 +100,7 @@ private theorem frame_eq (r : BitVec 64) :
     Owned.split 32 8 _ (by omega), show r - 40 - 8 = r - BitVec.ofNat 64 48 by bv_omega]
   congr 3 <;> bv_omega
 
-theorem caller_spec (hinc : IncSpec 0 "win64_inc") : IncSpec 48 "win64_caller" := by
+theorem caller_spec {wf : WellFormedLayout prog} (hinc : IncSpec 0 "win64_inc") : IncSpec 48 "win64_caller" := by
   intro n R ra
   rw [CallSpec, Kraken.CallSpec.eq_of_findIdx? rfl]
   replace hinc := fun n R ra => (Kraken.CallSpec.eq_of_findIdx? rfl).mp (hinc n R ra)

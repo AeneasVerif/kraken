@@ -9,6 +9,7 @@ Core tactics and theorems for stepping through Kraken assembly proofs.
 public import Kraken.Attribute
 import Kraken.Layout
 import Kraken.OmniSemantics
+public meta import Kraken.Unique
 
 public section
 
@@ -102,8 +103,8 @@ elab_rules : tactic
 
       evalTactic (← `(tactic|
         (let ss := $s
-         change (Eventually ($step1Id:ident (Kraken.Layout.apply $p _)) _
-           ⟨ss, (Kraken.Layout.apply $p _).startAddr⟩)
+         change (Eventually ($step1Id:ident ($p).toExecutable) _
+           ⟨ss, ($p).toExecutable.startAddr⟩)
          obtain $statePat:rcasesPat := $s
          rw [← Kraken.Executable.addrOf_zero])))
 
@@ -383,12 +384,12 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let_expr gimmickId goalT' := goalT | return none
     let some labelApp := goalT'.find? (fun e =>
       e.isAppOfArity ``Kraken.Labels.label! 2 &&
-      (e.getArg! 0).isAppOfArity ``Kraken.Executable.labels 3 &&
-      ((e.getArg! 0).getArg! 2).isAppOfArity ``Kraken.Layout.apply 4 &&
-      !(e.getArg! 1).hasLooseBVars)
+      !(e.getArg! 0).hasLooseBVars &&
+      (e.getArg! 1).isAppOfArity ``Kraken.Executable.labels 3 &&
+      ((e.getArg! 1).getArg! 2).isAppOfArity ``Kraken.Layout.apply 4)
     | return none
-    let labelsInst := labelApp.getArg! 0
-    let lblExpr := labelApp.getArg! 1
+    let lblExpr := labelApp.getArg! 0
+    let labelsInst := labelApp.getArg! 1
     let exe := labelsInst.getArg! 2
     let_expr Kraken.Layout.apply instrType constType p l := exe | return none
     let some k ← goal.withContext (findLabelIdx? p lblExpr 0) | return none
@@ -431,8 +432,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let getElemExpr ← mkAppM ``GetElem?.getElem? #[p, mkNatLit k]
       let hdType ← mkEq getElemExpr someD
       let hdProof ← mkExpectedTypeHint (← mkEqRefl someD) hdType
+      let wf ← Kraken.Unique.findUnique (← mkAppM ``Kraken.WellFormedLayout #[p])
       let stepFn ← mkAppOptM `step_at
-        #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s]
+        #[some p, some wf, some (mkNatLit k), some d, some hdProof, some post, some s]
       let .forallE _ hType _ _ ← inferType stepFn | throwError "kstep: unexpected step_at type"
       let hType' ← Grind.liftSymM <| Sym.preprocessExpr hType
       let mvarNew ← mkFreshExprMVar hType'

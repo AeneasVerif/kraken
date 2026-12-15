@@ -118,8 +118,8 @@ structure AvxRegW where (w : AvxWidth) (reg : AvxReg w)
 --   test.S:1:11: error: invalid base+index expression
 --   movb $2, (%ah)
 -- * the operand encoding in the instruction encoding does not actually contain
---   a width -- it's all in the instruction-wide address size, modeled via the
---   `AddressSize` type class, below.
+--   a width -- it's all in the instruction-wide address size, modeled via
+--   `AddressSize`, below.
 --
 -- Implementation-wise, this means that our parser *will* have to do some amount
 -- of type inference.
@@ -137,7 +137,7 @@ structure AddrExpr where
   disp : ConstExpr := .int64 0
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-class AddressSize where address_size : Width
+structure AddressSize where address_size : Width
 export AddressSize (address_size)
 
 inductive RegOrMem w | reg (r : Reg w) | mem (_ : AddrExpr)
@@ -325,12 +325,6 @@ inductive Instr
   | regular (address_size : Width) (operation_size : Width) (operation : Operation operation_size)
   | avx (address_size : Width) (operation_size : AvxWidth) (operation : AvxOperation operation_size)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
-
-instance [AddressSize] {w : Width} : CoeOut (Operation w) Instr where
-  coe op := Instr.regular address_size w op
-
-instance [AddressSize] {w : AvxWidth} : CoeOut (AvxOperation w) Instr where
-  coe op := Instr.avx address_size w op
 
 abbrev Directive := Kraken.Directive Instr ConstExpr
 

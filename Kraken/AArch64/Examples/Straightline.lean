@@ -17,7 +17,7 @@ def swap : Program := ⸨prog|
   eor x1, x0, x1
   eor x0, x0, x1⸩
 
-theorem swap_correct [WellFormedLayout swap] :
+theorem swap_correct (wf : WellFormedLayout swap := by unique) :
     FragmentSpec swap (fun _ => True) fun s s' =>
       s'.regs.X0 = s.regs.X1 ∧ s'.regs.X1 = s.regs.X0 := by
   intro s _
@@ -32,7 +32,7 @@ def arithShift : Program := ⸨prog|
   lsl x2, x0, #2
   sub x3, x2, x0⸩
 
-theorem arithShift_correct [WellFormedLayout arithShift] :
+theorem arithShift_correct (wf : WellFormedLayout arithShift := by unique) :
     FragmentSpec arithShift (fun _ => True) fun s s' =>
       s'.regs.X3 = 3 * (s.regs.X1 + 42) := by
   intro s _

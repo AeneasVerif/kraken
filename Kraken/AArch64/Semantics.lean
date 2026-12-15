@@ -196,23 +196,24 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
 open Kraken (Labels label!)
-@[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
-  | .label l, _ => label! l
-  | .int64 i, _ => i
-  | .before_current_instruction, r => r.lower
-  | .after_current_instruction, r => r.upper
-  | .add e1 e2, p => e1.interp! p + e2.interp! p
-  | .sub e1 e2, p => e1.interp! p - e2.interp! p
-  | .pg_hi21 e, p =>
+@[kstep] def ConstExpr.interp! (e : ConstExpr) (p : Std.Rco Int64) (labels : Labels := by unique) : Int64 :=
+  match e with
+  | .label l => label! l
+  | .int64 i => i
+  | .before_current_instruction => p.lower
+  | .after_current_instruction => p.upper
+  | .add e1 e2 => e1.interp! p + e2.interp! p
+  | .sub e1 e2 => e1.interp! p - e2.interp! p
+  | .pg_hi21 e =>
     let val := BitVec.ofInt 64 (Int64.toInt (e.interp! p))
     let page := val &&& ~~~0xFFF#64
     Int64.ofNat page.toNat
-  | .lo12 e, p =>
+  | .lo12 e =>
     let val := BitVec.ofInt 64 (Int64.toInt (e.interp! p))
     let lo := val &&& 0xFFF#64
     Int64.ofNat lo.toNat
 
-@[kstep] def ConstExpr.evalBranchTarget [Labels] (target : ConstExpr) (p : Std.Rco Int64) : Int64 :=
+@[kstep] def ConstExpr.evalBranchTarget (target : ConstExpr) (p : Std.Rco Int64) (labels : Labels := by unique) : Int64 :=
   match target with
   | .int64 imm => p.lower + imm
   | _ => target.interp! p
@@ -254,7 +255,7 @@ open Kraken (Labels label!)
 @[kstep] def MemExtRegExpr.interp (er : MemExtRegExpr) (s : Reg64s) (_ : Std.Rco Int64) :=
   (s.getRegOrZr64 er.reg.reg.base).apply_mem_extend er.ext
 
-@[kstep] def ExtOrImmReg.interp [Labels] {w : RegWidth} (expr : ExtOrImmReg) (s : Reg64s) (p : Std.Rco Int64) : w.type :=
+@[kstep] def ExtOrImmReg.interp {w : RegWidth} (expr : ExtOrImmReg) (s : Reg64s) (p : Std.Rco Int64) (labels : Labels := by unique) : w.type :=
   match expr with
   | .ext e =>
     BitVec.ofInt w.bits (e.interp s p)
@@ -273,7 +274,7 @@ open Kraken (Labels label!)
   | .ASR => base.sshiftRight amount
   | .ROR => base.rotateRight amount
 
-@[kstep] def AddrExpr.eval [Labels] (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) : BitVec 64 × MachineData :=
+@[kstep] def AddrExpr.eval (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (labels : Labels := by unique) : BitVec 64 × MachineData :=
   let base := (s.regs.getRegOrSp mem.base).signed
   match mem.off with
   | .reg r =>
@@ -299,18 +300,18 @@ open Kraken (Labels label!)
       ok ()
   | _ => ok ()
 
-@[kstep] def AddrExpr.interpLoad [Labels] {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def AddrExpr.interpLoad {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) (labels : Labels := by unique) :=
   mem.checkSPAlignment s (fun _unit =>
     let (addr, s') := mem.eval s p
     s'.load addr w ret)
 
-@[kstep] def AddrExpr.interpStore [Labels] {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64)
-    (val : w.type) (next : MachineData → Effects) : Effects :=
+@[kstep] def AddrExpr.interpStore {w : MemWidth} (mem : AddrExpr) (s : MachineData) (p : Std.Rco Int64)
+    (val : w.type) (next : MachineData → Effects) (labels : Labels := by unique) : Effects :=
   mem.checkSPAlignment s (fun _unit =>
     let (addr, s') := mem.eval s p
     s'.store addr (w := w) val next)
 
-@[kstep] def UnscaledAddrExpr.eval [Labels] (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) : BitVec 64 :=
+@[kstep] def UnscaledAddrExpr.eval (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) (labels : Labels := by unique) : BitVec 64 :=
   let base := (s.regs.getRegOrSp mem.base).signed
   let off := Int64.toInt (mem.imm.interp! p)
   BitVec.ofInt 64 (base + off)
@@ -325,18 +326,18 @@ open Kraken (Labels label!)
       ok ()
   | _ => ok ()
 
-@[kstep] def UnscaledAddrExpr.interpLoad [Labels] {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def UnscaledAddrExpr.interpLoad {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) (labels : Labels := by unique) :=
   mem.checkSPAlignment s (fun _unit =>
     let addr := mem.eval s p
     s.load addr w ret)
 
-@[kstep] def UnscaledAddrExpr.interpStore [Labels] {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64)
-    (val : w.type) (next : MachineData → Effects) : Effects :=
+@[kstep] def UnscaledAddrExpr.interpStore {w : MemWidth} (mem : UnscaledAddrExpr) (s : MachineData) (p : Std.Rco Int64)
+    (val : w.type) (next : MachineData → Effects) (labels : Labels := by unique) : Effects :=
   mem.checkSPAlignment s (fun _unit =>
     let addr := mem.eval s p
     s.store addr (w := w) val next)
 
-@[kstep] def Literal.interpLoad [Labels] {w : MemWidth} (expr : Literal) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) : Effects :=
+@[kstep] def Literal.interpLoad {w : MemWidth} (expr : Literal) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) (labels : Labels := by unique) : Effects :=
   match expr with
   | .addr addr_expr => -- Load from address.
     let addr_val := label! addr_expr.label
@@ -347,7 +348,7 @@ open Kraken (Labels label!)
     let val_bv : w.type := BitVec.ofInt w.bits (Int64.toInt val)
     ret val_bv s
 
-@[kstep] def AddrOrLit.interpLoad [Labels] {w : MemWidth} (expr : AddrOrLit) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :=
+@[kstep] def AddrOrLit.interpLoad {w : MemWidth} (expr : AddrOrLit) (s : MachineData) (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) (labels : Labels := by unique) :=
   match expr with
   | .addr addr_expr => addr_expr.interpLoad s p ret
   | .lit lit_expr => lit_expr.interpLoad s p ret
@@ -451,9 +452,10 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     (dst &&& ~~~mask) ||| field
 
 set_option maxHeartbeats 1000000
-@[kstep] def Operation.interp [Labels]
+@[kstep] def Operation.interp
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
   | .LDR dst src => src.interpLoad s p (fun val s => s.setRegOrZr dst val next)
   | .STR src dst => dst.interpStore s p (s.regs.getRegOrZr src) next
@@ -908,15 +910,17 @@ set_option maxHeartbeats 1000000
   | .NOP => next s
   | .PRFM _ _ => next s
 
-@[kstep] def Instr.interp [Labels]
+@[kstep] def Instr.interp
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) : Effects :=
   require_exec_access p (fun _unit =>
     Operation.interp (w := i.operation_size) i.operation p s next jmp)
 
-@[kstep] def Directive.interp [Labels]
+@[kstep] def Directive.interp
   (d : Directive) (s : MachineData) (p : Std.Rco Int64)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) : Effects :=
   match d with
   | .label _ => next s
   | .instr i => i.interp s p next jmp
@@ -926,9 +930,9 @@ set_option maxHeartbeats 1000000
   | .word 0 _ => next s
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
 
-def Directives.interp [Labels]
+def Directives.interp
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
-  (ret : Int64 → MachineData → Effects) : Effects :=
+  (ret : Int64 → MachineData → Effects) (labels : Labels := by unique) : Effects :=
   match ds with
   | [] => ret pc s
   | {directive, size := sz} :: ds =>
@@ -937,7 +941,7 @@ def Directives.interp [Labels]
 
 open Kraken (Layout WellFormedLayout)
 
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
+theorem inert_of_size_zero {prog : Program} {layout : Layout prog} {labels : Labels} {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
@@ -976,7 +980,7 @@ def Program.fakeLayout (prog : Program) : Executable :=
   }
   layout.apply prog
 
-abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+abbrev eval (prog : Program) (layout : Layout prog := by unique) := Executable.eval prog.toExecutable
 
 /-- info: Except.ok 58 -/
 #guard_msgs in

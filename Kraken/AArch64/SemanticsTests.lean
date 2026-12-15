@@ -5,13 +5,13 @@ meta import Kraken.AArch64.Semantics
 
 open Kraken (Labels)
 
-/-! `interp!` and `B_cond` resolve labels through the `Labels` instance. -/
+/-! `interp!` and `B_cond` resolve labels through `Labels`. -/
 
-@[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
+private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
 
-#guard (letI := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
+#guard (let := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
 
-#guard match (letI := known
+#guard match (let := known
     Operation.interp (w := .W64) (.B_cond .EQ (.label "known")) ⟨0, 4⟩
       { status := { n := false, z := true, c := false, v := false } }
       (fun st => .done ⟨st, 4⟩) (fun a st => .done ⟨st, a⟩)) with
@@ -49,7 +49,7 @@ private def wrapping : MachineData :=
 private def runPrfm (ops : List (Operation .W64)) (data : MachineData) : Option MachineData :=
   let prog := .label "main" :: ops.map (fun op => .instr ⟨.W64, op⟩)
   let exe := Program.fakeLayout prog
-  letI := exe.labels
+  let := exe.labels
   let start := Kraken.label! "main"
   let done (st : MachineState) := st.pc == exe.addrOf prog.length
   ((Executable.eval exe { data, pc := start } done).map (·.data)).toOption

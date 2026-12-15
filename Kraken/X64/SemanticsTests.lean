@@ -79,18 +79,18 @@ private def busy : MachineData :=
 
 #guard ([PrefetchLevel.t0, .t1, .t2, .nta].all fun h =>
   runOp (.prefetch h ⟨none, none, .int64 0⟩) busy == some busy &&
-  letI : Labels := ⟨fun _ => none⟩
-  letI : AddressSize := ⟨.W64⟩
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
   accessChecks (Operation.interp (w := .W64) (.prefetch h ⟨none, none, .int64 0⟩) ⟨0, 1⟩ busy
     (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump")) == some ([], []))
 
-/-! `interp!` and `jcc` resolve labels through the `Labels` instance. -/
+/-! `interp!` and `jcc` resolve labels through `Labels`. -/
 
-@[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
+private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
 
-#guard (letI := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
+#guard (let := known; ConstExpr.interp! (.add (.label "known") (.int64 4)) ⟨0, 5⟩) == 20
 
-#guard match (letI := known; letI : AddressSize := ⟨.W64⟩
+#guard match (let := known; let : AddressSize := ⟨.W64⟩
     Operation.interp (w := .W64) (.jcc .z "known") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
   | .done st => st.pc == 16
   | _ => false
@@ -146,14 +146,14 @@ private def divideError : Option String := some "#DE: Divide error"
 #guard runDiv ⸨prog| movw $-258, %ax; movb $2, %cl; idivb %cl ⸩ == divideError
 #guard runDiv ⸨prog| movq $-1, %rax; movq $-1, %rdx; movq $-1, %rcx; divq %rcx ⸩ == divideError
 
-#guard match (letI : Labels := ⟨fun _ => none⟩; letI : AddressSize := ⟨.W64⟩
+#guard match (let : Labels := ⟨fun _ => none⟩; let : AddressSize := ⟨.W64⟩
     Operation.interp (w := .W64) (.div (.reg (.low .rcx .W64))) ⟨0, 3⟩ {}
       (fun st => .done ⟨st, 3⟩) (fun a st => .done ⟨st, a⟩)) with
   | .divide_error => true
   | _ => false
 
 example (s : MachineData) (hrcx : s.regs.rcx = 0) :
-    ¬ (letI : Labels := ⟨fun _ => none⟩; letI : AddressSize := ⟨.W64⟩
+    ¬ (let : Labels := ⟨fun _ => none⟩; let : AddressSize := ⟨.W64⟩
       Operation.interp (w := .W64) (.div (.reg (.low .rcx .W64))) ⟨0, 3⟩ s
         (fun st => .done ⟨st, 3⟩) (fun a st => .done ⟨st, a⟩)).All (fun _ => True) := by
   simp only [Operation.interp, RegOrMem.interp, Reg64s.get, Reg64s.get64, Reg.base, Reg.offset,
@@ -163,7 +163,7 @@ example (s : MachineData) (hrcx : s.regs.rcx = 0) :
 
 private def divqStepProg : Program := ⸨prog| divq %rcx ⸩
 
-example [layout : Kraken.WellFormedLayout divqStepProg] (s : MachineData)
+example (layout : Kraken.WellFormedLayout divqStepProg) (s : MachineData)
     (hrdx : s.regs.rdx = 0) (hrcx : s.regs.rcx ≠ 0) :
     Eventually (step1 divqStepProg.toExecutable)
       (fun st =>

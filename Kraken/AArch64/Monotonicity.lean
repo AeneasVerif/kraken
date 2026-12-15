@@ -9,7 +9,7 @@ variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
 include hL
 
 theorem ConstExpr.interp!_mono (e : ConstExpr) (hb : ∀ l ∈ e.usedLabels, (L₁.label? l).isSome)
-    (p : Std.Rco Int64) : @ConstExpr.interp! L₁ e p = @ConstExpr.interp! L₂ e p := by
+    (p : Std.Rco Int64) : e.interp! p (labels := L₁) = e.interp! p (labels := L₂) := by
   induction e with
   | label l => exact Labels.label!_mono hL (hb l List.mem_cons_self)
   | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
@@ -21,21 +21,21 @@ theorem ConstExpr.interp!_mono (e : ConstExpr) (hb : ∀ l ∈ e.usedLabels, (L�
 
 theorem ConstExpr.evalBranchTarget_mono (e : ConstExpr)
     (hb : ∀ l ∈ e.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) :
-    @ConstExpr.evalBranchTarget L₁ e p = @ConstExpr.evalBranchTarget L₂ e p := by
+    e.evalBranchTarget p (labels := L₁) = e.evalBranchTarget p (labels := L₂) := by
   cases e with
   | int64 => rfl
   | _ => simp only [evalBranchTarget, ConstExpr.interp!_mono hL _ hb]
 
 theorem ExtOrImmReg.interp_mono {w : RegWidth} (expr : ExtOrImmReg)
     (hb : ∀ l ∈ expr.usedLabels, (L₁.label? l).isSome) (s : Reg64s) (p : Std.Rco Int64) :
-    @ExtOrImmReg.interp L₁ w expr s p = @ExtOrImmReg.interp L₂ w expr s p := by
+    expr.interp (w := w) s p (labels := L₁) = expr.interp (w := w) s p (labels := L₂) := by
   cases expr with
   | ext => rfl
   | imm i => simp only [ExtOrImmReg.interp, ConstExpr.interp!_mono hL i.imm hb]
 
 theorem AddrExpr.eval_mono (mem : AddrExpr) (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) :
-    @AddrExpr.eval L₁ mem s p = @AddrExpr.eval L₂ mem s p := by
+    mem.eval s p (labels := L₁) = mem.eval s p (labels := L₂) := by
   rcases mem with ⟨base, off⟩
   cases off with
   | reg => rfl
@@ -44,37 +44,37 @@ theorem AddrExpr.eval_mono (mem : AddrExpr) (hb : ∀ l ∈ mem.usedLabels, (L�
 theorem AddrExpr.interpLoad_mono {w : MemWidth} (mem : AddrExpr)
     (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
-    @AddrExpr.interpLoad L₁ w mem s p ret = @AddrExpr.interpLoad L₂ w mem s p ret := by
+    mem.interpLoad s p ret (labels := L₁) = mem.interpLoad s p ret (labels := L₂) := by
   simp only [AddrExpr.interpLoad, AddrExpr.eval_mono hL mem hb]
 
 theorem AddrExpr.interpStore_mono {w : MemWidth} (mem : AddrExpr)
     (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (val : w.type) (next : MachineData → Effects) :
-    @AddrExpr.interpStore L₁ w mem s p val next = @AddrExpr.interpStore L₂ w mem s p val next := by
+    mem.interpStore s p val next (labels := L₁) = mem.interpStore s p val next (labels := L₂) := by
   simp only [AddrExpr.interpStore, AddrExpr.eval_mono hL mem hb]
 
 theorem UnscaledAddrExpr.eval_mono (mem : UnscaledAddrExpr)
     (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64) :
-    @UnscaledAddrExpr.eval L₁ mem s p = @UnscaledAddrExpr.eval L₂ mem s p := by
+    mem.eval s p (labels := L₁) = mem.eval s p (labels := L₂) := by
   simp only [UnscaledAddrExpr.eval, ConstExpr.interp!_mono hL mem.imm hb]
 
 theorem UnscaledAddrExpr.interpLoad_mono {w : MemWidth} (mem : UnscaledAddrExpr)
     (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
-    @UnscaledAddrExpr.interpLoad L₁ w mem s p ret = @UnscaledAddrExpr.interpLoad L₂ w mem s p ret := by
+    mem.interpLoad s p ret (labels := L₁) = mem.interpLoad s p ret (labels := L₂) := by
   simp only [UnscaledAddrExpr.interpLoad, UnscaledAddrExpr.eval_mono hL mem hb]
 
 theorem UnscaledAddrExpr.interpStore_mono {w : MemWidth} (mem : UnscaledAddrExpr)
     (hb : ∀ l ∈ mem.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (val : w.type) (next : MachineData → Effects) :
-    @UnscaledAddrExpr.interpStore L₁ w mem s p val next =
-      @UnscaledAddrExpr.interpStore L₂ w mem s p val next := by
+    mem.interpStore s p val next (labels := L₁) =
+      mem.interpStore s p val next (labels := L₂) := by
   simp only [UnscaledAddrExpr.interpStore, UnscaledAddrExpr.eval_mono hL mem hb]
 
 theorem Literal.interpLoad_mono {w : MemWidth} (expr : Literal)
     (hb : ∀ l ∈ expr.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
-    @Literal.interpLoad L₁ w expr s p ret = @Literal.interpLoad L₂ w expr s p ret := by
+    expr.interpLoad s p ret (labels := L₁) = expr.interpLoad s p ret (labels := L₂) := by
   cases expr with
   | addr a => simp only [Literal.interpLoad, Labels.label!_mono hL (hb a.label List.mem_cons_self)]
   | pool e => simp only [Literal.interpLoad, ConstExpr.interp!_mono hL e.expr hb]
@@ -82,7 +82,7 @@ theorem Literal.interpLoad_mono {w : MemWidth} (expr : Literal)
 theorem AddrOrLit.interpLoad_mono {w : MemWidth} (expr : AddrOrLit)
     (hb : ∀ l ∈ expr.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : w.type → MachineData → Effects) :
-    @AddrOrLit.interpLoad L₁ w expr s p ret = @AddrOrLit.interpLoad L₂ w expr s p ret := by
+    expr.interpLoad s p ret (labels := L₁) = expr.interpLoad s p ret (labels := L₂) := by
   cases expr with
   | addr a => exact AddrExpr.interpLoad_mono hL a hb s p ret
   | lit l => exact Literal.interpLoad_mono hL l hb s p ret
@@ -90,7 +90,7 @@ theorem AddrOrLit.interpLoad_mono {w : MemWidth} (expr : AddrOrLit)
 theorem Operation.interp_mono {w : RegWidth} (i : Operation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
-    @Operation.interp L₁ w i p s next jmp = @Operation.interp L₂ w i p s next jmp := by
+    i.interp p s next jmp (labels := L₁) = i.interp p s next jmp (labels := L₂) := by
   cases i with
   | ADR _ target | ADRP _ target =>
     cases target <;>
@@ -108,13 +108,13 @@ theorem Operation.interp_mono {w : RegWidth} (i : Operation w)
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) :
-    @Instr.interp L₁ i s p next jmp = @Instr.interp L₂ i s p next jmp := by
+    i.interp s p next jmp (labels := L₁) = i.interp s p next jmp (labels := L₂) := by
   simp only [Instr.interp, Operation.interp_mono hL i.operation hb]
 
 theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
     (jmp : Int64 → MachineData → Effects) :
-    @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
+    d.interp s p next jmp (labels := L₁) = d.interp s p next jmp (labels := L₂) := by
   cases d with
   | instr i => exact Instr.interp_mono hL i hb s p next jmp
   | word n _ => cases n <;> rfl
@@ -124,7 +124,7 @@ public
 theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
     (hb : ∀ c ∈ ds, ∀ l ∈ c.directive.usedLabels, (L₁.label? l).isSome)
     (s : MachineData) (pc : Int64) (ret : Int64 → MachineData → Effects) :
-    @Directives.interp L₁ ds s pc ret = @Directives.interp L₂ ds s pc ret := by
+    Directives.interp ds s pc ret (labels := L₁) = Directives.interp ds s pc ret (labels := L₂) := by
   induction ds generalizing s pc with
   | nil => rfl
   | cons c ds ih =>

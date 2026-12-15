@@ -613,7 +613,7 @@ info: ⸨prog|
 
 /-- info: ⸨dir 1| addq $1, %rax ⸩ : Sized _root_.Directive -/
 #guard_msgs (whitespace := lax) in
-variable {p : Program} [l : Kraken.Layout p] in
+variable {p : Program} (l : Kraken.Layout p) in
 #check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
 
 /--

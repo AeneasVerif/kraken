@@ -67,10 +67,11 @@ private theorem sep_cons (b : UInt8) (bs : List UInt8) (p : BitVec 64)
   simpa [Nat.add_comm] using Mem.At_append_sep [b] bs p (by simp; omega)
 
 /-- Symbolic execution of one iteration of `memcpy`'s loop body (`loop:` through `jnz loop`). -/
-private theorem memcpy_step [WellFormedLayout memcpy] (s : MachineData)
+private theorem memcpy_step (s : MachineData)
     (b0 d0 : UInt8) (R_src R_dst : Mem 64 → Prop)
     (h_src : s.dmem =⋆ Eq ([b0].At s.regs.rsi.toBitVec) ⋆ R_src)
-    (h_dst : s.dmem =⋆ Eq ([d0].At s.regs.rdi.toBitVec) ⋆ R_dst) :
+    (h_dst : s.dmem =⋆ Eq ([d0].At s.regs.rdi.toBitVec) ⋆ R_dst)
+    {wf : WellFormedLayout memcpy} :
     Eventually (step1 memcpy.toExecutable)
       (fun st =>
         st.pc = (if s.regs.rdx.toBitVec - 1#64 == 0#64
@@ -135,9 +136,9 @@ private structure LoopGhost where
   src : List UInt8
   frame : Mem 64 → Prop
 
-theorem memcpy_correct [WellFormedLayout memcpy]
+theorem memcpy_correct
     (dst_ptr src_ptr : BitVec 64) (dst src : List UInt8) (n : Nat)
-    (R : Mem 64 → Prop) (ra : Int64) :
+    (R : Mem 64 → Prop) (ra : Int64) (wf : WellFormedLayout memcpy := by unique) :
     CallSpec memcpy "memcpy" ra
       (fun t =>
         SysV.Call 0 (Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t ∧
@@ -178,20 +179,19 @@ theorem memcpy_correct [WellFormedLayout memcpy]
       have hzf : (v == BitVec.zero 64) = false := by grind
       simp only [hzf, Bool.false_eq_true, ↓reduceIte]
       sym => kstep 0; tactic =>
-      refine tailrec_loop
-        (onLoop := fun (g : LoopGhost) st =>
-          st.pc = memcpy.toExecutable.addrOf 4 ∧
-          0 < g.dst.length ∧
-          st.data.regs.rdx.toNat = g.dst.length ∧
-          st.data.regs.rdi.toBitVec = g.dstPtr ∧
-          st.data.regs.rsi.toBitVec = g.srcPtr ∧
-          st.data.regs.rax.toBitVec = dst_ptr ∧
-          st.data.regs.rsp = t.regs.rsp ∧
-          st.data.df = false ∧
-          SysV.SavedRegs t st.data ∧
-          g.src.length = g.dst.length ∧
-          (st.data.dmem =⋆ Eq (g.dst.At g.dstPtr) ⋆ Eq (g.src.At g.srcPtr) ⋆ g.frame))
-        (onExit := Q)
+      let onLoop (g : LoopGhost) (st : MachineState) : Prop :=
+        st.pc = memcpy.toExecutable.addrOf 4 ∧
+        0 < g.dst.length ∧
+        st.data.regs.rdx.toNat = g.dst.length ∧
+        st.data.regs.rdi.toBitVec = g.dstPtr ∧
+        st.data.regs.rsi.toBitVec = g.srcPtr ∧
+        st.data.regs.rax.toBitVec = dst_ptr ∧
+        st.data.regs.rsp = t.regs.rsp ∧
+        st.data.df = false ∧
+        SysV.SavedRegs t st.data ∧
+        g.src.length = g.dst.length ∧
+        (st.data.dmem =⋆ Eq (g.dst.At g.dstPtr) ⋆ Eq (g.src.At g.srcPtr) ⋆ g.frame)
+      refine tailrec_loop onLoop Q
         (fun g' g => g'.dst.length < g.dst.length)
         (InvImage.wf (fun g : LoopGhost => g.dst.length) Nat.lt_wfRel.wf)
         ⟨dst_ptr, src_ptr, dst, src, frame₀⟩

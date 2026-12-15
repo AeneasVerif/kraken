@@ -188,7 +188,7 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
 
 @[kstep]
-def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
+def BitVec.toAddressSize (w : BitVec 64) (address_size : AddressSize := by unique) : BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
 def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
@@ -299,15 +299,17 @@ def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v 
       | .none => unimplemented "AVX nonmem store not supported")
 
 open Kraken (Labels label!)
-@[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
-  | .label l, _ => label! l
-  | .int64 i, _ => i
-  | .before_current_instruction, r => r.lower
-  | .after_current_instruction, r => r.upper
-  | .add e1 e2, p => e1.interp! p + e2.interp! p
-  | .sub e1 e2, p => e1.interp! p - e2.interp! p
+@[kstep] def ConstExpr.interp! (e : ConstExpr) (p : Std.Rco _root_.Int64) (labels : Labels := by unique) : _root_.Int64 :=
+  match e with
+  | .label l => label! l
+  | .int64 i => i
+  | .before_current_instruction => p.lower
+  | .after_current_instruction => p.upper
+  | .add e1 e2 => e1.interp! p + e2.interp! p
+  | .sub e1 e2 => e1.interp! p - e2.interp! p
 
-@[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :=
+@[kstep] def AddrExpr.interp (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64)
+    (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
   let base := match a.base with
               | .some (.reg r) => (s.get64 r).toAddressSize.signed
               | .some .rip => p.upper.toInt
@@ -317,16 +319,18 @@ open Kraken (Labels label!)
              | .none => 0
   BitVec.ofInt address_size.address_size.bits (base + idx + (a.disp.interp! p).toInt)
 
-@[kstep] def RegOrMem.interp {w} [Labels] [AddressSize]
+@[kstep] def RegOrMem.interp {w}
   (o : RegOrMem w) (s : MachineData) (p : Std.Rco Int64)
-  (ret : w.type → MachineData → Effects) :=
+  (ret : w.type → MachineData → Effects)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
 match o with
   | .reg r => ret (s.regs.get r) s
   | .mem a => s.load ((a.interp s.regs p).zeroExtend _) w ret
 
-def AvxRegOrMem.interp {w} [Labels] [AddressSize]
+def AvxRegOrMem.interp {w}
   (o : AvxRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
-  (ret : w.type → MachineData → Effects) (checkAlign : Bool := false) :=
+  (ret : w.type → MachineData → Effects) (checkAlign : Bool := false)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
 match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
@@ -342,24 +346,28 @@ def MachineData.setAvxLegacyReg (s : MachineData) {w : AvxWidth} (r : AvxReg w) 
   { s with zmms := s.zmms.setLegacy r v }
 
 @[kstep]
-def MachineData.set {w} [Labels] [AddressSize] (s : MachineData) (d : Dst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) : Effects :=
+def MachineData.set {w} (s : MachineData) (d : Dst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects)
+    (labels : Labels := by unique) (address_size : AddressSize := by unique) : Effects :=
   match d with
   | .reg r => ret (s.setReg r v)
   | .mem a => s.store ((a.interp s.regs p).zeroExtend _) v ret
 
-def MachineData.setAvx {aw} [Labels] [AddressSize] (s : MachineData) (d : AvxDst aw) (v : aw.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
+def MachineData.setAvx {aw} (s : MachineData) (d : AvxDst aw) (v : aw.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false)
+    (labels : Labels := by unique) (address_size : AddressSize := by unique) : Effects :=
 match d with
   | .avx r => ret (s.setAvxReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
 
-def MachineData.setAvxLegacy {w} [Labels] [AddressSize] (s : MachineData) (d : AvxDst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
+def MachineData.setAvxLegacy {w} (s : MachineData) (d : AvxDst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false)
+    (labels : Labels := by unique) (address_size : AddressSize := by unique) : Effects :=
 match d with
   | .avx r => ret (s.setAvxLegacyReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
 
-@[kstep] def Operand.interp {w} [Labels] [AddressSize]
+@[kstep] def Operand.interp {w}
   (o : Operand w) (s : MachineData) (p : Std.Rco Int64)
-  (ret : w.type → MachineData → Effects) :=
+  (ret : w.type → MachineData → Effects)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
   match o with
   | regOrMem rm => rm.interp s p ret
   | .imm v => ret ((v.interp! p).toBitVec.truncate _) s
@@ -376,22 +384,24 @@ def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
   | .l  => s.sf != s.of | .ge => s.sf == s.of
   | .le => (s.sf != s.of) || s.zf | .g  => !s.zf && (s.sf == s.of)
 
-@[kstep] def ShiftCountExpr.interp [Labels] (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) := match c with
+@[kstep] def ShiftCountExpr.interp (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) (labels : Labels := by unique) := match c with
   | .cl => s.regs.rcx.toBitVec.take 8
   | .imm8 v => (v.interp! p).toBitVec.take _
-@[kstep] def ShiftCountExpr.interpMasked [Labels] (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) (w : Width) : Nat :=
+@[kstep] def ShiftCountExpr.interpMasked (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) (w : Width) (labels : Labels := by unique) : Nat :=
   (c.interp s p).toNat &&& match w with | .W64 => 0x3f | _ => 0x1f -- "masked to 5 bits (or 6 bits with a 64-bit operand)"
 
-@[kstep] def AvxShiftCount.interp [Labels] [AddressSize]
+@[kstep] def AvxShiftCount.interp
   (c : AvxShiftCount) (s : MachineData) (p : Std.Rco Int64)
-  (ret : Nat → MachineData → Effects) (checkAlign : Bool := false) :=
+  (ret : Nat → MachineData → Effects) (checkAlign : Bool := false)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
   match c with
   | .regOrMem rm => rm.interp s p (fun v s => ret (v.take 64).toNat s) checkAlign -- "128 bits are loaded but the upper 64 bits are ignored"
   | .imm8 v => ret ((v.interp! p).toBitVec.take 8).toNat s
 
-@[kstep] def RelRegOrMem.interp [Labels] [AddressSize]
+@[kstep] def RelRegOrMem.interp
   (o : RelRegOrMem) (s : MachineData) (p : Std.Rco Int64)
-  (ret : BitVec 64 → MachineData → Effects) :=
+  (ret : BitVec 64 → MachineData → Effects)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) :=
   match o with
   | .rel c => ret (p.upper + c.interp! p).toBitVec s
   | .reg r => ret (s.regs.get r) s
@@ -411,27 +421,29 @@ structure StatusFlags.from_result.Remaining where
 
 
 /-- A string instruction's pointer register, read at the address size. -/
-def MachineData.stringPtr [address_size : AddressSize] (s : MachineData) (r : Reg64) : BitVec 64 :=
+def MachineData.stringPtr (s : MachineData) (r : Reg64) (address_size : AddressSize := by unique) : BitVec 64 :=
   (s.regs.get (.low r address_size.address_size)).zeroExtend 64
 
 /-- A string instruction's register, moved by `n` at the address size. -/
-def MachineData.stepString [address_size : AddressSize] (s : MachineData) (r : Reg64) (n : Int) :
+def MachineData.stepString (s : MachineData) (r : Reg64) (n : Int) (address_size : AddressSize := by unique) :
     MachineData :=
   let r := Reg.low r address_size.address_size
   { s with regs := s.regs.set r (s.regs.get r + .ofInt _ n) }
 
 /-- A `rep` prefix: `count` iterations of `step`, each followed by stepping the count register down. -/
-def MachineData.repeatString [AddressSize] (step : MachineData → (MachineData → Effects) → Effects) :
-    (count : Nat) → MachineData → (MachineData → Effects) → Effects
-  | 0, s, next => next s
-  | count + 1, s, next => step s (fun s => repeatString step count (s.stepString .rcx (-1)) next)
+def MachineData.repeatString (step : MachineData → (MachineData → Effects) → Effects)
+    (count : Nat) (s : MachineData) (next : MachineData → Effects)
+    (address_size : AddressSize := by unique) : Effects :=
+  match count with
+  | 0 => next s
+  | count + 1 => step s (fun s => repeatString step count (s.stepString .rcx (-1)) next)
 
 /-- A `rep` prefix on a string instruction that uses the registers `rs` besides the count.
 At a 32-bit address size and a zero count, some processors still write the count and pointers
 back as 32-bit registers, clearing their upper halves, and others leave them alone. -/
-def MachineData.repString [address_size : AddressSize]
+def MachineData.repString
     (step : MachineData → (MachineData → Effects) → Effects) (rs : List Reg64) (s : MachineData)
-    (next : MachineData → Effects) : Effects :=
+    (next : MachineData → Effects) (address_size : AddressSize := by unique) : Effects :=
   let count := (s.regs.get (.low .rcx address_size.address_size)).toNat
   if count == 0 && address_size.address_size == .W32 then
     undefined fun clear : Bool =>
@@ -439,9 +451,10 @@ def MachineData.repString [address_size : AddressSize]
   else repeatString step count s next
 
 set_option maxHeartbeats 1000000
-@[kstep] def Operation.interp [Labels] [address_size : AddressSize]
+@[kstep] def Operation.interp
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
@@ -842,9 +855,10 @@ set_option maxHeartbeats 1000000
   | .prefetch _ _ => next s
 
 -- AVX Operations Interpreter
-def AvxOperation.interp [Labels] [address_size : AddressSize]
+def AvxOperation.interp
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
-  (next : MachineData → Effects) : Effects :=
+  (next : MachineData → Effects)
+  (labels : Labels := by unique) (address_size : AddressSize := by unique) : Effects :=
 match i with
   | .movups dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .vmovups dst src => src.interp s p (fun val s => s.setAvx dst val p next)
@@ -1016,20 +1030,22 @@ match i with
       s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
 
 @[kstep]
-def Instr.interp [Labels]
+def Instr.interp
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) : Effects :=
   require_exec_access p (fun _unit =>
     match i with
       | .regular addr_sz op_sz op =>
-          Operation.interp (w := op_sz) (address_size := .mk addr_sz) op p s next jmp
+          Operation.interp (w := op_sz) op p s next jmp (address_size := .mk addr_sz)
       | .avx addr_sz op_sz op =>
-          AvxOperation.interp (w := op_sz) (address_size := .mk addr_sz) op p s next
+          AvxOperation.interp (w := op_sz) op p s next (address_size := .mk addr_sz)
   )
 
-@[kstep] def Directive.interp [Labels]
+@[kstep] def Directive.interp
   (d : Directive) (s : MachineData) (p : Std.Rco Int64)
-  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
+  (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+  (labels : Labels := by unique) : Effects :=
   match d with
   | .label _ => next s
   | .instr i => i.interp s p next jmp
@@ -1039,9 +1055,9 @@ def Instr.interp [Labels]
   | .word 0 _ => next s
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
 
-def Directives.interp [Labels]
+def Directives.interp
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
-  (ret : Int64 → MachineData → Effects) : Effects :=
+  (ret : Int64 → MachineData → Effects) (labels : Labels := by unique) : Effects :=
   match ds with
   | [] => ret pc s
   | {directive, size := sz} :: ds =>
@@ -1050,7 +1066,7 @@ def Directives.interp [Labels]
 
 open Kraken (Layout WellFormedLayout)
 
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
+theorem inert_of_size_zero {prog : Program} {layout : Layout prog} {labels : Labels} {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
@@ -1103,7 +1119,7 @@ def Program.fakeLayout (prog : Program) : Executable :=
   }
   layout.apply prog
 
-abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+abbrev eval (prog : Program) (layout : Layout prog := by unique) := Executable.eval prog.toExecutable
 
 /-- info: Except.ok 42 -/
 #guard_msgs in

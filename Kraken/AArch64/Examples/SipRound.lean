@@ -69,7 +69,7 @@ abbrev sipFinalize : Program := sipFinXor ++ sipRound4 ++ sipFold
 
 abbrev sipBlockFinalize : Program := sipBlock ++ sipFinalize
 
-theorem sipRound_correct [WellFormedLayout sipRound] :
+theorem sipRound_correct {_ : WellFormedLayout sipRound} :
     FragmentSpec sipRound (fun _ => True) fun s s' =>
       stateOf s' = sipRoundSpec (stateOf s) ∧ s'.regs.X4 = s.regs.X4 := by
   intro s _
@@ -82,17 +82,17 @@ theorem sipRound_correct [WellFormedLayout sipRound] :
     show (Int64.toInt 43).toNat = 43 from rfl, show (Int64.toInt 47).toNat = 47 from rfl]
   bv_decide
 
-theorem sipRound2_correct [WellFormedLayout sipRound2] :
+theorem sipRound2_correct {_ : WellFormedLayout sipRound2} :
     FragmentSpec sipRound2 (fun _ => True) fun s s' =>
       stateOf s' = sipRoundSpec (sipRoundSpec (stateOf s)) ∧ s'.regs.X4 = s.regs.X4 :=
   FragmentSpec.append sipRound_correct sipRound_correct
 
-theorem sipRound4_correct [WellFormedLayout sipRound4] :
+theorem sipRound4_correct {_ : WellFormedLayout sipRound4} :
     FragmentSpec sipRound4 (fun _ => True) fun s s' =>
       stateOf s' = Nat.repeat sipRoundSpec 4 (stateOf s) :=
   FragmentSpec.append sipRound2_correct sipRound2_correct (hpost := by grind [Nat.repeat])
 
-private theorem sipXorIn_correct [WellFormedLayout sipXorIn] (m : BitVec 64) :
+private theorem sipXorIn_correct (m : BitVec 64) {_ : WellFormedLayout sipXorIn} :
     FragmentSpec sipXorIn (fun s => s.regs.X4.toBitVec = m) fun s s' =>
       stateOf s' = { stateOf s with v3 := (stateOf s).v3 ^^^ m } ∧ s'.regs.X4 = s.regs.X4 := by
   intro s hm
@@ -102,7 +102,7 @@ private theorem sipXorIn_correct [WellFormedLayout sipXorIn] (m : BitVec 64) :
   simp (config := { zetaDelta := true }) only [stateOf, ← hm, BitVec.extractLsb'_eq_self,
     show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero]
 
-private theorem sipXorOut_correct [WellFormedLayout sipXorOut] (m : BitVec 64) :
+private theorem sipXorOut_correct (m : BitVec 64) {_ : WellFormedLayout sipXorOut} :
     FragmentSpec sipXorOut (fun s => s.regs.X4.toBitVec = m) fun s s' =>
       stateOf s' = { stateOf s with v0 := (stateOf s).v0 ^^^ m } ∧ s'.regs.X4 = s.regs.X4 := by
   intro s hm
@@ -112,20 +112,19 @@ private theorem sipXorOut_correct [WellFormedLayout sipXorOut] (m : BitVec 64) :
   simp (config := { zetaDelta := true }) only [stateOf, ← hm, BitVec.extractLsb'_eq_self,
     show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero]
 
-theorem sipBlock_correct [WellFormedLayout sipBlock] (m : BitVec 64) :
+theorem sipBlock_correct (m : BitVec 64) {_ : WellFormedLayout sipBlock} :
     FragmentSpec sipBlock (fun s => s.regs.X4.toBitVec = m) fun s s' =>
       stateOf s' = sipBlockSpec m (stateOf s) :=
   FragmentSpec.append (sipXorIn_correct m)
-    (fun [WellFormedLayout (sipRound2 ++ sipXorOut)] =>
-      FragmentSpec.append sipRound2_correct (sipXorOut_correct m)
-        (Pre := fun s => s.regs.X4.toBitVec = m)
-        (Post := fun s s' =>
-          stateOf s' =
-            { sipRoundSpec (sipRoundSpec (stateOf s)) with
-              v0 := (sipRoundSpec (sipRoundSpec (stateOf s))).v0 ^^^ m }))
+    (FragmentSpec.append sipRound2_correct (sipXorOut_correct m)
+      (Pre := fun s => s.regs.X4.toBitVec = m)
+      (Post := fun s s' =>
+        stateOf s' =
+          { sipRoundSpec (sipRoundSpec (stateOf s)) with
+            v0 := (sipRoundSpec (sipRoundSpec (stateOf s))).v0 ^^^ m }))
     (hpost := by grind [sipBlockSpec])
 
-private theorem sipFinXor_correct [WellFormedLayout sipFinXor] :
+private theorem sipFinXor_correct {_ : WellFormedLayout sipFinXor} :
     FragmentSpec sipFinXor (fun _ => True) fun s s' =>
       stateOf s' = { stateOf s with v2 := (stateOf s).v2 ^^^ 0xff#64 } := by
   intro s _
@@ -135,7 +134,7 @@ private theorem sipFinXor_correct [WellFormedLayout sipFinXor] :
   simp (config := { zetaDelta := true }) only [stateOf, BitVec.extractLsb'_eq_self]
   grind
 
-private theorem sipFold_correct [WellFormedLayout sipFold] :
+private theorem sipFold_correct {_ : WellFormedLayout sipFold} :
     FragmentSpec sipFold (fun _ => True) fun s s' =>
       s'.regs.X0.toBitVec =
         (stateOf s).v0 ^^^ (stateOf s).v1 ^^^ (stateOf s).v2 ^^^ (stateOf s).v3 := by
@@ -146,18 +145,17 @@ private theorem sipFold_correct [WellFormedLayout sipFold] :
   simp (config := { zetaDelta := true }) only [stateOf, BitVec.extractLsb'_eq_self,
     show (Int64.toInt 0).toNat = 0 from rfl, BitVec.shiftLeft_zero]
 
-theorem sipFinalize_correct [WellFormedLayout sipFinalize] :
+theorem sipFinalize_correct {_ : WellFormedLayout sipFinalize} :
     FragmentSpec sipFinalize (fun _ => True) fun s s' =>
       s'.regs.X0.toBitVec = sipFinalizeSpec (stateOf s) :=
   FragmentSpec.append
-    (fun [WellFormedLayout (sipFinXor ++ sipRound4)] =>
-      FragmentSpec.append sipFinXor_correct sipRound4_correct
-        (Post := fun s s' =>
-          stateOf s' = Nat.repeat sipRoundSpec 4 { stateOf s with v2 := (stateOf s).v2 ^^^ 0xff#64 }))
+    (FragmentSpec.append sipFinXor_correct sipRound4_correct
+      (Post := fun s s' =>
+        stateOf s' = Nat.repeat sipRoundSpec 4 { stateOf s with v2 := (stateOf s).v2 ^^^ 0xff#64 }))
     sipFold_correct
     (hpost := by grind [sipFinalizeSpec])
 
-theorem sipBlockFinalize_correct [WellFormedLayout sipBlockFinalize] (m : BitVec 64) :
+theorem sipBlockFinalize_correct (m : BitVec 64) {_ : WellFormedLayout sipBlockFinalize} :
     FragmentSpec sipBlockFinalize (fun s => s.regs.X4.toBitVec = m) fun s s' =>
       s'.regs.X0.toBitVec = sipFinalizeSpec (sipBlockSpec m (stateOf s)) :=
   FragmentSpec.append (sipBlock_correct m) sipFinalize_correct
