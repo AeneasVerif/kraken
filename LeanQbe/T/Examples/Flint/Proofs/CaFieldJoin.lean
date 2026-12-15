@@ -59,6 +59,23 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
 
+private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a : Arg Val i64} {v : Val t} {k : Val t → Expr Val Cont rs}
+    (h : loadVal m t a.val = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load t a k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
+    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
+    wp Γ Q X (.store (t := t) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem wp_st_off {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 (p + off)) (hk : wp Γ Q X k (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ { code := .add i64, args := (Arg.var p, Arg.imm off, ()) } fun p1 =>
+      .store (t := i64) (Arg.imm v) (Arg.var p1.1) k) m := by
+  fsteps_straight; exact ⟨h, hk⟩
+
 
 /-! ## 21. `ca_reduce_in_field_wp` (Fn 21) -/
 
@@ -198,14 +215,13 @@ private theorem caCtxFullAt_split_poly_field {L : CaCtxLayout} {ctxPtr : BitVec 
          F st' ⋆ R') m' →
         (CaCtxFullAt L ctxPtr st' ar' cs ⋆ R') m' := by
   obtain ⟨hwf, hu⟩ := caCtxFullAt_unpack hm
-  obtain ⟨h1, h2, h3, hQ⟩ := caQqbarCtxPtrs_unpack
-    (by framecalc using hu :
+  obtain ⟨h1, h2, h3, hQ⟩ := caQqbarCtxPtrs_unpack (fperm% hu :
       (CaQqbarCtxPtrs L.qctxPtr L.polyPtr L.arbPtr L.poolPtr L.arenaPtr L.scrPtr L.scrCap st ar ⋆ _)
         m)
   obtain ⟨mFA, mRest, hEqF, hdF, hFArr, hRest⟩ := sep_iff.mp
-    (by framecalc using hQ : (CaFieldArrayAt st L.fieldsPtr cs.fields ⋆ _) m)
+    (fperm% hQ : (CaFieldArrayAt st L.fieldsPtr cs.fields ⋆ _) m)
   obtain ⟨FF, hSpF, hMonoF, hReF⟩ := caFieldArrayAt_split_idx hi
-    (by framecalc using hFArr : (CaFieldArrayAt st L.fieldsPtr cs.fields ⋆ emp) mFA)
+    (fperm% hFArr : (CaFieldArrayAt st L.fieldsPtr cs.fields ⋆ emp) mFA)
   let F : PoolState → Mem 64 → Prop := fun s =>
     FF s ⋆ cell64 L.qctxPtr L.polyPtr ⋆ cell64 (L.qctxPtr + 8#64) L.arbPtr ⋆
     cell64 L.arbPtr L.poolPtr ⋆ cell64 (L.arbPtr + 8#64) L.scrPtr ⋆
@@ -232,43 +248,41 @@ private theorem caCtxFullAt_split_poly_field {L : CaCtxLayout} {ctxPtr : BitVec 
       (144 * (L.argCap - cs.args.length))
   refine ⟨F, ?_, ?_, ?_⟩
   · have hAll := sep_iff.mpr ⟨mFA, mRest, hEqF, hdF, hSpF, hRest⟩
-    unfold CaPolyCtxPtrs; dsimp only [F]; framecalc using hAll
+    unfold CaPolyCtxPtrs; dsimp only [F]; fperm hAll
   · intro s1 s2 m0 hExt hF
     dsimp only [F] at hF ⊢
     have a0 := sep_mono (P := FF s1) (P' := FF s2) (fun _ h => hMonoF s1 s2 _ hExt h)
-      (by framecalc using hF : (FF s1 ⋆ _) m0)
+      (fperm% hF : (FF s1 ⋆ _) m0)
     have a1 := sep_mono (P := CaExtArrayAt s1 L.extsPtr cs.exts)
       (P' := CaExtArrayAt s2 L.extsPtr cs.exts) (fun _ h => CaExtArrayAt.mono hExt h)
-      (by framecalc using a0 : (CaExtArrayAt s1 L.extsPtr cs.exts ⋆ _) m0)
+      (fperm% a0 : (CaExtArrayAt s1 L.extsPtr cs.exts ⋆ _) m0)
     have a2 := sep_mono (P := CaArgArrayAt s1 L.argsPtr cs.args cs.argSnap 0)
       (P' := CaArgArrayAt s2 L.argsPtr cs.args cs.argSnap 0) (fun _ h => CaArgArrayAt.mono hExt h)
-      (by framecalc using a1 : (CaArgArrayAt s1 L.argsPtr cs.args cs.argSnap 0 ⋆ _) m0)
-    framecalc using a2
+      (fperm% a1 : (CaArgArrayAt s1 L.argsPtr cs.args cs.argSnap 0 ⋆ _) m0)
+    fperm a2
   · intro st' ar' R' m' hm'
     unfold CaPolyCtxPtrs at hm'; dsimp only [F] at hm'
     have hFA2 := sep_mono
       (P := CaFieldFullAt st' (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (cs.fields[fi]'hi) ⋆ FF st')
       (P' := CaFieldArrayAt st' L.fieldsPtr (cs.fields.set fi (cs.fields[fi]'hi)) ⋆ emp)
-      (fun _ h => hReF st' (cs.fields[fi]'hi) _ h)
-      (by framecalc using hm' :
+      (fun _ h => hReF st' (cs.fields[fi]'hi) _ h) (fperm% hm' :
         ((CaFieldFullAt st' (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (cs.fields[fi]'hi) ⋆ FF st') ⋆
           _) m')
     rw [List.set_getElem_self] at hFA2
     have hq := caQqbarCtxPtrs_pack (qctx := L.qctxPtr) (poly := L.polyPtr) (arb := L.arbPtr)
       (pool := L.poolPtr) (arena := L.arenaPtr) (scr := L.scrPtr) (cap := L.scrCap)
-      (st := st') (ar := ar') (m := m') h1 h2 h3 (by framecalc using hFA2)
-    exact caCtxFullAt_pack (cs := cs) hwf (by framecalc using hq)
+      (st := st') (ar := ar') (m := m') h1 h2 h3 (fperm% hFA2)
+    exact caCtxFullAt_pack (cs := cs) hwf (fperm% hq)
 
 private theorem fmpqPolySlot_to_region32_dom {p : BitVec 64} {m : Mem 64} (hm : FmpqPolySlot p m) :
     ∃ D : BitVec 64 → Prop, (region p 32 ⋆ MemDom D) m := by
   obtain ⟨alloc, cPtr, hd, n, ws, _, hlen, halloc, h1⟩ := hm
-  obtain ⟨mHdr, mBuf, rfl, hd2, hHdr, hBuf⟩ := sep_iff.mp
-    (by framecalc using h1 :
+  obtain ⟨mHdr, mBuf, rfl, hd2, hHdr, hBuf⟩ := sep_iff.mp (fperm% h1 :
       ((cell64 p cPtr ⋆ cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 n) ⋆
         cell64 (p + 24#64) (BitVec.ofNat 64 alloc)) ⋆ array64 cPtr ws) m)
   have hReg32 : region p 32 mHdr := by
     have harr : array64 p [cPtr, hd, BitVec.ofNat 64 n, BitVec.ofNat 64 alloc] mHdr := by
-      dsimp only [array64, array]; framecalc using hHdr
+      dsimp only [array64, array]; fperm! hHdr
     exact array64_to_region (by simp) harr
   have hDom : MemDom (inRange cPtr (8 * ws.length)) mBuf := by
     have h := array64_to_region (by omega) hBuf
@@ -287,7 +301,7 @@ private theorem array32_to_dom_join : ∀ (es : List (BitVec 32)) (p : BitVec 64
         unfold cell at h1; exact ⟨Int.toBytes 4 w.toInt, by simp, h1.symm⟩
       rwa [region_eq_memDom (by omega)] at hr
     have hMrg := memDom_merge (by
-      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, hD1, hD2⟩; framecalc using h0 :
+      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, hD1, hD2⟩; fperm h0 :
       (MemDom (inRange p 4) ⋆ MemDom D2 ⋆ emp) (m1.union m2))
     exact ⟨fun k => inRange p 4 k ∨ D2 k, (congrFun (sep_emp _) _).mp hMrg⟩
 
@@ -300,11 +314,11 @@ private theorem array32_load_idx_join : ∀ (es : List (BitVec 32)) (p : BitVec 
     dsimp only [array] at hm
     have h0 : p + BitVec.ofNat 64 0 * 4#64 = p := by simp
     rw [h0]
-    exact loadVal_cell (by decide) (by framecalc using hm : (cell (t := i32) p w ⋆ _) m)
+    exact loadVal_cell (by decide) (fperm% hm : (cell (t := i32) p w ⋆ _) m)
   | w :: rest, p, R, m, hm, k + 1, hk => by
     dsimp only [array] at hm
     have h1 := array32_load_idx_join rest (p + 4#64) (cell (t := i32) p w ⋆ R) m
-      (by framecalc using hm) k (by simpa using hk)
+      (fperm% hm) k (by simpa using hk)
     have hAddr : p + 4#64 + BitVec.ofNat 64 k * 4#64 = p + BitVec.ofNat 64 (k + 1) * 4#64 := by
       rw [BitVec.add_assoc]; congr 1
       rw [show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, ← BitVec.ofNat_mul,
@@ -317,18 +331,18 @@ private theorem fmpqPolyAt_retire_to_region32 {arenaPtr p : BitVec 64} {st : Poo
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧
       (FlintArenaAt arenaPtr ar' ⋆ region p 32 ⋆ R) m := by
   obtain ⟨mA, mPR, rfl, hd, hAr, hPR⟩ := sep_iff.mp
-    (by framecalc using hm : (FlintArenaAt arenaPtr ar ⋆ (FmpqPolyAt st p P ⋆ R)) m)
+    (fperm% hm : (FlintArenaAt arenaPtr ar ⋆ (FmpqPolyAt st p P ⋆ R)) m)
   obtain ⟨mP, mR, rfl, hd2, hP, hR⟩ := sep_iff.mp hPR
   obtain ⟨cs, den, _, _, _, _, _, cPtr, hdH, hs, cTail, _, hLen, hAllocLt, _, _, hCells⟩ := hP
   obtain ⟨mHdr, mBuf, rfl, hd3, hHdr, hBuf⟩ := sep_iff.mp
-    (by rw [← hLen] at hCells; framecalc using hCells :
+    (by rw [← hLen] at hCells; fperm hCells :
       ((cell64 p cPtr ⋆ cell64 (p + 8#64) hdH ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 hs.length) ⋆
         cell64 (p + 24#64) (BitVec.ofNat 64 (hs.length + cTail.length))) ⋆
        array64 cPtr (hs ++ cTail)) mP)
   have hReg32 : region p 32 mHdr := by
     have harr : array64 p [cPtr, hdH, BitVec.ofNat 64 hs.length,
         BitVec.ofNat 64 (hs.length + cTail.length)] mHdr := by
-      dsimp only [array64, array]; framecalc using hHdr
+      dsimp only [array64, array]; fperm! hHdr
     exact array64_to_region (by simp) harr
   have hRegBuf : region cPtr (8 * (hs.length + cTail.length)) mBuf := by
     have hL : (hs ++ cTail).length = hs.length + cTail.length := List.length_append
@@ -338,10 +352,10 @@ private theorem fmpqPolyAt_retire_to_region32 {arenaPtr p : BitVec 64} {st : Poo
     have h0 := sep_iff.mpr ⟨mA, (mHdr.union mBuf).union mR, rfl, hd, hAr,
       sep_iff.mpr ⟨mHdr.union mBuf, mR, rfl, hd2,
         sep_iff.mpr ⟨mHdr, mBuf, rfl, hd3, hReg32, hRegBuf⟩, hR⟩⟩
-    framecalc using h0
+    fperm h0
   have hAbs := arena_absorb_region (by omega) hAll
   refine ⟨ar.retire (inRange cPtr (8 * (hs.length + cTail.length))), har,
-    ⟨rfl, rfl, Nat.le_refl _, fun _ h => Or.inl h⟩, by framecalc using hAbs⟩
+    ⟨rfl, rfl, Nat.le_refl _, fun _ h => Or.inl h⟩, fperm% hAbs⟩
 
 private theorem fmpzMpolyAt_retire_to_region40 {arenaPtr p : BitVec 64} {st : PoolState}
     {ar : ArenaState} {P : FmpzMpoly} {R : Mem 64 → Prop} {m : Mem 64}
@@ -349,11 +363,10 @@ private theorem fmpzMpolyAt_retire_to_region40 {arenaPtr p : BitVec 64} {st : Po
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧
       (FlintArenaAt arenaPtr ar' ⋆ region p 40 ⋆ R) m := by
   obtain ⟨mA, mPR, rfl, hd, hAr, hPR⟩ := sep_iff.mp
-    (by framecalc using hm : (FlintArenaAt arenaPtr ar ⋆ (FmpzMpolyAt st p P ⋆ R)) m)
+    (fperm% hm : (FlintArenaAt arenaPtr ar ⋆ (FmpzMpolyAt st p P ⋆ R)) m)
   obtain ⟨mP, mR, rfl, hd2, hP, hR⟩ := sep_iff.mp hPR
   obtain ⟨cPtr, ePtr, hs, cTail, eTail, _, _, hHsLen, hAllocLt, hETailLen, _, hCells⟩ := hP
-  obtain ⟨mHdr, mBufs, rfl, hd3, hHdr, hBufs⟩ := sep_iff.mp
-    (by framecalc using hCells :
+  obtain ⟨mHdr, mBufs, rfl, hd3, hHdr, hBufs⟩ := sep_iff.mp (fperm% hCells :
       ((cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
         cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆
         cell64 (p + 24#64) (BitVec.ofNat 64 (hs.length + cTail.length)) ⋆
@@ -363,7 +376,7 @@ private theorem fmpzMpolyAt_retire_to_region40 {arenaPtr p : BitVec 64} {st : Po
   have hReg40 : region p 40 mHdr := by
     have harr : array64 p [cPtr, ePtr, BitVec.ofNat 64 P.terms.length,
         BitVec.ofNat 64 (hs.length + cTail.length), BitVec.ofNat 64 P.nvars] mHdr := by
-      dsimp only [array64, array]; framecalc using hHdr
+      dsimp only [array64, array]; fperm! hHdr
     exact array64_to_region (by simp) harr
   obtain ⟨mC, mE, rfl, hd4, hC, hE⟩ := sep_iff.mp hBufs
   have hDomC : MemDom (inRange cPtr (8 * (hs.length + cTail.length))) mC := by
@@ -377,23 +390,23 @@ private theorem fmpzMpolyAt_retire_to_region40 {arenaPtr p : BitVec 64} {st : Po
       sep_iff.mpr ⟨mHdr.union (mC.union mE), mR, rfl, hd2,
         sep_iff.mpr ⟨mHdr, mC.union mE, rfl, hd3, hReg40,
           sep_iff.mpr ⟨mC, mE, rfl, hd4, hDomC, hDomE⟩⟩, hR⟩⟩
-    framecalc using h0
+    fperm h0
   have hAbs1 : (FlintArenaAt arenaPtr (ar.retire (inRange cPtr (8 * (hs.length + cTail.length)))) ⋆
       MemDom DE ⋆ (region p 40 ⋆ R)) (mA.union ((mHdr.union (mC.union mE)).union mR)) := by
     unfold FlintArenaAt at hAll ⊢; unfold ArenaState.retire; dsimp only
-    have hmD := memDom_merge (by framecalc using hAll :
+    have hmD := memDom_merge (fperm% hAll :
       (MemDom ar.retired ⋆ MemDom (inRange cPtr (8 * (hs.length + cTail.length))) ⋆ _)
         (mA.union ((mHdr.union (mC.union mE)).union mR)))
-    framecalc using hmD
+    fperm hmD
   have hAbs2 :
     (FlintArenaAt arenaPtr ((ar.retire (inRange cPtr (8 * (hs.length + cTail.length)))).retire DE) ⋆
       region p 40 ⋆ R) (mA.union ((mHdr.union (mC.union mE)).union mR)) := by
     unfold FlintArenaAt ArenaState.retire at hAbs1 ⊢; dsimp only at hAbs1 ⊢
-    have hmD := memDom_merge (by framecalc using hAbs1 :
+    have hmD := memDom_merge (fperm% hAbs1 :
       (MemDom (fun k => ar.retired k ∨ inRange cPtr (8 * (hs.length + cTail.length)) k) ⋆
         MemDom DE ⋆ _)
         (mA.union ((mHdr.union (mC.union mE)).union mR)))
-    framecalc using hmD
+    fperm hmD
   refine ⟨((ar.retire (inRange cPtr (8 * (hs.length + cTail.length)))).retire DE),
     har, ⟨rfl, rfl, Nat.le_refl _, fun _ h => Or.inl (Or.inl h)⟩, hAbs2⟩
 
@@ -429,30 +442,29 @@ private theorem caFullSlot_of_parts {xPtr : BitVec 64} {w0 w1 : BitVec 64} {R : 
            region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ R) m) :
     (CaFullSlot xPtr ⋆ R) m := by
   have h1 := sep_mono (P := cell64 xPtr w0) (P' := region xPtr 8)
-    (fun _ h => cell64_to_region h) (by framecalc using hm : (cell64 xPtr w0 ⋆ _) m)
+    (fun _ h => cell64_to_region h) (fperm% hm : (cell64 xPtr w0 ⋆ _) m)
   have h2 := sep_mono (P := cell64 (xPtr + 8#64) w1) (P' := region (xPtr + 8#64) 8)
-    (fun _ h => cell64_to_region h) (by framecalc using h1 : (cell64 (xPtr + 8#64) w1 ⋆ _) m)
+    (fun _ h => cell64_to_region h) (fperm% h1 : (cell64 (xPtr + 8#64) w1 ⋆ _) m)
   have h3 := sep_mono (P := BigRat.Slot (xPtr + 16#64)) (P' := region (xPtr + 16#64) 16)
-    (fun _ h => bigRatSlot_to_region16 h)
-      (by framecalc using h2 : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
+    (fun _ h => bigRatSlot_to_region16 h) (fperm% h2 : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
   have m16 := sep_mono (P := region xPtr 8 ⋆ region (xPtr + 8#64) 8) (P' := region xPtr 16)
     (fun _ h => region_merge (a := xPtr) (n1 := 8) (n2 := 8) (by omega) h)
-    (by framecalc using h3 : ((region xPtr 8 ⋆ region (xPtr + 8#64) 8) ⋆ _) m)
+    (fperm% h3 : ((region xPtr 8 ⋆ region (xPtr + 8#64) 8) ⋆ _) m)
   have m32 := sep_mono (P := region xPtr 16 ⋆ region (xPtr + 16#64) 16) (P' := region xPtr 32)
     (fun _ h => region_merge (a := xPtr) (n1 := 16) (n2 := 16) (by omega) h)
-    (by framecalc using m16 : ((region xPtr 16 ⋆ region (xPtr + 16#64) 16) ⋆ _) m)
+    (fperm% m16 : ((region xPtr 16 ⋆ region (xPtr + 16#64) 16) ⋆ _) m)
   have m64 := sep_mono (P := region xPtr 32 ⋆ region (xPtr + 32#64) 32) (P' := region xPtr 64)
     (fun _ h => region_merge (a := xPtr) (n1 := 32) (n2 := 32) (by omega) h)
-    (by framecalc using m32 : ((region xPtr 32 ⋆ region (xPtr + 32#64) 32) ⋆ _) m)
+    (fperm% m32 : ((region xPtr 32 ⋆ region (xPtr + 32#64) 32) ⋆ _) m)
   have m104 := sep_mono (P := region xPtr 64 ⋆ region (xPtr + 64#64) 40) (P' := region xPtr 104)
     (fun _ h => region_merge (a := xPtr) (n1 := 64) (n2 := 40) (by omega) h)
-    (by framecalc using m64 : ((region xPtr 64 ⋆ region (xPtr + 64#64) 40) ⋆ _) m)
+    (fperm% m64 : ((region xPtr 64 ⋆ region (xPtr + 64#64) 40) ⋆ _) m)
   have m144 := sep_mono (P := region xPtr 104 ⋆ region (xPtr + 104#64) 40) (P' := region xPtr 144)
     (fun _ h => region_merge (a := xPtr) (n1 := 104) (n2 := 40) (by omega) h)
-    (by framecalc using m104 : ((region xPtr 104 ⋆ region (xPtr + 104#64) 40) ⋆ _) m)
+    (fperm% m104 : ((region xPtr 104 ⋆ region (xPtr + 104#64) 40) ⋆ _) m)
   obtain ⟨ma, mb, rfl, hd, ha, hb⟩ := sep_iff.mp m144
   refine sep_iff.mpr ⟨ma, mb, rfl, hd, ⟨fun _ => False, ?_⟩, hb⟩
-  unfold CaHdrSlot; rw [memDom_empty]; framecalc using ha
+  unfold CaHdrSlot; rw [memDom_empty]; fperm ha
 
 private theorem caFullSlot_of_nf_slot {xPtr : BitVec 64} {w0 w1 : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64}
@@ -460,7 +472,7 @@ private theorem caFullSlot_of_nf_slot {xPtr : BitVec 64} {w0 w1 : BitVec 64} {R 
            FmpqPolySlot (xPtr + 32#64) ⋆ region (xPtr + 64#64) 80 ⋆ R) m) :
     (CaFullSlot xPtr ⋆ R) m := by
   obtain ⟨mP, mRest, rfl, hd, hP, hRest⟩ := sep_iff.mp
-    (by framecalc using hm : (FmpqPolySlot (xPtr + 32#64) ⋆ _) m)
+    (fperm% hm : (FmpqPolySlot (xPtr + 32#64) ⋆ _) m)
   obtain ⟨D, h32D⟩ := fmpqPolySlot_to_region32_dom hP
   have hAll := sep_iff.mpr ⟨mP, mRest, rfl, hd, h32D, hRest⟩
   have hSp := sep_mono (P := region (xPtr + 64#64) 80)
@@ -469,17 +481,16 @@ private theorem caFullSlot_of_nf_slot {xPtr : BitVec 64} {w0 w1 : BitVec 64} {R 
       have hs := (region_split (a := xPtr + 64#64) (n1 := 40) (n2 := 40) (by omega)) ▸ h
       rw [show xPtr + 64#64 + BitVec.ofNat 64 40 = xPtr + 104#64 by rw [BitVec.add_assoc]; rfl]
         at hs
-      exact hs)
-    (by framecalc using hAll : (region (xPtr + 64#64) 80 ⋆ _) (mP.union mRest))
-  have hSl := caFullSlot_of_parts (by framecalc using hSp :
+      exact hs) (fperm% hAll : (region (xPtr + 64#64) 80 ⋆ _) (mP.union mRest))
+  have hSl := caFullSlot_of_parts (fperm% hSp :
     (cell64 xPtr w0 ⋆ cell64 (xPtr + 8#64) w1 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
      region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆
      (MemDom D ⋆ R)) (mP.union mRest))
   obtain ⟨mA, mB, hEqA, hd2, ⟨D0, hA⟩, hB⟩ := sep_iff.mp hSl
   have hAll2 := sep_iff.mpr ⟨mA, mB, hEqA, hd2, hA, hB⟩
-  have hMrg := memDom_merge (by framecalc using hAll2 : (MemDom D0 ⋆ MemDom D ⋆ _) (mP.union mRest))
+  have hMrg := memDom_merge (fperm% hAll2 : (MemDom D0 ⋆ MemDom D ⋆ _) (mP.union mRest))
   obtain ⟨mF, mR, hEqF, hd3, hF, hR⟩ := sep_iff.mp
-    (by framecalc using hMrg : ((CaHdrSlot xPtr ⋆ MemDom (fun k => D0 k ∨ D k)) ⋆ R)
+    (fperm% hMrg : ((CaHdrSlot xPtr ⋆ MemDom (fun k => D0 k ∨ D k)) ⋆ R)
       (mP.union mRest))
   exact sep_iff.mpr ⟨mF, mR, hEqF, hd3, ⟨fun k => D0 k ∨ D k, hF⟩, hR⟩
 
@@ -487,14 +498,13 @@ private theorem fmpzMpolySlot_to_region40_dom {p : BitVec 64} {m : Mem 64}
   (hm : FmpzMpolySlot p m) :
     ∃ D : BitVec 64 → Prop, (region p 40 ⋆ MemDom D) m := by
   obtain ⟨alloc, cPtr, ePtr, nv, n, ws, es, _, hlen, halloc, _, h1⟩ := hm
-  obtain ⟨mHdr, mBufs, rfl, hd, hHdr, hBufs⟩ := sep_iff.mp
-    (by framecalc using h1 :
+  obtain ⟨mHdr, mBufs, rfl, hd, hHdr, hBufs⟩ := sep_iff.mp (fperm% h1 :
       ((cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 n) ⋆
         cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) nv) ⋆
        (array64 cPtr ws ⋆ array (t := i32) ePtr es)) m)
   have hReg40 : region p 40 mHdr := by
     have harr : array64 p [cPtr, ePtr, BitVec.ofNat 64 n, BitVec.ofNat 64 alloc, nv] mHdr := by
-      dsimp only [array64, array]; framecalc using hHdr
+      dsimp only [array64, array]; fperm! hHdr
     exact array64_to_region (by simp) harr
   obtain ⟨mC, mE, rfl, hd2, hC, hE⟩ := sep_iff.mp hBufs
   have hDomC : MemDom (inRange cPtr (8 * ws.length)) mC := by
@@ -502,9 +512,9 @@ private theorem fmpzMpolySlot_to_region40_dom {p : BitVec 64} {m : Mem 64}
   obtain ⟨DE, hDomE⟩ := array32_to_dom_join es ePtr mE hE
   have hDomCE : MemDom (fun k => inRange cPtr (8 * ws.length) k ∨ DE k) (mC.union mE) := by
     have h := memDom_merge (by
-      have h0 := sep_iff.mpr ⟨mC, mE, rfl, hd2, hDomC, hDomE⟩; framecalc using h0 :
+      have h0 := sep_iff.mpr ⟨mC, mE, rfl, hd2, hDomC, hDomE⟩; fperm h0 :
       (MemDom (inRange cPtr (8 * ws.length)) ⋆ MemDom DE ⋆ emp) (mC.union mE))
-    framecalc using h
+    fperm h
   exact ⟨_, sep_iff.mpr ⟨mHdr, mC.union mE, rfl, hd, hReg40, hDomCE⟩⟩
 
 private theorem caFullSlot_of_mpoly_slots {xPtr : BitVec 64} {w0 w1 : BitVec 64}
@@ -514,23 +524,23 @@ private theorem caFullSlot_of_mpoly_slots {xPtr : BitVec 64} {w0 w1 : BitVec 64}
            FmpzMpolySlot (xPtr + 104#64) ⋆ R) m) :
     (CaFullSlot xPtr ⋆ R) m := by
   obtain ⟨m1, mR1, rfl, hd1, h1, hR1⟩ := sep_iff.mp
-    (by framecalc using hm : (FmpzMpolySlot (xPtr + 64#64) ⋆ _) m)
+    (fperm% hm : (FmpzMpolySlot (xPtr + 64#64) ⋆ _) m)
   obtain ⟨D1, h1D⟩ := fmpzMpolySlot_to_region40_dom h1
   have hm1 := sep_iff.mpr ⟨m1, mR1, rfl, hd1, h1D, hR1⟩
   obtain ⟨m2, mR2, hEq2, hd2, h2, hR2⟩ := sep_iff.mp
-    (by framecalc using hm1 : (FmpzMpolySlot (xPtr + 104#64) ⋆ _) (m1.union mR1))
+    (fperm% hm1 : (FmpzMpolySlot (xPtr + 104#64) ⋆ _) (m1.union mR1))
   obtain ⟨D2, h2D⟩ := fmpzMpolySlot_to_region40_dom h2
   have hm2 := sep_iff.mpr ⟨m2, mR2, hEq2, hd2, h2D, hR2⟩
-  have hSl := caFullSlot_of_parts (by framecalc using hm2 :
+  have hSl := caFullSlot_of_parts (fperm% hm2 :
     (cell64 xPtr w0 ⋆ cell64 (xPtr + 8#64) w1 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
      region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆
      (MemDom D1 ⋆ MemDom D2 ⋆ R)) (m1.union mR1))
   obtain ⟨mA, mB, hEqA, hdA, ⟨D0, hA⟩, hB⟩ := sep_iff.mp hSl
   have hAll := sep_iff.mpr ⟨mA, mB, hEqA, hdA, hA, hB⟩
-  have hM1 := memDom_merge (by framecalc using hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
-  have hM2 := memDom_merge (by framecalc using hM1 : (MemDom _ ⋆ MemDom D2 ⋆ _) (m1.union mR1))
+  have hM1 := memDom_merge (fperm% hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
+  have hM2 := memDom_merge (fperm% hM1 : (MemDom _ ⋆ MemDom D2 ⋆ _) (m1.union mR1))
   obtain ⟨mF, mR, hEqF, hdF, hF, hR⟩ := sep_iff.mp
-    (by framecalc using hM2 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
+    (fperm% hM2 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
   exact sep_iff.mpr ⟨mF, mR, hEqF, hdF, ⟨_, hF⟩, hR⟩
 
 private theorem caFullSlot_of_mpoly_slot_reg {xPtr : BitVec 64} {w0 w1 : BitVec 64}
@@ -540,18 +550,18 @@ private theorem caFullSlot_of_mpoly_slot_reg {xPtr : BitVec 64} {w0 w1 : BitVec 
            region (xPtr + 104#64) 40 ⋆ R) m) :
     (CaFullSlot xPtr ⋆ R) m := by
   obtain ⟨m1, mR1, rfl, hd1, h1, hR1⟩ := sep_iff.mp
-    (by framecalc using hm : (FmpzMpolySlot (xPtr + 64#64) ⋆ _) m)
+    (fperm% hm : (FmpzMpolySlot (xPtr + 64#64) ⋆ _) m)
   obtain ⟨D1, h1D⟩ := fmpzMpolySlot_to_region40_dom h1
   have hm1 := sep_iff.mpr ⟨m1, mR1, rfl, hd1, h1D, hR1⟩
-  have hSl := caFullSlot_of_parts (by framecalc using hm1 :
+  have hSl := caFullSlot_of_parts (fperm% hm1 :
     (cell64 xPtr w0 ⋆ cell64 (xPtr + 8#64) w1 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
      region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆
      (MemDom D1 ⋆ R)) (m1.union mR1))
   obtain ⟨mA, mB, hEqA, hdA, ⟨D0, hA⟩, hB⟩ := sep_iff.mp hSl
   have hAll := sep_iff.mpr ⟨mA, mB, hEqA, hdA, hA, hB⟩
-  have hM1 := memDom_merge (by framecalc using hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
+  have hM1 := memDom_merge (fperm% hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
   obtain ⟨mF, mR, hEqF, hdF, hF, hR⟩ := sep_iff.mp
-    (by framecalc using hM1 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
+    (fperm% hM1 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
   exact sep_iff.mpr ⟨mF, mR, hEqF, hdF, ⟨_, hF⟩, hR⟩
 
 private theorem caFullSlot_of_reg_mpoly_slot {xPtr : BitVec 64} {w0 w1 : BitVec 64}
@@ -561,18 +571,18 @@ private theorem caFullSlot_of_reg_mpoly_slot {xPtr : BitVec 64} {w0 w1 : BitVec 
            FmpzMpolySlot (xPtr + 104#64) ⋆ R) m) :
     (CaFullSlot xPtr ⋆ R) m := by
   obtain ⟨m1, mR1, rfl, hd1, h1, hR1⟩ := sep_iff.mp
-    (by framecalc using hm : (FmpzMpolySlot (xPtr + 104#64) ⋆ _) m)
+    (fperm% hm : (FmpzMpolySlot (xPtr + 104#64) ⋆ _) m)
   obtain ⟨D1, h1D⟩ := fmpzMpolySlot_to_region40_dom h1
   have hm1 := sep_iff.mpr ⟨m1, mR1, rfl, hd1, h1D, hR1⟩
-  have hSl := caFullSlot_of_parts (by framecalc using hm1 :
+  have hSl := caFullSlot_of_parts (fperm% hm1 :
     (cell64 xPtr w0 ⋆ cell64 (xPtr + 8#64) w1 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
      region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆
      (MemDom D1 ⋆ R)) (m1.union mR1))
   obtain ⟨mA, mB, hEqA, hdA, ⟨D0, hA⟩, hB⟩ := sep_iff.mp hSl
   have hAll := sep_iff.mpr ⟨mA, mB, hEqA, hdA, hA, hB⟩
-  have hM1 := memDom_merge (by framecalc using hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
+  have hM1 := memDom_merge (fperm% hAll : (MemDom D0 ⋆ MemDom D1 ⋆ _) (m1.union mR1))
   obtain ⟨mF, mR, hEqF, hdF, hF, hR⟩ := sep_iff.mp
-    (by framecalc using hM1 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
+    (fperm% hM1 : ((CaHdrSlot xPtr ⋆ MemDom _) ⋆ R) (m1.union mR1))
   exact sep_iff.mpr ⟨mF, mR, hEqF, hdF, ⟨_, hF⟩, hR⟩
 
 private theorem qPolyOfZPoly_length {cs : FmpzPoly} {den : Nat}
@@ -630,14 +640,14 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' xPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot xPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_reduce_in_field.body (ctx, xPtr, ()) m Q X := by
-  have hctxWf : cs.Wf L := (caCtxFullAt_unpack (by framecalc using hm :
+  have hctxWf : cs.Wf L := (caCtxFullAt_unpack (fperm% hm :
     (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   dsimp only [Func.wp, ca_reduce_in_field, ca_reduce_in_field_body]
   cases x with
   | special tag =>
     dsimp only [CaFullReduceAt, CaElemReduceWf, CaElemWf] at hm hxWf
     obtain ⟨mS, mR, hEqS, hdS, ⟨fIdxW, hSCells⟩, hRS⟩ := sep_iff.mp
-      (by framecalc using hm : (CaFullAt st xPtr (.special tag) ⋆ _) m)
+      (fperm% hm : (CaFullAt st xPtr (.special tag) ⋆ _) m)
     have hTagNe : BitVec.ofNat 64 tag ≠ 0#64 := fun heq => by
       have ⟨h1, h2⟩ : 0 < tag ∧ tag < 2 ^ 64 := hxWf
       have h := congrArg BitVec.toNat heq
@@ -645,35 +655,33 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h2, h0] at h; omega
     have hldSp : loadVal m i64 (xPtr + 8#64) = some (BitVec.ofNat 64 tag) := by
       rw [← hEqS]; exact loadVal_of_memSub (memSub_union_left hdS)
-        (loadVal_cell64 (by framecalc using hSCells))
-    wp_unfold; refine ⟨BitVec.ofNat 64 tag, hldSp, ?_⟩
-    fbranch _h hbad
-    · exact (hQ 1#64 st ar (.special tag) m (Or.inr rfl)
+        (loadVal_cell64 (fperm% hSCells))
+    fsteps_straight; refine wp_ld hldSp ?_; fbranch _h hbad
+    · fsteps_straight
+      exact (hQ 1#64 st ar (.special tag) m (Or.inr rfl)
         ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩).1 rfl
         hxWf id (fun _ h => h) id hm
     · exact absurd hbad hTagNe
   | rat q =>
     dsimp only [CaFullReduceAt, CaFullAt, CaElemReduceWf, CaElemWf] at hm hxWf
-    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (by framecalc using hm)
-    have hldFi : loadVal m i64 xPtr = some 0#64 := loadVal_cell64 (by framecalc using hm)
-    have hldFields := caCtxFullAt_load_fields (m := m) (by framecalc using hm)
-    have hldPoly := caCtxFullAt_load_poly (m := m) (by framecalc using hm)
-    have hldPool := caCtxFullAt_load_pool (m := m) (by framecalc using hm)
+    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (fperm% hm)
+    have hldFi : loadVal m i64 xPtr = some 0#64 := loadVal_cell64 (fperm% hm)
+    have hldFields := caCtxFullAt_load_fields (m := m) (fperm% hm)
+    have hldPoly := caCtxFullAt_load_poly (m := m) (fperm% hm)
+    have hldPool := caCtxFullAt_load_pool (m := m) (fperm% hm)
     have hf0Lt : 0 < cs.fields.length := (List.getElem?_eq_some_iff.mp hctxWf.2.2.2.2.1).1
     have hldKind : loadVal m i64 (L.fieldsPtr + 0#64 * 96#64) = some 0#64 := by
-      have h := caCtxFullAt_load_field_kind (m := m) hf0Lt (by framecalc using hm)
+      have h := caCtxFullAt_load_field_kind (m := m) hf0Lt (fperm% hm)
       have h0 : cs.fields[0]'hf0Lt = .qq :=
         Option.some.inj ((List.getElem?_eq_getElem hf0Lt).symm.trans hctxWf.2.2.2.2.1)
       rw [h0] at h; simpa [caFieldKindBv] using h
-    wp_unfold; refine ⟨0#64, hldSp, ?_⟩
-    fbranch hbad _h; · exact absurd hbad (by decide)
-    refine ⟨L.fieldsPtr, hldFields, 0#64, hldFi, L.polyPtr, hldPoly, L.poolPtr, hldPool,
-      0#64, hldKind, ?_⟩
-    fbranch _h0 hbad0
-    · exact (hQ 1#64 st ar (.rat q) m (Or.inr rfl)
-        ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩).1 rfl
-        hxWf id (fun _ h => h) id hm
-    · exact absurd rfl hbad0
+    fsteps_straight; refine wp_ld hldSp ?_; fguard
+    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
+    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
+    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
+    exact (hQ 1#64 st ar (.rat q) m (Or.inr rfl)
+      ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩).1 rfl
+      hxWf id (fun _ h => h) id hm
   | nf fi P =>
     dsimp only [CaFullReduceAt, CaFullAt, CaElemReduceWf, CaElemWf] at hm hxWf
     obtain ⟨hfiLt, ⟨eIdx, nfMod, hfiEq⟩, hPNorm⟩ := hxWf
@@ -692,22 +700,20 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
     have hFpAddr : L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 =
         L.fieldsPtr + BitVec.ofNat 64 (96 * fi) := by
       rw [show (96#64 : BitVec 64) = BitVec.ofNat 64 96 from rfl, ← BitVec.ofNat_mul, Nat.mul_comm]
-    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (by framecalc using hm)
+    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (fperm% hm)
     have hldFi : loadVal m i64 xPtr = some (BitVec.ofNat 64 fi) :=
-      loadVal_cell64 (by framecalc using hm)
-    have hldFields := caCtxFullAt_load_fields (m := m) (by framecalc using hm)
-    have hldPoly := caCtxFullAt_load_poly (m := m) (by framecalc using hm)
-    have hldPool := caCtxFullAt_load_pool (m := m) (by framecalc using hm)
+      loadVal_cell64 (fperm% hm)
+    have hldFields := caCtxFullAt_load_fields (m := m) (fperm% hm)
+    have hldPoly := caCtxFullAt_load_poly (m := m) (fperm% hm)
+    have hldPool := caCtxFullAt_load_pool (m := m) (fperm% hm)
     have hldKind : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64) = some 1#64 := by
-      have h := caCtxFullAt_load_field_kind (m := m) hfiLt (by framecalc using hm)
+      have h := caCtxFullAt_load_field_kind (m := m) hfiLt (fperm% hm)
       rw [hfiElem] at h; simpa [hFpAddr, caFieldKindBv] using h
-    wp_unfold; refine ⟨0#64, hldSp, ?_⟩
-    fbranch hbad _h; · exact absurd hbad (by decide)
-    refine ⟨L.fieldsPtr, hldFields, BitVec.ofNat 64 fi, hldFi, L.polyPtr, hldPoly,
-      L.poolPtr, hldPool, 1#64, hldKind, ?_⟩
-    fbranch hbad0 _h0; · exact absurd hbad0 (by decide)
-    refine ⟨1#64, hldKind, ?_⟩
-    fbranch _h1 hbad1; rotate_left; · exact absurd rfl hbad1
+    fsteps_straight; refine wp_ld hldSp ?_; fguard
+    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
+    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
+    fsteps_straight; refine wp_ld hldKind ?_; fguard
+    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
     -- Join after `if (x->nf.length >= f->nf_mod.length) fmpq_poly_rem(...)`
     refine wp_join_group
       (fun _ m1 => ∃ (st1 : PoolState) (ar1 : ArenaState) (rem : FmpqPoly),
@@ -723,49 +729,49 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
           obtain
             ⟨mP, _, _, _, ⟨csR, denR, hDPos, hCN, _, _, hEqR, _, _, hsR, cTR, _, hHL, hAL, _, _, _⟩,
               _⟩ :=
-            sep_iff.mp (by framecalc using hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
+            sep_iff.mp (fperm% hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
           have hRL : rem.length = csR.length := by rw [hEqR]; exact qPolyOfZPoly_length hDPos hCN
           omega
         have hldRemLen : loadVal m1 i64 (xPtr + 48#64) = some (BitVec.ofNat 64 rem.length) := by
           obtain
             ⟨mP, _, hEqP, hdP,
               ⟨csR, denR, hDPos, hCN, _, _, hEqR, cP, hdH, hsR, cTR, _, hHL, _, _, _, hC⟩, _⟩ :=
-            sep_iff.mp (by framecalc using hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
+            sep_iff.mp (fperm% hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
           have hRL : rem.length = csR.length := by rw [hEqR]; exact qPolyOfZPoly_length hDPos hCN
           rw [hRL, ← hEqP]
           have hAddr48 : xPtr + 48#64 = xPtr + 32#64 + 16#64 := by rw [BitVec.add_assoc]; rfl
           rw [hAddr48]
-          exact loadVal_of_memSub (memSub_union_left hdP) (loadVal_cell64 (by framecalc using hC))
+          exact loadVal_of_memSub (memSub_union_left hdP) (loadVal_cell64 (fperm% hC))
         have hDenEq : caDen cs.toRef (.nf fi P) = some (evalQPolyC rem z0) := by
           unfold caDen CaCtxState.toRef
           simp only [List.getElem?_map, hfiEq, Option.map_some, CaFieldEntry.toRef,
             CaFieldRef.env, hent, hEntKind, List.getElem?_cons_zero]
           dsimp only [CaExtKind.denote]; rw [hRemEval]
-        wp_unfold; refine ⟨BitVec.ofNat 64 rem.length, hldRemLen, ?_⟩
-        fbranch hLen0 hLenNz
+        fsteps_straight; refine wp_ld hldRemLen ?_; fbranch hLen0 hLenNz
         · -- rem.length == 0 -> demote to QQ (0/1)
           have hRemNil : rem = [] := List.eq_nil_of_length_eq_zero (by
             have h1 := congrArg BitVec.toNat hLen0
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1; exact h1)
           obtain ⟨FA1, hSp1, hRe1⟩ := caCtxFullAt_split_arena
-            (by framecalc using hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
+            (fperm% hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
           obtain ⟨ar2, har2, hExt12, hm1r⟩ := fmpqPolyAt_retire_to_region32 hStep1.2.2.1
-            (by framecalc using hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
+            (fperm% hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
               FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
           have hm1C := hRe1 ar2 (region (xPtr + 32#64) 32 ⋆ cell64 xPtr (BitVec.ofNat 64 fi) ⋆
             cell64 (xPtr + 8#64) 0#64 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
-            region (xPtr + 64#64) 80 ⋆ R) m1 (by framecalc using hm1r)
+            region (xPtr + 64#64) 80 ⋆ R) m1 (fperm% hm1r)
           obtain ⟨mQ, mRest, hEqQ, hdQ, ⟨wn, wd, hQCells⟩, hRest⟩ := sep_iff.mp
-            (by framecalc using hm1C : (BigRat.Slot (xPtr + 16#64) ⋆ _) m1)
+            (fperm% hm1C : (BigRat.Slot (xPtr + 16#64) ⋆ _) m1)
           have hm1q := sep_iff.mpr ⟨mQ, mRest, hEqQ, hdQ, hQCells, hRest⟩
           obtain ⟨ok0, hS1⟩ := store_cell64 (m := m1) 0#64
-            (by framecalc using hm1q : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
+            (fperm% hm1q : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
           obtain ⟨ok1, hS2⟩ := store_cell64 (m := storeMem m1 i64 xPtr 0#64) 1#64
-            (by framecalc using hS1 : (cell64 (xPtr + 16#64) wn ⋆ _) _)
+            (fperm% hS1 : (cell64 (xPtr + 16#64) wn ⋆ _) _)
           obtain ⟨ok2, hS3⟩ :=
             store_cell64 (m := storeMem (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64) 3#64
-            (by framecalc using hS2 : (cell64 (xPtr + 24#64) wd ⋆ _) _)
-          refine ⟨ok0, ok1, ok2, ?_⟩
+            (fperm!% hS2 : (cell64 (xPtr + 24#64) wd ⋆ _) _)
+          fsteps_straight; refine wp_st ok0 ?_; refine wp_st_off ok1 ?_
+          refine wp_st_off ok2 ?_; fsteps_straight
           have hRat0 : (BigRat.AtRat st1 (xPtr + 16#64) 0 ⋆
               (CaCtxFullAt L ctx st1 ar2 cs ⋆ cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
                region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80 ⋆ R))
@@ -775,7 +781,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
                 (CaCtxFullAt L ctx st1 ar2 cs ⋆ cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
                  region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80 ⋆ R))
                 (storeMem (storeMem (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64)
-                  i64 (xPtr + 24#64) 3#64) := by framecalc using hS3
+                  i64 (xPtr + 24#64) 3#64) := fperm!% hS3
             obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
             refine sep_iff.mpr ⟨ma, mb, hEq, hd, ⟨1#64, 3#64, ha, BigInt.Denotes.zero st1,
               BigInt.Denotes.one st1⟩, hb⟩
@@ -786,8 +792,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
                 (by rw
                   [show xPtr + 32#64 + BitVec.ofNat 64 32 = xPtr +
                     64#64 by rw [BitVec.add_assoc]; rfl]; exact h)
-              exact h0)
-            (by framecalc using hRat0 : ((region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80) ⋆ _)
+              exact h0) (fperm% hRat0 : ((region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80) ⋆ _)
               (storeMem (storeMem (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64)
                 i64 (xPtr + 24#64) 3#64))
           exact (hQ 1#64 st1 ar2 (.rat 0) _ (Or.inr rfl)
@@ -798,10 +803,9 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
             (fun z hz => by
               rw [hDenEq, hRemNil] at hz; simp [evalQPolyC] at hz
               subst hz; simp [caDen, CReal.ofRat_zero])
-            (fun h => False.elim h) (by dsimp only [CaFullAt]; framecalc using hReg112)
+            (fun h => False.elim h) (by dsimp only [CaFullAt]; fperm hReg112)
         · -- rem.length != 0: check rem.length == 1
-          refine ⟨BitVec.ofNat 64 rem.length, hldRemLen, ?_⟩
-          fbranch hLen1 hLenGt1
+          fsteps_straight; refine wp_ld hldRemLen ?_; fbranch hLen1 hLenGt1
           -- rem.length == 1 -> demote to QQ via br_normalize(pool, &x->q, x->nf.coeffs[0],
           -- x->nf.den)
           ·
@@ -811,7 +815,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
             obtain
               ⟨mP, mRest, hEqP, hdP, ⟨csR, denR, hDenPos, hCsNorm, _, _, hEqR, cP, hdH, hsR, cTR,
               _, hHsLen, _, hListD, hDenD, hCellsP⟩, hRest⟩ := sep_iff.mp
-              (by framecalc using hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
+              (fperm% hm1 : (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) m1)
             have hCsL1 : csR.length = 1 := by
               have := qPolyOfZPoly_length hDenPos hCsNorm; rw [← hEqR] at this; omega
             rcases csR with _ | ⟨c0, _ | _⟩ <;> simp at hCsL1
@@ -824,7 +828,7 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
               simp only [List.map_cons, List.map_nil, qPolyNormalise, hqNe, ↓reduceIte]; rfl
             have hC0Den : BigInt.Denotes st1 h0 c0 := hListD.1
             obtain ⟨ok0, hm2⟩ := store_cell64 (m := m1) 0#64
-              (by framecalc using hm1 : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
+              (fperm% hm1 : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
             have hm2Un : (cell64 (xPtr + 32#64) cP ⋆ cell64 (xPtr + 40#64) hdH ⋆
                 cell64 cP h0 ⋆
                 (cell64 (xPtr + 48#64) 1#64 ⋆
@@ -838,58 +842,60 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
                   cell64 cP h0 ⋆ array64 (cP + 8#64) cTR) mP := by
                 simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
                   array64] at hCellsP
-                framecalc using hCellsP
+                fperm! hCellsP
               have hAll0 := sep_iff.mpr ⟨mP, mRest, hEqP, hdP, hP0, hRest⟩
               obtain ⟨_, hS1'⟩ := store_cell64 (m := m1) 0#64
-                (by framecalc using hAll0 : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
-              framecalc using hS1'
+                (fperm% hAll0 : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m1)
+              fperm hS1'
             have hldCP : loadVal (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 32#64) = some cP :=
-              loadVal_cell64 (by framecalc using hm2Un)
+              loadVal_cell64 (fperm% hm2Un)
             have hldH0 : loadVal (storeMem m1 i64 xPtr 0#64) i64 cP = some h0 :=
-              loadVal_cell64 (by framecalc using hm2Un)
+              loadVal_cell64 (fperm% hm2Un)
             have hldHd : loadVal (storeMem m1 i64 xPtr 0#64) i64 (xPtr + 40#64) = some hdH :=
-              loadVal_cell64 (by framecalc using hm2Un)
-            refine ⟨ok0, cP, hldCP, h0, by simpa using hldH0, hdH, hldHd, ?_⟩
+              loadVal_cell64 (fperm% hm2Un)
+            fsteps_straight; refine wp_st ok0 ?_
+            fsteps_straight; refine wp_ld hldCP ?_
+            fsteps_straight; refine wp_ld (by simpa using hldH0) ?_
+            fsteps_straight; refine wp_ld hldHd ?_; fsteps_straight
             -- Retire FmpqPolyAt into ar2, then split BiPool for br_normalize
             obtain ⟨FA1, hSp1, hRe1⟩ := caCtxFullAt_split_arena
-              (by framecalc using hm2 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _)
+              (fperm% hm2 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _)
                 (storeMem m1 i64 xPtr 0#64))
             obtain ⟨ar2, har2, hExt12, hm2r⟩ := fmpqPolyAt_retire_to_region32 hStep1.2.2.1
-              (by framecalc using hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
+              (fperm% hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
                 FmpqPolyAt st1 (xPtr + 32#64) rem ⋆ _) (storeMem m1 i64 xPtr 0#64))
             have hm2C := hRe1 ar2 (region (xPtr + 32#64) 32 ⋆ cell64 xPtr 0#64 ⋆
               cell64 (xPtr + 8#64) 0#64 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
-              region (xPtr + 64#64) 80 ⋆ R) (storeMem m1 i64 xPtr 0#64) (by framecalc using hm2r)
+              region (xPtr + 64#64) 80 ⋆ R) (storeMem m1 i64 xPtr 0#64) (fperm% hm2r)
             obtain ⟨FP, hSpP, hMonoP, hReP⟩ := caCtxFullAt_split_pool
-              (by framecalc using hm2C : (CaCtxFullAt L ctx st1 ar2 cs ⋆ _)
+              (fperm% hm2C : (CaCtxFullAt L ctx st1 ar2 cs ⋆ _)
                 (storeMem m1 i64 xPtr 0#64))
             refine wp_call_spec hBrNorm ?_; dsimp only [vals, Arg.val]
             refine ⟨st1, c0, (denR : Int),
               FP st1 ⋆ cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
               region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80 ⋆ R,
-              hStep1.1, hC0Den, hDenD, by framecalc using hSpP,
+              hStep1.1, hC0Den, hDenD, fperm% hSpP,
               fun rcN st2 m3 _ hst2 hExt2 => ⟨fun _ hDenNe0 hm3 => ?_, fun _ hm3 => ?_⟩⟩
             · -- br_normalize succeeded (rc = 1)!
               have hF2 := sep_mono (P := FP st1) (P' := FP st2)
-                (fun _ h => hMonoP st1 st2 _ hExt2 h) (by framecalc using hm3 : (FP st1 ⋆ _) m3)
+                (fun _ h => hMonoP st1 st2 _ hExt2 h) (fperm% hm3 : (FP st1 ⋆ _) m3)
               have hm3C :=
                 hReP st2 (BigRat.At st2 (xPtr + 16#64) (BigRat.mkNorm c0 (denR : Int) hDenNe0) ⋆
                 cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
-                region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80 ⋆ R) m3 (by framecalc using hF2)
+                region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80 ⋆ R) m3 (fperm% hF2)
               have hAtR := sep_mono
                 (P := BigRat.At st2 (xPtr + 16#64) (BigRat.mkNorm c0 (denR : Int) hDenNe0))
                 (P' := BigRat.AtRat st2 (xPtr + 16#64) (Rat.divInt c0 (denR : Int)))
                 (fun _ h => bigRatAt_mkNorm_to_atRat hDenNe0 h)
-                (by framecalc using hm3C : (BigRat.At st2 (xPtr + 16#64) _ ⋆ _) m3)
+                (fperm% hm3C : (BigRat.At st2 (xPtr + 16#64) _ ⋆ _) m3)
               have hReg112 := sep_mono (P := region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80)
                 (P' := region (xPtr + 32#64) 112)
                 (fun _ h => region_merge (a := xPtr + 32#64) (n1 := 32) (n2 := 80) (by omega)
                   (by rw
                     [show xPtr + 32#64 + BitVec.ofNat 64 32 = xPtr +
-                      64#64 by rw [BitVec.add_assoc]; rfl]; exact h))
-                (by framecalc using hAtR :
+                      64#64 by rw [BitVec.add_assoc]; rfl]; exact h)) (fperm% hAtR :
                   ((region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 80) ⋆ _) m3)
-              wp_unfold
+              fsteps_straight
               exact (hQ 1#64 st2 ar2 (.rat (Rat.divInt c0 (denR : Int))) m3 (Or.inr rfl)
                 ⟨hst2, PoolState.Extends.trans hStep1.2.1 hExt2, har2,
                  ArenaState.Extends.trans hStep1.2.2.2 hExt12⟩).1 rfl
@@ -907,27 +913,27 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
                       (CReal.ofRat (Rat.divInt c0 ↑denR), 0) := by
                     unfold CComplex.cAdd; ext <;> simp [CReal.add_zero]
                   rw [ha0] at hz; cases Option.some.inj hz; rfl)
-                (fun h => False.elim h) (by dsimp only [CaFullAt]; framecalc using hReg112)
+                (fun h => False.elim h) (by dsimp only [CaFullAt]; fperm hReg112)
             · -- br_normalize returned 0
               have hF2 := sep_mono (P := FP st1) (P' := FP st2)
-                (fun _ h => hMonoP st1 st2 _ hExt2 h) (by framecalc using hm3 : (FP st1 ⋆ _) m3)
+                (fun _ h => hMonoP st1 st2 _ hExt2 h) (fperm% hm3 : (FP st1 ⋆ _) m3)
               have hm3C := hReP st2 (BigRat.Slot (xPtr + 16#64) ⋆ cell64 xPtr 0#64 ⋆
                 cell64 (xPtr + 8#64) 0#64 ⋆ region (xPtr + 32#64) 32 ⋆
-                region (xPtr + 64#64) 80 ⋆ R) m3 (by framecalc using hF2)
+                region (xPtr + 64#64) 80 ⋆ R) m3 (fperm% hF2)
               have hSp80 := sep_mono (P := region (xPtr + 64#64) 80)
                 (P' := region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40)
                 (fun _ h => by
                   have hs := (region_split (a := xPtr + 64#64) (n1 := 40) (n2 := 40) (by omega)) ▸ h
                   rw [show xPtr + 64#64 + BitVec.ofNat 64 40 = xPtr +
                     104#64 by rw [BitVec.add_assoc]; rfl] at hs
-                  exact hs)
-                (by framecalc using hm3C : (region (xPtr + 64#64) 80 ⋆ _) m3)
-              have hSl := caFullSlot_of_parts (m := m3) (by framecalc using hSp80)
-              wp_unfold
+                  exact hs) (fperm% hm3C : (region (xPtr + 64#64) 80 ⋆ _) m3)
+              have hSl := caFullSlot_of_parts (m := m3) (fperm% hSp80)
+              fsteps_straight
               exact (hQ 0#64 st2 ar2 (.rat 0) m3 (Or.inl rfl)
                 ⟨hst2, PoolState.Extends.trans hStep1.2.1 hExt2, har2,
-                 ArenaState.Extends.trans hStep1.2.2.2 hExt12⟩).2 rfl (by framecalc using hSl)
+                 ArenaState.Extends.trans hStep1.2.2.2 hExt12⟩).2 rfl (fperm% hSl)
           · -- rem.length >= 2: return 1 with (.nf fi rem)
+            fsteps_straight
             exact (hQ 1#64 st1 ar1 (.nf fi rem) m1 (Or.inr rfl) hStep1).1 rfl
               ⟨hfiLt, ⟨eIdx, nfMod, hfiEq⟩, hRemNorm⟩ id
               (fun z hz => by
@@ -935,25 +941,25 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
                 simp only [List.getElem?_map, hfiEq, Option.map_some, CaFieldEntry.toRef,
                   CaFieldRef.env, hent, hEntKind, List.getElem?_cons_zero]
                 exact hz)
-              (fun h => False.elim h) (by dsimp only [CaFullAt]; framecalc using hm1))
+              (fun h => False.elim h) (by dsimp only [CaFullAt]; fperm hm1))
       (fun _ hAfterRem => ?_)
     -- Check `if (x->nf.length >= f->nf_mod.length)`
     obtain ⟨FPF, hSpPF, hMonoPF, hRePF⟩ := caCtxFullAt_split_poly_field hfiLt
-      (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
+      (fperm% hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
     rw [hfiElem] at hSpPF
     have hPLenLt : P.length < 2 ^ 58 := by
       obtain
         ⟨mP, _, _, _, ⟨csP, denP, hDP, hCN, _, _, hEqP, _, _, hsP, cTP, _, hHL, hAL, _, _, _⟩, _⟩ :=
-        sep_iff.mp (by framecalc using hm : (FmpqPolyAt st (xPtr + 32#64) P ⋆ _) m)
+        sep_iff.mp (fperm% hm : (FmpqPolyAt st (xPtr + 32#64) P ⋆ _) m)
       have hPL : P.length = csP.length := by rw [hEqP]; exact qPolyOfZPoly_length hDP hCN
       omega
     have hModLenLt : nfMod.length < 2 ^ 58 := by
       obtain ⟨mF, _, _, _, ⟨_, hFCells⟩, _⟩ := sep_iff.mp
-        (by framecalc using hSpPF : (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi))
+        (fperm% hSpPF : (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi))
           (.nf eIdx nfMod) ⋆ _) m)
       obtain
         ⟨mM, _, _, _, ⟨csM, denM, hDM, hCN, _, _, hEqM, _, _, hsM, cTM, _, hHL, hAL, _, _, _⟩, _⟩ :=
-        sep_iff.mp (by framecalc using hFCells : (FmpqPolyAt st
+        sep_iff.mp (fperm% hFCells : (FmpqPolyAt st
           (L.fieldsPtr + BitVec.ofNat 64 (96 * fi) + 24#64) nfMod ⋆ _) mF)
       have hML : nfMod.length = csM.length := by rw [hEqM]; exact qPolyOfZPoly_length hDM hCN
       omega
@@ -961,19 +967,19 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
       obtain
         ⟨mP, _, hEqP, hdP, ⟨csP, denP, hDP, hCN, _, _, hEqR, _, _, hsP, _, _, hHL, _, _, _, hC⟩,
           _⟩ :=
-        sep_iff.mp (by framecalc using hm : (FmpqPolyAt st (xPtr + 32#64) P ⋆ _) m)
+        sep_iff.mp (fperm% hm : (FmpqPolyAt st (xPtr + 32#64) P ⋆ _) m)
       have hPL : P.length = csP.length := by rw [hEqR]; exact qPolyOfZPoly_length hDP hCN
       rw [hPL, ← hEqP, show xPtr + 48#64 = xPtr + 32#64 + 16#64 by rw [BitVec.add_assoc]; rfl]
-      exact loadVal_of_memSub (memSub_union_left hdP) (loadVal_cell64 (by framecalc using hC))
+      exact loadVal_of_memSub (memSub_union_left hdP) (loadVal_cell64 (fperm% hC))
     have hldModLen : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 40#64) =
         some (BitVec.ofNat 64 nfMod.length) := by
       obtain ⟨mF, _, hEqF, hdF, ⟨_, hFCells⟩, _⟩ := sep_iff.mp
-        (by framecalc using hSpPF : (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi))
+        (fperm% hSpPF : (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi))
           (.nf eIdx nfMod) ⋆ _) m)
       obtain
         ⟨mM, _, hEqM, hdM, ⟨csM, denM, hDM, hCN, _, _, hEqR, _, _, hsM, _, _, hHL, _, _, _, hC⟩,
           _⟩ :=
-        sep_iff.mp (by framecalc using hFCells : (FmpqPolyAt st
+        sep_iff.mp (fperm% hFCells : (FmpqPolyAt st
           (L.fieldsPtr + BitVec.ofNat 64 (96 * fi) + 24#64) nfMod ⋆ _) mF)
       have hML : nfMod.length = csM.length := by rw [hEqR]; exact qPolyOfZPoly_length hDM hCN
       rw [hML, hFpAddr, ← hEqF]
@@ -984,13 +990,12 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
       have hLdM : loadVal mF i64 (L.fieldsPtr + BitVec.ofNat 64 (96 * fi) + 24#64 + 16#64) =
           some (BitVec.ofNat 64 csM.length) := by
         rw [← hEqM]
-        exact loadVal_of_memSub (memSub_union_left hdM) (loadVal_cell64 (by framecalc using hC))
+        exact loadVal_of_memSub (memSub_union_left hdM) (loadVal_cell64 (fperm% hC))
       exact loadVal_of_memSub (memSub_union_left hdF) hLdM
-    wp_unfold
-    refine ⟨BitVec.ofNat 64 P.length, hldPLen, BitVec.ofNat 64 nfMod.length, hldModLen, ?_⟩
+    fsteps_straight; refine wp_ld hldPLen ?_; fsteps_straight; refine wp_ld hldModLen ?_
     fbranch hGe hLt
     · -- Call fmpq_poly_rem(ctx->poly, &x->nf, &x->nf, &f->nf_mod)
-      refine ⟨L.polyPtr, hldPoly, ?_⟩
+      fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight
       have hPreRem : (CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆
           FmpqPolyAt st (xPtr + 32#64) P ⋆
           (fun mR => FmpqPolyReads st mR (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 24#64) nfMod ∧
@@ -1003,15 +1008,13 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
             (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod) ⋆
              cell64 ctx L.polyPtr ⋆ FPF st ⋆ cell64 xPtr (BitVec.ofNat 64 fi) ⋆
              cell64 (xPtr + 8#64) 0#64 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
-             region (xPtr + 64#64) 80 ⋆ R)) m := by framecalc using hSpPF
+             region (xPtr + 64#64) 80 ⋆ R)) m := fperm% hSpPF
         obtain ⟨ma, mb, rfl, hd, ha, hb⟩ := sep_iff.mp hsp
         have hModR : FmpqPolyReads st mb (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 24#64) nfMod :=
           by
-          obtain ⟨mF, _, rfl, hdF, ⟨_, hFC⟩, _⟩ := sep_iff.mp
-            (by framecalc using hb : (CaFieldFullAt st
+          obtain ⟨mF, _, rfl, hdF, ⟨_, hFC⟩, _⟩ := sep_iff.mp (fperm% hb : (CaFieldFullAt st
               (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod) ⋆ _) mb)
-          obtain ⟨mM, _, rfl, hdM, hMAt, _⟩ := sep_iff.mp
-            (by framecalc using hFC : (FmpqPolyAt st
+          obtain ⟨mM, _, rfl, hdM, hMAt, _⟩ := sep_iff.mp (fperm% hFC : (FmpqPolyAt st
               (L.fieldsPtr + BitVec.ofNat 64 (96 * fi) + 24#64) nfMod ⋆ _) mF)
           rw [hFpAddr]
           exact ⟨mM, memSub_trans (memSub_union_left hdM) (memSub_union_left hdF), hMAt⟩
@@ -1020,47 +1023,37 @@ private theorem ca_reduce_in_field_wp_non_mpoly (Γ : Env)
       refine ⟨L.poolPtr, L.arenaPtr, st, ar, P, nfMod, _, hst, har, hModNe,
         by simpa using hPreRem,
         fun rcR st1 ar1 rem m1 _ hStep1 => ⟨fun _ ⟨q, hDiv⟩ hm1 => ?_, fun _ hm1 => ?_⟩⟩
-      · wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
-        have hF1 := sep_mono (P := FPF st) (P' := FPF st1)
-          (fun _ h => hMonoPF st st1 _ hStep1.2.1 h) (by framecalc using hm1 : (FPF st ⋆ _) m1)
-        have hFld1 := sep_mono
-          (P := CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod))
-          (P' := CaFieldFullAt st1 (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod))
-          (fun _ h => CaFieldFullAt.mono hStep1.2.1 h)
-          (by framecalc using hF1 : (CaFieldFullAt st _ (.nf eIdx nfMod) ⋆ _) m1)
+      · fguard; fsteps_straight
+        have hFld1 := hm1
+        fsep_apply [hMonoPF st st1 _ hStep1.2.1, CaFieldFullAt.mono hStep1.2.1] at hFld1
         have hm1C := hRePF st1 ar1 (FmpqPolyAt st1 (xPtr + 32#64) rem ⋆
           cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
           BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 64#64) 80 ⋆ R) m1
-          (by rw [hfiElem]; framecalc using hFld1)
+          (by rw [hfiElem]; fperm hFld1)
         have hRemLtMod : rem.length < nfMod.length := by
           rcases hDiv.2.2.2.1 with rfl | hlt
           · simp; omega
           · have hMn : qPolyNormalise nfMod = nfMod := hModMonic.1.symm
             rw [hMn] at hlt; exact hlt
         exact hAfterRem () m1 ⟨st1, ar1, rem, hStep1, hDiv.2.2.1, hRemLtMod,
-          qPolyDivremSpec_evalQPolyC hDiv hModRoot, by framecalc using hm1C⟩
-      · wp_unfold; fbranch _h0 hbad0
-        · have hF1 := sep_mono (P := FPF st) (P' := FPF st1)
-            (fun _ h => hMonoPF st st1 _ hStep1.2.1 h) (by framecalc using hm1 : (FPF st ⋆ _) m1)
-          have hFld1 := sep_mono
-            (P := CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod))
-            (P' := CaFieldFullAt st1 (L.fieldsPtr + BitVec.ofNat 64 (96 * fi)) (.nf eIdx nfMod))
-            (fun _ h => CaFieldFullAt.mono hStep1.2.1 h)
-            (by framecalc using hF1 : (CaFieldFullAt st _ (.nf eIdx nfMod) ⋆ _) m1)
-          have hm1C := hRePF st1 ar1 (FmpqPolySlot (xPtr + 32#64) ⋆
-            cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
-            BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 64#64) 80 ⋆ R) m1
-            (by rw [hfiElem]; framecalc using hFld1)
-          have hSl := caFullSlot_of_nf_slot (m := m1) (by framecalc using hm1C)
-          exact (hQ 0#64 st1 ar1 (.rat 0) m1 (Or.inl rfl) hStep1).2 rfl (by framecalc using hSl)
-        · exact absurd rfl hbad0
+          qPolyDivremSpec_evalQPolyC hDiv hModRoot, fperm% hm1C⟩
+      · fguard; fsteps_straight
+        have hFld1 := hm1
+        fsep_apply [hMonoPF st st1 _ hStep1.2.1, CaFieldFullAt.mono hStep1.2.1] at hFld1
+        have hm1C := hRePF st1 ar1 (FmpqPolySlot (xPtr + 32#64) ⋆
+          cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
+          BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 64#64) 80 ⋆ R) m1
+          (by rw [hfiElem]; fperm hFld1)
+        have hSl := caFullSlot_of_nf_slot (m := m1) (fperm% hm1C)
+        exact (hQ 0#64 st1 ar1 (.rat 0) m1 (Or.inl rfl) hStep1).2 rfl (fperm% hSl)
     · -- x->nf.length < f->nf_mod.length: jump directly to hAfterRem
+      fsteps_straight
       have hPLtM : P.length < nfMod.length := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
             BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hLt; exact hLt
       exact hAfterRem () m ⟨st, ar, P,
         ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩,
-        hPNorm, hPLtM, rfl, by framecalc using hm⟩
+        hPNorm, hPLtM, rfl, fperm% hm⟩
   | mpolyQ fi num den => exact absurd rfl (hxNotMq fi num den)
 
 private theorem caComplexDiv_ofRat_int (a b : Int) (hb : b ≠ 0) :
@@ -1108,14 +1101,14 @@ private theorem fmpzMpolyAt_load_exp0 {st : PoolState} {p : BitVec 64} {P : Fmpz
       dsimp only at h1 ⊢
       rcases ts with _ | ⟨t, _ | _⟩ <;> simp at h1
       simp [mpolyEncodeExps]
-  refine ⟨ePtr, loadVal_of_memSub (memSub_union_left hd) (loadVal_cell64 (by framecalc using hC)),
+  refine ⟨ePtr, loadVal_of_memSub (memSub_union_left hd) (loadVal_cell64 (fperm% hC)),
     hExpLen, fun vv hv => ?_⟩
   have hC' : (array (t := i32) ePtr (((P.terms[0]'(by omega)).exp.map (BitVec.ofNat 32)) ++ eT) ⋆
       (cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆
        cell64 (p + 24#64) (BitVec.ofNat 64 (hs.length + cT.length)) ⋆
        cell64 (p + 32#64) (BitVec.ofNat 64 P.nvars) ⋆ array64 cPtr (hs ++ cT))) mP := by
-    rw [← hFlat]; framecalc using hC
+    rw [← hFlat]; fperm hC
   have h := array32_load_idx_join _ ePtr _ mP hC' vv.toNat (by simp [hExpLen]; omega)
   rw [List.getElem_append_left (by simp [hExpLen]; omega)] at h
   simp only [List.getElem_map, bv64_ofNat_toNat_eq] at h
@@ -1144,7 +1137,7 @@ private theorem ca_reduce_mpoly_repack_field {st st' : PoolState} {p extP idealP
       cell64 (p + 80#64) (if iv then 1#64 else 0#64) ⋆ cell64 (p + 88#64) hSc ⋆
       FmpzMpolyArrayAt st' idealP ideal ⋆
       region (idealP + BitVec.ofNat 64 (40 * ideal.length)) (40 * (idealCap - ideal.length))) ⋆
-      FR) m := by framecalc using hm
+      FR) m := fperm% hm
   obtain ⟨ma, mb, rfl, hd, ha, hb⟩ := sep_iff.mp hsp
   exact sep_iff.mpr ⟨ma, mb, rfl, hd,
     ⟨extP, idealP, hSc, idealCap, hIdLe, hIdCapLt, BigInt.Denotes.mono hExt hScD, ha⟩, hb⟩
@@ -1159,36 +1152,32 @@ private theorem ca_reduce_mpoly_tail_to_region112 {xPtr : BitVec 64} {FR : Mem 6
     (fun _ h => region_merge (a := xPtr + 32#64) (n1 := 32) (n2 := 40) (by omega)
       (by rw
         [show xPtr + 32#64 + BitVec.ofNat 64 32 = xPtr + 64#64 by rw [BitVec.add_assoc]; rfl]; exact
-          h))
-    (by framecalc using hm : ((region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40) ⋆ _) m)
+          h)) (fperm% hm : ((region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40) ⋆ _) m)
   have hR112 := sep_mono (P := region (xPtr + 32#64) 72 ⋆ region (xPtr + 104#64) 40)
     (P' := region (xPtr + 32#64) 112)
     (fun _ h => region_merge (a := xPtr + 32#64) (n1 := 72) (n2 := 40) (by omega)
       (by rw
         [show xPtr + 32#64 + BitVec.ofNat 64 72 = xPtr +
           104#64 by rw [BitVec.add_assoc]; rfl]; exact h))
-    (by framecalc using hR72 : ((region (xPtr + 32#64) 72 ⋆ region (xPtr + 104#64) 40) ⋆ _) m)
-  framecalc using hR112
+    (fperm% hR72 : ((region (xPtr + 32#64) 72 ⋆ region (xPtr + 104#64) 40) ⋆ _) m)
+  fperm hR112
 
 private theorem ca_reduce_mpoly_tail_to_special2 {st : PoolState} {xPtr fiBv : BitVec 64}
     {FR : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 xPtr fiBv ⋆ cell64 (xPtr + 8#64) 2#64 ⋆ BigRat.Slot (xPtr + 16#64) ⋆
       region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ FR) m) :
     (CaFullAt st xPtr (.special 2) ⋆ FR) m := by
-  have h112 := ca_reduce_mpoly_tail_to_region112 (m := m) (by framecalc using hm)
+  have h112 := ca_reduce_mpoly_tail_to_region112 (m := m) (fperm% hm)
   have h16 := sep_mono (P := BigRat.Slot (xPtr + 16#64)) (P' := region (xPtr + 16#64) 16)
-    (fun _ h => bigRatSlot_to_region16 h)
-    (by framecalc using h112 : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
+    (fun _ h => bigRatSlot_to_region16 h) (fperm% h112 : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
   have h128 := sep_mono (P := region (xPtr + 16#64) 16 ⋆ region (xPtr + 32#64) 112)
     (P' := region (xPtr + 16#64) 128)
     (fun _ h => region_merge (a := xPtr + 16#64) (n1 := 16) (n2 := 112) (by omega)
       (by rw
         [show xPtr + 16#64 + BitVec.ofNat 64 16 = xPtr + 32#64 by rw [BitVec.add_assoc]; rfl]; exact
-          h))
-    (by framecalc using h16 : ((region (xPtr + 16#64) 16 ⋆ region (xPtr + 32#64) 112) ⋆ _) m)
+          h)) (fperm% h16 : ((region (xPtr + 16#64) 16 ⋆ region (xPtr + 32#64) 112) ⋆ _) m)
   have hsp : ((cell64 xPtr fiBv ⋆ cell64 (xPtr + 8#64) 2#64 ⋆ region (xPtr + 16#64) 128) ⋆ FR) m :=
-    by
-    framecalc using h128
+    fperm% h128
   obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
   exact sep_iff.mpr ⟨ma, mb, hEq, hd, ⟨fiBv, ha⟩, hb⟩
 
@@ -1200,17 +1189,14 @@ private theorem ca_reduce_mpoly_retire_both {L : CaCtxLayout} {ctx xPtr : BitVec
     ∃ ar', ar'.Wf ∧ ArenaState.Extends ar ar' ∧
       (CaCtxFullAt L ctx st ar' cs ⋆ region (xPtr + 64#64) 40 ⋆
         region (xPtr + 104#64) 40 ⋆ FR) m := by
-  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena
-    (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
+  obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena (fperm% hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
   obtain ⟨ar1, har1, hE1, hm1⟩ := fmpzMpolyAt_retire_to_region40 har
-    (by framecalc using hSp : (FlintArenaAt L.arenaPtr ar ⋆ FmpzMpolyAt st (xPtr + 64#64) p1 ⋆ _) m)
-  obtain ⟨ar2, har2, hE2, hm2⟩ := fmpzMpolyAt_retire_to_region40 har1
-    (by framecalc using hm1 :
+    (fperm% hSp : (FlintArenaAt L.arenaPtr ar ⋆ FmpzMpolyAt st (xPtr + 64#64) p1 ⋆ _) m)
+  obtain ⟨ar2, har2, hE2, hm2⟩ := fmpzMpolyAt_retire_to_region40 har1 (fperm% hm1 :
       (FlintArenaAt L.arenaPtr ar1 ⋆ FmpzMpolyAt st (xPtr + 104#64) p2 ⋆ _) m)
   exact ⟨ar2, har2, ArenaState.Extends.trans hE1 hE2, by
-    have h := hRe ar2 (region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ FR) m
-      (by framecalc using hm2)
-    framecalc using h⟩
+    have h := hRe ar2 (region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ FR) m (fperm% hm2)
+    fperm h⟩
 
 private theorem fmpzMpolyAt_load_coeff0 {st : PoolState} {p : BitVec 64} {P : FmpzMpoly}
     {t0 : MpolyTerm} {FR : Mem 64 → Prop} {m : Mem 64} (hTs : P.terms = [t0])
@@ -1222,9 +1208,9 @@ private theorem fmpzMpolyAt_load_coeff0 {st : PoolState} {p : BitVec 64} {P : Fm
   rw [hTs] at hDen
   refine ⟨cP, h0, hDen.1, ?_, ?_⟩
   · rw [← hEqN]
-    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (by framecalc using hC))
+    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (fperm% hC))
   · rw [← hEqN]; simp only [List.cons_append, List.nil_append, array64] at hC
-    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (by framecalc using hC))
+    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (fperm% hC))
 
 private theorem ca_reduce_mpoly_const_eval_rat {cs : CaCtxState} {fi : Nat}
     {es : List Nat} {ideal : List FmpzMpoly} {iv : Bool} {sc : Int} {vp : FmpzPoly}
@@ -1288,7 +1274,7 @@ private theorem fmpzMpolyAt_info {st : PoolState} {p : BitVec 64} {P : FmpzMpoly
   obtain ⟨mN, _, hEqN, hdN, ⟨_, _, hs, _, _, _, hU, hHL, hAL, _, _, hC⟩, _⟩ := sep_iff.mp hm
   refine ⟨hU, by omega, ?_⟩
   rw [← hEqN]
-  exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (by framecalc using hC))
+  exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (fperm% hC))
 
 private theorem ca_reduce_mpoly_store_zero_rat {st : PoolState} {xPtr fiBv : BitVec 64}
     {FR : Mem 64 → Prop} {m : Mem 64}
@@ -1301,15 +1287,15 @@ private theorem ca_reduce_mpoly_store_zero_rat {st : PoolState} {xPtr fiBv : Bit
         (storeMem (storeMem (storeMem m i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64) i64
           (xPtr + 24#64) 3#64) := by
   obtain ⟨mQ, mRest, hEqQ, hdQ, ⟨wn, wd, hQCells⟩, hRest⟩ := sep_iff.mp
-    (by framecalc using hm : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
+    (fperm% hm : (BigRat.Slot (xPtr + 16#64) ⋆ _) m)
   have hmq := sep_iff.mpr ⟨mQ, mRest, hEqQ, hdQ, hQCells, hRest⟩
   obtain ⟨ok0, hS1⟩ :=
-    store_cell64 (m := m) 0#64 (by framecalc using hmq : (cell64 xPtr fiBv ⋆ _) m)
+    store_cell64 (m := m) 0#64 (fperm% hmq : (cell64 xPtr fiBv ⋆ _) m)
   obtain ⟨ok1, hS2⟩ := store_cell64 (m := storeMem m i64 xPtr 0#64) 1#64
-    (by framecalc using hS1 : (cell64 (xPtr + 16#64) wn ⋆ _) _)
+    (fperm% hS1 : (cell64 (xPtr + 16#64) wn ⋆ _) _)
   obtain ⟨ok2, hS3⟩ :=
     store_cell64 (m := storeMem (storeMem m i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64) 3#64
-    (by framecalc using hS2 : (cell64 (xPtr + 24#64) wd ⋆ _) _)
+    (fperm!% hS2 : (cell64 (xPtr + 24#64) wd ⋆ _) _)
   refine ⟨ok0, ok1, ok2, ?_⟩
   have hRat0 : (BigRat.AtRat st (xPtr + 16#64) 0 ⋆
       (cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆ region (xPtr + 32#64) 32 ⋆
@@ -1320,17 +1306,15 @@ private theorem ca_reduce_mpoly_store_zero_rat {st : PoolState} {xPtr fiBv : Bit
         (cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆ region (xPtr + 32#64) 32 ⋆
          region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ FR))
         (storeMem (storeMem (storeMem m i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64) i64
-          (xPtr + 24#64) 3#64) := by
-      framecalc using hS3
+          (xPtr + 24#64) 3#64) := fperm!% hS3
     obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
     exact sep_iff.mpr
       ⟨ma, mb, hEq, hd, ⟨1#64, 3#64, ha, BigInt.Denotes.zero st, BigInt.Denotes.one st⟩, hb⟩
   have hR112 := ca_reduce_mpoly_tail_to_region112
     (m :=
       storeMem (storeMem (storeMem m i64 xPtr 0#64) i64 (xPtr + 16#64) 1#64) i64
-        (xPtr + 24#64) 3#64)
-    (by framecalc using hRat0)
-  dsimp only [CaFullAt]; framecalc using hR112
+        (xPtr + 24#64) 3#64) (fperm% hRat0)
+  dsimp only [CaFullAt]; fperm hR112
 
 private theorem ca_reduce_mpoly_raw_q {st1 : PoolState} {xPtr : BitVec 64}
     {num1 den1 : FmpzMpoly} {F : Mem 64 → Prop} {m1 : Mem 64}
@@ -1339,7 +1323,7 @@ private theorem ca_reduce_mpoly_raw_q {st1 : PoolState} {xPtr : BitVec 64}
     (FmpzMpolyQRawAt st1 (xPtr + 64#64) ⟨num1, den1⟩ ⋆ F) m1 := by
   have hsp :
     ((FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ FmpzMpolyAt st1 (xPtr + 104#64) den1) ⋆ F) m1 :=
-    by framecalc using hm1
+    fperm% hm1
   obtain ⟨ma, mb, rfl, hd, ha, hb⟩ := sep_iff.mp hsp
   refine sep_iff.mpr ⟨ma, mb, rfl, hd, ⟨hNv, hD1Ne, ?_⟩, hb⟩
   rw [show xPtr + 64#64 + 40#64 = xPtr + 104#64 by rw [BitVec.add_assoc]; rfl]; exact ha
@@ -1423,16 +1407,16 @@ private theorem ca_reduce_mpoly_br_norm_ok {L : CaCtxLayout} {ctx xPtr : BitVec 
       region (xPtr + 104#64) 40 ⋆ R) m4) :
     (CaCtxFullAt L ctx st3 ar4 cs ⋆ CaFullAt st3 xPtr (.rat (Rat.divInt a b)) ⋆ R) m4 := by
   have hF3 := sep_mono (P := FP2 st2) (P' := FP2 st3)
-    (fun _ h => hMonoP2 st2 st3 _ hExt3 h) (by framecalc using hm4 : (FP2 st2 ⋆ _) m4)
+    (fun _ h => hMonoP2 st2 st3 _ hExt3 h) (fperm% hm4 : (FP2 st2 ⋆ _) m4)
   have hm4C := hReP2 st3 (BigRat.At st3 (xPtr + 16#64) (BigRat.mkNorm a b hb) ⋆
     cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆ region (xPtr + 32#64) 32 ⋆
-    region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ R) m4 (by framecalc using hF3)
+    region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ R) m4 (fperm% hF3)
   have hAtR := sep_mono (P := BigRat.At st3 (xPtr + 16#64) (BigRat.mkNorm a b hb))
     (P' := BigRat.AtRat st3 (xPtr + 16#64) (Rat.divInt a b))
     (fun _ h => bigRatAt_mkNorm_to_atRat hb h)
-    (by framecalc using hm4C : (BigRat.At st3 (xPtr + 16#64) _ ⋆ _) m4)
-  have hR112 := ca_reduce_mpoly_tail_to_region112 (m := m4) (by framecalc using hAtR)
-  dsimp only [CaFullAt]; framecalc using hR112
+    (fperm% hm4C : (BigRat.At st3 (xPtr + 16#64) _ ⋆ _) m4)
+  have hR112 := ca_reduce_mpoly_tail_to_region112 (m := m4) (fperm% hAtR)
+  dsimp only [CaFullAt]; fperm hR112
 
 private theorem ca_reduce_mpoly_br_norm_fail {L : CaCtxLayout} {ctx xPtr : BitVec 64}
     {st2 st3 : PoolState} {ar4 : ArenaState} {cs : CaCtxState}
@@ -1447,12 +1431,12 @@ private theorem ca_reduce_mpoly_br_norm_fail {L : CaCtxLayout} {ctx xPtr : BitVe
       region (xPtr + 104#64) 40 ⋆ R) m4) :
     (CaCtxFullAt L ctx st3 ar4 cs ⋆ CaFullSlot xPtr ⋆ R) m4 := by
   have hF3 := sep_mono (P := FP2 st2) (P' := FP2 st3)
-    (fun _ h => hMonoP2 st2 st3 _ hExt3 h) (by framecalc using hm4 : (FP2 st2 ⋆ _) m4)
+    (fun _ h => hMonoP2 st2 st3 _ hExt3 h) (fperm% hm4 : (FP2 st2 ⋆ _) m4)
   have hm4C := hReP2 st3 (BigRat.Slot (xPtr + 16#64) ⋆ cell64 xPtr 0#64 ⋆
     cell64 (xPtr + 8#64) 0#64 ⋆ region (xPtr + 32#64) 32 ⋆
-    region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ R) m4 (by framecalc using hF3)
-  have hSl := caFullSlot_of_parts (m := m4) (by framecalc using hm4C)
-  framecalc using hSl
+    region (xPtr + 64#64) 40 ⋆ region (xPtr + 104#64) 40 ⋆ R) m4 (fperm% hF3)
+  have hSl := caFullSlot_of_parts (m := m4) (fperm% hm4C)
+  fperm hSl
 
 private theorem ca_reduce_mpoly_exp0_of_bv {P : FmpzMpoly} {k : Nat}
     (hU : mpolyExpsU32 P.terms) (hLen : 0 < P.terms.length)
@@ -1497,23 +1481,23 @@ private theorem ca_reduce_mpoly_divrem_fail_den {L : CaCtxLayout}
       FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ R) m2) :
     ∃ ar3, ar3.Wf ∧ ar2.Extends ar3 ∧ (CaCtxFullAt L ctx st2 ar3 cs ⋆ CaFullSlot xPtr ⋆ R) m2 := by
   have hF2 := sep_mono (P := FPF st) (P' := FPF st2)
-    (fun _ h => hMonoPF st st2 _ hExt h) (by framecalc using hm2 : (FPF st ⋆ _) m2)
+    (fun _ h => hMonoPF st st2 _ hExt h) (fperm% hm2 : (FPF st ⋆ _) m2)
   have hFld2 := ca_reduce_mpoly_repack_field (vp := vp) (m := m2) hExt hIdLe hIdCapLt hScD
-    (by framecalc using hF2)
+    (fperm% hF2)
   have hm2C := hRePF st2 ar2 (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
     BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
     FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ FmpzMpolySlot (xPtr + 104#64) ⋆ R) m2
-    (by rw [hfiElem]; framecalc using hFld2)
+    (by rw [hfiElem]; fperm hFld2)
   obtain ⟨FA2, hSp2, hRe2⟩ := caCtxFullAt_split_arena
-    (by framecalc using hm2C : (CaCtxFullAt L ctx st2 ar2 cs ⋆ _) m2)
+    (fperm% hm2C : (CaCtxFullAt L ctx st2 ar2 cs ⋆ _) m2)
   obtain ⟨ar3, har3, hE23, hm2r⟩ := fmpzMpolyAt_retire_to_region40 har2
-    (by framecalc using hSp2 : (FlintArenaAt L.arenaPtr ar2 ⋆
+    (fperm% hSp2 : (FlintArenaAt L.arenaPtr ar2 ⋆
       FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ _) m2)
   have hm2C' := hRe2 ar3 (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
     BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
-    region (xPtr + 64#64) 40 ⋆ FmpzMpolySlot (xPtr + 104#64) ⋆ R) m2 (by framecalc using hm2r)
-  have hSl := caFullSlot_of_reg_mpoly_slot (m := m2) (by framecalc using hm2C')
-  exact ⟨ar3, har3, hE23, by framecalc using hSl⟩
+    region (xPtr + 64#64) 40 ⋆ FmpzMpolySlot (xPtr + 104#64) ⋆ R) m2 (fperm% hm2r)
+  have hSl := caFullSlot_of_reg_mpoly_slot (m := m2) (fperm% hm2C')
+  exact ⟨ar3, har3, hE23, fperm% hSl⟩
 
 private theorem ca_reduce_mpoly_divrem_fail_num {L : CaCtxLayout}
     {ctx xPtr extP idealP hSc : BitVec 64} {st st1 : PoolState} {ar1 : ArenaState}
@@ -1548,23 +1532,23 @@ private theorem ca_reduce_mpoly_divrem_fail_num {L : CaCtxLayout}
       FmpzMpolyAt st (xPtr + 104#64) den ⋆ R) m1) :
     ∃ ar2, ar2.Wf ∧ ar1.Extends ar2 ∧ (CaCtxFullAt L ctx st1 ar2 cs ⋆ CaFullSlot xPtr ⋆ R) m1 := by
   have hF1 := sep_mono (P := FPF st) (P' := FPF st1)
-    (fun _ h => hMonoPF st st1 _ hExt h) (by framecalc using hm1 : (FPF st ⋆ _) m1)
+    (fun _ h => hMonoPF st st1 _ hExt h) (fperm% hm1 : (FPF st ⋆ _) m1)
   have hFld1 := ca_reduce_mpoly_repack_field (vp := vp) (m := m1) hExt hIdLe hIdCapLt hScD
-    (by framecalc using hF1)
+    (fperm% hF1)
   have hm1C := hRePF st1 ar1 (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
     BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
     FmpzMpolySlot (xPtr + 64#64) ⋆ FmpzMpolyAt st (xPtr + 104#64) den ⋆ R) m1
-    (by rw [hfiElem]; framecalc using hFld1)
+    (by rw [hfiElem]; fperm hFld1)
   obtain ⟨FA1, hSp1, hRe1⟩ := caCtxFullAt_split_arena
-    (by framecalc using hm1C : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
+    (fperm% hm1C : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
   obtain ⟨ar2, har2, hE12, hm1r⟩ := fmpzMpolyAt_retire_to_region40 har1
-    (by framecalc using hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
+    (fperm% hSp1 : (FlintArenaAt L.arenaPtr ar1 ⋆
       FmpzMpolyAt st (xPtr + 104#64) den ⋆ _) m1)
   have hm1C' := hRe1 ar2 (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
     BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
-    FmpzMpolySlot (xPtr + 64#64) ⋆ region (xPtr + 104#64) 40 ⋆ R) m1 (by framecalc using hm1r)
-  have hSl := caFullSlot_of_mpoly_slot_reg (m := m1) (by framecalc using hm1C')
-  exact ⟨ar2, har2, hE12, by framecalc using hSl⟩
+    FmpzMpolySlot (xPtr + 64#64) ⋆ region (xPtr + 104#64) 40 ⋆ R) m1 (fperm% hm1r)
+  have hSl := caFullSlot_of_mpoly_slot_reg (m := m1) (fperm% hm1C')
+  exact ⟨ar2, har2, hE12, fperm% hSl⟩
 
 private theorem ca_reduce_mpoly_const_setup {st2 : PoolState} {xPtr : BitVec 64}
     {Xc : FmpzMpolyQ} {es : List Nat} {F : Mem 64 → Prop} {m2 : Mem 64}
@@ -1591,12 +1575,12 @@ private theorem ca_reduce_mpoly_const_setup {st2 : PoolState} {xPtr : BitVec 64}
   have hNvNat : (BitVec.ofNat 64 Xc.num.nvars).toNat = es.length := by
     rw [hCNv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   obtain ⟨mN, _, hEqN, hdN, ⟨_, _, _, _, _, hCanN, hUN, _, _, _, _, hCN⟩, _⟩ :=
-    sep_iff.mp (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
+    sep_iff.mp (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
   obtain ⟨_, _, _, _, ⟨_, _, _, _, _, hCanD, hUD, _, _, _, _, _⟩, _⟩ :=
-    sep_iff.mp (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
+    sep_iff.mp (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
   have hldNv : loadVal m2 i64 (xPtr + 96#64) = some (BitVec.ofNat 64 Xc.num.nvars) := by
     rw [← hEqN, show xPtr + 96#64 = xPtr + 64#64 + 32#64 by rw [BitVec.add_assoc]; rfl]
-    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (by framecalc using hCN))
+    exact loadVal_of_memSub (memSub_union_left hdN) (loadVal_cell64 (fperm% hCN))
   refine ⟨hNLen1, hDLen1, hNvNat, hldNv, hCanN, hCanD, hUN, hUD,
     ⟨by omega, by
       have := (hCanN.1 (Xc.num.terms[0]'(by omega)) (List.getElem_mem (by omega))).2; omega⟩,
@@ -1622,7 +1606,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
         (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullAt st' xPtr x' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaCtxFullAt L ctx st' ar' cs ⋆ CaFullSlot xPtr ⋆ R) m' → Q (0#64, ()) m')) :
     Func.wp Γ ca_reduce_in_field.body (ctx, xPtr, ()) m Q X := by
-  have hctxWf : cs.Wf L := (caCtxFullAt_unpack (by framecalc using hm :
+  have hctxWf : cs.Wf L := (caCtxFullAt_unpack (fperm% hm :
     (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   dsimp only [Func.wp, ca_reduce_in_field, ca_reduce_in_field_body]
   dsimp only [CaFullReduceAt, CaElemReduceWf] at hm hxWf
@@ -1642,22 +1626,20 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
     have hFpAddr : L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 =
         L.fieldsPtr + BitVec.ofNat 64 (96 * fi) := by
       rw [show (96#64 : BitVec 64) = BitVec.ofNat 64 96 from rfl, ← BitVec.ofNat_mul, Nat.mul_comm]
-    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (by framecalc using hm)
+    have hldSp : loadVal m i64 (xPtr + 8#64) = some 0#64 := loadVal_cell64 (fperm% hm)
     have hldFi : loadVal m i64 xPtr = some (BitVec.ofNat 64 fi) :=
-      loadVal_cell64 (by framecalc using hm)
-    have hldFields := caCtxFullAt_load_fields (m := m) (by framecalc using hm)
-    have hldPoly := caCtxFullAt_load_poly (m := m) (by framecalc using hm)
-    have hldPool := caCtxFullAt_load_pool (m := m) (by framecalc using hm)
+      loadVal_cell64 (fperm% hm)
+    have hldFields := caCtxFullAt_load_fields (m := m) (fperm% hm)
+    have hldPoly := caCtxFullAt_load_poly (m := m) (fperm% hm)
+    have hldPool := caCtxFullAt_load_pool (m := m) (fperm% hm)
     have hldKind : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64) = some 2#64 := by
-      have h := caCtxFullAt_load_field_kind (m := m) hfiLt (by framecalc using hm)
+      have h := caCtxFullAt_load_field_kind (m := m) hfiLt (fperm% hm)
       rw [hfiElem] at h; simpa [hFpAddr, caFieldKindBv] using h
-    wp_unfold; refine ⟨0#64, hldSp, ?_⟩
-    fbranch hbad _h; · exact absurd hbad (by decide)
-    refine ⟨L.fieldsPtr, hldFields, BitVec.ofNat 64 fi, hldFi, L.polyPtr, hldPoly,
-      L.poolPtr, hldPool, 2#64, hldKind, ?_⟩
-    fbranch hbad0 _h0; · exact absurd hbad0 (by decide)
-    refine ⟨2#64, hldKind, ?_⟩
-    fbranch hbad1 _h1; · exact absurd hbad1 (by decide)
+    fsteps_straight; refine wp_ld hldSp ?_; fguard
+    fsteps_straight; refine wp_ld hldFields ?_; fsteps_straight; refine wp_ld hldFi ?_
+    fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldPool ?_
+    fsteps_straight; refine wp_ld hldKind ?_; fguard
+    fsteps_straight; refine wp_ld hldKind ?_; fguard; fsteps_straight
     -- Now in CA_FIELD_MPOLY! Join after `if (f->ideal_len > 0) { divrem num; divrem den; }`
     obtain ⟨env, hEnvEq⟩ : ∃ env,
       env = ((CaFieldEntry.mpoly es ideal iv sc vp).toRef cs.exts).env :=
@@ -1679,16 +1661,15 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
         -- Check `if (x->mq.den.length == 0ULL)`
         have hD1LenLt : den1.terms.length < 2 ^ 56 := by
           obtain ⟨mD, _, _, _, ⟨_, _, hsD, cTD, _, _, _, hHL, hAL, _, _, _⟩, _⟩ :=
-            sep_iff.mp (by framecalc using hm1 : (FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
+            sep_iff.mp (fperm% hm1 : (FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
           omega
         have hldD1Len : loadVal m1 i64 (xPtr + 120#64) = some (BitVec.ofNat 64 den1.terms.length) :=
           by
           obtain ⟨mD, _, hEqD, hdD, ⟨_, _, _, _, _, _, _, _, _, _, _, hC⟩, _⟩ :=
-            sep_iff.mp (by framecalc using hm1 : (FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
+            sep_iff.mp (fperm% hm1 : (FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
           rw [← hEqD, show xPtr + 120#64 = xPtr + 104#64 + 16#64 by rw [BitVec.add_assoc]; rfl]
-          exact loadVal_of_memSub (memSub_union_left hdD) (loadVal_cell64 (by framecalc using hC))
-        wp_unfold; refine ⟨BitVec.ofNat 64 den1.terms.length, hldD1Len, ?_⟩
-        fbranch hD1Z hD1Nz
+          exact loadVal_of_memSub (memSub_union_left hdD) (loadVal_cell64 (fperm% hC))
+        fsteps_straight; refine wp_ld hldD1Len ?_; fbranch hD1Z hD1Nz
         · -- den1.terms = [] -> x->special = CA_SPECIAL_UNDEFINED (3); return 1
           have hD1Nil : den1.terms = [] := List.eq_nil_of_length_eq_zero (by
             have h1 := congrArg BitVec.toNat hD1Z
@@ -1696,14 +1677,14 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
           have hDenEval0 : evalMpolyC den env = (0, 0) := by
             rw [← hD1E]; unfold evalMpolyC; rw [hD1Nil]; rfl
           obtain ⟨ar3, har3, hE13, hm1C⟩ := ca_reduce_mpoly_retire_both hStep1.2.2.1
-            (by framecalc using hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆
+            (fperm% hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆
               FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ FmpzMpolyAt st1 (xPtr + 104#64) den1 ⋆ _) m1)
           obtain ⟨okSp, hm2⟩ := store_cell64 (m := m1) 2#64
-            (by framecalc using hm1C : (cell64 (xPtr + 8#64) 0#64 ⋆ _) m1)
-          refine ⟨okSp, ?_⟩
+            (fperm% hm1C : (cell64 (xPtr + 8#64) 0#64 ⋆ _) m1)
+          refine wp_st_off okSp ?_; fsteps_straight
           have hSpAt :=
             ca_reduce_mpoly_tail_to_special2 (st := st1) (m := storeMem m1 i64 (xPtr + 8#64) 2#64)
-            (by framecalc using hm2)
+            (fperm% hm2)
           exact (hQ 1#64 st1 ar3 (.special 2) _ (Or.inr rfl)
             ⟨hStep1.1, hStep1.2.1, har3, ArenaState.Extends.trans hStep1.2.2.2 hE13⟩).1 rfl
             ⟨by omega, by omega⟩
@@ -1715,21 +1696,21 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                 (0, 0) := by
                 rw [← hEnvEq]; exact hDenEval0
               simp only [h0, ↓reduceIte] at hz; cases hz)
-            (fun _ => trivial) (by framecalc using hSpAt)
+            (fun _ => trivial) (fperm% hSpAt)
         · -- den1.terms ≠ []: call fmpz_mpoly_q_canonicalise(ctx->poly, &x->mq)
           have hD1Ne : den1.terms ≠ [] := fun h => by
             rw [h] at hD1Nz; exact hD1Nz rfl
-          have hldPoly1 := caCtxFullAt_load_poly (m := m1) (by framecalc using hm1)
+          have hldPoly1 := caCtxFullAt_load_poly (m := m1) (fperm% hm1)
           obtain ⟨FP1, hSpP1, hMonoP1, hReP1⟩ := caCtxFullAt_split_poly
-            (by framecalc using hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
-          refine ⟨L.polyPtr, hldPoly1, ?_⟩
+            (fperm% hm1 : (CaCtxFullAt L ctx st1 ar1 cs ⋆ _) m1)
+          fsteps_straight; refine wp_ld hldPoly1 ?_; fsteps_straight
           refine wp_call_spec hMqCanon ?_; dsimp only [vals, Arg.val]
           have hRaw := ca_reduce_mpoly_raw_q (num1 := num1) (m1 := m1) (by omega) hD1Ne
-            (by framecalc using hSpP1)
+            (fperm% hSpP1)
           refine ⟨L.poolPtr, L.arenaPtr, st1, ar1, ⟨num1, den1⟩,
             FP1 st1 ⋆ cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
             BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆ R,
-            hStep1.1, hStep1.2.2.1, by framecalc using hRaw,
+            hStep1.1, hStep1.2.2.1, fperm% hRaw,
             fun rcC st2 ar2 Xc m2 _ hStep2 =>
               ⟨fun _ hCNv hCDv hCDiv hCPole hm2 => ?_, fun _ hm2 => ?_⟩⟩
           · -- fmpz_mpoly_q_canonicalise succeeded!
@@ -1737,40 +1718,38 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
               ⟨hStep2.1, PoolState.Extends.trans hStep1.2.1 hStep2.2.1,
                hStep2.2.2.1, ArenaState.Extends.trans hStep1.2.2.2 hStep2.2.2.2⟩
             have hF2 := sep_mono (P := FP1 st1) (P' := FP1 st2)
-              (fun _ h => hMonoP1 st1 st2 _ hStep2.2.1 h)
-                (by framecalc using hm2 : (FP1 st1 ⋆ _) m2)
+              (fun _ h => hMonoP1 st1 st2 _ hStep2.2.1 h) (fperm% hm2 : (FP1 st1 ⋆ _) m2)
             have hm2C := hReP1 st2 ar2 (FmpzMpolyQAt st2 (xPtr + 64#64) Xc ⋆
               cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
-              BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆ R) m2 (by framecalc using hF2)
+              BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆ R) m2 (fperm% hF2)
             obtain ⟨mMQ, mR2, hEq2, hd2, ⟨hXcCan, hMQAt⟩, hR2⟩ := sep_iff.mp
-              (by framecalc using hm2C : (FmpzMpolyQAt st2 (xPtr + 64#64) Xc ⋆ _) m2)
+              (fperm% hm2C : (FmpzMpolyQAt st2 (xPtr + 64#64) Xc ⋆ _) m2)
             have hm2u : (CaCtxFullAt L ctx st2 ar2 cs ⋆ cell64 xPtr (BitVec.ofNat 64 fi) ⋆
                 cell64 (xPtr + 8#64) 0#64 ⋆ BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
                 FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆
                   R) m2 := by
               rw [show xPtr + 64#64 + 40#64 = xPtr + 104#64 by rw [BitVec.add_assoc]; rfl] at hMQAt
-              have h0 := sep_iff.mpr ⟨mMQ, mR2, hEq2, hd2, hMQAt, hR2⟩; framecalc using h0
+              have h0 := sep_iff.mpr ⟨mMQ, mR2, hEq2, hd2, hMQAt, hR2⟩; fperm h0
             obtain ⟨hXcNumU, hNLenLt, hldNLen⟩ := fmpzMpolyAt_info
-              (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
+              (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
             obtain ⟨hXcDenU, hDLenLt, hldDLen⟩ := fmpzMpolyAt_info
-              (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
+              (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
             rw [show xPtr + 64#64 + 16#64 = xPtr + 80#64 by rw [BitVec.add_assoc]; rfl] at hldNLen
             rw [show xPtr + 104#64 + 16#64 = xPtr + 120#64 by rw [BitVec.add_assoc]; rfl] at hldDLen
-            wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
-            refine ⟨BitVec.ofNat 64 Xc.num.terms.length, hldNLen, ?_⟩
-            fbranch hNZero hNNz
+            fguard; fsteps_straight; refine wp_ld hldNLen ?_; fbranch hNZero hNNz
             · -- Xc.num.length == 0 -> demote to QQ (0/1)
               have hNNil : Xc.num.terms = [] := List.eq_nil_of_length_eq_zero (by
                 have h1 := congrArg BitVec.toNat hNZero
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1; exact h1)
               have hN0Eval : evalMpolyC Xc.num env = (0, 0) := by unfold evalMpolyC; rw [hNNil]; rfl
               obtain ⟨ar4, har4, hE24, hm2C'⟩ := ca_reduce_mpoly_retire_both hStep2.2.2.1
-                (by framecalc using hm2u : (CaCtxFullAt L ctx st2 ar2 cs ⋆
+                (fperm% hm2u : (CaCtxFullAt L ctx st2 ar2 cs ⋆
                   FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆
                     _) m2)
               obtain ⟨ok0, ok1, ok2, hR112⟩ := ca_reduce_mpoly_store_zero_rat (st := st2) (m := m2)
-                (by framecalc using hm2C')
-              refine ⟨ok0, ok1, ok2, ?_⟩
+                (fperm% hm2C')
+              fsteps_straight; refine wp_st ok0 ?_; refine wp_st_off ok1 ?_
+              refine wp_st_off ok2 ?_; fsteps_straight
               obtain ⟨hDenZ, hPoleZ⟩ := ca_reduce_mpoly_zero_den_pole hfiEq hEnvEq hN1E hD1E
                 hN0Eval hCDiv hCPole
               exact (hQ 1#64 st2 ar4 (.rat 0) _ (Or.inr rfl)
@@ -1778,7 +1757,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                 trivial
                   (fun _ =>
                     by simp [caFieldScale, caElemFieldIdx, hctxWf.2.2.2.2.1, CaFieldEntry.scale])
-                hDenZ hPoleZ (by framecalc using hR112)
+                hDenZ hPoleZ (fperm% hR112)
             · -- Xc.num.length != 0: check `if (num.length == 1 && den.length == 1)`
               have hRetMpoly : ∀ mR, m2 = mR → Q (1#64, ()) mR := by
                 intro mR hEq; subst hEq
@@ -1791,23 +1770,21 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                   hXcWf id hDenK hPoleK (by
                     dsimp only [CaFullAt]
                     rw [show ({ num := Xc.num, den := Xc.den } : FmpzMpolyQ) = Xc from rfl]
-                    framecalc using hm2C)
+                    fperm hm2C)
               -- Join after `if (num.length == 1 && den.length == 1)`
               refine wp_join_group (fun _ mR => m2 = mR)
-                (fun _ _ mR hEq => by subst hEq; wp_unfold; exact hRetMpoly m2 rfl)
+                (fun _ _ mR hEq => by subst hEq; fsteps_straight; exact hRetMpoly m2 rfl)
                 (fun _ hRetJ => ?_)
-              wp_unfold; refine ⟨BitVec.ofNat 64 Xc.num.terms.length, hldNLen, ?_⟩
-              fbranch hN1 hNNot1
-              · refine ⟨BitVec.ofNat 64 Xc.den.terms.length, hldDLen, ?_⟩
-                fbranch hD1 hDNot1
+              fsteps_straight; refine wp_ld hldNLen ?_; fbranch hN1 hNNot1
+              · fsteps_straight; refine wp_ld hldDLen ?_; fbranch hD1 hDNot1
                 · -- Both num.length == 1 and den.length == 1! Check all exponents are 0
                   have hNvEq : Xc.num.nvars = es.length := by dsimp only at hCNv; omega
                   have hDvEq : Xc.den.nvars = es.length := by dsimp only at hCDv; omega
                   obtain ⟨hNLen1, hDLen1, hNvNat, hldNv, hCanN, hCanD, hUN, hUD,
                     ⟨_, hNExpLen0⟩, ⟨_, hDExpLen0⟩⟩ :=
                     ca_reduce_mpoly_const_setup (m2 := m2) hNLenLt hDLenLt hEsLt24 hNvEq hDvEq hN1
-                      hD1 (by framecalc using hm2u)
-                  refine ⟨BitVec.ofNat 64 Xc.num.nvars, hldNv, ?_⟩
+                      hD1 (fperm% hm2u)
+                  fsteps_straight; refine wp_ld hldNv ?_; fsteps_straight
                   -- Join after `while (v < nv)`
                   refine wp_join_group
                     (fun (icv, _vv, ()) mR => m2 = mR ∧
@@ -1817,7 +1794,7 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                         (∀ k (hk : k < es.length),
                           ((Xc.den.terms[0]'(by omega)).exp[k]'(by omega)) = 0)))
                     (fun _ (icv, _vv, ()) mR ⟨hEqM, hAllZero⟩ => by
-                      subst hEqM; wp_unfold; fbranch hIcNz hIcZ
+                      subst hEqM; fsteps_straight; fbranch hIcNz hIcZ
                       · -- Both constant! Demote to QQ via br_normalize
                         obtain ⟨hNExp0, hDExp0⟩ := hAllZero hIcNz
                         rcases hNts : Xc.num.terms with _ | ⟨tN, _ | _⟩ <;> simp [hNts] at hNLen1
@@ -1825,36 +1802,39 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                         have hTDNe0 : tD.coeff ≠ 0 :=
                           (hCanD.1 tD (by rw [hDts]; exact List.mem_cons_self)).1
                         obtain ⟨ok0, hm3⟩ := store_cell64 (m := m2) 0#64
-                          (by framecalc using hm2u : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m2)
+                          (fperm% hm2u : (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ _) m2)
                         obtain ⟨cNP3, hN03, hC0N3, hldCNP, hldHN0⟩ := fmpzMpolyAt_load_coeff0 hNts
-                          (by framecalc using hm3 : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _)
+                          (fperm% hm3 : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _)
                             (storeMem m2 i64 xPtr 0#64))
                         obtain ⟨cDP3, hD03, hC0D3, hldCDP, hldHD0⟩ := fmpzMpolyAt_load_coeff0 hDts
-                          (by framecalc using hm3 : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _)
+                          (fperm% hm3 : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _)
                             (storeMem m2 i64 xPtr 0#64))
                         obtain ⟨ar4, har4, hE24, hm3C⟩ := ca_reduce_mpoly_retire_both hStep2.2.2.1
-                          (by framecalc using hm3 : (CaCtxFullAt L ctx st2 ar2 cs ⋆
+                          (fperm% hm3 : (CaCtxFullAt L ctx st2 ar2 cs ⋆
                             FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆
                             FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _)
                             (storeMem m2 i64 xPtr 0#64))
                         obtain ⟨FP2, hSpP2, hMonoP2, hReP2⟩ := caCtxFullAt_split_pool
-                          (by framecalc using hm3C : (CaCtxFullAt L ctx st2 ar4 cs ⋆ _)
+                          (fperm% hm3C : (CaCtxFullAt L ctx st2 ar4 cs ⋆ _)
                             (storeMem m2 i64 xPtr 0#64))
-                        refine ⟨ok0, cNP3, hldCNP, hN03, by simpa using hldHN0, cDP3, hldCDP, hD03,
-                          by simpa using hldHD0, ?_⟩
+                        fsteps_straight; refine wp_st ok0 ?_
+                        fsteps_straight; refine wp_ld hldCNP ?_
+                        fsteps_straight; refine wp_ld (by simpa using hldHN0) ?_
+                        fsteps_straight; refine wp_ld hldCDP ?_
+                        fsteps_straight; refine wp_ld (by simpa using hldHD0) ?_; fsteps_straight
                         refine wp_call_spec hBrNorm ?_; dsimp only [vals, Arg.val]
                         refine ⟨st2, tN.coeff, tD.coeff,
                           FP2 st2 ⋆ cell64 xPtr 0#64 ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
                           region (xPtr + 32#64) 32 ⋆ region (xPtr + 64#64) 40 ⋆
                           region (xPtr + 104#64) 40 ⋆ R,
-                          hStep2.1, hC0N3, hC0D3, by framecalc using hSpP2,
+                          hStep2.1, hC0N3, hC0D3, fperm% hSpP2,
                           fun rcN st3 m4 _ hst3 hExt3 => ⟨fun _ hTDNe0 hm4 => ?_, fun _ hm4 => ?_⟩⟩
                         · have hmFin := ca_reduce_mpoly_br_norm_ok (m4 := m4) (FP2 := FP2) hTDNe0
-                            hExt3 hMonoP2 hReP2 (by framecalc using hm4)
+                            hExt3 hMonoP2 hReP2 (fperm% hm4)
                           have ⟨hDenRat, hPoleRat⟩ :=
                             ca_reduce_mpoly_const_eval_rat hfiEq hEnvEq hN1E hD1E
                             hCDiv hCPole hNts hDts hCanN hCanD hNvEq hDvEq hNExp0 hDExp0 hTDNe0
-                          wp_unfold
+                          fsteps_straight
                           exact
                             (hQ 1#64 st3 ar4 (.rat (Rat.divInt tN.coeff tD.coeff)) m4 (Or.inr rfl)
                             ⟨hst3, PoolState.Extends.trans hStep12.2.1 hExt3, har4,
@@ -1867,12 +1847,12 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                                       CaFieldEntry.scale])
                             hDenRat hPoleRat hmFin
                         · have hmFin := ca_reduce_mpoly_br_norm_fail (m4 := m4) (FP2 := FP2) hExt3
-                            hMonoP2 hReP2 (by framecalc using hm4)
-                          wp_unfold
+                            hMonoP2 hReP2 (fperm% hm4)
+                          fsteps_straight
                           exact (hQ 0#64 st3 ar4 (.rat 0) m4 (Or.inl rfl)
                             ⟨hst3, PoolState.Extends.trans hStep12.2.1 hExt3, har4,
                              ArenaState.Extends.trans hStep12.2.2.2 hE24⟩).2 rfl hmFin
-                      · exact hRetJ () m2 rfl)
+                      · fsteps_straight; exact hRetJ () m2 rfl)
                     (fun _ hDoneConst => ?_)
                   -- Loop `while (v < nv)` checking `num.exps[v] == 0 && den.exps[v] == 0`
                   refine wp_loop_vars1 (t1 := i64)
@@ -1884,34 +1864,35 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                         (Xc.den.terms[0]'(by omega)).exp[k]'(by omega) = 0))
                     (fun J vv mv hBack ⟨rfl, hvLe, hPrevN, hPrevD⟩ => ?_)
                     (fun J hJ => by
-                      wp_unfold; exact hJ 0#64 m2 ⟨rfl, Nat.zero_le _,
+                      fsteps_straight; exact hJ 0#64 m2 ⟨rfl, Nat.zero_le _,
                         fun _ h => absurd h (Nat.not_lt_zero _),
                         fun _ h => absurd h (Nat.not_lt_zero _)⟩)
-                  wp_unfold; fbranch hvlt hvge
+                  fsteps_straight; fbranch hvlt hvge
                   · rw [hNvNat] at hvlt
                     have hv1 : (vv + 1#64).toNat = vv.toNat + 1 := by
                       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                           Nat.mod_eq_of_lt (by omega)]
                     obtain ⟨eNP', hldENP, _, hldNE⟩ := fmpzMpolyAt_load_exp0 hNLen1
-                      (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
+                      (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 64#64) Xc.num ⋆ _) m2)
                     obtain ⟨eDP', hldEDP, _, hldDE⟩ := fmpzMpolyAt_load_exp0 hDLen1
-                      (by framecalc using hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
+                      (fperm% hm2u : (FmpzMpolyAt st2 (xPtr + 104#64) Xc.den ⋆ _) m2)
                     rw [show xPtr + 64#64 + 8#64 = xPtr + 72#64 by rw [BitVec.add_assoc]; rfl]
                       at hldENP
                     rw [show xPtr + 104#64 + 8#64 = xPtr + 112#64 by rw [BitVec.add_assoc]; rfl]
                       at hldEDP
-                    refine ⟨eNP', hldENP,
-                      BitVec.ofNat 32 ((Xc.num.terms[0]'(by omega)).exp[vv.toNat]'(by omega)),
-                      hldNE vv (by omega), ?_⟩
+                    fsteps_straight; refine wp_ld hldENP ?_
+                    fsteps_straight; refine wp_ld (hldNE vv (by omega)) ?_
                     fbranch hNeN hEqN0
-                    · exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
-                    · refine ⟨eDP', hldEDP,
-                        BitVec.ofNat 32 ((Xc.den.terms[0]'(by omega)).exp[vv.toNat]'(by omega)),
-                        hldDE vv (by omega), ?_⟩
+                    · fsteps_straight
+                      exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
+                    · fsteps_straight; refine wp_ld hldEDP ?_
+                      fsteps_straight; refine wp_ld (hldDE vv (by omega)) ?_
                       fbranch hNeD hEqD0
-                      · exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
+                      · fsteps_straight
+                        exact hDoneConst (0#64, vv, ()) m2 ⟨rfl, fun h => absurd rfl h⟩
                       · have hN0 := ca_reduce_mpoly_exp0_of_bv hUN (by omega) (by omega) hEqN0
                         have hD0 := ca_reduce_mpoly_exp0_of_bv hUD (by omega) (by omega) hEqD0
+                        fsteps_straight
                         exact hBack (vv + 1#64) m2
                           (by rw [hv1]; exact Nat.sub_lt_sub_left hvlt (Nat.lt_succ_self _))
                           ⟨rfl, by rw [hv1]; exact hvlt,
@@ -1928,121 +1909,115 @@ private theorem ca_reduce_in_field_wp_mpoly (Γ : Env)
                                   rw [hv1] at hk
                                   exact Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hkv)⟩
                   · rw [hNvNat] at hvge
+                    fsteps_straight
                     exact hDoneConst (1#64, vv, ()) m2 ⟨rfl, fun _ =>
                       ⟨fun k hk => hPrevN k (Nat.lt_of_lt_of_le hk hvge),
                        fun k hk => hPrevD k (Nat.lt_of_lt_of_le hk hvge)⟩⟩
-                · exact hRetJ () m2 rfl
-              · exact hRetJ () m2 rfl
+                · fsteps_straight; exact hRetJ () m2 rfl
+              · fsteps_straight; exact hRetJ () m2 rfl
           · -- fmpz_mpoly_q_canonicalise returned 0
-            wp_unfold; fbranch _h0 hbad0
-            · have hF2 := sep_mono (P := FP1 st1) (P' := FP1 st2)
-                (fun _ h => hMonoP1 st1 st2 _ hStep2.2.1 h)
-                  (by framecalc using hm2 : (FP1 st1 ⋆ _) m2)
-              have hm2C := hReP1 st2 ar2 (FmpzMpolyQSlot (xPtr + 64#64) ⋆
-                cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
-                BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
-                  R) m2 (by framecalc using hF2)
-              unfold FmpzMpolyQSlot at hm2C
-              rw [show xPtr + 64#64 + 40#64 = xPtr + 104#64 by rw [BitVec.add_assoc]; rfl] at hm2C
-              have hSl := caFullSlot_of_mpoly_slots (m := m2) (by framecalc using hm2C)
-              exact (hQ 0#64 st2 ar2 (.rat 0) m2 (Or.inl rfl)
-                ⟨hStep2.1, PoolState.Extends.trans hStep1.2.1 hStep2.2.1,
-                 hStep2.2.2.1, ArenaState.Extends.trans hStep1.2.2.2 hStep2.2.2.2⟩).2 rfl
-                (by framecalc using hSl)
-            · exact absurd rfl hbad0)
+            fguard; fsteps_straight
+            have hF2 := hm2
+            fsep_apply [hMonoP1 st1 st2 _ hStep2.2.1] at hF2
+            have hm2C := hReP1 st2 ar2 (FmpzMpolyQSlot (xPtr + 64#64) ⋆
+              cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
+              BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆ R) m2 (fperm% hF2)
+            unfold FmpzMpolyQSlot at hm2C
+            rw [show xPtr + 64#64 + 40#64 = xPtr + 104#64 by rw [BitVec.add_assoc]; rfl] at hm2C
+            have hSl := caFullSlot_of_mpoly_slots (m := m2) (fperm% hm2C)
+            exact (hQ 0#64 st2 ar2 (.rat 0) m2 (Or.inl rfl)
+              ⟨hStep2.1, PoolState.Extends.trans hStep1.2.1 hStep2.2.1,
+               hStep2.2.2.1, ArenaState.Extends.trans hStep1.2.2.2 hStep2.2.2.2⟩).2 rfl
+              (fperm% hSl))
       (fun _ hAfterIdeal => ?_)
     -- Check `if (f->ideal_len > 0ULL)`
     obtain ⟨FPF, hSpPF, hMonoPF, hRePF⟩ := caCtxFullAt_split_poly_field hfiLt
-      (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
+      (fperm% hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
     rw [hfiElem] at hSpPF
     obtain
       ⟨mF, mRF, hEqF, hdF, ⟨extP, idealP, hSc, idealCap, hIdLe, hIdCapLt, hScD, hFCells⟩, hRF⟩ :=
-      sep_iff.mp (by framecalc using hSpPF :
+      sep_iff.mp (fperm% hSpPF :
         (CaFieldFullAt st (L.fieldsPtr + BitVec.ofNat 64 (96 * fi))
           (.mpoly es ideal iv sc vp) ⋆ _) m)
     have hldIdealLen : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 64#64) =
         some (BitVec.ofNat 64 ideal.length) := by
       rw [hFpAddr, ← hEqF]
-      exact loadVal_of_memSub (memSub_union_left hdF) (loadVal_cell64 (by framecalc using hFCells))
+      exact loadVal_of_memSub (memSub_union_left hdF) (loadVal_cell64 (fperm% hFCells))
     have hldIdealPtr : loadVal m i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 56#64) =
         some idealP := by
       rw [hFpAddr, ← hEqF]
-      exact loadVal_of_memSub (memSub_union_left hdF) (loadVal_cell64 (by framecalc using hFCells))
+      exact loadVal_of_memSub (memSub_union_left hdF) (loadVal_cell64 (fperm% hFCells))
     have hIdLenNat : (BitVec.ofNat 64 ideal.length).toNat = ideal.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    wp_unfold; refine ⟨BitVec.ofNat 64 ideal.length, hldIdealLen, ?_⟩
-    fbranch hIdPos hIdZero
+    fsteps_straight; refine wp_ld hldIdealLen ?_; fbranch hIdPos hIdZero
     · -- Call fmpz_mpoly_divrem_ideal_monic on num, then on den!
       have hAllF := sep_iff.mpr ⟨mF, mRF, hEqF, hdF, hFCells, hRF⟩
-      refine
-        ⟨L.polyPtr, hldPoly, idealP, hldIdealPtr, BitVec.ofNat 64 ideal.length, hldIdealLen, ?_⟩
+      fsteps_straight; refine wp_ld hldPoly ?_; fsteps_straight; refine wp_ld hldIdealPtr ?_
+      fsteps_straight; refine wp_ld hldIdealLen ?_; fsteps_straight
       refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]
       refine ⟨L.poolPtr, L.arenaPtr, st, ar, num, ideal, _, rfl, rfl, hst, har, by omega,
         hIdLenNat.symm, fun g hg => by rw [hNumNv]; exact (hIdealWf g hg).1,
-        by framecalc using hAllF,
+        fperm% hAllF,
         fun rc1 st1 ar1 num1 m1 _ hStep1 => ⟨fun _ hN1v hN1Eval hm1 => ?_, fun _ hm1 => ?_⟩⟩
       · -- num divrem succeeded! Now call divrem on den
-        wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
+        fguard; fsteps_straight
         have hldPoly1 : loadVal m1 i64 ctx = some L.polyPtr :=
-          loadVal_cell64 (by framecalc using hm1)
+          loadVal_cell64 (fperm% hm1)
         have hldIdP1 : loadVal m1 i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 56#64) =
           some idealP := by
-          rw [hFpAddr]; exact loadVal_cell64 (by framecalc using hm1)
+          rw [hFpAddr]; exact loadVal_cell64 (fperm% hm1)
         have hldIdL1 : loadVal m1 i64 (L.fieldsPtr + BitVec.ofNat 64 fi * 96#64 + 64#64) =
             some (BitVec.ofNat 64 ideal.length) := by
-          rw [hFpAddr]; exact loadVal_cell64 (by framecalc using hm1)
-        refine ⟨L.polyPtr, hldPoly1, idealP, hldIdP1, BitVec.ofNat 64 ideal.length, hldIdL1, ?_⟩
-        have hDenAt1 := sep_mono (P := FmpzMpolyAt st (xPtr + 104#64) den)
-          (P' := FmpzMpolyAt st1 (xPtr + 104#64) den) (fun _ h => FmpzMpolyAt.mono hStep1.2.1 h)
-          (by framecalc using hm1 : (FmpzMpolyAt st (xPtr + 104#64) den ⋆ _) m1)
+          rw [hFpAddr]; exact loadVal_cell64 (fperm% hm1)
+        refine wp_ld hldPoly1 ?_; fsteps_straight; refine wp_ld hldIdP1 ?_
+        fsteps_straight; refine wp_ld hldIdL1 ?_; fsteps_straight
+        have hDenAt1 := hm1
+        fsep_apply [FmpzMpolyAt.mono (p := xPtr + 104#64) hStep1.2.1] at hDenAt1
         refine wp_call_spec hDivIdeal ?_; dsimp only [vals, Arg.val]
         refine ⟨L.poolPtr, L.arenaPtr, st1, ar1, den, ideal, _, rfl, rfl, hStep1.1, hStep1.2.2.1,
           by omega, hIdLenNat.symm, fun g hg => by rw [hDenNv]; exact (hIdealWf g hg).1,
-          by framecalc using hDenAt1,
+          fperm% hDenAt1,
           fun rc2 st2 ar2 den1 m2 _ hStep2 => ⟨fun _ hD1v hD1Eval hm2 => ?_, fun _ hm2 => ?_⟩⟩
         · -- Both divrems succeeded! Repack CaFieldFullAt & CaCtxFullAt and jump to hAfterIdeal
           have hStep12 : CaPolyStep st st2 ar ar2 :=
             ⟨hStep2.1, PoolState.Extends.trans hStep1.2.1 hStep2.2.1,
              hStep2.2.2.1, ArenaState.Extends.trans hStep1.2.2.2 hStep2.2.2.2⟩
-          wp_unfold; fbranch hbad2 _h2; · exact absurd hbad2 (by decide)
-          have hF2 := sep_mono (P := FPF st) (P' := FPF st2)
-            (fun _ h => hMonoPF st st2 _ hStep12.2.1 h) (by framecalc using hm2 : (FPF st ⋆ _) m2)
-          have hN12 := sep_mono (P := FmpzMpolyAt st1 (xPtr + 64#64) num1)
-            (P' := FmpzMpolyAt st2 (xPtr + 64#64) num1) (fun _ h => FmpzMpolyAt.mono hStep2.2.1 h)
-            (by framecalc using hF2 : (FmpzMpolyAt st1 (xPtr + 64#64) num1 ⋆ _) m2)
+          fguard; fsteps_straight
+          have hN12 := hm2
+          fsep_apply [hMonoPF st st2 _ hStep12.2.1,
+            FmpzMpolyAt.mono (p := xPtr + 64#64) hStep2.2.1] at hN12
           have hFld2 :=
             ca_reduce_mpoly_repack_field (vp := vp) (m := m2) hStep12.2.1 hIdLe hIdCapLt hScD
-            (by framecalc using hN12)
+            (fperm% hN12)
           have hm2C := hRePF st2 ar2 (cell64 xPtr (BitVec.ofNat 64 fi) ⋆ cell64 (xPtr + 8#64) 0#64 ⋆
             BigRat.Slot (xPtr + 16#64) ⋆ region (xPtr + 32#64) 32 ⋆
             FmpzMpolyAt st2 (xPtr + 64#64) num1 ⋆ FmpzMpolyAt st2 (xPtr + 104#64) den1 ⋆ R) m2
-            (by rw [hfiElem]; framecalc using hFld2)
+            (by rw [hfiElem]; fperm hFld2)
           exact hAfterIdeal () m2 ⟨st2, ar2, num1, den1, hStep12, by omega, by omega,
-            hN1Eval env hIdealZero, hD1Eval env hIdealZero, by framecalc using hm2C⟩
+            hN1Eval env hIdealZero, hD1Eval env hIdealZero, fperm% hm2C⟩
         · -- den divrem returned 0
           have hStep12 : CaPolyStep st st2 ar ar2 :=
             ⟨hStep2.1, PoolState.Extends.trans hStep1.2.1 hStep2.2.1,
              hStep2.2.2.1, ArenaState.Extends.trans hStep1.2.2.2 hStep2.2.2.2⟩
-          wp_unfold; fbranch _h0 hbad0
-          · obtain ⟨ar3, har3, hE23, hmFin⟩ := ca_reduce_mpoly_divrem_fail_den (m2 := m2)
-              (FPF := FPF) (vp := vp) hfiLt hfiElem hStep12.2.1 hStep2.2.2.1 hIdLe hIdCapLt hScD
-              hMonoPF hRePF (by framecalc using hm2)
-            exact (hQ 0#64 st2 ar3 (.rat 0) m2 (Or.inl rfl)
-              ⟨hStep12.1, hStep12.2.1, har3, ArenaState.Extends.trans hStep12.2.2.2 hE23⟩).2 rfl
-                hmFin
-          · exact absurd rfl hbad0
+          fguard; fsteps_straight
+          obtain ⟨ar3, har3, hE23, hmFin⟩ := ca_reduce_mpoly_divrem_fail_den (m2 := m2)
+            (FPF := FPF) (vp := vp) hfiLt hfiElem hStep12.2.1 hStep2.2.2.1 hIdLe hIdCapLt hScD
+            hMonoPF hRePF (fperm% hm2)
+          exact (hQ 0#64 st2 ar3 (.rat 0) m2 (Or.inl rfl)
+            ⟨hStep12.1, hStep12.2.1, har3, ArenaState.Extends.trans hStep12.2.2.2 hE23⟩).2 rfl
+              hmFin
       · -- num divrem returned 0
-        wp_unfold; fbranch _h0 hbad0
-        · obtain ⟨ar2, har2, hE12, hmFin⟩ := ca_reduce_mpoly_divrem_fail_num (m1 := m1)
-            (FPF := FPF) (vp := vp) hfiLt hfiElem hStep1.2.1 hStep1.2.2.1 hIdLe hIdCapLt hScD
-            hMonoPF hRePF (by framecalc using hm1)
-          exact (hQ 0#64 st1 ar2 (.rat 0) m1 (Or.inl rfl)
-            ⟨hStep1.1, hStep1.2.1, har2, ArenaState.Extends.trans hStep1.2.2.2 hE12⟩).2 rfl hmFin
-        · exact absurd rfl hbad0
+        fguard; fsteps_straight
+        obtain ⟨ar2, har2, hE12, hmFin⟩ := ca_reduce_mpoly_divrem_fail_num (m1 := m1)
+          (FPF := FPF) (vp := vp) hfiLt hfiElem hStep1.2.1 hStep1.2.2.1 hIdLe hIdCapLt hScD
+          hMonoPF hRePF (fperm% hm1)
+        exact (hQ 0#64 st1 ar2 (.rat 0) m1 (Or.inl rfl)
+          ⟨hStep1.1, hStep1.2.1, har2, ArenaState.Extends.trans hStep1.2.2.2 hE12⟩).2 rfl hmFin
     · -- f->ideal_len == 0: jump directly to hAfterIdeal
+      fsteps_straight
       exact hAfterIdeal () m ⟨st, ar, num, den,
         ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩,
-        hNumNv, hDenNv, rfl, rfl, by framecalc using hm⟩
+        hNumNv, hDenNv, rfl, rfl, fperm% hm⟩
 
 theorem ca_reduce_in_field_wp (Γ : Env)
     (hRem : Γ.Has "fmpq_poly_rem" CaDeps.fmpqPolyRemSpec)

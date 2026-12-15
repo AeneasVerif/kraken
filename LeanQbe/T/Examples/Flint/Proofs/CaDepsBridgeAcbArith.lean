@@ -147,9 +147,9 @@ private theorem arfAt_of_array64_3 {st : PoolState} {pR pC : BitVec 64} {v : Arf
     (hld2 : loadVal mC i64 (pC + 16#64) = loadVal mR i64 (pR + 16#64))
     (harr : (array64 pC [w0, w1, w2] ⋆ emp) mC) : ArfAt st pC v mC := by
   obtain ⟨m0, e0, s0, hwf, hc⟩ := arfAt_unpack haR
-  have r0 := loadVal_memSub hsub (loadVal_cell64 (a := pR) (by framecalc using hc))
-  have r1 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 8#64) (by framecalc using hc))
-  have r2 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 16#64) (by framecalc using hc))
+  have r0 := loadVal_memSub hsub (loadVal_cell64 (a := pR) (fperm% hc))
+  have r1 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 8#64) (fperm% hc))
+  have r2 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 16#64) (fperm% hc))
   have c0 : loadVal mC i64 pC = some w0 := by
     have h := loadVal_array64 (xs := [w0, w1, w2]) (i := 0) (by simp) harr
     simpa [show BitVec.ofNat 64 (8 * 0) = 0#64 from rfl] using h
@@ -164,7 +164,7 @@ private theorem arfAt_of_array64_3 {st : PoolState} {pR pC : BitVec 64} {v : Arf
   have eq2 : w2 = s0 := Option.some.inj (c2.symm.trans (hld2.trans r2))
   subst eq0; subst eq1; subst eq2
   rw [sep_emp] at harr; simp only [array64_cons, array64_nil, BitVec.add_assoc] at harr
-  exact ⟨w0, w1, w2, hwf, by framecalc using harr⟩
+  exact ⟨w0, w1, w2, hwf, fperm% harr⟩
 
 private theorem magAt_of_array64_2 {pR pC : BitVec 64} {v : Option Rat}
     {mSub mR mC : Mem 64} {w0 w1 : BitVec 64}
@@ -184,7 +184,7 @@ private theorem magAt_of_array64_2 {pR pC : BitVec 64} {v : Option Rat}
   have eq1 : w1 = e0 := Option.some.inj (c1.symm.trans (hld1.trans r1'))
   subst eq0; subst eq1
   rw [sep_emp] at harr; simp only [array64_cons, array64_nil] at harr
-  exact ⟨w0, w1, hwf, hv, by framecalc using harr⟩
+  exact ⟨w0, w1, hwf, hv, fperm% harr⟩
 
 private theorem arbAt_of_array64_5 {st : PoolState} {pR pC : BitVec 64} {v : ArbVal}
     {mSub mR mC : Mem 64} {ws : List (BitVec 64)} (hlen : ws.length = 5)
@@ -307,8 +307,8 @@ public theorem bigRatReads_copy_at {st : PoolState} {mR : Mem 64} {pR pC : BitVe
   obtain ⟨ws, hwlen, harr⟩ := region_to_array64 2 h16 hreg
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> simp at hwlen
   obtain ⟨hn, hd, hc, hdn, hdd⟩ := hAt
-  have r0 := loadVal_memSub hsub (loadVal_cell64 (a := pR) (by framecalc using hc))
-  have r1 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 8#64) (by framecalc using hc))
+  have r0 := loadVal_memSub hsub (loadVal_cell64 (a := pR) (fperm% hc))
+  have r1 := loadVal_memSub hsub (loadVal_cell64 (a := pR + 8#64) (fperm% hc))
   have c0 : loadVal (copyBytesAt mR pR pC 16) i64 pC = some w0 := by
     have h := loadVal_array64 (xs := [w0, w1]) (i := 0) (by simp)
       (by rwa [sep_emp] : (array64 pC [w0, w1] ⋆ emp) _)
@@ -326,7 +326,7 @@ public theorem bigRatReads_copy_at {st : PoolState} {mR : Mem 64} {pR pC : BitVe
   have eq1 : w1 = hd := Option.some.inj (c1.symm.trans (l1.trans r1))
   subst eq0; subst eq1
   simp only [array64_cons, array64_nil] at harr
-  exact ⟨⟨w0, w1, by framecalc using harr, hdn, hdd⟩, copyBytesAt_dom mR pR pC 16,
+  exact ⟨⟨w0, w1, fperm% harr, hdn, hdd⟩, copyBytesAt_dom mR pR pC 16,
     fun j hj => ⟨copyBytesAt_getElem? h16 hmap hj, hmap j hj⟩⟩
 
 public theorem acbReads_pair_copy {st : PoolState} {mW mR : Mem 64} {x y p1 p2 : BitVec 64}
@@ -533,7 +533,7 @@ private theorem magAt_sep_of_loadVal {m : Mem 64} {p xm xe : BitVec 64}
   have eq0 : w0 = xm := Option.some.inj (c0.symm.trans (l0.trans hl0))
   have eq1 : w1 = xe := Option.some.inj (c1.symm.trans (l1.trans hl1))
   subst eq0; subst eq1; simp only [array64_cons, array64_nil] at harr
-  exact ⟨Eq mRest, sep_iff.mpr ⟨_, mRest, hu, hd, ⟨w0, w1, hwf, rfl, by framecalc using harr⟩, rfl⟩⟩
+  exact ⟨Eq mRest, sep_iff.mpr ⟨_, mRest, hu, hd, ⟨w0, w1, hwf, rfl, fperm% harr⟩, rfl⟩⟩
 
 private theorem rat_eq_zero_of_dyadic {z : Int} {e : Int} (h : dyadicVal z e = 0) : z = 0 := by
   rw [dyadicVal_eq_mul_zpow] at h
@@ -704,14 +704,14 @@ private theorem arfReads_of_arbAt_sep {st : PoolState} {p : BitVec 64} {v : ArbV
     ⟨Rm ⋆ Eq m2, by
       have h0 : ((MagAt (p + 24#64) rv ⋆ Rm) ⋆ Eq m2) (m1.union m2) :=
         sep_iff.mpr ⟨m1, m2, rfl, hd, hmag, rfl⟩
-      framecalc using h0⟩
+      fperm h0⟩
   cases v <;> exact ⟨mv, rv, hrel, hrf, hrm⟩
 
 private theorem arfReads_of_arfAt_sep {st : PoolState} {p : BitVec 64} {v : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArfAt st p v ⋆ R) m) : ArfReads st m p v := by
   obtain ⟨man, exp, sp, hwf, hc⟩ := arfAt_unpack hm
-  exact ⟨man, exp, sp, hwf, loadVal_cell64 (by framecalc using hc),
-    loadVal_cell64 (by framecalc using hc), loadVal_cell64 (by framecalc using hc)⟩
+  exact ⟨man, exp, sp, hwf, loadVal_cell64 (fperm% hc),
+    loadVal_cell64 (fperm% hc), loadVal_cell64 (fperm% hc)⟩
 
 private theorem arfReads_ro_arg {cfg : RoCfg} (hwf : cfg.Wf) {mW : Mem 64}
     (hdR : mW.inter cfg.mR = ∅) (hd1 : mW.inter cfg.mC1 = ∅) (hd2 : mW.inter cfg.mC2 = ∅)
@@ -754,9 +754,9 @@ private theorem acbAt_ro_arg {cfg : RoCfg} (hwf : cfg.Wf) {mW : Mem 64}
     · exact Or.inl h
     · cases Option.some.inj hsz; exact Or.inr ⟨40, e, rfl, hm, by omega, hv⟩
   have hr1a : ArbReads st1 (mW.union cfg.mC1) z1 vz1.1 :=
-    arfReads_of_arbAt_sep (by framecalc using hu1 : (ArbAt st1 z1 vz1.1 ⋆ _) _)
+    arfReads_of_arbAt_sep (fperm% hu1 : (ArbAt st1 z1 vz1.1 ⋆ _) _)
   have hr2a : ArbReads st2 (mW.union cfg.mC2) z2 vz2.1 :=
-    arfReads_of_arbAt_sep (by framecalc using hu2 : (ArbAt st2 z2 vz2.1 ⋆ _) _)
+    arfReads_of_arbAt_sep (fperm% hu2 : (ArbAt st2 z2 vz2.1 ⋆ _) _)
   obtain ⟨_, hfin1, hz1, heq1⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hargA hr1a hr2a
   let cfg40 : RoCfg := ⟨cfg.mC1, cfg.mC2, cfg.mR,
     cfg.entries.map (fun e => ⟨e.pC1 + 40#64, e.pC2 + 40#64, e.pR + 40#64, e.sz - 40⟩)⟩
@@ -773,9 +773,9 @@ private theorem acbAt_ro_arg {cfg : RoCfg} (hwf : cfg.Wf) {mW : Mem 64}
       exact Or.inr ⟨40, ⟨e.pC1 + 40#64, e.pC2 + 40#64, e.pR + 40#64, e.sz - 40⟩, rfl,
         List.mem_map_of_mem hm, by dsimp only; omega, by simp [ValRelEntry, hp1, hp2, hpR]⟩
   have hr1b : ArbReads st1 (mW.union cfg.mC1) (z1 + 40#64) vz1.2 :=
-    arfReads_of_arbAt_sep (by framecalc using hu1 : (ArbAt st1 (z1 + 40#64) vz1.2 ⋆ _) _)
+    arfReads_of_arbAt_sep (fperm% hu1 : (ArbAt st1 (z1 + 40#64) vz1.2 ⋆ _) _)
   have hr2b : ArbReads st2 (mW.union cfg.mC2) (z2 + 40#64) vz2.2 :=
-    arfReads_of_arbAt_sep (by framecalc using hu2 : (ArbAt st2 (z2 + 40#64) vz2.2 ⋆ _) _)
+    arfReads_of_arbAt_sep (fperm% hu2 : (ArbAt st2 (z2 + 40#64) vz2.2 ⋆ _) _)
   obtain ⟨_, hfin2, hz2, heq2⟩ := arbReads_ro_arg hwf40 hdR hd1 hd2 hargB' hr1b hr2b
   have hsubR : ∃ mSub : Mem 64, memSub mSub (mW.union cfg.mR) ∧ AcbAt st1 zR vz1 mSub ∧
       (∀ k, k ∈ mSub ↔ inByteIv zR 80 k) := by
@@ -831,8 +831,7 @@ public theorem roLift_bi_is_neg :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, ha, _⟩, ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩,
     ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq ha
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   have := BigInt.Denotes.eq_unique hd1' hd2'; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
     (fun _ => biPoolAt_dom) hm1 hm2
@@ -845,8 +844,7 @@ public theorem roLift_bi_cmp :
     ⟨st2, za2, zb2, R2, hwf2, hda2, hdb2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq ha
   obtain ⟨rfl, rfl⟩ := roNone_eq hb
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   have := BigInt.Denotes.eq_unique hda1 hda2; subst this
   have := BigInt.Denotes.eq_unique hdb1 hdb2; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -861,8 +859,7 @@ public theorem roLift_bi_from_i64 :
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq hx
   rcases hs1 with ⟨st1, R1, hwf1, hb1, hm1, hP1⟩ | ⟨st1, R1, hwf1, hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, R2, hwf2, hb2, hm2, hP2⟩ | ⟨st2, R2, hwf2, hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
      (fun _ => biPoolAt_dom) hm1 hm2)
   · exact Or.inl ⟨st1, R, hwf1, hb1, hmR, fun res st' m' hw he hl hnz hd hm' =>
@@ -891,8 +888,7 @@ public theorem roLift_bi_neg :
     ⟨st1, za1, R1, hwf1, hd1', hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, za2, R2, hwf2, hd2', hb2, hm2, hP2⟩ |
     ⟨st2, za2, R2, hwf2, hd2', hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hz := BigInt.Denotes.eq_unique hd1' hd2'; subst hz
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
      (fun _ => biPoolAt_dom) hm1 hm2)
@@ -939,8 +935,7 @@ public theorem roLift_bi_bin {f : Int → Int → Int} {cost : Nat → Nat → N
     ⟨st1, za1, zb1, R1, hwf1, hda1, hdb1, hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, za2, zb2, R2, hwf2, hda2, hdb2, r1, r2, r3, r4, hm2, hP2⟩ |
     ⟨st2, za2, zb2, R2, hwf2, hda2, hdb2, hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hza := BigInt.Denotes.eq_unique hda1 hda2; subst hza
    have hzb := BigInt.Denotes.eq_unique hdb1 hdb2; subst hzb
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -975,8 +970,7 @@ public theorem roLift_bi_divmod :
     ⟨st1, za1, zb1, o1, R1, hwf1, hda1, hdb1, hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, za2, zb2, o2, R2, hwf2, hda2, hdb2, r1, r2, r3, r4, hm2, hz2, hP2⟩ |
     ⟨st2, za2, zb2, o2, R2, hwf2, hda2, hdb2, hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hza := BigInt.Denotes.eq_unique hda1 hda2; subst hza
    have hzb := BigInt.Denotes.eq_unique hdb1 hdb2; subst hzb
    let D : BitVec 64 → Prop := fun k =>
@@ -986,40 +980,39 @@ public theorem roLift_bi_divmod :
        (BiPool.At pool st0 ⋆ optCell64 remOut w) m0 → ∀ k, k ∈ m0 ↔ D k :=
      fun hE h => sep_dom (fun _ => biPoolAt_dom_ext hE) (fun _ => optCell64_dom) h
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-     (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ optCell64 remOut o1) ⋆ R1) _)
-     (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ optCell64 remOut o2) ⋆ R2) _)
+     (fperm% hm1 : ((BiPool.At pool st1 ⋆ optCell64 remOut o1) ⋆ R1) _)
+     (fperm% hm2 : ((BiPool.At pool st1 ⋆ optCell64 remOut o2) ⋆ R2) _)
      (fun _ => hD (PoolState.Extends.refl st1)) (fun _ => hD (PoolState.Extends.refl st1))
-   have hmR' : (BiPool.At pool st1 ⋆ optCell64 remOut o1 ⋆ R) (mW.union cfg.mR) := by
-     framecalc using hmR)
+   have hmR' : (BiPool.At pool st1 ⋆ optCell64 remOut o1 ⋆ R) (mW.union cfg.mR) := fperm% hmR)
   · exact Or.inl ⟨st1, za1, zb1, o1, R, hwf1, hda1, hdb1, l1, l2, l3, l4, hmR',
       fun hz => hQ _ mW hdR hd1 hd2 (hz1 hz) (hz2 hz),
       fun hzb qh rh st' m' hw he hl hnz hqd hrm hm' =>
-        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (by framecalc using hm')
+        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (fperm% hm')
           (fun _ => hD he) (fun _ _ _ _ _ m1 m2 =>
-            ⟨hP1 hzb qh rh st' _ hw he hl hnz hqd hrm (by framecalc using m1),
-             hP2 hzb qh rh st' _ hw he hl hnz hqd hrm (by framecalc using m2)⟩)⟩
+            ⟨hP1 hzb qh rh st' _ hw he hl hnz hqd hrm (fperm% m1),
+             hP2 hzb qh rh st' _ hw he hl hnz hqd hrm (fperm% m2)⟩)⟩
   · exact Or.inl ⟨st1, za1, zb1, o1, R, hwf1, hda1, hdb1, l1, l2, l3, l4, hmR',
       fun hz => hQ _ mW hdR hd1 hd2 (hz1 hz)
         (hP2 0#64 o2 st1 _ hwf1 (PoolState.Extends.refl st1) (Or.inl rfl) hm2),
       fun hzb qh rh st' m' hw he hl hnz hqd hrm hm' =>
-        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (by framecalc using hm')
+        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (fperm% hm')
           (fun _ => hD he) (fun _ _ _ _ _ m1 m2 =>
-            ⟨hP1 hzb qh rh st' _ hw he hl hnz hqd hrm (by framecalc using m1),
-             hP2 qh rh st' _ hw he (Or.inr ⟨hzb, hqd, hrm⟩) (by framecalc using m2)⟩)⟩
+            ⟨hP1 hzb qh rh st' _ hw he hl hnz hqd hrm (fperm% m1),
+             hP2 qh rh st' _ hw he (Or.inr ⟨hzb, hqd, hrm⟩) (fperm% m2)⟩)⟩
   · exact Or.inl ⟨st1, za1, zb1, o1, R, hwf1, hda1, hdb1, r1, r2, r3, r4, hmR',
       fun hz => hQ _ mW hdR hd1 hd2
         (hP1 0#64 o1 st1 _ hwf1 (PoolState.Extends.refl st1) (Or.inl rfl) hm1) (hz2 hz),
       fun hzb qh rh st' m' hw he hl hnz hqd hrm hm' =>
-        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (by framecalc using hm')
+        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (fperm% hm')
           (fun _ => hD he) (fun _ _ _ _ _ m1 m2 =>
-            ⟨hP1 qh rh st' _ hw he (Or.inr ⟨hzb, hqd, hrm⟩) (by framecalc using m1),
-             hP2 hzb qh rh st' _ hw he hl hnz hqd hrm (by framecalc using m2)⟩)⟩
+            ⟨hP1 qh rh st' _ hw he (Or.inr ⟨hzb, hqd, hrm⟩) (fperm% m1),
+             hP2 hzb qh rh st' _ hw he hl hnz hqd hrm (fperm% m2)⟩)⟩
   · exact Or.inr ⟨st1, za1, zb1, o1, R, hwf1, hda1, hdb1, hmR',
       fun qh rh st' m' hw he hres hm' =>
-        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (by framecalc using hm')
+        hStep (BiPool.At pool st' ⋆ optCell64 remOut rh) (qh, ()) m' (fperm% hm')
           (fun _ => hD he) (fun _ _ _ _ _ m1 m2 =>
-            ⟨hP1 qh rh st' _ hw he hres (by framecalc using m1),
-             hP2 qh rh st' _ hw he hres (by framecalc using m2)⟩)⟩
+            ⟨hP1 qh rh st' _ hw he hres (fperm% m1),
+             hP2 qh rh st' _ hw he hres (fperm% m2)⟩)⟩
 
 /-! ### 3B. `Mag` Leaf Bridges (`17` Functions) -/
 
@@ -1179,12 +1172,9 @@ public theorem roLift_arb_ctx_alloc :
     hwf, rfl, hdR, hd1, hd2, ⟨hc, hb, _⟩, ⟨pool1, scr1, cap1, R1, hc1, hp1, hf1, hm1, hP1⟩,
     ⟨pool2, scr2, cap2, R2, hc2, _, _, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hc; obtain ⟨rfl, rfl⟩ := roNone_eq hb
-  have hpool := cell64_eq_both hd1 hd2 hwf.1 (a := ctx)
-    (by framecalc using hm1) (by framecalc using hm2); subst hpool
-  have hscr := cell64_eq_both hd1 hd2 hwf.1 (a := ctx + 8#64)
-    (by framecalc using hm1) (by framecalc using hm2); subst hscr
-  have hcapB := cell64_eq_both hd1 hd2 hwf.1 (a := ctx + 16#64)
-    (by framecalc using hm1) (by framecalc using hm2)
+  have hpool := cell64_eq_both hd1 hd2 hwf.1 (a := ctx) (fperm% hm1) (fperm% hm2); subst hpool
+  have hscr := cell64_eq_both hd1 hd2 hwf.1 (a := ctx + 8#64) (fperm% hm1) (fperm% hm2); subst hscr
+  have hcapB := cell64_eq_both hd1 hd2 hwf.1 (a := ctx + 16#64) (fperm% hm1) (fperm% hm2)
   have hcap : cap1 = cap2 := by
     have ht := congrArg BitVec.toNat hcapB
     have h64 : (2 ^ 64 : Nat) = 64 * 2 ^ 58 := by
@@ -1205,22 +1195,22 @@ public theorem roLift_arb_ctx_alloc :
       ∀ k, k ∈ m0 ↔ inByteIv ctx 24 k ∨ inByteIv scr1 cap1 k := fun m0 hm0 k => by
     have h1 := sep_dom (fun _ h => sep_dom (fun _ h => sep_dom (fun _ => cell64_dom)
       (fun _ => cell64_dom) h) (fun _ => cell64_dom) h) (fun _ => region_dom)
-      (by framecalc using hm0 : (((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1) ⋆
+      (fperm% hm0 : (((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1) ⋆
         cell64 (ctx + 16#64) (BitVec.ofNat 64 cap1)) ⋆ region scr1 cap1) m0) k
     rw [h24 k]; grind
   obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 : ((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1 ⋆
+    (fperm% hm1 : ((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1 ⋆
       cell64 (ctx + 16#64) (BitVec.ofNat 64 cap1) ⋆ region scr1 cap1) ⋆ R1) _)
-    (by framecalc using hm2 : ((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1 ⋆
+    (fperm% hm2 : ((cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1 ⋆
       cell64 (ctx + 16#64) (BitVec.ofNat 64 cap1) ⋆ region scr1 cap1) ⋆ R2) _) hD0 hD0
-  refine ⟨pool1, scr1, cap1, R, hc1, hp1, hf1, by framecalc using hmR, fun ret m' hres => ?_⟩
+  refine ⟨pool1, scr1, cap1, R, hc1, hp1, hf1, fperm% hmR, fun ret m' hres => ?_⟩
   rcases hres with ⟨hret, hm'⟩ | ⟨hret, hnz, hal, hm'⟩
   · subst ret
     exact hStep (cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) scr1 ⋆
       cell64 (ctx + 16#64) (BitVec.ofNat 64 cap1) ⋆ region scr1 cap1)
-      (0#64, ()) m' (by framecalc using hm') hD0 (fun _ _ _ _ _ m1 m2 =>
-      ⟨hP1 0#64 _ (Or.inl ⟨rfl, by framecalc using m1⟩),
-       hP2 0#64 _ (Or.inl ⟨rfl, by framecalc using m2⟩)⟩)
+      (0#64, ()) m' (fperm% hm') hD0 (fun _ _ _ _ _ m1 m2 =>
+      ⟨hP1 0#64 _ (Or.inl ⟨rfl, fperm% m1⟩),
+       hP2 0#64 _ (Or.inl ⟨rfl, fperm% m2⟩)⟩)
   · subst ret
     let al := (((if bytes.toNat = 0 then 8 else bytes.toNat) + 7) / 8) * 8
     have hDA : ∀ m0, (cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) (scr1 + BitVec.ofNat 64 al) ⋆
@@ -1230,7 +1220,7 @@ public theorem roLift_arb_ctx_alloc :
       have h1 := sep_dom (fun _ h => sep_dom (fun _ h => sep_dom (fun _ => cell64_dom)
         (fun _ => cell64_dom) h) (fun _ => cell64_dom) h)
         (fun _ h => sep_dom (fun _ => region_dom) (fun _ => region_dom) h)
-        (by framecalc using hA : (((cell64 ctx pool1 ⋆
+        (fperm% hA : (((cell64 ctx pool1 ⋆
           cell64 (ctx + 8#64) (scr1 + BitVec.ofNat 64 al)) ⋆
           cell64 (ctx + 16#64) (BitVec.ofNat 64 (cap1 - al))) ⋆
           (region scr1 al ⋆ region (scr1 + BitVec.ofNat 64 al) (cap1 - al))) m0) k
@@ -1240,9 +1230,9 @@ public theorem roLift_arb_ctx_alloc :
     exact hStep (cell64 ctx pool1 ⋆ cell64 (ctx + 8#64) (scr1 + BitVec.ofNat 64 al) ⋆
         cell64 (ctx + 16#64) (BitVec.ofNat 64 (cap1 - al)) ⋆ region scr1 al ⋆
         region (scr1 + BitVec.ofNat 64 al) (cap1 - al))
-      (scr1, ()) m' (by framecalc using hm') hDA (fun _ _ _ _ _ m1 m2 =>
-      ⟨hP1 scr1 _ (Or.inr ⟨rfl, hnz, hal, by framecalc using m1⟩),
-       hP2 scr1 _ (Or.inr ⟨rfl, hnz, hal, by framecalc using m2⟩)⟩)
+      (scr1, ()) m' (fperm% hm') hDA (fun _ _ _ _ _ m1 m2 =>
+      ⟨hP1 scr1 _ (Or.inr ⟨rfl, hnz, hal, fperm% m1⟩),
+       hP2 scr1 _ (Or.inr ⟨rfl, hnz, hal, fperm% m2⟩)⟩)
 
 public theorem roLift_arf_bi_bitlen :
     Spec.Le (Spec.roLiftMask arfBiBitlenSpec (caAcbCalleeMask "arf_bi_bitlen"))
@@ -1251,8 +1241,7 @@ public theorem roLift_arf_bi_bitlen :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, ha, _⟩, ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩,
     ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq ha
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   have := BigInt.Denotes.eq_unique hd1' hd2'; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
     (fun _ => biPoolAt_dom) hm1 hm2
@@ -1264,8 +1253,7 @@ public theorem roLift_arf_bi_top64 :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, ha, _⟩, ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩,
     ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq ha
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   have := BigInt.Denotes.eq_unique hd1' hd2'; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
     (fun _ => biPoolAt_dom) hm1 hm2
@@ -1281,8 +1269,7 @@ public theorem roLift_arf_bi_shl :
   obtain ⟨rfl, rfl⟩ := roNone_eq hs
   rcases hs1 with ⟨st1, z1, R1, hwf1, hd1', hb1, hm1, hP1⟩ | ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, z2, R2, hwf2, hd2', hb2, hm2, hP2⟩ | ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hz := BigInt.Denotes.eq_unique hd1' hd2'; subst hz
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
      (fun _ => biPoolAt_dom) hm1 hm2)
@@ -1311,8 +1298,7 @@ public theorem roLift_arf_bi_shr_rnd :
   obtain ⟨rfl, rfl⟩ := roNone_eq hs; obtain ⟨rfl, rfl⟩ := roNone_eq hr
   rcases hs1 with ⟨st1, z1, R1, hwf1, hd1', hb1, hm1, hP1⟩ | ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, z2, R2, hwf2, hd2', hb2, hm2, hP2⟩ | ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hz := BigInt.Denotes.eq_unique hd1' hd2'; subst hz
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
      (fun _ => biPoolAt_dom) hm1 hm2)
@@ -1361,33 +1347,33 @@ private theorem arfIsNan_le_reads : Spec.Le (arfIsNanSpec.or arfIsNanReadsSpec) 
 private theorem arfSgn_le_reads : Spec.Le (arfSgnSpec.or arfSgnReadsSpec) arfSgnReadsSpec := by
   rintro ⟨pool, x, ⟨⟩⟩ m Q X (⟨st, vx, R, hwf, hm, hQ⟩ | h)
   · exact ⟨st, vx, ArfAt st x vx ⋆ R, hwf,
-      arfReads_of_arfAt_sep (by framecalc using hm : (ArfAt st x vx ⋆ _) m),
-      by framecalc using hm, hQ⟩
+      arfReads_of_arfAt_sep (fperm% hm : (ArfAt st x vx ⋆ _) m),
+      fperm% hm, hQ⟩
   · exact h
 
 private theorem arfGetMag_le_reads :
     Spec.Le (arfGetMagSpec.or arfGetMagReadsSpec) arfGetMagReadsSpec := by
   rintro ⟨pool, res, x, ⟨⟩⟩ m Q X (⟨st, vx, R, hwf, hm, hQ⟩ | h)
   · exact ⟨st, vx, ArfAt st x vx ⋆ R, hwf,
-      arfReads_of_arfAt_sep (by framecalc using hm : (ArfAt st x vx ⋆ _) m),
-      by framecalc using hm, fun vr m' hl _ hm' => hQ vr m' hl (by framecalc using hm')⟩
+      arfReads_of_arfAt_sep (fperm% hm : (ArfAt st x vx ⋆ _) m),
+      fperm% hm, fun vr m' hl _ hm' => hQ vr m' hl (fperm% hm')⟩
   · exact h
 
 private theorem arfGetMagLower_le_reads :
     Spec.Le (arfGetMagLowerSpec.or arfGetMagLowerReadsSpec) arfGetMagLowerReadsSpec := by
   rintro ⟨pool, res, x, ⟨⟩⟩ m Q X (⟨st, vx, R, hwf, hm, hQ⟩ | h)
   · exact ⟨st, vx, ArfAt st x vx ⋆ R, hwf,
-      arfReads_of_arfAt_sep (by framecalc using hm : (ArfAt st x vx ⋆ _) m),
-      by framecalc using hm, fun vr m' hl hm' => hQ vr m' hl (by framecalc using hm')⟩
+      arfReads_of_arfAt_sep (fperm% hm : (ArfAt st x vx ⋆ _) m),
+      fperm% hm, fun vr m' hl hm' => hQ vr m' hl (fperm% hm')⟩
   · exact h
 
 private theorem arfCmpAbsMag_le_reads :
     Spec.Le (arfCmpAbsMagSpec.or arfCmpAbsMagReadsSpec) arfCmpAbsMagReadsSpec := by
   rintro ⟨pool, x, mp, ⟨⟩⟩ m Q X (⟨st, vx, vm, R, hwf, hm, hQ⟩ | h)
   · exact ⟨st, vx, vm, ArfAt st x vx ⋆ MagAt mp vm ⋆ R, hwf,
-      arfReads_of_arfAt_sep (by framecalc using hm : (ArfAt st x vx ⋆ _) m),
-      ⟨BiPool.At pool st ⋆ ArfAt st x vx ⋆ R, by framecalc using hm⟩,
-      by framecalc using hm, hQ⟩
+      arfReads_of_arfAt_sep (fperm% hm : (ArfAt st x vx ⋆ _) m),
+      ⟨BiPool.At pool st ⋆ ArfAt st x vx ⋆ R, fperm% hm⟩,
+      fperm% hm, hQ⟩
   · exact h
 
 public theorem roLift_arf_is_zero :
@@ -1448,8 +1434,7 @@ public theorem roLift_arf_sgn :
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
   obtain ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩ := arfSgn_le_reads _ _ _ _ hs1
   obtain ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩ := arfSgn_le_reads _ _ _ _ hs2
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, _, hvEq⟩ := arfReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -1464,20 +1449,19 @@ public theorem roLift_arf_get_mag :
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq hr
   obtain ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩ := arfGetMag_le_reads _ _ _ _ hs1
   obtain ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩ := arfGetMag_le_reads _ _ _ _ hs2
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, _, hvEq⟩ := arfReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R1) _)
-    (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R2) _)
+    (fperm% hm1 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R1) _)
+    (fperm% hm2 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R2) _)
     (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magSlot_dom) h)
     (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magSlot_dom) h)
-  exact Or.inr ⟨st1, vx1, R, hwf1, hrR, by framecalc using hmR, fun vr m' hle hinf hm' =>
-    hStep (BiPool.At pool st1 ⋆ MagAt res vr) () m' (by framecalc using hm')
+  exact Or.inr ⟨st1, vx1, R, hwf1, hrR, fperm% hmR, fun vr m' hle hinf hm' =>
+    hStep (BiPool.At pool st1 ⋆ MagAt res vr) () m' (fperm% hm')
       (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magAt_dom) h)
       (fun _ _ _ _ _ m1 m2 =>
-        ⟨hP1 vr _ hle hinf (by framecalc using m1), hP2 vr _ hle hinf (by framecalc using m2)⟩)⟩
+        ⟨hP1 vr _ hle hinf (fperm% m1), hP2 vr _ hle hinf (fperm% m2)⟩)⟩
 
 public theorem roLift_arf_get_mag_lower :
     Spec.Le (Spec.roLiftMask (arfGetMagLowerSpec.or arfGetMagLowerReadsSpec)
@@ -1487,20 +1471,19 @@ public theorem roLift_arf_get_mag_lower :
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq hr
   obtain ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩ := arfGetMagLower_le_reads _ _ _ _ hs1
   obtain ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩ := arfGetMagLower_le_reads _ _ _ _ hs2
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, _, hvEq⟩ := arfReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R1) _)
-    (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R2) _)
+    (fperm% hm1 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R1) _)
+    (fperm% hm2 : ((BiPool.At pool st1 ⋆ MagSlot res) ⋆ R2) _)
     (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magSlot_dom) h)
     (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magSlot_dom) h)
-  exact Or.inr ⟨st1, vx1, R, hwf1, hrR, by framecalc using hmR, fun vr m' hle hm' =>
-    hStep (BiPool.At pool st1 ⋆ MagAt res vr) () m' (by framecalc using hm')
+  exact Or.inr ⟨st1, vx1, R, hwf1, hrR, fperm% hmR, fun vr m' hle hm' =>
+    hStep (BiPool.At pool st1 ⋆ MagAt res vr) () m' (fperm% hm')
       (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => magAt_dom) h)
       (fun _ _ _ _ _ m1 m2 =>
-        ⟨hP1 vr _ hle (by framecalc using m1), hP2 vr _ hle (by framecalc using m2)⟩)⟩
+        ⟨hP1 vr _ hle (fperm% m1), hP2 vr _ hle (fperm% m2)⟩)⟩
 
 public theorem roLift_arf_cmp_abs_mag :
     Spec.Le (Spec.roLiftMask (arfCmpAbsMagSpec.or arfCmpAbsMagReadsSpec)
@@ -1510,8 +1493,7 @@ public theorem roLift_arf_cmp_abs_mag :
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
   obtain ⟨st1, vx1, vm1, R1, hwf1, hr1, ⟨Rm1, hmr1⟩, hm1, hP1⟩ := arfCmpAbsMag_le_reads _ _ _ _ hs1
   obtain ⟨st2, vx2, vm2, R2, hwf2, hr2, ⟨Rm2, hmr2⟩, hm2, hP2⟩ := arfCmpAbsMag_le_reads _ _ _ _ hs2
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, _, hvEq⟩ := arfReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨mm1, me1, hmw1, rfl, l01, l11, _⟩ := magAt_load_pair_ops hmr1
@@ -1534,10 +1516,10 @@ private theorem arfLimbsLe_of_both {st : PoolState} {p : BitVec 64} {b : Nat}
   obtain ⟨ma2, e2, s2, _, hc2⟩ := arfAt_unpack h2
   have l1 : loadVal (mW.union mC1) i64 p = some ma1 :=
     loadVal_cell64 (a := p) (v := ma1) (R := cell64 (p + 8#64) e1 ⋆ cell64 (p + 16#64) s1 ⋆ R1)
-      (by framecalc using hc1)
+      (fperm% hc1)
   have l2 : loadVal (mW.union mC2) i64 p = some ma2 :=
     loadVal_cell64 (a := p) (v := ma2) (R := cell64 (p + 8#64) e2 ⋆ cell64 (p + 16#64) s2 ⋆ R2)
-      (by framecalc using hc2)
+      (fperm% hc2)
   obtain ⟨lW, rfl⟩ := loadVal_of_two_disjoint_ro hd1 hd2 h12 l1 l2
   have lR := loadVal_frame (sep_iff.mpr ⟨mW, mR, rfl, hdR, rfl, rfl⟩) lW
   exact ⟨fun m h z hd => hl m (Option.some.inj (h.symm.trans l1) ▸ lR) z hd,
@@ -1552,8 +1534,7 @@ public theorem roLift_arf_set_si :
   obtain ⟨rfl, rfl⟩ := roNone_eq hv
   rcases hs1 with ⟨st1, R1, hwf1, hb1, hm1, hP1⟩ | ⟨st1, R1, hwf1, hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, R2, hwf2, hb2, hm2, hP2⟩ | ⟨st2, R2, hwf2, hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    let D : BitVec 64 → Prop := fun k =>
      biPoolDom pool st1.limbsPtr st1.scratchPtr st1.limbs.length st1.scratch.length k ∨
        inByteIv res 24 k
@@ -1564,70 +1545,64 @@ public theorem roLift_arf_set_si :
        (BiPool.At pool st0 ⋆ ArfAt st0 res v0) m0 → ∀ k, k ∈ m0 ↔ D k :=
      fun hE h => sep_dom (fun _ => biPoolAt_dom_ext hE) (fun _ => arfAt_dom) h
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-     (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ R1) _)
-     (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ R2) _)
+     (fperm% hm1 : ((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ R1) _)
+     (fperm% hm2 : ((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ R2) _)
      (fun _ => hDS (PoolState.Extends.refl st1)) (fun _ => hDS (PoolState.Extends.refl st1))
-   have hmR' : (BiPool.At pool st1 ⋆ ArfSlot res ⋆ R) (mW.union cfg.mR) := by framecalc using hmR)
+   have hmR' : (BiPool.At pool st1 ⋆ ArfSlot res ⋆ R) (mW.union cfg.mR) := fperm% hmR)
   · refine Or.inl ⟨st1, R, hwf1, hb1, hmR', fun rc st' m' h01 hw he hl => ⟨fun h1 hlb hm' =>
       hStep (BiPool.At pool st' ⋆ ArfAt st' res (.finite (v.toInt : Rat))) (1#64, ()) m'
-        (by framecalc using hm') (fun _ => hDA he)
+        (fperm% hm') (fun _ => hDA he)
         (fun mW' heq hdR' hd1' hd2' m1 m2 =>
           let ⟨l1, l2⟩ := arfLimbsLe_of_both (v := .finite (v.toInt : Rat))
-            hdR' hd1' hd2' hwf.1
-            (by framecalc using m1 :
-              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1))
-            (by framecalc using m2 :
+            hdR' hd1' hd2' hwf.1 (fperm% m1 :
+              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1)) (fperm% m2 :
               (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R2)) (mW'.union cfg.mC2))
             (heq ▸ hlb)
-          ⟨(hP1 rc st' _ h01 hw he hl).1 h1 l1 (by framecalc using m1),
-           (hP2 rc st' _ h01 hw he hl).1 h1 l2 (by framecalc using m2)⟩),
+          ⟨(hP1 rc st' _ h01 hw he hl).1 h1 l1 (fperm% m1),
+           (hP2 rc st' _ h01 hw he hl).1 h1 l2 (fperm% m2)⟩),
       fun h0 hm' => hStep (BiPool.At pool st' ⋆ ArfSlot res) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he hl).2 h0 (by framecalc using m1),
-          (hP2 rc st' _ h01 hw he hl).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he hl).2 h0 (fperm% m1),
+          (hP2 rc st' _ h01 hw he hl).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inl ⟨st1, R, hwf1, hb1, hmR', fun rc st' m' h01 hw he hl => ⟨fun h1 hlb hm' =>
       hStep (BiPool.At pool st' ⋆ ArfAt st' res (.finite (v.toInt : Rat))) (1#64, ()) m'
-        (by framecalc using hm') (fun _ => hDA he)
+        (fperm% hm') (fun _ => hDA he)
         (fun mW' heq hdR' hd1' hd2' m1 m2 =>
           let ⟨l1, _⟩ := arfLimbsLe_of_both (v := .finite (v.toInt : Rat))
-            hdR' hd1' hd2' hwf.1
-            (by framecalc using m1 :
-              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1))
-            (by framecalc using m2 :
+            hdR' hd1' hd2' hwf.1 (fperm% m1 :
+              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1)) (fperm% m2 :
               (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R2)) (mW'.union cfg.mC2))
             (heq ▸ hlb)
-          ⟨(hP1 rc st' _ h01 hw he hl).1 h1 l1 (by framecalc using m1),
-           (hP2 rc st' _ h01 hw he).1 h1 (by framecalc using m2)⟩),
+          ⟨(hP1 rc st' _ h01 hw he hl).1 h1 l1 (fperm% m1),
+           (hP2 rc st' _ h01 hw he).1 h1 (fperm% m2)⟩),
       fun h0 hm' => hStep (BiPool.At pool st' ⋆ ArfSlot res) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he hl).2 h0 (by framecalc using m1),
-          (hP2 rc st' _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he hl).2 h0 (fperm% m1),
+          (hP2 rc st' _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inl ⟨st1, R, hwf1, hb2, hmR', fun rc st' m' h01 hw he hl => ⟨fun h1 hlb hm' =>
       hStep (BiPool.At pool st' ⋆ ArfAt st' res (.finite (v.toInt : Rat))) (1#64, ()) m'
-        (by framecalc using hm') (fun _ => hDA he)
+        (fperm% hm') (fun _ => hDA he)
         (fun mW' heq hdR' hd1' hd2' m1 m2 =>
           let ⟨_, l2⟩ := arfLimbsLe_of_both (v := .finite (v.toInt : Rat))
-            hdR' hd1' hd2' hwf.1
-            (by framecalc using m1 :
-              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1))
-            (by framecalc using m2 :
+            hdR' hd1' hd2' hwf.1 (fperm% m1 :
+              (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R1)) (mW'.union cfg.mC1)) (fperm% m2 :
               (ArfAt st' res _ ⋆ (BiPool.At pool st' ⋆ R2)) (mW'.union cfg.mC2))
             (heq ▸ hlb)
-          ⟨(hP1 rc st' _ h01 hw he).1 h1 (by framecalc using m1),
-           (hP2 rc st' _ h01 hw he hl).1 h1 l2 (by framecalc using m2)⟩),
+          ⟨(hP1 rc st' _ h01 hw he).1 h1 (fperm% m1),
+           (hP2 rc st' _ h01 hw he hl).1 h1 l2 (fperm% m2)⟩),
       fun h0 hm' => hStep (BiPool.At pool st' ⋆ ArfSlot res) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (by framecalc using m1),
-          (hP2 rc st' _ h01 hw he hl).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (fperm% m1),
+          (hP2 rc st' _ h01 hw he hl).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inr ⟨st1, R, hwf1, hmR', fun rc st' m' h01 hw he => ⟨fun h1 hm' =>
       hStep (BiPool.At pool st' ⋆ ArfAt st' res (.finite (v.toInt : Rat))) (1#64, ()) m'
-        (by framecalc using hm') (fun _ => hDA he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).1 h1 (by framecalc using m1),
-          (hP2 rc st' _ h01 hw he).1 h1 (by framecalc using m2)⟩),
+        (fperm% hm') (fun _ => hDA he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).1 h1 (fperm% m1),
+          (hP2 rc st' _ h01 hw he).1 h1 (fperm% m2)⟩),
       fun h0 hm' => hStep (BiPool.At pool st' ⋆ ArfSlot res) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (by framecalc using m1),
-          (hP2 rc st' _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (fperm% m1),
+          (hP2 rc st' _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
 
 public theorem roLift_arf_set_round_fmpz_err :
     Spec.Le (Spec.roLiftMask (arfSetRoundFmpzErrSpec.or arfSetRoundFmpzErrOomSpec)
@@ -1641,8 +1616,7 @@ public theorem roLift_arf_set_round_fmpz_err :
   obtain ⟨rfl, rfl⟩ := roNone_eq he; obtain ⟨rfl, rfl⟩ := roNone_eq hpr
   rcases hs1 with ⟨st1, z1, R1, hwf1, hd1', hb1, hm1, hP1⟩ | ⟨st1, z1, R1, hwf1, hd1', hm1, hP1⟩ <;>
   rcases hs2 with ⟨st2, z2, R2, hwf2, hd2', hb2, hm2, hP2⟩ | ⟨st2, z2, R2, hwf2, hd2', hm2, hP2⟩ <;>
-  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-     (by framecalc using hm1) (by framecalc using hm2); subst hst
+  (have hst := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst hst
    have hze := BigInt.Denotes.eq_unique hd1' hd2'; subst hze
    let D : BitVec 64 → Prop := fun k =>
      (biPoolDom pool st1.limbsPtr st1.scratchPtr st1.limbs.length st1.scratch.length k ∨
@@ -1656,71 +1630,67 @@ public theorem roLift_arf_set_round_fmpz_err :
      fun hE h => sep_dom (fun _ h1 => sep_dom (fun _ => biPoolAt_dom_ext hE)
        (fun _ => arfAt_dom) h1) (fun _ => magAt_dom) h
    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-     (by framecalc using hm1 : (((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ MagSlot err) ⋆ R1) _)
-     (by framecalc using hm2 : (((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ MagSlot err) ⋆ R2) _)
+     (fperm% hm1 : (((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ MagSlot err) ⋆ R1) _)
+     (fperm% hm2 : (((BiPool.At pool st1 ⋆ ArfSlot res) ⋆ MagSlot err) ⋆ R2) _)
      (fun _ => hDS (PoolState.Extends.refl st1)) (fun _ => hDS (PoolState.Extends.refl st1))
-   have hmR' : (BiPool.At pool st1 ⋆ ArfSlot res ⋆ MagSlot err ⋆ R) (mW.union cfg.mR) := by
-     framecalc using hmR)
+   have hmR' : (BiPool.At pool st1 ⋆ ArfSlot res ⋆ MagSlot err ⋆ R) (mW.union cfg.mR) := fperm% hmR)
   · refine Or.inl ⟨st1, z1, R, hwf1, hd1', hb1, hmR',
       fun rc st' vr er m' h01 hw he hl => ⟨fun h1 hc hlb hm' =>
         hStep ((BiPool.At pool st' ⋆ ArfAt st' res vr) ⋆ MagAt err er) (1#64, ()) m'
-          (by framecalc using hm') (fun _ => hDA he)
+          (fperm% hm') (fun _ => hDA he)
           (fun mW' heq hdR' hd1' hd2' m1 m2 =>
-            let ⟨l1, l2⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1
-              (by framecalc using m1 :
+            let ⟨l1, l2⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1 (fperm% m1 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R1)) (mW'.union cfg.mC1))
-              (by framecalc using m2 :
+              (fperm% m2 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R2)) (mW'.union cfg.mC2))
               (heq ▸ hlb)
-            ⟨(hP1 rc st' vr er _ h01 hw he hl).1 h1 hc l1 (by framecalc using m1),
-             (hP2 rc st' vr er _ h01 hw he hl).1 h1 hc l2 (by framecalc using m2)⟩),
+            ⟨(hP1 rc st' vr er _ h01 hw he hl).1 h1 hc l1 (fperm% m1),
+             (hP2 rc st' vr er _ h01 hw he hl).1 h1 hc l2 (fperm% m2)⟩),
       fun h0 hm' => hStep ((BiPool.At pool st' ⋆ ArfSlot res) ⋆ MagSlot err) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he hl).2 h0 (by framecalc using m1),
-          (hP2 rc st' vr er _ h01 hw he hl).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he hl).2 h0 (fperm% m1),
+          (hP2 rc st' vr er _ h01 hw he hl).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inl ⟨st1, z1, R, hwf1, hd1', hb1, hmR',
       fun rc st' vr er m' h01 hw he hl => ⟨fun h1 hc hlb hm' =>
         hStep ((BiPool.At pool st' ⋆ ArfAt st' res vr) ⋆ MagAt err er) (1#64, ()) m'
-          (by framecalc using hm') (fun _ => hDA he)
+          (fperm% hm') (fun _ => hDA he)
           (fun mW' heq hdR' hd1' hd2' m1 m2 =>
-            let ⟨l1, _⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1
-              (by framecalc using m1 :
+            let ⟨l1, _⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1 (fperm% m1 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R1)) (mW'.union cfg.mC1))
-              (by framecalc using m2 :
+              (fperm% m2 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R2)) (mW'.union cfg.mC2))
               (heq ▸ hlb)
-            ⟨(hP1 rc st' vr er _ h01 hw he hl).1 h1 hc l1 (by framecalc using m1),
-             (hP2 rc st' vr er _ h01 hw he).1 h1 hc (by framecalc using m2)⟩),
+            ⟨(hP1 rc st' vr er _ h01 hw he hl).1 h1 hc l1 (fperm% m1),
+             (hP2 rc st' vr er _ h01 hw he).1 h1 hc (fperm% m2)⟩),
       fun h0 hm' => hStep ((BiPool.At pool st' ⋆ ArfSlot res) ⋆ MagSlot err) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he hl).2 h0 (by framecalc using m1),
-          (hP2 rc st' vr er _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he hl).2 h0 (fperm% m1),
+          (hP2 rc st' vr er _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inl ⟨st1, z1, R, hwf1, hd1', hb2, hmR',
       fun rc st' vr er m' h01 hw he hl => ⟨fun h1 hc hlb hm' =>
         hStep ((BiPool.At pool st' ⋆ ArfAt st' res vr) ⋆ MagAt err er) (1#64, ()) m'
-          (by framecalc using hm') (fun _ => hDA he)
+          (fperm% hm') (fun _ => hDA he)
           (fun mW' heq hdR' hd1' hd2' m1 m2 =>
-            let ⟨_, l2⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1
-              (by framecalc using m1 :
+            let ⟨_, l2⟩ := arfLimbsLe_of_both (v := vr) hdR' hd1' hd2' hwf.1 (fperm% m1 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R1)) (mW'.union cfg.mC1))
-              (by framecalc using m2 :
+              (fperm% m2 :
                 (ArfAt st' res vr ⋆ (BiPool.At pool st' ⋆ MagAt err er ⋆ R2)) (mW'.union cfg.mC2))
               (heq ▸ hlb)
-            ⟨(hP1 rc st' vr er _ h01 hw he).1 h1 hc (by framecalc using m1),
-             (hP2 rc st' vr er _ h01 hw he hl).1 h1 hc l2 (by framecalc using m2)⟩),
+            ⟨(hP1 rc st' vr er _ h01 hw he).1 h1 hc (fperm% m1),
+             (hP2 rc st' vr er _ h01 hw he hl).1 h1 hc l2 (fperm% m2)⟩),
       fun h0 hm' => hStep ((BiPool.At pool st' ⋆ ArfSlot res) ⋆ MagSlot err) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).2 h0 (by framecalc using m1),
-          (hP2 rc st' vr er _ h01 hw he hl).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).2 h0 (fperm% m1),
+          (hP2 rc st' vr er _ h01 hw he hl).2 h0 (fperm% m2)⟩)⟩⟩
   · refine Or.inr ⟨st1, z1, R, hwf1, hd1', hmR', fun rc st' vr er m' h01 hw he => ⟨fun h1 hc hm' =>
       hStep ((BiPool.At pool st' ⋆ ArfAt st' res vr) ⋆ MagAt err er) (1#64, ()) m'
-        (by framecalc using hm') (fun _ => hDA he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).1 h1 hc (by framecalc using m1),
-          (hP2 rc st' vr er _ h01 hw he).1 h1 hc (by framecalc using m2)⟩),
+        (fperm% hm') (fun _ => hDA he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).1 h1 hc (fperm% m1),
+          (hP2 rc st' vr er _ h01 hw he).1 h1 hc (fperm% m2)⟩),
       fun h0 hm' => hStep ((BiPool.At pool st' ⋆ ArfSlot res) ⋆ MagSlot err) (0#64, ()) m'
-        (by framecalc using hm') (fun _ => hDS he)
-        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).2 h0 (by framecalc using m1),
-          (hP2 rc st' vr er _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+        (fperm% hm') (fun _ => hDS he)
+        (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr er _ h01 hw he).2 h0 (fperm% m1),
+          (hP2 rc st' vr er _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
 
 /-! ### 3D. `ArbFull` & `AcbFull` Leaf Bridges (`24` Functions) -/
 
@@ -1753,7 +1723,7 @@ private theorem arbUnaryPre_eq_both {mW mC1 mC2 : Mem 64} {st : PoolState} {res 
   unfold ArbUnaryPre at h1 h2; by_cases h : res = x
   · simp only [h, ↓reduceIte] at h1 h2; exact arbAt_eq_both hd1 hd2 h12 h1 h2
   · simp only [h, ↓reduceIte] at h1 h2
-    exact arbAt_eq_both hd1 hd2 h12 (by framecalc using h1) (by framecalc using h2)
+    exact arbAt_eq_both hd1 hd2 h12 (fperm% h1) (fperm% h2)
 
 public theorem roLift_arb_is_finite :
     Spec.Le (Spec.roLiftMask arbIsFiniteFullSpec (caAcbCalleeMask "arb_is_finite"))
@@ -1780,8 +1750,7 @@ public theorem roLift_arb_set_si :
     ⟨st2, R2, hwf2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp; obtain ⟨rfl, rfl⟩ := roNone_eq hr
   obtain ⟨rfl, rfl⟩ := roNone_eq hv
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   let D : BitVec 64 → Prop := fun k =>
     biPoolDom pool st1.limbsPtr st1.scratchPtr st1.limbs.length st1.scratch.length k ∨
       inByteIv res 40 k
@@ -1789,20 +1758,20 @@ public theorem roLift_arb_set_si :
       (BiPool.At pool st0 ⋆ ArbSlot res) m0 → ∀ k, k ∈ m0 ↔ D k :=
     fun hE h => sep_dom (fun _ => biPoolAt_dom_ext hE) (fun _ => arbSlot_dom) h
   obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ ArbSlot res) ⋆ R1) _)
-    (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ ArbSlot res) ⋆ R2) _)
+    (fperm% hm1 : ((BiPool.At pool st1 ⋆ ArbSlot res) ⋆ R1) _)
+    (fperm% hm2 : ((BiPool.At pool st1 ⋆ ArbSlot res) ⋆ R2) _)
     (fun _ => hDS (PoolState.Extends.refl st1)) (fun _ => hDS (PoolState.Extends.refl st1))
-  refine ⟨st1, R, hwf1, by framecalc using hmR, fun rc st' m' h01 hw he => ⟨fun h1 hm' =>
+  refine ⟨st1, R, hwf1, fperm% hmR, fun rc st' m' h01 hw he => ⟨fun h1 hm' =>
     hStep (BiPool.At pool st' ⋆ ArbAt st' res (.ball (RatBall.point (v.toInt : Rat))))
-      (1#64, ()) m' (by framecalc using hm')
+      (1#64, ()) m' (fperm% hm')
       (fun _ h => sep_dom (fun _ => biPoolAt_dom_ext he) (fun _ => arbAt_dom) h)
       (fun _ _ _ _ _ m1 m2 =>
-        ⟨(hP1 rc st' _ h01 hw he).1 h1 (by framecalc using m1),
-         (hP2 rc st' _ h01 hw he).1 h1 (by framecalc using m2)⟩),
+        ⟨(hP1 rc st' _ h01 hw he).1 h1 (fperm% m1),
+         (hP2 rc st' _ h01 hw he).1 h1 (fperm% m2)⟩),
     fun h0 hm' => hStep (BiPool.At pool st' ⋆ ArbSlot res) (0#64, ()) m'
-      (by framecalc using hm') (fun _ => hDS he)
-      (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (by framecalc using m1),
-        (hP2 rc st' _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+      (fperm% hm') (fun _ => hDS he)
+      (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' _ h01 hw he).2 h0 (fperm% m1),
+        (hP2 rc st' _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
 
 private theorem roLift_arb_ctx_un_core {cfg : RoCfg} (hwf : cfg.Wf) {mW : Mem 64}
     (hdR : mW.inter cfg.mR = ∅) (hd1 : mW.inter cfg.mC1 = ∅) (hd2 : mW.inter cfg.mC2 = ∅)
@@ -1832,27 +1801,25 @@ private theorem roLift_arb_ctx_un_core {cfg : RoCfg} (hwf : cfg.Wf) {mW : Mem 64
         (∀ m2', (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ ArbSlot res ⋆
           ArbUnaryRest st' res x vx1 ⋆ R2) m2' → P2 (0#64, ()) m2') → Q (0#64, ()) m') := by
   obtain ⟨rfl, rfl, rfl, rfl⟩ := arbCtxPtrs_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2)
-  have hvx := arbUnaryPre_eq_both hd1 hd2 hwf.1 (by framecalc using hm1) (by framecalc using hm2)
+    (fperm% hm1) (fperm% hm2)
+  have hvx := arbUnaryPre_eq_both hd1 hd2 hwf.1 (fperm% hm1) (fperm% hm2)
   subst hvx
-  obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 :
-      ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbUnaryPre st1 res x vx1) ⋆ R1) _)
-    (by framecalc using hm2 :
+  obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ (fperm% hm1 :
+      ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbUnaryPre st1 res x vx1) ⋆ R1) _) (fperm% hm2 :
       ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbUnaryPre st1 res x vx1) ⋆ R2) _)
     (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom) (fun _ => arbUnaryPre_dom) h)
     (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom) (fun _ => arbUnaryPre_dom) h)
-  refine ⟨rfl, rfl, rfl, rfl, rfl, R, by framecalc using hmR,
+  refine ⟨rfl, rfl, rfl, rfl, rfl, R, fperm% hmR,
     fun st' vr m' he hm' hP1 hP2 =>
       hStep (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ (ArbAt st' res vr ⋆ ArbUnaryRest st' res x vx1))
-        (1#64, ()) m' (by framecalc using hm')
+        (1#64, ()) m' (fperm% hm')
         (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom_ext he) (fun _ => arbUnaryPost_dom) h)
-        (fun _ _ _ _ _ m1 m2 => ⟨hP1 _ (by framecalc using m1), hP2 _ (by framecalc using m2)⟩),
+        (fun _ _ _ _ _ m1 m2 => ⟨hP1 _ (fperm% m1), hP2 _ (fperm% m2)⟩),
     fun st' m' he hm' hP1 hP2 =>
       hStep (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ (ArbSlot res ⋆ ArbUnaryRest st' res x vx1))
-        (0#64, ()) m' (by framecalc using hm')
+        (0#64, ()) m' (fperm% hm')
         (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom_ext he) (fun _ => arbUnaryFail_dom) h)
-        (fun _ _ _ _ _ m1 m2 => ⟨hP1 _ (by framecalc using m1), hP2 _ (by framecalc using m2)⟩)⟩
+        (fun _ _ _ _ _ m1 m2 => ⟨hP1 _ (fperm% m1), hP2 _ (fperm% m2)⟩)⟩
 
 public theorem roLift_arb_set_round :
     Spec.Le (Spec.roLiftMask arbSetRoundFullSpec (caAcbCalleeMask "arb_set_round"))
@@ -1931,26 +1898,25 @@ public theorem roLift_arb_const_full (B : Nat) (c : CReal) :
   obtain ⟨rfl, rfl⟩ := roNone_eq hc; obtain ⟨rfl, rfl⟩ := roNone_eq hr
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
   obtain ⟨rfl, rfl, rfl, rfl⟩ := arbCtxPtrs_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2)
+    (fperm% hm1) (fperm% hm2)
   obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-    (by framecalc using hm1 : ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbSlot res) ⋆ R1) _)
-    (by framecalc using hm2 : ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbSlot res) ⋆ R2) _)
+    (fperm% hm1 : ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbSlot res) ⋆ R1) _)
+    (fperm% hm2 : ((ArbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ ArbSlot res) ⋆ R2) _)
     (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom) (fun _ => arbSlot_dom) h)
     (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom) (fun _ => arbSlot_dom) h)
-  refine ⟨pool1, scr1, st1, cap1, R, hwf1, hB1, by framecalc using hmR,
+  refine ⟨pool1, scr1, st1, cap1, R, hwf1, hB1, fperm% hmR,
     fun rc st' vr m' h01 hw he => ⟨fun h1 hc hm' =>
-      hStep (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ ArbAt st' res vr) (1#64, ()) m'
-        (by framecalc using hm')
+      hStep (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ ArbAt st' res vr) (1#64, ()) m' (fperm% hm')
         (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom_ext he) (fun _ => arbAt_dom) h)
         (fun _ _ _ _ _ m1 m2 =>
-          ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hc (by framecalc using m1),
-           (hP2 rc st' vr _ h01 hw he).1 h1 hc (by framecalc using m2)⟩),
+          ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hc (fperm% m1),
+           (hP2 rc st' vr _ h01 hw he).1 h1 hc (fperm% m2)⟩),
       fun h0 hm' => hStep (ArbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ ArbSlot res) (0#64, ()) m'
-        (by framecalc using hm')
+        (fperm% hm')
         (fun _ h => sep_dom (fun _ => arbCtxPtrs_dom_ext he) (fun _ => arbSlot_dom) h)
         (fun _ _ _ _ _ m1 m2 =>
-          ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (by framecalc using m1),
-           (hP2 rc st' vr _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+          ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (fperm% m1),
+           (hP2 rc st' vr _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
 
 public theorem roLift_arb_is_zero :
     Spec.Le (Spec.roLiftMask arbIsZeroFullSpec (caAcbCalleeMask "arb_is_zero"))
@@ -1979,8 +1945,7 @@ private theorem roLift_arb_pool_reads {P : ArbVal → BitVec 64 → Prop} {S : S
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hx, _⟩, ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩,
     ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, hvEq⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -1995,8 +1960,7 @@ public theorem roLift_arb_contains_zero :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hx, _⟩, ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩,
     ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, hvEq⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -2011,8 +1975,7 @@ public theorem roLift_arb_is_positive :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hx, _⟩, ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩,
     ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, hvEq⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -2027,8 +1990,7 @@ public theorem roLift_arb_is_negative :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hx, _⟩, ⟨st1, vx1, R1, hwf1, hr1, hm1, hP1⟩,
     ⟨st2, vx2, R2, hwf2, hr2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrR, _, _, hvEq⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hx hr1 hr2
   have := hvEq rfl; subst this
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -2043,8 +2005,7 @@ public theorem roLift_arb_cmp_prec :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hx, hy, _⟩, ⟨st1, vx1, vy1, R1, hwf1, hrx1, hry1, hm1, hP1⟩,
     ⟨st2, vx2, vy2, R2, hwf2, hrx2, hry2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨hrxR, _, _, _⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hx hrx1 hrx2
   obtain ⟨hryR, _, _, _⟩ := arbReads_ro_arg hwf hdR hd1 hd2 hy hry1 hry2
   obtain ⟨R, hmR, _⟩ := roLift_sep_ext hwf hdR hd1 hd2 hQ (fun _ => biPoolAt_dom)
@@ -2118,25 +2079,23 @@ public theorem roLift_acb_contains_zero :
     hwf, rfl, hdR, hd1, hd2, ⟨hp, hz, _⟩, ⟨st1, vz1, R1, hwf1, hm1, hP1⟩,
     ⟨st2, vz2, R2, hwf2, hm2, hP2⟩, hQ, _⟩
   obtain ⟨rfl, rfl⟩ := roNone_eq hp
-  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2
-    (by framecalc using hm1) (by framecalc using hm2); subst this
+  have := biPoolAt_eq_both hd1 hd2 hwf.1 hwf1 hwf2 (fperm% hm1) (fperm% hm2); subst this
   obtain ⟨⟨mSub, hsub, hAtZ, hdomZ⟩, _, _, _, hvEq⟩ := acbAt_ro_arg hwf hdR hd1 hd2 hz
-    (by framecalc using hm1) (by framecalc using hm2)
+    (fperm% hm1) (fperm% hm2)
   have := hvEq rfl; subst this
   rcases hz with ⟨hz1, hz2⟩ | ⟨sz, e, hsz, heMem, hle, hp1, hp2, hpR⟩
   · subst z1; subst z2
     obtain ⟨R, hmR, _⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-      (by framecalc using hm1 : ((BiPool.At pool st1 ⋆ AcbAt st1 z vz1) ⋆ R1) _)
-      (by framecalc using hm2 : ((BiPool.At pool st1 ⋆ AcbAt st1 z vz1) ⋆ R2) _)
+      (fperm% hm1 : ((BiPool.At pool st1 ⋆ AcbAt st1 z vz1) ⋆ R1) _)
+      (fperm% hm2 : ((BiPool.At pool st1 ⋆ AcbAt st1 z vz1) ⋆ R2) _)
       (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => acbAt_dom) h)
       (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => acbAt_dom) h)
-    exact ⟨st1, vz1, R, hwf1, by framecalc using hmR,
+    exact ⟨st1, vz1, R, hwf1, fperm% hmR,
       fun rc h01 hcz => hQ (rc, ()) mW hdR hd1 hd2 (hP1 rc h01 hcz) (hP2 rc h01 hcz)⟩
   · cases Option.some.inj hsz; subst hp1; subst hp2; subst hpR
     obtain ⟨mP, mW_rest, huW, hdPW, _, hPAt, _, _, _, _, _⟩ :=
       roLift_sep_split hdR hd1 hd2 hwf.1 (fun _ => biPoolAt_dom) (fun _ => biPoolAt_dom)
-        (by framecalc using hm1 : (BiPool.At pool st1 ⋆ _) _)
-        (by framecalc using hm2 : (BiPool.At pool st1 ⋆ _) _)
+        (fperm% hm1 : (BiPool.At pool st1 ⋆ _) _) (fperm% hm2 : (BiPool.At pool st1 ⋆ _) _)
     have hsubMR : memSub mSub cfg.mR := fun k v hk => by
       obtain ⟨j, hj, rfl⟩ := (hdomZ k).mp (mem_iff_isSome_getElem?.mpr (by rw [hk]; rfl))
       have hwfj := hwf.2 e heMem j (by omega)
@@ -2148,14 +2107,14 @@ public theorem roLift_acb_contains_zero :
         (mW.union cfg.mR) := sep_iff.mpr ⟨mW, cfg.mR, rfl, hdR,
       sep_iff.mpr ⟨mP, mW_rest, huW, hdPW, hPAt, rfl⟩,
       sep_iff.mpr ⟨mSub, mR_rest, huR, hdZR, hAtZ, rfl⟩⟩
-    exact ⟨st1, vz1, Eq mW_rest ⋆ Eq mR_rest, hwf1, by framecalc using h12,
+    exact ⟨st1, vz1, Eq mW_rest ⋆ Eq mR_rest, hwf1, fperm% h12,
       fun rc h01 hcz => hQ (rc, ()) mW hdR hd1 hd2 (hP1 rc h01 hcz) (hP2 rc h01 hcz)⟩
 
 public theorem acbSlot_ne_acbAt {st : PoolState} {p q : BitVec 64} {v : AcbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (AcbSlot p ⋆ AcbAt st q v ⋆ R) m) : p ≠ q := by
   intro heq; subst heq
   obtain ⟨m12, _, _, _, h12, _⟩ :=
-    sep_iff.mp (by framecalc using hm : ((AcbSlot p ⋆ AcbAt st p v) ⋆ R) m)
+    sep_iff.mp (fperm% hm : ((AcbSlot p ⋆ AcbAt st p v) ⋆ R) m)
   obtain ⟨m1, m2, _, hd12, h1, h2⟩ := sep_iff.mp h12
   exact not_mem_of_inter_empty hd12 ((acbSlot_dom h1 p).mpr ⟨0, by decide, by simp⟩)
     ((acbAt_dom h2 p).mpr ⟨0, by decide, by simp⟩)
@@ -2172,8 +2131,8 @@ public theorem roLift_acb_set_round :
   rcases hs2 with ⟨pool2, scr2, cap2, st2, vz2, R2, hwf2, hc2, hp2, hf2, hm2, hP2⟩ |
     ⟨pool2, scr2, cap2, st2, vz2, R2, heq2, hwf2, hc2, hp2, hf2, hm2, hP2⟩
   · obtain ⟨rfl, rfl, rfl, rfl⟩ := acbCtxPtrs_eq_both hd1 hd2 hwf.1 hwf1 hwf2 hc1 hc2
-      (by framecalc using hm1) (by framecalc using hm2)
-    have hvz := acbAt_eq_both hd1 hd2 hwf.1 (by framecalc using hm1) (by framecalc using hm2)
+      (fperm% hm1) (fperm% hm2)
+    have hvz := acbAt_eq_both hd1 hd2 hwf.1 (fperm% hm1) (fperm% hm2)
     subst hvz
     have hDS : ∀ {st0 : PoolState} {m0 : Mem 64}, st1.Extends st0 →
         ((AcbCtxPtrs ctx pool1 st0 scr1 cap1 ⋆ AcbSlot res) ⋆ AcbAt st0 z vz1) m0 →
@@ -2181,34 +2140,33 @@ public theorem roLift_acb_set_round :
           st1.scratch.length k ∨ inByteIv res 80 k) ∨ inByteIv z 80 k :=
       fun hE h => sep_dom (fun _ h1 => sep_dom (fun _ => acbCtxPtrs_dom_ext hE)
         (fun _ => acbSlot_dom) h1) (fun _ => acbAt_dom) h
-    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-      (by framecalc using hm1 :
+    obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ (fperm% hm1 :
         (((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbSlot res) ⋆ AcbAt st1 z vz1) ⋆ R1) _)
-      (by framecalc using hm2 :
+      (fperm% hm2 :
         (((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbSlot res) ⋆ AcbAt st1 z vz1) ⋆ R2) _)
       (fun _ => hDS (PoolState.Extends.refl st1)) (fun _ => hDS (PoolState.Extends.refl st1))
-    refine Or.inl ⟨pool1, scr1, cap1, st1, vz1, R, hwf1, hc1, hp1, hf1, by framecalc using hmR,
+    refine Or.inl ⟨pool1, scr1, cap1, st1, vz1, R, hwf1, hc1, hp1, hf1, fperm% hmR,
       fun rc st' vr m' h01 hw he => ⟨fun h1 hinc hm' =>
         hStep ((AcbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ AcbAt st' res vr) ⋆ AcbAt st' z vz1)
-          (1#64, ()) m' (by framecalc using hm')
+          (1#64, ()) m' (fperm% hm')
           (fun _ h => sep_dom (fun _ h1 => sep_dom (fun _ => acbCtxPtrs_dom_ext he)
             (fun _ => acbAt_dom) h1) (fun _ => acbAt_dom) h)
-          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hinc (by framecalc using m1),
-            (hP2 rc st' vr _ h01 hw he).1 h1 hinc (by framecalc using m2)⟩),
+          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hinc (fperm% m1),
+            (hP2 rc st' vr _ h01 hw he).1 h1 hinc (fperm% m2)⟩),
         fun h0 hm' => hStep ((AcbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ AcbSlot res) ⋆ AcbAt st' z vz1)
-          (0#64, ()) m' (by framecalc using hm') (fun _ => hDS he)
-          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (by framecalc using m1),
-            (hP2 rc st' vr _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
-  · exact absurd heq2 (acbSlot_ne_acbAt (by framecalc using hm1 :
+          (0#64, ()) m' (fperm% hm') (fun _ => hDS he)
+          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (fperm% m1),
+            (hP2 rc st' vr _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
+  · exact absurd heq2 (acbSlot_ne_acbAt (fperm% hm1 :
       (AcbSlot res ⋆ AcbAt st1 z vz1 ⋆ (AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ R1))
         (mW.union cfg.mC1)))
-  · exact absurd heq1 (acbSlot_ne_acbAt (by framecalc using hm2 :
+  · exact absurd heq1 (acbSlot_ne_acbAt (fperm% hm2 :
       (AcbSlot res ⋆ AcbAt st2 z vz2 ⋆ (AcbCtxPtrs ctx pool2 st2 scr2 cap2 ⋆ R2))
         (mW.union cfg.mC2)))
   · subst heq1
     obtain ⟨rfl, rfl, rfl, rfl⟩ := acbCtxPtrs_eq_both hd1 hd2 hwf.1 hwf1 hwf2 hc1 hc2
-      (by framecalc using hm1) (by framecalc using hm2)
-    have hvz := acbAt_eq_both hd1 hd2 hwf.1 (by framecalc using hm1) (by framecalc using hm2)
+      (fperm% hm1) (fperm% hm2)
+    have hvz := acbAt_eq_both hd1 hd2 hwf.1 (fperm% hm1) (fperm% hm2)
     subst hvz
     have hDA : ∀ {st0 : PoolState} {v0 : AcbVal} {m0 : Mem 64}, st1.Extends st0 →
         (AcbCtxPtrs ctx pool1 st0 scr1 cap1 ⋆ AcbAt st0 res v0) m0 →
@@ -2216,21 +2174,21 @@ public theorem roLift_acb_set_round :
           st1.scratch.length k ∨ inByteIv res 80 k :=
       fun hE h => sep_dom (fun _ => acbCtxPtrs_dom_ext hE) (fun _ => acbAt_dom) h
     obtain ⟨R, hmR, hStep⟩ := roLift_sep_ext2 hwf hdR hd1 hd2 hQ
-      (by framecalc using hm1 : ((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbAt st1 res vz1) ⋆ R1) _)
-      (by framecalc using hm2 : ((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbAt st1 res vz1) ⋆ R2) _)
+      (fperm% hm1 : ((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbAt st1 res vz1) ⋆ R1) _)
+      (fperm% hm2 : ((AcbCtxPtrs ctx pool1 st1 scr1 cap1 ⋆ AcbAt st1 res vz1) ⋆ R2) _)
       (fun _ => hDA (PoolState.Extends.refl st1)) (fun _ => hDA (PoolState.Extends.refl st1))
-    refine Or.inr ⟨pool1, scr1, cap1, st1, vz1, R, rfl, hwf1, hc1, hp1, hf1, by framecalc using hmR,
+    refine Or.inr ⟨pool1, scr1, cap1, st1, vz1, R, rfl, hwf1, hc1, hp1, hf1, fperm% hmR,
       fun rc st' vr m' h01 hw he => ⟨fun h1 hinc hm' =>
         hStep (AcbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ AcbAt st' res vr) (1#64, ()) m'
-          (by framecalc using hm') (fun _ => hDA he)
-          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hinc (by framecalc using m1),
-            (hP2 rc st' vr _ h01 hw he).1 h1 hinc (by framecalc using m2)⟩),
+          (fperm% hm') (fun _ => hDA he)
+          (fun _ _ _ _ _ m1 m2 => ⟨(hP1 rc st' vr _ h01 hw he).1 h1 hinc (fperm% m1),
+            (hP2 rc st' vr _ h01 hw he).1 h1 hinc (fperm% m2)⟩),
         fun h0 hm' => hStep (AcbCtxPtrs ctx pool1 st' scr1 cap1 ⋆ AcbSlot res) (0#64, ()) m'
-          (by framecalc using hm')
+          (fperm% hm')
           (fun _ h => sep_dom (fun _ => acbCtxPtrs_dom_ext he) (fun _ => acbSlot_dom) h)
           (fun _ _ _ _ _ m1 m2 =>
-            ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (by framecalc using m1),
-             (hP2 rc st' vr _ h01 hw he).2 h0 (by framecalc using m2)⟩)⟩⟩
+            ⟨(hP1 rc st' vr _ h01 hw he).2 h0 (fperm% m1),
+             (hP2 rc st' vr _ h01 hw he).2 h0 (fperm% m2)⟩)⟩⟩
 
 
 end LeanQbe.T.Examples.Flint.Proofs
