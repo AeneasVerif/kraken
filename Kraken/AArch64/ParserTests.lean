@@ -1824,6 +1824,20 @@ theorem test_aarch64_syntax_cat :
       ret
   ⸩ = elabAArch64% "main:\n  add x0, x0, #1\n  ret" := rfl
 
+-- Tabs, as in compiler output, are whitespace: before a mnemonic, after it, and after a label.
+theorem test_aarch64_tabs :
+  ⸨prog|
+    main:
+      add x0, x0, #1
+    done:
+      ret
+  ⸩ = elabAArch64% "main:\n\tadd\tx0,\tx0, #1\ndone:\tret\t// comment" := rfl
+
+-- Tabs in the literals of antiquotations are kept.
+theorem test_aarch64_tabs_antiquot :
+    elabAArch64% "❰Kraken.Directive.label \"a\tb\"❱\n\tret" =
+      [Kraken.Directive.label "a\tb", ⸨dir| ret ⸩] := rfl
+
 /-- info: ⸨dir| add x0, x0, #1 ⸩ : Kraken.Directive Instr ConstExpr -/
 #guard_msgs in
 #check ⸨dir| add x0, x0, #1 ⸩

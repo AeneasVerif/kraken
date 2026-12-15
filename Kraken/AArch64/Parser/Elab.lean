@@ -1742,9 +1742,10 @@ private def replaceAArch64Comments (input : String) : String :=
     if code.startsWith "#" then (line.take (line.length - code.length)).toString ++ "--" ++ (code.drop 1).toString
     else line
 
-/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`. -/
+/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`.
+    Tabs are read as spaces (see `replaceTabs`). -/
 public def elabAArch64 (input : String) : TermElabM Expr :=
-  elabCategory `aarch64_prog elabProgram (replaceAArch64Comments input)
+  elabCategory `aarch64_prog elabProgram (replaceTabs (replaceAArch64Comments input))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨mem|`, `⸨reg|`, `⸨const|`, `⸨cc|`)
