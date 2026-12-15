@@ -955,8 +955,37 @@ public section
     (base : BitVec 32) (len : Nat) : Prop :=
   base.toNat + len ≤ sp.toNat - stackBytes ∨ sp.toNat ≤ base.toNat
 
-/-- Canonical `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` (matching `PC_SHA512_FINALIZE`
-at `0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce` in `bao1x-boot0.img`):
+/-- `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` parameterized by arbitrary `4`-byte
+internal alignment padding `pad1` (`28..31`) and `7`-byte trailing alignment padding `pad2`
+(`161..167`), kept `rfl`-identical to `CombohashDriver.sha512HasherStateBytesWithPad`.
+Matches real POR executions of `v0.10.0` `bao1x-boot0.img`, where `validate_image`
+(`0x6000_af78..0x6000_afa4`) writes only `0..27` and calls `memset(hasherPtr + 32, 0, 129)`
+covering `32..160`, leaving the `11` Rust `#[repr(Rust)]` padding bytes untouched and unread by
+`PC_SHA512_FINALIZE` (`0x6000_6d02`). -/
+@[expose] def sha512HasherStateBytesWithPad (payload pad1 pad2 : List UInt8) : List UInt8 :=
+  let blocks := payload.length / 128
+  let rem := payload.length % 128
+  let tail := payload.drop (128 * blocks)
+  let u32LE (w : BitVec 32) : List UInt8 :=
+    [ UInt8.ofBitVec (w.setWidth 8),
+      UInt8.ofBitVec ((w >>> 8).setWidth 8),
+      UInt8.ofBitVec ((w >>> 16).setWidth 8),
+      UInt8.ofBitVec ((w >>> 24).setWidth 8) ]
+  let u128LE (n : Nat) : List UInt8 :=
+    (List.range 16).map fun i => UInt8.ofNat ((n >>> (8 * i)) % 256)
+  u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++
+  u32LE 16#32 ++
+  u128LE blocks ++
+  u32LE HW_COMBOHASH_BASE ++
+  pad1 ++
+  tail ++ List.replicate (128 - rem) 0 ++
+  [UInt8.ofNat rem] ++
+  pad2
+
+/-- Canonical zero-padded `168`-byte SRAM layout of `bao1x_hal::sha512::Sha512` (matching
+`PC_SHA512_FINALIZE` at `0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce` in
+`bao1x-boot0.img`, `rfl`-identical to
+`sha512HasherStateBytesWithPad payload (List.replicate 4 0) (List.replicate 7 0)`):
 - `0..3`: `digest_ptr = HW_SEG_LKEY_MEM + 0x600#32` (`0x4002_0600`, 4 B LE)
 - `4..7`: `digest_len = 16#32` (4 B LE)
 - `8..23`: `block_len = payload.length / 128` (`u128`, 16 B LE)
@@ -969,11 +998,8 @@ at `0x6000_6d02` and `validate_image` at `0x6000_af70..0x6000_b0ce` in `bao1x-bo
 
 **Rust ABI padding note:** Under Rust's `#[repr(Rust)]` layout on RV32, the `4`-byte internal
 padding gap (`28..31`) and `7`-byte trailing padding gap (`161..167`) are uninitialized /
-indeterminate: `validate_image` (`0x6000_af78..0x6000_afa4`) writes only `0..27` and calls
-`memset(hasherPtr + 32, 0, 129)` covering `32..160`, and `PC_SHA512_FINALIZE` (`0x6000_6d02`)
-never reads or writes bytes `28..31` or `161..167`. Zero-filling those `11` padding bytes here
-is a canonical representation choice (kept `rfl`-identical to
-`CombohashDriver.sha512HasherStateBytes`), not a Rust ABI zero-initialization guarantee. -/
+indeterminate; `Sha512HasherHolds` existentially quantifies over arbitrary `(pad1, pad2)` via
+`sha512HasherStateBytesWithPad`. -/
 @[expose] def sha512HasherStateBytes (payload : List UInt8) : List UInt8 :=
   let blocks := payload.length / 128
   let rem := payload.length % 128
@@ -1118,7 +1144,9 @@ ascending `+0..+60` word order (`CombohashDigestSegmentAsc`). -/
 
 /-- Prefix-faithful state & MMIO-log predicate for the `168`-byte `bao1x_hal::sha512::Sha512`
 hasher struct at `hasherPtr` in `dmem` after absorbing `payload`:
-1. `dmem` holds the `168`-byte `Sha512` tail/counter struct (`sha512HasherStateBytes`),
+1. `dmem` holds the `168`-byte `Sha512` tail/counter struct (`sha512HasherStateBytesWithPad`)
+   for some arbitrary Rust `#[repr(Rust)]` struct-padding bytes `pad1` (`4` B at `28..31`) and
+   `pad2` (`7` B at `161..167`),
 2. `log` records the `COMBOHASH.SFR_OPT2 := 4` (`HW_COMBOHASH_BASE + 0x14#32`,
    `CR_OPT_IFSTART = 1` at `0x6000_af70..0x6000_af76`) hardware SHA-512 IV reset anchored
    chronologically before the exact ordered M0 `COMBOHASH` SHA-512 block writes for all
@@ -1126,7 +1154,8 @@ hasher struct at `hasherPtr` in `dmem` after absorbing `payload`:
    when `payload.length < 128`). -/
 @[expose] def Sha512HasherHolds (log : List (MmioEvent 32)) (dmem : Mem 32)
     (hasherPtr : BitVec 32) (payload : List UInt8) : Prop :=
-  MemBytesAt dmem hasherPtr (sha512HasherStateBytes payload) ∧
+  (∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+    MemBytesAt dmem hasherPtr (sha512HasherStateBytesWithPad payload pad1 pad2)) ∧
   HasOrderedMmio log
     (MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ::
       combohashPrefixWrites (payload.take (128 * (payload.length / 128))))
@@ -1527,14 +1556,55 @@ private theorem disjointFromStack_add_above {sp sp0 off : BitVec 32} {stackBytes
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   omega
 
-/-- Exact byte length (`168`) of `sha512HasherStateBytes payload` for every `payload`. -/
-private theorem sha512HasherStateBytes_length (payload : List UInt8) :
-    (sha512HasherStateBytes payload).length = 168 := by
-  unfold sha512HasherStateBytes
+/-- Exact byte length (`168`) of `sha512HasherStateBytesWithPad payload pad1 pad2`. -/
+private theorem sha512HasherStateBytesWithPad_length (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) (hp2 : pad2.length = 7) :
+    (sha512HasherStateBytesWithPad payload pad1 pad2).length = 168 := by
+  unfold sha512HasherStateBytesWithPad
   dsimp only
   simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
-    List.length_range, List.length_replicate, List.length_drop]
+    List.length_range, List.length_replicate, List.length_drop, hp1, hp2]
   omega
+
+/-- Exact byte length (`168`) of `sha512HasherStateBytes payload` for every `payload`. -/
+private theorem sha512HasherStateBytes_length (payload : List UInt8) :
+    (sha512HasherStateBytes payload).length = 168 :=
+  sha512HasherStateBytesWithPad_length payload (List.replicate 4 0) (List.replicate 7 0)
+    List.length_replicate List.length_replicate
+
+private theorem memBytesAt_At_self (bs : List UInt8) (base : BitVec 32)
+    (hLen : bs.length ≤ 2 ^ 32) : MemBytesAt (bs.At base) base bs := by
+  intro i hi
+  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
+  simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
+    id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind]
+  have hGet : (bs.At base).get? (base + BitVec.ofNat 32 i) = some bs[i] := by
+    rw [get?_At_idx bs base i (by omega) hLen, List.getElem?_eq_getElem hi]
+  rw [hGet]
+  simp only [Option.bind_some, Option.map_some, Option.some.injEq]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+  simp only [Int.ofBytes, List.foldr_cons, List.foldr_nil]
+  omega
+
+private theorem sha512HasherStateBytesWithPad_getD_28 (payload pad1 pad2 : List UInt8)
+    (hp1 : pad1.length = 4) :
+    (sha512HasherStateBytesWithPad payload pad1 pad2).getD 28 0 = pad1.getD 0 0 := by
+  unfold sha512HasherStateBytesWithPad
+  dsimp only
+  let u32LE (w : BitVec 32) : List UInt8 :=
+    [ UInt8.ofBitVec (w.setWidth 8), UInt8.ofBitVec ((w >>> 8).setWidth 8),
+      UInt8.ofBitVec ((w >>> 16).setWidth 8), UInt8.ofBitVec ((w >>> 24).setWidth 8) ]
+  let u128LE (n : Nat) : List UInt8 :=
+    (List.range 16).map fun i => UInt8.ofNat ((n >>> (8 * i)) % 256)
+  let pfx := u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++ u32LE 16#32 ++
+    u128LE (payload.length / 128) ++ u32LE HW_COMBOHASH_BASE
+  have hPfx : pfx.length = 28 := by simp [pfx, u32LE, u128LE]
+  change (pfx ++ pad1 ++ payload.drop (128 * (payload.length / 128)) ++
+    List.replicate (128 - payload.length % 128) 0 ++ [UInt8.ofNat (payload.length % 128)] ++
+    pad2).getD 28 0 = pad1.getD 0 0
+  simp only [List.append_assoc, List.getD_eq_getElem?_getD]
+  rw [List.getElem?_append_right (by omega), hPfx, Nat.sub_self,
+    List.getElem?_append_left (by omega)]
 
 private theorem hasOrderedMmio_reverse_self :
     ∀ evs : List (MmioEvent 32), HasOrderedMmio evs.reverse evs
@@ -1556,19 +1626,49 @@ theorem sha512HasherHolds_nonvacuous (hasherPtr : BitVec 32) (payload : List UIn
   have hLen : bs.length = 168 := sha512HasherStateBytes_length payload
   refine ⟨(MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ::
       combohashPrefixWrites (payload.take (128 * (payload.length / 128)))).reverse,
-    bs.At hasherPtr, ?_, hasOrderedMmio_reverse_self _⟩
-  change MemBytesAt (bs.At hasherPtr) hasherPtr bs
-  intro i hi
-  rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
-  simp only [List.range_one, List.map_cons, List.map_nil, BitVec.add_zero, List.mapM_cons,
-    id_eq, List.mapM_nil, Option.pure_def, Option.bind_eq_bind]
-  have hGet : (bs.At hasherPtr).get? (hasherPtr + BitVec.ofNat 32 i) = some bs[i] := by
-    rw [get?_At_idx bs hasherPtr i (by omega) (by omega), List.getElem?_eq_getElem hi]
-  rw [hGet]
-  simp only [Option.bind_some, Option.map_some, Option.some.injEq]
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
-  simp only [Int.ofBytes, List.foldr_cons, List.foldr_nil]
-  omega
+    bs.At hasherPtr,
+    ⟨List.replicate 4 0, List.replicate 7 0, List.length_replicate, List.length_replicate,
+      memBytesAt_At_self bs hasherPtr (by omega)⟩,
+    hasOrderedMmio_reverse_self _⟩
+
+/-- **Non-Zero Struct-Padding Non-Vacuity Regression Lemma
+(`sha512HasherHolds_nonzero_pad_nonvacuous`):**
+Witnesses `Sha512HasherHolds` directly on the exact non-zero padding bytes left on stack by prior
+`early_init` / `Coreuser::set` frames in a real POR boot of `v0.10.0` `bao1x-boot0.img`
+(`pad1 = [0x02, 0, 0, 0]` at `28..31`, `pad2 = [0xf6, 0x1f, 0x61, 0, 0, 0, 0]` at `161..167`),
+proving both that `Sha512HasherHolds` accepts it and that strict zero-padded
+`sha512HasherStateBytes payload` rejects it at byte `28`. -/
+theorem sha512HasherHolds_nonzero_pad_nonvacuous (hasherPtr : BitVec 32)
+    (payload : List UInt8) (_hNoWrap : hasherPtr.toNat + 168 ≤ 2 ^ 32) :
+    let pad1 : List UInt8 := [0x02, 0, 0, 0]
+    let pad2 : List UInt8 := [0xf6, 0x1f, 0x61, 0, 0, 0, 0]
+    let bs := sha512HasherStateBytesWithPad payload pad1 pad2
+    ∃ (log : List (MmioEvent 32)),
+      Sha512HasherHolds log (bs.At hasherPtr) hasherPtr payload ∧
+      MemBytesAt (bs.At hasherPtr) hasherPtr bs ∧
+      ¬ MemBytesAt (bs.At hasherPtr) hasherPtr (sha512HasherStateBytes payload) := by
+  intro pad1 pad2 bs
+  have hp1 : pad1.length = 4 := rfl
+  have hp2 : pad2.length = 7 := rfl
+  have hLen : bs.length = 168 := sha512HasherStateBytesWithPad_length payload pad1 pad2 hp1 hp2
+  have hMemBs : MemBytesAt (bs.At hasherPtr) hasherPtr bs :=
+    memBytesAt_At_self bs hasherPtr (by omega)
+  refine ⟨(MmioEvent.write (HW_COMBOHASH_BASE + 0x14#32) 4#32 32 ::
+      combohashPrefixWrites (payload.take (128 * (payload.length / 128)))).reverse,
+    ⟨⟨pad1, pad2, hp1, hp2, hMemBs⟩, hasOrderedMmio_reverse_self _⟩, hMemBs, ?_⟩
+  intro hZero
+  have h1 := hMemBs 28 (by omega)
+  have h2 := hZero 28 (by rw [sha512HasherStateBytes_length payload]; omega)
+  have hEq : ((bs.getD 28 0).toNat : Int) =
+      (((sha512HasherStateBytes payload).getD 28 0).toNat : Int) :=
+    Option.some.inj (h1.symm.trans h2)
+  have hBs28 : bs.getD 28 0 = 0x02 :=
+    sha512HasherStateBytesWithPad_getD_28 payload pad1 pad2 hp1
+  have hZ28 : (sha512HasherStateBytes payload).getD 28 0 = 0 :=
+    sha512HasherStateBytesWithPad_getD_28 payload (List.replicate 4 0) (List.replicate 7 0)
+      List.length_replicate
+  rw [hBs28, hZ28] at hEq
+  exact absurd hEq (by decide)
 
 /-- Regression guard: an empty MMIO log never satisfies `Sha512HasherHolds`, even for
 `< 128`-byte payloads, because `Sha512HasherHolds` anchors `COMBOHASH.SFR_OPT2 := 4`
