@@ -52,6 +52,13 @@ private theorem br_at_unpack_qd {st : PoolState} {p : BitVec 64} {q : BigRat}
   have h12 := sep_iff.mpr ⟨m1, m2, hunion, hdisj, hm1, hm2⟩
   exact ⟨hn, hd, hdn, hdd, by fperm h12⟩
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+
+private theorem step_free {l0 l1 cap a b : Nat} (h1 : l1 ≤ l0 + a) (hf : a + b ≤ cap - l0) :
+    b ≤ cap - l1 :=
+  Nat.le_trans (Nat.le_sub_of_add_le (Nat.add_comm a b ▸ hf))
+    (Nat.sub_sub cap l0 a ▸ Nat.sub_le_sub_left h1 cap)
+
 private theorem qd_two_call_bounds {k c s sr si cap0 len0 : Nat}
     (hsLim : s ≤ brSizeLimit) (hsr : sr ≤ s) (hsi : si ≤ s)
     (hfree : (2 * k) * s + 2 * c ≤ cap0 - len0) :
@@ -63,9 +70,25 @@ private theorem qd_two_call_bounds {k c s sr si cap0 len0 : Nat}
   have hk1 : k * sr ≤ k * s := Nat.mul_le_mul_left k hsr
   have hk2 : k * si ≤ k * s := Nat.mul_le_mul_left k hsi
   have h2k : (2 * k) * s = k * s + k * s := by rw [Nat.two_mul, Nat.add_mul]
+  have hsplit : (k * s + c) + (k * s + c) = (k * s + k * s) + 2 * c := by
+    rw [Nat.two_mul c, Nat.add_assoc (k * s), ← Nat.add_assoc c, Nat.add_comm c (k * s),
+      Nat.add_assoc (k * s), ← Nat.add_assoc]
   rw [h2k] at hfree ⊢
-  exact ⟨Nat.le_trans hsr hsLim, by omega, fun _ =>
-    ⟨by omega, Nat.le_trans hsi hsLim, by omega, fun _ => by omega⟩⟩
+  refine ⟨Nat.le_trans hsr hsLim,
+    Nat.le_trans (Nat.add_le_add_right hk1 c) (Nat.le_trans (hsplit ▸ Nat.le_add_right _ _) hfree),
+    fun {len1} h1 => ?_⟩
+  have h1s : len1 ≤ len0 + (k * s + c) := by
+    rw [← Nat.add_assoc]; exact Nat.le_trans h1 (Nat.add_le_add_right (Nat.add_le_add_left hk1 _) c)
+  have h1f : len1 ≤ len0 + (k * s + k * s) + 2 * c := by
+    rw [Nat.add_assoc];
+    exact Nat.le_trans h1s (Nat.add_le_add_left (hsplit ▸ Nat.le_add_right _ _) _)
+  refine ⟨h1f, Nat.le_trans hsi hsLim,
+    Nat.le_trans (Nat.add_le_add_right hk2 c) (step_free h1s (hsplit.symm ▸ hfree)),
+    fun {len2} h2 => ?_⟩
+  have h2s : len2 ≤ len1 + (k * s + c) := by
+    rw [← Nat.add_assoc]; exact Nat.le_trans h2 (Nat.add_le_add_right (Nat.add_le_add_left hk2 _) c)
+  rw [Nat.add_assoc, ← hsplit, ← Nat.add_assoc]
+  exact Nat.le_trans h2s (Nat.add_le_add_right h1s _)
 
 private theorem qd_scr_bound {m b sr s scr : Nat} (hsr : sr ≤ s) (h : m * s + b ≤ scr) :
     m * sr + b ≤ scr :=
@@ -279,12 +302,23 @@ theorem qd_floor_wp (Γ : Env)
                 · simp only [h, ↓reduceIte] at hc; exact absurd rfl hc
               have hanL : biLimbs qa.rat.num ≤ qa.size :=
                 Nat.le_trans (biLimbs_num_le_size qa.rat) hsr
+              have hmaxL : max (biLimbs qa.rat.num) 1 ≤ qa.size := Nat.max_le.mpr ⟨hanL, hsPos⟩
+              have hle2s : qa.size ≤ 2 * qa.size :=
+                Nat.two_mul qa.size ▸ Nat.le_add_right qa.size qa.size
               refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
               refine ⟨st, qa.rat.num, 1, QDelta.At st a qa ⋆ R, hwf, hdan, BigInt.Denotes.one st,
-                by unfold brSizeLimit at hsLim'; unfold biOpLimbLimit; omega,
-                by rw [biLimbs_one]; unfold biOpLimbLimit; omega,
-                by unfold PoolState.freeLimbs; rw [biLimbs_one]; omega,
-                by rw [biLimbs_one]; omega, by fperm hm,
+                Nat.le_trans hanL (Nat.le_trans hsLim' (d_true rfl)),
+                by rw [biLimbs_one]; exact d_true rfl,
+                by unfold PoolState.freeLimbs; rw [biLimbs_one]
+                   exact Nat.le_trans (Nat.add_le_add_right (Nat.le_trans hmaxL hle2s) 2) hfree',
+                by rw [biLimbs_one]
+                   have h3s : biLimbs qa.rat.num + 1 + max (biLimbs qa.rat.num) 1 + 1 ≤
+                       3 * qa.size + 1 := by
+                     rw [Nat.succ_mul 2, Nat.two_mul]
+                     exact Nat.succ_le_succ (Nat.add_le_add (Nat.add_le_add hanL hsPos) hmaxL)
+                   exact Nat.le_trans h3s (Nat.le_trans (Nat.succ_le_succ
+                     (Nat.mul_le_mul_right qa.size (d_true (p := 3 ≤ 6) rfl))) hscr'),
+                by fperm hm,
                 fun res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1 => ?_⟩
               have hfl : qa.floor = qa.rat.num - 1 := by
                 unfold QDelta.floor; simp only [hqa1, hneg, ↓reduceIte]
@@ -293,16 +327,20 @@ theorem qd_floor_wp (Γ : Env)
                 fsteps
                 tactic =>
                   exact hQ res st1 m1 hwf1 hExt1
-                    (by rw [biLimbs_one] at hlen1; omega) hresNe hdres
-                    (by sep_frame hm1 using [qdMono hExt1])
+                    (by rw [biLimbs_one] at hlen1
+                        exact Nat.le_trans hlen1
+                          (Nat.add_le_add_right (Nat.add_le_add_left
+                            (Nat.le_trans hmaxL hle2s) _) 2))
+                    hresNe hdres (by sep_frame hm1 using [qdMono hExt1])
           · tactic =>
               have hm := hmSave (); clear hmSave
               have hnn : ¬ qa.inf.num < 0 := fun h => by
-                simp only [h, ↓reduceIte] at hc; exact absurd hc (by decide)
+                simp only [h, ↓reduceIte] at hc; exact absurd hc (d_true rfl)
               have hfl : qa.floor = qa.rat.num := by
                 unfold QDelta.floor; simp only [hqa1, hnn, ↓reduceIte]
               rw [← hfl] at hdan
-              exact hQ an st m hwf (PoolState.Extends.refl st) (by omega)
+              exact hQ an st m hwf (PoolState.Extends.refl st)
+                (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
                 (BigInt.Denotes.ne_zero hdan) hdan hm
     · tactic =>
         have hm := hmSave (); clear hmSave
@@ -321,7 +359,9 @@ theorem qd_floor_wp (Γ : Env)
           fsteps
           tactic =>
             refine hQ res st1 m1 hwf1 hExt1
-              (Nat.le_trans hlen1 (by have := Nat.mul_le_mul_left 2 hsr; omega)) hresNe hdres ?_
+              (Nat.le_trans hlen1
+                (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left 2 hsr) _) 2))
+              hresNe hdres ?_
             unfold QDelta.At
             sep_frame hm1 using [brMono hExt1]
 
