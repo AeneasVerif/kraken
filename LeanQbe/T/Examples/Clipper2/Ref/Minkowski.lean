@@ -144,6 +144,23 @@ def nearCollinearQ (p1 p2 p3 : Point64) (sinSqMin : Rat) : Bool :=
     let cp : Int := cross2 p1 p2 p3
     decide (((cp * cp : Int) : Rat) < sinSqMin * ((d1 * d2 : Int) : Rat))
 
+/-! ### Export `InflatePathsD` Arc Tolerance Scaling & Precision Range Guard (Fix X1, M1) -/
+
+/--
+  FIX X1 (`clipper.export.h` `InflatePathsD` / `InflatePathD`):
+  Scale `arc_tolerance` by `scale` alongside `delta * scale` before passing to `ClipperOffset`,
+  matching `clipper.h`'s `InflatePaths(PathsD, ...)`.
+-/
+def scaleArcTolerance (arcTol scale : Rat) : Rat :=
+  arcTol * scale
+
+/--
+  FIX M1 (`clipper.minkowski.h` `MinkowskiSum` / `MinkowskiDiff` for `PathD`):
+  Precision range guard matching `CheckPrecisionRange(decimal_places, error_code)`.
+-/
+def checkPrecisionRange (prec maxPrec : Int) : Bool :=
+  decide (-maxPrec ≤ prec ∧ prec ≤ maxPrec)
+
 end
 
 end LeanQbe.T.Examples.Clipper2.Ref

@@ -216,6 +216,35 @@ theorem nearCollinearQ_coincident_true (p1 p2 p3 : Point64) (sinSqMin : Rat)
       rw [hx, hy]; grind
     simp [hd2]
 
+/--
+  7. **Export `InflatePathsD` Arc-Tolerance Scale Invariance (Fix X1)**:
+  Scaling `arc_tolerance` by `scale` (`scaleArcTolerance arcTol scale = arcTol * scale`)
+  alongside `delta * scale` in `clipper.export.h`'s `InflatePathsD` / `InflatePathD` gives
+  exact scale invariance `arcTol_scaled / (delta * scale) = arcTol / delta`, matching
+  `clipper.h`'s `InflatePaths(PathsD, ...)`.
+-/
+theorem exportInflateD_arcTolerance_matches_cpp (arcTol delta scale : Rat)
+    (hdelta : delta ≠ 0) (hscale : scale ≠ 0) :
+    scaleArcTolerance arcTol scale / (delta * scale) = arcTol / delta := by
+  unfold scaleArcTolerance
+  grind
+
+/-- Exact characterization of `checkPrecisionRange`. -/
+theorem checkPrecisionRange_iff (prec maxPrec : Int) :
+    checkPrecisionRange prec maxPrec = true ↔ -maxPrec ≤ prec ∧ prec ≤ maxPrec := by
+  unfold checkPrecisionRange
+  simp only [decide_eq_true_eq]
+
+/--
+  8. **`MinkowskiSum` / `MinkowskiDiff` `PathD` Precision Range Guard Soundness (Fix M1)**:
+  `checkPrecisionRange prec 8 = true` guarantees `-8 ≤ prec ∧ prec ≤ 8` (matching Clipper2's
+  `CLIPPER2_MAX_DEC_PRECISION = 8` guard in `CheckPrecisionRange`).
+-/
+theorem minkowskiD_precision_guard_sound (prec : Int)
+    (h : checkPrecisionRange prec 8 = true) :
+    -8 ≤ prec ∧ prec ≤ 8 :=
+  (checkPrecisionRange_iff prec 8).mp h
+
 end
 
 end LeanQbe.T.Examples.Clipper2.Proofs

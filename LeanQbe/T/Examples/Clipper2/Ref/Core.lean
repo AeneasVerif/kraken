@@ -465,6 +465,52 @@ def scaleBoundsInRange (r : Option Rect64) (sx sy : Rat) : Bool :=
     min x1 x2 ≥ (MIN_COORD : Rat) && max x1 x2 ≤ (MAX_COORD : Rat) &&
     min y1 y2 ≥ (MIN_COORD : Rat) && max y1 y2 ≤ (MAX_COORD : Rat)
 
+/--
+  Decidable bounded coordinate contract (Fix C4):
+  `pt.x, pt.y ∈ [MIN_COORD, MAX_COORD]` where `MAX_COORD = 2^61 - 1` (`INT64_MAX >> 2`).
+-/
+def inCoordRange (pt : Point64) : Bool :=
+  decide (MIN_COORD ≤ pt.x ∧ pt.x ≤ MAX_COORD ∧ MIN_COORD ≤ pt.y ∧ pt.y ≤ MAX_COORD)
+
+/--
+  Normalize a scale factor matching Clipper2's `ScalePaths` zero fallback
+  (`if (sx == 0) sx = 1;`).
+-/
+def normalizeScaleFactor (s : Rat) : Rat :=
+  if s == 0 then 1 else s
+
+/--
+  FIX C4: Safe range check for `ScalePaths` applying Clipper2's `sx = 0 ↦ 1` / `sy = 0 ↦ 1`
+  fallback before checking both positive and negative scale bounds.
+-/
+def scaleBoundsInRangeWithFallback (r : Option Rect64) (sx sy : Rat) : Bool :=
+  scaleBoundsInRange r (normalizeScaleFactor sx) (normalizeScaleFactor sy)
+
+/--
+  Exact rational model of 2-arg `CrossProduct(vec1, vec2)` casting each operand before
+  multiplying (matching Clipper2 `clipper.core.h`'s `vec1.y * vec2.x - vec2.y * vec1.x`
+  without `int64_t` multiplication overflow UB for `|c| ≥ 2^31.5 ≈ 3.04e9`).
+-/
+def cross2DblSpec (vec1 vec2 : Point64) : Rat :=
+  (vec1.y : Rat) * (vec2.x : Rat) - (vec2.y : Rat) * (vec1.x : Rat)
+
+/-- Exact rational model of 3-arg `CrossProduct(pt1, pt2, pt3)` in `clipper.core.h`. -/
+def cross3DblSpec (pt1 pt2 pt3 : Point64) : Rat :=
+  ((pt2.x - pt1.x : Int) : Rat) * ((pt3.y - pt2.y : Int) : Rat) -
+  ((pt2.y - pt1.y : Int) : Rat) * ((pt3.x - pt2.x : Int) : Rat)
+
+/--
+  Exact rational model of 2-arg `DotProduct(vec1, vec2)` casting each operand before
+  multiplying (avoiding `int64_t` multiplication overflow UB for `|c| ≥ 2^31.5 ≈ 3.04e9`).
+-/
+def dot2DblSpec (vec1 vec2 : Point64) : Rat :=
+  (vec1.x : Rat) * (vec2.x : Rat) + (vec1.y : Rat) * (vec2.y : Rat)
+
+/-- Exact rational model of 3-arg `DotProduct(pt1, pt2, pt3)` in `clipper.core.h`. -/
+def dot3DblSpec (pt1 pt2 pt3 : Point64) : Rat :=
+  ((pt2.x - pt1.x : Int) : Rat) * ((pt3.x - pt2.x : Int) : Rat) +
+  ((pt2.y - pt1.y : Int) : Rat) * ((pt3.y - pt2.y : Int) : Rat)
+
 end
 
 end LeanQbe.T.Examples.Clipper2.Ref

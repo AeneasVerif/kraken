@@ -847,7 +847,7 @@ private theorem unvisitedCount_set_lt (n : Nat) (vis : Array Bool) (s : Nat)
   visited-set termination measure `(unvisitedCount nodes.size vis, worklist.length)` —
   machine-checked proof of termination on ANY cyclic `splits` graph with ZERO fuel.
 -/
-def checkSplitOwnerWF (nodes : Array SplitNode) (target : Nat)
+noncomputable def checkSplitOwnerWF (nodes : Array SplitNode) (target : Nat)
     (contains : Nat → Nat → Bool) (worklist : List Nat) (vis : Array Bool)
     (hvis : vis.size = nodes.size) :
     (Option Nat ×

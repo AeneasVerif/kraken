@@ -1299,6 +1299,90 @@ theorem scaleBoundsInRange_sound (path : Path64) (sx sy : Rat)
     exact ⟨Rat.le_trans hxlo hx1, Rat.le_trans hx2 hxhi,
            Rat.le_trans hylo hy1, Rat.le_trans hy2 hyhi⟩
 
+/-- `inCoordRange pt = true` is equivalent to `ValidPoint pt`. -/
+theorem inCoordRange_iff_validPoint (pt : Point64) :
+    inCoordRange pt = true ↔ ValidPoint pt := by
+  unfold inCoordRange ValidPoint ValidCoord
+  simp only [decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩,
+         fun ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩ => ⟨h1, h2, h3, h4⟩⟩
+
+/--
+  Bounded coordinate subtraction safety (Fix C4):
+  If `inCoordRange p1 = true` and `inCoordRange p2 = true` (coordinates in `±(2^61 - 1)`),
+  then both `p2.x - p1.x` and `p2.y - p1.y` lie in `[-(2^62 - 2), 2^62 - 2]`, strictly inside
+  signed 64-bit `[-2^63, 2^63 - 1]` with zero integer overflow in coordinate subtraction.
+-/
+theorem inCoordRange_diff_no_int64_overflow (p1 p2 : Point64)
+    (h1 : inCoordRange p1 = true) (h2 : inCoordRange p2 = true) :
+    -(2^62 - 2 : Int) ≤ p2.x - p1.x ∧ p2.x - p1.x ≤ 2^62 - 2 ∧
+    -(2^62 - 2 : Int) ≤ p2.y - p1.y ∧ p2.y - p1.y ≤ 2^62 - 2 ∧
+    -(2^63 : Int) ≤ p2.x - p1.x ∧ p2.x - p1.x ≤ 2^63 - 1 ∧
+    -(2^63 : Int) ≤ p2.y - p1.y ∧ p2.y - p1.y ≤ 2^63 - 1 := by
+  unfold inCoordRange MIN_COORD MAX_COORD at h1 h2
+  simp only [decide_eq_true_eq] at h1 h2
+  omega
+
+/--
+  2-arg `CrossProduct(vec1, vec2)` casting operands before multiplying matches the 3-arg
+  overload at the origin (`cross3DblSpec origin vec2 vec1 = -cross3DblSpec origin vec1 vec2`)
+  and equals the exact rational product across all `±MAX_COORD` inputs.
+  Note: `int64_t` multiply overflows at `|c| ≥ 2^31.5 ≈ 3.04e9 << MAX_COORD`, whereas casting
+  each operand to `double` before multiplying matches the 3-arg overload with zero big-integer
+  work and zero signed `int64_t` overflow UB.
+-/
+theorem cross2Arg_eq_cross3Arg_origin (vec1 vec2 : Point64) :
+    let origin : Point64 := ⟨0, 0, 0⟩
+    cross2DblSpec vec1 vec2 = cross3DblSpec origin vec2 vec1 ∧
+    cross2DblSpec vec1 vec2 = -cross3DblSpec origin vec1 vec2 ∧
+    cross2DblSpec vec1 vec2 = ((vec1.y * vec2.x - vec2.y * vec1.x : Int) : Rat) := by
+  unfold cross2DblSpec cross3DblSpec
+  simp only [Rat.intCast_sub, Rat.intCast_mul]
+  grind
+
+/--
+  2-arg `DotProduct(vec1, vec2)` casting operands before multiplying matches the 3-arg
+  overload through the origin (`dot3DblSpec (-vec1) origin vec2` and
+  `dot3DblSpec origin vec1 (vec1 + vec2)`) and equals the exact rational product across all
+  `±MAX_COORD` inputs.
+  Note: `int64_t` multiply overflows at `|c| ≥ 2^31.5 ≈ 3.04e9 << MAX_COORD`, whereas casting
+  each operand to `double` before multiplying matches the 3-arg overload with zero big-integer
+  work and zero signed `int64_t` overflow UB.
+-/
+theorem dot2Arg_eq_dot3Arg_origin (vec1 vec2 : Point64) :
+    let origin : Point64 := ⟨0, 0, 0⟩
+    let neg1 : Point64 := ⟨-vec1.x, -vec1.y, 0⟩
+    let sum12 : Point64 := ⟨vec1.x + vec2.x, vec1.y + vec2.y, 0⟩
+    dot2DblSpec vec1 vec2 = dot3DblSpec neg1 origin vec2 ∧
+    dot2DblSpec vec1 vec2 = dot3DblSpec origin vec1 sum12 ∧
+    dot2DblSpec vec1 vec2 = ((vec1.x * vec2.x + vec1.y * vec2.y : Int) : Rat) := by
+  unfold dot2DblSpec dot3DblSpec
+  simp only [Rat.intCast_add, Rat.intCast_sub, Rat.intCast_neg, Rat.intCast_mul]
+  grind
+
+/--
+  `ScalePaths` range-check soundness (Fix C4) handling both Clipper2's `sx = 0 ↦ 1` /
+  `sy = 0 ↦ 1` zero fallback and arbitrary negative scale factors (`sx < 0` or `sy < 0`).
+-/
+theorem scaleBoundsInRangeWithFallback_sound (path : Path64) (sx sy : Rat)
+    (hok : scaleBoundsInRangeWithFallback (getBoundsPath path) sx sy = true)
+    (i : Nat) (hi : i < path.size) :
+    let sx' := if sx = 0 then (1 : Rat) else sx
+    let sy' := if sy = 0 then (1 : Rat) else sy
+    (MIN_COORD : Rat) ≤ (path[i].x : Rat) * sx' ∧
+    (path[i].x : Rat) * sx' ≤ (MAX_COORD : Rat) ∧
+    (MIN_COORD : Rat) ≤ (path[i].y : Rat) * sy' ∧
+    (path[i].y : Rat) * sy' ≤ (MAX_COORD : Rat) := by
+  unfold scaleBoundsInRangeWithFallback normalizeScaleFactor at hok
+  have hnorm : ∀ s : Rat, (if (s == 0) = true then (1 : Rat) else s) =
+      (if s = 0 then (1 : Rat) else s) := by
+    intro s
+    by_cases hs : s = 0
+    · simp [hs]
+    · simp [hs, beq_false_of_ne hs]
+  rw [hnorm sx, hnorm sy] at hok
+  exact scaleBoundsInRange_sound path _ _ hok i hi
+
 end
 
 end LeanQbe.T.Examples.Clipper2.Proofs
