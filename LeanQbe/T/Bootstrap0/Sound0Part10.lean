@@ -55,6 +55,59 @@ open Std Std.ExtHashMap
         (st.data.dmem =⋆ Eq m' ⋆
           x64ScalarTarget.Entry (st.data.regs.get64 .rsp) ra' n' ⋆ F ⋆ Rf))
 
+private theorem lt32_of_lt31_10 {x : Nat} (h : x < 2 ^ 31) : x < 2 ^ 32 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt32_of_bit10 {x : Nat} (h : x = 0 ∨ x = 1) : x < 2 ^ 32 :=
+  h.elim (fun h0 => h0 ▸ (by decide)) (fun h1 => h1 ▸ (by decide))
+
+private theorem ite_sub_lt32_10 {p : Prop} [Decidable p] {a b : Nat} (h : a < 2 ^ 31) :
+    (if p then a - b else a) < 2 ^ 32 := by
+  split
+  · exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) (lt32_of_lt31_10 h)
+  · exact lt32_of_lt31_10 h
+
+private theorem u32_add1_of_add_succ_lt10 {a : UInt32} {k : Nat}
+    (h : a.toNat + (k + 1) < 2 ^ 32) : (a + 1).toNat = a.toNat + 1 := by
+  rw [UInt32.toNat_add, UInt32.toNat_one,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le k)) _) h)]
+
+private theorem add1_le_of_add_succ_le10 {a b c : Nat} (h : a + (b + 1) ≤ c) :
+    a + 1 + b ≤ c := by omega
+
+private theorem add1_lt_of_add_succ_lt10 {a b c : Nat} (h : a + (b + 1) < c) :
+    a + 1 + b < c := by omega
+
+private theorem add_lt_of_add_le_lt10 {a b c d : Nat} (h1 : a + b ≤ c) (h2 : d < b) :
+    a + d < c := by omega
+
+private theorem lt_of_add_succ_le10 {a b c : Nat} (h : a + (b + 1) ≤ c) : a < c := by omega
+
+private theorem listGet?_none_of_le10 {α : Type} :
+    ∀ (xs : List α) (k : Nat), xs.length ≤ k → listGet? xs k = none
+  | [], k, _ => by cases k <;> rfl
+  | _ :: _, 0, hk => absurd hk (Nat.not_succ_le_zero _)
+  | _ :: xs, k + 1, hk => listGet?_none_of_le10 xs k (Nat.le_of_succ_le_succ hk)
+
+private theorem rsp_not_mem_r10 : Reg64.rsp ∉ [Reg64.r10] := by simp
+private theorem rsp_not_mem_rax_r10 : Reg64.rsp ∉ [Reg64.rax, Reg64.r10] := by simp
+private theorem rsp_not_mem_scratch : Reg64.rsp ∉ x64Scratch := by simp [x64Scratch]
+private theorem r10_mem_rsp_scratch :
+    Reg64.r10 ∈ x64ScalarTarget.frame.sp :: x64ScalarTarget.frame.scratch := by
+  simp [x64ScalarTarget, x64Scratch]
+private theorem mem_rax_r10_scratchAndAbi10 :
+    ∀ r ∈ ([Reg64.rax, Reg64.r10] ++ [Reg64.r10]), r ∈ x64ScratchAndAbi := by
+  intro r hr; simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
+  rcases hr with (rfl | rfl) | rfl <;> simp [x64ScratchAndAbi]
+
+private theorem regaPrependLbl0_fields10 (cur : RegaTask0) (st : RegaSt0) (ctrl : CtrlSt0) :
+    (regaPrependLbl0 cur st ctrl).nextVid = st.nextVid ∧
+    (regaPrependLbl0 cur st ctrl).maxSlots = st.maxSlots ∧
+    (regaPrependLbl0 cur st ctrl).vslot = st.vslot ∧
+    (regaPrependLbl0 cur st ctrl).remUses = st.remUses := by
+  dsimp only [regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem u32_ofNat_toNat_lt10 {n : Nat} (h : n < 2 ^ 32) :
     (UInt32.ofNat n).toNat = n :=
   u32_ofNat_toNat_lt9 h
@@ -75,10 +128,8 @@ theorem regaRunAux0_step_once {fuel : UInt32} {esc : Array Nat} {st : RegaSt0}
     let st0 := regaPrependLbl0 cur st ctrl
     let ls := regaStep0 esc cur st0 ctrl rest
     regaRunAux0 fuel esc st ctrl (cur :: rest) =
-      regaRunAux0 (fuel - 1) esc ls.st ls.ctrl ls.work := by
-  have hne : fuel ≠ 0 := fun h => by
-    have := congrArg UInt32.toNat h; rw [UInt32.toNat_zero] at this; omega
-  exact regaRunAux0_succ hne esc st ctrl cur rest
+      regaRunAux0 (fuel - 1) esc ls.st ls.ctrl ls.work :=
+  regaRunAux0_succ (fun h => Nat.ne_of_gt hf (by rw [h]; rfl)) esc st ctrl cur rest
 
 theorem regaRunAux0_nil_eq (fuel : UInt32) (esc : Array Nat) (st : RegaSt0)
     (ctrl : CtrlSt0) :
@@ -143,9 +194,12 @@ theorem regaPrependLbl0_run {symName : Sym0 → Sym} {h : Host} {k : Nat}
     have hk' := hk (fun hne => absurd hlbl hne)
     simp only [hlbl, ↓reduceIte, Nat.add_zero] at hk' ⊢
     exact hk' hinf'
-  · simp only [hlbl, ↓reduceIte, emitFwd0, List.reverse_cons, List.reverse_nil,
-      List.nil_append, List.append_nil, patchEpilogues0_eq, List.flatMap_cons, List.flatMap_nil,
-      patchDir0, toAmd64Program, dir0ToAmd64, List.singleton_append] at hinf
+  · simp only [hlbl, ↓reduceIte] at hinf
+    have hdir : toAmd64Program symName (patchEpilogues0 fSz
+        (emitFwd0 [.label (.loc ctrl.fnIdx cur.lblId)]) []) =
+        [.label (label0ToSym symName (.loc ctrl.fnIdx cur.lblId))] := by
+      rw [emitFwd0, List.reverse_singleton, patchEpilogues0_eq]; rfl
+    rw [hdir, List.singleton_append] at hinf
     have hlab_at := (List.IsInfixAt.cons hinf).1
     have hrest_inf := (List.IsInfixAt.cons hinf).2
     have hdef : x64ScalarTarget.Defined h (label0ToSym symName (.loc ctrl.fnIdx cur.lblId)) :=
@@ -178,6 +232,74 @@ theorem fnFrameInv0_mem_entry {ns : UInt32} {s0 : MachineData} {ra0 : Int64} {n 
       region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf :=
   sep_cast hfr.2.2.2 (by ac_rfl)
 
+private theorem fnFrameInv0_of_r10_slots10 {ns : UInt32} {s0 : MachineData} {ra0 : Int64}
+    {n : Nat} {Rf : Mem 64 → Prop} {mCur : Mem 64} {s1 s2 : MachineData} {σ σ2 : List (BitVec 64)}
+    (hfr1 : FnFrameInv0 ns s0 ra0 n Rf mCur s1 σ)
+    (hfr2 : x64ScalarMach.Frame x64CondReads s1 s2 [.r10] [] maskNone)
+    (hσ2 : σ2.length = σ.length)
+    (hmem2 : s2.dmem =⋆ array64 (s2.regs.get64 .rsp) σ2 ⋆
+      (Eq mCur ⋆ x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
+        region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf)) :
+    FnFrameInv0 ns s0 ra0 n Rf mCur s2 σ2 := by
+  obtain ⟨hlen1, hrsp1, hcs1, _⟩ := hfr1
+  refine ⟨hσ2.trans hlen1, (hfr2.1 .rsp rsp_not_mem_r10).trans hrsp1,
+    fun r hr => (hfr2.1 r (fun hm => calleeSaved_not_in_rsp_scratch r hr
+      (by rcases List.mem_singleton.mp hm; exact r10_mem_rsp_scratch))).trans (hcs1 r hr),
+    fnFrameInv0_mem_of_slots hmem2⟩
+
+private theorem fnFrameInv0_of_scratchAndAbi_slots10 {ns : UInt32} {s0 : MachineData}
+    {ra0 : Int64} {n : Nat} {Rf : Mem 64 → Prop} {mCur : Mem 64} {s1 s2 : MachineData}
+    {σ σ2 : List (BitVec 64)}
+    (hfr1 : FnFrameInv0 ns s0 ra0 n Rf mCur s1 σ)
+    (hfr2 : x64ScalarMach.Frame x64CondReads s1 s2 x64ScratchAndAbi [] maskNone)
+    (hσ2 : σ2.length = σ.length)
+    (hmem2 : s2.dmem =⋆ array64 (s2.regs.get64 .rsp) σ2 ⋆
+      (Eq mCur ⋆ x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
+        region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf)) :
+    FnFrameInv0 ns s0 ra0 n Rf mCur s2 σ2 := by
+  obtain ⟨hlen1, hrsp1, hcs1, _⟩ := hfr1
+  refine ⟨hσ2.trans hlen1, (hfr2.1 .rsp rsp_not_mem_scratchAndAbi).trans hrsp1,
+    fun r hr => (hfr2.1 r (calleeSaved_not_mem_scratchAndAbi r hr)).trans (hcs1 r hr),
+    fnFrameInv0_mem_of_slots hmem2⟩
+
+private theorem fnFrameInv0_mem_region_epilogue10 {ns : UInt32} {s0 : MachineData} {ra0 : Int64}
+    {n : Nat} {Rf : Mem 64 → Prop} {mCur : Mem 64} {s s1 : MachineData} {σ : List (BitVec 64)}
+    (hfr : FnFrameInv0 ns s0 ra0 n Rf mCur s σ)
+    (hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp) (hm1 : s1.dmem = s.dmem) :
+    s1.dmem =⋆
+      x64ScalarFramePreds.Saved (s1.regs.get64 .rsp +
+        BitVec.ofNat 64 (x64FrameSize ns.toNat)) ra0 ns.toNat ⋆
+      region (s1.regs.get64 .rsp) (8 * ns.toNat) ⋆
+      (Eq mCur ⋆ region (s0.regs.get64 .rsp - BitVec.ofNat 64 n)
+        (n - x64FrameSize ns.toNat) ⋆ Rf) := by
+  have hsp_rec : s1.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize ns.toNat) =
+      s0.regs.get64 .rsp := by rw [hrsp1, hfr.2.1, BitVec.sub_add_cancel]
+  rw [hsp_rec]
+  have h8 : 8 * σ.length ≤ 2 ^ 64 := by
+    rw [hfr.1]; have := x64FrameSize_lt_pow64 ns; have := x64FrameSize_ge ns.toNat; omega
+  have hmem1' : s1.dmem =⋆ array64 (s1.regs.get64 .rsp) σ ⋆ (Eq mCur ⋆
+      x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
+      region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf) := by
+    rw [hm1, hrsp1]; exact sep_cast (fnFrameInv0_mem_entry hfr) (by ac_rfl)
+  have hmem1_r := sep_mono (P := array64 (s1.regs.get64 .rsp) σ)
+    (P' := region (s1.regs.get64 .rsp) (8 * σ.length)) (fun _ hf => array64_region h8 hf) hmem1'
+  rw [hfr.1] at hmem1_r
+  exact sep_cast hmem1_r (by ac_rfl)
+
+private theorem patch_load_epilogue_dir10 (fSz : UInt64) (lastDir : Dir0)
+    (dLoad st0Rev : List Dir0) (hload_nz : ListNoSpZero0 dLoad)
+    (hlast : patchEpilogues0 fSz [lastDir] [] = [lastDir]) :
+    patchEpilogues0 fSz (emitFwd0 (lastDir :: .spAdd false 0 :: (dLoad ++ st0Rev))) [] =
+      patchEpilogues0 fSz (emitFwd0 st0Rev) [] ++
+        (emitFwd0 dLoad ++ emitFwd0 (emitSpAdj0 false fSz []) ++ emitFwd0 [lastDir]) := by
+  rw [emitFwd0_cons, patchEpilogues0_append, patchEpilogues0_spZero_cons,
+    patchEpilogues0_prepend _ hload_nz]
+  dsimp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append]
+  rw [hlast]
+  change patchEpilogues0 fSz (emitFwd0 st0Rev) [] ++
+    emitFwd0 dLoad ++ emitFwd0 (emitSpAdj0 false fSz []) ++ [lastDir] = _
+  simp only [List.append_assoc]; rfl
+
 theorem epilogue_reconstruct_entry {sp0 : BitVec 64} {ra0 : Int64} {ns : UInt32}
     {n : Nat} {hle : x64FrameSize ns.toNat ≤ n} {hn : n + 8 ≤ 2 ^ 64} {mCur : Mem 64}
     {Rf : Mem 64 → Prop} {dmem : Mem 64}
@@ -196,11 +318,11 @@ theorem epilogue_reconstruct_entry {sp0 : BitVec 64} {ra0 : Int64} {ns : UInt32}
   have hsplit : region (sp0 - BitVec.ofNat 64 n) n =
       (region (sp0 - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆
         region (sp0 - BitVec.ofNat 64 (x64FrameSize ns.toNat)) (x64FrameSize ns.toNat)) := by
+    have hsum : n - x64FrameSize ns.toNat + x64FrameSize ns.toNat = n := Nat.sub_add_cancel hle
     have hs := region_split (a := sp0 - BitVec.ofNat 64 n)
-      (n1 := n - x64FrameSize ns.toNat) (n2 := x64FrameSize ns.toNat) (by omega)
-    rw [hadd] at hs
-    rw [show n - x64FrameSize ns.toNat + x64FrameSize ns.toNat = n from by omega] at hs
-    exact hs
+      (n1 := n - x64FrameSize ns.toNat) (n2 := x64FrameSize ns.toNat)
+      (hsum.symm ▸ Nat.le_trans (Nat.le_add_right n 8) hn)
+    rwa [hadd, hsum] at hs
   rw [hsp] at hm
   change dmem =⋆ Eq mCur ⋆
     (region (sp0 - BitVec.ofNat 64 n) n ⋆ x64ScalarFramePreds.RetAddr sp0 ra0) ⋆ Rf
@@ -213,26 +335,51 @@ theorem epilogue_reconstruct_exit {sp0 : BitVec 64} {ra0 : Int64} {n : Nat}
     dmem =⋆ Eq mCur ⋆ x64ScalarTarget.Exit sp0 n ⋆ Rf :=
   Target.exit_of_entry x64ScalarTarget hn hm
 
+private theorem call_split_arith10 {n bound xSz : Nat} (hle : xSz + 8 + bound ≤ n)
+    (hn : n + 8 ≤ 2 ^ 64) :
+    n - xSz - 8 - bound ≤ n ∧
+    n - (n - xSz - 8 - bound) = xSz + 8 + bound ∧
+    n - xSz - 8 - bound + (bound + 8) = n - xSz ∧
+    n - xSz - 8 - bound + (bound + 8) ≤ 2 ^ 64 ∧
+    bound + 8 ≤ 2 ^ 64 := by
+  have hsub : n - xSz - 8 - bound = n - (xSz + 8 + bound) := by
+    rw [Nat.sub_sub, Nat.sub_sub, Nat.add_assoc]
+  have hle1 : n - (xSz + 8 + bound) ≤ n := Nat.sub_le _ _
+  have h1 : n - (n - (xSz + 8 + bound)) = xSz + 8 + bound := Nat.sub_sub_self hle
+  have hle_b : bound ≤ n - xSz - 8 := by
+    rw [Nat.sub_sub]; exact Nat.le_sub_of_add_le (Nat.add_comm (xSz + 8) bound ▸ hle)
+  have hle_8 : 8 ≤ n - xSz :=
+    Nat.le_sub_of_add_le (Nat.add_comm xSz 8 ▸ Nat.le_trans (Nat.le_add_right _ bound) hle)
+  have h2 : n - xSz - 8 - bound + (bound + 8) = n - xSz := by
+    rw [← Nat.add_assoc, Nat.sub_add_cancel hle_b, Nat.sub_add_cancel hle_8]
+  have hn64 : n ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right n 8) hn
+  have h3 : n - xSz - 8 - bound + (bound + 8) ≤ 2 ^ 64 := by
+    rw [h2]; exact Nat.le_trans (Nat.sub_le _ _) hn64
+  have h4 : bound + 8 ≤ 2 ^ 64 := by
+    rw [Nat.add_comm]
+    exact Nat.le_trans (Nat.le_trans (Nat.le_add_left _ xSz) (Nat.add_assoc xSz 8 bound ▸ hle)) hn64
+  exact ⟨hsub ▸ hle1, hsub ▸ h1, h2, h3, h4⟩
+
 theorem call_split_frame_region {sp0 : BitVec 64} {n bound xSz : Nat}
     (hle : xSz + 8 + bound ≤ n) (hn : n + 8 ≤ 2 ^ 64) :
     region (sp0 - BitVec.ofNat 64 n) (n - xSz) =
       (region ((sp0 - BitVec.ofNat 64 xSz) - 8#64) 8 ⋆
         (region (((sp0 - BitVec.ofNat 64 xSz) - 8#64) - BitVec.ofNat 64 bound) bound ⋆
           region (sp0 - BitVec.ofNat 64 n) (n - xSz - 8 - bound))) := by
+  obtain ⟨hk_le, hk_sub, hsum, hle1, hle2⟩ := call_split_arith10 hle hn
   have ha1 : (sp0 - BitVec.ofNat 64 n) + BitVec.ofNat 64 (n - xSz - 8 - bound) =
       ((sp0 - BitVec.ofNat 64 xSz) - 8#64) - BitVec.ofNat 64 bound := by
-    have h1 := sub_add_ofNat_le sp0 (n := n) (k := n - xSz - 8 - bound) (by omega)
-    rw [show n - (n - xSz - 8 - bound) = xSz + 8 + bound from by omega] at h1
-    rw [h1]; grind
+    have h1 := sub_add_ofNat_le sp0 (n := n) (k := n - xSz - 8 - bound) hk_le
+    rw [hk_sub] at h1
+    rw [h1, BitVec.ofNat_add, BitVec.ofNat_add, ← BitVec.sub_sub, ← BitVec.sub_sub]
   have ha2 : (((sp0 - BitVec.ofNat 64 xSz) - 8#64) - BitVec.ofNat 64 bound) +
       BitVec.ofNat 64 bound = (sp0 - BitVec.ofNat 64 xSz) - 8#64 := BitVec.sub_add_cancel _ _
   have h1 := region_split (a := sp0 - BitVec.ofNat 64 n)
-    (n1 := n - xSz - 8 - bound) (n2 := bound + 8) (by omega)
+    (n1 := n - xSz - 8 - bound) (n2 := bound + 8) hle1
   have h2 := region_split (a := ((sp0 - BitVec.ofNat 64 xSz) - 8#64) - BitVec.ofNat 64 bound)
-    (n1 := bound) (n2 := 8) (by omega)
-  rw [ha1] at h1
+    (n1 := bound) (n2 := 8) hle2
+  rw [ha1, hsum] at h1
   rw [ha2] at h2
-  rw [show n - xSz - 8 - bound + (bound + 8) = n - xSz from by omega] at h1
   rw [h1, h2]
   ac_rfl
 
@@ -284,14 +431,8 @@ theorem listGet?_gl_of_lT {h : Host} {symName : Sym0 → Sym} {post : MachineSta
       GlEntrySem0 h symName post ns s0 ra0 n Rf esc st cur mCur vs fnIdx info lentry := by
   obtain ⟨_, _, _, _, hllen, hgl_len, hgi, _, _, _, _, _, hinfo_ok, _, _, _⟩ := htm
   rw [listGetSig0_eq_listGet?] at hlg
-  have hjn : j.toNat < mCur.lT.length := Nat.lt_of_not_le fun hge => False.elim <| by
-    have hnone : ∀ (xs : List (List Ty0)) (k : Nat), xs.length ≤ k → listGet? xs k = none := by
-      intro xs; induction xs with
-      | nil => intro k _; cases k <;> rfl
-      | cons _ _ ih => intro k hk; cases k with
-        | zero => simp at hk
-        | succ k' => simp at hk; exact ih k' (by omega)
-    rw [hnone mCur.lT j.toNat hge] at hlg; cases hlg
+  have hjn : j.toNat < mCur.lT.length := Nat.lt_of_not_le fun hge => by
+    rw [listGet?_none_of_le10 mCur.lT j.toNat hge] at hlg; cases hlg
   have h1 : j.toNat < mCur.gl.length := by rw [hgl_len, hllen]; exact hjn
   have h2 : j.toNat < cur.lenv.length := by rw [hllen]; exact hjn
   have hgi_j := hgi j.toNat h1 h2 hjn
@@ -323,7 +464,7 @@ private theorem jumpStageLoop0_spec {symName : Sym0 → Sym} {h : Host}
           (∀ q, q < tmpBase.toNat → ∀ hq : q < σ.length,
             σ'[q]'(hσ' ▸ hq) = σ[q]'hq) ∧
           (∀ (q : Nat) (hq : q < vals.length),
-            σ'[tmpBase.toNat + q]'(hσ' ▸ by omega) = vals[q]'hq) ∧
+            σ'[tmpBase.toNat + q]'(hσ' ▸ add_lt_of_add_le_lt10 (hlen ▸ hσ_bd) hq) = vals[q]'hq) ∧
           (s'.dmem =⋆ array64 (s'.regs.get64 .rsp) σ' ⋆ G)) post := by
   intro args
   induction args with
@@ -334,17 +475,16 @@ private theorem jumpStageLoop0_spec {symName : Sym0 → Sym} {h : Host}
       dsimp only [jumpStageLoop0, emitFwd0, List.reverse_nil, toAmd64Program, List.flatMap_nil]
       refine Machine.FallsTo.nil ⟨σ, rfl, fun _ _ _ => rfl,
         fun _ hq => absurd hq (Nat.not_lt_zero _), hmem⟩
-    | cons _ _ => simp at hlen
+    | cons _ _ => cases hlen
   | cons a rest ih =>
     intro k tmpBase vals σ s hlen hσ_bd h32 hvals hdisj hmem
     cases vals with
-    | nil => simp at hlen
+    | nil => cases hlen
     | cons v vRest =>
       simp only [List.length_cons] at hlen hσ_bd h32
       obtain ⟨hva, hvr⟩ := hvals
-      have htb1 : (tmpBase + 1).toNat = tmpBase.toNat + 1 := by
-        rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by omega)]
-      have htb_lt : tmpBase.toNat < σ.length := by omega
+      have htb1 : (tmpBase + 1).toNat = tmpBase.toNat + 1 := u32_add1_of_add_succ_lt10 h32
+      have htb_lt : tmpBase.toNat < σ.length := lt_of_add_succ_le10 hσ_bd
       have hsplit1 : jumpStageLoop0 (a :: rest) tmpBase cur.venv st.vslot [] =
           jumpStageLoop0 rest (tmpBase + 1) cur.venv st.vslot [] ++
             (emitSlotMem0 false .rax tmpBase [] ++ emitLoadArg0 .rax a cur.venv st.vslot []) := by
@@ -362,7 +502,7 @@ private theorem jumpStageLoop0_spec {symName : Sym0 → Sym} {h : Host}
             (fun s2 => s2.dmem =⋆
               array64 (s2.regs.get64 .rsp) (σ.set tmpBase.toNat v) ⋆ G) post :=
         Machine.FallsTo.comp hld fun s1 ⟨hr1, hm1⟩ hfr1 => by
-          have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp := hfr1.1 .rsp (by simp)
+          have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp := hfr1.1 .rsp rsp_not_mem_rax_r10
           have hmem1 : s1.dmem =⋆ array64 (s1.regs.get64 .rsp) σ ⋆ G := by
             rw [hm1, hrsp1]; exact hmem
           have hst := emitSlotMem0_st_spec (symName := symName) (h := h)
@@ -370,20 +510,10 @@ private theorem jumpStageLoop0_spec {symName : Sym0 → Sym} {h : Host}
               (emitFwd0 (emitLoadArg0 .rax a cur.venv st.vslot []))).length)
             (post := post) .rax (by decide) tmpBase htb_lt hmem1
           refine Machine.FallsTo.conseq hst fun s2 hm2 hfr2 => ?_
-          have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp (by simp)
+          have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp rsp_not_mem_r10
           rw [hr1, ← hrsp2] at hm2; exact hm2
-      have hone_wk :
-          x64ScalarMach.FallsTo x64CondReads h k
-            (toAmd64Program symName (emitFwd0 (emitLoadArg0 .rax a cur.venv st.vslot [])) ++
-              toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax tmpBase [])))
-            x64ScratchAndAbi [] maskNone s
-            (fun s2 => s2.dmem =⋆
-              array64 (s2.regs.get64 .rsp) (σ.set tmpBase.toNat v) ⋆ G) post :=
-        Machine.FallsTo.weaken hone
-          (fun r hr => by
-            simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-            rcases hr with (rfl | rfl) | rfl <;> simp [x64ScratchAndAbi])
-          (fun _ hv => nomatch hv) (by decide)
+      have hone_wk := Machine.FallsTo.weaken (v₂ := []) hone mem_rax_r10_scratchAndAbi10
+        (fun _ hv => nomatch hv) (rfl : (maskNone ||| maskNone) &&& ~~~maskNone = 0)
       have hvr1 : ArgsSlotVal64 cur.venv st.vslot (σ.set tmpBase.toNat v) rest vRest :=
         argsSlotVal64_mono List.length_set (fun b hb idx heq hsl => by
           have hlt := hdisj b (List.mem_cons_of_mem _ hb) idx heq
@@ -392,38 +522,21 @@ private theorem jumpStageLoop0_spec {symName : Sym0 → Sym} {h : Host}
         ih (k + (toAmd64Program symName (emitFwd0 (emitLoadArg0 .rax a cur.venv st.vslot [])) ++
           toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax tmpBase []))).length)
           (tmpBase + 1) vRest (σ.set tmpBase.toNat v) s2
-          (Nat.succ.inj hlen) (by rw [List.length_set, htb1]; omega)
-          (by rw [htb1]; omega)
-          hvr1 (fun b hb idx heq => Nat.lt_of_lt_of_le
-            (hdisj b (List.mem_cons_of_mem _ hb) idx heq) (by rw [htb1]; omega)) hm2
-      have hwk :
-          x64ScalarMach.FallsTo x64CondReads h k
-            (toAmd64Program symName (emitFwd0 (emitLoadArg0 .rax a cur.venv st.vslot [])) ++
-              toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax tmpBase [])) ++
-              toAmd64Program symName
-                (emitFwd0 (jumpStageLoop0 rest (tmpBase + 1) cur.venv st.vslot [])))
-            x64ScratchAndAbi [] maskNone s
-            (fun s' => ∃ (σ' : List (BitVec 64)) (hσ' : σ'.length = (σ.set tmpBase.toNat v).length),
-              (∀ q, q < (tmpBase + 1).toNat → ∀ hq : q < (σ.set tmpBase.toNat v).length,
-                σ'[q]'(hσ' ▸ hq) = (σ.set tmpBase.toNat v)[q]'hq) ∧
-              (∀ (q : Nat) (hq : q < vRest.length),
-                σ'[(tmpBase + 1).toNat + q]'(hσ' ▸ by
-                  have hls_len : (σ.set tmpBase.toNat v).length = σ.length := List.length_set
-                  have := hlen; omega) = vRest[q]'hq) ∧
-              (s'.dmem =⋆ array64 (s'.regs.get64 .rsp) σ' ⋆ G)) post :=
-        Machine.FallsTo.weaken hcomp (fun r hr => (List.mem_append.mp hr).elim id id)
-          (fun _ hv => nomatch hv) (by decide)
+          (Nat.succ.inj hlen) (by rw [List.length_set, htb1]; exact add1_le_of_add_succ_le10 hσ_bd)
+          (by rw [htb1]; exact add1_lt_of_add_succ_lt10 h32)
+          hvr1 (fun b hb idx heq => Nat.lt_trans
+            (hdisj b (List.mem_cons_of_mem _ hb) idx heq) (htb1 ▸ Nat.lt_succ_self _)) hm2
+      have hwk := Machine.FallsTo.weaken (v₂ := []) (f₂ := maskNone) hcomp
+        (fun r hr => (List.mem_append.mp hr).elim id id) (fun _ hv => nomatch hv) rfl
       refine Machine.FallsTo.conseq hwk fun s' ⟨σ', hσ', hlow, hvals', hmem'⟩ _ => ?_
       refine ⟨σ', hσ'.trans List.length_set, fun q hq hqσ => ?_, fun q hq => ?_, hmem'⟩
-      · have hne : tmpBase.toNat ≠ q := by omega
-        exact (hlow q (by rw [htb1]; omega) (by rw [List.length_set]; exact hqσ)).trans
-          (List.getElem_set_ne hne (by rw [List.length_set]; exact hqσ))
+      · exact (hlow q (htb1 ▸ Nat.lt_succ_of_lt hq) (List.length_set.symm ▸ hqσ)).trans
+          (List.getElem_set_ne (Nat.ne_of_gt hq) (List.length_set.symm ▸ hqσ))
       · cases q with
         | zero =>
           simp only [Nat.add_zero, List.getElem_cons_zero]
-          have h1 := hlow tmpBase.toNat (by rw [htb1]; omega)
-            (by rw [List.length_set]; exact htb_lt)
-          exact h1.trans (List.getElem_set_self ..)
+          exact (hlow tmpBase.toNat (htb1 ▸ Nat.lt_succ_self _)
+            (List.length_set.symm ▸ htb_lt)).trans (List.getElem_set_self ..)
         | succ q' =>
           simp only [List.getElem_cons_succ]
           have h' := hvals' q' (Nat.lt_of_succ_lt_succ hq)
@@ -458,11 +571,10 @@ private theorem jumpCopyLoop0_spec {symName : Sym0 → Sym} {h : Host} {G : Mem 
     intro k tmpBase σ s hnd hlt hσ_bd h32 hmem
     obtain ⟨hnin, hnd'⟩ := List.nodup_cons.mp hnd
     simp only [List.length_cons] at hσ_bd h32
-    have htb1 : (tmpBase + 1).toNat = tmpBase.toNat + 1 := by
-      rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    have htb1 : (tmpBase + 1).toNat = tmpBase.toNat + 1 := u32_add1_of_add_succ_lt10 h32
     have ht_lt : t.toNat < tmpBase.toNat := hlt t List.mem_cons_self
-    have ht_ltσ : t.toNat < σ.length := by omega
-    have htb_ltσ : tmpBase.toNat < σ.length := by omega
+    have htb_ltσ : tmpBase.toNat < σ.length := lt_of_add_succ_le10 hσ_bd
+    have ht_ltσ : t.toNat < σ.length := Nat.lt_trans ht_lt htb_ltσ
     have hsplit1 : jumpCopyLoop0 (t :: rest) tmpBase [] =
         jumpCopyLoop0 rest (tmpBase + 1) [] ++
           (emitSlotMem0 false .rax t [] ++ emitSlotMem0 true .rax tmpBase []) := by
@@ -479,7 +591,7 @@ private theorem jumpCopyLoop0_spec {symName : Sym0 → Sym} {h : Host} {G : Mem 
           (fun s2 => s2.dmem =⋆
             array64 (s2.regs.get64 .rsp) (σ.set t.toNat σ[tmpBase.toNat]) ⋆ G) post :=
       Machine.FallsTo.comp hld fun s1 ⟨hr1, hm1⟩ hfr1 => by
-        have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp := hfr1.1 .rsp (by simp)
+        have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp := hfr1.1 .rsp rsp_not_mem_rax_r10
         have hmem1 : s1.dmem =⋆ array64 (s1.regs.get64 .rsp) σ ⋆ G := by
           rw [hm1, hrsp1]; exact hmem
         have hst := emitSlotMem0_st_spec (symName := symName) (h := h)
@@ -487,67 +599,40 @@ private theorem jumpCopyLoop0_spec {symName : Sym0 → Sym} {h : Host} {G : Mem 
             (emitFwd0 (emitSlotMem0 true .rax tmpBase []))).length)
           (post := post) .rax (by decide) t ht_ltσ hmem1
         refine Machine.FallsTo.conseq hst fun s2 hm2 hfr2 => ?_
-        have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp (by simp)
+        have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp rsp_not_mem_r10
         rw [hr1, ← hrsp2] at hm2; exact hm2
-    have hone_wk :
-        x64ScalarMach.FallsTo x64CondReads h k
-          (toAmd64Program symName (emitFwd0 (emitSlotMem0 true .rax tmpBase [])) ++
-            toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax t [])))
-          x64ScratchAndAbi [] maskNone s
-          (fun s2 => s2.dmem =⋆
-            array64 (s2.regs.get64 .rsp) (σ.set t.toNat σ[tmpBase.toNat]) ⋆ G) post :=
-      Machine.FallsTo.weaken hone
-        (fun r hr => by
-          simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-          rcases hr with (rfl | rfl) | rfl <;> simp [x64ScratchAndAbi])
-        (fun _ hv => nomatch hv) (by decide)
+    have hone_wk := Machine.FallsTo.weaken (v₂ := []) hone mem_rax_r10_scratchAndAbi10
+      (fun _ hv => nomatch hv) (rfl : (maskNone ||| maskNone) &&& ~~~maskNone = 0)
     have hcomp := Machine.FallsTo.comp hone_wk fun s2 hm2 _ =>
       ih (k + (toAmd64Program symName (emitFwd0 (emitSlotMem0 true .rax tmpBase [])) ++
         toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax t []))).length)
         (tmpBase + 1) (σ.set t.toNat σ[tmpBase.toNat]) s2 hnd'
-        (fun q hq => by
-          have := hlt q (List.mem_cons_of_mem _ hq); rw [htb1]; omega)
-        (by rw [List.length_set, htb1]; omega)
-        (by rw [htb1]; omega)
+        (fun q hq => Nat.lt_trans (hlt q (List.mem_cons_of_mem _ hq)) (htb1 ▸ Nat.lt_succ_self _))
+        (by rw [List.length_set, htb1]; exact add1_le_of_add_succ_le10 hσ_bd)
+        (by rw [htb1]; exact add1_lt_of_add_succ_lt10 h32)
         hm2
-    have hwk :
-        x64ScalarMach.FallsTo x64CondReads h k
-          (toAmd64Program symName (emitFwd0 (emitSlotMem0 true .rax tmpBase [])) ++
-            toAmd64Program symName (emitFwd0 (emitSlotMem0 false .rax t [])) ++
-            toAmd64Program symName (emitFwd0 (jumpCopyLoop0 rest (tmpBase + 1) [])))
-          x64ScratchAndAbi [] maskNone s
-          (fun s' => ∃ (σ' : List (BitVec 64))
-              (hσ' : σ'.length = (σ.set t.toNat σ[tmpBase.toNat]).length),
-            (∀ q : Nat, (∀ u ∈ rest, u.toNat ≠ q) →
-              ∀ hq : q < (σ.set t.toNat σ[tmpBase.toNat]).length,
-                σ'[q]'(hσ' ▸ hq) = (σ.set t.toNat σ[tmpBase.toNat])[q]'hq) ∧
-            (∀ (j : Nat) (hj : j < rest.length),
-              ∃ hsl : rest[j].toNat < σ'.length,
-                ∃ hs : (tmpBase + 1).toNat + j < (σ.set t.toNat σ[tmpBase.toNat]).length,
-                  σ'[rest[j].toNat]'hsl =
-                    (σ.set t.toNat σ[tmpBase.toNat])[(tmpBase + 1).toNat + j]'hs) ∧
-            (s'.dmem =⋆ array64 (s'.regs.get64 .rsp) σ' ⋆ G)) post :=
-      Machine.FallsTo.weaken hcomp (fun r hr => (List.mem_append.mp hr).elim id id)
-        (fun _ hv => nomatch hv) (by decide)
+    have hwk := Machine.FallsTo.weaken (v₂ := []) (f₂ := maskNone) hcomp
+      (fun r hr => (List.mem_append.mp hr).elim id id) (fun _ hv => nomatch hv) rfl
     refine Machine.FallsTo.conseq hwk fun s' ⟨σ', hσ', hpres, htgts, hmem'⟩ _ => ?_
     refine ⟨σ', hσ'.trans List.length_set, fun q hq hqσ => ?_, fun j hj => ?_, hmem'⟩
     · have hne_t : t.toNat ≠ q := hq t List.mem_cons_self
-      have hpres_r := hpres q (fun u hu => hq u (List.mem_cons_of_mem _ hu))
-        (by rw [List.length_set]; exact hqσ)
-      exact hpres_r.trans (List.getElem_set_ne hne_t (by rw [List.length_set]; exact hqσ))
+      exact (hpres q (fun u hu => hq u (List.mem_cons_of_mem _ hu))
+        (List.length_set.symm ▸ hqσ)).trans
+        (List.getElem_set_ne hne_t (List.length_set.symm ▸ hqσ))
     · cases j with
       | zero =>
         simp only [List.getElem_cons_zero, Nat.add_zero]
         have hpres_t := hpres t.toNat (fun u hu htu => hnin (u32_ext7 htu ▸ hu))
-          (by rw [List.length_set]; exact ht_ltσ)
-        refine ⟨hσ' ▸ (by rw [List.length_set]; exact ht_ltσ), htb_ltσ, ?_⟩
+          (List.length_set.symm ▸ ht_ltσ)
+        refine ⟨hσ' ▸ (List.length_set.symm ▸ ht_ltσ), htb_ltσ, ?_⟩
         exact hpres_t.trans (List.getElem_set_self ..)
       | succ j' =>
         simp only [List.getElem_cons_succ]
-        simp only [List.length_cons] at hj
         obtain ⟨hsl, hs, heq⟩ := htgts j' (Nat.lt_of_succ_lt_succ hj)
-        have hne_idx : t.toNat ≠ (tmpBase + 1).toNat + j' := by rw [htb1]; omega
-        refine ⟨hsl, by omega, ?_⟩
+        have hne_idx : t.toNat ≠ (tmpBase + 1).toNat + j' :=
+          Nat.ne_of_lt (Nat.lt_of_lt_of_le ht_lt (htb1 ▸ Nat.le_trans (Nat.le_succ _)
+            (Nat.le_add_right _ _)))
+        refine ⟨hsl, add_lt_of_add_le_lt10 hσ_bd hj, ?_⟩
         exact heq.trans (by
           simpa only [htb1, Nat.add_assoc, Nat.add_comm 1 j'] using
             List.getElem_set_ne hne_idx hs)
@@ -556,13 +641,13 @@ private theorem tupInSlots0_of_list {σ : List (BitVec 64)} :
     ∀ {tgts : List UInt32} {pts : List Ty0} (xs : Tup Val (ty0ListToTy pts)),
       (hlen : tgts.length = pts.length) →
       (∀ (j : Nat) (hj : j < pts.length),
-        ∃ hsl : (tgts[j]'(by omega)).toNat < σ.length,
-          σ[(tgts[j]'(by omega)).toNat]'hsl =
+        ∃ hsl : (tgts[j]'(hlen ▸ hj)).toNat < σ.length,
+          σ[(tgts[j]'(hlen ▸ hj)).toNat]'hsl =
             (tupToCanon64s pts xs)[j]'(by rw [tupToCanon64s_length]; exact hj)) →
       TupInSlots0 σ tgts pts xs
   | [], [], (), _, _ => trivial
-  | [], _ :: _, _, hlen, _ => by simp at hlen
-  | _ :: _, [], _, hlen, _ => by simp at hlen
+  | [], _ :: _, _, hlen, _ => by cases hlen
+  | _ :: _, [], _, hlen, _ => by cases hlen
   | s :: ss, t :: ts, (v, vs), hlen, hget => by
     refine ⟨?_, tupInSlots0_of_list vs (Nat.succ.inj hlen) fun j hj => ?_⟩
     · obtain ⟨hsl, heq⟩ := hget 0 (Nat.zero_lt_succ _)
@@ -575,12 +660,17 @@ private theorem tupInSlots0_nil {σ : List (BitVec 64)} :
   | [], (), _ => trivial
 
 private theorem tupInSlots0_singleton_of_eq {σ : List (BitVec 64)} {s_tgt : UInt32}
-    (hsl : s_tgt.toNat < σ.length) :
-    ∀ (pts : List Ty0) (xs : Tup Val (ty0ListToTy pts)),
-      (hlen : pts.length = 1) →
-      (σ[s_tgt.toNat]'hsl = (tupToCanon64s pts xs)[0]'(by rw [tupToCanon64s_length]; omega)) →
-      TupInSlots0 σ [s_tgt] pts xs
-  | [_], (_, ()), _, hσ => ⟨⟨hsl, hσ⟩, trivial⟩
+    (hsl : s_tgt.toNat < σ.length) (pts : List Ty0) (xs : Tup Val (ty0ListToTy pts))
+    (hlen : pts.length = 1)
+    (hσ : σ[s_tgt.toNat]'hsl =
+      (tupToCanon64s pts xs)[0]'(by rw [tupToCanon64s_length, hlen]; exact Nat.zero_lt_one)) :
+    TupInSlots0 σ [s_tgt] pts xs := by
+  cases pts with
+  | nil => cases hlen
+  | cons t rest =>
+    cases rest with
+    | cons _ _ => cases hlen
+    | nil => rcases xs with ⟨v, ⟨⟩⟩; exact ⟨⟨hsl, hσ⟩, trivial⟩
 
 theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : LegalCtx0}
     {fnIdx : UInt32} {fnMaxJump : Nat} {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0}
@@ -606,7 +696,7 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     (hgl : GlEntriesSem0 h symName (fnPost0 h rs Q X s0 ra0 n nX Rf) ns s0 ra0 n Rf
       preRes.escaped st cur mCur vs fnIdx mCur.gl ls) :
     x64ScalarMach.Run h k s (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
-  have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
+  have hcur_ok := hinv.items_ok 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
   dsimp only [List.getElem_cons_zero] at hcur_ok
   have hcur_ok_cp := hcur_ok
   obtain ⟨hpn, _, hvlen, hvlt, _, _, _, hwf, hfit, _, hpool, hnxt_nv, hinfo_ok,
@@ -685,24 +775,23 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
       obtain ⟨j_lbl, _, hjmp_adr⟩ := defined_labelAddr_eq hu hjmp_def
       refine x64Scalar_gprSpec.jmp_spec hinf_j hjmp_adr fun s'' hfr_jmp hm'' => ?_
       have hfr'' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s'' σ' :=
-        fnFrameInv0_of_eq hfr' hfr_jmp (by simp [x64Scratch])
+        fnFrameInv0_of_eq hfr' hfr_jmp rsp_not_mem_scratch
           (fun r hr => calleeSaved_not_in_rsp_scratch r hr ∘ List.mem_cons_of_mem _) hm''
       have htgts := hJ argv mCurMem hwp s'' σ' hfr'' hesc' htup'
       change Eventually (x64ScalarMach.step h) (fnPost0 h rs Q X s0 ra0 n nX Rf)
         ⟨s'', x64ScalarMach.addrOf h j_lbl⟩
       rw [← hjmp_adr, hinv.ctrl_fn]
       exact htgts
-    have hstJ_vsl : st0Clean.vslot = st.vslot := by
-      dsimp only [st0Clean, regaPrependLbl0]; split <;> rfl
+    have hstJ_vsl : st0Clean.vslot = st.vslot := (regaPrependLbl0_fields10 cur _ ctrl).2.2.1
     obtain ⟨_, _, htgts_eq, htgts_len, htgts_nd, _, _, hinfo_nxt_ms, htgts_lt, _, hov_lt,
       htgts_disj⟩ := hinfo_ok
     have hmax_step : stClean.maxSlots.toNat ≤ ns.toNat := by
       have h1 := regaRunAux0_step_prefix 1 fuel ctx fnIdx fnMaxJump preRes nextSc preSt
         [curPre] pw₂ seenJnz st ctrl [cur] w₂ [mCur] m₂
-        (by rw [List.map_singleton, hnd]; dsimp only [workNodeCount0, nodeCount0])
-        (by rw [List.map_cons] at hfuel; dsimp only [workNodeCount0] at hfuel
-            have := nodeCount0_pos cur.node; omega)
-        rfl rfl (by simpa only [List.singleton_append] using hinv)
+        (by rw [List.map_singleton, hnd]; rfl)
+        (Nat.le_trans (Nat.le_trans (nodeCount0_pos cur.node) (Nat.le_add_right _ _))
+          (by rw [List.map_cons] at hfuel; exact hfuel))
+        rfl rfl hinv
       dsimp only at h1
       have hm1 := h1.2.2.1
       simp only [List.singleton_append] at hm1
@@ -727,9 +816,9 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
       | nil =>
         have hpts_len1 : info.pts.length = 1 := hc_specs.1
         rcases htgts_s : info.tgts with _ | ⟨s_tgt, tgt_rest⟩
-        · rw [htgts_s] at htgts_len; simp at htgts_len; omega
+        · rw [htgts_s, hpts_len1] at htgts_len; cases htgts_len
         · cases tgt_rest with
-          | cons _ _ => rw [htgts_s] at htgts_len; simp at htgts_len; omega
+          | cons _ _ => rw [htgts_s, hpts_len1] at htgts_len; cases htgts_len
           | nil =>
             obtain ⟨w0, hw0⟩ : ∃ w0, tupToCanon64s info.pts argv = [w0] := by
               cases hL : tupToCanon64s info.pts argv with
@@ -744,14 +833,13 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
                   rw [tupToCanon64s_length, hpts_len1] at hlenL; cases hlenL
             rw [hw0] at hvals
             have hst_ms_le : st.maxSlots.toNat ≤ ns.toNat := by
-              have hms_eq : stClean.maxSlots = st.maxSlots := by
-                dsimp only [stClean, emitJump0, emitJumpOne0, st0Clean, regaPrependLbl0]
-                split <;> rfl
+              have hms_eq : stClean.maxSlots = st.maxSlots :=
+                (regaPrependLbl0_fields10 cur _ ctrl).2.1
               rw [← hms_eq]; exact hmax_step
-            have hs_lt_σ : s_tgt.toNat < σ.length := by
-              rw [hσ_len]
-              have := htgts_lt s_tgt (by rw [htgts_s]; simp)
-              omega
+            have hs_lt_σ : s_tgt.toNat < σ.length :=
+              hσ_len.symm ▸ Nat.lt_of_lt_of_le
+                (Nat.lt_of_lt_of_le (htgts_lt s_tgt (htgts_s ▸ List.mem_cons_self)) hinfo_nxt_ms)
+                hst_ms_le
             have hstJ_eq : stJ.revDirs = .jmp (.loc ctrl.fnIdx info.lbl) ::
                 (emitSlotMem0 false .rax s_tgt [] ++
                   emitLoadArg0 .rax a cur.venv st.vslot []) := by
@@ -768,11 +856,9 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
               .rax (by decide) a cur.venv st.vslot hvals.1 (fnFrameInv0_mem_slots hfr)
             refine hld hprog_j.append.1.append.1 fun s1 ⟨hr1, hm1⟩ hfr1 => ?_
             have hfr1' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s1 σ :=
-              fnFrameInv0_of_eq hfr hfr1 (by simp) (fun r hr he =>
-                calleeSaved_not_mem_scratchAndAbi r hr (by
-                  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-                  rcases he with rfl | rfl <;> simp [x64ScratchAndAbi]))
-                hm1
+              fnFrameInv0_of_eq hfr hfr1 rsp_not_mem_rax_r10 (fun r hr he =>
+                calleeSaved_not_mem_scratchAndAbi r hr (mem_rax_r10_scratchAndAbi10 r
+                  (List.mem_append_left _ he))) hm1
             have hst := emitSlotMem0_st_spec (symName := symName) (h := h)
               (k := k + (if cur.lblId = 0 then 0 else 1) +
                 (toAmd64Program symName
@@ -781,14 +867,10 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
               (fnFrameInv0_mem_slots hfr1')
             refine hst hprog_j.append.1.append.2 fun s2 hm2 hfr2 => ?_
             let σ2 := σ.set s_tgt.toNat w0
-            have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s2 σ2 := by
-              obtain ⟨hlen1, hrsp1, hcs1, _⟩ := hfr1'
-              have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp (by simp)
-              refine ⟨by simp [σ2, hlen1], hrsp2.trans hrsp1,
-                fun r hr => (hfr2.1 r (fun he => calleeSaved_not_in_rsp_scratch r hr
-                  (by simp at he; subst he; simp))).trans (hcs1 r hr), ?_⟩
-              rw [hr1, ← hrsp2] at hm2
-              exact fnFrameInv0_mem_of_slots hm2
+            have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s2 σ2 :=
+              fnFrameInv0_of_r10_slots10 hfr1' hfr2 List.length_set (by
+                have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp rsp_not_mem_r10
+                rw [hr1, ← hrsp2] at hm2; exact hm2)
             have hesc2 : EscOuterAgree0 preRes.escaped st.vslot info outerVs σ2 := by
               refine escOuterAgree0_mem_congr List.length_set (fun idx hi hesc hsl => ?_)
                 hesc_outer0
@@ -796,15 +878,15 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
                 intro heq
                 have hnd_u : (info.outerVenv[idx]'hi).toNat < info.outerNextVid.toNat :=
                   hov_lt _ (List.getElem_mem hi)
-                have heq32 := htgts_disj s_tgt (by rw [htgts_s]; simp)
+                have heq32 := htgts_disj s_tgt (htgts_s ▸ List.mem_cons_self)
                   (info.outerVenv[idx]'hi).toNat hnd_u hesc
                   (by rw [UInt32.ofNat_toNat]; exact List.getElem_mem hi)
                 rw [UInt32.ofNat_toNat] at heq32
                 exact heq32 (u32_ext7 heq.symm)
-              exact List.getElem_set_ne hne (by rw [List.length_set]; exact hsl)
+              exact List.getElem_set_ne hne (List.length_set.symm ▸ hsl)
             have htup2 : TupInSlots0 σ2 info.tgts info.pts argv := by
               rw [htgts_s]
-              refine tupInSlots0_singleton_of_eq (by simp [σ2, hs_lt_σ]) info.pts argv
+              refine tupInSlots0_singleton_of_eq (List.length_set.symm ▸ hs_lt_σ) info.pts argv
                 hpts_len1 ?_
               simp only [σ2, List.getElem_set_self, hw0]; rfl
             exact h_jmp_run s2 σ2 _ hfr2' hesc2 htup2 (by
@@ -821,29 +903,29 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
           rw [← hinfo_lbl, htgts_eq, hstJ_vsl,
             (jumpCopyLoop0_acc info.tgts cur.nextSlot _).1,
             (jumpStageLoop0_acc (a :: b :: rest') cur.nextSlot cur.venv st.vslot _).1]
-        have hmax_multi : (stJ.maxSlots).toNat ≤ ns.toNat := by
-          dsimp only [stClean, emitJump0, emitJumpMulti0] at hmax_step
-          have hns_st : stJ.maxSlots = stClean.maxSlots := rfl
-          rw [hns_st]; exact hmax_step
+        have hmax_multi : (stJ.maxSlots).toNat ≤ ns.toNat := hmax_step
         have harg_bd : (a :: b :: rest').length ≤ fnMaxJump := by
           have hm := hinv.maxJump_bd
-          rw [List.map_cons, hnd] at hm; dsimp only [workMaxJumpArity0, maxJumpArity0] at hm
-          omega
-        have hsum32 : cur.nextSlot.toNat + (a :: b :: rest').length < 2 ^ 31 := by
-          have := hinv.preRes_uses_lt_bd
-          have := hinv.maxBd_lt
-          omega
+          rw [List.map_cons, hnd] at hm
+          exact Nat.le_trans (Nat.le_max_left _ _) hm
+        have hsum32 : cur.nextSlot.toNat + (a :: b :: rest').length < 2 ^ 31 :=
+          Nat.lt_of_le_of_lt
+            (Nat.le_trans (Nat.add_le_add (Nat.le_trans hnxt_nv
+              (hinv.preRes_uses_lt_bd ▸ Nat.le_add_right _ _)) harg_bd) (Nat.le_add_right _ 1))
+            hinv.maxBd_lt
+        have h32_multi : cur.nextSlot.toNat + (a :: b :: rest').length < 2 ^ 32 :=
+          lt32_of_lt31_10 hsum32
         have htmp_bd : cur.nextSlot.toNat + (a :: b :: rest').length ≤ ns.toNat := by
           have h1 : (stJ.maxSlots).toNat = max (st0Clean.maxSlots.toNat)
               ((cur.nextSlot + argLenU0 (a :: b :: rest') 0).toNat) := by
             dsimp only [stJ, emitJump0, emitJumpMulti0]; rw [u32Max0_toNat]
-          have hlen_lt32 : (a :: b :: rest').length < 2 ^ 32 := by omega
+          have hlen_lt32 : (a :: b :: rest').length < 2 ^ 32 :=
+            Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h32_multi
           have hsum_eq : (cur.nextSlot + argLenU0 (a :: b :: rest') 0).toNat =
               cur.nextSlot.toNat + (a :: b :: rest').length := by
-            rw [UInt32.toNat_add, argLenU0_eq_of_lt hlen_lt32, Nat.mod_eq_of_lt (by omega)]
+            rw [UInt32.toNat_add, argLenU0_eq_of_lt hlen_lt32, Nat.mod_eq_of_lt h32_multi]
           rw [hsum_eq] at h1
-          omega
-        have h32_multi : cur.nextSlot.toNat + (a :: b :: rest').length < 2 ^ 32 := by omega
+          exact Nat.le_trans (Nat.le_max_right _ _) (h1 ▸ hmax_multi)
         have hdisj_args : ∀ x ∈ (a :: b :: rest'), ∀ idx, x = .var idx →
             (arrGetU0 st.vslot (listGetU32 cur.venv idx)).toNat < cur.nextSlot.toNat := by
           intro x hx idx heq
@@ -852,8 +934,8 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
             apply hvlt
             rw [listGetU32_eq_listGetD, listGetD_eq_getElem7 _ _ _ (hargs_ok x hx idx heq)]
             exact List.getElem_mem _
-          have := hlive _ hvid_lt (by simpa [UInt32.ofNat_toNat] using hlv)
-          simpa [UInt32.ofNat_toNat] using this.1
+          have := hlive _ hvid_lt (by simpa only [UInt32.ofNat_toNat] using hlv)
+          simpa only [UInt32.ofNat_toNat] using this.1
         rw [hstJ_eq, emitFwd0_cons, emitFwd0_append, toAmd64Program_append,
           toAmd64Program_append] at hprog_j
         have hstage := jumpStageLoop0_spec (symName := symName) (h := h) (st := st) (cur := cur)
@@ -861,16 +943,11 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
             region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf)
           (post := fnPost0 h rs Q X s0 ra0 n nX Rf)
           (a :: b :: rest') (k + (if cur.lblId = 0 then 0 else 1)) cur.nextSlot
-          (tupToCanon64s info.pts argv) σ s hvals_len.symm (by omega) h32_multi hvals hdisj_args
-          (fnFrameInv0_mem_slots hfr)
+          (tupToCanon64s info.pts argv) σ s hvals_len.symm (hσ_len.symm ▸ htmp_bd) h32_multi
+          hvals hdisj_args (fnFrameInv0_mem_slots hfr)
         refine hstage hprog_j.append.1.append.1 fun s1 ⟨σ1, hσ1, hlow1, hst_vals1, hmem1⟩ hfr1 => ?_
-        have hfr1' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s1 σ1 := by
-          obtain ⟨hlen0, hrsp0, hcs0, _⟩ := hfr
-          have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp :=
-            hfr1.1 .rsp rsp_not_mem_scratchAndAbi
-          refine ⟨hσ1.trans hlen0, hrsp1.trans hrsp0,
-            fun r hr => (hfr1.1 r (calleeSaved_not_mem_scratchAndAbi r hr)).trans (hcs0 r hr), ?_⟩
-          exact fnFrameInv0_mem_of_slots hmem1
+        have hfr1' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s1 σ1 :=
+          fnFrameInv0_of_scratchAndAbi_slots10 hfr hfr1 hσ1 hmem1
         have htgts_lt_tb : ∀ t ∈ info.tgts, t.toNat < cur.nextSlot.toNat := fun t ht =>
           Nat.lt_of_lt_of_le (htgts_lt t ht) hnxt_le
         have hcopy := jumpCopyLoop0_spec (symName := symName) (h := h)
@@ -885,13 +962,8 @@ theorem emitJump0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
           (by rw [htgts_len, ← hlen_args]; exact h32_multi)
           (fnFrameInv0_mem_slots hfr1')
         refine hcopy hprog_j.append.1.append.2 fun s2 ⟨σ2, hσ2, hpres2, htgts2, hmem2⟩ hfr2 => ?_
-        have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s2 σ2 := by
-          obtain ⟨hlen1, hrsp1, hcs1, _⟩ := hfr1'
-          have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp :=
-            hfr2.1 .rsp rsp_not_mem_scratchAndAbi
-          refine ⟨hσ2.trans hlen1, hrsp2.trans hrsp1,
-            fun r hr => (hfr2.1 r (calleeSaved_not_mem_scratchAndAbi r hr)).trans (hcs1 r hr), ?_⟩
-          exact fnFrameInv0_mem_of_slots hmem2
+        have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mCurMem s2 σ2 :=
+          fnFrameInv0_of_scratchAndAbi_slots10 hfr1' hfr2 hσ2 hmem2
         have hesc2 : EscOuterAgree0 preRes.escaped st.vslot info outerVs σ2 := by
           refine escOuterAgree0_mem_congr (hσ2.trans hσ1) (fun idx hi hesc hsl => ?_)
             hesc_outer0
@@ -948,7 +1020,7 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
     (hfr : FnFrameInv0 ns s0 ra0 n Rf mCurMem s σ)
     (hag : SlotsAgree0 preRes.escaped preSt st curPre cur mCur.vT vs σ) :
     x64ScalarMach.Run h k s (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
-  have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
+  have hcur_ok := hinv.items_ok 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
   dsimp only [List.getElem_cons_zero] at hcur_ok
   obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   rw [hnd] at hwf
@@ -982,12 +1054,10 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
     let dLoad := loadRegArgs0 (LoadCfg0.mk true false cur.venv st.vslot) [] vs' 0 []
     obtain ⟨hload_acc, hload_nz⟩ :=
       loadRegArgs0_acc (LoadCfg0.mk true false cur.venv st.vslot) [] vs' 0 st0Clean.revDirs
-    have hstClean_vsl : st0Clean.vslot = st.vslot := by
-      dsimp only [st0Clean, regaPrependLbl0]; split <;> rfl
     have hstClean_eq :
         stClean.revDirs = .ret :: (.spAdd false 0 :: (dLoad ++ st0Clean.revDirs)) := by
       dsimp only [stClean, stepRet0, pushDImm0]
-      rw [hstClean_vsl, hload_acc]; rfl
+      rw [(regaPrependLbl0_fields10 cur _ ctrl).2.2.1, hload_acc]; rfl
     have hpatch_eq :
         patchEpilogues0 (x64FrameSizeU0 ns)
           (emitFwd0 (regaRunAux0 (1 : UInt32) preRes.escaped { st with revDirs := [] }
@@ -996,15 +1066,9 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
           (emitFwd0 dLoad ++
             emitFwd0 (emitSpAdj0 false (x64FrameSizeU0 ns) []) ++
             emitFwd0 [.ret]) := by
-      have hlast : patchEpilogues0 (x64FrameSizeU0 ns) [.ret] [] = [.ret] := by
-        rw [patchEpilogues0_eq]; rfl
-      rw [hrun_rev, hstClean_eq, emitFwd0_cons, patchEpilogues0_append,
-        patchEpilogues0_spZero_cons, patchEpilogues0_prepend _ hload_nz]
-      dsimp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append]
-      rw [hlast]
-      change patchEpilogues0 (x64FrameSizeU0 ns) (emitFwd0 st0Clean.revDirs) [] ++
-        emitFwd0 dLoad ++ emitFwd0 (emitSpAdj0 false (x64FrameSizeU0 ns) []) ++ [.ret] = _
-      simp only [List.append_assoc]; rfl
+      rw [hrun_rev, hstClean_eq]
+      exact patch_load_epilogue_dir10 _ .ret dLoad st0Clean.revDirs hload_nz
+        (by rw [patchEpilogues0_eq]; rfl)
     rw [hpatch_eq, toAmd64Program_append, toAmd64Program_append, toAmd64Program_append] at hcode
     refine regaPrependLbl0_run cur st ctrl (x64FrameSizeU0 ns)
       (toAmd64Program symName (emitFwd0 dLoad) ++
@@ -1015,7 +1079,7 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
       (k := k + (if cur.lblId = 0 then 0 else 1))
       (post := fnPost0 h rs Q X s0 ra0 n nX Rf)
       (LoadCfg0.mk true false cur.venv st.vslot) [] vs' 0
-      (fun _ => rfl) (by simp [hvs_len, hrs_len])
+      (fun _ => rfl) (by rw [UInt32.toNat_zero, Nat.zero_add, hvs_len]; exact hrs_len)
       (fun h => by cases h) hvals (fnFrameInv0_mem_slots hfr)
     refine hld hprog_ret.append.1.append.1 fun s1 ⟨hm1, hregs1⟩ hfr1 => ?_
     have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp :=
@@ -1027,95 +1091,44 @@ theorem stepRet0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : Le
       intro j hj
       have h' := hregs1 j (hvs_len ▸ hj) (by rw [tupToCanon64s_length]; exact hj)
       simpa only [UInt32.toNat_zero, Nat.zero_add] using h'
-    have hmem1_reg : s1.dmem =⋆
-        x64ScalarFramePreds.Saved (s1.regs.get64 .rsp +
-          BitVec.ofNat 64 (x64FrameSize ns.toNat)) ra0 ns.toNat ⋆
-        region (s1.regs.get64 .rsp) (8 * ns.toNat) ⋆
-        (Eq mCurMem ⋆ region (s0.regs.get64 .rsp - BitVec.ofNat 64 n)
-          (n - x64FrameSize ns.toNat) ⋆ Rf) := by
-      have hsp1_eq : s1.regs.get64 .rsp = s0.regs.get64 .rsp -
-          BitVec.ofNat 64 (x64FrameSize ns.toNat) := hrsp1.trans hfr.2.1
-      have hsp_rec : s1.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize ns.toNat) =
-          s0.regs.get64 .rsp := by rw [hsp1_eq, BitVec.sub_add_cancel]
-      rw [hsp_rec]
-      have h1 : (array64 (s.regs.get64 .rsp) σ) = array64 (s1.regs.get64 .rsp) σ := by rw [hrsp1]
-      have h8 : 8 * σ.length ≤ 2 ^ 64 := by
-        rw [hfr.1]; have := x64FrameSize_lt_pow64 ns; have := x64FrameSize_ge ns.toNat; omega
-      have hmem1' : (s1.dmem =⋆ array64 (s1.regs.get64 .rsp) σ ⋆ (Eq mCurMem ⋆
-          x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
-          region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆
-          Rf)) := by
-        rw [hm1, ← h1]; exact sep_cast (fnFrameInv0_mem_entry hfr) (by ac_rfl)
-      have hmem1_r := sep_mono (P := array64 (s1.regs.get64 .rsp) σ)
-        (P' := region (s1.regs.get64 .rsp) (8 * σ.length)) (fun _ hf => array64_region h8 hf)
-        hmem1'
-      rw [hfr.1] at hmem1_r
-      exact sep_cast hmem1_r (by ac_rfl)
     have hepi := emitSpAdj0_epilogue_spec (symName := symName) (h := h)
       (k := k + (if cur.lblId = 0 then 0 else 1) +
         (toAmd64Program symName (emitFwd0 dLoad)).length)
-      (post := fnPost0 h rs Q X s0 ra0 n nX Rf) ns hmem1_reg
+      (post := fnPost0 h rs Q X s0 ra0 n nX Rf) ns (fnFrameInv0_mem_region_epilogue10 hfr hrsp1 hm1)
     refine hepi hprog_ret.append.1.append.2 fun s2 ⟨hrsp2, hm2⟩ hfr2 => ?_
     have hrsp2_eq : s2.regs.get64 .rsp = s0.regs.get64 .rsp := by
       rw [hrsp2, hrsp1, hfr.2.1, BitVec.sub_add_cancel]
     have hcs2 : ∀ r ∈ x64Frame.calleeSaved, s2.regs.get64 r = s0.regs.get64 r := fun r hr =>
       (hfr2.1 r (calleeSaved_not_in_rsp_scratch r hr)).trans (hcs1 r hr)
-    have hret2 : x64ScalarTarget.RetsIn rvs s2 := by
-      refine (retsIn_ty0_iff hrs_len rvs s2).mpr ?_
-      refine tupAbiHolds0_frame (fun r hr => hfr2.1 r hr)
-        (fun j _ => abiRegAt0_not_in_rsp_scratch true _) ((retsIn_ty0_iff hrs_len rvs s1).mp hret1)
+    have hret2 : x64ScalarTarget.RetsIn rvs s2 :=
+      (retsIn_ty0_iff hrs_len rvs s2).mpr <|
+        tupAbiHolds0_frame (fun r hr => hfr2.1 r hr)
+          (fun j _ => abiRegAt0_not_in_rsp_scratch true _)
+          ((retsIn_ty0_iff hrs_len rvs s1).mp hret1)
+    have h_entry : s2.dmem =⋆ Eq mCurMem ⋆ x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n ⋆ Rf :=
+      epilogue_reconstruct_entry (hle := hframe_le) (hn := hn_bd)
+        (by rw [hrsp1.trans hfr.2.1] at hm2; exact sep_cast hm2 (by ac_rfl))
     have hmem2_ret :
         s2.dmem =⋆ x64ScalarFramePreds.RetAddr (s2.regs.get64 .rsp) ra0 ⋆
           (Eq mCurMem ⋆ region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) n ⋆ Rf) := by
       rw [hrsp2_eq]
-      have hsp1_eq : s1.regs.get64 .rsp = s0.regs.get64 .rsp -
-          BitVec.ofNat 64 (x64FrameSize ns.toNat) := hrsp1.trans hfr.2.1
-      rw [hsp1_eq] at hm2
-      have h_entry : s2.dmem =⋆ Eq mCurMem ⋆
-          x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n ⋆ Rf :=
-        epilogue_reconstruct_entry (hle := hframe_le) (hn := hn_bd) (sep_cast hm2 (by ac_rfl))
-      have he_eq : x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n =
-          (region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) n ⋆
-            x64ScalarFramePreds.RetAddr (s0.regs.get64 .rsp) ra0) := rfl
-      rw [he_eq] at h_entry
       exact sep_cast h_entry (by ac_rfl)
-    have hret_dir :
-        (toAmd64Program symName (emitFwd0 [.ret])) = x64Frame.ret := rfl
+    have hret_dir : (toAmd64Program symName (emitFwd0 [.ret])) = x64Frame.ret := rfl
     have hret_inf : x64Frame.ret.IsInfixAt (x64ScalarMach.prog h)
         (k + (if cur.lblId = 0 then 0 else 1) + (toAmd64Program symName (emitFwd0 dLoad)).length +
           (toAmd64Program symName (emitFwd0 (emitSpAdj0 false (x64FrameSizeU0 ns) []))).length) :=
       by simpa only [List.length_append, Nat.add_assoc, hret_dir] using hprog_ret.append.2
     refine x64ScalarTarget.frameSpec.ret_spec hret_inf (by intros; trivial) hmem2_ret
       fun s3 hkg _ hrsp3 hm3 => ?_
-    refine Eventually.done _ ?_
-    left
-    refine ⟨rfl, rvs, mCurMem, hwp, ?_, ?_, ?_⟩
-    · refine (retsIn_ty0_iff hrs_len rvs s3).mpr ?_
-      refine tupAbiHolds0_frame hkg (fun j _ hm => by
-        dsimp only [Isa.frame, x64ScalarTarget, x64Frame] at hm
-        exact abiRegAt0_not_in_rsp_scratch true _ hm)
-        ((retsIn_ty0_iff hrs_len rvs s2).mp hret2)
+    refine Eventually.done _ (.inl ⟨rfl, rvs, mCurMem, hwp, ?_, ?_, ?_⟩)
+    · exact (retsIn_ty0_iff hrs_len rvs s3).mpr <|
+        tupAbiHolds0_frame hkg (fun j _ hm => abiRegAt0_not_in_rsp_scratch true _ hm)
+          ((retsIn_ty0_iff hrs_len rvs s2).mp hret2)
     · have hrsp3' : s3.regs.get64 .rsp = s2.regs.get64 .rsp + 8#64 := hrsp3
-      refine ⟨fun r hr => ?_, by
-        change s3.regs.get64 .rsp = s0.regs.get64 .rsp + 8#64
-        rw [hrsp3', hrsp2_eq]⟩
-      have hn : r ∉ x64ScalarTarget.frame.sp :: x64ScalarTarget.frame.scratch := fun hm => by
-        dsimp only [Isa.frame, x64ScalarTarget, x64Frame] at hm
-        exact calleeSaved_not_in_rsp_scratch r hr hm
-      exact (hkg r hn).trans (hcs2 r hr)
+      exact ⟨fun r hr => (hkg r (calleeSaved_not_in_rsp_scratch r hr)).trans (hcs2 r hr),
+        by change s3.regs.get64 .rsp = s0.regs.get64 .rsp + 8#64; rw [hrsp3', hrsp2_eq]⟩
     · have hm3' : s3.dmem = s2.dmem := hm3
-      have h_exit : s3.dmem =⋆ Eq mCurMem ⋆ x64ScalarTarget.Exit (s0.regs.get64 .rsp) n ⋆ Rf := by
-        rw [hm3']
-        have h_entry : s2.dmem =⋆ Eq mCurMem ⋆
-            x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n ⋆ Rf := by
-          rw [hrsp2_eq] at hmem2_ret
-          have he_eq : x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n =
-              (region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) n ⋆
-                x64ScalarFramePreds.RetAddr (s0.regs.get64 .rsp) ra0) := rfl
-          rw [he_eq]
-          exact sep_cast hmem2_ret (by ac_rfl)
-        exact epilogue_reconstruct_exit (hn := hn_bd) h_entry
-      exact h_exit
+      rw [hm3']; exact epilogue_reconstruct_exit (hn := hn_bd) h_entry
 
 theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : LegalCtx0}
     {fnIdx : UInt32} {fnMaxJump : Nat} {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0}
@@ -1141,7 +1154,7 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     (hfr : FnFrameInv0 ns s0 ra0 n Rf mCurMem s σ)
     (hag : SlotsAgree0 preRes.escaped preSt st curPre cur mCur.vT vs σ) :
     x64ScalarMach.Run h k s (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
-  have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
+  have hcur_ok := hinv.items_ok 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
   dsimp only [List.getElem_cons_zero] at hcur_ok
   obtain ⟨_, _, hvlen, _, _, _, _, hwf, _, _, _, _, _, _, _, _⟩ := hcur_ok
   have ⟨has_le, hcargs⟩ : as.length ≤ 6 ∧ checkArgs0 mCur.vT as args = true := by
@@ -1173,8 +1186,7 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
       cases isExit <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnd <;> rw [hnd] <;>
         exact nodeArgsUses0_pos_lin_term (heq ▸ ha)) hargs_ok
   have hvals := argsSlotVal64_of_evalArgs0Ty hcargs hag hev hlive
-  have hc_specs := checkArgs0_spec hcargs
-  have hargs_len : args.length = as.length := hc_specs.1.symm
+  have hargs_len : args.length = as.length := (checkArgs0_spec hcargs).1.symm
   let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
   let stClean := stepTail0 fnSym as args cur st0Clean
   have hrun_rev :
@@ -1190,12 +1202,10 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
   let dLoad := loadRegArgs0 (LoadCfg0.mk false true cur.venv st.vslot) as args 0 []
   obtain ⟨hload_acc, hload_nz⟩ :=
     loadRegArgs0_acc (LoadCfg0.mk false true cur.venv st.vslot) as args 0 st0Clean.revDirs
-  have hstClean_vsl : st0Clean.vslot = st.vslot := by
-    dsimp only [st0Clean, regaPrependLbl0]; split <;> rfl
   have hstClean_eq : stClean.revDirs =
       .jmp (.sym fnSym) :: (.spAdd false 0 :: (dLoad ++ st0Clean.revDirs)) := by
     dsimp only [stClean, stepTail0, pushDImm0]
-    rw [hstClean_vsl, hload_acc]; rfl
+    rw [(regaPrependLbl0_fields10 cur _ ctrl).2.2.1, hload_acc]; rfl
   have hpatch_eq :
       patchEpilogues0 (x64FrameSizeU0 ns)
         (emitFwd0 (regaRunAux0 (1 : UInt32) preRes.escaped { st with revDirs := [] }
@@ -1204,17 +1214,9 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
         (emitFwd0 dLoad ++
           emitFwd0 (emitSpAdj0 false (x64FrameSizeU0 ns) []) ++
           emitFwd0 [.jmp (.sym fnSym)]) := by
-    have hlast : patchEpilogues0 (x64FrameSizeU0 ns) [.jmp (.sym fnSym)] [] =
-        [.jmp (.sym fnSym)] := by
-      rw [patchEpilogues0_eq]; rfl
-    rw [hrun_rev, hstClean_eq, emitFwd0_cons, patchEpilogues0_append,
-      patchEpilogues0_spZero_cons, patchEpilogues0_prepend _ hload_nz]
-    dsimp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append]
-    rw [hlast]
-    change patchEpilogues0 (x64FrameSizeU0 ns) (emitFwd0 st0Clean.revDirs) [] ++
-      emitFwd0 dLoad ++ emitFwd0 (emitSpAdj0 false (x64FrameSizeU0 ns) []) ++
-      [.jmp (.sym fnSym)] = _
-    simp only [List.append_assoc]; rfl
+    rw [hrun_rev, hstClean_eq]
+    exact patch_load_epilogue_dir10 _ (.jmp (.sym fnSym)) dLoad st0Clean.revDirs hload_nz
+      (by rw [patchEpilogues0_eq]; rfl)
   rw [hpatch_eq, toAmd64Program_append, toAmd64Program_append, toAmd64Program_append] at hcode
   refine regaPrependLbl0_run cur st ctrl (x64FrameSizeU0 ns)
     (toAmd64Program symName (emitFwd0 dLoad) ++
@@ -1226,7 +1228,7 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     (post := fnPost0 h rs Q X s0 ra0 n nX Rf)
     (LoadCfg0.mk false true cur.venv st.vslot) as args 0
     (vals := tupToCanon64s as argv)
-    (fun h => by cases h) (by simp [hargs_len, has_le])
+    (fun h => by cases h) (by rw [UInt32.toNat_zero, Nat.zero_add, hargs_len]; exact has_le)
     (fun _ => ⟨hargs_len.symm, fun j hj1 hj2 => tupToCanon64s_canon_ok as argv j hj1 hj2⟩)
     hvals (fnFrameInv0_mem_slots hfr)
   refine hld hprog_t.append.1.append.1 fun s1 ⟨hm1, hregs1⟩ hfr1 => ?_
@@ -1239,48 +1241,24 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     intro j hj
     have h' := hregs1 j (hargs_len ▸ hj) (by rw [tupToCanon64s_length]; exact hj)
     simpa only [UInt32.toNat_zero, Nat.zero_add] using h'
-  have hmem1_reg : s1.dmem =⋆
-      x64ScalarFramePreds.Saved (s1.regs.get64 .rsp +
-        BitVec.ofNat 64 (x64FrameSize ns.toNat)) ra0 ns.toNat ⋆
-      region (s1.regs.get64 .rsp) (8 * ns.toNat) ⋆
-      (Eq mCurMem ⋆ region (s0.regs.get64 .rsp - BitVec.ofNat 64 n)
-        (n - x64FrameSize ns.toNat) ⋆ Rf) := by
-    have hsp1_eq : s1.regs.get64 .rsp = s0.regs.get64 .rsp -
-        BitVec.ofNat 64 (x64FrameSize ns.toNat) := hrsp1.trans hfr.2.1
-    have hsp_rec : s1.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize ns.toNat) =
-        s0.regs.get64 .rsp := by rw [hsp1_eq, BitVec.sub_add_cancel]
-    rw [hsp_rec]
-    have h1 : (array64 (s.regs.get64 .rsp) σ) = array64 (s1.regs.get64 .rsp) σ := by rw [hrsp1]
-    have h8 : 8 * σ.length ≤ 2 ^ 64 := by
-      rw [hfr.1]; have := x64FrameSize_lt_pow64 ns; have := x64FrameSize_ge ns.toNat; omega
-    have hmem1' : (s1.dmem =⋆ array64 (s1.regs.get64 .rsp) σ ⋆ (Eq mCurMem ⋆
-        x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
-        region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf)) := by
-      rw [hm1, ← h1]; exact sep_cast (fnFrameInv0_mem_entry hfr) (by ac_rfl)
-    have hmem1_r := sep_mono (P := array64 (s1.regs.get64 .rsp) σ)
-      (P' := region (s1.regs.get64 .rsp) (8 * σ.length)) (fun _ hf => array64_region h8 hf)
-      hmem1'
-    rw [hfr.1] at hmem1_r
-    exact sep_cast hmem1_r (by ac_rfl)
   have hepi := emitSpAdj0_epilogue_spec (symName := symName) (h := h)
     (k := k + (if cur.lblId = 0 then 0 else 1) +
       (toAmd64Program symName (emitFwd0 dLoad)).length)
-    (post := fnPost0 h rs Q X s0 ra0 n nX Rf) ns hmem1_reg
+    (post := fnPost0 h rs Q X s0 ra0 n nX Rf) ns (fnFrameInv0_mem_region_epilogue10 hfr hrsp1 hm1)
   refine hepi hprog_t.append.1.append.2 fun s2 ⟨hrsp2, hm2⟩ hfr2 => ?_
   have hrsp2_eq : s2.regs.get64 .rsp = s0.regs.get64 .rsp := by
     rw [hrsp2, hrsp1, hfr.2.1, BitVec.sub_add_cancel]
   have hcs2 : ∀ r ∈ x64Frame.calleeSaved, s2.regs.get64 r = s0.regs.get64 r := fun r hr =>
     (hfr2.1 r (calleeSaved_not_in_rsp_scratch r hr)).trans (hcs1 r hr)
-  have hargs2 : x64ScalarTarget.ArgsIn argv s2 := by
-    refine (argsIn_ty0_iff has_le argv s2).mpr ?_
-    refine tupAbiHolds0_frame (fun r hr => hfr2.1 r hr)
-      (fun j _ => abiRegAt0_not_in_rsp_scratch false _) ((argsIn_ty0_iff has_le argv s1).mp hargs1)
+  have hargs2 : x64ScalarTarget.ArgsIn argv s2 :=
+    (argsIn_ty0_iff has_le argv s2).mpr <|
+      tupAbiHolds0_frame (fun r hr => hfr2.1 r hr)
+        (fun j _ => abiRegAt0_not_in_rsp_scratch false _)
+        ((argsIn_ty0_iff has_le argv s1).mp hargs1)
   have hmem2_entry :
-      s2.dmem =⋆ Eq mCurMem ⋆ x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n ⋆ Rf := by
-    have hsp1_eq : s1.regs.get64 .rsp = s0.regs.get64 .rsp -
-        BitVec.ofNat 64 (x64FrameSize ns.toNat) := hrsp1.trans hfr.2.1
-    rw [hsp1_eq] at hm2
-    exact epilogue_reconstruct_entry (hle := hframe_le) (hn := hn_bd) (sep_cast hm2 (by ac_rfl))
+      s2.dmem =⋆ Eq mCurMem ⋆ x64ScalarTarget.Entry (s0.regs.get64 .rsp) ra0 n ⋆ Rf :=
+    epilogue_reconstruct_entry (hle := hframe_le) (hn := hn_bd)
+      (by rw [hrsp1.trans hfr.2.1] at hm2; exact sep_cast hm2 (by ac_rfl))
   have hjmp_dir : toAmd64Program symName (emitFwd0 [.jmp (.sym fnSym)]) =
       x64Frame.exitJmp (symName fnSym) := rfl
   have hjmp_inf : (x64Frame.exitJmp (symName fnSym)).IsInfixAt (x64ScalarMach.prog h)
@@ -1289,18 +1267,15 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     by simpa only [List.length_append, Nat.add_assoc, hjmp_dir] using hprog_t.append.2
   refine x64ScalarTarget.frameSpec.exitJmp_spec hjmp_inf fun s3 hfr3 hm3 => ?_
   have hrsp3 : s3.regs.get64 .rsp = s0.regs.get64 .rsp :=
-    (hfr3.1 .rsp (by simp)).trans hrsp2_eq
+    (hfr3.1 .rsp rsp_not_mem_scratch).trans hrsp2_eq
   have hcs3 : ∀ r ∈ x64Frame.calleeSaved, s3.regs.get64 r = s0.regs.get64 r := fun r hr =>
-    (hfr3.1 r (fun hm => calleeSaved_not_in_rsp_scratch r hr (by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
-      rcases hm with rfl | rfl <;> simp))).trans (hcs2 r hr)
-  have hargs3 : x64ScalarTarget.ArgsIn argv s3 := by
-    refine (argsIn_ty0_iff has_le argv s3).mpr ?_
-    refine tupAbiHolds0_frame (fun r hr => hfr3.1 r hr)
-      (fun j _ hm => abiRegAt0_not_in_rsp_scratch false _
-        (List.mem_cons_of_mem Reg64.rsp (by
-          dsimp only [Isa.frame, x64ScalarTarget, x64Frame] at hm; exact hm)))
-      ((argsIn_ty0_iff has_le argv s2).mp hargs2)
+    (hfr3.1 r (fun hm => calleeSaved_not_in_rsp_scratch r hr
+      (List.mem_cons_of_mem _ hm))).trans (hcs2 r hr)
+  have hargs3 : x64ScalarTarget.ArgsIn argv s3 :=
+    (argsIn_ty0_iff has_le argv s3).mpr <|
+      tupAbiHolds0_frame (fun r hr => hfr3.1 r hr)
+        (fun j _ hm => abiRegAt0_not_in_rsp_scratch false _ (List.mem_cons_of_mem Reg64.rsp hm))
+        ((argsIn_ty0_iff has_le argv s2).mp hargs2)
   have hmem3 : s3.dmem =⋆ Eq mCurMem ⋆ x64ScalarTarget.Entry (s3.regs.get64 .rsp) ra0 n ⋆ Rf := by
     have hm3' : s3.dmem = s2.dmem := hm3
     rw [hm3', hrsp3]; exact hmem2_entry
@@ -1314,23 +1289,18 @@ theorem stepTail0_run_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx : L
     refine eventually_weaken _ _ _ _ ?_ hev_cal
     rintro st (⟨hpc, rets, m', hQ, hrets, hrest, hm'⟩ |
       ⟨sym', cs, xs, m', hX, hdef, hpc, has, hsp', ra', n', F, hnx, hnbd, hra', hm'⟩)
-    · left
-      refine ⟨hpc, rets, m', hQ, hrets, ?_, ?_⟩
-      · refine ⟨fun r hr => (hrest.1 r hr).trans (hcs3 r hr), ?_⟩
-        change st.data.regs.get64 .rsp = s0.regs.get64 .rsp + 8#64
-        have h2 : st.data.regs.get64 .rsp = s3.regs.get64 .rsp + 8#64 := hrest.2
-        rw [h2, hrsp3]
-      · have hm'' : (Eq m' ⋆ x64ScalarTarget.Exit (s3.regs.get64 .rsp) n ⋆ Rf) st.data.dmem := hm'
-        rw [hrsp3] at hm''; exact hm''
-    · right
-      exact ⟨sym', cs, xs, m', hX, hdef, hpc, has, hsp', ra', n', F, hnx, hnbd, hra', hm'⟩
+    · have h2 : st.data.regs.get64 .rsp = s3.regs.get64 .rsp + 8#64 := hrest.2
+      exact .inl ⟨hpc, rets, m', hQ, hrets,
+        ⟨fun r hr => (hrest.1 r hr).trans (hcs3 r hr),
+          by change st.data.regs.get64 .rsp = s0.regs.get64 .rsp + 8#64; rw [h2, hrsp3]⟩,
+        hrsp3 ▸ hm'⟩
+    · exact .inr ⟨sym', cs, xs, m', hX, hdef, hpc, has, hsp', ra', n', F, hnx, hnbd, hra', hm'⟩
   · simp only [↓reduceIte] at hnd hsem hc_node
     rw [hnd] at hc_node; dsimp only [NodeContracts0] at hc_node
-    refine Eventually.done _ ?_
-    right
-    refine ⟨symName fnSym, ty0ListToTy as, argv, mCurMem, hsem, hc_node.2, rfl, hargs3,
+    refine Eventually.done _ (.inr ⟨symName fnSym, ty0ListToTy as, argv, mCurMem, hsem,
+      hc_node.2, rfl, hargs3,
       (show x64ScalarTarget.frameSpec.spEntry (s3.regs.get64 .rsp) from hrsp3 ▸ hsp0),
-      ra0, n, emp, hc_node.1, hn_bd, by intros; trivial, ?_⟩
+      ra0, n, emp, hc_node.1, hn_bd, by intros; trivial, ?_⟩)
     simpa only [sep_assoc, emp_sep] using hmem3
 
 /-- Result type list for a straight-line instruction node (`linCnt0` binder types). -/
@@ -1347,17 +1317,17 @@ theorem linRetTys0_length_le {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List 
     (hnj : ∀ c t e, node ≠ .jnz c t e) (hng : ∀ bs k, node ≠ .group bs k) :
     (linRetTys0 node).length ≤ 7 ∧ (linRetTys0 node).length = (linCnt0 node).toNat := by
   cases node with
-  | let1 _ _ _ | load _ _ _ => simp [linRetTys0, linCnt0]
-  | let2Umulw64 _ _ _ => simp [linRetTys0, linCnt0]
-  | store _ _ _ _ => simp [linRetTys0, linCnt0]
+  | let1 _ _ _ | load _ _ _ => exact ⟨Nat.le_of_ble_eq_true rfl, rfl⟩
+  | let2Umulw64 _ _ _ => exact ⟨Nat.le_of_ble_eq_true rfl, rfl⟩
+  | store _ _ _ _ => exact ⟨Nat.zero_le _, rfl⟩
   | call _ _ bs _ _ =>
     have hbs7 : bs.length ≤ 7 := by cases hwf with | call _ hbs7 _ _ _ => exact hbs7
-    have hle : bs.length < 2 ^ 32 := by omega
-    rw [linRetTys0, linCnt0, tyLenU0_eq_of_lt hle]
+    dsimp only [linRetTys0, linCnt0]
+    rw [tyLenU0_eq_of_lt (Nat.lt_of_le_of_lt hbs7 (by decide))]
     exact ⟨hbs7, rfl⟩
   | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
   | group _ _ => exact absurd rfl (hng _ _)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 theorem legalNextVenv0_eq_pushTys0 {node : TFlat0} {vT : List Ty0}
     (hlin : isTerm0 node = false) (hnj : ∀ c t e, node ≠ .jnz c t e)
@@ -1367,7 +1337,7 @@ theorem legalNextVenv0_eq_pushTys0 {node : TFlat0} {vT : List Ty0}
   | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ => rfl
   | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
   | group _ _ => exact absurd rfl (hng _ _)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 private theorem nodeArgsUses0_eq_zero_of_not_in_venv {v nextVid : Nat} {venv : List UInt32}
     {node : TFlat0} (_hv : v < nextVid) (_hnv32 : nextVid ≤ 2 ^ 32)
@@ -1384,7 +1354,7 @@ private theorem nodeArgsUses0_eq_zero_of_not_in_venv {v nextVid : Nat} {venv : L
       have hne : listGetU32 venv idx ≠ UInt32.ofNat v := fun he => hnin <| by
         rw [← he, listGetU32_eq_listGetD, listGetD_eq_getElem7 _ _ _ (ha idx rfl)]
         exact List.getElem_mem _
-      simp [hne]
+      exact ite_eq_right hne
   have has0 : ∀ xs, (∀ a ∈ xs, ∀ idx, a = .var idx → idx.toNat < venv.length) →
       argsUses0 (UInt32.ofNat v) venv xs = 0 := fun xs hxs => by
     induction xs with
@@ -1400,8 +1370,7 @@ private theorem nodeArgsUses0_eq_zero_of_not_in_venv {v nextVid : Nat} {venv : L
   | load _ _ _ => rw [hnd] at hargs; dsimp only [nodeArgsUses0]; exact ha0 _ hargs
   | jnz c t e => exact absurd hnd (hnj c t e)
   | group bs k => exact absurd hnd (hng bs k)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-    rw [hnd] at hlin; simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => rw [hnd] at hlin; cases hlin
 
 private theorem regaStep0_lin_unfold (esc : Array Nat) (curPre : PreItem0) (preSt : PreSt0)
     (nextSc : UInt32) (pw₂ : List PreItem0) (st0 : RegaSt0) (ctrl : CtrlSt0) (cur : RegaTask0)
@@ -1421,7 +1390,7 @@ private theorem regaStep0_lin_unfold (esc : Array Nat) (curPre : PreItem0) (preS
     cases nd with
     | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
     | group _ _ => exact absurd rfl (hng _ _)
-    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
     | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ => rfl
   have hout : (preStepPush0 curPre (preNoteNode0 curPre.scope curPre.venv curPre.node preSt)
       nextSc pw₂).work =
@@ -1434,9 +1403,9 @@ private theorem regaStep0_lin_unfold (esc : Array Nat) (curPre : PreItem0) (preS
     cases hnd : nd with
     | jnz _ _ _ => subst hnd; exact absurd hpn.symm (hnj _ _ _)
     | group _ _ => subst hnd; exact absurd hpn.symm (hng _ _)
-    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => subst hnd; simp [isTerm0] at hlinp
+    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => subst hnd; cases hlinp
     | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ =>
-      subst hnd; dsimp only [preStepPush0, isTerm0, preStepLin0, preLinFinish0]; rfl
+      subst hnd; rfl
   rw [hst]
   exact ⟨hout, rfl, rfl, rfl⟩
 
@@ -1445,20 +1414,17 @@ private theorem linCnt0_le_binderCount0 {ctx : LegalCtx0} {vT : List Ty0} {lT : 
     (hnj : ∀ c t e, node ≠ .jnz c t e) (hng : ∀ bs k, node ≠ .group bs k) :
     (linCnt0 node).toNat ≤ binderCount0 node := by
   cases node with
-  | let1 _ _ _ | load _ _ _ =>
-    dsimp only [linCnt0, binderCount0]; simp only [UInt32.toNat_one]; omega
-  | let2Umulw64 _ _ _ =>
-    dsimp only [linCnt0, binderCount0]; rw [show (2 : UInt32).toNat = 2 from rfl]; omega
-  | store _ _ _ _ =>
-    dsimp only [linCnt0, binderCount0]; rw [UInt32.toNat_zero]; exact Nat.zero_le _
+  | let1 _ _ _ | load _ _ _ => exact Nat.le_add_right 1 _
+  | let2Umulw64 _ _ _ => exact Nat.le_add_right 2 _
+  | store _ _ _ _ => exact Nat.zero_le _
   | call _ _ bs _ _ =>
     have hbs : bs.length ≤ 7 := by cases hwf with | call _ hbs7 _ _ _ => exact hbs7
     dsimp only [linCnt0, binderCount0]
-    rw [tyLenU0_eq_of_lt (by omega : bs.length < 2 ^ 32)]
-    omega
+    rw [tyLenU0_eq_of_lt (Nat.lt_of_le_of_lt hbs (by decide))]
+    exact Nat.le_add_right _ _
   | jnz c t e => exact absurd rfl (hnj c t e)
   | group bs k => exact absurd rfl (hng bs k)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 private theorem relAndUpdateSt0_clean (esc : Array Nat) (cur : RegaTask0)
     (stA stB : RegaSt0) (dA : List Dir0)
@@ -1479,7 +1445,7 @@ theorem stepLinear_program_split {symName : Sym0 → Sym} {h : Host} {k : Nat}
       (x64ScalarMach.prog h) k) :
     let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
     let lsC := stepLinear0 esc cur st0Clean ctrl []
-    let tK := lsC.work[0]'(by simp [lsC, stepLinear0, stepLinBindPush0, linBindPush0])
+    let tK := lsC.work[0]'(Nat.zero_lt_succ _)
     let blZero := bindRetsN0 esc (linCnt0 cur.node) 0
       (relAndUpdateSt0 esc cur { st0Clean with revDirs := [] } [])
     let rK := regaRunAux0 (UInt32.ofNat (nodeCount0 (linK0 cur.node))) esc
@@ -1494,18 +1460,20 @@ theorem stepLinear_program_split {symName : Sym0 → Sym} {h : Host} {k : Nat}
   have hnc_eq : nodeCount0 cur.node = nodeCount0 (linK0 cur.node) + 1 := by
     cases hnd : cur.node with
     | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ =>
-      dsimp only [nodeCount0, linK0]; omega
+      dsimp only [nodeCount0, linK0]; exact Nat.add_comm 1 _
     | jnz c t e => exact absurd hnd (hnj c t e)
     | group bs k => exact absurd hnd (hng bs k)
-    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-      rw [hnd] at hlin; simp [isTerm0] at hlin
+    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => rw [hnd] at hlin; cases hlin
+  have hbd32 : nodeCount0 cur.node < 2 ^ 32 := lt32_of_lt31_10 hbd
+  have hbdK32 : nodeCount0 (linK0 cur.node) < 2 ^ 32 :=
+    Nat.lt_trans (hnc_eq ▸ Nat.lt_succ_self _) hbd32
   have hpos : 0 < (UInt32.ofNat (nodeCount0 cur.node)).toNat := by
-    rw [u32_ofNat_toNat_lt10 (by omega), hnc_eq]; omega
+    rw [u32_ofNat_toNat_lt10 hbd32, hnc_eq]; exact Nat.zero_lt_succ _
   have hsub : UInt32.ofNat (nodeCount0 cur.node) - 1 =
       UInt32.ofNat (nodeCount0 (linK0 cur.node)) := by
     apply u32_ext7
-    rw [u32_sub1_toNat7 hpos, u32_ofNat_toNat_lt10 (by omega),
-      u32_ofNat_toNat_lt10 (by omega), hnc_eq, Nat.add_sub_cancel]
+    rw [u32_sub1_toNat7 hpos, u32_ofNat_toNat_lt10 hbd32,
+      u32_ofNat_toNat_lt10 hbdK32, hnc_eq, Nat.add_sub_cancel]
   have hstep1 := congrArg (fun p => p.1.revDirs)
     (regaRunAux0_step_once (fuel := UInt32.ofNat (nodeCount0 cur.node))
       (esc := esc) (st := { st with revDirs := [] }) (ctrl := ctrl) (cur := cur) (rest := [])
@@ -1515,10 +1483,9 @@ theorem stepLinear_program_split {symName : Sym0 → Sym} {h : Host} {k : Nat}
     cases nd with
     | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
     | group _ _ => exact absurd rfl (hng _ _)
-    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+    | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
     | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ => rfl
-  have hls_eq : lsC.work = [tK] ∧ lsC.ctrl = ctrl :=
-    ⟨by dsimp only [lsC, stepLinear0, stepLinBindPush0, linBindPush0]; rfl, rfl⟩
+  have hls_eq : lsC.work = [tK] ∧ lsC.ctrl = ctrl := ⟨rfl, rfl⟩
   have hrev_rk := congrArg (fun p => p.1.revDirs) (regaRunAux0_revDirs_append
     (UInt32.ofNat (nodeCount0 (linK0 cur.node))) esc lsC.st ctrl [tK])
   dsimp only at hrev_rk
@@ -1573,6 +1540,47 @@ private theorem slotsAgree0_venv_congr {esc : Array Nat} {preSt : PreSt0} {st : 
     SlotsAgree0 esc preSt st p t vT vs σ := by
   rcases t with ⟨lbl, nd, venv, lenv, fr, nxt⟩; dsimp only at h; subst h; exact hag
 
+private abbrev LinRelPrep10 (fnMaxJump : Nat) (preRes preSt : PreSt0) (curPre : PreItem0)
+    (pw₂ : List PreItem0) (st : RegaSt0) (ctrl : CtrlSt0) (cur : RegaTask0) : Prop :=
+  let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
+  let bl0 := relAndUpdateSt0 preRes.escaped cur { st0Clean with revDirs := [] } []
+  let rr := relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
+    (RelRes0.mk st.remUses cur.freeSlots)
+  rr.remUses.size = preRes.nextVid.toNat ∧
+  (∀ v < preRes.nextVid.toNat, rr.remUses.getD v 0 =
+    if preRes.escaped.getD v 0 = 0 then
+      st.remUses.getD v 0 - nodeArgsUses0 (UInt32.ofNat v) cur.venv cur.node
+    else st.remUses.getD v 0) ∧
+  (∀ s, s ∈ rr.free ↔ s ∈ cur.freeSlots ∨
+    (∃ v < preRes.nextVid.toNat, ActiveDefScope0 preSt (curPre :: pw₂) v ∧
+      preRes.escaped.getD v 0 = 0 ∧ 0 < st.remUses.getD v 0 ∧ rr.remUses.getD v 0 = 0 ∧
+      s = arrGetU0 st.vslot (UInt32.ofNat v))) ∧
+  bl0.free = rr.free ∧ bl0.st.remUses = rr.remUses ∧ bl0.nxt = cur.nextSlot ∧
+  bl0.st.nextVid = st.nextVid ∧ bl0.st.vslot = st.vslot ∧ bl0.st.maxSlots = st.maxSlots ∧
+  SlotPoolInv0 bl0.free bl0.nxt bl0.st.maxSlots (preRes.nextVid.toNat + fnMaxJump) ∧
+  bl0.st.nextVid.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat ∧
+  bl0.st.nextVid.toNat + (linRetTys0 cur.node).length < 2 ^ 31 ∧
+  bl0.nxt.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat + fnMaxJump
+
+private theorem bind_es_rem_lt32_10 {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
+    {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
+    {pw₂ : List PreItem0} {seenJnz : Bool} {st : RegaSt0} {ctrl : CtrlSt0}
+    {cur : RegaTask0} {w₂ : List RegaTask0} {mCur : TaskMeta0} {m₂ : List TaskMeta0}
+    (hinv : RegaStepInv0 ctx fnIdx fnMaxJump preRes nextSc preSt (curPre :: pw₂) seenJnz st ctrl
+      (cur :: w₂) (mCur :: m₂))
+    (hp : LinRelPrep10 fnMaxJump preRes preSt curPre pw₂ st ctrl cur)
+    {j : Nat} (hj : j < (linRetTys0 cur.node).length) :
+    preRes.escaped.getD (st.nextVid.toNat + j) 0 < 2 ^ 32 ∧
+    (relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
+      (RelRes0.mk st.remUses cur.freeSlots)).remUses.getD (st.nextVid.toNat + j) 0 < 2 ^ 32 := by
+  obtain ⟨_, hrem, _, _, _, _, hnv, _, _, _, hbd_step, _, _⟩ := hp
+  have hult : st.nextVid.toNat + j < preRes.nextVid.toNat :=
+    add_lt_of_add_le_lt10 (hnv ▸ hbd_step) hj
+  have hbd : st.remUses.getD (st.nextVid.toNat + j) 0 < 2 ^ 31 :=
+    Nat.lt_of_le_of_lt (hinv.st_rem_le _ hult) (hinv.preRes_us_bd _ hult)
+  exact ⟨lt32_of_bit10 (hinv.preRes_es_bit _ hult),
+    by rw [hrem _ hult]; exact ite_sub_lt32_10 hbd⟩
+
 private theorem stepLinear_bind_rel_prep {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
     {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
     {pw₂ : List PreItem0} {seenJnz : Bool} {st : RegaSt0} {ctrl : CtrlSt0}
@@ -1594,83 +1602,51 @@ private theorem stepLinear_bind_rel_prep {ctx : LegalCtx0} {fnIdx : UInt32} {fnM
           astUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node =
             spineUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node
         else astUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node = 0) :
-    let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
-    let bl0 := relAndUpdateSt0 preRes.escaped cur { st0Clean with revDirs := [] } []
-    let rr := relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
-      (RelRes0.mk st.remUses cur.freeSlots)
-    rr.remUses.size = preRes.nextVid.toNat ∧
-    (∀ v < preRes.nextVid.toNat, rr.remUses.getD v 0 =
-      if preRes.escaped.getD v 0 = 0 then
-        st.remUses.getD v 0 - nodeArgsUses0 (UInt32.ofNat v) cur.venv cur.node
-      else st.remUses.getD v 0) ∧
-    (∀ s, s ∈ rr.free ↔ s ∈ cur.freeSlots ∨
-      (∃ v < preRes.nextVid.toNat, ActiveDefScope0 preSt (curPre :: pw₂) v ∧
-        preRes.escaped.getD v 0 = 0 ∧ 0 < st.remUses.getD v 0 ∧ rr.remUses.getD v 0 = 0 ∧
-        s = arrGetU0 st.vslot (UInt32.ofNat v))) ∧
-    bl0.free = rr.free ∧ bl0.st.remUses = rr.remUses ∧ bl0.nxt = cur.nextSlot ∧
-    bl0.st.nextVid = st.nextVid ∧ bl0.st.vslot = st.vslot ∧ bl0.st.maxSlots = st.maxSlots ∧
-    SlotPoolInv0 bl0.free bl0.nxt bl0.st.maxSlots (preRes.nextVid.toNat + fnMaxJump) ∧
-    bl0.st.nextVid.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat ∧
-    bl0.st.nextVid.toNat + (linRetTys0 cur.node).length < 2 ^ 31 ∧
-    bl0.nxt.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat + fnMaxJump := by
-  intro st0Clean bl0 rr
-  have hst0Z_eqs : { st0Clean with revDirs := [] }.nextVid = st.nextVid ∧
-      { st0Clean with revDirs := [] }.maxSlots = st.maxSlots ∧
-      { st0Clean with revDirs := [] }.vslot = st.vslot ∧
-      { st0Clean with revDirs := [] }.remUses = st.remUses := by
-    dsimp only [st0Clean, regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+    LinRelPrep10 fnMaxJump preRes preSt curPre pw₂ st ctrl cur := by
+  let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
+  let bl0 := relAndUpdateSt0 preRes.escaped cur { st0Clean with revDirs := [] } []
+  let rr := relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
+    (RelRes0.mk st.remUses cur.freeSlots)
+  have hst0Z_eqs := regaPrependLbl0_fields10 cur { st with revDirs := [] } ctrl
+  have hpr_nv32 : preRes.nextVid.toNat ≤ 2 ^ 32 := Nat.le_of_lt (lt32_of_lt31_10 hinv.preRes_nv)
+  have hst_le_pr : st.nextVid.toNat ≤ preRes.nextVid.toNat :=
+    hinv.preRes_uses_lt_bd ▸ Nat.le_add_right _ _
+  have hvlt_pr : ∀ w ∈ cur.venv, w.toNat < preRes.nextVid.toNat := fun w hw =>
+    Nat.lt_of_lt_of_le (hvlt w hw) hst_le_pr
+  have hargs_in : nodeArgsInVenv0 cur.venv.length cur.node := hvlen ▸ wfNode0_nodeArgsInVenv0 hwf
+  have hpos_scope : ∀ v < preRes.nextVid.toNat, preRes.escaped.getD v 0 = 0 →
+      0 < nodeArgsUses0 (UInt32.ofNat v) cur.venv cur.node →
+      v < st.nextVid.toNat ∧ curPre.scope.toNat = preSt.defScope.getD v 0 := by
+    intro v hv hesc hpos
+    have hnv_cur : UInt32.ofNat v ∈ cur.venv := Classical.byContradiction fun hnin =>
+      Nat.ne_of_gt hpos (nodeArgsUses0_eq_zero_of_not_in_venv hv hpr_nv32 hvlt_pr hargs_in
+        hlin hnj hng hnin)
+    have hvn : (UInt32.ofNat v).toNat = v :=
+      u32_ofNat_toNat_lt10 (Nat.lt_trans hv (lt32_of_lt31_10 hinv.preRes_nv))
+    have hv_st : v < st.nextVid.toNat := hvn ▸ hvlt _ hnv_cur
+    refine ⟨hv_st, Classical.byContradiction fun hne => ?_⟩
+    have h0 := hpr_noesc v (hinv.st_nv ▸ hv_st) hesc curPre List.mem_cons_self
+    simp only [hne, ↓reduceIte, hpn, hpv, ← hinv.st_nv] at h0
+    exact Nat.ne_of_gt hpos (nodeArgsUses0_zero_of_astZero h0)
   have hrel := relNodeArgs0_spec preRes.escaped st.vslot cur.venv cur.node
     (RelRes0.mk st.remUses cur.freeSlots) preRes.nextVid.toNat cur.nextSlot
-    (by have := hinv.preRes_nv; omega) (ActiveDefScope0 preSt (curPre :: pw₂)) hlin hnj hng
-    hinv.st_rem_sz (fun v hv => Nat.lt_of_lt_of_le (hvlt v hv) (by
-      have := hinv.preRes_uses_lt_bd; omega))
-    (by rw [hvlen]; exact wfNode0_nodeArgsInVenv0 hwf)
-    (fun v hv hesc hpos => by
-      have hnv_cur : UInt32.ofNat v ∈ cur.venv := Classical.byContradiction fun hnin => by
-        have hzer := nodeArgsUses0_eq_zero_of_not_in_venv hv (by have := hinv.preRes_nv; omega)
-          (fun w hw => Nat.lt_of_lt_of_le (hvlt w hw) (by have := hinv.preRes_uses_lt_bd; omega))
-          (by rw [hvlen]; exact wfNode0_nodeArgsInVenv0 hwf) hlin hnj hng hnin
-        omega
-      have hv_st : v < preSt.nextVid.toNat := by
-        rw [← hinv.st_nv]
-        have hvn : (UInt32.ofNat v).toNat = v :=
-          u32_ofNat_toNat_lt10 (Nat.lt_trans hv (by have := hinv.preRes_nv; omega))
-        have h1 := hvlt _ hnv_cur; rw [hvn] at h1; exact h1
-      refine ⟨hv_st, curPre, List.mem_cons_self, ?_⟩
-      by_cases he : preSt.defScope.getD v 0 = curPre.scope.toNat
-      · exact he.symm
-      · exfalso
-        have h0 := hpr_noesc v hv_st hesc curPre List.mem_cons_self
-        simp only [Ne.symm he, ↓reduceIte, hpn, hpv, ← hinv.st_nv] at h0
-        have hnz := nodeArgsUses0_zero_of_astZero h0; omega)
+    hpr_nv32 (ActiveDefScope0 preSt (curPre :: pw₂)) hlin hnj hng
+    hinv.st_rem_sz hvlt_pr hargs_in
+    (fun v hv hesc hpos =>
+      let ⟨hv_st, hsc⟩ := hpos_scope v hv hesc hpos
+      ⟨hinv.st_nv ▸ hv_st, curPre, List.mem_cons_self, hsc⟩)
     hinv.preRes_es_bit
     (fun v hv => Nat.lt_of_le_of_lt (hinv.st_rem_le v hv) (hinv.preRes_us_bd v hv))
     (fun v hv hesc => by
       by_cases hpos : 0 < nodeArgsUses0 (UInt32.ofNat v) cur.venv cur.node
-      · have hnv_cur : UInt32.ofNat v ∈ cur.venv := Classical.byContradiction fun hnin => by
-          have hzer := nodeArgsUses0_eq_zero_of_not_in_venv hv (by have := hinv.preRes_nv; omega)
-            (fun w hw => Nat.lt_of_lt_of_le (hvlt w hw) (by
-              have := hinv.preRes_uses_lt_bd; omega))
-            (by rw [hvlen]; exact wfNode0_nodeArgsInVenv0 hwf) hlin hnj hng hnin
-          omega
-        have hv_st : v < st.nextVid.toNat := by
-          have hvn : (UInt32.ofNat v).toNat = v :=
-            u32_ofNat_toNat_lt10 (Nat.lt_trans hv (by have := hinv.preRes_nv; omega))
-          have h1 := hvlt _ hnv_cur; rw [hvn] at h1; exact h1
-        have hsc : curPre.scope.toNat = preSt.defScope.getD v 0 := by
-          by_cases he : curPre.scope.toNat = preSt.defScope.getD v 0
-          · exact he
-          · exfalso
-            have h0 := hpr_noesc v (hinv.st_nv ▸ hv_st) hesc curPre List.mem_cons_self
-            simp only [he, ↓reduceIte, hpn, hpv, ← hinv.st_nv] at h0
-            have hnz := nodeArgsUses0_zero_of_astZero h0; omega
+      · obtain ⟨hv_st, hsc⟩ := hpos_scope v hv hesc hpos
         rw [hinv.st_rem_active v hv_st hesc ⟨hinv.st_nv ▸ hv_st, curPre, List.mem_cons_self, hsc⟩]
         dsimp only [sameScopeSpineSum0]
-        rw [hsc.symm]; simp only [↓reduceIte, hpv, hpn, ← hinv.st_nv]
-        rw [spineUses0_lin (UInt32.ofNat v) cur.venv st.nextVid hlin hnj hng hfit]; omega
-      · omega)
+        rw [ite_eq_left hsc.symm, hpv, hpn, ← hinv.st_nv,
+          spineUses0_lin (UInt32.ofNat v) cur.venv st.nextVid hlin hnj hng hfit]
+        exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
+      · rw [Nat.eq_zero_of_not_pos hpos]; exact Nat.zero_le _)
     (activeDefScope0_live_slots_ok hinv) hpool.1 hpool.2.1
-  change rr.remUses.size = preRes.nextVid.toNat ∧ _ at hrel
   have hbl0_free : bl0.free = rr.free := by
     dsimp only [bl0, relAndUpdateSt0, rr]; rw [hst0Z_eqs.2.2.1, hst0Z_eqs.2.2.2]
   have hbl0_rem : bl0.st.remUses = rr.remUses := by
@@ -1686,15 +1662,15 @@ private theorem stepLinear_bind_rel_prep {ctx : LegalCtx0} {fnIdx : UInt32} {fnM
       preRes.nextVid.toNat := by
     have hbc := linCnt0_le_binderCount0 hwf hlin hnj hng
     have htot := hinv.preRes_uses_lt_bd
-    rw [List.map_cons] at htot; dsimp only [workBinderCount0] at htot; rw [hbl0_nv]; omega
-  have hret_nv31 : bl0.st.nextVid.toNat + (linRetTys0 cur.node).length < 2 ^ 31 := by
-    have := hinv.preRes_nv; omega
-  have hret_nxt_bd : bl0.nxt.toNat + (linRetTys0 cur.node).length ≤
-      preRes.nextVid.toNat + fnMaxJump := by
-    have hbc := linCnt0_le_binderCount0 hwf hlin hnj hng
-    have htot := hinv.preRes_uses_lt_bd
     rw [List.map_cons] at htot; dsimp only [workBinderCount0] at htot
-    have := hnxt_nv; have := hret_cnt; rw [hbl0_nxt]; omega
+    rw [hbl0_nv, hret_cnt]
+    exact htot ▸ Nat.add_le_add_left (Nat.le_trans hbc (Nat.le_add_right _ _)) _
+  have hret_nv31 : bl0.st.nextVid.toNat + (linRetTys0 cur.node).length < 2 ^ 31 :=
+    Nat.lt_of_le_of_lt hret_bd_step hinv.preRes_nv
+  have hret_nxt_bd : bl0.nxt.toNat + (linRetTys0 cur.node).length ≤
+      preRes.nextVid.toNat + fnMaxJump :=
+    Nat.le_trans (Nat.add_le_add_right (hbl0_nxt ▸ hbl0_nv.symm ▸ hnxt_nv) _)
+      (Nat.le_trans hret_bd_step (Nat.le_add_right _ _))
   exact ⟨hrel.1, hrel.2.2.2.1, hrel.2.2.2.2.1, hbl0_free, hbl0_rem, hbl0_nxt, hbl0_nv, hbl0_vsl,
     hbl0_ms, hpool0, hret_bd_step, hret_nv31, hret_nxt_bd⟩
 
@@ -1729,6 +1705,7 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
           astUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node =
             spineUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node
         else astUses0 (UInt32.ofNat v) p.venv preSt.nextVid p.node = 0)
+    (hp : LinRelPrep10 fnMaxJump preRes preSt curPre pw₂ st ctrl cur)
     (s2 : MachineData) (σ2 : List (BitVec 64))
     (hσ2_len : σ2.length = σ.length)
     (hpres2 : ∀ slot, slot.toNat < (relAndUpdateSt0 preRes.escaped cur
@@ -1761,23 +1738,6 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
       (preBindLoop0 (linCnt0 curPre.node) curPre.scope curPre.venv preSt1).1 curPre.scope
     let tK := RegaTask0.mk 0 (linK0 cur.node) blFull.venv cur.lenv blFull.free blFull.nxt
     let mK : TaskMeta0 := TaskMeta0.mk (legalNextVenv0 cur.node mCur.vT) mCur.lT mCur.gl none
-    let rr := relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
-      (RelRes0.mk st.remUses cur.freeSlots)
-    rr.remUses.size = preRes.nextVid.toNat →
-    (∀ v < preRes.nextVid.toNat, rr.remUses.getD v 0 =
-      if preRes.escaped.getD v 0 = 0 then
-        st.remUses.getD v 0 - nodeArgsUses0 (UInt32.ofNat v) cur.venv cur.node
-      else st.remUses.getD v 0) →
-    (∀ s, s ∈ rr.free ↔ s ∈ cur.freeSlots ∨
-      (∃ v < preRes.nextVid.toNat, ActiveDefScope0 preSt (curPre :: pw₂) v ∧
-        preRes.escaped.getD v 0 = 0 ∧ 0 < st.remUses.getD v 0 ∧ rr.remUses.getD v 0 = 0 ∧
-        s = arrGetU0 st.vslot (UInt32.ofNat v))) →
-    bl0.free = rr.free → bl0.st.remUses = rr.remUses → bl0.nxt = cur.nextSlot →
-    bl0.st.nextVid = st.nextVid → bl0.st.vslot = st.vslot → bl0.st.maxSlots = st.maxSlots →
-    SlotPoolInv0 bl0.free bl0.nxt bl0.st.maxSlots (preRes.nextVid.toNat + fnMaxJump) →
-    bl0.st.nextVid.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat →
-    bl0.st.nextVid.toNat + (linRetTys0 cur.node).length < 2 ^ 31 →
-    bl0.nxt.toNat + (linRetTys0 cur.node).length ≤ preRes.nextVid.toNat + fnMaxJump →
     blFull.venv = blZero.venv → blFull.nxt = blZero.nxt →
     (blFull.st.remUses = blZero.st.remUses ∧ blFull.st.vslot = blZero.st.vslot ∧
       blFull.st.nextVid = blZero.st.nextVid) →
@@ -1786,31 +1746,16 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
     SlotsAgree0 preRes.escaped out.st lsStep.st curPre1 tK mK.vT (pushTup rvs vs) σ2 ∧
     GlEntriesSem0 h symName (fnPost0 h rs Q X s0 ra0 n nX Rf) ns s0 ra0 n Rf
       preRes.escaped lsStep.st tK mK (pushTup rvs vs) fnIdx mCur.gl ls := by
-  intro st0 lsStep st0Clean bl0 blZero blFull preSt1 out curPre1 tK mK rr
-    _ hrel_rem hrel_free hbl0_free hbl0_rem hbl0_nxt hbl0_nv hbl0_vsl _ hpool0
-    hret_bd_step hret_nv31 hret_nxt_bd hbf_venv _ hbf_st hls_st
-  have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mNew s2 σ2 := by
-    obtain ⟨hlen1, hrsp1, hcs1, _⟩ := hfr1
-    have hrsp2 : s2.regs.get64 .rsp = s1.regs.get64 .rsp := hfr2.1 .rsp (by simp)
-    refine ⟨hσ2_len.trans hlen1, hrsp2.trans hrsp1,
-      fun r hr => (hfr2.1 r (fun hm => calleeSaved_not_in_rsp_scratch r hr (by
-        simp only [List.mem_singleton] at hm; subst hm; simp))).trans (hcs1 r hr), ?_⟩
-    exact fnFrameInv0_mem_of_slots hmem2
+  intro st0 lsStep st0Clean bl0 blZero blFull preSt1 out curPre1 tK mK
+    hbf_venv hbf_nxt hbf_st hls_st
+  have ⟨_, hrel_rem, hrel_free, hbl0_free, hbl0_rem, hbl0_nxt, hbl0_nv, hbl0_vsl, _, hpool0,
+    _, hret_nv31, hret_nxt_bd⟩ := hp
+  have hfr2' : FnFrameInv0 ns s0 ra0 n Rf mNew s2 σ2 :=
+    fnFrameInv0_of_r10_slots10 hfr1 hfr2 hσ2_len hmem2
   have hbr_bl0 := bindRetsN0_spec preRes.escaped (linCnt0 cur.node).toNat (linCnt0 cur.node) 0
     bl0 (preRes.nextVid.toNat + fnMaxJump) rfl (by rw [hbl0_vsl, hbl0_nv]; exact hinv.st_vslot_sz)
     (hret_cnt ▸ hret_nv31) hpool0 (hret_cnt ▸ hret_nxt_bd)
-    (fun j hj => by
-      rw [hbl0_nv, hbl0_rem]
-      have hult : st.nextVid.toNat + j < preRes.nextVid.toNat := by
-        rw [← hbl0_nv]; rw [hret_cnt] at hret_bd_step; omega
-      have hes : preRes.escaped.getD (st.nextVid.toNat + j) 0 < 2 ^ 32 := by
-        rcases hinv.preRes_es_bit (st.nextVid.toNat + j) hult with h0 | h1 <;> omega
-      have hru : rr.remUses.getD (st.nextVid.toNat + j) 0 < 2 ^ 32 := by
-        have hrs := hrel_rem (st.nextVid.toNat + j) hult
-        have hbd := Nat.lt_of_le_of_lt (hinv.st_rem_le (st.nextVid.toNat + j) hult)
-          (hinv.preRes_us_bd (st.nextVid.toNat + j) hult)
-        rw [hrs]; split <;> omega
-      exact ⟨hes, hru⟩)
+    (fun j hj => by rw [hbl0_nv, hbl0_rem]; exact bind_es_rem_lt32_10 hinv hp (hret_cnt.symm ▸ hj))
   dsimp only at hbr_bl0
   have hst_ls_eq : lsStep.st.remUses = blZero.st.remUses ∧
       lsStep.st.vslot = blZero.st.vslot ∧ lsStep.st.nextVid = blZero.st.nextVid := by
@@ -1818,14 +1763,15 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
   have hlin_p : isTerm0 curPre.node = false := hpn ▸ hlin
   have hnj_p : ∀ c t e, curPre.node ≠ .jnz c t e := fun c t e h => hnj c t e (hpn ▸ h)
   have hng_p : ∀ bs k, curPre.node ≠ .group bs k := fun bs k h => hng bs k (hpn ▸ h)
-  have hp_inv := hinv.pre_inv.items_ok curPre List.mem_cons_self
-  obtain ⟨vT', lT', hvlen', hvlt', hwf', _, _⟩ := hp_inv
+  obtain ⟨vT', lT', hvlen', hvlt', hwf', _, _⟩ := hinv.pre_inv.items_ok curPre List.mem_cons_self
   have hst1 := preNoteNode0_spec curPre.scope curPre.venv curPre.node preSt
     hinv.pre_inv.defScope_sz hinv.pre_inv.uses_sz hinv.pre_inv.escaped_sz hvlt'
     (hvlen' ▸ wfNode0_nodeArgsInVenv0 hwf')
     (fun v hv => by
       have hb := hinv.pre_inv.uses_bound v hv
-      rw [List.map_cons] at hb; dsimp only [workArgCount0] at hb; omega)
+      rw [List.map_cons] at hb; dsimp only [workArgCount0] at hb
+      exact lt32_of_lt31_10 (Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.le_add_right _ _) _) hb))
     (fun v hv => Nat.lt_trans (hinv.pre_inv.defScope_lt v hv) (UInt32.toNat_lt nextSc))
     hinv.pre_inv.escaped_bit
   dsimp only at hst1
@@ -1833,7 +1779,9 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
     dsimp only [preSt1]; rw [hst1.1]
     have hb := hinv.pre_inv.nextVid_bound
     have hbc_l := linCnt0_le_binderCount0 hwf' hlin_p hnj_p hng_p
-    rw [List.map_cons] at hb; dsimp only [workBinderCount0] at hb; omega
+    rw [List.map_cons] at hb; dsimp only [workBinderCount0] at hb
+    exact lt32_of_lt31_10 (Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.le_trans hbc_l (Nat.le_add_right _ _)) _) hb)
   have hbind_pre := preBindLoop0_spec (linCnt0 cur.node).toNat (linCnt0 curPre.node)
     curPre.scope curPre.venv preSt1 (by rw [hpn]) (by rw [← hpn]; exact hnv_b)
     (hst1.1 ▸ hst1.2.1.symm ▸ hinv.pre_inv.defScope_sz)
@@ -1862,19 +1810,23 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
       · exact h0
       · have hn := congrArg UInt32.toNat he
         rw [u32_ofNat_toNat_lt10 (Nat.lt_trans hv (UInt32.toNat_lt _)),
-          u32_add_ofNat_lt7 (by rw [← hbl0_nv]; rw [hret_cnt] at hret_nv31; omega)] at hn
-        omega
+          u32_add_ofNat_lt7 (lt32_of_lt31_10
+            (add_lt_of_add_le_lt10 (Nat.le_of_lt (hbl0_nv ▸ hret_cnt ▸ hret_nv31)) hj))] at hn
+        exact False.elim (Nat.not_lt.mpr (Nat.le_add_right _ _) (hn ▸ hv))
     · rw [hout_st_eq, hbind_pre.2.2.2.2.2.1 v] at hsc
       simp only [show v < preSt1.nextVid.toNat from hst1.1 ▸ hinv.st_nv ▸ hv, ↓reduceIte] at hsc
       dsimp only [preSt1] at hsc; rw [hst1.2.1] at hsc
       have hv_res : v < preRes.nextVid.toNat :=
-        Nat.lt_of_lt_of_le hv (by have := hinv.preRes_uses_lt_bd; omega)
+        Nat.lt_of_lt_of_le hv (hinv.preRes_uses_lt_bd ▸ Nat.le_add_right _ _)
       have hru := hrel_rem v hv_res
       rw [hst_ls_eq.1, hbr_st_rem, hbl0_rem] at hpos
-      simp only [hes, ↓reduceIte] at hru; rw [hru] at hpos; exact Or.inr ⟨hes, hsc, by omega⟩
+      rw [ite_eq_left hes] at hru; rw [hru] at hpos
+      exact Or.inr ⟨hes, hsc, Nat.lt_of_lt_of_le hpos (Nat.sub_le _ _)⟩
   have hfree_no_old : ∀ v < st.nextVid.toNat,
       LiveInTask0 preRes.escaped out.st lsStep.st curPre1 tK v →
-      arrGetU0 st.vslot (UInt32.ofNat v) ∉ rr.free := by
+      arrGetU0 st.vslot (UInt32.ofNat v) ∉
+        (relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
+          (RelRes0.mk st.remUses cur.freeSlots)).free := by
     intro v hv hlv_lin hm
     have hlv := hlive_old v hv hlv_lin
     rcases (hrel_free _).mp hm with hc | ⟨u, hu, hDu, hescu, hposu, hzu, heq⟩
@@ -1887,14 +1839,12 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
         · rw [hst_ls_eq.1, hbr_st_rem, hbl0_rem, hzu] at hpos'; exact Nat.lt_irrefl 0 hpos'
       have hsc_u : curPre.scope.toNat = preSt.defScope.getD u 0 := by
         have hru := hrel_rem u hu
-        simp only [hescu, ↓reduceIte] at hru
-        by_cases he : curPre.scope.toNat = preSt.defScope.getD u 0
-        · exact he
-        · exfalso
-          have h0 := hpr_noesc u (hinv.st_nv ▸ hu_lt) hescu curPre List.mem_cons_self
-          simp only [he, ↓reduceIte, hpn, hpv, ← hinv.st_nv] at h0
-          have hnz := nodeArgsUses0_zero_of_astZero h0
-          rw [hru, hnz] at hzu; rw [Nat.sub_zero] at hzu; omega
+        rw [ite_eq_left hescu] at hru
+        refine Classical.byContradiction fun he => ?_
+        have h0 := hpr_noesc u (hinv.st_nv ▸ hu_lt) hescu curPre List.mem_cons_self
+        simp only [he, ↓reduceIte, hpn, hpv, ← hinv.st_nv] at h0
+        have hnz := nodeArgsUses0_zero_of_astZero h0
+        rw [hru, hnz, Nat.sub_zero] at hzu; exact Nat.ne_of_gt hposu hzu
       exact (hlive v hv hlv).2.2 u hu_lt hne (Or.inr ⟨hescu, hsc_u, hposu⟩) heq.symm
   have hold_agree : ∀ (idx : Nat) (_hi : idx < cur.venv.length),
       LiveInTask0 preRes.escaped out.st lsStep.st curPre1 tK (cur.venv[idx]'_hi).toNat →
@@ -1908,12 +1858,15 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
     obtain ⟨hsl, hvs, ht, hcanon⟩ := hag1.2.2 idx hi hlv_old
     have hsl_lt : (arrGetU0 st.vslot (cur.venv[idx]'hi)).toNat < cur.nextSlot.toNat := by
       have := (hlive _ hvid_lt hlv_old).1; simpa only [UInt32.ofNat_toNat] using this
-    have hsl_nf : arrGetU0 st.vslot (cur.venv[idx]'hi) ∉ rr.free := by
+    have hsl_nf : arrGetU0 st.vslot (cur.venv[idx]'hi) ∉
+        (relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
+          (RelRes0.mk st.remUses cur.freeSlots)).free := by
       have := hfree_no_old _ hvid_lt hlv; simpa only [UInt32.ofNat_toNat] using this
     have hvsl_pres :
         arrGetU0 lsStep.st.vslot (cur.venv[idx]'hi) = arrGetU0 st.vslot (cur.venv[idx]'hi) := by
       rw [hst_ls_eq.2.1]; have := hbr_pres _ (hbl0_nv ▸ hvid_lt)
-      simpa only [UInt32.ofNat_toNat, hbl0_vsl] using this
+      rw [hbl0_vsl] at this
+      simpa only [UInt32.ofNat_toNat] using this
     have hq_eq := hpres2 (arrGetU0 st.vslot (cur.venv[idx]'hi)) (hbl0_nxt ▸ hsl_lt)
       (hbl0_free ▸ hsl_nf) hsl
     rw [hvsl_pres]; refine ⟨hσ2_len ▸ hsl, hvs, ht, ?_⟩; rw [hq_eq]; exact hcanon
@@ -1922,7 +1875,7 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
     rw [hst_ls_eq.1, hst_ls_eq.2.1, ← hbl0_nv]; exact hpush2
   obtain ⟨hvlen2, henv2, hslot2⟩ := pushFresh_slotsAgree0_aux preRes.escaped out.st lsStep.st
     curPre1 tK σ2 (linRetTys0 cur.node) rvs st.nextVid cur.venv mCur.vT vs
-    (by rw [← hbl0_nv]; exact hret_nv31) hag1.1 hag1.2.1 hvlt hold_agree hpa2
+    (hbl0_nv ▸ hret_nv31) hag1.1 hag1.2.1 hvlt hold_agree hpa2
   have hag2 : SlotsAgree0 preRes.escaped out.st lsStep.st curPre1 tK mK.vT
       (pushTup rvs vs) σ2 := by
     have hvt_eq : mK.vT = pushTys0 (linRetTys0 cur.node) mCur.vT :=
@@ -1938,7 +1891,7 @@ private theorem stepLinear_bind_post_agree {h : Host} {symName : Sym0 → Sym}
       preRes.escaped lsStep.st tK mK (pushTup rvs vs) fnIdx mCur.gl ls := by
     refine glEntrySem0_pushTys0 (nv := st.nextVid) hgl ?_ ?_
       (legalNextVenv0_eq_pushTys0 hlin hnj hng) ?_
-    · dsimp only [tK]; rw [‹blFull.nxt = blZero.nxt›]; exact hbl0_nxt ▸ hbr_nxt
+    · dsimp only [tK]; rw [hbf_nxt]; exact hbl0_nxt ▸ hbr_nxt
     · dsimp only [tK]; rw [hbf_venv, hbr_venv, hbl0_nv, hret_cnt]; rfl
     · intro info hi_mem
       obtain ⟨_, _, _, _, _, hnv_o, _, _, _, _, hov_lt, _⟩ := hinfo_ok info hi_mem
@@ -1966,7 +1919,7 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
     (hk_inf :
       let st0Clean := regaPrependLbl0 cur { st with revDirs := [] } ctrl
       let lsC := stepLinear0 preRes.escaped cur st0Clean ctrl []
-      let tK := lsC.work[0]'(by simp [lsC, stepLinear0, stepLinBindPush0, linBindPush0])
+      let tK := lsC.work[0]'(Nat.zero_lt_succ _)
       let blZero := bindRetsN0 preRes.escaped (linCnt0 cur.node) 0
         (relAndUpdateSt0 preRes.escaped cur { st0Clean with revDirs := [] } [])
       (toAmd64Program symName (emitFwd0 blZero.st.revDirs) ++
@@ -1999,7 +1952,7 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
         preRes.escaped st' cur' mCur' (pushTup rvs vs) fnIdx mCur'.gl ls →
       x64ScalarMach.Run h k_nxt s' (fnPost0 h rs Q X s0 ra0 n nX Rf)) :
     x64ScalarMach.Run h k s1 (fnPost0 h rs Q X s0 ra0 n nX Rf) := by
-  have hcur_ok := hinv.items_ok 0 (by simp) (by simp) (by simp)
+  have hcur_ok := hinv.items_ok 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
   dsimp only [List.getElem_cons_zero] at hcur_ok
   obtain ⟨hpn, hpv, hvlen, hvlt, _, _, _, hwf, hfit, _, hpool, hnxt_nv, hinfo_ok,
     _, _, hlive⟩ := hcur_ok
@@ -2022,31 +1975,21 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
     (relAndUpdateSt0 preRes.escaped cur st0 (emitLinNode0 cur st0))
   let blC := bindRetsN0 preRes.escaped (linCnt0 cur.node) 0
     (relAndUpdateSt0 preRes.escaped cur st0Clean (emitLinNode0 cur st0Clean))
-  have hst0_eqs : st0.nextVid = st.nextVid ∧ st0.maxSlots = st.maxSlots ∧
-      st0.vslot = st.vslot ∧ st0.remUses = st.remUses := by
-    dsimp only [st0, regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  have hst0C_eqs : st0Clean.nextVid = st.nextVid ∧ st0Clean.maxSlots = st.maxSlots ∧
-      st0Clean.vslot = st.vslot ∧ st0Clean.remUses = st.remUses := by
-    dsimp only [st0Clean, regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  have hst0Z_eqs : { st0Clean with revDirs := [] }.nextVid = st.nextVid ∧
-      { st0Clean with revDirs := [] }.maxSlots = st.maxSlots ∧
-      { st0Clean with revDirs := [] }.vslot = st.vslot ∧
-      { st0Clean with revDirs := [] }.remUses = st.remUses := by
-    dsimp only [st0Clean, regaPrependLbl0]; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  have hst0_eqs := regaPrependLbl0_fields10 cur st ctrl
+  have hst0C_eqs := regaPrependLbl0_fields10 cur { st with revDirs := [] } ctrl
   have hbl0_rel :
       { relAndUpdateSt0 preRes.escaped cur st0 (emitLinNode0 cur st0) with
         st := { (relAndUpdateSt0 preRes.escaped cur st0 (emitLinNode0 cur st0)).st with
           revDirs := [] } } = bl0 :=
     relAndUpdateSt0_clean preRes.escaped cur st0 { st0Clean with revDirs := [] } _
-      (hst0_eqs.1.trans hst0Z_eqs.1.symm) (hst0_eqs.2.1.trans hst0Z_eqs.2.1.symm)
-      (hst0_eqs.2.2.1.trans hst0Z_eqs.2.2.1.symm) (hst0_eqs.2.2.2.trans hst0Z_eqs.2.2.2.symm)
+      (hst0_eqs.1.trans hst0C_eqs.1.symm) (hst0_eqs.2.1.trans hst0C_eqs.2.1.symm)
+      (hst0_eqs.2.2.1.trans hst0C_eqs.2.2.1.symm) (hst0_eqs.2.2.2.trans hst0C_eqs.2.2.2.symm)
   have hbl0C_rel :
       { relAndUpdateSt0 preRes.escaped cur st0Clean (emitLinNode0 cur st0Clean) with
         st := { (relAndUpdateSt0 preRes.escaped cur st0Clean (emitLinNode0 cur st0Clean)).st with
           revDirs := [] } } = bl0 :=
     relAndUpdateSt0_clean preRes.escaped cur st0Clean { st0Clean with revDirs := [] } _
-      (hst0C_eqs.1.trans hst0Z_eqs.1.symm) (hst0C_eqs.2.1.trans hst0Z_eqs.2.1.symm)
-      (hst0C_eqs.2.2.1.trans hst0Z_eqs.2.2.1.symm) (hst0C_eqs.2.2.2.trans hst0Z_eqs.2.2.2.symm)
+      rfl rfl rfl rfl
   have hbr_full := bindRetsN0_revDirs preRes.escaped (linCnt0 cur.node).toNat (linCnt0 cur.node) 0
     (relAndUpdateSt0 preRes.escaped cur st0 (emitLinNode0 cur st0)) rfl
   have hbr_C := bindRetsN0_revDirs preRes.escaped (linCnt0 cur.node).toNat (linCnt0 cur.node) 0
@@ -2056,36 +1999,34 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
     have hlsC_st : lsC.st = blC.st := rfl
     rw [hlsC_st, hls_st, hbr_full.2.2.2.1, hbr_C.2.2.2.1]
   have hlsC_head :
-      lsC.work[0]'(by simp [lsC, stepLinear0, stepLinBindPush0, linBindPush0]) =
+      lsC.work[0]'(Nat.zero_lt_succ _) =
         RegaTask0.mk 0 (linK0 cur.node) blFull.venv cur.lenv blFull.free blFull.nxt := by
-    have h1 : (lsC.work[0]'(by simp [lsC, stepLinear0, stepLinBindPush0, linBindPush0])) =
+    have h1 : lsC.work[0]'(Nat.zero_lt_succ _) =
         RegaTask0.mk 0 (linK0 cur.node) blC.venv cur.lenv blC.free blC.nxt := rfl
     rw [h1, hbr_full.1, hbr_full.2.1, hbr_full.2.2.1, hbr_C.1, hbr_C.2.1, hbr_C.2.2.1]
-  have hsub := preRunAux0_sub_active hinv.pre_inv hinv.pre_run
-  obtain ⟨⟨_, _, _, _, _, _⟩, hpr_noesc⟩ := hsub
-  obtain ⟨hrel_sz, hrel_rem, hrel_free, hbl0_free, hbl0_rem, hbl0_nxt, hbl0_nv, hbl0_vsl,
-      hbl0_ms, hpool0, hret_bd_step, hret_nv31, hret_nxt_bd⟩ :=
-    stepLinear_bind_rel_prep hinv hlin hnj hng hpn hpv hvlen hvlt hwf hfit hpool hnxt_nv
-      hret_cnt hpr_noesc
-  have hfuel_pos : 0 < fuel.toNat := by
-    rw [List.map_cons] at hfuel; dsimp only [workNodeCount0] at hfuel
-    have := nodeCount0_pos cur.node; omega
+  obtain ⟨_, hpr_noesc⟩ := preRunAux0_sub_active hinv.pre_inv hinv.pre_run
+  have hp := stepLinear_bind_rel_prep hinv hlin hnj hng hpn hpv hvlen hvlt hwf hfit hpool hnxt_nv
+    hret_cnt hpr_noesc
+  have ⟨_, _, _, _, hbl0_rem, _, hbl0_nv, hbl0_vsl, _, hpool0, _, hret_nv31, hret_nxt_bd⟩ := hp
+  have hfuel_pos : 0 < fuel.toNat :=
+    Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (nodeCount0_pos cur.node) (Nat.le_add_right _ _))
+      (by rw [List.map_cons] at hfuel; exact hfuel)
   have hfuel_sub : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat7 hfuel_pos
   have hcnt_child : workNodeCount0 (lsStep.work.map RegaTask0.node) + 1 =
       workNodeCount0 ((cur :: w₂).map RegaTask0.node) :=
     regaWorkNodeCount0_children preRes.escaped cur st0 ctrl w₂
   have hfuel_next : workNodeCount0 (lsStep.work.map RegaTask0.node) ≤ (fuel - 1).toNat := by
-    omega
+    rw [hfuel_sub]; exact Nat.le_sub_of_add_le (hcnt_child.symm ▸ hfuel)
   have hns_next :
-      (regaRunAux0 (fuel - 1) preRes.escaped lsStep.st lsStep.ctrl lsStep.work).1.maxSlots =
-        ns := by
+      (regaRunAux0 (fuel - 1) preRes.escaped
+        lsStep.st lsStep.ctrl lsStep.work).1.maxSlots = ns := by
     have h1 := regaRunAux0_step_once (fuel := fuel) (esc := preRes.escaped)
       (st := st) (ctrl := ctrl) (cur := cur) (rest := w₂) hfuel_pos
     dsimp only at h1; rw [← h1]; exact hns_eq
   have hstep_ms : lsStep.st.maxSlots.toNat ≤ ns.toNat := by
     have hp0_b := regaRunAux0_step_prefix 0 (fuel - 1) ctx fnIdx fnMaxJump preRes out.nextScope
       out.st [] out.work seenJnz lsStep.st lsStep.ctrl [] lsStep.work [] (mK :: m₂)
-      rfl (Nat.zero_le _) rfl rfl (by simpa only [List.nil_append] using hlin_inv)
+      rfl (Nat.zero_le _) rfl rfl hlin_inv
     dsimp only at hp0_b
     have hr1_eq : (regaRunAux0 (UInt32.ofNat 0) preRes.escaped { lsStep.st with revDirs := [] }
         lsStep.ctrl []).1.maxSlots = lsStep.st.maxSlots := by
@@ -2096,33 +2037,17 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
   have hms_blZero : blZero.st.maxSlots.toNat ≤ σ.length := by
     have hms_eq : lsStep.st.maxSlots = blZero.st.maxSlots := by rw [hls_st, hbr_full.2.2.2.1]
     rw [hfr1.1, ← hms_eq]; exact hstep_ms
-  have hst_bd_cnt : st.nextVid.toNat + (linCnt0 cur.node).toNat ≤ preRes.nextVid.toNat := by
-    rw [← hbl0_nv, ← hret_cnt]; exact hret_bd_step
   have hbr_run := bindRetsN0_run_spec (symName := symName) (h := h) (esc := preRes.escaped)
     (G := Eq mNew ⋆ x64ScalarFramePreds.Saved (s0.regs.get64 .rsp) ra0 ns.toNat ⋆
       region (s0.regs.get64 .rsp - BitVec.ofNat 64 n) (n - x64FrameSize ns.toNat) ⋆ Rf)
     (post := fnPost0 h rs Q X s0 ra0 n nX Rf)
     (linRetTys0 cur.node) k (linCnt0 cur.node) 0 bl0 rvs σ s1 (preRes.nextVid.toNat + fnMaxJump)
-    hret_cnt.symm (by simpa using hret_7) (by simpa using htup1)
+    hret_cnt.symm (by rw [UInt32.toNat_zero, Nat.zero_add]; exact hret_7) htup1
     (by rw [hbl0_vsl, hbl0_nv]; exact hinv.st_vslot_sz)
     hret_nv31 hpool0 hret_nxt_bd hms_blZero
-    (fun j hj => by
-      rw [hbl0_nv, hbl0_rem]
-      have hult : st.nextVid.toNat + j < preRes.nextVid.toNat := by rw [← hbl0_nv]; omega
-      have hes : preRes.escaped.getD (st.nextVid.toNat + j) 0 < 2 ^ 32 := by
-        rcases hinv.preRes_es_bit (st.nextVid.toNat + j) hult with h0 | h1 <;> omega
-      have hru : (relNodeArgs0 preRes.escaped st.vslot cur.venv cur.node
-          (RelRes0.mk st.remUses cur.freeSlots)).remUses.getD (st.nextVid.toNat + j) 0 <
-          2 ^ 32 := by
-        have hrs := hrel_rem (st.nextVid.toNat + j) hult
-        have hbd := Nat.lt_of_le_of_lt (hinv.st_rem_le (st.nextVid.toNat + j) hult)
-          (hinv.preRes_us_bd (st.nextVid.toNat + j) hult)
-        rw [hrs]; split <;> omega
-      exact ⟨hes, hru⟩)
+    (fun j hj => by rw [hbl0_nv, hbl0_rem]; exact bind_es_rem_lt32_10 hinv hp hj)
     (fnFrameInv0_mem_slots hfr1)
   dsimp only at hbr_run
-  have hbl0_clean : { bl0 with st := { bl0.st with revDirs := [] } } = bl0 := rfl
-  rw [hbl0_clean] at hbr_run
   let tK := RegaTask0.mk 0 (linK0 cur.node) blFull.venv cur.lenv blFull.free blFull.nxt
   let curPre1 := PreItem0.mk (linK0 curPre.node)
     (preBindLoop0 (linCnt0 curPre.node) curPre.scope curPre.venv preSt1).1 curPre.scope
@@ -2135,17 +2060,15 @@ theorem stepLinear_bind_ok {h : Host} {symName : Sym0 → Sym} {Γ : Env} {ctx :
         (x64ScalarMach.prog h)
         (k + (toAmd64Program symName (emitFwd0 blZero.st.revDirs)).length) := by
     dsimp only at hk_inf
-    let tK' := lsC.work[0]'(by simp [lsC, stepLinear0, stepLinBindPush0, linBindPush0])
+    let tK' := lsC.work[0]'(Nat.zero_lt_succ _)
     have ht_eq : tK = tK' := hlsC_head.symm
     have hst_eq : { lsStep.st with revDirs := [] } = { lsC.st with revDirs := [] } :=
       hlsC_clean.symm
     rw [ht_eq, hst_eq, hls_ctrl]; exact hk_inf.append.2
   refine hbr_run hk_inf1 fun s2 ⟨σ2, hσ2_len, hpres2, hpush2, hmem2⟩ hfr2 => ?_
   obtain ⟨hfr2', hag2, hgl2⟩ := stepLinear_bind_post_agree hlin hnj hng hinv hpn hpv hvlt
-    hinfo_ok hlive hret_cnt hfr1 hag1 hgl hpr_noesc s2 σ2 hσ2_len hpres2 hpush2 hmem2 hfr2
-    hrel_sz hrel_rem hrel_free hbl0_free hbl0_rem hbl0_nxt hbl0_nv hbl0_vsl hbl0_ms hpool0
-    hret_bd_step hret_nv31 hret_nxt_bd hbr_full.1 hbr_full.2.2.1
-    (by rw [hbr_full.2.2.2.1]; exact ⟨rfl, rfl, rfl⟩) hls_st
+    hinfo_ok hlive hret_cnt hfr1 hag1 hgl hpr_noesc hp s2 σ2 hσ2_len hpres2 hpush2 hmem2 hfr2
+    hbr_full.1 hbr_full.2.2.1 (by rw [hbr_full.2.2.2.1]; exact ⟨rfl, rfl, rfl⟩) hls_st
   have hlin_inv' : RegaStepInv0 ctx fnIdx fnMaxJump preRes out.nextScope out.st
       (curPre1 :: pw₂) seenJnz lsStep.st lsStep.ctrl (tK :: w₂) (mK :: m₂) := by
     rw [← hout_work, ← hls_work]; exact hlin_inv
