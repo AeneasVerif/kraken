@@ -19,86 +19,117 @@ kernel `Fn.mid` evaluation or `pruneExt` allocation over large prefix tables.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+
+namespace LeanQbe.T
 
 public section
 
-namespace LeanQbe.T
+/-- `eval_raw_callees! outName legalTarget fnsExpr` computes deduplicated raw legal callees of
+`fnsExpr` in compiled meta code and emits `@[expose] def outName : List SigEntry := <literal>`. -/
+scoped syntax (name := evalRawCalleesCmd) "eval_raw_callees! " ident term:arg term:arg : command
+
+/-- `eval_pruned_ext! outName calleesExpr accExpr` computes `pruneExt calleesExpr accExpr` in
+compiled meta code and emits `@[expose] def outName : List (SigEntry × Nat) := <literal>`. -/
+scoped syntax (name := evalPrunedExtCmd) "eval_pruned_ext! " ident term:arg term:arg : command
+
+end
 
 meta section
 
 open Lean Elab Command Meta
 
+private def hasSigEntry (g : SigEntry) : List SigEntry → Bool
+  | [] => false
+  | x :: xs => if SigEntry.beq g x then true else hasSigEntry g xs
+
+private def addDedup (lt? : Option LegalTarget) (acc : List SigEntry) :
+    List SigEntry → List SigEntry
+  | [] => acc
+  | s :: ss =>
+    let g := match lt? with | some lt => sigEntryLegal lt s | none => s
+    addDedup lt? (if hasSigEntry g acc then acc else g :: acc) ss
+
 /-- Deduplicate a list of `SigEntry` values preserving first occurrence via `SigEntry.beq`. -/
-def dedupSigEntries (gs : List SigEntry) : List SigEntry :=
-  gs.foldl (fun acc g => if acc.any (SigEntry.beq g) then acc else acc ++ [g]) []
+public def dedupSigEntries (gs : List SigEntry) : List SigEntry :=
+  (addDedup none [] gs).reverse
+
+private def collectRawDedup (lt : LegalTarget) (acc : List SigEntry) :
+    List Fn → List SigEntry
+  | [] => acc.reverse
+  | f :: fs => collectRawDedup lt (addDedup (some lt) acc f.rawCalls) fs
+
+@[noinline, nospecialize] private def toExprNoSpec {α : Type} [Lean.ToExpr α] (x : α) :
+    Lean.Expr :=
+  Lean.toExpr x
 
 /-- Evaluate deduplicated `(f.rawCalls.map (sigEntryLegal lt))` over `fs` in compiled meta code
 and return the flat `List SigEntry` literal expression. -/
-def evalRawCalleesLit (lt : LegalTarget) (fs : List Fn) : Lean.Expr :=
-  Lean.toExpr <| dedupSigEntries <| fs.flatMap fun f => f.rawCalls.map (sigEntryLegal lt)
+public def evalRawCalleesLit (lt : LegalTarget) (fs : List Fn) : Lean.Expr :=
+  toExprNoSpec (collectRawDedup lt [] fs)
+
+private def collectFlatDedup (lt : LegalTarget) (acc : List SigEntry) :
+    List TFlatFn → List SigEntry
+  | [] => acc.reverse
+  | tf :: tfs => collectFlatDedup lt (addDedup (some lt) acc tf.toFn.rawCalls) tfs
 
 /-- Flat-list variant of `evalRawCalleesLit` over `.olean`-decoded `List TFlatFn`. -/
-def evalRawCalleesFlatLit (lt : LegalTarget) (tfs : List TFlatFn) : Lean.Expr :=
-  evalRawCalleesLit lt (tfs.map TFlatFn.toFn)
+public def evalRawCalleesFlatLit (lt : LegalTarget) (tfs : List TFlatFn) : Lean.Expr :=
+  toExprNoSpec (collectFlatDedup lt [] tfs)
 
 /-- Evaluate `pruneExt S acc` in compiled meta code and return the flat `List (SigEntry × Nat)`
 literal expression. -/
-def evalPrunedExtLit (S : List SigEntry) (acc : List (SigEntry × Nat)) : Lean.Expr :=
-  Lean.toExpr (pruneExt S acc)
+public def evalPrunedExtLit (S : List SigEntry) (acc : List (SigEntry × Nat)) : Lean.Expr :=
+  toExprNoSpec (pruneExt S acc)
 
-/-- `eval_raw_callees! outName legalTarget fnsExpr` computes deduplicated raw legal callees of
-`fnsExpr` in compiled meta code and emits `@[expose] def outName : List SigEntry := <literal>`. -/
-scoped syntax "eval_raw_callees! " ident term:arg term:arg : command
+@[noinline] private def instM (e : Lean.Expr) : MetaM Lean.Expr := do
+  if !e.hasMVar then return e
+  modifyGet fun s =>
+    let (r, mctx) := Lean.instantiateMVarsCore s.mctx e
+    (r, { s with mctx })
 
-scoped elab_rules : command
-  | `(eval_raw_callees! $outId $ltT $fnsT) => do
-    let ns ← getCurrNamespace
-    let outNm := ns ++ outId.getId
-    let listSigTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.SigEntry)
-    let lit ← liftTermElabM do
-      let ltE ← Term.elabTerm ltT (some (Lean.mkConst ``LeanQbe.T.LegalTarget))
-      let listFnTy := mkApp (Lean.mkConst ``List [1]) (Lean.mkConst ``LeanQbe.T.Fn)
-      let fnsE ← Term.elabTerm fnsT (some listFnTy)
-      Term.synthesizeSyntheticMVarsNoPostponing
-      let ltE ← instantiateMVars ltE
-      let fnsE ← instantiateMVars fnsE
-      match (← decodeFlatSliceExpr fnsE) with
-      | some (flatFns, _, _) =>
+@[noinline] private def evalReuseMeta (isPruned : Bool) (aE bE : Lean.Expr) : MetaM Lean.Expr := do
+  let aE ← instM aE
+  let bE ← instM bE
+  if !isPruned then
+    match (← decodeFlatSliceExpr bE) with
+    | some (flatFns, _, _) =>
         let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.TFlatFn)
         let runnerTy := Lean.mkForall `_ .default listFlatTy (Lean.mkConst ``Lean.Expr)
-        let callE ← instantiateMVars
-          (mkApp (Lean.mkConst ``LeanQbe.T.evalRawCalleesFlatLit) ltE)
+        let callE := mkApp (Lean.mkConst ``LeanQbe.T.evalRawCalleesFlatLit) aE
         let runner ← unsafe evalExpr (List TFlatFn → Lean.Expr) runnerTy callE
-        pure (runner flatFns)
-      | none =>
-        let callE ← instantiateMVars
-          (mkAppN (Lean.mkConst ``LeanQbe.T.evalRawCalleesLit) #[ltE, fnsE])
+        return runner flatFns
+    | none =>
+        let callE := mkApp2 (Lean.mkConst ``LeanQbe.T.evalRawCalleesLit) aE bE
         unsafe evalExpr Lean.Expr (Lean.mkConst ``Lean.Expr) callE
-    liftCoreM <| addCertDef outNm listSigTy lit true
-
-/-- `eval_pruned_ext! outName calleesExpr accExpr` computes `pruneExt calleesExpr accExpr` in
-compiled meta code and emits `@[expose] def outName : List (SigEntry × Nat) := <literal>`. -/
-scoped syntax "eval_pruned_ext! " ident term:arg term:arg : command
-
-scoped elab_rules : command
-  | `(eval_pruned_ext! $outId $sT $accT) => do
-    let ns ← getCurrNamespace
-    let outNm := ns ++ outId.getId
-    let sigEntryNatTy :=
-      mkApp2 (Lean.mkConst ``Prod [.zero, .zero])
-        (Lean.mkConst ``LeanQbe.T.SigEntry) (Lean.mkConst ``Nat)
-    let listExtTy := mkApp (Lean.mkConst ``List [.zero]) sigEntryNatTy
-    let lit ← liftTermElabM do
-      let listSigTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.SigEntry)
-      let sE ← Term.elabTerm sT (some listSigTy)
-      let accE ← Term.elabTerm accT (some listExtTy)
-      Term.synthesizeSyntheticMVarsNoPostponing
-      let sE ← instantiateMVars sE
-      let accE ← instantiateMVars accE
-      let callE ← instantiateMVars
-        (mkAppN (Lean.mkConst ``LeanQbe.T.evalPrunedExtLit) #[sE, accE])
+  else
+      let callE := mkApp2 (Lean.mkConst ``LeanQbe.T.evalPrunedExtLit) aE bE
       unsafe evalExpr Lean.Expr (Lean.mkConst ``Lean.Expr) callE
-    liftCoreM <| addCertDef outNm listExtTy lit true
+
+@[noinline] private def elabReuseCmd (isPruned : Bool) (stx : Syntax) : CommandElabM Unit := do
+  unless stx.isOfKind (if isPruned then ``evalPrunedExtCmd else ``evalRawCalleesCmd)
+      && stx.getNumArgs == 4 do
+    throw (.internal unsupportedSyntaxExceptionId)
+  let outNm := (← getCurrNamespace) ++ (stx.getArg 1).getId
+  let tys := mkCertTypes
+  let aTy := if isPruned then tys.listSigTy else Lean.mkConst ``LeanQbe.T.LegalTarget
+  let bTy := if isPruned then tys.listExtTy else tys.listFnTy
+  let outTy := if isPruned then tys.listExtTy else tys.listSigTy
+  let lit ← liftTermElabM do
+    let aE ← Term.elabTerm (stx.getArg 2) (some aTy)
+    let bE ← Term.elabTerm (stx.getArg 3) (some bTy)
+    Term.synthesizeSyntheticMVarsNoPostponing
+    evalReuseMeta isPruned aE bE
+  liftCoreM <| addCertDef outNm outTy lit true
+
+@[scoped command_elab evalRawCalleesCmd] public def elabEvalRawCallees : CommandElab :=
+  elabReuseCmd false
+
+@[scoped command_elab evalPrunedExtCmd] public def elabEvalPrunedExt : CommandElab :=
+  elabReuseCmd true
 
 end
 

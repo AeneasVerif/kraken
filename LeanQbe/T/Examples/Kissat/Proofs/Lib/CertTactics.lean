@@ -18,6 +18,10 @@ repeated `simp [Spec.<Subsys>.specs]` unfolding.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lib
 
@@ -71,257 +75,6 @@ public theorem hasToEffFalse (Γ : Env) (name : Sym) (as rs : List Ty) (S : Spec
 
 public meta section
 
-open Lean Elab Meta Tactic
-
-private inductive ListShape where
-  | nil
-  | cons (hd tl : Lean.Expr)
-  | append (lhs rhs : Lean.Expr)
-  | opaque
-
-private partial def inspectListShape (e : Lean.Expr) (fuel : Nat := 16) : MetaM ListShape := do
-  let cur := e.consumeMData
-  if let .letE _ _ val body _ := cur then
-    return ← inspectListShape (body.instantiate1 val) fuel
-  if cur.isAppOfArity ``List.nil 1 then
-    return .nil
-  if cur.isAppOfArity ``List.cons 3 then
-    return .cons (cur.getArg! 1) (cur.getArg! 2)
-  if cur.isAppOfArity ``HAppend.hAppend 6 then
-    return .append (cur.getArg! 4) (cur.getArg! 5)
-  if cur.isAppOfArity ``List.append 3 then
-    return .append (cur.getArg! 1) (cur.getArg! 2)
-  if fuel == 0 then
-    return .opaque
-  if let some u ← withDefault (unfoldDefinition? cur) then
-    inspectListShape u (fuel - 1)
-  else
-    return .opaque
-
-private partial def unpackSpecEntry? (e : Lean.Expr) (fuel : Nat := 8) :
-    MetaM (Option (Lean.Expr × String × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr)) := do
-  let cur := e.consumeMData
-  if let .letE _ _ val body _ := cur then
-    return ← unpackSpecEntry? (body.instantiate1 val) fuel
-  if cur.isAppOfArity ``SpecEntry.mk 5 then
-    let nameE := cur.getArg! 0
-    let nameW ← whnf nameE
-    let some fnStr := match nameW with | .lit (.strVal s) => some s | _ => none
-      | return none
-    return some (nameE, fnStr, cur.getArg! 1, cur.getArg! 2, cur.getArg! 3, cur.getArg! 4)
-  if fuel == 0 then return none
-  if let some u ← withDefault (unfoldDefinition? cur) then
-    unpackSpecEntry? u (fuel - 1)
-  else
-    return none
-
-private structure CanonRow where
-  hLeaf   : Lean.Expr
-  leafTbl : Lean.Expr
-  entry   : Lean.Expr
-  spec    : Lean.Expr
-  noExit  : Lean.Expr
-  memPf   : Lean.Expr
-
-private structure DirectHas where
-  fnStr : String
-  asE   : Lean.Expr
-  rsE   : Lean.Expr
-  spec  : Lean.Expr
-  pf    : Lean.Expr
-
-private structure AdapterRule where
-  thm  : Lean.Expr
-  sDep : Lean.Expr
-  sCan : Lean.Expr
-
-private structure SatCtx where
-  nodes    : Array (Lean.Expr × Lean.Expr)
-  rowsByFn : Std.HashMap String (Array CanonRow)
-  hasByFn  : Std.HashMap String (Array DirectHas)
-  adapters : Array AdapterRule
-
-private partial def collectConsRows (hLeaf leafTbl curTbl : Lean.Expr)
-    (wrapMem : Lean.Expr → Lean.Expr → Lean.Expr)
-    (rowsByFn : Std.HashMap String (Array CanonRow)) (fuel : Nat := 512) :
-    MetaM (Std.HashMap String (Array CanonRow)) := do
-  if fuel == 0 then return rowsByFn
-  match ← inspectListShape curTbl with
-  | .nil => return rowsByFn
-  | .cons hd tl =>
-    let mut map := rowsByFn
-    if let some (_, fnStr, _, _, sCan, bCan) ← unpackSpecEntry? hd then
-      let headPf := mkApp2 (mkConst ``specMemHead) hd tl
-      let memPf := wrapMem hd headPf
-      let row : CanonRow :=
-        { hLeaf := hLeaf, leafTbl := leafTbl, entry := hd, spec := sCan,
-          noExit := bCan, memPf := memPf }
-      map := map.insert fnStr ((map.getD fnStr #[]).push row)
-    let wrapNext := fun target subPf =>
-      wrapMem target (mkApp4 (mkConst ``specMemTail) hd target tl subPf)
-    collectConsRows hLeaf leafTbl tl wrapNext map (fuel - 1)
-  | _ => return rowsByFn
-
-private partial def collectSatSource (Γ h tbl : Lean.Expr)
-    (nodes : Array (Lean.Expr × Lean.Expr))
-    (rowsByFn : Std.HashMap String (Array CanonRow)) (fuel : Nat := 128) :
-    MetaM (Array (Lean.Expr × Lean.Expr) × Std.HashMap String (Array CanonRow)) := do
-  let nodes := nodes.push (h, tbl)
-  if fuel == 0 then return (nodes, rowsByFn)
-  match ← inspectListShape tbl with
-  | .append a b =>
-    let ha := mkApp4 (mkConst ``Env.Sat.left) Γ a b h
-    let hb := mkApp4 (mkConst ``Env.Sat.right) Γ a b h
-    let (nodes, rowsByFn) ← collectSatSource Γ ha a nodes rowsByFn (fuel - 1)
-    collectSatSource Γ hb b nodes rowsByFn (fuel - 1)
-  | .cons _ _ =>
-    let rowsByFn ← collectConsRows h tbl tbl (fun _ pf => pf) rowsByFn
-    return (nodes, rowsByFn)
-  | _ => return (nodes, rowsByFn)
-
-private def isPureDefEq (a b : Lean.Expr) : MetaM Bool := do
-  if a == b then return true
-  withoutModifyingState (withDefault (isDefEq a b))
-
-private def isFastTableEq (a b : Lean.Expr) : MetaM Bool := do
-  if a == b then return true
-  withoutModifyingState (withReducible (isDefEq a b))
-
-private def mkXFreeProofClean (asE rsE specE : Lean.Expr) : MetaM Lean.Expr := do
-  let tupTy := mkApp3 (mkConst ``Tup) (mkConst ``Ty) (mkConst ``Val) asE
-  let memTy := mkApp (mkConst ``Mem) (mkNatLit 64)
-  let postTy := mkApp (mkConst ``Post) rsE
-  let xpostTy := mkConst ``XPost
-  withLocalDeclD `xs tupTy fun xs =>
-  withLocalDeclD `m memTy fun m =>
-  withLocalDeclD `Q postTy fun Q =>
-  withLocalDeclD `X xpostTy fun X =>
-  withLocalDeclD `X' xpostTy fun X' => do
-    let sApp := mkApp4 specE xs m Q X
-    withLocalDeclD `h sApp fun h =>
-      mkLambdaFVars #[xs, m, Q, X, X', h] h
-
-private def solveEntryHas (ctx : SatCtx) (Γ entry : Lean.Expr) : MetaM Lean.Expr := do
-  let some (nameE, fnStr, asE, rsE, sDep, bDep) ← unpackSpecEntry? entry
-    | throwError "sat_deps: could not unpack SpecEntry `{entry}`"
-  let bWhnf ← whnf bDep
-  let isTrue := bWhnf.isConstOf ``Bool.true
-  for dh in ctx.hasByFn.getD fnStr #[] do
-    if ← isPureDefEq sDep dh.spec then
-      if isTrue then
-        let hX ← mkXFreeProofClean asE rsE sDep
-        return mkAppN (mkConst ``hasToEffTrue) #[Γ, nameE, asE, rsE, sDep, hX, dh.pf]
-      else
-        return mkAppN (mkConst ``hasToEffFalse) #[Γ, nameE, asE, rsE, sDep, dh.pf]
-  let cands := ctx.rowsByFn.getD fnStr #[]
-  for row in cands do
-    if ← isPureDefEq bDep row.noExit then
-      if ← isPureDefEq sDep row.spec then
-        return mkApp5 (mkConst ``satHasDirect) Γ row.leafTbl row.hLeaf entry row.memPf
-  let depHead := sDep.consumeMData.getAppFn.constName?
-  for ad in ctx.adapters do
-    let adHead := ad.sDep.consumeMData.getAppFn.constName?
-    if depHead.isSome && adHead.isSome && depHead != adHead then
-      continue
-    if ← isPureDefEq sDep ad.sDep then
-      for row in cands do
-        if ← isPureDefEq bDep row.noExit then
-          if ← isPureDefEq ad.sCan row.spec then
-            return mkAppN (mkConst ``satHasOfLe)
-              #[Γ, row.leafTbl, row.hLeaf, nameE, asE, rsE, sDep, row.spec, bDep, row.memPf, ad.thm]
-  throwError "sat_deps: could not discharge SpecEntry `{fnStr}` with spec:{indentExpr sDep}"
-
-private partial def solveSatGoal (ctx : SatCtx) (Γ goalTbl : Lean.Expr) (fuel : Nat := 512) :
-    MetaM Lean.Expr := do
-  for (hNode, nodeTbl) in ctx.nodes do
-    if ← isFastTableEq goalTbl nodeTbl then
-      return hNode
-  if fuel == 0 then
-    throwError "sat_deps: recursion fuel exhausted on `{goalTbl}`"
-  match ← inspectListShape goalTbl with
-  | .nil => return mkApp (mkConst ``Env.Sat.nil) Γ
-  | .append a b =>
-    let pa ← solveSatGoal ctx Γ a (fuel - 1)
-    let pb ← solveSatGoal ctx Γ b (fuel - 1)
-    return mkApp5 (mkConst ``Env.Sat.append) Γ a b pa pb
-  | .cons e es =>
-    let pe ← solveEntryHas ctx Γ e
-    let pes ← solveSatGoal ctx Γ es (fuel - 1)
-    return mkApp5 (mkConst ``satCons) Γ e es pe pes
-  | .opaque =>
-    for (hNode, nodeTbl) in ctx.nodes do
-      if ← isPureDefEq goalTbl nodeTbl then
-        return hNode
-    throwError "sat_deps: cannot decompose opaque spec table `{goalTbl}`"
-
-private partial def unpackCertDeps? (c : Lean.Expr) (fuel : Nat := 8) :
-    MetaM (Option Lean.Expr) := do
-  let cur := c.consumeMData
-  if let .letE _ _ val body _ := cur then
-    return ← unpackCertDeps? (body.instantiate1 val) fuel
-  if cur.isAppOfArity ``SubsystemCert.mk 6 then
-    return some (cur.getArg! 2)
-  if fuel == 0 then return none
-  if let some u ← withDefault (unfoldDefinition? cur) then
-    unpackCertDeps? u (fuel - 1)
-  else
-    return none
-
-private partial def solveCertDepsGoal (ctx : SatCtx) (Γ certsE : Lean.Expr) (fuel : Nat := 128) :
-    MetaM Lean.Expr := do
-  if fuel == 0 then
-    throwError "sat_cert_deps: recursion fuel exhausted on `{certsE}`"
-  match ← inspectListShape certsE with
-  | .nil => return mkApp (mkConst ``allDepsSat_nil) Γ
-  | .append cs₁ cs₂ =>
-    let p₁ ← solveCertDepsGoal ctx Γ cs₁ (fuel - 1)
-    let p₂ ← solveCertDepsGoal ctx Γ cs₂ (fuel - 1)
-    return mkApp5 (mkConst ``allDepsSat_append) Γ cs₁ cs₂ p₁ p₂
-  | .cons c cs =>
-    let some depsE ← unpackCertDeps? c
-      | throwError "sat_cert_deps: could not unpack SubsystemCert `{c}`"
-    let pc ← solveSatGoal ctx Γ depsE
-    let pcs ← solveCertDepsGoal ctx Γ cs (fuel - 1)
-    return mkApp5 (mkConst ``allDepsSat_cons) Γ c cs pc pcs
-  | .opaque =>
-    throwError "sat_cert_deps: cannot decompose certificate list `{certsE}`"
-
-private def buildSatCtx (Γ : Lean.Expr) (srcStxs adStxs : Array Term) :
-    TacticM SatCtx := do
-  let mut nodes : Array (Lean.Expr × Lean.Expr) := #[]
-  let mut rowsByFn : Std.HashMap String (Array CanonRow) := {}
-  let mut hasByFn : Std.HashMap String (Array DirectHas) := {}
-  for stx in srcStxs do
-    let pf ← elabTerm stx none
-    let ty ← instantiateMVars (← inferType pf)
-    let tyClean := ty.consumeMData
-    if tyClean.isAppOfArity ``Env.Sat 2 then
-      let tbl := tyClean.getArg! 1
-      let (ns, rs) ← collectSatSource Γ pf tbl nodes rowsByFn
-      nodes := ns
-      rowsByFn := rs
-    else if tyClean.isAppOfArity ``Env.Has 5 then
-      let nameW ← whnf (tyClean.getArg! 1)
-      let some fnStr := match nameW with | .lit (.strVal s) => some s | _ => none
-        | throwError "sat_deps: expected literal function name in `{ty}`"
-      let dh : DirectHas :=
-        { fnStr := fnStr, asE := tyClean.getArg! 2, rsE := tyClean.getArg! 3,
-          spec := tyClean.getArg! 4, pf := pf }
-      hasByFn := hasByFn.insert fnStr ((hasByFn.getD fnStr #[]).push dh)
-    else
-      throwError "sat_deps: expected `Γ.Sat tbl` or `Γ.Has fn spec`, got `{ty}`"
-  let mut adapters : Array AdapterRule := #[]
-  for astx in adStxs do
-    let thm ← elabTerm astx none
-    let aty ← instantiateMVars (← inferType thm)
-    let mut cur := aty.consumeMData
-    unless cur.isAppOfArity ``Spec.Le 4 do
-      cur ← whnf cur
-    unless cur.isAppOfArity ``Spec.Le 4 do
-      throwError "sat_deps: adapter `{astx}` must have type `S_dep.Le S_canon`, got `{aty}`"
-    adapters := adapters.push { thm := thm, sDep := cur.getArg! 2, sCan := cur.getArg! 3 }
-  return { nodes := nodes, rowsByFn := rowsByFn, hasByFn := hasByFn, adapters := adapters }
-
 /-- Project `Γ.Sat sub` from a compound `Γ.Sat (t₁ ++ ... ++ tₙ)` hypothesis via
 `Env.Sat.left`/`right`. -/
 syntax (name := tacSatProj) "sat_proj " term : tactic
@@ -334,53 +87,296 @@ syntax (name := tacSatDeps) "sat_deps " "[" term,* "]" (" using " "[" term,* "]"
 syntax (name := tacSatCertDeps)
   "sat_cert_deps " "[" term,* "]" (" using " "[" term,* "]")? : tactic
 
-@[tactic tacSatProj] def evalSatProj : Tactic
-  | `(tactic| sat_proj $src:term) => withMainContext do
-    let g ← getMainGoal
-    let gTy ← instantiateMVars (← g.getType)
-    let gClean := gTy.consumeMData
-    unless gClean.isAppOfArity ``Env.Sat 2 do
-      throwError "sat_proj: expected goal `Γ.Sat tbl`, got `{gTy}`"
-    let Γ := gClean.getArg! 0
-    let goalTbl := gClean.getArg! 1
-    let ctx ← buildSatCtx Γ #[src] #[]
-    let pf ← solveSatGoal ctx Γ goalTbl
-    g.assign pf
-  | _ => throwUnsupportedSyntax
+end
 
-@[tactic tacSatDeps] def evalSatDeps : Tactic
-  | `(tactic| sat_deps [$[$srcs],*] $[using [$[$ads],*]]?) => withMainContext do
-    let g ← getMainGoal
-    let gTy ← instantiateMVars (← g.getType)
-    let gClean := gTy.consumeMData
-    unless gClean.isAppOfArity ``Env.Sat 2 do
-      throwError "sat_deps: expected goal `Γ.Sat tbl`, got `{gTy}`"
-    let Γ := gClean.getArg! 0
-    let goalTbl := gClean.getArg! 1
-    let adArr : Array Term := match ads with | some xs => xs | none => #[]
-    let ctx ← buildSatCtx Γ srcs adArr
-    let pf ← solveSatGoal ctx Γ goalTbl
-    g.assign pf
-  | _ => throwUnsupportedSyntax
+meta section
 
-@[tactic tacSatCertDeps] def evalSatCertDeps : Tactic
-  | `(tactic| sat_cert_deps [$[$srcs],*] $[using [$[$ads],*]]?) => withMainContext do
+open Lean Elab Meta Tactic
+
+-- Tuple aliases avoid structure recursors/projections/noConfusion decls in .olean.private
+private abbrev CanonRow := String × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr
+private abbrev DirectHas := String × Lean.Expr × Lean.Expr
+private abbrev AdapterRule := Lean.Expr × Lean.Expr × Lean.Expr
+private abbrev RowTable := Array (List CanonRow)
+private abbrev SatCtx :=
+  List (Lean.Expr × Lean.Expr) × RowTable × List DirectHas × List AdapterRule
+
+@[noinline] private def failExpr (pfx : String) (e : Lean.Expr) : MetaM Empty := do
+  throw (.error (← getRef)
+    (MessageData.ofFormat (pfx ++ " `") ++ MessageData.ofExpr e ++ MessageData.ofFormat "`"))
+
+@[noinline] private def argAt (e : Lean.Expr) (i : Nat) : Lean.Expr :=
+  e.getArg! i
+
+@[noinline] private def kConst (isSat : Bool) (s : String) : Lean.Expr :=
+  let base := if isSat then `LeanQbe ++ `T ++ `Env ++ `Sat
+              else `LeanQbe ++ `T ++ `Examples ++ `Kissat ++ `Proofs ++ `Lib
+  mkConst (Name.str base s)
+
+@[noinline] private def instM (e : Lean.Expr) : MetaM Lean.Expr := do
+  if !e.hasMVar then return e
+  modifyGet fun s =>
+    let (r, mctx) := Lean.instantiateMVarsCore s.mctx e
+    (r, { s with mctx })
+
+@[noinline, nospecialize] private def withTransp {α : Type} (m : TransparencyMode)
+    (act : MetaM α) : MetaM α :=
+  withTransparency m act
+
+@[noinline] private def isDefEqCore (reducible : Bool) (a b : Lean.Expr) : MetaM Bool := do
+  if a == b then return true
+  let s ← Meta.saveState
+  try
+    withTransp (if reducible then .reducible else .default) (isDefEq a b)
+  finally
+    s.restore
+
+-- Tag encoding: 0 = opaque, 1 = nil, 2 = cons (hd, tl), 3 = append (lhs, rhs)
+private def inspectListShape (e : Lean.Expr) (fuel : Nat) :
+    MetaM (UInt8 × Lean.Expr × Lean.Expr) := do
+  let cur := e.consumeMData
+  let d := Lean.Expr.bvar 0
+  if cur.isAppOfArity ``List.nil 1 then return (1, d, d)
+  if cur.isAppOfArity ``List.cons 3 then return (2, argAt cur 1, argAt cur 2)
+  if cur.isAppOfArity ``HAppend.hAppend 6 then return (3, argAt cur 4, argAt cur 5)
+  if cur.isAppOfArity ``List.append 3 then return (3, argAt cur 1, argAt cur 2)
+  match fuel with
+  | 0 => return (0, d, d)
+  | fuel + 1 =>
+    if let .letE _ _ val body _ := cur then
+      inspectListShape (body.instantiate1 val) fuel
+    else if let some u ← withTransp .default (unfoldDefinition? cur) then
+      inspectListShape u fuel
+    else return (0, d, d)
+
+private def unfoldToApp (ctor : Name) (arity : Nat) (e : Lean.Expr) (fuel : Nat) :
+    MetaM (Option Lean.Expr) := do
+  let cur := e.consumeMData
+  if cur.isAppOfArity ctor arity then return some cur
+  match fuel with
+  | 0 => return none
+  | fuel + 1 =>
+    if let .letE _ _ val body _ := cur then
+      unfoldToApp ctor arity (body.instantiate1 val) fuel
+    else if let some u ← withTransp .default (unfoldDefinition? cur) then
+      unfoldToApp ctor arity u fuel
+    else return none
+
+private def unpackSpecEntry? (e : Lean.Expr) : MetaM (Option (Lean.Expr × String)) := do
+  let some cur ← unfoldToApp ``SpecEntry.mk 5 e 16 | return none
+  let .lit (.strVal fnStr) ← whnf (argAt cur 0) | return none
+  return some (cur, fnStr)
+
+private def collectConsRows (hLeaf leafTbl curTbl : Lean.Expr)
+    (wrapMem : Lean.Expr → Lean.Expr → Lean.Expr)
+    (rowsByFn : RowTable) : Nat → MetaM RowTable
+  | 0 => return rowsByFn
+  | fuel + 1 => do
+    let (tag, hd, tl) ← inspectListShape curTbl 32
+    if tag != 2 then return rowsByFn
+    let mut rows' := rowsByFn
+    if let some (cur, fnStr) ← unpackSpecEntry? hd then
+      let memPf := wrapMem hd (mkApp2 (kConst false "specMemHead") hd tl)
+      let row : CanonRow := (fnStr, hLeaf, leafTbl, argAt cur 3, argAt cur 4, memPf)
+      rows' := rows'.modify ((hash fnStr).toNat &&& 127) (row :: ·)
+    let wrapNext := fun target subPf =>
+      wrapMem target (mkApp4 (kConst false "specMemTail") hd target tl subPf)
+    collectConsRows hLeaf leafTbl tl wrapNext rows' fuel
+
+private def collectSatSource (Γ h tbl : Lean.Expr)
+    (nodes : List (Lean.Expr × Lean.Expr)) (rowsByFn : RowTable) :
+    Nat → MetaM (List (Lean.Expr × Lean.Expr) × RowTable)
+  | 0 => return ((h, tbl) :: nodes, rowsByFn)
+  | fuel + 1 => do
+    let nodes := (h, tbl) :: nodes
+    let (tag, a, b) ← inspectListShape tbl 32
+    if tag == 3 then
+      let ha := mkApp4 (kConst true "left") Γ a b h
+      let hb := mkApp4 (kConst true "right") Γ a b h
+      let (nodes, rowsByFn) ← collectSatSource Γ ha a nodes rowsByFn fuel
+      collectSatSource Γ hb b nodes rowsByFn fuel
+    else if tag == 2 then
+      return (nodes, ← collectConsRows h tbl tbl (fun _ pf => pf) rowsByFn 512)
+    else return (nodes, rowsByFn)
+
+private def findDirectHas (sDep : Lean.Expr) (fnStr : String) :
+    List DirectHas → MetaM (Option Lean.Expr)
+  | [] => return none
+  | (dhFn, dhSpec, dhPf) :: rest => do
+    if dhFn == fnStr then
+      if ← isDefEqCore false sDep dhSpec then return some dhPf
+    findDirectHas sDep fnStr rest
+
+private def findMatchingRow (bDep targetSpec : Lean.Expr) (fnStr : String) :
+    List CanonRow → MetaM (Option CanonRow)
+  | [] => return none
+  | row :: rest => do
+    let (rFn, _, _, rSpec, rNoExit, _) := row
+    if rFn == fnStr then
+      if ← isDefEqCore false bDep rNoExit then
+        if ← isDefEqCore false targetSpec rSpec then return some row
+    findMatchingRow bDep targetSpec fnStr rest
+
+private def findAdapter (sDep bDep : Lean.Expr) (fnStr : String)
+    (depHead : Option Name) (cands : List CanonRow) :
+    List AdapterRule → MetaM (Option (Lean.Expr × CanonRow))
+  | [] => return none
+  | (thm, adDep, adCan) :: rest => do
+    let adHead := adDep.consumeMData.getAppFn.constName?
+    if !(depHead.isSome && adHead.isSome && depHead != adHead) then
+      if ← isDefEqCore false sDep adDep then
+        if let some row ← findMatchingRow bDep adCan fnStr cands then
+          return some (thm, row)
+    findAdapter sDep bDep fnStr depHead cands rest
+
+@[noinline] private def solveEntryHas (ctx : SatCtx) (Γ entry : Lean.Expr) : MetaM Lean.Expr := do
+  let (_, rowsByFn, directs, adapters) := ctx
+  let some (cur, fnStr) ← unpackSpecEntry? entry
+    | nomatch (← failExpr "sat_deps: could not unpack SpecEntry" entry)
+  let sDep := argAt cur 3
+  let bDep := argAt cur 4
+  if let some dhPf ← findDirectHas sDep fnStr directs then
+    let nameE := argAt cur 0; let asE := argAt cur 1; let rsE := argAt cur 2
+    if (← whnf bDep).isConstOf ``Bool.true then
+      let tupTy := mkApp3 (mkConst ``Tup) (mkConst ``Ty) (mkConst ``Val) asE
+      let memTy := mkApp (mkConst ``Mem) (mkNatLit 64)
+      let postTy := mkApp (mkConst ``Post) rsE
+      let xpostTy := mkConst ``XPost
+      let sApp := mkApp4 sDep (.bvar 4) (.bvar 3) (.bvar 2) (.bvar 1)
+      let hX := .lam `xs tupTy (.lam `m memTy (.lam `Q postTy (.lam `X xpostTy
+        (.lam `X' xpostTy (.lam `h sApp (.bvar 0) .default) .default)
+        .default) .default) .default) .default
+      return mkApp (mkApp6 (kConst false "hasToEffTrue") Γ nameE asE rsE sDep hX) dhPf
+    return mkApp6 (kConst false "hasToEffFalse") Γ nameE asE rsE sDep dhPf
+  let cands := rowsByFn.getD ((hash fnStr).toNat &&& 127) []
+  if let some (_, hLeaf, leafTbl, _, _, memPf) ← findMatchingRow bDep sDep fnStr cands then
+    return mkApp5 (kConst false "satHasDirect") Γ leafTbl hLeaf entry memPf
+  let depHead := sDep.consumeMData.getAppFn.constName?
+  if let some (thm, (_, hLeaf, leafTbl, rSpec, _, memPf)) ←
+      findAdapter sDep bDep fnStr depHead cands adapters then
+    return mkApp5
+      (mkApp6 (kConst false "satHasOfLe") Γ leafTbl hLeaf
+        (argAt cur 0) (argAt cur 1) (argAt cur 2))
+      sDep rSpec bDep memPf thm
+  nomatch (← failExpr ("sat_deps: could not discharge SpecEntry `" ++ fnStr ++ "` with spec:") sDep)
+
+private def findNode (fast : Bool) (goalTbl : Lean.Expr) :
+    List (Lean.Expr × Lean.Expr) → MetaM (Option Lean.Expr)
+  | [] => return none
+  | (hNode, nodeTbl) :: rest => do
+    if ← isDefEqCore fast goalTbl nodeTbl then return some hNode
+    findNode fast goalTbl rest
+
+private def solveListGoal (isCert : Bool) (ctx : SatCtx) (Γ goalE : Lean.Expr) (fuel : Nat) :
+    MetaM Lean.Expr := do
+  if !isCert then
+    if let some hNode ← findNode true goalE ctx.1 then return hNode
+  match fuel with
+  | 0 =>
+    let msg := if isCert then "sat_cert_deps: recursion fuel exhausted on"
+               else "sat_deps: recursion fuel exhausted on"
+    nomatch (← failExpr msg goalE)
+  | fuel + 1 =>
+    let (tag, a, b) ← inspectListShape goalE 32
+    if tag == 1 then
+      return mkApp (kConst (!isCert) (if isCert then "allDepsSat_nil" else "nil")) Γ
+    if tag == 3 then
+      let pa ← solveListGoal isCert ctx Γ a fuel
+      let pb ← solveListGoal isCert ctx Γ b fuel
+      let appC := kConst (!isCert) (if isCert then "allDepsSat_append" else "append")
+      return mkApp5 appC Γ a b pa pb
+    if tag == 2 then
+      let pe ←
+        if isCert then
+          let some certCur ← unfoldToApp ``SubsystemCert.mk 6 a 16
+            | nomatch (← failExpr "sat_cert_deps: could not unpack SubsystemCert" a)
+          solveListGoal false ctx Γ (argAt certCur 2) fuel
+        else
+          solveEntryHas ctx Γ a
+      let pes ← solveListGoal isCert ctx Γ b fuel
+      let consC := kConst false (if isCert then "allDepsSat_cons" else "satCons")
+      return mkApp5 consC Γ a b pe pes
+    if !isCert then
+      if let some hNode ← findNode false goalE ctx.1 then return hNode
+    let msg := if isCert then "sat_cert_deps: cannot decompose certificate list"
+               else "sat_deps: cannot decompose opaque spec table"
+    nomatch (← failExpr msg goalE)
+
+private def collectSrcStxs (Γ : Lean.Expr) (nodes : List (Lean.Expr × Lean.Expr))
+    (rowsByFn : RowTable) (directs : List DirectHas) :
+    List Syntax → TermElabM (List (Lean.Expr × Lean.Expr) × RowTable × List DirectHas)
+  | [] => return (nodes, rowsByFn, directs)
+  | stx :: rest => do
+    let pf ← Term.elabTerm stx none
+    let ty ← instM (← inferType pf)
+    let tyClean := ty.consumeMData
+    if tyClean.isAppOfArity ``Env.Sat 2 then
+      let (ns, rs) ← collectSatSource Γ pf (argAt tyClean 1) nodes rowsByFn 128
+      collectSrcStxs Γ ns rs directs rest
+    else if tyClean.isAppOfArity ``Env.Has 5 then
+      let .lit (.strVal fnStr) ← whnf (argAt tyClean 1)
+        | nomatch (← failExpr "sat_deps: expected literal function name in" ty)
+      collectSrcStxs Γ nodes rowsByFn ((fnStr, argAt tyClean 4, pf) :: directs) rest
+    else nomatch (← failExpr "sat_deps: expected `Γ.Sat tbl` or `Γ.Has fn spec`, got" ty)
+
+private def collectAdStxs (acc : List AdapterRule) : List Syntax → TermElabM (List AdapterRule)
+  | [] => return acc
+  | astx :: rest => do
+    let thm ← Term.elabTerm astx none
+    let aty ← instM (← inferType thm)
+    let cur0 := aty.consumeMData
+    let cur ← if cur0.isAppOfArity ``Spec.Le 4 then pure cur0 else whnf cur0
+    unless cur.isAppOfArity ``Spec.Le 4 do
+      nomatch (← failExpr "sat_deps: adapter must have type `S_dep.Le S_canon`, got" aty)
+    collectAdStxs ((thm, argAt cur 2, argAt cur 3) :: acc) rest
+
+private def parseSatGoal (isCert : Bool) (tag : String) (gTy : Lean.Expr) :
+    Except (String × Lean.Expr) (Lean.Expr × Lean.Expr) :=
+  let gClean := gTy.consumeMData
+  if isCert then
+    match gClean with
+    | .forallE _ _ (.forallE _ memP body _) _ =>
+      let memClean := memP.consumeMData
+      if !memClean.isAppOfArity ``Membership.mem 5 then
+        .error ("sat_cert_deps: expected membership premise, got", memP)
+      else
+        let bodyClean := body.consumeMData
+        if !bodyClean.isAppOfArity ``Env.Sat 2 then
+          .error ("sat_cert_deps: expected body `Γ.Sat c.deps`, got", body)
+        else .ok (argAt bodyClean 0, argAt memClean 3)
+    | _ => .error ("sat_cert_deps: expected `∀ c ∈ certs, Γ.Sat c.deps`, got", gTy)
+  else if gClean.isAppOfArity ``Env.Sat 2 then
+    .ok (argAt gClean 0, argAt gClean 1)
+  else .error (tag ++ ": expected goal `Γ.Sat tbl`, got", gTy)
+
+@[noinline] private def runSatStx (mode : UInt8) (stx : Syntax) : TacticM Unit := do
+  let isProj := mode == 0
+  let isCert := mode == 2
+  let k := if isProj then ``tacSatProj else if isCert then ``tacSatCertDeps else ``tacSatDeps
+  unless stx.isOfKind k && stx.getNumArgs == (if isProj then 2 else 5) do
+    throw (.internal unsupportedSyntaxExceptionId)
+  let srcs := if isProj then [stx.getArg 1] else (stx.getArg 2).getSepArgs.toList
+  let ads :=
+    if isProj then []
+    else let o := stx.getArg 4; if o.isNone then [] else (o.getArg 2).getSepArgs.toList
+  let tag := if isProj then "sat_proj" else if isCert then "sat_cert_deps" else "sat_deps"
+  withMainContext do
     let g ← getMainGoal
-    let gTy ← instantiateMVars (← g.getType)
-    let .forallE _ _ (.forallE _ memP body _) _ := gTy.consumeMData
-      | throwError "sat_cert_deps: expected `∀ c ∈ certs, Γ.Sat c.deps`, got `{gTy}`"
-    unless memP.consumeMData.isAppOfArity ``Membership.mem 5 do
-      throwError "sat_cert_deps: expected membership premise, got `{memP}`"
-    let certsE := memP.consumeMData.getArg! 3
-    let bodyClean := body.consumeMData
-    unless bodyClean.isAppOfArity ``Env.Sat 2 do
-      throwError "sat_cert_deps: expected body `Γ.Sat c.deps`, got `{body}`"
-    let Γ := bodyClean.getArg! 0
-    let adArr : Array Term := match ads with | some xs => xs | none => #[]
-    let ctx ← buildSatCtx Γ srcs adArr
-    let pf ← solveCertDepsGoal ctx Γ certsE
-    g.assign pf
-  | _ => throwUnsupportedSyntax
+    let gTy ← instM (← g.getType)
+    let (Γ, targetE) ← match parseSatGoal isCert tag gTy with
+      | .ok r => pure r
+      | .error (msg, e) => nomatch (← failExpr msg e)
+    let (nodes, rowsByFn, directs) ← collectSrcStxs Γ [] (Array.replicate 128 []) [] srcs
+    let adapters ← collectAdStxs [] ads
+    let pf ← solveListGoal isCert (nodes, rowsByFn, directs, adapters) Γ targetE
+      (if isCert then 640 else 512)
+    let _ ← g.checkedAssign pf
+
+@[tactic tacSatProj] public def evalSatProj : Tactic := runSatStx 0
+
+@[tactic tacSatDeps] public def evalSatDeps : Tactic := runSatStx 1
+
+@[tactic tacSatCertDeps] public def evalSatCertDeps : Tactic := runSatStx 2
 
 end
 
