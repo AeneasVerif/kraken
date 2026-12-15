@@ -55,6 +55,38 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_ld_br2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b an ad bn bd : BitVec 64}
+    {k : Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont rs}
+    (la1 : loadVal m i64 a = some an) (la2 : loadVal m i64 (a + 8#64) = some ad)
+    (lb1 : loadVal m i64 b = some bn) (lb2 : loadVal m i64 (b + 8#64) = some bd)
+    (hk : wp Γ Q X (k an ad bn bd) m) :
+    wp Γ Q X (.load i64 (Arg.var a) fun x1 =>
+      .let_ (op2 (OpCode.add i64) (Arg.var a) (Arg.imm 8#64)) fun pa =>
+      .load i64 (Arg.var pa.1) fun x2 =>
+      .load i64 (Arg.var b) fun x3 =>
+      .let_ (op2 (OpCode.add i64) (Arg.var b) (Arg.imm 8#64)) fun pb =>
+      .load i64 (Arg.var pb.1) fun x4 => k x1 x2 x3 x4) m :=
+  ⟨an, la1, by fsteps_straight; exact ⟨ad, la2, bn, lb1, by fsteps_straight; exact ⟨bd, lb2, hk⟩⟩⟩
+
+private theorem wp_st2_var_ret {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {out v1 : BitVec 64} (h1 : storeOk m i64 out)
+    (h2 : storeOk (storeMem m i64 out v1) i64 (out + 8#64))
+    (hq : Q (1#64, ()) (storeMem (storeMem m i64 out v1) i64 (out + 8#64) 3#64)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v1) (Arg.var out)
+      (.let_ (op2 (OpCode.add i64) (Arg.var out) (Arg.imm 8#64)) fun p =>
+        .store (t := i64) (Arg.imm 3#64) (Arg.var p.1) (.ret (Arg.imm 1#64, ())))) m :=
+  ⟨h1, by fsteps_straight; exact ⟨h2, hq⟩⟩
+
+private theorem wp_st2_imm_ret {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {out : BitVec 64} (h1 : storeOk m i64 out)
+    (h2 : storeOk (storeMem m i64 out 1#64) i64 (out + 8#64))
+    (hq : Q (1#64, ()) (storeMem (storeMem m i64 out 1#64) i64 (out + 8#64) 3#64)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm 1#64) (Arg.var out)
+      (.let_ (op2 (OpCode.add i64) (Arg.var out) (Arg.imm 8#64)) fun p =>
+        .store (t := i64) (Arg.imm 3#64) (Arg.var p.1) (.ret (Arg.imm 1#64, ())))) m :=
+  ⟨h1, by fsteps_straight; exact ⟨h2, hq⟩⟩
+
 public section
 
 /-! ## 1. `BigRat.ofRat` Homomorphisms & Cell/Slot Helpers -/
@@ -116,7 +148,7 @@ theorem bigRat_slot_store {out hn hd : BitVec 64} {R : Mem 64 → Prop} {m : Mem
       (storeMem (storeMem m i64 out hn) i64 (out + 8#64) hd) := by
   change (Pair64Slot out ⋆ R) m at hm
   obtain ⟨h1, h2, hm'⟩ := Pair64Slot.store_cells (w0 := hn) (w1 := hd) hm
-  exact ⟨h1, h2, by framecalc using hm'⟩
+  exact ⟨h1, h2, fperm% hm'⟩
 
 theorem bigRat_atRat_pack {st : PoolState} {out hn hd : BitVec 64} {q : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -124,7 +156,7 @@ theorem bigRat_atRat_pack {st : PoolState} {out hn hd : BitVec 64} {q : Rat}
     (hdd : BigInt.Denotes st hd ((BigRat.ofRat q).den : Int))
     (hm : (cell64 out hn ⋆ cell64 (out + 8#64) hd ⋆ R) m) :
     (BigRat.AtRat st out q ⋆ R) m := by
-  have hm' : ((cell64 out hn ⋆ cell64 (out + 8#64) hd) ⋆ R) m := by framecalc using hm
+  have hm' : ((cell64 out hn ⋆ cell64 (out + 8#64) hd) ⋆ R) m := fperm% hm
   rcases sep_iff.mp hm' with ⟨m1, m2, hu, hdisj, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hu, hdisj, ⟨hn, hd, hm1, hdn, hdd⟩, hm2⟩
 
@@ -138,7 +170,7 @@ theorem bigRat_atRat_unpack {st : PoolState} {p : BitVec 64} {q : Rat}
   refine ⟨hn, hd, hdn, hdd, ?_⟩
   have h12 : ((cell64 p hn ⋆ cell64 (p + 8#64) hd) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hdisj, hm1, hm2⟩
-  framecalc using h12
+  fperm h12
 
 theorem bigRat_atRat_to_slot {st : PoolState} {p : BitVec 64} {q : Rat} {m : Mem 64}
     (hm : BigRat.AtRat st p q m) : BigRat.Slot p m := by
@@ -152,30 +184,30 @@ theorem bigRat_atRat_to_slot_sep {st : PoolState} {p : BitVec 64} {q : Rat}
 
 theorem bigRat_slot_sep_ne {p q : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.Slot p ⋆ BigRat.Slot q ⋆ R) m) : p ≠ q := by
-  have hm0 : (BigRat.Slot p ⋆ (BigRat.Slot q ⋆ R)) m := by framecalc using hm
+  have hm0 : (BigRat.Slot p ⋆ (BigRat.Slot q ⋆ R)) m := fperm% hm
   rcases sep_iff.mp hm0 with ⟨m1, m2, hu, hd, ⟨w0, w1, hm1⟩, hm2⟩
   rcases sep_iff.mp hm2 with ⟨m21, m22, hu2, hd2, ⟨u0, u1, hm21⟩, hm22⟩
   have hfull : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆
       ((cell64 q u0 ⋆ cell64 (q + 8#64) u1) ⋆ R)) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, sep_iff.mpr ⟨m21, m22, hu2, hd2, hm21, hm22⟩⟩
-  exact cell64_sep_ne (by framecalc using hfull :
+  exact cell64_sep_ne (fperm% hfull :
     (cell64 p w0 ⋆ cell64 q u0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (q + 8#64) u1 ⋆ R)) m)
 
 theorem bigRat_atRat_sep_ne {st : PoolState} {p q : BitVec 64} {qp qq : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.AtRat st p qp ⋆ BigRat.AtRat st q qq ⋆ R) m) : p ≠ q := by
   have h1 := bigRat_atRat_to_slot_sep
-    (by framecalc using hm : (BigRat.AtRat st p qp ⋆ (BigRat.AtRat st q qq ⋆ R)) m)
+    (fperm% hm : (BigRat.AtRat st p qp ⋆ (BigRat.AtRat st q qq ⋆ R)) m)
   have h2 := bigRat_atRat_to_slot_sep
-    (by framecalc using h1 : (BigRat.AtRat st q qq ⋆ (BigRat.Slot p ⋆ R)) m)
-  exact bigRat_slot_sep_ne (by framecalc using h2 : (BigRat.Slot p ⋆ BigRat.Slot q ⋆ R) m)
+    (fperm% h1 : (BigRat.AtRat st q qq ⋆ (BigRat.Slot p ⋆ R)) m)
+  exact bigRat_slot_sep_ne (fperm% h2 : (BigRat.Slot p ⋆ BigRat.Slot q ⋆ R) m)
 
 theorem bigRat_slot_atRat_sep_ne {st : PoolState} {p q : BitVec 64} {qq : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.Slot p ⋆ BigRat.AtRat st q qq ⋆ R) m) : p ≠ q := by
   have h1 := bigRat_atRat_to_slot_sep
-    (by framecalc using hm : (BigRat.AtRat st q qq ⋆ (BigRat.Slot p ⋆ R)) m)
-  exact bigRat_slot_sep_ne (by framecalc using h1 : (BigRat.Slot p ⋆ BigRat.Slot q ⋆ R) m)
+    (fperm% hm : (BigRat.AtRat st q qq ⋆ (BigRat.Slot p ⋆ R)) m)
+  exact bigRat_slot_sep_ne (fperm% h1 : (BigRat.Slot p ⋆ BigRat.Slot q ⋆ R) m)
 
 /-! ## 2. `BigRatBinRest` / `BigRatBinPre` / `BigRatBinPost` / `BigRatBinFail` Lemmas -/
 
@@ -199,8 +231,8 @@ theorem BigRatBinRest.mono {st st' : PoolState} {out a b : BitVec 64} {qa qb : R
           sep_mono (P' := BigRat.AtRat st' a qa) (fun _ h => BigRat.AtRat.mono hExt h) hm
         have hB : (BigRat.AtRat st' b qb ⋆ BigRat.AtRat st' a qa) m :=
           sep_mono (P' := BigRat.AtRat st' b qb) (fun _ h => BigRat.AtRat.mono hExt h)
-            (by framecalc using hA : (BigRat.AtRat st b qb ⋆ BigRat.AtRat st' a qa) m)
-        framecalc using hB
+            (fperm% hA : (BigRat.AtRat st b qb ⋆ BigRat.AtRat st' a qa) m)
+        fperm hB
 
 theorem BigRatBinRest.mono_sep {st st' : PoolState} {out a b : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st')
@@ -234,34 +266,34 @@ theorem bigRatBinPre_load_and_split {st : PoolState} {out a b : BitVec 64} {qa q
       have hmAt : (BigRat.AtRat st out qa ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hdisj, hm1, hm2⟩
       obtain ⟨an, ad, hdan, hdad, hcells⟩ := bigRat_atRat_unpack hmAt
       refine ⟨an, ad, an, ad, hdan, hdad, hdan, hdad,
-        loadVal_cell64 (by framecalc using hcells), loadVal_cell64 (by framecalc using hcells),
-        loadVal_cell64 (by framecalc using hcells), loadVal_cell64 (by framecalc using hcells), ?_⟩
+        loadVal_cell64 (fperm% hcells), loadVal_cell64 (fperm% hcells),
+        loadVal_cell64 (fperm% hcells), loadVal_cell64 (fperm% hcells), ?_⟩
       have hslot := bigRat_atRat_to_slot_sep hmAt
-      framecalc using hslot
+      fperm hslot
     · simp only [h2, ↓reduceIte] at hm ⊢
       obtain ⟨an, ad, hdan, hdad, hca⟩ := bigRat_atRat_unpack
-        (by framecalc using hm : (BigRat.AtRat st out qa ⋆ (BigRat.AtRat st b qb ⋆ R)) m)
+        (fperm% hm : (BigRat.AtRat st out qa ⋆ (BigRat.AtRat st b qb ⋆ R)) m)
       obtain ⟨bn, bd, hdbn, hdbd, hcab⟩ := bigRat_atRat_unpack
-        (by framecalc using hca : (BigRat.AtRat st b qb ⋆ _) m)
+        (fperm% hca : (BigRat.AtRat st b qb ⋆ _) m)
       refine ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd,
-        loadVal_cell64 (by framecalc using hcab), loadVal_cell64 (by framecalc using hcab),
-        loadVal_cell64 (by framecalc using hcab), loadVal_cell64 (by framecalc using hcab), ?_⟩
+        loadVal_cell64 (fperm% hcab), loadVal_cell64 (fperm% hcab),
+        loadVal_cell64 (fperm% hcab), loadVal_cell64 (fperm% hcab), ?_⟩
       have hslot := bigRat_atRat_to_slot_sep
-        (by framecalc using hm : (BigRat.AtRat st out qa ⋆ (BigRat.AtRat st b qb ⋆ R)) m)
-      framecalc using hslot
+        (fperm% hm : (BigRat.AtRat st out qa ⋆ (BigRat.AtRat st b qb ⋆ R)) m)
+      fperm hslot
   · simp only [h1, ↓reduceIte] at hm ⊢
     by_cases h2 : out = b
     · subst h2; simp only [↓reduceIte] at hm ⊢
       obtain ⟨bn, bd, hdbn, hdbd, hcb⟩ := bigRat_atRat_unpack
-        (by framecalc using hm : (BigRat.AtRat st out qb ⋆ (BigRat.AtRat st a qa ⋆ R)) m)
+        (fperm% hm : (BigRat.AtRat st out qb ⋆ (BigRat.AtRat st a qa ⋆ R)) m)
       obtain ⟨an, ad, hdan, hdad, hcba⟩ := bigRat_atRat_unpack
-        (by framecalc using hcb : (BigRat.AtRat st a qa ⋆ _) m)
+        (fperm% hcb : (BigRat.AtRat st a qa ⋆ _) m)
       refine ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd,
-        loadVal_cell64 (by framecalc using hcba), loadVal_cell64 (by framecalc using hcba),
-        loadVal_cell64 (by framecalc using hcba), loadVal_cell64 (by framecalc using hcba), ?_⟩
+        loadVal_cell64 (fperm% hcba), loadVal_cell64 (fperm% hcba),
+        loadVal_cell64 (fperm% hcba), loadVal_cell64 (fperm% hcba), ?_⟩
       have hslot := bigRat_atRat_to_slot_sep
-        (by framecalc using hm : (BigRat.AtRat st out qb ⋆ (BigRat.AtRat st a qa ⋆ R)) m)
-      framecalc using hslot
+        (fperm% hm : (BigRat.AtRat st out qb ⋆ (BigRat.AtRat st a qa ⋆ R)) m)
+      fperm hslot
     · simp only [h2, ↓reduceIte] at hm ⊢
       by_cases h3 : a = b
       · subst h3; simp only [↓reduceIte] at hm ⊢
@@ -270,34 +302,33 @@ theorem bigRatBinPre_load_and_split {st : PoolState} {out a b : BitVec 64} {qa q
         have hm0 : ((BigRat.Slot out ⋆ BigRat.AtRat st a qa) ⋆ R) m :=
           sep_iff.mpr ⟨m1, m2, hu, hdisj, hm1, hm2⟩
         obtain ⟨an, ad, hdan, hdad, hca⟩ := bigRat_atRat_unpack
-          (by framecalc using hm0 : (BigRat.AtRat st a qa ⋆ (BigRat.Slot out ⋆ R)) m)
+          (fperm% hm0 : (BigRat.AtRat st a qa ⋆ (BigRat.Slot out ⋆ R)) m)
         refine ⟨an, ad, an, ad, hdan, hdad, hdan, hdad,
-          loadVal_cell64 (by framecalc using hca), loadVal_cell64 (by framecalc using hca),
-          loadVal_cell64 (by framecalc using hca), loadVal_cell64 (by framecalc using hca), ?_⟩
-        framecalc using hm0
+          loadVal_cell64 (fperm% hca), loadVal_cell64 (fperm% hca),
+          loadVal_cell64 (fperm% hca), loadVal_cell64 (fperm% hca), ?_⟩
+        fperm hm0
       · simp only [h3, ↓reduceIte] at hm ⊢
         obtain ⟨an, ad, hdan, hdad, hca⟩ := bigRat_atRat_unpack
-          (by framecalc using hm :
-            (BigRat.AtRat st a qa ⋆ (BigRat.Slot out ⋆ BigRat.AtRat st b qb ⋆ R)) m)
+          (fperm% hm : (BigRat.AtRat st a qa ⋆ (BigRat.Slot out ⋆ BigRat.AtRat st b qb ⋆ R)) m)
         obtain ⟨bn, bd, hdbn, hdbd, hcab⟩ := bigRat_atRat_unpack
-          (by framecalc using hca : (BigRat.AtRat st b qb ⋆ _) m)
+          (fperm% hca : (BigRat.AtRat st b qb ⋆ _) m)
         refine ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd,
-          loadVal_cell64 (by framecalc using hcab), loadVal_cell64 (by framecalc using hcab),
-          loadVal_cell64 (by framecalc using hcab), loadVal_cell64 (by framecalc using hcab), ?_⟩
-        framecalc using hm
+          loadVal_cell64 (fperm% hcab), loadVal_cell64 (fperm% hcab),
+          loadVal_cell64 (fperm% hcab), loadVal_cell64 (fperm% hcab), ?_⟩
+        fperm hm
 
 theorem bigRatBinPre_disjoint {st : PoolState} {out a b : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.Slot out ⋆ BigRat.AtRat st a qa ⋆ BigRat.AtRat st b qb ⋆ R) m) :
     out ≠ a ∧ out ≠ b ∧ a ≠ b ∧ (BigRatBinPre st out a b qa qb ⋆ R) m := by
   have h1 := bigRat_slot_atRat_sep_ne
-    (by framecalc using hm : (BigRat.Slot out ⋆ BigRat.AtRat st a qa ⋆ _) m)
+    (fperm% hm : (BigRat.Slot out ⋆ BigRat.AtRat st a qa ⋆ _) m)
   have h2 := bigRat_slot_atRat_sep_ne
-    (by framecalc using hm : (BigRat.Slot out ⋆ BigRat.AtRat st b qb ⋆ _) m)
+    (fperm% hm : (BigRat.Slot out ⋆ BigRat.AtRat st b qb ⋆ _) m)
   have h3 := bigRat_atRat_sep_ne
-    (by framecalc using hm : (BigRat.AtRat st a qa ⋆ BigRat.AtRat st b qb ⋆ _) m)
+    (fperm% hm : (BigRat.AtRat st a qa ⋆ BigRat.AtRat st b qb ⋆ _) m)
   refine ⟨h1, h2, h3, ?_⟩
-  unfold BigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; framecalc using hm
+  unfold BigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; fperm hm
 
 theorem bigRatBinPre_inplace_l {st : PoolState} {out b : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -305,7 +336,7 @@ theorem bigRatBinPre_inplace_l {st : PoolState} {out b : BitVec 64} {qa qb : Rat
     out ≠ b ∧ (BigRatBinPre st out out b qa qb ⋆ R) m := by
   have h1 := bigRat_atRat_sep_ne hm
   refine ⟨h1, ?_⟩
-  unfold BigRatBinPre; simp only [h1, ↓reduceIte]; framecalc using hm
+  unfold BigRatBinPre; simp only [h1, ↓reduceIte]; fperm hm
 
 theorem bigRatBinPre_inplace_r {st : PoolState} {out a : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -313,49 +344,49 @@ theorem bigRatBinPre_inplace_r {st : PoolState} {out a : BitVec 64} {qa qb : Rat
     out ≠ a ∧ (BigRatBinPre st out a out qa qb ⋆ R) m := by
   have h1 := bigRat_atRat_sep_ne hm
   refine ⟨h1, ?_⟩
-  unfold BigRatBinPre; simp only [h1, ↓reduceIte]; framecalc using hm
+  unfold BigRatBinPre; simp only [h1, ↓reduceIte]; fperm hm
 
 theorem bigRatBinPost_disjoint {st : PoolState} {out a b : BitVec 64} {qa qb qr : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ a) (h2 : out ≠ b) (h3 : a ≠ b)
     (hm : (BigRatBinPost st out a b qa qb qr ⋆ R) m) :
     (BigRat.AtRat st out qr ⋆ BigRat.AtRat st a qa ⋆ BigRat.AtRat st b qb ⋆ R) m := by
   unfold BigRatBinPost BigRatBinRest at hm; simp only [h1, h2, h3, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 theorem bigRatBinPost_inplace_l {st : PoolState} {out b : BitVec 64} {qa qb qr : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ b)
     (hm : (BigRatBinPost st out out b qa qb qr ⋆ R) m) :
     (BigRat.AtRat st out qr ⋆ BigRat.AtRat st b qb ⋆ R) m := by
   unfold BigRatBinPost BigRatBinRest at hm; simp only [h1, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 theorem bigRatBinPost_inplace_r {st : PoolState} {out a : BitVec 64} {qa qb qr : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ a)
     (hm : (BigRatBinPost st out a out qa qb qr ⋆ R) m) :
     (BigRat.AtRat st out qr ⋆ BigRat.AtRat st a qa ⋆ R) m := by
   unfold BigRatBinPost BigRatBinRest at hm; simp only [h1, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 theorem bigRatBinFail_disjoint {st : PoolState} {out a b : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ a) (h2 : out ≠ b) (h3 : a ≠ b)
     (hm : (BigRatBinFail st out a b qa qb ⋆ R) m) :
     (BigRat.Slot out ⋆ BigRat.AtRat st a qa ⋆ BigRat.AtRat st b qb ⋆ R) m := by
   unfold BigRatBinFail BigRatBinRest at hm; simp only [h1, h2, h3, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 theorem bigRatBinFail_inplace_l {st : PoolState} {out b : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ b)
     (hm : (BigRatBinFail st out out b qa qb ⋆ R) m) :
     (BigRat.Slot out ⋆ BigRat.AtRat st b qb ⋆ R) m := by
   unfold BigRatBinFail BigRatBinRest at hm; simp only [h1, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 theorem bigRatBinFail_inplace_r {st : PoolState} {out a : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (h1 : out ≠ a)
     (hm : (BigRatBinFail st out a out qa qb ⋆ R) m) :
     (BigRat.Slot out ⋆ BigRat.AtRat st a qa ⋆ R) m := by
   unfold BigRatBinFail BigRatBinRest at hm; simp only [h1, ↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 /-! ## 3. Five Unbudgeted Aliasing-Safe `BigRat` OOM WP Proofs -/
 
@@ -365,18 +396,17 @@ theorem br_from_i64_oom_wp (Γ : Env)
   rintro ⟨pool, out, x, ⟨⟩⟩ m Q X ⟨st, R, hwf, hm, hQ⟩
   dsimp only [Func.wp, br_from_i64, br_from_i64_body]
   refine wp_call_spec hFromOom ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, BigRat.Slot out ⋆ R, hwf, by framecalc using hm, ?_⟩
+  refine ⟨st, BigRat.Slot out ⋆ R, hwf, fperm% hm, ?_⟩
   dsimp only; intro h st1 m1 hwf1 hExt1 hRes hm1
   fbranch hOom hOk
-  · wp_unfold
-    exact (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1).2 rfl (by framecalc using hm1)
+  · fsteps_straight; exact (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1).2 rfl (fperm% hm1)
   · have hdh : BigInt.Denotes st1 h x.toInt := hRes.resolve_left hOk
     obtain ⟨hok1, hok2, hm2⟩ := bigRat_slot_store (hn := h) (hd := 3#64)
-      (by framecalc using hm1 : (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ R)) m1)
-    wp_unfold; refine ⟨hok1, hok2, ?_⟩
+      (fperm% hm1 : (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ R)) m1)
+    refine wp_st2_var_ret hok1 hok2 ?_
     have hbr := bigRat_atRat_pack (st := st1) (q := (x.toInt : Rat)) hdh
       (BigInt.Denotes.one st1) hm2
-    exact (hQ 1#64 st1 _ (Or.inr rfl) hwf1 hExt1).1 rfl (by framecalc using hbr)
+    exact (hQ 1#64 st1 _ (Or.inr rfl) hwf1 hExt1).1 rfl (fperm% hbr)
 
 private def brAddSubOomBody (opName : String) (xs : Tup Val [i64, i64, i64, i64]) :
     Expr Val Cont [i64] :=
@@ -467,26 +497,23 @@ private theorem br_addsub_oom_alias_wp (Γ : Env) (opName : String)
   let rqa := BigRat.ofRat qa; let rqb := BigRat.ofRat qb
   obtain ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd, la1, la2, lb1, lb2, hmSplit⟩ :=
     bigRatBinPre_load_and_split
-      (by framecalc using hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
+      (fperm% hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
   have hFail : ∀ (st' : PoolState) (m' : Mem 64), st'.Wf → st.Extends st' →
       (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R) m' →
       Q (0#64, ()) m' := by
     intro st' m' hwf' hExt' hm'
-    have hR := BigRatBinRest.mono_sep hExt'
-      (by framecalc using hm' :
-        (BigRatBinRest st out a b qa qb ⋆ (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ R)) m')
-    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl
-      (by unfold BigRatBinFail; framecalc using hR)
-  dsimp only [brAddSubOomBody]; wp_unfold
-  refine ⟨an, la1, ad, la2, bn, lb1, bd, lb2, wp_join_group (ts := []) (fun _ m' => m' = m) ?_ ?_⟩
+    fsep_apply [BigRatBinRest.mono_sep hExt'] at hm'
+    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl (by unfold BigRatBinFail; fperm hm')
+  dsimp only [brAddSubOomBody]
+  refine wp_ld_br2 la1 la2 lb1 lb2 (wp_join_group (ts := []) (fun _ m' => m' = m) ?_ ?_)
   · rintro _ _ _ rfl; dsimp only [Blocks.get_here]
     let R0 := BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R
     refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st, rqa.num, (rqb.den : Int), R0, hwf, hdan, hdbd,
-      by dsimp only [R0]; framecalc using hmSplit, ?_⟩
+      by dsimp only [R0]; fperm hmSplit, ?_⟩
     dsimp only; intro n1 st1 m1 hwf1 hExt1 hn1Res hm1
     fbranch hn1Oom hn1Ok
-    · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; framecalc using hm1)
+    · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; fperm hm1)
     have hdn1 := hn1Res.resolve_left hn1Ok
     refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st1, rqb.num, (rqa.den : Int), R0, hwf1,
@@ -494,7 +521,7 @@ private theorem br_addsub_oom_alias_wp (Γ : Env) (opName : String)
     dsimp only; intro n2 st2 m2 hwf2 hExt12 hn2Res hm2
     have hExt02 := PoolState.Extends.trans hExt1 hExt12
     fbranch hn2Oom hn2Ok
-    · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; framecalc using hm2)
+    · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; fperm hm2)
     have hdn2 := hn2Res.resolve_left hn2Ok
     refine wp_call_spec hOpOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st2, rqa.num * (rqb.den : Int), rqb.num * (rqa.den : Int), R0, hwf2,
@@ -502,7 +529,7 @@ private theorem br_addsub_oom_alias_wp (Γ : Env) (opName : String)
     intro rn st3 m3 hwf3 hExt23 hrnRes hm3
     have hExt03 := PoolState.Extends.trans hExt02 hExt23
     fbranch hrnOom hrnOk
-    · exact hFail st3 m3 hwf3 hExt03 (by dsimp only [R0] at hm3; framecalc using hm3)
+    · exact hFail st3 m3 hwf3 hExt03 (by dsimp only [R0] at hm3; fperm hm3)
     have hdrn := hrnRes.resolve_left hrnOk
     refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st3, (rqa.den : Int), (rqb.den : Int), R0, hwf3,
@@ -510,12 +537,12 @@ private theorem br_addsub_oom_alias_wp (Γ : Env) (opName : String)
     dsimp only; intro rd st4 m4 hwf4 hExt34 hrdRes hm4
     have hExt04 := PoolState.Extends.trans hExt03 hExt34
     fbranch hrdOom hrdOk
-    · exact hFail st4 m4 hwf4 hExt04 (by dsimp only [R0] at hm4; framecalc using hm4)
+    · exact hFail st4 m4 hwf4 hExt04 (by dsimp only [R0] at hm4; fperm hm4)
     have hdrd := hrdRes.resolve_left hrdOk
     refine wp_call_spec hNormOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st4, opInt (rqa.num * (rqb.den : Int)) (rqb.num * (rqa.den : Int)),
       (rqa.den : Int) * (rqb.den : Int), BigRatBinRest st out a b qa qb ⋆ R, hwf4,
-      BigInt.Denotes.mono hExt34 hdrn, hdrd, by dsimp only [R0] at hm4; framecalc using hm4, ?_⟩
+      BigInt.Denotes.mono hExt34 hdrn, hdrd, by dsimp only [R0] at hm4; fperm hm4, ?_⟩
     dsimp only; intro rc st5 m5 hrc hwf5 hExt45
     have hExt05 := PoolState.Extends.trans hExt04 hExt45
     constructor
@@ -523,45 +550,34 @@ private theorem br_addsub_oom_alias_wp (Γ : Env) (opName : String)
       rw [hNormEq qa qb hdenNe] at hm5
       change (BiPool.At pool st5 ⋆ BigRat.AtRat st5 out (opRat qa qb) ⋆
         (BigRatBinRest st out a b qa qb ⋆ R)) m5 at hm5
-      have hR := BigRatBinRest.mono_sep hExt05
-        (by framecalc using hm5 :
-          (BigRatBinRest st out a b qa qb ⋆
-            (BiPool.At pool st5 ⋆ BigRat.AtRat st5 out (opRat qa qb) ⋆ R)) m5)
-      wp_unfold
-      exact (hQ 1#64 st5 m5 (Or.inr rfl) hwf5 hExt05).1 rfl
-        (by unfold BigRatBinPost; framecalc using hR)
-    · intro hrc0 hm5; subst hrc0
-      wp_unfold
-      exact hFail st5 m5 hwf5 hExt05 (by framecalc using hm5)
-  · intro J hJ; wp_unfold
-    refine ⟨fun had1 => ⟨fun hbd1 => ?_, fun _ => hJ () m rfl⟩, fun _ => hJ () m rfl⟩
-    have hqa1 : rqa.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp had1)
-    have hqb1 : rqb.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdbd).mp hbd1)
-    refine wp_call_spec hOpOom ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, rqa.num, rqb.num, BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R,
-      hwf, hdan, hdbn, by framecalc using hmSplit, ?_⟩
-    intro res st1 m1 hwf1 hExt1 hres hm1
-    fbranch hresOom hresOk
-    · exact hFail st1 m1 hwf1 hExt1 (by framecalc using hm1)
-    have hdres := hres.resolve_left hresOk
-    obtain ⟨hok1, hok2, hm2⟩ := bigRat_slot_store (hn := res) (hd := 3#64)
-      (by framecalc using hm1 :
-        (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m1)
-    wp_unfold; refine ⟨hok1, hok2, ?_⟩
-    have hdnEq : BigInt.Denotes st1 res (BigRat.ofRat (opRat qa qb)).num := by
-      rw [hDen1 hqa1 hqb1]; exact hdres
-    have hddEq : BigInt.Denotes st1 3#64 ((BigRat.ofRat (opRat qa qb)).den : Int) := by
-      rw [hDen1 hqa1 hqb1]; exact BigInt.Denotes.one st1
-    let m2 := storeMem (storeMem m1 i64 out res) i64 (out + 8#64) 3#64
-    have hbr : (BigRat.AtRat st1 out (opRat qa qb) ⋆
-        (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m2 :=
-      bigRat_atRat_pack (st := st1) (q := opRat qa qb) hdnEq hddEq hm2
-    have hR := BigRatBinRest.mono_sep hExt1
-      (by framecalc using hbr :
-        (BigRatBinRest st out a b qa qb ⋆
-          (BiPool.At pool st1 ⋆ BigRat.AtRat st1 out (opRat qa qb) ⋆ R)) m2)
-    exact (hQ 1#64 st1 m2 (Or.inr rfl) hwf1 hExt1).1 rfl
-      (by unfold BigRatBinPost; framecalc using hR)
+      fsep_apply [BigRatBinRest.mono_sep hExt05] at hm5; fsteps_straight
+      exact (hQ 1#64 st5 m5 (Or.inr rfl) hwf5 hExt05).1 rfl (by unfold BigRatBinPost; fperm hm5)
+    · intro hrc0 hm5; subst hrc0; fsteps_straight
+      exact hFail st5 m5 hwf5 hExt05 (fperm% hm5)
+  · intro J hJ; fbranch had1 _h1
+    · fbranch hbd1 _h2
+      · have hqa1 : rqa.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp had1)
+        have hqb1 : rqb.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdbd).mp hbd1)
+        refine wp_call_spec hOpOom ?_; dsimp only [vals, Arg.val]
+        refine ⟨st, rqa.num, rqb.num, BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R,
+          hwf, hdan, hdbn, fperm% hmSplit, ?_⟩
+        intro res st1 m1 hwf1 hExt1 hres hm1
+        fbranch hresOom hresOk
+        · exact hFail st1 m1 hwf1 hExt1 (fperm% hm1)
+        have hdres := hres.resolve_left hresOk
+        obtain ⟨hok1, hok2, hm2⟩ := bigRat_slot_store (hn := res) (hd := 3#64)
+          (fperm% hm1 :
+            (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m1)
+        refine wp_st2_var_ret hok1 hok2 ?_
+        have hdnEq : BigInt.Denotes st1 res (BigRat.ofRat (opRat qa qb)).num := by
+          rw [hDen1 hqa1 hqb1]; exact hdres
+        have hddEq : BigInt.Denotes st1 3#64 ((BigRat.ofRat (opRat qa qb)).den : Int) := by
+          rw [hDen1 hqa1 hqb1]; exact BigInt.Denotes.one st1
+        have hbr := bigRat_atRat_pack (st := st1) (q := opRat qa qb) hdnEq hddEq hm2
+        fsep_apply [BigRatBinRest.mono_sep hExt1] at hbr
+        exact (hQ 1#64 st1 _ (Or.inr rfl) hwf1 hExt1).1 rfl (by unfold BigRatBinPost; fperm hbr)
+      · fsteps_straight; exact hJ () m rfl
+    · fsteps_straight; exact hJ () m rfl
 
 theorem br_add_oom_alias_wp (Γ : Env)
     (hAddOom : Γ.Has "bi_add" biAddOomSpec)
@@ -601,24 +617,21 @@ theorem br_mul_oom_alias_wp (Γ : Env)
   let rqa := BigRat.ofRat qa; let rqb := BigRat.ofRat qb
   obtain ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd, la1, la2, lb1, lb2, hmSplit⟩ :=
     bigRatBinPre_load_and_split
-      (by framecalc using hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
+      (fperm% hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
   have hFail : ∀ (st' : PoolState) (m' : Mem 64), st'.Wf → st.Extends st' →
       (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R) m' →
       Q (0#64, ()) m' := by
     intro st' m' hwf' hExt' hm'
-    have hR := BigRatBinRest.mono_sep hExt'
-      (by framecalc using hm' :
-        (BigRatBinRest st out a b qa qb ⋆ (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ R)) m')
-    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl
-      (by unfold BigRatBinFail; framecalc using hR)
-  dsimp only [Func.wp, br_mul, br_mul_body]; wp_unfold
-  refine ⟨an, la1, ad, la2, bn, lb1, bd, lb2, ?_⟩
+    fsep_apply [BigRatBinRest.mono_sep hExt'] at hm'
+    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl (by unfold BigRatBinFail; fperm hm')
+  dsimp only [Func.wp, br_mul, br_mul_body]
+  refine wp_ld_br2 la1 la2 lb1 lb2 ?_
   refine wp_join_group (ts := []) (fun _ m' => m' = m ∧ (rqa.num = 0 ∨ rqb.num = 0)) ?_ ?_
-  · rintro _ _ m0 ⟨rfl, hzero⟩; dsimp only [Blocks.get_here]; wp_unfold
+  · rintro _ _ m0 ⟨rfl, hzero⟩; dsimp only [Blocks.get_here]
     obtain ⟨hok1, hok2, hm1⟩ := bigRat_slot_store (hn := 1#64) (hd := 3#64)
-      (by framecalc using hmSplit :
+      (fperm% hmSplit :
         (BigRat.Slot out ⋆ (BiPool.At pool st ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m0)
-    refine ⟨hok1, hok2, ?_⟩
+    refine wp_st2_imm_ret hok1 hok2 ?_
     have hmul0 : BigRat.ofRat (qa * qb) = BigRat.zero := by
       rw [bigRat_ofRat_mul]
       rcases hzero with h0 | h0
@@ -628,20 +641,20 @@ theorem br_mul_oom_alias_wp (Γ : Env)
       (by rw [hmul0]; exact BigInt.Denotes.zero st)
       (by rw [hmul0]; exact BigInt.Denotes.one st) hm1
     exact (hQ 1#64 st _ (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl
-      (by unfold BigRatBinPost; framecalc using hbr)
-  · intro J0 hJ0; wp_unfold
-    refine ⟨fun han0 => hJ0 () m ⟨rfl, Or.inl ((BigInt.Denotes.eq_one_iff hdan).mp han0)⟩,
-      fun _ => ⟨fun hbn0 => hJ0 () m ⟨rfl, Or.inr ((BigInt.Denotes.eq_one_iff hdbn).mp hbn0)⟩,
-        fun _ => ?_⟩⟩
+      (by unfold BigRatBinPost; fperm hbr)
+  · intro J0 hJ0; fbranch han0 _h0
+    · fsteps_straight; exact hJ0 () m ⟨rfl, Or.inl ((BigInt.Denotes.eq_one_iff hdan).mp han0)⟩
+    fbranch hbn0 _h1
+    · fsteps_straight; exact hJ0 () m ⟨rfl, Or.inr ((BigInt.Denotes.eq_one_iff hdbn).mp hbn0)⟩
     refine wp_join_group (ts := []) (fun _ m' => m' = m) ?_ ?_
     · rintro _ _ _ rfl; dsimp only [Blocks.get_here]
       let R0 := BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R
       refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st, rqa.num, rqb.num, R0, hwf, hdan, hdbn,
-        by dsimp only [R0]; framecalc using hmSplit, ?_⟩
+        by dsimp only [R0]; fperm hmSplit, ?_⟩
       dsimp only; intro rn st1 m1 hwf1 hExt1 hrnRes hm1
       fbranch hrnOom hrnOk
-      · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; framecalc using hm1)
+      · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; fperm hm1)
       have hdrn := hrnRes.resolve_left hrnOk
       refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st1, (rqa.den : Int), (rqb.den : Int), R0, hwf1,
@@ -649,12 +662,12 @@ theorem br_mul_oom_alias_wp (Γ : Env)
       dsimp only; intro rd st2 m2 hwf2 hExt12 hrdRes hm2
       have hExt02 := PoolState.Extends.trans hExt1 hExt12
       fbranch hrdOom hrdOk
-      · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; framecalc using hm2)
+      · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; fperm hm2)
       have hdrd := hrdRes.resolve_left hrdOk
       refine wp_call_spec hNormOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st2, rqa.num * rqb.num, (rqa.den : Int) * (rqb.den : Int),
         BigRatBinRest st out a b qa qb ⋆ R, hwf2,
-        BigInt.Denotes.mono hExt12 hdrn, hdrd, by dsimp only [R0] at hm2; framecalc using hm2, ?_⟩
+        BigInt.Denotes.mono hExt12 hdrn, hdrd, by dsimp only [R0] at hm2; fperm hm2, ?_⟩
       dsimp only; intro rc st3 m3 hrc hwf3 hExt23
       have hExt03 := PoolState.Extends.trans hExt02 hExt23
       constructor
@@ -666,44 +679,33 @@ theorem br_mul_oom_alias_wp (Γ : Env)
         rw [hmk] at hm3
         change (BiPool.At pool st3 ⋆ BigRat.AtRat st3 out (qa * qb) ⋆
           (BigRatBinRest st out a b qa qb ⋆ R)) m3 at hm3
-        have hR := BigRatBinRest.mono_sep hExt03
-          (by framecalc using hm3 :
-            (BigRatBinRest st out a b qa qb ⋆
-              (BiPool.At pool st3 ⋆ BigRat.AtRat st3 out (qa * qb) ⋆ R)) m3)
-        wp_unfold
-        exact (hQ 1#64 st3 m3 (Or.inr rfl) hwf3 hExt03).1 rfl
-          (by unfold BigRatBinPost; framecalc using hR)
-      · intro hrc0 hm3; subst hrc0
-        wp_unfold
-        exact hFail st3 m3 hwf3 hExt03 (by framecalc using hm3)
-    · intro J1 hJ1; wp_unfold
-      refine ⟨fun had1 => ⟨fun hbd1 => ?_, fun _ => hJ1 () m rfl⟩, fun _ => hJ1 () m rfl⟩
-      have hqa1 : rqa.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp had1)
-      have hqb1 : rqb.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdbd).mp hbd1)
-      refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, rqa.num, rqb.num, BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R,
-        hwf, hdan, hdbn, by framecalc using hmSplit, ?_⟩
-      dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1
-      fbranch hresOom hresOk
-      · exact hFail st1 m1 hwf1 hExt1 (by framecalc using hm1)
-      have hdres := hres.resolve_left hresOk
-      obtain ⟨hok1, hok2, hm2⟩ := bigRat_slot_store (hn := res) (hd := 3#64)
-        (by framecalc using hm1 :
-          (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m1)
-      wp_unfold; refine ⟨hok1, hok2, ?_⟩
-      have hmul1 : BigRat.ofRat (qa * qb) = BigRat.ofInt (rqa.num * rqb.num) := by
-        rw [bigRat_ofRat_mul]; exact BigRat.mul_of_den_one hqa1 hqb1
-      let m2 := storeMem (storeMem m1 i64 out res) i64 (out + 8#64) 3#64
-      have hbr : (BigRat.AtRat st1 out (qa * qb) ⋆
-          (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m2 :=
-        bigRat_atRat_pack (st := st1) (q := qa * qb)
-          (by rw [hmul1]; exact hdres) (by rw [hmul1]; exact BigInt.Denotes.one st1) hm2
-      have hR := BigRatBinRest.mono_sep hExt1
-        (by framecalc using hbr :
-          (BigRatBinRest st out a b qa qb ⋆
-            (BiPool.At pool st1 ⋆ BigRat.AtRat st1 out (qa * qb) ⋆ R)) m2)
-      exact (hQ 1#64 st1 m2 (Or.inr rfl) hwf1 hExt1).1 rfl
-        (by unfold BigRatBinPost; framecalc using hR)
+        fsep_apply [BigRatBinRest.mono_sep hExt03] at hm3; fsteps_straight
+        exact (hQ 1#64 st3 m3 (Or.inr rfl) hwf3 hExt03).1 rfl (by unfold BigRatBinPost; fperm hm3)
+      · intro hrc0 hm3; subst hrc0; fsteps_straight
+        exact hFail st3 m3 hwf3 hExt03 (fperm% hm3)
+    · intro J1 hJ1; fbranch had1 _h1
+      · fbranch hbd1 _h2
+        · have hqa1 : rqa.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp had1)
+          have hqb1 : rqb.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdbd).mp hbd1)
+          refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
+          refine ⟨st, rqa.num, rqb.num, BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R,
+            hwf, hdan, hdbn, fperm% hmSplit, ?_⟩
+          dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1
+          fbranch hresOom hresOk
+          · exact hFail st1 m1 hwf1 hExt1 (fperm% hm1)
+          have hdres := hres.resolve_left hresOk
+          obtain ⟨hok1, hok2, hm2⟩ := bigRat_slot_store (hn := res) (hd := 3#64)
+            (fperm% hm1 :
+              (BigRat.Slot out ⋆ (BiPool.At pool st1 ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m1)
+          refine wp_st2_var_ret hok1 hok2 ?_
+          have hmul1 : BigRat.ofRat (qa * qb) = BigRat.ofInt (rqa.num * rqb.num) := by
+            rw [bigRat_ofRat_mul]; exact BigRat.mul_of_den_one hqa1 hqb1
+          have hbr := bigRat_atRat_pack (st := st1) (q := qa * qb)
+            (by rw [hmul1]; exact hdres) (by rw [hmul1]; exact BigInt.Denotes.one st1) hm2
+          fsep_apply [BigRatBinRest.mono_sep hExt1] at hbr
+          exact (hQ 1#64 st1 _ (Or.inr rfl) hwf1 hExt1).1 rfl (by unfold BigRatBinPost; fperm hbr)
+        · fsteps_straight; exact hJ1 () m rfl
+      · fsteps_straight; exact hJ1 () m rfl
 
 theorem br_div_oom_alias_wp (Γ : Env)
     (hMulOom : Γ.Has "bi_mul" biMulOomSpec)
@@ -713,29 +715,26 @@ theorem br_div_oom_alias_wp (Γ : Env)
   let rqa := BigRat.ofRat qa; let rqb := BigRat.ofRat qb
   obtain ⟨an, ad, bn, bd, hdan, hdad, hdbn, hdbd, la1, la2, lb1, lb2, hmSplit⟩ :=
     bigRatBinPre_load_and_split
-      (by framecalc using hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
+      (fperm% hm : (BigRatBinPre st out a b qa qb ⋆ (BiPool.At pool st ⋆ R)) m)
   have hFail : ∀ (st' : PoolState) (m' : Mem 64), st'.Wf → st.Extends st' →
       (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R) m' →
       Q (0#64, ()) m' := by
     intro st' m' hwf' hExt' hm'
-    have hR := BigRatBinRest.mono_sep hExt'
-      (by framecalc using hm' :
-        (BigRatBinRest st out a b qa qb ⋆ (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ R)) m')
-    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl
-      (by unfold BigRatBinFail; framecalc using hR)
-  dsimp only [Func.wp, br_div, br_div_body]; wp_unfold
-  refine ⟨an, la1, ad, la2, bn, lb1, bd, lb2, ?_⟩
+    fsep_apply [BigRatBinRest.mono_sep hExt'] at hm'
+    exact (hQ 0#64 st' m' (Or.inl rfl) hwf' hExt').2 rfl (by unfold BigRatBinFail; fperm hm')
+  dsimp only [Func.wp, br_div, br_div_body]
+  refine wp_ld_br2 la1 la2 lb1 lb2 ?_
   fbranch hbn0 hbnNe0
-  · exact hFail st m hwf (PoolState.Extends.refl st) (by framecalc using hmSplit)
+  · fsteps_straight; exact hFail st m hwf (PoolState.Extends.refl st) (fperm% hmSplit)
   have hqbNumNe0 : rqb.num ≠ 0 := fun h => hbnNe0 ((BigInt.Denotes.eq_one_iff hdbn).mpr h)
   have hqbNe0 : qb ≠ 0 := fun h => hqbNumNe0 ((bigRat_ofRat_num_eq_zero_iff qb).mpr h)
   fbranch han0 hanNe0
   · have hqa0 : qa = 0 := (bigRat_ofRat_num_eq_zero_iff qa).mp
       ((BigInt.Denotes.eq_one_iff hdan).mp han0)
     obtain ⟨hok1, hok2, hm1⟩ := bigRat_slot_store (hn := 1#64) (hd := 3#64)
-      (by framecalc using hmSplit :
+      (fperm% hmSplit :
         (BigRat.Slot out ⋆ (BiPool.At pool st ⋆ BigRatBinRest st out a b qa qb ⋆ R)) m)
-    refine ⟨hok1, hok2, ?_⟩
+    refine wp_st2_imm_ret hok1 hok2 ?_
     have hdiv0 : BigRat.ofRat (qa / qb) = BigRat.zero := by
       have hz : qa / qb = 0 := by rw [hqa0, Rat.div_def, Rat.zero_mul]
       rw [hz]; rfl
@@ -743,14 +742,14 @@ theorem br_div_oom_alias_wp (Γ : Env)
       (by rw [hdiv0]; exact BigInt.Denotes.zero st)
       (by rw [hdiv0]; exact BigInt.Denotes.one st) hm1
     exact (hQ 1#64 st _ (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl hqbNe0
-      (by unfold BigRatBinPost; framecalc using hbr)
+      (by unfold BigRatBinPost; fperm hbr)
   · let R0 := BigRat.Slot out ⋆ BigRatBinRest st out a b qa qb ⋆ R
     refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st, rqa.num, (rqb.den : Int), R0, hwf, hdan, hdbd,
-      by dsimp only [R0]; framecalc using hmSplit, ?_⟩
+      by dsimp only [R0]; fperm hmSplit, ?_⟩
     dsimp only; intro rn st1 m1 hwf1 hExt1 hrnRes hm1
     fbranch hrnOom hrnOk
-    · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; framecalc using hm1)
+    · exact hFail st1 m1 hwf1 hExt1 (by dsimp only [R0] at hm1; fperm hm1)
     have hdrn := hrnRes.resolve_left hrnOk
     refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st1, (rqa.den : Int), rqb.num, R0, hwf1,
@@ -758,12 +757,12 @@ theorem br_div_oom_alias_wp (Γ : Env)
     dsimp only; intro rd st2 m2 hwf2 hExt12 hrdRes hm2
     have hExt02 := PoolState.Extends.trans hExt1 hExt12
     fbranch hrdOom hrdOk
-    · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; framecalc using hm2)
+    · exact hFail st2 m2 hwf2 hExt02 (by dsimp only [R0] at hm2; fperm hm2)
     have hdrd := hrdRes.resolve_left hrdOk
     refine wp_call_spec hNormOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st2, rqa.num * (rqb.den : Int), (rqa.den : Int) * rqb.num,
       BigRatBinRest st out a b qa qb ⋆ R, hwf2,
-      BigInt.Denotes.mono hExt12 hdrn, hdrd, by dsimp only [R0] at hm2; framecalc using hm2, ?_⟩
+      BigInt.Denotes.mono hExt12 hdrn, hdrd, by dsimp only [R0] at hm2; fperm hm2, ?_⟩
     dsimp only; intro rc st3 m3 hrc hwf3 hExt23
     have hExt03 := PoolState.Extends.trans hExt02 hExt23
     constructor
@@ -774,16 +773,11 @@ theorem br_div_oom_alias_wp (Γ : Env)
       rw [hmk] at hm3
       change (BiPool.At pool st3 ⋆ BigRat.AtRat st3 out (qa / qb) ⋆
         (BigRatBinRest st out a b qa qb ⋆ R)) m3 at hm3
-      have hR := BigRatBinRest.mono_sep hExt03
-        (by framecalc using hm3 :
-          (BigRatBinRest st out a b qa qb ⋆
-            (BiPool.At pool st3 ⋆ BigRat.AtRat st3 out (qa / qb) ⋆ R)) m3)
-      wp_unfold
+      fsep_apply [BigRatBinRest.mono_sep hExt03] at hm3; fsteps_straight
       exact (hQ 1#64 st3 m3 (Or.inr rfl) hwf3 hExt03).1 rfl hqbNe0
-        (by unfold BigRatBinPost; framecalc using hR)
-    · intro hrc0 hm3; subst hrc0
-      wp_unfold
-      exact hFail st3 m3 hwf3 hExt03 (by framecalc using hm3)
+        (by unfold BigRatBinPost; fperm hm3)
+    · intro hrc0 hm3; subst hrc0; fsteps_straight
+      exact hFail st3 m3 hwf3 hExt03 (fperm% hm3)
 
 /-! ## 4. Closed `44`-Row `fmpqMatBigNumOomSegCert` -/
 
@@ -877,7 +871,7 @@ theorem bigRatArrayAt_focus {st : PoolState} {p : BitVec 64} {xs : List Rat} {i 
     rw [bigRatArrayAt_append, bigRatArrayAt_append, List.length_append, htLen,
       List.length_singleton]
     simp only [BigRatArrayAt, sep_emp, sep_assoc]
-  rw [h1] at hm; framecalc using hm
+  rw [h1] at hm; fperm hm
 
 theorem bigRatArrayAt_unfocus {st : PoolState} {p : BitVec 64} {xs : List Rat} {i : Nat}
     {q' : Rat} {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length)
@@ -912,7 +906,7 @@ theorem bigRatArrayAt_unfocus {st : PoolState} {p : BitVec 64} {xs : List Rat} {
     rw [bigRatArrayAt_append, bigRatArrayAt_append, List.length_append, htLen,
       List.length_singleton]
     simp only [BigRatArrayAt, sep_emp, sep_assoc]
-  rw [h1]; framecalc using hm
+  rw [h1]; fperm hm
 
 /-- Focus on TWO distinct indices `i < j < xs.length` inside `BigRatArrayAt st p xs` simultaneously
 (used by Gaussian elimination row swaps and row eliminations in `fmpq_mat_det`). -/
@@ -929,8 +923,7 @@ theorem bigRatArrayAt_focus2 {st : PoolState} {p : BitVec 64} {xs : List Rat} {i
   have hm1 := bigRatArrayAt_focus (i := i) (by omega) hm
   have hrel : j - (i + 1) < (xs.drop (i + 1)).length := by simp; omega
   have hm2 := bigRatArrayAt_focus (i := j - (i + 1)) hrel
-    (by framecalc using hm1 :
-      (BigRatArrayAt st (p + BitVec.ofNat 64 (16 * (i + 1))) (xs.drop (i + 1)) ⋆ _) m)
+    (fperm% hm1 : (BigRatArrayAt st (p + BitVec.ofNat 64 (16 * (i + 1))) (xs.drop (i + 1)) ⋆ _) m)
   have hptrJ : p + BitVec.ofNat 64 (16 * (i + 1)) + BitVec.ofNat 64 (16 * (j - (i + 1))) =
       p + BitVec.ofNat 64 (16 * j) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
@@ -942,7 +935,7 @@ theorem bigRatArrayAt_focus2 {st : PoolState} {p : BitVec 64} {xs : List Rat} {i
   have hdropJ : (xs.drop (i + 1)).drop (j - (i + 1) + 1) = xs.drop (j + 1) := by
     rw [List.drop_drop]; congr 1; omega
   rw [hptrJ, hptrJ1, hgetJ, hdropJ] at hm2
-  framecalc using hm2
+  fperm hm2
 
 theorem bigRatArrayAt_unfocus2 {st : PoolState} {p : BitVec 64} {xs : List Rat} {i j : Nat}
     {qi qj : Rat} {R : Mem 64 → Prop} {m : Mem 64} (hij : i < j) (hj : j < xs.length)
@@ -962,9 +955,8 @@ theorem bigRatArrayAt_unfocus2 {st : PoolState} {p : BitVec 64} {xs : List Rat} 
   have hdropJ : xs.drop (j + 1) = (xs.drop (i + 1)).drop (j - (i + 1) + 1) := by
     rw [List.drop_drop]; congr 1; omega
   rw [hptrJ, hptrJ1, hdropJ] at hm
-  have hm1 := bigRatArrayAt_unfocus (i := j - (i + 1)) (q' := qj) hrel
-    (by framecalc using hm :
-      (BigRat.AtRat st _ qj ⋆ (BigRatArrayAt st _ _ ⋆ BigRatArrayAt st _ _ ⋆ _)) m)
+  have hm1 := bigRatArrayAt_unfocus (p := p + BitVec.ofNat 64 (16 * (i + 1)))
+    (xs := xs.drop (i + 1)) (i := j - (i + 1)) (q' := qj) hrel (fperm% hm)
   have hdropSet : (xs.drop (i + 1)).set (j - (i + 1)) qj = (xs.set j qj).drop (i + 1) := by
     apply List.ext_getElem (by simp)
     intro k hk1 hk2
@@ -984,7 +976,7 @@ theorem bigRatArrayAt_unfocus2 {st : PoolState} {p : BitVec 64} {xs : List Rat} 
     rw [List.getElem_set_ne (by omega)]
   rw [hdropSet, htakeSet] at hm1
   have hm2 := bigRatArrayAt_unfocus (xs := xs.set j qj) (i := i) (q' := qi) (R := R) (m := m)
-    (by simp; omega) (by framecalc using hm1)
+    (by simp; omega) (fperm% hm1)
   have hcomm : (xs.set j qj).set i qi = (xs.set i qi).set j qj :=
     List.set_comm qj qi (by omega : j ≠ i)
   rwa [hcomm] at hm2
@@ -1001,7 +993,7 @@ theorem bigRatSlotsAt_focus {p : BitVec 64} {n i : Nat} {R : Mem 64 → Prop} {m
   have hptr : p + BitVec.ofNat 64 (16 * i) + BitVec.ofNat 64 16 =
       p + BitVec.ofNat 64 (16 * (i + 1)) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2
-  rw [hptr] at hm; framecalc using hm
+  rw [hptr] at hm; fperm hm
 
 /-- Convert `region p (16 * n)` into `BigRatSlotsAt p n`. -/
 theorem region_to_bigRatSlotsAt {p : BitVec 64} :
