@@ -6,9 +6,9 @@ Emits stable, position-free Lean modules mirroring a callee-first subsystem DAG 
 
   1. `<Base>/Inl/<S>.lean`              - single `inline_seg!` call per subsystem
   2. `<Base>/Inl/Full.lean`             - O(#segs) `InlSeg.module_inlinePlan_fns_of_segs`
-  3. `<Base>/{Amd64,Arm64}/<S>.lean`    - single `seg_cert!` call reading oracle `hints` & `ext`
-  4. `<Base>/{Amd64,Arm64}/<S>/<fn>.lean` - single `fn_cert!` call per heavy fn (name-keyed)
-  5. `<Base>/{Amd64,Arm64}/Full.lean`   - `LinkedCert.ofSegs` (or `ofCheckedSegGroups`) master
+  3. `<Base>/{Amd64,Arm64}/<S>.lean`         - single `seg_cert!` call reading oracle `hints` & `ext`
+  4. `<Base>/{Amd64,Arm64}/<S>/<Fn|FnG*>.lean` - `fn_cert!` leaves (single or `FnG*` batched)
+  5. `<Base>/{Amd64,Arm64}/Full.lean`        - `LinkedCert.ofSegs` (or `ofCheckedSegGroups`) master
 
 Repository invariants enforced on every emitted `.lean` file:
   - `module` header & `set_option autoImplicit false`
@@ -49,6 +49,17 @@ DEFAULT_KISSAT_SPLIT_SEGS: tuple[str, ...] = ()
 DEFAULT_KISSAT_MAX_SEG_NODES = 650
 DEFAULT_MAX_BOUND = 2048
 DEFAULT_MAX_DIRS = 600
+DEFAULT_FN_BATCH_MAX_FNS = 10
+DEFAULT_FN_BATCH_MAX_NODES = 2500
+_ORACLE_HINT_CHARS_PER_NODE = 7
+_ORACLE_HINT_BLOCK_RE = re.compile(
+    r"@\[expose\]\s+def\s+hint_([A-Za-z0-9_]+)\s*:.*?(?=@\[expose\]\s+def\s+ext_)", re.S
+)
+_ORACLE_HINT_DEF_RE = re.compile(r"@\[expose\]\s+def\s+hint_([A-Za-z0-9_]+)\s*:")
+_BUILD_EXCLUDE_RE = re.compile(r"\(exclude\s*:=\s*\[(.*?)\]\)", re.S)
+_H1_FORBIDDEN_RE = re.compile(
+    r"\bimport\s+LeanQbe\.T\.(?:Spill|Live|LiveW62|MainHints|MainSplice)\b"
+)
 
 
 @dataclass(frozen=True)
@@ -99,6 +110,15 @@ ARCH_INFOS: dict[str, ArchInfo] = {
 
 
 @dataclass(frozen=True)
+class HeavyFnBatch:
+    """One deterministic batch of isolated heavy functions (`<FnId>` or `FnG{k}`)."""
+
+    mod_id: str
+    fns: tuple[str, ...]
+    is_grouped: bool = True
+
+
+@dataclass(frozen=True)
 class SegSpec:
     """Metadata for one callee-first subsystem segment."""
 
@@ -109,6 +129,7 @@ class SegSpec:
     deps: tuple[str, ...] = ()
     exports: tuple[str, ...] = ()
     heavy_fns: tuple[str, ...] = ()
+    heavy_batches: tuple[HeavyFnBatch, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,6 +148,8 @@ class BuildManifest:
     max_seg_nodes: int = 0
     seg_target_nodes: int = 0
     split_segs: tuple[str, ...] = ()
+    fn_batch_max_fns: int = DEFAULT_FN_BATCH_MAX_FNS
+    fn_batch_max_nodes: int = DEFAULT_FN_BATCH_MAX_NODES
 
 
 SRC_FULL_APPEND_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\.fns\b")
@@ -315,6 +338,102 @@ def select_heavy_fns(
     return tuple(explicit_heavy + extra)
 
 
+def estimate_oracle_hint_nodes(root: Path, base_ns: str, seg_name: str) -> dict[str, int]:
+    """Estimate per-fn IR node weights from dual-arch `Oracle/{Amd64,Arm64}/<S>.lean` hints."""
+    out: dict[str, int] = {}
+    for arch_dir in ("Amd64", "Arm64"):
+        oracle_p = root / ns_to_rel_path(f"{base_ns}.Oracle.{arch_dir}.{seg_name}")
+        if not oracle_p.is_file():
+            continue
+        txt = oracle_p.read_text(encoding="utf-8")
+        for m in _ORACLE_HINT_BLOCK_RE.finditer(txt):
+            fn = m.group(1)
+            chars = sum(len(s) for s in re.findall(r'"([^"]*)"', m.group(0)))
+            est = max(1, chars // _ORACLE_HINT_CHARS_PER_NODE)
+            if est > out.get(fn, 0):
+                out[fn] = est
+    return out
+
+
+def pack_heavy_fn_batches(
+    heavy_fns: tuple[str, ...],
+    weights: dict[str, int],
+    *,
+    max_fns: int = DEFAULT_FN_BATCH_MAX_FNS,
+    max_nodes: int = DEFAULT_FN_BATCH_MAX_NODES,
+) -> tuple[HeavyFnBatch, ...]:
+    """Deterministically pack `heavy_fns` into node-weight-balanced `FnG0`, `FnG1`, ... batches.
+
+    Preserves topological function order within and across batches. Single-fn subsystems or
+    `max_fns <= 1` stay as name-keyed `<FnId>.lean` leaves (`is_grouped=False`).
+    """
+    if not heavy_fns:
+        return ()
+    if max_fns <= 1 or len(heavy_fns) <= 1:
+        return tuple(HeavyFnBatch(to_lean_ident(fn), (fn,), is_grouped=False) for fn in heavy_fns)
+
+    fn_weights = [max(1, int(weights.get(fn, 1))) for fn in heavy_fns]
+    # Compute minimum batch count k via greedy contiguous scan.
+    k = 1
+    cur_cnt = 0
+    cur_w = 0
+    for w in fn_weights:
+        if cur_cnt > 0 and (cur_cnt >= max_fns or (max_nodes > 0 and cur_w + w > max_nodes)):
+            k += 1
+            cur_cnt = 1
+            cur_w = w
+        else:
+            cur_cnt += 1
+            cur_w += w
+
+    if k == 1:
+        return (HeavyFnBatch("FnG0", heavy_fns, is_grouped=True),)
+
+    # Contiguous DP partitioning heavy_fns into k batches of size 1..max_fns minimizing max weight.
+    n = len(heavy_fns)
+    inf = 10**18
+    dp = [[inf] * (k + 1) for _ in range(n + 1)]
+    parent = [[-1] * (k + 1) for _ in range(n + 1)]
+    dp[0][0] = 0
+    pref = [0]
+    for w in fn_weights:
+        pref.append(pref[-1] + w)
+    for b in range(1, k + 1):
+        for i in range(b, n + 1):
+            lo = max(b - 1, i - max_fns)
+            for j in range(lo, i):
+                if dp[j][b - 1] == inf:
+                    continue
+                cand = max(dp[j][b - 1], pref[i] - pref[j])
+                if cand < dp[i][b]:
+                    dp[i][b] = cand
+                    parent[i][b] = j
+
+    slices: list[tuple[str, ...]] = []
+    cur_i = n
+    for b in range(k, 0, -1):
+        j = parent[cur_i][b]
+        slices.append(heavy_fns[j:cur_i])
+        cur_i = j
+    slices.reverse()
+    grouped_idx = 0
+    out: list[HeavyFnBatch] = []
+    for grp in slices:
+        if len(grp) == 1:
+            out.append(HeavyFnBatch(to_lean_ident(grp[0]), grp, is_grouped=False))
+        else:
+            out.append(HeavyFnBatch(f"FnG{grouped_idx}", grp, is_grouped=True))
+            grouped_idx += 1
+    return tuple(out)
+
+
+def seg_heavy_batches(seg: SegSpec) -> tuple[HeavyFnBatch, ...]:
+    """Return resolved `HeavyFnBatch` sequence for `seg` (falling back to single-fn leaves)."""
+    if seg.heavy_batches:
+        return seg.heavy_batches
+    return tuple(HeavyFnBatch(to_lean_ident(fn), (fn,), is_grouped=False) for fn in seg.heavy_fns)
+
+
 def load_manifest(
     root: Path,
     manifest_path: Path | None,
@@ -333,12 +452,19 @@ def load_manifest(
     split_segs: tuple[str, ...] | None = None,
     legacy_tail_only: bool = False,
     seg_heavy_thresholds: dict[str, int] | None = None,
+    fn_batch_max_fns: int = DEFAULT_FN_BATCH_MAX_FNS,
+    fn_batch_max_nodes: int = DEFAULT_FN_BATCH_MAX_NODES,
+    from_existing_build: bool = False,
 ) -> BuildManifest:
     """Build a validated `BuildManifest` from `--manifest` JSON or `Src/Full.lean`."""
     if tree_groups < 0:
         raise ValueError(f"--tree-groups must be >= 0, got {tree_groups}")
     if chunk_size < 1:
         raise ValueError(f"--chunk-size must be >= 1, got {chunk_size}")
+    if fn_batch_max_fns < 1:
+        raise ValueError(f"--fn-batch-max-fns must be >= 1, got {fn_batch_max_fns}")
+    if fn_batch_max_nodes < 0:
+        raise ValueError(f"--fn-batch-max-nodes must be >= 0, got {fn_batch_max_nodes}")
     prof = load_profile_sizes(profile_path) if profile_path else {}
     seg_thr_map = dict(seg_heavy_thresholds or {})
 
@@ -390,6 +516,18 @@ def load_manifest(
                 split_segs=eff_split,
                 seg_heavy_thresholds=seg_thr_map,
             )
+            batch_weights = dict(prof)
+            if heavy and any(fn not in batch_weights for fn in heavy):
+                est = estimate_oracle_hint_nodes(root, m_base_ns, nm)
+                for fn in heavy:
+                    if fn not in batch_weights and fn in est:
+                        batch_weights[fn] = est[fn]
+            batches = pack_heavy_fn_batches(
+                heavy,
+                batch_weights,
+                max_fns=fn_batch_max_fns,
+                max_nodes=fn_batch_max_nodes,
+            )
             segs.append(
                 SegSpec(
                     name=nm,
@@ -399,6 +537,7 @@ def load_manifest(
                     deps=deps,
                     exports=exports,
                     heavy_fns=heavy,
+                    heavy_batches=batches,
                 )
             )
             seen_names.append(nm)
@@ -417,7 +556,45 @@ def load_manifest(
             seg_thr_map=seg_thr_map,
         )
         src_pkg = src_full_mod.rsplit(".", 1)[0]
-        segs = [SegSpec(name=nm, src_mod=f"{src_pkg}.{nm}", src_fns="fns", fns=()) for nm in sub_names]
+        if from_existing_build:
+            segs = []
+            for nm in sub_names:
+                oracle_p = root / ns_to_rel_path(f"{base_ns}.Oracle.Amd64.{nm}")
+                if not oracle_p.is_file():
+                    raise ValueError(f"missing oracle file for --from-existing-build: {oracle_p}")
+                fns = tuple(_ORACLE_HINT_DEF_RE.findall(oracle_p.read_text(encoding="utf-8")))
+                build_p = root / ns_to_rel_path(f"{base_ns}.Amd64.{nm}")
+                if not build_p.is_file():
+                    raise ValueError(f"missing build seg for --from-existing-build: {build_p}")
+                m_excl = _BUILD_EXCLUDE_RE.search(build_p.read_text(encoding="utf-8"))
+                heavy = tuple(re.findall(r'"([^"]+)"', m_excl.group(1))) if m_excl else ()
+                batch_weights = dict(prof)
+                if heavy and any(fn not in batch_weights for fn in heavy):
+                    est = estimate_oracle_hint_nodes(root, base_ns, nm)
+                    for fn in heavy:
+                        if fn not in batch_weights and fn in est:
+                            batch_weights[fn] = est[fn]
+                batches = pack_heavy_fn_batches(
+                    heavy,
+                    batch_weights,
+                    max_fns=fn_batch_max_fns,
+                    max_nodes=fn_batch_max_nodes,
+                )
+                segs.append(
+                    SegSpec(
+                        name=nm,
+                        src_mod=f"{src_pkg}.{nm}",
+                        src_fns="fns",
+                        fns=fns,
+                        heavy_fns=heavy,
+                        heavy_batches=batches,
+                    )
+                )
+        else:
+            segs = [
+                SegSpec(name=nm, src_mod=f"{src_pkg}.{nm}", src_fns="fns", fns=())
+                for nm in sub_names
+            ]
     return BuildManifest(
         base_ns=m_base_ns,
         src_full_mod=m_src_full,
@@ -431,6 +608,8 @@ def load_manifest(
         max_seg_nodes=eff_max_seg,
         seg_target_nodes=eff_target,
         split_segs=eff_split,
+        fn_batch_max_fns=fn_batch_max_fns,
+        fn_batch_max_nodes=fn_batch_max_nodes,
     )
 
 
@@ -1195,6 +1374,65 @@ def render_arch_heavy_fn(
     )
 
 
+def render_arch_heavy_fn_batch(
+    mf: BuildManifest, arch: ArchInfo, seg: SegSpec, batch: HeavyFnBatch
+) -> str:
+    """Render coalesced `<Base>/{Amd64,Arm64}/<S>/FnG<k>.lean` (or single-fn leaf)."""
+    if not batch.is_grouped:
+        fn_name = batch.fns[0]
+        return render_arch_heavy_fn(mf, arch, seg, seg.fns.index(fn_name), fn_name)
+
+    ns = f"{mf.base_ns}.{arch.dir_name}.{seg.name}"
+    inl_mod = f"{mf.base_ns}.Inl.{seg.name}"
+    oracle_mod = f"{mf.base_ns}.Oracle.{arch.dir_name}.{seg.name}"
+
+    cmd_lines: list[str] = []
+    cmd_head = f"fn_cert! cert {arch.targ} {arch.layout} {arch.lt} {arch.cl} "
+    for idx, fn_name in enumerate(batch.fns):
+        if idx > 0:
+            cmd_lines.append("")
+        fn_idx = seg.fns.index(fn_name)
+        fn_mod_id = to_lean_ident(fn_name)
+        items = [
+            f"Inl.{seg.name}.inl.flat.f{fn_idx}",
+            f"(hints := Oracle.{arch.dir_name}.{seg.name}.hint_{fn_name})",
+            f"(ext := Oracle.{arch.dir_name}.{seg.name}.ext_{fn_name})",
+            f"(maxBound := {mf.max_bound})",
+            "(pruneExt := true)",
+        ]
+        cmd_lines.append(f"namespace {fn_mod_id}")
+        cmd_lines.extend(wrap_line(cmd_head, items, indent="  "))
+        cmd_lines.append(f"end {fn_mod_id}")
+
+    doc_title = (
+        f"# Coalesced Heavy Function Certs `{seg.name}.{batch.mod_id}` "
+        f"on {arch.isa_title} (`{len(batch.fns)}` Fns)"
+    )
+    if len(doc_title) <= MAX_LINE_LEN:
+        doc_lines = [doc_title]
+    else:
+        doc_lines = [
+            f"# Coalesced Heavy Function Certs `{seg.name}.{batch.mod_id}`",
+            f"on {arch.isa_title} (`{len(batch.fns)}` Fns)",
+        ]
+    doc_lines.extend(
+        [
+            "",
+            "Zero `Spill`/`MainHints`/`Live` imports (`[H1]` clean); reads precomputed oracle hints.",
+        ]
+    )
+
+    return _render_arch_cert_module(
+        arch,
+        ns,
+        inl_mod,
+        oracle_mod,
+        doc_lines,
+        f"open LeanQbe.T {arch.ns_prefix} {mf.base_ns}",
+        cmd_lines,
+    )
+
+
 def _partition_balanced_groups(items: list[str], num_groups: int) -> list[list[str]]:
     """Split `items` into `min(num_groups, len(items))` contiguous balanced non-empty slices."""
     if not items or num_groups <= 1:
@@ -1225,6 +1463,8 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
     for seg in mf.segs:
         seg_mod = f"{mf.base_ns}.{arch.dir_name}.{seg.name}"
         pub_imports.append(f"public import {seg_mod}")
+        for batch in seg_heavy_batches(seg):
+            pub_imports.append(f"public import {seg_mod}.{batch.mod_id}")
         runs = _split_non_heavy_runs(seg.fns, seg.heavy_fns)
         for kind, idx, info in runs:
             if kind == "seg":
@@ -1233,9 +1473,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
                 seg_exprs.append(f"{seg_mod}.cert.part{idx}")
             else:
                 fn_id = to_lean_ident(str(info))
-                hmod = f"{seg_mod}.{fn_id}"
-                pub_imports.append(f"public import {hmod}")
-                seg_exprs.append(f"{hmod}.cert")
+                seg_exprs.append(f"{seg_mod}.{fn_id}.cert")
 
     src_mod_ref = f"{mf.src_full_mod}.{mf.src_full_mod_sym}"
 
@@ -1383,35 +1621,37 @@ def validate_files(files: list[tuple[str, str]]) -> None:
             raise ValueError(f"{rel}: {len(lines)} lines > {MAX_FILE_LINES}")
         if "import all " in content:
             raise ValueError(f"{rel}: forbidden `import all`")
-        if re.search(r"meta\s+import\s+LeanQbe\.T\.Spill\b", content):
-            raise ValueError(f"{rel}: forbidden `meta import LeanQbe.T.Spill`")
+        if _H1_FORBIDDEN_RE.search(content):
+            raise ValueError(f"{rel}: `[H1]` forbidden Spill/Live/MainHints import")
         for idx, ln in enumerate(lines, start=1):
             if len(ln) > MAX_LINE_LEN:
                 raise ValueError(f"{rel}:{idx}: {len(ln)} cols > {MAX_LINE_LEN}: {ln}")
 
 
-def build_plan(mf: BuildManifest, arches: list[str]) -> list[tuple[str, str]]:
+def build_plan(
+    mf: BuildManifest, arches: list[str], *, heavy_and_full_only: bool = False
+) -> list[tuple[str, str]]:
     """Build deterministic `(rel_path, lean_source)` pairs for the declarative `Build/` tree."""
     files: list[tuple[str, str]] = []
-    for seg in mf.segs:
-        files.append((ns_to_rel_path(f"{mf.base_ns}.Inl.{seg.name}"), render_inl_seg(mf, seg)))
-    files.append((ns_to_rel_path(f"{mf.base_ns}.Inl.Full"), render_inl_full(mf)))
+    if not heavy_and_full_only:
+        for seg in mf.segs:
+            files.append((ns_to_rel_path(f"{mf.base_ns}.Inl.{seg.name}"), render_inl_seg(mf, seg)))
+        files.append((ns_to_rel_path(f"{mf.base_ns}.Inl.Full"), render_inl_full(mf)))
     for arch_key in arches:
         arch = ARCH_INFOS[arch_key]
         for seg in mf.segs:
-            files.append(
-                (
-                    ns_to_rel_path(f"{mf.base_ns}.{arch.dir_name}.{seg.name}"),
-                    render_arch_seg(mf, arch, seg),
-                )
-            )
-            for fn_name in seg.heavy_fns:
-                fn_idx = seg.fns.index(fn_name)
-                fn_id = to_lean_ident(fn_name)
+            if not heavy_and_full_only:
                 files.append(
                     (
-                        ns_to_rel_path(f"{mf.base_ns}.{arch.dir_name}.{seg.name}.{fn_id}"),
-                        render_arch_heavy_fn(mf, arch, seg, fn_idx, fn_name),
+                        ns_to_rel_path(f"{mf.base_ns}.{arch.dir_name}.{seg.name}"),
+                        render_arch_seg(mf, arch, seg),
+                    )
+                )
+            for batch in seg_heavy_batches(seg):
+                files.append(
+                    (
+                        ns_to_rel_path(f"{mf.base_ns}.{arch.dir_name}.{seg.name}.{batch.mod_id}"),
+                        render_arch_heavy_fn_batch(mf, arch, seg, batch),
                     )
                 )
         files.append(
@@ -1512,6 +1752,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--max-dirs", type=int, default=DEFAULT_MAX_DIRS)
     ap.add_argument("--chunk-size", type=int, default=1)
     ap.add_argument("--tree-groups", type=int, default=0)
+    ap.add_argument(
+        "--fn-batch-max-fns",
+        type=int,
+        default=DEFAULT_FN_BATCH_MAX_FNS,
+        help=(
+            "Max heavy fns packed into one FnG<k>.lean batch (1 disables batching; "
+            f"default: {DEFAULT_FN_BATCH_MAX_FNS})."
+        ),
+    )
+    ap.add_argument(
+        "--fn-batch-max-nodes",
+        type=int,
+        default=DEFAULT_FN_BATCH_MAX_NODES,
+        help=(
+            "Target node-weight cap per FnG<k>.lean batch (0 = count-only; "
+            f"default: {DEFAULT_FN_BATCH_MAX_NODES})."
+        ),
+    )
+    ap.add_argument(
+        "--from-existing-build",
+        action="store_true",
+        help="Re-pack heavy fn_cert! leaves and Full.lean from existing Build/<Arch>/<S>.lean.",
+    )
     ap.add_argument(
         "--all-twins",
         action="store_true",
@@ -1647,8 +1910,11 @@ def main(argv: list[str] | None = None) -> int:
             split_segs=split_segs,
             legacy_tail_only=args.legacy_tail_only,
             seg_heavy_thresholds=seg_thr_map,
+            fn_batch_max_fns=args.fn_batch_max_fns,
+            fn_batch_max_nodes=args.fn_batch_max_nodes,
+            from_existing_build=args.from_existing_build,
         )
-        files = build_plan(mf, arches)
+        files = build_plan(mf, arches, heavy_and_full_only=args.from_existing_build)
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

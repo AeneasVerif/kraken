@@ -8,17 +8,10 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardScanLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCheckClause
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCollectAndSort
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardSubsumeDuringElimination
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindEquivalenceGateDir
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatEliminateVariableScore
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatElimHeapPush
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindAndGate
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindIteGateSide
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.FnG0
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainChunkHints
 
