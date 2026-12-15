@@ -6,15 +6,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
 
 /-!
-# Pass-2 Encode Shard 14/28 for Amd64 `NativeCecFd`
+# Sorted-Label Shards (`sort0..sort3`) for X64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -23,7 +21,9 @@ namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-x64_encode_shard enc28 := NativeCec.ds28 from cecFdMeta at 28
-x64_encode_shard enc29 := NativeCec.ds29 from cecFdMeta at 29
+x64_sorted_shard sort0 := cecFdMeta at 0 of 4
+x64_sorted_shard sort1 := cecFdMeta at 1 of 4
+x64_sorted_shard sort2 := cecFdMeta at 2 of 4
+x64_sorted_shard sort3 := cecFdMeta at 3 of 4
 
 end LeanQbe.T.Amd64.Examples.NativeCecFd

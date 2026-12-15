@@ -16,31 +16,6 @@ public import LeanQbe.T.Amd64.Examples.NativeCecFd.Lit
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Check0
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Check1
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Check2
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check3
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check4
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check5
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check6
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check7
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check8
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check9
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check10
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check11
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check12
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check13
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check14
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check15
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check16
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check17
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check18
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check19
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check20
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check21
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check22
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check23
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check24
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check25
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check26
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Check27
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
@@ -52,38 +27,13 @@ meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Lit
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check0
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check1
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check2
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check3
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check4
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check5
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check6
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check7
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check8
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check9
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check10
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check11
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check12
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check13
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check14
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check15
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check16
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check17
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check18
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check19
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check20
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check21
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check22
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check23
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check24
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check25
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check26
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check27
 
 /-!
 # Closed x86-64 Realization of `CecFrontDoorProc` (`LeanQbe.T.Amd64.Examples.NativeCecFd`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `cecFdImg`: kernel-validated `Nat`-literal image of `cecFdNativeCert.code`
-  (`577` functions, assembled from `28` sharded `ImageCheck` slices).
+  (`577` functions, assembled from `3` coalesced `ImageCheck` shards over `56` slices).
 - `cecFdRealX64 : Realization byteSem cecFdUnit`: closed host-free realization for
   `["cec_fd_check_bytes"]`, checked for `abiClean` (`DF`/`MXCSR`/raw-data cleanliness).
 - Closed `cecFdX64_pinned_spec`, `cecFdX64_spec`, `cecFdX64_consistent`, and

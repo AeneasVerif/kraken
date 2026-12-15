@@ -7,11 +7,11 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.Examples.NativeCec.Sketch
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Sketch8
+import LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Sketch
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sketch8
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks
 
 /-!
 # Global Metadata & Label Table for Amd64 `NativeCecFd` (`56` Shards)
@@ -22,6 +22,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
+
+x64_sketch_shard sk54 := ds54
+x64_sketch_shard sk55 := ds55
 
 x64_img_meta cecFdMeta :=
   [ NativeCec.sk0, NativeCec.sk1, NativeCec.sk2, NativeCec.sk3, NativeCec.sk4, NativeCec.sk5
