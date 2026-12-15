@@ -1310,13 +1310,16 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
+public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclFullCert
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.Cert
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
+public import LeanQbe.T.Examples.LeanKernel.Env.DeclCicBridge
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
+public import LeanQbe.T.Examples.LeanKernel.Env.InductiveCicBridge
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp
 public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp2
