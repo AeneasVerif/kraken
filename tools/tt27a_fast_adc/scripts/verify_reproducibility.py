@@ -61,6 +61,18 @@ PRIMARY_JSON_GENERATORS: dict[str, list[str]] = {
         "layout/cmos5l_layout_utils.py",
     ],
     "layout/tt27a_top_connectivity.json": ["layout/verify_tt27a_top_connectivity.py"],
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_erc_report.json": ["eval_pcb/gen_tt27a_eval_kicad.py"],
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_stackup.json": ["eval_pcb/gen_tt27a_eval_kicad.py"],
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_drc_report.json": [
+        "eval_pcb/gen_tt27a_eval_pcb.py",
+        "eval_pcb/pcb_footprints.py",
+        "eval_pcb/pcb_drc_verifier.py",
+        "eval_pcb/gen_tt27a_eval_kicad.py",
+    ],
+    "sim/results/tt27a_eval_pcb_sim.json": ["eval_pcb/verify_tt27a_pcb_sim.py"],
+    "eval_pcb/tt27a_eval_carrier/azonenberg_checklist_audit.json": [
+        "eval_pcb/audit_azonenberg_checklist.py",
+    ],
 }
 
 STAGING_FILES: list[str] = sorted(
@@ -69,6 +81,7 @@ STAGING_FILES: list[str] = sorted(
             # Root & automation
             "README.md",
             "docs/tt27a_fast_adc_signoff_report.md",
+            "docs/tt27a_eval_pcb_design.md",
             "scripts/reproduce_all.sh",
             "scripts/verify_reproducibility.py",
             "scripts/tt27a_adc_bringup.py",
@@ -105,6 +118,16 @@ STAGING_FILES: list[str] = sorted(
             "sim/m3b_verify_vref_damp_and_idle.py",
             "sim/generate_report_figures.py",
             "sim/results/reproducibility_audit.json",
+            # Companion 4-layer KiCad 8 evaluation PCB (<= 100 KiB per file, text-only)
+            "eval_pcb/generate_pcb_fig.py",
+            "eval_pcb/tt27a_eval_carrier/tt27a_eval_carrier.kicad_pro",
+            "eval_pcb/tt27a_eval_carrier/tt27a_eval_carrier.kicad_sch",
+            "eval_pcb/tt27a_eval_carrier/sheet_power_vref.kicad_sch",
+            "eval_pcb/tt27a_eval_carrier/sheet_vdpwr_vref.kicad_sch",
+            "eval_pcb/tt27a_eval_carrier/sheet_analog_afe.kicad_sch",
+            "eval_pcb/tt27a_eval_carrier/sheet_clocks_host_dut.kicad_sch",
+            "eval_pcb/tt27a_eval_carrier/tt27a_eval_carrier.kicad_pcb",
+            "eval_pcb/tt27a_eval_carrier/tt27a_eval_bom.csv",
         ]
         + list(PRIMARY_JSON_GENERATORS.keys())
         + [g for gens in PRIMARY_JSON_GENERATORS.values() for g in gens]
@@ -141,12 +164,16 @@ PASS_FLAG_KEYS = {
     "idle_under_1uA_pass",
     "vernier_monotonic_100pct",
     "v_hold_monotonic_100pct",
+    "all_automated_applicable_pass",
 }
 
 _HOME_PREFIX = "/" + "usr/local/google/" + "home/"
 HOME_PATH_RE = re.compile(re.escape(_HOME_PREFIX) + r"[^\s\"'`\)]+")
 UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I
+)
+UUID_V4_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I
 )
 NAN_INF_RE = re.compile(r"(?<![A-Za-z0-9_\"])(-?Infinity|NaN)(?![A-Za-z0-9_\"])")
 BANNED_BOAST_RE = re.compile(
@@ -336,7 +363,8 @@ def main() -> int:
             continue
         txt = p.read_text(errors="replace")
         hs = HOME_PATH_RE.findall(txt)
-        us = UUID_RE.findall(txt)
+        # KiCad 8 .kicad_sch/.kicad_pcb files require deterministic UUIDv5 tokens; forbid any UUIDv4 everywhere and all UUIDs elsewhere.
+        us = UUID_V4_RE.findall(txt) if rel.endswith((".kicad_sch", ".kicad_pcb")) else UUID_RE.findall(txt)
         if hs:
             home_hits.append({"file": rel, "count": len(hs)})
         if us:
@@ -349,7 +377,7 @@ def main() -> int:
     }
 
     # 7. Boasting-free tone gate
-    tone_docs = ["README.md", "docs/tt27a_fast_adc_signoff_report.md"]
+    tone_docs = ["README.md", "docs/tt27a_fast_adc_signoff_report.md", "docs/tt27a_eval_pcb_design.md"]
     boasts = []
     for rel in tone_docs:
         p = ROOT / rel
@@ -411,6 +439,28 @@ def main() -> int:
             HOME_PATH_RE.sub("<HOME>", UUID_RE.sub("<UUID>", l.replace(cl_s, "<CLONE>").replace(ctmp, "<TMP>")))
             for l in (p2.stdout + "\n" + p2.stderr).splitlines() if l.strip()
         ][-10:]
+        # Gate 10: Run --pcb inside the same isolated STAGING_FILES-only clone with PDK_ROOT=/nonexistent
+        # to prove 100% offline PDK-free PCB schematic/layout/ERC/DRC/ngspice/checklist reproducibility!
+        p0_pcb = time.monotonic()
+        cenv_pcb = dict(cenv)
+        cenv_pcb["PDK_ROOT"] = str(Path(ctmp) / "no_pdk_here")
+        p3 = subprocess.run(
+            ["bash", str(cl_root / "scripts/reproduce_all.sh"), "--pcb"],
+            cwd=str(cl_root), env=cenv_pcb, capture_output=True, text=True, timeout=180,
+        )
+        p3_out = p3.stdout + "\n" + p3.stderr
+        pcb_clone_pass = (
+            p3.returncode == 0
+            and "[TT27A-EVAL-SCH]" in p3_out and "all_pass=True" in p3_out
+            and "[TT27A-EVAL-PCB]" in p3_out and "muts=8/8 all_pass=True" in p3_out
+            and "[PCB-SIM]" in p3_out and "blocks=7/7" in p3_out
+            and "[AZONENBERG-AUDIT]" in p3_out and "FAIL=0" in p3_out
+        )
+        pcb_el = round(time.monotonic() - p0_pcb, 2)
+        pcb_tail = [
+            HOME_PATH_RE.sub("<HOME>", UUID_RE.sub("<UUID>", l.replace(cl_s, "<CLONE>").replace(ctmp, "<TMP>")))
+            for l in p3_out.splitlines() if l.strip()
+        ][-8:]
     c_el = round(time.monotonic() - c0, 2)
     checks["isolated_staging_clone_smoke_quick"] = {
         "pass": (p2.returncode == 0 and c_pass),
@@ -419,6 +469,13 @@ def main() -> int:
         "exit_code": p2.returncode,
         "elapsed_s": c_el,
         "output_tail": ctail,
+    }
+    checks["isolated_staging_clone_smoke_pcb_no_pdk"] = {
+        "pass": (p3.returncode == 0 and pcb_clone_pass),
+        "pdk_root_disabled": True,
+        "exit_code": p3.returncode,
+        "elapsed_s": pcb_el,
+        "output_tail": pcb_tail,
     }
 
     all_pass = all(c["pass"] for c in checks.values())

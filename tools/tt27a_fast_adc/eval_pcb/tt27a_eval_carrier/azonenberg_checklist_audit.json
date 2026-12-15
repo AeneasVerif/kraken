@@ -1,0 +1,943 @@
+{
+  "schema_version": "1.1-azonenberg-pcb-checklist-audit",
+  "checklist_source": "https://github.com/azonenberg/pcb-checklist (schematic-checklist.md + layout-checklist.md)",
+  "board_name": "TT27a Fast ADC Companion Evaluation Carrier (Rev1.1)",
+  "summary_counts": {
+    "total_items": 132,
+    "schematic_items": 60,
+    "layout_items": 72,
+    "PASS": 108,
+    "N/A": 17,
+    "PRE_FAB_SIGNOFF": 7,
+    "FAIL": 0
+  },
+  "all_automated_applicable_pass": true,
+  "schematic_checklist": [
+    {
+      "id": "S-GEN-01",
+      "section": "General",
+      "item": "CAD ERC 100% clean (all exceptions inspected/signed off)",
+      "status": "PASS",
+      "evidence": "Flat S-expr + native KiCad 8 power-pin ERC PASS: 90 comps, 325 pins, 65 nets, 0 opens/single-pin/dup-UUID, 0 power_out shorts, 0 undriven power_in (4 PWR_FLAGs), 7/7 mutation tests PASS (final KiCad GUI ERC rerun tracked in L-CAM-01 PRE_FAB_SIGNOFF)."
+    },
+    {
+      "id": "S-GEN-02",
+      "section": "General",
+      "item": "Verify pin numbers of all schematic symbols against datasheet or external interface spec",
+      "status": "PASS",
+      "evidence": "All IC/balun/diode pinouts verified directly from official manufacturer PDFs (USB4125, MF-MSMF075, DMP2035U, TPS7A2033, TPS7A9401, INA228, REF6225 SBOS748, OPA2320 SBOS513F, TC1-1T+ AT224-1A, BAT54SDW DS30152, USBLC6-4SC6, TPD1E10B06, SN74LVC1G08/17, TMP117) and J8 verified against rtl/tt_um_tt27a_fast_adc_dig.v."
+    },
+    {
+      "id": "S-GEN-03",
+      "section": "General",
+      "item": "Schematic symbol matches chosen component package",
+      "status": "PASS",
+      "evidence": "90/90 BOM symbols match exact manufacturer-PDF package land patterns (USB4125-GF-A 6 SMD + 4 oblong PTH, 142-0701-851 F.Cu+B.Cu straddle SMA, AT224-1A 5-pin TC1-1T+, DSC0010J WSON-10-1EP, DGS0010A VSSOP-10, KEMET B-case 3528-21 polymer C15, VSSOP-8, SOT-363, SOT-23-6, WSON-6, SOT-23/5, 2x0603/4x0603 arrays)."
+    },
+    {
+      "id": "S-GEN-04",
+      "section": "General",
+      "item": "Thermal pads are connected to correct power rail (may not always be ground)",
+      "status": "PASS",
+      "evidence": "U3 TPS7A9401 Pin 11 EPAD tied to GND per SBVS336C Fig 5-1; U12 TMP117 thermal pad intentionally left unsoldered/floating per SNOSD82D p.35 for +-0.1C accuracy."
+    },
+    {
+      "id": "S-GEN-05",
+      "section": "General",
+      "item": "Debug interfaces are not power gated in sleep mode",
+      "status": "PASS",
+      "evidence": "Host MPSSE/I2C header J7, INA228 U4, and TMP117 U12 run continuously on un-gated +3.30V (V3V3) while JP2 opens for DUT VDPWR sleep-leakage measurement."
+    },
+    {
+      "id": "S-GEN-06",
+      "section": "General",
+      "item": "Verify pinning of all cables to other boards in the system (straight through vs mirror)",
+      "status": "PASS",
+      "evidence": "Keyed shrouded 2x8 J7 (FT232H/RP2040 straight-through) and 2x14 mating breakout socket J8 (TT27a DUT dock, pins 1-28 documented in docs/tt27a_eval_pcb_design.md) verified pin-for-pin against RTL (ui_in[0..7], uo_out[0..3], ua[0..5])."
+    },
+    {
+      "id": "S-PAS-01",
+      "section": "Passive components",
+      "item": "Power/voltage/tolerance ratings specified as required",
+      "status": "PASS",
+      "evidence": "100% (90/90) BOM rows specify explicit Voltage/Power ratings and Dielectric/Tolerance specs in tt27a_eval_bom.csv."
+    },
+    {
+      "id": "S-PAS-02",
+      "section": "Passive components",
+      "item": "Ceramic capacitors appropriately de-rated for C/V curve",
+      "status": "PASS",
+      "evidence": "All 22 MLCCs >= 3.2x voltage-derated (16V-25V X7R on 1.2V-5.0V rails, 10V 1210 on 2.5V REF6225, 25V-50V C0G on AAF/UHF/compensation)."
+    },
+    {
+      "id": "S-PAS-03",
+      "section": "Passive components",
+      "item": "Polarized components specified in schematic if using electrolytic caps etc",
+      "status": "PASS",
+      "evidence": "C1 (47uF 16V Panasonic EEEFK1C470P polymer electrolytic) and C15 (47uF 10V KEMET T520B476M010ATE040 conductive polymer) both use Device:C_Polarized symbols with explicit + silkscreen markers on PCB."
+    },
+    {
+      "id": "S-PWR-01",
+      "section": "Power supply: Input",
+      "item": "Fusing and/or reverse voltage protection at system power inlet",
+      "status": "PASS",
+      "evidence": "F1 Bourns MF-MSMF075/24 750mA PTC + Q1 DMP2035U PMOS RPP (D2 5.1V Zener): fwd drop 18.718mV @ 100mA; -12V rev blocked to 3.4e-05uA."
+    },
+    {
+      "id": "S-PWR-02",
+      "section": "Power supply: Input",
+      "item": "TVS at system power inlet",
+      "status": "PASS",
+      "evidence": "D1 Littelfuse SMBJ5.0A 600W TVS at V5F clamps +18V/2R surge to 7.7486V (Q1 Vgs max 4.9659V <= 5.6V)."
+    },
+    {
+      "id": "S-PWR-03",
+      "section": "Power supply: Input",
+      "item": "Check total input capacitance and add inrush limiter if needed",
+      "status": "PASS",
+      "evidence": "Total V5P input capacitance is bounded (~67uF: C1 47uF + C5 10uF + C4 10uF), USB4125 rated 3.0A, F1 PTC limits fault current, U2 (300mA) and U3 (2.5ms soft-start via C6=4.7uF + 58% I_CL) limit downstream inrush."
+    },
+    {
+      "id": "S-REG-01",
+      "section": "Power supply: Regulators",
+      "item": "Under/overvoltage protection configured correctly if used",
+      "status": "PASS",
+      "evidence": "TPS7A94 EN_UV has 100k PD (RN6), JP1 hardware-bounds VDPWR <= 1.200V (1.1974V POR, 1.07746V SS < 1.32V cap), R7=365k/RN6=100k sets R_par=78.49k (~58% I_CL) and worst-case rising PG=0.992V < 1.080V SS, JP2-open startup max=1.1946V (0 overshoot), KILL_N trips U11 in 11.0ns."
+    },
+    {
+      "id": "S-REG-02",
+      "section": "Power supply: Regulators",
+      "item": "Verify estimated power usage per rail against regulator rating",
+      "status": "PASS",
+      "evidence": "V3V3 max ~120mA << 300mA TPS7A2033 rating (2.5x margin); VDPWR max ~50mA << 580mA (58% I_CL of 1A) TPS7A94 rating (11.6x margin); REF6225 max ~5mA << 25mA rating."
+    },
+    {
+      "id": "S-REG-03",
+      "section": "Power supply: Regulators",
+      "item": "Current-sense resistors on power rails after regulator output caps, not in switching loop",
+      "status": "PASS",
+      "evidence": "C7 (10uF TPS7A94 output cap) and U3.8 local SNS sit strictly on VD_LDO BEFORE R13 (100mOhm) & R14 (10.0k) INA228 shunts, keeping both shunts completely outside the LDO feedback loop; U4.8 VBUS also connects upstream on VD_LDO."
+    },
+    {
+      "id": "S-REG-04",
+      "section": "Power supply: Regulators",
+      "item": "Remote sense used on low voltage or high current rails",
+      "status": "PASS",
+      "evidence": "U5 REF6225 OUT_S/GND_S and U6 R20=100k Kelvin-sense 0.9000V VREF (0.899999V, err=0.9uV), U4 IN+/IN- Kelvin-senses R13/R14; U3.8 SNS intentionally senses locally at VD_LDO (before R13/R14) to keep R14=10k outside the LDO loop while active R13 drop is only 2.0mV @ 20mA (VDPWR=1.1974V inside 1.14-1.26V)."
+    },
+    {
+      "id": "S-REG-05",
+      "section": "Power supply: Regulators",
+      "item": "Linear regulators and voltage reference ICs are stable with selected output cap ESR",
+      "status": "PASS",
+      "evidence": "TPS7A2033 stable >=0.5uF eff X7R (C3 10uF 0805); TPS7A94 stable >=10uF MLCC (C7 10uF on VD_LDO); REF6225 C14=10uF FILT + C15=47uF KEMET T520B476M010ATE040 conductive polymer (40.0mR max ESR inside 5-100mR SBOS748 window, 0% C/V loss; Pin 3 SS open); OPA2320 ChA (real Ro=90R, R19=10R/R20=100k/C17=10nF) PM=88.1deg @ UGF=2.001MHz, min_inband_PM=37.37deg >= 30deg."
+    },
+    {
+      "id": "S-REG-06",
+      "section": "Power supply: Regulators",
+      "item": "Confirm power rail sequencing against device datasheets",
+      "status": "PASS",
+      "evidence": "V3V3 & V5A come up first while RN6 100k PD holds VDPWR OFF; VD_PG gates BOTH U5 REF6225 EN and Y1 XO OE so unpowered-core back-powering is 0.0mV and XO clock stays Hi-Z until VDPWR reaches PG. When powered, D3/D4 BAT54SDW clamp ua[0,1,3,5] to <= 1.2179V <= 1.32V into bidirectional UA2 with 0.0mV VDPWR pumping."
+    },
+    {
+      "id": "S-DEC-01",
+      "section": "Power supply: Decoupling",
+      "item": "Decoupling present for all ICs",
+      "status": "PASS",
+      "evidence": "Every IC has dedicated local bypass: U2(C1/C3), U3(C5/C6/C7), U4(C8), U5(C14/R46+C15), U6(C21/C18), Y1(C22), U8/U11(C23), U12(C24), DUT J8(C9/C10/C11/C12+R16/C13)."
+    },
+    {
+      "id": "S-DEC-02",
+      "section": "Power supply: Decoupling",
+      "item": "Decoupling meets/exceeds vendor recommendations if specified",
+      "status": "PASS",
+      "evidence": "Meets/exceeds every PDF spec (REF6225 10uF FILT + 47uF ESR-damped OUT; TPS7A94 10uF IN/OUT + 4.7uF NR/SS; TPS7A2033 10uF OUT); 4-decade DUT PDN |Z|<=0.1051Ohm, droop=1.41mV."
+    },
+    {
+      "id": "S-DEC-03",
+      "section": "Power supply: Decoupling",
+      "item": "Bulk decoupling present at PSU",
+      "status": "PASS",
+      "evidence": "C1 47uF 16V low-ESR polymer electrolytic at V5P inlet, C4 10uF damped V5A reservoir, C15 47uF REF6225 reservoir, C9 10uF VDPWR bulk."
+    },
+    {
+      "id": "S-PWG-01",
+      "section": "Power supply: General",
+      "item": "All power inputs fed by correct voltage",
+      "status": "PASS",
+      "evidence": "V5P (5.0V) -> U2/U3/FB1; V5A (5.0V >=3.0V min) -> U5 REF6225 & U6 OPA2320; V3V3 (3.30V) -> J7/U4/U8/U9/U10/U11/U12/U13/Y1/J8.3(IOVDD); VDPWR (1.200V) -> J8.1(core); UA2 (0.900V bidirectional) -> J8.23 & D3/D4 upper clamp."
+    },
+    {
+      "id": "S-PWG-02",
+      "section": "Power supply: General",
+      "item": "Check high-power discrete semiconductors and passives to confirm they can handle expected load",
+      "status": "PASS",
+      "evidence": "Q1 DMP2035U rated 4.6A/30mR (load ~0.1A = 0.3mW); R13 1206 metal-foil rated 1.0W/3A (load 20mA = 40uW); FB1 rated 2.0A (load ~20mA); D1 SMBJ5.0A rated 600W."
+    },
+    {
+      "id": "S-PWG-03",
+      "section": "Power supply: General",
+      "item": "Analog rails filtered/isolated from digital circuitry as needed",
+      "status": "PASS",
+      "evidence": "Quiet +5V_ANA (V5A) isolated from V5P via damped Pi-filter FB1 + R6 (1.0R) + C4 (10uF) || C21 (100nF): -0.003dB peak (vs +6.775dB undamped), -40.45dB @ 10MHz, -52.38dB @ 100MHz; separate L3 power plane."
+    },
+    {
+      "id": "S-ERR-01",
+      "section": "Power supply: Errata",
+      "item": "Read errata sheets (if available) for all major devices",
+      "status": "PASS",
+      "evidence": "All major IC/balun datasheets & errata audited in tt27a_eval_stackup.json (TPS7A94 local SNS & FB_PG 365k/100k, TPS7A2033 EN pulldown, REF6225 Pin 3 SS open + CFILT>=1uF + R46 20mR ESR, TC1-1T+ 50R AT224-1A L2 cutout, OPA2320 Ro=90R, TMP117 unsoldered EPAD, INA228 VBUS upstream & POR ALERT)."
+    },
+    {
+      "id": "S-ERR-02",
+      "section": "Power supply: Errata",
+      "item": "STM32: do not use JTRST pin as an I/O",
+      "status": "N/A",
+      "evidence": "No STM32 MCU on this carrier (external host connects via keyed FT232H/RP2040 MPSSE header J7)."
+    },
+    {
+      "id": "S-DIG-01",
+      "section": "Signals: Digital",
+      "item": "Signals are correct logic level for input pin",
+      "status": "PASS",
+      "evidence": "TT27a IHP SG13CMOS5L I/O pad ring runs at IOVDD=3.30V (J8.3) with internal level shifters to 1.20V core (J8.1); J7, Y1, U8, U11, U4, U12 all run on 3.30V LVCMOS; J6 RF clock AC-coupled via C25/RN9 to [0.658V, 2.642V] driving clean [0.0, 3.3]V CMOS. Analog ua[0..5] clamped <=1.22V < 1.32V."
+    },
+    {
+      "id": "S-DIG-02",
+      "section": "Signals: Digital",
+      "item": "Pullups on all open-drain outputs",
+      "status": "PASS",
+      "evidence": "100% open-drain pull-ups verified by ERC & mutation test m3: VD_PG & wired-OR KILL_N (U4.3/U12.3/SW1) via RN11 (2x10.0k), I2C SCL/SDA via RN5 (2x4.7k)."
+    },
+    {
+      "id": "S-DIG-03",
+      "section": "Signals: Digital",
+      "item": "Pulldowns on all PECL outputs",
+      "status": "N/A",
+      "evidence": "No PECL/LVPECL outputs on this carrier (all digital I/O is 3.3V LVCMOS)."
+    },
+    {
+      "id": "S-DIG-04",
+      "section": "Signals: Digital",
+      "item": "Termination on all high-speed signals",
+      "status": "PASS",
+      "evidence": "Series 33R damping on all 4 SPI lines (RN1) and both clocks (RN8: 83.333MHz XO & ext_clk); 49.9R 0.1% shunt termination on J6 ext_clk (R28), J3 rc_in (R25), T1 balun secondary (R45); 100R fault limiters (RN10) on ua[3,5]; 49.9R series back-term on J5 atest (R26)."
+    },
+    {
+      "id": "S-DIG-05",
+      "section": "Signals: Digital",
+      "item": "AC coupling caps on gigabit transceivers",
+      "status": "N/A",
+      "evidence": "No gigabit SerDes transceivers on TT27a Fast ADC (max digital clock is 83.333-125 MHz LVCMOS; J6 RF clock uses C25=100nF AC-coupling; RF tone input uses galvanic-isolating transformer balun T1)."
+    },
+    {
+      "id": "S-DIG-06",
+      "section": "Signals: Digital",
+      "item": "TX/RX paired correctly for UART, SPI, MGT, etc",
+      "status": "PASS",
+      "evidence": "SPI Mode-0 verified against rtl/tt_um_tt27a_fast_adc_dig.v: J7.3(H_CK)->RN1->J8.9(ui_in[1]), J7.4(H_MO)->RN1->J8.10(ui_in[2]), J7.6(H_CS)->RN1->J8.8(ui_in[0]), J8.16(uo_out[0])->RN1->J7.5(H_MI)."
+    },
+    {
+      "id": "S-DIG-07",
+      "section": "Signals: Digital",
+      "item": "Differential pair polarity / pairing correct",
+      "status": "PASS",
+      "evidence": "T1 TC1-1T+ Pin 1 (SEC_DOT, +) -> R23 -> J8.21 (UA0 vin_p); T1 Pin 3 (SEC, -) -> R24 -> J8.22 (UA1 vin_n); 100%-coupled 100R diff pair shortest-path Dijkstra skew=0.0408mm <= 0.050mm."
+    },
+    {
+      "id": "S-DIG-08",
+      "section": "Signals: Digital",
+      "item": "Active high/low enable signal polarity correct",
+      "status": "PASS",
+      "evidence": "TPS7A2033 EN active-high (tied V5P); REF6225 EN active-high (gated by VD_PG); Y1 OE active-high (gated by VD_PG); TPS7A94 EN_UV active-high (driven by U11 H_VEN & KILL_N, 100k PD OFF at POR); DUT rst_n active-low (10k PD held in reset at boot), ena active-high (10k PD disabled at boot)."
+    },
+    {
+      "id": "S-DIG-09",
+      "section": "Signals: Digital",
+      "item": "I/O banking rules met on FPGAs etc",
+      "status": "N/A",
+      "evidence": "No FPGA on this carrier (DUT is TT27a ASIC on J8; external host connects via J7)."
+    },
+    {
+      "id": "S-DIG-10",
+      "section": "Signals: Digital",
+      "item": "When using auto-sensing level shifters, ensure intended receiver doesn't have a pullup/down",
+      "status": "N/A",
+      "evidence": "No auto-sensing bidirectional level shifters (e.g. TXB0108) used; all host/DUT digital signaling is native 3.3V LVCMOS."
+    },
+    {
+      "id": "S-ANA-01",
+      "section": "Signals: Analog",
+      "item": "RC time constant for attenuators sane given ADC sampling frequency",
+      "status": "PASS",
+      "evidence": "Matched diff AAF R23=R24=24.9R + C20=100pF C0G gives f_-3dB=20.79MHz (covers 1-15MHz test band cleanly) and 10-bit settling=36.77ns (tau~5.0ns fits 8.9-16.8ns SAR track window)."
+    },
+    {
+      "id": "S-ANA-02",
+      "section": "Signals: Analog",
+      "item": "Verify frequency response of RF components across entire operating range",
+      "status": "PASS",
+      "evidence": "50 Ohm Mini-Circuits TC1-1T+ rated 0.4-500MHz; realistic lossy/coupled SPICE verifies |S21|=-0.214dB@1MHz, -0.981dB@10MHz, |S11|<=-15.5dB (1-15MHz); OPA2320 ATEST BW=30.52MHz; ua[3] RC hook |S11|=-26.74dB@100MHz; J6 AC-coupled 100MHz +10dBm RF clock verified."
+    },
+    {
+      "id": "S-ANA-03",
+      "section": "Signals: Analog",
+      "item": "Verify polarity of op-amp feedback",
+      "status": "PASS",
+      "evidence": "Verified by flat S-expr ERC + mutation test m4: U6 ChA (1=VR_BO -> R19/R20/C17 -> 2=VR_FB, 3=VR_DIV non-inv) and U6 ChB (7=AT_B -> 6=AT_B inv, 5=UA4 non-inv) both strictly negative feedback."
+    },
+    {
+      "id": "S-CLK-01",
+      "section": "Signals: Clocks",
+      "item": "All oscillators meet required jitter / frequency tolerance (caution with MEMS)",
+      "status": "PASS",
+      "evidence": "Y1 is Epson SG-210STF 83.3333 MHz quartz crystal oscillator (non-MEMS, <0.5ps rms jitter, +-50ppm, OE gated by VD_PG), matching digital backend 83.33 MHz SS Fmax; J6 provides AC-coupled external low-jitter RF generator clock input for <=125 MHz SAR bank."
+    },
+    {
+      "id": "S-CLK-02",
+      "section": "Signals: Clocks",
+      "item": "Correct load caps provided for discrete crystals",
+      "status": "N/A",
+      "evidence": "No bare discrete quartz crystal used; Y1 is a self-contained packaged quartz oscillator (SG-210STF) with local 100nF C22 bypass."
+    },
+    {
+      "id": "S-CLK-03",
+      "section": "Signals: Clocks",
+      "item": "Crystals only used if IC has an integrated crystal driver",
+      "status": "N/A",
+      "evidence": "No bare discrete quartz crystal used; active CMOS quartz XO Y1 drives J8.5 clk via 33R series damping."
+    },
+    {
+      "id": "S-CLK-04",
+      "section": "Signals: Clocks",
+      "item": "Banking / clock capable input rules met for clocks going to FPGAs",
+      "status": "N/A",
+      "evidence": "No FPGA on carrier; Y1 drives dedicated TT27a clk pin (J8.5) and J6/C25/RN9/U8 drives dedicated ext_clk pin ui_in[3] (J8.11)."
+    },
+    {
+      "id": "S-CLK-05",
+      "section": "Signals: Clocks",
+      "item": "Xilinx FPGAs: single ended clocks use _P half of differential pairs",
+      "status": "N/A",
+      "evidence": "No Xilinx FPGA on carrier."
+    },
+    {
+      "id": "S-CLK-06",
+      "section": "Signals: Clocks",
+      "item": "Dummy design with all clocks and key signals verified through P&R",
+      "status": "PASS",
+      "evidence": "Actual TT27a ASIC RTL (rtl/tt_um_tt27a_fast_adc_dig.v) already synthesized, placed, routed, and STA-closed in LibreLane (sim/results/m4_rtl_pnr_gls_signoff.json) with exact J8 pin parity."
+    },
+    {
+      "id": "S-STR-01",
+      "section": "Signals: Straps",
+      "item": "Pullup/pulldowns on all signals that need defined state at boot",
+      "status": "PASS",
+      "evidence": "RN2 (4x10k): H_CS PU to V3V3 (SPI deselected), ENA/RST_N/H_VEN PD to GND (DUT idle/reset & VDPWR OFF at boot); RN6: VD_EN 100k PD; RN7: mode_8b/mode_1x 100k PD. (Note: H_CK/H_MO/UI4/UI5 are driven by host J7 before host asserts H_VEN/ENA/RST_N; DUT stays held in reset whenever J7 is unplugged.)"
+    },
+    {
+      "id": "S-STR-02",
+      "section": "Signals: Straps",
+      "item": "Strap pins connected to correct rail for desired state",
+      "status": "PASS",
+      "evidence": "INA228 A1/A0->GND (addr 0x40), TMP117 ADD0->GND (addr 0x48), JP1 1-2=1.200V POR / 2-3=1.080V SS, mode_8b=0 (10b), mode_1x=0 (4x TI), H_CS=1 (deselected), ENA/RST_N/H_VEN=0."
+    },
+    {
+      "id": "S-STR-03",
+      "section": "Signals: Straps",
+      "item": "JTAG/ICSP connector provided for all programmable devices",
+      "status": "N/A",
+      "evidence": "No programmable MCU/FPGA/CPLD on carrier (DUT registers are configured via SPI Mode-0 through keyed host header J7)."
+    },
+    {
+      "id": "S-STR-04",
+      "section": "Signals: Straps",
+      "item": "Config/boot flash provided for all FPGAs or MPUs without internal flash",
+      "status": "N/A",
+      "evidence": "No FPGA or MPU on carrier."
+    },
+    {
+      "id": "S-STR-05",
+      "section": "Signals: Straps",
+      "item": "Reference resistors correct value and reference rail",
+      "status": "PASS",
+      "evidence": "TPS7A94 R11=8.00k 0.1%->1.200V & R12=7.20k 0.1%->1.080V (I_NR=150uA); VREF R17=16.0k/R18=9.00k 0.1%->0.899999V; VCM R21=21.0k/R22=4.02k 0.1%->0.40168V; R13=0.100R 0.5% / R14=10.0k 0.1%."
+    },
+    {
+      "id": "S-EXT-01",
+      "section": "Signals: Ext Prot",
+      "item": "Power outputs (USB etc) current limited",
+      "status": "PASS",
+      "evidence": "Board is a USB-C UFP sink (no VBUS power output); J7.1 V3V3 output is current-limited to 300mA by U2 TPS7A2033; J8.1 VDPWR is current-limited to 580mA (58% I_CL via FB_PG R_par=78.5k) by U3 TPS7A94; inlet protected by F1 750mA PTC."
+    },
+    {
+      "id": "S-EXT-02",
+      "section": "Signals: Ext Prot",
+      "item": "ESD protection on data lines going off board",
+      "status": "PASS",
+      "evidence": "100% of ALL 13/13 off-board signal pins on J7 + tactile SW1 protected by 3x ST USBLC6-4SC6 (U9 SPI, U10 GPIO, U13 I2C/H_VEN/KILL_N, 15kV air) + D5 TI TPD1E10B06DPYR (30kV air on J7.13 VD_PG); D3/D4 BAT54SDW + RN10 (2x100R) protect all analog SMA ports J2/J3/J4 <= 1.22V; J6 has R28 49.9R shunt + C25 AC-coupling + U8 5.5V-tolerant Schmitt; off-board J9 removed (telemetry probed directly at J8.17..20 PTH pins)."
+    },
+    {
+      "id": "S-DBG-01",
+      "section": "Signals: Debug",
+      "item": "Use 0-ohm resistors vs direct hard-wiring for strap pins when possible",
+      "status": "PASS",
+      "evidence": "Hardware mode straps use removable/overdrivable pull resistors (RN7 100k on mode_8b/mode_1x, also SPI-overridable via csr_ctrl[2:1]; RN2 10k on H_CS/ENA/RST_N/H_VEN) and SPDT/2-pin headers (JP1 VDPWR mode, JP2 sleep shunt). Single-instance I2C devices (U4=0x40, U12=0x48) have non-conflicting GND address straps."
+    },
+    {
+      "id": "S-DBG-02",
+      "section": "Signals: Debug",
+      "item": "Provide multiple ground clips/points for scope probes",
+      "status": "PASS",
+      "evidence": "Multiple dedicated scope GND points across board zones: TP1.2 (2.54mm proximity ground-spring pad directly between VDPWR & VREF), J8.20 (directly beside telemetry pins J8.17..19), and J7.2 & J7.16 (host header)."
+    },
+    {
+      "id": "S-DBG-03",
+      "section": "Signals: Debug",
+      "item": "Dedicated ground in close proximity to analog test points",
+      "status": "PASS",
+      "evidence": "TP1 (TP_ANA 3-pad 0-paste SMD strip) places dedicated analog GND (Pin 2) 2.54mm directly between VDPWR (Pin 1) and 0.900V VREF (Pin 3) for ultra-low-inductance scope ground-spring probing."
+    },
+    {
+      "id": "S-DBG-04",
+      "section": "Signals: Debug",
+      "item": "Test points on all power rails",
+      "status": "PASS",
+      "evidence": "Dedicated 0-paste analog probe strip TP1 (1=VDPWR, 2=GND, 3=0.900V VREF) plus 2.54mm header pin J7.1 (+3.30V beside J7.2 GND); upstream +5V_PROT, +5V_ANA, and +2.50V_REF are accessible at large 6.3mm/0805/3528 pads on C1, C4, and C15."
+    },
+    {
+      "id": "S-DBG-05",
+      "section": "Signals: Debug",
+      "item": "Test points on interesting signals which may need probing for bringup/debug",
+      "status": "PASS",
+      "evidence": "TP1 exposes VDPWR, GND, and 0.900V VREF; J8.17..19 2.54mm PTH pins right beside J8.20 GND expose burst_done, |s_eoc, and clk_div16 with 0 stub capacitance; J5 SMA exposes buffered ua[4] ATEST/ETS; J4 SMA exposes protected ua[5] RC-pole output."
+    },
+    {
+      "id": "S-THM-01",
+      "section": "Thermal",
+      "item": "Power estimates for all large / high power ICs",
+      "status": "PASS",
+      "evidence": "Nominal and worst-case power budgets tabulated in tt27a_eval_stackup.json for U2 (0.204W max), U3 (0.190W max), U5 (0.030W max), U6 (0.045W max)."
+    },
+    {
+      "id": "S-THM-02",
+      "section": "Thermal",
+      "item": "Thermal calculations for all large / high power ICs",
+      "status": "PASS",
+      "evidence": "At 50C ambient, worst-case T_j across all ICs is 88.8C (U2 TPS7A2033) << 125C rating (>=36C margin); U3 TPS7A94 T_j=58.8C via 3x solid thermal vias."
+    },
+    {
+      "id": "S-THM-03",
+      "section": "Thermal",
+      "item": "Specify heatsinks as needed",
+      "status": "PASS",
+      "evidence": "No external heatsink required (all ICs <89C at 50C ambient); U3 WSON-10 EPAD uses 3x solid-connected L2/L4 copper thermal vias."
+    }
+  ],
+  "layout_checklist": [
+    {
+      "id": "L-GEN-01",
+      "section": "General",
+      "item": "Schematic review complete and signed off, including pin swaps done during layout",
+      "status": "PASS",
+      "evidence": "Flat S-expr + power-pin schematic ERC PASS (7/7 mutations) with exact 90/90 BOM and 65/65 netlist parity in tt27a_eval_carrier.kicad_pcb."
+    },
+    {
+      "id": "L-GEN-02",
+      "section": "General",
+      "item": "Layout DRC 100% clean",
+      "status": "PASS",
+      "evidence": "Independent S-expr re-parse geometric DRC 21/21 checks (incl. F.Cu 2xN/IC chirality & fp_text silkscreen) + 8/8 mutation tests PASS: 0 opens, 0 shorts, min Cu clr=0.1534mm >= 0.127mm, 0 missing rotated pad angles, 0 illegal setup teardrops, 0 silkscreen collisions, 102395B <= 102400B (native KiCad GUI DRC rerun tracked in L-CAM-01 PRE_FAB_SIGNOFF)."
+    },
+    {
+      "id": "L-DEC-01",
+      "section": "Decoupling",
+      "item": "Decoupling caps as close to power pins as possible",
+      "status": "PASS",
+      "evidence": "Geometrically verified directly on .kicad_pcb: C10=4.26mm, C11=5.5mm, C12=7.35mm from J8.1 VDPWR; C7=7.43mm from U3; C14=8.38mm from U5; C18=10.05mm from U6."
+    },
+    {
+      "id": "L-DEC-02",
+      "section": "Decoupling",
+      "item": "Low inductance mounting used for decoupling (ViP or short side vias)",
+      "status": "PASS",
+      "evidence": "Critical UHF/VREF caps (C9-C12, C15, C18) use dedicated short side vias (<=1.6mm, 0 uncapped ViP on SMD signal pads); C10-C13 oriented 270 deg CCW (Pin 1 VDPWR North, Pin 2 GND South) for minimal VDPWR-GND loop."
+    },
+    {
+      "id": "L-DFM-01",
+      "section": "DFM / yield",
+      "item": "All design rules within manufacturer's capability",
+      "status": "PASS",
+      "evidence": "Min trace=0.16mm (>=0.127mm), min Cu clr=0.1534mm (>=0.127mm), via=0.2mm drill / 0.125mm annular ring (>=0.125mm), standard 4L fab envelope."
+    },
+    {
+      "id": "L-DFM-02",
+      "section": "DFM / yield",
+      "item": "Minimize use of vias/traces that push fab limits",
+      "status": "PASS",
+      "evidence": "Nominal signals use 0.200mm traces (0.250mm power, 0.483mm RF); 0.160mm used only for short 0.50mm-pitch IC escapes; parsed min clearance=0.1534mm."
+    },
+    {
+      "id": "L-DFM-03",
+      "section": "DFM / yield",
+      "item": "Controlled impedance specified in fab notes if applicable",
+      "status": "PASS",
+      "evidence": "Cmts.User fab notes & tt27a_eval_stackup.json specify 50R CPWG (0.483mm W / 0.200mm gap) & 100R diff (0.365mm W / 0.250mm S) +-10% over 254um RO4350B."
+    },
+    {
+      "id": "L-DFM-04",
+      "section": "DFM / yield",
+      "item": "Confirm impedance calculations include soldermask, or mask removed from RF traces",
+      "status": "PASS",
+      "evidence": "Impedance geometry explicitly computed with soldermask (er~3.5, 20um) and documented in both Cmts.User fab notes ('w/ mask') and tt27a_eval_stackup.json."
+    },
+    {
+      "id": "L-DFM-05",
+      "section": "DFM / yield",
+      "item": "Stackup verified with manufacturer and specified in fab notes",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Full 4L 254um Rogers RO4350B / 1.0mm Isola 370HR / 200um prepreg stackup embedded in .kicad_pcb (setup (stackup ...)) and Cmts.User fab notes; pre-fab action required to obtain written stackup/impedance confirmation from selected PCB fab prior to order."
+    },
+    {
+      "id": "L-DFM-06",
+      "section": "DFM / yield",
+      "item": "Board finish specified in fab notes",
+      "status": "PASS",
+      "evidence": "ENIG surface finish specified in .kicad_pcb stackup, Cmts.User fab notes, and tt27a_eval_stackup.json."
+    },
+    {
+      "id": "L-DFM-07",
+      "section": "DFM / yield",
+      "item": "If panelizing, add panel location indicators for reflow tracking",
+      "status": "N/A",
+      "evidence": "Single-board prototype fabrication (100x70mm individual boards, not panelized)."
+    },
+    {
+      "id": "L-DFM-08",
+      "section": "DFM / yield",
+      "item": "(recommended) Layer number markers specified to ensure correct assembly",
+      "status": "PASS",
+      "evidence": "Copper layer-order markers L1 (F.Cu), L2 (In1.Cu), L3 (In2.Cu), L4 (B.Cu, mirrored) placed cleanly inside dedicated L2/L3 keepout window KP_L23_MARK (no floating copper inside pours)."
+    },
+    {
+      "id": "L-DFM-09",
+      "section": "DFM / yield",
+      "item": "Fiducials present (on both sides of board) if targeting automated assembly",
+      "status": "PASS",
+      "evidence": "3x Top (FID1-FID3 on F.Cu) + 3x Bottom (FID4-FID6 on B.Cu) 1.0mm bare-copper fiducials included."
+    },
+    {
+      "id": "L-DFM-10",
+      "section": "DFM / yield",
+      "item": "Fiducial pattern asymmetric to detect rotated or flipped boards",
+      "status": "PASS",
+      "evidence": "Asymmetry under 180-deg rotation and X/Y mirror verified geometrically by independent S-expr DRC + mutation test m5."
+    },
+    {
+      "id": "L-DFM-11",
+      "section": "DFM / yield",
+      "item": "Soldermask/copper clearance on fiducials respected",
+      "status": "PASS",
+      "evidence": "1.0mm copper fiducials have 2.0mm soldermask opening (+0.5mm margin); independent S-expr DRC verifies all traces/vias clear unnetted fiducial pads."
+    },
+    {
+      "id": "L-DFM-12",
+      "section": "DFM / yield",
+      "item": "Panelization specified if required",
+      "status": "N/A",
+      "evidence": "Individual 100x70mm routed prototype boards; no V-score or panel mouse-bites required."
+    },
+    {
+      "id": "L-FP-01",
+      "section": "Footprints",
+      "item": "Confirm components are available in the selected package",
+      "status": "PASS",
+      "evidence": "All 89 populated BOM MPNs are verified active standard-stock catalog parts in their exact specified packages (TP1 bare 0-paste copper strip explicitly marked DNP_BARE_PAD / Qty=0 / in_bom no)."
+    },
+    {
+      "id": "L-FP-02",
+      "section": "Footprints",
+      "item": "Confirm components (connectors & regulators) capable of desired current in selected package",
+      "status": "PASS",
+      "evidence": "J1 USB4125 (3.0A VBUS), J7/J8/JP1/JP2 (3.0A/pin), U2 TPS7A2033 (300mA SOT-23-5), U3 TPS7A94 (1A WSON-10-1EP), Q1 DMP2035U (4.6A SOT-23) all >=2.5x derated."
+    },
+    {
+      "id": "L-FP-03",
+      "section": "Footprints",
+      "item": "Verify schematic symbol matches the selected package",
+      "status": "PASS",
+      "evidence": "90/90 schematic symbols match exact manufacturer-PDF footprint land patterns (J1 USB4125-GF-A 4 oblong shield legs, J2-J6 F.Cu+B.Cu straddle SMA, T1 TC1-1T+ AT224-1A 5-pin, U3 DSC0010J +-1.40mm, U4 DGS0010A +-2.20mm, C15 KEMET B-case 3528-21) with exact KiCad 8 CCW rotation & explicit pad angles."
+    },
+    {
+      "id": "L-FP-04",
+      "section": "Footprints",
+      "item": "Confirm pinout diagram is from top vs bottom of package",
+      "status": "PASS",
+      "evidence": "Every IC/diode/balun footprint verified from official Top View package drawings (incl. WSON-10 TPS7A94, VSSOP-10 INA228, AT224-1A TC1-1T+, SOT-363 BAT54SDW DS30152, SOT-23-6 USBLC6-4SC6, WSON-6 TMP117, VSSOP-8 OPA2320)."
+    },
+    {
+      "id": "L-FP-05",
+      "section": "Footprints",
+      "item": "FPC connectors: Verify top/bottom entry and validate pinout",
+      "status": "N/A",
+      "evidence": "No FPC/FFC ribbon connectors on this carrier."
+    },
+    {
+      "id": "L-FP-06",
+      "section": "Footprints",
+      "item": "(recommended) PCB printed 1:1 on paper and checked against physical parts",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Pre-fabrication physical verification step: print 1:1 plot from KiCad 8 and verify physical sample seating (J1, J2-J6, J7, J8, T1, U3, U4, U5, U6) before ordering PCBs."
+    },
+    {
+      "id": "L-FP-07",
+      "section": "Footprints",
+      "item": "3D models obtained (if available) and checked against footprints",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Pre-fabrication workstation step: inspect 3D STEP envelope in KiCad 8 3D Viewer (especially edge-launch SMAs J2-J6, USB-C J1, shrouded header J7, and DUT dock J8)."
+    },
+    {
+      "id": "L-FP-08",
+      "section": "Footprints",
+      "item": "Soldermask apertures on all SMT lands and PTH pads",
+      "status": "PASS",
+      "evidence": "Verified mechanically on .kicad_pcb: 100% of copper SMT lands carry F.Mask/B.Mask and 100% of PTH/NPTH pads carry *.Mask (excluding U3's 4 F.Paste-only stencil apertures)."
+    },
+    {
+      "id": "L-DIF-01",
+      "section": "Differential pairs",
+      "item": "Routed differentially",
+      "status": "PASS",
+      "evidence": "UA0 (vin_p) and UA1 (vin_n) routed 100% side-by-side on F.Cu (x=75.50 / 76.12 mm) over unbroken L2 GND plane at 0.365mm width / 0.250mm intra-pair gap (100 Ohm diff CPWG)."
+    },
+    {
+      "id": "L-DIF-02",
+      "section": "Differential pairs",
+      "item": "Skew matched",
+      "status": "PASS",
+      "evidence": "Shortest-path Dijkstra length on parsed .kicad_pcb: UA0=12.48mm, UA1=12.5208mm, |delta L|=0.0408mm <= 0.050mm (non-overlapping jog; mutation test m3 catches shorted meander)."
+    },
+    {
+      "id": "L-DIF-03",
+      "section": "Differential pairs",
+      "item": "Correct clearance to non-coupled nets",
+      "status": "PASS",
+      "evidence": "Router adds +0.12mm extra keepout clearance around UA0/UA1 against all non-coupled nets (parsed board-wide min copper clearance=0.1534mm, 0 shorts)."
+    },
+    {
+      "id": "L-HS-01",
+      "section": "High-speed signals",
+      "item": "Sufficient clearance to potential aggressors",
+      "status": "PASS",
+      "evidence": "RF/analog AFE physically isolated in South/SE quiet zones (>=23.0mm south of North digital/SPI buses); UA4_ATEST flanked by dual via-stitched GND guard rails."
+    },
+    {
+      "id": "L-HS-02",
+      "section": "High-speed signals",
+      "item": "Length matched if required",
+      "status": "PASS",
+      "evidence": "Differential ADC input pair UA0/UA1 matched to 0.0408mm shortest-path Dijkstra skew; low-speed SPI (<=10MHz) does not require tight length matching."
+    },
+    {
+      "id": "L-HS-03",
+      "section": "High-speed signals",
+      "item": "Minimize crossing reference plane splits/slots or changing layers, use stitching vias if unavoidable",
+      "status": "PASS",
+      "evidence": "L2 (In1.Cu) is a single unbroken solid GND reference plane beneath all F.Cu RF/analog/clock traces (only engineered full-length SMA launch antipads, T1 core cutout, MH keepouts, and L2/L3 marker keepout); L3 power planes disjoint >=1.0mm."
+    },
+    {
+      "id": "L-HS-04",
+      "section": "High-speed signals",
+      "item": "Confirm fab can do copper to edge of PCB for edge launch connectors",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Explicitly called out in Cmts.User fab notes ('edge Cu J2-J6') and tt27a_eval_stackup.json; all non-SMA/USB copper maintains >=0.30mm edge clearance; pre-fab action required to confirm fab edge-launch copper-to-edge capability prior to order."
+    },
+    {
+      "id": "L-HS-05",
+      "section": "High-speed signals",
+      "item": "Double-check pad width on connectors and add plane cutouts if needed to minimize impedance discontinuities",
+      "status": "PASS",
+      "evidence": "All 5 edge-launch SMAs (J2-J6) have explicit full-length 2.60x1.20mm L2 GND plane antipad keepouts (AP_L2_J2..J6) beneath the full 2.30x0.85mm launch pin."
+    },
+    {
+      "id": "L-HS-06",
+      "section": "High-speed signals",
+      "item": "Add stitching vias to ground plane in large top layer ground pads (SMA etc) to avoid resonances",
+      "status": "PASS",
+      "evidence": "Geometrically verified directly on .kicad_pcb: dedicated GND stitching vias on both ground wings of every SMA ({'J2': 2, 'J3': 2, 'J4': 2, 'J5': 2, 'J6': 2}) plus 4 oblong PTH shield legs on USB-C J1."
+    },
+    {
+      "id": "L-PWR-01",
+      "section": "Power",
+      "item": "Minimal slots in planes from via antipads",
+      "status": "PASS",
+      "evidence": "153 total vias across 7000 mm^2 board with >=0.65mm via-to-via spacing (no via walls slotting L2 GND or L3 power planes)."
+    },
+    {
+      "id": "L-PWR-02",
+      "section": "Power",
+      "item": "Sufficient width for planes/traces for required current",
+      "status": "PASS",
+      "evidence": "Solid 1oz L3 copper planes for V5P, V3V3, VDPWR, V5A (>=1.0mm apart) and 0.250mm 1oz power traces (IPC-2152 >0.8A @ 10C rise vs <=0.1A actual rail load)."
+    },
+    {
+      "id": "L-ANA-01",
+      "section": "Sensitive analog",
+      "item": "Guard ring / EMI cages provided if needed",
+      "status": "PASS",
+      "evidence": "High-Z ua[4] ATEST/ETS trace (J8.26 -> U6.5) flanked by dual via-stitched F.Cu GND guard rails with >=0.40mm clearance."
+    },
+    {
+      "id": "L-ANA-02",
+      "section": "Sensitive analog",
+      "item": "Physically separated from high current SMPS or other noise sources",
+      "status": "PASS",
+      "evidence": "Zero switching DC-DC converters in BOM (100% linear ultra-low-noise LDOs); geometrically verified >= 23.0mm Y-partition between North digital/SPI/XO and South/SE quiet analog REF6225/TC1-1T+/OPA2320."
+    },
+    {
+      "id": "L-ANA-03",
+      "section": "Sensitive analog",
+      "item": "Consider microphone effect on MLCCs if near strong sound sources",
+      "status": "PASS",
+      "evidence": "Critical analog signal/feedback/UHF filter caps C20 (100pF AAF), C17 (10nF VREF FB), and C12 (10nF UHF PDN) use non-piezoelectric C0G/NP0 ceramic dielectric; REF6225 reservoir C15 uses non-piezoelectric conductive polymer."
+    },
+    {
+      "id": "L-MEC-01",
+      "section": "Mechanical",
+      "item": "Confirm all connectors to other systems comply with appropriate mechanical standard (keying, orientation)",
+      "status": "PASS",
+      "evidence": "J1 USB4125 West edge-flush, J2-J6 142-0701-851 straddle SMAs flush on S/E/N edges with correct KiCad 8 CCW orientation + F.Cu/B.Cu legs, J7 shrouded keyed 2x8 host header, J8 keyed 2x14 TT27a breakout socket."
+    },
+    {
+      "id": "L-MEC-02",
+      "section": "Mechanical",
+      "item": "LEDs, buttons, and other UI elements on outward-facing side of board",
+      "status": "PASS",
+      "evidence": "Geometrically verified on .kicad_pcb: momentary kill switch SW1 and buffered VDPWR_PG amber LED D8 sit at X=4.5mm directly along the outward West edge beside USB-C J1 (X=3.55mm); SMAs sit flush on perimeter edges."
+    },
+    {
+      "id": "L-MEC-03",
+      "section": "Mechanical",
+      "item": "Keep-outs around PCB perimeter, card guides, panelization mouse-bites respected",
+      "status": "PASS",
+      "evidence": "All non-edge-launch pads, vias, and traces verified on parsed .kicad_pcb >= 1.775mm from board edges (>=0.30mm spec); no panel mouse-bites."
+    },
+    {
+      "id": "L-MEC-04",
+      "section": "Mechanical",
+      "item": "Stress-sensitive components (MLCC) clear from V-score/edges and oriented to reduce bending stress",
+      "status": "PASS",
+      "evidence": "All 0805 MLCCs mechanically verified >=3.0mm from board edges and oriented parallel to nearest board edge (0 stress-orientation violations)."
+    },
+    {
+      "id": "L-MEC-05",
+      "section": "Mechanical",
+      "item": "Clearance around large ICs for heatsinks/fans if required",
+      "status": "N/A",
+      "evidence": "No heatsinks or fans required (max IC T_j=88.8C @ 50C ambient)."
+    },
+    {
+      "id": "L-MEC-06",
+      "section": "Mechanical",
+      "item": "Clearance around pluggable connectors for mating cable/connector",
+      "status": "PASS",
+      "evidence": "Zero courtyard overlaps across all 90 footprints; SMAs J2-J6 spaced >=10mm apart for SMA wrench access; J7/J8 headers have unobstructed mating zones."
+    },
+    {
+      "id": "L-MEC-07",
+      "section": "Mechanical",
+      "item": "Clearance around mounting holes for screws",
+      "status": "PASS",
+      "evidence": "4x M3 NPTH corner mounting holes (MH1-MH4 @ 5/95, 5/65mm) enforce >=6.5mm screw-head keepout on F.Cu/B.Cu AND explicit 6.6x6.6mm keepout zones KP_MH1..KP_MH4 on BOTH In1.Cu & In2.Cu (0 component/trace/via/plane collisions; mutation test m4 verified)."
+    },
+    {
+      "id": "L-MEC-08",
+      "section": "Mechanical",
+      "item": "Plane keepouts and clearance provided for shielded connectors, magnetics, etc",
+      "status": "PASS",
+      "evidence": "Explicit 4.2x5.0mm L2 GND plane cutout (AP_L2_T1_MAG) placed under T1 TC1-1T+ RF balun magnetic core + 5x full-length SMA L2 antipads + KP_L23_MARK window."
+    },
+    {
+      "id": "L-MEC-09",
+      "section": "Mechanical",
+      "item": "Confirm PCB dimensions and mounting hole size/placement against enclosure/standoffs",
+      "status": "PASS",
+      "evidence": "100.0 x 70.0 mm benchtop carrier with symmetric 90.0 x 60.0 mm M3 standoff pitch (5.0mm inset from all 4 corners)."
+    },
+    {
+      "id": "L-MEC-10",
+      "section": "Mechanical",
+      "item": "Verify mounting hole connection/isolation",
+      "status": "PASS",
+      "evidence": "MH1-MH4 are isolated NPTH (3.2mm drill, no copper plating, explicit 6.6x6.6mm copper keepout on ALL 4 layers incl. L2 GND & L3 power planes) to prevent chassis ground loops or live-plane shorts."
+    },
+    {
+      "id": "L-MEC-11",
+      "section": "Mechanical",
+      "item": "Components not physically overlapping/colliding",
+      "status": "PASS",
+      "evidence": "0 footprint courtyard overlaps across all 90 BOM + 10 mechanical footprints."
+    },
+    {
+      "id": "L-MEC-12",
+      "section": "Mechanical",
+      "item": "Clearance provided around solder-in test points for probe tips",
+      "status": "PASS",
+      "evidence": "TP1 (3-pad 2.54mm VDPWR/GND/VREF analog probe strip) and J8.17..20 PTH telemetry pins have clear vertical probe access and 0 courtyard overlaps."
+    },
+    {
+      "id": "L-MEC-13",
+      "section": "Mechanical",
+      "item": "Mounting hole positions compatible with enclosure design rules",
+      "status": "PASS",
+      "evidence": "Open benchtop carrier on 4x M3 nylon/brass standoffs with 5.0mm edge margin and 6.5mm screw-head keepout on all 4 layers."
+    },
+    {
+      "id": "L-THM-01",
+      "section": "Thermal",
+      "item": "Thermal reliefs used for plane connections (unless via is used for heatsinking)",
+      "status": "PASS",
+      "evidence": "All L2 GND and L3 power zones specify thermal reliefs (thermal_gap=0.25mm, thermal_bridge_width=0.30-0.35mm)."
+    },
+    {
+      "id": "L-THM-02",
+      "section": "Thermal",
+      "item": "Solid connections used to planes if heatsinking",
+      "status": "PASS",
+      "evidence": "Geometrically verified: U3 TPS7A9401 exposed EPAD carries 3x direct GND thermal vias connecting solidly (KiCad default solid via-to-zone fill, no thermal relief) to L2 In1.Cu GND plane, plus (zone_connect 2) on U3.11."
+    },
+    {
+      "id": "L-THM-03",
+      "section": "Thermal",
+      "item": "Ensure thermal balance on SMT chip components to minimize risk of tombstoning",
+      "status": "PASS",
+      "evidence": "All 0201/0402/0603/0805 passives connect to L2/L3 planes via balanced narrow 0.20-0.25mm escape necks (never direct massive pour on one side only)."
+    },
+    {
+      "id": "L-PST-01",
+      "section": "Solder paste",
+      "item": "No uncapped vias in pads (except low-power QFNs where some voiding is acceptable)",
+      "status": "PASS",
+      "evidence": "0 uncapped vias in SMD signal/passive pads (verified geometrically on parsed .kicad_pcb); only U3 WSON-10 EPAD carries 3 thermal vias."
+    },
+    {
+      "id": "L-PST-02",
+      "section": "Solder paste",
+      "item": "QFN paste prints segmented",
+      "status": "PASS",
+      "evidence": "U3.11 WSON-10 thermal pad emits no monolithic F.Paste layer and instead uses 4 explicit 2x2 F.Paste-only segmented stencil apertures (0.60x0.95mm each = 57.6% coverage) to prevent solder float/voiding."
+    },
+    {
+      "id": "L-PST-03",
+      "section": "Solder paste",
+      "item": "Small pads 100% size, larger pads reduced to avoid excessive solder volume",
+      "status": "PASS",
+      "evidence": "Verified across 100% of parsed pads: small 0201/0402/0603 pads use 100% paste, and EVERY non-thermal SMT pad >= 1.50 mm^2 (incl. F1, D1, C1, C15, T1, R13, 0805 caps) applies (solder_paste_margin_ratio -0.08) (0 exceptions)."
+    },
+    {
+      "id": "L-PST-04",
+      "section": "Solder paste",
+      "item": "No paste apertures on card edge connectors or test points",
+      "status": "PASS",
+      "evidence": "Zero paste layers emitted on all 3 test-point pads of TP1 (VDPWR/GND/VREF) and all 5 edge-launch SMAs (J2-J6); verified on parsed .kicad_pcb + mutation test m6."
+    },
+    {
+      "id": "L-MSK-01",
+      "section": "Solder mask",
+      "item": "Confirm SMD vs NSMD pad geometry",
+      "status": "PASS",
+      "evidence": "NSMD pad geometry specified across all SMT pads (50um mask expansion, allow_soldermask_bridges_in_footprints no) and documented in fab notes."
+    },
+    {
+      "id": "L-MSK-02",
+      "section": "Solder mask",
+      "item": "Adequate clearance around pads (typ. 50 um)",
+      "status": "PASS",
+      "evidence": "pad_to_mask_clearance explicitly set to 0.05 mm (50 um) in tt27a_eval_carrier.kicad_pcb (setup ...)."
+    },
+    {
+      "id": "L-SLK-01",
+      "section": "Silkscreen",
+      "item": "Text size within fab limits",
+      "status": "PASS",
+      "evidence": "Verified across all 38 visible silkscreen labels & board text: 0.8-1.0mm character height and explicit (thickness 0.15) stroke width (> 0.127mm fab limit)."
+    },
+    {
+      "id": "L-SLK-02",
+      "section": "Silkscreen",
+      "item": "Text not overlapping drills or component pads",
+      "status": "PASS",
+      "evidence": "Independent S-expr geometric silkscreen check PASS: 0 overlaps between any visible F.SilkS/B.SilkS label/board text and any pad, drill, via, mounting hole, or board edge."
+    },
+    {
+      "id": "L-SLK-03",
+      "section": "Silkscreen",
+      "item": "Text removed entirely in, or moved outside of, high component/via density areas",
+      "status": "PASS",
+      "evidence": "Small 0201-0805 passive labels & Value fields hidden on F.Fab; major IC/connector/TP Reference labels geometrically placed in clear open lanes (0 collisions)."
+    },
+    {
+      "id": "L-SLK-04",
+      "section": "Silkscreen",
+      "item": "Traceability markings (rev, date, name, etc) provided",
+      "status": "PASS",
+      "evidence": "Top silkscreen carries 'TT27A FAST ADC EVAL Rev1.1 2026-12-15' and stackup order; bottom carries mirrored 'TT27A-EVAL Rev1.1 BOT'."
+    },
+    {
+      "id": "L-SLK-05",
+      "section": "Silkscreen",
+      "item": "Silkscreen box provided for writing/sticking serial number",
+      "status": "PASS",
+      "evidence": "Dedicated 19.5 x 3.2 mm silkscreen S/N box with 'S/N:' label at bottom-left (x=13.5..33.0, y=64.4..67.6), clear of all copper/pads."
+    },
+    {
+      "id": "L-SLK-06",
+      "section": "Silkscreen",
+      "item": "Text mirrored properly on bottom layer",
+      "status": "PASS",
+      "evidence": "Bottom silkscreen and L4 B.Cu layer marker explicitly carry (justify mirror) with (thickness 0.15)."
+    },
+    {
+      "id": "L-SLK-07",
+      "section": "Silkscreen",
+      "item": "Test points labeled if space permits",
+      "status": "PASS",
+      "evidence": "Analog 3-pad scope strip TP1 (VDPWR/GND/VREF) carries collision-free visible F.SilkS Reference label outside pad perimeter."
+    },
+    {
+      "id": "L-FLX-01",
+      "section": "Flex specific",
+      "item": "Components oriented to reduce bending forces",
+      "status": "N/A",
+      "evidence": "Rigid 1.6mm 4-layer RO4350B / Isola 370HR PCB (not a flex circuit); MLCC board-flex stress orientation still enforced under L-MEC-04."
+    },
+    {
+      "id": "L-FLX-02",
+      "section": "Flex specific",
+      "item": "Teardrops on all wire-to-pad connections",
+      "status": "N/A",
+      "evidence": "Rigid 1.6mm PCB (not a flex circuit); invalid KiCad 8 setup teardrops removed so file opens cleanly in KiCad 8 (optional per-pad teardrops can be added during CAM prep if desired)."
+    },
+    {
+      "id": "L-CAM-01",
+      "section": "CAM production",
+      "item": "KiCAD specific: rerun DRC and zone fills before exporting CAM files",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Pre-fab workstation action: open tt27a_eval_carrier.kicad_pro in KiCad 8, run native schematic ERC, press 'B' in PCB Editor to build L2/L3 copper zone fills (zones intentionally emitted unfilled without lying fill-yes), and run native KiCad 8 DRC before Gerber export (kicad-cli not installed on host)."
+    },
+    {
+      "id": "L-CAM-02",
+      "section": "CAM production",
+      "item": "Export gerber/drill files at the same time to ensure consistency",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Pre-fab workstation action: plot F.Cu/In1.Cu/In2.Cu/B.Cu/SilkS/Mask/Paste/Edge.Cuts Gerbers and Excellon PTH/NPTH drill files in one synchronized KiCad Jobset."
+    },
+    {
+      "id": "L-CAM-03",
+      "section": "CAM production",
+      "item": "Visually verify final CAM files to ensure no obvious misalignments",
+      "status": "PRE_FAB_SIGNOFF",
+      "evidence": "Pre-fab workstation action: inspect exported Gerbers + drill hits in KiCad GerbView / external viewer (checking full-length L2 SMA antipads, T1 cutout, MH1-MH4 L2/L3 keepouts, U3 2x2 paste apertures, B.SilkS mirror, 0 paste on SMAs/TPs, and NPTH/oblong drill hits)."
+    }
+  ]
+}

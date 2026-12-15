@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.1-tt27a-eval-erc-report",
+  "board_name": "TT27a Fast ADC Companion Evaluation Carrier (Rev1.1)",
+  "bom_total_usd": 71.17,
+  "file_sizes_bytes": {
+    "tt27a_eval_carrier.kicad_sch": 2076,
+    "sheet_power_vref.kicad_sch": 31960,
+    "sheet_vdpwr_vref.kicad_sch": 66803,
+    "sheet_analog_afe.kicad_sch": 27666,
+    "sheet_clocks_host_dut.kicad_sch": 78717,
+    "tt27a_eval_bom.csv": 17202,
+    "tt27a_eval_stackup.json": 5107
+  },
+  "all_files_under_100kib": true,
+  "datasheet_pin_verification_sources": {
+    "Device:R": "Passive 2-pin",
+    "Device:R_Pack02": "Yageo YC162 2x isolated 0603 resistor pair (1-4, 2-3)",
+    "Device:R_Pack04": "Yageo YC124/YC164 4x isolated resistor array (1-8, 2-7, 3-6, 4-5)",
+    "Device:C": "Passive 2-pin MLCC",
+    "Device:C_Polarized": "Polarized Polymer Electrolytic",
+    "Device:Polyfuse": "Bourns MF-MSMF075/24 (mfmsmf.pdf)",
+    "Device:FB": "Murata BLM18PG121SN1D",
+    "Device:D_TVS": "Littelfuse SMBJ5.0A (uni-dir TVS)",
+    "Device:D_Zener": "Diodes Inc BZT52C5V1 (SOD-123)",
+    "Device:LED": "Lite-On LTST-C190 (0603 LED)",
+    "Device:D_BAT54SDW": "Diodes Inc BAT54SDW-7-F SOT-363 dual low-Vf Schottky (bat54sdw.pdf DS30152 p.1: 1=A1,2=C1,3=AC2,4=A2,5=C2,6=AC1)",
+    "Device:Q_PMOS_GSD": "Diodes Inc DMP2035U SOT-23 (dmp2035u.pdf: 1=G, 2=S, 3=D)",
+    "Device:Q_NMOS_GSD": "Onsemi 2N7002LT1G SOT-23 (1=G, 2=S, 3=D)",
+    "Switch:SW_SPST": "C&K PTS810 tactile E-stop",
+    "Connector:Conn_01x02": "2-pin header",
+    "Connector:Conn_01x03": "3-pin SPDT header",
+    "Device:D_ESD_BI": "TI TPD1E10B06DPYR 0402 2-pin +-30kV bidirectional ESD (tpd1e10b06.pdf SLLSEB1G)",
+    "Connector:Conn_Coaxial": "Amphenol 142-0701-851 Edge SMA",
+    "Connector:TestPoint": "Keystone 5015 / 1.2mm SMD test pad (0 paste)",
+    "Connector:USB_C_PWR6": "GCT USB4125-GF-A 6-pin USB-C power-only receptacle w/ 4 oblong shield legs (usb4125.pdf p.1: 3.0A VBUS, A5/B5 CC1/CC2)",
+    "TT27A:TC1_1T": "Mini-Circuits TC1-1T+ AT224-1A 50 Ohm 0.4-500MHz 1:1 CT RF Balun (TC1-1T+.pdf p.2: 1=SEC_DOT,2=CT,3=SEC,4=PRI,6=PRI_DOT; 5 physical leads)",
+    "power:PWR_FLAG": "KiCad 8 native power-rail driver declaration flag (in_bom no, on_board no)",
+    "TT27A:TPS7A2033PDBVR": "TI TPS7A2033PDBVR SOT-23-5 (tps7a20.pdf SBVS338H Fig 4-4: 1=IN,2=GND,3=EN,4=NC,5=OUT)",
+    "TT27A:TPS7A9401DSCR": "TI TPS7A9401DSCR WSON-10-1EP (tps7a94.pdf SBVS336C Fig 5-1 & p.56: I_NR=150uA, EPAD=GND; OUT2 passive per KiCad ERC)",
+    "TT27A:INA228AIDGSR": "TI INA228AIDGSR VSSOP-10 (ina228.pdf SBOS996A Fig 5-1: 1=A1..10=IN+)",
+    "TT27A:REF6225IDGKR": "TI REF6225IDGKR VSSOP-8 (ref6225.pdf SBOS748 Sec 6 & 7.3: 1=VIN,2=EN,3=SS(open),4=FILT,5=OUT_S,6=OUT_F,7=GND_F,8=GND_S)",
+    "TT27A:OPA2320AIDGKR": "TI OPA2320AIDGKR VSSOP-8 Dual 20MHz 0.2pA CMOS RRO (opa320.pdf SBOS513F p.4: 1=OUTA,2=INA-,3=INA+,4=V-,5=INB+,6=INB-,7=OUTB,8=V+)",
+    "TT27A:TMP117AIDRVR": "TI TMP117AIDRVR WSON-6 (tmp117.pdf SNOSD82D Fig 5-1; thermal pad left unsoldered per p.35)",
+    "TT27A:SN74LVC1G08DBVR": "TI SN74LVC1G08DBVR SOT-23-5 (sn74lvc1g08.pdf SCES217AA)",
+    "TT27A:SN74LVC1G17DBVR": "TI SN74LVC1G17DBVR SOT-23-5 (sn74lvc1g17.pdf SCES351Y)",
+    "TT27A:USBLC6_4SC6": "ST USBLC6-4SC6 SOT-23-6 4-ch 15kV air / 8kV contact ESD array (usblc6_4.pdf Fig 1: 1=IO1,2=GND,3=IO2,4=IO3,5=VBUS,6=IO4)",
+    "TT27A:SG210STF_XO": "Epson SG-210STF 83.333MHz Quartz XO 2520 (1=OE,2=GND,3=OUT,4=VCC; <0.5ps rms jitter)",
+    "Connector:J_HOST_MPSSE_2x8": "Keyed 2x8 2.54mm FT232H/MPSSE/RP2040 Host Control Header (straight-through, un-gated in sleep)",
+    "Connector:J_TT27A_DUT_2x14": "TT27a 4x2 Breakout Dock (exact match to rtl/tt_um_tt27a_fast_adc_dig.v & layout/tt27a_top_summary.json)"
+  },
+  "erc": {
+    "component_count": 90,
+    "pwr_flag_count": 4,
+    "total_pins_checked": 325,
+    "net_count": 65,
+    "sexpr_balanced": true,
+    "duplicate_uuids": 0,
+    "duplicate_refdes": 0,
+    "unconnected_pins": [],
+    "single_pin_nets": [],
+    "power_out_short_nets": [],
+    "undriven_power_in_nets": [],
+    "opamp_negative_feedback_pass": true,
+    "opamp_feedback_audit": {
+      "U6_A_VREF": {
+        "out": "VR_BO",
+        "in_n": "VR_FB",
+        "in_p": "VR_DIV",
+        "neg_fb_ok": true
+      },
+      "U6_B_ATEST": {
+        "out": "AT_B",
+        "in_n": "AT_B",
+        "in_p": "UA4",
+        "neg_fb_ok": true
+      }
+    },
+    "open_drain_missing_pullups": [],
+    "vdpwr_por_V": 1.2,
+    "vdpwr_ss_proxy_V": 1.08,
+    "vdpwr_bounded_under_1p32V_pass": true,
+    "missing_decoupled_rails": [],
+    "rtl_dut_pin_parity_pass": true,
+    "all_pass": true
+  },
+  "erc_mutation_tests": {
+    "tests": {
+      "m1_dangling_single_pin_net_caught": true,
+      "m2_duplicate_uuid_caught": true,
+      "m3_missing_open_drain_pullup_caught": true,
+      "m4_swapped_opamp_feedback_caught": true,
+      "m5_unbalanced_sexpr_caught": true,
+      "m6_power_out_short_caught": true,
+      "m7_undriven_power_in_caught": true
+    },
+    "pass": true
+  },
+  "all_pass": true
+}
