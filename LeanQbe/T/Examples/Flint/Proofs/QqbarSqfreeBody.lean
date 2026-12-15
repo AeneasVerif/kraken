@@ -50,6 +50,38 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
 public section
 
+private theorem sq_facs_to_memDom_sep {st : PoolState} {p : BitVec 64} {Fs : List FmpzPoly}
+    {d : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (FacsArrayAt st p Fs d ⋆ R) m) : (MemDom d ⋆ R) m :=
+  sep_mono (fun _ h => facsArrayAt_to_memDom h) hm
+
+private theorem sq_region_to_memDom_sep {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hn : n ≤ 2 ^ 64) (hm : (region p n ⋆ R) m) : (MemDom (inRange p n) ⋆ R) m :=
+  sep_mono (fun _ h => region_to_memDom hn h) hm
+
+private theorem sq_reg24_to_memDom {p : BitVec 64} {n : Nat} {d : BitVec 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64} (hn : n < 2 ^ 58) (hd : d = inRange p (24 * n))
+    (hm : (region p (24 * n) ⋆ R) m) : (MemDom d ⋆ R) m :=
+  sep_mono (fun _ h => by rw [hd]; exact region_to_memDom (by omega) h) hm
+
+private theorem sq_region_to_array64_sep {p : BitVec 64} {n : Nat} {R : Mem 64 → Prop}
+    {m : Mem 64} (hn : 8 * n ≤ 2 ^ 64) (hm : (region p (8 * n) ⋆ R) m) :
+    ∃ ws : List (BitVec 64), ws.length = n ∧ (array64 p ws ⋆ R) m := by
+  obtain ⟨m1, m2, hu, hd, hReg, hR⟩ := sep_iff.mp hm
+  obtain ⟨ws, hl, ha⟩ := region_to_array64 n hn hReg
+  exact ⟨ws, hl, sep_iff.mpr ⟨m1, m2, hu, hd, ha, hR⟩⟩
+
+private theorem sq_withDom_at_to_slot {st : PoolState} {p : BitVec 64} {P : FmpzPoly} {al : Nat}
+    {d : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (WithDom (FmpzPolyAtCap st p P al) d ⋆ R) m) :
+    (WithDom (FmpzPolySlotCap p al) d ⋆ R) m :=
+  withDom_mono_pred (fun _ h => fmpzPolyAtCap_to_slotCap h) hm
+
+private theorem sq_facs_tail_memDom_assoc {d6 dFs dTail : BitVec 64 → Prop} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (MemDom (fun k => d6 k ∨ (dFs k ∨ dTail k)) ⋆ R) m) :
+    (MemDom (fun k => (d6 k ∨ dFs k) ∨ dTail k) ⋆ R) m :=
+  sep_mono (fun _ h k => by rw [h k]; exact or_assoc.symm) hm
+
 /-! ## 1. CPS Call Wrappers (Zero-Realloc Arena Discipline + Clean Framing) -/
 
 theorem sq_call_deriv_wp {rs : List Ty} {Γ : Env}
@@ -74,20 +106,20 @@ theorem sq_call_deriv_wp {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (0#64, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "fmpz_poly_derivative"
       (Arg.var polyPtr, Arg.var dstPtr, Arg.var pPtr, ()) k) m := by
-  have hne : dstPtr ≠ pPtr := sq_slot_at_ne (m := m) (by framecalc using hm)
+  have hne : dstPtr ≠ pPtr := sq_slot_at_ne (m := m) (fperm% hm)
   refine wp_call_spec hDeriv ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, arenaPtr, st, ar, P, allocD, allocP, dD, dP, R, hwf, hwfAr,
-    by unfold FmpzPolyUnaryCapPre; simp only [hne, ↓reduceIte]; framecalc using hm,
+    by unfold FmpzPolyUnaryCapPre; simp only [hne, ↓reduceIte]; exact fperm% hm,
     fun rc st' ar' alloc' d' m' _ hwf' hExt' _ _ _ hNoRe =>
       ⟨fun h1 hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hm'
     simp only [hne, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk st' m' hwf' hExt' (by framecalc using hm')
+    exact hOk st' m' hwf' hExt' (fperm% hm')
   · subst h0; unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hm'
     simp only [hne, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail st' m' hwf' hExt' (by framecalc using hm')
+    exact hFail st' m' hwf' hExt' (fperm% hm')
 
 theorem sq_call_gcd_wp {rs : List Ty} {Γ : Env}
     (hGcd : Γ.Has "fmpz_poly_gcd" fmpzPolyGcdCapSpec)
@@ -117,22 +149,22 @@ theorem sq_call_gcd_wp {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (0#64, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "fmpz_poly_gcd"
       (Arg.var polyPtr, Arg.var dstPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
-  obtain ⟨h1, h2, h3, hBin⟩ := q_factor_binCapPre_disj (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hBin⟩ := q_factor_binCapPre_disj (fperm% hm :
     (WithDom (FmpzPolySlotCap dstPtr allocD) dD ⋆ WithDom (FmpzPolyAtCap st aPtr A allocA) dA ⋆
      WithDom (FmpzPolyAtCap st bPtr B allocB) dB ⋆ _) m)
   refine wp_call_spec hGcd ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, arenaPtr, st, ar, A, B, allocD, allocA, allocB, dD, dA, dB, R, hwf, hwfAr,
-    by framecalc using hBin,
+    fperm% hBin,
     fun rc st' ar' alloc' d' m' _ hwf' hExt' _ _ _ hNoRe =>
       ⟨fun h1G G hG hm' => ?_, fun h0G hm' => ?_⟩⟩
   · subst h1G; unfold FmpzPolyBinCapPost FmpzPolyBinCapRest at hm'
     simp only [h1, h2, h3, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk st' G m' hwf' hExt' hG (by framecalc using hm')
+    exact hOk st' G m' hwf' hExt' hG (fperm% hm')
   · subst h0G; unfold FmpzPolyBinCapFail FmpzPolyBinCapRest at hm'
     simp only [h1, h2, h3, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail st' m' hwf' hExt' (by framecalc using hm')
+    exact hFail st' m' hwf' hExt' (fperm% hm')
 
 theorem sq_call_prim_wp {rs : List Ty} {Γ : Env}
     (hPrim : Γ.Has "fmpz_poly_primitive_part" fmpzPolyPrimitivePartCapSpec)
@@ -152,21 +184,21 @@ theorem sq_call_prim_wp {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (0#64, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "fmpz_poly_primitive_part"
       (Arg.var polyPtr, Arg.var pPtr, Arg.var pPtr, ()) k) m := by
-  have hPLe : P.length ≤ allocP := (q_sq_poly_info (by framecalc using hm :
+  have hPLe : P.length ≤ allocP := (q_sq_poly_info (fperm% hm :
     (WithDom (FmpzPolyAtCap st pPtr P allocP) dP ⋆ _) m)).2.1
   refine wp_call_spec hPrim ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, arenaPtr, st, ar, P, allocP, allocP, dP, dP, R, hwf, hwfAr,
-    by unfold FmpzPolyUnaryCapPre; simp only [↓reduceIte]; framecalc using hm,
+    by unfold FmpzPolyUnaryCapPre; simp only [↓reduceIte]; exact fperm% hm,
     fun rc st' ar' alloc' d' m' _ hwf' hExt' _ _ _ hNoRe =>
       ⟨fun h1 hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hm'
     simp only [↓reduceIte] at hm'
     have hnr := hNoRe hPLe; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk st' m' hwf' hExt' (by framecalc using hm')
+    exact hOk st' m' hwf' hExt' (fperm% hm')
   · subst h0; unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hm'
     simp only [↓reduceIte] at hm'
     have hnr := hNoRe hPLe; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail st' m' hwf' hExt' (by framecalc using hm')
+    exact hFail st' m' hwf' hExt' (fperm% hm')
 
 theorem sq_call_divex_disj_wp {rs : List Ty} {Γ : Env}
     (hDivex : Γ.Has "fmpz_poly_divexact" fmpzPolyDivexactCapSpec)
@@ -195,22 +227,22 @@ theorem sq_call_divex_disj_wp {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (0#64, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "fmpz_poly_divexact"
       (Arg.var polyPtr, Arg.var dstPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
-  obtain ⟨h1, h2, h3, hBin⟩ := q_factor_binCapPre_disj (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hBin⟩ := q_factor_binCapPre_disj (fperm% hm :
     (WithDom (FmpzPolySlotCap dstPtr allocD) dD ⋆ WithDom (FmpzPolyAtCap st aPtr A allocA) dA ⋆
      WithDom (FmpzPolyAtCap st bPtr B allocB) dB ⋆ _) m)
   refine wp_call_spec hDivex ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, arenaPtr, st, ar, A, B, allocD, allocA, allocB, dD, dA, dB, R, hwf, hwfAr,
-    by framecalc using hBin,
+    fperm% hBin,
     fun rc st' ar' alloc' d' m' _ hwf' hExt' _ _ _ hNoRe =>
       ⟨fun h1D Qp hBne hMul hm' => ?_, fun h0D hm' => ?_⟩⟩
   · subst h1D; unfold FmpzPolyBinCapPost FmpzPolyBinCapRest at hm'
     simp only [h1, h2, h3, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk st' Qp m' hwf' hExt' hBne hMul (by framecalc using hm')
+    exact hOk st' Qp m' hwf' hExt' hBne hMul (fperm% hm')
   · subst h0D; unfold FmpzPolyBinCapFail FmpzPolyBinCapRest at hm'
     simp only [h1, h2, h3, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail st' m' hwf' hExt' (by framecalc using hm')
+    exact hFail st' m' hwf' hExt' (fperm% hm')
 
 theorem sq_call_divex_inplace_wp {rs : List Ty} {Γ : Env}
     (hDivex : Γ.Has "fmpz_poly_divexact" fmpzPolyDivexactCapSpec)
@@ -238,17 +270,17 @@ theorem sq_call_divex_inplace_wp {rs : List Ty} {Γ : Env}
       (Arg.var polyPtr, Arg.var aPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
   refine wp_call_spec hDivex ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, arenaPtr, st, ar, A, B, allocA, allocA, allocB, dA, dA, dB, R, hwf, hwfAr,
-    by unfold FmpzPolyBinCapPre; simp only [↓reduceIte, hne]; framecalc using hm,
+    by unfold FmpzPolyBinCapPre; simp only [↓reduceIte, hne]; exact fperm% hm,
     fun rc st' ar' alloc' d' m' _ hwf' hExt' _ _ _ hNoRe =>
       ⟨fun h1D Qp hBne hMul hm' => ?_, fun h0D hm' => ?_⟩⟩
   · subst h1D; unfold FmpzPolyBinCapPost FmpzPolyBinCapRest at hm'
     simp only [↓reduceIte, hne] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk st' Qp m' hwf' hExt' hBne hMul (by framecalc using hm')
+    exact hOk st' Qp m' hwf' hExt' hBne hMul (fperm% hm')
   · subst h0D; unfold FmpzPolyBinCapFail FmpzPolyBinCapRest at hm'
     simp only [↓reduceIte, hne] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail st' m' hwf' hExt' (by framecalc using hm')
+    exact hFail st' m' hwf' hExt' (fperm% hm')
 
 theorem sq_call_set_wp {rs : List Ty} {Γ : Env}
     (hSet : Γ.Has "fmpz_poly_set" fmpzPolySetCapSpec)
@@ -272,19 +304,19 @@ theorem sq_call_set_wp {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (0#64, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "fmpz_poly_set"
       (Arg.var arenaPtr, Arg.var dstPtr, Arg.var srcPtr, ()) k) m := by
-  have hne : dstPtr ≠ srcPtr := sq_slot_at_ne (m := m) (by framecalc using hm)
+  have hne : dstPtr ≠ srcPtr := sq_slot_at_ne (m := m) (fperm% hm)
   refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
   refine ⟨st, ar, A, allocD, allocA, dD, dA, R, hwf, hwfAr,
-    by unfold FmpzPolyUnaryCapPre; simp only [hne, ↓reduceIte]; framecalc using hm,
+    by unfold FmpzPolyUnaryCapPre; simp only [hne, ↓reduceIte]; exact fperm% hm,
     fun rc ar' alloc' d' m' _ _ _ _ hNoRe => ⟨fun h1 hm' => ?_, fun h0 hm' => ?_⟩⟩
   · subst h1; unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hm'
     simp only [hne, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hOk m' (by framecalc using hm')
+    exact hOk m' (fperm% hm')
   · subst h0; unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hm'
     simp only [hne, ↓reduceIte] at hm'
     have hnr := hNoRe hfit; rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
-    exact hFail m' (by framecalc using hm')
+    exact hFail m' (fperm% hm')
 
 /-- Bundles the live working memory inside the Musser / selection loops so monotonicity and
 framing across every `PoolState.Extends` step is a single 1-line lemma! -/
@@ -322,22 +354,8 @@ theorem sqLoopMem_mono_polys {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zP
     SqLoopMem ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr gPtr radPtr wPtr yPtr fkPtr
       facsPtr scrCap pAlloc PLen st' ar P Rad WL GL Fs vz dP' dDp dG dRad dW dY dFk dFs dRet
       OutRest R m := by
-  have h1 := sep_mono (P' := WithDom (FmpzPolyAtCap st' gPtr GL PLen) dG)
-    (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt h) (by framecalc using hm :
-      (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) m)
-  have h2 := sep_mono (P' := WithDom (FmpzPolyAtCap st' radPtr Rad PLen) dRad)
-    (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt h) (by framecalc using h1 :
-      (WithDom (FmpzPolyAtCap st radPtr Rad PLen) dRad ⋆ _) m)
-  have h3 := sep_mono (P' := WithDom (FmpzPolyAtCap st' wPtr WL PLen) dW)
-    (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt h) (by framecalc using h2 :
-      (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) m)
-  have h4 := sep_mono (P' := FacsArrayAt st' facsPtr Fs dFs)
-    (fun _ h => facsArrayAt_mono hExt h) (by framecalc using h3 :
-      (FacsArrayAt st facsPtr Fs dFs ⋆ _) m)
-  have h5 := sep_mono (P' := WithDom (FmpzPolyAtCap st' pPtr P pAlloc) dP')
-    (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt h) (by framecalc using h4 :
-      (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) m)
-  unfold SqLoopMem; framecalc using h5
+  fsep_apply! [q_fmpzPolyAtCap_withDom_mono hExt, facsArrayAt_mono hExt] at hm
+  exact fperm% [SqLoopMem] hm
 
 @[expose] def SqOutRest (outPtr pPtr : BitVec 64) (allocOut : Nat) (dOut : BitVec 64 → Prop) :
     Mem 64 → Prop :=
@@ -379,35 +397,24 @@ theorem sq_commit_fac_idx_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr outPt
        MemDom dRest ⋆ MemDom ar.retired ⋆ AcbAt st zPtr vz ⋆ R) m := by
   unfold SqLoopMem at hm
   obtain ⟨dPre, dK, dSuf, hdFs, hmSp⟩ := facsArrayAt_split_at_sep hidx
-    (by framecalc using hm : (FacsArrayAt st facsPtr Fs dFs ⋆ _) m)
-  have hgD := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmSp :
-    (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) m)
-  have hrD := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hgD :
-    (WithDom (FmpzPolyAtCap st radPtr Rad PLen) dRad ⋆ _) m)
-  have hwD := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hrD :
-    (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) m)
-  have hyD := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hwD :
-    (WithDom (FmpzPolySlotCap yPtr PLen) dY ⋆ _) m)
-  have hfkD := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hyD :
-    (WithDom (FmpzPolySlotCap fkPtr PLen) dFk ⋆ _) m)
-  have dm6 := sq_memDom_merge6 (by framecalc using hfkD :
-    (MemDom dDp ⋆ MemDom dG ⋆ MemDom dRad ⋆ MemDom dW ⋆ MemDom dY ⋆ MemDom dFk ⋆ _) m)
-  have hPreD := sep_mono (P' := MemDom dPre) (fun _ h => facsArrayAt_to_memDom h)
-    (by framecalc using dm6 : (FacsArrayAt st facsPtr (Fs.take idx) dPre ⋆ _) m)
-  have hSufD := sep_mono (P' := MemDom dSuf) (fun _ h => facsArrayAt_to_memDom h)
-    (by framecalc using hPreD : (FacsArrayAt st _ (Fs.drop (idx + 1)) dSuf ⋆ _) m)
-  have hTailD := sep_mono
-    (P' := MemDom (inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length))
-      (24 * (PLen - Fs.length))))
-    (fun _ h => region_to_memDom (by omega) h)
-    (by framecalc using hSufD : (region (facsPtr + _) _ ⋆ _) m)
-  have dmA := q_factor_memDom_merge (by framecalc using hTailD : (MemDom _ ⋆ MemDom dPre ⋆ _) m)
-  have dmB := q_factor_memDom_merge (by framecalc using dmA : (MemDom _ ⋆ MemDom dSuf ⋆ _) m)
-  have dmC := q_factor_memDom_merge (by framecalc using dmB : (MemDom _ ⋆ MemDom _ ⋆ _) m)
-  have hPre := sq_outRest_repack (by framecalc using dmC :
-    (WithDom (FmpzPolyAtCap st pPtr P (if outPtr = pPtr then allocOut else allocP))
-      (if outPtr = pPtr then dOut else dP) ⋆ SqOutRest outPtr pPtr allocOut dOut ⋆ _) m)
-  exact ⟨dK, _, sq_cov_fac_idx_split hcov hdFs, by framecalc using hPre⟩
+    (fperm% hm : (FacsArrayAt st facsPtr Fs dFs ⋆ _) m)
+  have hTailLe : 24 * (PLen - Fs.length) ≤ 2 ^ 64 := by omega
+  let d6 : BitVec 64 → Prop := fun k => ((((dDp k ∨ dG k) ∨ dRad k) ∨ dW k) ∨ dY k) ∨ dFk k
+  fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+    q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+    q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+    sq_memDom_merge6 (d1 := dDp) (d2 := dG) (d3 := dRad) (d4 := dW) (d5 := dY) (d6 := dFk),
+    sq_facs_to_memDom_sep (d := dPre),
+    sq_facs_to_memDom_sep (d := dSuf),
+    sq_region_to_memDom_sep (p := facsPtr + BitVec.ofNat 64 (24 * Fs.length)) hTailLe,
+    q_factor_memDom_merge (d1 := d6) (d2 := dPre),
+    q_factor_memDom_merge (d2 := dSuf),
+    q_factor_memDom_merge (d2 := inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length))
+      (24 * (PLen - Fs.length))),
+    sq_outRest_repack (outPtr := outPtr) (pPtr := pPtr)] at hmSp
+  exact ⟨dK, _, sq_cov_fac_idx_split hcov hdFs, fperm% hmSp⟩
 
 theorem sq_commit_rad_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr outPtr pPtr
     zPtr gPtr radPtr wPtr yPtr fkPtr facsPtr : BitVec 64} {scrCap allocOut allocP PLen : Nat}
@@ -429,24 +436,18 @@ theorem sq_commit_rad_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr outPtr pP
        WithDom (FmpzPolyAtCap st radPtr Rad PLen) dRad ⋆
        MemDom dRest ⋆ MemDom ar.retired ⋆ AcbAt st zPtr vz ⋆ R) m := by
   unfold SqLoopMem at hm
-  have hgD := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hm :
-    (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) m)
-  have hwD := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hgD :
-    (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) m)
-  have hyD := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hwD :
-    (WithDom (FmpzPolySlotCap yPtr PLen) dY ⋆ _) m)
-  have hfkD := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hyD :
-    (WithDom (FmpzPolySlotCap fkPtr PLen) dFk ⋆ _) m)
-  have hft := sq_merge_facs_tail_memDom (by omega) hFsLe (by framecalc using hfkD :
-    (FacsArrayAt st facsPtr Fs dFs ⋆ region (facsPtr + _) _ ⋆ _) m)
-  have m1 := q_factor_memDom_merge (by framecalc using hft : (MemDom dDp ⋆ MemDom dG ⋆ _) m)
-  have m2 := q_factor_memDom_merge (by framecalc using m1 : (MemDom _ ⋆ MemDom dW ⋆ _) m)
-  have m3 := q_factor_memDom_merge (by framecalc using m2 : (MemDom _ ⋆ MemDom dY ⋆ _) m)
-  have m4 := q_factor_memDom_merge (by framecalc using m3 : (MemDom _ ⋆ MemDom dFk ⋆ _) m)
-  have m5 := q_factor_memDom_merge (by framecalc using m4 : (MemDom _ ⋆ MemDom _ ⋆ _) m)
-  have hPre := sq_outRest_repack (by framecalc using m5 :
-    (WithDom (FmpzPolyAtCap st pPtr P (if outPtr = pPtr then allocOut else allocP))
-      (if outPtr = pPtr then dOut else dP) ⋆ SqOutRest outPtr pPtr allocOut dOut ⋆ _) m)
+  have h24Lt : 24 * PLen < 2 ^ 64 := by omega
+  fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+    q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+    sq_merge_facs_tail_memDom h24Lt hFsLe,
+    q_factor_memDom_merge (d1 := dDp) (d2 := dG),
+    q_factor_memDom_merge (d2 := dW), q_factor_memDom_merge (d2 := dY),
+    q_factor_memDom_merge (d2 := dFk),
+    q_factor_memDom_merge (d2 := fun k => dFs k ∨
+      inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (PLen - Fs.length)) k),
+    sq_outRest_repack (outPtr := outPtr) (pPtr := pPtr)] at hm
   have hcov' : ∀ k, (((((((dDp k ∨ dG k) ∨ dRad k) ∨ dW k) ∨ dY k) ∨ dFk k) ∨
       (dFs k ∨ inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length))
         (24 * (PLen - Fs.length)) k)) ∨ arB.retired k) ↔
@@ -456,7 +457,7 @@ theorem sq_commit_rad_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr outPtr pP
       exact Or.inl (Or.inl (Or.inr hF)); exact Or.inl (Or.inr hT); exact Or.inr hR
     · rintro (((h6 | hF) | hT) | hR); exact Or.inl (Or.inl h6)
       exact Or.inl (Or.inr (Or.inl hF)); exact Or.inl (Or.inr (Or.inr hT)); exact Or.inr hR
-  exact ⟨_, sq_cov_rad_split hcov', by framecalc using hPre⟩
+  exact ⟨_, sq_cov_rad_split hcov', fperm% hm⟩
 
 theorem sq_call_eval_fac_wp {rs : List Ty} {Γ : Env}
     (hEval : Γ.Has "qqbar_eval_poly_acb" qqbarEvalPolyAcbFullSpec)
@@ -488,69 +489,22 @@ theorem sq_call_eval_fac_wp {rs : List Ty} {Γ : Env}
         by
   unfold SqLoopMem at hm
   obtain ⟨dPre, dK, dSuf, hdFs, hmSp⟩ := facsArrayAt_split_at_sep hki
-    (by framecalc using hm : (FacsArrayAt st facsPtr Fs dFs ⋆ _) m)
-  have haK := qqbarCtxPtrs_to_arbCtx (m := m) (by framecalc using hmSp :
-    (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr st arB (scrPtr + 80#64) (scrCap - 80) ⋆ _) m)
+    (fperm% hm : (FacsArrayAt st facsPtr Fs dFs ⋆ _) m)
+  fsep_apply [qqbarCtxPtrs_to_arbCtx] at hmSp
   refine wp_call_spec hEval ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 80#64, scrCap - 80, st, Fs[kIdx]'hki, (Fs[kIdx]'hki).length, dK,
-    vz, _, hwf, by rw [hevEq, haddr]; framecalc using haK,
+    vz, _, hwf, by rw [hevEq, haddr]; exact fperm% hmSp,
     fun rcE stE vEv mE _ hwfE hExtE => ⟨fun h1E hEvCn hmE => ?_, fun h0E hmE => ?_⟩⟩
   · subst h1E; rw [hevEq, haddr] at hmE
-    have hctxE := q_factor_qqbarCtx_of_arbCtx (m := mE) (by framecalc using hmE)
-    have hp1 := sep_mono (P' := FacsArrayAt stE facsPtr (Fs.take kIdx) dPre)
-      (fun _ h => facsArrayAt_mono hExtE h) (by framecalc using hctxE :
-        (FacsArrayAt st facsPtr _ dPre ⋆ _) mE)
-    have hp2 := sep_mono (P' := FacsArrayAt stE (facsPtr + BitVec.ofNat 64 (24 * (kIdx + 1)))
-      (Fs.drop (kIdx + 1)) dSuf) (fun _ h => facsArrayAt_mono hExtE h)
-      (by framecalc using hp1 : (FacsArrayAt st _ _ dSuf ⋆ _) mE)
-    have hFj := sep_mono (P' := FacsArrayAt stE facsPtr Fs dFs)
-      (fun _ h => facsArrayAt_join_at hki hdFs h) (by framecalc using hp2 :
-        ((FacsArrayAt stE facsPtr (Fs.take kIdx) dPre ⋆
-          WithDom (FmpzPolyAtCap stE (facsPtr + BitVec.ofNat 64 (24 * kIdx))
-            (Fs[kIdx]'hki) (Fs[kIdx]'hki).length) dK ⋆
-          FacsArrayAt stE (facsPtr + BitVec.ofNat 64 (24 * (kIdx + 1)))
-            (Fs.drop (kIdx + 1)) dSuf) ⋆ _) mE)
-    have h1 := sep_mono (P' := WithDom (FmpzPolyAtCap stE gPtr GL PLen) dG)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using hFj :
-        (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) mE)
-    have h2 := sep_mono (P' := WithDom (FmpzPolyAtCap stE radPtr Rad PLen) dRad)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h1 :
-        (WithDom (FmpzPolyAtCap st radPtr Rad PLen) dRad ⋆ _) mE)
-    have h3 := sep_mono (P' := WithDom (FmpzPolyAtCap stE wPtr WL PLen) dW)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h2 :
-        (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) mE)
-    have h4 := sep_mono (P' := WithDom (FmpzPolyAtCap stE pPtr P pAlloc) dP')
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h3 :
-        (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) mE)
-    exact hOk stE vEv mE hwfE hExtE hEvCn (by unfold SqLoopMem; framecalc using h4)
+    fsep_apply! [q_factor_qqbarCtx_of_arbCtx, facsArrayAt_mono hExtE,
+      q_fmpzPolyAtCap_withDom_mono hExtE] at hmE
+    fsep_apply [facsArrayAt_join_at hki hdFs] at hmE
+    exact hOk stE vEv mE hwfE hExtE hEvCn (fperm% [SqLoopMem] hmE)
   · subst h0E; rw [hevEq, haddr] at hmE
-    have hctxE := q_factor_qqbarCtx_of_arbCtx (m := mE) (by framecalc using hmE)
-    have hp1 := sep_mono (P' := FacsArrayAt stE facsPtr (Fs.take kIdx) dPre)
-      (fun _ h => facsArrayAt_mono hExtE h) (by framecalc using hctxE :
-        (FacsArrayAt st facsPtr _ dPre ⋆ _) mE)
-    have hp2 := sep_mono (P' := FacsArrayAt stE (facsPtr + BitVec.ofNat 64 (24 * (kIdx + 1)))
-      (Fs.drop (kIdx + 1)) dSuf) (fun _ h => facsArrayAt_mono hExtE h)
-      (by framecalc using hp1 : (FacsArrayAt st _ _ dSuf ⋆ _) mE)
-    have hFj := sep_mono (P' := FacsArrayAt stE facsPtr Fs dFs)
-      (fun _ h => facsArrayAt_join_at hki hdFs h) (by framecalc using hp2 :
-        ((FacsArrayAt stE facsPtr (Fs.take kIdx) dPre ⋆
-          WithDom (FmpzPolyAtCap stE (facsPtr + BitVec.ofNat 64 (24 * kIdx))
-            (Fs[kIdx]'hki) (Fs[kIdx]'hki).length) dK ⋆
-          FacsArrayAt stE (facsPtr + BitVec.ofNat 64 (24 * (kIdx + 1)))
-            (Fs.drop (kIdx + 1)) dSuf) ⋆ _) mE)
-    have h1 := sep_mono (P' := WithDom (FmpzPolyAtCap stE gPtr GL PLen) dG)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using hFj :
-        (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) mE)
-    have h2 := sep_mono (P' := WithDom (FmpzPolyAtCap stE radPtr Rad PLen) dRad)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h1 :
-        (WithDom (FmpzPolyAtCap st radPtr Rad PLen) dRad ⋆ _) mE)
-    have h3 := sep_mono (P' := WithDom (FmpzPolyAtCap stE wPtr WL PLen) dW)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h2 :
-        (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) mE)
-    have h4 := sep_mono (P' := WithDom (FmpzPolyAtCap stE pPtr P pAlloc) dP')
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtE h) (by framecalc using h3 :
-        (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) mE)
-    exact hFail stE mE hwfE hExtE (by unfold SqLoopMem; framecalc using h4)
+    fsep_apply! [q_factor_qqbarCtx_of_arbCtx, facsArrayAt_mono hExtE,
+      q_fmpzPolyAtCap_withDom_mono hExtE] at hmE
+    fsep_apply [facsArrayAt_join_at hki hdFs] at hmE
+    exact hFail stE mE hwfE hExtE (fperm% [SqLoopMem] hmE)
 
 theorem sq_call_refine_rad_wp {rs : List Ty} {Γ : Env}
     (hRefine : Γ.Has "qqbar_refine_enclosure" qqbarRefineEnclosurePresZSpec)
@@ -581,42 +535,19 @@ theorem sq_call_refine_rad_wp {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "qqbar_refine_enclosure"
       (Arg.var arbPtr, Arg.var zPtr, Arg.var radPtr, Arg.var prec, ()) k) m := by
   unfold SqLoopMem at hm
-  have haK := qqbarCtxPtrs_to_arbCtx (m := m) (by framecalc using hm :
-    (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr st arB (scrPtr + 80#64) (scrCap - 80) ⋆ _) m)
+  fsep_apply [qqbarCtxPtrs_to_arbCtx] at hm
   refine wp_call_spec hRefine ?_; dsimp only [vals, Arg.val]
   refine ⟨poolPtr, scrPtr + 80#64, scrCap - 80, st, Rad, PLen, dRad, vz, z0, _, hwf,
-    hRadNe, hRadRt, hCn, hUn, by framecalc using haK,
+    hRadNe, hRadRt, hCn, hUn, fperm% hm,
     fun rcR stR vzR mR _ hwfR hExtR => ⟨fun h1R hCnR hUnR hmR => ?_, fun h0R hmR => ?_⟩⟩
   · subst h1R
-    have hctxR := q_factor_qqbarCtx_of_arbCtx (m := mR) (by framecalc using hmR)
-    have h1 := sep_mono (P' := WithDom (FmpzPolyAtCap stR gPtr GL PLen) dG)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using hctxR :
-        (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) mR)
-    have h2 := sep_mono (P' := WithDom (FmpzPolyAtCap stR wPtr WL PLen) dW)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using h1 :
-        (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) mR)
-    have h3 := sep_mono (P' := FacsArrayAt stR facsPtr Fs dFs)
-      (fun _ h => facsArrayAt_mono hExtR h) (by framecalc using h2 :
-        (FacsArrayAt st facsPtr Fs dFs ⋆ _) mR)
-    have h4 := sep_mono (P' := WithDom (FmpzPolyAtCap stR pPtr P pAlloc) dP')
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using h3 :
-        (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) mR)
-    exact hOk stR vzR mR hwfR hExtR hCnR hUnR (by unfold SqLoopMem; framecalc using h4)
+    fsep_apply! [q_factor_qqbarCtx_of_arbCtx, q_fmpzPolyAtCap_withDom_mono hExtR,
+      facsArrayAt_mono hExtR] at hmR
+    exact hOk stR vzR mR hwfR hExtR hCnR hUnR (fperm% [SqLoopMem] hmR)
   · subst h0R; simp only [hRad3, ↓reduceIte] at hmR
-    have hctxR := q_factor_qqbarCtx_of_arbCtx (m := mR) (by framecalc using hmR)
-    have h1 := sep_mono (P' := WithDom (FmpzPolyAtCap stR gPtr GL PLen) dG)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using hctxR :
-        (WithDom (FmpzPolyAtCap st gPtr GL PLen) dG ⋆ _) mR)
-    have h2 := sep_mono (P' := WithDom (FmpzPolyAtCap stR wPtr WL PLen) dW)
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using h1 :
-        (WithDom (FmpzPolyAtCap st wPtr WL PLen) dW ⋆ _) mR)
-    have h3 := sep_mono (P' := FacsArrayAt stR facsPtr Fs dFs)
-      (fun _ h => facsArrayAt_mono hExtR h) (by framecalc using h2 :
-        (FacsArrayAt st facsPtr Fs dFs ⋆ _) mR)
-    have h4 := sep_mono (P' := WithDom (FmpzPolyAtCap stR pPtr P pAlloc) dP')
-      (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtR h) (by framecalc using h3 :
-        (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) mR)
-    exact hFail stR mR hwfR hExtR (by unfold SqLoopMem; framecalc using h4)
+    fsep_apply! [q_factor_qqbarCtx_of_arbCtx, q_fmpzPolyAtCap_withDom_mono hExtR,
+      facsArrayAt_mono hExtR] at hmR
+    exact hFail stR mR hwfR hExtR (fperm% [SqLoopMem] hmR)
 
 /-! ## 2. Fn 41: `qqbar_select_sqfree_factor` -/
 
@@ -684,133 +615,66 @@ theorem sq_init_rad_wp {rs : List Ty} {Γ : Env}
              Expr.jnz (Arg.var c3.fst) eFail eOk))) m := by
   let G := zPolyPrimitivePart G0
   have hP1 : 1 ≤ P.length := List.length_pos_iff.mpr hPne
-  refine sq_call_divex_disj_wp hDivex hwf hwfAr7 (by framecalc using hm) (by split <;> omega)
+  refine sq_call_divex_disj_wp hDivex hwf hwfAr7 (fperm% hm) (by split <;> omega)
     (fun st4 Rad0 m11 hwf4 hExt4 _ hMulRad hm11 => ?_)
     (fun st4 m11 hwf4 hExt4 hm11 => ?_)
-  · dsimp only; fbranch hr0Z hr0Nz; · exact absurd hr0Z (by decide)
-    have hR0n := (q_sq_poly_info (by framecalc using hm11 :
+  · dsimp only; fguard_ok (fun h => absurd h (by decide))
+    have hR0n := (q_sq_poly_info (fperm% hm11 :
       (WithDom (FmpzPolyAtCap st4 radPtr Rad0 P.length) dRad0 ⋆ _) m11)).1
-    refine sq_call_prim_wp hPrimPart hwf4 hwfAr7 (by framecalc using hm11)
+    refine sq_call_prim_wp hPrimPart hwf4 hwfAr7 (fperm% hm11)
       (fun st5 m12 hwf5 hExt5 hm12 => ?_) (fun st5 m12 hwf5 hExt5 hm12 => ?_)
-    · dsimp only; fbranch hrp0Z hrp0Nz; · exact absurd hrp0Z (by decide)
+    · dsimp only; fguard_ok (fun h => absurd h (by decide))
       have hExt45 := PoolState.Extends.trans hExt4 hExt5
       let Rad := zPolyPrimitivePart Rad0
       obtain ⟨hGne, hGnorm, hGlenLe, hRadNe, hRadNorm, hRadLenLe, hRadRootIff⟩ :=
         sq_rad_root_iff hPnorm hPne hG0 hR0n hMulRad
-      refine sq_call_set_wp hSet hwf5 hwfAr7
-        (by unfold FlintPolyCtxPtrs at hm12; framecalc using hm12) hRadLenLe
+      refine sq_call_set_wp hSet hwf5 hwfAr7 (fperm% [FlintPolyCtxPtrs] hm12) hRadLenLe
         (fun m13 hm13 => ?_) (fun m13 hm13 => ?_)
-      · dsimp only; fbranch hs0Z hs0Nz; · exact absurd hs0Z (by decide)
-        have hp := sep_mono (P' := WithDom (FmpzPolyAtCap st5 pPtr P pAlloc) dP')
-          (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt5 h)
-          (by framecalc using hm13 : (WithDom (FmpzPolyAtCap st4 pPtr P pAlloc) dP' ⋆ _) m13)
-        have hg := sep_mono (P' := WithDom (FmpzPolyAtCap st5 gPtr G P.length) dG0)
-          (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt5 h)
-          (by framecalc using hp : (WithDom (FmpzPolyAtCap st4 gPtr G P.length) dG0 ⋆ _) m13)
-        have hz := sep_mono (P' := AcbAt st5 zPtr vz) (fun _ h => q_acbAt_mono hExt45 h)
-          (by framecalc using hg : (AcbAt st zPtr vz ⋆ _) m13)
-        have hctx := qqbarCtxPtrs_pack (m := m13) hcap58 hscrPos hscrFit (by framecalc using hz)
+      · dsimp only; fguard_ok (fun h => absurd h (by decide))
+        fsep_apply! [q_fmpzPolyAtCap_withDom_mono hExt5, q_acbAt_mono hExt45,
+          qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+            hcap58 hscrPos hscrFit] at hm13
         exact hOk st5 Rad m13 hwf5 hExt45 hGne hGnorm hGlenLe hRadNe hRadNorm hRadLenLe
-          hRadRootIff (by framecalc using hctx)
-      · dsimp only; fbranch hs0Z hs0Nz
-        · have d2 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hm13 :
-              (WithDom (FmpzPolyAtCap st4 gPtr G P.length) dG0 ⋆ _) m13)
-          have d3 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-              (WithDom (FmpzPolyAtCap st5 radPtr Rad P.length) dRad0 ⋆ _) m13)
-          have d4 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d3 :
-              (WithDom (FmpzPolySlotCap wPtr P.length) dW0 ⋆ _) m13)
-          have d5 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-              (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) m13)
-          have d6 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-              (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) m13)
-          have d7 := sep_mono (P' := MemDom dFacs0) (fun _ h => by
-            rw [hdFacsEq];
-            exact region_to_memDom (by omega) h) (by framecalc using d6 :
-              (region facsPtr (24 * P.length) ⋆ _) m13)
-          have hp :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap st5 pPtr P pAlloc) dP') (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExt5 h) (by framecalc using d7 :
-                (WithDom (FmpzPolyAtCap st4 pPtr P pAlloc) dP' ⋆ _) m13)
-          have dm6 :=
-            sq_memDom_merge6 (by framecalc using hp :
-              (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆
-                _) m13)
-          have dm7 :=
-            q_factor_memDom_merge (by framecalc using dm6 : (MemDom _ ⋆ MemDom dFacs0 ⋆ _) m13)
-          have hz := q_acbAt_to_slot_sep (by framecalc using dm7 : (AcbAt st zPtr vz ⋆ _) m13)
-          have hctx := qqbarCtxPtrs_pack (m := m13) hcap58 hscrPos hscrFit (by framecalc using hz)
-          exact hFail st5 m13 hwf5 hExt45 (by framecalc using hctx)
-        · exact absurd rfl hs0Nz
-    · dsimp only; fbranch hrp0Z hrp0Nz
-      · have d2 :=
-          q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hm12 :
-            (WithDom (FmpzPolyAtCap st4 gPtr G P.length) dG0 ⋆ _) m12)
-        have d3 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d2 :
-            (WithDom (FmpzPolySlotCap radPtr P.length) dRad0 ⋆ _) m12)
-        have d4 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d3 :
-            (WithDom (FmpzPolySlotCap wPtr P.length) dW0 ⋆ _) m12)
-        have d5 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-            (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) m12)
-        have d6 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-            (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) m12)
-        have d7 := sep_mono (P' := MemDom dFacs0) (fun _ h => by
-          rw [hdFacsEq];
-          exact region_to_memDom (by omega) h) (by framecalc using d6 :
-            (region facsPtr (24 * P.length) ⋆ _) m12)
-        have hp :=
-          sep_mono (P' := WithDom (FmpzPolyAtCap st5 pPtr P pAlloc) dP') (fun _ h =>
-            q_fmpzPolyAtCap_withDom_mono hExt5 h) (by framecalc using d7 :
-              (WithDom (FmpzPolyAtCap st4 pPtr P pAlloc) dP' ⋆ _) m12)
-        have dm6 :=
-          sq_memDom_merge6 (by framecalc using hp :
-            (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆
-              _) m12)
-        have dm7 :=
-          q_factor_memDom_merge (by framecalc using dm6 : (MemDom _ ⋆ MemDom dFacs0 ⋆ _) m12)
-        have hz := q_acbAt_to_slot_sep (by framecalc using dm7 : (AcbAt st zPtr vz ⋆ _) m12)
-        have hctx :=
-          q_factor_qqbarCtx_of_polyCtx (m := m12) hcap58 hscrPos hscrFit (by framecalc using hz)
-        exact hFail st5 m12 hwf5 (PoolState.Extends.trans hExt4 hExt5) (by framecalc using hctx)
-      · exact absurd rfl hrp0Nz
-  · dsimp only; fbranch hr0Z hr0Nz
-    · have d2 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hm11 :
-          (WithDom (FmpzPolyAtCap st4 gPtr G P.length) dG0 ⋆ _) m11)
-      have d3 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d2 :
-          (WithDom (FmpzPolySlotCap radPtr P.length) dRad0 ⋆ _) m11)
-      have d4 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d3 :
-          (WithDom (FmpzPolySlotCap wPtr P.length) dW0 ⋆ _) m11)
-      have d5 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-          (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) m11)
-      have d6 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-          (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) m11)
-      have d7 := sep_mono (P' := MemDom dFacs0) (fun _ h => by
-        rw [hdFacsEq];
-        exact region_to_memDom (by omega) h) (by framecalc using d6 :
-          (region facsPtr (24 * P.length) ⋆ _) m11)
-      have dm6 :=
-        sq_memDom_merge6 (by framecalc using d7 :
-          (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆ _) m11)
-      have dm7 :=
-        q_factor_memDom_merge (by framecalc using dm6 : (MemDom _ ⋆ MemDom dFacs0 ⋆ _) m11)
-      have hz := q_acbAt_to_slot_sep (by framecalc using dm7 : (AcbAt st zPtr vz ⋆ _) m11)
-      have hctx :=
-        q_factor_qqbarCtx_of_polyCtx (m := m11) hcap58 hscrPos hscrFit (by framecalc using hz)
-      exact hFail st4 m11 hwf4 hExt4 (by framecalc using hctx)
-    · exact absurd rfl hr0Nz
+          hRadRootIff (fperm% hm13)
+      · dsimp only; fguard_split _, _ =>
+          fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+            q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+            q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+            q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+            sq_reg24_to_memDom hPlenLt hdFacsEq,
+            q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExt5,
+            sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0)
+              (d6 := dFk0),
+            q_factor_memDom_merge (d2 := dFacs0), q_acbAt_to_slot_sep,
+            qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+              hcap58 hscrPos hscrFit] at hm13
+          exact hFail st5 m13 hwf5 hExt45 (fperm% hm13)
+    · dsimp only; fguard_split _, _ =>
+        fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := radPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+          sq_reg24_to_memDom hPlenLt hdFacsEq,
+          q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExt5,
+          sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0)
+            (d6 := dFk0),
+          q_factor_memDom_merge (d2 := dFacs0), q_acbAt_to_slot_sep,
+          q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hm12
+        exact hFail st5 m12 hwf5 (PoolState.Extends.trans hExt4 hExt5) (fperm% hm12)
+  · dsimp only; fguard_split _, _ =>
+      fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := radPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+        sq_reg24_to_memDom hPlenLt hdFacsEq,
+        sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0)
+          (d6 := dFk0),
+        q_factor_memDom_merge (d2 := dFacs0), q_acbAt_to_slot_sep,
+        q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hm11
+      exact hFail st4 m11 hwf4 hExt4 (fperm% hm11)
 
 theorem sq_musser_div_wp {rs : List Ty} {Γ : Env}
     (hGcd : Γ.Has "fmpz_poly_gcd" fmpzPolyGcdCapSpec)
@@ -876,207 +740,99 @@ theorem sq_musser_div_wp {rs : List Ty} {Γ : Env}
                             args := (Arg.var r4.fst, Arg.imm 0, ()) } fun c4 =>
                 Expr.jnz (Arg.var c4.fst) eFail eOk)))) mL := by
   unfold SqLoopMem at hm
-  obtain ⟨_, _, _, huL⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+  obtain ⟨_, _, _, huL⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr stL arL scrPtr scrCap ⋆ _) mL)
-  refine sq_call_gcd_wp hGcd hwfL hwfArL (by unfold FlintPolyCtxPtrs; framecalc using huL)
+  refine sq_call_gcd_wp hGcd hwfL hwfArL (fperm% [FlintPolyCtxPtrs] huL)
     (by split <;> (try split) <;> omega) (fun stY Y0 mY hwfY hExtY hY0 hmY => ?_)
     (fun stY mY hwfY hExtY hmY => ?_)
-  · dsimp only; fbranch hy0Z hy0Nz; · exact absurd hy0Z (by decide)
-    refine sq_call_prim_wp hPrimPart hwfY hwfArL (by framecalc using hmY)
+  · dsimp only; fguard_ok (fun h => absurd h (by decide))
+    refine sq_call_prim_wp hPrimPart hwfY hwfArL (fperm% hmY)
       (fun stYP mYP hwfYP hExtYP hmYP => ?_) (fun stYP mYP hwfYP hExtYP hmYP => ?_)
-    · dsimp only; fbranch hyp0Z hyp0Nz; · exact absurd hyp0Z (by decide)
+    · dsimp only; fguard_ok (fun h => absurd h (by decide))
       let Y := zPolyPrimitivePart Y0
       have hY1Pos : 1 ≤ Y.length := by
         obtain ⟨Qw, hQw⟩ := hY0.2.2.1; rw [← hWnorm] at hQw
         have hY0ne : Y0 ≠ [] := fun h0 => by rw [h0, zPolyMul_zero] at hQw; exact hWne hQw
         exact List.length_pos_iff.mpr (sq_prim_len hY0.1 hY0ne).1
-      have hmYPw := sep_mono (P' := WithDom (FmpzPolyAtCap stYP wPtr WL P.length) dW0)
-        (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtYP h)
-        (by framecalc using hmYP : (WithDom (FmpzPolyAtCap stY wPtr WL P.length) dW0 ⋆ _) mYP)
+      fsep_apply [q_fmpzPolyAtCap_withDom_mono (p := wPtr) hExtYP] at hmYP
       have hW1 : 1 ≤ WL.length := List.length_pos_iff.mpr hWne
-      refine sq_call_divex_disj_wp hDivex hwfYP hwfArL (by framecalc using hmYPw)
+      refine sq_call_divex_disj_wp hDivex hwfYP hwfArL (fperm% hmYP)
         (by dsimp only [Y] at hY1Pos; split <;> omega)
         (fun stF Fk0 mF hwfF hExtF _ hMulFk hmF => ?_)
         (fun stF mF hwfF hExtF hmF => ?_)
-      · dsimp only; fbranch hfk0Z hfk0Nz; · exact absurd hfk0Z (by decide)
-        have hFk0n := (q_sq_poly_info (by framecalc using hmF :
+      · dsimp only; fguard_ok (fun h => absurd h (by decide))
+        have hFk0n := (q_sq_poly_info (fperm% hmF :
           (WithDom (FmpzPolyAtCap stF fkPtr Fk0 P.length) dFk0 ⋆ _) mF)).1
-        refine sq_call_prim_wp hPrimPart hwfF hwfArL (by framecalc using hmF)
+        refine sq_call_prim_wp hPrimPart hwfF hwfArL (fperm% hmF)
           (fun stFP mFP hwfFP hExtFP hmFP => ?_) (fun stFP mFP hwfFP hExtFP hmFP => ?_)
-        · dsimp only; fbranch hfkp0Z hfkp0Nz; · exact absurd hfkp0Z (by decide)
+        · dsimp only; fguard_ok (fun h => absurd h (by decide))
           have hExtY_FP := PoolState.Extends.trans hExtYP (PoolState.Extends.trans hExtF hExtFP)
           have hExtL_FP := PoolState.Extends.trans hExtY hExtY_FP
           let Fk := zPolyPrimitivePart Fk0
           obtain ⟨hYne, hYnorm, hYlenW, hFkNe, hFkNorm, hFkLenW, hSumLen, hStepRoots⟩ :=
             sq_musser_step_math hWnorm hWne hY0 hFk0n hMulFk
-          have hm1 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtY_FP h) (by framecalc using hmFP :
-                (WithDom (FmpzPolyAtCap stY gPtr GL P.length) dG0 ⋆ _) mFP)
-          have hm2 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtFP h) (by framecalc using hm1 :
-                (WithDom (FmpzPolyAtCap stF wPtr WL P.length) dW0 ⋆ _) mFP)
-          have hm3 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtFP h) (by framecalc using hm2 :
-                (WithDom (FmpzPolyAtCap stF yPtr Y P.length) dY0 ⋆ _) mFP)
-          have hm4 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtL_FP h) (by framecalc using hm3 :
-                (WithDom (FmpzPolyAtCap stL radPtr Rad P.length) dRad0 ⋆ _) mFP)
-          have hm5 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP') (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtL_FP h) (by framecalc using hm4 :
-                (WithDom (FmpzPolyAtCap stL pPtr P pAlloc) dP' ⋆ _) mFP)
-          have hm6 :=
-            sep_mono (P' := FacsArrayAt stFP facsPtr Fs dFs) (fun _ h =>
-              facsArrayAt_mono hExtL_FP h) (by framecalc using hm5 :
-                (FacsArrayAt stL facsPtr Fs dFs ⋆ _) mFP)
-          have hm7 :=
-            sep_mono (P' := AcbAt stFP zPtr vz) (fun _ h =>
-              q_acbAt_mono hExtL_FP h) (by framecalc using hm6 : (AcbAt stL zPtr vz ⋆ _) mFP)
-          have hctx :=
-            q_factor_qqbarCtx_of_polyCtx (m := mFP) hcap58 hscrPos hscrFit (by framecalc using hm7)
+          fsep_apply! [q_fmpzPolyAtCap_withDom_mono (p := gPtr) hExtY_FP,
+            q_fmpzPolyAtCap_withDom_mono (p := wPtr) hExtFP,
+            q_fmpzPolyAtCap_withDom_mono (p := yPtr) hExtFP,
+            q_fmpzPolyAtCap_withDom_mono hExtL_FP, facsArrayAt_mono hExtL_FP,
+            q_acbAt_mono hExtL_FP, q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmFP
           have hneGY : gPtr ≠ yPtr := fun hEq => by
             subst hEq
-            have h1 :=
-              withDom_elim (by framecalc using hctx :
-                (WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆ _) mFP)
-            have h2 :=
-              withDom_elim (by framecalc using h1 :
-                (WithDom (FmpzPolyAtCap stFP gPtr Y P.length) dY0 ⋆ _) mFP)
+            have hmNE := hmFP
+            fsep_apply [withDom_elim (P := FmpzPolyAtCap stFP gPtr GL P.length),
+              withDom_elim (P := FmpzPolyAtCap stFP gPtr Y P.length)] at hmNE
             obtain ⟨c1, _, _, _, _, _, _, _, h3⟩ :=
-              fmpzPolyAtCap_unpack (by framecalc using h2 :
-                (FmpzPolyAtCap stFP gPtr GL P.length ⋆ _) mFP)
+              fmpzPolyAtCap_unpack (fperm% hmNE : (FmpzPolyAtCap stFP gPtr GL P.length ⋆ _) mFP)
             obtain ⟨c2, _, _, _, _, _, _, _, h4⟩ :=
-              fmpzPolyAtCap_unpack (by framecalc using h3 :
-                (FmpzPolyAtCap stFP gPtr Y P.length ⋆ _) mFP)
-            exact cell64_sep_ne (by framecalc using h4 :
-              (cell64 gPtr c1 ⋆ cell64 gPtr c2 ⋆ _) mFP) rfl
+              fmpzPolyAtCap_unpack (fperm% h3 : (FmpzPolyAtCap stFP gPtr Y P.length ⋆ _) mFP)
+            exact cell64_sep_ne (fperm% h4 : (cell64 gPtr c1 ⋆ cell64 gPtr c2 ⋆ _) mFP) rfl
           exact hOk stFP Y Fk mFP hwfFP hExtL_FP hYne hYnorm hYlenW hFkNe hFkNorm hFkLenW
-            hSumLen hStepRoots hneGY (by framecalc using hctx)
-        · dsimp only; fbranch hfkp0Z hfkp0Nz
-          · have hExtL_FP :=
+            hSumLen hStepRoots hneGY (fperm% hmFP)
+        · dsimp only; fguard_split _, _ =>
+            have hExtL_FP :=
               PoolState.Extends.trans hExtY
                 (PoolState.Extends.trans hExtYP (PoolState.Extends.trans hExtF hExtFP))
-            have d2 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmFP :
-                (WithDom (FmpzPolyAtCap stY gPtr GL P.length) dG0 ⋆ _) mFP)
-            have d3 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-                (WithDom (FmpzPolyAtCap stL radPtr Rad P.length) dRad0 ⋆ _) mFP)
-            have d4 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-                (WithDom (FmpzPolyAtCap stF wPtr WL P.length) dW0 ⋆ _) mFP)
-            have d5 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-                (WithDom (FmpzPolyAtCap stF yPtr Y P.length) dY0 ⋆ _) mFP)
-            have d6 :=
-              q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-                (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mFP)
-            have hp :=
-              sep_mono (P' := WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP') (fun _ h =>
-                q_fmpzPolyAtCap_withDom_mono hExtL_FP h) (by framecalc using d6 :
-                  (WithDom (FmpzPolyAtCap stL pPtr P pAlloc) dP' ⋆ _) mFP)
-            have hf :=
-              sep_mono (P' := FacsArrayAt stFP facsPtr Fs dFs) (fun _ h =>
-                facsArrayAt_mono hExtL_FP h) (by framecalc using hp :
-                  (FacsArrayAt stL facsPtr Fs dFs ⋆ _) mFP)
-            have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stL zPtr vz ⋆ _) mFP)
-            have hctx :=
-              q_factor_qqbarCtx_of_polyCtx (m := mFP) hcap58 hscrPos hscrFit (by framecalc using hz)
-            exact hFail stFP mFP hwfFP hExtL_FP (by framecalc using hctx)
-          · exact absurd rfl hfkp0Nz
-      · dsimp only; fbranch hfk0Z hfk0Nz
-        · have hExtL_F := PoolState.Extends.trans hExtY (PoolState.Extends.trans hExtYP hExtF)
-          have d2 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmF :
-              (WithDom (FmpzPolyAtCap stY gPtr GL P.length) dG0 ⋆ _) mF)
-          have d3 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-              (WithDom (FmpzPolyAtCap stL radPtr Rad P.length) dRad0 ⋆ _) mF)
-          have d4 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-              (WithDom (FmpzPolyAtCap stF wPtr WL P.length) dW0 ⋆ _) mF)
-          have d5 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-              (WithDom (FmpzPolyAtCap stF yPtr Y P.length) dY0 ⋆ _) mF)
-          have d6 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-              (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mF)
-          have hp :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stF pPtr P pAlloc) dP') (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtL_F h) (by framecalc using d6 :
-                (WithDom (FmpzPolyAtCap stL pPtr P pAlloc) dP' ⋆ _) mF)
-          have hf :=
-            sep_mono (P' := FacsArrayAt stF facsPtr Fs dFs) (fun _ h =>
-              facsArrayAt_mono hExtL_F h) (by framecalc using hp :
-                (FacsArrayAt stL facsPtr Fs dFs ⋆ _) mF)
-          have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stL zPtr vz ⋆ _) mF)
-          have hctx :=
-            q_factor_qqbarCtx_of_polyCtx (m := mF) hcap58 hscrPos hscrFit (by framecalc using hz)
-          exact hFail stF mF hwfF hExtL_F (by framecalc using hctx)
-        · exact absurd rfl hfk0Nz
-    · dsimp only; fbranch hyp0Z hyp0Nz
-      · have hExtL_YP := PoolState.Extends.trans hExtY hExtYP
-        have d2 :=
-          q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmYP :
-            (WithDom (FmpzPolyAtCap stY gPtr GL P.length) dG0 ⋆ _) mYP)
-        have d3 :=
-          q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-            (WithDom (FmpzPolyAtCap stL radPtr Rad P.length) dRad0 ⋆ _) mYP)
-        have d4 :=
-          q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-            (WithDom (FmpzPolyAtCap stY wPtr WL P.length) dW0 ⋆ _) mYP)
-        have d5 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-            (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) mYP)
-        have d6 :=
-          q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-            (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mYP)
-        have hp :=
-          sep_mono (P' := WithDom (FmpzPolyAtCap stYP pPtr P pAlloc) dP') (fun _ h =>
-            q_fmpzPolyAtCap_withDom_mono hExtL_YP h) (by framecalc using d6 :
-              (WithDom (FmpzPolyAtCap stL pPtr P pAlloc) dP' ⋆ _) mYP)
-        have hf :=
-          sep_mono (P' := FacsArrayAt stYP facsPtr Fs dFs) (fun _ h =>
-            facsArrayAt_mono hExtL_YP h) (by framecalc using hp :
-              (FacsArrayAt stL facsPtr Fs dFs ⋆ _) mYP)
-        have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stL zPtr vz ⋆ _) mYP)
-        have hctx :=
-          q_factor_qqbarCtx_of_polyCtx (m := mYP) hcap58 hscrPos hscrFit (by framecalc using hz)
-        exact hFail stYP mYP hwfYP hExtL_YP (by framecalc using hctx)
-      · exact absurd rfl hyp0Nz
-  · dsimp only; fbranch hy0Z hy0Nz
-    · have d2 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmY :
-          (WithDom (FmpzPolyAtCap stY gPtr GL P.length) dG0 ⋆ _) mY)
-      have d3 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-          (WithDom (FmpzPolyAtCap stL radPtr Rad P.length) dRad0 ⋆ _) mY)
-      have d4 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-          (WithDom (FmpzPolyAtCap stY wPtr WL P.length) dW0 ⋆ _) mY)
-      have d5 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-          (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) mY)
-      have d6 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-          (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mY)
-      have hp :=
-        sep_mono (P' := WithDom (FmpzPolyAtCap stY pPtr P pAlloc) dP') (fun _ h =>
-          q_fmpzPolyAtCap_withDom_mono hExtY h) (by framecalc using d6 :
-            (WithDom (FmpzPolyAtCap stL pPtr P pAlloc) dP' ⋆ _) mY)
-      have hf :=
-        sep_mono (P' := FacsArrayAt stY facsPtr Fs dFs) (fun _ h =>
-          facsArrayAt_mono hExtY h) (by framecalc using hp :
-            (FacsArrayAt stL facsPtr Fs dFs ⋆ _) mY)
-      have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stL zPtr vz ⋆ _) mY)
-      have hctx :=
-        q_factor_qqbarCtx_of_polyCtx (m := mY) hcap58 hscrPos hscrFit (by framecalc using hz)
-      exact hFail stY mY hwfY hExtY (by framecalc using hctx)
-    · exact absurd rfl hy0Nz
+            fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+              q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+              q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtL_FP,
+              facsArrayAt_mono hExtL_FP, q_acbAt_to_slot_sep,
+              q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmFP
+            exact hFail stFP mFP hwfFP hExtL_FP (fperm% hmFP)
+      · dsimp only; fguard_split _, _ =>
+          have hExtL_F := PoolState.Extends.trans hExtY (PoolState.Extends.trans hExtYP hExtF)
+          fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+            q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+            q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtL_F,
+            facsArrayAt_mono hExtL_F, q_acbAt_to_slot_sep,
+            q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmF
+          exact hFail stF mF hwfF hExtL_F (fperm% hmF)
+    · dsimp only; fguard_split _, _ =>
+        have hExtL_YP := PoolState.Extends.trans hExtY hExtYP
+        fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+          q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+          q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtL_YP,
+          facsArrayAt_mono hExtL_YP, q_acbAt_to_slot_sep,
+          q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmYP
+        exact hFail stYP mYP hwfYP hExtL_YP (fperm% hmYP)
+  · dsimp only; fguard_split _, _ =>
+      fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+        q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+        q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+        q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtY,
+        facsArrayAt_mono hExtY, q_acbAt_to_slot_sep,
+        q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmY
+      exact hFail stY mY hwfY hExtY (fperm% hmY)
 
 theorem sq_musser_post_wp {rs : List Ty} {Γ : Env}
     (hSet : Γ.Has "fmpz_poly_set" fmpzPolySetCapSpec)
@@ -1139,151 +895,79 @@ theorem sq_musser_post_wp {rs : List Ty} {Γ : Env}
                             args := (Arg.var r4.fst, Arg.imm 0, ()) } fun c4 =>
                 Expr.jnz (Arg.var c4.fst) eFail eBack))
             eBack)) mA := by
-  have hwSlot := withDom_mono_pred (P' := FmpzPolySlotCap wPtr P.length)
-    (fun _ h => fmpzPolyAtCap_to_slotCap h)
-    (by framecalc using hmA : (WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0 ⋆ _) mA)
-  obtain ⟨_, _, _, huA⟩ := qqbarCtxPtrs_unpack (by framecalc using hwSlot :
+  fsep_apply [sq_withDom_at_to_slot (p := wPtr)] at hmA
+  obtain ⟨_, _, _, huA⟩ := qqbarCtxPtrs_unpack (fperm% hmA :
     (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr stFP arA scrPtr scrCap ⋆ _) mA)
-  refine sq_call_set_wp hSet hwfFP hwfArA (by framecalc using huA) hYleP
+  refine sq_call_set_wp hSet hwfFP hwfArA (fperm% huA) hYleP
     (fun mS hmS => ?_) (fun mS hmS => ?_)
-  · dsimp only; fbranch hs0Z hs0Nz; · exact absurd hs0Z (by decide)
-    have hInfoY := q_sq_poly_info (by framecalc using hmS :
+  · dsimp only; fguard_ok (fun h => absurd h (by decide))
+    have hInfoY := q_sq_poly_info (fperm% hmS :
       (WithDom (FmpzPolyAtCap stFP wPtr Y P.length) dW0 ⋆ _) mS)
-    wp_unfold; refine ⟨BitVec.ofNat 64 Y.length, hInfoY.2.2.2, ?_⟩
-    fbranch hyGt1 hyLe1
+    have hYLt64 : Y.length < 2 ^ 64 :=
+      Nat.lt_trans (Nat.lt_of_le_of_lt hInfoY.2.1 hPlenLt) (by decide)
+    fsteps_straight; refine wp_load_of hInfoY.2.2.2 ?_
+    fguard => hyGt1 hyLe1
     · have hY1 : 1 < Y.length := by
-        have := hInfoY.2.1; rw [BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)] at hyGt1; exact hyGt1
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hYLt64] at hyGt1; exact hyGt1
       have hG1pos : 1 ≤ GL.length := List.length_pos_iff.mpr hGneL
       refine sq_call_divex_inplace_wp hDivex hwfFP hwfArA hneGY
-        (by unfold FlintPolyCtxPtrs; framecalc using hmS) (by split <;> omega)
+        (fperm% [FlintPolyCtxPtrs] hmS) (by split <;> omega)
         (fun stDg Gn0 mDg hwfDg hExtDg _ hMulG hmDg => ?_)
         (fun stDg mDg hwfDg hExtDg hmDg => ?_)
-      · dsimp only; fbranch hdg0Z hdg0Nz; · exact absurd hdg0Z (by decide)
-        have hGn0n := (q_sq_poly_info (by framecalc using hmDg :
+      · dsimp only; fguard_ok (fun h => absurd h (by decide))
+        have hGn0n := (q_sq_poly_info (fperm% hmDg :
           (WithDom (FmpzPolyAtCap stDg gPtr Gn0 P.length) dG0 ⋆ _) mDg)).1
-        refine sq_call_prim_wp hPrimPart hwfDg hwfArA (by framecalc using hmDg)
+        refine sq_call_prim_wp hPrimPart hwfDg hwfArA (fperm% hmDg)
           (fun stGp mGp hwfGp hExtGp hmGp => ?_) (fun stGp mGp hwfGp hExtGp hmGp => ?_)
-        · dsimp only; fbranch hgp0Z hgp0Nz; · exact absurd hgp0Z (by decide)
+        · dsimp only; fguard_ok (fun h => absurd h (by decide))
           have hExtFP_Gp := PoolState.Extends.trans hExtDg hExtGp
           let Gn := zPolyPrimitivePart Gn0
           obtain ⟨hGn0Ne, hGn0Len⟩ := sq_div_len hYnorm hGn0n hGneL hYne hMulG
           obtain ⟨hGnNe, hGnNorm, hGnLenEq⟩ := sq_prim_len hGn0n hGn0Ne
           have hGnLt : Gn.length < GL.length := by dsimp only [Gn] at hGnLenEq ⊢; omega
-          have hyS := withDom_mono_pred (P' := FmpzPolySlotCap yPtr P.length)
-            (fun _ h => fmpzPolyAtCap_to_slotCap h)
-            (by framecalc using hmGp : (WithDom (FmpzPolyAtCap stDg yPtr Y P.length) dY0 ⋆ _) mGp)
-          have hmGpz := sep_mono (P' := AcbAt stGp zPtr vz) (fun _ h => q_acbAt_mono hExtFP_Gp h)
-            (by framecalc using hyS : (AcbAt stFP zPtr vz ⋆ _) mGp)
-          have hctxGp :=
-            q_factor_qqbarCtx_of_polyCtx (m :=
-              mGp) hcap58 hscrPos hscrFit (by framecalc using hmGpz)
-          have h1 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stGp radPtr Rad P.length) dRad0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtFP_Gp h) (by framecalc using hctxGp :
-                (WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆ _) mGp)
-          have h2 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stGp wPtr Y P.length) dW0) (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtFP_Gp h) (by framecalc using h1 :
-                (WithDom (FmpzPolyAtCap stFP wPtr Y P.length) dW0 ⋆ _) mGp)
-          have h3 :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stGp pPtr P pAlloc) dP') (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtFP_Gp h) (by framecalc using h2 :
-                (WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ _) mGp)
-          have h4 :=
-            sep_mono (P' := FacsArrayAt stGp facsPtr Fs1 dFs1) (fun _ h =>
-              facsArrayAt_mono hExtFP_Gp h) (by framecalc using h3 :
-                (FacsArrayAt stFP facsPtr Fs1 dFs1 ⋆ _) mGp)
+          fsep_apply! [sq_withDom_at_to_slot (p := yPtr), q_acbAt_mono hExtFP_Gp,
+            q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit,
+            q_fmpzPolyAtCap_withDom_mono hExtFP_Gp, facsArrayAt_mono hExtFP_Gp] at hmGp
           exact hBackOk stGp Gn mGp hwfGp hExtFP_Gp hGnNe hGnNorm (by omega) (by omega)
-            (by unfold SqLoopMem; framecalc using h4)
-        · dsimp only; fbranch hgp0Z hgp0Nz
-          · have hExtFP_Gp := PoolState.Extends.trans hExtDg hExtGp
-            have d2 :=
-              q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hmGp :
-                (WithDom (FmpzPolySlotCap gPtr P.length) dG0 ⋆ _) mGp)
-            have d3 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-                (WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆ _) mGp)
-            have d4 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-                (WithDom (FmpzPolyAtCap stFP wPtr Y P.length) dW0 ⋆ _) mGp)
-            have d5 :=
-              q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-                (WithDom (FmpzPolyAtCap stDg yPtr Y P.length) dY0 ⋆ _) mGp)
-            have d6 :=
-              q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-                (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mGp)
-            have hp :=
-              sep_mono (P' := WithDom (FmpzPolyAtCap stGp pPtr P pAlloc) dP') (fun _ h =>
-                q_fmpzPolyAtCap_withDom_mono hExtFP_Gp h) (by framecalc using d6 :
-                  (WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ _) mGp)
-            have hf :=
-              sep_mono (P' := FacsArrayAt stGp facsPtr Fs1 dFs1) (fun _ h =>
-                facsArrayAt_mono hExtFP_Gp h) (by framecalc using hp :
-                  (FacsArrayAt stFP facsPtr Fs1 dFs1 ⋆ _) mGp)
-            have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stFP zPtr vz ⋆ _) mGp)
-            have hctx :=
-              q_factor_qqbarCtx_of_polyCtx (m := mGp) hcap58 hscrPos hscrFit (by framecalc using hz)
-            exact hFail stGp mGp hwfGp hExtFP_Gp (by framecalc using hctx)
-          · exact absurd rfl hgp0Nz
-      · dsimp only; fbranch hdg0Z hdg0Nz
-        · have d2 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hmDg :
-              (WithDom (FmpzPolySlotCap gPtr P.length) dG0 ⋆ _) mDg)
-          have d3 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-              (WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆ _) mDg)
-          have d4 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-              (WithDom (FmpzPolyAtCap stFP wPtr Y P.length) dW0 ⋆ _) mDg)
-          have d5 :=
-            q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-              (WithDom (FmpzPolyAtCap stDg yPtr Y P.length) dY0 ⋆ _) mDg)
-          have d6 :=
-            q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-              (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mDg)
-          have hp :=
-            sep_mono (P' := WithDom (FmpzPolyAtCap stDg pPtr P pAlloc) dP') (fun _ h =>
-              q_fmpzPolyAtCap_withDom_mono hExtDg h) (by framecalc using d6 :
-                (WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ _) mDg)
-          have hf :=
-            sep_mono (P' := FacsArrayAt stDg facsPtr Fs1 dFs1) (fun _ h =>
-              facsArrayAt_mono hExtDg h) (by framecalc using hp :
-                (FacsArrayAt stFP facsPtr Fs1 dFs1 ⋆ _) mDg)
-          have hz := q_acbAt_to_slot_sep (by framecalc using hf : (AcbAt stFP zPtr vz ⋆ _) mDg)
-          have hctx :=
-            q_factor_qqbarCtx_of_polyCtx (m := mDg) hcap58 hscrPos hscrFit (by framecalc using hz)
-          exact hFail stDg mDg hwfDg hExtDg (by framecalc using hctx)
-        · exact absurd rfl hdg0Nz
+            (fperm% [SqLoopMem] hmGp)
+        · dsimp only; fguard_split _, _ =>
+            have hExtFP_Gp := PoolState.Extends.trans hExtDg hExtGp
+            fsep_apply [q_factor_fmpzPolySlotCap_to_memDom (p := gPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+              q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+              q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+              q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtFP_Gp,
+              facsArrayAt_mono hExtFP_Gp, q_acbAt_to_slot_sep,
+              q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmGp
+            exact hFail stGp mGp hwfGp hExtFP_Gp (fperm% hmGp)
+      · dsimp only; fguard_split _, _ =>
+          fsep_apply [q_factor_fmpzPolySlotCap_to_memDom (p := gPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+            q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+            q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+            q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExtDg,
+            facsArrayAt_mono hExtDg, q_acbAt_to_slot_sep,
+            q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hmDg
+          exact hFail stDg mDg hwfDg hExtDg (fperm% hmDg)
     · have hYle1 : Y.length ≤ 1 := by
-        have := hInfoY.2.1; rw [BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)] at hyLe1; omega
-      have hyS := withDom_mono_pred (P' := FmpzPolySlotCap yPtr P.length)
-        (fun _ h => fmpzPolyAtCap_to_slotCap h)
-        (by framecalc using hmS : (WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆ _) mS)
-      have hctxS := qqbarCtxPtrs_pack (m := mS) hcap58 hscrPos hscrFit (by framecalc using hyS)
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hYLt64] at hyLe1; exact hyLe1
+      fsep_apply [sq_withDom_at_to_slot (p := yPtr),
+        qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+          hcap58 hscrPos hscrFit] at hmS
       exact hBackOk stFP GL mS hwfFP (PoolState.Extends.refl stFP) hGneL hGnormL hGlenL (by omega)
-        (by unfold SqLoopMem; framecalc using hctxS)
-  · dsimp only; fbranch hs0Z hs0Nz
-    · have d2 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmS :
-          (WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆ _) mS)
-      have d3 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-          (WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆ _) mS)
-      have d4 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d3 :
-          (WithDom (FmpzPolySlotCap wPtr P.length) dW0 ⋆ _) mS)
-      have d5 :=
-        q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-          (WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆ _) mS)
-      have d6 :=
-        q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-          (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) mS)
-      have hz := q_acbAt_to_slot_sep (by framecalc using d6 : (AcbAt stFP zPtr vz ⋆ _) mS)
-      have hctx := qqbarCtxPtrs_pack (m := mS) hcap58 hscrPos hscrFit (by framecalc using hz)
-      exact hFail stFP mS hwfFP (PoolState.Extends.refl stFP) (by framecalc using hctx)
-    · exact absurd rfl hs0Nz
+        (fperm% [SqLoopMem] hmS)
+  · dsimp only; fguard_split _, _ =>
+      fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+        q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+        q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+        q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+        q_acbAt_to_slot_sep,
+        qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+          hcap58 hscrPos hscrFit] at hmS
+      exact hFail stFP mS hwfFP (PoolState.Extends.refl stFP) (fperm% hmS)
 
 theorem sq_k_loop_step_wp {rs : List Ty} {Γ : Env}
     (hEval : Γ.Has "qqbar_eval_poly_acb" qqbarEvalPolyAcbFullSpec)
@@ -1347,13 +1031,12 @@ theorem sq_k_loop_step_wp {rs : List Ty} {Γ : Env}
   have haddr : facsPtr + k * 24#64 = facsPtr + BitVec.ofNat 64 (24 * k.toNat) := by
     congr 1; apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-  wp_unfold
+  fsteps_straight
   refine sq_call_eval_fac_wp hEval hwfK hki hevEq haddr hmK
     (fun stE vEv mEv hwfE hExtE hEvCn hmEv => ?_) (fun stE mEv hwfE hExtE hmEv => ?_)
-  · dsimp only; fbranch he0 he1; · exact absurd he0 (by decide)
-    have hEvDrop := q_acbAt_to_slot_sep (by framecalc using hmEv : (AcbAt stE scrPtr vEv ⋆ _) mEv)
-    have huEv := (qqbarCtxPtrs_unpack (by
-      unfold SqLoopMem at hmEv; framecalc using hmEv :
+  · dsimp only; fguard_ok (fun h => absurd h (by decide))
+    have hEvDrop := q_acbAt_to_slot_sep (fperm% hmEv : (AcbAt stE scrPtr vEv ⋆ _) mEv)
+    have huEv := (qqbarCtxPtrs_unpack (fperm% [SqLoopMem] hmEv :
       (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr stE arB (scrPtr + 80#64) (scrCap - 80) ⋆
         _) mEv)).2.2.2
     fjoin_vars (inv := fun hc' hi' mJ => mJ = mEv ∧ hc'.toNat ≤ k.toNat + 1 ∧
@@ -1363,12 +1046,13 @@ theorem sq_k_loop_step_wp {rs : List Ty} {Γ : Env}
         ∀ i (_ : i < k.toNat + 1) (hFs : i < Fs.length), i ≠ hi'.toNat →
           evalZPolyC (Fs[i]'hFs) z0 ≠ (0, 0)))
     · rintro ⟨rfl, hhc'Le, h0', h1'⟩
-      exact hNext stE hc' hi' _ hwfE hExtE hhc'Le h0' h1' (by framecalc using hEvDrop)
-    · wp_unfold; refine ⟨poolPtr, loadVal_cell64 (by framecalc using huEv), ?_⟩
+      exact hNext stE hc' hi' _ hwfE hExtE hhc'Le h0' h1' (fperm% hEvDrop)
+    · refine wp_load_of (loadVal_cell64 (a := arbPtr) (fperm% huEv)) ?_
       refine wp_call_spec hAcbCon0 ?_; dsimp only [vals, Arg.val]
-      refine ⟨stE, vEv, _, hwfE, by rw [hevEq]; framecalc using huEv, fun rc0 _ h0z => ?_⟩
-      dsimp only; fbranch hczNz hczZ
-      · have hhc1t : (hitC + 1#64).toNat = hitC.toNat + 1 := by
+      refine ⟨stE, vEv, _, hwfE, by rw [hevEq]; exact fperm% huEv, fun rc0 _ h0z => ?_⟩
+      dsimp only; fguard => hczNz hczZ
+      · fsteps_straight
+        have hhc1t : (hitC + 1#64).toNat = hitC.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by omega)]
         exact hJ (hitC + 1#64) k mEv ⟨rfl, by rw [hhc1t]; omega,
@@ -1382,7 +1066,8 @@ theorem sq_k_loop_step_wp {rs : List Ty} {Γ : Env}
               rw [hhc1t, show (1#64 : BitVec 64).toNat = 1 from rfl] at this
               rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega
             exact ⟨by omega, fun i hi hFs _ => hhc0 heo hhcZ i (by omega) hFs⟩⟩
-      · have hNotRt : evalZPolyC (Fs[k.toNat]'hki) z0 ≠ (0, 0) :=
+      · fsteps_straight
+        have hNotRt : evalZPolyC (Fs[k.toNat]'hki) z0 ≠ (0, 0) :=
           fun hrt => (h0z hczZ) (hrt ▸ hEvCn z0 hCnP)
         exact hJ hitC hitI mEv ⟨rfl, by omega,
           fun heo h0 i hi hFs => by
@@ -1395,9 +1080,7 @@ theorem sq_k_loop_step_wp {rs : List Ty} {Γ : Env}
               by_cases hik : i = k.toNat
               · subst hik; exact hNotRt
               · exact hoth i (by omega) hFs hne⟩⟩
-  · dsimp only; fbranch he0 he1
-    · exact hBrkFail stE mEv hwfE hExtE hmEv
-    · exact absurd rfl he1
+  · dsimp only; fguard_split _, _ => exact hBrkFail stE mEv hwfE hExtE hmEv
 
 theorem sq_drop6_pre {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr : BitVec 64}
     {scrCap pAlloc : Nat} {st stF : PoolState} {ar arF : ArenaState} {P : FmpzPoly} {vz : AcbVal}
@@ -1414,15 +1097,13 @@ theorem sq_drop6_pre {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr : Bit
      MemDom (fun k => (((((dDp k ∨ dG k) ∨ dRad k) ∨ dW k) ∨ dY k) ∨ dFk k) ∨ dFacs k) ⋆
      MemDom ar.retired ⋆ WithDom (FmpzPolyAtCap stF pPtr P pAlloc) dP' ⋆ OutRest ⋆
      AcbSlot zPtr ⋆ R) m := by
-  have dm6 := sq_memDom_merge6 (by framecalc using hm :
-    (MemDom dDp ⋆ MemDom dG ⋆ MemDom dRad ⋆ MemDom dW ⋆ MemDom dY ⋆ MemDom dFk ⋆ _) m)
-  have dm7 := q_factor_memDom_merge (by framecalc using dm6 : (MemDom _ ⋆ MemDom dFacs ⋆ _) m)
-  have hp := sep_mono (P' := WithDom (FmpzPolyAtCap stF pPtr P pAlloc) dP')
-    (fun _ h => q_fmpzPolyAtCap_withDom_mono hExt h)
-    (by framecalc using dm7 : (WithDom (FmpzPolyAtCap st pPtr P pAlloc) dP' ⋆ _) m)
-  have hz := q_acbAt_to_slot_sep (by framecalc using hp : (AcbAt st zPtr vz ⋆ _) m)
-  have hctx := q_factor_qqbarCtx_of_polyCtx (m := m) hcap58 hscrPos hscrFit (by framecalc using hz)
-  framecalc using hctx
+  fsep_apply [sq_memDom_merge6 (d1 := dDp) (d2 := dG) (d3 := dRad) (d4 := dW) (d5 := dY)
+      (d6 := dFk),
+    q_factor_memDom_merge (d2 := dFacs),
+    q_fmpzPolyAtCap_withDom_mono (p := pPtr) hExt,
+    q_acbAt_to_slot_sep,
+    q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hm
+  exact fperm% hm
 
 theorem sq_slots5_fail_pack {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr zPtr
     gPtr radPtr wPtr yPtr fkPtr facsPtr : BitVec 64} {scrCap PLen : Nat}
@@ -1442,25 +1123,17 @@ theorem sq_slots5_fail_pack {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr zPtr
     (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr stF arF scrPtr scrCap ⋆
      MemDom (fun k => (((((dDp k ∨ dG k) ∨ dRad k) ∨ dW k) ∨ dY k) ∨ dFk k) ∨ dFacs k) ⋆
      AcbSlot zPtr ⋆ R) m := by
-  have d2 := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using hm :
-    (WithDom (FmpzPolySlotCap gPtr PLen) dG ⋆ _) m)
-  have d3 := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d2 :
-    (WithDom (FmpzPolySlotCap radPtr PLen) dRad ⋆ _) m)
-  have d4 := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d3 :
-    (WithDom (FmpzPolySlotCap wPtr PLen) dW ⋆ _) m)
-  have d5 := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d4 :
-    (WithDom (FmpzPolySlotCap yPtr PLen) dY ⋆ _) m)
-  have d6m := q_factor_fmpzPolySlotCap_to_memDom (by framecalc using d5 :
-    (WithDom (FmpzPolySlotCap fkPtr PLen) dFk ⋆ _) m)
-  have d7 := sep_mono (P' := MemDom dFacs)
-    (fun _ h => by rw [hdFacsEq]; exact region_to_memDom (by omega) h)
-    (by framecalc using d6m : (region facsPtr (24 * PLen) ⋆ _) m)
-  have dm6 := sq_memDom_merge6 (by framecalc using d7 :
-    (MemDom dDp ⋆ MemDom dG ⋆ MemDom dRad ⋆ MemDom dW ⋆ MemDom dY ⋆ MemDom dFk ⋆ _) m)
-  have dm7 := q_factor_memDom_merge (by framecalc using dm6 : (MemDom _ ⋆ MemDom dFacs ⋆ _) m)
-  have hz := q_acbAt_to_slot_sep (by framecalc using dm7 : (AcbAt st zPtr vz ⋆ _) m)
-  have hctx := q_factor_qqbarCtx_of_polyCtx (m := m) hcap58 hscrPos hscrFit (by framecalc using hz)
-  framecalc using hctx
+  fsep_apply [q_factor_fmpzPolySlotCap_to_memDom (p := gPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := radPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+    sq_reg24_to_memDom hPlenLt hdFacsEq,
+    sq_memDom_merge6 (d1 := dDp) (d2 := dG) (d3 := dRad) (d4 := dW) (d5 := dY) (d6 := dFk),
+    q_factor_memDom_merge (d2 := dFacs),
+    q_acbAt_to_slot_sep,
+    q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hm
+  exact fperm% hm
 
 theorem sq_facs_nil_intro {st : PoolState} {facsPtr : BitVec 64} {P : Mem 64 → Prop}
     {m : Mem 64} (hm : P m) : (FacsArrayAt st facsPtr [] (fun _ => False) ⋆ P) m :=
@@ -1534,17 +1207,17 @@ theorem sq_ev_commit_wp {Γ : Env}
                             args := (Arg.var facsPtr, Arg.var pm.fst, ()) } fun pa =>
                Expr.jump Js.fst (Arg.var pa.fst, ()))
               (Expr.jump Js.fst (Arg.var radPtr, ())))))) mW := by
-  unfold SqLoopMem at hmW; wp_unfold
+  unfold SqLoopMem at hmW; fsteps_straight
   obtain ⟨hok1, hok2, hmR⟩ := q_factor_qqbarCtx_restore_scr (m := mW)
-    hcap58 hscrPos hscrFit hleU (by framecalc using hmW)
+    hcap58 hscrPos hscrFit hleU (fperm% hmW)
   have hLmR : SqLoopMem ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr gPtr radPtr wPtr
       yPtr fkPtr facsPtr scrCap (if outPtr = pPtr then allocOut else allocP) P.length stW arB P
       Rad WL GL Fs vzW (if outPtr = pPtr then dOut else dP) dDp0 dG0 dRad0 dW0 dY0 dFk0 dFs
       ar.retired (SqOutRest outPtr pPtr allocOut dOut) R
       (storeMem (storeMem mW i64 (arbPtr + 8#64) scrPtr) i64 (arbPtr + 16#64)
-        (BitVec.ofNat 64 scrCap)) := by
-    unfold SqLoopMem; framecalc using hmR
-  refine ⟨hok1, hok2, ?_⟩
+        (BitVec.ofNat 64 scrCap)) := fperm% [SqLoopMem] hmR
+  refine ⟨hok1, ?_⟩; dsimp only [Arg.val, Prod.fst]; fsteps_straight
+  refine ⟨hok2, ?_⟩; dsimp only [Arg.val, Prod.fst]
   let SrcJoin : BitVec 64 → Mem 64 → Prop := fun srcPtr mS =>
     ∃ (Out : FmpzPoly) (allocSrc : Nat) (dSrc dRest : BitVec 64 → Prop),
       Out ≠ [] ∧ evalZPolyC Out z0 = (0, 0) ∧
@@ -1561,17 +1234,19 @@ theorem sq_ev_commit_wp {Γ : Env}
     exact sq_commit_src_spec hwfW hExtW hwfAr hwfArB hbfB hcpB htpB hcovS
       hONe hORt hOImp hCnW
       (fun w hw hr => hUnW w hw ((hRadRootIff w).mpr (hOImp w hr)))
-      hQ (by framecalc using hmS)
-  · fbranch hwinLt hwinGe
-    · have hwi : win.toNat < Fs.length := by rw [← hnfEq]; exact hwinLt
+      hQ (fperm% hmS)
+  · fguard => hwinLt hwinGe
+    · fsteps_straight
+      have hwi : win.toNat < Fs.length := by rw [← hnfEq]; exact hwinLt
       have haddr : facsPtr + win * 24#64 = facsPtr + BitVec.ofNat 64 (24 * win.toNat) := by
         congr 1; apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-      obtain ⟨dK, dRest, hcvK, hmCK⟩ := sq_commit_fac_idx_prep hPlenLt (by omega) hwi hcovB hLmR
+      obtain ⟨dK, dRest, hcvK, hmCK⟩ := sq_commit_fac_idx_prep hPlenLt hFsLt hwi hcovB hLmR
       have hFP := hFsProps win.toNat hwi
       exact hJ (facsPtr + win * 24#64) _ ⟨Fs[win.toNat]'hwi, (Fs[win.toNat]'hwi).length,
         dK, dRest, hFP.1, hWinRt hwi hwi, hFP.2.2, hcvK, by rw [haddr]; exact hmCK⟩
-    · obtain ⟨dRest, hcvR, hmCR⟩ := sq_commit_rad_prep hPlenLt (by omega) hcovB hLmR
+    · fsteps_straight
+      obtain ⟨dRest, hcvR, hmCR⟩ := sq_commit_rad_prep hPlenLt hFsLt hcovB hLmR
       exact hJ radPtr _ ⟨Rad, P.length, dRad0, dRest, hRadNe, hRadRtZ0,
         fun w hr => (hRadRootIff w).mp hr, hcvR, hmCR⟩
 
@@ -1719,8 +1394,8 @@ theorem sq_prec_loop_wp {rs : List Ty} {Γ : Env}
     (fun _ _ muP ⟨prec, ⟨⟩⟩ mP hBrk hBack hInvP => by
       dsimp only at hInvP ⊢
       rcases hInvP with ⟨stP, vzP, hwfP, hExtP, hpr1, hprLe, hmuP, hCnP, hUnP, hmP⟩
-      fbranch hprOk hprDone
-      · refine wp_call_spec hClamp ?_; dsimp only [vals, Arg.val]
+      fguard => hprOk hprDone
+      · fsteps_straight; refine wp_call_spec hClamp ?_; dsimp only [vals, Arg.val]
         let KInv : Nat → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop :=
           fun muK hitC hitI k mK =>
           ∃ (stK : PoolState), stK.Wf ∧ st.Extends stK ∧ k.toNat ≤ Fs.length ∧
@@ -1753,7 +1428,7 @@ theorem sq_prec_loop_wp {rs : List Ty} {Γ : Env}
                 refine sq_call_refine_rad_wp hRefine hwfK hRadNe hRad3 hRadRtZ0 hCnP hUnP hmK
                   (fun stR vzR mR hwfR hExtR hCnR hUnR hmR => ?_)
                   (fun stR mR hwfR hExtR hmR => ?_)
-                · dsimp only; fbranch hr0 hr1; · exact absurd hr0 (by decide)
+                · dsimp only; fguard_ok (fun h => absurd h (by decide)); fsteps_straight
                   have hpr4k : prec.toNat ≤ 4096 := hprOk
                   have hpr2 : (prec * 2#64).toNat = 2 * prec.toNat := by
                     rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
@@ -1762,23 +1437,23 @@ theorem sq_prec_loop_wp {rs : List Ty} {Γ : Env}
                     ⟨stR, vzR, hwfR, PoolState.Extends.trans hExtK hExtR,
                       by rw [hpr2]; omega, by rw [hpr2]; omega, by rw [hpr2]; omega,
                       hCnR, hUnR, hmR⟩
-                · dsimp only; fbranch hr0 hr1
-                  · exact hBrk (nfac, prec, ()) mR ⟨stR, vzP, hwfR,
+                · dsimp only; fguard_split _, _ =>
+                    exact hBrk (nfac, prec, ()) mR ⟨stR, vzP, hwfR,
                       PoolState.Extends.trans hExtK hExtR, hCnP, hUnP,
-                      fun hlt => by rw [hnfEq] at hlt; omega, hmR⟩
-                  · exact absurd rfl hr1)
+                      fun hlt => by rw [hnfEq] at hlt; omega, hmR⟩)
               (fun _ hJref => by
-                fbranch heoNz heoZ
-                · fbranch hhc1 hhcNe1
-                  · obtain ⟨_, hoth⟩ := hHit1 (hEO01.resolve_left heoNz) hhc1
+                fguard => heoNz heoZ
+                · fguard => hhc1 hhcNe1
+                  · fsteps_straight
+                    obtain ⟨_, hoth⟩ := hHit1 (hEO01.resolve_left heoNz) hhc1
                     exact hBrk (hitI, prec, ()) mK ⟨stK, vzP, hwfK, hExtK, hCnP, hUnP,
                       fun _ hlt => sq_excl_root_at hFsRoot hoth hlt, hmK⟩
-                  · exact hJref () mK rfl
-                · exact hJref () mK rfl))
+                  · fsteps_straight; exact hJref () mK rfl
+                · fsteps_straight; exact hJref () mK rfl))
           (fun _ _ muK ⟨hitC, hitI, k, ⟨⟩⟩ mK hBrkK hBackK hInvK => by
             dsimp only at hInvK ⊢
             rcases hInvK with ⟨stK, hwfK, hExtK, hkLe, hmuK, hhcLe, hhc0, hhc1, hmK⟩
-            fbranch hkLt hkGe
+            fguard => hkLt hkGe
             · have hki : k.toNat < Fs.length := by rw [← hnfEq]; exact hkLt
               have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
                 rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -1787,19 +1462,20 @@ theorem sq_prec_loop_wp {rs : List Ty} {Γ : Env}
                 hevEq hhcLe hCnP (fun _ => hhc0) (fun _ => hhc1) hmK
                 (fun stE hc' hi' mEv hwfE hExtE hhc'Le h0' h1' hmEv => ?_)
                 (fun stE mEv hwfE hExtE hmEv => ?_)
-              · wp_unfold
+              · fsteps_straight
                 refine hBackK (Fs.length - (k.toNat + 1)) (hc', hi', k + 1#64, ()) mEv
                   (by omega) ?_
                 dsimp only
                 exact ⟨stE, hwfE, PoolState.Extends.trans hExtK hExtE,
                   by rw [hk1]; omega, by rw [hk1]; omega, by rw [hk1]; exact hhc'Le,
                   by rw [hk1]; exact h0' rfl, by rw [hk1]; exact h1' rfl, hmEv⟩
-              · wp_unfold
+              · fsteps_straight
                 refine hBrkK (hitC, hitI, 0#64, k, ()) mEv ?_
                 dsimp only
                 exact ⟨stE, hwfE, PoolState.Extends.trans hExtK hExtE, Or.inl rfl,
                   fun h => absurd h (by decide), hmEv⟩
-            · have hkEq : k.toNat = Fs.length := by
+            · fsteps_straight
+              have hkEq : k.toNat = Fs.length := by
                 have : Fs.length ≤ k.toNat := by rw [← hnfEq]; exact hkGe
                 omega
               refine hBrkK (hitC, hitI, 1#64, k, ()) mK ?_
@@ -1809,13 +1485,15 @@ theorem sq_prec_loop_wp {rs : List Ty} {Γ : Env}
                   obtain ⟨hlt, hoth⟩ := hhc1 h1
                   exact ⟨by omega, fun i hi hne => hoth i (by omega) hi hne⟩, hmK⟩)
           (fun _ _ _ hLK => by
+            fsteps_straight
             exact hLK Fs.length (0#64, 0#64, 0#64, ()) mP
               ⟨stP, hwfP, hExtP, by simp, by simp, by simp,
                 fun _ _ hi _ => by simp at hi, fun h => absurd h (by decide), hmP⟩)
-      · exact hBrk (nfac, prec, ()) mP ⟨stP, vzP, hwfP, hExtP, hCnP, hUnP,
+      · fsteps_straight
+        exact hBrk (nfac, prec, ()) mP ⟨stP, vzP, hwfP, hExtP, hCnP, hUnP,
           fun hlt => by rw [hnfEq] at hlt; omega, hmP⟩)
     (fun _ _ _ hLP => by
-      wp_unfold
+      fsteps_straight
       exact hLP (32768 - 128) (128#64, ()) mE
         ⟨stB, vz, hwfB, hExtB, by decide, by decide, by decide, hCn, hRadUnZ0, hmE⟩)
 
@@ -1991,93 +1669,68 @@ theorem sq_push_fac_wp {Γ : Env}
       rcases hA with ⟨arA, Fs1, dFs1, hwfA, hbfA, hcpA, htpA, hnf1, hFY, hFs1P, hCv1, hcvA, hmA⟩
       exact hCont nfac1 arA Fs1 dFs1 mA hwfA hbfA hcpA htpA hnf1 hFY hFs1P hCv1 hcvA hmA)
     (fun _ hJ => ?_)
-  have hldFkL := (q_sq_poly_info (by framecalc using hctxFP :
+  have hldFkL := (q_sq_poly_info (fperm% hctxFP :
     (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mFP)).2.2.2
-  wp_unfold; refine ⟨BitVec.ofNat 64 Fk.length, hldFkL, ?_⟩
-  fbranch hfkGt1 hfkLe1
+  fsteps_straight; refine wp_load_of hldFkL ?_
+  fguard => hfkGt1 hfkLe1
   · have hFk1 : 1 < Fk.length := by
-      rw [BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)] at hfkGt1; exact hfkGt1
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hfkGt1; exact hfkGt1
     have h8Fk : (BitVec.ofNat 64 Fk.length * (8 : BitVec 64)).toNat = 8 * Fk.length := by
       rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
     have h8Al : (((if (BitVec.ofNat 64 Fk.length * (8 : BitVec 64)).toNat = 0 then 8
         else (BitVec.ofNat 64 Fk.length * (8 : BitVec 64)).toNat) + 7) / 8) * 8 = 8 * Fk.length :=
-          by
-      rw [h8Fk]; split <;> omega
-    obtain ⟨_, _, _, huFP⟩ := qqbarCtxPtrs_unpack (by framecalc using hctxFP :
+      by rw [h8Fk]; split <;> omega
+    obtain ⟨_, _, _, huFP⟩ := qqbarCtxPtrs_unpack (fperm% hctxFP :
       (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr stFP arL scrPtr scrCap ⋆ _) mFP)
-    refine ⟨BitVec.ofNat 64 Fk.length, hldFkL, ?_⟩
+    fsteps_straight; refine wp_load_of hldFkL ?_; fsteps_straight
     refine wp_call_spec hArenaAlloc ?_; dsimp only [vals, Arg.val]
-    refine ⟨arL, _, hwfArL, by framecalc using huFP, fun cbPtr mCb hcbRes => ?_⟩
-    dsimp only; fbranch hcbZ hcbNz
+    refine ⟨arL, _, hwfArL, fperm% huFP, fun cbPtr mCb hcbRes => ?_⟩
+    dsimp only; fguard => hcbZ hcbNz
     · rcases hcbRes with ⟨_, hmCb⟩ | ⟨_, hne, _⟩
-      · have d2 := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using hmCb :
-          (WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆ _) mCb)
-        have d3 := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d2 :
-          (WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆ _) mCb)
-        have d4 := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d3 :
-          (WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0 ⋆ _) mCb)
-        have d5 := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d4 :
-          (WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆ _) mCb)
-        have d6m := q_factor_fmpzPolyAtCap_to_memDom (by framecalc using d5 :
-          (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mCb)
-        have hz := q_acbAt_to_slot_sep (by framecalc using d6m : (AcbAt stFP zPtr vz ⋆ _) mCb)
-        have hctx := qqbarCtxPtrs_pack (m := mCb) hcap58 hscrPos hscrFit (by framecalc using hz)
-        wp_unfold; exact hFailOom mCb (by framecalc using hctx)
+      · fsep_apply [q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := radPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := wPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := yPtr),
+          q_factor_fmpzPolyAtCap_to_memDom (p := fkPtr),
+          q_acbAt_to_slot_sep,
+          qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+            hcap58 hscrPos hscrFit] at hmCb
+        fsteps_straight; exact hFailOom mCb (fperm% hmCb)
       · exact absurd hcbZ hne
     · rcases hcbRes with ⟨h0, _⟩ | ⟨hcbEq, _, _, hwfCb, _, hmCb⟩
       · exact absurd h0 hcbNz
       · rw [h8Al] at hwfCb hmCb
-        have hCbEx : ∃ ws : List (BitVec 64), ws.length = Fk.length ∧
-            (array64 cbPtr ws ⋆ FlintArenaAt arenaPtr (arL.bump (8 * Fk.length)) ⋆
-             cell64 ctx polyPtr ⋆ cell64 (ctx + 8#64) arbPtr ⋆
-             cell64 polyPtr poolPtr ⋆ cell64 (polyPtr + 8#64) arenaPtr ⋆
-             cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
-             cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
-             BiPool.At poolPtr stFP ⋆ region scrPtr scrCap ⋆
-             MemDom dDp0 ⋆ MemDom ar.retired ⋆
-             WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆
-             WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆
-             WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0 ⋆
-             WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆
-             WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆
-             FacsArrayAt stFP facsPtr Fs dFs ⋆
-             region (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (P.length - Fs.length)) ⋆
-             WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ OutRest ⋆
-             AcbAt stFP zPtr vz ⋆ R) mCb := by
-          obtain ⟨m1, m2, hu1, hd1, hReg, hR1⟩ := sep_iff.mp
-            (by framecalc using hmCb : (region cbPtr (8 * Fk.length) ⋆ _) mCb)
-          obtain ⟨ws, hl, ha⟩ := region_to_array64 Fk.length (by omega) hReg
-          have h0 := sep_iff.mpr ⟨m1, m2, hu1, hd1, ha, hR1⟩
-          exact ⟨ws, hl, by framecalc using h0⟩
-        obtain ⟨ws0, hws0L, hmCbA⟩ := hCbEx
+        let PushH (ws : List (BitVec 64)) : Mem 64 → Prop :=
+          array64 cbPtr ws ⋆ FlintArenaAt arenaPtr (arL.bump (8 * Fk.length)) ⋆
+          cell64 ctx polyPtr ⋆ cell64 (ctx + 8#64) arbPtr ⋆
+          cell64 polyPtr poolPtr ⋆ cell64 (polyPtr + 8#64) arenaPtr ⋆
+          cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
+          cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
+          BiPool.At poolPtr stFP ⋆ region scrPtr scrCap ⋆
+          MemDom dDp0 ⋆ MemDom ar.retired ⋆
+          WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆
+          WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆
+          WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0 ⋆
+          WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆
+          WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆
+          FacsArrayAt stFP facsPtr Fs dFs ⋆
+          region (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (P.length - Fs.length)) ⋆
+          WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ OutRest ⋆ AcbAt stFP zPtr vz ⋆ R
+        obtain ⟨ws0, hws0L, hmCbA⟩ := sq_region_to_array64_sep (n := Fk.length) (by omega)
+          (fperm% hmCb : (region cbPtr (8 * Fk.length) ⋆ _) mCb)
         fwhile_vars (μ := fun j => Fk.length - j.toNat)
           (inv := fun j mJ => ∃ ws : List (BitVec 64),
             ws.length = Fk.length ∧ j.toNat ≤ Fk.length ∧
             (∀ i (_ : i < j.toNat) (hws : i < ws.length) (hFk : i < Fk.length),
-              BigInt.Denotes stFP (ws[i]'hws) (Fk[i]'hFk)) ∧
-            (array64 cbPtr ws ⋆ FlintArenaAt arenaPtr (arL.bump (8 * Fk.length)) ⋆
-             cell64 ctx polyPtr ⋆ cell64 (ctx + 8#64) arbPtr ⋆
-             cell64 polyPtr poolPtr ⋆ cell64 (polyPtr + 8#64) arenaPtr ⋆
-             cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
-             cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
-             BiPool.At poolPtr stFP ⋆ region scrPtr scrCap ⋆
-             MemDom dDp0 ⋆ MemDom ar.retired ⋆
-             WithDom (FmpzPolyAtCap stFP gPtr GL P.length) dG0 ⋆
-             WithDom (FmpzPolyAtCap stFP radPtr Rad P.length) dRad0 ⋆
-             WithDom (FmpzPolyAtCap stFP wPtr WL P.length) dW0 ⋆
-             WithDom (FmpzPolyAtCap stFP yPtr Y P.length) dY0 ⋆
-             WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆
-             FacsArrayAt stFP facsPtr Fs dFs ⋆
-             region (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (P.length - Fs.length)) ⋆
-             WithDom (FmpzPolyAtCap stFP pPtr P pAlloc) dP' ⋆ OutRest ⋆ AcbAt stFP zPtr vz ⋆ R) mJ)
+              BigInt.Denotes stFP (ws[i]'hws) (Fk[i]'hFk)) ∧ PushH ws mJ)
         · rintro ⟨ws, hwsL, hjLe, hwsDen, hmJ⟩
+          dsimp only [PushH] at hmJ
           obtain ⟨fkC', hsFk', _, hhsL', _, _, hdenFk', hldC', hldL', hldE'⟩ :=
-            sq_poly_reads_all (by framecalc using hmJ :
+            sq_poly_reads_all (fperm% hmJ :
               (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mJ)
-          wp_unfold; refine ⟨BitVec.ofNat 64 Fk.length, hldL', ?_⟩
-          fbranch hjLt hjGe
+          fsteps_straight; refine wp_load_of hldL' ?_
+          fguard => hjLt hjGe
           · have hji : j.toNat < Fk.length := by
               rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hjLt
             have hj8 : j * (8 : BitVec 64) = BitVec.ofNat 64 (8 * j.toNat) := by
@@ -2086,79 +1739,70 @@ theorem sq_push_fac_wp {Γ : Env}
                 BitVec.toNat_ofNat]; omega
             have hdenJ : BigInt.Denotes stFP (hsFk'[j.toNat]'(by omega)) (Fk[j.toNat]'hji) :=
               sq_biList_getElem hdenFk' j.toNat (by omega)
-            refine ⟨fkC', hldC', hsFk'[j.toNat]'(by omega),
-              by rw [hj8]; exact hldE' j.toNat (by omega), ?_⟩
+            fsteps_straight; refine wp_load_of hldC' ?_; fsteps_straight
+            refine wp_load_of (by rw [hj8]; exact hldE' j.toNat (by omega)) ?_
             obtain ⟨hst, hmJ'⟩ := store_array64 (i := j.toNat) (hsFk'[j.toNat]'(by omega))
-              (by omega : j.toNat < ws.length) (by framecalc using hmJ : (array64 cbPtr ws ⋆ _) mJ)
+              (by omega : j.toNat < ws.length) (fperm% hmJ : (array64 cbPtr ws ⋆ _) mJ)
             have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                 Nat.mod_eq_of_lt (by omega)]
-            refine ⟨by rw [hj8]; exact hst, by
-              rw [hj8]
-              exact hBack (j + 1#64) _ (by rw [hj1]; omega)
-                ⟨ws.set j.toNat (hsFk'[j.toNat]'(by omega)), by simp [hwsL], by rw [hj1]; omega,
-                  fun i hi hws hFk => by
-                    rw [hj1] at hi; by_cases hij : i = j.toNat
-                    · subst hij; simpa using hdenJ
-                    · rw [List.getElem_set_ne (by omega)]
-                      exact hwsDen i (by omega) (by omega) hFk,
-                  by framecalc using hmJ'⟩⟩
+            refine ⟨by rw [hj8]; exact hst, ?_⟩; dsimp only [Arg.val, Prod.fst]; fsteps_straight
+            rw [hj8]
+            exact hBack (j + 1#64) _ (by rw [hj1]; omega)
+              ⟨ws.set j.toNat (hsFk'[j.toNat]'(by omega)), by simp [hwsL], by rw [hj1]; omega,
+                fun i hi hws hFk => by
+                  rw [hj1] at hi; by_cases hij : i = j.toNat
+                  · subst hij; simpa using hdenJ
+                  · rw [List.getElem_set_ne (by omega)]
+                    exact hwsDen i (by omega) (by omega) hFk,
+                fperm% [PushH] hmJ'⟩
           · have hjEq : j.toNat = Fk.length := by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hjGe; omega
             have hwsDenAll :=
               sq_biList_of_forall hwsL (fun i hi => hwsDen i (by omega) hi (by omega))
             have hSp24 := sq_region_split_head24 (n := Fs.length) (rem := P.length - Fs.length)
-              (by omega) (by omega) (by framecalc using hmJ : (region (facsPtr + _) _ ⋆ _) mJ)
-            obtain ⟨w0, w1, w2, hmC3⟩ := sq_region24_to_cells3
-              (by framecalc using hSp24 :
-                (region (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) 24 ⋆ _) mJ)
+              (by omega) (by omega) (fperm% hmJ : (region (facsPtr + _) _ ⋆ _) mJ)
+            obtain ⟨w0, w1, w2, hmC3⟩ := sq_region24_to_cells3 (fperm% hSp24 :
+              (region (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) 24 ⋆ _) mJ)
             have hnfAddr : facsPtr + nfac * (24 : BitVec 64) =
                 facsPtr + BitVec.ofNat 64 (24 * Fs.length) := by
               congr 1; apply BitVec.eq_of_toNat_eq
               rw [BitVec.toNat_mul, show (24 : BitVec 64).toNat = 24 from rfl,
                 BitVec.toNat_ofNat, hnfEq]; omega
-            obtain ⟨hst1, hmS1⟩ := store_cell64 cbPtr (by framecalc using hmC3 :
+            obtain ⟨hst1, hmS1⟩ := store_cell64 cbPtr (fperm% hmC3 :
               (cell64 (facsPtr + _) w0 ⋆ _) mJ)
             generalize hmS1_eq :
-              storeMem mJ i64 (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) cbPtr =
-              mS1 at hmS1
-            have hldL1 := (q_sq_poly_info (m := mS1) (by framecalc using hmS1 :
+              storeMem mJ i64 (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) cbPtr = mS1 at hmS1
+            have hldL1 := (q_sq_poly_info (m := mS1) (fperm% hmS1 :
               (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mS1)).2.2.2
             obtain ⟨hst2, hmS2⟩ := store_cell64 (BitVec.ofNat 64 Fk.length) (m := mS1)
-              (by framecalc using hmS1 : (cell64 (facsPtr + _ + 8#64) w1 ⋆ _) mS1)
+              (fperm% hmS1 : (cell64 (facsPtr + _ + 8#64) w1 ⋆ _) mS1)
             generalize hmS2_eq :
               storeMem mS1 i64 (facsPtr + BitVec.ofNat 64 (24 * Fs.length) + 8#64)
               (BitVec.ofNat 64 Fk.length) = mS2 at hmS2
-            have hldL2 := (q_sq_poly_info (m := mS2) (by framecalc using hmS2 :
+            have hldL2 := (q_sq_poly_info (m := mS2) (fperm% hmS2 :
               (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mS2)).2.2.2
             obtain ⟨hst3, hmS3⟩ := store_cell64 (BitVec.ofNat 64 Fk.length) (m := mS2)
-              (by framecalc using hmS2 : (cell64 (facsPtr + _ + 16#64) w2 ⋆ _) mS2)
+              (fperm% hmS2 : (cell64 (facsPtr + _ + 16#64) w2 ⋆ _) mS2)
             generalize hmS3_eq :
               storeMem mS2 i64 (facsPtr + BitVec.ofNat 64 (24 * Fs.length) + 16#64)
               (BitVec.ofNat 64 Fk.length) = mS3 at hmS3
             have h8eq : (8 : BitVec 64) = 8#64 := rfl
             have h16eq : (16 : BitVec 64) = 16#64 := rfl
-            refine ⟨by rw [hnfAddr]; exact hst1,
-              BitVec.ofNat 64 Fk.length, by rw [hnfAddr, hmS1_eq]; exact hldL1,
-              by rw [hnfAddr, hmS1_eq, h8eq]; exact hst2,
-              BitVec.ofNat 64 Fk.length, by rw [hnfAddr, hmS1_eq, h8eq, hmS2_eq]; exact hldL2,
-              by rw [hnfAddr, hmS1_eq, h8eq, hmS2_eq, h16eq]; exact hst3, ?_⟩
-            rw [hnfAddr, hmS1_eq, h8eq, hmS2_eq, h16eq, hmS3_eq]
-            have hPk := sq_pack_fac hFkNorm hwsL (by omega) hwsDenAll (m := mS3)
-              (by framecalc using hmS3)
-            have hApp := sep_mono (P' := FacsArrayAt stFP facsPtr (Fs ++ [Fk])
-              (fun k => dFs k ∨ (inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) 24 k ∨
-                inRange cbPtr (8 * Fk.length) k))) (fun _ h => facsArrayAt_append h)
-              (by framecalc using hPk :
-                ((FacsArrayAt stFP facsPtr Fs dFs ⋆
-                  WithDom (FmpzPolyAtCap stFP (facsPtr + BitVec.ofNat 64 (24 * Fs.length))
-                    Fk Fk.length) _) ⋆ _) mS3)
-            have hfkS := withDom_mono_pred (P' := FmpzPolySlotCap fkPtr P.length)
-              (fun _ h => fmpzPolyAtCap_to_slotCap h)
-              (by framecalc using hApp :
-                (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mS3)
-            have hctx3 := qqbarCtxPtrs_pack (m := mS3) hcap58 hscrPos hscrFit
-              (by framecalc using hfkS)
+            fsteps_straight
+            refine ⟨by rw [hnfAddr]; exact hst1, ?_⟩; dsimp only [Arg.val, Prod.fst]
+            rw [hnfAddr, hmS1_eq]; fsteps_straight
+            refine wp_load_of hldL1 ?_; fsteps_straight
+            refine ⟨by rw [hnfAddr, h8eq]; exact hst2, ?_⟩; dsimp only [Arg.val, Prod.fst]
+            rw [hnfAddr, h8eq, hmS2_eq]; fsteps_straight
+            refine wp_load_of hldL2 ?_; fsteps_straight
+            refine ⟨by rw [hnfAddr, h16eq]; exact hst3, ?_⟩; dsimp only [Arg.val, Prod.fst]
+            rw [hnfAddr, h16eq, hmS3_eq]; fsteps_straight
+            have hFk58 : Fk.length < 2 ^ 58 := by omega
+            have hPk := sq_pack_fac hFkNorm hwsL hFk58 hwsDenAll (m := mS3) (fperm% hmS3)
+            fsep_apply [facsArrayAt_append, sq_withDom_at_to_slot (p := fkPtr),
+              qqbarCtxPtrs_pack (ctx := ctx) (poly := polyPtr) (arb := arbPtr)
+                hcap58 hscrPos hscrFit] at hPk
             have hnf1 : (nfac + 1#64).toNat = Fs.length + 1 := by
               rw [BitVec.toNat_add, hnfEq, show (1#64 : BitVec 64).toNat = 1 from rfl,
                 Nat.mod_eq_of_lt (by omega)]
@@ -2181,24 +1825,23 @@ theorem sq_push_fac_wp {Γ : Env}
                    rw [List.getElem_append_left hi]; exact hFirt,
               by simpa [List.length_append] using sq_cov_cb_bump hwfArL hbfL hcpL htpL hcbEq
                    hwfCb (by omega) hPlenLt hcovL,
-              by simp only [List.length_append, List.length_singleton]; framecalc using hctx3⟩
-        · exact hJ 0#64 mCb ⟨ws0, hws0L, Nat.zero_le _, fun _ hi _ _ => by simp at hi,
-            by framecalc using hmCbA⟩
-  · have hFkPos : 1 ≤ Fk.length := List.length_pos_iff.mpr hFkNe
+              by simp only [List.length_append, List.length_singleton]; exact fperm% hPk⟩
+        · fsteps_straight
+          exact hJ 0#64 mCb ⟨ws0, hws0L, Nat.zero_le _, fun _ hi _ _ => by simp at hi,
+            fperm% [PushH] hmCbA⟩
+  · fsteps_straight
+    have hFkPos : 1 ≤ Fk.length := List.length_pos_iff.mpr hFkNe
     have hFkLe1 : Fk.length ≤ 1 := by
-      rw [BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)] at hfkLe1; omega
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hfkLe1; exact hfkLe1
     have hFkNoRt : evalZPolyC Fk z0 ≠ (0, 0) := fun hrt => by
       have := sq_nonconst_of_root hFkNorm hFkNe hrt; omega
-    have hfkS := withDom_mono_pred (P' := FmpzPolySlotCap fkPtr P.length)
-      (fun _ h => fmpzPolyAtCap_to_slotCap h)
-      (by framecalc using hctxFP : (WithDom (FmpzPolyAtCap stFP fkPtr Fk P.length) dFk0 ⋆ _) mFP)
+    fsep_apply [sq_withDom_at_to_slot (p := fkPtr)] at hctxFP
     exact hJ (nfac, ()) mFP ⟨arL, Fs, dFs, hwfArL, hbfL, hcpL, htpL, hnfEq, by omega, hFsProps,
       by rcases hCovRoot with hWrt | hEx
          · rcases (hStepRoots z0).mp hWrt with hFkr | hYr
            · exact absurd hFkr hFkNoRt
            · exact Or.inl hYr
-         · exact Or.inr hEx, hcovL, by framecalc using hfkS⟩
+         · exact Or.inr hEx, hcovL, fperm% hctxFP⟩
 
 @[expose] def SqFailInv (ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr outPtr : BitVec 64)
     (scrCap allocOut pAlloc : Nat) (st : PoolState) (ar : ArenaState) (P : FmpzPoly)
@@ -2234,24 +1877,14 @@ theorem sq_alloc_fail_inv {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr 
       AcbAt st zPtr vz ⋆ R) m7) :
     SqFailInv ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr outPtr scrCap allocOut pAlloc
       st ar P dOut dP' R m7 := by
-  let d6 : BitVec 64 → Prop :=
-    fun k => ((((dDp0 k ∨ dG0 k) ∨ dRad0 k) ∨ dW0 k) ∨ dY0 k) ∨ dFk0 k
-  have h1 := sqOptZp_to_memDom (by framecalc using hm7 : (SqOptZp dpPtr _ dDp0 ⋆ _) m7)
-  have h2 := sqOptZp_to_memDom (by framecalc using h1 : (SqOptZp gPtr _ dG0 ⋆ _) m7)
-  have h3 := sqOptZp_to_memDom (by framecalc using h2 : (SqOptZp radPtr _ dRad0 ⋆ _) m7)
-  have h4 := sqOptZp_to_memDom (by framecalc using h3 : (SqOptZp wPtr _ dW0 ⋆ _) m7)
-  have h5 := sqOptZp_to_memDom (by framecalc using h4 : (SqOptZp yPtr _ dY0 ⋆ _) m7)
-  have h6 := sqOptZp_to_memDom (by framecalc using h5 : (SqOptZp fkPtr _ dFk0 ⋆ _) m7)
-  have h7 := sqOptReg_to_memDom (by omega)
-    (by framecalc using h6 : (SqOptReg facsPtr (24 * P.length) dFacs0 ⋆ _) m7)
-  have dm6 := sq_memDom_merge6 (by framecalc using h7 :
-    (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆ _) m7)
-  have dm7 := q_factor_memDom_merge (by framecalc using dm6 : (MemDom d6 ⋆ MemDom dFacs0 ⋆ _) m7)
-  have hz := q_acbAt_to_slot_sep (by framecalc using dm7 : (AcbAt st zPtr vz ⋆ _) m7)
-  have hctx := q_factor_qqbarCtx_of_polyCtx (m := m7) hcap58 hscrPos hscrFit
-    (by framecalc using hz)
+  have h24Le : 24 * P.length ≤ 2 ^ 64 := by omega
+  fsep_apply! [sqOptZp_to_memDom, sqOptReg_to_memDom h24Le] at hm7
+  fsep_apply [sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0)
+      (d6 := dFk0),
+    q_factor_memDom_merge (d2 := dFacs0), q_acbAt_to_slot_sep,
+    q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit] at hm7
   exact ⟨st, ar7, _, hwfSt, PoolState.Extends.refl st, hwfAr7, hBuf7, hCap7, hTop7, hcov7',
-    by framecalc using hctx⟩
+    fperm% hm7⟩
 
 theorem sq_musser_fail_inv {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr outPtr
     facsPtr : BitVec 64} {scrCap allocOut pAlloc : Nat} {st stF : PoolState}
@@ -2273,20 +1906,16 @@ theorem sq_musser_fail_inv {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr
       SqOutRest outPtr pPtr allocOut dOut ⋆ AcbSlot zPtr ⋆ R) mF) :
     SqFailInv ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr outPtr scrCap allocOut pAlloc
       st ar P dOut dP' R mF := by
+  have h24Lt : 24 * P.length < 2 ^ 64 := by omega
   let d6 : BitVec 64 → Prop :=
     fun k => ((((dDp0 k ∨ dG0 k) ∨ dRad0 k) ∨ dW0 k) ∨ dY0 k) ∨ dFk0 k
-  have dm6 := sq_memDom_merge6 (by framecalc using hmF :
-    (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆ _) mF)
-  have dft := sq_merge_facs_tail_memDom (by omega) hle (by framecalc using dm6 :
-    (FacsArrayAt stF facsPtr Fs dFs ⋆ region (facsPtr + _) _ ⋆ _) mF)
-  have dAll := q_factor_memDom_merge (by framecalc using dft : (MemDom d6 ⋆ MemDom _ ⋆ _) mF)
-  have hsw := sep_mono (P' := MemDom (fun k => (d6 k ∨ dFs k) ∨
-    inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (P.length - Fs.length)) k))
-    (fun _ h k => by rw [h k]; dsimp only; exact or_assoc.symm)
-    (by framecalc using dAll :
-      (MemDom (fun k => d6 k ∨ (dFs k ∨ inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length))
-        (24 * (P.length - Fs.length)) k)) ⋆ _) mF)
-  exact ⟨stF, arF, _, hwfF, hExtF, hwfArF, hbf, hcp, htp, hcv, by framecalc using hsw⟩
+  fsep_apply [sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0)
+      (d6 := dFk0),
+    sq_merge_facs_tail_memDom h24Lt hle,
+    q_factor_memDom_merge (d1 := d6) (d2 := fun k => dFs k ∨
+      inRange (facsPtr + BitVec.ofNat 64 (24 * Fs.length)) (24 * (P.length - Fs.length)) k),
+    sq_facs_tail_memDom_assoc] at hmF
+  exact ⟨stF, arF, _, hwfF, hExtF, hwfArF, hbf, hcp, htp, hcv, fperm% hmF⟩
 
 @[expose] def SqMusserInv (ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr gPtr radPtr wPtr
     yPtr fkPtr facsPtr outPtr : BitVec 64) (scrCap allocOut pAlloc : Nat) (st : PoolState)
@@ -2350,33 +1979,22 @@ theorem sq_unpack_alloc_slots {dpPtr gPtr radPtr wPtr yPtr fkPtr facsPtr : BitVe
       WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆
       region facsPtr (24 * P.length) ⋆ R) m7 := by
   obtain ⟨_, wsDp, hwsDpL, hm7a⟩ :=
-    sqOptZp_unpack_ne hdpNz (by framecalc using hm7 : (SqOptZp dpPtr _ dDp0 ⋆ _) m7)
+    sqOptZp_unpack_ne hdpNz (fperm% hm7 : (SqOptZp dpPtr _ dDp0 ⋆ _) m7)
   obtain ⟨_, wsG, hwsGL, hm7b⟩ :=
-    sqOptZp_unpack_ne hgNz (by framecalc using hm7a : (SqOptZp gPtr _ dG0 ⋆ _) m7)
+    sqOptZp_unpack_ne hgNz (fperm% hm7a : (SqOptZp gPtr _ dG0 ⋆ _) m7)
   obtain ⟨_, wsRad, hwsRadL, hm7c⟩ :=
-    sqOptZp_unpack_ne hradNz (by framecalc using hm7b : (SqOptZp radPtr _ dRad0 ⋆ _) m7)
+    sqOptZp_unpack_ne hradNz (fperm% hm7b : (SqOptZp radPtr _ dRad0 ⋆ _) m7)
   obtain ⟨_, wsW, hwsWL, hm7d⟩ :=
-    sqOptZp_unpack_ne hwNz (by framecalc using hm7c : (SqOptZp wPtr _ dW0 ⋆ _) m7)
+    sqOptZp_unpack_ne hwNz (fperm% hm7c : (SqOptZp wPtr _ dW0 ⋆ _) m7)
   obtain ⟨_, wsY, hwsYL, hm7e⟩ :=
-    sqOptZp_unpack_ne hyNz (by framecalc using hm7d : (SqOptZp yPtr _ dY0 ⋆ _) m7)
+    sqOptZp_unpack_ne hyNz (fperm% hm7d : (SqOptZp yPtr _ dY0 ⋆ _) m7)
   obtain ⟨_, wsFk, hwsFkL, hm7f⟩ :=
-    sqOptZp_unpack_ne hfkNz (by framecalc using hm7e : (SqOptZp fkPtr _ dFk0 ⋆ _) m7)
+    sqOptZp_unpack_ne hfkNz (fperm% hm7e : (SqOptZp fkPtr _ dFk0 ⋆ _) m7)
   obtain ⟨hdFacsEq, hm7g⟩ :=
-    sqOptReg_unpack_ne hfacsNz (by framecalc using hm7f : (SqOptReg facsPtr _ dFacs0 ⋆ _) m7)
-  have hs1 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hm7g :
-    (WithDom (FmpzPolyBufAt dpPtr 0 wsDp) dDp0 ⋆ _) m7)
-  have hs2 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hs1 :
-    (WithDom (FmpzPolyBufAt gPtr 0 wsG) dG0 ⋆ _) m7)
-  have hs3 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hs2 :
-    (WithDom (FmpzPolyBufAt radPtr 0 wsRad) dRad0 ⋆ _) m7)
-  have hs4 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hs3 :
-    (WithDom (FmpzPolyBufAt wPtr 0 wsW) dW0 ⋆ _) m7)
-  have hs5 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hs4 :
-    (WithDom (FmpzPolyBufAt yPtr 0 wsY) dY0 ⋆ _) m7)
-  have hs6 := q_factor_fmpzPolyBufAt_to_slotCap (by framecalc using hs5 :
-    (WithDom (FmpzPolyBufAt fkPtr 0 wsFk) dFk0 ⋆ _) m7)
-  rw [hwsDpL, hwsGL, hwsRadL, hwsWL, hwsYL, hwsFkL] at hs6
-  exact ⟨hdFacsEq, by framecalc using hs6⟩
+    sqOptReg_unpack_ne hfacsNz (fperm% hm7f : (SqOptReg facsPtr _ dFacs0 ⋆ _) m7)
+  fsep_apply! [q_factor_fmpzPolyBufAt_to_slotCap] at hm7g
+  rw [hwsDpL, hwsGL, hwsRadL, hwsWL, hwsYL, hwsFkL] at hm7g
+  exact ⟨hdFacsEq, fperm% hm7g⟩
 
 theorem sq_g_le1_commit_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zPtr outPtr
     gPtr radPtr wPtr yPtr fkPtr facsPtr : BitVec 64}
@@ -2403,32 +2021,17 @@ theorem sq_g_le1_commit_prep {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr pPtr zP
       MemDom dRet ⋆
       FmpzPolyUnaryCapPre st3 outPtr pPtr P allocOut allocP dOut dP ⋆
       AcbAt st3 zPtr vz ⋆ R) m10 := by
-  let d6 : BitVec 64 → Prop :=
-    fun k => ((((dDp0 k ∨ dG0 k) ∨ dRad0 k) ∨ dW0 k) ∨ dY0 k) ∨ dFk0 k
-  have hctx := q_factor_qqbarCtx_of_polyCtx (m := m10) hcap58 hscrPos hscrFit
-    (by framecalc using hm10)
-  have d2 := q_factor_fmpzPolyAtCap_to_memDom
-    (by framecalc using hctx : (WithDom (FmpzPolyAtCap st3 gPtr G P.length) dG0 ⋆ _) m10)
-  have d3 := q_factor_fmpzPolySlotCap_to_memDom
-    (by framecalc using d2 : (WithDom (FmpzPolySlotCap radPtr P.length) dRad0 ⋆ _) m10)
-  have d4 := q_factor_fmpzPolySlotCap_to_memDom
-    (by framecalc using d3 : (WithDom (FmpzPolySlotCap wPtr P.length) dW0 ⋆ _) m10)
-  have d5 := q_factor_fmpzPolySlotCap_to_memDom
-    (by framecalc using d4 : (WithDom (FmpzPolySlotCap yPtr P.length) dY0 ⋆ _) m10)
-  have d6m := q_factor_fmpzPolySlotCap_to_memDom
-    (by framecalc using d5 : (WithDom (FmpzPolySlotCap fkPtr P.length) dFk0 ⋆ _) m10)
-  have d7 := sep_mono (P' := MemDom dFacs0)
-    (fun _ h => by rw [hdFacsEq]; exact region_to_memDom (by omega) h)
-    (by framecalc using d6m : (region facsPtr (24 * P.length) ⋆ _) m10)
-  have dm6 := sq_memDom_merge6 (by framecalc using d7 :
-    (MemDom dDp0 ⋆ MemDom dG0 ⋆ MemDom dRad0 ⋆ MemDom dW0 ⋆ MemDom dY0 ⋆ MemDom dFk0 ⋆ _) m10)
-  have dm7 := q_factor_memDom_merge
-    (by framecalc using dm6 : (MemDom d6 ⋆ MemDom dFacs0 ⋆ _) m10)
-  have hPre := sq_outRest_repack (by framecalc using dm7 :
-    (WithDom (FmpzPolyAtCap st3 pPtr P (if outPtr = pPtr then allocOut else allocP))
-      (if outPtr = pPtr then dOut else dP) ⋆
-      (SqOutRest outPtr pPtr allocOut dOut) ⋆ _) m10)
-  framecalc using hPre
+  fsep_apply [q_factor_qqbarCtx_of_polyCtx hcap58 hscrPos hscrFit,
+    q_factor_fmpzPolyAtCap_to_memDom (p := gPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := radPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := wPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := yPtr),
+    q_factor_fmpzPolySlotCap_to_memDom (p := fkPtr),
+    sq_reg24_to_memDom hPlenLt hdFacsEq,
+    sq_memDom_merge6 (d1 := dDp0) (d2 := dG0) (d3 := dRad0) (d4 := dW0) (d5 := dY0) (d6 := dFk0),
+    q_factor_memDom_merge (d2 := dFacs0),
+    sq_outRest_repack (outPtr := outPtr) (pPtr := pPtr)] at hm10
+  exact fperm% hm10
 
 end
 
