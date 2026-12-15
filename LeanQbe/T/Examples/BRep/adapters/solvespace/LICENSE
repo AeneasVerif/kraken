@@ -28,6 +28,9 @@ Verified Exact B-Rep kernel and are licensed under the Apache License, Version
   - cag_sketch_r08_coinc_hourglass.inc
   - r05_gear_test.cpp
   - r06_r08_torture_test.cpp
+  - slvs2_solve_cert.hpp
+  - slvs2_solve_cert.cpp
+  - test_slvs2_solve_hook.cpp
   - verified_interactive_test.cpp
   - include/
   - studio/slvs_studio_worker.cpp

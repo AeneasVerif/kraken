@@ -27,9 +27,11 @@ Environment variables (all optional):
                                Staging and Meson/Ninja build root.
   X64_OBJ_DIR=/path/to/objs    Directory containing pre-emitted
                                verified_brep_pure_gpr_full_x64.o,
-                               verified_brep_exact_rat_x64.o, and
-                               verified_brep_bezier_cert_x64.o.
-                               If unset, emits all three via scripts/EmitBRepAsm.lean.
+                               verified_brep_exact_rat_x64.o,
+                               verified_brep_bezier_cert_x64.o, and
+                               verified_slvs2_krawczyk_x64.o.
+                               If unset, emits all four via scripts/EmitBRepAsm.lean
+                               and scripts/EmitSlvs2Asm.lean.
   MESON_CMD="meson"            Meson command (e.g. "meson",
                                "$HOME/.local/share/meson-venv/bin/meson", or
                                "python3 /path/to/meson/meson.py"). Auto-detected
@@ -115,8 +117,9 @@ if [ -n "${X64_OBJ_DIR:-}" ]; then
   PURE_O="$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
   RAT_O="$X64_OBJ_DIR/verified_brep_exact_rat_x64.o"
   BEZ_O="$X64_OBJ_DIR/verified_brep_bezier_cert_x64.o"
-  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
-    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain verified_brep_pure_gpr_full_x64.o, verified_brep_exact_rat_x64.o, and verified_brep_bezier_cert_x64.o" >&2
+  SLVS2_O="$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.o"
+  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ] || [ ! -f "$SLVS2_O" ]; then
+    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain verified_brep_pure_gpr_full_x64.o, verified_brep_exact_rat_x64.o, verified_brep_bezier_cert_x64.o, and verified_slvs2_krawczyk_x64.o" >&2
     exit 1
   fi
   echo "=== Using pre-emitted verified x86-64 objects from $X64_OBJ_DIR ==="
@@ -129,16 +132,22 @@ else
   RAT_O="$OBJ_OUT/verified_brep_exact_rat_x64.o"
   BEZ_S="$OBJ_OUT/verified_brep_bezier_cert_x64.S"
   BEZ_O="$OBJ_OUT/verified_brep_bezier_cert_x64.o"
+  SLVS2_S="$OBJ_OUT/verified_slvs2_krawczyk_x64.S"
+  SLVS2_O="$OBJ_OUT/verified_slvs2_krawczyk_x64.o"
   if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
-    echo "=== Emitting kernel-verified SysV x86-64 objects via scripts/EmitBRepAsm.lean ==="
+    echo "=== Emitting kernel-verified SysV x86-64 B-Rep objects via scripts/EmitBRepAsm.lean ==="
     (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean \
       --targets pure_gpr_full,exact_rat,bezier_cert --out-dir "$OBJ_OUT")
     gcc -c "$PURE_S" -o "$PURE_O"
     gcc -c "$RAT_S" -o "$RAT_O"
     gcc -c "$BEZ_S" -o "$BEZ_O"
-  else
-    echo "=== Reusing verified x86-64 objects in $OBJ_OUT ==="
   fi
+  if [ ! -f "$SLVS2_O" ]; then
+    echo "=== Emitting kernel-verified SysV x86-64 SLVS2 object via scripts/EmitSlvs2Asm.lean ==="
+    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$SLVS2_S")
+    gcc -c "$SLVS2_S" -o "$SLVS2_O"
+  fi
+  echo "=== Verified x86-64 objects ready in $OBJ_OUT ==="
 fi
 
 # --- 3. Stage clean upstream Dune 3D source tree ---
@@ -238,6 +247,14 @@ cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test_freeform.inc" "$DEST_VB/"
 cp "$PURE_O" "$DEST_VB/verified_brep_pure_gpr_full_x64.o"
 cp "$RAT_O" "$DEST_VB/verified_brep_exact_rat_x64.o"
 cp "$BEZ_O" "$DEST_VB/verified_brep_bezier_cert_x64.o"
+cp "$SLVS2_O" "$DEST_VB/verified_slvs2_krawczyk_x64.o"
+
+DEST_SLVS2="$STAGE_DIR/3rd_party/solvespace/src/verified_slvs2"
+mkdir -p "$DEST_SLVS2"
+cp "$REPO_ROOT/LeanQbe/T/Examples/NumOpt/Slvs/runtime/slvs1_krawczyk_abi.h" "$DEST_SLVS2/"
+cp "$REPO_ROOT/LeanQbe/T/Examples/NumOpt/Slvs/runtime/slvs2_trig_abi.h" "$DEST_SLVS2/"
+cp "$BREP_ROOT/adapters/solvespace/slvs2_solve_cert.hpp" "$DEST_SLVS2/"
+cp "$BREP_ROOT/adapters/solvespace/slvs2_solve_cert.cpp" "$DEST_SLVS2/"
 
 # --- 6. Configure and build dune3d + dune3d_verified_doc_test ---
 echo "=== Configuring Meson build ($STAGE_DIR/build, buildtype=$BUILD_TYPE) ==="
