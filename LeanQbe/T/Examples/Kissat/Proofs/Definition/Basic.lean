@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.Arith
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 
 /-!
 # Shared FrameCalc Helpers for `Proofs.Definition` (`Proofs.Definition.Basic`)

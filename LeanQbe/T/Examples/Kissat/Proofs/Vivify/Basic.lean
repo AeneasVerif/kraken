@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure, BitVec, Arena, Trail & Witness Helpers for `Proofs.Vivify` (`Proofs.Vivify.Basic`)

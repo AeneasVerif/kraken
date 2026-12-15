@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Spec.Analyze
 import LeanQbe.T.Logic.FrameCalc.Std.C0

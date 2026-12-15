@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.OuterHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_propagate_beyond_conflicts`

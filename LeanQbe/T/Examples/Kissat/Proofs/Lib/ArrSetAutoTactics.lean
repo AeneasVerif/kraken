@@ -4,12 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+import LeanQbe.T.Examples.Kissat.Spec.Core
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public meta import Lean.Elab.Command
 public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Tactic.Grind.Basic
-public meta import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public meta import LeanQbe.T.Examples.Kissat.Spec.Core
 public meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public meta import LeanQbe.T.Logic.FrameCalc.Tactic
 

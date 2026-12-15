@@ -12,6 +12,7 @@ import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # 5-Region <-> 3-Region `MemRel` Lifting & `WasmMemInv` Stripping (`Vibesat.DetReloc.BoundaryLift`)

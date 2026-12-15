@@ -821,7 +821,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
 
 private theorem fullEnv_has_skip_ws_comments :
     fullEnv.Has "kissat_skip_ws_comments" Spec.Dimacs.kissatSkipWsCommentsSpec :=
-  Spec.Dimacs.has_kissat_skip_ws_comments fullEnv_sat_dimacs
+  Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 2) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem dimacs_fns_lt2 : 2 < Src.Dimacs.fns.length := by decide
 public theorem dimacs_fns_lt5 : 5 < Src.Dimacs.fns.length := by decide

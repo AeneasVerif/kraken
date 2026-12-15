@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
@@ -27,6 +27,35 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Clause
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+
+public theorem ClauseTrailOk.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  ht.vals_lvl_le _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi)
+
+public theorem ClauseTrailOk.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  ht.vals_level0_sound _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi) hl0
+
+public theorem ClauseTrailOk.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  ht.vals_level0_rsn_none _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi) hl0
+
+end LeanQbe.T.Examples.Kissat.Spec.Clause
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 

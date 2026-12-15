@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Internal

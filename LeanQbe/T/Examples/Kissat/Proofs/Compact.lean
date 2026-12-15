@@ -71,7 +71,7 @@ public theorem specs_sigs :
 /-- Canonical segment certificate covering all `11` functions of `Kissat.Src.Compact`. -/
 public theorem cert : SegCert compactDeps Src.Compact.fns Spec.Compact.specs := by
   intro Γ hDeps hOwn
-  have hNext := Spec.Arena.has_kissat_arena_next hDeps.left
+  have hNext := SpecTable.has_at hDeps.left 0 rfl (fun _ _ _ _ _ h => h)
   have hExt := hDeps.right
   have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
     SpecTable.has_at hExt 0 rfl (fun _ _ _ _ _ h => h)

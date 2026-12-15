@@ -7,7 +7,7 @@ module
 public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # Pure Lean Pigeonhole & AMO-Clique UNSAT Soundness (`Vibesat.Proofs.Cardinality.Pigeonhole`)

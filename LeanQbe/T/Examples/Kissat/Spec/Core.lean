@@ -4,30 +4,122 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.SpecTable
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Frontend.C0.RecordBytesElab
 
 /-!
-# Canonical List-Indexed Kissat Array Bundle (`Spec.ArrSet`)
+# Shared Kissat Core Specification Definitions (`Spec.Core`)
 
-Shared Wave 3b/4/5 small-footprint array bundle over `FullHdr` (`0` `Proof.*` imports,
-`0` `Src.*` imports, `0` `FullMem`):
-1. `ArrayFieldTag`: inductive over the `41` Kissat array fields (`17` core + `24` scratch),
-   with `elemTy`, `ptr`, `coreArrays`, `scratchArrays`, and `all` (`41`, `Nodup`).
-2. `ArrVals`: typed `41`-field record mapping each `ArrayFieldTag` to its exact element list
-   (`List (BitVec 8)` / `List (BitVec 32)` / `List (BitVec 64)`), with `get`/`CoeFun`, `set`,
-   and `ofFn`.
-3. `arrAtom` and `ArrSet`: `ArrSet.sepL (as.map (arrAtom h · vs))` with `nil`, `cons`, `append`,
-   `perm`, `carve`, `merge`, `extract`, `insert`, `congr_hdr`, `congr_vals`, and `set_of_not_mem`.
+Pure shared Wave 0–5 definitions (`0` theorems, `0` `Proof.*` imports):
+1. `KissatDimacs` and structural `FullHdr` generated via `c0_header_record_bytes!`.
+2. `FullHdrCfg`, `FullHdr.cfg`, `FullHdr.CfgEq`, `M6Geom`, and `m6Magic`.
+3. `ArrayFieldTag`, `ArrVals`, `arrAtom`, `ArrSet`, `swpSchedRegion`, `ArrContract`, and
+   `M6ArrContract`.
 -/
 
 set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat.Spec
+
+c0_header_record_bytes! [FullHdr] "kissat_internal.h"
+
+end LeanQbe.T.Examples.Kissat.Spec
+
+end
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
 open Std.ExtHashMap
 open LeanQbe.T
+
+/-! ## 1. `FullHdrCfg`, `FullHdr.cfg`, and `FullHdr.CfgEq` (`52` Immutable Words) -/
+
+/-- Projection of the `52` immutable configuration and array-pointer words of `FullHdr`
+(the image of legacy `FullCfg`). -/
+public structure FullHdrCfg where
+  mv : BitVec 64
+  nc : BitVec 64
+  arena_cap : BitVec 64
+  wcap : BitVec 64
+  values : BitVec 64
+  mark : BitVec 64
+  level : BitVec 64
+  reason : BitVec 64
+  trail : BitVec 64
+  watch_vec : BitVec 64
+  arena : BitVec 64
+  watch_stk : BitVec 64
+  delayed : BitVec 64
+  tmp_lits : BitVec 64
+  heap : BitVec 64
+  pos : BitVec 64
+  score : BitVec 64
+  phases : BitVec 64
+  min_stk : BitVec 64
+  min_clr : BitVec 64
+  min_depth : BitVec 64
+  trail_pos : BitVec 64
+  q_prev : BitVec 64
+  q_next : BitVec 64
+  q_stamp : BitVec 64
+  phases_target : BitVec 64
+  phases_best : BitVec 64
+  wsort : BitVec 64
+  shrink_stk : BitVec 64
+  red_refs : BitVec 64
+  glue_used : BitVec 64
+  red_cap : BitVec 64
+  delayed_cap : BitVec 64
+  max_vars : BitVec 64
+  bva_cap : BitVec 64
+  flags : BitVec 64
+  lit_mark : BitVec 64
+  repr : BitVec 64
+  sim_sig : BitVec 64
+  frame_trail : BitVec 64
+  frame_dec : BitVec 64
+  work_stk1 : BitVec 64
+  work_stk2 : BitVec 64
+  tarjan_mark : BitVec 64
+  tarjan_reach : BitVec 64
+  walk_vals : BitVec 64
+  walk_best : BitVec 64
+  extend_stk : BitVec 64
+  extend_cap : BitVec 64
+  scratch_buf : BitVec 64
+  scratch_cap : BitVec 64
+  last_learned : BitVec 64
+
+/-- Reducible view of the `52` immutable configuration and array-pointer words of `FullHdr`.
+Preserved definitionally (`rfl`) under every mutable `FullHdr.set_*` setter. -/
+@[expose, reducible] public def FullHdr.cfg (h : FullHdr) : FullHdrCfg :=
+  ⟨h.d.mv, h.d.nc, h.arena_cap, h.wcap, h.values, h.mark, h.level, h.reason, h.trail, h.watch_vec,
+   h.arena, h.watch_stk, h.delayed, h.tmp_lits, h.heap, h.pos, h.score, h.phases, h.min_stk,
+   h.min_clr, h.min_depth, h.trail_pos, h.q_prev, h.q_next, h.q_stamp, h.phases_target,
+   h.phases_best, h.wsort, h.shrink_stk, h.red_refs, h.glue_used, h.red_cap, h.delayed_cap,
+   h.max_vars, h.bva_cap, h.flags, h.lit_mark, h.repr, h.sim_sig, h.frame_trail, h.frame_dec,
+   h.work_stk1, h.work_stk2, h.tarjan_mark, h.tarjan_reach, h.walk_vals, h.walk_best, h.extend_stk,
+   h.extend_cap, h.scratch_buf, h.scratch_cap, h.last_learned⟩
+
+/-- Agreement on all `52` immutable configuration and array-pointer words of `FullHdr`. -/
+public abbrev FullHdr.CfgEq (h h' : FullHdr) : Prop := h'.cfg = h.cfg
+
+
+/-! ## 2. `M6Geom` & `m6Magic` (`2,304`-Byte `M6HdrExt` Prefix) -/
+
+/-- M6 extension geometry (`2,304 ≤ hp.toNat` so `hp - 2304#64` does not underflow, and
+`ext.length = 288`). Equivalent to legacy `FullM6HdrCfgOk ∧ M6HdrExtOk`. -/
+public structure M6Geom (hp : BitVec 64) (ext : List (BitVec 64)) : Prop where
+  cfg : 2304 ≤ hp.toNat
+  len : ext.length = 288
+
+/-- Initialization magic stored at `M6HdrExt` word `0` (`"M6HDREX1"`). -/
+@[expose] public def m6Magic : BitVec 64 := 0x4D36484452455831#64
+
 
 /-! ## 1. `ArrayFieldTag` (`41` Kissat Array Fields) -/
 
@@ -93,18 +185,6 @@ namespace ArrayFieldTag
 @[expose] public def all : List ArrayFieldTag :=
   coreArrays ++ scratchArrays
 
-public theorem coreArrays_length : coreArrays.length = 17 := by decide
-public theorem coreArrays_nodup : coreArrays.Nodup := by decide
-public theorem scratchArrays_length : scratchArrays.length = 24 := by decide
-public theorem scratchArrays_nodup : scratchArrays.Nodup := by decide
-public theorem all_length : all.length = 41 := by decide
-public theorem all_nodup : all.Nodup := by decide
-
-public theorem mem_all (a : ArrayFieldTag) : a ∈ all := by
-  cases a <;> decide
-
-public theorem coreArrays_subset_all : coreArrays ⊆ all := by decide
-public theorem scratchArrays_subset_all : scratchArrays ⊆ all := by decide
 
 /-- C0 element type of each Kissat array (`i8`, `i32`, or `i64`). -/
 @[expose] public def elemTy : ArrayFieldTag → Ty
@@ -157,50 +237,6 @@ public theorem scratchArrays_subset_all : scratchArrays ⊆ all := by decide
   | .extend_stk => h.extend_stk
   | .scratch_buf => h.scratch_buf
 
-public theorem ptr_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
-    ptr h' a = ptr h a := by
-  cases a
-  · exact congrArg FullHdrCfg.values hc
-  · exact congrArg FullHdrCfg.lit_mark hc
-  · exact congrArg FullHdrCfg.mark hc
-  · exact congrArg FullHdrCfg.flags hc
-  · exact congrArg FullHdrCfg.level hc
-  · exact congrArg FullHdrCfg.reason hc
-  · exact congrArg FullHdrCfg.trail hc
-  · exact congrArg FullHdrCfg.trail_pos hc
-  · exact congrArg FullHdrCfg.tmp_lits hc
-  · exact congrArg FullHdrCfg.min_clr hc
-  · exact congrArg FullHdrCfg.frame_trail hc
-  · exact congrArg FullHdrCfg.frame_dec hc
-  · exact congrArg FullHdrCfg.watch_vec hc
-  · exact congrArg FullHdrCfg.repr hc
-  · exact congrArg FullHdrCfg.min_stk hc
-  · exact congrArg FullHdrCfg.arena hc
-  · exact congrArg FullHdrCfg.watch_stk hc
-  · exact congrArg FullHdrCfg.walk_vals hc
-  · exact congrArg FullHdrCfg.phases hc
-  · exact congrArg FullHdrCfg.phases_target hc
-  · exact congrArg FullHdrCfg.phases_best hc
-  · exact congrArg FullHdrCfg.walk_best hc
-  · exact congrArg FullHdrCfg.heap hc
-  · exact congrArg FullHdrCfg.pos hc
-  · exact congrArg FullHdrCfg.shrink_stk hc
-  · exact congrArg FullHdrCfg.q_prev hc
-  · exact congrArg FullHdrCfg.q_next hc
-  · exact congrArg FullHdrCfg.q_stamp hc
-  · exact congrArg FullHdrCfg.wsort hc
-  · exact congrArg FullHdrCfg.work_stk1 hc
-  · exact congrArg FullHdrCfg.work_stk2 hc
-  · exact congrArg FullHdrCfg.tarjan_mark hc
-  · exact congrArg FullHdrCfg.tarjan_reach hc
-  · exact congrArg FullHdrCfg.score hc
-  · exact congrArg FullHdrCfg.sim_sig hc
-  · exact congrArg FullHdrCfg.glue_used hc
-  · exact congrArg FullHdrCfg.last_learned hc
-  · exact congrArg FullHdrCfg.delayed hc
-  · exact congrArg FullHdrCfg.red_refs hc
-  · exact congrArg FullHdrCfg.extend_stk hc
-  · exact congrArg FullHdrCfg.scratch_buf hc
 
 end ArrayFieldTag
 
@@ -435,73 +471,6 @@ public instance : CoeFun ArrVals (fun _ => (a : ArrayFieldTag) → List (Val a.e
   extend_stk := f .extend_stk
   scratch_buf := f .scratch_buf
 
-/-- Normalize `CoeFun` application `vs a` to canonical `vs.get a` in both `simp` and `dsimp`
-(definitional `rfl`, so `dsimp` fires it automatically!). -/
-@[simp, grind =] public theorem coe_eq_get (vs : ArrVals) (a : ArrayFieldTag) :
-    vs a = vs.get a := rfl
-
-@[simp, grind =] public theorem get_set_self_get (vs : ArrVals) (a : ArrayFieldTag)
-    (xs : List (Val a.elemTy)) : (vs.set a xs).get a = xs := by cases a <;> rfl
-
-@[simp, grind =] public theorem get_set_ne_get (vs : ArrVals) {a b : ArrayFieldTag} (hne : b ≠ a)
-    (xs : List (Val a.elemTy)) : (vs.set a xs).get b = vs.get b := by
-  cases a <;> cases b <;> first | exact absurd rfl hne | rfl
-
-@[simp, grind =] public theorem get_ofFn_get (f : (a : ArrayFieldTag) → List (Val a.elemTy))
-    (a : ArrayFieldTag) : (ofFn f).get a = f a := by cases a <;> rfl
-
--- Backwards-compatible non-`@[simp]` aliases (zero `simpNF` warnings, zero caller breakage):
-public theorem get_set_self (vs : ArrVals) (a : ArrayFieldTag)
-    (xs : List (Val a.elemTy)) : (vs.set a xs) a = xs := get_set_self_get vs a xs
-public theorem get_set_ne (vs : ArrVals) {a b : ArrayFieldTag} (hne : b ≠ a)
-    (xs : List (Val a.elemTy)) : (vs.set a xs) b = vs b := get_set_ne_get vs hne xs
-public theorem get_ofFn (f : (a : ArrayFieldTag) → List (Val a.elemTy))
-    (a : ArrayFieldTag) : (ofFn f) a = f a := get_ofFn_get f a
-
-@[ext] public theorem ext {vs₁ vs₂ : ArrVals} (h : ∀ a, vs₁ a = vs₂ a) : vs₁ = vs₂ := by
-  cases vs₁; cases vs₂
-  congr 1
-  · exact h .values
-  · exact h .lit_mark
-  · exact h .mark
-  · exact h .flags
-  · exact h .level
-  · exact h .reason
-  · exact h .trail
-  · exact h .trail_pos
-  · exact h .tmp_lits
-  · exact h .min_clr
-  · exact h .frame_trail
-  · exact h .frame_dec
-  · exact h .watch_vec
-  · exact h .repr
-  · exact h .min_stk
-  · exact h .arena
-  · exact h .watch_stk
-  · exact h .walk_vals
-  · exact h .phases
-  · exact h .phases_target
-  · exact h .phases_best
-  · exact h .walk_best
-  · exact h .heap
-  · exact h .pos
-  · exact h .shrink_stk
-  · exact h .q_prev
-  · exact h .q_next
-  · exact h .q_stamp
-  · exact h .wsort
-  · exact h .work_stk1
-  · exact h .work_stk2
-  · exact h .tarjan_mark
-  · exact h .tarjan_reach
-  · exact h .score
-  · exact h .sim_sig
-  · exact h .glue_used
-  · exact h .last_learned
-  · exact h .delayed
-  · exact h .red_refs
-  · exact h .extend_stk
-  · exact h .scratch_buf
 
 end ArrVals
 
@@ -552,19 +521,6 @@ end ArrVals
   | .extend_stk => array (t := i32) h.extend_stk vs.extend_stk
   | .scratch_buf => array (t := i32) h.scratch_buf vs.scratch_buf
 
-public theorem arrAtom_eq_array (h : FullHdr) (a : ArrayFieldTag) (vs : ArrVals) :
-    arrAtom h a vs = array (t := a.elemTy) (ArrayFieldTag.ptr h a) (vs a) := by
-  cases a <;> first | rfl | exact array64_eq_array _ _
-
-public theorem arrAtom_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h')
-    (a : ArrayFieldTag) (vs : ArrVals) :
-    arrAtom h' a vs = arrAtom h a vs := by
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr_congr_hdr hc a]
-
-public theorem arrAtom_congr_vals {h : FullHdr} {a : ArrayFieldTag} {vs vs' : ArrVals}
-    (heq : vs' a = vs a) :
-    arrAtom h a vs' = arrAtom h a vs := by
-  simp only [arrAtom_eq_array, heq]
 
 /-- Right-fold separating conjunction of a list of heap predicates (namespaced under `ArrSet`). -/
 @[expose] public def ArrSet.sepL : List (Mem 64 → Prop) → Mem 64 → Prop
@@ -576,154 +532,6 @@ public theorem arrAtom_congr_vals {h : FullHdr} {a : ArrayFieldTag} {vs vs' : Ar
     Mem 64 → Prop :=
   ArrSet.sepL (as.map (arrAtom h · vs))
 
-namespace ArrSet
-
-private theorem sepL_append (xs ys : List (Mem 64 → Prop)) :
-    ArrSet.sepL (xs ++ ys) = (ArrSet.sepL xs ⋆ ArrSet.sepL ys) := by
-  induction xs with
-  | nil => simp only [List.nil_append, ArrSet.sepL, emp_sep]
-  | cons x xs ih => simp only [List.cons_append, ArrSet.sepL, ih, sep_assoc]
-
-private theorem sepL_perm {xs ys : List (Mem 64 → Prop)} (hp : xs.Perm ys) :
-    ArrSet.sepL xs = ArrSet.sepL ys := by
-  induction hp with
-  | nil => rfl
-  | cons x _ ih => simp only [ArrSet.sepL, ih]
-  | swap x y l =>
-    simp only [ArrSet.sepL]
-    rw [← sep_assoc, sep_comm y x, sep_assoc]
-  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
-
-private theorem list_perm_filter_partition {α : Type _} (p : α → Bool) :
-    ∀ (xs : List α), xs.Perm (xs.filter p ++ xs.filter (fun x => !p x))
-  | [] => by simp
-  | x :: xs => by
-    have ih := list_perm_filter_partition p xs
-    by_cases hx : p x = true
-    · simp only [List.filter_cons, hx, ↓reduceIte, Bool.not_true, Bool.false_eq_true,
-        List.cons_append]
-      exact .cons x ih
-    · have hxf : p x = false := Bool.eq_false_iff.mpr hx
-      simp only [List.filter_cons, hxf, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
-      exact (List.Perm.cons x ih).trans List.perm_middle.symm
-
-private theorem list_perm_of_nodup_mem_iff {α : Type _} [DecidableEq α] :
-    ∀ {xs ys : List α}, xs.Nodup → ys.Nodup → (∀ a, a ∈ xs ↔ a ∈ ys) → xs.Perm ys
-  | [], [], _, _, _ => .nil
-  | [], y :: _, _, _, h => by
-    have : y ∈ ([] : List α) := (h y).mpr List.mem_cons_self
-    cases this
-  | x :: xs, ys, hndx, hndy, h => by
-    have hx_mem : x ∈ ys := (h x).mp List.mem_cons_self
-    have hnd_xs : xs.Nodup := (List.nodup_cons.mp hndx).2
-    have hx_nin : x ∉ xs := (List.nodup_cons.mp hndx).1
-    have hnd_er : (ys.erase x).Nodup := hndy.erase x
-    have hiff : ∀ a, a ∈ xs ↔ a ∈ ys.erase x := by
-      intro a
-      rw [hndy.mem_erase_iff]
-      constructor
-      · intro ha
-        have hne : a ≠ x := fun heq => hx_nin (heq ▸ ha)
-        exact ⟨hne, (h a).mp (List.mem_cons_of_mem x ha)⟩
-      · rintro ⟨hne, hay⟩
-        rcases List.mem_cons.mp ((h a).mpr hay) with rfl | hxs
-        · exact absurd rfl hne
-        · exact hxs
-    have ih := list_perm_of_nodup_mem_iff hnd_xs hnd_er hiff
-    exact (List.Perm.cons x ih).trans (List.perm_cons_erase hx_mem).symm
-
-@[simp] public theorem nil (h : FullHdr) (vs : ArrVals) : ArrSet h [] vs = emp := rfl
-
-@[simp] public theorem cons (h : FullHdr) (a : ArrayFieldTag) (as : List ArrayFieldTag)
-    (vs : ArrVals) :
-    ArrSet h (a :: as) vs = (arrAtom h a vs ⋆ ArrSet h as vs) := rfl
-
-public theorem append (h : FullHdr) (as bs : List ArrayFieldTag) (vs : ArrVals) :
-    ArrSet h (as ++ bs) vs = (ArrSet h as vs ⋆ ArrSet h bs vs) := by
-  unfold ArrSet
-  rw [List.map_append, sepL_append]
-
-public theorem perm {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
-    (hp : as.Perm bs) : ArrSet h as vs = ArrSet h bs vs :=
-  sepL_perm (hp.map (arrAtom h · vs))
-
-/-- Split any `Nodup` subset `sub ⊆ as` out of a `Nodup` list `as`. -/
-public theorem carve {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    (sub : List ArrayFieldTag) (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup) :
-    ArrSet h as vs = (ArrSet h sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs) := by
-  have hpart := list_perm_filter_partition (fun a => decide (a ∈ sub)) as
-  have hfilt : (as.filter (fun a => decide (a ∈ sub))).Perm sub := by
-    refine list_perm_of_nodup_mem_iff (hnd_as.filter _) hnd_sub ?_
-    intro a
-    simp only [List.mem_filter, decide_eq_true_eq]
-    exact ⟨fun ha => ha.2, fun ha => ⟨hsub ha, ha⟩⟩
-  have hperm : as.Perm (sub ++ as.filter (· ∉ sub)) := by
-    refine hpart.trans (List.Perm.append hfilt ?_)
-    have hnot : as.filter (fun x => !decide (x ∈ sub)) = as.filter (· ∉ sub) := by
-      simp only [decide_not]
-    rw [hnot]
-  rw [perm hperm, append]
-
-/-- Symmetric merge form of `ArrSet.carve`. -/
-public theorem merge {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    (sub : List ArrayFieldTag) (hsub : sub ⊆ as) (hnd_as : as.Nodup) (hnd_sub : sub.Nodup) :
-    (ArrSet h sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs) = ArrSet h as vs :=
-  (carve sub hsub hnd_as hnd_sub).symm
-
-/-- Carve a single array tag `a ∈ as` out of `ArrSet h as vs`. -/
-public theorem extract {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ as) :
-    ArrSet h as vs = (arrAtom h a vs ⋆ ArrSet h (as.erase a) vs) :=
-  perm (List.perm_cons_erase ha)
-
-/-- Re-insert a single array tag `a ∈ as` back into `ArrSet h as vs`. -/
-public theorem insert {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ as) :
-    (arrAtom h a vs ⋆ ArrSet h (as.erase a) vs) = ArrSet h as vs :=
-  (extract ha).symm
-
-/-- Filter form of single-element extraction for `Nodup` lists. -/
-public theorem extract_filter {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∈ as) (hnd : as.Nodup) :
-    ArrSet h as vs = (arrAtom h a vs ⋆ ArrSet h (as.filter (· ≠ a)) vs) := by
-  have hsub : [a] ⊆ as := by simp [ha]
-  have hnd1 : ([a] : List ArrayFieldTag).Nodup := by simp
-  have hc := carve (h := h) (as := as) (vs := vs) [a] hsub hnd hnd1
-  simpa only [cons, nil, sep_emp, List.mem_singleton, decide_not] using hc
-
-/-- Any `FullHdr.CfgEq`-preserving header update leaves `ArrSet` unchanged. -/
-public theorem congr_hdr {h h' : FullHdr} (hc : h.CfgEq h')
-    {as : List ArrayFieldTag} {vs : ArrVals} :
-    ArrSet h as vs = ArrSet h' as vs := by
-  unfold ArrSet
-  congr 1
-  apply List.map_congr_left
-  intro a _
-  exact (arrAtom_congr_hdr hc a vs).symm
-
-/-- `ArrSet h as` depends only on values of tags `a ∈ as`. -/
-public theorem congr_vals {h : FullHdr} {as : List ArrayFieldTag} {vs vs' : ArrVals}
-    (heq : ∀ a ∈ as, vs' a = vs a) :
-    ArrSet h as vs' = ArrSet h as vs := by
-  unfold ArrSet
-  congr 1
-  apply List.map_congr_left
-  intro a ha
-  exact arrAtom_congr_vals (heq a ha)
-
-/-- Setting a tag `a ∉ as` leaves `ArrSet h as` unchanged. -/
-public theorem set_of_not_mem {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
-    {a : ArrayFieldTag} (ha : a ∉ as) (xs : List (Val a.elemTy)) :
-    ArrSet h as (vs.set a xs) = ArrSet h as vs :=
-  congr_vals fun b hb => ArrVals.get_set_ne vs (fun heq => ha (by subst heq; exact hb)) xs
-
-/-- Split `ArrSet h ArrayFieldTag.all vs` into `coreArrays` and `scratchArrays`. -/
-public theorem all_eq_core_sep_scratch (h : FullHdr) (vs : ArrVals) :
-    ArrSet h ArrayFieldTag.all vs =
-      (ArrSet h ArrayFieldTag.coreArrays vs ⋆ ArrSet h ArrayFieldTag.scratchArrays vs) :=
-  append h ArrayFieldTag.coreArrays ArrayFieldTag.scratchArrays vs
-
-end ArrSet
 
 /-! ## 4. Sweep-Schedule Region (`swp_sched` at `h.arena - ub`) -/
 
@@ -737,15 +545,6 @@ variable-sweep schedule table (`Sweep`, `Compact`, `Reduce`, `Probe`, `Search`).
 @[expose] public def swpSchedRegion (h : FullHdr) : Mem 64 → Prop :=
   region (h.arena - BitVec.ofNat 64 (swpSchedBytes h)) (swpSchedBytes h)
 
-public theorem swpSchedRegion_congr {h h' : FullHdr}
-    (ha : h'.arena = h.arena) (hm : h'.max_vars = h.max_vars) :
-    swpSchedRegion h' = swpSchedRegion h := by
-  unfold swpSchedRegion swpSchedBytes
-  rw [ha, hm]
-
-public theorem swpSchedRegion_cfgEq {h h' : FullHdr} (hc : h.CfgEq h') :
-    swpSchedRegion h' = swpSchedRegion h :=
-  swpSchedRegion_congr (congrArg FullHdrCfg.arena hc) (congrArg FullHdrCfg.max_vars hc)
 
 end LeanQbe.T.Examples.Kissat.Spec
 

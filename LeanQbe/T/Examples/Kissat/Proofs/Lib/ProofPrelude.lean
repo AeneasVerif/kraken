@@ -13,7 +13,7 @@ public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.C0Grind
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

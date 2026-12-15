@@ -8,14 +8,13 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 
 /-!
-# Soundness Proofs for `Base` (`Spec.Ref.Base`)
+# Soundness Proofs for `Base` (`Proofs.Lib.RefLemmas`)
 
 Extracted pure-Lean proofs for `Base` (zero `Src.*`, zero `Proof.*`, zero `Kraken.*` imports).
 -/
 
 set_option autoImplicit false
 
-public section
 
 namespace LeanQbe.T.Examples.Kissat.Ref
 
@@ -23,18 +22,18 @@ open Std.Internal.Sat
 
 /-! ## 1. Kissat-compatible literal encoding -/
 
-@[simp] theorem litVar_mkLit (v : Nat) (pol : Bool) : litVar (mkLit v pol) = v := by
+@[simp] public theorem litVar_mkLit (v : Nat) (pol : Bool) : litVar (mkLit v pol) = v := by
   cases pol <;> simp [litVar, mkLit] <;> omega
 
-@[simp] theorem litSign_mkLit (v : Nat) (pol : Bool) :
+@[simp] public theorem litSign_mkLit (v : Nat) (pol : Bool) :
     litSign (mkLit v pol) = !pol := by
   cases pol <;> simp [litSign, mkLit] <;> omega
 
-@[simp] theorem litPol_mkLit (v : Nat) (pol : Bool) :
+@[simp] public theorem litPol_mkLit (v : Nat) (pol : Bool) :
     litPol (mkLit v pol) = pol := by
   cases pol <;> simp [litPol, mkLit] <;> omega
 
-theorem litNeg_eq (l : Nat) : litNeg l = if l % 2 = 0 then l + 1 else l - 1 := by
+public theorem litNeg_eq (l : Nat) : litNeg l = if l % 2 = 0 then l + 1 else l - 1 := by
   unfold litNeg
   have hd : (l ^^^ 1) / 2 = l / 2 := by
     simpa using Nat.xor_div_two_pow (a := l) (b := 1) (n := 1)
@@ -44,73 +43,74 @@ theorem litNeg_eq (l : Nat) : litNeg l = if l % 2 = 0 then l + 1 else l - 1 := b
   · rw [h] at hm; change (l ^^^ 1) % 2 = 1 at hm; simp [h]; omega
   · rw [h] at hm; change (l ^^^ 1) % 2 = 0 at hm; simp [h]; omega
 
-@[simp, scoped grind =] theorem litVar_litNeg (l : Nat) : litVar (litNeg l) = litVar l := by
+@[simp, scoped grind =] public theorem litVar_litNeg (l : Nat) : litVar (litNeg l) = litVar l := by
   simp [litVar, litNeg_eq]; split <;> omega
 
-@[simp, scoped grind =] theorem litSign_litNeg (l : Nat) : litSign (litNeg l) = !litSign l := by
+@[simp, scoped grind =] public theorem litSign_litNeg (l : Nat) :
+    litSign (litNeg l) = !litSign l := by
   simp [litSign, litNeg_eq]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-@[simp, scoped grind =] theorem litPol_litNeg (l : Nat) : litPol (litNeg l) = !litPol l := by
+@[simp, scoped grind =] public theorem litPol_litNeg (l : Nat) : litPol (litNeg l) = !litPol l := by
   simp [litPol, litNeg_eq]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-@[simp, scoped grind =] theorem litNeg_litNeg (l : Nat) : litNeg (litNeg l) = l := by
+@[simp, scoped grind =] public theorem litNeg_litNeg (l : Nat) : litNeg (litNeg l) = l := by
   rw [litNeg_eq (litNeg l), litNeg_eq l]
   rcases Nat.mod_two_eq_zero_or_one l with h | h
   · rw [ite_eq_left h, ite_eq_right (by omega : (l + 1) % 2 ≠ 0)]; omega
   · rw [ite_eq_right (by omega : l % 2 ≠ 0), ite_eq_left (by omega : (l - 1) % 2 = 0)]; omega
 
-@[scoped grind .] theorem litNeg_ne_self (l : Nat) : litNeg l ≠ l := by
+@[scoped grind .] public theorem litNeg_ne_self (l : Nat) : litNeg l ≠ l := by
   simp [litNeg_eq]; split <;> omega
 
-theorem litVar_eq_iff (x y : Nat) : litVar x = litVar y ↔ x = y ∨ x = litNeg y := by
+public theorem litVar_eq_iff (x y : Nat) : litVar x = litVar y ↔ x = y ∨ x = litNeg y := by
   simp only [litVar, litNeg_eq]
   rcases Nat.mod_two_eq_zero_or_one x with hx | hx <;>
     rcases Nat.mod_two_eq_zero_or_one y with hy | hy <;> simp [hy] <;> omega
 
-@[simp] theorem litNeg_mkLit (v : Nat) (pol : Bool) :
+@[simp] public theorem litNeg_mkLit (v : Nat) (pol : Bool) :
     litNeg (mkLit v pol) = mkLit v (!pol) := by
   cases pol <;> simp [mkLit, litNeg_eq] <;> omega
 
-theorem mkLit_litVar_litPol (l : Nat) : mkLit (litVar l) (litPol l) = l := by
+public theorem mkLit_litVar_litPol (l : Nat) : mkLit (litVar l) (litPol l) = l := by
   simp only [mkLit, litVar, litPol]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-theorem mkLit_ne_neg (v : Nat) (pol : Bool) : mkLit v pol ≠ mkLit v (!pol) := by
+public theorem mkLit_ne_neg (v : Nat) (pol : Bool) : mkLit v pol ≠ mkLit v (!pol) := by
   cases pol <;> simp [mkLit] <;> omega
 
-theorem litVar_eq_iff_mkLit (l v : Nat) :
+public theorem litVar_eq_iff_mkLit (l v : Nat) :
     litVar l = v ↔ l = mkLit v true ∨ l = mkLit v false := by
   have h1 := litVar_eq_iff l (mkLit v true)
   simp only [litVar_mkLit, litNeg_mkLit, Bool.not_true] at h1
   exact h1
 
-@[simp] theorem litToLiteral_litOfLiteral (lit : Literal Nat) :
+@[simp] public theorem litToLiteral_litOfLiteral (lit : Literal Nat) :
     litToLiteral (litOfLiteral lit) = lit := by
   rcases lit with ⟨v, pol⟩; simp [litToLiteral, litOfLiteral]
 
-@[simp] theorem litOfLiteral_litToLiteral (l : Nat) :
+@[simp] public theorem litOfLiteral_litToLiteral (l : Nat) :
     litOfLiteral (litToLiteral l) = l := by
   simp [litOfLiteral, litToLiteral, mkLit, litVar, litSign]
   rcases Nat.mod_two_eq_zero_or_one l with h | h <;> simp [h] <;> omega
 
-@[simp] theorem litToLiteral_litNeg (l : Nat) :
+@[simp] public theorem litToLiteral_litNeg (l : Nat) :
     litToLiteral (litNeg l) = (litToLiteral l).negate := by
   simp [litToLiteral, Literal.negate]
 
 /-! ## 2. Clause & CNF conversions, resolution, `shiftDownCnf`, and `unitsCnf` -/
 
-@[simp] theorem literals_cnfClause (lits : List Nat) :
+@[simp] public theorem literals_cnfClause (lits : List Nat) :
     (cnfClause lits).literals = lits.map litToLiteral := by simp [cnfClause]
 
-@[simp] theorem mem_cnfClause_iff {lits : List Nat} {lit : Literal Nat} :
+@[simp] public theorem mem_cnfClause_iff {lits : List Nat} {lit : Literal Nat} :
     lit ∈ cnfClause lits ↔ litOfLiteral lit ∈ lits := by
   rw [← CNF.Clause.mem_literals_iff, literals_cnfClause, List.mem_map]
   exact ⟨fun ⟨x, hx, h⟩ => h ▸ by simpa using hx,
     fun h => ⟨litOfLiteral lit, h, litToLiteral_litOfLiteral lit⟩⟩
 
-theorem clause_sat_cnfClause_iff (α : Nat → Bool) (lits : List Nat) :
+public theorem clause_sat_cnfClause_iff (α : Nat → Bool) (lits : List Nat) :
     (cnfClause lits).Sat α ↔ ∃ l ∈ lits, α (litVar l) = !(litSign l) := by
   rw [CNF.Clause.sat_iff_exists_mem_eq]
   constructor
@@ -122,21 +122,21 @@ theorem clause_sat_cnfClause_iff (α : Nat → Bool) (lits : List Nat) :
     rw [← CNF.Clause.mem_literals_iff, literals_cnfClause]
     exact List.mem_map_of_mem hl
 
-@[simp] theorem sat_cnfClause_singleton (α : Nat → Bool) (l : Nat) :
+@[simp] public theorem sat_cnfClause_singleton (α : Nat → Bool) (l : Nat) :
     (cnfClause [l]).Sat α ↔ α (litVar l) = !(litSign l) := by
   simp [clause_sat_cnfClause_iff]
 
-@[simp] theorem cnfClause_nil : cnfClause [] = (CNF.Clause.empty : CNF.Clause Nat) :=
+@[simp] public theorem cnfClause_nil : cnfClause [] = (CNF.Clause.empty : CNF.Clause Nat) :=
   CNF.Clause.ext (by simp)
 
-@[simp] theorem clauseOfCnf_cnfClause (lits : List Nat) :
+@[simp] public theorem clauseOfCnf_cnfClause (lits : List Nat) :
     clauseOfCnf (cnfClause lits) = lits := by simp [clauseOfCnf, Function.comp_def]
 
-@[simp] theorem cnfClause_clauseOfCnf (c : CNF.Clause Nat) :
+@[simp] public theorem cnfClause_clauseOfCnf (c : CNF.Clause Nat) :
     cnfClause (clauseOfCnf c) = c :=
   CNF.Clause.ext (by simp [clauseOfCnf, Function.comp_def])
 
-theorem cnf_sat_cnfOfClauses_iff (α : Nat → Bool) (cs : List (List Nat)) :
+public theorem cnf_sat_cnfOfClauses_iff (α : Nat → Bool) (cs : List (List Nat)) :
     (cnfOfClauses cs).Sat α ↔ ∀ c ∈ cs, (cnfClause c).Sat α := by
   rw [CNF.sat_iff_all_mem_sat]
   simp only [CNF.Internal.mem_iff, cnfOfClauses, List.mem_toArray, List.mem_map]
@@ -144,45 +144,46 @@ theorem cnf_sat_cnfOfClauses_iff (α : Nat → Bool) (cs : List (List Nat)) :
   · intro h c hc; exact h (cnfClause c) ⟨c, hc, rfl⟩
   · rintro h _ ⟨c, hc, rfl⟩; exact h c hc
 
-@[simp] theorem cnfOfClauses_clausesOfCnf (f : CNF Nat) :
+@[simp] public theorem cnfOfClauses_clausesOfCnf (f : CNF Nat) :
     cnfOfClauses (clausesOfCnf f) = f := by
   cases f; simp [cnfOfClauses, clausesOfCnf, Function.comp_def]
 
-@[simp] theorem clausesOfCnf_cnfOfClauses (cs : List (List Nat)) :
+@[simp] public theorem clausesOfCnf_cnfOfClauses (cs : List (List Nat)) :
     clausesOfCnf (cnfOfClauses cs) = cs := by
   simp [clausesOfCnf, cnfOfClauses, Function.comp_def]
 
-theorem sat_iff_clausesOfCnf (α : Nat → Bool) (f : CNF Nat) :
+public theorem sat_iff_clausesOfCnf (α : Nat → Bool) (f : CNF Nat) :
     f.Sat α ↔ ∀ c ∈ clausesOfCnf f, (cnfClause c).Sat α := by
   have h := cnf_sat_cnfOfClauses_iff α (clausesOfCnf f)
   rwa [cnfOfClauses_clausesOfCnf] at h
 
-theorem entails_mem_clausesOfCnf {f : CNF Nat} {c : List Nat} (hc : c ∈ clausesOfCnf f) :
+public theorem entails_mem_clausesOfCnf {f : CNF Nat} {c : List Nat} (hc : c ∈ clausesOfCnf f) :
     f.EntailsClause (cnfClause c) := by
   rw [CNF.entails_clause_def]
   exact fun α hα => (sat_iff_clausesOfCnf α f).mp hα c hc
 
-theorem entails_mem_cnfOfClauses {cs : List (List Nat)} {c : List Nat} (hc : c ∈ cs) :
+public theorem entails_mem_cnfOfClauses {cs : List (List Nat)} {c : List Nat} (hc : c ∈ cs) :
     (cnfOfClauses cs).EntailsClause (cnfClause c) :=
   entails_mem_clausesOfCnf (by simpa using hc)
 
-theorem sat_cnfClause_litNeg_iff (α : Nat → Bool) (l : Nat) :
+public theorem sat_cnfClause_litNeg_iff (α : Nat → Bool) (l : Nat) :
     (cnfClause [litNeg l]).Sat α ↔ ¬ (cnfClause [l]).Sat α := by
   simp only [sat_cnfClause_singleton, litVar_litNeg, litSign_litNeg]
   cases α (litVar l) <;> cases litSign l <;> decide
 
-theorem entails_addClause {f : CNF Nat} {c : CNF.Clause Nat}
+public theorem entails_addClause {f : CNF Nat} {c : CNF.Clause Nat}
     (hc : f.EntailsClause c) : f.Entails (f.add c) :=
   CNF.entails_add_of_entails_clause f c hc
 
-theorem entails_addClause_mono {f g : CNF Nat} {c : CNF.Clause Nat}
+public theorem entails_addClause_mono {f g : CNF Nat} {c : CNF.Clause Nat}
     (hfg : f.Entails g) (hc : f.EntailsClause c) : f.Entails (g.add c) :=
   CNF.entails_add_iff.mpr ⟨hfg, hc⟩
 
-theorem unsat_of_entails_nil {f : CNF Nat} (h : f.EntailsClause (cnfClause [])) : f.Unsat := by
+public theorem unsat_of_entails_nil {f : CNF Nat}
+    (h : f.EntailsClause (cnfClause [])) : f.Unsat := by
   rw [cnfClause_nil] at h; exact CNF.unsat_iff_entails_clause_empty.mpr h
 
-theorem mem_dedupLits_iff {y : Nat} {c : List Nat} : y ∈ dedupLits c ↔ y ∈ c := by
+public theorem mem_dedupLits_iff {y : Nat} {c : List Nat} : y ∈ dedupLits c ↔ y ∈ c := by
   suffices ∀ c z, z ∈ dedupLits c ↔ z ∈ c from this c y
   intro c; induction c with
   | nil => simp [dedupLits]
@@ -194,27 +195,27 @@ theorem mem_dedupLits_iff {y : Nat} {c : List Nat} : y ∈ dedupLits c ↔ y ∈
         fun h => (ih z).mpr (h.elim (fun hzx => hzx ▸ (ih x).mp hc) id)⟩
     · simp [hc, ih]
 
-theorem nodup_dedupLits (c : List Nat) : (dedupLits c).Nodup := by
+public theorem nodup_dedupLits (c : List Nat) : (dedupLits c).Nodup := by
   induction c with
   | nil => simp [dedupLits]
   | cons x xs ih =>
     simp only [dedupLits, List.contains_iff_mem]
     by_cases hc : x ∈ dedupLits xs <;> simp [hc, ih]
 
-theorem entails_dedupLits {f : CNF Nat} {c : List Nat}
+public theorem entails_dedupLits {f : CNF Nat} {c : List Nat}
     (hc : f.EntailsClause (cnfClause c)) : f.EntailsClause (cnfClause (dedupLits c)) := by
   rw [CNF.entails_clause_def] at hc ⊢
   intro α hα
   obtain ⟨y, hy, hsat⟩ := (clause_sat_cnfClause_iff α c).mp (hc α hα)
   exact (clause_sat_cnfClause_iff α _).mpr ⟨y, mem_dedupLits_iff.mpr hy, hsat⟩
 
-theorem clause_sat_dedup_iff (α : Nat → Bool) (c : List Nat) :
+public theorem clause_sat_dedup_iff (α : Nat → Bool) (c : List Nat) :
     (cnfClause (dedupLits c)).Sat α ↔ (cnfClause c).Sat α := by
   simp only [clause_sat_cnfClause_iff]
   exact ⟨fun ⟨l, hl, hs⟩ => ⟨l, mem_dedupLits_iff.mp hl, hs⟩,
     fun ⟨l, hl, hs⟩ => ⟨l, mem_dedupLits_iff.mpr hl, hs⟩⟩
 
-theorem entails_swap2 {f : CNF Nat} {a b : Nat}
+public theorem entails_swap2 {f : CNF Nat} {a b : Nat}
     (h : f.EntailsClause (cnfClause [a, b])) : f.EntailsClause (cnfClause [b, a]) := by
   rw [CNF.entails_clause_def] at h ⊢
   intro α hα
@@ -222,7 +223,7 @@ theorem entails_swap2 {f : CNF Nat} {a b : Nat}
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
   exact (clause_sat_cnfClause_iff α [b, a]).mpr ⟨x, by rcases hx with rfl | rfl <;> simp, hs⟩
 
-theorem entails_resolve {f : CNF Nat} {p : Nat} {c1 c2 : List Nat}
+public theorem entails_resolve {f : CNF Nat} {p : Nat} {c1 c2 : List Nat}
     (h1 : f.EntailsClause (cnfClause c1)) (h2 : f.EntailsClause (cnfClause c2)) :
     f.EntailsClause (cnfClause (resolveOn p c1 c2)) := by
   rw [CNF.entails_clause_def] at h1 h2 ⊢
@@ -236,12 +237,12 @@ theorem entails_resolve {f : CNF Nat} {p : Nat} {c1 c2 : List Nat}
     have hne : l ≠ p := fun h => by subst h; exact hp ((sat_cnfClause_singleton α l).mpr hsat)
     exact ⟨l, List.mem_append_left _ (List.mem_filter.mpr ⟨hl, by simp [hne]⟩), hsat⟩
 
-theorem resolveOn_comm_mem (p : Nat) (c1 c2 : List Nat) (x : Nat) :
+public theorem resolveOn_comm_mem (p : Nat) (c1 c2 : List Nat) (x : Nat) :
     x ∈ resolveOn (litNeg p) c2 c1 ↔ x ∈ resolveOn p c1 c2 := by
   simp only [resolveOn, litNeg_litNeg, List.mem_append, List.mem_filter, bne_iff_ne]
   exact ⟨fun h => h.elim Or.inr Or.inl, fun h => h.elim Or.inr Or.inl⟩
 
-theorem entails_stripFalsified {f : CNF Nat} {isRootFalse : Nat → Bool} {c : List Nat}
+public theorem entails_stripFalsified {f : CNF Nat} {isRootFalse : Nat → Bool} {c : List Nat}
     (hc : f.EntailsClause (cnfClause c))
     (hroot : ∀ l ∈ c, isRootFalse l = true → f.EntailsClause (cnfClause [litNeg l])) :
     f.EntailsClause (cnfClause (stripFalsified isRootFalse c)) := by
@@ -254,15 +255,15 @@ theorem entails_stripFalsified {f : CNF Nat} {isRootFalse : Nat → Bool} {c : L
   · exact (clause_sat_cnfClause_iff α _).mpr
       ⟨l, by simp [stripFalsified, hl, Bool.eq_false_iff.mpr hrf], hsat⟩
 
-theorem varFreshInBool_iff (cs : List (List Nat)) (v : Nat) :
+public theorem varFreshInBool_iff (cs : List (List Nat)) (v : Nat) :
     varFreshInBool cs v = true ↔ VarFreshIn cs v := by
   simp [varFreshInBool, VarFreshIn, List.all_eq_true, bne_iff_ne]
 
-theorem clauseIsTaut_iff (c : List Nat) :
+public theorem clauseIsTaut_iff (c : List Nat) :
     clauseIsTaut c = true ↔ ∃ x ∈ c, litNeg x ∈ c := by
   simp [clauseIsTaut, List.any_eq_true]
 
-theorem clauseIsTaut_congr {r1 r2 : List Nat} (h : ∀ x, x ∈ r1 ↔ x ∈ r2) :
+public theorem clauseIsTaut_congr {r1 r2 : List Nat} (h : ∀ x, x ∈ r1 ↔ x ∈ r2) :
     clauseIsTaut r1 = clauseIsTaut r2 := by
   apply Bool.eq_iff_iff.mpr
   simp only [clauseIsTaut_iff]
@@ -270,19 +271,19 @@ theorem clauseIsTaut_congr {r1 r2 : List Nat} (h : ∀ x, x ∈ r1 ↔ x ∈ r2)
   · exact ⟨l, (h l).mp hl, (h (litNeg l)).mp hn⟩
   · exact ⟨l, (h l).mpr hl, (h (litNeg l)).mpr hn⟩
 
-theorem sat_cnfClause_congr {α : Nat → Bool} {c1 c2 : List Nat} (h : ∀ x, x ∈ c1 ↔ x ∈ c2) :
+public theorem sat_cnfClause_congr {α : Nat → Bool} {c1 c2 : List Nat} (h : ∀ x, x ∈ c1 ↔ x ∈ c2) :
     (cnfClause c1).Sat α ↔ (cnfClause c2).Sat α := by
   simp only [clause_sat_cnfClause_iff]
   constructor <;> rintro ⟨x, hx, hs⟩
   · exact ⟨x, (h x).mp hx, hs⟩
   · exact ⟨x, (h x).mpr hx, hs⟩
 
-theorem cnf_unsat_iff_of_sat_iff {f g : CNF Nat} (h : ∀ α, f.Sat α ↔ g.Sat α) :
+public theorem cnf_unsat_iff_of_sat_iff {f g : CNF Nat} (h : ∀ α, f.Sat α ↔ g.Sat α) :
     f.Unsat ↔ g.Unsat := by
   simp only [CNF.unsat_iff_not_sat]
   exact ⟨fun hf α hα => hf α ((h α).mpr hα), fun hg α hα => hg α ((h α).mp hα)⟩
 
-theorem entailed_del_equiv {f : CNF Nat} {c : CNF.Clause Nat}
+public theorem entailed_del_equiv {f : CNF Nat} {c : CNF.Clause Nat}
     (hent : f.EntailsClause c) :
     (∀ α : Nat → Bool, (f.add c).Sat α ↔ f.Sat α) ∧ ((f.add c).Unsat ↔ f.Unsat) := by
   have hsat : ∀ α : Nat → Bool, (f.add c).Sat α ↔ f.Sat α := fun α => by
@@ -290,7 +291,7 @@ theorem entailed_del_equiv {f : CNF Nat} {c : CNF.Clause Nat}
     exact ⟨fun h => h.2, fun hf => ⟨CNF.entails_clause_def.mp hent α hf, hf⟩⟩
   exact ⟨hsat, cnf_unsat_iff_of_sat_iff hsat⟩
 
-theorem sat_foldl_cnfClause_iff {α : Type} (f : α → List Nat) (β : Nat → Bool)
+public theorem sat_foldl_cnfClause_iff {α : Type} (f : α → List Nat) (β : Nat → Bool)
     (xs : List α) :
     (xs.foldl (fun acc x => acc.add (cnfClause (f x))) CNF.empty).Sat β ↔
       ∀ x ∈ xs, (cnfClause (f x)).Sat β := by
@@ -305,14 +306,14 @@ theorem sat_foldl_cnfClause_iff {α : Type} (f : α → List Nat) (β : Nat → 
     simp only [List.foldl_cons, ih, CNF.sat_add, List.mem_cons, forall_eq_or_imp]
     exact ⟨fun ⟨⟨hx, hi⟩, hxs⟩ => ⟨hi, hx, hxs⟩, fun ⟨hi, hx, hxs⟩ => ⟨⟨hx, hi⟩, hxs⟩⟩
 
-theorem sat_unitsCnf_iff (α : Nat → Bool) (lits : List Nat) :
+public theorem sat_unitsCnf_iff (α : Nat → Bool) (lits : List Nat) :
     (unitsCnf lits).Sat α ↔ ∀ l ∈ lits, (cnfClause [l]).Sat α :=
   sat_foldl_cnfClause_iff (fun l => [l]) α lits
 
-theorem cnfVarsPos_empty : CnfVarsPos (CNF.empty : CNF Nat) := by
+public theorem cnfVarsPos_empty : CnfVarsPos (CNF.empty : CNF Nat) := by
   intro cl hcl; simp [CNF.empty, CNF.Internal.mem_iff] at hcl
 
-theorem cnfVarsPos_add {cnf : CNF Nat} {cl : CNF.Clause Nat}
+public theorem cnfVarsPos_add {cnf : CNF Nat} {cl : CNF.Clause Nat}
     (h1 : CnfVarsPos cnf) (h2 : ∀ lit ∈ cl.literals, 1 ≤ lit.1) :
     CnfVarsPos (cnf.add cl) := by
   intro c hc
@@ -320,7 +321,7 @@ theorem cnfVarsPos_add {cnf : CNF Nat} {cl : CNF.Clause Nat}
   · exact h2
   · exact h1 c hc'
 
-theorem shiftDownClause_sat_of_sat {cl : CNF.Clause Nat} {α : Nat → Bool}
+public theorem shiftDownClause_sat_of_sat {cl : CNF.Clause Nat} {α : Nat → Bool}
     (hpos : ∀ lit ∈ cl.literals, 1 ≤ lit.1) (hsat : cl.Sat α) :
     (shiftDownClause cl).Sat (fun v => α (v + 1)) := by
   rw [CNF.Clause.sat_iff_exists_mem_eq] at hsat ⊢
@@ -332,7 +333,7 @@ theorem shiftDownClause_sat_of_sat {cl : CNF.Clause Nat} {α : Nat → Bool}
     exact List.mem_map.mpr ⟨(v, p), hmem', rfl⟩
   · simpa [Nat.sub_add_cancel hv1] using heq
 
-theorem shiftDownCnf_unsat {cnf : CNF Nat} (hpos : CnfVarsPos cnf)
+public theorem shiftDownCnf_unsat {cnf : CNF Nat} (hpos : CnfVarsPos cnf)
     (hu : (shiftDownCnf cnf).Unsat) : cnf.Unsat := by
   rw [CNF.unsat_iff_not_sat] at hu ⊢
   intro α hα
@@ -344,21 +345,21 @@ theorem shiftDownCnf_unsat {cnf : CNF Nat} (hpos : CnfVarsPos cnf)
   have hmem : cl ∈ cnf := CNF.Internal.mem_iff.mpr hcl
   exact shiftDownClause_sat_of_sat (hpos cl hmem) (hα cl hmem)
 
-theorem shiftDownCnf_add (cnf : CNF Nat) (cl : CNF.Clause Nat) :
+public theorem shiftDownCnf_add (cnf : CNF Nat) (cl : CNF.Clause Nat) :
     shiftDownCnf (cnf.add cl) = (shiftDownCnf cnf).add (shiftDownClause cl) := by
   simp [shiftDownCnf, CNF.add]
 
-theorem shiftDownCnf_entails_add (cnf : CNF Nat) (cl : CNF.Clause Nat) :
+public theorem shiftDownCnf_entails_add (cnf : CNF Nat) (cl : CNF.Clause Nat) :
     (shiftDownCnf (cnf.add cl)).Entails (shiftDownCnf cnf) := by
   rw [shiftDownCnf_add, CNF.entails_def]
   intro α hα; exact (CNF.sat_add.mp hα).2
 
-theorem shiftDownCnf_entails_added (cnf : CNF Nat) (cl : CNF.Clause Nat) :
+public theorem shiftDownCnf_entails_added (cnf : CNF Nat) (cl : CNF.Clause Nat) :
     (shiftDownCnf (cnf.add cl)).EntailsClause (shiftDownClause cl) := by
   rw [shiftDownCnf_add, CNF.entails_clause_def]
   intro α hα; exact (CNF.sat_add.mp hα).1
 
-theorem shiftDownClause_kissatLits (lits : List Nat) :
+public theorem shiftDownClause_kissatLits (lits : List Nat) :
     shiftDownClause (CNF.Clause.ofLiterals (lits.map kissatLitToDimacsLiteral)) =
       cnfClause lits := by
   apply CNF.Clause.ext
@@ -366,7 +367,7 @@ theorem shiftDownClause_kissatLits (lits : List Nat) :
 
 /-! ## 3. `Array Bool ↔ (Nat → Bool)` evaluation and padding bridges -/
 
-theorem getElem?_setIfInBounds {α : Type} (xs : Array α) (i j : Nat) (v : α) :
+public theorem getElem?_setIfInBounds {α : Type} (xs : Array α) (i j : Nat) (v : α) :
     (xs.setIfInBounds i v)[j]? = if i < xs.size ∧ j = i then some v else xs[j]? := by
   by_cases hi : i < xs.size
   · by_cases hij : j = i
@@ -374,7 +375,7 @@ theorem getElem?_setIfInBounds {α : Type} (xs : Array α) (i j : Nat) (v : α) 
     · simp only [hi, hij, and_false, ↓reduceIte, Array.getElem?_setIfInBounds, Ne.symm hij]
   · simp [hi, Array.setIfInBounds]
 
-theorem arraySetPad_getD {α : Type} (arr : Array α) (idx : Nat) (val pad : α) (j : Nat) :
+public theorem arraySetPad_getD {α : Type} (arr : Array α) (idx : Nat) (val pad : α) (j : Nat) :
     (arraySetPad arr idx val pad).getD j pad = if j = idx then val else arr.getD j pad := by
   unfold arraySetPad
   rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?]
@@ -403,56 +404,56 @@ theorem arraySetPad_getD {α : Type} (arr : Array α) (idx : Nat) (val pad : α)
           simp [Array.getElem_append_right (Nat.le_of_not_lt hja), Array.getElem_replicate]
         · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hjp)]
 
-theorem evalVar_arraySetPad (σ : Array Bool) (v : Nat) (val : Bool) :
+public theorem evalVar_arraySetPad (σ : Array Bool) (v : Nat) (val : Bool) :
     evalVar (arraySetPad σ v val false) = substUpdate (evalVar σ) v val := by
   funext w
   simp only [evalVar, substUpdate, beq_iff_eq, ← Array.getD_eq_getD_getElem?]
   exact arraySetPad_getD σ v val false w
 
-theorem evalLitVal_iff (α : Nat → Bool) (l : Nat) :
+public theorem evalLitVal_iff (α : Nat → Bool) (l : Nat) :
     evalLitVal α l = true ↔ (cnfClause [l]).Sat α := by
   simp only [evalLitVal, sat_cnfClause_singleton]
   cases α (litVar l) <;> cases litSign l <;> decide
 
-@[simp] theorem evalLitVal_litNeg (α : Nat → Bool) (l : Nat) :
+@[simp] public theorem evalLitVal_litNeg (α : Nat → Bool) (l : Nat) :
     evalLitVal α (litNeg l) = !(evalLitVal α l) := by
   simp only [evalLitVal, litVar_litNeg, litSign_litNeg]
   cases α (litVar l) <;> cases litSign l <;> decide
 
-@[simp] theorem evalLitVal_mkLit (α : Nat → Bool) (v : Nat) (pol : Bool) :
+@[simp] public theorem evalLitVal_mkLit (α : Nat → Bool) (v : Nat) (pol : Bool) :
     evalLitVal α (mkLit v pol) = (α v == pol) := by
   simp only [evalLitVal, litVar_mkLit, litSign_mkLit]
   cases α v <;> cases pol <;> decide
 
-theorem evalLitVal_evalVar (σ : Array Bool) (l : Nat) :
+public theorem evalLitVal_evalVar (σ : Array Bool) (l : Nat) :
     evalLitVal (evalVar σ) l = evalLit σ l := rfl
 
-theorem evalLit_iff (σ : Array Bool) (l : Nat) :
+public theorem evalLit_iff (σ : Array Bool) (l : Nat) :
     evalLit σ l = true ↔ (cnfClause [l]).Sat (evalVar σ) :=
   evalLitVal_iff (evalVar σ) l
 
-theorem clauseEvalVal_iff (α : Nat → Bool) (c : List Nat) :
+public theorem clauseEvalVal_iff (α : Nat → Bool) (c : List Nat) :
     clauseEvalVal α c = true ↔ (cnfClause c).Sat α := by
   rw [clauseEvalVal, List.any_eq_true, clause_sat_cnfClause_iff]
   simp only [evalLitVal_iff, sat_cnfClause_singleton]
 
-theorem cnfEvalVal_iff (α : Nat → Bool) (cs : List (List Nat)) :
+public theorem cnfEvalVal_iff (α : Nat → Bool) (cs : List (List Nat)) :
     cnfEvalVal α cs = true ↔ (cnfOfClauses cs).Sat α := by
   simp only [cnfEvalVal, List.all_eq_true, clauseEvalVal_iff, cnf_sat_cnfOfClauses_iff]
 
-theorem evalClause_iff (σ : Array Bool) (c : List Nat) :
+public theorem evalClause_iff (σ : Array Bool) (c : List Nat) :
     evalClause σ c = true ↔ (cnfClause c).Sat (evalVar σ) :=
   clauseEvalVal_iff (evalVar σ) c
 
-theorem evalCnf_iff (σ : Array Bool) (cs : List (List Nat)) :
+public theorem evalCnf_iff (σ : Array Bool) (cs : List (List Nat)) :
     evalCnf σ cs = true ↔ (cnfOfClauses cs).Sat (evalVar σ) :=
   cnfEvalVal_iff (evalVar σ) cs
 
-theorem checkModel_iff_sat (cnf : CNF Nat) (σ : Array Bool) :
+public theorem checkModel_iff_sat (cnf : CNF Nat) (σ : Array Bool) :
     checkModel cnf σ = true ↔ cnf.Sat (evalVar σ) :=
   (CNF.sat_def (evalVar σ) cnf).symm
 
-theorem checkModel_iff_evalCnf (cnf : CNF Nat) (σ : Array Bool) :
+public theorem checkModel_iff_evalCnf (cnf : CNF Nat) (σ : Array Bool) :
     evalCnf σ (clausesOfCnf cnf) = checkModel cnf σ := by
   rw [Bool.eq_iff_iff, evalCnf_iff, checkModel_iff_sat, CNF.sat_iff_all_mem_sat,
     CNF.sat_iff_all_mem_sat]
@@ -462,50 +463,50 @@ theorem checkModel_iff_evalCnf (cnf : CNF Nat) (σ : Array Bool) :
   · simpa [cnfClause_clauseOfCnf] using h c ⟨clauseOfCnf c, ⟨c, hc, rfl⟩, cnfClause_clauseOfCnf c⟩
   · rw [← h2, ← h1, cnfClause_clauseOfCnf]; exact h c hc
 
-theorem checkModel_cnfOfClauses_eq_evalCnf (cs : List (List Nat)) (σ : Array Bool) :
+public theorem checkModel_cnfOfClauses_eq_evalCnf (cs : List (List Nat)) (σ : Array Bool) :
     checkModel (cnfOfClauses cs) σ = evalCnf σ cs := by
   rw [← checkModel_iff_evalCnf, clausesOfCnf_cnfOfClauses]
 
-theorem checkModel_sat {cnf : CNF Nat} {σ : Array Bool}
+public theorem checkModel_sat {cnf : CNF Nat} {σ : Array Bool}
     (h : checkModel cnf σ = true) : ∃ α, cnf.Sat α :=
   ⟨evalVar σ, (checkModel_iff_sat cnf σ).mp h⟩
 
-theorem checkModel_sound {cnf : CNF Nat} {σ : Array Bool}
+public theorem checkModel_sound {cnf : CNF Nat} {σ : Array Bool}
     (h : checkModel cnf σ = true) : ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α := by
   obtain ⟨α, hα⟩ := checkModel_sat h
   exact ⟨fun hu => CNF.unsat_iff_not_sat.mp hu α hα, α, hα⟩
 
-theorem checkModel_sound_of_parse {parse : List UInt8 → Option (CNF Nat)}
+public theorem checkModel_sound_of_parse {parse : List UInt8 → Option (CNF Nat)}
     {bs : List UInt8} {cnf : CNF Nat} {σ : Array Bool}
     (_hp : parse bs = some cnf) (h : checkModel cnf σ = true) :
     ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α :=
   checkModel_sound h
 
-@[simp] theorem substUpdate_self (α : Nat → Bool) (v : Nat) (val : Bool) :
+@[simp] public theorem substUpdate_self (α : Nat → Bool) (v : Nat) (val : Bool) :
     substUpdate α v val v = val := by
   simp [substUpdate]
 
-@[simp] theorem substUpdate_ne (α : Nat → Bool) {v w : Nat} (val : Bool) (hne : w ≠ v) :
+@[simp] public theorem substUpdate_ne (α : Nat → Bool) {v w : Nat} (val : Bool) (hne : w ≠ v) :
     substUpdate α v val w = α w := by
   simp [substUpdate, hne]
 
-theorem evalLitVal_substUpdate_ne (α : Nat → Bool) {v l : Nat} (val : Bool)
+public theorem evalLitVal_substUpdate_ne (α : Nat → Bool) {v l : Nat} (val : Bool)
     (hne : litVar l ≠ v) :
     evalLitVal (substUpdate α v val) l = evalLitVal α l := by
   simp [evalLitVal, substUpdate_ne α val hne]
 
-theorem clause_sat_of_agree {α β : Nat → Bool} {c : List Nat}
+public theorem clause_sat_of_agree {α β : Nat → Bool} {c : List Nat}
     (h : ∀ x ∈ c, evalLitVal α x = evalLitVal β x) :
     (cnfClause c).Sat α ↔ (cnfClause c).Sat β := by
   simp only [← clauseEvalVal_iff, clauseEvalVal, List.any_eq_true]
   exact ⟨fun ⟨x, hx, hs⟩ => ⟨x, hx, h x hx ▸ hs⟩, fun ⟨x, hx, hs⟩ => ⟨x, hx, (h x hx).symm ▸ hs⟩⟩
 
-theorem clause_sat_substUpdate_fresh {α : Nat → Bool} {c : List Nat} {v : Nat} (val : Bool)
+public theorem clause_sat_substUpdate_fresh {α : Nat → Bool} {c : List Nat} {v : Nat} (val : Bool)
     (hf : ∀ x ∈ c, litVar x ≠ v) :
     (cnfClause c).Sat (substUpdate α v val) ↔ (cnfClause c).Sat α :=
   clause_sat_of_agree fun x hx => evalLitVal_substUpdate_ne α val (hf x hx)
 
-theorem clauseIsTaut_sat {c : List Nat} (ht : clauseIsTaut c = true) (α : Nat → Bool) :
+public theorem clauseIsTaut_sat {c : List Nat} (ht : clauseIsTaut c = true) (α : Nat → Bool) :
     (cnfClause c).Sat α := by
   obtain ⟨x, hx, hnx⟩ := (clauseIsTaut_iff c).mp ht
   rw [← clauseEvalVal_iff, clauseEvalVal, List.any_eq_true]
@@ -515,7 +516,7 @@ theorem clauseIsTaut_sat {c : List Nat} (ht : clauseIsTaut c = true) (α : Nat �
 
 /-! ## 4. Shared `List` / `Nodup` / pigeonhole / pass combinators -/
 
-theorem dedupLits_ne_nil {c : List Nat} (hc : c ≠ []) : dedupLits c ≠ [] := by
+public theorem dedupLits_ne_nil {c : List Nat} (hc : c ≠ []) : dedupLits c ≠ [] := by
   cases c with
   | nil => exact absurd rfl hc
   | cons _ _ =>
@@ -524,7 +525,7 @@ theorem dedupLits_ne_nil {c : List Nat} (hc : c ≠ []) : dedupLits c ≠ [] := 
     case isTrue hmem => exact fun heq => by simp [heq] at hmem
     case isFalse => simp
 
-theorem filter_nodup_singleton_le_one {P : Nat → Bool} {np : Nat} :
+public theorem filter_nodup_singleton_le_one {P : Nat → Bool} {np : Nat} :
     ∀ {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, P x = true → x = np) → (xs.filter P).length ≤ 1
   | [], _, _ => by simp
   | x :: xs, hnd, hall => by
@@ -540,13 +541,13 @@ theorem filter_nodup_singleton_le_one {P : Nat → Bool} {np : Nat} :
     · simp only [Bool.eq_false_iff.mpr hpx, Bool.false_eq_true, ↓reduceIte]
       exact filter_nodup_singleton_le_one hnd.2 fun y hy => hall y (List.mem_cons_of_mem _ hy)
 
-theorem exists_ne_of_filter_gt_one {P : Nat → Bool} {np : Nat} {xs : List Nat}
+public theorem exists_ne_of_filter_gt_one {P : Nat → Bool} {np : Nat} {xs : List Nat}
     (hnd : xs.Nodup) (hgt : 1 < (xs.filter P).length) : ∃ q ∈ xs, P q = true ∧ q ≠ np :=
   Classical.byContradiction fun hno =>
     absurd (filter_nodup_singleton_le_one hnd fun q hq hpq =>
       Classical.byContradiction fun hne => hno ⟨q, hq, hpq, hne⟩) (by omega)
 
-theorem mem_two_filter_length_gt_one {P : Nat → Bool} {u y : Nat}
+public theorem mem_two_filter_length_gt_one {P : Nat → Bool} {u y : Nat}
     (huy : u ≠ y) (hpu : P u = true) (hpy : P y = true) :
     ∀ {xs : List Nat}, xs.Nodup → u ∈ xs → y ∈ xs → 1 < (xs.filter P).length
   | [], _, hu, _ => by cases hu
@@ -566,7 +567,7 @@ theorem mem_two_filter_length_gt_one {P : Nat → Bool} {u y : Nat}
         (hu.elim (fun h => by subst h; simp [hpu] at hpx) id)
         (hy.elim (fun h => by subst h; simp [hpy] at hpx) id)
 
-theorem filter_nodup_drop_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu : u ∈ S)
+public theorem filter_nodup_drop_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu : u ∈ S)
     {p p' : Nat → Bool} (hpu : p u = true) (hp'u : p' u = false)
     (heq : ∀ v ∈ S, v ≠ u → p v = p' v) :
     (S.filter p).length = (S.filter p').length + 1 := by
@@ -586,7 +587,7 @@ theorem filter_nodup_drop_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu : 
       · have hpx1 : p x = true := by rw [heqx, hpx]
         simp [hpx, hpx1, ih_res]
 
-theorem nodup_filter_length_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu : u ∈ S)
+public theorem nodup_filter_length_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu : u ∈ S)
     {p : Nat → Bool} (hpu : p u = true) (hlen : (S.filter p).length ≤ 1) :
     ∀ v ∈ S, p v = true → v = u :=
   fun v hv hpv => Classical.byContradiction fun hne =>
@@ -594,7 +595,7 @@ theorem nodup_filter_length_one {S : List Nat} (hnodup : S.Nodup) {u : Nat} (hu 
       mem_two_filter_length_gt_one (Ne.symm hne) hpu hpv hnodup hu hv
     by omega
 
-theorem list_map_nodup_of_getElem {l : List Nat}
+public theorem list_map_nodup_of_getElem {l : List Nat}
     (h : ∀ i j (hi : i < l.length) (hj : j < l.length), litVar l[i] = litVar l[j] → i = j) :
     (l.map litVar).Nodup := by
   induction l with
@@ -614,7 +615,7 @@ theorem list_map_nodup_of_getElem {l : List Nat}
       have heq := h (i + 1) (j + 1) hi1 hj1 (by simpa using hvar)
       omega
 
-theorem takeWhile_props {α : Type} (p : α → Bool) (xs : List α) :
+public theorem takeWhile_props {α : Type} (p : α → Bool) (xs : List α) :
     (xs.takeWhile p).length ≤ xs.length ∧
     ∀ (i : Nat) (hi : i < (xs.takeWhile p).length),
       ∃ (_hxi : i < xs.length), (xs.takeWhile p)[i] = xs[i] ∧ p xs[i] = true := by
@@ -632,7 +633,7 @@ theorem takeWhile_props {α : Type} (p : α → Bool) (xs : List α) :
         exact ⟨Nat.succ_lt_succ hk, heq, hpk⟩
     · simp [Bool.eq_false_iff.mpr hp]
 
-theorem nodup_map_of_inj {α β : Type} {f : α → β} :
+public theorem nodup_map_of_inj {α β : Type} {f : α → β} :
     ∀ {xs : List α}, xs.Nodup → (∀ a ∈ xs, ∀ b ∈ xs, f a = f b → a = b) → (xs.map f).Nodup
   | [], _, _ => by simp
   | x :: xs, hnd, hinj => by
@@ -644,7 +645,7 @@ theorem nodup_map_of_inj {α β : Type} {f : α → β} :
     have hxy := hinj y (List.mem_cons_of_mem _ hy) x List.mem_cons_self heq
     exact hnd.1 (hxy ▸ hy)
 
-theorem nodup_length_le_of_lt :
+public theorem nodup_length_le_of_lt :
     ∀ (n : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
   | 0, xs, _, hlt => by
     cases xs with
@@ -662,7 +663,7 @@ theorem nodup_length_le_of_lt :
       · rw [List.erase_of_not_mem hmem]; omega
     omega
 
-theorem nodup_lt_of_missing {n v : Nat} {xs : List Nat}
+public theorem nodup_lt_of_missing {n v : Nat} {xs : List Nat}
     (hnd : xs.Nodup) (hlt : ∀ x ∈ xs, x < n) (hv : v < n) (hnot : v ∉ xs) :
     xs.length < n := by
   have h := nodup_length_le_of_lt n (v :: xs) (List.nodup_cons.mpr ⟨hnot, hnd⟩)
@@ -670,7 +671,7 @@ theorem nodup_lt_of_missing {n v : Nat} {xs : List Nat}
   simp only [List.length_cons] at h
   omega
 
-theorem inj_lt_of_missing {k n v : Nat} (f : Nat → Nat)
+public theorem inj_lt_of_missing {k n v : Nat} (f : Nat → Nat)
     (hinj : ∀ i j, i < k → j < k → f i = f j → i = j)
     (hlt : ∀ i < k, f i < n) (hv : v < n) (hmiss : ∀ i < k, f i ≠ v) : k < n := by
   let xs := (List.range k).map f
@@ -684,7 +685,7 @@ theorem inj_lt_of_missing {k n v : Nat} (f : Nat → Nat)
     obtain ⟨i, hi, heq⟩ := List.mem_map.mp hx; exact hmiss i (List.mem_range.mp hi) heq
   rw [← hlen]; exact nodup_lt_of_missing hnd hmem hv hnot
 
-theorem le_of_surj_range1 {L k : Nat} (g : Nat → Nat)
+public theorem le_of_surj_range1 {L k : Nat} (g : Nat → Nat)
     (hsurj : ∀ x, 1 ≤ x → x ≤ L → ∃ i < k, g i = x) : L ≤ k := by
   let ys := (List.range L).map (fun x => x + 1)
   have hsub : ∀ y ∈ ys, ∃ i < k, g i = y := fun y hy => by
@@ -713,13 +714,13 @@ theorem le_of_surj_range1 {L k : Nat} (g : Nat → Nat)
       rwa [List.length_range] at hlt)
   simpa [ys] using hlen
 
-theorem mem_or_eq_of_mem {α : Type} [BEq α] [LawfulBEq α] {xs : List α} {x y : α}
+public theorem mem_or_eq_of_mem {α : Type} [BEq α] [LawfulBEq α] {xs : List α} {x y : α}
     (hy : y ∈ xs) : y = x ∨ y ∈ xs.erase x := by
   by_cases h : y == x
   · exact Or.inl (beq_iff_eq.mp h)
   · exact Or.inr ((List.mem_erase_of_ne (fun he => h (beq_iff_eq.mpr he))).mpr hy)
 
-theorem clauseTransformPassAux_sat_iff (step : List (List Nat) → List Nat → List Nat)
+public theorem clauseTransformPassAux_sat_iff (step : List (List Nat) → List Nat → List Nat)
     (hstep : ∀ α c others, (cnfOfClauses others).Sat α →
       ((cnfClause (step others c)).Sat α ↔ (cnfClause c).Sat α))
     (α : Nat → Bool) :
@@ -755,15 +756,15 @@ theorem clauseTransformPassAux_sat_iff (step : List (List Nat) → List Nat → 
       · exact hkr d (Or.inr hr)
 
 /-- A subset clause entails its superset clause for every assignment. -/
-theorem sat_clause_of_subset {α : Nat → Bool} {d c : List Nat} (hsub : ∀ l ∈ d, l ∈ c) :
+public theorem sat_clause_of_subset {α : Nat → Bool} {d c : List Nat} (hsub : ∀ l ∈ d, l ∈ c) :
     (cnfClause d).Sat α → (cnfClause c).Sat α := by
   intro hd
   obtain ⟨l, hl, hsat⟩ := (clause_sat_cnfClause_iff α d).mp hd
   exact (clause_sat_cnfClause_iff α c).mpr ⟨l, hsub l hl, hsat⟩
 
-/-! ## 1. Semantic entailment bridges on top of `Spec.Ref.Base` -/
+/-! ## 1. Semantic entailment bridges on top of `Ref.Base` -/
 
-theorem entails_of_mem_or_false {F0 : CNF Nat} {c1 c2 : List Nat}
+public theorem entails_of_mem_or_false {F0 : CNF Nat} {c1 c2 : List Nat}
     (h1 : F0.EntailsClause (cnfClause c1))
     (hsub : ∀ l ∈ c1, l ∈ c2 ∨ F0.EntailsClause (cnfClause [litNeg l])) :
     F0.EntailsClause (cnfClause c2) := by
@@ -775,7 +776,7 @@ theorem entails_of_mem_or_false {F0 : CNF Nat} {c1 c2 : List Nat}
   · have hneg := CNF.entails_clause_def.mp hfalse α hα
     exact absurd ((sat_cnfClause_singleton α l).mpr hsat) ((sat_cnfClause_litNeg_iff α l).mp hneg)
 
-theorem entails_resolve_to {F0 : CNF Nat} {p : Nat} {c1 c2 c3 : List Nat}
+public theorem entails_resolve_to {F0 : CNF Nat} {p : Nat} {c1 c2 c3 : List Nat}
     (h1 : F0.EntailsClause (cnfClause c1))
     (h2 : F0.EntailsClause (cnfClause c2))
     (hs1 : ∀ l ∈ c1, l = p ∨ l ∈ c3 ∨ F0.EntailsClause (cnfClause [litNeg l]))
@@ -797,27 +798,27 @@ theorem entails_resolve_to {F0 : CNF Nat} {p : Nat} {c1 c2 c3 : List Nat}
 
 /-! ## 1. Variable bounds and `ExtUnsatSound` -/
 
-theorem varsBoundedBool_iff (mv : Nat) (F : List (List Nat)) :
+public theorem varsBoundedBool_iff (mv : Nat) (F : List (List Nat)) :
     varsBoundedBool mv F = true ↔ VarsBounded mv F := by
   simp [varsBoundedBool, VarsBounded, List.all_eq_true]
 
-theorem VarsBounded.mono {mv1 mv2 : Nat} {F : List (List Nat)} (hle : mv1 ≤ mv2)
+public theorem VarsBounded.mono {mv1 mv2 : Nat} {F : List (List Nat)} (hle : mv1 ≤ mv2)
     (hb : VarsBounded mv1 F) : VarsBounded mv2 F :=
   fun c hc l hl => Nat.lt_of_lt_of_le (hb c hc l hl) hle
 
-theorem VarsBounded.to_varFreshIn {mv z : Nat} {F : List (List Nat)} (hle : mv ≤ z)
+public theorem VarsBounded.to_varFreshIn {mv z : Nat} {F : List (List Nat)} (hle : mv ≤ z)
     (hb : VarsBounded mv F) : VarFreshIn F z := by
   intro c hc x hx hv
   have hlt := hb c hc x hx
   omega
 
-theorem varsBounded_subset {mv : Nat} {F1 F2 : List (List Nat)}
+public theorem varsBounded_subset {mv : Nat} {F1 F2 : List (List Nat)}
     (hsub : ∀ c ∈ F1, c ∈ F2) (hb : VarsBounded mv F2) : VarsBounded mv F1 :=
   fun c hc l hl => hb c (hsub c hc) l hl
 
 /-- **Arbitrary clause deletion soundness**: keeping any subset `F_next ⊆ F_cur` preserves
 `ExtUnsatSound` with zero SAT model-reconstruction side conditions. -/
-theorem extUnsatSound_of_subset {F0 : CNF Nat} {mv : Nat} {F_cur F_next : List (List Nat)}
+public theorem extUnsatSound_of_subset {F0 : CNF Nat} {mv : Nat} {F_cur F_next : List (List Nat)}
     (hs : ExtUnsatSound F0 mv F_cur) (hsub : ∀ c ∈ F_next, c ∈ F_cur) :
     ExtUnsatSound F0 mv F_next := by
   refine ⟨varsBounded_subset hsub hs.1, fun hu => hs.2 ?_⟩
@@ -828,15 +829,15 @@ theorem extUnsatSound_of_subset {F0 : CNF Nat} {mv : Nat} {F_cur F_next : List (
 
 /-! ## 2. Gate Congruence Closure (`Equiv` / `AND` / `ITE` / `XOR`) -/
 
-theorem LitEquiv.refl (f : CNF Nat) (a : Nat) : LitEquiv f a a := by
+public theorem LitEquiv.refl (f : CNF Nat) (a : Nat) : LitEquiv f a a := by
   refine ⟨CNF.entails_clause_def.mpr fun α _ => ?_, CNF.entails_clause_def.mpr fun α _ => ?_⟩
   · exact clauseIsTaut_sat (by simp [clauseIsTaut, litNeg_litNeg]) α
   · exact clauseIsTaut_sat (by simp [clauseIsTaut, litNeg_litNeg]) α
 
-theorem LitEquiv.symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) : LitEquiv f b a :=
+public theorem LitEquiv.symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) : LitEquiv f b a :=
   ⟨entails_swap2 h.2, entails_swap2 h.1⟩
 
-theorem litEquiv_eval {f : CNF Nat} {a b : Nat} {α : Nat → Bool}
+public theorem litEquiv_eval {f : CNF Nat} {a b : Nat} {α : Nat → Bool}
     (hα : f.Sat α) (h : LitEquiv f a b) : evalLitVal α a = evalLitVal α b := by
   have h1 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp h.1 α hα)
   have h2 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp h.2 α hα)
@@ -844,7 +845,7 @@ theorem litEquiv_eval {f : CNF Nat} {a b : Nat} {α : Nat → Bool}
     evalLitVal_litNeg] at h1 h2
   cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;> simp [ha, hb] at h1 h2 ⊢
 
-theorem litEquiv_of_eval_eq {f : CNF Nat} {a b : Nat}
+public theorem litEquiv_of_eval_eq {f : CNF Nat} {a b : Nat}
     (h : ∀ α : Nat → Bool, f.Sat α → evalLitVal α a = evalLitVal α b) :
     LitEquiv f a b := by
   refine ⟨CNF.entails_clause_def.mpr fun α hα => ?_, CNF.entails_clause_def.mpr fun α hα => ?_⟩
@@ -855,39 +856,39 @@ theorem litEquiv_of_eval_eq {f : CNF Nat} {a b : Nat}
       Bool.or_false, evalLitVal_litNeg, h α hα]
     cases evalLitVal α b <;> decide
 
-theorem LitEquiv.trans {f : CNF Nat} {a b c : Nat}
+public theorem LitEquiv.trans {f : CNF Nat} {a b c : Nat}
     (h1 : LitEquiv f a b) (h2 : LitEquiv f b c) : LitEquiv f a c :=
   litEquiv_of_eval_eq fun _ hα => (litEquiv_eval hα h1).trans (litEquiv_eval hα h2)
 
-theorem LitEquiv.neg {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
+public theorem LitEquiv.neg {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     LitEquiv f (litNeg a) (litNeg b) :=
   litEquiv_of_eval_eq fun α hα => by simp [litEquiv_eval hα h]
 
-theorem equivGateDef_of_mem {cs : List (List Nat)} {g x : Nat}
+public theorem equivGateDef_of_mem {cs : List (List Nat)} {g x : Nat}
     (h1 : [litNeg g, x] ∈ cs) (h2 : [g, litNeg x] ∈ cs) :
     EquivGateDef (cnfOfClauses cs) g x :=
   ⟨entails_mem_cnfOfClauses h1, entails_mem_cnfOfClauses h2⟩
 
-theorem andGateDef_of_mem {cs : List (List Nat)} {g : Nat} {xs : List Nat}
+public theorem andGateDef_of_mem {cs : List (List Nat)} {g : Nat} {xs : List Nat}
     (h1 : (g :: xs.map litNeg) ∈ cs) (h2 : ∀ x ∈ xs, [litNeg g, x] ∈ cs) :
     AndGateDef (cnfOfClauses cs) g xs :=
   ⟨entails_mem_cnfOfClauses h1, fun x hx => entails_mem_cnfOfClauses (h2 x hx)⟩
 
-theorem iteGateDef_of_mem {cs : List (List Nat)} {g c t e : Nat}
+public theorem iteGateDef_of_mem {cs : List (List Nat)} {g c t e : Nat}
     (h1 : [g, litNeg c, litNeg t] ∈ cs) (h2 : [g, c, litNeg e] ∈ cs)
     (h3 : [litNeg g, litNeg c, t] ∈ cs) (h4 : [litNeg g, c, e] ∈ cs) :
     IteGateDef (cnfOfClauses cs) g c t e :=
   ⟨entails_mem_cnfOfClauses h1, entails_mem_cnfOfClauses h2,
    entails_mem_cnfOfClauses h3, entails_mem_cnfOfClauses h4⟩
 
-theorem xorGateDef_of_mem {cs : List (List Nat)} {g a b : Nat}
+public theorem xorGateDef_of_mem {cs : List (List Nat)} {g a b : Nat}
     (h1 : [g, litNeg a, b] ∈ cs) (h2 : [g, a, litNeg b] ∈ cs)
     (h3 : [litNeg g, a, b] ∈ cs) (h4 : [litNeg g, litNeg a, litNeg b] ∈ cs) :
     XorGateDef (cnfOfClauses cs) g a b :=
   ⟨entails_mem_cnfOfClauses h1, entails_mem_cnfOfClauses h2,
    entails_mem_cnfOfClauses h3, entails_mem_cnfOfClauses h4⟩
 
-theorem andGateDef_eval {f : CNF Nat} {g : Nat} {xs : List Nat} {α : Nat → Bool}
+public theorem andGateDef_eval {f : CNF Nat} {g : Nat} {xs : List Nat} {α : Nat → Bool}
     (hα : f.Sat α) (hg : AndGateDef f g xs) :
     evalLitVal α g = xs.all (evalLitVal α) := by
   have h1 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hg.1 α hα)
@@ -905,7 +906,7 @@ theorem andGateDef_eval {f : CNF Nat} {g : Nat} {xs : List Nat} {α : Nat → Bo
       evalLitVal_litNeg, hgv] at h2
     simpa using h2
 
-theorem iteGateDef_eval {f : CNF Nat} {g c t e : Nat} {α : Nat → Bool}
+public theorem iteGateDef_eval {f : CNF Nat} {g c t e : Nat} {α : Nat → Bool}
     (hα : f.Sat α) (hg : IteGateDef f g c t e) :
     evalLitVal α g = if evalLitVal α c then evalLitVal α t else evalLitVal α e := by
   have h1 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hg.1 α hα)
@@ -918,7 +919,7 @@ theorem iteGateDef_eval {f : CNF Nat} {g c t e : Nat} {α : Nat → Bool}
     cases ht' : evalLitVal α t <;> cases he' : evalLitVal α e <;>
     simp [hg', hc', ht', he'] at h1 h2 h3 h4 ⊢
 
-theorem xorGateDef_eval {f : CNF Nat} {g a b : Nat} {α : Nat → Bool}
+public theorem xorGateDef_eval {f : CNF Nat} {g a b : Nat} {α : Nat → Bool}
     (hα : f.Sat α) (hg : XorGateDef f g a b) :
     evalLitVal α g = (evalLitVal α a != evalLitVal α b) := by
   have h1 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hg.1 α hα)
@@ -932,21 +933,21 @@ theorem xorGateDef_eval {f : CNF Nat} {g a b : Nat} {α : Nat → Bool}
 
 /-! ## 3. Binary Implication Graph (`BinEdge` / `BinReach`) -/
 
-theorem binEdge_of_bin {f : CNF Nat} {x y : Nat}
+public theorem binEdge_of_bin {f : CNF Nat} {x y : Nat}
     (h : [x, y] ∈ clausesOfCnf f) : BinEdge f (litNeg x) y ∧ BinEdge f (litNeg y) x := by
   have hx := entails_mem_clausesOfCnf h
   refine ⟨?_, ?_⟩
   · simpa [BinEdge, litNeg_litNeg] using hx
   · simpa [BinEdge, litNeg_litNeg] using entails_swap2 hx
 
-theorem binReach_trans {f : CNF Nat} {a b c : Nat}
+public theorem binReach_trans {f : CNF Nat} {a b c : Nat}
     (h1 : BinReach f a b) (h2 : BinReach f b c) : BinReach f a c := by
   induction h1 with
   | refl _ => exact h2
   | step hab _ ih => exact .step hab (ih h2)
 
 /-- Every binary implication path `a →* b` entails the binary clause `[¬a, b]`. -/
-theorem binReach_sound {f : CNF Nat} {a b : Nat} (hr : BinReach f a b) :
+public theorem binReach_sound {f : CNF Nat} {a b : Nat} (hr : BinReach f a b) :
     f.EntailsClause (cnfClause [litNeg a, b]) := by
   induction hr with
   | refl x =>

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure Failed-Literal Resolution Theory (`Proofs.Analyze.FailedLitTheory`)

@@ -23,6 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Substitute` (`Proofs.Substitute.Deps`)

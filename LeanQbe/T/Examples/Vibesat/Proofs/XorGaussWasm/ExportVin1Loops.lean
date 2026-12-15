@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Framing, Arithmetic & Loop Helpers for `vibesat_export_vin1`

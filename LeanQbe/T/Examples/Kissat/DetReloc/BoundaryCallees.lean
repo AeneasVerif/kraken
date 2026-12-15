@@ -122,19 +122,19 @@ private theorem fullEnv_has_parse_dimacs_body :
 
 private theorem fullEnv_has_preprocess :
     fullEnv.Has "kissat_preprocess" preprocessSpec :=
-  Spec.Search.has_kissat_preprocess_dual fullEnv_sat.right
+  Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 0) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem fullEnv_has_search :
     fullEnv.Has "kissat_search" searchSpec :=
-  Spec.Search.has_kissat_search_dual fullEnv_sat.right
+  Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 2) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem fullEnv_has_extend :
     fullEnv.Has "kissat_extend" extendSpec :=
-  Spec.Extend.has_kissat_extend fullEnv_sat_extend
+  Env.Sat.has fullEnv_sat_extend (List.mem_of_getElem? (i := 4) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem fullEnv_has_check_model :
     fullEnv.Has "kissat_check_model" kissatCheckModelSpec :=
-  Spec.Dimacs.has_kissat_check_model fullEnv_sat_dimacs
+  Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 7) rfl) (fun _ _ _ _ _ h => h)
 
 private theorem fullSpecs_mem_dimacs {e : SpecEntry} (he : e ∈ Spec.Dimacs.specs) :
     e ∈ Proofs.Full.fullSpecs := by

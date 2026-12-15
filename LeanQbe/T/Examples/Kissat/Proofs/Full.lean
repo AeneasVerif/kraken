@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Closed `418`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
@@ -233,7 +234,7 @@ private theorem fullEnv_sat : fullEnv.Sat fullSpecs :=
 public theorem fullEnv_solve_bytes_dual_of {a : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} (h : Solver.solveBytesDualSpec a m Q X) :
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
-  Spec.Search.has_kissat_solve_bytes_dual fullEnv_sat.right a m Q X h
+  SpecTable.has_at fullEnv_sat.right 4 rfl (fun _ _ _ _ _ h => h) a m Q X h
 
 /-- `fullEnv` satisfies `Solver.solveBytesSpec` at `"kissat_solve_bytes"`. -/
 public theorem fullEnv_solve_bytes_of {a : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64}

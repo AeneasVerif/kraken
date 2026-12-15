@@ -13,7 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # Helpers for `kissat_factor` (`Proofs.Factor.FactorTopHelpers`)

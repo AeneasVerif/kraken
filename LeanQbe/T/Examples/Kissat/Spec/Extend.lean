@@ -117,8 +117,4 @@ Owns `FullHdr`, `values`, and `extend_stk`; preserves `FullHdr` and `extend_stk`
   , ⟨"kissat_unpermute_model", [i64], [], unpermuteModelSpec, true⟩
   , ⟨"kissat_extend", [i64], [], extendSpec, true⟩ ]
 
-theorem has_kissat_extend {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_extend" extendSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[4]? = some _)) (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Extend

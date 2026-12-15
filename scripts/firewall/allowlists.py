@@ -141,31 +141,8 @@ PURITY_SPEC_TOP_END_RE = re.compile(
     r"scoped|meta|nonrec)?\s*(?:def|abbrev|structure|inductive|class|end|section|namespace)\b)"
 )
 
-# Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
-_PURITY_SPEC_GF_SPEC = """\
-Examples/Kissat/Spec: Analyze Arena ArrSet=41 Compact Congruence=3 Dimacs=4 DimacsDoc=50 Extend
-  HdrFrame=5 Heap Lucky Reduce Search=23 Sweep=3 Vivify=3 Walk=3
-Examples/Kissat/Spec/Arena: Base
-Examples/Kissat/Spec/Backtrack: Base=2
-Examples/Kissat/Spec/Clause: Base=3
-Examples/Kissat/Spec/Collect: Base=3
-Examples/Kissat/Spec/Compact: Base=29
-Examples/Kissat/Spec/Definition: Base=3
-Examples/Kissat/Spec/Dense: Base=26
-Examples/Kissat/Spec/Dimacs: Base
-Examples/Kissat/Spec/Extend: Base
-Examples/Kissat/Spec/Float64: Base
-Examples/Kissat/Spec/Heap: Base
-Examples/Kissat/Spec/Internal: Base
-Examples/Kissat/Spec/Limits: Base
-Examples/Kissat/Spec/Parse: Base
-Examples/Kissat/Spec/Probe: Base=3
-Examples/Kissat/Spec/PropSearch: Base=32
-Examples/Kissat/Spec/Reduce: Base
-Examples/Kissat/Spec/Ref: Base=121
-Examples/Kissat/Spec/Search: Base=11
-Examples/Kissat/Spec/Tiers: Base=2
-"""
+# Exact per-file `[P-Spec]` grandfather ceilings (`0` files grandfathered repo-wide).
+_PURITY_SPEC_GF_SPEC = ""
 
 
 def _expand_purity_spec_gf(spec_text: str) -> dict[str, int]:

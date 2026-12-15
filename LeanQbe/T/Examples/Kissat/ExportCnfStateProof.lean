@@ -7,14 +7,12 @@ module
 public import LeanQbe.T.Examples.Kissat.ExportCnfState
 public import LeanQbe.T.Examples.Kissat.ExportCnfStatePure
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
@@ -30,6 +28,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Verification and UNSAT-Soundness Proofs for `ExportCnfState`

@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Verified Simplified-CNF Exporter — Shard E3 (`Mem 64` WP & Soundness)

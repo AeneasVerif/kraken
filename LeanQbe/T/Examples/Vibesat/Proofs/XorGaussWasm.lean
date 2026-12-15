@@ -77,7 +77,7 @@ private theorem has_wasm {Γ : Env} (h : Γ.Sat deps) :
 
 private theorem has_arenaNext {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_arena_next" Kissat.Spec.Arena.arenaNextSpec :=
-  Kissat.Spec.Arena.has_kissat_arena_next h.left.left.left.right
+  Env.Sat.has h.left.left.left.right List.mem_cons_self (fun _ _ _ _ _ h => h)
 
 private theorem has_assignUnit {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_assign_unit" Kissat.Spec.Clause.assignUnitSpec :=

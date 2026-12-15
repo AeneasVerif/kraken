@@ -176,20 +176,4 @@ clause), or `2` (0-based encoded literal in `d->val`). -/
   , ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64], kissatCheckModelSpec, true⟩
   , ⟨"kissat_skip_clause", [i64, i64], [.bool], kissatSkipClauseSpec, true⟩ ]
 
-theorem mem_kissat_parse_header :
-    ⟨"kissat_parse_header", [i64, i64, i64], [.bool], kissatParseHeaderSpec, true⟩ ∈ specs := by
-  simp [specs]
-
-theorem has_kissat_skip_ws_comments {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_skip_ws_comments" kissatSkipWsCommentsSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[2]? = some _)) (fun _ _ _ _ _ h => h)
-
-theorem has_kissat_parse_header {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_parse_header" kissatParseHeaderSpec :=
-  Env.Sat.has h mem_kissat_parse_header (fun _ _ _ _ _ h => h)
-
-theorem has_kissat_check_model {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_check_model" kissatCheckModelSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[7]? = some _)) (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Dimacs

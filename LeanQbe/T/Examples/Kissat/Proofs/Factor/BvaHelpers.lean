@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # BVA Soundness, Fresh Variable, & Matrix Helpers (`Proofs.Factor.BvaHelpers`)

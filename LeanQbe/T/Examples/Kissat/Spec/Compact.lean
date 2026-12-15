@@ -345,8 +345,4 @@ rebuilds the EVSIDS binary max-heap over remapped active variables in `[0 ..< nc
   , ⟨"kissat_compact_heap", [i64, i64], [], compactHeapSpec, true⟩
   , ⟨"kissat_compact", [i64], [i64], compactSpec, true⟩ ]
 
-theorem has_kissat_compact {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_compact" compactSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (i := 10) rfl) (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Compact

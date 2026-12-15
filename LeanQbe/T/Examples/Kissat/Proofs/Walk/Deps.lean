@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # `Spec.Walk` `XFree` Witnesses, `walkPropBeyondSpec` & `ArrSet` Callee Bridges

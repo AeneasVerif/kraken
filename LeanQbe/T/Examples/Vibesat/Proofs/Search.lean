@@ -171,13 +171,13 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   have hK := hDeps.left
   have hKR := hK.right
   have hTail := hDeps.right
-  have hLucky := Kissat.Spec.Lucky.has_kissat_lucky hK.left.left.left.left
-  have hCompact := Kissat.Spec.Compact.has_kissat_compact hK.left.left.left.right
-  have hExtend := Kissat.Spec.Extend.has_kissat_extend hK.left.left.right
-  have hCheck := Kissat.Spec.Dimacs.has_kissat_check_model hK.left.right
-  have hParseHdr := Kissat.Spec.Dimacs.has_kissat_parse_header hK.left.right
-  have hAnalyze := SpecTable.has_at hKR 0 rfl Kissat.Spec.Analyze.analyzeSpec_xfree
-  have hReduce := SpecTable.has_at hKR 1 rfl Kissat.Spec.Reduce.reduceSpec_xfree
+  have hLucky := SpecTable.has_at hK.left.left.left.left 3 rfl (fun _ _ _ _ _ h => h)
+  have hCompact := SpecTable.has_at hK.left.left.left.right 10 rfl (fun _ _ _ _ _ h => h)
+  have hExtend := SpecTable.has_at hK.left.left.right 4 rfl (fun _ _ _ _ _ h => h)
+  have hCheck := SpecTable.has_at hK.left.right 7 rfl (fun _ _ _ _ _ h => h)
+  have hParseHdr := SpecTable.has_at hK.left.right 5 rfl (fun _ _ _ _ _ h => h)
+  have hAnalyze := SpecTable.has_at hKR 0 rfl (fun _ _ _ _ _ h => h)
+  have hReduce := SpecTable.has_at hKR 1 rfl (fun _ _ _ _ _ h => h)
   have hFlush := SpecTable.has_at hKR 2 rfl (fun _ _ _ _ _ h => h)
   have hHasElim := SpecTable.has_at hKR 3 rfl (fun _ _ _ _ _ h => h)
   have hProp := SpecTable.has_at hKR 4 rfl (by unfold searchPropagateSpec; xfree)

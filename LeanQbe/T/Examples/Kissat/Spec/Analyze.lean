@@ -576,6 +576,4 @@ backtracked to lower level, `20`: `F0.Unsat`). -/
   , ⟨"kissat_analyze_core", [i64], [i64], analyzeCoreSpec, true⟩
   , ⟨"kissat_analyze", [i64], [i64], analyzeSpec, true⟩ ]
 
-theorem analyzeSpec_xfree : Spec.XFree analyzeSpec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Analyze

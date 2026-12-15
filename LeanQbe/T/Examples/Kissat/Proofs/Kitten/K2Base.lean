@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared K2 Invariant, Refutation, & Full-Contract Helpers (`Proofs.Kitten.K2Base`)

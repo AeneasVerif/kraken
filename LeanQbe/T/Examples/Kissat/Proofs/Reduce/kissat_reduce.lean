@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Reduce.ReducePhases
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 
 /-!
 # WP Soundness Proof for `kissat_reduce` (`Proofs.Reduce.kissat_reduce`)

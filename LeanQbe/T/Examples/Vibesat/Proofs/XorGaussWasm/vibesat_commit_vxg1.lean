@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.CommitCases
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # FrameCalc WP Soundness Proof for `vibesat_commit_vxg1`

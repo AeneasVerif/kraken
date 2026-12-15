@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsSteps
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb

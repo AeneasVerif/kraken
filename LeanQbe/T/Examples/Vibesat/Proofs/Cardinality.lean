@@ -54,7 +54,7 @@ public theorem cert :
     SegCert deps Cardinality.fns Spec.Cardinality.specs := by
   intro Γ hDeps hOwn
   have hNext : Γ.Has "kissat_arena_next" Kissat.Spec.Arena.arenaNextSpec :=
-    Kissat.Spec.Arena.has_kissat_arena_next hDeps
+    Env.Sat.has hDeps List.mem_cons_self (fun _ _ _ _ _ h => h)
   have hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec :=
     Env.Sat.has hOwn List.mem_cons_self (by unfold vibesatCardUfFindSpec; xfree)
   simp only [Cardinality.fns, Spec.Cardinality.specs]

@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # FrameCalc WP Proof of `kissat_find_definition_dir`

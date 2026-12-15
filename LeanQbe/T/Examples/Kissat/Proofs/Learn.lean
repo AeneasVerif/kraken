@@ -65,7 +65,7 @@ public theorem cert : SegCert deps Src.Learn.fns Spec.Learn.specs := by
   have hReduce : Γ.Sat Spec.Reduce.specs := hDeps.left
   have hExt := hDeps.right
   have hRed : Γ.Has "kissat_reduce" Spec.Reduce.reduceSpec :=
-    SpecTable.has_at hReduce 3 rfl Spec.Reduce.reduceSpec_xfree
+    SpecTable.has_at hReduce 3 rfl (fun _ _ _ _ _ h => h)
   have hRedPurge : Γ.Has "kissat_reduce_purge" Spec.Reduce.reducePurgeSpec :=
     SpecTable.has_at hReduce 4 rfl (by xfree)
   have hBt : Γ.Has "kissat_backtrack_after_conflict" backtrackAfterConflictSpec :=

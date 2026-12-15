@@ -696,7 +696,8 @@ private theorem kissat_init_state_impl_det_wp (ρ₁ : Placement) :
   rintro ⟨cnf_ptr, cend, hdr_addr, avail, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, R, hcarve, hav_rd, hcend, hcfit, hfit, h1152, hm, hFail, hOk⟩
   have hHdr : (detEnv ρ₁).Has "kissat_parse_header" kissatParseHeaderSpec :=
-    (Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs).override_old (by decide)
+    (Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 5) rfl)
+      (fun _ _ _ _ _ h => h)).override_old (by decide)
   have hFixed : (detEnv ρ₁).Has "kissat_fixed_bytes" kissatFixedBytesSpec :=
     fullEnv_has_fixed_bytes.override_old (by decide)
   have hMaxV : (detEnv ρ₁).Has "kissat_calc_max_vars" kissatCalcMaxVarsSpec :=
@@ -1124,26 +1125,30 @@ private theorem detEnv_to_fullEnv_of_sig {ρ₁ : Placement} {f : Sym} {as bs : 
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
           (by unfold detParseDimacsBodySpec; xfree) hnew))
   · rcases hsig.2.2.2.1 rfl with ⟨rfl, rfl⟩
-    exact Spec.Search.has_kissat_preprocess_dual fullEnv_sat.right _ _ _ _
-      (detPreprocessSpec_le ρ₁ _ _ _ _
+    exact Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 0) rfl)
+      (fun _ _ _ _ _ h => h) xs m Q X
+      (detPreprocessSpec_le ρ₁ xs m Q X
         (ofTable_extract (e := ⟨"kissat_preprocess", [i64], [i64], detPreprocessSpec ρ₁, true⟩)
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detPreprocessSpec; xfree)
           hnew))
   · rcases hsig.2.2.2.2.1 rfl with ⟨rfl, rfl⟩
-    exact Spec.Search.has_kissat_search_dual fullEnv_sat.right _ _ _ _
-      (detSearchSpec_le ρ₁ _ _ _ _
+    exact Env.Sat.has fullEnv_sat.right (List.mem_of_getElem? (i := 2) rfl)
+      (fun _ _ _ _ _ h => h) xs m Q X
+      (detSearchSpec_le ρ₁ xs m Q X
         (ofTable_extract (e := ⟨"kissat_search", [i64], [i64], detSearchSpec ρ₁, true⟩)
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detSearchSpec; xfree)
           hnew))
   · rcases hsig.2.2.2.2.2.1 rfl with ⟨rfl, rfl⟩
-    exact Spec.Extend.has_kissat_extend fullEnv_sat_extend _ _ _ _
-      (detExtendSpec_le ρ₁ _ _ _ _
+    exact Env.Sat.has fullEnv_sat_extend (List.mem_of_getElem? (i := 4) rfl)
+      (fun _ _ _ _ _ h => h) xs m Q X
+      (detExtendSpec_le ρ₁ xs m Q X
         (ofTable_extract (e := ⟨"kissat_extend", [i64], [], detExtendSpec ρ₁, true⟩)
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detExtendSpec; xfree)
           hnew))
   · rcases hsig.2.2.2.2.2.2 rfl with ⟨rfl, rfl⟩
-    exact Spec.Dimacs.has_kissat_check_model fullEnv_sat_dimacs _ _ _ _
-      (detCheckModelSpec_le ρ₁ _ _ _ _
+    exact Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 7) rfl)
+      (fun _ _ _ _ _ h => h) xs m Q X
+      (detCheckModelSpec_le ρ₁ xs m Q X
         (ofTable_extract (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64],
           detCheckModelSpec ρ₁, true⟩)
           (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl (by unfold detCheckModelSpec; xfree)
@@ -1247,7 +1252,7 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
 
 public theorem fullEnv_has_parse_header :
     fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
-  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
+  Env.Sat.has fullEnv_sat_dimacs (List.mem_of_getElem? (i := 5) rfl) (fun _ _ _ _ _ h => h)
 
 public theorem fullEnv_has_tiers_init :
     fullEnv.Has "kissat_tiers_init" tiersInitSpec :=

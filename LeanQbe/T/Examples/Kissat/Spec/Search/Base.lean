@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
-public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
+public import LeanQbe.T.Examples.Kissat.Spec.Solver
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -48,14 +48,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 @[expose] def searchArrs : List ArrayFieldTag :=
   ArrayFieldTag.all.filter (· != .min_stk)
 
-theorem preprocessArrs_length : preprocessArrs.length = 39 := by decide
-theorem preprocessArrs_nodup : preprocessArrs.Nodup := by decide
-theorem searchArrs_length : searchArrs.length = 40 := by decide
-theorem searchArrs_nodup : searchArrs.Nodup := by decide
-theorem preprocessArrs_subset_searchArrs : preprocessArrs ⊆ searchArrs := by decide
-theorem compactArrs_subset_preprocessArrs : compactArrs ⊆ preprocessArrs := by decide
-theorem enterDenseArrs_subset_preprocessArrs : enterDenseArrs ⊆ preprocessArrs := by decide
-
 /-- Spatial footprint of `kissat_preprocess` and `kissat_simplify`: `FullHdr`, `2,304`-byte
 `M6HdrExt` prefix, the `39` arrays in `preprocessArrs`, and `[h.arena - swpSchedBytes h ..
 h.arena)`. -/
@@ -85,14 +77,6 @@ structure SearchHdrBounds (h : FullHdr) : Prop where
   extend_cap_lt : h.extend_cap.toNat < dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
 
-/-- Project `CompactHdrBounds` from `SearchHdrBounds` whenever `h.extend_len ≤ h.extend_cap`. -/
-theorem SearchHdrBounds.toCompactHdrBounds {h : FullHdr} (hb : SearchHdrBounds h)
-    (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) : CompactHdrBounds h where
-  dense := hb.dense
-  extend_cap_lt := hb.extend_cap_lt
-  extend_len_le := hel
-  delayed_cap_lt := hb.delayed_cap_lt
-
 /-! ## 3. Pure Marks, Frame-Decision & Sparse CDCL Invariants -/
 
 /-- All variable marks `mark[0 ..< h.max_vars)` are cleared to `0#8`. -/
@@ -110,12 +94,6 @@ theorem SearchHdrBounds.toCompactHdrBounds {h : FullHdr} (hb : SearchHdrBounds h
 /-- Decision-literal bounds for `frame_dec[1 ..= h.cur_level]`. -/
 @[expose] def SearchFrameDecOk (h : FullHdr) (fd : List (BitVec 32)) : Prop :=
   ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat → (fd[L]?.getD 0#32).toNat < 2 * h.cur_vars.toNat
-
-/-- `SearchFrameDecOk` holds vacuously at decision level `0`. -/
-theorem searchFrameDecOk_of_zero {h : FullHdr} (hl0 : h.cur_level = 0#64)
-    (fd : List (BitVec 32)) : SearchFrameDecOk h fd := fun L h1 hL => by
-  have hz : h.cur_level.toNat = 0 := by rw [hl0]; rfl
-  omega
 
 /-- Witnessed sparse-mode (2WL) UNSAT-only core solver invariant over `(FullHdr, ArrVals)`,
 independent of whether the enclosing footprint is `preprocessArrs` (`39`) or `searchArrs` (`40`). -/
@@ -136,11 +114,6 @@ structure SearchSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
 counterpart of legacy `FullSparseInv`, paired with `SearchHdrBounds` and `ArrLensOk`). -/
 @[expose] def SearchSparseInv (F0 : CNF Nat) (h : FullHdr) (vs : ArrVals) : Prop :=
   ∃ F_cur, SearchSparseInvW F0 F_cur h vs
-
-theorem SearchSparseInvW.toSparse {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : SearchSparseInvW F0 F_cur h vs) :
-    SearchSparseInv F0 h vs :=
-  ⟨F_cur, hw⟩
 
 /-- Shared body of `Spec.Search.simplifySpec` (reused by `Vibesat.Spec.Search`). -/
 abbrev SimplifySpecBody (hp : BitVec 64) (do_probe : Bool)

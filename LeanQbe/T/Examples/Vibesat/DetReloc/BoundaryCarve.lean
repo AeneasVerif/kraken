@@ -556,7 +556,7 @@ theorem fullEnv_has_parse_header :
       Kissat.Spec.Dimacs.kissatParseHeaderSpec, true⟩ : SpecEntry) ∈ Proofs.Full.fullSpecs := by
     simp only [Proofs.Full.fullSpecs, fullLeafSpecs,
       Kissat.Proofs.FullLeaf.prePropLeafSpecs, List.mem_append,
-      Kissat.Spec.Dimacs.mem_kissat_parse_header, true_or, or_true]
+      List.mem_of_getElem? (rfl : Kissat.Spec.Dimacs.specs[5]? = some _), true_or, or_true]
   exact Env.Sat.has hSat hmem (fun _ _ _ _ _ h => h)
 
 theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : Module}
