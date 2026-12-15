@@ -221,7 +221,7 @@ private theorem scan_cand_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fsteps_nogrp
         · ftactic =>
             refine ⟨ws.set cand.toNat (ws[cand.toNat]'(by rw [hws_l]; exact hcand_mv) + 1#32),
-              by simp [hws_l], by unfold ScanCpMem; framecalc⟩
+              by simp [hws_l], by unfold ScanCpMem; subst_vars; fperm!⟩
         · ftactic => exact ⟨ws, hws_l, hm2⟩
   · intro _ _; sym =>
       fsteps_nogrp
@@ -246,7 +246,7 @@ private theorem scan_cand_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     fsteps_nogrp
                     · ftactic =>
                         refine ⟨ws1.set ncntd.toNat cand, ?_, by
-                          rw [← hnc_sw]; unfold ScanCpMem; framecalc⟩
+                          rw [← hnc_sw]; unfold ScanCpMem; subst_vars; fperm!⟩
                         simpa [BitVec.toNat_add,
                           Nat.mod_eq_of_lt (by omega : ncntd.toNat + 1 < 2 ^ 32),
                           List.getElem?_eq_getElem (by rw [hcands.2.1]; omega)] using hpush
@@ -383,7 +383,7 @@ private theorem scan_cleanup_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                         refine ⟨ar0.set (ws2'[ci.toNat]).toNat
                             (ar0[(ws2'[ci.toNat]).toNat] &&& ~~~33554432#32),
                           by simp [BitVec.toNat_add]; omega, ?_, by
-                            unfold ScanClMem; dsimp only [FullHdr.set_ant_sz]; framecalc⟩
+                            unfold ScanClMem; dsimp only [FullHdr.set_ant_sz]; subst_vars; fperm!⟩
                         simpa [BitVec.toNat_add,
                           Nat.mod_eq_of_lt (by omega : ci.toNat + 1 < 2 ^ 32),
                           List.getElem?_eq_getElem hci_ql, List.getElem?_eq_getElem hw_lt]
@@ -435,8 +435,7 @@ private theorem scan_cleanup_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                           have hm_next : (Eq ((h.set_ant_sz ant').At hp) ⋆
                               array (t := i32) (h.set_ant_sz ant').arena ar1 ⋆
                               (array (t := i32) h.work_stk2 ws2' ⋆ R_cl)) m1 := by
-                            dsimp only [FullHdr.set_ant_sz] at hm1 ⊢
-                            framecalc
+                            dsimp only [FullHdr.set_ant_sz] at hm1 ⊢; fperm
                           refine wp_call_of_spec _ _
                             (hNext (hp, BitVec.setWidth 32 cp, ()) m1 _ _
                               ⟨h.set_ant_sz ant', ar1, _, harena_ok, hm_next, ?_⟩)
@@ -466,8 +465,7 @@ private theorem scan_cleanup_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                 · rw [hnxt_eq, har1_eq']
                                   exact hstep.2.2.2.2
                                 · clear hm0 hm_next
-                                  unfold ScanClMem; dsimp only [FullHdr.set_ant_sz] at hm1 ⊢
-                                  framecalc
+                                  unfold ScanClMem; dsimp only [FullHdr.set_ant_sz] at hm1 ⊢; fperm
                 · ftactic =>
                     have hcp_eq : cp = h.arena_len :=
                       BitVec.eq_of_toNat_eq (by have := hsw.1; omega)
@@ -505,12 +503,12 @@ private theorem scan_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       array (t := i32) h.repr vs.repr ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 ws1' ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
-    (by unfold ScanClMem; unfold SM at hm; framecalc)
+    (by unfold ScanClMem; unfold SM at hm; fperm)
     fun ar_f m' har_f_l har_f_pt hm' =>
       hQ ncntd ar_f ws' ws1' ws2' ant' m'
         (scan_arrLensOk_set_ar hlen har_f_l hws_l hcands.2.1 har.2.1)
         har_f_pt hcands.1 hcands.2.2 (scanMem_to_arrSet_ar (R := R)
-          (sm_to_scanMem (by unfold SM; unfold ScanClMem at hm'; framecalc)))
+          (sm_to_scanMem (by unfold SM; unfold ScanClMem at hm'; fperm)))
 
 private noncomputable def scanBinBody (init_lits maxLits : BitVec 64) (h : FullHdr)
     (nql ncntd : BitVec 32) (wp0 qend ticks' : BitVec 64)
@@ -641,13 +639,13 @@ private theorem scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                   array (t := i32) h.watch_stk vs.watch_stk ⋆ R_bn)
                                 (onDone := fun nc =>
                                   Expr.jump (ts := [i32]) (Js_3, ()).fst (Arg.var nc, ()))
-                                hhb hml hws_l' hcands' hother_cv hule (by framecalc using hm')
+                                hhb hml hws_l' hcands' hother_cv hule (fperm% hm')
                                 (fun nc' ws'' ws1'' m'' hc'' hws'' hm'' => by
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
                                         exact ⟨ws'', ws1'', hc'', hws'',
-                                          by unfold ScanBinMem; framecalc using hm''⟩)
+                                          by unfold ScanBinMem; fperm hm''⟩)
                                 _ rfl
                             · ftactic => exact ⟨ws', ws1', hcands', hws_l', hm'⟩
                             · ftactic => exact ⟨ws', ws1', hcands', hws_l', hm'⟩
@@ -757,7 +755,7 @@ private theorem scan_clr_lm2_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
                   exact scan_lm_set_eq_of_idx hidx_eq scan_bv8_and_fd
                     (by rw [hidx_eq, hlmj_len]; exact har'_j) (by rw [hlmj_len]; exact har'_j)
                 refine ih_j (j + 1#32, lm_nxt) _ (by dsimp only; rw [hj1]; omega)
-                  ⟨by rw [hj1]; omega, ?_, by framecalc⟩
+                  ⟨by rw [hj1]; omega, ?_, by fperm⟩
                 rw [hj1, hlm_eq']; exact scanLmBit2ClrInv_step hlmj hj_lt har'_j
       · ftactic =>
           have hdone : j.toNat = csz.toNat := by omega
@@ -822,9 +820,9 @@ private theorem scan_clr_lm2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       array (t := i32) h.repr vs.repr ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 ws1' ⋆
       array (t := i32) h.work_stk2 ws2' ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
-    (by unfold SM at hm'; framecalc)
+    (by unfold SM at hm'; fperm)
     fun mj hmj => hJ_end nql' ncntd' tk' ant' ar' ws' ws1' ws2' mj har' hc' hws'
-      (by unfold SM; framecalc)
+      (by unfold SM; fperm)
 
 private noncomputable def scanMpClr4Body (h : FullHdr) (nql ncntd : BitVec 32) (tk : BitVec 64)
     (nnou : BitVec 32) (J_clr2 : Cont [i32, i32, i64, i32]) : Expr Val Cont [i32] :=
@@ -896,7 +894,7 @@ private theorem scan_clr_lm4_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   rw [hlm_nxt_eq]
                   exact scan_lm_set_eq_of_idx hidx_eq' scan_bv8_and_fb hcl_lt' hstep.1
                 refine ih_j (j + 1#32, lm_nxt) _ (by dsimp only; rw [hj1]; omega)
-                  ⟨by rw [hj1]; omega, ?_, by framecalc⟩
+                  ⟨by rw [hj1]; omega, ?_, by fperm⟩
                 rw [hj1, hlm_eq']; exact hstep.2
       · ftactic =>
           have hdone : j.toNat = nnou.toNat := by omega
@@ -1127,8 +1125,8 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                                     all_goals ftactic =>
                                       first
                                       | exact hJupd (ml, md) _
-                                          ⟨by unfold ScanMarkMem; framecalc, hml_lt⟩
-                                      | exact hJupd (_, _) _ ⟨by unfold ScanMarkMem; framecalc,
+                                          ⟨by unfold ScanMarkMem; fperm, hml_lt⟩
+                                      | exact hJupd (_, _) _ ⟨by unfold ScanMarkMem; fperm,
                                           fun _ => by rw [← hl_norm]; exact hl_lt_cv'⟩
         · ftactic =>
             exact hJpost (ml, md, fc, k, lm) m'
@@ -1317,10 +1315,10 @@ private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       (onDone := fun nc =>
                         Expr.jump (ts := [i32, i32, i32]) Js_fin
                           (Arg.var nq', Arg.var nc, Arg.var nn', ()))
-                      hhb hml hws_m hcands_m hcand_cv hule (by framecalc using hm2) ?_ _ rfl
+                      hhb hml hws_m hcands_m hcand_cv hule (fperm% hm2) ?_ _ rfl
                     intro nc' ws_4 ws1_3 m4 hc_3 hws_4 hm4
                     have hm4_mp : ScanMpPushMem h vs.flags lm_1 ar_2 ws_4 ws1_3 ws2_2 R_mp m4 := by
-                      unfold ScanMpPushMem; framecalc using hm4
+                      unfold ScanMpPushMem; fperm hm4
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -1346,7 +1344,7 @@ private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                 · rw [hnq1, har_bvaq_eq]
                                   exact scanArState_push_lt har_1 hnq_lt hdr_ref hdr_cap hdr_nbvaq
                                 · unfold ScanMpPushMem; rw [har_bvaq_eq, ← hnq_sw]
-                                  framecalc using hm_ws2
+                                  subst_vars; fperm! hm_ws2
                       · ftactic =>
                           have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by omega
                           have hmv1 : (BitVec.setWidth 32 (h.max_vars + 1#64)).toNat =
@@ -1358,7 +1356,7 @@ private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             _ ⟨?_, hlm4_1, ?_⟩
                           · rw [hmv1, har_bvaq_eq]
                             exact scanArState_push_overflow har_1 hnq_ge hdr_ref hdr_cap hdr_nbvaq
-                          · unfold ScanMpPushMem; rw [har_bvaq_eq]; framecalc using hm1_b'
+                          · unfold ScanMpPushMem; rw [har_bvaq_eq]; fperm hm1_b'
           · intro Js_4 hJs_4; sym =>
               fsteps_nogrp
               · ftactic =>
@@ -1380,7 +1378,7 @@ private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                         refine hJs_4 (nnou_m + 1#32,
                             ws2_m.set (h.max_vars.toNat + nnou_m.toNat) cand, lm_nxt) _
                           ⟨scanArState_set_ql_hi har_m (by omega) cand,
-                            ?_, by unfold ScanMpPushMem; rw [← hidx_nn]; framecalc⟩
+                            ?_, by unfold ScanMpPushMem; subst_vars; fperm!⟩
                         rw [hnn1, hlm_nxt, scan_lm_set_eq_of_idx rfl scan_bv8_or4 hcand_lm hcand_lm]
                         exact scanLmBit4Inv_push hlm4_m hnn_lt hcand_mv hcand_b4
               · ftactic => exact hJs_4 (nnou_m, ws2_m, lm_m) _ ⟨har_m, hlm4_m, hm_mp⟩
@@ -1502,7 +1500,7 @@ private theorem scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           array (t := i32) h.wsort ws_m ⋆ array (t := i32) h.work_stk1 ws1_m ⋆
           array (t := i32) h.work_stk2 ws2_m ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
           R)) mj := by
-      unfold SM at hm_m; framecalc
+      unfold SM at hm_m; fperm
     have step_skip : ∀ (tk' : BitVec 64), mp_m.toNat < mend.toNat →
         FactorWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk min_l
           (mp_m.toNat + 1) (mend.toNat - (mp_m.toNat + 1)) →
@@ -1578,13 +1576,13 @@ private theorem scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
                           hhb hfl_len hml ha har_m hcands_m hws_m hlm4_m hdr_ref
                           hdr_nbvaq hcand_ok
-                          (by unfold ScanMpPushMem; unfold SM at hm_m; framecalc)
+                          (by unfold ScanMpPushMem; unfold SM at hm_m; fperm)
                           (fun nql' ncntd' nnou' ar' ws' ws1' ws2' lm' m' har' hc' hws' hlm' hm' =>
                             ih_mp (nql', ncntd', tk_m + 1#64, mp_m + 1#64, nnou', ar', ws', ws1',
                               ws2', lm') m' (by dsimp only; rw [hmp1]; omega)
                               ⟨by rw [hmp1]; omega, by rw [hmp1]; omega,
                                 by rw [hmp1]; exact hs_nxt, har', hc', hws', hlm',
-                                by unfold SM; unfold ScanMpPushMem at hm'; framecalc⟩)
+                                by unfold SM; unfold ScanMpPushMem at hm'; fperm⟩)
                           _ rfl
                       · intro Js_dj_post hJs_dj_post; dsimp only [Blocks.get, id_eq]
                         refine scan_dj_loop_wp
@@ -1600,7 +1598,7 @@ private theorem scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
                           hhb har_len ha har_m.1 hlm4_m.1 har_ce hdr_ref hdr_ng
                           hcsz_dr
-                          (by unfold SM at hm_m; framecalc)
+                          (by unfold SM at hm_m; fperm)
                           (fun cand ok dj hcand_ok =>
                             hJs_dj_post (cand, ok, dj) mj ⟨rfl, hcand_ok⟩) _ rfl
       · ftactic =>
@@ -1613,10 +1611,10 @@ private theorem scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               array (t := i32) h.work_stk1 ws1_m ⋆
               array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
             hhb hlm0_len hlm0_b4 hlm4_m
-            (by unfold SM at hm_m; framecalc)
+            (by unfold SM at hm_m; fperm)
             (fun j_u m' hm' =>
               hJ_clr2 nql_m ncntd_m tk_m j_u ar_m ws_m ws1_m ws2_m m' har_m hcands_m hws_m
-                (by unfold SM; framecalc))
+                (by unfold SM; fperm))
             _ rfl
 
 private theorem scan_max_lits_toNat {h : FullHdr} (hb : FactorHdrBounds h) :
@@ -1646,10 +1644,10 @@ private theorem scan_qi_ant_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           rename_i m_s hm_s
-          exact hBrk ant2 m_s (by dsimp only [FullHdr.set_ant_sz]; framecalc using hm_s)
+          exact hBrk ant2 m_s (by dsimp only [FullHdr.set_ant_sz] at hm_s ⊢; fperm hm_s)
       · ftactic =>
           rename_i m_s hm_s
-          exact hNxt ant2 m_s (by dsimp only [FullHdr.set_ant_sz]; framecalc using hm_s)
+          exact hNxt ant2 m_s (by dsimp only [FullHdr.set_ant_sz] at hm_s ⊢; fperm hm_s)
   · intro _ _
     dsimp only [FullHdr.set_ant_sz] at hm1
     sym =>
@@ -1782,7 +1780,7 @@ private theorem scan_qi_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 ws1' ⋆
         array (t := i32) h.work_stk2 ws2' ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m_qi := by
-    unfold SM at hm_cur; framecalc
+    unfold SM at hm_cur; fperm
   fsplit_wp (scan_qi_bin_slice_wp hClines hb hlen hq_cv (hw.layout.bounds _ hq_cv) hm_br
     (fun wp0 qend tk' hwp0 hqend => by
       clear hm_br
@@ -1799,11 +1797,11 @@ private theorem scan_qi_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         hb hlen (scan_max_lits_toNat hb) hws_l' hcands'
         ⟨by rw [hwp0, hqend]; omega, by rw [hqend]; exact hlay_q⟩
         (by rw [hwp0, hqend, Nat.add_sub_cancel_left]; exact hw.slices _ hq_cv)
-        (by unfold ScanBinMem; unfold SM at hm_cur; framecalc)
+        (by unfold ScanBinMem; unfold SM at hm_cur; fperm)
         (fun nc' ws'' ws1'' m'' hc'' hws_l'' hm'' =>
           hJ_end (nql, nc', tk', ()) m'' ⟨ant', ar', ws'', ws1'', ws2',
             har', hc'', hws_l'',
-            by unfold SM; unfold ScanBinMem at hm''; framecalc⟩)
+            by unfold SM; unfold ScanBinMem at hm''; fperm⟩)
         _ rfl))
 
 private theorem scan_qi_large_head_slice_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
@@ -1902,7 +1900,7 @@ private theorem scan_qi_post_mark_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 ws1' ⋆
         array (t := i32) h.work_stk2 ws2' ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m1 := by
-    unfold SM at hm1_sm; framecalc
+    unfold SM at hm1_sm; fperm
   fsplit_wp (scan_qi_post_mark_slice_wp hClines hb hwv_l hml_ok hm1_wv
     (hJ_clr2 nql ncntd tk1 k ant' ar' ws' ws1' ws2' lm m1 har' hcands' hws_l'
       (scanLmBit2ClrInv_of_lmBit2Inv hlm_k hk_le hclr2_base hclr2_base) hm1_sm) ?_)
@@ -1963,7 +1961,7 @@ private theorem scan_qi_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort ws' ⋆
         array (t := i32) h.work_stk1 ws1' ⋆ array (t := i32) h.work_stk2 ws2' ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m_qi := by
-    unfold SM at hm_cur; framecalc
+    unfold SM at hm_cur; fperm
   fsplit_wp (scan_qi_large_head_slice_wp hqw_lt2 hqw_add2 hm_ar
     (fun hidx => by
       clear hm_ar
@@ -1981,10 +1979,10 @@ private theorem scan_qi_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           array (t := i32) h.work_stk2 ws2' ⋆
           array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)
         hb hlen ha hhlm2 har'.1 har_ce hqw_ref hqw_ng hcsz_eq
-        (by unfold ScanMarkMem; unfold SM at hm_cur; framecalc) ?_ _ rfl
+        (by unfold ScanMarkMem; unfold SM at hm_cur; fperm) ?_ _ rfl
       intro Jpost min_l min_d fc k lm m1 hk_le hlm_k _hfc1 hml_ok hm1
       have hm1_sm : SM hp ant' h vs lm ar' ws' ws1' ws2' R m1 := by
-        unfold SM; unfold ScanMarkMem at hm1; framecalc
+        unfold SM; unfold ScanMarkMem at hm1; fperm
       clear hm1
       dsimp only [Blocks.get, id_eq]
       refine scan_clr_lm2_wp (hp := hp) (R := R) hb hlen ha hhlm2
@@ -2034,7 +2032,7 @@ private theorem scan_qi_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         array (t := i32) h.arena ar' ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.wsort ws' ⋆ array (t := i32) h.work_stk1 ws1' ⋆
         array (t := i32) h.work_stk2 ws2' ⋆ R)) m_qi := by
-    unfold SM at hm_cur; framecalc
+    unfold SM at hm_cur; fperm
   fsplit_wp (scan_qi_iter_slice_wp (hp := hp) (init_lits := init_lits) (h := h) (R := R)
     hsb_l (by omega) hsc_bd hm_sb
     (fun _ => hJ_clean _ m_qi ⟨ant', ar', ws', ws1', ws2', har', hcands', hws_l', hm_cur⟩)

@@ -122,7 +122,7 @@ public theorem ra_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   rw [hr] at hm1
   simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s] at hm1
-  unfold RaScanMem0; framecalc using hm1
+  fperm [RaScanMem0] hm1
 
 public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     {hp : BitVec 64} {h0 h_out h1 : FullHdr} (hfr0 : DenseHdrFrame h0 h_out)
@@ -152,12 +152,12 @@ public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have hm1 : (SubstMem hp h1 raScanArrs vs ⋆ ArrSet h_out raScanRest vs ⋆ (F hp h_out ⋆ R)) m := by
     simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
       h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s]
-    unfold RaScanMem0 at hm; framecalc using hm
+    fperm [RaScanMem0] hm
   rw [hr] at hm1
   have hm2 := substMem_merge_sub substClausesArrs_nodup (sub := raScanArrs) (by decide) (by decide)
     hp rfl (vs := vs) (vs' := vs) hm1
   have hvs : mergeArrVals raScanArrs vs vs = vs := by cases vs; rfl
-  rw [hvs] at hm2; framecalc using hm2
+  rw [hvs] at hm2; fperm hm2
 
 public theorem ra_scanRest_eq {h_out : FullHdr} {vs : ArrVals}
     {ar rp ws1 tmk fl sb : List (BitVec 32)} {lm va : List (BitVec 8)} :
@@ -201,7 +201,7 @@ public theorem ra_set_oom_mem {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have ha : ArrSet h substClausesArrs vs = ArrSet (h.set_oom oom) substClausesArrs vs :=
     ArrSet.congr_hdr rfl
   rw [ha, hF hp h (h.set_oom oom) hfr] at hm
-  unfold SubstMem; framecalc using hm
+  fperm [SubstMem] hm
 
 /-! ## 2. Pure BitVec & List Utilities -/
 

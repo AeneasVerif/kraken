@@ -340,7 +340,7 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
        show h1_cur.frame_dec = h0.frame_dec from by cases h1; exact hfdec_ptr]
      rw [hft_eq, hfd_eq] at hm_dec_post
      rw [← hnl_eq] at hm_dec_post
-     exact by framecalc using hm_dec_post
+     rw [ArrSet.congr_hdr (show h1.CfgEq h1_cur from by cases h1; rfl).symm]; fperm hm_dec_post
    have hcfg_1c : h1.CfgEq h1_cur := by cases h1; rfl
    have hun_dec : ∀ a, a ∉ walkWarmupDecArrs → vs1_dec a = vs1 a := fun a ha => by
      cases a <;> first | rfl | exact absurd (by decide) ha

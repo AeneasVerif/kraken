@@ -352,7 +352,7 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                       array (t := i32) stkPtr vs.watch_stk ⋆
                                       array (t := i32) scrPtr sb ⋆ R)
                                     (by simpa only [csz, w0, hoff_wi] using hcr_bnd')
-                                    (by framecalc using hm') ?_
+                                    (fperm% hm') ?_
                                   intro j has_f0 _hj_eq hscan_post
                                   apply wp_join_state1
                                     (α := BitVec 32 × List (BitVec 32)) (·.1)
@@ -413,8 +413,7 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                               by
                                                 rename_i pk_sb hpk_eq _ hm''
                                                 rw [hpk_eq] at hm''
-                                                simp only [hhdr, w0, hoff_wi] at hm'' ⊢
-                                                fperm hm''⟩
+                                                simp only [hhdr, w0, hoff_wi] at hm'' ⊢; fperm hm''⟩
                                       · ftactic =>
                                           dsimp only
                                           exact hJ4 (r0n, sb) m' ⟨hr0n_le, hsb, hinv, hm'⟩
@@ -476,8 +475,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       array (t := i32) h_e.scratch_buf vs_e.scratch_buf ⋆
       ArrSet h_e tryLitClearRest vs_e ⋆ R) m := by
     rw [tryLitArrs_split_clear] at hm
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-    fperm hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm; fperm hm
   clear hm
   have hclear0 := hcl
   dsimp only [tryLitClearCommitExpr, cLet, cLd, cSt]
@@ -533,8 +531,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
             rw [hrest]
             dsimp only [vs_clean, ArrVals.set]
-            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-            fperm hm'
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm hm'
           have hw_clean : FactorWitnessInv F0 F_cur h_e vs_clean :=
             tryLit_witnessInv_congr_ws hw_e hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl
               rfl rfl rfl rfl
@@ -612,10 +609,8 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
               rw [hrest]
               dsimp only [vs_clean, ArrVals.set]
-              simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-              fperm hm_c_raw
-            rw [tryLitArrs_split_commit h_c vs_clean] at hm_tmp
-            fperm hm_tmp
+              simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm hm_c_raw
+            rw [tryLitArrs_split_commit h_c vs_clean] at hm_tmp; fperm hm_tmp
           have hbk_cap : best_k.toNat < factorStepsCap h_c.scratch_cap.toNat := by
             change best_k.toNat < factorStepsCap h_e.scratch_cap.toNat
             omega
@@ -720,8 +715,7 @@ public theorem tryLit_split_clear_eq (h : FullHdr) (vs : ArrVals) :
       array (t := i8) h.lit_mark vs.lit_mark ⋆
       (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h tryLitClearRest vs) := by
   rw [tryLitArrs_split_clear]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  fperm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem tryLit_split_row0_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h factorTryLitArrs vs =
@@ -729,8 +723,7 @@ public theorem tryLit_split_row0_eq (h : FullHdr) (vs : ArrVals) :
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h tryLitRow0Rest vs := by
   rw [tryLitArrs_split_row0]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  fperm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public noncomputable abbrev tryLitBestRedExpr (elimBound : BitVec 64)
     (_step best_k step1 : BitVec 32) (best_red prod sum : BitVec 64)

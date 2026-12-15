@@ -275,7 +275,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   have hBtArr := backtrackArrSetSpec_of_spec vivFullArrs_nodup
     (by decide : vivUnreasonArrs ⊆ vivFullArrs) hBt
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆
-      (array64 (hp - 2304#64) e ⋆ R)) m := by framecalc using hm
+      (array64 (hp - 2304#64) e ⋆ R)) m := fperm% hm
   refine wp_call_of_spec _ _ (hBtArr (hp, targ.val, ()) m _ X
     ⟨h, vs, array64 (hp - 2304#64) e ⋆ R,
       viv_tier_backtrackOk r.bounds r.core.cur_level_le r.lens, hm1, ?_⟩)
@@ -354,7 +354,7 @@ public theorem viv_rel_bt_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         by rw [hal], rfl,
         fun a ha => hun a (fun hu => ha ((by decide : vivUnreasonArrs ⊆ vivFullArrs) hu)), rfl⟩
     exact hk h' vs' m' (r.trans r1) (by rw [hcl]; exact (Nat.min_eq_right (by omega)).symm)
-      (by cases h; rfl) hun (by framecalc using hm')
+      (by cases h; rfl) hun (fperm% hm')
 
 /-! ## 4. `kissat_propagate_ignore` -/
 
@@ -595,7 +595,7 @@ public theorem viv_frame_carve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       (array64 (hp - 2304#64) e ⋆ ArrSet h vivFrameRest vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.frame_trail, .frame_dec] (by decide) vivFullArrs_nodup
     (by decide), viv_frame_sub] at hm
-  framecalc using hm
+  fperm hm
 
 /-- Fold the decision frame stores and the `cur_level` header write back into the footprint. -/
 public theorem viv_frame_merge {hp : BitVec 64} {h h1 : FullHdr} {vs : ArrVals}
@@ -619,7 +619,7 @@ public theorem viv_frame_merge {hp : BitVec 64} {h h1 : FullHdr} {vs : ArrVals}
   have hft : h1.frame_trail = h.frame_trail := (congrArg FullHdrCfg.frame_trail hcfg)
   have hfd : h1.frame_dec = h.frame_dec := (congrArg FullHdrCfg.frame_dec hcfg)
   simp only [hft, hfd]
-  framecalc using hm
+  fperm hm
 
 public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -675,7 +675,7 @@ public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     refine ⟨by rw [hcv1, hmv1]; exact hcv, by rw [hmv1]; omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
       simp only [hcv1, hmv1] <;> dsimp only [vs1] <;> omega
   have hm1 : (Eq (h1.At hp) ⋆ ArrSet h1 vivFullArrs vs1 ⋆
-      (array64 (hp - 2304#64) e ⋆ R)) m := by framecalc using hm
+      (array64 (hp - 2304#64) e ⋆ R)) m := fperm% hm
   have hcl1_pos : 0 < h1.cur_level.toNat := by
     show 0 < (h.cur_level + 1#64).toNat; omega
   have hcl1_lt : h1.cur_level.toNat < 2 ^ 32 := by
@@ -784,6 +784,6 @@ public theorem viv_rel_assign_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         (fun _ _ => ⟨rfl, rfl, rfl⟩),
       by rw [hal]; rfl, rfl,
       fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl, rfl⟩
-  exact hk m' (r.trans r1) hnl1 (by framecalc using hm')
+  exact hk m' (r.trans r1) hnl1 (fperm% hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

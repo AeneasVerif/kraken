@@ -52,7 +52,7 @@ private theorem cmBox_to_scr_ar {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (hm : CMBox h hp vs R ws tmk trc scr m) :
     (array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.arena vs.arena ⋆
       CMScrArRest h hp vs R ws tmk trc) m := by
-  unfold CMBox ConnectMem at hm; unfold CMScrArRest; exact by framecalc using hm
+  unfold CMBox ConnectMem at hm; unfold CMScrArRest; fperm hm
 
 public theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
     ∀ a m Q X, walkConnectOccsSpec a m Q X →
@@ -78,9 +78,9 @@ public theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
       rfl rfl rfl rfl (walkScrPrefixPres_refl _) (Nat.zero_le _) ?_
     simpa only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
   obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
-    ⟨_, by framecalc using hm⟩
+    ⟨_, by fperm hm⟩
   have hm0 : ConnectMem h hp vs R vs.wsort vs.tarjan_mark vs.tarjan_reach vs.scratch_buf m := by
-    unfold ConnectMem; exact by framecalc using hm
+    unfold ConnectMem; fperm hm
   clear hm
   have hm_box : Unit → ConnectMem h hp vs R vs.wsort vs.tarjan_mark vs.tarjan_reach
       vs.scratch_buf m := fun () => hm0
@@ -363,6 +363,6 @@ public theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
                   unfold CMBox ConnectMem at hm3
                   refine hQ ws3 tmk2 trc2 scr3 ulen m3 hws3 htmk2 htrc2 hscr3 hpre3 hulen_le ?_
                   simp only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-                  exact by framecalc using hm3)
+                  fperm hm3)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

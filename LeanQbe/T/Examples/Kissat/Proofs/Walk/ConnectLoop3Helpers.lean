@@ -215,14 +215,14 @@ public theorem connect_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           · ftactic =>
                               rename_i _ tmk3 _ htmk3 _ _ ws3 _ hws3 hm3s
                               exact ⟨ws3, tmk3, trc3, by omega, by omega, htrc3,
-                                by bv_omega, by omega, by framecalc using hm3s⟩
+                                by bv_omega, by omega, by fperm hm3s⟩
                       · intro _ _
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
                               rename_i _ trc3 _ htrc3 hm3
                               exact ⟨trc3, by omega, connect_lim_avail hsc h5ncl hoff',
-                                by framecalc using hm3⟩
+                                by fperm hm3⟩
                           · ftactic =>
                               have h1 : (ncl <<< (1 : Nat)).toNat = 2 * ncl.toNat := by
                                 rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
@@ -459,7 +459,7 @@ public theorem connect_loop3_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             fsteps_nogrp
             · ftactic =>
                 rename_i _ pk0 hpk0 _ _ _ pk1 hpk1 _ hm1
-                refine ⟨pk1, pk0, by omega, by omega, ?_, by framecalc using hm1⟩
+                refine ⟨pk1, pk0, by omega, by omega, ?_, by fperm hm1⟩
                 rw [hpk0]
                 have hld_w := ws[lit.toNat].isLt
                 have h64 : (ws[lit.toNat].setWidth 64).toNat = ws[lit.toNat].toNat := by

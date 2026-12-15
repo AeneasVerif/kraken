@@ -148,8 +148,8 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic =>
-                                                      refine ⟨phL.set v.toNat wb1[v.toNat],
-                                                        by simp [hphL], by framecalc⟩
+                                                      rename_i pk _ hpk hm'
+                                                      exact ⟨pk, hpk.trans hphL, by fperm hm'⟩
                                                   · ftactic => exact ⟨phL, hphL, hmL⟩)
                                         · ftactic => exact ⟨phL, hphL, hmL⟩
                                         · ftactic => exact ⟨phL, hphL, hmL⟩)
@@ -157,7 +157,7 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
                           refine hQ phL wb1 mL hphL hwb1 ?_
                           simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil,
                             arrset_simp, sep_emp]
-                          framecalc using hmL))
+                          fperm hmL))
           (fun _ _ => by
             sym =>
               fsteps_nogrp
@@ -181,7 +181,7 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
-                                  exact ⟨vs.walk_best, rfl, Nat.zero_le _, by framecalc using hm⟩)
+                                  exact ⟨vs.walk_best, rfl, Nat.zero_le _, by fperm hm⟩)
                             (fun _ ⟨k, ⟨⟩⟩ mL ⟨wbL, hwbL, hk_le, hmL⟩ ih => by
                               sym =>
                                 fsteps_nogrp
@@ -233,21 +233,20 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
                                                           sym =>
                                                             fsteps_nogrp
                                                             ftactic =>
-                                                              exact ⟨wbL.set
-                                                                vs.wsort[k.toNat].toNat
-                                                                (nv.setWidth 8), by simp [hwbL],
-                                                                by framecalc⟩)
+                                                              rename_i pk _ hpk hm'
+                                                              exact ⟨pk, hpk.trans hwbL,
+                                                                by fperm hm'⟩)
                                                         (fun _ _ => by
                                                           sym =>
-                                                            fsteps_nogrp <;> ftactic => framecalc)
-                                              · ftactic => exact ⟨wbL, hwbL, by framecalc⟩)
+                                                            fsteps_nogrp <;> ftactic => fperm)
+                                              · ftactic => exact ⟨wbL, hwbL, by fperm⟩)
                                 · ftactic => exact ⟨wbL, hwbL, hmL⟩))
                     (fun _ _ => by
                       sym =>
                         fsteps_nogrp
                         · ftactic => exact ⟨rfl, hlim_le⟩
                         · ftactic => exact ⟨rfl, by omega⟩)
-              · ftactic => exact ⟨vs.walk_best, rfl, by framecalc using hm⟩
-              · ftactic => exact ⟨vs.walk_best, rfl, by framecalc using hm⟩)
+              · ftactic => exact ⟨vs.walk_best, rfl, by fperm hm⟩
+              · ftactic => exact ⟨vs.walk_best, rfl, by fperm hm⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

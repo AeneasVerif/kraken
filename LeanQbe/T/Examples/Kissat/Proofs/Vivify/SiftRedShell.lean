@@ -99,30 +99,30 @@ private theorem redMem2_ar (hm : (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m)
     (array (t := i32) h.arena vs.arena ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ array (t := i32) h.red_refs rr ⋆
       array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  dsimp only [RedMem2] at hm; framecalc using hm
+  dsimp only [RedMem2] at hm; fperm hm
 
 private theorem redMem2_cnt (hm : (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m) :
     (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ (Eq (h.At hp) ⋆
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  dsimp only [RedMem2] at hm; framecalc using hm
+  dsimp only [RedMem2] at hm; fperm hm
 
 private theorem redMem2_rr (hm : (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m) :
     (array (t := i32) h.red_refs rr ⋆ RedNoRr h hp vs scr R) m := by
-  dsimp only [RedMem2, RedNoRr] at hm ⊢; framecalc using hm
+  dsimp only [RedMem2, RedNoRr] at hm ⊢; fperm hm
 
 private theorem redMem2_of_rr (hm : (array (t := i32) h.red_refs rr ⋆ RedNoRr h hp vs scr R) m) :
     (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m := by
-  dsimp only [RedMem2, RedNoRr] at hm ⊢; framecalc using hm
+  dsimp only [RedMem2, RedNoRr] at hm ⊢; fperm hm
 
 private theorem redMem2_scr (hm : (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m) :
     (array (t := i32) h.scratch_buf scr ⋆ RedNoScr h hp vs rr R) m := by
-  dsimp only [RedMem2, RedNoScr] at hm ⊢; framecalc using hm
+  dsimp only [RedMem2, RedNoScr] at hm ⊢; fperm hm
 
 private theorem redMem2_of_scr
     (hm : (array (t := i32) h.scratch_buf scr ⋆ RedNoScr h hp vs rr R) m) :
     (Eq (h.At hp) ⋆ RedMem2 h vs rr scr ⋆ R) m := by
-  dsimp only [RedMem2, RedNoScr] at hm ⊢; framecalc using hm
+  dsimp only [RedMem2, RedNoScr] at hm ⊢; fperm hm
 
 end RedFrame
 
@@ -554,7 +554,7 @@ private theorem red_merge_eqviv_wp {Γ : Env} {Q : Post []} {X : XPost}
       mM := by
   dsimp only [redMergeEqVivSub]
   have hmCnt : (array (t := i32) h1.tarjan_reach cnt ⋆ (array (t := i32) h1.arena ar ⋆ Frame)) mM :=
-    by framecalc using hmM
+    fperm% hmM
   refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b) (fun _ m2 => m2 = mM)
     (fun _ x m2 hm2 => by subst m2; rw [Blocks.get_here, wp_jump]; exact hJpw x mM rfl)
     fun Jpw2 hJpw2 => ?_
@@ -681,7 +681,7 @@ private theorem red_merge_cmp_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine wp_join_group (fun _ m1 => m1 = mM) ?_ ?_
     · rintro _ _ m1 hm1; subst m1; rw [Blocks.get_here]
       exact red_merge_eqviv_wp hnl_le (Nat.le_trans hpcr_bd.2.1 hal_le)
-        (Nat.le_trans hcr_bd.2.1 hal_le) (by dsimp only [RedMem2] at hmM; framecalc using hmM) hJpw
+        (Nat.le_trans hcr_bd.2.1 hal_le) (by dsimp only [RedMem2] at hmM; fperm hmM) hJpw
     · intro Jelse hJelse
       have he : wp Γ Q X (.jump Jelse ()) mM := by rw [wp_jump]; exact hJelse () mM rfl
       exact bv_jnz_any he (bv_jnz_any (by rw [wp_jump]; exact hJpw true mM rfl) he)

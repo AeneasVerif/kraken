@@ -387,7 +387,7 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
             exact hQ h1 vs1 m1 hmpr1 hbd1 hlen1 hw1 hfd1 hnd1 hcl_le1 hrefs1 hgarb1
               (fun _ _ _ => by rw [har1_eq]; exact ⟨rfl, rfl, rfl⟩)
               (fun _ ha => hun1 _ fun hu => ha (by simp [vivMarkGarbArrs, hu]))
-              (by rw [mg_arrSet_carve]; framecalc)
+              (by rw [mg_arrSet_carve]; fperm)
         · ftactic =>
             have hgarb0 : (vs1.arena[cref.toNat]'hcr0_lt &&& 0x00080000#32) = 0#32 := by
               assumption
@@ -508,12 +508,13 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                     (fun a ha => (hget6 a ha).trans
                       (hun1 a fun hu => ha (by simp [vivMarkGarbArrs, hu])))
                     (by
-                      rw [mg_arrSet_carve, har6, hfl6, hvsa6, hvsfl6, hrest16, hh6]
-                      framecalc)
+                      rw [mg_arrSet_carve, har6, hfl6, hvsa6, hvsfl6, hrest16, hh6]; fperm)
             · intro _ hJ5
               sym =>
                 fsteps_nogrp
                 · ftactic =>
+                    rename_i pk_h_ar _ _ _ hm_ar _
+                    rw [pk_h_ar] at hm_ar
                     refine wp_join0 (fun mr => ∃ nr : BitVec 64,
                         (Eq ((h4.set_num_redundant nr).At hp) ⋆
                           array (t := i32) h1.arena ar4 ⋆
@@ -533,11 +534,14 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                             have hnr14 : h4.num_redundant = h1.num_redundant := by
                               rw [hh4]; rfl
                             refine ⟨h4.num_redundant - 1#64, ?_⟩
-                            rw [hnr14, hh4, har4]; framecalc
+                            rw [hnr14, hh4, har4]
+                            rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
                         · ftactic =>
                             refine ⟨h4.num_redundant, ?_⟩
-                            rw [hnr_id, hh4, har4]; framecalc
+                            rw [hnr_id, hh4, har4]; fperm
                 · ftactic =>
+                    rename_i pk_h_ar _ _ _ hm_ar _
+                    rw [pk_h_ar] at hm_ar
                     refine wp_join0 (fun mj => ∃ ni : BitVec 64,
                         (Eq ((h4.set_num_irred ni).At hp) ⋆
                           array (t := i32) h1.arena ar4 ⋆
@@ -600,14 +604,11 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
-                                      let w_idx :=
-                                        (ar4[cref.toNat + kg.toNat + 3]'hidx_ca >>> 1#32).toNat
-                                      let fl_n :=
-                                        fl_g.set w_idx (fl_g[w_idx]'hflg_lt ||| 16#32)
-                                      exact hih (kg + 1#32, fl_n) _
+                                      rename_i pk_fl pk_h_fl hpk_fl hm_fl
+                                      exact hih (kg + 1#32, pk_fl) _
                                         (by dsimp only; rw [hk1_nat]; omega)
                                         ⟨by dsimp only; rw [hk1_nat]; omega,
-                                          by simp [fl_n, hfl_g], by framecalc⟩
+                                          hpk_fl.trans hfl_g, fperm% hm_fl⟩
                               · ftactic =>
                                   rw [hfl4_f] at hms
                                   refine ⟨ni, h4.num_redundant, fl_g, hfl_g, ?_⟩
@@ -618,9 +619,10 @@ public theorem kissat_vivify_mark_garbage_wp (Γ : Env)
                         · ftactic =>
                             have hni14 : h4.num_irred = h1.num_irred := by rw [hh4]; rfl
                             refine ⟨h4.num_irred - 1#64, ?_⟩
-                            rw [hni14, hh4, har4]; framecalc
+                            rw [hni14, hh4, har4]
+                            rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
                         · ftactic =>
                             refine ⟨h4.num_irred, ?_⟩
-                            rw [hni_id, hh4, har4]; framecalc
+                            rw [hni_id, hh4, har4]; fperm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

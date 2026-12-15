@@ -300,9 +300,9 @@ public theorem fac_heapUp_arr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   refine ⟨2 * h.cur_vars.toNat, tm, tr, rp,
     Eq (h.At hp) ⋆ array (t := i8) h.values vals8 ⋆ array (t := i32) h.flags fl ⋆ R,
     by omega, by omega, by omega, by omega, by omega, htm_lt,
-    by framecalc using hm, ?_⟩
+    fperm% hm, ?_⟩
   intro tm' tr' m'' htm' htr' hperm_lo _ hm''
-  refine hk tm' tr' m'' (htm'.trans htm) (htr'.trans htr) ?_ (by framecalc using hm'')
+  refine hk tm' tr' m'' (htm'.trans htm) (htr'.trans htr) ?_ (fperm% hm'')
   intro i hi
   rcases hperm_lo i hi with ⟨j, hj, hji⟩
   rw [hji]
@@ -339,9 +339,9 @@ public theorem fac_heapDown_arr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   refine ⟨2 * h.cur_vars.toNat, tm, tr, rp,
     Eq (h.At hp) ⋆ array (t := i8) h.values vals8 ⋆ array (t := i32) h.flags fl ⋆ R,
     by omega, by omega, by omega, by omega, hp_lt, hn, htm_lt,
-    by framecalc using hm, ?_⟩
+    fperm% hm, ?_⟩
   intro tm' tr' m'' htm' htr' hperm_lo _ hm''
-  refine hk tm' tr' m'' (htm'.trans htm) (htr'.trans htr) ?_ (by framecalc using hm'')
+  refine hk tm' tr' m'' (htm'.trans htm) (htr'.trans htr) ?_ (fperm% hm'')
   intro i hi
   rcases hperm_lo i hi with ⟨j, hj, hji⟩
   rw [hji]

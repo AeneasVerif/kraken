@@ -132,8 +132,7 @@ public theorem walk_carve_x {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 6
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h as vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
       (array64 (hp - 2304#64) ext ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) m := by
-  rw [ArrSet.carve sub hsub hnd hnds] at hm
-  framecalc using hm
+  rw [ArrSet.carve sub hsub hnd hnds] at hm; fperm hm
 
 public theorem walk_merge_x {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec 64)}
     {as sub : List ArrayFieldTag} {vs vs' : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -143,8 +142,7 @@ public theorem walk_merge_x {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVe
       (array64 (hp - 2304#64) ext ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) m) :
     (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' as vs' ⋆ R) m := by
   rw [walk_arrSet_congr_unowned (as := as) hcfg hun] at hm
-  rw [ArrSet.carve sub hsub hnd hnds]
-  framecalc using hm
+  rw [ArrSet.carve sub hsub hnd hnds]; fperm hm
 
 public theorem walk_carve_xin {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {as sub : List ArrayFieldTag} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}

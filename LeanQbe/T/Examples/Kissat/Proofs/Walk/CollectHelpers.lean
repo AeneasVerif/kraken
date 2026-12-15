@@ -457,8 +457,7 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         (h.set_arena_garbage
                                           (ag + 3#64 + csz.setWidth 64)).set_num_irred
                                           (ni - 1#64) := by cases h; rfl
-                                  rw [heq_hdr] at hm_st2
-                                  exact by framecalc using hm_st2
+                                  rw [heq_hdr] at hm_st2; fperm hm_st2
                               · ftactic =>
                                   refine ⟨ni, ?_⟩
                                   have heq_hdr :
@@ -468,8 +467,7 @@ private theorem collect_arena_j_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         (h.set_arena_garbage
                                           (ag + 3#64 + csz.setWidth 64)).set_num_irred
                                           ni := by cases h; rfl
-                                  rw [heq_hdr] at hm_st1
-                                  exact by framecalc using hm_st1)
+                                  rw [heq_hdr] at hm_st1; fperm hm_st1)
                   · ftactic =>
                       refine wp_join_group
                         (fun (un3, ()) m3 => un3.toNat ≤ j.toNat + 1 ∧ m3 = mA)
@@ -600,14 +598,12 @@ public theorem collect_arena_loop_wp (Γ : Env)
             refine hQ agR niR arR scrR 0#64 mR harR hscrR hpresR ?_
             simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
             have hp := hptr_eq agR niR
-            rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]
-            framecalc using hmR
+            rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]; fperm hmR
         · ftactic =>
             refine hQ agR niR arR scrR _ mR harR hscrR hpresR ?_
             simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
             have hp := hptr_eq agR niR
-            rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]
-            framecalc using hmR)
+            rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]; fperm hmR)
     (fun _ _ => by
       refine wp_loop_inv
         (Inv := fun (nclA, totA, fullA, cref, ()) mA =>
@@ -673,8 +669,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                   array (t := i32) h.watch_vec vs.watch_vec ⋆
                                   array (t := i32) h.watch_stk vs.watch_stk ⋆
                                   array (t := i32) h.scratch_buf scr1 ⋆ R)) m1 := by
-                              rw [(hptr_eq ag1 ni1).2.2.2.1]
-                              exact by framecalc using hm1
+                              rw [(hptr_eq ag1 ni1).2.2.2.1]; fperm hm1
                             have hpresA1 : CollectArenaPres h.cur_vars.toNat h.arena_len.toNat
                                 vs.arena ar1 := collectArenaPres_trans hpresA hpres1
                             have hcr_ref1 : cref.toNat ∈ arenaClauseRefs ar1 h.arena_len.toNat := by
@@ -686,7 +681,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                               fsteps_nogrp
                               · ftactic =>
                                   refine ⟨ag1, ni1, ar1, scr1, har1, hscr1, hpresA1, ?_⟩
-                                  exact by framecalc using hm1'
+                                  fperm hm1'
                               · ftactic =>
                                   let nc := BitVec.ofNat 32
                                     (arenaNextOff ar1 h1.arena_len.toNat (cref.setWidth 32).toNat)
@@ -758,7 +753,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                     exact arenaScanRefs_next_uncond (by wnf_omega) hcr_ref1 h3
                                   refine ⟨ag1, ni1, ar1, scr1, har1, hscr1, hnc64_le, hnc_ref,
                                     hpresA1, hok1, ?_⟩
-                                  exact by framecalc using hm1')
+                                  fperm hm1')
                       (fun _ _ => by
                         sym =>
                           fsteps_nogrp
@@ -846,8 +841,7 @@ public theorem collect_arena_loop_wp (Γ : Env)
                                                         assumption
                                                       have hbd := collect_arena_bounds hsc hnclA
                                                         htotA h_un_sc hc1 hc2 hc3
-                                                      refine ⟨pk2, by wnf_omega, ?_,
-                                                        by framecalc using hm2⟩
+                                                      refine ⟨pk2, by wnf_omega, ?_, by fperm hm2⟩
                                                       intro _
                                                       change (nclA + 1#64).toNat ≤ _ ∧
                                                         (totA + un_cnt).toNat ≤ _ ∧
@@ -932,7 +926,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hmL_wk : (array (t := i8) h.values vs.values ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.scratch_buf scrL ⋆ ColWkRest h hp vs R) mL := by
-    unfold CollectMem at hmL; unfold ColWkRest; exact by framecalc using hmL
+    unfold CollectMem at hmL; unfold ColWkRest; fperm hmL
   clear hmL
   refine wp_loop_inv
       (Inv := fun (nclK, totK, fullK, k, ()) mK =>
@@ -955,8 +949,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · ftactic =>
               exact ⟨scrK, hscrK, hokK,
                 by
-                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢
-                  exact by framecalc using hmK⟩
+                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢; fperm hmK⟩
           · ftactic =>
               have hk_lt : k.toNat < h.wcap.toNat := by
                 have hc_k : k.toNat < we.toNat := by assumption
@@ -1040,7 +1033,7 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                 have hbd := collect_bin_bounds hsc hnclK htotK
                                                   hc1 hc2 hc3
                                                 refine ⟨pk2, by wnf_omega, fun _ => ?_,
-                                                  by framecalc using hm2⟩
+                                                  by fperm hm2⟩
                                                 have hna : (nclK + 1).toNat = nclK.toNat + 1 := by
                                                   wnf_omega
                                                 have hta : (totK + 2).toNat = totK.toNat + 2 := by
@@ -1075,7 +1068,6 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · ftactic =>
               exact ⟨scrK, hscrK, hokK,
                 by
-                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢
-                  exact by framecalc using hmK⟩)
+                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢; fperm hmK⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

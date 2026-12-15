@@ -221,10 +221,10 @@ private theorem viv_top_delay_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (@Expr.call Val Cont rs "kissat_delaying" [i64, i64] [.bool]
       (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hDelay (hp, 3#64, ()) m _ X
-    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
+    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, fperm% hm,
       fun r ext' m' hm6' hrel' hm' => ?_⟩)
   exact hk r ext' m' (viv_top_of_ext hinv hm6' (vivM6Rel_trans hinv.m6_rel hrel'))
-    (by framecalc using hm')
+    (fperm% hm')
 
 private theorem viv_top_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp wmId : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -241,7 +241,7 @@ private theorem viv_top_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
       (Arg.var hp, Arg.imm wmId, ()) k .auto) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      (ArrSet h vivFullArrs vs ⋆ R)) m := by framecalc using hm
+      (ArrSet h vivFullArrs vs ⋆ R)) m := fperm% hm
   rw [Proofs.Tiers.hdr_ext_to_wmMem_false h hp ext (ArrSet h vivFullArrs vs ⋆ R)] at hm_wm
   refine wp_call_of_spec _ _ (by
     have hs := hGetWm (hp, wmId, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -253,7 +253,7 @@ private theorem viv_top_getWm_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         have hm6' : M6Geom hp ext' := ⟨hinv.m6.cfg, hi'.1⟩
         have hrel' : VivM6Rel ext0 ext' := vivM6Rel_trans hinv.m6_rel fun hci => by
           rw [heq hci]; exact vivM6Rel_refl ext hci
-        exact hk r ext' m' (viv_top_of_ext hinv hm6' hrel') (by framecalc using hm')⟩)
+        exact hk r ext' m' (viv_top_of_ext hinv hm6' hrel') (fperm% hm')⟩)
 
 private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp tier_mode budget tick_lim : BitVec 64} {h0 h : FullHdr}
@@ -318,10 +318,10 @@ private theorem viv_top_bump_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (@Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
       (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hBump (hp, 3#64, ()) m _ X
-    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
+    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, fperm% hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
   exact hk ext' m' (viv_top_of_ext hinv hm6' (vivM6Rel_trans hinv.m6_rel hrel'))
-    (by framecalc using hm')
+    (fperm% hm')
 
 private theorem viv_top_reduce_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -337,10 +337,10 @@ private theorem viv_top_reduce_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
       (Arg.var hp, Arg.imm 3#64, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hReduce (hp, 3#64, ()) m _ X
-    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm,
+    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, fperm% hm,
       fun ext' m' hm6' hrel' hm' => ?_⟩)
   exact hk ext' m' (viv_top_of_ext hinv hm6' (vivM6Rel_trans hinv.m6_rel hrel'))
-    (by framecalc using hm')
+    (fperm% hm')
 
 private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -356,7 +356,7 @@ private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (@Expr.call Val Cont rs "kissat_sync_tier_limits" [i64] []
       (Arg.var hp, ()) k .auto) m := by
   refine wp_call_of_spec _ _ (hSync (hp, ()) m _ X
-    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, by framecalc using hm, fun m' hm' => ?_⟩)
+    ⟨h, ext, ArrSet h vivFullArrs vs ⋆ R, hinv.m6, fperm% hm, fun m' hm' => ?_⟩)
   obtain ⟨hm6', hrel'⟩ := viv_top_m6Rel_ensure (sw := h.switched) hinv.m6 hinv.m6_rel
   let h' := syncTierHdr h.switched h ext
   have hcfg : h.CfgEq h' := by cases h; dsimp [h', syncTierHdr]; split <;> rfl
@@ -378,7 +378,7 @@ private theorem viv_top_sync_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
       (by cases h; dsimp [h', syncTierHdr]; split <;> rfl)
   rw [ArrSet.congr_hdr hcfg] at hm'
-  exact hk (m6Ensure h.switched ext) h' m' hinv' (by framecalc using hm')
+  exact hk (m6Ensure h.switched ext) h' m' hinv' (fperm% hm')
 
 private theorem viv_top_set_tier1 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {v : BitVec 64}
@@ -437,7 +437,7 @@ private theorem viv_top_clamp_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         rename_i m3b hm3b
         obtain ⟨hinv3b, hcfg3b⟩ := viv_top_set_tier2_same h3_0.tier1 hinv3_0
         rw [ArrSet.congr_hdr hcfg3b] at hm3b
-        exact hJt2 (h3_0.set_tier2 h3_0.tier1) m3b hinv3b (by framecalc using hm3b)
+        exact hJt2 (h3_0.set_tier2 h3_0.tier1) m3b hinv3b (fperm% hm3b)
     · ftactic => exact hJt2 h3_0 m3 hinv3_0 hm3_0
 
 private theorem viv_top_set_tier2 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
@@ -773,7 +773,7 @@ public theorem kissat_vivify_wp (Γ : Env)
   · intro _ (h1, vs1) m1 ⟨hinv1, hm1⟩
     rw [Blocks.get_here]
     refine wp_call_of_spec _ _ (hT1 (hp, true, ()) m1 _ X
-      ⟨h1, ext, ArrSet h1 vivFullArrs vs1 ⋆ R, hinv1.m6, by framecalc using hm1,
+      ⟨h1, ext, ArrSet h1 vivFullArrs vs1 ⋆ R, hinv1.m6, fperm% hm1,
         fun m1p hm1p => ?_⟩)
     obtain ⟨hm6_1p, hrel_1p⟩ := viv_top_m6Rel_ensure (sw := h1.switched) hinv1.m6 hinv1.m6_rel
     sym =>
@@ -784,10 +784,10 @@ public theorem kissat_vivify_wp (Γ : Env)
         obtain ⟨hinv2, hcfg12⟩ := viv_top_set_tier1 hinv1 hm6_1p hrel_1p
         rw [ArrSet.congr_hdr hcfg12] at hm2
         have hm2' : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) (m6Ensure h1.switched ext) ⋆
-            ArrSet h2 vivFullArrs vs1 ⋆ R) m2 := by framecalc using hm2
+            ArrSet h2 vivFullArrs vs1 ⋆ R) m2 := fperm% hm2
         refine wp_call_of_spec _ _ (hT2 (hp, true, ()) m2 _ X
           ⟨h2, m6Ensure h1.switched ext, ArrSet h2 vivFullArrs vs1 ⋆ R, hinv2.m6,
-            by framecalc using hm2', fun m2p hm2p => ?_⟩)
+            fperm% hm2', fun m2p hm2p => ?_⟩)
         obtain ⟨hm6_2p, hrel_2p⟩ := viv_top_m6Rel_ensure (sw := h2.switched) hinv2.m6 hinv2.m6_rel
         sym =>
           fsteps_nogrp
@@ -798,7 +798,7 @@ public theorem kissat_vivify_wp (Γ : Env)
             rw [ArrSet.congr_hdr hcfg23] at hm3
             have hm3_0 : (Eq (h3_0.At hp) ⋆
                 array64 (hp - 2304#64) (m6Ensure h2.switched (m6Ensure h1.switched ext)) ⋆
-                ArrSet h3_0 vivFullArrs vs1 ⋆ R) m3 := by framecalc using hm3
+                ArrSet h3_0 vivFullArrs vs1 ⋆ R) m3 := fperm% hm3
             let ext3 := m6Ensure h2.switched (m6Ensure h1.switched ext)
             let InvT2 : FullHdr → Mem 64 → Prop := fun h3 m3' =>
               VivTopInv F0 hp h vs ext ext3 h3 vs1 ∧
@@ -910,8 +910,9 @@ public theorem kissat_vivify_wp (Γ : Env)
                             fsteps_nogrp
                             · ftactic =>
                                 refine wp_join_state1 (t := i64) (α := BitVec 64) id
-                                  (fun _ mt => mt = m9) ?_
-                                  (fun _ _ => by sym => fsteps_nogrp; all_goals ftactic => rfl)
+                                  (fun _ mt => mt = m9) ?_ (fun _ hJt => by
+                                    dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals]
+                                    exact ⟨fun _ => hJt _ m9 rfl, fun _ => hJt _ m9 rfl⟩)
                                 intro _ tlim4 mt hmt; subst mt; rw [Blocks.get_here]
                                 sym =>
                                   fsteps_nogrp

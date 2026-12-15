@@ -789,7 +789,7 @@ private theorem viv_commit_copy_loop_wp {Γ : Env}
   refine viv_commit_copy_core_wp (ar0 := vs.arena) (ws2 := vs.work_stk2)
     hcref_bd hcref_ar (by omega)
     (Rf := Eq (h.At hp) ⋆ ArrSet h vivCommitArenaWs2Rem vs ⋆ R)
-    (by framecalc using hm_c) fun ar_c m_c har_len hout hpref hm_cur => ?_
+    (fperm% hm_c) fun ar_c m_c har_len hout hpref hm_cur => ?_
   rw [← har_ptr, ← hws2_ptr] at hm_cur
   have hrem : ArrSet h vivCommitArenaWs2Rem vs =
       ArrSet h vivCommitArenaWs2Rem { vs with arena := ar_c } := by
@@ -799,7 +799,7 @@ private theorem viv_commit_copy_loop_wp {Γ : Env}
   have hm_cur' : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_c ⋆
       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
       ArrSet h vivCommitArenaWs2Rem { vs with arena := ar_c } ⋆ R) m_c := by
-    rw [← hrem]; framecalc using hm_cur
+    rw [← hrem]; fperm hm_cur
   exact hK ar_c m_c har_len hout hpref
     (viv_commit_merge_arena_ws2 (h := h) (vs := { vs with arena := ar_c }) hm_cur')
 
@@ -830,8 +830,7 @@ public theorem viv_commit_elim_c_if_wp {Γ : Env}
     rw [Blocks.get_here]
     exact hK fl' m' hfl' hm'
   · intro Js hJs
-    have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := by
-      fperm hm
+    have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := fperm% hm
     clear hm
     sym =>
       fsteps_nogrp
@@ -839,7 +838,7 @@ public theorem viv_commit_elim_c_if_wp {Γ : Env}
           have hmc : (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.flags vs.flags ⋆
               (Eq (h.At hp) ⋆ ArrSet h vivCommitArenaFlagsRem vs ⋆ R)) m := by
             have h1 := viv_commit_carve_arena_flags (by fperm hms)
-            framecalc using h1
+            fperm h1
           clear hms
           refine viv_commit_elim_c_loop_wp hfl_len hb.max_vars_lt hbd_ar hbd_sz hlits hmc ?_
           intro fl' m' hfl' hm'
@@ -854,7 +853,7 @@ public theorem viv_commit_elim_c_if_wp {Γ : Env}
             (by change (Eq (h.At hp) ⋆ array (t := i32) h.arena vs'.arena ⋆
                   array (t := i32) h.flags vs'.flags ⋆
                   ArrSet h vivCommitArenaFlagsRem vs' ⋆ R) m'
-                framecalc using hm')
+                fperm hm')
           exact hJs m' ⟨fl', hfl', hm_m⟩
       · ftactic =>
           have hvs_id : { vs with flags := vs.flags } = vs := by cases vs; rfl
@@ -1469,7 +1468,7 @@ private theorem viv_commit_nhdr_flags_wp {Γ : Env}
   refine viv_commit_nhdr_core_wp (by rw [hszo]; exact hcb.2.1) hcref_bd
     (by rw [harL2_len]; exact hcref_lt) hpre_lt
     (Rf := Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArenaRem vs2 ⋆ R)
-    (by framecalc using hmL2) fun m_f hm_f => ?_
+    (fperm% hmL2) fun m_f hm_f => ?_
   rw [hhdr_eq] at hm_f
   let ar_fin := ar_pre.set cref.toNat nh1
   let vs3 := { vs2 with arena := ar_fin }
@@ -1546,7 +1545,7 @@ private theorem viv_commit_nhdr_flags_wp {Γ : Env}
   have hm3 : (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs3 ⋆ R) m_f := by
     have hm_f' : (Eq (h2.At hp) ⋆ array (t := i32) h2.arena ar_fin ⋆
         ArrSet h2 vivCommitArenaRem vs3 ⋆ R) m_f := by
-      rw [← hrem3]; framecalc using hm_f
+      rw [← hrem3]; dsimp only [ar_fin, ar_pre, nh1, nh0]; simp only [hhdr_eq]; fperm hm_f
     exact viv_commit_merge_arena (h := h2) (vs := vs3) hm_f'
   have hlen3 := hcw_s.1
   have hcw3 := hcw_s.2.1

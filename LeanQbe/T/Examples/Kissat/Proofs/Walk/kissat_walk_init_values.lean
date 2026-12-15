@@ -82,7 +82,7 @@ public theorem kissat_walk_init_values_wp (Γ : Env) :
                     fsteps_nogrp
                     ftactic =>
                       refine ⟨vs.walk_vals, vs.walk_best, rfl, rfl, Nat.zero_le _, ?_⟩
-                      framecalc using hm)
+                      fperm hm)
                 (fun _ ⟨v, ⟨⟩⟩ mL ⟨wvL, wbL, hwvL, hwbL, hvle, hmL⟩ ih => by
                   sym =>
                     fsteps_nogrp
@@ -156,11 +156,14 @@ public theorem kissat_walk_init_values_wp (Γ : Env) :
                                                 have hv1 :
                                                     (v + 1 : BitVec 64).toNat = v.toNat + 1 :=
                                                   bv64_add1_lt hv_lt (by omega)
-                                                exact ⟨(wvL.set (2 * v.toNat) p).set
-                                                    (2 * v.toNat + 1) (nv.setWidth 8),
-                                                  wbL.set v.toNat p, by simp [hwvL], by simp [hwbL],
-                                                  by rw [hv1]; omega, by framecalc⟩)
-                                        (fun _ _ => by sym => fsteps_nogrp <;> ftactic => framecalc)
+                                                rename_i pk1 _ hpk1 _ _ pk2 _ hpk2 hm'
+                                                exact ⟨pk1, pk2, hpk1.trans (by simp [hwvL]),
+                                                  hpk2.trans hwbL, by rw [hv1]; omega,
+                                                  by fperm hm'⟩)
+                                        (fun _ _ => by
+                                          sym =>
+                                            fsteps_nogrp <;> ftactic =>
+                                              rename_i pk_h _ hm' _ _; rw [pk_h] at hm'; fperm hm')
                             · intro _ _
                               sym =>
                                 fsteps_nogrp
@@ -220,13 +223,14 @@ public theorem kissat_walk_init_values_wp (Γ : Env) :
                                       have hl_lt : l.toNat < 2 * cv.toNat := by assumption
                                       have hl1 : (l + 1 : BitVec 64).toNat = l.toNat + 1 :=
                                         bv64_add1_lt hl_lt (by omega)
-                                      exact ⟨trcL.set l.toNat 0#32, by simp [htrcL],
-                                        by rw [hl1]; omega, by framecalc⟩
+                                      rename_i pk _ hpk hm'
+                                      exact ⟨pk, hpk.trans htrcL,
+                                        by rw [hl1]; omega, by fperm hm'⟩
                                   · ftactic =>
                                       refine hQ wvL wbL trcL m2 hwvL hwbL htrcL ?_
                                       simp only [walkInitValsArrs, ArrSet.cons, ArrSet.nil,
                                         arrset_simp, sep_emp]
-                                      framecalc using hm2)))
+                                      fperm hm2)))
         (fun _ _ => by
           sym =>
             fsteps_nogrp

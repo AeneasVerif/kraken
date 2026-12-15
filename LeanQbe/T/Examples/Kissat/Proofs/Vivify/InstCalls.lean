@@ -689,7 +689,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hp, (h.arena + BitVec.setWidth 64 cref * 4#64) + 3#64 * 4#64, start, new_sz, ()) m _ X ?_)
   refine ⟨h, vs, slice0, _, hb.max_vars_lt, hb.cur_vars_le, hstart, by omega,
     by rw [hsl0_len]; unfold dimacsBound at *; omega, viv_arrLensOk_subset hsub hlen,
-    fun j _ hj => ?_, by framecalc using hm_c, ?_⟩
+    fun j _ hj => ?_, fperm% hm_c, ?_⟩
   · have hj' : j < slice0.length := by rw [hsl0_len]; exact hj
     simp only [slice0, List.getElem?_eq_getElem hj', Option.getD_some, List.getElem_take,
       List.getElem_drop]
@@ -767,7 +767,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (array (t := i32) h.arena ar' ⋆ ArrSet h
         ((vivFullArrs.filter (· ∉ vivBestWatchSliceArrs)).filter (· ∉ [ArrayFieldTag.arena]))
         vs ⋆ R)) m' := by
-    rw [hrpl]; framecalc using hm'
+    rw [hrpl]; fperm hm'
   have hun_ar : ∀ a, a ∉ [ArrayFieldTag.arena] →
       (vs.set .arena ar').get a = vs.get a := fun _ hn =>
     ArrVals.get_set_of_not_mem (a := .arena) (by decide) hn
@@ -788,8 +788,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (ArrSet.congr_vals fun a ha =>
         ArrVals.get_set_ne vs (show a ≠ .arena from fun heq => hnotin (heq ▸ ha)) ar').symm]
       at hm_m2
-    rw [ArrSet.carve vivBestWatchSliceArrs hsub vivFullArrs_nodup (by decide)]
-    fperm hm_m2
+    rw [ArrSet.carve vivBestWatchSliceArrs hsub vivFullArrs_nodup (by decide)]; fperm hm_m2
   exact hk ar' m' har'_len hmb.1 hnd' hrefs' hperm_lits hout hm_m3
 
 /-! ## 3. Branch A & Branch B State-Transition Helpers -/
@@ -1374,7 +1373,7 @@ public theorem inst_flags_loop_i32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
           · ftactic => simp [hadd]; omega
           · ftactic =>
               rename_i pk _ hpk hm_st
-              exact ⟨pk, by simp [hadd]; omega, hpk.trans hfl', by framecalc using hm_st⟩
+              exact ⟨pk, by simp [hadd]; omega, hpk.trans hfl', fperm% hm_st⟩
     · ftactic => exact hJs k fl' mo hfl' hmo
 
 public theorem inst_mark_added_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}

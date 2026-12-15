@@ -331,7 +331,7 @@ private theorem ptBox_to_va {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (hm : PTBox h hp vs R wk1 wk2_64 scr m) :
     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
       PTValArRest h hp vs R wk1 wk2_64 scr) m := by
-  unfold PTBox PickMem at hm; unfold PTValArRest; exact by framecalc using hm
+  unfold PTBox PickMem at hm; unfold PTValArRest; fperm hm
 
 public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hAdd : Γ.Has "f64u_add" f64uAddSpec)
@@ -517,7 +517,7 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro _ _
     obtain ⟨R_wk, hm_wk⟩ : ∃ R_wk : Mem 64 → Prop,
         (array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆ R_wk) m :=
-      ⟨_, by unfold PickMem at hm; exact by framecalc using hm⟩
+      ⟨_, by unfold PickMem at hm; fperm hm⟩
     clear hm hQ
     sym =>
       fsteps_nogrp

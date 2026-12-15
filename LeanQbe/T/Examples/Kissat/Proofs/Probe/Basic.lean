@@ -93,7 +93,7 @@ public theorem probeMem_carve_sub (sub : List ArrayFieldTag) (hsub : sub ⊆ pro
       (ArrSet h (probeArrs.filter (· ∉ sub)) vs ⋆ swpSchedRegion h ⋆ Rest)) m := by
   unfold ProbeMem at hm
   rw [ArrSet.carve sub hsub probeArrs_nodup hnd] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem probeMem_merge_sub (sub : List ArrayFieldTag) (hsub : sub ⊆ probeArrs)
     (hnd : sub.Nodup) (hp : BitVec 64) {h h' : FullHdr} (hc : h.CfgEq h')
@@ -112,7 +112,7 @@ public theorem probeMem_merge_sub (sub : List ArrayFieldTag) (hsub : sub ⊆ pro
       exact (mergeArrVals_not_mem ha.2).symm
   unfold ProbeMem
   rw [← ArrSet.merge sub hsub probeArrs_nodup hnd, ← h1, ← h2, swpSchedRegion_cfgEq hc]
-  framecalc using hm'
+  fperm hm'
 
 public theorem arrLensOk_merge_sub {sub : List ArrayFieldTag} {h h' : FullHdr} (hc : h.CfgEq h')
     {vs vs' : ArrVals} (hl_sub : ArrLensOk h' sub vs') (hl_all : ArrLensOk h probeArrs vs) :
@@ -129,7 +129,7 @@ public theorem probeMem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (Bit
   unfold ProbeMem
   rw [fullHdr_eq_switched_sep h hp, wmMem_false_eq]
   funext m
-  exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+  exact propext ⟨fun hm => fperm% hm, fun hm => fperm% hm⟩
 
 /-! ## 3. `ProbeCoreView` Header Transport & State Updates -/
 

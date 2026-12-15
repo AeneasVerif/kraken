@@ -78,8 +78,7 @@ public theorem walk_rephase_enter_arr {h : FullHdr} {hp : BitVec 64} {ext : List
     RephaseArrMem h hp ext vs vs R m := by
   have hc := walk_carve_x walkRephaseArrs_sub walkArrs_nodup walkRephaseArrs_nodup hm
   rw [walkRephaseArrs_eq] at hc
-  unfold RephaseArrMem
-  exact by framecalc using hc
+  unfold RephaseArrMem; fperm hc
 
 public theorem walk_rephase_exit_arr {h0 h : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)}
     {vsBase vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -90,8 +89,7 @@ public theorem walk_rephase_exit_arr {h0 h : FullHdr} {hp : BitVec 64} {ext : Li
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h0 (walkArrs.filter (· ∉ walkRephaseArrs)) vsBase ⋆ R)) m := by
     rw [walkRephaseArrs_eq, ArrSet.congr_hdr hcfg]
-    unfold RephaseArrMem at hm
-    exact by framecalc using hm
+    unfold RephaseArrMem at hm; fperm hm
   exact walk_merge_x walkRephaseArrs_sub walkArrs_nodup walkRephaseArrs_nodup hcfg hun hc
 
 /-! ## 2. `RephaseInv`, Field Helpers & Final Packaging -/
@@ -194,8 +192,7 @@ public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcfg : h0.CfgEq h1 := rfl
   have hm' : RephaseMem h1 hp ext0 vs0 R m := by
     unfold RephaseMem FullHdr.At
-    rw [← ArrSet.congr_hdr hcfg]
-    exact by framecalc using hm
+    rw [← ArrSet.congr_hdr hcfg]; fperm hm
   rw [hSpec] at hm'
   exact hQ h0.unassigned h0.trail_end h0.propagated h0.cur_level h0.unflushed h0.wlen
     h0.wusable h0.num_binary h0.heap_len h0.q_search_idx h0.q_search_stamp h0.q_first h0.q_last
@@ -403,7 +400,7 @@ public theorem walkRephase_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post r
         have hlen : vs.score.length = h.max_vars.toNat := inv.lens .score (by decide)
         by rw [hlen]; exact hcv }
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h walkArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m := by
-    unfold RephaseMem at hm; exact by framecalc using hm
+    unfold RephaseMem at hm; fperm hm
   refine hBt (hp, 0#64, ()) m _ X ⟨h, vs, array64 (hp - 2304#64) ext ⋆ R, hok, hm1, ?_⟩
   dsimp only
   split
@@ -486,7 +483,7 @@ public theorem walkRephase_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post r
         cl_le := by change 0 ≤ h0.cur_level.toNat; exact Nat.zero_le _
         fuel_le := hfu' ▸ inv.fuel_le }
     have hm_post : RephaseMem h' hp ext vs' R m' := by
-      unfold RephaseMem; exact by framecalc using hm'
+      unfold RephaseMem; fperm hm'
     exact hk h' vs' m' hcl' inv' hm_post
 
 public theorem walkRephase_call_flushTrail {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -508,8 +505,7 @@ public theorem walkRephase_call_flushTrail {Γ : Env} {rs : List Ty} {Q : Post r
   have hm_carve : (FlushTrailM6Mem hp h ext vs ⋆
       (ArrSet h (walkArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R)) m := by
     have hc := walk_carve_x hsub walkArrs_nodup flushTrailArrs_nodup hm
-    unfold FlushTrailM6Mem
-    exact by framecalc using hc
+    unfold FlushTrailM6Mem; fperm hc
   have hpb : PropSearchHdrBounds h :=
     ⟨inv.bounds.dense, by have := inv.del_lt; unfold dimacsBound at *; omega⟩
   refine hFlush (hp, ()) m _ X
@@ -562,7 +558,7 @@ public theorem walkRephase_call_flushTrail {Γ : Env} {rs : List Ty} {Q : Post r
     have hm1 : (Eq (h'.At hp) ⋆ ArrSet h' flushTrailArrs vs' ⋆
         (array64 (hp - 2304#64) ext' ⋆
           ArrSet h (walkArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R)) m' := by
-      unfold FlushTrailM6Mem at hm'; exact by framecalc using hm'
+      unfold FlushTrailM6Mem at hm'; fperm hm'
     exact walk_merge_x hsub walkArrs_nodup flushTrailArrs_nodup hcfg hun' hm1
   exact hk r h' ext' vs' m' hcl' inv' hm_m
 

@@ -76,8 +76,7 @@ public theorem flip_ret_apply {h : FullHdr} {hp ncl r : BitVec 64} {vs : ArrVals
     Q (r, ()) m := by
   refine hQ wv scr r m hwv hscr hpres hr ?_
   simp only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  unfold FlipMem at hm
-  exact by framecalc using hm
+  unfold FlipMem at hm; fperm hm
 
 public theorem flip_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {h : FullHdr} {hp ncl fsteps cur_u : BitVec 64} {vs : ArrVals}

@@ -374,8 +374,7 @@ private theorem walk_run_pack_scr {hX : FullHdr} {fl' hp : BitVec 64}
     (by rw [List.length_take_of_le hle])
   have h4 : BitVec.ofNat 64 (4 * 2200) = 8800#64 := rfl
   rw [h4] at hsp
-  rw [hsp, hpk, ← htbl] at hm
-  exact by framecalc using hm
+  rw [hsp, hpk, ← htbl] at hm; fperm hm
 
 private theorem walk_run_unpack_scr {hX hC : FullHdr} {fl' hp : BitVec 64}
     {vs4 vsX vsX' : ArrVals} {tbl : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -418,8 +417,7 @@ private theorem walk_run_unpack_scr {hX hC : FullHdr} {fl' hp : BitVec 64}
   rw [h64] at hm
   refine ⟨hlen', ?_⟩
   dsimp only [ArrVals.set]
-  rw [← hscrX, hun]
-  exact by framecalc using hm
+  rw [← hscrX, hun]; fperm hm
 
 private theorem walk_run_arrLens_set_scr {h : FullHdr} {vs : ArrVals} {scr' : List (BitVec 32)}
     (hlen : ArrLensOk h walkRunArrs vs) (heq : scr'.length = vs.scratch_buf.length) :
@@ -457,7 +455,7 @@ private theorem walk_run_loop_mem_set_fuel {h : FullHdr} {fl' hp : BitVec 64}
     show (h.set_fuel fl').work_stk1 = h.work_stk1 from by cases h; rfl,
     show (h.set_fuel fl').work_stk2 = h.work_stk2 from by cases h; rfl,
     show (h.set_fuel fl').scratch_buf = h.scratch_buf from by cases h; rfl]
-  exact by framecalc using hm
+  fperm hm
 
 private theorem walk_run_limit_pos {cv mv : BitVec 64}
     (hcv : cv.toNat ≤ mv.toNat) (hmx : mv.toNat < 2 * dimacsBound) :
@@ -618,7 +616,7 @@ private theorem walk_run_rebuild_best_body_wp {Γ : Env} {rs : List Ty} {Q : Pos
           array (t := i32) hX1.work_stk2 vsL.work_stk2 ⋆
           array (t := i32) hX1.scratch_buf vsL.scratch_buf ⋆
           (ArrSet hX1 (walkRunArrs.filter (· ∉ walkRunLoopArrs)) vs4 ⋆ R)) m' := by
-        unfold FullHdr.At; exact by framecalc using hmK
+        unfold FullHdr.At; fperm hmK
       obtain ⟨_, hunK, hmK'⟩ := walk_run_loop_set_wb invL.lens hpk hunL hmK_loop
       exact ihK ⟨k + 1#64, _⟩ _ (by dsimp only; rw [hk1]; omega)
         ⟨by dsimp only; rw [hk1]; omega, hunK, walk_run_loop_inv_wb invL hpk, hmK'⟩
@@ -703,7 +701,7 @@ private theorem walk_run_flush_k2_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
           array (t := i32) hX1.work_stk2 vsS.work_stk2 ⋆
           array (t := i32) hX1.scratch_buf vsS.scratch_buf ⋆
           (ArrSet hX1 (walkRunArrs.filter (· ∉ walkRunLoopArrs)) vs4 ⋆ R)) m' := by
-        unfold FullHdr.At; exact by framecalc using hmK
+        unfold FullHdr.At; fperm hmK
       obtain ⟨_, hunS', hmS''⟩ := walk_run_loop_set_ws invS.lens hpk hunS hmK_loop
       exact ihS ⟨k2 + 1#64, _⟩ _ (by dsimp only; rw [hk2']; omega)
         ⟨by dsimp only; rw [hk2']; omega, hunS', walk_run_loop_inv_ws invS hpk, hmS''⟩
@@ -855,7 +853,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
                   array (t := i32) hX1.work_stk2 vsK.work_stk2 ⋆
                   array (t := i32) hX1.scratch_buf vsK.scratch_buf ⋆
                   (ArrSet hX1 (walkRunArrs.filter (· ∉ walkRunLoopArrs)) vs4 ⋆ R)) mW' := by
-                unfold FullHdr.At; exact by framecalc using hmW'
+                unfold FullHdr.At; fperm hmW'
               obtain ⟨_, hunN, hmN⟩ := walk_run_loop_set_wb invK.lens hpk hunK hmW'_loop
               exact ⟨_, hunN, walk_run_loop_inv_wb invK hpk, hmN⟩
            · intro _ _
@@ -1002,7 +1000,7 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                  array (t := i32) hX1.work_stk2 vs2.work_stk2 ⋆
                  array (t := i32) hX1.scratch_buf vs2.scratch_buf ⋆
                  (ArrSet hX1 (walkRunArrs.filter (· ∉ walkRunLoopArrs)) vs4 ⋆ R)) mW3 := by
-               unfold FullHdr.At; exact by framecalc using hmW3
+               unfold FullHdr.At; fperm hmW3
              have htl3 : (tl2 + 1#64).toNat = tl2.toNat + 1 := by
                unfold dimacsBound at hmx0; exact bv64_add1_lt htl2_lt (by omega)
              obtain ⟨_, hunW3, hmW3'⟩ := walk_run_loop_set_ws invG2.lens hpk hun2 hmW3_loop
@@ -1242,9 +1240,9 @@ public theorem kissat_walk_run_wp (Γ : Env)
   have hcv_le0 := hbd0.dense.cur_vars_le
   have hret0 := walk_run_ret0 hg0 hbd0 hlen0 hcw0 hwat0 hlm0 hnd0 hm0 hQ
   have hm0_box : Unit → WalkRunMem h0 hp vs0 (array64 (hp - 2304#64) ext0 ⋆ R) m :=
-    fun () => by unfold WalkRunMem; exact by framecalc using hm0
+    fun () => by unfold WalkRunMem; fperm hm0
   obtain ⟨P_hdr0, hm_hdr0⟩ : ∃ P : Mem 64 → Prop, (Eq (h0.At hp) ⋆ P) m :=
-    ⟨_, by framecalc using hm0⟩
+    ⟨_, by fperm hm0⟩
   clear hm0
   unfold Func.wp kissat_walk_run_body
   sym =>

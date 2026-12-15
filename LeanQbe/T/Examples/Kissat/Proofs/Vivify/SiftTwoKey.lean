@@ -111,37 +111,37 @@ variable {h : FullHdr} {hp kPtr : BitVec 64} {ar cnt rr ks : List (BitVec 32)}
 private theorem tk_mem_ar (hm : TkMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.arena ar ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_reach cnt ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [TkMem] at hm; framecalc using hm
+  dsimp only [TkMem] at hm; fperm hm
 
 private theorem tk_mem_cnt (hm : TkMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.tarjan_reach cnt ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.red_refs rr ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [TkMem] at hm; framecalc using hm
+  dsimp only [TkMem] at hm; fperm hm
 
 private theorem tk_mem_rr (hm : TkMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.red_refs rr ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.tarjan_reach cnt ⋆ array (t := i32) kPtr ks ⋆ R)) m := by
-  dsimp only [TkMem] at hm; framecalc using hm
+  dsimp only [TkMem] at hm; fperm hm
 
 private theorem tk_mem_ks (hm : TkMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) kPtr ks ⋆ (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
       array (t := i32) h.tarjan_reach cnt ⋆ array (t := i32) h.red_refs rr ⋆ R)) m := by
-  dsimp only [TkMem] at hm; framecalc using hm
+  dsimp only [TkMem] at hm; fperm hm
 
 private theorem tk_of_ks (hm : (array (t := i32) kPtr ks ⋆ (Eq (h.At hp) ⋆
     array (t := i32) h.arena ar ⋆ array (t := i32) h.tarjan_reach cnt ⋆
     array (t := i32) h.red_refs rr ⋆ R)) m) : TkMem h hp kPtr ar cnt rr ks R m := by
-  dsimp only [TkMem]; framecalc using hm
+  dsimp only [TkMem]; fperm hm
 
 private theorem tk_mem_rr_ks (hm : TkMem h hp kPtr ar cnt rr ks R m) :
     (array (t := i32) h.red_refs rr ⋆ (array (t := i32) kPtr ks ⋆ (Eq (h.At hp) ⋆
       array (t := i32) h.arena ar ⋆ array (t := i32) h.tarjan_reach cnt ⋆ R))) m := by
-  dsimp only [TkMem] at hm; framecalc using hm
+  dsimp only [TkMem] at hm; fperm hm
 
 private theorem tk_of_rr_ks (hm : (array (t := i32) h.red_refs rr ⋆ (array (t := i32) kPtr ks ⋆
     (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i32) h.tarjan_reach cnt ⋆ R))) m) :
     TkMem h hp kPtr ar cnt rr ks R m := by
-  dsimp only [TkMem]; framecalc using hm
+  dsimp only [TkMem]; fperm hm
 
 end TkFrame
 
@@ -230,10 +230,10 @@ private theorem tk_setup_keys {h : FullHdr} {hp kPtr bn : BitVec 64}
   cases useRr
   · refine ⟨vs.red_refs, vs.scratch_buf, h.scratch_cap.toNat, h.red_cap.toNat, R,
       hrr_len, hsc_len, (huF rfl).1, hbn_le, hmem, ?_, ?_⟩
-    · dsimp only [TkMem]; rw [(huF rfl).2]; framecalc
+    · dsimp only [TkMem]; rw [(huF rfl).2]; fperm
     · intro rrG ksG mg' hrrG hksG hmemG hmG
       refine hQ rrG ksG mg' hrrG hksG hmemG ?_
-      dsimp only [TkMem] at hmG; rw [(huF rfl).2] at hmG; framecalc
+      dsimp only [TkMem] at hmG; rw [(huF rfl).2] at hmG; fperm
   · have hmul : BitVec.ofNat 64 (4 * bn.toNat) = bn * 4#64 := bv64_mul4_eq bn
     have hsp := viv_array_i32_split_at h.red_refs vs.red_refs bn.toNat (by pruned_omega)
     refine ⟨vs.red_refs.take bn.toNat, vs.red_refs.drop bn.toNat,
@@ -241,13 +241,13 @@ private theorem tk_setup_keys {h : FullHdr} {hp kPtr bn : BitVec 64}
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R,
       by simp [hrr_len]; pruned_omega, by simp [hrr_len],
       by have := (huT rfl).1; pruned_omega, Nat.le_refl _, sift_rr_take hmem, ?_, ?_⟩
-    · dsimp only [TkMem]; rw [(huT rfl).2, ← hmul]; rw [hsp] at hm; framecalc
+    · dsimp only [TkMem]; rw [(huT rfl).2, ← hmul]; rw [hsp] at hm; fperm
     · intro rrG ksG mg' hrrG hksG hmemG hmG
       have hjoin := viv_array_i32_join h.red_refs rrG ksG
       have hmul' : BitVec.ofNat 64 (4 * rrG.length) = bn * 4#64 := by rw [hrrG]; exact hmul
       refine hQ (rrG ++ ksG) vs.scratch_buf mg' (by simp [hrrG, hksG]; pruned_omega) hsc_len
         (sift_rr_append hrrG hmemG) ?_
-      dsimp only [TkMem] at hmG; rw [(huT rfl).2, ← hmul'] at hmG; rw [← hjoin]; framecalc
+      dsimp only [TkMem] at hmG; rw [(huT rfl).2, ← hmul'] at hmG; rw [← hjoin]; fperm
 
 private theorem tk_fill_j_upd_wp {Γ : Env} {Q : Post []} {X : XPost} {mbi : Mem 64}
     {Jj : Cont [i32, i32, i32, i32, i32]} {k0 d0 k1 d1 j l dl : BitVec 32}
@@ -314,8 +314,8 @@ private theorem tk_sj_cmp_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine wp_join_state0 (α := Unit) (fun _ mk2 => mk2 = mj) ?_ ?_
     · intro _ _ mk2 hmk2; subst mk2; rw [Blocks.get_here]
       refine bv_store_u32 hm hsj_rr fun m1 hm1 => ?_
-      refine tk_store2_keys (by framecalc using hm1) hsj_bd hsj_ks fun ks' m2 hks' hm2 => ?_
-      rw [wp_jump]; exact hLshift ks' m2 hks' (by framecalc using hm2)
+      refine tk_store2_keys (fperm% hm1) hsj_bd hsj_ks fun ks' m2 hks' hm2 => ?_
+      rw [wp_jump]; exact hLshift ks' m2 hks' (fperm% hm2)
     · intro _ hJsh
       rw [wp_let_ofBool_eq, wp_let_ofBool_eq]; dsimp only
       refine bv_cmp32_jnz ?_ (by rw [wp_jump]; exact hJsh () mj rfl)
@@ -465,13 +465,13 @@ private theorem tk_si_wp (hok : TkOk F_cur h bn vs rrLoLen keysLen)
         have hsjF_rr : sjF.toNat < rrF.length := by pruned_omega
         have hmemF' := sift_rr_set (idx := sjF.toNat) hmemF hsjF_rr hcr_mem
         refine bv_store_u32 (tk_mem_rr_ks hmF) hsjF_rr fun m1 hm1 => ?_
-        refine tk_store2_keys (by framecalc using hm1) (by pruned_omega) (by pruned_omega)
+        refine tk_store2_keys (fperm% hm1) (by pruned_omega) (by pruned_omega)
           fun ks' m2 hks' hm2 => ?_
         rw [wp_let_add_eq, wp_jump]
         exact hLsi (si + 1#64, rrF.set sjF.toNat (rrS[si.toNat]'hsi_rr), ks') m2
           (by dsimp only; rw [hsi1]; pruned_omega)
           ⟨by rw [hsi1]; pruned_omega, by rw [hsi1]; pruned_omega, by simp [hrrF_l],
-            hks'.trans hksF_l, hmemF', by dsimp only [TkMem]; framecalc using hm2⟩
+            hks'.trans hksF_l, hmemF', by dsimp only [TkMem]; fperm hm2⟩
       · rintro _ _ ⟨sj, rrJ, ksJ⟩ mj hBk hLsj ⟨hsj_le, hrrJ_l, hksJ_l, hmemJ, hmJ⟩
         rw [Blocks.get_here]; dsimp only
         refine bv_jnz_uge (fun hgp_sj => ?_) (fun _ => by

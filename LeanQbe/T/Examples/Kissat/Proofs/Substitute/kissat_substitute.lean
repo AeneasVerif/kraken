@@ -74,13 +74,13 @@ private theorem substM6_focus {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHd
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m) :
     (SubstMem hp h substArrs vs ⋆ F hp h ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m := by
-  unfold SubstM6Mem at hm; unfold SubstMem; framecalc using hm
+  unfold SubstM6Mem at hm; fperm [SubstMem] hm
 
 private theorem substM6_unfocus {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (SubstMem hp h substArrs vs ⋆ F hp h ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m) :
     (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m := by
-  unfold SubstMem at hm; unfold SubstM6Mem; framecalc using hm
+  unfold SubstMem at hm; fperm [SubstM6Mem] hm
 
 private theorem substSparseInvW_after_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h5 h6 : FullHdr} {vs5 vs6 : ArrVals}
@@ -226,7 +226,7 @@ private theorem subst_ret_wp {F : SubstExtraFrame} {Γ : Env}
     wp Γ Q X (substRetAst hp) md := by
   have hmd' : (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) extd ⋆
       ArrSet hd substArrs vsd ⋆ F hp hd ⋆ R) md := by
-    unfold SubstM6Mem at hmd; framecalc using hmd
+    fperm [SubstM6Mem] hmd
   dsimp only [FullHdr.At] at hmd'
   unfold substRetAst
   refine wp_join_group (ts := [i64])
@@ -277,7 +277,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
     wp Γ Q X (substPostLoopAst hp did_strip) mb := by
   have hmb' : (Eq (hb.At hp) ⋆ array64 (hp - 2304#64) extb ⋆
       ArrSet hb substArrs vsb ⋆ F hp hb ⋆ R) mb := by
-    unfold SubstM6Mem at hmb; framecalc using hmb
+    fperm [SubstM6Mem] hmb
   dsimp only [FullHdr.At] at hmb'
   unfold substPostLoopAst
   refine wp_join0
@@ -287,7 +287,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
   · rw [Blocks.get_here]
     have hmc' : (Eq (hc0.At hp) ⋆ array64 (hp - 2304#64) extc ⋆
         ArrSet hc0 substArrs vsc ⋆ F hp hc0 ⋆ R) mc := by
-      unfold SubstM6Mem at hmc; framecalc using hmc
+      fperm [SubstM6Mem] hmc
     dsimp only [FullHdr.At] at hmc'
     refine wp_join0
       (fun md => ∃ hd extd vsd, SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 hd extd vsd ∧
@@ -307,7 +307,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
             hflf hguf hmf
           have hm6f_u : (Eq (hf.At hp) ⋆ array64 (hp - 2304#64) extf ⋆
               ArrSet hf substArrs vsf ⋆ F hp hf ⋆ R) mf := by
-            unfold SubstM6Mem at hmf; framecalc using hmf
+            fperm [SubstM6Mem] hmf
           dsimp only [FullHdr.At] at hm6f_u
           have hsf : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 hf extf vsf :=
             ⟨hm6f, hExt.trans hsc.extRel hextf, hHFr.trans hsc.fr hfrf,
@@ -334,7 +334,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
           have hmwl := substM6_unfocus hmwl_f
           have hmwl' : (Eq (hwl.At hp) ⋆ array64 (hp - 2304#64) extb ⋆
               ArrSet hwl substArrs vswl ⋆ F hp hwl ⋆ R) mwl := by
-            unfold SubstM6Mem at hmwl; framecalc using hmwl
+            fperm [SubstM6Mem] hmwl
           dsimp only [FullHdr.At] at hmwl'
           have hfr_wl : HFr h0 hwl := hHFr.trans hsb.fr hfrwl
           have hfl_wl : hwl.fuel.toNat ≤ h0.fuel.toNat := by rw [hflwl]; exact hsb.fuel
@@ -361,7 +361,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
                       hExt.trans hsb.extRel (hExt.of_w2a hext_w2)
                     have hm_w2' : (Eq (hwl.At hp) ⋆ array64 (hp - 2304#64) ext_w2 ⋆
                         ArrSet hwl substArrs vswl ⋆ F hp hwl ⋆ R) m_w2 := by
-                      unfold SubstM6Mem at hm_w2; framecalc using hm_w2
+                      fperm [SubstM6Mem] hm_w2
                     dsimp only [FullHdr.At] at hm_w2'
                     sym =>
                       fsteps_nogrp
@@ -394,7 +394,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
                           have ha_eq : ArrSet hp0 substArrs vswl = ArrSet hwl substArrs vswl :=
                             ArrSet.congr_hdr hfr_p0.cfg.symm
                           unfold SubstM6Mem; rw [ha_eq]; dsimp only [FullHdr.At]
-                          framecalc using hm_p0_raw
+                          fperm hm_p0_raw
                         refine sub_wp_call hProp ?_
                         dsimp only [vals, Arg.val]
                         refine ⟨F0, F_cur_b, hp0, ext_w2, vswl, R, hm6_w2, hb_p0,
@@ -498,7 +498,7 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
           (fun h => by cases h) hcl03 hfl03 (Or.inr rfl) (fun _ => hfail3 rfl) hgu03 hm3
   · have hm3' : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
         ArrSet h3 substArrs vs3 ⋆ F hp h3 ⋆ R) m3 := by
-      unfold SubstM6Mem at hm3; framecalc using hm3
+      fperm [SubstM6Mem] hm3
     dsimp only [FullHdr.At] at hm3'
     sym =>
       fsteps_nogrp
@@ -531,7 +531,7 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
             · rw [Blocks.get_here]; dsimp only
               have hm4' : (Eq (h4.At hp) ⋆ array64 (hp - 2304#64) ext4 ⋆
                   ArrSet h4 substArrs vs4 ⋆ F hp h4 ⋆ R) m4 := by
-                unfold SubstM6Mem at hm4; framecalc using hm4
+                fperm [SubstM6Mem] hm4
               dsimp only [FullHdr.At] at hm4'
               sym =>
                 fsteps_nogrp
@@ -565,7 +565,7 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
                        hcl05, hfl05, hgu05⟩
                     have hm5' : (Eq (h5.At hp) ⋆ array64 (hp - 2304#64) ext5 ⋆
                         ArrSet h5 substArrs vs5 ⋆ F hp h5 ⋆ R) m5 := by
-                      unfold SubstM6Mem at hm5; framecalc using hm5
+                      fperm [SubstM6Mem] hm5
                     dsimp only [FullHdr.At] at hm5'
                     cases ok5
                     · sym =>
@@ -597,7 +597,7 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
                                hcl06, hfl06, hgu06⟩
                             have hm6' : (Eq (h6.At hp) ⋆ array64 (hp - 2304#64) ext6 ⋆
                                 ArrSet h6 substArrs vs6 ⋆ F hp h6 ⋆ R) m6 := by
-                              unfold SubstM6Mem at hm6; framecalc using hm6
+                              fperm [SubstM6Mem] hm6
                             dsimp only [FullHdr.At] at hm6'
                             cases ok6
                             · sym =>
@@ -720,7 +720,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
         have h1 := substM6Mem_carve_sub substArrs_nodup (sub := [.glue_used]) (by decide)
           (by decide) hp h0 ext1 vs0 (F hp h0 ⋆ R) (by simpa only [sep_assoc] using hm_wm)
         simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at h1
-        framecalc using h1
+        fperm h1
       dsimp only [FullHdr.At] at hm_wm_gu
       sym =>
         fsteps_nogrp
@@ -743,12 +743,12 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
               simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
               rw [substM6_arr_rest_gu]
               rw [hpk_g] at hm_gu_raw
-              framecalc using hm_gu_raw
+              fperm hm_gu_raw
             have hm2 := substM6Mem_merge_sub substArrs_nodup (sub := [.glue_used]) (by decide)
               (by decide) hp (h := h0) (h' := h0) rfl hm1
             have hvs_id : mergeArrVals [.glue_used] vs_g vs_g = vs_g := by cases vs_g; rfl
             rw [hvs_id] at hm2
-            framecalc using hm2
+            fperm hm2
           clear hm_gu_raw hm_wm_gu
           refine wp_join0
             (fun m1 => ∃ h1 vs1, SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h1 ext1 vs1 ∧
@@ -758,7 +758,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
             rw [Blocks.get_here]
             have hm1' : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
                 ArrSet h1 substArrs vs1 ⋆ F hp h1 ⋆ R) m1 := by
-              unfold SubstM6Mem at hm1; framecalc using hm1
+              fperm [SubstM6Mem] hm1
             dsimp only [FullHdr.At] at hm1'
             sym =>
               fsteps_nogrp
@@ -781,7 +781,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                     { hs1 with m6 := hm6_w1, extRel := hext_wm, wat := fun _ => hwat1 }
                   have hm_w1' : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1_wm ⋆
                       ArrSet h1 substArrs vs1 ⋆ F hp h1 ⋆ R) m_w1 := by
-                    unfold SubstM6Mem at hm_w1; framecalc using hm_w1
+                    fperm [SubstM6Mem] hm_w1
                   dsimp only [FullHdr.At] at hm_w1'
                   refine wp_join_group (ts := [i64]) (fun (_, ()) md => md = m_w1)
                     (fun _ ⟨_dt, ⟨⟩⟩ md hmd => ?_) (fun _ hDt => ?_)
@@ -824,7 +824,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                       rw [Blocks.get_here]; dsimp only
                       have hml' : (Eq (hl.At hp) ⋆ array64 (hp - 2304#64) extl ⋆
                           ArrSet hl substArrs vsl ⋆ F hp hl ⋆ R) ml := by
-                        unfold SubstM6Mem at hml; framecalc using hml
+                        fperm [SubstM6Mem] hml
                       dsimp only [FullHdr.At] at hml'
                       sym =>
                         fsteps_nogrp
@@ -849,7 +849,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                             have hm2 := substM6_unfocus hm2_f
                             have hm2' : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) extl ⋆
                                 ArrSet h2 substArrs vs2 ⋆ F hp h2 ⋆ R) m2 := by
-                              unfold SubstM6Mem at hm2; framecalc using hm2
+                              fperm [SubstM6Mem] hm2
                             dsimp only [FullHdr.At] at hm2'
                             sym =>
                               fsteps_nogrp
@@ -899,7 +899,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
           · -- Entry of `if (h->cur_level != 0) kissat_backtrack(h, 0);`
             have hm_gu' : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
                 ArrSet h0 substArrs vs_g ⋆ F hp h0 ⋆ R) m_gu := by
-              unfold SubstM6Mem at hm_gu; framecalc using hm_gu
+              fperm [SubstM6Mem] hm_gu
             dsimp only [FullHdr.At] at hm_gu'
             sym =>
               fsteps_nogrp
@@ -951,9 +951,9 @@ public theorem kissat_substitute_wp (Γ : Env)
     substHdrFrame_ops M6ExtW2aRel m6ExtW2aRel_ops hGetWm4 hSetWm4 hBacktrack hGetWm hF64From
     hF64Mul hF64To hTarjan hElimVars hRewriteBins hRewriteAr hWatchLarge hProp hFlushTrail
     (hp, ()) m Q X ⟨F0, h0, ext0, vs0, R, hm60, hb0, hlen0, hinv0, hwat0,
-      by unfold substEmpFrame; framecalc using hm0,
+      fperm% [substEmpFrame] hm0,
       fun r h' ext' vs' m' hm6' hext' hfr' hb' hlen' hinv' hwat' hcl0' hfl' hr h20 hgu hm' =>
         hQ r h' ext' vs' m' hm6' hext' hfr' hb' hlen' hinv' hwat' hcl0' hfl' hr h20 hgu
-          (by unfold substEmpFrame at hm'; framecalc using hm')⟩
+          (fperm% [substEmpFrame] hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

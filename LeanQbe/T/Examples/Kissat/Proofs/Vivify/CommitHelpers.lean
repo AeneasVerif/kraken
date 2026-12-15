@@ -774,7 +774,7 @@ public theorem viv_commit_best_watch_slice_call_wp {Γ : Env}
     by omega, by omega, hlen_bw, fun k _ hk => by
       have hgt : (vs.work_stk2.take olen.toNat)[k]? = vs.work_stk2[k]? := by
         rw [List.getElem?_take_of_lt hk]
-      rw [hgt]; exact hlits k hk, by framecalc using hm_c, ?_⟩
+      rw [hgt]; exact hlits k hk, fperm% hm_c, ?_⟩
   intro lits' m' hlen_lits hperm _ _ hm'
   have hlits'_len : lits'.length = olen.toNat := hlen_lits.trans htake_len
   let ws2' := lits' ++ vs.work_stk2.drop olen.toNat
@@ -809,8 +809,7 @@ public theorem viv_commit_best_watch_slice_call_wp {Γ : Env}
             (h.work_stk2 + BitVec.ofNat 64 (Ty.bytes i32 * (vs.work_stk2.take olen.toNat).length))
             (vs.work_stk2.drop olen.toNat)) ⋆
         ArrSet h (vivCommitArrs.filter (· ∉ [.values, .level, .work_stk2])) vs' ⋆ R) m'
-      rw [← hrem_eq]
-      framecalc using hm'
+      rw [← hrem_eq]; fperm hm'
     rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs') [.values, .level, .work_stk2]
       hsub3 vivCommitArrs_nodup (by decide)]
     simp only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1 ⊢
@@ -1202,8 +1201,7 @@ private theorem viv_commit_decr_elim_wp {Γ : Env}
           rw [← hnr_eq, ← hvs_id] at hmr
           exact hJ h.num_irred nr vs.flags mr hfl_len hmr
         · intro _ hJr
-          have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := by
-            fperm hm
+          have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := fperm% hm
           clear hm
           sym =>
             fsteps_nogrp
@@ -1221,8 +1219,7 @@ private theorem viv_commit_decr_elim_wp {Γ : Env}
         · intro _ mj ⟨ni, hmj⟩
           rw [Blocks.get_here]
           let h_ni := h.set_num_irred ni
-          have hmj_s : (Eq (h_ni.At hp) ⋆ (ArrSet h_ni vivCommitArrs vs ⋆ R)) mj := by
-            fperm hmj
+          have hmj_s : (Eq (h_ni.At hp) ⋆ (ArrSet h_ni vivCommitArrs vs ⋆ R)) mj := fperm% hmj
           clear hmj
           sym =>
             fsteps_nogrp
@@ -1231,7 +1228,7 @@ private theorem viv_commit_decr_elim_wp {Γ : Env}
                   array (t := i32) h_ni.flags vs.flags ⋆
                   (Eq (h_ni.At hp) ⋆ ArrSet h_ni vivCommitArenaFlagsRem vs ⋆ R)) mj := by
                 have h1 := viv_commit_carve_arena_flags (by fperm hmj_s)
-                framecalc using h1
+                fperm h1
               clear hmj_s
               refine viv_commit_elim_c_loop_wp hfl_len hb.max_vars_lt hbd_ar hbd_sz hlits hmj_c ?_
               intro fl' m' hfl' hm'
@@ -1247,13 +1244,12 @@ private theorem viv_commit_decr_elim_wp {Γ : Env}
                 (by change (Eq (h_ni.At hp) ⋆ array (t := i32) h_ni.arena vs'.arena ⋆
                       array (t := i32) h_ni.flags vs'.flags ⋆
                       ArrSet h_ni vivCommitArenaFlagsRem vs' ⋆ R) m'
-                    framecalc using hm')
+                    fperm hm')
               dsimp only [h_ni] at hm_m
               rw [← hnr_nir ni] at hm_m
               exact hJ ni h.num_redundant fl' m' (hfl'.trans hfl_len) hm_m
         · intro _ hJni
-          have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := by
-            fperm hm
+          have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := fperm% hm
           clear hm
           sym =>
             fsteps_nogrp
@@ -1372,7 +1368,7 @@ private theorem viv_commit_nsz12_tail_wp {Γ : Env}
                 hfr6 hpr6 hfl6 hcl6 htl6 hmcl6 hext6 hdw7 hrefs6 hun06
                 (hpost.glue_used_23_eq.trans hgu5)
                 (Or.inr (Or.inr rfl)) (fun _ => hpost.on_1_root hup1 hl5)
-                (by framecalc using hm7)
+                (fperm% hm7)
           · ftactic =>
               exact hQ 2#64 ext' h6 vs6 m6 hcfg06 hpost.m6 hpost.ext_rel hpost.bounds hlen6
                 hpost.core (fun _ => viv_frameDecOk_of_curLevel_zero hl6) hnd6 hdm6 hcv6 hal6
@@ -1445,7 +1441,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
   rw [← har_ptr, ← hws2_ptr]
   let R_ext := array64 (hp - 2304#64) ext0 ⋆ R
   have hm1_e : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 := by
-    dsimp only [R_ext]; framecalc
+    dsimp only [R_ext]; fperm
   clear hm1
   sym =>
     fsteps_nogrp
@@ -1519,7 +1515,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                   have hne : a ≠ .arena := fun h => by subst h; simp [vivCommitArenaRem] at ha
                   cases a <;> first | exact False.elim (hne rfl) | rfl
                 rw [hrem] at hm4
-                exact viv_commit_merge_arena (h := h4) (vs := vs4) (by framecalc)
+                exact viv_commit_merge_arena (h := h4) (vs := vs4) (by fperm)
               have hlen4 : ArrLensOk h4 vivCommitArrs vs4 := by
                 refine viv_arrLensOk_with_tag (viv_arrLensOk_set_meta hlen3 (by rfl)) fun a _ => ?_
                 cases a <;> simp only [arrset_simp, vs4, ar_g]
@@ -1627,7 +1623,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                     by dsimp only [vs5, vs4]; rw [har_r (r + 4) (by omega) (by omega)]⟩
                 have hm5_ext : (Eq (h5.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
                     ArrSet h5 vivCommitArrs vs5 ⋆ R) m5 := by
-                  dsimp only [R_ext] at hm5'; framecalc
+                  dsimp only [R_ext] at hm5'; fperm
                 exact viv_commit_nsz12_tail_wp hPropIgn hm6 hb5 hcap5 hlen5 hcw5 hnd5 hcfg05
                   hl3 hdm3 (hcv3.trans (hcv2.trans hcv1)) (hal3.trans (hal2.trans hal1))
                   (hfr3.trans (hfr2.trans hfr1))
@@ -1707,14 +1703,14 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                             hcw3', hl3,
                             hdm3.trans (hdm2.trans hdm1), hcv3, hal3, hfr3, hpr3, hfl3, htl3, hmcl3,
                             hext3, hdw3', har3.trans har2, by rw [hgu3, hgu2], hun3,
-                            fun hne => False.elim (hne hc1), by framecalc using hm3'⟩
+                            fun hne => False.elim (hne hc1), fperm% hm3'⟩
                       · ftactic =>
                           have hokf : ok = false := by assumption
                           have hnd3 : ArenaVarsNodup h3.arena_len.toNat vs3.arena := by
                             rw [har3, har2, hal3, hal2, hal1]; exact hnd0
                           have hm3_ext : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
                               ArrSet h3 vivCommitArrs vs3 ⋆ R) m3 := by
-                            dsimp only [R_ext] at hm3; framecalc using hm3
+                            dsimp only [R_ext] at hm3; fperm hm3
                           exact hQ 20#64 ext0 h3 vs3 m3
                             (FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg01 hcfg12) hcfg23)
                             hm6 (fun h => ⟨h, fun _ _ _ => rfl⟩) hb3 hlen3 hcw3

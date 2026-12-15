@@ -92,7 +92,7 @@ public theorem viv_rel_mark_added_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
       array64 (hp - 2304#64) e ⋆
         ArrSet h (vivFullArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R,
       by have := hdb.cur_vars_le; omega,
-      by have := hdb.cur_vars_le; omega, hgu_len, by framecalc using hm_c, ?_⟩)
+      by have := hdb.cur_vars_le; omega, hgu_len, by fperm hm_c, ?_⟩)
   split
   · exact hk vs.flags vs.glue_used m r hm
   · intro m'
@@ -134,7 +134,7 @@ public theorem viv_rel_mark_added_call {Γ : Env} {rs : List Ty} {Q : Post rs} {
         (array64 (hp - 2304#64) e ⋆
           ArrSet h (vivFullArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) m' := by
       simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-      framecalc using hm'
+      fperm hm'
     exact hk fl' gu' m' (r.trans r1)
       (viv_merge_x hsub vivFullArrs_nodup (by decide) rfl hun hm_m)
 
@@ -455,7 +455,7 @@ public theorem fin_viewA {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
       (array64 (hp - 2304#64) e ⋆ ArrSet h finRestA vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide),
     fin_subA] at hm
-  framecalc using hm
+  fperm hm
 
 /-- The `arena`-free rest ignores `arena` updates. -/
 public theorem fin_rest_set (h : FullHdr) (vs : ArrVals) (ar : List (BitVec 32)) :
@@ -473,7 +473,7 @@ public theorem fin_foldA {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
       ArrSet h vivFullArrs { vs with arena := ar } ⋆ R) m := by
   rw [← fin_rest_set h vs ar] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide), fin_subA]
-  framecalc using hm
+  fperm hm
 
 /-- Footprint rest outside `arena`, `flags`. -/
 public abbrev finRestAF : List ArrayFieldTag :=
@@ -494,7 +494,7 @@ public theorem fin_viewF {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   have hsub : ArrSet h [ArrayFieldTag.flags] vs = array (t := i32) h.flags vs.flags := by
     simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   rw [ArrSet.carve [ArrayFieldTag.flags] (by decide) (by decide) (by decide), hl, hsub] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem fin_foldAF {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64} {fl : List (BitVec 32)}
@@ -510,6 +510,6 @@ public theorem fin_foldAF {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   rw [hrest] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena, .flags] (by decide) vivFullArrs_nodup (by decide),
     fin_subAF]
-  framecalc using hm
+  fperm hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

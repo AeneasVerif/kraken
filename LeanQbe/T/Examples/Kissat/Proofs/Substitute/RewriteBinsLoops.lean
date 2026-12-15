@@ -134,7 +134,7 @@ private theorem rb_scanMem0_to_ws {F : SubstExtraFrame} {hp : BitVec 64}
   rw [ArrSet.carve (as := substBinsArrs) rbScanArrs (by decide) substBinsArrs_nodup (by decide)]
   simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   unfold RbScanMem0 at hm; rw [ArrSet.congr_hdr hfr0.cfg.symm] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem rb_ws_to_scanMem0 {F : SubstExtraFrame} {hp : BitVec 64}
     {ext : List (BitVec 64)} {h0 h_out h1 : FullHdr} (hfr0 : DenseHdrFrame h0 h_out)
@@ -143,9 +143,10 @@ private theorem rb_ws_to_scanMem0 {F : SubstExtraFrame} {hp : BitVec 64}
     RbScanMem0 F hp ext h0 h_out h1 vs R m := by
   unfold RbWsMem at hm
   rw [wsAt_eq_arrSet, ArrSet.carve (as := substBinsArrs) rbScanArrs (by decide)
-    substBinsArrs_nodup (by decide), ArrSet.congr_hdr hfr0.cfg] at hm
+    substBinsArrs_nodup (by decide)] at hm
   simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
-  unfold RbScanMem0; framecalc using hm
+  rw [ArrSet.congr_hdr hfr0.cfg] at hm
+  fperm [RbScanMem0] hm
 
 private theorem rb_substM6_to_ws {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     {hp : BitVec 64} {ext : List (BitVec 64)} {h0 h_out h1 : FullHdr}
@@ -156,7 +157,7 @@ private theorem rb_substM6_to_ws {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
   unfold SubstM6Mem at hm
   rw [← hF hp h_out h1 hfr1, ArrSet.congr_hdr (DenseHdrFrame.trans hfr0 hfr1).cfg.symm,
     arrSet_eq_wsAt h0 substBinsArrs substBinsArrs_nodup] at hm
-  unfold RbWsMem; framecalc using hm
+  fperm [RbWsMem] hm
 
 private theorem rb_ws_to_substM6 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     {hp : BitVec 64} {ext : List (BitVec 64)} {h0 h_out h1 : FullHdr}
@@ -167,7 +168,7 @@ private theorem rb_ws_to_substM6 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
   unfold RbWsMem at hm
   rw [wsAt_eq_arrSet, ArrSet.congr_hdr (DenseHdrFrame.trans hfr0 hfr1).cfg,
     hF hp h_out h1 hfr1] at hm
-  unfold SubstM6Mem; framecalc using hm
+  fperm [SubstM6Mem] hm
 
 private theorem rb_wp_call {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
     {f : String} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
@@ -336,7 +337,7 @@ private theorem rb_del_bin_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]
                           rename_i hm_f'
                           rb_unfocus at hm_f'
                           refine ⟨fl1.set (ot.toNat / 2) (fl1[ot.toNat / 2] ||| 16#32),
-                            by simp [hfl1], by unfold RbWsMem; framecalc using hm_f'⟩
+                            by simp [hfl1], fperm% [RbWsMem] hm_f'⟩
                     · have hm_f := hm1
                       rb_focus [.values, .level] at hm_f
                       sym =>
@@ -365,7 +366,7 @@ private theorem rb_del_bin_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]
                         rename_i hm_f'
                         rb_unfocus at hm_f'
                         refine ⟨vs1.flags.set (l.toNat / 2) (vs1.flags[l.toNat / 2] ||| 16#32),
-                          by simp, by unfold RbWsMem; framecalc using hm_f'⟩
+                          by simp, fperm% [RbWsMem] hm_f'⟩
                   · have hm_f := hm_nb
                     rb_focus [.values, .level] at hm_f
                     sym =>
@@ -378,7 +379,7 @@ private theorem rb_del_bin_wp {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]
           unfold RbWsMem at hm_h; dsimp only [FullHdr.At] at hm_h
           sym =>
             fsteps_nogrp
-            · ftactic => exact ⟨h1.num_binary - 1#64, by unfold RbWsMem; framecalc⟩
+            · ftactic => exact ⟨h1.num_binary - 1#64, by unfold RbWsMem; fperm⟩
             · ftactic => exact ⟨h1.num_binary, by rw [hid]; exact hm⟩
     · ftactic => exact hJ h1.num_binary vs1.flags m rfl (by rw [hid]; exact hm)
 
@@ -537,7 +538,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                       { vs1_fl with
                                         lit_mark := vs1_fl.lit_mark.set rl.toNat 1#8
                                         shrink_stk := vs1_fl.shrink_stk.set un.toNat rl }
-                                    refine ⟨vs_u', ?_, by unfold RbWsMem; framecalc using hm_u_raw⟩
+                                    refine ⟨vs_u', ?_, fperm% [RbWsMem] hm_u_raw⟩
                                     rw [hun1]
                                     have h' := rb_bin_unit_step ho.hb hin_nb hp_lt hun_lt hrl_lt
                                       hent_u hrem_p1 (nb' := nb')
@@ -584,7 +585,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                   rename_i hm_k
                                   rb_unfocus at hm_k
                                   refine ⟨{ vs1 with watch_stk := vs1.watch_stk.set q.toNat dst },
-                                    ?_, by unfold RbWsMem; framecalc using hm_k⟩
+                                    ?_, fperm% [RbWsMem] hm_k⟩
                                   rw [hp1, hq1]
                                   exact rb_bin_keep_same_step ho.hb hin rfl hp_lt hend_le hrot_lt
                                     hent_l hrem_p1
@@ -614,7 +615,7 @@ public theorem rb_bin_step {F : SubstExtraFrame} {Γ : Env} {Q : Post [.bool]} {
                                       rb_unfocus at hm_b
                                       refine ⟨{ vs1 with
                                           scratch_buf := vs1.scratch_buf.set dn.toNat dst },
-                                        ?_, by unfold RbWsMem; framecalc using hm_b⟩
+                                        ?_, fperm% [RbWsMem] hm_b⟩
                                       rw [hp1, hdn1]
                                       exact rb_bin_keep_buf_step ho.hb hin rfl hp_lt hdn_lt hrot_lt
                                         (by rw [hrl_eq]; exact hent_sub) hrem_p1
@@ -694,7 +695,7 @@ private theorem rb_clear_oom {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                     vsk.lit_mark.set (vsk.shrink_stk[k.toNat]?.getD 0#32).toNat 0#8 },
                   by rw [hk1]; exact hck', ?_⟩
                 rw [hul_eq] at hm_next
-                unfold RbWsMem; framecalc using hm_next
+                fperm [RbWsMem] hm_next
       · ftactic =>
           have hlm_z : LitMarkZero h4 vsk.lit_mark := rb_clear_lm_zero hck (by omega)
           obtain ⟨hfr_o, hb_o, hlen_o, hinv_o⟩ :=
@@ -716,7 +717,7 @@ private theorem rb_clear_oom {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                 hck.repr_ok (fun h => by cases h)
                 (fun _ ho0 => by simp [FullHdr.set_oom] at ho0)
                 (congrArg (·[23]?) (hck.rest_eq .glue_used (by decide) (by decide)))
-                (rb_ws_to_substM6 hF hfr04 hfr_o (by unfold RbWsMem; framecalc using hm_o))
+                (rb_ws_to_substM6 hF hfr04 hfr_o (fperm% [RbWsMem] hm_o))
 
 /-- WP proof for the post-scan phase (`p >= end`): trim, watch-slice commit, `wusable`, `ovf`
 OOM clear/exit, and `kissat_push_watch` loop. -/
@@ -800,7 +801,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                 rb_unfocus at hm3'
                 exact ⟨{ vs3 with watch_stk := vs3.watch_stk.set ci3.toNat 0xFFFFFFFF#32 },
                   by rw [hci3_1]; exact rb_trim_step ht hci3_lt,
-                  by unfold RbWsMem; framecalc using hm3'⟩
+                  fperm% [RbWsMem] hm3'⟩
       · ftactic =>
           have h2l_lt : 2 * l.toNat < vs3.watch_vec.length := by rw [hwvl3, hmv_out]; omega
           have h2l1_lt : 2 * l.toNat + 1 < vs3.watch_vec.length := by rw [hwvl3, hmv_out]; omega
@@ -822,7 +823,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
               · ftactic =>
                   rename_i hm_wu
                   exact rb_clear_oom hF (rb_push_to_clear hp4) hm_ext
-                    (rb_ws_to_substM6 hF hfr0 hfr14 (by unfold RbWsMem; framecalc using hm_wu)) hQ
+                    (rb_ws_to_substM6 hF hfr0 hfr14 (fperm% [RbWsMem] hm_wu)) hQ
               · ftactic =>
                   rename_i hm_wu
                   floop_inv (fun (wv_v, ws_v, c, ()) m5 => ∃ h5 vs5,
@@ -835,7 +836,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                       ftactic =>
                         exact ⟨h4, vs4, rfl, rfl, by rw [← hrl_eq]; exact hp4,
                           rb_ws_to_substM6 hF hfr0 hfr14
-                            (by unfold RbWsMem; framecalc using hm_wu)⟩
+                            (fperm% [RbWsMem] hm_wu)⟩
                   · rename_i m5 hJ4 h5 vs5 hwv_eq hws_eq hp5 hm5
                     subst hwv_eq hws_eq
                     have hfr05 := rbHdrEq_denseFrame hp5.hdr_eq
@@ -864,7 +865,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                             rw [hcv5, ← hcv_out, ← hrl_eq]; exact reprEquiv_lt ho.repr_ok hl_lt_o
                           have hm5_sub : (SubstMem hp h5 substBinsArrs vs5 ⋆ F hp h5 ⋆
                               (array64 (hp - 2304#64) ext ⋆ R)) m5 := by
-                            unfold SubstM6Mem at hm5; unfold SubstMem; framecalc using hm5
+                            unfold SubstM6Mem at hm5; fperm [SubstMem] hm5
                           have hm5_ws := rb_substM6_to_ws hF hfr05 (DenseHdrFrame.refl h5) hm5
                           rb_focus .scratch_buf at hm5_ws
                           sym =>
@@ -891,7 +892,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                                   .wsort wsort'
                                 have hm6' : (SubstM6Mem hp h6 ext substBinsArrs vs6 ⋆ F hp h6 ⋆ R)
                                     m6 := by
-                                  unfold SubstM6Mem; unfold SubstMem at hm6; framecalc using hm6
+                                  unfold SubstM6Mem; fperm [SubstMem] hm6
                                 refine ⟨h6, vs6, fun ht6 => ?_, fun hf6 => ?_, hm6'⟩
                                 · obtain ⟨_, _, hsz6, hkp6, hap6, _⟩ := hok6 ht6
                                   rw [hc1]
@@ -923,7 +924,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                   rb_unfocus at hm_wv
                   have hq_t : q.toNat = off := by dsimp only [off]; c0_grind
                   dsimp only [wv4_n]; simp only [hq_t, ↓reduceIte]
-                  unfold RbWsMem; framecalc using hm_wv
+                  fperm [RbWsMem] hm_wv
               · ftactic =>
                   rename_i hm_wv
                   rb_unfocus at hm_wv
@@ -931,7 +932,7 @@ public theorem rb_post_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ
                     (by assumption : q ≠ off_bv) (BitVec.eq_of_toNat_eq (h.trans hoff_bv.symm))
                   rw [hqoff_bv] at hm_wv
                   dsimp only [wv4_n]; simp only [hq_f, ↓reduceIte]
-                  unfold RbWsMem; framecalc using hm_wv
+                  fperm [RbWsMem] hm_wv
 
 /-! ## 5. Final Clear / Defrag / Emit / Propagate Tail WP Proof (`rb_final`) -/
 
@@ -1009,7 +1010,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                     vsk.lit_mark.set (vsk.shrink_stk[k.toNat]?.getD 0#32).toNat 0#8 },
                   by rw [hk1]; exact hck', hclk, ?_⟩
                 rw [hul_eq] at hm_next
-                unfold RbWsMem; framecalc using hm_next
+                fperm [RbWsMem] hm_next
       · ftactic =>
           have hk_ge : ¬ k.toNat < un.toNat := by assumption
           have hmk_closed := rb_ws_to_substM6 hF hfr0 (DenseHdrFrame.refl h_out) hmk
@@ -1109,7 +1110,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                             he7.repr_ok (fun _ => hunsat0) (fun h => by cases h)
                             (congrArg (·[23]?) he7.gu_eq)
                             (rb_ws_to_substM6 hF he7.fr hfr_inc
-                              (by unfold RbWsMem; framecalc using hm_s))
+                              (fperm% [RbWsMem] hm_s))
                       · fjoin0! (fun me2 => ∃ h8 vs8,
                           RbEmitPure F0 F_cur h0 h8 vs0 vsk vs8 un.toNat (k2 + 1).toNat ∧
                           (SubstM6Mem hp h8 ext substBinsArrs vs8 ⋆ F hp h8 ⋆ R) me2)
@@ -1124,7 +1125,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                               clear hme_ws
                               have hme_sub : (SubstMem hp h7 substBinsArrs vs7 ⋆ F hp h7 ⋆
                                   (array64 (hp - 2304#64) ext ⋆ R)) me := by
-                                unfold SubstM6Mem at hme; unfold SubstMem; framecalc using hme
+                                unfold SubstM6Mem at hme; fperm [SubstMem] hme
                               refine rb_wp_call
                                 (fun (ok1, ()) m8 => ∃ h8 vs8,
                                   RbEmitPure F0 F_cur h0 h8 vs0 vsk vs8 un.toNat (k2.toNat + 1) ∧
@@ -1152,7 +1153,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                                 hfl8 hal8 hfrd8 har8 hpres8 hfail8 hm8
                               have hm8' : (SubstM6Mem hp h8 ext substBinsArrs vs8 ⋆
                                   F hp h8 ⋆ R) m8 := by
-                                unfold SubstM6Mem; unfold SubstMem at hm8; framecalc using hm8
+                                unfold SubstM6Mem; fperm [SubstMem] hm8
                               exact ⟨h8, vs8, rb_emit_after_unit he7 hk2_lt hfr8 hb8 hlen8 hw8
                                 hwat_f8 hwat_o8 hl08 hdm8 hfl8 hal8 hfrd8 har8 hpres8,
                                 fun hf => (hfail8 hu_lt7 hf).1, hm8'⟩
@@ -1259,7 +1260,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                 · ftactic =>
                     have hm_sub : (SubstMem hp h_out substBinsArrs vsk ⋆ F hp h_out ⋆
                         (array64 (hp - 2304#64) ext ⋆ R)) mk := by
-                      unfold SubstM6Mem at hmk_closed; unfold SubstMem; framecalc using hmk_closed
+                      unfold SubstM6Mem at hmk_closed; fperm [SubstMem] hmk_closed
                     refine rb_wp_call
                       (fun _ m6 => ∃ h6 vs6,
                         RbEmitPure F0 F_cur h0 h6 vs0 vsk vs6 un.toNat 0 ∧
@@ -1275,7 +1276,7 @@ public theorem rb_final {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {Γ : E
                     have hm6' : (SubstM6Mem hp (Spec.Watch.defragHdr h_out wlen') ext substBinsArrs
                         (((vsk.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort') ⋆
                         F hp (Spec.Watch.defragHdr h_out wlen') ⋆ R) m6 := by
-                      unfold SubstM6Mem; unfold SubstMem at hm6; framecalc using hm6
+                      unfold SubstM6Mem; fperm [SubstMem] hm6
                     exact ⟨Spec.Watch.defragHdr h_out wlen',
                       ((vsk.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort',
                       rb_defrag_after hck (by omega) hoom hclk hwb6 hlen6 hlay6 hslices6, hm6'⟩

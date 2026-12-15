@@ -66,7 +66,7 @@ public theorem kissat_walk_wp {Γ : Env}
   have hm1_r0 := walk_carve_xin walkRunArrs_sub_walk walkArrs_nodup walkRunArrs_nodup hm1_walk
   have hm1_r : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆ ArrSet h1 walkRunArrs vs1 ⋆
       (ArrSet h1 (walkArrs.filter (· ∉ walkRunArrs)) vs1 ⋆ R)) m1 := by
-    framecalc using hm1_r0
+    fperm hm1_r0
   refine hWalkRun (hp, ()) m1 _ X
     ⟨h1, F0, F_cur, ext1, vs1, ArrSet h1 (walkArrs.filter (· ∉ walkRunArrs)) vs1 ⋆ R,
       hg1, hb1, hdel1, (fun a ha => hlen1_all a (walkRunArrs_sub_walk ha)), hcw1, hwat1, hlm1,
@@ -80,7 +80,7 @@ public theorem kissat_walk_wp {Γ : Env}
   have hm2' : (Eq (h2.At hp) ⋆ ArrSet h2 walkRunArrs vs2 ⋆
       (array64 (hp - 2304#64) ext2 ⋆ ArrSet h1 (walkArrs.filter (· ∉ walkRunArrs)) vs1 ⋆ R))
       m2 := by
-    framecalc using hm2
+    fperm hm2
   have hm2_walk := walk_merge_x walkRunArrs_sub_walk walkArrs_nodup walkRunArrs_nodup
     hcfg2 hun2 hm2'
   have hspec_eq : h2 = walkHdr h0 unass2 te2 prop2 unfl2 wlen2 wu2 nb2 hl2 qsi2 qss2 qf2 ql2
@@ -107,7 +107,7 @@ public theorem kissat_walk_wp {Γ : Env}
        ArrSet (walkHdr h0 unass2 te2 prop2 unfl2 wlen2 wu2 nb2 hl2 qsi2 qss2 qf2 ql2
          ta1 ba1 oom2 fuel2 ctype2 cref2 c0_2 c1_2 st2 ag2 ni2 inc2 wcnt2) walkArrs vs2 ⋆ R)
        m2 := by
-     framecalc using hm2_walk
+     fperm hm2_walk
    exact hQ unass2 te2 prop2 unfl2 wlen2 wu2 nb2 hl2 qsi2 qss2 qf2 ql2 ta1 ba1 oom2 fuel2
      ctype2 cref2 c0_2 c1_2 st2 ag2 ni2 inc2 wcnt2 ext2 vs2 m2 hg2 hb2 hlen2_all hun02 hgl02
      hcw2 hwat2 hlm2 hnd2 hperm02 hfu02 hfd02 hm2_fin

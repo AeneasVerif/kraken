@@ -229,7 +229,8 @@ private theorem viv_clause_after_loop_wp {Γ : Env}
               · ftactic =>
                   refine hJf () _ (viv_rel_ret_done (viv_rel_clear_viv rf hcr_f hcref_f_lt)
                     hretf hunsf Q hQ (viv_arena_merge ?_))
-                  rw [← vcTailBox_eq, har_f]; framecalc
+                  rw [← vcTailBox_eq, har_f]
+                  rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
               · ftactic =>
                   rw [vcTailBox_eq, ← har_f] at hmf
                   exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ (viv_arena_uncarve hmf))
@@ -436,7 +437,8 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
                 · ftactic =>
                     refine viv_rel_ret_done (viv_rel_clear_viv rbt hcr_bt hcref_bt_lt)
                       (Or.inr (Or.inl rfl)) (fun h => by cases h) Q hQ (viv_arena_merge ?_)
-                    rw [← vcHdrBox_eq, ← vcTailBox_eq, har_bt]; framecalc
+                    rw [← vcHdrBox_eq, ← vcTailBox_eq, har_bt]
+                    rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
           · ftactic =>
               have hpr1 : pr = 1#64 := by assumption
               exact hB (i, true, 0xFFFFFFFF#32, rlvl_n) m_p
@@ -800,7 +802,9 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
                                   (fd := vsj.frame_dec.set (hj.cur_level + 1#64).toNat
                                     (lit ^^^ 1#32))
                                   ?_)
-                              rw [← vcTailBox_eq, hft_pt_j, hfd_pt_j, hnlvl_add]; framecalc
+                              rw [← vcTailBox_eq, hft_pt_j, hfd_pt_j, hnlvl_add]
+                              rename_i pk_h1 _ _ _ _ pk_h2 _ _ _ hm'
+                              rw [pk_h1, pk_h2] at hm'; fperm! hm'
                 · intro J_re hJ_re
                   sym =>
                     fsteps_nogrp
@@ -910,7 +914,7 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
             ⟨h4, vs3, ext0, r4, hoom4, Nat.zero_le _, rfl, rfl, rfl, hcr4, hng2, hsz_ar2,
               hnd_tmp3, htmp_sub3, har_sub3, fun _ h1L hL => by simp at hL; omega,
               fun k hk => absurd hk (Nat.not_lt_zero _),
-              by rw [← ArrSet.congr_hdr hcfg34]; framecalc⟩
+              by rw [← ArrSet.congr_hdr hcfg34]; fperm⟩
 
 /-! ## 5. Unit-Reason Check Phase (`unit_ok` loop + optional backtrack + `main_phase`) -/
 
@@ -1166,7 +1170,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
             · ftactic =>
                 refine viv_rel_ret_done (viv_rel_clear_viv r0 hcr0 hcref_lt0) (Or.inl rfl)
                   (fun h => by cases h) Q hQ (viv_arena_merge ?_)
-                rw [← vcHdrBox_eq, ← vcTailBox_eq]; framecalc
+                rw [← vcHdrBox_eq, ← vcTailBox_eq]
+                rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
         · intro J_clr hJ_clr
           sym =>
             fsteps_nogrp
@@ -1316,7 +1321,8 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                     · rcases hcov j (by omega) with hm_j | hf_j
                                       · exact Or.inl (List.mem_append_left _ hm_j)
                                       · exact Or.inr hf_j
-                                  · rw [← hl_idx]; framecalc
+                                  · rw [← hl_idx]
+                                    rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
                           · intro J_push hJ_push
                             sym =>
                               fsteps_nogrp
@@ -1385,7 +1391,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                               obtain ⟨huns_cur, huns0⟩ := viv_unsat_of_entails_nil r_g.core hnil
                               obtain ⟨r_inc, hcfg_inc⟩ := viv_rel_of_inconsistent r_g huns_cur
                               exact viv_rel_ret_done r_inc (Or.inr (Or.inr rfl)) (fun _ => huns0)
-                                Q hQ (by rw [← ArrSet.congr_hdr hcfg_inc]; framecalc)
+                                Q hQ (by rw [← ArrSet.congr_hdr hcfg_inc]; fperm)
                           · ftactic =>
                               have hnsz_ne0 : nsz ≠ 0#32 := by assumption
                               have hnsz1 : nsz.toNat = 1 := by
@@ -1463,7 +1469,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                           VcTailBox hp h0 ext0
                             [ArrayFieldTag.arena, .tmp_lits, .values, .level] vs0 R) _
                         rw [h4]
-                        framecalc
+                        rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm hm'
                     · ftactic =>
                         have hi_nlt : ¬ i.toNat < sz.toNat := by assumption
                         have hi_eq : i.toNat = sz.toNat := by omega

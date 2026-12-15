@@ -154,11 +154,11 @@ private theorem fac_unbump_fresh_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
                     (hp, BitVec.setWidth 32 (fi - 1#64), ()) m1 _ _
                     ⟨h_e, hp_c, ps_c, pk_sc, Rh,
                       ⟨hcv32, by omega, by omega, by omega⟩,
-                      by fperm [Heap.HeapMem] hm1, ?_⟩)
+                      fperm% [Heap.HeapMem] hm1, ?_⟩)
                   intro hp1 ps1 m2 lhp1 lps1 hm2
                   rw [wp_jump]
                   exact hJif () m2 ⟨hp1, ps1, pk_sc, lhp1.trans hhp_c, lps1.trans hps_c,
-                    lsc1, by fperm [Heap.HeapMem] hm2⟩
+                    lsc1, fperm% [Heap.HeapMem] hm2⟩
               · ftactic =>
                   exact ⟨hp_c, ps_c, sc_c, hhp_c, hps_c, hsc_c, hmx⟩
       · ftactic =>
@@ -322,16 +322,15 @@ private theorem fac_end_ext_save_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     decide ¬x ∈ ([.glue_used] : List ArrayFieldTag)) vs_f ⋆ R = Rgu
   have hm_gu' : (Eq (hf.At hp) ⋆ array (t := i32) hf.glue_used vs_f.glue_used ⋆ Rgu) m'f := by
     rw [← hRgu]
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm_gu
-    fperm hm_gu
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm_gu; fperm hm_gu
   clear hm_gu hm_all
   sym =>
     fsteps_nogrp
     · ftactic =>
         refine wp_call_of_spec _ _ (hExtGet (hp, 24#64, ()) m'f _ _
-          ⟨hf, vs_f.glue_used, Rgu, hgu_len, by framecalc using hm_gu', ?_⟩)
+          ⟨hf, vs_f.glue_used, Rgu, hgu_len, fperm% hm_gu', ?_⟩)
         refine wp_call_of_spec _ _ (hExtSet (hp, 26#64, _, ()) m'f _ _
-          ⟨hf, vs_f.glue_used, Rgu, hgu_len, by framecalc using hm_gu', ?_⟩)
+          ⟨hf, vs_f.glue_used, Rgu, hgu_len, fperm% hm_gu', ?_⟩)
         intro m_set; dsimp only; intro hm_set
         let gu' := if (26#64 : BitVec 64).toNat < 63 then
           Limits.extSet64List vs_f.glue_used 26
@@ -882,8 +881,7 @@ private theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                 have hui1 : (ui + 1).toNat = ui.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
                     Nat.mod_eq_of_lt (by omega)]
-                refine ⟨by rw [hui1]; omega, pk_c, by rw [hpk_c]; simp [htmk_c], ?_,
-                  by fperm hm_c⟩
+                refine ⟨by rw [hui1]; omega, pk_c, by rw [hpk_c]; simp [htmk_c], ?_, by fperm hm_c⟩
                 rw [hui1, pk_c_h, hlit_at]
                 exact factorTouchClearInv_step hcinv hui_lt
       · ftactic =>

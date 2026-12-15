@@ -79,35 +79,35 @@ private theorem fMem_read_hdr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FMem hp h vs lm ar sb R m) :
     ∃ R_sub, (Eq (h.At hp) ⋆ R_sub) m := by
-  unfold FMem at hm; exact ⟨_, by framecalc using hm⟩
+  unfold FMem at hm; exact ⟨_, fperm% hm⟩
 
 private theorem fMem_read_sb {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FMem hp h vs lm ar sb R m) :
     ∃ R_sub, (array (t := i32) h.scratch_buf sb ⋆ R_sub) m := by
   dsimp only [FMem] at hm; focus_slice .scratch_buf at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem fMem_read_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FMem hp h vs lm ar sb R m) :
     ∃ R_sub, (array (t := i32) h.arena ar ⋆ R_sub) m := by
   dsimp only [FMem] at hm; focus_slice .arena at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem fMem_read_wv {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FMem hp h vs lm ar sb R m) :
     ∃ R_sub, (array (t := i32) h.watch_vec vs.watch_vec ⋆ R_sub) m := by
   dsimp only [FMem] at hm; focus_slice .watch_vec at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem fMem_read_ws {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : FMem hp h vs lm ar sb R m) :
     ∃ R_sub, (array (t := i32) h.watch_stk vs.watch_stk ⋆ R_sub) m := by
   dsimp only [FMem] at hm; focus_slice .watch_stk at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem fMem_read_wv_rp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -115,7 +115,7 @@ private theorem fMem_read_wv_rp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     ∃ R_sub, (array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.repr vs.repr ⋆ R_sub) m := by
   dsimp only [FMem] at hm; focus_slice [.watch_vec, .repr] at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, fperm% hm⟩
 
 private theorem fMem_lens_hdr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -124,9 +124,9 @@ private theorem fMem_lens_hdr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ∀ ant' m', (Eq ((h.set_ant_sz ant').At hp) ⋆ R_sub) m' →
         FMem hp (h.set_ant_sz ant') vs vs.lit_mark ar sb R m' := by
   unfold FMem at hm
-  refine ⟨_, by framecalc using hm, fun ant' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun ant' m' hm' => ?_⟩
   unfold FMem; dsimp only [filterLens]
-  rw [@arrSetLens_congr_hdr h (h.set_ant_sz ant') rfl]; framecalc using hm'
+  rw [@arrSetLens_congr_hdr h (h.set_ant_sz ant') rfl]; fperm hm'
 
 private theorem fMem_lens_sb_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -136,14 +136,14 @@ private theorem fMem_lens_sb_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         (array (t := i32) h.scratch_buf sb ⋆ array (t := i32) h.arena ar' ⋆ R_sub) m' →
         FMem hp h vs vs.lit_mark ar' sb R m' := by
   dsimp only [FMem] at hm; focus_slice [.scratch_buf, .arena] at hm
-  refine ⟨_, by framecalc using hm, fun ar' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun ar' m' hm' => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf sb ⋆
       (array (t := i32) h.arena ar' ⋆
         Ws.Rest (filterLens h).toStateLens
           (((vs.set .lit_mark vs.lit_mark).set .arena ar).set .scratch_buf sb)
-          [.scratch_buf, .arena])) ⋆ R) m' := by framecalc using hm'
+          [.scratch_buf, .arena])) ⋆ R) m' := fperm% hm'
   unfocus_slice at h1
-  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; framecalc using h1
+  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; fperm h1
 
 private theorem fMem_lens_ws_sb {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -155,14 +155,14 @@ private theorem fMem_lens_ws_sb {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
           array (t := i32) h.scratch_buf sb' ⋆ R_sub) m' →
         FMem hp h vs vs.lit_mark ar sb' R m' := by
   dsimp only [FMem] at hm; focus_slice [.watch_stk, .scratch_buf] at hm
-  refine ⟨_, by framecalc using hm, fun sb' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun sb' m' hm' => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ (array (t := i32) h.watch_stk vs.watch_stk ⋆
       (array (t := i32) h.scratch_buf sb' ⋆
         Ws.Rest (filterLens h).toStateLens
           (((vs.set .lit_mark vs.lit_mark).set .arena ar).set .scratch_buf sb)
-          [.watch_stk, .scratch_buf])) ⋆ R) m' := by framecalc using hm'
+          [.watch_stk, .scratch_buf])) ⋆ R) m' := fperm% hm'
   unfocus_slice at h1
-  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; framecalc using h1
+  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; fperm h1
 
 private theorem fMem_lens_ar_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -172,14 +172,14 @@ private theorem fMem_lens_ar_lm {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         (array (t := i32) h.arena ar ⋆ array (t := i8) h.lit_mark lm' ⋆ R_sub) m' →
         FMem hp h vs lm' ar sb R m' := by
   dsimp only [FMem] at hm; focus_slice [.arena, .lit_mark] at hm
-  refine ⟨_, by framecalc using hm, fun lm' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun lm' m' hm' => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ (array (t := i32) h.arena ar ⋆
       (array (t := i8) h.lit_mark lm' ⋆
         Ws.Rest (filterLens h).toStateLens
           (((vs.set .lit_mark lm).set .arena ar).set .scratch_buf sb)
-          [.arena, .lit_mark])) ⋆ R) m' := by framecalc using hm'
+          [.arena, .lit_mark])) ⋆ R) m' := fperm% hm'
   unfocus_slice at h1
-  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; framecalc using h1
+  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; fperm h1
 
 private theorem fMem_lens_ar_lm_rp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -191,15 +191,15 @@ private theorem fMem_lens_ar_lm_rp {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
           array (t := i32) h.repr vs.repr ⋆ R_sub) m' →
         FMem hp h vs lm' ar sb R m' := by
   dsimp only [FMem] at hm; focus_slice [.arena, .lit_mark, .repr] at hm
-  refine ⟨_, by framecalc using hm, fun lm' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun lm' m' hm' => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ (array (t := i32) h.arena ar ⋆
       (array (t := i8) h.lit_mark lm' ⋆
         (array (t := i32) h.repr vs.repr ⋆
           Ws.Rest (filterLens h).toStateLens
             (((vs.set .lit_mark vs.lit_mark).set .arena ar).set .scratch_buf sb)
-            [.arena, .lit_mark, .repr]))) ⋆ R) m' := by framecalc using hm'
+            [.arena, .lit_mark, .repr]))) ⋆ R) m' := fperm% hm'
   unfocus_slice at h1
-  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; framecalc using h1
+  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; fperm h1
 
 private theorem fMem_lens_ar_sb {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -209,14 +209,14 @@ private theorem fMem_lens_ar_sb {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         (array (t := i32) h.arena ar' ⋆ array (t := i32) h.scratch_buf sb' ⋆ R_sub) m' →
         FMem hp h vs lm ar' sb' R m' := by
   dsimp only [FMem] at hm; focus_slice [.arena, .scratch_buf] at hm
-  refine ⟨_, by framecalc using hm, fun ar' sb' m' hm' => ?_⟩
+  refine ⟨_, fperm% hm, fun ar' sb' m' hm' => ?_⟩
   have h1 : (Eq (h.At hp) ⋆ (array (t := i32) h.arena ar' ⋆
       (array (t := i32) h.scratch_buf sb' ⋆
         Ws.Rest (filterLens h).toStateLens
           (((vs.set .lit_mark lm).set .arena ar).set .scratch_buf sb)
-          [.arena, .scratch_buf])) ⋆ R) m' := by framecalc using hm'
+          [.arena, .scratch_buf])) ⋆ R) m' := fperm% hm'
   unfocus_slice at h1
-  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; framecalc using h1
+  dsimp only [FMem, filterLens, arrSetLens, ArrVals.set, id] at h1 ⊢; fperm h1
 
 private c0_subexpr_slice! filterEntrySlice from kissat_factor_filter_row_body at
   []
@@ -350,7 +350,7 @@ private theorem filter_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               · ftactic =>
                   have hsb_b0 :
                       (sb[nrow_off.toNat + ci.toNat]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
-                    flist; exact hc
+                    flist
                   obtain ⟨hidx_lt, har_next⟩ :=
                     filterArInv_clear_step har_s har_ci hci_lt hsb_b0
                   have har_ci_len : ar'.length = h.arena_cap.toNat := har_ci.1
@@ -367,7 +367,7 @@ private theorem filter_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               · ftactic =>
                   have hne0 :
                       (sb[nrow_off.toNat + ci.toNat]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
-                    flist; exact hc
+                    flist
                   exact ⟨ar', filterArInv_clear_skip har_ci hci_lt hne0, hm'⟩
       · ftactic =>
           have hci_eq : ci.toNat = new_qn.toNat := by omega
@@ -620,7 +620,7 @@ private theorem filter_clr_lm_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 rename_i m_nxt lm_nxt hlm_nxt_eq _ hm_nxt
                 have hj1 : (j + 1).toNat = j.toNat + 1 := by c0_grind
                 have har'_j : (ar'[qw.toNat + 3 + j.toNat]?.getD 0#32).toNat <
-                    2 * h.max_vars.toNat := by flist; exact hl_nat_lt
+                    2 * h.max_vars.toNat := by flist
                 have hnj : ∀ t, j.toNat < t → t < csz.toNat →
                     ar'[qw.toNat + 3 + t]?.getD 0#32 ≠ ar'[qw.toNat + 3 + j.toNat]?.getD 0#32 := by
                   intro t ht1 ht2
@@ -740,7 +740,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       (ar[qw.toNat + k.toNat + 3]'(by rw [har_cur_len]; omega))).toNat <
                       lm.length := by
                     rw [← hl_norm, hlm_cur_len]; c0_grind
-                  have har_idx_eq : ar[qw.toNat + 3 + k.toNat]?.getD 0#32 = l := by flist; rfl
+                  have har_idx_eq : ar[qw.toNat + 3 + k.toNat]?.getD 0#32 = l := by flist
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -755,7 +755,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                               rw [har_cur_len]; omega)).toNat] &&& 1#32) ≠ 0#32 := by assumption
                           simpa only [← hl_norm] using h0
                         have hb0_ne : (lm[l.toNat]?.getD 0#8 &&& 1#8) ≠ 0#8 := by
-                          flist; intro hz; apply hnz; rw [hbv8_b0, hz]; rfl
+                          flist
                         have hlm0_b0 : (vs.lit_mark[(ar[qw.toNat + 3 + k.toNat]?.getD
                             0#32).toNat]?.getD 0#8 &&& 1#8) ≠ 0#8 := by
                           rw [har_idx_eq, ← lmBit2Inv_preserves_bit0 hlm hl_lt_mv]; exact hb0_ne
@@ -771,7 +771,7 @@ private theorem filter_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                               rw [har_cur_len]; omega)).toNat] &&& 1#32) = 0#32 := hc
                           simpa only [← hl_norm] using h0
                         have hb0_lm : (lm[l.toNat]?.getD 0#8 &&& 1#8) = 0#8 := by
-                          flist; exact filter_bv8_bit0_zero_of_u32 hb0_u32
+                          flist
                         have hlm0_b0 : (vs.lit_mark[(ar[qw.toNat + 3 + k.toNat]?.getD
                             0#32).toNat]?.getD 0#8 &&& 1#8) = 0#8 := by
                           rw [har_idx_eq, ← lmBit2Inv_preserves_bit0 hlm hl_lt_mv]; exact hb0_lm
@@ -948,13 +948,18 @@ private theorem filter_match_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             (vs.watch_stk[qp.toNat] &&& 2147483648#32) = 0#32))
           have hdr_ref_ar : vs.watch_stk[qp.toNat].toNat ∈
               arenaClauseRefs ar h.arena_len.toNat := hcongr.1 ▸ hocc.1
-          have hm_ml := hmp; unfold FMem at hm_ml; rw [wsAt_eq_arrSet] at hm_ml
+          have hm_ml := hmp; unfold FMem at hm_ml
+          rw [wsAt_eq_arrSet, ArrSet.carve factorMatchLargeArrs (by decide)
+            factorFilterRowArrs_nodup (by decide),
+            ArrSet.set_of_not_mem (as := factorMatchLargeArrs)
+              (vs := (vs.set .lit_mark lm).set .arena ar)
+              (a := .scratch_buf) (by decide) sb] at hm_ml
           refine wp_call_of_spec _ _ (hMatch _ _ _ _ ?_)
           dsimp only [factorMatchLargeSpec, vals, Arg.val]
           refine ⟨F_cur, h, ((vs.set .lit_mark lm).set .arena ar), res, _, hhb.max_vars_lt, hcv_le,
             hhb.arena_cap_lt, har_le, hlen_ml, hcongr.2.2.1, hcongr.2.2.2, hqw_ref_ar,
             hqw_garb_ar, hdr_ref_ar, hres_nodup, hres_lt, hqw_sz_ar, hlm_sub_res,
-            by framecalc using hm_ml, fun r hr => ?_⟩
+            fperm% hm_ml, fun r hr => ?_⟩
           clear hm_ml
           cases r
           · simp at hr; sym =>
@@ -1069,9 +1074,9 @@ private theorem filter_qi_bin_slice_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               have h2q0 : 2 * qNat < wvec.length := by rw [hqNat_eq]; omega
               have h2q1 : 2 * qNat + 1 < wvec.length := by rw [hqNat_eq]; exact hq_wv_ok
               have hq0 : (BitVec.setWidth 64 (wvec[2 * qNat]'h2q0)).toNat =
-                  watchOff wvec qNat := by unfold watchOff; flist; c0_grind
+                  watchOff wvec qNat := by unfold watchOff; flist
               have hq1 : (BitVec.setWidth 64 (wvec[2 * qNat + 1]'h2q1)).toNat =
-                  watchSize wvec qNat := by unfold watchSize; flist; c0_grind
+                  watchSize wvec qNat := by unfold watchSize; flist
               have hqe : (BitVec.setWidth 64 (wvec[2 * qNat]'h2q0) +
                   BitVec.setWidth 64 (wvec[2 * qNat + 1]'h2q1)).toNat =
                   watchOff wvec qNat + watchSize wvec qNat := by
@@ -1280,11 +1285,11 @@ private theorem filter_qi_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost
                       have hqoff_nat : (BitVec.setWidth 64
                           (vs.watch_vec[2 * ml.toNat]'(by rw [hwv_len]; omega))).toNat =
                           watchOff vs.watch_vec ml.toNat := by
-                        unfold watchOff; flist; c0_grind
+                        unfold watchOff; flist
                       have hqsz_nat : (BitVec.setWidth 64
                           (vs.watch_vec[2 * ml.toNat + 1]'(by rw [hwv_len]; omega))).toNat =
                           watchSize vs.watch_vec ml.toNat := by
-                        unfold watchSize; flist; c0_grind
+                        unfold watchSize; flist
                       have hqend_nat : (BitVec.setWidth 64
                           (vs.watch_vec[2 * ml.toNat]'(by rw [hwv_len]; omega)) +
                           BitVec.setWidth 64
@@ -1432,7 +1437,7 @@ public theorem kissat_factor_filter_row_wp {Γ : Env}
             vs.scratch_buf[row_off.toNat + qi.toNat]?.getD 0#32 := by
           have hp_eq := hout.2.2.1 (row_off.toNat + qi.toNat)
             (by omega) (by omega) (by omega)
-          flist at hp_eq ⊢; exact Option.some.inj hp_eq
+          flist at hp_eq ⊢
         obtain ⟨res, hres_lt, hres_nd, hok_old, hent_prev, _⟩ :=
           hm_r.2.2.2.2.2 qi.toNat (hcqn ▸ hqi_lt)
         rw [← hro] at hok_old

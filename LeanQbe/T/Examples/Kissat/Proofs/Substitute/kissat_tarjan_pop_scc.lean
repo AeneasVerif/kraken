@@ -49,7 +49,7 @@ private theorem tarjanPop_mem_open {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R) m := by
   simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
     sep_assoc] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem tarjanPop_mem_close {hp : BitVec 64} {h h' : FullHdr} (hcfg : h.CfgEq h')
     {vs : ArrVals} {repr' units' trc' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -67,7 +67,7 @@ private theorem tarjanPop_mem_close {hp : BitVec 64} {h h' : FullHdr} (hcfg : h.
   have h5 : h'.tarjan_reach = h.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hcfg
   simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5]
-  framecalc using hm
+  fperm hm
 
 /-- Bundled pure invariant for loop 2 of `kissat_tarjan_pop_scc` (opaque to `grind`). -/
 private structure PopLoop2Pure (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -300,7 +300,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                   apply tarjanPop_mem_close (h := h)
                     (h' := ((h.set_tmp_cnt (BitVec.ofNat 64 k0)).set_res_sz
                       res_sz').set_inconsistent inc') (by cases h; rfl)
-                  rw [← hh_eq]; framecalc
+                  rw [← hh_eq]; fperm
             · rintro B L _ ⟨failed_b, j, ⟨⟩⟩ ml hB hL
                 ⟨res_sz', repr', trc', units', rfl, hj_ge, hj_le, hrp', htr', hun', hrsz',
                  hlp2, hml⟩
@@ -369,7 +369,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                                 refine ⟨1#64, rsz2, repr1, trc1, units2, hrp1_len, htr1_len,
                                   hun2, hrsz2, hpr1, hus2, Or.inr rfl, fun _ => hunsat,
                                   (fun h0 => by cases h0), ?_⟩
-                                rw [← hh2]; framecalc
+                                rw [← hh2]; fperm
                           · intro _ hJ
                             sym =>
                               fsteps_nogrp
@@ -393,10 +393,10 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                                     pop_units_push hun' hrsz_lt hrsz1 hmin_lt
                                       (CNF.entails_clause_def.mpr fun α hα =>
                                         absurd hα (CNF.unsat_iff_not_sat.mp hunsat α)) hlp2.us, ?_⟩
-                                  rw [← hh2]; framecalc using hmh
+                                  rw [← hh2]; fperm hmh
                               · ftactic =>
                                   exact ⟨res_sz', units', hun', hrsz', hlp2.us,
-                                    by framecalc using hm2⟩
+                                    fperm% hm2⟩
                       · ftactic =>
                           rename_i _ pk1 pk1_h _ _ _ pk2 pk2_h _ hm2
                           clear hml
@@ -440,7 +440,7 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                               fsteps_nogrp
                               · ftactic =>
                                   exact ⟨res_sz', units', hun', hrsz', hlp2.us, hlp2.fb_mr,
-                                    by framecalc using hm2⟩
+                                    fperm% hm2⟩
                               · ftactic =>
                                   have hfb_f : failed_b = false := by assumption
                                   have hmr_ne : mark_root ≠ 0xFFFFFFFF#32 := hlp2.fb_mr hfb_f
@@ -496,16 +496,16 @@ public theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                                               (by rw [bv32_xor1_toNat]
                                                   exact litNeg_lt_two_mul hroot_lt)
                                               hent_rf hlp2.us, ?_⟩
-                                          rw [← hh2]; framecalc using hmh
+                                          rw [← hh2]; fperm hmh
                                       · ftactic =>
                                           exact ⟨res_sz', units', hun', hrsz', hlp2.us,
-                                            by framecalc using hm2⟩
+                                            fperm% hm2⟩
                               · ftactic =>
                                   exact ⟨res_sz', units', hun', hrsz', hlp2.us, hlp2.fb_mr,
-                                    by framecalc using hm2⟩
+                                    fperm% hm2⟩
                               · ftactic =>
                                   exact ⟨res_sz', units', hun', hrsz', hlp2.us, hlp2.fb_mr,
-                                    by framecalc using hm2⟩
+                                    fperm% hm2⟩
                 · ftactic =>
                     have hj_eq : j.toNat = h.tmp_cnt.toNat := by
                       have hnl : ¬ j < h.tmp_cnt := by assumption

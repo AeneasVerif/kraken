@@ -386,7 +386,7 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                         0x7FFFFFFF#32)⟩ _ (by dsimp only; rw [hui1]; omega)
                         ⟨by dsimp only; rw [hui1]; exact hrest', ?_⟩
                       try simp only [hml64] at *
-                      framecalc
+                      rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm! hm'
               · ftactic =>
                   have hui_ge : st.ng.toNat ≤ rs.ui.toNat := by omega
                   have hfu_eq : rs.fu = vs.frame_trail := rec_rest_done hftrl_len hrest hui_ge
@@ -419,15 +419,15 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                             rwa [Nat.mod_eq_of_lt hlt64] at h1
                           have hpost := rec_promote_post hal_cap har_len ha hnd href hcr0_lt hng_g
                           refine ⟨_, hpost.1, hpost.2.1, hpost.2.2.1, hpost.2.2.2, ?_⟩
-                          framecalc
+                          rename_i pk_h _ hm'; rw [pk_h] at hm'; fperm! hm'
                       · ftactic =>
                           refine ⟨vs.arena, har_len, ha, hnd,
                             viv_arenaGluePres_refl h.arena_len.toNat vs.arena, ?_⟩
-                          framecalc
+                          fperm
                       · ftactic =>
                           refine ⟨vs.arena, har_len, ha, hnd,
                             viv_arenaGluePres_refl h.arena_len.toNat vs.arena, ?_⟩
-                          framecalc
+                          fperm
         · intro B L st mk hB hL ⟨hk_le, hng_le, hmrk, hmk⟩
           rw [Blocks.get_here]; dsimp only
           sym =>
@@ -516,7 +516,8 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                                             (BitVec.setWidth 32 (BitVec.setWidth 64 kl))⟩ _
                                         ⟨by dsimp only; rw [hng1]; omega, ?_, ?_⟩
                                       · simpa only [hng1] using hstep
-                                      · framecalc
+                                      · rename_i _ pk_h1 _ _ _ _ pk_h2 _ hm'
+                                        rw [pk_h1, pk_h2] at hm'; fperm! hm'
                                   · ftactic =>
                                       have hstep := rec_mark_step hftrl_len hmrk
                                         hng_lt_m hkl_le hkl_ft (by assumption)
@@ -527,7 +528,8 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                                             (BitVec.setWidth 32 (BitVec.setWidth 64 kl))⟩ _
                                         ⟨by dsimp only; rw [hng1]; omega, ?_, ?_⟩
                                       · simpa only [hng1] using hstep
-                                      · framecalc
+                                      · rename_i _ pk_h1 _ _ _ _ pk_h2 _ hm'
+                                        rw [pk_h1, pk_h2] at hm'; fperm! hm'
                                   · ftactic =>
                                       exact hJ3 ⟨st.ng, st.ftrl, st.mclr⟩ mk
                                         ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩
@@ -541,6 +543,6 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
             ftactic =>
               refine hL ⟨0#64, 0#32, vs.frame_trail, vs.min_clr⟩ m0
                 ⟨Nat.zero_le _, Nat.zero_le _, rec_markOk_init hftrl_len hmclr_len, ?_⟩
-              framecalc
+              fperm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

@@ -230,7 +230,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
             · intro hd extd vsd md hsd hmd
               have hmd' : (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) extd ⋆
                   ArrSet hd probeArrs vsd ⋆ swpSchedRegion hd ⋆ F hp hd ⋆ R) md := by
-                unfold ProbeMem at hmd; framecalc using hmd
+                fperm [ProbeMem] hmd
               sym =>
                 fsteps_nogrp
                 · ftactic => {
@@ -246,7 +246,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                           have hmsp' : (Eq (hsp.At hp) ⋆ array64 (hp - 2304#64) extsp ⋆
                               ArrSet hsp probeArrs vssp ⋆ swpSchedRegion hsp ⋆
                               F hp hsp ⋆ R) msp := by
-                            unfold ProbeMem at hmsp; framecalc using hmsp
+                            fperm [ProbeMem] hmsp
                           sym =>
                             fsteps_nogrp
                             · ftactic => {
@@ -263,7 +263,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                           have hmcg' : (Eq (hcg.At hp) ⋆ array64 (hp - 2304#64) extd ⋆
                               ArrSet hcg probeArrs vscg ⋆ swpSchedRegion hcg ⋆
                               F hp hcg ⋆ R) mcg := by
-                            unfold ProbeMem at hmcg; framecalc using hmcg
+                            fperm [ProbeMem] hmcg
                           sym =>
                             fsteps_nogrp
                             · ftactic => {
@@ -280,9 +280,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                   have hm_sp' : (Eq (h_sp.At hp) ⋆
                                       array64 (hp - 2304#64) ext_sp ⋆
                                       ArrSet h_sp probeArrs vs_sp ⋆ swpSchedRegion h_sp ⋆
-                                      F hp h_sp ⋆ R) m_sp := by
-                                    unfold ProbeMem at hm_sp
-                                    framecalc using hm_sp
+                                      F hp h_sp ⋆ R) m_sp := fperm% [ProbeMem] hm_sp
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic => {
@@ -324,7 +322,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                     have hmcg_u : (Eq (hcg.At hp) ⋆ array64 (hp - 2304#64) extd ⋆
                                         ArrSet hcg probeArrs vscg ⋆ swpSchedRegion hcg ⋆
                                         F hp hcg ⋆ R) mcg := by
-                                      unfold ProbeMem at hmcg; framecalc using hmcg
+                                      fperm [ProbeMem] hmcg
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => {
@@ -355,7 +353,7 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
               have hm_f' : (Eq (hsp_f.At hp) ⋆ array64 (hp - 2304#64) ext_f ⋆
                   ArrSet hsp_f probeArrs vs_f ⋆ swpSchedRegion hsp_f ⋆
                   F hp hsp_f ⋆ R) m_f := by
-                unfold ProbeMem at hm_f; framecalc using hm_f
+                fperm [ProbeMem] hm_f
               sym =>
                 fsteps_nogrp
                 · ftactic => {
@@ -403,7 +401,7 @@ private theorem probeLoop_subst_wp (Γ : Env) (F : ProbeExtraFrame)
     · ftactic => {
         have hmsb' : (Eq (hsb.At hp) ⋆ array64 (hp - 2304#64) extsb ⋆
             ArrSet hsb probeArrs vssb ⋆ swpSchedRegion hsb ⋆ F hp hsb ⋆ R) msb := by
-          unfold ProbeMem at hmsb; framecalc using hmsb
+          fperm [ProbeMem] hmsb
         sym =>
           fsteps_nogrp
           · ftactic => {
@@ -444,7 +442,7 @@ private theorem probeLoop_bb_wp (Γ : Env) (F : ProbeExtraFrame)
     eGrpBody0, eSkipStore, Blocks.get_here, dite_true]
   have hmsb' : (Eq (hsb.At hp) ⋆ array64 (hp - 2304#64) extsb ⋆
       ArrSet hsb probeArrs vssb ⋆ swpSchedRegion hsb ⋆ F hp hsb ⋆ R) msb := by
-    unfold ProbeMem at hmsb; framecalc using hmsb
+    fperm [ProbeMem] hmsb
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -453,7 +451,7 @@ private theorem probeLoop_bb_wp (Γ : Env) (F : ProbeExtraFrame)
         intro rbb hbb extbb vsbb mbb hsbb _ h20bb hmbb
         have hmbb' : (Eq (hbb.At hp) ⋆ array64 (hp - 2304#64) extbb ⋆
             ArrSet hbb probeArrs vsbb ⋆ swpSchedRegion hbb ⋆ F hp hbb ⋆ R) mbb := by
-          unfold ProbeMem at hmbb; framecalc using hmbb
+          fperm [ProbeMem] hmbb
         sym =>
           fsteps_nogrp
           · ftactic => {
@@ -494,7 +492,7 @@ private theorem probeLoop_viv_wp (Γ : Env) (F : ProbeExtraFrame)
   intro rvv hvv extvv vsvv mvv hsvv _ h20vv hmvv
   have hmvv' : (Eq (hvv.At hp) ⋆ array64 (hp - 2304#64) extvv ⋆
       ArrSet hvv probeArrs vsvv ⋆ swpSchedRegion hvv ⋆ F hp hvv ⋆ R) mvv := by
-    unfold ProbeMem at hmvv; framecalc using hmvv
+    fperm [ProbeMem] hmvv
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -566,7 +564,7 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                     rename_i m_gu pk_gu pk_h_gu hlen_gu hm_gu
                     have hmd' : (ProbeMem hp hd extd (vsd.set .glue_used pk_gu) ⋆
                         F hp hd ⋆ R) m_gu :=
-                      probeMem_insert_glueUsed (by framecalc using hm_gu)
+                      probeMem_insert_glueUsed (fperm% hm_gu)
                     have hsd' : ProbeDnState F0 hp h0 hd extd (vsd.set .glue_used pk_gu) :=
                       probeDnState_set_glueUsed hlen_gu (by
                         obtain ⟨_, hw_gu⟩ := hsd.inv
@@ -584,7 +582,7 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                           have hm_sp' : (Eq (h_sp.At hp) ⋆ array64 (hp - 2304#64) ext_sp ⋆
                               ArrSet h_sp probeArrs vs_sp ⋆ swpSchedRegion h_sp ⋆
                               F hp h_sp ⋆ R) m_sp := by
-                            unfold ProbeMem at hm_sp; framecalc using hm_sp
+                            fperm [ProbeMem] hm_sp
                           sym =>
                             fsteps_nogrp
                             · ftactic => {
@@ -625,7 +623,7 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                                       array64 (hp - 2304#64) ext_sp ⋆
                                       ArrSet h_sp probeArrs vs_sp ⋆ swpSchedRegion h_sp ⋆
                                       F hp h_sp ⋆ R) m_sp := by
-                                    unfold ProbeMem at hm_sp; framecalc using hm_sp
+                                    fperm [ProbeMem] hm_sp
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic => {
@@ -666,9 +664,7 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                                   · intro J_bp hJ_bp
                                     have hmsw_u : (Eq (hsw.At hp) ⋆ array64 (hp - 2304#64) extd ⋆
                                         ArrSet hsw probeArrs vssw ⋆ swpSchedRegion hsw ⋆
-                                        F hp hsw ⋆ R) msw := by
-                                      unfold ProbeMem at hmsw2
-                                      framecalc using hmsw2
+                                        F hp hsw ⋆ R) msw := fperm% [ProbeMem] hmsw2
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => {
@@ -703,7 +699,7 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
               have hm_f' : (Eq (hsp_f.At hp) ⋆ array64 (hp - 2304#64) ext_f ⋆
                   ArrSet hsp_f probeArrs vs_f ⋆ swpSchedRegion hsp_f ⋆
                   F hp hsp_f ⋆ R) m_f := by
-                unfold ProbeMem at hm_f; framecalc using hm_f
+                fperm [ProbeMem] hm_f
               sym =>
                 fsteps_nogrp
                 · ftactic => {
@@ -752,7 +748,7 @@ private theorem probeLoop_subst2_wp (Γ : Env) (F : ProbeExtraFrame)
     · ftactic => {
         have hms2' : (Eq (hs2.At hp) ⋆ array64 (hp - 2304#64) exts2 ⋆
             ArrSet hs2 probeArrs vss2 ⋆ swpSchedRegion hs2 ⋆ F hp hs2 ⋆ R) ms2 := by
-          unfold ProbeMem at hms2; framecalc using hms2
+          fperm [ProbeMem] hms2
         sym =>
           fsteps_nogrp
           · ftactic => {
@@ -795,7 +791,7 @@ private theorem probeLoop_tr_wp (Γ : Env) (F : ProbeExtraFrame)
     eGrpBody0, eSkipStore, eLd64, Blocks.get_here, dite_true]
   have hms2' : (Eq (hs2.At hp) ⋆ array64 (hp - 2304#64) exts2 ⋆
       ArrSet hs2 probeArrs vss2 ⋆ swpSchedRegion hs2 ⋆ F hp hs2 ⋆ R) ms2 := by
-    unfold ProbeMem at hms2; framecalc using hms2
+    fperm [ProbeMem] hms2
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -808,7 +804,7 @@ private theorem probeLoop_tr_wp (Γ : Env) (F : ProbeExtraFrame)
           · ftactic => {
               have hmtr' : (Eq (htr.At hp) ⋆ array64 (hp - 2304#64) exttr ⋆
                   ArrSet htr probeArrs vstr ⋆ swpSchedRegion htr ⋆ F hp htr ⋆ R) mtr := by
-                unfold ProbeMem at hmtr; framecalc using hmtr
+                fperm [ProbeMem] hmtr
               sym =>
                 fsteps_nogrp
                 · ftactic => {
@@ -846,7 +842,7 @@ private theorem probeLoop_bb2_wp (Γ : Env) (F : ProbeExtraFrame)
     eGrpBody0, eSkipStore, eLd64, Blocks.get_here, dite_true]
   have hmtr' : (Eq (htr.At hp) ⋆ array64 (hp - 2304#64) exttr ⋆
       ArrSet htr probeArrs vstr ⋆ swpSchedRegion htr ⋆ F hp htr ⋆ R) mtr := by
-    unfold ProbeMem at hmtr; framecalc using hmtr
+    fperm [ProbeMem] hmtr
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -859,7 +855,7 @@ private theorem probeLoop_bb2_wp (Γ : Env) (F : ProbeExtraFrame)
           · ftactic => {
               have hmb2' : (Eq (hb2.At hp) ⋆ array64 (hp - 2304#64) extb2 ⋆
                   ArrSet hb2 probeArrs vsb2 ⋆ swpSchedRegion hb2 ⋆ F hp hb2 ⋆ R) mb2 := by
-                unfold ProbeMem at hmb2; framecalc using hmb2
+                fperm [ProbeMem] hmb2
               sym =>
                 fsteps_nogrp
                 · ftactic => {
@@ -902,7 +898,7 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
     eGrpBody0, eSkipStore, eLd64, Blocks.get_here, dite_true]
   have hmb2' : (Eq (hb2.At hp) ⋆ array64 (hp - 2304#64) extb2 ⋆
       ArrSet hb2 probeArrs vsb2 ⋆ swpSchedRegion hb2 ⋆ F hp hb2 ⋆ R) mb2 := by
-    unfold ProbeMem at hmb2; framecalc using hmb2
+    fperm [ProbeMem] hmb2
   sym =>
     fsteps_nogrp
     · ftactic => {
@@ -990,7 +986,7 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
               · intro Js hJs
                 have hmb'' : (Eq (hb2.At hp) ⋆ array64 (hp - 2304#64) extb2 ⋆
                     ArrSet hb2 probeArrs vsb2 ⋆ swpSchedRegion hb2 ⋆ F hp hb2 ⋆ R) mb2 := by
-                  unfold ProbeMem at hmb2; framecalc using hmb2
+                  fperm [ProbeMem] hmb2
                 sym =>
                   fsteps_nogrp
                   · ftactic => {
@@ -1063,8 +1059,7 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
                                                               ArrSet hsp probeArrs vssp ⋆
                                                               swpSchedRegion hsp ⋆
                                                               F hp hsp ⋆ R) msp := by
-                                                            unfold ProbeMem at hmsp
-                                                            framecalc using hmsp
+                                                            fperm [ProbeMem] hmsp
                                                           sym =>
                                                             fsteps_nogrp
                                                             · ftactic => {
@@ -1105,9 +1100,7 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
                               · intro hf' extf' vsf' mf' hsf' hmf'
                                 have hmf'' : (Eq (hf'.At hp) ⋆ array64 (hp - 2304#64) extf' ⋆
                                     ArrSet hf' probeArrs vsf' ⋆ swpSchedRegion hf' ⋆
-                                    F hp hf' ⋆ R) mf' := by
-                                  unfold ProbeMem at hmf'
-                                  framecalc using hmf'
+                                    F hp hf' ⋆ R) mf' := fperm% [ProbeMem] hmf'
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic => {
@@ -1141,7 +1134,7 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
             · intro J_fa hJ_fa
               have hmf'' : (Eq (hb2.At hp) ⋆ array64 (hp - 2304#64) extb2 ⋆
                   ArrSet hb2 probeArrs vsb2 ⋆ swpSchedRegion hb2 ⋆ F hp hb2 ⋆ R) mb2 := by
-                unfold ProbeMem at hmb2; framecalc using hmb2
+                fperm [ProbeMem] hmb2
               sym =>
                 fsteps_nogrp
                 · ftactic => { clear hmf''; exact rfl }

@@ -285,6 +285,13 @@ private theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
         (Expr.jump J59.fst ()))
     (Expr.jump J53.fst (Arg.var qlen, ()))
 
+private theorem ded_r2l {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ (P7 ⋆ (P8 ⋆ (P9 ⋆ (P10 ⋆ (P11 ⋆ (P12 ⋆
+      (P13 ⋆ R)))))))))))))) m) :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ R) m :=
+  fperm% h
+
 public theorem ded_large_rsn_wp (Γ : Env)
     (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
     (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" vivSubsumesClSpec)
@@ -435,10 +442,9 @@ public theorem ded_large_rsn_wp (Γ : Env)
                               rw [hkeq] at hv1
                               have hvf := (hw.vals_neg_iff l hl_lt).mpr hv1
                               rw [hvf]; decide
-                          simp only [hset_ant] at *
-                          refine hJexit ar' mclr' rsz' _ har' hmclr'
-                            (dedSubOk_ref href hng) hsw ?_
-                          framecalc
+                          rename_i hm'; rw [hset_ant] at hm'
+                          exact hJexit ar' mclr' rsz' _ har' hmclr'
+                            (dedSubOk_ref href hng) hsw (ded_r2l hm')
                       · ftactic => exact hmp
                 · ftactic => exact hmp)
             (fun _ hJ59 => ?_)
@@ -460,13 +466,13 @@ public theorem ded_large_rsn_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                simp only [hset_res] at *
+                rename_i hm'; rw [hset_res] at hm'
                 refine wp_call_of_spec _ _ (hPromote _ _ _ X ?_)
                 refine ⟨F_cur, dedHdr h 0xFFFFFFFFFFFFFFFF#64 1#64,
                   { vs with arena := ar, min_clr := mclr }, _, hmx, hbd.arena_cap_lt,
                   hcv_le, hal, hcl_mv, hlens_rec, har.inv, har.nodup, href_ar, hng_ar,
                   ded_mem_rec (ws1 := ws1) (ws2 := ws2) (mrk := mrk)
-                    (lm := lm) (R := R) (by dsimp only [DedMem, dedHdr, Arg.val]; framecalc),
+                    (lm := lm) (R := R) (ded_r2l hm'),
                   fun ar' mclr' m'' hlen' hmclr' hinv' hnd' hpres' hm'' => ?_⟩
                 sym =>
                   fsteps_nogrp

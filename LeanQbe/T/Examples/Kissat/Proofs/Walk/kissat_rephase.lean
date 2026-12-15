@@ -104,7 +104,7 @@ private theorem walk_rephase_fill_expr_wp {Γ : Env} {rs : List Ty} {Q : Post rs
        have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_lt hv_lt (by omega)
        let vs' : ArrVals := { vsL with phases := ph' }
        have hm' : RephaseArrMem h2 hp ext2 vs2 vs' R m_next := by
-         unfold RephaseArrMem FullHdr.At; exact by framecalc using hm_next
+         unfold RephaseArrMem FullHdr.At; fperm hm_next
        have hun' : ∀ a, a ∉ walkRephaseArrs → vs' a = vs2 a := fun a ha => by
          have heq : vs' a = vsL a := by cases a <;> first | rfl | exact absurd (by decide) ha
          exact heq.trans (hunL a ha)
@@ -216,7 +216,7 @@ private theorem walk_rephase_best_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
             rename_i m_next ph' hph_eq hph_len' hm_next
             let vs' : ArrVals := { vsL with phases := ph' }
             have hm' : RephaseArrMem h2 hp ext2 vs2 vs' R m_next := by
-              unfold RephaseArrMem FullHdr.At; exact by framecalc using hm_next
+              unfold RephaseArrMem FullHdr.At; fperm hm_next
             have hun' : ∀ a, a ∉ walkRephaseArrs → vs' a = vs2 a := fun a ha => by
               have heq : vs' a = vsL a := by cases a <;> first | rfl | exact absurd (by decide) ha
               exact heq.trans (hunL a ha)
@@ -242,8 +242,9 @@ private theorem walk_rephase_best_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
          unfold RephaseArrMem FullHdr.At
          rw [show h3.phases = h2.phases from by cases h2; rfl,
            show h3.phases_target = h2.phases_target from by cases h2; rfl,
-           show h3.phases_best = h2.phases_best from by cases h2; rfl]
-         exact by framecalc using hm_post
+           show h3.phases_best = h2.phases_best from by cases h2; rfl,
+           ArrSet.congr_hdr hcfg.symm]
+         fperm hm_post
        have hm3 := walk_rephase_exit_arr hcfg hunL hm3_arr
        exact hJ_tail h3 vsL m_post (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
          inv3 hm3
@@ -345,7 +346,7 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_lt hk_lt (by omega)
         let vs' : ArrVals := { vsL with phases_target := pt' }
         have hm' : RephaseArrMem h3 hp ext3 vs3 vs' R m_next := by
-          unfold RephaseArrMem FullHdr.At; exact by framecalc using hm_next
+          unfold RephaseArrMem FullHdr.At; fperm hm_next
         have hun' : ∀ a, a ∉ walkRephaseArrs → vs' a = vs3 a := fun a ha => by
           have heq : vs' a = vsL a := by cases a <;> first | rfl | exact absurd (by decide) ha
           exact heq.trans (hunL a ha)
@@ -378,8 +379,9 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
            unfold RephaseArrMem FullHdr.At
            rw [show h4.phases = h3.phases from by cases h3; rfl,
              show h4.phases_target = h3.phases_target from by cases h3; rfl,
-             show h4.phases_best = h3.phases_best from by cases h3; rfl]
-           exact by framecalc using hm_end
+             show h4.phases_best = h3.phases_best from by cases h3; rfl,
+             ArrSet.congr_hdr hcfg.symm]
+           fperm hm_end
          have hm4 := walk_rephase_exit_arr hcfg hunL hm4_arr
          exact walkRephase_apply_ret inv4 hm4 (fun _ => by cases h3; exact hcl0)
            (fun hne => absurd (by cases h3; exact hcl0) hne) hQ
@@ -436,7 +438,7 @@ public theorem kissat_rephase_wp {Γ : Env}
         have h2_cl0 : h2.cur_level = 0#64 := by cases h1; exact h1_cl0
         have hdm2 : h2.dense_mode = 0#64 := by cases h1; exact hdm1
         have hm2 : RephaseMem h2 hp ext1 vs1 R m2 := by
-          unfold RephaseMem; rw [← ArrSet.congr_hdr hcfg12]; exact by framecalc using hm2_pre
+          unfold RephaseMem; rw [← ArrSet.congr_hdr hcfg12]; fperm hm2_pre
         have hph_ptr : h1.phases = h2.phases := by cases h1; rfl
         have hpb_ptr : h1.phases_best = h2.phases_best := by cases h1; rfl
         have hcv_ptr : h1.cur_vars = h2.cur_vars := by cases h1; rfl

@@ -131,7 +131,7 @@ public theorem rb_open_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   rw [hr] at hm1
   simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8] at hm1
-  unfold RbScanOpen; framecalc using hm1
+  fperm [RbScanOpen] hm1
 
 public theorem rb_close_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     {hp : BitVec 64} {ext : List (BitVec 64)} {h_out h : FullHdr} (heq : RbHdrEq h_out h)
@@ -154,12 +154,12 @@ public theorem rb_close_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
       (F hp h_out ⋆ R)) m := by
     simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
       h1, h2, h3, h4, h5, h6, h7, h8]
-    unfold RbScanOpen at hm; framecalc using hm
+    fperm [RbScanOpen] hm
   rw [hr] at hm1
   have hm2 := substM6Mem_merge_sub substBinsArrs_nodup (sub := rbScanArrs) (by decide) (by decide)
     hp rfl (vs := vs) (vs' := vs) hm1
   have hvs : mergeArrVals rbScanArrs vs vs = vs := by cases vs; rfl
-  rw [hvs] at hm2; framecalc using hm2
+  rw [hvs] at hm2; fperm hm2
 
 public theorem rb_arrSet_scanRest_congr {h_out : FullHdr} {vs vs' : ArrVals}
     (h : ∀ a ∈ substBinsArrs, a ∉ rbScanArrs → vs' a = vs a) :

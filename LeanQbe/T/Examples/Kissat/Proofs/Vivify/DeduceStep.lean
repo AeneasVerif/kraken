@@ -193,7 +193,7 @@ private theorem ded_p2_bin_wp (Γ : Env)
           exact hsw
       · ftactic =>
           simp only [hset_ant] at *
-          framecalc
+          fperm
       · ftactic => exact rfl
       · ftactic => exact rfl
 
@@ -380,7 +380,7 @@ public theorem ded_p2_step_wp (Γ : Env)
               · ftactic =>
                   exact ⟨ws2, hws2_len, fun h => Bool.noConfusion h,
                     ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                    by fperm [DedMem, FullHdr.At] hm⟩
+                    fperm% [DedMem, FullHdr.At] hm⟩
               · ftactic =>
                   have hne0 : ¬vs.trail[idx0]?.getD 0#32 = implied := by assumption
                   have hne_imp : implied ≠ 0xFFFFFFFF#32 → vs.trail[idx0]?.getD 0#32 ≠ implied :=
@@ -399,12 +399,13 @@ public theorem ded_p2_step_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
+                        rename_i pk_h _ hm'
                         by_cases ht : taut = true
                         · subst ht
                           exact ⟨ws2.set olen.toNat (vs.trail[idx0]?.getD 0#32 ^^^ 1#32),
                             by simp [hws2_len], fun h => Bool.noConfusion h,
                             ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                            by framecalc⟩
+                            by rw [pk_h] at hm'; fperm! hm'⟩
                         · have ht' : taut = false := by simpa using ht
                           subst ht'
                           obtain ⟨hol_cv, _, ho', hcl', hpre⟩ := ded_out_push_step hw hq hqi hout
@@ -415,13 +416,13 @@ public theorem ded_p2_step_wp (Γ : Env)
                           exact ⟨ws2.set olen.toNat (vs.trail[idx0]?.getD 0#32 ^^^ 1#32),
                             by simp [hws2_len], ho', hcl',
                             ded_seed_mono_ws2 hsd (by omega) (by omega) (by simp; omega) hpre,
-                            by framecalc⟩
+                            by rw [pk_h] at hm'; fperm! hm'⟩
                     · ftactic =>
                         by_cases ht : taut = true
                         · subst ht
                           exact ⟨ws2, hws2_len, fun h => Bool.noConfusion h,
                             ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                            by fperm [DedMem, FullHdr.At] hm⟩
+                            fperm% [DedMem, FullHdr.At] hm⟩
                         · have ht' : taut = false := by simpa using ht
                           subst ht'
                           have hlt := (ded_out_push_lt hw hq hqi hout himp hidx0 htrl0' hne_imp
@@ -456,7 +457,7 @@ public theorem ded_p2_step_wp (Γ : Env)
                       0#32 := by assumption
                   exact ded_p2_bin_wp Γ hSubBin (idx0 := idx0) hbd hlen hw hlm_len hlm_dom hq hqi
                     hidx0 htrl0 hrsn_eq hrsn_ne hbin hlit_raw rfl hclo hout hsd
-                    (by fperm [DedMem, FullHdr.At] hm)
+                    (fperm% [DedMem, FullHdr.At] hm)
                     (fun m' hsw hm' => hJ30 ar mclr _ rsz m' har hmclr (dedSubOk_bin h vs)
                       (by decide) hsw hm')
                     (fun q' mrk' ws1' m' h1 h2 h3 h4 h5 h6 hm' => hJ50 (q', ()) m'
@@ -476,7 +477,7 @@ public theorem ded_p2_step_wp (Γ : Env)
                     (Or.inr (Or.inr hrsn_ne'))
                   refine ded_large_rsn_wp Γ hPromote hSubCl hbd hlen hw har hmclr hlm_len hlm_dom
                     href hng hrsn_ne hidx0 htrl0v hrsn_eqv hlits_r hq
-                    (by fperm [DedMem, FullHdr.At] hm)
+                    (fperm% [DedMem, FullHdr.At] hm)
                     (fun ar' mclr' rsz' m' h1 h2 h3 h4 hm' =>
                       hJ30 ar' mclr' _ rsz' m' h1 h2 h3 hasz_ne h4 hm')
                     (fun ar' mclr' q' mrk' ws1' rsz' m' h1 h2 h3 h4 h5 hcov hm' => hJ50 (q', ()) m'

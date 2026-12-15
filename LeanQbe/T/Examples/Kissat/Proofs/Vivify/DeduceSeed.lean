@@ -107,6 +107,13 @@ public theorem dedSubOk_ref {h : FullHdr} {vs : ArrVals} {r : BitVec 32}
        (Expr.jump J37.fst ()))
     (Expr.jump J31.fst (Arg.imm 0, ()))
 
+private theorem ded_r2l {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ (P7 ⋆ (P8 ⋆ (P9 ⋆ (P10 ⋆ (P11 ⋆ (P12 ⋆
+      (P13 ⋆ R)))))))))))))) m) :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ R) m :=
+  fperm% h
+
 public theorem ded_p1b_large_wp (Γ : Env)
     (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
     (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" vivSubsumesClSpec)
@@ -277,10 +284,9 @@ public theorem ded_p1b_large_wp (Γ : Env)
                                 rw [hlits_ar]; exact hl)
                               exact ⟨hok_l.1, hok_l.2.elim Or.inl (fun h => Or.inr h.2)⟩
                             · left; rw [hfal_src l hl]; decide
-                          simp only [hset_ant] at *
-                          refine ⟨src_cr.setWidth 64, dedSubOk_ref hsrc_ref hsrc_ng,
-                            fun _ => hsw, ?_⟩
-                          framecalc
+                          rename_i hm'; rw [hset_ant] at hm'
+                          exact ⟨src_cr.setWidth 64, dedSubOk_ref hsrc_ref hsrc_ng,
+                            fun _ => hsw, ded_r2l hm'⟩
                       · ftactic =>
                           exact ⟨0xFFFFFFFFFFFFFFFF#64, dedSubOk_none h vs,
                             fun hh => absurd rfl hh, hmp⟩)
@@ -294,13 +300,13 @@ public theorem ded_p1b_large_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      simp only [hset_res] at *
+                      rename_i hm'; rw [hset_res] at hm'
                       refine wp_call_of_spec _ _ (hPromote _ _ _ X ?_)
                       refine ⟨F_cur, dedHdr h 0xFFFFFFFFFFFFFFFF#64 1#64,
                         { vs with arena := vs.arena, min_clr := vs.min_clr }, _, hmx, hac,
                         hcv_le, hal, hcl_mv, hlens_rec, hw.arena, hnd, hsrc_ref, hsrc_ng,
                         ded_mem_rec (ws1 := vs.work_stk1) (ws2 := vs.work_stk2) (mrk := vs.mark)
-                          (lm := lm) (R := R) (by dsimp only [DedMem, dedHdr, Arg.val]; framecalc),
+                          (lm := lm) (R := R) (ded_r2l hm'),
                         fun ar' mclr' m'' hlen' hmclr' hinv' hnd' hpres' hm'' => ?_⟩
                       sym =>
                         fsteps_nogrp
