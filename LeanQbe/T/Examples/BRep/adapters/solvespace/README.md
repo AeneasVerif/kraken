@@ -122,7 +122,7 @@ This builds into `$BUILD_DIR/solvespace_src/build/bin/`:
 - `solvespace` (GTK3 GUI, when `ENABLE_GUI=ON`)
 - `solvespace-cli` (headless CLI)
 - `verified_interactive_test` (headless end-to-end verification + demo generator)
-- `test_slvs2_solve_hook` (26-check live `SLVS2` `System::Solve()` certification & adversarial bug-catch suite)
+- `test_slvs2_solve_hook` (33-check live `SLVS2` `System::Solve()` certification & adversarial bug-catch suite)
 - `slvs_studio_worker` (persistent JSON-lines worker for the WebGL Studio)
 
 ---

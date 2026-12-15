@@ -299,7 +299,8 @@ and link live against kernel-verified SysV x86-64 objects emitted on demand by `
 (**10** closed `Realization byteSem` images: `pure_gpr_full`, `exact_rat`, `step_export`, `constraints_solve`,
 `validmap2d_cert`, `minkowski_cert`, `profiles_cert`, `bezier_cert`, `rur_nfp`, and `slvs1_krawczyk`; **150**
 exported verified `leanqbe_*` symbols, `200,266 B`, `0` relocations), plus **11** `dcel2d_cert` symbols
-(`3,605 B`) emitted on demand by `scripts/EmitBRepCertsAsm.lean --target dcel2d_cert`.
+(`3,605 B`) emitted on demand by `scripts/EmitBRepCertsAsm.lean --target dcel2d_cert` and **6** transcendental
+`SLVS2` Krawczyk symbols (`16,343 B`, `0` relocations) emitted on demand by `scripts/EmitSlvs2Asm.lean`.
 
 ### System Packages (`apt`)
 ```bash
@@ -364,9 +365,10 @@ bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
 # Launch zero-OCCT interactive GTK4 Dune 3D GUI backed solely by SolidModelVerified
 /tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d
 
-# Run real .d3ddoc E2E suite (Tests 1-19: Extrude, Lathe, Revolve, Arrays, Mirror, Booleans,
-# GroupChamfer, GroupFillet, GroupPipe, GroupLoft, EntityBezier2D, native HLR SVG/DXF, 4-part multi-body STEP)
-/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/phase4b_dune3d/test_out
+# Run real .d3ddoc E2E suite (Tests 1-20: Extrude, Lathe, Revolve, Arrays, Mirror, Booleans,
+# GroupChamfer, GroupFillet, GroupPipe, GroupLoft, EntityBezier2D, native HLR SVG/DXF, 4-part
+# multi-body STEP, plus live verified SLVS2 System::solve() algebraic/angular/cyclic-coincident checks)
+/tmp/leanqbe_dune3d_build/dune3d_src/build/dune3d_verified_doc_test /tmp/leanqbe_dune3d_build/test_out
 ```
 
 ### 4.3 FreeCAD 1.1.3 Workbench & Real OpenCASCADE 7.9.2 (`libTKBO`) Head-to-Head A/B
@@ -401,6 +403,8 @@ lake env lean --run scripts/EmitBRepAsm.lean --target all --out-dir "$X64_OBJ_DI
 lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.S"
 lake env lean --run scripts/EmitBRepAsm.lean --target rur_nfp --out "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.S"
 lake env lean --run scripts/EmitBRepCertsAsm.lean --target dcel2d_cert --out "$X64_OBJ_DIR/verified_brep_dcel2d_x64.S"
+# Emit verified SLVS2 transcendental Krawczyk image (6 exported symbols, 16,343 B, 0 relocations):
+lake env lean --run scripts/EmitSlvs2Asm.lean --out "$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.S"
 ```
 
 ### Run Standalone Verified Silicon + FreeCAD Adapter + `T25` 8-Thread Stress Suite
@@ -423,7 +427,7 @@ Z-buffered Phong visual-inspection PNGs, contact sheets, and `index.html` across
 
 | CAD System / Suite | Pass Rate | Speed & Highlights (Live Verified x86-64) |
 | :--- | :--- | :--- |
-| **SolveSpace** (Torture A/B, `R05–R08`/`R03`, Live `SLVS2` Solver Hook, & GUI/CLI/Studio) | **`51 / 51`** vs upstream `33 / 51`; **`27 / 27`** unified `R05–R08` (`59/59` `R06–R08`); **`9 / 9`** FreeCAD STEP `BRepCheck=OK`; **`12 / 12`** upstream + **`5 / 5`** regression `.slvs` PASS; **`26 / 26`** `test_slvs2_solve_hook` PASS (`C` & `de_DE.utf8`) | `7/12` upstream + `4/4` algebraic regression `.slvs` execute `VERIFIED (CERT OK)` (`3.3x–45.8x` faster); `R03` transcendental helix fails closed (`[X]` badge); live `SLVS2` `System::Solve()` hook certifies algebraic, `ANGLE`/`EQUAL_LINE_ARC_LEN`, crank-slider (`133 us/check`), four-bar, and real `.slvs` (`17/17`, `61 us/check`) while catching wrong-root, dead-center fold (`SLVS1_ERR_RANK`), `asin(1)` (`SLVS1_ERR_DOMAIN`), and unsupported ops fail-closed (`LEANQBE_SLVS2_STRICT=1`); live drag median `20.67 ms`. |
-| **Dune 3D** (100% Zero-OCCT `SolidModelVerified` + Live `SLVS2` Solver Hook + `.d3ddoc`) | **`20 / 20`** standalone (`D01–D20`) + **`96 / 96`** real `.d3ddoc` E2E PASS (`C`, `de_DE.utf8`, & `LEANQBE_SLVS2_STRICT=1`) + **`27 / 27`** FreeCAD 1.1.3 strict STEP (`BRepCheck=OK` + `BOPCheck=OK`) | **ZERO OpenCASCADE** (`ldd` & `readelf -d`: `0` `libTK*`/`libocct*` on both `dune3d` and `dune3d_verified_doc_test`; **`61`** live verified SysV x86-64 symbols = `55` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*`); live `SLVS2` `System::solve()` certification on Tests `1–19` (`74` `OK_KRAWCZYK`, `0` rejections) + Test `20` algebraic (`40 us`) & angular `ConstraintLinesAngle` crank-slider (`171 us`, `trig=1`, `STRICT=1`); sole native zero-OCCT backend across all 12 `SolidModel::create` features + native `brep_hlr` SVG/DXF + AP214 STEP (`48,905+` live verified x86-64 calls). |
+| **SolveSpace** (Torture A/B, `R05–R08`/`R03`, Live `SLVS2` Solver Hook, & GUI/CLI/Studio) | **`51 / 51`** vs upstream `33 / 51`; **`27 / 27`** unified `R05–R08` (`59/59` `R06–R08`); **`9 / 9`** FreeCAD STEP `BRepCheck=OK`; **`12 / 12`** upstream + **`5 / 5`** regression `.slvs` PASS; **`33 / 33`** `test_slvs2_solve_hook` PASS (`C`, `de_DE.utf8`, & Valgrind) | `7/12` upstream + `4/4` algebraic regression `.slvs` execute `VERIFIED (CERT OK)` (`3.3x–45.8x` faster); `R03` transcendental helix fails closed (`[X]` badge); live `SLVS2` `System::Solve()` hook certifies algebraic, `ANGLE`/`EQUAL_LINE_ARC_LEN`, crank-slider (`~135 us/check`), four-bar, and real `.slvs` (`17/17`, `~62 us/check`) while catching wrong-root, sub-eps substitution desync, trivial/cyclic redundant `EQ_SUBSTITUTED`, dead-center fold (`SLVS1_ERR_RANK`), `asin(1)` (`SLVS1_ERR_DOMAIN`), oversized `m > n`, and unsupported ops fail-closed (`LEANQBE_SLVS2_STRICT=1`); live drag median `20.67 ms`. |
+| **Dune 3D** (100% Zero-OCCT `SolidModelVerified` + Live `SLVS2` Solver Hook + `.d3ddoc`) | **`20 / 20`** standalone (`D01–D20`) + **`97 / 97`** real `.d3ddoc` E2E PASS (`C`, `de_DE.utf8`, & `LEANQBE_SLVS2_STRICT=1`) + **`27 / 27`** FreeCAD 1.1.3 strict STEP (`BRepCheck=OK` + `BOPCheck=OK`) | **ZERO OpenCASCADE** (`ldd` & `readelf -d`: `0` `libTK*`/`libocct*` on both `dune3d` and `dune3d_verified_doc_test`; **`61`** live verified SysV x86-64 symbols = `55` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*`); live `SLVS2` `System::solve()` certification on Tests `1–19` (`74` `OK_KRAWCZYK`, `0` rejections) + Test `20` algebraic (`~40 us`), angular `ConstraintLinesAngle` crank-slider (`~170 us`, `trig=1`, `STRICT=1`), and cyclic-coincident P0-1 rejection; sole native zero-OCCT backend across all 12 `SolidModel::create` features + native `brep_hlr` SVG/DXF + AP214 STEP (`48,905+` live verified x86-64 calls). |
 | **FreeCAD 1.1.3 & OCCT 7.9.2** (`libTKBO` A/B) | **`10 / 10`** adapter + live `freecadcmd`/GUI/TNP/`.FCStd` PASS; **`16 / 16`** vs OCCT `7.9.2` **`13 / 16`** | **`2.00x` faster overall** (`858 ms` vs `1,718 ms`; up to `57.9x` on `T33a`, `17.3x` on `T43`); catches real OCCT 7.9.2 topological failures on `T12+`, `T13`, and `T40b`; live x86-64 `toponame_bsearch` survives upstream Boss edit (`1312 -> 1328` raw faces). |
 | **Verified Silicon & Geometry** (`T25`, `SuperpowersCerts`, `Dcel2D`, `brep_profiles`, `brep_minkowski`, `brep_hlr`, `brep_freeform`, `4-Part Assembly`) | **`12 / 12`** `PureGprFull` + **`6 / 6`** `ExactRat` + **`45 / 45`** `SuperpowersCerts` (`19/19` symbols) + **`33 / 33`** `Dcel2D` (`11/11` symbols) + **`8`-thread `T25`** + **`49 / 49`** `brep_profiles` + **`31 / 31`** `brep_minkowski` (**`21 / 21`** FreeCAD STEP) + **`31 / 31`** `brep_hlr` (`14/14` `T60–T62` max `rel_err = 3.50e-09`) + **`34 / 34`** `brep_freeform` (**`25 / 25`** FreeCAD STEP `BRepCheck=OK` + `BOPCheck=OK` at `MaxTol=1e-7`) + **`40 / 40`** `brep_4part_assembly_test` (**`4 / 4`** FreeCAD STEP `BRepCheck=OK` + `BOPCheck=OK` at `MaxTol=1e-7`) | `41/43` `NativeBRepPureGprFull` + `NativeBRepExactRat` + **`19/19`** `NativeBRep{Minkowski,Profiles,Bezier}Cert` + **`11/11`** `NativeBRepDcel2D` symbols exercised live (`0` ASan/UBSan/TSan/LSan findings). |

@@ -25,6 +25,7 @@
 #include <limits>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -212,9 +213,16 @@ struct Slvs2DagBuilder {
            consts[nodes[idx].a] == v;
   }
 
+  bool is_domain_safe_leaf(uint32_t idx) const {
+    return idx < nodes.size() &&
+           (nodes[idx].op == static_cast<uint32_t>(SLVS1_OP_CONST) ||
+            nodes[idx].op == static_cast<uint32_t>(SLVS1_OP_PARAM));
+  }
+
   uint64_t add_op(uint32_t op, uint32_t a, uint32_t b, uint32_t &out_idx) {
-    /* Exact zero-rounding ring identities over {0, 1, -1} (preserves all
-     * transcendental ops & domain-checked subtrees verbatim). */
+    /* Exact zero-rounding ring identities over {0, 1, -1}; 0*x folding is
+     * restricted strictly to CONST/PARAM leaves so domain-checked subtrees
+     * (DIV/SQRT/ASIN/ACOS) are NEVER disconnected from eq_roots. */
     if (op == static_cast<uint32_t>(SLVS1_OP_ADD)) {
       if (is_const_eq(a, 0.0)) { out_idx = b; return 0ULL; }
       if (is_const_eq(b, 0.0)) { out_idx = a; return 0ULL; }
@@ -223,14 +231,12 @@ struct Slvs2DagBuilder {
       if (is_const_eq(a, 0.0)) {
         return add_op(static_cast<uint32_t>(SLVS1_OP_NEG), b, 0u, out_idx);
       }
-      if (a == b && a < nodes.size() &&
-          (nodes[a].op == static_cast<uint32_t>(SLVS1_OP_PARAM) ||
-           nodes[a].op == static_cast<uint32_t>(SLVS1_OP_CONST))) {
+      if (a == b && is_domain_safe_leaf(a)) {
         return add_const(0.0, out_idx);
       }
     } else if (op == static_cast<uint32_t>(SLVS1_OP_MUL)) {
-      if (is_const_eq(a, 0.0)) { out_idx = a; return 0ULL; }
-      if (is_const_eq(b, 0.0)) { out_idx = b; return 0ULL; }
+      if (is_const_eq(a, 0.0) && is_domain_safe_leaf(b)) { out_idx = a; return 0ULL; }
+      if (is_const_eq(b, 0.0) && is_domain_safe_leaf(a)) { out_idx = b; return 0ULL; }
       if (is_const_eq(a, 1.0)) { out_idx = b; return 0ULL; }
       if (is_const_eq(b, 1.0)) { out_idx = a; return 0ULL; }
       if (is_const_eq(a, -1.0)) {
@@ -281,6 +287,7 @@ struct Slvs2DagBuilder {
   uint64_t lower_expr(
       const SolveSpace::Expr *root,
       const std::unordered_map<uint32_t, uint32_t> &var_idx_map,
+      const std::unordered_set<uint32_t> *forbidden_param_handles,
       SolveSpace::ParamList &solver_params,
       SolveSpace::ParamList &all_params,
       uint32_t &out_idx) {
@@ -317,6 +324,10 @@ struct Slvs2DagBuilder {
        *   107=SIN, 108=COS, 109=ASIN, 110=ACOS.
        * Any other value (e.g. VARIABLE=21, EXP, LN, unknown) => UNSUPPORTED_OP! */
       if (raw_op == 0u) { /* Expr::Op::PARAM */
+        if (forbidden_param_handles != nullptr &&
+            forbidden_param_handles->count(e->parh.v) != 0u) {
+          return SLVS1_ERR_BAD_WIRE;
+        }
         uint32_t ni = kNodeInvalid;
         uint64_t err = 0ULL;
         auto vit = var_idx_map.find(e->parh.v);
@@ -334,6 +345,10 @@ struct Slvs2DagBuilder {
       }
       if (raw_op == 1u) { /* Expr::Op::PARAM_PTR */
         if (e->parp == nullptr) return SLVS1_ERR_BAD_WIRE;
+        if (forbidden_param_handles != nullptr &&
+            forbidden_param_handles->count(e->parp->h.v) != 0u) {
+          return SLVS1_ERR_BAD_WIRE;
+        }
         uint32_t ni = kNodeInvalid;
         uint64_t err = 0ULL;
         auto vit = var_idx_map.find(e->parp->h.v);
@@ -843,9 +858,11 @@ Slvs2SolveCertResult execute_verified_slvs2_tape(
 
   /* Optional bounded Krawczyk radius adjustment when residual passed & matrix
    * is well-conditioned, strictly bounded by max_box_rad (every attempt is
-   * independently re-verified by the x86-64 machine code!). */
+   * independently re-verified by the x86-64 machine code!).
+   * Skip retries when cert_out.cert_radius <= 0.0 (guard failed before row checks). */
   if (rc == SLVS1_ERR_KRAWCZYK && allow_radius_adapt &&
-      (flags & SLVS1_FLAG_RESIDUAL_ONLY) == 0u) {
+      (flags & SLVS1_FLAG_RESIDUAL_ONLY) == 0u &&
+      cert_out.cert_radius > 0.0) {
     const double rad_cap = (res.is_box_gdt != 0u)
         ? std::max(ecfg.max_box_rad, 1.0)
         : ecfg.max_box_rad;
@@ -978,7 +995,9 @@ const char *slvs2_solve_cert_status_name(uint64_t status) {
 
 namespace SolveSpace {
 
-Slvs2SolveCertResult slvs2_certify_expr_system(
+namespace {
+
+Slvs2SolveCertResult slvs2_certify_expr_system_impl(
     const std::vector<const Expr *> &eqs,
     const std::vector<hParam> &unknown_params,
     ParamList &solver_params,
@@ -986,7 +1005,8 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
     const Slvs2SolveCertConfig *cfg,
     bool record_stats,
     const std::vector<const Expr *> *box_guards,
-    const std::unordered_map<uint32_t, double> *custom_free_rads) {
+    const std::unordered_map<uint32_t, double> *custom_free_rads,
+    const std::unordered_set<uint32_t> *forbidden_param_handles) {
   const auto t0 = std::chrono::steady_clock::now();
   const EffectiveCfg ecfg = resolve_cfg(cfg);
   Slvs2SolveCertResult res = {};
@@ -1004,8 +1024,12 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
     res.status = SLVS2_CERT_SKIPPED_EMPTY;
     return finish(res);
   }
-  if (unknown_params.empty()) {
-    res.m_eqs = static_cast<uint32_t>(eqs.size());
+  if (unknown_params.empty() || eqs.size() > unknown_params.size()) {
+    /* Overdetermined / redundant system cannot have full row rank m <= n;
+     * check BEFORE SLVS1_MAX_* limits so oversized over-constrained systems
+     * fail closed with SLVS1_ERR_RANK under STRICT=1! */
+    res.n_vars = static_cast<uint32_t>(unknown_params.size());
+    res.m_eqs  = static_cast<uint32_t>(eqs.size());
     res.status = SLVS1_ERR_RANK;
     return finish(res);
   }
@@ -1013,13 +1037,6 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
     res.n_vars = static_cast<uint32_t>(unknown_params.size());
     res.m_eqs  = static_cast<uint32_t>(eqs.size());
     res.status = SLVS2_CERT_LIMIT_EXCEEDED;
-    return finish(res);
-  }
-  if (eqs.size() > unknown_params.size()) {
-    /* Overdetermined / redundant system cannot have full row rank m <= n */
-    res.n_vars = static_cast<uint32_t>(unknown_params.size());
-    res.m_eqs  = static_cast<uint32_t>(eqs.size());
-    res.status = SLVS1_ERR_RANK;
     return finish(res);
   }
 
@@ -1051,7 +1068,8 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
   std::vector<uint32_t> eq_roots(m_eqs, kNodeInvalid);
   for (uint32_t r = 0; r < m_eqs; r++) {
     uint32_t root_idx = kNodeInvalid;
-    const uint64_t err = dag.lower_expr(eqs[r], var_idx_map, solver_params, all_params, root_idx);
+    const uint64_t err = dag.lower_expr(
+        eqs[r], var_idx_map, forbidden_param_handles, solver_params, all_params, root_idx);
     if (err != 0ULL) {
       res.n_vars = n_vars;
       res.m_eqs = m_eqs;
@@ -1073,7 +1091,8 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
     guard_roots.resize(box_guards->size(), kNodeInvalid);
     for (size_t g = 0; g < box_guards->size(); g++) {
       uint32_t gr = kNodeInvalid;
-      const uint64_t err = dag.lower_expr((*box_guards)[g], var_idx_map, solver_params, all_params, gr);
+      const uint64_t err = dag.lower_expr(
+          (*box_guards)[g], var_idx_map, forbidden_param_handles, solver_params, all_params, gr);
       if (err != 0ULL) {
         res.status = err;
         return finish(res);
@@ -1089,14 +1108,19 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
   if (use_box_gdt) flags |= SLVS1_FLAG_CHECK_BOX_GDT;
 
   /* Prepare #certifyBox per-variable free radii (custom pins first; uniform applied
-   * after active column selection so active variables stay at x_rad == 0.0). */
+   * after active column selection so active variables stay at x_rad == 0.0).
+   * Fail closed on unknown handles, negative radii, or NaN/Inf. */
   std::vector<double> x_rad(n_vars, 0.0);
   if (custom_free_rads != nullptr) {
     for (const auto &kv : *custom_free_rads) {
       auto vit = var_idx_map.find(kv.first);
-      if (vit != var_idx_map.end() && kv.second > 0.0 && std::isfinite(kv.second)) {
-        x_rad[vit->second] = kv.second;
+      if (vit == var_idx_map.end() || !std::isfinite(kv.second) || kv.second < 0.0) {
+        res.n_vars = n_vars;
+        res.m_eqs  = m_eqs;
+        res.status = SLVS1_ERR_BAD_WIRE;
+        return finish(res);
       }
+      x_rad[vit->second] = kv.second;
     }
   }
 
@@ -1217,6 +1241,22 @@ Slvs2SolveCertResult slvs2_certify_expr_system(
   return finish(verified_res);
 }
 
+} /* anonymous namespace */
+
+Slvs2SolveCertResult slvs2_certify_expr_system(
+    const std::vector<const Expr *> &eqs,
+    const std::vector<hParam> &unknown_params,
+    ParamList &solver_params,
+    ParamList &all_params,
+    const Slvs2SolveCertConfig *cfg,
+    bool record_stats,
+    const std::vector<const Expr *> *box_guards,
+    const std::unordered_map<uint32_t, double> *custom_free_rads) {
+  return slvs2_certify_expr_system_impl(
+      eqs, unknown_params, solver_params, all_params,
+      cfg, record_stats, box_guards, custom_free_rads, nullptr);
+}
+
 Slvs2SolveCertResult slvs2_certify_system_solve(
     System &sys,
     ParamList &all_params,
@@ -1240,34 +1280,87 @@ Slvs2SolveCertResult slvs2_certify_system_solve(
     return finish(res);
   }
 
-  /* Verify exact consistency of any VAR_SUBSTITUTED parameters (`p == p.substd`) */
-  uint32_t n_subst_params = 0u;
+  /* Index all solver parameters and guard against duplicate handles */
+  const uint32_t n_total_params = static_cast<uint32_t>(sys.param.n);
+  std::unordered_map<uint32_t, const Param *> sys_param_by_h;
+  sys_param_by_h.reserve(static_cast<size_t>(n_total_params) * 2u + 1u);
   for (int i = 0; i < sys.param.n; i++) {
-    const Param &p = sys.param[i];
-    if (p.tag == System::VAR_SUBSTITUTED && p.substd != nullptr) {
-      n_subst_params++;
-      const double diff = std::fabs(p.val - p.substd->val);
-      if (!std::isfinite(p.val) || !std::isfinite(p.substd->val) || diff > ecfg.eps_res) {
-        res.n_vars = static_cast<uint32_t>(sys.param.n);
-        res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
-        res.max_abs_res = std::isfinite(diff) ? diff : std::numeric_limits<double>::infinity();
-        res.status = SLVS1_ERR_RESIDUAL;
-        return finish(res);
-      }
+    const Param *p = &sys.param[i];
+    if (!sys_param_by_h.emplace(p->h.v, p).second) {
+      res.n_vars = n_total_params;
+      res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+      res.status = SLVS1_ERR_BAD_WIRE;
+      return finish(res);
     }
   }
 
-  /* Collect non-substituted equations & non-substituted solver unknowns */
+  /* Validate ALL VAR_SUBSTITUTED parameters strictly:
+   *  - non-null target belonging to sys.param (no dangling cyclic targets)
+   *  - target itself is NOT VAR_SUBSTITUTED (acyclic leaf target)
+   *  - exact solved value equality `p.val == p.substd->val` (zero sub-eps loophole) */
+  uint32_t n_var_subst = 0u;
+  std::unordered_set<uint32_t> subst_param_handles;
+  for (int i = 0; i < sys.param.n; i++) {
+    const Param &p = sys.param[i];
+    if (p.tag != System::VAR_SUBSTITUTED) continue;
+    n_var_subst++;
+    subst_param_handles.insert(p.h.v);
+    if (p.substd == nullptr) {
+      /* Cyclic substitution leaves surviving target tagged VAR_SUBSTITUTED with null substd */
+      res.n_vars = n_total_params;
+      res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+      res.status = SLVS1_ERR_RANK;
+      return finish(res);
+    }
+    auto tit = sys_param_by_h.find(p.substd->h.v);
+    if (tit == sys_param_by_h.end() || tit->second != p.substd || p.substd->h.v == p.h.v) {
+      res.n_vars = n_total_params;
+      res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+      res.status = SLVS1_ERR_BAD_WIRE;
+      return finish(res);
+    }
+    if (tit->second->tag == System::VAR_SUBSTITUTED) {
+      res.n_vars = n_total_params;
+      res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+      res.status = SLVS1_ERR_RANK;
+      return finish(res);
+    }
+    if (!std::isfinite(p.val) || !std::isfinite(p.substd->val) || p.val != p.substd->val) {
+      const double diff = (std::isfinite(p.val) && std::isfinite(p.substd->val))
+          ? std::fabs(p.val - p.substd->val)
+          : std::numeric_limits<double>::infinity();
+      res.n_vars = n_total_params;
+      res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+      res.max_abs_res = diff;
+      res.status = SLVS1_ERR_RESIDUAL;
+      return finish(res);
+    }
+  }
+
+  /* Collect non-substituted equations and count EQ_SUBSTITUTED equations */
+  uint32_t n_eq_subst = 0u;
   std::vector<const Expr *> eqs;
   eqs.reserve(static_cast<size_t>(sys.eq.n));
   for (int i = 0; i < sys.eq.n; i++) {
     const Equation &e = sys.eq[i];
-    if (e.tag == System::EQ_SUBSTITUTED) continue;
+    if (e.tag == System::EQ_SUBSTITUTED) {
+      n_eq_subst++;
+      continue;
+    }
     if (e.e == nullptr) {
       res.status = SLVS1_ERR_BAD_WIRE;
       return finish(res);
     }
     eqs.push_back(e.e);
+  }
+
+  /* Exact substitution bijection check: trivial (p-p=0) or cyclic (p1-p2, p2-p3, p1-p3)
+   * substituted equations produce n_eq_subst > n_var_subst => rank-deficient! */
+  if (n_eq_subst != n_var_subst) {
+    res.n_vars = n_total_params;
+    res.m_eqs  = static_cast<uint32_t>(sys.eq.n);
+    res.status = (n_eq_subst > n_var_subst) ? SLVS1_ERR_RANK : SLVS1_ERR_BAD_WIRE;
+    return finish(res);
   }
 
   std::vector<hParam> unknowns;
@@ -1279,21 +1372,28 @@ Slvs2SolveCertResult slvs2_certify_system_solve(
   }
 
   if (!eqs.empty()) {
-    return slvs2_certify_expr_system(
-        eqs, unknowns, sys.param, all_params, cfg, record_stats, nullptr, nullptr);
+    return slvs2_certify_expr_system_impl(
+        eqs, unknowns, sys.param, all_params, cfg, record_stats, nullptr, nullptr,
+        subst_param_handles.empty() ? nullptr : &subst_param_handles);
   }
 
   /* Pure-substitution system (all equations in sys.eq were a - b = 0):
    * certify p_i - p_i.substd = 0 live via verified x86-64 SLVS2! */
-  if (ecfg.disable_subst_fallback || n_subst_params == 0u) {
+  if (ecfg.disable_subst_fallback || n_var_subst == 0u) {
     res.status = SLVS2_CERT_SKIPPED_EMPTY;
     return finish(res);
   }
 
-  const uint32_t n_vars = static_cast<uint32_t>(sys.param.n);
-  if (n_vars > SLVS1_MAX_VARS || n_subst_params > SLVS1_MAX_EQS || n_subst_params > n_vars) {
+  const uint32_t n_vars = n_total_params;
+  if (n_var_subst > n_vars) {
     res.n_vars = n_vars;
-    res.m_eqs  = n_subst_params;
+    res.m_eqs  = n_var_subst;
+    res.status = SLVS1_ERR_RANK;
+    return finish(res);
+  }
+  if (n_vars > SLVS1_MAX_VARS || n_var_subst > SLVS1_MAX_EQS) {
+    res.n_vars = n_vars;
+    res.m_eqs  = n_var_subst;
     res.status = SLVS2_CERT_LIMIT_EXCEEDED;
     return finish(res);
   }
@@ -1303,23 +1403,22 @@ Slvs2SolveCertResult slvs2_certify_system_solve(
   std::vector<double> x_star(n_vars, 0.0);
   for (uint32_t i = 0; i < n_vars; i++) {
     const Param &p = sys.param[static_cast<int>(i)];
-    if (!std::isfinite(p.val)) {
+    if (!std::isfinite(p.val) || !pmap.emplace(p.h.v, i).second) {
       res.status = SLVS1_ERR_BAD_WIRE;
       return finish(res);
     }
-    pmap.emplace(p.h.v, i);
     x_star[i] = p.val;
   }
 
   Slvs2DagBuilder dag(n_vars);
   std::vector<uint32_t> eq_roots;
   std::vector<uint32_t> free_idx;
-  eq_roots.reserve(n_subst_params);
-  free_idx.reserve(n_subst_params);
+  eq_roots.reserve(n_var_subst);
+  free_idx.reserve(n_var_subst);
 
   for (uint32_t i = 0; i < n_vars; i++) {
     const Param &p = sys.param[static_cast<int>(i)];
-    if (p.tag != System::VAR_SUBSTITUTED || p.substd == nullptr) continue;
+    if (p.tag != System::VAR_SUBSTITUTED) continue;
     auto tit = pmap.find(p.substd->h.v);
     if (tit == pmap.end() || tit->second == i) {
       res.status = SLVS1_ERR_BAD_WIRE;

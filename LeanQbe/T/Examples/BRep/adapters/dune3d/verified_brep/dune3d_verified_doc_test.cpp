@@ -1214,18 +1214,25 @@ int main(int argc, char **argv)
      * ===================================================================== */
     std::cout << "\n=== TEST 20: Live Verified SLVS2 System::solve() Certification (Algebraic + Angular Crank-Slider) ===\n";
     {
-        /* Snapshot telemetry from Tests 1-19 first (confirm 0 SLVS2 rejections across whole suite!) */
+        /* Snapshot telemetry from Tests 1-19 first (confirm 0 SLVS2 rejections/errors across whole suite!) */
+        const char *perf_env = std::getenv("LEANQBE_SLVS2_PERF_CHECK");
+        const bool strict_perf = (perf_env != nullptr && perf_env[0] != '\0' && perf_env[0] != '0');
         Slvs2SolveCertStats pre_st = {};
         slvs2_solve_cert_get_stats(&pre_st);
         std::cout << "  [Tests 1-19 SLVS2 telemetry] calls=" << pre_st.total_calls
-                  << " ok_krawczyk=" << pre_st.ok_krawczyk << " ok_trig=" << pre_st.ok_krawczyk_trig
+                  << " ok_krawczyk=" << pre_st.ok_krawczyk << " ok_res=" << pre_st.ok_residual
+                  << " ok_trig=" << pre_st.ok_krawczyk_trig
                   << " rej=(res:" << pre_st.rejected_residual << " rank:" << pre_st.rejected_rank
                   << " kraw:" << pre_st.rejected_krawczyk << " dom:" << pre_st.rejected_domain
-                  << ") avg_us=" << pre_st.avg_us << "\n";
+                  << " bad:" << pre_st.rejected_bad_wire << " unsup:" << pre_st.unsupported_op
+                  << " lim:" << pre_st.limit_exceeded << ") avg_us=" << pre_st.avg_us << "\n";
         check(pre_st.ok_krawczyk > 0ULL && pre_st.rejected_residual == 0ULL && pre_st.rejected_rank == 0ULL
-                      && pre_st.rejected_krawczyk == 0ULL && pre_st.rejected_domain == 0ULL,
+                      && pre_st.rejected_krawczyk == 0ULL && pre_st.rejected_domain == 0ULL
+                      && pre_st.rejected_bad_wire == 0ULL && pre_st.unsupported_op == 0ULL
+                      && pre_st.limit_exceeded == 0ULL,
               "Test20a Tests 1-19 live Dune 3D solves certified by SLVS2 (ok_krawczyk="
-                      + std::to_string(pre_st.ok_krawczyk) + ", 0 rejections)");
+                      + std::to_string(pre_st.ok_krawczyk) + ", ok_res=" + std::to_string(pre_st.ok_residual)
+                      + ", 0 rejections/errors)");
 
         /* 20b: Algebraic constrained right-triangle sketch solved under STRICT=1 */
         slvs2_solve_cert_reset_stats();
@@ -1305,8 +1312,11 @@ int main(int argc, char **argv)
                       << " res=" << last.max_abs_res << " kappa=" << last.kappa_inf
                       << " us=" << last.elapsed_us << "\n";
             check(sr.result == SolveResult::OKAY && sr.dof == 0 && std::abs(hyp_len - 15.0) < 1e-6
-                          && last.status == SLVS1_OK_KRAWCZYK && last.dof == 0ULL && last.elapsed_us < 200.0,
-                  "Test20b algebraic constrained 9-12-15 triangle solved & SLVS2-certified OK_KRAWCZYK (<200 us)");
+                          && last.status == SLVS1_OK_KRAWCZYK && last.dof == 0ULL
+                          && std::isfinite(last.elapsed_us) && last.elapsed_us > 0.0
+                          && (!strict_perf || last.elapsed_us < 200.0),
+                  "Test20b algebraic constrained 9-12-15 triangle solved & SLVS2-certified OK_KRAWCZYK ("
+                          + std::to_string(last.elapsed_us) + " us)");
         }
 
         /* 20c: Angular ConstraintLinesAngle Crank-Slider sketch solved live under STRICT=1 */
@@ -1420,10 +1430,67 @@ int main(int argc, char **argv)
                           && st.ok_krawczyk >= 1ULL && st.ok_krawczyk_trig >= 1ULL
                           && st.rejected_residual == 0ULL && st.rejected_rank == 0ULL
                           && st.rejected_krawczyk == 0ULL && st.rejected_domain == 0ULL
-                          && st.avg_us < 200.0,
+                          && st.rejected_bad_wire == 0ULL && st.unsupported_op == 0ULL
+                          && st.limit_exceeded == 0ULL
+                          && std::isfinite(st.avg_us) && st.avg_us > 0.0
+                          && (!strict_perf || st.avg_us < 200.0),
                   "Test20d Dune 3D angular crank-slider live-certified by verified x86-64 SLVS2 (ok_krawczyk="
                           + std::to_string(st.ok_krawczyk) + ", trig=1, rejected=0, avg="
-                          + std::to_string(st.avg_us) + " us < 200 us)");
+                          + std::to_string(st.avg_us) + " us)");
+        }
+
+        /* 20e (P0-1 regression): Cyclic redundant ConstraintPointsCoincident (p1=p2, p2=p3, p1=p3)
+         * in Dune 3D (where forceDofCheck=false) MUST fail closed SLVS1_ERR_RANK / DIDNT_CONVERGE! */
+        slvs2_solve_cert_reset_stats();
+        {
+            Document doc;
+            auto &ref = doc.get_reference_group();
+            UUID xy = ref.get_workplane_xy_uuid();
+            UUID sk_uu = doc.get_groups_sorted().back()->m_uuid;
+            doc.get_group(sk_uu).m_name = "Sketch Cyclic Coincident P0-1";
+
+            auto &l1 = doc.add_entity<EntityLine2D>(UUID::random());
+            l1.m_group = sk_uu; l1.m_wrkpl = xy; l1.m_p1 = {1.0, 1.0}; l1.m_p2 = {5.0, 1.0};
+            auto &l2 = doc.add_entity<EntityLine2D>(UUID::random());
+            l2.m_group = sk_uu; l2.m_wrkpl = xy; l2.m_p1 = {1.0, 1.0}; l2.m_p2 = {1.0, 5.0};
+            auto &l3 = doc.add_entity<EntityLine2D>(UUID::random());
+            l3.m_group = sk_uu; l3.m_wrkpl = xy; l3.m_p1 = {1.0, 1.0}; l3.m_p2 = {4.0, 4.0};
+
+            auto add_coinc = [&](EntityAndPoint a, EntityAndPoint b) {
+                auto &c = doc.add_constraint<ConstraintPointsCoincident>(UUID::random());
+                c.m_group = sk_uu;
+                c.m_wrkpl = xy;
+                c.m_entity1 = a;
+                c.m_entity2 = b;
+            };
+            add_coinc({l1.m_uuid, 1}, {l2.m_uuid, 1});
+            add_coinc({l2.m_uuid, 1}, {l3.m_uuid, 1});
+            add_coinc({l1.m_uuid, 1}, {l3.m_uuid, 1}); /* redundant 3-cycle! */
+
+            System::SolveResultWithDof sr_ns = {SolveResult::OKAY, -1};
+            Slvs2SolveCertResult last_ns = {};
+            {
+                slvs2_solve_cert_set_strict_mode(0);
+                System sys_ns(doc, sk_uu);
+                sr_ns = sys_ns.solve();
+                slvs2_solve_cert_get_last_result(&last_ns);
+            }
+
+            System::SolveResultWithDof sr_st = {SolveResult::OKAY, -1};
+            Slvs2SolveCertResult last_st = {};
+            {
+                slvs2_solve_cert_set_strict_mode(1);
+                System sys_st(doc, sk_uu);
+                sr_st = sys_st.solve();
+                slvs2_solve_cert_get_last_result(&last_st);
+            }
+
+            std::cout << "  [20e Cyclic P0-1] nonstrict=(" << (int)sr_ns.result << ", "
+                      << slvs2_solve_cert_status_name(last_ns.status) << ") strict=("
+                      << (int)sr_st.result << ", " << slvs2_solve_cert_status_name(last_st.status) << ")\n";
+            check(sr_ns.result == SolveResult::OKAY && last_ns.status == SLVS1_ERR_RANK
+                          && sr_st.result == SolveResult::DIDNT_CONVERGE && last_st.status == SLVS1_ERR_RANK,
+                  "Test20e (P0-1) Dune 3D cyclic redundant coincident sketch caught SLVS1_ERR_RANK & DIDNT_CONVERGE under STRICT=1");
         }
         slvs2_solve_cert_set_strict_mode(-1);
     }

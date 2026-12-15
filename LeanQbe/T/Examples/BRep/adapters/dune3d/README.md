@@ -36,7 +36,7 @@ standalone headless benchmark adapter requiring no GTK4 dependencies.
 |------|---------|---------|
 | `verified_brep/brep_adapter_common.hpp` | Apache-2.0 | Shared C++20 helpers for arbitrary `BrepNumField` lifecycle, ISO 10303-214 AP214 STEP root product-structure verification, and `TopoName`-stabilized `m_edges` (TNP R02). |
 | `verified_brep/solid_model_verified.{hpp,cpp}`, `verified_brep/solid_model_verified_internal.hpp`, `verified_brep/solid_model_verified_profiles.cpp`, `verified_brep/solid_model_verified_freeform.cpp`, `verified_brep/solid_model_verified_topo.cpp` | Apache-2.0 | Sole, 100% OCCT-free `SolidModelVerified : public SolidModel` backend implementing all 12 `SolidModel::create(...)` dispatchers (`GroupExtrude` incl. `EntityArc2D` + `EntityBezier2D`, `GroupLathe`, `GroupRevolve`, `GroupLinearArray`, `GroupPolarArray`, `GroupMirrorHV`, `GroupSolidModelOperation`, `GroupChamfer`, `GroupFillet`, `GroupPipe`, `GroupLoft`, `GroupSketch`), native `brep_hlr` 2D SVG/DXF projection export, binary STL, single- & multi-body AP214 STEP (`STEPExporter`), and honest fail-closed `STEPImporter`. |
-| `verified_brep/dune3d_verified_doc_test.cpp`, `verified_brep/dune3d_verified_doc_test_freeform.inc` | Apache-2.0 | Zero-OCCT end-to-end real `.d3ddoc` verification suite (Tests `1–20`, `96/96` checks under both `LC_ALL=C` and `LC_ALL=de_DE.utf8` + `LEANQBE_SLVS2_STRICT=1`, including live `SLVS2` `System::solve()` certification on algebraic & angular `ConstraintLinesAngle` crank-slider sketches + `27/27` FreeCAD 1.1.3 strict STEP manifest) built inside Dune 3D's Meson graph. |
+| `verified_brep/dune3d_verified_doc_test.cpp`, `verified_brep/dune3d_verified_doc_test_freeform.inc` | Apache-2.0 | Zero-OCCT end-to-end real `.d3ddoc` verification suite (Tests `1–20`, `97/97` checks under both `LC_ALL=C` and `LC_ALL=de_DE.utf8` + `LEANQBE_SLVS2_STRICT=1`, including live `SLVS2` `System::solve()` certification on algebraic, angular `ConstraintLinesAngle` crank-slider, & cyclic-coincident P0-1 regression sketches + `27/27` FreeCAD 1.1.3 strict STEP manifest) built inside Dune 3D's Meson graph. |
 | `dune3d_verified_brep.patch` | GPL-3.0-or-later | Minimal 9-file diff (~11.0 KiB) against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1` removing `OpenCASCADE` and all 13 OCCT `.cpp` translation units from `meson.build` and hooking live verified `SLVS2` certification into embedded `3rd_party/solvespace` (`solvespace_nopic`/`solvespace_pic`). |
 | `build_dune3d.sh` | Apache-2.0 | Reproducible staging + Meson/Ninja builder for zero-OCCT `dune3d` and `dune3d_verified_doc_test`. |
 | `solid_model_verified.{hpp,cpp}`, `Makefile` | Apache-2.0 | Standalone headless benchmark adapter for `BRep/test/dune3d_verified_bench.cpp` (only needs `$DUNE3D_DIR/src/canvas/face.hpp`; invoked automatically by `BRep/test/run_tests.sh`). |
@@ -84,7 +84,7 @@ bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh
 DUNE3D_DIR=/path/to/dune3d \
 X64_OBJ_DIR=/path/to/verified_x64_obj \
 MESON_CMD="python3 /path/to/meson_tool/meson.py" \
-BUILD_DIR=/tmp/phase4d_slvs2_hook/dune3d \
+BUILD_DIR=/tmp/leanqbe_dune3d_build \
 JOBS=4 \
   bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh --clean
 ```
@@ -103,8 +103,9 @@ kernel-verified SysV x86-64 objects (`verified_brep_pure_gpr_full_x64.o`,
 
 ### Verifying Zero OpenCASCADE Linkage & Live Verified Symbols
 ```bash
-for bin in /tmp/phase4d_slvs2_hook/dune3d/dune3d_src/build/dune3d \
-           /tmp/phase4d_slvs2_hook/dune3d/dune3d_src/build/dune3d_verified_doc_test; do
+BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_dune3d_build}"
+for bin in "$BUILD_DIR/dune3d_src/build/dune3d" \
+           "$BUILD_DIR/dune3d_src/build/dune3d_verified_doc_test"; do
   ldd "$bin"      | grep -iE 'libTK|occt|opencascade' | wc -l  # 0
   readelf -d "$bin" | grep -iE 'libTK|occt|opencascade' | wc -l  # 0
   nm "$bin" | grep ' T leanqbe_brep_'  | wc -l                 # 55
@@ -139,13 +140,14 @@ or OCCT fallback paths exist):
 ## 5. Running `dune3d_verified_doc_test` & FreeCAD STEP Cross-Validation
 
 ```bash
-# Run real .d3ddoc E2E suite (Tests 1–20, 96/96 checks, 0 OCCT, live SLVS2 solver hook)
-/tmp/phase4d_slvs2_hook/dune3d/dune3d_src/build/dune3d_verified_doc_test /tmp/phase4d_slvs2_hook/dune3d/out_c
+# Run real .d3ddoc E2E suite (Tests 1–20, 97/97 checks, 0 OCCT, live SLVS2 solver hook)
+BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_dune3d_build}"
+"$BUILD_DIR/dune3d_src/build/dune3d_verified_doc_test" "$BUILD_DIR/test_out"
 
 # Cross-validate all 27 exported AP214 STEP models in FreeCAD 1.1.3 (BRepCheck=OK + BOPCheck=OK)
-PYTHONDONTWRITEBYTECODE=1 freecadcmd \
-  LeanQbe/T/Examples/BRep/test/verify_minkowski_freecad.py --pass --manifest \
-  /tmp/phase4d_slvs2_hook/dune3d/out_c/manifest.json
+PYTHONDONTWRITEBYTECODE=1 python3 -B \
+  LeanQbe/T/Examples/BRep/test/verify_minkowski_freecad.py \
+  "$BUILD_DIR/test_out/manifest.json"
 ```
 
 ---
