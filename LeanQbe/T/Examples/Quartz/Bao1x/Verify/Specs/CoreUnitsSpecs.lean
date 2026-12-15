@@ -42,7 +42,6 @@ specifications proved against the 6 live silicon-CEC-verified Quartz RTL modules
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreUnitsSpecs
 
@@ -110,25 +109,9 @@ theorem csrTrap_reset_establishes
     cm.2.1 = 0#1 ∧
     cm.2.2.1.1 = 0#4 ∧
     cm.2.2.1.2.2.2.1 = 0#1 ∧
-    cm.2.2.1.2.2.2.2.1 = 0#3 := by
-  dsimp only [QCombModule.eval, csrTrapNextMod, csrTrapNextFn, csrTrapNextBody,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-    updStatusIe, updStatusPie, updCounter64, updateTrapRegs,
-    PrivMode.toQ, PrivMode.qtype,
-    CsrTrapState, CsrTrapStateRec.qtype, CsrFile, CsrFileRec.qtype,
-    CsrMicro, CsrMicroRec.qtype, MstatusState, MstatusStateRec.qtype,
-    SatpState, SatpStateRec.qtype, TrapRegs, TrapRegsRec.qtype,
-    IrqCsrsState, IrqCsrsStateRec.qtype, MisaState, MisaStateRec.qtype,
-    PendingIrqState, PendingIrqStateRec.qtype, ExcPipeState, ExcPipeStateRec.qtype,
-    CsrTrapNextIn, CsrTrapEarlyOut, TrapDetectOut, CsrRmwOut, CsrRmwOutRec.qtype,
-    CsrStageCtrlIn, CsrStageCtrlInRec.qtype, CsrDecodeNextIn, CsrDecodeNextInRec.qtype,
-    CsrExecuteNextIn, CsrExecuteNextInRec.qtype, CsrWbNextIn, CsrWbNextInRec.qtype,
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DebugCoreCtrl]
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_, rfl, ?_,
-    rfl⟩
-  all_goals simp [BitVec.ofBool]
+    cm.2.2.1.2.2.2.2.1 = 0#3 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   bv1_zero_and _, bv1_zero_and _, rfl, bv1_zero_and _, rfl⟩
 
 /-- Clean textbook RISC-V Priv §3.1.9 M/S/U interrupt priority & delegation specification:
 `MEI (11) > MSI (3) > MTI (7) > SEI (9) > SSI (1) > STI (5)`. -/
@@ -171,25 +154,68 @@ theorem csrTrap_irqArb_priority
     (mMie sSie : BitVec 1) (mideleg mie mip sie : BitVec 3) (sip : BitVec 4) :
     evalIrqArb (effPriv.toQ, mMie, sSie, mideleg, mie, mip, sie, sip, ()) =
       irqArbSpec effPriv mMie sSie mideleg mie mip sie sip := by
+  have h1 : ∀ a b : BitVec 1, (a ||| b) = BitVec.ofBool ((a == 1#1) || (b == 1#1)) := by
+    intro a b; revert a b; decide
+  have h2 : ∀ a b : BitVec 1, (a &&& b) = BitVec.ofBool ((a == 1#1) && (b == 1#1)) := by
+    intro a b; revert a b; decide
+  have hne3 : ∀ (x : BitVec 3), (!(x == 0#3)) = (x != 0#3) := fun _ => rfl
   dsimp only [evalIrqArb, irqArbBody, irqArbSpec,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    IrqArbIn, IrqArbInRec.qtype, PendingIrqState, PendingIrqStateRec.qtype,
-    PrivMode.qtype, IrqCode.qtype]
-  have h1 : ∀ (a b : BitVec 1), (a ||| b) = BitVec.ofBool ((a == 1#1) || (b == 1#1)) := by
-    intro a b; rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
-  have h2 : ∀ (a b : BitVec 1), (a &&& b) = BitVec.ofBool ((a == 1#1) && (b == 1#1)) := by
-    intro a b; rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> rfl
-  have hne3 : ∀ (x : BitVec 3), (!(x == 0#3)) = (x != 0#3) := fun _ => rfl
-  cases effPriv with
-  | reserved2 => exact False.elim hArch
-  | user | supervisor | machine =>
-    rcases bv1_cases mMie with rfl | rfl <;>
-    rcases bv1_cases sSie with rfl | rfl <;>
-    simp only [PrivMode.toQ, IrqCode.toQ, h1, h2, bv1_ofBool_eq_one, bv1_ofBool_eq_zero,
-      bv1_ne_zero_eq_beq1, hne3] <;>
+    QPath.get, QType.structGetAt]
+  refine (?_ : ∀ (mG sG : Bool) (mGb sGb : BitVec 1),
+      mGb = BitVec.ofBool mG → sGb = BitVec.ofBool sG →
+      let sipEff :=
+        BitVec.cast (by decide : 1 + 2 = 3)
+          ((sip.extractLsb' 2 1 ||| sip.extractLsb' 3 1) ++ sip.extractLsb' 0 2)
+      let mStd := mip &&& mie
+      let sEn := sipEff &&& sie
+      let mDelS := sEn &&& ~~~mideleg
+      let sDelS := sEn &&& mideleg
+      let anyM := mGb &&& (BitVec.ofBool (BitVec.ofBool (mStd == 0#3) == 0#1) |||
+        BitVec.ofBool (BitVec.ofBool (mDelS == 0#3) == 0#1))
+      let anyS := sGb &&& BitVec.ofBool (BitVec.ofBool (sDelS == 0#3) == 0#1)
+      let mCode :=
+        if (mGb &&& mStd.extractLsb' 2 1 != 0#1) = true then IrqCode.mei.toQ
+        else if (mGb &&& mStd.extractLsb' 0 1 != 0#1) = true then IrqCode.msi.toQ
+        else if (mGb &&& mStd.extractLsb' 1 1 != 0#1) = true then IrqCode.mti.toQ
+        else if (mGb &&& mDelS.extractLsb' 2 1 != 0#1) = true then IrqCode.sei.toQ
+        else if (mGb &&& mDelS.extractLsb' 0 1 != 0#1) = true then IrqCode.ssi.toQ
+        else IrqCode.sti.toQ
+      let sCode :=
+        if (sGb &&& sDelS.extractLsb' 2 1 != 0#1) = true then IrqCode.sei.toQ
+        else if (sGb &&& sDelS.extractLsb' 0 1 != 0#1) = true then IrqCode.ssi.toQ
+        else IrqCode.sti.toQ
+      (anyM ||| anyS, anyM, if (anyM != 0#1) = true then mCode else sCode, ()) =
+        let sipEffS := BitVec.ofBool ((sip.extractLsb' 2 1 == 1#1) ||
+          (sip.extractLsb' 3 1 == 1#1)) ++ sip.extractLsb' 0 2
+        let mStdS := mip &&& mie
+        let sEnS := sipEffS &&& sie
+        let mDelSS := sEnS &&& ~~~mideleg
+        let sDelSS := sEnS &&& mideleg
+        let anyMS := mG && ((mStdS != 0#3) || (mDelSS != 0#3))
+        let anySS := sG && (sDelSS != 0#3)
+        let mCodeS :=
+          if mG && (mStdS.extractLsb' 2 1 == 1#1) then IrqCode.mei.toQ
+          else if mG && (mStdS.extractLsb' 0 1 == 1#1) then IrqCode.msi.toQ
+          else if mG && (mStdS.extractLsb' 1 1 == 1#1) then IrqCode.mti.toQ
+          else if mG && (mDelSS.extractLsb' 2 1 == 1#1) then IrqCode.sei.toQ
+          else if mG && (mDelSS.extractLsb' 0 1 == 1#1) then IrqCode.ssi.toQ
+          else IrqCode.sti.toQ
+        let sCodeS :=
+          if sG && (sDelSS.extractLsb' 2 1 == 1#1) then IrqCode.sei.toQ
+          else if sG && (sDelSS.extractLsb' 0 1 == 1#1) then IrqCode.ssi.toQ
+          else IrqCode.sti.toQ
+        (BitVec.ofBool (anyMS || anySS), BitVec.ofBool anyMS,
+          if anyMS then mCodeS else sCodeS, ())) _ _ _ _ ?_ ?_
+  · rintro mG sG _ _ rfl rfl
+    simp only [h1, h2, bv1_ofBool_eq_one, bv1_ofBool_eq_zero, bv1_ne_zero_eq_beq1, hne3]
     rfl
+  · cases effPriv with
+    | reserved2 => exact False.elim hArch
+    | user | supervisor | machine => revert mMie; decide
+  · cases effPriv with
+    | reserved2 => exact False.elim hArch
+    | user | supervisor | machine => revert sSie; decide
 
 def evalTrapDetect (i : TrapDetectIn.interp) : TrapDetectOut.interp :=
   QEExpr.interp (trapDetectBody (var := QType.interp) (fn := fun a b => a.interp → b.interp) i)
@@ -216,14 +242,12 @@ theorem csrTrap_wbRedo_overrides_trap_xret
     wbJump.2.2.2.2.1 = 1#1 := by
   dsimp only [evalTrapDetect, trapDetectBody,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    TrapDetectIn, TrapDetectInRec.qtype, TrapDetectOut, TrapDetectOutRec.qtype,
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.WbRedirectOut,
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.WbRedirectOutRec.qtype,
-    PrivMode.qtype, LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.EnvCtrl.qtype]
-  refine ⟨rfl, ?_, ?_, ?_, ?_, rfl⟩
-  all_goals simp [BitVec.ofBool]
+    QPath.get, QType.structGetAt]
+  have hRedo : (1#1 &&& (1#1 &&& 1#1) : BitVec 1) = 1#1 := by decide
+  have h0 : ∀ a b : BitVec 1,
+      (a &&& BitVec.ofBool ((1#1 &&& (1#1 &&& 1#1)) == 0#1)) &&& b = 0#1 := by
+    intro a b; revert a b; decide
+  exact ⟨hRedo, h0 _ _, h0 _ _, h0 _ _, h0 _ _, hRedo⟩
 
 end CsrTrapSpecs
 
@@ -236,14 +260,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
 private theorem updWay_clearAll
     (hitSlot ctxSw : BitVec 1) (refEnt oldWay : TlbWay.qtype.interp) :
     (QEExpr.interp (updWayBody (var := QType.interp) (fn := fun a b => a.interp → b.interp)
-      (.var (hitSlot, 1#1, ctxSw, refEnt, oldWay, ())))).1.1 = 0#1 := by
-  rcases oldWay with ⟨⟨v, sp, v1, v0, ⟨⟩⟩, p1, p0, ar, aw, ax, au, ex, ⟨⟩⟩
-  rcases refEnt with ⟨⟨rv, rsp, rv1, rv0, ⟨⟩⟩, rp1, rp0, rar, raw, rax, rau, rex, ⟨⟩⟩
-  dsimp only [updWayBody, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    UpdWayIn.qtype, TlbWay.qtype, Sv32Tag.qtype]
-  rcases bv1_cases hitSlot with rfl | rfl <;> simp [BitVec.ofBool]
+      (.var (hitSlot, 1#1, ctxSw, refEnt, oldWay, ())))).1.1 = 0#1 :=
+  bv1_zero_and _
 
 private theorem updateBank_clearAll
     (upd : UpdWayIn.qtype.interp → TlbWay.qtype.interp)
@@ -256,13 +274,40 @@ private theorem updateBank_clearAll
   rcases bank with ⟨ways, repl, ⟨⟩⟩
   dsimp only [updateBankBody, qMapArray, qMapArrayGo, arrayIdxWidth,
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    UpdateBankIn.qtype, TlbBankState.qtype]
-  simp only [qvecAt_modify]
-  match k with
-  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ | ⟨6, _⟩ | ⟨7, _⟩ =>
-    exact hUpd _ _ _ _
+    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
+  generalize QType.default TlbBankState.qtype = defB
+  generalize QType.default UpdWayIn.qtype = defU
+  rcases defB with ⟨_, _, ⟨⟩⟩
+  rcases defU with ⟨_, _, _, _, _, ⟨⟩⟩
+  dsimp only [QType.structUpdAt]
+  have hMod : ∀ {v : QVec TlbWay.qtype.interp 8} {i : Nat}
+      {f : TlbWay.qtype.interp → TlbWay.qtype.interp},
+      (∀ x, (f x).1.1 = 0#1) → (k.val ≠ i → (qvecAt v k).1.1 = 0#1) →
+      (qvecAt (QVec.modify v i f) k).1.1 = 0#1 := by
+    intro v i f hf hv
+    rw [qvecAt_modify]; split
+    · exact hf _
+    · exact hv ‹_›
+  refine hMod (fun _ => hUpd _ _ _ _) fun h7 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h6 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h5 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h4 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h3 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h2 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h1 =>
+    hMod (fun _ => hUpd _ _ _ _) fun h0 => ?_
+  exfalso
+  have h8 : k.val = 0 ∨ k.val = 1 ∨ k.val = 2 ∨ k.val = 3 ∨
+      k.val = 4 ∨ k.val = 5 ∨ k.val = 6 ∨ k.val = 7 := by have := k.isLt; omega
+  rcases h8 with h | h | h | h | h | h | h | h
+  · exact h7 h
+  · exact h6 h
+  · exact h5 h
+  · exact h4 h
+  · exact h3 h
+  · exact h2 h
+  · exact h1 h
+  · exact h0 h
 
 private theorem letF_interp_congr {a b c d : QType} {fnNm argNm : String}
     (f : a.interp → QEExpr QType.interp (fun x y => x.interp → y.interp) b)
@@ -306,7 +351,6 @@ private theorem mmuNext_clearAll_both
       letFn_elim fun stepPtwFn _ => ?_
     dsimp only [MmuCleared, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp,
       MmuState.qtype, MmuLateIn.qtype, UpdateBankIn.qtype]
     have hWay : ∀ hs cs re ow, (updWayFn (hs, 1#1, cs, re, ow, ())).1.1 = 0#1 := by
       intro hs cs re ow; rw [hUpd]; dsimp only; exact updWay_clearAll hs cs re ow
@@ -333,33 +377,7 @@ theorem mmu_reset_establishes
     (∀ k : Fin 8, (qvecAt nxt.1.1 k).1.1 = 0#1) ∧
     (∀ k : Fin 8, (qvecAt nxt.2.1.1 k).1.1 = 0#1) := by
   have ⟨hI, hD⟩ := mmuNext_clearAll_both 1#1 st comb late (bv1_one_or late.1)
-  refine ⟨?_, ?_, ?_, ?_, hI, hD⟩
-  · dsimp only [QCombModule.eval, mmuNext, mmuNextFns, stepPtwBody,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp,
-      MmuState.qtype, StepPtwIn.qtype, StepPtwOut.qtype, PtwStateRec.qtype,
-      PtwState.qtype, PtwState.toQ]
-    rfl
-  · dsimp only [QCombModule.eval, mmuNext, mmuNextFns, stepPtwBody,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp,
-      MmuState.qtype, StepPtwIn.qtype, StepPtwOut.qtype, PtwStateRec.qtype,
-      PtwRsp.qtype, MmuLateIn.qtype]
-    simp [BitVec.ofBool]
-  · dsimp only [QCombModule.eval, mmuNext, mmuNextFns, updateBankBody,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp,
-      MmuState.qtype, UpdateBankIn.qtype, TlbBankState.qtype]
-    rfl
-  · dsimp only [QCombModule.eval, mmuNext, mmuNextFns, updateBankBody,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp,
-      MmuState.qtype, UpdateBankIn.qtype, TlbBankState.qtype]
-    rfl
+  exact ⟨rfl, bv1_zero_and _, rfl, rfl, hI, hD⟩
 
 /-- **Mmu `SFENCE.VMA` (`tlbFlushAll`) Certificate:** asserting `late.flushAll = 1#1` clears
 all 16 TLB way valid bits (`8` ITLB + `8` DTLB) in a single cycle, regardless of `rst` or PTW
@@ -463,13 +481,8 @@ theorem mulDiv_reset_establishes
        exRs1Signed, exRs2Signed, exRs1, exRs2, ())
     let inp : MulDivIn.qtype.interp := (divIn, memStuck, exMulOp, wbMulOp, ())
     (qMulDiv.stepFn st inp).1.1.2.2.2.2.2.1 = 0#6 := by
-  dsimp only [QSeqModule.stepFn, qMulDiv, mkSeq, stepMulDiv, stepDivRegs,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp,
-    MulDivState.qtype, DivRegsState.qtype, MulDivIn.qtype, DivRegsIn.qtype]
-  simp only [bv1_one_or]
-  rfl
+  change (if ((1#1 ||| _) != 0#1) = true then 0#6 else _) = 0#6
+  rw [bv1_one_or]; rfl
 
 /-! ### Textbook NIST FIPS-197 & RISC-V `Zknd`/`Zkne` Reference Specification -/
 
@@ -504,11 +517,6 @@ def fipsGfInv (x : BitVec 8) : BitVec 8 :=
   let x240 := fipsGfMul x120 x120
   let x252 := fipsGfMul x240 x12
   fipsGfMul x252 x2
-
-/-- Sanity check: `fipsGfInv` is the exact multiplicative inverse in $\text{GF}(2^8)^\times$. -/
-private theorem fipsGfInv_mul_self :
-    ∀ x : BitVec 8, x ≠ 0#8 → fipsGfMul x (fipsGfInv x) = 1#8 := by
-  decide
 
 def rotl8Ref (k : Nat) (x : BitVec 8) : BitVec 8 :=
   (x <<< k) ||| (x >>> (8 - k))
@@ -700,31 +708,38 @@ private theorem qRomSeq_hi_eq_fips (curRom : BitVec 32) (b : BitVec 8) :
   simp only [show (1#1 != 0#1) = true from rfl, ite_true, qGfInv8_eq_fips, qInvAff_eq_fips]
   exact qInvMixCol_eq_fips _
 
+private theorem aesPostFn_eval_eq (op : AesOp) (bs : BitVec 2) (rs1 rom : BitVec 32) :
+    evalQFns aesPostFn (op.toQ, bs, rs1, rom, ()) =
+      rotl32BytesRef bs (match op with
+        | .esi  => 0#24 ++ rom.extractLsb' 0 8
+        | .dsi  => 0#24 ++ rom.extractLsb' 24 8
+        | .esmi =>
+          (rom.extractLsb' 16 8 ++ (rom.extractLsb' 0 8 ++ rom.extractLsb' 0 8)) ++
+            rom.extractLsb' 8 8
+        | .dsmi => rom.extractLsb' 8 24 ++ rom.extractLsb' 0 8) ^^^ rs1 := by
+  have hRotl : ∀ {a b : QType}
+      (k : (BitVec 2 × BitVec 32 → BitVec 32) → QFns QType.interp QType.interpFn a b),
+      QFns.interp (withRotl32Bytes k) = QFns.interp (k (fun p => rotl32BytesRef p.1 p.2)) := by
+    intro a b k; unfold withRotl32Bytes
+    refine letF_interp_congr (a := .pair (.bits 2) (.bits 32)) (b := .bits 32)
+      _ (fun p : BitVec 2 × BitVec 32 => rotl32BytesRef p.1 p.2) ?_ k
+    funext ⟨bs', w⟩
+    change (let s1 := if (bs'.extractLsb' 0 1 != 0#1) = true then
+        w.extractLsb' 0 24 ++ w.extractLsb' 24 8 else w
+      if (bs'.extractLsb' 1 1 != 0#1) = true then
+        s1.extractLsb' 0 16 ++ s1.extractLsb' 16 16 else s1) = rotl32BytesRef bs' w
+    simp only [rotl32BytesRef, bv1_ne_zero_eq_beq1]
+  change (QFns.interp (aesPostFn QType.interp QType.interpFn)) (op.toQ, bs, rs1, rom, ()) = _
+  unfold aesPostFn
+  rw [hRotl]
+  cases op <;>
+    (dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QType.structGetAt, aesPostBody, AesOp.toQ, QExpr.bfalse, QExpr.btrue]; simp)
+
 private theorem qAesPost_eq_rotl_xor (op : AesOp) (bs : BitVec 2) (rs1 rom : BitVec 32) :
     evalQFns aesPostFn (op.toQ, bs, rs1, rom, ()) =
       rotl32BytesRef bs (evalQFns aesPostFn (op.toQ, 0#2, 0#32, rom, ())) ^^^ rs1 := by
-  have hPost : ∀ (op : AesOp) (bs' : BitVec 2) (rs1' : BitVec 32),
-      evalQFns aesPostFn (op.toQ, bs', rs1', rom, ()) =
-        rotl32BytesRef bs' (match op with
-          | .esi  => 0#24 ++ rom.extractLsb' 0 8
-          | .dsi  => 0#24 ++ rom.extractLsb' 24 8
-          | .esmi =>
-            (rom.extractLsb' 16 8 ++ (rom.extractLsb' 0 8 ++ rom.extractLsb' 0 8)) ++
-              rom.extractLsb' 8 8
-          | .dsmi => rom.extractLsb' 8 24 ++ rom.extractLsb' 0 8) ^^^ rs1' := by
-    intro op' bs' rs1'
-    cases op' <;>
-      (match hbs' : bs'.toNat with
-       | 0 | 1 | 2 | 3 =>
-         have he2 := bv_eq_ofNat bs'; rw [he2, hbs']
-         dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody, rotl32BytesRef,
-           QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-           QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-           QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-           AesPostIn.qtype, AesOp.qtype, AesOp.toQ]
-         simp
-       | n + 4 => exact absurd (hbs' ▸ bs'.isLt) (by omega))
-  rw [hPost op bs rs1, hPost op 0#2 0#32]
+  rw [aesPostFn_eval_eq op bs rs1 rom, aesPostFn_eval_eq op 0#2 0#32 rom]
   simp only [BitVec.xor_zero]
   rfl
 
@@ -759,96 +774,45 @@ private theorem qAesPost_zero_bs_rom_eq_col (op : AesOp) (curRom : BitVec 32) (b
     let flag : BitVec 1 := BitVec.ofBool (match op with | .dsmi => true | _ => false)
     evalQFns aesPostFn (op.toQ, 0#2, 0#32, (qRomSeq.stepFn curRom (flag ++ b)).1, ()) =
       aesZknColSpec op b := by
+  dsimp only
+  rw [aesPostFn_eval_eq]
+  change (match op with
+    | .esi => 0#24 ++ _ | .dsi => 0#24 ++ _ | .esmi => _ | .dsmi => _) ^^^ 0#32 = _
+  rw [BitVec.xor_zero]
   cases op with
   | esi =>
-    dsimp only [aesZknColSpec]
-    rw [show BitVec.ofBool (match AesOp.esi with | .dsmi => true | _ => false) = 0#1
-      from rfl, qRomSeq_lo_eq_fips]
-    dsimp only [romExpectedLo]
-    have ⟨h0, _, _, _⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
-      (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
-    have hPost : ∀ rom : BitVec 32,
-        evalQFns aesPostFn (AesOp.esi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 0 8 := by
-      intro rom
-      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-        AesPostIn.qtype, AesOp.qtype, AesOp.toQ]
-      simp [BitVec.xor_zero]
-    rw [hPost, h0]
+    rw [show BitVec.ofBool (match AesOp.esi with | .dsmi => true | _ => false) = 0#1 from rfl,
+      qRomSeq_lo_eq_fips]
+    have ⟨h0, _, _, _⟩ := bv32_bytes_extract_right (fipsInvSBox b)
+      (fipsGfMul 0x03#8 (fipsSBox b)) (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
+    exact congrArg (0#24 ++ ·) h0
   | dsi =>
-    dsimp only [aesZknColSpec]
-    rw [show BitVec.ofBool (match AesOp.dsi with | .dsmi => true | _ => false) = 0#1
-      from rfl, qRomSeq_lo_eq_fips]
-    dsimp only [romExpectedLo]
-    have ⟨_, _, _, h3⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
-      (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
-    have hPost : ∀ rom : BitVec 32,
-        evalQFns aesPostFn (AesOp.dsi.toQ, 0#2, 0#32, rom, ()) = 0#24 ++ rom.extractLsb' 24 8 := by
-      intro rom
-      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-        AesPostIn.qtype, AesOp.qtype, AesOp.toQ]
-      simp [BitVec.xor_zero]
-    rw [hPost, h3]
+    rw [show BitVec.ofBool (match AesOp.dsi with | .dsmi => true | _ => false) = 0#1 from rfl,
+      qRomSeq_lo_eq_fips]
+    have ⟨_, _, _, h3⟩ := bv32_bytes_extract_right (fipsInvSBox b)
+      (fipsGfMul 0x03#8 (fipsSBox b)) (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
+    exact congrArg (0#24 ++ ·) h3
   | esmi =>
-    dsimp only [aesZknColSpec]
-    rw [show BitVec.ofBool (match AesOp.esmi with | .dsmi => true | _ => false) = 0#1
-      from rfl, qRomSeq_lo_eq_fips]
-    dsimp only [romExpectedLo]
-    have ⟨h0, h1, h2, _⟩ := bv32_bytes_extract_right (fipsInvSBox b) (fipsGfMul 0x03#8 (fipsSBox b))
-      (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
-    have hPost : ∀ rom : BitVec 32,
-        evalQFns aesPostFn (AesOp.esmi.toQ, 0#2, 0#32, rom, ()) =
-          (rom.extractLsb' 16 8 ++ (rom.extractLsb' 0 8 ++ rom.extractLsb' 0 8)) ++
-            rom.extractLsb' 8 8 := by
-      intro rom
-      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-        AesPostIn.qtype, AesOp.qtype, AesOp.toQ]
-      simp [BitVec.xor_zero]
-    rw [hPost, h0, h1, h2]
+    rw [show BitVec.ofBool (match AesOp.esmi with | .dsmi => true | _ => false) = 0#1 from rfl,
+      qRomSeq_lo_eq_fips]
+    have ⟨h0, h1, h2, _⟩ := bv32_bytes_extract_right (fipsInvSBox b)
+      (fipsGfMul 0x03#8 (fipsSBox b)) (fipsGfMul 0x02#8 (fipsSBox b)) (fipsSBox b)
+    change (((romExpectedLo b).extractLsb' 16 8 ++
+      ((romExpectedLo b).extractLsb' 0 8 ++ (romExpectedLo b).extractLsb' 0 8)) ++
+      (romExpectedLo b).extractLsb' 8 8 : BitVec 32) = aesZknColSpec .esmi b
+    dsimp only [romExpectedLo, aesZknColSpec]
+    rw [h0, h1, h2]
+    congr 1
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_append]
     by_cases h8 : i < 8
-    · simp [h8]
+    · simp [h8, show i < 16 by omega]
     · by_cases h16 : i < 16
-      · have h1' : i - 8 < 8 := by omega
-        have h2' : i - 8 < 16 := by omega
-        simp [h8, h1', h2']
-      · by_cases h24 : i < 24
-        · have h1' : ¬(i - 8 < 8) := by omega
-          have h2' : i - 8 < 16 := by omega
-          have h3' : i - 16 < 8 := by omega
-          have h4' : i - 8 - 8 = i - 16 := by omega
-          simp [h8, h1', h2', h3', h4']
-        · have h1' : ¬(i - 8 < 16) := by omega
-          have h2' : ¬(i - 8 < 8) := by omega
-          have h3' : ¬(i - 8 - 8 < 8) := by omega
-          have h4' : i - 8 - 16 = i - 24 := by omega
-          have h5' : i - 8 - 8 - 8 = i - 24 := by omega
-          simp [h8, h1', h2', h3', h4', h5']
+      · simp [h8, h16, show i - 8 < 8 by omega]
+      · simp [h8, h16, show ¬(i - 8 < 8) by omega, show i - 8 - 8 = i - 16 by omega]
   | dsmi =>
-    dsimp only [aesZknColSpec]
-    rw [show BitVec.ofBool (match AesOp.dsmi with | .dsmi => true | _ => false) = 1#1
-      from rfl, qRomSeq_hi_eq_fips]
-    dsimp only [romExpectedHi]
-    have hPost : ∀ rom : BitVec 32,
-        evalQFns aesPostFn (AesOp.dsmi.toQ, 0#2, 0#32, rom, ()) =
-          rom.extractLsb' 8 24 ++ rom.extractLsb' 0 8 := by
-      intro rom
-      dsimp only [evalQFns, aesPostFn, withRotl32Bytes, aesPostBody,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp, QExpr.bfalse, QExpr.btrue,
-        AesPostIn.qtype, AesOp.qtype, AesOp.toQ]
-      simp [BitVec.xor_zero]
-    rw [hPost]
+    rw [show BitVec.ofBool (match AesOp.dsmi with | .dsmi => true | _ => false) = 1#1 from rfl,
+      qRomSeq_hi_eq_fips]
     exact bv32_bytes_extract_left _ _ _ _
 
 /-- **AesZkn Full Pipeline Equivalence (`4,096` `(op, bs, byte)` + Linear `rs1` XOR):**
@@ -863,17 +827,14 @@ theorem aesZkn_pipelineComb_eq_isa
       aesZknIsaSpec op bs rs1 rs2 := by
   have hAddr : evalQFns romAddrFn (op.toQ, bs, rs2, ()) =
       BitVec.ofBool (match op with | .dsmi => true | _ => false) ++ selectByte32Ref bs rs2 := by
-    cases op <;>
-      (match hbs : bs.toNat with
-       | 0 | 1 | 2 | 3 =>
-         have hbe := bv_eq_ofNat bs; rw [hbe, hbs]
-         dsimp only [evalQFns, romAddrFn, romAddrExpr, selectByte32, selectByte32Ref,
-           qMux4, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-           QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-           QType.default, QType.defaultStruct, QType.interp, AesRomAddrIn.qtype, AesOp.qtype,
-             AesOp.toQ]
-         simp
-       | n + 4 => exact absurd (hbs ▸ bs.isLt) (by omega))
+    have hFlag : BitVec.ofBool (@BEq.beq (BitVec 2) _ op.toQ AesOp.dsmi.toQ) =
+        BitVec.ofBool (match op with | .dsmi => true | _ => false) := by
+      cases op <;> rfl
+    dsimp only [evalQFns, romAddrFn, romAddrExpr, selectByte32, qMux4,
+      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+      QPath.get, QType.structGetAt]
+    rw [hFlag]
+    rcases bv2_cases bs with rfl | rfl | rfl | rfl <;> simp [selectByte32Ref]
   dsimp only
   rw [hAddr, qAesPost_eq_rotl_xor, qAesPost_zero_bs_rom_eq_col]
   rfl

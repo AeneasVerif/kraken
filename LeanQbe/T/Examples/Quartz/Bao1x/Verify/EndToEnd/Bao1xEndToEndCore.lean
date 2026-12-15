@@ -32,7 +32,6 @@ and `hNoEbreakAll` across all four Baochip-1x hardware tiers:
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 public section
 
@@ -53,6 +52,39 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. `DebugAclkIdle` Decoupling Without `hNoEbreak` (`ex.valid = 1 → doEbreak = 0`) -/
 
+private theorem bv1_and_or00 (a : BitVec 1) : a &&& (0#1 ||| 0#1) = 0#1 := by simp
+
+private theorem bv1_and_ite0 (a y : BitVec 1) :
+    a &&& (if (0#1 : BitVec 1) != 0#1 then y else 0#1) = 0#1 := by simp
+
+private theorem bv1_and_ite_zero_and (a x y : BitVec 1) :
+    a &&& (if (0#1 &&& x) != 0#1 then y else 0#1) = 0#1 := by
+  rw [BitVec.zero_and]; exact BitVec.and_zero
+
+private theorem bv1_and_zor_and (a x y : BitVec 1) :
+    a &&& ((0#1 ||| (0#1 &&& x)) &&& y) = 0#1 := by
+  rw [BitVec.zero_and, BitVec.or_zero, BitVec.zero_and, BitVec.and_zero]
+
+private theorem bv1_and_and_zor (a x y : BitVec 1) :
+    a &&& (y &&& (0#1 ||| (0#1 &&& x))) = 0#1 := by
+  rw [BitVec.zero_and, BitVec.or_zero, BitVec.and_zero, BitVec.and_zero]
+
+private theorem bv1_and_halt_zero (a b c d e f g : BitVec 1) (hb : b = 0#1) :
+    a &&& ((b &&& c) ||| ((d &&& (e &&& 0#1)) ||| ((0#1 ||| (0#1 &&& f)) &&& g))) = 0#1 := by
+  subst hb; simp
+
+private theorem bv1_zero_and3 (a b c : BitVec 1) : ((0#1 &&& a) &&& b) &&& c = 0#1 := by simp
+
+private theorem bv1_and_dld (a b c : BitVec 1) :
+    a &&& (b &&& ((0#1 &&& c) ||| 0#1)) = 0#1 := by simp
+
+private theorem bv1_and_zero_and (a b c : BitVec 1) (hb : b = 0#1) :
+    a &&& (b &&& c) = 0#1 := by subst hb; simp
+
+private theorem bv3_rst_fsm (rst w : BitVec 1) (hw : w = 0#1) :
+    (if rst != 0#1 then 0#3 else if w != 0#1 then 1#3 else 0#3) = 0#3 := by
+  subst hw; rcases QType.bool_cases rst with rfl | rfl <;> rfl
+
 private theorem stepDebugPluginBody_idle_of_and_zero
     (dbgRst : BitVec 1) (fsm : BitVec 3) (stepInh : BitVec 1)
     (core : Debug.DebugCoreTapIn.interp) (wr : Debug.DbgWrite.interp)
@@ -70,56 +102,13 @@ private theorem stepDebugPluginBody_idle_of_and_zero
   rcases bp0 with ⟨v0, p0, ⟨⟩⟩; rcases bp1 with ⟨v1, p1, ⟨⟩⟩
   rcases bp2 with ⟨v2, p2, ⟨⟩⟩; rcases bp3 with ⟨v3, p3, ⟨⟩⟩
   rcases wr with ⟨wF00, wInj, wBp, bpIdx, wDat, wVal, wWr, wLo, ⟨⟩⟩
-  rcases core with ⟨⟨fBufV, fThrow, fPay1, fM2sV, fMiss, fD17, fErr, fMmuE, fMmuR, ⟨⟩⟩,
-                    ⟨exEb, exPc, exV, wbV, memV, ib1, ⟨⟩⟩, wbF, ⟨⟩⟩
   rcases hPlug with ⟨⟨hv0, hv1, hv2, hv3⟩, hdU, hdEb, hgm, hhIt, hrIt, hrItN, hsIt⟩
-  change wF00 = 0#1 at hWrFlags
-  change wBp = 0#1 at hWrBp
-  change wVal = 0#1 at hWrVal
-  change (exV &&& exEb) = 0#1 at hEbOn
+  change wF00 = 0#1 at hWrFlags; change wBp = 0#1 at hWrBp; change wVal = 0#1 at hWrVal
   subst hv0 hv1 hv2 hv3 hdU hdEb hgm hhIt hrIt hrItN hsIt hWrFlags hWrBp hWrVal
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (if (0#1 &&&
-        BitVec.ofBool (bpIdx == 0#2)) != 0#1 then BitVec.extractLsb' 0 1 wDat else 0#1) = 0#1
-    simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (if (0#1 &&&
-        BitVec.ofBool (bpIdx == 1#2)) != 0#1 then BitVec.extractLsb' 0 1 wDat else 0#1) = 0#1
-    simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (if (0#1 &&&
-        BitVec.ofBool (bpIdx == 2#2)) != 0#1 then BitVec.extractLsb' 0 1 wDat else 0#1) = 0#1
-    simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (if (0#1 &&&
-        BitVec.ofBool (bpIdx == 3#2)) != 0#1 then BitVec.extractLsb' 0 1 wDat else 0#1) = 0#1
-    simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&& (0#1 ||| 0#1) = 0#1; simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      ((0#1 ||| (0#1 &&& BitVec.extractLsb' 18 1 wDat)) &&&
-       BitVec.ofBool ((0#1 &&& BitVec.extractLsb' 26 1 wDat) == 0#1)) = 0#1; simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (BitVec.ofBool ((0#1 &&& BitVec.extractLsb' 25 1 wDat) == 0#1) &&&
-       (0#1 ||| (0#1 &&& BitVec.ofBool (pB == 0#1)))) = 0#1; simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (((exV &&& exEb) &&& (BitVec.ofBool (memV == 0#1) &&& BitVec.ofBool (wbV == 0#1))) |||
-       (((BitVec.ofBool (stepInh == 0#1) &&&
-          ((BitVec.ofBool (BitVec.extractLsb' 2 1 fsm == 0#1) &&& BitVec.extractLsb' 1 1 fsm) |||
-           ((fM2sV &&& (BitVec.ofBool (fMiss == 0#1) &&&
-             (BitVec.ofBool (fMmuR == 0#1) &&&
-              (BitVec.ofBool (fMmuE == 0#1) &&& BitVec.ofBool (fErr == 0#1))))) &&&
-            BitVec.ofBool ((BitVec.ofBool (fD17 == 3#2) &&&
-              (BitVec.ofBool (fBufV == 0#1) &&& (fPay1 ||| fThrow))) == 0#1)))) &&&
-         ((ib1 ||| fM2sV) &&& 0#1)) |||
-        ((0#1 ||| (0#1 &&& BitVec.extractLsb' 17 1 wDat)) &&&
-         BitVec.ofBool ((0#1 &&& BitVec.extractLsb' 25 1 wDat) == 0#1)))) = 0#1
-    rw [hEbOn]; simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      ((0#1 ||| (0#1 &&& BitVec.extractLsb' 16 1 wDat)) &&&
-       BitVec.ofBool ((0#1 &&& BitVec.extractLsb' 24 1 wDat) == 0#1)) = 0#1; simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (if (0#1 : BitVec 1) != 0#1 then BitVec.extractLsb' 4 1 wDat else 0#1) = 0#1; simp
+  exact ⟨⟨bv1_and_ite_zero_and _ _ _, bv1_and_ite_zero_and _ _ _,
+          bv1_and_ite_zero_and _ _ _, bv1_and_ite_zero_and _ _ _⟩,
+    bv1_and_or00 _, bv1_and_zor_and _ _ _, bv1_and_and_zor _ _ _,
+    bv1_and_halt_zero _ _ _ _ _ _ _ hEbOn, bv1_and_zor_and _ _ _, rfl, bv1_and_ite0 _ _⟩
 
 private theorem stepDebugAclk_preserves_debugIdle_of_and_zero
     (st : Debug.DebugAclkState.interp) (inp : Debug.DebugAclkIn.interp)
@@ -140,43 +129,18 @@ private theorem stepDebugAclk_preserves_debugIdle_of_and_zero
      0#1 &&& BitVec.ofBool (hSh == 0#8), ())
   let wr : Debug.DbgWrite.interp :=
     (Debug.dbgWriteOf (var := QType.interp) (fn := QType.interpFn) (.const busCmd)).interp
-  have hWrFlags : wr.1 = 0#1 := by
-    change ((0#1 &&& BitVec.ofBool (hSh == 0#8)) &&& BitVec.extractLsb' 64 1 dSh) &&&
-           BitVec.ofBool (BitVec.extractLsb' 2 6 dSh == 0#6) = 0#1; simp
-  have hWrInj : wr.2.1 = 0#1 := by
-    change ((0#1 &&& BitVec.ofBool (hSh == 0#8)) &&& BitVec.extractLsb' 64 1 dSh) &&&
-           BitVec.ofBool (BitVec.extractLsb' 2 6 dSh == 1#6) = 0#1; simp
-  have hWrBp : wr.2.2.1 = 0#1 := by
-    change ((0#1 &&& BitVec.ofBool (hSh == 0#8)) &&& BitVec.extractLsb' 64 1 dSh) &&&
-           BitVec.ofBool (BitVec.extractLsb' 2 4 (BitVec.extractLsb' 2 6 dSh) == 4#4) = 0#1; simp
-  have hWrVal : wr.2.2.2.2.2.1 = 0#1 := by
-    change 0#1 &&& BitVec.ofBool (hSh == 0#8) = 0#1; simp
+  have hWrFlags : wr.1 = 0#1 := bv1_zero_and3 _ _ _
+  have hWrInj : wr.2.1 = 0#1 := bv1_zero_and3 _ _ _
+  have hWrBp : wr.2.2.1 = 0#1 := bv1_zero_and3 _ _ _
+  have hWrVal : wr.2.2.2.2.2.1 = 0#1 := BitVec.zero_and
   have hPlug' := stepDebugPluginBody_idle_of_and_zero dbgRst Debug.InjectFsm.idle.toQ 0#1 core wr
     plug hPlug hWrFlags hWrBp hWrVal hEbOn
   have hStepIt0 : plug.2.2.2.2.2.2.2.2.2.2.1 = 0#1 := hPlug.2.2.2.2.2.2.2
-  refine ⟨hPlug', ?_, ⟨rfl, rfl, ?_⟩, ⟨?_, ?_⟩⟩
-  · change BitVec.ofBool (dbgRst == 0#1) &&&
-      (BitVec.ofBool ((hLd &&& (0#1 &&&
-        ((Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
-            (.const dbgRst) (.const Debug.InjectFsm.idle.toQ) (.const 0#1)
-            (.const core) (.const wr) (.const plug)).interp.2.1 |||
-         BitVec.ofBool (BitVec.ofBool (hSh == 0#8) == 0#1)))) == 0#1) &&&
-       ((0#1 &&& m2sP.1) ||| 0#1)) = 0#1; simp
-  · change BitVec.ofBool (BitVec.ofBool (srcTgt == srcTgt) == 0#1) &&&
-      BitVec.ofBool (dbgRst == 0#1) = 0#1; simp
-  · change (if rst != 0#1 then 0#3 else
-      if 0#3 == 0#3 then (if wr.2.1 != 0#1 then 1#3 else 0#3)
-      else if 0#3 == 1#3 then 2#3
-      else if 0#3 == 2#3 then 3#3
-      else if 0#3 == 3#3 then (if BitVec.ofBool (decStuck == 0#1) != 0#1 then 4#3 else 3#3)
-      else if 0#3 == 4#3 then 0#3
-      else if 0#3 == 5#3 then 5#3
-      else if 0#3 == 6#3 then 6#3
-      else if 0#3 == 7#3 then 7#3
-      else 0#3) = 0#3
-    rw [hWrInj]; rcases QType.bool_cases rst with rfl | rfl <;> simp
-  · change BitVec.ofBool (dbgRst == 0#1) &&& (plug.2.2.2.2.2.2.2.2.2.2.1 &&& decFiring) = 0#1
-    rw [hStepIt0]; simp
+  refine ⟨hPlug', bv1_and_dld _ _ _, ⟨rfl, rfl, ?_⟩,
+    ⟨bv3_rst_fsm rst wr.2.1 hWrInj, bv1_and_zero_and _ _ _ hStepIt0⟩⟩
+  change BitVec.ofBool (BitVec.ofBool (srcTgt == srcTgt) == 0#1) &&&
+    BitVec.ofBool (dbgRst == 0#1) = 0#1
+  simp
 
 private theorem bindQFns_elim_core {a b t1 t2 : QType}
     {f : QFns QType.interp QType.interpFn t1 t2}
@@ -199,6 +163,30 @@ private theorem stepCpuAclk_dbgTap_exec_eq (cpu : Core.CpuAclkState.interp)
   change P _
   repeat (apply bindQFns_elim_core; intro _)
   exact ⟨rfl, rfl⟩
+
+private theorem prod_proj3 {α β γ δ : Type} {x y : (α × β × γ) × δ} (h : x = y) :
+    x.1.1 = y.1.1 ∧ x.1.2.1 = y.1.2.1 ∧ x.2 = y.2 := by
+  cases h; exact ⟨rfl, rfl, rfl⟩
+
+private theorem vexCore_step_proj_tick1
+    (stV : Core.VexCoreState.interp) (inpV : Core.VexCoreIn.interp)
+    (cpuIn : Core.CpuAclkIn.interp) (hTick : inpV.1.2.2.1 = 1#1)
+    (hCpuIn : (inpV.2.1, inpV.2.2.2.1, inpV.2.2.2.2.1, inpV.2.2.2.2.2.2.1,
+       inpV.2.2.2.2.2.2.2.1, inpV.2.2.2.2.2.2.2.2.1,
+       Core.combEval Debug.debugAclkMooreOut stV.2.1, stV.2.2.2.1.1, ()) = cpuIn) :
+    let cpuOut := Core.combEval Core.stepCpuAclk (stV.1, cpuIn)
+    (qVexRiscvCore.stepFn stV inpV).1.1 = cpuOut.1 ∧
+    (qVexRiscvCore.stepFn stV inpV).1.2.1 =
+      (Core.combEval Debug.stepDebugAclk
+        (stV.2.1, (inpV.2.1, inpV.2.2.1, stV.2.2.1.2.1,
+          cpuOut.2.2.1, cpuOut.2.2.2.1, cpuOut.2.2.2.2.1, ()))).1 ∧
+    (qVexRiscvCore.stepFn stV inpV).2 = cpuOut.2.1 := by
+  subst hCpuIn
+  rcases stV with ⟨cpuSt, dbgSt, tckPosSt, tckNegSt, ⟨⟩⟩
+  rcases inpV with ⟨⟨tkP, tkN, tkA, ⟨⟩⟩, rst, debugReset, resetVec, extIrq,
+    jtag, ibusRsp, dbusAxi, sramRd, ⟨⟩⟩
+  dsimp only at hTick; subst hTick
+  exact prod_proj3 (qVexRiscvCore_stepFn_eq _ _)
 
 /-- Decouple `VexCoreBusStep` down to `CoreBusStep` using ONLY `coreInvConcrete.debugIdleInv`
 (`ex.valid = 1 → ex.ctrl.doEbreak = 0`), requiring ZERO `hNoEbreak` hypothesis! -/
@@ -233,47 +221,25 @@ theorem vexCoreBusStep_to_coreBusStep_noEbOn
   let cpuIn : Core.CpuAclkIn.interp :=
     (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore, tdoReg, ())
   let effCpuIn : Core.CpuAclkIn.interp := feedRamsToCpuAclk rams (feedCoreBusEnv env cpuIn)
-  have hStepV := qVexRiscvCore_stepFn_eq stV effVex
   have hTapEq := stepCpuAclk_dbgTap_exec_eq cpuSt effCpuIn
   have hEbOn : ((Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.1.2.1.2.2.1 &&&
       (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.1.2.1.1) = 0#1 := by
     rw [hTapEq.1, hTapEq.2]
     rcases bv1_cases (StageRegs.PipeStagesStateRec.ofQ (cpuStages cpuSt)).ex.valid with h0 | h1
-    · rw [h0]; simp
-    · rw [h1, hDbgInv h1]; decide
-  have hAux : ∀ (cpuOut : CpuAclkStepOut.interp),
-      (cpuOut.2.2.1.2.1.2.2.1 &&& cpuOut.2.2.1.2.1.1) = 0#1 →
-      let (cpuNext, coreOut, dbgTap, decStuck, decFiring, ()) := cpuOut
-      DebugAclkIdle
-        (Core.combEval Debug.stepDebugAclk
-          (dbgSt, (rst, dbgRst, tckPosSt.2.1, dbgTap, decStuck, decFiring, ()))).1 := by
-    intro ⟨cpuNext, coreOut, dbgTap, decStuck, decFiring, ⟨⟩⟩ hEb
-    exact stepDebugAclk_preserves_debugIdle_of_and_zero dbgSt
-      (rst, dbgRst, tckPosSt.2.1, dbgTap, decStuck, decFiring, ()) hIdle hFccQuiescent hEb
-  have hIdleNext := hAux (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)) hEbOn
-  have hVexSplit :
-      qget((qVexRiscvCore.stepFn stV effVex).1 .debugAclk) =
-        (Core.combEval Debug.stepDebugAclk (dbgSt, (rst, dbgRst, tckPosSt.2.1,
-          (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.1,
-          (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.2.1,
-          (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.2.2.1, ()))).1 ∧
-      qget((qVexRiscvCore.stepFn stV effVex).1 .cpuAclk) = (cpuAclkStepFn cpuSt effCpuIn).1 ∧
-      (qVexRiscvCore.stepFn stV effVex).2 = (cpuAclkStepFn cpuSt effCpuIn).2 := by
-    change _ ∧ _ ∧ _; rw [hStepV]
-    exact ⟨rfl, rfl, rfl⟩
-  have hVexSt' : s'.1 = (qVexRiscvCore.stepFn stV effVex).1 := hVexSt
-  have hRams' : CacheRams16Step (projCmdsFromCoreOut (qVexRiscvCore.stepFn stV effVex).2)
-      rams s'.2 := hRams
-  have hEnv' : Bao1xBusEnvStep (busCmdOfCoreOut (qVexRiscvCore.stepFn stV effVex).2) env env' :=
-    hEnv
+    · rw [h0]; exact BitVec.zero_and
+    · rw [h1, hDbgInv h1]; rfl
+  obtain ⟨hCpuEq, hDbgEq, hOutEq⟩ := vexCore_step_proj_tick1 stV effVex effCpuIn rfl rfl
+  have hIdleNext := stepDebugAclk_preserves_debugIdle_of_and_zero dbgSt
+    (effVex.2.1, effVex.2.2.1, stV.2.2.1.2.1,
+     (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.1,
+     (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.2.1,
+     (Core.combEval Core.stepCpuAclk (cpuSt, effCpuIn)).2.2.2.2.1, ()) hIdle hFccQuiescent hEbOn
   refine ⟨?_, debugMooreQuiescent_of_debugAclkIdle dbgSt hIdle, ⟨⟨?_, ?_⟩, ?_⟩⟩
-  · rw [hVexSt', hVexSplit.1]; exact hIdleNext
-  · change qget(s'.1 .cpuAclk) = (cpuAclkStepFn cpuSt effCpuIn).1
-    rw [hVexSt', hVexSplit.2.1]
-  · change CacheRams16Step (projCmdsFromCoreOut (cpuAclkStepFn cpuSt effCpuIn).2) rams s'.2
-    rw [← hVexSplit.2.2]; exact hRams'
-  · change Bao1xBusEnvStep (busCmdOfCoreOut (cpuAclkStepFn cpuSt effCpuIn).2) env env'
-    rw [← hVexSplit.2.2]; exact hEnv'
+  · exact Eq.mpr (congrArg DebugAclkIdle
+      ((congrArg (fun r : Core.VexCoreState.interp => r.2.1) hVexSt).trans hDbgEq)) hIdleNext
+  · exact (congrArg (fun r : Core.VexCoreState.interp => r.1) hVexSt).trans hCpuEq
+  · exact hOutEq ▸ hRams
+  · exact hOutEq ▸ hEnv
 
 /-! ## 2. Prefix Weakening, Kraken `dmem` Domain Preservation & Non-Speculative Lookahead -/
 
@@ -750,6 +716,84 @@ private theorem regsAgree32_x0_core {regs : Fin 32 → BitVec 32} {kr : RegFile 
     (h : regsAgree32 regs kr) : regs ⟨0, by decide⟩ = 0#32 :=
   (h .x0).symm.trans (RegFile.get_x0 kr)
 
+private theorem bao1xCore_joint_init
+    {img : ByteArray} {baseAddr pc0 ra : BitVec 32} {P : MachineState 32 → Prop}
+    {ks0 : MachineState 32} (pol : Bao1xProgGuardPolicy img baseAddr pc0 ra ks0 P)
+    {s0 : CoreBridge.CoreWithRams} {env0 : Bao1xBusEnvState}
+    (hClean0 : Bao1xCleanCoreEntry (img ++ nopPad16) baseAddr s0 env0 pc0)
+    (hInc0 : (Fetch.FetchStateRec.ofQ (cpuFetch s0.1)).inc = 0#1)
+    (hIcNoErr0 : ICacheNoTagError s0)
+    (hRegs0 : regsAgree32 (qvecGet (cpuRegFile s0.1).2.2.1) ks0.data.regs)
+    (hMem0 : memAgrees32 (applyPendingDbusWrites (cpuDbusAxi s0.1) env0.extMem) ks0.data.dmem)
+    (hPc0 : ks0.pc = Int64.ofBitVec (pc0.zeroExtend 64)) :
+    ∃ g0, FullCoreInv (img ++ nopPad16) baseAddr s0 env0 g0 ∧
+      FetchPcLockstepInv s0 ∧ SpecDecodeBoundInv s0 g0 ∧
+      pol.ExtraInv s0 env0 g0 ∧ Bao1xKrakenRel s0 env0 g0 ks0 := by
+  obtain ⟨g0, hFull0, hWb0, hMem0G, hEx0, hAbs0⟩ :=
+    fullCoreInv_of_cleanEntry (img ++ nopPad16) baseAddr s0 env0 pc0 hClean0 hIcNoErr0
+  have hRel0 : Bao1xKrakenRel s0 env0 g0 ks0 :=
+    { regsEq := hFull0.pipe.archReg0Eq.symm ▸ hRegs0
+      memEq  := hFull0.pipe.archMem0Eq.symm ▸ hMem0
+      pcEq   := hAbs0.symm ▸ hPc0
+      x0Zero := regsAgree32_x0_core (hFull0.pipe.archReg0Eq.symm ▸ hRegs0) }
+  exact ⟨g0, hFull0, fetchPcLockstepInv_of_cleanEntry hClean0 hInc0,
+    specDecodeBoundInv_of_cleanEntry hMem0G,
+    pol.init_extra s0 env0 g0 hClean0 hInc0 hFull0 hWb0 hMem0G hEx0 hAbs0 hRel0, hRel0⟩
+
+private theorem bao1xCore_joint_step
+    {img : ByteArray} {baseAddr pc0 ra : BitVec 32} {P : MachineState 32 → Prop}
+    {ks0 : MachineState 32} (pol : Bao1xProgGuardPolicy img baseAddr pc0 ra ks0 P)
+    {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState} {inp : Core.CpuAclkIn.interp}
+    {g : PipeGhost} {ks : MachineState 32} {nextLt : Prop}
+    (hM2 : InM2Aperture baseAddr img.size)
+    (hFull : FullCoreInv (img ++ nopPad16) baseAddr s env g)
+    (hLock : FetchPcLockstepInv s) (hSpec : SpecDecodeBoundInv s g)
+    (hExt : pol.ExtraInv s env g) (hRel : Bao1xKrakenRel s env g ks)
+    (hDom : KrakenDmemInM2 ks)
+    (hevK : Eventually (byteStep1 .rv32im img baseAddr)
+      (fun st => st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ P st) ks)
+    (hStep : CoreBusStep s env inp s' env')
+    (hNoRst : qget(inp.rst) = 0#1) (hDbg : DebugMooreQuiescent qget(inp.dbgMoore))
+    (hNe : absPc s.1 ≠ ra) (hNe' : nextLt → absPc s'.1 ≠ ra) :
+    ∃ g' ks', FullCoreInv (img ++ nopPad16) baseAddr s' env' g' ∧
+      FetchPcLockstepInv s' ∧ SpecDecodeBoundInv s' g' ∧
+      (nextLt → pol.ExtraInv s' env' g') ∧
+      Bao1xKrakenRel s' env' g' ks' ∧ KrakenDmemInM2 ks' ∧
+      Eventually (byteStep1 .rv32im img baseAddr)
+        (fun st => st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ P st) ks' := by
+  have hGuard := pol.guard_of_inv s env g ks hFull hLock hSpec hExt hRel hDom hevK hNe
+  obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
+    s s' env env' inp g hFull hStep hNoRst hDbg hGuard.decInImg hGuard.decAccessOk
+    hGuard.fullWord hGuard.btfnAligned
+  have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock hStep hNoRst hDbg
+    hGuard.decInImg hGuard.btfnAligned
+  have hExt' : nextLt → pol.ExtraInv s' env' g' := fun hlt' =>
+    pol.preserve_extra s s' env env' inp g g' ks hFull hFull' hLock hLS.1 hSpec hLS.2.1
+      hExt hRel hDom hevK hStep hNoRst hDbg hGuard hNe (hNe' hlt') hCm hSt
+  have hDecNoExc : (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
+      IsBareMModeRv32imInst qget((icDecode (cpuICache s.1)) .fetchData) :=
+    fun h1 h2 => (hGuard.decInImg h1 h2).2.2
+  rcases bv1_cases qget((coreWbCommit s.1) .fire) with hFire0 | hFire1
+  · exact ⟨g', ks, hFull', hLS.1, hLS.2.1, hExt',
+      coreBusStep_stutter_preserves_kraken_rel img baseAddr s s' env env' inp g g' ks
+        (pipeGhostInv_append_left hFull.pipe) (pipeGhostInv_append_left hFull'.pipe)
+        hStep hNoRst hDbg hFire0 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
+        hFull'.pipe.bareMMode.excValidsZero hRel,
+      hDom, hevK⟩
+  · have hKsNe : ks.pc ≠ Int64.ofBitVec (ra.zeroExtend 64) :=
+      hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 hNe
+    have hRangeK : AddrInRange baseAddr img.size (absPc s.1) :=
+      addrInRange_of_pcInImage_core (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hevK hKsNe)
+    obtain ⟨mid_p, hKrStep, hCont⟩ := step_of_eventually_ne_core hevK hKsNe
+    obtain ⟨ks', ⟨hMid', hDom'⟩, hRel'⟩ := coreBusStep_commit_refines_kraken_byteStep1
+      img baseAddr s s' env env' inp g g' ks (fun st => mid_p st ∧ KrakenDmemInM2 st) hM2
+      (pipeGhostInv_append_left hFull.pipe) (pipeGhostInv_append_left hFull'.pipe)
+      hStep hNoRst hDbg hFire1 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
+      hFull'.pipe.bareMMode.excValidsZero hRangeK hRel
+      (byteStep1_preserves_dmemInM2 hDom hKrStep)
+    exact ⟨g', ks', hFull', hLS.1, hLS.2.1, hExt', hRel', hDom', hCont ks' hMid'⟩
+
 /-- **Generic Joint-Induction Core Refinement (`bao1xCore_joint_sound`):**
 Zero `CoreStepGuard` and zero `PipeGhost` hypotheses! -/
 theorem bao1xCore_joint_sound
@@ -793,65 +837,24 @@ theorem bao1xCore_joint_sound
     induction k with
     | zero =>
       intro _
-      obtain ⟨g0, hFull0, hWb0, hMem0G, hEx0, hAbs0⟩ :=
-        fullCoreInv_of_cleanEntry (img ++ nopPad16) baseAddr (s 0) (env 0) pc0 hClean0 hIcNoErr0
-      have hRel0 : Bao1xKrakenRel (s 0) (env 0) g0 ks0 :=
-        { regsEq := hFull0.pipe.archReg0Eq.symm ▸ hRegs0
-          memEq  := hFull0.pipe.archMem0Eq.symm ▸ hMem0
-          pcEq   := hAbs0.symm ▸ hPc0
-          x0Zero := regsAgree32_x0_core (hFull0.pipe.archReg0Eq.symm ▸ hRegs0) }
-      exact ⟨g0, ks0, hFull0, fetchPcLockstepInv_of_cleanEntry hClean0 hInc0,
-        specDecodeBoundInv_of_cleanEntry hMem0G,
-        fun _ => pol.init_extra (s 0) (env 0) g0 hClean0 hInc0 hFull0 hWb0 hMem0G hEx0 hAbs0 hRel0,
-        hRel0, hDom0, hev, rfl⟩
+      obtain ⟨g0, hF0, hL0, hS0, hE0, hR0⟩ :=
+        bao1xCore_joint_init pol hClean0 hInc0 hIcNoErr0 hRegs0 hMem0 hPc0
+      exact ⟨g0, ks0, hF0, hL0, hS0, fun _ => hE0, hR0, hDom0, hev, rfl⟩
     | succ k ih =>
       intro hle
       have hlt : k < t := Nat.lt_of_succ_le hle
       obtain ⟨g, ks, hFull, hLock, hSpec, hExtF, hRel, hDom, hevK, hCodeEq⟩ :=
         ih (Nat.le_of_lt hlt)
-      have hExt := hExtF hlt
-      have hGuard := pol.guard_of_inv (s k) (env k) g ks hFull hLock hSpec hExt hRel hDom hevK
-        (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
-        (s k) (s (k + 1)) (env k) (env (k + 1)) (inps k) g hFull (hStepAll k hlt)
-        (hNoRstAll k hlt) (hDbgAll k hlt) hGuard.decInImg hGuard.decAccessOk
-        hGuard.fullWord hGuard.btfnAligned
-      have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock (hStepAll k hlt)
-        (hNoRstAll k hlt) (hDbgAll k hlt) hGuard.decInImg hGuard.btfnAligned
-      have hCodeEq' : (env (k + 1)).codeMem = (env 0).codeMem := by
-        rw [(hStepAll k hlt).2]; exact hCodeEq
-      have hExt' : k + 1 < t → pol.ExtraInv (s (k + 1)) (env (k + 1)) g' := fun hlt' =>
-        pol.preserve_extra (s k) (s (k + 1)) (env k) (env (k + 1)) (inps k) g g' ks
-          hFull hFull' hLock hLS.1 hSpec hLS.2.1 hExt hRel hDom hevK (hStepAll k hlt)
-          (hNoRstAll k hlt) (hDbgAll k hlt) hGuard (hBefore k hlt) (hBefore (k + 1) hlt') hCm hSt
-      have hDecNoExc : (Fetch.FetchStateRec.ofQ (cpuFetch (s k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s k).1)) .fetchData) :=
-        fun h1 h2 => (hGuard.decInImg h1 h2).2.2
-      rcases bv1_cases qget((coreWbCommit (s k).1) .fire) with hFire0 | hFire1
-      · exact ⟨g', ks, hFull', hLS.1, hLS.2.1, hExt',
-          coreBusStep_stutter_preserves_kraken_rel img baseAddr (s k) (s (k + 1))
-            (env k) (env (k + 1)) (inps k) g g' ks (pipeGhostInv_append_left hFull.pipe)
-            (pipeGhostInv_append_left hFull'.pipe) (hStepAll k hlt) (hNoRstAll k hlt)
-            (hDbgAll k hlt) hFire0 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-            hFull'.pipe.bareMMode.excValidsZero hRel,
-          hDom, hevK, hCodeEq'⟩
-      · have hKsNe : ks.pc ≠ ra64 := hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 (hBefore k hlt)
-        have hRangeK : AddrInRange baseAddr img.size (absPc (s k).1) :=
-          addrInRange_of_pcInImage_core (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hevK hKsNe)
-        obtain ⟨mid_p, hKrStep, hCont⟩ := step_of_eventually_ne_core hevK hKsNe
-        obtain ⟨ks', ⟨hMid', hDom'⟩, hRel'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s k) (s (k + 1)) (env k) (env (k + 1)) (inps k) g g' ks
-          (fun st => mid_p st ∧ KrakenDmemInM2 st) hM2 (pipeGhostInv_append_left hFull.pipe)
-          (pipeGhostInv_append_left hFull'.pipe) (hStepAll k hlt) (hNoRstAll k hlt)
-          (hDbgAll k hlt) hFire1 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-          hFull'.pipe.bareMMode.excValidsZero hRangeK hRel
-          (byteStep1_preserves_dmemInM2 hDom hKrStep)
-        exact ⟨g', ks', hFull', hLS.1, hLS.2.1, hExt', hRel', hDom', hCont ks' hMid', hCodeEq'⟩
+      obtain ⟨g', ks', hF', hL', hS', hE', hR', hD', hev'⟩ :=
+        bao1xCore_joint_step pol hM2 hFull hLock hSpec (hExtF hlt) hRel hDom hevK
+          (hStepAll k hlt) (hNoRstAll k hlt) (hDbgAll k hlt) (hBefore k hlt) (hBefore (k + 1))
+      exact ⟨g', ks', hF', hL', hS', hE', hR', hD', hev',
+        by rw [(hStepAll k hlt).2]; exact hCodeEq⟩
   obtain ⟨gT, ks_f, hFullT, _, _, _, hRelT, _, hevT, hCodeT⟩ := hReach t (Nat.le_refl t)
   have hPcF : ks_f.pc = ra64 := by rw [hRelT.pcEq, hat]
-  have hOut : ¬pcInImage baseAddr img.size ra64 := not_pcInImage_of_raOutside32_core hRaOut
-  have hPf : P ks_f := byte_eventually_sound_at_ra hOut hevT (.refl (cfg := .rv32im) ks_f) hPcF
+  have hPf : P ks_f :=
+    byte_eventually_sound_at_ra (not_pcInImage_of_raOutside32_core hRaOut) hevT
+      (.refl (cfg := .rv32im) ks_f) hPcF
   exact ⟨hCodeT, hFullT.pipe.archReg0Eq ▸ hRelT.x0Zero, ks_f, hPf,
     hFullT.pipe.archReg0Eq ▸ hRelT.regsEq, hFullT.pipe.archMem0Eq ▸ hRelT.memEq, hPcF⟩
 
@@ -896,11 +899,6 @@ theorem bao1xVexCore_joint_sound
       ks_f.pc = Int64.ofBitVec (ra.zeroExtend 64) := by
   let ra64 : Int64 := Int64.ofBitVec (ra.zeroExtend 64)
   let s : Nat → CoreBridge.CoreWithRams := fun k => (qget((vs k).1 .cpuAclk), (vs k).2)
-  let cpuInps : Nat → Core.CpuAclkIn.interp := fun k =>
-    let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget((vs k).1 .debugAclk)
-    let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := inps k
-    (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore,
-      qget((vs k).1 .jtagTckNeg.tdoReg), ())
   have hReach : ∀ k ≤ t, ∃ g ks,
       DebugAclkIdle qget((vs k).1 .debugAclk) ∧
       FullCoreInv (img ++ nopPad16) baseAddr (s k) (env k) g ∧
@@ -913,72 +911,27 @@ theorem bao1xVexCore_joint_sound
     induction k with
     | zero =>
       intro _
-      obtain ⟨g0, hFull0, hWb0, hMem0G, hEx0, hAbs0⟩ :=
-        fullCoreInv_of_cleanEntry (img ++ nopPad16) baseAddr (s 0) (env 0) pc0
-          hClean0.coreClean hIcNoErr0
-      have hRel0 : Bao1xKrakenRel (s 0) (env 0) g0 ks0 :=
-        { regsEq := hFull0.pipe.archReg0Eq.symm ▸ hRegs0
-          memEq  := hFull0.pipe.archMem0Eq.symm ▸ hMem0
-          pcEq   := hAbs0.symm ▸ hPc0
-          x0Zero := regsAgree32_x0_core (hFull0.pipe.archReg0Eq.symm ▸ hRegs0) }
-      exact ⟨g0, ks0, hClean0.debugIdle, hFull0,
-        fetchPcLockstepInv_of_cleanEntry hClean0.coreClean hInc0,
-        specDecodeBoundInv_of_cleanEntry hMem0G,
-        fun _ => pol.init_extra (s 0) (env 0) g0 hClean0.coreClean hInc0
-          hFull0 hWb0 hMem0G hEx0 hAbs0 hRel0,
-        hRel0, hDom0, hev, rfl⟩
+      obtain ⟨g0, hF0, hL0, hS0, hE0, hR0⟩ :=
+        bao1xCore_joint_init pol hClean0.coreClean hInc0 hIcNoErr0 hRegs0 hMem0 hPc0
+      exact ⟨g0, ks0, hClean0.debugIdle, hF0, hL0, hS0, fun _ => hE0, hR0, hDom0, hev, rfl⟩
     | succ k ih =>
       intro hle
       have hlt : k < t := Nat.lt_of_succ_le hle
       obtain ⟨g, ks, hIdleK, hFull, hLock, hSpec, hExtF, hRel, hDom, hevK, hCodeEq⟩ :=
         ih (Nat.le_of_lt hlt)
-      have hExt := hExtF hlt
       have hDec := vexCoreBusStep_to_coreBusStep_noEbOn (vs k) (vs (k + 1)) (env k) (env (k + 1))
         (inps k) hIdleK (hTickAclkAll k hlt) (hFccAll k hlt)
         hFull.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hStepAll k hlt)
-      have hGuard := pol.guard_of_inv (s k) (env k) g ks hFull hLock hSpec hExt hRel hDom hevK
-        (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
-        (s k) (s (k + 1)) (env k) (env (k + 1)) (cpuInps k) g hFull hDec.2.2
-        (hNoRstAll k hlt) hDec.2.1 hGuard.decInImg hGuard.decAccessOk
-        hGuard.fullWord hGuard.btfnAligned
-      have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock hDec.2.2
-        (hNoRstAll k hlt) hDec.2.1 hGuard.decInImg hGuard.btfnAligned
-      have hCodeEq' : (env (k + 1)).codeMem = (env 0).codeMem := by
-        rw [hDec.2.2.2]; exact hCodeEq
-      have hExt' : k + 1 < t → pol.ExtraInv (s (k + 1)) (env (k + 1)) g' := fun hlt' =>
-        pol.preserve_extra (s k) (s (k + 1)) (env k) (env (k + 1)) (cpuInps k) g g' ks
-          hFull hFull' hLock hLS.1 hSpec hLS.2.1 hExt hRel hDom hevK hDec.2.2
-          (hNoRstAll k hlt) hDec.2.1 hGuard (hBefore k hlt) (hBefore (k + 1) hlt') hCm hSt
-      have hDecNoExc : (Fetch.FetchStateRec.ofQ (cpuFetch (s k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s k).1)) .fetchData) :=
-        fun h1 h2 => (hGuard.decInImg h1 h2).2.2
-      rcases bv1_cases qget((coreWbCommit (s k).1) .fire) with hFire0 | hFire1
-      · exact ⟨g', ks, hDec.1, hFull', hLS.1, hLS.2.1, hExt',
-          coreBusStep_stutter_preserves_kraken_rel img baseAddr (s k) (s (k + 1))
-            (env k) (env (k + 1)) (cpuInps k) g g' ks (pipeGhostInv_append_left hFull.pipe)
-            (pipeGhostInv_append_left hFull'.pipe) hDec.2.2 (hNoRstAll k hlt)
-            hDec.2.1 hFire0 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-            hFull'.pipe.bareMMode.excValidsZero hRel,
-          hDom, hevK, hCodeEq'⟩
-      · have hKsNe : ks.pc ≠ ra64 := hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 (hBefore k hlt)
-        have hRangeK : AddrInRange baseAddr img.size (absPc (s k).1) :=
-          addrInRange_of_pcInImage_core (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hevK hKsNe)
-        obtain ⟨mid_p, hKrStep, hCont⟩ := step_of_eventually_ne_core hevK hKsNe
-        obtain ⟨ks', ⟨hMid', hDom'⟩, hRel'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s k) (s (k + 1)) (env k) (env (k + 1)) (cpuInps k) g g' ks
-          (fun st => mid_p st ∧ KrakenDmemInM2 st) hM2 (pipeGhostInv_append_left hFull.pipe)
-          (pipeGhostInv_append_left hFull'.pipe) hDec.2.2 (hNoRstAll k hlt)
-          hDec.2.1 hFire1 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-          hFull'.pipe.bareMMode.excValidsZero hRangeK hRel
-          (byteStep1_preserves_dmemInM2 hDom hKrStep)
-        exact ⟨g', ks', hDec.1, hFull', hLS.1, hLS.2.1, hExt', hRel', hDom',
-          hCont ks' hMid', hCodeEq'⟩
+      obtain ⟨g', ks', hF', hL', hS', hE', hR', hD', hev'⟩ :=
+        bao1xCore_joint_step pol hM2 hFull hLock hSpec (hExtF hlt) hRel hDom hevK
+          hDec.2.2 (hNoRstAll k hlt) hDec.2.1 (hBefore k hlt) (hBefore (k + 1))
+      exact ⟨g', ks', hDec.1, hF', hL', hS', hE', hR', hD', hev',
+        by rw [hDec.2.2.2]; exact hCodeEq⟩
   obtain ⟨gT, ks_f, hIdleT, hFullT, _, _, _, hRelT, _, hevT, hCodeT⟩ := hReach t (Nat.le_refl t)
   have hPcF : ks_f.pc = ra64 := by rw [hRelT.pcEq, hat]
-  have hOut : ¬pcInImage baseAddr img.size ra64 := not_pcInImage_of_raOutside32_core hRaOut
-  have hPf : P ks_f := byte_eventually_sound_at_ra hOut hevT (.refl (cfg := .rv32im) ks_f) hPcF
+  have hPf : P ks_f :=
+    byte_eventually_sound_at_ra (not_pcInImage_of_raOutside32_core hRaOut) hevT
+      (.refl (cfg := .rv32im) ks_f) hPcF
   exact ⟨hIdleT, hCodeT, hFullT.pipe.archReg0Eq ▸ hRelT.x0Zero, ks_f, hPf,
     hFullT.pipe.archReg0Eq ▸ hRelT.regsEq, hFullT.pipe.archMem0Eq ▸ hRelT.memEq, hPcF⟩
 
@@ -1038,28 +991,6 @@ theorem bao1xQuartz_joint_sound
     fun j => (qget((st j) .vexCore), (ramTrace j).cache)
   let s : Nat → CoreBridge.CoreWithRams := fun j => (qget((vs j).1 .cpuAclk), (vs j).2)
   let vexIn : Nat → Core.VexCoreIn.interp := fun j => vexInOfBaochip1x (st j) (effIn j)
-  let cpuInps : Nat → Core.CpuAclkIn.interp := fun k =>
-    let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget((vs k).1 .debugAclk)
-    let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := vexIn k
-    (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore,
-      qget((vs k).1 .jtagTckNeg.tdoReg), ())
-  have hVexStep : ∀ k < t,
-      VexCoreBusStep (vs k) (coreEnv k) (vexIn k) (vs (k + 1)) (coreEnv (k + 1)) := by
-    intro k hk
-    have hEx := quartzChipClosedRun_extract_vexStep q0 inputs ramTrace envTrace t hRun hPins k hk
-    have hEq := hCoupled.coreStepEquiv k hk
-    refine ⟨⟨?_, ?_⟩, ?_⟩
-    · change qget((st (k + 1)) .vexCore) = (Core.qVexRiscvCore.stepFn qget((st k) .vexCore)
-        (feedRamsToVexCore (ramTrace k).cache (feedVexCoreBusEnv (coreEnv k) (vexIn k)))).1
-      rw [hEq]; exact hEx.2.1
-    · change CacheRams16Step (projCmdsFromCoreOut (Core.qVexRiscvCore.stepFn qget((st k) .vexCore)
-        (feedRamsToVexCore (ramTrace k).cache (feedVexCoreBusEnv (coreEnv k) (vexIn k)))).2)
-        (ramTrace k).cache (ramTrace (k + 1)).cache
-      rw [hEq]; exact hEx.2.2.1
-    · change Bao1xBusEnvStep (busCmdOfCoreOut (Core.qVexRiscvCore.stepFn qget((st k) .vexCore)
-        (feedRamsToVexCore (ramTrace k).cache (feedVexCoreBusEnv (coreEnv k) (vexIn k)))).2)
-        (coreEnv k) (coreEnv (k + 1))
-      rw [hEq]; exact hCoupled.coreEnvStep k hk
   let ra64 : Int64 := Int64.ofBitVec (ra.zeroExtend 64)
   have hReach : ∀ k ≤ t, ∃ g ks,
       DebugAclkIdle qget((st k) .vexCore.debugAclk) ∧
@@ -1073,83 +1004,42 @@ theorem bao1xQuartz_joint_sound
     induction k with
     | zero =>
       intro _
-      have hCleanCore0 : Bao1xCleanCoreEntry (img ++ nopPad16) baseAddr (s 0) (coreEnv 0) pc0 := by
-        rw [hCoupled.initEq]; exact hClean0.vexClean.coreClean
-      obtain ⟨g0, hFull0, hWb0, hMem0G, hEx0, hAbs0⟩ :=
-        fullCoreInv_of_cleanEntry (img ++ nopPad16) baseAddr (s 0) (coreEnv 0) pc0
-          hCleanCore0 hIcNoErr0
+      have hCleanCore0 : Bao1xCleanCoreEntry (img ++ nopPad16) baseAddr (s 0) (coreEnv 0) pc0 :=
+        hCoupled.initEq.symm ▸ hClean0.vexClean.coreClean
       have hMemCore0 : memAgrees32
-          (applyPendingDbusWrites (cpuDbusAxi (s 0).1) (coreEnv 0).extMem) ks0.data.dmem := by
-        rw [hCoupled.initEq]; exact hMem0
-      have hRel0 : Bao1xKrakenRel (s 0) (coreEnv 0) g0 ks0 :=
-        { regsEq := hFull0.pipe.archReg0Eq.symm ▸ hRegs0
-          memEq  := hFull0.pipe.archMem0Eq.symm ▸ hMemCore0
-          pcEq   := hAbs0.symm ▸ hPc0
-          x0Zero := regsAgree32_x0_core (hFull0.pipe.archReg0Eq.symm ▸ hRegs0) }
-      exact ⟨g0, ks0, hClean0.vexClean.debugIdle, hClean0.debugResetSyncIdle, hFull0,
-        fetchPcLockstepInv_of_cleanEntry hCleanCore0 hInc0,
-        specDecodeBoundInv_of_cleanEntry hMem0G,
-        fun _ => pol.init_extra (s 0) (coreEnv 0) g0 hCleanCore0 hInc0
-          hFull0 hWb0 hMem0G hEx0 hAbs0 hRel0,
-        hRel0, hDom0, hev⟩
+          (applyPendingDbusWrites (cpuDbusAxi (s 0).1) (coreEnv 0).extMem) ks0.data.dmem :=
+        hCoupled.initEq.symm ▸ hMem0
+      obtain ⟨g0, hF0, hL0, hS0, hE0, hR0⟩ :=
+        bao1xCore_joint_init pol hCleanCore0 hInc0 hIcNoErr0 hRegs0 hMemCore0 hPc0
+      exact ⟨g0, ks0, hClean0.vexClean.debugIdle, hClean0.debugResetSyncIdle,
+        hF0, hL0, hS0, fun _ => hE0, hR0, hDom0, hev⟩
     | succ k ih =>
       intro hle
       have hlt : k < t := Nat.lt_of_succ_le hle
       obtain ⟨g, ks, hIdleK, hSyncK, hFull, hLock, hSpec, hExtF, hRel, hDom, hevK⟩ :=
         ih (Nat.le_of_lt hlt)
-      have hExt := hExtF hlt
       have hEx := quartzChipClosedRun_extract_vexStep q0 inputs ramTrace envTrace t hRun hPins k hlt
-      have hTickK : qget((vexIn k) .ticks.tickAclkPos) = 1#1 := hEx.2.2.2.2.1
+      have hEq := hCoupled.coreStepEquiv k hlt
+      have hVexStepK :
+          VexCoreBusStep (vs k) (coreEnv k) (vexIn k) (vs (k + 1)) (coreEnv (k + 1)) :=
+        ⟨⟨hEq.symm ▸ hEx.2.1, hEq.symm ▸ hEx.2.2.1⟩, hEq.symm ▸ hCoupled.coreEnvStep k hlt⟩
       obtain ⟨hRstK, hSyncK'⟩ := hEx.2.2.2.2.2.2.2.2 hSyncK hIdleK
       have hDec := vexCoreBusStep_to_coreBusStep_noEbOn (vs k) (vs (k + 1)) (coreEnv k)
-        (coreEnv (k + 1)) (vexIn k) hIdleK hTickK (hFccAll k hlt)
-        hFull.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hVexStep k hlt)
-      have hGuard := pol.guard_of_inv (s k) (coreEnv k) g ks hFull hLock hSpec hExt hRel hDom hevK
-        (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
-        (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) (cpuInps k) g hFull hDec.2.2
-        hRstK hDec.2.1 hGuard.decInImg hGuard.decAccessOk
-        hGuard.fullWord hGuard.btfnAligned
-      have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock hDec.2.2
-        hRstK hDec.2.1 hGuard.decInImg hGuard.btfnAligned
-      have hExt' : k + 1 < t → pol.ExtraInv (s (k + 1)) (coreEnv (k + 1)) g' := fun hlt' =>
-        pol.preserve_extra (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) (cpuInps k) g g' ks
-          hFull hFull' hLock hLS.1 hSpec hLS.2.1 hExt hRel hDom hevK hDec.2.2
-          hRstK hDec.2.1 hGuard (hBefore k hlt) (hBefore (k + 1) hlt') hCm hSt
-      have hDecNoExc : (Fetch.FetchStateRec.ofQ (cpuFetch (s k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s k).1)) .fetchData) :=
-        fun h1 h2 => (hGuard.decInImg h1 h2).2.2
-      rcases bv1_cases qget((coreWbCommit (s k).1) .fire) with hFire0 | hFire1
-      · exact ⟨g', ks, hDec.1, hSyncK', hFull', hLS.1, hLS.2.1, hExt',
-          coreBusStep_stutter_preserves_kraken_rel img baseAddr (s k) (s (k + 1))
-            (coreEnv k) (coreEnv (k + 1)) (cpuInps k) g g' ks (pipeGhostInv_append_left hFull.pipe)
-            (pipeGhostInv_append_left hFull'.pipe) hDec.2.2 hRstK
-            hDec.2.1 hFire0 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-            hFull'.pipe.bareMMode.excValidsZero hRel,
-          hDom, hevK⟩
-      · have hKsNe : ks.pc ≠ ra64 := hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 (hBefore k hlt)
-        have hRangeK : AddrInRange baseAddr img.size (absPc (s k).1) :=
-          addrInRange_of_pcInImage_core (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hevK hKsNe)
-        obtain ⟨mid_p, hKrStep, hCont⟩ := step_of_eventually_ne_core hevK hKsNe
-        obtain ⟨ks', ⟨hMid', hDom'⟩, hRel'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) (cpuInps k) g g' ks
-          (fun st => mid_p st ∧ KrakenDmemInM2 st) hM2 (pipeGhostInv_append_left hFull.pipe)
-          (pipeGhostInv_append_left hFull'.pipe) hDec.2.2 hRstK
-          hDec.2.1 hFire1 hDecNoExc hFull'.pipe.bareMMode.hadExcZero
-          hFull'.pipe.bareMMode.excValidsZero hRangeK hRel
-          (byteStep1_preserves_dmemInM2 hDom hKrStep)
-        exact ⟨g', ks', hDec.1, hSyncK', hFull', hLS.1, hLS.2.1, hExt',
-          hRel', hDom', hCont ks' hMid'⟩
+        (coreEnv (k + 1)) (vexIn k) hIdleK hEx.2.2.2.2.1 (hFccAll k hlt)
+        hFull.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 hVexStepK
+      obtain ⟨g', ks', hF', hL', hS', hE', hR', hD', hev'⟩ :=
+        bao1xCore_joint_step pol hM2 hFull hLock hSpec (hExtF hlt) hRel hDom hevK
+          hDec.2.2 hRstK hDec.2.1 (hBefore k hlt) (hBefore (k + 1))
+      exact ⟨g', ks', hDec.1, hSyncK', hF', hL', hS', hE', hR', hD', hev'⟩
   obtain ⟨gT, ks_f, hIdleT, hSyncT, hFullT, _, _, _, hRelT, _, hevT⟩ := hReach t (Nat.le_refl t)
-  have hatS : absPc (s t).1 = ra := hat
-  have hPcF : ks_f.pc = ra64 := by rw [hRelT.pcEq, hatS]
-  have hOut : ¬pcInImage baseAddr img.size ra64 := not_pcInImage_of_raOutside32_core hRaOut
-  have hPf : P ks_f := byte_eventually_sound_at_ra hOut hevT (.refl (cfg := .rv32im) ks_f) hPcF
+  have hPcF : ks_f.pc = ra64 := by rw [hRelT.pcEq, show absPc (s t).1 = ra from hat]
+  have hPf : P ks_f :=
+    byte_eventually_sound_at_ra (not_pcInImage_of_raOutside32_core hRaOut) hevT
+      (.refl (cfg := .rv32im) ks_f) hPcF
   have hMemChipF : memAgrees32
       (applyPendingDbusWrites (cpuDbusAxi qget(_stT.vexCore.cpuAclk)) (envTrace t).extMem)
-      ks_f.data.dmem := by
-    rw [← hCoupled.finalMemEq]; exact hFullT.pipe.archMem0Eq ▸ hRelT.memEq
+      ks_f.data.dmem :=
+    hCoupled.finalMemEq ▸ hFullT.pipe.archMem0Eq ▸ hRelT.memEq
   exact ⟨hIdleT, hSyncT, hFullT.pipe.archReg0Eq ▸ hRelT.x0Zero, ks_f, hPf,
     hFullT.pipe.archReg0Eq ▸ hRelT.regsEq, hMemChipF, hPcF⟩
 

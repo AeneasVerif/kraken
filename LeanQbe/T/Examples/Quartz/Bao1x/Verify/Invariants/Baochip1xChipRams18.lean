@@ -185,15 +185,18 @@ private theorem projRamCmdUnmasked_qRam1024x32Unmasked
     projRamCmdUnmasked out = ramInCmd inp ∧
     ramOutRdData out = ramInBbOutQa inp := by
   have hT := qRam1w1rs_functional_transparent geom1024x32 geom1024x32.name obs inp hBist hAtpg
+  change projRamCmdUnmasked ((qRam1w1rs geom1024x32 geom1024x32.name).stepFn obs inp).2 =
+    ramInCmd inp ∧ ramOutRdData ((qRam1w1rs geom1024x32 geom1024x32.name).stepFn obs inp).2 =
+    ramInBbOutQa inp
+  generalize ((qRam1w1rs geom1024x32 geom1024x32.name).stepFn obs inp).2 = out at hT ⊢
   obtain ⟨hRd, hCena, hAa, hCenb, hAb, hDb, _⟩ := hT
-  rcases inp with ⟨tk, wc, rc, ⟨⟨we, wm, wa, wd, ⟨⟩⟩, ⟨re, ra, ⟨⟩⟩, ⟨⟩⟩,
-    trm, rA, rB, rT, bist, atpg, qa, ⟨⟩⟩
-  dsimp only [QSeqModule.stepFn, qRam1024x32Unmasked, projRamCmdUnmasked, ramInCmd, ramInWr,
-    ramInRd, ramCmdWr, ramCmdRd, ramWrEn, ramWrMask, ramWrAddr, ramWrData, ramRdEn, ramRdAddr,
-    ramInBbOutQa, QPath.get, QType.structGetAt] at hRd hCena hAa hCenb hAb hDb ⊢
+  have hCmdEta : ∀ c : (Ram1w1rsCmd geom1024x32.addrW geom1024x32.dataW 0).interp,
+      ((c.1.1, 0#0, c.1.2.2.1, c.1.2.2.2.1, ()), (c.2.1.1, c.2.1.2.1, ()), ()) = c := by
+    intro ⟨⟨_, wm, _, _, ⟨⟩⟩, ⟨_, _, ⟨⟩⟩, ⟨⟩⟩; rw [Subsingleton.elim 0#0 wm]
   refine ⟨?_, hRd⟩
-  rw [hCena, hAa, hCenb, hAb, hDb, bv1_not_not, bv1_not_not, Subsingleton.elim 0#0 wm]
-  rfl
+  dsimp only [projRamCmdUnmasked]
+  rw [hCena, hAa, hCenb, hAb, hDb, bv1_not_not, bv1_not_not]
+  exact hCmdEta (ramInCmd inp)
 
 /-- Helper computing `(txCmd, rxCmd)` from `csrTxn` and mailbox/client states. -/
 def mboxInternalCmdsFrom
@@ -271,7 +274,50 @@ abbrev socOutMboxRam1 (out : CramAxiSocOut.interp) : (RamOut geom1024x32).interp
 abbrev socOutMboxRDat (out : CramAxiSocOut.interp) : BitVec 32 :=
   qget(out.mboxRDat)
 
-set_option maxRecDepth 200000 in
+private theorem qvec4_forall {α : Type} {P : QVec α 4 → Prop}
+    (h : ∀ a0 a1 a2 a3, P (.cons a0 (.cons a1 (.cons a2 (.cons a3 .nil))))) :
+    ∀ v, P v
+  | .cons a0 (.cons a1 (.cons a2 (.cons a3 .nil))) => h a0 a1 a2 a3
+
+private theorem bindQFns5_elim {a b t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 : QType}
+    (f1 : QFns QType.interp QType.interpFn t1 t2) (f2 : QFns QType.interp QType.interpFn t3 t4)
+    (f3 : QFns QType.interp QType.interpFn t5 t6) (f4 : QFns QType.interp QType.interpFn t7 t8)
+    (f5 : QFns QType.interp QType.interpFn t9 t10)
+    (body : (t1.interp → t2.interp) → (t3.interp → t4.interp) → (t5.interp → t6.interp) →
+      (t7.interp → t8.interp) → (t9.interp → t10.interp) →
+      QFns QType.interp QType.interpFn a b)
+    (x : a.interp)
+    (P : (t1.interp → t2.interp) → (t3.interp → t4.interp) → (t5.interp → t6.interp) →
+         (t7.interp → t8.interp) → (t9.interp → t10.interp) → b.interp → Prop)
+    (h : ∀ g1 g2 g3 g4 g5, P g1 g2 g3 g4 g5 ((body g1 g2 g3 g4 g5).interp x)) :
+    P f1.interp f2.interp f3.interp f4.interp f5.interp
+      ((bindQFns f1 fun g1 => bindQFns f2 fun g2 => bindQFns f3 fun g3 =>
+        bindQFns f4 fun g4 => bindQFns f5 fun g5 => body g1 g2 g3 g4 g5).interp x) := by
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  exact h _ _ _ _ _
+
+private theorem bindQFns7_elim {a b t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 : QType}
+    (f1 : QFns QType.interp QType.interpFn t1 t2) (f2 : QFns QType.interp QType.interpFn t3 t4)
+    (f3 : QFns QType.interp QType.interpFn t5 t6) (f4 : QFns QType.interp QType.interpFn t7 t8)
+    (f5 : QFns QType.interp QType.interpFn t9 t10)
+    (f6 : QFns QType.interp QType.interpFn t11 t12)
+    (f7 : QFns QType.interp QType.interpFn t13 t14)
+    (body : (t1.interp → t2.interp) → (t3.interp → t4.interp) → (t5.interp → t6.interp) →
+      (t7.interp → t8.interp) → (t9.interp → t10.interp) → (t11.interp → t12.interp) →
+      (t13.interp → t14.interp) → QFns QType.interp QType.interpFn a b)
+    (x : a.interp)
+    (P : (t9.interp → t10.interp) → (t11.interp → t12.interp) → b.interp → Prop)
+    (h : ∀ g1 g2 g3 g4 g5 g6 g7, P g5 g6 ((body g1 g2 g3 g4 g5 g6 g7).interp x)) :
+    P f5.interp f6.interp
+      ((bindQFns f1 fun g1 => bindQFns f2 fun g2 => bindQFns f3 fun g3 =>
+        bindQFns f4 fun g4 => bindQFns f5 fun g5 => bindQFns f6 fun g6 =>
+        bindQFns f7 fun g7 => body g1 g2 g3 g4 g5 g6 g7).interp x) := by
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp]
+  exact h _ _ _ _ _ _ _
+
 /-- **2-Macro Mailbox SRAM Wrapper Transparency (`qCramAxiSoc_projMboxCmds_transparent`):**
 Whenever `socIn.mboxSram.cmBist = 0#1 ∧ socIn.mboxSram.cmAtpg = 0#1`, projecting `mbox` commands
 from `(qCramAxiSoc.stepFn socSt socIn).2.{mboxRam0, mboxRam1}` recovers `mboxInternalCmds`
@@ -314,19 +360,28 @@ theorem qCramAxiSoc_projMboxCmds_transparent
         ramOutRdData ((qRam1024x32Unmasked.step QType.interp QType.interpFn).interp
           (qget(socSt.mboxSram0), ram0In)).2 := by
     dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, socIn0, ram0In, ram1In,
-      mkMboxRamIn, mboxInternalCmds, mboxInternalCmdsFrom, csrBusCoreFromAd1Out,
+      mkMboxRamIn, mboxInternalCmds, csrBusCoreFromAd1Out,
       socOutMboxRam0, socOutMboxRam1, socOutMboxRDat]
-    repeat rw [FastWf.bindQFns_interp]
-    generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-    generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
-    generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
-    generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
-    generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
-    generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
-    generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
+    refine bindQFns7_elim _ _ _ _ _ _ _ _ _
+      (fun (ramFn : (QType.pair (RamObsState geom1024x32.dataW) (RamIn geom1024x32)).interp →
+              (QType.pair (RamObsState geom1024x32.dataW) (RamOut geom1024x32)).interp)
+           (brFn : CsrBridgeStepIn.qtype.interp → CsrBridgeStepOut.qtype.interp)
+           (r : (QType.pair CramAxiSocState CramAxiSocOut).interp) =>
+      let csrTxn := qget((brFn (rst, qget(socSt.csrSubsys.bridge),
+        csrBusCoreFromAd1Out (adapterCombOut (.var qget(socSt.adapter1))).interp, 0#32, ())) .txn)
+      let cmds := mboxInternalCmdsFrom csrTxn qget(socSt.csrSubsys.mailbox.mailbox)
+        qget(socSt.csrSubsys.mailbox.mbClient) qget(socSt.csrSubsys.mailbox.mailbox.txFifo)
+        qget(socSt.csrSubsys.mailbox.mailbox.rxFifo) extMb
+      let r0In := mkMboxRamIn (cmds ⟨0, by decide⟩) rb0 qa0
+      let r1In := mkMboxRamIn (cmds ⟨1, by decide⟩) rb1 qa1
+      qget(r.2 .mboxRam0) = (ramFn (qget(socSt.mboxSram0), r0In)).2 ∧
+      qget(r.2 .mboxRam1) = (ramFn (qget(socSt.mboxSram1), r1In)).2 ∧
+      qget(r.2 .mboxRDat) = ramOutRdData (ramFn (qget(socSt.mboxSram0), r0In)).2) ?_
+    intro cbFn cbAsyncFn adFn fdFn ramFn brFn csrFn
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, mkMboxRamCmd, ramOutRdData, QExpr.bfalse, QExpr.btrue]
+      mkMboxRamIn, mboxInternalCmdsFrom, csrBusCoreFromAd1Out,
+      mkMboxRamCmd, ramOutRdData, QExpr.bfalse, QExpr.btrue]
     simp only [bv1_ne_11, bv1_and_assoc]
     exact ⟨rfl, rfl, rfl⟩
   have h0 := projRamCmdUnmasked_qRam1024x32Unmasked qget(socSt.mboxSram0) ram0In rfl rfl
@@ -343,7 +398,6 @@ theorem qCramAxiSoc_projMboxCmds_transparent
   · change ramOutRdData (socOutMboxRam1 socOut0) = qa1; rw [hRam1Eq]; exact h1.2
   · change socOutMboxRDat socOut0 = qa0; rw [hRDatEq]; exact h0.2
 
-set_option maxRecDepth 200000 in
 /-- `testSe` only gates state updates in `qBaochip1xSiliconWrap`, so the combinational output
 bundle always equals `(baochip1xCoreStepFn ...).2` for arbitrary `ticks` and `testSe`. -/
 theorem qBaochip1xSiliconWrap_out_eq
@@ -351,11 +405,18 @@ theorem qBaochip1xSiliconWrap_out_eq
     (qBaochip1xSiliconWrap.stepFn st wInp).2 =
       ((baochip1xCoreStepFn QType.interp QType.interpFn).interp
         (st, (qget(wInp.ticks), qget(wInp.func)))).2 := by
+  have hB : ∀ {a b t1 t2 : QType} (f : QFns QType.interp QType.interpFn t1 t2)
+      (body : (t1.interp → t2.interp) → QFns QType.interp QType.interpFn a b)
+      (x : a.interp) (P : (t1.interp → t2.interp) → b.interp → Prop),
+      (∀ g, P g ((body g).interp x)) → P f.interp ((bindQFns f body).interp x) := by
+    intro _ _ _ _ f body x P h; rw [FastWf.bindQFns_interp]; exact h _
   dsimp only [QSeqModule.stepFn, qBaochip1xSiliconWrap, mkSeq]
-  rw [FastWf.bindQFns_interp]
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt]
+  refine hB _ _ _ (fun (f : (QType.pair Baochip1xState
+      (QType.pair ClockTicks5.qtype Baochip1xIn)).interp →
+      (QType.pair Baochip1xState Baochip1xOut).interp)
+    (r : (QType.pair Baochip1xState Baochip1xOut).interp) =>
+    r.2 = (f (st, (qget(wInp.ticks), qget(wInp.func)))).2) fun f => rfl
 
-set_option maxRecDepth 200000 in
 /-- **All-18-Wrapper Whole-Chip Command Transparency (`projChipRams18Cmd_transparent`):**
 For ANY clock-tick vector `wInp.ticks` and ANY `wInp.testSe`, whenever `cmBist = 0#1 ∧
 cmAtpg = 0#1` on BOTH `cacheSramExt` and `mboxSramExt`, projecting all `18` commands from
@@ -388,17 +449,9 @@ theorem projChipRams18Cmd_transparent
     ⟨mAclk, mTrm, mBist, mAtpg, rb0Clk, rb0Clkb, rb0, rb1, qa0, qa1, ⟨⟩⟩, ⟨⟩⟩
   dsimp only [QPath.get, QType.structGetAt] at hCacheBist hCacheAtpg hMboxBist hMboxAtpg
   subst hCacheBist; subst hCacheAtpg; subst hMboxBist; subst hMboxAtpg
-  match icBankQa, icTagQa, dcTagQa, dcDataQa with
-  | .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
-    .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
-    .cons g0 (.cons g1 (.cons g2 (.cons g3 .nil))),
-    .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) =>
   let sExt0 : VexCacheSramExtIn.qtype.interp :=
     (aclk, sramTrm, 0#1, 0#1, icBankRbif, icTagRbif, dcTagRbif, dcDataRbif,
-     QVec.cons b0 (QVec.cons b1 (QVec.cons b2 (QVec.cons b3 QVec.nil))),
-     QVec.cons t0 (QVec.cons t1 (QVec.cons t2 (QVec.cons t3 QVec.nil))),
-     QVec.cons g0 (QVec.cons g1 (QVec.cons g2 (QVec.cons g3 QVec.nil))),
-     QVec.cons d0 (QVec.cons d1 (QVec.cons d2 (QVec.cons d3 QVec.nil))), ())
+     icBankQa, icTagQa, dcTagQa, dcDataQa, ())
   let mExt0 : MboxSramExtIn.qtype.interp :=
     (mAclk, mTrm, 0#1, 0#1, rb0Clk, rb0Clkb, rb0, rb1, qa0, qa1, ())
   let inp0 : Baochip1xIn.interp :=
@@ -418,22 +471,36 @@ theorem projChipRams18Cmd_transparent
       baochip1xOutMboxRam1 out = socOutMboxRam1 socOut0 ∧
       qget(out.mboxRDat) = socOutMboxRDat socOut0 := by
     rw [qBaochip1xSiliconWrap_out_eq]
-    dsimp only [baochip1xCoreStepFn,
-      baochip1xOutCacheSrams, baochip1xOutMboxRam0, baochip1xOutMboxRam1,
-      socOutMboxRam0, socOutMboxRam1, socOutMboxRDat,
+    dsimp only [baochip1xCoreStepFn, baochip1xOutCacheSrams, baochip1xOutMboxRam0,
+      baochip1xOutMboxRam1, socOutMboxRam0, socOutMboxRam1, socOutMboxRDat,
       vexOutSramCmd, vexOut0, socOut0, vexInOfBaochip1x, socIn0, socInOfBaochip1x,
-      combEval, evalQFns, QSeqModule.stepFn, st0, wInp0, inp0, sExt0, mExt0]
-    rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-        FastWf.bindQFns_interp, FastWf.bindQFns_interp]
-    generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
-    generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
-    generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
-    generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-    generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
+      combEval, evalQFns, QSeqModule.stepFn, st0, wInp0]
+    refine bindQFns5_elim _ _ _ _ _ _ _
+      (fun (gAxi : DbusAxi.DbusAxiState.interp → DbusAxi.DbusAxiOut.interp)
+           (gDbg : Debug.DebugAclkState.interp → Debug.DebugAclkMooreOut.interp)
+           (gSoc : (QType.pair CramAxiSocState CramAxiSocIn).interp →
+             (QType.pair CramAxiSocState CramAxiSocOut).interp)
+           (gVex : (QType.pair Core.VexCoreState Core.VexCoreIn).interp →
+             (QType.pair Core.VexCoreState Core.VexCoreOut).interp)
+           (gSram : VexCacheSramsStepIn.interp → VexCacheSramsStepOut.interp)
+           (r : (QType.pair Baochip1xState Baochip1xOut).interp) =>
+      let socIn := mkSocInFromMoore qget(vexSt.cpuAclk) (gAxi qget(vexSt.cpuAclk.dbusAxi))
+        (gDbg qget(vexSt.debugAclk)) tks inp0
+      let socO := (gSoc (socSt, socIn)).2
+      let vexO := (gVex (vexSt, mkVexInFromSocOut tks inp0 sExt0 socO)).2
+      baochip1xOutCacheSrams r.2 =
+        qget((gSram (qget(tks.aclkNeg), sramSt, vexOutSramCmd vexO, sExt0, ())) .out) ∧
+      qget(r.2 .mboxRam0) = qget(socO.mboxRam0) ∧
+      qget(r.2 .mboxRam1) = qget(socO.mboxRam1) ∧
+      qget(r.2 .mboxRDat) = qget(socO.mboxRDat)) ?_
+    intro gAxi gDbg gSoc gVex gSram
+    revert icBankQa icTagQa dcTagQa dcDataQa
+    refine qvec4_forall fun _ _ _ _ => qvec4_forall fun _ _ _ _ =>
+      qvec4_forall fun _ _ _ _ => qvec4_forall fun _ _ _ _ => ?_
     dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
-      QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut, QVec.getD, QVec.replicate,
-      QVec.modify]
+      QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut, vexOutSramCmd,
+      baochip1xOutCacheSrams, QVec.getD, QVec.replicate, QVec.modify]
     exact ⟨rfl, rfl, rfl, rfl⟩
   have hCache := qStepVexCacheSrams_projCmds_transparent qget(tks.aclkNeg) sramSt vexOut0 sExt0
     rfl rfl

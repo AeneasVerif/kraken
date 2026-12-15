@@ -32,7 +32,6 @@ ZERO `Kraken.*` or compiler types in the exported theorem statements:
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -152,6 +151,51 @@ private theorem decodePc_in248_sa
             (hRel.pcEq ▸ pcInImage_of_eventually_ne_core hev
               (hRel.pcEq ▸ int64_zeroExtend_ne_of_ne32 hNe))
 
+private theorem offset_ne4_sa {baseAddr : BitVec 32}
+    (hM2 : InM2Aperture baseAddr sumArrayPadded.size)
+    {a : Nat} (hlt : a < 248) (h0 : a ≠ 0) (h4 : a ≠ 4) (h84 : a ≠ 84) (h88 : a ≠ 88) :
+    let p := baseAddr + BitVec.ofNat 32 a
+    p ≠ baseAddr ∧ p ≠ baseAddr + 4#32 ∧ p ≠ baseAddr + 84#32 ∧ p ≠ baseAddr + 88#32 :=
+  ⟨offset_ne_zero_sa hM2 hlt h0,
+   offset_ne_sa hM2 hlt (by decide) h4,
+   offset_ne_sa hM2 hlt (by decide) h84,
+   offset_ne_sa hM2 hlt (by decide) h88⟩
+
+private theorem spRa_of_body_pc {baseAddr pc : BitVec 32} {P0 P1 P2 : Prop}
+    (hne : pc ≠ baseAddr ∧ pc ≠ baseAddr + 4#32 ∧ pc ≠ baseAddr + 84#32 ∧ pc ≠ baseAddr + 88#32)
+    (h2 : P2) :
+    ((pc = baseAddr ∨ pc = baseAddr + 88#32) → P0) ∧
+    ((pc = baseAddr + 4#32 ∨ pc = baseAddr + 84#32) → P1) ∧
+    (pc ≠ baseAddr → pc ≠ baseAddr + 4#32 → pc ≠ baseAddr + 84#32 → pc ≠ baseAddr + 88#32 →
+      P2) :=
+  ⟨fun h => h.elim (absurd · hne.1) (absurd · hne.2.2.2),
+   fun h => h.elim (absurd · hne.2.1) (absurd · hne.2.2.1),
+   fun _ _ _ _ => h2⟩
+
+private theorem btfn_step_of_pc_eq {baseAddr pc inst : BitVec 32} {codeMem : PhysMem}
+    (hImg : PhysMemHasBytes codeMem baseAddr sumArrayPadded)
+    (hM2P : InM2Aperture baseAddr sumArrayPadded.size) (hBase4 : baseAddr.toNat % 4 = 0)
+    (hAl : pc.extractLsb' 0 2 = 0#2) (hRange : AddrInRange baseAddr 248 pc)
+    (hFetch : codeMem.readWord32 pc = inst) {k : Nat} (hk : k < 61)
+    (hPcK : pc = baseAddr + BitVec.ofNat 32 (4 * k)) :
+    btfnPredNextPc pc inst = baseAddr + BitVec.ofNat 32 (4 * (k + 1)) := by
+  obtain ⟨hi, hPc, hW⟩ := readWord32_sumArrayWord hImg hM2P hBase4 hAl hRange
+  have hiK : (pc.toNat - baseAddr.toNat) / 4 = k := by
+    have := (offset_eq_iff_sa hM2P (by omega) (by omega)).mp (hPc.symm.trans hPcK); omega
+  rw [hPc, ← hFetch, hW, hiK]
+  exact (btfn_sumArray_closed (i := k) (by omega) hM2P).1 (by omega)
+
+private theorem sumArrayWord_of_pc_eq {baseAddr pc : BitVec 32} {codeMem : PhysMem}
+    (hImg : PhysMemHasBytes codeMem baseAddr sumArrayPadded)
+    (hM2P : InM2Aperture baseAddr sumArrayPadded.size) (hBase4 : baseAddr.toNat % 4 = 0)
+    (hAl : pc.extractLsb' 0 2 = 0#2) (hRange : AddrInRange baseAddr 248 pc)
+    {k : Nat} (hk : k < 62) (hPcK : pc = baseAddr + BitVec.ofNat 32 (4 * k)) :
+    codeMem.readWord32 pc = sumArrayWord k := by
+  obtain ⟨hi, hPc, hW⟩ := readWord32_sumArrayWord hImg hM2P hBase4 hAl hRange
+  have hiK : (pc.toNat - baseAddr.toNat) / 4 = k := by
+    have := (offset_eq_iff_sa hM2P (by omega) (by omega)).mp (hPc.symm.trans hPcK); omega
+  rw [hW, hiK]
+
 private theorem sumArray32_preserve_spRa
     {baseAddr ra sp0 : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState} {g g' : PipeGhost}
@@ -230,23 +274,15 @@ private theorem sumArray32_preserve_spRa
         have hMemNew : g'.archMem0.readWord32 (sp0 - 12#32) = ra := by
           rw [hM, ← hSp12Eq, ← hSpOld, hMem52, hRaOld]
         rw [hP, hNpc8]
-        refine ⟨fun h => by
-            exfalso; rcases h with ha | hb
-            · exact offset_ne_zero_sa hM2P (a := 8) (by decide) (by decide) ha
-            · exact offset_ne_sa hM2P (a := 8) (b := 88) (by decide) (by decide) (by decide) hb,
-          fun h => by
-            exfalso; rcases h with ha | hb
-            · exact offset_ne_sa hM2P (a := 8) (b := 4) (by decide) (by decide) (by decide) ha
-            · exact offset_ne_sa hM2P (a := 8) (b := 84) (by decide) (by decide) (by decide) hb,
-          fun _ _ _ _ => ⟨hSpNew, hMemNew⟩⟩
+        exact spRa_of_body_pc (offset_ne4_sa hM2P (a := 8)
+          (by decide) (by decide) (by decide) (by decide) (by decide)) ⟨hSpNew, hMemNew⟩
       · by_cases h20 : iw = 20
         · have hW80 : w.pc = baseAddr + 80#32 := by simpa [iw, h20] using hPcW
           have hAbs80 : absPc s.1 = baseAddr + 80#32 := hAbs0.trans hW80
+          have hNe80 := offset_ne4_sa hM2P (a := 80)
+            (by decide) (by decide) (by decide) (by decide) (by decide)
           obtain ⟨hSpOld, hMemOld⟩ := hExt.2.2.2.2.2.2
-            (hAbs80 ▸ offset_ne_zero_sa hM2P (a := 80) (by decide) (by decide))
-            (hAbs80 ▸ offset_ne_sa hM2P (a := 80) (b := 4) (by decide) (by decide) (by decide))
-            (hAbs80 ▸ offset_ne_sa hM2P (a := 80) (b := 84) (by decide) (by decide) (by decide))
-            (hAbs80 ▸ offset_ne_sa hM2P (a := 80) (b := 88) (by decide) (by decide) (by decide))
+            (hAbs80 ▸ hNe80.1) (hAbs80 ▸ hNe80.2.1) (hAbs80 ▸ hNe80.2.2.1) (hAbs80 ▸ hNe80.2.2.2)
           have hEx20 : InstExecMatchesDatapath (baseAddr + BitVec.ofNat 32 (4 * iw)) 0x03412083#32
               g.archReg0 g.archMem0 w.rd w.wbData w.nextPc (w.applyMem g.archMem0) := by
             rw [← sumArrayWord_20, ← h20]; exact hEx
@@ -302,13 +338,12 @@ private theorem sumArray32_preserve_spRa
               have hNpcRa := exec_word22_nextPc (by rw [hRaOld]; exact hRa4) hEx22
               rw [hRaOld] at hNpcRa; exact hNe' (hP.trans hNpcRa)
             · have hAbsW : absPc s.1 = baseAddr + BitVec.ofNat 32 (4 * iw) := hAbs0.trans hPcW
+              have hBndW : 4 * iw < 248 ∧ 4 * iw ≠ 0 ∧ 4 * iw ≠ 4 ∧ 4 * iw ≠ 84 ∧ 4 * iw ≠ 88 := by
+                omega
+              have hNeW := offset_ne4_sa hM2P hBndW.1 hBndW.2.1 hBndW.2.2.1 hBndW.2.2.2.1
+                hBndW.2.2.2.2
               obtain ⟨hSpOld, hMemOld⟩ := hExt.2.2.2.2.2.2
-                (hAbsW ▸ offset_ne_zero_sa hM2P (a := 4 * iw) (by omega) (by omega))
-                (hAbsW ▸ offset_ne_sa hM2P (a := 4 * iw) (b := 4) (by omega) (by decide) (by omega))
-                (hAbsW ▸ offset_ne_sa hM2P (a := 4 * iw) (b := 84)
-                  (by omega) (by decide) (by omega))
-                (hAbsW ▸ offset_ne_sa hM2P (a := 4 * iw) (b := 88)
-                  (by omega) (by decide) (by omega))
+                (hAbsW ▸ hNeW.1) (hAbsW ▸ hNeW.2.1) (hAbsW ▸ hNeW.2.2.1) (hAbsW ▸ hNeW.2.2.2)
               obtain ⟨hRdNe2, hMem52⟩ := exec_body_preserves_sp_and_raSlot hiW h0 h1 h21
                 (by rw [hSpOld]; exact hSp64Mod4) hEx
               have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 - 64#32 := by
@@ -322,35 +357,21 @@ private theorem sumArray32_preserve_spRa
                 have hBt := btfn_sumArray_closed hiW hM2P
                 by_cases h18 : iw = 18
                 · rcases hNp.2.1 h18 with h76 | h92
-                  · rw [h76]; refine ⟨offset_ne_zero_sa hM2P (a := 76) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 76) (b := 4) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 76) (b := 84) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 76) (b := 88) (by decide) (by decide) (by decide)⟩
-                  · rw [h92]; refine ⟨offset_ne_zero_sa hM2P (a := 92) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 92) (b := 4) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 92) (b := 84) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 92) (b := 88) (by decide) (by decide) (by decide)⟩
+                  · rw [h76]; exact offset_ne4_sa hM2P (a := 76)
+                      (by decide) (by decide) (by decide) (by decide) (by decide)
+                  · rw [h92]; exact offset_ne4_sa hM2P (a := 92)
+                      (by decide) (by decide) (by decide) (by decide) (by decide)
                 · rw [hNp.1 h18]
                   by_cases h61 : iw = 61
-                  · rw [hBt.2.1 h61]
-                    refine ⟨offset_ne_zero_sa hM2P (a := 52) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 52) (b := 4) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 52) (b := 84) (by decide) (by decide) (by decide),
-                      offset_ne_sa hM2P (a := 52) (b := 88) (by decide) (by decide) (by decide)⟩
+                  · rw [hBt.2.1 h61]; exact offset_ne4_sa hM2P (a := 52)
+                      (by decide) (by decide) (by decide) (by decide) (by decide)
                   · rw [hBt.1 (by omega)]
-                    refine ⟨offset_ne_zero_sa hM2P (a := 4 * (iw + 1)) (by omega) (by omega),
-                      offset_ne_sa hM2P (a := 4 * (iw + 1)) (b := 4)
-                        (by omega) (by decide) (by omega),
-                      offset_ne_sa hM2P (a := 4 * (iw + 1)) (b := 84)
-                        (by omega) (by decide) (by omega),
-                      offset_ne_sa hM2P (a := 4 * (iw + 1)) (b := 88)
-                        (by omega) (by decide) (by omega)⟩
+                    have hBndN : 4 * (iw + 1) < 248 ∧ 4 * (iw + 1) ≠ 0 ∧ 4 * (iw + 1) ≠ 4 ∧
+                        4 * (iw + 1) ≠ 84 ∧ 4 * (iw + 1) ≠ 88 := by omega
+                    exact offset_ne4_sa hM2P hBndN.1 hBndN.2.1 hBndN.2.2.1 hBndN.2.2.2.1
+                      hBndN.2.2.2.2
               rw [hP]
-              exact ⟨fun h => h.elim (fun ha => absurd ha hNpcNe.1)
-                  (fun hb => absurd hb hNpcNe.2.2.2),
-                fun h => h.elim (fun ha => absurd ha hNpcNe.2.1)
-                  (fun hb => absurd hb hNpcNe.2.2.1),
-                fun _ _ _ _ => ⟨hSpNew, hMemNew⟩⟩
+              exact spRa_of_body_pc hNpcNe ⟨hSpNew, hMemNew⟩
 
 private def sumArray32GuardPolicy (baseAddr ra sp0 : BitVec 32)
     (ks0 : MachineState 32) (P : MachineState 32 → Prop)
@@ -407,11 +428,16 @@ private def sumArray32GuardPolicy (baseAddr ra sp0 : BitVec 32)
           intro hS2 hHv
           have hW := hDecWord hS2 hHv
           have hAl := hFull.pipe.bareMMode.decodePcAligned
-          obtain ⟨hjLt, hPcJ, hWJ⟩ :=
-            readWord32_sumArrayWord hFull.pipe.codeMemHasImg hM2P hBase4 hAl (hDecIn248 hS2)
-          have hInstJ : qget((icDecode (cpuICache s.1)) .fetchData) =
-              sumArrayWord (((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                baseAddr.toNat) / 4) := hW.2.1.symm.trans hWJ
+          have hSp64Mod4 : (sp0 - 64#32).toNat % 4 = 0 := by
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+              change 64 ≤ sp0.toNat; exact hSpBound))]
+            change (sp0.toNat - 64) % 4 = 0; omega
+          have hDecAt : ∀ k < 62,
+              (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
+                baseAddr + BitVec.ofNat 32 (4 * k) →
+              qget((icDecode (cpuICache s.1)) .fetchData) = sumArrayWord k :=
+            fun k hk hD => hW.2.1.symm.trans
+              (sumArrayWord_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hAl (hDecIn248 hS2) hk hD)
           by_cases hMB : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 ∧
               (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 1#1
           · obtain ⟨m, hMG⟩ := Option.isSome_iff_exists.mp (hFull.pipe.memPresence.mpr hMB.1)
@@ -421,94 +447,42 @@ private def sumArray32GuardPolicy (baseAddr ra sp0 : BitVec 32)
               sumArray_archReg3_sp_of_mem_branchDo1 hFull hSpec hExt hM2P hBase4 hMG hMB.2
             have hSpSt := hSpec m hMG hMB.2
             have hMs := hFull.pipe.stageSpec.memSpec m hMG
-            obtain ⟨hiM, hPcM, hWM⟩ := readWord32_sumArrayWord hFull.pipe.codeMemHasImg hM2P hBase4
-              hMs.pcAligned (hExt.2.1 m hMG)
+            have hSpDec := hSpSt.2 hS2
             rcases hM1822 with h72 | h88
             · have hSp64 := hSpEqs.1 h72
-              have hSp64Mod4 : (g.archReg3 ⟨2, by decide⟩).toNat % 4 = 0 := by
-                rw [hSp64, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-                  change 64 ≤ sp0.toNat; exact hSpBound))]
-                change (sp0.toNat - 64) % 4 = 0; omega
-              have hi18 : (m.pc.toNat - baseAddr.toNat) / 4 = 18 := by
-                have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcM.symm.trans h72)
-                omega
-              have hSpDec := hSpSt.2 hS2
+              have hMBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hMs.pcAligned
+                (hExt.2.1 m hMG) hMs.fetchedCode (k := 18) (by decide) h72
               cases hEG : g.exG with
               | none =>
                 simp only [hEG] at hSpDec
-                have hD76 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 76#32 := by
-                  rw [hSpDec, hPcM, ← hMs.fetchedCode, hWM, hi18]
-                  exact (btfn_sumArray_closed (i := 18) (by decide) hM2P).1 (by decide)
-                have hj19 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 19 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD76)
-                  omega
-                dsimp only; rw [hInstJ, hj19, sumArrayWord_19]
-                exact decAccessOk_spec_lw 0x00c12503#32 12#32 (Or.inl ⟨rfl, rfl⟩) hSp64Mod4
-                  (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
+                dsimp only; rw [hDecAt 19 (by decide) (hSpDec.trans hMBt), sumArrayWord_19]
+                exact decAccessOk_spec_lw 0x00c12503#32 12#32 (Or.inl ⟨rfl, rfl⟩)
+                  (hSp64 ▸ hSp64Mod4) (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
               | some e =>
                 simp only [hEG] at hSpDec
-                have hE76 : e.pc = baseAddr + 76#32 := by
-                  rw [hSpSt.1 e hEG, hPcM, ← hMs.fetchedCode, hWM, hi18]
-                  exact (btfn_sumArray_closed (i := 18) (by decide) hM2P).1 (by decide)
                 have hEs := hFull.pipe.stageSpec.exSpec e hEG
-                obtain ⟨hiE, hPcE, hWE⟩ := readWord32_sumArrayWord hFull.pipe.codeMemHasImg hM2P
-                  hBase4 hEs.pcAligned (hExt.2.2.1 e hEG)
-                have hi19 : (e.pc.toNat - baseAddr.toNat) / 4 = 19 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcE.symm.trans hE76)
-                  omega
-                have hD80 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 80#32 := by
-                  rw [hSpDec, hPcE, ← hEs.fetchedCode, hWE, hi19]
-                  exact (btfn_sumArray_closed (i := 19) (by decide) hM2P).1 (by decide)
-                have hj20 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 20 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD80)
-                  omega
-                dsimp only; rw [hInstJ, hj20, sumArrayWord_20]
+                have hEBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hEs.pcAligned
+                  (hExt.2.2.1 e hEG) hEs.fetchedCode (k := 19) (by decide)
+                  ((hSpSt.1 e hEG).trans hMBt)
+                dsimp only; rw [hDecAt 20 (by decide) (hSpDec.trans hEBt), sumArrayWord_20]
                 exact decAccessOk_spec_lw 0x03412083#32 52#32 (Or.inr (Or.inl ⟨rfl, rfl⟩))
-                  hSp64Mod4 (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
+                  (hSp64 ▸ hSp64Mod4) (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
             · have hSpCur := hSpEqs.2 h88
-              have hSpMod4 : (g.archReg3 ⟨2, by decide⟩).toNat % 4 = 0 := by rw [hSpCur]; omega
-              have hi22 : (m.pc.toNat - baseAddr.toNat) / 4 = 22 := by
-                have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcM.symm.trans h88)
-                omega
-              have hSpDec := hSpSt.2 hS2
+              have hMBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hMs.pcAligned
+                (hExt.2.1 m hMG) hMs.fetchedCode (k := 22) (by decide) h88
               cases hEG : g.exG with
               | none =>
                 simp only [hEG] at hSpDec
-                have hD92 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 92#32 := by
-                  rw [hSpDec, hPcM, ← hMs.fetchedCode, hWM, hi22]
-                  exact (btfn_sumArray_closed (i := 22) (by decide) hM2P).1 (by decide)
-                have hj23 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 23 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD92)
-                  omega
-                dsimp only; rw [hInstJ, hj23, sumArrayWord_23]
-                exact decAccessOk_spec_lw 0x00812283#32 8#32 (Or.inr (Or.inr ⟨rfl, rfl⟩)) hSpMod4
-                  (by rw [hSpCur]; exact hSp8M2)
+                dsimp only; rw [hDecAt 23 (by decide) (hSpDec.trans hMBt), sumArrayWord_23]
+                exact decAccessOk_spec_lw 0x00812283#32 8#32 (Or.inr (Or.inr ⟨rfl, rfl⟩))
+                  (by rw [hSpCur]; omega) (by rw [hSpCur]; exact hSp8M2)
               | some e =>
                 simp only [hEG] at hSpDec
-                have hE92 : e.pc = baseAddr + 92#32 := by
-                  rw [hSpSt.1 e hEG, hPcM, ← hMs.fetchedCode, hWM, hi22]
-                  exact (btfn_sumArray_closed (i := 22) (by decide) hM2P).1 (by decide)
                 have hEs := hFull.pipe.stageSpec.exSpec e hEG
-                obtain ⟨hiE, hPcE, hWE⟩ := readWord32_sumArrayWord hFull.pipe.codeMemHasImg hM2P
-                  hBase4 hEs.pcAligned (hExt.2.2.1 e hEG)
-                have hi23 : (e.pc.toNat - baseAddr.toNat) / 4 = 23 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcE.symm.trans hE92)
-                  omega
-                have hD96 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 96#32 := by
-                  rw [hSpDec, hPcE, ← hEs.fetchedCode, hWE, hi23]
-                  exact (btfn_sumArray_closed (i := 23) (by decide) hM2P).1 (by decide)
-                have hj24 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 24 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD96)
-                  omega
-                dsimp only; rw [hInstJ, hj24, sumArrayWord_24]
+                have hEBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hEs.pcAligned
+                  (hExt.2.2.1 e hEG) hEs.fetchedCode (k := 23) (by decide)
+                  ((hSpSt.1 e hEG).trans hMBt)
+                dsimp only; rw [hDecAt 24 (by decide) (hSpDec.trans hEBt), sumArrayWord_24]
                 exact decAccessOk_spec_addi2 _ _
           · have hNonSpec : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 →
                 (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 0#1 :=
@@ -524,44 +498,19 @@ private def sumArray32GuardPolicy (baseAddr ra sp0 : BitVec 32)
                 sumArray_archReg3_sp_of_ex_18_or_22 hFull hExt hM2P hBase4 hEG hNonSpec
               have hDecBt := hFull.pipe.stageSpec.pcChain.exToDec e hEG hMB
               have hEs := hFull.pipe.stageSpec.exSpec e hEG
-              obtain ⟨hiE, hPcE, hWE⟩ := readWord32_sumArrayWord hFull.pipe.codeMemHasImg hM2P
-                hBase4 hEs.pcAligned (hExt.2.2.1 e hEG)
               rcases hE1822 with h72 | h88
               · have hSp64 := hSpEqs.1 h72
-                have hSp64Mod4 : (g.archReg3 ⟨2, by decide⟩).toNat % 4 = 0 := by
-                  rw [hSp64, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-                    change 64 ≤ sp0.toNat; exact hSpBound))]
-                  change (sp0.toNat - 64) % 4 = 0; omega
-                have hi18 : (e.pc.toNat - baseAddr.toNat) / 4 = 18 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcE.symm.trans h72)
-                  omega
-                have hD76 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 76#32 := by
-                  rw [hDecBt, hPcE, ← hEs.fetchedCode, hWE, hi18]
-                  exact (btfn_sumArray_closed (i := 18) (by decide) hM2P).1 (by decide)
-                have hj19 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 19 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD76)
-                  omega
-                dsimp only; rw [hInstJ, hj19, sumArrayWord_19]
-                exact decAccessOk_spec_lw 0x00c12503#32 12#32 (Or.inl ⟨rfl, rfl⟩) hSp64Mod4
-                  (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
+                have hEBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hEs.pcAligned
+                  (hExt.2.2.1 e hEG) hEs.fetchedCode (k := 18) (by decide) h72
+                dsimp only; rw [hDecAt 19 (by decide) (hDecBt.trans hEBt), sumArrayWord_19]
+                exact decAccessOk_spec_lw 0x00c12503#32 12#32 (Or.inl ⟨rfl, rfl⟩)
+                  (hSp64 ▸ hSp64Mod4) (by rw [hSp64]; exact hStackM2.offset_inM2 (by decide))
               · have hSpCur := hSpEqs.2 h88
-                have hSpMod4 : (g.archReg3 ⟨2, by decide⟩).toNat % 4 = 0 := by rw [hSpCur]; omega
-                have hi22 : (e.pc.toNat - baseAddr.toNat) / 4 = 22 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcE.symm.trans h88)
-                  omega
-                have hD92 : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc =
-                    baseAddr + 92#32 := by
-                  rw [hDecBt, hPcE, ← hEs.fetchedCode, hWE, hi22]
-                  exact (btfn_sumArray_closed (i := 22) (by decide) hM2P).1 (by decide)
-                have hj23 : ((Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc.toNat -
-                    baseAddr.toNat) / 4 = 23 := by
-                  have := (offset_eq_iff_sa hM2P (by omega) (by decide)).mp (hPcJ.symm.trans hD92)
-                  omega
-                dsimp only; rw [hInstJ, hj23, sumArrayWord_23]
-                exact decAccessOk_spec_lw 0x00812283#32 8#32 (Or.inr (Or.inr ⟨rfl, rfl⟩)) hSpMod4
-                  (by rw [hSpCur]; exact hSp8M2)
+                have hEBt := btfn_step_of_pc_eq hFull.pipe.codeMemHasImg hM2P hBase4 hEs.pcAligned
+                  (hExt.2.2.1 e hEG) hEs.fetchedCode (k := 22) (by decide) h88
+                dsimp only; rw [hDecAt 23 (by decide) (hDecBt.trans hEBt), sumArrayWord_23]
+                exact decAccessOk_spec_lw 0x00812283#32 8#32 (Or.inr (Or.inr ⟨rfl, rfl⟩))
+                  (by rw [hSpCur]; omega) (by rw [hSpCur]; exact hSp8M2)
             · exact decAccessOk_of_nonSpec_lookahead hFull hM2Img hRaOut hRel hDom hev hNonSpec
                 (by simpa [sumArray32Bytes_size] using hExt.1)
                 (by simpa [sumArray32Bytes_size] using hExt.2.1)
