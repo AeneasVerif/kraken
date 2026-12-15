@@ -128,10 +128,12 @@ def main() -> int:
         print(f"ERROR: upstream include dir not found: {inc_dir}", file=sys.stderr)
         return 2
 
-    types_src = (root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Types.lean").read_text()
+    types_src = (
+        root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Src" / "Header.lean"
+    ).read_text()
     m = re.search(r'cpp0_header!\s+"bssl_tls13\.hpp"\s+"(.*?)\n"\n', types_src, re.S)
     if not m:
-        print("ERROR: failed to extract bssl_tls13.hpp from Types.lean", file=sys.stderr)
+        print("ERROR: failed to extract bssl_tls13.hpp from Src/Header.lean", file=sys.stderr)
         return 2
     hdr_body = m.group(1)
 
