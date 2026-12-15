@@ -94,15 +94,23 @@ public theorem Spec6At.ofAllAddrs {Γ : Env} {M : Module} {fn : Fn}
         m (fun r m' => Post bs1 bs2 n (hsig.2 ▸ r).1 m') (fun _ _ _ _ => False)) :
     Spec6At Γ M fn Pre Post := by
   refine ⟨hsig, fun bs1 bs2 n hPre hfit => ?_⟩
-  have h0 : p1.toNat + bs1.length < 2 ^ 64 := by change 0 + bs1.length < 2 ^ 64; omega
+  have h0 : p1.toNat + bs1.length < 2 ^ 64 := by
+    change 0 + bs1.length < 2 ^ 64
+    rw [Nat.zero_add]
+    exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ bs2.length) (Nat.le_add_right _ n))
+      hfit
+  have h12 : bs1.length + bs2.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ n) hfit
   have h1 : (p2 bs1.length).toNat + bs2.length < 2 ^ 64 := by
-    rw [p2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [p2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h12)]
+    exact h12
   have h2 : (po bs1.length bs2.length).toNat + n < 2 ^ 64 := by
-    rw [po, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [po, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h12]
+    exact hfit
   exact hwp bs1 bs2 n p1 (p2 bs1.length) (po bs1.length bs2.length)
     ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)
     hPre (haddr bs1.length bs2.length n hfit) h0 h1 h2
-    (by simpa [p1] using layout_sep bs1 bs2 n (by omega))
+    (by simpa [p1] using layout_sep bs1 bs2 n (Nat.le_of_lt hfit))
 
 /-! ## 2. `VM.runSafe` Helpers & Native `RB64S` `compile` Soundness -/
 
@@ -113,32 +121,32 @@ public theorem runSafe_irrel {P : Prog} {s : VM.State}
     VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h2 :=
   congrArg (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount) (Subsingleton.elim h1 h2)
 
-private theorem runSafeIn_mem_size {P : Prog} :
-    ∀ {n : Nat} {s : VM.State} (_hn : VM.SafeHaltsIn P n s) (h : VM.SafeHalts P s),
-      (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h).2.size = s.mem.size
-  | 0, s, .zero hs hdone, h => by
+private theorem runSafeIn_mem_size {P : Prog} {n : Nat} {s : VM.State}
+    (hn : VM.SafeHaltsIn P n s) (h : VM.SafeHalts P s) :
+    (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h).2.size = s.mem.size := by
+  induction hn with
+  | zero hs hdone =>
     obtain ⟨rs, mem, hd⟩ := hdone
-    have hstep := VM.stepSafe_mem_size P s hs
-    have hd' : VM.stepSafe P ⟨s.pc, s.hi, s.mem, s.stk, s.retCount⟩ h.safeStep =
-        .done rs mem := by
+    have hstep := VM.stepSafe_mem_size P _ hs
+    have hd' : VM.stepSafe P _ h.safeStep = .done rs mem := by
       simpa [Subsingleton.elim h.safeStep hs] using hd
     rw [hd] at hstep
     rw [VM.runSafe_eq_slow, VM.runSafeSlow]; split
     · next rs1 mem1 heq => cases heq.symm.trans hd'; exact hstep
     · next pc1 hi1 mem1 stk1 rc1 heq => cases heq.symm.trans hd'
-  | n + 1, s, .succ hs hnext, h => by
+  | succ hs _ ih =>
     rw [VM.runSafe_eq_slow, VM.runSafeSlow]; split
     · next rs1 mem1 heq =>
-      have hsz := VM.stepSafe_mem_size P s h.safeStep
+      have hsz := VM.stepSafe_mem_size P _ h.safeStep
       rw [heq] at hsz; exact hsz
     · next pc1 hi1 mem1 stk1 rc1 heq =>
-      have hs' : VM.stepSafe P s hs = .next ⟨pc1, hi1, mem1, stk1, rc1⟩ := by
+      have hs' : VM.stepSafe P _ hs = .next ⟨pc1, hi1, mem1, stk1, rc1⟩ := by
         simpa [Subsingleton.elim h.safeStep hs] using heq
-      have hszStep := VM.stepSafe_mem_size P s hs
+      have hszStep := VM.stepSafe_mem_size P _ hs
       rw [hs'] at hszStep
-      have ih := runSafeIn_mem_size (hnext _ hs') (h.next heq)
+      have hih := ih _ hs' (h.next heq)
       rw [← VM.runSafe_eq_slow (lo := ())]
-      exact ih.trans hszStep
+      exact hih.trans hszStep
 
 /-- Fuel-free `VM.runSafe` preserves linear memory `ByteArray.size`. -/
 public theorem runSafe_mem_size {P : Prog} {s : VM.State} (h : VM.SafeHalts P s) :
@@ -429,6 +437,28 @@ private theorem encTup_ret_i64 {rs : List Ty} (h : rs = [i64]) (r : Tup Val rs) 
 private theorem entry_u64_ofBitVec_toBitVec (x : BitVec 64) :
     (UInt64.ofBitVec x).toBitVec = x := rfl
 
+/-- Lift any `VerifiedModProp M P` witness into `VerifiedProg M P fn Pre Post` (`<= std3`). -/
+public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    (hm : VerifiedModProp M P) : VerifiedProg M P fn Pre Post where
+  wf := hm.wf
+  closed := hm.closed
+  noStackAlloc := hm.noStackAlloc
+  fnSpec := hm.fnSpec
+  compileSound := hm.compileSound
+  avmSpec := by
+    intro bs1 bs2 n hPre hfit64
+    have hwp := hspec.wp bs1 bs2 n hPre hfit64
+    haveI := hm.noStackAlloc
+    obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
+    have hAVM := hm.compileSound hfn hrun
+    rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
+    obtain ⟨steps, hrunAVM⟩ := hAVM
+    exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
+
 /-- Build a `VerifiedProg` witness from `ModuleOk`, `Spec6At`, and `compile M = .ok P`. -/
 public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
     {Pre : List UInt8 → List UInt8 → Nat → Prop}
@@ -436,21 +466,7 @@ public theorem VerifiedProg.ofSpec {Γ : Env} {M : Module} {fn : Fn}
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : compile M = .ok P) : VerifiedProg M P fn Pre Post :=
-  let hm := VerifiedModProp.ofCompile hc
-  { wf := hm.wf
-    closed := hm.closed
-    noStackAlloc := hm.noStackAlloc
-    fnSpec := hm.fnSpec
-    compileSound := hm.compileSound
-    avmSpec := by
-      intro bs1 bs2 n hPre hfit64
-      haveI := hm.noStackAlloc
-      have hwp := hspec.wp bs1 bs2 n hPre hfit64
-      obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
-      have hAVM := hm.compileSound hfn hrun
-      rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
-      obtain ⟨steps, hrunAVM⟩ := hAVM
-      exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩ }
+  VerifiedProg.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofCompile hc)
 
 private theorem verifiedProg_core {M : Module} {P : Prog} {fn : Fn}
     {Pre : List UInt8 → List UInt8 → Nat → Prop}
@@ -470,10 +486,10 @@ private theorem verifiedProg_core {M : Module} {P : Prog} {fn : Fn}
       ∃ (rc : UInt64) (m' : Mem 64),
         res.1 = [rc] ∧ MemRefines res.2 m' ∧
         Post bs1.data.toList bs2.data.toList n rc.toBitVec m' := by
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
   have hl1 : bs1.data.toList.length = bs1.size := Array.length_toList
   have hl2 : bs2.data.toList.length = bs2.size := Array.length_toList
-  have hfit64 : bs1.data.toList.length + bs2.data.toList.length + n < 2 ^ 64 := by omega
+  have hfit64 : bs1.data.toList.length + bs2.data.toList.length + n < 2 ^ 64 := by
+    rw [hl1, hl2]; exact Nat.lt_of_lt_of_le hFit USize.size_le
   obtain ⟨steps, rc, m', hrunAVM, hpost⟩ :=
     hr.avmSpec bs1.data.toList bs2.data.toList n hPre hfit64
   rw [hl1, hl2] at hrunAVM
@@ -578,18 +594,53 @@ public theorem ofSpec_sound {Γ : Env} {M : Module} {fn : Fn}
         Post bs1.data.toList bs2.data.toList n rc.toBitVec m' :=
   verifiedProg_sound (VerifiedProg.ofSpec hM hext hfn hspec hc) hfn hspec.sig hFind hEntry
 
+public theorem verifiedModProp_findFn {M : Module} {P : Prog} {fn : Fn}
+    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
+    P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
+  obtain ⟨idx, _, hfind, _⟩ := hm.fnSpec hfn
+  simp [hfind]
+
+public theorem verifiedModProp_entryInfo {M : Module} {P : Prog} {fn : Fn}
+    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
+    let idx := (P.findFn fn.name).getD 0
+    P.fns[idx]? = some (P.fns[idx]?.getD default) := by
+  obtain ⟨idx, info, hfind, hpfns, _⟩ := hm.fnSpec hfn
+  simp [hfind, hpfns]
+
 public theorem ofSpec_findFn {M : Module} {P : Prog} {fn : Fn}
     (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
-    P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
-  obtain ⟨idx, _, hfind, _⟩ := (VerifiedModProp.ofCompile hc).fnSpec hfn
-  simp [hfind]
+    P.findFn fn.name = some ((P.findFn fn.name).getD 0) :=
+  verifiedModProp_findFn (VerifiedModProp.ofCompile hc) hfn
 
 public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
     (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
     let idx := (P.findFn fn.name).getD 0
-    P.fns[idx]? = some (P.fns[idx]?.getD default) := by
-  obtain ⟨idx, info, hfind, hpfns, _⟩ := (VerifiedModProp.ofCompile hc).fnSpec hfn
-  simp [hfind, hpfns]
+    P.fns[idx]? = some (P.fns[idx]?.getD default) :=
+  verifiedModProp_entryInfo (VerifiedModProp.ofCompile hc) hfn
+
+/-- Construct a `Verified6` bundle from any `VerifiedModProp M P` witness (`<= std3`). -/
+@[expose] public def Verified6.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    (hm : VerifiedModProp M P) : Verified6 :=
+  { M := M
+    P := P
+    fn := fn
+    entryIdx := (P.findFn fn.name).getD 0
+    entryInfo := P.fns[(P.findFn fn.name).getD 0]?.getD default
+    Pre := Pre
+    Post := Post
+    hComp := VerifiedProg.ofVerifiedModProp hM hext hfn hspec hm
+    hfn := hfn
+    hSig := hspec.sig
+    hFind := verifiedModProp_findFn hm hfn
+    hEntry := verifiedModProp_entryInfo hm hfn
+    hHalts := verifiedProg_halts (VerifiedProg.ofVerifiedModProp hM hext hfn hspec hm) hfn
+      hspec.sig (verifiedModProp_findFn hm hfn) (verifiedModProp_entryInfo hm hfn)
+    hSound := verifiedProg_sound (VerifiedProg.ofVerifiedModProp hM hext hfn hspec hm) hfn
+      hspec.sig (verifiedModProp_findFn hm hfn) (verifiedModProp_entryInfo hm hfn) }
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime
 `hc : compile M = .ok P` (zero kernel evaluation of `compile`). -/
@@ -599,24 +650,7 @@ public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
     (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : compile M = .ok P) : Verified6 :=
-  let entryIdx := (P.findFn fn.name).getD 0
-  let entryInfo := P.fns[entryIdx]?.getD default
-  let hFind := ofSpec_findFn hc hfn
-  let hEntry := ofSpec_entryInfo hc hfn
-  { M := M
-    P := P
-    fn := fn
-    entryIdx := entryIdx
-    entryInfo := entryInfo
-    Pre := Pre
-    Post := Post
-    hComp := VerifiedProg.ofSpec hM hext hfn hspec hc
-    hfn := hfn
-    hSig := hspec.sig
-    hFind := hFind
-    hEntry := hEntry
-    hHalts := ofSpec_halts hM hext hfn hspec hc hFind hEntry
-    hSound := ofSpec_sound hM hext hfn hspec hc hFind hEntry }
+  Verified6.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofCompile hc)
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and parallel
 `Task.spawn` runtime compilation `hc : compilePar M workers threshold = .ok P`. -/
@@ -631,7 +665,7 @@ public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
 
 /-! ## 4. Fast Doubling Zero-Buffer & Memory Init (`fiZerosBA`, `initMemRawFast`) -/
 
-@[expose] public def fiZerosSeed : ByteArray :=
+public def fiZerosSeed : ByteArray :=
   ⟨#[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -640,7 +674,10 @@ public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
 private theorem fiZerosSeed_size : fiZerosSeed.size = 64 := rfl
 
 private theorem fiZerosSeed_zero : ∀ i (h : i < fiZerosSeed.size), fiZerosSeed[i] = 0 := by
-  decide
+  have heq : fiZerosSeed.data = Array.replicate 64 0 := rfl
+  intro i hi
+  show fiZerosSeed.data[i] = 0
+  simp only [heq, Array.getElem_replicate]
 
 private theorem copySlice_self_size (acc : ByteArray) (len : Nat) (hlen : len ≤ acc.size) :
     (acc.copySlice 0 acc acc.size len false).size = acc.size + len := by
@@ -648,7 +685,8 @@ private theorem copySlice_self_size (acc : ByteArray) (len : Nat) (hlen : len �
     ByteArray.size_extract, ByteArray.size_extract, ByteArray.size_extract]
   change min acc.size acc.size - 0 + (min (0 + len) acc.size - 0) +
     (min acc.size acc.size - (acc.size + min len (acc.size - 0))) = acc.size + len
-  omega
+  rw [Nat.min_self, Nat.sub_zero, Nat.zero_add, Nat.min_eq_left hlen, Nat.sub_zero,
+    Nat.sub_eq_zero_of_le (Nat.le_add_right acc.size _), Nat.add_zero]
 
 private theorem copySlice_self_zero (acc : ByteArray) (len : Nat) (hlen : len ≤ acc.size)
     (hz : ∀ j (hj : j < acc.size), acc[j] = 0) :
@@ -662,37 +700,54 @@ private theorem copySlice_self_zero (acc : ByteArray) (len : Nat) (hlen : len �
       (ByteArray.copySlice_eq_append (src := acc) (srcOff := 0) (dest := acc)
         (destOff := acc.size) (len := len) (exact := false))
   have hsz3 : (acc.extract (acc.size + min len (acc.data.size - 0)) acc.data.size).size = 0 := by
-    rw [ByteArray.size_extract]; change min acc.size acc.size - _ = 0; omega
+    rw [ByteArray.size_extract]
+    change min acc.size acc.size - (acc.size + min len (acc.size - 0)) = 0
+    rw [Nat.min_self]
+    exact Nat.sub_eq_zero_of_le (Nat.le_add_right _ _)
   have hsz12 : (acc ++ acc.extract 0 len).size = acc.size + len := by
-    rw [ByteArray.size_append, ByteArray.size_extract]; omega
+    rw [ByteArray.size_append, ByteArray.size_extract, Nat.min_eq_left hlen, Nat.sub_zero]
   have hi' : i < (acc ++ acc.extract 0 len ++
       acc.extract (acc.size + min len (acc.data.size - 0)) acc.data.size).size := by
     rwa [← heq]
   have hi12 : i < (acc ++ acc.extract 0 len).size := by
-    rw [ByteArray.size_append] at hi'; omega
+    rw [ByteArray.size_append, hsz3, Nat.add_zero] at hi'; exact hi'
   simp only [heq]
   rw [ByteArray.getElem_append_left hi12]
   by_cases hi1 : i < acc.size
   · rw [ByteArray.getElem_append_left hi1]
     exact hz i hi1
-  · rw [ByteArray.getElem_append_right (by omega)]
-    rw [ByteArray.getElem_extract]
-    exact hz _ (by omega)
+  · have hge : acc.size ≤ i := Nat.le_of_not_lt hi1
+    rw [ByteArray.getElem_append_right hge, ByteArray.getElem_extract]
+    have hi12' : i < acc.size + len := hsz12 ▸ hi12
+    have hltLen : i - acc.size < len :=
+      Nat.sub_lt_left_of_lt_add hge (Nat.add_comm acc.size len ▸ hi12')
+    have hidx : 0 + (i - acc.size) < acc.size := by
+      rw [Nat.zero_add]; exact Nat.lt_of_lt_of_le hltLen hlen
+    exact hz _ hidx
 
-@[expose] public def fiZerosLoop (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size) : ByteArray :=
-  if h2 : 2 * acc.size ≤ n then
+private theorem fi_double_pos {a : Nat} (h : 0 < a) : 0 < a + a :=
+  Nat.lt_of_lt_of_le h (Nat.le_add_right a a)
+
+private theorem fi_sub_double_lt {n a : Nat} (hpos : 0 < a) (h2 : 2 * a ≤ n) :
+    n - (a + a) < n - a := by
+  rw [← Nat.two_mul]
+  have hlt : a < 2 * a := by rw [Nat.two_mul]; exact Nat.lt_add_of_pos_right hpos
+  exact Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hlt h2) hlt
+
+public def fiZerosLoop (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size) : ByteArray :=
+  if _h2 : 2 * acc.size ≤ n then
     let acc' := acc.copySlice 0 acc acc.size acc.size false
-    have hpos' : 0 < acc'.size := by
-      rw [copySlice_self_size acc acc.size (Nat.le_refl _)]; omega
+    have hpos' : 0 < acc'.size :=
+      (copySlice_self_size acc acc.size (Nat.le_refl _)).symm ▸ fi_double_pos hpos
     fiZerosLoop n acc' hpos'
-  else if hlt : acc.size < n then
+  else if acc.size < n then
     acc.copySlice 0 acc acc.size (n - acc.size) false
   else
     acc
 termination_by n - acc.size
 decreasing_by
   rw [copySlice_self_size acc acc.size (Nat.le_refl _)]
-  omega
+  exact fi_sub_double_lt hpos _h2
 
 private theorem fiZerosLoop_spec (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size)
     (hle : acc.size ≤ n)
@@ -703,52 +758,62 @@ private theorem fiZerosLoop_spec (n : Nat) (acc : ByteArray) (hpos : 0 < acc.siz
   | case1 acc hpos h2 acc' hpos' ih =>
     have hle' : acc'.size ≤ n := by
       dsimp only [acc']
-      rw [copySlice_self_size acc acc.size (Nat.le_refl _)]
-      omega
+      rw [copySlice_self_size acc acc.size (Nat.le_refl _), ← Nat.two_mul]
+      exact h2
     exact ih hle' (copySlice_self_zero acc acc.size (Nat.le_refl _) hz)
-  | case2 acc hpos h2 hlt =>
-    have hlen : n - acc.size ≤ acc.size := by omega
+  | case2 acc hpos h2 _hlt =>
+    have hlen : n - acc.size ≤ acc.size := by
+      have hgt : n < acc.size + acc.size := Nat.two_mul acc.size ▸ Nat.lt_of_not_ge h2
+      exact Nat.le_of_lt (Nat.sub_lt_left_of_lt_add hle hgt)
     refine ⟨?_, copySlice_self_zero acc (n - acc.size) hlen hz⟩
-    rw [copySlice_self_size acc (n - acc.size) hlen]; omega
-  | case3 acc hpos h2 hlt =>
-    exact ⟨by omega, fun i hi => hz i hi⟩
+    rw [copySlice_self_size acc (n - acc.size) hlen, Nat.add_sub_of_le hle]
+  | case3 acc hpos _h2 hlt =>
+    exact ⟨Nat.le_antisymm hle (Nat.le_of_not_lt hlt), fun i hi => hz i hi⟩
 
 /-- Pure doubling `ByteArray.copySlice` zero-buffer builder (`O(log n)` copies, unboxed). -/
-@[expose] public def fiZerosBA (n : Nat) : ByteArray :=
+public def fiZerosBA (n : Nat) : ByteArray :=
   if n == 0 then ByteArray.empty
   else if n ≤ 64 then fiZerosSeed.extract 0 n
-  else fiZerosLoop n fiZerosSeed (by rw [fiZerosSeed_size]; decide)
+  else fiZerosLoop n fiZerosSeed (fiZerosSeed_size.symm ▸ (by decide : 0 < 64))
 
 public theorem fiZerosBA_eq_zeroBytes (n : Nat) : fiZerosBA n = zeroBytes n := by
   have hzb_sz : (zeroBytes n).size = n := zeroBytes_size n
+  have hpos64 : 0 < fiZerosSeed.size := fiZerosSeed_size.symm ▸ (by decide : 0 < 64)
   apply ByteArray.ext_getElem
   · rw [hzb_sz]
     unfold fiZerosBA
     split
-    · next h => simp at h; subst h; rfl
+    · next h => have heq := beq_iff_eq.mp h; subst heq; rfl
     · split
-      · rw [ByteArray.size_extract, fiZerosSeed_size]; omega
-      · exact (fiZerosLoop_spec n fiZerosSeed (by rw [fiZerosSeed_size]; decide)
-          (by rw [fiZerosSeed_size]; omega) fiZerosSeed_zero).1
+      · next hle =>
+        rw [ByteArray.size_extract, fiZerosSeed_size, Nat.min_eq_left hle, Nat.sub_zero]
+      · next hgt =>
+        exact (fiZerosLoop_spec n fiZerosSeed hpos64
+          (fiZerosSeed_size ▸ Nat.le_of_not_ge hgt) fiZerosSeed_zero).1
   · intro i hi hi'
     have hzero : (zeroBytes n)[i] = 0 := Array.getElem_replicate ..
     rw [hzero]
     unfold fiZerosBA at hi ⊢
     by_cases hn0 : n = 0
-    · subst hn0; simp at hi
+    · subst hn0; exact absurd hi (Nat.not_lt_zero _)
     · have hbeq : (n == 0) = false := beq_false_of_ne hn0
       simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hi ⊢
       by_cases hn64 : n ≤ 64
       · simp only [hn64, ↓reduceIte] at hi ⊢
         rw [ByteArray.getElem_extract]
-        exact fiZerosSeed_zero _ (by rw [fiZerosSeed_size] at *; omega)
+        have hilt : i < n := by
+          rw [ByteArray.size_extract, fiZerosSeed_size, Nat.min_eq_left hn64, Nat.sub_zero] at hi
+          exact hi
+        have hidx : 0 + i < fiZerosSeed.size := by
+          rw [Nat.zero_add, fiZerosSeed_size]; exact Nat.lt_of_lt_of_le hilt hn64
+        exact fiZerosSeed_zero _ hidx
       · simp only [hn64, ↓reduceIte] at hi ⊢
-        exact (fiZerosLoop_spec n fiZerosSeed (by rw [fiZerosSeed_size]; decide)
-          (by rw [fiZerosSeed_size]; omega) fiZerosSeed_zero).2 i hi
+        exact (fiZerosLoop_spec n fiZerosSeed hpos64
+          (fiZerosSeed_size ▸ Nat.le_of_not_ge hn64) fiZerosSeed_zero).2 i hi
 
 /-- Fast pure linear-memory initialization `bs1 ++ bs2 ++ fiZerosBA outlen`
 (definitionally identical to `initMemRaw` on bytes, `>10×` faster for MiB workspaces). -/
-@[expose] public def initMemRawFast (bs1 bs2 : ByteArray) (outlen : Nat) : ByteArray :=
+public def initMemRawFast (bs1 bs2 : ByteArray) (outlen : Nat) : ByteArray :=
   bs1 ++ bs2 ++ fiZerosBA outlen
 
 public theorem initMemRawFast_eq (bs1 bs2 : ByteArray) (outlen : Nat) :
@@ -874,8 +939,8 @@ public theorem runFastInterp_eq_expected (V : Verified6) (bs1 bs2 : ByteArray) (
         ⟨(expected bs1.data.toList bs2.data.toList n).2.toArray⟩) := by
   obtain ⟨mem', m', hout, hsz, href, hpost⟩ := runFastInterp_post V bs1 bs2 n hPre hFit
   obtain ⟨out, hload, hexp⟩ := hPost _ m' hpost
-  have hmemLt : mem'.size < USize.size := by omega
-  have hle : bs1.size + bs2.size + n ≤ mem'.size := by omega
+  have hmemLt : mem'.size < USize.size := hsz.symm ▸ hFit
+  have hle : bs1.size + bs2.size + n ≤ mem'.size := Nat.le_of_eq hsz.symm
   have houtEq := extractOut_of_loadBytes href hmemLt hle hload
   have hrcEq : (runFastInterp V bs1 bs2 n hPre hFit).1 =
       UInt64.ofBitVec (expected bs1.data.toList bs2.data.toList n).1 := by
@@ -893,12 +958,12 @@ public theorem runFastInterp_eq_expected (V : Verified6) (bs1 bs2 : ByteArray) (
 
 /-- Pack `V.P` into a compact 8-byte `ByteArray` `PackedProg` (`untrusted` encoder validated at
 runtime via `checkPacked` — zero TCB expansion, zero kernel unfolding). -/
-@[expose] public def Verified6.pack64 (V : Verified6) : PackedProg :=
+public def Verified6.pack64 (V : Verified6) : PackedProg :=
   packProg V.P
 
 /-- Execute `V : Verified6` using a pre-packed and pre-validated `(pp, hchk)` via `runPackedSafe`
 for all linear memories `< 2^40` (without re-checking `checkPacked` on repeated calls). -/
-@[expose] public def runFastInterpPackedCheckedWith {α : Type} (V : Verified6)
+public def runFastInterpPackedCheckedWith {α : Type} (V : Verified6)
     (pp : PackedProg) (hchk : checkPacked V.P pp = true)
     (bs1 bs2 : ByteArray) (n : Nat)
     (hPre : V.Pre bs1.data.toList bs2.data.toList n)
@@ -952,7 +1017,7 @@ public theorem runFastInterpPackedCheckedWith_eq {α : Type} (V : Verified6)
 
 /-- Execute `V : Verified6` via `Pack64` (`checkPacked V.P pp` validated at runtime, falling
 back safely to `VM.runSafe` if ever invalid), passing `(rc, finalMem)` directly to `k`. -/
-@[expose] public def runFastInterpPackedWith {α : Type} (V : Verified6)
+public def runFastInterpPackedWith {α : Type} (V : Verified6)
     (pp : PackedProg := V.pack64)
     (bs1 bs2 : ByteArray) (n : Nat)
     (hPre : V.Pre bs1.data.toList bs2.data.toList n)
@@ -964,14 +1029,14 @@ back safely to `VM.runSafe` if ever invalid), passing `(rc, finalMem)` directly 
     runFastInterpWith V bs1 bs2 n hPre hFit k
 
 /-- Return-code-only `Pack64` entry point (`runFastInterpRc` equivalent). -/
-@[expose] public def runFastInterpPackedRc (V : Verified6) (pp : PackedProg := V.pack64)
+public def runFastInterpPackedRc (V : Verified6) (pp : PackedProg := V.pack64)
     (bs1 bs2 : ByteArray) (n : Nat)
     (hPre : V.Pre bs1.data.toList bs2.data.toList n)
     (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 :=
   runFastInterpPackedWith V pp bs1 bs2 n hPre hFit fun rc _ => rc
 
 /-- Slice-returning `Pack64` entry point (`runFastInterp` equivalent). -/
-@[expose] public def runFastInterpPacked (V : Verified6) (pp : PackedProg := V.pack64)
+public def runFastInterpPacked (V : Verified6) (pp : PackedProg := V.pack64)
     (bs1 bs2 : ByteArray) (n : Nat)
     (hPre : V.Pre bs1.data.toList bs2.data.toList n)
     (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 × ByteArray :=
@@ -1148,13 +1213,15 @@ public theorem Spec4At.toSpecAt {Γ : Env} {M : Module} {fn : Fn}
       (fun r m' hP bs1' bs2' hbs hargs => by
         have hfit' : bs1'.length + bs2'.length < 2 ^ 64 := by
           have hl := congrArg List.length hbs
-          rw [List.length_append, List.length_append] at hl; omega
+          rw [List.length_append, List.length_append] at hl
+          exact hl ▸ hfit
         have hp2_eq : p2 bs1.length = p2 bs1'.length := congrArg (fun x => x.2.1) hargs
         have hlen1_eq : bs1.length = bs1'.length := by
           have ht := congrArg BitVec.toNat hp2_eq
           unfold p2 at ht
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit')]
+            at ht
           exact ht
         obtain ⟨rfl, rfl⟩ := List.append_inj hbs hlen1_eq
         exact hP)
@@ -1182,21 +1249,30 @@ public theorem Spec6At.toSpecAt {Γ : Env} {M : Module} {fn : Fn}
         have hlen_all := congrArg List.length hbs
         rw [List.length_append, List.length_append, List.length_replicate,
           List.length_append, List.length_append, List.length_replicate] at hlen_all
+        have hfit' : bs1'.length + bs2'.length + n' < 2 ^ 64 := hlen_all ▸ hfit
+        have h12 : bs1.length + bs2.length < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit
+        have h12' : bs1'.length + bs2'.length < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hfit'
         have hp2_eq : p2 bs1.length = p2 bs1'.length := congrArg (fun x => x.2.1) hargs
         have hl2_eq : BitVec.ofNat 64 bs2.length = BitVec.ofNat 64 bs2'.length :=
           congrArg (fun x => x.2.2.2.1) hargs
         have hlen1_eq : bs1.length = bs1'.length := by
           have ht := congrArg BitVec.toNat hp2_eq
           unfold p2 at ht
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h12),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h12')]
+            at ht
           exact ht
         have hlen2_eq : bs2.length = bs2'.length := by
           have ht := congrArg BitVec.toNat hl2_eq
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h12),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h12')]
+            at ht
           exact ht
-        have hn_eq : n = n' := by omega
+        have hn_eq : n = n' := by
+          rw [hlen1_eq, hlen2_eq] at hlen_all
+          exact Nat.add_left_cancel hlen_all
         subst hn_eq
         obtain ⟨hbs12, _⟩ := List.append_inj hbs (by
           rw [List.length_append, List.length_append, hlen1_eq, hlen2_eq])
@@ -1230,28 +1306,6 @@ public structure VerifiedMod where
     (hc : RB64.compileModuleOpt M useSlotAlloc useBlockOpt truncSt4 = .ok P) : VerifiedMod :=
   { M := M, P := P, hMod := VerifiedModProp.ofRB64Opt hc }
 
-/-- Lift any `VerifiedModProp M P` witness into `VerifiedProg M P fn Pre Post` (`<= std3`). -/
-public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
-    {Pre : List UInt8 → List UInt8 → Nat → Prop}
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
-    (hspec : Spec6At Γ M fn Pre Post)
-    (hm : VerifiedModProp M P) : VerifiedProg M P fn Pre Post where
-  wf := hm.wf
-  closed := hm.closed
-  noStackAlloc := hm.noStackAlloc
-  fnSpec := hm.fnSpec
-  compileSound := hm.compileSound
-  avmSpec := by
-    intro bs1 bs2 n hPre hfit64
-    have hwp := hspec.wp bs1 bs2 n hPre hfit64
-    haveI := hm.noStackAlloc
-    obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
-    have hAVM := hm.compileSound hfn hrun
-    rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
-    obtain ⟨steps, hrunAVM⟩ := hAVM
-    exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
-
 /-- Build a `VerifiedProg` witness from `ModuleOk`, `Spec6At`, and the verified RB64 frontend
 `hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`). -/
 public theorem VerifiedProg.ofRB64 {Γ : Env} {M : Module} {fn : Fn}
@@ -1261,46 +1315,6 @@ public theorem VerifiedProg.ofRB64 {Γ : Env} {M : Module} {fn : Fn}
     (hspec : Spec6At Γ M fn Pre Post)
     {P : Prog} (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedProg M P fn Pre Post :=
   VerifiedProg.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofRB64 hc)
-
-public theorem verifiedModProp_findFn {M : Module} {P : Prog} {fn : Fn}
-    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
-    P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
-  obtain ⟨idx, _, hfind, _⟩ := hm.fnSpec hfn
-  simp [hfind]
-
-public theorem verifiedModProp_entryInfo {M : Module} {P : Prog} {fn : Fn}
-    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
-    let idx := (P.findFn fn.name).getD 0
-    P.fns[idx]? = some (P.fns[idx]?.getD default) := by
-  obtain ⟨idx, info, hfind, hpfns, _⟩ := hm.fnSpec hfn
-  simp [hfind, hpfns]
-
-/-- Construct a `Verified6` bundle from any `VerifiedModProp M P` witness (`<= std3`). -/
-@[expose] public def Verified6.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
-    {Pre : List UInt8 → List UInt8 → Nat → Prop}
-    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
-    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
-    (hspec : Spec6At Γ M fn Pre Post)
-    (hm : VerifiedModProp M P) : Verified6 :=
-  let entryIdx := (P.findFn fn.name).getD 0
-  let entryInfo := P.fns[entryIdx]?.getD default
-  let hFind := verifiedModProp_findFn hm hfn
-  let hEntry := verifiedModProp_entryInfo hm hfn
-  let hComp := VerifiedProg.ofVerifiedModProp hM hext hfn hspec hm
-  { M := M
-    P := P
-    fn := fn
-    entryIdx := entryIdx
-    entryInfo := entryInfo
-    Pre := Pre
-    Post := Post
-    hComp := hComp
-    hfn := hfn
-    hSig := hspec.sig
-    hFind := hFind
-    hEntry := hEntry
-    hHalts := verifiedProg_halts hComp hfn hspec.sig hFind hEntry
-    hSound := verifiedProg_sound hComp hfn hspec.sig hFind hEntry }
 
 /-- Construct a `Verified6` bundle directly via the verified RB64 frontend
 `hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`, `0` kernel unfolding). -/
@@ -1313,7 +1327,7 @@ public theorem verifiedModProp_entryInfo {M : Module} {P : Prog} {fn : Fn}
   Verified6.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofRB64 hc)
 
 /-- Pack `VM.P` once into a `PackedProg` shared across all entrypoints of `VM`. -/
-@[expose] public def VerifiedMod.pack64 (VM : VerifiedMod) : PackedProg :=
+public def VerifiedMod.pack64 (VM : VerifiedMod) : PackedProg :=
   packProg VM.P
 
 /-- Multi-signature abstract bytecode refinement bundle witnessing that `P` is a well-formed,
@@ -1417,9 +1431,8 @@ private theorem verifiedProgAt_core {Sig : List Ty} {M : Module} {P : Prog} {fn 
       ∃ (rc : UInt64) (m' : Mem 64),
         res.1 = [rc] ∧ MemRefines res.2 m' ∧
         Post args mem0.data.toList rc.toBitVec m' := by
-  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hl : mem0.data.toList.length = mem0.size := Array.length_toList
-  have hfit64 : mem0.data.toList.length < 2 ^ 64 := by omega
+  have hfit64 : mem0.data.toList.length < 2 ^ 64 :=
+    Array.length_toList.symm ▸ Nat.lt_of_lt_of_le hFit USize.size_le
   obtain ⟨steps, rc, m', hrunAVM, hpost⟩ := hr.avmSpec args mem0.data.toList hPre hfit64
   obtain ⟨idx', info', hfind', hpfns', harEq⟩ := hr.fnSpec hfn
   have hidxEq : entryIdx = idx' := Option.some.inj (hFind.symm.trans hfind')
@@ -1483,25 +1496,22 @@ without re-running `FastInterp.compile` or `FastInterp.fuse`. -/
     {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
     (hM : ModuleOk Γ VM.M) (hext : VM.M.externs = []) (hfn : fn ∈ VM.M.fns)
     (hspec : SpecAt Sig Γ VM.M fn Pre Post) : Verified Sig :=
-  let entryIdx := (VM.P.findFn fn.name).getD 0
-  let entryInfo := VM.P.fns[entryIdx]?.getD default
-  let hFind := verifiedMod_findFn VM hfn
-  let hEntry := verifiedMod_entryInfo VM hfn
-  let hComp := VM.progAt hM hext hfn hspec
   { M := VM.M
     P := VM.P
     fn := fn
-    entryIdx := entryIdx
-    entryInfo := entryInfo
+    entryIdx := (VM.P.findFn fn.name).getD 0
+    entryInfo := VM.P.fns[(VM.P.findFn fn.name).getD 0]?.getD default
     Pre := Pre
     Post := Post
-    hComp := hComp
+    hComp := VM.progAt hM hext hfn hspec
     hfn := hfn
     hSig := hspec.sig
-    hFind := hFind
-    hEntry := hEntry
-    hHalts := verifiedProgAt_halts hComp hfn hspec.sig hFind hEntry
-    hSound := verifiedProgAt_sound hComp hfn hspec.sig hFind hEntry }
+    hFind := verifiedMod_findFn VM hfn
+    hEntry := verifiedMod_entryInfo VM hfn
+    hHalts := verifiedProgAt_halts (VM.progAt hM hext hfn hspec) hfn hspec.sig
+      (verifiedMod_findFn VM hfn) (verifiedMod_entryInfo VM hfn)
+    hSound := verifiedProgAt_sound (VM.progAt hM hext hfn hspec) hfn hspec.sig
+      (verifiedMod_findFn VM hfn) (verifiedMod_entryInfo VM hfn) }
 
 /-- Build a multi-signature `Verified Sig` directly from `SpecAt Sig`, `ModuleOk`, and
 `hc : compile M = .ok P` (`0` kernel unfolding of `compile`). -/
@@ -1533,12 +1543,12 @@ without re-running `FastInterp.compile` or `FastInterp.fuse`. -/
   Verified.ofSpec hM hext hfn hspec.toSpecAt hc
 
 /-- Pack `V.P` into a `PackedProg` (`checkPacked` validated at runtime). -/
-@[expose] public def Verified.pack64 {Sig : List Ty} (V : Verified Sig) : PackedProg :=
+public def Verified.pack64 {Sig : List Ty} (V : Verified Sig) : PackedProg :=
   packProg V.P
 
 /-- Execute `V : Verified Sig` at canonical `base = 0` via fuel-free `VM.runSafe` on `mem0`,
 passing `(rc, finalMem)` directly to continuation `k` without copying memory. -/
-@[expose] public def runVerifiedWith {Sig : List Ty} {α : Type} (V : Verified Sig)
+public def runVerifiedWith {Sig : List Ty} {α : Type} (V : Verified Sig)
     (args : Tup Val Sig) (mem0 : ByteArray)
     (hPre : V.Pre args mem0.data.toList)
     (hFit : mem0.size < USize.size)
@@ -1549,21 +1559,21 @@ passing `(rc, finalMem)` directly to continuation `k` without copying memory. -/
   k (res.1.headD 0) res.2
 
 /-- Return-code-only execution for `V : Verified Sig` on `mem0`. -/
-@[expose] public def runVerifiedRc {Sig : List Ty} (V : Verified Sig)
+public def runVerifiedRc {Sig : List Ty} (V : Verified Sig)
     (args : Tup Val Sig) (mem0 : ByteArray)
     (hPre : V.Pre args mem0.data.toList)
     (hFit : mem0.size < USize.size) : UInt64 :=
   runVerifiedWith V args mem0 hPre hFit fun rc _ => rc
 
 /-- Stateless (`0`-buffer, `ByteArray.empty`) return-code runner for `Spec0At` bundles. -/
-@[expose] public def runVerified0Rc {Sig : List Ty} (V : Verified Sig)
+public def runVerified0Rc {Sig : List Ty} (V : Verified Sig)
     (args : Tup Val Sig)
     (hPre : V.Pre args []) : UInt64 :=
   have h0 : ByteArray.empty.size < USize.size := USize.size_pos
   runVerifiedRc V args ByteArray.empty (by simpa using hPre) h0
 
 /-- `out`-less 2-buffer (`bs1 ++ bs2`) return-code runner for `Verified.ofSpec4` bundles. -/
-@[expose] public def runVerified4Rc (V : Verified [i64, i64, i64, i64])
+public def runVerified4Rc (V : Verified [i64, i64, i64, i64])
     (bs1 bs2 : ByteArray)
     (hPre : V.Pre (canon4Args bs1.size bs2.size) (bs1 ++ bs2).data.toList)
     (hFit : bs1.size + bs2.size < USize.size) : UInt64 :=
@@ -1610,7 +1620,7 @@ public theorem runVerifiedRc_post {Sig : List Ty} (V : Verified Sig)
 
 /-- Execute `V : Verified Sig` via pre-validated `(pp, hchk)` using `Pack64` for all linear
 memories `< 2^40`. -/
-@[expose] public def runVerifiedPackedCheckedWith {Sig : List Ty} {α : Type}
+public def runVerifiedPackedCheckedWith {Sig : List Ty} {α : Type}
     (V : Verified Sig) (pp : PackedProg) (hchk : checkPacked V.P pp = true)
     (args : Tup Val Sig) (mem0 : ByteArray)
     (hPre : V.Pre args mem0.data.toList)
@@ -1627,7 +1637,7 @@ memories `< 2^40`. -/
 
 /-- Execute `V : Verified Sig` via `Pack64` (`checkPacked V.P pp` validated at runtime, falling
 back safely to `VM.runSafe`). -/
-@[expose] public def runVerifiedPackedWith {Sig : List Ty} {α : Type}
+public def runVerifiedPackedWith {Sig : List Ty} {α : Type}
     (V : Verified Sig) (pp : PackedProg := V.pack64)
     (args : Tup Val Sig) (mem0 : ByteArray)
     (hPre : V.Pre args mem0.data.toList)
@@ -1639,7 +1649,7 @@ back safely to `VM.runSafe`). -/
     runVerifiedWith V args mem0 hPre hFit k
 
 /-- Return-code-only `Pack64` entry point for `V : Verified Sig`. -/
-@[expose] public def runVerifiedPackedRc {Sig : List Ty}
+public def runVerifiedPackedRc {Sig : List Ty}
     (V : Verified Sig) (pp : PackedProg := V.pack64)
     (args : Tup Val Sig) (mem0 : ByteArray)
     (hPre : V.Pre args mem0.data.toList)

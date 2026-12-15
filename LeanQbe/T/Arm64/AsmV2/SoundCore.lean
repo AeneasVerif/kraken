@@ -56,25 +56,179 @@ disjoint from all other slots, and has unique `FieldName`s. -/
   slotsWfB r.fixedMask.toNat r.fields
 
 /-- Check pairwise disjointness of a list of `(mask, val)` pairs. -/
-@[expose] public def pairwiseDisjointB {α : Type} (m v : α → Nat) : List α → Bool
+public def pairwiseDisjointB {α : Type} (m v : α → Nat) : List α → Bool
   | [] => true
   | x :: xs =>
     xs.all (fun y => patternsDisjointB (m x) (v x) (m y) (v y)) && pairwiseDisjointB m v xs
 
 /-- Group-partitioned disjointness check across all 19 groups and 173 rows (`armXmlGroups`). -/
-@[expose] public def allGroupsDisjointB : Bool :=
+public def allGroupsDisjointB : Bool :=
   pairwiseDisjointB (fun g => g.grpMask.toNat) (fun g => g.grpVal.toNat) armXmlGroups &&
   armXmlGroups.all fun g =>
     g.rows.all (fun r =>
       refinesB g.grpMask.toNat g.grpVal.toNat r.fixedMask.toNat r.fixedVal.toNat) &&
     pairwiseDisjointB (fun r => r.fixedMask.toNat) (fun r => r.fixedVal.toNat) g.rows
 
+/-! ### `O(1)` Bitmask Fast-Path Checkers for `decide` -/
+
+private theorem exists_testBit_lt {n : Nat} :
+    ∀ {x : Nat}, x < 2 ^ n → x ≠ 0 → ∃ k, k < n ∧ x.testBit k = true := by
+  induction n with
+  | zero =>
+    intro x hx hne
+    exact absurd (Nat.lt_one_iff.mp hx) hne
+  | succ m ih =>
+    intro x hx hne
+    by_cases h0 : x.testBit 0 = true
+    · exact ⟨0, Nat.zero_lt_succ m, h0⟩
+    · have hmod : x % 2 = 0 := by
+        have htb := Nat.testBit_zero x
+        cases hm : x % 2 with
+        | zero => rfl
+        | succ r =>
+          have hlt2 := Nat.mod_lt x (by decide : 0 < 2)
+          rw [hm] at hlt2
+          have hr : r = 0 := Nat.lt_one_iff.mp (Nat.lt_of_succ_lt_succ hlt2)
+          subst hr
+          rw [hm] at htb
+          exact absurd htb h0
+      have hdiv_lt : x / 2 < 2 ^ m := by
+        rw [Nat.pow_succ] at hx
+        exact Nat.div_lt_of_lt_mul (Nat.mul_comm (2 ^ m) 2 ▸ hx)
+      have hdiv_ne : x / 2 ≠ 0 := fun h => hne (by
+        have heq := Nat.div_add_mod x 2
+        rw [h, hmod] at heq
+        exact heq.symm)
+      obtain ⟨k, hk, htk⟩ := ih hdiv_lt hdiv_ne
+      refine ⟨k + 1, Nat.succ_lt_succ hk, ?_⟩
+      rw [Nat.testBit_succ]
+      exact htk
+
+private theorem land_lt_of_left {a b n : Nat} (ha : a < n) : a &&& b < n :=
+  Nat.lt_of_le_of_lt (Nat.and_le_left (n := a) (m := b)) ha
+
+private noncomputable def patternsDisjointFast (m1 v1 m2 v2 : Nat) : Bool :=
+  (m1 &&& m2 &&& (v1 ^^^ v2)) != 0
+
+private theorem patternsDisjointB_of_fast {m1 v1 m2 v2 : Nat} (hm1 : m1 < 2 ^ 32)
+    (h : patternsDisjointFast m1 v1 m2 v2 = true) :
+    patternsDisjointB m1 v1 m2 v2 = true := by
+  have hne : m1 &&& m2 &&& (v1 ^^^ v2) ≠ 0 := bne_iff_ne.mp h
+  have hlt : m1 &&& m2 &&& (v1 ^^^ v2) < 2 ^ 32 := land_lt_of_left (land_lt_of_left hm1)
+  obtain ⟨k, hk, htb⟩ := exists_testBit_lt hlt hne
+  simp only [Nat.testBit_and, Nat.testBit_xor, Bool.and_eq_true] at htb
+  rw [patternsDisjointB, List.any_eq_true]
+  refine ⟨k, List.mem_range.mpr hk, ?_⟩
+  simp only [bitAt_eq_testBit, htb.1.1, htb.1.2, Bool.and_self, Bool.true_and, bne_iff_ne]
+  intro heq
+  have hx := htb.2
+  rw [heq, Bool.xor_self] at hx
+  exact Bool.false_ne_true hx
+
+private noncomputable def refinesFast (gMask gVal rMask rVal : Nat) : Bool :=
+  (gMask &&& rMask == gMask) && ((gMask &&& rVal) == (gMask &&& gVal))
+
+private theorem refinesB_of_fast {gMask gVal rMask rVal : Nat}
+    (h : refinesFast gMask gVal rMask rVal = true) :
+    refinesB gMask gVal rMask rVal = true := by
+  simp only [refinesFast, Bool.and_eq_true, beq_iff_eq] at h
+  rw [refinesB, List.all_eq_true]
+  intro k _
+  simp only [bitAt_eq_testBit]
+  cases hg : gMask.testBit k
+  · rfl
+  · have hm := congrArg (fun x => x.testBit k) h.1
+    have hv := congrArg (fun x => x.testBit k) h.2
+    simp only [Nat.testBit_and, hg, Bool.true_and] at hm hv
+    simp [hm, hv]
+
+private noncomputable def slotsWfFast (fixedMask : Nat) : List FieldSlot → Bool
+  | [] => true
+  | s :: rest =>
+    (0 < s.len) && (s.lo + s.len ≤ 32) &&
+    ((fixedMask &&& (((1 <<< s.len) - 1) <<< s.lo)) == 0) &&
+    (rest.all fun s' =>
+      decide (s.name ≠ s'.name) && (s.lo + s.len ≤ s'.lo || s'.lo + s'.len ≤ s.lo)) &&
+    slotsWfFast fixedMask rest
+
+private theorem slotsWfB_of_fast (fixedMask : Nat) :
+    ∀ {fs : List FieldSlot}, slotsWfFast fixedMask fs = true → slotsWfB fixedMask fs = true
+  | [], _ => rfl
+  | s :: rest, h => by
+    simp only [slotsWfFast, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [slotsWfB, Bool.and_eq_true, h.1.1.1.1, h.1.1.1.2, h.1.2,
+      slotsWfB_of_fast fixedMask h.2, and_true, true_and]
+    rw [List.all_eq_true]
+    intro j hj
+    have hjlt : j < s.len := List.mem_range.mp hj
+    have h0 := congrArg (fun x => x.testBit (s.lo + j)) h.1.1.2
+    rw [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.zero_testBit] at h0
+    have hge : s.lo ≤ s.lo + j := Nat.le_add_right _ _
+    have hsub : s.lo + j - s.lo = j := Nat.add_sub_cancel_left _ _
+    have hmask : ((1 <<< s.len) - 1).testBit j = true := by
+      rw [Nat.shiftLeft_eq, Nat.one_mul, Nat.testBit_two_pow_sub_one, decide_eq_true hjlt]
+    simp only [hge, decide_true, hsub, hmask, Bool.and_true] at h0
+    rw [bitAt_eq_testBit, h0]
+    rfl
+
+private noncomputable def rowWfFast (r : ArmXmlRow) : Bool :=
+  (r.fixedVal.toNat &&& r.fixedMask.toNat == r.fixedVal.toNat) &&
+  slotsWfFast r.fixedMask.toNat r.fields
+
+private theorem rowWfB_of_fast {r : ArmXmlRow} (h : rowWfFast r = true) : rowWfB r = true := by
+  simp only [rowWfFast, Bool.and_eq_true, beq_iff_eq] at h
+  simp only [rowWfB, Bool.and_eq_true, slotsWfB_of_fast _ h.2, and_true]
+  rw [List.all_eq_true]
+  intro k _
+  simp only [bitAt_eq_testBit]
+  cases hv : r.fixedVal.toNat.testBit k
+  · rfl
+  · have hm := congrArg (fun x => x.testBit k) h.1
+    simp only [Nat.testBit_and, hv, Bool.true_and] at hm
+    simp [hm]
+
+private noncomputable def pairwiseDisjointFast {α : Type} (m v : α → BitVec 32) : List α → Bool
+  | [] => true
+  | x :: xs =>
+    xs.all (fun y => patternsDisjointFast (m x).toNat (v x).toNat (m y).toNat (v y).toNat) &&
+    pairwiseDisjointFast m v xs
+
+private theorem pairwiseDisjointB_of_fast {α : Type} (m v : α → BitVec 32) :
+    ∀ (xs : List α), pairwiseDisjointFast m v xs = true →
+      pairwiseDisjointB (fun x => (m x).toNat) (fun x => (v x).toNat) xs = true
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [pairwiseDisjointFast, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [pairwiseDisjointB, Bool.and_eq_true, List.all_eq_true]
+    exact ⟨fun y hy => patternsDisjointB_of_fast (m x).isLt (h.1 y hy),
+      pairwiseDisjointB_of_fast m v xs h.2⟩
+
+private noncomputable def allGroupsDisjointFast : Bool :=
+  pairwiseDisjointFast ArmXmlGroup.grpMask ArmXmlGroup.grpVal armXmlGroups &&
+  armXmlGroups.all fun g =>
+    g.rows.all (fun r =>
+      refinesFast g.grpMask.toNat g.grpVal.toNat r.fixedMask.toNat r.fixedVal.toNat) &&
+    pairwiseDisjointFast ArmXmlRow.fixedMask ArmXmlRow.fixedVal g.rows
+
 /-- All 173 scalar Arm XML rows are well-formed (`decide`, `<= std3`). -/
 public theorem armXmlGroups_rows_wf :
-    armXmlGroups.all (fun g => g.rows.all rowWfB) = true := by decide
+    armXmlGroups.all (fun g => g.rows.all rowWfB) = true := by
+  have hfast : armXmlGroups.all (fun g => g.rows.all rowWfFast) = true := by decide
+  rw [List.all_eq_true] at hfast ⊢
+  intro g hg
+  have hgr := hfast g hg
+  rw [List.all_eq_true] at hgr ⊢
+  exact fun r hr => rowWfB_of_fast (hgr r hr)
 
 /-- All 19 encoding groups and all 173 rows are mutually disjoint (`decide`, `<= std3`). -/
-public theorem armXmlGroups_disjoint : allGroupsDisjointB = true := by decide
+public theorem armXmlGroups_disjoint : allGroupsDisjointB = true := by
+  have hfast : allGroupsDisjointFast = true := by decide
+  simp only [allGroupsDisjointFast, Bool.and_eq_true, List.all_eq_true] at hfast
+  simp only [allGroupsDisjointB, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨pairwiseDisjointB_of_fast _ _ armXmlGroups hfast.1, fun g hg => ?_⟩
+  have h := hfast.2 g hg
+  exact ⟨fun r hr => refinesB_of_fast (h.1 r hr),
+    pairwiseDisjointB_of_fast _ _ g.rows h.2⟩
 
 private theorem rowWfB_of_mem {r : ArmXmlRow} (h : r ∈ armXmlTable) : rowWfB r = true := by
   have hall := armXmlGroups_rows_wf
@@ -148,8 +302,9 @@ private theorem pairwise_flatMap_disjoint :
     simp only [List.flatMap_cons]
     cases hgp with
     | cons hg_other hgs_p =>
-      have hg := hgall g (by simp)
-      have hrest := pairwise_flatMap_disjoint gs hgs_p (fun g' hg' => hgall g' (by simp [hg']))
+      have hg := hgall g List.mem_cons_self
+      have hrest := pairwise_flatMap_disjoint gs hgs_p
+        (fun g' hg' => hgall g' (List.mem_cons_of_mem g hg'))
       rw [List.pairwise_append]
       refine ⟨?_, hrest, ?_⟩
       · exact hg.2.imp fun hd w ⟨hm1, hm2⟩ => by
@@ -159,7 +314,7 @@ private theorem pairwise_flatMap_disjoint :
         rw [List.mem_flatMap] at hr2
         rcases hr2 with ⟨g2, hg2, hr2'⟩
         have hdisj := patternsDisjoint_of_refines (hg_other g2 hg2) (hg.1 r1 hr1)
-          ((hgall g2 (by simp [hg2])).1 r2 hr2')
+          ((hgall g2 (List.mem_cons_of_mem g hg2)).1 r2 hr2')
         rw [matchFixed, beq_iff_eq] at hm1 hm2
         exact patternsDisjoint_sound hdisj w ⟨hm1, hm2⟩
 
@@ -202,14 +357,21 @@ private theorem getLsbD_shift_ofNat_mod (v lo len i : Nat) (hi : i < 32) :
       if lo ≤ i ∧ i < lo + len then (v % 2 ^ len).testBit (i - lo) else false := by
   rw [BitVec.getLsbD_shiftLeft]
   by_cases hge : lo ≤ i
-  · by_cases hlt : i < lo + len
-    · simp only [hi, decide_true, hge, hlt, and_self, ↓reduceIte, Bool.true_and,
-        BitVec.getLsbD_ofNat, show i - lo < 32 by omega, Nat.testBit_mod_two_pow]
-      simp [show ¬(i < lo) by omega, show i - lo < len by omega]
-    · simp only [hi, decide_true, hge, hlt, and_false, ↓reduceIte, Bool.true_and,
-        BitVec.getLsbD_ofNat, show i - lo < 32 by omega, Nat.testBit_mod_two_pow]
-      simp [show ¬(i < lo) by omega, show ¬(i - lo < len) by omega]
-  · simp [hge, show i < lo by omega]
+  · have hlt32 : i - lo < 32 := Nat.lt_of_le_of_lt (Nat.sub_le i lo) hi
+    have hnotlt : ¬ i < lo := Nat.not_lt.mpr hge
+    by_cases hlt : i < lo + len
+    · have hsublt : i - lo < len := Nat.sub_lt_left_of_lt_add hge (Nat.add_comm lo len ▸ hlt)
+      simp only [hi, decide_true, hge, hlt, and_self, ↓reduceIte, Bool.true_and,
+        BitVec.getLsbD_ofNat, hlt32, Nat.testBit_mod_two_pow, hnotlt, decide_false,
+        Bool.not_false, hsublt]
+    · have hsubnlt : ¬ i - lo < len := fun h =>
+        hlt (Nat.add_sub_of_le hge ▸ Nat.add_lt_add_left h lo)
+      simp only [hi, decide_true, hge, hlt, and_false, ↓reduceIte, Bool.true_and,
+        BitVec.getLsbD_ofNat, hlt32, Nat.testBit_mod_two_pow, hnotlt, decide_false,
+        Bool.not_false, hsubnlt, Bool.false_and]
+  · have hilt : i < lo := Nat.lt_of_not_ge hge
+    simp only [hge, false_and, ↓reduceIte, hilt, decide_true, Bool.not_true,
+      Bool.and_false, Bool.false_and]
 
 private theorem getLsbD_packFields_outside :
     ∀ (fields : List FieldSlot) (env : FieldEnv) (acc : BitVec 32) (i : Nat),
@@ -222,8 +384,14 @@ private theorem getLsbD_packFields_outside :
     rw [getLsbD_packFields_outside rest env _ i hi
       (fun s' hs' => hout s' (List.mem_cons_of_mem s hs'))]
     rw [BitVec.getLsbD_or, getLsbD_shift_ofNat_mod _ s.lo s.len i hi]
-    have hsout := hout s (by simp)
-    simp [hsout]
+    simp only [hout s List.mem_cons_self, ↓reduceIte, Bool.or_false]
+
+private theorem disjoint_slot_not_mem {a b : FieldSlot} {j : Nat} (hj : j < b.len)
+    (hdisj : a.lo + a.len ≤ b.lo ∨ b.lo + b.len ≤ a.lo) :
+    ¬(a.lo ≤ b.lo + j ∧ b.lo + j < a.lo + a.len) := fun ⟨h1, h2⟩ =>
+  match hdisj with
+  | .inl hle => Nat.not_lt.mpr (Nat.le_trans hle (Nat.le_add_right _ _)) h2
+  | .inr hle => Nat.not_lt.mpr (Nat.le_trans hle h1) (Nat.add_lt_add_left hj b.lo)
 
 private theorem getLsbD_packFields_inside :
     ∀ (fields : List FieldSlot) (env : FieldEnv) (acc : BitVec 32) (s : FieldSlot) (j : Nat),
@@ -236,24 +404,22 @@ private theorem getLsbD_packFields_inside :
   | a :: rest, env, acc, s, j, hmem, hj, hfit, hp, hacc0 => by
     cases hp with
     | cons ha hrest =>
-      have hsfit := hfit s hmem
-      have hi32 : s.lo + j < 32 := by omega
+      have hi32 : s.lo + j < 32 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj s.lo) (hfit s hmem)
       unfold packFields
       rcases List.mem_cons.mp hmem with rfl | hmem'
       · rw [getLsbD_packFields_outside rest env _ (s.lo + j) hi32]
         · rw [BitVec.getLsbD_or, hacc0, Bool.false_or,
             getLsbD_shift_ofNat_mod _ s.lo s.len (s.lo + j) hi32]
-          simp [show s.lo ≤ s.lo + j by omega, show s.lo + j < s.lo + s.len by omega]
-        · intro s' hs' hcontr
-          rcases ha s' hs' with hle | hle <;> omega
-      · have hdisj := ha s hmem'
-        have hnot : ¬(a.lo ≤ s.lo + j ∧ s.lo + j < a.lo + a.len) := by
-          rcases hdisj with hle | hle <;> omega
+          simp only [Nat.le_add_right, Nat.add_lt_add_left hj s.lo, and_self, ↓reduceIte,
+            Nat.add_sub_cancel_left]
+        · intro s' hs'
+          exact disjoint_slot_not_mem hj (ha s' hs').symm
+      · have hnot := disjoint_slot_not_mem hj (ha s hmem')
         have hacc' : (acc ||| (BitVec.ofNat 32 (env.fget a.name % 2 ^ a.len) <<< a.lo)).getLsbD
             (s.lo + j) = false := by
           rw [BitVec.getLsbD_or, hacc0, Bool.false_or,
             getLsbD_shift_ofNat_mod _ a.lo a.len (s.lo + j) hi32]
-          simp [hnot]
+          simp only [hnot, ↓reduceIte]
         exact getLsbD_packFields_inside rest env _ s j hmem' hj
           (fun s' hs' => hfit s' (List.mem_cons_of_mem a hs')) hrest hacc'
 
@@ -305,8 +471,9 @@ private theorem matchFixed_packWord {row : ArmXmlRow} (hwf : rowWfB row = true) 
   · rw [Bool.and_true]
     rw [packWord, getLsbD_packFields_outside row.fields env row.fixedVal i hi]
     intro s hs ⟨hlo, hhi⟩
-    have hbit := hslots.2.1 s hs (i - s.lo) (by omega)
-    rw [show s.lo + (i - s.lo) = i by omega, bitAt_toNat_eq_getLsbD row.fixedMask hi, hm] at hbit
+    have hsublt : i - s.lo < s.len := Nat.sub_lt_left_of_lt_add hlo (Nat.add_comm s.lo s.len ▸ hhi)
+    have hbit := hslots.2.1 s hs (i - s.lo) hsublt
+    rw [Nat.add_sub_of_le hlo, bitAt_toNat_eq_getLsbD row.fixedMask hi, hm] at hbit
     exact absurd hbit (by decide)
 
 private theorem extractFields_packWord {row : ArmXmlRow} (hwf : rowWfB row = true)
@@ -326,11 +493,11 @@ private theorem extractFields_packWord {row : ArmXmlRow} (hwf : rowWfB row = tru
     rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ofNat]
     simp only [hj, decide_true, Bool.true_and]
     have hval0 : row.fixedVal.getLsbD (s.lo + j) = false := by
-      have hsle := hslots.1 s hs
+      have hi32 : s.lo + j < 32 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj s.lo) (hslots.1 s hs)
       have hfm0 := hslots.2.1 s hs j hj
-      have hvi := hwf.1 (s.lo + j) (List.mem_range.mpr (by omega))
-      rw [bitAt_toNat_eq_getLsbD row.fixedMask (by omega)] at hfm0 hvi
-      rw [bitAt_toNat_eq_getLsbD row.fixedVal (by omega)] at hvi
+      have hvi := hwf.1 (s.lo + j) (List.mem_range.mpr hi32)
+      rw [bitAt_toNat_eq_getLsbD row.fixedMask hi32] at hfm0 hvi
+      rw [bitAt_toNat_eq_getLsbD row.fixedVal hi32] at hvi
       rw [hfm0] at hvi
       cases hvi with
       | inl h0 => exact h0
@@ -345,8 +512,8 @@ private theorem map_fget_eq_self :
       env.map Prod.fst = fs.map FieldSlot.name →
       fs.map (fun s => (s.name, env.fget s.name)) = env
   | [], [], _, _ => rfl
-  | _ :: _, [], _, h => by simp at h
-  | [], _ :: _, _, h => by simp at h
+  | _ :: _, [], _, h => nomatch h
+  | [], _ :: _, _, h => nomatch h
   | s :: fs, (k, v) :: env, hnd, hkeys => by
     simp only [List.map_cons, List.cons.injEq] at hkeys
     rcases hkeys with ⟨rfl, hrest⟩
@@ -421,18 +588,17 @@ public theorem decodeWord_packWord_row {row : ArmXmlRow} {env : FieldEnv}
 
 /-! ## 3. ARMv8-A `DecodeBitMasks` Inverse (`<= std3`) -/
 
-private theorem decodeBitMask_encodeLogicalElem (w : RegWidth) (vNat : Nat)
-    (sizes : List Nat) (n : BitVec 1) (immr imms : BitVec 6)
-    (h : encodeLogicalElem w vNat sizes = some (n, immr, imms)) :
-    decodeBitMask w n immr imms = some (BitVec.ofNat 64 vNat) := by
-  induction sizes with
-  | nil => simp [encodeLogicalElem] at h
-  | cons e rest ih =>
-    unfold encodeLogicalElem at h
-    dsimp only at h
+private theorem decodeBitMask_encodeLogicalElem (w : RegWidth) (vNat : Nat) :
+    ∀ (sizes : List Nat) (n : BitVec 1) (immr imms : BitVec 6),
+      encodeLogicalElem w vNat sizes = some (n, immr, imms) →
+      decodeBitMask w n immr imms = some (BitVec.ofNat 64 vNat)
+  | [], _, _, _, h => nomatch h
+  | e :: rest, n, immr, imms, h => by
+    dsimp only [encodeLogicalElem] at h
     by_cases hskip : (vNat != repeatElemNat w.bits e (vNat &&& (1 <<< e - 1)) ||
         (vNat &&& (1 <<< e - 1)) == 0 || (vNat &&& (1 <<< e - 1)) == (1 <<< e - 1)) = true
-    · simp only [hskip, ↓reduceIte] at h; exact ih h
+    · simp only [hskip, ↓reduceIte] at h
+      exact decodeBitMask_encodeLogicalElem w vNat rest n immr imms h
     · simp only [hskip, Bool.false_eq_true, ↓reduceIte] at h
       let pat := vNat &&& (1 <<< e - 1)
       let r := (if pat &&& 1 == 0 then e - ctzStep pat e
@@ -447,22 +613,19 @@ private theorem decodeBitMask_encodeLogicalElem (w : RegWidth) (vNat : Nat)
         exact beq_iff_eq.mp hdec
       · dsimp only [pat, r, d, sBits] at hdec
         simp only [hdec, Bool.false_eq_true, ↓reduceIte] at h
-        exact ih h
+        exact decodeBitMask_encodeLogicalElem w vNat rest n immr imms h
 
 /-- Canonical `encodeLogicalImm` is a right inverse of `decodeBitMask`. -/
 public theorem decodeBitMask_encodeLogicalImm (w : RegWidth) (v : BitVec 64)
     (n : BitVec 1) (immr imms : BitVec 6)
     (h : encodeLogicalImm w v = some (n, immr, imms)) :
     decodeBitMask w n immr imms = some v := by
-  unfold encodeLogicalImm at h
-  dsimp only at h
-  by_cases hw32 : (w == .W32 && decide (v.toNat ≥ 2 ^ 32)) = true
-  · simp only [hw32, ↓reduceIte] at h; contradiction
-  · simp only [hw32, Bool.false_eq_true, ↓reduceIte] at h
-    by_cases hzero : (v.toNat == 0 || v.toNat == (1 <<< w.bits - 1)) = true
-    · simp only [hzero, ↓reduceIte] at h; contradiction
-    · simp only [hzero, Bool.false_eq_true, ↓reduceIte] at h
-      have hdb := decodeBitMask_encodeLogicalElem w v.toNat _ n immr imms h
+  dsimp only [encodeLogicalImm] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · have hdb := decodeBitMask_encodeLogicalElem w v.toNat _ n immr imms h
       simpa [BitVec.ofNat_toNat] using hdb
 
 public theorem encodeLogicalImm_w32_n_zero (v : BitVec 64) (n : BitVec 1) (immr imms : BitVec 6)
@@ -476,7 +639,9 @@ public theorem encodeLogicalImm_w32_n_zero (v : BitVec 64) (n : BitVec 1) (immr 
     subst h1
     have hw : (RegWidth.W32 == RegWidth.W32) = true := rfl
     simp [decodeBitMask, hw] at hd
-  | _ + 2 => omega
+  | k + 2 =>
+    rw [hn] at hlt
+    exact absurd hlt (Nat.not_lt.mpr (Nat.le_add_left 2 k))
 
 /-! ## 5. `ByteArray` Little-Endian Readback & 2-Pass `assembleArm64` Soundness -/
 
@@ -487,20 +652,36 @@ private theorem byteAt_push_lt (bs : ByteArray) (b : UInt8) {i : Nat}
 
 private theorem byteAt_push_eq (bs : ByteArray) (b : UInt8) :
     byteAt (bs.push b) bs.size = b.toNat := by
-  have hlt : bs.size < (bs.push b).size := by rw [ByteArray.size_push]; omega
+  have hlt : bs.size < (bs.push b).size := by rw [ByteArray.size_push]; exact Nat.lt_succ_self _
   simp only [byteAt, hlt, ↓reduceDIte]; congr 1; exact Array.getElem_push_eq
 
 private theorem readU32LE_push_lt (bs : ByteArray) (b : UInt8) {off : Nat} (h : off + 4 ≤ bs.size) :
     readU32LE (bs.push b) off = readU32LE bs off := by
   simp only [readU32LE]
-  rw [byteAt_push_lt bs b (by omega), byteAt_push_lt bs b (by omega),
-    byteAt_push_lt bs b (by omega), byteAt_push_lt bs b (by omega)]
+  have h3 : off + 3 < bs.size := Nat.lt_of_succ_le h
+  have h2 : off + 2 < bs.size := Nat.lt_of_succ_lt h3
+  have h1 : off + 1 < bs.size := Nat.lt_of_succ_lt h2
+  have h0 : off < bs.size := Nat.lt_of_succ_lt h1
+  rw [byteAt_push_lt bs b h0, byteAt_push_lt bs b h1,
+    byteAt_push_lt bs b h2, byteAt_push_lt bs b h3]
 
 public theorem readU32LE_pushU32LE_lt (bs : ByteArray) (w : BitVec 32) {off : Nat}
     (h : off + 4 ≤ bs.size) : readU32LE (pushU32LE bs w) off = readU32LE bs off := by
   unfold pushU32LE
-  iterate 3 rw [readU32LE_push_lt _ _ (by simp only [ByteArray.size_push]; omega)]
-  exact readU32LE_push_lt _ _ h
+  dsimp only
+  let b0 := UInt8.ofNat (w.toNat &&& 0xff)
+  let b1 := UInt8.ofNat ((w.toNat >>> 8) &&& 0xff)
+  let b2 := UInt8.ofNat ((w.toNat >>> 16) &&& 0xff)
+  let b3 := UInt8.ofNat ((w.toNat >>> 24) &&& 0xff)
+  let s1 := bs.push b0
+  let s2 := s1.push b1
+  let s3 := s2.push b2
+  have h1 : off + 4 ≤ s1.size := by rw [ByteArray.size_push]; exact Nat.le_succ_of_le h
+  have h2 : off + 4 ≤ s2.size := by rw [ByteArray.size_push]; exact Nat.le_succ_of_le h1
+  have h3 : off + 4 ≤ s3.size := by rw [ByteArray.size_push]; exact Nat.le_succ_of_le h2
+  change readU32LE (s3.push b3) off = readU32LE bs off
+  rw [readU32LE_push_lt s3 b3 h3, readU32LE_push_lt s2 b2 h2,
+    readU32LE_push_lt s1 b1 h1, readU32LE_push_lt bs b0 h]
 
 public theorem size_pushU32LE (bs : ByteArray) (w : BitVec 32) :
     (pushU32LE bs w).size = bs.size + 4 := by simp [pushU32LE, ByteArray.size_push]
@@ -512,13 +693,17 @@ public theorem size_pushNops (n : Nat) (bs : ByteArray) :
     (pushNops n bs).size = bs.size + 4 * n := by
   induction n generalizing bs with
   | zero => simp [pushNops]
-  | succ k ih => simp only [pushNops]; rw [ih, size_pushU32LE]; omega
+  | succ k ih =>
+    simp only [pushNops]
+    rw [ih, size_pushU32LE, Nat.mul_succ, Nat.add_assoc, Nat.add_comm 4 (4 * k)]
 
 public theorem size_emitPool (vals : List UInt64) (bs : ByteArray) :
     (emitPool vals bs).size = bs.size + 8 * vals.length := by
   induction vals generalizing bs with
   | nil => simp [emitPool]
-  | cons _ _ ih => simp only [emitPool, List.length_cons]; rw [ih, size_pushU64LE]; omega
+  | cons _ _ ih =>
+    simp only [emitPool, List.length_cons]
+    rw [ih, size_pushU64LE, Nat.mul_succ, Nat.add_assoc, Nat.add_comm 8 (8 * _)]
 
 private theorem mod256_testBit (x i : Nat) :
     (x % 256).testBit i = (decide (i < 8) && x.testBit i) := by
@@ -527,8 +712,24 @@ private theorem mod256_testBit (x i : Nat) :
 
 private theorem testBit_shift_mod256 (x k i : Nat) (hlo : k ≤ i) (hhi : i < k + 8) :
     ((x >>> k) % 256).testBit (i - k) = x.testBit i := by
-  rw [mod256_testBit, Nat.testBit_shiftRight]
-  simp [show i - k < 8 by omega, show k + (i - k) = i by omega]
+  rw [mod256_testBit, Nat.testBit_shiftRight,
+    decide_eq_true (Nat.sub_lt_left_of_lt_add hlo (Nat.add_comm k 8 ▸ hhi)),
+    Bool.true_and, Nat.add_sub_of_le hlo]
+
+private theorem testBit_mod256_ge {x i : Nat} (hi : 8 ≤ i) : (x % 256).testBit i = false := by
+  rw [mod256_testBit, decide_eq_false (Nat.not_lt.mpr hi), Bool.false_and]
+
+private theorem lane_false_of_lt {x k i : Nat} (hlt : i < k) :
+    (decide (k ≤ i) && ((x >>> k) % 256).testBit (i - k)) = false := by
+  rw [decide_eq_false (Nat.not_le.mpr hlt), Bool.false_and]
+
+private theorem lane_false_of_ge {x k i : Nat} (hge : k + 8 ≤ i) :
+    (decide (k ≤ i) && ((x >>> k) % 256).testBit (i - k)) = false := by
+  rw [testBit_mod256_ge (Nat.le_sub_of_add_le' (Nat.add_comm k 8 ▸ hge)), Bool.and_false]
+
+private theorem lane_eq_of_in {x k i : Nat} (hlo : k ≤ i) (hhi : i < k + 8) :
+    (decide (k ≤ i) && ((x >>> k) % 256).testBit (i - k)) = x.testBit i := by
+  rw [decide_eq_true hlo, Bool.true_and, testBit_shift_mod256 x k i hlo hhi]
 
 private theorem reassemble_u32_nat (n : Nat) :
     BitVec.ofNat 32
@@ -539,23 +740,25 @@ private theorem reassemble_u32_nat (n : Nat) :
   have hff : ∀ x : Nat, (x &&& 0xff) % 2 ^ 8 = x % 256 := fun x => by
     rw [show (0xff : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 8 : Nat) = 256 from rfl, Nat.mod_mod]
-  have h0 : ∀ x i : Nat, 8 ≤ i → (x % 256).testBit i = false := fun x i hi => by
-    rw [mod256_testBit]; simp [decide_eq_false (by omega : ¬ i < 8)]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, UInt8.toNat_ofNat',
     Nat.testBit_or, Nat.testBit_shiftLeft, hff]
   rcases Nat.lt_or_ge i 8 with h8 | h8
-  · simp [show ¬ 8 ≤ i by omega, show ¬ 16 ≤ i by omega, show ¬ 24 ≤ i by omega,
-      mod256_testBit, h8]
+  · rw [mod256_testBit, decide_eq_true h8, Bool.true_and,
+      lane_false_of_lt h8, lane_false_of_lt (Nat.lt_trans h8 (by decide)),
+      lane_false_of_lt (Nat.lt_trans h8 (by decide))]
+    simp only [Bool.or_false]
   · rcases Nat.lt_or_ge i 16 with h16 | h16
-    · rw [h0 _ _ h8, testBit_shift_mod256 n 8 i h8 h16]
-      simp [h8, show ¬ 16 ≤ i by omega, show ¬ 24 ≤ i by omega]
+    · rw [testBit_mod256_ge h8, lane_eq_of_in h8 h16,
+        lane_false_of_lt h16, lane_false_of_lt (Nat.lt_trans h16 (by decide))]
+      simp only [Bool.false_or, Bool.or_false]
     · rcases Nat.lt_or_ge i 24 with h24 | h24
-      · rw [h0 _ _ h8, h0 _ _ (by omega : 8 ≤ i - 8), testBit_shift_mod256 n 16 i h16 h24]
-        simp [h8, h16, show ¬ 24 ≤ i by omega]
-      · rw [h0 _ _ h8, h0 _ _ (by omega : 8 ≤ i - 8), h0 _ _ (by omega : 8 ≤ i - 16),
-          testBit_shift_mod256 n 24 i h24 (by omega)]
-        simp [h8, h16, h24]
+      · rw [testBit_mod256_ge h8, lane_false_of_ge h16,
+          lane_eq_of_in h16 h24, lane_false_of_lt h24]
+        simp only [Bool.false_or, Bool.or_false]
+      · rw [testBit_mod256_ge h8, lane_false_of_ge h16,
+          lane_false_of_ge h24, lane_eq_of_in h24 hi]
+        simp only [Bool.false_or]
 
 public theorem readU32LE_pushU32LE_eq (bs : ByteArray) (w : BitVec 32) :
     readU32LE (pushU32LE bs w) bs.size = w := by
@@ -565,27 +768,29 @@ public theorem readU32LE_pushU32LE_eq (bs : ByteArray) (w : BitVec 32) :
   let b1 := UInt8.ofNat ((w.toNat >>> 8) &&& 0xff)
   let b2 := UInt8.ofNat ((w.toNat >>> 16) &&& 0xff)
   let b3 := UInt8.ofNat ((w.toNat >>> 24) &&& 0xff)
-  have h0 : byteAt ((((bs.push b0).push b1).push b2).push b3) bs.size = b0.toNat := by
-    rw [byteAt_push_lt _ _ (by simp [ByteArray.size_push]; omega),
-      byteAt_push_lt _ _ (by simp [ByteArray.size_push]; omega),
-      byteAt_push_lt _ _ (by simp [ByteArray.size_push]), byteAt_push_eq]
-  have h1 : byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 1) = b1.toNat := by
-    rw [byteAt_push_lt _ _ (by simp [ByteArray.size_push]),
-      byteAt_push_lt _ _ (by simp [ByteArray.size_push])]
-    have : bs.size + 1 = (bs.push b0).size := by simp [ByteArray.size_push]
-    rw [this, byteAt_push_eq]
-  have h2 : byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 2) = b2.toNat := by
-    rw [byteAt_push_lt _ _ (by simp [ByteArray.size_push])]
-    have : bs.size + 2 = ((bs.push b0).push b1).size := by simp [ByteArray.size_push]
-    rw [this, byteAt_push_eq]
-  have h3 : byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 3) = b3.toNat := by
-    have : bs.size + 3 = (((bs.push b0).push b1).push b2).size := by simp [ByteArray.size_push]
-    rw [this, byteAt_push_eq]
+  let s1 := bs.push b0
+  let s2 := s1.push b1
+  let s3 := s2.push b2
+  let s4 := s3.push b3
+  have hs1 : s1.size = bs.size + 1 := ByteArray.size_push
+  have hs2 : s2.size = bs.size + 2 := ByteArray.size_push.trans (congrArg (· + 1) hs1)
+  have hs3 : s3.size = bs.size + 3 := ByteArray.size_push.trans (congrArg (· + 1) hs2)
+  have h0 : byteAt s4 bs.size = b0.toNat := by
+    rw [byteAt_push_lt s3 b3 (hs3 ▸ Nat.lt_add_of_pos_right (by decide)),
+      byteAt_push_lt s2 b2 (hs2 ▸ Nat.lt_add_of_pos_right (by decide)),
+      byteAt_push_lt s1 b1 (hs1 ▸ Nat.lt_succ_self _), byteAt_push_eq]
+  have h1 : byteAt s4 (bs.size + 1) = b1.toNat := by
+    rw [byteAt_push_lt s3 b3 (hs3 ▸ Nat.add_lt_add_left (by decide : 1 < 3) _),
+      byteAt_push_lt s2 b2 (hs2 ▸ Nat.add_lt_add_left (by decide : 1 < 2) _),
+      ← hs1, byteAt_push_eq]
+  have h2 : byteAt s4 (bs.size + 2) = b2.toNat := by
+    rw [byteAt_push_lt s3 b3 (hs3 ▸ Nat.add_lt_add_left (by decide : 2 < 3) _),
+      ← hs2, byteAt_push_eq]
+  have h3 : byteAt s4 (bs.size + 3) = b3.toNat := by
+    rw [← hs3, byteAt_push_eq]
   change BitVec.ofNat 32
-    (byteAt ((((bs.push b0).push b1).push b2).push b3) bs.size |||
-     (byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 1) <<< 8) |||
-     (byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 2) <<< 16) |||
-     (byteAt ((((bs.push b0).push b1).push b2).push b3) (bs.size + 3) <<< 24)) = w
+    (byteAt s4 bs.size ||| (byteAt s4 (bs.size + 1) <<< 8) |||
+     (byteAt s4 (bs.size + 2) <<< 16) ||| (byteAt s4 (bs.size + 3) <<< 24)) = w
   rw [h0, h1, h2, h3]
   dsimp only [b0, b1, b2, b3]
   rw [reassemble_u32_nat, BitVec.ofNat_toNat, BitVec.setWidth_eq]
@@ -596,27 +801,32 @@ public theorem readU32LE_pushNops_lt (n : Nat) (bs : ByteArray) {off : Nat}
   | zero => rfl
   | succ k ih =>
     simp only [pushNops]
-    rw [ih _ (by rw [size_pushU32LE]; omega), readU32LE_pushU32LE_lt bs nopWord h]
+    rw [ih _ (by rw [size_pushU32LE]; exact Nat.le_trans h (Nat.le_add_right _ 4)),
+      readU32LE_pushU32LE_lt bs nopWord h]
 
 public theorem readU32LE_pushNops_slot (n : Nat) (bs : ByteArray) {k : Nat} (hk : k < n) :
     readU32LE (pushNops n bs) (bs.size + 4 * k) = nopWord := by
   induction n generalizing bs k with
-  | zero => omega
+  | zero => exact absurd hk (Nat.not_lt_zero _)
   | succ m ih =>
     simp only [pushNops]
     cases k with
     | zero =>
-      rw [Nat.mul_zero, Nat.add_zero, readU32LE_pushNops_lt m _ (by rw [size_pushU32LE]; omega),
+      rw [Nat.mul_zero, Nat.add_zero,
+        readU32LE_pushNops_lt m _ (Nat.le_of_eq (size_pushU32LE bs nopWord).symm),
         readU32LE_pushU32LE_eq]
     | succ k' =>
       have hsz : bs.size + 4 * (k' + 1) = (pushU32LE bs nopWord).size + 4 * k' := by
-        rw [size_pushU32LE]; omega
-      rw [hsz]; exact ih (pushU32LE bs nopWord) (by omega)
+        rw [size_pushU32LE, Nat.mul_succ, Nat.add_assoc, Nat.add_comm 4 (4 * k')]
+      rw [hsz]
+      exact ih (pushU32LE bs nopWord) (Nat.lt_of_succ_lt_succ hk)
 
 private theorem readU32LE_pushU64LE_lt (bs : ByteArray) (v : UInt64) {off : Nat}
     (h : off + 4 ≤ bs.size) : readU32LE (pushU64LE bs v) off = readU32LE bs off := by
   unfold pushU64LE
-  rw [readU32LE_pushU32LE_lt _ _ (by rw [size_pushU32LE]; omega), readU32LE_pushU32LE_lt _ _ h]
+  rw [readU32LE_pushU32LE_lt _ _
+      (by rw [size_pushU32LE]; exact Nat.le_trans h (Nat.le_add_right _ 4)),
+    readU32LE_pushU32LE_lt _ _ h]
 
 public theorem readU32LE_emitPool_lt (vals : List UInt64) (bs : ByteArray) {off : Nat}
     (h : off + 4 ≤ bs.size) : readU32LE (emitPool vals bs) off = readU32LE bs off := by
@@ -624,19 +834,23 @@ public theorem readU32LE_emitPool_lt (vals : List UInt64) (bs : ByteArray) {off 
   | nil => rfl
   | cons v rest ih =>
     simp only [emitPool]
-    rw [ih _ (by rw [size_pushU64LE]; omega), readU32LE_pushU64LE_lt bs v h]
+    rw [ih _ (by rw [size_pushU64LE]; exact Nat.le_trans h (Nat.le_add_right _ 8)),
+      readU32LE_pushU64LE_lt bs v h]
 
 private theorem readU64LE_pushU64LE_lt (bs : ByteArray) (v : UInt64) {off : Nat}
     (h : off + 8 ≤ bs.size) : readU64LE (pushU64LE bs v) off = readU64LE bs off := by
   unfold readU64LE
-  rw [readU32LE_pushU64LE_lt bs v (by omega), readU32LE_pushU64LE_lt bs v (by omega)]
+  have h1 : off + 4 ≤ bs.size := Nat.le_trans (Nat.add_le_add_left (by decide : 4 ≤ 8) off) h
+  have h2 : off + 4 + 4 ≤ bs.size := Nat.add_assoc off 4 4 ▸ h
+  rw [readU32LE_pushU64LE_lt bs v h1, readU32LE_pushU64LE_lt bs v h2]
 
 private theorem readU64LE_pushU64LE_eq (bs : ByteArray) (v : UInt64) :
     readU64LE (pushU64LE bs v) bs.size = v := by
   unfold pushU64LE readU64LE
-  rw [readU32LE_pushU32LE_lt _ _ (by rw [size_pushU32LE]; omega), readU32LE_pushU32LE_eq]
-  have h4 : bs.size + 4 = (pushU32LE bs (BitVec.ofNat 32 (v.toNat &&& 0xffffffff))).size := by
-    rw [size_pushU32LE]
+  rw [readU32LE_pushU32LE_lt _ _ (Nat.le_of_eq (size_pushU32LE bs _).symm),
+    readU32LE_pushU32LE_eq]
+  have h4 : bs.size + 4 = (pushU32LE bs (BitVec.ofNat 32 (v.toNat &&& 0xffffffff))).size :=
+    (size_pushU32LE bs _).symm
   rw [h4, readU32LE_pushU32LE_eq]
   apply UInt64.eq_of_toBitVec_eq
   apply BitVec.eq_of_getLsbD_eq
@@ -650,8 +864,12 @@ private theorem readU64LE_pushU64LE_eq (bs : ByteArray) (v : UInt64) :
     show v.toBitVec.getLsbD i = v.toNat.testBit i from by
       rw [BitVec.getLsbD_eq_getElem hi, BitVec.getElem_eq_testBit_toNat, UInt64.toNat_toBitVec]]
   by_cases h32 : i < 32
-  · simp [h32, show ¬ 32 ≤ i by omega]
-  · simp [h32, show 32 ≤ i by omega, show i - 32 < 32 by omega, show 32 + (i - 32) = i by omega]
+  · simp only [h32, decide_true, Bool.true_and, Nat.not_le.mpr h32, decide_false,
+      Bool.false_and, Bool.or_false]
+  · have hge : 32 ≤ i := Nat.le_of_not_lt h32
+    have hsublt : i - 32 < 32 := Nat.sub_lt_left_of_lt_add hge hi
+    simp only [h32, decide_false, Bool.false_and, Bool.false_or, hge, decide_true,
+      Bool.true_and, hsublt, Nat.add_sub_of_le hge]
 
 private theorem readU64LE_emitPool_lt (vals : List UInt64) (bs : ByteArray) {off : Nat}
     (h : off + 8 ≤ bs.size) : readU64LE (emitPool vals bs) off = readU64LE bs off := by
@@ -659,29 +877,75 @@ private theorem readU64LE_emitPool_lt (vals : List UInt64) (bs : ByteArray) {off
   | nil => rfl
   | cons v rest ih =>
     simp only [emitPool]
-    rw [ih _ (by rw [size_pushU64LE]; omega), readU64LE_pushU64LE_lt bs v h]
+    rw [ih _ (by rw [size_pushU64LE]; exact Nat.le_trans h (Nat.le_add_right _ 8)),
+      readU64LE_pushU64LE_lt bs v h]
 
 public theorem readU64LE_emitPool_slot (vals : List UInt64) (bs : ByteArray)
     (s : Nat) (hs : s < vals.length) :
     readU64LE (emitPool vals bs) (bs.size + 8 * s) = vals[s] := by
   induction vals generalizing bs s with
-  | nil => simp at hs
+  | nil => exact absurd hs (Nat.not_lt_zero _)
   | cons v rest ih =>
     simp only [emitPool]
     cases s with
     | zero =>
-      rw [Nat.mul_zero, Nat.add_zero, readU64LE_emitPool_lt rest _ (by rw [size_pushU64LE]; omega),
+      rw [Nat.mul_zero, Nat.add_zero,
+        readU64LE_emitPool_lt rest _ (Nat.le_of_eq (size_pushU64LE bs v).symm),
         readU64LE_pushU64LE_eq]
       rfl
     | succ s' =>
       have hsz : bs.size + 8 * (s' + 1) = (pushU64LE bs v).size + 8 * s' := by
-        rw [size_pushU64LE]; omega
-      rw [hsz]; exact ih (pushU64LE bs v) s' (by simp at hs; omega)
+        rw [size_pushU64LE, Nat.mul_succ, Nat.add_assoc, Nat.add_comm 8 (8 * s')]
+      rw [hsz]
+      exact ih (pushU64LE bs v) s' (Nat.lt_of_succ_lt_succ hs)
 
 /-! ## 3b. Encoding Field & Immediate Helper Lemmas -/
 
+private theorem mem_of_getElem? {α : Type} {xs : List α} {i : Nat} {x : α}
+    (h : xs[i]? = some x) : x ∈ xs := List.mem_of_getElem? h
+
 public theorem groupForOp_mem (op : ArmXmlOp) : groupForOp op ∈ armXmlGroups := by
-  cases op <;> (dsimp only [groupForOp]; simp [armXmlGroups])
+  have m0 : grpAddSubImm ∈ armXmlGroups := mem_of_getElem? (i := 0) rfl
+  have m1 : grpLogImm ∈ armXmlGroups := mem_of_getElem? (i := 1) rfl
+  have m2 : grpMoveWide ∈ armXmlGroups := mem_of_getElem? (i := 2) rfl
+  have m3 : grpBitfieldExtr ∈ armXmlGroups := mem_of_getElem? (i := 3) rfl
+  have m4 : grpPcRel ∈ armXmlGroups := mem_of_getElem? (i := 4) rfl
+  have m5 : grpBranchSys ∈ armXmlGroups := mem_of_getElem? (i := 5) rfl
+  have m6 : grpLoadLit ∈ armXmlGroups := mem_of_getElem? (i := 6) rfl
+  have m7 : grpLdStPair ∈ armXmlGroups := mem_of_getElem? (i := 7) rfl
+  have m8 : grpLdStPos ∈ armXmlGroups := mem_of_getElem? (i := 8) rfl
+  have m9 : grpLdStReg ∈ armXmlGroups := mem_of_getElem? (i := 9) rfl
+  have m10 : grpLdStUnscaled ∈ armXmlGroups := mem_of_getElem? (i := 10) rfl
+  have m11 : grpAddSubReg ∈ armXmlGroups := mem_of_getElem? (i := 11) rfl
+  have m12 : grpLogShift ∈ armXmlGroups := mem_of_getElem? (i := 12) rfl
+  have m13 : grpAddSubCarry ∈ armXmlGroups := mem_of_getElem? (i := 13) rfl
+  have m14 : grpCondCmp ∈ armXmlGroups := mem_of_getElem? (i := 14) rfl
+  have m15 : grpCondSel ∈ armXmlGroups := mem_of_getElem? (i := 15) rfl
+  have m16 : grpDp2Src ∈ armXmlGroups := mem_of_getElem? (i := 16) rfl
+  have m17 : grpDp1Src ∈ armXmlGroups := mem_of_getElem? (i := 17) rfl
+  have m18 : grpDp3Src ∈ armXmlGroups := mem_of_getElem? (i := 18) rfl
+  cases op with
+  | addImm | addsImm | subImm | subsImm => exact m0
+  | andImm | orrImm | eorImm | andsImm => exact m1
+  | movn | movz | movk => exact m2
+  | sbfm | ubfm | extr => exact m3
+  | adr | adrp => exact m4
+  | b | bl | bCond | cbz | cbnz | tbz | tbnz | br | blr | ret | nop => exact m5
+  | ldrLit | ldrswLit => exact m6
+  | ldp | ldpPre | ldpPost | stp | stpPre | stpPost => exact m7
+  | strbPos | ldrbPos | ldrsbPos | strhPos | ldrhPos | ldrshPos
+  | strPos | ldrPos | ldrswPos | prfmPos => exact m8
+  | strbReg | ldrbReg | ldrsbReg | strhReg | ldrhReg | ldrshReg
+  | strReg | ldrReg | ldrswReg | prfmReg => exact m9
+  | sturb | ldurb | ldursb | sturh | ldurh | ldursh | stur | ldur | ldursw => exact m10
+  | addExt | addsExt | subExt | subsExt | addSh | addsSh | subSh | subsSh => exact m11
+  | andSh | orrSh | ornSh | eorSh | andsSh => exact m12
+  | adcs | sbcs => exact m13
+  | ccmpReg | ccmpImm | ccmnImm => exact m14
+  | csel | csinc | csinv | csneg => exact m15
+  | udiv | sdiv | lslv | lsrv | asrv | rorv => exact m16
+  | rbit | rev16 | rev | clz | cls => exact m17
+  | madd | msub | smaddl | umaddl | smulh | umulh => exact m18
 
 public theorem findRow_mem {op : ArmXmlOp} {w : RegWidth} {row : ArmXmlRow}
     (h : findRow op w = some row) : row ∈ armXmlTable := by
@@ -693,14 +957,14 @@ public theorem regSpCode_lt32 {w} (r : RegOrSp w) : regSpCode r < 32 := by
   cases r with
   | low x _ =>
     cases x with
-    | reg r => have := xRegCode_lt31 r; simp [regSpCode, xRegOrSpCode]; omega
-    | SP => simp [regSpCode, xRegOrSpCode]
+    | reg r => exact Nat.lt_succ_of_lt (xRegCode_lt31 r)
+    | SP => exact (by decide : 31 < 32)
 public theorem regZrCode_lt32 {w} (r : RegOrZr w) : regZrCode r < 32 := by
   cases r with
   | low x _ =>
     cases x with
-    | reg r => have := xRegCode_lt31 r; simp [regZrCode, xRegOrZrCode]; omega
-    | XZR => simp [regZrCode, xRegOrZrCode]
+    | reg r => exact Nat.lt_succ_of_lt (xRegCode_lt31 r)
+    | XZR => exact (by decide : 31 < 32)
 public theorem condCode_lt16 (c : CondCode) : condCode c < 16 := by cases c <;> decide
 public theorem immShiftCode_lt2 (s : ImmShift) : immShiftCode s < 2 := by cases s <;> decide
 public theorem shiftTypeCode_lt4 (s : ShiftType) : shiftTypeCode s < 4 := by cases s <;> decide
@@ -719,6 +983,15 @@ public theorem movShiftCode_lt {w : RegWidth} (s : MovShift w) :
 public theorem regWidth_eq_of_beq {a b : RegWidth} (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> first | rfl | cases h
 
+private theorem int_half_mul_two (k : Nat) :
+    (((2 * k : Nat) : Int) / 2 = (k : Int)) ∧ (((2 * k : Nat) : Int) + 1) / 2 = (k : Int) := by
+  refine ⟨?_, ?_⟩
+  · rw [show (2 : Int) = ((2 : Nat) : Int) from rfl, ← Int.natCast_ediv,
+      Nat.mul_div_right k (by decide)]
+  · rw [show ((2 * k : Nat) : Int) + 1 = ((2 * k + 1 : Nat) : Int) from rfl,
+      show (2 : Int) = ((2 : Nat) : Int) from rfl, ← Int.natCast_ediv,
+      Nat.mul_add_div (by decide), Nat.add_zero]
+
 public theorem checkSignedBits_sound {name : String} {bits : Nat} {val : Int} {raw : Nat}
     (hbits : 1 ≤ bits ∧ bits ≤ 64)
     (h : checkSignedBits name bits val = .ok raw) :
@@ -732,18 +1005,27 @@ public theorem checkSignedBits_sound {name : String} {bits : Nat} {val : Int} {r
     subst h
     refine ⟨(BitVec.ofInt bits val).isLt, ?_⟩
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    simp only [Bool.or_eq_true, decide_eq_true_eq, Int.ofNat_eq_natCast] at hok
-    have hpow : (1 <<< (bits - 1) : Nat) = 2 ^ (bits - 1) := by simp [Nat.shiftLeft_eq]
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.ofNat_eq_natCast] at hok
+    have hpow : (1 <<< (bits - 1) : Nat) = 2 ^ (bits - 1) := by
+      rw [Nat.shiftLeft_eq, Nat.one_mul]
     rw [hpow] at hok
     rw [BitVec.toInt_signExtend_of_le hbits.2, BitVec.toInt_ofInt]
     have h2nat : 2 ^ bits = 2 * 2 ^ (bits - 1) := by
       cases bits with
-      | zero => omega
-      | succ k => simp [Nat.pow_succ, Nat.mul_comm]
-    have h2pos : 0 < 2 ^ (bits - 1) := Nat.two_pow_pos _
-    have hlo' : -(((2 ^ bits : Nat) : Int) / 2) ≤ val := by omega
-    have hhi' : val < (((2 ^ bits : Nat) : Int) + 1) / 2 := by omega
-    rw [Int.bmod_eq_of_le hlo' hhi']
+      | zero => exact absurd hbits.1 (by decide)
+      | succ k => rw [Nat.succ_sub_one, Nat.pow_succ, Nat.mul_comm]
+    have ⟨hd1, hd2⟩ := int_half_mul_two (2 ^ (bits - 1))
+    have hpos : 0 < 2 ^ (bits - 1) := Nat.two_pow_pos _
+    have hhi_lt : val < ((2 ^ (bits - 1) : Nat) : Int) := by
+      have hle : val ≤ ((2 ^ (bits - 1) - 1 : Nat) : Int) := Int.not_lt.mp hok.2
+      have hlt1 : ((2 ^ (bits - 1) - 1 : Nat) : Int) < ((2 ^ (bits - 1) : Nat) : Int) :=
+        Int.ofNat_lt.mpr (Nat.sub_lt hpos (by decide))
+      exact Int.lt_of_le_of_lt hle hlt1
+    have hlo' : -(((2 ^ bits : Nat) : Int) / 2) ≤ val := by
+      rw [h2nat, hd1]; exact Int.not_lt.mp hok.1
+    have hhi' : val < (((2 ^ bits : Nat) : Int) + 1) / 2 := by
+      rw [h2nat, hd2]; exact hhi_lt
+    exact Int.bmod_eq_of_le hlo' hhi'
 
 public theorem checkWordOffset_sound {name : String} {bits : Nat} {delta : Int} {raw : Nat}
     (hbits : 1 ≤ bits ∧ bits ≤ 64)
@@ -759,7 +1041,17 @@ public theorem checkWordOffset_sound {name : String} {bits : Nat} {delta : Int} 
       · simp [bne, hq] at hmod
       · exact beq_iff_eq.mp hq
     have ⟨hlt, hto⟩ := checkSignedBits_sound hbits h
-    exact ⟨hlt, by unfold signedWordDelta; rw [hto]; omega⟩
+    refine ⟨hlt, ?_⟩
+    unfold signedWordDelta
+    rw [hto]
+    have hdiv := Int.mul_ediv_add_emod delta 4
+    rw [hrem, Int.add_zero] at hdiv
+    exact (Int.mul_comm _ 4).trans hdiv
+
+private theorem int_add_sub_cancel_eq (pc tgtPc : Nat) {d : Int}
+    (h : d = (tgtPc : Int) - (pc : Int)) :
+    (pc : Int) + d = (tgtPc : Int) := by
+  rw [h, Int.add_comm, Int.sub_add_cancel]
 
 public theorem resolveTarget_sound {name : String} {bits pc : Nat}
     {resolveLabel : String → Except String Int} {labels : String → Option Nat}
@@ -778,8 +1070,8 @@ public theorem resolveTarget_sound {name : String} {bits pc : Nat}
     | ok d =>
       simp only [hr] at h
       have ⟨hlt, hd⟩ := checkWordOffset_sound hbits h
-      rcases hLbl l d hr with ⟨tgtPc, hl, rfl⟩
-      exact ⟨hlt, tgtPc, hl, by omega⟩
+      rcases hLbl l d hr with ⟨tgtPc, hl, heq⟩
+      exact ⟨hlt, tgtPc, hl, int_add_sub_cancel_eq pc tgtPc (hd.trans heq)⟩
   | int64 i =>
     have ⟨hlt, hd⟩ := checkWordOffset_sound hbits h
     exact ⟨hlt, hd⟩
@@ -797,6 +1089,7 @@ public theorem resolveLitTarget_sound {pc : Nat}
     {lit : Literal} {raw : Nat}
     (h : resolveLitTarget resolveLabel resolvePool lit = .ok raw) :
     raw < 2 ^ 19 ∧ litTargetMatches raw pc labels poolAddr lit := by
+  have h19 : 1 ≤ 19 ∧ 19 ≤ 64 := ⟨by decide, by decide⟩
   cases lit with
   | addr a =>
     unfold resolveLitTarget at h
@@ -805,9 +1098,9 @@ public theorem resolveLitTarget_sound {pc : Nat}
     | error _ => simp [hr] at h
     | ok d =>
       simp only [hr] at h
-      have ⟨hlt, hd⟩ := checkWordOffset_sound (by omega) h
-      rcases hLbl a.label d hr with ⟨tgtPc, hl, rfl⟩
-      exact ⟨hlt, tgtPc, hl, by omega⟩
+      have ⟨hlt, hd⟩ := checkWordOffset_sound h19 h
+      rcases hLbl a.label d hr with ⟨tgtPc, hl, heq⟩
+      exact ⟨hlt, tgtPc, hl, int_add_sub_cancel_eq pc tgtPc (hd.trans heq)⟩
   | pool p =>
     unfold resolveLitTarget at h
     simp only [bind, Except.bind] at h
@@ -815,9 +1108,9 @@ public theorem resolveLitTarget_sound {pc : Nat}
     | error _ => simp [hr] at h
     | ok d =>
       simp only [hr] at h
-      have ⟨hlt, hd⟩ := checkWordOffset_sound (by omega) h
-      rcases hPool p.expr d hr with ⟨v, hv, addr, ha, rfl⟩
-      exact ⟨hlt, v, hv, addr, ha, by omega⟩
+      have ⟨hlt, hd⟩ := checkWordOffset_sound h19 h
+      rcases hPool p.expr d hr with ⟨v, hv, addr, ha, heq⟩
+      exact ⟨hlt, v, hv, addr, ha, int_add_sub_cancel_eq pc addr (hd.trans heq)⟩
 
 public theorem resolveUImm_sound {name : String} {lim : Nat} {c : ConstExpr} {u : Nat}
     (h : resolveUImm name lim c = .ok u) :
@@ -833,8 +1126,11 @@ public theorem resolveUImm_sound {name : String} {lim : Nat} {c : ConstExpr} {u 
     · rename_i hok
       simp only [Except.ok.injEq] at h
       subst h
-      simp only [Bool.or_eq_true, decide_eq_true_eq, Int.ofNat_eq_natCast] at hok ⊢
-      refine ⟨by omega, v, rfl, by omega⟩
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.ofNat_eq_natCast] at hok
+      have hge0 : 0 ≤ v := Int.not_lt.mp hok.1
+      have hltLim : v < (lim : Int) := Int.not_le.mp hok.2
+      have hvEq : Int.ofNat v.toNat = v := Int.toNat_of_nonneg hge0
+      refine ⟨Int.ofNat_lt.mp (hvEq.symm ▸ hltLim), v, rfl, hvEq.symm⟩
 
 public theorem emitRow_decode_ok {op : ArmXmlOp} {w : RegWidth} {env : FieldEnv}
     {row : ArmXmlRow} {env' : FieldEnv} {r : ArmXmlRow}

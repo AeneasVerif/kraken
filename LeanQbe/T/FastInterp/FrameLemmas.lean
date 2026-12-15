@@ -28,6 +28,35 @@ namespace LeanQbe.T.FastInterp
 open LeanQbe.T
 open LeanQbe.T.Native
 
+/-! ## 0. Compact Pure-`Nat` Slot/Slice Helpers -/
+
+private theorem slotOk_of_bytes_le {hi : ByteArray} {n : Nat} {s : Slot}
+    (hb : n * 8 ≤ hi.size) (hs : s.toNat < n) : Frame.SlotOk hi s := by
+  unfold Frame.SlotOk
+  have hle : (s.toNat + 1) * 8 ≤ hi.size := Nat.le_trans (Nat.mul_le_mul_right 8 hs) hb
+  rw [Nat.succ_mul] at hle
+  exact Nat.lt_of_succ_le hle
+
+private theorem sliceOk_of_bytes_le {hi : ByteArray} {ns base count : UInt16}
+    (hb : ns.toNat * 8 ≤ hi.size) (hle : base.toNat + count.toNat ≤ ns.toNat) :
+    Frame.SliceOk hi base count := by
+  refine ⟨Nat.le_trans hle (Nat.le_of_lt ns.toBitVec.isLt), fun i hi_lt => ?_⟩
+  have hlt : base.toNat + i < ns.toNat := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi_lt _) hle
+  have h8 : (base.toNat + i + 1) * 8 ≤ hi.size := Nat.le_trans (Nat.mul_le_mul_right 8 hlt) hb
+  rw [Nat.succ_mul] at h8
+  exact Nat.lt_of_succ_le h8
+
+private theorem mul8_disj_of_ne {a b : Nat} (hne : a ≠ b) :
+    b * 8 + 8 ≤ a * 8 ∨ a * 8 + 8 ≤ b * 8 := by
+  rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+  · exact Or.inr (Nat.succ_mul a 8 ▸ Nat.mul_le_mul_right 8 hlt)
+  · exact Or.inl (Nat.succ_mul b 8 ▸ Nat.mul_le_mul_right 8 hgt)
+
+private theorem u16_sum_lt_of_le {base count : UInt16} {j n : Nat}
+    (hle : base.toNat + count.toNat ≤ n) (hlt : j < count.toNat) :
+    base.toNat + j < n :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hle
+
 /-! ## 1. `Frame.get` / `Frame.set` Read-Over-Write Lemmas -/
 
 public theorem Frame.get_set_same (hi : ByteArray) (s : Slot) (v : UInt64)
@@ -48,8 +77,7 @@ public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
   have hdisj : (Frame.slotOff s2).toNat + 8 ≤ (Frame.slotOff s1).toNat ∨
       (Frame.slotOff s1).toNat + 8 ≤ (Frame.slotOff s2).toNat := by
     rw [Frame.slotOff_toNat, Frame.slotOff_toNat]
-    have hnat := slot_toNat_ne_of_ne hne
-    omega
+    exact mul8_disj_of_ne (slot_toNat_ne_of_ne hne)
   exact ba_ugetUInt64LE_usetUInt64LE_disjoint hi (Frame.slotOff s1) (Frame.slotOff s2) v _ _ _ hdisj
 
 /-! ## 2. `FrameRel` and `call`/`ret` Slice Lemmas -/
@@ -67,19 +95,14 @@ fc_fields FrameRel => af_len, bytes_le, sz_lt, slot_eq
 
 public theorem FrameRel.slotOk {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) :
-    Frame.SlotOk hi s := by
-  have := hrel.bytes_le
-  unfold Frame.SlotOk
-  omega
+    Frame.SlotOk hi s :=
+  slotOk_of_bytes_le hrel.bytes_le hs
 
 public theorem FrameRel.sliceOk {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {base count : UInt16}
     (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
-    Frame.SliceOk hi base count := by
-  have := hrel.bytes_le
-  have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-  refine ⟨by omega, fun i hi_lt => ?_⟩
-  omega
+    Frame.SliceOk hi base count :=
+  sliceOk_of_bytes_le hrel.bytes_le hle
 
 public theorem FrameRel.hi_lt_usize {numSlots : UInt16} {af : List UInt64}
     {hi : ByteArray} (hrel : FrameRel numSlots af hi) :
@@ -121,15 +144,16 @@ public theorem FrameRel.initZero (numSlots : UInt16) :
       List.getD_eq_getElem?_getD, List.getElem?_replicate, hs, ↓reduceIte, Option.getD_some]
     rw [ld8_eq_spec]
     unfold ld8Spec ldKSpec
-    have hslot' : s.toNat * 8 + 7 < (Frame.initRegs numSlots).size := hslot
-    rw [Frame.slotOff_toNat s, readBytesNatIn_eq,
-      baSlice_eq_drop_take _ _ 8 (by omega)]
+    have hslot8 : s.toNat * 8 + 8 ≤ (Frame.initRegs numSlots).size := Nat.succ_le_of_lt hslot
+    rw [Frame.slotOff_toNat s, readBytesNatIn_eq, baSlice_eq_drop_take _ _ 8 hslot8]
     have hinit_list : (Frame.initRegs numSlots).data.toList =
         List.replicate (numSlots.toNat * 8) 0 := by
       rw [Frame.initRegs_eq_zeroBytes]; simp [zeroBytes]
     rw [hinit_list, List.drop_replicate, List.take_replicate]
-    have hmin : min 8 (numSlots.toNat * 8 - s.toNat * 8) = 8 := by omega
-    rw [hmin]
+    have h8le : 8 ≤ numSlots.toNat * 8 - s.toNat * 8 := by
+      rw [Frame.initRegs_size] at hslot8
+      exact Nat.le_sub_of_add_le' (Nat.add_comm 8 _ ▸ hslot8)
+    rw [Nat.min_eq_left h8le]
     rfl
 
 public theorem FrameRel.of_bytePrefix {numSlots : UInt16} {af : List UInt64} {a b : ByteArray}
@@ -145,180 +169,6 @@ public theorem FrameRel.initZero_of_pool {pool : List ByteArray}
     (hok : ∀ x ∈ pool, x.size < USize.size) (numSlots : UInt16) :
     FrameRel numSlots (AVM.initFrame numSlots.toNat []) (Frame.allocFromPool pool numSlots).buf :=
   (FrameRel.initZero numSlots).of_bytePrefix (Frame.allocFromPool_spec hok numSlots).1
-
-private theorem readSliceAux_eq {numSlots : UInt16} {af : List UInt64}
-    {hi : ByteArray} (hrel : FrameRel numSlots af hi)
-    (base count i rem : UInt16) (h : Frame.SliceOk hi base count) (hsz : hi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat) (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
-    Frame.readSliceAux hi base count i rem h hsz hir =
-      AVM.readSlice af (base.toNat + i.toNat) rem.toNat := by
-  unfold Frame.readSliceAux
-  split
-  · next hrem =>
-    have hrem_eq : rem = 0 := by simpa using hrem
-    subst hrem_eq
-    have h0 : (0 : UInt16).toNat = 0 := rfl
-    rw [h0]
-    rfl
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hne0 : rem.toNat ≠ 0 := fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hrem_succ : rem.toNat = (rem.toNat - 1) + 1 := by omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-    have hsum : base.toNat + i.toNat < 65536 := by have := h.1; omega
-    have h1 : (1 : UInt16).toNat = 1 := rfl
-    have hi1 : (i + 1).toNat = i.toNat + 1 :=
-      Frame.u16_add_toNat (by change i.toNat + 1 < 65536; omega)
-    dsimp only
-    have hrhs : AVM.readSlice af (base.toNat + i.toNat) rem.toNat =
-        AVM.frameGet af (base + i) ::
-          AVM.readSlice af (base.toNat + (i + 1).toNat) (rem - 1).toNat := by
-      have hread : AVM.readSlice af (base.toNat + i.toNat) rem.toNat =
-          AVM.readSlice af (base.toNat + i.toNat) ((rem.toNat - 1) + 1) := by
-        rw [← hrem_succ]
-      rw [hread]
-      simp [AVM.readSlice, AVM.frameGet, Frame.u16_add_toNat hsum, hi1, hrem1, Nat.add_assoc]
-    rw [hrhs]
-    congr 1
-    · exact hrel.get (by rw [Frame.u16_add_toNat hsum]; omega) _ hsz
-    · exact readSliceAux_eq hrel base count (i + 1) (rem - 1) h hsz _ hle
-termination_by rem.toNat
-decreasing_by
-  have hne' : rem ≠ 0 := fun hz => by subst hz; simp_all
-  have : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne'
-  have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun hz =>
-    hne' (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz)))
-  omega
-
-public theorem Frame.readSlice_eq {numSlots : UInt16} {af : List UInt64}
-    {hi : ByteArray} (hrel : FrameRel numSlots af hi)
-    (base count : UInt16) (h : Frame.SliceOk hi base count) (hsz : hi.size < USize.size)
-    (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
-    Frame.readSlice hi base count h hsz = AVM.readSlice af base.toNat count.toNat := by
-  unfold Frame.readSlice
-  simpa using readSliceAux_eq hrel base count 0 count h hsz (by simp) hle
-
-private theorem copySliceAux_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
-    {srcHi : ByteArray} (srcBase : UInt16)
-    {dstHi : ByteArray} (dstBase count i rem : UInt16)
-    (hsrcRel : FrameRel nsSrc afSrc srcHi)
-    (hdstRel : FrameRel nsDst afDst dstHi)
-    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
-    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
-    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
-    FrameRel nsDst
-      (AVM.writeSlice afDst (dstBase.toNat + i.toNat)
-        (AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat))
-      (Frame.copySliceAux srcHi srcBase dstHi dstBase count i rem
-        hsrc hdst hsrcSz hdstSz hir) := by
-  unfold Frame.copySliceAux
-  split
-  · next hrem =>
-    have hrem_eq : rem = 0 := by simpa using hrem
-    subst hrem_eq
-    have h0 : (0 : UInt16).toNat = 0 := rfl
-    rw [h0]
-    simpa [AVM.readSlice, AVM.writeSlice] using hdstRel
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hne0 : rem.toNat ≠ 0 := fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hrem_succ : rem.toNat = (rem.toNat - 1) + 1 := by omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-    have hsumS : srcBase.toNat + i.toNat < 65536 := by have := hsrc.1; omega
-    have hsumD : dstBase.toNat + i.toNat < 65536 := by have := hdst.1; omega
-    have h1 : (1 : UInt16).toNat = 1 := rfl
-    have hi1 : (i + 1).toNat = i.toNat + 1 :=
-      Frame.u16_add_toNat (by change i.toNat + 1 < 65536; omega)
-    dsimp only
-    have hsSlot : Frame.SlotOk srcHi (srcBase + i) :=
-      hsrcRel.slotOk (by rw [Frame.u16_add_toNat hsumS]; omega)
-    have hdSlot : Frame.SlotOk dstHi (dstBase + i) :=
-      hdstRel.slotOk (by rw [Frame.u16_add_toNat hsumD]; omega)
-    have hv : Frame.get srcHi (srcBase + i) hsSlot hsrcSz =
-        AVM.frameGet afSrc (srcBase + i) :=
-      hsrcRel.get (by rw [Frame.u16_add_toNat hsumS]; omega) hsSlot hsrcSz
-    have hdstRel' := hdstRel.set (s := dstBase + i)
-      (by rw [Frame.u16_add_toNat hsumD]; omega)
-      (Frame.get srcHi (srcBase + i) hsSlot hsrcSz) hdSlot hdstSz
-    have hih := copySliceAux_rel srcBase dstBase count (i + 1) (rem - 1)
-      hsrcRel hdstRel' hsrc (hdstRel'.sliceOk hleD) hsrcSz hdstRel'.hi_lt_usize
-      (by rw [hi1, hrem1]; omega) hleS hleD
-    have hlist :
-        AVM.writeSlice
-          (AVM.frameSet afDst (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz))
-          (dstBase.toNat + (i + 1).toNat)
-          (AVM.readSlice afSrc (srcBase.toNat + (i + 1).toNat) (rem - 1).toNat) =
-        AVM.writeSlice afDst (dstBase.toNat + i.toNat)
-          (AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat) := by
-      have hread : AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat =
-          AVM.readSlice afSrc (srcBase.toNat + i.toNat) ((rem.toNat - 1) + 1) := by
-        rw [← hrem_succ]
-      simp only [AVM.frameSet]
-      rw [hv]
-      simp only [AVM.frameGet]
-      rw [hread, Frame.u16_add_toNat hsumS, Frame.u16_add_toNat hsumD, hi1, hrem1]
-      simp [AVM.readSlice, AVM.writeSlice, Nat.add_assoc]
-    rw [hlist] at hih
-    exact hih
-termination_by rem.toNat
-decreasing_by
-  have hne' : rem ≠ 0 := fun hz => by subst hz; simp_all
-  have : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne'
-  have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun hz =>
-    hne' (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz)))
-  omega
-
-public theorem Frame.copySlice_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
-    {srcHi : ByteArray} (srcBase : UInt16)
-    {dstHi : ByteArray} (dstBase count : UInt16)
-    (hsrcRel : FrameRel nsSrc afSrc srcHi)
-    (hdstRel : FrameRel nsDst afDst dstHi)
-    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
-    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
-    FrameRel nsDst
-      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
-      (Frame.copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
-  unfold Frame.copySlice
-  simpa using copySliceAux_rel srcBase dstBase count 0 count hsrcRel hdstRel hsrc hdst
-    hsrcSz hdstSz (by simp) hleS hleD
-
-public theorem Frame.copyArgsFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
-    {srcHi : ByteArray} (srcBase : UInt16)
-    {dstHi : ByteArray} (dstBase count : UInt16)
-    (hsrcRel : FrameRel nsSrc afSrc srcHi)
-    (hdstRel : FrameRel nsDst afDst dstHi)
-    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
-    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
-    FrameRel nsDst
-      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
-      (Frame.copyArgsFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
-  rw [Frame.copyArgsFast_eq]
-  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
-
-public theorem Frame.copyRetFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
-    {srcHi : ByteArray} (srcBase : UInt16)
-    {dstHi : ByteArray} (dstBase count : UInt16)
-    (hsrcRel : FrameRel nsSrc afSrc srcHi)
-    (hdstRel : FrameRel nsDst afDst dstHi)
-    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
-    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
-    FrameRel nsDst
-      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
-      (Frame.copyRetFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
-  rw [Frame.copyRetFast_eq]
-  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
 
 /-! ## 3. Liveness-Gated Dirty-Frame Refinement (`FrameLiveRel` & `FrameLiveAgree`) -/
 
@@ -359,20 +209,15 @@ public theorem FrameLiveRel.of_frameRel {numSlots : UInt16} {liveRow : Array Boo
 public theorem FrameLiveRel.slotOk {numSlots : UInt16} {liveRow : Array Bool}
     {af : List UInt64} {hi : ByteArray}
     (hrel : FrameLiveRel numSlots liveRow af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) :
-    Frame.SlotOk hi s := by
-  have := hrel.2.2.1
-  unfold Frame.SlotOk
-  omega
+    Frame.SlotOk hi s :=
+  slotOk_of_bytes_le hrel.2.2.1 hs
 
 public theorem FrameLiveRel.sliceOk {numSlots : UInt16} {liveRow : Array Bool}
     {af : List UInt64} {hi : ByteArray}
     (hrel : FrameLiveRel numSlots liveRow af hi) {base count : UInt16}
     (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
-    Frame.SliceOk hi base count := by
-  have := hrel.2.2.1
-  have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-  refine ⟨by omega, fun i hi_lt => ?_⟩
-  omega
+    Frame.SliceOk hi base count :=
+  sliceOk_of_bytes_le hrel.2.2.1 hle
 
 public theorem FrameLiveRel.hi_lt_usize {numSlots : UInt16} {liveRow : Array Bool}
     {af : List UInt64} {hi : ByteArray} (hrel : FrameLiveRel numSlots liveRow af hi) :
@@ -410,15 +255,12 @@ public theorem FrameLiveRel.set {numSlots : UInt16} {row row' : Array Bool}
   have haf_lt : s.toNat < af.length := by rw [hrel.1]; exact hs
   by_cases heq : s = s2
   · subst heq
-    rw [Frame.get_set_same hi s v hslot hsz]
-    unfold AVM.frameGet AVM.frameSet
-    simp [List.getD_eq_getElem?_getD, List.getElem?_set_self haf_lt]
+    rw [Frame.get_set_same hi s v hslot hsz, frameGet_frameSet_self v haf_lt]
   · rw [Frame.get_set_other hi s s2 v heq hslot hslot2' hsz]
     have hne_nat : s2.toNat ≠ s.toNat := fun hn =>
       heq (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hn.symm))
-    rw [hrel.2.2.2.2 s2 hs2 (hstep s2.toNat hs2 hr2 hne_nat) hslot2' hsz]
-    unfold AVM.frameGet AVM.frameSet
-    simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne_nat)]
+    rw [hrel.2.2.2.2 s2 hs2 (hstep s2.toNat hs2 hr2 hne_nat) hslot2' hsz,
+      frameGet_set_ne af (Ne.symm heq) v]
 
 public theorem FrameLiveRel.of_af_agree {numSlots : UInt16} {row : Array Bool}
     {af1 af2 : List UInt64} {hi : ByteArray}
@@ -453,55 +295,44 @@ public theorem FrameLiveRel.of_dirty_empty (numSlots : UInt16) {hi : ByteArray}
   intro s hs hlive
   simp [Array.getD, hs] at hlive
 
-private theorem readSliceAux_liveRel {numSlots : UInt16} {row : Array Bool}
-    {af : List UInt64} {hi : ByteArray}
-    (hrel : FrameLiveRel numSlots row af hi)
-    (base count i rem : UInt16) (h : Frame.SliceOk hi base count) (hsz : hi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
-    (hle : base.toNat + count.toNat ≤ numSlots.toNat)
-    (hlive : ∀ j, j < count.toNat → row.getD (base.toNat + j) false = true) :
-    Frame.readSliceAux hi base count i rem h hsz hir =
-      AVM.readSlice af (base.toNat + i.toNat) rem.toNat := by
-  unfold Frame.readSliceAux
-  split
-  · next hrem =>
-    have hrem_eq : rem = 0 := by simpa using hrem
-    subst hrem_eq
-    have h0 : (0 : UInt16).toNat = 0 := rfl
-    rw [h0]
+/-! ### Predicate-Indexed `readSliceAux` / `copySliceAux` Inductions (Zero WF Recursion) -/
+
+private theorem readSliceAux_pred_nat {af : List UInt64} {hi : ByteArray}
+    (base count : UInt16) (h : Frame.SliceOk hi base count) (hsz : hi.size < USize.size)
+    (hread : ∀ (j : Nat), j < count.toNat →
+      ∀ (hs : Frame.SlotOk hi (base + UInt16.ofNat j)),
+      Frame.get hi (base + UInt16.ofNat j) hs hsz = AVM.frameGet af (base + UInt16.ofNat j)) :
+    ∀ (n : Nat) (i rem : UInt16) (hir : i.toNat + rem.toNat = count.toNat),
+      rem.toNat = n →
+      Frame.readSliceAux hi base count i rem h hsz hir =
+        AVM.readSlice af (base.toNat + i.toNat) rem.toNat
+  | 0, i, rem, hir, hn => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
+    rw [Frame.readSliceAux]
+    simp only [beq_self_eq_true, ↓reduceDIte]
     rfl
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hne0 : rem.toNat ≠ 0 := fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hrem_succ : rem.toNat = (rem.toNat - 1) + 1 := by omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-    have hsum : base.toNat + i.toNat < 65536 := by have := h.1; omega
-    have h1 : (1 : UInt16).toNat = 1 := rfl
+  | k + 1, i, rem, hir, hn => by
+    have hne : rem ≠ 0 := fun hz => by rw [hz] at hn; cases hn
+    have hbeq : (rem == 0) = false := beq_false_of_ne hne
+    have hpos : 0 < rem.toNat := hn ▸ Nat.zero_lt_succ k
+    have hlt : i.toNat < count.toNat := Frame.u16_i_lt_of_hir hir hpos
+    have hsum : base.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) h.1
     have hi1 : (i + 1).toNat = i.toNat + 1 :=
-      Frame.u16_add_toNat (by change i.toNat + 1 < 65536; omega)
-    dsimp only
-    have hrhs : AVM.readSlice af (base.toNat + i.toNat) rem.toNat =
-        AVM.frameGet af (base + i) ::
-          AVM.readSlice af (base.toNat + (i + 1).toNat) (rem - 1).toNat := by
-      have hread : AVM.readSlice af (base.toNat + i.toNat) rem.toNat =
-          AVM.readSlice af (base.toNat + i.toNat) ((rem.toNat - 1) + 1) := by
-        rw [← hrem_succ]
-      rw [hread]
-      simp [AVM.readSlice, AVM.frameGet, Frame.u16_add_toNat hsum, hi1, hrem1, Nat.add_assoc]
-    rw [hrhs]
-    congr 1
-    · exact hrel.get (by rw [Frame.u16_add_toNat hsum]; omega)
-        (by rw [Frame.u16_add_toNat hsum]; exact hlive i.toNat (by omega)) _ hsz
-    · exact readSliceAux_liveRel hrel base count (i + 1) (rem - 1) h hsz _ hle hlive
-termination_by rem.toNat
-decreasing_by
-  have hne' : rem ≠ 0 := fun hz => by subst hz; simp_all
-  have : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne'
-  have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun hz =>
-    hne' (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz)))
-  omega
+      Frame.u16_add_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) count.toBitVec.isLt)
+    have hrem1 : (rem - 1).toNat = k := by rw [Frame.u16_sub_one_toNat hne, hn]; rfl
+    have hiof : UInt16.ofNat i.toNat = i := UInt16.ofNat_toNat
+    rw [Frame.readSliceAux]
+    simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
+    have hhead : Frame.slotGet hi (base + i) (Frame.slice_slotOk_at h hlt) hsz =
+        AVM.frameGet af (base + i) := by
+      have hr := hread i.toNat hlt (hiof.symm ▸ Frame.slice_slotOk_at h hlt)
+      simpa [hiof] using hr
+    have htail := readSliceAux_pred_nat base count h hsz hread k (i + 1) (rem - 1)
+      (Frame.u16_step_hir hir (by simp [hbeq])) hrem1
+    rw [hhead, htail, hn, AVM.readSlice, AVM.frameGet, Frame.u16_add_toNat hsum, hi1, hrem1,
+      Nat.add_assoc]
 
 public theorem Frame.readSlice_liveRel {numSlots : UInt16} {row : Array Bool}
     {af : List UInt64} {hi : ByteArray} (hrel : FrameLiveRel numSlots row af hi)
@@ -510,93 +341,129 @@ public theorem Frame.readSlice_liveRel {numSlots : UInt16} {row : Array Bool}
     (hlive : ∀ j, j < count.toNat → row.getD (base.toNat + j) false = true) :
     Frame.readSlice hi base count h hsz = AVM.readSlice af base.toNat count.toNat := by
   unfold Frame.readSlice
-  simpa using readSliceAux_liveRel hrel base count 0 count h hsz (by simp) hle hlive
+  have hread : ∀ (j : Nat) (hj : j < count.toNat) (hs : Frame.SlotOk hi (base + UInt16.ofNat j)),
+      Frame.get hi (base + UInt16.ofNat j) hs hsz = AVM.frameGet af (base + UInt16.ofNat j) := by
+    intro j hj hs
+    have hjlt : j < 65536 := Nat.lt_trans hj count.toBitVec.isLt
+    have hjNat : (UInt16.ofNat j).toNat = j := by rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hjlt]
+    have hsum : base.toNat + (UInt16.ofNat j).toNat < 65536 := by
+      rw [hjNat]; exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) h.1
+    have hltNs : (base + UInt16.ofNat j).toNat < numSlots.toNat := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact u16_sum_lt_of_le hle hj
+    have hlv : row.getD (base + UInt16.ofNat j).toNat false = true := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact hlive j hj
+    exact hrel.get hltNs hlv hs hsz
+  have h0 : (0 : UInt16).toNat = 0 := rfl
+  simpa [h0] using readSliceAux_pred_nat base count h hsz hread
+    count.toNat 0 count (Nat.zero_add count.toNat) rfl
 
-private theorem array_ofFn_getD_bool {n : Nat} (f : Fin n → Bool) {v : Nat} (hv : v < n) :
-    (Array.ofFn f).getD v false = f ⟨v, hv⟩ := by
-  have hsz : (Array.ofFn f).size = n := Array.size_ofFn
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by omega), Option.getD_some,
-    Array.getElem_ofFn]
+public theorem Frame.readSlice_eq {numSlots : UInt16} {af : List UInt64}
+    {hi : ByteArray} (hrel : FrameRel numSlots af hi)
+    (base count : UInt16) (h : Frame.SliceOk hi base count) (hsz : hi.size < USize.size)
+    (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
+    Frame.readSlice hi base count h hsz = AVM.readSlice af base.toNat count.toNat :=
+  Frame.readSlice_liveRel
+    (FrameLiveRel.of_frameRel (liveRow := Array.replicate numSlots.toNat true) hrel
+      Array.size_replicate)
+    base count h hsz hle fun j hj => by simp [Array.getD, u16_sum_lt_of_le hle hj]
 
-private theorem copySliceAux_liveRel {nsSrc nsDst : UInt16}
-    {srcRow dstRow dstRow' : Array Bool} {afSrc afDst : List UInt64}
-    {srcHi : ByteArray} (srcBase : UInt16)
-    {dstHi : ByteArray} (dstBase count i rem : UInt16)
-    (hsrcRel : FrameLiveRel nsSrc srcRow afSrc srcHi)
-    (hdstRel : FrameLiveRel nsDst dstRow afDst dstHi)
-    (hdstRow' : dstRow'.size = nsDst.toNat)
-    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
+private def FramePredRel (numSlots : UInt16) (P : Nat → Prop)
+    (af : List UInt64) (hi : ByteArray) : Prop :=
+  af.length = numSlots.toNat ∧
+  numSlots.toNat * 8 ≤ hi.size ∧
+  hi.size < USize.size ∧
+  ∀ (s : Slot), s.toNat < numSlots.toNat → P s.toNat →
+    ∀ (hs : Frame.SlotOk hi s) (hsz : hi.size < USize.size),
+      Frame.get hi s hs hsz = AVM.frameGet af s
+
+private theorem copySliceAux_predRel_nat {nsSrc nsDst : UInt16}
+    {afSrc : List UInt64} {srcHi : ByteArray} (srcBase dstBase count : UInt16)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hsrcSz : srcHi.size < USize.size)
     (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
     (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat)
-    (hsrcLive : ∀ j, i.toNat ≤ j → j < count.toNat →
-      srcRow.getD (srcBase.toNat + j) false = true)
-    (hstep : ∀ v, v < nsDst.toNat → dstRow'.getD v false = true →
-      ¬(dstBase.toNat + i.toNat ≤ v ∧ v < dstBase.toNat + count.toNat) →
-      dstRow.getD v false = true) :
-    FrameLiveRel nsDst dstRow'
-      (AVM.writeSlice afDst (dstBase.toNat + i.toNat)
-        (AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat))
-      (Frame.copySliceAux srcHi srcBase dstHi dstBase count i rem
-        hsrc hdst hsrcSz hdstSz hir) := by
-  unfold Frame.copySliceAux
-  split
-  · next hrem =>
-    have hrem_eq : rem = 0 := by simpa using hrem
-    subst hrem_eq
+    (hsrcRead : ∀ (j : Nat), j < count.toNat →
+      ∀ (hs : Frame.SlotOk srcHi (srcBase + UInt16.ofNat j)),
+      Frame.get srcHi (srcBase + UInt16.ofNat j) hs hsrcSz =
+        AVM.frameGet afSrc (srcBase + UInt16.ofNat j)) :
+    ∀ (n : Nat) (P P' : Nat → Prop) (afDst : List UInt64) (dstHi : ByteArray)
+      (i rem : UInt16) (hdst : Frame.SliceOk dstHi dstBase count) (hdstSz : dstHi.size < USize.size)
+      (hir : i.toNat + rem.toNat = count.toNat),
+      rem.toNat = n →
+      FramePredRel nsDst P afDst dstHi →
+      (∀ v, v < nsDst.toNat → P' v →
+        ¬(dstBase.toNat + i.toNat ≤ v ∧ v < dstBase.toNat + count.toNat) → P v) →
+      FramePredRel nsDst P'
+        (AVM.writeSlice afDst (dstBase.toNat + i.toNat)
+          (AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat))
+        (Frame.copySliceAux srcHi srcBase dstHi dstBase count i rem
+          hsrc hdst hsrcSz hdstSz hir)
+  | 0, P, P', afDst, dstHi, i, rem, hdst, hdstSz, hir, hn, hdstRel, hstep => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
     have h0 : (0 : UInt16).toNat = 0 := rfl
-    rw [h0] at hir ⊢
-    simp only [AVM.readSlice, AVM.writeSlice]
-    exact hdstRel.mono hdstRow' fun v hv hr' => hstep v hv hr' (by omega)
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hne0 : rem.toNat ≠ 0 := fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hrem_succ : rem.toNat = (rem.toNat - 1) + 1 := by omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-    have hsumS : srcBase.toNat + i.toNat < 65536 := by have := hsrc.1; omega
-    have hsumD : dstBase.toNat + i.toNat < 65536 := by have := hdst.1; omega
-    have h1 : (1 : UInt16).toNat = 1 := rfl
+    rw [h0, Nat.add_zero] at hir
+    rw [Frame.copySliceAux]
+    simp only [beq_self_eq_true, ↓reduceDIte, h0, AVM.readSlice, AVM.writeSlice]
+    refine ⟨hdstRel.1, hdstRel.2.1, hdstRel.2.2.1, fun s hs hp' hslot hsz =>
+      hdstRel.2.2.2 s hs (hstep s.toNat hs hp' (fun ⟨h1, h2⟩ =>
+        Nat.not_lt.mpr (hir ▸ h1) h2)) hslot hsz⟩
+  | k + 1, P, P', afDst, dstHi, i, rem, hdst, hdstSz, hir, hn, hdstRel, hstep => by
+    have hne : rem ≠ 0 := fun hz => by rw [hz] at hn; cases hn
+    have hbeq : (rem == 0) = false := beq_false_of_ne hne
+    have hpos : 0 < rem.toNat := hn ▸ Nat.zero_lt_succ k
+    have hlt : i.toNat < count.toNat := Frame.u16_i_lt_of_hir hir hpos
+    have hsumS : srcBase.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hsrc.1
+    have hsumD : dstBase.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hdst.1
     have hi1 : (i + 1).toNat = i.toNat + 1 :=
-      Frame.u16_add_toNat (by change i.toNat + 1 < 65536; omega)
-    dsimp only
-    have hsSlot : Frame.SlotOk srcHi (srcBase + i) :=
-      hsrcRel.slotOk (by rw [Frame.u16_add_toNat hsumS]; omega)
-    have hdSlot : Frame.SlotOk dstHi (dstBase + i) :=
-      hdstRel.slotOk (by rw [Frame.u16_add_toNat hsumD]; omega)
-    have hv : Frame.get srcHi (srcBase + i) hsSlot hsrcSz =
-        AVM.frameGet afSrc (srcBase + i) :=
-      hsrcRel.get (by rw [Frame.u16_add_toNat hsumS]; omega)
-        (by rw [Frame.u16_add_toNat hsumS]; exact hsrcLive i.toNat (Nat.le_refl _) (by omega))
-        hsSlot hsrcSz
-    let midRow : Array Bool := Array.ofFn (n := nsDst.toNat) fun v =>
-      dstRow.getD v.val false || decide (v.val = dstBase.toNat + i.toNat)
-    have hmidSz : midRow.size = nsDst.toNat := by simp [midRow]
-    have hdstRel' : FrameLiveRel nsDst midRow
-        (AVM.frameSet afDst (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz))
-        (Frame.set dstHi (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz)
-          hdSlot hdstSz) := by
-      refine hdstRel.set hmidSz (by rw [Frame.u16_add_toNat hsumD]; omega) _ hdSlot hdstSz ?_
-      intro u hu hmu hneU
-      rw [Frame.u16_add_toNat hsumD] at hneU
-      rw [array_ofFn_getD_bool _ hu] at hmu
-      simp only [Bool.or_eq_true, decide_eq_true_eq] at hmu
-      rcases hmu with h1 | h2
-      · exact h1
-      · exact absurd h2 hneU
-    have hih := copySliceAux_liveRel (dstRow := midRow) (dstRow' := dstRow')
-      srcBase dstBase count (i + 1) (rem - 1)
-      hsrcRel hdstRel' hdstRow' hsrc (hdstRel'.sliceOk hleD) hsrcSz hdstRel'.hi_lt_usize
-      (by rw [hi1, hrem1]; omega) hleS hleD
-      (fun j hj1 hj2 => hsrcLive j (by omega) hj2)
-      (fun v hv hr' hout => by
-        rw [array_ofFn_getD_bool _ hv]
-        simp only [Bool.or_eq_true, decide_eq_true_eq]
-        by_cases heq : v = dstBase.toNat + i.toNat
-        · exact Or.inr heq
-        · exact Or.inl (hstep v hv hr' (by rw [hi1] at hout; omega)))
+      Frame.u16_add_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) count.toBitVec.isLt)
+    have hrem1 : (rem - 1).toNat = k := by rw [Frame.u16_sub_one_toNat hne, hn]; rfl
+    have hiof : UInt16.ofNat i.toNat = i := UInt16.ofNat_toNat
+    have hsSlot : Frame.SlotOk srcHi (srcBase + i) := Frame.slice_slotOk_at hsrc hlt
+    have hdSlot : Frame.SlotOk dstHi (dstBase + i) := Frame.slice_slotOk_at hdst hlt
+    have hv : Frame.get srcHi (srcBase + i) hsSlot hsrcSz = AVM.frameGet afSrc (srcBase + i) := by
+      have hr := hsrcRead i.toNat hlt (hiof.symm ▸ hsSlot)
+      simpa [hiof] using hr
+    let val := Frame.get srcHi (srcBase + i) hsSlot hsrcSz
+    let midP : Nat → Prop := fun v => P v ∨ v = dstBase.toNat + i.toNat
+    have hdstRel' : FramePredRel nsDst midP
+        (AVM.frameSet afDst (dstBase + i) val)
+        (Frame.set dstHi (dstBase + i) val hdSlot hdstSz) := by
+      refine ⟨by unfold AVM.frameSet; rw [List.length_set, hdstRel.1],
+        by rw [Frame.set_size]; exact hdstRel.2.1,
+        by rw [Frame.set_size]; exact hdstRel.2.2.1, ?_⟩
+      intro s2 hs2 hmp hslot2 hsz2
+      have hszEq : (Frame.set dstHi (dstBase + i) val hdSlot hdstSz).size = dstHi.size :=
+        Frame.set_size ..
+      have hslot2' : Frame.SlotOk dstHi s2 := by unfold Frame.SlotOk at hslot2 ⊢; rwa [← hszEq]
+      have haf_lt : (dstBase + i).toNat < afDst.length := by
+        rw [hdstRel.1, Frame.u16_add_toNat hsumD]; exact u16_sum_lt_of_le hleD hlt
+      by_cases heq : dstBase + i = s2
+      · subst heq
+        rw [Frame.get_set_same dstHi _ val hdSlot hdstSz, frameGet_frameSet_self val haf_lt]
+      · rw [Frame.get_set_other dstHi _ s2 val heq hdSlot hslot2' hdstSz]
+        have hne_nat : s2.toNat ≠ dstBase.toNat + i.toNat := fun h =>
+          heq (UInt16.toNat.inj (by rw [Frame.u16_add_toNat hsumD]; exact h.symm))
+        have hp2 : P s2.toNat := hmp.resolve_right hne_nat
+        rw [hdstRel.2.2.2 s2 hs2 hp2 hslot2' hdstSz, frameGet_set_ne afDst (Ne.symm heq) val]
+    have hdst'Sz : (Frame.set dstHi (dstBase + i)
+        (Frame.get srcHi (srcBase + i) hsSlot hsrcSz) hdSlot hdstSz).size = dstHi.size :=
+      Frame.set_size ..
+    have hstep' : ∀ v, v < nsDst.toNat → P' v →
+        ¬(dstBase.toNat + (i + 1).toNat ≤ v ∧ v < dstBase.toNat + count.toNat) → midP v := by
+      intro v hv hp' hout
+      by_cases heq : v = dstBase.toNat + i.toNat
+      · exact Or.inr heq
+      · refine Or.inl (hstep v hv hp' fun ⟨h1, h2⟩ => hout ⟨?_, h2⟩)
+        rw [hi1, ← Nat.add_assoc]
+        exact Nat.lt_of_le_of_ne h1 (Ne.symm heq)
+    have hih := copySliceAux_predRel_nat srcBase dstBase count hsrc hsrcSz hleS hleD hsrcRead
+      k midP P'
+      (AVM.frameSet afDst (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz))
+      (Frame.set dstHi (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz) hdSlot hdstSz)
+      (i + 1) (rem - 1) (Frame.sliceOk_of_size_eq hdst hdst'Sz) (hdst'Sz.symm ▸ hdstSz)
+      (Frame.u16_step_hir hir (by simp [hbeq])) hrem1 hdstRel' hstep'
     have hlist :
         AVM.writeSlice
           (AVM.frameSet afDst (dstBase + i) (Frame.get srcHi (srcBase + i) hsSlot hsrcSz))
@@ -604,23 +471,15 @@ private theorem copySliceAux_liveRel {nsSrc nsDst : UInt16}
           (AVM.readSlice afSrc (srcBase.toNat + (i + 1).toNat) (rem - 1).toNat) =
         AVM.writeSlice afDst (dstBase.toNat + i.toNat)
           (AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat) := by
-      have hread : AVM.readSlice afSrc (srcBase.toNat + i.toNat) rem.toNat =
-          AVM.readSlice afSrc (srcBase.toNat + i.toNat) ((rem.toNat - 1) + 1) := by
-        rw [← hrem_succ]
       simp only [AVM.frameSet]
       rw [hv]
       simp only [AVM.frameGet]
-      rw [hread, Frame.u16_add_toNat hsumS, Frame.u16_add_toNat hsumD, hi1, hrem1]
+      rw [hn, Frame.u16_add_toNat hsumS, Frame.u16_add_toNat hsumD, hi1, hrem1]
       simp [AVM.readSlice, AVM.writeSlice, Nat.add_assoc]
+    rw [Frame.copySliceAux]
+    simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
     rw [hlist] at hih
     exact hih
-termination_by rem.toNat
-decreasing_by
-  have hne' : rem ≠ 0 := fun hz => by subst hz; simp_all
-  have : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne'
-  have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun hz =>
-    hne' (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz)))
-  omega
 
 public theorem Frame.copySlice_liveRel {nsSrc nsDst : UInt16}
     {srcRow dstRow dstRow' : Array Bool} {afSrc afDst : List UInt64}
@@ -640,9 +499,84 @@ public theorem Frame.copySlice_liveRel {nsSrc nsDst : UInt16}
     FrameLiveRel nsDst dstRow'
       (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
       (Frame.copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  have hsrcRead : ∀ (j : Nat) (hj : j < count.toNat)
+      (hs : Frame.SlotOk srcHi (srcBase + UInt16.ofNat j)),
+      Frame.get srcHi (srcBase + UInt16.ofNat j) hs hsrcSz =
+        AVM.frameGet afSrc (srcBase + UInt16.ofNat j) := by
+    intro j hj hs
+    have hjlt : j < 65536 := Nat.lt_trans hj count.toBitVec.isLt
+    have hjNat : (UInt16.ofNat j).toNat = j := by rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hjlt]
+    have hsum : srcBase.toNat + (UInt16.ofNat j).toNat < 65536 := by
+      rw [hjNat]; exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) hsrc.1
+    have hltNs : (srcBase + UInt16.ofNat j).toNat < nsSrc.toNat := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact u16_sum_lt_of_le hleS hj
+    have hlv : srcRow.getD (srcBase + UInt16.ofNat j).toNat false = true := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact hsrcLive j hj
+    exact hsrcRel.get hltNs hlv hs hsrcSz
+  have h0 : (0 : UInt16).toNat = 0 := rfl
+  have hres := copySliceAux_predRel_nat srcBase dstBase count hsrc hsrcSz hleS hleD hsrcRead
+    count.toNat (fun v => dstRow.getD v false = true) (fun v => dstRow'.getD v false = true)
+    afDst dstHi 0 count hdst hdstSz (Nat.zero_add count.toNat) rfl
+    ⟨hdstRel.1, hdstRel.2.2.1, hdstRel.2.2.2.1, hdstRel.2.2.2.2⟩
+    (by simpa [h0] using hstep)
+  rw [h0, Nat.add_zero, Nat.add_zero] at hres
   unfold Frame.copySlice
-  simpa using copySliceAux_liveRel srcBase dstBase count 0 count hsrcRel hdstRel hdstRow'
-    hsrc hdst hsrcSz hdstSz (by simp) hleS hleD (fun j _ hj => hsrcLive j hj) (by simpa using hstep)
+  exact ⟨hres.1, hdstRow', hres.2.1, hres.2.2.1, hres.2.2.2⟩
+
+public theorem Frame.copySlice_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
+    {srcHi : ByteArray} (srcBase : UInt16)
+    {dstHi : ByteArray} (dstBase count : UInt16)
+    (hsrcRel : FrameRel nsSrc afSrc srcHi)
+    (hdstRel : FrameRel nsDst afDst dstHi)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
+    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
+    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
+    FrameRel nsDst
+      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
+      (Frame.copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  have hlive := Frame.copySlice_liveRel
+    (srcRow := Array.replicate nsSrc.toNat true)
+    (dstRow := Array.replicate nsDst.toNat true)
+    (dstRow' := Array.replicate nsDst.toNat true)
+    srcBase dstBase count
+    (FrameLiveRel.of_frameRel hsrcRel Array.size_replicate)
+    (FrameLiveRel.of_frameRel hdstRel Array.size_replicate)
+    Array.size_replicate hsrc hdst hsrcSz hdstSz hleS hleD
+    (fun j hj => by simp [Array.getD, u16_sum_lt_of_le hleS hj])
+    (fun v hv _ _ => by simp [Array.getD, hv])
+  exact ⟨hlive.1, hlive.2.2.1, hlive.2.2.2.1, fun s hs hslot hsz =>
+    hlive.2.2.2.2 s hs (by simp [Array.getD, hs]) hslot hsz⟩
+
+public theorem Frame.copyArgsFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
+    {srcHi : ByteArray} (srcBase : UInt16)
+    {dstHi : ByteArray} (dstBase count : UInt16)
+    (hsrcRel : FrameRel nsSrc afSrc srcHi)
+    (hdstRel : FrameRel nsDst afDst dstHi)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
+    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
+    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
+    FrameRel nsDst
+      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
+      (Frame.copyArgsFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  rw [Frame.copyArgsFast_eq]
+  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
+
+public theorem Frame.copyRetFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
+    {srcHi : ByteArray} (srcBase : UInt16)
+    {dstHi : ByteArray} (dstBase count : UInt16)
+    (hsrcRel : FrameRel nsSrc afSrc srcHi)
+    (hdstRel : FrameRel nsDst afDst dstHi)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
+    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
+    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
+    FrameRel nsDst
+      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
+      (Frame.copyRetFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  rw [Frame.copyRetFast_eq]
+  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
 
 public theorem Frame.copyArgsFast_liveRel {nsSrc nsDst : UInt16}
     {srcRow dstRow dstRow' : Array Bool} {afSrc afDst : List UInt64}
@@ -733,21 +667,19 @@ public theorem FrameLiveAgree.of_refl {numSlots : UInt16} {row : Array Bool}
 
 public theorem FrameLiveAgree.slotOk_left {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
-    {s : Slot} (hs : s.toNat < numSlots.toNat) : Frame.SlotOk hiA s := by
-  have := hag.2.1; unfold Frame.SlotOk; omega
+    {s : Slot} (hs : s.toNat < numSlots.toNat) : Frame.SlotOk hiA s :=
+  slotOk_of_bytes_le hag.2.1 hs
 
 public theorem FrameLiveAgree.slotOk_right {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
-    {s : Slot} (hs : s.toNat < numSlots.toNat) : Frame.SlotOk hiB s := by
-  have := hag.2.2.2.1; unfold Frame.SlotOk; omega
+    {s : Slot} (hs : s.toNat < numSlots.toNat) : Frame.SlotOk hiB s :=
+  slotOk_of_bytes_le hag.2.2.2.1 hs
 
 public theorem FrameLiveAgree.sliceOk_right {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
     {base count : UInt16} (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
-    Frame.SliceOk hiB base count := by
-  have := hag.2.2.2.1
-  have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-  exact ⟨by omega, fun i hi => by omega⟩
+    Frame.SliceOk hiB base count :=
+  sliceOk_of_bytes_le hag.2.2.2.1 hle
 
 public theorem FrameLiveAgree.get_eq {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
@@ -798,32 +730,37 @@ public theorem FrameLiveAgree.of_dirty_empty (numSlots : UInt16) {hiA hiB : Byte
   intro s hs hr
   simp [Array.getD, hs] at hr
 
-private theorem readSliceAux_liveAgree {numSlots : UInt16} {row : Array Bool}
+private theorem readSliceAux_liveAgree_nat {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
-    (base count i rem : UInt16)
+    (base count : UInt16)
     (ha : Frame.SliceOk hiA base count) (hb : Frame.SliceOk hiB base count)
     (hza : hiA.size < USize.size) (hzb : hiB.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
     (hle : base.toNat + count.toNat ≤ numSlots.toNat)
     (hlive : ∀ j, j < count.toNat → row.getD (base.toNat + j) false = true) :
-    Frame.readSliceAux hiB base count i rem hb hzb hir =
-      Frame.readSliceAux hiA base count i rem ha hza hir := by
-  unfold Frame.readSliceAux
-  split
-  · rfl
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hsum : base.toNat + i.toNat < 65536 := by have := ha.1; omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    dsimp only
+    ∀ (n : Nat) (i rem : UInt16) (hir : i.toNat + rem.toNat = count.toNat),
+      rem.toNat = n →
+      Frame.readSliceAux hiB base count i rem hb hzb hir =
+        Frame.readSliceAux hiA base count i rem ha hza hir
+  | 0, i, rem, hir, hn => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
+    rw [Frame.readSliceAux, Frame.readSliceAux]
+    simp only [beq_self_eq_true, ↓reduceDIte]
+  | k + 1, i, rem, hir, hn => by
+    have hne : rem ≠ 0 := fun hz => by rw [hz] at hn; cases hn
+    have hbeq : (rem == 0) = false := beq_false_of_ne hne
+    have hpos : 0 < rem.toNat := hn ▸ Nat.zero_lt_succ k
+    have hlt : i.toNat < count.toNat := Frame.u16_i_lt_of_hir hir hpos
+    have hsum : base.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) ha.1
+    have hrem1 : (rem - 1).toNat = k := by rw [Frame.u16_sub_one_toNat hne, hn]; rfl
+    rw [Frame.readSliceAux, Frame.readSliceAux]
+    simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
     congr 1
-    · exact hag.get_eq (by rw [Frame.u16_add_toNat hsum]; omega)
-        (by rw [Frame.u16_add_toNat hsum]; exact hlive i.toNat (by omega)) _ _ hza hzb
-    · exact readSliceAux_liveAgree hag base count (i + 1) (rem - 1) ha hb hza hzb _ hle hlive
-termination_by rem.toNat
-decreasing_by omega
+    · exact hag.get_eq (by rw [Frame.u16_add_toNat hsum]; exact u16_sum_lt_of_le hle hlt)
+        (by rw [Frame.u16_add_toNat hsum]; exact hlive i.toNat hlt) _ _ hza hzb
+    · exact readSliceAux_liveAgree_nat hag base count ha hb hza hzb hle hlive
+        k (i + 1) (rem - 1) (Frame.u16_step_hir hir (by simp [hbeq])) hrem1
 
 public theorem Frame.readSlice_liveAgree {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
@@ -834,89 +771,106 @@ public theorem Frame.readSlice_liveAgree {numSlots : UInt16} {row : Array Bool}
     (hlive : ∀ j, j < count.toNat → row.getD (base.toNat + j) false = true) :
     Frame.readSlice hiB base count hb hzb = Frame.readSlice hiA base count ha hza := by
   unfold Frame.readSlice
-  exact readSliceAux_liveAgree hag base count 0 count ha hb hza hzb (by simp) hle hlive
+  exact readSliceAux_liveAgree_nat hag base count ha hb hza hzb hle hlive
+    count.toNat 0 count (Nat.zero_add count.toNat) rfl
 
-private theorem copySliceAux_liveAgree {nsSrc nsDst : UInt16}
-    {srcRow dstRow dstRow' : Array Bool}
-    {srcA srcB dstA dstB : ByteArray} (srcBase dstBase count i rem : UInt16)
-    (hsrcAg : FrameLiveAgree nsSrc srcRow srcA srcB)
-    (hdstAg : FrameLiveAgree nsDst dstRow dstA dstB)
-    (hdstRow' : dstRow'.size = nsDst.toNat)
+private def FramePredAgree (numSlots : UInt16) (P : Nat → Prop) (hiA hiB : ByteArray) : Prop :=
+  numSlots.toNat * 8 ≤ hiA.size ∧ hiA.size < USize.size ∧
+  numSlots.toNat * 8 ≤ hiB.size ∧ hiB.size < USize.size ∧
+  ∀ (s : Slot), s.toNat < numSlots.toNat → P s.toNat →
+    ∀ (ha : Frame.SlotOk hiA s) (hb : Frame.SlotOk hiB s)
+      (hza : hiA.size < USize.size) (hzb : hiB.size < USize.size),
+      Frame.get hiB s hb hzb = Frame.get hiA s ha hza
+
+private theorem copySliceAux_predAgree_nat {nsSrc nsDst : UInt16}
+    {srcA srcB : ByteArray} (srcBase dstBase count : UInt16)
     (hsrcA : Frame.SliceOk srcA srcBase count) (hsrcB : Frame.SliceOk srcB srcBase count)
-    (hdstA : Frame.SliceOk dstA dstBase count) (hdstB : Frame.SliceOk dstB dstBase count)
     (hsrcSzA : srcA.size < USize.size) (hsrcSzB : srcB.size < USize.size)
-    (hdstSzA : dstA.size < USize.size) (hdstSzB : dstB.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
     (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
     (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat)
-    (hsrcLive : ∀ j, i.toNat ≤ j → j < count.toNat →
-      srcRow.getD (srcBase.toNat + j) false = true)
-    (hstep : ∀ v, v < nsDst.toNat → dstRow'.getD v false = true →
-      ¬(dstBase.toNat + i.toNat ≤ v ∧ v < dstBase.toNat + count.toNat) →
-      dstRow.getD v false = true) :
-    FrameLiveAgree nsDst dstRow'
-      (Frame.copySliceAux srcA srcBase dstA dstBase count i rem hsrcA hdstA hsrcSzA hdstSzA hir)
-      (Frame.copySliceAux srcB srcBase dstB dstBase count i rem hsrcB hdstB hsrcSzB hdstSzB hir)
-      := by
-  unfold Frame.copySliceAux
-  split
-  · next hrem =>
-    have hrem_eq : rem = 0 := by simpa using hrem
-    subst hrem_eq
+    (hsrcEq : ∀ (j : Nat), j < count.toNat →
+      ∀ (ha : Frame.SlotOk srcA (srcBase + UInt16.ofNat j))
+        (hb : Frame.SlotOk srcB (srcBase + UInt16.ofNat j)),
+      Frame.get srcB (srcBase + UInt16.ofNat j) hb hsrcSzB =
+        Frame.get srcA (srcBase + UInt16.ofNat j) ha hsrcSzA) :
+    ∀ (n : Nat) (P P' : Nat → Prop) (dstA dstB : ByteArray) (i rem : UInt16)
+      (hdstA : Frame.SliceOk dstA dstBase count) (hdstB : Frame.SliceOk dstB dstBase count)
+      (hdstSzA : dstA.size < USize.size) (hdstSzB : dstB.size < USize.size)
+      (hir : i.toNat + rem.toNat = count.toNat),
+      rem.toNat = n →
+      FramePredAgree nsDst P dstA dstB →
+      (∀ v, v < nsDst.toNat → P' v →
+        ¬(dstBase.toNat + i.toNat ≤ v ∧ v < dstBase.toNat + count.toNat) → P v) →
+      FramePredAgree nsDst P'
+        (Frame.copySliceAux srcA srcBase dstA dstBase count i rem hsrcA hdstA hsrcSzA hdstSzA hir)
+        (Frame.copySliceAux srcB srcBase dstB dstBase count i rem hsrcB hdstB hsrcSzB hdstSzB hir)
+  | 0, P, P', dstA, dstB, i, rem, hdstA, hdstB, hdstSzA, hdstSzB, hir, hn, hdstAg, hstep => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
     have h0 : (0 : UInt16).toNat = 0 := rfl
-    rw [h0] at hir
-    exact hdstAg.mono hdstRow' fun v hv hr' => hstep v hv hr' (by omega)
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun hz =>
-      hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hz))
-    have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-    have hsumS : srcBase.toNat + i.toNat < 65536 := by have := hsrcA.1; omega
-    have hsumD : dstBase.toNat + i.toNat < 65536 := by have := hdstA.1; omega
+    rw [h0, Nat.add_zero] at hir
+    rw [Frame.copySliceAux, Frame.copySliceAux]
+    simp only [beq_self_eq_true, ↓reduceDIte]
+    exact ⟨hdstAg.1, hdstAg.2.1, hdstAg.2.2.1, hdstAg.2.2.2.1, fun s hs hp' ha hb hza hzb =>
+      hdstAg.2.2.2.2 s hs (hstep s.toNat hs hp' (fun ⟨h1, h2⟩ =>
+        Nat.not_lt.mpr (hir ▸ h1) h2)) ha hb hza hzb⟩
+  | k + 1, P, P', dstA, dstB, i, rem, hdstA, hdstB, hdstSzA, hdstSzB, hir, hn, hdstAg, hstep => by
+    have hne : rem ≠ 0 := fun hz => by rw [hz] at hn; cases hn
+    have hbeq : (rem == 0) = false := beq_false_of_ne hne
+    have hpos : 0 < rem.toNat := hn ▸ Nat.zero_lt_succ k
+    have hlt : i.toNat < count.toNat := Frame.u16_i_lt_of_hir hir hpos
+    have hsumD : dstBase.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hdstA.1
     have hi1 : (i + 1).toNat = i.toNat + 1 :=
-      Frame.u16_add_toNat (by change i.toNat + 1 < 65536; omega)
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := Frame.u16_sub_one_toNat hne
-    dsimp only
-    have hvEq : Frame.get srcB (srcBase + i)
-          (Frame.slice_slotOk hsrcB (by omega)) hsrcSzB =
-        Frame.get srcA (srcBase + i)
-          (Frame.slice_slotOk hsrcA (by omega)) hsrcSzA :=
-      hsrcAg.get_eq (by rw [Frame.u16_add_toNat hsumS]; omega)
-        (by rw [Frame.u16_add_toNat hsumS]; exact hsrcLive i.toNat (Nat.le_refl _) (by omega))
-        _ _ hsrcSzA hsrcSzB
-    let midRow : Array Bool := Array.ofFn (n := nsDst.toNat) fun v =>
-      dstRow.getD v.val false || decide (v.val = dstBase.toNat + i.toNat)
-    have hmidSz : midRow.size = nsDst.toNat := by simp [midRow]
-    have hdstAg' : FrameLiveAgree nsDst midRow
-        (Frame.slotSet dstA (dstBase + i)
-          (Frame.slotGet srcA (srcBase + i) (Frame.slice_slotOk hsrcA (by omega)) hsrcSzA)
-          (Frame.slice_slotOk hdstA (by omega)) hdstSzA)
-        (Frame.slotSet dstB (dstBase + i)
-          (Frame.slotGet srcB (srcBase + i) (Frame.slice_slotOk hsrcB (by omega)) hsrcSzB)
-          (Frame.slice_slotOk hdstB (by omega)) hdstSzB) := by
-      have hvEq' : Frame.slotGet srcB (srcBase + i) (Frame.slice_slotOk hsrcB (by omega)) hsrcSzB =
-          Frame.slotGet srcA (srcBase + i) (Frame.slice_slotOk hsrcA (by omega)) hsrcSzA := hvEq
-      rw [hvEq']
-      refine hdstAg.set hmidSz _ _ _ hdstSzA hdstSzB ?_
-      intro u hu hmu hneU
-      rw [Frame.u16_add_toNat hsumD] at hneU
-      rw [array_ofFn_getD_bool _ hu] at hmu
-      simp only [Bool.or_eq_true, decide_eq_true_eq] at hmu
-      rcases hmu with h1 | h2
-      · exact h1
-      · exact absurd h2 hneU
-    exact copySliceAux_liveAgree (dstRow := midRow) (dstRow' := dstRow')
-      srcBase dstBase count (i + 1) (rem - 1) hsrcAg hdstAg' hdstRow'
-      hsrcA hsrcB _ _ hsrcSzA hsrcSzB _ _ _ hleS hleD
-      (fun j hj1 hj2 => hsrcLive j (by omega) hj2)
-      (fun v hv hr' hout => by
-        rw [array_ofFn_getD_bool _ hv]
-        simp only [Bool.or_eq_true, decide_eq_true_eq]
-        by_cases heq : v = dstBase.toNat + i.toNat
-        · exact Or.inr heq
-        · exact Or.inl (hstep v hv hr' (by rw [hi1] at hout; omega)))
-termination_by rem.toNat
-decreasing_by omega
+      Frame.u16_add_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) count.toBitVec.isLt)
+    have hrem1 : (rem - 1).toNat = k := by rw [Frame.u16_sub_one_toNat hne, hn]; rfl
+    have hiof : UInt16.ofNat i.toNat = i := UInt16.ofNat_toNat
+    have hsA := Frame.slice_slotOk_at hsrcA hlt
+    have hsB := Frame.slice_slotOk_at hsrcB hlt
+    have hdA := Frame.slice_slotOk_at hdstA hlt
+    have hdB := Frame.slice_slotOk_at hdstB hlt
+    have hvEq : Frame.slotGet srcB (srcBase + i) hsB hsrcSzB =
+        Frame.slotGet srcA (srcBase + i) hsA hsrcSzA := by
+      have hr := hsrcEq i.toNat hlt (hiof.symm ▸ hsA) (hiof.symm ▸ hsB)
+      simpa [hiof] using hr
+    let midP : Nat → Prop := fun v => P v ∨ v = dstBase.toNat + i.toNat
+    have hdstAg' : FramePredAgree nsDst midP
+        (Frame.slotSet dstA (dstBase + i) (Frame.slotGet srcA (srcBase + i) hsA hsrcSzA)
+          hdA hdstSzA)
+        (Frame.slotSet dstB (dstBase + i) (Frame.slotGet srcB (srcBase + i) hsB hsrcSzB)
+          hdB hdstSzB) := by
+      rw [hvEq]
+      refine ⟨by rw [Frame.slotSet_size]; exact hdstAg.1,
+        by rw [Frame.slotSet_size]; exact hdstAg.2.1,
+        by rw [Frame.slotSet_size]; exact hdstAg.2.2.1,
+        by rw [Frame.slotSet_size]; exact hdstAg.2.2.2.1, ?_⟩
+      intro s2 hs2 hmp ha2 hb2 hza2 hzb2
+      have ha2' : Frame.SlotOk dstA s2 := by
+        unfold Frame.SlotOk at ha2 ⊢; rwa [Frame.slotSet_size] at ha2
+      have hb2' : Frame.SlotOk dstB s2 := by
+        unfold Frame.SlotOk at hb2 ⊢; rwa [Frame.slotSet_size] at hb2
+      by_cases heq : dstBase + i = s2
+      · subst heq
+        exact (Frame.get_set_same dstB _ _ hdB hdstSzB).trans
+          (Frame.get_set_same dstA _ _ hdA hdstSzA).symm
+      · rw [Frame.get_set_other dstA _ s2 _ heq hdA ha2' hdstSzA,
+          Frame.get_set_other dstB _ s2 _ heq hdB hb2' hdstSzB]
+        have hne_nat : s2.toNat ≠ dstBase.toNat + i.toNat := fun h =>
+          heq (UInt16.toNat.inj (by rw [Frame.u16_add_toNat hsumD]; exact h.symm))
+        exact hdstAg.2.2.2.2 s2 hs2 (hmp.resolve_right hne_nat) ha2' hb2' hdstSzA hdstSzB
+    have hstep' : ∀ v, v < nsDst.toNat → P' v →
+        ¬(dstBase.toNat + (i + 1).toNat ≤ v ∧ v < dstBase.toNat + count.toNat) → midP v := by
+      intro v hv hp' hout
+      by_cases heq : v = dstBase.toNat + i.toNat
+      · exact Or.inr heq
+      · refine Or.inl (hstep v hv hp' fun ⟨h1, h2⟩ => hout ⟨?_, h2⟩)
+        rw [hi1, ← Nat.add_assoc]
+        exact Nat.lt_of_le_of_ne h1 (Ne.symm heq)
+    rw [Frame.copySliceAux, Frame.copySliceAux]
+    simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
+    exact copySliceAux_predAgree_nat srcBase dstBase count hsrcA hsrcB hsrcSzA hsrcSzB hleS hleD
+      hsrcEq k midP P' _ _ (i + 1) (rem - 1) _ _ _ _
+      (Frame.u16_step_hir hir (by simp [hbeq])) hrem1 hdstAg' hstep'
 
 public theorem Frame.copySlice_liveAgree {nsSrc nsDst : UInt16}
     {srcRow dstRow dstRow' : Array Bool}
@@ -937,10 +891,29 @@ public theorem Frame.copySlice_liveAgree {nsSrc nsDst : UInt16}
     FrameLiveAgree nsDst dstRow'
       (Frame.copySlice srcA srcBase dstA dstBase count hsrcA hdstA hsrcSzA hdstSzA)
       (Frame.copySlice srcB srcBase dstB dstBase count hsrcB hdstB hsrcSzB hdstSzB) := by
+  have hsrcEq : ∀ (j : Nat) (hj : j < count.toNat)
+      (ha : Frame.SlotOk srcA (srcBase + UInt16.ofNat j))
+      (hb : Frame.SlotOk srcB (srcBase + UInt16.ofNat j)),
+      Frame.get srcB (srcBase + UInt16.ofNat j) hb hsrcSzB =
+        Frame.get srcA (srcBase + UInt16.ofNat j) ha hsrcSzA := by
+    intro j hj ha hb
+    have hjlt : j < 65536 := Nat.lt_trans hj count.toBitVec.isLt
+    have hjNat : (UInt16.ofNat j).toNat = j := by rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hjlt]
+    have hsum : srcBase.toNat + (UInt16.ofNat j).toNat < 65536 := by
+      rw [hjNat]; exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) hsrcA.1
+    have hltNs : (srcBase + UInt16.ofNat j).toNat < nsSrc.toNat := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact u16_sum_lt_of_le hleS hj
+    have hlv : srcRow.getD (srcBase + UInt16.ofNat j).toNat false = true := by
+      rw [Frame.u16_add_toNat hsum, hjNat]; exact hsrcLive j hj
+    exact hsrcAg.get_eq hltNs hlv ha hb hsrcSzA hsrcSzB
+  have h0 : (0 : UInt16).toNat = 0 := rfl
+  have hres := copySliceAux_predAgree_nat srcBase dstBase count hsrcA hsrcB hsrcSzA hsrcSzB
+    hleS hleD hsrcEq count.toNat
+    (fun v => dstRow.getD v false = true) (fun v => dstRow'.getD v false = true)
+    dstA dstB 0 count hdstA hdstB hdstSzA hdstSzB (Nat.zero_add count.toNat) rfl
+    hdstAg.2 (by simpa [h0] using hstep)
   unfold Frame.copySlice
-  exact copySliceAux_liveAgree srcBase dstBase count 0 count hsrcAg hdstAg hdstRow'
-    hsrcA hsrcB hdstA hdstB hsrcSzA hsrcSzB hdstSzA hdstSzB (by simp) hleS hleD
-    (fun j _ hj => hsrcLive j hj) (by simpa using hstep)
+  exact ⟨hdstRow', hres⟩
 
 public theorem Frame.copyArgsFast_liveAgree {nsSrc nsDst : UInt16}
     {srcRow dstRow dstRow' : Array Bool}
