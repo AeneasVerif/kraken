@@ -19,6 +19,8 @@ All round-trip and soundness proofs live in `Cpc.Wire.Decode`.
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T.Examples.Cpc.Wire
 
@@ -39,8 +41,7 @@ consumed padding byte is non-zero. -/
 def consumeZeroBytes : Nat → List UInt8 → Option (List UInt8)
   | 0, bs => some bs
   | _ + 1, [] => none
-  | p + 1, b :: bs =>
-    if b == 0 then consumeZeroBytes p bs else none
+  | p + 1, b :: bs => if b == 0 then consumeZeroBytes p bs else none
 
 /-- Tail-recursive worker for `splitAtExact`. -/
 def splitAtExactLoop {α : Type} : Nat → List α → List α → Option (List α × List α)
@@ -72,12 +73,8 @@ def decodeChunksLoop {α : Type} (k : Nat) (dec : List UInt8 → Option α) :
     Nat → List UInt8 → List α → Option (List α × List UInt8)
   | 0, bs, acc => some (acc.reverse, bs)
   | n + 1, bs, acc =>
-    match splitAtExact k bs with
-    | none => none
-    | some (chunk, rest) =>
-      match dec chunk with
-      | none => none
-      | some x => decodeChunksLoop k dec n rest (x :: acc)
+    Option.casesOn (splitAtExact k bs) none fun p =>
+      Option.casesOn (dec p.1) none fun x => decodeChunksLoop k dec n p.2 (x :: acc)
 
 /-- Decode `n` consecutive `k`-byte chunks from `bs` in `O(n * k)` time and `O(1)` stack. -/
 def decodeChunks {α : Type} (k : Nat) (dec : List UInt8 → Option α)
@@ -91,14 +88,15 @@ def encodeAlignedChunks {α : Type} (k : Nat) (enc : α → List UInt8) (xs : Li
 /-- Decode `n` `k`-byte items followed by `pad8Count (n * k)` zero-padding bytes. -/
 def decodeAlignedChunks {α : Type} (k : Nat) (dec : List UInt8 → Option α)
     (n : Nat) (bs : List UInt8) : Option (List α × List UInt8) :=
-  match decodeChunks k dec n bs with
-  | none => none
-  | some (xs, rest1) =>
-    match consumeZeroBytes (pad8Count (n * k)) rest1 with
-    | none => none
-    | some rest2 => some (xs, rest2)
+  Option.casesOn (decodeChunks k dec n bs) none fun p =>
+    Option.casesOn (consumeZeroBytes (pad8Count (n * k)) p.2) none fun rest2 => some (p.1, rest2)
 
 /-! ## 2. Decoded `Prob`, `StepRec`, and `Cert` Structures -/
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 /-- Decoded `CPC1` problem (`PROB`) sections (Ruling 2). -/
 structure Prob where
@@ -111,14 +109,12 @@ structure Prob where
   asserts : Array TermId
   lemmas  : Array TermId
   dt      : Array UInt32
-  deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Decoded variable-length `CERT.STEP` record: 16-byte `StepHeader` + `prems` + `args`. -/
 structure StepRec where
   header : StepHeader
   prems  : Array FactId
   args   : Array UInt32
-  deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Decoded `CPCP` certificate (`CERT`) sections (Ruling 2). -/
 structure Cert where
@@ -130,7 +126,8 @@ structure Cert where
   litsX  : Array UInt64
   steps  : Array StepRec
   aux    : List UInt8
-  deriving DecidableEq, Repr, BEq, Inhabited
+
+end
 
 /-- Serialize a `StepHeader` to its 4 `UInt32` words. -/
 def StepHeader.toWordsList (h : StepHeader) : List UInt32 :=
@@ -173,18 +170,11 @@ def decodeStepsLoop : Nat → List UInt32 → List StepRec → Option (List Step
   | _ + 1, [_, _, _], _ => none
   | n + 1, w0 :: w1 :: w2 :: w3 :: rest, acc =>
     let hdr := StepHeader.ofRaw ⟨w0, w1, w2, w3⟩
-    if hdr.opc == 0 then
-      none
+    if hdr.opc == 0 then none
     else
-      match splitAtExact hdr.nPrem.toNat rest with
-      | none => none
-      | some (premList, rest1) =>
-        match splitAtExact hdr.nArg.toNat rest1 with
-        | none => none
-        | some (argList, rest2) =>
-          let step : StepRec :=
-            { header := hdr, prems := premList.toArray, args := argList.toArray }
-          decodeStepsLoop n rest2 (step :: acc)
+      Option.casesOn (splitAtExact hdr.nPrem.toNat rest) none fun p1 =>
+        Option.casesOn (splitAtExact hdr.nArg.toNat p1.2) none fun p2 =>
+          decodeStepsLoop n p2.2 (⟨hdr, p1.1.toArray, p2.1.toArray⟩ :: acc)
 
 /-- Decode exactly `n` variable-length `StepRec`s from `ws`, rejecting trailing leftover words. -/
 def decodeSteps (n : Nat) (ws : List UInt32) : Option (List StepRec) :=
@@ -259,96 +249,53 @@ def Cert.toBytes (c : Cert) : List UInt8 :=
   encodeAlignedChunks 4 u32ToBytesLE stepWords ++
   (c.aux ++ zeroPadBytes c.aux.length)
 
-/-- Canonical `CPCP` serializer for `Cert` (`ByteArray`). -/
-def Cert.toByteArray (c : Cert) : ByteArray :=
-  ByteArray.mk c.toBytes.toArray
-
 /-- Decode a `Prob` prefix from `bs`, returning `(prob, remainingTailBytes)` and failing closed
 on malformed headers, invalid record tags, truncated sections, or non-zero padding bytes. -/
-def decodeProbPrefix (bs : List UInt8) : Option (Prob × List UInt8) := do
-  let (hdrWords, bs1) ← decodeChunks 4 u32OfBytesLE? probHeaderWords bs
-  let hdr ← ProbHeader.ofWords? hdrWords.toArray
-  if !hdr.headerValid || hdr.probBytes.toNat != hdr.layout.totalBytes then
-    none
-  else do
-    let (sortsL, bs2)   ← decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSorts.toNat bs1
-    let (symsL, bs3)    ← decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSyms.toNat bs2
-    let (nodesL, bs4)   ← decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodes.toNat bs3
-    let (poolL, bs5)    ← decodeAlignedChunks 4 u32OfBytesLE? hdr.nPool.toNat bs4
-    let (litsL, bs6)    ← decodeAlignedChunks 8 u64OfBytesLE? hdr.nLit.toNat bs5
-    let (assertsL, bs7) ← decodeAlignedChunks 4 u32OfBytesLE? hdr.nAsserts.toNat bs6
-    let (lemmasL, bs8)  ← decodeAlignedChunks 4 u32OfBytesLE? hdr.nLemmas.toNat bs7
-    let (dtL, bs9)      ← decodeAlignedChunks 4 u32OfBytesLE? hdr.nDt.toNat bs8
-    let p : Prob := {
-      header  := hdr
-      sorts   := sortsL.toArray
-      syms    := symsL.toArray
-      nodes   := nodesL.toArray
-      pool    := poolL.toArray
-      lits    := litsL.toArray
-      asserts := assertsL.toArray
-      lemmas  := lemmasL.toArray
-      dt      := dtL.toArray
-    }
-    some (p, bs9)
+def decodeProbPrefix (bs : List UInt8) : Option (Prob × List UInt8) :=
+  decodeChunks 4 u32OfBytesLE? probHeaderWords bs >>= fun p0 =>
+  ProbHeader.ofWords? p0.1.toArray >>= fun hdr =>
+  if !hdr.headerValid || hdr.probBytes.toNat != hdr.layout.totalBytes then none
+  else
+    decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSorts.toNat p0.2 >>= fun p1 =>
+    decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSyms.toNat p1.2 >>= fun p2 =>
+    decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodes.toNat p2.2 >>= fun p3 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.nPool.toNat p3.2 >>= fun p4 =>
+    decodeAlignedChunks 8 u64OfBytesLE? hdr.nLit.toNat p4.2 >>= fun p5 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.nAsserts.toNat p5.2 >>= fun p6 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.nLemmas.toNat p6.2 >>= fun p7 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.nDt.toNat p7.2 >>= fun p8 =>
+    some (⟨hdr, p1.1.toArray, p2.1.toArray, p3.1.toArray, p4.1.toArray, p5.1.toArray,
+      p6.1.toArray, p7.1.toArray, p8.1.toArray⟩, p8.2)
 
 /-- Fail-closed `CPC1` `PROB` decoder requiring exact buffer consumption (zero trailing bytes). -/
 def decodeProb (bs : List UInt8) : Option Prob :=
-  match decodeProbPrefix bs with
-  | some (p, []) => some p
-  | _ => none
-
-/-- `ByteArray` wrapper for `decodeProb`. -/
-def decodeProbBytes (bs : ByteArray) : Option Prob :=
-  decodeProb bs.toList
+  Option.casesOn (decodeProbPrefix bs) none fun pr => List.casesOn pr.2 (some pr.1) fun _ _ => none
 
 /-- Ruling 2 `in0 = PROB ‖ ROM` splitter & `PROB` decoder (`rom.length == hdr.romBytes`). -/
-def splitIn0 (in0 : List UInt8) : Option (Prob × List UInt8) := do
-  let (p, rom) ← decodeProbPrefix in0
-  if rom.length == p.header.romBytes.toNat then
-    some (p, rom)
-  else
-    none
-
-/-- `ByteArray` wrapper for `splitIn0`. -/
-def splitIn0Bytes (in0 : ByteArray) : Option (Prob × ByteArray) :=
-  match splitIn0 in0.toList with
-  | some (p, rom) => some (p, ByteArray.mk rom.toArray)
-  | none => none
+def splitIn0 (in0 : List UInt8) : Option (Prob × List UInt8) :=
+  decodeProbPrefix in0 >>= fun pr =>
+    if pr.2.length == pr.1.header.romBytes.toNat then some pr else none
 
 /-- Fail-closed `CPCP` `CERT` decoder requiring exact buffer and step-stream consumption. -/
-def decodeCert (bs : List UInt8) : Option Cert := do
-  let (hdrWords, bs1) ← decodeChunks 4 u32OfBytesLE? certHeaderWords bs
-  let hdr ← CertHeader.ofWords? hdrWords.toArray
-  if !hdr.headerValid || hdr.scratchBytes.toNat % 8 != 0 then
-    none
-  else do
-    let (sortsXL, bs2) ← decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSortsX.toNat bs1
-    let (symsXL, bs3)  ← decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSymsX.toNat bs2
-    let (nodesXL, bs4) ← decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodesX.toNat bs3
-    let (poolXL, bs5)  ← decodeAlignedChunks 4 u32OfBytesLE? hdr.nPoolX.toNat bs4
-    let (litsXL, bs6)  ← decodeAlignedChunks 8 u64OfBytesLE? hdr.nLitX.toNat bs5
-    let (stepWs, bs7)  ← decodeAlignedChunks 4 u32OfBytesLE? hdr.stepWords.toNat bs6
-    let stepsL         ← decodeSteps hdr.nSteps.toNat stepWs
-    let (auxBytes, bs8) ← splitAtExact hdr.auxBytes.toNat bs7
-    let bs9            ← consumeZeroBytes (pad8Count hdr.auxBytes.toNat) bs8
+def decodeCert (bs : List UInt8) : Option Cert :=
+  decodeChunks 4 u32OfBytesLE? certHeaderWords bs >>= fun p0 =>
+  CertHeader.ofWords? p0.1.toArray >>= fun hdr =>
+  if !hdr.headerValid || hdr.scratchBytes.toNat % 8 != 0 then none
+  else
+    decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSortsX.toNat p0.2 >>= fun p1 =>
+    decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSymsX.toNat p1.2 >>= fun p2 =>
+    decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodesX.toNat p2.2 >>= fun p3 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.nPoolX.toNat p3.2 >>= fun p4 =>
+    decodeAlignedChunks 8 u64OfBytesLE? hdr.nLitX.toNat p4.2 >>= fun p5 =>
+    decodeAlignedChunks 4 u32OfBytesLE? hdr.stepWords.toNat p5.2 >>= fun p6 =>
+    decodeSteps hdr.nSteps.toNat p6.1 >>= fun stepsL =>
+    splitAtExact hdr.auxBytes.toNat p6.2 >>= fun p7 =>
+    consumeZeroBytes (pad8Count hdr.auxBytes.toNat) p7.2 >>= fun bs9 =>
     match bs9 with
     | [] =>
-      some {
-        header := hdr
-        sortsX := sortsXL.toArray
-        symsX  := symsXL.toArray
-        nodesX := nodesXL.toArray
-        poolX  := poolXL.toArray
-        litsX  := litsXL.toArray
-        steps  := stepsL.toArray
-        aux    := auxBytes
-      }
+      some ⟨hdr, p1.1.toArray, p2.1.toArray, p3.1.toArray, p4.1.toArray, p5.1.toArray,
+        stepsL.toArray, p7.1⟩
     | _ :: _ => none
-
-/-- `ByteArray` wrapper for `decodeCert`. -/
-def decodeCertBytes (bs : ByteArray) : Option Cert :=
-  decodeCert bs.toList
 
 /-! ## 4. Canonical `u64` Literal Limbs & Pool/Literal Slice Extractors -/
 
@@ -363,7 +310,8 @@ def natToLimbsLE (n : Nat) : List UInt64 :=
   if h : n = 0 then
     []
   else
-    have _ : n / (2 ^ 64) < n := Nat.div_lt_self (Nat.pos_of_ne_zero h) (by decide)
+    have _ : n / (2 ^ 64) < n :=
+      Nat.div_lt_self (Nat.pos_of_ne_zero h) (Nat.one_lt_pow (Nat.succ_ne_zero 63) Nat.one_lt_two)
     UInt64.ofNat (n % (2 ^ 64)) :: natToLimbsLE (n / (2 ^ 64))
 termination_by n
 
@@ -387,49 +335,35 @@ def bvLitCanonicalB (width : Nat) (limbs : List UInt64) : Bool :=
   let want := (width + 63) / 64
   let rem := width % 64
   limbs.length == want &&
-  (rem == 0 ||
-    match limbs.getLast? with
-    | some top => (top >>> rem.toUInt64) == 0
-    | none => false)
+  (rem == 0 || Option.casesOn limbs.getLast? false fun top => (top >>> rem.toUInt64) == 0)
 
 /-- Encode a reduced `Rat` into canonical `realLit` `u64` limbs (`0 ↦ []`, else
 `[sign | (pLen << 1)] ++ pLimbs ++ qLimbs` with `gcd(|p|, q) = 1`). -/
 def ratToLimbsLE? (q : Rat) : Option (List UInt64) :=
-  if q.num == 0 then
-    some []
+  if q.num == 0 then some []
   else
     let sign : UInt64 := if q.num < 0 then 1 else 0
     let pLimbs := natToLimbsLE q.num.natAbs
     let qLimbs := natToLimbsLE q.den
     if pLimbs.length < (1 <<< 62) then
-      let hdr : UInt64 := sign ||| (UInt64.ofNat pLimbs.length <<< 1)
-      some (hdr :: (pLimbs ++ qLimbs))
-    else
-      none
+      some ((sign ||| (UInt64.ofNat pLimbs.length <<< 1)) :: (pLimbs ++ qLimbs))
+    else none
 
 /-- Decode canonical `realLit` `u64` limbs into a reduced `Rat`, failing closed on non-canonical
 signs, zero limbs, zero numerators/denominators, or unreduced fractions. -/
-def limbsToRat? : List UInt64 → Option Rat
-  | [] => some 0
-  | hdr :: rest =>
+def limbsToRat? (ls : List UInt64) : Option Rat :=
+  List.casesOn ls (some 0) fun hdr rest =>
     let sign := hdr &&& 1
     let pLen := (hdr >>> 1).toNat
-    if pLen == 0 || pLen ≥ (1 <<< 62) || (sign ||| (UInt64.ofNat pLen <<< 1)) != hdr then
-      none
+    if pLen == 0 || pLen ≥ (1 <<< 62) || (sign ||| (UInt64.ofNat pLen <<< 1)) != hdr then none
     else
-      match splitAtExact pLen rest with
-      | none => none
-      | some (pLimbs, qLimbs) =>
-        if qLimbs.isEmpty || !nonZeroTopLimbB pLimbs || !nonZeroTopLimbB qLimbs then
-          none
+      Option.casesOn (splitAtExact pLen rest) none fun pq =>
+        let pLimbs := pq.1; let qLimbs := pq.2
+        if qLimbs.isEmpty || !nonZeroTopLimbB pLimbs || !nonZeroTopLimbB qLimbs then none
         else
-          let p := limbsToNat pLimbs
-          let d := limbsToNat qLimbs
-          if p == 0 || d == 0 || Nat.gcd p d != 1 then
-            none
-          else
-            let num : Int := if sign == 1 then -(Int.ofNat p) else Int.ofNat p
-            some (mkRat num d)
+          let p := limbsToNat pLimbs; let d := limbsToNat qLimbs
+          if p == 0 || d == 0 || Nat.gcd p d != 1 then none
+          else some (mkRat (if sign == 1 then -(Int.ofNat p) else Int.ofNat p) d)
 
 /-- Split `[x_0, ..., x_{m-1}, last]` (`m ≥ 1`) into `([x_0..x_{m-1}], last)`. -/
 def splitInitLast? {α : Type} : List α → Option (List α × α)
@@ -488,6 +422,95 @@ def splitBoundedInitLast? {bound : Nat} :
     match splitBoundedInitLast? (y :: zs) with
     | some (init, last) => some (x :: init, last)
     | none => none
+
+end
+
+public section
+
+/-- Canonical `CPCP` serializer for `Cert` (`ByteArray`). -/
+def Cert.toByteArray (c : Cert) : ByteArray := ByteArray.mk c.toBytes.toArray
+
+/-- `ByteArray` wrapper for `decodeProb`. -/
+def decodeProbBytes (bs : ByteArray) : Option Prob := decodeProb bs.toList
+
+/-- `ByteArray` wrapper for `splitIn0`. -/
+def splitIn0Bytes (in0 : ByteArray) : Option (Prob × ByteArray) :=
+  Option.casesOn (splitIn0 in0.toList) none fun pr => some (pr.1, ByteArray.mk pr.2.toArray)
+
+/-- `ByteArray` wrapper for `decodeCert`. -/
+def decodeCertBytes (bs : ByteArray) : Option Cert := decodeCert bs.toList
+
+/-- Chainable `DecidableEq` field combiner (zero `match_1`, zero per-field `_proof_N`). -/
+@[inline] def decEqField {γ α : Type} [DecidableEq α] (p : γ → α) {a b : γ}
+    (k : p a = p b → Decidable (a = b)) : Decidable (a = b) :=
+  if h : p a = p b then k h else isFalse fun hab => h (congrArg p hab)
+
+instance : Inhabited StepRec := ⟨⟨default, #[], #[]⟩⟩
+instance : Inhabited Prob := ⟨⟨default, #[], #[], #[], #[], #[], #[], #[], #[]⟩⟩
+instance : Inhabited Cert := ⟨⟨default, #[], #[], #[], #[], #[], #[], []⟩⟩
+
+def StepRec.beq (a b : StepRec) : Bool :=
+  a.header == b.header && a.prems == b.prems && a.args == b.args
+instance : BEq StepRec := ⟨StepRec.beq⟩
+
+def Prob.beq (a b : Prob) : Bool :=
+  a.header == b.header && a.sorts == b.sorts && a.syms == b.syms &&
+  a.nodes == b.nodes && a.pool == b.pool && a.lits == b.lits &&
+  a.asserts == b.asserts && a.lemmas == b.lemmas && a.dt == b.dt
+instance : BEq Prob := ⟨Prob.beq⟩
+
+def Cert.beq (a b : Cert) : Bool :=
+  a.header == b.header && a.sortsX == b.sortsX && a.symsX == b.symsX &&
+  a.nodesX == b.nodesX && a.poolX == b.poolX && a.litsX == b.litsX &&
+  a.steps == b.steps && a.aux == b.aux
+instance : BEq Cert := ⟨Cert.beq⟩
+
+def StepRec.decEq (a b : StepRec) : Decidable (a = b) :=
+  StepRec.casesOn a fun a1 a2 a3 => StepRec.casesOn b fun b1 b2 b3 =>
+    decEqField StepRec.header fun (h1 : a1 = b1) =>
+    decEqField StepRec.prems fun (h2 : a2 = b2) =>
+    decEqField StepRec.args fun (h3 : a3 = b3) => isTrue (h1 ▸ h2 ▸ h3 ▸ rfl)
+instance : DecidableEq StepRec := StepRec.decEq
+
+def Prob.decEq (a b : Prob) : Decidable (a = b) :=
+  Prob.casesOn a fun a1 a2 a3 a4 a5 a6 a7 a8 a9 =>
+  Prob.casesOn b fun b1 b2 b3 b4 b5 b6 b7 b8 b9 =>
+    decEqField Prob.header fun (h1 : a1 = b1) =>
+    decEqField Prob.sorts fun (h2 : a2 = b2) =>
+    decEqField Prob.syms fun (h3 : a3 = b3) =>
+    decEqField Prob.nodes fun (h4 : a4 = b4) =>
+    decEqField Prob.pool fun (h5 : a5 = b5) =>
+    decEqField Prob.lits fun (h6 : a6 = b6) =>
+    decEqField Prob.asserts fun (h7 : a7 = b7) =>
+    decEqField Prob.lemmas fun (h8 : a8 = b8) =>
+    decEqField Prob.dt fun (h9 : a9 = b9) =>
+      isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ h5 ▸ h6 ▸ h7 ▸ h8 ▸ h9 ▸ rfl)
+instance : DecidableEq Prob := Prob.decEq
+
+def Cert.decEq (a b : Cert) : Decidable (a = b) :=
+  Cert.casesOn a fun a1 a2 a3 a4 a5 a6 a7 a8 =>
+  Cert.casesOn b fun b1 b2 b3 b4 b5 b6 b7 b8 =>
+    decEqField Cert.header fun (h1 : a1 = b1) =>
+    decEqField Cert.sortsX fun (h2 : a2 = b2) =>
+    decEqField Cert.symsX fun (h3 : a3 = b3) =>
+    decEqField Cert.nodesX fun (h4 : a4 = b4) =>
+    decEqField Cert.poolX fun (h5 : a5 = b5) =>
+    decEqField Cert.litsX fun (h6 : a6 = b6) =>
+    decEqField Cert.steps fun (h7 : a7 = b7) =>
+    decEqField Cert.aux fun (h8 : a8 = b8) =>
+      isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ h5 ▸ h6 ▸ h7 ▸ h8 ▸ rfl)
+instance : DecidableEq Cert := Cert.decEq
+
+def StepRec.reprPrec (s : StepRec) (_ : Nat) : Std.Format :=
+  .text ("StepRec(opc=" ++ toString s.header.opc ++ ")")
+def Prob.reprPrec (p : Prob) (_ : Nat) : Std.Format :=
+  .text ("Prob(nodes=" ++ toString p.nodes.size ++ ")")
+def Cert.reprPrec (c : Cert) (_ : Nat) : Std.Format :=
+  .text ("Cert(steps=" ++ toString c.steps.size ++ ")")
+
+instance : Repr StepRec := ⟨StepRec.reprPrec⟩
+instance : Repr Prob := ⟨Prob.reprPrec⟩
+instance : Repr Cert := ⟨Cert.reprPrec⟩
 
 end
 

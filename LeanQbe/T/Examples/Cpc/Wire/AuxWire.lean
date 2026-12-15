@@ -18,6 +18,11 @@ verbatim between `Cpc` and `Sundance`.
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Examples.Cpc.Wire
 
@@ -94,6 +99,7 @@ end
 
 @[expose] public section
 
+set_option backward.match.sparseCases true in
 /-- Route a step's `(opc, flags)` header strictly by opcode/flags (ZERO magic-byte sniffing!). -/
 def routeAuxSubKind (opc : UInt16) (flags : UInt16) : Option AuxSubKind :=
   match StepOp.ofUInt16? opc, flags with
@@ -108,20 +114,15 @@ def routeAuxSubKind (opc : UInt16) (flags : UInt16) : Option AuxSubKind :=
   | _,             _ => none
 
 /-- Inverse mapping from `AuxSubKind` back to canonical `(StepHeader.opc, StepHeader.flags)`. -/
-def AuxSubKind.toOpcFlags : AuxSubKind → UInt16 × UInt16
-  | .cc01      => (StepOp.subCc.toUInt16,   0)
-  | .lfk1      => (StepOp.subLfk.toUInt16,  0)
-  | .ord1      => (StepOp.subLfk.toUInt16,  1)
-  | .bvp1_64   => (StepOp.subBvp.toUInt16,  0)
-  | .liaBb     => (StepOp.subLia.toUInt16,  0)
-  | .liaCutsat => (StepOp.subLia.toUInt16,  1)
-  | .bvp1_32   => (StepOp.subArt.toUInt16,  0)
-  | .lrat      => (StepOp.subLrat.toUInt16, 0)
+def AuxSubKind.toOpcFlags (k : AuxSubKind) : UInt16 × UInt16 :=
+  AuxSubKind.casesOn k
+    (StepOp.subCc.toUInt16, 0) (StepOp.subLfk.toUInt16, 0) (StepOp.subLfk.toUInt16, 1)
+    (StepOp.subBvp.toUInt16, 0) (StepOp.subLia.toUInt16, 0) (StepOp.subLia.toUInt16, 1)
+    (StepOp.subArt.toUInt16, 0) (StepOp.subLrat.toUInt16, 0)
 
 /-- True iff `k` is implemented in Phase 1 (`.liaCutsat` is reserved for future plug-in). -/
-def AuxSubKind.isActivePhase1 : AuxSubKind → Bool
-  | .liaCutsat => false
-  | _          => true
+def AuxSubKind.isActivePhase1 (k : AuxSubKind) : Bool :=
+  AuxSubKind.casesOn k true true true true true false true true
 
 /-- True iff `opc` is one of the 21 Tseitin CNF axiom opcodes (`0x0040..0x0054`). -/
 def isTseitinStepOp (opc : StepOp) : Bool :=
@@ -152,19 +153,21 @@ def isIntTightStepOp (opc : StepOp) : Bool :=
 structure LitMapEntry where
   varId  : UInt32
   termId : TermId
-  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `LitMapEntry` as 8 little-endian bytes. -/
 def LitMapEntry.toBytesLE (e : LitMapEntry) : List UInt8 :=
   u32ToBytesLE e.varId ++ u32ToBytesLE e.termId
 
 /-- Decode 8 little-endian bytes into a `LitMapEntry`. -/
-def LitMapEntry.ofBytesLE? : List UInt8 → Option LitMapEntry
-  | [b0, b1, b2, b3, b4, b5, b6, b7] => do
-    let v ← u32OfBytesLE? [b0, b1, b2, b3]
-    let t ← u32OfBytesLE? [b4, b5, b6, b7]
-    some ⟨v, t⟩
-  | _ => none
+def LitMapEntry.ofBytesLE? (bs : List UInt8) : Option LitMapEntry :=
+  List.casesOn bs none fun b0 bs => List.casesOn bs none fun b1 bs =>
+  List.casesOn bs none fun b2 bs => List.casesOn bs none fun b3 bs =>
+  List.casesOn bs none fun b4 bs => List.casesOn bs none fun b5 bs =>
+  List.casesOn bs none fun b6 bs => List.casesOn bs none fun b7 bs =>
+  List.casesOn bs
+    (u32OfBytesLE? [b0, b1, b2, b3] >>= fun v =>
+      u32OfBytesLE? [b4, b5, b6, b7] >>= fun t => some ⟨v, t⟩)
+    fun _ _ => none
 
 /-- Tag of a node in a post-order binary Branch-and-Bound split tree
 (`StepOp.subLia`, `flags = 0`). -/
@@ -176,15 +179,12 @@ inductive BbNodeTag where
   deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u32` tag for `BbNodeTag`. -/
-def BbNodeTag.toUInt32 : BbNodeTag → UInt32
-  | .leafLfk  => 0
-  | .splitInt => 1
+def BbNodeTag.toUInt32 (t : BbNodeTag) : UInt32 :=
+  BbNodeTag.casesOn t 0 1
 
 /-- Decode a wire `u32` tag into `BbNodeTag`. -/
-def BbNodeTag.ofUInt32? : UInt32 → Option BbNodeTag
-  | 0 => some .leafLfk
-  | 1 => some .splitInt
-  | _ => none
+def BbNodeTag.ofUInt32? (w : UInt32) : Option BbNodeTag :=
+  if w == 0 then some .leafLfk else if w == 1 then some .splitInt else none
 
 /-- 24-byte (`6 × u32`) node in a post-order topological LIA/LIRA Branch-and-Bound split tree.
 - When `tag = .leafLfk`:
@@ -200,7 +200,6 @@ structure BbTreeNode where
   w3  : UInt32
   w4  : UInt32
   w5  : UInt32
-  deriving DecidableEq, BEq, Inhabited
 
 /-- Encode a `BbTreeNode` as 24 little-endian bytes. -/
 def BbTreeNode.toBytesLE (n : BbTreeNode) : List UInt8 :=
@@ -208,18 +207,28 @@ def BbTreeNode.toBytesLE (n : BbTreeNode) : List UInt8 :=
     u32ToBytesLE n.w3 ++ u32ToBytesLE n.w4 ++ u32ToBytesLE n.w5
 
 /-- Decode 24 little-endian bytes into a `BbTreeNode`. -/
-def BbTreeNode.ofBytesLE? : List UInt8 → Option BbTreeNode
-  | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
-     b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] => do
-    let tRaw ← u32OfBytesLE? [b0, b1, b2, b3]
-    let tag  ← BbNodeTag.ofUInt32? tRaw
-    let w1   ← u32OfBytesLE? [b4, b5, b6, b7]
-    let w2   ← u32OfBytesLE? [b8, b9, b10, b11]
-    let w3   ← u32OfBytesLE? [b12, b13, b14, b15]
-    let w4   ← u32OfBytesLE? [b16, b17, b18, b19]
-    let w5   ← u32OfBytesLE? [b20, b21, b22, b23]
-    some ⟨tag, w1, w2, w3, w4, w5⟩
-  | _ => none
+def BbTreeNode.ofBytesLE? (bs : List UInt8) : Option BbTreeNode :=
+  List.casesOn bs none fun b0 bs => List.casesOn bs none fun b1 bs =>
+  List.casesOn bs none fun b2 bs => List.casesOn bs none fun b3 bs =>
+  List.casesOn bs none fun b4 bs => List.casesOn bs none fun b5 bs =>
+  List.casesOn bs none fun b6 bs => List.casesOn bs none fun b7 bs =>
+  List.casesOn bs none fun b8 bs => List.casesOn bs none fun b9 bs =>
+  List.casesOn bs none fun b10 bs => List.casesOn bs none fun b11 bs =>
+  List.casesOn bs none fun b12 bs => List.casesOn bs none fun b13 bs =>
+  List.casesOn bs none fun b14 bs => List.casesOn bs none fun b15 bs =>
+  List.casesOn bs none fun b16 bs => List.casesOn bs none fun b17 bs =>
+  List.casesOn bs none fun b18 bs => List.casesOn bs none fun b19 bs =>
+  List.casesOn bs none fun b20 bs => List.casesOn bs none fun b21 bs =>
+  List.casesOn bs none fun b22 bs => List.casesOn bs none fun b23 bs =>
+  List.casesOn bs
+    (u32OfBytesLE? [b0, b1, b2, b3] >>= fun tRaw =>
+      BbNodeTag.ofUInt32? tRaw >>= fun tag =>
+      u32OfBytesLE? [b4, b5, b6, b7] >>= fun w1 =>
+      u32OfBytesLE? [b8, b9, b10, b11] >>= fun w2 =>
+      u32OfBytesLE? [b12, b13, b14, b15] >>= fun w3 =>
+      u32OfBytesLE? [b16, b17, b18, b19] >>= fun w4 =>
+      u32OfBytesLE? [b20, b21, b22, b23] >>= fun w5 => some ⟨tag, w1, w2, w3, w4, w5⟩)
+    fun _ _ => none
 
 /-! ## 4. Byte-Slice Encoders & Decoders for `LitMap` & `BbTree` -/
 
@@ -245,8 +254,7 @@ def decodeLitMapAux : Nat → List UInt8 → List LitMapEntry → Option (List L
   | 0, [], acc => some acc.reverse
   | 0, _ :: _, _ => none
   | k + 1, bs, acc =>
-    if bs.length < litMapEntryBytes then
-      none
+    if bs.length < litMapEntryBytes then none
     else
       match LitMapEntry.ofBytesLE? (bs.take litMapEntryBytes) with
       | some e => decodeLitMapAux k (bs.drop litMapEntryBytes) (e :: acc)
@@ -256,8 +264,7 @@ def decodeLitMapAux : Nat → List UInt8 → List LitMapEntry → Option (List L
 def decodeLitMap? (aux : List UInt8) (off count : Nat) : Option (Array LitMapEntry) :=
   if off + litMapEntryBytes * count ≤ aux.length then
     (decodeLitMapAux count (sliceBytes aux off (litMapEntryBytes * count)) []).map List.toArray
-  else
-    none
+  else none
 
 /-- Encode an array of `LitMapEntry` records into little-endian bytes. -/
 def encodeLitMap (entries : Array LitMapEntry) : List UInt8 :=
@@ -268,8 +275,7 @@ def decodeBbTreeAux : Nat → List UInt8 → List BbTreeNode → Option (List Bb
   | 0, [], acc => some acc.reverse
   | 0, _ :: _, _ => none
   | k + 1, bs, acc =>
-    if bs.length < bbNodeBytes then
-      none
+    if bs.length < bbNodeBytes then none
     else
       match BbTreeNode.ofBytesLE? (bs.take bbNodeBytes) with
       | some n => decodeBbTreeAux k (bs.drop bbNodeBytes) (n :: acc)
@@ -294,14 +300,6 @@ structure SubCcArgs where
   auxLen     : Nat
   nodeMapOff : Nat
   nCcNodes   : Nat
-  deriving DecidableEq, BEq, Inhabited
-
-/-- Extract `SubCcArgs` from a `StepRec` (`args.size = 4`). -/
-def StepRec.subCcArgs? (s : StepRec) : Option SubCcArgs :=
-  if h : s.args.size = 4 then
-    some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat, s.args[3].toNat⟩
-  else
-    none
 
 /-- Decoded `StepOp.subLfk` (`0x0084`) step arguments `[probOff, probLen, certOff, certLen]`. -/
 structure SubLfkArgs where
@@ -310,19 +308,6 @@ structure SubLfkArgs where
   certOff : Nat
   certLen : Nat
   isOrd1  : Bool
-  deriving DecidableEq, BEq, Inhabited
-
-/-- Extract `SubLfkArgs` from a `StepRec` (`flags ∈ {0, 1}`). -/
-def StepRec.subLfkArgs? (s : StepRec) : Option SubLfkArgs :=
-  if h : s.args.size = 4 then
-    if s.header.flags == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat, s.args[3].toNat, false⟩
-    else if s.header.flags == 1 && s.args[3] == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat, 0, true⟩
-    else
-      none
-  else
-    none
 
 /-- Decoded `StepOp.subBvp` (`0x0085`) step arguments `[probOff, probLen, certOff, certLen]`. -/
 structure SubBvpArgs where
@@ -330,50 +315,17 @@ structure SubBvpArgs where
   probLen : Nat
   certOff : Nat
   certLen : Nat
-  deriving DecidableEq, BEq, Inhabited
-
-/-- Extract `SubBvpArgs` from a `StepRec` (`flags == 0`). -/
-def StepRec.subBvpArgs? (s : StepRec) : Option SubBvpArgs :=
-  if h : s.args.size = 4 then
-    if s.header.flags == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat, s.args[3].toNat⟩
-    else
-      none
-  else
-    none
 
 /-- Decoded `StepOp.subLia` (`0x0087`, `flags = 0`) arguments `[treeOff, nNodes, rootIdx]`. -/
 structure SubLiaBbArgs where
   treeOff : Nat
   nNodes  : Nat
   rootIdx : Nat
-  deriving DecidableEq, BEq, Inhabited
-
-/-- Extract `SubLiaBbArgs` from a `StepRec` (`flags == 0`). -/
-def StepRec.subLiaBbArgs? (s : StepRec) : Option SubLiaBbArgs :=
-  if h : s.args.size = 3 then
-    if s.header.flags == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat⟩
-    else
-      none
-  else
-    none
 
 /-- Decoded `StepOp.subArt` (`0x0088`) step arguments `[progOff, progLen]`. -/
 structure SubArtArgs where
   progOff : Nat
   progLen : Nat
-  deriving DecidableEq, BEq, Inhabited
-
-/-- Extract `SubArtArgs` from a `StepRec` (`flags == 0`). -/
-def StepRec.subArtArgs? (s : StepRec) : Option SubArtArgs :=
-  if h : s.args.size = 2 then
-    if s.header.flags == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat⟩
-    else
-      none
-  else
-    none
 
 /-- Decoded `StepOp.subLrat` (`0x0083`) step arguments
 `[litMapOff, nLits, dimacsOff, dimacsLen, lratOff, lratLen]`. -/
@@ -384,18 +336,181 @@ structure SubLratArgs where
   dimacsLen : Nat
   lratOff   : Nat
   lratLen   : Nat
-  deriving DecidableEq, BEq, Inhabited
+
+/-- Extract `SubCcArgs` from a `StepRec` (`args.size = 4`). -/
+def StepRec.subCcArgs? (s : StepRec) : Option SubCcArgs :=
+  if h : s.args.size = 4 then
+    some ⟨(s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+          (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+          (s.args[2]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+          (s.args[3]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat⟩
+  else
+    none
+
+/-- Extract `SubLfkArgs` from a `StepRec` (`flags ∈ {0, 1}`). -/
+def StepRec.subLfkArgs? (s : StepRec) : Option SubLfkArgs :=
+  if h : s.args.size = 4 then
+    let a0 := (s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat
+    let a1 := (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat
+    let a2 := (s.args[2]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat
+    let a3 := s.args[3]'(h ▸ Nat.le_of_ble_eq_true rfl)
+    if s.header.flags == 0 then
+      some ⟨a0, a1, a2, a3.toNat, false⟩
+    else if s.header.flags == 1 && a3 == 0 then
+      some ⟨a0, a1, a2, 0, true⟩
+    else
+      none
+  else
+    none
+
+/-- Extract `SubBvpArgs` from a `StepRec` (`flags == 0`). -/
+def StepRec.subBvpArgs? (s : StepRec) : Option SubBvpArgs :=
+  if h : s.args.size = 4 then
+    if s.header.flags == 0 then
+      some ⟨(s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[2]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[3]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat⟩
+    else
+      none
+  else
+    none
+
+/-- Extract `SubLiaBbArgs` from a `StepRec` (`flags == 0`). -/
+def StepRec.subLiaBbArgs? (s : StepRec) : Option SubLiaBbArgs :=
+  if h : s.args.size = 3 then
+    if s.header.flags == 0 then
+      some ⟨(s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[2]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat⟩
+    else
+      none
+  else
+    none
+
+/-- Extract `SubArtArgs` from a `StepRec` (`flags == 0`). -/
+def StepRec.subArtArgs? (s : StepRec) : Option SubArtArgs :=
+  if h : s.args.size = 2 then
+    if s.header.flags == 0 then
+      some ⟨(s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat⟩
+    else
+      none
+  else
+    none
 
 /-- Extract `SubLratArgs` from a `StepRec` (`flags == 0`). -/
 def StepRec.subLratArgs? (s : StepRec) : Option SubLratArgs :=
   if h : s.args.size = 6 then
     if s.header.flags == 0 then
-      some ⟨s.args[0].toNat, s.args[1].toNat, s.args[2].toNat,
-            s.args[3].toNat, s.args[4].toNat, s.args[5].toNat⟩
+      some ⟨(s.args[0]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[1]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[2]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[3]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[4]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat,
+            (s.args[5]'(h ▸ Nat.le_of_ble_eq_true rfl)).toNat⟩
     else
       none
   else
     none
+
+end
+
+public section
+
+instance : Inhabited LitMapEntry := ⟨⟨0, 0⟩⟩
+instance : Inhabited BbTreeNode := ⟨⟨.leafLfk, 0, 0, 0, 0, 0⟩⟩
+instance : Inhabited SubCcArgs := ⟨⟨0, 0, 0, 0⟩⟩
+instance : Inhabited SubLfkArgs := ⟨⟨0, 0, 0, 0, false⟩⟩
+instance : Inhabited SubBvpArgs := ⟨⟨0, 0, 0, 0⟩⟩
+instance : Inhabited SubLiaBbArgs := ⟨⟨0, 0, 0⟩⟩
+instance : Inhabited SubArtArgs := ⟨⟨0, 0⟩⟩
+instance : Inhabited SubLratArgs := ⟨⟨0, 0, 0, 0, 0, 0⟩⟩
+
+def LitMapEntry.beq (a b : LitMapEntry) : Bool := a.varId == b.varId && a.termId == b.termId
+def BbTreeNode.beq (a b : BbTreeNode) : Bool :=
+  a.tag == b.tag && a.w1 == b.w1 && a.w2 == b.w2 && a.w3 == b.w3 && a.w4 == b.w4 && a.w5 == b.w5
+def SubCcArgs.beq (a b : SubCcArgs) : Bool :=
+  a.auxOff == b.auxOff && a.auxLen == b.auxLen &&
+  a.nodeMapOff == b.nodeMapOff && a.nCcNodes == b.nCcNodes
+def SubLfkArgs.beq (a b : SubLfkArgs) : Bool :=
+  a.probOff == b.probOff && a.probLen == b.probLen &&
+  a.certOff == b.certOff && a.certLen == b.certLen && a.isOrd1 == b.isOrd1
+def SubBvpArgs.beq (a b : SubBvpArgs) : Bool :=
+  a.probOff == b.probOff && a.probLen == b.probLen &&
+  a.certOff == b.certOff && a.certLen == b.certLen
+def SubLiaBbArgs.beq (a b : SubLiaBbArgs) : Bool :=
+  a.treeOff == b.treeOff && a.nNodes == b.nNodes && a.rootIdx == b.rootIdx
+def SubArtArgs.beq (a b : SubArtArgs) : Bool := a.progOff == b.progOff && a.progLen == b.progLen
+def SubLratArgs.beq (a b : SubLratArgs) : Bool :=
+  a.litMapOff == b.litMapOff && a.nLits == b.nLits && a.dimacsOff == b.dimacsOff &&
+  a.dimacsLen == b.dimacsLen && a.lratOff == b.lratOff && a.lratLen == b.lratLen
+
+instance : BEq LitMapEntry := ⟨LitMapEntry.beq⟩
+instance : BEq BbTreeNode := ⟨BbTreeNode.beq⟩
+instance : BEq SubCcArgs := ⟨SubCcArgs.beq⟩
+instance : BEq SubLfkArgs := ⟨SubLfkArgs.beq⟩
+instance : BEq SubBvpArgs := ⟨SubBvpArgs.beq⟩
+instance : BEq SubLiaBbArgs := ⟨SubLiaBbArgs.beq⟩
+instance : BEq SubArtArgs := ⟨SubArtArgs.beq⟩
+instance : BEq SubLratArgs := ⟨SubLratArgs.beq⟩
+
+def LitMapEntry.decEq (a b : LitMapEntry) : Decidable (a = b) :=
+  LitMapEntry.casesOn a fun a1 a2 => LitMapEntry.casesOn b fun b1 b2 =>
+    decEqField LitMapEntry.varId fun (h1 : a1 = b1) =>
+    decEqField LitMapEntry.termId fun (h2 : a2 = b2) => isTrue (h1 ▸ h2 ▸ rfl)
+def BbTreeNode.decEq (a b : BbTreeNode) : Decidable (a = b) :=
+  BbTreeNode.casesOn a fun a1 a2 a3 a4 a5 a6 => BbTreeNode.casesOn b fun b1 b2 b3 b4 b5 b6 =>
+    decEqField BbTreeNode.tag fun (h1 : a1 = b1) => decEqField BbTreeNode.w1 fun (h2 : a2 = b2) =>
+    decEqField BbTreeNode.w2 fun (h3 : a3 = b3) => decEqField BbTreeNode.w3 fun (h4 : a4 = b4) =>
+    decEqField BbTreeNode.w4 fun (h5 : a5 = b5) => decEqField BbTreeNode.w5 fun (h6 : a6 = b6) =>
+      isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ h5 ▸ h6 ▸ rfl)
+def SubCcArgs.decEq (a b : SubCcArgs) : Decidable (a = b) :=
+  SubCcArgs.casesOn a fun a1 a2 a3 a4 => SubCcArgs.casesOn b fun b1 b2 b3 b4 =>
+    decEqField SubCcArgs.auxOff fun (h1 : a1 = b1) =>
+    decEqField SubCcArgs.auxLen fun (h2 : a2 = b2) =>
+    decEqField SubCcArgs.nodeMapOff fun (h3 : a3 = b3) =>
+    decEqField SubCcArgs.nCcNodes fun (h4 : a4 = b4) => isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ rfl)
+def SubLfkArgs.decEq (a b : SubLfkArgs) : Decidable (a = b) :=
+  SubLfkArgs.casesOn a fun a1 a2 a3 a4 a5 => SubLfkArgs.casesOn b fun b1 b2 b3 b4 b5 =>
+    decEqField SubLfkArgs.probOff fun (h1 : a1 = b1) =>
+    decEqField SubLfkArgs.probLen fun (h2 : a2 = b2) =>
+    decEqField SubLfkArgs.certOff fun (h3 : a3 = b3) =>
+    decEqField SubLfkArgs.certLen fun (h4 : a4 = b4) =>
+    decEqField SubLfkArgs.isOrd1 fun (h5 : a5 = b5) => isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ h5 ▸ rfl)
+def SubBvpArgs.decEq (a b : SubBvpArgs) : Decidable (a = b) :=
+  SubBvpArgs.casesOn a fun a1 a2 a3 a4 => SubBvpArgs.casesOn b fun b1 b2 b3 b4 =>
+    decEqField SubBvpArgs.probOff fun (h1 : a1 = b1) =>
+    decEqField SubBvpArgs.probLen fun (h2 : a2 = b2) =>
+    decEqField SubBvpArgs.certOff fun (h3 : a3 = b3) =>
+    decEqField SubBvpArgs.certLen fun (h4 : a4 = b4) => isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ rfl)
+def SubLiaBbArgs.decEq (a b : SubLiaBbArgs) : Decidable (a = b) :=
+  SubLiaBbArgs.casesOn a fun a1 a2 a3 => SubLiaBbArgs.casesOn b fun b1 b2 b3 =>
+    decEqField SubLiaBbArgs.treeOff fun (h1 : a1 = b1) =>
+    decEqField SubLiaBbArgs.nNodes fun (h2 : a2 = b2) =>
+    decEqField SubLiaBbArgs.rootIdx fun (h3 : a3 = b3) => isTrue (h1 ▸ h2 ▸ h3 ▸ rfl)
+def SubArtArgs.decEq (a b : SubArtArgs) : Decidable (a = b) :=
+  SubArtArgs.casesOn a fun a1 a2 => SubArtArgs.casesOn b fun b1 b2 =>
+    decEqField SubArtArgs.progOff fun (h1 : a1 = b1) =>
+    decEqField SubArtArgs.progLen fun (h2 : a2 = b2) => isTrue (h1 ▸ h2 ▸ rfl)
+def SubLratArgs.decEq (a b : SubLratArgs) : Decidable (a = b) :=
+  SubLratArgs.casesOn a fun a1 a2 a3 a4 a5 a6 => SubLratArgs.casesOn b fun b1 b2 b3 b4 b5 b6 =>
+    decEqField SubLratArgs.litMapOff fun (h1 : a1 = b1) =>
+    decEqField SubLratArgs.nLits fun (h2 : a2 = b2) =>
+    decEqField SubLratArgs.dimacsOff fun (h3 : a3 = b3) =>
+    decEqField SubLratArgs.dimacsLen fun (h4 : a4 = b4) =>
+    decEqField SubLratArgs.lratOff fun (h5 : a5 = b5) =>
+    decEqField SubLratArgs.lratLen fun (h6 : a6 = b6) =>
+      isTrue (h1 ▸ h2 ▸ h3 ▸ h4 ▸ h5 ▸ h6 ▸ rfl)
+
+instance : DecidableEq LitMapEntry := LitMapEntry.decEq
+instance : DecidableEq BbTreeNode := BbTreeNode.decEq
+instance : DecidableEq SubCcArgs := SubCcArgs.decEq
+instance : DecidableEq SubLfkArgs := SubLfkArgs.decEq
+instance : DecidableEq SubBvpArgs := SubBvpArgs.decEq
+instance : DecidableEq SubLiaBbArgs := SubLiaBbArgs.decEq
+instance : DecidableEq SubArtArgs := SubArtArgs.decEq
+instance : DecidableEq SubLratArgs := SubLratArgs.decEq
 
 end
 
