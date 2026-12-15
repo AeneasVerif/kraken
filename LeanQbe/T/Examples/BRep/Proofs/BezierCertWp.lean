@@ -32,7 +32,7 @@ import Init.Omega
 Complete `<= std3`, `0 sorry`, `0` externs, zero `maxHeartbeats` verification of all `5`
 pure-GPR dual-arch C0 certificate checkers in `BRep/Src/BezierCert.lean`:
 * `brep_bezier_check_ctrl_net_box_wp`: exact iff `CtrlNetBoxCertOk`, backing
-  `bezier_convex_hull_sound`, `bezier_cubic_bernstein_convex_hull`, and
+  `bezier_cert_convex_hull_sound`, `bezier_cubic_bernstein_convex_hull`, and
   `bezier_bicubic_bernstein_convex_hull`.
 * `brep_bezier_check_de_casteljau_mid_wp`: exact iff `DeCasteljauMidCertOk`, backing
   `de_casteljau_mid_exact`.

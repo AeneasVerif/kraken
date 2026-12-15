@@ -18,8 +18,8 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero-Mathlib (`<= std3`, `0` `sorry`) exact rational geometric soundness theorems backing
 all `5` pure-GPR certificate checkers in `BRep/Src/BezierCert.lean`:
-* `bezier_convex_hull_sound`: general non-negative weighted rational Bézier convex-hull enclosure
-  (plus `bezier_cubic_bernstein_convex_hull` for `n = 4` curves and
+* `bezier_cert_convex_hull_sound`: general non-negative weighted rational Bézier convex-hull
+  enclosure (plus `bezier_cubic_bernstein_convex_hull` for `n = 4` curves and
   `bezier_bicubic_bernstein_convex_hull` for `n = 16` degree-`(3,3)` patches like `R05b`).
 * `de_casteljau_mid_eq_bernstein` & `de_casteljau_mid_exact`: exact equivalence of 3-level
   recursive homogeneous de Casteljau midpoint subdivision, cubic Bernstein `[1,3,3,1]/8`
@@ -199,7 +199,7 @@ private theorem axis_enclosure_of_bounds {lo hi s : Int} {num den : Rat}
       grind
     exact rat_div_le_of_le_mul hden h2
 
-/-! ## 2. Convex-Hull Soundness Theorems (`bezier_convex_hull_sound`) -/
+/-! ## 2. Convex-Hull Soundness Theorems (`bezier_cert_convex_hull_sound`) -/
 
 /-- Bounded certificate `CtrlNetBoxCertOk` implies pure geometric `CtrlNetBoxGeom`. -/
 public theorem ctrlNetBoxGeom_of_certOk {pts : List RatCtrlPtModel} {box : BezierBox3Model}
@@ -207,12 +207,12 @@ public theorem ctrlNetBoxGeom_of_certOk {pts : List RatCtrlPtModel} {box : Bezie
   rcases h with ⟨hLen, ⟨hS, _⟩, hX, hY, hZ, hPts⟩
   exact ⟨hLen, by unfold inBezierWeight at hS; omega, hX, hY, hZ, fun i hi => (hPts i hi).2⟩
 
-/-- **Exact Rational Bézier Convex-Hull Enclosure Theorem (`bezier_convex_hull_sound`):**
+/-- **Exact Rational Bézier Convex-Hull Enclosure Theorem (`bezier_cert_convex_hull_sound`):**
 If a rational control net `pts` satisfies `CtrlNetBoxGeom pts box`, then for ANY non-negative
 rational basis weights `bs` (not all zero, e.g. cubic or bicubic Bernstein polynomials), the
 rational Bézier denominator `∑ B_i w_i` is strictly positive and the evaluated rational point
 `bezierEval3D pts bs` lies inside `[xmin/s, xmax/s] × [ymin/s, ymax/s] × [zmin/s, zmax/s]`! -/
-public theorem bezier_convex_hull_sound {pts : List RatCtrlPtModel} {box : BezierBox3Model}
+public theorem bezier_cert_convex_hull_sound {pts : List RatCtrlPtModel} {box : BezierBox3Model}
     {bs : List Rat}
     (hGeom : CtrlNetBoxGeom pts box)
     (hLen : bs.length = pts.length)
@@ -328,7 +328,7 @@ public theorem bezier_cubic_bernstein_convex_hull {pts : List RatCtrlPtModel}
     bezierEvalY pts (cubicBernstein t) ≤ (box.ymax : Rat) / (box.scaleDen : Rat) ∧
     (box.zmin : Rat) / (box.scaleDen : Rat) ≤ bezierEvalZ pts (cubicBernstein t) ∧
     bezierEvalZ pts (cubicBernstein t) ≤ (box.zmax : Rat) / (box.scaleDen : Rat) :=
-  bezier_convex_hull_sound hGeom (by simp [cubicBernstein, h4])
+  bezier_cert_convex_hull_sound hGeom (by simp [cubicBernstein, h4])
     (cubicBernstein_nonneg h0 h1) (cubicBernstein_exists_pos h0 h1)
 
 /-- Degree-`(3,3)` bicubic tensor-product Bernstein basis has length `16`. -/
@@ -398,7 +398,7 @@ public theorem bezier_bicubic_bernstein_convex_hull {pts : List RatCtrlPtModel}
     bezierEvalY pts (bicubicBernstein u v) ≤ (box.ymax : Rat) / (box.scaleDen : Rat) ∧
     (box.zmin : Rat) / (box.scaleDen : Rat) ≤ bezierEvalZ pts (bicubicBernstein u v) ∧
     bezierEvalZ pts (bicubicBernstein u v) ≤ (box.zmax : Rat) / (box.scaleDen : Rat) :=
-  bezier_convex_hull_sound hGeom (by rw [bicubicBernstein_length, h16])
+  bezier_cert_convex_hull_sound hGeom (by rw [bicubicBernstein_length, h16])
     (bicubicBernstein_nonneg hu0 hu1 hv0 hv1) (bicubicBernstein_exists_pos hu0 hu1 hv0 hv1)
 
 /-! ## 3. Exact Midpoint de Casteljau Soundness Theorems (`de_casteljau_mid_exact`) -/
@@ -842,7 +842,7 @@ public theorem helix_rational_guard_fail_closed (h : HelixGuardModel) :
 /-! ## 7. `<= std3` Compile-Time Axiom Guards -/
 
 #assert_std3 ctrlNetBoxGeom_of_certOk
-#assert_std3 bezier_convex_hull_sound
+#assert_std3 bezier_cert_convex_hull_sound
 #assert_std3 cubicBernstein_nonneg
 #assert_std3 cubicBernstein_sum_one
 #assert_std3 cubicBernstein_exists_pos

@@ -260,4 +260,94 @@ int fs_eval_solve_poly_mod(FsEnv *e, const FlintSolvePoly *poly, uint32_t nvars,
 
 int fs_solve_system_impl(FsEnv *e, const FlintPolySystem *sys, FlintSolveResult *out);
 
+#ifdef FLINT_SOLVE_LINK_VERIFIED_RUR_X64
+/* ============================================================================
+ * Kernel-Verified SysV x86-64 NativeBRepRurNfp ABI (`Realization byteSem`)
+ * Matches `BRep/Query/Src/RurCheck.lean` & `BRep/Src/NumFieldPrim.lean`.
+ * ============================================================================ */
+
+#define BREP_RUR_REJECT        0ULL
+#define BREP_RUR_OK            1ULL
+#define BREP_RUR_ERR_OOM       2ULL
+#define BREP_RUR_ERR_BUDGET    3ULL
+
+#define BREP_RUR_INEQ_GT       0ULL
+#define BREP_RUR_INEQ_GE       1ULL
+#define BREP_RUR_INEQ_NE       2ULL
+
+#define BREP_NFP_ERR_OOM       0ULL
+#define BREP_NFP_OK            1ULL
+#define BREP_NFP_ERR_BUDGET    2ULL
+#define BREP_NFP_ERR_ZERO_DIV  3ULL
+
+typedef struct {
+  fmpq_poly_t min_poly;  /* offset 0,   32 B */
+  qqbar_t     theta;     /* offset 32, 104 B */
+  BigRat      lo;        /* offset 136, 16 B */
+  BigRat      hi;        /* offset 152, 16 B */
+  u64         deg;       /* offset 168,  8 B */
+} BrepRurField;
+
+_Static_assert(sizeof(BrepRurField) == 176, "BrepRurField ABI");
+_Static_assert(offsetof(BrepRurField, min_poly) == 0, "BrepRurField.min_poly");
+_Static_assert(offsetof(BrepRurField, theta) == 32, "BrepRurField.theta");
+_Static_assert(offsetof(BrepRurField, lo) == 136, "BrepRurField.lo");
+_Static_assert(offsetof(BrepRurField, hi) == 152, "BrepRurField.hi");
+_Static_assert(offsetof(BrepRurField, deg) == 168, "BrepRurField.deg");
+
+typedef struct {
+  u64 var_idx;
+  u64 exp;
+} BrepRurVarPow;
+
+typedef struct {
+  BigRat               coeff;
+  const BrepRurVarPow *exps;
+  u64                  n_exps;
+} BrepRurTerm;
+
+typedef struct {
+  const BrepRurTerm *terms;
+  u64                n_terms;
+} BrepRurPoly;
+
+typedef struct {
+  BrepRurPoly poly;
+  u64         kind;
+} BrepRurIneq;
+
+typedef struct {
+  const BrepRurPoly *eqs;
+  u64                n_eqs;
+  const BrepRurIneq *ineqs;
+  u64                n_ineqs;
+  const fmpq_poly_t *coords;
+  u64                nvars;
+} BrepRurCert;
+
+typedef struct {
+  fmpq_poly_t min_poly;  /* offset 0,   32 B */
+  qqbar_t     theta;     /* offset 32, 104 B */
+  u64         deg;       /* offset 136,  8 B */
+} BrepNumFieldPrim;
+
+_Static_assert(sizeof(BrepRurVarPow) == 16, "BrepRurVarPow ABI");
+_Static_assert(sizeof(BrepRurTerm) == 32, "BrepRurTerm ABI");
+_Static_assert(sizeof(BrepRurPoly) == 16, "BrepRurPoly ABI");
+_Static_assert(sizeof(BrepRurIneq) == 24, "BrepRurIneq ABI");
+_Static_assert(sizeof(BrepRurCert) == 48, "BrepRurCert ABI");
+_Static_assert(sizeof(BrepNumFieldPrim) == 144, "BrepNumFieldPrim ABI");
+
+extern u64 leanqbe_brep_rur_check_root(QqbarCtx *qctx, const BrepRurField *nf,
+                                       const BrepRurCert *cert, u64 max_prec);
+extern u64 leanqbe_brep_nf_prim_sgn(QqbarCtx *qctx, const BrepRurField *nf,
+                                    i64 *sgn_out, const fmpq_poly_t *g, u64 max_prec);
+extern u64 leanqbe_brep_nfp_reduce(FlintPolyCtx *ctx, fmpq_poly_t *res,
+                                   const fmpq_poly_t *a, const BrepNumFieldPrim *nf);
+extern u64 leanqbe_brep_nfp_d5_inv(QqbarCtx *qctx, const BrepNumFieldPrim *nf,
+                                   fmpq_poly_t *res, const fmpq_poly_t *a, u64 max_prec);
+extern u64 leanqbe_brep_nfp_d5_sgn(QqbarCtx *qctx, const BrepNumFieldPrim *nf,
+                                   i64 *sgn_out, const fmpq_poly_t *a, u64 max_prec);
+#endif /* FLINT_SOLVE_LINK_VERIFIED_RUR_X64 */
+
 #endif /* LEANQBE_BREP_QUERY_FLINT_SOLVE_INTERNAL_H */

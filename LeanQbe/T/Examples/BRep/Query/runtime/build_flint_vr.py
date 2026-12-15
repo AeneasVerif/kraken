@@ -14,6 +14,8 @@ visible — guaranteeing ZERO symbol collision with
 from __future__ import annotations
 
 import argparse
+import os
+import platform
 import re
 import subprocess
 import sys
@@ -226,17 +228,247 @@ int main(void) {
 """
 
 
+TEST_RUR_NFP_DIRECT_C = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "c0.h"
+#include "flint_qqbar_types.h"
+#include "flint_solve.h"
+#include "flint_solve_internal.h"
+
+extern u64 leanqbe_brep_nfp_check_deg(const BrepNumFieldPrim *nf);
+extern u64 leanqbe_brep_nfp_mul(FlintPolyCtx *ctx, const BrepNumFieldPrim *nf,
+                                fmpq_poly_t *res, const fmpq_poly_t *a,
+                                const fmpq_poly_t *b);
+extern u64 leanqbe_brep_rur_check_ivt(FlintPolyCtx *ctx, const BrepRurField *nf);
+
+static void init_env(FsEnv *e) {
+  memset(e, 0, sizeof(*e));
+  size_t pw = 256u * 1024u, ab = 2u * 1024u * 1024u, arbb = 1u * 1024u * 1024u;
+  e->pool_mem = (u8 *)calloc(pw, 8u);
+  e->arena_mem = (u8 *)calloc(ab, 1u);
+  e->arb_mem = (u8 *)calloc(arbb, 1u);
+  assert(e->pool_mem && e->arena_mem && e->arb_mem);
+  assert(bi_pool_init(&e->pool, (u64 *)e->pool_mem, (u64)pw, 4096ULL) == 1ULL);
+  e->arena.buf = e->arena_mem;
+  e->arena.top = 0ULL;
+  e->arena.cap = (u64)ab;
+  e->poly.pool = &e->pool;
+  e->poly.arena = &e->arena;
+  e->arb.pool = &e->pool;
+  e->arb.scratch = e->arb_mem;
+  e->arb.scratch_cap = (u64)arbb;
+  e->qctx.poly = &e->poly;
+  e->qctx.arb = &e->arb;
+}
+
+static void free_env(FsEnv *e) {
+  free(e->pool_mem);
+  free(e->arena_mem);
+  free(e->arb_mem);
+  memset(e, 0, sizeof(*e));
+}
+
+static void mk_qpoly(FsEnv *e, fmpq_poly_t *p, const int64_t *cs, size_t len) {
+  memset(p, 0, sizeof(*p));
+  p->den = BI_ONE;
+  assert(fmpq_poly_fit_length(&e->arena, p, (u64)len) == 1ULL);
+  for (size_t i = 0; i < len; i++) {
+    p->coeffs[i] = bi_from_i64(&e->pool, cs[i]);
+    assert(p->coeffs[i] != BI_OOM);
+  }
+  p->length = (u64)len;
+  assert(fmpq_poly_canonicalise(&e->pool, p) == 1ULL);
+}
+
+static void mk_zpoly(FsEnv *e, fmpz_poly_t *p, const int64_t *cs, size_t len) {
+  memset(p, 0, sizeof(*p));
+  assert(fmpz_poly_fit_length(&e->arena, p, (u64)len) == 1ULL);
+  for (size_t i = 0; i < len; i++) {
+    p->coeffs[i] = bi_from_i64(&e->pool, cs[i]);
+    assert(p->coeffs[i] != BI_OOM);
+  }
+  p->length = (u64)len;
+  fmpz_poly_normalise(p);
+}
+
+static void init_sqrt2_enc(FsEnv *e, acb_t *enc, const fmpz_poly_t *zmin) {
+  BigRat lo, hi;
+  assert(br_from_i64_pair(&e->pool, &lo, 7, 5) == 1ULL);
+  assert(br_from_i64_pair(&e->pool, &hi, 3, 2) == 1ULL);
+  arb_t alo, ahi;
+  acb_zero(enc);
+  assert(arb_set_fmpq(&e->arb, &alo, &lo, 128ULL) == 1ULL);
+  assert(arb_set_fmpq(&e->arb, &ahi, &hi, 128ULL) == 1ULL);
+  assert(qqbar_arb_hull(&e->arb, &enc->real, &alo, &ahi, 128ULL) == 1ULL);
+  arb_zero(&enc->imag);
+  assert(qqbar_refine_enclosure(&e->arb, enc, zmin, 128ULL) == 1ULL);
+}
+
+int main(void) {
+  FsEnv env;
+  init_env(&env);
+
+  /* 1. Direct live verified calls to leanqbe_brep_nfp_d5_inv & leanqbe_brep_nfp_d5_sgn
+   *    on REDUCIBLE field M(z) = (z^2 - 2)(z^2 - 3) = z^4 - 5z^2 + 6 at theta = +sqrt(2)! */
+  const int64_t m_red[] = {6, 0, -5, 0, 1};
+  BrepNumFieldPrim nfp;
+  memset(&nfp, 0, sizeof(nfp));
+  mk_qpoly(&env, &nfp.min_poly, m_red, 5u);
+  mk_zpoly(&env, &nfp.theta.poly, m_red, 5u);
+  init_sqrt2_enc(&env, &nfp.theta.enclosure, &nfp.theta.poly);
+  nfp.deg = 4ULL;
+  assert(leanqbe_brep_nfp_check_deg(&nfp) == 1ULL);
+
+  /* a0(z) = z^2 - 2 vanishes at theta = sqrt(2): D5 sgn == 0, D5 inv == ZERO_DIV (3)! */
+  const int64_t p_m2[] = {-2, 0, 1};
+  const int64_t p_m3[] = {-3, 0, 1};
+  const int64_t p_m1[] = {-1, 0, 1};
+  fmpq_poly_t a0, a1, a2, inv_res, prod_res;
+  mk_qpoly(&env, &a0, p_m2, 3u);
+  mk_qpoly(&env, &a1, p_m3, 3u);
+  mk_qpoly(&env, &a2, p_m1, 3u);
+  memset(&inv_res, 0, sizeof(inv_res)); inv_res.den = BI_ONE;
+  memset(&prod_res, 0, sizeof(prod_res)); prod_res.den = BI_ONE;
+
+  i64 sgn = 99;
+  assert(leanqbe_brep_nfp_d5_sgn(&env.qctx, &nfp, &sgn, &a0, 512ULL) == BREP_NFP_OK);
+  assert(sgn == 0);
+  assert(leanqbe_brep_nfp_d5_sgn(&env.qctx, &nfp, &sgn, &a1, 512ULL) == BREP_NFP_OK);
+  assert(sgn == -1);
+  assert(leanqbe_brep_nfp_d5_sgn(&env.qctx, &nfp, &sgn, &a2, 512ULL) == BREP_NFP_OK);
+  assert(sgn == 1);
+
+  /* D5 dynamic-splitting inverse: inv(z^2 - 2) -> ZERO_DIV; inv(z^2 - 3) -> -1! */
+  assert(leanqbe_brep_nfp_d5_inv(&env.qctx, &nfp, &inv_res, &a0, 512ULL) == BREP_NFP_ERR_ZERO_DIV);
+  assert(leanqbe_brep_nfp_d5_inv(&env.qctx, &nfp, &inv_res, &a1, 512ULL) == BREP_NFP_OK);
+  /* Verify (z^2 - 3) * inv_res - 1 == 0 at theta via verified mul + D5 sgn! */
+  assert(leanqbe_brep_nfp_mul(&env.poly, &nfp, &prod_res, &a1, &inv_res) == BREP_NFP_OK);
+  const int64_t p_one[] = {1};
+  fmpq_poly_t one_p, diff_p;
+  mk_qpoly(&env, &one_p, p_one, 1u);
+  memset(&diff_p, 0, sizeof(diff_p)); diff_p.den = BI_ONE;
+  assert(fmpq_poly_sub(&env.poly, &diff_p, &prod_res, &one_p) == 1ULL);
+  assert(leanqbe_brep_nfp_d5_sgn(&env.qctx, &nfp, &sgn, &diff_p, 512ULL) == BREP_NFP_OK);
+  assert(sgn == 0);
+
+  /* 2. Irreducible Q(sqrt(2)): inv(z + 1) == z - 1, verified (z+1)*inv == 1 mod (z^2-2)! */
+  BrepNumFieldPrim nfp2;
+  memset(&nfp2, 0, sizeof(nfp2));
+  mk_qpoly(&env, &nfp2.min_poly, p_m2, 3u);
+  mk_zpoly(&env, &nfp2.theta.poly, p_m2, 3u);
+  init_sqrt2_enc(&env, &nfp2.theta.enclosure, &nfp2.theta.poly);
+  nfp2.deg = 2ULL;
+  const int64_t p_zp1[] = {1, 1};
+  fmpq_poly_t zp1;
+  mk_qpoly(&env, &zp1, p_zp1, 2u);
+  memset(&inv_res, 0, sizeof(inv_res)); inv_res.den = BI_ONE;
+  assert(leanqbe_brep_nfp_d5_inv(&env.qctx, &nfp2, &inv_res, &zp1, 512ULL) == BREP_NFP_OK);
+  memset(&prod_res, 0, sizeof(prod_res)); prod_res.den = BI_ONE;
+  assert(leanqbe_brep_nfp_mul(&env.poly, &nfp2, &prod_res, &zp1, &inv_res) == BREP_NFP_OK);
+  assert(prod_res.length == 1ULL && bi_cmp(&env.pool, prod_res.coeffs[0], BI_ONE) == 0 &&
+         bi_cmp(&env.pool, prod_res.den, BI_ONE) == 0);
+
+  /* 3. Direct live verified call to leanqbe_brep_rur_check_root:
+   *    System: x^2 - 2 = 0, x > 0 over Q(theta) with M(z) = z^2 - 2, [7/5, 3/2], h_0(z) = z! */
+  BrepRurField rnf;
+  memset(&rnf, 0, sizeof(rnf));
+  rnf.min_poly = nfp2.min_poly;
+  rnf.theta = nfp2.theta;
+  assert(br_from_i64_pair(&env.pool, &rnf.lo, 7, 5) == 1ULL);
+  assert(br_from_i64_pair(&env.pool, &rnf.hi, 3, 2) == 1ULL);
+  rnf.deg = 2ULL;
+  assert(leanqbe_brep_rur_check_ivt(&env.poly, &rnf) == BREP_RUR_OK);
+
+  const int64_t p_z[] = {0, 1};
+  fmpq_poly_t coord_x;
+  mk_qpoly(&env, &coord_x, p_z, 2u);
+  BrepRurVarPow vp_x2 = {0ULL, 2ULL};
+  BrepRurVarPow vp_x1 = {0ULL, 1ULL};
+  BigRat c_pos1, c_neg2, c_neg1;
+  assert(br_from_i64(&env.pool, &c_pos1, 1) == 1ULL);
+  assert(br_from_i64(&env.pool, &c_neg2, -2) == 1ULL);
+  assert(br_from_i64(&env.pool, &c_neg1, -1) == 1ULL);
+
+  BrepRurTerm eq_terms[2] = {{c_pos1, &vp_x2, 1ULL}, {c_neg2, NULL, 0ULL}};
+  BrepRurPoly eqs[1] = {{eq_terms, 2ULL}};
+  BrepRurTerm iq_pos[1] = {{c_pos1, &vp_x1, 1ULL}};
+  BrepRurTerm iq_neg[1] = {{c_neg1, &vp_x1, 1ULL}};
+  BrepRurIneq ineq_ok[1] = {{{iq_pos, 1ULL}, BREP_RUR_INEQ_GT}};
+  BrepRurIneq ineq_bad[1] = {{{iq_neg, 1ULL}, BREP_RUR_INEQ_GT}};
+
+  BrepRurCert cert_ok = {eqs, 1ULL, ineq_ok, 1ULL, &coord_x, 1ULL};
+  assert(leanqbe_brep_rur_check_root(&env.qctx, &rnf, &cert_ok, 512ULL) == BREP_RUR_OK);
+
+  /* Tamper 1: violated inequality (-x > 0) -> BREP_RUR_REJECT */
+  BrepRurCert cert_bad_iq = {eqs, 1ULL, ineq_bad, 1ULL, &coord_x, 1ULL};
+  assert(leanqbe_brep_rur_check_root(&env.qctx, &rnf, &cert_bad_iq, 512ULL) == BREP_RUR_REJECT);
+
+  /* Tamper 2: tampered equation x^2 - 1 = 0 -> BREP_RUR_REJECT */
+  BrepRurTerm eq_bad_terms[2] = {{c_pos1, &vp_x2, 1ULL}, {c_neg1, NULL, 0ULL}};
+  BrepRurPoly eq_bad[1] = {{eq_bad_terms, 2ULL}};
+  BrepRurCert cert_bad_eq = {eq_bad, 1ULL, ineq_ok, 1ULL, &coord_x, 1ULL};
+  assert(leanqbe_brep_rur_check_root(&env.qctx, &rnf, &cert_bad_eq, 512ULL) == BREP_RUR_REJECT);
+
+  /* Tamper 3: broken IVT bracket [2, 3] -> BREP_RUR_REJECT */
+  BrepRurField rnf_bad = rnf;
+  assert(br_from_i64(&env.pool, &rnf_bad.lo, 2) == 1ULL);
+  assert(br_from_i64(&env.pool, &rnf_bad.hi, 3) == 1ULL);
+  assert(leanqbe_brep_rur_check_root(&env.qctx, &rnf_bad, &cert_ok, 512ULL) == BREP_RUR_REJECT);
+
+  /* Also call libflint_valid_range.a entrypoint in same binary to prove ZERO clash! */
+  const int64_t poly2[] = {-2, 0, 1};
+  FlintVrRoot vro[4];
+  FlintVrRat vsa[5];
+  FlintVrResult vres = {vro, 4, 0, vsa, 0};
+  assert(flint_vr_isolate_poly_i64(poly2, 2, &vres) == FLINT_VR_OK && vres.n_roots == 2);
+
+  free_env(&env);
+  printf("PASS Direct Verified x86-64 NativeBRepRurNfp "
+         "(brep_nfp_d5_inv/sgn D5 split + brep_rur_check_root accept & 3/3 tamper rejects)\n");
+  return 0;
+}
+"""
+
+
+def resolve_rur_nfp_obj(explicit: Path | None) -> Path | None:
+    if explicit is not None:
+        if not explicit.is_file():
+            raise RuntimeError(f"Missing --rur-nfp-obj file: {explicit}")
+        if platform.machine().lower() not in ("x86_64", "amd64"):
+            raise RuntimeError(
+                f"--rur-nfp-obj requires x86_64 host, got {platform.machine()}"
+            )
+        return explicit
+    env_p = os.environ.get("BREP_RUR_NFP_OBJ", "").strip()
+    if env_p:
+        p = Path(env_p)
+        if not p.is_file():
+            raise RuntimeError(f"BREP_RUR_NFP_OBJ points to nonexistent file: {p}")
+        if platform.machine().lower() not in ("x86_64", "amd64"):
+            raise RuntimeError(
+                f"BREP_RUR_NFP_OBJ requires x86_64 host, got {platform.machine()}"
+            )
+        return p
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo-root", type=Path, default=None)
     ap.add_argument("--out-archive", type=Path, default=Path("/tmp/libflint_valid_range.a"))
     ap.add_argument("--opt-level", default="2", choices=["0", "1", "2", "3"])
+    ap.add_argument("--rur-nfp-obj", type=Path, default=None,
+                    help="Explicit kernel-verified NativeBRepRurNfp x86-64 .o to link into archive")
     ap.add_argument("--san", action="store_true", help="Build and run with UBSan+ASan+LSan")
     ap.add_argument("--test", action="store_true", help="Compile & run symbol-collision + solve tests")
     ap.add_argument("--test-solve", action="store_true", help="Compile & run test_flint_solve.c")
     args = ap.parse_args()
 
     repo_root = args.repo_root if args.repo_root is not None else detect_repo_root()
+    rur_nfp_obj = resolve_rur_nfp_obj(args.rur_nfp_obj)
     opt_flag = f"-O{args.opt_level}"
     flint_src = repo_root / "LeanQbe" / "T" / "Examples" / "Flint" / "Src"
     bignum_src = repo_root / "LeanQbe" / "T" / "Std" / "BigNum" / "Src"
@@ -326,6 +558,7 @@ def main() -> int:
         solve_flags = [
             "-std=c11", opt_flag,
             "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+            *(["-DFLINT_SOLVE_LINK_VERIFIED_RUR_X64"] if rur_nfp_obj is not None else []),
             *san_flags,
             f"-I{c0_h}", f"-I{td}", f"-I{SCRIPT_DIR}",
         ]
@@ -336,6 +569,9 @@ def main() -> int:
                 check=True,
             )
             objs.append(str(sobj))
+        if rur_nfp_obj is not None:
+            objs.append(str(rur_nfp_obj))
+            print(f"Linking kernel-verified NativeBRepRurNfp x86-64 object: {rur_nfp_obj}")
 
         # Relocatable link + hide every internal symbol except the 10 public entrypoints!
         merged_o = td / "flint_vr_merged.o"
@@ -389,6 +625,24 @@ def main() -> int:
                 check=True,
             )
             subprocess.run([str(sexe)], check=True)
+
+        if rur_nfp_obj is not None and (args.test or args.test_solve):
+            df = td / "test_rur_nfp_direct.c"
+            df.write_text(TEST_RUR_NFP_DIRECT_C, encoding="utf-8")
+            dexe = td / "test_rur_nfp_direct"
+            helper_objs = [
+                str(td / f"{u}.o")
+                for u in ("Mag", "Arf", "Arb", "Acb", "FmpzPoly", "FmpqPoly", "Qqbar")
+            ] + [str(bn_obj)]
+            subprocess.run(
+                ["gcc", "-std=c11", opt_flag, "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+                 "-DFLINT_SOLVE_LINK_VERIFIED_RUR_X64", *san_flags,
+                 f"-I{c0_h}", f"-I{td}", f"-I{SCRIPT_DIR}",
+                 str(df), *helper_objs, str(rur_nfp_obj), str(args.out_archive), "-lm",
+                 "-o", str(dexe)],
+                check=True,
+            )
+            subprocess.run([str(dexe)], check=True)
     return 0
 
 

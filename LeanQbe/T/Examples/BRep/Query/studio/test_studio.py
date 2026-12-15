@@ -16,6 +16,7 @@ from fractions import Fraction
 import http.client
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import threading
@@ -692,7 +693,8 @@ class MockBackend:
 
 
 def _http_get(port: int, raw_target: str, method: str = "GET") -> tuple[int, dict[str, str], bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    req_timeout = 60 if os.environ.get("PYBREP_ASAN") == "1" else 10
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=req_timeout)
     try:
         conn.request(method, raw_target)
         resp = conn.getresponse()

@@ -538,6 +538,49 @@ class TestGenNativeSharded(unittest.TestCase):
                 [("LeanQbe/T/Amd64/Examples/NativeX/Cert.lean", base_ok + "def x := 1 \n")]
             )
 
+    def test_prefix_reuse_brep_rur_nfp_manifest(self) -> None:
+        rur_nfp_manifest = _REPO_ROOT / "scripts" / "manifests" / "brep_rur_nfp_native.json"
+        _, targets = gns.load_manifest(rur_nfp_manifest, repo_root=_REPO_ROOT)
+        self.assertEqual(len(targets), 1)
+        t = targets[0]
+        self.assertEqual(t.id, "BRepRurNfp")
+        self.assertEqual(t.fn_count, 349)
+        self.assertIsNotNone(t.prefix)
+        assert t.prefix is not None
+        self.assertEqual(t.prefix.fn_count, 289)
+        self.assertEqual(t.prefix.seg_count, 82)
+        self.assertEqual(t.prefix.image_shards, 16)
+        self.assertEqual(len(t.slices), 22)
+        self.assertEqual(len(t.image_groups), 4)
+        self.assertEqual(len(t.exports), 23)
+
+        _, files = gns.build_plan(rur_nfp_manifest, _REPO_ROOT, arches=("amd64", "arm64"))
+        paths = {rel for rel, _ in files}
+        self.assertIn("LeanQbe/T/Examples/BRep/Build/RurNfp/Flat.lean", paths)
+        for arch_dir in ("Amd64", "Arm64"):
+            base = f"LeanQbe/T/Examples/BRep/{arch_dir}/NativeBRepRurNfp"
+            self.assertIn(f"{base}.lean", paths)
+            self.assertIn(f"{base}/Bounds.lean", paths)
+            self.assertIn(f"{base}/Cert.lean", paths)
+            self.assertIn(f"{base}/Seg00.lean", paths)
+            self.assertIn(f"{base}/Seg21.lean", paths)
+            self.assertNotIn(f"{base}/Seg22.lean", paths)
+            self.assertIn(f"{base}/Sk0.lean", paths)
+            self.assertIn(f"{base}/Sk1.lean", paths)
+            self.assertNotIn(f"{base}/Sk2.lean", paths)
+            self.assertIn(f"{base}/Chk19.lean", paths)
+        rc = gns.main(["--manifest", str(rur_nfp_manifest), "--root", str(_REPO_ROOT), "--check"])
+        self.assertEqual(rc, 0)
+
+        # Prefix reuse must fail closed when multi_file_image is False.
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_pfx = Path(tmp) / "bad_prefix_single.json"
+            raw_cfg = json.loads(rur_nfp_manifest.read_text(encoding="utf-8"))
+            raw_cfg["targets"][0]["multi_file_image"] = False
+            bad_pfx.write_text(json.dumps(raw_cfg), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "prefix reuse requires multi_file_image=True"):
+                gns.load_manifest(bad_pfx, repo_root=_REPO_ROOT)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -102,23 +102,34 @@ geometric producer/driver**:
     `0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed `brepNumFieldPrimMod_ok : ModuleOk`).
   - `brepQqbarGeomUnit`: **349** functions (`326` `flintQqbarRootsMod` + `23` `brepQqbarGeom_fns`,
     `0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed `brepQqbarGeomMod_ok : ModuleOk`).
+  - `brepRurNfpUnit` (`Proofs/RurNfpUnit.lean`): **349** functions combining `326` `flintQqbarRootsMod`
+    (`289` `flintQqbarMod` + `37` `fmpq_poly`/`qqbar_roots`) + `13` `brepRurCheck_fns` + `10`
+    `brepNumFieldPrim_fns` (`0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed
+    `brepRurNfpMod_ok : ModuleOk`, bridged via `brepRurNfpUnit_root_sound_rurCert` to `Flint.Proofs.RurCert`).
   - `brepSubsetAUnit`: **404** functions (`326` `flintQqbarRootsMod` + `78` B-Rep).
   - `brepFullUnit`: **580** functions (`491` `flintCalciumModule` + `11` `flintGroebner_fns` + `78` B-Rep).
   - `GroebnerSet3Bridge`: lifts `Flint.Proofs.GroebnerBRepBridge` L3 Nullstellensatz disjointness and
     surface coincidence directly into `BRep.Ref.Set3`.
   - `MasterSoundness`: composes Cond 1–5 + `Set3` `dense_agreement_uniqueness` + L3 Nullstellensatz +
     `triMeshWatertight_zero_naked_edges` + `toponame_bsearch_tnp_immune`.
-- **Kernel-Verified Dual-Arch Machine Code (`Amd64/` + `Arm64/`, `Realization byteSem`, `<= std3`):**
-  - `NativeBRepPureGprFull` (**43** exported functions, SysV x86-64 + AAPCS64).
-  - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, SysV x86-64 + AAPCS64).
-  - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, SysV x86-64 + AAPCS64 `Realization byteSem`).
-  - `NativeBRepMinkowskiCert` (**5** exported pure-GPR functions, **2,212 B** SysV x86-64 + AAPCS64).
-  - `NativeBRepProfilesCert` (**9** exported pure-GPR functions, SysV x86-64 + AAPCS64).
-  - `NativeBRepBezierCert` (**5** exported pure-GPR functions, SysV x86-64 + AAPCS64).
-  - `NativeBRepDcel2D` (**11** exported pure-GPR functions, **3,605 B** SysV x86-64 + **2,776 B** AAPCS64).
+- **Kernel-Verified Dual-Arch Machine Code (`Amd64` + `Arm64`, `Realization byteSem`, `<= std3`, `0 sorry`):**
+  All **10** core/Query/Superpowers closed host-free images (`150` exported verified SysV x86-64 symbols,
+  `200,266 B` total, `0` relocations) are emitted directly in one Lean session by
+  `scripts/EmitBRepAsm.lean --target all` (plus `NativeBRepDcel2D` via `scripts/EmitBRepCertsAsm.lean --target dcel2d_cert`):
+  - `NativeBRepPureGprFull` (**43** exported functions, `14,317 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, `15,502 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepStepExport` (**12** exported ISO 10303-21 AP214 STEP validation & canonical emitter functions, `9,030 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeConstraintsSolve` (`Query/{Amd64,Arm64}/`, **26** exported exact 2D solver & Sturm/bisection functions, `17,632 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, `568 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepMinkowskiCert` (**5** exported pure-GPR functions, `2,212 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepProfilesCert` (**9** exported pure-GPR functions, `1,929 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepBezierCert` (**5** exported pure-GPR functions, `2,560 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepDcel2D` (**11** exported pure-GPR functions, `3,605 B` x64 + `2,776 B` AAPCS64, SysV x86-64 + AAPCS64).
+  - `NativeBRepRurNfp` (**349** functions, **23** exported symbols: `13` `brep_rur_*`/`brep_nf_prim_sgn` + `10` `brep_nfp_*`, `124,822 B` x64, SysV x86-64 + AAPCS64 via Prefix-Reuse Strategy-A+ reusing `NativeFlintQqbar`'s `82` verified prefix shards + `22` tail shards per arch).
+  - `NativeSlvs1Krawczyk` (`NumOpt/{Amd64,Arm64}/`, **3** exported verified Krawczyk root-uniqueness certifiers, `11,694 B` x64, SysV x86-64 + AAPCS64).
   - `NativeBRepSoundness` (**18** SysV x86-64 + **18** AAPCS64 = **36** lifted `CodeImage.Spec byteSem`
     and end-to-end `Returns byteSem` -> `Set3` / watertightness / TNP-immunity theorems).
-    *Scope note:* At the flat-buffer `NativeAbi` `byteSem` wrapper layer (`CallSpecs.lean`),
+    *Scope & Trust-Boundary note:* At the flat-buffer `NativeAbi` `byteSem` wrapper layer (`CallSpecs.lean`),
     `brepCheckBvhCoverTreeDom` (#2) and `brepTopoNameCheckLineageDom` (#11) specialize to
     leaf-only cover trees and `n_c = 0` empty-output lineage respectively; full multi-level BVH
     cover trees and arbitrary `n_c > 0` lineage are proved at the QBE-IR `ModuleOk` layer
@@ -139,7 +150,12 @@ geometric producer/driver**:
     and (d) `n_components` (topological planarity $g = 0$ follows from the orientable surface Euler
     identity $2g = k - C$ under the producer witness assumption $k \le n_{\text{components}}$),
     outgoing tangent/curvature witnesses `(tx, ty, kappa)`, `in_a`/`in_b` face classification flags,
-    and geometric `faceRegion` pairwise disjointness are trusted producer witnesses.
+    and geometric `faceRegion` pairwise disjointness are trusted producer witnesses. For
+    `NativeBRepRurNfp`, the LeanQbe machine-code realization proves soundness of all `23` exported
+    RUR root-checking and D5 number-field kernels under `brepRurNfpUnit` preconditions
+    (`RurFieldAlgebraWf`, `QqbarIsoAt`, `RurFieldIsolates`); the surrounding C11 `flint_solve*.c`
+    Buchberger/RUR computation, `fs_nf_parse_field` Sturm/squarefree checks, struct marshaling, and
+    budget-exhaustion fallbacks remain unverified C11.
 
 ### B. Unverified C11 Geometric Producer & Driver (`runtime/brep_exact_core.{h,c}`, `runtime/brep_profiles.{h,c}`, `runtime/brep_minkowski.{h,c}`)
 - `runtime/brep_exact_core.c` is an **unverified** GMP-free C11 solid-modeling engine (exact $\mathbb{Q}(\theta)$
@@ -173,19 +189,23 @@ geometric producer/driver**:
   ball-mill swept cuts, and OCCT 7.9 / FreeCAD 1.1.3-compliant AP214 STEP export (`BRepCheck=OK` + `BOPCheck=OK`
   across 21/21 models at `MaxTol = 1.00e-07`). All topology, watertightness, positive-volume, and Boolean steps
   are checked fail-closed by live verified LeanQbe x86-64 machine code.
-- When linked with `-DBREP_LINK_VERIFIED_X64` against the kernel-verified `.S`/`.o` emitted on demand by
-  `scripts/EmitBRepAsm.lean`, `runtime/brep_exact_core.c` and the CAD adapters invoke the **kernel-verified
-  LeanQbe x86-64 machine code live** for Tier-0 filters, Mode B 2-ULP guards, Cond 1–5 proof-carrying
-  Boolean certification, UV arrangement checks, mesh watertightness & export-loop checks, and TNP lineage/bsearch
-  (`41/43` distinct verified `NativeBRepPureGprFull` symbols exercised live across the 3 CAD suites, plus
-  `NativeBRepExactRat` arbitrary-precision `BigInt`/`BigRat` geometry verification). In addition,
-  `scripts/EmitBRepCertsAsm.lean` emits all **19/19** exported verified SysV x86-64 symbols from
-  `NativeBRepMinkowskiCert`, `NativeBRepProfilesCert`, and `NativeBRepBezierCert`, exercised live on silicon
-  by `test/verified_superpowers_certs_test.c` (`45/45` PASS in `test/run_tests.sh`, `-Wall -Wextra -Werror`
-  + ASan/UBSan/LSan), plus all **11/11** exported verified SysV x86-64 symbols from
-  `NativeBRepDcel2D` (`--target dcel2d_cert`), exercised live on silicon by
-  `test/verified_dcel2d_test.c` (`33/33` PASS under both `-O3` and ASan/UBSan/LSan); the unverified `brep_minkowski.c`, `brep_profiles.c`, and SolveSpace `R05–R08`
-  drivers continue to verify every produced shell live through `NativeBRepPureGprFull`.
+- When linked with `-DBREP_LINK_VERIFIED_X64` (default in `Query/python/_build.py` on `x86_64`) against
+  the kernel-verified `.S`/`.o` objects emitted on demand by `scripts/EmitBRepAsm.lean`,
+  `runtime/brep_exact_core.c`, `Query/runtime/constraints_solve.c` (`constraints_solve_verified_x64.inc`),
+  `Query/python/pybrep_bridge.c`, `Query/runtime/flint_solve*.c` (inside symbol-isolated `libflint_valid_range.a`
+  when `--rur-nfp-obj` is linked), and the CAD adapters invoke the **kernel-verified LeanQbe x86-64 machine code
+  live** for Tier-0 filters, Mode B 2-ULP guards, Cond 1–5 proof-carrying Boolean certification, UV arrangement
+  checks, mesh watertightness & export-loop checks, TNP lineage/bsearch (`41/43` distinct verified
+  `NativeBRepPureGprFull` symbols), 2D exact constraint solving & Sturm/bisection (`NativeConstraintsSolve`),
+  canonical AP214 STEP validation/emission (`NativeBRepStepExport`), `#validMap2D` cover certification
+  (`NativeValidMap2DCert`), SLVS1 Krawczyk root certification (`NativeSlvs1Krawczyk`), and RUR root / D5
+  number-field sign verification (`NativeBRepRurNfp`). In addition, `NativeBRepExactRat` (`21` symbols),
+  the `19/19` Phase-2 Superpowers symbols (`NativeBRep{Minkowski,Profiles,Bezier}Cert`, also emitted directly by
+  `scripts/EmitBRepAsm.lean`), and the `11/11` Phase-3b `NativeBRepDcel2D` symbols (`EmitBRepCertsAsm.lean --target dcel2d_cert`)
+  are exercised live on silicon by `test/verified_exact_rat_test.c`, `test/verified_superpowers_certs_test.c`
+  (`45/45` PASS, `-Wall -Wextra -Werror` + ASan/UBSan/LSan), and `test/verified_dcel2d_test.c` (`33/33` PASS);
+  the unverified `brep_minkowski.c`, `brep_profiles.c`, and SolveSpace `R05–R08` drivers continue to verify every
+  produced shell live through `NativeBRepPureGprFull`.
 - Only the Lean-verified certificate checkers and lifted `byteSem` entrypoints are in the formal soundness claim:
   any structural, combinatorial, topology, parity, watertightness, loop-split, or provenance violation in a
   candidate witness is rejected fail-closed (`BREP_ERR_CERT_FAIL`), whereas the geometric witness-bridge
@@ -196,8 +216,8 @@ geometric producer/driver**:
 
 ## 2. Directory Layout & Per-Subdirectory Licensing Model
 
-- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`118/118` fns across `16` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert`).
-- `Build/`, `Amd64/`, `Arm64/`: Strategy-A co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,MinkowskiCert,ProfilesCert,BezierCert,Dcel2D}`).
+- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`141/141` fns across `17` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`).
+- `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,MinkowskiCert,ProfilesCert,BezierCert,Dcel2D,RurNfp}`, `NativeValidMap2DCert`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
 - `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio integration (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
@@ -220,12 +240,12 @@ No `.S`, `.o`, `.so`, `.FCStd`, PNGs, binaries, or GPLv3 upstream CAD source fil
 
 ## 3. Prerequisites on Linux (Debian / Ubuntu / `rodete`)
 
-All three interactive desktop CAD integrations target Linux `x86_64` and link live against the
-kernel-verified SysV x86-64 objects emitted on demand by `scripts/EmitBRepAsm.lean`
-(`verified_brep_pure_gpr_full_x64.o` + `verified_brep_exact_rat_x64.o` = **90** verified functions /
-**64** exported `leanqbe_*` symbols), plus **30** certificate-checker symbols (**19** Phase-2 Superpowers
-+ **11** Phase-3b `Dcel2D`) emitted on demand by `scripts/EmitBRepCertsAsm.lean` (`minkowski_cert`,
-`profiles_cert`, `bezier_cert`, `dcel2d_cert`; **94** exported verified `leanqbe_*` symbols total).
+All three interactive desktop CAD integrations and the `pybrep_query` / CAD Studio stack target Linux `x86_64`
+and link live against kernel-verified SysV x86-64 objects emitted on demand by `scripts/EmitBRepAsm.lean`
+(**10** closed `Realization byteSem` images: `pure_gpr_full`, `exact_rat`, `step_export`, `constraints_solve`,
+`validmap2d_cert`, `minkowski_cert`, `profiles_cert`, `bezier_cert`, `rur_nfp`, and `slvs1_krawczyk`; **150**
+exported verified `leanqbe_*` symbols, `200,266 B`, `0` relocations), plus **11** `dcel2d_cert` symbols
+(`3,605 B`) emitted on demand by `scripts/EmitBRepCertsAsm.lean --target dcel2d_cert`.
 
 ### System Packages (`apt`)
 ```bash
@@ -318,12 +338,14 @@ bash LeanQbe/T/Examples/BRep/adapters/freecad/build_freecad.sh \
 
 ### Emit Verified x86-64 Assembly on Demand (from Repo Root)
 ```bash
-lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out /tmp/verified_brep_pure_gpr_full_x64.S
-lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out /tmp/verified_brep_exact_rat_x64.S
-lake env lean --run scripts/EmitBRepCertsAsm.lean --target minkowski_cert --out /tmp/verified_brep_minkowski_cert_x64.S
-lake env lean --run scripts/EmitBRepCertsAsm.lean --target profiles_cert --out /tmp/verified_brep_profiles_cert_x64.S
-lake env lean --run scripts/EmitBRepCertsAsm.lean --target bezier_cert --out /tmp/verified_brep_bezier_cert_x64.S
-lake env lean --run scripts/EmitBRepCertsAsm.lean --target dcel2d_cert --out /tmp/verified_brep_dcel2d_x64.S
+# Emit all 10 core/Query/Superpowers verified SysV x86-64 images directly into $X64_OBJ_DIR (0 relocations)
+X64_OBJ_DIR=/tmp/leanqbe_brep_x64
+lake env lean --run scripts/EmitBRepAsm.lean --target all --out-dir "$X64_OBJ_DIR" --stats
+
+# Or emit individual images on demand:
+lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.S"
+lake env lean --run scripts/EmitBRepAsm.lean --target rur_nfp --out "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.S"
+lake env lean --run scripts/EmitBRepCertsAsm.lean --target dcel2d_cert --out "$X64_OBJ_DIR/verified_brep_dcel2d_x64.S"
 ```
 
 ### Run Standalone Verified Silicon + FreeCAD Adapter + `T25` 8-Thread Stress Suite

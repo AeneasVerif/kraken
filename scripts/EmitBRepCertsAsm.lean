@@ -27,7 +27,13 @@ private def hexByte (b : UInt8) : String :=
   let lo := digits[b.toNat % 16]!
   s!"0x{hi}{lo}"
 
-private def renderAsm (thmName baseSym : String) (bytes : ByteArray)
+private def symSize (sortedOffs : Array Nat) (totalBytes off : Nat) : Nat := Id.run do
+  for o in sortedOffs do
+    if o > off then
+      return o - off
+  return if totalBytes > off then totalBytes - off else 0
+
+private def renderAsm (thmName baseSym symPrefix : String) (bytes : ByteArray)
     (entries : List (String × Nat)) : String := Id.run do
   let mut lines : Array String := #[
     "/* Auto-generated from LeanQbe kernel-verified Realization byteSem CodeImage */",
@@ -46,60 +52,75 @@ private def renderAsm (thmName baseSym : String) (bytes : ByteArray)
       parts := parts.push (hexByte bytes[j]!)
     lines := lines.push s!"  .byte {String.intercalate ", " parts.toList}"
     i := endIdx
+  let sortedOffs := (entries.map Prod.snd).toArray.qsort (· < ·)
   for (name, off) in entries do
-    lines := lines.push s!".globl leanqbe_{name}"
-    lines := lines.push s!".type leanqbe_{name}, @function"
-    lines := lines.push s!".set leanqbe_{name}, {baseSym} + {off}"
+    let sz := symSize sortedOffs bytes.size off
+    lines := lines.push s!".globl {symPrefix}{name}"
+    lines := lines.push s!".type {symPrefix}{name}, @function"
+    lines := lines.push s!".set {symPrefix}{name}, {baseSym} + {off}"
+    lines := lines.push s!".size {symPrefix}{name}, {sz}"
   lines := lines.push ".section .note.GNU-stack,\"\",@progbits"
   return String.intercalate "\n" lines.toList ++ "\n"
 
-private def parseArgs :
-    List String → String → Option String → Except String (String × Option String)
-  | [], target, out? => .ok (target, out?)
-  | "--target" :: t :: rest, _, out? => parseArgs rest t out?
-  | "--out" :: p :: rest, target, _ => parseArgs rest target (some p)
-  | arg :: _, _, _ =>
+private structure CertOpts where
+  target : String := "minkowski_cert"
+  out? : Option String := none
+  symPrefix : String := "leanqbe_"
+  stats : Bool := false
+
+private def parseArgs : List String → CertOpts → Except String CertOpts
+  | [], opts => .ok opts
+  | "--target" :: t :: rest, opts => parseArgs rest { opts with target := t }
+  | "--out" :: p :: rest, opts => parseArgs rest { opts with out? := some p }
+  | "--sym-prefix" :: pfx :: rest, opts => parseArgs rest { opts with symPrefix := pfx }
+  | "--stats" :: rest, opts => parseArgs rest { opts with stats := true }
+  | arg :: _, _ =>
     .error <| s!"unknown argument '{arg}'; " ++
       "usage: EmitBRepCertsAsm.lean " ++
-      "[--target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert] [--out <file.S>]"
+      "[--target minkowski_cert|profiles_cert|bezier_cert|dcel2d_cert] [--out <file.S>] " ++
+      "[--sym-prefix <pfx>] [--stats]"
 
 def main (args : List String) : IO UInt32 := do
-  let (target, out?) ←
-    match parseArgs args "minkowski_cert" none with
+  let opts ←
+    match parseArgs args {} with
     | .ok v => pure v
     | .error msg =>
       IO.eprintln msg
       return 2
-  let asm ←
-    match target with
+  let (thmName, baseSym, bytes, entries) ←
+    match opts.target with
     | "minkowski_cert" =>
       let img := LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertImg
-      pure <| renderAsm
-        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertReal"
-        "brep_minkowski_cert_img_base" img.text img.entries
+      pure (
+        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert.brepMinkowskiCertReal",
+        "brep_minkowski_cert_img_base", img.text, img.entries)
     | "profiles_cert" =>
       let img := LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert.brepProfilesCertImg
-      pure <| renderAsm
-        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert.brepProfilesCertReal"
-        "brep_profiles_cert_img_base" img.text img.entries
+      pure (
+        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert.brepProfilesCertReal",
+        "brep_profiles_cert_img_base", img.text, img.entries)
     | "bezier_cert" =>
       let img := LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertImg
-      pure <| renderAsm
-        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertReal"
-        "brep_bezier_cert_img_base" img.text img.entries
+      pure (
+        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertReal",
+        "brep_bezier_cert_img_base", img.text, img.entries)
     | "dcel2d_cert" =>
       let img := LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DImg
-      pure <| renderAsm
-        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal"
-        "brep_dcel2d_cert_img_base" img.text img.entries
+      pure (
+        "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal",
+        "brep_dcel2d_cert_img_base", img.text, img.entries)
     | other =>
       IO.eprintln <| s!"unknown target '{other}' " ++
         "(expected minkowski_cert, profiles_cert, bezier_cert, dcel2d_cert)"
       return 2
-  match out? with
+  let asm := renderAsm thmName baseSym opts.symPrefix bytes entries
+  match opts.out? with
   | some p =>
     IO.FS.writeFile p asm
-    IO.println s!"EmitBRepCertsAsm: wrote {p} (target={target})"
+    if opts.stats then
+      IO.println s!"STATS\t{opts.target}\t{bytes.size}\t{entries.length}\t{p}"
+    else
+      IO.println s!"EmitBRepCertsAsm: wrote {p} (target={opts.target})"
   | none =>
     IO.print asm
   return 0

@@ -54,6 +54,7 @@ LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.
 LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayley_arc_cert_exact_sound
 LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayleyArcPt_snap_component_bound
 LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath LeanQbe.T.Examples.BRep.Proofs.cayley_sweep_ccw_pos
+LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_cert_convex_hull_sound
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_bicubic_bernstein_convex_hull
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_c1_join_sound
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.lathe_pinch_guard_sound

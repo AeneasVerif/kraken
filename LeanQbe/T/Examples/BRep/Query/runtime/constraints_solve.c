@@ -23,12 +23,21 @@
 
 #include <inttypes.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 __extension__ typedef __int128 bq_i128;
 __extension__ typedef unsigned __int128 bq_u128;
+
+/* ============================================================================
+ * 0. Verified x86-64 Machine-Code Live-Wiring (NativeConstraintsSolve)
+ * ============================================================================ */
+
+#define BQ_X64_SECTION_DEFS
+#include "constraints_solve_verified_x64.inc"
+#undef BQ_X64_SECTION_DEFS
 
 /* ============================================================================
  * 1. Low-Level 64-Bit & IEEE-754 Helpers (Zero UB, Zero libm Dependency)
@@ -738,7 +747,14 @@ uint64_t bq_squarefree_u64(uint64_t n, uint64_t *sq_out) {
   return d_acc * m;
 }
 
+#define BQ_X64_SECTION_BRIDGE
+#include "constraints_solve_verified_x64.inc"
+#undef BQ_X64_SECTION_BRIDGE
+
 static int bq_big_quad_sgn(const BqBigRat *a, const BqBigRat *b, uint64_t d) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int sgn = 0; if (bq_x64_try_big_quad_sgn(a, b, d, &sgn)) return sgn; }
+#endif
   int sa = a->num.sign;
   if (d == 0ULL) return sa;
   int sb = b->num.sign;
@@ -758,6 +774,9 @@ static int bq_big_quad_sgn(const BqBigRat *a, const BqBigRat *b, uint64_t d) {
 
 int bq_quad_sgn(BqRat a, BqRat b, uint64_t d) {
   if (a.den == 0 || b.den == 0) return 0;
+#ifdef BQ_LINK_VERIFIED_X64
+  { int sgn = 0; if (bq_x64_try_rat_quad_sgn(a, b, d, &sgn)) return sgn; }
+#endif
   int sa = (a.num == 0) ? 0 : (((a.num < 0) != (a.den < 0)) ? -1 : 1);
   if (d == 0ULL) return sa;
   int sb = (b.num == 0) ? 0 : (((b.num < 0) != (b.den < 0)) ? -1 : 1);
@@ -933,7 +952,14 @@ typedef struct { int is_circle; BqBigRat a, b, c; } BqEq2D;
 static void eq2d_init(BqEq2D *e) { e->is_circle = 0; br_init(&e->a); br_init(&e->b); br_init(&e->c); }
 static void eq2d_clear(BqEq2D *e) { br_clear(&e->a); br_clear(&e->b); br_clear(&e->c); }
 
+#define BQ_X64_SECTION_SOLVE2D
+#include "constraints_solve_verified_x64.inc"
+#undef BQ_X64_SECTION_SOLVE2D
+
 static int solve_line_line(const BqEq2D *l1, const BqEq2D *l2, BqBigPt2 out[2], size_t *n_out) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int res = 0; if (bq_x64_try_line_line(l1, l2, out, n_out, &res)) return res; }
+#endif
   BqBigRat det, t1, t2, nx, ny;
   br_init(&det); br_init(&t1); br_init(&t2); br_init(&nx); br_init(&ny);
   int ok = 0;
@@ -952,6 +978,9 @@ cleanup:
 
 static int solve_line_circle(const BqEq2D *line, const BqEq2D *circ,
                              BqBigPt2 out[2], size_t *n_out) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int res = 0; if (bq_x64_try_line_circle(line, circ, out, n_out, &res)) return res; }
+#endif
   if (br_is_zero(&line->a) && br_is_zero(&line->b)) return 0;
   if (circ->c.num.sign < 0) { *n_out = 0U; return 1; }
   BqBigRat a2, b2, N, C, t1, t2, delta, xf, yf, k, sx, sy;
@@ -1014,6 +1043,9 @@ cleanup:
 
 static int solve_circle_circle(const BqEq2D *c1, const BqEq2D *c2,
                                BqBigPt2 out[2], size_t *n_out) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int res = 0; if (bq_x64_try_circle_circle(c1, c2, out, n_out, &res)) return res; }
+#endif
   if (br_cmp(&c1->a, &c2->a) == 0 && br_cmp(&c1->b, &c2->b) == 0) return 0;
   if (c1->c.num.sign < 0 || c2->c.num.sign < 0) { *n_out = 0U; return 1; }
   BqEq2D rad; eq2d_init(&rad);
@@ -1035,6 +1067,9 @@ static int solve_circle_circle(const BqEq2D *c1, const BqEq2D *c2,
 
 static int eval_line_sgn_bpt(const BqBigPt2 *p,
                              const BqBigRat *a, const BqBigRat *b, const BqBigRat *c) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int sgn = 0; if (bq_x64_try_eval_line_sgn(p, a, b, c, &sgn)) return sgn; }
+#endif
   BqBigRat v0, v1, t1, t2;
   br_init(&v0); br_init(&v1); br_init(&t1); br_init(&t2);
   int s = 0;
@@ -1429,9 +1464,16 @@ cleanup:
   return ok;
 }
 
+#define BQ_X64_SECTION_POLY
+#include "constraints_solve_verified_x64.inc"
+#undef BQ_X64_SECTION_POLY
+
 static int poly_eval_sgn(const BqBigPoly *p, const BqBigRat *x) {
   if (p->len == 0U) return 0;
   if (p->len == 1U) return p->c[0].sign;
+#ifdef BQ_LINK_VERIFIED_X64
+  { int sgn = 0; if (bq_x64_try_poly_eval_sgn(p, x, &sgn)) return sgn; }
+#endif
   BqBigInt val, qpow, term;
   bi_init(&val); bi_init(&qpow); bi_init(&term);
   int ok = bi_copy(&val, &p->c[p->len - 1U]);
@@ -1583,6 +1625,10 @@ cleanup:
 
 typedef struct { BqBigPoly *polys; size_t len; } BqSturmChain;
 
+#define BQ_X64_SECTION_STURM
+#include "constraints_solve_verified_x64.inc"
+#undef BQ_X64_SECTION_STURM
+
 static void sturm_clear(BqSturmChain *sc) {
   if (sc->polys) {
     for (size_t i = 0U; i < sc->len; i++) poly_clear(&sc->polys[i]);
@@ -1607,7 +1653,21 @@ static int sturm_build(const BqBigPoly *sf, BqSturmChain *sc) {
   sc->len = 2U;
   while (sc->polys[sc->len - 1U].len > 1U) {
     BqBigPoly rem; poly_init(&rem);
-    int ok = poly_pos_prem(&sc->polys[sc->len - 2U], &sc->polys[sc->len - 1U], &rem);
+    int ok = 0;
+#ifdef BQ_LINK_VERIFIED_X64
+    {
+      int xrc = bq_x64_try_sturm_neg_rem(&sc->polys[sc->len - 2U], &sc->polys[sc->len - 1U], &rem);
+      if (xrc == 1) { poly_clear(&rem); break; }
+      if (xrc == 2) {
+        ok = poly_make_primitive(&rem, 0) && poly_copy(&sc->polys[sc->len], &rem);
+        poly_clear(&rem);
+        if (!ok) { sturm_clear(sc); return 0; }
+        sc->len++;
+        continue;
+      }
+    }
+#endif
+    ok = poly_pos_prem(&sc->polys[sc->len - 2U], &sc->polys[sc->len - 1U], &rem);
     if (!ok) { poly_clear(&rem); sturm_clear(sc); return 0; }
     if (rem.len == 0U) { poly_clear(&rem); break; }
     for (size_t i = 0U; i < rem.len; i++) bi_neg(&rem.c[i]);
@@ -1620,6 +1680,9 @@ static int sturm_build(const BqBigPoly *sf, BqSturmChain *sc) {
 }
 
 static int sturm_variations(const BqSturmChain *sc, const BqBigRat *x) {
+#ifdef BQ_LINK_VERIFIED_X64
+  { int var_res = 0; if (bq_x64_try_sturm_variations(sc, x, &var_res)) return var_res; }
+#endif
   int prev = 0, var = 0;
   for (size_t i = 0U; i < sc->len; i++) {
     int s = poly_eval_sgn(&sc->polys[i], x);
@@ -1716,6 +1779,9 @@ static int sturm_isolate_factor(const BqBigPoly *sf, size_t factor_idx, size_t b
 
 static int refine_root_once(BqBigRoot *r, const BqBigPoly *f) {
   if (r->is_rational) return 1;
+#ifdef BQ_LINK_VERIFIED_X64
+  { int ok_r = 0; if (bq_x64_try_refine_root_once(r, f, &ok_r)) return ok_r; }
+#endif
   BqBigRat m; br_init(&m);
   int ok = br_mid(&m, &r->lo, &r->hi);
   if (ok) {

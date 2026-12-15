@@ -171,41 +171,56 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     externs, `0` exits, acyclic, dual-arch `Amd64`+`Arm64` `byteSem` ready), bridged end-to-end
     through `Func.wp brepRurCheckUnit.env brep_rur_check_root.body` to `Flint/Proofs/RurCert.lean`
     via `brepRurCheckUnit_root_sound_rurCert` (`<= std3`, `0` `sorry`).
-- **Kernel-Verified x86-64 Machine-Code Certifiers:**
-  - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
-    functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
-    functions), emitted on demand via `scripts/EmitBRepAsm.lean` and linked live with
-    `-DBREP_LINK_VERIFIED_X64`.
-- **Optional Verified FLINT CAS Archive (`--flint-vr` / `flint_solve`):**
-  - `libflint_valid_range.a` compiles LeanQbe-verified `Flint.Src.{QqbarCert,Groebner,FmpqPoly,FmpqMat}`
-    C0 sources behind a symbol-isolated 10-symbol C11 ABI (`4` `flint_vr_*` + `6`
-    `flint_solve_*`/`flint_nf_*`). The underlying FLINT C0 arithmetic (`BigInt`/`BigRat`,
-    `fmpz_poly`, `fmpq_poly`, `fmpq_mat`, `arb`/`acb`, `qqbar`, `qqbar_roots_fmpz_poly_real_cert`)
-    is LeanQbe-verified C0, and the mathematical RUR certificate soundness/finiteness/completeness
-    theorems are formally proved in `Flint/Proofs/RurCert.lean` (`63/63` `#assert_std3`, `<= std3`,
-    `0 sorry`). The verified Extended C0 RUR checker (`brepRurCheckUnit`, `339` fns, `110`
-    `#assert_std3` guards) lifts untrusted Buchberger/RUR computation out of the soundness TCB at
-    the LeanQbe `QbeUnit` level (`brepRurCheckUnit_root_sound_rurCert` via
-    `Func.wp brepRurCheckUnit.env brep_rur_check_root.body`), whereas the C11 orchestration and
-    marshaling layer (`flint_solve*.c`: Buchberger, Rouillier trace RUR driver, LLL minpoly
-    shrinking, and the C11 counterpart `flint_solve_check_rur_cert` currently linked into
-    `libflint_valid_range.a`) remains unverified C11 until native codegen of `brepRurCheckUnit` is
-    wired into the archive (validated under strict `-O2` ASan/UBSan/LSan + `-O3` via
-    `test/test_flint_solve.c`).
+- **Kernel-Verified Dual-Arch x86-64 & Arm64 Machine-Code Realizations (`Realization byteSem`, `<= std3`, `0 sorry`):**
+  - `LeanQbe/T/Examples/BRep/{Amd64,Arm64}/NativeBRepPureGprFull.lean` (`43` verified pure-GPR functions),
+    `NativeBRepExactRat.lean` (`47` fns / `21` exported), `NativeBRepStepExport.lean` (`12` verified STEP
+    AP214 validators & canonical emitter), `NativeValidMap2DCert.lean` (`3` verified `#validMap2D` cover
+    certifiers), `Query/{Amd64,Arm64}/NativeConstraintsSolve.lean` (`26` exported exact 2D solver &
+    Sturm/bisection functions), `NumOpt/{Amd64,Arm64}/NativeSlvs1Krawczyk.lean` (`3` verified Krawczyk
+    certifiers), and **`NativeBRepRurNfp.lean`** (`349` fns / `23` exported RUR root & D5 number-field
+    symbols via Prefix-Reuse Strategy-A+ reusing `NativeFlintQqbar`'s `82` prefix shards + `22` tail shards
+    per arch, `124,822 B` x86-64).
+  - Emitted directly in one Lean session via `scripts/EmitBRepAsm.lean --target all` (all **10** images,
+    `150` exported verified SysV x86-64 symbols, `0` relocations) and **linked live by default on `x86_64`**
+    in `Query/python/_build.py` (`-DBREP_LINK_VERIFIED_X64`, `-DBQ_LINK_VERIFIED_X64`,
+    `-DBREP_LINK_VERIFIED_{STEP,VM2D,SLVS1}_X64`, `-DFLINT_SOLVE_LINK_VERIFIED_RUR_X64`).
+- **Symbol-Isolated FLINT CAS + Kernel-Verified `NativeBRepRurNfp` Archive (`--flint-vr` / `flint_solve`):**
+  - `libflint_valid_range.a` (`build_flint_vr.py` and `Query/python/_build.py`) compiles LeanQbe-verified
+    `Flint.Src.{QqbarCert,Groebner,FmpqPoly,FmpqMat}` C0 sources together with `flint_valid_range.c`,
+    `flint_solve*.c`, and (when `--rur-nfp-obj` or `BREP_RUR_NFP_OBJ` is explicitly provided; wired by
+    default via `_build.py`'s UID-scoped content-hashed cache) the **kernel-verified
+    `verified_brep_rur_nfp_x64.o` (`NativeBRepRurNfp`)** behind a strictly symbol-isolated `10`-symbol C11
+    ABI (`ld -r` + `objcopy --keep-global-symbols`: `4` `flint_vr_*` + `6` `flint_solve_*`/`flint_nf_*`,
+    `0` leaked internal symbols, `0` linker clashes with `brep_exact_core.o` or direct `rur_nfp` callers).
+  - When linked with `-DFLINT_SOLVE_LINK_VERIFIED_RUR_X64`, `flint_solve_check_rur_cert` executes
+    kernel-verified x86-64 `leanqbe_brep_rur_check_root` live on silicon and `flint_nf_eval_sign` executes
+    kernel-verified x86-64 `leanqbe_brep_nfp_reduce` + `leanqbe_brep_nfp_d5_sgn` live on silicon (validated
+    under both `-O3` and `-O2` ASan+UBSan+LSan `detect_leaks=1`: `4/4` VR + `9/9` `test_flint_solve` +
+    direct `leanqbe_brep_rur_check_root` & `leanqbe_brep_nfp_d5_inv`/`sgn` silicon tests, `0` leaks, `0` UB).
+  - **Honest Verified-vs-Unverified TCB Boundary:** the mathematical RUR certificate soundness theorems
+    (`Flint/Proofs/RurCert.lean`, `63/63` `#assert_std3`) and all `23` exported `NativeBRepRurNfp` machine-code
+    kernels (`brepRurNfpUnit`, `349` fns, `<= std3`, `0 sorry`) are formally verified; the surrounding C11
+    orchestration in `flint_solve*.c` (Buchberger GB, Rouillier trace RUR computation, LLL minpoly shrinking,
+    `fs_nf_parse_field` primitive/squarefree/Sturm-count-1 validation, C11 struct marshaling into
+    `BrepRurField`/`BrepRurCert`/`BrepNumFieldPrim`, and `BREP_RUR_ERR_BUDGET` exact Sturm fallback) remains
+    unverified C11.
 
 ### B. Unverified Components (Checked Fail-Closed at Runtime)
 - **Direct C11 Emitter (`Query/Ref/EmitC.lean`, `scripts/EmitBRepQueryC.lean`):** unverified pretty-printer
   lowering `GExpr` demos to C11 source.
-- **C11 2D Constraint Solver & Default 1D Range Solver (`Query/runtime/constraints_solve.{h,c}`):**
-  unverified C11 algebraic solver (validated by Tier-2 exact algebraic unit tests, ASan/UBSan, and
-  optional `--flint-vr` cross-check).
+- **C11 2D Constraint Solver & Default 1D Range Solver (`Query/runtime/constraints_solve.{h,c}`,
+  `Query/runtime/constraints_solve_verified_x64.inc`):** unverified C11 orchestration and fallback paths
+  wrapping live-wired kernel-verified `NativeConstraintsSolve` x86-64 kernels (`-DBQ_LINK_VERIFIED_X64`,
+  validated by `test_constraints_tier2` `12/12` under ASan/UBSan/LSan and `--flint-vr`).
 - **C11 B-Rep Geometric Producer & Runtime Glue (`runtime/brep_exact_core.{h,c}`, `Query/runtime/query_runtime_helpers.h`):**
   unverified C11 solid-modeling engine (including `BREP_NF_PRIMITIVE` degree-`<= 16` arithmetic and D5
-  splitting, validated by `test/test_nf_primitive.c`) and header-only wrapper.
+  splitting, validated by `test/test_nf_primitive.c`) and header-only wrapper; Boolean certification,
+  watertightness, and TNP checks are routed live through `NativeBRepPureGprFull` under `-DBREP_LINK_VERIFIED_X64`.
 - **Python API & Localhost Browser CAD Studio (`Query/python/README.md`, `Query/studio/README.md`):**
-  unverified CadQuery-compatible Python/ctypes front-end, OCCT A/B benchmarks, and `127.0.0.1`-only
-  WebGL `#validRange` Studio delegating exact root isolation to `libflint_valid_range.a` and
-  geometry/STEP checks to the C11 runtime.
+  unverified CadQuery-compatible Python/ctypes front-end, `pybrep_bridge*.c` marshaling, OCCT A/B benchmarks,
+  and `127.0.0.1`-only WebGL `#validRange` Studio; by default on `x86_64`, `_build.py` links all `6` live
+  verified x86-64 images (`NativeBRepPureGprFull`, `NativeConstraintsSolve`, `NativeBRepStepExport`,
+  `NativeValidMap2DCert`, `NativeSlvs1Krawczyk`, and `NativeBRepRurNfp` inside `libflint_vr_pic.a`).
 - **Verified RUR Checker Caller Preconditions (`RurCheck` / `brepRurCheckUnit`):**
   `brepRurCheckRootSpec` and `brepRurCheckUnit_root_sound_rurCert` assume `RurFieldAlgebraWf F`,
   `QqbarIsoAt` for `nf->theta`, and `RurFieldIsolates F` as caller preconditions on the input
@@ -286,15 +301,22 @@ X64_OBJ_DIR=/tmp/leanqbe_brep_build \
   bash LeanQbe/T/Examples/BRep/Query/test/run_query_tests.sh --build-lean --flint-vr --asan
 ```
 
-### Build & Test the 10-Symbol FLINT CAS Archive Standalone
+### Build & Test the 10-Symbol FLINT CAS + Verified `NativeBRepRurNfp` Archive Standalone
 ```bash
-# Build & test flint_vr (4/4) + flint_solve (9/9) (-O3 or --san ASan/UBSan/LSan)
-python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
-  --out-archive /tmp/libflint_valid_range.a --opt-level 3 --test
+# Emit verified_brep_rur_nfp_x64.o (349 fns, 23 exported symbols, 124,822 B)
+X64_OBJ_DIR=/tmp/leanqbe_brep_x64
+lake env lean --run scripts/EmitBRepAsm.lean --target rur_nfp --out-dir "$X64_OBJ_DIR"
+gcc -c "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.S" -o "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.o"
 
-# Build the verified Extended C0 RUR checker QbeUnit (339 fns, 110 #assert_std3 guards)
-scripts/build_bounded.sh --stop-beam -j 2 -m 24G -t 600 --wfail \
-  LeanQbe.T.Examples.BRep.Query.Proofs.RurCheckUnit
+# Build & test flint_vr (4/4) + flint_solve (9/9) + direct NativeBRepRurNfp (-O3 or --san ASan/UBSan/LSan)
+python3 LeanQbe/T/Examples/BRep/Query/runtime/build_flint_vr.py \
+  --out-archive "$X64_OBJ_DIR/libflint_valid_range.a" \
+  --rur-nfp-obj "$X64_OBJ_DIR/verified_brep_rur_nfp_x64.o" --opt-level 3 --test
+
+# Build the combined 349-fn dual-arch NativeBRepRurNfp realizations (Amd64 + Arm64)
+scripts/build_bounded.sh -j 4 -m 20G -t 600 --wfail \
+  LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp \
+  LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp
 ```
 
 ### Standalone Tier-4 FreeCAD STEP Verification
