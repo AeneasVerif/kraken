@@ -313,6 +313,25 @@ public structure Block512 where
     let b' := if 16 ≤ n then schedStep b else schedShift b 0#64
     sha512RoundsUnrolled n (t + 1) (sha512Round (k512 t) b.w0 s) b'
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem n_mul8_add_lt {k j m : Nat} (hk : k < m) (hj : j < 8) : 8 * k + j < 8 * m :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+    (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt hk))
+private theorem n_mul8_add_div {k j : Nat} (hj : j < 8) : (8 * k + j) / 8 = k := by
+  rw [Nat.mul_add_div (d_true rfl), Nat.div_eq_of_lt hj, Nat.add_zero]
+private theorem n_mul8_add_mod {k j : Nat} (hj : j < 8) : (8 * k + j) % 8 = j := by
+  rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hj]
+private theorem n_div_mul_eq {a b : Nat} (h : a % b = 0) : a = b * (a / b) := by
+  have hd := Nat.div_add_mod a b; rw [h, Nat.add_zero] at hd; exact hd.symm
+private theorem n_sub_mul_div (a b : Nat) : a - b * (a / b) = a % b :=
+  Nat.sub_eq_of_eq_add' (Nat.div_add_mod a b).symm
+private theorem n_add_sub_eq {a b c : Nat} (h : decide (b ≤ a) = true) :
+    c + a - b = c + (a - b) := Nat.add_sub_assoc (d_true h) c
+private theorem n_le_of_lt_not {a b : Nat} (h1 : ¬ a < b) (h2 : a ≠ b) : b + 1 ≤ a :=
+  Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.le_of_not_lt h1) h2.symm)
+private theorem n_sub_lt_self {a b : Nat} (h1 : decide (0 < b) = true) (h2 : b ≤ a) : a - b < a :=
+  Nat.sub_lt (Nat.lt_of_lt_of_le (d_true h1) h2) (d_true h1)
+
 private theorem getD_append_left (xs ys : List Word64) (i : Nat) (hi : i < xs.length) :
     (xs ++ ys).getD i 0#64 = xs.getD i 0#64 := by
   induction xs generalizing i with
@@ -320,7 +339,7 @@ private theorem getD_append_left (xs ys : List Word64) (i : Nat) (hi : i < xs.le
   | cons x rest ih =>
     cases i with
     | zero => rfl
-    | succ j => exact ih j (by simp at hi; omega)
+    | succ j => exact ih j (Nat.lt_of_succ_lt_succ hi)
 
 private theorem getD_append_singleton_self (xs : List Word64) (w : Word64) :
     (xs ++ [w]).getD xs.length 0#64 = w := by
@@ -335,7 +354,8 @@ private theorem expandScheduleAux_prefix (n : Nat) (ws : List Word64) (i : Nat)
   | zero => rfl
   | succ k ih =>
     dsimp only [expandScheduleAux]
-    rw [ih _ (by rw [List.length_append]; omega), getD_append_left _ _ i hi]
+    rw [ih _ (by rw [List.length_append]; exact Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)),
+      getD_append_left _ _ i hi]
 
 private theorem expandScheduleAux_length (n : Nat) (ws : List Word64) :
     (expandScheduleAux n ws).length = ws.length + n := by
@@ -343,8 +363,7 @@ private theorem expandScheduleAux_length (n : Nat) (ws : List Word64) :
   | zero => simp [expandScheduleAux]
   | succ k ih =>
     dsimp only [expandScheduleAux]
-    rw [ih, List.length_append, List.length_singleton]
-    omega
+    rw [ih, List.length_append, List.length_singleton, Nat.add_right_comm, Nat.add_assoc]
 
 public theorem expandSchedule_length (blk : Block512) :
     (expandSchedule blk).length = 80 := by
@@ -360,7 +379,7 @@ private theorem expandScheduleAux_rec (n : Nat) (ws : List Word64) (t : Nat)
       smallSigma0 (W.getD (t - 15) 0#64) +
       W.getD (t - 16) 0#64 := by
   induction n generalizing ws with
-  | zero => omega
+  | zero => exact absurd hhi (Nat.not_lt.mpr (Nat.add_zero _ ▸ hlo))
   | succ k ih =>
     dsimp only [expandScheduleAux]
     let wt :=
@@ -371,24 +390,34 @@ private theorem expandScheduleAux_rec (n : Nat) (ws : List Word64) (t : Nat)
     by_cases heq : t = ws.length
     · subst heq
       have hlen1 : (ws ++ [wt]).length = ws.length + 1 := by simp
-      rw [expandScheduleAux_prefix k (ws ++ [wt]) ws.length (by omega),
-        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 2) (by omega),
-        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 7) (by omega),
-        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 15) (by omega),
-        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 16) (by omega),
+      have hsub := fun c (h0 : decide (0 < c) = true) (h1 : decide (c ≤ 16) = true) =>
+        n_sub_lt_self h0 (Nat.le_trans (d_true h1) h16)
+      have hsub1 : ∀ c, decide (0 < c) = true → decide (c ≤ 16) = true →
+          ws.length - c < (ws ++ [wt]).length := fun c h0 h1 => by
+        rw [hlen1]; exact Nat.lt_succ_of_lt (hsub c h0 h1)
+      have hself : ws.length < (ws ++ [wt]).length := by rw [hlen1]; exact Nat.lt_succ_self _
+      rw [expandScheduleAux_prefix k (ws ++ [wt]) ws.length hself,
+        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 2) (hsub1 2 rfl rfl),
+        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 7) (hsub1 7 rfl rfl),
+        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 15) (hsub1 15 rfl rfl),
+        expandScheduleAux_prefix k (ws ++ [wt]) (ws.length - 16) (hsub1 16 rfl rfl),
         getD_append_singleton_self,
-        getD_append_left ws [wt] (ws.length - 2) (by omega),
-        getD_append_left ws [wt] (ws.length - 7) (by omega),
-        getD_append_left ws [wt] (ws.length - 15) (by omega),
-        getD_append_left ws [wt] (ws.length - 16) (by omega)]
-    · exact ih (ws ++ [wt]) (by simp; omega) (by simp; omega) (by simp; omega)
+        getD_append_left ws [wt] (ws.length - 2) (hsub 2 rfl rfl),
+        getD_append_left ws [wt] (ws.length - 7) (hsub 7 rfl rfl),
+        getD_append_left ws [wt] (ws.length - 15) (hsub 15 rfl rfl),
+        getD_append_left ws [wt] (ws.length - 16) (hsub 16 rfl rfl)]
+    · have hlen1 : (ws ++ [wt]).length = ws.length + 1 := by simp
+      exact ih (ws ++ [wt])
+        (hlen1 ▸ Nat.le_trans h16 (Nat.le_succ _))
+        (hlen1 ▸ Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hlo (Ne.symm heq)))
+        (by rw [hlen1, Nat.add_right_comm]; exact hhi)
 
 public theorem expandSchedule_get_lt16 (blk : Block512) (i : Nat) (hi : i < 16) :
     (expandSchedule blk).getD i 0#64 = blk.get i := by
   have hlen : blk.toList.length = 16 := rfl
-  rw [expandSchedule, expandScheduleAux_prefix 64 blk.toList i (by omega)]
+  rw [expandSchedule, expandScheduleAux_prefix 64 blk.toList i (hlen.symm ▸ hi)]
   rcases i with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
-  all_goals first | rfl | omega
+  all_goals first | rfl | exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 16 n))
 
 public theorem expandSchedule_get_ge16 (blk : Block512) (t : Nat) (hlo : 16 ≤ t) (hhi : t < 80) :
     let W := expandSchedule blk
@@ -398,14 +427,13 @@ public theorem expandSchedule_get_ge16 (blk : Block512) (t : Nat) (hlo : 16 ≤ 
       smallSigma0 (W.getD (t - 15) 0#64) +
       W.getD (t - 16) 0#64 := by
   have hlen : blk.toList.length = 16 := rfl
-  exact expandScheduleAux_rec 64 blk.toList t (by rw [hlen]; exact Nat.le_refl 16) hlo
-    (by rw [hlen]; omega)
+  exact expandScheduleAux_rec 64 blk.toList t (hlen ▸ Nat.le_refl 16) hlo (hlen.symm ▸ hhi)
 
 private theorem schedShift_get_lt15 (b : Block512) (wn : Word64) (i : Nat) (hi : i < 15) :
     (schedShift b wn).get i = b.get (i + 1) := by
   rcases b with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
   rcases i with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
-  all_goals first | rfl | omega
+  all_goals first | rfl | exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 15 n))
 
 private theorem schedShift_get_15 (b : Block512) (wn : Word64) :
     (schedShift b wn).get 15 = wn := by
@@ -419,6 +447,32 @@ private theorem schedNext_eq_get (b : Block512) :
 
 private theorem block_w0_eq_get0 (b : Block512) : b.w0 = b.get 0 := rfl
 
+private theorem schedStep_win_eq (blk : Block512) {n t : Nat} {b : Block512}
+    (htn : t + (n + 1) ≤ 80)
+    (hwin : ∀ i, i < 16 → i < n + 1 → b.get i = (expandSchedule blk).getD (t + i) 0#64)
+    {i : Nat} (hi16 : i < 16) (hin : i < n) :
+    (schedStep b).get i = (expandSchedule blk).getD (t + 1 + i) 0#64 := by
+  by_cases hi15 : i < 15
+  · rw [schedStep, schedShift_get_lt15 b _ i hi15,
+      hwin (i + 1) (Nat.succ_lt_succ hi15) (Nat.succ_lt_succ hin),
+      Nat.add_right_comm, Nat.add_assoc]
+  · have hi : i = 15 := Nat.le_antisymm (Nat.le_of_lt_succ hi16) (Nat.le_of_not_lt hi15)
+    subst hi
+    have h15 : 15 < n := hin
+    have hlt := fun c (hc : decide (c < 15) = true) =>
+      Nat.lt_trans (d_true hc) (Nat.lt_succ_of_lt h15)
+    rw [schedStep, schedShift_get_15, schedNext_eq_get,
+      hwin 14 (d_true rfl) (hlt 14 rfl), hwin 9 (d_true rfl) (hlt 9 rfl),
+      hwin 1 (d_true rfl) (hlt 1 rfl), hwin 0 (d_true rfl) (hlt 0 rfl)]
+    have h16n : 16 ≤ n := Nat.succ_le_of_lt h15
+    have ht16 : t + 16 < 80 := Nat.lt_of_lt_of_le
+      (Nat.add_lt_add_left (Nat.lt_succ_of_le h16n) t) htn
+    have hrec := expandSchedule_get_ge16 blk (t + 16) (Nat.le_add_left 16 t) ht16
+    dsimp only at hrec
+    rw [Nat.add_assoc t 1 15, hrec, n_add_sub_eq (a := 16) (b := 2) rfl,
+      n_add_sub_eq (a := 16) (b := 7) rfl, n_add_sub_eq (a := 16) (b := 15) rfl,
+      n_add_sub_eq (a := 16) (b := 16) rfl]
+
 private theorem sha512RoundsRolling_eq_aux (blk : Block512) :
     ∀ (n t : Nat) (s : State512) (b : Block512),
       t + n ≤ 80 →
@@ -428,26 +482,11 @@ private theorem sha512RoundsRolling_eq_aux (blk : Block512) :
   | n + 1, t, s, b, htn, hwin => by
     dsimp only [sha512RoundsRolling, sha512Rounds]
     have hw0 : b.w0 = (expandSchedule blk).getD t 0#64 := by
-      rw [block_w0_eq_get0, hwin 0 (by decide) (by omega), Nat.add_zero]
+      rw [block_w0_eq_get0, hwin 0 (d_true rfl) (Nat.zero_lt_succ n), Nat.add_zero]
     rw [hw0]
-    refine sha512RoundsRolling_eq_aux blk n (t + 1) _ (schedStep b) (by omega) ?_
-    intro i hi16 hin
-    by_cases hi15 : i < 15
-    · rw [schedStep, schedShift_get_lt15 b _ i hi15, hwin (i + 1) (by omega) (by omega)]
-      congr 1; omega
-    · have hi : i = 15 := by omega
-      subst hi
-      rw [schedStep, schedShift_get_15, schedNext_eq_get,
-        hwin 14 (by decide) (by omega), hwin 9 (by decide) (by omega),
-        hwin 1 (by decide) (by omega), hwin 0 (by decide) (by omega)]
-      have hrec := expandSchedule_get_ge16 blk (t + 16) (by omega) (by omega)
-      dsimp only at hrec
-      have e1 : t + 16 - 2 = t + 14 := by omega
-      have e2 : t + 16 - 7 = t + 9 := by omega
-      have e3 : t + 16 - 15 = t + 1 := by omega
-      have e4 : t + 16 - 16 = t + 0 := by omega
-      have e5 : t + 1 + 15 = t + 16 := by omega
-      rw [e5, hrec, e1, e2, e3, e4]
+    refine sha512RoundsRolling_eq_aux blk n (t + 1) _ (schedStep b)
+      (Nat.add_right_comm t 1 n ▸ Nat.add_assoc t n 1 ▸ htn)
+      fun i hi16 hin => schedStep_win_eq blk htn hwin hi16 hin
 
 private theorem sha512RoundsUnrolled_eq_aux (blk : Block512) :
     ∀ (n t : Nat) (s : State512) (b : Block512),
@@ -458,32 +497,17 @@ private theorem sha512RoundsUnrolled_eq_aux (blk : Block512) :
   | n + 1, t, s, b, htn, hwin => by
     dsimp only [sha512RoundsUnrolled, sha512Rounds]
     have hw0 : b.w0 = (expandSchedule blk).getD t 0#64 := by
-      rw [block_w0_eq_get0, hwin 0 (by decide) (by omega), Nat.add_zero]
+      rw [block_w0_eq_get0, hwin 0 (d_true rfl) (Nat.zero_lt_succ n), Nat.add_zero]
     rw [hw0]
-    refine sha512RoundsUnrolled_eq_aux blk n (t + 1) _ _ (by omega) ?_
-    intro i hi16 hin
+    refine sha512RoundsUnrolled_eq_aux blk n (t + 1) _ _
+      (Nat.add_right_comm t 1 n ▸ Nat.add_assoc t n 1 ▸ htn) fun i hi16 hin => ?_
     by_cases h16 : 16 ≤ n
+    · simp only [h16, ↓reduceIte]; exact schedStep_win_eq blk htn hwin hi16 hin
     · simp only [h16, ↓reduceIte]
-      by_cases hi15 : i < 15
-      · rw [schedStep, schedShift_get_lt15 b _ i hi15, hwin (i + 1) (by omega) (by omega)]
-        congr 1; omega
-      · have hi : i = 15 := by omega
-        subst hi
-        rw [schedStep, schedShift_get_15, schedNext_eq_get,
-          hwin 14 (by decide) (by omega), hwin 9 (by decide) (by omega),
-          hwin 1 (by decide) (by omega), hwin 0 (by decide) (by omega)]
-        have hrec := expandSchedule_get_ge16 blk (t + 16) (by omega) (by omega)
-        dsimp only at hrec
-        have e1 : t + 16 - 2 = t + 14 := by omega
-        have e2 : t + 16 - 7 = t + 9 := by omega
-        have e3 : t + 16 - 15 = t + 1 := by omega
-        have e4 : t + 16 - 16 = t + 0 := by omega
-        have e5 : t + 1 + 15 = t + 16 := by omega
-        rw [e5, hrec, e1, e2, e3, e4]
-    · simp only [h16, ↓reduceIte]
-      have hi15 : i < 15 := by omega
-      rw [schedShift_get_lt15 b 0#64 i hi15, hwin (i + 1) (by omega) (by omega)]
-      congr 1; omega
+      have hi15 : i < 15 := Nat.lt_of_lt_of_le hin (Nat.le_of_lt_succ (Nat.lt_of_not_le h16))
+      rw [schedShift_get_lt15 b 0#64 i hi15,
+        hwin (i + 1) (Nat.succ_lt_succ hi15) (Nat.succ_lt_succ hin),
+        Nat.add_right_comm, Nat.add_assoc]
 
 /-- Equivalence of the 80-round 16-word rolling loop with textbook FIPS 180-4 `sha512Compress`. -/
 public theorem sha512Compress_rolling_eq (h : State512) (blk : Block512) :
@@ -518,7 +542,22 @@ public theorem sha512Pad_length_mod (msg : List UInt8) :
   have hu : (u128ToBytesBE (8 * msg.length)).length = 16 := rfl
   simp only [sha512Pad, List.length_append, List.length_singleton, List.length_replicate, hu,
     sha512ZeroPadCount]
-  split <;> omega
+  let q := msg.length / 128
+  let r := msg.length % 128
+  have hdm : msg.length = 128 * q + r := (Nat.div_add_mod msg.length 128).symm
+  by_cases h112 : msg.length % 128 < 112
+  · simp only [h112, ↓reduceIte]
+    have hsum : msg.length + 1 + (111 - r) + 16 = 128 * (q + 1) := by
+      rw [hdm, Nat.add_assoc (128 * q), Nat.add_assoc (128 * q), Nat.add_assoc (128 * q),
+        Nat.add_right_comm r 1, Nat.add_sub_of_le (Nat.le_of_lt_succ h112), Nat.mul_succ]
+    rw [hsum, Nat.mul_mod_right]
+  · simp only [h112, ↓reduceIte]
+    have hlt128 : r < 128 := Nat.mod_lt _ (d_true rfl)
+    have hsum : msg.length + 1 + (127 - r + 112) + 16 = 128 * (q + 2) := by
+      rw [hdm, Nat.add_assoc (128 * q), Nat.add_assoc (128 * q), Nat.add_assoc (128 * q),
+        ← Nat.add_assoc (r + 1), Nat.add_right_comm r 1,
+        Nat.add_sub_of_le (Nat.le_of_lt_succ hlt128), Nat.mul_add]
+    rw [hsum, Nat.mul_mod_right]
 
 /-- Compress `n` 128-byte blocks from `padded` starting at byte offset `off`. -/
 @[expose] public def sha512CompressBlocks : Nat → State512 → List UInt8 → Nat → State512
@@ -602,19 +641,52 @@ public theorem State512.toBytesBE_length (s : State512) : s.toBytesBE.length = 6
   rcases s with ⟨_, _, _, _, _, _, _, _⟩
   rfl
 
-private theorem getLsbD_ofNat_u8 (b : UInt8) (i : Nat) :
-    (BitVec.ofNat 64 b.toNat).getLsbD i = (decide (i < 8) && b.toBitVec.getLsbD i) := by
-  have hlt64 : b.toNat < 2 ^ 64 := by
-    have := b.toNat_lt
-    omega
-  have hb : BitVec.ofNat 64 b.toNat = b.toBitVec.setWidth 64 := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]
-  rw [hb, BitVec.getLsbD_setWidth]
-  by_cases hi8 : i < 8
-  · have hi64 : i < 64 := by omega
-    simp [hi8, hi64]
-  · simp [hi8, BitVec.getLsbD_of_ge b.toBitVec i (Nat.le_of_not_lt hi8)]
+private theorem getLsbD_u8_lane64_aux (b : UInt8) (k i : Nat) (hi : i < 64) :
+    (BitVec.ofNat 64 b.toNat <<< (8 * k)).getLsbD i =
+      if i / 8 = k then b.toBitVec.getLsbD (i % 8) else false := by
+  rw [BitVec.getLsbD_shiftLeft]
+  by_cases hdiv : i / 8 = k
+  · simp only [hdiv, ↓reduceIte]
+    have hge : 8 * k ≤ i := hdiv ▸ Nat.mul_div_le i 8
+    have hsub : i - 8 * k = i % 8 := by rw [← hdiv]; exact n_sub_mul_div i 8
+    have hlt64 : i % 8 < 64 := Nat.lt_of_le_of_lt (Nat.mod_le i 8) hi
+    simp only [hi, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
+      decide_eq_false (Nat.not_lt.mpr hge), Bool.not_false, hsub,
+      decide_eq_true hlt64, Bool.true_and]
+    simp only [BitVec.getLsbD, UInt8.toNat_toBitVec]
+  · simp only [hdiv, ↓reduceIte]
+    by_cases hge : 8 * k ≤ i
+    · have hk_le : k ≤ i / 8 := (Nat.le_div_iff_mul_le (d_true rfl)).mpr (Nat.mul_comm k 8 ▸ hge)
+      have hk1 : 8 * k + 8 ≤ i := Nat.le_trans
+        (Nat.mul_succ 8 k ▸ Nat.mul_le_mul_left 8 (Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hk_le
+          (Ne.symm hdiv)))) (Nat.mul_div_le i 8)
+      have hpow : 2 ^ 8 ≤ 2 ^ (i - 8 * k) :=
+        Nat.pow_le_pow_right (d_true rfl) (Nat.le_sub_of_add_le' hk1)
+      have hlt2 : b.toNat < 2 ^ (i - 8 * k) := Nat.lt_of_lt_of_le b.toBitVec.isLt hpow
+      simp only [hi, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
+        decide_eq_false (Nat.not_lt.mpr hge), Bool.not_false,
+        decide_eq_true (Nat.lt_of_le_of_lt (Nat.sub_le i _) hi),
+        Nat.testBit_lt_two_pow hlt2, Bool.and_false]
+    · simp only [hi, decide_true, Bool.true_and,
+        decide_eq_true (Nat.lt_of_not_le hge), Bool.not_true, Bool.false_and]
+
+private theorem getLsbD_bytesToU64BE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (i : Nat) (hi : i < 64) :
+    (bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7).getLsbD i =
+      ([b7, b6, b5, b4, b3, b2, b1, b0].getD (i / 8) 0).toBitVec.getLsbD (i % 8) := by
+  dsimp only [bytesToU64BE]
+  simp only [BitVec.getLsbD_or]
+  have l7 := getLsbD_u8_lane64_aux b7 0 i hi
+  simp only [Nat.mul_zero, BitVec.shiftLeft_zero] at l7
+  rw [getLsbD_u8_lane64_aux b0 7 i hi, getLsbD_u8_lane64_aux b1 6 i hi,
+    getLsbD_u8_lane64_aux b2 5 i hi, getLsbD_u8_lane64_aux b3 4 i hi,
+    getLsbD_u8_lane64_aux b4 3 i hi, getLsbD_u8_lane64_aux b5 2 i hi,
+    getLsbD_u8_lane64_aux b6 1 i hi, l7]
+  rcases hq : i / 8 with _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first
+    | (simp only [Nat.reduceEqDiff, ↓reduceIte, Bool.or_false, Bool.false_or]; rfl)
+    | (simp only [Nat.reduceEqDiff, ↓reduceIte, Bool.or_false]; rfl)
+    | (have hq8 : i / 8 < 8 := Nat.div_lt_of_lt_mul hi; rw [hq] at hq8
+       exact absurd hq8 (Nat.not_lt.mpr (Nat.le_add_left 8 n)))
 
 public theorem bytesToU64BE_u64ToBytesBE (w : Word64) :
     bytesToU64BE
@@ -628,64 +700,60 @@ public theorem bytesToU64BE_u64ToBytesBE (w : Word64) :
       (UInt8.ofBitVec (w.setWidth 8)) = w := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  let q := i / 8
-  let r := i % 8
-  have hq : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 ∨ q = 5 ∨ q = 6 ∨ q = 7 := by omega
-  have hr : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 := by omega
-  have hi_eq : i = 8 * q + r := by omega
-  rw [hi_eq]
-  simp only [bytesToU64BE, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, getLsbD_ofNat_u8,
-    BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
-  rcases hq with hq | hq | hq | hq | hq | hq | hq | hq <;>
-    rcases hr with hr | hr | hr | hr | hr | hr | hr | hr <;>
-    rw [hq, hr] <;> simp
+  rw [getLsbD_bytesToU64BE _ _ _ _ _ _ _ _ i hi]
+  have hr : i % 8 < 8 := Nat.mod_lt i (d_true rfl)
+  have hdm := Nat.div_add_mod i 8
+  have hlane : ∀ q s, i / 8 = q → 8 * q = s →
+      (UInt8.ofBitVec ((w >>> s).setWidth 8)).toBitVec.getLsbD (i % 8) = w.getLsbD i := by
+    intro q s hq hs
+    simp only [BitVec.getLsbD_setWidth, hr, decide_true, Bool.true_and,
+      BitVec.getLsbD_ushiftRight]
+    rw [← hs, ← hq, hdm]
+  rcases hq : i / 8 with _ | _ | _ | _ | _ | _ | _ | _ | n
+  · dsimp only [List.getD, List.getElem?_cons_zero, Option.getD_some]
+    simpa only [BitVec.ushiftRight_zero] using hlane 0 0 hq rfl
+  · exact hlane 1 8 hq rfl
+  · exact hlane 2 16 hq rfl
+  · exact hlane 3 24 hq rfl
+  · exact hlane 4 32 hq rfl
+  · exact hlane 5 40 hq rfl
+  · exact hlane 6 48 hq rfl
+  · exact hlane 7 56 hq rfl
+  · have hq8 : i / 8 < 8 := Nat.div_lt_of_lt_mul hi; rw [hq] at hq8
+    exact absurd hq8 (Nat.not_lt.mpr (Nat.le_add_left 8 n))
 
 public theorem u64ToBytesBE_bytesToU64BE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     u64ToBytesBE (bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
-  have bit_byte : ∀ (k : Nat), k < 8 →
-      UInt8.ofBitVec ((bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7 >>> (8 * k)).setWidth 8) =
-        [b7, b6, b5, b4, b3, b2, b1, b0].getD k 0 := by
-    intro k hk
-    apply UInt8.eq_of_toBitVec_eq
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hk8 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
-    have hi8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-    simp only [bytesToU64BE, BitVec.getLsbD_setWidth,
-      BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, getLsbD_ofNat_u8]
-    rcases hk8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      rcases hi8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      simp [List.getD]
+  have bit_byte : ∀ (k : Nat) (hk : k < 8) (tgt : UInt8),
+      [b7, b6, b5, b4, b3, b2, b1, b0].getD k 0 = tgt →
+      UInt8.ofBitVec ((bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7 >>> (8 * k)).setWidth 8) = tgt := by
+    intro k hk tgt ht
+    apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and,
+      BitVec.getLsbD_ushiftRight]
+    rw [getLsbD_bytesToU64BE _ _ _ _ _ _ _ _ (8 * k + j) (n_mul8_add_lt hk hj),
+      n_mul8_add_div hj, n_mul8_add_mod hj, ht]
   dsimp only [u64ToBytesBE]
-  have h7 := bit_byte 7 (by decide)
-  have h6 := bit_byte 6 (by decide)
-  have h5 := bit_byte 5 (by decide)
-  have h4 := bit_byte 4 (by decide)
-  have h3 := bit_byte 3 (by decide)
-  have h2 := bit_byte 2 (by decide)
-  have h1 := bit_byte 1 (by decide)
-  have h0 := bit_byte 0 (by decide)
-  simp only [Nat.mul_zero, BitVec.ushiftRight_zero, List.getD, List.getElem?_cons_zero,
-    List.getElem?_cons_succ, Option.getD_some] at h7 h6 h5 h4 h3 h2 h1 h0
-  rw [h7, h6, h5, h4, h3, h2, h1, h0]
+  have h0 := bit_byte 0 (d_true rfl) b7 rfl
+  simp only [Nat.mul_zero, BitVec.ushiftRight_zero] at h0
+  rw [bit_byte 7 (d_true rfl) b0 rfl, bit_byte 6 (d_true rfl) b1 rfl,
+    bit_byte 5 (d_true rfl) b2 rfl, bit_byte 4 (d_true rfl) b3 rfl,
+    bit_byte 3 (d_true rfl) b4 rfl, bit_byte 2 (d_true rfl) b5 rfl,
+    bit_byte 1 (d_true rfl) b6 rfl, h0]
 
 public theorem bytesToU64BE_xor (b0 b1 b2 b3 b4 b5 b6 b7 m : UInt8) :
     bytesToU64BE (b0 ^^^ m) (b1 ^^^ m) (b2 ^^^ m) (b3 ^^^ m)
       (b4 ^^^ m) (b5 ^^^ m) (b6 ^^^ m) (b7 ^^^ m) =
     bytesToU64BE b0 b1 b2 b3 b4 b5 b6 b7 ^^^ bytesToU64BE m m m m m m m m := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  let q := i / 8
-  let r := i % 8
-  have hq : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 ∨ q = 5 ∨ q = 6 ∨ q = 7 := by omega
-  have hr : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 := by omega
-  have hi_eq : i = 8 * q + r := by omega
-  rw [hi_eq]
-  simp only [bytesToU64BE, BitVec.getLsbD_xor, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-    getLsbD_ofNat_u8, UInt8.toBitVec_xor]
-  rcases hq with hq | hq | hq | hq | hq | hq | hq | hq <;>
-    rcases hr with hr | hr | hr | hr | hr | hr | hr | hr <;>
-    rw [hq, hr] <;> simp
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_xor, getLsbD_bytesToU64BE _ _ _ _ _ _ _ _ i hi,
+    getLsbD_bytesToU64BE _ _ _ _ _ _ _ _ i hi, getLsbD_bytesToU64BE _ _ _ _ _ _ _ _ i hi]
+  rcases hq : i / 8 with _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first
+    | (simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+        UInt8.toBitVec_xor, BitVec.getLsbD_xor]; done)
+    | (have hq8 : i / 8 < 8 := Nat.div_lt_of_lt_mul hi; rw [hq] at hq8
+       exact absurd hq8 (Nat.not_lt.mpr (Nat.le_add_left 8 n)))
 
 public theorem State512.ofBytesBE_toBytesBE (s : State512) :
     State512.ofBytesBE s.toBytesBE = s := by
@@ -702,7 +770,7 @@ private theorem getD_u8_append_left (xs ys : List UInt8) (i : Nat) (hi : i < xs.
   | cons _ rest ih =>
     cases i with
     | zero => rfl
-    | succ j => exact ih j (by simp at hi; omega)
+    | succ j => exact ih j (Nat.lt_of_succ_lt_succ hi)
 
 private theorem getD_u8_append_right (xs ys : List UInt8) (i : Nat) :
     (xs ++ ys).getD (xs.length + i) 0 = ys.getD i 0 := by
@@ -713,30 +781,25 @@ private theorem getD_u8_append_right (xs ys : List UInt8) (i : Nat) :
       List.getElem?_cons_succ]
     exact ih
 
+private theorem readU64BE_congr (bs : List UInt8) (f : Nat → UInt8) (off : Nat)
+    (h : ∀ j < 8, bs.getD (off + j) 0 = f (off + j)) :
+    readU64BE bs off = bytesToU64BE (f off) (f (off + 1)) (f (off + 2)) (f (off + 3))
+      (f (off + 4)) (f (off + 5)) (f (off + 6)) (f (off + 7)) := by
+  have h0 := h 0 (d_true rfl); rw [Nat.add_zero] at h0
+  dsimp only [readU64BE]
+  rw [h0, h 1 (d_true rfl), h 2 (d_true rfl), h 3 (d_true rfl),
+    h 4 (d_true rfl), h 5 (d_true rfl), h 6 (d_true rfl), h 7 (d_true rfl)]
+
 public theorem readU64BE_append_left (xs ys : List UInt8) (off : Nat)
     (hoff : off + 8 ≤ xs.length) :
-    readU64BE (xs ++ ys) off = readU64BE xs off := by
-  dsimp only [readU64BE]
-  rw [getD_u8_append_left xs ys off (by omega),
-      getD_u8_append_left xs ys (off + 1) (by omega),
-      getD_u8_append_left xs ys (off + 2) (by omega),
-      getD_u8_append_left xs ys (off + 3) (by omega),
-      getD_u8_append_left xs ys (off + 4) (by omega),
-      getD_u8_append_left xs ys (off + 5) (by omega),
-      getD_u8_append_left xs ys (off + 6) (by omega),
-      getD_u8_append_left xs ys (off + 7) (by omega)]
+    readU64BE (xs ++ ys) off = readU64BE xs off :=
+  readU64BE_congr (xs ++ ys) (fun k => xs.getD k 0) off fun j hj =>
+    getD_u8_append_left xs ys (off + j) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) hoff)
 
 public theorem readU64BE_append_right (xs ys : List UInt8) (off : Nat) :
     readU64BE (xs ++ ys) (xs.length + off) = readU64BE ys off := by
   dsimp only [readU64BE]
-  rw [show xs.length + off + 1 = xs.length + (off + 1) by omega,
-      show xs.length + off + 2 = xs.length + (off + 2) by omega,
-      show xs.length + off + 3 = xs.length + (off + 3) by omega,
-      show xs.length + off + 4 = xs.length + (off + 4) by omega,
-      show xs.length + off + 5 = xs.length + (off + 5) by omega,
-      show xs.length + off + 6 = xs.length + (off + 6) by omega,
-      show xs.length + off + 7 = xs.length + (off + 7) by omega]
-  simp only [getD_u8_append_right]
+  simp only [Nat.add_assoc, getD_u8_append_right]
 
 private theorem block512_ext {a b : Block512}
     (e0 : a.w0 = b.w0) (e1 : a.w1 = b.w1) (e2 : a.w2 = b.w2) (e3 : a.w3 = b.w3)
@@ -747,19 +810,40 @@ private theorem block512_ext {a b : Block512}
   cases a; cases b; dsimp only at *
   subst e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15; rfl
 
+private theorem block512_ext_off16 {f g : Nat → Word64} (h : ∀ d, d + 8 ≤ 128 → f d = g d) :
+    Block512.mk (f 0) (f 8) (f 16) (f 24) (f 32) (f 40) (f 48) (f 56)
+      (f 64) (f 72) (f 80) (f 88) (f 96) (f 104) (f 112) (f 120) =
+    Block512.mk (g 0) (g 8) (g 16) (g 24) (g 32) (g 40) (g 48) (g 56)
+      (g 64) (g 72) (g 80) (g 88) (g 96) (g 104) (g 112) (g 120) :=
+  block512_ext (h 0 (d_true rfl)) (h 8 (d_true rfl)) (h 16 (d_true rfl)) (h 24 (d_true rfl))
+    (h 32 (d_true rfl)) (h 40 (d_true rfl)) (h 48 (d_true rfl)) (h 56 (d_true rfl))
+    (h 64 (d_true rfl)) (h 72 (d_true rfl)) (h 80 (d_true rfl)) (h 88 (d_true rfl))
+    (h 96 (d_true rfl)) (h 104 (d_true rfl)) (h 112 (d_true rfl)) (h 120 (d_true rfl))
+
+private theorem block512_ext_off14 {f g : Nat → Word64} {a14 b14 a15 b15 : Word64}
+    (h : ∀ d, d + 8 ≤ 112 → f d = g d) (h14 : a14 = b14) (h15 : a15 = b15) :
+    Block512.mk (f 0) (f 8) (f 16) (f 24) (f 32) (f 40) (f 48) (f 56)
+      (f 64) (f 72) (f 80) (f 88) (f 96) (f 104) a14 a15 =
+    Block512.mk (g 0) (g 8) (g 16) (g 24) (g 32) (g 40) (g 48) (g 56)
+      (g 64) (g 72) (g 80) (g 88) (g 96) (g 104) b14 b15 :=
+  block512_ext (h 0 (d_true rfl)) (h 8 (d_true rfl)) (h 16 (d_true rfl)) (h 24 (d_true rfl))
+    (h 32 (d_true rfl)) (h 40 (d_true rfl)) (h 48 (d_true rfl)) (h 56 (d_true rfl))
+    (h 64 (d_true rfl)) (h 72 (d_true rfl)) (h 80 (d_true rfl)) (h 88 (d_true rfl))
+    (h 96 (d_true rfl)) (h 104 (d_true rfl)) h14 h15
+
 public theorem Block512.ofBytesBE_append_left (xs ys : List UInt8) (off : Nat)
     (hoff : off + 128 ≤ xs.length) :
-    Block512.ofBytesBE (xs ++ ys) off = Block512.ofBytesBE xs off := by
-  refine block512_ext ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals apply readU64BE_append_left; omega
+    Block512.ofBytesBE (xs ++ ys) off = Block512.ofBytesBE xs off :=
+  block512_ext_off16 (f := fun d => readU64BE (xs ++ ys) (off + d))
+    (g := fun d => readU64BE xs (off + d)) fun d hd =>
+    readU64BE_append_left xs ys (off + d)
+      (Nat.add_assoc off d 8 ▸ Nat.le_trans (Nat.add_le_add_left hd off) hoff)
 
 public theorem Block512.ofBytesBE_append_right (xs ys : List UInt8) (off : Nat) :
-    Block512.ofBytesBE (xs ++ ys) (xs.length + off) = Block512.ofBytesBE ys off := by
-  refine block512_ext ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals
-    dsimp only [Block512.ofBytesBE]
-    rw [Nat.add_assoc]
-    exact readU64BE_append_right xs ys _
+    Block512.ofBytesBE (xs ++ ys) (xs.length + off) = Block512.ofBytesBE ys off :=
+  block512_ext_off16 (f := fun d => readU64BE (xs ++ ys) (xs.length + off + d))
+    (g := fun d => readU64BE ys (off + d)) fun d _ => by
+    rw [Nat.add_assoc]; exact readU64BE_append_right xs ys (off + d)
 
 public theorem sha512CompressBlocks_append_right (n : Nat) (st : State512)
     (xs ys : List UInt8) (off : Nat) :
@@ -777,30 +861,30 @@ public theorem sha512CompressBlocks_split (m n : Nat) (st : State512)
     sha512CompressBlocks (m + n) st (xs ++ ys) off =
       sha512CompressBlocks n (sha512CompressBlocks m st xs off) (xs ++ ys) (off + 128 * m) := by
   induction m generalizing st off with
-  | zero =>
-    simp [sha512CompressBlocks]
+  | zero => simp [sha512CompressBlocks]
   | succ k ih =>
-    have hadd : k + 1 + n = (k + n) + 1 := by omega
     rw [Nat.succ_add]
     dsimp only [sha512CompressBlocks]
-    rw [Block512.ofBytesBE_append_left xs ys off (by omega),
-      ih _ (off + 128) (by omega)]
-    congr 1
-    omega
+    have hmul : off + 128 + 128 * k = off + 128 * (k + 1) := by
+      rw [Nat.mul_succ, Nat.add_comm (128 * k) 128, Nat.add_assoc]
+    have h128 : off + 128 ≤ xs.length :=
+      Nat.le_trans (Nat.le_add_right _ _) (hmul.symm ▸ hoff)
+    rw [Block512.ofBytesBE_append_left xs ys off h128, ih _ (off + 128) (hmul ▸ hoff), hmul]
 
 public theorem sha512CompressBlocks_append_exact (m n : Nat) (st : State512)
     (xs ys : List UInt8) (hx : xs.length = 128 * m) :
     sha512CompressBlocks (m + n) st (xs ++ ys) 0 =
       sha512CompressBlocks n (sha512CompressBlocks m st xs 0) ys 0 := by
-  rw [sha512CompressBlocks_split m n st xs ys 0 (by omega), Nat.zero_add, ← hx,
-    ← Nat.add_zero xs.length, sha512CompressBlocks_append_right]
+  rw [sha512CompressBlocks_split m n st xs ys 0 (by rw [Nat.zero_add, hx]; exact Nat.le_refl _),
+    Nat.zero_add, ← hx, ← Nat.add_zero xs.length, sha512CompressBlocks_append_right]
 
 private theorem getD_padded_prefix (tail rest : List UInt8) (z : Nat) (i : Nat)
     (hi : i < tail.length + 1 + z) :
     (tail ++ [0x80] ++ List.replicate z 0 ++ rest).getD i 0 =
       getPaddedByte tail 0x80 i := by
-  rw [getD_u8_append_left (tail ++ [0x80] ++ List.replicate z 0) rest i
-    (by simp; omega)]
+  have hl : (tail ++ [0x80] ++ List.replicate z 0).length = tail.length + 1 + z := by
+    simp only [List.length_append, List.length_singleton, List.length_replicate]
+  rw [getD_u8_append_left _ rest i (hl ▸ hi)]
   dsimp only [getPaddedByte]
   by_cases hlt : i < tail.length
   · simp only [hlt, ↓reduceDIte]
@@ -808,43 +892,52 @@ private theorem getD_padded_prefix (tail rest : List UInt8) (z : Nat) (i : Nat)
       List.getElem?_eq_getElem hlt, Option.getD_some]
   · simp only [hlt, ↓reduceDIte]
     by_cases heq : i = tail.length
-    · subst heq
-      simp only [↓reduceIte]
-      have h1 : (tail ++ [0x80] ++ List.replicate z 0).getD tail.length 0 = 0x80 := by
-        have hr := getD_u8_append_right tail (([0x80] : List UInt8) ++ List.replicate z 0) 0
-        rw [Nat.add_zero, ← List.append_assoc] at hr
-        exact hr
-      exact h1
+    · subst heq; simp only [↓reduceIte]
+      have hr := getD_u8_append_right tail (([0x80] : List UInt8) ++ List.replicate z 0) 0
+      rw [Nat.add_zero, ← List.append_assoc] at hr; exact hr
     · simp only [heq, ↓reduceIte]
-      have hgt : tail.length + 1 ≤ i := by omega
+      have hgt : tail.length + 1 ≤ i := n_le_of_lt_not hlt heq
+      have h1 : (tail ++ [0x80]).length = tail.length + 1 := by simp
       let d := i - (tail.length + 1)
-      have hi_eq : i = (tail ++ [0x80]).length + d := by simp; omega
+      have hi_eq : i = (tail ++ [0x80]).length + d := by
+        rw [h1, Nat.add_sub_of_le hgt]
       rw [hi_eq, getD_u8_append_right (tail ++ [0x80]) (List.replicate z 0) d]
-      have hd : d < z := by omega
+      have hd : d < z := Nat.sub_lt_left_of_lt_add hgt (Nat.add_comm z _ ▸ hi)
       rw [List.getD, List.getElem?_eq_getElem (by simp [hd]), List.getElem_replicate,
         Option.getD_some]
 
 private theorem readU64BE_padded_prefix (tail rest : List UInt8) (z off : Nat)
     (hoff : off + 8 ≤ tail.length + 1 + z) :
     readU64BE (tail ++ [0x80] ++ List.replicate z 0 ++ rest) off =
-      packPaddedWord tail 0x80 off := by
-  dsimp only [readU64BE, packPaddedWord]
-  rw [show off = off + 0 from (Nat.add_zero off).symm]
-  rw [getD_padded_prefix tail rest z (off + 0) (by omega)]
-  rw [Nat.add_zero]
-  rw [getD_padded_prefix tail rest z (off + 1) (by omega),
-      getD_padded_prefix tail rest z (off + 2) (by omega),
-      getD_padded_prefix tail rest z (off + 3) (by omega),
-      getD_padded_prefix tail rest z (off + 4) (by omega),
-      getD_padded_prefix tail rest z (off + 5) (by omega),
-      getD_padded_prefix tail rest z (off + 6) (by omega),
-      getD_padded_prefix tail rest z (off + 7) (by omega)]
+      packPaddedWord tail 0x80 off :=
+  readU64BE_congr _ (getPaddedByte tail 0x80) off fun j hj =>
+    getD_padded_prefix tail rest z (off + j) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) hoff)
 
 private theorem readU64BE_u64ToBytesBE_exact (w : Word64) :
     readU64BE (u64ToBytesBE w) 0 = w := by
   dsimp only [u64ToBytesBE, readU64BE, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   exact bytesToU64BE_u64ToBytesBE w
+
+private theorem readU64BE_replicate_zero (n off : Nat) (ho : off + 8 ≤ n) :
+    readU64BE (List.replicate n 0) off = 0#64 :=
+  (readU64BE_congr _ (fun _ => 0) off fun j hj => by
+    have hk : off + j < n := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) ho
+    rw [List.getD, List.getElem?_eq_getElem (by simp [hk]),
+      List.getElem_replicate, Option.getD_some]).trans (by decide)
+
+private theorem readU64BE_u128_pair (bs : List UInt8) (hi lo : Word64) (hb : bs.length = 112) :
+    readU64BE (bs ++ (u64ToBytesBE hi ++ u64ToBytesBE lo)) 112 = hi ∧
+    readU64BE (bs ++ (u64ToBytesBE hi ++ u64ToBytesBE lo)) 120 = lo := by
+  have h112 : (112 : Nat) = bs.length + 0 := hb.symm
+  have h120 : (120 : Nat) = bs.length + (u64ToBytesBE hi).length + 0 := by
+    rw [hb, u64ToBytesBE_length]
+  refine ⟨?_, ?_⟩
+  · rw [h112, readU64BE_append_right,
+      readU64BE_append_left _ _ 0 (by rw [u64ToBytesBE_length]; exact Nat.le_refl 8),
+      readU64BE_u64ToBytesBE_exact]
+  · rw [h120, Nat.add_assoc, readU64BE_append_right, readU64BE_append_right,
+      readU64BE_u64ToBytesBE_exact]
 
 private theorem replicate_add_u8 (a b : Nat) (x : UInt8) :
     List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
@@ -861,8 +954,7 @@ public theorem sha512FinalizeTail_eq_pad (st : State512) (tail : List UInt8) (to
       sha512FinalizeTail st tail totalBytes := by
   have hz : sha512ZeroPadCount totalBytes = sha512ZeroPadCount tail.length := by
     simp [sha512ZeroPadCount, hmod, Nat.mod_eq_of_lt htail]
-  dsimp only [sha512FinalizeTail]
-  rw [hz]
+  dsimp only [sha512FinalizeTail]; rw [hz]
   let hi := BitVec.ofNat 64 ((8 * totalBytes) / 2 ^ 64)
   let lo := BitVec.ofNat 64 (8 * totalBytes)
   have hu16 : (u128ToBytesBE (8 * totalBytes)).length = 16 := rfl
@@ -871,107 +963,52 @@ public theorem sha512FinalizeTail_eq_pad (st : State512) (tail : List UInt8) (to
       simp [sha512ZeroPadCount, Nat.mod_eq_of_lt htail, h112]
     simp only [h112, ↓reduceIte, hzc]
     let pre := tail ++ [0x80] ++ List.replicate (111 - tail.length) 0
-    have hpre112 : pre.length = 112 := by simp [pre]; omega
+    have hpre112 : pre.length = 112 := by
+      simp only [pre, List.length_append, List.length_singleton, List.length_replicate]
+      rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ h112)]
     have hlen128 : (pre ++ u128ToBytesBE (8 * totalBytes)).length / 128 = 1 := by
       rw [List.length_append, hpre112, hu16]
     change sha512CompressBlocks ((pre ++ u128ToBytesBE (8 * totalBytes)).length / 128) st
       (pre ++ u128ToBytesBE (8 * totalBytes)) 0 = _
-    rw [hlen128]
-    dsimp only [sha512CompressBlocks]
+    rw [hlen128]; dsimp only [sha512CompressBlocks]
     apply congrArg (sha512Compress st)
-    have hr : ∀ off, off + 8 ≤ 112 →
-        readU64BE (pre ++ u128ToBytesBE (8 * totalBytes)) off = packPaddedWord tail 0x80 off :=
-      fun off ho => readU64BE_padded_prefix tail _ (111 - tail.length) off (by omega)
-    have hw14 : readU64BE (pre ++ u128ToBytesBE (8 * totalBytes)) 112 = hi := by
-      have h112p : (112 : Nat) = pre.length + 0 := by rw [hpre112]
-      rw [h112p, readU64BE_append_right]
-      dsimp only [u128ToBytesBE]
-      rw [readU64BE_append_left (u64ToBytesBE hi) (u64ToBytesBE lo) 0
-        (by rw [u64ToBytesBE_length]; exact Nat.le_refl 8)]
-      exact readU64BE_u64ToBytesBE_exact hi
-    have hw15 : readU64BE (pre ++ u128ToBytesBE (8 * totalBytes)) 120 = lo := by
-      have h120 : 120 = pre.length + (u64ToBytesBE hi).length + 0 := by
-        rw [hpre112, u64ToBytesBE_length]
-      rw [h120, Nat.add_assoc, readU64BE_append_right]
-      dsimp only [u128ToBytesBE]
-      rw [readU64BE_append_right]
-      exact readU64BE_u64ToBytesBE_exact lo
-    refine block512_ext
-      (hr 0 (by decide)) (hr 8 (by decide)) (hr 16 (by decide)) (hr 24 (by decide))
-      (hr 32 (by decide)) (hr 40 (by decide)) (hr 48 (by decide)) (hr 56 (by decide))
-      (hr 64 (by decide)) (hr 72 (by decide)) (hr 80 (by decide)) (hr 88 (by decide))
-      (hr 96 (by decide)) (hr 104 (by decide)) hw14 hw15
+    have hp := readU64BE_u128_pair pre hi lo hpre112
+    have hsum : tail.length + 1 + (111 - tail.length) = 112 := by
+      rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ h112)]
+    exact block512_ext_off14 (f := readU64BE (pre ++ u128ToBytesBE (8 * totalBytes)))
+      (g := packPaddedWord tail 0x80)
+      (fun off ho => readU64BE_padded_prefix tail _ (111 - tail.length) off (hsum.symm ▸ ho))
+      hp.1 hp.2
   · have hzc : sha512ZeroPadCount tail.length = (127 - tail.length) + 112 := by
       simp [sha512ZeroPadCount, Nat.mod_eq_of_lt htail, h112]
     simp only [h112, ↓reduceIte, hzc]
     let blk1 := tail ++ [0x80] ++ List.replicate (127 - tail.length) 0
     let blk2 := List.replicate 112 0 ++ u128ToBytesBE (8 * totalBytes)
-    have hrep : List.replicate ((127 - tail.length) + 112) (0 : UInt8) =
-        List.replicate (127 - tail.length) 0 ++ List.replicate 112 0 :=
-      replicate_add_u8 _ _ _
+    have hrep := replicate_add_u8 (127 - tail.length) 112 0
     have hsplit : tail ++ [0x80] ++ List.replicate ((127 - tail.length) + 112) 0 ++
         u128ToBytesBE (8 * totalBytes) = blk1 ++ blk2 := by
       simp only [blk1, blk2, hrep, List.append_assoc]
-    have hlen1 : blk1.length = 128 := by simp [blk1]; omega
+    have hsum : tail.length + 1 + (127 - tail.length) = 128 := by
+      rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ htail)]
+    have hlen1 : blk1.length = 128 := by
+      simp only [blk1, List.length_append, List.length_singleton, List.length_replicate, hsum]
     have hlen2 : blk2.length = 128 := by simp [blk2, hu16]
     rw [hsplit]
-    have hdiv2 : (blk1 ++ blk2).length / 128 = 1 + 1 := by
-      rw [List.length_append, hlen1, hlen2]
-    rw [hdiv2, sha512CompressBlocks_append_exact 1 1 st blk1 blk2 (by omega)]
+    have hdiv2 : (blk1 ++ blk2).length / 128 = 1 + 1 := by rw [List.length_append, hlen1, hlen2]
+    rw [hdiv2, sha512CompressBlocks_append_exact 1 1 st blk1 blk2 hlen1]
     dsimp only [sha512CompressBlocks]
     have hb1 : Block512.ofBytesBE blk1 0 = packPaddedBlock tail 0x80 := by
-      have happ0 : blk1 = blk1 ++ [] := (List.append_nil blk1).symm
-      rw [happ0]
-      have hr : ∀ off, off + 8 ≤ 128 →
-          readU64BE (blk1 ++ []) off = packPaddedWord tail 0x80 off :=
-        fun off ho => readU64BE_padded_prefix tail [] (127 - tail.length) off (by omega)
-      exact block512_ext
-        (hr 0 (by decide)) (hr 8 (by decide)) (hr 16 (by decide)) (hr 24 (by decide))
-        (hr 32 (by decide)) (hr 40 (by decide)) (hr 48 (by decide)) (hr 56 (by decide))
-        (hr 64 (by decide)) (hr 72 (by decide)) (hr 80 (by decide)) (hr 88 (by decide))
-        (hr 96 (by decide)) (hr 104 (by decide)) (hr 112 (by decide)) (hr 120 (by decide))
+      rw [show blk1 = blk1 ++ [] from (List.append_nil blk1).symm]
+      exact block512_ext_off16 (f := readU64BE (blk1 ++ [])) (g := packPaddedWord tail 0x80)
+        fun off ho => readU64BE_padded_prefix tail [] (127 - tail.length) off (hsum.symm ▸ ho)
     have hb2 : Block512.ofBytesBE blk2 0 = lenOnlyBlock hi lo := by
-      have hz0 : ∀ off, off + 8 ≤ 112 → readU64BE blk2 off = 0#64 := by
-        intro off ho
-        dsimp only [blk2]
-        rw [readU64BE_append_left (List.replicate 112 0) _ off (by simp; omega)]
-        have hget : ∀ k, k < 112 → (List.replicate 112 (0 : UInt8)).getD k 0 = 0 := by
-          intro k hk
-          rw [List.getD, List.getElem?_eq_getElem (by simp [hk]), List.getElem_replicate,
-            Option.getD_some]
-        dsimp only [readU64BE]
-        rw [hget off (by omega), hget (off + 1) (by omega), hget (off + 2) (by omega),
-            hget (off + 3) (by omega), hget (off + 4) (by omega), hget (off + 5) (by omega),
-            hget (off + 6) (by omega), hget (off + 7) (by omega)]
-        rfl
-      have hw14 : readU64BE blk2 112 = hi := by
-        dsimp only [blk2]
-        have hr112 :=
-          readU64BE_append_right (List.replicate 112 (0 : UInt8))
-            (u128ToBytesBE (8 * totalBytes)) 0
-        rw [List.length_replicate, Nat.add_zero] at hr112
-        rw [hr112]
-        dsimp only [u128ToBytesBE]
-        rw [readU64BE_append_left (u64ToBytesBE hi) (u64ToBytesBE lo) 0
-          (by rw [u64ToBytesBE_length]; exact Nat.le_refl 8)]
-        exact readU64BE_u64ToBytesBE_exact hi
-      have hw15 : readU64BE blk2 120 = lo := by
-        dsimp only [blk2]
-        have hr120 :=
-          readU64BE_append_right (List.replicate 112 (0 : UInt8))
-            (u128ToBytesBE (8 * totalBytes)) 8
-        rw [List.length_replicate] at hr120
-        rw [hr120]
-        dsimp only [u128ToBytesBE]
-        have hr8 := readU64BE_append_right (u64ToBytesBE hi) (u64ToBytesBE lo) 0
-        rw [u64ToBytesBE_length, Nat.add_zero] at hr8
-        rw [hr8]
-        exact readU64BE_u64ToBytesBE_exact lo
-      exact block512_ext
-        (hz0 0 (by decide)) (hz0 8 (by decide)) (hz0 16 (by decide)) (hz0 24 (by decide))
-        (hz0 32 (by decide)) (hz0 40 (by decide)) (hz0 48 (by decide)) (hz0 56 (by decide))
-        (hz0 64 (by decide)) (hz0 72 (by decide)) (hz0 80 (by decide)) (hz0 88 (by decide))
-        (hz0 96 (by decide)) (hz0 104 (by decide)) hw14 hw15
+      have hp := readU64BE_u128_pair (List.replicate 112 0) hi lo (List.length_replicate)
+      exact block512_ext_off14 (f := readU64BE blk2) (g := fun _ => 0#64)
+        (fun off ho => by
+          rw [readU64BE_append_left (List.replicate 112 0) _ off
+            (by rw [List.length_replicate]; exact ho)]
+          exact readU64BE_replicate_zero 112 off ho)
+        hp.1 hp.2
     rw [hb1, hb2]
 
 /-- Fundamental streaming SHA-512 theorem: compressing `prefixBytes` (a multiple of 128 bytes),
@@ -989,31 +1026,31 @@ public theorem sha512Stream_eq (prefixBytes data : List UInt8)
   let q := data.length / 128
   let full := data.take (128 * q)
   let tail := data.drop (128 * q)
-  have hp_len : prefixBytes.length = 128 * p := by omega
+  have hp_len : prefixBytes.length = 128 * p := n_div_mul_eq hpref
   have hfull_len : full.length = 128 * q := List.length_take_of_le (Nat.mul_div_le _ 128)
   have hdata_eq : full ++ tail = data := List.take_append_drop (128 * q) data
   have htail_len : tail.length = data.length % 128 := by
-    dsimp only [tail]; rw [List.length_drop]; omega
-  have htail_lt : tail.length < 128 := by rw [htail_len]; exact Nat.mod_lt _ (by decide)
+    dsimp only [tail]; rw [List.length_drop]; exact n_sub_mul_div _ _
+  have htail_lt : tail.length < 128 := by rw [htail_len]; exact Nat.mod_lt _ (d_true rfl)
   have htot_len : (prefixBytes ++ data).length = prefixBytes.length + data.length :=
     List.length_append
-  have hmod : (prefixBytes.length + data.length) % 128 = tail.length := by omega
+  have hmod : (prefixBytes.length + data.length) % 128 = tail.length := by
+    rw [hp_len, Nat.mul_add_mod, htail_len]
   let padTail := tail ++ [0x80] ++
     List.replicate (sha512ZeroPadCount (prefixBytes.length + data.length)) 0 ++
     u128ToBytesBE (8 * (prefixBytes.length + data.length))
   have hpad_eq : sha512Pad (prefixBytes ++ data) = prefixBytes ++ (full ++ padTail) := by
-    dsimp only [sha512Pad, padTail]
-    rw [htot_len, ← hdata_eq]
-    simp only [List.append_assoc]
+    dsimp only [sha512Pad, padTail]; rw [htot_len, ← hdata_eq]; simp only [List.append_assoc]
   have hpadTail_mod : padTail.length % 128 = 0 := by
-    have := sha512Pad_length_mod (prefixBytes ++ data)
-    rw [hpad_eq, List.length_append, List.length_append, hp_len, hfull_len] at this
-    omega
+    have h := sha512Pad_length_mod (prefixBytes ++ data)
+    rw [hpad_eq, List.length_append, List.length_append, hp_len, hfull_len,
+      Nat.mul_add_mod, Nat.mul_add_mod] at h
+    exact h
   let r := padTail.length / 128
-  have hpadTail_len : padTail.length = 128 * r := by omega
+  have hpadTail_len : padTail.length = 128 * r := n_div_mul_eq hpadTail_mod
   have htot_blocks : (sha512Pad (prefixBytes ++ data)).length / 128 = p + (q + r) := by
-    rw [hpad_eq, List.length_append, List.length_append, hp_len, hfull_len, hpadTail_len]
-    omega
+    rw [hpad_eq, List.length_append, List.length_append, hp_len, hfull_len, hpadTail_len,
+      ← Nat.mul_add, ← Nat.mul_add, Nat.mul_div_right _ (d_true rfl)]
   dsimp only [sha512]
   rw [htot_blocks, hpad_eq,
     sha512CompressBlocks_append_exact p (q + r) initState512 prefixBytes (full ++ padTail) hp_len,
@@ -1022,10 +1059,9 @@ public theorem sha512Stream_eq (prefixBytes data : List UInt8)
       (sha512CompressBlocks p initState512 prefixBytes 0) full 0 =
     sha512CompressBlocks q (sha512CompressBlocks p initState512 prefixBytes 0) data 0 := by
     have h := sha512CompressBlocks_split q 0
-      (sha512CompressBlocks p initState512 prefixBytes 0) full tail 0 (by omega)
-    dsimp only [sha512CompressBlocks] at h
-    rw [Nat.add_zero, hdata_eq] at h
-    exact h.symm
+      (sha512CompressBlocks p initState512 prefixBytes 0) full tail 0
+      (by rw [Nat.zero_add, hfull_len]; exact Nat.le_refl _)
+    dsimp only [sha512CompressBlocks] at h; rw [Nat.add_zero, hdata_eq] at h; exact h.symm
   rw [hst1_eq, sha512FinalizeTail_eq_pad _ tail (prefixBytes.length + data.length) htail_lt hmod]
 
 /-! ## 6. RFC 2104 HMAC-SHA512 & RFC 5869 HKDF-SHA512 -/
@@ -1071,39 +1107,28 @@ zero-pad on the right to `128` bytes. -/
 `packPaddedBlock key 0x00`. -/
 public theorem hmacNormalizeKey_short_block (key : List UInt8) (hle : key.length ≤ 128) :
     Block512.ofBytesBE (hmacNormalizeKey key) 0 = packPaddedBlock key 0x00 := by
-  have hnot : ¬(128 < key.length) := by omega
+  have hnot : ¬(128 < key.length) := Nat.not_lt.mpr hle
   have hnorm : hmacNormalizeKey key = key ++ List.replicate (128 - key.length) 0 := by
     simp [hmacNormalizeKey, hnot]
   rw [hnorm]
   have hget : ∀ i, i < 128 →
       (key ++ List.replicate (128 - key.length) 0).getD i 0 = getPaddedByte key 0x00 i := by
-    intro i hi
-    dsimp only [getPaddedByte]
+    intro i hi; dsimp only [getPaddedByte]
     by_cases hlt : i < key.length
     · simp only [hlt, ↓reduceDIte]
       rw [getD_u8_append_left key _ i hlt, List.getD, List.getElem?_eq_getElem hlt,
         Option.getD_some]
     · simp only [hlt, ↓reduceDIte]
-      split
-      all_goals
-        let d := i - key.length
-        have hi_eq : i = key.length + d := by omega
-        rw [hi_eq, getD_u8_append_right key _ d, List.getD,
-          List.getElem?_eq_getElem (by simp; omega), List.getElem_replicate, Option.getD_some]
-  have hr : ∀ off, off + 8 ≤ 128 →
-      readU64BE (key ++ List.replicate (128 - key.length) 0) off =
-        packPaddedWord key 0x00 off := by
-    intro off ho
-    dsimp only [readU64BE, packPaddedWord]
-    rw [show off = off + 0 from (Nat.add_zero off).symm, hget (off + 0) (by omega), Nat.add_zero,
-        hget (off + 1) (by omega), hget (off + 2) (by omega), hget (off + 3) (by omega),
-        hget (off + 4) (by omega), hget (off + 5) (by omega), hget (off + 6) (by omega),
-        hget (off + 7) (by omega)]
-  exact block512_ext
-    (hr 0 (by decide)) (hr 8 (by decide)) (hr 16 (by decide)) (hr 24 (by decide))
-    (hr 32 (by decide)) (hr 40 (by decide)) (hr 48 (by decide)) (hr 56 (by decide))
-    (hr 64 (by decide)) (hr 72 (by decide)) (hr 80 (by decide)) (hr 88 (by decide))
-    (hr 96 (by decide)) (hr 104 (by decide)) (hr 112 (by decide)) (hr 120 (by decide))
+      have hge : key.length ≤ i := Nat.le_of_not_lt hlt
+      have hd : i - key.length < 128 - key.length := Nat.sub_lt_sub_right hge hi
+      have hl : (key ++ List.replicate (128 - key.length) 0).getD i 0 = 0 := by
+        rw [← Nat.add_sub_of_le hge, getD_u8_append_right key _ (i - key.length), List.getD,
+          List.getElem?_eq_getElem (by simp [hd]), List.getElem_replicate, Option.getD_some]
+      rw [hl]; by_cases heq : i = key.length <;> simp [heq]
+  exact block512_ext_off16 (f := readU64BE (key ++ List.replicate (128 - key.length) 0))
+    (g := packPaddedWord key 0x00) fun off ho =>
+    readU64BE_congr _ (getPaddedByte key 0x00) off fun j hj =>
+      hget (off + j) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) ho)
 
 /-- Long HMAC key (`128 < key.length`) or 64-byte `PRK`: zero-padding a 64-byte digest `d`
 (`d = st.toBytesBE`) to 128 bytes yields `⟨st.h0 .. st.h7, 0 .. 0⟩`. -/
@@ -1115,56 +1140,37 @@ public theorem block_ofBytesBE_state_pad64 (st : State512) :
   have hst : State512.ofBytesBE st.toBytesBE = st := st.ofBytesBE_toBytesBE
   have hlo : ∀ off, off + 8 ≤ 64 →
       readU64BE (st.toBytesBE ++ List.replicate 64 0) off = readU64BE st.toBytesBE off :=
-    fun off ho => readU64BE_append_left st.toBytesBE _ off (by omega)
+    fun off ho => readU64BE_append_left st.toBytesBE _ off (hlen64.symm ▸ ho)
   have hhi : ∀ d, d + 8 ≤ 64 →
-      readU64BE (st.toBytesBE ++ List.replicate 64 0) (64 + d) = 0#64 := by
-    intro d hd
-    have h64d : 64 + d = st.toBytesBE.length + d := by rw [hlen64]
-    rw [h64d, readU64BE_append_right]
-    have hget : ∀ k, k < 64 → (List.replicate 64 (0 : UInt8)).getD k 0 = 0 := by
-      intro k hk
-      rw [List.getD, List.getElem?_eq_getElem (by simp [hk]), List.getElem_replicate,
-        Option.getD_some]
-    dsimp only [readU64BE]
-    rw [hget d (by omega), hget (d + 1) (by omega), hget (d + 2) (by omega),
-        hget (d + 3) (by omega), hget (d + 4) (by omega), hget (d + 5) (by omega),
-        hget (d + 6) (by omega), hget (d + 7) (by omega)]
-    rfl
+      readU64BE (st.toBytesBE ++ List.replicate 64 0) (64 + d) = 0#64 := fun d hd => by
+    rw [show 64 + d = st.toBytesBE.length + d by rw [hlen64], readU64BE_append_right]
+    exact readU64BE_replicate_zero 64 d hd
   rcases st with ⟨s0, s1, s2, s3, s4, s5, s6, s7⟩
   dsimp only [State512.ofBytesBE] at hst
   injection hst with e0 e1 e2 e3 e4 e5 e6 e7
   exact block512_ext
-    ((hlo 0 (by decide)).trans e0) ((hlo 8 (by decide)).trans e1)
-    ((hlo 16 (by decide)).trans e2) ((hlo 24 (by decide)).trans e3)
-    ((hlo 32 (by decide)).trans e4) ((hlo 40 (by decide)).trans e5)
-    ((hlo 48 (by decide)).trans e6) ((hlo 56 (by decide)).trans e7)
-    (hhi 0 (by decide)) (hhi 8 (by decide)) (hhi 16 (by decide)) (hhi 24 (by decide))
-    (hhi 32 (by decide)) (hhi 40 (by decide)) (hhi 48 (by decide)) (hhi 56 (by decide))
+    ((hlo 0 (d_true rfl)).trans e0) ((hlo 8 (d_true rfl)).trans e1)
+    ((hlo 16 (d_true rfl)).trans e2) ((hlo 24 (d_true rfl)).trans e3)
+    ((hlo 32 (d_true rfl)).trans e4) ((hlo 40 (d_true rfl)).trans e5)
+    ((hlo 48 (d_true rfl)).trans e6) ((hlo 56 (d_true rfl)).trans e7)
+    (hhi 0 (d_true rfl)) (hhi 8 (d_true rfl)) (hhi 16 (d_true rfl)) (hhi 24 (d_true rfl))
+    (hhi 32 (d_true rfl)) (hhi 40 (d_true rfl)) (hhi 48 (d_true rfl)) (hhi 56 (d_true rfl))
 
 public theorem xorPad_block_eq (k0 : List UInt8) (hk0 : k0.length = 128) (padByte : UInt8) :
     Block512.ofBytesBE (xorPad k0 padByte) 0 =
       (Block512.ofBytesBE k0 0).xorConst
         (bytesToU64BE padByte padByte padByte padByte padByte padByte padByte padByte) := by
-  have hget : ∀ i, i < 128 → (xorPad k0 padByte).getD i 0 = k0.getD i 0 ^^^ padByte := by
-    intro i hi
-    have hi' : i < k0.length := by omega
+  have hget : ∀ i, i < 128 →
+      (xorPad k0 padByte).getD i 0 = k0.getD i 0 ^^^ padByte := fun i hi => by
+    have hi' : i < k0.length := hk0.symm ▸ hi
     dsimp only [xorPad]
     rw [List.getD, List.getD, List.getElem?_map, List.getElem?_eq_getElem hi', Option.map_some,
       Option.getD_some, Option.getD_some]
-  have hr : ∀ off, off + 8 ≤ 128 →
-      readU64BE (xorPad k0 padByte) off =
-        readU64BE k0 off ^^^
-          bytesToU64BE padByte padByte padByte padByte padByte padByte padByte padByte := by
-    intro off ho
-    dsimp only [readU64BE]
-    rw [hget off (by omega), hget (off + 1) (by omega), hget (off + 2) (by omega),
-        hget (off + 3) (by omega), hget (off + 4) (by omega), hget (off + 5) (by omega),
-        hget (off + 6) (by omega), hget (off + 7) (by omega), bytesToU64BE_xor]
-  exact block512_ext
-    (hr 0 (by decide)) (hr 8 (by decide)) (hr 16 (by decide)) (hr 24 (by decide))
-    (hr 32 (by decide)) (hr 40 (by decide)) (hr 48 (by decide)) (hr 56 (by decide))
-    (hr 64 (by decide)) (hr 72 (by decide)) (hr 80 (by decide)) (hr 88 (by decide))
-    (hr 96 (by decide)) (hr 104 (by decide)) (hr 112 (by decide)) (hr 120 (by decide))
+  exact block512_ext_off16 (f := readU64BE (xorPad k0 padByte))
+    (g := fun off => readU64BE k0 off ^^^
+      bytesToU64BE padByte padByte padByte padByte padByte padByte padByte padByte) fun off ho => by
+    rw [readU64BE_congr _ (fun k => k0.getD k 0 ^^^ padByte) off fun j hj =>
+      hget (off + j) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) ho), bytesToU64BE_xor]; rfl
 
 /-- Outer HMAC SHA-512 compression identity: hashing `opad ++ innerSt.toBytesBE` (128 + 64 = 192
 bytes) equals compressing `opad` followed by compressing `hmacOuterFinalBlock innerSt`. -/
@@ -1173,64 +1179,45 @@ public theorem hmacOuter_eq (opad : List UInt8) (hopad : opad.length = 128) (inn
       (sha512Compress (sha512Compress initState512 (Block512.ofBytesBE opad 0))
         (hmacOuterFinalBlock innerSt)).toBytesBE := by
   have hst := sha512Stream_eq opad innerSt.toBytesBE (by rw [hopad])
-  dsimp only at hst
-  rw [← hst, hopad, innerSt.toBytesBE_length]
+  dsimp only at hst; rw [← hst, hopad, innerSt.toBytesBE_length]
   change (sha512FinalizeTail
     (sha512CompressBlocks 0 (sha512CompressBlocks 1 initState512 opad 0) innerSt.toBytesBE 0)
     (innerSt.toBytesBE.drop 0) (128 + 64)).toBytesBE = _
   dsimp only [sha512CompressBlocks, List.drop, sha512FinalizeTail]
-  rw [innerSt.toBytesBE_length]
-  simp only [show 64 < 112 by decide, ↓reduceIte]
+  rw [innerSt.toBytesBE_length]; simp only [show 64 < 112 from d_true rfl, ↓reduceIte]
   apply congrArg State512.toBytesBE
   apply congrArg (sha512Compress (sha512Compress initState512 (Block512.ofBytesBE opad 0)))
   rcases innerSt with ⟨i0, i1, i2, i3, i4, i5, i6, i7⟩
   let bs := (State512.mk i0 i1 i2 i3 i4 i5 i6 i7).toBytesBE
   have hbs : bs.length = 64 := rfl
-  have hlt64 : ∀ k, k < 64 → getPaddedByte bs 0x80 k = bs.getD k 0 := by
-    intro k hk
-    have hk' : k < bs.length := hk
-    simp [getPaddedByte, hk', List.getD]
-  have hlo : ∀ off, off + 8 ≤ 64 → packPaddedWord bs 0x80 off = readU64BE bs off := by
-    intro off ho
-    dsimp only [packPaddedWord, readU64BE]
-    rw [show off = off + 0 from (Nat.add_zero off).symm, hlt64 (off + 0) (by omega),
-        Nat.add_zero, hlt64 (off + 1) (by omega), hlt64 (off + 2) (by omega),
-        hlt64 (off + 3) (by omega), hlt64 (off + 4) (by omega), hlt64 (off + 5) (by omega),
-        hlt64 (off + 6) (by omega), hlt64 (off + 7) (by omega)]
+  have hlo : ∀ off, off + 8 ≤ 64 → packPaddedWord bs 0x80 off = readU64BE bs off := fun off ho =>
+    (readU64BE_congr bs (getPaddedByte bs 0x80) off fun j hj => by
+      have hk : off + j < bs.length := hbs.symm ▸ Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj off) ho
+      simp [getPaddedByte, hk, List.getD]).symm
+  have hgt : ∀ k, 64 < k → getPaddedByte bs 0x80 k = 0 := fun k hk => by
+    have h1 : ¬(k < bs.length) := Nat.not_lt.mpr (Nat.le_of_lt (hbs.symm ▸ hk))
+    have h2 : k ≠ bs.length := Nat.ne_of_gt (hbs.symm ▸ hk)
+    simp [getPaddedByte, h1, h2]
   have hw8 : packPaddedWord bs 0x80 64 = 0x8000000000000000#64 := by
     have h64 : getPaddedByte bs 0x80 64 = 0x80 := by simp [getPaddedByte, hbs]
-    have hgt : ∀ k, 64 < k → getPaddedByte bs 0x80 k = 0 := by
-      intro k hk
-      have h1 : ¬(k < bs.length) := by rw [hbs]; omega
-      have h2 : ¬(k = bs.length) := by rw [hbs]; omega
-      simp [getPaddedByte, h1, h2]
     dsimp only [packPaddedWord]
-    rw [Nat.add_zero, h64, hgt 65 (by decide), hgt 66 (by decide), hgt 67 (by decide),
-        hgt 68 (by decide), hgt 69 (by decide), hgt 70 (by decide), hgt 71 (by decide)]
-    rfl
-  have hhi : ∀ off, 64 < off → packPaddedWord bs 0x80 off = 0#64 := by
-    intro off ho
-    have hgt : ∀ k, 64 < k → getPaddedByte bs 0x80 k = 0 := by
-      intro k hk
-      have h1 : ¬(k < bs.length) := by rw [hbs]; omega
-      have h2 : ¬(k = bs.length) := by rw [hbs]; omega
-      simp [getPaddedByte, h1, h2]
+    rw [Nat.add_zero, h64, hgt 65 (d_true rfl), hgt 66 (d_true rfl), hgt 67 (d_true rfl),
+      hgt 68 (d_true rfl), hgt 69 (d_true rfl), hgt 70 (d_true rfl), hgt 71 (d_true rfl)]; rfl
+  have hhi : ∀ off, 64 < off → packPaddedWord bs 0x80 off = 0#64 := fun off ho => by
     dsimp only [packPaddedWord]
-    rw [hgt (off + 0) (by omega), hgt (off + 1) (by omega), hgt (off + 2) (by omega),
-        hgt (off + 3) (by omega), hgt (off + 4) (by omega), hgt (off + 5) (by omega),
-        hgt (off + 6) (by omega), hgt (off + 7) (by omega)]
-    rfl
+    have hg := fun d => hgt (off + d) (Nat.lt_of_lt_of_le ho (Nat.le_add_right off d))
+    rw [hg 0, hg 1, hg 2, hg 3, hg 4, hg 5, hg 6, hg 7]; rfl
   have hof : State512.ofBytesBE bs = ⟨i0, i1, i2, i3, i4, i5, i6, i7⟩ :=
     State512.ofBytesBE_toBytesBE _
   dsimp only [State512.ofBytesBE] at hof
   injection hof with e0 e1 e2 e3 e4 e5 e6 e7
   exact block512_ext
-    ((hlo 0 (by decide)).trans e0) ((hlo 8 (by decide)).trans e1)
-    ((hlo 16 (by decide)).trans e2) ((hlo 24 (by decide)).trans e3)
-    ((hlo 32 (by decide)).trans e4) ((hlo 40 (by decide)).trans e5)
-    ((hlo 48 (by decide)).trans e6) ((hlo 56 (by decide)).trans e7)
-    hw8 (hhi 72 (by decide)) (hhi 80 (by decide)) (hhi 88 (by decide))
-    (hhi 96 (by decide)) (hhi 104 (by decide)) rfl rfl
+    ((hlo 0 (d_true rfl)).trans e0) ((hlo 8 (d_true rfl)).trans e1)
+    ((hlo 16 (d_true rfl)).trans e2) ((hlo 24 (d_true rfl)).trans e3)
+    ((hlo 32 (d_true rfl)).trans e4) ((hlo 40 (d_true rfl)).trans e5)
+    ((hlo 48 (d_true rfl)).trans e6) ((hlo 56 (d_true rfl)).trans e7)
+    hw8 (hhi 72 (d_true rfl)) (hhi 80 (d_true rfl)) (hhi 88 (d_true rfl))
+    (hhi 96 (d_true rfl)) (hhi 104 (d_true rfl)) rfl rfl
 
 /-- Rolling-schedule block window after `k` steps of `schedStep`. -/
 @[expose] public def blockAt (blk : Block512) : Nat → Block512
@@ -1250,24 +1237,21 @@ public theorem blockAt_add (blk : Block512) (a b : Nat) :
 
 public theorem blockAt_lt16_w0 {t : Nat} (ht : t < 16) (blk : Block512) :
     (blockAt blk t).w0 = blk.get t := by
-  match t with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
-  | _ + 16 => omega
+  rcases t with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first | rfl | exact absurd ht (Nat.not_lt.mpr (Nat.le_add_left 16 n))
 
 public theorem blockAt_16_w0 (b : Block512) : (blockAt b 16).w0 = schedNext b := by
   cases b; rfl
 
 public theorem blockAt_ge16_w0 {t : Nat} (ht : 16 ≤ t) (blk : Block512) :
     (blockAt blk t).w0 = schedNext (blockAt blk (t - 16)) := by
-  have hsplit : t = 16 + (t - 16) := by omega
-  conv => lhs; rw [hsplit]
+  conv => lhs; rw [(Nat.add_sub_of_le ht).symm]
   rw [blockAt_add, blockAt_16_w0]
 
 public theorem schedStep_get_lt15 (b : Block512) {k : Nat} (hk : k < 15) :
     (schedStep b).get k = b.get (k + 1) := by
-  match k with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 => rfl
-  | _ + 15 => omega
+  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first | rfl | exact absurd hk (Nat.not_lt.mpr (Nat.le_add_left 15 n))
 
 public theorem schedStep_get_15 (b : Block512) :
     (schedStep b).get 15 = schedNext b := by
@@ -1275,9 +1259,8 @@ public theorem schedStep_get_15 (b : Block512) :
 
 public theorem block512_ofBytesBE_get (bs : List UInt8) (off i : Nat) (hi : i < 16) :
     (Block512.ofBytesBE bs off).get i = readU64BE bs (off + 8 * i) := by
-  match i with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
-  | _ + 16 => omega
+  rcases i with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first | rfl | exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 16 n))
 
 public theorem state512_toBytesBE_eq_flatMap (s : State512) :
     s.toBytesBE = List.flatMap u64ToBytesBE s.toList := by
@@ -1288,97 +1271,12 @@ public theorem sha512_length (msg : List UInt8) : (sha512 msg).length = 64 := by
   simp [sha512, State512.toBytesBE_length]
 
 public theorem replicate_add (a b : Nat) (x : UInt8) :
-    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
-  induction a with
-  | zero => simp
-  | succ a ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
-
-private theorem getD_append_right_of_le {α : Type _} (xs ys : List α) (i : Nat) (d : α)
-    (hi : xs.length ≤ i) :
-    (xs ++ ys).getD i d = ys.getD (i - xs.length) d := by
-  simp [List.getD, List.getElem?_append_right hi]
-
-private theorem getD_append_left_of_lt {α : Type _} (xs ys : List α) (i : Nat) (d : α)
-    (hi : i < xs.length) :
-    (xs ++ ys).getD i d = xs.getD i d := by
-  simp [List.getD, List.getElem?_append_left hi]
-
-private theorem getD_paddedBlock (tail : List UInt8) (ht : tail.length < 128)
-    (k : Nat) (hk : k < 128) :
-    getPaddedByte tail 128 k =
-      (tail ++ [0x80] ++ List.replicate (127 - tail.length) 0).getD k 0 := by
-  have h1 : (tail ++ [0x80]).length = tail.length + 1 := by simp
-  by_cases hlt : k < tail.length
-  · have hlt2 : k < (tail ++ [0x80]).length := by simp; omega
-    rw [getD_append_left_of_lt _ _ _ _ hlt2, getD_append_left_of_lt _ _ _ _ hlt]
-    simp [getPaddedByte, hlt, List.getD]
-  · by_cases heq : k = tail.length
-    · subst heq
-      rw [getD_append_left_of_lt _ _ _ _ (by simp),
-        getD_append_right_of_le _ _ _ _ (Nat.le_refl _)]
-      simp [getPaddedByte]
-    · have hgt : tail.length + 1 ≤ k := by omega
-      rw [getD_append_right_of_le _ _ _ _ (by rw [h1]; exact hgt)]
-      simp only [getPaddedByte, hlt, ↓reduceIte, heq]
-      have hrep : (List.replicate (127 - tail.length) (0 : UInt8))[k - (tail.length + 1)]? =
-          some 0 := by
-        have hsub : k - (tail.length + 1) < 127 - tail.length := by omega
-        simp [hsub]
-      rw [List.getD, h1, hrep]; rfl
+    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x :=
+  replicate_add_u8 a b x
 
 public theorem readU64BE_u64ToBytesBE (v : BitVec 64) :
-    readU64BE (u64ToBytesBE v) 0 = v := by
-  dsimp only [readU64BE, u64ToBytesBE]
-  simpa [List.getD] using bytesToU64BE_u64ToBytesBE v
-
-private theorem readU64BE_eq_of_getD (bs₁ bs₂ : List UInt8) (off : Nat)
-    (h : ∀ j < 8, bs₁.getD (off + j) 0 = bs₂.getD (off + j) 0) :
-    readU64BE bs₁ off = readU64BE bs₂ off := by
-  have h0 := h 0 (by decide); rw [Nat.add_zero] at h0
-  simp only [readU64BE]
-  rw [h0, h 1 (by decide), h 2 (by decide), h 3 (by decide),
-    h 4 (by decide), h 5 (by decide), h 6 (by decide), h 7 (by decide)]
-
-private theorem readU64BE_padded_lt112 (tail : List UInt8) (ht : tail.length < 112)
-    (hi lo : BitVec 64) {k : Nat} (hk : k < 14) :
-    let raw := (tail ++ [0x80] ++ List.replicate (111 - tail.length) 0) ++
-      u64ToBytesBE hi ++ u64ToBytesBE lo
-    readU64BE raw (8 * k) = packPaddedWord tail 128 (8 * k) := by
-  intro raw
-  let pfx := tail ++ [0x80] ++ List.replicate (111 - tail.length) 0
-  have hpfx : pfx.length = 112 := by simp [pfx]; omega
-  let pfxFull := tail ++ [0x80] ++ List.replicate (127 - tail.length) 0
-  have hraw : raw = pfx ++ (u64ToBytesBE hi ++ u64ToBytesBE lo) := by
-    simp [raw, pfx, List.append_assoc]
-  have hpfull : pfxFull = pfx ++ List.replicate 16 0 := by
-    simp only [pfxFull, pfx, List.append_assoc]; congr 2
-    rw [← replicate_add]; congr 1; omega
-  have hpack : ∀ j, j < 8 → pfxFull.getD (8 * k + j) 0 = getPaddedByte tail 128 (8 * k + j) :=
-    fun j hj => (getD_paddedBlock tail (by omega) (8 * k + j) (by omega)).symm
-  dsimp only [packPaddedWord]
-  apply (readU64BE_eq_of_getD raw pfxFull (8 * k) fun j hj => by
-    have hlt112 : 8 * k + j < 112 := by omega
-    rw [hraw, getD_append_left_of_lt pfx _ _ _ (by rw [hpfx]; exact hlt112),
-      hpfull, getD_append_left_of_lt pfx _ _ _ (by rw [hpfx]; exact hlt112)]).trans
-  have b0 := hpack 0 (by decide); rw [Nat.add_zero] at b0
-  dsimp only [readU64BE]
-  rw [b0, hpack 1 (by decide), hpack 2 (by decide), hpack 3 (by decide),
-    hpack 4 (by decide), hpack 5 (by decide), hpack 6 (by decide), hpack 7 (by decide)]
-  rfl
-
-private theorem readU64BE_padded_112 (bs : List UInt8) (hi lo : BitVec 64)
-    (hb : bs.length = 112) :
-    readU64BE (bs ++ u64ToBytesBE hi ++ u64ToBytesBE lo) 112 = hi ∧
-    readU64BE (bs ++ u64ToBytesBE hi ++ u64ToBytesBE lo) 120 = lo := by
-  have h120 : (bs ++ u64ToBytesBE hi).length = 120 := by simp [hb, u64ToBytesBE_length]
-  have hsplit : bs ++ u64ToBytesBE hi ++ u64ToBytesBE lo =
-      bs ++ (u64ToBytesBE hi ++ u64ToBytesBE lo) := List.append_assoc _ _ _
-  refine ⟨?_, ?_⟩
-  · rw [hsplit, show (112 : Nat) = bs.length + 0 by omega, readU64BE_append_right]
-    rw [readU64BE_append_left _ _ 0 (by simp [u64ToBytesBE_length])]
-    exact readU64BE_u64ToBytesBE hi
-  · rw [show (120 : Nat) = (bs ++ u64ToBytesBE hi).length + 0 by omega, readU64BE_append_right]
-    exact readU64BE_u64ToBytesBE lo
+    readU64BE (u64ToBytesBE v) 0 = v :=
+  readU64BE_u64ToBytesBE_exact v
 
 public theorem finalizeTail_bytes_short (tail : List UInt8) (ht : tail.length < 112)
     (hi lo : BitVec 64) :
@@ -1386,62 +1284,45 @@ public theorem finalizeTail_bytes_short (tail : List UInt8) (ht : tail.length < 
       u64ToBytesBE hi ++ u64ToBytesBE lo
     Block512.ofBytesBE raw = (packPaddedBlock tail 128).withBitLen hi lo := by
   intro raw
-  have hw := fun k (hk : k < 14) => readU64BE_padded_lt112 tail ht hi lo hk
-  have h12 := readU64BE_padded_112 (tail ++ [0x80] ++ List.replicate (111 - tail.length) 0)
-    hi lo (by simp; omega)
-  dsimp only [Block512.ofBytesBE, Block512.withBitLen, packPaddedBlock]
-  simp only [Nat.zero_add, Block512.mk.injEq]
-  exact ⟨hw 0 (by decide), hw 1 (by decide), hw 2 (by decide), hw 3 (by decide),
-    hw 4 (by decide), hw 5 (by decide), hw 6 (by decide), hw 7 (by decide),
-    hw 8 (by decide), hw 9 (by decide), hw 10 (by decide), hw 11 (by decide),
-    hw 12 (by decide), hw 13 (by decide), h12.1, h12.2⟩
+  let pre := tail ++ [0x80] ++ List.replicate (111 - tail.length) 0
+  have hsum : tail.length + 1 + (111 - tail.length) = 112 := by
+    rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ ht)]
+  have hpre : pre.length = 112 := by
+    simp only [pre, List.length_append, List.length_singleton, List.length_replicate, hsum]
+  have hraw : raw = pre ++ (u64ToBytesBE hi ++ u64ToBytesBE lo) := List.append_assoc _ _ _
+  have hp := readU64BE_u128_pair pre hi lo hpre
+  rw [hraw]
+  exact block512_ext_off14 (f := readU64BE (pre ++ (u64ToBytesBE hi ++ u64ToBytesBE lo)))
+    (g := packPaddedWord tail 0x80)
+    (fun off ho => readU64BE_padded_prefix tail _ (111 - tail.length) off (hsum.symm ▸ ho))
+    hp.1 hp.2
 
 public theorem finalizeTail_bytes_long (tail : List UInt8) (ht : tail.length < 128) :
     let raw := tail ++ [0x80] ++ List.replicate (127 - tail.length) 0
     Block512.ofBytesBE raw = packPaddedBlock tail 128 := by
   intro raw
-  have hw : ∀ k, k < 16 → readU64BE raw (8 * k) = packPaddedWord tail 128 (8 * k) := by
-    intro k hk
-    have hpack : ∀ j, j < 8 → raw.getD (8 * k + j) 0 = getPaddedByte tail 128 (8 * k + j) :=
-      fun j hj => (getD_paddedBlock tail ht (8 * k + j) (by omega)).symm
-    have b0 := hpack 0 (by decide); rw [Nat.add_zero] at b0
-    dsimp only [packPaddedWord, readU64BE]
-    rw [b0, hpack 1 (by decide), hpack 2 (by decide), hpack 3 (by decide),
-      hpack 4 (by decide), hpack 5 (by decide), hpack 6 (by decide), hpack 7 (by decide)]
-    rfl
-  dsimp only [Block512.ofBytesBE, packPaddedBlock]
-  simp only [Nat.zero_add, Block512.mk.injEq]
-  exact ⟨hw 0 (by decide), hw 1 (by decide), hw 2 (by decide), hw 3 (by decide),
-    hw 4 (by decide), hw 5 (by decide), hw 6 (by decide), hw 7 (by decide),
-    hw 8 (by decide), hw 9 (by decide), hw 10 (by decide), hw 11 (by decide),
-    hw 12 (by decide), hw 13 (by decide), hw 14 (by decide), hw 15 (by decide)⟩
+  have hsum : tail.length + 1 + (127 - tail.length) = 128 := by
+    rw [Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_lt_succ ht)]
+  rw [show raw = raw ++ [] from (List.append_nil raw).symm]
+  exact block512_ext_off16 (f := readU64BE (raw ++ [])) (g := packPaddedWord tail 0x80)
+    fun off ho => readU64BE_padded_prefix tail [] (127 - tail.length) off (hsum.symm ▸ ho)
 
 public theorem lenOnlyBlock_ofBytesBE (hi lo : BitVec 64) :
     let raw := List.replicate 112 0 ++ u64ToBytesBE hi ++ u64ToBytesBE lo
     Block512.ofBytesBE raw = lenOnlyBlock hi lo := by
   intro raw
-  have hz : ∀ k, k < 14 → readU64BE raw (8 * k) = 0#64 := by
-    intro k hk
-    have hraw : raw = List.replicate 112 0 ++ (u64ToBytesBE hi ++ u64ToBytesBE lo) :=
-      List.append_assoc _ _ _
-    have hb : ∀ j, j < 8 → raw.getD (8 * k + j) 0 = 0 := by
-      intro j hj
-      have hlt : 8 * k + j < 112 := by omega
-      rw [hraw, getD_append_left_of_lt (List.replicate 112 0) _ _ _ (by simp; omega)]
-      rw [List.getD, List.getElem?_replicate]
-      split <;> first | rfl | omega
-    have b0 := hb 0 (by decide); rw [Nat.add_zero] at b0
-    dsimp only [readU64BE]
-    rw [b0, hb 1 (by decide), hb 2 (by decide), hb 3 (by decide),
-      hb 4 (by decide), hb 5 (by decide), hb 6 (by decide), hb 7 (by decide)]
-    decide
-  have h12 := readU64BE_padded_112 (List.replicate 112 0) hi lo (by simp)
-  dsimp only [Block512.ofBytesBE, lenOnlyBlock]
-  simp only [Nat.zero_add, Block512.mk.injEq]
-  exact ⟨hz 0 (by decide), hz 1 (by decide), hz 2 (by decide), hz 3 (by decide),
-    hz 4 (by decide), hz 5 (by decide), hz 6 (by decide), hz 7 (by decide),
-    hz 8 (by decide), hz 9 (by decide), hz 10 (by decide), hz 11 (by decide),
-    hz 12 (by decide), hz 13 (by decide), h12.1, h12.2⟩
+  have hraw : raw = List.replicate 112 0 ++ (u64ToBytesBE hi ++ u64ToBytesBE lo) :=
+    List.append_assoc _ _ _
+  have hp := readU64BE_u128_pair (List.replicate 112 0) hi lo List.length_replicate
+  rw [hraw]
+  exact block512_ext_off14
+    (f := readU64BE (List.replicate 112 0 ++ (u64ToBytesBE hi ++ u64ToBytesBE lo)))
+    (g := fun _ => 0#64)
+    (fun off ho => by
+      rw [readU64BE_append_left (List.replicate 112 0) _ off
+        (by rw [List.length_replicate]; exact ho)]
+      exact readU64BE_replicate_zero 112 off ho)
+    hp.1 hp.2
 
 /-- RFC 5869 §2.2 `HKDF-Extract(salt, IKM) -> PRK` (64 bytes). -/
 @[expose] public def hkdfExtractSha512 (salt ikm : List UInt8) : List UInt8 :=
@@ -1458,8 +1339,7 @@ public theorem hkdfExtractSha512_eq_hmacSha512 (salt ikm : List UInt8) :
     have hnorm : hmacNormalizeKey (List.replicate 64 0) = hmacNormalizeKey [] := by
       simp [hmacNormalizeKey]
     simp only [List.isEmpty, ↓reduceIte, hmacSha512, hnorm]
-  | cons _ _ =>
-    rfl
+  | cons _ _ => rfl
 
 /-- Recursive accumulator for RFC 5869 §2.3 `HKDF-Expand`: generates `rem` blocks starting at
 counter `ctr` (`1..N`) from previous block `prevT`. -/
@@ -1494,22 +1374,8 @@ public theorem bv64_maj_xor (a b c : BitVec 64) : (a &&& b) ^^^ (c &&& (a ^^^ b)
 
 public theorem getLsbD_u8_lane64 (b : UInt8) (k i : Nat) (hi : i < 64) :
     (BitVec.ofNat 64 b.toNat <<< (8 * k)).getLsbD i =
-      if i / 8 = k then b.toBitVec.getLsbD (i % 8) else false := by
-  rw [BitVec.getLsbD_shiftLeft]
-  split <;> rename_i hdiv
-  · simp only [hi, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
-      decide_eq_false (by omega : ¬ i < 8 * k), Bool.not_false,
-      decide_eq_true (by omega : i - 8 * k < 64), Bool.true_and]
-    change b.toNat.testBit (i - 8 * k) = b.toBitVec.toNat.testBit (i % 8)
-    rw [UInt8.toNat_toBitVec]; congr 1; omega
-  · by_cases hge : 8 * k ≤ i
-    · have hpow : 2 ^ 8 ≤ 2 ^ (i - 8 * k) := Nat.pow_le_pow_right (by decide) (by omega)
-      have hlt2 : b.toNat < 2 ^ (i - 8 * k) := Nat.lt_of_lt_of_le b.toBitVec.isLt hpow
-      simp only [hi, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
-        decide_eq_false (by omega : ¬ i < 8 * k), Bool.not_false,
-        decide_eq_true (by omega : i - 8 * k < 64), Nat.testBit_lt_two_pow hlt2, Bool.and_false]
-    · simp only [hi, decide_true, Bool.true_and,
-        decide_eq_true (by omega : i < 8 * k), Bool.not_true, Bool.false_and]
+      if i / 8 = k then b.toBitVec.getLsbD (i % 8) else false :=
+  getLsbD_u8_lane64_aux b k i hi
 
 public theorem bv64_toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -1526,11 +1392,9 @@ public theorem bv64_ult_iff {i : Nat} {c : BitVec 64} (hi : i < 2 ^ 64) :
 
 public theorem bv64_ult_const {x : BitVec 64} {c : Nat} (hc : c < 2 ^ 64) :
     (x.ult (BitVec.ofNat 64 c) = true → x.toNat < c) ∧
-      (x.ult (BitVec.ofNat 64 c) = false → c ≤ x.toNat) :=
-  ⟨fun h => by simpa [BitVec.ult, bv64_toNat_ofNat_lt hc, decide_eq_true_eq] using h, fun h => by
-    have hnot : ¬ x.toNat < c := by
-      simpa [BitVec.ult, bv64_toNat_ofNat_lt hc, decide_eq_false_iff_not] using h
-    omega⟩
+      (x.ult (BitVec.ofNat 64 c) = false → c ≤ x.toNat) := by
+  dsimp only [BitVec.ult]; rw [bv64_toNat_ofNat_lt hc]
+  exact ⟨of_decide_eq_true, fun h => Nat.le_of_not_lt (of_decide_eq_false h)⟩
 
 public theorem storeLE_zero_eq_rep8 :
     [{ toBitVec := BitVec.setWidth 8 (0#64) },
@@ -1554,14 +1418,17 @@ public theorem getLsbD_packLE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (i : Nat) (hi : 
       | 4 => b4.toBitVec.getLsbD (i % 8) | 5 => b5.toBitVec.getLsbD (i % 8)
       | 6 => b6.toBitVec.getLsbD (i % 8) | _ => b7.toBitVec.getLsbD (i % 8) := by
   simp only [BitVec.getLsbD_or]
-  have l0 := getLsbD_u8_lane64 b0 0 i hi; have l1 := getLsbD_u8_lane64 b1 1 i hi
-  have l2 := getLsbD_u8_lane64 b2 2 i hi; have l3 := getLsbD_u8_lane64 b3 3 i hi
-  have l4 := getLsbD_u8_lane64 b4 4 i hi; have l5 := getLsbD_u8_lane64 b5 5 i hi
-  have l6 := getLsbD_u8_lane64 b6 6 i hi; have l7 := getLsbD_u8_lane64 b7 7 i hi
+  have l0 := getLsbD_u8_lane64_aux b0 0 i hi
   simp only [Nat.mul_zero, BitVec.shiftLeft_zero] at l0
-  simp only [Nat.reduceMul] at l1 l2 l3 l4 l5 l6 l7
-  rw [l0, l1, l2, l3, l4, l5, l6, l7]
-  match hq : i / 8 with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp | _ + 8 => omega
+  rw [l0, getLsbD_u8_lane64_aux b1 1 i hi, getLsbD_u8_lane64_aux b2 2 i hi,
+    getLsbD_u8_lane64_aux b3 3 i hi, getLsbD_u8_lane64_aux b4 4 i hi,
+    getLsbD_u8_lane64_aux b5 5 i hi, getLsbD_u8_lane64_aux b6 6 i hi,
+    getLsbD_u8_lane64_aux b7 7 i hi]
+  rcases hq : i / 8 with _ | _ | _ | _ | _ | _ | _ | _ | n
+  all_goals first
+    | (simp only [Nat.reduceEqDiff, ↓reduceIte, Bool.or_false, Bool.false_or]; done)
+    | (have hq8 : i / 8 < 8 := Nat.div_lt_of_lt_mul hi; rw [hq] at hq8
+       exact absurd hq8 (Nat.not_lt.mpr (Nat.le_add_left 8 n)))
 
 /-- Pack 8 identical copies of byte `pad` into a `BitVec 64`. -/
 @[expose] public def repByteWord64 (pad : UInt8) : BitVec 64 :=
@@ -1582,7 +1449,7 @@ private theorem repByteWord64_eq_packLE (pad : UInt8) :
 private theorem getLsbD_repByteWord64 (pad : UInt8) (i : Nat) (hi : i < 64) :
     (repByteWord64 pad).getLsbD i = pad.toBitVec.getLsbD (i % 8) := by
   rw [repByteWord64_eq_packLE, getLsbD_packLE _ _ _ _ _ _ _ _ i hi]
-  match hq : i / 8 with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp | _ + 8 => omega
+  rcases i / 8 with _ | _ | _ | _ | _ | _ | _ | _ <;> rfl
 
 public theorem storeLE_xor_repByte (b0 b1 b2 b3 b4 b5 b6 b7 pad : UInt8) :
     let w := BitVec.ofNat 64 b0.toNat ||| BitVec.ofNat 64 b1.toNat <<< 8 |||
@@ -1597,62 +1464,67 @@ public theorem storeLE_xor_repByte (b0 b1 b2 b3 b4 b5 b6 b7 pad : UInt8) :
       [b0 ^^^ pad, b1 ^^^ pad, b2 ^^^ pad, b3 ^^^ pad,
        b4 ^^^ pad, b5 ^^^ pad, b6 ^^^ pad, b7 ^^^ pad] := by
   intro w x
-  have hlane : ∀ k (_ : k < 8) (tgt : UInt8),
-      (∀ j < 8, w.getLsbD (8 * k + j) = tgt.toBitVec.getLsbD j) →
+  have hl : ∀ k (hk : k < 8) (tgt : UInt8),
+      [b0, b1, b2, b3, b4, b5, b6, b7].getD k 0 = tgt →
       ({ toBitVec := BitVec.setWidth 8 (x >>> (8 * k)) } : UInt8) = tgt ^^^ pad := by
-    intro k _ tgt hw; apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro j hj
+    intro k hk tgt ht
+    apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro j hj
     simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and,
       BitVec.getLsbD_ushiftRight, UInt8.toBitVec_xor, BitVec.getLsbD_xor, x]
-    rw [hw j hj, getLsbD_repByteWord64 pad (8 * k + j) (by omega),
-      show (8 * k + j) % 8 = j by omega]
-  have hl : ∀ k (hk : k < 8) (tgt : UInt8),
-      (match k with
-       | 0 => tgt = b0 | 1 => tgt = b1 | 2 => tgt = b2 | 3 => tgt = b3
-       | 4 => tgt = b4 | 5 => tgt = b5 | 6 => tgt = b6 | _ => tgt = b7) →
-      ({ toBitVec := BitVec.setWidth 8 (x >>> (8 * k)) } : UInt8) = tgt ^^^ pad := by
-    intro k hk tgt ht; refine hlane k hk tgt fun j hj => ?_
-    rw [getLsbD_packLE _ _ _ _ _ _ _ _ _ (by omega), show (8 * k + j) / 8 = k by omega,
-      show (8 * k + j) % 8 = j by omega]
-    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (subst ht; rfl)
+    rw [getLsbD_packLE _ _ _ _ _ _ _ _ _ (n_mul8_add_lt hk hj),
+      getLsbD_repByteWord64 pad _ (n_mul8_add_lt hk hj),
+      n_mul8_add_div hj, n_mul8_add_mod hj]
+    rcases k with _ | _ | _ | _ | _ | _ | _ | _ | n
+    all_goals first
+      | (subst ht; rfl)
+      | exact absurd hk (Nat.not_lt.mpr (Nat.le_add_left 8 n))
   simp only [List.cons.injEq, and_true]
-  exact ⟨by simpa using hl 0 (by decide) b0 rfl, by simpa using hl 1 (by decide) b1 rfl,
-    by simpa using hl 2 (by decide) b2 rfl, by simpa using hl 3 (by decide) b3 rfl,
-    by simpa using hl 4 (by decide) b4 rfl, by simpa using hl 5 (by decide) b5 rfl,
-    by simpa using hl 6 (by decide) b6 rfl, by simpa using hl 7 (by decide) b7 rfl⟩
+  exact ⟨by simpa only [Nat.mul_zero, BitVec.ushiftRight_zero] using hl 0 (d_true rfl) b0 rfl,
+    hl 1 (d_true rfl) b1 rfl, hl 2 (d_true rfl) b2 rfl, hl 3 (d_true rfl) b3 rfl,
+    hl 4 (d_true rfl) b4 rfl, hl 5 (d_true rfl) b5 rfl, hl 6 (d_true rfl) b6 rfl,
+    hl 7 (d_true rfl) b7 rfl⟩
 
 public theorem list_chunk8_replace (pfx mid suf : List UInt8) (n : Nat) (hp : pfx.length = n) :
     (pfx ++ suf).take n ++ mid ++ (pfx ++ suf).drop (n + 8) = pfx ++ mid ++ suf.drop 8 := by
-  rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega), List.drop_append]
+  rw [List.take_append_of_le_length (hp ▸ Nat.le_refl n),
+    List.take_of_length_le (hp ▸ Nat.le_refl n), List.drop_append]
   have hdrop : pfx.drop (n + 8) = [] :=
-    List.drop_eq_nil_of_le (by rw [hp]; exact Nat.le_add_right n 8)
-  simp only [hp, hdrop, List.nil_append, show n + 8 - n = 8 by omega]
+    List.drop_eq_nil_of_le (hp ▸ Nat.le_add_right n 8)
+  simp only [hp, hdrop, List.nil_append, Nat.add_sub_cancel_left]
 
 public theorem flatMap_u64ToBytesBE_length (ws : List (BitVec 64)) :
     (ws.flatMap u64ToBytesBE).length = 8 * ws.length := by
   induction ws with
   | nil => rfl
-  | cons _ _ ih => simp [List.flatMap_cons, u64ToBytesBE_length, ih]; omega
+  | cons _ _ ih =>
+    simp only [List.flatMap_cons, List.length_append, List.length_cons, u64ToBytesBE_length, ih]
+    rw [Nat.mul_succ, Nat.add_comm]
 
 public theorem list_copy_prefix_step (dbs sbs : List UInt8) (i : Nat)
     (hi_s : i < sbs.length) (hi_d : i < dbs.length) :
     (sbs.take i ++ dbs.drop i).set i sbs[i] = sbs.take (i + 1) ++ dbs.drop (i + 1) := by
   have htake : (sbs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi_s)
+  have htake1 : (sbs.take (i + 1)).length = i + 1 :=
+    List.length_take_of_le (Nat.succ_le_of_lt hi_s)
   apply List.ext_getElem?; intro k; by_cases hlt : k < i
-  · rw [List.getElem?_set_ne (by omega : i ≠ k),
-      List.getElem?_append_left (by rw [htake]; exact hlt),
-      List.getElem?_append_left (by simp [List.length_take]; omega),
-      List.getElem?_take_of_lt hlt, List.getElem?_take_of_lt (by omega : k < i + 1)]
+  · rw [List.getElem?_set_ne (Nat.ne_of_gt hlt),
+      List.getElem?_append_left (htake.symm ▸ hlt),
+      List.getElem?_append_left (htake1.symm ▸ Nat.lt_succ_of_lt hlt),
+      List.getElem?_take_of_lt hlt, List.getElem?_take_of_lt (Nat.lt_succ_of_lt hlt)]
   · by_cases heq : k = i
-    · rw [heq, List.getElem?_set_self (by simp [htake, List.length_drop]; omega),
-        List.getElem?_append_left (by simp [List.length_take]; omega),
+    · have hlen : i < (sbs.take i ++ dbs.drop i).length := by
+        rw [List.length_append, htake, List.length_drop]
+        exact Nat.lt_add_of_pos_right (Nat.sub_pos_of_lt hi_d)
+      rw [heq, List.getElem?_set_self hlen,
+        List.getElem?_append_left (htake1.symm ▸ Nat.lt_succ_self i),
         List.getElem?_take_of_lt (Nat.lt_succ_self i), List.getElem?_eq_getElem hi_s]
-    · have hgt : i < k := by omega
-      rw [List.getElem?_set_ne (by omega : i ≠ k),
-        List.getElem?_append_right (by rw [htake]; exact Nat.le_of_lt hgt),
-        List.getElem?_append_right (by simp [List.length_take]; omega)]
-      simp only [htake, List.length_take_of_le (by omega : i + 1 ≤ sbs.length), List.getElem?_drop]
-      congr 1; omega
+    · have hgt : i < k := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm heq)
+      have hge1 : i + 1 ≤ k := Nat.succ_le_of_lt hgt
+      rw [List.getElem?_set_ne (Nat.ne_of_lt hgt),
+        List.getElem?_append_right (htake.symm ▸ Nat.le_of_lt hgt),
+        List.getElem?_append_right (htake1.symm ▸ hge1)]
+      simp only [htake, htake1, List.getElem?_drop]
+      rw [Nat.add_sub_of_le (Nat.le_of_lt hgt), Nat.add_sub_of_le hge1]
 
 public theorem list_xorPad_prefix_step (dbs sbs : List UInt8) (pad : UInt8) (i : Nat)
     (hs : sbs.length = 128) (hi : i < 16) :
@@ -1660,12 +1532,14 @@ public theorem list_xorPad_prefix_step (dbs sbs : List UInt8) (pad : UInt8) (i :
       ((sbs.drop (8 * i)).take 8).map (· ^^^ pad) ++
       ((sbs.take (8 * i)).map (· ^^^ pad) ++ dbs.drop (8 * i)).drop (8 * i + 8) =
     (sbs.take (8 * (i + 1))).map (· ^^^ pad) ++ dbs.drop (8 * (i + 1)) := by
-  have hp : ((sbs.take (8 * i)).map (· ^^^ pad)).length = 8 * i := by simp [List.length_take]; omega
+  have hle : 8 * i ≤ sbs.length :=
+    hs.symm ▸ Nat.mul_le_mul_left 8 (Nat.le_of_lt hi)
+  have hp : ((sbs.take (8 * i)).map (· ^^^ pad)).length = 8 * i := by
+    rw [List.length_map, List.length_take_of_le hle]
   rw [list_chunk8_replace _ _ _ _ hp]
   have htake_add : sbs.take (8 * (i + 1)) = sbs.take (8 * i) ++ (sbs.drop (8 * i)).take 8 := by
-    rw [show (8 * (i + 1) : Nat) = 8 * i + 8 by omega, List.take_add]
-  simp only [htake_add, List.map_append, List.drop_drop, List.append_assoc,
-    show 8 * i + 8 = 8 * (i + 1) by omega]
+    rw [Nat.mul_succ, List.take_add]
+  rw [htake_add, List.map_append, List.drop_drop, Nat.mul_succ]
 
 public theorem list_storeBe_step (outBs : List UInt8) (s : State512) (i : Nat) (hi : i < 8) :
     ((s.toList.take i).flatMap u64ToBytesBE ++ outBs.drop (8 * i)).take (8 * i) ++
@@ -1674,12 +1548,12 @@ public theorem list_storeBe_step (outBs : List UInt8) (s : State512) (i : Nat) (
     (s.toList.take (i + 1)).flatMap u64ToBytesBE ++ outBs.drop (8 * (i + 1)) := by
   have hsl : s.toList.length = 8 := by cases s; rfl
   have hp : ((s.toList.take i).flatMap u64ToBytesBE).length = 8 * i := by
-    rw [flatMap_u64ToBytesBE_length, List.length_take]; omega
+    rw [flatMap_u64ToBytesBE_length, List.length_take_of_le (hsl.symm ▸ Nat.le_of_lt hi)]
   rw [list_chunk8_replace _ _ _ _ hp]
   have ht : s.toList.take (i + 1) = s.toList.take i ++ [s.toList[i]] :=
-    List.take_succ_eq_append_getElem (by omega)
+    List.take_succ_eq_append_getElem (hsl.symm ▸ hi)
   rw [ht, List.flatMap_append, List.flatMap_singleton, List.drop_drop]
-  simp only [show (8 * i + 8 : Nat) = 8 * (i + 1) by omega, List.append_assoc]
+  simp only [Nat.mul_succ, List.append_assoc]
 
 @[expose] public def rollingState (s : State512) (blk : Block512) : Nat → State512
   | 0 => s
@@ -1690,7 +1564,9 @@ public theorem rollingState_eq_rounds (s : State512) (blk : Block512) :
       sha512RoundsRolling 80 0 s blk
   | 0, _ => rfl
   | t + 1, ht => by
-    rw [← rollingState_eq_rounds s blk t (by omega), show 80 - t = (80 - (t + 1)) + 1 by omega]; rfl
+    have hsub : 80 - t = (80 - (t + 1)) + 1 := by
+      rw [Nat.sub_succ', Nat.sub_add_cancel (Nat.sub_pos_of_lt (Nat.lt_of_succ_le ht))]
+    rw [← rollingState_eq_rounds s blk t (Nat.le_of_succ_le ht), hsub]; rfl
 
 public theorem rollingState_80 (s : State512) (blk : Block512) :
     rollingState s blk 80 = sha512RoundsRolling 80 0 s blk :=
@@ -1705,7 +1581,7 @@ public theorem schedNext_eq (b : Block512) :
 public theorem bv64_and15_mod (i : Nat) (hi : i < 2 ^ 64) :
     ((BitVec.ofNat 64 i &&& (15 : BitVec 64)).toNat) = i % 16 := by
   rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi,
-    show (15 : BitVec 64).toNat = 2 ^ 4 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+    show (15 : BitVec 64).toNat = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
 
 public theorem bv64_ring_addr (wptr : BitVec 64) {i k : Nat} (hik : i + k < 2 ^ 64) :
     wptr + BitVec.ofNat 64 (8 * ((BitVec.ofNat 64 i + BitVec.ofNat 64 k) &&&
@@ -1715,26 +1591,19 @@ public theorem bv64_ring_addr (wptr : BitVec 64) {i k : Nat} (hik : i + k < 2 ^ 
   rw [hadd, bv64_and15_mod (i + k) hik]
 
 public theorem block512_slice_eq (bs : List UInt8) (off : Nat) (h : off + 128 ≤ bs.length) :
-    Block512.ofBytesBE ((bs.drop off).take 128) = Block512.ofBytesBE bs off := by
-  have hw : ∀ k < 16, readU64BE ((bs.drop off).take 128) (8 * k) = readU64BE bs (off + 8 * k) := by
-    intro k hk
-    have hb : ∀ j < 8,
-        ((bs.drop off).take 128).getD (8 * k + j) 0 = bs.getD (off + 8 * k + j) 0 := by
-      intro j hj
-      have h1 : 8 * k + j < ((bs.drop off).take 128).length := by
-        simp [List.length_take, List.length_drop]; omega
+    Block512.ofBytesBE ((bs.drop off).take 128) = Block512.ofBytesBE bs off :=
+  block512_ext_off16 (f := readU64BE ((bs.drop off).take 128))
+    (g := fun d => readU64BE bs (off + d)) fun d hd =>
+    readU64BE_congr _ (fun k => bs.getD (off + k) 0) d fun j hj => by
+      have hdj : d + j < 128 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj d) hd
+      have h1 : d + j < ((bs.drop off).take 128).length := by
+        rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' h)]
+        exact hdj
+      have h2 : off + (d + j) < bs.length :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hdj off) h
       dsimp only [List.getD]
-      rw [List.getElem?_eq_getElem h1,
-        List.getElem?_eq_getElem (by omega : off + 8 * k + j < bs.length)]
-      simp only [Option.getD_some, List.getElem_take, List.getElem_drop]; congr 1; omega
-    have hb0 := hb 0 (by decide); simp only [Nat.add_zero] at hb0; dsimp only [readU64BE]
-    rw [hb0, hb 1 (by decide), hb 2 (by decide), hb 3 (by decide), hb 4 (by decide),
-      hb 5 (by decide), hb 6 (by decide), hb 7 (by decide)]
-  have hw0 := hw 0 (by decide); simp only [Nat.mul_zero] at hw0; dsimp only [Block512.ofBytesBE]
-  simp only [hw0, hw 1 (by decide), hw 2 (by decide), hw 3 (by decide), hw 4 (by decide),
-    hw 5 (by decide), hw 6 (by decide), hw 7 (by decide), hw 8 (by decide), hw 9 (by decide),
-    hw 10 (by decide), hw 11 (by decide), hw 12 (by decide), hw 13 (by decide),
-    hw 14 (by decide), hw 15 (by decide)]
+      rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2,
+        Option.getD_some, Option.getD_some, List.getElem_take, List.getElem_drop]
 
 @[expose] public def blocksState (s : State512) (bs : List UInt8) : Nat → State512
   | 0 => s | i + 1 => sha512Compress (blocksState s bs i) (Block512.ofBytesBE bs (128 * i))
@@ -1745,7 +1614,7 @@ public theorem sha512CompressBlocks_eq_blocksState :
         sha512CompressBlocks rem (blocksState s bs i) bs (128 * i)
   | rem, 0, _, _ => by simp [blocksState]
   | rem, i + 1, s, bs => by
-    rw [show i + 1 + rem = i + (rem + 1) by omega,
+    rw [Nat.add_right_comm i 1 rem, Nat.add_assoc i rem 1,
       sha512CompressBlocks_eq_blocksState (rem + 1) i s bs]
     rfl
 
@@ -1757,16 +1626,19 @@ public theorem bv64_ushiftRight61_eq (x : BitVec 64) :
     (x >>> 61 : BitVec 64) = BitVec.ofNat 64 (8 * x.toNat / 2 ^ 64) := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat]
-  have hx : x.toNat < 2 ^ 64 := x.isLt
-  rw [show x.toNat / 2 ^ 61 = 8 * x.toNat / 2 ^ 64 by omega, Nat.mod_eq_of_lt (by omega)]
+  have hdiv : 8 * x.toNat / 2 ^ 64 = x.toNat / 2 ^ 61 :=
+    Nat.mul_div_mul_left x.toNat (2 ^ 61) (d_true rfl)
+  rw [hdiv, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt)]
 
 public theorem tail_zero_copy_0x80 (tail : List UInt8) (ht : tail.length < 128) :
     (tail ++ (List.replicate 128 (0 : UInt8)).drop tail.length).set
         tail.length { toBitVec := 128 } =
       tail ++ [0x80] ++ List.replicate (127 - tail.length) 0 := by
+  have hsub : 128 - tail.length = (127 - tail.length) + 1 :=
+    Nat.sub_add_comm (m := 1) (Nat.le_of_lt_succ ht)
   have hd : (List.replicate 128 (0 : UInt8)).drop tail.length =
       0 :: List.replicate (127 - tail.length) 0 := by
-    rw [List.drop_replicate, show 128 - tail.length = (127 - tail.length) + 1 by omega]; rfl
+    rw [List.drop_replicate, hsub]; rfl
   rw [hd]; simp [List.set_append_right]
 
 public theorem store112_120_step (pfx sfx : List UInt8) (hp : pfx.length = 112)
@@ -1776,14 +1648,16 @@ public theorem store112_120_step (pfx sfx : List UInt8) (hp : pfx.length = 112)
   intro b0 b1
   have hb0_t : b0.take 112 = pfx := by
     dsimp only [b0]
-    rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    rw [List.take_append_of_le_length (hp ▸ Nat.le_refl 112),
+      List.take_of_length_le (hp ▸ Nat.le_refl 112)]
   have hb0_d : b0.drop 120 = sfx.drop 8 := by
-    dsimp only [b0]; rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append]
-    congr 1; omega
+    dsimp only [b0]
+    rw [List.drop_append, List.drop_of_length_le (hp ▸ d_true rfl), List.nil_append, hp]
   have hsd : (sfx.drop 8).length = 8 := by simp [hs]
   have hb1 : b1 = pfx ++ u64ToBytesBE hi ++ sfx.drop 8 := by dsimp only [b1]; rw [hb0_t, hb0_d]
   have hp2 : (pfx ++ u64ToBytesBE hi).length = 120 := by simp [hp, u64ToBytesBE_length]
-  rw [hb1, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
+  rw [hb1, List.take_append_of_le_length (hp2 ▸ Nat.le_refl 120),
+    List.take_of_length_le (hp2 ▸ Nat.le_refl 120),
     List.drop_of_length_le (by simp [hp, u64ToBytesBE_length, hsd]), List.append_nil]
 
 public theorem bv64_stream_split (x : BitVec 64) :
@@ -1791,10 +1665,12 @@ public theorem bv64_stream_split (x : BitVec 64) :
       (x &&& (127 : BitVec 64)).toNat = x.toNat % 128 ∧
       (x &&& ~~~(127 : BitVec 64)) = BitVec.ofNat 64 (128 * (x.toNat / 128)) := by
   refine ⟨by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow],
-    by rw [BitVec.toNat_and, show (127 : BitVec 64).toNat = 2 ^ 7 - 1 by decide,
+    by rw [BitVec.toNat_and, show (127 : BitVec 64).toNat = 2 ^ 7 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod], ?_⟩
   rw [show BitVec.ofNat 64 (128 * (x.toNat / 128)) = BitVec.ofNat 64 (x.toNat / 128) <<< 7 by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat, BitVec.toNat_shiftLeft]; omega]
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofNat, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt), Nat.mul_comm]]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true, Bool.true_and,
     BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
@@ -1802,16 +1678,16 @@ public theorem bv64_stream_split (x : BitVec 64) :
     decide_eq_true hi, Bool.true_and]
   by_cases hi7 : i < 7
   · have hlt : (127 : Nat).testBit i = true := by
-      rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6) with
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      rcases i with _ | _ | _ | _ | _ | _ | _ | n
+      all_goals first | rfl | exact absurd hi7 (Nat.not_lt.mpr (Nat.le_add_left 7 n))
     simp [hi7, hlt]
   · have hge7 : 7 ≤ i := Nat.le_of_not_lt hi7
     have hgt : (127 : Nat).testBit i = false := by
       rw [Nat.testBit_lt_two_pow]
-      exact Nat.lt_of_lt_of_le (by decide) (Nat.pow_le_pow_right (by decide) hge7)
+      exact Nat.lt_of_lt_of_le (d_true rfl) (Nat.pow_le_pow_right (d_true rfl) hge7)
     have hidiv : (x.toNat / 128).testBit (i - 7) = x.toNat.testBit i := by
-      rw [show (128 : Nat) = 2 ^ 7 by decide, Nat.testBit_div_two_pow, show i - 7 + 7 = i by omega]
-    simp [hi7, hgt, hidiv, show i - 7 < 64 by omega]; rfl
+      rw [show (128 : Nat) = 2 ^ 7 from rfl, Nat.testBit_div_two_pow, Nat.sub_add_cancel hge7]
+    simp [hi7, hgt, hidiv, Nat.lt_of_le_of_lt (Nat.sub_le i 7) hi]; rfl
 
 public theorem state512_toList_length (s : State512) : s.toList.length = 8 := by
   rcases s with ⟨_, _, _, _, _, _, _, _⟩; rfl
@@ -1836,10 +1712,9 @@ public theorem bv64_ring_mod16 (i : Nat) (k : BitVec 64) :
   apply BitVec.eq_of_toNat_eq; have h15 : (15 : BitVec 64).toNat = 2 ^ 4 - 1 := rfl
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_and, h15, Nat.and_two_pow_sub_one_eq_mod,
     BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_mod_of_dvd _ (by decide : 16 ∣ 2 ^ 64), Nat.add_mod _ _ 16,
-    Nat.mod_mod_of_dvd i (by decide : 16 ∣ 2 ^ 64), ← Nat.add_mod,
-    show BitVec.toNat (3 : BitVec 64) % 64 = 3 by decide, Nat.shiftLeft_eq]
-  have hlt := Nat.mod_lt (i + k.toNat) (by decide : 0 < 16); omega
+  rw [Nat.mod_mod_of_dvd _ (d_true rfl : 16 ∣ 2 ^ 64), Nat.add_mod _ _ 16,
+    Nat.mod_mod_of_dvd i (d_true rfl : 16 ∣ 2 ^ 64), ← Nat.add_mod,
+    show BitVec.toNat (3 : BitVec 64) % 64 = 3 from rfl, Nat.shiftLeft_eq, Nat.mul_comm _ (2 ^ 3)]
 
 public theorem bv64_ugt_const (klen : BitVec 64) {c : Nat} (hc : c < 2 ^ 64) :
     ((BitVec.ofNat 64 c).ult klen = true → c < klen.toNat) ∧

@@ -119,8 +119,8 @@ private theorem foldl_push8_size (xs : List UInt64) (acc : ByteArray) :
   induction xs generalizing acc with
   | nil => simp
   | cons w ws ih =>
-    simp only [List.foldl_cons, List.length_cons]
-    rw [ih]; simp [ByteArray.size_push]; omega
+    simp only [List.foldl_cons, List.length_cons]; rw [ih]; simp only [ByteArray.size_push]
+    rw [Nat.mul_succ, Nat.add_comm (8 * ws.length) 8, ← Nat.add_assoc]
 
 public theorem k512RodataDef_length : k512RodataDef.evalBytes.length = 640 := by
   have hsz := foldl_push8_size k512RodataVals ByteArray.empty
