@@ -1416,6 +1416,8 @@ public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq3
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Infer
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWitness
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
