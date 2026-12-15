@@ -203,7 +203,29 @@ theorem bsslTargetsBounded_flatten (targets : List Sym) (b : Nat)
     simp only [List.flatten_cons, bsslTargetsBounded, List.all_append, Bool.and_eq_true]
     exact ⟨h hd List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
 
+theorem bounds_le_of_all {bs : List (Sym × Nat)} {maxB : Nat}
+    (h : bs.all (fun q => Nat.ble q.2 maxB) = true) :
+    ∀ p ∈ bs, p.2 ≤ maxB :=
+  fun p hp => Nat.le_of_ble_eq_true (List.all_eq_true.mp h p hp)
+
+theorem compile_singleton_eq (I : Isa) (extIn : List (SigEntry × Nat))
+    (f : Fn) (h : I.Hints) (rc c : List I.Directive) (b : Nat) (ht : f.tables = [])
+    (hl : Rega.lowerFn I h f.ext f f.tables = .ok rc)
+    (hc : checkAndBoundExtGen I I.frame.raBytes [] 0 bsslDirectCtx.indBudget
+      extIn h f.ext f.tables = some b)
+    (hp : I.postPair rc = c) :
+    compileModuleGenDirectAux bsslDirectCtx I I.frame.raBytes extIn [] 0 [f] [h] =
+      .ok (c, [(f.name, b)]) := by
+  dsimp only [compileModuleGenDirectAux]
+  rw [ht] at hl hc ⊢
+  simp only [bsslDirectCtx, CompileCtx.roInd, checkTablesIn, List.isEmpty_nil, List.all_nil,
+    Bool.not_true, Bool.not_false, Bool.false_and, Bool.and_false, Bool.false_eq_true,
+    ↓reduceIte, List.append_nil] at hc ⊢
+  rw [hl, hc]; dsimp only; rw [hp]
+
 #assert_std3 aesGcm_split
 #assert_std3 bsslTargetsBounded_flatten
+#assert_std3 bounds_le_of_all
+#assert_std3 compile_singleton_eq
 
 end LeanQbeTest.T.BoringSslStages.CryptoCommon
