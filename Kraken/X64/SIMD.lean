@@ -31,6 +31,14 @@ inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
 @[simp, reducible] def LaneWidth.bits : LaneWidth → Nat
   | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64 | W128 => 128 | W256 => 256
 
+/-- A scalar width as a vector lane width. -/
+@[simp, reducible] def Width.toLaneWidth : Width → LaneWidth
+  | .W8 => .W8 | .W16 => .W16 | .W32 => .W32 | .W64 => .W64
+
+@[grind .] theorem Width.toLaneWidth_bits_lt (w : Width) (simdW : AvxWidth) :
+    w.toLaneWidth.bits < simdW.bits := by
+  cases w <;> cases simdW <;> decide
+
 /-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
 
 The lanes must be narrower than the vector: the other combinations have no values. -/
@@ -110,6 +118,12 @@ def BitVec.toBitVec32x4 (x : BitVec 128) : Lanes .W32 .W128 := x.toLanes .W32
 
 /-- The xmm register's value with the given four dwords, from the lowest up. -/
 def BitVec.ofBitVec32x4 (l : Lanes .W32 .W128) : BitVec 128 := l.toBitVec
+
+/-- The two 128-bit halves of a ymm register's value, the low one first. -/
+def BitVec.toBitVec128x2 (x : BitVec 256) : Lanes .W128 .W256 := x.toLanes .W128
+
+/-- The ymm register's value with the given two 128-bit halves, the low one first. -/
+def BitVec.ofBitVec128x2 (l : Lanes .W128 .W256) : BitVec 256 := l.toBitVec
 
 /-- The dword of `x` that the two-bit `selector` picks. -/
 def BitVec.selectDword (x : BitVec 128) (selector : BitVec 2) : BitVec 32 :=
@@ -191,3 +205,23 @@ def BitVec.permute2 {w : Nat} (c : Nat) (idx a b : BitVec w) : BitVec w :=
     let index := (idx.lane c j).toNat
     let table := if index &&& tableBit == 0 then a else b
     table.lane c (index &&& laneMask)
+
+/-- Lanes of `c` bits of `a` and `b` interleaved, within each 16-byte block: those of the block's low
+half, or of its high half if `high`. Each lane of `a` is followed by the same lane of `b`. -/
+def BitVec.unpack {w : Nat} (c : Nat) (high : Bool) (a b : BitVec w) : BitVec w :=
+  let half := 64 / c
+  BitVec.ofLanes w c fun i =>
+    let source := if i % 2 == 0 then a else b
+    source.lane c (2 * half * (i / (2 * half)) + (if high then half else 0) + i % (2 * half) / 2)
+
+/-- Each 128-bit half picked by four bits of `imm`, the low four for the low half.
+
+Bit 3 gives zero; otherwise the low two bits pick among the halves of `a`, then those of `b`. -/
+def BitVec.permute2Halves (a b : BitVec 256) (imm : BitVec 8) : BitVec 256 :=
+  let (a0, a1) := a.toBitVec128x2
+  let (b0, b1) := b.toBitVec128x2
+  let pick (control : BitVec 4) : BitVec 128 :=
+    if control.getLsbD 3 then 0#128
+    else match (control.extractLsb' 0 2).toNat with
+      | 0 => a0 | 1 => a1 | 2 => b0 | _ => b1
+  .ofBitVec128x2 (pick (imm.extractLsb' 0 4), pick (imm.extractLsb' 4 4))
