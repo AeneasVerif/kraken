@@ -28,10 +28,8 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
 open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open LeanQbe.T.LeanLCNF.Runtime.Ref
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
-open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
@@ -183,8 +181,7 @@ private noncomputable def mkDivCfg (ms : List (BitVec 64)) (hCfg : BnMetaCfg ms)
   have h0 : 2 * ss ≤ (nVars + 2) * ss := Nat.mul_le_mul_right ss (by omega)
   have h1 : (nVars + 2) * ss ≤ 4098 * 66 :=
     Nat.mul_le_mul (show nVars + 2 ≤ 4098 by omega) (show ss ≤ 66 by omega)
-  have hfstrLe : fstr ≤ 270470 := by
-    dsimp only [fstr, nVars, ss] at hfstr h1 ⊢; omega
+  have hfstrLe : fstr ≤ 270470 := by dsimp only [fstr, nVars, ss] at hfstr h1 ⊢; omega
   have h2 : maxFacts * fstr ≤ 4096 * 270470 := Nat.mul_le_mul hmf hfstrLe
   { nVars, nFacts := (ms.getD 1 0#64).toNat, maxFacts, maxLimbs, ss, fstr, cap
     astr := (ms.getD 9 0#64).toNat, tstr := cap + 2, hml1, hml64, hnv, hmf, hss, hfstr, hcap
@@ -297,12 +294,10 @@ public theorem bn_slice2_ex (facts ptr1 ptr2 : BitVec 64) (fs : List (BitVec 64)
   refine ⟨array64 facts ((fs.take off2).take off1) ⋆
     array64 (facts + BitVec.ofNat 64 (8 * (off1 + ss))) ((fs.take off2).drop (off1 + ss)) ⋆
     array64 (facts + BitVec.ofNat 64 (8 * (off2 + ss))) (fs.drop (off2 + ss)), ?_, fun sl2' h => ?_⟩
-  · funext m; apply propext; rw [hp1, hp2, array64_slice_out facts fs off2 ss h2,
-      array64_slice_out facts (fs.take off2) off1 ss ht1, heq]
-    exact ⟨fun h => by framecalc, fun h => by framecalc⟩
-  · funext m; apply propext; rw [hp1, hp2, ← array64_slice_in facts fs sl2' off2 ss h2 h,
-      array64_slice_out facts (fs.take off2) off1 ss ht1, heq]
-    exact ⟨fun h => by framecalc, fun h => by framecalc⟩
+  · rw [hp1, hp2, array64_slice_out facts fs off2 ss h2,
+      array64_slice_out facts (fs.take off2) off1 ss ht1, heq]; sep_perm!
+  · rw [hp1, hp2, ← array64_slice_in facts fs sl2' off2 ss h2 h,
+      array64_slice_out facts (fs.take off2) off1 ss ht1, heq]; sep_perm!
 public theorem bn_slice2_ne_ex (facts ptr1 ptr2 : BitVec 64) (fs : List (BitVec 64))
     (off1 off2 ss : Nat) (hdisj : off1 + ss ≤ off2 ∨ off2 + ss ≤ off1)
     (h1 : off1 + ss ≤ fs.length) (h2 : off2 + ss ≤ fs.length)
@@ -350,7 +345,7 @@ public theorem bn_tmp_rejoin6_ptrs (tmp capBv : BitVec 64)
   rw [p1, p2, p3, p4, p5] at hm
   exact ⟨a0 ++ a1 ++ a2 ++ a3 ++ a4 ++ a5,
     by simp only [List.length_append, h0, h1, h2, h3, h4, h5, htsL]; omega,
-    by rw [← bn_tmp_join6 tmp a0 a1 a2 a3 a4 a5 (cap + 2) h0 h1 h2 h3 h4 h5]; framecalc⟩
+    by rw [← bn_tmp_join6 tmp a0 a1 a2 a3 a4 a5 (cap + 2) h0 h1 h2 h3 h4 h5]; fperm! hm⟩
 public theorem bn_slot_slice_wf_dec (fs : List (BitVec 64)) (off maxLimbs ss : Nat)
     (hss : ss = maxLimbs + 2) (hb : off + ss ≤ fs.length) (hwf : sbnSlotWf fs off maxLimbs) :
     let sl := (fs.drop off).take ss
@@ -407,8 +402,7 @@ private theorem sbn_ceil_div_int_else (cNeg : BitVec 64) (cMag dVal qLen : Nat)
       (if b = 0#64 then Int.ofNat n else -Int.ofNat n) = signedInt (decide (b ≠ 0#64)) n := by
     intro b n; by_cases h : b = 0#64 <;> simp [signedInt, h]
   rw [hneg, hneg]
-  have hEl : decide (cNeg ≠ 0#64) = true ∨ cMag % dVal = 0 :=
-    hElse.imp (fun h1 => by simp [h1]) id
+  have hEl : decide (cNeg ≠ 0#64) = true ∨ cMag % dVal = 0 := hElse.imp (fun h1 => by simp [h1]) id
   rw [← signedInt_ceilDiv_else _ hdPos hEl]
   by_cases hq0 : qLen = 0
   · have h0 : cMag / dVal = 0 := by
@@ -428,10 +422,8 @@ public theorem sbn_slot_neg_xor1 (tXs : List (BitVec 64)) (maxLimbs : Nat)
   have h01 : tXs.getD 0 0#64 = 0#64 ∨ tXs.getD 0 0#64 = 1#64 :=
     hneg01.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
   let tXs' := tXs.set 0 (tXs.getD 0 0#64 ^^^ 1#64)
-  have h0 : tXs'.getD 0 0#64 = tXs.getD 0 0#64 ^^^ 1#64 :=
-    getD0_set_self tXs 0 _ (by omega)
-  have h1 : tXs'.getD 1 0#64 = tXs.getD 1 0#64 :=
-    getD0_set_ne tXs 0 1 _ (by decide)
+  have h0 : tXs'.getD 0 0#64 = tXs.getD 0 0#64 ^^^ 1#64 := getD0_set_self tXs 0 _ (by omega)
+  have h1 : tXs'.getD 1 0#64 = tXs.getD 1 0#64 := getD0_set_ne tXs 0 1 _ (by decide)
   have hdrop : tXs'.drop 2 = tXs.drop 2 := by
     cases tXs with
     | nil => simp only [List.length_nil] at hblen; omega

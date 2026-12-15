@@ -21,14 +21,10 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Src.Tseitin
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+open LeanQbe.T.Examples.Bitblast.Spec.Tseitin LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
 open scoped LeanQbe.T.C0Grind
 
@@ -60,14 +56,14 @@ public theorem bv_write_lit_wp (Γ : Env)
         apply wp_call_of_spec; apply hWriteDec
         try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
         refine ⟨_, by change p.toNat + dbs.length < 2 ^ 64; c0_grind,
-          by change (region p dbs.length ⋆ _) m; framecalc, fun m1 hm1 => ?_⟩
+          by change (region p dbs.length ⋆ _) m; fperm hm, fun m1 hm1 => ?_⟩
         try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm1 ⊢
       fsteps
       ftactic =>
-        try rw [h32] at *
         rw [hlen_dbs, show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ptr_add_ofNat, ← htot]
         apply hQ
-      framecalc
+        rw [bytes_append_split p dbs [asciiSpace] dbs.length rfl (by c0_grind), ← h32]
+        fperm!
   · have h0b : ((lit &&& 1#32) == 0#32) = false := beq_eq_false_iff_ne.mpr h0
     simp only [h0b, Bool.false_eq_true, ↓reduceIte] at hfit hm hQ
     have htot : ([asciiMinus] ++ dbs ++ [asciiSpace]).length = 1 + (dbs.length + 1) := by
@@ -80,17 +76,17 @@ public theorem bv_write_lit_wp (Γ : Env)
         apply wp_call_of_spec; apply hWriteDec
         try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
         refine ⟨_, by change (p + (1 : BitVec 64)).toNat + dbs.length < 2 ^ 64; c0_grind,
-          by change (region (p + (1 : BitVec 64)) dbs.length ⋆ _) _; framecalc,
+          by change (region (p + (1 : BitVec 64)) dbs.length ⋆ _) _; fperm!,
           fun m2 hm2 => ?_⟩
         try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm2 ⊢
       fsteps
       ftactic =>
-        try rw [h45] at *
-        try rw [h32] at *
         rw [hlen_dbs, show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl]
         repeat rw [ptr_add_ofNat]
         rw [← htot]
         apply hQ
-      framecalc
+        rw [List.append_assoc, bytes_append_split p [asciiMinus] _ 1 rfl (by c0_grind),
+          bytes_append_split _ dbs [asciiSpace] dbs.length rfl (by c0_grind), ← h45, ← h32]
+        fperm!
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

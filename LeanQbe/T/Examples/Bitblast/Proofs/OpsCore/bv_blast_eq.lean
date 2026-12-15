@@ -23,12 +23,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
 
@@ -241,7 +238,7 @@ public theorem bv_blast_eq_wp (Γ : Env)
                           refine ⟨st.hdr, st.g, st.aigW, st.htS,
                               array (t := i32) st.hdr.lits_ptr lits0 ⋆ R,
                               hinv.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
-                              by framecalc, ?_⟩
+                              by fperm hml, ?_⟩
                           intro eqb hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
                           dsimp only
                           sym =>
@@ -249,7 +246,7 @@ public theorem bv_blast_eq_wp (Γ : Env)
                             · tactic =>
                                 exact eq_oom_exit (k := 3) hlt (by decide) (hinv.2.1.trans hfr1)
                                   hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1
-                                  hc hok1 (by have _ := hfr1.lits_ptr; framecalc) hQ
+                                  hc hok1 (by rw [hfr1.lits_ptr]; fperm hm1) hQ
                             · ftactic =>
                                 have ho1 : hdr1.oom = 0#32 := hc; clear hc
                                 obtain ⟨heqb_lt, heqb_ev⟩ := hpost1 ho1
@@ -260,7 +257,7 @@ public theorem bv_blast_eq_wp (Γ : Env)
                                     array (t := i32) hdr1.lits_ptr lits0 ⋆ R, hinv1,
                                     fun _ => ⟨Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.1 hlen1,
                                       heqb_lt⟩,
-                                    by have _ := hfr1.lits_ptr; framecalc, ?_⟩
+                                    by rw [hfr1.lits_ptr]; fperm hm1, ?_⟩
                                 intro acc2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
                                   hpost2 hm2; dsimp only
                                 sym =>
@@ -274,7 +271,7 @@ public theorem bv_blast_eq_wp (Γ : Env)
                                           apply hok2 ho1
                                           · rw [← hgg1.1, hfr1.aig_cap]; c0_grind
                                           · c0_grind)
-                                        (by have _ := hfr2.lits_ptr; framecalc) hQ
+                                        (by rw [hfr2.lits_ptr]; fperm hm2) hQ
                                   · ftactic =>
                                       have ho2 : hdr2.oom = 0#32 := hc
                                       obtain ⟨hacc_lt, hacc_ev⟩ := hpost2 ho2

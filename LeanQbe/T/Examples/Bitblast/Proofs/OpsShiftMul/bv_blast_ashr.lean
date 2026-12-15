@@ -21,10 +21,8 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 /-- FrameCalc WP soundness proof for `bv_blast_ashr` against `bvBlastAshrSpec`. -/
 public theorem bv_blast_ashr_wp (Γ : Env)
@@ -40,7 +38,7 @@ public theorem bv_blast_ashr_wp (Γ : Env)
       sym =>
         fsteps
         ftactic =>
-          exact shiftVar_wrap_close (op := 21#32) (by decide) (fun _ _ => by simp [bvShiftSem])
-            ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› (by framecalc) hQ
+          exact shiftVar_wrap_close (op := 21#32) (by decide) (fun _ _ => rfl)
+            ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› (by fperm) hQ
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul

@@ -22,10 +22,8 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Aig
+open LeanQbe.T.Examples.Bitblast.Spec.OpsCore LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
@@ -82,7 +80,7 @@ public theorem bv_blast_extract_wp (Γ : Env)
             (fun _ => by simp [hdr'])
             (fun h0 hex _ => False.elim (hfail ⟨h0, (Bool.and_eq_true _ _ ▸ hex).1⟩))
             (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => ⟨rfl, rfl, rfl⟩)
-            (by framecalc))
+            (by fperm [BVHdrState.set_oom]))
     (fun J hJ => by
       sym =>
         fsteps_nogrp
@@ -107,8 +105,7 @@ public theorem bv_blast_extract_wp (Γ : Env)
                         obtain ⟨_, _, hroom'⟩ := hroom
                         let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + len }
                         have hm1' : (bvHdrMem h hdr1 ⋆
-                            array (t := i32) hdr1.lits_ptr litsPool ⋆ R) m1 :=
-                          by framecalc
+                            array (t := i32) hdr1.lits_ptr litsPool ⋆ R) m1 := by fperm hm1
                         clear hm1
                         sym =>
                           fsteps_nogrp
@@ -158,8 +155,7 @@ public theorem bv_blast_extract_wp (Γ : Env)
                                             array (t := i32) hdr1.lits_ptr xs' ⋆ R) ml')
                                         (fun _ ml' hm' => by
                                           dsimp only [Blocks.get_here]
-                                          obtain ⟨hj1, hinv'⟩ :=
-                                            extractLoopInv_step hinv hlt hi_o
+                                          obtain ⟨hj1, hinv'⟩ := extractLoopInv_step hinv hlt hi_o
                                           exact hrec (j + 1#32, xs') ml' (by rw [hj1]; c0_grind)
                                             hinv' hm')
                                         (fun Js1 hJs1 => by
@@ -217,20 +213,19 @@ public theorem bv_blast_extract_wp (Γ : Env)
                                                 sym =>
                                                   fsteps
                                                   ftactic =>
-                                                    subst_vars
-                                                    try simp only [Prod.snd]
-                                                    rw [ops_list_getElem_eq_getD xs 0#32
-                                                      (by rw [← hpos_v]; exact hia) rfl] at *
+                                                    rename_i m' pk hpk _ hm'
+                                                    rw [hpk, ops_list_getElem_eq_getD xs 0#32
+                                                      (by rw [← hpos_v]; exact hia) rfl] at hm'
                                                     have hidx_lt : a_off.toNat +
                                                         (start.toNat + j.toNat) <
                                                         hdr.lits_len.toNat := by c0_grind
-                                                    rw [hinv.2.2.1 _ hidx_lt] at *
+                                                    rw [hinv.2.2.1 _ hidx_lt] at hm'
                                                     have hget_vj : litsPool.getD
                                                         (a_off.toNat + (start.toNat + j.toNat))
                                                         0#32 = vj := by
                                                       simp [vj, hlt_aw]
-                                                    rw [hget_vj] at *
-                                                    framecalc
+                                                    rw [hget_vj] at hm'
+                                                    fperm hm'
                                             · ftactic =>
                                                 have hge_aw :
                                                     ¬ start.toNat + j.toNat < aw.toNat := by
@@ -255,12 +250,11 @@ public theorem bv_blast_extract_wp (Γ : Env)
                                                           hdr.lits_len.toNat + j.toNat := by
                                                       rw [BitVec.toNat_add,
                                                         Nat.mod_eq_of_lt hwrap_o]
-                                                    subst_vars
-                                                    try simp only [Prod.snd]
-                                                    have hveq : (0 : BitVec 32) = vj := by
+                                                    rename_i m' pk hpk _ hm'
+                                                    have hveq : (0#32 : BitVec 32) = vj := by
                                                       simp [vj, hge_aw]
-                                                    rw [ho_idx, hveq] at *
-                                                    framecalc)
+                                                    rw [hpk, hveq] at hm'
+                                                    fperm hm')
                                   · ftactic =>
                                       have hge : len.toNat ≤ j.toNat := by c0_grind
                                       have heq : j.toNat = len.toNat := by have := hinv.1; c0_grind
@@ -284,7 +278,7 @@ public theorem bv_blast_extract_wp (Γ : Env)
                               (fun hne => absurd h0 hne)
                               (fun _ _ hr => False.elim (hnroom ⟨h0, hs_cap, hr⟩))
                               (fun h0' => absurd h0' (by rw [hoom1]; decide))
-                              (fun _ => ⟨rfl, rfl, rfl⟩) (by framecalc))
+                              (fun _ => ⟨rfl, rfl, rfl⟩) (by fperm))
                     (fun J2 hJ2 => by
                       sym =>
                         fsteps
@@ -300,7 +294,7 @@ public theorem bv_blast_extract_wp (Γ : Env)
                               (fun hne => absurd h0 hne)
                               (fun _ hex _ => by rw [hne_ex] at hex; cases hex)
                               (fun h0' => False.elim (by simp [hdr'] at h0'))
-                              (fun _ => ⟨rfl, rfl, rfl⟩) (by framecalc)
+                              (fun _ => ⟨rfl, rfl, rfl⟩) (by fperm [BVHdrState.set_oom])
                         · ftactic =>
                             have hext : extractValidOk hdr a_off aw len = true := by
                               simp only [extractValidOk, hsok, Bool.true_and,

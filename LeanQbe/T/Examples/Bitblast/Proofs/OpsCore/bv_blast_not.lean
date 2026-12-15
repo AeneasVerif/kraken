@@ -22,10 +22,8 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Aig
+open LeanQbe.T.Examples.Bitblast.Spec.OpsCore LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
@@ -80,7 +78,7 @@ public theorem bv_blast_not_wp (Γ : Env)
           exact hQ 0xFFFFFFFF#32 hdr' litsPool _ hfr rfl rfl (fun _ _ => rfl)
             (fun _ => by simp [hdr']) (fun h0 hs _ => False.elim (hfail ⟨h0, hs⟩))
             (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => ⟨rfl, rfl, rfl⟩)
-            (by framecalc))
+            (by fperm [BVHdrState.set_oom]))
     (fun J hJ => by
       sym =>
         fsteps_nogrp
@@ -100,7 +98,7 @@ public theorem bv_blast_not_wp (Γ : Env)
                     obtain ⟨_, _, hroom'⟩ := hroom
                     let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
                     have hm1' : (bvHdrMem h hdr1 ⋆
-                        array (t := i32) hdr1.lits_ptr litsPool ⋆ R) m1 := by framecalc
+                        array (t := i32) hdr1.lits_ptr litsPool ⋆ R) m1 := by fperm hm1
                     clear hm1
                     sym =>
                       fsteps_nogrp
@@ -146,12 +144,11 @@ public theorem bv_blast_not_wp (Γ : Env)
                                         ftactic =>
                                           obtain ⟨hj1, hinv'⟩ :=
                                             notLoopInv_step hs_sum hinv hlt hi_o
-                                          subst_vars
-                                          try simp only [Prod.snd]
-                                          rw [ops_list_getElem_eq_getD xs 0#32 _ rfl] at *
+                                          rename_i m' pk hpk _ hm'
+                                          rw [hpk, ops_list_getElem_eq_getD xs 0#32 _ rfl] at hm'
                                           refine hrec (j + 1#32, _) _ (by rw [hj1]; c0_grind)
                                             hinv' ?_
-                                          framecalc
+                                          fperm hm'
                               · ftactic =>
                                   have hge : w.toNat ≤ j.toNat := by c0_grind
                                   have heq : j.toNat = w.toNat := by have := hinv.1; c0_grind
@@ -174,7 +171,7 @@ public theorem bv_blast_not_wp (Γ : Env)
                           (fun _ _ => rfl) (fun hne => absurd h0 hne)
                           (fun _ _ hr => False.elim (hnroom ⟨h0, hs_cap, hr⟩))
                           (fun h0' => absurd h0' (by rw [hoom1]; decide))
-                          (fun _ => ⟨rfl, rfl, rfl⟩) (by framecalc)
+                          (fun _ => ⟨rfl, rfl, rfl⟩) (by fperm)
               · ftactic => exact ⟨rfl, fun ⟨_, hs⟩ => by simp_all⟩)
 
 end LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

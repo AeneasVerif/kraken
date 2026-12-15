@@ -22,16 +22,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
-open LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Ref.Tseitin LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
 open scoped LeanQbe.T.C0Grind
@@ -85,11 +80,10 @@ private theorem wp_markIfInBounds {Q : Post []} {X : XPost} {Γ : Env}
     fsteps
     · ftactic =>
         have hlt : idx.toNat < ms.length := by rw [hms_l]; c0_grind
-        subst_vars
+        rename_i m' pk hpk _ hm'
         simp only [markSet, hlt, ↓reduceIte]
-        try rw [htb1] at *
-        try rw [bytes_set_slice_eq hlt] at *
-        framecalc
+        rw [hpk, htb1, bytes_set_slice_eq hlt] at hm'
+        fperm hm'
     · ftactic =>
         have hge : ¬ idx.toNat < ms.length := by rw [hms_l]; c0_grind
         simpa [markSet, hge] using hm
@@ -150,14 +144,11 @@ public theorem bv_coi_mark_wp (Γ : Env) :
             have hlt_rep : k < (List.replicate k (0 : UInt8) ++ ms0.drop k).length := by
               simp [hms0_l]; c0_grind
             have htb0 : Int.toBytes 1 (0#8 : BitVec 8).toInt = [0] := rfl
-            have h1_32 : (1 : BitVec 32).toNat = 1 := rfl
-            subst_vars
-            try rw [hk_mod] at *
-            try rw [h1_32] at *
-            try rw [htb0] at *
-            try rw [bytes_set_slice_eq hlt_rep] at *
-            try rw [list_set_replicate_drop_zero ms0 k hlt_ms] at *
-            exact ⟨by c0_grind, by framecalc⟩
+            rename_i m' pk hpk _ hm'
+            rw [hpk, htb0, bytes_set_slice_eq hlt_rep,
+              list_set_replicate_drop_zero ms0 k hlt_ms] at hm'
+            exact ⟨by c0_grind, by
+              rw [hk_mod, show (1 : BitVec 32).toNat = 1 from rfl]; fperm hm'⟩
         · ftactic =>
             have hk_eq : k = hdr.aig_len.toNat := by c0_grind
             subst hk_eq
@@ -248,7 +239,7 @@ public theorem bv_coi_mark_wp (Γ : Env) :
                               packAigGate_hi]
                             refine wp_detectIteExpr (rs := []) Γ Q X hdr.aig_ptr hdr.num_atoms g
                               aigUsed (bvHdrMem h hdr ⋆ bytes hdr.marks_ptr ms ⋆ R) m3 k hk hnum
-                              hwf haig_w (haig_l.trans hlen) (by framecalc) _
+                              hwf haig_w (haig_l.trans hlen) (by fperm) _
                               (fun c t f hd => ?_) fun hd => ?_
                             · refine wp_join0
                                 (fun m' => ∃ ms' : List UInt8, ms'.length = hdr.aig_len.toNat ∧

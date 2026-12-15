@@ -21,11 +21,9 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
 open scoped LeanQbe.T.C0Grind
@@ -57,7 +55,7 @@ public theorem bv_write_dec_wp (Γ : Env)
       fsteps
       fcall! hDecLen
       fsteps
-      framecalc
+      ftactic => rw [← h48]; fperm!
   · have hv_pos : 0 < v.toNat := by c0_grind
     let len := (natToBytes v.toNat).length
     have hlen_le : len ≤ 10 := natToBytes_length_le_10 v.isLt
@@ -81,7 +79,8 @@ public theorem bv_write_dec_wp (Γ : Env)
             ftactic =>
               have hv_of : BitVec.ofNat 32 v.toNat = v := BitVec.eq_of_toNat_eq (by simp)
               have h0 := hJ (v.toNat, []) m
-                ⟨v.isLt, Nat.zero_le _, by simp [Nat.ne_of_gt hv_pos], by framecalc⟩
+                ⟨v.isLt, Nat.zero_le _, by simp [Nat.ne_of_gt hv_pos],
+                  by rw [List.length_nil, Nat.sub_zero, bytes_nil]; fperm hm⟩
               simpa [hv_of, len] using h0
         · rintro J ⟨vc, suf⟩ ml ⟨hvc32, hsuf_le, hinv, hml⟩ ih
           dsimp only at hvc32 hsuf_le hinv hml
@@ -124,14 +123,16 @@ public theorem bv_write_dec_wp (Γ : Env)
                 refine ih (vc / 10, dig :: suf) _ (Nat.div_lt_self hpos (by decide))
                   ⟨by c0_grind, by change suf.length + 1 ≤ len; c0_grind, hinv', ?_⟩
                 dsimp only; rw [hsub_eq, ← List.singleton_append]
-                subst_vars
-                simp only [int_toBytes1_bv8] at *
-                try rw [hdig] at *
-                try rw [hptr] at *
-                framecalc
+                rw [bytes_append_split _ [dig] suf 1 rfl (by c0_grind), ← hptr]
+                rw [show p + BitVec.ofNat 64 (len - suf.length) - 1 + BitVec.ofNat 64 1 =
+                  p + BitVec.ofNat 64 (len - suf.length) by
+                    rw [hptr, ptr_add_ofNat]; congr 2; c0_grind]
+                rw [← hdig, ← int_toBytes1_bv8]
+                fperm!
             · ftactic =>
                 have hvc0 : vc = 0 := by rw [Nat.mod_eq_of_lt hvc32] at hc; c0_grind
                 subst hvc0; simp only [↓reduceIte] at hinv; subst hinv
-                framecalc using hml
+                rw [Nat.sub_self, region_zero, BitVec.add_zero] at hml
+                fperm hml
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

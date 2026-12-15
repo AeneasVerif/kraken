@@ -23,12 +23,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
 
@@ -261,7 +258,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                   let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
                   have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
                       array (t := i32) hdr1.ht_ptr htS ⋆
-                      array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by framecalc
+                      array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by fperm hm1
                   clear hm1
                   have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
                   have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0
@@ -330,7 +327,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                                 refine ⟨st.hdr, st.g, st.aigW, st.htS,
                                     array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
                                     hinv.2.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
-                                    by framecalc, ?_⟩
+                                    by fperm hml2, ?_⟩
                                 intro s1 hdr_x g_x aig_x ht_x m_x hfr_x hgg_x hsz_x hinv_x _
                                   hok_x hpost_x hm_x; dsimp only
                                 sym =>
@@ -342,7 +339,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                                         hinv.2.2.2.1 hinv.2.2.2.2.2.1 hgg_x hsz_x hinv_x
                                         hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hc
                                         (fun ho hcap hmg => hok_x ho hcap hmg)
-                                        (by have _ := hfr_x.lits_ptr; framecalc) hQ
+                                        (by rw [hfr_x.lits_ptr]; fperm hm_x) hQ
                                   · ftactic =>
                                       have ho_x : hdr_x.oom = 0#32 := hc; clear hc
                                       obtain ⟨hs1_lt, hs1_ev⟩ := hpost_x ho_x
@@ -354,7 +351,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                                           array (t := i32) hdr_x.lits_ptr st.xs ⋆ R, hinv_x,
                                           fun _ => ⟨hs1_lt, Nat.lt_of_lt_of_le
                                             hinv.2.2.2.2.2.2.2.2.2.1 hlen_sx⟩,
-                                          by have _ := hfr_x.lits_ptr; framecalc, ?_⟩
+                                          by rw [hfr_x.lits_ptr]; fperm hm_x, ?_⟩
                                       intro s2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
                                         hpost2 hm2; dsimp only
                                       have hfr02 := (hinv.2.1.trans hfr_x.mono).trans hfr2.mono
@@ -373,7 +370,7 @@ public theorem bv_blast_add_wp (Γ : Env)
                                                 apply hok2 ho_x
                                                 · rw [← hgg_x.1, hfr_x.aig_cap]; c0_grind
                                                 · c0_grind)
-                                              (by have _ := hfr2.lits_ptr; framecalc) hQ
+                                              (by rw [hfr2.lits_ptr]; fperm hm2) hQ
                                         · tactic =>
                                             have ho2 : hdr2.oom = 0#32 := hc; clear hc
                                             obtain ⟨hs2_lt, hs2_ev⟩ := hpost2 ho2
@@ -460,7 +457,10 @@ public theorem bv_blast_add_wp (Γ : Env)
                                                             Nat.lt_of_lt_of_le hb_lt hlen_s2,
                                                             Nat.lt_of_lt_of_le
                                                               hinv.2.2.2.2.2.2.2.2.2.1 hlen_s2⟩,
-                                                          (by framecalc), ?_⟩
+                                                          (by
+                                                            rename_i m' pk hpk _ hm'
+                                                            rw [← hfr2.lits_ptr, hpk] at hm'
+                                                            fperm hm'), ?_⟩
                                                       intro nc hdr3 g3 aig3 ht3 mlc hfr3 hgg23
                                                         hsz3 hinv3 _ hok3 hpost3 _ hmlc; dsimp only
                                                       sym =>
@@ -487,19 +487,16 @@ public theorem bv_blast_add_wp (Γ : Env)
                                                                     ← hinv.2.1.aig_cap]
                                                                   c0_grind
                                                                 · c0_grind)
-                                                              (by
-                                                                have _ := hfr3.lits_ptr
-                                                                framecalc)
+                                                              (by rw [hfr3.lits_ptr]; fperm hmlc)
                                                               hQ
                                                         · tactic =>
                                                             have ho3 : hdr3.oom = 0#32 := hc
-                                                            obtain ⟨_, hnc_lt, hnc_ev⟩ :=
-                                                              hpost3 ho3
+                                                            obtain ⟨_, hnc_lt, hnc_ev⟩ := hpost3 ho3
                                                             refine ⟨hdr3, g3, aig3,
                                                               ht3, hfr02.trans hfr3.mono,
                                                               hfr3.lits_len.trans hlen02, ho3,
                                                               hgg23, by c0_grind, hinv3, hnc_lt, ?_,
-                                                              by have _ := hfr3.lits_ptr; framecalc⟩
+                                                              by rw [hfr3.lits_ptr]; fperm hmlc⟩
                                                             intro _ ρ vA vB hdA hdB
                                                             have hla_eq :
                                                                 g2.evalLit ρ (UInt32.ofBitVec

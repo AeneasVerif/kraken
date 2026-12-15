@@ -29,23 +29,15 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
-open Std Std.ExtHashMap Std.Internal.Sat Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.Det.BoundaryKit
+open Std Std.ExtHashMap Std.Internal.Sat Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Src.Split
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Proofs.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Ref.BVProg LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Src.Split
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Proofs.Driver LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
 private theorem bvHdrPtr_valRel_base1 {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {hp₂ : BitVec 64}
     (h : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) hp₂) : hp₂ = ρ₂.base 1 :=
@@ -221,7 +213,7 @@ public theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
       (e := ⟨"bv_eval_program", [i64], [.bool], bvEvalProgramAtSpec, true⟩)
       (by simp [bbCoreSpecTable, bbDriverAtSpecs]) (fun _ _ _ _ _ h => h)
       ⟨ρ.base 1, ()⟩ m (fun _ _ => True) _ ⟨cfg_ρ, ρ.base 0, progBytes, vars, cwords, nodes, prog,
-        hdr_ρ, g, ab, so, aw, ht, lp, emp, trivial, hoom_ρ, hinv_r, by framecalc using hm_r',
+        hdr_ρ, g, ab, so, aw, ht, lp, emp, trivial, hoom_ρ, hinv_r, by fperm hm_r',
         fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩).2⟩
   let P1 : Post [.bool] := fun r m' =>
     ∃ hdr₁' g' so' aw' ht' lp',
@@ -239,9 +231,9 @@ public theorem bv_eval_program_reloc {ρ₁ ρ₂ : Placement}
       (e := ⟨"bv_eval_program", [i64], [.bool], bvEvalProgramAtSpec, true⟩)
       (by simp [bbCoreSpecTable, bbDriverAtSpecs]) (fun _ _ _ _ _ h => h)
       ⟨ρ₁.base 1, ()⟩ m₁ P1 _ ⟨cfg₁, ρ₁.base 0, progBytes, vars, cwords, nodes, prog, hdr₁, g,
-        ab, so, aw, ht, lp, emp, trivial, hoom1, hinv1, by framecalc using hm1,
+        ab, so, aw, ht, lp, emp, trivial, hoom1, hinv1, by fperm hm1,
         fun ret hdr' g' so' aw' ht' lp' m' hok haig hg hrt hret _ hm' =>
-          ⟨hdr', g', so', aw', ht', lp', hok, haig, hg, hrt, hret, by framecalc using hm'⟩⟩).2
+          ⟨hdr', g', so', aw', ht', lp', hok, haig, hg, hrt, hret, by fperm hm'⟩⟩).2
   obtain ⟨hQ_spec, fuel, hr₁⟩ := detOutcome_spec bbCoreAt_moduleOk rfl hfn hQ₁
   have hargs12 : TupValRel bvPreMarkCfg ρ₁ ρ₂ [bvHdrPtr] [i64] ⟨ρ₁.base 1, ()⟩ ⟨ρ₂.base 1, ()⟩ :=
     ⟨bvHdrPtr_base1_valRel (by decide) ρ₁ ρ₂, trivial⟩
@@ -453,8 +445,7 @@ public theorem bv_coi_mark_reloc {ρ₁ ρ₂ : Placement}
   obtain ⟨marks1, hm1_len, hm1_bool, hm1'⟩ := hQ_spec
   rcases r₂ with ⟨⟩
   let m₁' := (detOutcome bbCoreModule Tseitin.fns[0] ⟨ρ₁.base 1, root, ()⟩ m₁).2
-  have hr₁' : interpFn bbCoreModule fuel Tseitin.fns[0] ⟨ρ₁.base 1, root, ()⟩ m₁ = .ok () m₁' :=
-    hr₁
+  have hr₁' : interpFn bbCoreModule fuel Tseitin.fns[0] ⟨ρ₁.base 1, root, ()⟩ m₁ = .ok () m₁' := hr₁
   have hm2' := memRel_bvCoi_transfer (Or.inr rfl) hvp hsz1 hm'_rel hp_len haig_ge hmptr
     (by omega) hm1'
   dsimp only at hm2'

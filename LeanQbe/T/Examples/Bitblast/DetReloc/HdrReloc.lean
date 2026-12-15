@@ -24,15 +24,10 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
-open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.Det.BoundaryKit
-open LeanQbe.T.ProofUtil
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.Det.BoundaryKit LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Ref.BVProg LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 private theorem bvHdrDesc_slotKind_ge10 (mc : CellKind) (q : Nat) (hq : 10 ≤ q) :
@@ -309,10 +304,10 @@ public theorem memRel_mk_3region {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ 
         | .inr hge => absurd (bvHdrDesc_slotKind_ge10 mc q hge) hq
       have hm1_sep : (array64 (ρ₁.base 1) hdr₁.u64s ⋆
           (array (t := i32) (ρ₁.base 1 + 80#64) hdr₁.u32s ⋆ (Eq P₁ ⋆ Eq D₁))) m₁ := by
-        rw [bvHdrMem] at hm₁; framecalc using hm₁
+        fperm [bvHdrMem] hm₁
       have hm2_sep : (array64 (ρ₂.base 1) hdr₂.u64s ⋆
           (array (t := i32) (ρ₂.base 1 + 80#64) hdr₂.u32s ⋆ (Eq P₂ ⋆ Eq D₂))) m₂ := by
-        rw [bvHdrMem] at hm₂; framecalc using hm₂
+        fperm [bvHdrMem] hm₂
       have hv1_eq : v₁ = hdr₁.u64s[q]'(by simp [BVHdrState.u64s]; exact hq10) := by
         have hx := loadVal_array64 (xs := hdr₁.u64s) (by simp [BVHdrState.u64s]; exact hq10) hm1_sep
         rw [hx, Option.some.injEq] at hl₁; exact hl₁.symm
@@ -560,8 +555,7 @@ public theorem memRel_bvHdr_extract {mc : CellKind} (hmc : mc = .optPtr 2 true �
   have hr2 : 2 < (mkBvRelocCfg mc).numRegions := by rw [hN]; decide
   have hsz2 : ρ₂.size 1 = 128 := by rw [← hvp.sameSize 1 (by rw [hN]; omega), hsz1]
   have hm1_u64 : (array64 (ρ₁.base 1) hdr₁.u64s ⋆
-      (array (t := i32) (ρ₁.base 1 + 80#64) hdr₁.u32s ⋆ R₁)) m₁ := by
-    rw [bvHdrMem] at hm1; framecalc using hm1
+      (array (t := i32) (ρ₁.base 1 + 80#64) hdr₁.u32s ⋆ R₁)) m₁ := by fperm [bvHdrMem] hm1
   have hm1_bytes : (bytes (ρ₁.base 1) (bvHdrBytes hdr₁) ⋆ R₁) m₁ :=
     sep_mono (fun _ => (bvHdrMem_iff_bytes (ρ₁.base 1) hdr₁ _).mp) hm1
   have hm1_bytes_eq : (Eq ((bvHdrBytes hdr₁).At (ρ₁.base 1)) ⋆ R₁) m₁ := hm1_bytes

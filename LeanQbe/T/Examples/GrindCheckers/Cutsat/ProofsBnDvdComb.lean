@@ -25,10 +25,8 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
 open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open LeanQbe.T.LeanLCNF.Runtime.Ref
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
-open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
@@ -323,8 +321,7 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
           simpa only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
             show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] using
             array64_append pDst [2#64, 0#64, dnBv] bs
-        have h24 : pDst + 1#64 * 8#64 + 2#64 * 8#64 = pDst + 24#64 := by
-          rw [BitVec.add_assoc]; rfl
+        have h24 : pDst + 1#64 * 8#64 + 2#64 * 8#64 = pDst + 24#64 := by rw [BitVec.add_assoc]; rfl
         have h16 : (2#64 : BitVec 64) * 8#64 = 16#64 := rfl
         have hmCopy : (array64 (pDst + 1#64 * 8#64 + 2#64 * 8#64) (hdrSl.drop 3) ⋆
             array64 (dSlot + 2#64 * 8#64) (dXs.drop 2) ⋆
@@ -440,7 +437,7 @@ private theorem lia_dvdcomb_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPos
                         refine ⟨accSl, dXs, oSl, t0F, t1F, cfg.maxLimbs, _, hmlPos, hmlLe,
                           by omega, hAccSlWf,
                           hdWf, by omega, by omega, by omega, by omega, by omega, by omega,
-                          by omega, by omega, (by framecalc using hmSplit), ?_⟩
+                          by omega, by omega, fperm!% hmSplit, ?_⟩
                         intro ret oSl' t0' t1' m' hret ho'L ht0' ht1' hm' hok
                         have hmRe := bn_splice_fact_rejoin_acc (m := m') (fSl' := oSl')
                           (R := array64 cert cs ⋆ array64 mPtr msJ ⋆ array64 dSlot dXs ⋆

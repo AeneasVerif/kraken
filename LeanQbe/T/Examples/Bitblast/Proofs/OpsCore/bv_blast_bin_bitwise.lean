@@ -23,12 +23,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
 
@@ -118,7 +115,7 @@ private theorem bitwise_gate_branch {Γ : Env} {Q : Post [i32]} {X : XPost} {J :
   refine wp_call_of_spec _ _ (hFn _ _ _ _ ?_)
   dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
   refine ⟨st.hdr, st.g, st.aigW, st.htS, array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
-    hinv.2.2.2.2.2.2.1, hbnd, by framecalc, ?_⟩
+    hinv.2.2.2.2.2.2.1, hbnd, by fperm, ?_⟩
   intro ret hdr' g' aigW' htS' m' hfr hgg' hsz' hinv' hoom' hok' hpost' hm'; dsimp only
   sym =>
     fsteps
@@ -249,7 +246,7 @@ public theorem bv_blast_bin_bitwise_wp (Γ : Env)
                       let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
                       have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
                           array (t := i32) hdr1.ht_ptr htS ⋆
-                          array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by framecalc
+                          array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by fperm hm1
                       clear hm1
                       have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
                       have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0

@@ -31,18 +31,13 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 
-open Std Std.ExtHashMap Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.Driver
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Validate
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Src LeanQbe.T.Examples.Bitblast.Src.Driver
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
@@ -64,8 +59,7 @@ private c0_subexpr! initAfterLcapSub from bv_init_workspace_body at
 
 private theorem bv64_ofNat_sub1_bv {n : Nat} (hpos : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
-  have hn : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
   have h1 : (1 : BitVec 64).toNat = 1 := rfl
   rw [bv64_sub_of_le_bv (by rw [hn, h1]; exact hpos), hn, h1]
 
@@ -75,8 +69,7 @@ private theorem bv64_ofNat_sw32 {n : Nat} (hlt : n < 2 ^ 32) :
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by c0_grind : n < 2 ^ 64), Nat.mod_eq_of_lt hlt]
 
-private theorem spec_align8_ge (n : Nat) : n ≤ Spec.align8 n := by
-  unfold Spec.align8; c0_grind
+private theorem spec_align8_ge (n : Nat) : n ≤ Spec.align8 n := by unfold Spec.align8; c0_grind
 
 private theorem align8_lt_of_u32 (x : Nat) (hx : x < 2 ^ 32) :
     Spec.align8 (4 * x) < 2 ^ 35 := by
@@ -315,7 +308,7 @@ private theorem bv_init_post_aigInit_join {cfg : BVWorkspaceCfg} {hdr1 : BVHdrSt
        array (t := i32) cfg.lits_ptr lp0 ⋆
        bytes (cfg.lits_ptr + BitVec.ofNat 64 (4 * lcap))
          (initBytes.drop (128 + atomB + sliceB + 8 * ac + 4 * s + 4 * lcap)) ⋆ R)) m' := by
-    framecalc using hm'
+    fperm hm'
   clear hm'
   have hlen_aw : ((initBytes.drop (128 + atomB + sliceB)).take (8 * ac)).length = 8 * ac :=
     List.length_take_of_le (by simp only [List.length_drop, hinit_len]; c0_grind)
@@ -355,7 +348,8 @@ private theorem bv_init_post_aigInit_join {cfg : BVWorkspaceCfg} {hdr1 : BVHdrSt
           (sliceB - 4 * cfg.n_nodes) ⋆
         array64 cfg.aig_ptr aw ⋆ array (t := i32) cfg.lits_ptr lp0 ⋆
         region (cfg.lits_ptr + BitVec.ofNat 64 (4 * lcap)) (litsB - 4 * lcap) ⋆ R)) m' := by
-    rw [hhdr_eq]; framecalc using hm_aw
+    rw [hhdr_eq, ← hlen_ap, ← hlen_sp, ← hlen_lp]
+    sep_frame hm_aw using [@bytes_to_region, @bytes_to_region, @bytes_to_region]
   obtain ⟨hoom, hinv_fin, hm_blast⟩ := drv_init_post_aigInit_core
     (cfg := cfg) (hdr1 := hdr1) (ab := ab) (so0 := so0) (lp0 := lp0) (aw := aw) (R := R)
     hp hprog_fit hwb_fit rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hcfg_tot
@@ -377,7 +371,7 @@ private theorem bv_init_post_aigInit_join {cfg : BVWorkspaceCfg} {hdr1 : BVHdrSt
     (by dsimp only [cfg]; rw [hsb_def]; exact align8_ge _) hlc_fit
     (bvInitAtomBases_eq hab_len hpref) hso_bs haw_bs hlp_bs
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by c0_grind : s - 1 < 2 ^ 32)]; c0_grind)
-    (by framecalc using hm_aw)
+    (by fperm hm_aw)
   dsimp only [cfg] at hm_out
   have hex_cfg : bvInitCfgExact progBytes avail.toNat cfg hdr2 := by
     dsimp only [cfg]
@@ -553,12 +547,9 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
   have hnn_lt : nn < 2 ^ 32 := u32At_lt progBytes 3
   have hnc_lt : nc < 2 ^ 32 := u32At_lt progBytes 4
   have hrt_lt : rt < 2 ^ 32 := u32At_lt progBytes 5
-  have hcnt_pos : 1 ≤ countAtoms progBytes nv :=
-    countAtoms_pos_of_ne_zero hp.valid.atoms_ok
-  have hcnt_lt : countAtoms progBytes nv < bvDimacsBound :=
-    countAtoms_lt progBytes nv
-  have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by
-    unfold bvDimacsBound at hcnt_lt; c0_grind
+  have hcnt_pos : 1 ≤ countAtoms progBytes nv := countAtoms_pos_of_ne_zero hp.valid.atoms_ok
+  have hcnt_lt : countAtoms progBytes nv < bvDimacsBound := countAtoms_lt progBytes nv
+  have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by unfold bvDimacsBound at hcnt_lt; c0_grind
   have hs_lt64 : s < 2 ^ 64 := by c0_grind
   have hlc_32 : lcap < 2 ^ 32 := by rw [hlc_eq]; c0_grind
   have hlc_fit : 4 * lcap ≤ litsB := by
@@ -580,7 +571,7 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
       hlp0_len, hso_bs, hlp_bs, hm_split⟩ :=
     bytes_split_initWorkspace_sep cfg initBytes (bytes progPtr progBytes ⋆ R) m
       hwb_fit hinit_len hcfg_tot (spec_align8_ge (4 * nv)) (spec_align8_ge (4 * nn))
-      hlc_fit rfl rfl rfl (by framecalc using hm)
+      hlc_fit rfl rfl rfl (by fperm hm)
   clear hm
   dsimp only [cfg] at hab0_len hso0_len hht0_len hlp0_len hso_bs hlp_bs
   have hlcap_sw : (BitVec.ofNat 64 lcap).setWidth 32 = BitVec.ofNat 32 lcap :=
@@ -634,7 +625,14 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
             refine hJ4.val (0, ab0) _ ⟨Nat.zero_le _, hab0_len,
               fun _ hk => absurd hk (Nat.not_lt_zero _), ?_⟩
             refine init_with_heap
-              (hunf_h0 hdr1 _ (by dsimp only [cfg]; rw [← hhdr1_eq]; framecalc)) fun hm_h1 => ?_
+              (hunf_h0 hdr1 _ (by
+                dsimp only [cfg]; rw [← hhdr1_eq]
+                fperm [BVHdrState.set_work_base, BVHdrState.set_work_end, BVHdrState.set_prog_ptr,
+                  BVHdrState.set_atom_base_ptr, BVHdrState.set_slice_off_ptr,
+                  BVHdrState.set_lits_ptr, BVHdrState.set_marks_ptr, BVHdrState.set_dimacs_start,
+                  BVHdrState.set_n_vars, BVHdrState.set_n_nodes, BVHdrState.set_n_cwords,
+                  BVHdrState.set_root_node, BVHdrState.set_lits_len, BVHdrState.set_lits_cap,
+                  BVHdrState.set_dimacs_len])) fun hm_h1 => ?_
             try clear hm_h0; clear hunf_h0
             fperm hm_h1
       · rintro J4 ⟨k, ab⟩ ml ⟨hk_le, hab_len, hpref, hm_loop⟩ ih_ab
@@ -665,7 +663,9 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
                     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32]
                   let ab' := ab.set k (BitVec.ofNat 32 (countAtoms progBytes k))
                   refine init_with_wp_heap
-                    (hunf_ab ab' _ (by dsimp only [ab', cfg]; rw [← hk_nat]; framecalc))
+                    (hunf_ab ab' _ (by
+                      rename_i m' pk hpk _ hm'; dsimp only [ab', cfg]
+                      rw [hpk] at hm'; fperm hm'))
                     fun hm_ab' => ?_
                   try clear hm_ab; clear hunf_ab
                   refine drv_read_step (idxNat := 8 + 2 * k + 1) hRead hprog_fit
@@ -707,7 +707,7 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
                 nv nn atomB sliceB ac s lcap R,
                 hht_len, by rw [hht0_len]; exact hs_le, hnum_pre,
                 by dsimp only [bvInitAigRest, bvInitAbRest, cfg] at hm_loop ⊢
-                   framecalc [-FC.region_open], ?_⟩
+                   fperm hm_loop, ?_⟩
               intro m' hm'
               sym =>
                 fsteps
@@ -725,7 +725,7 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
                       hcnt_64 hnum_lt hab_len hso0_len hlp0_len hpref hwe_eq rfl rfl
                       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hso_bs
                       hlp_bs (by dsimp only [bvInitAigRest, cfg] at hm' ⊢
-                                 framecalc [-FC.region_open])
+                                 fperm hm')
                   exact hFits ⟨hrem_ge, hac_eq ▸ hnum_lt⟩ cfg hdr2 ab so0 aw
                     (List.replicate ((BitVec.ofNat 32 (s - 1)).toNat + 1) 0#32) lp0 m'
                     rfl rfl hoom hinv_fin hm_blast hav_ge hex_cfg hm_out
@@ -1059,11 +1059,10 @@ public theorem bv_init_workspace_bytes_wp (Γ : Env)
             refine wp_call_of_spec _ _ (hCount _ _ _ _ ?_)
             try dsimp only [vals, Arg.val]
             refine ⟨progBytes, bytes workBase initBytes ⋆ R, hprog_fit,
-              by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]; c0_grind, by framecalc, ?_⟩
+              by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]; c0_grind, by fperm, ?_⟩
             rw [show (BitVec.ofNat 32 (u32At progBytes 2)).toNat = nv by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt]]
-            have hcnt_lt : countAtoms progBytes nv < bvDimacsBound :=
-              countAtoms_lt progBytes nv
+            have hcnt_lt : countAtoms progBytes nv < bvDimacsBound := countAtoms_lt progBytes nv
             have hcnt_64 : countAtoms progBytes nv < 2 ^ 64 := by
               unfold bvDimacsBound at hcnt_lt; c0_grind
             sym =>
