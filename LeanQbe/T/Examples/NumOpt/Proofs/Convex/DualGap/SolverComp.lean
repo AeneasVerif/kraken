@@ -300,7 +300,213 @@ private theorem regime_res_abs_le_Mr' {n p : Nat} {B : BwenProblem n p} (R : Bwe
     grind
   have := R.hy i; grind
 
-/-! ## 2. `bwen_vsolv_solve_core_comp_wp` (Guaranteed `return true` under `DualGapBudgetOk`) -/
+/-! ## 2. Direct WP Helpers & `bwen_vsolv_solve_core_comp_wp` (Guaranteed `return true`) -/
+
+private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
+  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
+  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
+
+private theorem wp_st_f64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
+    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val f64} {R : Mem 64 → Prop}
+    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
+    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
+    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := f64) v (Arg.var p) cont) m := by
+  rw [array64_focus a xs hi, sep_assoc] at h
+  obtain ⟨h1, h2⟩ := store_cell (t := f64) v.val (by decide) h
+  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
+
+private theorem wp_st_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
+    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val i64} {R : Mem 64 → Prop}
+    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
+    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
+    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := i64) v (Arg.var p) cont) m := by
+  rw [array64_focus a xs hi, sep_assoc] at h
+  obtain ⟨h1, h2⟩ := store_cell (t := i64) v.val (by decide) h
+  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
+
+private theorem fm_ld_p {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (probPtr + 8#64) = some ps.p :=
+  loadVal_array64 (i := 1) (by dsimp only [List.length]; decide)
+    (show (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+      ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆ _) m from
+      fperm% (fullMem_view.mp hm))
+
+private theorem fm_ld_pLo {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (probPtr + 64#64) = some ps.pLo :=
+  loadVal_array64 (i := 8) (by dsimp only [List.length]; decide)
+    (show (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+      ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆ _) m from
+      fperm% (fullMem_view.mp hm))
+
+private theorem fm_ld_pHi {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (probPtr + 72#64) = some ps.pHi :=
+  loadVal_array64 (i := 9) (by dsimp only [List.length]; decide)
+    (show (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+      ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆ _) m from
+      fperm% (fullMem_view.mp hm))
+
+private theorem fm_ld_st_arr {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    (array64 stPtr [st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi, st.cert.rad_hi,
+      st.cert.tmp_lo, st.cert.tmp_hi, st.cert.certified, st.cert.screenedCount, st.cert.errCode,
+      st.pBeta, st.pTheta, st.pScreen, st.pColNorm2, st.pColNormHi, st.pGrpFrob,
+      st.pR, st.pWork2n, st.pBetaPrev, st.pBetaTmp, st.pRTmp, st.iters] ⋆
+      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho,
+        ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+       cell64 cfgPtr cfg.tol ⋆ cell64 (cfgPtr + 8#64) cfg.maxIters ⋆
+       cell (t := i32) (cfgPtr + 16#64) cfg.enableScreen ⋆
+       cell (t := i32) (cfgPtr + 20#64) cfg.checkFreq ⋆
+       cell (t := i32) (cfgPtr + 24#64) cfg.warmStart ⋆
+       cell (t := i32) (cfgPtr + 28#64) cfg.reserved ⋆
+       array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+       array64 st.pBeta sb.betaWs ⋆ array64 st.pBetaPrev sb.betaPrevWs ⋆
+       array (t := i8) st.pScreen sb.scrBs ⋆
+       (ProbRest ps pb ⋆
+        BufRest st.pTheta st.pColNorm2 st.pColNormHi st.pGrpFrob st.pR st.pWork2n
+          st.pBetaTmp st.pRTmp
+          sb.thetaWs sb.cn2Ws sb.cnhWs sb.gfrobWs sb.rWs sb.w2nWs
+          sb.betaTmpWs sb.rTmpWs ⋆ R))) m :=
+  fperm% (fullMem_view.mp hm)
+
+private theorem fm_ld_pBeta {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 72#64) = some st.pBeta :=
+  loadVal_array64 (i := 9) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_pTheta {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 80#64) = some st.pTheta :=
+  loadVal_array64 (i := 10) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_pScreen {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 88#64) = some st.pScreen :=
+  loadVal_array64 (i := 11) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_pR {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 120#64) = some st.pR :=
+  loadVal_array64 (i := 15) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_pWork2n {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 128#64) = some st.pWork2n :=
+  loadVal_array64 (i := 16) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_iters {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (stPtr + 160#64) = some st.iters :=
+  loadVal_array64 (i := 20) (by dsimp only [List.length]; decide) (fm_ld_st_arr hm)
+
+private theorem fm_ld_tol {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs} {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m f64 cfgPtr = some cfg.tol := by
+  have h : (cell64 cfgPtr cfg.tol ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact loadVal_cell (t := f64) (by decide) h
+
+private theorem fm_ld_maxIters {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i64 (cfgPtr + 8#64) = some cfg.maxIters := by
+  have h : (cell64 (cfgPtr + 8#64) cfg.maxIters ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact loadVal_cell (t := i64) (by decide) h
+
+private theorem fm_ld_checkFreq {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i32 (cfgPtr + 20#64) = some cfg.checkFreq := by
+  have h : (cell (t := i32) (cfgPtr + 20#64) cfg.checkFreq ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact loadVal_cell (t := i32) (by decide) h
+
+private theorem fm_ld_warmStart {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m i32 (cfgPtr + 24#64) = some cfg.warmStart := by
+  have h : (cell (t := i32) (cfgPtr + 24#64) cfg.warmStart ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact loadVal_cell (t := i32) (by decide) h
+
+private theorem fm_ld_lo {probPtr cfgPtr stPtr j : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hj : j.toNat < pb.loWs.length)
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m f64 (ps.pLo + j * 8#64) = some pb.loWs[j.toNat] := by
+  have h : (array64 ps.pLo pb.loWs ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact ldF64_mul8 hj h
+
+private theorem fm_ld_hi {probPtr cfgPtr stPtr j : BitVec 64} {ps : BwenProbStruct}
+    {pb : ProbBufs} {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} (hj : j.toNat < pb.hiWs.length)
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m) :
+    loadVal m f64 (ps.pHi + j * 8#64) = some pb.hiWs[j.toNat] := by
+  have h : (array64 ps.pHi pb.hiWs ⋆ _) m := fperm% (fullMem_view.mp hm)
+  exact ldF64_mul8 hj h
+
+private theorem fm_st_iters {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr cfgPtr stPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} {v : Arg Val i64} {cont : Expr Val Cont rs}
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m)
+    (hk : ∀ m', FullMem probPtr ps pb cfgPtr cfg stPtr { st with iters := v.val } sb R m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := i64) v (Arg.var (stPtr + 160#64)) cont) m := by
+  refine wp_st_i64 stPtr 20 rfl (fm_ld_st_arr hm) (by dsimp only [List.length]; decide)
+    fun m' hm' => ?_
+  dsimp only [List.set, Arg.val] at hm'
+  exact hk m' (fullMem_view.mpr (fperm% hm'))
+
+private theorem fm_st_screen {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr cfgPtr stPtr j : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} {v : Arg Val i8} {cont : Expr Val Cont rs}
+    (hj : j.toNat < sb.scrBs.length)
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m)
+    (hk : ∀ m', FullMem probPtr ps pb cfgPtr cfg stPtr st
+        { sb with scrBs := sb.scrBs.set j.toNat v.val } R m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := i8) v (Arg.var (st.pScreen + j)) cont) m := by
+  have h : (array (t := i8) st.pScreen sb.scrBs ⋆ _) m := fperm% (fullMem_view.mp hm)
+  have ha : st.pScreen + j = st.pScreen + BitVec.ofNat 64 (i8.bytes * j.toNat) := by
+    change st.pScreen + j = st.pScreen + BitVec.ofNat 64 (1 * j.toNat)
+    rw [Nat.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  rw [array_focus (t := i8) st.pScreen sb.scrBs hj, sep_assoc] at h
+  obtain ⟨h1, h2⟩ := store_cell (t := i8) v.val (by decide) h
+  rw [← sep_assoc, ← array_set (t := i8) st.pScreen sb.scrBs hj] at h2
+  rw [ha]; refine ⟨h1, hk _ (fullMem_view.mpr ?_)⟩
+  dsimp only [Arg.val] at h2 ⊢; exact fperm% h2
+
+private theorem fm_st_beta {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {probPtr cfgPtr stPtr j : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {cfg : BwenVsolvCfgStruct} {st : BwenVsolvStateStruct} {sb : VsolvBufs}
+    {R : Mem 64 → Prop} {m : Mem 64} {v : Arg Val f64} {cont : Expr Val Cont rs}
+    (hj : j.toNat < sb.betaWs.length)
+    (hm : FullMem probPtr ps pb cfgPtr cfg stPtr st sb R m)
+    (hk : ∀ m', FullMem probPtr ps pb cfgPtr cfg stPtr st
+        { sb with betaWs := sb.betaWs.set j.toNat v.val } R m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := f64) v (Arg.var (st.pBeta + j * 8#64)) cont) m := by
+  have h : (array64 st.pBeta sb.betaWs ⋆ _) m := fperm% (fullMem_view.mp hm)
+  refine wp_st_f64 st.pBeta j.toNat (addr_mul8 st.pBeta j j.toNat rfl) h hj fun m' hm' => ?_
+  exact hk m' (fullMem_view.mpr (fperm% hm'))
 
 private c0_subexpr! corePostPreNormSub from bwen_vsolv_solve_core_body at
   [to_group 1, entry,
@@ -312,7 +518,6 @@ private c0_subexpr! corePostPreNormSub from bwen_vsolv_solve_core_body at
    to_jnz 1, jnzF, to_group 1, body 0,
    to_call "bwen_vsolv_precompute_norms", callSkip 1, to_jnz 1, jnzT]
 
-set_option maxHeartbeats 500000 in
 private theorem solve_core_post_prenorm_comp_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
     (hRescaleComp : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaCompSpec)
@@ -369,10 +574,7 @@ private theorem solve_core_post_prenorm_comp_wp {Γ : Env} {Q : Post [.bool]} {X
     wp Γ Q X (corePostPreNormSub probPtr cfgPtr stPtr maxIters checkEveryW) m1 := by
   unfold corePostPreNormSub
   let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
-  have hmlV1 := fullMem_view.mp hm1
-  sym =>
-    fsteps_nogrp
-    ftactic => {
+  fsteps_straight
   -- Join before `u64 since_chk = 0ULL; while (st->iters < max_iters)`
   refine wp_join0
     (fun mS =>
@@ -384,308 +586,273 @@ private theorem solve_core_post_prenorm_comp_wp {Γ : Env} {Q : Post [.bool]} {X
     (fun _ mS ⟨stS, sbS, hPtrsS, hItS, hCn2S, hWfS, hmS, hStartS⟩ => ?_)
     (fun Jmain hJmain => ?_)
   rotate_left 1
-  · sym =>
-      fsteps_nogrp
-      · ftactic =>
-          refine head_wp_call (vs := (probPtr, cfgPtr, stPtr, ())) rfl
-            (hSafeStart (probPtr, cfgPtr, stPtr, ()) m1 _ X
-              ⟨ps, pb, P, cfg, st1, sb1, Rm, hm1, hVal, hWf1,
-                fun okS stS sbS mS h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit
-                    _ hCn2S _ _ _ _ hWfS hmS hT hF => ?_⟩)
-          have hPtrsS : VsolvPtrsEq stS st :=
-            vsolvPtrsEq_trans ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hPtrs1
-          cases okS
-          · sym =>
-              fsteps_nogrp
-              tactic => exact ⟨stS, sbS, hPtrsS, hit.trans hIt1Z, hCn2S, hWfS, hmS, hF rfl⟩
-          · sym =>
-              fsteps_nogrp
-              tactic =>
-                obtain ⟨hcert, herr, _, _, _, hw⟩ := hT rfl
-                exact hQP.unbox stS sbS mS hPtrsS hWfS hmS hcert herr hw
-      · ftactic =>
-          have hwsEq : cfg.warmStart = 0#32 := by assumption
-          have hStartCold : Tier1StartOk P sb1.betaWs :=
-            tier1StartOk_of_zeroClamp hVal (fun k => hColdB hwsEq k)
-          refine head_wp_call (vs := (probPtr, st1.pBeta, st1.pR, ())) rfl
-            (hRefr _ _ _ X (mk_refresh_spec hVal hWf1 hm1 fun rWs3 m3 hWf3 hm3 => ?_))
-          let sb3 : VsolvBufs := { sb1 with rWs := rWs3 }
-          have hm3V := fullMem_view.mp hm3
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine head_wp_call (vs := (probPtr, st1.pBeta, st1.pR, st1.pTheta, stPtr, ())) rfl
-                (hRescale _ _ _ X (mk_rescale_spec hVal hWf3 hm3 fun okR thWs4 cert4 m4 hWf4 hm4 =>
-                  ?_))
-              let st4 : BwenVsolvStateStruct := { st1 with cert := cert4 }
-              let sb4 : VsolvBufs := { sb3 with thetaWs := thWs4 }
-              cases okR
-              · sym =>
-                  fsteps_nogrp
-                  tactic => exact ⟨st4, sb4, hPtrs1, hIt1Z, rfl, hWf4, hm4, hStartCold⟩
-              have hm4V := fullMem_view.mp hm4
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine head_wp_call
-                    (vs := (probPtr, st1.pBeta, st1.pTheta, cfg.tol, st1.pWork2n, stPtr, ())) rfl
-                    (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWf4 hm4
-                      fun okC w2n5 cert5 m5 hWf5 hm5 hokC => ?_))
-                  let st5 : BwenVsolvStateStruct := { st4 with cert := cert5 }
-                  let sb5 : VsolvBufs := { sb4 with w2nWs := w2n5 }
-                  cases okC
-                  · sym =>
-                      fsteps_nogrp
-                      tactic => exact ⟨st5, sb5, hPtrs1, hIt1Z, rfl, hWf5, hm5, hStartCold⟩
-                  · sym =>
-                      fsteps_nogrp
-                      tactic =>
-                        obtain ⟨hcert, herr, _, _, _, hw⟩ := hokC rfl
-                        exact hQP.unbox st5 sb5 m5 hPtrs1 hWf5 hm5 hcert herr hw
+  · fsteps_straight; refine wp_ld (fm_ld_warmStart hm1) ?_; fsteps_straight
+    fguard => hwsNe hwsEq
+    · fsteps_straight
+      refine head_wp_call (vs := (probPtr, cfgPtr, stPtr, ())) rfl
+        (hSafeStart (probPtr, cfgPtr, stPtr, ()) m1 _ X
+          ⟨ps, pb, P, cfg, st1, sb1, Rm, hm1, hVal, hWf1,
+            fun okS stS sbS mS h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit
+                _ hCn2S _ _ _ _ hWfS hmS hT hF => ?_⟩)
+      have hPtrsS : VsolvPtrsEq stS st :=
+        vsolvPtrsEq_trans ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hPtrs1
+      cases okS
+      · dsimp only; fguard; fsteps_straight
+        exact hJmain mS ⟨stS, sbS, hPtrsS, hit.trans hIt1Z, hCn2S, hWfS, hmS, hF rfl⟩
+      · dsimp only; fguard; fsteps_straight
+        obtain ⟨hcert, herr, _, _, _, hw⟩ := hT rfl
+        exact hQP.unbox stS sbS mS hPtrsS hWfS hmS hcert herr hw
+    · have hStartCold : Tier1StartOk P sb1.betaWs :=
+        tier1StartOk_of_zeroClamp hVal (fun k => hColdB hwsEq k)
+      fsteps_straight
+      refine wp_ld (fm_ld_pBeta hm1) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pR hm1) ?_; fsteps_straight
+      refine head_wp_call (vs := (probPtr, st1.pBeta, st1.pR, ())) rfl
+        (hRefr _ _ _ X (mk_refresh_spec hVal hWf1 hm1 fun rWs3 m3 hWf3 hm3 => ?_))
+      let sb3 : VsolvBufs := { sb1 with rWs := rWs3 }
+      dsimp only; fsteps_straight
+      refine wp_ld (fm_ld_pBeta hm3) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pR hm3) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pTheta hm3) ?_; fsteps_straight
+      refine head_wp_call (vs := (probPtr, st1.pBeta, st1.pR, st1.pTheta, stPtr, ())) rfl
+        (hRescale _ _ _ X (mk_rescale_spec hVal hWf3 hm3 fun okR thWs4 cert4 m4 hWf4 hm4 => ?_))
+      let st4 : BwenVsolvStateStruct := { st1 with cert := cert4 }
+      let sb4 : VsolvBufs := { sb3 with thetaWs := thWs4 }
+      cases okR
+      · dsimp only; fguard; fsteps_straight
+        exact hJmain m4 ⟨st4, sb4, hPtrs1, hIt1Z, rfl, hWf4, hm4, hStartCold⟩
+      dsimp only; fguard; fsteps_straight
+      refine wp_ld (fm_ld_pBeta hm4) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pTheta hm4) ?_; fsteps_straight
+      refine wp_ld (fm_ld_tol hm4) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pWork2n hm4) ?_; fsteps_straight
+      refine head_wp_call
+        (vs := (probPtr, st1.pBeta, st1.pTheta, cfg.tol, st1.pWork2n, stPtr, ())) rfl
+        (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWf4 hm4
+          fun okC w2n5 cert5 m5 hWf5 hm5 hokC => ?_))
+      let st5 : BwenVsolvStateStruct := { st4 with cert := cert5 }
+      let sb5 : VsolvBufs := { sb4 with w2nWs := w2n5 }
+      cases okC
+      · dsimp only; fguard; fsteps_straight
+        exact hJmain m5 ⟨st5, sb5, hPtrs1, hIt1Z, rfl, hWf5, hm5, hStartCold⟩
+      · dsimp only; fguard; fsteps_straight
+        obtain ⟨hcert, herr, _, _, _, hw⟩ := hokC rfl
+        exact hQP.unbox st5 sb5 m5 hPtrs1 hWf5 hm5 hcert herr hw
   -- Main `while (st->iters < max_iters)` loop + post-loop completeness!
   have hLoop0 : DualGapLoopInv Reg βstar H0 (f64ValRat cfg.tol) 0 sbS.betaWs :=
     dualGapLoopInv_zero Reg hNg0 hH0 hStartS
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_group (ts := [i64])
-        (fun n (_, ()) ml =>
-          ∃ (stL : BwenVsolvStateStruct) (sbL : VsolvBufs),
-            VsolvPtrsEq stL st ∧
-            stL.iters.toNat ≤ bwenVsolvMaxItersEff cfg ∧
-            n = bwenVsolvMaxItersEff cfg - stL.iters.toNat ∧
-            sbL.cn2Ws = sb1.cn2Ws ∧
-            VsolvBufsWf P.n P.p P.ng stL sbL ∧
-            FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL Rm ml ∧
-            DualGapLoopInv Reg βstar H0 (f64ValRat cfg.tol) stL.iters.toNat sbL.betaWs)
-        (fun Jw n (sc, ()) ml ihW ⟨stL, sbL, hPtrsL, hItLe, hnEq, hCn2L, hWfL, hmL, hInvL⟩ => ?_)
-        (fun Jw hJw => ?_)
-      rotate_left 1
-      · sym =>
-          fsteps_nogrp
-          tactic =>
-            have h0 : stS.iters.toNat = 0 := by rw [hItS]; rfl
-            exact hJw (bwenVsolvMaxItersEff cfg) (0#64, ()) mS
-              ⟨stS, sbS, hPtrsS, by omega, by omega, hCn2S, hWfS, hmS, h0.symm ▸ hLoop0⟩
-      have hmLV := fullMem_view.mp hmL
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have hItLt : stL.iters.toNat < bwenVsolvMaxItersEff cfg := by
-              have : stL.iters.toNat < maxIters.toNat := (by assumption); omega
-            refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
-              (hMonoBlk (probPtr, stPtr, ()) ml _ X
-                ⟨ps, pb, P, stL, sbL, BwenVsolvCfgMem cfgPtr cfg ⋆ Rm,
-                  sep_cast hmL (by unfold FullMem; ac_rfl), hVal, hWfL,
-                  fun md sbL1 mL1 _ _ hCn2_1 _ _ _ _ _ hWfL1 hmL1 hProg1 => ?_⟩)
-            have hmL1' : FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL1 Rm mL1 :=
-              sep_cast hmL1 (by unfold FullMem; ac_rfl)
-            have hInv1 := dualGapLoopInv_step Reg hNg0 hStar hH0nn (hCn2L ▸ hCn2B) hInvL hProg1
-            have hmL1V := fullMem_view.mp hmL1'
-            let stL1 : BwenVsolvStateStruct := { stL with iters := stL.iters + 1#64 }
-            have hItAdd : stL1.iters.toNat = stL.iters.toNat + 1 :=
-              bv64_add1_toNat stL.iters (by have := maxIters.isLt; omega)
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_bind_mem_fresh
-                  (P := FullMem probPtr ps pb cfgPtr cfg stPtr stL1 sbL1 Rm)
-                  (by apply fullMem_view.mpr; dsimp only [stL1]; framecalc)
-                  fun mL1' hmL1' => ?_
-                have hWfL1' : VsolvBufsWf P.n P.p P.ng stL1 sbL1 := hWfL1
-                refine wp_join_group (ts := [i64])
-                  (fun _ mN =>
-                    ∃ (stN : BwenVsolvStateStruct) (sbN : VsolvBufs),
-                      VsolvPtrsEq stN st ∧ stN.iters = stL1.iters ∧
-                      sbN.betaWs = sbL1.betaWs ∧ sbN.cn2Ws = sb1.cn2Ws ∧
-                      VsolvBufsWf P.n P.p P.ng stN sbN ∧
-                      FullMem probPtr ps pb cfgPtr cfg stPtr stN sbN Rm mN)
-                  (fun _ (scN, ()) mN ⟨stN, sbN, hPtrsN, hItN, hBN, hCn2N, hWfN, hmN⟩ => ?_)
-                  (fun Jnx hJnx => ?_)
-                · sym =>
-                    fsteps_nogrp
-                    tactic =>
-                      refine ihW (bwenVsolvMaxItersEff cfg - stN.iters.toNat) (scN, ()) mN
-                        (by rw [hItN, hItAdd]; omega)
-                        ⟨stN, sbN, hPtrsN, by rw [hItN, hItAdd]; omega, rfl, hCn2N, hWfN, hmN,
-                          hItN ▸ hBN ▸ (hItAdd.symm ▸ hInv1)⟩
-                refine wp_join0_same_unit (fun _ => ?_) (fun Jck hJck => ?_)
-                rotate_left 1
-                · sym =>
-                    fsteps_nogrp
-                    all_goals tactic =>
-                      first
-                      | exact hJck
-                      | exact ⟨stL1, sbL1, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfL1', hmL1'⟩
-                have hmL1'V := fullMem_view.mp hmL1'
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    refine head_wp_call (vs := (probPtr, stL1.pBeta, stL1.pR, ())) rfl
-                      (hRefr _ _ _ X (mk_refresh_spec hVal hWfL1' hmL1' fun rWsC mC hWfC hmC => ?_))
-                    let sbC1 : VsolvBufs := { sbL1 with rWs := rWsC }
-                    have hmCV := fullMem_view.mp hmC
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        refine head_wp_call
-                          (vs := (probPtr, stL1.pBeta, stL1.pR, stL1.pTheta, stPtr, ())) rfl
-                          (hRescale _ _ _ X (mk_rescale_spec hVal hWfC hmC
-                            fun okR thWsC certC mC2 hWfC2 hmC2 => ?_))
-                        let stC2 : BwenVsolvStateStruct := { stL1 with cert := certC }
-                        let sbC2 : VsolvBufs := { sbC1 with thetaWs := thWsC }
-                        cases okR
-                        · sym =>
-                            fsteps_nogrp
-                            tactic =>
-                              exact ⟨stC2, sbC2, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfC2, hmC2⟩
-                        have hmC2V := fullMem_view.mp hmC2
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine head_wp_call
-                              (vs :=
-                                (probPtr, stL1.pBeta, stL1.pTheta, cfg.tol, stL1.pWork2n, stPtr,
-                                ())) rfl
-                              (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWfC2 hmC2
-                                fun okC w2nC certC3 mC3 hWfC3 hmC3 hokC => ?_))
-                            let stC3 : BwenVsolvStateStruct := { stC2 with cert := certC3 }
-                            let sbC3 : VsolvBufs := { sbC2 with w2nWs := w2nC }
-                            cases okC
-                            · sym =>
-                                fsteps_nogrp
-                                tactic =>
-                                  exact ⟨stC3, sbC3, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfC3,
-                                  hmC3⟩
-                            · sym =>
-                                fsteps_nogrp
-                                tactic =>
-                                  obtain ⟨hcert, herr, _, _, _, hw⟩ := hokC rfl
-                                  exact hQP.unbox stC3 sbC3 mC3 hPtrsL hWfC3 hmC3 hcert herr hw
-        -- Post-loop exit (`stL.iters = maxItersEff`): COMPLETENESS CHAIN GUARANTEES `return true`!
-        ·
-          ftactic =>
-            have hItEq : stL.iters.toNat = bwenVsolvMaxItersEff cfg := by
-              have hnot : ¬(stL.iters.toNat < maxIters.toNat) := (by assumption); omega
-            obtain ⟨hBetaFinL, hBoxL, hTargetL, hNonZero⟩ :=
-              dualGapLoopInv_exit Reg hH0nn hReg (hItEq ▸ hInvL)
-            let βL : RVec P.p := fun c => f64ValRat (sbL.betaWs.getD c.val 0#64)
-            have ⟨hMrRow, hMr900⟩ := regime_refresh_res_bound Reg hBoxL
-            let Rref : Mem 64 → Prop :=
-              BwenVsolvCfgMem cfgPtr cfg ⋆ BwenVsolvStateMem stPtr stL ⋆
-              array64 stL.pTheta sbL.thetaWs ⋆ array (t := i8) stL.pScreen sbL.scrBs ⋆
-              array64 stL.pColNorm2 sbL.cn2Ws ⋆ array64 stL.pColNormHi sbL.cnhWs ⋆
-              array64 stL.pGrpFrob sbL.gfrobWs ⋆ array64 stL.pWork2n sbL.w2nWs ⋆
-              array64 stL.pBetaPrev sbL.betaPrevWs ⋆ array64 stL.pBetaTmp sbL.betaTmpWs ⋆
-              array64 stL.pRTmp sbL.rTmpWs ⋆ Rm
-            refine head_wp_call (vs := (probPtr, stL.pBeta, stL.pR, ())) rfl
-              (hRefr (probPtr, stL.pBeta, stL.pR, ()) ml _ X
-                ⟨ps, pb, P, sbL.betaWs, sbL.rWs, Rref,
-                  by
-                    unfold FullMem VsolvStateMem at hmL; dsimp only [Rref]
-                    exact sep_cast hmL (by ac_rfl),
-                  hVal, hWfL.1, hWfL.2.2.2.2.2.2.1, fun rWsF mF1 hrFL hmF1 hRefBd => ?_⟩)
-            have hRefI := hRefBd Reg.M_r Reg.M_r_nonneg hBetaFinL hMrRow hMr900
-            have hRefδ : ∀ i : Fin P.n,
-                f64IsFinite (rWsF.getD i.val 0#64) = true ∧
-                (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i).abs ≤ Reg.δ_r0 ∧
-                (f64ValRat (rWsF.getD i.val 0#64)).abs ≤ Reg.M_rHat := fun i => by
-              obtain ⟨hf, herr⟩ := hRefI i
-              have hresEq : P.res βL i = B.res βL i := rfl
-              rw [hresEq] at herr
-              have h1 :=
-                Rat.mul_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a :=
-                P.p)) (Rat.le_of_lt u64_pos))
-                Reg.M_r_nonneg
-              have h2 := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt eta64_pos)
-              have hδ0 : (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i).abs ≤ Reg.δ_r0 := by
-                unfold BwenBoxRegime.δ_r0; grind
-              have htri :=
-                rat_abs_add_le (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i) (B.res βL i)
-              rw [show f64ValRat (rWsF.getD i.val 0#64) - B.res βL i + B.res βL i =
-                f64ValRat (rWsF.getD i.val 0#64) by grind] at htri
-              have hrb := regime_res_abs_le_Mr' Reg hBoxL i
-              have hδMax : Reg.δ_r0 ≤ Reg.δ_rMax := by
-                unfold BwenBoxRegime.δ_r0 BwenBoxRegime.δ_rMax; grind
-              exact ⟨hf, hδ0, by unfold BwenBoxRegime.M_rHat; grind⟩
-            let sbF1 : VsolvBufs := { sbL with rWs := rWsF }
-            have hWfF1 : VsolvBufsWf P.n P.p P.ng stL sbF1 :=
-              ⟨hWfL.1, hWfL.2.1, hWfL.2.2.1, hWfL.2.2.2.1, hWfL.2.2.2.2.1,
-               hWfL.2.2.2.2.2.1, hrFL, hWfL.2.2.2.2.2.2.2⟩
-            have hmF1' : FullMem probPtr ps pb cfgPtr cfg stPtr stL sbF1 Rm mF1 := by
-              unfold FullMem VsolvStateMem; dsimp only [Rref] at hmF1
-              exact sep_cast hmF1 (by ac_rfl)
-            have hmF1V := fullMem_view.mp hmF1'
-            have hstLBetaNe : stL.pBeta ≠ 0#64 := hPtrsL.1.symm ▸ hpBetaNe
-            have hstLThetaNe : stL.pTheta ≠ 0#64 := hPtrsL.2.1.symm ▸ hpThetaNe
-            have hstLW2nNe : stL.pWork2n ≠ 0#64 := hPtrsL.2.2.2.2.2.2.2.1.symm ▸ hpW2nNe
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                let Rres : Mem 64 → Prop :=
-                  BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateRest stPtr stL ⋆
-                  array (t := i8) stL.pScreen sbF1.scrBs ⋆ array64 stL.pColNorm2 sbF1.cn2Ws ⋆
-                  array64 stL.pColNormHi sbF1.cnhWs ⋆ array64 stL.pGrpFrob sbF1.gfrobWs ⋆
-                  array64 stL.pWork2n sbF1.w2nWs ⋆ array64 stL.pBetaPrev sbF1.betaPrevWs ⋆
-                  array64 stL.pBetaTmp sbF1.betaTmpWs ⋆ array64 stL.pRTmp sbF1.rTmpWs ⋆ Rm
-                refine head_wp_call
-                  (vs := (probPtr, stL.pBeta, stL.pR, stL.pTheta, stPtr, ())) rfl
-                  (hRescaleComp (probPtr, stL.pBeta, stL.pR, stL.pTheta, stPtr, ()) mF1 _ X
-                    ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg,
-                      sbF1.betaWs, sbF1.rWs, sbF1.thetaWs, stL.cert, Rres,
-                      by unfold FullMem at hmF1'; rw [vsolvStateMem_split_cert] at hmF1'
-                         simp only [hstLBetaNe, ↓reduceIte]; dsimp only [Rres]
-                         exact sep_cast hmF1' (by ac_rfl),
-                      hVal, hNg0, hRhoSep, hNonZero, fun _ => hWfF1.1, hrFL, hWfF1.2.1,
-                      fun i => ⟨(hRefδ i).1, (hRefδ i).2.2⟩,
-                      fun thWsF certF mF2 hthL hmF2 hThEq => ?_⟩)
-                let stF2 : BwenVsolvStateStruct := { stL with cert := certF }
-                let sbF2 : VsolvBufs := { sbF1 with thetaWs := thWsF }
-                have hWfF2 : VsolvBufsWf P.n P.p P.ng stF2 sbF2 := ⟨hWfF1.1, hthL, hWfF1.2.2⟩
-                have hmF2' : FullMem probPtr ps pb cfgPtr cfg stPtr stF2 sbF2 Rm mF2 := by
-                  simp only [hstLBetaNe, ↓reduceIte] at hmF2
-                  unfold FullMem; rw [vsolvStateMem_split_cert]
-                  dsimp only [VsolvStateRest, Rres] at hmF2 ⊢; exact sep_cast hmF2 (by ac_rfl)
-                have hmF2V := fullMem_view.mp hmF2'
-                dsimp only
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    let Rcc : Mem 64 → Prop :=
-                      BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateRest stPtr stF2 ⋆
-                      array (t := i8) stF2.pScreen sbF2.scrBs ⋆ array64 stF2.pColNorm2 sbF2.cn2Ws ⋆
-                      array64 stF2.pColNormHi sbF2.cnhWs ⋆ array64 stF2.pGrpFrob sbF2.gfrobWs ⋆
-                      array64 stF2.pR sbF2.rWs ⋆ array64 stF2.pBetaPrev sbF2.betaPrevWs ⋆
-                      array64 stF2.pBetaTmp sbF2.betaTmpWs ⋆ array64 stF2.pRTmp sbF2.rTmpWs ⋆ Rm
-                    refine head_wp_call
-                      (vs :=
-                        (probPtr, stF2.pBeta, stF2.pTheta, cfg.tol, stF2.pWork2n, stPtr, ())) rfl
-                      (hCheckValComp
-                        (probPtr, stF2.pBeta, stF2.pTheta, cfg.tol, stF2.pWork2n, stPtr, ()) mF2 _ X
-                        ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, βstar,
-                          sbF2.betaWs, sbF2.thetaWs, sbF2.w2nWs, stF2.cert, Rcc,
-                          by unfold FullMem at hmF2'; rw [vsolvStateMem_split_cert] at hmF2'
-                             dsimp only [Rcc]; exact sep_cast hmF2' (by ac_rfl),
-                          hVal, hNg0, hRhoSep, hstLBetaNe, hstLThetaNe, hstLW2nNe,
-                          htolF, htolNN, hWfF2.1, hthL, hWfF2.2.2.2.2.2.2.2.1,
-                          hBetaFinL, fun i => (hThEq i).1, hBoxL, hStar, hMin,
-                          fun i => by dsimp only [sbF2]; rw [(hThEq i).2]; exact (hRefδ i).2.1,
-                          hTargetL,
-                          fun w2nF certF3 mF3 hw2nL hmF3 hcert3 herr3 _ _ hw3 => ?_⟩)
-                    let stF3 : BwenVsolvStateStruct := { stF2 with cert := certF3 }
-                    let sbF3 : VsolvBufs := { sbF2 with w2nWs := w2nF }
-                    have hWfF3 : VsolvBufsWf P.n P.p P.ng stF3 sbF3 :=
-                      ⟨hWfF2.1, hWfF2.2.1, hWfF2.2.2.1, hWfF2.2.2.2.1, hWfF2.2.2.2.2.1,
-                       hWfF2.2.2.2.2.2.1, hWfF2.2.2.2.2.2.2.1, hw2nL, hWfF2.2.2.2.2.2.2.2.2⟩
-                    have hmF3' : FullMem probPtr ps pb cfgPtr cfg stPtr stF3 sbF3 Rm mF3 := by
-                      unfold FullMem; rw [vsolvStateMem_split_cert]
-                      dsimp only [VsolvStateRest, Rcc] at hmF3 ⊢; exact sep_cast hmF3 (by ac_rfl)
-                    dsimp only
-                    sym =>
-                      fsteps
-                      tactic => exact hQP.unbox stF3 sbF3 mF3 hPtrsL hWfF3 hmF3' hcert3 herr3 hw3 }
+  fsteps_straight
+  refine wp_loop_group (ts := [i64])
+    (fun n (_, ()) ml =>
+      ∃ (stL : BwenVsolvStateStruct) (sbL : VsolvBufs),
+        VsolvPtrsEq stL st ∧
+        stL.iters.toNat ≤ bwenVsolvMaxItersEff cfg ∧
+        n = bwenVsolvMaxItersEff cfg - stL.iters.toNat ∧
+        sbL.cn2Ws = sb1.cn2Ws ∧
+        VsolvBufsWf P.n P.p P.ng stL sbL ∧
+        FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL Rm ml ∧
+        DualGapLoopInv Reg βstar H0 (f64ValRat cfg.tol) stL.iters.toNat sbL.betaWs)
+    (fun Jw n (sc, ()) ml ihW ⟨stL, sbL, hPtrsL, hItLe, hnEq, hCn2L, hWfL, hmL, hInvL⟩ => ?_)
+    (fun Jw hJw => ?_)
+  rotate_left 1
+  · fsteps_straight
+    have h0 : stS.iters.toNat = 0 := by rw [hItS]; rfl
+    exact hJw (bwenVsolvMaxItersEff cfg) (0#64, ()) mS
+      ⟨stS, sbS, hPtrsS, by omega, by omega, hCn2S, hWfS, hmS, h0.symm ▸ hLoop0⟩
+  fsteps_straight; refine wp_ld (fm_ld_iters hmL) ?_; fsteps_straight
+  fguard => hItLt0 hItGe0
+  · have hItLt : stL.iters.toNat < bwenVsolvMaxItersEff cfg := by omega
+    fsteps_straight
+    refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
+      (hMonoBlk (probPtr, stPtr, ()) ml _ X
+        ⟨ps, pb, P, stL, sbL, BwenVsolvCfgMem cfgPtr cfg ⋆ Rm,
+          sep_cast hmL (by unfold FullMem; ac_rfl), hVal, hWfL,
+          fun md sbL1 mL1 _ _ hCn2_1 _ _ _ _ _ hWfL1 hmL1 hProg1 => ?_⟩)
+    have hmL1' : FullMem probPtr ps pb cfgPtr cfg stPtr stL sbL1 Rm mL1 :=
+      sep_cast hmL1 (by unfold FullMem; ac_rfl)
+    have hInv1 := dualGapLoopInv_step Reg hNg0 hStar hH0nn (hCn2L ▸ hCn2B) hInvL hProg1
+    let stL1 : BwenVsolvStateStruct := { stL with iters := stL.iters + 1#64 }
+    have hItAdd : stL1.iters.toNat = stL.iters.toNat + 1 :=
+      bv64_add1_toNat stL.iters (by have := maxIters.isLt; omega)
+    dsimp only; fsteps_straight
+    refine wp_ld (fm_ld_iters hmL1') ?_; fsteps_straight
+    refine fm_st_iters hmL1' fun mL1' hmL1' => ?_
+    dsimp only [Arg.val] at hmL1'; fsteps_straight
+    have hWfL1' : VsolvBufsWf P.n P.p P.ng stL1 sbL1 := hWfL1
+    refine wp_join_group (ts := [i64])
+      (fun _ mN =>
+        ∃ (stN : BwenVsolvStateStruct) (sbN : VsolvBufs),
+          VsolvPtrsEq stN st ∧ stN.iters = stL1.iters ∧
+          sbN.betaWs = sbL1.betaWs ∧ sbN.cn2Ws = sb1.cn2Ws ∧
+          VsolvBufsWf P.n P.p P.ng stN sbN ∧
+          FullMem probPtr ps pb cfgPtr cfg stPtr stN sbN Rm mN)
+      (fun _ (scN, ()) mN ⟨stN, sbN, hPtrsN, hItN, hBN, hCn2N, hWfN, hmN⟩ => by
+        fsteps_straight
+        exact ihW (bwenVsolvMaxItersEff cfg - stN.iters.toNat) (scN, ()) mN
+          (by rw [hItN, hItAdd]; omega)
+          ⟨stN, sbN, hPtrsN, by rw [hItN, hItAdd]; omega, rfl, hCn2N, hWfN, hmN,
+            hItN ▸ hBN ▸ (hItAdd.symm ▸ hInv1)⟩)
+      (fun Jnx hJnx => ?_)
+    refine wp_join0_same_unit (fun _ => ?_) (fun Jck hJck => ?_)
+    rotate_left 1
+    · fguard => _ _
+      · fsteps_straight; exact hJck
+      fguard => _ _
+      · fsteps_straight; exact hJck
+      · fsteps_straight
+        exact hJnx _ mL1' ⟨stL1, sbL1, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfL1', hmL1'⟩
+    fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmL1') ?_; fsteps_straight
+    refine wp_ld (fm_ld_pR hmL1') ?_; fsteps_straight
+    refine head_wp_call (vs := (probPtr, stL1.pBeta, stL1.pR, ())) rfl
+      (hRefr _ _ _ X (mk_refresh_spec hVal hWfL1' hmL1' fun rWsC mC hWfC hmC => ?_))
+    let sbC1 : VsolvBufs := { sbL1 with rWs := rWsC }
+    dsimp only; fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmC) ?_; fsteps_straight
+    refine wp_ld (fm_ld_pR hmC) ?_; fsteps_straight
+    refine wp_ld (fm_ld_pTheta hmC) ?_; fsteps_straight
+    refine head_wp_call
+      (vs := (probPtr, stL1.pBeta, stL1.pR, stL1.pTheta, stPtr, ())) rfl
+      (hRescale _ _ _ X (mk_rescale_spec hVal hWfC hmC
+        fun okR thWsC certC mC2 hWfC2 hmC2 => ?_))
+    let stC2 : BwenVsolvStateStruct := { stL1 with cert := certC }
+    let sbC2 : VsolvBufs := { sbC1 with thetaWs := thWsC }
+    cases okR
+    · dsimp only; fguard; fsteps_straight
+      exact hJnx _ mC2 ⟨stC2, sbC2, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfC2, hmC2⟩
+    dsimp only; fguard; fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmC2) ?_; fsteps_straight
+    refine wp_ld (fm_ld_pTheta hmC2) ?_; fsteps_straight
+    refine wp_ld (fm_ld_tol hmC2) ?_; fsteps_straight
+    refine wp_ld (fm_ld_pWork2n hmC2) ?_; fsteps_straight
+    refine head_wp_call
+      (vs := (probPtr, stL1.pBeta, stL1.pTheta, cfg.tol, stL1.pWork2n, stPtr, ())) rfl
+      (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWfC2 hmC2
+        fun okC w2nC certC3 mC3 hWfC3 hmC3 hokC => ?_))
+    let stC3 : BwenVsolvStateStruct := { stC2 with cert := certC3 }
+    let sbC3 : VsolvBufs := { sbC2 with w2nWs := w2nC }
+    cases okC
+    · dsimp only; fguard; fsteps_straight
+      exact hJnx _ mC3 ⟨stC3, sbC3, hPtrsL, rfl, rfl, hCn2_1.trans hCn2L, hWfC3, hmC3⟩
+    · dsimp only; fguard; fsteps_straight
+      obtain ⟨hcert, herr, _, _, _, hw⟩ := hokC rfl
+      exact hQP.unbox stC3 sbC3 mC3 hPtrsL hWfC3 hmC3 hcert herr hw
+  -- Post-loop exit (`stL.iters = maxItersEff`): COMPLETENESS CHAIN GUARANTEES `return true`!
+  · have hItEq : stL.iters.toNat = bwenVsolvMaxItersEff cfg := by omega
+    obtain ⟨hBetaFinL, hBoxL, hTargetL, hNonZero⟩ :=
+      dualGapLoopInv_exit Reg hH0nn hReg (hItEq ▸ hInvL)
+    let βL : RVec P.p := fun c => f64ValRat (sbL.betaWs.getD c.val 0#64)
+    have ⟨hMrRow, hMr900⟩ := regime_refresh_res_bound Reg hBoxL
+    let Rref : Mem 64 → Prop :=
+      BwenVsolvCfgMem cfgPtr cfg ⋆ BwenVsolvStateMem stPtr stL ⋆
+      array64 stL.pTheta sbL.thetaWs ⋆ array (t := i8) stL.pScreen sbL.scrBs ⋆
+      array64 stL.pColNorm2 sbL.cn2Ws ⋆ array64 stL.pColNormHi sbL.cnhWs ⋆
+      array64 stL.pGrpFrob sbL.gfrobWs ⋆ array64 stL.pWork2n sbL.w2nWs ⋆
+      array64 stL.pBetaPrev sbL.betaPrevWs ⋆ array64 stL.pBetaTmp sbL.betaTmpWs ⋆
+      array64 stL.pRTmp sbL.rTmpWs ⋆ Rm
+    fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmL) ?_; fsteps_straight
+    refine wp_ld (fm_ld_pR hmL) ?_; fsteps_straight
+    refine head_wp_call (vs := (probPtr, stL.pBeta, stL.pR, ())) rfl
+      (hRefr (probPtr, stL.pBeta, stL.pR, ()) ml _ X
+        ⟨ps, pb, P, sbL.betaWs, sbL.rWs, Rref,
+          by unfold FullMem VsolvStateMem at hmL; dsimp only [Rref]
+             exact sep_cast hmL (by ac_rfl),
+          hVal, hWfL.1, hWfL.2.2.2.2.2.2.1, fun rWsF mF1 hrFL hmF1 hRefBd => ?_⟩)
+    have hRefI := hRefBd Reg.M_r Reg.M_r_nonneg hBetaFinL hMrRow hMr900
+    have hRefδ : ∀ i : Fin P.n,
+        f64IsFinite (rWsF.getD i.val 0#64) = true ∧
+        (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i).abs ≤ Reg.δ_r0 ∧
+        (f64ValRat (rWsF.getD i.val 0#64)).abs ≤ Reg.M_rHat := fun i => by
+      obtain ⟨hf, herr⟩ := hRefI i
+      have hresEq : P.res βL i = B.res βL i := rfl
+      rw [hresEq] at herr
+      have h1 := Rat.mul_nonneg
+        (Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos)) Reg.M_r_nonneg
+      have h2 := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt eta64_pos)
+      have hδ0 : (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i).abs ≤ Reg.δ_r0 := by
+        unfold BwenBoxRegime.δ_r0; grind
+      have htri := rat_abs_add_le (f64ValRat (rWsF.getD i.val 0#64) - B.res βL i) (B.res βL i)
+      rw [show f64ValRat (rWsF.getD i.val 0#64) - B.res βL i + B.res βL i =
+        f64ValRat (rWsF.getD i.val 0#64) by grind] at htri
+      have hrb := regime_res_abs_le_Mr' Reg hBoxL i
+      have hδMax : Reg.δ_r0 ≤ Reg.δ_rMax := by
+        unfold BwenBoxRegime.δ_r0 BwenBoxRegime.δ_rMax; grind
+      exact ⟨hf, hδ0, by unfold BwenBoxRegime.M_rHat; grind⟩
+    let sbF1 : VsolvBufs := { sbL with rWs := rWsF }
+    have hWfF1 : VsolvBufsWf P.n P.p P.ng stL sbF1 :=
+      ⟨hWfL.1, hWfL.2.1, hWfL.2.2.1, hWfL.2.2.2.1, hWfL.2.2.2.2.1,
+       hWfL.2.2.2.2.2.1, hrFL, hWfL.2.2.2.2.2.2.2⟩
+    have hmF1' : FullMem probPtr ps pb cfgPtr cfg stPtr stL sbF1 Rm mF1 := by
+      unfold FullMem VsolvStateMem; dsimp only [Rref] at hmF1
+      exact sep_cast hmF1 (by ac_rfl)
+    have hstLBetaNe : stL.pBeta ≠ 0#64 := hPtrsL.1.symm ▸ hpBetaNe
+    have hstLThetaNe : stL.pTheta ≠ 0#64 := hPtrsL.2.1.symm ▸ hpThetaNe
+    have hstLW2nNe : stL.pWork2n ≠ 0#64 := hPtrsL.2.2.2.2.2.2.2.1.symm ▸ hpW2nNe
+    fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmF1') ?_; fsteps_straight
+    refine wp_ld (fm_ld_pR hmF1') ?_; fsteps_straight
+    refine wp_ld (fm_ld_pTheta hmF1') ?_; fsteps_straight
+    let Rres : Mem 64 → Prop :=
+      BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateRest stPtr stL ⋆
+      array (t := i8) stL.pScreen sbF1.scrBs ⋆ array64 stL.pColNorm2 sbF1.cn2Ws ⋆
+      array64 stL.pColNormHi sbF1.cnhWs ⋆ array64 stL.pGrpFrob sbF1.gfrobWs ⋆
+      array64 stL.pWork2n sbF1.w2nWs ⋆ array64 stL.pBetaPrev sbF1.betaPrevWs ⋆
+      array64 stL.pBetaTmp sbF1.betaTmpWs ⋆ array64 stL.pRTmp sbF1.rTmpWs ⋆ Rm
+    refine head_wp_call
+      (vs := (probPtr, stL.pBeta, stL.pR, stL.pTheta, stPtr, ())) rfl
+      (hRescaleComp (probPtr, stL.pBeta, stL.pR, stL.pTheta, stPtr, ()) mF1 _ X
+        ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg,
+          sbF1.betaWs, sbF1.rWs, sbF1.thetaWs, stL.cert, Rres,
+          by unfold FullMem at hmF1'; rw [vsolvStateMem_split_cert] at hmF1'
+             simp only [hstLBetaNe, ↓reduceIte]; dsimp only [Rres]
+             exact sep_cast hmF1' (by ac_rfl),
+          hVal, hNg0, hRhoSep, hNonZero, fun _ => hWfF1.1, hrFL, hWfF1.2.1,
+          fun i => ⟨(hRefδ i).1, (hRefδ i).2.2⟩,
+          fun thWsF certF mF2 hthL hmF2 hThEq => ?_⟩)
+    let stF2 : BwenVsolvStateStruct := { stL with cert := certF }
+    let sbF2 : VsolvBufs := { sbF1 with thetaWs := thWsF }
+    have hWfF2 : VsolvBufsWf P.n P.p P.ng stF2 sbF2 := ⟨hWfF1.1, hthL, hWfF1.2.2⟩
+    have hmF2' : FullMem probPtr ps pb cfgPtr cfg stPtr stF2 sbF2 Rm mF2 := by
+      simp only [hstLBetaNe, ↓reduceIte] at hmF2
+      unfold FullMem; rw [vsolvStateMem_split_cert]
+      dsimp only [VsolvStateRest, Rres] at hmF2 ⊢; exact sep_cast hmF2 (by ac_rfl)
+    dsimp only; fguard; fsteps_straight
+    refine wp_ld (fm_ld_pBeta hmF2') ?_; fsteps_straight
+    refine wp_ld (fm_ld_pTheta hmF2') ?_; fsteps_straight
+    refine wp_ld (fm_ld_tol hmF2') ?_; fsteps_straight
+    refine wp_ld (fm_ld_pWork2n hmF2') ?_; fsteps_straight
+    let Rcc : Mem 64 → Prop :=
+      BwenVsolvCfgMem cfgPtr cfg ⋆ VsolvStateRest stPtr stF2 ⋆
+      array (t := i8) stF2.pScreen sbF2.scrBs ⋆ array64 stF2.pColNorm2 sbF2.cn2Ws ⋆
+      array64 stF2.pColNormHi sbF2.cnhWs ⋆ array64 stF2.pGrpFrob sbF2.gfrobWs ⋆
+      array64 stF2.pR sbF2.rWs ⋆ array64 stF2.pBetaPrev sbF2.betaPrevWs ⋆
+      array64 stF2.pBetaTmp sbF2.betaTmpWs ⋆ array64 stF2.pRTmp sbF2.rTmpWs ⋆ Rm
+    refine head_wp_call
+      (vs := (probPtr, stF2.pBeta, stF2.pTheta, cfg.tol, stF2.pWork2n, stPtr, ())) rfl
+      (hCheckValComp
+        (probPtr, stF2.pBeta, stF2.pTheta, cfg.tol, stF2.pWork2n, stPtr, ()) mF2 _ X
+        ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, βstar,
+          sbF2.betaWs, sbF2.thetaWs, sbF2.w2nWs, stF2.cert, Rcc,
+          by unfold FullMem at hmF2'; rw [vsolvStateMem_split_cert] at hmF2'
+             dsimp only [Rcc]; exact sep_cast hmF2' (by ac_rfl),
+          hVal, hNg0, hRhoSep, hstLBetaNe, hstLThetaNe, hstLW2nNe,
+          htolF, htolNN, hWfF2.1, hthL, hWfF2.2.2.2.2.2.2.2.1,
+          hBetaFinL, fun i => (hThEq i).1, hBoxL, hStar, hMin,
+          fun i => by dsimp only [sbF2]; rw [(hThEq i).2]; exact (hRefδ i).2.1,
+          hTargetL,
+          fun w2nF certF3 mF3 hw2nL hmF3 hcert3 herr3 _ _ hw3 => ?_⟩)
+    let stF3 : BwenVsolvStateStruct := { stF2 with cert := certF3 }
+    let sbF3 : VsolvBufs := { sbF2 with w2nWs := w2nF }
+    have hWfF3 : VsolvBufsWf P.n P.p P.ng stF3 sbF3 :=
+      ⟨hWfF2.1, hWfF2.2.1, hWfF2.2.2.1, hWfF2.2.2.2.1, hWfF2.2.2.2.2.1,
+       hWfF2.2.2.2.2.2.1, hWfF2.2.2.2.2.2.2.1, hw2nL, hWfF2.2.2.2.2.2.2.2.2⟩
+    have hmF3' : FullMem probPtr ps pb cfgPtr cfg stPtr stF3 sbF3 Rm mF3 := by
+      unfold FullMem; rw [vsolvStateMem_split_cert]
+      dsimp only [VsolvStateRest, Rcc] at hmF3 ⊢; exact sep_cast hmF3 (by ac_rfl)
+    dsimp only; fsteps_straight
+    exact hQP.unbox stF3 sbF3 mF3 hPtrsL hWfF3 hmF3' hcert3 herr3 hw3
 
-set_option maxHeartbeats 500000 in
 public theorem bwen_vsolv_solve_core_comp_wp (Γ : Env)
     (hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec)
     (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
@@ -742,237 +909,184 @@ public theorem bwen_vsolv_solve_core_comp_wp (Γ : Env)
         sep_cast hm (by ac_rfl), hLens, fun okV hokV => ?_⟩⟩)
   cases okV
   · exact absurd (hokV.mpr ⟨P, hVal⟩) Bool.false_ne_true
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-        refine wp_join0_same False (fun _ hF => False.elim hF) (fun Jbad2 hJbad2 => ?_)
-        have hmV := fullMem_view.mp hm
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              refine wp_join_same (ts := [i64])
-                (fun (maxIters, ()) => maxIters.toNat = bwenVsolvMaxItersEff cfg)
-                (fun _ (maxIters, ()) hMaxEq => ?_) (fun Jmi hJmi => ?_)
-              rotate_left 1
-              · sym =>
-                  fsteps_nogrp
-                  · tactic => unfold bwenVsolvMaxItersEff; have h0 : cfg.maxIters = 0#64 :=
-                      (by assumption); simp [h0]
-                  · tactic => unfold bwenVsolvMaxItersEff; have hne : cfg.maxIters ≠ 0#64 :=
-                      (by assumption); simp [hne]
-              refine wp_join_same_uncond (ts := [i64])
-                (fun _ (chkFreq, ()) => ?_) (fun Jcf hJcf => ?_)
-              rotate_left 1
-              · sym => fsteps_nogrp; all_goals tactic => exact hJcf _
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  let st0 : BwenVsolvStateStruct := { st with iters := 0#64 }
-                  have hWf0 : VsolvBufsWf P.n P.p P.ng st0 sb := hWf
-                  refine wp_bind_mem_fresh
-                    (P := FullMem probPtr ps pb cfgPtr cfg stPtr st0 sb Rm)
-                    (by apply fullMem_view.mpr; dsimp only [st0]; framecalc)
-                    fun m0 hm0 => ?_
-                  refine wp_loop_inv_mu (ts := [i64])
-                    (fun (j, ()) ml => j.toNat ≤ P.p ∧
-                      ∃ (scrBs' : List (BitVec 8)) (betaWs' : List (BitVec 64)),
-                        scrBs'.length = P.p ∧ betaWs'.length = P.p ∧
-                        (cfg.warmStart = 0#32 →
-                          ∀ k : Fin P.p, k.val < j.toNat →
-                            betaWs'.getD k.val 0#64 =
-                              ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
-                        FullMem probPtr ps pb cfgPtr cfg stPtr st0
-                          { sb with scrBs := scrBs', betaWs := betaWs' } Rm ml)
-                    (fun (j, ()) => P.p - j.toNat)
-                    (fun Ji hJi => by
-                      sym => fsteps; tactic =>
-                        exact ⟨Nat.zero_le _, sb.scrBs, sb.betaWs, hWf0.2.2.1, hWf0.1,
-                          fun _ _ h => by simp at h, hm0⟩)
-                    (fun Ji (j, ()) ml ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hbetaEq, hml⟩ ihI =>
-                      ?_)
-                  have hmlV := fullMem_view.mp hml
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hjLt : j.toNat < P.p := by omega
-                        refine wp_join0
-                          (fun mA => ∃ betaWs'' : List (BitVec 64),
-                            betaWs''.length = P.p ∧
-                            (cfg.warmStart = 0#32 →
-                              ∀ k : Fin P.p, k.val < j.toNat + 1 →
-                                betaWs''.getD k.val 0#64 =
-                                  ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
-                            FullMem probPtr ps pb cfgPtr cfg stPtr st0
-                              { sb with scrBs := scrBs'.set j.toNat 0#8, betaWs := betaWs'' } Rm mA)
-                          (fun _ mA ⟨betaWs'', hbL'', hbEq'', hmA⟩ => ?_)
-                          (fun Jws hJws => ?_)
-                        · sym =>
-                            fsteps_nogrp
-                            · tactic =>
-                                have hj1 :=
-                                  bv64_add1_toNat j (by unfold bwenMaxDim at hPpMax; omega)
-                                rw [hj1]; omega
-                            · tactic =>
-                                have hj1 :=
-                                  bv64_add1_toNat j (by unfold bwenMaxDim at hPpMax; omega)
-                                exact ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
-                                  by simp [hscrL], hbL'',
-                                  fun h0 k hk => hbEq'' h0 k (by rw [hj1] at hk; exact hk), hmA⟩
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hC :=
-                                hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
-                              have hloG :=
-                                getElem_eq_getD pb.loWs 0#64 (i := j.toNat) (j :=
-                                j.toNat) (by omega) rfl
-                              have hhiG :=
-                                getElem_eq_getD pb.hiWs 0#64 (i := j.toNat) (j :=
-                                j.toNat) (by omega) rfl
-                              have hloN' := hloG ▸ decodeLoBound_not_nan hC.2.2.2.2.2.2.1
-                              have hhiN' := hhiG ▸ decodeHiBound_not_nan hC.2.2.2.2.2.2.2
-                              refine wp_join_same (ts := [f64])
-                                (fun (v, ()) =>
-                                  v =
-                                    ivClamp0 (pb.loWs.getD j.toNat 0#64)
-                                    (pb.hiWs.getD j.toNat 0#64))
-                                (fun _ (v, ()) hv => ?_) (fun Jcl hJcl => ?_)
-                              · sym =>
-                                  fsteps_nogrp
-                                  tactic =>
-                                    have hidx :=
-                                      bv64_mul8_div8 j (by unfold bwenMaxDim at hPpMax; omega)
-                                    refine ⟨betaWs'.set j.toNat v, by simp [hbetaL], fun h0 k hk =>
-                                      ?_, ?_⟩
-                                    · by_cases hkj : k.val = j.toNat
-                                      · rw [hkj, getD_set_self betaWs' j.toNat v 0#64 (by omega),
-                                          hv]
-                                      · rw [getD_set_ne betaWs' j.toNat k.val v 0#64 (by omega)]
-                                        exact hbetaEq h0 k (by omega)
-                                    · apply fullMem_view.mpr; rw [← hidx]; framecalc
-                              · refine wp_join0_same False (fun _ hF =>
-                                  False.elim hF) (fun Jnan hJnan => ?_)
-                                sym =>
-                                  fsteps_nogrp
-                                  · tactic =>
-                                      have hltT : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) =
-                                        true := by
-                                        rw [← hloG]; exact (by assumption)
-                                      dsimp only [ivClamp0]; rw [hltT]; simp only [↓reduceIte]
-                                      exact hloG
-                                  · tactic =>
-                                      have hltF : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) =
-                                        false := by
-                                        rw [← hloG]; exact (by assumption)
-                                      have hgtT : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) =
-                                        true := by
-                                        rw [← hhiG]; exact (by assumption)
-                                      dsimp only [ivClamp0]; rw [hltF, hgtT]
-                                      simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
-                                  · tactic =>
-                                      have hltF : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) =
-                                        false := by
-                                        rw [← hloG]; exact (by assumption)
-                                      have hgtF : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) =
-                                        false := by
-                                        rw [← hhiG]; exact (by assumption)
-                                      dsimp only [ivClamp0]; rw [hltF, hgtF]; rfl
-                          · tactic =>
-                              refine ⟨betaWs', hbetaL, fun h0 => absurd h0 (by assumption), ?_⟩
-                              apply fullMem_view.mpr; framecalc
-                    · ftactic =>
-                        let sbInit : VsolvBufs := { sb with scrBs := scrBs', betaWs := betaWs' }
-                        have hWfInit : VsolvBufsWf P.n P.p P.ng st0 sbInit :=
-                          ⟨hbetaL, hWf0.2.1, hscrL, hWf0.2.2.2⟩
-                        refine wp_join0
-                          (fun mP =>
-                            ∃ (stP : BwenVsolvStateStruct) (sbP : VsolvBufs),
-                              VsolvPtrsEq stP st ∧ stP.iters = 0#64 ∧
-                              sbP.betaWs = betaWs' ∧ VsolvBufsWf P.n P.p P.ng stP sbP ∧
-                              FullMem probPtr ps pb cfgPtr cfg stPtr stP sbP Rm mP)
-                          (fun _ mP ⟨stP, sbP, hPtrsP, hItPZ, hBwsP, hWfP2, hmP⟩ => ?_)
-                          (fun Jpre hJpre => ?_)
-                        rotate_left 1
-                        · sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                refine head_wp_call
-                                  (vs :=
-                                    (probPtr, st0.pBeta, st0.pTheta, cfg.tol, st0.pWork2n, stPtr,
-                                    ())) rfl
-                                  (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWfInit hml
-                                    fun okC w2nC certC mC hWfC hmC hOkC => ?_))
-                                let stC : BwenVsolvStateStruct := { st0 with cert := certC }
-                                let sbC : VsolvBufs := { sbInit with w2nWs := w2nC }
-                                cases okC
-                                · sym => fsteps_nogrp; tactic =>
-                                    exact ⟨stC, sbC, vsolvPtrsEq_refl st, rfl, rfl, hWfC, hmC⟩
-                                · sym =>
-                                    fsteps_nogrp
-                                    tactic =>
-                                      obtain ⟨hcert, herr, _, _, _, hw⟩ := hOkC rfl
-                                      exact hQP.unbox stC sbC mC (vsolvPtrsEq_refl st) hWfC hmC
-                                        hcert herr hw
-                            · tactic =>
-                                exact ⟨st0, sbInit, vsolvPtrsEq_refl st, rfl, rfl, hWfInit, hml⟩
-                        peel_blocks
-                        refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
-                          (hPreNorm (probPtr, stPtr, ()) mP _ X
-                            ⟨ps, pb, P, stP, sbP, BwenVsolvCfgMem cfgPtr cfg ⋆ Rm,
-                              sep_cast hmP (by unfold FullMem; ac_rfl), hVal, hWfP2,
-                              fun okPre st1 sb1 m1 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit
-                                  _ _ _ _ hB1 _ _ _ _ _ _ _ hWf1 hm1 hCompPre hSoundPre => ?_⟩)
-                        have hX200 : ∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
-                          fun i j => Rat.le_trans (Reg.hX i j) Reg.hNoOverflow.1
-                        cases okPre
-                        · exact absurd (hCompPre hX200) Bool.false_ne_true
-                        have hPtrs1 : VsolvPtrsEq st1 st :=
-                          vsolvPtrsEq_trans ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hPtrsP
-                        have hCn2B := (hSoundPre rfl).2 loVal hiVal hlo hhi hcurv hX200
-                        have hCold1 : cfg.warmStart = 0#32 → ∀ k : Fin P.p,
-                            sb1.betaWs.getD k.val 0#64 =
-                              ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64) :=
-                          fun h0 k => by rw [hB1, hBwsP]; exact hbetaEq h0 k (by omega)
-                        have hm1' : FullMem probPtr ps pb cfgPtr cfg stPtr st1 sb1 Rm m1 :=
-                          sep_cast hm1 (by unfold FullMem; ac_rfl)
-                        refine head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => nomatch h)
-                        fsplit_wp (solve_core_post_prenorm_comp_wp (Reg := Reg)
-                          hRescale hRescaleComp hCheckVal hCheckValComp hRefr hSafeStart hMonoBlk
-                          hVal hNg0 htolF htolNN hMaxEq hRhoSep hStar hMin hH0 hH0nn hReg
-                          hpBetaNe hpThetaNe hpW2nNe hPtrs1 (hit.trans hItPZ) hWf1 hm1' hCn2B
-                          hCold1 hQP)
-          · tactic =>
-              have hge := (fcmpLeaf_ge_zero_iff htolF).mpr htolNN
-              have hfl : fcmpLeaf .ge .d cfg.tol 0#64 = false := (by assumption)
-              rw [hge] at hfl; cases hfl
-          · tactic => exact False.elim (not_iv_is_finite_false htolF (by assumption))
+  dsimp only; fguard; fguard; fguard; fsteps_straight
+  refine wp_join0_same False (fun _ hF => False.elim hF) (fun Jbad2 hJbad2 => ?_)
+  fsteps_straight; refine wp_ld (fm_ld_tol hm) ?_; fsteps_straight
+  fguard => _ htolNF
+  rotate_left 1; · exact False.elim (not_iv_is_finite_false htolF htolNF)
+  fsteps_straight; refine wp_ld (fm_ld_tol hm) ?_; fsteps_straight
+  have htolGe0 : fcmpLeaf .ge .d cfg.tol 0#64 = true := (fcmpLeaf_ge_zero_iff htolF).mpr htolNN
+  fguard => _ htolLt
+  rotate_left 1; · rw [htolGe0] at htolLt; cases htolLt
+  fsteps_straight; refine wp_ld (fm_ld_p hm) ?_; fsteps_straight
+  refine wp_join_same (ts := [i64])
+    (fun (maxIters, ()) => maxIters.toNat = bwenVsolvMaxItersEff cfg)
+    (fun _ (maxIters, ()) hMaxEq => ?_) (fun Jmi hJmi => ?_)
+  rotate_left 1
+  · fsteps_straight; refine wp_ld (fm_ld_maxIters hm) ?_; fsteps_straight
+    fguard => h0 hne
+    · fsteps_straight; exact hJmi (5000#64, ()) (by unfold bwenVsolvMaxItersEff; simp [h0])
+    · fsteps_straight; refine wp_ld (fm_ld_maxIters hm) ?_; fsteps_straight
+      exact hJmi (cfg.maxIters, ()) (by unfold bwenVsolvMaxItersEff; simp [hne])
+  fsteps_straight
+  refine wp_join_same_uncond (ts := [i64])
+    (fun _ (chkFreq, ()) => ?_) (fun Jcf hJcf => ?_)
+  rotate_left 1
+  · fsteps_straight; refine wp_ld (fm_ld_checkFreq hm) ?_; fsteps_straight
+    fguard => _ _
+    · fsteps_straight; exact hJcf _
+    · fsteps_straight; refine wp_ld (fm_ld_checkFreq hm) ?_; fsteps_straight; exact hJcf _
+  fsteps_straight
+  let st0 : BwenVsolvStateStruct := { st with iters := 0#64 }
+  have hWf0 : VsolvBufsWf P.n P.p P.ng st0 sb := hWf
+  refine fm_st_iters hm fun m0 hm0 => ?_
+  dsimp only [Arg.val] at hm0; fsteps_straight
+  refine wp_loop_inv_mu (ts := [i64])
+    (fun (j, ()) ml => j.toNat ≤ P.p ∧
+      ∃ (scrBs' : List (BitVec 8)) (betaWs' : List (BitVec 64)),
+        scrBs'.length = P.p ∧ betaWs'.length = P.p ∧
+        (cfg.warmStart = 0#32 →
+          ∀ k : Fin P.p, k.val < j.toNat →
+            betaWs'.getD k.val 0#64 =
+              ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
+        FullMem probPtr ps pb cfgPtr cfg stPtr st0
+          { sb with scrBs := scrBs', betaWs := betaWs' } Rm ml)
+    (fun (j, ()) => P.p - j.toNat)
+    (fun Ji hJi => by
+      fsteps_straight; apply hJi
+      exact ⟨Nat.zero_le _, sb.scrBs, sb.betaWs, hWf0.2.2.1, hWf0.1,
+        fun _ _ h => by simp at h, hm0⟩)
+    (fun Ji (j, ()) ml ⟨hjLe, scrBs', betaWs', hscrL, hbetaL, hbetaEq, hml⟩ ihI => ?_)
+  fsteps_straight; fguard => hjLt0 hjGe0
+  · have hjLt : j.toNat < P.p := by omega
+    fsteps_straight
+    refine wp_ld (fm_ld_pScreen hml) ?_; fsteps_straight
+    refine fm_st_screen (by dsimp only; omega) hml fun mS1 hmS1 => ?_
+    dsimp only [Arg.val] at hmS1; fsteps_straight
+    refine wp_join0
+      (fun mA => ∃ betaWs'' : List (BitVec 64),
+        betaWs''.length = P.p ∧
+        (cfg.warmStart = 0#32 →
+          ∀ k : Fin P.p, k.val < j.toNat + 1 →
+            betaWs''.getD k.val 0#64 =
+              ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64)) ∧
+        FullMem probPtr ps pb cfgPtr cfg stPtr st0
+          { sb with scrBs := scrBs'.set j.toNat 0#8, betaWs := betaWs'' } Rm mA)
+      (fun _ mA ⟨betaWs'', hbL'', hbEq'', hmA⟩ => by
+        fsteps_straight
+        have hj1 : (j + 1#64).toNat = j.toNat + 1 :=
+          bv64_add1_toNat j (by unfold bwenMaxDim at hPpMax; omega)
+        exact ihI (j + 1#64, ()) mA (by dsimp only; rw [hj1]; omega)
+          ⟨by rw [hj1]; omega, scrBs'.set j.toNat 0#8, betaWs'',
+            by simp [hscrL], hbL'',
+            fun h0 k hk => hbEq'' h0 k (by rw [hj1] at hk; exact hk), hmA⟩)
+      (fun Jws hJws => ?_)
+    fsteps_straight; refine wp_ld (fm_ld_warmStart hmS1) ?_; fsteps_straight
+    fguard => hws0 hwsNe
+    · have hC := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
+      have hloG := getElem_eq_getD pb.loWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
+      have hhiG := getElem_eq_getD pb.hiWs 0#64 (i := j.toNat) (j := j.toNat) (by omega) rfl
+      have hloN' := hloG ▸ decodeLoBound_not_nan hC.2.2.2.2.2.2.1
+      have hhiN' := hhiG ▸ decodeHiBound_not_nan hC.2.2.2.2.2.2.2
+      fsteps_straight
+      refine wp_ld (fm_ld_pBeta hmS1) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pLo hmS1) ?_; fsteps_straight
+      refine wp_ld (fm_ld_lo (by omega) hmS1) ?_; fsteps_straight
+      refine wp_ld (fm_ld_pHi hmS1) ?_; fsteps_straight
+      refine wp_ld (fm_ld_hi (by omega) hmS1) ?_; fsteps_straight
+      refine wp_join_same (ts := [f64])
+        (fun (v, ()) => v = ivClamp0 (pb.loWs.getD j.toNat 0#64) (pb.hiWs.getD j.toNat 0#64))
+        (fun _ (v, ()) hv => ?_) (fun Jcl hJcl => ?_)
+      · fsteps_straight
+        refine fm_st_beta (by dsimp only; omega) hmS1 fun mB1 hmB1 => ?_
+        dsimp only [Arg.val] at hmB1; fsteps_straight
+        refine hJws mB1 ⟨betaWs'.set j.toNat v, by simp [hbetaL], fun h0 k hk => ?_, hmB1⟩
+        by_cases hkj : k.val = j.toNat
+        · rw [hkj, getD_set_self betaWs' j.toNat v 0#64 (by omega), hv]
+        · rw [getD_set_ne betaWs' j.toNat k.val v 0#64 (by omega)]
+          exact hbetaEq h0 k (by omega)
+      · refine wp_join0_same False (fun _ hF => False.elim hF) (fun Jnan hJnan => ?_)
+        fguard
+        fguard => hloNan _; · exact absurd hloNan hloN'
+        fguard => hhiNan _; · exact absurd hhiNan hhiN'
+        fguard => hltT hltF
+        · fsteps_straight; refine hJcl _ ?_
+          have hltT' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = true := hloG ▸ hltT
+          dsimp only [ivClamp0]; rw [hltT']; simp only [↓reduceIte]; exact hloG
+        · fguard => hgtT hgtF
+          · fsteps_straight; refine hJcl _ ?_
+            have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false := hloG ▸ hltF
+            have hgtT' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = true := hhiG ▸ hgtT
+            dsimp only [ivClamp0]; rw [hltF', hgtT']
+            simp only [Bool.false_eq_true, ↓reduceIte]; exact hhiG
+          · fsteps_straight; refine hJcl _ ?_
+            have hltF' : fcmpLeaf .lt .d 0#64 (pb.loWs.getD j.toNat 0#64) = false := hloG ▸ hltF
+            have hgtF' : fcmpLeaf .gt .d 0#64 (pb.hiWs.getD j.toNat 0#64) = false := hhiG ▸ hgtF
+            dsimp only [ivClamp0]; rw [hltF', hgtF']; rfl
+    · fsteps_straight
+      exact hJws mS1 ⟨betaWs', hbetaL, fun h0 => absurd h0 hwsNe, hmS1⟩
+  · let sbInit : VsolvBufs := { sb with scrBs := scrBs', betaWs := betaWs' }
+    have hWfInit : VsolvBufsWf P.n P.p P.ng st0 sbInit := ⟨hbetaL, hWf0.2.1, hscrL, hWf0.2.2.2⟩
+    fsteps_straight
+    refine wp_join0
+      (fun mP =>
+        ∃ (stP : BwenVsolvStateStruct) (sbP : VsolvBufs),
+          VsolvPtrsEq stP st ∧ stP.iters = 0#64 ∧
+          sbP.betaWs = betaWs' ∧ VsolvBufsWf P.n P.p P.ng stP sbP ∧
+          FullMem probPtr ps pb cfgPtr cfg stPtr stP sbP Rm mP)
+      (fun _ mP ⟨stP, sbP, hPtrsP, hItPZ, hBwsP, hWfP2, hmP⟩ => ?_)
+      (fun Jpre hJpre => ?_)
+    rotate_left 1
+    · fsteps_straight; refine wp_ld (fm_ld_warmStart hml) ?_; fsteps_straight
+      fguard => _ _
+      · fsteps_straight
+        refine wp_ld (fm_ld_pBeta hml) ?_; fsteps_straight
+        refine wp_ld (fm_ld_pTheta hml) ?_; fsteps_straight
+        refine wp_ld (fm_ld_tol hml) ?_; fsteps_straight
+        refine wp_ld (fm_ld_pWork2n hml) ?_; fsteps_straight
+        refine head_wp_call
+          (vs := (probPtr, st0.pBeta, st0.pTheta, cfg.tol, st0.pWork2n, stPtr, ())) rfl
+          (hCheckVal _ _ _ X (mk_checkVal_spec hVal hWfInit hml
+            fun okC w2nC certC mC hWfC hmC hOkC => ?_))
+        let stC : BwenVsolvStateStruct := { st0 with cert := certC }
+        let sbC : VsolvBufs := { sbInit with w2nWs := w2nC }
+        cases okC
+        · dsimp only; fguard; fsteps_straight
+          exact hJpre mC ⟨stC, sbC, vsolvPtrsEq_refl st, rfl, rfl, hWfC, hmC⟩
+        · dsimp only; fguard; fsteps_straight
+          obtain ⟨hcert, herr, _, _, _, hw⟩ := hOkC rfl
+          exact hQP.unbox stC sbC mC (vsolvPtrsEq_refl st) hWfC hmC hcert herr hw
+      · fsteps_straight
+        exact hJpre ml ⟨st0, sbInit, vsolvPtrsEq_refl st, rfl, rfl, hWfInit, hml⟩
+    peel_blocks
+    refine head_wp_call (vs := (probPtr, stPtr, ())) rfl
+      (hPreNorm (probPtr, stPtr, ()) mP _ X
+        ⟨ps, pb, P, stP, sbP, BwenVsolvCfgMem cfgPtr cfg ⋆ Rm,
+          sep_cast hmP (by unfold FullMem; ac_rfl), hVal, hWfP2,
+          fun okPre st1 sb1 m1 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hit
+              _ _ _ _ hB1 _ _ _ _ _ _ _ hWf1 hm1 hCompPre hSoundPre => ?_⟩)
+    have hX200 : ∀ (i : Fin P.n) (j : Fin P.p), (P.X i j).abs ≤ pow2Z 200 :=
+      fun i j => Rat.le_trans (Reg.hX i j) Reg.hNoOverflow.1
+    cases okPre
+    · exact absurd (hCompPre hX200) Bool.false_ne_true
+    have hPtrs1 : VsolvPtrsEq st1 st :=
+      vsolvPtrsEq_trans ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ hPtrsP
+    have hCn2B := (hSoundPre rfl).2 loVal hiVal hlo hhi hcurv hX200
+    have hCold1 : cfg.warmStart = 0#32 → ∀ k : Fin P.p,
+        sb1.betaWs.getD k.val 0#64 =
+          ivClamp0 (pb.loWs.getD k.val 0#64) (pb.hiWs.getD k.val 0#64) :=
+      fun h0 k => by rw [hB1, hBwsP]; exact hbetaEq h0 k (by omega)
+    have hm1' : FullMem probPtr ps pb cfgPtr cfg stPtr st1 sb1 Rm m1 :=
+      sep_cast hm1 (by unfold FullMem; ac_rfl)
+    refine head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => nomatch h)
+    fsplit_wp (solve_core_post_prenorm_comp_wp (Reg := Reg)
+      hRescale hRescaleComp hCheckVal hCheckValComp hRefr hSafeStart hMonoBlk
+      hVal hNg0 htolF htolNN hMaxEq hRhoSep hStar hMin hH0 hH0nn hReg
+      hpBetaNe hpThetaNe hpW2nNe hPtrs1 (hit.trans hItPZ) hWf1 hm1' hCn2B
+      hCold1 hQP)
 
 /-! ## 3. `bwen_vsolv_solve_and_check_bytes_comp_wp` (Guaranteed `rc =
   1#64` when `flags & 0x100 ≠ 0`) -/
-
-private c0_subexpr_slice! dgEntrySlice1 from bwen_verified_solve_arena_body at [] cut
-  [k at [to_jnz 2, jnzF,
-         to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-         to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-         to_group 1, body 0,
-         to_jnz 2, jnzF, to_call "bwen_prob_bytes_size", callSkip 1, to_jnz 1, jnzF,
-         to_call "bwen_vsolv_work_bytes", callSkip 1, to_jnz 2, jnzF]]
-
-private c0_subexpr_slice! dgEntryParseSlice from bwen_verified_solve_arena_body at
-  [to_jnz 2, jnzF,
-   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_group 1, body 0,
-   to_jnz 2, jnzF, to_call "bwen_prob_bytes_size", callSkip 1, to_jnz 1, jnzF,
-   to_call "bwen_vsolv_work_bytes", callSkip 1, to_jnz 2, jnzF] cut
-  [k at [to_call "bwen_vsolv_parse_prob_arena", callSkip 1, to_jnz 1, jnzT]]
-
-private theorem dg_entry_slices_eq (probPtr plen auxPtr alen workPtr wlen : Val i64) :
-    bwen_verified_solve_arena_body Val Cont
-      (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) =
-      dgEntrySlice1 probPtr plen alen workPtr wlen (fun nW pW =>
-        dgEntryParseSlice probPtr plen workPtr nW pW (fun pP cP sP =>
-          postParseSub auxPtr alen workPtr wlen nW pW pP cP sP)) := rfl
 
 private theorem vsolvPtrsAt_core_ne_zero {workPtr : BitVec 64} {n p ng wlen : Nat}
     {st : BwenVsolvStateStruct}
@@ -1067,776 +1181,6 @@ private theorem dg_post_solve_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       dg_epilogue_comp_wp hQ1 hwwsZ8 hpwsB hawsB hLayout hneedP hCfgW hPtrs
         hFromProbP hRevStateP hEp
 
-set_option maxHeartbeats 400000 in
-private theorem dg_post_init_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hCoreComp : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreCompSpec)
-    (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
-    (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
-    (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
-    (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
-    (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
-    {probPtr plen auxPtr alen workPtr wlen probPtrWork cfgPtrWork stPtrWork : BitVec 64}
-    {pb ab wb : List UInt8} {pws aws wwsZ : List (BitVec 64)} {P : UnifiedProb}
-    {psP : BwenProbStruct} {pbP : ProbBufs} {cfg3 : BwenVsolvCfgStruct}
-    {st1 : BwenVsolvStateStruct} {sb0 : VsolvBufs}
-    {R RprobTail Rtail : Mem 64 → Prop} {m2 : Mem 64}
-    (hQ1 : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R
-      (fun (rc, ()) m' => rc = 1#64 → Q (rc, ()) m'))
-    (hwwsZ8 : wwsZ.length * 8 = wb.length)
-    (hpwsB : bytes64 pws = pb) (hdecP : decodeProbWords pws = some P) (hawsB : bytes64 aws = ab)
-    (hBudget : DualGapBudgetOk P (vsolvEffTolBits aws) (vsolvEffMaxIters aws))
-    (hLayout : ParsedProbLayout probPtr pws psP pbP)
-    (hValP : ValidatedProb psP pbP P)
-    (hnM : psP.n.toNat ≤ bwenMaxDim) (hpM : psP.p.toNat ≤ bwenMaxDim)
-    (hneedP : bwenVsolvWorkBytes psP.n.toNat psP.p.toNat psP.nGroups.toNat ≤ wb.length)
-    (hAlenAws : alen.toNat = 8 * aws.length) (hAuxArrEq : bytes auxPtr ab = array64 auxPtr aws)
-    (hCfg3 : CfgAfterAux aws cfg3)
-    (hPtrs : EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat)
-    (hprobWorkNe : probPtrWork ≠ 0#64) (hcfgNe : cfgPtrWork ≠ 0#64) (hstNe : stPtrWork ≠ 0#64)
-    (hBne1 : st1.pBeta ≠ 0#64) (hTne1 : st1.pTheta ≠ 0#64) (hWne1 : st1.pWork2n ≠ 0#64)
-    (hptrs1 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st1)
-    (hwf0 : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 sb0)
-    (hToProb : ∀ m0, (bytes probPtr (bytes64 pws) ⋆ BwenProbMem probPtrWork psP ⋆ emp) m0 →
-      (ProbMem probPtrWork psP pbP ⋆ RprobTail) m0)
-    (hFromProbP : FromProbHyp probPtr workPtr pb psP pbP RprobTail)
-    (hRevStateP : SlabRevStateHyp workPtr wwsZ psP.n.toNat psP.p.toNat psP.nGroups.toNat Rtail)
-    (hm2S : (BwenVsolvCfgMem cfgPtrWork cfg3 ⋆ VsolvStateMem stPtrWork st1 sb0 ⋆
-      array64 auxPtr aws ⋆ OpaqueFrame (bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆
-        array64 workPtr zeroOutHdr ⋆ Rtail ⋆ R)) m2) :
-    wp Γ Q X (postInitSub auxPtr alen workPtr psP.n psP.p probPtrWork cfgPtrWork stPtrWork)
-      m2 := by
-  unfold postInitSub
-  have hPn : psP.n.toNat = P.n := hValP.1
-  have hPp : psP.p.toNat = P.p := hValP.2.1
-  have hPng : psP.nGroups.toNat = P.ng := hValP.2.2.1
-  let Rws : Mem 64 → Prop :=
-    bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆ array64 workPtr zeroOutHdr ⋆ Rtail ⋆ R
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_join0
-        (fun m => ∃ (cfgW : BwenVsolvCfgStruct) (sbW : VsolvBufs),
-          CfgAfterAux aws cfgW ∧
-          VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 sbW ∧
-          (BwenVsolvCfgMem cfgPtrWork cfgW ⋆ VsolvStateMem stPtrWork st1 sbW ⋆
-            array64 auxPtr aws ⋆ OpaqueFrame Rws) m)
-        (fun _ mWS hWS => ?_) (fun _Jws hJws => ?_)
-      rotate_left 1
-      · have hpMax : bwenMaxDim = 1048576 := rfl
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hgeP : 24 + psP.p.toNat * 8 ≤ alen.toNat := by omega
-              have hSpAux1 : array64 auxPtr aws =
-                  (array64 auxPtr (aws.take 3) ⋆
-                    array64 (auxPtr + 24#64) ((aws.drop 3).take psP.p.toNat) ⋆
-                    array64 (auxPtr + BitVec.ofNat 64 (8 * (3 + psP.p.toNat)))
-                      (aws.drop (3 + psP.p.toNat))) := by
-                rw [array64_split_at auxPtr aws 3 (by omega),
-                  array64_split_at (auxPtr + BitVec.ofNat 64 (8 * 3))
-                    (aws.drop 3) psP.p.toNat (by simp; omega),
-                  List.drop_drop, BitVec.add_assoc, ← BitVec.ofNat_add,
-                  show 8 * 3 + 8 * psP.p.toNat = 8 * (3 + psP.p.toNat) by omega,
-                  show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl]; ac_rfl
-              let cfgW1 : BwenVsolvCfgStruct := { cfg3 with warmStart := 1#32 }
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells] at hm2S
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_loop_inv (ts := [i64])
-                    (fun (j, ()) ml => j.toNat ≤ psP.p.toNat ∧
-                      ∃ betaWsL : List (BitVec 64), betaWsL.length = psP.p.toNat ∧
-                        (BwenVsolvCfgMem cfgPtrWork cfgW1 ⋆
-                          VsolvStateMem stPtrWork st1 { sb0 with betaWs := betaWsL } ⋆
-                          array64 auxPtr aws ⋆ OpaqueFrame Rws) ml)
-                    (fun (j, ()) _ => psP.p.toNat - j.toNat)
-                    (fun J1 hJ1 => by
-                      sym => fsteps_nogrp; tactic =>
-                        refine ⟨Nat.zero_le _, sb0.betaWs, hwf0.1, ?_⟩
-                        rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]; framecalc)
-                    (fun J1 (j, ()) ml ⟨hjLe, betaWsL, hbL, hml⟩ ih1 => ?_)
-                  obtain ⟨RstB, hStB⟩ := vsolv_split_beta stPtrWork st1 sb0
-                  have hmlO : (array64 stPtrWork (stWords st1) ⋆ array64 st1.pBeta betaWsL ⋆
-                      array64 (auxPtr + 24#64) ((aws.drop 3).take psP.p.toNat) ⋆
-                      OpaqueFrame (BwenVsolvCfgMem cfgPtrWork cfgW1 ⋆ OpaqueFrame RstB ⋆
-                        array64 auxPtr (aws.take 3) ⋆
-                        array64 (auxPtr + BitVec.ofNat 64 (8 * (3 + psP.p.toNat)))
-                          (aws.drop (3 + psP.p.toNat)) ⋆ OpaqueFrame Rws)) ml := by
-                    rw [hStB, hSpAux1] at hml; unfold OpaqueFrame stWords
-                    exact sep_cast hml (by ac_rfl)
-                  dsimp only [stWords] at hmlO; clear hml
-                  have hAuxL : ((aws.drop 3).take psP.p.toNat).length = psP.p.toNat := by
-                    simp; omega
-                  sym =>
-                    fsteps_nogrp
-                    · tactic => have hjLt : j.toNat < psP.p.toNat := by omega
-                                rw [bv64_add1_toNat j (by omega)]; omega
-                    · tactic =>
-                        have hjLt : j.toNat < psP.p.toNat := by omega
-                        have hj1 := bv64_add1_toNat j (by omega)
-                        refine ⟨by rw [hj1]; omega,
-                          betaWsL.set j.toNat (((aws.drop 3).take psP.p.toNat)[j.toNat]'(by omega)),
-                          by simp [hbL], ?_⟩
-                        rw [hStB, hSpAux1]; unfold OpaqueFrame at *; dsimp only [stWords] at *
-                        framecalc
-                    · ftactic =>
-                        let sbW1 : VsolvBufs := { sb0 with betaWs := betaWsL }
-                        have hwfW1 : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st1
-                          sbW1 :=
-                          ⟨hbL, hwf0.2⟩
-                        have hmlB : (BwenVsolvCfgMem cfgPtrWork cfgW1 ⋆
-                            VsolvStateMem stPtrWork st1 sbW1 ⋆ array64 auxPtr aws ⋆
-                            OpaqueFrame Rws) ml := by
-                          rw [hStB, hSpAux1]; unfold OpaqueFrame at hmlO
-                          exact sep_cast hmlO (by ac_rfl)
-                        clear hmlO
-                        sym =>
-                          fstep; fsteps_nogrp
-                          · ftactic =>
-                              have hgeN : 24 + psP.p.toNat * 8 + psP.n.toNat * 8 ≤ alen.toNat := by
-                                omega
-                              have hSpAux2 : array64 auxPtr aws =
-                                  (array64 auxPtr (aws.take (3 + psP.p.toNat)) ⋆
-                                    array64 (auxPtr + BitVec.ofNat 64 (8 * (3 + psP.p.toNat)))
-                                      ((aws.drop (3 + psP.p.toNat)).take psP.n.toNat) ⋆
-                                    array64 (auxPtr + BitVec.ofNat 64
-                                        (8 * (3 + psP.p.toNat + psP.n.toNat)))
-                                      (aws.drop (3 + psP.p.toNat + psP.n.toNat))) := by
-                                rw [array64_split_at auxPtr aws (3 + psP.p.toNat) (by omega),
-                                  array64_split_at _ (aws.drop (3 + psP.p.toNat)) psP.n.toNat
-                                    (by simp; omega), List.drop_drop, BitVec.add_assoc,
-                                  ← BitVec.ofNat_add, show 8 * (3 + psP.p.toNat) +
-                                    8 * psP.n.toNat = 8 * (3 + psP.p.toNat + psP.n.toNat) by omega]
-                                ac_rfl
-                              let cfgW2 : BwenVsolvCfgStruct := { cfgW1 with warmStart := 2#32 }
-                              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells] at hmlB
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine wp_loop_inv (ts := [i64])
-                                    (fun (i, ()) ml2 => i.toNat ≤ psP.n.toNat ∧
-                                      ∃ thWsL : List (BitVec 64), thWsL.length = psP.n.toNat ∧
-                                        (BwenVsolvCfgMem cfgPtrWork cfgW2 ⋆
-                                          VsolvStateMem stPtrWork st1 { sbW1 with thetaWs :=
-                                            thWsL } ⋆
-                                          array64 auxPtr aws ⋆ OpaqueFrame Rws) ml2)
-                                    (fun (i, ()) _ => psP.n.toNat - i.toNat)
-                                    (fun J2 hJ2 => by
-                                      sym => fsteps_nogrp; tactic =>
-                                        refine ⟨Nat.zero_le _, sbW1.thetaWs, hwfW1.2.1, ?_⟩
-                                        rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]
-                                        framecalc)
-                                    (fun J2 (i, ()) ml2 ⟨hiLe, thWsL, hthL, hml2⟩ ih2 => ?_)
-                                  obtain ⟨RstT, hStT⟩ := vsolv_split_theta stPtrWork st1 sbW1
-                                  have hml2O : (array64 stPtrWork (stWords st1) ⋆
-                                      array64 st1.pTheta thWsL ⋆
-                                      array64 (auxPtr + 24#64 + psP.p * 8#64)
-                                        ((aws.drop (3 + psP.p.toNat)).take psP.n.toNat) ⋆
-                                      OpaqueFrame (BwenVsolvCfgMem cfgPtrWork cfgW2 ⋆
-                                        OpaqueFrame RstT ⋆
-                                        array64 auxPtr (aws.take (3 + psP.p.toNat)) ⋆
-                                        array64 (auxPtr + BitVec.ofNat 64
-                                            (8 * (3 + psP.p.toNat + psP.n.toNat)))
-                                          (aws.drop (3 + psP.p.toNat + psP.n.toNat)) ⋆
-                                        OpaqueFrame Rws)) ml2 := by
-                                    rw [hStT, hSpAux2] at hml2
-                                    rw [aux_theta_base_eq auxPtr psP.p hpM]
-                                    unfold OpaqueFrame stWords; exact sep_cast hml2 (by ac_rfl)
-                                  dsimp only [stWords] at hml2O; clear hml2
-                                  have hAuxL2 : ((aws.drop (3 + psP.p.toNat)).take
-                                      psP.n.toNat).length = psP.n.toNat := by simp; omega
-                                  sym =>
-                                    fsteps_nogrp
-                                    · tactic => have hiLt : i.toNat < psP.n.toNat := by omega
-                                                rw [bv64_add1_toNat i (by omega)]; omega
-                                    · tactic =>
-                                        have hiLt : i.toNat < psP.n.toNat := by omega
-                                        have hi1 := bv64_add1_toNat i (by omega)
-                                        refine ⟨by rw [hi1]; omega, thWsL.set i.toNat
-                                          (((aws.drop (3 +
-                                            psP.p.toNat)).take psP.n.toNat)[i.toNat]'(by omega)),
-                                          by simp [hthL], ?_⟩
-                                        rw [hStT, hSpAux2, ← aux_theta_base_eq auxPtr psP.p hpM]
-                                        unfold OpaqueFrame at *; dsimp only [stWords] at *
-                                        framecalc
-                                    · tactic =>
-                                        let sbW2 : VsolvBufs := { sbW1 with thetaWs := thWsL }
-                                        have hwfW2 : VsolvBufsWf psP.n.toNat psP.p.toNat
-                                          psP.nGroups.toNat st1 sbW2 :=
-                                          ⟨hwfW1.1, hthL, hwfW1.2.2⟩
-                                        refine ⟨cfgW2, sbW2, hCfg3, hwfW2, ?_⟩
-                                        rw [hStT, hSpAux2, ← aux_theta_base_eq auxPtr psP.p hpM]
-                                        unfold OpaqueFrame at hml2O
-                                        exact sep_cast hml2O (by ac_rfl)
-                          · tactic => exact ⟨cfgW1, sbW1, hCfg3, hwfW1, hmlB⟩
-          · tactic => exact ⟨cfg3, sb0, hCfg3, hwf0, hm2S⟩
-      rcases hWS with ⟨cfgW, sbW, hCfgW, hwfW, hmWS⟩
-      unfold OpaqueFrame Rws at hmWS
-      have hmCore : (ProbMem probPtrWork psP pbP ⋆ BwenVsolvCfgMem cfgPtrWork cfgW ⋆
-          VsolvStateMem stPtrWork st1 sbW ⋆
-          (RprobTail ⋆ array64 workPtr zeroOutHdr ⋆ Rtail ⋆ bytes auxPtr ab ⋆ R)) mWS := by
-        rw [← hAuxArrEq] at hmWS
-        have hm1' : ((bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆ emp) ⋆
-            (BwenVsolvCfgMem cfgPtrWork cfgW ⋆ VsolvStateMem stPtrWork st1 sbW ⋆
-              array64 workPtr zeroOutHdr ⋆ Rtail ⋆ bytes auxPtr ab ⋆ R)) mWS := by
-          rw [sep_emp]; exact sep_cast hmWS (by ac_rfl)
-        exact sep_cast (sep_mono (fun m0 hm0 => hToProb m0 (hpwsB ▸ hm0)) hm1') (by ac_rfl)
-      clear hmWS
-      sym =>
-        fsteps
-        ftactic =>
-          refine head_wp_call (vs := (probPtrWork, cfgPtrWork, stPtrWork, ())) rfl
-            (hCoreComp (probPtrWork, cfgPtrWork, stPtrWork, ()) mWS _ X
-              ⟨psP, pbP, P, cfgW, st1, sbW, _, hmCore,
-                hprobWorkNe, hcfgNe, hstNe, hBne1, hTne1, hWne1,
-                hValP, hPn ▸ hPp ▸ hPng ▸ hwfW,
-                hCfgW.1.symm ▸ hCfgW.2.symm ▸ hBudget,
-                fun st2 sb2 m3 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11'
-                  hwf2 hm3 _ _ hw2 => ?_⟩)
-          have hptrs2 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st2 :=
-            vsolvPtrsAt_of_eq hptrs1 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11'
-          have hwf2P : VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st2 sb2 :=
-            hPn.symm ▸ hPp.symm ▸ hPng.symm ▸ hwf2
-          dsimp only
-          fsplit_wp (dg_post_solve_comp_wp hScreen hPins hCheckVal hRefr hRescale hQ1 hwwsZ8
-            hpwsB hdecP hawsB hLayout hValP hnM hpM hneedP hCfgW hPtrs hFromProbP hRevStateP
-            hptrs2 hwf2P hw2 hm3)
-
-set_option maxHeartbeats 400000 in
-private theorem dg_post_parse_comp_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hInit : Γ.Has "bwen_vsolv_init_state_arena" bwenVsolvInitStateArenaSpec)
-    (hCoreComp : Γ.Has "bwen_vsolv_solve_core" bwenVsolvSolveCoreCompSpec)
-    (hScreen : Γ.Has "bwen_cert_screen" bwenCertScreenSpec)
-    (hPins : Γ.Has "bwen_vsolv_apply_screen_pins" bwenVsolvApplyScreenPinsSpec)
-    (hCheckVal : Γ.Has "bwen_check_cert_validated" bwenCheckCertValidatedSpec)
-    (hRefr : Γ.Has "bwen_vsolv_refresh_residual" bwenVsolvRefreshResidualSpec)
-    (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
-    {probPtr plen auxPtr alen workPtr wlen probPtrWork cfgPtrWork stPtrWork : BitVec 64}
-    {pb ab wb : List UInt8} {pws aws wwsZ : List (BitVec 64)} {P : UnifiedProb}
-    {psP : BwenProbStruct} {pbP : ProbBufs} {cfg0 : BwenVsolvCfgStruct}
-    {st0 : BwenVsolvStateStruct} {sb0 : VsolvBufs}
-    {R RprobTail Rtail : Mem 64 → Prop} {m1 : Mem 64}
-    (hQ1 : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb R
-      (fun (rc, ()) m' => rc = 1#64 → Q (rc, ()) m'))
-    (hwl : wlen.toNat = wb.length) (hwAl : (wlen &&& 7#64) = 0#64)
-    (hwwsZ8 : wwsZ.length * 8 = wb.length)
-    (hpwsB : bytes64 pws = pb) (hdecP : decodeProbWords pws = some P) (hawsB : bytes64 aws = ab)
-    (hBudget : DualGapBudgetOk P (vsolvEffTolBits aws) (vsolvEffMaxIters aws))
-    (hNWw : workPtr.toNat + wb.length < 2 ^ 64) (hNWp : probPtr.toNat + pb.length < 2 ^ 64)
-    (hLayout : ParsedProbLayout probPtr pws psP pbP)
-    (hn1 : 1 ≤ psP.n.toNat) (hnM : psP.n.toNat ≤ bwenMaxDim)
-    (hp1 : 1 ≤ psP.p.toNat) (hpM : psP.p.toNat ≤ bwenMaxDim)
-    (hngP : psP.nGroups.toNat ≤ psP.p.toNat)
-    (hneedP : bwenVsolvWorkBytes psP.n.toNat psP.p.toNat psP.nGroups.toNat ≤ wb.length)
-    (hAlenAws : alen.toNat = 8 * aws.length) (hAuxArrEq : bytes auxPtr ab = array64 auxPtr aws)
-    (hPtrs : EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat)
-    (hprobWorkNe : probPtrWork ≠ 0#64)
-    (hwf0 : ∀ st : BwenVsolvStateStruct,
-      VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st sb0)
-    (hToProb : ∀ m0, (bytes probPtr (bytes64 pws) ⋆ BwenProbMem probPtrWork psP ⋆ emp) m0 →
-      (ProbMem probPtrWork psP pbP ⋆ RprobTail) m0)
-    (hFromProbP : FromProbHyp probPtr workPtr pb psP pbP RprobTail)
-    (hRevStateP : SlabRevStateHyp workPtr wwsZ psP.n.toNat psP.p.toNat psP.nGroups.toNat Rtail)
-    (hm1 : (bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆
-      (array64 workPtr zeroOutHdr ⋆ BwenVsolvCfgMem cfgPtrWork cfg0 ⋆
-        BwenVsolvStateMem stPtrWork st0 ⋆
-        VsolvWorkArraysMem workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat sb0 ⋆ Rtail ⋆
-        bytes auxPtr ab ⋆ R)) m1) :
-    wp Γ Q X (postParseSub auxPtr alen workPtr wlen psP.n psP.p probPtrWork cfgPtrWork stPtrWork)
-      m1 := by
-  unfold postParseSub
-  have hValP : ValidatedProb psP pbP P :=
-    validatedProb_of_parsed_decode hLayout hdecP (hpwsB.symm ▸ hNWp)
-  have hPn : psP.n.toNat = P.n := hValP.1
-  have hPp : psP.p.toNat = P.p := hValP.2.1
-  have hPng : psP.nGroups.toNat = P.ng := hValP.2.2.1
-  have ⟨_, hcfgWorkNe, hstWorkNe⟩ :=
-    vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneedP hNWw
-  have hcfgNe : cfgPtrWork ≠ 0#64 := hPtrs.2.1.symm ▸ hcfgWorkNe
-  have hstNe : stPtrWork ≠ 0#64 := hPtrs.2.2.symm ▸ hstWorkNe
-  let Rblk6 : Mem 64 → Prop :=
-    bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆ array64 workPtr zeroOutHdr ⋆
-    BwenVsolvStateMem stPtrWork st0 ⋆
-    VsolvWorkArraysMem workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat sb0 ⋆ Rtail ⋆ R
-  have hmB6 : (cell64 cfgPtrWork cfg0.tol ⋆ cell64 (cfgPtrWork + 8#64) cfg0.maxIters ⋆
-      cell (t := i32) (cfgPtrWork + 16#64) cfg0.enableScreen ⋆
-      cell (t := i32) (cfgPtrWork + 20#64) cfg0.checkFreq ⋆
-      cell (t := i32) (cfgPtrWork + 24#64) cfg0.warmStart ⋆
-      cell (t := i32) (cfgPtrWork + 28#64) cfg0.reserved ⋆
-      array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m1 := by
-    rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells, hAuxArrEq] at hm1
-    unfold OpaqueFrame Rblk6; exact sep_cast hm1 (by ac_rfl)
-  clear hm1
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_join0
-        (fun m => ∃ cfg1 : BwenVsolvCfgStruct, cfg1.tol = vsolvEffTolBits aws ∧
-          cfg1.maxIters = 5000#64 ∧
-          (BwenVsolvCfgMem cfgPtrWork cfg1 ⋆ array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m)
-        (fun _ mJ8 hJ8 => ?_) (fun _J8 hJ8 => ?_)
-      rotate_left 1
-      · sym =>
-          fsteps
-          · tactic =>
-              have hge8 : (8 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have h1 : 1 ≤ aws.length := by change 8 ≤ alen.toNat at hge8; omega
-              refine ⟨⟨aws.getD 0 0#64, 5000#64, 1#32, 10#32, 0#32, 0#32⟩,
-                vsolv_eff_tol_ge8 h1, rfl, ?_⟩
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells,
-                GrindCheckers.Common.getD_eq_getElem aws 0 0#64 (by omega)]
-              framecalc
-          · tactic =>
-              have hlt8 : ¬(8 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have h0 : aws.length = 0 := by change ¬(8 ≤ alen.toNat) at hlt8; omega
-              refine ⟨⟨vsolvDefaultTolBits, 5000#64, 1#32, 10#32, 0#32, 0#32⟩,
-                vsolv_eff_tol_lt8 h0, rfl, ?_⟩
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]
-              dsimp only [vsolvDefaultTolBits]; framecalc
-      rcases hJ8 with ⟨cfg1, htol1, hmax1, hmJ8⟩
-      rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells] at hmJ8
-      refine wp_join0
-        (fun m => ∃ cfg2 : BwenVsolvCfgStruct, CfgAfterAux aws cfg2 ∧
-          (BwenVsolvCfgMem cfgPtrWork cfg2 ⋆ array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m)
-        (fun _ mJ16 hJ16 => ?_) (fun _J16 hJ16 => ?_)
-      rotate_left 1
-      · sym =>
-          fsteps
-          · tactic =>
-              have hge16 : (16 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have h2 : 2 ≤ aws.length := by change 16 ≤ alen.toNat at hge16; omega
-              have h1E : aws[1]'(by omega) = aws.getD 1 0#64 :=
-                (GrindCheckers.Common.getD_eq_getElem aws 1 0#64 (by omega)).symm
-              have hposN : (0 : BitVec 64).toNat < (aws[1]'(by omega)).toNat := by assumption
-              have hpos : (0#64 : BitVec 64) < aws.getD 1 0#64 := by
-                rw [← h1E, BitVec.lt_def]; exact hposN
-              refine ⟨{ cfg1 with maxIters := aws.getD 1 0#64 },
-                ⟨htol1, vsolv_eff_max_ge16_pos _ h2 hpos rfl⟩, ?_⟩
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells, ← h1E]; framecalc
-          · tactic =>
-              have hge16 : (16 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have h2 : 2 ≤ aws.length := by change 16 ≤ alen.toNat at hge16; omega
-              have h1E : aws[1]'(by omega) = aws.getD 1 0#64 :=
-                (GrindCheckers.Common.getD_eq_getElem aws 1 0#64 (by omega)).symm
-              have h0 : aws.getD 1 0#64 = 0#64 := by
-                have hn : (aws[1]'(by omega)).toNat ≤ 0 := by omega
-                rw [← h1E]; apply BitVec.eq_of_toNat_eq; change (aws[1]'(by omega)).toNat = 0; omega
-              refine ⟨cfg1, ⟨htol1, vsolv_eff_max_ge16_zero cfg1 h2 h0 hmax1⟩, ?_⟩
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]; exact hmJ8
-          · tactic =>
-              have hlt16 : ¬(16 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have hlt2 : aws.length < 2 := by change ¬(16 ≤ alen.toNat) at hlt16; omega
-              refine ⟨cfg1, ⟨htol1, vsolv_eff_max_lt16 cfg1 hlt2 hmax1⟩, ?_⟩
-              rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]; exact hmJ8
-      rcases hJ16 with ⟨cfg2, hCfg2, hmJ16⟩
-      rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells] at hmJ16
-      refine wp_join0
-        (fun m => ∃ cfg3 : BwenVsolvCfgStruct, CfgAfterAux aws cfg3 ∧
-          (BwenVsolvCfgMem cfgPtrWork cfg3 ⋆ array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m)
-        (fun _ mJ24 hJ24 => ?_) (fun _J24 hJ24 => ?_)
-      rotate_left 1
-      · sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hge24 : (24 : BitVec 64).toNat ≤ alen.toNat := by assumption
-              have h3 : 3 ≤ aws.length := by change 24 ≤ alen.toNat at hge24; omega
-              have hMk : ∀ (e c : BitVec 32) m',
-                  (cell64 cfgPtrWork cfg2.tol ⋆ cell64 (cfgPtrWork + 8#64) cfg2.maxIters ⋆
-                    cell (t := i32) (cfgPtrWork + 16#64) e ⋆
-                    cell (t := i32) (cfgPtrWork + 20#64) c ⋆
-                    cell (t := i32) (cfgPtrWork + 24#64) cfg2.warmStart ⋆
-                    cell (t := i32) (cfgPtrWork + 28#64) cfg2.reserved ⋆
-                    array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m' →
-                  ∃ cfg3 : BwenVsolvCfgStruct, CfgAfterAux aws cfg3 ∧
-                    (BwenVsolvCfgMem cfgPtrWork cfg3 ⋆ array64 auxPtr aws ⋆ OpaqueFrame Rblk6) m' :=
-                fun e c _ hm' => ⟨⟨cfg2.tol, cfg2.maxIters, e, c, cfg2.warmStart, cfg2.reserved⟩,
-                  ⟨hCfg2.1, hCfg2.2⟩,
-                  by
-                    rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]
-                    exact sep_cast hm' (by ac_rfl)⟩
-              sym =>
-                fsteps
-                · tactic =>
-                    exact hMk 1#32 (BitVec.setWidth 32 (aws[2] >>> 16 &&& 65535#64)) _
-                      (by framecalc)
-                · tactic => exact hMk 1#32 cfg2.checkFreq _ (by framecalc)
-                · tactic =>
-                    exact hMk 0#32 (BitVec.setWidth 32 (aws[2] >>> 16 &&& 65535#64)) _
-                      (by framecalc)
-                · tactic => exact hMk 0#32 cfg2.checkFreq _ (by framecalc)
-          · tactic =>
-              exact ⟨cfg2, hCfg2,
-                by rw [Solver.VerifiedSolveCore.bwenVsolvCfgMem_eq_cells]; exact hmJ16⟩
-      rcases hJ24 with ⟨cfg3, hCfg3, hmJ24⟩
-      unfold OpaqueFrame Rblk6 at hmJ24
-      have hmInit : (BwenProbMem probPtrWork psP ⋆ BwenVsolvStateMem stPtrWork st0 ⋆
-          (bytes probPtr pb ⋆ array64 workPtr zeroOutHdr ⋆ BwenVsolvCfgMem cfgPtrWork cfg3 ⋆
-            VsolvWorkArraysMem workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat sb0 ⋆ Rtail ⋆
-            array64 auxPtr aws ⋆ R)) mJ24 := sep_cast hmJ24 (by ac_rfl)
-      clear hmJ24
-      sym =>
-        fsteps
-        ftactic =>
-          refine head_wp_call (vs := (probPtrWork, workPtr, wlen, stPtrWork, ())) rfl
-            (hInit (probPtrWork, workPtr, wlen, stPtrWork, ()) mJ24 _ X
-              ⟨fun h => by rcases h with h | h <;> contradiction,
-               fun _ _ => ⟨psP, st0, _, hmInit, fun okI st1 m2 hm2 hCompI hokI => ?_⟩⟩)
-          cases okI
-          · exact absurd (hCompI hwAl hn1 hnM hp1 hpM hngP (by omega)) Bool.false_ne_true
-          have hptrs1 : VsolvPtrsAt workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat st1 :=
-            vsolvPtrsAt_of_initLayout (hokI rfl).2.2.2.2.2.2.2
-          have ⟨hBne1, hTne1, hWne1⟩ :=
-            vsolvPtrsAt_core_ne_zero hn1 hnM hp1 hpM hngP hneedP hNWw hptrs1
-          let Rws : Mem 64 → Prop :=
-            bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆ array64 workPtr zeroOutHdr ⋆ Rtail ⋆ R
-          have hm2S : (BwenVsolvCfgMem cfgPtrWork cfg3 ⋆ VsolvStateMem stPtrWork st1 sb0 ⋆
-              array64 auxPtr aws ⋆ OpaqueFrame Rws) m2 := by
-            rw [vsolvStateMem_eq_of_ptrs hptrs1]; unfold OpaqueFrame Rws
-            exact sep_cast hm2 (by ac_rfl)
-          clear hm2
-          sym =>
-            fstep
-            ftactic =>
-              fsplit_wp (dg_post_init_comp_wp hCoreComp hScreen hPins hCheckVal hRefr hRescale
-                hQ1 hwwsZ8 hpwsB hdecP hawsB hBudget hLayout hValP hnM hpM hneedP hAlenAws
-                hAuxArrEq hCfg3 hPtrs hprobWorkNe hcfgNe hstNe hBne1 hTne1 hWne1 hptrs1
-                (hwf0 st1) hToProb hFromProbP hRevStateP hm2S)
-
-local macro "clear_dead_joins" : tactic =>
-  `(tactic| repeat first
-    | clear ‹∀ (_ : PUnit) (_ : Mem 64), _›
-    | clear ‹∀ (_ : Tup Val []) (_ : Mem 64), _›
-    | clear ‹∀ (_ : Tup Val [Ty.bits 64]) (_ : Mem 64), _›)
-
-private theorem dg_validate_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec)
-    (hWorkBytes : Γ.Has "bwen_vsolv_work_bytes" bwenVsolvWorkBytesSpec)
-    {probPtr plen auxPtr alen workPtr wlen : Val i64} {mem : Mem 64}
-    {pb ab wb : List UInt8} {Rm : Mem 64 → Prop}
-    {pwsDG awsDG : List (BitVec 64)} {PDG : UnifiedProb}
-    {k : Val i64 → Val i64 → Expr Val Cont [i64]}
-    (hm : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ Rm) mem)
-    (hpl : plen.toNat = pb.length) (hal : alen.toNat = ab.length) (hwl : wlen.toNat = wb.length)
-    (hpb60 : pb.length < 2 ^ 60) (hab60 : ab.length < 2 ^ 60) (hwb60 : wb.length < 2 ^ 60)
-    (hpDG : bytes64 pwsDG = pb) (hdecDG : decodeProbWords pwsDG = some PDG)
-    (haDG : bytes64 awsDG = ab)
-    (hRet0Unz : ∀ m', (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ Rm) m' →
-      NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m')
-    (hRet0W8 : ∀ (wws : List (BitVec 64)) m',
-      wws.length = wb.length / 8 → wb.length % 8 = 0 → 8 ≤ wws.length →
-      (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
-        array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm) m' →
-      NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m')
-    (hK : ∀ (wws : List (BitVec 64)) (nW pW ngW : BitVec 64) (m0 : Mem 64),
-      (wlen &&& 7#64) = 0#64 → (plen &&& 7#64) = 0#64 →
-      wws.length = wb.length / 8 → wb.length % 8 = 0 → 8 ≤ wws.length →
-      alen.toNat = 8 * awsDG.length → bytes auxPtr ab = array64 auxPtr awsDG →
-      1 ≤ nW.toNat → nW.toNat ≤ bwenMaxDim → 1 ≤ pW.toNat → pW.toNat ≤ bwenMaxDim →
-      ngW.toNat ≤ pW.toNat → nW = pwsDG.getD 2 0#64 → pW = pwsDG.getD 3 0#64 →
-      ngW = pwsDG.getD 4 0#64 → bwenVsolvWorkBytes nW.toNat pW.toNat ngW.toNat ≤ wb.length →
-      bytes probPtr pb =
-        (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-          pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-          array64 (probPtr + 64#64) (pwsDG.drop 8)) →
-      (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-        pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-        array64 (probPtr + 64#64) (pwsDG.drop 8) ⋆ bytes auxPtr ab ⋆
-        array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm) m0 →
-      wp Γ Q X (k nW pW) m0) :
-    wp Γ Q X (dgEntrySlice1 probPtr plen alen workPtr wlen k) mem := by
-  unfold dgEntrySlice1
-  by_cases hwLt64 : wlen.toNat < 64
-  · sym =>
-      fsteps
-      tactic =>
-        refine hRet0Unz mem hm fun _ _ _ _ _ pws P _ hdec hwb => ?_
-        have hd := decodeProbWords_some_dims hdec
-        have hwbEq := bwenVsolvWorkBytes_eq_of_valid hd.2.2.2.2.1 hd.2.2.2.2.2.1
-          hd.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.2.1
-        dsimp only [bwenOutHdrBytes] at hwbEq; omega
-  by_cases hwAl : (wlen &&& 7#64) ≠ 0#64
-  · sym => fsteps; tactic => exact hRet0Unz mem hm fun _ _ hAl _ _ _ _ _ _ _ => hwAl hAl
-  replace hwAl : (wlen &&& 7#64) = 0#64 := Classical.not_not.mp hwAl
-  have hw8 : wb.length % 8 = 0 := by have := toNat_mod8_of_and7 wlen hwAl; omega
-  obtain ⟨wws, hwwsL, hwwsB⟩ := GrindCheckers.Common.exists_words64 (wb.length / 8) wb (by omega)
-  have h8wws : 8 * wws.length ≤ 2 ^ 64 := by omega
-  have hwwsGe8 : 8 ≤ wws.length := by omega
-  obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, hmW8O⟩ :
-      ∃ (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64),
-        (array64 workPtr [w0, w1, w2, w3, w4, w5, w6, w7] ⋆
-          OpaqueFrame (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
-            array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm)) mem := by
-    refine ⟨wws.getD 0 0#64, wws.getD 1 0#64, wws.getD 2 0#64, wws.getD 3 0#64,
-      wws.getD 4 0#64, wws.getD 5 0#64, wws.getD 6 0#64, wws.getD 7 0#64, ?_⟩
-    rw [← hwwsB, ← array64_eq_bytes workPtr wws h8wws,
-      array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
-    unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
-  clear hm
-  sym =>
-    fsteps_nogrp
-    fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp
-    fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp
-    fstep; fsteps_nogrp; fstep; fsteps_nogrp; fstep; fsteps_nogrp
-    ftactic =>
-        clear_dead_joins
-        have hRet0W8' : ∀ m',
-            (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 0#64, 0#64, 0#64, 0#64] ⋆
-              OpaqueFrame (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
-                array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm)) m' →
-            NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m' := fun m' hm' hno =>
-          hRet0W8 wws m' hwwsL hw8 hwwsGe8
-            (by unfold OpaqueFrame at hm'; dsimp only [zeroOutHdr]; exact sep_cast hm' (by ac_rfl))
-            hno
-        by_cases hAuxBad : alen ≠ 0#64 ∧ (alen &&& 7#64) ≠ 0#64
-        · rcases hAuxBad with ⟨haNe, hAuxAl⟩
-          have haPos : (0#64 : BitVec 64) < alen := by
-            rw [BitVec.lt_def]; change 0 < alen.toNat
-            have : alen.toNat ≠ 0 := fun h => haNe (BitVec.eq_of_toNat_eq h); omega
-          sym =>
-            fsteps
-            tactic =>
-              refine hRet0W8' _ ?_ fun _ _ _ _ haux _ _ _ _ _ => hAuxAl (haux haNe)
-              dsimp only [ivNInfBits, ivPInfBits]; framecalc
-        have hAuxOk : alen ≠ 0#64 → (alen &&& 7#64) = 0#64 :=
-          fun haNe => Classical.not_not.mp fun h2 => hAuxBad ⟨haNe, h2⟩
-        clear hAuxBad
-        focus
-          refine wp_join0
-            (fun m0 => (array64 workPtr zeroOutHdr ⋆
-              OpaqueFrame (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
-                array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm)) m0)
-            (fun _ m0 hm0 => ?_) (fun _Ja hJa => ?_)
-          rotate_left 1
-          · sym =>
-              fsteps
-              · tactic => dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-              · tactic => dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-          clear_dead_joins
-          by_cases hpLt64 : plen.toNat < 64
-          · sym =>
-              fsteps
-              tactic =>
-                refine hRet0W8' _ (by dsimp only [zeroOutHdr] at hm0; exact hm0)
-                  fun _ _ _ _ _ pws P hbp hdec _ => ?_
-                have h8 := (decodeProbWords_some_dims hdec).1
-                have hlen : pb.length = 8 * pws.length := by rw [← hbp, bytes64_length_eq]
-                omega
-          by_cases hpAl : (plen &&& 7#64) ≠ 0#64
-          · sym =>
-              fsteps
-              tactic =>
-                refine hRet0W8' _ (by dsimp only [zeroOutHdr] at hm0; exact hm0)
-                  fun _ _ _ hpAl' _ _ _ _ _ _ => hpAl hpAl'
-          replace hpAl : (plen &&& 7#64) = 0#64 := Classical.not_not.mp hpAl
-          have hpbL : pb.length = 8 * pwsDG.length := by rw [← hpDG, bytes64_length_eq]
-          have habL : ab.length = 8 * awsDG.length := by rw [← haDG, bytes64_length_eq]
-          have hpws0Ge8 : 8 ≤ pwsDG.length := by have := (decodeProbWords_some_dims hdecDG).1; omega
-          have h8pws0 : 8 * pwsDG.length ≤ 2 ^ 64 := by omega
-          have h8aws : 8 * awsDG.length ≤ 2 ^ 64 := by omega
-          have hAlenAws : alen.toNat = 8 * awsDG.length := by omega
-          have hAuxArrEq : bytes auxPtr ab = array64 auxPtr awsDG := by
-            rw [← haDG, array64_eq_bytes auxPtr awsDG h8aws]
-          have hSpP0 : bytes probPtr pb =
-              (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, pwsDG.getD 2 0#64,
-                pwsDG.getD 3 0#64, pwsDG.getD 4 0#64, pwsDG.getD 5 0#64, pwsDG.getD 6 0#64,
-                pwsDG.getD 7 0#64] ⋆ array64 (probPtr + 64#64) (pwsDG.drop 8)) := by
-            rw [← hpDG, ← array64_eq_bytes probPtr pwsDG h8pws0,
-              array64_split_at probPtr pwsDG 8 hpws0Ge8, list_take8_eq pwsDG hpws0Ge8]
-          let nW := pwsDG.getD 2 0#64; let pW := pwsDG.getD 3 0#64; let ngW := pwsDG.getD 4 0#64
-          have hmP8O : (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-              pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-            OpaqueFrame (array64 (probPtr + 64#64) (pwsDG.drop 8) ⋆ bytes auxPtr ab ⋆
-              array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm)) m0 := by
-            unfold OpaqueFrame at hm0 ⊢; rw [hSpP0] at hm0; dsimp only [nW, pW, ngW]
-            exact sep_cast hm0 (by ac_rfl)
-          clear hm0
-          sym =>
-            fsteps
-            ftactic =>
-              clear_dead_joins
-              have hmP8 : (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-                  pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-                array64 (probPtr + 64#64) (pwsDG.drop 8) ⋆ bytes auxPtr ab ⋆
-                array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm) m0 := by
-                unfold OpaqueFrame at hmP8O; exact sep_cast hmP8O (by ac_rfl)
-              clear hmP8O
-              have hRet0P8 : NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m0 :=
-                hRet0W8 wws m0 hwwsL hw8 hwwsGe8 (by rw [hSpP0]; exact sep_cast hmP8 (by ac_rfl))
-              refine head_wp_call (vs := (nW, pW, ngW, ())) rfl (hProbSz (nW, pW, ngW, ()) _ _ X ?_)
-              dsimp only [bwenProbBytesSizeSpec]
-              let expPNat := bwenProbBytesSize nW.toNat pW.toNat ngW.toNat
-              let expPBv := BitVec.ofNat 64 expPNat
-              have hexpPLt := bwenProbBytesSize_lt_2_60 nW.toNat pW.toNat ngW.toNat
-              have hexpPToNat : expPBv.toNat = expPNat := toNat_ofNat_lt64 (by omega)
-              by_cases hSzNe : expPBv ≠ plen
-              · sym =>
-                  fsteps
-                  tactic =>
-                    refine hRet0P8 fun _ _ _ _ _ pws' P hbp' hdec' _ => ?_
-                    have hpEq : pws' = pwsDG := bytes64_inj (hbp'.trans hpDG.symm)
-                    subst hpEq; have hd := decodeProbWords_some_dims hdec'
-                    apply hSzNe; apply BitVec.eq_of_toNat_eq
-                    rw [hexpPToNat, hpl]; dsimp only [expPNat, nW, pW, ngW]
-                    rw [hd.2.1, hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.2.2.2.2.2]; omega
-              replace hSzNe : expPBv = plen := Classical.not_not.mp hSzNe
-              sym =>
-                fsteps
-                ftactic =>
-                  refine head_wp_call (vs := (nW, pW, ngW, ())) rfl
-                    (hWorkBytes (nW, pW, ngW, ()) _ _ X ?_)
-                  dsimp only [bwenVsolvWorkBytesSpec]
-                  let needNat := bwenVsolvWorkBytes nW.toNat pW.toNat ngW.toNat
-                  let needBv := BitVec.ofNat 64 needNat
-                  have hneedLt := bwenVsolvWorkBytes_lt_2_60 nW.toNat pW.toNat ngW.toNat
-                  have hneedToNat : needBv.toNat = needNat := toNat_ofNat_lt64 (by omega)
-                  by_cases hNeed0 : needBv = 0#64
-                  · sym =>
-                      fsteps
-                      tactic =>
-                        refine hRet0P8 fun _ _ _ _ _ pws' P hbp' hdec' _ => ?_
-                        have hpEq : pws' = pwsDG := bytes64_inj (hbp'.trans hpDG.symm)
-                        subst hpEq; have hd := decodeProbWords_some_dims hdec'
-                        have h0n : needNat = 0 := by rw [← hneedToNat, hNeed0]; rfl
-                        dsimp only [needNat, nW, pW, ngW] at h0n
-                        rw [hd.2.1, hd.2.2.1, hd.2.2.2.1] at h0n
-                        exact bwenVsolvWorkBytes_ne_zero_of_valid hd.2.2.2.2.1 hd.2.2.2.2.2.1
-                          hd.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.1 hd.2.2.2.2.2.2.2.2.1 h0n
-                  by_cases hWlt : wlen.toNat < needBv.toNat
-                  · sym =>
-                      fsteps
-                      tactic =>
-                        refine hRet0P8 fun _ _ _ _ _ pws' P hbp' hdec' hwbLe => ?_
-                        have hpEq : pws' = pwsDG := bytes64_inj (hbp'.trans hpDG.symm)
-                        subst hpEq; have hd := decodeProbWords_some_dims hdec'
-                        rw [hneedToNat] at hWlt; dsimp only [needNat, nW, pW, ngW] at hWlt
-                        rw [hd.2.1, hd.2.2.1, hd.2.2.2.1] at hWlt; omega
-                  have hneedNeN : needNat ≠ 0 := fun h0 =>
-                    hNeed0 (BitVec.eq_of_toNat_eq (by rw [hneedToNat, h0]; rfl))
-                  obtain ⟨hn1, hnM, hp1, hpM, hngP⟩ :=
-                    valid_dims_of_bwenVsolvWorkBytes_ne_zero hneedNeN
-                  have hwGeNeed : needNat ≤ wb.length := by rw [hneedToNat] at hWlt; omega
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact hK wws nW pW ngW m0 hwAl hpAl hwwsL hw8 hwwsGe8
-                        hAlenAws hAuxArrEq hn1 hnM hp1 hpM hngP rfl rfl rfl hwGeNeed hSpP0 hmP8
-
-private theorem dg_parse_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hParse : Γ.Has "bwen_vsolv_parse_prob_arena" bwenVsolvParseProbArenaSpec)
-    {probPtr plen auxPtr workPtr nW pW ngW : Val i64}
-    {pb ab wb : List UInt8} {pwsDG wws : List (BitVec 64)} {PDG : UnifiedProb}
-    {Rm : Mem 64 → Prop} {m0 : Mem 64}
-    {k : Val i64 → Val i64 → Val i64 → Expr Val Cont [i64]}
-    (hpl : plen.toNat = pb.length) (hpb60 : pb.length < 2 ^ 60) (hwb60 : wb.length < 2 ^ 60)
-    (hpAl : (plen &&& 7#64) = 0#64)
-    (hwwsL : wws.length = wb.length / 8) (hw8 : wb.length % 8 = 0) (hwwsGe8 : 8 ≤ wws.length)
-    (hpDG : bytes64 pwsDG = pb) (hdecDG : decodeProbWords pwsDG = some PDG)
-    (hNWw : workPtr.toNat + wb.length < 2 ^ 64)
-    (hn1 : 1 ≤ nW.toNat) (hnM : nW.toNat ≤ bwenMaxDim)
-    (hp1 : 1 ≤ pW.toNat) (hpM : pW.toNat ≤ bwenMaxDim) (hngP : ngW.toNat ≤ pW.toNat)
-    (hnW : nW = pwsDG.getD 2 0#64) (hpW : pW = pwsDG.getD 3 0#64) (hngW : ngW = pwsDG.getD 4 0#64)
-    (hwGeNeed : bwenVsolvWorkBytes nW.toNat pW.toNat ngW.toNat ≤ wb.length)
-    (hSpP0 : bytes probPtr pb =
-      (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-        pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-        array64 (probPtr + 64#64) (pwsDG.drop 8)))
-    (hmP8 : (array64 probPtr [pwsDG.getD 0 0#64, pwsDG.getD 1 0#64, nW, pW, ngW,
-      pwsDG.getD 5 0#64, pwsDG.getD 6 0#64, pwsDG.getD 7 0#64] ⋆
-      array64 (probPtr + 64#64) (pwsDG.drop 8) ⋆ bytes auxPtr ab ⋆
-      array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm) m0)
-    (hK : ∀ (psP : BwenProbStruct) (pbP : ProbBufs) (cfg0 : BwenVsolvCfgStruct)
-      (st0 : BwenVsolvStateStruct) (sb0 : VsolvBufs)
-      (probPtrWork cfgPtrWork stPtrWork : BitVec 64)
-      (RprobTail Rtail : Mem 64 → Prop) (m1 : Mem 64),
-      let wwsZ := zeroOutHdr ++ wws.drop 8
-      wwsZ.length * 8 = wb.length →
-      ParsedProbLayout probPtr pwsDG psP pbP →
-      psP.n = nW → psP.p = pW → psP.nGroups = ngW →
-      EntryPtrs workPtr probPtrWork cfgPtrWork stPtrWork psP.n.toNat psP.p.toNat →
-      probPtrWork ≠ 0#64 →
-      (∀ st, VsolvBufsWf psP.n.toNat psP.p.toNat psP.nGroups.toNat st sb0) →
-      (∀ m', (bytes probPtr (bytes64 pwsDG) ⋆ BwenProbMem probPtrWork psP ⋆ emp) m' →
-        (ProbMem probPtrWork psP pbP ⋆ RprobTail) m') →
-      FromProbHyp probPtr workPtr pb psP pbP RprobTail →
-      SlabRevStateHyp workPtr wwsZ psP.n.toNat psP.p.toNat psP.nGroups.toNat Rtail →
-      (bytes probPtr pb ⋆ BwenProbMem probPtrWork psP ⋆
-        (array64 workPtr zeroOutHdr ⋆ BwenVsolvCfgMem cfgPtrWork cfg0 ⋆
-          BwenVsolvStateMem stPtrWork st0 ⋆
-          VsolvWorkArraysMem workPtr psP.n.toNat psP.p.toNat psP.nGroups.toNat sb0 ⋆ Rtail ⋆
-          bytes auxPtr ab ⋆ Rm)) m1 →
-      wp Γ Q X (k probPtrWork cfgPtrWork stPtrWork) m1) :
-    wp Γ Q X (dgEntryParseSlice probPtr plen workPtr nW pW k) m0 := by
-  unfold dgEntryParseSlice
-  let wwsZ := zeroOutHdr ++ wws.drop 8
-  have hwwsZL : wwsZ.length = wws.length := by dsimp only [wwsZ, zeroOutHdr]; simp; omega
-  have hwwsZ8 : wwsZ.length * 8 = wb.length := by omega
-  obtain ⟨hdrWs0, ps0, cfg0, st0, sb0, Rtail, hhdr0L, hwf0,
-      hSlabFwd, hSlabRevRaw, hSlabRevState⟩ :=
-    vsolv_work_slab_split (workPtr := workPtr) (wws := wwsZ)
-      hn1 hnM hp1 hpM hngP (by omega) (by omega)
-  have hhdr0Eq : hdrWs0 = zeroOutHdr := by
-    obtain ⟨wb2, hwb2L, hmWb2, htake2, _⟩ :=
-      hSlabRevRaw hdrWs0 ps0 cfg0 st0 sb0 ((bytes64 wwsZ).At workPtr)
-        hhdr0L (hwf0 st0) (hSlabFwd _ rfl)
-    have hwbEq : wb2 = bytes64 wwsZ :=
-      bytes_eq_of_at_eq (by rw [hwb2L, bytes64_length_eq]; omega) (by omega) hmWb2
-    rw [hwbEq, bytes64_take_hdr zeroOutHdr (wws.drop 8) rfl] at htake2
-    exact bytes64_inj htake2.symm
-  subst hhdr0Eq
-  obtain ⟨probPtrWork, cfgPtrWork, stPtrWork, hPDef, hCDef, hSDef⟩ :
-      ∃ pP cP sP : BitVec 64, EntryPtrs workPtr pP cP sP nW.toNat pW.toNat :=
-    ⟨_, _, _, rfl, rfl, rfl⟩
-  have hPtrsBv := vsolv_entry_ptrs_eq workPtr nW pW hpM
-  have hProbAddrEq := hPtrsBv.1.trans hPDef.symm
-  have hCfgAddrEq := hPtrsBv.2.1.trans hCDef.symm
-  have hStAddrEq := hPtrsBv.2.2.1.trans hSDef.symm
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      have hmSlab : (bytes probPtr pb ⋆ BwenProbMem probPtrWork ps0 ⋆
-          (array64 workPtr zeroOutHdr ⋆ BwenVsolvCfgMem cfgPtrWork cfg0 ⋆
-            BwenVsolvStateMem stPtrWork st0 ⋆
-            VsolvWorkArraysMem workPtr nW.toNat pW.toNat ngW.toNat sb0 ⋆ Rtail ⋆
-            bytes auxPtr ab ⋆ Rm)) m0 := by
-        have hcomb : (array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) =
-            bytes workPtr (bytes64 wwsZ) := by
-          rw [← array64_eq_bytes workPtr wwsZ (by omega), array64_append]; rfl
-        have hmZ : (bytes workPtr (bytes64 wwsZ) ⋆
-          (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ Rm)) m0 := by
-          rw [← hcomb, hSpP0]; exact sep_cast hmP8 (by ac_rfl)
-        rw [hPDef, hCDef, hSDef]
-        exact sep_cast (sep_mono hSlabFwd hmZ) (by ac_rfl)
-      clear hmP8 hPtrsBv hSlabFwd
-      refine head_wp_call (vs := (probPtr, plen, probPtrWork, ()))
-        (by simp only [vals, Arg.val, hProbAddrEq])
-        (hParse (probPtr, plen, probPtrWork, ()) _ _ X
-          ⟨pb, ps0, _, hmSlab, hpl, hpb60, fun okP psP m1 hm1 hCompP hokP => ?_⟩)
-      cases okP
-      · have hPneW : probPtrWork ≠ 0#64 :=
-          hPDef ▸ (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hwGeNeed hNWw).1
-        exact absurd (hCompP hPneW hpAl ⟨pwsDG, PDG, hpDG, hdecDG⟩) Bool.false_ne_true
-      obtain ⟨hprobWorkNe, pws, pbP, _, hpwsB, hLayout, _, _⟩ := hokP rfl
-      have hpwsEq : pws = pwsDG := bytes64_inj (hpwsB.trans hpDG.symm)
-      subst hpwsEq
-      have hpsN : psP.n = nW := hLayout.2.2.2.2.1.trans hnW.symm
-      have hpsP : psP.p = pW := hLayout.2.2.2.2.2.1.trans hpW.symm
-      have hpsNg : psP.nGroups = ngW := hLayout.2.2.2.2.2.2.1.trans hngW.symm
-      obtain ⟨RprobTail, hToProb, hFromProb⟩ :=
-        bwn1_probBuf_split (probOutPtr := probPtrWork) (R := emp) hLayout
-      have hFromProbP : FromProbHyp probPtr workPtr pb psP pbP RprobTail := by
-        intro m' hm'; rw [hpsN, hpsP] at hm' ⊢; rw [← hPDef] at hm' ⊢
-        have h1 := hFromProb m' hm'; rwa [hpwsB] at h1
-      dsimp only [wp, Arg.val]; refine ⟨fun _ => ?_, fun h => nomatch h⟩
-      rw [hStAddrEq, hCfgAddrEq, hProbAddrEq]
-      exact hK psP pbP cfg0 st0 sb0 probPtrWork cfgPtrWork stPtrWork RprobTail Rtail m1
-        hwwsZ8 hLayout hpsN hpsP hpsNg
-        ⟨hpsN ▸ hpsP ▸ hPDef, hpsN ▸ hpsP ▸ hCDef, hpsN ▸ hpsP ▸ hSDef⟩
-        hprobWorkNe (fun st => hpsN ▸ hpsP ▸ hpsNg ▸ hwf0 st)
-        hToProb hFromProbP
-        (by dsimp only; rw [hpsN, hpsP, hpsNg]; exact hSlabRevState)
-        (by rw [hpsN, hpsP, hpsNg]; exact hm1)
-
-set_option maxHeartbeats 500000 in
 public theorem bwen_verified_solve_arena_comp_wp (Γ : Env)
     (hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec)
     (hRescale : Γ.Has "bwen_rescale_dual_for_beta" bwenRescaleDualForBetaSpec)
@@ -1862,53 +1206,50 @@ public theorem bwen_verified_solve_arena_comp_wp (Γ : Env)
   · rcases hDG with ⟨hNWw, hNWp, pwsDG, awsDG, PDG, hpDG, hdecDG, haDG, hBudget⟩
     have hQ1 : SolvePostQ probPtr plen auxPtr alen workPtr wlen pb ab wb Rm
         (fun (rc, ()) m' => rc = 1#64 → Q (rc, ()) m') :=
-          fun rc wb' m' hwbL h01 hm' hCert hConv hComp hrc1 =>
-      hQ rc wb' m' hwbL h01 hm' hCert
-        (fun hRun hZ hnwW hnwP =>
-          ⟨hConv hRun hZ hnwW hnwP, fun _ _ _ _ _ _ _ => ⟨hrc1, hCert hrc1⟩⟩)
-        hComp
-    have hRet0Unz : ∀ m', (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ Rm) m' →
-        NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m' := fun m' hm' hno =>
-      hQ 0#64 wb m' rfl (Or.inl rfl) hm' (fun h => nomatch h)
-        (fun ⟨_, hows, hne⟩ hrep _ _ => absurd (zero_hdr_word6_of_replicate hrep hows) hne)
+      fun rc wb' m' hwbL h01 hm' hCert hConv hComp hrc1 =>
+        hQ rc wb' m' hwbL h01 hm' hCert
+          (fun hRun hZ hnwW hnwP =>
+            ⟨hConv hRun hZ hnwW hnwP, fun _ _ _ _ _ _ _ => ⟨hrc1, hCert hrc1⟩⟩)
+          hComp
+    have hRet0 : Ret0PostQ probPtr plen auxPtr alen workPtr wlen pb ab wb Rm Q := by
+      intro wb' m' hwbL hm' hEq hNoC3
+      refine hQ 0#64 wb' m' hwbL (Or.inl rfl) hm' (fun h => nomatch h)
+        (fun ⟨ows, hows, hne⟩ hrep _ _ => ?_)
         (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
-          False.elim (hno h1 h2 h3 h4 h5 pws P hbp hdec hwb))
-    have hRet0W8 : ∀ (wws : List (BitVec 64)) m',
-        wws.length = wb.length / 8 → wb.length % 8 = 0 → 8 ≤ wws.length →
-        (bytes probPtr pb ⋆ bytes auxPtr ab ⋆
-          array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8) ⋆ Rm) m' →
-        NoC3 probPtr plen auxPtr alen workPtr wlen pb wb → Q (0#64, ()) m' :=
-      fun wws m' hwwsL hw8 h8 hm' hno => by
-        have hlen : (zeroOutHdr ++ wws.drop 8).length = wws.length := by simp [zeroOutHdr]; omega
-        have hcomb : (array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) =
-            bytes workPtr (bytes64 (zeroOutHdr ++ wws.drop 8)) := by
-          rw [← array64_eq_bytes workPtr _ (by omega), array64_append]; rfl
-        refine hQ 0#64 (bytes64 (zeroOutHdr ++ wws.drop 8)) m'
-          (by rw [bytes64_length_eq, hlen]; omega) (Or.inl rfl) ?_ (fun h => nomatch h)
-          (fun ⟨ows, hows, hne⟩ _ _ _ => by
-            rw [bytes64_take_hdr zeroOutHdr (wws.drop 8) rfl] at hows
-            have heq : ows = zeroOutHdr := bytes64_inj hows; rw [heq] at hne; exact absurd rfl hne)
-          (fun h1 h2 h3 h4 h5 pws P hbp hdec hwb =>
-            False.elim (hno h1 h2 h3 h4 h5 pws P hbp hdec hwb))
-        have hm1 : ((array64 workPtr zeroOutHdr ⋆ array64 (workPtr + 64#64) (wws.drop 8)) ⋆
-              (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ Rm)) m' := sep_cast hm' (by ac_rfl)
-        rw [hcomb] at hm1; exact sep_cast hm1 (by ac_rfl)
-    refine func_wp_eq (dg_entry_slices_eq probPtr plen auxPtr alen workPtr wlen) ?_
-    exact dg_validate_slice_wp hProbSz hWorkBytes hm hpl hal hwl hpb60 hab60 hwb60
-      hpDG hdecDG haDG hRet0Unz hRet0W8
-      fun wws nW pW ngW m0 hwAl hpAl hwwsL hw8 hwwsGe8 hAlenAws hAuxArrEq
-          hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8 =>
-        dg_parse_slice_wp hParse hpl hpb60 hwb60 hpAl hwwsL hw8 hwwsGe8 hpDG hdecDG hNWw
-          hn1 hnM hp1 hpM hngP hnW hpW hngW hwGeNeed hSpP0 hmP8
-          fun psP pbP cfg0 st0 sb0 probPtrWork cfgPtrWork stPtrWork RprobTail Rtail m1
-              hwwsZ8 hLayout hpsN hpsP hpsNg hPtrs hprobWorkNe hwf0 hToProb hFromProbP
-              hRevStateP hm1 => by
-            rw [← hpsN, ← hpsP]
-            exact dg_post_parse_comp_wp hInit hCoreComp hScreen hPins hCheckVal hRefr hRescale hQ1
-              hwl hwAl hwwsZ8 hpDG hdecDG haDG hBudget hNWw hNWp hLayout
-              (hpsN ▸ hn1) (hpsN ▸ hnM) (hpsP ▸ hp1) (hpsP ▸ hpM)
-              (hpsNg ▸ hpsP ▸ hngP) (hpsN ▸ hpsP ▸ hpsNg ▸ hwGeNeed)
-              hAlenAws hAuxArrEq hPtrs hprobWorkNe hwf0 hToProb hFromProbP hRevStateP hm1
+          False.elim (hNoC3 h1 h2 h3 h4 h5 pws P hbp hdec hwb))
+      rcases hEq with rfl | htake
+      · exact absurd (zero_hdr_word6_of_replicate hrep hows) hne
+      · rw [htake] at hows; have heq : ows = zeroOutHdr := bytes64_inj hows
+        rw [heq] at hne; exact absurd rfl hne
+    refine bwen_verified_solve_arena_entry_wp hProbSz hParse hWorkBytes hInit
+      hm hpl hal hwl hpb60 hab60 hwb60 hRet0 ?_
+    intro pws aws wwsZ psP pbP cfgW st1 sbW RprobTail Rtail probPtrWork cfgPtrWork stPtrWork mWS
+      _hwAl hwwsZ8 hpwsB hawsB hLayout hn1 hnM hp1 hpM hngP hneedP hPtrs hprobWorkNe hstNe
+      hCfgWF hptrs1 hwfW hFromProbP hRevStateP hmCore
+    have hpwsEq : pws = pwsDG := bytes64_inj (hpwsB.trans hpDG.symm)
+    have hawsEq : aws = awsDG := bytes64_inj (hawsB.trans haDG.symm)
+    subst hpwsEq hawsEq
+    have hValP : ValidatedProb psP pbP PDG :=
+      validatedProb_of_parsed_decode hLayout hdecDG (hpwsB.symm ▸ hNWp)
+    have hPn : psP.n.toNat = PDG.n := hValP.1
+    have hPp : psP.p.toNat = PDG.p := hValP.2.1
+    have hPng : psP.nGroups.toNat = PDG.ng := hValP.2.2.1
+    have hcfgNe : cfgPtrWork ≠ 0#64 :=
+      hPtrs.2.1.symm ▸ (vsolv_slab_ptrs_ne_zero hn1 hnM hp1 hpM hngP hneedP hNWw).2.1
+    have ⟨hBne1, hTne1, hWne1⟩ :=
+      vsolvPtrsAt_core_ne_zero hn1 hnM hp1 hpM hngP hneedP hNWw hptrs1
+    have hCfgW : CfgAfterAux aws cfgW := ⟨hCfgWF.1, hCfgWF.2.1⟩
+    exact hCoreComp (probPtrWork, cfgPtrWork, stPtrWork, ()) mWS _ X
+      ⟨psP, pbP, PDG, cfgW, st1, sbW, _, hmCore,
+        hprobWorkNe, hcfgNe, hstNe, hBne1, hTne1, hWne1,
+        hValP, hPn ▸ hPp ▸ hPng ▸ hwfW,
+        hCfgW.1.symm ▸ hCfgW.2.symm ▸ hBudget,
+        fun st2 sb2 m3 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11'
+          hwf2 hm3 _ _ hw2 =>
+          dg_post_solve_comp_wp hScreen hPins hCheckVal hRefr hRescale hQ1 hwwsZ8
+            hpwsB hdecDG hawsB hLayout hValP hnM hpM hneedP hCfgW hPtrs hFromProbP hRevStateP
+            (vsolvPtrsAt_of_eq hptrs1 hp1' hp2' hp3' hp4' hp5' hp6' hp7' hp8' hp9' hp10' hp11')
+            (hPn.symm ▸ hPp.symm ▸ hPng.symm ▸ hwf2) hw2 hm3⟩
   · refine bwen_verified_solve_arena_wp Γ hProbSz hRescale hCheckVal hScreen hParse
       hWorkBytes hRefr hPreNorm hPins hInit hCore
       (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) mem Q X
@@ -1920,7 +1261,6 @@ public theorem bwen_verified_solve_arena_comp_wp (Γ : Env)
                 False.elim (hDG ⟨hnwW, hnwP, pws, aws, P, hp, hdec, ha, hB⟩)⟩)
             hComp⟩
 
-set_option maxHeartbeats 600000 in
 /-- Thin C/ABI wrapper `bwen_vsolv_solve_and_check_bytes` dual-gap completeness WP proof
 (`<= std3`), delegating directly to `bwen_verified_solve_arena`. -/
 public theorem bwen_vsolv_solve_and_check_bytes_comp_wp (Γ : Env)
@@ -1933,13 +1273,12 @@ public theorem bwen_vsolv_solve_and_check_bytes_comp_wp (Γ : Env)
   have hRet0Unz : Q (0#64, ()) mem :=
     hQ 0#64 wb mem rfl (Or.inl rfl) hm (fun h => nomatch h)
       (fun ⟨_, hows, hne⟩ hrep _ _ => absurd (zero_hdr_word6_of_replicate hrep hows) hne)
-  by_cases hw0 : workPtr = 0#64
-  · subst hw0; sym => fsteps; tactic => exact hRet0Unz
-  by_cases hwLt64 : wlen.toNat < 64
-  · sym => fsteps; tactic => exact hRet0Unz
-  by_cases hwAl : ((workPtr ||| wlen) &&& 7#64) ≠ 0#64
-  · sym => fsteps; tactic => exact hRet0Unz
-  replace hwAl : ((workPtr ||| wlen) &&& 7#64) = 0#64 := Classical.not_not.mp hwAl
+  fguard => _ _
+  · fsteps_straight; exact hRet0Unz
+  fguard => _ hwGe64
+  · fsteps_straight; exact hRet0Unz
+  fguard => _ hwAl
+  · fsteps_straight; exact hRet0Unz
   have hw8 : wb.length % 8 = 0 := by have := mod8_of_or_and7 workPtr wlen hwAl; omega
   obtain ⟨wws, hwwsL, hwwsB⟩ := GrindCheckers.Common.exists_words64 (wb.length / 8) wb (by omega)
   have h8wws : 8 * wws.length ≤ 2 ^ 64 := by omega
@@ -1974,66 +1313,71 @@ public theorem bwen_vsolv_solve_and_check_bytes_comp_wp (Γ : Env)
       array64_split_at workPtr wws 8 hwwsGe8, list_take8_eq wws hwwsGe8] at hm
     unfold OpaqueFrame; exact sep_cast hm (by ac_rfl)
   clear hRet0Unz
-  by_cases hp0 : probPtr = 0#64
-  · clear hm; subst hp0
-    sym =>
-      fsteps
-      tactic => refine hRet0W8 _ ?_; dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-  by_cases haBad : alen ≠ 0#64 ∧ (auxPtr = 0#64 ∨ ((auxPtr ||| alen) &&& 7#64) ≠ 0#64)
-  · clear hm; rcases haBad with ⟨haNe, hAux⟩
-    have haPos : (0#64 : BitVec 64) < alen := by
-      rw [BitVec.lt_def]; change 0 < alen.toNat
-      have : alen.toNat ≠ 0 := fun h => haNe (BitVec.eq_of_toNat_eq h); omega
-    rcases hAux with hAuxN | hAuxAl
-    · subst hAuxN
-      sym =>
-        fsteps
-        tactic => refine hRet0W8 _ ?_; dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-    · sym =>
-        fsteps
-        all_goals tactic =>
-          refine hRet0W8 _ ?_; dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-  have hAuxOk : alen ≠ 0#64 → auxPtr ≠ 0#64 ∧ ((auxPtr ||| alen) &&& 7#64) = 0#64 :=
-    fun haNe =>
-      ⟨fun h => haBad ⟨haNe, Or.inl h⟩,
-       Classical.not_not.mp fun h => haBad ⟨haNe, Or.inr h⟩⟩
-  clear haBad
-  by_cases hpLt64 : plen.toNat < 64
-  · clear hm
-    sym =>
-      fsteps
-      all_goals tactic =>
-        refine hRet0W8 _ ?_; dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-  by_cases hpAl : ((probPtr ||| plen) &&& 7#64) ≠ 0#64
-  · clear hm
-    sym =>
-      fsteps
-      all_goals tactic =>
-        refine hRet0W8 _ ?_; dsimp only [zeroOutHdr, ivNInfBits, ivPInfBits]; framecalc
-  clear hmSplit hRet0W8
-  replace hpAl : ((probPtr ||| plen) &&& 7#64) = 0#64 := Classical.not_not.mp hpAl
-  by_cases ha0 : alen = 0#64
-  · subst ha0
-    sym =>
-      fsteps
-      ftactic =>
-        exact head_wp_call (vs := (probPtr, plen, auxPtr, 0#64, workPtr, wlen, ())) rfl
-          (hArenaComp (probPtr, plen, auxPtr, 0#64, workPtr, wlen, ()) mem _ X
-            ⟨pb, ab, wb, Rm, hm, hpl, hal, hwl, hpb60, hab60, hwb60,
-              fun rc wb' m' hwbL h01 hmOut hCert hConvDG _ =>
-                hQ rc wb' m' hwbL h01 hmOut hCert hConvDG⟩)
-  · have ⟨haPtr, haAl⟩ := hAuxOk ha0
-    have haPos : (0#64 : BitVec 64) < alen := by
-      rw [BitVec.lt_def]; change 0 < alen.toNat
-      have : alen.toNat ≠ 0 := fun h => ha0 (BitVec.eq_of_toNat_eq h); omega
-    sym =>
-      fsteps
-      ftactic =>
-        exact head_wp_call (vs := (probPtr, plen, auxPtr, alen, workPtr, wlen, ())) rfl
-          (hArenaComp (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) mem _ X
-            ⟨pb, ab, wb, Rm, hm, hpl, hal, hwl, hpb60, hab60, hwb60,
-              fun rc wb' m' hwbL h01 hmOut hCert hConvDG _ =>
-                hQ rc wb' m' hwbL h01 hmOut hCert hConvDG⟩)
+  fsteps_straight; apply wp_unroll_group; intro Jf hJf
+  have hFail : Jf () mem := by
+    apply hJf
+    have hz : ∀ k : BitVec 64, workPtr + k + 0#64 * 8#64 = workPtr + k := fun k => by
+      rw [BitVec.zero_mul, BitVec.add_zero]
+    fsteps_straight; apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 0 (hz 0#64) hmSplit (by dsimp only [List.length]; decide)
+      fun m1 hm1 => ?_
+    dsimp only [List.set, Arg.val] at hm1; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 1 (hz 8#64) hm1 (by dsimp only [List.length]; decide)
+      fun m2 hm2 => ?_
+    dsimp only [List.set, Arg.val] at hm2; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 2 (hz 16#64) hm2 (by dsimp only [List.length]; decide)
+      fun m3 hm3 => ?_
+    dsimp only [List.set, Arg.val] at hm3; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 3 (hz 24#64) hm3 (by dsimp only [List.length]; decide)
+      fun m4 hm4 => ?_
+    dsimp only [List.set, Arg.val] at hm4; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 4 (hz 32#64) hm4 (by dsimp only [List.length]; decide)
+      fun m5 hm5 => ?_
+    dsimp only [List.set, Arg.val] at hm5; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 5 (hz 40#64) hm5 (by dsimp only [List.length]; decide)
+      fun m6 hm6 => ?_
+    dsimp only [List.set, Arg.val] at hm6; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 6 (hz 48#64) hm6 (by dsimp only [List.length]; decide)
+      fun m7 hm7 => ?_
+    dsimp only [List.set, Arg.val] at hm7; fsteps_straight
+    apply wp_unroll_group; intro _ _; fsteps_straight
+    refine wp_st_i64 workPtr 7 (hz 56#64) hm7 (by dsimp only [List.length]; decide)
+      fun m8 hm8 => ?_
+    dsimp only [List.set, Arg.val] at hm8; fsteps_straight
+    exact hRet0W8 m8 hm8
+  clear hJf hmSplit hRet0W8
+  fguard => _ _
+  · fsteps_straight; exact hFail
+  fsteps_straight; apply wp_unroll_group; intro Ja hJa
+  have hAfterAux : Ja () mem := by
+    apply hJa
+    fguard => _ _
+    · fsteps_straight; exact hFail
+    fguard => _ _
+    · fsteps_straight; exact hFail
+    fsteps_straight
+    exact head_wp_call (vs := (probPtr, plen, auxPtr, alen, workPtr, wlen, ())) rfl
+      (hArenaComp (probPtr, plen, auxPtr, alen, workPtr, wlen, ()) mem _ X
+        ⟨pb, ab, wb, Rm, hm, hpl, hal, hwl, hpb60, hab60, hwb60,
+          fun rc wb' m' hwbL h01 hmOut hCert hConvDG _ =>
+            hQ rc wb' m' hwbL h01 hmOut hCert hConvDG⟩)
+  clear hJa
+  fguard => _ _
+  · fguard => _ _
+    · fsteps_straight; exact hFail
+    fguard => _ _
+    · fsteps_straight; exact hFail
+    fsteps_straight; exact hAfterAux
+  · fsteps_straight; exact hAfterAux
 
 /-! ## 4. Combined 55-Function `bwenDualGapTableImpl` & `bwenDualGapModule_ok` (`<= std3`) -/
 

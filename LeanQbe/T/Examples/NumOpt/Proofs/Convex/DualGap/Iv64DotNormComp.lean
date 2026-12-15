@@ -703,6 +703,55 @@ private theorem f64Fma_self_nonneg_rel_comp {a sOld sNew : BitVec 64}
     rw [(floatResultRel_eq_pack_of_not_nan hRel hnot).2]
     exact f64Fma_self_nonneg_closed a hsOld
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem loadVal_vecF64_slice {d : Nat} {a i : BitVec 64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hw : 8 * 2 ^ d ≤ 2 ^ 64)
+    (hi : i.toNat + 2 ^ d ≤ xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m (Ty.vec d f64) (a + i * 8#64) =
+      some (vecF64OfList d ((xs.drop i.toNat).take (2 ^ d))) := by
+  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
+  rw [array64_slice_out a xs i.toNat (2 ^ d) hi] at h
+  exact loadVal_vecF64_of_array64 (fperm% h) (by simp; omega) hw
+
+private theorem loadVal_vecF64_slice_off {d k : Nat} {a i : BitVec 64}
+    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64} (hw : 8 * 2 ^ d ≤ 2 ^ 64)
+    (hi : i.toNat + k + 2 ^ d ≤ xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m (Ty.vec d f64) (a + i * 8#64 + BitVec.ofNat 64 (8 * k)) =
+      some (vecF64OfList d ((xs.drop (i.toNat + k)).take (2 ^ d))) := by
+  have haddr : a + i * 8#64 + BitVec.ofNat 64 (8 * k) =
+      a + BitVec.ofNat 64 (8 * (i.toNat + k)) := by
+    rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl,
+      BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
+  rw [haddr]
+  rw [array64_slice_out a xs (i.toNat + k) (2 ^ d) hi] at h
+  exact loadVal_vecF64_of_array64 (fperm% h) (by simp; omega) hw
+
+private theorem loadVal_f64_arr64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
+  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
+  rw [array64_focus a xs hi, sep_assoc] at h
+  exact loadVal_cell (t := f64) (by decide) h
+
+private theorem loadVal_f64_arr64_add {k : Nat} {a i : BitVec 64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hk64 : i.toNat + k < 2 ^ 64)
+    (hi : i.toNat + k < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + (i + BitVec.ofNat 64 k) * 8#64) = some xs[i.toNat + k] := by
+  have hik : (i + BitVec.ofNat 64 k).toNat = i.toNat + k := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  rw [show a + (i + BitVec.ofNat 64 k) * 8#64 = a + BitVec.ofNat 64 (8 * (i.toNat + k)) from
+    addr_mul8 a (i + BitVec.ofNat 64 k) (i.toNat + k) hik]
+  rw [array64_focus a xs hi, sep_assoc] at h
+  exact loadVal_cell (t := f64) (by decide) h
+
+private theorem store_f64_cell64 {a v0 : BitVec 64} (v : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (h : (cell64 a v0 ⋆ R) m) :
+    storeOk m f64 a ∧ (cell64 a v ⋆ R) (storeMem m f64 a v) :=
+  store_cell (t := f64) v (by decide) h
+
 private c0_subexpr! ivDotAndNormCompTier1Sub from iv_dot_and_norm_f64_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzT]
 
@@ -712,8 +761,6 @@ private c0_subexpr! ivDotAndNormCompTier2Sub from iv_dot_and_norm_f64_body at
 private c0_subexpr! ivDotAndNormCompTier3Sub from iv_dot_and_norm_f64_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzF, to_group, entry, to_jnz, jnzF]
 
-set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem iv_dot_and_norm_comp_tier1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)} {A B : Rat}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64} {Jouter : Cont [f64, f64, i64]}
@@ -734,159 +781,126 @@ private theorem iv_dot_and_norm_comp_tier1_wp {Γ : Env} {Q : Post [.bool]} {X :
     bv64_and_not_pow2_sub1_toNat 3 (by decide) n
   let n16 := n.toNat - n.toNat % 16
   let n8 := n.toNat - n.toNat % 8
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv_same
-        (ts := [i64, Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64])
-        (fun (i, vs0, vs1, vx0, vx1, ()) =>
-          VecFmaDotInv 16 as bs n16 (pairLane 3 vs0 vs1) i ∧
-          VecFmaDotInv 16 as as n16 (pairLane 3 vx0 vx1) i ∧
-          (∀ l : Fin 16, f64IsFinite (pairLane 3 vs0 vs1 l) = true) ∧
-          (∀ l : Fin 16, f64IsFinite (pairLane 3 vx0 vx1 l) = true) ∧
-          VecFmaNonneg 3 vx0 ∧ VecFmaNonneg 3 vx1)
-        (fun (i, _, _, _, _, ()) => n16 - i.toNat)
-        (fun J1 hJ1 => by
-          sym => fsteps_nogrp; tactic =>
-            rw [show pairLane 3 (((0, 0), 0, 0), (0, 0), 0, 0)
-                (((0, 0), 0, 0), (0, 0), 0, 0) = fun _ => 0#64 from pairLane_zeroV8_comp]
-            exact ⟨vecFmaDotInv_init (by decide) as bs n16,
-              vecFmaDotInv_init (by decide) as as n16,
-              fun _ => f64IsFinite_zero, fun _ => f64IsFinite_zero,
-              vecFmaNonneg_zeroV8_comp, vecFmaNonneg_zeroV8_comp⟩)
-        (fun J1 (i, vs0, vs1, vx0, vx1, ()) hinv1 ih1 => ?_)
-      rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn0, hnn1⟩
-      have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
-      have hiMul : i.toNat = 16 * (i.toNat / 16) := by omega
-      have hn16Mul : (n.toNat &&& 18446744073709551600) = 16 * (n.toNat / 16) := by omega
-      have hn16Bound : 16 * (n.toNat / 16) ≤ n.toNat := by omega
-      sym =>
-        fsteps_nogrp
-        · fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-          fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-          · tactic =>
-              have hiLt : i.toNat < n16 := by omega
-              have hi16 : (i + (16 : BitVec 64)).toNat = i.toNat + 16 :=
-                bv64_add_toNat i 16 (by change i.toNat + 16 < 2 ^ 64; omega)
-              rw [hi16]; omega
-          · tactic =>
-              rename_i vs0' hS0 vx0' hX0 vs1' hS1 hX1
-              have hiLt : i.toNat < n16 := by omega
-              have ha0 := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := i.toNat)
-                (xs := as) (by omega) l.isLt
-              have hb0 := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := i.toNat)
-                (xs := bs) (by omega) l.isLt
-              have ha1 := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := i.toNat + 8)
-                (xs := as) (by omega) l.isLt
-              have hb1 := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := i.toNat + 8)
-                (xs := bs) (by omega) l.isLt
-              exact ⟨vecFmaDotInv_step2 (d := 3) (by decide) hiLt (by omega) (by omega)
-                  hSinv hS0 hS1 ha0 hb0 ha1 hb1,
-                vecFmaDotInv_step2 (d := 3) (by decide) hiLt (by omega) (by omega)
-                  hXinv hX0 hX1 ha0 ha0 ha1 ha1,
-                vecFma_step2_fin (d := 3) hEntS (by omega) (by omega) hiLt hSinv hSfin
-                  hS0 hS1 ha0 hb0 ha1 hb1,
-                vecFma_step2_fin (d := 3) hEntX (by omega) (by omega) hiLt hXinv hXfin
-                  hX0 hX1 ha0 ha0 ha1 ha1,
-                vecFmaNonneg_step hnn0 hX0, vecFmaNonneg_step hnn1 hX1⟩
-        · ftactic =>
-            rename_i vs hAddS hAddX
-            have hiEq : i.toNat = n16 := by omega
-            have hS8 : VecFmaDotInv 8 as bs n8 (fun l => lane 3 vs l.val) i :=
-              vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
-                (vecFmaDotInv_halve (k := 3) hSinv hAddS)
-            have hX8 : VecFmaDotInv 8 as as n8 (fun l => lane 3 r l.val) i :=
-              vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
-                (vecFmaDotInv_halve (k := 3) hXinv hAddX)
-            have hS8f := vecFma_halve_fin (k := 3) hEntS (by omega) hSinv hSfin hAddS
-            have hX8f := vecFma_halve_fin (k := 3) hEntX (by omega) hXinv hXfin hAddX
-            have hnn8 : VecFmaNonneg 3 r := vecFmaNonneg_halve hnn0 hnn1 hAddX
-            refine wp_loop_inv_same (ts := [i64, Ty.vec 3 f64, Ty.vec 3 f64])
-              (fun (k, vs, vx, ()) =>
-                VecFmaDotInv 8 as bs n8 (fun l => lane 3 vs l.val) k ∧
-                VecFmaDotInv 8 as as n8 (fun l => lane 3 vx l.val) k ∧
-                (∀ l : Fin 8, f64IsFinite (lane 3 vs l.val) = true) ∧
-                (∀ l : Fin 8, f64IsFinite (lane 3 vx l.val) = true) ∧
-                VecFmaNonneg 3 vx)
-              (fun (k, _, _, ()) => n8 - k.toNat)
-              (fun J2 hJ2 => by
-                sym => fsteps_nogrp; tactic => exact ⟨hS8, hX8, hS8f, hX8f, hnn8⟩)
-              (fun J2 (k, vs, vx, ()) hinv2 ih2 => ?_)
-            rcases hinv2 with ⟨hS2, hX2, hS2f, hX2f, hnn2⟩
-            have hkLe := hS2.2.1; have hkMod := hS2.2.2.1
-            have hkMul : k.toNat = 8 * (k.toNat / 8) := by omega
-            have hn8Mul : (n.toNat &&& 18446744073709551608) = 8 * (n.toNat / 8) := by omega
-            have hn8Bound : 8 * (n.toNat / 8) ≤ n.toNat := by omega
-            sym =>
-              fsteps_nogrp
-              · fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-                · tactic =>
-                    have hkLt : k.toNat < n8 := by omega
-                    have hk8 : (k + (8 : BitVec 64)).toNat = k.toNat + 8 :=
-                      bv64_add_toNat k 8 (by change k.toNat + 8 < 2 ^ 64; omega)
-                    rw [hk8]; omega
-                · tactic =>
-                    rename_i vs' hSrel hXrel
-                    have hkLt : k.toNat < n8 := by omega
-                    have ha := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := k.toNat)
-                      (xs := as) (by omega) l.isLt
-                    have hb := fun l : Fin 8 => lane_vecF64OfList_slice (d := 3) (i := k.toNat)
-                      (xs := bs) (by omega) l.isLt
-                    exact ⟨vecFmaDotInv_step1 (d := 3) (by decide) hkLt (by omega) (by omega)
-                        hS2 hSrel ha hb,
-                      vecFmaDotInv_step1 (d := 3) (by decide) hkLt (by omega) (by omega)
-                        hX2 hXrel ha ha,
-                      vecFma_step1_fin (d := 3) hEntS (by omega) (by omega) hkLt hS2 hS2f
-                        hSrel ha hb,
-                      vecFma_step1_fin (d := 3) hEntX (by omega) (by omega) hkLt hX2 hX2f
-                        hXrel ha ha,
-                      vecFmaNonneg_step hnn2 hXrel⟩
-              · tactic =>
-                  rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes
-                    x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n8 := by omega
-                  have hS4 := vecFmaDotInv_halve (k := 2)
-                    (by rwa [pairLane_eq_lane_succ 2 vs]) hs4
-                  exact vecFmaTreeInv_to_fmaTailInv (by omega)
-                    (vecFmaTreeInv4_hsum hS4 hsa01 hsa23 hsRes) (fun _ => by omega)
-              · tactic =>
-                  rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes
-                    x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n8 := by omega
-                  have hX4 := vecFmaDotInv_halve (k := 2)
-                    (by rwa [pairLane_eq_lane_succ 2 vx]) hx4
-                  exact vecFmaTreeInv_to_fmaTailInv (by omega)
-                    (vecFmaTreeInv4_hsum hX4 hxa01 hxa23 hxRes) (fun _ => by omega)
-              · tactic =>
-                  rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes
-                    x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n8 := by omega
-                  have hS2p : VecFmaDotInv 8 as bs n8 (pairLane 2 vs.1 vs.2) k := by
-                    rwa [pairLane_eq_lane_succ 2 vs]
-                  have hS2fp : ∀ l : Fin 8, f64IsFinite (pairLane 2 vs.1 vs.2 l) = true := by
-                    rw [pairLane_eq_lane_succ 2 vs]; exact hS2f
-                  have hS4 := vecFmaDotInv_halve (k := 2) hS2p hs4
-                  have hS4f := vecFma_halve_fin (k := 2) hEntS (by omega) hS2p hS2fp hs4
-                  exact vecFma_hsum4_fin hEntS (by omega) (by omega) hS4 hS4f hsa01 hsa23 hsRes
-              · tactic =>
-                  rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes
-                    x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n8 := by omega
-                  have hX2p : VecFmaDotInv 8 as as n8 (pairLane 2 vx.1 vx.2) k := by
-                    rwa [pairLane_eq_lane_succ 2 vx]
-                  have hX2fp : ∀ l : Fin 8, f64IsFinite (pairLane 2 vx.1 vx.2 l) = true := by
-                    rw [pairLane_eq_lane_succ 2 vx]; exact hX2f
-                  have hX4 := vecFmaDotInv_halve (k := 2) hX2p hx4
-                  have hX4f := vecFma_halve_fin (k := 2) hEntX (by omega) hX2p hX2fp hx4
-                  exact vecFma_hsum4_fin hEntX (by omega) (by omega) hX4 hX4f hxa01 hxa23 hxRes
-              · tactic =>
-                  rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes
-                    x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
-                  have ⟨hlo, hhi⟩ := vecFmaNonneg_unpair_comp hnn2
-                  exact vecFmaNonneg_hsum4 (vecFmaNonneg_halve hlo hhi hx4) hxa01 hxa23 hxRes
+  fsteps_straight
+  refine wp_loop_inv_same
+    (ts := [i64, Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64, Ty.vec 3 f64])
+    (fun (i, vs0, vs1, vx0, vx1, ()) =>
+      VecFmaDotInv 16 as bs n16 (pairLane 3 vs0 vs1) i ∧
+      VecFmaDotInv 16 as as n16 (pairLane 3 vx0 vx1) i ∧
+      (∀ l : Fin 16, f64IsFinite (pairLane 3 vs0 vs1 l) = true) ∧
+      (∀ l : Fin 16, f64IsFinite (pairLane 3 vx0 vx1 l) = true) ∧
+      VecFmaNonneg 3 vx0 ∧ VecFmaNonneg 3 vx1)
+    (fun (i, _, _, _, _, ()) => n16 - i.toNat)
+    (fun J1 hJ1 => by
+      fsteps_straight; apply hJ1; dsimp only
+      rw [show pairLane 3 (((0, 0), 0, 0), (0, 0), 0, 0)
+          (((0, 0), 0, 0), (0, 0), 0, 0) = fun _ => 0#64 from pairLane_zeroV8_comp]
+      exact ⟨vecFmaDotInv_init (by decide) as bs n16,
+        vecFmaDotInv_init (by decide) as as n16,
+        fun _ => f64IsFinite_zero, fun _ => f64IsFinite_zero,
+        vecFmaNonneg_zeroV8_comp, vecFmaNonneg_zeroV8_comp⟩)
+    (fun J1 (i, vs0, vs1, vx0, vx1, ()) hinv1 ih1 => ?_)
+  rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn0, hnn1⟩
+  have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
+  have hn16 : (n &&& ~~~15#64).toNat = n16 := hn16Eq
+  have hn8 : (n &&& ~~~7#64).toNat = n8 := hn8Eq
+  fguard => hiLt0 hiGe0
+  · have hiLt : i.toNat < n16 := hn16 ▸ hiLt0
+    fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice (d := 3) (by decide) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice (d := 3) (by decide) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice_off (d := 3) (k := 8) (by decide) (by omega) hRa) ?_
+    fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice_off (d := 3) (k := 8) (by decide) (by omega) hRb) ?_
+    fsteps_straight
+    rename_i vs0' hS0 vx0' hX0 vs1' hS1 hX1
+    have hi16 : (i + 16#64).toNat = i.toNat + 16 :=
+      bv64_add_toNat i 16 (by change i.toNat + 16 < 2 ^ 64; omega)
+    have ha0 := fun l : Fin 8 =>
+      lane_vecF64OfList_slice (d := 3) (i := i.toNat) (xs := as) (by omega) l.isLt
+    have hb0 := fun l : Fin 8 =>
+      lane_vecF64OfList_slice (d := 3) (i := i.toNat) (xs := bs) (by omega) l.isLt
+    have ha1 := fun l : Fin 8 =>
+      lane_vecF64OfList_slice (d := 3) (i := i.toNat + 8) (xs := as) (by omega) l.isLt
+    have hb1 := fun l : Fin 8 =>
+      lane_vecF64OfList_slice (d := 3) (i := i.toNat + 8) (xs := bs) (by omega) l.isLt
+    exact ih1 (i + 16#64, vs0', vs1', vx0', r, ()) (by dsimp only; rw [hi16]; omega)
+      ⟨vecFmaDotInv_step2 (d := 3) (by decide) hiLt (by omega) (by omega)
+          hSinv hS0 hS1 ha0 hb0 ha1 hb1,
+        vecFmaDotInv_step2 (d := 3) (by decide) hiLt (by omega) (by omega)
+          hXinv hX0 hX1 ha0 ha0 ha1 ha1,
+        vecFma_step2_fin (d := 3) hEntS (by omega) (by omega) hiLt hSinv hSfin
+          hS0 hS1 ha0 hb0 ha1 hb1,
+        vecFma_step2_fin (d := 3) hEntX (by omega) (by omega) hiLt hXinv hXfin
+          hX0 hX1 ha0 ha0 ha1 ha1,
+        vecFmaNonneg_step hnn0 hX0, vecFmaNonneg_step hnn1 hX1⟩
+  · fsteps_straight
+    rename_i vs hAddS hAddX
+    have hiEq : i.toNat = n16 := by rw [hn16] at hiGe0; omega
+    have hS8 : VecFmaDotInv 8 as bs n8 (fun l => lane 3 vs l.val) i :=
+      vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
+        (vecFmaDotInv_halve (k := 3) hSinv hAddS)
+    have hX8 : VecFmaDotInv 8 as as n8 (fun l => lane 3 r l.val) i :=
+      vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
+        (vecFmaDotInv_halve (k := 3) hXinv hAddX)
+    have hS8f := vecFma_halve_fin (k := 3) hEntS (by omega) hSinv hSfin hAddS
+    have hX8f := vecFma_halve_fin (k := 3) hEntX (by omega) hXinv hXfin hAddX
+    have hnn8 : VecFmaNonneg 3 r := vecFmaNonneg_halve hnn0 hnn1 hAddX
+    refine wp_loop_inv_same (ts := [i64, Ty.vec 3 f64, Ty.vec 3 f64])
+      (fun (k, vs, vx, ()) =>
+        VecFmaDotInv 8 as bs n8 (fun l => lane 3 vs l.val) k ∧
+        VecFmaDotInv 8 as as n8 (fun l => lane 3 vx l.val) k ∧
+        (∀ l : Fin 8, f64IsFinite (lane 3 vs l.val) = true) ∧
+        (∀ l : Fin 8, f64IsFinite (lane 3 vx l.val) = true) ∧
+        VecFmaNonneg 3 vx)
+      (fun (k, _, _, ()) => n8 - k.toNat)
+      (fun J2 hJ2 => by fsteps_straight; exact hJ2 _ ⟨hS8, hX8, hS8f, hX8f, hnn8⟩)
+      (fun J2 (k, vs, vx, ()) hinv2 ih2 => ?_)
+    rcases hinv2 with ⟨hS2, hX2, hS2f, hX2f, hnn2⟩
+    have hkLe := hS2.2.1; have hkMod := hS2.2.2.1
+    fguard => hkLt0 hkGe0
+    · have hkLt : k.toNat < n8 := hn8 ▸ hkLt0
+      fsteps_straight
+      refine wp_ld (loadVal_vecF64_slice (d := 3) (by decide) (by omega) hRa) ?_; fsteps_straight
+      refine wp_ld (loadVal_vecF64_slice (d := 3) (by decide) (by omega) hRb) ?_; fsteps_straight
+      rename_i vs' hSrel hXrel
+      have hk8 : (k + 8#64).toNat = k.toNat + 8 :=
+        bv64_add_toNat k 8 (by change k.toNat + 8 < 2 ^ 64; omega)
+      have ha := fun l : Fin 8 =>
+        lane_vecF64OfList_slice (d := 3) (i := k.toNat) (xs := as) (by omega) l.isLt
+      have hb := fun l : Fin 8 =>
+        lane_vecF64OfList_slice (d := 3) (i := k.toNat) (xs := bs) (by omega) l.isLt
+      exact ih2 (k + 8#64, vs', r, ()) (by dsimp only; rw [hk8]; omega)
+        ⟨vecFmaDotInv_step1 (d := 3) (by decide) hkLt (by omega) (by omega) hS2 hSrel ha hb,
+          vecFmaDotInv_step1 (d := 3) (by decide) hkLt (by omega) (by omega) hX2 hXrel ha ha,
+          vecFma_step1_fin (d := 3) hEntS (by omega) (by omega) hkLt hS2 hS2f hSrel ha hb,
+          vecFma_step1_fin (d := 3) hEntX (by omega) (by omega) hkLt hX2 hX2f hXrel ha ha,
+          vecFmaNonneg_step hnn2 hXrel⟩
+    · fsteps_straight
+      rename_i s4 hs4 sa01 hsa01 sa23 hsa23 sRes hsRes x4 hx4 xa01 hxa01 xa23 hxa23 hxRes
+      have hkEq : k.toNat = n8 := by rw [hn8] at hkGe0; omega
+      have hS2p : VecFmaDotInv 8 as bs n8 (pairLane 2 vs.1 vs.2) k := by
+        rwa [pairLane_eq_lane_succ 2 vs]
+      have hX2p : VecFmaDotInv 8 as as n8 (pairLane 2 vx.1 vx.2) k := by
+        rwa [pairLane_eq_lane_succ 2 vx]
+      have hS2fp : ∀ l : Fin 8, f64IsFinite (pairLane 2 vs.1 vs.2 l) = true := by
+        rw [pairLane_eq_lane_succ 2 vs]; exact hS2f
+      have hX2fp : ∀ l : Fin 8, f64IsFinite (pairLane 2 vx.1 vx.2 l) = true := by
+        rw [pairLane_eq_lane_succ 2 vx]; exact hX2f
+      have hS4 := vecFmaDotInv_halve (k := 2) hS2p hs4
+      have hX4 := vecFmaDotInv_halve (k := 2) hX2p hx4
+      have hS4f := vecFma_halve_fin (k := 2) hEntS (by omega) hS2p hS2fp hs4
+      have hX4f := vecFma_halve_fin (k := 2) hEntX (by omega) hX2p hX2fp hx4
+      have ⟨hlo, hhi⟩ := vecFmaNonneg_unpair_comp hnn2
+      exact hJtail sRes r k
+        (vecFmaTreeInv_to_fmaTailInv (by omega)
+          (vecFmaTreeInv4_hsum hS4 hsa01 hsa23 hsRes) (fun _ => by omega))
+        (vecFmaTreeInv_to_fmaTailInv (by omega)
+          (vecFmaTreeInv4_hsum hX4 hxa01 hxa23 hxRes) (fun _ => by omega))
+        (vecFma_hsum4_fin hEntS (by omega) (by omega) hS4 hS4f hsa01 hsa23 hsRes)
+        (vecFma_hsum4_fin hEntX (by omega) (by omega) hX4 hX4f hxa01 hxa23 hxRes)
+        (vecFmaNonneg_hsum4 (vecFmaNonneg_halve hlo hhi hx4) hxa01 hxa23 hxRes)
 
-set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem iv_dot_and_norm_comp_tier2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)} {A B : Rat}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64} {Jinner : Cont [f64, f64, i64]}
@@ -907,137 +921,113 @@ private theorem iv_dot_and_norm_comp_tier2_wp {Γ : Env} {Q : Post [.bool]} {X :
     bv64_and_not_pow2_sub1_toNat 2 (by decide) n
   let n8 := n.toNat - n.toNat % 8
   let n4 := n.toNat - n.toNat % 4
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv_same
-        (ts := [i64, Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64])
-        (fun (i, vs0, vs1, vx0, vx1, ()) =>
-          VecFmaDotInv 8 as bs n8 (pairLane 2 vs0 vs1) i ∧
-          VecFmaDotInv 8 as as n8 (pairLane 2 vx0 vx1) i ∧
-          (∀ l : Fin 8, f64IsFinite (pairLane 2 vs0 vs1 l) = true) ∧
-          (∀ l : Fin 8, f64IsFinite (pairLane 2 vx0 vx1 l) = true) ∧
-          VecFmaNonneg 2 vx0 ∧ VecFmaNonneg 2 vx1)
-        (fun (i, _, _, _, _, ()) => n8 - i.toNat)
-        (fun J1 hJ1 => by
-          sym => fsteps_nogrp; tactic =>
-            rw [show pairLane 2 ((0, 0), 0, 0) ((0, 0), 0, 0) = fun _ => 0#64
-              from pairLane_zeroV4_comp]
-            exact ⟨vecFmaDotInv_init (by decide) as bs n8,
-              vecFmaDotInv_init (by decide) as as n8,
-              fun _ => f64IsFinite_zero, fun _ => f64IsFinite_zero,
-              vecFmaNonneg_zeroV4_comp, vecFmaNonneg_zeroV4_comp⟩)
-        (fun J1 (i, vs0, vs1, vx0, vx1, ()) hinv1 ih1 => ?_)
-      rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn0, hnn1⟩
-      have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
-      have hiMul : i.toNat = 8 * (i.toNat / 8) := by omega
-      have hn8Mul : (n.toNat &&& 18446744073709551608) = 8 * (n.toNat / 8) := by omega
-      have hn8Bound : 8 * (n.toNat / 8) ≤ n.toNat := by omega
-      sym =>
-        fsteps_nogrp
-        · fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-          fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-          · tactic =>
-              have hiLt : i.toNat < n8 := by omega
-              have hi8 : (i + (8 : BitVec 64)).toNat = i.toNat + 8 :=
-                bv64_add_toNat i 8 (by change i.toNat + 8 < 2 ^ 64; omega)
-              rw [hi8]; omega
-          · tactic =>
-              rename_i vs0' hS0 vx0' hX0 vs1' hS1 hX1
-              have hiLt : i.toNat < n8 := by omega
-              have ha0 := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := i.toNat)
-                (xs := as) (by omega) l.isLt
-              have hb0 := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := i.toNat)
-                (xs := bs) (by omega) l.isLt
-              have ha1 := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := i.toNat + 4)
-                (xs := as) (by omega) l.isLt
-              have hb1 := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := i.toNat + 4)
-                (xs := bs) (by omega) l.isLt
-              exact ⟨vecFmaDotInv_step2 (d := 2) (by decide) hiLt (by omega) (by omega)
-                  hSinv hS0 hS1 ha0 hb0 ha1 hb1,
-                vecFmaDotInv_step2 (d := 2) (by decide) hiLt (by omega) (by omega)
-                  hXinv hX0 hX1 ha0 ha0 ha1 ha1,
-                vecFma_step2_fin (d := 2) hEntS (by omega) (by omega) hiLt hSinv hSfin
-                  hS0 hS1 ha0 hb0 ha1 hb1,
-                vecFma_step2_fin (d := 2) hEntX (by omega) (by omega) hiLt hXinv hXfin
-                  hX0 hX1 ha0 ha0 ha1 ha1,
-                vecFmaNonneg_step hnn0 hX0, vecFmaNonneg_step hnn1 hX1⟩
-        · ftactic =>
-            rename_i vs hAddS hAddX
-            have hiEq : i.toNat = n8 := by omega
-            have hS4 : VecFmaDotInv 4 as bs n4 (fun l => lane 2 vs l.val) i :=
-              vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
-                (vecFmaDotInv_halve (k := 2) hSinv hAddS)
-            have hX4 : VecFmaDotInv 4 as as n4 (fun l => lane 2 r l.val) i :=
-              vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
-                (vecFmaDotInv_halve (k := 2) hXinv hAddX)
-            have hS4f := vecFma_halve_fin (k := 2) hEntS (by omega) hSinv hSfin hAddS
-            have hX4f := vecFma_halve_fin (k := 2) hEntX (by omega) hXinv hXfin hAddX
-            have hnn4 : VecFmaNonneg 2 r := vecFmaNonneg_halve hnn0 hnn1 hAddX
-            refine wp_loop_inv_same (ts := [i64, Ty.vec 2 f64, Ty.vec 2 f64])
-              (fun (k, vs, vx, ()) =>
-                VecFmaDotInv 4 as bs n4 (fun l => lane 2 vs l.val) k ∧
-                VecFmaDotInv 4 as as n4 (fun l => lane 2 vx l.val) k ∧
-                (∀ l : Fin 4, f64IsFinite (lane 2 vs l.val) = true) ∧
-                (∀ l : Fin 4, f64IsFinite (lane 2 vx l.val) = true) ∧
-                VecFmaNonneg 2 vx)
-              (fun (k, _, _, ()) => n4 - k.toNat)
-              (fun J2 hJ2 => by
-                sym => fsteps_nogrp; tactic => exact ⟨hS4, hX4, hS4f, hX4f, hnn4⟩)
-              (fun J2 (k, vs, vx, ()) hinv2 ih2 => ?_)
-            rcases hinv2 with ⟨hS2, hX2, hS2f, hX2f, hnn2⟩
-            have hkLe := hS2.2.1; have hkMod := hS2.2.2.1
-            have hkMul : k.toNat = 4 * (k.toNat / 4) := by omega
-            have hn4Mul : (n.toNat &&& 18446744073709551612) = 4 * (n.toNat / 4) := by omega
-            have hn4Bound : 4 * (n.toNat / 4) ≤ n.toNat := by omega
-            sym =>
-              fsteps_nogrp
-              · fstep using hRa; fsteps_nogrp; fstep using hRb; fsteps_nogrp
-                · tactic =>
-                    have hkLt : k.toNat < n4 := by omega
-                    have hk4 : (k + (4 : BitVec 64)).toNat = k.toNat + 4 :=
-                      bv64_add_toNat k 4 (by change k.toNat + 4 < 2 ^ 64; omega)
-                    rw [hk4]; omega
-                · tactic =>
-                    rename_i vs' hSrel hXrel
-                    have hkLt : k.toNat < n4 := by omega
-                    have ha := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := k.toNat)
-                      (xs := as) (by omega) l.isLt
-                    have hb := fun l : Fin 4 => lane_vecF64OfList_slice (d := 2) (i := k.toNat)
-                      (xs := bs) (by omega) l.isLt
-                    exact ⟨vecFmaDotInv_step1 (d := 2) (by decide) hkLt (by omega) (by omega)
-                        hS2 hSrel ha hb,
-                      vecFmaDotInv_step1 (d := 2) (by decide) hkLt (by omega) (by omega)
-                        hX2 hXrel ha ha,
-                      vecFma_step1_fin (d := 2) hEntS (by omega) (by omega) hkLt hS2 hS2f
-                        hSrel ha hb,
-                      vecFma_step1_fin (d := 2) hEntX (by omega) (by omega) hkLt hX2 hX2f
-                        hXrel ha ha,
-                      vecFmaNonneg_step hnn2 hXrel⟩
-              · tactic =>
-                  rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n4 := by omega
-                  exact vecFmaTreeInv_to_fmaTailInv (by omega)
-                    (vecFmaTreeInv4_hsum hS2 hsa01 hsa23 hsRes) (fun _ => by omega)
-              · tactic =>
-                  rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n4 := by omega
-                  exact vecFmaTreeInv_to_fmaTailInv (by omega)
-                    (vecFmaTreeInv4_hsum hX2 hxa01 hxa23 hxRes) (fun _ => by omega)
-              · tactic =>
-                  rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n4 := by omega
-                  exact vecFma_hsum4_fin hEntS (by omega) (by omega) hS2 hS2f hsa01 hsa23 hsRes
-              · tactic =>
-                  rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
-                  have hkEq : k.toNat = n4 := by omega
-                  exact vecFma_hsum4_fin hEntX (by omega) (by omega) hX2 hX2f hxa01 hxa23 hxRes
-              · tactic =>
-                  rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
-                  exact vecFmaNonneg_hsum4 hnn2 hxa01 hxa23 hxRes
+  fsteps_straight
+  refine wp_loop_inv_same
+    (ts := [i64, Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64, Ty.vec 2 f64])
+    (fun (i, vs0, vs1, vx0, vx1, ()) =>
+      VecFmaDotInv 8 as bs n8 (pairLane 2 vs0 vs1) i ∧
+      VecFmaDotInv 8 as as n8 (pairLane 2 vx0 vx1) i ∧
+      (∀ l : Fin 8, f64IsFinite (pairLane 2 vs0 vs1 l) = true) ∧
+      (∀ l : Fin 8, f64IsFinite (pairLane 2 vx0 vx1 l) = true) ∧
+      VecFmaNonneg 2 vx0 ∧ VecFmaNonneg 2 vx1)
+    (fun (i, _, _, _, _, ()) => n8 - i.toNat)
+    (fun J1 hJ1 => by
+      fsteps_straight; apply hJ1; dsimp only
+      rw [show pairLane 2 ((0, 0), 0, 0) ((0, 0), 0, 0) = fun _ => 0#64
+        from pairLane_zeroV4_comp]
+      exact ⟨vecFmaDotInv_init (by decide) as bs n8,
+        vecFmaDotInv_init (by decide) as as n8,
+        fun _ => f64IsFinite_zero, fun _ => f64IsFinite_zero,
+        vecFmaNonneg_zeroV4_comp, vecFmaNonneg_zeroV4_comp⟩)
+    (fun J1 (i, vs0, vs1, vx0, vx1, ()) hinv1 ih1 => ?_)
+  rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn0, hnn1⟩
+  have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
+  have hn8 : (n &&& ~~~7#64).toNat = n8 := hn8Eq
+  have hn4 : (n &&& ~~~3#64).toNat = n4 := hn4Eq
+  fguard => hiLt0 hiGe0
+  · have hiLt : i.toNat < n8 := hn8 ▸ hiLt0
+    fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice (d := 2) (by decide) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice (d := 2) (by decide) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice_off (d := 2) (k := 4) (by decide) (by omega) hRa) ?_
+    fsteps_straight
+    refine wp_ld (loadVal_vecF64_slice_off (d := 2) (k := 4) (by decide) (by omega) hRb) ?_
+    fsteps_straight
+    rename_i vs0' hS0 vx0' hX0 vs1' hS1 hX1
+    have hi8 : (i + 8#64).toNat = i.toNat + 8 :=
+      bv64_add_toNat i 8 (by change i.toNat + 8 < 2 ^ 64; omega)
+    have ha0 := fun l : Fin 4 =>
+      lane_vecF64OfList_slice (d := 2) (i := i.toNat) (xs := as) (by omega) l.isLt
+    have hb0 := fun l : Fin 4 =>
+      lane_vecF64OfList_slice (d := 2) (i := i.toNat) (xs := bs) (by omega) l.isLt
+    have ha1 := fun l : Fin 4 =>
+      lane_vecF64OfList_slice (d := 2) (i := i.toNat + 4) (xs := as) (by omega) l.isLt
+    have hb1 := fun l : Fin 4 =>
+      lane_vecF64OfList_slice (d := 2) (i := i.toNat + 4) (xs := bs) (by omega) l.isLt
+    exact ih1 (i + 8#64, vs0', vs1', vx0', r, ()) (by dsimp only; rw [hi8]; omega)
+      ⟨vecFmaDotInv_step2 (d := 2) (by decide) hiLt (by omega) (by omega)
+          hSinv hS0 hS1 ha0 hb0 ha1 hb1,
+        vecFmaDotInv_step2 (d := 2) (by decide) hiLt (by omega) (by omega)
+          hXinv hX0 hX1 ha0 ha0 ha1 ha1,
+        vecFma_step2_fin (d := 2) hEntS (by omega) (by omega) hiLt hSinv hSfin
+          hS0 hS1 ha0 hb0 ha1 hb1,
+        vecFma_step2_fin (d := 2) hEntX (by omega) (by omega) hiLt hXinv hXfin
+          hX0 hX1 ha0 ha0 ha1 ha1,
+        vecFmaNonneg_step hnn0 hX0, vecFmaNonneg_step hnn1 hX1⟩
+  · fsteps_straight
+    rename_i vs hAddS hAddX
+    have hiEq : i.toNat = n8 := by rw [hn8] at hiGe0; omega
+    have hS4 : VecFmaDotInv 4 as bs n4 (fun l => lane 2 vs l.val) i :=
+      vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
+        (vecFmaDotInv_halve (k := 2) hSinv hAddS)
+    have hX4 : VecFmaDotInv 4 as as n4 (fun l => lane 2 r l.val) i :=
+      vecFmaTreeInv_to_dotInv_nL_comp (by omega) (by omega)
+        (vecFmaDotInv_halve (k := 2) hXinv hAddX)
+    have hS4f := vecFma_halve_fin (k := 2) hEntS (by omega) hSinv hSfin hAddS
+    have hX4f := vecFma_halve_fin (k := 2) hEntX (by omega) hXinv hXfin hAddX
+    have hnn4 : VecFmaNonneg 2 r := vecFmaNonneg_halve hnn0 hnn1 hAddX
+    refine wp_loop_inv_same (ts := [i64, Ty.vec 2 f64, Ty.vec 2 f64])
+      (fun (k, vs, vx, ()) =>
+        VecFmaDotInv 4 as bs n4 (fun l => lane 2 vs l.val) k ∧
+        VecFmaDotInv 4 as as n4 (fun l => lane 2 vx l.val) k ∧
+        (∀ l : Fin 4, f64IsFinite (lane 2 vs l.val) = true) ∧
+        (∀ l : Fin 4, f64IsFinite (lane 2 vx l.val) = true) ∧
+        VecFmaNonneg 2 vx)
+      (fun (k, _, _, ()) => n4 - k.toNat)
+      (fun J2 hJ2 => by fsteps_straight; exact hJ2 _ ⟨hS4, hX4, hS4f, hX4f, hnn4⟩)
+      (fun J2 (k, vs, vx, ()) hinv2 ih2 => ?_)
+    rcases hinv2 with ⟨hS2, hX2, hS2f, hX2f, hnn2⟩
+    have hkLe := hS2.2.1; have hkMod := hS2.2.2.1
+    fguard => hkLt0 hkGe0
+    · have hkLt : k.toNat < n4 := hn4 ▸ hkLt0
+      fsteps_straight
+      refine wp_ld (loadVal_vecF64_slice (d := 2) (by decide) (by omega) hRa) ?_; fsteps_straight
+      refine wp_ld (loadVal_vecF64_slice (d := 2) (by decide) (by omega) hRb) ?_; fsteps_straight
+      rename_i vs' hSrel hXrel
+      have hk4 : (k + 4#64).toNat = k.toNat + 4 :=
+        bv64_add_toNat k 4 (by change k.toNat + 4 < 2 ^ 64; omega)
+      have ha := fun l : Fin 4 =>
+        lane_vecF64OfList_slice (d := 2) (i := k.toNat) (xs := as) (by omega) l.isLt
+      have hb := fun l : Fin 4 =>
+        lane_vecF64OfList_slice (d := 2) (i := k.toNat) (xs := bs) (by omega) l.isLt
+      exact ih2 (k + 4#64, vs', r, ()) (by dsimp only; rw [hk4]; omega)
+        ⟨vecFmaDotInv_step1 (d := 2) (by decide) hkLt (by omega) (by omega) hS2 hSrel ha hb,
+          vecFmaDotInv_step1 (d := 2) (by decide) hkLt (by omega) (by omega) hX2 hXrel ha ha,
+          vecFma_step1_fin (d := 2) hEntS (by omega) (by omega) hkLt hS2 hS2f hSrel ha hb,
+          vecFma_step1_fin (d := 2) hEntX (by omega) (by omega) hkLt hX2 hX2f hXrel ha ha,
+          vecFmaNonneg_step hnn2 hXrel⟩
+    · fsteps_straight
+      rename_i sa01 hsa01 sa23 hsa23 sRes hsRes xa01 hxa01 xa23 hxa23 hxRes
+      have hkEq : k.toNat = n4 := by rw [hn4] at hkGe0; omega
+      exact hJtail2 sRes r k
+        (vecFmaTreeInv_to_fmaTailInv (by omega)
+          (vecFmaTreeInv4_hsum hS2 hsa01 hsa23 hsRes) (fun _ => by omega))
+        (vecFmaTreeInv_to_fmaTailInv (by omega)
+          (vecFmaTreeInv4_hsum hX2 hxa01 hxa23 hxRes) (fun _ => by omega))
+        (vecFma_hsum4_fin hEntS (by omega) (by omega) hS2 hS2f hsa01 hsa23 hsRes)
+        (vecFma_hsum4_fin hEntX (by omega) (by omega) hX2 hX2f hxa01 hxa23 hxRes)
+        (vecFmaNonneg_hsum4 hnn2 hxa01 hxa23 hxRes)
 
-set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 private theorem iv_dot_and_norm_comp_tier3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {aPtr bPtr n : BitVec 64} {as bs : List (BitVec 64)} {A B : Rat}
     {Ra Rb : Mem 64 → Prop} {mem : Mem 64} {Jinner : Cont [f64, f64, i64]}
@@ -1055,103 +1045,92 @@ private theorem iv_dot_and_norm_comp_tier3_wp {Γ : Env} {Q : Post [.bool]} {X :
   have hn4_eq : (n.toNat &&& 18446744073709551612) = n.toNat - n.toNat % 4 :=
     bv64_and_not_pow2_sub1_toNat 2 (by decide) n
   let n4 := n.toNat - n.toNat % 4
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv_same (ts := [i64, f64, f64, f64, f64, f64, f64, f64, f64])
-        (fun (i, s0, s1, s2, s3, x0, x1, x2, x3, ()) =>
-          VecFmaDotInv 4 as bs n4 (fun l => lane 2 ((s0, s1), (s2, s3)) l.val) i ∧
-          VecFmaDotInv 4 as as n4 (fun l => lane 2 ((x0, x1), (x2, x3)) l.val) i ∧
-          (∀ l : Fin 4, f64IsFinite (lane 2 ((s0, s1), (s2, s3)) l.val) = true) ∧
-          (∀ l : Fin 4, f64IsFinite (lane 2 ((x0, x1), (x2, x3)) l.val) = true) ∧
-          VecFmaNonneg 2 ((x0, x1), (x2, x3)))
-        (fun (i, _, _, _, _, _, _, _, _, ()) => n4 - i.toNat)
-        (fun J1 hJ1 => by
-          sym => fsteps_nogrp; tactic =>
-            have h0 : (fun l : Fin 4 =>
-                lane 2 (((0#64, 0#64), (0#64, 0#64)) : Val (Ty.vec 2 f64)) l.val) =
-                fun _ => 0#64 := by
-              funext ⟨l, hl⟩
-              match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
-            have hf0 : ∀ l : Fin 4,
-                f64IsFinite (lane 2 (((0#64, 0#64), (0#64, 0#64)) : Val (Ty.vec 2 f64)) l.val) =
-                  true := fun ⟨l, hl⟩ => by
-              match l, hl with
-              | 0, _ | 1, _ | 2, _ | 3, _ => exact f64IsFinite_zero
-              | _ + 4, hl => omega
-            refine ⟨h0.symm ▸ vecFmaDotInv_init (by decide) as bs n4,
-              h0.symm ▸ vecFmaDotInv_init (by decide) as as n4,
-              hf0, hf0, vecFmaNonneg_zeroV4_comp⟩)
-        (fun J1 (i, s0, s1, s2, s3, x0, x1, x2, x3, ()) hinv1 ih1 => ?_)
-      rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn⟩
-      have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
-      sym =>
-        fsteps_nogrp
-        · tactic =>
-            have hiLt : i.toNat < n4 := by omega
-            have hi4 : (i + (4 : BitVec 64)).toNat = i.toNat + 4 :=
-              bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
-            rw [hi4]; omega
-        · tactic =>
-            rename_i s0' hs0' s1' hs1' s2' hs2' s3' hs3' x0' hx0' x1' hx1' x2' hx2' hx3'
-            have hiLt : i.toNat < n4 := by omega
-            have hi3 : i.toNat + 3 < n.toNat := by omega
-            rw [getElem_eq_getD as 0#64 (by omega) rfl,
-              getElem_eq_getD bs 0#64 (by omega) rfl] at hs0'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl,
-              getElem_eq_getD bs 0#64 (by omega) rfl] at hs1'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl,
-              getElem_eq_getD bs 0#64 (by omega) rfl] at hs2'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl,
-              getElem_eq_getD bs 0#64 (by omega) rfl] at hs3'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx0'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx1'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx2'
-            rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx3'
-            let va : Val (Ty.vec 2 f64) :=
-              ((as.getD i.toNat 0#64, as.getD (i.toNat + 1) 0#64),
-               (as.getD (i.toNat + 2) 0#64, as.getD (i.toNat + 3) 0#64))
-            let vb : Val (Ty.vec 2 f64) :=
-              ((bs.getD i.toNat 0#64, bs.getD (i.toNat + 1) 0#64),
-               (bs.getD (i.toNat + 2) 0#64, bs.getD (i.toNat + 3) 0#64))
-            have ha : ∀ l : Fin 4, lane 2 va l.val = as.getD (i.toNat + l.val) 0#64 := by
-              rintro ⟨l, hl⟩
-              match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
-            have hb : ∀ l : Fin 4, lane 2 vb l.val = bs.getD (i.toNat + l.val) 0#64 := by
-              rintro ⟨l, hl⟩
-              match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
-            have hSrel : vecFloatRel3 UnpackedFloat.fma 2 va vb ((s0, s1), (s2, s3))
-                ((s0', s1'), (s2', s3')) := ⟨⟨hs0', hs1'⟩, ⟨hs2', hs3'⟩⟩
-            have hXrel : vecFloatRel3 UnpackedFloat.fma 2 va va ((x0, x1), (x2, x3))
-                ((x0', x1'), (x2', r)) := ⟨⟨hx0', hx1'⟩, ⟨hx2', hx3'⟩⟩
-            exact ⟨vecFmaDotInv_step1 (d := 2) (by decide) hiLt (by omega) (by omega)
-                hSinv hSrel ha hb,
-              vecFmaDotInv_step1 (d := 2) (by decide) hiLt (by omega) (by omega)
-                hXinv hXrel ha ha,
-              vecFma_step1_fin (d := 2) hEntS (by omega) (by omega) hiLt hSinv hSfin hSrel ha hb,
-              vecFma_step1_fin (d := 2) hEntX (by omega) (by omega) hiLt hXinv hXfin hXrel ha ha,
-              vecFmaNonneg_step hnn hXrel⟩
-        · tactic =>
-            rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
-            have hiEq : i.toNat = n4 := by omega
-            exact vecFmaTreeInv_to_fmaTailInv (by omega)
-              (vecFmaTreeInv4_hsum hSinv hs01 hs23 hsInit) (fun _ => by omega)
-        · tactic =>
-            rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
-            have hiEq : i.toNat = n4 := by omega
-            exact vecFmaTreeInv_to_fmaTailInv (by omega)
-              (vecFmaTreeInv4_hsum hXinv hx01 hx23 ha2Init) (fun _ => by omega)
-        · tactic =>
-            rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
-            have hiEq : i.toNat = n4 := by omega
-            exact vecFma_hsum4_fin hEntS (by omega) (by omega) hSinv hSfin hs01 hs23 hsInit
-        · tactic =>
-            rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
-            have hiEq : i.toNat = n4 := by omega
-            exact vecFma_hsum4_fin hEntX (by omega) (by omega) hXinv hXfin hx01 hx23 ha2Init
-        · tactic =>
-            rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
-            exact vecFmaNonneg_hsum4 hnn hx01 hx23 ha2Init
+  fsteps_straight
+  refine wp_loop_inv_same (ts := [i64, f64, f64, f64, f64, f64, f64, f64, f64])
+    (fun (i, s0, s1, s2, s3, x0, x1, x2, x3, ()) =>
+      VecFmaDotInv 4 as bs n4 (fun l => lane 2 ((s0, s1), (s2, s3)) l.val) i ∧
+      VecFmaDotInv 4 as as n4 (fun l => lane 2 ((x0, x1), (x2, x3)) l.val) i ∧
+      (∀ l : Fin 4, f64IsFinite (lane 2 ((s0, s1), (s2, s3)) l.val) = true) ∧
+      (∀ l : Fin 4, f64IsFinite (lane 2 ((x0, x1), (x2, x3)) l.val) = true) ∧
+      VecFmaNonneg 2 ((x0, x1), (x2, x3)))
+    (fun (i, _, _, _, _, _, _, _, _, ()) => n4 - i.toNat)
+    (fun J1 hJ1 => by
+      fsteps_straight; apply hJ1
+      have h0 : (fun l : Fin 4 =>
+          lane 2 (((0#64, 0#64), (0#64, 0#64)) : Val (Ty.vec 2 f64)) l.val) =
+          fun _ => 0#64 := by
+        funext ⟨l, hl⟩
+        match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
+      have hf0 : ∀ l : Fin 4,
+          f64IsFinite (lane 2 (((0#64, 0#64), (0#64, 0#64)) : Val (Ty.vec 2 f64)) l.val) =
+            true := fun ⟨l, hl⟩ => by
+        match l, hl with
+        | 0, _ | 1, _ | 2, _ | 3, _ => exact f64IsFinite_zero
+        | _ + 4, hl => omega
+      exact ⟨h0.symm ▸ vecFmaDotInv_init (by decide) as bs n4,
+        h0.symm ▸ vecFmaDotInv_init (by decide) as as n4,
+        hf0, hf0, vecFmaNonneg_zeroV4_comp⟩)
+    (fun J1 (i, s0, s1, s2, s3, x0, x1, x2, x3, ()) hinv1 ih1 => ?_)
+  rcases hinv1 with ⟨hSinv, hXinv, hSfin, hXfin, hnn⟩
+  have hiLe := hSinv.2.1; have hiMod := hSinv.2.2.1
+  have hn4 : (n &&& ~~~3#64).toNat = n4 := hn4_eq
+  fguard => hiLt0 hiGe0
+  · have hiLt : i.toNat < n4 := hn4 ▸ hiLt0
+    have hi3 : i.toNat + 3 < n.toNat := by omega
+    fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 1) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 2) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 3) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 1) (by omega) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 2) (by omega) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 3) (by omega) (by omega) hRb) ?_; fsteps_straight
+    rename_i s0' hs0' s1' hs1' s2' hs2' s3' hs3' x0' hx0' x1' hx1' x2' hx2' hx3'
+    have hi4 : (i + 4#64).toNat = i.toNat + 4 :=
+      bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hs0'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hs1'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hs2'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hs3'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx0'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx1'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx2'
+    rw [getElem_eq_getD as 0#64 (by omega) rfl] at hx3'
+    let va : Val (Ty.vec 2 f64) :=
+      ((as.getD i.toNat 0#64, as.getD (i.toNat + 1) 0#64),
+       (as.getD (i.toNat + 2) 0#64, as.getD (i.toNat + 3) 0#64))
+    let vb : Val (Ty.vec 2 f64) :=
+      ((bs.getD i.toNat 0#64, bs.getD (i.toNat + 1) 0#64),
+       (bs.getD (i.toNat + 2) 0#64, bs.getD (i.toNat + 3) 0#64))
+    have ha : ∀ l : Fin 4, lane 2 va l.val = as.getD (i.toNat + l.val) 0#64 := by
+      rintro ⟨l, hl⟩
+      match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
+    have hb : ∀ l : Fin 4, lane 2 vb l.val = bs.getD (i.toNat + l.val) 0#64 := by
+      rintro ⟨l, hl⟩
+      match l, hl with | 0, _ | 1, _ | 2, _ | 3, _ => rfl | _ + 4, hl => omega
+    have hSrel : vecFloatRel3 UnpackedFloat.fma 2 va vb ((s0, s1), (s2, s3))
+        ((s0', s1'), (s2', s3')) := ⟨⟨hs0', hs1'⟩, ⟨hs2', hs3'⟩⟩
+    have hXrel : vecFloatRel3 UnpackedFloat.fma 2 va va ((x0, x1), (x2, x3))
+        ((x0', x1'), (x2', r)) := ⟨⟨hx0', hx1'⟩, ⟨hx2', hx3'⟩⟩
+    exact ih1 (i + 4#64, s0', s1', s2', s3', x0', x1', x2', r, ())
+      (by dsimp only; rw [hi4]; omega)
+      ⟨vecFmaDotInv_step1 (d := 2) (by decide) hiLt (by omega) (by omega) hSinv hSrel ha hb,
+        vecFmaDotInv_step1 (d := 2) (by decide) hiLt (by omega) (by omega) hXinv hXrel ha ha,
+        vecFma_step1_fin (d := 2) hEntS (by omega) (by omega) hiLt hSinv hSfin hSrel ha hb,
+        vecFma_step1_fin (d := 2) hEntX (by omega) (by omega) hiLt hXinv hXfin hXrel ha ha,
+        vecFmaNonneg_step hnn hXrel⟩
+  · fsteps_straight
+    rename_i s01 hs01 s23 hs23 sInit hsInit x01 hx01 x23 hx23 ha2Init
+    have hiEq : i.toNat = n4 := by rw [hn4] at hiGe0; omega
+    exact hJtail2 sInit r i
+      (vecFmaTreeInv_to_fmaTailInv (by omega)
+        (vecFmaTreeInv4_hsum hSinv hs01 hs23 hsInit) (fun _ => by omega))
+      (vecFmaTreeInv_to_fmaTailInv (by omega)
+        (vecFmaTreeInv4_hsum hXinv hx01 hx23 ha2Init) (fun _ => by omega))
+      (vecFma_hsum4_fin hEntS (by omega) (by omega) hSinv hSfin hs01 hs23 hsInit)
+      (vecFma_hsum4_fin hEntX (by omega) (by omega) hXinv hXfin hx01 hx23 ha2Init)
+      (vecFmaNonneg_hsum4 hnn hx01 hx23 ha2Init)
 
 private theorem finSum_eq_rangeFold_prod_c {n : Nat} (as bs : List (BitVec 64)) :
     rangeFold (fun k => f64ValRat (as.getD k 0#64) * f64ValRat (bs.getD k 0#64)) n =
@@ -1177,8 +1156,6 @@ private theorem normSq_eq_abs_prod_c {n : Nat} (a : RVec n) :
     have hnn : 0 ≤ a i * a i := ratSq_nonneg (a i)
     rw [rat_abs_eq, ite_eq_left hnn]; rfl
 
-set_option framecalc.normIdx true in
-set_option maxHeartbeats 400000 in
 /-- `iv_dot_and_norm_f64` satisfies `ivDotAndNormF64CompSpec` (`<= std3`). -/
 public theorem iv_dot_and_norm_f64_comp_wp (Γ : Env) :
     ∀ xs m Q X, ivDotAndNormF64CompSpec xs m Q X →
@@ -1198,100 +1175,81 @@ public theorem iv_dot_and_norm_f64_comp_wp (Γ : Env) :
     rw [sep_iff] at hm; rcases hm with ⟨m1, m2, rfl, hdisj, h1, h2⟩
     obtain ⟨⟨Ra, hRa⟩, ⟨Rb, hRb⟩⟩ := hAB m2 h2
     exact ⟨⟨(cell64 sPtr s0 ⋆ cell64 a2Ptr a20) ⋆ Ra,
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRa⟩) (by ac_rfl)⟩,
+      fperm% (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRa⟩)⟩,
       ⟨(cell64 sPtr s0 ⋆ cell64 a2Ptr a20) ⋆ Rb,
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRb⟩) (by ac_rfl)⟩⟩
+      fperm% (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRb⟩)⟩⟩
   obtain ⟨⟨Ra, hRa⟩, ⟨Rb, hRb⟩⟩ := hAB_m
-  sym =>
-    fsteps_nogrp
-    fstep
-    ftactic =>
-      have hJtail : ∀ (sInit a2Init iInit : BitVec 64),
-          FmaTailInv as bs n.toNat sInit iInit → FmaTailInv as as n.toNat a2Init iInit →
-          f64IsFinite sInit = true → f64IsFinite a2Init = true →
-          f64IsNonnegOrPosInfOrNaN a2Init → J (sInit, a2Init, iInit, ()) mem := by
-        intro sInit a2Init iInit hTailS0 hTailX0 hs0F ha20F hnnInit
-        apply hJ (sInit, a2Init, iInit, ()) mem
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_loop_inv_same (ts := [f64, f64, i64])
-              (fun (s, a2, k, ()) =>
-                FmaTailInv as bs n.toNat s k ∧ FmaTailInv as as n.toNat a2 k ∧
-                f64IsFinite s = true ∧ f64IsFinite a2 = true ∧ f64IsNonnegOrPosInfOrNaN a2)
-              (fun (_, _, k, ()) => n.toNat - k.toNat)
-              (fun J2 hJ2 => by
-                sym => fsteps_nogrp; tactic => exact ⟨hTailS0, hTailX0, hs0F, ha20F, hnnInit⟩)
-              (fun J2 (s, a2, k, ()) hinv2 ih2 => ?_)
-            rcases hinv2 with ⟨hST, hXT, hsF, ha2F, hnnA2⟩
-            have hkLe := hST.1
-            sym =>
-              fsteps_nogrp
-              · tactic =>
-                  have hkLt : k.toNat < n.toNat := by omega
-                  rw [bv64_add1_toNat k (by omega)]; omega
-              · tactic =>
-                  rename_i s' hs' ha2'
-                  have hkLt : k.toNat < n.toNat := by omega
-                  rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                    getElem_eq_getD bs 0#64 (by omega) rfl] at hs'
-                  rw [getElem_eq_getD as 0#64 (by omega) rfl] at ha2'
-                  exact ⟨fmaTailInv_step_comp hkLt hn58 hST hs',
-                    fmaTailInv_step_comp hkLt hn58 hXT ha2',
-                    fmaTail_step_fin hEntS hkLt hST hsF hs',
-                    fmaTail_step_fin hEntX hkLt hXT ha2F ha2',
-                    f64Fma_self_nonneg_rel_comp hnnA2 ha2'⟩
-              · fsteps_nogrp
-                fjoin0_same False
-                fsteps_nogrp
-                · tactic =>
-                    have hkEq : k.toNat = n.toNat := by omega
-                    have ha2NN : 0 ≤ f64ValRat a2 := by
-                      rcases hnnA2 with h0 | hpinf | hnan
-                      · exact h0.2
-                      · rw [f64IsFinite_iff_isFinite, hpinf] at ha2F; cases ha2F
-                      · rw [f64IsFinite_iff_isFinite, hnan] at ha2F; cases ha2F
-                    obtain ⟨_, dS, cS, hdS, hcS, hbdS⟩ := hST.2 hsF
-                    obtain ⟨_, dX, cX, hdX, hcX, hbdX⟩ := hXT.2 ha2F
-                    rw [hkEq] at hdS hcS hbdS hdX hcX hbdX
-                    rw [finSum_eq_rangeFold_prod_c, finSum_eq_rangeFold_abs_prod_c] at hbdS hbdX
-                    rw [dot_self, normSq_eq_abs_prod_c] at hbdX
-                    exact hQ s a2 _ (by framecalc) hsF ha2F ha2NN
-                      ⟨dS, cS, hdS, hcS, hbdS⟩ ⟨dX, cX, hdX, hcX, hbdX⟩
-                · tactic => exact False.elim (not_iv_is_finite_false ha2F (by assumption))
-                · tactic => exact False.elim (not_iv_is_finite_false hsF (by assumption))
-      clear hJ
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have h256 : (256 : BitVec 64).toNat = 256 := rfl
-            have hn256 : 256 ≤ n.toNat := by omega
-            fsplit_wp (iv_dot_and_norm_comp_tier1_wp hasL hbsL hEntS hEntX hn256 hRa hRb hJtail)
-        · fstep
-          ftactic =>
-            have hJtail2 : ∀ (sInit a2Init iInit : BitVec 64),
-                FmaTailInv as bs n.toNat sInit iInit → FmaTailInv as as n.toNat a2Init iInit →
-                f64IsFinite sInit = true → f64IsFinite a2Init = true →
-                f64IsNonnegOrPosInfOrNaN a2Init → J (sInit, a2Init, iInit, ()) mem :=
-              fun sInit a2Init iInit hS hX hsF ha2F hnn =>
-                hJ (sInit, a2Init, iInit, ()) mem <| by
-                  sym =>
-                    fsteps_nogrp
-                    · tactic => exact hS
-                    · tactic => exact hX
-                    · tactic => exact hsF
-                    · tactic => exact ha2F
-                    · tactic => exact hnn
-            clear hJ
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have h128 : (128 : BitVec 64).toNat = 128 := rfl
-                  have hn128 : 128 ≤ n.toNat := by omega
-                  fsplit_wp
-                    (iv_dot_and_norm_comp_tier2_wp hasL hbsL hEntS hEntX hn128 hRa hRb hJtail2)
-              · ftactic =>
-                  fsplit_wp (iv_dot_and_norm_comp_tier3_wp hasL hbsL hEntS hEntX hRa hRb hJtail2)
+  fguard; fguard
+  fsteps_straight
+  apply wp_unroll_group; intro J hJ
+  have hJtail : ∀ (sInit a2Init iInit : BitVec 64),
+      FmaTailInv as bs n.toNat sInit iInit → FmaTailInv as as n.toNat a2Init iInit →
+      f64IsFinite sInit = true → f64IsFinite a2Init = true →
+      f64IsNonnegOrPosInfOrNaN a2Init → J (sInit, a2Init, iInit, ()) mem := by
+    intro sInit a2Init iInit hTailS0 hTailX0 hs0F ha20F hnnInit
+    apply hJ (sInit, a2Init, iInit, ()) mem
+    fsteps_straight
+    refine wp_loop_inv_same (ts := [f64, f64, i64])
+      (fun (s, a2, k, ()) =>
+        FmaTailInv as bs n.toNat s k ∧ FmaTailInv as as n.toNat a2 k ∧
+        f64IsFinite s = true ∧ f64IsFinite a2 = true ∧ f64IsNonnegOrPosInfOrNaN a2)
+      (fun (_, _, k, ()) => n.toNat - k.toNat)
+      (fun J2 hJ2 => by fsteps_straight; exact hJ2 _ ⟨hTailS0, hTailX0, hs0F, ha20F, hnnInit⟩)
+      (fun J2 (s, a2, k, ()) hinv2 ih2 => ?_)
+    rcases hinv2 with ⟨hST, hXT, hsF, ha2F, hnnA2⟩
+    have hkLe := hST.1
+    fguard => hkLt hkGe
+    · fsteps_straight
+      refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRa) ?_; fsteps_straight
+      refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRb) ?_; fsteps_straight
+      rename_i s' hs' ha2'
+      have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
+      rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hs'
+      rw [getElem_eq_getD as 0#64 (by omega) rfl] at ha2'
+      exact ih2 (s', r, k + 1#64, ()) (by dsimp only; rw [hk1]; omega)
+        ⟨fmaTailInv_step_comp hkLt hn58 hST hs', fmaTailInv_step_comp hkLt hn58 hXT ha2',
+          fmaTail_step_fin hEntS hkLt hST hsF hs', fmaTail_step_fin hEntX hkLt hXT ha2F ha2',
+          f64Fma_self_nonneg_rel_comp hnnA2 ha2'⟩
+    · fsteps_straight
+      apply wp_unroll_group; intro _ _
+      fguard => _ hsNF
+      · fguard => _ ha2NF
+        · fsteps_straight
+          obtain ⟨hSt1, hm1⟩ := store_f64_cell64 (a := sPtr) (v0 := s0) s (fperm% hm)
+          refine ⟨hSt1, ?_⟩; fsteps_straight
+          obtain ⟨hSt2, hm2⟩ := store_f64_cell64 (a := a2Ptr) (v0 := a20) a2 (fperm% hm1)
+          refine ⟨hSt2, ?_⟩; fsteps_straight
+          have hkEq : k.toNat = n.toNat := by omega
+          have ha2NN : 0 ≤ f64ValRat a2 := by
+            rcases hnnA2 with h0 | hpinf | hnan
+            · exact h0.2
+            · rw [f64IsFinite_iff_isFinite, hpinf] at ha2F; cases ha2F
+            · rw [f64IsFinite_iff_isFinite, hnan] at ha2F; cases ha2F
+          obtain ⟨_, dS, cS, hdS, hcS, hbdS⟩ := hST.2 hsF
+          obtain ⟨_, dX, cX, hdX, hcX, hbdX⟩ := hXT.2 ha2F
+          rw [hkEq] at hdS hcS hbdS hdX hcX hbdX
+          rw [finSum_eq_rangeFold_prod_c, finSum_eq_rangeFold_abs_prod_c] at hbdS hbdX
+          rw [dot_self, normSq_eq_abs_prod_c] at hbdX
+          dsimp only [Arg.val]
+          exact hQ s a2 _ (fperm% hm2) hsF ha2F ha2NN
+            ⟨dS, cS, hdS, hcS, hbdS⟩ ⟨dX, cX, hdX, hcX, hbdX⟩
+        · exact False.elim (not_iv_is_finite_false ha2F ha2NF)
+      · exact False.elim (not_iv_is_finite_false hsF hsNF)
+  clear hJ
+  fguard => hn256 _
+  · fsplit_wp (iv_dot_and_norm_comp_tier1_wp hasL hbsL hEntS hEntX hn256 hRa hRb hJtail)
+  · fsteps_straight; apply wp_unroll_group; intro J2 hJ2
+    have hJtail2 : ∀ (sInit a2Init iInit : BitVec 64),
+        FmaTailInv as bs n.toNat sInit iInit → FmaTailInv as as n.toNat a2Init iInit →
+        f64IsFinite sInit = true → f64IsFinite a2Init = true →
+        f64IsNonnegOrPosInfOrNaN a2Init → J2 (sInit, a2Init, iInit, ()) mem :=
+      fun sInit a2Init iInit hS hX hsF ha2F hnn =>
+        hJ2 (sInit, a2Init, iInit, ()) mem <| by
+          fsteps_straight; exact hJtail sInit a2Init iInit hS hX hsF ha2F hnn
+    clear hJ2
+    fguard => hn128 _
+    · fsplit_wp (iv_dot_and_norm_comp_tier2_wp hasL hbsL hEntS hEntX hn128 hRa hRb hJtail2)
+    · fsplit_wp (iv_dot_and_norm_comp_tier3_wp hasL hbsL hEntS hEntX hRa hRb hJtail2)
 
 #assert_std3 iv_dot_and_norm_f64_comp_wp
 
