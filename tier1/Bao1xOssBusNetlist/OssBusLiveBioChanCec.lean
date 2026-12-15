@@ -4,24 +4,32 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Bao1xOssBusNetlist.OssBusChanCommon
+public import Bao1xOssBusNetlist.OssBusProjHelpers
 import Tier1.Host.CecX64
 import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+import LeanQbe.T.Amd64.Examples.NativeWordAig
+import LeanQbe.T.Amd64.Examples.NativeElabAig
+import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.PostKit
 meta import Tier1.Host.CecX64
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
-meta import Bao1xOssBusNetlist.OssBusChanCommon
+meta import LeanQbe.T.Amd64.Examples.NativeWordAig
+meta import LeanQbe.T.Amd64.Examples.NativeElabAig
+meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
+meta import Bao1xOssBusNetlist.OssBusProjHelpers
 
 /-!
-# Opt-In Live x86-64 JIT Gate-Level CEC: `oss_bio_chan_gl.v` (`2,607` FF)
+# Opt-In Live Zero-Gap x86-64 JIT CEC: `oss_bio_chan_gl.v` (`2,607` FF)
 
 Certifies Yosys `0.65` synthesized dual-clock `oss_bio_chan_gl.v` (`sys_clk` `129` FF + `p_clk`
 `2,478` FF = `2,607` FF) against `OssBus.BioChannel.qBioChannel 0x124000#24` (`2,842` FF, exact
-`235`-FF constant/dead/merged `RMap`) via verified x86-64 `NativeHmacHkdf.sha256HashProc` +
-`Tier1.Host.CecX64` (`cecProc`), plus 1-bit negative-control mutant (`rc = 10` SAT) and inline
-axiom audit (`imgs = 2`, `flat = 0`, strictly `<= std3` + pinned `_native_obs`).
+`235`-FF constant/dead/merged `BioChanDeadBitsInv` including Yosys-merged `cmdAddr[0] = cmdErr`)
+via all 5 verified x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `NativeElabAig`,
+`NativeVerilogSpan`, `Tier1.Host.CecX64`; `imgs = 5`, `flat = 0`, ZERO open hypotheses, strictly
+`<= std3` + pinned `_native_obs`), plus structurally linked 1-bit negative-control mutant (`rc = 10`
+SAT).
 -/
 
 set_option autoImplicit false
@@ -33,9 +41,13 @@ namespace Bao1xOssBusNetlist.OssBusLiveBioChanCec
 
 open Lean Lean.Meta
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.BioChannel
 open Bao1xOssBusNetlist.OssBusChanCommon
+open Bao1xOssBusNetlist.OssBusWordPkgs
+open Bao1xOssBusNetlist.OssBusZeroGap
+open Bao1xOssBusNetlist.OssBusProjHelpers
 open JitCecCore
 
 meta section
@@ -166,16 +178,26 @@ public section
 set_option maxHeartbeats 700000 in
 run_meta do
   let baseE := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 24) (mkRawNatLit 0x124000)
-  certifyLargeChannelX64 liveNs "oss_bio_chan" ossBioChanSynthPin.fileName "oss_bio_chan" true
+  let stInvE ← withLocalDeclD `q (mkApp (mkConst ``QType.interp) (mkConst ``BioChanState.qtype))
+    fun qF => mkLambdaFVars #[qF]
+      (mkApp (mkConst ``BioChanDeadBitsInv) (mkApp (mkConst ``BioChanState.ofQ) qF))
+  certifyProjectedZeroGapNativeX64 liveNs "oss_bio_chan" ossBioChanSynthPin.fileName
+    "oss_bio_chan" true
     (mkConst ``BioChanIn.qtype) (mkConst ``BioChanState.qtype) (mkConst ``BioChanOut.qtype)
     (mkApp (mkConst ``qBioChannel) baseE) (mkApp (mkConst ``qBioChannel_wf) baseE)
-    (qBioChannel 0x124000#24)
+    (mkConst ``bioChanCert) stInvE (mkApp (mkConst ``bioChanDeadBitsInv_preserved) baseE)
+    (mkConst ``bioChanIsConst0) (mkConst ``bioChanMergedTgt) (mkConst ``bioChan_hConst0)
+    (mkConst ``bioChan_hMerged) ``pkgBioChan (qBioChannel 0x124000#24) bioChanCert
     (fun clk _ =>
       if clk == "sys_clk" then .ok ["ticks", "tick_sys_clk"]
       else if clk == "p_clk" then .ok ["ticks", "tick_p_clk"]
       else .error s!"clk {clk}")
     (fun pNm b => match pNm with
       | "sys_clk" | "p_clk" => .ok none
+      -- Explicitly allowlisted zero-fanout LiteX Endpoint stream framing pins
+      | "s_axil_first" | "s_axil_last" | "s_axil_first_1" | "s_axil_last_1"
+      | "s_axil_first_2" | "s_axil_last_2" | "s_axil_first_3" | "s_axil_last_3"
+      | "s_axil_first_4" | "s_axil_last_4" => .ok none
       | "sys_rst" => .ok (some (["sys_rst"], 0))
       | "p_rst" => .ok (some (["p_rst"], 0))
       | "s_axil_valid" => .ok (some (["s", "aw", "valid"], 0))
@@ -190,7 +212,7 @@ run_meta do
       | "s_axil_payload_prot_1" => .ok (some (["s", "ar", "prot"], b))
       | "s_axil_ready_4" => .ok (some (["s", "rready"], 0))
       | "prdata" | "pready" | "pslverr" => .ok (some ([pNm], b))
-      | _ => .ok none)
+      | other => .error s!"oss_bio_chan unexpected PI `{other}[{b}]`")
     (fun gp gb => match gp with
       | ["s", "awready"] => .ok ("s_axil_ready", 0)
       | ["s", "wready"] => .ok ("s_axil_ready_1", 0)
@@ -203,22 +225,21 @@ run_meta do
       | [nm] => .ok (nm, gb)
       | _ => .error "po")
     buildBioChanRMap
-
-end
-
-#print axioms Live.oss_bio_chan_sha256_verified
-#print axioms Live.oss_bio_chan_miter_equiv
-#print axioms Live.oss_bio_chan_netlist_equiv
-#print axioms Live.oss_bio_chan_mutant_nonequiv
+    (fun g => g != 2474)
+    true
 
 run_meta do
+  let prf ← mkAppM ``And.intro
+    #[mkConst ``Live.oss_bio_chan_zero_gap_verified, mkConst ``Live.oss_bio_chan_mutant_nonequiv]
+  let bundleNm := liveNs ++ `oss_bio_chan_all_verified
+  let _ ← addThmC bundleNm (← inferType prf) prf
   let imgs ← LeanQbe.Attest.loadedImages
   let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 2 && fms == 0 do
-    throwError "OssBusLiveBioChanCec: expected imgs=2, flat=0, got ({imgs},{fms})"
-  auditStd3PlusNativeObs
-    [ ``Live.oss_bio_chan_sha256_verified, ``Live.oss_bio_chan_miter_equiv
-    , ``Live.oss_bio_chan_netlist_equiv, ``Live.oss_bio_chan_mutant_nonequiv ] 1
-  IO.println s!"OssBusLiveBioChanCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 4/4 <= std3 + obs"
+  unless imgs == 5 && fms == 0 do
+    throwError "OssBusLiveBioChanCec: expected imgs=5, flat=0, got ({imgs},{fms})"
+  auditStd3PlusNativeObs [bundleNm] 7
+  IO.println s!"OssBusLiveBioChanCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 1/1+mut <= std3 + obs"
+
+end
 
 end Bao1xOssBusNetlist.OssBusLiveBioChanCec

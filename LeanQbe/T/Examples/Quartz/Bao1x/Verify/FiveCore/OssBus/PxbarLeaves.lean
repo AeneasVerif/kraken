@@ -453,6 +453,229 @@ theorem qvec_getD_map {α β : Type} {n : Nat} (f : α → β) (v : QVec α n)
       | zero => rfl
       | succ j' => exact ih tl j' (Nat.lt_of_succ_lt_succ hj)
 
+theorem qvec_getD_set_eq {α : Type} {n : Nat} (v : QVec α n) (d x : α) (idx : Nat) (h : idx < n) :
+    (v.set idx x).getD d idx = x := by
+  induction n generalizing idx with
+  | zero => omega
+  | succ m ih =>
+    cases v with
+    | cons hd tl =>
+      cases idx with
+      | zero => rfl
+      | succ i => exact ih tl i (Nat.lt_of_succ_lt_succ h)
+
+theorem mux15Spec_ofFn_const {α : Type} (sel : BitVec 4) (f : Fin 15 → α) (x d : α)
+    (h : ∀ j : Fin 15, f j = x) :
+    mux15Spec sel (QVec.ofFn f) d = x := by
+  unfold mux15Spec
+  split
+  · rw [qvec_getD_ofFn d f ⟨sel.toNat, ‹_›⟩]; exact h _
+  · rw [qvec_getD_ofFn d f ⟨14, by decide⟩]; exact h _
+
+theorem bv2_cases (m : BitVec 2) :
+    m = 0#2 ∨ m = 1#2 ∨ m = 2#2 ∨ m = 3#2 := by
+  revert m; decide
+
+theorem bv6_wrap_props (p : BitVec 6) :
+    (p != p) = false ∧ (p - p = 0#6) ∧ (p != p + 1#6) = true ∧
+    ((p + 1#6) - p = 1#6) ∧
+    (0#6).extractLsb' 5 1 = 0#1 ∧ (0#6).extractLsb' 4 1 = 0#1 ∧
+    (1#6).extractLsb' 5 1 = 0#1 ∧ (1#6).extractLsb' 4 1 = 0#1 := by
+  revert p; decide
+
+/-! ## 3a. Inductive Idle Invariant `Pxbar2x15IdleInv` (`4,892` FF, Arbitrary FIFO Wraparound) -/
+
+/-- Inductive idle invariant for `PxbarSlaveFifoState`: `wr_ptr = rd_ptr` (arbitrary 6-bit value
+covering full 6-bit wraparound), `rd_valid = 0`, `half_full = 0`, arbitrary backing arrays and
+read-output latches. -/
+@[expose] def PxbarSlaveFifoIdleInv (sf : PxbarSlaveFifoState) : Prop :=
+  sf.fifo_wr_ptr_reg = sf.fifo_rd_ptr_reg ∧
+  sf.fifo_rd_valid_reg = 0#1 ∧
+  sf.fifo_half_full_reg = 0#1
+
+/-- Inductive idle invariant for `PxbarAddrRdState` (arbitrary `m_select_reg`, `m_decerr_reg`). -/
+@[expose] def PxbarAddrRdIdleInv (sa : PxbarAddrRdState) : Prop :=
+  sa.state_reg = 0#1 ∧
+  sa.s_axil_aready_reg = 0#1 ∧
+  sa.m_axil_avalid_reg = 0#1 ∧
+  sa.m_rc_valid_reg = 0#1
+
+/-- Inductive idle invariant for `PxbarSlaveRegRdState` (arbitrary data/addr/resp/temp latches). -/
+@[expose] def PxbarSlaveRegRdIdleInv (sr : PxbarSlaveRegRdState) : Prop :=
+  sr.ar.s_axil_aready_reg = 1#1 ∧
+  sr.ar.m_axil_avalid_reg = 0#1 ∧
+  sr.r.m_axil_rready_reg = 1#1 ∧
+  sr.r.s_axil_rvalid_reg = 0#1 ∧
+  sr.r.temp_s_axil_rvalid_reg = 0#1
+
+/-- Inductive idle invariant for a `2×15` slave read channel (`293` FF). -/
+@[expose] def PxbarSlaveRdIdleInv (s : PxbarSlaveRdState) : Prop :=
+  PxbarSlaveFifoIdleInv s.sFifo ∧
+  PxbarAddrRdIdleInv s.sAddr ∧
+  PxbarSlaveRegRdIdleInv s.sReg
+
+/-- Inductive idle invariant for a `2×15` master read channel (`84` FF: arbitrary 6-bit wraparound
+`wr_ptr = rd_ptr`, arbitrary `fifo_select`, arbitrary `arb.mask_reg`, arbitrary address latch). -/
+@[expose] def PxbarMasterRdS2IdleInv (m : PxbarMasterRdS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.arb.grant0 = 0#1 ∧
+  m.arb.grant_encoded = 0#1 ∧
+  m.arb.grant_valid = 0#1 ∧
+  m.reg.s_axil_aready_reg = 1#1 ∧
+  m.reg.m_axil_avalid_reg = 0#1
+
+/-- Inductive idle invariant for the full `2×15` read crossbar (`1,846` FF). -/
+@[expose] def Pxbar2x15RdIdleInv (st : Pxbar2x15RdState) : Prop :=
+  PxbarSlaveRdIdleInv st.s0 ∧
+  PxbarSlaveRdIdleInv st.s1 ∧
+  ∀ j : Fin 15, PxbarMasterRdS2IdleInv (st.m.getD (masterRdS2Idle 0#32) j.val)
+
+/-- Inductive idle invariant for `PxbarAddrWrState` (arbitrary `m_select_reg`, `m_decerr_reg`). -/
+@[expose] def PxbarAddrWrIdleInv (sa : PxbarAddrWrState) : Prop :=
+  sa.state_reg = 0#1 ∧
+  sa.s_axil_aready_reg = 0#1 ∧
+  sa.m_axil_avalid_reg = 0#1 ∧
+  sa.m_wc_valid_reg = 0#1 ∧
+  sa.m_rc_valid_reg = 0#1
+
+/-- Inductive idle invariant for `PxbarWrSlaveWState` (arbitrary `w_select_reg`). -/
+@[expose] def PxbarWrSlaveWIdleInv (wc : PxbarWrSlaveWState) : Prop :=
+  wc.w_drop_reg = 0#1 ∧
+  wc.w_select_valid_reg = 0#1
+
+/-- Inductive idle invariant for `PxbarSlaveRegWrState` (arbitrary addr/data/strb/resp/temp). -/
+@[expose] def PxbarSlaveRegWrIdleInv (sr : PxbarSlaveRegWrState) : Prop :=
+  sr.aw.s_axil_aready_reg = 1#1 ∧
+  sr.aw.m_axil_avalid_reg = 0#1 ∧
+  sr.w.s_axil_wready_reg = 1#1 ∧
+  sr.w.m_axil_wvalid_reg = 0#1 ∧
+  sr.w.temp_m_axil_wvalid_reg = 0#1 ∧
+  sr.b.m_axil_bready_reg = 1#1 ∧
+  sr.b.s_axil_bvalid_reg = 0#1
+
+/-- Inductive idle invariant for a `2×15` slave write channel (`308` FF). -/
+@[expose] def PxbarSlaveWrIdleInv (s : PxbarSlaveWrState) : Prop :=
+  PxbarSlaveFifoIdleInv s.sFifo ∧
+  PxbarAddrWrIdleInv s.sAddr ∧
+  PxbarWrSlaveWIdleInv s.sWCtl ∧
+  PxbarSlaveRegWrIdleInv s.sReg
+
+/-- Inductive idle invariant for a `2×15` master write channel (`162` FF: arbitrary 6-bit wraparound
+`wr_ptr = rd_ptr`, arbitrary `fifo_select`, arbitrary `w_select_reg`, arbitrary `arb.mask_reg`,
+arbitrary addr/data/strb/temp latches). -/
+@[expose] def PxbarMasterWrS2IdleInv (m : PxbarMasterWrS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.wCtl.w_select_valid_reg = 0#1 ∧
+  m.wCtl.w_select_new_reg = 1#1 ∧
+  m.arb.grant0 = 0#1 ∧
+  m.arb.grant_encoded = 0#1 ∧
+  m.arb.grant_valid = 0#1 ∧
+  m.reg.aw.s_axil_aready_reg = 1#1 ∧
+  m.reg.aw.m_axil_avalid_reg = 0#1 ∧
+  m.reg.w.s_axil_wready_reg = 1#1 ∧
+  m.reg.w.m_axil_wvalid_reg = 0#1 ∧
+  m.reg.w.temp_m_axil_wvalid_reg = 0#1
+
+/-- Inductive idle invariant for the full `2×15` write crossbar (`3,046` FF). -/
+@[expose] def Pxbar2x15WrIdleInv (st : Pxbar2x15WrState) : Prop :=
+  PxbarSlaveWrIdleInv st.s0 ∧
+  PxbarSlaveWrIdleInv st.s1 ∧
+  ∀ j : Fin 15, PxbarMasterWrS2IdleInv (st.m.getD (masterWrS2Idle 0#32 0#32 0#4) j.val)
+
+/-- Full inductive idle invariant for `4,892`-FF `qOssPxbar2x15Full` (`Pxbar2x15State`): all
+valid/busy flags clear, all ready flags set, all 34 response-tracking FIFOs empty at arbitrary
+6-bit wraparound pointers (`wr_ptr = rd_ptr`), arbitrary round-robin `mask_reg`, arbitrary
+`m_select_reg`/`w_select_reg`, and arbitrary idle addr/data/resp/temp latches. -/
+@[expose] def Pxbar2x15IdleInv (st : Pxbar2x15State) : Prop :=
+  Pxbar2x15WrIdleInv st.wr ∧ Pxbar2x15RdIdleInv st.rd
+
+theorem pxbar2x15RdReady_idleInv : Pxbar2x15RdIdleInv pxbar2x15RdReady := by
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩⟩, fun j => ?_⟩
+  dsimp only [pxbar2x15RdReady]
+  rw [qvec_getD_replicate _ _ j.val j.isLt]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem pxbar2x15WrReady_idleInv : Pxbar2x15WrIdleInv pxbar2x15WrReady := by
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩,
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩,
+    ⟨⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩,
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩, fun j => ?_⟩
+  dsimp only [pxbar2x15WrReady]
+  rw [qvec_getD_replicate _ _ j.val j.isLt]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Canonical post-reset state `pxbar2x15ReadyState` satisfies `Pxbar2x15IdleInv`. -/
+theorem pxbar2x15ReadyState_idleInv : Pxbar2x15IdleInv pxbar2x15ReadyState :=
+  ⟨pxbar2x15WrReady_idleInv, pxbar2x15RdReady_idleInv⟩
+
+/-- Active per-master read phases for slot `k` during an `s0` BIO read transaction. -/
+@[expose] def PxbarMasterRdS2Granted (m : PxbarMasterRdS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.arb.grant0 = 1#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 1#1 ∧
+  m.reg.s_axil_aready_reg = 1#1 ∧ m.reg.m_axil_avalid_reg = 0#1
+
+@[expose] def PxbarMasterRdS2Launched (addr : BitVec 32) (m : PxbarMasterRdS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg + 1#6 ∧
+  m.fifo.fifo_select.getD 0#1 (m.fifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat = 0#1 ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.arb.grant0 = 0#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 0#1 ∧
+  m.reg.s_axil_aready_reg = 0#1 ∧ m.reg.m_axil_avalid_reg = 1#1 ∧
+  m.reg.m_axil_aaddr_reg = addr
+
+@[expose] def PxbarMasterRdS2Waiting (m : PxbarMasterRdS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg + 1#6 ∧
+  m.fifo.fifo_select.getD 0#1 (m.fifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat = 0#1 ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.arb.grant0 = 0#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 0#1 ∧
+  m.reg.s_axil_aready_reg = 1#1 ∧ m.reg.m_axil_avalid_reg = 0#1
+
+/-- Active per-master write phases for slot `k` during an `s0` BIO write transaction. -/
+@[expose] def PxbarMasterWrS2Granted (m : PxbarMasterWrS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.wCtl.w_select_valid_reg = 0#1 ∧ m.wCtl.w_select_new_reg = 1#1 ∧
+  m.arb.grant0 = 1#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 1#1 ∧
+  m.reg.aw.s_axil_aready_reg = 1#1 ∧ m.reg.aw.m_axil_avalid_reg = 0#1 ∧
+  m.reg.w.s_axil_wready_reg = 1#1 ∧ m.reg.w.m_axil_wvalid_reg = 0#1 ∧
+  m.reg.w.temp_m_axil_wvalid_reg = 0#1
+
+@[expose] def PxbarMasterWrS2LaunchedAw (addr : BitVec 32) (m : PxbarMasterWrS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg + 1#6 ∧
+  m.fifo.fifo_select.getD 0#1 (m.fifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat = 0#1 ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.wCtl = { w_select_reg := 0#1, w_select_valid_reg := 1#1, w_select_new_reg := 0#1 } ∧
+  m.arb.grant0 = 0#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 0#1 ∧
+  m.reg.aw.s_axil_aready_reg = 0#1 ∧ m.reg.aw.m_axil_avalid_reg = 1#1 ∧
+  m.reg.aw.m_axil_aaddr_reg = addr ∧
+  m.reg.w.s_axil_wready_reg = 1#1 ∧ m.reg.w.m_axil_wvalid_reg = 0#1 ∧
+  m.reg.w.temp_m_axil_wvalid_reg = 0#1
+
+@[expose] def PxbarMasterWrS2LaunchedW (data : BitVec 32) (strb : BitVec 4)
+    (m : PxbarMasterWrS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg + 1#6 ∧
+  m.fifo.fifo_select.getD 0#1 (m.fifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat = 0#1 ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.wCtl.w_select_valid_reg = 0#1 ∧ m.wCtl.w_select_new_reg = 1#1 ∧
+  m.arb.grant0 = 0#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 0#1 ∧
+  m.reg.aw.s_axil_aready_reg = 1#1 ∧ m.reg.aw.m_axil_avalid_reg = 0#1 ∧
+  m.reg.w.s_axil_wready_reg = 1#1 ∧ m.reg.w.m_axil_wvalid_reg = 1#1 ∧
+  m.reg.w.m_axil_wdata_reg = data ∧ m.reg.w.m_axil_wstrb_reg = strb ∧
+  m.reg.w.temp_m_axil_wvalid_reg = 0#1
+
+@[expose] def PxbarMasterWrS2Waiting (m : PxbarMasterWrS2State) : Prop :=
+  m.fifo.fifo_wr_ptr_reg = m.fifo.fifo_rd_ptr_reg + 1#6 ∧
+  m.fifo.fifo_select.getD 0#1 (m.fifo.fifo_rd_ptr_reg.extractLsb' 0 5).toNat = 0#1 ∧
+  m.fifo.fifo_half_full_reg = 0#1 ∧
+  m.wCtl.w_select_valid_reg = 0#1 ∧ m.wCtl.w_select_new_reg = 1#1 ∧
+  m.arb.grant0 = 0#1 ∧ m.arb.grant_encoded = 0#1 ∧ m.arb.grant_valid = 0#1 ∧
+  m.reg.aw.s_axil_aready_reg = 1#1 ∧ m.reg.aw.m_axil_avalid_reg = 0#1 ∧
+  m.reg.w.s_axil_wready_reg = 1#1 ∧ m.reg.w.m_axil_wvalid_reg = 0#1 ∧
+  m.reg.w.temp_m_axil_wvalid_reg = 0#1
+
 @[expose] def mkMasterRdS2In (rst : BitVec 1) (s0 s1 : PxbarSlaveRdState) (k : BitVec 4)
     (mr : AxilRdRsp) : PxbarMasterRdS2In :=
   { rst := rst, s0_araddr := s0.sReg.ar.m_axil_aaddr_reg, s1_araddr := s1.sReg.ar.m_axil_aaddr_reg
@@ -1009,17 +1232,23 @@ theorem leaf_addr15Wr_step (s : PxbarAddrWrState) (i : PxbarAddrIn)
       rcases bv1_cases mWc with rfl | rfl <;> rcases bv1_cases mRc with rfl | rfl <;>
       simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false, and_self]
 
-theorem leaf_mRdS2_idle (a0 s0A s1A : BitVec 32) (mr : AxilRdRsp) :
-    let res := qPxbarMasterRdS2.stepFn (masterRdS2Idle a0).toQ (PxbarMasterRdS2In.toQ
+theorem leaf_mRdS2_idle (m : PxbarMasterRdS2State) (hInv : PxbarMasterRdS2IdleInv m)
+    (s0A s1A : BitVec 32) (mr : AxilRdRsp) :
+    let res := qPxbarMasterRdS2.stepFn m.toQ (PxbarMasterRdS2In.toQ
       { rst := 0#1, s0_araddr := s0A, s1_araddr := s1A
       , int_arval0 := 0#1, int_arval1 := 0#1, int_rrdy0 := 0#1, int_rrdy1 := 0#1, m_rsp := mr })
-    PxbarMasterRdS2State.ofQ res.1 = masterRdS2Idle s0A ∧
-    PxbarMasterRdS2Out.ofQ res.2 =
-      { int_arrdy0 := 0#1, int_arrdy1 := 0#1, int_rval0 := mr.r.valid, int_rval1 := 0#1
-      , m_req := { ar := { addr := a0, valid := 0#1 }, rready := 0#1 } } := by
+    PxbarMasterRdS2IdleInv (PxbarMasterRdS2State.ofQ res.1) ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy0 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy1 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.ar.valid = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.rready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨g0, ge, gv, mask⟩, ⟨arR, arA, arV⟩⟩
+  rcases hInv with ⟨hPtr, hHf, hG0, hGe, hGv, hArR, hArV⟩
+  simp only at hPtr hHf hG0 hGe hGv hArR hArV; subst hPtr hHf hG0 hGe hGv hArR hArV
   rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, masterRdS2Idle,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
+  have hW := bv6_wrap_props wp
+  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, PxbarMasterRdS2IdleInv,
+    QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
     QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
@@ -1029,22 +1258,28 @@ theorem leaf_mRdS2_idle (a0 s0A s1A : BitVec 32) (mr : AxilRdRsp) :
     PxbarMasterRdS2Out.ofQ, PxbarMasterFifoS2State.toQ, PxbarMasterFifoS2State.ofQ,
     Arbiter2State.toQ, Arbiter2State.ofQ, AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ,
     AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
-  rcases bv1_cases mRv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = rSel
+  rcases bv1_cases rSel with rfl | rfl <;> rcases bv1_cases mRv with rfl | rfl <;>
+    simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, quartz_simp, bv1_zero_eq_one_f,
+      ite_true, ite_false, and_self]
 
-theorem leaf_mRdS2_grant (a0 addr s1A : BitVec 32) (mr : AxilRdRsp) :
-    let res := qPxbarMasterRdS2.stepFn (masterRdS2Idle a0).toQ (PxbarMasterRdS2In.toQ
+theorem leaf_mRdS2_grant (m : PxbarMasterRdS2State) (hInv : PxbarMasterRdS2IdleInv m)
+    (addr s1A : BitVec 32) (mr : AxilRdRsp) :
+    let res := qPxbarMasterRdS2.stepFn m.toQ (PxbarMasterRdS2In.toQ
       { rst := 0#1, s0_araddr := addr, s1_araddr := s1A
       , int_arval0 := 1#1, int_arval1 := 0#1, int_rrdy0 := 0#1, int_rrdy1 := 0#1, m_rsp := mr })
-    PxbarMasterRdS2State.ofQ res.1 =
-      { masterRdS2Idle addr with
-        arb := { grant0 := 1#1, grant_encoded := 0#1, grant_valid := 1#1, mask_reg := 2#2 } } ∧
-    PxbarMasterRdS2Out.ofQ res.2 =
-      { int_arrdy0 := 0#1, int_arrdy1 := 0#1, int_rval0 := mr.r.valid, int_rval1 := 0#1
-      , m_req := { ar := { addr := a0, valid := 0#1 }, rready := 0#1 } } := by
+    PxbarMasterRdS2Granted (PxbarMasterRdS2State.ofQ res.1) ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy0 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy1 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.ar.valid = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.rready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨g0, ge, gv, mask⟩, ⟨arR, arA, arV⟩⟩
+  rcases hInv with ⟨hPtr, hHf, hG0, hGe, hGv, hArR, hArV⟩
+  simp only at hPtr hHf hG0 hGe hGv hArR hArV; subst hPtr hHf hG0 hGe hGv hArR hArV
   rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, masterRdS2Idle,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
+  have hW := bv6_wrap_props wp
+  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, PxbarMasterRdS2Granted,
+    QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
     QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
@@ -1054,25 +1289,33 @@ theorem leaf_mRdS2_grant (a0 addr s1A : BitVec 32) (mr : AxilRdRsp) :
     PxbarMasterRdS2Out.ofQ, PxbarMasterFifoS2State.toQ, PxbarMasterFifoS2State.ofQ,
     Arbiter2State.toQ, Arbiter2State.ofQ, AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ,
     AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
-  rcases bv1_cases mRv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = rSel
+  generalize mask.extractLsb' 0 1 = m0
+  rcases bv1_cases m0 with rfl | rfl <;>
+    rcases bv1_cases rSel with rfl | rfl <;> rcases bv1_cases mRv with rfl | rfl <;>
+    simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, quartz_simp, bv1_zero_eq_one_f,
+      ite_true, ite_false, and_self]
 
-theorem leaf_mRdS2_launch (addr s1A : BitVec 32) (mr : AxilRdRsp) :
-    let st := { masterRdS2Idle addr with
-      arb := { grant0 := 1#1, grant_encoded := 0#1, grant_valid := 1#1, mask_reg := 2#2 } }
-    let res := qPxbarMasterRdS2.stepFn st.toQ (PxbarMasterRdS2In.toQ
+theorem leaf_mRdS2_launch (m : PxbarMasterRdS2State) (hGr : PxbarMasterRdS2Granted m)
+    (addr s1A : BitVec 32) (mr : AxilRdRsp) :
+    let res := qPxbarMasterRdS2.stepFn m.toQ (PxbarMasterRdS2In.toQ
       { rst := 0#1, s0_araddr := addr, s1_araddr := s1A
       , int_arval0 := 1#1, int_arval1 := 0#1, int_rrdy0 := 0#1, int_rrdy1 := 0#1, m_rsp := mr })
-    PxbarMasterRdS2State.ofQ res.1 =
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { s_axil_aready_reg := 0#1, m_axil_aaddr_reg := addr, m_axil_avalid_reg := 1#1 } } ∧
-    PxbarMasterRdS2Out.ofQ res.2 =
-      { int_arrdy0 := 1#1, int_arrdy1 := 0#1, int_rval0 := mr.r.valid, int_rval1 := 0#1
-      , m_req := { ar := { addr := addr, valid := 0#1 }, rready := 0#1 } } := by
+    PxbarMasterRdS2Launched addr (PxbarMasterRdS2State.ofQ res.1) ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy0 = 1#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy1 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.ar.valid = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.rready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨g0, ge, gv, mask⟩, ⟨arR, arA, arV⟩⟩
+  rcases hGr with ⟨hPtr, hHf, hG0, hGe, hGv, hArR, hArV⟩
+  simp only at hPtr hHf hG0 hGe hGv hArR hArV; subst hPtr hHf hG0 hGe hGv hArR hArV
   rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, masterRdS2Idle,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
+  have hW := bv6_wrap_props wp
+  have hGetSet : (fs.modify (wp.extractLsb' 0 5).toNat fun _ => 0#1).getD 0#1
+      (wp.extractLsb' 0 5).toNat = 0#1 :=
+    qvec_getD_set_eq fs 0#1 0#1 _ (wp.extractLsb' 0 5).isLt
+  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, PxbarMasterRdS2Launched,
+    QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
     QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
@@ -1082,26 +1325,30 @@ theorem leaf_mRdS2_launch (addr s1A : BitVec 32) (mr : AxilRdRsp) :
     PxbarMasterRdS2Out.ofQ, PxbarMasterFifoS2State.toQ, PxbarMasterFifoS2State.ofQ,
     Arbiter2State.toQ, Arbiter2State.ofQ, AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ,
     AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
-  rcases bv1_cases mRv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = rSel
+  rcases bv1_cases rSel with rfl | rfl <;> rcases bv1_cases mRv with rfl | rfl <;>
+    simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, hGetSet, quartz_simp, bv1_zero_eq_one_f,
+      ite_true, ite_false, and_self]
 
-theorem leaf_mRdS2_emit_ar (addr s0A s1A : BitVec 32) (mRd : BitVec 32) (mRr : BitVec 2) :
-    let st : PxbarMasterRdS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { s_axil_aready_reg := 0#1, m_axil_aaddr_reg := addr, m_axil_avalid_reg := 1#1 } }
-    let res := qPxbarMasterRdS2.stepFn st.toQ (PxbarMasterRdS2In.toQ
+theorem leaf_mRdS2_emit_ar (m : PxbarMasterRdS2State) (addr : BitVec 32)
+    (hLa : PxbarMasterRdS2Launched addr m) (s0A s1A : BitVec 32) (mr : AxilRdRsp)
+    (hAr : mr.arready = 1#1) (hNoR : mr.r.valid = 0#1) :
+    let res := qPxbarMasterRdS2.stepFn m.toQ (PxbarMasterRdS2In.toQ
       { rst := 0#1, s0_araddr := s0A, s1_araddr := s1A
-      , int_arval0 := 0#1, int_arval1 := 0#1, int_rrdy0 := 1#1, int_rrdy1 := 0#1
-      , m_rsp := { arready := 1#1, r := { data := mRd, resp := mRr, valid := 0#1 } } })
-    PxbarMasterRdS2State.ofQ res.1 =
-      { st with reg := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := addr
-                       , m_axil_avalid_reg := 0#1 } } ∧
+      , int_arval0 := 0#1, int_arval1 := 0#1, int_rrdy0 := 1#1, int_rrdy1 := 0#1, m_rsp := mr })
+    PxbarMasterRdS2Waiting (PxbarMasterRdS2State.ofQ res.1) ∧
     PxbarMasterRdS2Out.ofQ res.2 =
       { int_arrdy0 := 0#1, int_arrdy1 := 0#1, int_rval0 := 0#1, int_rval1 := 0#1
       , m_req := { ar := { addr := addr, valid := 1#1 }, rready := 1#1 } } := by
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨g0, ge, gv, mask⟩, ⟨arR, arA, arV⟩⟩
+  rcases hLa with ⟨hPtr, hSel, hHf, hG0, hGe, hGv, hArR, hArV, hArA⟩
+  simp only at hPtr hSel hHf hG0 hGe hGv hArR hArV hArA
+  subst hPtr hHf hG0 hGe hGv hArR hArV hArA
+  rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
+  simp only at hAr hNoR; subst hAr hNoR
+  have hW := bv6_wrap_props rp
+  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, PxbarMasterRdS2Waiting,
+    QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
     QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
@@ -1111,29 +1358,28 @@ theorem leaf_mRdS2_emit_ar (addr s0A s1A : BitVec 32) (mRd : BitVec 32) (mRr : B
     PxbarMasterRdS2Out.ofQ, PxbarMasterFifoS2State.toQ, PxbarMasterFifoS2State.ofQ,
     Arbiter2State.toQ, Arbiter2State.ofQ, AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ,
     AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
-  simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]
-  exact ⟨rfl, rfl⟩
+  simp only [hSel, hW.2.2.2.1, hW.2.2.2.2.2.2.1, hW.2.2.2.2.2.2.2, quartz_simp, bv1_zero_eq_one_f,
+    ite_true, ite_false, and_self]
 
-theorem leaf_mRdS2_wait_or_ret (ma s0A s1A : BitVec 32) (mr : AxilRdRsp) :
-    let st : PxbarMasterRdS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := ma, m_axil_avalid_reg := 0#1 } }
-    let res := qPxbarMasterRdS2.stepFn st.toQ (PxbarMasterRdS2In.toQ
+theorem leaf_mRdS2_wait_or_ret (m : PxbarMasterRdS2State) (hWt : PxbarMasterRdS2Waiting m)
+    (s0A s1A : BitVec 32) (mr : AxilRdRsp) :
+    let res := qPxbarMasterRdS2.stepFn m.toQ (PxbarMasterRdS2In.toQ
       { rst := 0#1, s0_araddr := s0A, s1_araddr := s1A
       , int_arval0 := 0#1, int_arval1 := 0#1, int_rrdy0 := 1#1, int_rrdy1 := 0#1, m_rsp := mr })
-    PxbarMasterRdS2State.ofQ res.1 =
-      { fifo := { masterFifoS2Zero with
-                  fifo_wr_ptr_reg := 1#6,
-                  fifo_rd_ptr_reg := if mr.r.valid == 1#1 then 1#6 else 0#6 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := s0A, m_axil_avalid_reg := 0#1 } } ∧
-    PxbarMasterRdS2Out.ofQ res.2 =
-      { int_arrdy0 := 0#1, int_arrdy1 := 0#1, int_rval0 := mr.r.valid, int_rval1 := 0#1
-      , m_req := { ar := { addr := ma, valid := 0#1 }, rready := 1#1 } } := by
+    (mr.r.valid = 0#1 → PxbarMasterRdS2Waiting (PxbarMasterRdS2State.ofQ res.1)) ∧
+    (mr.r.valid = 1#1 → PxbarMasterRdS2IdleInv (PxbarMasterRdS2State.ofQ res.1)) ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy0 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_arrdy1 = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).int_rval0 = mr.r.valid ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.ar.valid = 0#1 ∧
+    (PxbarMasterRdS2Out.ofQ res.2).m_req.rready = 1#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨g0, ge, gv, mask⟩, ⟨arR, arA, arV⟩⟩
+  rcases hWt with ⟨hPtr, hSel, hHf, hG0, hGe, hGv, hArR, hArV⟩
+  simp only at hPtr hSel hHf hG0 hGe hGv hArR hArV; subst hPtr hHf hG0 hGe hGv hArR hArV
   rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
+  have hW := bv6_wrap_props rp
+  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice, PxbarMasterRdS2Waiting,
+    PxbarMasterRdS2IdleInv, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
     QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
@@ -1144,23 +1390,33 @@ theorem leaf_mRdS2_wait_or_ret (ma s0A s1A : BitVec 32) (mr : AxilRdRsp) :
     Arbiter2State.toQ, Arbiter2State.ofQ, AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ,
     AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
   rcases bv1_cases mRv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+    simp only [hSel, hW.2.2.2.1, hW.2.2.2.2.2.2.1, hW.2.2.2.2.2.2.2, quartz_simp,
+      bv1_zero_eq_one_f, show (1#1 = 0#1) = False from by decide,
+      ite_true, ite_false, true_implies, false_implies, and_self]
 
-theorem leaf_mWrS2_idle (a0 d0 s0A s1A s0D s1D : BitVec 32) (st0 s0S s1S : BitVec 4)
-    (mr : AxilWrRsp) :
-    let res := qPxbarMasterWrS2.stepFn (masterWrS2Idle a0 d0 st0).toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_idle (m : PxbarMasterWrS2State) (hInv : PxbarMasterWrS2IdleInv m)
+    (s0A s1A s0D s1D : BitVec 32) (s0S s1S : BitVec 4) (mr : AxilWrRsp) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := s0A, s1_awaddr := s1A, s0_wdata := s0D, s1_wdata := s1D
       , s0_wstrb := s0S, s1_wstrb := s1S, int_awval0 := 0#1, int_awval1 := 0#1
       , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 0#1, int_brdy1 := 0#1, m_rsp := mr })
-    PxbarMasterWrS2State.ofQ res.1 = masterWrS2Idle s0A s0D s0S ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 0#1, int_awrdy1 := 0#1, int_wrdy0 := 0#1, int_wrdy1 := 0#1
-      , int_bval0 := mr.b.valid, int_bval1 := 0#1
-      , m_req := { aw := { addr := a0, valid := 0#1 }
-                 , w := { data := d0, strb := st0, valid := 0#1 }, bready := 0#1 } } := by
+    PxbarMasterWrS2IdleInv (PxbarMasterWrS2State.ofQ res.1) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨ws, wv, wn⟩, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hInv with ⟨hPtr, hHf, hWv, hWn, hG0, hGe, hGv, hAwR, hAwV, hWR, hWVal, hWTv⟩
+  simp only at hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
+  subst hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
   rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  have hW := bv6_wrap_props wp
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterWrS2Idle, masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2IdleInv, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
@@ -1173,26 +1429,35 @@ theorem leaf_mWrS2_idle (a0 d0 s0A s1A s0D s1D : BitVec 32) (st0 s0S s1S : BitVe
     Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
     AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
     AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = bSel
+  rcases bv1_cases ws with rfl | rfl <;> rcases bv1_cases bSel with rfl | rfl <;>
+    rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
+    simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, quartz_simp, bv1_zero_eq_one_f,
+      ite_true, ite_false, and_self]
 
-theorem leaf_mWrS2_grant (a0 d0 addr wdata s1A s1D : BitVec 32)
-    (st0 wstrb s1S : BitVec 4) (mr : AxilWrRsp) :
-    let res := qPxbarMasterWrS2.stepFn (masterWrS2Idle a0 d0 st0).toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_grant (m : PxbarMasterWrS2State) (hInv : PxbarMasterWrS2IdleInv m)
+    (addr wdata s1A s1D : BitVec 32) (wstrb s1S : BitVec 4) (mr : AxilWrRsp) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := addr, s1_awaddr := s1A, s0_wdata := wdata, s1_wdata := s1D
       , s0_wstrb := wstrb, s1_wstrb := s1S, int_awval0 := 1#1, int_awval1 := 0#1
       , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 0#1, int_brdy1 := 0#1, m_rsp := mr })
-    PxbarMasterWrS2State.ofQ res.1 =
-      { masterWrS2Idle addr wdata wstrb with
-        arb := { grant0 := 1#1, grant_encoded := 0#1, grant_valid := 1#1, mask_reg := 2#2 } } ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 0#1, int_awrdy1 := 0#1, int_wrdy0 := 0#1, int_wrdy1 := 0#1
-      , int_bval0 := mr.b.valid, int_bval1 := 0#1
-      , m_req := { aw := { addr := a0, valid := 0#1 }
-                 , w := { data := d0, strb := st0, valid := 0#1 }, bready := 0#1 } } := by
+    PxbarMasterWrS2Granted (PxbarMasterWrS2State.ofQ res.1) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨ws, wv, wn⟩, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hInv with ⟨hPtr, hHf, hWv, hWn, hG0, hGe, hGv, hAwR, hAwV, hWR, hWVal, hWTv⟩
+  simp only at hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
+  subst hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
   rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  have hW := bv6_wrap_props wp
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterWrS2Idle, masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2Granted, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
@@ -1205,32 +1470,39 @@ theorem leaf_mWrS2_grant (a0 d0 addr wdata s1A s1D : BitVec 32)
     Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
     AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
     AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = bSel
+  generalize mask.extractLsb' 0 1 = m0
+  simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, ite_self, quartz_simp, bv1_zero_eq_one_f,
+    ite_true, ite_false]
+  rcases bv1_cases m0 with rfl | rfl <;> rcases bv1_cases mWr with rfl | rfl <;>
+    simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false, and_self]
 
-theorem leaf_mWrS2_launch_aw (addr wdata s1A s1D : BitVec 32) (wstrb s1S : BitVec 4)
-    (mr : AxilWrRsp) :
-    let st := { masterWrS2Idle addr wdata wstrb with
-      arb := { grant0 := 1#1, grant_encoded := 0#1, grant_valid := 1#1, mask_reg := 2#2 } }
-    let res := qPxbarMasterWrS2.stepFn st.toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_launch_aw (m : PxbarMasterWrS2State) (hGr : PxbarMasterWrS2Granted m)
+    (addr wdata s1A s1D : BitVec 32) (wstrb s1S : BitVec 4) (mr : AxilWrRsp) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := addr, s1_awaddr := s1A, s0_wdata := wdata, s1_wdata := s1D
       , s0_wstrb := wstrb, s1_wstrb := s1S, int_awval0 := 1#1, int_awval1 := 0#1
       , int_wval0 := 1#1, int_wval1 := 0#1, int_brdy0 := 0#1, int_brdy1 := 0#1, m_rsp := mr })
-    PxbarMasterWrS2State.ofQ res.1 =
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 1#1, w_select_new_reg := 0#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 0#1, m_axil_aaddr_reg := addr
-                        , m_axil_avalid_reg := 1#1 }
-                , w := (masterWrS2Idle addr wdata wstrb).reg.w } } ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 1#1, int_awrdy1 := 0#1, int_wrdy0 := 0#1, int_wrdy1 := 0#1
-      , int_bval0 := mr.b.valid, int_bval1 := 0#1
-      , m_req := { aw := { addr := addr, valid := 0#1 }
-                 , w := { data := wdata, strb := wstrb, valid := 0#1 }, bready := 0#1 } } := by
+    PxbarMasterWrS2LaunchedAw addr (PxbarMasterWrS2State.ofQ res.1) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 1#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 0#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨ws, wv, wn⟩, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hGr with ⟨hPtr, hHf, hWv, hWn, hG0, hGe, hGv, hAwR, hAwV, hWR, hWVal, hWTv⟩
+  simp only at hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
+  subst hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
   rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  have hW := bv6_wrap_props wp
+  have hGetSet : (fs.modify (wp.extractLsb' 0 5).toNat fun _ => 0#1).getD 0#1
+      (wp.extractLsb' 0 5).toNat = 0#1 :=
+    qvec_getD_set_eq fs 0#1 0#1 _ (wp.extractLsb' 0 5).isLt
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterWrS2Idle, masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2LaunchedAw, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
@@ -1243,40 +1515,38 @@ theorem leaf_mWrS2_launch_aw (addr wdata s1A s1D : BitVec 32) (wstrb s1S : BitVe
     Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
     AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
     AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  generalize fs.getD 0#1 (wp.extractLsb' 0 5).toNat = bSel
+  rcases bv1_cases ws with rfl | rfl <;> rcases bv1_cases bSel with rfl | rfl <;>
+    rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
+    simp only [hW.2.1, hW.2.2.2.2.1, hW.2.2.2.2.2.1, hGetSet, quartz_simp, bv1_zero_eq_one_f,
+      ite_true, ite_false, and_self]
 
-theorem leaf_mWrS2_emit_aw_latch_w (addr wdata s0A s1A s1D : BitVec 32)
-    (wstrb s1S : BitVec 4) (mWr : BitVec 1) (mBr : BitVec 2) :
-    let st : PxbarMasterWrS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 1#1, w_select_new_reg := 0#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 0#1, m_axil_aaddr_reg := addr
-                        , m_axil_avalid_reg := 1#1 }
-                , w := (masterWrS2Idle addr wdata wstrb).reg.w } }
-    let res := qPxbarMasterWrS2.stepFn st.toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_emit_aw_latch_w (m : PxbarMasterWrS2State) (addr : BitVec 32)
+    (hLa : PxbarMasterWrS2LaunchedAw addr m) (wdata s0A s1A s1D : BitVec 32)
+    (wstrb s1S : BitVec 4) (mr : AxilWrRsp) (hAw : mr.awready = 1#1) (hNoB : mr.b.valid = 0#1) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := s0A, s1_awaddr := s1A, s0_wdata := wdata, s1_wdata := s1D
       , s0_wstrb := wstrb, s1_wstrb := s1S, int_awval0 := 0#1, int_awval1 := 0#1
-      , int_wval0 := 1#1, int_wval1 := 0#1, int_brdy0 := 1#1, int_brdy1 := 0#1
-      , m_rsp := { awready := 1#1, wready := mWr, b := { resp := mBr, valid := 0#1 } } })
-    PxbarMasterWrS2State.ofQ res.1 =
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 0#1, w_select_new_reg := 1#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := addr
-                        , m_axil_avalid_reg := 0#1 }
-                , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := wdata
-                        , m_axil_wstrb_reg := wstrb, m_axil_wvalid_reg := 1#1
-                        , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                        , temp_m_axil_wvalid_reg := 0#1 } } } ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 0#1, int_awrdy1 := 0#1, int_wrdy0 := 1#1, int_wrdy1 := 0#1
-      , int_bval0 := 0#1, int_bval1 := 0#1
-      , m_req := { aw := { addr := addr, valid := 1#1 }
-                 , w := { data := wdata, strb := wstrb, valid := 0#1 }, bready := 1#1 } } := by
+      , int_wval0 := 1#1, int_wval1 := 0#1, int_brdy0 := 1#1, int_brdy1 := 0#1, m_rsp := mr })
+    PxbarMasterWrS2LaunchedW wdata wstrb (PxbarMasterWrS2State.ofQ res.1) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 1#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_bval0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw = { addr := addr, valid := 1#1 } ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 1#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, wCtl, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hLa with ⟨hPtr, hSel, hHf, hWc, hG0, hGe, hGv, hAwR, hAwV, hAwA, hWR, hWVal, hWTv⟩
+  simp only at hPtr hSel hHf hWc hG0 hGe hGv hAwR hAwV hAwA hWR hWVal hWTv
+  subst hPtr hHf hWc hG0 hGe hGv hAwR hAwV hAwA hWR hWVal hWTv
+  rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  simp only at hAw hNoB; subst hAw hNoB
+  have hW := bv6_wrap_props rp
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterWrS2Idle, masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2LaunchedW, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
@@ -1290,89 +1560,35 @@ theorem leaf_mWrS2_emit_aw_latch_w (addr wdata s0A s1A s1D : BitVec 32)
     AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
     AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
   rcases bv1_cases mWr with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+    simp only [hSel, hW.2.2.2.1, hW.2.2.2.2.2.2.1, hW.2.2.2.2.2.2.2, quartz_simp,
+      bv1_zero_eq_one_f, ite_true, ite_false, and_self]
 
-theorem leaf_mWrS2_emit_w (addr wdata s0A s1A s0D s1D : BitVec 32)
-    (wstrb s0S s1S : BitVec 4) (mAw : BitVec 1) (mBr : BitVec 2) :
-    let st : PxbarMasterWrS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 0#1, w_select_new_reg := 1#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := addr
-                        , m_axil_avalid_reg := 0#1 }
-                , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := wdata
-                        , m_axil_wstrb_reg := wstrb, m_axil_wvalid_reg := 1#1
-                        , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                        , temp_m_axil_wvalid_reg := 0#1 } } }
-    let res := qPxbarMasterWrS2.stepFn st.toQ (PxbarMasterWrS2In.toQ
-      { rst := 0#1, s0_awaddr := s0A, s1_awaddr := s1A, s0_wdata := s0D, s1_wdata := s1D
-      , s0_wstrb := s0S, s1_wstrb := s1S, int_awval0 := 0#1, int_awval1 := 0#1
-      , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 1#1, int_brdy1 := 0#1
-      , m_rsp := { awready := mAw, wready := 1#1, b := { resp := mBr, valid := 0#1 } } })
-    PxbarMasterWrS2State.ofQ res.1 =
-      { st with reg := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := s0A
-                               , m_axil_avalid_reg := 0#1 }
-                       , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := s0D
-                               , m_axil_wstrb_reg := s0S, m_axil_wvalid_reg := 0#1
-                               , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                               , temp_m_axil_wvalid_reg := 0#1 } } } ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 0#1, int_awrdy1 := 0#1, int_wrdy0 := 0#1, int_wrdy1 := 0#1
-      , int_bval0 := 0#1, int_bval1 := 0#1
-      , m_req := { aw := { addr := addr, valid := 0#1 }
-                 , w := { data := wdata, strb := wstrb, valid := 1#1 }, bready := 1#1 } } := by
-  dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
-    QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
-    QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
-    PxbarMasterWrS2Out.qtype, PxbarMasterFifoS2State.qtype, CrossbarWrMasterWState.qtype,
-    Arbiter2State.qtype, PxbarMasterRegWrState.qtype, AxilAddrNPSliceState.qtype,
-    AxilWSkidSliceState.qtype, AxilWrRsp.qtype, AxilWrReqNP.qtype, AxilAddrNP.qtype,
-    AxilW.qtype, AxilB.qtype, PxbarMasterWrS2State.toQ, PxbarMasterWrS2State.ofQ,
-    PxbarMasterWrS2In.toQ, PxbarMasterWrS2Out.ofQ, PxbarMasterFifoS2State.toQ,
-    PxbarMasterFifoS2State.ofQ, CrossbarWrMasterWState.toQ, CrossbarWrMasterWState.ofQ,
-    Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
-    AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
-    AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]
-  exact ⟨rfl, rfl⟩
-
-theorem leaf_mWrS2_wait_or_ret (a0 d0 s0A s1A s0D s1D : BitVec 32)
-    (st0 s0S s1S : BitVec 4) (mr : AxilWrRsp) :
-    let st : PxbarMasterWrS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 0#1, w_select_new_reg := 1#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := a0
-                        , m_axil_avalid_reg := 0#1 }
-                , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := d0
-                        , m_axil_wstrb_reg := st0, m_axil_wvalid_reg := 0#1
-                        , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                        , temp_m_axil_wvalid_reg := 0#1 } } }
-    let res := qPxbarMasterWrS2.stepFn st.toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_emit_w (m : PxbarMasterWrS2State) (wdata : BitVec 32) (wstrb : BitVec 4)
+    (hLw : PxbarMasterWrS2LaunchedW wdata wstrb m) (s0A s1A s0D s1D : BitVec 32)
+    (s0S s1S : BitVec 4) (mr : AxilWrRsp) (hWr : mr.wready = 1#1) (hNoB : mr.b.valid = 0#1) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := s0A, s1_awaddr := s1A, s0_wdata := s0D, s1_wdata := s1D
       , s0_wstrb := s0S, s1_wstrb := s1S, int_awval0 := 0#1, int_awval1 := 0#1
       , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 1#1, int_brdy1 := 0#1, m_rsp := mr })
-    PxbarMasterWrS2State.ofQ res.1 =
-      { st with
-        fifo := { masterFifoS2Zero with
-                  fifo_wr_ptr_reg := 1#6,
-                  fifo_rd_ptr_reg := if mr.b.valid == 1#1 then 1#6 else 0#6 },
-        reg := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := s0A
-                       , m_axil_avalid_reg := 0#1 }
-               , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := s0D
-                       , m_axil_wstrb_reg := s0S, m_axil_wvalid_reg := 0#1
-                       , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                       , temp_m_axil_wvalid_reg := 0#1 } } } ∧
-    PxbarMasterWrS2Out.ofQ res.2 =
-      { int_awrdy0 := 0#1, int_awrdy1 := 0#1, int_wrdy0 := 0#1, int_wrdy1 := 0#1
-      , int_bval0 := mr.b.valid, int_bval1 := 0#1
-      , m_req := { aw := { addr := a0, valid := 0#1 }
-                 , w := { data := d0, strb := st0, valid := 0#1 }, bready := 1#1 } } := by
+    PxbarMasterWrS2Waiting (PxbarMasterWrS2State.ofQ res.1) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_bval0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w = { data := wdata, strb := wstrb, valid := 1#1 } ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 1#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨ws, wv, wn⟩, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hLw with ⟨hPtr, hSel, hHf, hWv, hWn, hG0, hGe, hGv, hAwR, hAwV, hWR, hWVal, hWD, hWS, hWTv⟩
+  simp only at hPtr hSel hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWD hWS hWTv
+  subst hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWD hWS hWTv
   rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  simp only at hWr hNoB; subst hWr hNoB
+  have hW := bv6_wrap_props rp
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2Waiting, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
@@ -1385,139 +1601,171 @@ theorem leaf_mWrS2_wait_or_ret (a0 d0 s0A s1A s0D s1D : BitVec 32)
     Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
     AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
     AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  rcases bv1_cases mWr with rfl | rfl <;> rcases bv1_cases mBv with rfl | rfl <;>
-    (simp only [quartz_simp, bv1_zero_eq_one_f, ite_true, ite_false]; exact ⟨rfl, rfl⟩)
+  rcases bv1_cases ws with rfl | rfl <;>
+    simp only [hSel, hW.2.2.2.1, hW.2.2.2.2.2.2.1, hW.2.2.2.2.2.2.2, quartz_simp,
+      bv1_zero_eq_one_f, ite_true, ite_false, and_self]
 
-theorem rd_s1_quiescent_step (a1 rd1 : BitVec 32) (rr1 : BitVec 2)
-    (mRsps : QVec AxilRdRsp 15) (sIn : AxilRdReqNP) (arrV rvV : QVec (BitVec 1) 15)
-    (hVal : sIn.ar.valid = 0#1) (hRr : sIn.rready = 1#1) :
-    let m0 := mux15Spec 0#4 mRsps dfltRdRsp
-    stepSlaveRd15Spec 0#1 mRsps (slaveRdIdle a1 rd1 rr1) sIn arrV rvV =
-      (slaveRdIdle sIn.ar.addr m0.r.data m0.r.resp,
-       { arready := 1#1, r := { data := rd1, resp := rr1, valid := 0#1 } }) := by
-  unfold stepSlaveRd15Spec slaveRdIdle
-  dsimp only
-  have hAddr := leaf_addr15Rd_step (slaveRdIdle a1 rd1 rr1).sAddr
-    { rst := 0#1, s_axil_a := { addr := a1, valid := 0#1 }
-    , m_axil_aready := mux15Spec 0#4 arrV 0#1, m_wc_ready := 1#1, m_rc_ready := 1#1 }
-    rfl (qDecodeAddr15 (.const a1)).interp.1 (qDecodeAddr15 (.const a1)).interp.2 rfl
-  have hFifo := leaf_sFifo_step slaveFifoZero
-    { rst := 0#1, wr_en := 0#1, wr_sel := 0#4, wr_dec := 0#1, rd_en := 0#1 } rfl
-  have hReg := leaf_sRegRd_step (slaveRdIdle a1 rd1 rr1).sReg
-    { rst := 0#1, s := sIn
-    , m := { arready := 0#1
-           , r := { data := (mux15Spec 0#4 mRsps dfltRdRsp).r.data
-                  , resp := (mux15Spec 0#4 mRsps dfltRdRsp).r.resp, valid := 0#1 } } } rfl
-  simp only [BitVec.zero_and, BitVec.and_zero, show (0#1 == 0#1) = true from rfl,
-    show (0#1 == 1#1) = false from rfl, Bool.false_eq_true, ite_false,
-    show BitVec.ofBool true = 1#1 from rfl, slaveRdIdle, slaveFifoZero] at hAddr hFifo hReg ⊢
-  rw [hAddr.1, hAddr.2, hFifo, hReg.1, hReg.2]
-  simp only [hVal, hRr, rSkidSliceCleanSpec, show (0#6 != 0#6) = false from rfl,
-    show (0#6 - 0#6) = 0#6 from rfl, show (0#6).extractLsb' 5 1 = 0#1 from rfl,
-    show (0#6).extractLsb' 4 1 = 0#1 from rfl, quartz_simp, bv1_zero_eq_one_f,
-    ite_true, ite_false, Bool.and_true, Bool.or_false]
-  rfl
-
-theorem wr_s1_quiescent_step (a1 d1 : BitVec 32) (st1 : BitVec 4) (br1 : BitVec 2)
-    (mRsps : QVec AxilWrRsp 15) (sIn : AxilWrReqNP) (awrV wrV bvV : QVec (BitVec 1) 15)
-    (hAw : sIn.aw.valid = 0#1) (hW : sIn.w.valid = 0#1) (hBr : sIn.bready = 1#1) :
-    let m0 := mux15Spec 0#4 mRsps dfltWrRsp
-    stepSlaveWr15Spec 0#1 mRsps (slaveWrIdle a1 d1 st1 br1) sIn awrV wrV bvV =
-      (slaveWrIdle sIn.aw.addr sIn.w.data sIn.w.strb m0.b.resp,
-       { awready := 1#1, wready := 1#1, b := { resp := br1, valid := 0#1 } }) := by
-  unfold stepSlaveWr15Spec slaveWrIdle
-  dsimp only
-  have hAddr := leaf_addr15Wr_step (slaveWrIdle a1 d1 st1 br1).sAddr
-    { rst := 0#1, s_axil_a := { addr := a1, valid := 0#1 }
-    , m_axil_aready := mux15Spec 0#4 awrV 0#1, m_wc_ready := 1#1, m_rc_ready := 1#1 }
-    rfl (qDecodeAddr15 (.const a1)).interp.1 (qDecodeAddr15 (.const a1)).interp.2 rfl
-  have hFifo := leaf_sFifo_step slaveFifoZero
-    { rst := 0#1, wr_en := 0#1, wr_sel := 0#4, wr_dec := 0#1, rd_en := 0#1 } rfl
-  have hReg := leaf_sRegWr_step (slaveWrIdle a1 d1 st1 br1).sReg
-    { rst := 0#1, s := sIn
-    , m := { awready := 0#1, wready := mux15Spec 0#4 wrV 0#1 ||| 0#1
-           , b := { resp := (mux15Spec 0#4 mRsps dfltWrRsp).b.resp, valid := 0#1 } } } rfl
-  simp only [BitVec.zero_and, BitVec.and_zero, show (0#1 == 0#1) = true from rfl,
-    show (0#1 == 1#1) = false from rfl, Bool.false_eq_true, ite_false,
-    show BitVec.ofBool true = 1#1 from rfl, slaveWrIdle, slaveFifoZero] at hAddr hFifo hReg ⊢
-  rw [hAddr.1, hAddr.2, hFifo, hReg.1, hReg.2]
-  have hWSt : wSkidSliceSpec 0#1 sIn.w (mux15Spec 0#4 wrV 0#1)
-      (slaveWrIdle a1 d1 st1 br1).sReg.w =
-      ((slaveWrIdle sIn.aw.addr sIn.w.data sIn.w.strb br1).sReg.w, 1#1,
-       { data := d1, strb := st1, valid := 0#1 }) := by
-    rcases sIn with ⟨_, ⟨wd, ws, wv⟩, _⟩; simp only at hW; subst hW
-    rcases bv1_cases (mux15Spec 0#4 wrV 0#1) with hM | hM <;>
-      simp [wSkidSliceSpec, slaveWrIdle, hM]
-  simp only [hAw, hBr, bSimpleSliceSpec, show (0#6 != 0#6) = false from rfl, Bool.false_and,
-    show (0#6 - 0#6) = 0#6 from rfl, show (0#6).extractLsb' 5 1 = 0#1 from rfl,
-    show (0#6).extractLsb' 4 1 = 0#1 from rfl, quartz_simp, bv1_zero_eq_one_f,
-    ite_true, ite_false]
-  rw [show wSkidSliceSpec 0#1 sIn.w (mux15Spec 0#4 wrV 0#1)
-        { s_axil_wready_reg := 1#1, m_axil_wdata_reg := d1, m_axil_wstrb_reg := st1
-        , m_axil_wvalid_reg := 0#1, temp_m_axil_wdata_reg := 0#32
-        , temp_m_axil_wstrb_reg := 0#4, temp_m_axil_wvalid_reg := 0#1 } =
-      ({ s_axil_wready_reg := 1#1, m_axil_wdata_reg := sIn.w.data, m_axil_wstrb_reg := sIn.w.strb
-       , m_axil_wvalid_reg := 0#1, temp_m_axil_wdata_reg := 0#32
-       , temp_m_axil_wstrb_reg := 0#4, temp_m_axil_wvalid_reg := 0#1 }, 1#1,
-       { data := d1, strb := st1, valid := 0#1 }) from hWSt]
-  rfl
-
-theorem leaf_mRdS2_done (ma s0A s1A : BitVec 32) (mr : AxilRdRsp) :
-    let st : PxbarMasterRdS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6, fifo_rd_ptr_reg := 1#6 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := ma, m_axil_avalid_reg := 0#1 } }
-    let res := qPxbarMasterRdS2.stepFn st.toQ (PxbarMasterRdS2In.toQ
-      { rst := 0#1, s0_araddr := s0A, s1_araddr := s1A
-      , int_arval0 := 0#1, int_arval1 := 0#1, int_rrdy0 := 0#1, int_rrdy1 := 0#1, m_rsp := mr })
-    (PxbarMasterRdS2Out.ofQ res.2).m_req = { ar := { addr := ma, valid := 0#1 }, rready := 0#1 } :=
-  by
-  rcases mr with ⟨mAr, ⟨mRd, mRr, mRv⟩⟩
-  dsimp only [qPxbarMasterRdS2, mkSeq, stepArbiter2, stepAddrNPSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp, QExpr.interp,
-    QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
-    QUnop.interp, QBinop.interp, PxbarMasterRdS2State.qtype, PxbarMasterRdS2In.qtype,
-    PxbarMasterRdS2Out.qtype, PxbarMasterFifoS2State.qtype, Arbiter2State.qtype,
-    AxilAddrNPSliceState.qtype, AxilRdRsp.qtype, AxilRdReqNP.qtype, AxilAddrNP.qtype, AxilR.qtype,
-    PxbarMasterRdS2State.toQ, PxbarMasterRdS2In.toQ, PxbarMasterRdS2Out.ofQ,
-    PxbarMasterFifoS2State.toQ, Arbiter2State.toQ, AxilAddrNPSliceState.toQ,
-    AxilRdRsp.toQ, AxilRdReqNP.ofQ, AxilAddrNP.ofQ, AxilR.toQ]
-  simp only [quartz_simp]; rfl
-
-theorem leaf_mWrS2_done (a0 d0 s0A s1A s0D s1D : BitVec 32)
-    (st0 s0S s1S : BitVec 4) (mr : AxilWrRsp) :
-    let st : PxbarMasterWrS2State :=
-      { fifo := { masterFifoS2Zero with fifo_wr_ptr_reg := 1#6, fifo_rd_ptr_reg := 1#6 }
-      , wCtl := { w_select_reg := 0#1, w_select_valid_reg := 0#1, w_select_new_reg := 1#1 }
-      , arb  := { arbiter2Zero with mask_reg := 2#2 }
-      , reg  := { aw := { s_axil_aready_reg := 1#1, m_axil_aaddr_reg := a0
-                        , m_axil_avalid_reg := 0#1 }
-                , w  := { s_axil_wready_reg := 1#1, m_axil_wdata_reg := d0
-                        , m_axil_wstrb_reg := st0, m_axil_wvalid_reg := 0#1
-                        , temp_m_axil_wdata_reg := 0#32, temp_m_axil_wstrb_reg := 0#4
-                        , temp_m_axil_wvalid_reg := 0#1 } } }
-    let res := qPxbarMasterWrS2.stepFn st.toQ (PxbarMasterWrS2In.toQ
+theorem leaf_mWrS2_wait_or_ret (m : PxbarMasterWrS2State) (hWt : PxbarMasterWrS2Waiting m)
+    (s0A s1A s0D s1D : BitVec 32) (s0S s1S : BitVec 4) (mr : AxilWrRsp) :
+    let res := qPxbarMasterWrS2.stepFn m.toQ (PxbarMasterWrS2In.toQ
       { rst := 0#1, s0_awaddr := s0A, s1_awaddr := s1A, s0_wdata := s0D, s1_wdata := s1D
       , s0_wstrb := s0S, s1_wstrb := s1S, int_awval0 := 0#1, int_awval1 := 0#1
-      , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 0#1, int_brdy1 := 0#1, m_rsp := mr })
-    (PxbarMasterWrS2Out.ofQ res.2).m_req =
-      { aw := { addr := a0, valid := 0#1 }
-      , w := { data := d0, strb := st0, valid := 0#1 }, bready := 0#1 } := by
+      , int_wval0 := 0#1, int_wval1 := 0#1, int_brdy0 := 1#1, int_brdy1 := 0#1, m_rsp := mr })
+    (mr.b.valid = 0#1 → PxbarMasterWrS2Waiting (PxbarMasterWrS2State.ofQ res.1)) ∧
+    (mr.b.valid = 1#1 → PxbarMasterWrS2IdleInv (PxbarMasterWrS2State.ofQ res.1)) ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_awrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy0 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_wrdy1 = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).int_bval0 = mr.b.valid ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.aw.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.w.valid = 0#1 ∧
+    (PxbarMasterWrS2Out.ofQ res.2).m_req.bready = 1#1 := by
+  rcases m with ⟨⟨wp, rp, fs, hf⟩, ⟨ws, wv, wn⟩, ⟨g0, ge, gv, mask⟩,
+    ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩⟩⟩
+  rcases hWt with ⟨hPtr, hSel, hHf, hWv, hWn, hG0, hGe, hGv, hAwR, hAwV, hWR, hWVal, hWTv⟩
+  simp only at hPtr hSel hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
+  subst hPtr hHf hWv hWn hG0 hGe hGv hAwR hAwV hWR hWVal hWTv
   rcases mr with ⟨mAw, mWr, ⟨mBr, mBv⟩⟩
+  have hW := bv6_wrap_props rp
   dsimp only [qPxbarMasterWrS2, mkSeq, stepArbiter2, stepAddrNPSlice, stepWSkidSlice,
-    masterFifoS2Zero, arbiter2Zero, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
+    PxbarMasterWrS2Waiting, PxbarMasterWrS2IdleInv, QSeqModule.stepFn, QFns.interp, QEExpr.interp,
     QExpr.interp, QExpr.bfalse, QExpr.btrue, QPath.get, QPath.upd, QPath.plug,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp, PxbarMasterWrS2State.qtype, PxbarMasterWrS2In.qtype,
     PxbarMasterWrS2Out.qtype, PxbarMasterFifoS2State.qtype, CrossbarWrMasterWState.qtype,
     Arbiter2State.qtype, PxbarMasterRegWrState.qtype, AxilAddrNPSliceState.qtype,
     AxilWSkidSliceState.qtype, AxilWrRsp.qtype, AxilWrReqNP.qtype, AxilAddrNP.qtype,
-    AxilW.qtype, AxilB.qtype, PxbarMasterWrS2State.toQ, PxbarMasterWrS2In.toQ,
-    PxbarMasterWrS2Out.ofQ, PxbarMasterFifoS2State.toQ, CrossbarWrMasterWState.toQ,
-    Arbiter2State.toQ, PxbarMasterRegWrState.toQ, AxilAddrNPSliceState.toQ,
-    AxilWSkidSliceState.toQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
-  simp only [quartz_simp]; rfl
+    AxilW.qtype, AxilB.qtype, PxbarMasterWrS2State.toQ, PxbarMasterWrS2State.ofQ,
+    PxbarMasterWrS2In.toQ, PxbarMasterWrS2Out.ofQ, PxbarMasterFifoS2State.toQ,
+    PxbarMasterFifoS2State.ofQ, CrossbarWrMasterWState.toQ, CrossbarWrMasterWState.ofQ,
+    Arbiter2State.toQ, Arbiter2State.ofQ, PxbarMasterRegWrState.toQ, PxbarMasterRegWrState.ofQ,
+    AxilAddrNPSliceState.toQ, AxilAddrNPSliceState.ofQ, AxilWSkidSliceState.toQ,
+    AxilWSkidSliceState.ofQ, AxilWrRsp.toQ, AxilWrReqNP.ofQ, AxilAddrNP.ofQ, AxilW.ofQ, AxilB.toQ]
+  rcases bv1_cases ws with rfl | rfl <;> rcases bv1_cases mWr with rfl | rfl <;>
+    rcases bv1_cases mBv with rfl | rfl <;>
+    simp only [hSel, hW.2.2.2.1, hW.2.2.2.2.2.2.1, hW.2.2.2.2.2.2.2, quartz_simp,
+      bv1_zero_eq_one_f, show (1#1 = 0#1) = False from by decide,
+      ite_true, ite_false, true_implies, false_implies, and_self]
+
+theorem rd_slave_quiescent_step (s : PxbarSlaveRdState) (hIdle : PxbarSlaveRdIdleInv s)
+    (mRsps : QVec AxilRdRsp 15) (sIn : AxilRdReqNP) (arrV rvV : QVec (BitVec 1) 15)
+    (hVal : sIn.ar.valid = 0#1) (hRr : sIn.rready = 1#1) :
+    let res := stepSlaveRd15Spec 0#1 mRsps s sIn arrV rvV
+    PxbarSlaveRdIdleInv res.1 ∧ res.2.arready = 1#1 ∧ res.2.r.valid = 0#1 := by
+  rcases s with ⟨⟨wp, rp, fs, fd, rds, rdd, rdv, hf⟩, ⟨sr, ar, ms, mav, dec, rcv⟩,
+    ⟨⟨arR, arA, arV⟩, ⟨rMr, rD, rRs, rV, rTd, rTr, rTv⟩⟩⟩
+  rcases hIdle with ⟨⟨hPtr, hRdv, hHf⟩, ⟨hSr, hAr, hMav, hRcv⟩, ⟨hArR, hArV, hRMr, hRV, hRTv⟩⟩
+  simp only at hPtr hRdv hHf hSr hAr hMav hRcv hArR hArV hRMr hRV hRTv
+  subst hPtr hRdv hHf hSr hAr hMav hRcv hArR hArV hRMr hRV hRTv
+  have hW := bv6_wrap_props wp
+  unfold stepSlaveRd15Spec; dsimp only
+  have hAddr := leaf_addr15Rd_step ⟨0#1, 0#1, ms, 0#1, dec, 0#1⟩
+    { rst := 0#1, s_axil_a := { addr := arA, valid := 0#1 }
+    , m_axil_aready := mux15Spec ms arrV 0#1, m_wc_ready := 1#1, m_rc_ready := 1#1 }
+    rfl (qDecodeAddr15 (.const arA)).interp.1 (qDecodeAddr15 (.const arA)).interp.2 rfl
+  have hFifo := leaf_sFifo_step ⟨wp, wp, fs, fd, rds, rdd, 0#1, 0#1⟩
+    { rst := 0#1, wr_en := 0#1, wr_sel := ms, wr_dec := dec, rd_en := 0#1 } rfl
+  have hReg := leaf_sRegRd_step
+    { ar := ⟨1#1, arA, 0#1⟩, r := ⟨1#1, rD, rRs, 0#1, rTd, rTr, 0#1⟩ }
+    { rst := 0#1, s := sIn
+    , m := { arready := 0#1
+           , r := { data := if rdd == 1#1 then 0#32 else (mux15Spec rds mRsps dfltRdRsp).r.data
+                  , resp := if rdd == 1#1 then 3#2 else (mux15Spec rds mRsps dfltRdRsp).r.resp
+                  , valid := 0#1 } } } rfl
+  simp only [BitVec.zero_and, BitVec.and_zero, show (0#1 == 0#1) = true from rfl,
+    show (0#1 == 1#1) = false from rfl, Bool.false_eq_true, ite_false,
+    show BitVec.ofBool true = 1#1 from rfl] at hAddr hFifo hReg ⊢
+  rw [hAddr.1, hAddr.2, hFifo, hReg.1, hReg.2]
+  simp only [PxbarSlaveRdIdleInv, PxbarSlaveFifoIdleInv, PxbarAddrRdIdleInv,
+    PxbarSlaveRegRdIdleInv, hVal, hRr, rSkidSliceCleanSpec, hW.1, hW.2.1, hW.2.2.2.2.1,
+    hW.2.2.2.2.2.1, show (0#1 == 1#1) = false from rfl, show (1#1 == 1#1) = true from rfl,
+    Bool.false_eq_true, Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
+    Bool.true_or, Bool.or_true, quartz_simp, ite_true, ite_false, and_self]
+
+theorem wr_slave_quiescent_step (s : PxbarSlaveWrState) (hIdle : PxbarSlaveWrIdleInv s)
+    (mRsps : QVec AxilWrRsp 15) (sIn : AxilWrReqNP) (awrV wrV bvV : QVec (BitVec 1) 15)
+    (hAw : sIn.aw.valid = 0#1) (hW : sIn.w.valid = 0#1) (hBr : sIn.bready = 1#1) :
+    let res := stepSlaveWr15Spec 0#1 mRsps s sIn awrV wrV bvV
+    PxbarSlaveWrIdleInv res.1 ∧ res.2.awready = 1#1 ∧ res.2.wready = 1#1 ∧
+    res.2.b.valid = 0#1 := by
+  rcases s with ⟨⟨wp, rp, fs, fd, rds, rdd, rdv, hf⟩, ⟨sr, ar, ms, mav, dec, wcv, rcv⟩,
+    ⟨ws, wd, wv⟩, ⟨⟨awR, awA, awV⟩, ⟨wR, wD, wS, wVal, wTd, wTs, wTv⟩, ⟨bMr, bRs, bV⟩⟩⟩
+  rcases hIdle with ⟨⟨hPtr, hRdv, hHf⟩, ⟨hSr, hAr, hMav, hWcv, hRcv⟩, ⟨hWd, hWv⟩,
+    ⟨hAwR, hAwV, hWR, hWVal, hWTv, hBMr, hBV⟩⟩
+  simp only at hPtr hRdv hHf hSr hAr hMav hWcv hRcv hWd hWv hAwR hAwV hWR hWVal hWTv hBMr hBV
+  subst hPtr hRdv hHf hSr hAr hMav hWcv hRcv hWd hWv hAwR hAwV hWR hWVal hWTv hBMr hBV
+  have hWr := bv6_wrap_props wp
+  unfold stepSlaveWr15Spec; dsimp only
+  have hAddr := leaf_addr15Wr_step ⟨0#1, 0#1, ms, 0#1, dec, 0#1, 0#1⟩
+    { rst := 0#1, s_axil_a := { addr := awA, valid := 0#1 }
+    , m_axil_aready := mux15Spec ms awrV 0#1, m_wc_ready := 1#1, m_rc_ready := 1#1 }
+    rfl (qDecodeAddr15 (.const awA)).interp.1 (qDecodeAddr15 (.const awA)).interp.2 rfl
+  have hFifo := leaf_sFifo_step ⟨wp, wp, fs, fd, rds, rdd, 0#1, 0#1⟩
+    { rst := 0#1, wr_en := 0#1, wr_sel := ms, wr_dec := dec, rd_en := 0#1 } rfl
+  have hReg := leaf_sRegWr_step
+    { aw := ⟨1#1, awA, 0#1⟩, w := ⟨1#1, wD, wS, 0#1, wTd, wTs, 0#1⟩, b := ⟨1#1, bRs, 0#1⟩ }
+    { rst := 0#1, s := sIn
+    , m := { awready := 0#1, wready := mux15Spec ws wrV 0#1 ||| 0#1
+           , b := { resp := if rdd == 1#1 then 3#2 else (mux15Spec rds mRsps dfltWrRsp).b.resp
+                  , valid := 0#1 } } } rfl
+  simp only [BitVec.zero_and, BitVec.and_zero, show (0#1 == 0#1) = true from rfl,
+    show (0#1 == 1#1) = false from rfl, Bool.false_eq_true, ite_false,
+    show BitVec.ofBool true = 1#1 from rfl] at hAddr hFifo hReg ⊢
+  rw [hAddr.1, hAddr.2, hFifo, hReg.1, hReg.2]
+  rcases sIn with ⟨⟨sAwA, sAwV⟩, ⟨sWd, sWs, sWv⟩, sBr⟩
+  simp only at hAw hW hBr; subst hAw hW hBr
+  generalize mux15Spec ws wrV 0#1 = mWr
+  rcases bv1_cases mWr with rfl | rfl <;>
+    simp only [PxbarSlaveWrIdleInv, PxbarSlaveFifoIdleInv, PxbarAddrWrIdleInv,
+      PxbarWrSlaveWIdleInv, PxbarSlaveRegWrIdleInv, wSkidSliceSpec, bSimpleSliceSpec,
+      hWr.1, hWr.2.1, hWr.2.2.2.2.1, hWr.2.2.2.2.2.1,
+      show (0#1 == 1#1) = false from rfl, show (1#1 == 1#1) = true from rfl,
+      Bool.false_eq_true, Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
+      Bool.and_false, Bool.or_true, Bool.or_false,
+      quartz_simp, ite_true, ite_false, and_self]
+
+/-- Quiescent read-channel step preserves `Pxbar2x15RdIdleInv` unconditionally. -/
+theorem pxbar2x15Rd_quiescent_step (st : Pxbar2x15RdState) (hIdle : Pxbar2x15RdIdleInv st)
+    (inp : Pxbar2x15RdIn) (hRst : inp.rst = 0#1)
+    (hS0Ar : inp.s0.ar.valid = 0#1) (hS0Rr : inp.s0.rready = 1#1)
+    (hS1Ar : inp.s1.ar.valid = 0#1) (hS1Rr : inp.s1.rready = 1#1) :
+    Pxbar2x15RdIdleInv (pxbar2x15RdStepCore st inp).1 := by
+  unfold pxbar2x15RdStepCore; dsimp only
+  rw [hRst]
+  refine ⟨(rd_slave_quiescent_step st.s0 hIdle.1 inp.m inp.s0 _ _ hS0Ar hS0Rr).1,
+    (rd_slave_quiescent_step st.s1 hIdle.2.1 inp.m inp.s1 _ _ hS1Ar hS1Rr).1, fun j => ?_⟩
+  rw [qvec_getD_ofFn]
+  have hS0av : st.s0.sAddr.m_axil_avalid_reg = 0#1 := hIdle.1.2.1.2.2.1
+  have hS1av : st.s1.sAddr.m_axil_avalid_reg = 0#1 := hIdle.2.1.2.1.2.2.1
+  have hS0rv : st.s0.sFifo.fifo_rd_valid_reg = 0#1 := hIdle.1.1.2.1
+  have hS1rv : st.s1.sFifo.fifo_rd_valid_reg = 0#1 := hIdle.2.1.1.2.1
+  have hM := leaf_mRdS2_idle (st.m.getD (masterRdS2Idle 0#32) j.val) (hIdle.2.2 j)
+    st.s0.sReg.ar.m_axil_aaddr_reg st.s1.sReg.ar.m_axil_aaddr_reg (inp.m.getD dfltRdRsp j.val)
+  simpa [mkMasterRdS2In, hS0av, hS1av, hS0rv, hS1rv, BitVec.zero_and] using hM.1
+
+/-- Quiescent write-channel step preserves `Pxbar2x15WrIdleInv` unconditionally. -/
+theorem pxbar2x15Wr_quiescent_step (st : Pxbar2x15WrState) (hIdle : Pxbar2x15WrIdleInv st)
+    (inp : Pxbar2x15WrIn) (hRst : inp.rst = 0#1)
+    (hS0Aw : inp.s0.aw.valid = 0#1) (hS0W : inp.s0.w.valid = 0#1) (hS0Br : inp.s0.bready = 1#1)
+    (hS1Aw : inp.s1.aw.valid = 0#1) (hS1W : inp.s1.w.valid = 0#1) (hS1Br : inp.s1.bready = 1#1) :
+    Pxbar2x15WrIdleInv (pxbar2x15WrStepCore st inp).1 := by
+  unfold pxbar2x15WrStepCore; dsimp only
+  rw [hRst]
+  refine ⟨(wr_slave_quiescent_step st.s0 hIdle.1 inp.m inp.s0 _ _ _ hS0Aw hS0W hS0Br).1,
+    (wr_slave_quiescent_step st.s1 hIdle.2.1 inp.m inp.s1 _ _ _ hS1Aw hS1W hS1Br).1, fun j => ?_⟩
+  rw [qvec_getD_ofFn]
+  have hS0av : st.s0.sAddr.m_axil_avalid_reg = 0#1 := hIdle.1.2.1.2.2.1
+  have hS1av : st.s1.sAddr.m_axil_avalid_reg = 0#1 := hIdle.2.1.2.1.2.2.1
+  have hS0wv : st.s0.sReg.w.m_axil_wvalid_reg = 0#1 := hIdle.1.2.2.2.2.2.2.1
+  have hS1wv : st.s1.sReg.w.m_axil_wvalid_reg = 0#1 := hIdle.2.1.2.2.2.2.2.2.1
+  have hS0bv : st.s0.sFifo.fifo_rd_valid_reg = 0#1 := hIdle.1.1.2.1
+  have hS1bv : st.s1.sFifo.fifo_rd_valid_reg = 0#1 := hIdle.2.1.1.2.1
+  have hM := leaf_mWrS2_idle (st.m.getD (masterWrS2Idle 0#32 0#32 0#4) j.val) (hIdle.2.2 j)
+    st.s0.sReg.aw.m_axil_aaddr_reg st.s1.sReg.aw.m_axil_aaddr_reg
+    st.s0.sReg.w.m_axil_wdata_reg st.s1.sReg.w.m_axil_wdata_reg
+    st.s0.sReg.w.m_axil_wstrb_reg st.s1.sReg.w.m_axil_wstrb_reg (inp.m.getD dfltWrRsp j.val)
+  simpa [mkMasterWrS2In, hS0av, hS1av, hS0wv, hS1wv, hS0bv, hS1bv, BitVec.zero_and] using hM.1
 
 theorem rd_stateAt_succ (s0 : Pxbar2x15RdState) (ins : Nat → Pxbar2x15RdIn) (t : Nat) :
     Pxbar2x15RdState.ofQ (qOssPxbar2x15FullRd.stateAt s0.toQ (fun i => (ins i).toQ) (t + 1)) =
@@ -1612,6 +1860,38 @@ theorem pxbar2x15WrStepCore_step (st : Pxbar2x15WrState) (inp : Pxbar2x15WrIn)
         (mkMasterWrS2In inp.rst st.s0 st.s1 (BitVec.ofNat 4 j.val)
           (inp.m.getD dfltWrRsp j.val)).toQ).2 = mOut j := fun j => (hM j).2
   simp only [hM1, hM2]
+
+/-- Multi-cycle quiescent read channel preserves `Pxbar2x15RdIdleInv` for any `N` steps. -/
+theorem pxbar2x15Rd_quiescent_stateAt (s0 : Pxbar2x15RdState) (hIdle : Pxbar2x15RdIdleInv s0)
+    (ins : Nat → Pxbar2x15RdIn) (N : Nat)
+    (hQ : ∀ t, t < N → (ins t).rst = 0#1 ∧
+      (ins t).s0.ar.valid = 0#1 ∧ (ins t).s0.rready = 1#1 ∧
+      (ins t).s1.ar.valid = 0#1 ∧ (ins t).s1.rready = 1#1) :
+    Pxbar2x15RdIdleInv (Pxbar2x15RdState.ofQ
+      (qOssPxbar2x15FullRd.stateAt s0.toQ (fun i => (ins i).toQ) N)) := by
+  induction N with
+  | zero => simpa [qseq_stateAt_zero, Pxbar2x15RdState.ofQ_toQ] using hIdle
+  | succ k ih =>
+    rw [rd_stateAt_succ]
+    have hK := hQ k (Nat.lt_succ_self k)
+    exact pxbar2x15Rd_quiescent_step _ (ih fun t ht => hQ t (Nat.lt_succ_of_lt ht)) (ins k)
+      hK.1 hK.2.1 hK.2.2.1 hK.2.2.2.1 hK.2.2.2.2
+
+/-- Multi-cycle quiescent write channel preserves `Pxbar2x15WrIdleInv` for any `N` steps. -/
+theorem pxbar2x15Wr_quiescent_stateAt (s0 : Pxbar2x15WrState) (hIdle : Pxbar2x15WrIdleInv s0)
+    (ins : Nat → Pxbar2x15WrIn) (N : Nat)
+    (hQ : ∀ t, t < N → (ins t).rst = 0#1 ∧
+      (ins t).s0.aw.valid = 0#1 ∧ (ins t).s0.w.valid = 0#1 ∧ (ins t).s0.bready = 1#1 ∧
+      (ins t).s1.aw.valid = 0#1 ∧ (ins t).s1.w.valid = 0#1 ∧ (ins t).s1.bready = 1#1) :
+    Pxbar2x15WrIdleInv (Pxbar2x15WrState.ofQ
+      (qOssPxbar2x15FullWr.stateAt s0.toQ (fun i => (ins i).toQ) N)) := by
+  induction N with
+  | zero => simpa [qseq_stateAt_zero, Pxbar2x15WrState.ofQ_toQ] using hIdle
+  | succ k ih =>
+    rw [wr_stateAt_succ]
+    have hK := hQ k (Nat.lt_succ_self k)
+    exact pxbar2x15Wr_quiescent_step _ (ih fun t ht => hQ t (Nat.lt_succ_of_lt ht)) (ins k)
+      hK.1 hK.2.1 hK.2.2.1 hK.2.2.2.1 hK.2.2.2.2.1 hK.2.2.2.2.2.1 hK.2.2.2.2.2.2
 
 end
 
