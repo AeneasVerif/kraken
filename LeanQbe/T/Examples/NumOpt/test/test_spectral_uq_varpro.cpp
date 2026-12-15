@@ -130,7 +130,9 @@ static CertifiedPoolOut solve_and_verify_l0c1(uint64_t n, uint64_t p, const doub
   if (cbytes < L0C1_HDR_WORDS * 8ULL || base_wb + 8ULL + cbytes > work1.size()) return out;
   const uint8_t *cbuf = work1.data() + base_wb + 8ULL;
   const uint64_t fl = bwen_rd_u64(cbuf, 24ULL);
-  const uint64_t cneed = l0c1_work_bytes(n, p, (fl >> 8ULL) & 255ULL, (fl >> 16ULL) & 65535ULL);
+  const uint64_t obbt_ex = ((fl & L0C1_FLAG_OBBT) != 0ULL) ? (p * 8ULL) : 0ULL;
+  const uint64_t cneed =
+      l0c1_work_bytes(n, p, (fl >> 8ULL) & 255ULL, (fl >> 16ULL) & 65535ULL) + obbt_ex;
   std::vector<uint8_t> work2(static_cast<size_t>(cneed + 64ULL), 0U);
   out.s2_ok = (bwen_l0_card_check_bytes(pbuf.data(), pbuf.size(), cbuf, cbytes,
                                         work2.data(), cneed) == 1ULL);
