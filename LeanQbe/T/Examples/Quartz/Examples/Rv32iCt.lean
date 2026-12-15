@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
@@ -51,8 +52,6 @@ open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 
 section CtAluVerification
 
-set_option maxRecDepth 262144
-
 @[expose] public section
 
 @[reducible] def cqf {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
@@ -62,7 +61,6 @@ set_option maxRecDepth 262144
 @[reducible] def cqs {var fn} {a b : QType} (e : QExpr var fn (.pair a b)) :
     QExpr var fn b :=
   (quartz| $e.2)
-
 
 def rv32iCtInTy : QType :=
   .struct "CtIn"
@@ -76,6 +74,10 @@ def rv32iCtStateTy : QType :=
 
 def rv32iCtOutTy : QType :=
   .struct "CtOut" [("secRes", .bits 4), ("pc", .bits 4), ("cycleCnt", .bits 4), ("done", .bool)]
+
+end
+
+public section
 
 def pCtInSecB : QPath := .struct "CtIn" [] "secB" .hole
   [("secA", .bits 4), ("op", .bits 4), ("opValid", .bool), ("rst", .bool), ("clk", .bool)]
@@ -189,63 +191,46 @@ def rv32iCtInv : IndInv where
 def rv32iCtQp : QSecPartition rv32iCtInTy rv32iCtStateTy rv32iCtOutTy :=
   { pubPI := fun i => i.val < 7, obsPO := fun j => j.val < 9, pubReg := fun k => k.val < 13 }
 
-end
+theorem rv32iCtAluPipe_wf : rv32iCtAluPipe.Wf :=
+  ⟨QFns.wf_of_roundtrip ctAluPipeStep (fun _ _ => rfl), fun _ h => by
+    cases h with
+    | head => exact QFns.wf_of_roundtrip ctBadX0 (fun _ _ => rfl)
+    | tail _ h => cases h⟩
 
+private noncomputable def ctShift (d : Nat) (xs : List Nat) : List Nat :=
+  xs.map fun x => if x == 0 then 0 else x + d
 
-public section
+private noncomputable def ctCoreHints : List Nat :=
+  [45] ++ z 6 ++ [48, 51] ++ z 7 ++ [55, 58] ++ z 7 ++ [62, 65] ++ z 4 ++ [69] ++ z 7
+  ++ [73, 76] ++ z 7 ++ [80, 83] ++ z 7 ++ [87, 90, 0, 69, 70, 71, 69] ++ r 72 78
+  ++ [73, 76] ++ r 79 85 ++ [80, 83, 86, 88, 87] ++ r 89 92 ++ [88, 90, 0, 69, 70, 71, 69]
+  ++ r 72 78 ++ [73, 76] ++ r 79 85 ++ [80, 83] ++ r 86 92 ++ [87, 90, 93]
+  ++ r 45 50 ++ r 55 57 ++ r 62 64 ++ [46, 49, 56, 63, 45, 48, 55, 62, 69, 45]
 
-theorem rv32iCtAluPipe_wf : rv32iCtAluPipe.Wf := by quartz_wf
+private noncomputable def ctMidTail : List Nat :=
+  z 20 ++ [97, 69, 0, 100, 95] ++ z 2 ++ [98] ++ z 2 ++ [101] ++ z 10
+  ++ [127] ++ z 5 ++ [111] ++ z 8 ++ [132] ++ z 2 ++ [111, 112, 0, 111, 112, 113, 0, 137] ++ z 2
+  ++ [140] ++ z 109 ++ [255] ++ z 3 ++ [258] ++ z 3 ++ [261] ++ z 7 ++ [268] ++ z 3 ++ [271]
+  ++ z 3 ++ [274]
 
-private def ctInvSteps : List FraigStep := [
-  fsS 386 (
-    z 15 ++ [45] ++ z 6 ++ [48,51] ++ z 7 ++ [55,58] ++ z 7 ++ [62,65] ++ z 4 ++ [69] ++ z 7
-    ++ [73,76] ++ z 7 ++ [80,83] ++ z 7 ++ [87,90,0,69,70,71,69,72,73,74,75,76]
-    ++ [77,78,73,76,79,80,81,82,83,84,85,80] ++ [83,86,88,87,89,90,91,92,88,90,0,69]
-    ++ [70,71,69,72,73,74,75,76,77,78,73,76] ++ [79,80,81,82,83,84,85,80,83,86,87,88]
-    ++ [89,90,91,92,87,90,93,45,46,47,48,49] ++ [50,55,56,57,62,63,64,46,49,56,63,45]
-    ++ [48,55,62,69,45] ++ z 20 ++ [97,69,0,100,95] ++ z 2 ++ [98] ++ z 2 ++ [101] ++ z 10
-    ++ [127] ++ z 5 ++ [111] ++ z 8 ++ [132] ++ z 2 ++ [111,112,0,111,112,113,0,137] ++ z 2
-    ++ [140] ++ z 109 ++ [255] ++ z 3 ++ [258] ++ z 3 ++ [261] ++ z 7 ++ [268] ++ z 3 ++ [271]
-    ++ z 3 ++ [274] ++ z 11 ++ [282,0,283,0,284] ++ z 5)
-  , fsO (r 251 254 ++ r 282 291)
-]
+private noncomputable def ctInvSteps : List FraigStep :=
+  [ fsS 386 (z 15 ++ ctCoreHints ++ ctMidTail ++ z 11 ++ [282, 0, 283, 0, 284] ++ z 5)
+  , fsO (r 251 254 ++ r 282 291) ]
 
-private def ctScHints0 : List Nat :=
-  z 15 ++ [77] ++ z 6 ++ [80,83] ++ z 7 ++ [87,90] ++ z 7 ++ [94,97] ++ z 4 ++ [101] ++ z 7
-  ++ [105,108] ++ z 7 ++ [112,115] ++ z 7 ++ [119,122,0,101,102,103,101,104,105,106,107,108]
-  ++ [109,110,105,108,111,112,113,114,115,116,117,112]
-  ++ [115,118,120,119,121,122,123,124,120,122,0,101]
-  ++ [102,103,101,104,105,106,107,108,109,110,105,108]
-  ++ [111,112,113,114,115,116,117,112,115,118,119,120]
-  ++ [121,122,123,124,119,122,125,77,78,79,80,81] ++ [82,87,88,89,94,95,96,78,81,88,95,77]
-  ++ [80,87,94,101,77] ++ z 20 ++ [129,101,0,132,127] ++ z 2 ++ [130] ++ z 2 ++ [133] ++ z 10
-  ++ [159] ++ z 5 ++ [143] ++ z 8 ++ [164] ++ z 2 ++ [143,144,0,143,144,145,0,169] ++ z 2
-  ++ [172] ++ z 109 ++ [287] ++ z 3 ++ [290] ++ z 3 ++ [293] ++ z 7 ++ [300] ++ z 3 ++ [303]
-  ++ z 3 ++ [306] ++ z 23
+private noncomputable def ctScHints0 : List Nat :=
+  z 15 ++ ctShift 32 (ctCoreHints ++ ctMidTail) ++ z 23
 
-private def ctScHints1 : List Nat :=
-  [329] ++ z 6 ++ [332,335] ++ z 7 ++ [339,342] ++ z 7 ++ [346,349]
-  ++ z 4 ++ [353] ++ z 7 ++ [357,360] ++ z 7 ++ [364,367] ++ z 7
-  ++ [371,374,0,353,354,355,353,356,357,358,359,360]
-  ++ [361,362,357,360,363,364,365,366,367,368,369,364]
-  ++ [367,370,372,371,373,374,375,376,372,374,0,353]
-  ++ [354,355,353,356,357,358,359,360,361,362,357,360]
-  ++ [363,364,365,366,367,368,369,364,367,370,371,372]
-  ++ [373,374,375,376,371,374,377,329,330,331,332,333]
-  ++ [334,339,340,341,346,347,348,330,333,340,347,329] ++ [332,339,346,353,329] ++ z 16
-  ++ [143,144,145,0,381,353,0,384,379] ++ z 2 ++ [382] ++ z 2 ++ [385] ++ z 10 ++ [408] ++ z 2
-  ++ [164,165,166,143,167,168,169,170,171,172,173,174]
-  ++ [164,175,176,143,144,177,143,144,145,178,169,179] ++ [180,172,181,182] ++ z 100
-  ++ [283,284,285,286,287,288,289,287,290,291,292,290]
-  ++ [293,294,295,293,296,297,298,299,300,301,302,300]
-  ++ [303,304,305,303,306,307,308,306,309,310,311,312] ++ [313,314,315,316] ++ z 47
+private noncomputable def ctScHints1 : List Nat :=
+  ctShift 284 ctCoreHints ++ z 16 ++ [143, 144, 145, 0, 381, 353, 0, 384, 379] ++ z 2 ++ [382]
+  ++ z 2 ++ [385] ++ z 10 ++ [408] ++ z 2 ++ [164, 165, 166, 143] ++ r 167 174
+  ++ [164, 175, 176, 143, 144, 177, 143, 144, 145, 178, 169, 179, 180, 172, 181, 182] ++ z 100
+  ++ r 283 289 ++ [287, 290, 291, 292, 290, 293, 294, 295, 293] ++ r 296 302
+  ++ [300, 303, 304, 305, 303, 306, 307, 308, 306] ++ r 309 316 ++ z 47
 
-private def ctScSteps : List FraigStep := [
-  fsS 793 (ctScHints0 ++ ctScHints1)
-  , fsO []
-]
+private noncomputable def ctScSteps : List FraigStep :=
+  [ fsS 793 (ctScHints0 ++ ctScHints1), fsO [] ]
 
-private def ctOpt := fastCompileQSeqToAigSeq rv32iCtAluPipe
+private noncomputable def ctOpt := fastCompileQSeqToAigSeq rv32iCtAluPipe
 private theorem ctOpt_ok : ctOpt.isSome = true := by decide +kernel
 private theorem ct_compile :
     compileWordToAigSeq (flattenQSeq rv32iCtAluPipe) = some (optGet ctOpt ctOpt_ok) :=
