@@ -74,8 +74,23 @@ def proveDecideAnd3 (g : MVarId) : MetaM Bool := do
     return true
   catch _ => s.restore; return false
 
-private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
-    (ext? : Option Name := none) : MetaM (Option MVarId) := g.withContext do
+private def tryCloseByHc (g : MVarId) (hcId : FVarId) : MetaM Bool := g.withContext do
+  let ty ← instantiateMVars (← hcId.getType)
+  let tgt ← instantiateMVars (← g.getType)
+  if ty.isConstOf ``False then
+    g.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt (.fvar hcId)); return true
+  if let some inner := ty.not? then
+    if inner.isConstOf ``True then
+      let pf := mkApp (.fvar hcId) (mkConst ``True.intro)
+      g.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pf); return true
+    if let some (_, a, b) := inner.eq? then
+      if a == b || (← withNewMCtxDepth (withDefault (isDefEq a b))) then
+        let pf := mkApp (.fvar hcId) (← mkEqRefl a)
+        g.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pf); return true
+  return false
+
+private def simpFVarOnlyId (g : MVarId) (fv : FVarId) (consts : List Name)
+    (ext? : Option Name := none) : MetaM (Option (FVarId × MVarId)) := g.withContext do
   let thms ← (Elab.Tactic.simpOnlyBuiltins ++ consts).foldlM (·.addConst ·) ({} : SimpTheorems)
   let mut allThms : Array SimpTheorems := #[thms]
   let mut sps : Simp.SimprocsArray := #[]
@@ -87,16 +102,20 @@ private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
   try
     match ← simpGoal g ctx sps (simplifyTarget := false) (fvarIdsToSimp := #[fv]) with
     | (none, _) => return none
-    | (some (_, g1), _) => return some g1
-  catch _ => return some g
+    | (some (resIds, g1), _) => return some (resIds.getD 0 fv, g1)
+  catch _ => return some (fv, g)
+
+private def simpFVarOnly (g : MVarId) (fv : FVarId) (consts : List Name)
+    (ext? : Option Name := none) : MetaM (Option MVarId) :=
+  return (← simpFVarOnlyId g fv consts ext?).map Prod.snd
 
 /-- Intro `hc`, normalize `jnz` condition with `bv_c0`, and optionally prune dead branch. -/
 def processJnzArm (pruneJnz : Bool) (arm : MVarId) : TacticM (Option MVarId) := do
   let (hcId, arm') ← arm.intro `hc
-  let some arm1 ← simpFVarOnly arm' hcId jnzSimpConsts (some `bv_c0) | return none
+  let some (hcId1, arm1) ← simpFVarOnlyId arm' hcId jnzSimpConsts (some `bv_c0) | return none
   setGoals [arm1]
   if pruneJnz then
-    if ← arm1.contradictionCore {} then setGoals []; return none
+    if ← tryCloseByHc arm1 hcId1 then setGoals []; return none
     let sPrune ← saveState
     try
       setGoals [← arm1.exfalso]

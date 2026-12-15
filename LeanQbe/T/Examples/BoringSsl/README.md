@@ -44,44 +44,47 @@ realization infrastructure.
 | [`FullMod.lean`](FullMod.lean) | Closed `378`-function `bsslTls13FullMod` (`160` crypto base + `218` C++0), `allNamesNodup`, `rodataWf`, `no_callTables`, `uses_callInd`, `has_relocs`, `roOk`, `c0pp_wf`, `c0pp_callsOk` | Closed module assembly |
 | [`Spec.lean`](Spec.lean) | Pure Lean 4 specifications & algebraic/security lemmas (`CBS`/`CBB`, transcript/HRR, record unpad/seal/open, key schedule, dead-state absorption, HRR cipher lock, DER/X.509) | Pure reference spec |
 
-### Modular FrameCalc V2.9 Proof Suite (`Proofs/`) & Facades
+### Modular FrameCalc Proof Suite (`Proofs/`) & Facades
 
-Files currently present in the tree under [`Proofs/`](Proofs/):
+All `20` modular proof files under [`Proofs/`](Proofs/) (`40,172` LOC total, `500` exported
+`public theorem`s / `1,212` total theorems, all `<= std3` via `#assert_std3`, `0` `sorry`, `0`
+C191 legacy-ratchet hits, every file `< 2,500` LOC):
 
 | File | Verified Scope (`<= std3`, `0` `sorry`, `set_option framecalc.check true`) |
 | :--- | :--- |
 | [`Proofs/Base.lean`](Proofs/Base.lean) | Lifts all `8` CryptoBase modules (`160` fns) into `wpRoInd` and `ObsSem.ct`, proves `bsslTls13FullMod_calls_ro_wf_ok`, FrameCalc memory predicates, and `bssl_spec_all_std3` |
-| [`Proofs/LibCrypto.lean`](Proofs/LibCrypto.lean) | `Func.wpRoInd` + `Func.IsCTRo` for `bssl_memcpy_u8`, `bssl_memzero_u8`, `bssl_ct_memeq`, `bssl_ct_zero_mask`, endian stores, `CBS`/`CBB` core operations |
-| [`Proofs/LibCryptoEvp.lean`](Proofs/LibCryptoEvp.lean) | `.data.rel.ro` `EVP_MD`/`EVP_AEAD`/`BIO_METHOD` getters, SHA-256/SHA-384/AEAD wrappers, `BIO_MEM`, `HKDF-Expand-Label` reject path, `SSL_TRANSCRIPT` |
-| [`Proofs/Record.lean`](Proofs/Record.lean) | `SSL_AEAD_CTX` init/cleanup, nonce derivation WP + CT, `bssl_tls_seal_record` and `bssl_tls_seal_record_cap` |
+| [`Proofs/LibCrypto.lean`](Proofs/LibCrypto.lean) | `Func.wpRoInd` + `Func.IsCTRo` for `bssl_memcpy_u8`, `bssl_memzero_u8`, `bssl_ct_memeq`, `bssl_ct_zero_mask`, endian stores, `CBS`/`CBB` core & child-framing operations |
+| [`Proofs/LibCryptoEvp.lean`](Proofs/LibCryptoEvp.lean) | `.data.rel.ro` `EVP_MD`/`EVP_AEAD`/`BIO_METHOD` getters, SHA-256/SHA-384/AEAD wrappers, `BIO_MEM`, `HKDF-Expand-Label` reject path, `SSL_TRANSCRIPT` init/update/get_hash |
+| [`Proofs/HkdfTranscript.lean`](Proofs/HkdfTranscript.lean) | Positive RFC 8446 §7.1 `bssl_tls13_hkdf_expand_label_wp` up to `255 * hlen` (`Tls13.hkdfExpandLabel`), idempotent `bssl_transcript_init_hash_wp`, and `bssl_transcript_update_for_hrr_wp` (`Spec.BufferedTranscript.updateForHrr`) |
+| [`Proofs/Record.lean`](Proofs/Record.lean) | `SSL_AEAD_CTX` init/cleanup, `rec_buffers_alias`, nonce derivation WP + CT (`IsSmoothCTAlloc`), `bssl_tls_seal_record` and `bssl_tls_seal_record_cap` (`Spec.tlsRecordSealBssl`) |
 | [`Proofs/RecordOpen.lean`](Proofs/RecordOpen.lean) | Bitwise reverse-unpadding equivalence (`Spec.tls13UnpadScanBssl` / `Tls13.tls13UnpadInnerPlaintext`), `bsslOpenOutcome` bridges, and post-AEAD WP helpers |
 | [`Proofs/RecordOpenCt.lean`](Proofs/RecordOpenCt.lean) | Headline `bssl_tls_open_record_wp` refining `Spec.tlsRecordOpenBssl{,Wire}`, reverse-unpad `IsCTRo` & `IsSmoothCT` noninterference, concrete witnesses |
-| [`Proofs/KeySchedule.lean`](Proofs/KeySchedule.lean) | Cipher validation/hash-length helpers, HKDF extract/derive-secret/expand-empty, key schedule advance |
-| [`Proofs/KeyScheduleOps.lean`](Proofs/KeyScheduleOps.lean) | Handshake/application/resumption secret derivation, `KeyUpdate` rotation cap (`<= 32`), `Finished` MAC, `bssl_tls13_fail_closed` atomic secret zeroization |
-| [`Proofs/Asymmetric.lean`](Proofs/Asymmetric.lean) | RFC 8032 Ed25519 scalar canonicality (`S < L`), 3-part SHA-512, Ed25519 verify/sign with stack zeroization, fail-closed null-CA X.509 rejection |
+| [`Proofs/KeySchedule.lean`](Proofs/KeySchedule.lean) | Cipher validation, HKDF extract/derive-secret/expand-empty, `init`/`advance` key schedule (`Spec.ksInit`/`Spec.ksAdvance`), `set_traffic_key` / `set_{read,write}_state` |
+| [`Proofs/KeyScheduleOps.lean`](Proofs/KeyScheduleOps.lean) | Handshake/application/resumption secret derivation, `KeyUpdate` rotation cap (`<= 32` inbound), `Finished` MAC, `bssl_tls13_fail_closed` atomic 19-buffer secret zeroization |
+| [`Proofs/Asymmetric.lean`](Proofs/Asymmetric.lean) | RFC 8032 Ed25519 scalar canonicality (`S < L`), 3-part SHA-512, Ed25519 verify & deterministic sign with 10-buffer stack zeroization, fail-closed null-CA X.509 rejection |
 | [`Proofs/AsymmetricDer.lean`](Proofs/AsymmetricDer.lean) | Strict canonical ASN.1 DER TLV parser (`bssl_der_get_tlv` refining `Spec.derGetTlv`) and DER AlgorithmIdentifier/INTEGER/BIT STRING/time helpers |
-| [`Proofs/AsymmetricX509.lean`](Proofs/AsymmetricX509.lean) | X.509 v3 Ed25519 cert extraction, CA/path-depth verification, subject/issuer RDN matching |
-| [`Proofs/ClientHandshake.lean`](Proofs/ClientHandshake.lean) | `.data.rel.ro` method getters, X.509 callbacks & chain verification, `CertificateVerify` sig input, `expect_flight`, dead-state absorption, `.callInd` dispatch, client step FSM |
+| [`Proofs/AsymmetricX509.lean`](Proofs/AsymmetricX509.lean) | X.509 v3 Ed25519 cert extraction, trusted-CA & `pathLenConstraint` depth verification with signature-failure zeroization, subject/issuer RDN matching |
+| [`Proofs/ClientHandshake.lean`](Proofs/ClientHandshake.lean) | `.data.rel.ro` method getters, X.509 callbacks & arbitrary-depth chain verification (`Spec.verifyEd25519CertChain`), `CertificateVerify` sig input, pre-wipe `bssl_tls13_fail_emit`, dead-state absorption, `.callInd` dispatch, client step FSM |
+| [`Proofs/ClientHandshakeSteps.lean`](Proofs/ClientHandshakeSteps.lean) | Active client TLS 1.3 transition handlers: `bssl_parse_tls13_sh_raw` (`Spec.ParsedServerHello`), `hs_sh_handle_hrr`, `hs_step_server_hello` (X25519/P-256), `hs_step_encrypted_ext`, `hs_step_cert`, `hs_step_cert_verify`, `hs_step_server_finished` |
+| [`Proofs/WireTransport.lean`](Proofs/WireTransport.lean) | Client wire helpers: `set_sni`/`set_alpn`, `bssl_tls13_process_alert`, `bssl_tls13_close_notify`, flight-boundary excess-data security (`cw_run_hs_msgs_flight_boundary_wp`), `bssl_tls13_build_client_hello_rec` |
+| [`Proofs/WireApp.lean`](Proofs/WireApp.lean) | Client record-layer handshake driver (`bssl_tls13_client_recv_record_{dead,ccs,plain,enc}`) and streaming `bssl_tls13_client_feed_bytes` |
+| [`Proofs/WireAppRecv.lean`](Proofs/WireAppRecv.lean) | Post-handshake application data, `KeyUpdate`, `NewSessionTicket` server-rejection, and `bssl_tls13_app_recv_record` refining `Spec.tls13PostHandshakeStep` |
+| [`Proofs/ServerHandshake.lean`](Proofs/ServerHandshake.lean) | Server `.data.rel.ro` method WP+CT, `bssl_tls13_server_init`, `bssl_parse_tls13_ch_{raw,ctx}` (server-pref cipher, dual X25519/P-256 key share, HRR lock) |
+| [`Proofs/ServerFlight.lean`](Proofs/ServerFlight.lean) | `bssl_emit_tls13_sh_rec`, `srv_send_hrr`, `bssl_srv_send_flight`, `srv_fin_verify_and_switch` (post-Finished resumption ordering + ephemeral wipe), `bssl_tls13_server_{fin_,}step` (`Spec.tls13ServerStep`) |
 | [`Proofs/Ct.lean`](Proofs/Ct.lean) | Static `fnIsDoitSafe` across all `378` functions, `ObsSem.ct` / `Func.IsCTRo` across core/record/method/fail-closed/Ed25519 helpers, multi-`stackalloc` `Func.IsSmoothCTAlloc` on `bssl_hs_expand_empty`, `bssl_hs_derive_secret`, `bssl_hs_hkdf_extract` |
 
 Thin compatibility facades [`ProofsCore.lean`](ProofsCore.lean),
 [`ProofsHandshake.lean`](ProofsHandshake.lean), and [`ProofsServer.lean`](ProofsServer.lean)
-re-export the modular suite above, retain `bsslTls13FullMod_ok : ModuleOkRoInd ...`, and preserve
-legacy signatures used by `Cert`, `CertNative`, and `BoringSslM3FidTest`.
-
-*Planned / parallel companion modules (not yet landed in this tree):* `Proofs/HkdfTranscript.lean`,
-`Proofs/ClientHandshakeSteps.lean`, `Proofs/WireTransport.lean`, `Proofs/WireApp.lean`,
-`Proofs/ServerHandshake.lean`, `Proofs/ServerFlight.lean`, and `CertProtocol.lean` (for full
-HKDF/transcript paths, individual client/server message-step handlers, wire transport codec, and
-protocol-level native certificate composition).
+re-export the modular suite, retain `bsslTls13FullMod_ok : ModuleOkRoInd ...`, and preserve
+compatibility signatures used by `Cert`, `CertNative`, `CertProtocol`, and `BoringSslM3FidTest`.
 
 ### Dual-Arch Native Realization & Tests
 
 | File / Directory | Role |
 | :--- | :--- |
 | [`DirectCtx.lean`](DirectCtx.lean) | Arch-free `DirectCertGen` budget (`8192` B) and target-scoped bound checker |
-| [`Cert.lean`](Cert.lean), [`CertNative.lean`](CertNative.lean) | Arch-free stratified `Env` (`0` excluded functions) and closed `QbeCallSpecRoAt` native ABI contracts (`bssl_ct_memeq`, `bssl_native_expect_flight{,_ind,_fnaddr}`, `bssl_native_hs_probe`) |
-| [`LeanQbeTest/T/BoringSslStages/`](../../../../LeanQbeTest/T/BoringSslStages/) | Sharded x86-64 (`X64S0..X64S17`) and AArch64 (`Arm64S0..Arm64S17`) compilation & `.data.rel.ro` relocation realization shards |
+| [`Cert.lean`](Cert.lean), [`CertNative.lean`](CertNative.lean), [`CertProtocol.lean`](CertProtocol.lean) | Arch-free target-scoped stratified `Env` (`0` excluded functions) and closed `QbeCallSpecRoAt` native ABI contracts (`bssl_ct_memeq`, `bssl_memzero_u8`, `bssl_ct_zero_mask`, `rec_build_nonce`, `ks_valid_cipher`, `bssl_hs_hkdf_extract`, `bssl_tls_{seal,open}_record` error paths, `bssl_native_expect_flight{,_ind,_fnaddr}`, `bssl_native_hs_probe`) |
+| [`LeanQbeTest/T/BoringSslStages/`](../../../../LeanQbeTest/T/BoringSslStages/) | Decoupled immutable crypto shards (`S0..S8d`) + TLS 1.3 tail shards (`S9..S17`, `25` x86-64 + `25` AArch64 shards total) with `.data.rel.ro` relocation parity |
 | [`LeanQbeTest/T/BoringSslM3FidTest.lean`](../../../../LeanQbeTest/T/BoringSslM3FidTest.lean) | 4-way differential parity (`FlatInterpRo`, `FastInterp.RB64`, `PrintC` ASan+UBSan, `PrintCpp` sparse & native-mem ASan+UBSan), C11/C++17 ABI oracle, `#assert_std3` |
 | [`LeanQbeTest/T/BoringSslM3FidX64Test.lean`](../../../../LeanQbeTest/T/BoringSslM3FidX64Test.lean), [`LeanQbeTest/T/BoringSslM3FidArm64Test.lean`](../../../../LeanQbeTest/T/BoringSslM3FidArm64Test.lean) | Closed x86-64 and AArch64 `byteSemRoRel` ELF64 realization tests |
 
@@ -114,10 +117,10 @@ protocol-level native certificate composition).
   - **Stack-Allocating CT (`Func.IsSmoothCTAlloc`):** Proved for multi-`stackalloc` HKDF/key
     schedule helpers (`bssl_hs_expand_empty`, `bssl_hs_derive_secret`, `bssl_hs_hkdf_extract`).
 - **Dual-Arch Native Realization (`x86-64` & `AArch64`):**
-  - Lowers `bsslTls13NativeMod` with real 8-byte `.data.rel.ro` function-pointer relocations
-    (`R_X86_64_64` / `R_AARCH64_ABS64`, `0` call-table workarounds) to `byteSemRoRel` certificates
-    on the native entrypoints in `Cert` and `CertNative` (`BoringSslM3FidX64Test`,
-    `BoringSslM3FidArm64Test`).
+  - Lowers `bsslTls13NativeMod` (`25` x86-64 + `25` AArch64 shards) with real 8-byte
+    `.data.rel.ro` function-pointer relocations (`R_X86_64_64` / `R_AARCH64_ABS64`, `0` call-table
+    workarounds) to `byteSemRoRel` certificates across `Cert`, `CertNative`, and `CertProtocol`
+    (`BoringSslM3FidX64Test`, `BoringSslM3FidArm64Test`).
 
 ## 4. Explicit Scope & Known Limitations
 
@@ -155,12 +158,13 @@ All active deviations and gaps are tracked 1:1 in
 python3 test/boringssl/check_upstream_abi.py --strict-no-tracked-gaps
 python3 scripts/check_boringssl_fidelity.py --verify-upstream
 
-# 2. Build closed module, modular FrameCalc V2.9 proofs, and compatibility facades
-bash scripts/build_bounded.sh --stop-beam -j 2 -m 16G -t 420 -- --wfail \
+# 2. Build closed module, all 20 modular FrameCalc proofs, and compatibility facades
+bash scripts/build_bounded.sh --stop-beam -j 4 -m 24G -t 600 -- --wfail \
   LeanQbe.T.Examples.BoringSsl.FullMod \
   LeanQbe.T.Examples.BoringSsl.Proofs.Base \
   LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto \
   LeanQbe.T.Examples.BoringSsl.Proofs.LibCryptoEvp \
+  LeanQbe.T.Examples.BoringSsl.Proofs.HkdfTranscript \
   LeanQbe.T.Examples.BoringSsl.Proofs.Record \
   LeanQbe.T.Examples.BoringSsl.Proofs.RecordOpen \
   LeanQbe.T.Examples.BoringSsl.Proofs.RecordOpenCt \
@@ -170,10 +174,19 @@ bash scripts/build_bounded.sh --stop-beam -j 2 -m 16G -t 420 -- --wfail \
   LeanQbe.T.Examples.BoringSsl.Proofs.AsymmetricDer \
   LeanQbe.T.Examples.BoringSsl.Proofs.AsymmetricX509 \
   LeanQbe.T.Examples.BoringSsl.Proofs.ClientHandshake \
+  LeanQbe.T.Examples.BoringSsl.Proofs.ClientHandshakeSteps \
+  LeanQbe.T.Examples.BoringSsl.Proofs.WireTransport \
+  LeanQbe.T.Examples.BoringSsl.Proofs.WireApp \
+  LeanQbe.T.Examples.BoringSsl.Proofs.WireAppRecv \
+  LeanQbe.T.Examples.BoringSsl.Proofs.ServerHandshake \
+  LeanQbe.T.Examples.BoringSsl.Proofs.ServerFlight \
   LeanQbe.T.Examples.BoringSsl.Proofs.Ct \
   LeanQbe.T.Examples.BoringSsl.ProofsCore \
   LeanQbe.T.Examples.BoringSsl.ProofsHandshake \
-  LeanQbe.T.Examples.BoringSsl.ProofsServer
+  LeanQbe.T.Examples.BoringSsl.ProofsServer \
+  LeanQbe.T.Examples.BoringSsl.Cert \
+  LeanQbe.T.Examples.BoringSsl.CertNative \
+  LeanQbe.T.Examples.BoringSsl.CertProtocol
 
 # 3. Build 4-way differential parity & dual-arch native ELF64 realization tests
 bash scripts/build_bounded.sh --stop-beam -j 2 -m 16G -t 600 -- --wfail \

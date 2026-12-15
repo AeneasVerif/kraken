@@ -1492,8 +1492,8 @@ private theorem hs_aead_cleanup_call {Γ : Env}
 local macro "zhs " hZ:ident "," p:ident "," off:term "," n:term "," setFn:ident ","
     setThm:ident : grind =>
   `(grind| (
-    fcall! hs_memzero_call $hZ $p $off $n (fun s => $setFn s (c0ArrZero $n)) (by decide)
-      (fun s => by have h := $setThm s (c0ArrZero $n); rwa [c0ArrToBytes_c0ArrZero] at h)
+    fcall! (hs_memzero_call $hZ $p $off $n (fun s => $setFn s (c0ArrZero $n)) (by decide)
+      (fun s => by have h := $setThm s (c0ArrZero $n); rwa [c0ArrToBytes_c0ArrZero] at h))
     fsteps))
 
 /-- `bssl_hs_zero_all` zeroes every scalar, cleans both AEAD contexts, and wipes every byte array
