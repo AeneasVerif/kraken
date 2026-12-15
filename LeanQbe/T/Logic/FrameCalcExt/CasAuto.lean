@@ -193,8 +193,9 @@ theorem wp_call_oom_ptr {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) cleanup (cont p.1)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
-  exact hr
+  fbranch h0 hne
+  · exact hr.1 h0
+  · exact hr.2 hne
 
 /-- Dependent variant of `wp_call_oom_ptr` where `cleanup` may reference `p`. -/
 theorem wp_call_oom_ptr_dep {Γ : Env} {fn : String} {as rs : List Ty}
@@ -211,8 +212,9 @@ theorem wp_call_oom_ptr_dep {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) (cleanup p.1) (cont p.1)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
-  exact ⟨fun h0 => h0 ▸ hr.1 h0, hr.2⟩
+  fbranch h0 hne
+  · exact h0 ▸ hr.1 h0
+  · exact hr.2 hne
 
 /-- Pure CPS combinator for nullable-pointer fallible C0 calls testing `p != 0ULL`:
 `p = alloc(...); if (p != 0ULL) { cont(p) } else { cleanup }`. -/
@@ -230,8 +232,9 @@ theorem wp_call_oom_ptr_ne {Γ : Env} {fn : String} {as rs : List Ty}
                 args := (Arg.var p.1, Arg.imm 0#64, ()) } fun p1 =>
           .jnz (Arg.var p1.1) (cont p.1) cleanup) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' hr => ?_, fun _ _ _ _ h => h⟩
-  wp_unfold
-  exact ⟨hr.2, hr.1⟩
+  fbranch hne h0
+  · exact hr.2 hne
+  · exact hr.1 h0
 
 /-- Specialized nullable-pointer fallible C0 call returning immediately on null:
 `p = alloc(...); if (p == 0ULL) return failArgs; cont(p)`. -/
@@ -501,15 +504,9 @@ theorem wp_while_idx_ult {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
   refine wp_while_idx n Inv hentry ?_
   intro J i st ml hle hInv _ _ hnoWrap hih
   dsimp only [Blocks.get]
-  wp_unfold
-  constructor
-  · intro hltB
-    have hlt : i.toNat < n.toNat := (bv_ult_true_iff i n).mp hltB
-    exact hstep J i st ml hlt (hnoWrap hlt) hInv (fun st' ml' h' => hih st' ml' hlt h')
-  · intro hgeB
-    have hge : n.toNat ≤ i.toNat := (bv_ult_false_iff i n).mp hgeB
-    have heqNat : i.toNat = n.toNat := Nat.le_antisymm hle hge
-    have heq : i = n := BitVec.eq_of_toNat_eq heqNat
+  fbranch hlt hge
+  · exact hstep J i st ml hlt (hnoWrap hlt) hInv (fun st' ml' h' => hih st' ml' hlt h')
+  · have heq : i = n := BitVec.eq_of_toNat_eq (Nat.le_antisymm hle hge)
     subst heq
     exact hexit J st ml hInv
 
@@ -635,12 +632,9 @@ theorem unaryAlias_from_core {S α : Type _} (rep : AliasRep S α)
   cases mode with
   | disj =>
     dsimp only [UnaryAliasPre] at hpre
-    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m := by
-      framecalc using hpre
-    have hrx : rep.Reads st x vx m := by
-      have h1 : (rep.At st x vx ⋆ (rep.Slot st res ⋆ R)) m := by
-        framecalc using hpre
-      exact rep.at_to_reads h1
+    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m := by fperm hpre
+    have hrx : rep.Reads st x vx m :=
+      rep.at_to_reads (by fperm hpre : (rep.At st x vx ⋆ (rep.Slot st res ⋆ R)) m)
     exact hcore (rep.At st x vx ⋆ R) hslot hrx
   | inplace =>
     rcases hpre with ⟨rfl, hm⟩
@@ -685,45 +679,37 @@ theorem binAlias_from_core {S α : Type _} (rep : AliasRep S α)
   cases mode with
   | disj =>
     dsimp only [BinAliasPre] at hpre
-    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ rep.At st y vy ⋆ R)) m := by
-      framecalc using hpre
-    have hrx : rep.Reads st x vx m := by
-      have h1 : (rep.At st x vx ⋆ (rep.Slot st res ⋆ rep.At st y vy ⋆ R)) m := by
-        framecalc using hpre
-      exact rep.at_to_reads h1
-    have hry : rep.Reads st y vy m := by
-      have h1 : (rep.At st y vy ⋆ (rep.Slot st res ⋆ rep.At st x vx ⋆ R)) m := by
-        framecalc using hpre
-      exact rep.at_to_reads h1
+    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ rep.At st y vy ⋆ R)) m := by fperm hpre
+    have hrx : rep.Reads st x vx m :=
+      rep.at_to_reads (by fperm hpre : (rep.At st x vx ⋆ (rep.Slot st res ⋆ rep.At st y vy ⋆ R)) m)
+    have hry : rep.Reads st y vy m :=
+      rep.at_to_reads (by fperm hpre : (rep.At st y vy ⋆ (rep.Slot st res ⋆ rep.At st x vx ⋆ R)) m)
     exact hcore (rep.At st x vx ⋆ rep.At st y vy ⋆ R) hslot hrx hry
   | inplace_l =>
     rcases hpre with ⟨rfl, hm⟩
-    have hslot : (rep.Slot st res ⋆ (rep.At st y vy ⋆ R)) m := by
-      have hm' : (rep.At st res vx ⋆ (rep.At st y vy ⋆ R)) m := by
-        framecalc using hm
-      exact sep_mono (fun _ hx => rep.at_to_slot hx) hm'
+    have hslot : (rep.Slot st res ⋆ (rep.At st y vy ⋆ R)) m :=
+      sep_mono (fun _ hx => rep.at_to_slot hx)
+        (by fperm hm : (rep.At st res vx ⋆ (rep.At st y vy ⋆ R)) m)
     have hrx : rep.Reads st res vx m :=
-      rep.at_to_reads (by framecalc using hm : (rep.At st res vx ⋆ _) m)
+      rep.at_to_reads (by fperm hm : (rep.At st res vx ⋆ (rep.At st y vy ⋆ R)) m)
     have hry : rep.Reads st y vy m :=
-      rep.at_to_reads (by framecalc using hm : (rep.At st y vy ⋆ _) m)
+      rep.at_to_reads (by fperm hm : (rep.At st y vy ⋆ (rep.At st res vx ⋆ R)) m)
     exact hcore (rep.At st y vy ⋆ R) hslot hrx hry
   | inplace_r =>
     rcases hpre with ⟨rfl, hm⟩
-    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m := by
-      have hm' : (rep.At st res vy ⋆ (rep.At st x vx ⋆ R)) m := by
-        framecalc using hm
-      exact sep_mono (fun _ hx => rep.at_to_slot hx) hm'
+    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m :=
+      sep_mono (fun _ hx => rep.at_to_slot hx)
+        (by fperm hm : (rep.At st res vy ⋆ (rep.At st x vx ⋆ R)) m)
     have hrx : rep.Reads st x vx m :=
-      rep.at_to_reads (by framecalc using hm : (rep.At st x vx ⋆ _) m)
+      rep.at_to_reads (by fperm hm : (rep.At st x vx ⋆ (rep.At st res vy ⋆ R)) m)
     have hry : rep.Reads st res vy m :=
-      rep.at_to_reads (by framecalc using hm : (rep.At st res vy ⋆ _) m)
+      rep.at_to_reads (by fperm hm : (rep.At st res vy ⋆ (rep.At st x vx ⋆ R)) m)
     exact hcore (rep.At st x vx ⋆ R) hslot hrx hry
   | eq_args =>
     rcases hpre with ⟨rfl, rfl, hm⟩
-    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m := by
-      framecalc using hm
+    have hslot : (rep.Slot st res ⋆ (rep.At st x vx ⋆ R)) m := by fperm hm
     have hrx : rep.Reads st x vx m :=
-      rep.at_to_reads (by framecalc using hm : (rep.At st x vx ⋆ _) m)
+      rep.at_to_reads (by fperm hm : (rep.At st x vx ⋆ (rep.Slot st res ⋆ R)) m)
     exact hcore (rep.At st x vx ⋆ R) hslot hrx hrx
   | inplace_both =>
     rcases hpre with ⟨rfl, rfl, rfl, hm⟩
