@@ -26,3 +26,11 @@ movl $-1, -16(%rsp)
 movl $3, %r9d
 cmpxchgl %r9d, -16(%rsp)    # mem = 3; ZF = 1
 movl -16(%rsp), %r10d
+
+# 32-bit failure, register destination: eax takes the destination, which
+# clears the upper half of rax; the destination is not written, so its
+# upper half stays.
+movq $-1, %r11
+movq $-2, %rax
+movl $7, %r12d
+cmpxchgl %r12d, %r11d       # rax = 0xffffffff, r11 = -1, ZF = 0
