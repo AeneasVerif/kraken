@@ -258,12 +258,28 @@ private def setExplicitPrefix : Nat → Expr → Expr
   | n + 1, .forallE nm ty body _ => .forallE nm ty (setExplicitPrefix n body) .default
   | _, e => e
 
+private def snapshotLcnfState : CoreM (
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    (List Lean.Compiler.LCNF.AuxDeclCacheKey ×
+      PersistentHashMap Lean.Compiler.LCNF.AuxDeclCacheKey Name)) := do
+  let env ← getEnv
+  return (Lean.Compiler.LCNF.baseExt.getState env,
+    Lean.Compiler.LCNF.monoExt.getState env,
+    Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.getState env)
+
 private def addStructDef (name : Name) (type value : Expr) (forceExpose : Bool) : CoreM Unit := do
   let decl := .defnDecl {
     name, levelParams := [], type, value, hints := .regular 0, safety := .safe
   }
   addDecl decl (forceExpose := forceExpose)
-  compileDecl decl
+  withOptions (Elab.async.set · false) do
+    let (baseBefore, monoBefore, auxBefore) ← snapshotLcnfState
+    compileDecl decl
+    modifyEnv fun env =>
+      let env := Lean.Compiler.LCNF.baseExt.setState env baseBefore
+      let env := Lean.Compiler.LCNF.monoExt.setState env monoBefore
+      Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.setState env auxBefore
   enableRealizationsForConst name
 
 private def addStructThm (name : Name) (type value : Expr) : CoreM Unit := do
