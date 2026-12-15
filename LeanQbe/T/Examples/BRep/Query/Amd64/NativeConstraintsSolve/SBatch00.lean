@@ -12,10 +12,11 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Bounds
 
 /-!
-# `BqSolve` SysV x86-64 Cert Shard `Seg00` (`[0..8)`, `8` fns)
+# `BqSolve` SysV x86-64 Cert Batch `SBatch00` (`00..02`, `[0..10)`, `10` fns)
 -/
 
 set_option autoImplicit false
@@ -24,10 +25,20 @@ namespace LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve
+open scoped LeanQbe.T
 
-open scoped LeanQbe.T in
 seg_cert! cert00 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice0
-  (hints := hints0) (ext := ext0) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (hints := live) (ext := ext0) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
   (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert01 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice1
+  (hints := live) (ext := ext1) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert02 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice2
+  (hints := live) (ext := ext2) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve

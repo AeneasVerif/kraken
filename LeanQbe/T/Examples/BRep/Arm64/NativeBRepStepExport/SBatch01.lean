@@ -12,10 +12,11 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Bounds
 
 /-!
-# `BRepStepExport` AAPCS64 Arm64 Cert Shard `Seg02` (`[16..23)`, `7` fns)
+# `BRepStepExport` AAPCS64 Arm64 Cert Batch `SBatch01` (`02..04`, `[16..29)`, `13` fns)
 -/
 
 set_option autoImplicit false
@@ -24,10 +25,19 @@ namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.BRep.Build.StepExport
+open scoped LeanQbe.T
 
-open scoped LeanQbe.T in
 seg_cert! cert02 armTarget armLayout armLegalTarget armLabelClean fnSlice2
-  (hints := hints2) (ext := ext2) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (hints := live) (ext := ext2) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert03 armTarget armLayout armLegalTarget armLabelClean fnSlice3
+  (hints := live) (ext := ext3) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert04 armTarget armLayout armLegalTarget armLabelClean fnSlice4
+  (hints := live) (ext := ext4) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
   (pruneExt := true)
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport
