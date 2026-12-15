@@ -27,62 +27,87 @@ satisfies `(Q, X)`. -/
 @[expose] public def PEvalInf (m : LcModule) (shared : Bool) : PEnv :=
   fun fn args Q X => ∃ fuel out, PEval fuel m fn args shared = some out ∧ OutcomeOk Q X out
 
+private theorem drop_length_lt {α : Type} {xs : List α} {rem : Nat}
+    (hrem : rem ≠ 0) (hlt : ¬ xs.length < rem) (hne : xs.length ≠ rem) :
+    (xs.drop rem).length < xs.length := by
+  rw [List.length_drop]
+  have hpos : 0 < rem := Nat.pos_of_ne_zero hrem
+  have hlt2 : rem < xs.length := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) hne.symm
+  exact Nat.sub_lt (Nat.lt_trans hpos hlt2) hpos
+
+private theorem PApply_non_clo {Δ : PEnv} {fn : PVal} {args : List PVal} {K : PPost} {X : PXPost}
+    (h : ∀ f a fx, fn ≠ .clo f a fx) : PApply Δ fn args K X = X panicBadClosure := by
+  rw [PApply]; exact h
+
+private theorem PEvalApply_non_clo {c : String → List PVal → Option POutcome}
+    {fn : PVal} {args : List PVal} (h : ∀ f a fx, fn ≠ .clo f a fx) :
+    PEvalApply c fn args = some (.panic panicBadClosure) := by
+  rw [PEvalApply]; exact h
+
 private theorem PEvalApply_of_PApply {m : LcModule} {shared : Bool} {K : PPost} {X : PXPost}
     (fn : PVal) (args : List PVal) (h : PApply (PEvalInf m shared) fn args K X) :
     ∃ f out, PEvalApply (PEvalCallAt m shared f) fn args = some out ∧ OutcomeOk K X out := by
-  cases fn with
-  | clo g arity fixed =>
-    unfold PApply at h
-    by_cases hemp : args.isEmpty = true
-    · rw [ite_eq_left hemp] at h
-      exact ⟨0, .ret (.clo g arity fixed), by unfold PEvalApply; rw [ite_eq_left hemp], h⟩
-    · rw [ite_eq_right hemp] at h
-      by_cases hrem : arity - fixed.length = 0
-      · rw [dite_eq_left hrem] at h
-        refine ⟨0, .panic panicBadClosure, ?_, h⟩
-        unfold PEvalApply; rw [ite_eq_right hemp, dite_eq_left hrem]
-      · rw [dite_eq_right hrem] at h
-        by_cases hlt : args.length < arity - fixed.length
-        · rw [dite_eq_left hlt] at h
-          refine ⟨0, .ret (.clo g arity (fixed ++ args)), ?_, h⟩
-          unfold PEvalApply; rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_left hlt]
-        · rw [dite_eq_right hlt] at h
-          by_cases heq : args.length = arity - fixed.length
-          · rw [dite_eq_left heq] at h
-            rcases h with ⟨P, E, ⟨f, out, hev, hok⟩, hP, hE⟩
-            refine ⟨f, out, ?_, OutcomeOk_mono hP hE hok⟩
-            unfold PEvalApply
-            rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_left heq]
-            exact hev
-          · rw [dite_eq_right heq] at h
-            rcases h with ⟨P, E, ⟨f1, out1, hev1, hok1⟩, hP, hE⟩
-            cases out1 with
-            | panic c =>
-              refine ⟨f1, .panic c, ?_, hE c hok1⟩
-              unfold PEvalApply
-              rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_right heq,
-                PEvalCallAt_eq_PEval, hev1]
-            | ret r =>
-              obtain ⟨f2, out2, hev2, hok2⟩ :=
-                PEvalApply_of_PApply r (args.drop (arity - fixed.length)) (hP r hok1)
-              refine ⟨Nat.max f1 f2, out2, ?_, hok2⟩
-              unfold PEvalApply
-              rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_right heq]
-              have h1' : PEvalCallAt m shared (Nat.max f1 f2) g
-                  (fixed ++ args.take (arity - fixed.length)) = some (.ret r) := by
-                rw [PEvalCallAt_eq_PEval]; exact PEval_fuel_mono (Nat.le_max_left f1 f2) hev1
-              rw [h1']
-              exact PEvalApply_mono (fun fn' args' out' hc =>
-                PEvalCallAt_mono (Nat.le_max_right f1 f2) fn' args' hc)
-                r (args.drop (arity - fixed.length)) hev2
-  | erased | bits _ _ | nat _ | int _ | ctor _ _ _ | str _ | arr _ | barr _ =>
-    unfold PApply at h
-    exact ⟨0, .panic panicBadClosure, by unfold PEvalApply; rfl, h⟩
-termination_by args.length
-decreasing_by simp only [List.length_drop]; omega
+  suffices hgo : ∀ (n : Nat) (fn : PVal) (args : List PVal), args.length = n →
+      PApply (PEvalInf m shared) fn args K X →
+      ∃ f out, PEvalApply (PEvalCallAt m shared f) fn args = some out ∧ OutcomeOk K X out from
+    hgo args.length fn args rfl h
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro fn args hlen h
+    by_cases hclo : ∃ g arity fixed, fn = .clo g arity fixed
+    · rcases hclo with ⟨g, arity, fixed, rfl⟩
+      rw [PApply] at h; dsimp only at h
+      by_cases hemp : args.isEmpty = true
+      · rw [ite_eq_left hemp] at h
+        exact ⟨0, .ret (.clo g arity fixed),
+          by rw [PEvalApply]; dsimp only; rw [ite_eq_left hemp], h⟩
+      · rw [ite_eq_right hemp] at h
+        by_cases hrem : arity - fixed.length = 0
+        · rw [dite_eq_left hrem] at h
+          refine ⟨0, .panic panicBadClosure, ?_, h⟩
+          rw [PEvalApply]; dsimp only; rw [ite_eq_right hemp, dite_eq_left hrem]
+        · rw [dite_eq_right hrem] at h
+          by_cases hlt : args.length < arity - fixed.length
+          · rw [dite_eq_left hlt] at h
+            refine ⟨0, .ret (.clo g arity (fixed ++ args)), ?_, h⟩
+            rw [PEvalApply]; dsimp only
+            rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_left hlt]
+          · rw [dite_eq_right hlt] at h
+            by_cases heq : args.length = arity - fixed.length
+            · rw [dite_eq_left heq] at h
+              rcases h with ⟨P, E, ⟨f, out, hev, hok⟩, hP, hE⟩
+              refine ⟨f, out, ?_, OutcomeOk_mono hP hE hok⟩
+              rw [PEvalApply]; dsimp only
+              rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_left heq]
+              exact hev
+            · rw [dite_eq_right heq] at h
+              rcases h with ⟨P, E, ⟨f1, out1, hev1, hok1⟩, hP, hE⟩
+              cases out1 with
+              | panic c =>
+                refine ⟨f1, .panic c, ?_, hE c hok1⟩
+                rw [PEvalApply]; dsimp only
+                rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_right heq,
+                  PEvalCallAt_eq_PEval, hev1]
+              | ret r =>
+                obtain ⟨f2, out2, hev2, hok2⟩ := ih (args.drop (arity - fixed.length)).length
+                  (hlen ▸ drop_length_lt hrem hlt heq) r _ rfl (hP r hok1)
+                refine ⟨Nat.max f1 f2, out2, ?_, hok2⟩
+                rw [PEvalApply]; dsimp only
+                rw [ite_eq_right hemp, dite_eq_right hrem, dite_eq_right hlt, dite_eq_right heq]
+                have h1' : PEvalCallAt m shared (Nat.max f1 f2) g
+                    (fixed ++ args.take (arity - fixed.length)) = some (.ret r) :=
+                  PEval_fuel_mono (Nat.le_max_left f1 f2) hev1
+                rw [h1']
+                exact PEvalApply_mono (fun fn' args' out' hc =>
+                  PEvalCallAt_mono (Nat.le_max_right f1 f2) fn' args' hc)
+                  r (args.drop (arity - fixed.length)) hev2
+    · have hnc : ∀ g a fx, fn ≠ .clo g a fx := fun g a fx he => hclo ⟨g, a, fx, he⟩
+      rw [PApply_non_clo hnc] at h
+      exact ⟨0, .panic panicBadClosure, PEvalApply_non_clo hnc, h⟩
 
 /-- Join-point termination invariant for `PWp (PEvalInf ...)` → `∃ fuel, PEval ...`. -/
-@[expose] public def JPEvalTerm (m : LcModule) (shared : Bool) (Q : PPost) (X : PXPost)
+public def JPEvalTerm (m : LcModule) (shared : Bool) (Q : PPost) (X : PXPost)
     (J : PJEnv) (jps : List PJEntry) : Prop :=
   ∀ j vs, J j vs →
     ∃ ps body ρ0 outer,
@@ -92,191 +117,131 @@ decreasing_by simp only [List.length_drop]; omega
         PEvalCode f m shared ((j, ps, body, ρ0) :: outer) (ρ0.bindAll ps vs) body = some out ∧
         OutcomeOk Q X out
 
-local macro "opt_split " r:ident " ← " h:ident " : " e:term " at " hyp:ident " => "
-    body:tacticSeq : tactic =>
-  `(tactic| (cases $h:ident : $e with
-    | none => rw [$h:ident] at $hyp:ident; cases $hyp:ident
-    | some $r:ident => rw [$h:ident] at $hyp:ident; dsimp only at $hyp:ident; ($body:tacticSeq)))
-
-local macro "opt_split2 " r1:ident ", " r2:ident " ← " h1:ident ", " h2:ident " : "
-    e1:term ", " e2:term " at " hyp:ident " => " body:tacticSeq : tactic =>
-  `(tactic| (cases $h1:ident : $e1 with
-    | none => rw [$h1:ident] at $hyp:ident; cases $hyp:ident
-    | some $r1:ident => cases $h2:ident : $e2 with
-      | none => rw [$h1:ident, $h2:ident] at $hyp:ident; cases $hyp:ident
-      | some $r2:ident =>
-        rw [$h1:ident, $h2:ident] at $hyp:ident; dsimp only at $hyp:ident; ($body:tacticSeq)))
-
-private theorem PWp_let_terminates_go (m : LcModule) (shared : Bool)
-    (x : Nat) (ty : LcTy) (v : LcVal) (kcode : LcCode) (jps : List PJEntry) (J : PJEnv)
-    (ρ : PValEnv) (Q : PPost) (X : PXPost)
-    (ihk : ∀ ρ', PWp (modArityOf m) (PEvalInf m shared) J ρ' Q X kcode →
-      ∃ f out, PEvalCode (f + 1) m shared jps ρ' kcode = some out ∧ OutcomeOk Q X out)
-    (hwp : PVal.wp (modArityOf m) (PEvalInf m shared) ρ ty v
-      (fun r => PWp (modArityOf m) (PEvalInf m shared) J (ρ.set x r) Q X kcode) X) :
-    ∃ f out, PEvalCode (f + 1) m shared jps ρ (.let_ x ty v kcode) = some out ∧
-      OutcomeOk Q X out := by
+private theorem PVal_terminates_PEvalVal {m : LcModule} {shared : Bool}
+    {ρ : PValEnv} {ty : LcTy} {v : LcVal} {K : PPost} {X : PXPost}
+    (hwp : PVal.wp (modArityOf m) (PEvalInf m shared) ρ ty v K X) :
+    ∃ f out, PEvalVal m shared (PEvalCallAt m shared f) ρ ty v = some out ∧
+      OutcomeOk K X out := by
   cases v with
-  | lit l => cases l <;> exact ihk (ρ.set x _) hwp
-  | erased => exact ihk (ρ.set x .erased) hwp
+  | lit l => cases l <;> exact ⟨0, .ret _, rfl, hwp⟩
+  | erased => exact ⟨0, .ret .erased, rfl, hwp⟩
   | ap f as =>
     dsimp only [PVal.wp] at hwp
     cases hf : ρ f with
-    | none => rw [hf] at hwp; cases hwp
+    | none => rw [hf] at hwp; exact False.elim hwp
     | some fn =>
-      rw [hf] at hwp
       cases has : ρ.evalArgs as with
-      | none => rw [has] at hwp; cases hwp
+      | none => rw [hf, has] at hwp; exact False.elim hwp
       | some vs =>
-        rw [has] at hwp; dsimp only at hwp
+        rw [hf, has] at hwp
         obtain ⟨f1, o1, hap, hok1⟩ := PEvalApply_of_PApply fn vs hwp
-        cases o1 with
-        | panic c =>
-          refine ⟨f1, .panic c, ?_, hok1⟩
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]; rw [hf, has]; dsimp only
-          rw [hap]
-        | ret r =>
-          obtain ⟨f2, out2, hev2, hok2⟩ := ihk (ρ.set x r) hok1
-          refine ⟨Nat.max f1 f2, out2, ?_, hok2⟩
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]; rw [hf, has]; dsimp only
-          have hap' := PEvalApply_mono (fun fn' args' out' hc =>
-            PEvalCallAt_mono (Nat.le_max_left f1 f2) fn' args' hc) fn vs hap
-          rw [hap']; exact PEvalCode_fuel_mono (Nat.succ_le_succ (Nat.le_max_right f1 f2)) hev2
+        exact ⟨f1, o1, by dsimp only [PEvalVal]; rw [hf, has]; exact hap, hok1⟩
   | ctor ci as =>
     dsimp only [PVal.wp] at hwp
     cases has : ρ.evalArgs as with
-    | none => rw [has] at hwp; cases hwp
+    | none => rw [has] at hwp; exact False.elim hwp
     | some vs =>
       rw [has] at hwp; dsimp only at hwp
       cases hmk : PVal.mkCtor ty ci vs with
-      | none => rw [hmk] at hwp; cases hwp
+      | none => rw [hmk] at hwp; exact False.elim hwp
       | some r =>
-        rw [hmk] at hwp; dsimp only at hwp
-        obtain ⟨f, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-        refine ⟨f, out, ?_, hok⟩
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [has]; simp only [Option.bind_some, hmk, Option.map_some]; exact hev
+        rw [hmk] at hwp
+        exact ⟨0, .ret r, by
+          dsimp only [PEvalVal]; rw [has]; dsimp only [Option.bind]; rw [hmk]; rfl, hwp⟩
   | oproj i y =>
     dsimp only [PVal.wp] at hwp
-    opt_split r ← hp : (ρ y).bind (·.getObj? i) at hwp =>
-      obtain ⟨f, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-      exact ⟨f, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hp]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hp : (ρ y).bind (·.getObj? i) with
+    | none => rw [hp] at hwp; exact False.elim hwp
+    | some r => rw [hp] at hwp; exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hp]; rfl, hwp⟩
   | uproj i y =>
     dsimp only [PVal.wp] at hwp
-    opt_split r ← hp : (ρ y).bind (·.getUsize? i) at hwp =>
-      obtain ⟨f, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-      exact ⟨f, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hp]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hp : (ρ y).bind (·.getUsize? i) with
+    | none => rw [hp] at hwp; exact False.elim hwp
+    | some r => rw [hp] at hwp; exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hp]; rfl, hwp⟩
   | sproj n off y =>
     dsimp only [PVal.wp] at hwp
-    opt_split r ← hp : (ρ y).bind (·.getScalar? n off ty) at hwp =>
-      obtain ⟨f, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-      exact ⟨f, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hp]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hp : (ρ y).bind (·.getScalar? n off ty) with
+    | none => rw [hp] at hwp; exact False.elim hwp
+    | some r => rw [hp] at hwp; exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hp]; rfl, hwp⟩
   | fap f as =>
     dsimp only [PVal.wp] at hwp
     cases has : ρ.evalArgs as with
-    | none => rw [has] at hwp; cases hwp
+    | none => rw [has] at hwp; exact False.elim hwp
     | some vs =>
       rw [has] at hwp; dsimp only at hwp
       by_cases hoob : (f == "outOfBounds._redArg") = true
       · rw [ite_eq_left hoob] at hwp
         rcases vs with _ | ⟨dv, _ | _⟩
-        · cases hwp
-        · obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x dv) hwp
-          refine ⟨f1, out, ?_, hok⟩
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-          rw [has]; simp only [Option.bind_some, ite_eq_left hoob]
-          rw [← PEvalCode_succ_eq]; exact hev
-        · cases hwp
+        · exact False.elim hwp
+        · refine ⟨0, .ret dv, ?_, hwp⟩
+          dsimp only [PEvalVal]; rw [has]; dsimp only [Option.bind]; rw [ite_eq_left hoob]
+        · exact False.elim hwp
       · rw [ite_eq_right hoob] at hwp
         by_cases hp : pIsPrimName f = true
         · rw [ite_eq_left hp] at hwp
           cases hpr : primP f vs with
-          | none => rw [hpr] at hwp; cases hwp
+          | none => rw [hpr] at hwp; exact False.elim hwp
           | some r =>
-            rw [hpr] at hwp; dsimp only at hwp
-            obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-            refine ⟨f1, out, ?_, hok⟩
-            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-            rw [has]; simp only [Option.bind_some, ite_eq_right hoob, ite_eq_left hp, hpr,
-              Option.map_some]; exact hev
+            rw [hpr] at hwp
+            refine ⟨0, .ret r, ?_, hwp⟩
+            dsimp only [PEvalVal]; rw [has]; dsimp only [Option.bind]
+            rw [ite_eq_right hoob, ite_eq_left hp, hpr]; rfl
         · rw [ite_eq_right hp] at hwp
           rcases hwp with ⟨P, E, ⟨f1, o1, hev1, hok1⟩, hP, hE⟩
-          cases o1 with
-          | panic c =>
-            refine ⟨f1, .panic c, ?_, hE c hok1⟩
-            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-            simp only [has, Option.bind_some, ite_eq_right hoob, ite_eq_right hp]
-            rw [PEvalCallAt_eq_PEval, hev1]
-          | ret r =>
-            obtain ⟨f2, out2, hev2, hok2⟩ := ihk (ρ.set x r) (hP r hok1)
-            refine ⟨Nat.max f1 f2, out2, ?_, hok2⟩
-            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-            simp only [has, Option.bind_some, ite_eq_right hoob, ite_eq_right hp]
-            have h1' : PEvalCallAt m shared (Nat.max f1 f2) f vs = some (.ret r) := by
-              rw [PEvalCallAt_eq_PEval]; exact PEval_fuel_mono (Nat.le_max_left f1 f2) hev1
-            rw [h1']; exact PEvalCode_fuel_mono (Nat.succ_le_succ (Nat.le_max_right f1 f2)) hev2
+          refine ⟨f1, o1, ?_, OutcomeOk_mono hP hE hok1⟩
+          dsimp only [PEvalVal]; rw [has]; dsimp only [Option.bind]
+          rw [ite_eq_right hoob, ite_eq_right hp]; exact hev1
   | pap f as =>
     dsimp only [PVal.wp] at hwp
     cases ha : modArityOf m f with
-    | none => rw [ha] at hwp; cases hwp
+    | none => rw [ha] at hwp; exact False.elim hwp
     | some a =>
-      rw [ha] at hwp
       cases has : ρ.evalArgs as with
-      | none => rw [has] at hwp; cases hwp
+      | none => rw [ha, has] at hwp; exact False.elim hwp
       | some vs =>
-        rw [has] at hwp; dsimp only at hwp
+        rw [ha, has] at hwp; dsimp only at hwp
         by_cases hlt : vs.length < a
         · rw [ite_eq_left hlt] at hwp
-          obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x (.clo f a vs)) hwp
-          refine ⟨f1, out, ?_, hok⟩
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-          rw [ha, has]; dsimp only; rw [ite_eq_left hlt]; exact hev
-        · rw [ite_eq_right hlt] at hwp; cases hwp
+          refine ⟨0, .ret (.clo f a vs), ?_, hwp⟩
+          dsimp only [PEvalVal]; rw [ha, has]; dsimp only; rw [ite_eq_left hlt]
+        · rw [ite_eq_right hlt] at hwp; exact False.elim hwp
   | reset _ y =>
     dsimp only [PVal.wp] at hwp
-    opt_split _v ← hy : ρ y at hwp =>
-      obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x .erased) hwp
-      exact ⟨f1, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hy]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hy : ρ y with
+    | none => rw [hy] at hwp; exact False.elim hwp
+    | some _ =>
+      rw [hy] at hwp
+      exact ⟨0, .ret .erased, by dsimp only [PEvalVal]; rw [hy]; rfl, hwp⟩
   | reuse y ci _ as =>
     dsimp only [PVal.wp] at hwp
-    opt_split2 _v, vs ← hy, has : ρ y, ρ.evalArgs as at hwp =>
-      opt_split r ← hmk : PVal.mkCtor ty ci vs at hwp =>
-        obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-        refine ⟨f1, out, ?_, hok⟩
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hy, has]; dsimp only; rw [hmk]; simp only [Option.map_some]; exact hev
+    cases hy : ρ y with
+    | none => rw [hy] at hwp; exact False.elim hwp
+    | some _ =>
+      cases has : ρ.evalArgs as with
+      | none => rw [hy, has] at hwp; exact False.elim hwp
+      | some vs =>
+        rw [hy, has] at hwp; dsimp only at hwp
+        cases hmk : PVal.mkCtor ty ci vs with
+        | none => rw [hmk] at hwp; exact False.elim hwp
+        | some r =>
+          rw [hmk] at hwp
+          exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hy, has]; dsimp only; rw [hmk]; rfl, hwp⟩
   | box t y =>
     dsimp only [PVal.wp] at hwp
-    opt_split r ← hb : (ρ y).bind (PVal.box t) at hwp =>
-      obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-      exact ⟨f1, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hb]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hb : (ρ y).bind (PVal.box t) with
+    | none => rw [hb] at hwp; exact False.elim hwp
+    | some r => rw [hb] at hwp; exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hb]; rfl, hwp⟩
   | unbox y =>
     dsimp only [PVal.wp] at hwp
-    opt_split r ← hu : (ρ y).bind (PVal.unbox ty) at hwp =>
-      obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x r) hwp
-      exact ⟨f1, out, (by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hu]; simp only [Option.map_some]; exact hev), hok⟩
+    cases hu : (ρ y).bind (PVal.unbox ty) with
+    | none => rw [hu] at hwp; exact False.elim hwp
+    | some r => rw [hu] at hwp; exact ⟨0, .ret r, by dsimp only [PEvalVal]; rw [hu]; rfl, hwp⟩
   | isShared y =>
     dsimp only [PVal.wp] at hwp
     cases hy : ρ y with
     | none => rw [hy] at hwp; cases hwp.1
     | some _ =>
-      rw [hy] at hwp
-      obtain ⟨f1, out, hev, hok⟩ := ihk (ρ.set x (PVal.bool shared)) (hwp.2 shared)
-      exact ⟨f1, out, by
-        rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-        rw [hy]; simp only [Option.map_some]; exact hev, hok⟩
+      exact ⟨0, .ret (PVal.bool shared), by dsimp only [PEvalVal]; rw [hy]; rfl, hwp.2 shared⟩
 
 mutual
 private theorem PWp_terminates_go (m : LcModule) (shared : Bool) :
@@ -284,9 +249,19 @@ private theorem PWp_terminates_go (m : LcModule) (shared : Bool) :
       JPEvalTerm m shared Q X J jps →
       PWp (modArityOf m) (PEvalInf m shared) J ρ Q X c →
       ∃ f out, PEvalCode (f + 1) m shared jps ρ c = some out ∧ OutcomeOk Q X out
-  | .let_ x ty v kcode, jps, J, ρ, Q, X, hJ, hwp =>
-    PWp_let_terminates_go m shared x ty v kcode jps J ρ Q X
-      (fun ρ' h => PWp_terminates_go m shared kcode jps J ρ' Q X hJ h) hwp
+  | .let_ x ty v kcode, jps, J, ρ, Q, X, hJ, hwp => by
+    obtain ⟨f1, o1, hv1, hok1⟩ := PVal_terminates_PEvalVal hwp
+    cases o1 with
+    | panic c =>
+      exact ⟨f1, .panic c, by rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [hv1], hok1⟩
+    | ret r =>
+      obtain ⟨f2, out2, hev2, hok2⟩ :=
+        PWp_terminates_go m shared kcode jps J (ρ.set x r) Q X hJ hok1
+      refine ⟨Nat.max f1 f2, out2, ?_, hok2⟩
+      rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]
+      rw [PEvalVal_mono (fun fn args out' hc =>
+        PEvalCallAt_mono (Nat.le_max_left f1 f2) fn args hc) hv1]
+      exact PEvalCode_fuel_mono (Nat.succ_le_succ (Nat.le_max_right f1 f2)) hev2
   | .jp j ps body kcode, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
     let Jj : List PVal → Prop := fun vs =>
@@ -298,11 +273,10 @@ private theorem PWp_terminates_go (m : LcModule) (shared : Bool) :
       intro j' vs hmem
       by_cases heq : j' = j
       · subst heq
-        simp only [PJEnv.set, ↓reduceIte] at hmem
+        dsimp only [PJEnv.set] at hmem; rw [ite_eq_left rfl] at hmem
         refine ⟨ps, body, ρ, jps, ?_, hmem.1, hmem.2⟩
-        simp
-      · simp only [PJEnv.set] at hmem
-        rw [ite_eq_right heq] at hmem
+        rw [List.dropWhile_cons, bne_self_eq_false, ite_eq_right Bool.false_ne_true]
+      · dsimp only [PJEnv.set] at hmem; rw [ite_eq_right heq] at hmem
         obtain ⟨ps', body', ρ0', outer, hdw, hlen, hf⟩ := hJ j' vs hmem
         have hne : (j, ps, body, ρ).1 ≠ j' := fun h => heq h.symm
         rw [← dropWhile_ne_cons (·.1) (j, ps, body, ρ) hne jps] at hdw
@@ -315,66 +289,104 @@ private theorem PWp_terminates_go (m : LcModule) (shared : Bool) :
         PWp_terminates_go m shared body ((j, ps, body, ρ) :: jps) (J.set j Jj)
           (ρ.bindAll ps as) Q X hJ' hbody
       exact ⟨has, f + 1, out, hev, hok⟩
-    obtain ⟨f, out, hev, hok⟩ := PWp_terminates_go m shared kcode ((j, ps, body, ρ) :: jps)
-      (J.set j Jj) ρ Q X hJ' (hwp Jj hcl)
-    exact ⟨f, out, hev, hok⟩
+    exact PWp_terminates_go m shared kcode ((j, ps, body, ρ) :: jps) (J.set j Jj) ρ Q X hJ'
+      (hwp Jj hcl)
   | .jmp j as, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split vs ← has : ρ.evalArgs as at hwp =>
+    cases has : ρ.evalArgs as with
+    | none => rw [has] at hwp; exact False.elim hwp
+    | some vs =>
+      rw [has] at hwp
       obtain ⟨ps, body, ρ0, outer, hdw, hlen, f, out, hev, hok⟩ := hJ j vs hwp
       refine ⟨f, out, ?_, hok⟩
       rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]
-      rw [hdw, has]; simp only [hlen, beq_self_eq_true, ↓reduceIte]; exact hev
+      rw [hdw, has]; dsimp only; rw [ite_eq_left (beq_iff_eq.mpr hlen)]; exact hev
   | .cases x alts, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split tag ← ht : (ρ x).bind PVal.tag? at hwp =>
+    cases ht : (ρ x).bind PVal.tag? with
+    | none => rw [ht] at hwp; exact False.elim hwp
+    | some tag =>
+      rw [ht] at hwp
       obtain ⟨f, out, hev, hok⟩ := PWpCtorAlts_terminates_go m shared tag alts jps J ρ Q X
         (fun f' => PEvalDfltAlts m shared (PEvalCallAt m shared f') (PEvalCode f' m shared)
           jps ρ alts)
         hJ (fun hd => PWpDfltAlts_terminates_go m shared alts jps J ρ Q X hJ hd) hwp
       exact ⟨f, out, by rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [ht]; exact hev, hok⟩
-  | .ret a, jps, J, ρ, Q, X, _, hwp => by
+  | .ret a, _, _, ρ, _, _, _, hwp => by
     dsimp only [PWp] at hwp
-    opt_split v ← ha : ρ.evalArg a at hwp =>
+    cases ha : ρ.evalArg a with
+    | none => rw [ha] at hwp; exact False.elim hwp
+    | some v =>
+      rw [ha] at hwp
       exact ⟨0, .ret v, by rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [ha]; rfl, hwp⟩
   | .unreach, _, _, _, _, _, _, hwp => ⟨0, .panic panicUnreachable, rfl, hwp⟩
   | .oset x i y kcode, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ.evalArg y at hwp =>
-      opt_split xv' ← hs : xv.setObj i yv at hwp =>
-        obtain ⟨f, out, hev, hok⟩ :=
-          PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
-        exact ⟨f, out, by
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [hx, hy]; simp only [hs]; exact hev,
-          hok⟩
+    cases hx : ρ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy : ρ.evalArg y with
+      | none => rw [hx, hy] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy] at hwp; dsimp only at hwp
+        cases hs : xv.setObj i yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp
+          obtain ⟨f, out, hev, hok⟩ :=
+            PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
+          exact ⟨f, out, by
+            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]
+            rw [hx, hy]; dsimp only; rw [hs]; exact hev,
+            hok⟩
   | .uset x i y kcode, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ y at hwp =>
-      opt_split xv' ← hs : xv.setUsize i yv at hwp =>
-        obtain ⟨f, out, hev, hok⟩ :=
-          PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
-        exact ⟨f, out, by
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [hx, hy]; simp only [hs]; exact hev,
-          hok⟩
+    cases hx : ρ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy : ρ y with
+      | none => rw [hx, hy] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy] at hwp; dsimp only at hwp
+        cases hs : xv.setUsize i yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp
+          obtain ⟨f, out, hev, hok⟩ :=
+            PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
+          exact ⟨f, out, by
+            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]
+            rw [hx, hy]; dsimp only; rw [hs]; exact hev,
+            hok⟩
   | .sset x n off y ty kcode, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ y at hwp =>
-      opt_split xv' ← hs : xv.setScalar n off ty yv at hwp =>
-        obtain ⟨f, out, hev, hok⟩ :=
-          PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
-        exact ⟨f, out, by
-          rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [hx, hy]; simp only [hs]; exact hev,
-          hok⟩
+    cases hx : ρ x with
+    | none => rw [hx] at hwp; exact False.elim hwp
+    | some xv =>
+      cases hy : ρ y with
+      | none => rw [hx, hy] at hwp; exact False.elim hwp
+      | some yv =>
+        rw [hx, hy] at hwp; dsimp only at hwp
+        cases hs : xv.setScalar n off ty yv with
+        | none => rw [hs] at hwp; exact False.elim hwp
+        | some xv' =>
+          rw [hs] at hwp
+          obtain ⟨f, out, hev, hok⟩ :=
+            PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
+          exact ⟨f, out, by
+            rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]
+            rw [hx, hy]; dsimp only; rw [hs]; exact hev,
+            hok⟩
   | .setTag x cidx kcode, jps, J, ρ, Q, X, hJ, hwp => by
     dsimp only [PWp] at hwp
-    opt_split xv' ← hs : (ρ x).bind (·.setTag cidx) at hwp =>
-      obtain ⟨f, out, hev, hok⟩ :=
-        PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
+    cases hs : (ρ x).bind (·.setTag cidx) with
+    | none => rw [hs] at hwp; exact False.elim hwp
+    | some xv' =>
+      rw [hs] at hwp
+      obtain ⟨f, out, hev, hok⟩ := PWp_terminates_go m shared kcode jps J (ρ.set x xv') Q X hJ hwp
       exact ⟨f, out, by rw [PEvalCode_succ_eq]; dsimp only [PEvalStep]; rw [hs]; exact hev, hok⟩
-  | .inc _ _ _ kcode, jps, J, ρ, Q, X, hJ, hwp =>
-    PWp_terminates_go m shared kcode jps J ρ Q X hJ hwp
-  | .dec _ _ _ kcode, jps, J, ρ, Q, X, hJ, hwp =>
-    PWp_terminates_go m shared kcode jps J ρ Q X hJ hwp
+  | .inc _ _ _ kcode, jps, J, ρ, Q, X, hJ, hwp
+  | .dec _ _ _ kcode, jps, J, ρ, Q, X, hJ, hwp
   | .del _ kcode, jps, J, ρ, Q, X, hJ, hwp =>
     PWp_terminates_go m shared kcode jps J ρ Q X hJ hwp
 
@@ -395,17 +407,14 @@ private theorem PWpCtorAlts_terminates_go (m : LcModule) (shared : Bool) (tag : 
     by_cases hci : ci = tag
     · rw [ite_eq_left hci] at hwp
       obtain ⟨f, out, hev, hok⟩ := PWp_terminates_go m shared b jps J ρ Q X hJ hwp
-      refine ⟨f, out, ?_, hok⟩
-      dsimp only [PEvalCtorAlts]
-      rw [ite_eq_left (beq_iff_eq.mpr hci)]
-      exact hev
+      exact ⟨f, out, by
+        dsimp only [PEvalCtorAlts]; rw [ite_eq_left (beq_iff_eq.mpr hci)]; exact hev,
+        hok⟩
     · rw [ite_eq_right hci] at hwp
       obtain ⟨f, out, hev, hok⟩ :=
         PWpCtorAlts_terminates_go m shared tag rest jps J ρ Q X dfltAt hJ hd hwp
-      refine ⟨f, out, ?_, hok⟩
-      dsimp only [PEvalCtorAlts]
-      rw [ite_eq_right (mt beq_iff_eq.mp hci)]
-      exact hev
+      exact ⟨f, out, by
+        dsimp only [PEvalCtorAlts]; rw [ite_eq_right (mt beq_iff_eq.mp hci)]; exact hev, hok⟩
   | (.dflt, _) :: rest, jps, J, ρ, Q, X, _, dfltAt, hJ, hd, hwp =>
     PWpCtorAlts_terminates_go m shared tag rest jps J ρ Q X dfltAt hJ hd hwp
 
@@ -420,9 +429,9 @@ private theorem PWpDfltAlts_terminates_go (m : LcModule) (shared : Bool) :
   | [], _, _, _, _, _, _, hwp => False.elim hwp
   | (.dflt, b) :: _, jps, J, ρ, Q, X, hJ, hwp => by
     obtain ⟨f, out, hev, hok⟩ := PWp_terminates_go m shared b jps J ρ Q X hJ hwp
-    refine ⟨f, out, fun f' hle => ?_, hok⟩
-    exact PEvalStep_mono (fun fn args out' hc => PEvalCallAt_mono hle fn args hc)
-      (fun jps' ρ' b' out' hj => PEvalCode_fuel_mono hle hj) b jps ρ hev
+    exact ⟨f, out, fun f' hle =>
+      PEvalStep_mono (fun fn args out' hc => PEvalCallAt_mono hle fn args hc)
+        (fun jps' ρ' b' out' hj => PEvalCode_fuel_mono hle hj) b jps ρ hev, hok⟩
   | (.ctor _ _, _) :: rest, jps, J, ρ, Q, X, hJ, hwp =>
     PWpDfltAlts_terminates_go m shared rest jps J ρ Q X hJ hwp
 end
@@ -440,10 +449,7 @@ public theorem PWp_terminates_PEval {m : LcModule} {d : LcDecl} (hd : d ∈ m.de
   obtain ⟨f, out, hev, hok⟩ := PWp_terminates_go m shared d.body [] PJEnv.empty
     (PValEnv.empty.bindAll d.params args) Q X (fun _ _ hf => False.elim hf) hwp
   refine ⟨f + 1, out, ?_, hok⟩
-  dsimp only [PEval]
-  rw [hfind]; dsimp only
-  rw [ite_eq_left (beq_iff_eq.mpr hlen)]
-  exact hev
+  dsimp only [PEval]; rw [hfind]; dsimp only; rw [ite_eq_left (beq_iff_eq.mpr hlen)]; exact hev
 
 /-! ## 2. Completeness of `PEval` wrt `PWp` (`noIsShared` Fragment) and `PWp ⇔ PEval` -/
 
@@ -487,186 +493,159 @@ private theorem PApply_of_PEvalApply {m : LcModule} {shared : Bool} {f : Nat}
     {K : PPost} {X : PXPost} (fn : PVal) (args : List PVal) {out : POutcome}
     (hev : PEvalApply (PEvalCallAt m shared f) fn args = some out) (hok : OutcomeOk K X out) :
     PApply (PEvalInf m shared) fn args K X := by
-  cases fn with
-  | clo g arity fixed =>
-    unfold PEvalApply at hev
-    unfold PApply
-    by_cases hemp : args.isEmpty = true
-    · rw [ite_eq_left hemp] at hev ⊢; cases hev; exact hok
-    · rw [ite_eq_right hemp] at hev ⊢
-      by_cases hrem : arity - fixed.length = 0
-      · rw [dite_eq_left hrem] at hev ⊢; cases hev; exact hok
-      · rw [dite_eq_right hrem] at hev ⊢
-        by_cases hlt : args.length < arity - fixed.length
-        · rw [dite_eq_left hlt] at hev ⊢; cases hev; exact hok
-        · rw [dite_eq_right hlt] at hev ⊢
-          by_cases heq : args.length = arity - fixed.length
-          · rw [dite_eq_left heq] at hev ⊢
-            cases out with
-            | ret r =>
-              refine ⟨fun y => y = r, fun _ => False,
-                ⟨f, .ret r, ?_, rfl⟩, fun y hy => by subst hy; exact hok, fun _ hf => False.elim hf⟩
-              rw [← PEvalCallAt_eq_PEval]; exact hev
-            | panic c =>
-              refine ⟨fun _ => False, fun z => z = c, ⟨f, .panic c, ?_, rfl⟩,
-                fun _ hf => False.elim hf, fun z hz => by subst hz; exact hok⟩
-              rw [← PEvalCallAt_eq_PEval]; exact hev
-          · rw [dite_eq_right heq] at hev ⊢
-            cases hres : PEvalCallAt m shared f g (fixed ++ args.take (arity - fixed.length)) with
-            | none => rw [hres] at hev; cases hev
-            | some o1 =>
-              rw [hres] at hev
-              rw [PEvalCallAt_eq_PEval] at hres
-              cases o1 with
-              | panic c =>
-                cases hev
-                exact ⟨fun _ => False, fun z => z = c, ⟨f, .panic c, hres, rfl⟩,
-                  fun _ hf => False.elim hf, fun _ hz => by subst hz; exact hok⟩
+  suffices hgo : ∀ (n : Nat) (fn : PVal) (args : List PVal) {out : POutcome}, args.length = n →
+      PEvalApply (PEvalCallAt m shared f) fn args = some out → OutcomeOk K X out →
+      PApply (PEvalInf m shared) fn args K X from
+    hgo args.length fn args rfl hev hok
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro fn args out hlen hev hok
+    by_cases hclo : ∃ g arity fixed, fn = .clo g arity fixed
+    · rcases hclo with ⟨g, arity, fixed, rfl⟩
+      rw [PEvalApply] at hev; rw [PApply]; dsimp only at hev ⊢
+      by_cases hemp : args.isEmpty = true
+      · rw [ite_eq_left hemp] at hev ⊢; cases hev; exact hok
+      · rw [ite_eq_right hemp] at hev ⊢
+        by_cases hrem : arity - fixed.length = 0
+        · rw [dite_eq_left hrem] at hev ⊢; cases hev; exact hok
+        · rw [dite_eq_right hrem] at hev ⊢
+          by_cases hlt : args.length < arity - fixed.length
+          · rw [dite_eq_left hlt] at hev ⊢; cases hev; exact hok
+          · rw [dite_eq_right hlt] at hev ⊢
+            by_cases heq : args.length = arity - fixed.length
+            · rw [dite_eq_left heq] at hev ⊢
+              cases out with
               | ret r =>
-                exact ⟨fun y => y = r, fun _ => False, ⟨f, .ret r, hres, rfl⟩,
-                  fun y hy => by rw [hy]; exact PApply_of_PEvalApply r _ hev hok,
-                  fun _ hf => False.elim hf⟩
-  | erased | bits _ _ | nat _ | int _ | ctor _ _ _ | str _ | arr _ | barr _ =>
-    unfold PEvalApply at hev; unfold PApply; cases hev; exact hok
-termination_by args.length
-decreasing_by
-  simp only [List.length_drop]
-  omega
+                exact ⟨fun y => y = r, fun _ => False, ⟨f, .ret r, hev, rfl⟩,
+                  fun _ hy => hy ▸ hok, fun _ hf => False.elim hf⟩
+              | panic c =>
+                exact ⟨fun _ => False, fun z => z = c, ⟨f, .panic c, hev, rfl⟩,
+                  fun _ hf => False.elim hf, fun _ hz => hz ▸ hok⟩
+            · rw [dite_eq_right heq] at hev ⊢
+              cases hres : PEvalCallAt m shared f g (fixed ++ args.take (arity - fixed.length)) with
+              | none => rw [hres] at hev; cases hev
+              | some o1 =>
+                rw [hres] at hev
+                cases o1 with
+                | panic c =>
+                  cases hev
+                  exact ⟨fun _ => False, fun z => z = c, ⟨f, .panic c, hres, rfl⟩,
+                    fun _ hf => False.elim hf, fun _ hz => hz ▸ hok⟩
+                | ret r =>
+                  exact ⟨fun y => y = r, fun _ => False, ⟨f, .ret r, hres, rfl⟩,
+                    fun _ hy => hy ▸ ih (args.drop (arity - fixed.length)).length
+                      (hlen ▸ drop_length_lt hrem hlt heq) r _ rfl hev hok,
+                    fun _ hf => False.elim hf⟩
+    · have hnc : ∀ g a fx, fn ≠ .clo g a fx := fun g a fx he => hclo ⟨g, a, fx, he⟩
+      rw [PEvalApply_non_clo hnc] at hev; rw [PApply_non_clo hnc]
+      cases hev; exact hok
 
-private theorem peval_ret_opt {opt : Option PVal} {k : PVal → Option POutcome} {out : POutcome}
-    (h : (match opt.map POutcome.ret with
-      | some (POutcome.ret r) => k r | other => other) = some out) :
-    ∃ r, opt = some r ∧ k r = some out := by
-  cases opt with | none => cases h | some r => exact ⟨r, rfl, h⟩
-
-private theorem PEval_let_complete_go (m : LcModule) (shared : Bool) (k : Nat)
-    (x : Nat) (ty : LcTy) (v : LcVal) (kcode : LcCode) (jps : List PJEntry) (J : PJEnv)
-    (ρ : PValEnv) (Q : PPost) (X : PXPost)
-    (hnv : noIsSharedVal v = true)
-    (ihk : ∀ ρ' out', PEvalCode (k + 1) m shared jps ρ' kcode = some out' →
-      OutcomeOk Q X out' → PWp (modArityOf m) (PEvalInf m shared) J ρ' Q X kcode)
-    (out : POutcome) (hev : PEvalCode (k + 1) m shared jps ρ (.let_ x ty v kcode) = some out)
-    (hok : OutcomeOk Q X out) :
-    PVal.wp (modArityOf m) (PEvalInf m shared) ρ ty v
-      (fun r => PWp (modArityOf m) (PEvalInf m shared) J (ρ.set x r) Q X kcode) X := by
-  rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev
+private theorem PEvalVal_complete_PVal {m : LcModule} {shared : Bool} {k : Nat}
+    {ρ : PValEnv} {ty : LcTy} {v : LcVal} {K : PPost} {X : PXPost}
+    (hnv : noIsSharedVal v = true) {out : POutcome}
+    (hev : PEvalVal m shared (PEvalCallAt m shared k) ρ ty v = some out)
+    (hok : OutcomeOk K X out) :
+    PVal.wp (modArityOf m) (PEvalInf m shared) ρ ty v K X := by
   cases v with
-  | lit l => cases l <;> exact ihk (ρ.set x _) out hev hok
-  | erased => exact ihk (ρ.set x .erased) out hev hok
+  | lit l => cases l <;> (cases hev; exact hok)
+  | erased => cases hev; exact hok
   | ap f as =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases hf : ρ f with
-    | none => rw [hf] at hev; cases hev
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases ρ f with
+    | none => intro hev; cases hev
     | some fn =>
-      rw [hf] at hev
-      cases has : ρ.evalArgs as with
-      | none => rw [has] at hev; cases hev
-      | some vs =>
-        rw [has] at hev; dsimp only at hev ⊢
-        cases hap : PEvalApply (PEvalCallAt m shared k) fn vs with
-        | none => rw [hap] at hev; cases hev
-        | some o1 =>
-          rw [hap] at hev; refine PApply_of_PEvalApply fn vs hap ?_
-          cases o1 with
-          | ret r => exact ihk (ρ.set x r) out hev hok
-          | panic _ => cases hev; exact hok
+      cases ρ.evalArgs as with
+      | none => intro hev; cases hev
+      | some vs => exact fun hev => PApply_of_PEvalApply fn vs hev hok
   | ctor ci as =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases has : ρ.evalArgs as with
-    | none => rw [has] at hev; simp only [Option.bind_none] at hev; cases hev
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases ρ.evalArgs as with
+    | none => intro hev; cases hev
     | some vs =>
-      rw [has] at hev; simp only [Option.bind_some] at hev; dsimp only at hev ⊢
-      cases hmk : PVal.mkCtor ty ci vs with
-      | none => rw [hmk] at hev; simp only [Option.map_none] at hev; cases hev
-      | some r =>
-        rw [hmk] at hev; simp only [Option.map_some] at hev; exact ihk (ρ.set x r) out hev hok
+      dsimp only [Option.bind]
+      cases PVal.mkCtor ty ci vs with
+      | none => intro hev; cases hev
+      | some _ => intro hev; cases hev; exact hok
   | oproj i y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    obtain ⟨r, hp, hr⟩ := peval_ret_opt (opt := (ρ y).bind (·.getObj? i)) hev
-    rw [hp]; exact ihk (ρ.set x r) out hr hok
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases (ρ y).bind (·.getObj? i) with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
   | uproj i y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    obtain ⟨r, hp, hr⟩ := peval_ret_opt (opt := (ρ y).bind (·.getUsize? i)) hev
-    rw [hp]; exact ihk (ρ.set x r) out hr hok
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases (ρ y).bind (·.getUsize? i) with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
   | sproj n off y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    obtain ⟨r, hp, hr⟩ := peval_ret_opt (opt := (ρ y).bind (·.getScalar? n off ty)) hev
-    rw [hp]; exact ihk (ρ.set x r) out hr hok
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases (ρ y).bind (·.getScalar? n off ty) with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
   | fap f as =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases has : ρ.evalArgs as with
-    | none => rw [has] at hev; simp only [Option.bind_none] at hev; cases hev
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases ρ.evalArgs as with
+    | none => intro hev; cases hev
     | some vs =>
-      rw [has] at hev; simp only [Option.bind_some] at hev; dsimp only at hev ⊢
+      dsimp only [Option.bind]; intro hev
       by_cases hoob : (f == "outOfBounds._redArg") = true
       · rw [ite_eq_left hoob] at hev ⊢
         rcases vs with _ | ⟨dv, _ | _⟩
         · cases hev
-        · exact ihk (ρ.set x dv) out hev hok
+        · cases hev; exact hok
         · cases hev
       · rw [ite_eq_right hoob] at hev ⊢
         by_cases hp : pIsPrimName f = true
-        · rw [ite_eq_left hp] at hev ⊢
-          cases hpr : primP f vs with
-          | none => rw [hpr] at hev; simp only [Option.map_none] at hev; cases hev
-          | some r =>
-            rw [hpr] at hev; simp only [Option.map_some] at hev; exact ihk (ρ.set x r) out hev hok
+        · rw [ite_eq_left hp] at hev ⊢; revert hev
+          cases primP f vs with
+          | none => intro hev; cases hev
+          | some _ => intro hev; cases hev; exact hok
         · rw [ite_eq_right hp] at hev ⊢
-          cases hres : PEvalCallAt m shared k f vs with
-          | none => rw [hres] at hev; cases hev
-          | some o1 =>
-            rw [hres] at hev; rw [PEvalCallAt_eq_PEval] at hres
-            cases o1 with
-            | ret r =>
-              exact ⟨fun y => y = r, fun _ => False, ⟨k, .ret r, hres, rfl⟩,
-                fun y hy => hy ▸ ihk (ρ.set x r) out hev hok, fun _ hf => False.elim hf⟩
-            | panic c =>
-              cases hev
-              exact ⟨fun _ => False, fun z => z = c, ⟨k, .panic c, hres, rfl⟩,
-                fun _ hf => False.elim hf, fun _ hz => by subst hz; exact hok⟩
+          cases out with
+          | ret r =>
+            exact ⟨fun y => y = r, fun _ => False, ⟨k, .ret r, hev, rfl⟩,
+              fun _ hy => hy ▸ hok, fun _ hf => False.elim hf⟩
+          | panic c =>
+            exact ⟨fun _ => False, fun z => z = c, ⟨k, .panic c, hev, rfl⟩,
+              fun _ hf => False.elim hf, fun _ hz => hz ▸ hok⟩
   | pap f as =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases ha : modArityOf m f with
-    | none => rw [ha] at hev; cases hev
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases modArityOf m f with
+    | none => intro hev; cases hev
     | some a =>
-      rw [ha] at hev
-      cases has : ρ.evalArgs as with
-      | none => rw [has] at hev; cases hev
+      cases ρ.evalArgs as with
+      | none => intro hev; cases hev
       | some vs =>
-        rw [has] at hev; dsimp only at hev ⊢
+        dsimp only; intro hev
         by_cases hlt : vs.length < a
-        · rw [ite_eq_left hlt] at hev ⊢; exact ihk (ρ.set x (.clo f a vs)) out hev hok
+        · rw [ite_eq_left hlt] at hev ⊢; cases hev; exact hok
         · rw [ite_eq_right hlt] at hev; cases hev
   | reset _ y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases hy : ρ y with
-    | none => rw [hy] at hev; simp only [Option.map_none] at hev; cases hev
-    | some _ =>
-      rw [hy] at hev; simp only [Option.map_some] at hev; exact ihk (ρ.set x .erased) out hev hok
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases ρ y with | none => intro hev; cases hev | some _ => intro hev; cases hev; exact hok
   | reuse y ci _ as =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    cases hy : ρ y with
-    | none => rw [hy] at hev; cases hev
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases ρ y with
+    | none => intro hev; cases hev
     | some _ =>
-      rw [hy] at hev
-      cases has : ρ.evalArgs as with
-      | none => rw [has] at hev; cases hev
+      cases ρ.evalArgs as with
+      | none => intro hev; cases hev
       | some vs =>
-        rw [has] at hev; dsimp only at hev ⊢
-        cases hmk : PVal.mkCtor ty ci vs with
-        | none => rw [hmk] at hev; simp only [Option.map_none] at hev; cases hev
-        | some r =>
-          rw [hmk] at hev; simp only [Option.map_some] at hev; dsimp only at hev ⊢
-          exact ihk (ρ.set x r) out hev hok
+        dsimp only
+        cases PVal.mkCtor ty ci vs with
+        | none => intro hev; cases hev
+        | some _ => intro hev; cases hev; exact hok
   | box t y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    obtain ⟨r, hb, hr⟩ := peval_ret_opt (opt := (ρ y).bind (PVal.box t)) hev
-    rw [hb]; exact ihk (ρ.set x r) out hr hok
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases (ρ y).bind (PVal.box t) with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
   | unbox y =>
-    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]
-    obtain ⟨r, hu, hr⟩ := peval_ret_opt (opt := (ρ y).bind (PVal.unbox ty)) hev
-    rw [hu]; exact ihk (ρ.set x r) out hr hok
-  | isShared _ => dsimp only [noIsSharedVal] at hnv; cases hnv
+    dsimp only [PEvalVal] at hev; dsimp only [PVal.wp]; revert hev
+    cases (ρ y).bind (PVal.unbox ty) with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
+  | isShared _ => cases hnv
 
 mutual
 private theorem PEval_complete_go {m : LcModule} {shared : Bool} {k : Nat}
@@ -680,15 +659,19 @@ private theorem PEval_complete_go {m : LcModule} {shared : Bool} {k : Nat}
       PWp (modArityOf m) (PEvalInf m shared) J ρ Q X c
   | .let_ x ty v kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [Bool.and_eq_true] at hno
-    exact PEval_let_complete_go m shared k x ty v kcode jps J ρ Q X hno.1
-      (fun ρ' out' hev' hok' => PEval_complete_go ihJmp kcode jps J ρ' Q X hno.2 hJ out' hev' hok')
-      out hev hok
+    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev
+    cases hv : PEvalVal m shared (PEvalCallAt m shared k) ρ ty v with
+    | none => rw [hv] at hev; cases hev
+    | some o1 =>
+      rw [hv] at hev
+      refine PEvalVal_complete_PVal hno.1 hv ?_
+      cases o1 with
+      | ret r => exact PEval_complete_go ihJmp kcode jps J (ρ.set x r) Q X hno.2 hJ out hev hok
+      | panic _ => cases hev; exact hok
   | .jp j ps body kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [Bool.and_eq_true] at hno
     rcases hno with ⟨hnb, hnk⟩
-    rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev
-    dsimp only [PWp]
+    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev; dsimp only [PWp]
     intro Jj hcl
     have hJall : ∀ f ≤ k, JPEvalCompl m shared Q X (J.set j Jj) ((j, ps, body, ρ) :: jps) f := by
       intro f
@@ -696,90 +679,112 @@ private theorem PEval_complete_go {m : LcModule} {shared : Bool} {k : Nat}
       | _ f ihf =>
         intro hf j' vs ps' body' ρ0' outer hdw hlen ⟨g, hg, out', hev', hok'⟩
         by_cases heq : j' = j
-        · rw [heq] at hdw hev'
-          simp only [List.dropWhile_cons, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
-            List.cons.injEq, Prod.mk.injEq] at hdw
-          rcases hdw with ⟨⟨_, hps, hbody, hρ⟩, houter⟩
-          subst hps hbody hρ houter
-          simp only [PJEnv.set, heq, ↓reduceIte]
+        · subst heq
+          rw [List.dropWhile_cons, bne_self_eq_false, ite_eq_right Bool.false_ne_true] at hdw
+          injection hdw with hhd htl; subst htl
+          obtain ⟨_, rfl, rfl, rfl⟩ := Prod.mk.inj hhd
+          dsimp only [PJEnv.set]; rw [ite_eq_left rfl]
           cases g with
-          | zero => dsimp only [PEvalCode] at hev'; cases hev'
+          | zero => cases hev'
           | succ g' =>
-            have hgf : g' < f := by omega
-            have hgk : g' < k := by omega
-            exact hcl vs hlen (ihJmp g' hgk ((j, ps, body, ρ) :: jps) (J.set j Jj)
-              (ρ.bindAll ps vs) body Q X hnb (ihf g' hgf (by omega)) out' hev' hok')
+            have hgf : g' < f := Nat.lt_of_succ_le hg
+            have hgk : g' < k := Nat.lt_of_lt_of_le hgf hf
+            exact hcl vs hlen (ihJmp g' hgk ((j', ps, body, ρ) :: jps) (J.set j' Jj)
+              (ρ.bindAll ps vs) body Q X hnb (ihf g' hgf (Nat.le_of_lt hgk)) out' hev' hok')
         · have hne : (j, ps, body, ρ).1 ≠ j' := fun h => heq h.symm
           rw [dropWhile_ne_cons (·.1) (j, ps, body, ρ) hne jps] at hdw
-          simp only [PJEnv.set]
-          rw [ite_eq_right heq]
-          exact hJ j' vs ps' body' ρ0' outer hdw hlen ⟨g, by omega, out', hev', hok'⟩
+          dsimp only [PJEnv.set]; rw [ite_eq_right heq]
+          exact hJ j' vs ps' body' ρ0' outer hdw hlen ⟨g, Nat.le_trans hg hf, out', hev', hok'⟩
     exact PEval_complete_go ihJmp kcode ((j, ps, body, ρ) :: jps) (J.set j Jj) ρ Q X hnk
       (hJall k (Nat.le_refl k)) out hev hok
   | .jmp j as, jps, J, ρ, Q, X, _, hJ, out, hev, hok => by
-    rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev
-    dsimp only [PWp]
+    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev; dsimp only [PWp]
     cases hdw : jps.dropWhile (fun e => e.1 != j) with
     | nil => rw [hdw] at hev; cases hev
     | cons hd outer =>
-      rcases hd with ⟨j1, ps, body, ρ0⟩
-      rw [hdw] at hev
-      cases has : ρ.evalArgs as with
-      | none => rw [has] at hev; cases hev
+      rcases hd with ⟨j1, ps, body, ρ0⟩; rw [hdw] at hev; revert hev
+      cases ρ.evalArgs as with
+      | none => intro hev; cases hev
       | some vs =>
-        rw [has] at hev; dsimp only at hev ⊢
+        dsimp only; intro hev
         have hj1 : j1 = j := dropWhile_head_fst (·.1) j jps hdw
         subst hj1
         by_cases hlen : (vs.length == ps.length) = true
         · rw [ite_eq_left hlen] at hev
-          exact hJ j1 vs ps body ρ0 outer hdw (beq_iff_eq.mp hlen)
-            ⟨k, Nat.le_refl k, out, hev, hok⟩
+          exact hJ j1 vs ps body ρ0 outer hdw (beq_iff_eq.mp hlen) ⟨k, Nat.le_refl k, out, hev, hok⟩
         · rw [ite_eq_right hlen] at hev; cases hev
   | .cases x alts, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    opt_split tag ← ht : (ρ x).bind PVal.tag? at hev =>
+    dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases (ρ x).bind PVal.tag? with
+    | none => intro hev; cases hev
+    | some tag =>
+      intro hev
       exact PEvalCtorAlts_complete_go ihJmp tag alts jps J ρ Q X hno hJ
         (fun hevd hokd => PEvalDfltAlts_complete_go ihJmp alts jps J ρ Q X hno hJ hevd hokd)
         out hev hok
-  | .ret a, _, _, ρ, _, _, _, _, out, hev, hok => by
-    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    cases ha : ρ.evalArg a with
-    | none => rw [ha] at hev; cases hev
-    | some v => rw [ha] at hev; simp only [Option.map_some] at hev ⊢; cases hev; exact hok
-  | .unreach, _, _, _, _, _, _, _, out, hev, hok => by
-    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev; cases hev; exact hok
+  | .ret a, _, _, ρ, _, _, _, _, _, hev, hok => by
+    rw [PEvalCode_succ_eq] at hev; dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases ρ.evalArg a with
+    | none => intro hev; cases hev
+    | some _ => intro hev; cases hev; exact hok
+  | .unreach, _, _, _, _, _, _, _, _, hev, hok => by
+    rw [PEvalCode_succ_eq] at hev; cases hev; exact hok
   | .oset x i y kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ.evalArg y at hev =>
-      opt_split xv' ← hs : xv.setObj i yv at hev =>
-        dsimp only; rw [hs]; dsimp only
-        exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
+    dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases ρ x with
+    | none => intro hev; cases hev
+    | some xv =>
+      cases ρ.evalArg y with
+      | none => intro hev; cases hev
+      | some yv =>
+        dsimp only
+        cases xv.setObj i yv with
+        | none => intro hev; cases hev
+        | some xv' =>
+          intro hev
+          exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
   | .uset x i y kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ y at hev =>
-      opt_split xv' ← hs : xv.setUsize i yv at hev =>
-        dsimp only; rw [hs]; dsimp only
-        exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
+    dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases ρ x with
+    | none => intro hev; cases hev
+    | some xv =>
+      cases ρ y with
+      | none => intro hev; cases hev
+      | some yv =>
+        dsimp only
+        cases xv.setUsize i yv with
+        | none => intro hev; cases hev
+        | some xv' =>
+          intro hev
+          exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
   | .sset x n off y ty kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    opt_split2 xv, yv ← hx, hy : ρ x, ρ y at hev =>
-      opt_split xv' ← hs : xv.setScalar n off ty yv at hev =>
-        dsimp only; rw [hs]; dsimp only
-        exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
+    dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases ρ x with
+    | none => intro hev; cases hev
+    | some xv =>
+      cases ρ y with
+      | none => intro hev; cases hev
+      | some yv =>
+        dsimp only
+        cases xv.setScalar n off ty yv with
+        | none => intro hev; cases hev
+        | some xv' =>
+          intro hev
+          exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
   | .setTag x cidx kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedCode] at hno; rw [PEvalCode_succ_eq] at hev
-    dsimp only [PEvalStep] at hev; dsimp only [PWp]
-    opt_split xv' ← hs : (ρ x).bind (·.setTag cidx) at hev =>
+    dsimp only [PEvalStep] at hev; dsimp only [PWp]; revert hev
+    cases (ρ x).bind (·.setTag cidx) with
+    | none => intro hev; cases hev
+    | some xv' =>
+      intro hev
       exact PEval_complete_go ihJmp kcode jps J (ρ.set x xv') Q X hno hJ out hev hok
-  | .inc _ _ _ kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok =>
-    PEval_complete_go ihJmp kcode jps J ρ Q X hno hJ out hev hok
-  | .dec _ _ _ kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok =>
-    PEval_complete_go ihJmp kcode jps J ρ Q X hno hJ out hev hok
+  | .inc _ _ _ kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok
+  | .dec _ _ _ kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok
   | .del _ kcode, jps, J, ρ, Q, X, hno, hJ, out, hev, hok =>
     PEval_complete_go ihJmp kcode jps J ρ Q X hno hJ out hev hok
 
@@ -799,14 +804,11 @@ private theorem PEvalCtorAlts_complete_go {m : LcModule} {shared : Bool} {k : Na
   | [], _, _, _, _, _, _, _, _, _, hd, _, hev, hok => hd hev hok
   | (.ctor ci _, b) :: rest, jps, J, ρ, Q, X, _, _, hno, hJ, hd, out, hev, hok => by
     dsimp only [noIsSharedAlts] at hno; rw [Bool.and_eq_true] at hno
-    dsimp only [PEvalCtorAlts] at hev
-    dsimp only [PWpCtorAlts]
+    dsimp only [PEvalCtorAlts] at hev; dsimp only [PWpCtorAlts]
     by_cases hci : ci = tag
-    · rw [ite_eq_left (beq_iff_eq.mpr hci)] at hev
-      rw [ite_eq_left hci]
+    · rw [ite_eq_left (beq_iff_eq.mpr hci)] at hev; rw [ite_eq_left hci]
       exact PEval_complete_go ihJmp b jps J ρ Q X hno.1 hJ out hev hok
-    · rw [ite_eq_right (mt beq_iff_eq.mp hci)] at hev
-      rw [ite_eq_right hci]
+    · rw [ite_eq_right (mt beq_iff_eq.mp hci)] at hev; rw [ite_eq_right hci]
       exact PEvalCtorAlts_complete_go ihJmp tag rest jps J ρ Q X hno.2 hJ hd out hev hok
   | (.dflt, _) :: rest, jps, J, ρ, Q, X, _, _, hno, hJ, hd, out, hev, hok => by
     dsimp only [noIsSharedAlts] at hno; rw [Bool.and_eq_true] at hno
@@ -823,7 +825,7 @@ private theorem PEvalDfltAlts_complete_go {m : LcModule} {shared : Bool} {k : Na
       ∀ {out}, PEvalDfltAlts m shared (PEvalCallAt m shared k) (PEvalCode k m shared)
         jps ρ alts = some out → OutcomeOk Q X out →
       PWpDfltAlts (modArityOf m) (PEvalInf m shared) J ρ Q X alts
-  | [], _, _, _, _, _, _, _, _, hev, _ => by dsimp only [PEvalDfltAlts] at hev; cases hev
+  | [], _, _, _, _, _, _, _, _, hev, _ => by cases hev
   | (.dflt, b) :: _, jps, J, ρ, Q, X, hno, hJ, out, hev, hok => by
     dsimp only [noIsSharedAlts] at hno; rw [Bool.and_eq_true] at hno
     exact PEval_complete_go ihJmp b jps J ρ Q X hno.1 hJ out hev hok
@@ -861,12 +863,10 @@ public theorem PEval_complete_PWp {m : LcModule} {d : LcDecl} (hno : noIsSharedC
   rw [hfind] at hev; dsimp only at hev
   rw [ite_eq_left (beq_iff_eq.mpr hlen)] at hev
   cases fuel with
-  | zero => dsimp only [PEvalCode] at hev; cases hev
+  | zero => cases hev
   | succ f =>
-    refine PEvalCode_complete_PWp f [] PJEnv.empty (PValEnv.empty.bindAll d.params args)
-      d.body Q X hno ?_ out hev hok
-    intro j vs ps body ρ0 outer hdw _ _
-    simp at hdw
+    exact PEvalCode_complete_PWp f [] PJEnv.empty (PValEnv.empty.bindAll d.params args)
+      d.body Q X hno (fun _ _ _ _ _ _ hdw _ _ => by cases hdw) out hev hok
 
 /-- Every `.isShared`-free module satisfies `PModuleOk (PEvalInf m shared) m` whenever `m.decls`
 has distinct names (i.e. `m.decls.find? (·.name == d.name) = some d` for all `d ∈ m.decls`). -/
@@ -874,8 +874,7 @@ public theorem PModuleOk_PEvalInf {m : LcModule} (hno : noIsSharedMod m = true)
     (hnodup : ∀ d ∈ m.decls, m.decls.find? (·.name == d.name) = some d) (shared : Bool) :
     PModuleOk (PEvalInf m shared) m := by
   intro d hd as Q X hlen ⟨fuel, out, hev, hok⟩
-  have hdb : noIsSharedCode d.body = true := (List.all_eq_true.mp hno) d hd
-  exact PEval_complete_PWp hdb (hnodup d hd) hlen hev hok
+  exact PEval_complete_PWp ((List.all_eq_true.mp hno) d hd) (hnodup d hd) hlen hev hok
 
 /-- Full adequacy (`PWp ⇔ PEval`) on the `.isShared`-free fragment. -/
 public theorem PWp_iff_PEval {m : LcModule} {d : LcDecl} (hd : d ∈ m.decls)
