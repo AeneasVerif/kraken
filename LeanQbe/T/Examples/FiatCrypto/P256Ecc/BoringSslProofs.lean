@@ -201,9 +201,13 @@ open scoped LeanQbe.T.FC
 
 /-! ## 2. `MemSplit`, FrameCalc Rules, Byte/Limb Bridges, & Stepping Helpers -/
 
-attribute [local framecalc →] feMem_to_feAny jacMem_to_jacAny
-attribute [local framecalc] wsMem_6_eq wsMem_12_eq wsMem_22_eq
-attribute [local framecalc] jacMem_eq jacAny_eq affMem_eq affAny_eq
+private theorem feMem_to_feAny' {p : BitVec 64} {v : Nat} (m : Mem 64) (h : feMem p v m) :
+    feAny p m := feMem_to_feAny h
+private theorem jacMem_to_jacAny' {p : BitVec 64} {P : JacPt} (m : Mem 64) (h : jacMem p P m) :
+    jacAny p m := jacMem_to_jacAny h
+
+private theorem feAny_to_1 {p : BitVec 64} {v : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (feMem p v ⋆ R) m) : (feAny p ⋆ R) m := sep_mono_left feMem_to_feAny' h
 
 private class MemSplit (P H : Mem 64 → Prop) (R : outParam (Mem 64 → Prop)) : Prop where
   fwd : ∀ m, H m → (P ⋆ R) m
@@ -216,8 +220,8 @@ private instance (priority := high) instMemSplitHead (P R : Mem 64 → Prop) :
 
 private instance (priority := high) instMemSplitTail (P A : Mem 64 → Prop) :
     MemSplit P (A ⋆ P) A where
-  fwd _ h := by fperm h
-  bwd _ h := by fperm h
+  fwd _ h := fperm% h
+  bwd _ h := fperm% h
 
 private instance (priority := low) instMemSplitSelf (P : Mem 64 → Prop) :
     MemSplit P P emp where
@@ -226,13 +230,13 @@ private instance (priority := low) instMemSplitSelf (P : Mem 64 → Prop) :
 
 private instance (priority := mid) instMemSplitRight (P A B R : Mem 64 → Prop)
     [h : MemSplit P B R] : MemSplit P (A ⋆ B) (A ⋆ R) where
-  fwd _ hm := by fperm (sep_mono_r h.fwd hm)
-  bwd _ hm := sep_mono_r h.bwd (by fperm hm)
+  fwd _ hm := by have h1 := sep_mono_r h.fwd hm; exact fperm% h1
+  bwd _ hm := sep_mono_r h.bwd (fperm% hm)
 
 private instance (priority := low) instMemSplitLeft (P A B R : Mem 64 → Prop)
     [h : MemSplit P A R] : MemSplit P (A ⋆ B) (R ⋆ B) where
-  fwd _ hm := by fperm (sep_mono h.fwd hm)
-  bwd _ hm := sep_mono h.bwd (by fperm hm)
+  fwd _ hm := by have h1 := sep_mono h.fwd hm; exact fperm% h1
+  bwd _ hm := sep_mono h.bwd (fperm% hm)
 
 private theorem split1_fwd {A H R : Mem 64 → Prop} [s : MemSplit A H R] {m : Mem 64}
     (hm : H m) : (A ⋆ R) m := s.fwd m hm
@@ -284,7 +288,7 @@ private theorem bssl_affMem_back_64 {p : BitVec 64} {ptBs : List UInt8} (hp64 : 
   have hrt1 : decodeBytesAux (littleEndian (ptBs.take 32)) 32 = ptBs.take 32 := by
     have h := (decodeBytesAux_eq_iff (littleEndian (ptBs.take 32)) (ptBs.take 32)).mpr
       (Nat.mod_eq_of_lt (littleEndian_lt _))
-    rwa [List.length_take_of_le (by omega)] at h
+    rwa [List.length_take_of_le (hp64.symm ▸ by decide)] at h
   have hrt2 : decodeBytesAux (littleEndian (ptBs.drop 32)) 32 = ptBs.drop 32 := by
     have h := (decodeBytesAux_eq_iff (littleEndian (ptBs.drop 32)) (ptBs.drop 32)).mpr
       (Nat.mod_eq_of_lt (littleEndian_lt _))
@@ -306,14 +310,14 @@ private theorem bssl_replicate_append_one {α : Type} (n : Nat) (x : α) :
 
 private theorem bssl_eq_At_65_split {p : BitVec 64} {bs : List UInt8} (hlen : bs.length = 65) :
     Eq (bs.At p) =
-      (Eq ([bs[0]'(by omega)].At p) ⋆
+      (Eq ([bs[0]'(hlen.symm ▸ by decide)].At p) ⋆
        Eq (((bs.drop 1).take 32).At (p + 1#64)) ⋆
        Eq ((bs.drop 33).At (p + 33#64))) := by
   have h1 : ((bs.drop 1).take 32).length = 32 := by
     rw [List.length_take, List.length_drop, hlen]; decide
   have h2 : (bs.drop 33).length = 32 := by rw [List.length_drop, hlen]
-  have hdecomp : bs = [bs[0]'(by omega)] ++ (((bs.drop 1).take 32) ++ bs.drop 33) := by
-    have ht1 : bs.take 1 = [bs[0]'(by omega)] := by
+  have hdecomp : bs = [bs[0]'(hlen.symm ▸ by decide)] ++ (((bs.drop 1).take 32) ++ bs.drop 33) := by
+    have ht1 : bs.take 1 = [bs[0]'(hlen.symm ▸ by decide)] := by
       rcases bs with _ | ⟨b0, rest⟩
       · simp at hlen
       · rfl
@@ -333,13 +337,14 @@ private theorem bssl_eq_At_65_join {p : BitVec 64} (b0 : UInt8) {xs ys : List UI
       Eq ((b0 :: xs ++ ys).At p) := by
   have hlen : (b0 :: xs ++ ys).length = 65 := by simp [hx, hy]
   rw [bssl_eq_At_65_split (p := p) hlen]
-  have h0 : (b0 :: xs ++ ys)[0]'(by omega) = b0 := by simp
+  have h0 : (b0 :: xs ++ ys)[0]'(hlen.symm ▸ by decide) = b0 := by simp
   have hdrop1 : ((b0 :: xs ++ ys).drop 1).take 32 = xs := by
     rw [List.cons_append, List.drop_succ_cons, List.drop_zero,
-      List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+      List.take_append_of_le_length (Nat.le_of_eq hx.symm),
+      List.take_of_length_le (Nat.le_of_eq hx)]
   have hdrop33 : (b0 :: xs ++ ys).drop 33 = ys := by
-    rw [List.cons_append, List.drop_succ_cons, List.drop_append_of_le_length (by omega),
-      List.drop_of_length_le (by omega), List.nil_append]
+    rw [List.cons_append, List.drop_succ_cons, List.drop_append_of_le_length (Nat.le_of_eq hx.symm),
+      List.drop_of_length_le (Nat.le_of_eq hx), List.nil_append]
   rw [h0, hdrop1, hdrop33]
 
 private theorem bssl_u8_bv8_eq_4_iff (b : UInt8) :
@@ -360,7 +365,7 @@ private theorem bssl_bytes_reclaim_region {p : BitVec 64} {n : Nat} {bs : List U
     {P : Mem 64 → Prop} {m_out : Mem 64}
     (hbs : bs.length = n) (hm : (Eq (bs.At p) ⋆ P) m_out) :
     ∃ m', (Eq m' ⋆ region p n) m_out ∧ P m' := by
-  have hm' : (P ⋆ Eq (bs.At p)) m_out := by fperm hm
+  have hm' : (P ⋆ Eq (bs.At p)) m_out := fperm% hm
   obtain ⟨m1, m2, hu, hd, hP, hB⟩ := sep_iff.mp hm'
   exact ⟨m1, sep_iff.mpr ⟨m1, m2, hu, hd, rfl, ⟨bs, hbs, hB.symm⟩⟩, hP⟩
 
@@ -374,6 +379,12 @@ private theorem bssl_store_zero_byte_At {buf : BitVec 64} {oldBs : List UInt8} {
   have hdrop : oldBs.drop i = oldBs[i] :: oldBs.drop (i + 1) := List.drop_eq_getElem_cons hi
   have hpreLen : (List.replicate i (0 : UInt8)).length = i := List.length_replicate
   have hrestLen : (oldBs.drop (i + 1)).length = oldBs.length - (i + 1) := List.length_drop
+  have hsum1 : 1 + (oldBs.length - (i + 1)) = oldBs.length - i := by
+    rw [Nat.add_comm, ← Nat.sub_add_comm (Nat.succ_le_of_lt hi), Nat.add_sub_add_right]
+  have hsumFull : i + (1 + (oldBs.length - (i + 1))) ≤ 2 ^ 64 := by
+    rw [hsum1, Nat.add_sub_of_le (Nat.le_of_lt hi)]; exact hlt
+  have hsumTail : 1 + (oldBs.length - (i + 1)) ≤ 2 ^ 64 :=
+    Nat.le_trans (Nat.le_add_left _ i) hsumFull
   have hsplit :
       Eq ((List.replicate i 0 ++ oldBs.drop i).At buf) =
         (Eq ((Int.toBytes 1 (oldBs[i].toNat : Int)).At (buf + BitVec.ofNat 64 i)) ⋆
@@ -381,16 +392,16 @@ private theorem bssl_store_zero_byte_At {buf : BitVec 64} {oldBs : List UInt8} {
           Eq ((oldBs.drop (i + 1)).At (buf + BitVec.ofNat 64 i + 1#64)))) := by
     rw [hdrop, ← List.singleton_append,
       Mem.At_append_sep (List.replicate i 0) ([oldBs[i]] ++ oldBs.drop (i + 1)) buf
-        (by simp [hpreLen]; omega),
+        (by rw [hpreLen, List.length_append, List.length_singleton, hrestLen]; exact hsumFull),
       hpreLen,
       Mem.At_append_sep [oldBs[i]] (oldBs.drop (i + 1)) (buf + BitVec.ofNat 64 i)
-        (by simp [hrestLen]; omega),
+        (by rw [List.length_singleton, hrestLen]; exact hsumTail),
       List.length_singleton, toBytes_u8]
     sep_perm
   have hm1 : (Eq ((Int.toBytes 1 (oldBs[i].toNat : Int)).At (buf + BitVec.ofNat 64 i)) ⋆
       ((Eq ((List.replicate i 0).At buf) ⋆
         Eq ((oldBs.drop (i + 1)).At (buf + BitVec.ofNat 64 i + 1#64))) ⋆ R)) m := by
-    rw [hsplit] at hm; fperm hm
+    rw [hsplit] at hm; exact fperm% hm
   obtain ⟨hok, hm2⟩ := store_toBytes_bits (n := 8) 0#8 rfl (by decide) hm1
   refine ⟨hok, ?_⟩
   have hz1 : Int.toBytes 1 (0#8 : BitVec 8).toNat = [(0 : UInt8)] := by decide
@@ -403,13 +414,13 @@ private theorem bssl_store_zero_byte_At {buf : BitVec 64} {oldBs : List UInt8} {
           Eq ((oldBs.drop (i + 1)).At (buf + BitVec.ofNat 64 i + 1#64)))) := by
     rw [← bssl_replicate_append_one, List.append_assoc,
       Mem.At_append_sep (List.replicate i 0) ([(0 : UInt8)] ++ oldBs.drop (i + 1)) buf
-        (by simp [hpreLen]; omega),
+        (by rw [hpreLen, List.length_append, List.length_singleton, hrestLen]; exact hsumFull),
       hpreLen,
       Mem.At_append_sep [(0 : UInt8)] (oldBs.drop (i + 1)) (buf + BitVec.ofNat 64 i)
-        (by simp [hrestLen]; omega),
+        (by rw [List.length_singleton, hrestLen]; exact hsumTail),
       List.length_singleton]
     sep_perm
-  rw [hjoin]; fperm hm2
+  rw [hjoin]; exact fperm% hm2
 
 private theorem bssl_store_u8_head {p : BitVec 64} {b0 : UInt8} (v : BitVec 8)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (Eq ([b0].At p) ⋆ R) m) :
@@ -559,7 +570,7 @@ private theorem bssl_callMemzeroImm
 
 end BsslSteps
 
-local macro "bssl_step_hm " e:term : tactic => `(tactic| refine $e (by framecalc) fun _ hm => ?_)
+local macro "bssl_step_hm " e:term : tactic => `(tactic| refine $e (by fperm) fun _ hm => ?_)
 
 /-! ## 3. Functional WP Proofs: `point_on_curve`, `scalar_valid`, `be32_swap`, `memzero` -/
 
@@ -572,29 +583,29 @@ public theorem p256PointOnCurve_correct (Γ : Env)
     ∀ args m Q X, p256PointOnCurveSpec args m Q X →
       Func.spec Γ p256PointOnCurveBody args m Q X := by
   rintro ⟨ppt, ws, ⟨⟩⟩ m Q X ⟨x, y, R, hm, hk⟩
-  have ⟨hxLt, hyLt⟩ := affMem_lt (by framecalc : (affMem ppt x y ⋆ _) m)
-  dsimp only [Func.spec, Func.wp, p256PointOnCurveBody]
+  have ⟨hxLt, hyLt⟩ := affMem_lt (by fperm hm : (affMem ppt x y ⋆ _) m)
+  dsimp only [Func.spec, Func.wp, p256PointOnCurveBody]; rw [affMem_eq, wsMem_6_eq] at hm
   sym =>
     fstep; fstep; fstep; fstep; fstep; fstep
     tactic =>
       dsimp only
       refine storeConst4K_step (v := p256R2) (by rw [limbsVal4_eq]; exact r2Mod_limbs_val)
-        p256R2_lt (by framecalc) fun _ hm => ?_
+        p256R2_lt (by fperm!) fun _ hm => ?_
       bssl_step_hm callMulDisj hMul
       bssl_step_hm callMulDisj hMul
       bssl_step_hm callSqrDisj hSqr
       refine storeConst4K_step (v := p256RMod) (by rw [limbsVal4_eq]; exact rMod_limbs_val)
-        p256RMod_lt (by framecalc) fun _ hm => ?_
+        p256RMod_lt (by apply feAny_to_1; fperm!) fun _ hm => ?_
       bssl_step_hm callAddDisjSame hAdd
       bssl_step_hm callAddAliasA hAdd
       bssl_step_hm callSqrDisj hSqr
       bssl_step_hm callSubAliasA hSub
       bssl_step_hm callMulAliasA hMul
       refine storeConst4K_step (v := b256Mont) b256Mont_limbs_val b256Mont_lt
-        (by framecalc) fun _ hm => ?_
+        (by apply feAny_to_1; fperm!) fun _ hm => ?_
       bssl_step_hm callAddAliasA hAdd
-      refine callSubAliasA hSub (by framecalc) fun mEnd hmEnd => ?_
-      refine isZero4K_step (by framecalc) ?_
+      refine callSubAliasA hSub (by fperm!) fun mEnd hmEnd => ?_
+      refine isZero4K_step (by fperm!) ?_
       change Q (if fpSub (montSqr (montMul y p256R2))
           (fpAdd (montMul (fpSub (montSqr (montMul x p256R2))
             (fpAdd (fpAdd p256RMod p256RMod) p256RMod)) (montMul x p256R2)) b256Mont) = 0
@@ -610,10 +621,12 @@ public theorem p256PointOnCurve_correct (Γ : Env)
           (fpAdd (montMul (fpSub (montSqr (toMont x)) (fpAdd (fpAdd p256RMod p256RMod) p256RMod))
             (toMont x)) b256Mont) = 0 then 1#64 else 0#64) =
           (if p256OnCurveB x y = true then 1#64 else 0#64) := by
-        by_cases hc : p256OnCurveB x y = true
-        · simp [hc, hiff.mpr hc]
-        · simp [hc, mt hiff.mp hc]
-      rw [hrc]; exact hk mEnd (by framecalc)
+        by_cases hc : p256OnCurveB x y = true <;> simp [hc, hiff]
+      rw [hrc]; exact hk mEnd (by
+        fsep_apply [feMem_to_feAny' (p := ws), feMem_to_feAny' (p := ws + 32#64),
+          feMem_to_feAny' (p := ws + 64#64), feMem_to_feAny' (p := ws + 96#64),
+          feMem_to_feAny' (p := ws + 128#64), feMem_to_feAny' (p := ws + 160#64)] at hmEnd
+        rw [wsMem_6_eq]; exact fperm% [affMem] hmEnd)
 
 /-- Functional WP correctness for `p256_scalar_valid(pscalar) -> rc`. -/
 public theorem p256ScalarValid_correct (Γ : Env) :
@@ -635,7 +648,8 @@ public theorem p256ScalarValid_correct (Γ : Env) :
         }) fun w3 hw3 => ?_
       have hnz :
           (((d0 ||| d1) ||| (d2 ||| d3)) != 0#64) = true ↔ 1 ≤ limbsVal [d0, d1, d2, d3] := by
-        rw [bne_iff_ne, ne_eq, or4_eq_zero_iff]; omega
+        rw [bne_iff_ne, ne_eq, or4_eq_zero_iff]
+        exact ⟨Nat.pos_of_ne_zero, Nat.ne_of_gt⟩
       have hok : ((((d0 ||| d1) ||| (d2 ||| d3)) != 0) && w3) =
           p256ScalarValid (limbsVal [d0, d1, d2, d3]) := by
         change ((((d0 ||| d1) ||| (d2 ||| d3)) != 0#64) && w3) = _
@@ -699,7 +713,7 @@ public theorem p256Memzero_correct (Γ : Env) :
       · have hpos : 0 < oldBs.length := by
           cases h : oldBs.length with
           | zero => exact absurd (by rw [h]; rfl) (beq_eq_false_iff_ne.mp hne)
-          | succ _ => omega
+          | succ _ => exact Nat.zero_lt_succ _
         refine wp_loop_break_group
           (BrkPost := fun _ m' => (Eq ((List.replicate oldBs.length 0).At buf) ⋆ R) m')
           (Inv := fun rem (i, ()) m' =>
@@ -717,7 +731,7 @@ public theorem p256Memzero_correct (Γ : Env) :
             rw [BitVec.ofNat_toNat] at hst
             refine ⟨hst.1, ?_⟩
             have hi1_toNat : (i + 1).toNat = i.toNat + 1 :=
-              toNat_add_of_lt (by change i.toNat + 1 < 2 ^ 64; omega)
+              toNat_add_of_lt (Nat.lt_of_le_of_lt hi hlt)
             have hlen_toNat : (BitVec.ofNat 64 oldBs.length).toNat = oldBs.length := by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
             have hult : ((i + 1).ult (BitVec.ofNat 64 oldBs.length)) =
@@ -731,11 +745,13 @@ public theorem p256Memzero_correct (Γ : Env) :
                 · dsimp only [Arg.val] at hmore
                   have hlt1 : i.toNat + 1 < oldBs.length := by
                     rw [hult, decide_eq_true_eq] at hmore; exact hmore
-                  exact hL (oldBs.length - (i + 1).toNat) (i + 1, ()) _ (by omega)
-                    ⟨rfl, by omega, by rw [hi1_toNat]; exact hst.2⟩
+                  exact hL (oldBs.length - (i + 1).toNat) (i + 1, ()) _
+                    (hi1_toNat.symm ▸ Nat.sub_succ_lt_self oldBs.length i.toNat hi)
+                    ⟨rfl, hi1_toNat.symm ▸ hlt1, by rw [hi1_toNat]; exact hst.2⟩
                 · dsimp only [Arg.val] at hdone
                   have heq1 : i.toNat + 1 = oldBs.length := by
-                    rw [hult, decide_eq_false_iff_not] at hdone; omega
+                    rw [hult, decide_eq_false_iff_not] at hdone
+                    exact Nat.le_antisymm hi (Nat.le_of_not_lt hdone)
                   have hmFin := hst.2
                   rw [heq1, List.drop_eq_nil_of_le (Nat.le_refl _), List.append_nil] at hmFin
                   exact hB () _ hmFin
@@ -758,54 +774,57 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
       Func.spec Γ p256ScalarmultCheckedBody args m Q X := by
   rintro ⟨out, pscalar, ppt, ws, ⟨⟩⟩ m Q X ⟨ks, x, y, R, hks, hm, hk⟩
   obtain ⟨k0, k1, k2, k3, rfl⟩ := list4_bv_eq hks
-  have hxyLt : x < p256 ∧ y < p256 := affMem_lt (by framecalc : (affMem ppt x y ⋆ _) m)
+  have hxyLt : x < p256 ∧ y < p256 := affMem_lt (by fperm hm : (affMem ppt x y ⋆ _) m)
   dsimp only [Func.spec, Func.wp, p256ScalarmultCheckedBody]
   refine load4K_spec k0 k1 k2 k3 (split1_fwd (A := array64 pscalar [k0, k1, k2, k3]) hm) ?_
+  rw [wsMem_22_eq, wsMem_12_eq, wsMem_6_eq, jacAny_eq (p := ws + 384#64), affMem_eq] at hm
   sym =>
     fstep; fstep; fstep; fstep
     tactic =>
       dsimp only
       refine storeConst4K_step (v := p256R2)
-        (by rw [limbsVal4_eq]; exact r2Mod_limbs_val) p256R2_lt (by framecalc) fun _ hm => ?_
+        (by rw [limbsVal4_eq]; exact r2Mod_limbs_val) p256R2_lt (by fperm!) fun _ hm => ?_
       bssl_step_hm callMulDisj hMul
       sym =>
         fstep; fstep
         tactic =>
           dsimp only
           bssl_step_hm callMulDisj hMul
-          refine isZero8K_step (by framecalc) ?_
+          refine isZero8K_step (by fperm! [affMem]) ?_
           refine storeConst4K_step (v := p256RMod)
-            (by rw [limbsVal4_eq]; exact rMod_limbs_val) p256RMod_lt (by framecalc) fun m4 hm => ?_
+            (by rw [limbsVal4_eq]; exact rMod_limbs_val) p256RMod_lt
+            (by apply feAny_to_1; fperm!) fun m4 hm => ?_
           have hws0 : (feAny ws ⋆ (feAny (ws + 32#64) ⋆ feAny (ws + 64#64) ⋆ feAny (ws + 96#64) ⋆
               feAny (ws + 128#64) ⋆ feAny (ws + 160#64) ⋆ jacAny (ws + 192#64) ⋆
               jacAny (ws + 288#64) ⋆ feMem (ws + 384#64) (montMul x p256R2) ⋆
               feMem (ws + 384#64 + 32#64) (montMul y p256R2) ⋆ feAny (ws + 384#64 + 64#64) ⋆
               jacAny (ws + 480#64) ⋆ jacAny (ws + 576#64) ⋆ feMem (ws + 672#64) p256RMod ⋆
               affAny out ⋆ array64 pscalar [k0, k1, k2, k3] ⋆ affMem ppt x y ⋆ R)) m4 := by
-            framecalc
+            fperm! [affMem]
           refine storeConst4K_step (v := 0) (by decide) p256_pos hws0 fun _ hm => ?_
           sym =>
             fstep
             tactic =>
               dsimp only
-              refine callSelectDisj hSel (by framecalc) fun _ hm => ?_
+              refine callSelectDisj hSel (by fperm!) fun _ hm => ?_
               have hzVal : (if (if x = 0 ∧ y = 0 then 1#64 else 0#64) = 0#64 then p256RMod else 0) =
                   (if x = 0 ∧ y = 0 then 0 else p256RMod) := by
                 by_cases h0 : x = 0 ∧ y = 0 <;> simp [h0]
               rw [hzVal] at hm
-              refine storeConst4K_step (v := 0) (by decide) p256_pos (by framecalc) fun _ hm => ?_
+              refine storeConst4K_step (v := 0) (by decide) p256_pos
+                (by fperm! [jacAny]) fun _ hm => ?_
               sym =>
                 fstep
                 tactic =>
                   dsimp only
-                  refine storeConst4K_step (v := 0) (by decide) p256_pos (by framecalc)
-                    fun _ hm => ?_
+                  refine storeConst4K_step (v := 0) (by decide) p256_pos
+                    (by fperm! [jacAny]) fun _ hm => ?_
                   sym =>
                     fstep
                     tactic =>
                       dsimp only
-                      refine storeConst4K_step (v := 0) (by decide) p256_pos (by framecalc)
-                        fun mInit hmInit => ?_
+                      refine storeConst4K_step (v := 0) (by decide) p256_pos
+                        (by fperm! [jacAny]) fun mInit hmInit => ?_
                       let kVal := limbsVal [k0, k1, k2, k3]
                       let Pmont : JacPt :=
                         ⟨montMul x p256R2, montMul y p256R2,
@@ -816,15 +835,17 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                       refine p256ScalarmultLoop_wp k0 k1 k2 k3 ws (x := x) (y := y)
                         (FrameRest := FrameRest) hSel hDbl hAddPt
                         (by dsimp only [JacPt.inf, FrameRest]
+                            fsep_apply [feMem_to_feAny' (p := ws),
+                              feMem_to_feAny' (p := ws + 672#64)] at hmInit
                             rw [jacMem_eq, jacMem_eq, wsMem_12_eq, wsMem_6_eq]
-                            framecalc using hmInit)
+                            exact fperm% [jacAny, affAny, affMem] hmInit)
                         fun FinalPt m' hFinalPt hmLoop => ?_
                       have hmZ : (feMem (ws + 480#64 + 64#64) FinalPt.Z ⋆
                           (feMem (ws + 480#64) FinalPt.X ⋆
                            feMem (ws + 480#64 + 32#64) FinalPt.Y ⋆
                            jacMem (ws + 384#64) Pmont ⋆ jacAny (ws + 576#64) ⋆
                            wsMem 12 ws ⋆ FrameRest)) m' := by
-                        rw [jacMem_eq (p := ws + 480#64)] at hmLoop; framecalc using hmLoop
+                        rw [jacMem_eq (p := ws + 480#64)] at hmLoop; exact fperm% hmLoop
                       refine isZero4K_step hmZ ?_
                       have hZiff : FinalPt.Z = 0 ↔
                           (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z = 0 := by
@@ -852,9 +873,10 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                  feMem (ws + 480#64 + 32#64) FinalPt.Y ⋆
                                  feAny (ws + 576#64 + 32#64) ⋆ feAny (ws + 576#64 + 64#64) ⋆
                                  jacAny (ws + 384#64) ⋆ FrameRest)) m' := by
+                            fsep_apply [jacMem_to_jacAny' (p := ws + 384#64)] at hmLoop
                             rw [jacMem_eq (p := ws + 480#64), jacAny_eq (p := ws + 576#64),
                               wsMem_12_split6] at hmLoop
-                            framecalc using hmLoop
+                            exact fperm% hmLoop
                           refine callFeInvDisj hInv hmSplit fun _ hm => ?_
                           sym =>
                             fstep; fstep
@@ -864,7 +886,7 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                 (FrameTail := wsMem 6 (ws + 192#64) ⋆ jacAny (ws + 384#64) ⋆
                                   affAny out ⋆ array64 pscalar [k0, k1, k2, k3] ⋆
                                   affMem ppt x y ⋆ R)
-                                hMul hSqr (by dsimp only [FrameRest] at hm; framecalc using hm)
+                                hMul hSqr (fperm% [FrameRest] hm)
                                 fun m6 hm6 => ?_
                               have hmWs6 :
                                   (feAny ws ⋆ feAny (ws + 32#64) ⋆ feAny (ws + 64#64) ⋆
@@ -883,8 +905,8 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                     feMem (ws + 576#64) (montInvChain FinalPt.Z) ⋆
                                     jacAny (ws + 384#64) ⋆ affAny out ⋆
                                     array64 pscalar [k0, k1, k2, k3] ⋆ affMem ppt x y ⋆ R)) m6 := by
-                                rw [wsMem_6_eq] at hm6; framecalc using hm6
-                              refine callMulDisj hMul (by framecalc using hmWs6) fun _ hm => ?_
+                                rw [wsMem_6_eq] at hm6; exact fperm% hm6
+                              refine callMulDisj hMul (by fperm!) fun _ hm => ?_
                               sym =>
                                 fstep
                                 tactic =>
@@ -895,13 +917,14 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                     tactic =>
                                       dsimp only
                                       refine storeConst4K_step (v := 0) (by decide) p256_pos
-                                        (by framecalc) fun _ hm => ?_
+                                        (by fperm!) fun _ hm => ?_
+                                      rw [affAny_eq] at hm
                                       bssl_step_hm callSelectDisj hSel
                                       sym =>
                                         fstep
                                         tactic =>
                                           dsimp only
-                                          refine callSelectDisj hSel (by framecalc)
+                                          refine callSelectDisj hSel (by fperm!)
                                             fun mEnd hmEnd => ?_
                                           have hFinalEq :
                                               (montMul (montMul FinalPt.X
@@ -916,26 +939,15 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                               montMul_one, montMul_one]
                                           have hpairX := congrArg Prod.fst hFinalEq
                                           have hpairY := congrArg Prod.snd hFinalEq
-                                          have hselX :
-                                              (if nonInf = 0#64 then 0 else
-                                                (p256ScalarMul kVal x y).1) =
+                                          have hsel : ∀ v : Nat, (if nonInf = 0#64 then 0 else v) =
                                               (if (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z ≠ 0
-                                                then (p256ScalarMul kVal x y).1 else 0) := by
-                                            dsimp only [nonInf]
-                                            by_cases hz :
-                                              (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z ≠ 0 <;>
-                                              simp [hz]
-                                          have hselY :
-                                              (if nonInf = 0#64 then 0 else
-                                                (p256ScalarMul kVal x y).2) =
-                                              (if (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z ≠ 0
-                                                then (p256ScalarMul kVal x y).2 else 0) := by
+                                                then v else 0) := fun v => by
                                             dsimp only [nonInf]
                                             by_cases hz :
                                               (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z ≠ 0 <;>
                                               simp [hz]
                                           dsimp only [montMul, montSqr] at hpairX hpairY hmEnd
-                                          rw [hpairX, hpairY, hselX, hselY] at hmEnd
+                                          rw [hpairX, hpairY, hsel, hsel] at hmEnd
                                           apply hk mEnd
                                           let rx :=
                                             if (jacScalarMul kVal (JacPt.ofAff (.pt x y))).Z ≠ 0
@@ -952,11 +964,21 @@ public theorem p256ScalarmultChecked_correct (Γ : Env)
                                                affMem ppt x y ⋆ jacAny (ws + 384#64) ⋆
                                                jacAny (ws + 480#64) ⋆ jacAny (ws + 576#64) ⋆
                                                feAny (ws + 672#64) ⋆ R)) mEnd := by
+                                            fsep_apply [feMem_to_feAny' (p := ws),
+                                              feMem_to_feAny' (p := ws + 32#64),
+                                              feMem_to_feAny' (p := ws + 64#64),
+                                              feMem_to_feAny' (p := ws + 480#64),
+                                              feMem_to_feAny' (p := ws + 480#64 + 32#64),
+                                              feMem_to_feAny' (p := ws + 480#64 + 64#64),
+                                              feMem_to_feAny' (p := ws + 576#64),
+                                              feMem_to_feAny' (p := ws + 576#64 + 32#64),
+                                              feMem_to_feAny' (p := ws + 576#64 + 64#64),
+                                              feMem_to_feAny' (p := ws + 672#64)] at hmEnd
                                             rw [wsMem_12_split6, wsMem_6_eq,
                                               jacAny_eq (p := ws + 480#64),
                                               jacAny_eq (p := ws + 576#64)]
-                                            framecalc using hmEnd
-                                          rw [wsMem_22_eq]; framecalc using h12
+                                            exact fperm% [affMem, jacAny] hmEnd
+                                          rw [wsMem_22_eq]; exact fperm% h12
 
 private theorem bssl_bytesChecked_zeroHead64 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hZero : ∀ args m Q X, p256MemzeroSpec args m Q X →
@@ -981,7 +1003,7 @@ private theorem bssl_bytesChecked_zeroHead64 {Γ : Env} {Q : Post [i64]} {X : XP
       Q (rc, ()) m') :
     wp Γ Q X (.call (as := [i64, i64]) (bs := []) "p256_memzero" (.var pout, .imm 64#64, ())
       fun _ => .ret (.imm 0#64, ())) m := by
-  have ht64 : (out0.take 64).length = 64 := List.length_take_of_le (by omega)
+  have ht64 : (out0.take 64).length = 64 := List.length_take_of_le (ho768.symm ▸ by decide)
   have hd64 : (out0.drop 64).length = 704 := by rw [List.length_drop, ho768]
   have hsp : Eq (out0.At pout) =
       (Eq ((out0.take 64).At pout) ⋆ Eq ((out0.drop 64).At (pout + 64#64))) := by
@@ -1048,7 +1070,8 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
               obtain ⟨x0, x1, x2, x3, hxEq⟩ := list4_bv_eq (decodeLimbs64_length 4 (ptBs.take 32))
               obtain ⟨y0, y1, y2, y3, hyEq⟩ := list4_bv_eq (decodeLimbs64_length 4 (ptBs.drop 32))
               have hxVal : limbsVal [x0, x1, x2, x3] = littleEndian (ptBs.take 32) := by
-                rw [← hxEq]; exact limbsVal_decodeLimbs64_32 (List.length_take_of_le (by omega))
+                rw [← hxEq]
+                exact limbsVal_decodeLimbs64_32 (List.length_take_of_le (hp64.symm ▸ by decide))
               have hyVal : limbsVal [y0, y1, y2, y3] = littleEndian (ptBs.drop 32) := by
                 rw [← hyEq]; exact limbsVal_decodeLimbs64_32 (by rw [List.length_drop, hp64])
               rw [hxEq, hyEq] at hmPt
@@ -1081,7 +1104,7 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
                           have hws24 :
                               (wsMem 24 pout ⋆ (Eq (sBs.At pscalar) ⋆ Eq (ptBs.At ppt) ⋆ R)) m :=
                             sep_mono_left
-                              (fun _ h => eq_At_to_wsMem 24 pout out0 (by omega) (by decide) h)
+                              (fun _ h => eq_At_to_wsMem 24 pout out0 ho768 (by decide) h)
                               (by fperm hm)
                           rw [bssl_wsMem_24_split22, hsArr, hptSplit, hxEq, hyEq] at hws24
                           have hB : ((array64 ppt [x0, x1, x2, x3] ⋆
@@ -1166,28 +1189,22 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
                                         rw [wsMem] at hm3; fperm hm3
                                       refine storeConst4K_step (v := 0) (by decide) p256_pos
                                         hm3Split fun _ hm => ?_
+                                      rw [affMem_eq (p := pout)] at hm
                                       bssl_step_hm callSelectAliasB hSel
                                       sym =>
                                         fstep
                                         tactic =>
                                           dsimp only
-                                          refine callSelectAliasB hSel (by framecalc)
+                                          refine callSelectAliasB hSel (by fperm!)
                                             fun m4 hm4 => ?_
-                                          have hmx :
+                                          have hmv : ∀ v : Nat,
                                               (if okBV = 0#64 then 0 else
-                                                if Qj.Z ≠ 0 then ox else 0) =
+                                                if Qj.Z ≠ 0 then v else 0) =
                                               (if p256ScalarValid d = true ∧ Qj.Z ≠ 0
-                                                then ox else 0) := by
+                                                then v else 0) := fun v => by
                                             rw [hokEq]; by_cases hd : p256ScalarValid d = true <;>
                                               by_cases hz : Qj.Z ≠ 0 <;> simp [hd, hz]
-                                          have hmy :
-                                              (if okBV = 0#64 then 0 else
-                                                if Qj.Z ≠ 0 then oy else 0) =
-                                              (if p256ScalarValid d = true ∧ Qj.Z ≠ 0
-                                                then oy else 0) := by
-                                            rw [hokEq]; by_cases hd : p256ScalarValid d = true <;>
-                                              by_cases hz : Qj.Z ≠ 0 <;> simp [hd, hz]
-                                          rw [hmx, hmy] at hm4
+                                          rw [hmv, hmv] at hm4
                                           have hm4Ws : (wsMem 22 (pout + 64#64) ⋆
                                               (affMem pout
                                                 (if p256ScalarValid d = true ∧ Qj.Z ≠ 0
@@ -1196,7 +1213,8 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
                                                   then oy else 0) ⋆
                                                array64 pscalar (decodeLimbs64 4 sBs) ⋆
                                                affMem ppt x y ⋆ R)) m4 := by
-                                            rw [wsMem]; framecalc using hm4
+                                            fsep_apply [feMem_to_feAny' (p := pout + 64#64)] at hm4
+                                            rw [wsMem]; exact fperm% [affMem] hm4
                                           have hm4Eq := sep_mono_left
                                             (fun _ => wsMem_to_eq_At 22 (pout + 64#64) (by decide))
                                             hm4Ws
@@ -1231,17 +1249,20 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
                                                 (Eq (sBs.At pscalar) ⋆ Eq (ptBs.At ppt) ⋆ R))
                                                 m5 := by
                                               rw [show (64 : BitVec 64) = 64#64 from rfl] at h2
-                                              framecalc using h2
-                                            rw [← hsep] at h3; fperm h3
+                                              exact fperm% h2
+                                            rw [← hsep] at h3; exact fperm% h3
                                           have hTake :
                                               (head64 ++ List.replicate 704 0).take 64 =
                                                 head64 := by
-                                            rw [List.take_append_of_le_length (by omega),
-                                              List.take_of_length_le (by omega)]
+                                            rw [List.take_append_of_le_length
+                                              (Nat.le_of_eq hHeadLen.symm),
+                                              List.take_of_length_le (Nat.le_of_eq hHeadLen)]
                                           have hDrop : (head64 ++ List.replicate 704 0).drop 64 =
                                               List.replicate 704 0 := by
-                                            rw [List.drop_append_of_le_length (by omega),
-                                              List.drop_of_length_le (by omega), List.nil_append]
+                                            rw [List.drop_append_of_le_length
+                                              (Nat.le_of_eq hHeadLen.symm),
+                                              List.drop_of_length_le (Nat.le_of_eq hHeadLen),
+                                              List.nil_append]
                                           have hSpecEq : p256ScalarMulBytesChecked sBs ptBs =
                                               if p256ScalarValid d = true ∧ Qj.Z ≠ 0 then
                                                 some (decodeBytesAux ox 32 ++ decodeBytesAux oy 32)
@@ -1313,7 +1334,7 @@ public theorem p256ScalarmultBytesChecked_correct (Γ : Env)
                                       (fun _ => bssl_affMem_back_64 hp64)
                                       (split1_fwd (A := affMem ppt x y) hm1W)
                                     rw [← hsArr] at h2; rw [bssl_wsMem_24_split22]
-                                    framecalc using h2
+                                    exact fperm% h2
                                   have hm1Eq := sep_mono_left
                                     (fun _ => wsMem_to_eq_At 24 pout (by decide)) hm1Out
                                   obtain ⟨b768, hb1⟩ := sep_ex_l.mp hm1Eq
@@ -1406,20 +1427,21 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
   rintro ⟨pout, pscalar, ppeer, ws, ⟨⟩⟩ m Q X
     ⟨out0, sBs, peerBs, ws0, R, ho32, hs32, hp65, hws896, hm, hk⟩
   dsimp only [Func.spec, Func.wp, p256EcdhSec1WsBody]
-  have hloadTag : loadVal m i8 ppeer = some (BitVec.ofNat 8 (peerBs[0]'(by omega)).toNat) := by
-    have h := loadu8_At (i := 0) (base := ppeer) (bs := peerBs) (by omega) (by omega)
+  have h0p : 0 < peerBs.length := hp65.symm ▸ by decide
+  have hloadTag : loadVal m i8 ppeer = some (BitVec.ofNat 8 (peerBs[0]'h0p).toNat) := by
+    have h := loadu8_At (i := 0) (base := ppeer) (bs := peerBs) h0p (hp65.symm ▸ by decide)
       (split1_fwd (A := Eq (peerBs.At ppeer)) hm)
     simpa using h
-  refine ⟨BitVec.ofNat 8 (peerBs[0]'(by omega)).toNat, hloadTag, ?_⟩
+  refine ⟨BitVec.ofNat 8 (peerBs[0]'h0p).toNat, hloadTag, ?_⟩
   sym =>
     fstep
     tactic =>
       dsimp only
       refine ⟨fun htagT => ?_, fun htagF => ?_⟩
-      · have htag04 : peerBs[0]'(by omega) = 0x04 :=
+      · have htag04 : peerBs[0]'h0p = 0x04 :=
           (bssl_u8_bv8_eq_4_iff _).mp (beq_iff_eq.mp htagT)
         have htagOpt : peerBs[0]? = some 0x04 := by
-          rw [List.getElem?_eq_getElem (by omega), htag04]
+          rw [List.getElem?_eq_getElem h0p, htag04]
         have hPeerSplit := bssl_eq_At_65_split (p := ppeer) hp65
         let pxBE := (peerBs.drop 1).take 32
         let pyBE := peerBs.drop 33
@@ -1430,9 +1452,9 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
             feAny (ws + 864#64) ⋆
             (Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ Eq (peerBs.At ppeer) ⋆ R)) m := by
           have h1 := sep_mono_left (P' := wsMem 28 ws)
-            (fun _ => eq_At_to_wsMem 28 ws ws0 (by omega) (by decide))
+            (fun _ => eq_At_to_wsMem 28 ws ws0 hws896 (by decide))
             (split1_fwd (A := Eq (ws0.At ws)) hm)
-          rw [bssl_wsMem_28_eq] at h1; fperm h1
+          rw [bssl_wsMem_28_eq] at h1; exact fperm% h1
         rw [hPeerSplit] at hmWs28
         sym =>
           fstep; fstep; fstep; fstep
@@ -1445,13 +1467,13 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
                  Eq (peerBs.At ppeer) ⋆ wsMem 22 ws ⋆ feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆
                  feAny (ws + 832#64) ⋆ feAny (ws + 864#64) ⋆ Eq (out0.At pout) ⋆
                  Eq (sBs.At pscalar) ⋆ R) m2 := by
-              have hBack : ((Eq ([peerBs[0]'(by omega)].At ppeer) ⋆
+              have hBack : ((Eq ([peerBs[0]'h0p].At ppeer) ⋆
                   Eq (pxBE.At (ppeer + 1#64)) ⋆ Eq (pyBE.At (ppeer + 33#64))) ⋆
                   (Eq (pxBE.reverse.At (ws + 704#64)) ⋆ Eq (pyBE.reverse.At (ws + 736#64)) ⋆
                     wsMem 22 ws ⋆ feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆ feAny (ws + 832#64) ⋆
-                    feAny (ws + 864#64) ⋆ Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ R)) m2 := by
-                fperm hm2
-              rw [← hPeerSplit] at hBack; fperm hBack
+                    feAny (ws + 864#64) ⋆ Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ R)) m2 :=
+                fperm% hm2
+              rw [← hPeerSplit] at hBack; exact fperm% hBack
             have hAtX := eq_At_to_array64_n (p := ws + 704#64) 4 (by decide)
               (by simp [hpxLen] : pxBE.reverse.length = 32)
             have hAtY := eq_At_to_array64_n (p := ws + 736#64) 4 (by decide)
@@ -1604,7 +1626,7 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
                                     (fun _ => feMem_to_eq_At)
                                     (split1_fwd
                                       (A := feMem (ws + 832#64) (if Qj.Z ≠ 0 then oy else 0)) h1)
-                                  framecalc using h2
+                                  exact fperm% h2
                                 refine bssl_callBe32SwapDisj hSwap
                                   (oldDst := decodeBytesAux (if Qj.Z ≠ 0 then oy else 0) 32)
                                   (srcBs := decodeBytesAux rx 32) (decodeBytesAux_length _ 32)
@@ -1638,7 +1660,9 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
                                       (A := array64 (ws + 768#64) (decodeLimbs64 4 sBs.reverse))
                                       h3)
                                   rw [affMem_eq, h736] at h4
-                                  framecalc using h4
+                                  fsep_apply [feMem_to_feAny' (p := ws + 704#64),
+                                    feMem_to_feAny' (p := ws + 736#64)] at h4
+                                  exact fperm% h4
                                 have hm8WsEq := sep_mono_left
                                   (fun _ => wsMem_to_eq_At 28 ws (by decide)) hm8Ws28
                                 obtain ⟨ws1, hWs1⟩ := sep_ex_l.mp hm8WsEq
@@ -1698,7 +1722,9 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
                         have hm3Ws : (wsMem 28 ws ⋆ (Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆
                             Eq (peerBs.At ppeer) ⋆ R)) m3 := by
                           rw [bssl_wsMem_28_eq]; rw [affMem_eq, h736] at hm3Aff
-                          framecalc using hm3Aff
+                          fsep_apply [feMem_to_feAny' (p := ws + 704#64),
+                            feMem_to_feAny' (p := ws + 736#64)] at hm3Aff
+                          exact fperm% hm3Aff
                         have hm3Eq := sep_mono_left
                           (fun _ => wsMem_to_eq_At 28 ws (by decide)) hm3Ws
                         obtain ⟨wsCur, h1⟩ := sep_ex_l.mp hm3Eq
@@ -1733,11 +1759,11 @@ public theorem p256EcdhSec1Ws_correct (Γ : Env)
                   obtain ⟨wsCur, h1⟩ := sep_ex_l.mp hm2Eq
                   obtain ⟨hwsLen, h2⟩ := sep_pure_l.mp h1
                   exact bssl_ecdhWs_zero32 hZero ho32 hwsLen hnone (by fperm h2) hk
-      · have htagNe : peerBs[0]'(by omega) ≠ 0x04 :=
+      · have htagNe : peerBs[0]'h0p ≠ 0x04 :=
           fun h => (beq_eq_false_iff_ne.mp htagF) ((bssl_u8_bv8_eq_4_iff _).mpr h)
         have hnone : p256EcdhSec1Spec sBs peerBs = none := by
           unfold p256EcdhSec1Spec sec1DecodeUncompressed
-          rw [List.getElem?_eq_getElem (by omega)]; simp [htagNe]
+          rw [List.getElem?_eq_getElem h0p]; simp [htagNe]
         exact bssl_ecdhWs_zero32 hZero ho32 hws896 hnone hm hk
 
 /-- Functional WP correctness for exported 6-arg `p256_ecdh_sec1` (`Expr.stackalloc 896 16`). -/
@@ -1837,20 +1863,19 @@ public theorem p256KeygenSec1Ws_correct (Γ : Env)
       feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆ feAny (ws + 832#64) ⋆
       feAny (ws + 864#64) ⋆ (Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ R)) m := by
     have h1 := sep_mono_left (P' := wsMem 28 ws)
-      (fun _ => eq_At_to_wsMem 28 ws ws0 (by omega) (by decide))
+      (fun _ => eq_At_to_wsMem 28 ws ws0 hws896 (by decide))
       (split1_fwd (A := Eq (ws0.At ws)) hm)
-    rw [bssl_wsMem_28_eq] at h1; fperm h1
+    rw [bssl_wsMem_28_eq] at h1; exact fperm% h1
   sym =>
     fstep; fstep; fstep; fstep; fstep; fstep
     tactic =>
       dsimp only
-      refine storeConst4K_step (v := Gx) gx_limbs_val gx_lt (by framecalc using hmWs28)
+      refine storeConst4K_step (v := Gx) gx_limbs_val gx_lt (by fperm!)
         fun _ hm => ?_
-      refine storeConst4K_step (v := Gy) gy_limbs_val gy_lt (by framecalc) fun m1 hm1 => ?_
+      refine storeConst4K_step (v := Gy) gy_limbs_val gy_lt (by fperm!) fun m1 hm1 => ?_
       have hm1' : (feMem (ws + 704#64) Gx ⋆ feMem (ws + 736#64) Gy ⋆ wsMem 22 ws ⋆
           feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆ feAny (ws + 832#64) ⋆
-          feAny (ws + 864#64) ⋆ Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ R) m1 := by
-        framecalc using hm1
+          feAny (ws + 864#64) ⋆ Eq (out0.At pout) ⋆ Eq (sBs.At pscalar) ⋆ R) m1 := fperm% hm1
       refine bssl_callBe32SwapFromFeAny hSwap hs32 hm1' fun m2 hm2 => ?_
       have hAtD := eq_At_to_array64_n (p := ws + 768#64) 4 (by decide)
         (by simp [hs32] : sBs.reverse.length = 32)
@@ -1901,7 +1926,7 @@ public theorem p256KeygenSec1Ws_correct (Γ : Env)
               (fun _ => feMem_to_eq_At) (split1_fwd (A := feMem (ws + 800#64) rx) hm3)
             have h2 := sep_mono_left (P' := Eq ((decodeBytesAux ry 32).At (ws + 832#64)))
               (fun _ => feMem_to_eq_At) (split1_fwd (A := feMem (ws + 832#64) ry) h1)
-            framecalc using h2
+            exact fperm% h2
           refine bssl_callBe32SwapFromFeAny hSwap (decodeBytesAux_length rx 32) hm3Split
             fun m4 hm4 => ?_
           sym =>
@@ -1919,7 +1944,7 @@ public theorem p256KeygenSec1Ws_correct (Γ : Env)
                   dsimp only
                   let tagBV : BitVec 8 := if (okBV == 1) = true then 4 else 0
                   obtain ⟨hokTag, hm7⟩ := bssl_store_u8_head tagBV
-                    (split1_fwd (A := Eq ([out0[0]'(by omega)].At pout)) hm6)
+                    (split1_fwd (A := Eq ([out0[0]'(ho65.symm ▸ by decide)].At pout)) hm6)
                   refine ⟨hokTag, ?_⟩
                   have hoxLen : ((out0.drop 1).take 32).length = 32 := by simp [ho65]
                   have hoyLen : (out0.drop 33).length = 32 := by simp [ho65]
@@ -1971,7 +1996,9 @@ public theorem p256KeygenSec1Ws_correct (Γ : Env)
                           (fun _ => eq_At_to_feAny hryRev)
                           (split1_fwd (A := Eq ((decodeBytesAux ry 32).reverse.At (ws + 32#64))) he)
                         rw [affMem_eq, h736] at hf
-                        framecalc using hf
+                        fsep_apply [feMem_to_feAny' (p := ws + 704#64),
+                          feMem_to_feAny' (p := ws + 736#64)] at hf
+                        exact fperm% hf
                       have hm9WsEq := sep_mono_left
                         (fun _ => wsMem_to_eq_At 28 ws (by decide)) hm9Out
                       obtain ⟨ws1, hWs1⟩ := sep_ex_l.mp hm9WsEq
@@ -2094,72 +2121,47 @@ public theorem p256KeygenSec1_correct (Γ : Env)
 /-! ## 7. Closed 23-Function `ModuleOk p256BsslEnv p256BsslMod` -/
 
 /-- Closed functional module soundness across all 23 functions of `p256BsslMod` (`<= std3`). -/
-public theorem p256BsslMod_ok : ModuleOk p256BsslEnv p256BsslMod := by
-  refine Module.moduleOk_of_checkAcyclic p256BsslMod_checkAcyclic ?_ ?_
-  · intro fn hmem
-    simp only [p256BsslMod, p256BsslFns, p256EccMod,
-      List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact p256Mul_wf
-    · exact p256Sqr_wf
-    · exact p256Add_wf
-    · exact p256Sub_wf
-    · exact p256Opp_wf
-    · exact p256Selectznz_wf
-    · exact p256FeSqrN_wf
-    · exact p256FeInv_wf
-    · exact p256PointNeg_wf
-    · exact p256PointDouble_wf
-    · exact p256PointAdd_wf
-    · exact p256Scalarmult_wf
-    · exact p256ScalarmultBytes_wf
-    · exact p256PointOnCurveFn_wf
-    · exact p256ScalarValidFn_wf
-    · exact p256Be32SwapFn_wf
-    · exact p256MemzeroFn_wf
-    · exact p256ScalarmultCheckedFn_wf
-    · exact p256ScalarmultBytesCheckedFn_wf
-    · exact p256EcdhSec1WsFn_wf
-    · exact p256EcdhSec1Fn_wf
-    · exact p256KeygenSec1WsFn_wf
-    · exact p256KeygenSec1Fn_wf
-  · intro fn hmem
-    simp only [p256BsslMod, p256BsslFns, p256EccMod,
-      List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact p256_mul_correct p256BsslEnv
-    · exact p256_sqr_correct p256BsslEnv
-    · exact p256_add_ecc_correct p256BsslEnv
-    · exact p256_sub_correct p256BsslEnv
-    · exact p256_opp_correct p256BsslEnv
-    · exact p256_selectznz_correct p256BsslEnv
-    · exact p256FeSqrN_correct p256BsslEnv (fun _ _ _ _ h => h)
-    · exact p256FeInv_correct p256BsslEnv (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256PointNeg_correct p256BsslEnv (fun _ _ _ _ h => h)
-    · exact p256PointDouble_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256PointAdd_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256Scalarmult_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256ScalarmultBytes_correct p256BsslEnv (fun _ _ _ _ h => h)
-    · exact p256PointOnCurve_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256ScalarValid_correct p256BsslEnv
-    · exact p256Be32Swap_correct p256BsslEnv
-    · exact p256Memzero_correct p256BsslEnv
-    · exact p256ScalarmultChecked_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256ScalarmultBytesChecked_correct p256BsslEnv (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256EcdhSec1Ws_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256EcdhSec1_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256KeygenSec1Ws_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    · exact p256KeygenSec1_correct p256BsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+public theorem p256BsslMod_ok : ModuleOk p256BsslEnv p256BsslMod :=
+  Module.moduleOk_of_checkAcyclic p256BsslMod_checkAcyclic
+    (by
+      simp only [p256BsslMod, p256BsslFns, p256EccMod, List.cons_append, List.nil_append,
+        List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+      exact ⟨p256Mul_wf, p256Sqr_wf, p256Add_wf, p256Sub_wf, p256Opp_wf, p256Selectznz_wf,
+        p256FeSqrN_wf, p256FeInv_wf, p256PointNeg_wf, p256PointDouble_wf, p256PointAdd_wf,
+        p256Scalarmult_wf, p256ScalarmultBytes_wf, p256PointOnCurveFn_wf, p256ScalarValidFn_wf,
+        p256Be32SwapFn_wf, p256MemzeroFn_wf, p256ScalarmultCheckedFn_wf,
+        p256ScalarmultBytesCheckedFn_wf, p256EcdhSec1WsFn_wf, p256EcdhSec1Fn_wf,
+        p256KeygenSec1WsFn_wf, p256KeygenSec1Fn_wf⟩)
+    (by
+      simp only [p256BsslMod, p256BsslFns, p256EccMod, List.cons_append, List.nil_append,
+        List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+      exact ⟨p256_mul_correct p256BsslEnv, p256_sqr_correct p256BsslEnv,
+        p256_add_ecc_correct p256BsslEnv, p256_sub_correct p256BsslEnv,
+        p256_opp_correct p256BsslEnv, p256_selectznz_correct p256BsslEnv,
+        p256FeSqrN_correct p256BsslEnv (fun _ _ _ _ x => x),
+        p256FeInv_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x),
+        p256PointNeg_correct p256BsslEnv (fun _ _ _ _ x => x),
+        p256PointDouble_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256PointAdd_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256Scalarmult_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256ScalarmultBytes_correct p256BsslEnv (fun _ _ _ _ x => x),
+        p256PointOnCurve_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256ScalarValid_correct p256BsslEnv, p256Be32Swap_correct p256BsslEnv,
+        p256Memzero_correct p256BsslEnv,
+        p256ScalarmultChecked_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256ScalarmultBytesChecked_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256EcdhSec1Ws_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256EcdhSec1_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256KeygenSec1Ws_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)
+          (fun _ _ _ _ x => x) (fun _ _ _ _ x => x),
+        p256KeygenSec1_correct p256BsslEnv (fun _ _ _ _ x => x) (fun _ _ _ _ x => x)⟩)
 
 end LeanQbe.T.Examples.FiatCrypto.P256Ecc

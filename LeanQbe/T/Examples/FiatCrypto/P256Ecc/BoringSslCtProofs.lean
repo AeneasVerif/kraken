@@ -552,7 +552,7 @@ private theorem leaf_specFnCt_ok {as rs : List Ty} {f : Func as rs} {spFn : Spec
 
 private theorem bssl_region_reclaim {p : BitVec 64} {n : Nat} {P : Mem 64 → Prop} {m_out : Mem 64}
     (hm : (region p n ⋆ P) m_out) : ∃ m', (Eq m' ⋆ region p n) m_out ∧ P m' := by
-  have hm' : (P ⋆ region p n) m_out := by fperm hm
+  have hm' : (P ⋆ region p n) m_out := fperm% hm
   obtain ⟨m1, m2, hu, hd, hP, hR⟩ := sep_iff.mp hm'
   exact ⟨m1, sep_iff.mpr ⟨m1, m2, hu, hd, rfl, hR⟩, hP⟩
 
@@ -564,10 +564,12 @@ private theorem bssl_wsMem_to_region {n : Nat} {p : BitVec 64} {m : Mem 64}
     obtain ⟨m1, m2, hu, hd, ⟨xs, hlen, hxs⟩, h2⟩ := sep_iff.mp hm
     have hr1 : region p 32 m1 := by
       have h := array64_to_region (by rw [hlen]; decide) hxs; rwa [hlen] at h
-    have hr2 : region (p + 32#64) (32 * k) m2 := ih (by omega) h2
+    have hr2 : region (p + 32#64) (32 * k) m2 :=
+      ih (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 32 (Nat.le_succ k)) hlt) h2
     have hm' : (region p 32 ⋆ region (p + BitVec.ofNat 64 32) (32 * k)) m :=
       sep_iff.mpr ⟨m1, m2, hu, hd, hr1, hr2⟩
-    rwa [region_merge_eq (n := 32 * (k + 1)) (by omega) (by omega)] at hm'
+    rwa [region_merge_eq (n := 32 * (k + 1)) (by rw [Nat.mul_succ, Nat.add_comm])
+      (Nat.le_of_lt hlt)] at hm'
 
 private theorem bssl_region_to_wsMem {n : Nat} {p : BitVec 64} {m : Mem 64}
     (hlt : 32 * n < 2 ^ 64) (hm : region p (32 * n) m) : wsMem n p m := by
@@ -1019,8 +1021,8 @@ private theorem ct_callBe32SwapFnCt {dst src : BitVec 64} {srcBs : List UInt8}
       wpGen ObsSem.ct p256BsslCtEnv Q X k m'
         (tr ++ (.call "p256_be32_swap" :: p256Be32SwapBodyLeak dst src))) :
     wpGen ObsSem.ct p256BsslCtEnv Q X (callVoid2K "p256_be32_swap" dst src k) m tr := by
-  have h2 : (feAny dst ⋆ (Eq (srcBs.At src) ⋆ R₂)) m := by
-    fperm (split2_fwd (A := feAny dst) (B := Eq (srcBs.At src)) hm)
+  have h2 : (feAny dst ⋆ (Eq (srcBs.At src) ⋆ R₂)) m :=
+    fperm% (split2_fwd (A := feAny dst) (B := Eq (srcBs.At src)) hm)
   obtain ⟨old, hold, hm1⟩ := feAny_elim h2
   rw [array64_eq_bytes64_At dst old (by rw [hold]; decide)] at hm1
   have ho : (bytes64 old).length = 32 := by rw [bytes64_length, hold]
@@ -1028,11 +1030,11 @@ private theorem ct_callBe32SwapFnCt {dst src : BitVec 64} {srcBs : List UInt8}
     have ha := sep_mono_left (P' := feAny dst) (fun _ => eq_At_to_feAny ho) hm1
     have hb : (feAny dst ⋆ (feAny src ⋆ R₂)) m :=
       sep_mono_r (fun _ => sep_mono_left (P' := feAny src) (fun _ => eq_At_to_feAny hs)) ha
-    fperm hb
+    exact fperm% hb
   exact ct_void_call (Or.inr ⟨fun _ m' => (Eq (srcBs.reverse.At dst) ⋆ Eq (srcBs.At src) ⋆ R₂) m',
     fun _ _ tr' => tr' = (tr ++ [.call "p256_be32_swap"]) ++ p256Be32SwapBodyLeak dst src,
     fun _ _ _ _ => False, fun _ _ _ _ _ => False,
-    Or.inl ⟨bytes64 old, srcBs, R₂, ho, hs, by fperm hm1, fun _ h => h⟩,
+    Or.inl ⟨bytes64 old, srcBs, R₂, ho, hs, fperm% hm1, fun _ h => h⟩,
     Or.inl ⟨R₂, hmCt, fun _ _ => rfl⟩,
     fun _ m' tr' hm' htr => ⟨hm', by rw [htr, List.append_assoc, List.singleton_append]⟩,
     fun _ _ _ _ _ hf _ => False.elim hf⟩) hk
@@ -1049,9 +1051,9 @@ private theorem ct_callPointOnCurve_true {ppt ws : BitVec 64} {x y : Nat}
       (.call (as := [i64, i64]) (bs := [i64]) "p256_point_on_curve" (.var ppt, .var ws, ()) k)
       m tr := by
   have hm2 : (affMem ppt x y ⋆ wsMem 6 ws ⋆ R₂) m := split2_fwd hm
-  have hm2Any : (affAny ppt ⋆ wsMem 6 ws ⋆ R₂) m := by
-    fperm (sep_mono_left (P' := affAny ppt) (fun _ => bssl_affMem_to_affAny)
-      (by fperm hm2 : (affMem ppt x y ⋆ (wsMem 6 ws ⋆ R₂)) m))
+  have hm2Any : (affAny ppt ⋆ wsMem 6 ws ⋆ R₂) m :=
+    fperm% (sep_mono_left (P' := affAny ppt) (fun _ => bssl_affMem_to_affAny)
+      (fperm% hm2 : (affMem ppt x y ⋆ (wsMem 6 ws ⋆ R₂)) m))
   refine ct_ret1_call (l := p256PointOnCurveBodyLeak ppt ws)
     (P := fun rc m' => rc = 1#64 ∧ (affMem ppt x y ⋆ wsMem 6 ws ⋆ R₂) m')
     (Or.inr ⟨fun r m' => r = (1#64, ()) ∧ (affMem ppt x y ⋆ wsMem 6 ws ⋆ R₂) m',
@@ -1323,7 +1325,7 @@ private theorem p256Memzero_ct_ok (Γ : WpEnvG LeakTrace) :
       (fun B L i mL trL hi hmL hcont => by
         rw [Blocks.get]; t_ct_unfold; rw [htoNat] at hi
         obtain ⟨hok, hm'⟩ := CtKit.store_region_bits (b := 1) (base := buf) (len := n) (off := i)
-          (0#8 : BitVec 8) (by decide) (by omega) (by omega) hmL
+          (0#8 : BitVec 8) (by decide) hi (Nat.le_of_lt hlt) hmL
         refine ⟨hok, ?_⟩
         exact hcont _ _ hm' rfl)
 
@@ -1391,7 +1393,7 @@ private theorem p256ScalarmultChecked_ct_ok :
     have hmPost : (affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws ⋆ R) mEnd := by
       rw [wsMem_22_eq, wsMem_12_split6, wsMem_6_eq, affAny_eq out,
         jacAny_eq (ws + 480#64), jacAny_eq (ws + 576#64)]
-      fperm hmEnd
+      exact fperm% hmEnd
     refine Eq.ndrec (motive := fun t => Q (_, ()) mEnd t) (hk _ mEnd hmPost) ?_
     dsimp only [p256ScalarmultCheckedBodyLeak, trPre]
     rw [← hLoop256]
@@ -1409,14 +1411,15 @@ private theorem p256ScalarmultChecked_ct_ok :
       ct_pointSelectK_aliasA bssl_hSel hm2 fun m3 hm3 => ?_
     t_ct_unfold; rw [evalBits_ne_bne]
     refine ⟨fun hne => ?_, fun hze => ?_⟩
-    · have ⟨hpos, _⟩ := bv_sub1_pos hrem1 (bne_iff_ne.mp hne)
+    · have ⟨hpos, hge2⟩ := bv_sub1_pos hrem1 (bne_iff_ne.mp hne)
       have hcnt1 := bv_sub1_toNat hrem1
       have hstep : scalarmultLoopLeak ws rem.toNat =
           pointDoubleCallLeak (ws + 480#64) (ws + 480#64) ws ++
           pointAddCallLeak (ws + 576#64) (ws + 480#64) (ws + 384#64) ws ++
           eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch true] ++
           scalarmultLoopLeak ws (rem.toNat - 1) := by
-        obtain ⟨k, hkEq⟩ : ∃ k, rem.toNat = k + 2 := ⟨rem.toNat - 2, by omega⟩; rw [hkEq]; rfl
+        obtain ⟨k, hkEq⟩ : ∃ k, rem.toNat = k + 2 := ⟨rem.toNat - 2, (Nat.sub_add_cancel hge2).symm⟩
+        rw [hkEq]; rfl
       rw [hne]
       have htrNext :
           (trCur ++ pointDoubleCallLeak (ws + 480#64) (ws + 480#64) ws ++
@@ -1424,8 +1427,9 @@ private theorem p256ScalarmultChecked_ct_ok :
             eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch true]) ++
           scalarmultLoopLeak ws (rem - 1#64).toNat = trPre ++ loopL256 := by
         rw [hcnt1, ← htr, hstep]; simp only [List.append_assoc]
-      exact hL (rem - 1#64).toNat (rem - 1#64, ()) m3 _ (by omega)
-        ⟨rfl, hpos, by omega, hm3, htrNext⟩
+      exact hL (rem - 1#64).toNat (rem - 1#64, ()) m3 _
+        (hcnt1 ▸ Nat.sub_lt hrem1 (by decide))
+        ⟨rfl, hpos, hcnt1 ▸ Nat.le_trans (Nat.sub_le _ _) hrem256, hm3, htrNext⟩
     · have hcnt1 := bv_sub1_eq_one hrem1 (bne_eq_false_iff_eq.mp hze)
       have hstep : scalarmultLoopLeak ws rem.toNat =
           pointDoubleCallLeak (ws + 480#64) (ws + 480#64) ws ++
@@ -1445,7 +1449,7 @@ private theorem p256ScalarmultChecked_ct_ok :
     · dsimp only [FrameCt]
       rw [wsMem_12_eq, wsMem_6_eq, affAny_eq ppt,
         jacAny_eq (ws + 384#64), jacAny_eq (ws + 480#64)]
-      fperm hmInit
+      exact fperm% hmInit
     · rw [hLoop256]
       congr 1
 
@@ -1462,8 +1466,8 @@ public theorem p256ScalarmultChecked_isCT :
           wsMem 22 pub.ws ⋆ sec.R) sec.m)
       (fun pub => p256ScalarmultCheckedBodyLeak pub.out pub.pscalar pub.ppt pub.ws) := by
   rintro ⟨out, pscalar, ppt, ws⟩ ⟨ks, R, m⟩ tr₀ ⟨hks, hm⟩
-  have hm1 : (affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws ⋆ R) m := by
-    fperm (feAny_intro hks (split1_fwd (A := array64 pscalar ks) hm))
+  have hm1 : (affAny out ⋆ feAny pscalar ⋆ affAny ppt ⋆ wsMem 22 ws ⋆ R) m :=
+    fperm% (feAny_intro hks (split1_fwd (A := array64 pscalar ks) hm))
   exact p256ScalarmultChecked_ct_ok _ m tr₀ _ _ ⟨R, hm1, fun _ _ _ => rfl⟩
 
 /-- Two-run DOIT constant-time noninterference for `p256_scalarmult_checked`. -/
@@ -1502,8 +1506,8 @@ private theorem p256ScalarmultBytesChecked_ct_ok :
   refine ct_callPointOnCurve_true honC hm fun m1 hm1 => ?_
   t_ct_unfold; ct_branch_true
   rw [← bssl_wsMem_22_split6_ct (pout + 64#64)] at hm1
-  have hm1A : (affAny ppt ⋆ feAny pscalar ⋆ affAny pout ⋆ wsMem 22 (pout + 64#64) ⋆ R) m1 := by
-    fperm (sep_mono_left (P' := affAny ppt) (fun _ => bssl_affMem_to_affAny)
+  have hm1A : (affAny ppt ⋆ feAny pscalar ⋆ affAny pout ⋆ wsMem 22 (pout + 64#64) ⋆ R) m1 :=
+    fperm% (sep_mono_left (P' := affAny ppt) (fun _ => bssl_affMem_to_affAny)
       (split1_fwd (A := affMem ppt x y) hm1))
   refine ct_callScalarValid hm1A fun _ => ct_callScalarmultChecked hm1A fun _ m2 hm2 => ?_
   t_ct_unfold
@@ -1512,8 +1516,8 @@ private theorem p256ScalarmultBytesChecked_ct_ok :
   t_ct_unfold
   refine ct_callSelAliasB bssl_hSel hm fun m3 hm3 => ?_
   rw [← affAny_eq pout, ← wsMem] at hm3
-  have hm3Ws : (region (pout + 64#64) 704 ⋆ affAny pout ⋆ feAny pscalar ⋆ affAny ppt ⋆ R) m3 := by
-    fperm (sep_mono_left (P' := region (pout + 64#64) 704)
+  have hm3Ws : (region (pout + 64#64) 704 ⋆ affAny pout ⋆ feAny pscalar ⋆ affAny ppt ⋆ R) m3 :=
+    fperm% (sep_mono_left (P' := region (pout + 64#64) 704)
       (fun _ h => bssl_wsMem_to_region (n := 22) (by decide) h)
       (split1_fwd (A := wsMem 22 (pout + 64#64)) hm3))
   refine ct_callMemzeroImm (n := 704) (by decide) hm3Ws fun m4 hm4 => ?_
@@ -1523,12 +1527,12 @@ private theorem p256ScalarmultBytesChecked_ct_ok :
         feAny pscalar ⋆ affAny ppt ⋆ R) m4 := by
       have h2 : (wsMem 2 pout ⋆
           (region (pout + 64#64) 704 ⋆ feAny pscalar ⋆ affAny ppt ⋆ R)) m4 := by
-        simp only [wsMem, sep_emp, ← affAny_eq]; fperm hm4
-      fperm (sep_mono_left (P' := region pout 64)
+        simp only [wsMem, sep_emp, ← affAny_eq]; exact fperm% hm4
+      exact fperm% (sep_mono_left (P' := region pout 64)
         (fun _ h => bssl_wsMem_to_region (n := 2) (by decide) h) h2)
     have h768 : ((region pout 64 ⋆ region (pout + BitVec.ofNat 64 64) 704) ⋆
-        (feAny pscalar ⋆ affAny ppt ⋆ R)) m4 := by fperm h64
-    rw [region_merge_eq (n := 768) rfl (by decide)] at h768; fperm h768
+        (feAny pscalar ⋆ affAny ppt ⋆ R)) m4 := fperm% h64
+    rw [region_merge_eq (n := 768) rfl (by decide)] at h768; exact fperm% h768
   refine Eq.ndrec (motive := fun t => Q (_, ()) m4 t) (hk _ m4 hm4Post) ?_
   dsimp only [p256ScalarmultBytesCheckedBodyLeak]
   generalize p256ScalarmultCheckedBodyLeak pout pscalar ppt (pout + 64#64) = smL
@@ -1547,28 +1551,29 @@ public theorem p256ScalarmultBytesChecked_isCT :
   rintro ⟨pscalar, ppt, pout, ptBs⟩ ⟨sBs, out0, R, m⟩ tr₀ ⟨hs32, hp64, ho768, honC, hm⟩
   dsimp only at hs32 hp64 ho768 honC hm
   have ⟨hxLt, hyLt, _⟩ := (p256OnCurveB_iff_onCurve _ _).mp honC
-  have hm0 : (Eq (sBs.At pscalar) ⋆ (Eq (ptBs.At ppt) ⋆ Eq (out0.At pout) ⋆ R)) m := by fperm hm
+  have hm0 : (Eq (sBs.At pscalar) ⋆ (Eq (ptBs.At ppt) ⋆ Eq (out0.At pout) ⋆ R)) m := fperm% hm
   have h1 : (feAny pscalar ⋆ (Eq (ptBs.At ppt) ⋆ Eq (out0.At pout) ⋆ R)) m :=
     sep_mono_left (P' := feAny pscalar) (fun _ => eq_At_to_feAny hs32) hm0
-  have h1' : (Eq (out0.At pout) ⋆ (feAny pscalar ⋆ Eq (ptBs.At ppt) ⋆ R)) m := by fperm h1
+  have h1' : (Eq (out0.At pout) ⋆ (feAny pscalar ⋆ Eq (ptBs.At ppt) ⋆ R)) m := fperm% h1
   have h2 : (wsMem 24 pout ⋆ (feAny pscalar ⋆ Eq (ptBs.At ppt) ⋆ R)) m :=
     sep_mono_left (P' := wsMem 24 pout)
-      (fun _ => eq_At_to_wsMem 24 pout out0 (by omega) (by decide))
+      (fun _ => eq_At_to_wsMem 24 pout out0 ho768 (by decide))
       h1'
   have hptSplit := eq_At_64_split (p := ppt) hp64
-  have hxVal := limbsVal_decodeLimbs64_32 (bs := ptBs.take 32) (List.length_take_of_le (by omega))
+  have hxVal := limbsVal_decodeLimbs64_32 (bs := ptBs.take 32)
+    (List.length_take_of_le (hp64.symm ▸ by decide))
   have hyVal := limbsVal_decodeLimbs64_32 (bs := ptBs.drop 32) (by rw [List.length_drop, hp64])
   rw [hptSplit] at h2
   have h3 : (feAny pscalar ⋆ affMem ppt (littleEndian (ptBs.take 32))
-      (littleEndian (ptBs.drop 32)) ⋆ wsMem 24 pout ⋆ R) m := by
-    fperm (sep_mono_left
+      (littleEndian (ptBs.drop 32)) ⋆ wsMem 24 pout ⋆ R) m :=
+    fperm% (sep_mono_left
       (P' := affMem ppt (littleEndian (ptBs.take 32)) (littleEndian (ptBs.drop 32)))
       (fun _ => Std.ExtHashMap.sep_mono
         (P' := feMem ppt (littleEndian (ptBs.take 32)))
         (Q' := feMem (ppt + 32#64) (littleEndian (ptBs.drop 32)))
         (fun _ hx => ⟨_, decodeLimbs64_length 4 _, hxVal, hxLt, hx⟩)
         (fun _ hy => ⟨_, decodeLimbs64_length 4 _, hyVal, hyLt, hy⟩))
-      (by fperm h2 : ((array64 ppt _ ⋆ array64 (ppt + 32#64) _) ⋆
+      (fperm% h2 : ((array64 ppt _ ⋆ array64 (ppt + 32#64) _) ⋆
         (wsMem 24 pout ⋆ feAny pscalar ⋆ R)) m))
   exact p256ScalarmultBytesChecked_ct_ok _ m tr₀ _ _
     ⟨rfl, rfl, rfl, _, _, R, honC, h3, fun _ _ _ => rfl⟩
@@ -1609,12 +1614,13 @@ private theorem p256EcdhSec1Ws_ct_ok :
   rintro ⟨pout, pscalar, ppeer, ws, ⟨⟩⟩ m tr Q X ⟨peerBs, R, hdec, hm, hk⟩
   obtain ⟨hp65, htagOpt, honC⟩ := bssl_sec1_unpack_some hdec
   have ⟨hxLt, hyLt, _⟩ := (p256OnCurveB_iff_onCurve _ _).mp honC
-  have htag04 : peerBs[0]'(by omega) = 0x04 := by
-    rw [List.getElem?_eq_getElem (by omega)] at htagOpt; exact Option.some.inj htagOpt
+  have hpPos : 0 < peerBs.length := hp65.symm ▸ by decide
+  have htag04 : peerBs[0]'hpPos = 0x04 := by
+    rw [List.getElem?_eq_getElem hpPos] at htagOpt; exact Option.some.inj htagOpt
   dsimp only [Func.wpGen, p256EcdhSec1WsBody]
   t_ct_unfold
   have hloadTag : loadVal m i8 ppeer = some 4#8 := by
-    have h := loadu8_At (i := 0) (base := ppeer) (bs := peerBs) (by omega) (by omega)
+    have h := loadu8_At (i := 0) (base := ppeer) (bs := peerBs) hpPos (hp65.symm ▸ by decide)
       (split1_fwd (A := Eq (peerBs.At ppeer)) hm)
     simpa [htag04] using h
   refine ⟨4#8, hloadTag, ?_⟩
@@ -1626,10 +1632,10 @@ private theorem p256EcdhSec1Ws_ct_ok :
   have hpxLen : pxBE.length = 32 := by simp [pxBE, hp65]
   have hpyLen : pyBE.length = 32 := by simp [pyBE, hp65]
   have hPeerSplit : Eq (peerBs.At ppeer) =
-      (Eq ([peerBs[0]'(by omega)].At ppeer) ⋆ Eq (pxBE.At (ppeer + 1#64)) ⋆
+      (Eq ([peerBs[0]'hpPos].At ppeer) ⋆ Eq (pxBE.At (ppeer + 1#64)) ⋆
         Eq (pyBE.At (ppeer + 33#64))) := by
-    have hdecomp : peerBs = [peerBs[0]'(by omega)] ++ (pxBE ++ pyBE) := by
-      have ht1 : peerBs.take 1 = [peerBs[0]'(by omega)] := by
+    have hdecomp : peerBs = [peerBs[0]'hpPos] ++ (pxBE ++ pyBE) := by
+      have ht1 : peerBs.take 1 = [peerBs[0]'hpPos] := by
         rcases peerBs with _ | ⟨b0, rest⟩
         · simp at hp65
         · rfl
@@ -1646,7 +1652,7 @@ private theorem p256EcdhSec1Ws_ct_ok :
     have h1 := sep_mono_left (P' := wsMem 28 ws)
       (fun _ => bssl_region_to_wsMem (n := 28) (by decide))
       (split1_fwd (A := region ws 896) hm)
-    rw [bssl_wsMem_28_eq_ct] at h1; fperm h1
+    rw [bssl_wsMem_28_eq_ct] at h1; exact fperm% h1
   rw [hPeerSplit] at hmWs
   refine ct_callBe32SwapFnCt hpxLen hmWs fun m1 hm1 =>
     ct_callBe32SwapFnCt hpyLen hm1 fun m2 hm2 => ?_
@@ -1654,11 +1660,11 @@ private theorem p256EcdhSec1Ws_ct_ok :
       feMem (ws + 736#64) (bigEndian32 pyBE) ⋆ Eq (peerBs.At ppeer) ⋆
       wsMem 22 ws ⋆ feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆
       feAny (ws + 832#64) ⋆ feAny (ws + 864#64) ⋆ feAny pout ⋆ feAny pscalar ⋆ R) m2 := by
-    have hP : ((Eq ([peerBs[0]'(by omega)].At ppeer) ⋆ Eq (pxBE.At (ppeer + 1#64)) ⋆
+    have hP : ((Eq ([peerBs[0]'hpPos].At ppeer) ⋆ Eq (pxBE.At (ppeer + 1#64)) ⋆
         Eq (pyBE.At (ppeer + 33#64))) ⋆
         (Eq (pxBE.reverse.At (ws + 704#64)) ⋆ Eq (pyBE.reverse.At (ws + 736#64)) ⋆
           wsMem 22 ws ⋆ feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆ feAny (ws + 832#64) ⋆
-          feAny (ws + 864#64) ⋆ feAny pout ⋆ feAny pscalar ⋆ R)) m2 := by fperm hm2
+          feAny (ws + 864#64) ⋆ feAny pout ⋆ feAny pscalar ⋆ R)) m2 := fperm% hm2
     rw [← hPeerSplit] at hP
     have h1 := sep_mono_left (P' := feMem (ws + 704#64) (bigEndian32 pxBE)) (fun _ h => by
       rw [eq_At_to_array64_n 4 (by decide) (by simp [hpxLen] : pxBE.reverse.length = 32)] at h
@@ -1670,7 +1676,7 @@ private theorem p256EcdhSec1Ws_ct_ok :
       exact ⟨decodeLimbs64 4 pyBE.reverse, decodeLimbs64_length 4 _,
         limbsVal_decodeLimbs64_32 (by simp [hpyLen]), hyLt, h⟩)
       (split1_fwd (A := Eq (pyBE.reverse.At (ws + 736#64))) h1)
-    fperm h2
+    exact fperm% h2
   refine ct_load4K_feMem (v := bigEndian32 pxBE) hm2Back fun x0 x1 x2 x3 hvx hltx =>
     ct_ltP256K_true (hvx.symm ▸ hltx) <|
     ct_load4K_feMem (v := bigEndian32 pyBE) hm2Back fun y0 y1 y2 y3 hvy hlty =>
@@ -1680,14 +1686,14 @@ private theorem p256EcdhSec1Ws_ct_ok :
       wsMem 16 (ws + 192#64) ⋆ feAny (ws + 768#64) ⋆ feAny (ws + 800#64) ⋆
       feAny (ws + 832#64) ⋆ feAny (ws + 864#64) ⋆ feAny pout ⋆ feAny pscalar ⋆
       Eq (peerBs.At ppeer) ⋆ R) m2 := by
-    rw [affMem_eq, h736]; rw [bssl_wsMem_22_split6_ct ws] at hm2Back; fperm hm2Back
+    rw [affMem_eq, h736]; rw [bssl_wsMem_22_split6_ct ws] at hm2Back; exact fperm% hm2Back
   refine ct_callPointOnCurve_true honC hmOnC fun m3 hm3 => ?_
   t_ct_unfold; ct_branch_true
   have hm3W : (affAny (ws + 704#64) ⋆ wsMem 22 ws ⋆ feAny (ws + 768#64) ⋆ affAny (ws + 800#64) ⋆
       feAny (ws + 864#64) ⋆ feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ R) m3 := by
     have hA := sep_mono_left (P' := affAny (ws + 704#64)) (fun _ => bssl_affMem_to_affAny)
       (split1_fwd (A := affMem (ws + 704#64) (bigEndian32 pxBE) (bigEndian32 pyBE)) hm3)
-    rw [bssl_wsMem_22_split6_ct ws, affAny_eq (ws + 800#64), h832]; fperm hA
+    rw [bssl_wsMem_22_split6_ct ws, affAny_eq (ws + 800#64), h832]; exact fperm% hA
   refine ct_callBe32SwapDisj hm3W fun m4 hm4 =>
     ct_callScalarValid hm4 fun _ =>
     ct_callScalarmultChecked hm4 fun _ m5 hm5 => ?_
@@ -1699,8 +1705,8 @@ private theorem p256EcdhSec1Ws_ct_ok :
   dsimp only [wpGen, vals, Arg.val]
   have hm7Post : (feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ region ws 896 ⋆ R) m7 := by
     have h28 : (wsMem 28 ws ⋆ (feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ R)) m7 := by
-      rw [bssl_wsMem_28_eq_ct]; rw [affAny_eq (ws + 704#64), h736] at hm7; fperm hm7
-    fperm (sep_mono_left (P' := region ws 896)
+      rw [bssl_wsMem_28_eq_ct]; rw [affAny_eq (ws + 704#64), h736] at hm7; exact fperm% hm7
+    exact fperm% (sep_mono_left (P' := region ws 896)
       (fun _ => bssl_wsMem_to_region (n := 28) (by decide)) h28)
   refine Eq.ndrec (motive := fun t => Q (_, ()) m7 t) (hk _ m7 hm7Post) ?_
   dsimp only [p256EcdhSec1WsBodyLeak]
@@ -1717,7 +1723,7 @@ public theorem p256EcdhSec1Ws_isCT :
   rintro ⟨pout, pscalar, ppeer, ws, peerBs⟩ ⟨sBs, R, m⟩ tr₀ ⟨hs32, hdec, hm⟩
   dsimp only at hs32 hdec hm
   have hm' : (feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ region ws 896 ⋆ R) m :=
-    by fperm (sep_mono_left (P' := feAny pscalar) (fun _ => eq_At_to_feAny hs32)
+    fperm% (sep_mono_left (P' := feAny pscalar) (fun _ => eq_At_to_feAny hs32)
       (split1_fwd (A := Eq (sBs.At pscalar)) hm))
   exact p256EcdhSec1Ws_ct_ok _ m tr₀ _ _ ⟨peerBs, R, hdec, hm', fun _ _ _ => rfl⟩
 
@@ -1749,7 +1755,7 @@ public theorem p256EcdhSec1_ct_ok :
   have hmAll : (feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ region pws 896 ⋆ R) m_all := by
     have h1 := sep_mono (fun _ heq => heq ▸ hm) hm_all
     have h2 := sep_mono_r (fun _ hb => hws896 ▸ bytes_to_region (a := pws) (bs := ws0) hb) h1
-    fperm h2
+    exact fperm% h2
   refine ct_ret1_call (l := p256EcdhSec1WsBodyLeak pout pscalar ppeer pws)
     (P := fun _ m1 => (feAny pout ⋆ feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆
       region pws 896 ⋆ R) m1)
@@ -1759,7 +1765,7 @@ public theorem p256EcdhSec1_ct_ok :
   refine ct_callMemzeroImm (n := 896) (by decide) hm1 fun m2 hm2 => ?_
   dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
   obtain ⟨m', hsep, hm'⟩ := bssl_region_reclaim
-    (by fperm hm2 : (region pws 896 ⋆ (feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ feAny pout ⋆ R)) m2)
+    (fperm% hm2 : (region pws 896 ⋆ (feAny pscalar ⋆ Eq (peerBs.At ppeer) ⋆ feAny pout ⋆ R)) m2)
   refine hdone (rc, ()) m2 _ ⟨m', hsep, ?_⟩
   dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
   refine Eq.ndrec (motive := fun t => Q (rc, ()) m' t) (hk rc m' pws hm') ?_
@@ -1783,12 +1789,12 @@ private theorem p256KeygenSec1Ws_ct_ok :
     have h1 := sep_mono_left (P' := wsMem 28 ws)
       (fun _ => bssl_region_to_wsMem (n := 28) (by decide))
       (split1_fwd (A := region ws 896) hm)
-    rw [bssl_wsMem_28_eq_ct] at h1; fperm h1
+    rw [bssl_wsMem_28_eq_ct] at h1; exact fperm% h1
   refine ct_storeConst4K hmWs fun _ hm => ct_storeConst4K hm fun _ hm =>
     ct_callBe32SwapDisj hm fun m1 hm1 => ct_callScalarValid hm1 fun _ => ?_
   have hmSM : (affAny (ws + 800#64) ⋆ feAny (ws + 768#64) ⋆ affAny (ws + 704#64) ⋆ wsMem 22 ws ⋆
       feAny (ws + 864#64) ⋆ region pout 65 ⋆ feAny pscalar ⋆ R) m1 := by
-    rw [affAny_eq (ws + 800#64), affAny_eq (ws + 704#64), h736, h832]; fperm hm1
+    rw [affAny_eq (ws + 800#64), affAny_eq (ws + 704#64), h736, h832]; exact fperm% hm1
   refine ct_callScalarmultChecked hmSM fun _ m2 hm2 => ?_
   t_ct_unfold
   rw [bssl_wsMem_22_split2_ct ws, affAny_eq (ws + 800#64), h832] at hm2
@@ -1804,8 +1810,8 @@ private theorem p256KeygenSec1Ws_ct_ok :
   have hm7Post : (region pout 65 ⋆ feAny pscalar ⋆ region ws 896 ⋆ R) m7 := by
     have h28 : (wsMem 28 ws ⋆ (region pout 65 ⋆ feAny pscalar ⋆ R)) m7 := by
       rw [bssl_wsMem_28_eq_ct, bssl_wsMem_22_split2_ct ws, bssl_region_65_split pout]
-      rw [affAny_eq (ws + 704#64), h736] at hm7; fperm hm7
-    fperm (sep_mono_left (P' := region ws 896)
+      rw [affAny_eq (ws + 704#64), h736] at hm7; exact fperm% hm7
+    exact fperm% (sep_mono_left (P' := region ws 896)
       (fun _ => bssl_wsMem_to_region (n := 28) (by decide)) h28)
   refine Eq.ndrec (motive := fun t => Q (_, ()) m7 t) (hk _ m7 hm7Post) ?_
   dsimp only [p256KeygenSec1WsBodyLeak]
@@ -1822,7 +1828,7 @@ public theorem p256KeygenSec1Ws_isCT :
   rintro ⟨pout, pscalar, ws⟩ ⟨sBs, R, m⟩ tr₀ ⟨hs32, hm⟩
   dsimp only at hs32 hm
   have hm' : (region pout 65 ⋆ feAny pscalar ⋆ region ws 896 ⋆ R) m :=
-    by fperm (sep_mono_left (P' := feAny pscalar) (fun _ => eq_At_to_feAny hs32)
+    fperm% (sep_mono_left (P' := feAny pscalar) (fun _ => eq_At_to_feAny hs32)
       (split1_fwd (A := Eq (sBs.At pscalar)) hm))
   exact p256KeygenSec1Ws_ct_ok _ m tr₀ _ _ ⟨R, hm', fun _ _ _ => rfl⟩
 
@@ -1851,7 +1857,7 @@ public theorem p256KeygenSec1_ct_ok :
   have hmAll : (region pout 65 ⋆ feAny pscalar ⋆ region pws 896 ⋆ R) m_all := by
     have h1 := sep_mono (fun _ heq => heq ▸ hm) hm_all
     have h2 := sep_mono_r (fun _ hb => hws896 ▸ bytes_to_region (a := pws) (bs := ws0) hb) h1
-    fperm h2
+    exact fperm% h2
   refine ct_ret1_call (l := p256KeygenSec1WsBodyLeak pout pscalar pws)
     (P := fun _ m1 => (region pout 65 ⋆ feAny pscalar ⋆ region pws 896 ⋆ R) m1)
     ?_ fun rc m1 hm1 => ?_
@@ -1860,7 +1866,7 @@ public theorem p256KeygenSec1_ct_ok :
   refine ct_callMemzeroImm (n := 896) (by decide) hm1 fun m2 hm2 => ?_
   dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
   obtain ⟨m', hsep, hm'⟩ := bssl_region_reclaim
-    (by fperm hm2 : (region pws 896 ⋆ (feAny pscalar ⋆ region pout 65 ⋆ R)) m2)
+    (fperm% hm2 : (region pws 896 ⋆ (feAny pscalar ⋆ region pout 65 ⋆ R)) m2)
   refine hdone (rc, ()) m2 _ ⟨m', hsep, ?_⟩
   dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
   refine Eq.ndrec (motive := fun t => Q (rc, ()) m' t) (hk rc m' pws hm') ?_
@@ -1881,86 +1887,55 @@ private theorem bssl_lift_ecc (fn : Fn) (hfn : fn ∈ p256EccMod.fns) (hwf : fn.
 
 /-- Closed 23-function `ModuleOkG ObsSem.ct p256BsslCtEnv p256BsslMod` certificate discharging
 every function in `p256BsslMod` (`p256_mul` through `p256_keygen_sec1`, `<= std3`). -/
-public theorem p256BsslMod_ct_ok : ModuleOkG ObsSem.ct p256BsslCtEnv p256BsslMod := by
-  refine moduleOkG_of_checkAcyclic p256BsslMod_checkAcyclic ?_ ?_
-  · intro fn hmem
-    simp only [p256BsslMod, p256BsslFns, p256EccMod,
-      List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact p256Mul_wf
-    · exact p256Sqr_wf
-    · exact p256Add_wf
-    · exact p256Sub_wf
-    · exact p256Opp_wf
-    · exact p256Selectznz_wf
-    · exact p256FeSqrN_wf
-    · exact p256FeInv_wf
-    · exact p256PointNeg_wf
-    · exact p256PointDouble_wf
-    · exact p256PointAdd_wf
-    · exact p256Scalarmult_wf
-    · exact p256ScalarmultBytes_wf
-    · exact p256PointOnCurveFn_wf
-    · exact p256ScalarValidFn_wf
-    · exact p256Be32SwapFn_wf
-    · exact p256MemzeroFn_wf
-    · exact p256ScalarmultCheckedFn_wf
-    · exact p256ScalarmultBytesCheckedFn_wf
-    · exact p256EcdhSec1WsFn_wf
-    · exact p256EcdhSec1Fn_wf
-    · exact p256KeygenSec1WsFn_wf
-    · exact p256KeygenSec1Fn_wf
-  · intro fn hmem xs m tr Q X hc
-    simp only [p256BsslMod, p256BsslFns, p256EccMod,
-      List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · rcases hc with h1 | h2 | h3
-      · exact bssl_lift_ecc p256MulFn (by simp [p256EccMod]) p256Mul_wf h1
-      · exact p256Mul_ct_ok p256BsslCtEnv xs m tr Q X h2
-      · exact leaf_specFnCt_ok p256Mul_wf (p256_mul_correct emptyFnEnv)
-          (p256Mul_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X h3
-    · rcases hc with h1 | h2 | h3
-      · exact bssl_lift_ecc p256SqrFn (by simp [p256EccMod]) p256Sqr_wf h1
-      · exact p256Sqr_ct_ok p256BsslCtEnv xs m tr Q X h2
-      · exact leaf_specFnCt_ok p256Sqr_wf (p256_sqr_correct emptyFnEnv)
-          (p256Sqr_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X h3
-    · rcases hc with h1 | h2 | h3
-      · exact bssl_lift_ecc p256AddFn (by simp [p256EccMod]) p256Add_wf h1
-      · exact p256Add_ct_ok p256BsslCtEnv xs m tr Q X h2
-      · exact leaf_specFnCt_ok p256Add_wf (p256_add_ecc_correct emptyFnEnv)
-          (p256Add_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X h3
-    · rcases hc with h1 | h2 | h3
-      · exact bssl_lift_ecc p256SubFn (by simp [p256EccMod]) p256Sub_wf h1
-      · exact p256Sub_ct_ok p256BsslCtEnv xs m tr Q X h2
-      · exact leaf_specFnCt_ok p256Sub_wf (p256_sub_correct emptyFnEnv)
-          (p256Sub_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X h3
-    · exact bssl_lift_ecc p256OppFn (by simp [p256EccMod]) p256Opp_wf hc
-    · rcases hc with h1 | h2
-      · exact bssl_lift_ecc p256SelectznzFn (by simp [p256EccMod]) p256Selectznz_wf h1
-      · exact p256Selectznz_ct_ok p256BsslCtEnv xs m tr Q X h2
-    · exact bssl_lift_ecc p256FeSqrNFn (by simp [p256EccMod]) p256FeSqrN_wf hc
-    · exact bssl_lift_ecc p256FeInvFn (by simp [p256EccMod]) p256FeInv_wf hc
-    · exact bssl_lift_ecc p256PointNegFn (by simp [p256EccMod]) p256PointNeg_wf hc
-    · exact bssl_lift_ecc p256PointDoubleFn (by simp [p256EccMod]) p256PointDouble_wf hc
-    · exact bssl_lift_ecc p256PointAddFn (by simp [p256EccMod]) p256PointAdd_wf hc
-    · exact bssl_lift_ecc p256ScalarmultFn (by simp [p256EccMod]) p256Scalarmult_wf hc
-    · exact bssl_lift_ecc p256ScalarmultBytesFn (by simp [p256EccMod]) p256ScalarmultBytes_wf hc
-    · rcases hc with h1 | h2
-      · exact p256PointOnCurve_ct_ok xs m tr Q X h1
-      · exact p256PointOnCurve_fnCt_ok xs m tr Q X h2
-    · exact p256ScalarValid_ct_ok p256BsslCtEnv xs m tr Q X hc
-    · rcases hc with h1 | h2
-      · exact p256Be32Swap_ct_ok p256BsslCtEnv xs m tr Q X h1
-      · exact leaf_specFnCt_ok p256Be32SwapFn_wf (p256Be32Swap_correct emptyFnEnv)
-          (p256Be32Swap_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X h2
-    · exact p256Memzero_ct_ok p256BsslCtEnv xs m tr Q X hc
-    · exact p256ScalarmultChecked_ct_ok xs m tr Q X hc
-    · exact p256ScalarmultBytesChecked_ct_ok xs m tr Q X hc
-    · exact p256EcdhSec1Ws_ct_ok xs m tr Q X hc
-    · exact p256EcdhSec1_ct_ok xs m tr Q X hc
-    · exact p256KeygenSec1Ws_ct_ok xs m tr Q X hc
-    · exact p256KeygenSec1_ct_ok xs m tr Q X hc
+public theorem p256BsslMod_ct_ok : ModuleOkG ObsSem.ct p256BsslCtEnv p256BsslMod :=
+  moduleOkG_of_checkAcyclic p256BsslMod_checkAcyclic
+    (by
+      simp only [p256BsslMod, p256BsslFns, p256EccMod, List.cons_append, List.nil_append,
+        List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+      exact ⟨p256Mul_wf, p256Sqr_wf, p256Add_wf, p256Sub_wf, p256Opp_wf, p256Selectznz_wf,
+        p256FeSqrN_wf, p256FeInv_wf, p256PointNeg_wf, p256PointDouble_wf, p256PointAdd_wf,
+        p256Scalarmult_wf, p256ScalarmultBytes_wf, p256PointOnCurveFn_wf, p256ScalarValidFn_wf,
+        p256Be32SwapFn_wf, p256MemzeroFn_wf, p256ScalarmultCheckedFn_wf,
+        p256ScalarmultBytesCheckedFn_wf, p256EcdhSec1WsFn_wf, p256EcdhSec1Fn_wf,
+        p256KeygenSec1WsFn_wf, p256KeygenSec1Fn_wf⟩)
+    (by
+      simp only [p256BsslMod, p256BsslFns, p256EccMod, List.cons_append, List.nil_append,
+        List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+      refine ⟨fun xs m tr Q X hc => hc.elim (bssl_lift_ecc p256MulFn (by simp [p256EccMod])
+          p256Mul_wf) (fun h => h.elim (p256Mul_ct_ok p256BsslCtEnv xs m tr Q X)
+            (leaf_specFnCt_ok p256Mul_wf (p256_mul_correct emptyFnEnv) (p256Mul_ct_ok emptyCtEnv)
+              p256BsslCtEnv xs m tr Q X)),
+        fun xs m tr Q X hc => hc.elim (bssl_lift_ecc p256SqrFn (by simp [p256EccMod]) p256Sqr_wf)
+          (fun h => h.elim (p256Sqr_ct_ok p256BsslCtEnv xs m tr Q X)
+            (leaf_specFnCt_ok p256Sqr_wf (p256_sqr_correct emptyFnEnv) (p256Sqr_ct_ok emptyCtEnv)
+              p256BsslCtEnv xs m tr Q X)),
+        fun xs m tr Q X hc => hc.elim (bssl_lift_ecc p256AddFn (by simp [p256EccMod]) p256Add_wf)
+          (fun h => h.elim (p256Add_ct_ok p256BsslCtEnv xs m tr Q X)
+            (leaf_specFnCt_ok p256Add_wf (p256_add_ecc_correct emptyFnEnv)
+              (p256Add_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X)),
+        fun xs m tr Q X hc => hc.elim (bssl_lift_ecc p256SubFn (by simp [p256EccMod]) p256Sub_wf)
+          (fun h => h.elim (p256Sub_ct_ok p256BsslCtEnv xs m tr Q X)
+            (leaf_specFnCt_ok p256Sub_wf (p256_sub_correct emptyFnEnv) (p256Sub_ct_ok emptyCtEnv)
+              p256BsslCtEnv xs m tr Q X)),
+        fun _ _ _ _ _ => bssl_lift_ecc p256OppFn (by simp [p256EccMod]) p256Opp_wf,
+        fun xs m tr Q X hc => hc.elim (bssl_lift_ecc p256SelectznzFn (by simp [p256EccMod])
+          p256Selectznz_wf) (p256Selectznz_ct_ok p256BsslCtEnv xs m tr Q X),
+        fun _ _ _ _ _ => bssl_lift_ecc p256FeSqrNFn (by simp [p256EccMod]) p256FeSqrN_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256FeInvFn (by simp [p256EccMod]) p256FeInv_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256PointNegFn (by simp [p256EccMod]) p256PointNeg_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256PointDoubleFn (by simp [p256EccMod]) p256PointDouble_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256PointAddFn (by simp [p256EccMod]) p256PointAdd_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256ScalarmultFn (by simp [p256EccMod]) p256Scalarmult_wf,
+        fun _ _ _ _ _ => bssl_lift_ecc p256ScalarmultBytesFn (by simp [p256EccMod])
+          p256ScalarmultBytes_wf,
+        fun xs m tr Q X hc => hc.elim (p256PointOnCurve_ct_ok xs m tr Q X)
+          (p256PointOnCurve_fnCt_ok xs m tr Q X),
+        p256ScalarValid_ct_ok p256BsslCtEnv,
+        fun xs m tr Q X hc => hc.elim (p256Be32Swap_ct_ok p256BsslCtEnv xs m tr Q X)
+          (leaf_specFnCt_ok p256Be32SwapFn_wf (p256Be32Swap_correct emptyFnEnv)
+            (p256Be32Swap_ct_ok emptyCtEnv) p256BsslCtEnv xs m tr Q X),
+        p256Memzero_ct_ok p256BsslCtEnv, p256ScalarmultChecked_ct_ok,
+        p256ScalarmultBytesChecked_ct_ok, p256EcdhSec1Ws_ct_ok, p256EcdhSec1_ct_ok,
+        p256KeygenSec1Ws_ct_ok, p256KeygenSec1_ct_ok⟩)
 
 end LeanQbe.T.Examples.FiatCrypto.P256Ecc

@@ -130,40 +130,46 @@ private theorem p256Ecc_arena_unpack {ins : NativeInputs}
     simpa only [List.toList_toArray, List.sum_cons, List.sum_nil, Nat.add_zero] using hx
   have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
   have hinsLen : 2 ≤ ins.size := by
-    dsimp only [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs,
-      List.toList_toArray, List.all_cons, List.all_nil] at hwfAbi
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwfAbi
-    omega
+    simp [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs] at hwfAbi
+    exact Nat.succ_le_of_lt hwfAbi.1.2
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
+  have hinLen2 : 2 ≤ inBufs.length := hinLen ▸ hinsLen
   have hscrLen1 : scrBufs.length = 1 := by simpa using hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
   · simp at hinLen2
   · simp at hinLen2
   · rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
     · simp at hscrLen1
-    · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-      have hb1 : b1 = ins[1] := hinEq 1 (by omega)
+    · have h0lt : 0 < ins.size := Nat.lt_of_lt_of_le (by decide) hinsLen
+      have h1lt : 1 < ins.size := hinsLen
+      have hb0 : b0 = ins[0] := hinEq 0 h0lt
+      have hb1 : b1 = ins[1] := hinEq 1 h1lt
       have hb2 : b2 = List.replicate 768 0 := hscrEq 0 (by simp)
       have htl : 2 ≤ ins.toList.length := by simpa using hinsLen
-      have hpair : (ins.toList[0]'(by omega)).length + (ins.toList[1]'(by omega)).length ≤
+      have h0tl : 0 < ins.toList.length := Nat.lt_of_lt_of_le (by decide) htl
+      have h1tl : 1 < ins.toList.length := htl
+      have hpair : (ins.toList[0]'h0tl).length + (ins.toList[1]'h1tl).length ≤
           (ins.toList.map List.length).sum :=
         len01_le_sum (xs := ins.toList) htl
+      have hsumLe : (ins.toList.map List.length).sum ≤ maxNativeArenaBytes :=
+        Nat.le_trans (Nat.le_add_right _ 768) hsum
       have hlen0 : b0.length ≤ maxNativeArenaBytes := by
-        rw [hb0]; change (ins.toList[0]'(by omega)).length ≤ _; omega
+        rw [hb0]; change (ins.toList[0]'h0tl).length ≤ _
+        exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans hpair hsumLe)
       have hlen1 : b1.length ≤ maxNativeArenaBytes := by
-        rw [hb1]; change (ins.toList[1]'(by omega)).length ≤ _; omega
+        rw [hb1]; change (ins.toList[1]'h1tl).length ≤ _
+        exact Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans hpair hsumLe)
       have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
         dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       exact ⟨p0, b0, p1, b1, inRest, p2, b2, rfl, rfl, hlen0, hlen1,
-        ⟨by omega, hb0, hb1⟩, hb2, hm'⟩
+        ⟨h1lt, hb0, hb1⟩, hb2, hm'⟩
     · simp at hscrLen1
 
 private theorem arenaReadsOuts_prefix64 {m' : Mem 64} {p2 : BitVec 64} {b2 outBs : List UInt8}
     {R : Mem 64 → Prop} (hlen : outBs.length = 768) (hm' : (Eq (outBs.At p2) ⋆ R) m') :
     ArenaReadsOuts m' [(p2, b2)] #[(0, 64)] #[outBs.take 64] := by
-  have h1 : (outBs.take 64).length = 64 := List.length_take_of_le (by omega)
+  have h1 : (outBs.take 64).length = 64 := List.length_take_of_le (hlen.symm ▸ by decide)
   have h2 : (outBs.drop 64).length = 704 := by rw [List.length_drop, hlen]
   have hsplit : Eq (outBs.At p2) =
       (Eq ((outBs.take 64).At p2) ⋆ Eq ((outBs.drop 64).At (p2 + 64#64))) := by
@@ -191,7 +197,7 @@ private theorem p256Scalarmult_callSpec_aux :
     ⟨b0, b1, b2, arenaMem inRest, hlen0, hlen1, hlen2, hm', rfl, rfl, rfl,
       fun rc outBs m' houtLen h01 hiff hval hzero hmOut => ?_⟩
   have hout768 : outBs.length = 768 := houtLen.trans hb2Len
-  have htake64 : (outBs.take 64).length = 64 := List.length_take_of_le (by omega)
+  have htake64 : (outBs.take 64).length = 64 := List.length_take_of_le (hout768.symm ▸ by decide)
   have hro : ArenaReadsOuts m' [(p2, b2)] #[(0, 64)] #[outBs.take 64] := by
     simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some] at hmOut
@@ -240,8 +246,8 @@ private theorem p256ScalarmultDom_of_len_le_aux {s pt : List UInt8}
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   refine ⟨show p256ScalarmultAbi.wellFormed 2 = true by decide, ?_⟩
   dsimp only [p256ScalarmultAbi, NativeAbi.ofArgs]
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  exact h
 
 /-- Sufficient length bound for `p256ScalarmultDom #[s, pt] = true`. -/
 public theorem p256ScalarmultDom_of_len_le {s pt : List UInt8}
@@ -324,10 +330,8 @@ private theorem DualArchP256EccCert.cross_arch_eq_aux {x64Sem arm64Sem : NativeS
   have hpA := CodeImage.post_of_returns c.dual_spec.2 hdom hrA
   have hins2 : 1 < ins.size := by
     have hwf := p256Scalarmult_callSpec.abi_wellFormed_of_dom hdom
-    dsimp only [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs,
-      List.toList_toArray, List.all_cons, List.all_nil] at hwf
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-    omega
+    simp [NativeAbi.wellFormed, p256ScalarmultAbi, NativeAbi.ofArgs] at hwf
+    exact hwf.1.2
   have ⟨_, _, hrcX, hiffX, hvalX, h0X⟩ := hpX
   have ⟨_, _, hrcA, hiffA, hvalA, h0A⟩ := hpA
   have hrcEq : obsX.rc = obsA.rc := by
@@ -1239,9 +1243,11 @@ public theorem p256FeSqrN_ct_ok :
     · have ⟨hpos, hge2⟩ := bv_sub1_pos hcnt (of_decide_eq_true hne)
       have hstep : feSqrNBodyLeak px cnt.toNat =
           eccCall2Leak "p256_sqr" px px ++ [.branch true] ++ feSqrNBodyLeak px (cnt.toNat - 1) := by
-        obtain ⟨k, hkEq⟩ : ∃ k, cnt.toNat = k + 2 := ⟨cnt.toNat - 2, by omega⟩; rw [hkEq]; rfl
+        obtain ⟨k, hkEq⟩ : ∃ k, cnt.toNat = k + 2 := ⟨cnt.toNat - 2, (Nat.sub_add_cancel hge2).symm⟩
+        rw [hkEq]; rfl
       rw [hne]
-      exact hL (cnt - 1#64).toNat (cnt - 1#64, ()) m1 _ (by have := bv_sub1_toNat hcnt; omega)
+      exact hL (cnt - 1#64).toNat (cnt - 1#64, ()) m1 _
+        (bv_sub1_toNat hcnt ▸ Nat.sub_lt hcnt (by decide))
         ⟨rfl, hpos, hm1, by rw [bv_sub1_toNat hcnt, ← htr, hstep]; simp only [List.append_assoc]⟩
     · have hcnt1 := bv_sub1_eq_one hcnt
         (Classical.not_not.mp (of_decide_eq_false (by simpa using hze)))
@@ -1661,10 +1667,12 @@ public theorem p256Scalarmult_ct_ok :
           pointAddCallLeak (ws + 576#64) (ws + 480#64) (ws + 384#64) ws ++
           eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch true] ++
           scalarmultLoopLeak ws (rem.toNat - 1) := by
-        obtain ⟨k, hkEq⟩ : ∃ k, rem.toNat = k + 2 := ⟨rem.toNat - 2, by omega⟩; rw [hkEq]; rfl
+        obtain ⟨k, hkEq⟩ : ∃ k, rem.toNat = k + 2 := ⟨rem.toNat - 2, (Nat.sub_add_cancel hge2).symm⟩
+        rw [hkEq]; rfl
       rw [hne]
-      exact hL (rem - 1#64).toNat (rem - 1#64, ()) m3 _ (by omega)
-        ⟨rfl, hpos, by omega, hm3,
+      exact hL (rem - 1#64).toNat (rem - 1#64, ()) m3 _
+        (hcnt1 ▸ Nat.sub_lt hrem1 (by decide))
+        ⟨rfl, hpos, hcnt1 ▸ Nat.le_trans (Nat.sub_le _ _) hrem256, hm3,
           by rw [hcnt1, ← htr, hstep]; simp only [List.append_assoc]⟩
     · have hcnt1 := bv_sub1_eq_one hrem1
         (Classical.not_not.mp (of_decide_eq_false (by simpa using hze)))
@@ -1771,10 +1779,10 @@ private theorem scalarmultBytesValid_to_ctMem {pub : P256ScalarmultBytesPub}
   have h2 : (wsMem 24 pub.pout ⋆ (feAny pub.pscalar ⋆
       Eq (sec.ptBs.At pub.ppt) ⋆ sec.R)) sec.m :=
     sep_mono_left (P := Eq (sec.out0.At pub.pout))
-      (fun _ => eq_At_to_wsMem 24 pub.pout sec.out0 (by omega) (by decide)) (by fperm h1)
+      (fun _ => eq_At_to_wsMem 24 pub.pout sec.out0 ho768 (by decide)) (by fperm h1)
   have hptSplit := eq_At_64_split (p := pub.ppt) hp64
   have hxVal := limbsVal_decodeLimbs64_32 (bs := sec.ptBs.take 32)
-    (List.length_take_of_le (by omega))
+    (List.length_take_of_le (hp64.symm ▸ by decide))
   have hyVal := limbsVal_decodeLimbs64_32 (bs := sec.ptBs.drop 32)
     (by rw [List.length_drop, hp64])
   have h3 : ((array64 pub.ppt (decodeLimbs64 4 (sec.ptBs.take 32)) ⋆
@@ -1902,22 +1910,12 @@ private theorem moduleOkG_of_moduleOk {W : Type} {S : ObsSem W} {Γ₀ : Env} {�
 /-- Closed 13-function `ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod` certificate:
 discharges every function in `p256EccMod` (`p256_mul` through `p256_scalarmult_bytes`) in
 topological call order with zero unclosed `p256EccCtEnv` hypotheses (`<= std3`). -/
-public theorem p256EccMod_ct_ok : ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod := by
-  refine moduleOkG_of_moduleOk p256EccMod_ok fun fn hmem => ?_
-  simp only [p256EccMod, List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact p256Mul_ct_ok p256EccCtEnv
-  · exact p256Sqr_ct_ok p256EccCtEnv
-  · exact p256Add_ct_ok p256EccCtEnv
-  · exact p256Sub_ct_ok p256EccCtEnv
-  · exact p256Opp_ct_ok p256EccCtEnv
-  · exact p256Selectznz_ct_ok p256EccCtEnv
-  · exact p256FeSqrN_ct_ok
-  · exact p256FeInv_ct_ok
-  · exact p256PointNeg_ct_ok
-  · exact p256PointDouble_ct_ok
-  · exact p256PointAdd_ct_ok
-  · exact p256Scalarmult_ct_ok
-  · exact p256ScalarmultBytes_ct_ok
+public theorem p256EccMod_ct_ok : ModuleOkG ObsSem.ct p256EccCtEnv p256EccMod :=
+  moduleOkG_of_moduleOk p256EccMod_ok (by
+    simp only [p256EccMod, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨p256Mul_ct_ok p256EccCtEnv, p256Sqr_ct_ok p256EccCtEnv, p256Add_ct_ok p256EccCtEnv,
+      p256Sub_ct_ok p256EccCtEnv, p256Opp_ct_ok p256EccCtEnv, p256Selectznz_ct_ok p256EccCtEnv,
+      p256FeSqrN_ct_ok, p256FeInv_ct_ok, p256PointNeg_ct_ok, p256PointDouble_ct_ok,
+      p256PointAdd_ct_ok, p256Scalarmult_ct_ok, p256ScalarmultBytes_ct_ok⟩)
 
 end LeanQbe.T.Examples.FiatCrypto.P256Ecc

@@ -68,7 +68,8 @@ private theorem gcmOpen_out_length (is256 : Bool) (keyIv aad ctTag : List UInt8)
       else aes128GcmOpen (keyIv.take keyBytes) (keyIv.drop keyBytes) aad
         (ctTag.take ctLen) (ctTag.drop ctLen)
     (opened.getD (List.replicate ctLen 0)).length = ctLen := by
-  have htk : (ctTag.take ctLen).length = ctLen := List.length_take_of_le (by omega)
+  have htk : (ctTag.take ctLen).length = ctLen :=
+    List.length_take_of_le (hct.symm ▸ Nat.le_add_right ctLen 16)
   dsimp only; cases is256
   · by_cases h : ctTag.drop ctLen =
         gcmTagWithRks (expandKey128 (AesBlock.ofBytes (keyIv.take 16)))
@@ -167,10 +168,11 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
     have hptMax : ptLen ≤ gcmMaxPtBytes := hex.2.2.2.2
     have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
     have hins3 : 3 ≤ ins.size := by
-      simp [NativeAbi.wellFormed, aesGcmSealAbi, NativeAbi.ofArgs] at hwfAbi; omega
+      simp [NativeAbi.wellFormed, aesGcmSealAbi, NativeAbi.ofArgs] at hwfAbi
+      exact Nat.succ_le_of_lt hwfAbi.1.2.2
     rcases hin with ⟨hinLen, hinEq⟩
     rcases hscr with ⟨hscrLen, hscrEq⟩
-    have hin3 : 3 ≤ inBufs.length := by omega
+    have hin3 : 3 ≤ inBufs.length := hinLen ▸ hins3
     have hscr1 : scrBufs.length = 1 := by simpa [aesGcmSealAbi, NativeAbi.ofArgs] using hscrLen
     rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
     · simp at hin3
@@ -178,12 +180,12 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
     · simp at hin3
     · rcases scrBufs with _ | ⟨⟨ps, ws0⟩, _ | _⟩
       · simp at hscr1
-      · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-        have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-        have hb2 : b2 = ins[2] := hinEq 2 (by omega)
-        have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
-        have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
-        have hi2 : ins[2]! = b2 := by rw [hb2, getElem!_pos ins 2 (by omega)]
+      · have h0lt : 0 < ins.size := Nat.lt_of_lt_of_le (by decide) hins3
+        have h1lt : 1 < ins.size := Nat.lt_of_lt_of_le (by decide) hins3
+        have h2lt : 2 < ins.size := hins3
+        have hi0 : ins[0]! = b0 := (getElem!_pos ins 0 h0lt).trans (hinEq 0 h0lt).symm
+        have hi1 : ins[1]! = b1 := (getElem!_pos ins 1 h1lt).trans (hinEq 1 h1lt).symm
+        have hi2 : ins[2]! = b2 := (getElem!_pos ins 2 h2lt).trans (hinEq 2 h2lt).symm
         have hb0Len : b0.length = keyBytes + 12 := by rwa [hi0] at hkivEq
         have hb1Max : b1.length ≤ gcmMaxAadBytes := by rwa [hi1] at haadMax
         have hb2Len : b2.length = ptLen := by rwa [hi2] at hptEq
@@ -219,8 +221,7 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
                 rw [h1, h2, hb2Len]
             have htotLe : res.length + (List.replicate workBytes (0 : UInt8)).length ≤ 2 ^ 64 := by
               rw [hresL, List.length_replicate]
-              have := CtKit.list_sum3_le (xs := ins.toList) (by simpa using hins3)
-              omega
+              exact Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans hsum (Nat.le_of_lt hmaxLt))
             have hmOut' : (Eq ((res ++ List.replicate workBytes 0).At ps) ⋆
                 (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
               fperm hmOut
@@ -265,10 +266,11 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
     have hctMax : ctLen ≤ gcmMaxPtBytes := hex.2.2.2.2
     have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
     have hins3 : 3 ≤ ins.size := by
-      simp [NativeAbi.wellFormed, aesGcmOpenAbi, NativeAbi.ofArgs] at hwfAbi; omega
+      simp [NativeAbi.wellFormed, aesGcmOpenAbi, NativeAbi.ofArgs] at hwfAbi
+      exact Nat.succ_le_of_lt hwfAbi.1.2.2
     rcases hin with ⟨hinLen, hinEq⟩
     rcases hscr with ⟨hscrLen, hscrEq⟩
-    have hin3 : 3 ≤ inBufs.length := by omega
+    have hin3 : 3 ≤ inBufs.length := hinLen ▸ hins3
     have hscr1 : scrBufs.length = 1 := by simpa [aesGcmOpenAbi, NativeAbi.ofArgs] using hscrLen
     rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
     · simp at hin3
@@ -276,12 +278,12 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
     · simp at hin3
     · rcases scrBufs with _ | ⟨⟨ps, ws0⟩, _ | _⟩
       · simp at hscr1
-      · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-        have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-        have hb2 : b2 = ins[2] := hinEq 2 (by omega)
-        have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
-        have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
-        have hi2 : ins[2]! = b2 := by rw [hb2, getElem!_pos ins 2 (by omega)]
+      · have h0lt : 0 < ins.size := Nat.lt_of_lt_of_le (by decide) hins3
+        have h1lt : 1 < ins.size := Nat.lt_of_lt_of_le (by decide) hins3
+        have h2lt : 2 < ins.size := hins3
+        have hi0 : ins[0]! = b0 := (getElem!_pos ins 0 h0lt).trans (hinEq 0 h0lt).symm
+        have hi1 : ins[1]! = b1 := (getElem!_pos ins 1 h1lt).trans (hinEq 1 h1lt).symm
+        have hi2 : ins[2]! = b2 := (getElem!_pos ins 2 h2lt).trans (hinEq 2 h2lt).symm
         have hb0Len : b0.length = keyBytes + 12 := by rwa [hi0] at hkivEq
         have hb1Max : b1.length ≤ gcmMaxAadBytes := by rwa [hi1] at haadMax
         have hb2Len : b2.length = ctLen + 16 := by rwa [hi2] at hctTagEq
@@ -314,8 +316,7 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
             have htotLe :
                 ptOut.length + (List.replicate openWorkBytes (0 : UInt8)).length ≤ 2 ^ 64 := by
               rw [hptOutL, List.length_replicate]
-              have := CtKit.list_sum3_le (xs := ins.toList) (by simpa using hins3)
-              omega
+              exact Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans hsum (Nat.le_of_lt hmaxLt))
             have hmOut' : (Eq ((ptOut ++ List.replicate openWorkBytes 0).At ps) ⋆
                 (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
               fperm hmOut
@@ -484,6 +485,50 @@ public theorem DualArchRealization.aes256GcmOpen_specs (R : DualArchRealization 
   ⟨aes256GcmOpen_realized_sound R.x64 (R.x64_exports (by simp [aesGcmExports])) ctLen,
    aes256GcmOpen_realized_sound R.arm64 (R.arm64_exports (by simp [aesGcmExports])) ctLen⟩
 
+private theorem realization_aesGcm_roundtrip_aux (is256 : Bool)
+    {sem₁ sem₂ : NativeSem} (R₁ : Realization sem₁ aesGcmUnit) (R₂ : Realization sem₂ aesGcmUnit)
+    (hExp₁ : (if is256 then "aes256_gcm_seal" else "aes128_gcm_seal") ∈ R₁.exports)
+    (hExp₂ : (if is256 then "aes256_gcm_open" else "aes128_gcm_open") ∈ R₂.exports)
+    {keyIv aad pt : List UInt8} {obsSeal obsOpen : NativeObs}
+    (hdomSeal : aesGcmSealDom is256 pt.length #[keyIv, aad, pt] = true)
+    (hrunSeal : R₁.image.Returns sem₁ (if is256 then "aes256_gcm_seal" else "aes128_gcm_seal")
+      (aesGcmSealAbi is256 pt.length) #[keyIv, aad, pt] obsSeal)
+    (hdomOpen : aesGcmOpenDom is256 pt.length #[keyIv, aad, obsSeal.outs[0]!] = true)
+    (hrunOpen : R₂.image.Returns sem₂ (if is256 then "aes256_gcm_open" else "aes128_gcm_open")
+      (aesGcmOpenAbi is256 pt.length) #[keyIv, aad, obsSeal.outs[0]!] obsOpen) :
+    obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt := by
+  have hS : aesGcmSealPost is256 pt.length #[keyIv, aad, pt] obsSeal := by
+    cases is256
+    · exact NativeProc.post_of_returns (R₁.returns (P := aes128GcmSealProc pt.length)
+        hExp₁ hdomSeal hrunSeal)
+    · exact NativeProc.post_of_returns (R₁.returns (P := aes256GcmSealProc pt.length)
+        hExp₁ hdomSeal hrunSeal)
+  have hO : aesGcmOpenPost is256 pt.length #[keyIv, aad, obsSeal.outs[0]!] obsOpen := by
+    cases is256
+    · exact NativeProc.post_of_returns (R₂.returns (P := aes128GcmOpenProc pt.length)
+        hExp₂ hdomOpen hrunOpen)
+    · exact NativeProc.post_of_returns (R₂.returns (P := aes256GcmOpenProc pt.length)
+        hExp₂ hdomOpen hrunOpen)
+  cases is256 <;>
+    (simp only [aesGcmSealPost, aesGcmOpenPost, Bool.false_eq_true, ite_false, ite_true] at hS hO
+     obtain ⟨hrcS, _, _, houtS⟩ := hS
+     have hctL : (aes128GcmSeal (keyIv.take 16) (keyIv.drop 16) aad pt).1.length = pt.length :=
+       (aes128GcmSeal_lengths _ _ _ _).1
+     have hctL2 : (aes256GcmSeal (keyIv.take 32) (keyIv.drop 32) aad pt).1.length = pt.length :=
+       (aes256GcmSeal_lengths _ _ _ _).1
+     dsimp only [aes128GcmSealBytes, aes256GcmSealBytes] at houtS
+     rw [show (#[keyIv, aad, pt] : NativeInputs)[0]! = keyIv from rfl,
+       show (#[keyIv, aad, pt] : NativeInputs)[1]! = aad from rfl,
+       show (#[keyIv, aad, pt] : NativeInputs)[2]! = pt from rfl] at houtS
+     rw [show (#[keyIv, aad, obsSeal.outs[0]!] : NativeInputs)[0]! = keyIv from rfl,
+       show (#[keyIv, aad, obsSeal.outs[0]!] : NativeInputs)[1]! = aad from rfl,
+       show (#[keyIv, aad, obsSeal.outs[0]!] : NativeInputs)[2]! = obsSeal.outs[0]! from rfl,
+       houtS] at hO
+     first
+     | rw [← hctL, List.take_left, List.drop_left, aes128Gcm_open_seal_roundtrip] at hO
+     | rw [← hctL2, List.take_left, List.drop_left, aes256Gcm_open_seal_roundtrip] at hO
+     exact ⟨hrcS, hO.1, hO.2.2.2⟩)
+
 /-- Cross-architecture native AES-128-GCM roundtrip theorem (`x86-64` -> `AArch64` or same-arch):
 sealing `(keyIv28, aad, pt)` and opening `(keyIv28, aad, obsSeal.outs[0]!)` succeeds with
 `rc = 1#64` and recovers `pt` verbatim. -/
@@ -497,32 +542,8 @@ public theorem realization_aes128Gcm_roundtrip
     (hdomOpen : aes128GcmOpenDom pt.length #[keyIv28, aad, obsSeal.outs[0]!] = true)
     (hrunOpen : R₂.image.Returns sem₂ "aes128_gcm_open"
       (aes128GcmOpenAbi pt.length) #[keyIv28, aad, obsSeal.outs[0]!] obsOpen) :
-    obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt := by
-  have hpostS := NativeProc.post_of_returns (R₁.returns (P := aes128GcmSealProc pt.length)
-    hExp₁ hdomSeal hrunSeal)
-  have hpostO := NativeProc.post_of_returns (R₂.returns (P := aes128GcmOpenProc pt.length)
-    hExp₂ hdomOpen hrunOpen)
-  simp only [aes128GcmSealProc, aes128GcmSealPost, aesGcmSealPost, Bool.false_eq_true,
-    ite_false] at hpostS
-  simp only [aes128GcmOpenProc, aes128GcmOpenPost, aesGcmOpenPost, Bool.false_eq_true,
-    ite_false] at hpostO
-  obtain ⟨hrcS, _, _, houtS⟩ := hpostS
-  let sealRes := aes128GcmSeal (keyIv28.take 16) (keyIv28.drop 16) aad pt
-  have hctL : sealRes.1.length = pt.length := (aes128GcmSeal_lengths _ _ _ _).1
-  have htk : (sealRes.1 ++ sealRes.2).take pt.length = sealRes.1 := by
-    rw [← hctL, List.take_left]
-  have hdp : (sealRes.1 ++ sealRes.2).drop pt.length = sealRes.2 := by
-    rw [← hctL, List.drop_left]
-  have hround := aes128Gcm_open_seal_roundtrip (keyIv28.take 16) (keyIv28.drop 16) aad pt
-  rw [show (#[keyIv28, aad, pt] : NativeInputs)[0]! = keyIv28 from rfl,
-    show (#[keyIv28, aad, pt] : NativeInputs)[1]! = aad from rfl,
-    show (#[keyIv28, aad, pt] : NativeInputs)[2]! = pt from rfl] at houtS
-  dsimp only [aes128GcmSealBytes] at houtS
-  rw [show (#[keyIv28, aad, obsSeal.outs[0]!] : NativeInputs)[0]! = keyIv28 from rfl,
-    show (#[keyIv28, aad, obsSeal.outs[0]!] : NativeInputs)[1]! = aad from rfl,
-    show (#[keyIv28, aad, obsSeal.outs[0]!] : NativeInputs)[2]! = obsSeal.outs[0]! from rfl,
-    houtS, htk, hdp, hround] at hpostO
-  exact ⟨hrcS, hpostO.1, hpostO.2.2.2⟩
+    obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt :=
+  realization_aesGcm_roundtrip_aux false R₁ R₂ hExp₁ hExp₂ hdomSeal hrunSeal hdomOpen hrunOpen
 
 /-- Cross-architecture native AES-256-GCM roundtrip theorem (`x86-64` -> `AArch64` or same-arch):
 sealing `(keyIv44, aad, pt)` and opening `(keyIv44, aad, obsSeal.outs[0]!)` succeeds with
@@ -537,30 +558,8 @@ public theorem realization_aes256Gcm_roundtrip
     (hdomOpen : aes256GcmOpenDom pt.length #[keyIv44, aad, obsSeal.outs[0]!] = true)
     (hrunOpen : R₂.image.Returns sem₂ "aes256_gcm_open"
       (aes256GcmOpenAbi pt.length) #[keyIv44, aad, obsSeal.outs[0]!] obsOpen) :
-    obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt := by
-  have hpostS := NativeProc.post_of_returns (R₁.returns (P := aes256GcmSealProc pt.length)
-    hExp₁ hdomSeal hrunSeal)
-  have hpostO := NativeProc.post_of_returns (R₂.returns (P := aes256GcmOpenProc pt.length)
-    hExp₂ hdomOpen hrunOpen)
-  simp only [aes256GcmSealProc, aes256GcmSealPost, aesGcmSealPost, ite_true] at hpostS
-  simp only [aes256GcmOpenProc, aes256GcmOpenPost, aesGcmOpenPost, ite_true] at hpostO
-  obtain ⟨hrcS, _, _, houtS⟩ := hpostS
-  let sealRes := aes256GcmSeal (keyIv44.take 32) (keyIv44.drop 32) aad pt
-  have hctL : sealRes.1.length = pt.length := (aes256GcmSeal_lengths _ _ _ _).1
-  have htk : (sealRes.1 ++ sealRes.2).take pt.length = sealRes.1 := by
-    rw [← hctL, List.take_left]
-  have hdp : (sealRes.1 ++ sealRes.2).drop pt.length = sealRes.2 := by
-    rw [← hctL, List.drop_left]
-  have hround := aes256Gcm_open_seal_roundtrip (keyIv44.take 32) (keyIv44.drop 32) aad pt
-  rw [show (#[keyIv44, aad, pt] : NativeInputs)[0]! = keyIv44 from rfl,
-    show (#[keyIv44, aad, pt] : NativeInputs)[1]! = aad from rfl,
-    show (#[keyIv44, aad, pt] : NativeInputs)[2]! = pt from rfl] at houtS
-  dsimp only [aes256GcmSealBytes] at houtS
-  rw [show (#[keyIv44, aad, obsSeal.outs[0]!] : NativeInputs)[0]! = keyIv44 from rfl,
-    show (#[keyIv44, aad, obsSeal.outs[0]!] : NativeInputs)[1]! = aad from rfl,
-    show (#[keyIv44, aad, obsSeal.outs[0]!] : NativeInputs)[2]! = obsSeal.outs[0]! from rfl,
-    houtS, htk, hdp, hround] at hpostO
-  exact ⟨hrcS, hpostO.1, hpostO.2.2.2⟩
+    obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt :=
+  realization_aesGcm_roundtrip_aux true R₁ R₂ hExp₁ hExp₂ hdomSeal hrunSeal hdomOpen hrunOpen
 
 /-- Native tamper-rejection & output-zeroization theorem for `aes128_gcm_open`. -/
 public theorem realization_aes128Gcm_tamper_reject
