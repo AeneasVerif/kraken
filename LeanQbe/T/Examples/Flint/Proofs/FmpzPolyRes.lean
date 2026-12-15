@@ -55,6 +55,37 @@ open LeanQbe.T.Examples.Flint.Src.FmpzPoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs} (h : loadVal m i64 p = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
+    (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs} (h : storeOk m i64 p)
+    (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem wp_ret_store_off {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {p off v : BitVec 64} {rv : Arg Val i64}
+    (h : storeOk m i64 (p + off) ∧ Q (rv.val, ()) (storeMem m i64 (p + off) v)) :
+    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var p) (Arg.imm off)) fun p1 =>
+      .store (t := i64) (Arg.var v) (Arg.var p1.1) (.ret (rv, ()))) m := by
+  fsteps_straight; exact ⟨h.1, by fsteps_straight; exact h.2⟩
+
+private theorem res_wd_mono {st st' : PoolState} {p : BitVec 64} {P : FmpzPoly} {al : Nat}
+    {d : BitVec 64 → Prop} (h : st.Extends st') {m : Mem 64}
+    (hm : WithDom (FmpzPolyAtCap st p P al) d m) : WithDom (FmpzPolyAtCap st' p P al) d m :=
+  ⟨FmpzPolyAtCap.mono h hm.1, hm.2⟩
+
+private theorem res_wd_to_slot {st : PoolState} {p : BitVec 64} {P : FmpzPoly} {al : Nat}
+    {d : BitVec 64 → Prop} {m : Mem 64}
+    (hm : WithDom (FmpzPolyAtCap st p P al) d m) : WithDom (FmpzPolySlotCap p al) d m :=
+  ⟨fmpzPolyAtCap_to_slotCap hm.1, hm.2⟩
+
 private theorem polyIntPow_ratCast (z : Int) (k : Nat) :
     (polyIntPow z k : Rat) = (z : Rat) ^ k := by
   rw [polyIntPow_eq_pow]; induction k with
@@ -210,7 +241,8 @@ end
 
 /-! ## 2. Private Modular AST Builders & WP Phase Helpers -/
 
-private abbrev resDivPairExpr (ctx arena uP vP src1 src2 c1 c2 savedTop negSign : BitVec 64)
+private def resDivPairExpr
+    (ctx arena uP vP src1 src2 c1 c2 savedTop negSign : BitVec 64)
     (jUV : Cont [i64]) : Expr Val Cont [i64] :=
   .group (sig := [[]]) (fun _ => .cons (fun _ =>
     .let_ { sig := [i64, i64], code := OpCode.add i64,
@@ -227,7 +259,8 @@ private abbrev resDivPairExpr (ctx arena uP vP src1 src2 c1 c2 savedTop negSign 
              args := (Arg.var r2.1, Arg.imm 0, ()) } fun b2 =>
      .jnz (Arg.var b2.1) (.jump jFail.1 ()) (.jump jUV (Arg.var negSign, ())))
 
-private abbrev resPowDivExactExpr (pool arena remP base1 base2 exp1 savedTop : BitVec 64)
+private noncomputable def resPowDivExactExpr
+    (pool arena remP base1 base2 exp1 savedTop : BitVec 64)
     (onOk : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .call (as := [i64, i64, i64]) (bs := [i64]) "fmpz_poly_pow_bi"
     (Arg.var pool, Arg.var base1, Arg.var exp1, ()) fun pNum =>
@@ -260,7 +293,8 @@ private abbrev resPowDivExactExpr (pool arena remP base1 base2 exp1 savedTop : B
                    args := (Arg.var ldRem, Arg.imm 1, ()) } fun b4 =>
            .jnz (Arg.var b4.1) (.jump jF2.1 ()) (onOk pQ))))
 
-private abbrev resUpdateHExpr (pool arena remP dVal gNew hOld nsNew savedTop loopTop : BitVec 64)
+private noncomputable def resUpdateHExpr
+    (pool arena remP dVal gNew hOld nsNew savedTop loopTop : BitVec 64)
     (jLoop : Cont [i64, i64, i64]) : Expr Val Cont [i64] :=
   .group (sig := [[i64]]) (fun _ => .cons (fun pH =>
     .let_ { sig := [i64, i64], code := OpCode.add i64,
@@ -279,7 +313,8 @@ private abbrev resUpdateHExpr (pool arena remP dVal gNew hOld nsNew savedTop loo
          (fun pQ => .jump jH2.1 (Arg.var pQ.1, ())))
        (.jump jH2.1 (Arg.var hOld, ())))
 
-private abbrev resLoopExitExpr (pool arena uP vP remP tH negSign hH savedTop : BitVec 64) :
+private noncomputable def resLoopExitExpr
+    (pool arena uP vP remP tH negSign hH savedTop : BitVec 64) :
     Expr Val Cont [i64] :=
   .let_ { sig := [i64, i64], code := OpCode.add i64,
           args := (Arg.var uP, Arg.imm 8, ()) } fun puE =>
@@ -314,7 +349,7 @@ private abbrev resLoopExitExpr (pool arena uP vP remP tH negSign hH savedTop : B
         .jump jRet.1 (Arg.var pNeg.1, ()))
        (.jump jRet.1 (Arg.var pRv2.1, ())))
 
-private abbrev resPrsLoopExpr (ctx pool arena uP vP rP remP tH savedTop loopTop
+private noncomputable def resPrsLoopExpr (ctx pool arena uP vP rP remP tH savedTop loopTop
     negSign0 : BitVec 64) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64, i64]]) (fun jLoop => .cons (fun ps =>
     .let_ { sig := [i64, i64], code := OpCode.add i64,
@@ -452,58 +487,42 @@ private theorem res_div_pair_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
      WithDom (FmpzPolySlotCap rP maxN) dR ⋆ cell64 remP remV0 ⋆ MemDom ar0.retired ⋆
      WithDom (FmpzPolyAtCap stF src1 P1 al1) d1 ⋆
      WithDom (FmpzPolyAtCap stF src2 P2 al2) d2 ⋆ R) mF) ?_ ?_
-  · rintro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]; wp_unfold
-    obtain ⟨hstTop, hmRel⟩ := arena_release_3polys_cell (m := mF) hInvF (by framecalc using hmF)
-    exact ⟨hstTop, hFail stF _ hwfF hExtF (by framecalc using hmRel)⟩
+  · rintro _ mF ⟨stF, hwfF, hExtF, hmF⟩; dsimp only [Blocks.get_here]
+    obtain ⟨hstTop, hmRel⟩ := arena_release_3polys_cell (m := mF) hInvF (fperm% hmF)
+    exact wp_ret_store_off ⟨hstTop, hFail stF _ hwfF hExtF (fperm% hmRel)⟩
   · intro jFail hjFail
-    have hneU1 : uP ≠ src1 := fmpzPolySlotCap_atCap_ne (m := m0) (by framecalc using hm0)
+    have hneU1 : uP ≠ src1 := fmpzPolySlotCap_atCap_ne (m := m0) (fperm% hm0)
     refine wp_call_spec hSdiv ?_; dsimp only [vals, Arg.val]
     refine ⟨pool, arena, st0, arF, P1, c1Z, maxN, al1, dU, d1, _, hwf0, hInvF.1, hc1Den,
-      by unfold FmpzPolyUnaryCapPre; simp only [hneU1, ↓reduceIte]; framecalc using hm0, ?_⟩
+      by unfold FmpzPolyUnaryCapPre; simp only [hneU1, ↓reduceIte]; fperm hm0, ?_⟩
     dsimp only; intro rc1 st1 ar1' al1' d1' m1 _ hwf1 hExt01 _ _ _ hNoRe1
     obtain ⟨hare, hde, hale⟩ := hNoRe1 hP1le; subst ar1' d1' al1'
     constructor; rotate_left 1
-    · intro _ hmF; fbranch h10 h1Nz; rotate_left 1; · exact absurd rfl h1Nz
-      unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hmF; simp only [hneU1, ↓reduceIte] at hmF
-      have hmF2 := withDom_mono_pred (P' := FmpzPolyAtCap st1 src2 P2 al2)
-        (fun _ h => FmpzPolyAtCap.mono hExt01 h)
-        (by framecalc using hmF : (WithDom (FmpzPolyAtCap st0 src2 P2 al2) d2 ⋆ _) m1)
-      exact hjFail m1 ⟨st1, hwf1, hExt01, by framecalc using hmF2⟩
-    · intro _ _ hSc1 hm1; fbranch h10 h1Nz; · exact absurd h10 (by decide)
-      unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hm1; simp only [hneU1, ↓reduceIte] at hm1
-      have hm1B := withDom_mono_pred (P' := FmpzPolyAtCap st1 src2 P2 al2)
-        (fun _ h => FmpzPolyAtCap.mono hExt01 h)
-        (by framecalc using hm1 : (WithDom (FmpzPolyAtCap st0 src2 P2 al2) d2 ⋆ _) m1)
-      have hneV2 : vP ≠ src2 := fmpzPolySlotCap_atCap_ne (m := m1) (by framecalc using hm1B)
+    · intro _ hmF; fguard
+      simp only [FmpzPolyUnaryCapFail, FmpzPolyUnaryCapRest, hneU1, ↓reduceIte] at hmF
+      fsep_apply [res_wd_mono hExt01] at hmF
+      exact hjFail m1 ⟨st1, hwf1, hExt01, fperm% hmF⟩
+    · intro _ _ hSc1 hm1; fguard
+      simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest, hneU1, ↓reduceIte] at hm1
+      fsep_apply [res_wd_mono hExt01] at hm1
+      have hneV2 : vP ≠ src2 := fmpzPolySlotCap_atCap_ne (m := m1) (fperm% hm1)
       refine wp_call_spec hSdiv ?_; dsimp only [vals, Arg.val]
       refine ⟨pool, arena, st1, arF, P2, c2Z, maxN, al2, dV, d2, _, hwf1, hInvF.1,
         BigInt.Denotes.mono hExt01 hc2Den,
-        by unfold FmpzPolyUnaryCapPre; simp only [hneV2, ↓reduceIte]; framecalc using hm1B, ?_⟩
+        by unfold FmpzPolyUnaryCapPre; simp only [hneV2, ↓reduceIte]; fperm hm1, ?_⟩
       dsimp only; intro rc2 st2 ar2' al2' d2' m2 _ hwf2 hExt12 _ _ _ hNoRe2
       obtain ⟨hare, hde, hale⟩ := hNoRe2 hP2le; subst ar2' d2' al2'
       have hExt02 := PoolState.Extends.trans hExt01 hExt12
       constructor; rotate_left 1
-      · intro _ hmF; fbranch h20 h2Nz; rotate_left 1; · exact absurd rfl h2Nz
-        unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hmF
-        simp only [hneV2, ↓reduceIte] at hmF
-        have hmF1 := withDom_mono_pred (P' := FmpzPolyAtCap st2 src1 P1 al1)
-          (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-          (by framecalc using hmF : (WithDom (FmpzPolyAtCap st1 src1 P1 al1) d1 ⋆ _) m2)
-        have hmFU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-          (fun _ h => fmpzPolyAtCap_to_slotCap h)
-          (by framecalc using hmF1 : (WithDom (FmpzPolyAtCap st1 uP _ maxN) dU ⋆ _) m2)
-        exact hjFail m2 ⟨st2, hwf2, hExt02, by framecalc using hmFU⟩
-      · intro _ _ hSc2 hm2; fbranch h20 h2Nz; · exact absurd h20 (by decide)
-        unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hm2
-        simp only [hneV2, ↓reduceIte] at hm2
-        have hm2U := withDom_mono_pred (P' := FmpzPolyAtCap st2 uP _ maxN)
-          (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-          (by framecalc using hm2 : (WithDom (FmpzPolyAtCap st1 uP _ maxN) dU ⋆ _) m2)
-        have hm2A := withDom_mono_pred (P' := FmpzPolyAtCap st2 src1 P1 al1)
-          (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-          (by framecalc using hm2U : (WithDom (FmpzPolyAtCap st1 src1 P1 al1) d1 ⋆ _) m2)
+      · intro _ hmF; fguard
+        simp only [FmpzPolyUnaryCapFail, FmpzPolyUnaryCapRest, hneV2, ↓reduceIte] at hmF
+        fsep_apply [res_wd_mono (p := src1) hExt12, res_wd_to_slot (p := uP)] at hmF
+        exact hjFail m2 ⟨st2, hwf2, hExt02, fperm% hmF⟩
+      · intro _ _ hSc2 hm2; fguard
+        simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest, hneV2, ↓reduceIte] at hm2
+        fsep_apply! [res_wd_mono hExt12] at hm2
         exact hOk st2 _ _ m2 hwf2 hExt02 (zPolyIsNormal_normalise _) (zPolyIsNormal_normalise _)
-          hSc1 hSc2 (by framecalc using hm2A)
+          hSc1 hSc2 (fperm% hm2)
 
 private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPow : Γ.Has "fmpz_poly_pow_bi" fmpzPolyPowBiSpec)
@@ -527,29 +546,29 @@ private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ exp1.toNat; omega)]; rfl
   unfold resPowDivExactExpr
   refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-  refine ⟨st0, z1, _, hwf0, hd1, by framecalc using hm0, ?_⟩
+  refine ⟨st0, z1, _, hwf0, hd1, fperm% hm0, ?_⟩
   dsimp only; intro numH st1 m1 hwf1 hExt01 hnumRes hm1
   have hm1P := sep_mono (P' := P st1) (fun _ => hPmono hExt01)
-    (by framecalc using hm1 : (P st0 ⋆ _) m1)
-  wp_unfold
+    (fperm% hm1 : (P st0 ⋆ _) m1)
+  fsteps_straight
   refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-  refine ⟨st1, z2, _, hwf1, BigInt.Denotes.mono hExt01 hd2, by framecalc using hm1P, ?_⟩
+  refine ⟨st1, z2, _, hwf1, BigInt.Denotes.mono hExt01 hd2, fperm% hm1P, ?_⟩
   dsimp only; intro denH st2 m2 hwf2 hExt12 hdenRes hm2
   have hExt02 := PoolState.Extends.trans hExt01 hExt12
   have hm2P := sep_mono (P' := P st2) (fun _ => hPmono hExt12)
-    (by framecalc using hm2 : (P st1 ⋆ _) m2)
+    (fperm% hm2 : (P st1 ⋆ _) m2)
   refine wp_join0 (fun mF => (BiPool.At pool st2 ⋆ cell64 remP remV0 ⋆ P st2) mF) ?_ ?_
-  · rintro _ mF hmF; dsimp only [Blocks.get_here]; wp_unfold
-    exact hFail st2 remV0 mF hwf2 hExt02 hmF
+  · rintro _ mF hmF; dsimp only [Blocks.get_here]
+    exact wp_ret_store_off (hFail st2 remV0 mF hwf2 hExt02 hmF)
   · intro jF1 hjF1
-    fbranch hn0 hnNz; · exact hjF1 m2 (by framecalc using hm2P)
-    fbranch hd0 hdNz; · exact hjF1 m2 (by framecalc using hm2P)
+    fbranch hn0 hnNz; · exact hjF1 m2 (fperm% hm2P)
+    fbranch hd0 hdNz; · exact hjF1 m2 (fperm% hm2P)
     have hnumDen : BigInt.Denotes st2 numH (polyIntPow z1 exp1.toNat) :=
       BigInt.Denotes.mono hExt12 (hnumRes.resolve_left hnNz)
     have hdenDen : BigInt.Denotes st2 denH (polyIntPow z2 (exp1.toNat - 1)) := by
       have := hdenRes.resolve_left hdNz; rwa [hem1] at this
     have hm2Opt : (BiPool.At pool st2 ⋆ optCell64 remP remV0 ⋆ P st2) m2 := by
-      unfold optCell64; simp only [hremNe, ↓reduceIte]; framecalc using hm2P
+      unfold optCell64; simp only [hremNe, ↓reduceIte]; fperm hm2P
     refine wp_call_spec hDivOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st2, polyIntPow z1 exp1.toNat, polyIntPow z2 (exp1.toNat - 1), remV0, P st2,
       hwf2, hnumDen, hdenDen, hm2Opt, ?_⟩
@@ -557,15 +576,15 @@ private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hExt03 := PoolState.Extends.trans hExt02 hExt23
     unfold optCell64 at hm3; simp only [hremNe, ↓reduceIte] at hm3
     have hm3P := sep_mono (P' := P st3) (fun _ => hPmono hExt23)
-      (by framecalc using hm3 : (P st2 ⋆ _) m3)
+      (fperm% hm3 : (P st2 ⋆ _) m3)
     refine wp_join0 (fun mF => (BiPool.At pool st3 ⋆ cell64 remP remF ⋆ P st3) mF) ?_ ?_
-    · rintro _ mF hmF; dsimp only [Blocks.get_here]; wp_unfold
-      exact hFail st3 remF mF hwf3 hExt03 hmF
+    · rintro _ mF hmF; dsimp only [Blocks.get_here]
+      exact wp_ret_store_off (hFail st3 remF mF hwf3 hExt03 hmF)
     · intro jF2 hjF2
-      fbranch hq0 hqNz; · exact hjF2 m3 (by framecalc using hm3P)
-      have hldRem : loadVal m3 i64 remP = some remF := loadVal_cell64 (by framecalc using hm3P)
-      refine ⟨remF, hldRem, ?_⟩
-      fbranch hremBad hrem1; · exact hjF2 m3 (by framecalc using hm3P)
+      fbranch hq0 hqNz; · exact hjF2 m3 (fperm% hm3P)
+      have hldRem : loadVal m3 i64 remP = some remF := loadVal_cell64 (fperm% hm3P)
+      fsteps_straight; refine wp_ld hldRem ?_; fsteps_straight
+      fbranch hremBad hrem1; · exact hjF2 m3 (fperm% hm3P)
       obtain ⟨_, hqDen, hremImpl⟩ := hdivRes.resolve_left hqNz
       obtain ⟨_, hremDen⟩ := hremImpl hremNe
       have hremZero : (polyIntPow z1 exp1.toNat) % (polyIntPow z2 (exp1.toNat - 1)) = 0 := by
@@ -576,7 +595,7 @@ private theorem res_pow_div_exact_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hdm := Int.mul_ediv_add_emod (polyIntPow z1 exp1.toNat)
           (polyIntPow z2 (exp1.toNat - 1))
         rw [hremZero, Int.add_zero, Int.mul_comm] at hdm; exact hdm
-      exact hOk qH remF _ st3 m3 hwf3 hExt03 hqDen hMulEq (by framecalc using hm3P)
+      exact hOk qH remF _ st3 m3 hwf3 hExt03 hqDen hMulEq (fperm% hm3P)
 
 private theorem res_update_h_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPow : Γ.Has "fmpz_poly_pow_bi" fmpzPolyPowBiSpec)
@@ -646,19 +665,19 @@ private theorem res_update_h_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (fun h0 => hhNz (Rat.intCast_inj.mp h0))
       ⟨divZ, by rw [hdivEq, Rat.intCast_mul, polyIntPow_ratCast], hScR⟩ hPremSpec hh'Rel
     rcases hStep with ⟨hg'R, hh'R, hStepEq⟩
-    have hctxH := flintPolyCtxPtrs_unpack (m := mH) (by framecalc using hmH)
+    have hctxH := flintPolyCtxPtrs_unpack (m := mH) (fperm% hmH)
     obtain ⟨hstLoop, hmH1⟩ := store_cell64 (BitVec.ofNat 64 arF.top)
-      (by unfold FlintArenaAt at hctxH; framecalc using hctxH :
+      (fperm% [FlintArenaAt] hctxH :
         (cell64 (arena + 8#64) (BitVec.ofNat 64 arF.top) ⋆ _) mH)
     have hctxH1 := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
       (st := stH) (ar := arF) (m := storeMem mH i64 (arena + 8#64) (BitVec.ofNat 64 arF.top))
-      (by unfold FlintArenaAt; framecalc using hmH1)
+      (by unfold FlintArenaAt; fperm hmH1)
     rw [show UL.length - 1 - 1 = UL.length - 2 from by omega,
       show VL.length - 1 - 1 = VL.length - 2 from by omega] at hStepEq
-    wp_unfold; refine ⟨hstLoop, ?_⟩
+    fsteps_straight; refine wp_st hstLoop ?_; fsteps_straight
     exact hNext hNew remH hZ' stH _ hwfH hExtDH (fun h0 => hg'R (by rw [h0]; rfl))
       (fun h0 => hh'R (by rw [h0]; rfl)) hdg' hdh'
-      (by rw [hInvRes, ← hStepEq, ← hsgnEq]) (by framecalc using hctxH1)
+      (by rw [hInvRes, ← hStepEq, ← hsgnEq]) (fperm% hctxH1)
   · intro jH hjH; fbranch hd1 hdNe1
     · have hdEq1 : UL.length - VL.length = 1 := by
         have := congrArg BitVec.toNat hd1; rw [hdNat] at this; exact this
@@ -669,7 +688,7 @@ private theorem res_update_h_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · intro jH2 hjH2; fbranch hdGt1 hd0
         · have hdGe2 : 2 ≤ UL.length - VL.length := by
             rw [hdNat, show (1 : BitVec 64).toNat = 1 from rfl] at hdGt1; omega
-          have hctxD := flintPolyCtxPtrs_unpack (m := mD) (by framecalc using hmD)
+          have hctxD := flintPolyCtxPtrs_unpack (m := mD) (fperm% hmD)
           let PD : PoolState → Mem 64 → Prop := fun stP =>
             cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ FlintArenaAt arena arF ⋆
             WithDom (FmpzPolyAtCap stP uP VL maxN) dU ⋆
@@ -683,40 +702,40 @@ private theorem res_update_h_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               dsimp only [PD] at hm ⊢
               have h1 := withDom_mono_pred (P' := FmpzPolyAtCap s2 uP VL maxN)
                 (fun _ h => FmpzPolyAtCap.mono hE h)
-                (by framecalc using hm : (WithDom (FmpzPolyAtCap s1 uP VL maxN) dU ⋆ _) m)
+                (fperm% hm : (WithDom (FmpzPolyAtCap s1 uP VL maxN) dU ⋆ _) m)
               have h2 := withDom_mono_pred (P' := FmpzPolyAtCap s2 vP VL' maxN)
                 (fun _ h => FmpzPolyAtCap.mono hE h)
-                (by framecalc using h1 : (WithDom (FmpzPolyAtCap s1 vP VL' maxN) dV ⋆ _) m)
+                (fperm% h1 : (WithDom (FmpzPolyAtCap s1 vP VL' maxN) dV ⋆ _) m)
               have h3 := withDom_mono_pred (P' := FmpzPolyAtCap s2 a A allocA)
                 (fun _ h => FmpzPolyAtCap.mono hE h)
-                (by framecalc using h2 : (WithDom (FmpzPolyAtCap s1 a A allocA) dA ⋆ _) m)
+                (fperm% h2 : (WithDom (FmpzPolyAtCap s1 a A allocA) dA ⋆ _) m)
               have h4 := withDom_mono_pred (P' := FmpzPolyAtCap s2 b B allocB)
                 (fun _ h => FmpzPolyAtCap.mono hE h)
-                (by framecalc using h3 : (WithDom (FmpzPolyAtCap s1 b B allocB) dB ⋆ _) m)
-              framecalc using h4)
-            (by dsimp only [PD]; framecalc using hctxD)
+                (fperm% h3 : (WithDom (FmpzPolyAtCap s1 b B allocB) dB ⋆ _) m)
+              fperm h4)
+            (by dsimp only [PD]; fperm hctxD)
             (fun stF remF mF hwfF hExtDF hmF => by
               dsimp only [PD] at hmF
               have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-                (arenaPtr := arena) (st := stF) (ar := arF) (m := mF) (by framecalc using hmF)
+                (arenaPtr := arena) (st := stF) (ar := arF) (m := mF) (fperm% hmF)
               have hmSU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
                 (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                (by framecalc using hctxF : (WithDom (FmpzPolyAtCap stF uP VL maxN) dU ⋆ _) mF)
+                (fperm% hctxF : (WithDom (FmpzPolyAtCap stF uP VL maxN) dU ⋆ _) mF)
               have hmSV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
                 (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                (by framecalc using hmSU : (WithDom (FmpzPolyAtCap stF vP VL' maxN) dV ⋆ _) mF)
-              exact hFail stF remF mF hwfF hExtDF (by framecalc using hmSV))
+                (fperm% hmSU : (WithDom (FmpzPolyAtCap stF vP VL' maxN) dV ⋆ _) mF)
+              exact hFail stF remF mF hwfF hExtDF (fperm% hmSV))
             ?_
           intro qH remF qZ stF mF hwfF hExtDF hqDen hMulEq hmF
           dsimp only [PD] at hmF
           have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
-            (st := stF) (ar := arF) (m := mF) (by framecalc using hmF)
+            (st := stF) (ar := arF) (m := mF) (fperm% hmF)
           exact hjH2 qH mF ⟨stF, qZ, remF, hwfF, hExtDF, hqDen, BigInt.Denotes.mono hExtDF hdG',
             Or.inr ⟨by omega, by
               rw [hdNat] at hMulEq
               have hc := congrArg (fun z : Int => (z : Rat)) hMulEq
               rwa [Rat.intCast_mul, polyIntPow_ratCast, polyIntPow_ratCast] at hc⟩,
-            by framecalc using hctxF⟩
+            fperm% hctxF⟩
         · have hdEq0 : UL.length - VL.length = 0 := by
             have hne1 : UL.length - VL.length ≠ 1 := fun h => hdNe1
               (BitVec.eq_of_toNat_eq (by rw [hdNat]; exact h))
@@ -757,9 +776,9 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (resLoopExitExpr pool arena uP vP remP tH negSign hH
       (BitVec.ofNat 64 ar0.top)) mL := by
   obtain ⟨_, _, _, _, _, _, _, _, _, hldLUL, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-    (by framecalc using hmL : (WithDom (FmpzPolyAtCap stL uP UL maxN) dU ⋆ _) mL))
+    (fperm% hmL : (WithDom (FmpzPolyAtCap stL uP UL maxN) dU ⋆ _) mL))
   obtain ⟨cVL, hsVL, _, _, hlenVL, _, _, hdenVL, hldCVL, _, _, hallVL⟩ := fmpzPolyAtCap_reads
-    (withDom_elim (by framecalc using hmL : (WithDom (FmpzPolyAtCap stL vP VL maxN) dV ⋆ _) mL))
+    (withDom_elim (fperm% hmL : (WithDom (FmpzPolyAtCap stL vP VL maxN) dV ⋆ _) mL))
   have hULNat : (BitVec.ofNat 64 UL.length).toNat = UL.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hdegU : (BitVec.ofNat 64 UL.length - 1).toNat = UL.length - 1 := by
@@ -778,9 +797,10 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hallVL 0 (by omega)
       have hdV0 : BigInt.Denotes stL (hsVL[0]'(by omega)) c0 := by
         simpa [hVLc] using BigIntListDenotes.getElem hdenVL 0 (by omega) (by omega)
-      have hctxL := flintPolyCtxPtrs_unpack (m := mL) (by framecalc using hmL)
-      unfold resLoopExitExpr; wp_unfold
-      refine ⟨BitVec.ofNat 64 UL.length, hldLUL, cVL, hldCVL, hsVL[0]'(by omega), hldV0, ?_⟩
+      have hctxL := flintPolyCtxPtrs_unpack (m := mL) (fperm% hmL)
+      unfold resLoopExitExpr
+      fsteps_straight; refine wp_ld hldLUL ?_; fsteps_straight
+      refine wp_ld hldCVL ?_; fsteps_straight; refine wp_ld hldV0 ?_; fsteps_straight
       let PF : PoolState → Mem 64 → Prop := fun stP =>
         cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ FlintArenaAt arena arF ⋆
         WithDom (FmpzPolyAtCap stP uP UL maxN) dU ⋆ WithDom (FmpzPolyAtCap stP vP [c0] maxN) dV ⋆
@@ -789,57 +809,29 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       refine res_pow_div_exact_wp (P := PF) hPow hDivOom hwfL hremNe (by rw [hdegU]; omega) hhNz
         hdV0 hdh
         (fun {s1 s2 m} hE hm => by
-          dsimp only [PF] at hm ⊢
-          have h1 := withDom_mono_pred (P' := FmpzPolyAtCap s2 uP UL maxN)
-            (fun _ h => FmpzPolyAtCap.mono hE h)
-            (by framecalc using hm : (WithDom (FmpzPolyAtCap s1 uP UL maxN) dU ⋆ _) m)
-          have h2 := withDom_mono_pred (P' := FmpzPolyAtCap s2 vP [c0] maxN)
-            (fun _ h => FmpzPolyAtCap.mono hE h)
-            (by framecalc using h1 : (WithDom (FmpzPolyAtCap s1 vP [c0] maxN) dV ⋆ _) m)
-          have h3 := withDom_mono_pred (P' := FmpzPolyAtCap s2 a A allocA)
-            (fun _ h => FmpzPolyAtCap.mono hE h)
-            (by framecalc using h2 : (WithDom (FmpzPolyAtCap s1 a A allocA) dA ⋆ _) m)
-          have h4 := withDom_mono_pred (P' := FmpzPolyAtCap s2 b B allocB)
-            (fun _ h => FmpzPolyAtCap.mono hE h)
-            (by framecalc using h3 : (WithDom (FmpzPolyAtCap s1 b B allocB) dB ⋆ _) m)
-          framecalc using h4)
-        (by dsimp only [PF]; rw [hVLc] at hctxL; framecalc using hctxL)
+          dsimp only [PF] at hm ⊢; fsep_apply! [res_wd_mono hE] at hm; fperm hm)
+        (by dsimp only [PF]; rw [hVLc] at hctxL; fperm hctxL)
         (fun stF remF mF hwfF hExtLF hmF => by
           dsimp only [PF] at hmF
+          fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := vP)] at hmF
           have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
-            (st := stF) (ar := arF) (m := mF) (by framecalc using hmF)
-          have hmSU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-            (fun _ h => fmpzPolyAtCap_to_slotCap h)
-            (by framecalc using hctxF : (WithDom (FmpzPolyAtCap stF uP UL maxN) dU ⋆ _) mF)
-          have hmSV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-            (fun _ h => fmpzPolyAtCap_to_slotCap h)
-            (by framecalc using hmSU : (WithDom (FmpzPolyAtCap stF vP [c0] maxN) dV ⋆ _) mF)
-          exact hRelRet 0#64 stF remF mF hwfF hExtLF (Or.inl rfl) (by framecalc using hmSV))
+            (st := stF) (ar := arF) (m := mF) (fperm% hmF)
+          exact hRelRet 0#64 stF remF mF hwfF hExtLF (Or.inl rfl) (fperm% hctxF))
         ?_
       intro rvH remF3 rvZ stF3 mF3 hwfF3 hExtLF3 hrvDen hDivExact hmF3
       dsimp only [PF] at hmF3; rw [hdegU] at hDivExact
       refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
       refine ⟨stF3, rvZ, tZ, _, hwfF3, hrvDen, BigInt.Denotes.mono hExtLF3 htDen,
-        by framecalc using hmF3, ?_⟩
+        fperm% hmF3, ?_⟩
       dsimp only; intro rv2 stF4 mF4 hwfF4 hExt34 hrv2Res hmF4
       have hExtLF4 := PoolState.Extends.trans hExtLF3 hExt34
-      have hmF4a := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-        (fun _ h => fmpzPolyAtCap_to_slotCap h)
-        (by framecalc using hmF4 : (WithDom (FmpzPolyAtCap stF3 uP UL maxN) dU ⋆ _) mF4)
-      have hmF4b := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-        (fun _ h => fmpzPolyAtCap_to_slotCap h)
-        (by framecalc using hmF4a : (WithDom (FmpzPolyAtCap stF3 vP [c0] maxN) dV ⋆ _) mF4)
-      have hmF4c := withDom_mono_pred (P' := FmpzPolyAtCap stF4 a A allocA)
-        (fun _ h => FmpzPolyAtCap.mono hExt34 h)
-        (by framecalc using hmF4b : (WithDom (FmpzPolyAtCap stF3 a A allocA) dA ⋆ _) mF4)
-      have hmF4d := withDom_mono_pred (P' := FmpzPolyAtCap stF4 b B allocB)
-        (fun _ h => FmpzPolyAtCap.mono hExt34 h)
-        (by framecalc using hmF4c : (WithDom (FmpzPolyAtCap stF3 b B allocB) dB ⋆ _) mF4)
+      fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := vP),
+        res_wd_mono (p := a) hExt34, res_wd_mono (p := b) hExt34] at hmF4
       fbranch hrv20 hrv2Nz
       · have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
-          (st := stF4) (ar := arF) (m := mF4) (by framecalc using hmF4d)
-        wp_unfold; exact hRelRet 0#64 stF4 remF3 mF4 hwfF4 hExtLF4 (Or.inl rfl)
-          (by framecalc using hctxF)
+          (st := stF4) (ar := arF) (m := mF4) (fperm% hmF4)
+        exact wp_ret_store_off (hRelRet 0#64 stF4 remF3 mF4 hwfF4 hExtLF4 (Or.inl rfl)
+          (fperm% hctxF))
       · have hrv2Den : BigInt.Denotes stF4 rv2 (rvZ * tZ) := hrv2Res.resolve_left hrv2Nz
         refine wp_join_vars1 (t1 := i64) (fun rvFin mFin =>
           ∃ stFin : PoolState, stFin.Wf ∧ stL.Extends stFin ∧
@@ -850,37 +842,32 @@ private theorem res_loop_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
              WithDom (FmpzPolyAtCap stFin a A allocA) dA ⋆
              WithDom (FmpzPolyAtCap stFin b B allocB) dB ⋆ R) mFin) ?_ ?_
         · rintro _ rvFin mFin ⟨stFin, hwfFin, hExtLFin, hfinRes, hmFin⟩
-          dsimp only [Blocks.get_here]; wp_unfold
-          exact hRelRet rvFin stFin remF3 mFin hwfFin hExtLFin hfinRes hmFin
+          dsimp only [Blocks.get_here]
+          exact wp_ret_store_off (hRelRet rvFin stFin remF3 mFin hwfFin hExtLFin hfinRes hmFin)
         · intro jRet hjRet; fbranch hnsNz hns0
           · have hns1 : negSign = 1#64 := hnsL01.resolve_left hnsNz
             refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
-            refine ⟨stF4, rvZ * tZ, _, hwfF4, hrv2Den, by framecalc using hmF4d, ?_⟩
+            refine ⟨stF4, rvZ * tZ, _, hwfF4, hrv2Den, fperm% hmF4, ?_⟩
             dsimp only; intro rv3 stF5 mF5 hwfF5 hExt45 hrv3Res hmF5
-            have hmF5a := withDom_mono_pred (P' := FmpzPolyAtCap stF5 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt45 h)
-              (by framecalc using hmF5 : (WithDom (FmpzPolyAtCap stF4 a A allocA) dA ⋆ _) mF5)
-            have hmF5b := withDom_mono_pred (P' := FmpzPolyAtCap stF5 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt45 h)
-              (by framecalc using hmF5a : (WithDom (FmpzPolyAtCap stF4 b B allocB) dB ⋆ _) mF5)
+            fsep_apply! [res_wd_mono hExt45] at hmF5
             have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-              (arenaPtr := arena) (st := stF5) (ar := arF) (m := mF5) (by framecalc using hmF5b)
+              (arenaPtr := arena) (st := stF5) (ar := arF) (m := mF5) (fperm% hmF5)
             have hresEq : -(rvZ * tZ) = zPolyResultant A B := by
               refine zPolyResultant_final_eq (sgn0 := -1) (sgn := -1) hULnorm hUL2 hc0Nz hhNz ?_
                 rfl (by simpa [show UL.length - 1 - 1 = UL.length - 2 from by omega] using
                   hDivExact) (by rw [Rat.intCast_neg, Rat.neg_mul, Rat.one_mul])
               rw [hVLc, hns1] at hInvRes; simpa [Rat.pow_zero, Rat.one_mul] using hInvRes
             exact hjRet rv3 mF5 ⟨stF5, hwfF5, PoolState.Extends.trans hExtLF4 hExt45,
-              hrv3Res.imp_right (fun hd => hresEq ▸ hd), by framecalc using hctxF⟩
+              hrv3Res.imp_right (fun hd => hresEq ▸ hd), fperm% hctxF⟩
           · have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-              (arenaPtr := arena) (st := stF4) (ar := arF) (m := mF4) (by framecalc using hmF4d)
+              (arenaPtr := arena) (st := stF4) (ar := arF) (m := mF4) (fperm% hmF4)
             have hresEq : rvZ * tZ = zPolyResultant A B := by
               refine zPolyResultant_final_eq (sgn0 := 1) (sgn := 1) hULnorm hUL2 hc0Nz hhNz ?_ rfl
                 (by simpa [show UL.length - 1 - 1 = UL.length - 2 from by omega] using hDivExact)
                 (by rw [Rat.one_mul])
               rw [hVLc, hns0] at hInvRes; simpa [Rat.pow_zero, Rat.one_mul] using hInvRes
             exact hjRet rv2 mF4 ⟨stF4, hwfF4, hExtLF4, Or.inr (hresEq ▸ hrv2Den),
-              by framecalc using hctxF⟩
+              fperm% hctxF⟩
 
 private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPow : Γ.Has "fmpz_poly_pow_bi" fmpzPolyPowBiSpec)
@@ -921,9 +908,9 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       storeOk mF i64 (arena + 8#64) ∧
       Q (ret, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar0.top)) := by
     intro ret stF remV mF hwfF hExtF hret hmF
-    obtain ⟨hstTop, hmRel⟩ := arena_release_3polys_cell (m := mF) hInvF (by framecalc using hmF)
+    obtain ⟨hstTop, hmRel⟩ := arena_release_3polys_cell (m := mF) hInvF (fperm% hmF)
     exact ⟨hstTop, hDone ret stF _ hwfF hExtF hret
-      (by have hAt := flintPolyCtxPtrs_to_at hmRel; framecalc using hAt)⟩
+      (by have hAt := flintPolyCtxPtrs_to_at hmRel; fperm hAt)⟩
   unfold resPrsLoopExpr
   refine wp_loop_group (fun k xs mL =>
     ∃ (stL : PoolState) (UL VL : FmpzPoly) (gZ hZ : Int) (remV : BitVec 64),
@@ -943,9 +930,9 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hnsL01, hULnorm, hVLnorm, hVLpos, hUL2, hVLUL, hULmax, hgNz, hhNz, hdg, hdh, hInvRes, hmL⟩
     dsimp only [Blocks.get_here]
     obtain ⟨_, _, _, _, _, _, _, _, _, hldLUL, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-      (by framecalc using hmL : (WithDom (FmpzPolyAtCap stL uP UL maxN) dU ⋆ _) mL))
+      (fperm% hmL : (WithDom (FmpzPolyAtCap stL uP UL maxN) dU ⋆ _) mL))
     obtain ⟨_, _, _, _, _, _, _, _, _, hldLVL, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-      (by framecalc using hmL : (WithDom (FmpzPolyAtCap stL vP VL maxN) dV ⋆ _) mL))
+      (fperm% hmL : (WithDom (FmpzPolyAtCap stL vP VL maxN) dV ⋆ _) mL))
     have hULNat : (BitVec.ofNat 64 UL.length).toNat = UL.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hVLNat : (BitVec.ofNat 64 VL.length).toNat = VL.length := by
@@ -953,7 +940,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hdegU : (BitVec.ofNat 64 UL.length - 1).toNat = UL.length - 1 := by
       rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hULNat]; change 1 ≤ UL.length; omega),
         hULNat]; rfl
-    wp_unfold; refine ⟨BitVec.ofNat 64 VL.length, hldLVL, ?_⟩
+    fsteps_straight; refine wp_ld hldLVL ?_; fsteps_straight
     fbranch hVgt1 hVle1
     · have hVL2 : 2 ≤ VL.length := by
         rw [hVLNat, show (1 : BitVec 64).toNat = 1 from rfl] at hVgt1; omega
@@ -986,53 +973,36 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            · have h10 : (UL.length - 1) % 2 = 0 := by omega
              have h20 : (VL.length - 1) % 2 = 0 := by omega
              simp [h10, h20])
-      refine ⟨BitVec.ofNat 64 UL.length, hldLUL, BitVec.ofNat 64 VL.length, hldLVL, ?_⟩
+      fsteps_straight; refine wp_ld hldLUL ?_; fsteps_straight; refine wp_ld hldLVL ?_
+      fsteps_straight
       refine wp_join_vars1 (t1 := i64) (fun ns2 m2 => ns2 = ns' ∧ m2 = mL) ?_ ?_
       · rintro _ ns2 m2 ⟨hns2e, hm2e⟩; subst ns2 m2; dsimp only [Blocks.get_here]
-        have hneRU : rP ≠ uP := fmpzPolySlotCap_atCap_ne (m := mL) (by framecalc using hmL)
-        have hneRV : rP ≠ vP := fmpzPolySlotCap_atCap_ne (m := mL) (by framecalc using hmL)
-        have hneUV : uP ≠ vP := fmpzPolyAtCap_atCap_ne (m := mL) (by framecalc using hmL)
+        have hneRU : rP ≠ uP := fmpzPolySlotCap_atCap_ne (m := mL) (fperm% hmL)
+        have hneRV : rP ≠ vP := fmpzPolySlotCap_atCap_ne (m := mL) (fperm% hmL)
+        have hneUV : uP ≠ vP := fmpzPolyAtCap_atCap_ne (m := mL) (fperm% hmL)
         refine wp_call_spec hPrem ?_; dsimp only [vals, Arg.val]
         refine ⟨pool, arena, stL, arF, UL, VL, maxN, maxN, maxN, dR, dU, dV, _, hwfL, hInvF.1,
           by unfold FmpzPolyBinCapPre; simp only [hneRU, hneRV, hneUV, ↓reduceIte]
-             framecalc using hmL, ?_⟩
+             fperm hmL, ?_⟩
         dsimp only; intro rcR stR arR alR dRR mR _ hwfR hExtLR _ _ _ hNoReR
         obtain ⟨hare, hde, hale⟩ := hNoReR (by omega); subst arR dRR alR
         have hExt0R := PoolState.Extends.trans hExt0L hExtLR
         constructor; rotate_left 1
-        · intro _ hmF; fbranch hR0 hRNz; rotate_left 1; · exact absurd rfl hRNz
-          unfold FmpzPolyBinCapFail FmpzPolyBinCapRest at hmF
-          simp only [hneRU, hneRV, hneUV, ↓reduceIte] at hmF
-          have hmFA := withDom_mono_pred (P' := FmpzPolyAtCap stR a A allocA)
-            (fun _ h => FmpzPolyAtCap.mono hExtLR h)
-            (by framecalc using hmF : (WithDom (FmpzPolyAtCap stL a A allocA) dA ⋆ _) mR)
-          have hmFB := withDom_mono_pred (P' := FmpzPolyAtCap stR b B allocB)
-            (fun _ h => FmpzPolyAtCap.mono hExtLR h)
-            (by framecalc using hmFA : (WithDom (FmpzPolyAtCap stL b B allocB) dB ⋆ _) mR)
-          have hmFU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-            (fun _ h => fmpzPolyAtCap_to_slotCap h)
-            (by framecalc using hmFB : (WithDom (FmpzPolyAtCap stR uP UL maxN) dU ⋆ _) mR)
-          have hmFV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-            (fun _ h => fmpzPolyAtCap_to_slotCap h)
-            (by framecalc using hmFU : (WithDom (FmpzPolyAtCap stR vP VL maxN) dV ⋆ _) mR)
-          wp_unfold
-          exact hRelRet 0#64 stR remV mR hwfR hExt0R (Or.inl rfl) (by framecalc using hmFV)
-        · intro _ RL hPremSpec hmR; fbranch hR0 hRNz; · exact absurd hR0 (by decide)
-          unfold FmpzPolyBinCapPost FmpzPolyBinCapRest at hmR
-          simp only [hneRU, hneRV, hneUV, ↓reduceIte] at hmR
-          have hmRA := withDom_mono_pred (P' := FmpzPolyAtCap stR a A allocA)
-            (fun _ h => FmpzPolyAtCap.mono hExtLR h)
-            (by framecalc using hmR : (WithDom (FmpzPolyAtCap stL a A allocA) dA ⋆ _) mR)
-          have hmRB := withDom_mono_pred (P' := FmpzPolyAtCap stR b B allocB)
-            (fun _ h => FmpzPolyAtCap.mono hExtLR h)
-            (by framecalc using hmRA : (WithDom (FmpzPolyAtCap stL b B allocB) dB ⋆ _) mR)
+        · intro _ hmF; fguard
+          simp only [FmpzPolyBinCapFail, FmpzPolyBinCapRest, hneRU, hneRV, hneUV, ↓reduceIte] at hmF
+          fsep_apply [res_wd_mono (p := a) hExtLR, res_wd_mono (p := b) hExtLR,
+            res_wd_to_slot (p := uP), res_wd_to_slot (p := vP)] at hmF
+          exact wp_ret_store_off (hRelRet 0#64 stR remV mR hwfR hExt0R (Or.inl rfl) (fperm% hmF))
+        · intro _ RL hPremSpec hmR; fguard
+          simp only [FmpzPolyBinCapPost, FmpzPolyBinCapRest, hneRU, hneRV, hneUV, ↓reduceIte] at hmR
+          fsep_apply [res_wd_mono (p := a) hExtLR, res_wd_mono (p := b) hExtLR] at hmR
           obtain ⟨_, _, _, _, _, _, _, _, _, hldLRL, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-            (by framecalc using hmRB : (WithDom (FmpzPolyAtCap stR rP RL maxN) dR ⋆ _) mR))
+            (fperm% hmR : (WithDom (FmpzPolyAtCap stR rP RL maxN) dR ⋆ _) mR))
           have hRLle : RL.length ≤ maxN := by
             rcases hPremSpec.2.2.1 with h0 | hlt
             · simp [h0]
             · rw [← hVLnorm] at hlt; omega
-          wp_unfold; refine ⟨BitVec.ofNat 64 RL.length, hldLRL, ?_⟩
+          fsteps_straight; refine wp_ld hldLRL ?_; fsteps_straight
           fbranch hRL0 hRLnz
           · have hRLeq : RL = [] := List.eq_nil_of_length_eq_zero (by
               have := congrArg BitVec.toNat hRL0
@@ -1041,117 +1011,61 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hq0 := qRes_eq_zero_of_pseudoRem_zero hULnorm hVLnorm hVL2 hVLUL hPremSpec
             have hRes0 : zPolyResultant A B = 0 := by
               apply Rat.intCast_inj.mp; rw [hInvRes, hq0]; grind
-            have hmSU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-              (fun _ h => fmpzPolyAtCap_to_slotCap h)
-              (by framecalc using hmRB : (WithDom (FmpzPolyAtCap stR uP UL maxN) dU ⋆ _) mR)
-            have hmSV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-              (fun _ h => fmpzPolyAtCap_to_slotCap h)
-              (by framecalc using hmSU : (WithDom (FmpzPolyAtCap stR vP VL maxN) dV ⋆ _) mR)
-            have hmSR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-              (fun _ h => fmpzPolyAtCap_to_slotCap h)
-              (by framecalc using hmSV : (WithDom (FmpzPolyAtCap stR rP RL maxN) dR ⋆ _) mR)
-            exact hRelRet 1#64 stR remV mR hwfR hExt0R
-              (Or.inr (by rw [hRes0]; exact BigInt.Denotes.zero stR)) (by framecalc using hmSR)
+            fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := vP),
+              res_wd_to_slot (p := rP)] at hmR
+            exact wp_ret_store_off (hRelRet 1#64 stR remV mR hwfR hExt0R
+              (Or.inr (by rw [hRes0]; exact BigInt.Denotes.zero stR)) (fperm% hmR))
           · have hRLne : RL ≠ [] := fun h => hRLnz (by rw [h]; rfl)
             have hRLlt : RL.length < VL.length := by
               have := hPremSpec.2.2.1.resolve_left hRLne; rwa [← hVLnorm] at this
-            have hctxR := flintPolyCtxPtrs_unpack (m := mR) (by framecalc using hmRB)
-            have hmUS := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-              (fun _ h => fmpzPolyAtCap_to_slotCap h)
-              (by framecalc using hctxR : (WithDom (FmpzPolyAtCap stR uP UL maxN) dU ⋆ _) mR)
+            have hctxR := flintPolyCtxPtrs_unpack (m := mR) (fperm% hmR)
+            fsep_apply [res_wd_to_slot (p := uP)] at hctxR
             refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
             refine ⟨stR, arF, VL, maxN, maxN, dU, dV, _, hwfR, hInvF.1,
               by unfold FmpzPolyUnaryCapPre; simp only [hneUV, ↓reduceIte]
-                 framecalc using hmUS, ?_⟩
+                 fperm hctxR, ?_⟩
             dsimp only; intro rcS arS alS dS mS _ _ _ _ hNoReS
             obtain ⟨hare, hde, hale⟩ := hNoReS (by omega); subst arS dS alS
             constructor; rotate_left 1
-            · intro _ hmF; fbranch hS0 hSNz; rotate_left 1; · exact absurd rfl hSNz
-              unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hmF
-              simp only [hneUV, ↓reduceIte] at hmF
+            · intro _ hmF; fguard
+              simp only [FmpzPolyUnaryCapFail, FmpzPolyUnaryCapRest, hneUV, ↓reduceIte] at hmF
+              fsep_apply [res_wd_to_slot (p := vP), res_wd_to_slot (p := rP)] at hmF
               have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-                (arenaPtr := arena) (st := stR) (ar := arF) (m := mS) (by framecalc using hmF)
-              have hmFV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-                (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                (by framecalc using hctxF : (WithDom (FmpzPolyAtCap stR vP VL maxN) dV ⋆ _) mS)
-              have hmFR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-                (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                (by framecalc using hmFV : (WithDom (FmpzPolyAtCap stR rP RL maxN) dR ⋆ _) mS)
-              wp_unfold; exact hRelRet 0#64 stR remV mS hwfR hExt0R (Or.inl rfl)
-                (by framecalc using hmFR)
-            · intro _ hmS; fbranch hS0 hSNz; · exact absurd hS0 (by decide)
-              unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hmS
-              simp only [hneUV, ↓reduceIte] at hmS
+                (arenaPtr := arena) (st := stR) (ar := arF) (m := mS) (fperm% hmF)
+              exact wp_ret_store_off (hRelRet 0#64 stR remV mS hwfR hExt0R (Or.inl rfl)
+                (fperm% hctxF))
+            · intro _ hmS; fguard
+              simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest, hneUV, ↓reduceIte] at hmS
               refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-              refine ⟨stR, hZ, _, hwfR, BigInt.Denotes.mono hExtLR hdh, by framecalc using hmS, ?_⟩
+              refine ⟨stR, hZ, _, hwfR, BigInt.Denotes.mono hExtLR hdh, fperm% hmS, ?_⟩
               dsimp only; intro hdH stP1 mP1 hwfP1 hExtRP1 hhdRes hmP1
               have hExt0P1 := PoolState.Extends.trans hExt0R hExtRP1
-              have hmP1a := withDom_mono_pred (P' := FmpzPolyAtCap stP1 uP VL maxN)
-                (fun _ h => FmpzPolyAtCap.mono hExtRP1 h)
-                (by framecalc using hmP1 : (WithDom (FmpzPolyAtCap stR uP VL maxN) dU ⋆ _) mP1)
-              have hmP1b := withDom_mono_pred (P' := FmpzPolyAtCap stP1 vP VL maxN)
-                (fun _ h => FmpzPolyAtCap.mono hExtRP1 h)
-                (by framecalc using hmP1a : (WithDom (FmpzPolyAtCap stR vP VL maxN) dV ⋆ _) mP1)
-              have hmP1c := withDom_mono_pred (P' := FmpzPolyAtCap stP1 rP RL maxN)
-                (fun _ h => FmpzPolyAtCap.mono hExtRP1 h)
-                (by framecalc using hmP1b : (WithDom (FmpzPolyAtCap stR rP RL maxN) dR ⋆ _) mP1)
-              have hmP1d := withDom_mono_pred (P' := FmpzPolyAtCap stP1 a A allocA)
-                (fun _ h => FmpzPolyAtCap.mono hExtRP1 h)
-                (by framecalc using hmP1c : (WithDom (FmpzPolyAtCap stR a A allocA) dA ⋆ _) mP1)
-              have hmP1e := withDom_mono_pred (P' := FmpzPolyAtCap stP1 b B allocB)
-                (fun _ h => FmpzPolyAtCap.mono hExtRP1 h)
-                (by framecalc using hmP1d : (WithDom (FmpzPolyAtCap stR b B allocB) dB ⋆ _) mP1)
+              fsep_apply! [res_wd_mono hExtRP1] at hmP1
               fbranch hhd0 hhdNz
-              · have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-                  (arenaPtr := arena) (st := stP1) (ar := arF) (m := mP1) (by framecalc using hmP1e)
-                have hmFU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-                  (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                  (by framecalc using hctxF : (WithDom (FmpzPolyAtCap stP1 uP VL maxN) dU ⋆ _) mP1)
-                have hmFV := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-                  (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                  (by framecalc using hmFU : (WithDom (FmpzPolyAtCap stP1 vP VL maxN) dV ⋆ _) mP1)
-                have hmFR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-                  (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                  (by framecalc using hmFV : (WithDom (FmpzPolyAtCap stP1 rP RL maxN) dR ⋆ _) mP1)
-                wp_unfold; exact hRelRet 0#64 stP1 remV mP1 hwfP1 hExt0P1 (Or.inl rfl)
-                  (by framecalc using hmFR)
+              · fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := vP),
+                  res_wd_to_slot (p := rP)] at hmP1
+                have hctxF := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
+                  (arenaPtr := arena) (st := stP1) (ar := arF) (m := mP1) (fperm% hmP1)
+                exact wp_ret_store_off (hRelRet 0#64 stP1 remV mP1 hwfP1 hExt0P1 (Or.inl rfl)
+                  (fperm% hctxF))
               · have hhdDen : BigInt.Denotes stP1 hdH (polyIntPow hZ (UL.length - VL.length)) := by
                   have := hhdRes.resolve_left hhdNz; rwa [hdNat] at this
                 refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
                 refine ⟨stP1, gZ, polyIntPow hZ (UL.length - VL.length), _, hwfP1,
                   BigInt.Denotes.mono (PoolState.Extends.trans hExtLR hExtRP1) hdg, hhdDen,
-                  by framecalc using hmP1e, ?_⟩
+                  fperm% hmP1, ?_⟩
                 dsimp only; intro divH stP2 mP2 hwfP2 hExt12 hdivRes hmP2
                 have hExt0P2 := PoolState.Extends.trans hExt0P1 hExt12
                 have hExtLP2 := PoolState.Extends.trans hExtLR
                   (PoolState.Extends.trans hExtRP1 hExt12)
-                have hmP2a := withDom_mono_pred (P' := FmpzPolyAtCap stP2 uP VL maxN)
-                  (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-                  (by framecalc using hmP2 : (WithDom (FmpzPolyAtCap stP1 uP VL maxN) dU ⋆ _) mP2)
-                have hmP2b := withDom_mono_pred (P' := FmpzPolySlotCap vP maxN)
-                  (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                  (by framecalc using hmP2a : (WithDom (FmpzPolyAtCap stP1 vP VL maxN) dV ⋆ _) mP2)
-                have hmP2c := withDom_mono_pred (P' := FmpzPolyAtCap stP2 rP RL maxN)
-                  (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-                  (by framecalc using hmP2b : (WithDom (FmpzPolyAtCap stP1 rP RL maxN) dR ⋆ _) mP2)
-                have hmP2d := withDom_mono_pred (P' := FmpzPolyAtCap stP2 a A allocA)
-                  (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-                  (by framecalc using hmP2c : (WithDom (FmpzPolyAtCap stP1 a A allocA) dA ⋆ _) mP2)
-                have hmP2e := withDom_mono_pred (P' := FmpzPolyAtCap stP2 b B allocB)
-                  (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-                  (by framecalc using hmP2d : (WithDom (FmpzPolyAtCap stP1 b B allocB) dB ⋆ _) mP2)
+                fsep_apply [res_wd_to_slot (p := vP)] at hmP2
+                fsep_apply! [res_wd_mono hExt12] at hmP2
                 have hctxP2 := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-                  (arenaPtr := arena) (st := stP2) (ar := arF) (m := mP2) (by framecalc using hmP2e)
+                  (arenaPtr := arena) (st := stP2) (ar := arF) (m := mP2) (fperm% hmP2)
                 fbranch hdv0 hdvNz
-                · have hmFU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-                    (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                    (by framecalc using hctxP2 :
-                      (WithDom (FmpzPolyAtCap stP2 uP VL maxN) dU ⋆ _) mP2)
-                  have hmFR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-                    (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                    (by framecalc using hmFU : (WithDom (FmpzPolyAtCap stP2 rP RL maxN) dR ⋆ _) mP2)
-                  wp_unfold; exact hRelRet 0#64 stP2 remV mP2 hwfP2 hExt0P2 (Or.inl rfl)
-                    (by framecalc using hmFR)
+                · fsep_apply [res_wd_to_slot (p := uP), res_wd_to_slot (p := rP)] at hctxP2
+                  exact wp_ret_store_off (hRelRet 0#64 stP2 remV mP2 hwfP2 hExt0P2 (Or.inl rfl)
+                    (fperm% hctxP2))
                 · let divZ := gZ * polyIntPow hZ (UL.length - VL.length)
                   have hdivNz : divZ ≠ 0 := Int.mul_ne_zero hgNz
                     (by rw [polyIntPow_eq_pow]; exact Int.pow_ne_zero hhNz)
@@ -1159,34 +1073,22 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   refine wp_call_spec hSdiv ?_; dsimp only [vals, Arg.val]
                   refine ⟨pool, arena, stP2, arF, RL, divZ, maxN, maxN, dV, dR, _, hwfP2, hInvF.1,
                     hdivDen, by unfold FmpzPolyUnaryCapPre; simp only [hneRV.symm, ↓reduceIte]
-                                framecalc using hctxP2, ?_⟩
+                                fperm hctxP2, ?_⟩
                   dsimp only; intro rcD stD arD alD dRD mD _ hwfD hExt2D _ _ _ hNoReD
                   obtain ⟨hare, hde, hale⟩ := hNoReD (by omega); subst arD dRD alD
                   have hExt0D := PoolState.Extends.trans hExt0P2 hExt2D
                   have hExtLD := PoolState.Extends.trans hExtLP2 hExt2D
                   constructor; rotate_left 1
-                  · intro _ hmF; fbranch hD0 hDNz; rotate_left 1; · exact absurd rfl hDNz
-                    unfold FmpzPolyUnaryCapFail FmpzPolyUnaryCapRest at hmF
-                    simp only [hneRV.symm, ↓reduceIte] at hmF
-                    have hmFA := withDom_mono_pred (P' := FmpzPolyAtCap stD a A allocA)
-                      (fun _ h => FmpzPolyAtCap.mono hExt2D h)
-                      (by framecalc using hmF : (WithDom (FmpzPolyAtCap stP2 a A allocA) dA ⋆ _) mD)
-                    have hmFB := withDom_mono_pred (P' := FmpzPolyAtCap stD b B allocB)
-                      (fun _ h => FmpzPolyAtCap.mono hExt2D h)
-                      (by framecalc using hmFA :
-                        (WithDom (FmpzPolyAtCap stP2 b B allocB) dB ⋆ _) mD)
-                    have hmFU := withDom_mono_pred (P' := FmpzPolySlotCap uP maxN)
-                      (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                      (by framecalc using hmFB :
-                        (WithDom (FmpzPolyAtCap stP2 uP VL maxN) dU ⋆ _) mD)
-                    have hmFR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-                      (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                      (by framecalc using hmFU : (WithDom (FmpzPolyAtCap stD rP RL maxN) dR ⋆ _) mD)
-                    wp_unfold; exact hRelRet 0#64 stD remV mD hwfD hExt0D (Or.inl rfl)
-                      (by framecalc using hmFR)
-                  · intro _ _ hScR hmD; fbranch hD0 hDNz; · exact absurd hD0 (by decide)
-                    unfold FmpzPolyUnaryCapPost FmpzPolyUnaryCapRest at hmD
-                    simp only [hneRV.symm, ↓reduceIte] at hmD
+                  · intro _ hmF; fguard
+                    simp only [FmpzPolyUnaryCapFail, FmpzPolyUnaryCapRest,
+                      hneRV.symm, ↓reduceIte] at hmF
+                    fsep_apply [res_wd_mono (p := a) hExt2D, res_wd_mono (p := b) hExt2D,
+                      res_wd_to_slot (p := uP), res_wd_to_slot (p := rP)] at hmF
+                    exact wp_ret_store_off (hRelRet 0#64 stD remV mD hwfD hExt0D (Or.inl rfl)
+                      (fperm% hmF))
+                  · intro _ _ hScR hmD; fguard
+                    simp only [FmpzPolyUnaryCapPost, FmpzPolyUnaryCapRest,
+                      hneRV.symm, ↓reduceIte] at hmD
                     let VL' := zPolyNormalise (RL.map fun x => x.ediv divZ)
                     have hVL'len : VL'.length = RL.length :=
                       zPolyScale_len_eq hdivNz (zPolyIsNormal_normalise _) hRLne hScR
@@ -1194,22 +1096,10 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       cases hR : RL with
                       | nil => exact absurd hR hRLne
                       | cons _ _ => rw [hR] at hVL'len; simp at hVL'len; omega
-                    have hmDU := withDom_mono_pred (P' := FmpzPolyAtCap stD uP VL maxN)
-                      (fun _ h => FmpzPolyAtCap.mono hExt2D h)
-                      (by framecalc using hmD : (WithDom (FmpzPolyAtCap stP2 uP VL maxN) dU ⋆ _) mD)
-                    have hmDR := withDom_mono_pred (P' := FmpzPolySlotCap rP maxN)
-                      (fun _ h => fmpzPolyAtCap_to_slotCap h)
-                      (by framecalc using hmDU : (WithDom (FmpzPolyAtCap stD rP RL maxN) dR ⋆ _) mD)
-                    have hmDA := withDom_mono_pred (P' := FmpzPolyAtCap stD a A allocA)
-                      (fun _ h => FmpzPolyAtCap.mono hExt2D h)
-                      (by framecalc using hmDR :
-                        (WithDom (FmpzPolyAtCap stP2 a A allocA) dA ⋆ _) mD)
-                    have hmDB := withDom_mono_pred (P' := FmpzPolyAtCap stD b B allocB)
-                      (fun _ h => FmpzPolyAtCap.mono hExt2D h)
-                      (by framecalc using hmDA :
-                        (WithDom (FmpzPolyAtCap stP2 b B allocB) dB ⋆ _) mD)
+                    fsep_apply [res_wd_to_slot (p := rP), res_wd_mono (p := uP) hExt2D,
+                      res_wd_mono (p := a) hExt2D, res_wd_mono (p := b) hExt2D] at hmD
                     obtain ⟨cUD, hsUD, _, _, hlenUD, _, _, hdenUD, hldCUD, hldLUD, _, hallUD⟩ :=
-                      fmpzPolyAtCap_reads (withDom_elim (by framecalc using hmDB :
+                      fmpzPolyAtCap_reads (withDom_elim (fperm% hmD :
                         (WithDom (FmpzPolyAtCap stD uP VL maxN) dU ⋆ _) mD))
                     have hldG' : loadVal mD i64 (cUD + (BitVec.ofNat 64 VL.length - 1) * 8) =
                         some (hsUD[VL.length - 1]'(by omega)) := by
@@ -1221,13 +1111,13 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (zPolyLead VL) := by
                       rw [zPolyLead_eq_getD hVLnorm hVLne2, list_getD_lt (by omega)]
                       exact BigIntListDenotes.getElem hdenUD (VL.length - 1) (by omega) (by omega)
-                    wp_unfold; refine ⟨cUD, hldCUD, BitVec.ofNat 64 VL.length, hldLUD,
-                      hsUD[VL.length - 1]'(by omega), hldG', ?_⟩
+                    fsteps_straight; refine wp_ld hldCUD ?_; fsteps_straight
+                    refine wp_ld hldLUD ?_; fsteps_straight; refine wp_ld hldG' ?_; fsteps_straight
                     exact res_update_h_wp hPow hDivOom hwfD hremNe hInvF hULnorm hVLnorm
                       (zPolyIsNormal_normalise _) hVL2 hVLUL hRLne hRLlt hgNz hhNz rfl hScR
                       hPremSpec hdNat hdG' (BigInt.Denotes.mono hExtLD hdh)
                       (if negSign = 0#64 then 1 else -1) (if ns' = 0#64 then 1 else -1) hsgn'Eq
-                      hInvRes (by framecalc using hmDB)
+                      hInvRes (fperm% hmD)
                       (fun stF remF mF hwfF hExtDF hmF => hRelRet 0#64 stF remF mF hwfF
                         (PoolState.Extends.trans hExt0D hExtDF) (Or.inl rfl) hmF)
                       (fun hNew remH hZ' stH mH hwfH hExtDH hg'Nz hh'Nz hdg' hdh' hInv' hmH =>
@@ -1268,7 +1158,7 @@ private theorem res_prs_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         hUL2 hULmax hmaxLt hhNz hdh (BigInt.Denotes.mono hExt0L htDen) hInvRes hmL
         (fun ret stF remF mF hwfF hExtLF hret hmF =>
           hRelRet ret stF remF mF hwfF (PoolState.Extends.trans hExt0L hExtLF) hret hmF)
-  · intro jL hjL; wp_unfold
+  · intro jL hjL; fsteps_straight
     refine hjL V0.length (negSign0, 3#64, 3#64, ()) m0 ⟨st0, U0, V0, 1, 1, remV0, rfl, hwf0,
       PoolState.Extends.refl st0, hns01, hU0norm, hV0norm, by omega, by omega, hV0U0, hU0max,
       by decide, by decide, BigInt.Denotes.one st0, BigInt.Denotes.one st0, ?_, hm0⟩
@@ -1297,12 +1187,12 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
     ∀ xs m Q X, fmpzPolyResultantSpec xs m Q X →
       Func.wp Γ fmpz_poly_resultant.body xs m Q X := by
   rintro ⟨ctx, a, b, ⟨⟩⟩ m Q X ⟨st, ar, A, B, R, hwf, harWf, hm, hQ⟩
-  obtain ⟨pool, arena, hctx⟩ := flintPolyCtx_unpack (m := m) (by framecalc using hm)
-  rcases sep_iff.mp (by framecalc using hctx : (FmpzPolyAt st a A ⋆ _) m) with
+  obtain ⟨pool, arena, hctx⟩ := flintPolyCtx_unpack (m := m) (fperm% hm)
+  rcases sep_iff.mp (fperm% hctx : (FmpzPolyAt st a A ⋆ _) m) with
     ⟨ma, mra, hua, hda, hAat, hmra⟩
   obtain ⟨allocA, hAcap⟩ := fmpzPolyAt_to_atCap hAat
   obtain ⟨dA, hAdom⟩ := withDom_intro (sep_iff.mpr ⟨ma, mra, hua, hda, hAcap, hmra⟩)
-  rcases sep_iff.mp (by framecalc using hAdom : (FmpzPolyAt st b B ⋆ _) m) with
+  rcases sep_iff.mp (fperm% hAdom : (FmpzPolyAt st b B ⋆ _) m) with
     ⟨mb, mrb, hub, hdb, hBat, hmrb⟩
   obtain ⟨allocB, hBcap⟩ := fmpzPolyAt_to_atCap hBat
   obtain ⟨dB, hBdom⟩ := withDom_intro (sep_iff.mpr ⟨mb, mrb, hub, hdb, hBcap, hmrb⟩)
@@ -1312,25 +1202,26 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
        WithDom (FmpzPolyAtCap st' b B allocB) dB ⋆ R) m' → Q (res, ()) m' := by
     intro res st' m' hwf' hExt hres hm'
     have h1' := sep_mono (P' := FmpzPolyAt st' a A) (fun _ h => fmpzPolyAtCap_to_at h)
-      (withDom_elim (by framecalc using hm' : (WithDom (FmpzPolyAtCap st' a A allocA) dA ⋆ _) m'))
+      (withDom_elim (fperm% hm' : (WithDom (FmpzPolyAtCap st' a A allocA) dA ⋆ _) m'))
     have h2' := sep_mono (P' := FmpzPolyAt st' b B) (fun _ h => fmpzPolyAtCap_to_at h)
-      (withDom_elim (by framecalc using h1' : (WithDom (FmpzPolyAtCap st' b B allocB) dB ⋆ _) m'))
+      (withDom_elim (fperm% h1' : (WithDom (FmpzPolyAtCap st' b B allocB) dB ⋆ _) m'))
     exact hQ res st' ar m' hwf' hExt harWf (ArenaState.Extends.refl ar)
-      (ArenaState.Conserves.refl ar _) hres (by framecalc using h2')
+      (ArenaState.Conserves.refl ar _) hres (fperm% h2')
   obtain ⟨cA0, hsA0, _, hnormA, hlenA0, hAle0, hltA0, hdenA0, hldCA0, hldLA0, _, hallA0⟩ :=
-    fmpzPolyAtCap_reads (withDom_elim (by framecalc using hBdom :
+    fmpzPolyAtCap_reads (withDom_elim (fperm% hBdom :
       (WithDom (FmpzPolyAtCap st a A allocA) dA ⋆ _) m))
   obtain ⟨cB0, hsB0, _, hnormB, hlenB0, hBle0, hltB0, hdenB0, hldCB0, hldLB0, _, hallB0⟩ :=
-    fmpzPolyAtCap_reads (withDom_elim (by framecalc using hBdom :
+    fmpzPolyAtCap_reads (withDom_elim (fperm% hBdom :
       (WithDom (FmpzPolyAtCap st b B allocB) dB ⋆ _) m))
   have hANat : (BitVec.ofNat 64 A.length).toNat = A.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hBNat : (BitVec.ofNat 64 B.length).toNat = B.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (by framecalc using hBdom)
-  have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (by framecalc using hBdom)
+  have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (fperm% hBdom)
+  have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (fperm% hBdom)
   dsimp only [Func.wp, fmpz_poly_resultant, fmpz_poly_resultant_body]
-  wp_unfold; refine ⟨pool, hldPool, arena, hldAr, BitVec.ofNat 64 A.length, hldLA0, ?_⟩
+  fsteps_straight; refine wp_ld hldPool ?_; fsteps_straight; refine wp_ld hldAr ?_
+  fsteps_straight; refine wp_ld hldLA0 ?_; fsteps_straight
   fbranch hA0 hAnz
   · have hAeq : A = [] := List.eq_nil_of_length_eq_zero
       (by have := congrArg BitVec.toNat hA0; rwa [hANat] at this)
@@ -1339,7 +1230,7 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
       (Or.inr (by rw [hAeq, zPolyResultant_zero_left]; exact BigInt.Denotes.zero st)) hm
   · have hAne : A ≠ [] := fun h => hAnz (by rw [h]; rfl)
     have hApos : 1 ≤ A.length := by cases A with | nil => exact absurd rfl hAne | cons _ _ => simp
-    refine ⟨BitVec.ofNat 64 B.length, hldLB0, ?_⟩
+    fsteps_straight; refine wp_ld hldLB0 ?_; fsteps_straight
     fbranch hB0 hBnz
     · have hBeq : B = [] := List.eq_nil_of_length_eq_zero
         (by have := congrArg BitVec.toNat hB0; rwa [hBNat] at this)
@@ -1356,7 +1247,7 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
           hANat]; rfl
       refine wp_join0 (fun m0 => m0 = m ∧ (A.length ≠ 1 ∨ B.length ≠ 1)) ?_ ?_
       · rintro _ m0 ⟨hm0e, hNotBoth1⟩; subst m0; dsimp only [Blocks.get_here]
-        wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLA0, ?_⟩
+        fsteps_straight; refine wp_ld hldLA0 ?_; fsteps_straight
         fbranch hA1 hAge2
         · have hAL1 : A.length = 1 := by have := congrArg BitVec.toNat hA1; rwa [hANat] at this
           have hldA0 : loadVal m i64 (cA0 + 0#64 * 8#64) = some (hsA0[0]'(by omega)) := by
@@ -1370,24 +1261,20 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
               rw [hAeq1] at this; simpa using this
             have h1 := zPolyResultant_const_left ha0 hnormB hBne
             rwa [← hAeq1] at h1
-          refine ⟨cA0, hldCA0, hsA0[0]'(by omega), hldA0, BitVec.ofNat 64 B.length, hldLB0, ?_⟩
+          fsteps_straight; refine wp_ld hldCA0 ?_; fsteps_straight; refine wp_ld hldA0 ?_
+          fsteps_straight; refine wp_ld hldLB0 ?_; fsteps_straight
           refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
           refine ⟨st, A[0]'(by omega), _, hwf,
-            BigIntListDenotes.getElem hdenA0 0 (by omega) (by omega), by framecalc using hBdom, ?_⟩
-          dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1; wp_unfold
-          have hm1A := withDom_mono_pred (P' := FmpzPolyAtCap st1 a A allocA)
-            (fun _ h => FmpzPolyAtCap.mono hExt1 h)
-            (by framecalc using hm1 : (WithDom (FmpzPolyAtCap st a A allocA) dA ⋆ _) m1)
-          have hm1B := withDom_mono_pred (P' := FmpzPolyAtCap st1 b B allocB)
-            (fun _ h => FmpzPolyAtCap.mono hExt1 h)
-            (by framecalc using hm1A : (WithDom (FmpzPolyAtCap st b B allocB) dB ⋆ _) m1)
+            BigIntListDenotes.getElem hdenA0 0 (by omega) (by omega), fperm% hBdom, ?_⟩
+          dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1; fsteps_straight
+          fsep_apply! [res_wd_mono hExt1] at hm1
           have hctx1 := flintPolyCtx_repack (ctxPtr := ctx) (st := st1) (ar := ar) (m := m1)
-            (by framecalc using hm1B)
+            (fperm% hm1)
           rw [hBsub, ← hresA1] at hres
-          exact hFinish res st1 m1 hwf1 hExt1 hres (by framecalc using hctx1)
+          exact hFinish res st1 m1 hwf1 hExt1 hres (fperm% hctx1)
         · have hA2 : 2 ≤ A.length := by
             have : A.length ≠ 1 := fun h => hAge2 (by rw [h]; rfl); omega
-          refine ⟨BitVec.ofNat 64 B.length, hldLB0, ?_⟩
+          fsteps_straight; refine wp_ld hldLB0 ?_; fsteps_straight
           fbranch hB1 hBge2
           · have hBL1 : B.length = 1 := by have := congrArg BitVec.toNat hB1; rwa [hBNat] at this
             have hldB0 : loadVal m i64 (cB0 + 0#64 * 8#64) = some (hsB0[0]'(by omega)) := by
@@ -1401,131 +1288,109 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                 rw [hBeq1] at this; simpa using this
               have h1 := zPolyResultant_const_right hb0 hnormA hAne
               rwa [← hBeq1] at h1
-            refine ⟨cB0, hldCB0, hsB0[0]'(by omega), hldB0, BitVec.ofNat 64 A.length, hldLA0, ?_⟩
+            fsteps_straight; refine wp_ld hldCB0 ?_; fsteps_straight; refine wp_ld hldB0 ?_
+            fsteps_straight; refine wp_ld hldLA0 ?_; fsteps_straight
             refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
             refine ⟨st, B[0]'(by omega), _, hwf,
               BigIntListDenotes.getElem hdenB0 0 (by omega) (by omega),
-              by framecalc using hBdom, ?_⟩
-            dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1; wp_unfold
-            have hm1A := withDom_mono_pred (P' := FmpzPolyAtCap st1 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt1 h)
-              (by framecalc using hm1 : (WithDom (FmpzPolyAtCap st a A allocA) dA ⋆ _) m1)
-            have hm1B := withDom_mono_pred (P' := FmpzPolyAtCap st1 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt1 h)
-              (by framecalc using hm1A : (WithDom (FmpzPolyAtCap st b B allocB) dB ⋆ _) m1)
+              fperm% hBdom, ?_⟩
+            dsimp only; intro res st1 m1 hwf1 hExt1 hres hm1; fsteps_straight
+            fsep_apply! [res_wd_mono hExt1] at hm1
             have hctx1 := flintPolyCtx_repack (ctxPtr := ctx) (st := st1) (ar := ar) (m := m1)
-              (by framecalc using hm1B)
+              (fperm% hm1)
             rw [hAsub, ← hresB1] at hres
-            exact hFinish res st1 m1 hwf1 hExt1 hres (by framecalc using hctx1)
+            exact hFinish res st1 m1 hwf1 hExt1 hres (fperm% hctx1)
           · have hB2 : 2 ≤ B.length := by
               have : B.length ≠ 1 := fun h => hBge2 (by rw [h]; rfl); omega
             have hcaPos : 0 < zPolyContent A := zPolyContent_pos (by rwa [← hnormA])
             have hcbPos : 0 < zPolyContent B := zPolyContent_pos (by rwa [← hnormB])
             refine wp_call_spec hCont ?_; dsimp only [vals, Arg.val]
-            refine ⟨st, A, allocA, dA, _, hwf, by framecalc using hBdom, ?_⟩
+            refine ⟨st, A, allocA, dA, _, hwf, fperm% hBdom, ?_⟩
             dsimp only; intro ca st1 m1 hwf1 hExt1 hcaRes hm1
-            have hm1B := withDom_mono_pred (P' := FmpzPolyAtCap st1 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt1 h)
-              (by framecalc using hm1 : (WithDom (FmpzPolyAtCap st b B allocB) dB ⋆ _) m1)
+            fsep_apply [res_wd_mono (p := b) hExt1] at hm1
             refine wp_call_spec hCont ?_; dsimp only [vals, Arg.val]
-            refine ⟨st1, B, allocB, dB, _, hwf1, by framecalc using hm1B, ?_⟩
+            refine ⟨st1, B, allocB, dB, _, hwf1, fperm% hm1, ?_⟩
             dsimp only; intro cb st2 m2 hwf2 hExt12 hcbRes hm2
             have hExt02 := PoolState.Extends.trans hExt1 hExt12
-            have hm2A := withDom_mono_pred (P' := FmpzPolyAtCap st2 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt12 h)
-              (by framecalc using hm2 : (WithDom (FmpzPolyAtCap st1 a A allocA) dA ⋆ _) m2)
+            fsep_apply [res_wd_mono (p := a) hExt12] at hm2
             fbranch hca0 hcaNz
             · have hctx2 := flintPolyCtx_repack (ctxPtr := ctx) (st := st2) (ar := ar) (m := m2)
-                (by framecalc using hm2A)
-              exact hFinish 0#64 st2 m2 hwf2 hExt02 (Or.inl rfl) (by framecalc using hctx2)
+                (fperm% hm2)
+              exact hFinish 0#64 st2 m2 hwf2 hExt02 (Or.inl rfl) (fperm% hctx2)
             fbranch hcb0 hcbNz
             · have hctx2 := flintPolyCtx_repack (ctxPtr := ctx) (st := st2) (ar := ar) (m := m2)
-                (by framecalc using hm2A)
-              exact hFinish 0#64 st2 m2 hwf2 hExt02 (Or.inl rfl) (by framecalc using hctx2)
+                (fperm% hm2)
+              exact hFinish 0#64 st2 m2 hwf2 hExt02 (Or.inl rfl) (fperm% hctx2)
             have hcaDen : BigInt.Denotes st2 ca (zPolyContent A : Int) :=
               BigInt.Denotes.mono hExt12 (hcaRes.resolve_left hcaNz)
             have hcbDen : BigInt.Denotes st2 cb (zPolyContent B : Int) := hcbRes.resolve_left hcbNz
             obtain ⟨_, _, _, _, _, _, _, _, _, hldLB2, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-              (by framecalc using hm2A : (WithDom (FmpzPolyAtCap st2 b B allocB) dB ⋆ _) m2))
-            refine ⟨BitVec.ofNat 64 B.length, hldLB2, ?_⟩
+              (fperm% hm2 : (WithDom (FmpzPolyAtCap st2 b B allocB) dB ⋆ _) m2))
+            fsteps_straight; refine wp_ld hldLB2 ?_; fsteps_straight
             refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-            refine ⟨st2, (zPolyContent A : Int), _, hwf2, hcaDen, by framecalc using hm2A, ?_⟩
+            refine ⟨st2, (zPolyContent A : Int), _, hwf2, hcaDen, fperm% hm2, ?_⟩
             dsimp only; intro t1 st3 m3 hwf3 hExt23 ht1Res hm3
             have hExt03 := PoolState.Extends.trans hExt02 hExt23
-            have hm3A := withDom_mono_pred (P' := FmpzPolyAtCap st3 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt23 h)
-              (by framecalc using hm3 : (WithDom (FmpzPolyAtCap st2 a A allocA) dA ⋆ _) m3)
-            have hm3B := withDom_mono_pred (P' := FmpzPolyAtCap st3 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt23 h)
-              (by framecalc using hm3A : (WithDom (FmpzPolyAtCap st2 b B allocB) dB ⋆ _) m3)
+            fsep_apply! [res_wd_mono hExt23] at hm3
             obtain ⟨_, _, _, _, _, _, _, _, _, hldLA3, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-              (by framecalc using hm3B : (WithDom (FmpzPolyAtCap st3 a A allocA) dA ⋆ _) m3))
-            wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLA3, ?_⟩
+              (fperm% hm3 : (WithDom (FmpzPolyAtCap st3 a A allocA) dA ⋆ _) m3))
+            fsteps_straight; refine wp_ld hldLA3 ?_; fsteps_straight
             refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
             refine ⟨st3, (zPolyContent B : Int), _, hwf3, BigInt.Denotes.mono hExt23 hcbDen,
-              by framecalc using hm3B, ?_⟩
+              fperm% hm3, ?_⟩
             dsimp only; intro t2 st4 m4 hwf4 hExt34 ht2Res hm4
             have hExt04 := PoolState.Extends.trans hExt03 hExt34
-            have hm4A := withDom_mono_pred (P' := FmpzPolyAtCap st4 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt34 h)
-              (by framecalc using hm4 : (WithDom (FmpzPolyAtCap st3 a A allocA) dA ⋆ _) m4)
-            have hm4B := withDom_mono_pred (P' := FmpzPolyAtCap st4 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt34 h)
-              (by framecalc using hm4A : (WithDom (FmpzPolyAtCap st3 b B allocB) dB ⋆ _) m4)
+            fsep_apply! [res_wd_mono hExt34] at hm4
             fbranch ht10 ht1Nz
             · have hctx4 := flintPolyCtx_repack (ctxPtr := ctx) (st := st4) (ar := ar) (m := m4)
-                (by framecalc using hm4B)
-              exact hFinish 0#64 st4 m4 hwf4 hExt04 (Or.inl rfl) (by framecalc using hctx4)
+                (fperm% hm4)
+              exact hFinish 0#64 st4 m4 hwf4 hExt04 (Or.inl rfl) (fperm% hctx4)
             fbranch ht20 ht2Nz
             · have hctx4 := flintPolyCtx_repack (ctxPtr := ctx) (st := st4) (ar := ar) (m := m4)
-                (by framecalc using hm4B)
-              exact hFinish 0#64 st4 m4 hwf4 hExt04 (Or.inl rfl) (by framecalc using hctx4)
+                (fperm% hm4)
+              exact hFinish 0#64 st4 m4 hwf4 hExt04 (Or.inl rfl) (fperm% hctx4)
             have ht1Den : BigInt.Denotes st4 t1
                 (polyIntPow (zPolyContent A : Int) (B.length - 1)) := by
-              have := ht1Res.resolve_left ht1Nz; dsimp only [lift2] at this
+              have := ht1Res.resolve_left ht1Nz
               rw [hBsub] at this; exact BigInt.Denotes.mono hExt34 this
             have ht2Den : BigInt.Denotes st4 t2
                 (polyIntPow (zPolyContent B : Int) (A.length - 1)) := by
               have := ht2Res.resolve_left ht2Nz; rwa [hAsub] at this
             refine wp_call_spec hMulOom ?_; dsimp only [vals, Arg.val]
-            refine ⟨st4, _, _, _, hwf4, ht1Den, ht2Den, by framecalc using hm4B, ?_⟩
+            refine ⟨st4, _, _, _, hwf4, ht1Den, ht2Den, fperm% hm4, ?_⟩
             dsimp only; intro tH st5 m5 hwf5 hExt45 htRes hm5
             have hExt05 := PoolState.Extends.trans hExt04 hExt45
             have hExt25 := PoolState.Extends.trans hExt23 (PoolState.Extends.trans hExt34 hExt45)
-            have hm5A := withDom_mono_pred (P' := FmpzPolyAtCap st5 a A allocA)
-              (fun _ h => FmpzPolyAtCap.mono hExt45 h)
-              (by framecalc using hm5 : (WithDom (FmpzPolyAtCap st4 a A allocA) dA ⋆ _) m5)
-            have hm5B := withDom_mono_pred (P' := FmpzPolyAtCap st5 b B allocB)
-              (fun _ h => FmpzPolyAtCap.mono hExt45 h)
-              (by framecalc using hm5A : (WithDom (FmpzPolyAtCap st4 b B allocB) dB ⋆ _) m5)
+            fsep_apply! [res_wd_mono hExt45] at hm5
             fbranch htH0 htHNz
             · have hctx5 := flintPolyCtx_repack (ctxPtr := ctx) (st := st5) (ar := ar) (m := m5)
-                (by framecalc using hm5B)
-              exact hFinish 0#64 st5 m5 hwf5 hExt05 (Or.inl rfl) (by framecalc using hctx5)
+                (fperm% hm5)
+              exact hFinish 0#64 st5 m5 hwf5 hExt05 (Or.inl rfl) (fperm% hctx5)
             let tZ := polyIntPow (zPolyContent A : Int) (B.length - 1) *
               polyIntPow (zPolyContent B : Int) (A.length - 1)
             have htDen : BigInt.Denotes st5 tH tZ := htRes.resolve_left htHNz
             let maxN := max A.length B.length
             obtain ⟨_, _, _, _, _, _, _, _, _, hldLA5, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-              (by framecalc using hm5B : (WithDom (FmpzPolyAtCap st5 a A allocA) dA ⋆ _) m5))
+              (fperm% hm5 : (WithDom (FmpzPolyAtCap st5 a A allocA) dA ⋆ _) m5))
             obtain ⟨_, _, _, _, _, _, _, _, _, hldLB5, _, _⟩ := fmpzPolyAtCap_reads (withDom_elim
-              (by framecalc using hm5B : (WithDom (FmpzPolyAtCap st5 b B allocB) dB ⋆ _) m5))
+              (fperm% hm5 : (WithDom (FmpzPolyAtCap st5 b B allocB) dB ⋆ _) m5))
             refine wp_join_vars1 (t1 := i64)
               (fun maxBv mM => maxBv = BitVec.ofNat 64 maxN ∧ mM = m5) ?_ ?_
             · rintro _ maxBv mM ⟨hmaxE, hmMe⟩; subst maxBv mM; dsimp only [Blocks.get_here]
               have hldTop5 : loadVal m5 i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) :=
-                loadVal_cell64 (by unfold FlintArenaAt at hm5B; framecalc using hm5B)
-              wp_unfold; refine ⟨BitVec.ofNat 64 ar.top, hldTop5, ?_⟩
+                loadVal_cell64 (fperm% [FlintArenaAt] hm5)
+              fsteps_straight; refine wp_ld hldTop5 ?_; fsteps_straight
               refine alloc7_poly_scratch_wp (maxN := maxN) hAlloc harWf (by omega) (by omega)
-                (by framecalc using hm5B) (fun mF hmF => by
+                (fperm% hm5) (fun mF hmF => by
                   have hctxF := flintPolyCtx_repack (ctxPtr := ctx) (st := st5) (ar := ar) (m := mF)
-                    (by framecalc using hmF)
-                  exact hFinish 0#64 st5 mF hwf5 hExt05 (Or.inl rfl) (by framecalc using hctxF))
+                    (fperm% hmF)
+                  exact hFinish 0#64 st5 mF hwf5 hExt05 (Or.inl rfl) (fperm% hctxF))
                 ?_
               intro uP vP rP ubP vbP rbP remP arF m7 dU dV dR hremNe hInvF hm7
               obtain ⟨mInit, hmInitE, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8, hs9, hmInit⟩ :=
-                init3_poly_hdrs_m (maxN := maxN) (m0 := m7) (by omega) (by framecalc using hm7)
-              rcases sep_iff.mp (by framecalc using hmInit : (region remP 8 ⋆ _) mInit) with
+                init3_poly_hdrs_m (uP := uP) (vP := vP) (rP := rP) (ubP := ubP) (vbP := vbP)
+                  (rbP := rbP) (maxN := maxN) (m0 := m7) (by omega) (fperm% hm7)
+              rcases sep_iff.mp (fperm% hmInit : (region remP 8 ⋆ _) mInit) with
                 ⟨mr1, mr2, hur, hdr, hreg, hmr2⟩
               obtain ⟨remV0, hcellRem⟩ := region_to_cell64 hreg
               have hmInitC : (FlintPolyCtxPtrs ctx pool arena st5 arF ⋆
@@ -1535,9 +1400,13 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                   WithDom (FmpzPolyAtCap st5 b B allocB) dB ⋆ R) mInit := by
                 have hc := sep_iff.mpr ⟨mr1, mr2, hur, hdr, hcellRem, hmr2⟩
                 have hP := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool)
-                  (arenaPtr := arena) (st := st5) (ar := arF) (m := mInit) (by framecalc using hc)
-                framecalc using hP
-              wp_unfold; refine ⟨hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8, hs9, ?_⟩
+                  (arenaPtr := arena) (st := st5) (ar := arF) (m := mInit) (fperm% hc)
+                fperm hP
+              fsteps_straight; refine wp_st hs1 ?_; fsteps_straight; refine wp_st_imm hs2 ?_
+              fsteps_straight; refine wp_st hs3 ?_; fsteps_straight; refine wp_st hs4 ?_
+              fsteps_straight; refine wp_st_imm hs5 ?_; fsteps_straight; refine wp_st hs6 ?_
+              fsteps_straight; refine wp_st hs7 ?_; fsteps_straight; refine wp_st_imm hs8 ?_
+              fsteps_straight; refine wp_st hs9 ?_; fsteps_straight
               rw [← hmInitE]
               refine wp_join_vars1 (t1 := i64) (fun negSign0 mUV =>
                 ∃ (stUV : PoolState) (U0 V0 : FmpzPoly),
@@ -1556,9 +1425,9 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                   hV0norm, hV02, hV0U0, hU0max, hResInit, hmUV⟩
                 dsimp only [Blocks.get_here]
                 have hldLT : loadVal mUV i64 (arena + 8#64) = some (BitVec.ofNat 64 arF.top) := by
-                  have hcp := flintPolyCtxPtrs_unpack (m := mUV) (by framecalc using hmUV)
-                  unfold FlintArenaAt at hcp; exact loadVal_cell64 (by framecalc using hcp)
-                wp_unfold; refine ⟨BitVec.ofNat 64 arF.top, hldLT, ?_⟩
+                  have hcp := flintPolyCtxPtrs_unpack (m := mUV) (fperm% hmUV)
+                  unfold FlintArenaAt at hcp; exact loadVal_cell64 (fperm% hcp)
+                fsteps_straight; refine wp_ld hldLT ?_; fsteps_straight
                 exact res_prs_loop_wp hPow hMulOom hSdiv hPrem hSet hDivOom hNegOom hwfUV hremNe
                   hInvF hns01 hU0norm hV0norm hV02 hV0U0 hU0max (by omega)
                   (BigInt.Denotes.mono hExt5UV htDen) hResInit hmUV
@@ -1566,13 +1435,13 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                     hFinish ret stF mF hwfF (PoolState.Extends.trans hExt0UV hExtUF) hret hmF)
               · intro jUV hjUV
                 obtain ⟨_, _, _, _, _, _, _, _, _, hldLAi, _, _⟩ := fmpzPolyAtCap_reads
-                  (withDom_elim (by framecalc using hmInitC :
+                  (withDom_elim (fperm% hmInitC :
                     (WithDom (FmpzPolyAtCap st5 a A allocA) dA ⋆ _) mInit))
                 obtain ⟨_, _, _, _, _, _, _, _, _, hldLBi, _, _⟩ := fmpzPolyAtCap_reads
-                  (withDom_elim (by framecalc using hmInitC :
+                  (withDom_elim (fperm% hmInitC :
                     (WithDom (FmpzPolyAtCap st5 b B allocB) dB ⋆ _) mInit))
-                wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLAi,
-                  BitVec.ofNat 64 B.length, hldLBi, ?_⟩
+                fsteps_straight; refine wp_ld hldLAi ?_; fsteps_straight
+                refine wp_ld hldLBi ?_; fsteps_straight
                 fbranch hgeAB hltAB
                 · rw [hANat, hBNat] at hgeAB
                   refine res_div_pair_wp hSdiv hwf5 hInvF (by omega) (by omega) (by omega)
@@ -1580,8 +1449,8 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                     (BigInt.Denotes.mono hExt25 hcbDen) hmInitC
                     (fun stF mF hwfF hExt5F hmF => hFinish 0#64 stF mF hwfF
                       (PoolState.Extends.trans hExt05 hExt5F) (Or.inl rfl)
-                      (by have hAt := flintPolyCtxPtrs_to_at (m := mF) (by framecalc using hmF)
-                          framecalc using hAt))
+                      (by have hAt := flintPolyCtxPtrs_to_at (m := mF) (fperm% hmF)
+                          fperm hAt))
                     ?_
                   intro stF U0 V0 mF hwfF hExt5F hU0n hV0n hScA hScB hmF
                   have hU0len := zPolyScale_len_eq (by omega) hU0n hAne hScA
@@ -1597,11 +1466,11 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                     refine res_div_pair_wp (P1 := B) (P2 := A) (maxN := maxN)
                       hSdiv hwf5 hInvF (by omega) (by omega) (by omega)
                       (by omega) (BigInt.Denotes.mono hExt25 hcbDen)
-                      (BigInt.Denotes.mono hExt25 hcaDen) (by framecalc using hmInitC)
+                      (BigInt.Denotes.mono hExt25 hcaDen) (fperm% hmInitC)
                       (fun stF mF hwfF hExt5F hmF => hFinish 0#64 stF mF hwfF
                         (PoolState.Extends.trans hExt05 hExt5F) (Or.inl rfl)
-                        (by have hAt := flintPolyCtxPtrs_to_at (m := mF) (by framecalc using hmF)
-                            framecalc using hAt))
+                        (by have hAt := flintPolyCtxPtrs_to_at (m := mF) (fperm% hmF)
+                            fperm hAt))
                       ?_
                     intro stF U0 V0 mF hwfF hExt5F hU0n hV0n hScB hScA hmF
                     have hU0len := zPolyScale_len_eq (by omega) hU0n hBne hScB
@@ -1611,7 +1480,7 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                     have hns01 : nsSw = 0#64 ∨ nsSw = 1#64 := by dsimp [nsSw]; split <;> simp
                     exact hjUV nsSw mF ⟨stF, U0, V0, hwfF, PoolState.Extends.trans hExt05 hExt5F,
                       hExt5F, hns01, hU0n, hV0n, by omega, by omega, by omega, hRel0,
-                      by framecalc using hmF⟩
+                      fperm% hmF⟩
                   · intro jSw hjSw
                     have hbitA : ((BitVec.ofNat 64 A.length - 1) &&& 1).toNat =
                         (A.length - 1) % 2 := by
@@ -1621,13 +1490,13 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                         (B.length - 1) % 2 := by
                       rw [BitVec.toNat_and, hBsub, show (1 : BitVec 64).toNat = 1 from rfl,
                         Nat.and_one_is_mod]
-                    wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLAi, ?_⟩
+                    fsteps_straight; refine wp_ld hldLAi ?_; fsteps_straight
                     fbranch hAodd hAeven
                     · have hoA : (A.length - 1) % 2 = 1 := by
                         have : (A.length - 1) % 2 ≠ 0 := fun h => hAodd (BitVec.eq_of_toNat_eq
                           (by rw [hbitA, show (0 : BitVec 64).toNat = 0 from rfl]; exact h))
                         omega
-                      refine ⟨BitVec.ofNat 64 B.length, hldLBi, ?_⟩
+                      fsteps_straight; refine wp_ld hldLBi ?_; fsteps_straight
                       fbranch hBodd hBeven
                       · have hoB : (B.length - 1) % 2 = 1 := by
                           have : (B.length - 1) % 2 ≠ 0 := fun h => hBodd (BitVec.eq_of_toNat_eq
@@ -1643,20 +1512,20 @@ theorem fmpz_poly_resultant_wp (Γ : Env)
                         rwa [hbitA, show (0 : BitVec 64).toNat = 0 from rfl] at this
                       exact hjSw 0#64 mInit ⟨by simp [nsSw, heA], rfl⟩
             · intro jMax hjMax
-              wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLA5,
-                BitVec.ofNat 64 B.length, hldLB5, ?_⟩
+              fsteps_straight; refine wp_ld hldLA5 ?_; fsteps_straight
+              refine wp_ld hldLB5 ?_; fsteps_straight
               fbranch hgt hle
               · rw [hANat, hBNat] at hgt
-                exact ⟨BitVec.ofNat 64 A.length, hldLA5,
-                  hjMax (BitVec.ofNat 64 A.length) m5 ⟨by congr 1; omega, rfl⟩⟩
+                fsteps_straight; refine wp_ld hldLA5 ?_; fsteps_straight
+                exact hjMax (BitVec.ofNat 64 A.length) m5 ⟨by congr 1; omega, rfl⟩
               · rw [hANat, hBNat] at hle
-                exact ⟨BitVec.ofNat 64 B.length, hldLB5,
-                  hjMax (BitVec.ofNat 64 B.length) m5 ⟨by congr 1; omega, rfl⟩⟩
+                fsteps_straight; refine wp_ld hldLB5 ?_; fsteps_straight
+                exact hjMax (BitVec.ofNat 64 B.length) m5 ⟨by congr 1; omega, rfl⟩
       · intro jNB1 hjNB1
-        wp_unfold; refine ⟨BitVec.ofNat 64 A.length, hldLA0, ?_⟩
+        fsteps_straight; refine wp_ld hldLA0 ?_; fsteps_straight
         fbranch hA1 hAn1
         · have hAL1 : A.length = 1 := by have := congrArg BitVec.toNat hA1; rwa [hANat] at this
-          refine ⟨BitVec.ofNat 64 B.length, hldLB0, ?_⟩
+          fsteps_straight; refine wp_ld hldLB0 ?_; fsteps_straight
           fbranch hB1 hBn1
           · have hBL1 : B.length = 1 := by have := congrArg BitVec.toNat hB1; rwa [hBNat] at this
             have hres1 : zPolyResultant A B = 1 := by
