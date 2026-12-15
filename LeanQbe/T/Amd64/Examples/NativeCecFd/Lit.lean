@@ -7,73 +7,17 @@ module
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort0
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort1
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort2
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort3
+import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc0
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc1
 import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc2
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc3
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc4
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc5
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc6
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc7
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc8
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc9
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc10
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc11
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc12
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc13
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc14
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc15
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc16
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc17
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc18
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc19
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc20
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc21
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc22
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc23
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc24
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc25
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc26
-import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc27
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort0
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort1
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort2
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort3
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Sort
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc0
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc1
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc2
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc3
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc4
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc5
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc6
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc7
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc8
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc9
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc10
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc11
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc12
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc13
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc14
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc15
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc16
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc17
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc18
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc19
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc20
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc21
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc22
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc23
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc24
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc25
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc26
-meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc27
 
 /-!
 # Pass-2 Literal Assembly for X64 `NativeCecFd` (`56` Shards)
