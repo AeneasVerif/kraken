@@ -86,7 +86,7 @@ abbrev QType.unit : QType := .bits 0
 abbrev QType.bool : QType := .bits 1
 
 mutual
-  /-- Structural boolean equality on `QType` (structural recursion, zero `_unsafe_rec`). -/
+  /-- Structural boolean equality on `QType`. -/
   def QType.beq : QType → QType → Bool
     | .bits n1, .bits n2 => n1 == n2
     | .pair a1 b1, .pair a2 b2 => QType.beq a1 a2 && QType.beq b1 b2
@@ -96,7 +96,7 @@ mutual
     | _, _ => false
   termination_by structural t1 => t1
 
-  /-- Structural boolean equality on `QStruct` (structural recursion, zero `_unsafe_rec`). -/
+  /-- Structural boolean equality on `QStruct`. -/
   def QType.beqStruct : QStruct → QStruct → Bool
     | [], [] => true
     | (n1, t1) :: r1, (n2, t2) :: r2 => (n1 == n2) && QType.beq t1 t2 && QType.beqStruct r1 r2
@@ -531,6 +531,26 @@ def QResetArray.matchesState {t : QType} {n : Nat} (elems : QResetArray t n) :
     QVec t.interp n → Prop :=
   QResetTree.matchesState (.array elems)
 
+mutual
+  /-- Canonical concrete initial state satisfying `r` (fills `undef` with `QType.default`). -/
+  def QResetTree.defaultState : {t : QType} → QResetTree t → t.interp
+    | _, .det val => val
+    | _, .undef t => t.default
+    | _, .pair ra rb => (ra.defaultState, rb.defaultState)
+    | _, .struct _ rfs => QResetFields.defaultState rfs
+    | _, .array elems => QResetArray.defaultState elems
+
+  /-- Canonical concrete initial state for struct fields. -/
+  def QResetFields.defaultState : {fs : QStruct} → QResetFields fs → QType.interpStruct fs
+    | [], .nil => ()
+    | (_, _) :: _, .cons hd tl => (hd.defaultState, QResetFields.defaultState tl)
+
+  /-- Canonical concrete initial state for arrays. -/
+  def QResetArray.defaultState {t : QType} : {n : Nat} → QResetArray t n → QVec t.interp n
+    | 0, .nil => .nil
+    | _ + 1, .cons rh rt => .cons rh.defaultState (QResetArray.defaultState rt)
+end
+
 /-- Splice a child `QFns` telescope as a local `letFn` into a parent `QFns` telescope
 without duplicating or unfolding the child body. -/
 def bindQFns {var : QType → Type} {fn : QType → QType → Type} {fa fb a b : QType}
@@ -779,30 +799,6 @@ private def qresetArrayOfQVecAux {t : QType} {n : Nat} (v : QVec (QResetTree t) 
 /-- Convert a `QVec` of element reset trees into a `QResetArray`. -/
 def QResetArray.ofQVec {t : QType} {n : Nat} (v : QVec (QResetTree t) n) : QResetArray t n :=
   qresetArrayOfQVecAux v
-
-mutual
-  private def qresetTreeDefaultAux : {t : QType} → QResetTree t → t.interp
-    | _, .det val => val
-    | _, .undef t => t.default
-    | _, .pair ra rb => (qresetTreeDefaultAux ra, qresetTreeDefaultAux rb)
-    | _, .struct _ rfs => qresetFieldsDefaultAux rfs
-    | _, .array elems => qresetArrayDefaultAux elems
-  private def qresetFieldsDefaultAux : {fs : QStruct} → QResetFields fs → QType.interpStruct fs
-    | _, .nil => ()
-    | _, .cons hd tl => (qresetTreeDefaultAux hd, qresetFieldsDefaultAux tl)
-  private def qresetArrayDefaultAux {t : QType} : {n : Nat} → QResetArray t n → QVec t.interp n
-    | _, .nil => .nil
-    | _, .cons rh rt => .cons (qresetTreeDefaultAux rh) (qresetArrayDefaultAux rt)
-end
-
-/-- Canonical concrete initial state satisfying `r` (fills `undef` with `QType.default`). -/
-def QResetTree.defaultState {t : QType} (r : QResetTree t) : t.interp := qresetTreeDefaultAux r
-/-- Canonical concrete initial state for struct fields. -/
-def QResetFields.defaultState {fs : QStruct} (rfs : QResetFields fs) : QType.interpStruct fs :=
-  qresetFieldsDefaultAux rfs
-/-- Canonical concrete initial state for arrays. -/
-def QResetArray.defaultState {t : QType} {n : Nat} (elems : QResetArray t n) : QVec t.interp n :=
-  qresetArrayDefaultAux elems
 
 theorem QResetTree.defaultState_matches {t : QType} (r : QResetTree t) :
     r.matchesState r.defaultState :=
