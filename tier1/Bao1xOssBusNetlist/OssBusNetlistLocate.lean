@@ -36,12 +36,21 @@ public section
 /-- Environment variable pointing to the external directory of Yosys `0.65` `*_gl.v` netlists. -/
 def ossBusNetlistEnvVar : String := "BAOCHIP_OSS_BUS_NETLIST_DIR"
 
-/-- The four Path 1 BIO-channel gate-level netlist pins verified by `OssBusLiveChanCec`. -/
+/-- All 12 Path 1 BIO-channel gate-level netlist pins (`ahb2apb`, `axil_cdc`, `axi2ahb`, plus
+all 9 per-port `oss_bio_chan*` slices across `0x124000..0x12C000`). -/
 def ossChannelSynthPins : List OssSynthPin :=
   [ ahb2ApbSynthPin
   , axilCdcSynthPin
   , axi2AhbSynthPin
-  , ossBioChanSynthPin ]
+  , ossBioChanSynthPin
+  , ossBioChanImem0SynthPin
+  , ossBioChanImem1SynthPin
+  , ossBioChanImem2SynthPin
+  , ossBioChanImem3SynthPin
+  , ossBioChanFifo0SynthPin
+  , ossBioChanFifo1SynthPin
+  , ossBioChanFifo2SynthPin
+  , ossBioChanFifo3SynthPin ]
 
 /-- Read `BAOCHIP_OSS_BUS_NETLIST_DIR` from the environment (`none` if unset or empty). -/
 def ossBusExternalDir : IO (Option System.FilePath) := do

@@ -414,6 +414,7 @@ name = "Bao1xOssBusZeroGapCore"
 roots = [
   "Bao1xOssBusNetlist.OssBusChanCommon",
   "Bao1xOssBusNetlist.OssBusWordPkgsChan",
+  "Bao1xOssBusNetlist.OssBusWordPkgsChanPorts",
   "Bao1xOssBusNetlist.OssBusWordPkgsPx1x9",
   "Bao1xOssBusNetlist.OssBusWordPkgsPx2x9",
   "Bao1xOssBusNetlist.OssBusWordPkgsPx2x15",
@@ -431,6 +432,14 @@ roots = [
   "Bao1xOssBusNetlist.OssBusLiveBioChanCec",
   "Bao1xOssBusNetlist.OssBusLiveChanCec",
 ]
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveBioChanImemCec"
+roots = ["Bao1xOssBusNetlist.OssBusLiveBioChanImemCec"]
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveBioChanFifoCec"
+roots = ["Bao1xOssBusNetlist.OssBusLiveBioChanFifoCec"]
 
 [[lean_lib]]
 name = "Bao1xOssBusLiveDaricCec"

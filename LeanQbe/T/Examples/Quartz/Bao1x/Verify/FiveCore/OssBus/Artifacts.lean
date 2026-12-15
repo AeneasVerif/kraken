@@ -143,6 +143,70 @@ structure OssSynthPin where
   , flopCount    := 2607
   , clockDomains := ["sys_clk", "p_clk"] }
 
+@[expose] def ossBioChanImem0SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_imem0_gl.v"
+  , topModule    := "oss_bio_chan_imem0"
+  , byteSize     := 1138210
+  , sha256Hex    := "9b46f6cc1c3240fc7ec64a96d05b5c83aec3d082e1b6297e6f769c8b523e7385"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanImem1SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_imem1_gl.v"
+  , topModule    := "oss_bio_chan_imem1"
+  , byteSize     := 1136885
+  , sha256Hex    := "2f1d43e1719f47ade35b4f16e3c7607577fcf75a5ee7631217ddbcb07be3499c"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanImem2SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_imem2_gl.v"
+  , topModule    := "oss_bio_chan_imem2"
+  , byteSize     := 1137342
+  , sha256Hex    := "af6ee65eb1251070f641da22c7f0596c23825eb8dc52cc96a41f4f3731fe7183"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanImem3SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_imem3_gl.v"
+  , topModule    := "oss_bio_chan_imem3"
+  , byteSize     := 1136909
+  , sha256Hex    := "6243806acd0b58468d5e84c9aa3e9800a924481d7633a5e210bd1478bc8fa034"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanFifo0SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_fifo0_gl.v"
+  , topModule    := "oss_bio_chan_fifo0"
+  , byteSize     := 1136971
+  , sha256Hex    := "f4ae2701f2972b25d5aa6cd44287383a0ed996b8000ced7597e33ab2af66fb00"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanFifo1SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_fifo1_gl.v"
+  , topModule    := "oss_bio_chan_fifo1"
+  , byteSize     := 1136461
+  , sha256Hex    := "8b8c8c107d7812f6632b6f44df90578d2672da0a34ccbc89cbbefb52357a2995"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanFifo2SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_fifo2_gl.v"
+  , topModule    := "oss_bio_chan_fifo2"
+  , byteSize     := 1136834
+  , sha256Hex    := "4cca2823d37f25b8afca9cef20c7fea0fa443f6053f6b3b6ec04d2861f071906"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
+@[expose] def ossBioChanFifo3SynthPin : OssSynthPin :=
+  { fileName     := "oss_bio_chan_fifo3_gl.v"
+  , topModule    := "oss_bio_chan_fifo3"
+  , byteSize     := 1136079
+  , sha256Hex    := "5492af93a0233818927d53a2512c59fd37d640a98be795a170449a2d509c4ebc"
+  , flopCount    := 2607
+  , clockDomains := ["sys_clk", "p_clk"] }
+
 @[expose] def ossPxbar1x9BioSynthPin : OssSynthPin :=
   { fileName     := "oss_pxbar_1x9_bio_gl.v"
   , topModule    := "oss_pxbar_1x9_bio"
@@ -207,12 +271,21 @@ structure OssSynthPin where
   , flopCount    := 91
   , clockDomains := ["HCLK"] }
 
-/-- Complete list of all 12 Yosys-0.65-synthesized OSS BIO bus gate-level netlist pins. -/
+/-- Complete list of all 20 Yosys-0.65-synthesized OSS BIO bus gate-level netlist pins
+(19 individual/subsystem netlists across all 9 BIO ports + 20th flat `25,397`-FF `1×9` bus). -/
 @[expose] def allOssSynthPins : List OssSynthPin :=
   [ ahb2ApbSynthPin
   , axilCdcSynthPin
   , axi2AhbSynthPin
   , ossBioChanSynthPin
+  , ossBioChanImem0SynthPin
+  , ossBioChanImem1SynthPin
+  , ossBioChanImem2SynthPin
+  , ossBioChanImem3SynthPin
+  , ossBioChanFifo0SynthPin
+  , ossBioChanFifo1SynthPin
+  , ossBioChanFifo2SynthPin
+  , ossBioChanFifo3SynthPin
   , ossPxbar1x9BioSynthPin
   , ossPxbar2x9BioSynthPin
   , ossPxbar2x15FullSynthPin
@@ -344,7 +417,7 @@ structure OssBusQuirk where
 
 theorem allOssRepoPins_count : allOssRepoPins.length = 6 := rfl
 
-theorem allOssSynthPins_count : allOssSynthPins.length = 12 := rfl
+theorem allOssSynthPins_count : allOssSynthPins.length = 20 := rfl
 
 theorem allOssBusQuirks_count : allOssBusQuirks.length = 9 := rfl
 
