@@ -97,6 +97,24 @@ theorem synthesized_oss_path1_refines_ambaBus
         wCh emapCh.poMap hFlCh (encodePhysPiOfEmap emapCh.piMap wCh.nPi)
       let aPx0 := applyRMap pxRmap pxInvBit (Pxbar2x15State.qtype.pack px0.toQ)
       let aCh0 := applyRMap (fun i => i) (fun _ => false) (chProj ch0.toQ)
+      parseElabAigWire OssBusLivePxbar2x15Cec.Live.oss_pxbar_2x15_full_elab_sb.toList = some wPx ∧
+      parseElabToMiterMap OssBusLivePxbar2x15Cec.Live.oss_pxbar_2x15_full_emap_sb.toList =
+        some emapPx ∧
+      (∃ vPx : VerilogSpanWire,
+        parseVerilogSpanWire OssBusLivePxbar2x15Cec.Live.oss_pxbar_2x15_full_vsp_sb.toList =
+          some vPx ∧
+        ∀ (inp : Bits wPx.nPi) (st : Bits wPx.nFlop),
+          let ρ := encodeEnvRaw wPx.nPi wPx.nFlop inp st
+          ByteSpanNetlistSat OssBusLivePxbar2x15Cec.Live.oss_pxbar_2x15_full_bytes.toList wPx vPx
+            (fun id => wPx.toAig.evalLit ρ (wPx.netToLit.getD id 0))) ∧
+      parseElabAigWire OssBusLiveBioChanCec.Live.oss_bio_chan_elab_sb.toList = some wCh ∧
+      parseElabToMiterMap OssBusLiveBioChanCec.Live.oss_bio_chan_emap_sb.toList = some emapCh ∧
+      (∃ vCh : VerilogSpanWire,
+        parseVerilogSpanWire OssBusLiveBioChanCec.Live.oss_bio_chan_vsp_sb.toList = some vCh ∧
+        ∀ (inp : Bits wCh.nPi) (st : Bits wCh.nFlop),
+          let ρ := encodeEnvRaw wCh.nPi wCh.nFlop inp st
+          ByteSpanNetlistSat OssBusLiveBioChanCec.Live.oss_bio_chan_bytes.toList wCh vCh
+            (fun id => wCh.toAig.evalLit ρ (wCh.netToLit.getD id 0))) ∧
       Nonempty (BijectiveRMap Pxbar2x15State.qtype.size pxRmap) ∧
       -- Universal Path 1 WRITE transfer (`∀ data w pxInputs insPre insPost ...`)
       (∀ (data : BitVec 32) (w : Nat) (pxInputs : Nat → Pxbar2x15In)
@@ -157,9 +175,9 @@ theorem synthesized_oss_path1_refines_ambaBus
         (∃ o ∈ rPost.2, o.s.r.valid = 1#1 ∧ o.s.r.data = prdata ∧ o.s.r.resp = 0#2) ∧
         BioChanIdleInv rPost.1 ∧ BioChanDeadBitsInv rPost.1 ∧
         AmbaBusStep (b, bio) (.load addr 32 prdata true) (b', bio)) := by
-  obtain ⟨wPx, emapPx, hFlPx, _, _, hBijPx, hPxEq, hShaPx, _⟩ :=
+  obtain ⟨wPx, emapPx, hFlPx, hElabPx, hMapPx, hBijPx, hPxEq, hShaPx, hVspPx⟩ :=
     OssBusLivePxbar2x15Cec.Live.oss_pxbar_2x15_full_zero_gap_verified
-  obtain ⟨wCh, emapCh, hFlCh, _, _, hChEq, hShaCh, _⟩ :=
+  obtain ⟨wCh, emapCh, hFlCh, hElabCh, hMapCh, hChEq, hShaCh, hVspCh⟩ :=
     OssBusLiveBioChanCec.Live.oss_bio_chan_zero_gap_verified
   have hChDeadQ : BioChanDeadBitsInv (BioChanState.ofQ ch0.toQ) := by
     rw [BioChanState.ofQ_toQ]; exact hChDead
@@ -172,7 +190,8 @@ theorem synthesized_oss_path1_refines_ambaBus
     (applyRMap (fun i => i) (fun _ => false)
       (rmProjSt (packedProjFn OssBusLiveBioChanCec.Live.oss_bio_chan_proj_bd) ch0.toQ))
     hChDeadQ rfl (fun _ _ => trivial) b bio
-  refine ⟨hShaPx, hShaCh, wPx, emapPx, hFlPx, wCh, emapCh, hFlCh, hBijPx, ?_, ?_⟩
+  refine ⟨hShaPx, hShaCh, wPx, emapPx, hFlPx, wCh, emapCh, hFlCh,
+    hElabPx, hMapPx, hVspPx, hElabCh, hMapCh, hVspCh, hBijPx, ?_, ?_⟩
   · intro data w pxInputs insPre insPost hPxS hChS hNoP bio' imL' rstA' bw b1 b2 hSem
     have h := hRef.1 data w pxInputs insPre insPost hPxS (fun _ _ => trivial) hChS hNoP
       bio' imL' rstA' hSem
@@ -216,6 +235,26 @@ theorem synthesized_oss_path2_refines_ambaBus
       let aSy0 := applyRMap syRmap syInvBit
         (OssAhbToAhbSyncState.qtype.pack ossAhbToAhbSyncResetState.toQ)
       let aAp0 := applyRMap apRmap apInvBit (OssAhbToApbState.qtype.pack stApb0.toQ)
+      parseElabAigWire OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_elab_sb.toList = some wSy ∧
+      parseElabToMiterMap OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_emap_sb.toList =
+        some emapSy ∧
+      (∃ vSy : VerilogSpanWire,
+        parseVerilogSpanWire OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_vsp_sb.toList =
+          some vSy ∧
+        ∀ (inp : Bits wSy.nPi) (st : Bits wSy.nFlop),
+          let ρ := encodeEnvRaw wSy.nPi wSy.nFlop inp st
+          ByteSpanNetlistSat OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_bytes.toList wSy vSy
+            (fun id => wSy.toAig.evalLit ρ (wSy.netToLit.getD id 0))) ∧
+      parseElabAigWire OssBusLiveDaricCec.Live.oss_ahb_to_apb_bio_mux_elab_sb.toList = some wAp ∧
+      parseElabToMiterMap OssBusLiveDaricCec.Live.oss_ahb_to_apb_bio_mux_emap_sb.toList =
+        some emapAp ∧
+      (∃ vAp : VerilogSpanWire,
+        parseVerilogSpanWire OssBusLiveDaricCec.Live.oss_ahb_to_apb_bio_mux_vsp_sb.toList =
+          some vAp ∧
+        ∀ (inp : Bits wAp.nPi) (st : Bits wAp.nFlop),
+          let ρ := encodeEnvRaw wAp.nPi wAp.nFlop inp st
+          ByteSpanNetlistSat OssBusLiveDaricCec.Live.oss_ahb_to_apb_bio_mux_bytes.toList wAp vAp
+            (fun id => wAp.toAig.evalLit ρ (wAp.netToLit.getD id 0))) ∧
       Nonempty (BijectiveRMap OssAhbToAhbSyncState.qtype.size syRmap) ∧
       Nonempty (BijectiveRMap OssAhbToApbState.qtype.size apRmap) ∧
       -- Universal Path 2 WRITE transfer (`AmbaBusStep.store` + `commitOp`)
@@ -282,9 +321,9 @@ theorem synthesized_oss_path2_refines_ambaBus
           applyRMap apRmap apInvBit (OssAhbToApbState.qtype.pack
             (qOssAhbToApbBioMux.stateAt stApb0.toQ (fun k => (apbIn k).toQ) 4)) ∧
         AmbaBusStep (b, bio) (.load addr 32 prdata true) (b', bio)) := by
-  obtain ⟨wSy, emapSy, hFlSy, _, _, hBijSy, hSyEq, hShaSy, _⟩ :=
+  obtain ⟨wSy, emapSy, hFlSy, hElabSy, hMapSy, hBijSy, hSyEq, hShaSy, hVspSy⟩ :=
     OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_zero_gap_verified
-  obtain ⟨wAp, emapAp, hFlAp, _, _, hBijAp, hApEq, hShaAp, _⟩ :=
+  obtain ⟨wAp, emapAp, hFlAp, hElabAp, hMapAp, hBijAp, hApEq, hShaAp, hVspAp⟩ :=
     OssBusLiveDaricCec.Live.oss_ahb_to_apb_bio_mux_zero_gap_verified
   let syRmap := PackedPerm16k.permFn OssBusLiveDaricCec.Live.oss_ahb_to_ahb_sync_b1_perm_ok
   let syInvBit := fun i : Fin OssAhbToAhbSyncState.qtype.size => (0 : Nat).testBit i.val
@@ -296,7 +335,8 @@ theorem synthesized_oss_path2_refines_ambaBus
     trivial rfl
     hApEq stApb0 hApbIdle (applyRMap apRmap apInvBit (OssAhbToApbState.qtype.pack stApb0.toQ))
     trivial rfl b bio
-  refine ⟨hShaSy, hShaAp, wSy, emapSy, hFlSy, wAp, emapAp, hFlAp, hBijSy, hBijAp, ?_, ?_⟩
+  refine ⟨hShaSy, hShaAp, wSy, emapSy, hFlSy, wAp, emapAp, hFlAp,
+    hElabSy, hMapSy, hVspSy, hElabAp, hMapAp, hVspAp, hBijSy, hBijAp, ?_, ?_⟩
   · intro data hprot hmaster pr0 pr1 pr2 rdy0 rdy1 rdy2 err0 err1 err2 hRdy2 hErr2
       syncInp3 apbInp3 syncIn apbIn hNoP bio' imL' rstA' bw b1 b2 hSem
     have h := hRef.1 data hprot hmaster pr0 pr1 pr2 rdy0 rdy1 rdy2 err0 err1 err2 hRdy2 hErr2
@@ -308,9 +348,12 @@ theorem synthesized_oss_path2_refines_ambaBus
       hErr2 syncInp3 apbInp3 b' (fun _ _ => trivial) (fun _ _ => trivial) hRead
     exact ⟨h.1, h.2.1.2, h.2.2.1, h.2.2.2.1.2, h.2.2.2.2⟩
 
-/-- **Closed 11-Netlist Ground Summary (`16,193` Verified Gate-Level Flip-Flops + 8 Linked
-Mutants):** Bundles all 11 live verified x86-64 SHA-256 attestations, all 11 closed zero-gap
-equivalences, and all 8 structurally linked negative-control mutants (`rc = 10` SAT). -/
+/-- **Closed 11-Netlist SHA-256 Attestation Bundle (`16,193` Total Verified Flip-Flops):**
+Bundles all 11 live verified x86-64 SHA-256 attestations across the 11 synthesized open-source
+Baochip-1x bus netlists (`ahb2apb`, `axil_cdc`, `axi2ahb`, `oss_bio_chan`, 4 Daric bridges, and 3
+`pxbar` crossbars). The full bundle combining all 11 closed zero-gap equivalences, all 8
+structurally linked negative-control mutants (`rc = 10` SAT), and both Path 1 and Path 2 `AmbaBus`
+refinements is `Live.oss_bus_refines_all_verified`. -/
 theorem oss_bus_all_11_netlists_verified :
     sha256Digest OssBusLiveLeafCec.Live.ahb2apb_bytes.toList =
       hexToBytes32 ahb2ApbSynthPin.sha256Hex ∧
