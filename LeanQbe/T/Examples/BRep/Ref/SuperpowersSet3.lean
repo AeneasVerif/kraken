@@ -246,10 +246,8 @@ noncomputable def polarStepOffset (c : Pt3Real) (Rstep : Mat3Real) (j : Nat) : P
 def polarStepSet3 (c : Pt3Real) (Rstep : Mat3Real) (j : Nat) (S : Set3) : Set3 :=
   TransformSet3 (mat3Pow Rstep j) (polarStepOffset c Rstep j) S
 
-/-- Finite `k`-fold polar array union `⋃_{j=0}^{k-1} (c + Rstep^j (S - c))` about `(axis, c)`. -/
-def PolarArraySet3 (axis : Pt3Real) (c : Pt3Real) (k : Nat) (Rstep : Mat3Real)
-    (S : Set3) : Set3 :=
-  let _ := axis
+/-- Finite `k`-fold polar array union `⋃_{j=0}^{k-1} (c + Rstep^j (S - c))` about center `c`. -/
+def PolarArraySet3 (c : Pt3Real) (k : Nat) (Rstep : Mat3Real) (S : Set3) : Set3 :=
   fun p => ∃ j : Nat, j < k ∧ polarStepSet3 c Rstep j S p
 
 /-- Iterated regularized CSG union `RegUnion` of the first `k` polar copies. -/
@@ -287,25 +285,20 @@ def HalfSpace3 (n : Pt3Real) (d : CReal) : Set3 :=
 def Plane3 (n : Pt3Real) (d : CReal) : Set3 :=
   fun p => pt3Dot n p = d
 
-/-- Closed Euclidean ball `{ p | ‖p - c‖² ≤ r² }` in `CReal³`. -/
-def ClosedBall3 (c : Pt3Real) (r : CReal) : Set3 :=
-  fun p => distSq p c ≤ r * r
-
-/-- Infinite closed cylinder tube `{ p | ∃ t, ‖p - (a + t•dir)‖² ≤ r² }` around axis `(a, dir)`. -/
-def CylTube3 (a dir : Pt3Real) (r : CReal) : Set3 :=
-  fun p => ∃ t : CReal, distSq p (pt3Add a (pt3Scale t dir)) ≤ r * r
-
 /-- Exact rational radius `rNum / rDen` of a `MinkOffsetCertModel` embedded into `CReal`. -/
 noncomputable def minkCertRadiusReal (c : MinkOffsetCertModel) : CReal :=
   CReal.ofRat ((c.rNum : Rat) / (c.rDen : Rat))
 
-/-- Exact `Box3Rat` of the input AABB `[loA, hiA]` of a `MinkBoundsCertModel`. -/
+/-- Exact `Box3Rat` of `[loA, hiA]` from a `MinkBoundsCertModel`. For `SHELL_CAVITY` (`op = 3`),
+wall-thickness certification requires this box to be an **inscribed** box inside the outer solid `A`
+(`BoxSet3 (minkBoundsBoxA b) ⊆ A`), not merely an outer bounding box of an arbitrary solid. -/
 noncomputable def minkBoundsBoxA (b : MinkBoundsCertModel) : Box3Rat :=
   { xmin := (b.loA.x : Rat), xmax := (b.hiA.x : Rat)
     ymin := (b.loA.y : Rat), ymax := (b.hiA.y : Rat)
     zmin := (b.loA.z : Rat), zmax := (b.hiA.z : Rat) }
 
-/-- Exact `Box3Rat` of the output/cavity AABB `[loB, hiB]` of a `MinkBoundsCertModel`. -/
+/-- Exact `Box3Rat` of `[loB, hiB]` from a `MinkBoundsCertModel` (for `SHELL_CAVITY`, an enclosing
+box of the inner cavity `K`: `K ⊆ BoxSet3 (minkBoundsBoxB b)`). -/
 noncomputable def minkBoundsBoxB (b : MinkBoundsCertModel) : Box3Rat :=
   { xmin := (b.loB.x : Rat), xmax := (b.hiB.x : Rat)
     ymin := (b.loB.y : Rat), ymax := (b.hiB.y : Rat)

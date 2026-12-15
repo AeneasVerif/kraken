@@ -34,29 +34,49 @@ meta import LeanQbe.T.Native.Std3Guard
   (`BRep/Proofs/SuperpowersSet3.lean`)
 
 Zero-Mathlib (`<= std3`, `0 sorry`, `0 maxHeartbeats`, `100%` `#assert_std3`) point-set soundness
-lifts upgrading local Superpowers certificate checkers to exact `CReal³` (`Set3`) semantics:
-1. **Transforms / Mirror / PolarArray (`ProfilesCertMath` bridge):**
+lifts over exact `CReal³` (`Set3`) semantics:
+1. **Transforms / Mirror / PolarArray (`ProfilesCertMath` mirror bridge + pure `Set3` lifts):**
    - Orthogonal matrix algebra (`R^T R = I → R R^T = I ∧ det(R) = ±1`), isometry preservation of
      `Interior`, `Closure`, `Boundary`, `IsRegularClosed`, and regularized CSG Booleans
      (`RegUnion`, `RegInter`, `RegDiff`).
-   - Householder reflection involution (`mirrorSet3_involutive`), exact `det = -1` orientation
-     flip (`mirrorSet3_det_neg_one_orientation_flip`), cyclic polar closure
-     (`polarArraySet3_cyclic_closed`), and direct bridges to `ProfilesCertMath`
-     (`profiles_transform_cert_sound_set3`, `profiles_mirror_cert_sound_set3`,
-     `profiles_polar_array_cert_sound_set3`).
-2. **Minkowski Rounding & Shelling (`MinkowskiCertMath` bridge):**
-   - Exact morphological monotonicity, base containment, opening/closing sandwiches, duality,
-     transform equivariance, and `ShellSet3` regularity & clearance.
-   - Direct bridges from `MinkowskiCertMath.minkowski_offset_cert_sound` and
-     `minkBounds_shell_cavity_clearance` to exact `Set3` rounding sandwich
-     (`minkowski_round_cert_sandwich_set3`: `A ⊆ C ⊆ A ⊕ B_r`) and guaranteed Euclidean shelling
-     wall thickness (`minkowski_shell_cert_wall_thickness_set3`:
-     `∀ p ∈ K, ∀ q ∉ Int(A), ‖p - q‖² ≥ t²`).
-3. **Zero-OCCT Analytical 2D HLR (`HlrVisible2D` bridge to verified BVH ray exclusion):**
+   - Householder reflection involution (`mirrorSet3_involutive`), `det = -1` orientation flip
+     (`mirrorSet3_det_neg_one_orientation_flip`), and cyclic polar closure
+     (`polarArraySet3_cyclic_closed`).
+   - `profiles_mirror_cert_sound_set3` directly bridges `ProfilesCert.MirrorFrameCertOk`
+     (`ProfilesCertMath.mirror_det_flip_sound` + `householder_restored_preserves_det`) to `Set3`
+     reflection plus signed-permutation right-multiplication restoration
+     (`mat3NegV`/`mat3NegW`/`mat3SwapUV`). `profiles_transform_cert_sound_set3` and
+     `profiles_polar_array_cert_sound_set3` are pure-math `Set3` soundness theorems over
+     `IsOrthogonal3`/`IsProperRotation3` + dense agreement (no separate transform/polar C0
+     certifier exists in `ProfilesCert`).
+2. **Minkowski Rounding & Shelling (`MinkowskiCertMath` bridges):**
+   - Exact morphological monotonicity, base containment, two-sided opening/closing sandwiches,
+     duality, transform equivariance, and `ShellSet3` regularity & clearance.
+   - `minkowski_round_cert_upper_set3` lifts `MinkowskiCertMath.minkowski_offset_cert_sound` to
+     upper enclosure `C ⊆ A ⊕ B_r` + per-cert `CReal³` half-space/`G^1` seam geometry (with
+     `minkowski_round_cert_sandwich_set3` as a convenience corollary combining a producer lower
+     enclosure `hBase : A ⊆ C`).
+   - `minkowski_shell_cert_wall_thickness_set3` lifts `minkBounds_shell_cavity_clearance` to exact
+     Euclidean clearance `‖p - q‖² ≥ t²` whenever `minkBoundsBoxA b` is an **inscribed** box inside
+     `A` (`BoxSet3 (minkBoundsBoxA b) ⊆ A`) and `K ⊆ BoxSet3 (minkBoundsBoxB b)`.
+3. **Zero-OCCT Analytical 2D HLR (`HlrVisible2D` & pure-Lean BVH ray-exclusion bridge):**
    - `hlrVisible2D_iff_no_forward_hit`, `ivBox3_ray_disjoint`, pure `u64` order-key ray-box miss,
-     real-analysis ray-boundary connectivity (`ray_interior_hit_implies_boundary_hit` via `CReal`
-     Dedekind bisection), and direct BVH soundness bridges (`hlr_bvh_ray_disjoint_implies_visible`,
-     `hlr_bvh_witness_hit_implies_occluded`).
+     and `CReal` Dedekind-bisection ray-boundary connectivity
+     (`ray_interior_hit_implies_boundary_hit`).
+   - `BvhRayPruned` / `hlr_bvh_ray_disjoint_implies_visible` form a pure-Lean mathematical bridge
+     reusing `CertCheckV2`'s `BvhNodeModel`/`BvhTreeCoverWf` and `MasterBridgeBvh.BvhNodesBoxSound`
+     (no C0/x86-64 `BvhRayPruned` checker yet), paired with `hlr_witness_hit_implies_occluded` and
+     `hlr_ivbox_witness_implies_occluded`.
+
+*`audit_axioms --strict-std3` Note:* `Flint.Proofs.RealGrind` registers `Lean.Grind.Field CReal`
+using computable `Flint.Proofs.CReal.pow`, which triggers `@[csimp] baked IR mismatch` in
+`audit_axioms --strict-std3` on any theorem whose proof term uses `RealGrind` (including
+`CRealBridge.cReal_ball_*` and `Set3Math.dense_agreement_uniqueness`). Without modifying `Flint/`,
+`CRealBridge`, or `Set3Math`, Section 1 provides a private `noncomputable` `cRealPowNC`-backed
+`Field CReal` and `CReal.pow`-free ball/dense-agreement helpers while reusing `bad=0`-clean lemmas
+from `CRealBridge` (`cReal_archimedean`, `cReal_lt_iff`, `cReal_zero_lt_one`, `cReal_ofRat_lt_iff`)
+and `Set3Math` (`interior_congr`, `closure_congr`, `regularize_congr`, `isRegularClosed_of_eq`,
+`setEq3_symm`, `setEq3_trans`).
 -/
 
 set_option autoImplicit false
@@ -71,13 +91,9 @@ open LeanQbe.T.Examples.BRep.Spec
 /-! ## 1. Elementary `CReal`, `Pt3Real`, `Set3`, & `Mat3Real` Orthogonal / Householder Algebra -/
 
 private noncomputable def cRealPowNC (x : CReal) : Nat → CReal
-  | 0 => 1
-  | n + 1 => x * cRealPowNC x n
-
+  | 0 => 1 | n + 1 => x * cRealPowNC x n
 private noncomputable def cRealZPowNC (x : CReal) : Int → CReal
-  | .ofNat n => cRealPowNC x n
-  | .negSucc n => (cRealPowNC x (n + 1))⁻¹
-
+  | .ofNat n => cRealPowNC x n | .negSucc n => (cRealPowNC x (n + 1))⁻¹
 private theorem creal_inv_one : (1 : CReal)⁻¹ = 1 := by
   have h := CReal.mul_inv_cancel CReal.one_ne_zero; rwa [CReal.one_mul] at h
 private theorem creal_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
@@ -87,34 +103,22 @@ private theorem creal_inv_inv (a : CReal) : a⁻¹⁻¹ = a := by
       have h := CReal.mul_inv_cancel ha; rw [h0, CReal.mul_zero] at h
       exact CReal.one_ne_zero h.symm
     have h2 := congrArg (a * ·) (CReal.mul_inv_cancel hne)
-    rw [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
-    exact h2
+    rwa [← CReal.mul_assoc, CReal.mul_inv_cancel ha, CReal.one_mul, CReal.mul_one] at h2
 private theorem creal_zpow_neg (a : CReal) (n : Int) :
     cRealZPowNC a (-n) = (cRealZPowNC a n)⁻¹ := by
   cases n with
   | ofNat k => cases k with | zero => exact creal_inv_one.symm | succ _ => rfl
   | negSucc j => exact (creal_inv_inv (cRealPowNC a (j + 1))).symm
-
 noncomputable local instance : Pow CReal Nat := ⟨cRealPowNC⟩
 noncomputable local instance : Pow CReal Int := ⟨cRealZPowNC⟩
-
 noncomputable local instance : Lean.Grind.Field CReal where
   nsmul := ⟨fun (n : Nat) (a : CReal) => (n : CReal) * a⟩
   zsmul := ⟨fun (i : Int) (a : CReal) => (i : CReal) * a⟩
-  add_assoc := CReal.add_assoc
-  add_comm := CReal.add_comm
-  add_zero := CReal.add_zero
-  neg_add_cancel := CReal.neg_add_cancel
-  sub_eq_add_neg := CReal.sub_eq_add_neg
-  mul_assoc := CReal.mul_assoc
-  mul_comm := CReal.mul_comm
-  mul_one := CReal.mul_one
-  one_mul := CReal.one_mul
-  left_distrib := CReal.mul_add
-  right_distrib := CReal.add_mul
-  zero_mul := CReal.zero_mul
-  mul_zero := CReal.mul_zero
-  pow_zero _ := rfl
+  add_assoc := CReal.add_assoc; add_comm := CReal.add_comm; add_zero := CReal.add_zero
+  neg_add_cancel := CReal.neg_add_cancel; sub_eq_add_neg := CReal.sub_eq_add_neg
+  mul_assoc := CReal.mul_assoc; mul_comm := CReal.mul_comm; mul_one := CReal.mul_one
+  one_mul := CReal.one_mul; left_distrib := CReal.mul_add; right_distrib := CReal.add_mul
+  zero_mul := CReal.zero_mul; mul_zero := CReal.mul_zero; pow_zero _ := rfl
   pow_succ a n := CReal.mul_comm a (cRealPowNC a n)
   ofNat_succ n := by
     change CReal.ofRat ((n + 1 : Nat) : Rat) = CReal.ofRat (n : Rat) + CReal.ofRat 1
@@ -125,67 +129,40 @@ noncomputable local instance : Lean.Grind.Field CReal where
   neg_zsmul i a := by
     change CReal.ofRat ((-i : Int) : Rat) * a = -(CReal.ofRat (i : Rat) * a)
     rw [Rat.intCast_neg, CReal.ofRat_neg, CReal.neg_mul]
-  div_eq_mul_inv := CReal.div_eq_mul_inv
-  zero_ne_one := CReal.one_ne_zero.symm
-  inv_zero := CReal.inv_zero
-  mul_inv_cancel := CReal.mul_inv_cancel
-  zpow_zero _ := rfl
+  div_eq_mul_inv := CReal.div_eq_mul_inv; zero_ne_one := CReal.one_ne_zero.symm
+  inv_zero := CReal.inv_zero; mul_inv_cancel := CReal.mul_inv_cancel; zpow_zero _ := rfl
   zpow_succ a n := by rw [← Int.natCast_add_one]; exact CReal.mul_comm a (cRealPowNC a n)
   zpow_neg := creal_zpow_neg
-
 local instance : Lean.Grind.IsCharP CReal 0 :=
   Lean.Grind.IsCharP.mk' 0 CReal fun x => by
     change CReal.ofRat (x : Rat) = CReal.ofRat 0 ↔ x % 0 = 0
     rw [CReal.ofRat_inj, Nat.mod_zero]
-    constructor
-    · intro h
-      apply Classical.byContradiction; intro hne
-      have hpos : (0 : Rat) < (x : Rat) := Rat.natCast_pos.mpr (Nat.pos_of_ne_zero hne)
-      rw [h] at hpos; exact absurd hpos (by decide)
-    · intro h; subst h; rfl
-
+    refine ⟨fun h => Classical.byContradiction fun hne => ?_, fun h => by subst h; rfl⟩
+    have hpos : (0 : Rat) < (x : Rat) := Rat.natCast_pos.mpr (Nat.pos_of_ne_zero hne)
+    rw [h] at hpos; exact absurd hpos (by decide)
 local instance : Lean.Grind.NoNatZeroDivisors CReal :=
   Lean.Grind.Field.noNatZeroDivisors.ofIsCharPZero
-
 local instance : Std.IsLinearOrder CReal where
-  le_refl := CReal.le_refl
-  le_trans _ _ _ := CReal.le_trans
-  le_antisymm _ _ := CReal.le_antisymm
-  le_total := CReal.le_total
-
-private theorem creal_lt_iff (a b : CReal) : a < b ↔ a ≤ b ∧ ¬ b ≤ a := by
-  change (a ≤ b ∧ a ≠ b) ↔ a ≤ b ∧ ¬ b ≤ a
-  exact ⟨fun ⟨h1, h2⟩ => ⟨h1, fun hba => h2 (CReal.le_antisymm h1 hba)⟩,
-    fun ⟨h1, h2⟩ => ⟨h1, fun heq => h2 (heq ▸ CReal.le_refl a)⟩⟩
-
-local instance : Std.LawfulOrderLT CReal where
-  lt_iff := creal_lt_iff
-
+  le_refl := CReal.le_refl; le_trans _ _ _ := CReal.le_trans
+  le_antisymm _ _ := CReal.le_antisymm; le_total := CReal.le_total
+local instance : Std.LawfulOrderLT CReal where lt_iff _ _ := cReal_lt_iff
 local instance : Lean.Grind.OrderedAdd CReal where
-  add_le_left_iff {a b} c :=
-    ⟨CReal.add_le_add_right c, fun h => by
-      have h' := CReal.add_le_add_right (-c) h
-      rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
-        CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
-
-private theorem creal_zero_lt_one : (0 : CReal) < 1 :=
-  ⟨(CReal.ofRat_le_iff 0 1).mpr (by decide), CReal.one_ne_zero.symm⟩
-
+  add_le_left_iff {a b} c := ⟨CReal.add_le_add_right c, fun h => by
+    have h' := CReal.add_le_add_right (-c) h
+    rwa [CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
+      CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero] at h'⟩
 private theorem creal_mul_lt_mul_of_pos_left {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
     c * a < c * b := by
   refine ⟨CReal.mul_le_mul_of_nonneg_left h.1 hc.1, fun heq => ?_⟩
-  have hprod : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
-  rcases CReal.mul_eq_zero_iff.mp hprod with hc0 | hba0
+  have h0 : c * (b - a) = 0 := by rw [CReal.mul_sub, heq, CReal.sub_self]
+  rcases CReal.mul_eq_zero_iff.mp h0 with hc0 | hba0
   · exact hc.2 hc0.symm
   · exact h.2 (CReal.sub_eq_zero_iff.mp hba0).symm
-
 private theorem creal_mul_lt_mul_of_pos_right {a b c : CReal} (h : a < b) (hc : (0 : CReal) < c) :
     a * c < b * c := by
   rw [CReal.mul_comm a c, CReal.mul_comm b c]; exact creal_mul_lt_mul_of_pos_left h hc
-
 local instance : Lean.Grind.OrderedRing CReal where
-  zero_lt_one := creal_zero_lt_one
-  mul_lt_mul_of_pos_left := creal_mul_lt_mul_of_pos_left
+  zero_lt_one := cReal_zero_lt_one; mul_lt_mul_of_pos_left := creal_mul_lt_mul_of_pos_left
   mul_lt_mul_of_pos_right := creal_mul_lt_mul_of_pos_right
 
 attribute [local grind =] CReal.ofRat_add CReal.ofRat_sub CReal.ofRat_neg CReal.ofRat_mul
@@ -206,9 +183,9 @@ private theorem creal_ofRat_inv (q : Rat) : CReal.ofRat q⁻¹ = (CReal.ofRat q)
 private theorem creal_ofRat_div (p q : Rat) :
     CReal.ofRat (p / q) = CReal.ofRat p / CReal.ofRat q := by
   rw [Rat.div_def, CReal.ofRat_mul, creal_ofRat_inv, CReal.div_eq_mul_inv]
-private theorem creal_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q := by
-  rw [creal_lt_iff, CReal.ofRat_le_iff, CReal.ofRat_le_iff]
-  exact ⟨fun ⟨_, hn⟩ => Rat.not_le.mp hn, fun h => ⟨Rat.le_of_lt h, Rat.not_le.mpr h⟩⟩
+private theorem creal_ofRat_lt_iff (p q : Rat) : CReal.ofRat p < CReal.ofRat q ↔ p < q :=
+  cReal_ofRat_lt_iff
+private theorem creal_zero_lt_one : (0 : CReal) < 1 := cReal_zero_lt_one
 private theorem creal_mul_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
     (0 : CReal) < a * b := by have := creal_mul_lt_mul_of_pos_right ha hb; grind
 private theorem creal_half_pos {r : CReal} (hr : (0 : CReal) < r) :
@@ -234,20 +211,15 @@ private theorem creal_ball_self {p : Pt3Real} {r : CReal} (hr : (0 : CReal) < r)
 private theorem creal_ball_mono {p q : Pt3Real} {r1 r2 : CReal}
     (hr1 : (0 : CReal) ≤ r1) (hle : r1 ≤ r2) (h : Ball p r1 q) : Ball p r2 q := by
   unfold Ball at h ⊢
-  have hsq : r1 * r1 ≤ r2 * r2 :=
-    CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
-      (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle))
-  grind
-
+  have := CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
+    (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle)); grind
 private theorem creal_ball_triangle_half {p q z : Pt3Real} {r : CReal}
     (_hr : (0 : CReal) < r) (hpq : Ball p (r / (2 : CReal)) q)
     (hqz : Ball q (r / (2 : CReal)) z) : Ball p r z := by
   unfold Ball distSq at hpq hqz ⊢
-  have hx := CReal.sq_nonneg ((p.1 - q.1) - (q.1 - z.1))
-  have hy := CReal.sq_nonneg ((p.2.1 - q.2.1) - (q.2.1 - z.2.1))
-  have hz := CReal.sq_nonneg ((p.2.2 - q.2.2) - (q.2.2 - z.2.2))
-  grind
-
+  have := CReal.sq_nonneg ((p.1 - q.1) - (q.1 - z.1))
+  have := CReal.sq_nonneg ((p.2.1 - q.2.1) - (q.2.1 - z.2.1))
+  have := CReal.sq_nonneg ((p.2.2 - q.2.2) - (q.2.2 - z.2.2)); grind
 private theorem creal_ball_sub_ball {p q : Pt3Real} {r : CReal}
     (hr : (0 : CReal) < r) (hq : Ball p r q) :
     ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ z : Pt3Real, Ball q δ z → Ball p r z := by
@@ -259,8 +231,7 @@ private theorem creal_ball_sub_ball {p q : Pt3Real} {r : CReal}
       have := CReal.sq_nonneg (p.2.2 - q.2.2)
       have sq0 : ∀ x : CReal, x * x = 0 → x = 0 := fun x hx =>
         (CReal.mul_eq_zero_iff.mp hx).elim id id
-      have h1 := sq0 (p.1 - q.1) (by grind)
-      have h2 := sq0 (p.2.1 - q.2.1) (by grind)
+      have h1 := sq0 (p.1 - q.1) (by grind); have h2 := sq0 (p.2.1 - q.2.1) (by grind)
       have h3 := sq0 (p.2.2 - q.2.2) (by grind)
       rcases p with ⟨px, py, pz⟩; rcases q with ⟨qx, qy, qz⟩
       simp only at h1 h2 h3
@@ -274,18 +245,17 @@ private theorem creal_ball_sub_ball {p q : Pt3Real} {r : CReal}
     have hlam : (0 : CReal) < lam := creal_div_pos hgap h2d
     let c2 := 1 + 1 / lam
     have hc2 : (0 : CReal) < c2 := by
-      have := creal_div_pos creal_zero_lt_one hlam; dsimp only [c2]; grind
+      have := creal_div_pos creal_zero_lt_one hlam; dsimp [c2]; grind
     let K := (gap / (2 : CReal)) / c2
     have hK : (0 : CReal) < K := creal_div_pos (creal_half_pos hgap) hc2
-    have hδex : ∃ δ : CReal, (0 : CReal) < δ ∧ δ * δ ≤ K := by
+    obtain ⟨δ, hδpos, hδsq⟩ : ∃ δ : CReal, (0 : CReal) < δ ∧ δ * δ ≤ K := by
       rcases CReal.le_total K 1 with hK1 | h1K
       · refine ⟨K, hK, ?_⟩
         have := CReal.mul_le_mul_of_nonneg_right hK1 hK.1; rwa [CReal.one_mul] at this
       · exact ⟨1, creal_zero_lt_one, by rwa [CReal.one_mul]⟩
-    obtain ⟨δ, hδpos, hδsq⟩ := hδex
     refine ⟨δ, hδpos, fun z hz => ?_⟩
-    have hwt : ∀ a b : CReal, (a + b) * (a + b) ≤ (1 + lam) * (a * a) + c2 * (b * b) := by
-      intro a b
+    have hwt : ∀ a b : CReal,
+        (a + b) * (a + b) ≤ (1 + lam) * (a * a) + c2 * (b * b) := fun a b => by
       have hinv : (0 : CReal) < lam⁻¹ :=
         (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := lam)).mpr hlam
       have hdiv := CReal.mul_nonneg (CReal.sq_nonneg (lam * a - b)) hinv.1
@@ -306,32 +276,21 @@ private theorem creal_ball_sub_ball {p q : Pt3Real} {r : CReal}
     have hc2K : c2 * K = gap / (2 : CReal) := creal_mul_div_cancel hc2.2.symm
     have hmul := creal_mul_lt_mul_of_pos_left (show distSq q z < K by grind) hc2
     rw [hc2K] at hmul; dsimp only [gap] at hlamd hmul htri ⊢; grind
-
-private theorem isClosed3_closure_loc (S : Set3) : IsClosed3 (Closure S) := by
-  intro p hp r hr
-  have hr2 := creal_half_pos hr
-  obtain ⟨q, hq, hCq⟩ := hp (r / (2 : CReal)) hr2
-  obtain ⟨z, hz, hSz⟩ := hCq (r / (2 : CReal)) hr2
-  exact ⟨z, creal_ball_triangle_half hr hq hz, hSz⟩
-
-private theorem isClosed3_of_reg_loc {S : Set3} (hS : IsRegularClosed S) : IsClosed3 S := by
-  intro p hp
-  exact (hS p).mpr (isClosed3_closure_loc (Interior S) p
+private theorem isClosed3_closure_loc (S : Set3) : IsClosed3 (Closure S) := fun _ hp _ hr =>
+  let hr2 := creal_half_pos hr; let ⟨_, hq, hCq⟩ := hp _ hr2; let ⟨z, hz, hSz⟩ := hCq _ hr2
+  ⟨z, creal_ball_triangle_half hr hq hz, hSz⟩
+private theorem isClosed3_of_reg_loc {S : Set3} (hS : IsRegularClosed S) : IsClosed3 S :=
+  fun p hp => (hS p).mpr (isClosed3_closure_loc (Interior S) p
     (fun r hr => let ⟨q, hq, hSq⟩ := hp r hr; ⟨q, hq, (hS q).mp hSq⟩))
-
 private theorem not_closure_iff_loc {K : Set3} {p : Pt3Real} :
-    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3Real, Ball p r q → ¬ K q := by
-  constructor
-  · intro hnc; apply Classical.byContradiction; intro hno; apply hnc; intro r hr
-    apply Classical.byContradiction; intro hn; exact hno ⟨r, hr, fun q hq hK => hn ⟨q, hq, hK⟩⟩
-  · rintro ⟨r, hr, hout⟩ hc; obtain ⟨q, hq, hK⟩ := hc r hr; exact hout q hq hK
-
+    ¬ Closure K p ↔ ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3Real, Ball p r q → ¬ K q :=
+  ⟨fun hnc => Classical.byContradiction fun hno => hnc fun r hr =>
+     Classical.byContradiction fun hn => hno ⟨r, hr, fun q hq hK => hn ⟨q, hq, hK⟩⟩,
+   fun ⟨r, hr, hout⟩ hc => let ⟨q, hq, hK⟩ := hc r hr; hout q hq hK⟩
 private theorem creal_min_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
-    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b := by
-  rcases CReal.le_total a b with h | h
-  · exact ⟨a, ha, CReal.le_refl a, h⟩
-  · exact ⟨b, hb, h, CReal.le_refl b⟩
-
+    ∃ r : CReal, (0 : CReal) < r ∧ r ≤ a ∧ r ≤ b :=
+  (CReal.le_total a b).elim (fun h => ⟨a, ha, CReal.le_refl a, h⟩)
+    (fun h => ⟨b, hb, h, CReal.le_refl b⟩)
 private theorem isClosed3_union_loc {S T : Set3} (hS : IsClosed3 S) (hT : IsClosed3 T) :
     IsClosed3 (fun p => S p ∨ T p) := by
   intro p hcl; apply Classical.byContradiction; intro hne
@@ -341,27 +300,21 @@ private theorem isClosed3_union_loc {S T : Set3} (hS : IsClosed3 S) (hT : IsClos
   obtain ⟨q, hq, hSq | hTq⟩ := hcl r hr
   · exact h1 q (creal_ball_mono hr.1 hle1 hq) hSq
   · exact h2 q (creal_ball_mono hr.1 hle2 hq) hTq
-
 private theorem dense_agreement_imp_loc {S T K : Set3}
     (hS : IsRegularClosed S) (hT : IsRegularClosed T)
     (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3Real, ¬ K p → S p → T p) :
-    ∀ p : Pt3Real, S p → T p := by
-  intro p hSp; apply (hT p).mpr; intro r hr
-  have hr2 := creal_half_pos hr
+    (hAgree : ∀ p : Pt3Real, ¬ K p → S p → T p) : ∀ p : Pt3Real, S p → T p := by
+  intro p hSp; apply (hT p).mpr; intro r hr; have hr2 := creal_half_pos hr
   obtain ⟨q, hpq, r1, hr1, hBallS⟩ := (hS p).mp hSp (r / (2 : CReal)) hr2
   obtain ⟨ρ, hρ, hρ2, hρ1⟩ := creal_min_pos hr2 hr1
-  have hex : ∃ z : Pt3Real, Ball q ρ z ∧ ¬ K z := Classical.byContradiction fun hall =>
+  obtain ⟨z, hqz, hnKz⟩ : ∃ z : Pt3Real, Ball q ρ z ∧ ¬ K z := Classical.byContradiction fun hall =>
     hKemp q ⟨ρ, hρ, fun z hz => Classical.byContradiction fun hnk => hall ⟨z, hz, hnk⟩⟩
-  obtain ⟨z, hqz, hnKz⟩ := hex
   obtain ⟨δ1, hδ1, hδ1sub⟩ := creal_ball_sub_ball hρ hqz
   obtain ⟨δ2, hδ2, hδ2out⟩ := not_closure_iff_loc.mp fun h => hnKz (hKclosed z h)
   obtain ⟨δ, hδ, hδ_1, hδ_2⟩ := creal_min_pos hδ1 hδ2
   refine ⟨z, creal_ball_triangle_half hr hpq (creal_ball_mono hρ.1 hρ2 hqz),
-    ⟨δ, hδ, fun w hw => ?_⟩⟩
-  exact hAgree w (hδ2out w (creal_ball_mono hδ.1 hδ_2 hw))
-    (hBallS w (creal_ball_mono hρ.1 hρ1 (hδ1sub w (creal_ball_mono hδ.1 hδ_1 hw))))
-
+    ⟨δ, hδ, fun w hw => hAgree w (hδ2out w (creal_ball_mono hδ.1 hδ_2 hw))
+      (hBallS w (creal_ball_mono hρ.1 hρ1 (hδ1sub w (creal_ball_mono hδ.1 hδ_1 hw))))⟩⟩
 private theorem dense_agreement_loc {S T K : Set3}
     (hS : IsRegularClosed S) (hT : IsRegularClosed T)
     (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
@@ -605,30 +558,23 @@ public theorem isOrthogonal3_mul_transpose {R : Mat3Real} (hR : IsOrthogonal3 R)
 
 public theorem isOrthogonal3_id : IsOrthogonal3 mat3Id := by
   unfold IsOrthogonal3; apply mat3_ext <;> dsimp only [mat3Mul, mat3Transpose, mat3Id] <;> grind
-
 public theorem isOrthogonal3_transpose {R : Mat3Real} (hR : IsOrthogonal3 R) :
     IsOrthogonal3 (mat3Transpose R) := by
   unfold IsOrthogonal3; rw [mat3Transpose_transpose]; exact isOrthogonal3_mul_transpose hR
-
 public theorem isOrthogonal3_mul {A B : Mat3Real} (hA : IsOrthogonal3 A) (hB : IsOrthogonal3 B) :
     IsOrthogonal3 (mat3Mul A B) := by
   unfold IsOrthogonal3 at hA hB ⊢
   rw [mat3Transpose_mul, mat3Mul_assoc, ← mat3Mul_assoc (mat3Transpose A) A B,
     hA, mat3Mul_id_left, hB]
-
 public theorem isOrthogonal3_pow {R : Mat3Real} (hR : IsOrthogonal3 R) :
     ∀ k : Nat, IsOrthogonal3 (mat3Pow R k)
-  | 0 => isOrthogonal3_id
-  | k + 1 => isOrthogonal3_mul hR (isOrthogonal3_pow hR k)
-
+  | 0 => isOrthogonal3_id | k + 1 => isOrthogonal3_mul hR (isOrthogonal3_pow hR k)
 public theorem isProperRotation3_pow {R : Mat3Real} (hR : IsProperRotation3 R) :
     ∀ k : Nat, IsProperRotation3 (mat3Pow R k)
   | 0 => ⟨isOrthogonal3_id, mat3Det_id⟩
-  | k + 1 => by
-    have ih := isProperRotation3_pow hR k
-    exact ⟨isOrthogonal3_mul hR.1 ih.1, by
-      dsimp only [mat3Pow]; rw [mat3Det_mul, hR.2, ih.2, CReal.one_mul]⟩
-
+  | k + 1 => let ih := isProperRotation3_pow hR k
+      ⟨isOrthogonal3_mul hR.1 ih.1, by
+        dsimp only [mat3Pow]; rw [mat3Det_mul, hR.2, ih.2, CReal.one_mul]⟩
 private theorem mat3Pow_add (R : Mat3Real) (a b : Nat) :
     mat3Pow R (a + b) = mat3Mul (mat3Pow R a) (mat3Pow R b) := by
   induction a with
@@ -638,28 +584,21 @@ private theorem mat3Pow_add (R : Mat3Real) (a b : Nat) :
 public theorem isOrthogonal3_preserves_dot {R : Mat3Real} (hR : IsOrthogonal3 R) (u v : Pt3Real) :
     pt3Dot (mat3MulVec R u) (mat3MulVec R v) = pt3Dot u v := by
   rw [mat3Dot_transpose, ← mat3MulVec_mul, hR, mat3MulVec_id]
-
 public theorem isOrthogonal3_preserves_normSq {R : Mat3Real} (hR : IsOrthogonal3 R) (u : Pt3Real) :
-    pt3NormSq (mat3MulVec R u) = pt3NormSq u :=
-  isOrthogonal3_preserves_dot hR u u
-
+    pt3NormSq (mat3MulVec R u) = pt3NormSq u := isOrthogonal3_preserves_dot hR u u
 public theorem affineApply3_inv_left {R : Mat3Real} (hR : IsOrthogonal3 R) (t p : Pt3Real) :
     affineInvApply3 R t (affineApply3 R t p) = p := by
-  unfold affineInvApply3 affineApply3
-  rw [pt3_sub_add_cancel, ← mat3MulVec_mul, hR, mat3MulVec_id]
-
+  unfold affineInvApply3 affineApply3; rw [pt3_sub_add_cancel, ← mat3MulVec_mul, hR, mat3MulVec_id]
 public theorem affineApply3_inv_right {R : Mat3Real} (hR : IsOrthogonal3 R) (t p : Pt3Real) :
     affineApply3 R t (affineInvApply3 R t p) = p := by
   unfold affineApply3 affineInvApply3
   rw [← mat3MulVec_mul, isOrthogonal3_mul_transpose hR, mat3MulVec_id, pt3_add_sub_cancel]
-
 public theorem affineApply3_isometry {R : Mat3Real} (hR : IsOrthogonal3 R) (t p q : Pt3Real) :
     distSq (affineApply3 R t p) (affineApply3 R t q) = distSq p q := by
   rw [← pt3_normSq_sub_eq_distSq, ← pt3_normSq_sub_eq_distSq]
   have hsub : pt3Sub (affineApply3 R t p) (affineApply3 R t q) = mat3MulVec R (pt3Sub p q) := by
     rw [mat3MulVec_sub]; apply pt3_ext <;> simp only [affineApply3, pt3Sub, pt3Add] <;> grind
   rw [hsub, isOrthogonal3_preserves_normSq hR]
-
 public theorem affineInvApply3_isometry {R : Mat3Real} (hR : IsOrthogonal3 R) (t p q : Pt3Real) :
     distSq (affineInvApply3 R t p) (affineInvApply3 R t q) = distSq p q := by
   have h := affineApply3_isometry hR t (affineInvApply3 R t p) (affineInvApply3 R t q)
@@ -694,55 +633,42 @@ private theorem householder_scaled_mul_self (n : Pt3Real) (s : CReal)
 private theorem householder_s_mul_norm {n : Pt3Real} (hn : pt3NormSq n ≠ 0) :
     ((2 : CReal) / pt3NormSq n) * (n.1 * n.1 + n.2.1 * n.2.1 + n.2.2 * n.2.2) = (2 : CReal) :=
   creal_div_mul_cancel hn
-
 public theorem householderMat3Gen_transpose (n : Pt3Real) :
     mat3Transpose (householderMat3Gen n) = householderMat3Gen n := by
   apply mat3_ext <;> dsimp only [mat3Transpose, householderMat3Gen] <;> grind
-
 public theorem householderMat3Gen_mul_self {n : Pt3Real} (hn : pt3NormSq n ≠ 0) :
     mat3Mul (householderMat3Gen n) (householderMat3Gen n) = mat3Id :=
   (householder_scaled_mul_self n ((2 : CReal) / pt3NormSq n) (householder_s_mul_norm hn)).1
-
 public theorem householderMat3Gen_orthogonal {n : Pt3Real} (hn : pt3NormSq n ≠ 0) :
     IsOrthogonal3 (householderMat3Gen n) := by
   unfold IsOrthogonal3; rw [householderMat3Gen_transpose]; exact householderMat3Gen_mul_self hn
-
 public theorem householderMat3Gen_det {n : Pt3Real} (hn : pt3NormSq n ≠ 0) :
     mat3Det (householderMat3Gen n) = -(1 : CReal) :=
   (householder_scaled_mul_self n ((2 : CReal) / pt3NormSq n) (householder_s_mul_norm hn)).2
-
 public theorem householderMat3_eq_gen {n : Pt3Real} (hn : pt3NormSq n = 1) :
     householderMat3 n = householderMat3Gen n := by
   have h2 : (2 : CReal) / pt3NormSq n = (2 : CReal) := by
     rw [hn, CReal.div_eq_mul_inv, creal_inv_one, CReal.mul_one]
   unfold householderMat3 householderMat3Gen; rw [h2]
-
 public theorem householderMat3_orthogonal {n : Pt3Real} (hn : pt3NormSq n = 1) :
     IsOrthogonal3 (householderMat3 n) := by
   rw [householderMat3_eq_gen hn]
   exact householderMat3Gen_orthogonal (by rw [hn]; exact CReal.one_ne_zero)
-
 public theorem householderMat3_det {n : Pt3Real} (hn : pt3NormSq n = 1) :
     mat3Det (householderMat3 n) = -(1 : CReal) := by
-  rw [householderMat3_eq_gen hn]
-  exact householderMat3Gen_det (by rw [hn]; exact CReal.one_ne_zero)
-
+  rw [householderMat3_eq_gen hn]; exact householderMat3Gen_det (by rw [hn]; exact CReal.one_ne_zero)
 private theorem householderMat3Gen_mulVec_self {n : Pt3Real} (hn : pt3NormSq n ≠ 0) :
     mat3MulVec (householderMat3Gen n) n = pt3Neg n := by
-  have hs := householder_s_mul_norm hn
+  have := householder_s_mul_norm hn
   apply pt3_ext <;> simp only [mat3MulVec, householderMat3Gen, pt3Neg] <;> grind
-
 public theorem mirrorPt3Gen_involutive {n : Pt3Real} (hn : pt3NormSq n ≠ 0)
-    (d : CReal) (p : Pt3Real) :
-    mirrorPt3Gen n d (mirrorPt3Gen n d p) = p := by
+    (d : CReal) (p : Pt3Real) : mirrorPt3Gen n d (mirrorPt3Gen n d p) = p := by
   unfold mirrorPt3Gen affineApply3
   rw [mat3MulVec_add, ← mat3MulVec_mul, householderMat3Gen_mul_self hn, mat3MulVec_id,
     mat3MulVec_scale, householderMat3Gen_mulVec_self hn]
   apply pt3_ext <;> simp only [pt3Add, pt3Scale, pt3Neg] <;> grind
-
 public theorem mirrorPt3_involutive {n : Pt3Real} (hn : pt3NormSq n = 1)
-    (d : CReal) (p : Pt3Real) :
-    mirrorPt3 n d (mirrorPt3 n d p) = p := by
+    (d : CReal) (p : Pt3Real) : mirrorPt3 n d (mirrorPt3 n d p) = p := by
   have hEq : mirrorPt3 n d = mirrorPt3Gen n d := by
     funext q; unfold mirrorPt3 mirrorPt3Gen
     rw [householderMat3_eq_gen hn, hn, CReal.div_eq_mul_inv, creal_inv_one, CReal.mul_one]
@@ -752,37 +678,29 @@ public theorem mirrorPt3_involutive {n : Pt3Real} (hn : pt3NormSq n = 1)
 
 public theorem transformSet3_iff_pullback {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (S : Set3) (p : Pt3Real) :
-    TransformSet3 R t S p ↔ S (affineInvApply3 R t p) := by
-  constructor
-  · rintro ⟨q, hSq, rfl⟩; rwa [affineApply3_inv_left hR]
-  · intro hS; exact ⟨affineInvApply3 R t p, hS, affineApply3_inv_right hR t p⟩
-
+    TransformSet3 R t S p ↔ S (affineInvApply3 R t p) :=
+  ⟨fun ⟨_, hSq, heq⟩ => heq ▸ (affineApply3_inv_left hR t _).symm ▸ hSq,
+   fun hS => ⟨affineInvApply3 R t p, hS, affineApply3_inv_right hR t p⟩⟩
 public theorem transformSet3_apply_iff {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (S : Set3) (q : Pt3Real) :
     TransformSet3 R t S (affineApply3 R t q) ↔ S q := by
   rw [transformSet3_iff_pullback hR, affineApply3_inv_left hR]
-
 public theorem transformSet3_congr (R : Mat3Real) (t : Pt3Real) {S T : Set3} (h : SetEq3 S T) :
     SetEq3 (TransformSet3 R t S) (TransformSet3 R t T) := fun _ =>
   ⟨fun ⟨q, hSq, heq⟩ => ⟨q, (h q).mp hSq, heq⟩, fun ⟨q, hTq, heq⟩ => ⟨q, (h q).mpr hTq, heq⟩⟩
-
-public theorem transformSet3_id (S : Set3) :
-    SetEq3 (TransformSet3 mat3Id pt3Zero S) S := by
+public theorem transformSet3_id (S : Set3) : SetEq3 (TransformSet3 mat3Id pt3Zero S) S := by
   intro p; constructor
   · rintro ⟨q, hSq, rfl⟩; unfold affineApply3; rwa [mat3MulVec_id, pt3_add_zero]
   · intro hSp; refine ⟨p, hSp, ?_⟩; unfold affineApply3; rw [mat3MulVec_id, pt3_add_zero]
-
 public theorem transformSet3_comp (R1 R2 : Mat3Real) (t1 t2 : Pt3Real) (S : Set3) :
     SetEq3 (TransformSet3 R2 t2 (TransformSet3 R1 t1 S))
       (TransformSet3 (mat3Mul R2 R1) (pt3Add (mat3MulVec R2 t1) t2) S) := by
-  have hApp : ∀ q : Pt3Real,
-      affineApply3 R2 t2 (affineApply3 R1 t1 q) =
-        affineApply3 (mat3Mul R2 R1) (pt3Add (mat3MulVec R2 t1) t2) q := fun q => by
+  have hApp : ∀ q : Pt3Real, affineApply3 R2 t2 (affineApply3 R1 t1 q) =
+      affineApply3 (mat3Mul R2 R1) (pt3Add (mat3MulVec R2 t1) t2) q := fun q => by
     unfold affineApply3; rw [mat3MulVec_add, mat3MulVec_mul]
     apply pt3_ext <;> simp only [pt3Add] <;> grind
-  intro p; constructor
-  · rintro ⟨w, ⟨q, hSq, rfl⟩, rfl⟩; exact ⟨q, hSq, (hApp q).symm⟩
-  · rintro ⟨q, hSq, rfl⟩; exact ⟨affineApply3 R1 t1 q, ⟨q, hSq, rfl⟩, hApp q⟩
+  exact fun _ => ⟨fun ⟨_, ⟨q, hSq, h1⟩, h2⟩ => ⟨q, hSq, (hApp q).symm.trans (h1 ▸ h2)⟩,
+    fun ⟨q, hSq, h1⟩ => ⟨affineApply3 R1 t1 q, ⟨q, hSq, rfl⟩, (hApp q).trans h1⟩⟩
 
 public theorem transformSet3_preserves_interior {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (S : Set3) :
@@ -846,42 +764,27 @@ public theorem transformSet3_preserves_regular {R : Mat3Real} (hR : IsOrthogonal
 public theorem transformSet3_commutes_union {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (A B : Set3) :
     SetEq3 (TransformSet3 R t (RegUnion A B))
-      (RegUnion (TransformSet3 R t A) (TransformSet3 R t B)) := by
-  have hRaw : SetEq3 (TransformSet3 R t (fun q => A q ∨ B q))
-      (fun p => TransformSet3 R t A p ∨ TransformSet3 R t B p) := by
-    intro p; dsimp only
-    rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR, transformSet3_iff_pullback hR]
-  unfold RegUnion
-  exact setEq3_trans
-    (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∨ B q)))
-    (regularize_congr hRaw)
-
+      (RegUnion (TransformSet3 R t A) (TransformSet3 R t B)) :=
+  setEq3_trans (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∨ B q)))
+    (regularize_congr fun _ => by
+      rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR,
+        transformSet3_iff_pullback hR])
 public theorem transformSet3_commutes_inter {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (A B : Set3) :
     SetEq3 (TransformSet3 R t (RegInter A B))
-      (RegInter (TransformSet3 R t A) (TransformSet3 R t B)) := by
-  have hRaw : SetEq3 (TransformSet3 R t (fun q => A q ∧ B q))
-      (fun p => TransformSet3 R t A p ∧ TransformSet3 R t B p) := by
-    intro p; dsimp only
-    rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR, transformSet3_iff_pullback hR]
-  unfold RegInter
-  exact setEq3_trans
-    (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∧ B q)))
-    (regularize_congr hRaw)
-
+      (RegInter (TransformSet3 R t A) (TransformSet3 R t B)) :=
+  setEq3_trans (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∧ B q)))
+    (regularize_congr fun _ => by
+      rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR,
+        transformSet3_iff_pullback hR])
 public theorem transformSet3_commutes_diff {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (A B : Set3) :
     SetEq3 (TransformSet3 R t (RegDiff A B))
-      (RegDiff (TransformSet3 R t A) (TransformSet3 R t B)) := by
-  have hRaw : SetEq3 (TransformSet3 R t (fun q => A q ∧ ¬ B q))
-      (fun p => TransformSet3 R t A p ∧ ¬ TransformSet3 R t B p) := by
-    intro p; dsimp only
-    rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR, transformSet3_iff_pullback hR]
-  unfold RegDiff
-  exact setEq3_trans
-    (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∧ ¬ B q)))
-    (regularize_congr hRaw)
-
+      (RegDiff (TransformSet3 R t A) (TransformSet3 R t B)) :=
+  setEq3_trans (setEq3_symm (transformSet3_preserves_regularize hR t (fun q => A q ∧ ¬ B q)))
+    (regularize_congr fun _ => by
+      rw [transformSet3_iff_pullback hR, transformSet3_iff_pullback hR,
+        transformSet3_iff_pullback hR])
 public theorem transformSet3_commutes_regOp {R : Mat3Real} (hR : IsOrthogonal3 R)
     (t : Pt3Real) (op : BoolOp) (A B : Set3) :
     SetEq3 (TransformSet3 R t (RegOp op A B))
@@ -971,9 +874,9 @@ private theorem isRegularClosed_union_loc {S T : Set3}
     exact isClosed3_union_loc (isClosed3_of_reg_loc hS) (isClosed3_of_reg_loc hT) p
       (closure_mono_loc (fun _ hq => interior_subset_loc hq) hp)
 
-public theorem polarArraySet3_isRegularClosed (axis c : Pt3Real) (k : Nat) {Rstep : Mat3Real}
+public theorem polarArraySet3_isRegularClosed (c : Pt3Real) (k : Nat) {Rstep : Mat3Real}
     (hR : IsOrthogonal3 Rstep) {S : Set3} (hS : IsRegularClosed S) :
-    IsRegularClosed (PolarArraySet3 axis c k Rstep S) := by
+    IsRegularClosed (PolarArraySet3 c k Rstep S) := by
   induction k with
   | zero =>
     exact isRegularClosed_of_eq
@@ -991,13 +894,13 @@ public theorem polarArraySet3_isRegularClosed (axis c : Pt3Real) (k : Nat) {Rste
       · have he : j = m := by omega
         subst he; exact Or.inr hp
 
-public theorem polarArraySet3_eq_regUnion (axis c : Pt3Real) (k : Nat) {Rstep : Mat3Real}
+public theorem polarArraySet3_eq_regUnion (c : Pt3Real) (k : Nat) {Rstep : Mat3Real}
     (hR : IsOrthogonal3 Rstep) {S : Set3} (hS : IsRegularClosed S) :
-    SetEq3 (PolarArraySet3 axis c k Rstep S) (polarArrayRegUnion c Rstep S k) := by
+    SetEq3 (PolarArraySet3 c k Rstep S) (polarArrayRegUnion c Rstep S k) := by
   induction k with
   | zero => exact fun _ => ⟨fun ⟨_, hj, _⟩ => by omega, False.elim⟩
   | succ m ih =>
-    have hRegM := isRegularClosed_of_eq ih (polarArraySet3_isRegularClosed axis c m hR hS)
+    have hRegM := isRegularClosed_of_eq ih (polarArraySet3_isRegularClosed c m hR hS)
     have hStep :=
       transformSet3_preserves_regular (isOrthogonal3_pow hR m) (polarStepOffset c Rstep m) hS
     intro p; dsimp only [polarArrayRegUnion]
@@ -1015,10 +918,10 @@ public theorem polarArraySet3_eq_regUnion (axis c : Pt3Real) (k : Nat) {Rstep : 
       · exact ⟨j, by omega, hp⟩
       · exact ⟨m, by omega, hp⟩
 
-public theorem polarArraySet3_cyclic_closed (axis c : Pt3Real) {k : Nat} (hk : 0 < k)
+public theorem polarArraySet3_cyclic_closed (c : Pt3Real) {k : Nat} (hk : 0 < k)
     {Rstep : Mat3Real} (_hR : IsOrthogonal3 Rstep) (hCyc : mat3Pow Rstep k = mat3Id) (S : Set3) :
-    SetEq3 (polarStepSet3 c Rstep 1 (PolarArraySet3 axis c k Rstep S))
-      (PolarArraySet3 axis c k Rstep S) := by
+    SetEq3 (polarStepSet3 c Rstep 1 (PolarArraySet3 c k Rstep S))
+      (PolarArraySet3 c k Rstep S) := by
   have hZero : polarStepSet3 c Rstep k S = polarStepSet3 c Rstep 0 S := by
     unfold polarStepSet3 polarStepOffset; rw [hCyc]; rfl
   intro p; constructor
@@ -1042,7 +945,7 @@ public theorem polarArraySet3_cyclic_closed (axis c : Pt3Real) {k : Nat} (hk : 0
       have hpt := polarStep_comp_pt c Rstep 1 m q
       rw [show 1 + m = m + 1 by omega] at hpt; exact hpt
 
-/-! ### Direct Bridges to `ProfilesCertMath` (`profiles_*_cert_sound_set3`) -/
+/-! ### `ProfilesCertMath` Mirror Bridge & Pure-Math Transform / PolarArray Lifts -/
 
 private theorem profBasis3Det_lift_mat3 (b : ProfBasis3) :
     mat3Det (mat3OfBasisCols b) = CReal.ofRat (profBasis3Det b : Rat) := by
@@ -1109,10 +1012,35 @@ private theorem profBasis3HouseholderEq_lift_mat3 {n : ProfVec3} {inB rawB : Pro
     (congrArg (fun p => p.2.1) hu) (congrArg (fun p => p.2.1) hv) (congrArg (fun p => p.2.1) hw)
     (congrArg (fun p => p.2.2) hu) (congrArg (fun p => p.2.2) hv) (congrArg (fun p => p.2.2) hw)
 
-/-- **Rigid Transform `Set3` Certificate Soundness (`profiles_transform_cert_sound_set3`):**
-Any orthogonal rigid transform (`R^T R = I`, automatically implying `R R^T = I` and `det(R) = ±1`)
-combined with off-boundary agreement between regular closed solids `S` and `C` certifies literal
-`SetEq3 C (TransformSet3 R t S)` at every point of `ℝ³`. -/
+private theorem profBasis3RestoredFrom_lift_mat3 {rawB outB : ProfBasis3}
+    (hRest : profBasis3RestoredFrom rawB outB) :
+    ∃ P : Mat3Real, (P = mat3NegV ∨ P = mat3NegW ∨ P = mat3SwapUV) ∧
+      IsOrthogonal3 P ∧ mat3Det P = -(1 : CReal) ∧
+      mat3OfBasisCols outB = mat3Mul (mat3OfBasisCols rawB) P := by
+  rcases hRest with rfl | rfl | rfl
+  · refine ⟨mat3NegV, Or.inl rfl, ?_, by unfold mat3Det mat3NegV; grind, ?_⟩
+    · unfold IsOrthogonal3
+      apply mat3_ext <;> dsimp only [mat3Mul, mat3Transpose, mat3NegV, mat3Id] <;> grind
+    · apply mat3_ext <;>
+        dsimp only [mat3OfBasisCols, profBasis3NegV, profVec3Neg, mat3Mul, mat3NegV] <;>
+        (try simp only [Rat.intCast_neg, CReal.ofRat_neg]) <;> grind
+  · refine ⟨mat3NegW, Or.inr (Or.inl rfl), ?_, by unfold mat3Det mat3NegW; grind, ?_⟩
+    · unfold IsOrthogonal3
+      apply mat3_ext <;> dsimp only [mat3Mul, mat3Transpose, mat3NegW, mat3Id] <;> grind
+    · apply mat3_ext <;>
+        dsimp only [mat3OfBasisCols, profBasis3NegW, profVec3Neg, mat3Mul, mat3NegW] <;>
+        (try simp only [Rat.intCast_neg, CReal.ofRat_neg]) <;> grind
+  · refine ⟨mat3SwapUV, Or.inr (Or.inr rfl), ?_, by unfold mat3Det mat3SwapUV; grind, ?_⟩
+    · unfold IsOrthogonal3
+      apply mat3_ext <;> dsimp only [mat3Mul, mat3Transpose, mat3SwapUV, mat3Id] <;> grind
+    · apply mat3_ext <;>
+        dsimp only [mat3OfBasisCols, profBasis3SwapUV, mat3Mul, mat3SwapUV] <;> grind
+
+/-- **Pure-Math Rigid Transform `Set3` Soundness (`profiles_transform_cert_sound_set3`):**
+Pure-math `Set3` lift (no separate C0 transform checker in `ProfilesCert`): any orthogonal rigid
+transform (`R^T R = I`, automatically implying `R R^T = I` and `det(R) = ±1`) combined with
+off-boundary producer agreement `hAgree` between regular closed solids `S` and `C` certifies
+literal `SetEq3 C (TransformSet3 R t S)` at every point of `ℝ³`. -/
 public theorem profiles_transform_cert_sound_set3
     (R : Mat3Real) (t : Pt3Real) (S C K : Set3)
     (hOrth : IsOrthogonal3 R)
@@ -1128,8 +1056,11 @@ public theorem profiles_transform_cert_sound_set3
     dense_agreement_loc hC hReg hKclosed hKemp hAgree⟩
 
 /-- **Mirror `Set3` Certificate Soundness (`profiles_mirror_cert_sound_set3`):**
-Bridges `ProfilesCert.MirrorFrameCertOk m` (`ProfilesCertMath.mirror_det_flip_sound` +
-`householder_restored_preserves_det`) directly to `ℝ³` `Set3` reflection semantics. -/
+Directly bridges `ProfilesCert.MirrorFrameCertOk m` (`ProfilesCertMath.mirror_det_flip_sound` +
+`householder_restored_preserves_det`) to exact `ℝ³` Householder reflection (`H * [inBasis] =
+[rawBasis]`), signed-permutation restoration `[outBasis] = [rawBasis] * P` (`P ∈ {mat3NegV,
+mat3NegW, mat3SwapUV}`), and `SetEq3 C (MirrorSet3Gen n d S)` under off-boundary producer agreement
+`hAgree`. -/
 public theorem profiles_mirror_cert_sound_set3
     (m : MirrorFrameCertModel) (d : CReal) (S C K : Set3)
     (hCert : MirrorFrameCertOk m)
@@ -1142,6 +1073,9 @@ public theorem profiles_mirror_cert_sound_set3
     IsOrthogonal3 H ∧
     mat3Det H = -(1 : CReal) ∧
     mat3Mul H (mat3OfBasisCols m.inBasis) = mat3OfBasisCols m.rawBasis ∧
+    (∃ P : Mat3Real, (P = mat3NegV ∨ P = mat3NegW ∨ P = mat3SwapUV) ∧
+      IsOrthogonal3 P ∧ mat3Det P = -(1 : CReal) ∧
+      mat3OfBasisCols m.outBasis = mat3Mul (mat3OfBasisCols m.rawBasis) P) ∧
     mat3Det (mat3OfBasisCols m.rawBasis) = -mat3Det (mat3OfBasisCols m.inBasis) ∧
     mat3Det (mat3OfBasisCols m.outBasis) = mat3Det (mat3OfBasisCols m.inBasis) ∧
     (0 : CReal) < mat3Det (mat3OfBasisCols m.outBasis) ∧
@@ -1163,7 +1097,8 @@ public theorem profiles_mirror_cert_sound_set3
   have hSetEq := dense_agreement_loc hC (transformSet3_preserves_regular hOrth _ hS)
     hKclosed hKemp hAgree
   refine ⟨hn2Pos, hOrth, householderMat3Gen_det hn2Ne,
-    profBasis3HouseholderEq_lift_mat3 hnPos hHouse, ?_, ?_, ?_, hLoop, hSetEq, fun hUnit p => ?_⟩
+    profBasis3HouseholderEq_lift_mat3 hnPos hHouse, profBasis3RestoredFrom_lift_mat3 hRest,
+    ?_, ?_, ?_, hLoop, hSetEq, fun hUnit p => ?_⟩
   · rw [profBasis3Det_lift_mat3, profBasis3Det_lift_mat3, hRawDet, Rat.intCast_neg, CReal.ofRat_neg]
   · rw [profBasis3Det_lift_mat3, profBasis3Det_lift_mat3, hOutEq]
   · rw [profBasis3Det_lift_mat3]; exact (creal_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hOutPos)
@@ -1171,38 +1106,41 @@ public theorem profiles_mirror_cert_sound_set3
     unfold MirrorSet3
     rw [householderMat3_eq_gen hUnit, hUnit, CReal.div_eq_mul_inv, creal_inv_one, CReal.mul_one]
 
-/-- **PolarArray `Set3` Certificate Soundness (`profiles_polar_array_cert_sound_set3`):**
-Certifies literal `SetEq3 C (PolarArraySet3 axis c k Rstep S)`, equivalence with iterated
-`RegUnion`, per-copy orientation preservation, and cyclic closure under `Rstep`. -/
+/-- **Pure-Math PolarArray `Set3` Soundness (`profiles_polar_array_cert_sound_set3`):**
+Pure-math `Set3` lift (no separate C0 polar-array checker in `ProfilesCert`): given a proper
+`k`-fold rotation step fixing non-zero `axis` about `c` plus off-boundary producer agreement
+`hAgree`, certifies `SetEq3 C (PolarArraySet3 c k Rstep S)`, equivalence with iterated `RegUnion`,
+per-copy orientation preservation, axis-line invariance, and cyclic closure under `Rstep`. -/
 public theorem profiles_polar_array_cert_sound_set3
     (axis c : Pt3Real) (k : Nat) (Rstep : Mat3Real) (S C K : Set3)
     (hk : 0 < k) (hRot : IsProperRotation3 Rstep)
+    (hAxisNz : axis ≠ pt3Zero)
     (hAxis : mat3MulVec Rstep axis = axis)
     (hCyc : mat3Pow Rstep k = mat3Id)
     (hS : IsRegularClosed S) (hC : IsRegularClosed C)
     (hKclosed : IsClosed3 K) (hKemp : EmptyInterior3 K)
-    (hAgree : ∀ p : Pt3Real, ¬ K p → (C p ↔ PolarArraySet3 axis c k Rstep S p)) :
+    (hAgree : ∀ p : Pt3Real, ¬ K p → (C p ↔ PolarArraySet3 c k Rstep S p)) :
+    axis ≠ pt3Zero ∧
     (∀ j : Nat, IsProperRotation3 (mat3Pow Rstep j)) ∧
     (∀ (j : Nat) (s : CReal),
       affineApply3 (mat3Pow Rstep j) (polarStepOffset c Rstep j) (pt3Add c (pt3Scale s axis)) =
         pt3Add c (pt3Scale s axis)) ∧
-    IsRegularClosed (PolarArraySet3 axis c k Rstep S) ∧
-    SetEq3 C (PolarArraySet3 axis c k Rstep S) ∧
+    IsRegularClosed (PolarArraySet3 c k Rstep S) ∧
+    SetEq3 C (PolarArraySet3 c k Rstep S) ∧
     SetEq3 C (polarArrayRegUnion c Rstep S k) ∧
     SetEq3 (polarStepSet3 c Rstep 1 C) C := by
-  have hRegP := polarArraySet3_isRegularClosed axis c k hRot.1 hS
+  have hRegP := polarArraySet3_isRegularClosed c k hRot.1 hS
   have hEq := dense_agreement_loc hC hRegP hKclosed hKemp hAgree
   have hCycC := setEq3_trans (setEq3_trans (transformSet3_congr _ _ hEq)
-    (polarArraySet3_cyclic_closed axis c hk hRot.1 hCyc S)) (setEq3_symm hEq)
-  exact ⟨isProperRotation3_pow hRot, fun j s => polarStepSet3_fixes_axis hAxis c s j,
-    hRegP, hEq, setEq3_trans hEq (polarArraySet3_eq_regUnion axis c k hRot.1 hS), hCycC⟩
+    (polarArraySet3_cyclic_closed c hk hRot.1 hCyc S)) (setEq3_symm hEq)
+  exact ⟨hAxisNz, isProperRotation3_pow hRot, fun j s => polarStepSet3_fixes_axis hAxis c s j,
+    hRegP, hEq, setEq3_trans hEq (polarArraySet3_eq_regUnion c k hRot.1 hS), hCycC⟩
 
 /-! ## 3. Minkowski Dilation, Erosion, Rounding, & Shelling (`MinkowskiCertMath` Bridges) -/
 
 public theorem minkDilateSet3_mono {A B : Set3} (hsub : ∀ p, A p → B p) (r : CReal) :
     ∀ p : Pt3Real, MinkDilateSet3 A r p → MinkDilateSet3 B r p :=
   fun _ ⟨q, hAq, hd⟩ => ⟨q, hsub q hAq, hd⟩
-
 public theorem minkDilateSet3_mono_radius (A : Set3) {r1 r2 : CReal}
     (hr1 : (0 : CReal) ≤ r1) (hle : r1 ≤ r2) :
     ∀ p : Pt3Real, MinkDilateSet3 A r1 p → MinkDilateSet3 A r2 p := by
@@ -1210,35 +1148,28 @@ public theorem minkDilateSet3_mono_radius (A : Set3) {r1 r2 : CReal}
     CReal.le_trans (CReal.mul_le_mul_of_nonneg_left hle hr1)
       (CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1 hle))
   exact fun _ ⟨q, hAq, hd⟩ => ⟨q, hAq, CReal.le_trans hd hsq⟩
-
 public theorem minkErodeSet3_mono {A B : Set3} (hsub : ∀ p, A p → B p) (r : CReal) :
-    ∀ p : Pt3Real, MinkErodeSet3 A r p → MinkErodeSet3 B r p :=
-  fun _ hp v hv => hsub _ (hp v hv)
-
+    ∀ p : Pt3Real, MinkErodeSet3 A r p → MinkErodeSet3 B r p := fun _ hp v hv => hsub _ (hp v hv)
 public theorem minkDilateSet3_contains_base (A : Set3) {r : CReal} (_hr : (0 : CReal) ≤ r) :
     ∀ p : Pt3Real, A p → MinkDilateSet3 A r p :=
   fun p hAp => ⟨p, hAp, by rw [creal_distSq_self]; exact CReal.sq_nonneg r⟩
-
 public theorem minkErodeSet3_contained_in_base (A : Set3) (r : CReal) :
-    ∀ p : Pt3Real, MinkErodeSet3 A r p → A p := by
-  intro p hp
-  have hz : pt3NormSq pt3Zero ≤ r * r := by
-    have h0 : pt3NormSq pt3Zero = 0 := by unfold pt3NormSq pt3Dot pt3Zero; grind
-    rw [h0]; exact CReal.sq_nonneg r
-  have h := hp pt3Zero hz; rwa [pt3_add_zero] at h
-
+    ∀ p : Pt3Real, MinkErodeSet3 A r p → A p := fun p hp => by
+  have h := hp pt3Zero (by
+    rw [show pt3NormSq pt3Zero = 0 by unfold pt3NormSq pt3Dot pt3Zero; grind]
+    exact CReal.sq_nonneg r)
+  rwa [pt3_add_zero] at h
 public theorem mink_opening_sandwich (A : Set3) {r : CReal} (hr : (0 : CReal) ≤ r) :
     (∀ p : Pt3Real, MinkErodeSet3 A r p → MinkOpenSet3 A r p) ∧
-    (∀ p : Pt3Real, MinkOpenSet3 A r p → A p) := by
-  refine ⟨minkDilateSet3_contains_base (MinkErodeSet3 A r) hr, ?_⟩
-  rintro p ⟨q, hEq, hd⟩
-  have h := hEq (pt3Sub p q) (by rwa [pt3_normSq_sub_eq_distSq])
-  rwa [pt3_add_sub_left] at h
+    (∀ p : Pt3Real, MinkOpenSet3 A r p → A p) :=
+  ⟨minkDilateSet3_contains_base (MinkErodeSet3 A r) hr, fun p ⟨q, hEq, hd⟩ => by
+    have h := hEq (pt3Sub p q) (by rwa [pt3_normSq_sub_eq_distSq]); rwa [pt3_add_sub_left] at h⟩
 
+/-- Two-sided morphological closing sandwich: `A ⊆ (A ⊕ B_r) ⊖ B_r ⊆ A ⊕ B_r`. -/
 public theorem mink_closing_sandwich (A : Set3) (r : CReal) :
-    ∀ p : Pt3Real, A p → MinkCloseSet3 A r p := by
-  intro p hAp v hv
-  refine ⟨p, hAp, ?_⟩
+    (∀ p : Pt3Real, A p → MinkCloseSet3 A r p) ∧
+    (∀ p : Pt3Real, MinkCloseSet3 A r p → MinkDilateSet3 A r p) := by
+  refine ⟨fun p hAp v hv => ⟨p, hAp, ?_⟩, minkErodeSet3_contained_in_base (MinkDilateSet3 A r) r⟩
   have hd : distSq (pt3Add p v) p = pt3NormSq v := by
     rw [← pt3_normSq_sub_eq_distSq]
     have h : pt3Sub (pt3Add p v) p = v := by
@@ -1275,18 +1206,13 @@ public theorem minkDilateSet3_commutes_transform {R : Mat3Real} (hR : IsOrthogon
     exact ⟨affineInvApply3 R t q, (transformSet3_iff_pullback hR t A q).mp hTq,
       by rwa [affineInvApply3_isometry hR]⟩
 
-public theorem regularize_isRegularClosed (S : Set3) : IsRegularClosed (Regularize S) := by
-  intro p; unfold Regularize; constructor
-  · exact closure_mono_loc fun _ hq =>
-      interior_mono_loc (fun _ hz => subset_closure_loc hz) (interior_idemp_loc hq)
-  · intro hcl
-    exact isClosed3_closure_loc (Interior S) p
-      (closure_mono_loc (fun _ hq => interior_subset_loc hq) hcl)
-
+public theorem regularize_isRegularClosed (S : Set3) : IsRegularClosed (Regularize S) := fun p =>
+  ⟨closure_mono_loc fun _ hq =>
+      interior_mono_loc (fun _ hz => subset_closure_loc hz) (interior_idemp_loc hq),
+   fun hcl => isClosed3_closure_loc (Interior S) p
+      (closure_mono_loc (fun _ hq => interior_subset_loc hq) hcl)⟩
 public theorem shellSet3_isRegularClosed (S : Set3) (t : CReal) :
-    IsRegularClosed (ShellSet3 S t) :=
-  regularize_isRegularClosed _
-
+    IsRegularClosed (ShellSet3 S t) := regularize_isRegularClosed _
 public theorem shellSet3_subset_base {S : Set3} (hClosed : IsClosed3 S) (t : CReal) :
     ∀ p : Pt3Real, ShellSet3 S t p → S p :=
   fun p hp => hClosed p (closure_mono_loc (fun _ hq => (interior_subset_loc hq).1) hp)
@@ -1546,18 +1472,17 @@ public theorem sphereCornerGeom_set3_sound {c : MinkOffsetCertModel} (h : Sphere
     exact (creal_ofRat_lt_iff 0 _).mpr (Rat.intCast_pos.mpr hDotN)
   exact ⟨hrPos, hDistEq, hCr, hDn, fun w hw => pt3_parallel_orth_transfer hCr hDn hw⟩
 
-/-- **Outward-Offset + `G^1` Seam Rounding Sandwich (`minkowski_round_cert_sandwich_set3`):**
-Bridges our verified `MinkowskiCertMath.minkowski_offset_cert_sound` directly to exact `ℝ³`
-`Set3` sandwich containment `A ⊆ C ⊆ A ⊕ B_r`, plus exact per-certificate half-space dilation and
-`G^1` cylindrical/spherical seam geometry! -/
-public theorem minkowski_round_cert_sandwich_set3
+/-- **Outward-Offset + `G^1` Seam Rounding Upper Enclosure (`minkowski_round_cert_upper_set3`):**
+Bridges verified `MinkowskiCertMath.minkowski_offset_cert_sound` directly to exact `ℝ³` upper
+containment `C ⊆ A ⊕ B_r` plus per-certificate half-space dilation and `G^1` cylindrical/spherical
+seam geometry! Producer bridge hypotheses: uniform radius agreement `hRad` and point-cover
+decomposition `hCover : ∀ p, C p → MinkCertCoversPoint certs A p`. -/
+public theorem minkowski_round_cert_upper_set3
     (certs : List MinkOffsetCertModel) (r : CReal) (A C : Set3)
     (hCert : MinkOffsetArrayOk certs)
     (hRad : ∀ (i : Nat) (hi : i < certs.length), minkCertRadiusReal (certs[i]'hi) = r)
-    (hBase : ∀ p : Pt3Real, A p → C p)
     (hCover : ∀ p : Pt3Real, C p → MinkCertCoversPoint certs A p) :
     (0 : CReal) < r ∧
-    (∀ p : Pt3Real, A p → C p) ∧
     (∀ p : Pt3Real, C p → MinkDilateSet3 A r p) ∧
     (∀ (i : Nat) (hi : i < certs.length),
       let c := certs[i]'hi
@@ -1580,7 +1505,7 @@ public theorem minkowski_round_cert_sandwich_set3
     · exact (offsetPlaneGeom_dilate_halfSpace_setEq3 ho).1
     · exact (cylEdgeGeom_set3_sound hc).1
     · exact (sphereCornerGeom_set3_sound hs).1
-  refine ⟨hrPos, hBase, ?_, ?_⟩
+  refine ⟨hrPos, ?_, ?_⟩
   · intro p hCp
     rcases hCover p hCp with hAp | ⟨i, hi, hCase⟩
     · exact minkDilateSet3_contains_base A hrPos.1 p hAp
@@ -1619,8 +1544,21 @@ public theorem minkowski_round_cert_sandwich_set3
     · right; right; have hSph := sphereCornerGeom_set3_sound hs; rw [hri] at hSph
       exact ⟨hk, hSph.2.1, hSph.2.2.1, hSph.2.2.2.1⟩
 
+/-- **Rounding Sandwich Corollary (`minkowski_round_cert_sandwich_set3`):**
+Convenience corollary pairing a producer lower-enclosure hypothesis `hBase : A ⊆ C` with the
+genuinely proved upper enclosure `minkowski_round_cert_upper_set3` (`C ⊆ A ⊕ B_r`). -/
+public theorem minkowski_round_cert_sandwich_set3
+    (certs : List MinkOffsetCertModel) (r : CReal) (A C : Set3)
+    (hCert : MinkOffsetArrayOk certs)
+    (hRad : ∀ (i : Nat) (hi : i < certs.length), minkCertRadiusReal (certs[i]'hi) = r)
+    (hBase : ∀ p : Pt3Real, A p → C p)
+    (hCover : ∀ p : Pt3Real, C p → MinkCertCoversPoint certs A p) :
+    (0 : CReal) < r ∧ (∀ p : Pt3Real, A p → C p) ∧ (∀ p : Pt3Real, C p → MinkDilateSet3 A r p) :=
+  let ⟨hr, hUp, _⟩ := minkowski_round_cert_upper_set3 certs r A C hCert hRad hCover
+  ⟨hr, hBase, hUp⟩
+
 /-- **Exact `CReal³` Box Dilation Enclosure (`minkBounds_dilate_box_set3`):**
-Lifts `MinkowskiCertMath.minkBounds_dilate_monotone` (`op = 0`) to `A ⊕ B_r ⊆ B`. -/
+Lifts `MinkowskiCertMath.minkBoundsCertOk_sound` (`op = 0`) to `BoxSet3(A) ⊕ B_r ⊆ BoxSet3(B)`. -/
 public theorem minkBounds_dilate_box_set3 {b : MinkBoundsCertModel}
     (hCert : MinkBoundsCertOk b) (hop : b.op = 0) :
     ∀ p : Pt3Real,
@@ -1686,10 +1624,12 @@ public theorem minkBounds_erode_box_setEq3 {b : MinkBoundsCertModel}
     exact ⟨by grind, by grind, by grind, by grind, by grind, by grind⟩
 
 /-- **Guaranteed Thin-Wall Shelling Thickness (`minkowski_shell_cert_wall_thickness_set3`):**
-Bridges `MinkowskiCertMath.minkBounds_shell_cavity_clearance` (`op = 3`) directly to exact `ℝ³`
-Euclidean clearance: every point `p ∈ K` of the inner cavity lies in `A ⊖ B_t`, has squared
-Euclidean distance `‖p - q‖² ≥ t²` to EVERY point `q ∉ Int(A)` (and all of `∂A`), and `Int(K)` is
-strictly disjoint from the regular-closed thin-wall `ShellSet3 A t`! -/
+Bridges `MinkowskiCertMath.minkBounds_shell_cavity_clearance` (`op = 3`) to exact `ℝ³` Euclidean
+clearance whenever `minkBoundsBoxA b` is an **inscribed box** contained inside the outer solid `A`
+(`hBoxInA : BoxSet3 (minkBoundsBoxA b) ⊆ A`, e.g. an axis-aligned box or rounded box) and the inner
+cavity `K` lies inside `minkBoundsBoxB b` (`hKInBox : K ⊆ BoxSet3 (minkBoundsBoxB b)`). Note: this
+theorem does **not** certify wall thickness from an outer bounding box (`A ⊆ BoxA`) of an arbitrary
+non-box or concave solid. -/
 public theorem minkowski_shell_cert_wall_thickness_set3
     (b : MinkBoundsCertModel) (A K : Set3)
     (hCert : MinkBoundsCertOk b) (hop : b.op = 3)
@@ -1780,27 +1720,22 @@ public theorem hlrVisible2D_transform_equiv {R : Mat3Real} (hR : IsOrthogonal3 R
 
 private theorem rayAxisMissPos1D_sound {pa da lo hi t : CReal}
     (h : RayAxisMissPos1D pa da lo hi) (ht : (0 : CReal) < t) :
-    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := by
-  rintro ⟨hlo, hhi⟩
-  rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
+    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := fun ⟨_, _⟩ => by
+  rcases h with ⟨_, h2⟩ | ⟨_, h2⟩ | ⟨_, h2⟩ | ⟨_, h2⟩
   · have := CReal.mul_nonneg ht.1 h2; grind
   · have := creal_mul_pos ht h2; grind
   · have := CReal.mul_nonneg ht.1 (show (0 : CReal) ≤ -da by grind); grind
   · have := creal_mul_pos ht (show (0 : CReal) < -da by grind); grind
-
 private theorem rayAxisBeforeAt1D_sound {pa da lo hi t0 t : CReal}
     (h : RayAxisBeforeAt1D pa da lo hi t0) (hle : t ≤ t0) :
-    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := by
-  rintro ⟨hlo, hhi⟩
-  rcases h with ⟨hd, hlt⟩ | ⟨hd, hlt⟩
+    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := fun ⟨_, _⟩ => by
+  rcases h with ⟨hd, _⟩ | ⟨hd, _⟩
   · have := CReal.mul_le_mul_of_nonneg_right hle hd.1; grind
   · have := CReal.mul_le_mul_of_nonneg_right hle (show (0 : CReal) ≤ -da by grind); grind
-
 private theorem rayAxisAfterAt1D_sound {pa da lo hi t0 t : CReal}
     (h : RayAxisAfterAt1D pa da lo hi t0) (hge : t0 ≤ t) :
-    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := by
-  rintro ⟨hlo, hhi⟩
-  rcases h with ⟨hd, hlt⟩ | ⟨hd, hlt⟩
+    ¬ (lo ≤ pa + t * da ∧ pa + t * da ≤ hi) := fun ⟨_, _⟩ => by
+  rcases h with ⟨hd, _⟩ | ⟨hd, _⟩
   · have := CReal.mul_le_mul_of_nonneg_right hge hd.1; grind
   · have := CReal.mul_le_mul_of_nonneg_right hge (show (0 : CReal) ≤ -da by grind); grind
 
@@ -1908,25 +1843,18 @@ private theorem rat_abs_le_iff_loc {a b : Rat} : a.abs ≤ b ↔ -b ≤ a ∧ a 
 
 private theorem rat_le_two_pow_of_nonneg (r : Rat) (hr : 0 ≤ r) :
     ∃ s : Nat, r ≤ (2 : Rat) ^ s := by
-  refine ⟨r.num.natAbs + 1, ?_⟩
-  have h1 : r ≤ (r.num.natAbs : Rat) := by
-    have hnum : r.num ≤ (r.num.natAbs : Int) := by omega
-    have hden : (1 : Rat) ≤ (r.den : Rat) := Rat.natCast_le_natCast.mpr r.den_pos
+  refine ⟨r.num.natAbs + 1, Rat.le_trans (b := (r.num.natAbs : Rat)) ?_ ?_⟩
+  · have hden : (1 : Rat) ≤ (r.den : Rat) := Rat.natCast_le_natCast.mpr r.den_pos
     have hmul : r * (r.den : Rat) = (r.num : Rat) := by
-      have hne : (r.den : Rat) ≠ 0 := Rat.ne_of_gt (Rat.natCast_pos.mpr r.den_pos)
       conv => lhs; arg 1; rw [← Rat.mkRat_self r, Rat.mkRat_eq_div]
-      exact Rat.div_mul_cancel hne
-    have hle1 : r ≤ r * (r.den : Rat) := by
-      have := Rat.mul_le_mul_of_nonneg_left hden hr; rwa [Rat.mul_one] at this
-    have hle2 : (r.num : Rat) ≤ (r.num.natAbs : Rat) := by
-      rw [← Rat.intCast_natCast]; exact Rat.intCast_le_intCast.mpr hnum
+      exact Rat.div_mul_cancel (Rat.ne_of_gt (Rat.natCast_pos.mpr r.den_pos))
+    have := Rat.mul_le_mul_of_nonneg_left hden hr; rw [Rat.mul_one] at this
+    have : (r.num : Rat) ≤ (r.num.natAbs : Rat) := by
+      rw [← Rat.intCast_natCast]; exact Rat.intCast_le_intCast.mpr (by omega)
     grind
-  have h2 : (r.num.natAbs : Rat) ≤ (2 : Rat) ^ (r.num.natAbs + 1) := by
-    have := nat_lt_two_pow_loc (r.num.natAbs + 1)
-    have hle := Rat.natCast_le_natCast.mpr (show r.num.natAbs ≤ 2 ^ (r.num.natAbs + 1) by omega)
-    rwa [Rat.natCast_pow] at hle
-  exact Rat.le_trans h1 h2
-
+  · have := nat_lt_two_pow_loc (r.num.natAbs + 1)
+    simpa [Rat.natCast_pow] using
+      Rat.natCast_le_natCast.mpr (show r.num.natAbs ≤ 2 ^ (r.num.natAbs + 1) by omega)
 private theorem exists_twoPowInv_creal_lt {ε : CReal} (hε : (0 : CReal) < ε) :
     ∃ k : Nat, CReal.ofRat (twoPowInv k) < ε := by
   obtain ⟨N, hN⟩ := cReal_archimedean ((1 : CReal) / ε)
@@ -1935,69 +1863,56 @@ private theorem exists_twoPowInv_creal_lt {ε : CReal} (hε : (0 : CReal) < ε) 
     simpa [Rat.natCast_pow] using Rat.natCast_lt_natCast.mpr (nat_lt_two_pow_loc N)
   have h2Pos : (0 : CReal) < CReal.ofRat ((2 : Rat) ^ N) :=
     (creal_ofRat_lt_iff 0 _).mpr (Rat.pow_pos (by decide))
-  have h1 : (1 : CReal) / ε < CReal.ofRat ((2 : Rat) ^ N) :=
-    creal_lt_trans hN ((creal_ofRat_lt_iff _ _).mpr hltPow)
   have h2 : (1 : CReal) < CReal.ofRat ((2 : Rat) ^ N) * ε := by
-    have hm := creal_mul_lt_mul_of_pos_right h1 hε
+    have hm := creal_mul_lt_mul_of_pos_right
+      (creal_lt_trans hN ((creal_ofRat_lt_iff _ _).mpr hltPow)) hε
     rwa [creal_div_mul_cancel hε.2.symm] at hm
-  have hinvPos : (0 : CReal) < (CReal.ofRat ((2 : Rat) ^ N))⁻¹ :=
-    (Lean.Grind.Field.IsOrdered.inv_pos_iff (a := CReal.ofRat ((2 : Rat) ^ N))).mpr h2Pos
-  have hm := creal_mul_lt_mul_of_pos_left h2 hinvPos
+  have hm := creal_mul_lt_mul_of_pos_left h2
+    ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := CReal.ofRat ((2 : Rat) ^ N))).mpr h2Pos)
   rw [← CReal.mul_assoc, CReal.mul_comm _ (CReal.ofRat _), CReal.mul_inv_cancel h2Pos.2.symm,
     CReal.one_mul, CReal.mul_one] at hm
-  unfold twoPowInv; rw [creal_ofRat_div, CReal.ofRat_one, CReal.div_eq_mul_inv, CReal.one_mul]
-  exact hm
-
+  unfold twoPowInv; rwa [creal_ofRat_div, CReal.ofRat_one, CReal.div_eq_mul_inv, CReal.one_mul]
 private theorem creal_exists_rat_between {u v : CReal} (huv : u < v) :
     ∃ q : Rat, u < CReal.ofRat q ∧ CReal.ofRat q < v := by
-  have hd : (0 : CReal) < (v - u) / (2 : CReal) := creal_half_pos (by grind)
-  obtain ⟨k, hk⟩ := exists_twoPowInv_creal_lt hd
+  obtain ⟨k, hk⟩ := exists_twoPowInv_creal_lt (creal_half_pos (show (0 : CReal) < v - u by grind))
   let mid : CReal := (u + v) / (2 : CReal)
   obtain ⟨seq, hseq⟩ := Quotient.exists_rep mid
   have hball : CReal.inBall mid ⟨seq.approx k, twoPowInv k, twoPowInv_nonneg_loc k⟩ := by
     rw [← hseq]
-    exact CReal.inBall_of_approx seq ⟨seq.approx k, twoPowInv k, twoPowInv_nonneg_loc k⟩
-      fun m => by rw [Rat.add_comm]; exact seq.regular m k
+    exact CReal.inBall_of_approx seq _ fun m => by rw [Rat.add_comm]; exact seq.regular m k
   refine ⟨seq.approx k, ?_, ?_⟩
   · have h1 := hball.2; dsimp only [mid] at h1; rw [CReal.ofRat_add] at h1; grind
   · have h1 := hball.1; dsimp only [mid] at h1; rw [CReal.ofRat_sub] at h1; grind
 
 private noncomputable def propBisectStep (P : CReal → Prop) (iv : Rat × Rat) : Rat × Rat :=
   let m := (iv.1 + iv.2) / 2
-  open Classical in
-  if P (CReal.ofRat m) then (m, iv.2) else (iv.1, m)
-
+  open Classical in if P (CReal.ofRat m) then (m, iv.2) else (iv.1, m)
 private noncomputable def propBisectIter (P : CReal → Prop) (a b : Rat) : Nat → Rat × Rat
-  | 0 => (a, b)
-  | n + 1 => propBisectStep P (propBisectIter P a b n)
-
+  | 0 => (a, b) | n + 1 => propBisectStep P (propBisectIter P a b n)
 private theorem propBisectIter_width (P : CReal → Prop) (a b : Rat) (n : Nat) :
     (propBisectIter P a b n).2 - (propBisectIter P a b n).1 = (b - a) * twoPowInv n := by
   induction n with
   | zero => simp [propBisectIter, twoPowInv_zero_loc]
   | succ k ih =>
     simp only [propBisectIter, propBisectStep]; split
-    · have : (propBisectIter P a b k).2 -
-          ((propBisectIter P a b k).1 + (propBisectIter P a b k).2) / 2 =
+    · have : (propBisectIter P a b k).2 - ((propBisectIter P a b k).1 +
+          (propBisectIter P a b k).2) / 2 =
           ((propBisectIter P a b k).2 - (propBisectIter P a b k).1) / 2 := by grind
       rw [this, ih, twoPowInv_succ_loc]; grind
     · have : ((propBisectIter P a b k).1 + (propBisectIter P a b k).2) / 2 -
           (propBisectIter P a b k).1 =
           ((propBisectIter P a b k).2 - (propBisectIter P a b k).1) / 2 := by grind
       rw [this, ih, twoPowInv_succ_loc]; grind
-
 private theorem propBisectIter_inv (P : CReal → Prop) {a b : Rat} (hab : a ≤ b)
     (ha : P (CReal.ofRat a)) (hb : ¬ P (CReal.ofRat b)) (n : Nat) :
     (propBisectIter P a b n).1 ≤ (propBisectIter P a b n).2 ∧
-    P (CReal.ofRat (propBisectIter P a b n).1) ∧
-    ¬ P (CReal.ofRat (propBisectIter P a b n).2) := by
+    P (CReal.ofRat (propBisectIter P a b n).1) ∧ ¬ P (CReal.ofRat (propBisectIter P a b n).2) := by
   induction n with
   | zero => exact ⟨hab, ha, hb⟩
   | succ k ih =>
     simp only [propBisectIter, propBisectStep]; split
-    · next hmid => exact ⟨by grind, hmid, ih.2.2⟩
-    · next hmid => exact ⟨by grind, ih.2.1, hmid⟩
-
+    · next h => exact ⟨by grind, h, ih.2.2⟩
+    · next h => exact ⟨by grind, ih.2.1, h⟩
 private theorem propBisectIter_nested (P : CReal → Prop) {a b : Rat} (hab : a ≤ b)
     {m n : Nat} (hmn : m ≤ n) :
     (propBisectIter P a b m).1 ≤ (propBisectIter P a b n).1 ∧
@@ -2010,72 +1925,54 @@ private theorem propBisectIter_nested (P : CReal → Prop) {a b : Rat} (hab : a 
     simp only [propBisectIter, propBisectStep]; split
     · exact ⟨by grind, ih.2⟩
     · exact ⟨ih.1, by grind⟩
-
 private theorem creal_bisect_exists_cut (P : CReal → Prop) {a b : Rat} (hab : a < b)
     (ha : P (CReal.ofRat a)) (hb : ¬ P (CReal.ofRat b)) :
     ∃ tStar : CReal, CReal.ofRat a ≤ tStar ∧ tStar ≤ CReal.ofRat b ∧
-      ∀ k : Nat,
-        CReal.ofRat (propBisectIter P a b k).1 ≤ tStar ∧
+      ∀ k : Nat, CReal.ofRat (propBisectIter P a b k).1 ≤ tStar ∧
         tStar ≤ CReal.ofRat (propBisectIter P a b k).2 ∧
         P (CReal.ofRat (propBisectIter P a b k).1) ∧
         ¬ P (CReal.ofRat (propBisectIter P a b k).2) := by
   have hab_le : a ≤ b := Rat.le_of_lt hab
   obtain ⟨s, hs⟩ := rat_le_two_pow_of_nonneg (b - a) (by grind)
+  have hbd : ∀ n : Nat, (b - a) * twoPowInv (n + s) ≤ twoPowInv n := fun n => by
+    have := Rat.mul_le_mul_of_nonneg_right hs (twoPowInv_nonneg_loc (n + s))
+    rwa [twoPowInv_mul_pow_loc] at this
   let seq : RegSeq := {
     approx := fun n => (propBisectIter P a b (n + s)).1
     regular := fun m n => by
       have hpair : ∀ i j : Nat, i ≤ j →
           ((propBisectIter P a b (i + s)).1 - (propBisectIter P a b (j + s)).1).abs ≤
-            twoPowInv i + twoPowInv j := by
-        intro i j hij
-        have hnest := propBisectIter_nested P hab_le (show i + s ≤ j + s by omega)
-        have hinv_j := propBisectIter_inv P hab_le ha hb (j + s)
-        have hw := propBisectIter_width P a b (i + s)
-        have hle_diff : (propBisectIter P a b (j + s)).1 - (propBisectIter P a b (i + s)).1 ≤
-            (b - a) * twoPowInv (i + s) := by grind
-        have hbd : (b - a) * twoPowInv (i + s) ≤ twoPowInv i := by
-          have := Rat.mul_le_mul_of_nonneg_right hs (twoPowInv_nonneg_loc (i + s))
-          rwa [twoPowInv_mul_pow_loc] at this
-        have habs : ((propBisectIter P a b (i + s)).1 - (propBisectIter P a b (j + s)).1).abs =
-            (propBisectIter P a b (j + s)).1 - (propBisectIter P a b (i + s)).1 := by
-          rw [Rat.abs_sub_comm, Rat.abs_of_nonneg (by grind)]
-        have := twoPowInv_nonneg_loc j; rw [habs]; grind
+            twoPowInv i + twoPowInv j := fun i j hij => by
+        have := propBisectIter_nested P hab_le (show i + s ≤ j + s by omega)
+        have := propBisectIter_inv P hab_le ha hb (j + s)
+        have := propBisectIter_width P a b (i + s); have := hbd i; have := twoPowInv_nonneg_loc j
+        rw [Rat.abs_sub_comm, Rat.abs_of_nonneg (by grind)]; grind
       cases Nat.le_total m n with
       | inl h => exact hpair m n h
-      | inr h => rw [Rat.abs_sub_comm, Rat.add_comm]; exact hpair n m h
-  }
+      | inr h => rw [Rat.abs_sub_comm, Rat.add_comm]; exact hpair n m h }
   let tStar : CReal := Quotient.mk RegSeq.setoid seq
-  have hbounds : ∀ k : Nat,
-      CReal.ofRat (propBisectIter P a b k).1 ≤ tStar ∧
-      tStar ≤ CReal.ofRat (propBisectIter P a b k).2 := by
-    intro k
+  have hbounds : ∀ k : Nat, CReal.ofRat (propBisectIter P a b k).1 ≤ tStar ∧
+      tStar ≤ CReal.ofRat (propBisectIter P a b k).2 := fun k => by
     let lo := (propBisectIter P a b k).1; let hi := (propBisectIter P a b k).2
-    have hinvk := propBisectIter_inv P hab_le ha hb k
+    have := propBisectIter_inv P hab_le ha hb k
     let bk : RatBall := ⟨(lo + hi) / 2, (hi - lo) / 2, by grind⟩
-    have hball : CReal.inBall tStar bk := by
-      apply CReal.inBall_of_approx seq bk; intro n; dsimp only [bk, seq]
-      have := twoPowInv_nonneg_loc n
+    have hball : CReal.inBall tStar bk := CReal.inBall_of_approx seq bk fun n => by
+      dsimp only [bk, seq]; have := twoPowInv_nonneg_loc n
       cases Nat.le_total k (n + s) with
       | inl hle =>
-        have hnest := propBisectIter_nested P hab_le hle
-        have hinvn := propBisectIter_inv P hab_le ha hb (n + s)
-        rw [rat_abs_le_iff_loc]; grind
+        have := propBisectIter_nested P hab_le hle
+        have := propBisectIter_inv P hab_le ha hb (n + s); rw [rat_abs_le_iff_loc]; grind
       | inr hle =>
-        have hnest := propBisectIter_nested P hab_le hle
-        have hinvn := propBisectIter_inv P hab_le ha hb (n + s)
-        have hw := propBisectIter_width P a b (n + s)
-        have hbd : (b - a) * twoPowInv (n + s) ≤ twoPowInv n := by
-          have := Rat.mul_le_mul_of_nonneg_right hs (twoPowInv_nonneg_loc (n + s))
-          rwa [twoPowInv_mul_pow_loc] at this
-        rw [rat_abs_le_iff_loc]; grind
-    have hlo_eq : bk.mid - bk.rad = lo := by dsimp [bk]; grind
-    have hhi_eq : bk.mid + bk.rad = hi := by dsimp [bk]; grind
-    have hb1 := hball.1; rw [hlo_eq] at hb1
-    have hb2 := hball.2; rw [hhi_eq] at hb2
+        have := propBisectIter_nested P hab_le hle
+        have := propBisectIter_inv P hab_le ha hb (n + s)
+        have := propBisectIter_width P a b (n + s); have := hbd n; rw [rat_abs_le_iff_loc]; grind
+    have hb1 := hball.1; have hb2 := hball.2
+    rw [show bk.mid - bk.rad = lo by dsimp [bk]; grind] at hb1
+    rw [show bk.mid + bk.rad = hi by dsimp [bk]; grind] at hb2
     exact ⟨hb1, hb2⟩
-  refine ⟨tStar, (hbounds 0).1, (hbounds 0).2, fun k => ?_⟩
-  have hinvk := propBisectIter_inv P hab_le ha hb k
-  exact ⟨(hbounds k).1, (hbounds k).2, hinvk.2.1, hinvk.2.2⟩
+  exact ⟨tStar, (hbounds 0).1, (hbounds 0).2, fun k =>
+    let hi := propBisectIter_inv P hab_le ha hb k
+    ⟨(hbounds k).1, (hbounds k).2, hi.2.1, hi.2.2⟩⟩
 
 /-- Any solid enclosed in a rational AABB `box` is escaped by any non-zero forward ray. -/
 public theorem bounded_in_box_ray_escapes {S : Set3} {box : Box3Rat}
@@ -2108,17 +2005,12 @@ public theorem bounded_in_box_ray_escapes {S : Set3} {box : Box3Rat}
       rw [creal_div_mul_cancel hpos.2.symm] at hmul; grind
   rcases hComp with hdx | hdy | hdz
   · obtain ⟨tE, htE, hOut⟩ := esc1D p.1 d.1 (CReal.ofRat box.xmin) (CReal.ofRat box.xmax) hdx
-    exact ⟨tE, htE, fun t ht hS => by
-      have hin := hBound _ hS; unfold InBox3 rayPoint3 pt3Add pt3Scale at hin
-      exact hOut t ht ⟨hin.1, hin.2.1⟩⟩
+    exact ⟨tE, htE, fun t ht hS => let hin := hBound _ hS; hOut t ht ⟨hin.1, hin.2.1⟩⟩
   · obtain ⟨tE, htE, hOut⟩ := esc1D p.2.1 d.2.1 (CReal.ofRat box.ymin) (CReal.ofRat box.ymax) hdy
-    exact ⟨tE, htE, fun t ht hS => by
-      have hin := hBound _ hS; unfold InBox3 rayPoint3 pt3Add pt3Scale at hin
-      exact hOut t ht ⟨hin.2.2.1, hin.2.2.2.1⟩⟩
+    exact ⟨tE, htE, fun t ht hS => let hin := hBound _ hS; hOut t ht ⟨hin.2.2.1, hin.2.2.2.1⟩⟩
   · obtain ⟨tE, htE, hOut⟩ := esc1D p.2.2 d.2.2 (CReal.ofRat box.zmin) (CReal.ofRat box.zmax) hdz
-    exact ⟨tE, htE, fun t ht hS => by
-      have hin := hBound _ hS; unfold InBox3 rayPoint3 pt3Add pt3Scale at hin
-      exact hOut t ht ⟨hin.2.2.2.2.1, hin.2.2.2.2.2⟩⟩
+    exact ⟨tE, htE, fun t ht hS => let hin := hBound _ hS
+      hOut t ht ⟨hin.2.2.2.2.1, hin.2.2.2.2.2⟩⟩
 
 private theorem ray_ball_of_param_close {p d : Pt3Real} {tStar t r : CReal}
     (_hr : (0 : CReal) < r) {w : CReal} (hwNn : (0 : CReal) ≤ w)
@@ -2218,9 +2110,10 @@ public theorem ray_interior_hit_implies_boundary_hit {S : Set3} {p d : Pt3Real}
 
 /-! ### BVH Ray-Cull Tree Certificate & End-to-End HLR Soundness Bridges -/
 
-/-- Verified BVH ray-exclusion certificate tree on a `CertCheckV2` BVH node array `nodes`:
-every node on the traversal frontier either misses the ray via `IvBox3RayDisjointCert`, passes
-verified ray-face exclusion (`SetDisjoint3`), or splits into two certified children. -/
+/-- Pure-Lean BVH ray-exclusion certificate tree reusing `CertCheckV2`'s `BvhNodeModel` layout
+(no C0/x86-64 `BvhRayPruned` checker yet): every node on the traversal frontier either misses the
+ray via `IvBox3RayDisjointCert`, passes ray-face exclusion (`SetDisjoint3`), or splits into two
+certified children. -/
 public inductive BvhRayPruned (nodes : List BvhNodeModel) (p d : Pt3Real) : Nat → Prop where
   | boxMiss {k : Nat} (hk : k < nodes.length)
       (hMiss : IvBox3RayDisjointCert (nodes[k]'hk).bbox p d) :
@@ -2255,8 +2148,10 @@ public theorem bvhRayPruned_sound {nodes : List BvhNodeModel} {p d : Pt3Real}
     · exact hDisjR q hRay hR
 
 /-- **Zero-OCCT Analytical 2D HLR Visibility Soundness (`hlr_bvh_ray_disjoint_implies_visible`):**
-Bridges verified BVH ray-box / ray-face exclusion (`BvhTreeCoverWf` + `BvhNodesBoxSound` +
-`ivBox3_ray_disjoint`) directly to exact analytical 2D visibility `HlrVisible2D S d p`! -/
+Pure-Lean mathematical bridge reusing `CertCheckV2`'s `BvhTreeCoverWf`, `MasterBridgeBvh`'s
+`BvhNodesBoxSound`, and `ivBox3_ray_disjoint` to certify exact analytical 2D visibility
+`HlrVisible2D S d p` (with `hBound`, `hRootCov`, and `BvhRayPruned` as explicit producer bridge
+hypotheses). -/
 public theorem hlr_bvh_ray_disjoint_implies_visible
     (S : Set3) (d p : Pt3Real) (nodes : List BvhNodeModel)
     (hBnd : Boundary3 S p)
@@ -2275,26 +2170,32 @@ public theorem hlr_bvh_ray_disjoint_implies_visible
   obtain ⟨tStar, htStarPos, hBndStar⟩ := ray_interior_hit_implies_boundary_hit hEsc ⟨t, ht, hInt⟩
   exact hRootDisj (rayPoint3 p d tStar) ⟨tStar, htStarPos, rfl⟩ (hCov _ hBndStar)
 
-/-- **Zero-OCCT Analytical 2D HLR Occlusion Soundness (`hlr_bvh_witness_hit_implies_occluded`):**
-Any certified strictly forward interior witness hit `p + tHit • d ∈ Int(S)` (`tHit > 0`)
+/-- **Zero-OCCT Analytical 2D HLR Occlusion Soundness (`hlr_witness_hit_implies_occluded`):**
+Any direct strictly forward interior witness hit `p + tHit • d ∈ Int(S)` (`tHit > 0`)
 unconditionally certifies genuine occlusion `¬ HlrVisible2D S d p`. -/
-public theorem hlr_bvh_witness_hit_implies_occluded
+public theorem hlr_witness_hit_implies_occluded
     (S : Set3) (d p : Pt3Real) (tHit : CReal)
     (htPos : (0 : CReal) < tHit)
     (hHit : Interior3 S (rayPoint3 p d tHit)) :
     ¬ HlrVisible2D S d p :=
   fun hVis => hVis.2 tHit htPos hHit
 
-/-- **Box-Witness HLR Occlusion Corollary (`hlr_bvh_box_witness_implies_occluded`):**
-If a forward ray hits an order-key `IvBox3Keys` witness box certified inside `Int(S)` at `tHit > 0`,
-then `p` is genuinely occluded (`¬ HlrVisible2D S d p`). -/
-public theorem hlr_bvh_box_witness_implies_occluded
+/-- **Order-Key Box-Witness HLR Occlusion (`hlr_ivbox_witness_implies_occluded`):**
+If a forward ray hits a well-formed finite order-key `IvBox3Keys` witness box (`boxHit.Wf`)
+certified inside `Int(S)` at `tHit > 0`, then `boxHit.toBox3Rat.Wf` holds (via `Tier0Math`) and
+`p` is genuinely occluded (`¬ HlrVisible2D S d p`). -/
+public theorem hlr_ivbox_witness_implies_occluded
     (S : Set3) (d p : Pt3Real) (boxHit : IvBox3Keys) (tHit : CReal)
+    (hWf : boxHit.Wf)
     (htPos : (0 : CReal) < tHit)
     (hInBox : InBox3 (rayPoint3 p d tHit) boxHit.toBox3Rat)
     (hBoxInt : ∀ q : Pt3Real, InBox3 q boxHit.toBox3Rat → Interior3 S q) :
-    ¬ HlrVisible2D S d p :=
-  hlr_bvh_witness_hit_implies_occluded S d p tHit htPos (hBoxInt _ hInBox)
+    boxHit.toBox3Rat.Wf ∧ ¬ HlrVisible2D S d p := by
+  refine ⟨?_, hlr_witness_hit_implies_occluded S d p tHit htPos (hBoxInt _ hInBox)⟩
+  unfold Box3Rat.Wf IvBox3Keys.toBox3Rat
+  exact ⟨(key_le_iff_rat_le hWf.1 hWf.2.1).mp hWf.2.2.2.2.2.2.1,
+    (key_le_iff_rat_le hWf.2.2.1 hWf.2.2.2.1).mp hWf.2.2.2.2.2.2.2.1,
+    (key_le_iff_rat_le hWf.2.2.2.2.1 hWf.2.2.2.2.2.1).mp hWf.2.2.2.2.2.2.2.2⟩
 
 /-! ## 5. `<= std3` Compile-Time Axiom Guards (100% of Public Theorems) -/
 
@@ -2367,6 +2268,7 @@ public theorem hlr_bvh_box_witness_implies_occluded
 #assert_std3 offsetPlaneGeom_dilate_halfSpace_setEq3
 #assert_std3 cylEdgeGeom_set3_sound
 #assert_std3 sphereCornerGeom_set3_sound
+#assert_std3 minkowski_round_cert_upper_set3
 #assert_std3 minkowski_round_cert_sandwich_set3
 #assert_std3 minkBounds_dilate_box_set3
 #assert_std3 minkBounds_erode_box_setEq3
@@ -2381,7 +2283,7 @@ public theorem hlr_bvh_box_witness_implies_occluded
 #assert_std3 ray_interior_hit_implies_boundary_hit
 #assert_std3 bvhRayPruned_sound
 #assert_std3 hlr_bvh_ray_disjoint_implies_visible
-#assert_std3 hlr_bvh_witness_hit_implies_occluded
-#assert_std3 hlr_bvh_box_witness_implies_occluded
+#assert_std3 hlr_witness_hit_implies_occluded
+#assert_std3 hlr_ivbox_witness_implies_occluded
 
 end LeanQbe.T.Examples.BRep.Proofs

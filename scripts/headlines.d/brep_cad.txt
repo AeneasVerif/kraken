@@ -158,8 +158,8 @@ LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert LeanQbe.T.Examples.BRep.Quer
 LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert.bqCad2DCertImg_ok
 
 # Superpowers R^3 Set3 Soundness Lifts (Transforms, Mirror, PolarArray, Minkowski, & 2D HLR)
-# (all 85 public theorems in Proofs/SuperpowersSet3.lean carry in-file #assert_std3;
-#  20 crown-jewel headlines below verified audit_axioms --strict-std3 bad=0)
+# (all 86 public theorems in Proofs/SuperpowersSet3.lean carry in-file #assert_std3;
+#  21 crown-jewel headlines below verified audit_axioms --strict-std3 bad=0)
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_interior
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_closure
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_regular
@@ -172,11 +172,12 @@ LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.pr
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.profiles_polar_array_cert_sound_set3
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mink_opening_sandwich
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mink_closing_sandwich
-LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkowski_round_cert_sandwich_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkowski_round_cert_upper_set3
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkBounds_erode_box_setEq3
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkowski_shell_cert_wall_thickness_set3
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlrVisible2D_iff_no_forward_hit
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.ivBox3_ray_disjoint
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.ray_interior_hit_implies_boundary_hit
 LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_bvh_ray_disjoint_implies_visible
-LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_bvh_witness_hit_implies_occluded
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_witness_hit_implies_occluded
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_ivbox_witness_implies_occluded

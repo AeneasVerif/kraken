@@ -94,28 +94,33 @@ geometric producer/driver**:
       `cayley_arc_cert_exact_sound`), global 2-Lipschitz and combined `(cx, cy, R, t)` snap deviation
       bounds (`cayleyArcPt_snap_component_bound`), and strict CCW sweep-order preservation
       (`cayley_sweep_ccw_pos`) backing Cayley rational arc snapping in `brep_profiles_extrude.inc`.
-  19. `SuperpowersSet3` (`Ref/SuperpowersSet3.lean`, `Proofs/SuperpowersSet3.lean`, **85**
+  19. `SuperpowersSet3` (`Ref/SuperpowersSet3.lean`, `Proofs/SuperpowersSet3.lean`, **86**
       `#assert_std3` pure mathematical theorems, `<= std3`, `0 sorry`, `0 maxHeartbeats`, `0` C0
-      edits): lifts local Superpowers certificate checkers (`ProfilesCertMath`, `MinkowskiCertMath`,
-      `Tier0Math`, `CertCheckV2` / `MasterBridgeBvh`) into exact $\mathbb{R}^3$ (`CReal³`) `Set3`
-      semantics:
+      edits): pure-Lean $\mathbb{R}^3$ (`CReal³`) `Set3` semantics and mathematical bridges for
+      Superpowers transforms, Minkowski rounding/shelling, and 2D HLR:
       - *Transforms, Mirror, & PolarArray:* orthogonal `Mat3Real` isometry algebra (`R^T R = I →
         R R^T = I ∧ det(R) = ±1`), preservation of `Interior`/`Closure`/`Boundary`/`IsRegularClosed`
         and commutation with `RegUnion`/`RegInter`/`RegDiff`, Householder `MirrorSet3` involution &
-        `det = -1` orientation flip, cyclic closure & regularity of `PolarArraySet3`, and direct
-        `SetEq3` bridges (`profiles_transform_cert_sound_set3`, `profiles_mirror_cert_sound_set3`,
-        `profiles_polar_array_cert_sound_set3`).
+        `det = -1` orientation flip, cyclic closure & regularity of `PolarArraySet3`. Directly
+        bridges `ProfilesCert.MirrorFrameCertOk` (`profiles_mirror_cert_sound_set3`, including
+        signed-permutation matrix right-multiplication restoration `mat3NegV`/`mat3NegW`/`mat3SwapUV`);
+        `profiles_transform_cert_sound_set3` and `profiles_polar_array_cert_sound_set3` are pure-math
+        `Set3` theorems over `IsOrthogonal3`/`IsProperRotation3` + dense agreement (no separate C0
+        transform/polar certifier in `ProfilesCert`).
       - *Minkowski Rounding & Shelling:* exact `MinkDilateSet3` / `MinkErodeSet3` / `ShellSet3`
-        monotonicity, opening/closing sandwiches, duality, exact box erosion `SetEq3`
-        (`minkBounds_erode_box_setEq3`), outward-offset + $G^1$ seam rounding sandwich
-        (`minkowski_round_cert_sandwich_set3`: $A \subseteq C \subseteq A \oplus B_r$), and
-        guaranteed Euclidean shelling wall thickness (`minkowski_shell_cert_wall_thickness_set3`:
-        $\forall p \in K,\; \forall q \notin \mathrm{Int}(A),\; \|p - q\|^2 \ge t^2$).
+        monotonicity, two-sided opening/closing sandwiches, duality, exact box erosion `SetEq3`
+        (`minkBounds_erode_box_setEq3`), outward-offset + $G^1$ seam upper enclosure
+        (`minkowski_round_cert_upper_set3`: $C \subseteq A \oplus B_r$, with sandwich corollary
+        `minkowski_round_cert_sandwich_set3` when paired with producer lower enclosure $A \subseteq C$),
+        and inscribed-box Euclidean shelling wall thickness (`minkowski_shell_cert_wall_thickness_set3`:
+        $\forall p \in K,\; \forall q \notin \mathrm{Int}(A),\; \|p - q\|^2 \ge t^2$ when
+        $\mathrm{Box}_A \subseteq A$ and $K \subseteq \mathrm{Box}_B$).
       - *Zero-OCCT Analytical 2D HLR:* exact visibility predicate `HlrVisible2D`, division-free
         Kay-Kajiya slab & pure `u64` order-key ray-box exclusion (`ivBox3_ray_disjoint`), `CReal`
-        Dedekind-bisection ray-boundary connectivity (`ray_interior_hit_implies_boundary_hit`), and
-        verified BVH visibility/occlusion bridges (`hlr_bvh_ray_disjoint_implies_visible`,
-        `hlr_bvh_witness_hit_implies_occluded`).
+        Dedekind-bisection ray-boundary connectivity (`ray_interior_hit_implies_boundary_hit`),
+        pure-Lean BVH visibility bridge (`hlr_bvh_ray_disjoint_implies_visible` via `BvhRayPruned`),
+        and direct/order-key-box occlusion soundness (`hlr_witness_hit_implies_occluded`,
+        `hlr_ivbox_witness_implies_occluded`).
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -178,7 +183,22 @@ geometric producer/driver**:
     RUR root-checking and D5 number-field kernels under `brepRurNfpUnit` preconditions
     (`RurFieldAlgebraWf`, `QqbarIsoAt`, `RurFieldIsolates`); the surrounding C11 `flint_solve*.c`
     Buchberger/RUR computation, `fs_nf_parse_field` Sturm/squarefree checks, struct marshaling, and
-    budget-exhaustion fallbacks remain unverified C11.
+    budget-exhaustion fallbacks remain unverified C11. For `SuperpowersSet3`, all `86` theorems are
+    pure-Lean mathematical lifts (`0` C0 edits): (a) `profiles_mirror_cert_sound_set3` directly
+    bridges `ProfilesCert.MirrorFrameCertOk` (`ProfilesCertMath`), whereas
+    `profiles_transform_cert_sound_set3` and `profiles_polar_array_cert_sound_set3` are pure-math
+    `Set3` theorems over `IsOrthogonal3`/`IsProperRotation3` (no separate transform/polar C0
+    certifier in `ProfilesCert`); (b) `minkowski_round_cert_upper_set3` proves $C \subseteq A \oplus B_r$
+    from `MinkOffsetArrayOk` under producer hypotheses `hRad` and `hCover` (`MinkCertCoversPoint`),
+    while `minkowski_round_cert_sandwich_set3` additionally takes a producer lower enclosure
+    `hBase : A ⊆ C`; (c) `minkowski_shell_cert_wall_thickness_set3` requires `minkBoundsBoxA b` to be
+    an **inscribed** box inside `A` (`hBoxInA : BoxSet3 (minkBoundsBoxA b) ⊆ A`, e.g. an axis-aligned
+    box or rounded box) with cavity `K ⊆ BoxSet3 (minkBoundsBoxB b)` (`hKInBox`) and does not certify
+    wall thickness from an outer AABB of an arbitrary non-box/concave solid; and (d) `BvhRayPruned`
+    and `hlr_bvh_ray_disjoint_implies_visible` form a pure-Lean mathematical bridge reusing
+    `CertCheckV2`'s `BvhNodeModel`/`BvhTreeCoverWf` (no C0/x86-64 `BvhRayPruned` checker yet), with
+    `hAgree`, `hBase`, `hCover`, `hRad`, `hBoxInA`, `hKInBox`, `hBound`, `hRootCov`, `BvhRayPruned`,
+    and interior occlusion witnesses (`hHit`/`hBoxInt`) remaining explicit producer hypotheses.
 
 ### B. Unverified C11 Geometric Producer & Driver (`runtime/brep_exact_core.{h,c}`, `runtime/brep_profiles.{h,c}`, `runtime/brep_minkowski.{h,c}`, `runtime/brep_hlr.{h,c}`, `runtime/brep_freeform.{h,c}`)
 - `runtime/brep_exact_core.c` is an **unverified** GMP-free C11 solid-modeling engine (exact $\mathbb{Q}(\theta)$
@@ -227,10 +247,13 @@ geometric producer/driver**:
   probing), and exports standalone SVG (`31/31` PASS in `test/brep_hlr_test.c`, including all `14/14`
   `T60–T62` periodic-sliver cases at max `rel_err = 3.50e-09` with `0` wrapped periodic arcs, plus 6
   adversarial edge-case regressions and `0` ASan/UBSan/LSan findings). While the C11 2D curve
-  extraction & SVG projection pipeline remains unverified C11, the exact 3D hidden-line visibility
-  semantics (`HlrVisible2D`) and BVH ray-box/ray-face visibility & occlusion soundness bridges are
-  formally proved in `Ref/SuperpowersSet3.lean` and `Proofs/SuperpowersSet3.lean`, and all input
-  3D Boolean solids remain checked live by `brep_cert_check`.
+  extraction, ray-casting, & SVG projection pipeline remains unverified C11 (no C0/x86-64 HLR
+  certificate checker yet), the exact 3D hidden-line visibility semantics (`HlrVisible2D`), order-key
+  ray-box exclusion (`ivBox3_ray_disjoint`), and pure-Lean BVH visibility / interior-witness occlusion
+  bridges (`hlr_bvh_ray_disjoint_implies_visible`, `hlr_witness_hit_implies_occluded`,
+  `hlr_ivbox_witness_implies_occluded`) are formally proved in `Ref/SuperpowersSet3.lean` and
+  `Proofs/SuperpowersSet3.lean`, and all input 3D Boolean solids remain checked live by
+  `brep_cert_check`.
 - `runtime/brep_freeform.{h,c}` (`brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`) is an **unverified**
   clean-room pure-C11, zero-OCCT freeform & feature solid-modeling library covering all five remaining Dune 3D
   ops: (1) `brep_chamfer_edges` (`GroupChamfer`: symmetric/asymmetric planar edge chamfers, connected chains,
