@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Examples.Clipper2.Ref.Core
 import LeanQbe.T.Examples.Clipper2.Proofs.CoreMath
 public import LeanQbe.T.Examples.Clipper2.Ref.Triangulation
-import Init.Omega
-
 
 /-!
   LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath: Machine-checked correctness proofs for
@@ -31,12 +29,187 @@ namespace LeanQbe.T.Examples.Clipper2.Proofs
 
 open LeanQbe.T.Examples.Clipper2.Ref
 
-public section
+/-! ## 0. Pure `Nat`/`Int`/`triSign` Micro-Kit -/
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem d_false {p : Prop} [Decidable p] (h : decide p = false) : ¬p := of_decide_eq_false h
+private theorem i_lt_of_le_ne {a b : Int} (h1 : a ≤ b) (h2 : a ≠ b) : a < b :=
+  (Int.lt_or_eq_of_le h1).elim id (fun e => absurd e h2)
+private theorem i_sub_neg {a b : Int} (h : a < b) : a - b < 0 := by
+  rw [← Int.neg_sub b a]; exact Int.neg_neg_of_pos (Int.sub_pos.mpr h)
+private theorem i_sub_nonpos {a b : Int} (h : a ≤ b) : a - b ≤ 0 := by
+  rw [← Int.neg_sub b a]; exact Int.neg_nonpos_of_nonneg (Int.sub_nonneg.mpr h)
+private theorem i_add_nonneg {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have h := Int.add_le_add ha hb; rwa [Int.add_zero] at h
+private theorem i_add_nonpos {a b : Int} (ha : a ≤ 0) (hb : b ≤ 0) : a + b ≤ 0 := by
+  have h := Int.add_le_add ha hb; rwa [Int.add_zero] at h
+private theorem i_add_pos_nn {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) : 0 < a + b := by
+  have h := Int.add_lt_add_of_le_of_lt ha hb; rwa [Int.add_zero] at h
+private theorem i_add_pos_l {a b : Int} (ha : 0 < a) (hb : 0 ≤ b) : 0 < a + b :=
+  Int.add_comm b a ▸ i_add_pos_nn hb ha
+private theorem i_add_pos {a b : Int} (ha : 0 < a) (hb : 0 < b) : 0 < a + b :=
+  i_add_pos_nn (Int.le_of_lt ha) hb
+private theorem i_add_neg {a b : Int} (ha : a < 0) (hb : b < 0) : a + b < 0 := by
+  have h := Int.add_lt_add ha hb; rwa [Int.add_zero] at h
 private theorem int_sq_nonneg (x : Int) : 0 ≤ x * x := by
   by_cases h : 0 ≤ x
   · exact Int.mul_nonneg h h
-  · exact Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
+  · exact Int.mul_nonneg_of_nonpos_of_nonpos (Int.le_of_lt (Int.not_le.mp h))
+      (Int.le_of_lt (Int.not_le.mp h))
+private theorem int_sq_pos {x : Int} (hx : x ≠ 0) : 0 < x * x := by
+  rcases Int.lt_trichotomy x 0 with hlt | heq | hgt
+  · exact Int.mul_pos_of_neg_of_neg hlt hlt
+  · exact absurd heq hx
+  · exact Int.mul_pos hgt hgt
+private theorem i_lt_of_sub_neg {a b : Int} (h : a - b < 0) : a < b :=
+  Int.sub_pos.mp (by rw [← Int.neg_sub a b]; exact Int.neg_pos_of_neg h)
+private theorem i_eq_zero_of_add_nonpos_l {a b : Int} (ha : a ≤ 0) (hb : b ≤ 0)
+    (h : a + b = 0) : a = 0 :=
+  Int.le_antisymm ha (Int.not_lt.mp fun hlt => by
+    have h0 := Int.add_lt_add_of_lt_of_le hlt hb
+    rw [h, Int.add_zero] at h0; exact Int.lt_irrefl 0 h0)
+private theorem i_eq_zero_of_add_nonpos_r {a b : Int} (ha : a ≤ 0) (hb : b ≤ 0)
+    (h : a + b = 0) : b = 0 :=
+  i_eq_zero_of_add_nonpos_l hb ha (Int.add_comm a b ▸ h)
+private theorem i_eq_zero_of_add_nonneg_l {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (h : a + b = 0) : a = 0 :=
+  Int.le_antisymm (Int.not_lt.mp fun hlt =>
+    Int.lt_irrefl 0 (h ▸ i_add_pos_l hlt hb)) ha
+private theorem i_eq_zero_of_add_nonneg_r {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (h : a + b = 0) : b = 0 :=
+  i_eq_zero_of_add_nonneg_l hb ha (Int.add_comm a b ▸ h)
+private theorem i_nonneg_of_two_mul {z : Int} (h : 0 ≤ 2 * z) : 0 ≤ z :=
+  Classical.byContradiction fun hlt =>
+    Int.not_lt.mpr h (Int.mul_neg_of_pos_of_neg (d_true rfl) (Int.not_le.mp hlt))
+private theorem i_sub_abs_bound {a b B : Int} (ha : -B ≤ a ∧ a ≤ B) (hb : -B ≤ b ∧ b ≤ B) :
+    -(2 * B) ≤ a - b ∧ a - b ≤ 2 * B := by
+  have h2 : 2 * B = B + B := Int.two_mul B
+  rw [h2, Int.neg_add, Int.sub_eq_add_neg]
+  exact ⟨Int.add_le_add ha.1 (Int.neg_le_neg hb.2),
+    Int.add_le_add ha.2 (Int.neg_le_of_neg_le hb.1)⟩
+private theorem i_add_abs_bound {a b M N : Int} (ha : -M ≤ a ∧ a ≤ M) (hb : -N ≤ b ∧ b ≤ N) :
+    -(M + N) ≤ a + b ∧ a + b ≤ M + N := by
+  rw [Int.neg_add]; exact ⟨Int.add_le_add ha.1 hb.1, Int.add_le_add ha.2 hb.2⟩
+private theorem i_sub_abs_bound2 {a b M N : Int} (ha : -M ≤ a ∧ a ≤ M) (hb : -N ≤ b ∧ b ≤ N) :
+    -(M + N) ≤ a - b ∧ a - b ≤ M + N := by
+  rw [Int.neg_add, Int.sub_eq_add_neg]
+  exact ⟨Int.add_le_add ha.1 (Int.neg_le_neg hb.2),
+    Int.add_le_add ha.2 (Int.neg_le_of_neg_le hb.1)⟩
+private theorem i_abs_widen {x M N : Int} (h : -M ≤ x ∧ x ≤ M) (hMN : M < N) :
+    -N < x ∧ x < N :=
+  ⟨Int.lt_of_lt_of_le (Int.neg_lt_neg hMN) h.1, Int.lt_of_le_of_lt h.2 hMN⟩
+private theorem i_coord_le_B {c : Int} (h1 : -(2 ^ 61 - 1 : Int) ≤ c) (h2 : c ≤ 2 ^ 61 - 1) :
+    -(2 ^ 61 : Int) ≤ c ∧ c ≤ 2 ^ 61 :=
+  ⟨Int.le_trans (d_true rfl) h1, Int.le_trans h2 (d_true rfl)⟩
+
+private theorem triSign_pos_iff {z : Int} : triSign z = 1 ↔ z > 0 := by
+  unfold triSign
+  by_cases hp : z > 0
+  · simp [hp]
+  · simp only [hp, ↓reduceIte]
+    by_cases hn : z < 0
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+private theorem triSign_neg_iff {z : Int} : triSign z = -1 ↔ z < 0 := by
+  unfold triSign
+  by_cases hp : z > 0
+  · simp only [hp, ↓reduceIte]
+    exact ⟨fun h => absurd h (d_false rfl), fun hn => absurd (Int.lt_trans hn hp) (Int.lt_irrefl _)⟩
+  · simp only [hp, ↓reduceIte]
+    by_cases hn : z < 0
+    · simp [hn]
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+private theorem triSign_zero_iff {z : Int} : triSign z = 0 ↔ z = 0 := by
+  unfold triSign
+  by_cases hp : z > 0
+  · simp only [hp, ↓reduceIte]
+    exact ⟨fun h => absurd h (d_false rfl), fun h0 => absurd (h0 ▸ hp) (Int.lt_irrefl _)⟩
+  · simp only [hp, ↓reduceIte]
+    by_cases hn : z < 0
+    · simp only [hn, ↓reduceIte]
+      exact ⟨fun h => absurd h (d_false rfl), fun h0 => absurd (h0 ▸ hn) (Int.lt_irrefl _)⟩
+    · simp only [hn, ↓reduceIte]
+      exact ⟨fun _ => Int.le_antisymm (Int.not_lt.mp hp) (Int.not_lt.mp hn), fun _ => trivial⟩
+private theorem triSign_lt0_iff {z : Int} : triSign z < 0 ↔ z < 0 := by
+  unfold triSign
+  by_cases hp : z > 0
+  · simp only [hp, ↓reduceIte]
+    exact ⟨fun h => absurd h (d_false rfl), fun hn => absurd (Int.lt_trans hn hp) (Int.lt_irrefl _)⟩
+  · simp only [hp, ↓reduceIte]
+    by_cases hn : z < 0
+    · simp [hn]
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+private theorem triSign_gt0_iff {z : Int} : triSign z > 0 ↔ z > 0 := by
+  unfold triSign
+  by_cases hp : z > 0
+  · simp [hp]
+  · simp only [hp, ↓reduceIte]
+    by_cases hn : z < 0
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+    · simp only [hn, ↓reduceIte]; exact ⟨fun h => absurd h (d_false rfl), False.elim⟩
+private theorem triSign_neg (x : Int) : triSign (-x) = -triSign x := by
+  rcases Int.lt_trichotomy x 0 with hlt | rfl | hgt
+  · rw [triSign_neg_iff.mpr hlt, triSign_pos_iff.mpr (Int.neg_pos_of_neg hlt)]; rfl
+  · rfl
+  · rw [triSign_pos_iff.mpr hgt, triSign_neg_iff.mpr (Int.neg_neg_of_pos hgt)]
+private theorem triSign_mul_neg_cases {a b : Int} (h : triSign a * triSign b < 0) :
+    (a > 0 ∧ b < 0) ∨ (a < 0 ∧ b > 0) := by
+  rcases Int.lt_trichotomy a 0 with ha | rfl | ha <;>
+  rcases Int.lt_trichotomy b 0 with hb | rfl | hb
+  · rw [triSign_neg_iff.mpr ha, triSign_neg_iff.mpr hb] at h; exact absurd h (d_false rfl)
+  · rw [triSign_zero_iff.mpr rfl, Int.mul_zero] at h; exact absurd h (d_false rfl)
+  · exact Or.inr ⟨ha, hb⟩
+  · rw [triSign_zero_iff.mpr rfl, Int.zero_mul] at h; exact absurd h (d_false rfl)
+  · rw [triSign_zero_iff.mpr rfl, Int.zero_mul] at h; exact absurd h (d_false rfl)
+  · rw [triSign_zero_iff.mpr rfl, Int.zero_mul] at h; exact absurd h (d_false rfl)
+  · exact Or.inl ⟨ha, hb⟩
+  · rw [triSign_zero_iff.mpr rfl, Int.mul_zero] at h; exact absurd h (d_false rfl)
+  · rw [triSign_pos_iff.mpr ha, triSign_pos_iff.mpr hb] at h; exact absurd h (d_false rfl)
+
+private theorem ite_mem_pair {p : Prop} [Decidable p] {α : Type} {a b x y : α}
+    (ha : a = x ∨ a = y) (hb : b = x ∨ b = y) :
+    (if p then a else b) = x ∨ (if p then a else b) = y := by
+  by_cases h : p <;> simp only [h, ↓reduceIte]
+  · exact ha
+  · exact hb
+
+private theorem wedgeConsider_eq_or (vAbove : Point64) (eBelow : TriEdge) (cur u : Point64) :
+    wedgeConsider vAbove eBelow cur u = cur ∨ wedgeConsider vAbove eBelow cur u = u := by
+  unfold wedgeConsider
+  exact ite_mem_pair (Or.inl rfl) (ite_mem_pair (Or.inl rfl) (ite_mem_pair (Or.inl rfl)
+    (ite_mem_pair (ite_mem_pair (Or.inr rfl) (Or.inl rfl))
+      (ite_mem_pair (ite_mem_pair (Or.inl rfl) (ite_mem_pair (Or.inr rfl) (Or.inl rfl)))
+        (ite_mem_pair (Or.inl rfl) (ite_mem_pair (Or.inr rfl) (Or.inl rfl)))))))
+
+private theorem inClosedWedge_eq_false_of_body (vAbove : Point64) (eBelow : TriEdge)
+    (vBest q : Point64)
+    (h : ¬q.y < vAbove.y →
+      (eBelow.vL.x != eBelow.vR.x &&
+        decide (crossProductSign64 eBelow.vL q eBelow.vR < 0)) = false →
+      (if vBest.x == vAbove.x then q.x == vAbove.x && decide (q.y ≤ vBest.y)
+       else if vBest.x < vAbove.x then
+         decide (q.x ≤ vAbove.x) &&
+           (decide (crossProductSign64 vAbove vBest q < 0) ||
+            (crossProductSign64 vAbove vBest q == 0 &&
+             decide (distSqrInt vAbove q ≤ distSqrInt vAbove vBest)))
+       else
+         decide (q.x ≥ vAbove.x) &&
+           (decide (crossProductSign64 vAbove vBest q > 0) ||
+            (crossProductSign64 vAbove vBest q == 0 &&
+             decide (distSqrInt vAbove q ≤ distSqrInt vAbove vBest)))) = false) :
+    inClosedWedge vAbove eBelow vBest q = false := by
+  unfold inClosedWedge
+  by_cases h1 : q.y < vAbove.y
+  · simp [h1]
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 :
+        (eBelow.vL.x != eBelow.vR.x &&
+          decide (crossProductSign64 eBelow.vL q eBelow.vR < 0)) = true
+    · simp [h2]
+    · simp only [Bool.eq_false_iff.mpr h2, Bool.false_eq_true, ↓reduceIte]
+      exact h h1 (Bool.eq_false_iff.mpr h2)
+
+public section
 
 /-! ## 1. Exact `SegsIntersect` & T-Junction Symmetry (Fix T2 / #1069b, #1058b) -/
 
@@ -69,35 +242,26 @@ theorem triSegsIntersect_iff_exact (a b c d : Point64)
           else !(s3 == 0 && s4 == 0) && decide (s3 * s4 ≤ 0)) = true
   by_cases h12 : s1 = 0 ∧ s2 = 0
   · simp [h12.1, h12.2]
-  · by_cases hgt1 : s1 * s2 > 0
-    · have h12b : (s1 == 0 && s2 == 0) = false := by
-        simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-        by_cases h1 : s1 = 0
-        · exact Or.inr (fun h2 => h12 ⟨h1, h2⟩)
-        · exact Or.inl h1
-      simp [h12b, hgt1]
-    · have h12b : (s1 == 0 && s2 == 0) = false := by
-        simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-        by_cases h1 : s1 = 0
-        · exact Or.inr (fun h2 => h12 ⟨h1, h2⟩)
-        · exact Or.inl h1
-      simp only [h12b, hgt1, Bool.false_eq_true, ↓reduceIte]
+  · have h12b : (s1 == 0 && s2 == 0) = false := by
+      simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+      by_cases h1 : s1 = 0
+      · exact Or.inr (fun h2 => h12 ⟨h1, h2⟩)
+      · exact Or.inl h1
+    by_cases hgt1 : s1 * s2 > 0
+    · simp [h12b, hgt1]
+    · simp only [h12b, hgt1, Bool.false_eq_true, ↓reduceIte]
       by_cases h34 : s3 = 0 ∧ s4 = 0
       · simp [h34.1, h34.2]
-      · by_cases hgt2 : s3 * s4 > 0
-        · have h34b : (s3 == 0 && s4 == 0) = false := by
-            simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-            by_cases h3 : s3 = 0
-            · exact Or.inr (fun h4 => h34 ⟨h3, h4⟩)
-            · exact Or.inl h3
-          have hle2b : decide (s3 * s4 ≤ 0) = false := by simp; omega
+      · have h34b : (s3 == 0 && s4 == 0) = false := by
+          simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+          by_cases h3 : s3 = 0
+          · exact Or.inr (fun h4 => h34 ⟨h3, h4⟩)
+          · exact Or.inl h3
+        by_cases hgt2 : s3 * s4 > 0
+        · have hle2b : decide (s3 * s4 ≤ 0) = false :=
+            decide_eq_false (Int.not_le.mpr hgt2)
           simp [h34b, hgt2, hle2b]
-        · have h34b : (s3 == 0 && s4 == 0) = false := by
-            simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-            by_cases h3 : s3 = 0
-            · exact Or.inr (fun h4 => h34 ⟨h3, h4⟩)
-            · exact Or.inl h3
-          have hle2 : s3 * s4 ≤ 0 := by omega
+        · have hle2 : s3 * s4 ≤ 0 := Int.not_lt.mp hgt2
           simp [h34b, hgt2, hle2]
 
 /--
@@ -121,7 +285,6 @@ theorem compareEdgeYAtX_exact (e1 e2 : TriEdge) (x yAbove : Int)
     compareEdgeYAtX e1 e2 x yAbove = -1 ↔ edgeYAtX e1 x yAbove < edgeYAtX e2 x yAbove := by
   unfold compareEdgeYAtX edgeYAtX
   dsimp only
-  -- Helper: edgeYAtX e x yAbove = yAbove + n / d with d > 0
   have hform : ∀ (e : TriEdge), e.vL.x ≤ e.vR.x →
       let dx := e.vR.x - e.vL.x
       let nd : Int × Int :=
@@ -135,11 +298,11 @@ theorem compareEdgeYAtX_exact (e1 e2 : TriEdge) (x yAbove : Int)
     intro e hle
     by_cases h0 : e.vR.x - e.vL.x = 0
     · simp only [h0, beq_self_eq_true, ↓reduceIte]
-      refine ⟨by omega, ?_⟩
+      refine ⟨d_true rfl, ?_⟩
       rw [Rat.intCast_sub]; grind
     · have hne : (e.vR.x - e.vL.x == 0) = false := beq_false_of_ne h0
       simp only [hne, Bool.false_eq_true, ↓reduceIte]
-      have hpos : 0 < e.vR.x - e.vL.x := by omega
+      have hpos : 0 < e.vR.x - e.vL.x := i_lt_of_le_ne (Int.sub_nonneg.mpr hle) (Ne.symm h0)
       have hposQ : (0 : Rat) < ((e.vR.x - e.vL.x : Int) : Rat) := Rat.intCast_pos.mpr hpos
       have hneQ : ((e.vR.x - e.vL.x : Int) : Rat) ≠ 0 := by
         intro hz; rw [hz] at hposQ; exact Rat.lt_irrefl hposQ
@@ -180,22 +343,17 @@ theorem compareEdgeYAtX_exact (e1 e2 : TriEdge) (x yAbove : Int)
   have hpQ : (0 : Rat) < ((d1 * d2 : Int) : Rat) := Rat.intCast_pos.mpr hp_pos
   have hneP : ((d1 * d2 : Int) : Rat) ≠ 0 := by
     intro hz; rw [hz] at hpQ; exact Rat.lt_irrefl hpQ
-  have htri : triSign (n1 * d2 - n2 * d1) = -1 ↔ n1 * d2 < n2 * d1 := by
-    unfold triSign
-    by_cases hgt : n1 * d2 - n2 * d1 > 0 <;>
-    by_cases hlt : n1 * d2 - n2 * d1 < 0 <;> simp [hlt] <;> omega
-  rw [htri]
+  rw [triSign_neg_iff]
   constructor
   · intro hlt
     have hnum : (0 : Rat) < ((n2 * d1 - n1 * d2 : Int) : Rat) :=
-      Rat.intCast_pos.mpr (by omega)
+      Rat.intCast_pos.mpr (Int.sub_pos.mpr (i_lt_of_sub_neg hlt))
     rw [Rat.div_def]
     exact Rat.mul_pos hnum (Rat.inv_pos.mpr hpQ)
   · intro hpos
     have hmul := Rat.mul_pos hpos hpQ
     rw [Rat.div_mul_cancel hneP] at hmul
-    have := Rat.intCast_pos.mp hmul
-    omega
+    exact i_sub_neg (Int.sub_pos.mp (Rat.intCast_pos.mp hmul))
 
 /--
   **VISIBILITY WEDGE SHRINKING LEMMA**:
@@ -222,6 +380,7 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
     by_cases huy : u.y < vAbove.y
     · simp only [huy, ↓reduceIte]; exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
     · simp only [huy, ↓reduceIte]
+      have huy_ge : vAbove.y ≤ u.y := Int.not_lt.mp huy
       by_cases hbel :
           (eBelow.vL.x != eBelow.vR.x &&
            decide (crossProductSign64 eBelow.vL u eBelow.vR < 0)) = true
@@ -232,7 +391,7 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
           by_cases huv : (u.x == vAbove.x && decide (u.y < vBest.y)) = true
           · simp only [huv, ↓reduceIte]
             simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at huv
-            refine ⟨⟨by omega, hu_ne⟩, ?_⟩
+            refine ⟨⟨huy_ge, hu_ne⟩, ?_⟩
             intro hq
             unfold inClosedWedge at hq ⊢
             by_cases hqy : q.y < vAbove.y
@@ -245,7 +404,7 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
               · simp only [hqb, Bool.false_eq_true, ↓reduceIte, huv.1, hvx0,
                   beq_self_eq_true] at hq ⊢
                 simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hq ⊢
-                exact ⟨hq.1, by omega⟩
+                exact ⟨hq.1, Int.le_trans hq.2 (Int.le_of_lt huv.2)⟩
           · simp only [huv, Bool.false_eq_true, ↓reduceIte]; exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
         · have hvx0B : (vBest.x == vAbove.x) = false := beq_false_of_ne hvx0
           simp only [hvx0B, Bool.false_eq_true, ↓reduceIte]
@@ -258,147 +417,106 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
                   (crossProductSign64 vAbove vBest u == 0 &&
                    decide (distSqrInt vAbove u < distSqrInt vAbove vBest))) = true
               · simp only [hupd, ↓reduceIte]
-                refine ⟨⟨by omega, hu_ne⟩, ?_⟩
+                refine ⟨⟨huy_ge, hu_ne⟩, ?_⟩
                 intro hq
-                -- Transitivity of angular cone in quadrant {x ≤ vAbove.x, y ≥ vAbove.y}
                 unfold inClosedWedge at hq ⊢
                 by_cases hqy : q.y < vAbove.y
                 · simp [hqy] at hq
                 · simp only [hqy, ↓reduceIte] at hq ⊢
+                  have hqy_ge : vAbove.y ≤ q.y := Int.not_lt.mp hqy
                   by_cases hqbel :
                       (eBelow.vL.x != eBelow.vR.x &&
                        decide (crossProductSign64 eBelow.vL q eBelow.vR < 0)) = true
                   · simp [hqbel] at hq
                   · simp only [hqbel, Bool.false_eq_true, ↓reduceIte] at hq ⊢
                     simp only [hvx0B, hvxL, Bool.false_eq_true, ↓reduceIte]
-                    -- Both u and q lie in {x ≤ vAbove.x, y ≥ vAbove.y}
-                    -- Define dx_b = vAbove.x - vBest.x > 0, dy_b = vBest.y - vAbove.y ≥ 0
-                    -- cross2 vAbove vBest u = dy_b * dx_u - dx_b * dy_u ≤ 0
-                    -- (smaller angle from downward vertical)
                     rw [crossProductSign64_exact] at hupd hq ⊢
                     have hu_cross : cross2 vAbove vBest u ≤ 0 := by
                       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                        decide_eq_true_eq] at hupd
-                      unfold triSign at hupd
-                      rcases hupd with hlt | ⟨heq, _⟩
-                      · by_cases hp : cross2 vAbove vBest u > 0
-                        · simp [hp] at hlt
-                        · by_cases hn : cross2 vAbove vBest u < 0 <;>
-                            simp [hp, hn] at hlt <;> omega
-                      · by_cases hp : cross2 vAbove vBest u > 0
-                        · simp [hp] at heq
-                        · by_cases hn : cross2 vAbove vBest u < 0 <;>
-                            simp [hp, hn] at heq <;> omega
+                        decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff] at hupd
+                      exact hupd.elim Int.le_of_lt (fun ⟨h0, _⟩ => Int.le_of_eq h0)
                     have hu_col_dist :
                         cross2 vAbove vBest u = 0 →
                         distSqrInt vAbove u < distSqrInt vAbove vBest := by
                       intro h0
                       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                        decide_eq_true_eq] at hupd
-                      rw [h0] at hupd; unfold triSign at hupd; simp at hupd; exact hupd
-                    -- Case split on whether u.x = vAbove.x (vertical) or u.x < vAbove.x
+                        decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff, h0] at hupd
+                      exact hupd.elim (fun h => absurd h (Int.lt_irrefl 0)) (fun ⟨_, h⟩ => h)
+                    -- Branch on whether u.x = vAbove.x (vertical) or u.x < vAbove.x
                     by_cases hux0 : u.x = vAbove.x
                     · simp only [hux0, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true,
                         beq_iff_eq, decide_eq_true_eq] at hq
                       have hqx0 : q.x = vAbove.x := hq.1
-                      have hqy_le : q.y ≤ u.y := hq.2
                       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                        decide_eq_true_eq]
-                      refine ⟨by omega, ?_⟩
+                        decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff]
+                      refine ⟨Int.le_of_eq hqx0, ?_⟩
                       have hcq :
                           cross2 vAbove vBest q = -(vAbove.x - vBest.x) * (q.y - vAbove.y) := by
                         unfold cross2; rw [hqx0]; grind
                       by_cases hqy0 : q.y = vAbove.y
-                      · right; refine ⟨by unfold triSign; rw [hcq, hqy0]; simp, ?_⟩
+                      · right; refine ⟨by rw [hcq, hqy0]; simp, ?_⟩
                         unfold distSqrInt; rw [hqx0, hqy0]; simp
-                        have : 0 ≤ (vAbove.x - vBest.x) * (vAbove.x - vBest.x) := int_sq_nonneg _
-                        have : 0 ≤ (vAbove.y - vBest.y) * (vAbove.y - vBest.y) := int_sq_nonneg _
-                        omega
-                      · left
-                        have hlt : cross2 vAbove vBest q < 0 := by
-                          rw [hcq]; exact Int.mul_neg_of_neg_of_pos (by omega) (by omega)
-                        unfold triSign; have hng : ¬ cross2 vAbove vBest q > 0 := by omega
-                        simp [hng, hlt]
+                        exact i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _)
+                      · left; rw [hcq]
+                        exact Int.mul_neg_of_neg_of_pos
+                          (Int.neg_neg_of_pos (Int.sub_pos.mpr hvxL))
+                          (Int.sub_pos.mpr (i_lt_of_le_ne hqy_ge (Ne.symm hqy0)))
                     · have hux0B : (u.x == vAbove.x) = false := beq_false_of_ne hux0
-                      have huxL : u.x < vAbove.x := by omega
+                      have huxL : u.x < vAbove.x := i_lt_of_le_ne (Int.not_lt.mp huxR) hux0
                       simp only [hux0B, huxL, Bool.false_eq_true, ↓reduceIte,
                                  Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                                 decide_eq_true_eq] at hq
+                                 decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff] at hq
                       have hqx_le : q.x ≤ vAbove.x := hq.1
-                      have hq_cross : cross2 vAbove u q ≤ 0 := by
-                        unfold triSign at hq
-                        rcases hq.2 with hlt | ⟨heq, _⟩
-                        · by_cases hp : cross2 vAbove u q > 0
-                          · simp [hp] at hlt
-                          · by_cases hn : cross2 vAbove u q < 0
-                            · omega
-                            · simp [hp, hn] at hlt
-                        · by_cases hp : cross2 vAbove u q > 0
-                          · simp [hp] at heq
-                          · by_cases hn : cross2 vAbove u q < 0
-                            · omega
-                            · omega
-                      -- Angular transitivity in {dx ≥ 0, dy ≥ 0}:
-                      -- dx_u * cross2(A, B, q) =
-                      --   dx_q * cross2(A, B, u) + dx_b * cross2(A, u, q) ≤ 0
+                      have hq_cross : cross2 vAbove u q ≤ 0 :=
+                        hq.2.elim Int.le_of_lt (fun ⟨h0, _⟩ => Int.le_of_eq h0)
                       have hident : (vAbove.x - u.x) * cross2 vAbove vBest q =
                           (vAbove.x - q.x) * cross2 vAbove vBest u +
                           (vAbove.x - vBest.x) * cross2 vAbove u q := by
                         unfold cross2; grind
                       have ht1 : (vAbove.x - q.x) * cross2 vAbove vBest u ≤ 0 :=
-                        Int.mul_nonpos_of_nonneg_of_nonpos (by omega) hu_cross
+                        Int.mul_nonpos_of_nonneg_of_nonpos (Int.sub_nonneg.mpr hqx_le) hu_cross
                       have ht2 : (vAbove.x - vBest.x) * cross2 vAbove u q ≤ 0 :=
-                        Int.mul_nonpos_of_nonneg_of_nonpos (by omega) hq_cross
-                      have hprod_le : (vAbove.x - u.x) * cross2 vAbove vBest q ≤ 0 := by omega
-                      have hcq_le : cross2 vAbove vBest q ≤ 0 := by
-                        by_cases hpos : cross2 vAbove vBest q > 0
-                        · have : 0 < (vAbove.x - u.x) * cross2 vAbove vBest q :=
-                            Int.mul_pos (by omega) hpos
-                          omega
-                        · omega
+                        Int.mul_nonpos_of_nonneg_of_nonpos
+                          (Int.le_of_lt (Int.sub_pos.mpr hvxL)) hq_cross
+                      have hprod_le : (vAbove.x - u.x) * cross2 vAbove vBest q ≤ 0 :=
+                        hident ▸ i_add_nonpos ht1 ht2
+                      have hcq_le : cross2 vAbove vBest q ≤ 0 :=
+                        Int.not_lt.mp fun hpos => Int.not_le.mpr
+                          (Int.mul_pos (Int.sub_pos.mpr huxL) hpos) hprod_le
                       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                        decide_eq_true_eq]
+                        decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff]
                       refine ⟨hqx_le, ?_⟩
                       by_cases hcq0 : cross2 vAbove vBest q = 0
-                      · right
-                        refine ⟨by unfold triSign; simp [hcq0], ?_⟩
-                        -- If cross2(A, B, q) = 0, then both non-positive terms ht1, ht2 vanish.
+                      · right; refine ⟨hcq0, ?_⟩
                         have hsum0 :
                             (vAbove.x - q.x) * cross2 vAbove vBest u +
                             (vAbove.x - vBest.x) * cross2 vAbove u q = 0 := by
                           rw [← hident, hcq0]; simp
-                        have ht2_0 : cross2 vAbove u q = 0 := by
-                          have : (vAbove.x - vBest.x) * cross2 vAbove u q = 0 := by omega
-                          exact (Int.mul_eq_zero.mp this).resolve_left (by omega)
-                        have hq_dist_le : distSqrInt vAbove q ≤ distSqrInt vAbove u := by
-                          rcases hq.2 with hlt | ⟨_, hdl⟩
-                          · rw [ht2_0] at hlt; unfold triSign at hlt; simp at hlt
-                          · exact hdl
+                        have ht2_0 : cross2 vAbove u q = 0 :=
+                          (Int.mul_eq_zero.mp
+                            (i_eq_zero_of_add_nonpos_r ht1 ht2 hsum0)).resolve_left
+                            (Int.ne_of_gt (Int.sub_pos.mpr hvxL))
+                        have hq_dist_le : distSqrInt vAbove q ≤ distSqrInt vAbove u :=
+                          hq.2.elim (fun hlt => absurd (ht2_0 ▸ hlt) (Int.lt_irrefl 0)) (·.2)
                         by_cases hqx_eq : q.x = vAbove.x
-                        · -- cross2(A, B, q) = -(xA - xB)*(yQ - yA) = 0 implies yQ = yA
-                          have hqy_eq : q.y = vAbove.y := by
+                        · have hqy_eq : q.y = vAbove.y := by
                             have h1 : -(vAbove.x - vBest.x) * (q.y - vAbove.y) = 0 := by
                               rw [← hcq0]; unfold cross2; rw [hqx_eq]; grind
-                            have h2 := (Int.mul_eq_zero.mp h1).resolve_left (by omega)
-                            omega
+                            have h2 := (Int.mul_eq_zero.mp h1).resolve_left
+                              (Int.ne_of_lt (Int.neg_neg_of_pos (Int.sub_pos.mpr hvxL)))
+                            exact Int.sub_eq_zero.mp h2
                           unfold distSqrInt; rw [hqx_eq, hqy_eq]; simp
-                          have : 0 ≤ (vAbove.x - vBest.x) * (vAbove.x - vBest.x) := int_sq_nonneg _
-                          have : 0 ≤ (vAbove.y - vBest.y) * (vAbove.y - vBest.y) := int_sq_nonneg _
-                          omega
-                        · have hu_c0 : cross2 vAbove vBest u = 0 := by
-                            have : (vAbove.x - q.x) * cross2 vAbove vBest u = 0 := by omega
-                            exact (Int.mul_eq_zero.mp this).resolve_left (by omega)
-                          have hu_dist_lt := hu_col_dist hu_c0
-                          omega
-                      · left
-                        unfold triSign
-                        have hlt : cross2 vAbove vBest q < 0 := by omega
-                        have hng : ¬ cross2 vAbove vBest q > 0 := by omega
-                        simp [hng, hlt]
+                          exact i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _)
+                        · have hu_c0 : cross2 vAbove vBest u = 0 :=
+                            (Int.mul_eq_zero.mp
+                              (i_eq_zero_of_add_nonpos_l ht1 ht2 hsum0)).resolve_left
+                              (Int.ne_of_gt (Int.sub_pos.mpr (i_lt_of_le_ne hqx_le hqx_eq)))
+                          exact Int.le_trans hq_dist_le (Int.le_of_lt (hu_col_dist hu_c0))
+                      · exact Or.inl (i_lt_of_le_ne hcq_le hcq0)
               · simp only [hupd, Bool.false_eq_true, ↓reduceIte]
                 exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
           · -- Symmetric right-side case (vBest.x > vAbove.x)
-            have hvxR : vBest.x > vAbove.x := by omega
+            have hvxR : vBest.x > vAbove.x := i_lt_of_le_ne (Int.not_lt.mp hvxL) (Ne.symm hvx0)
             simp only [hvxL, ↓reduceIte]
             by_cases huxL : u.x < vAbove.x
             · simp only [huxL, ↓reduceIte]; exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
@@ -407,12 +525,13 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
                   (crossProductSign64 vAbove vBest u == 0 &&
                    decide (distSqrInt vAbove u < distSqrInt vAbove vBest))) = true
               · simp only [hupd, ↓reduceIte]
-                refine ⟨⟨by omega, hu_ne⟩, ?_⟩
+                refine ⟨⟨huy_ge, hu_ne⟩, ?_⟩
                 intro hq
                 unfold inClosedWedge at hq ⊢
                 by_cases hqy : q.y < vAbove.y
                 · simp [hqy] at hq
                 · simp only [hqy, ↓reduceIte] at hq ⊢
+                  have hqy_ge : vAbove.y ≤ q.y := Int.not_lt.mp hqy
                   by_cases hqbel :
                       (eBelow.vL.x != eBelow.vR.x &&
                        decide (crossProductSign64 eBelow.vL q eBelow.vR < 0)) = true
@@ -422,113 +541,85 @@ theorem wedgeConsider_nested (vAbove : Point64) (eBelow : TriEdge) (vBest u q : 
                     rw [crossProductSign64_exact] at hupd hq ⊢
                     have hu_cross : cross2 vAbove vBest u ≥ 0 := by
                       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                        decide_eq_true_eq] at hupd
-                      unfold triSign at hupd
-                      rcases hupd with hgt | ⟨heq, _⟩
-                      · by_cases hp : cross2 vAbove vBest u > 0
-                        · omega
-                        · by_cases hn : cross2 vAbove vBest u < 0 <;> simp [hp, hn] at hgt
-                      · by_cases hp : cross2 vAbove vBest u > 0
-                        · omega
-                        · by_cases hn : cross2 vAbove vBest u < 0
-                          · simp [hp, hn] at heq
-                          · omega
+                        decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff] at hupd
+                      exact hupd.elim Int.le_of_lt (fun ⟨h0, _⟩ => Int.le_of_eq h0.symm)
                     have hu_col_dist :
                         cross2 vAbove vBest u = 0 →
                         distSqrInt vAbove u < distSqrInt vAbove vBest := by
                       intro h0
                       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                        decide_eq_true_eq] at hupd
-                      rw [h0] at hupd; unfold triSign at hupd; simp at hupd; exact hupd
+                        decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff, h0] at hupd
+                      exact hupd.elim (fun h => absurd h (Int.lt_irrefl 0)) (fun ⟨_, h⟩ => h)
                     by_cases hux0 : u.x = vAbove.x
                     · simp only [hux0, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true,
                         beq_iff_eq, decide_eq_true_eq] at hq
                       have hqx0 : q.x = vAbove.x := hq.1
                       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                        decide_eq_true_eq]
-                      refine ⟨by omega, ?_⟩
+                        decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff]
+                      refine ⟨Int.le_of_eq hqx0.symm, ?_⟩
                       have hcq :
                           cross2 vAbove vBest q = (vBest.x - vAbove.x) * (q.y - vAbove.y) := by
                         unfold cross2; rw [hqx0]; grind
                       by_cases hqy0 : q.y = vAbove.y
-                      · right; refine ⟨by unfold triSign; rw [hcq, hqy0]; simp, ?_⟩
+                      · right; refine ⟨by rw [hcq, hqy0]; simp, ?_⟩
                         unfold distSqrInt; rw [hqx0, hqy0]; simp
-                        have : 0 ≤ (vAbove.x - vBest.x) * (vAbove.x - vBest.x) := int_sq_nonneg _
-                        have : 0 ≤ (vAbove.y - vBest.y) * (vAbove.y - vBest.y) := int_sq_nonneg _
-                        omega
-                      · left
-                        have hgt : cross2 vAbove vBest q > 0 := by
-                          rw [hcq]; exact Int.mul_pos (by omega) (by omega)
-                        unfold triSign; simp [hgt]
+                        exact i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _)
+                      · left; rw [hcq]
+                        exact Int.mul_pos (Int.sub_pos.mpr hvxR)
+                          (Int.sub_pos.mpr (i_lt_of_le_ne hqy_ge (Ne.symm hqy0)))
                     · have hux0B : (u.x == vAbove.x) = false := beq_false_of_ne hux0
-                      have huxR : u.x > vAbove.x := by omega
-                      have huxNotL : ¬ u.x < vAbove.x := by omega
-                      simp only [hux0B, huxNotL, Bool.false_eq_true, ↓reduceIte,
+                      have huxR : u.x > vAbove.x :=
+                        i_lt_of_le_ne (Int.not_lt.mp huxL) (Ne.symm hux0)
+                      simp only [hux0B, huxL, Bool.false_eq_true, ↓reduceIte,
                                  Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                                 decide_eq_true_eq] at hq
+                                 decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff] at hq
                       have hqx_ge : q.x ≥ vAbove.x := hq.1
-                      have hq_cross : cross2 vAbove u q ≥ 0 := by
-                        unfold triSign at hq
-                        rcases hq.2 with hgt | ⟨heq, _⟩
-                        · by_cases hp : cross2 vAbove u q > 0
-                          · omega
-                          · by_cases hn : cross2 vAbove u q < 0 <;> simp [hp, hn] at hgt
-                        · by_cases hp : cross2 vAbove u q > 0
-                          · omega
-                          · by_cases hn : cross2 vAbove u q < 0
-                            · simp [hp, hn] at heq
-                            · omega
+                      have hq_cross : cross2 vAbove u q ≥ 0 :=
+                        hq.2.elim Int.le_of_lt (fun ⟨h0, _⟩ => Int.le_of_eq h0.symm)
                       have hident : (u.x - vAbove.x) * cross2 vAbove vBest q =
                           (q.x - vAbove.x) * cross2 vAbove vBest u +
                           (vBest.x - vAbove.x) * cross2 vAbove u q := by
                         unfold cross2; grind
                       have ht1 : 0 ≤ (q.x - vAbove.x) * cross2 vAbove vBest u :=
-                        Int.mul_nonneg (by omega) hu_cross
+                        Int.mul_nonneg (Int.sub_nonneg.mpr hqx_ge) hu_cross
                       have ht2 : 0 ≤ (vBest.x - vAbove.x) * cross2 vAbove u q :=
-                        Int.mul_nonneg (by omega) hq_cross
-                      have hprod_ge : 0 ≤ (u.x - vAbove.x) * cross2 vAbove vBest q := by omega
-                      have hcq_ge : cross2 vAbove vBest q ≥ 0 := by
-                        by_cases hneg : cross2 vAbove vBest q < 0
-                        · have : (u.x - vAbove.x) * cross2 vAbove vBest q < 0 :=
-                            Int.mul_neg_of_pos_of_neg (by omega) hneg
-                          omega
-                        · omega
+                        Int.mul_nonneg (Int.le_of_lt (Int.sub_pos.mpr hvxR)) hq_cross
+                      have hprod_ge : 0 ≤ (u.x - vAbove.x) * cross2 vAbove vBest q :=
+                        hident ▸ i_add_nonneg ht1 ht2
+                      have hcq_ge : cross2 vAbove vBest q ≥ 0 :=
+                        Int.not_lt.mp fun hneg => Int.not_le.mpr
+                          (Int.mul_neg_of_pos_of_neg (Int.sub_pos.mpr huxR) hneg) hprod_ge
                       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
-                        decide_eq_true_eq]
+                        decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff]
                       refine ⟨hqx_ge, ?_⟩
                       by_cases hcq0 : cross2 vAbove vBest q = 0
-                      · right
-                        refine ⟨by unfold triSign; simp [hcq0], ?_⟩
+                      · right; refine ⟨hcq0, ?_⟩
                         have hsum0 :
                             (q.x - vAbove.x) * cross2 vAbove vBest u +
                             (vBest.x - vAbove.x) * cross2 vAbove u q = 0 := by
                           rw [← hident, hcq0]; simp
-                        have ht2_0 : cross2 vAbove u q = 0 := by
-                          have : (vBest.x - vAbove.x) * cross2 vAbove u q = 0 := by omega
-                          exact (Int.mul_eq_zero.mp this).resolve_left (by omega)
-                        have hq_dist_le : distSqrInt vAbove q ≤ distSqrInt vAbove u := by
-                          rcases hq.2 with hgt | ⟨_, hdl⟩
-                          · rw [ht2_0] at hgt; unfold triSign at hgt; simp at hgt
-                          · exact hdl
+                        have ht2_0 : cross2 vAbove u q = 0 :=
+                          (Int.mul_eq_zero.mp
+                            (i_eq_zero_of_add_nonneg_r ht1 ht2 hsum0)).resolve_left
+                            (Int.ne_of_gt (Int.sub_pos.mpr hvxR))
+                        have hq_dist_le : distSqrInt vAbove q ≤ distSqrInt vAbove u :=
+                          hq.2.elim (fun hgt => absurd (ht2_0 ▸ hgt) (Int.lt_irrefl 0)) (·.2)
                         by_cases hqx_eq : q.x = vAbove.x
                         · have hqy_eq : q.y = vAbove.y := by
                             have h1 : (vBest.x - vAbove.x) * (q.y - vAbove.y) = 0 := by
                               rw [← hcq0]; unfold cross2; rw [hqx_eq]; grind
-                            have h2 := (Int.mul_eq_zero.mp h1).resolve_left (by omega)
-                            omega
+                            have h2 := (Int.mul_eq_zero.mp h1).resolve_left
+                              (Int.ne_of_gt (Int.sub_pos.mpr hvxR))
+                            exact Int.sub_eq_zero.mp h2
                           unfold distSqrInt; rw [hqx_eq, hqy_eq]; simp
-                          have : 0 ≤ (vAbove.x - vBest.x) * (vAbove.x - vBest.x) := int_sq_nonneg _
-                          have : 0 ≤ (vAbove.y - vBest.y) * (vAbove.y - vBest.y) := int_sq_nonneg _
-                          omega
-                        · have hu_c0 : cross2 vAbove vBest u = 0 := by
-                            have : (q.x - vAbove.x) * cross2 vAbove vBest u = 0 := by omega
-                            exact (Int.mul_eq_zero.mp this).resolve_left (by omega)
-                          have hu_dist_lt := hu_col_dist hu_c0
-                          omega
-                      · left
-                        unfold triSign
-                        have hgt : cross2 vAbove vBest q > 0 := by omega
-                        simp [hgt]
+                          exact i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _)
+                        · have hu_c0 : cross2 vAbove vBest u = 0 :=
+                            (Int.mul_eq_zero.mp
+                              (i_eq_zero_of_add_nonneg_l ht1 ht2 hsum0)).resolve_left
+                              (Int.ne_of_gt (Int.sub_pos.mpr
+                                (i_lt_of_le_ne hqx_ge (Ne.symm hqx_eq))))
+                          exact Int.le_trans hq_dist_le (Int.le_of_lt (hu_col_dist hu_c0))
+                      · exact Or.inl (i_lt_of_le_ne hcq_ge (Ne.symm hcq0))
               · simp only [hupd, Bool.false_eq_true, ↓reduceIte]
                 exact ⟨⟨hvBest_y, hvBest_ne⟩, id⟩
 
@@ -551,14 +642,12 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
       (u.x ≠ vStar.x ∨ u.y ≠ vStar.y) →
       inClosedWedge vAbove eBelow vStar u = false := by
   unfold wedgeScan
-  -- Helper: collinear points on the same quadrant ray with equal distSqr have equal 2D coords.
   have hcol_eq_dist : ∀ (a b c : Point64),
       a.y ≤ b.y → a.y ≤ c.y →
       ((b.x ≤ a.x ∧ c.x ≤ a.x) ∨ (b.x ≥ a.x ∧ c.x ≥ a.x)) →
       cross2 a b c = 0 → distSqrInt a b = distSqrInt a c → b.x = c.x ∧ b.y = c.y := by
     intro a b c hby hcy hside hcol hdist
     unfold cross2 at hcol; unfold distSqrInt at hdist
-    -- Collinearity gives `dx_b * dy_c = dy_b * dx_c`, hence `dx_b^2 * dy_c^2 = dy_b^2 * dx_c^2`.
     have hsqx : ((b.x - a.x) * (b.x - a.x) - (c.x - a.x) * (c.x - a.x)) *
         ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) = 0 := by
       have hcross2 : (b.x - a.x) * (c.y - a.y) = (b.y - a.y) * (c.x - a.x) := by grind
@@ -566,45 +655,41 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                     ((b.y - a.y) * (c.x - a.x)) * ((b.y - a.y) * (c.x - a.x)) := by rw [hcross2]
       grind
     by_cases h0 : (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) = 0
-    · have hbx0 : b.x = a.x := by
-        by_cases h : b.x = a.x; exact h
-        have h1 : 0 < (b.x - a.x) * (b.x - a.x) := by
-          by_cases hp : b.x - a.x > 0
-          · exact Int.mul_pos hp hp
-          · exact Int.mul_pos_of_neg_of_neg (by omega) (by omega)
-        have h2 : 0 ≤ (b.y - a.y) * (b.y - a.y) := int_sq_nonneg _
-        omega
-      have hby0 : b.y = a.y := by
-        rw [hbx0] at h0; simp at h0
-        have := Int.mul_eq_zero.mp h0; omega
-      have hcx0 : c.x = a.x := by
-        have h0c : (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y) = 0 := by
-          rw [← hdist, hbx0, hby0]; simp
-        by_cases h : c.x = a.x; exact h
-        have h1 : 0 < (a.x - c.x) * (a.x - c.x) := by
-          by_cases hp : a.x - c.x > 0
-          · exact Int.mul_pos hp hp
-          · exact Int.mul_pos_of_neg_of_neg (by omega) (by omega)
-        have h2 : 0 ≤ (a.y - c.y) * (a.y - c.y) := int_sq_nonneg _
-        omega
-      have hcy0 : c.y = a.y := by
-        have h0c : (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y) = 0 := by
-          rw [← hdist, hbx0, hby0]; simp
-        rw [hcx0] at h0c; simp at h0c
-        have := Int.mul_eq_zero.mp h0c; omega
-      omega
-    · have hdx2 : (b.x - a.x) * (b.x - a.x) = (c.x - a.x) * (c.x - a.x) := by
-        have := (Int.mul_eq_zero.mp hsqx).resolve_right h0; omega
+    · have hsq_z : ∀ x y : Int, x * x + y * y = 0 → x = 0 ∧ y = 0 := fun x y hxy =>
+        ⟨(Int.mul_eq_zero.mp (i_eq_zero_of_add_nonneg_l (int_sq_nonneg x)
+            (int_sq_nonneg y) hxy)).elim id id,
+         (Int.mul_eq_zero.mp (i_eq_zero_of_add_nonneg_r (int_sq_nonneg x)
+            (int_sq_nonneg y) hxy)).elim id id⟩
+      have ⟨hbx, hby0⟩ := hsq_z _ _ h0
+      have hbx0 : b.x = a.x := Int.sub_eq_zero.mp hbx
+      have hby1 : b.y = a.y := Int.sub_eq_zero.mp hby0
+      have h0c : (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y) = 0 := by
+        rw [← hdist, hbx0, hby1]; simp
+      have ⟨hcx, hcy0⟩ := hsq_z _ _ h0c
+      exact ⟨hbx0.trans (Int.sub_eq_zero.mp hcx), hby1.trans (Int.sub_eq_zero.mp hcy0)⟩
+    · have hdx2 : (b.x - a.x) * (b.x - a.x) = (c.x - a.x) * (c.x - a.x) :=
+        Int.sub_eq_zero.mp ((Int.mul_eq_zero.mp hsqx).resolve_right h0)
       have hdy2 : (b.y - a.y) * (b.y - a.y) = (c.y - a.y) * (c.y - a.y) := by grind
       have hfx : (b.x - c.x) * (b.x + c.x - 2 * a.x) = 0 := by grind
       have hfy : (b.y - c.y) * (b.y + c.y - 2 * a.y) = 0 := by grind
-      have hxe : b.x = c.x := by
-        rcases Int.mul_eq_zero.mp hfx with h1 | h2
-        · omega
-        · rcases hside with ⟨s1, s2⟩ | ⟨s1, s2⟩ <;> omega
-      have hye : b.y = c.y := by
-        rcases Int.mul_eq_zero.mp hfy with h1 | h2 <;> omega
-      exact ⟨hxe, hye⟩
+      have hsum_eq : ∀ u v k : Int, ((u ≤ k ∧ v ≤ k) ∨ (k ≤ u ∧ k ≤ v)) →
+          u + v - 2 * k = 0 → u = v := fun u v k hs hz => by
+        have h1 : (u - k) + (v - k) = 0 := by
+          have : (u - k) + (v - k) = u + v - 2 * k := by grind
+          rw [this, hz]
+        rcases hs with ⟨s1, s2⟩ | ⟨s1, s2⟩
+        · have hu := Int.sub_eq_zero.mp (i_eq_zero_of_add_nonpos_l (i_sub_nonpos s1)
+            (i_sub_nonpos s2) h1)
+          have hv := Int.sub_eq_zero.mp (i_eq_zero_of_add_nonpos_r (i_sub_nonpos s1)
+            (i_sub_nonpos s2) h1)
+          exact hu.trans hv.symm
+        · have hu := Int.sub_eq_zero.mp (i_eq_zero_of_add_nonneg_l (Int.sub_nonneg.mpr s1)
+            (Int.sub_nonneg.mpr s2) h1)
+          have hv := Int.sub_eq_zero.mp (i_eq_zero_of_add_nonneg_r (Int.sub_nonneg.mpr s1)
+            (Int.sub_nonneg.mpr s2) h1)
+          exact hu.trans hv.symm
+      exact ⟨(Int.mul_eq_zero.mp hfx).elim Int.sub_eq_zero.mp (hsum_eq _ _ _ hside),
+        (Int.mul_eq_zero.mp hfy).elim Int.sub_eq_zero.mp (hsum_eq _ _ _ (Or.inr ⟨hby, hcy⟩))⟩
   suffices ∀ (seen : List Point64) (rem : List Point64) (cur : Point64),
       vAbove.y ≤ cur.y → (cur.x ≠ vAbove.x ∨ cur.y ≠ vAbove.y) →
       (∀ u ∈ seen, (u.x ≠ vAbove.x ∨ u.y ≠ vAbove.y) → (u.x ≠ cur.x ∨ u.y ≠ cur.y) →
@@ -632,12 +717,11 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
         (u.x ≠ cur'.x ∨ u.y ≠ cur'.y) →
         inClosedWedge vAbove eBelow cur' u = false := by
       intro u hu hne1 hne2
-      have hu_ne_c' : u ≠ cur' := by intro heq; rw [heq] at hne2; omega
+      have hu_ne_c' : u ≠ cur' := fun heq => (heq ▸ hne2).elim (· rfl) (· rfl)
       rcases List.mem_append.mp hu with hs | hhd
       · by_cases huc2 : u.x = cur.x ∧ u.y = cur.y
-        · -- u has same 2D coords as cur, and differs from cur', so cur' = hd shrank the wedge.
-          have hcur'_ne : cur' ≠ cur := by intro heq; rw [heq] at hne2; omega
-          -- Since inClosedWedge only depends on (x, y), replace u with cur.
+        · have hcur'_ne : cur' ≠ cur := fun heq =>
+            (heq ▸ hne2).elim (· huc2.1) (· huc2.2)
           have hsameW :
               inClosedWedge vAbove eBelow cur' u = inClosedWedge vAbove eBelow cur' cur := by
             have hcs1 : ∀ a b, crossProductSign64 a b u = crossProductSign64 a b cur :=
@@ -666,13 +750,10 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                   by_cases huv : (hd.x == vAbove.x && decide (hd.y < cur.y)) = true
                   · simp only [huv, ↓reduceIte]
                     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at huv
-                    unfold inClosedWedge
-                    simp only [huv.1, beq_self_eq_true, ↓reduceIte]
-                    split
-                    · rfl
-                    · split
-                      · rfl
-                      · simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; right; omega
+                    refine inClosedWedge_eq_false_of_body _ _ _ _ fun _ _ => ?_
+                    simp only [huv.1, beq_self_eq_true, ↓reduceIte, Bool.and_eq_false_iff,
+                      decide_eq_false_iff_not]
+                    exact Or.inr (Int.not_le.mpr huv.2)
                   · simp [huv] at hcur'_ne
                 · have hcx0B : (cur.x == vAbove.x) = false := beq_false_of_ne hcx0
                   simp only [hcx0B, Bool.false_eq_true, ↓reduceIte] at hcur'_ne ⊢
@@ -685,40 +766,28 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                           (crossProductSign64 vAbove cur hd == 0 &&
                            decide (distSqrInt vAbove hd < distSqrInt vAbove cur))) = true
                       · simp only [hupd, ↓reduceIte]
-                        unfold inClosedWedge
-                        split
-                        · rfl
-                        · split
-                          · rfl
-                          · by_cases hdx0 : hd.x = vAbove.x
-                            · simp only [hdx0, beq_self_eq_true, ↓reduceIte,
-                                Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-                              exact Or.inl hcx0
-                            · have hdx0B : (hd.x == vAbove.x) = false := beq_false_of_ne hdx0
-                              have hdxL : hd.x < vAbove.x := by omega
-                              simp only [hdx0B, hdxL, Bool.false_eq_true, ↓reduceIte]
-                              simp only [Bool.and_eq_false_iff, Bool.or_eq_false_iff,
-                                         beq_eq_false_iff_ne, decide_eq_false_iff_not]
-                              right
-                              rw [crossProductSign64_exact] at hupd ⊢
-                              have hswap : cross2 vAbove hd cur = -cross2 vAbove cur hd :=
-                                cross2_swap23 _ _ _
-                              rw [hswap]
-                              simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                                decide_eq_true_eq] at hupd
-                              unfold triSign at hupd ⊢
-                              rcases hupd with hlt | ⟨heq, hdlt⟩
-                              · by_cases hp : cross2 vAbove cur hd > 0
-                                · simp [hp] at hlt
-                                · by_cases hn : cross2 vAbove cur hd < 0
-                                  · simp; exact ⟨by omega, Or.inl (by omega)⟩
-                                  · simp [hp, hn] at hlt
-                              · by_cases hp : cross2 vAbove cur hd > 0
-                                · simp [hp] at heq
-                                · by_cases hn : cross2 vAbove cur hd < 0
-                                  · simp [hp, hn] at heq
-                                  · have h0 : cross2 vAbove cur hd = 0 := by omega
-                                    simp [h0]; omega
+                        refine inClosedWedge_eq_false_of_body _ _ _ _ fun _ _ => ?_
+                        by_cases hdx0 : hd.x = vAbove.x
+                        · simp only [hdx0, beq_self_eq_true, ↓reduceIte,
+                            Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+                          exact Or.inl hcx0
+                        · have hdx0B : (hd.x == vAbove.x) = false := beq_false_of_ne hdx0
+                          have hdxL : hd.x < vAbove.x :=
+                            i_lt_of_le_ne (Int.not_lt.mp hdxR) hdx0
+                          simp only [hdx0B, hdxL, Bool.false_eq_true, ↓reduceIte,
+                            Bool.and_eq_false_iff, Bool.or_eq_false_iff,
+                            beq_eq_false_iff_ne, decide_eq_false_iff_not]
+                          right
+                          rw [crossProductSign64_exact] at hupd ⊢
+                          rw [cross2_swap23]
+                          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
+                            decide_eq_true_eq, triSign_lt0_iff, triSign_zero_iff] at hupd ⊢
+                          rcases hupd with hlt | ⟨h0, hdlt⟩
+                          · have hp := Int.neg_pos_of_neg hlt
+                            exact ⟨Int.not_lt.mpr (Int.le_of_lt hp),
+                              Or.inl fun h => Int.ne_of_gt hp (triSign_zero_iff.mp h)⟩
+                          · rw [h0, Int.neg_zero]
+                            exact ⟨Int.lt_irrefl 0, Or.inr (Int.not_le.mpr hdlt)⟩
                       · simp [hupd] at hcur'_ne
                   · simp only [hcxL, ↓reduceIte] at hcur'_ne ⊢
                     by_cases hdxL : hd.x < vAbove.x
@@ -728,37 +797,26 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                           (crossProductSign64 vAbove cur hd == 0 &&
                            decide (distSqrInt vAbove hd < distSqrInt vAbove cur))) = true
                       · simp only [hupd, ↓reduceIte]
-                        unfold inClosedWedge
-                        split
-                        · rfl
-                        · split
-                          · rfl
-                          · by_cases hdx0 : hd.x = vAbove.x
-                            · simp only [hdx0, beq_self_eq_true, ↓reduceIte,
-                                Bool.and_eq_false_iff, beq_eq_false_iff_ne]
-                              exact Or.inl hcx0
-                            · have hdx0B : (hd.x == vAbove.x) = false := beq_false_of_ne hdx0
-                              simp only [hdx0B, Bool.false_eq_true, ↓reduceIte]
-                              simp only [Bool.and_eq_false_iff, Bool.or_eq_false_iff,
-                                         beq_eq_false_iff_ne, decide_eq_false_iff_not]
-                              right
-                              rw [crossProductSign64_exact] at hupd ⊢
-                              have hswap : cross2 vAbove hd cur = -cross2 vAbove cur hd :=
-                                cross2_swap23 _ _ _
-                              rw [hswap]
-                              simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-                                decide_eq_true_eq] at hupd
-                              unfold triSign at hupd ⊢
-                              rcases hupd with hgt | ⟨heq, hdlt⟩
-                              · by_cases hp : cross2 vAbove cur hd > 0
-                                · simp; exact ⟨by omega, Or.inl (by omega)⟩
-                                · by_cases hn : cross2 vAbove cur hd < 0 <;> simp [hp, hn] at hgt
-                              · by_cases hp : cross2 vAbove cur hd > 0
-                                · simp [hp] at heq
-                                · by_cases hn : cross2 vAbove cur hd < 0
-                                  · simp [hp, hn] at heq
-                                  · have h0 : cross2 vAbove cur hd = 0 := by omega
-                                    simp [h0]; omega
+                        refine inClosedWedge_eq_false_of_body _ _ _ _ fun _ _ => ?_
+                        by_cases hdx0 : hd.x = vAbove.x
+                        · simp only [hdx0, beq_self_eq_true, ↓reduceIte,
+                            Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+                          exact Or.inl hcx0
+                        · have hdx0B : (hd.x == vAbove.x) = false := beq_false_of_ne hdx0
+                          simp only [hdx0B, hdxL, Bool.false_eq_true, ↓reduceIte,
+                            Bool.and_eq_false_iff, Bool.or_eq_false_iff,
+                            beq_eq_false_iff_ne, decide_eq_false_iff_not]
+                          right
+                          rw [crossProductSign64_exact] at hupd ⊢
+                          rw [cross2_swap23]
+                          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
+                            decide_eq_true_eq, triSign_gt0_iff, triSign_zero_iff] at hupd ⊢
+                          rcases hupd with hgt | ⟨h0, hdlt⟩
+                          · have hn := Int.neg_neg_of_pos hgt
+                            exact ⟨Int.not_lt.mpr (Int.le_of_lt hn),
+                              Or.inl fun h => Int.ne_of_lt hn (triSign_zero_iff.mp h)⟩
+                          · rw [h0, Int.neg_zero]
+                            exact ⟨Int.lt_irrefl 0, Or.inr (Int.not_le.mpr hdlt)⟩
                       · simp [hupd] at hcur'_ne
         · have huc_ne2 : u.x ≠ cur.x ∨ u.y ≠ cur.y := by
             by_cases hx : u.x = cur.x
@@ -769,14 +827,8 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
           rw [hinv u hs hne1 huc_ne2] at this; contradiction
       · have huhd : u = hd := List.mem_singleton.mp hhd
         subst huhd
-        have hcur'_eq : cur' = cur := by
-          have hmem_or : cur' = cur ∨ cur' = u := by
-            dsimp only [cur']
-            unfold wedgeConsider
-            repeat (first | exact Or.inl rfl | exact Or.inr rfl | split | dsimp only)
-          rcases hmem_or with h | h
-          · exact h
-          · exact absurd h.symm hu_ne_c'
+        have hcur'_eq : cur' = cur :=
+          (wedgeConsider_eq_or vAbove eBelow cur u).elim id (fun h => absurd h.symm hu_ne_c')
         rw [hcur'_eq] at hne2 hu_ne_c' ⊢
         have hstay : wedgeConsider vAbove eBelow cur u = cur := hcur'_eq
         unfold wedgeConsider at hstay
@@ -789,6 +841,7 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
         by_cases huy : u.y < vAbove.y
         · simp [huy]
         · simp only [huy, ↓reduceIte] at hstay ⊢
+          have huy_ge : vAbove.y ≤ u.y := Int.not_lt.mp huy
           by_cases hbel :
               (eBelow.vL.x != eBelow.vR.x &&
                decide (crossProductSign64 eBelow.vL u eBelow.vR < 0)) = true
@@ -805,7 +858,10 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                 rcases huvF with h | h
                 · exact Or.inl h
                 · by_cases hux : u.x = vAbove.x
-                  · right; omega
+                  · right
+                    have hne_y : u.y ≠ cur.y :=
+                      hne2.elim (fun hx => absurd (hux.trans hcx0.symm) hx) id
+                    exact Int.not_le.mpr (i_lt_of_le_ne (Int.not_lt.mp h) (Ne.symm hne_y))
                   · exact Or.inl hux
             · have hcx0B : (cur.x == vAbove.x) = false := beq_false_of_ne hcx0
               simp only [hcx0B, Bool.false_eq_true, ↓reduceIte] at hstay ⊢
@@ -813,16 +869,13 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
               · simp only [hcxL, ↓reduceIte] at hstay ⊢
                 by_cases huxR : u.x > vAbove.x
                 · simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
-                  exact Or.inl (by omega)
+                  exact Or.inl (Int.not_le.mpr huxR)
                 · simp only [huxR, ↓reduceIte] at hstay
                   by_cases hupd : (decide (crossProductSign64 vAbove cur u < 0) ||
                       (crossProductSign64 vAbove cur u == 0 &&
                        decide (distSqrInt vAbove u < distSqrInt vAbove cur))) = true
                   · simp [hupd] at hstay; exact absurd hstay hu_ne_c'
-                  · have hupdF : (decide (crossProductSign64 vAbove cur u < 0) ||
-                        (crossProductSign64 vAbove cur u == 0 &&
-                         decide (distSqrInt vAbove u < distSqrInt vAbove cur))) = false :=
-                      Bool.eq_false_iff.mpr hupd
+                  · have hupdF := Bool.eq_false_iff.mpr hupd
                     simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff,
                       beq_eq_false_iff_ne, decide_eq_false_iff_not] at hupdF
                     simp only [Bool.and_eq_false_iff, Bool.or_eq_false_iff,
@@ -831,33 +884,25 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                     rcases hupdF.2 with hne0 | hge
                     · exact Or.inl hne0
                     · by_cases hc0 : crossProductSign64 vAbove cur u = 0
-                      · right
-                        intro hle
-                        have hdeq : distSqrInt vAbove cur = distSqrInt vAbove u := by omega
-                        have hc0' : cross2 vAbove cur u = 0 := by
-                          rw [crossProductSign64_exact] at hc0; unfold triSign at hc0
-                          by_cases hp : cross2 vAbove cur u > 0
-                          · simp [hp] at hc0
-                          · by_cases hn : cross2 vAbove cur u < 0
-                            · simp [hp, hn] at hc0
-                            · omega
-                        have ⟨heqx, heqy⟩ := hcol_eq_dist vAbove cur u hcy (by omega)
-                          (Or.inl ⟨by omega, by omega⟩) hc0' hdeq
-                        omega
+                      · right; intro hle
+                        have hdeq : distSqrInt vAbove cur = distSqrInt vAbove u :=
+                          Int.le_antisymm (Int.not_lt.mp hge) hle
+                        have hc0' : cross2 vAbove cur u = 0 :=
+                          triSign_zero_iff.mp (crossProductSign64_exact vAbove cur u ▸ hc0)
+                        have ⟨heqx, heqy⟩ := hcol_eq_dist vAbove cur u hcy huy_ge
+                          (Or.inl ⟨Int.le_of_lt hcxL, Int.not_lt.mp huxR⟩) hc0' hdeq
+                        exact hne2.elim (· heqx.symm) (· heqy.symm)
                       · exact Or.inl hc0
               · simp only [hcxL, ↓reduceIte] at hstay ⊢
                 by_cases huxL : u.x < vAbove.x
                 · simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
-                  exact Or.inl (by omega)
+                  exact Or.inl (Int.not_le.mpr huxL)
                 · simp only [huxL, ↓reduceIte] at hstay
                   by_cases hupd : (decide (crossProductSign64 vAbove cur u > 0) ||
                       (crossProductSign64 vAbove cur u == 0 &&
                        decide (distSqrInt vAbove u < distSqrInt vAbove cur))) = true
                   · simp [hupd] at hstay; exact absurd hstay hu_ne_c'
-                  · have hupdF : (decide (crossProductSign64 vAbove cur u > 0) ||
-                        (crossProductSign64 vAbove cur u == 0 &&
-                         decide (distSqrInt vAbove u < distSqrInt vAbove cur))) = false :=
-                      Bool.eq_false_iff.mpr hupd
+                  · have hupdF := Bool.eq_false_iff.mpr hupd
                     simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff,
                       beq_eq_false_iff_ne, decide_eq_false_iff_not] at hupdF
                     simp only [Bool.and_eq_false_iff, Bool.or_eq_false_iff,
@@ -866,19 +911,14 @@ theorem wedgeScan_empty_wedge (vAbove : Point64) (eBelow : TriEdge)
                     rcases hupdF.2 with hne0 | hge
                     · exact Or.inl hne0
                     · by_cases hc0 : crossProductSign64 vAbove cur u = 0
-                      · right
-                        intro hle
-                        have hdeq : distSqrInt vAbove cur = distSqrInt vAbove u := by omega
-                        have hc0' : cross2 vAbove cur u = 0 := by
-                          rw [crossProductSign64_exact] at hc0; unfold triSign at hc0
-                          by_cases hp : cross2 vAbove cur u > 0
-                          · simp [hp] at hc0
-                          · by_cases hn : cross2 vAbove cur u < 0
-                            · simp [hp, hn] at hc0
-                            · omega
-                        have ⟨heqx, heqy⟩ := hcol_eq_dist vAbove cur u hcy (by omega)
-                          (Or.inr ⟨by omega, by omega⟩) hc0' hdeq
-                        omega
+                      · right; intro hle
+                        have hdeq : distSqrInt vAbove cur = distSqrInt vAbove u :=
+                          Int.le_antisymm (Int.not_lt.mp hge) hle
+                        have hc0' : cross2 vAbove cur u = 0 :=
+                          triSign_zero_iff.mp (crossProductSign64_exact vAbove cur u ▸ hc0)
+                        have ⟨heqx, heqy⟩ := hcol_eq_dist vAbove cur u hcy huy_ge
+                          (Or.inr ⟨Int.not_lt.mp hcxL, Int.not_lt.mp huxL⟩) hc0' hdeq
+                        exact hne2.elim (· heqx.symm) (· heqy.symm)
                       · exact Or.inl hc0
     have hrec := ih (seen ++ [hd]) cur' hcy' hcne' hinv'
     refine ⟨hrec.1, ?_⟩
@@ -932,23 +972,16 @@ theorem lifting_volume_decrease_eq_inCircleDet (vA vL vR vB : Point64) :
 theorem absLiftVol6_nonneg (a b c : Point64) : 0 ≤ absLiftVol6 a b c := by
   unfold absLiftVol6 liftVol6
   have hsum : 0 ≤ (a.x * a.x + a.y * a.y) + (b.x * b.x + b.y * b.y) +
-      (c.x * c.x + c.y * c.y) := by
-    have := int_sq_nonneg a.x; have := int_sq_nonneg a.y
-    have := int_sq_nonneg b.x; have := int_sq_nonneg b.y
-    have := int_sq_nonneg c.x; have := int_sq_nonneg c.y
-    omega
+      (c.x * c.x + c.y * c.y) :=
+    i_add_nonneg (i_add_nonneg (i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _))
+      (i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _)))
+      (i_add_nonneg (int_sq_nonneg _) (int_sq_nonneg _))
   by_cases h : cross2 a b c ≥ 0
   · simp only [h, ↓reduceIte]
     exact Int.mul_nonneg h hsum
   · simp only [h, ↓reduceIte]
-    have hneg : 0 ≤ -cross2 a b c := by omega
-    have hmul := Int.mul_nonneg hneg hsum
-    have heq : (-cross2 a b c) *
-        ((a.x * a.x + a.y * a.y) + (b.x * b.x + b.y * b.y) + (c.x * c.x + c.y * c.y)) =
-        -(cross2 a b c *
-          ((a.x * a.x + a.y * a.y) + (b.x * b.x + b.y * b.y) + (c.x * c.x + c.y * c.y))) := by
-      grind
-    omega
+    rw [← Int.neg_mul]
+    exact Int.mul_nonneg (Int.le_of_lt (Int.neg_pos_of_neg (Int.not_le.mp h))) hsum
 
 /--
   In a strictly convex quad `(vA, vL, vB, vR)` (diagonals strictly separating opposite vertices),
@@ -967,25 +1000,29 @@ private theorem convex_quad_orient_signs (vA vL vR vB : Point64)
   have hswap1 : cross2 vB vR vL = -cross2 vB vL vR := cross2_swap23 _ _ _
   have hswap2 : cross2 vL vB vA = -cross2 vA vB vL := by unfold cross2; grind
   have hswap3 : cross2 vR vA vB = cross2 vA vB vR := by unfold cross2; grind
-  unfold triSign at h12 h34
+  have hc12 := triSign_mul_neg_cases h12
+  have hc34 := triSign_mul_neg_cases h34
   constructor
   · intro hp
-    have hb : cross2 vB vL vR < 0 := by
-      by_cases hbp : cross2 vB vL vR > 0 <;> by_cases hbn : cross2 vB vL vR < 0 <;>
-        simp [hp, hbp, hbn] at h12 <;> omega
-    have hsum_pos : cross2 vL vB vA + cross2 vR vA vB > 0 := by omega
-    by_cases hlp : cross2 vA vB vL > 0 <;> by_cases hln : cross2 vA vB vL < 0 <;>
-    by_cases hrp : cross2 vA vB vR > 0 <;> by_cases hrn : cross2 vA vB vR < 0 <;>
-      simp [hlp, hln, hrp, hrn] at h34 <;> omega
+    have hb : cross2 vB vL vR < 0 :=
+      hc12.elim (·.2) (fun ⟨hn, _⟩ => absurd (Int.lt_trans hn hp) (Int.lt_irrefl _))
+    have hbr : cross2 vB vR vL > 0 := hswap1 ▸ Int.neg_pos_of_neg hb
+    have hsum_pos : cross2 vL vB vA + cross2 vR vA vB > 0 := h1 ▸ i_add_pos hp hbr
+    rcases hc34 with ⟨hlp, hrn⟩ | ⟨hln, hrp⟩
+    · have hl_neg : cross2 vL vB vA < 0 := hswap2 ▸ Int.neg_neg_of_pos hlp
+      have hr_neg : cross2 vR vA vB < 0 := hswap3 ▸ hrn
+      exact absurd (Int.lt_trans (i_add_neg hl_neg hr_neg) hsum_pos) (Int.lt_irrefl _)
+    · exact ⟨hbr, hswap2 ▸ Int.neg_pos_of_neg hln, hswap3 ▸ hrp⟩
   · intro hn
-    have hnp : ¬ cross2 vA vL vR > 0 := by omega
-    have hb : cross2 vB vL vR > 0 := by
-      by_cases hbp : cross2 vB vL vR > 0 <;> by_cases hbn : cross2 vB vL vR < 0 <;>
-        simp [hnp, hn, hbp, hbn] at h12 <;> omega
-    have hsum_neg : cross2 vL vB vA + cross2 vR vA vB < 0 := by omega
-    by_cases hlp : cross2 vA vB vL > 0 <;> by_cases hln : cross2 vA vB vL < 0 <;>
-    by_cases hrp : cross2 vA vB vR > 0 <;> by_cases hrn : cross2 vA vB vR < 0 <;>
-      simp [hlp, hln, hrp, hrn] at h34 <;> omega
+    have hb : cross2 vB vL vR > 0 :=
+      hc12.elim (fun ⟨hp, _⟩ => absurd (Int.lt_trans hn hp) (Int.lt_irrefl _)) (·.2)
+    have hbr : cross2 vB vR vL < 0 := hswap1 ▸ Int.neg_neg_of_pos hb
+    have hsum_neg : cross2 vL vB vA + cross2 vR vA vB < 0 := h1 ▸ i_add_neg hn hbr
+    rcases hc34 with ⟨hlp, hrn⟩ | ⟨hln, hrp⟩
+    · exact ⟨hbr, hswap2 ▸ Int.neg_neg_of_pos hlp, hswap3 ▸ hrn⟩
+    · have hl_pos : cross2 vL vB vA > 0 := hswap2 ▸ Int.neg_pos_of_neg hln
+      have hr_pos : cross2 vR vA vB > 0 := hswap3 ▸ hrp
+      exact absurd (Int.lt_trans hsum_neg (i_add_pos hl_pos hr_pos)) (Int.lt_irrefl _)
 
 /--
   Exact flip antisymmetry: once `shouldFlipEdge vA vL vR vB = true`, the flipped edge CANNOT
@@ -1001,10 +1038,6 @@ theorem shouldFlipEdge_no_2cycle (vA vL vR vB : Point64)
     unfold inCircleDet; grind
   unfold inCircleSign at hflip ⊢
   rw [hdet_flip]
-  have hneg : ∀ x : Int, triSign (-x) = -triSign x := by
-    intro x; unfold triSign
-    by_cases hp : x > 0 <;> by_cases hn : x < 0 <;> simp [hp, hn] <;> omega
-  -- In a convex quad, flipping preserves triangle orientation while negating `inCircleDet`.
   by_cases hcond1 :
       (triSign (cross2 vA vL vR) == 0 ||
        decide (triSign (cross2 vA vL vR) * triSign (cross2 vB vL vR) ≥ 0)) = true
@@ -1015,11 +1048,9 @@ theorem shouldFlipEdge_no_2cycle (vA vL vR vB : Point64)
     · simp only [hcond2, ↓reduceIte] at hflip
       have hF := Bool.eq_false_iff.mpr hcond1
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not] at hF
-      have h12 : triSign (cross2 vA vL vR) * triSign (cross2 vB vL vR) < 0 := by omega
-      have h34 : triSign (cross2 vA vB vL) * triSign (cross2 vA vB vR) < 0 := by omega
-      have horients := convex_quad_orient_signs vA vL vR vB h12 h34
-      have hneA : cross2 vA vL vR ≠ 0 := by
-        intro h0; apply hF.1; rw [h0]; rfl
+      have horients := convex_quad_orient_signs vA vL vR vB
+        (Int.not_le.mp hF.2) (Int.not_le.mp hcond2)
+      have hneA : cross2 vA vL vR ≠ 0 := fun h0 => hF.1 (triSign_zero_iff.mpr h0)
       by_cases hc1' :
           (triSign (cross2 vL vB vA) == 0 ||
            decide (triSign (cross2 vL vB vA) * triSign (cross2 vR vB vA) ≥ 0)) = true
@@ -1027,37 +1058,29 @@ theorem shouldFlipEdge_no_2cycle (vA vL vR vB : Point64)
       · simp only [Bool.eq_false_iff.mpr hc1', Bool.false_eq_true, ↓reduceIte]
         by_cases hc2' : triSign (cross2 vL vR vB) * triSign (cross2 vL vR vA) ≥ 0
         · simp [hc2']
-        · simp only [hc2', ↓reduceIte, hneg]
+        · simp only [hc2', ↓reduceIte, triSign_neg]
           simp only [Bool.and_eq_true, bne_iff_ne] at hflip
           simp only [Bool.and_eq_false_iff, bne_eq_false_iff_eq]
           right
           have hiff : cross2 vA vL vR > 0 ↔ cross2 vL vB vA > 0 := by
             constructor
-            · intro hp; exact (horients.1 hp).2.1
+            · exact fun hp => (horients.1 hp).2.1
             · intro hlp
               by_cases hp : cross2 vA vL vR > 0
               · exact hp
-              · have := (horients.2 (by omega)).2.1; omega
+              · have hln := (horients.2 (i_lt_of_le_ne (Int.not_lt.mp hp) hneA)).2.1
+                exact absurd (Int.lt_trans hln hlp) (Int.lt_irrefl _)
           have ho :
               decide (triSign (cross2 vL vB vA) > 0) =
-              decide (triSign (cross2 vA vL vR) > 0) := by
-            apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
-            unfold triSign
-            by_cases ha : cross2 vA vL vR > 0 <;> by_cases ha' : cross2 vA vL vR < 0 <;>
-            by_cases hl : cross2 vL vB vA > 0 <;> by_cases hl' : cross2 vL vB vA < 0 <;>
-              simp [ha, ha', hl, hl'] <;> omega
+              decide (triSign (cross2 vA vL vR) > 0) :=
+            Bool.eq_iff_iff.mpr (by simp only [decide_eq_true_eq, triSign_gt0_iff]; exact hiff.symm)
           rw [ho]
-          have hne0 : triSign (inCircleDet vA vL vR vB) ≠ 0 := hflip.1
-          have htri_vals :
-              triSign (inCircleDet vA vL vR vB) = 1 ∨
-              triSign (inCircleDet vA vL vR vB) = -1 := by
-            unfold triSign at hne0 ⊢
-            by_cases hp : inCircleDet vA vL vR vB > 0 <;>
-            by_cases hn : inCircleDet vA vL vR vB < 0 <;>
-              simp [hp, hn] at hne0 ⊢
-          rcases htri_vals with hpos | hneg'
-          · rw [hpos] at hflip ⊢; simp at hflip ⊢; exact hflip
-          · rw [hneg'] at hflip ⊢; simp at hflip ⊢; exact hflip
+          have hne0 : inCircleDet vA vL vR vB ≠ 0 :=
+            fun h0 => hflip.1 (triSign_zero_iff.mpr h0)
+          rcases Int.lt_trichotomy (inCircleDet vA vL vR vB) 0 with hneg' | heq | hpos
+          · rw [triSign_neg_iff.mpr hneg'] at hflip ⊢; simp at hflip ⊢; exact hflip
+          · exact absurd heq hne0
+          · rw [triSign_pos_iff.mpr hpos] at hflip ⊢; simp at hflip ⊢; exact hflip
 
 /--
   **Orientation-Independent Strict Potential Decrease (Fix T4 / Issue #1058)**:
@@ -1082,46 +1105,34 @@ theorem shouldFlipEdge_strictly_decreases_liftVol (vA vL vR vB : Point64)
     · simp only [hcond2, ↓reduceIte, Bool.and_eq_true, bne_iff_ne] at hflip
       have hF := Bool.eq_false_iff.mpr hcond1
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not] at hF
-      have h12 : triSign (cross2 vA vL vR) * triSign (cross2 vB vL vR) < 0 := by omega
-      have h34 : triSign (cross2 vA vB vL) * triSign (cross2 vA vB vR) < 0 := by omega
-      have horients := convex_quad_orient_signs vA vL vR vB h12 h34
-      have hneA : cross2 vA vL vR ≠ 0 := by
-        intro h0; apply hF.1; rw [h0]; rfl
+      have horients := convex_quad_orient_signs vA vL vR vB
+        (Int.not_le.mp hF.2) (Int.not_le.mp hcond2)
+      have hneA : cross2 vA vL vR ≠ 0 := fun h0 => hF.1 (triSign_zero_iff.mpr h0)
       by_cases hposA : cross2 vA vL vR > 0
       · have ⟨hposB, hposL, hposR⟩ := horients.1 hposA
-        have horA : triSign (cross2 vA vL vR) = 1 := by unfold triSign; simp [hposA]
-        rw [horA] at hflip
+        rw [triSign_pos_iff.mpr hposA] at hflip
         have hdet_pos : inCircleDet vA vL vR vB > 0 := by
-          unfold triSign at hflip
-          by_cases hp : inCircleDet vA vL vR vB > 0
+          rcases Int.lt_trichotomy (inCircleDet vA vL vR vB) 0 with hn | h0 | hp
+          · rw [triSign_neg_iff.mpr hn] at hflip; simp at hflip
+          · rw [triSign_zero_iff.mpr h0] at hflip; exact absurd rfl hflip.1
           · exact hp
-          · by_cases hn : inCircleDet vA vL vR vB < 0 <;> simp [hp, hn] at hflip
         unfold absLiftVol6
-        have h1 : cross2 vL vB vA ≥ 0 := by omega
-        have h2 : cross2 vR vA vB ≥ 0 := by omega
-        have h3 : cross2 vA vL vR ≥ 0 := by omega
-        have h4 : cross2 vB vR vL ≥ 0 := by omega
-        simp only [h1, h2, h3, h4, ↓reduceIte]
-        omega
-      · have hnegA : cross2 vA vL vR < 0 := by omega
+        simp only [Int.le_of_lt hposL, Int.le_of_lt hposR, Int.le_of_lt hposA, Int.le_of_lt hposB,
+          ↓reduceIte]
+        exact Int.sub_pos.mp (hvol.symm ▸ hdet_pos)
+      · have hnegA : cross2 vA vL vR < 0 := i_lt_of_le_ne (Int.not_lt.mp hposA) hneA
         have ⟨hnegB, hnegL, hnegR⟩ := horients.2 hnegA
-        have horA : triSign (cross2 vA vL vR) = -1 := by
-          unfold triSign; simp [hposA, hnegA]
-        rw [horA] at hflip
+        rw [triSign_neg_iff.mpr hnegA] at hflip
         have hdet_neg : inCircleDet vA vL vR vB < 0 := by
-          unfold triSign at hflip
-          by_cases hp : inCircleDet vA vL vR vB > 0
-          · simp [hp] at hflip
-          · by_cases hn : inCircleDet vA vL vR vB < 0
-            · exact hn
-            · simp [hp, hn] at hflip
+          rcases Int.lt_trichotomy (inCircleDet vA vL vR vB) 0 with hn | h0 | hp
+          · exact hn
+          · rw [triSign_zero_iff.mpr h0] at hflip; exact absurd rfl hflip.1
+          · rw [triSign_pos_iff.mpr hp] at hflip; simp at hflip
         unfold absLiftVol6
-        have h1 : ¬ cross2 vL vB vA ≥ 0 := by omega
-        have h2 : ¬ cross2 vR vA vB ≥ 0 := by omega
-        have h3 : ¬ cross2 vA vL vR ≥ 0 := by omega
-        have h4 : ¬ cross2 vB vR vL ≥ 0 := by omega
-        simp only [h1, h2, h3, h4, ↓reduceIte]
-        omega
+        simp only [Int.not_le.mpr hnegL, Int.not_le.mpr hnegR, Int.not_le.mpr hnegA,
+          Int.not_le.mpr hnegB, ↓reduceIte]
+        rw [← Int.neg_add, ← Int.neg_add]
+        exact Int.neg_lt_neg (i_lt_of_sub_neg (hvol.symm ▸ hdet_neg))
 
 /-! ## 4. `AddPath` Local-Min Uniqueness & Degenerate Rollback Invariant (Fix T1 / #1075, #1089) -/
 
@@ -1166,37 +1177,33 @@ theorem rollbackPath_preserves_incidence (g : TriGraph) (prevV prevE : Nat)
     (rollbackPath g prevV prevE).incidenceValid := by
   rcases hvalid with ⟨hsz, hinc, _⟩
   unfold rollbackPath TriGraph.incidenceValid
+  have hVsz : (g.vertEdges.extract 0 prevV).size = prevV := by
+    rw [Array.size_extract, Nat.sub_zero, hsz, Nat.min_eq_left hVle]
+  have hEsz : (g.edges.extract 0 prevE).size = prevE := by
+    rw [Array.size_extract, Nat.sub_zero, Nat.min_eq_left hEle]
   have hvE_get : ∀ v, v < prevV → (g.vertEdges.extract 0 prevV)[v]! = g.vertEdges[v]! := by
     intro v hv
-    have h1 : v < (g.vertEdges.extract 0 prevV).size := by
-      simp [Array.size_extract, hsz]; omega
-    rw [getElem!_pos (c := g.vertEdges.extract 0 prevV) (i := v) h1, Array.getElem_extract]
+    rw [getElem!_pos (c := g.vertEdges.extract 0 prevV) (i := v) (by rw [hVsz]; exact hv),
+      Array.getElem_extract]
     simp only [Nat.zero_add]
-    exact (getElem!_pos (c := g.vertEdges) (i := v) (by omega)).symm
-  refine ⟨?_, ?_, ?_⟩
-  · simp [Array.size_extract]; omega
+    exact (getElem!_pos (c := g.vertEdges) (i := v) (hsz ▸ Nat.lt_of_lt_of_le hv hVle)).symm
+  refine ⟨hVsz, ?_, ?_⟩
   · intro ei hei
-    simp only [Array.size_extract] at hei
-    have hei' : ei < prevE := by omega
-    have hlt_orig : ei < g.edges.size := by omega
+    have hei' : ei < prevE := hEsz ▸ hei
+    have hlt_orig : ei < g.edges.size := Nat.lt_of_lt_of_le hei' hEle
     have hedge : (g.edges.extract 0 prevE)[ei]! = g.edges[ei]! := by
-      have h1 : ei < (g.edges.extract 0 prevE).size := by simp [Array.size_extract]; omega
-      rw [getElem!_pos (c := g.edges.extract 0 prevE) (i := ei) h1, Array.getElem_extract]
+      rw [getElem!_pos (c := g.edges.extract 0 prevE) (i := ei) hei, Array.getElem_extract]
       simp only [Nat.zero_add]
       exact (getElem!_pos (c := g.edges) (i := ei) hlt_orig).symm
     rw [hedge]
     have ⟨hu_lt, hv_lt⟩ := hclosed ei hei'
     have ⟨_, _, hu_in, hv_in⟩ := hinc ei hlt_orig
-    have hu_eq := hvE_get _ hu_lt
-    have hv_eq := hvE_get _ hv_lt
     dsimp only
-    rw [hu_eq, hv_eq]
+    rw [hvE_get _ hu_lt, hvE_get _ hv_lt]
     exact ⟨hu_lt, hv_lt, hu_in, hv_in⟩
   · intro v hv ei hmem
-    simp only [Array.size_extract]
     rw [hvE_get v hv] at hmem
-    have hlt := hvertClosed v hv ei hmem
-    omega
+    rw [hEsz]; exact hvertClosed v hv ei hmem
 
 /-! ## 5. Collinear Betweenness (`dot2`) & `HorizontalBetween` Fix (Fix T5) -/
 
@@ -1211,119 +1218,74 @@ theorem dot2_pos_iff_strictly_between (v pivot vX : Point64)
        (v.x = pivot.x ∧ pivot.x = vX.x ∧
         ((v.y < pivot.y ∧ pivot.y < vX.y) ∨ (vX.y < pivot.y ∧ pivot.y < v.y)))) := by
   unfold dot2 cross2 at *
+  have hident :
+      (pivot.x - v.x) *
+        ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) =
+      ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
+        (vX.x - pivot.x) := by grind
   constructor
   · intro hpos
     by_cases hx : v.x = pivot.x
-    · -- Either pivot.x = vX.x (vertical) or v = pivot (impossible since dot2 > 0)
-      by_cases hy : v.y = pivot.y
+    · by_cases hy : v.y = pivot.y
       · rw [hx, hy] at hpos; simp at hpos
       · have hx2 : vX.x = pivot.x := by
-          rw [hx] at hcol
-          have h1 : (pivot.y - v.y) * (vX.x - pivot.x) = 0 := by omega
-          have h2 := (Int.mul_eq_zero.mp h1).resolve_left (by omega)
-          omega
+          rw [hx, Int.sub_self, Int.zero_mul, Int.zero_sub] at hcol
+          have h1 : (pivot.y - v.y) * (vX.x - pivot.x) = 0 := Int.neg_eq_zero.mp hcol
+          exact Int.sub_eq_zero.mp ((Int.mul_eq_zero.mp h1).resolve_left
+            (fun hz => hy (Int.sub_eq_zero.mp hz).symm))
         right; right; refine ⟨hx, hx2.symm, ?_⟩
         rw [hx, hx2] at hpos; simp at hpos
         by_cases h1 : v.y < pivot.y
         · left; refine ⟨h1, ?_⟩
-          by_cases h2 : pivot.y < vX.y
-          · exact h2
-          · have : (pivot.y - v.y) * (vX.y - pivot.y) ≤ 0 :=
-              Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-            omega
-        · right; refine ⟨?_, by omega⟩
-          by_cases h2 : vX.y < pivot.y
-          · exact h2
-          · have : (pivot.y - v.y) * (vX.y - pivot.y) ≤ 0 :=
-              Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (by omega)
-            omega
-    · -- Non-vertical: multiply dot2 by (pivot.x - v.x)
-      have hident :
-          (pivot.x - v.x) *
-            ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) =
-          ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
-            (vX.x - pivot.x) := by
-        grind
-      have hsq_pos :
-          0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) := by
-        have h1 : 0 < (pivot.x - v.x) * (pivot.x - v.x) := by
-          by_cases hlt : pivot.x - v.x > 0
-          · exact Int.mul_pos hlt hlt
-          · exact Int.mul_pos_of_neg_of_neg (by omega) (by omega)
-        have h2 : 0 ≤ (pivot.y - v.y) * (pivot.y - v.y) := int_sq_nonneg _
-        omega
+          exact Int.not_le.mp fun hle => Int.not_le.mpr hpos
+            (Int.mul_nonpos_of_nonneg_of_nonpos (Int.le_of_lt (Int.sub_pos.mpr h1))
+              (i_sub_nonpos hle))
+        · have h1gt : pivot.y < v.y := i_lt_of_le_ne (Int.not_lt.mp h1) (Ne.symm hy)
+          right; refine ⟨?_, h1gt⟩
+          exact Int.not_le.mp fun hle => Int.not_le.mpr hpos
+            (Int.mul_nonpos_of_nonpos_of_nonneg (Int.le_of_lt (i_sub_neg h1gt))
+              (Int.sub_nonneg.mpr hle))
+    · have hsq_pos :
+          0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) :=
+        i_add_pos_l (int_sq_pos fun hz => hx (Int.sub_eq_zero.mp hz).symm) (int_sq_nonneg _)
       by_cases hlt : v.x < pivot.x
       · left; refine ⟨hlt, ?_⟩
         have hprod_pos :
             0 < ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
                 (vX.x - pivot.x) := by
-          rw [← hident]; exact Int.mul_pos (by omega) hpos
-        by_cases h2 : pivot.x < vX.x
-        · exact h2
-        · have : ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
-              (vX.x - pivot.x) ≤ 0 :=
-            Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-          omega
-      · right; left; refine ⟨?_, by omega⟩
+          rw [← hident]; exact Int.mul_pos (Int.sub_pos.mpr hlt) hpos
+        exact Int.not_le.mp fun hle => Int.not_le.mpr hprod_pos
+          (Int.mul_nonpos_of_nonneg_of_nonpos (Int.le_of_lt hsq_pos) (i_sub_nonpos hle))
+      · have hgt : pivot.x < v.x := i_lt_of_le_ne (Int.not_lt.mp hlt) (Ne.symm hx)
+        right; left; refine ⟨?_, hgt⟩
         have hprod_neg :
             ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
             (vX.x - pivot.x) < 0 := by
-          rw [← hident]; exact Int.mul_neg_of_neg_of_pos (by omega) hpos
-        by_cases h2 : vX.x < pivot.x
-        · exact h2
-        · have : 0 ≤ ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
-              (vX.x - pivot.x) :=
-            Int.mul_nonneg (by omega) (by omega)
-          omega
+          rw [← hident]; exact Int.mul_neg_of_neg_of_pos (i_sub_neg hgt) hpos
+        exact Int.not_le.mp fun hle => Int.not_le.mpr hprod_neg
+          (Int.mul_nonneg (Int.le_of_lt hsq_pos) (Int.sub_nonneg.mpr hle))
   · intro hbet
     rcases hbet with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨hx1, hx2, hy⟩
-    · have hident :
-          (pivot.x - v.x) *
-            ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) =
-          ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
-            (vX.x - pivot.x) := by grind
-      have hsq :
-          0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) := by
-        have a : 0 < (pivot.x - v.x) * (pivot.x - v.x) := Int.mul_pos (by omega) (by omega)
-        have b : 0 ≤ (pivot.y - v.y) * (pivot.y - v.y) := int_sq_nonneg _
-        omega
+    · have hsq : 0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) :=
+        i_add_pos_l (Int.mul_pos (Int.sub_pos.mpr h1) (Int.sub_pos.mpr h1)) (int_sq_nonneg _)
       have hrhs :
           0 < (pivot.x - v.x) *
               ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) := by
-        rw [hident]; exact Int.mul_pos hsq (by omega)
-      by_cases hpos :
-          (pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y) > 0
-      · exact hpos
-      · have : (pivot.x - v.x) *
-            ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) ≤ 0 :=
-          Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-        omega
-    · have hident :
-          (pivot.x - v.x) *
-            ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) =
-          ((pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y)) *
-            (vX.x - pivot.x) := by grind
-      have hsq :
-          0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) := by
-        have a : 0 < (pivot.x - v.x) * (pivot.x - v.x) :=
-          Int.mul_pos_of_neg_of_neg (by omega) (by omega)
-        have b : 0 ≤ (pivot.y - v.y) * (pivot.y - v.y) := int_sq_nonneg _
-        omega
+        rw [hident]; exact Int.mul_pos hsq (Int.sub_pos.mpr h2)
+      exact Int.not_le.mp fun hle => Int.not_le.mpr hrhs
+        (Int.mul_nonpos_of_nonneg_of_nonpos (Int.le_of_lt (Int.sub_pos.mpr h1)) hle)
+    · have hsq : 0 < (pivot.x - v.x) * (pivot.x - v.x) + (pivot.y - v.y) * (pivot.y - v.y) :=
+        i_add_pos_l (Int.mul_pos_of_neg_of_neg (i_sub_neg h2) (i_sub_neg h2)) (int_sq_nonneg _)
       have hrhs :
           (pivot.x - v.x) *
             ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) < 0 := by
-        rw [hident]; exact Int.mul_neg_of_pos_of_neg hsq (by omega)
-      by_cases hpos :
-          (pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y) > 0
-      · exact hpos
-      · have : 0 ≤ (pivot.x - v.x) *
-            ((pivot.x - v.x) * (vX.x - pivot.x) + (pivot.y - v.y) * (vX.y - pivot.y)) :=
-          Int.mul_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
-        omega
+        rw [hident]; exact Int.mul_neg_of_pos_of_neg hsq (i_sub_neg h1)
+      exact Int.not_le.mp fun hle => Int.not_le.mpr hrhs
+        (Int.mul_nonneg_of_nonpos_of_nonpos (Int.le_of_lt (i_sub_neg h2)) hle)
     · rw [hx1, ← hx2]; simp
       rcases hy with ⟨h1, h2⟩ | ⟨h1, h2⟩
-      · exact Int.mul_pos (by omega) (by omega)
-      · exact Int.mul_pos_of_neg_of_neg (by omega) (by omega)
+      · exact Int.mul_pos (Int.sub_pos.mpr h1) (Int.sub_pos.mpr h2)
+      · exact Int.mul_pos_of_neg_of_neg (i_sub_neg h2) (i_sub_neg h1)
 
 /--
   Full specification of `isHorzBetween` (Fix T5): `res` is accepted iff both endpoints lie on
@@ -1339,11 +1301,14 @@ theorem isHorzBetween_iff (res : TriEdge) (y l r : Int) :
   constructor
   · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
     refine ⟨h1, h2, h3, h4, ?_⟩
-    rcases h5 with hne | hne <;> omega
+    rw [Int.sub_eq_add_neg, Int.sub_eq_add_neg]
+    rcases h5 with hne | hne
+    · exact Int.add_lt_add_of_le_of_lt h4 (Int.neg_lt_neg (i_lt_of_le_ne h3 (Ne.symm hne)))
+    · exact Int.add_lt_add_of_lt_of_le (i_lt_of_le_ne h4 hne) (Int.neg_le_neg h3)
   · rintro ⟨h1, h2, h3, h4, h5⟩
     refine ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ?_⟩
     by_cases hxl : res.vL.x = l
-    · exact Or.inr (by omega)
+    · exact Or.inr fun hxr => by rw [hxl, hxr] at h5; exact Int.lt_irrefl _ h5
     · exact Or.inl hxl
 
 /-! ## 6. Algebraic Degree & Bit-Width Bounds for T3 (`compareEdgeYAtX`) and T4 (`inCircleDet`) -/
@@ -1351,15 +1316,24 @@ theorem isHorzBetween_iff (res : TriEdge) (y l r : Int) :
 private theorem int_mul_abs_bound {a b M N : Int}
     (ha1 : -M ≤ a) (ha2 : a ≤ M) (hb1 : -N ≤ b) (hb2 : b ≤ N) :
     -(M * N) ≤ a * b ∧ a * b ≤ M * N := by
-  have h1 : 0 ≤ (M - a) * (N - b) := Int.mul_nonneg (by omega) (by omega)
-  have h2 : 0 ≤ (M + a) * (N + b) := Int.mul_nonneg (by omega) (by omega)
-  have h3 : 0 ≤ (M - a) * (N + b) := Int.mul_nonneg (by omega) (by omega)
-  have h4 : 0 ≤ (M + a) * (N - b) := Int.mul_nonneg (by omega) (by omega)
+  have h1 : 0 ≤ (M - a) * (N - b) :=
+    Int.mul_nonneg (Int.sub_nonneg.mpr ha2) (Int.sub_nonneg.mpr hb2)
+  have h2 : 0 ≤ (M + a) * (N + b) :=
+    Int.mul_nonneg (Int.sub_nonneg.mpr ha1 |> fun h => by rwa [Int.sub_neg, Int.add_comm] at h)
+      (Int.sub_nonneg.mpr hb1 |> fun h => by rwa [Int.sub_neg, Int.add_comm] at h)
+  have h3 : 0 ≤ (M - a) * (N + b) :=
+    Int.mul_nonneg (Int.sub_nonneg.mpr ha2)
+      (Int.sub_nonneg.mpr hb1 |> fun h => by rwa [Int.sub_neg, Int.add_comm] at h)
+  have h4 : 0 ≤ (M + a) * (N - b) :=
+    Int.mul_nonneg (Int.sub_nonneg.mpr ha1 |> fun h => by rwa [Int.sub_neg, Int.add_comm] at h)
+      (Int.sub_nonneg.mpr hb2)
   constructor
-  · have : 2 * (M * N + a * b) = (M + a) * (N + b) + (M - a) * (N - b) := by grind
-    omega
-  · have : 2 * (M * N - a * b) = (M - a) * (N + b) + (M + a) * (N - b) := by grind
-    omega
+  · have hsum : 2 * (M * N + a * b) = (M + a) * (N + b) + (M - a) * (N - b) := by grind
+    have hnn := i_nonneg_of_two_mul (hsum ▸ i_add_nonneg h2 h1)
+    have hle := Int.sub_nonneg.mp (by rw [Int.sub_neg, Int.add_comm]; exact hnn)
+    exact hle
+  · have hsum : 2 * (M * N - a * b) = (M - a) * (N + b) + (M + a) * (N - b) := by grind
+    exact Int.sub_nonneg.mp (i_nonneg_of_two_mul (hsum ▸ i_add_nonneg h3 h4))
 
 /--
   Algebraic degree-3 bit-width bound for `compareEdgeYAtX` (Fix T3):
@@ -1388,28 +1362,23 @@ theorem compareEdgeYAtX_bitwidth_bound (e1 e2 : TriEdge) (x yAbove B : Int)
   dsimp only
   refine ⟨by grind, ?_⟩
   let D : Int := 2 * B
-  have h12 : -(D * D) ≤ (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ∧
-      (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ≤ D * D :=
-    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
-  have ht1 : -(D * D * D) ≤ (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) * (e2.vR.x - e2.vL.x) ∧
-      (e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) * (e2.vR.x - e2.vL.x) ≤ D * D * D :=
-    int_mul_abs_bound h12.1 h12.2 (by omega) (by omega)
-  have h34 : -(D * D) ≤ (x - e1.vL.x) * (e1.vR.y - e1.vL.y) ∧
-      (x - e1.vL.x) * (e1.vR.y - e1.vL.y) ≤ D * D :=
-    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
-  have ht2 : -(D * D * D) ≤ (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) ∧
-      (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) ≤ D * D * D :=
-    int_mul_abs_bound h34.1 h34.2 (by omega) (by omega)
-  have h56 : -(D * D) ≤ (x - e2.vL.x) * (e2.vR.y - e2.vL.y) ∧
-      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) ≤ D * D :=
-    int_mul_abs_bound (by omega) (by omega) (by omega) (by omega)
-  have ht3 : -(D * D * D) ≤ (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ∧
-      (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) ≤ D * D * D :=
-    int_mul_abs_bound h56.1 h56.2 (by omega) (by omega)
-  have hpow : 3 * (D * D * D) = 24 * B ^ 3 := by
+  have hdx1 := i_sub_abs_bound hb1x ha1x
+  have hdy1 := i_sub_abs_bound hb1y ha1y
+  have hdx2 := i_sub_abs_bound hb2x ha2x
+  have hdy2 := i_sub_abs_bound hb2y ha2y
+  have hya := i_sub_abs_bound ha1y ha2y
+  have hxa1 := i_sub_abs_bound hx ha1x
+  have hxa2 := i_sub_abs_bound hx ha2x
+  have h12 := int_mul_abs_bound hya.1 hya.2 hdx1.1 hdx1.2
+  have ht1 := int_mul_abs_bound h12.1 h12.2 hdx2.1 hdx2.2
+  have h34 := int_mul_abs_bound hxa1.1 hxa1.2 hdy1.1 hdy1.2
+  have ht2 := int_mul_abs_bound h34.1 h34.2 hdx2.1 hdx2.2
+  have h56 := int_mul_abs_bound hxa2.1 hxa2.2 hdy2.1 hdy2.2
+  have ht3 := int_mul_abs_bound h56.1 h56.2 hdx1.1 hdx1.2
+  have hsum := i_sub_abs_bound2 (i_add_abs_bound ht1 ht2) ht3
+  have hpow : D * D * D + D * D * D + D * D * D = 24 * B ^ 3 := by
     dsimp only [D]
-    have hB3 : B ^ 3 = B * B * B := by
-      simp only [Int.pow_succ, Int.pow_zero]; grind
+    have hB3 : B ^ 3 = B * B * B := by simp only [Int.pow_succ, Int.pow_zero]; grind
     rw [hB3]; grind
   have hexp :
       ((e1.vL.y - e2.vL.y) * (e1.vR.x - e1.vL.x) +
@@ -1419,7 +1388,7 @@ theorem compareEdgeYAtX_bitwidth_bound (e1 e2 : TriEdge) (x yAbove B : Int)
       (x - e1.vL.x) * (e1.vR.y - e1.vL.y) * (e2.vR.x - e2.vL.x) -
       (x - e2.vL.x) * (e2.vR.y - e2.vL.y) * (e1.vR.x - e1.vL.x) := by
     grind
-  rw [hexp]; omega
+  rw [hexp, ← hpow]; exact hsum
 
 /--
   Specialization of `compareEdgeYAtX_bitwidth_bound` to `B = 2^61` (`MAX_COORD`):
@@ -1437,12 +1406,13 @@ theorem compareEdgeYAtX_bitwidth_maxCoord (e1 e2 : TriEdge) (x : Int)
   unfold inCoordRange at h1L h1R h2L h2R
   unfold MIN_COORD MAX_COORD at h1L h1R h2L h2R hx
   simp only [decide_eq_true_eq] at h1L h1R h2L h2R
-  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 61) (by decide)
-    (by omega) (by omega) (by omega) (by omega)
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-  have hlt : (24 * (2 ^ 61 : Int) ^ 3) < (2 ^ 188 : Int) := by decide
-  dsimp only at h ⊢
-  omega
+  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 61) (d_true rfl)
+    (i_coord_le_B h1L.1 h1L.2.1) (i_coord_le_B h1L.2.2.1 h1L.2.2.2)
+    (i_coord_le_B h1R.1 h1R.2.1) (i_coord_le_B h1R.2.2.1 h1R.2.2.2)
+    (i_coord_le_B h2L.1 h2L.2.1) (i_coord_le_B h2L.2.2.1 h2L.2.2.2)
+    (i_coord_le_B h2R.1 h2R.2.1) (i_coord_le_B h2R.2.2.1 h2R.2.2.2)
+    (i_coord_le_B hx.1 hx.2)
+  exact i_abs_widen h.2 (d_true rfl)
 
 /--
   Specialization of `compareEdgeYAtX_bitwidth_bound` to `B = 2^40`:
@@ -1464,12 +1434,11 @@ theorem compareEdgeYAtX_bitwidth_int128 (e1 e2 : TriEdge) (x : Int)
                (x - e2.vL.x) * dy2 * dx1;
     -(2 ^ 125 : Int) < num ∧ num < (2 ^ 125 : Int) ∧
     -(2 ^ 127 : Int) < num ∧ num < (2 ^ 127 : Int) := by
-  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 40) (by decide)
+  have h := compareEdgeYAtX_bitwidth_bound e1 e2 x 0 (2 ^ 40) (d_true rfl)
     ha1x ha1y hb1x hb1y ha2x ha2y hb2x hb2y hx
-  have hlt1 : (24 * (2 ^ 40 : Int) ^ 3) < (2 ^ 125 : Int) := by decide
-  have hlt2 : (2 ^ 125 : Int) < (2 ^ 127 : Int) := by decide
-  dsimp only at h ⊢
-  omega
+  have h1 := i_abs_widen h.2 (d_true (p := (24 * (2 ^ 40 : Int) ^ 3) < (2 ^ 125 : Int)) rfl)
+  have h2 := i_abs_widen h.2 (d_true (p := (24 * (2 ^ 40 : Int) ^ 3) < (2 ^ 127 : Int)) rfl)
+  exact ⟨h1.1, h1.2, h2.1, h2.2⟩
 
 /--
   Algebraic degree-4 bit-width bound for `inCircleDet` (Fix T4):
@@ -1494,29 +1463,28 @@ theorem inCircleDet_bitwidth_bound (ptA ptB ptC ptD : Point64) (B : Int) (hB : 0
   let m00 := ptA.x - ptD.x; let m01 := ptA.y - ptD.y; let m02 := m00 * m00 + m01 * m01
   let m10 := ptB.x - ptD.x; let m11 := ptB.y - ptD.y; let m12 := m10 * m10 + m11 * m11
   let m20 := ptC.x - ptD.x; let m21 := ptC.y - ptD.y; let m22 := m20 * m20 + m21 * m21
-  have hsq : ∀ u : Int, -D ≤ u → u ≤ D → 0 ≤ u * u ∧ u * u ≤ D * D :=
-    fun u h1 h2 => ⟨int_sq_nonneg u, (int_mul_abs_bound h1 h2 h1 h2).2⟩
-  have h00_sq := hsq m00 hAx.1 hAx.2
-  have h01_sq := hsq m01 hAy.1 hAy.2
-  have h10_sq := hsq m10 hBx.1 hBx.2
-  have h11_sq := hsq m11 hBy.1 hBy.2
-  have h20_sq := hsq m20 hCx.1 hCx.2
-  have h21_sq := hsq m21 hCy.1 hCy.2
-  have hm02 : -(2 * (D * D)) ≤ m02 ∧ m02 ≤ 2 * (D * D) := by dsimp only [m02]; omega
-  have hm12 : -(2 * (D * D)) ≤ m12 ∧ m12 ≤ 2 * (D * D) := by dsimp only [m12]; omega
-  have hm22 : -(2 * (D * D)) ≤ m22 ∧ m22 ≤ 2 * (D * D) := by dsimp only [m22]; omega
+  have hsq2 : ∀ u v : Int, -D ≤ u ∧ u ≤ D → -D ≤ v ∧ v ≤ D →
+      -(2 * (D * D)) ≤ u * u + v * v ∧ u * u + v * v ≤ 2 * (D * D) := fun u v hu hv => by
+    have h1 := int_mul_abs_bound hu.1 hu.2 hu.1 hu.2
+    have h2 := int_mul_abs_bound hv.1 hv.2 hv.1 hv.2
+    rw [Int.two_mul]; exact i_add_abs_bound h1 h2
+  have hm02 := hsq2 m00 m01 hAx hAy
+  have hm12 := hsq2 m10 m11 hBx hBy
+  have hm22 := hsq2 m20 m21 hCx hCy
   have hterm : ∀ u v w : Int,
       -D ≤ u → u ≤ D → -D ≤ v → v ≤ D → -(2 * (D * D)) ≤ w → w ≤ 2 * (D * D) →
-      -(D * D * (2 * (D * D))) ≤ u * v * w ∧ u * v * w ≤ D * D * (2 * (D * D)) := by
-    intro u v w hu1 hu2 hv1 hv2 hw1 hw2
-    have huv := int_mul_abs_bound hu1 hu2 hv1 hv2
-    exact int_mul_abs_bound huv.1 huv.2 hw1 hw2
+      -(D * D * (2 * (D * D))) ≤ u * v * w ∧ u * v * w ≤ D * D * (2 * (D * D)) :=
+    fun u v w hu1 hu2 hv1 hv2 hw1 hw2 =>
+      let huv := int_mul_abs_bound hu1 hu2 hv1 hv2
+      int_mul_abs_bound huv.1 huv.2 hw1 hw2
   have ht1 := hterm m00 m11 m22 hAx.1 hAx.2 hBy.1 hBy.2 hm22.1 hm22.2
   have ht2 := hterm m00 m21 m12 hAx.1 hAx.2 hCy.1 hCy.2 hm12.1 hm12.2
   have ht3 := hterm m10 m01 m22 hBx.1 hBx.2 hAy.1 hAy.2 hm22.1 hm22.2
   have ht4 := hterm m10 m21 m02 hBx.1 hBx.2 hCy.1 hCy.2 hm02.1 hm02.2
   have ht5 := hterm m20 m01 m12 hCx.1 hCx.2 hAy.1 hAy.2 hm12.1 hm12.2
   have ht6 := hterm m20 m11 m02 hCx.1 hCx.2 hBy.1 hBy.2 hm02.1 hm02.2
+  have hsum := i_sub_abs_bound2 (i_add_abs_bound (i_add_abs_bound
+    (i_sub_abs_bound2 (i_sub_abs_bound2 ht1 ht2) ht3) ht4) ht5) ht6
   have hexp :
       m00 * (m11 * m22 - m21 * m12) -
       m10 * (m01 * m22 - m21 * m02) +
@@ -1525,16 +1493,16 @@ theorem inCircleDet_bitwidth_bound (ptA ptB ptC ptD : Point64) (B : Int) (hB : 0
       m10 * m01 * m22 + m10 * m21 * m02 +
       m20 * m01 * m12 - m20 * m11 * m02 := by
     grind
-  have hpow : 6 * (D * D * (2 * (D * D))) = 192 * B ^ 4 := by
-    dsimp only [D]
-    have hB4 : B ^ 4 = B * B * B * B := by
-      simp only [Int.pow_succ, Int.pow_zero]; grind
+  let T := D * D * (2 * (D * D))
+  have hpow : T + T + T + T + T + T = 192 * B ^ 4 := by
+    dsimp only [T, D]
+    have hB4 : B ^ 4 = B * B * B * B := by simp only [Int.pow_succ, Int.pow_zero]; grind
     rw [hB4]; grind
   change -(192 * B ^ 4) ≤ m00 * (m11 * m22 - m21 * m12) -
       m10 * (m01 * m22 - m21 * m02) + m20 * (m01 * m12 - m11 * m02) ∧
       m00 * (m11 * m22 - m21 * m12) - m10 * (m01 * m22 - m21 * m02) +
       m20 * (m01 * m12 - m11 * m02) ≤ 192 * B ^ 4
-  rw [hexp]; omega
+  rw [hexp, ← hpow]; exact hsum
 
 /--
   Specialization of `inCircleDet_bitwidth_bound` to `B = 2^61` (`MAX_COORD`):
@@ -1548,10 +1516,15 @@ theorem inCircleDet_bitwidth_maxCoord (ptA ptB ptC ptD : Point64)
     inCircleDet ptA ptB ptC ptD < (2 ^ 252 : Int) := by
   unfold inCoordRange MIN_COORD MAX_COORD at hA hB hC hD
   simp only [decide_eq_true_eq] at hA hB hC hD
-  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 61) (by decide)
-    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-  have hlt : (192 * (2 ^ 61 : Int) ^ 4) < (2 ^ 252 : Int) := by decide
-  omega
+  have hDx := i_coord_le_B hD.1 hD.2.1; have hDy := i_coord_le_B hD.2.2.1 hD.2.2.2
+  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 61) (d_true rfl)
+    (i_sub_abs_bound (i_coord_le_B hA.1 hA.2.1) hDx)
+    (i_sub_abs_bound (i_coord_le_B hA.2.2.1 hA.2.2.2) hDy)
+    (i_sub_abs_bound (i_coord_le_B hB.1 hB.2.1) hDx)
+    (i_sub_abs_bound (i_coord_le_B hB.2.2.1 hB.2.2.2) hDy)
+    (i_sub_abs_bound (i_coord_le_B hC.1 hC.2.1) hDx)
+    (i_sub_abs_bound (i_coord_le_B hC.2.2.1 hC.2.2.2) hDy)
+  exact i_abs_widen h (d_true rfl)
 
 /--
   Specialization of `inCircleDet_bitwidth_bound` to `B = 2^29`:
@@ -1570,11 +1543,13 @@ theorem inCircleDet_bitwidth_int128 (ptA ptB ptC ptD : Point64)
     inCircleDet ptA ptB ptC ptD < (2 ^ 124 : Int) ∧
     -(2 ^ 127 : Int) < inCircleDet ptA ptB ptC ptD ∧
     inCircleDet ptA ptB ptC ptD < (2 ^ 127 : Int) := by
-  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 29) (by decide)
-    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-  have hlt1 : (192 * (2 ^ 29 : Int) ^ 4) < (2 ^ 124 : Int) := by decide
-  have hlt2 : (2 ^ 124 : Int) < (2 ^ 127 : Int) := by decide
-  omega
+  have h := inCircleDet_bitwidth_bound ptA ptB ptC ptD (2 ^ 29) (d_true rfl)
+    (i_sub_abs_bound hAx hDx) (i_sub_abs_bound hAy hDy)
+    (i_sub_abs_bound hBx hDx) (i_sub_abs_bound hBy hDy)
+    (i_sub_abs_bound hCx hDx) (i_sub_abs_bound hCy hDy)
+  have h1 := i_abs_widen h (d_true (p := (192 * (2 ^ 29 : Int) ^ 4) < (2 ^ 124 : Int)) rfl)
+  have h2 := i_abs_widen h (d_true (p := (192 * (2 ^ 29 : Int) ^ 4) < (2 ^ 127 : Int)) rfl)
+  exact ⟨h1.1, h1.2, h2.1, h2.2⟩
 
 /--
   Concrete witness (Fix T4 / Issue #1058): even on modest coordinates `|c| ≤ 2^14 = 16384`,
