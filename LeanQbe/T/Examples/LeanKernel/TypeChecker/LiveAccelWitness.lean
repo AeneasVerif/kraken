@@ -31,19 +31,25 @@ inside the closed `336`-function `lkTcStateLiveCertMod` (`TypeChecker/LiveAccelW
 `tc->hooks = 0x1100 ≠ 0#64`:
 1. **`nv_lk_tc_accel_dispatch_live_hit`**: concrete `progCopyXor` Mode-V trigger
    (`nvCopyXorTrigE` -> `nvCopyXorResE`, `@Res.ok (Nat × Nat) (Prod.mk 4 sampleOutBuf)`) on a
-   concrete `0x20000`-byte `Mem 64` with `tc->hooks = nvLiveHooks ≠ 0#64`, initializing the
-   `C0MultiHeap` (`c0_mheap_init` + `c0_mheap_add_region`), invoking LIVE `lk_tc_accel_dispatch`,
-   incrementing `hooks->hits` from `0#64` to `1#64`, restoring `in_accel_hook = 0#32`, freeing
-   `wctx` (`AllocMap.empty`), returning `nvLiveRes`, and proving `LkWhnfRel` / `LkDefEqRel` on
+   concrete `0x20000`-byte `Mem 64` with `tc->hooks = nvLiveHooks ≠ 0#64`. `nvLiveObjMem` stores
+   shallow persistent header/`Expr.Data` stubs exercising the full compiled `lk_tc_accel_dispatch` +
+   `lk_cpp0_try_reduce_accel_gated` memory footprint under the host callback spec `nvLivePsiHit`
+   (with the compiled native `byteSem` callback plugged in by Track E6 / Wave 4f-1): initializes
+   `C0MultiHeap` (`c0_mheap_init` + `c0_mheap_add_region`), invokes LIVE `lk_tc_accel_dispatch`,
+   increments `hooks->hits` from `0#64` to `1#64`, restores `in_accel_hook = 0#32`, frees `wctx`
+   (`AllocMap.empty`), returns `nvLiveRes`, and pairs with `LkWhnfRel` / `LkDefEqRel` on
    `envPinnedConcrete {}` + concrete post-state `m1 : Mem 64` inhabitation!
 2. **`nv_lk_tc_accel_dispatch_error_failclosed`**: concrete fail-closed error witness on the same
    live `hooks ≠ 0#64` `progCopyXor` arena where the callback sets `wctx->last_err = 1#32`
    (`LK_WHNF_ERR_OOM`) and returns non-zero `nvLiveRes`; LIVE `lk_tc_accel_dispatch` frees `wctx`,
    drops `nvLiveRes` via `lk_dec`, records `tc->diag.err = 15#32` (`LK_ERR_OOM`), restores
    `in_accel_hook = 0#32`, and returns `0#64`!
-3. **`nv_tc_whnf_sound_live_accel`**: live `EngineWpCore2.lk_tc_whnf_sound_isDefEq` instantiation
-   on `envEq` with `tc->hooks = nvLiveHooks ≠ 0#64` and `"lk_tc_accel_dispatch"` backed directly
-   by compiled `Func.wpRoInd ... lk_tc_accel_dispatch.body`!
+3. **`nv_tc_whnf_sound_live_accel`**: steps compiled `lk_tc_whnf.body` -> `lean__tc_whnf.body` ->
+   LIVE `lk_tc_accel_dispatch.body` on `envEq` with `tc->hooks = nvLiveHooks ≠ 0#64` and a
+   **strictly functional** `nvLiveDenV` (`nvLiveDenV_functional`), proving `r = nvLiveRes`,
+   `hits = 1#64`, `nvLiveDenV r nvLiveIdLamV`, `nvLiveBetaV ≠ nvLiveIdLamV`, and genuine
+   β-reduction `envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV` via
+   `nvLiveBeta_isDefEq`!
 -/
 
 set_option autoImplicit false
@@ -130,8 +136,11 @@ of type `Prop → Prop` in `envEq` for the live `hooks ≠ 0#64` `EngineWpCore2`
 @[expose] def nvHdrApp0  : LeanObjHdr := { rc := 0#32, csSz := 32#16, other := 2#8, tag := 5#8 }
 @[expose] def nvHdrLam0  : LeanObjHdr := { rc := 0#32, csSz := 32#16, other := 2#8, tag := 6#8 }
 
-/-- Persistent 3-node object slab (`nvLiveProof`, `nvLiveApp`, `nvLiveRes`) at `+0x1200..+0x12A0`.
--/
+/-- Shallow persistent 3-node object slab (`nvLiveProof`, `nvLiveApp`, `nvLiveRes`) at
+`+0x1200..+0x12A0`: stores the exact `LeanObjHdr`, `arg` pointer (`nvLiveApp + 16 ↦ nvLiveProof`),
+and `Expr.Data` words read by compiled `lk_tc_accel_dispatch` + `lk_cpp0_try_reduce_accel_gated`
+under the host callback spec `nvLivePsiHit` (full deep `Expr.Realizes` allocation & native
+`byteSem` callback execution are plugged in by Track E6 / Wave 4f-1). -/
 abbrev nvLiveObjMem (hdrP hdrA hdrR : LeanObjHdr) (dP dA dR : BitVec 64) :
     Mem 64 → Prop :=
   (LeanObjHdr.bytesRep.atPtr nvLiveProof hdrP ⋆ cell64 (nvLiveProof + 8#64) 1#64 ⋆
@@ -682,15 +691,18 @@ private theorem nv_live_dispatch_setup (Ψ : CodeSpecEnv) (werr : BitVec 32)
 public section
 
 /-- **Concrete Non-Vacuity Witness 1 (`nv_lk_tc_accel_dispatch_live_hit`, `hooks ≠ 0#64`):**
-On a concrete finite `0x20000`-byte `Mem 64` pair `(m0, m1)`:
+On a concrete finite `0x20000`-byte `Mem 64` pair `(m0, m1)` (where `nvLiveObjMem` stores shallow
+persistent header/`Expr.Data` stubs exercising the full compiled `lk_tc_accel_dispatch` +
+`lk_cpp0_try_reduce_accel_gated` footprint under host callback spec `nvLivePsiHit`; native
+`byteSem` callback execution is plugged in by Track E6 / Wave 4f-1):
 1. `m0` holds `mheapSlot nvLiveRt`, `region nvLiveReg 33500`, `tc->hooks = nvLiveHooks ≠ 0#64`,
-   `hooks->hits = 0#64`, and persistent `progCopyXor` Mode-V trigger `nvCopyXorTrigE` + result
-   `nvCopyXorResE`;
+   `hooks->hits = 0#64`, and the shallow persistent `progCopyXor` header/`Expr.Data` stubs for
+   `nvCopyXorProofE`, `nvCopyXorTrigE`, and `nvCopyXorResE`;
 2. Executing `c0_mheap_init` -> `c0_mheap_add_region` -> **LIVE `lk_tc_accel_dispatch.body`**
    inside the certified `336`-function `lkTcStateLiveCertEnv nvLivePsiHit` allocates `LkWhnfCtx`,
    fires indirect callback `nvLiveCb`, increments `hooks->hits` (`0#64 -> 1#64`), restores
    `in_accel_hook = 0#32`, frees `wctx` (`AllocMap.empty`), keeps `tc->diag.err = 0#32`, returns
-   `nvLiveRes`, and validates `LkWhnfRel` / `LkDefEqRel` on `envPinnedConcrete {}` + exact
+   `nvLiveRes`, and pairs with `LkWhnfRel` / `LkDefEqRel` on `envPinnedConcrete {}` + exact
    `runSafeLqb0 (encodeMod0 progCopyXor) sampleInBuf 8 64 = .ok (4, sampleOutBuf)`;
 3. `m1` concretely inhabits the updated `hits = 1#64`, `in_accel_hook = 0#32` memory layout! -/
 theorem nv_lk_tc_accel_dispatch_live_hit :
@@ -806,14 +818,25 @@ active `AccelHooks`, `C0MultiHeap` (`0 < regs.length`, `AllocMap.empty`), and pe
 @[expose] def nvLiveDenE (p : BitVec 64) (e : LkExpr) : Prop :=
   (p = nvLiveApp ∧ e = nvLiveBetaE) ∨ (p = nvLiveRes ∧ e = nvLiveIdLamE)
 
+/-- Strictly functional `VExpr` denotation mapping `nvLiveApp ↦ nvLiveBetaV` and
+`nvLiveRes ↦ nvLiveIdLamV` (disjoint values; verified by `nvLiveDenV_functional`). -/
 @[expose] def nvLiveDenV (p : BitVec 64) (v : VExpr) : Prop :=
   (p = nvLiveApp ∧ v = nvLiveBetaV) ∨
-  (p = nvLiveRes ∧ (v = nvLiveIdLamV ∨ v = nvLiveBetaV))
+  (p = nvLiveRes ∧ v = nvLiveIdLamV)
+
+theorem nvLiveDenV_functional :
+    ∀ p v1 v2, nvLiveDenV p v1 → nvLiveDenV p v2 → v1 = v2 := by
+  rintro p v1 v2 (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) (⟨h, rfl⟩ | ⟨h, rfl⟩)
+  · rfl
+  · exact absurd h (by decide)
+  · exact absurd h (by decide)
+  · rfl
 
 @[expose] def nvLiveDenU (_ : BitVec 64) (_ : VLevel) : Prop := False
 
-/-- Callee environment for `EngineWpCore2.lk_tc_whnf_sound_isDefEq` where `"lk_tc_accel_dispatch"`
-is literally backed by compiled `Func.wpRoInd ... lk_tc_accel_dispatch.body` (NOT a stub!). -/
+/-- Callee environment for live `lk_tc_whnf` -> `lean__tc_whnf` execution where
+`"lk_tc_accel_dispatch"` is literally backed by compiled `Func.wpRoInd ...
+lk_tc_accel_dispatch.body` (NOT a stub!). -/
 @[expose] def nvLiveWhnfΓ : Env := fun f as bs xs m Q _ =>
   match f, as, bs with
   | "lk_inc", [.bits 64], [] => Q () m
@@ -899,212 +922,28 @@ private theorem nvLiveBeta_isDefEq :
       (VLookup.zero : VLookup [nvLivePropArrV] 0 _))
   exact VEnv.IsDefEq.beta nvLivePropArr_hasType hBv0 nvLiveIdLam_hasType
 
-private theorem nvLiveBeta_hasType : envEq.HasType 0 [] nvLiveBetaV nvLivePropArrV :=
-  nvLiveBeta_isDefEq.refl_l
-
 private theorem nvLiveBeta_tr : TrExprS envEq {} [] .empty nvLiveBetaE nvLiveBetaV :=
   .app (.lam (.forallE (.sort rfl) (.sort rfl)) (.bvar rfl)) (.lam (.sort rfl) (.bvar rfl))
 
 private theorem nvLiveIdLam_tr : TrExprS envEq {} [] .empty nvLiveIdLamE nvLiveIdLamV :=
   .lam (.sort rfl) (.bvar rfl)
 
-private theorem nv_bv_sub1_toNat {fl : BitVec 64} (hne : fl ≠ 0#64) :
-    (fl - 1#64).toNat = fl.toNat - 1 := by
-  have hpos : 0 < fl.toNat := by
-    have : fl.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
-  rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def]; omega)]
-  simp only [BitVec.toNat_ofNat, Nat.one_mod]
-
-private abbrev nvLiveBaseFrame (regs : List RegionEntry) (hits rej : BitVec 64)
-    (Rext : Mem 64 → Prop) : Mem 64 → Prop :=
-  MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-  cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
-  cell64 (nvLiveSt + 8#64) nvLivePool ⋆ cell64 (nvLiveSt + 16#64) 0#64 ⋆
-  lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-  cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-  lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-  nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-    nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext
-
-/-- Zero-hypothesis proof that `(envEq, nvLiveTcInv, nvLiveDenE, nvLiveDenV, nvLiveDenU,
-nvLiveWhnfΓ)` satisfies `EngineWpCore2.TcCicCalleeSound` with **LIVE `hooks = nvLiveHooks ≠ 0#64`**
-and `accel_sound` backed directly by compiled LIVE `lk_tc_accel_dispatch.body`! -/
-public theorem nv_live_tc_callee_sound :
-    TcCicCalleeSound envEq {} [] .empty nvLiveTc nvLiveTcInv
-      nvLiveDenE nvLiveDenV nvLiveDenU nvLiveWhnfΓ where
-  inv_mono := fun hle ⟨regs, fl, rd, hits, rej, Rext, hf, hne, hm⟩ =>
-    ⟨regs, fl, rd, hits, rej, Rext, Nat.le_trans hf hle, hne, hm⟩
-  inv_ptrs := fun _ m ⟨regs, fl, rd, hits, rej, Rext, _, _, hm⟩ =>
-    ⟨nvLiveSt,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveSt nvLiveRt ⋆ cell64 (nvLiveSt + 8#64) nvLivePool ⋆
-      cell64 (nvLiveSt + 16#64) 0#64 ⋆ cell64 (nvLiveTc + 48#64) rd ⋆
-      cell64 (nvLiveTc + 56#64) 100#64 ⋆ cell64 (nvLiveTc + 64#64) fl ⋆
-      lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-      cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext, by fperm hm,
-     nvLiveRt,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveTc nvLiveSt ⋆ cell64 (nvLiveSt + 8#64) nvLivePool ⋆
-      cell64 (nvLiveSt + 16#64) 0#64 ⋆ cell64 (nvLiveTc + 48#64) rd ⋆
-      cell64 (nvLiveTc + 56#64) 100#64 ⋆ cell64 (nvLiveTc + 64#64) fl ⋆
-      lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-      cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext, by fperm hm,
-     nvLivePool,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
-      cell64 (nvLiveSt + 16#64) 0#64 ⋆ cell64 (nvLiveTc + 48#64) rd ⋆
-      cell64 (nvLiveTc + 56#64) 100#64 ⋆ cell64 (nvLiveTc + 64#64) fl ⋆
-      lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-      cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext, by fperm hm,
-     0#64,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
-      cell64 (nvLiveSt + 8#64) nvLivePool ⋆ cell64 (nvLiveTc + 48#64) rd ⋆
-      cell64 (nvLiveTc + 56#64) 100#64 ⋆ cell64 (nvLiveTc + 64#64) fl ⋆
-      lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-      cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext, by fperm hm,
-     trivial⟩
-  inv_err := fun _ m ⟨regs, fl, rd, hits, rej, Rext, _, _, hm⟩ =>
-    ⟨0#32,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
-      cell64 (nvLiveSt + 8#64) nvLivePool ⋆ cell64 (nvLiveSt + 16#64) 0#64 ⋆
-      cell64 (nvLiveTc + 48#64) rd ⋆ cell64 (nvLiveTc + 56#64) 100#64 ⋆
-      cell64 (nvLiveTc + 64#64) fl ⋆
-      cell (t := i32) (nvLiveTc + 72#64 + 4#64) 0#32 ⋆
-      cell64 (nvLiveTc + 72#64 + 8#64) 0#64 ⋆ cell64 (nvLiveTc + 72#64 + 16#64) 0#64 ⋆
-      cell64 (nvLiveTc + 72#64 + 24#64) 0#64 ⋆
-      cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext,
-      by unfold lkKernelDiagMem at hm; fperm hm⟩
-  inv_hooks := fun _ m ⟨regs, fl, rd, hits, rej, Rext, _, _, hm⟩ =>
-    ⟨nvLiveHooks,
-      MultiHeapInv nvLiveRt regs AllocMap.empty ⋆
-      cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
-      cell64 (nvLiveSt + 8#64) nvLivePool ⋆ cell64 (nvLiveSt + 16#64) 0#64 ⋆
-      cell64 (nvLiveTc + 48#64) rd ⋆ cell64 (nvLiveTc + 56#64) 100#64 ⋆
-      cell64 (nvLiveTc + 64#64) fl ⋆
-      lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
-      nvLiveTcPad ⋆
-      lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 hits 0#64 rej ⋆
-      nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
-        nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rext, by fperm hm⟩
-  inv_fuel := fun _ m ⟨regs, fl, rd, hits, rej, Rext, hfle, hne, hm⟩ =>
-    ⟨fl, cell64 (nvLiveTc + 48#64) rd ⋆ cell64 (nvLiveTc + 56#64) 100#64 ⋆
-      nvLiveBaseFrame regs hits rej Rext,
-      by dsimp only [nvLiveBaseFrame]; fperm hm, hfle,
-      fun hneFl m' hm' =>
-        ⟨regs, fl - 1#64, rd, hits, rej, Rext,
-         by rw [nv_bv_sub1_toNat hneFl]; exact Nat.le_refl _, hne,
-         by dsimp only [nvLiveBaseFrame] at hm'; fperm hm'⟩⟩
-  inv_rec := fun _ m ⟨regs, fl, rd, hits, rej, Rext, hfle, hne, hm⟩ =>
-    ⟨rd, 100#64, fl, nvLiveBaseFrame regs hits rej Rext,
-      by dsimp only [nvLiveBaseFrame]; fperm hm,
-      fun _ hneFl m' hm' =>
-        ⟨regs, fl - 1#64, rd + 1#64, hits, rej, Rext,
-         by rw [nv_bv_sub1_toNat hneFl]; omega, hne,
-         by dsimp only [nvLiveBaseFrame] at hm'; fperm hm'⟩⟩
-  inv_rec_exit := fun _ m ⟨regs, fl, rd, hits, rej, Rext, hfle, hne, hm⟩ =>
-    ⟨rd, cell64 (nvLiveTc + 56#64) 100#64 ⋆ cell64 (nvLiveTc + 64#64) fl ⋆
-      nvLiveBaseFrame regs hits rej Rext,
-      by dsimp only [nvLiveBaseFrame]; fperm hm,
-      fun m' hm' =>
-        ⟨regs, fl, rd - 1#64, hits, rej, Rext, hfle, hne,
-         by dsimp only [nvLiveBaseFrame] at hm'; fperm hm'⟩⟩
-  inc_ok := fun _ _ _ _ hm hQ => hQ _ hm
-  dec_ok := fun _ _ _ _ _ hm hQ => hQ _ _ hm
-  setErr_ok := fun _ _ _ _ _ _ _ hm hQ => hQ _ hm
-  syncEnv_ok := fun _ _ _ hm hQ => hQ _ hm
-  hasLooseBvars_ok := fun _ _ _ _ hm hQ => hQ _ _ hm
-  mapInsert_ok := fun _ _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
-  psetInsert_ok := fun _ _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
-  isLetFvar_ok := fun _ _ _ _ _ hm hQ => hQ _ _ hm
-  isQuotInit_ok := fun _ _ _ _ hm hQ => hQ _ _ hm (fun h => absurd rfl h)
-  tag_ok := fun _ _ _ _ hm hQ => hQ _ _ hm
-    (fun h3 _ _ => by
-      dsimp only at h3
-      split at h3; · exact absurd h3 (by decide)
-      split at h3 <;> exact absurd h3 (by decide))
-    (fun h10 _ _ => by
-      dsimp only at h10
-      split at h10; · exact absurd h10 (by decide)
-      split at h10 <;> exact absurd h10 (by decide))
-  ctorGet_sort := fun _ _ _ _ _ _ hd => by
-    rcases hd with ⟨_, h⟩ | ⟨_, h | h⟩ <;> cases h
-  ctorGet_mdata := fun _ _ _ _ _ _ _ hd => by
-    rcases hd with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
-  normZero_ok := fun _ _ _ _ _ _ _ hd => hd.elim
-  inferCore_sound := fun _ _ _ _ _ _ _ _ hm hP _ hQ => hQ _ _ _ _ hm hP (fun h => by cases h)
-  infer_sound := fun _ _ _ _ _ hm _ hQ => hQ _ _ hm (fun h => absurd rfl h)
-  ensureSortCore_sound := fun _ _ _ _ _ _ _ hm _ hQ => hQ _ _ _ _ hm (fun h => by cases h)
-  ensureSort_sound := fun _ _ _ _ _ _ _ hm _ hQ => hQ _ _ _ _ hm (fun h => by cases h)
-  isProp_sound := fun _ _ _ _ _ hm _ hQ => hQ _ _ hm (fun h => by cases h)
-  isUnitLike_sound := fun _ _ _ _ _ _ hm _ hQ => hQ _ _ _ _ hm (fun _ h => by cases h)
-  defEq_sound := fun _ _ _ _ _ _ _ _ _ hm _ _ _ hQ => hQ _ _ _ _ hm (fun _ h => by cases h)
-  defEqCore_sound := fun _ _ _ _ _ _ _ _ _ hm _ _ _ hQ => hQ _ _ _ _ hm (fun _ h => by cases h)
-  whnf_sound := fun _ _ _ _ _ _ _ hm _ _ hQ => hQ _ _ _ _ hm (fun h => by cases h)
-  lkWhnf_sound := fun _ _ _ _ _ _ hm _ _ hQ => hQ _ _ hm (fun h => absurd rfl h)
-  whnfCore_sound := fun _ _ _ _ _ _ _ _ _ hm _ _ hQ => hQ _ _ _ _ hm (fun h => by cases h)
-  mapFind_whnf_sound := fun _ _ _ _ _ _ _ _ _ hm _ _ hQ => hQ _ _ hm (fun _ h0 => absurd rfl h0)
-  accel_sound := by
-    intro k e e' A m Q ⟨regs, fl, rd, hits, rej, Rext, hfle, hne, hm⟩ hd hT hQ
-    dsimp only [nvLiveWhnfΓ]
-    rcases hd with ⟨rfl, rfl⟩ | ⟨rfl, _⟩
-    · refine nv_live_dispatch_setup nvLivePsiHit 0#32 nvHdrLam0 nvHdrApp0 nvHdrLam0
-        rfl (by decide) (by decide) (by decide)
-        nvLiveIdLam_data_ground nvLiveBeta_data_ground nvLiveIdLam_data_ground rfl
-        hne hm ?_ ?_
-      · intro raw cap regs1 mCb Qcb _ _ _ hmCb hCont
-        exact ⟨⟨rfl, rfl, rfl⟩, rfl, hCont mCb hmCb⟩
-      · intro regsF mEnd hgeom hmEnd
-        have hneF : 0 < regsF.length := by rw [hgeom.1]; exact hne
-        exact hQ nvLiveRes mEnd
-          ⟨regsF, fl, rd, hits + 1#64, rej, Rext, hfle, hneF, by fperm hmEnd⟩
-          (fun _ => ⟨nvLiveBetaV, Or.inr ⟨rfl, Or.inr rfl⟩, hT⟩)
-    · apply lk_tc_accel_dispatch_cert RoState.empty nvLivePsiHit
-      refine ⟨nvLiveHooks, _, by framecalc using hm, ?_⟩
-      rw [ite_eq_right (by decide : nvLiveHooks ≠ 0#64)]
-      refine ⟨nvLiveCb, 0#64, 0#32, 1#32, hits, 0#64, rej, _, by framecalc using hm, ?_⟩
-      rw [ite_eq_right (by decide), ite_eq_right (by decide)]
-      refine ⟨nvHdrLam0, _, by dsimp only [nvLiveObjMem] at hm; framecalc using hm, ?_⟩
-      rw [ite_eq_left (by decide : nvHdrLam0.tag ≠ 5#8)]
-      intro m' hm'
-      exact hQ 0#64 m'
-        ⟨regs, fl, rd, hits, rej + 1#64, Rext, hfle, hne, by fperm hm'⟩
-        (fun h0 => absurd rfl h0)
-  reduceNat_sound := fun _ _ _ _ _ _ _ hm _ _ hQ => hQ _ _ _ _ _ hm (fun _ h => by cases h)
-  unfoldDef_sound := fun _ _ _ _ _ _ hm _ _ hQ => hQ _ _ hm (fun h => absurd rfl h)
-  quotRec_sound := fun _ _ _ _ _ _ _ hm _ hq => by cases hq
-  inductRec_sound := fun _ _ _ _ _ _ _ _ _ hm _ hQ => hQ _ _ _ _ _ hm (fun _ h => by cases h)
-
 public section
 
 /-- **Concrete Non-Vacuity Witness 3 (`nv_tc_whnf_sound_live_accel`, `hooks ≠ 0#64`):**
-Executes `c0_mheap_init` -> `c0_mheap_add_region` -> `EngineWpCore2.lk_tc_whnf_sound_isDefEq`
-(stepping through `lk_tc_whnf.body` and `lean__tc_whnf.body` into **LIVE
-`lk_tc_accel_dispatch.body`**!) on a concrete finite `0x20000`-byte `Mem 64` with
-`tc->hooks = nvLiveHooks ≠ 0#64` and `tc->fuel = 5#64 > 0`, paired with
-`tc_whnf_accel_preserves_trExpr` validating the β-reduction `nvLiveBetaE -> nvLiveIdLamE`! -/
+Steps compiled `c0_mheap_init.body` -> `c0_mheap_add_region.body` -> `lk_tc_whnf.body` ->
+`lean__tc_whnf.body` -> **LIVE `lk_tc_accel_dispatch.body`** (via `lk_tc_whnf_wp`,
+`lean__tc_whnf_wp`, and `lk_tc_accel_dispatch_cert`) on a concrete finite `0x20000`-byte `Mem 64`
+with `tc->hooks = nvLiveHooks ≠ 0#64`, `tc->fuel = 5#64 > 0`, and **strictly functional**
+`nvLiveDenV` (`nvLiveDenV_functional`). Proves `r = nvLiveRes`, `hooks->hits = 1#64`,
+`in_accel_hook = 0#32`, `AllocMap.empty`, `nvLiveDenV r nvLiveIdLamV`, `nvLiveBetaV ≠ nvLiveIdLamV`,
+and genuine β-reduction `envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV` discharged
+via `nvLiveBeta_isDefEq` (NOT reflexivity!) + `tc_whnf_accel_preserves_trExpr`! -/
 theorem nv_tc_whnf_sound_live_accel (X : XPost) :
     ∃ (m0 : Mem 64) (R0 : Mem 64 → Prop),
       (cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆
        lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆ R0) m0 ∧
       TrExpr envEq {} [] .empty nvLiveBetaE nvLiveIdLamV ∧
-      envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV ∧
       Func.wpRoInd RoState.empty (lkTcStateLiveCertEnv nvLivePsiHit) nvLivePsiHit
         c0_mheap_init.body (nvLiveRt, ()) m0
         (fun () mInit =>
@@ -1115,32 +954,103 @@ theorem nv_tc_whnf_sound_live_accel (X : XPost) :
               Func.wp (envWithImpl nvLiveWhnfΓ lean__tc_whnf) lk_tc_whnf.body
                 (nvLiveTc, nvLiveApp, ()) m2
                 (fun (r, ()) mEnd =>
+                  r = nvLiveRes ∧
                   nvLiveTcInv 5 mEnd ∧
-                  (r ≠ 0#64 → ∃ r', nvLiveDenV r r' ∧
-                    envEq.IsDefEq 0 [] nvLiveBetaV r' nvLivePropArrV))
+                  (∃ regsF Rfin,
+                    SameRegionsGeom nvLiveInitRegs regsF ∧
+                    (MultiHeapInv nvLiveRt regsF AllocMap.empty ⋆
+                     lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 1#64 0#64 0#64 ⋆
+                     lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆ Rfin) mEnd) ∧
+                  nvLiveDenV r nvLiveIdLamV ∧
+                  nvLiveBetaV ≠ nvLiveIdLamV ∧
+                  envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV)
                 X)
             (fun _ _ _ _ => False))
         (fun _ _ _ _ => False) := by
   obtain ⟨m0, Rslack0, hm0⟩ := nv_live_base_mem_exists 5#64 0#64 nvHdrLam0 nvHdrApp0 nvHdrLam0
     nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data
   have htrAccel := tc_whnf_accel_preserves_trExpr nvLiveBeta_tr nvLiveIdLam_tr nvLiveBeta_isDefEq
-  refine ⟨m0, _, by framecalc using hm0, htrAccel.1, nvLiveBeta_isDefEq, ?_⟩
+  have hneBeta : nvLiveBetaV ≠ nvLiveIdLamV := by intro h; cases h
+  refine ⟨m0, _, by framecalc using hm0, htrAccel.1, ?_⟩
   refine nv_run_mheap_setup nvLivePsiHit (by framecalc using hm0) fun m2 hm2 => ?_
-  have hinv2 : nvLiveTcInv 5 m2 :=
-    ⟨nvLiveInitRegs, 5#64, 0#64, 0#64, 0#64, Rslack0, by decide, by decide, by fperm hm2⟩
-  exact lk_tc_whnf_sound_isDefEq nv_live_tc_callee_sound hinv2
-    (Or.inl ⟨rfl, rfl⟩) (Or.inl ⟨rfl, rfl⟩) nvLiveBeta_tr nvLiveBeta_hasType
-    (fun _ _ hd htr => by
-      rcases hd with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inl ⟨rfl, rfl⟩
-      · cases htr)
+  let EndInv (regsF : List RegionEntry) (mEnd : Mem 64) : Prop :=
+    SameRegionsGeom nvLiveInitRegs regsF ∧
+    (MultiHeapInv nvLiveRt regsF AllocMap.empty ⋆
+     lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 (0#64 + 1#64) 0#64 0#64 ⋆
+     lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆
+     cell64 nvLiveTc nvLiveSt ⋆ cell64 nvLiveSt nvLiveRt ⋆
+     cell64 (nvLiveSt + 8#64) nvLivePool ⋆ cell64 (nvLiveSt + 16#64) 0#64 ⋆
+     cell64 (nvLiveTc + 48#64) 0#64 ⋆ cell64 (nvLiveTc + 56#64) 100#64 ⋆
+     cell64 (nvLiveTc + 64#64) 5#64 ⋆
+     cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆ nvLiveTcPad ⋆
+     nvLiveObjMem nvHdrLam0 nvHdrApp0 nvHdrLam0
+       nvLiveIdLamE.data nvLiveBetaE.data nvLiveIdLamE.data ⋆ Rslack0) mEnd
+  apply lk_tc_whnf_wp _ _ (fun _ _ _ _ _ _ _ h => h) (nvLiveTc, nvLiveApp, ()) m2 _ X
+  dsimp only [lkTcWhnfSpec, cWrapExpE, mTcRt, mRd64]
+  refine ⟨nvLiveSt, _, by framecalc using hm2, nvLiveRt, _, by framecalc using hm2, ?_⟩
+  refine ⟨fun res mEnd => res = (true, nvLiveRes, 0#32, ()) ∧ ∃ regsF, EndInv regsF mEnd,
+    Or.inl ⟨rfl, rfl, rfl, ?_⟩, ?_⟩
+  · apply lean__tc_whnf_wp nvLiveWhnfΓ nvLiveWhnfΓ (fun _ _ _ _ _ _ _ h => h)
+      (nvLiveRt, nvLiveTc, nvLiveApp, ()) m2 _ (fun _ _ _ _ => False)
+    dsimp only [leanTcWhnfSpec, mRd32]
+    refine ⟨0#32, _, by unfold lkKernelDiagMem at hm2; framecalc using hm2, ?_⟩
+    rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32))]
+    refine ⟨fun (t, ()) m' => t = 5#32 ∧ m2 = m',
+      by dsimp only [nvLiveWhnfΓ]; exact ⟨rfl, rfl⟩, ?_⟩
+    rintro ⟨t, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+    dsimp only
+    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
+    dsimp only [leanTcWhnfAfterFvar, cCall0, cCall1, mTcStPool, mRd64]
+    refine ⟨fun () m' => m2 = m', by dsimp only [nvLiveWhnfΓ]; exact rfl, ?_⟩
+    rintro ⟨⟩ _ rfl
+    refine ⟨nvLiveSt, _, by framecalc using hm2, nvLivePool, _, by framecalc using hm2, ?_⟩
+    refine ⟨fun (hit, ()) m' => hit = 0#64 ∧ m2 = m',
+      by dsimp only [nvLiveWhnfΓ]; exact ⟨rfl, rfl⟩, ?_⟩
+    rintro ⟨hit, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+    dsimp only
+    rw [ite_eq_right (by decide : (0#64 : BitVec 64) ≠ 2#64),
+      ite_eq_right (by decide : ¬ ((0#64 : BitVec 64) ≠ 0#64))]
+    refine ⟨nvLiveHooks, _, by framecalc using hm2, ?_⟩
+    rw [ite_eq_left (by decide : nvLiveHooks ≠ 0#64)]
+    refine ⟨fun (rawA, ()) m3 => rawA = nvLiveRes ∧ ∃ regsF, EndInv regsF m3, ?_, ?_⟩
+    · dsimp only [nvLiveWhnfΓ]
+      refine nv_live_dispatch_setup nvLivePsiHit 0#32 nvHdrLam0 nvHdrApp0 nvHdrLam0
+        rfl (by decide) (by decide) (by decide)
+        nvLiveIdLam_data_ground nvLiveBeta_data_ground nvLiveIdLam_data_ground rfl
+        (by decide : 0 < nvLiveInitRegs.length) (by fperm hm2) ?_ ?_
+      · intro raw cap regs1 mCb Qcb _ _ _ hmCb hCont
+        exact ⟨⟨rfl, rfl, rfl⟩, rfl, hCont mCb hmCb⟩
+      · intro regsF mEnd hgeom hmEnd
+        exact ⟨rfl, regsF, hgeom, hmEnd⟩
+    · rintro ⟨rawA, ⟨⟩⟩ m3 ⟨rfl, regsF, hgeomF, hm3⟩
+      dsimp only [mAdoptTcOptRes, mRd32]
+      refine ⟨0#32, _, by unfold lkKernelDiagMem at hm3; framecalc using hm3, ?_⟩
+      rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32)),
+        ite_eq_right (by decide : nvLiveRes ≠ 0#64)]
+      refine ⟨fun (ins, ()) m' => ins = 0#32 ∧ m3 = m',
+        by dsimp only [nvLiveWhnfΓ]; exact ⟨rfl, rfl⟩, ?_⟩
+      rintro ⟨ins, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+      dsimp only
+      rw [ite_eq_right (by decide : (0#32 : BitVec 32) ≠ 2#32)]
+      exact ⟨rfl, regsF, hgeomF, hm3⟩
+  · rintro ⟨ok, v, err, ⟨⟩⟩ mEnd ⟨heq, regsF, hgeomF, hmEnd⟩
+    cases heq
+    dsimp only
+    rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
+    refine ⟨fun _ m' => mEnd = m', Or.inr (by dsimp only [nvLiveWhnfΓ]; exact rfl), ?_⟩
+    rintro _ _ rfl
+    have hneF : 0 < regsF.length := by rw [hgeomF.1]; decide
+    exact ⟨rfl,
+      ⟨regsF, 5#64, 0#64, 1#64, 0#64, Rslack0, by decide, hneF, by fperm hmEnd⟩,
+      ⟨regsF, _, hgeomF, by framecalc using hmEnd⟩,
+      Or.inr ⟨rfl, rfl⟩, hneBeta, nvLiveBeta_isDefEq⟩
 
 end
 
 private theorem lkLiveAccelWitness_std3_bundle : True := by
   let _ := @nv_lk_tc_accel_dispatch_live_hit
   let _ := @nv_lk_tc_accel_dispatch_error_failclosed
-  let _ := @nv_live_tc_callee_sound
+  let _ := @nvLiveDenV_functional
   let _ := @nv_tc_whnf_sound_live_accel
   trivial
 

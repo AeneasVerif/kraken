@@ -1261,7 +1261,9 @@ structure LkEmptyLctxCheckContract (ns : LkAccelNames) (env : LkEnv)
    realizes a ground reduct `e'` agreeing **bit-for-bit with `evalFuelFree`** and satisfying
    exact `Env.Spec.LkWhnfRel env e e'` & `LkDefEqRel env e e'`,
 2. `hooks->in_accel_hook = 0#32` is restored whenever `hooks ≠ 0#64 ∧ inHook = 0#32`,
-3. Balanced `C0MultiHeap` teardown of `wctx` (`live` preserved with `SameRegionsGeom`). -/
+3. Balanced `C0MultiHeap` teardown of `wctx` with `SameRegionsGeom`, preserving all pre-existing
+   caller allocations in `live` into `liveF` and preserving any newly allocated callback heap
+   footprint `Rnew` (e.g. `lk_cpp0_mk_res_ok_pair_expr` result nodes) into the postcondition. -/
 @[expose] def LkModeVDispatchPost (ns : LkAccelNames) (env : LkEnv) (P : LkPersistMap)
     (regs : List RegionEntry) (live : AllocMap)
     (rt hooks cb cbCtx : BitVec 64) (inHook wpMode : BitVec 32) (e : LkExpr) : Post [i64] :=
@@ -1280,9 +1282,10 @@ structure LkEmptyLctxCheckContract (ns : LkAccelNames) (env : LkEnv)
     (hooks ≠ 0#64 → inHook = 0#32 →
       ∃ (h' mi' rj' : BitVec 64) (Fh : Mem 64 → Prop),
         (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆ Fh) m') ∧
-    (∃ (regsF : List RegionEntry) (Fm : Mem 64 → Prop),
+    (∃ (regsF : List RegionEntry) (liveF : AllocMap) (Rnew Fm : Mem 64 → Prop),
       SameRegionsGeom regs regsF ∧
-      (MultiHeapInv rt regsF live ⋆ Fm) m')
+      (∀ p c, live p = some c → liveF p = some c) ∧
+      (MultiHeapInv rt regsF liveF ⋆ Rnew ⋆ Fm) m')
 
 /-- Active hooks + persistent `LkExpr` + optional `env->version` layout inside `Rbase`. -/
 @[expose] def LkModeVHooksLayout (envP hooks ePtr cb cbCtx : BitVec 64)
@@ -1330,16 +1333,19 @@ while preserving the live `LkTypeChecker`, `LkWhnfCtx`, `AccelHooks`, and `C0Mul
       lkWhnfCtxMem wctx envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 0#32 0#32 1#32 1#32
         envP ver0 ⋆ region (wctx + 96#64) (cap - 96) ⋆ Rhk) m1 →
     (∀ rawR m2,
-      (∃ (fuel1 : BitVec 64) (werr : BitVec 32) (regs2 : List RegionEntry),
+      (∃ (fuel1 : BitVec 64) (werr : BitVec 32) (regs2 : List RegionEntry)
+        (live2 : AllocMap) (Rnew : Mem 64 → Prop),
         SameRegionsGeom regs1 regs2 ∧
+        live2 wctx = some cap ∧
+        (∀ p c, live p = some c → live2 p = some c) ∧
         (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆
           cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
           cell64 (tc + 64#64) fuel0 ⋆
           lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
           cell64 (tc + 104#64) hooks ⋆
-          MultiHeapInv rt regs2 (live.insert wctx cap) ⋆
+          MultiHeapInv rt regs2 live2 ⋆
           lkWhnfCtxMem wctx envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel1 werr 0#32 1#32 1#32
-            envP ver0 ⋆ region (wctx + 96#64) (cap - 96) ⋆ Rhk) m2 ∧
+            envP ver0 ⋆ region (wctx + 96#64) (cap - 96) ⋆ Rhk ⋆ Rnew) m2 ∧
         (rawR = 0#64 ∨
          (rawR ≠ 0#64 ∧ isTaggedScalar rawR = false ∧
           ∃ (prog : Nat) (mod0 : FlatMod0) (inBs : List UInt8) (scrLen fuel : Nat)
@@ -1368,13 +1374,16 @@ while preserving the live `LkTypeChecker`, `LkWhnfCtx`, `AccelHooks`, and `C0Mul
                   cell64 (tc + 64#64) fuel1 ⋆
                   lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
                   cell64 (tc + 104#64) hooks ⋆
-                  MultiHeapInv rt regs3 live ⋆ Rhk) mD →
+                  MultiHeapInv rt regs3 (live2.erase wctx) ⋆ Rhk ⋆ Rnew) mD →
                 lkDecCoreSpec (rt, rawR, ()) mD
                   (fun _ mE =>
-                    ∃ Fdec,
+                    ∃ (regs4 : List RegionEntry) (live4 : AllocMap)
+                      (Rnew4 Fdec : Mem 64 → Prop),
+                      SameRegionsGeom regs3 regs4 ∧
+                      (∀ p c, live p = some c → live4 p = some c) ∧
                       (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
                         lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-                        MultiHeapInv rt regs3 live ⋆ Fdec) mE)
+                        MultiHeapInv rt regs4 live4 ⋆ Rnew4 ⋆ Fdec) mE)
                   (fun _ _ _ _ => False))))) →
       Qcb (rawR, ()) m2) →
     Ψ cb [i64, i64, i64, i64] [i64] (rt, wctx, ePtr, cbCtx, ()) m1 Qcb (fun _ _ _ _ => False)
@@ -1401,6 +1410,14 @@ public theorem allocMap_erase_insert_none {live : AllocMap} {p : BitVec 64} {cap
   · subst hqp; simp [hnone]
   · simp [hqp]
 
+public theorem allocMap_mono_erase {live live2 : AllocMap} {wctx : BitVec 64}
+    (hnone : live wctx = none)
+    (hmono : ∀ p c, live p = some c → live2 p = some c) :
+    ∀ p c, live p = some c → (live2.erase wctx) p = some c := by
+  intro p c hp
+  have hne : p ≠ wctx := fun heq => by rw [heq, hnone] at hp; cases hp
+  simp [AllocMap.erase, hne, hmono p c hp]
+
 private theorem sep_lift_ex_frame {P1 P2 Q1 : Mem 64 → Prop} {mFull : Mem 64}
     (hm : (P1 ⋆ P2) mFull) (h : ∀ m1, P1 m1 → ∃ F, (Q1 ⋆ F) m1) :
     ∃ F', (Q1 ⋆ F') mFull := by
@@ -1409,40 +1426,42 @@ private theorem sep_lift_ex_frame {P1 P2 Q1 : Mem 64 → Prop} {mFull : Mem 64}
   exact ⟨F ⋆ P2, by have := sep_iff.mpr ⟨m1, m2, hu, hd, hF, hm2⟩; fperm this⟩
 
 private theorem lk_tc_accel_modeV_setErr_zero {ns : LkAccelNames} {env : LkEnv}
-    {P : LkPersistMap} {regs regsF : List RegionEntry} {live : AllocMap}
+    {P : LkPersistMap} {regs regsF : List RegionEntry} {live liveF : AllocMap}
     {tc rt hooks cb cbCtx : BitVec 64} {wpMode : BitVec 32} {e : LkExpr}
     {diagErr diagPad ec : BitVec 32} {diagE1 diagE2 diagNm h' mi' rj' : BitVec 64}
-    {F0 : Mem 64 → Prop} {mS : Mem 64}
+    {Rnew F0 : Mem 64 → Prop} {mS : Mem 64}
     (hgeom : SameRegionsGeom regs regsF)
+    (hmono : ∀ p c, live p = some c → liveF p = some c)
     (hmS : (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
       lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-      MultiHeapInv rt regsF live ⋆ F0) mS) :
+      MultiHeapInv rt regsF liveF ⋆ Rnew ⋆ F0) mS) :
     lkTcSetErrSpec (tc, ec, 0#64, 0#64, 0#64, ()) mS
       (fun () mEnd =>
         LkModeVDispatchPost ns env P regs live rt hooks cb cbCtx 0#32 wpMode e (0#64, ()) mEnd)
       (fun _ _ _ _ => False) := by
   refine ⟨diagErr, diagPad, diagE1, diagE2, diagNm,
-    lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆ MultiHeapInv rt regsF live ⋆ F0,
+    lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
+      MultiHeapInv rt regsF liveF ⋆ Rnew ⋆ F0,
     by fperm hmS, ?_⟩
   by_cases hde : diagErr ≠ 0#32
   · rw [ite_eq_left hde]
     exact ⟨Or.inl rfl,
       fun _ _ => ⟨h', mi', rj',
         lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-          MultiHeapInv rt regsF live ⋆ F0, by fperm hmS⟩,
-      ⟨regsF, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
+          MultiHeapInv rt regsF liveF ⋆ Rnew ⋆ F0, by fperm hmS⟩,
+      ⟨regsF, liveF, Rnew, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
         lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆ F0,
-        hgeom, by fperm hmS⟩⟩
+        hgeom, hmono, by fperm hmS⟩⟩
   · rw [ite_eq_right hde]
     intro m1 hm1
     simp only [show ¬ ((0#64 : BitVec 64) ≠ 0#64) by decide, ↓reduceIte]
     exact ⟨Or.inl rfl,
       fun _ _ => ⟨h', mi', rj',
         lkKernelDiagMem (tc + 72#64) ec diagPad diagE1 diagE2 diagNm ⋆
-          MultiHeapInv rt regsF live ⋆ F0, by fperm hm1⟩,
-      ⟨regsF, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
+          MultiHeapInv rt regsF liveF ⋆ Rnew ⋆ F0, by fperm hm1⟩,
+      ⟨regsF, liveF, Rnew, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆
         lkKernelDiagMem (tc + 72#64) ec diagPad diagE1 diagE2 diagNm ⋆ F0,
-        hgeom, by fperm hm1⟩⟩
+        hgeom, hmono, by fperm hm1⟩⟩
 
 private theorem lk_tc_accel_modeV_post_alloc (Ψ : CodeSpecEnv)
     {ns : LkAccelNames} {env : LkEnv}
@@ -1570,12 +1589,14 @@ private theorem lk_tc_accel_modeV_post_alloc (Ψ : CodeSpecEnv)
     cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
     lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
     cell64 (tc + 104#64) hooks ⋆ Rhk
-  intro rawR m2b ⟨fuel1, werr, regs2, hgeom2, hm2b, hres⟩
+  intro rawR m2b ⟨fuel1, werr, regs2, live2, Rnew, hgeom2, hlive2W, hlive2Mono, hm2b, hres⟩
   have hgeom12 : SameRegionsGeom regs regs2 := sameRegionsGeom_trans hgeom1 hgeom2
+  have hmonoErase : ∀ p c, live p = some c → (live2.erase raw) p = some c :=
+    allocMap_mono_erase hliveNone hlive2Mono
   refine ⟨cb, cbCtx, 1#32, wpMode, hits, misses, rej,
-    cell64 (tc + 64#64) fuel0 ⋆ Rcore ⋆ MultiHeapInv rt regs2 (live.insert raw cap) ⋆
+    cell64 (tc + 64#64) fuel0 ⋆ Rcore ⋆ MultiHeapInv rt regs2 live2 ⋆
     lkWhnfCtxMem raw envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel1 werr 0#32 1#32 1#32
-      envP ver0 ⋆ region (raw + 96#64) (cap - 96), by dsimp only [Rcore]; fperm hm2b, ?_⟩
+      envP ver0 ⋆ region (raw + 96#64) (cap - 96) ⋆ Rnew, by dsimp only [Rcore]; fperm hm2b, ?_⟩
   rcases hres with rfl |
       ⟨hrNe, hrNs, prog, mod0, inBs, scrLen, fuel, h, ex, tr, img, obs, H_out, rHdr,
        hPinRo, hRecRo, hClRo, hK0, hPr, hIn, hSc, hFu, heEq, hChk,
@@ -1588,35 +1609,39 @@ private theorem lk_tc_accel_modeV_post_alloc (Ψ : CodeSpecEnv)
       intro m3 hm3
       refine ⟨fuel0, fuel1, 0#32, envP, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, envP, ver0, 0#32, 1#32,
         1#32, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits (misses + 1#64) rej ⋆ Rcore ⋆
-          MultiHeapInv rt regs2 (live.insert raw cap) ⋆ region (raw + 96#64) (cap - 96),
+          MultiHeapInv rt regs2 live2 ⋆ region (raw + 96#64) (cap - 96) ⋆ Rnew,
         by fperm hm3, fun m4 hm4 => ?_⟩
-      refine ⟨regs2, live.insert raw cap, cell64 (tc + 64#64) fuel1 ⋆
-        lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits (misses + 1#64) rej ⋆ Rcore, ?_⟩
+      refine ⟨regs2, live2, cell64 (tc + 64#64) fuel1 ⋆
+        lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits (misses + 1#64) rej ⋆ Rcore ⋆ Rnew, ?_⟩
       rw [ite_eq_right hrawNe]
-      refine ⟨cap, AllocMap.insert_self live raw cap, by rw [hregSplit]; fperm hm4,
+      refine ⟨cap, hlive2W, by rw [hregSplit]; fperm hm4,
         fun regs3 m5 hgeom3 hm5 => ?_⟩
-      rw [allocMap_erase_insert_none hliveNone] at hm5
+      dsimp only
       rw [ite_eq_right (by intro h; exact h rfl)]
       exact ⟨Or.inl rfl,
         fun _ _ => ⟨hits, misses + 1#64, rej,
-          MultiHeapInv rt regs3 live ⋆ cell64 (tc + 64#64) fuel1 ⋆ Rcore, by fperm hm5⟩,
-        ⟨regs3, cell64 (tc + 64#64) fuel1 ⋆
+          MultiHeapInv rt regs3 (live2.erase raw) ⋆ cell64 (tc + 64#64) fuel1 ⋆ Rcore ⋆ Rnew,
+          by fperm hm5⟩,
+        ⟨regs3, live2.erase raw, Rnew, cell64 (tc + 64#64) fuel1 ⋆
           lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits (misses + 1#64) rej ⋆ Rcore,
-          sameRegionsGeom_trans hgeom12 hgeom3, by fperm hm5⟩⟩
+          sameRegionsGeom_trans hgeom12 hgeom3, hmonoErase, by fperm hm5⟩⟩
     · rw [ite_eq_right hw0]
       intro m3 hm3
       refine ⟨fuel0, fuel1, werr, envP, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, envP, ver0, 0#32, 1#32,
         1#32, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rcore ⋆
-          MultiHeapInv rt regs2 (live.insert raw cap) ⋆ region (raw + 96#64) (cap - 96),
+          MultiHeapInv rt regs2 live2 ⋆ region (raw + 96#64) (cap - 96) ⋆ Rnew,
         by fperm hm3, fun m4 hm4 => ?_⟩
-      refine ⟨regs2, live.insert raw cap, cell64 (tc + 64#64) fuel1 ⋆
-        lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rcore, ?_⟩
+      refine ⟨regs2, live2, cell64 (tc + 64#64) fuel1 ⋆
+        lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rcore ⋆ Rnew, ?_⟩
       rw [ite_eq_right hrawNe]
-      refine ⟨cap, AllocMap.insert_self live raw cap, by rw [hregSplit]; fperm hm4,
+      refine ⟨cap, hlive2W, by rw [hregSplit]; fperm hm4,
         fun regs3 m5 hgeom3 hm5 => ?_⟩
-      rw [allocMap_erase_insert_none hliveNone] at hm5
+      dsimp only
       rw [ite_eq_left hw0, ite_eq_right (by intro h; exact h rfl)]
-      exact lk_tc_accel_modeV_setErr_zero (sameRegionsGeom_trans hgeom12 hgeom3)
+      exact lk_tc_accel_modeV_setErr_zero (Rnew := Rnew)
+        (F0 := cell64 (tc + 64#64) fuel1 ⋆ cell64 tc st ⋆ cell64 st rt ⋆
+          cell64 (st + 16#64) envP ⋆ cell64 (tc + 104#64) hooks ⋆ Rhk)
+        (sameRegionsGeom_trans hgeom12 hgeom3) hmonoErase
         (by dsimp only [Rcore] at hm5; fperm hm5)
   · rw [ite_eq_right hrNe, ite_eq_right (by simp [hrNs])]
     let res := decodeJitWpOk inBs.length mod0.outLen obs
@@ -1637,23 +1662,24 @@ private theorem lk_tc_accel_modeV_post_alloc (Ψ : CodeSpecEnv)
     intro m3 hm3
     refine ⟨fuel0, fuel1, werr, envP, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, envP, ver0, 0#32, 1#32,
       1#32, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆ Rcore ⋆
-        MultiHeapInv rt regs2 (live.insert raw cap) ⋆ region (raw + 96#64) (cap - 96),
+        MultiHeapInv rt regs2 live2 ⋆ region (raw + 96#64) (cap - 96) ⋆ Rnew,
       by fperm hm3, fun m4 hm4 => ?_⟩
-    refine ⟨regs2, live.insert raw cap, cell64 (tc + 64#64) fuel1 ⋆
-      lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆ Rcore, ?_⟩
+    refine ⟨regs2, live2, cell64 (tc + 64#64) fuel1 ⋆
+      lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆ Rcore ⋆ Rnew, ?_⟩
     rw [ite_eq_right hrawNe]
-    refine ⟨cap, AllocMap.insert_self live raw cap, by rw [hregSplit]; fperm hm4,
+    refine ⟨cap, hlive2W, by rw [hregSplit]; fperm hm4,
       fun regs3 m5 hgeom3 hm5 => ?_⟩
-    rw [allocMap_erase_insert_none hliveNone] at hm5
+    dsimp only
     by_cases hw0 : werr = 0#32
     · subst hw0
       rw [ite_eq_right (by intro h; exact h rfl)]
       refine ⟨Or.inr ⟨H_out, prog, mod0, inBs, scrLen, fuel, h, hSafe, heEq, hdec, ?_, ?_, ?_⟩,
         fun _ _ => ⟨hits + 1#64, misses, rej,
-          MultiHeapInv rt regs3 live ⋆ cell64 (tc + 64#64) fuel1 ⋆ Rcore, by fperm hm5⟩,
-        ⟨regs3, cell64 (tc + 64#64) fuel1 ⋆
+          MultiHeapInv rt regs3 (live2.erase raw) ⋆ cell64 (tc + 64#64) fuel1 ⋆ Rcore ⋆ Rnew,
+          by fperm hm5⟩,
+        ⟨regs3, live2.erase raw, Rnew, cell64 (tc + 64#64) fuel1 ⋆
           lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆ Rcore,
-          sameRegionsGeom_trans hgeom12 hgeom3, by fperm hm5⟩⟩
+          sameRegionsGeom_trans hgeom12 hgeom3, hmonoErase, by fperm hm5⟩⟩
       · rw [← hEqFF]; exact hrealR
       · rw [← hEqFF, heEq]; exact hwhnf
       · rw [← hEqFF, heEq]; exact hdef
@@ -1661,7 +1687,8 @@ private theorem lk_tc_accel_modeV_post_alloc (Ψ : CodeSpecEnv)
       have hgeomF : SameRegionsGeom regs regs3 := sameRegionsGeom_trans hgeom12 hgeom3
       refine lkDecCoreSpec_mono
         (hdecErr hw0 regs3 m5 hgeom3 (by dsimp only [Rcore] at hm5; fperm hm5))
-        fun _ m6 ⟨Fdec, hm6⟩ => lk_tc_accel_modeV_setErr_zero hgeomF hm6
+        fun _ m6 ⟨regs4, live4, Rnew4, Fdec, hgeom4, hmono4, hm6⟩ =>
+          lk_tc_accel_modeV_setErr_zero (sameRegionsGeom_trans hgeomF hgeom4) hmono4 hm6
 
 public section
 
@@ -1717,10 +1744,11 @@ theorem lk_tc_accel_dispatch_sound_with_jitWpBackend (ro : RoState) (Γ : Env) (
   by_cases hh0 : hooks = 0#64
   · rw [ite_eq_left hh0]
     exact ⟨Or.inl rfl, fun h => absurd hh0 h,
-      ⟨regs, cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
+      ⟨regs, live, emp, cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
         cell64 (tc + 64#64) fuel0 ⋆
         lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-        cell64 (tc + 104#64) hooks ⋆ Rbase, sameRegionsGeom_refl regs, by fperm hmTc⟩⟩
+        cell64 (tc + 104#64) hooks ⋆ Rbase, sameRegionsGeom_refl regs, fun _ _ h => h,
+        by rw [sep_emp]; fperm hmTc⟩⟩
   · rw [ite_eq_right hh0]
     rcases hhooks with rfl | ⟨Rhk, hRbaseEq, hEnvVer, hActive⟩
     · exact absurd rfl hh0
@@ -1737,12 +1765,12 @@ theorem lk_tc_accel_dispatch_sound_with_jitWpBackend (ro : RoState) (Γ : Env) (
         exact ⟨Or.inl rfl,
           fun _ hin0 => ⟨hits, misses, rej, RtcCore,
             by subst hin0; dsimp only [RtcCore]; fperm hmTc⟩,
-          ⟨regs, cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
+          ⟨regs, live, emp, cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
             cell64 (tc + 64#64) fuel0 ⋆
             lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
             cell64 (tc + 104#64) hooks ⋆
             lkAccelHooksMem hooks cb cbCtx inHook wpMode hits misses rej ⋆ Rhk,
-            sameRegionsGeom_refl regs, by fperm hmTc⟩⟩
+            sameRegionsGeom_refl regs, fun _ _ h => h, by rw [sep_emp]; fperm hmTc⟩⟩
       · rw [ite_eq_right hdis]
         have hcbNe : cb ≠ 0#64 := fun h => hdis (Or.inl h)
         have hwpNe : wpMode ≠ 0#32 := fun h => hdis (Or.inr (Or.inl h))
@@ -1761,12 +1789,12 @@ theorem lk_tc_accel_dispatch_sound_with_jitWpBackend (ro : RoState) (Γ : Env) (
         · rw [ite_eq_left htag]
           intro m' hm'
           exact ⟨Or.inl rfl, fun _ _ => ⟨hits, misses, rej + 1#64, RtcCore, hm'⟩,
-            ⟨regs, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses (rej + 1#64) ⋆
+            ⟨regs, live, emp, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses (rej + 1#64) ⋆
               cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
               cell64 (tc + 64#64) fuel0 ⋆
               lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-              cell64 (tc + 104#64) hooks ⋆ Rhk, sameRegionsGeom_refl regs,
-              by dsimp only [RtcCore] at hm'; fperm hm'⟩⟩
+              cell64 (tc + 104#64) hooks ⋆ Rhk, sameRegionsGeom_refl regs, fun _ _ h => h,
+              by dsimp only [RtcCore] at hm'; rw [sep_emp]; fperm hm'⟩⟩
         · rw [ite_eq_right htag]
           have ht5 : eHdr.tag = 5#8 := Classical.byContradiction fun h => htag h
           have hmData : lkExprObjDataAt ePtr eHdr e.data m := by
@@ -1777,12 +1805,13 @@ theorem lk_tc_accel_dispatch_sound_with_jitWpBackend (ro : RoState) (Γ : Env) (
           · rw [ite_eq_left hng]
             intro m' hm'
             exact ⟨Or.inl rfl, fun _ _ => ⟨hits, misses, rej + 1#64, RtcCore, hm'⟩,
-              ⟨regs, lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses (rej + 1#64) ⋆
+              ⟨regs, live, emp,
+                lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses (rej + 1#64) ⋆
                 cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
                 cell64 (tc + 64#64) fuel0 ⋆
                 lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
-                cell64 (tc + 104#64) hooks ⋆ Rhk, sameRegionsGeom_refl regs,
-                by dsimp only [RtcCore] at hm'; fperm hm'⟩⟩
+                cell64 (tc + 104#64) hooks ⋆ Rhk, sameRegionsGeom_refl regs, fun _ _ h => h,
+                by dsimp only [RtcCore] at hm'; rw [sep_emp]; fperm hm'⟩⟩
           · rw [ite_eq_right hng]
             have hdg : lkDataIsGround e.data = true := bool_eq_true_of_ne_false hng
             have heg : lkExprIsGround e = true := (lkExpr_data_isGround_iff e hbv).mp hdg
@@ -1803,7 +1832,11 @@ theorem lk_tc_accel_dispatch_sound_with_jitWpBackend (ro : RoState) (Γ : Env) (
             rcases hmal with ⟨rfl, _, hm1⟩ |
                 ⟨regs1, cap, hgeom1, hrawNe, _, h96le, _, _, _, hfitCap, hliveNone, hm1⟩
             · simp only [↓reduceIte]
-              exact lk_tc_accel_modeV_setErr_zero (sameRegionsGeom_refl regs) (by fperm hm1)
+              exact lk_tc_accel_modeV_setErr_zero (Rnew := emp)
+                (F0 := cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
+                  cell64 (tc + 64#64) fuel0 ⋆ cell64 (tc + 104#64) hooks ⋆ Rhk)
+                (sameRegionsGeom_refl regs) (fun _ _ h => h)
+                (by rw [sep_emp]; fperm hm1)
             · rw [ite_eq_right hrawNe]
               have h96 : 96 ≤ cap := by
                 have h96eq : (96#64 : BitVec 64).toNat = 96 := rfl; omega
@@ -1910,8 +1943,10 @@ theorem lk_tc_accel_dispatch_topSpec_of_jitWpBackend (ns : LkAccelNames)
     (fun env hpin => (hCheck env).kernel_std3_sound hpin) B.toSoundInterp
 
 /-- Master architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`)
-certificate bundling compiled LIVE `lk_tc_accel_dispatch` WP verification, closed `336`-function
-`ModuleOkRoInd`, and Mode-V `JitWpBackend` / `LkWhnfAccelTopSpec` soundness. -/
+certificate bundling compiled LIVE `lk_tc_accel_dispatch` WP verification
+(`lk_tc_accel_dispatch_wpRoInd`), closed `336`-function `ModuleOkRoInd`
+(`lkTcStateLiveCertMod_moduleOkRoInd`), Mode-V `JitWpBackend` composition
+(`lk_tc_accel_dispatch_sound_with_jitWpBackend`), and `LkWhnfAccelTopSpec`. -/
 structure LkLiveAccelWpCert : Prop where
   acyclic_check : lkTcStateLiveCertMod.checkAcyclicTrie = true
   fn_count : lkTcStateLiveCertMod.fns.length = 336
@@ -1919,9 +1954,49 @@ structure LkLiveAccelWpCert : Prop where
   all_fns_wf : AllFns Fn.Wf lkTcStateLiveCertMod.fns
   module_ok_ro_ind :
     ∀ Ψ, ModuleOkRoInd (fun ro => lkTcStateLiveCertEnv (Ψ ro)) Ψ lkTcStateLiveCertMod
+  dispatch_wp_ro_ind :
+    ∀ ro Γ Ψ,
+      Γ.Has "lk_is_scalar" lkIsScalarSpec →
+      Γ.Has "lk_obj_tag" lkObjTagSpec →
+      Γ.Has "lk_expr_is_ground" lkExprIsGroundSpec →
+      Γ.Has "c0_mheap_malloc" c0MheapMallocSpec →
+      Γ.Has "c0_mheap_free" c0MheapFreeSpec →
+      Γ.Has "lk_tc_set_err" lkTcSetErrSpec →
+      Γ.Has "lk_dec" lkDecCoreSpec →
+      Γ.Has "lk_cpp0_try_reduce_accel_gated" (lkCpp0TryReduceAccelGatedSpec Ψ) →
+      ∀ xs m Q X, lkTcAccelDispatchSpec Ψ xs m Q X →
+        Func.wpRoInd ro Γ Ψ lk_tc_accel_dispatch.body xs m Q X
   dispatch_cert :
     ∀ ro Ψ xs m Q X, lkTcAccelDispatchSpec Ψ xs m Q X →
       Func.wpRoInd ro (lkTcStateLiveCertEnv Ψ) Ψ lk_tc_accel_dispatch.body xs m Q X
+  dispatch_sound_jit :
+    ∀ ro Γ Ψ,
+      Γ.Has "lk_is_scalar" lkIsScalarSpec →
+      Γ.Has "lk_obj_tag" lkObjTagSpec →
+      Γ.Has "lk_expr_is_ground" lkExprIsGroundSpec →
+      Γ.Has "c0_mheap_malloc" c0MheapMallocSpec →
+      Γ.Has "c0_mheap_free" c0MheapFreeSpec →
+      Γ.Has "lk_tc_set_err" lkTcSetErrSpec →
+      Γ.Has "lk_dec" lkDecCoreSpec →
+      Γ.Has "lk_cpp0_try_reduce_accel_gated" (lkCpp0TryReduceAccelGatedSpec Ψ) →
+      ∀ {ns env} (_lctx : LkLocalCtx) {pe pins rslOpt evalOpt emptyLctxCheck},
+        LkRoPrepareBridge ns env pe pins rslOpt evalOpt →
+        LkEmptyLctxCheckContract ns env emptyLctxCheck →
+        ∀ (B : JitWpBackend) {H_in P regs live tc st rt envP fuel0 hooks ePtr cb cbCtx
+          inHook wpMode hits misses rej diagErr diagPad diagE1 diagE2 diagNm e eHdr Rbase m},
+          ePtr ≠ 0#64 → isTaggedScalar ePtr = false → e.BVarRangeBounded →
+          (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envP ⋆
+           cell64 (tc + 64#64) fuel0 ⋆
+           lkKernelDiagMem (tc + 72#64) diagErr diagPad diagE1 diagE2 diagNm ⋆
+           cell64 (tc + 104#64) hooks ⋆
+           MultiHeapInv rt regs live ⋆ Rbase) m →
+          LkModeVHooksLayout envP hooks ePtr cb cbCtx inHook wpMode hits misses rej e eHdr Rbase →
+          LkModeVHostShimCb Ψ ns pe pins rslOpt evalOpt emptyLctxCheck B H_in P live
+            tc st rt envP fuel0 hooks ePtr cb cbCtx wpMode hits misses rej
+            diagErr diagPad diagE1 diagE2 diagNm e →
+          Func.wpRoInd ro Γ Ψ lk_tc_accel_dispatch.body (tc, ePtr, ()) m
+            (LkModeVDispatchPost ns env P regs live rt hooks cb cbCtx inHook wpMode e)
+            (fun _ _ _ _ => False)
   top_spec_jit :
     ∀ ns emptyLctxCheck,
       (∀ env, LkEmptyLctxCheckContract ns env (emptyLctxCheck env)) →
@@ -1934,7 +2009,9 @@ theorem lkLiveAccelWpCert : LkLiveAccelWpCert where
   dispatch_in_mod := lk_tc_accel_dispatch_in_liveMod
   all_fns_wf := lkTcStateLiveCertMod_allFns_wf
   module_ok_ro_ind := lkTcStateLiveCertMod_moduleOkRoInd
+  dispatch_wp_ro_ind := lk_tc_accel_dispatch_wpRoInd
   dispatch_cert := lk_tc_accel_dispatch_cert
+  dispatch_sound_jit := @lk_tc_accel_dispatch_sound_with_jitWpBackend
   top_spec_jit := lk_tc_accel_dispatch_topSpec_of_jitWpBackend
 
 end

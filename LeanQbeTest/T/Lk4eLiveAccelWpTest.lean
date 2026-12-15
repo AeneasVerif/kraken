@@ -80,7 +80,7 @@ end
 
 #assert_std3 nv_lk_tc_accel_dispatch_live_hit
 #assert_std3 nv_lk_tc_accel_dispatch_error_failclosed
-#assert_std3 nv_live_tc_callee_sound
+#assert_std3 nvLiveDenV_functional
 #assert_std3 nv_tc_whnf_sound_live_accel
 
 /-! ## 3. Structural Module Checks, Mode-V Bridge, & Concrete Witness Exercises -/
@@ -166,11 +166,11 @@ theorem test_failclosed_error_witness :
   nv_lk_tc_accel_dispatch_error_failclosed
 
 theorem test_whnf_live_accel_witness :
-    ∃ (m0 : Mem 64) (R0 : Mem 64 → Prop),
+    (∀ p v1 v2, nvLiveDenV p v1 → nvLiveDenV p v2 → v1 = v2) ∧
+    (∃ (m0 : Mem 64) (R0 : Mem 64 → Prop),
       (cell64 (nvLiveTc + 104#64) nvLiveHooks ⋆
        lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆ R0) m0 ∧
       TrExpr envEq {} [] .empty nvLiveBetaE nvLiveIdLamV ∧
-      envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV ∧
       Func.wpRoInd RoState.empty (lkTcStateLiveCertEnv nvLivePsiHit) nvLivePsiHit
         c0_mheap_init.body (nvLiveRt, ()) m0
         (fun () mInit =>
@@ -181,13 +181,20 @@ theorem test_whnf_live_accel_witness :
               Func.wp (envWithImpl nvLiveWhnfΓ lean__tc_whnf) lk_tc_whnf.body
                 (nvLiveTc, nvLiveApp, ()) m2
                 (fun (r, ()) mEnd =>
+                  r = nvLiveRes ∧
                   nvLiveTcInv 5 mEnd ∧
-                  (r ≠ 0#64 → ∃ r', nvLiveDenV r r' ∧
-                    envEq.IsDefEq 0 [] nvLiveBetaV r' nvLivePropArrV))
+                  (∃ regsF Rfin,
+                    SameRegionsGeom nvLiveInitRegs regsF ∧
+                    (MultiHeapInv nvLiveRt regsF AllocMap.empty ⋆
+                     lkAccelHooksMem nvLiveHooks nvLiveCb 0#64 0#32 1#32 1#64 0#64 0#64 ⋆
+                     lkKernelDiagMem (nvLiveTc + 72#64) 0#32 0#32 0#64 0#64 0#64 ⋆ Rfin) mEnd) ∧
+                  nvLiveDenV r nvLiveIdLamV ∧
+                  nvLiveBetaV ≠ nvLiveIdLamV ∧
+                  envEq.IsDefEq 0 [] nvLiveBetaV nvLiveIdLamV nvLivePropArrV)
                 (fun _ _ _ _ => False))
             (fun _ _ _ _ => False))
-        (fun _ _ _ _ => False) :=
-  nv_tc_whnf_sound_live_accel (fun _ _ _ _ => False)
+        (fun _ _ _ _ => False)) :=
+  ⟨nvLiveDenV_functional, nv_tc_whnf_sound_live_accel (fun _ _ _ _ => False)⟩
 
 #assert_std3 test_live_mod_structure
 #assert_std3 test_live_moduleOkRoInd
