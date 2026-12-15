@@ -1368,6 +1368,7 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Wp2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.WpDecode
