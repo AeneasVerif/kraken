@@ -2118,17 +2118,13 @@ private theorem beeu_shift1_0_correct [WellFormedLayout beeu_mod_inverse_vartime
       apply congrArg (2 * ·)
       apply val320_congr
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64,
           show (1 ≤ 63) ↔ True from by decide, ↓reduceIte]
         exact zeroExtend_64_extractLsb'_63_ushiftRight_1 _
@@ -2147,17 +2143,13 @@ private theorem beeu_shift1_0_correct [WellFormedLayout beeu_mod_inverse_vartime
       apply congrArg (2 * ·)
       apply val320_congr
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64,
           show (1 ≤ 63) ↔ True from by decide, ↓reduceIte]
         exact zeroExtend_64_extractLsb'_63_ushiftRight_1 _
@@ -2386,17 +2378,13 @@ private theorem beeu_shift1_1_correct [WellFormedLayout beeu_mod_inverse_vartime
       apply congrArg (2 * ·)
       apply val320_congr
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64,
           show (1 ≤ 63) ↔ True from by decide, ↓reduceIte]
         exact zeroExtend_64_extractLsb'_63_ushiftRight_1 _
@@ -2415,17 +2403,13 @@ private theorem beeu_shift1_1_correct [WellFormedLayout beeu_mod_inverse_vartime
       apply congrArg (2 * ·)
       apply val320_congr
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64, extr1Word,
-          show (1 == 0) = false from rfl, Bool.false_eq_true,
-          ↓reduceIte, show 64 - 1 = 63 from rfl]
+          Bool.false_eq_true, ↓reduceIte]
       · simp (config := { zetaDelta := true }) only [extractLsb'_0_64,
           show (1 ≤ 63) ↔ True from by decide, ↓reduceIte]
         exact zeroExtend_64_extractLsb'_63_ushiftRight_1 _
