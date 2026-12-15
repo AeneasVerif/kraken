@@ -132,10 +132,10 @@ private theorem sc_unifiedL0ObjR_eq_l0Bwen {R : Type u} [ArchimedeanField R]
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (β : Fin P.p → R) :
-    unifiedL0ObjR P lam0 β =
+    Spectral.unifiedL0ObjR P lam0 β =
       (scL0c1ToL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv).objR β := by
   rw [L0BwenProb.objR_eq_bwen_add_l0]
-  unfold unifiedL0ObjR BwenProblem.objR scL0c1ToL0BwenProb UnifiedProb.toBwenProblem
+  unfold Spectral.unifiedL0ObjR BwenProblem.objR scL0c1ToL0BwenProb UnifiedProb.toBwenProblem
   dsimp only
   rw [add_assoc]
   congr 1
@@ -641,9 +641,9 @@ public theorem spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Archime
         (f64ValRat (l0Cws'.getD 5 0#64)) compIdP β →
       (∀ a : Nat, a < poolLen → ¬ suppEqR β (fun j => ofRat (poolP.beta a j))) →
       poolLen = poolM' ∧ 0 < poolM' ∧
-        unifiedL0ObjR Ptilde lam0Pt
+        Spectral.unifiedL0ObjR Ptilde lam0Pt
           (fun j => ofRat (poolP.beta (poolM' - 1) ⟨j.val, by have := hsame.hp; omega⟩)) -
-        unifiedL0ObjR Ptilde lam0Pt (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤
+        Spectral.unifiedL0ObjR Ptilde lam0Pt (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤
           ofRat (f64ValRat (l0Cws'.getD 2 0#64)) := by
     intro β hF hnot
     let βPt : Fin Ptilde.p → R := fun j => β ⟨j.val, by have := hsame.hp; omega⟩
@@ -715,9 +715,9 @@ public theorem spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Archime
       ScL0C1FeasR P (l0Cws'.getD 3 0#64) (l0Cws'.getD 4 0#64).toNat
         (f64ValRat (l0Cws'.getD 5 0#64)) compIdP β →
       suppEqR β (fun j => ofRat (poolP.beta a j)) →
-      unifiedL0ObjR Ptilde lam0Pt
+      Spectral.unifiedL0ObjR Ptilde lam0Pt
         (fun j => ofRat (poolP.beta a ⟨j.val, by have := hsame.hp; omega⟩)) -
-      unifiedL0ObjR Ptilde lam0Pt (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤
+      Spectral.unifiedL0ObjR Ptilde lam0Pt (fun j => β ⟨j.val, by have := hsame.hp; omega⟩) ≤
         ofRat (f64ValRat (l0Cws'.getD 2 0#64)) := by
     intro a ha β hF hsupp
     let βPt : Fin Ptilde.p → R := fun j => β ⟨j.val, by have := hsame.hp; omega⟩
