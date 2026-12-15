@@ -157,7 +157,7 @@ private theorem fgd_step_bveAnd_wp {Γ : Env} {Q : Post []} {X : XPost}
   refine ⟨h, vs, ArrSet h gatesM8NonBveAndArrs vs ⋆ R, inv.bounds,
     defArrLensOk_sub bveGateM8Arrs_sub_gatesM8 inv.lens, inv.lm, inv.lay,
     hlit, hln, hon, hl_ok, ho_ok, inv.heap,
-    by unfold defGatesEmpFrame; framecalc using hmem0, ?_⟩
+    by unfold defGatesEmpFrame; fperm hmem0, ?_⟩
   intro ok h' vs' m' hrel_h hlen' hv' hwv' hws' hqs' hsc' hlm' hfl' hgarb'
     hscr_len' hscr_fr' hhi' hm'
   rcases hrel_h with ⟨ag, ni, nr, rfl⟩
@@ -239,7 +239,7 @@ private theorem fgd_step_bveAnd_wp {Γ : Env} {Q : Post []} {X : XPost}
       rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]; arr_congr
     rw [arrSet_carve_gatesM8_bveAnd, ha1, ha2]
     unfold defGatesEmpFrame at hm'
-    framecalc using hm'
+    fperm hm'
   refine hCont ok h' vs_n m'
     ⟨DefGatesM8Ext.tail inv.ext hstep, defGatesM8Bounds_of_bveRel inv.bounds ⟨ag, ni, nr, rfl⟩,
       hlen_n, inv.vals, hlm', inv.tmk, inv.lay, hhi',
@@ -266,7 +266,7 @@ private theorem fgd_step_bveIte_wp {Γ : Env} {Q : Post []} {X : XPost}
   refine ⟨h, vs, ArrSet h gatesM8NonBveIteArrs vs ⋆ R, inv.bounds,
     defArrLensOk_sub bveElimClauseArrs_sub_gatesM8 inv.lens, inv.lay,
     hv, hnp, hnn, fun i hi => (inv.pos i hi).1, fun j hj => (inv.neg j hj).1, inv.heap,
-    by unfold defGatesEmpFrame; framecalc using hmem0, ?_⟩
+    by unfold defGatesEmpFrame; fperm hmem0, ?_⟩
   intro ok h' vs' m' hrel_h hlen' hv' hwv' hws' hqs' hsc' hfl' hgarb' hscr_fr' hhi' hm'
   rcases hrel_h with ⟨ag, ni, nr, rfl⟩
   let h' := (((h.set_arena_garbage ag).set_num_irred ni).set_num_redundant nr)
@@ -339,7 +339,7 @@ private theorem fgd_step_bveIte_wp {Γ : Env} {Q : Post []} {X : XPost}
       rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]; arr_congr
     rw [arrSet_carve_gatesM8_bveIte, ha1, ha2]
     unfold defGatesEmpFrame at hm'
-    framecalc using hm'
+    fperm hm'
   refine hCont ok h' vs_n m'
     ⟨DefGatesM8Ext.tail inv.ext hstep, defGatesM8Bounds_of_bveRel inv.bounds ⟨ag, ni, nr, rfl⟩,
       hlen_n, inv.vals, inv.lm, inv.tmk, inv.lay, hhi',
@@ -477,7 +477,7 @@ private theorem fgd_mk_inv1 {Fg : List (List Nat)} {hp : BitVec 64} {v np nn : B
       (defUnitStep_scr_only (defArrLensOk_sub defUnitArrs_sub_gatesM8 hlen) hscr_len)))
   have hrest1 : ArrSet h gatesM8NonScrArrs vs1 = ArrSet h gatesM8NonScrArrs vs := by arr_congr
   have hm1 : (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs1 ⋆ R) m := by
-    rw [arrSet_carve_gatesM8_scr, hrest1]; framecalc using hm
+    rw [arrSet_carve_gatesM8_scr, hrest1]; fperm hm
   have hhi1 : (vs1.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat := by
     change (scr[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat
     rw [hh_pres]; exact hhidx
@@ -529,7 +529,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           ftactic => exact ⟨vs.scratch_buf, Nat.zero_le _, hscr_len0,
-            fun _ _ => rfl, rfl, by framecalc⟩
+            fun _ _ => rfl, rfl, by fperm hm0⟩
       · rintro _ ⟨k, ⟨⟩⟩ m ⟨scr, hk_le, hscr_len, hpres, hh_pres, hm⟩ hrec
         rw [Blocks.get_here]
         sym =>
@@ -561,8 +561,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                         rw [hh_eq, List.getElem?_set_ne (by omega)]
                         rw [← hh_eq]; exact hh_pres, ?_⟩
                     dsimp only [scr']
-                    rw [← hidx]
-                    framecalc
+                    rename_i hm_s; fold_pk at hm_s; fperm hm_s
           · ftactic =>
               exact fgd_exit hnp hnn
                 (fgd_mk_inv1 hb hlen hvals hclr htmk hlay hnp hnn hpos hneg hhidx hdisj
@@ -583,7 +582,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                 defArrLensOk_sub defGateCallArrs_sub_gatesM8 inv1.lens, hclr, h16k, hnp, hnn,
                 fun i hi => defEntryOk_gateBinEntryOk (inv1.pos i hi),
                 fun j hj => defEntryOk_gateBinEntryOk (inv1.neg j hj),
-                by unfold defGatesEmpFrame; framecalc using hm1, ?_⟩
+                by unfold defGatesEmpFrame; fperm hm1, ?_⟩
               intro ok1 lm1 scr1 m1 hlm1 hclr1 hfr1 hm_e
               let vs_e : ArrVals := { vs1 with lit_mark := lm1, scratch_buf := scr1 }
               have hscr1_len : scr1.length = h.scratch_cap.toNat := hfr1.1.trans hscr_len
@@ -617,7 +616,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                 have hrest_e : ArrSet h gatesM8NonCallArrs vs_e =
                     ArrSet h gatesM8NonCallArrs vs1 := by arr_congr
                 rw [arrSet_carve_gatesM8_call, hrest_e]
-                unfold defGatesEmpFrame at hm_e; framecalc using hm_e
+                unfold defGatesEmpFrame at hm_e; fperm hm_e
               let inv_e : FgdInv Fg hp v np nn h vs R h vs_e m1 :=
                 ⟨hrel_e, hb, hlen_e, hvals, hclr1, htmk, hlay, hhi_e, hpres_e_lo,
                   hpos_e, hneg_e, fgd_pres_disj_scr hnp hnn hpres_e_lo hdisj, rfl, hm_e'⟩
@@ -637,8 +636,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                             have hm_jm := inv_j.mem
                             rw [arrSet_carve_gatesM8_unit] at hm_jm
                             have hm_ju : (Eq (h_j.At hp) ⋆ ArrSet h_j defUnitArrs vs_j ⋆
-                                (ArrSet h_j gatesM8NonUnitArrs vs_j ⋆ R)) m_j := by
-                              framecalc using hm_jm
+                                (ArrSet h_j gatesM8NonUnitArrs vs_j ⋆ R)) m_j := by fperm hm_jm
                             refine ⟨h_j, Fg, vs_j, ArrSet h_j gatesM8NonUnitArrs vs_j ⋆ R,
                               inv_j.bounds.hdr, defArrLensOk_sub defUnitArrs_sub_gatesM8 inv_j.lens,
                               inv_j.vals, by rw [inv_j.cv_eq]; exact inv_j.tmk,
@@ -663,7 +661,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
                               exact inv_j.heap
                             have hm_d : (Eq (h'.At hp) ⋆ ArrSet h' defGatesM8Arrs vs' ⋆ R) m' := by
                               rw [arrSet_carve_gatesM8_unit, defUnitExt_pres_gatesM8NonUnit hext]
-                              framecalc using hm'
+                              fperm hm'
                             sym =>
                               fsteps_nogrp
                               ftactic =>

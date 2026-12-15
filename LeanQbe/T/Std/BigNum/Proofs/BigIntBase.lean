@@ -151,8 +151,8 @@ theorem bi_pool_init_wp (Γ : Env) :
           by dsimp only; rw [hdpLen]; omega⟩
         unfold BiPool.At BiPool.LimbsAt; dsimp only
         rw [htkLen, hdpLen, show BitVec.ofNat 64 scrW.toNat = scrW by simp]
-        rw [array64_split2 buf ws limbsCap (by omega), hptr] at hm1
-        framecalc using hm1
+        rw [array64_split2 buf ws limbsCap (by omega), hptr, hsubBv] at hm1
+        fperm hm1
 
 private theorem unpack_inline_set0 {dstXs pk : List (BitVec 64)} {z : Int}
     (hi : isInlineInt z) (hne0 : z ≠ 0) (hdst0 : 0 < dstXs.length)

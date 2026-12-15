@@ -154,12 +154,8 @@ public theorem c0_mheap_add_region_wp (Γ : Env)
       · have hsub_gt : BitVec.ult (0xFFFFFFFFFFFFFFFF#64 - len) base = true := by
           unfold BitVec.ult
           have hsub : (0xFFFFFFFFFFFFFFFF#64 - len).toNat = 2 ^ 64 - 1 - len.toNat := by
-            rw [BitVec.toNat_sub_of_le (by
-              rw [BitVec.le_def,
-                show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl]
-              have := len.isLt; omega)]
-            rw [show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl]
-          rw [hsub]; simp; omega
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_sub_one_of_lt len.isLt))]; rfl
+          rw [hsub]; exact decide_eq_true (by omega)
         refine ⟨BitVec.ofNat 64 st.regs.length, hload_mh, ?_⟩
         dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits, lift2]
         refine ⟨fun h => by rw [huge_f] at h; exact Bool.noConfusion h, fun _ => ?_⟩
@@ -174,22 +170,16 @@ public theorem c0_mheap_add_region_wp (Γ : Env)
         have hsub_le : BitVec.ult (0xFFFFFFFFFFFFFFFF#64 - len) base = false := by
           unfold BitVec.ult
           have hsub : (0xFFFFFFFFFFFFFFFF#64 - len).toNat = 2 ^ 64 - 1 - len.toNat := by
-            rw [BitVec.toNat_sub_of_le (by
-              rw [BitVec.le_def,
-                show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl]
-              have := len.isLt; omega)]
-            rw [show (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 from rfl]
-          rw [hsub]; simp; omega
+            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_sub_one_of_lt len.isLt))]; rfl
+          rw [hsub]; exact decide_eq_false (by omega)
         refine ⟨BitVec.ofNat 64 st.regs.length, hload_mh, ?_⟩
-        simp only [wp_let_cmp_eq, wp_let_sub_eq, wp_let_add_eq, wp_jnz, wp_ret,
-          vals_nil, vals_cons, Arg.val_var, Arg.val_imm,
-          evalBits_uge_eq, evalBits_eq_beq, evalBits_ugt_eq, liftCmp, lift2, cast_eq]
-        refine ⟨fun h => by rw [huge_f] at h; exact Bool.noConfusion h, fun _ => ?_⟩
-        refine ⟨fun h => by simp [hl0] at h, fun _ => ?_⟩
-        refine ⟨fun h => by
-            have h1 : BitVec.ult (0xFFFFFFFFFFFFFFFF#64 - len) base = true := h
-            rw [hsub_le] at h1; exact Bool.noConfusion h1,
-          fun _ => ?_⟩
+        fsteps_straight; rw [wp_jnz]
+        refine ⟨fun h => absurd (h.symm.trans huge_f) (by decide), fun _ => ?_⟩
+        fsteps_straight; rw [wp_jnz]
+        refine ⟨fun h => absurd (beq_iff_eq.mp h) hl0, fun _ => ?_⟩
+        fsteps_straight; rw [wp_jnz]
+        refine ⟨fun h => absurd (h.symm.trans hsub_le) (by decide), fun _ => ?_⟩
+        fsteps_straight
         refine wp_while_record (ts := [i64]) (α := BitVec 64)
           (fun i => (i, ()))
           (fun i => st.regs.length - i.toNat)
@@ -336,6 +326,6 @@ public theorem c0_mheap_add_region_wp (Γ : Env)
                       dsimp only [st']
                       rw [regionsMem_append_singleton]
                       dsimp only [rNew]
-                      framecalc using hm4
+                      (iterate 3 fold_pk at hm4); fperm hm4
 
 end LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap

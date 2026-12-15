@@ -144,12 +144,11 @@ theorem Pair64Slot.store_cells {p w0 w1 : BitVec 64} {R : Mem 64 → Prop} {m : 
   obtain ⟨m1, m2, hu, hd, ⟨a0, a1, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p a0 ⋆ cell64 (p + 8#64) a1) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have h1 : (cell64 p a0 ⋆ (cell64 (p + 8#64) a1 ⋆ R)) m := by framecalc using h0
+  have h1 : (cell64 p a0 ⋆ (cell64 (p + 8#64) a1 ⋆ R)) m := by fperm h0
   obtain ⟨hok0, hm1'⟩ := store_cell64 w0 h1
-  have h2 : (cell64 (p + 8#64) a1 ⋆ (cell64 p w0 ⋆ R)) (storeMem m i64 p w0) := by
-    framecalc using hm1'
+  have h2 : (cell64 (p + 8#64) a1 ⋆ (cell64 p w0 ⋆ R)) (storeMem m i64 p w0) := by fperm hm1'
   obtain ⟨hok1, hm2'⟩ := store_cell64 w1 h2
-  exact ⟨hok0, hok1, by framecalc using hm2'⟩
+  exact ⟨hok0, hok1, by fperm hm2'⟩
 
 theorem Pair64Slot.store_pair {α : Type _} {Inv : BitVec 64 → BitVec 64 → α → Prop}
     {p w0 w1 : BitVec 64} {v : α} (hInv : Inv w0 w1 v)
@@ -159,7 +158,7 @@ theorem Pair64Slot.store_pair {α : Type _} {Inv : BitVec 64 → BitVec 64 → �
     (Pair64At Inv p v ⋆ R) (storeMem (storeMem m i64 p w0) i64 (p + 8#64) w1) := by
   obtain ⟨hok0, hok1, hm2⟩ := Pair64Slot.store_cells (w0 := w0) (w1 := w1) hm
   have hm2' : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆ R)
-      (storeMem (storeMem m i64 p w0) i64 (p + 8#64) w1) := by framecalc using hm2
+      (storeMem (storeMem m i64 p w0) i64 (p + 8#64) w1) := by fperm hm2
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hm2'
   exact ⟨hok0, hok1, sep_iff.mpr ⟨ma, mb, hua, hda, ⟨w0, w1, hInv, hma⟩, hmb⟩⟩
 
@@ -174,9 +173,9 @@ theorem Pair64At.load_pair {α : Type _} {Inv : BitVec 64 → BitVec 64 → α �
   obtain ⟨m1, m2, hu, hd, ⟨w0, w1, hInv, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have h1 : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ R)) m := by framecalc using h0
+  have h1 : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ R)) m := by fperm h0
   have hld0 : loadVal m i64 p = some w0 := loadVal_cell64 h1
-  have h2 : (cell64 (p + 8#64) w1 ⋆ (cell64 p w0 ⋆ R)) m := by framecalc using h1
+  have h2 : (cell64 (p + 8#64) w1 ⋆ (cell64 p w0 ⋆ R)) m := by fperm h1
   have hld1 : loadVal m i64 (p + 8#64) = some w1 := loadVal_cell64 h2
   exact ⟨w0, w1, hInv, hld0, hld1, sep_iff.mpr ⟨m1, m2, hu, hd, ⟨w0, w1, hm1⟩, hm2⟩⟩
 
@@ -232,7 +231,7 @@ theorem array64_rejoin_at {p : BitVec 64} {xs1 xs2 : List (BitVec 64)} {k : Nat}
     (hm : (array64 p xs1 ⋆ array64 (p + BitVec.ofNat 64 (8 * k)) xs2 ⋆ R) m) :
     (array64 p (xs1 ++ xs2) ⋆ R) m := by
   have h1 : ((array64 p xs1 ⋆ array64 (p + BitVec.ofNat 64 (8 * xs1.length)) xs2) ⋆ R) m := by
-    rw [hlen]; framecalc using hm
+    rw [hlen]; fperm hm
   rwa [← array64_append p xs1 xs2] at h1
 
 syntax (name := tacBvNorm) "bv_norm" (ppSpace "at" ppSpace ident)? : tactic
