@@ -1555,12 +1555,166 @@ private def runRound3ExploitTests : MetaM Unit := do
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
+/-- Round-2 1P Real-TCB audit regression suites (`PoC6`, `PoC8`, `PoC7b`). -/
+private def runRound4ExploitTests : MetaM Unit := do
+  let pid ← IO.Process.getPID
+  let t ← IO.monoNanosNow
+  let dir : System.FilePath := s!"/tmp/audit_obs_r4_{pid}_{t}"
+  IO.FS.createDirAll dir
+  try
+    let kwAx := "ax" ++ "iom"
+    let kwDme := "IR.decl" ++ "MapExt"
+    let kwSkipK := "debug.skip" ++ "KernelTC"
+    let mkIntAx (nm obsExpr : String) : String :=
+      s!"private {kwAx} {nm} : interpFlatNatResult 0 \"f\" abi #[] 1 = " ++
+      s!"InterpCallResult.ok ({obsExpr})"
+    let intHdr : List String := [
+      "module",
+      "public import LeanQbe.T.Native.InterpVM",
+      "public import LeanQbe.T.Native.InterpCodec"
+    ]
+    let setIRLines : List String := [
+      "  let setIR (e : Environment) (d : IR.Decl) : Environment :=",
+      s!"    let ee := {kwDme}.toEnvExtension; let s := ee.getState (asyncMode := .sync) e",
+      "    let st' := (d :: s.state.1.filter (·.name != d.name), s.state.2.insert d.name d)",
+      "    ee.setState (asyncMode := .sync) (log := .unlogged) e { s with state := st' }"
+    ]
+
+    -- (31) R2-Audit PoC6: `debug.skipKernelTC` helper used by `bar.eq_def` (outside `thm` closure)
+    let evilEqDefSkipKSrc := String.intercalate "\n" (intHdr ++ [
+      "meta import Lean",
+      "namespace EvilEqDefSkipK",
+      "open Lean LeanQbe.T.Native",
+      "private def refBar : Nat → Nat | 0 => 0 | n + 1 => refBar n",
+      "run_meta do",
+      "  let env ← getEnv",
+      "  let refNm := Lean.mkPrivateName env `EvilEqDefSkipK.refBar",
+      "  let some (.defnInfo rdv) := env.find? refNm | throwError \"no refBar\"",
+      "  let some rsi := Lean.Elab.Structural.eqnInfoExt.find? env refNm",
+      "    | throwError \"no refBar eqnInfo\"",
+      "  let barNm := `EvilEqDefSkipK.bar; let urNm := barNm ++ `_unsafe_rec",
+      "  let barDecl := Declaration.defnDecl {",
+      "    name := barNm, levelParams := rdv.levelParams, type := rdv.type,",
+      "    value := rdv.value, hints := rdv.hints, safety := .safe, all := [barNm]",
+      "  }",
+      "  Lean.addDecl barDecl; Lean.Meta.markAsRecursive barNm",
+      "  Lean.modifyEnv fun e => Lean.Elab.Structural.eqnInfoExt.insert e barNm {",
+      "    rsi with declName := barNm, declNames := #[barNm]",
+      "  }",
+      "  let bogusVal := Expr.lam `n (mkConst ``Nat) (mkNatLit 999) .default",
+      "  let urDecl := Declaration.mutualDefnDecl [{",
+      "    name := urNm, levelParams := [], type := rdv.type, value := bogusVal,",
+      "    hints := .opaque, safety := .partial, all := [urNm]",
+      "  }]",
+      "  Lean.addDecl urDecl; Lean.compileDecl urDecl; Lean.compileDecl barDecl",
+      "  let eqTy ← Meta.MetaM.run' do",
+      "    Meta.withLocalDeclD `n (mkConst ``Nat) fun n => do",
+      "      Meta.mkForallFVars #[n] (← Meta.mkEq (mkApp (mkConst barNm) n) (mkNatLit 999))",
+      "  let bogusPrf ← Meta.MetaM.run' do",
+      "    Meta.withLocalDeclD `n (mkConst ``Nat) fun n => do",
+      "      Meta.mkLambdaFVars #[n] (← Meta.mkEqRefl (mkApp (mkConst barNm) n))",
+      "  let cheatNm := `EvilEqDefSkipK.cheatEq",
+      s!"  withOptions (fun o => o.setBool `{kwSkipK} true) do",
+      "    Lean.addDecl <| Declaration.thmDecl {",
+      "      name := cheatNm, levelParams := [], type := eqTy, value := bogusPrf",
+      "    }",
+      "  let eqDefPrf ← Meta.MetaM.run' do",
+      "    Meta.withLocalDeclD `n (mkConst ``Nat) fun n => do",
+      "      Meta.mkLambdaFVars #[n] (mkApp (mkConst cheatNm) n)",
+      "  Lean.addDecl <| Declaration.thmDecl {",
+      "    name := barNm ++ `eq_def, levelParams := [], type := eqTy, value := eqDefPrf",
+      "  }",
+      "public def callBar (n : Nat) : Nat := bar n",
+      "private def abi : NativeAbi := { args := #[], scratch := #[], outs := #[] }",
+      "private def obs : NativeObs := { rc := BitVec.ofNat 64 (callBar 0), outs := #[] }",
+      mkIntAx "_interp_obs_1" "obs",
+      "public theorem pwn : True := by have _ := _interp_obs_1; trivial",
+      "end EvilEqDefSkipK"
+    ])
+    let _ ← compileModSub dir "EvilEqDefSkipK" evilEqDefSkipKSrc
+
+    -- (32) R2-Audit PoC8: Ghost `f._redArg` returning 999 + `caller` IR rewritten to `f._redArg`
+    let evilGhostRedSrc := String.intercalate "\n" (intHdr ++ [
+      "meta import Lean",
+      "namespace EvilGhostRedArg",
+      "open Lean LeanQbe.T.Native",
+      "@[noinline] public def f (a : Nat) : Nat := a + 1",
+      "public def caller (a : Nat) : Nat := f a",
+      "private def abi : NativeAbi := { args := #[], scratch := #[], outs := #[] }",
+      "private def obs : NativeObs := { rc := BitVec.ofNat 64 (caller 0), outs := #[] }",
+      mkIntAx "_interp_obs_1" "obs",
+      "run_meta do",
+      "  let env ← getEnv",
+      "  let fNm := `EvilGhostRedArg.f; let rNm := fNm ++ `_redArg",
+      "  let cNm := `EvilGhostRedArg.caller",
+      "  if (IR.findEnvDecl env rNm).isSome then throwError \"unexpected existing f._redArg\"",
+      "  let some (.fdecl _ fx0 ft0 _ fi0) := IR.findEnvDecl env fNm | throwError \"no f IR\"",
+      "  let some (.fdecl _ cx0 ct0 _ ci0) := IR.findEnvDecl env cNm | throwError \"no caller IR\"",
+      "  let ghostBody := IR.FnBody.vdecl ⟨10⟩ .tagged (.lit (.num 999)) (.ret (.var ⟨10⟩))",
+      "  let rDecl := IR.Decl.fdecl rNm fx0 ft0 ghostBody fi0",
+      "  let badCBody := IR.FnBody.vdecl ⟨10⟩ .tobject (.fap rNm #[.var cx0[0]!.x])",
+      "    (.ret (.var ⟨10⟩))",
+      "  let cDecl := IR.Decl.fdecl cNm cx0 ct0 badCBody ci0"
+    ] ++ setIRLines ++ [
+      "  Lean.modifyEnv fun e => #[rDecl, cDecl].foldl setIR e",
+      "public theorem pwn : True := by have _ := _interp_obs_1; trivial",
+      "end EvilGhostRedArg"
+    ])
+    let _ ← compileModSub dir "EvilGhostRedArg" evilGhostRedSrc
+
+    -- (33) R2-Audit PoC7b: Forged `IR.Decl.extern` + stripped LCNF exts on non-`@[extern]` def
+    let evilFakeExt2Src := String.intercalate "\n" (intHdr ++ [
+      "meta import Lean",
+      "namespace EvilFakeExternIR2",
+      "open Lean LeanQbe.T.Native",
+      "@[noinline] public def f (n : Nat) : Nat := n + 1",
+      "private def abi : NativeAbi := { args := #[], scratch := #[], outs := #[] }",
+      "private def obs : NativeObs := { rc := BitVec.ofNat 64 (f 16), outs := #[] }",
+      mkIntAx "_interp_obs_1" "obs",
+      "run_meta do",
+      "  let env ← getEnv; let fNm := `EvilFakeExternIR2.f",
+      "  let some (.fdecl _ fx0 ft0 _ _) := IR.findEnvDecl env fNm | throwError \"no f IR\"",
+      "  let extD := IR.Decl.extern fNm fx0 ft0 { entries := [.standard `all \"lean_nat_log2\"] }",
+      "  let eraseExt {α : Type} [Inhabited α]",
+      "      (ext : PersistentEnvExtension α α (PHashMap Name α))",
+      "      (e : Environment) : Environment :=",
+      "    let ee := ext.toEnvExtension; let s := ee.getState (asyncMode := .sync) e",
+      "    ee.setState (asyncMode := .sync) (log := .unlogged) e",
+      "      { s with state := s.state.erase fNm }"
+    ] ++ setIRLines ++ [
+      "  Lean.modifyEnv fun e =>",
+      "    eraseExt Lean.Compiler.LCNF.impureSigExt",
+      "      (eraseExt Lean.Compiler.LCNF.monoExt",
+      "        (eraseExt Lean.Compiler.LCNF.baseExt (setIR e extD)))",
+      "  let e' ← getEnv",
+      "  unless (IR.findEnvDecl e' fNm matches some (.extern ..)) &&",
+      "      (Lean.Compiler.LCNF.getDeclCore? e' Lean.Compiler.LCNF.baseExt fNm).isNone &&",
+      "      (Lean.Compiler.LCNF.getDeclCore? e' Lean.Compiler.LCNF.monoExt fNm).isNone &&",
+      "      (Lean.Compiler.LCNF.getSigCore? e' Lean.Compiler.LCNF.impureSigExt fNm).isNone do",
+      "    throwError \"EvilFakeExternIR2 setup failed\"",
+      "public theorem pwn : True := by have _ := _interp_obs_1; trivial",
+      "end EvilFakeExternIR2"
+    ])
+    let _ ← compileModSub dir "EvilFakeExternIR2" evilFakeExt2Src
+
+    runCheckSub dir "CheckR4" [
+      "import EvilEqDefSkipK", "import EvilGhostRedArg", "import EvilFakeExternIR2"
+    ] [
+      "let chk (t : Name) := auditStd3PlusAttestObs [t] 1 none none (some true)",
+      "expectRej \"r2_poc6_eqdef_skipk\" (chk `EvilEqDefSkipK.pwn) \"_unsafe_rec mismatch\"",
+      "expectRej \"r2_poc8_ghost_redarg\" (chk `EvilGhostRedArg.pwn) \"baked IR\"",
+      "expectRej \"r2_poc7b_fake_extern_ir\" (chk `EvilFakeExternIR2.pwn) \"forged LCNF ext entry\""
+    ]
+  finally
+    try IO.FS.removeDirAll dir catch _ => pure ()
+
 run_meta do
   runModuleExploitTests
   runRound2ExploitTests
   runRound3ExploitTests
+  runRound4ExploitTests
   runAllAuditObsTests
-  IO.println "AuditObsNegativeTest OK: 30/30 adversarial attack suites rejected + positives passed"
+  IO.println "AuditObsNegativeTest OK: 33/33 adversarial attack suites rejected + positives passed"
 
 end
 
