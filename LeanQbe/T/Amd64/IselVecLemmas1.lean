@@ -90,15 +90,11 @@ public theorem x64VecSlotWidth_bits_eq {t : Ty} {w : SlotWidth} (hw : x64VecSlot
     cases hf : x64IsF64Vec (.pair a b)
     · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hw
       cases hb : x64IsVecBits (.pair a b)
-      · simp [hb] at hw
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at hw; cases hw
       · simp only [hb, ↓reduceIte] at hw
-        cases h64 : ((Ty.pair a b).size == 64) <;> cases h128 : ((Ty.pair a b).size == 128) <;>
-          cases h256 : ((Ty.pair a b).size == 256) <;> cases h512 : ((Ty.pair a b).size == 512) <;>
-          simp_all [SlotWidth.bits] <;> (cases hw; rfl)
+        split at hw <;> first | (cases hw; symm; assumption) | cases hw
     · simp only [hf, ↓reduceIte] at hw
-      cases h128 : ((Ty.pair a b).size == 128) <;> cases h256 : ((Ty.pair a b).size == 256) <;>
-        cases h512 : ((Ty.pair a b).size == 512) <;>
-        simp_all [SlotWidth.bits] <;> (cases hw; rfl)
+      split at hw <;> first | (cases hw; symm; assumption) | cases hw
 
 public theorem x64VecSlotWidth_le_awBits {t : Ty} {w : SlotWidth}
     (hw : x64VecSlotWidth t = some w) :
@@ -177,7 +173,8 @@ public theorem x64VecSlotWidth_bytes {t : Ty} {w : SlotWidth} (hw : x64VecSlotWi
   have hbs := x64VecSlotWidth_size_bytes hw
   have hbits := x64VecSlotWidth_bits_eq hw
   rw [SlotWidth.bits_eq_64_mul_slots] at hbits
-  omega
+  exact Nat.eq_of_mul_eq_mul_left (by decide : 0 < 8)
+    (hbs.trans (hbits.symm.trans (by rw [← Nat.mul_assoc])))
 
 public theorem x64AwOf_bytes_of_ne_w64 {w : SlotWidth} (hne : w ≠ .w64) :
     (x64AwOf w).bytes = 8 * w.slots := by
@@ -198,14 +195,16 @@ public theorem x64W_bits_le_awBits (w : SlotWidth) : w.bits ≤ (x64AwOf w).bits
 public theorem setWidth_512_cast {w : SlotWidth} {t : Ty} (ht : t.size = w.bits)
     (x : BitVec t.size) :
     ((x.setWidth 512).setWidth w.bits) = x.cast ht := by
-  have := w.bits_le_512
-  bv_bit_grind
+  rw [BitVec.setWidth_setWidth_of_le _ w.bits_le_512]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_cast, hi, decide_true, Bool.true_and]
 
 public theorem getLsbD_ofLanes_fold {w c : Nat} (f : Nat → BitVec c) (hpos : 0 < c) :
     ∀ (n i : Nat), i < w →
       ((List.range n).foldl (fun acc j => acc ||| ((f j).setWidth w <<< (c * j))) 0#w).getLsbD i =
         if i / c < n then (f (i / c)).getLsbD (i % c) else false
-  | 0, i, _ => by simp
+  | 0, i, _ => by simp only [List.range_zero, List.foldl_nil, BitVec.getLsbD_zero, Nat.not_lt_zero,
+      ↓reduceIte]
   | n + 1, i, hi => by
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     have ih := getLsbD_ofLanes_fold f hpos n i hi
@@ -214,22 +213,31 @@ public theorem getLsbD_ofLanes_fold {w c : Nat} (f : Nat → BitVec c) (hpos : 0
     have hcn : c * n = n * c := Nat.mul_comm c n
     rcases Nat.lt_or_ge i (c * n) with hlt | hge
     · have hd1 : i / c < n := (Nat.div_lt_iff_lt_mul hpos).mpr (hcn ▸ hlt)
-      simp [hlt, hd1, Nat.lt_succ_of_lt hd1]
-    · have hge1 : ¬(i / c < n) := fun h => by have := (Nat.div_lt_iff_lt_mul hpos).mp h; omega
+      simp only [hlt, hd1, Nat.lt_succ_of_lt hd1, ↓reduceIte, decide_true, Bool.not_true,
+        Bool.false_and, Bool.or_false]
+    · have hge1 : ¬(i / c < n) :=
+        fun h => Nat.not_lt.mpr hge (hcn ▸ (Nat.div_lt_iff_lt_mul hpos).mp h)
+      have hnotlt : ¬(i < c * n) := Nat.not_lt.mpr hge
       rcases Nat.lt_or_ge i (c * (n + 1)) with hlt2 | hge2
-      · have hdiv : i / c = n := by
-          have := (Nat.div_lt_iff_lt_mul hpos).mpr (Nat.mul_comm c (n + 1) ▸ hlt2)
+      · have hdiv_lt : i / c < n + 1 :=
+          (Nat.div_lt_iff_lt_mul hpos).mpr (Nat.mul_comm c (n + 1) ▸ hlt2)
+        have hdiv_ge : n ≤ i / c := by
           have := Nat.div_le_div_right (c := c) hge
-          rw [Nat.mul_comm c n, Nat.mul_div_cancel _ hpos] at this
-          omega
-        have hdm := Nat.div_add_mod i c
-        rw [hdiv] at hdm
-        simp [hge, hdiv, show i - c * n = i % c by omega,
-          Nat.lt_of_le_of_lt (Nat.mod_le i c) hi]
-      · have hge2' : ¬(i / c < n + 1) := fun h => by
-          have := (Nat.div_lt_iff_lt_mul hpos).mp h; rw [Nat.mul_comm] at hge2; omega
-        have hgec : c ≤ i - c * n := by rw [Nat.mul_succ] at hge2; omega
-        simp [hge1, hge2', BitVec.getLsbD_of_ge (f n) _ hgec]
+          rwa [Nat.mul_comm c n, Nat.mul_div_cancel _ hpos] at this
+        have hdiv : i / c = n := Nat.le_antisymm (Nat.le_of_lt_succ hdiv_lt) hdiv_ge
+        have hsub : i - c * n = i % c := by
+          have hdm := Nat.div_add_mod i c; rw [hdiv] at hdm
+          conv => lhs; rw [← hdm]
+          exact Nat.add_sub_cancel_left _ _
+        have hmod_lt : i % c < w := Nat.lt_of_le_of_lt (Nat.mod_le i c) hi
+        simp only [hge1, hdiv_lt, hnotlt, ↓reduceIte, decide_false, Bool.not_false, Bool.true_and,
+          Bool.false_or]
+        simp only [hdiv, hsub, hmod_lt, decide_true, Bool.true_and]
+      · have hge2' : ¬(i / c < n + 1) := fun h =>
+          Nat.not_lt.mpr hge2 (Nat.mul_comm (n + 1) c ▸ (Nat.div_lt_iff_lt_mul hpos).mp h)
+        have hgec : c ≤ i - c * n := Nat.le_sub_of_add_le' (Nat.mul_succ c n ▸ hge2)
+        simp only [hge1, hge2', ↓reduceIte, Bool.false_or, BitVec.getLsbD_of_ge (f n) _ hgec,
+          Bool.and_false]
 
 public theorem getLsbD_ofLanes {w c : Nat} (f : Nat → BitVec c) (hpos : 0 < c) (hdvd : c ∣ w)
     (i : Nat) (hi : i < w) :
@@ -473,23 +481,18 @@ private theorem ternaryLogic_fold_getLsbD {w : Nat} (a b c : BitVec w) (imm : Bi
       ((if j / 4 % 2 == 1 then a.getLsbD i else !a.getLsbD i) &&
        (if j / 2 % 2 == 1 then b.getLsbD i else !b.getLsbD i) &&
        (if j % 2 == 1 then c.getLsbD i else !c.getLsbD i)))) := by
+  have hbit (p : Bool) (x : BitVec w) :
+      (if p then x else ~~~x).getLsbD i = if p then x.getLsbD i else !x.getLsbD i := by
+    cases p <;> simp only [↓reduceIte, Bool.false_eq_true, BitVec.getLsbD_not, hi, decide_true,
+      Bool.true_and]
   induction l generalizing acc with
-  | nil => simp
+  | nil => simp only [List.foldl_nil, List.any_nil, Bool.or_false]
   | cons j js ih =>
     rw [List.foldl_cons, ih, List.any_cons]
     cases imm.getLsbD j
-    · simp
-    · simp only [↓reduceIte, BitVec.getLsbD_or, BitVec.getLsbD_and, Bool.true_and, Bool.or_assoc]
-      have h1 : (if (j / 4 % 2 == 1) = true then a else ~~~a).getLsbD i =
-          (if (j / 4 % 2 == 1) = true then a.getLsbD i else !a.getLsbD i) := by
-        split <;> simp [hi]
-      have h2 : (if (j / 2 % 2 == 1) = true then b else ~~~b).getLsbD i =
-          (if (j / 2 % 2 == 1) = true then b.getLsbD i else !b.getLsbD i) := by
-        split <;> simp [hi]
-      have h3 : (if (j % 2 == 1) = true then c else ~~~c).getLsbD i =
-          (if (j % 2 == 1) = true then c.getLsbD i else !c.getLsbD i) := by
-        split <;> simp [hi]
-      rw [h1, h2, h3]
+    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and, Bool.false_or]
+    · simp only [↓reduceIte, BitVec.getLsbD_or, BitVec.getLsbD_and, Bool.true_and, Bool.or_assoc,
+        hbit]
 
 public theorem getLsbD_ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) (i : Nat)
     (hi : i < w) :
@@ -497,19 +500,22 @@ public theorem getLsbD_ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8
       imm.getLsbD (4 * (a.getLsbD i).toNat + 2 * (b.getLsbD i).toNat + (c.getLsbD i).toNat) := by
   dsimp only [BitVec.ternaryLogic]
   rw [ternaryLogic_fold_getLsbD a b c imm i hi (List.range 8) (0#w),
-    show List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] by decide]
-  cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> simp
+    show List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] by decide, BitVec.getLsbD_zero, Bool.false_or]
+  cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> (
+    simp only [List.any_cons, List.any_nil, Bool.toNat, Bool.not_true, Bool.not_false,
+      Bool.and_false, Bool.and_true, Bool.or_false, Bool.false_or, ↓reduceIte,
+      beq_iff_eq, show ¬(0 = 1) by decide]; rfl)
 
 private theorem ternaryLogic_all0 {w : Nat} (a : BitVec w) :
     BitVec.ternaryLogic a a a 0x00#8 = 0#w := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [getLsbD_ternaryLogic a a a 0x00#8 i hi]; simp
+  rw [getLsbD_ternaryLogic a a a 0x00#8 i hi, BitVec.getLsbD_zero, BitVec.getLsbD_zero]
 
 public theorem ternaryLogic_all1 {w : Nat} (a : BitVec w) :
     BitVec.ternaryLogic a a a 0xFF#8 = BitVec.allOnes w := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [getLsbD_ternaryLogic a a a 0xFF#8 i hi]
-  cases a.getLsbD i <;> simp [hi]
+  rw [getLsbD_ternaryLogic a a a 0xFF#8 i hi, BitVec.getLsbD_allOnes, decide_eq_true hi]
+  cases a.getLsbD i <;> rfl
 
 public theorem ternaryLogic_or (a b : BitVec 128) :
     BitVec.ternaryLogic a b b 0xFE#8 = a ||| b := by
@@ -523,32 +529,64 @@ public theorem shufd_0x4e_combine128 (hi64 lo64 : BitVec 64) :
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [BitVec.getLsbD_or, BitVec.shuffleDwords, getLsbD_ofLanes _ (by decide) (by decide) i hi,
     BitVec.getLsbD_setWidth, BitVec.getLsbD_cast, BitVec.getLsbD_append]
-  have hi' : (i : Nat) < 128 := hi
+  have hmod : i % 32 < 32 := Nat.mod_lt i (by decide)
+  have hq : i / 32 < 4 := (Nat.div_lt_iff_lt_mul (by decide)).mpr hi
+  have hdm : i = 32 * (i / 32) + i % 32 := (Nat.div_add_mod i 32).symm
   simp only [BitVec.lane, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth,
-    show i % 32 < 32 from Nat.mod_lt _ (by decide), decide_true, Bool.true_and]
-  rcases Nat.lt_or_ge i 64 with h64 | h64
-  · have hidx : 4 * ((i / 32) / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * ((i / 32) % 4))) % 4 =
-        i / 32 + 2 := by
-      rcases (by omega : i / 32 = 0 ∨ i / 32 = 1) with h | h <;> simp [h]
-    rw [hidx]
-    have hhi0 : hi64.getLsbD (32 * (i / 32 + 2) + i % 32) = false :=
-      BitVec.getLsbD_of_ge hi64 _ (by omega)
-    have hlt128 : 32 * (i / 32 + 2) + i % 32 < 128 := by omega
-    simp [hhi0, h64, hi', hlt128]
-  · have hidx : 4 * ((i / 32) / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * ((i / 32) % 4))) % 4 =
-        i / 32 - 2 := by
-      rcases (by omega : i / 32 = 2 ∨ i / 32 = 3) with h | h <;> simp [h]
-    rw [hidx]
-    have hsum : 32 * (i / 32 - 2) + i % 32 = i - 64 := by omega
-    have hlo0 : lo64.getLsbD i = false := BitVec.getLsbD_of_ge lo64 i (by omega)
-    have hfalse : ¬(i < 64) := by omega
-    have hi64_lt : i - 64 < 128 := by omega
-    simp [hsum, hlo0, hfalse, hi', hi64_lt]
+    hmod, hi, decide_true, Bool.true_and]
+  have hq4 : i / 32 = 0 ∨ i / 32 = 1 ∨ i / 32 = 2 ∨ i / 32 = 3 := by
+    rcases hq' : i / 32 with _ | _ | _ | _ | q
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inr (Or.inr (Or.inl rfl))
+    · exact Or.inr (Or.inr (Or.inr rfl))
+    · exact absurd (hq' ▸ hq) (Nat.not_lt.mpr (Nat.le_add_left 4 q))
+  rcases hq4 with hq' | hq' | hq' | hq'
+  · have hi64' : i < 64 := by
+      rw [hdm, hq', Nat.mul_zero, Nat.zero_add]; exact Nat.lt_trans hmod (by decide)
+    have hhi0 : hi64.getLsbD (32 * 2 + i % 32) = false :=
+      BitVec.getLsbD_of_ge hi64 _ (Nat.le_add_right 64 _)
+    rw [hq']
+    simp only [show 4 * (0 / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * (0 % 4))) % 4 = 2 by decide,
+      hhi0, Bool.and_false, Bool.false_or, hi64', ↓reduceIte]
+  · have hi64' : i < 64 := by rw [hdm, hq', Nat.mul_one]; exact Nat.add_lt_add_left hmod 32
+    have hhi0 : hi64.getLsbD (32 * 3 + i % 32) = false :=
+      BitVec.getLsbD_of_ge hi64 _ (Nat.le_trans (by decide : 64 ≤ 96) (Nat.le_add_right 96 _))
+    rw [hq']
+    simp only [show 4 * (1 / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * (1 % 4))) % 4 = 3 by decide,
+      hhi0, Bool.and_false, Bool.false_or, hi64', ↓reduceIte]
+  · have hge : 64 ≤ i := by rw [hdm, hq']; exact Nat.le_add_right 64 _
+    have hsub : i - 64 = i % 32 := by
+      conv => lhs; rw [hdm, hq']
+      exact Nat.add_sub_cancel_left 64 _
+    have hlt128 : i % 32 < 128 := Nat.lt_trans hmod (by decide)
+    rw [hq']
+    simp only [show 4 * (2 / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * (2 % 4))) % 4 = 0 by decide,
+      Nat.mul_zero, Nat.zero_add, hlt128, decide_true, Bool.true_and,
+      BitVec.getLsbD_of_ge lo64 i hge, Bool.or_false, Nat.not_lt.mpr hge, ↓reduceIte, hsub]
+  · have hge : 64 ≤ i := by
+      rw [hdm, hq']; exact Nat.le_trans (by decide : 64 ≤ 96) (Nat.le_add_right 96 _)
+    have hsub : i - 64 = 32 + i % 32 := by
+      conv => lhs; rw [hdm, hq']
+      rw [show 32 * 3 + i % 32 = 64 + (32 + i % 32) from Nat.add_assoc 64 32 _,
+        Nat.add_sub_cancel_left]
+    have hlt128 : 32 + i % 32 < 128 := Nat.lt_trans (Nat.add_lt_add_left hmod 32) (by decide)
+    rw [hq']
+    simp only [show 4 * (3 / 4) + ((0x4e#8 : BitVec 8).toNat >>> (2 * (3 % 4))) % 4 = 1 by decide,
+      Nat.mul_one, hlt128, decide_true, Bool.true_and,
+      BitVec.getLsbD_of_ge lo64 i hge, Bool.or_false, Nat.not_lt.mpr hge, ↓reduceIte, hsub]
 
 public theorem movi128_join512 (c : BitVec 512) :
     ((c.extractLsb' 64 64 ++ c.extractLsb' 0 64).cast (by decide) : BitVec 128) =
       c.setWidth 128 := by
-  bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
+    BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and, Nat.zero_add]
+  by_cases h : i < 64
+  · simp only [h, decide_true, Bool.true_and, ↓reduceIte]
+  · have hge := Nat.le_of_not_lt h
+    have hsub : i - 64 < 64 := Nat.sub_lt_left_of_lt_add hge hi
+    simp only [h, ↓reduceIte, hsub, decide_true, Bool.true_and, Nat.add_sub_of_le hge]
 
 public theorem x64Movi64_wp [Host] (vd : RegMm) (lo : BitVec 64) (s : MachineData) :
     @Program.wp _ (x64Movi64 vd lo)
@@ -599,48 +637,13 @@ public theorem x64Movi128_wp [Host] (vd tmp : RegMm) (hne : tmp ≠ vd) (c : Bit
       BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq,
       ternaryLogic_or, shufd_0x4e_combine128, movi128_join512]
 
-private theorem x64Vmovi_ternConst_wp [Host] (w : SlotWidth) (vd tmp : RegMm) (imm : BitVec 8)
-    (c : BitVec 512) (s : MachineData)
-    (htern : ∀ a : BitVec (x64AwOf w).bits,
-      (BitVec.ternaryLogic a a a imm).setWidth w.bits = c.setWidth w.bits) :
-    @Program.wp _ [x64TernlogD w vd vd vd imm]
-      (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧
-        (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
-        (∀ vr, vr ≠ vd → vr ≠ tmp → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
-        (s'.zmms.get512 vd).setWidth w.bits = c.setWidth w.bits)
-      (fun _ _ => False) s := by
-  refine Program.wp.mono (Directive.FallsTo.wp (x64Vpternlogd_fallsTo w vd vd vd imm s)) ?_
-  rintro s' rfl
-  refine ⟨rfl, rfl, fun _ _ => rfl,
-    fun vr h1 _ => RegZmms.get512_set_avx_of_ne _ _ h1.symm _, ?_⟩
-  dsimp only
-  rw [RegZmms.get512_set_avx_same, BitVec.setWidth_setWidth_of_le _ w.bits_le_512, htern]
-
-private theorem ofLanes32_allOnes_getLsbD (w : Nat) :
-    ∀ (m i : Nat), i < w →
-      ((List.range m).foldl
-        (fun acc j => acc ||| ((BitVec.allOnes 32).setWidth w <<< (32 * j))) 0#w).getLsbD i =
-        decide (i < 32 * m)
-  | 0, i, _ => by simp
-  | m + 1, i, hi => by
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
-      BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and,
-      ofLanes32_allOnes_getLsbD w m i hi]
-    by_cases h1 : i < 32 * m
-    · simp [h1, show i < 32 * (m + 1) by omega]
-    · by_cases h2 : i < 32 * (m + 1)
-      · simp [h2, show i - 32 * m < 32 by omega, show i - 32 * m < w by omega]
-      · simp [h1, h2, show ¬(i - 32 * m < 32) by omega]
-
 public theorem packedBinOp32_cmpeq_self {k : Nat} (a : BitVec (32 * k)) :
     BitVec.packedBinOp 32 (fun x y => if x == y then BitVec.allOnes 32 else 0#32) a a =
       BitVec.allOnes (32 * k) := by
-  unfold BitVec.packedBinOp BitVec.ofLanes
-  simp only [beq_self_eq_true, ↓reduceIte, Nat.mul_div_right k (by omega : 0 < 32)]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [ofLanes32_allOnes_getLsbD (32 * k) k i hi]
-  simp [hi]
+  have hm : i % 32 < 32 := Nat.mod_lt i (by decide)
+  rw [BitVec.packedBinOp, getLsbD_ofLanes _ (by decide) (Nat.dvd_mul_right 32 k) i hi]
+  simp only [beq_self_eq_true, ↓reduceIte, BitVec.getLsbD_allOnes, hi, hm, decide_true]
 
 private theorem ofLanes_256_64_const (x : BitVec 64) :
     BitVec.ofLanes 256 64 (fun _ => x) = x64Splat256 x := by
@@ -686,8 +689,7 @@ private theorem x64VmoviWith_w256_splat_wp [Host] (vd tmp : RegMm) (c : BitVec 5
       (fun s' => s' = { s1 with zmms := (s1.zmms.set (.ymm vd)
         (BitVec.ofLanes 256 64 (fun _ => (s1.zmms.get (.xmm vd)).take 64))) }) := by
     intro _ p next jmp P hk; simp only [t_step_simp]
-    dsimp only [AvxOperation.interp, AvxRegOrMem.interp64, MachineData.setAvxReg]
-    exact hk _ rfl
+    dsimp only [AvxOperation.interp, AvxRegOrMem.interp64, MachineData.setAvxReg]; exact hk _ rfl
   refine Program.wp.mono (Directive.FallsTo.wp hstepB) ?_
   rintro s' rfl
   refine ⟨hd1, hs1, hg1, fun vr h1 _ => by
@@ -702,83 +704,38 @@ private theorem x64VmoviWith_w256_splat_wp [Host] (vd tmp : RegMm) (c : BitVec 5
 
 private theorem ofLanes_512_64_const (x : BitVec 64) :
     BitVec.ofLanes 512 64 (fun _ => x) = x64Splat512 x := by
-  unfold BitVec.ofLanes
-  simp only [show 512 / 64 = 8 from rfl, show List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] from rfl,
-    List.foldl_cons, List.foldl_nil]
-  have h0 : 0 * 64 = 0 := rfl; have h1 : 1 * 64 = 64 := rfl; have h2 : 2 * 64 = 128 := rfl
-  have h3 : 3 * 64 = 192 := rfl; have h4 : 4 * 64 = 256 := rfl; have h5 : 5 * 64 = 320 := rfl
-  have h6 : 6 * 64 = 384 := rfl; have h7 : 7 * 64 = 448 := rfl
-  rw [h0, h1, h2, h3, h4, h5, h6, h7]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [x64Splat512, x64Splat256, BitVec.getLsbD_or, BitVec.getLsbD_zero,
-    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, Bool.false_or, hi, decide_true,
-    Bool.true_and]
-  have h64 : ∀ j, j ≥ 64 → x.getLsbD j = false := fun j hj =>
-    BitVec.getLsbD_of_ge x j hj
-  by_cases c1 : i < 64
-  · simp [c1, hi, show i < 128 by omega, show i < 192 by omega, show i < 256 by omega,
-      show i < 320 by omega, show i < 384 by omega, show i < 448 by omega]
-  · by_cases c2 : i < 128
-    · simp [c1, c2, h64 i (by omega), show i < 192 by omega, show i < 256 by omega,
-        show i < 320 by omega, show i < 384 by omega, show i < 448 by omega,
-        show i - 64 < 512 by omega, show i - 64 < 256 by omega]
-    · by_cases c3 : i < 192
-      · simp [c1, c2, c3, h64 i (by omega), h64 (i - 64) (by omega), show i < 256 by omega,
-          show i < 320 by omega, show i < 384 by omega, show i < 448 by omega,
-          show i - 128 < 512 by omega, show i - 128 < 256 by omega]
-      · by_cases c4 : i < 256
-        · simp [c1, c2, c3, c4, h64 i (by omega), h64 (i - 64) (by omega),
-            h64 (i - 128) (by omega), show i < 320 by omega, show i < 384 by omega,
-            show i < 448 by omega, show i - 192 < 512 by omega, show i - 192 < 256 by omega]
-        · by_cases c5 : i < 320
-          · simp [c1, c2, c3, c4, c5, h64 i (by omega), h64 (i - 64) (by omega),
-              h64 (i - 128) (by omega), h64 (i - 192) (by omega), show i < 384 by omega,
-              show i < 448 by omega, show i - 256 < 64 by omega, show i - 256 < 128 by omega,
-              show i - 256 < 192 by omega, show i - 256 < 256 by omega, show i - 256 < 512 by omega]
-          · by_cases c6 : i < 384
-            · simp [c1, c2, c3, c4, c5, c6, h64 i (by omega), h64 (i - 64) (by omega),
-                h64 (i - 128) (by omega), h64 (i - 192) (by omega), h64 (i - 256) (by omega),
-                show i < 448 by omega, show ¬(i - 256 < 64) by omega, show i - 256 < 128 by omega,
-                show i - 256 < 192 by omega, show i - 256 < 256 by omega,
-                show i - 256 < 512 by omega,
-                show i - 256 - 64 = i - 320 by omega, show i - 320 < 256 by omega,
-                show i - 320 < 512 by omega]
-            · by_cases c7 : i < 448
-              · simp [c1, c2, c3, c4, c5, c6, c7, h64 i (by omega), h64 (i - 64) (by omega),
-                  h64 (i - 128) (by omega), h64 (i - 192) (by omega), h64 (i - 256) (by omega),
-                  h64 (i - 320) (by omega), show ¬(i - 256 < 64) by omega,
-                  show ¬(i - 256 < 128) by omega, show i - 256 < 192 by omega,
-                  show i - 256 < 256 by omega, show i - 256 < 512 by omega,
-                  show i - 256 - 64 = i - 320 by omega, show i - 256 - 128 = i - 384 by omega,
-                  show i - 384 < 256 by omega, show i - 384 < 512 by omega]
-              · simp [c1, c2, c3, c4, c5, c6, c7, h64 i (by omega), h64 (i - 64) (by omega),
-                  h64 (i - 128) (by omega), h64 (i - 192) (by omega), h64 (i - 256) (by omega),
-                  h64 (i - 320) (by omega), h64 (i - 384) (by omega),
-                  show ¬(i - 256 < 64) by omega, show ¬(i - 256 < 128) by omega,
-                  show ¬(i - 256 < 192) by omega, show i - 256 < 256 by omega,
-                  show i - 256 < 512 by omega, show i - 256 - 64 = i - 320 by omega,
-                  show i - 256 - 128 = i - 384 by omega, show i - 256 - 192 = i - 448 by omega,
-                  show i - 448 < 256 by omega, show i - 448 < 512 by omega]
-
-private theorem allOnes_512_lane64 (k : Nat) (hk : k < 8) :
-    (BitVec.allOnes 512).lane 64 k = BitVec.allOnes 64 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.lane, BitVec.getLsbD_extractLsb', BitVec.getLsbD_allOnes, hi, decide_true,
-    Bool.true_and, show 64 * k + i < 512 by omega]
+  rw [getLsbD_ofLanes _ (by decide) (by decide) i hi]
+  dsimp only [x64Splat512]
+  rw [← ofLanes_256_64_const x]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+    hi, decide_true, Bool.true_and]
+  by_cases h : i < 256
+  · simp only [h, decide_true, Bool.not_true, Bool.false_and, Bool.false_or,
+      getLsbD_ofLanes (c := 64) _ (by decide) (by decide) i h]
+  · have hge := Nat.le_of_not_lt h
+    have hsub : i - 256 < 256 := Nat.sub_lt_left_of_lt_add hge hi
+    have hsub512 := Nat.lt_trans hsub (by decide : 256 < 512)
+    simp only [h, decide_false, Bool.not_false, Bool.true_and, hsub512, decide_true,
+      BitVec.getLsbD_of_ge _ _ hge, Bool.or_false,
+      getLsbD_ofLanes (c := 64) _ (by decide) (by decide) (i - 256) hsub]
+    conv => lhs; rw [(Nat.add_sub_of_le hge).symm]
+    rw [show 256 = 64 * 4 from rfl, Nat.mul_add_mod]
 
 private theorem mapLanes64_allOnes_512 (f : BitVec 64 → BitVec 64) :
     BitVec.mapLanes 64 f (BitVec.allOnes 512) = x64Splat512 (f (BitVec.allOnes 64)) := by
-  unfold BitVec.mapLanes
-  have h : BitVec.ofLanes 512 64 (fun i => f ((BitVec.allOnes 512).lane 64 i)) =
-      BitVec.ofLanes 512 64 (fun _ => f (BitVec.allOnes 64)) := by
-    unfold BitVec.ofLanes
-    simp only [show 512 / 64 = 8 from rfl, show List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] from rfl,
-      List.foldl_cons, List.foldl_nil]
-    rw [allOnes_512_lane64 0 (by decide), allOnes_512_lane64 1 (by decide),
-      allOnes_512_lane64 2 (by decide), allOnes_512_lane64 3 (by decide),
-      allOnes_512_lane64 4 (by decide), allOnes_512_lane64 5 (by decide),
-      allOnes_512_lane64 6 (by decide), allOnes_512_lane64 7 (by decide)]
-  rw [h, ofLanes_512_64_const]
+  rw [← ofLanes_512_64_const]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.mapLanes, getLsbD_ofLanes _ (by decide) (by decide) i hi,
+    getLsbD_ofLanes _ (by decide) (by decide) i hi]
+  have hdiv : i / 64 < 8 := (Nat.div_lt_iff_lt_mul (by decide)).mpr hi
+  have hlane : (BitVec.allOnes 512).lane 64 (i / 64) = BitVec.allOnes 64 := by
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    have hlt := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj (64 * (i / 64)))
+      (Nat.mul_succ 64 (i / 64) ▸ Nat.mul_le_mul_left 64 hdiv)
+    simp only [BitVec.lane, BitVec.getLsbD_extractLsb', BitVec.getLsbD_allOnes, hj, hlt,
+      decide_true, Bool.true_and]
+  rw [hlane]
 
 public theorem mapLanes64_allOnes_shr1_512 :
     BitVec.mapLanes 64
@@ -796,6 +753,82 @@ public theorem mapLanes64_allOnes_shl63_512 :
   rw [mapLanes64_allOnes_512]
   exact congrArg x64Splat512 (by decide)
 
+private theorem vpternlogd_512_self_fallsTo (vd : RegMm) (imm : Int64) (s : MachineData) :
+    Directive.FallsTo (x64Avx .w512 (.vpternlogd (.avx (.zmm vd)) (.avx (.zmm vd))
+      (.avx (.zmm vd)) (.int64 imm))) s
+      (fun s' => s' = { s with zmms := (s.zmms.set (.zmm vd)
+        (BitVec.ternaryLogic (s.zmms.get (.zmm vd)) (s.zmms.get (.zmm vd))
+          (s.zmms.get (.zmm vd)) (imm.toBitVec.take 8))) }) := by
+  intro _ p next jmp P hk; simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg, ConstExpr.interp!]
+  exact hk _ rfl
+
+private theorem vpcmpeqd_256_self_fallsTo (vd : RegMm) (s : MachineData) :
+    Directive.FallsTo (x64Avx .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))) s
+      (fun s1 => s1 = { s with zmms := (s.zmms.set (.ymm vd) (BitVec.allOnes 256)) }) := by
+  intro _ p next jmp P hk; simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
+  rw [packedBinOp32_cmpeq_self (k := 8)]; exact hk _ rfl
+
+private theorem w512_allOnes_shift_wp [Host] (vd : RegMm) (isShl : Bool) (c : BitVec 512)
+    (s : MachineData)
+    (hc : c.setWidth 512 = x64Splat512 (cond isShl 0x8000000000000000#64 0x7FFFFFFFFFFFFFFF#64)) :
+    @Program.wp _ [x64Avx .w512 (.vpternlogd (.avx (.zmm vd)) (.avx (.zmm vd))
+        (.avx (.zmm vd)) (.int64 0xFF)),
+      x64Avx .w512 (cond isShl (.vpsllq (.zmm vd) (.zmm vd) (.int64 63))
+        (.vpsrlq (.zmm vd) (.zmm vd) (.int64 1)))]
+      (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧
+        (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
+        (∀ vr, vr ≠ vd → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
+        (s'.zmms.get512 vd).setWidth 512 = c.setWidth 512)
+      (fun _ _ => False) s := by
+  have h1 : Directive.FallsTo (x64Avx .w512 (.vpternlogd (.avx (.zmm vd)) (.avx (.zmm vd))
+      (.avx (.zmm vd)) (.int64 0xFF))) s
+      (fun s1 => s1 = { s with zmms := (s.zmms.set (.zmm vd) (BitVec.allOnes 512)) }) := by
+    intro _ p next jmp P hk
+    exact vpternlogd_512_self_fallsTo vd 0xFF s p next jmp P fun s1 hs1 =>
+      hk s1 (by rw [hs1, show ((Int64.toBitVec 0xFF).take 8) = 0xFF#8 by decide, ternaryLogic_all1])
+  refine Program.wp.cons (Directive.FallsTo.wp h1) ?_
+  rintro s1 rfl
+  cases isShl
+  · have hstep2 : Directive.FallsTo (x64Avx .w512 (.vpsrlq (.zmm vd) (.zmm vd) (.int64 1)))
+        { s with zmms := (s.zmms.set (.zmm vd) (BitVec.allOnes 512)) }
+        (fun s' => s' = { s with zmms := ((s.zmms.set (.zmm vd) (BitVec.allOnes 512)).set
+          (.zmm vd) (x64Splat512 0x7FFFFFFFFFFFFFFF#64)) }) := by
+      intro _ p next jmp P hk; simp only [t_step_simp]
+      dsimp only [AvxOperation.interp, MachineData.setAvxReg]
+      rw [RegZmms.get_eq_setWidth]; dsimp only [AvxReg.base, AvxWidth.bits]
+      rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq]
+      have hmap : BitVec.mapLanes 64 (fun x =>
+          if (((ConstExpr.int64 1).interp! p).toBitVec.take 8).toNat < 64 then
+            x >>> (((ConstExpr.int64 1).interp! p).toBitVec.take 8).toNat else 0#64)
+          (BitVec.allOnes 512) = x64Splat512 0x7FFFFFFFFFFFFFFF#64 := mapLanes64_allOnes_shr1_512
+      rw [hmap]; exact hk _ rfl
+    refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => by
+      rw [RegZmms.get512_set_zmm_of_ne _ h1.symm, RegZmms.get512_set_zmm_of_ne _ h1.symm], ?_⟩
+    rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq, hc]; rfl
+  · have hstep2 : Directive.FallsTo (x64Avx .w512 (.vpsllq (.zmm vd) (.zmm vd) (.int64 63)))
+        { s with zmms := (s.zmms.set (.zmm vd) (BitVec.allOnes 512)) }
+        (fun s' => s' = { s with zmms := ((s.zmms.set (.zmm vd) (BitVec.allOnes 512)).set
+          (.zmm vd) (x64Splat512 0x8000000000000000#64)) }) := by
+      intro _ p next jmp P hk; simp only [t_step_simp]
+      dsimp only [AvxOperation.interp, MachineData.setAvxReg]
+      rw [RegZmms.get_eq_setWidth]; dsimp only [AvxReg.base, AvxWidth.bits]
+      rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq]
+      have hmap : BitVec.mapLanes 64 (fun x =>
+          if (((ConstExpr.int64 63).interp! p).toBitVec.take 8).toNat < 64 then
+            x <<< (((ConstExpr.int64 63).interp! p).toBitVec.take 8).toNat else 0#64)
+          (BitVec.allOnes 512) = x64Splat512 0x8000000000000000#64 := mapLanes64_allOnes_shl63_512
+      rw [hmap]; exact hk _ rfl
+    refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => by
+      rw [RegZmms.get512_set_zmm_of_ne _ h1.symm, RegZmms.get512_set_zmm_of_ne _ h1.symm], ?_⟩
+    rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq, hc]; rfl
+
 public theorem x64VmoviWith_w512_only_vd [Host] {tmp vd : RegMm} {c : BitVec 512} {ci : List Instr}
     (hci : x64VmoviWithIns tmp .w512 vd c = some ci) (s : MachineData) :
     @Program.wp _ (emitClean ci)
@@ -808,11 +841,7 @@ public theorem x64VmoviWith_w512_only_vd [Host] {tmp vd : RegMm} {c : BitVec 512
   split at hci
   · rename_i hz; simp only [Option.some.injEq] at hci; subst hci
     simp only [emitClean_cons, emitClean_nil]
-    refine Program.wp.mono (Directive.FallsTo.wp (by
-      intro _ p next jmp P hk; simp only [t_step_simp]
-      dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-        MachineData.setAvxReg, ConstExpr.interp!]
-      exact hk _ rfl)) ?_
+    refine Program.wp.mono (Directive.FallsTo.wp (vpternlogd_512_self_fallsTo vd 0x00 s)) ?_
     rintro s' rfl
     refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => RegZmms.get512_set_zmm_of_ne _ h1.symm _, ?_⟩
     rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq,
@@ -821,11 +850,7 @@ public theorem x64VmoviWith_w512_only_vd [Host] {tmp vd : RegMm} {c : BitVec 512
   · split at hci
     · rename_i hones; simp only [Option.some.injEq] at hci; subst hci
       simp only [emitClean_cons, emitClean_nil]
-      refine Program.wp.mono (Directive.FallsTo.wp (by
-        intro _ p next jmp P hk; simp only [t_step_simp]
-        dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-          MachineData.setAvxReg, ConstExpr.interp!]
-        exact hk _ rfl)) ?_
+      refine Program.wp.mono (Directive.FallsTo.wp (vpternlogd_512_self_fallsTo vd 0xFF s)) ?_
       rintro s' rfl
       refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => RegZmms.get512_set_zmm_of_ne _ h1.symm _, ?_⟩
       rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq,
@@ -834,72 +859,11 @@ public theorem x64VmoviWith_w512_only_vd [Host] {tmp vd : RegMm} {c : BitVec 512
     · split at hci
       · rename_i habs; simp only [Option.some.injEq] at hci; subst hci
         simp only [emitClean_cons, emitClean_nil]
-        have hstep1 : Directive.FallsTo
-            (x64Avx .w512 (.vpternlogd (.avx (.zmm vd)) (.avx (.zmm vd))
-              (.avx (.zmm vd)) (.int64 0xFF))) s
-            (fun s1 => s1 = { s with zmms := (s.zmms.set (.zmm vd)
-              (BitVec.ternaryLogic (s.zmms.get (.zmm vd)) (s.zmms.get (.zmm vd))
-                (s.zmms.get (.zmm vd)) ((Int64.toBitVec 0xFF).take 8))) }) := by
-          intro _ p next jmp P hk; simp only [t_step_simp]
-          dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-            MachineData.setAvxReg, ConstExpr.interp!]
-          exact hk _ rfl
-        refine Program.wp.cons (Directive.FallsTo.wp hstep1) ?_
-        intro s1 hs1
-        have hstep2 : Directive.FallsTo (x64Avx .w512 (.vpsrlq (.zmm vd) (.zmm vd) (.int64 1))) s1
-            (fun s' => s' = { s1 with zmms := (s1.zmms.set (.zmm vd)
-              ((s1.zmms.get (.zmm vd)).mapLanes 64
-                (fun x => if ((Int64.toBitVec 1).take 8).toNat < 64 then
-                  x >>> ((Int64.toBitVec 1).take 8).toNat else 0#64))) }) := by
-          intro _ p next jmp P hk; simp only [t_step_simp]
-          dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]
-          exact hk _ rfl
-        refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
-        rintro s' rfl; subst hs1
-        refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => by
-          rw [RegZmms.get512_set_zmm_of_ne _ h1.symm,
-              RegZmms.get512_set_zmm_of_ne _ h1.symm], ?_⟩
-        rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq, RegZmms.get_eq_setWidth]
-        dsimp only [AvxReg.base, AvxWidth.bits]
-        rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq,
-          show ((Int64.toBitVec 0xFF).take 8) = 0xFF#8 by decide,
-          ternaryLogic_all1, beq_iff_eq.mp habs]
-        exact mapLanes64_allOnes_shr1_512
+        exact w512_allOnes_shift_wp vd false c s (beq_iff_eq.mp habs)
       · split at hci
         · rename_i hneg; simp only [Option.some.injEq] at hci; subst hci
           simp only [emitClean_cons, emitClean_nil]
-          have hstep1 : Directive.FallsTo
-              (x64Avx .w512 (.vpternlogd (.avx (.zmm vd)) (.avx (.zmm vd))
-                (.avx (.zmm vd)) (.int64 0xFF))) s
-              (fun s1 => s1 = { s with zmms := (s.zmms.set (.zmm vd)
-                (BitVec.ternaryLogic (s.zmms.get (.zmm vd)) (s.zmms.get (.zmm vd))
-                  (s.zmms.get (.zmm vd)) ((Int64.toBitVec 0xFF).take 8))) }) := by
-            intro _ p next jmp P hk; simp only [t_step_simp]
-            dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-              MachineData.setAvxReg, ConstExpr.interp!]
-            exact hk _ rfl
-          refine Program.wp.cons (Directive.FallsTo.wp hstep1) ?_
-          intro s1 hs1
-          have hstep2 : Directive.FallsTo
-              (x64Avx .w512 (.vpsllq (.zmm vd) (.zmm vd) (.int64 63))) s1
-              (fun s' => s' = { s1 with zmms := (s1.zmms.set (.zmm vd)
-                ((s1.zmms.get (.zmm vd)).mapLanes 64
-                  (fun x => if ((Int64.toBitVec 63).take 8).toNat < 64 then
-                    x <<< ((Int64.toBitVec 63).take 8).toNat else 0#64))) }) := by
-            intro _ p next jmp P hk; simp only [t_step_simp]
-            dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]
-            exact hk _ rfl
-          refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
-          rintro s' rfl; subst hs1
-          refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 => by
-            rw [RegZmms.get512_set_zmm_of_ne _ h1.symm,
-                RegZmms.get512_set_zmm_of_ne _ h1.symm], ?_⟩
-          rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq, RegZmms.get_eq_setWidth]
-          dsimp only [AvxReg.base, AvxWidth.bits]
-          rw [RegZmms.get512_set_zmm_same, BitVec.setWidth_eq,
-            show ((Int64.toBitVec 0xFF).take 8) = 0xFF#8 by decide,
-            ternaryLogic_all1, beq_iff_eq.mp hneg]
-          exact mapLanes64_allOnes_shl63_512
+          exact w512_allOnes_shift_wp vd true c s (beq_iff_eq.mp hneg)
         · split at hci
           · rename_i hsplat; simp only [Option.some.injEq] at hci; subst hci
             let lane0 := (c.setWidth 512).extractLsb' 0 64
@@ -924,7 +888,62 @@ public theorem x64VmoviWith_w512_only_vd [Host] {tmp vd : RegMm} {c : BitVec 512
             rw [hvd1, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 512),
               BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq, hsp]
             exact ofLanes_512_64_const lane0
-          · simp at hci
+          · cases hci
+
+private theorem w256_allOnes_shift_wp [Host] (vd tmp : RegMm) (isShl : Bool) (c : BitVec 512)
+    (s : MachineData)
+    (hc : c.setWidth 256 = x64Splat256 (cond isShl 0x8000000000000000#64 0x7FFFFFFFFFFFFFFF#64)) :
+    @Program.wp _ [x64Avx .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd))),
+      x64Avx .w256 (cond isShl (.vpsllq (.ymm vd) (.ymm vd) (.int64 63))
+        (.vpsrlq (.ymm vd) (.ymm vd) (.int64 1)))]
+      (fun s' => s'.dmem = s.dmem ∧ s'.status = s.status ∧
+        (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
+        (∀ vr, vr ≠ vd → vr ≠ tmp → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
+        (s'.zmms.get512 vd).setWidth 256 = c.setWidth 256)
+      (fun _ _ => False) s := by
+  refine Program.wp.cons (Directive.FallsTo.wp (vpcmpeqd_256_self_fallsTo vd s)) ?_
+  rintro s1 rfl
+  cases isShl
+  · have hstep2 : Directive.FallsTo (x64Avx .w256 (.vpsrlq (.ymm vd) (.ymm vd) (.int64 1)))
+        { s with zmms := (s.zmms.set (.ymm vd) (BitVec.allOnes 256)) }
+        (fun s' => s' = { s with zmms := ((s.zmms.set (.ymm vd) (BitVec.allOnes 256)).set
+          (.ymm vd) (x64Splat256 0x7FFFFFFFFFFFFFFF#64)) }) := by
+      intro _ p next jmp P hk; simp only [t_step_simp]
+      dsimp only [AvxOperation.interp, MachineData.setAvxReg]
+      rw [RegZmms.get_eq_setWidth]; dsimp only [AvxReg.base, AvxWidth.bits]
+      rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
+        BitVec.setWidth_eq]
+      have hmap : BitVec.mapLanes 64 (fun x =>
+          if (((ConstExpr.int64 1).interp! p).toBitVec.take 8).toNat < 64 then
+            x >>> (((ConstExpr.int64 1).interp! p).toBitVec.take 8).toNat else 0#64)
+          (BitVec.allOnes 256) = x64Splat256 0x7FFFFFFFFFFFFFFF#64 := mapLanes64_allOnes_shr1
+      rw [hmap]; exact hk _ rfl
+    refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 _ => by
+      rw [RegZmms.get512_set_ymm_of_ne _ h1.symm, RegZmms.get512_set_ymm_of_ne _ h1.symm], ?_⟩
+    rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
+      BitVec.setWidth_eq, hc]; rfl
+  · have hstep2 : Directive.FallsTo (x64Avx .w256 (.vpsllq (.ymm vd) (.ymm vd) (.int64 63)))
+        { s with zmms := (s.zmms.set (.ymm vd) (BitVec.allOnes 256)) }
+        (fun s' => s' = { s with zmms := ((s.zmms.set (.ymm vd) (BitVec.allOnes 256)).set
+          (.ymm vd) (x64Splat256 0x8000000000000000#64)) }) := by
+      intro _ p next jmp P hk; simp only [t_step_simp]
+      dsimp only [AvxOperation.interp, MachineData.setAvxReg]
+      rw [RegZmms.get_eq_setWidth]; dsimp only [AvxReg.base, AvxWidth.bits]
+      rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
+        BitVec.setWidth_eq]
+      have hmap : BitVec.mapLanes 64 (fun x =>
+          if (((ConstExpr.int64 63).interp! p).toBitVec.take 8).toNat < 64 then
+            x <<< (((ConstExpr.int64 63).interp! p).toBitVec.take 8).toNat else 0#64)
+          (BitVec.allOnes 256) = x64Splat256 0x8000000000000000#64 := mapLanes64_allOnes_shl63
+      rw [hmap]; exact hk _ rfl
+    refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
+    rintro s' rfl
+    refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 _ => by
+      rw [RegZmms.get512_set_ymm_of_ne _ h1.symm, RegZmms.get512_set_ymm_of_ne _ h1.symm], ?_⟩
+    rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
+      BitVec.setWidth_eq, hc]; rfl
 
 public theorem x64VmoviWith_wp [Host] {tmp : RegMm} {w : SlotWidth} {vd : RegMm} {c : BitVec 512}
     {code : List Directive} (hcode : x64VmoviWith tmp w vd c = some code) (hne : tmp ≠ vd)
@@ -942,20 +961,26 @@ public theorem x64VmoviWith_wp [Host] {tmp : RegMm} {w : SlotWidth} {vd : RegMm}
     dsimp only [x64VmoviWithIns] at hci; simp only [Option.some.injEq] at hci; subst hci
     refine Program.wp.mono (x64Movi64_wp vd (c.extractLsb' 0 64) s) ?_
     rintro s' ⟨hd, hs, hg, hv, hvd⟩
-    exact ⟨hd, hs, hg, fun vr h1 _ => hv vr h1, by rw [hvd]; bv_bit_grind⟩
+    refine ⟨hd, hs, hg, fun vr h1 _ => hv vr h1, ?_⟩
+    dsimp only [SlotWidth.bits]
+    rw [hvd, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 512),
+      BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128), BitVec.setWidth_eq]
+    apply BitVec.eq_of_getLsbD_eq; intro i _
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, Nat.zero_add]
   | w128 =>
     dsimp only [x64VmoviWithIns] at hci; simp only [Option.some.injEq] at hci; subst hci
     refine Program.wp.mono (x64Movi128_wp vd tmp hne c s) ?_
     rintro s' ⟨hd, hs, hg, hv, hvd⟩
-    exact ⟨hd, hs, hg, hv, by rw [hvd]; bv_bit_grind⟩
+    refine ⟨hd, hs, hg, hv, ?_⟩
+    dsimp only [SlotWidth.bits]
+    rw [hvd, BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq]
   | w256 =>
     dsimp only [x64VmoviWithIns] at hci
     split at hci
     · rename_i hz; simp only [Option.some.injEq] at hci; subst hci
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (by
-        intro _ p next jmp P hk
-        simp only [t_step_simp]
+        intro _ p next jmp P hk; simp only [t_step_simp]
         dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
         exact hk _ rfl)) ?_
       rintro s' rfl
@@ -966,91 +991,25 @@ public theorem x64VmoviWith_wp [Host] {tmp : RegMm} {w : SlotWidth} {vd : RegMm}
     · split at hci
       · rename_i hones; simp only [Option.some.injEq] at hci; subst hci
         simp only [emitClean_cons, emitClean_nil]
-        refine Program.wp.mono (Directive.FallsTo.wp (by
-          intro _ p next jmp P hk
-          simp only [t_step_simp]
-          dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
-          exact hk _ rfl)) ?_
+        refine Program.wp.mono (Directive.FallsTo.wp (vpcmpeqd_256_self_fallsTo vd s)) ?_
         rintro s' rfl
         refine ⟨rfl, rfl, fun _ _ => rfl,
           fun vr h1 _ => RegZmms.get512_set_ymm_of_ne _ h1.symm _, ?_⟩
         dsimp only [SlotWidth.bits]
         rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
-          BitVec.setWidth_eq, packedBinOp32_cmpeq_self (k := 8), ← beq_iff_eq.mp hones]
+          BitVec.setWidth_eq, ← beq_iff_eq.mp hones]
       · split at hci
         · rename_i habs; simp only [Option.some.injEq] at hci; subst hci
           simp only [emitClean_cons, emitClean_nil]
-          have hstep1 :
-            Directive.FallsTo (x64Avx .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))) s
-              (fun s1 => s1 = { s with zmms := (s.zmms.set (.ymm vd)
-                (BitVec.packedBinOp 32 (fun x y => if x == y then BitVec.allOnes 32 else 0#32)
-                  (s.zmms.get (.ymm vd)) (s.zmms.get (.ymm vd)))) }) := by
-            intro _ p next jmp P hk; simp only [t_step_simp]
-            dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
-            exact hk _ rfl
-          refine Program.wp.cons (Directive.FallsTo.wp hstep1) ?_
-          intro s1 hs1
-          have hstep2 : Directive.FallsTo (x64Avx .w256 (.vpsrlq (.ymm vd) (.ymm vd) (.int64 1))) s1
-              (fun s' => s' = { s1 with zmms := (s1.zmms.set (.ymm vd)
-                ((s1.zmms.get (.ymm vd)).mapLanes 64
-                  (fun x => if ((Int64.toBitVec 1).take 8).toNat < 64 then
-                    x >>> ((Int64.toBitVec 1).take 8).toNat else 0#64))) }) := by
-            intro _ p next jmp P hk; simp only [t_step_simp]
-            dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]
-            exact hk _ rfl
-          refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
-          rintro s' rfl; subst hs1
-          refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 _ => by
-            rw [RegZmms.get512_set_ymm_of_ne _ h1.symm,
-                RegZmms.get512_set_ymm_of_ne _ h1.symm], ?_⟩
-          dsimp only [SlotWidth.bits]
-          rw [RegZmms.get512_set_ymm_same, BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
-            BitVec.setWidth_eq, RegZmms.get_eq_setWidth]
-          dsimp only [AvxReg.base, AvxWidth.bits]
-          rw [RegZmms.get512_set_ymm_same,
-            BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512), BitVec.setWidth_eq,
-            packedBinOp32_cmpeq_self (k := 8), beq_iff_eq.mp habs]
-          exact mapLanes64_allOnes_shr1
+          exact w256_allOnes_shift_wp vd tmp false c s (beq_iff_eq.mp habs)
         · split at hci
           · rename_i hneg; simp only [Option.some.injEq] at hci; subst hci
             simp only [emitClean_cons, emitClean_nil]
-            have hstep1 :
-            Directive.FallsTo (x64Avx .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))) s
-                (fun s1 => s1 = { s with zmms := (s.zmms.set (.ymm vd)
-                  (BitVec.packedBinOp 32 (fun x y => if x == y then BitVec.allOnes 32 else 0#32)
-                    (s.zmms.get (.ymm vd)) (s.zmms.get (.ymm vd)))) }) := by
-              intro _ p next jmp P hk; simp only [t_step_simp]
-              dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
-              exact hk _ rfl
-            refine Program.wp.cons (Directive.FallsTo.wp hstep1) ?_
-            intro s1 hs1
-            have hstep2 :
-                Directive.FallsTo (x64Avx .w256 (.vpsllq (.ymm vd) (.ymm vd) (.int64 63))) s1
-                (fun s' => s' = { s1 with zmms := (s1.zmms.set (.ymm vd)
-                  ((s1.zmms.get (.ymm vd)).mapLanes 64
-                    (fun x => if ((Int64.toBitVec 63).take 8).toNat < 64 then
-                      x <<< ((Int64.toBitVec 63).take 8).toNat else 0#64))) }) := by
-              intro _ p next jmp P hk; simp only [t_step_simp]
-              dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]
-              exact hk _ rfl
-            refine Program.wp.mono (Directive.FallsTo.wp hstep2) ?_
-            rintro s' rfl; subst hs1
-            refine ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 _ => by
-              rw [RegZmms.get512_set_ymm_of_ne _ h1.symm,
-                  RegZmms.get512_set_ymm_of_ne _ h1.symm], ?_⟩
-            dsimp only [SlotWidth.bits]
-            rw [RegZmms.get512_set_ymm_same,
-              BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512),
-              BitVec.setWidth_eq, RegZmms.get_eq_setWidth]
-            dsimp only [AvxReg.base, AvxWidth.bits]
-            rw [RegZmms.get512_set_ymm_same,
-              BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512), BitVec.setWidth_eq,
-              packedBinOp32_cmpeq_self (k := 8), beq_iff_eq.mp hneg]
-            exact mapLanes64_allOnes_shl63
+            exact w256_allOnes_shift_wp vd tmp true c s (beq_iff_eq.mp hneg)
           · split at hci
             · rename_i hsplat; simp only [Option.some.injEq] at hci; subst hci
               exact x64VmoviWith_w256_splat_wp vd tmp c s hsplat
-            · simp at hci
+            · cases hci
   | w512 =>
     refine Program.wp.mono (x64VmoviWith_w512_only_vd hci s) ?_
     rintro s' ⟨hd, hs, hg, hv, hvd⟩
@@ -1339,7 +1298,7 @@ public theorem x64VslotSt_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {v
           (unpackSlotWords w (x64Mach.getVec s vr)) ⋆ G) post := by
   let a := s.regs.get64 .rsp + BitVec.ofNat 64 (8 * i)
   obtain ⟨bs, hbs_len, hbs_mem⟩ := region_sep_elim hmem
-  have hslots_le : 8 * w.slots ≤ 2 ^ 64 := by have := w.slots_le_eight; omega
+  have hslots_le : 8 * w.slots ≤ 2 ^ 64 := by cases w <;> decide
   have hload : Mem.loadInt s.dmem a (8 * w.slots) = some (Int.ofBytes bs) :=
     Mem.loadInt_sep bs a (8 * w.slots) G s.dmem hbs_mem hbs_len hslots_le
   have harr : array64 a (unpackSlotWords w (x64Mach.getVec s vr)) =
@@ -1364,7 +1323,7 @@ public theorem x64VslotLd_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {v
       (fun s' => (x64Mach.getVec s' vd).setWidth w.bits = bv.setWidth w.bits ∧
         x64Mach.mem s' = x64Mach.mem s) post := by
   let a := s.regs.get64 .rsp + BitVec.ofNat 64 (8 * i)
-  have hslots_le : 8 * w.slots ≤ 2 ^ 64 := by have := w.slots_le_eight; omega
+  have hslots_le : 8 * w.slots ≤ 2 ^ 64 := by cases w <;> decide
   have harr : array64 a (unpackSlotWords w bv) =
       Eq ((Int.toBytes (8 * w.slots) (bv.setWidth (64 * w.slots)).toInt).At a) := by
     rw [array64_eq_bytes64 a _ (by rw [unpackSlotWords_length]; exact hslots_le),
@@ -1379,7 +1338,7 @@ public theorem x64VslotLd_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {v
   refine (x64Vmem_load_fallsTo w (x64SlotAddr i).1 (x64SlotAddr i).2 a vd _ s
     (x64SlotAddr_fallsTo i s) hload).conseq fun s' ⟨hv, hm⟩ _ => ⟨?_, hm⟩
   rw [hv, show w.bits = 64 * w.slots from SlotWidth.bits_eq_64_mul_slots w,
-    BitVec.ofInt_ofBytes_toBytes (64 * w.slots) (8 * w.slots) (by omega)]
+    BitVec.ofInt_ofBytes_toBytes (64 * w.slots) (8 * w.slots) (by rw [← Nat.mul_assoc])]
 
 private theorem x64VmemOp_unpack {t : Ty} {a : AddrArg Reg64} {ins : Option (List Instr × FlagMask)}
     {c : List Directive} {clob : FlagMask} {r : RegMm} {isLoad : Bool}
@@ -1407,29 +1366,21 @@ public theorem x64Vload_spec {h : Host} {k : Nat} {t : Ty} {vd : RegMm} {a : Add
   have hbytes := x64VecSlotWidth_bytes hw
   have hbits := x64VecSlotWidth_bits_eq hw
   have hle512 := x64VecSlotWidth_le_512 hw
-  rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨x, y, rfl⟩
-  · simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
-    obtain ⟨i_mem, hi_mem, rfl⟩ := hload
-    have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
-      rw [← hbytes]; exact hi_mem
-    refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
-      (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
-      fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
-    have hset := congrArg (BitVec.setWidth (Ty.float .d).size) hvd'
-    rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
-      LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
-    simpa only [toBits_ofBits] using hset
-  · simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
-    obtain ⟨i_mem, hi_mem, rfl⟩ := hload
-    have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
-      rw [← hbytes]; exact hi_mem
-    refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
-      (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
-      fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
-    have hset := congrArg (BitVec.setWidth (Ty.pair x y).size) hvd'
-    rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
-      LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
-    simpa only [toBits_ofBits] using hset
+  have hload_eq : ∃ i_mem, Mem.loadInt s.dmem (a.eval s.regs.get64) t.bytes = some i_mem ∧
+      val = ofBits t (BitVec.ofInt t.size i_mem) := by
+    rcases x64VecSlotWidth_pair_or_f64 hw with rfl | ⟨x, y, rfl⟩ <;> (
+      simp only [loadVal, Option.bind_eq_some_iff, Option.some.injEq] at hload
+      obtain ⟨i_mem, hi_mem, rfl⟩ := hload; exact ⟨i_mem, hi_mem, rfl⟩)
+  obtain ⟨i_mem, hi_mem, rfl⟩ := hload_eq
+  have hmem_load : Mem.loadInt s.dmem (a.eval s.regs.get64) (8 * w.slots) = some i_mem := by
+    rw [← hbytes]; exact hi_mem
+  refine (x64Vmem_load_fallsTo w (x64AddrPrep a).1 (x64AddrPrep a).2
+    (a.eval s.regs.get64) vd i_mem s (x64AddrPrep_fallsTo ha) hmem_load).conseq
+    fun s' ⟨hvd', hm⟩ _ => ⟨⟨hle512, ?_⟩, hm⟩
+  have hset := congrArg (BitVec.setWidth t.size) hvd'
+  rw [BitVec.setWidth_setWidth_of_le _ (hbits ▸ le_refl _),
+    LeanQbe.T.setWidth_ofInt_of_eq hbits.symm] at hset
+  simpa only [toBits_ofBits] using hset
 
 public theorem x64Vstore_spec {h : Host} {k : Nat} {t : Ty} {vs : RegMm} {a : AddrArg Reg64}
     {c : List Directive} {clob : FlagMask} {val : Val t} {s : MachineData}
@@ -1459,8 +1410,9 @@ public theorem x64Vstore_spec {h : Host} {k : Nat} {t : Ty} {vs : RegMm} {a : Ad
       ((toBits t val).setWidth (8 * t.bytes)) ?_
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     have h2 := congrArg (fun bv => bv.getLsbD j) hhold.2
-    have hj64s : j < 64 * w.slots := by omega
-    simp [hj64s, hb8, hts] at h2 ⊢
+    have hj64s : j < 64 * w.slots := hsz ▸ hj
+    simp only [BitVec.getLsbD_cast, BitVec.getLsbD_setWidth, hj64s, decide_true, Bool.true_and,
+      hb8, hts] at h2 ⊢
     exact h2
 
 /-! ## 7. `NoLab` theorems (part 1) -/
