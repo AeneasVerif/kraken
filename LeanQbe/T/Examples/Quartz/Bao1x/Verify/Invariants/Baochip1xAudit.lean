@@ -70,7 +70,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 
 /-! ## 1. Whole-Chip `11,548`-FF Formal Multi-Cycle Trace Equivalence -/
 
-set_option maxRecDepth 200000 in
 /-- Direct denotational equation for `qBaochip1x.stepFn`. -/
 theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
     qBaochip1x.stepFn st inp =
@@ -78,9 +77,9 @@ theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.int
         (st, (ClockTicks5.allActive, inp)) := by
   dsimp only [QSeqModule.stepFn, qBaochip1x, mkSeq]
   rw [FastWf.bindQFns_interp]
+  generalize (baochip1xCoreStepFn QType.interp QType.interpFn).interp = f
   rfl
 
-set_option maxRecDepth 200000 in
 /-- **Functional transparency of `qBaochip1xSiliconWrap` (`<= std3`):**
 At `testSe = 0#1` and `ClockTicks5.allActive`, the 5-clock-domain silicon wrapper reduces
 identically to `qBaochip1x.stepFn`. -/
@@ -88,11 +87,10 @@ theorem qBaochip1xSiliconWrap_functional_transparent
     (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
     qBaochip1xSiliconWrap.stepFn st (ClockTicks5.allActive, 0#1, inp, ()) =
       qBaochip1x.stepFn st inp := by
-  dsimp only [QSeqModule.stepFn, qBaochip1xSiliconWrap, qBaochip1x, mkSeq]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
-  generalize (baochip1xCoreStepFn QType.interp QType.interpFn).interp
-    (st, (ClockTicks5.allActive, inp)) = res
+  rw [qBaochip1x_stepFn_eq]
+  dsimp only [QSeqModule.stepFn, qBaochip1xSiliconWrap, mkSeq]
+  rw [FastWf.bindQFns_interp]
+  generalize (baochip1xCoreStepFn QType.interp QType.interpFn).interp = f
   rfl
 
 /-- Exact `11,548`-FF state size & zero-padding witness for `Baochip1xState`. -/
@@ -153,8 +151,8 @@ theorem qBaochip1xSiliconWrap_stateAt_eq_functional
   induction t with
   | zero => rfl
   | succ k ih =>
-    simp only [QSeqModule.stateAt, wrapFunctionalInputs, ih]
-    rw [qBaochip1xSiliconWrap_functional_transparent]
+    dsimp only [QSeqModule.stateAt, wrapFunctionalInputs]
+    rw [ih, qBaochip1xSiliconWrap_functional_transparent]
 
 /-- **Whole-Chip Functional Trace Equivalence (`qBaochip1x`, `11,548` FF):**
     Composes `qBaochip1xSiliconWrap_traceEquiv_of_singleStep` with
@@ -186,8 +184,8 @@ theorem qBaochip1x_functional_traceEquiv
   have hSt := qBaochip1xSiliconWrap_stateAt_eq_functional q0 funcInputs t
   have hOut : qBaochip1xSiliconWrap.outAt q0 (wrapFunctionalInputs funcInputs) t =
               qBaochip1x.outAt q0 funcInputs t := by
-    simp only [QSeqModule.outAt, hSt, wrapFunctionalInputs]
-    rw [qBaochip1xSiliconWrap_functional_transparent]
+    dsimp only [QSeqModule.outAt, wrapFunctionalInputs]
+    rw [hSt, qBaochip1xSiliconWrap_functional_transparent]
   rw [← hSt, ← hOut]
   exact hAt
 
