@@ -15,17 +15,17 @@ meta import Lean
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 meta import LeanQbeTest.T.Lk4fSingleFileCommon
-meta import LeanQbeTest.T.Lk3cFullKernelSccElab
+meta import LeanQbeTest.T.Lk4fSingleFileSccElab
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arm64 SingleFile Layer 2 (`Tc`) Tarjan SCC Plan (`Lk4fSingleFileArm64TcPlan`)
+# Arm64 SingleFile Layer 2 (`Tc` & `TcPlain`) Dual-Budget Tarjan SCC Plan
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: condenses all `136`
-Lean 4.38.0 functions of `lkSfTcEngineSccMod` (`80` acyclic singletons + `1` `56`-fn cyclic SCC;
-Mode-V-aware `lk_tc_unfold_definition` inside Layer 2; `0` `callInd`, `0` `fnAddr`; exact
-stratified extern bounds `2048` for Layer 1 and `4096` for Layer 1b) over `lkSfTcArm64Target :=
-targetNoPostPair armTarget`, emitting computable `lkSfTcArm64AllCode`.
+Lean 4.38.0 functions of `lkSfTcEngineSccMod` ONCE and emits BOTH:
+- Pass-2 Mode-V bounds (`1280`/`8704`, `sccB := 16384`, `maxB := 18432`)
+- Pass-1 Plain bounds (`1280`/`1536`, `sccBPlain := 6144`, `maxBPlain := 7168`)
+sharing the EXACT SAME `lkSfTcArm64AllCode`!
 -/
 
 set_option autoImplicit false
@@ -36,7 +36,7 @@ open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk4fSingleFileCommon
-open LeanQbeTest.T.Lk3cFullKernelSccElab
+open LeanQbeTest.T.Lk4fSingleFileSccElab
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk4fSingleFileArm64TcPlan"
 
@@ -64,22 +64,32 @@ theorem lkSfTcArm64LabelClean : Rega.LabelClean lkSfTcArm64Isa := by
     | (intro _ hu; exact hu)
 
 @[expose] def lkSfTcArm64BoundOf (nm : Sym) : Nat :=
-  if lkSfRtLiveNames.contains nm then 2048 else 4096
+  if lkSfRtLiveNames.contains nm then 1280 else 8704
 
 @[expose] def lkSfTcArm64ExtBounds : List (SigEntry × Nat) :=
   by_elab
     return Lean.toExpr (mkSfExtBoundsBy armLegalTarget lkSfTcEngineExterns lkSfTcArm64BoundOf)
 
+@[expose] def lkSfTcArm64PlainBoundOf (nm : Sym) : Nat :=
+  if lkSfRtLiveNames.contains nm then 1280 else 1536
+
+@[expose] def lkSfTcArm64PlainExtBounds : List (SigEntry × Nat) :=
+  by_elab
+    return Lean.toExpr (mkSfExtBoundsBy armLegalTarget lkSfTcEngineExterns lkSfTcArm64PlainBoundOf)
+
 @[expose] def lkSfTcArm64ExtSigs : List SigEntry :=
   lkSfTcEngineSccMod.externs.map Extern.sig
 
 @[expose] def lkSfTcArm64ExportBounds : List (Sym × Nat) :=
-  lkSfTcEngineSccMod.fns.map fun f => (f.name, 12288)
+  lkSfTcEngineSccMod.fns.map fun f => (f.name, 16384)
+
+@[expose] def lkSfTcArm64PlainExportBounds : List (Sym × Nat) :=
+  lkSfTcEngineSccMod.fns.map fun f => (f.name, 6144)
 
 run_cmd do
-  emitSccPlan "lkSfTcArm64" ``lkSfTcArm64Isa ``armLegalTarget ``lkSfTcEngineSccMod
-    ``lkSfTcArm64ExtBounds lkSfTcArm64Isa armLegalTarget 0 16384 12288
-    lkSfTcArm64ExtBounds lkSfTcEngineSccMod.fns
+  emitSfSccPlanDual "lkSfTcArm64" ``lkSfTcArm64Isa ``armLegalTarget ``lkSfTcEngineSccMod
+    lkSfTcArm64Isa armLegalTarget 0 18432 16384 7168 6144
+    lkSfTcArm64ExtBounds lkSfTcArm64PlainExtBounds lkSfTcEngineSccMod.fns
 
 end
 

@@ -50,6 +50,14 @@ theorem lkSfTcArm64BudgetMod_fns_scc_eq :
       (fun _ hf => lkSfTcEngine_fns_wf _ (mem_of_mem_flatten_sccOrder_sf hf))
       lkSfTcArm64FlatFns_eq)
 
+/-- Exact Pass-1 Plain Layer 2 source-to-`BudgetMod` equality (`<= std3`). -/
+theorem lkSfTcArm64PlainBudgetMod_fns_scc_eq :
+    lkSfTcArm64PlainBudgetMod.toModule.fns = (sccOrder lkSfTcEngine_fns).flatten :=
+  lkSfTcArm64PlainBudgetMod_fns_flat_eq.trans
+    (map_toFn_eq_of_reify_eq
+      (fun _ hf => lkSfTcEngine_fns_wf _ (mem_of_mem_flatten_sccOrder_sf hf))
+      lkSfTcArm64FlatFns_eq)
+
 private theorem noLitAddrProgRo_nil :
     Arm64.Native.noLitAddrProgRo ([] : _root_.Program) = true := rfl
 

@@ -128,88 +128,123 @@ private def resolveCc : IO String := do
          , (dir / "lk_sf_tc_engine.o").toString
          , (dir / "lk_sf_add_decl_ind.o").toString
          , "-o", bin.toString ]
+      let dynOut ← runCmdChecked "readelf" #["-d", bin.toString]
+      let neededLines := (dynOut.splitOn "\n").filter fun l => hasSubstr l "(NEEDED)"
+      if neededLines.length != 1 || !hasSubstr neededLines[0]! "[libc.so.6]" then
+        throw (IO.userError s!"unexpected x64 NEEDED libraries: {neededLines}")
       let runOut ← runCmdChecked bin.toString #[]
       if !runOut.trimAscii.toString.endsWith "LK4F_SF_X64_ELF64_LIVE_SILICON_OK" then
         throw (IO.userError s!"unexpected x64 live silicon output: {runOut}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
-#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``lkSfRtX64MatMod_eq
-  , ``lkSfAccX64MatMod_eq
-  , ``lkSfTcX64BudgetMod_fns_scc_eq
-  , ``lkSfIndX64MatMod_eq
-  , ``lkSfAdX64MatMod_eq
-  , ``lkSfRtX64Cert_code_eq
-  , ``lkSfAccX64Cert_code_eq
-  , ``lkSfTcX64SccCert_code_eq
-  , ``lkSfIndX64Cert_code_eq
-  , ``lkSfAdX64Cert_code_eq
-  , ``lkSfX64AllCode_eq
-  , ``lkSfRtX64_len
-  , ``lkSfAccX64_len
-  , ``lkSfTcX64_len
-  , ``lkSfIndX64_len
-  , ``lkSfAdX64_len
-  , ``lkSfRtX64_bound_le
-  , ``lkSfAccX64_bound_le
-  , ``lkSfTcX64_bound_le
-  , ``lkSfIndX64_bound_le
-  , ``lkSfAdX64_bound_le
-  , ``lkSfAccX64_ext_bounds_sound
-  , ``lkSfTcX64_ext_bounds_sound
-  , ``lkSfIndX64_ext_bounds_sound
-  , ``lkSfAdX64_ext_bounds_sound
-  , ``lkSfIndX64_fnAddr_bounds_sound
-  , ``lkSfAdX64_fnAddr_bounds_sound
-  , ``lkSfRtX64_all_fnSpecGen
-  , ``lkSfAccX64_all_fnSpecGen
-  , ``lkSfTcX64_all_fnSpec
-  , ``lkSfIndX64_all_fnSpecGen
-  , ``lkSfAdX64_all_fnSpecGen
-  , ``lkSfRtX64_checkCompileGenResult
-  , ``lkSfAccX64_checkCompileGenResult
-  , ``lkSfIndX64_checkCompileGenResult
-  , ``lkSfAdX64_checkCompileGenResult
-  , ``lkSfRtX64AllCode_noBareRel
-  , ``lkSfAccX64AllCode_noBareRel
-  , ``lkSfTcX64AllCode_noBareRel
-  , ``lkSfIndX64AllCode_noBareRel
-  , ``lkSfAdX64AllCode_noBareRel
-  , ``lkSfX64AllCode_noBareRel
-  , ``lkSfX64CompiledDag
-  , ``lkSfX64RealizationRoAt
-  , ``lkSfX64_byteSemRoRel_sound
-  , ``lkSfObj1X64_elf_sound
-  , ``lkSfObj2X64_elf_sound
-  , ``lkSfObj3X64_elf_sound
-  ]
-
-private theorem lkSfX64Test_std3_bundle : True := by
-  let _ := @lkSfX64_byteSemRoRel_sound.{0}
-  let _ := @lkSfX64RealizationRoAt
-  let _ := @lkSfX64CompiledDag
+theorem lkSfX64Test_std3_bundle : True := by
+  let _ := @lkSfRtX64MatMod_eq
+  let _ := @lkSfAccX64MatMod_eq
+  let _ := @lkSfAccX64PlainMatMod_eq
+  let _ := @lkSfTcX64BudgetMod_fns_scc_eq
+  let _ := @lkSfTcX64PlainBudgetMod_fns_scc_eq
+  let _ := @lkSfIndX64MatMod_eq
+  let _ := @lkSfAdX64MatMod_eq
+  let _ := @lkSfSyncX64PlainMatMod_eq
+  let _ := @lkSfModeVX64MatMod_eq
+  let _ := @lkSfRtX64Cert_code_eq
+  let _ := @lkSfAccX64Cert_code_eq
+  let _ := @lkSfAccX64PlainCert_code_eq
+  let _ := @lkSfAccX64PlainCert_code_eq_acc
+  let _ := @lkSfTcX64SccCert_code_eq
+  let _ := @lkSfTcX64PlainSccCert_code_eq
+  let _ := @lkSfTcX64PlainSccCert_code_eq_tc
+  let _ := @lkSfIndX64Cert_code_eq
+  let _ := @lkSfAdX64Cert_code_eq
+  let _ := @lkSfSyncX64PlainCert_code_eq
+  let _ := @lkSfSyncX64PlainCert_sub
+  let _ := @lkSfModeVX64Cert_code_eq
+  let _ := @lkSfModeVX64Cert_sub
   let _ := @lkSfX64AllCode_eq
-  let _ := @lkSfX64AllCode_noBareRel
+  let _ := @lkSfRtX64_len
+  let _ := @lkSfAccX64_len
+  let _ := @lkSfTcX64_len
+  let _ := @lkSfTcX64Plain_len
+  let _ := @lkSfIndX64_len
+  let _ := @lkSfAdX64_len
+  let _ := @lkSfSyncX64Plain_len
+  let _ := @lkSfModeVX64_len
+  let _ := @lkSfRtX64_bound_le
+  let _ := @lkSfAccX64Plain_bound_le
+  let _ := @lkSfTcX64Plain_bound_le
+  let _ := @lkSfSyncX64Plain_bound_le
+  let _ := @lkSfModeVX64_bound_le
+  let _ := @lkSfAccX64_bound_le
+  let _ := @lkSfTcX64_bound_le
+  let _ := @lkSfIndX64_bound_le
+  let _ := @lkSfAdX64_bound_le
+  let _ := @lkSfCoreVmX64_bound_le_indMv
+  let _ := @lkSfModeVX64_bound_le_ind1b
   let _ := @lkSfAccX64_ext_bounds_sound
+  let _ := @lkSfTcX64Plain_ext_bounds_sound
+  let _ := @lkSfSyncX64Plain_ext_bounds_sound
+  let _ := @lkSfModeVX64_ext_bounds_sound
   let _ := @lkSfTcX64_ext_bounds_sound
   let _ := @lkSfIndX64_ext_bounds_sound
   let _ := @lkSfAdX64_ext_bounds_sound
   let _ := @lkSfIndX64_fnAddr_bounds_sound
   let _ := @lkSfAdX64_fnAddr_bounds_sound
   let _ := @lkSfRtX64_all_fnSpecGen
+  let _ := @lkSfAccX64Plain_all_fnSpecGen
+  let _ := @lkSfTcX64Plain_all_fnSpec
+  let _ := @lkSfSyncX64Plain_all_fnSpecGen
+  let _ := @lkSfModeVX64_all_fnSpecGen
   let _ := @lkSfAccX64_all_fnSpecGen
   let _ := @lkSfTcX64_all_fnSpec
   let _ := @lkSfIndX64_all_fnSpecGen
   let _ := @lkSfAdX64_all_fnSpecGen
   let _ := @lkSfRtX64_checkCompileGenResult
   let _ := @lkSfAccX64_checkCompileGenResult
+  let _ := @lkSfAccX64Plain_checkCompileGenResult
   let _ := @lkSfIndX64_checkCompileGenResult
   let _ := @lkSfAdX64_checkCompileGenResult
+  let _ := @lkSfSyncX64Plain_checkCompileGenResult
+  let _ := @lkSfModeVX64_checkCompileGenResult
+  let _ := @lkSfRtX64AllCode_noBareRel
+  let _ := @lkSfAccX64AllCode_noBareRel
+  let _ := @lkSfTcX64AllCode_noBareRel
+  let _ := @lkSfIndX64AllCode_noBareRel
+  let _ := @lkSfAdX64AllCode_noBareRel
+  let _ := @lkSfX64AllCode_noBareRel
+  let _ := @lkSf_csMv_of_singleton
+  let _ := @lkSf_cs1b_of_bot
+  let _ := @lkSf_cs1b_of_singleton
+  let _ := @lkSf_cs3a_of_indCbs
+  let _ := @lkSf_cs3b_of_adCbs
+  let _ := @lkSf_codeSpecOk_plain
+  let _ := @lkSf_codeSpecOk_modeV
+  let _ := @lkSfX64_codeSpecOk_plain
+  let _ := @lkSfX64_codeSpecOk_modeV
+  let _ := @lkSfX64CompiledDag
+  let _ := @lkSfX64RealizationRoAt
+  let _ := @lkSfX64RealizationRoAt_plain
+  let _ := @lkSfX64RealizationRoAt_modeV
+  let _ := @lkSfX64_byteSemRoRel_sound.{0}
   let _ := @lkSfObj1X64_elf_sound
   let _ := @lkSfObj2X64_elf_sound
   let _ := @lkSfObj3X64_elf_sound
   trivial
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [ ``lkSfX64Test_std3_bundle
+  , ``lkSfCoreVmX64_bound_le_indMv
+  , ``lkSfModeVX64_bound_le_ind1b
+  , ``lkSfIndX64_fnAddr_bounds_sound
+  , ``lkSfAdX64_fnAddr_bounds_sound
+  , ``lkSf_csMv_of_singleton
+  , ``lkSf_cs1b_of_bot
+  , ``lkSf_cs1b_of_singleton
+  , ``lkSf_cs3a_of_indCbs
+  , ``lkSf_cs3b_of_adCbs
+  , ``lkSf_codeSpecOk_plain
+  , ``lkSf_codeSpecOk_modeV
+  ]
 
 #assert_std3 lkSfX64Test_std3_bundle
 

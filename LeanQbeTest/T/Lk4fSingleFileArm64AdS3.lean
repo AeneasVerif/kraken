@@ -7,9 +7,10 @@ module
 public import LeanQbeTest.T.Lk4fSingleFileArm64AdPlan
 import LeanQbe.T.Examples.LeanKernel.FullKernelElf
 meta import LeanQbeTest.T.Lk3cFullKernelMeta
+meta import LeanQbeTest.T.Lk4fSingleFileSccElab
 meta import LeanQbeTest.T.Lk4fSingleFileArm64AdPlan
 
-/-! Arm64 SingleFile Layer 3a (`Ind`) + Layer 3b (`Ad`) kernel-check shard `3/4`. -/
+/-! Arm64 SingleFile Layer 3a (`Ind`) + Layer 3b (`Ad`) + `ModeV` shard `3/4`. -/
 
 set_option autoImplicit false
 
@@ -17,6 +18,7 @@ namespace LeanQbeTest.T.Lk4fSingleFileArm64AdS3
 
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk4fSingleFileArm64AdPlan
+open LeanQbeTest.T.Lk4fSingleFileSccElab
 open LeanQbeTest.T.Lk3cFullKernelMeta
 
 public section
@@ -30,6 +32,8 @@ run_cmd do
   let adIdxs := (List.range nAd).filter (fun i => lkSfAdArm64ShardOfIdx i == 3)
   emitDirectShard `LeanQbeTest.T.Lk4fSingleFileArm64AdPlan "lkSfAdArm64"
     ``lkSfAdArm64Ctx ``lkSfAdArm64Isa 0 adIdxs
+  emitDirectSubShard `LeanQbeTest.T.Lk4fSingleFileArm64AdPlan "lkSfAdArm64" "lkSfModeVArm64"
+    ``lkSfModeVArm64Ctx ``lkSfAdArm64Isa 0 lkSfModeVArm64SrcIdxs
 
 end
 

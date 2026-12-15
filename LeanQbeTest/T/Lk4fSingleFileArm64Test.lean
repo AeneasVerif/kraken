@@ -36,6 +36,7 @@ namespace LeanQbeTest.T.Lk4fSingleFileArm64Test
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
+open LeanQbeTest.T.Lk4fSingleFileCommon
 open LeanQbeTest.T.Lk4fSingleFileArm64RtCert
 open LeanQbeTest.T.Lk4fSingleFileArm64TcFlat
 open LeanQbeTest.T.Lk4fSingleFileArm64AdCert
@@ -110,87 +111,118 @@ private def resolveLld : IO String := do
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
     for sym in lkSfPublicSyms do
-      if !hasSubstr nmOut s!" T {sym}" then
+      if !lines.any (fun l => l.trimAscii.toString.endsWith s!" T {sym}") then
         throw (IO.userError s!"missing exported SingleFile symbol {sym}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
-#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``lkSfRtArm64MatMod_eq
-  , ``lkSfAccArm64MatMod_eq
-  , ``lkSfTcArm64BudgetMod_fns_scc_eq
-  , ``lkSfIndArm64MatMod_eq
-  , ``lkSfAdArm64MatMod_eq
-  , ``lkSfRtArm64Cert_code_eq
-  , ``lkSfAccArm64Cert_code_eq
-  , ``lkSfTcArm64SccCert_code_eq
-  , ``lkSfIndArm64Cert_code_eq
-  , ``lkSfAdArm64Cert_code_eq
-  , ``lkSfRtArm64_len
-  , ``lkSfAccArm64_len
-  , ``lkSfTcArm64_len
-  , ``lkSfIndArm64_len
-  , ``lkSfAdArm64_len
-  , ``lkSfRtArm64_bound_le
-  , ``lkSfAccArm64_bound_le
-  , ``lkSfTcArm64_bound_le
-  , ``lkSfIndArm64_bound_le
-  , ``lkSfAdArm64_bound_le
-  , ``lkSfAccArm64_ext_bounds_sound
-  , ``lkSfTcArm64_ext_bounds_sound
-  , ``lkSfIndArm64_ext_bounds_sound
-  , ``lkSfAdArm64_ext_bounds_sound
-  , ``lkSfIndArm64_fnAddr_bounds_sound
-  , ``lkSfAdArm64_fnAddr_bounds_sound
-  , ``lkSfRtArm64_all_fnSpecGen
-  , ``lkSfAccArm64_all_fnSpecGen
-  , ``lkSfTcArm64_all_fnSpec
-  , ``lkSfIndArm64_all_fnSpecGen
-  , ``lkSfAdArm64_all_fnSpecGen
-  , ``lkSfRtArm64_checkCompileGenResult
-  , ``lkSfAccArm64_checkCompileGenResult
-  , ``lkSfIndArm64_checkCompileGenResult
-  , ``lkSfAdArm64_checkCompileGenResult
-  , ``lkSfRtArm64AllCode_noLit
-  , ``lkSfAccArm64AllCode_noLit
-  , ``lkSfTcArm64AllCode_noLit
-  , ``lkSfIndArm64AllCode_noLit
-  , ``lkSfAdArm64AllCode_noLit
-  , ``lkSfArm64AllCode_noLit
-  , ``lkSfArm64AllCode_eq
-  , ``lkSfArm64CompiledDag
-  , ``lkSfArm64RealizationRoAt
-  , ``lkSfArm64_byteSemRoRel_sound
-  , ``lkSfObj1Arm64_elf_sound
-  , ``lkSfObj2Arm64_elf_sound
-  , ``lkSfObj3Arm64_elf_sound
-  ]
-
-private theorem lkSfArm64_std3_bundle : True := by
-  let _ := @lkSfArm64_byteSemRoRel_sound.{0}
-  let _ := @lkSfArm64RealizationRoAt
-  let _ := @lkSfArm64CompiledDag
-  let _ := @lkSfArm64AllCode_eq
-  let _ := @lkSfArm64AllCode_noLit
+theorem lkSfArm64_std3_bundle : True := by
+  let _ := @lkSfRtArm64MatMod_eq
+  let _ := @lkSfAccArm64MatMod_eq
+  let _ := @lkSfAccArm64PlainMatMod_eq
+  let _ := @lkSfTcArm64BudgetMod_fns_scc_eq
+  let _ := @lkSfTcArm64PlainBudgetMod_fns_scc_eq
+  let _ := @lkSfIndArm64MatMod_eq
+  let _ := @lkSfAdArm64MatMod_eq
+  let _ := @lkSfSyncArm64PlainMatMod_eq
+  let _ := @lkSfModeVArm64MatMod_eq
+  let _ := @lkSfRtArm64Cert_code_eq
+  let _ := @lkSfAccArm64Cert_code_eq
+  let _ := @lkSfAccArm64PlainCert_code_eq
+  let _ := @lkSfAccArm64PlainCert_code_eq_acc
+  let _ := @lkSfTcArm64SccCert_code_eq
+  let _ := @lkSfTcArm64PlainSccCert_code_eq
+  let _ := @lkSfTcArm64PlainSccCert_code_eq_tc
+  let _ := @lkSfIndArm64Cert_code_eq
+  let _ := @lkSfAdArm64Cert_code_eq
+  let _ := @lkSfSyncArm64PlainCert_code_eq
+  let _ := @lkSfSyncArm64PlainCert_sub
+  let _ := @lkSfModeVArm64Cert_code_eq
+  let _ := @lkSfModeVArm64Cert_sub
+  let _ := @lkSfRtArm64_len
+  let _ := @lkSfAccArm64_len
+  let _ := @lkSfTcArm64_len
+  let _ := @lkSfTcArm64Plain_len
+  let _ := @lkSfIndArm64_len
+  let _ := @lkSfAdArm64_len
+  let _ := @lkSfSyncArm64Plain_len
+  let _ := @lkSfModeVArm64_len
+  let _ := @lkSfRtArm64_bound_le
+  let _ := @lkSfAccArm64Plain_bound_le
+  let _ := @lkSfTcArm64Plain_bound_le
+  let _ := @lkSfSyncArm64Plain_bound_le
+  let _ := @lkSfModeVArm64_bound_le
+  let _ := @lkSfAccArm64_bound_le
+  let _ := @lkSfTcArm64_bound_le
+  let _ := @lkSfIndArm64_bound_le
+  let _ := @lkSfAdArm64_bound_le
+  let _ := @lkSfCoreVmArm64_bound_le_indMv
+  let _ := @lkSfModeVArm64_bound_le_ind1b
   let _ := @lkSfAccArm64_ext_bounds_sound
+  let _ := @lkSfTcArm64Plain_ext_bounds_sound
+  let _ := @lkSfSyncArm64Plain_ext_bounds_sound
+  let _ := @lkSfModeVArm64_ext_bounds_sound
   let _ := @lkSfTcArm64_ext_bounds_sound
   let _ := @lkSfIndArm64_ext_bounds_sound
   let _ := @lkSfAdArm64_ext_bounds_sound
   let _ := @lkSfIndArm64_fnAddr_bounds_sound
   let _ := @lkSfAdArm64_fnAddr_bounds_sound
   let _ := @lkSfRtArm64_all_fnSpecGen
+  let _ := @lkSfAccArm64Plain_all_fnSpecGen
+  let _ := @lkSfTcArm64Plain_all_fnSpec
+  let _ := @lkSfSyncArm64Plain_all_fnSpecGen
+  let _ := @lkSfModeVArm64_all_fnSpecGen
   let _ := @lkSfAccArm64_all_fnSpecGen
   let _ := @lkSfTcArm64_all_fnSpec
   let _ := @lkSfIndArm64_all_fnSpecGen
   let _ := @lkSfAdArm64_all_fnSpecGen
   let _ := @lkSfRtArm64_checkCompileGenResult
   let _ := @lkSfAccArm64_checkCompileGenResult
+  let _ := @lkSfAccArm64Plain_checkCompileGenResult
   let _ := @lkSfIndArm64_checkCompileGenResult
   let _ := @lkSfAdArm64_checkCompileGenResult
+  let _ := @lkSfSyncArm64Plain_checkCompileGenResult
+  let _ := @lkSfModeVArm64_checkCompileGenResult
+  let _ := @lkSfRtArm64AllCode_noLit
+  let _ := @lkSfAccArm64AllCode_noLit
+  let _ := @lkSfTcArm64AllCode_noLit
+  let _ := @lkSfIndArm64AllCode_noLit
+  let _ := @lkSfAdArm64AllCode_noLit
+  let _ := @lkSfArm64AllCode_noLit
+  let _ := @lkSfArm64AllCode_eq
+  let _ := @lkSf_csMv_of_singleton
+  let _ := @lkSf_cs1b_of_bot
+  let _ := @lkSf_cs1b_of_singleton
+  let _ := @lkSf_cs3a_of_indCbs
+  let _ := @lkSf_cs3b_of_adCbs
+  let _ := @lkSf_codeSpecOk_plain
+  let _ := @lkSf_codeSpecOk_modeV
+  let _ := @lkSfArm64_codeSpecOk_plain
+  let _ := @lkSfArm64_codeSpecOk_modeV
+  let _ := @lkSfArm64CompiledDag
+  let _ := @lkSfArm64RealizationRoAt
+  let _ := @lkSfArm64RealizationRoAt_plain
+  let _ := @lkSfArm64RealizationRoAt_modeV
+  let _ := @lkSfArm64_byteSemRoRel_sound.{0}
   let _ := @lkSfObj1Arm64_elf_sound
   let _ := @lkSfObj2Arm64_elf_sound
   let _ := @lkSfObj3Arm64_elf_sound
   trivial
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [ ``lkSfArm64_std3_bundle
+  , ``lkSfCoreVmArm64_bound_le_indMv
+  , ``lkSfModeVArm64_bound_le_ind1b
+  , ``lkSfIndArm64_fnAddr_bounds_sound
+  , ``lkSfAdArm64_fnAddr_bounds_sound
+  , ``lkSf_csMv_of_singleton
+  , ``lkSf_cs1b_of_bot
+  , ``lkSf_cs1b_of_singleton
+  , ``lkSf_cs3a_of_indCbs
+  , ``lkSf_cs3b_of_adCbs
+  , ``lkSf_codeSpecOk_plain
+  , ``lkSf_codeSpecOk_modeV
+  ]
 
 #assert_std3 lkSfArm64_std3_bundle
 

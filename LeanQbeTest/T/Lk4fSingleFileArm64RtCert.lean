@@ -16,15 +16,17 @@ public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
 meta import Lean
 meta import LeanQbeTest.T.Lk3cFullKernelMeta
 meta import LeanQbeTest.T.Lk3cFullKernelAssemble
+meta import LeanQbeTest.T.Lk4fSingleFileSccElab
 meta import LeanQbeTest.T.Lk4fSingleFileArm64RtPlan
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arm64 SingleFile Layer 1 (`Rt`) + Layer 1b (`Acc`) Assembled Certificates
+# Arm64 SingleFile Layer 1 (`Rt`) + Layer 1b (`Acc` & `AccPlain`) Assembled Certificates
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: assembles
-`lkSfRtArm64Cert` (`2048` B) on `lkSfRtLiveSwarMod` and `lkSfAccArm64Cert` (`4096` B) on
-`lkSfAccHookMod`, proves `checkCompileGenResult`, and proves chunked `noLitAddrProgRo`.
+`lkSfRtArm64Cert` (`1280` B), `lkSfAccArm64Cert` (`8704` B, `indBudget := 8192`), and
+`lkSfAccArm64PlainCert` (`1536` B, `indBudget := 0`, sharing the EXACT SAME `lkSfAccArm64AllCode`),
+proving `checkCompileGenResult`, `lkSfCoreVmArm64_bound_le_indMv`, and chunked `noLitAddrProgRo`.
 -/
 
 set_option autoImplicit false
@@ -36,6 +38,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk4fSingleFileArm64RtPlan
 open LeanQbeTest.T.Lk4fSingleFileArm64RtFlat
+open LeanQbeTest.T.Lk4fSingleFileSccElab
 open LeanQbeTest.T.Lk3cFullKernelMeta
 open LeanQbeTest.T.Lk3cFullKernelAssemble
 
@@ -49,11 +52,15 @@ run_cmd do
   emitDirectAssembleWithFlat `LeanQbeTest.T.Lk4fSingleFileArm64RtPlan "lkSfRtArm64" rtShard
     ``lkSfRtArm64Targ ``lkSfRtArm64Ctx ``lkSfRtArm64Isa ``lkSfRtArm64Ext0
     ``lkSfRtLiveSwarMod ``lkSfRtLiveSwar_fns_wf ``lkSfRtArm64AllFlat_eq
-    0 2048 lkSfRtArm64PlanGroups
+    0 1280 lkSfRtArm64PlanGroups
   emitDirectAssemble `LeanQbeTest.T.Lk4fSingleFileArm64RtPlan "lkSfAccArm64"
     (fun _ => `LeanQbeTest.T.Lk4fSingleFileArm64RtS0)
     ``lkSfRtArm64Targ ``lkSfAccArm64Ctx ``lkSfRtArm64Isa ``lkSfAccArm64Ext0
-    ``lkSfAccHookMod ``lkSfAccHook_fns_wf 0 4096 lkSfAccArm64PlanGroups
+    ``lkSfAccHookMod ``lkSfAccHook_fns_wf 0 8704 lkSfAccArm64PlanGroups
+  emitDirectSubAssemble `LeanQbeTest.T.Lk4fSingleFileArm64RtPlan "lkSfAccArm64" "lkSfAccArm64Plain"
+    `LeanQbeTest.T.Lk4fSingleFileArm64RtS0
+    ``lkSfRtArm64Targ ``lkSfAccArm64PlainCtx ``lkSfRtArm64Isa ``lkSfAccArm64Ext0
+    ``lkSfAccHookMod ``lkSfAccHook_fns_wf 0 1536 lkSfAccArm64PlainSrcIdxs
 
 @[expose] def lkSfRtArm64NamesBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfRtArm64AllBnds.map Prod.fst)
@@ -61,8 +68,8 @@ run_cmd do
 theorem lkSfRtArm64_checkCompileGenResult :
     checkCompileGenResult armTarget.frame.label armLayout.progSmall
       (.ok (lkSfRtArm64AllCode, lkSfRtArm64AllBnds))
-      (lkSfRtArm64AllBnds.map Prod.fst) [] [] 2048 = true :=
-  checkCompileGenResult_of_parts _ _ _ _ 2048
+      (lkSfRtArm64AllBnds.map Prod.fst) [] [] 1280 = true :=
+  checkCompileGenResult_of_parts _ _ _ _ 1280
     (by t_kernel_rfl)
     (stringsNodup_of_left_inv (fun s => lkSfRtArm64NamesBst.lookup s) _ (by t_kernel_rfl))
     (by t_kernel_rfl)
@@ -71,9 +78,34 @@ theorem lkSfRtArm64_checkCompileGenResult :
 theorem lkSfAccArm64_checkCompileGenResult :
     checkCompileGenResult armTarget.frame.label armLayout.progSmall
       (.ok (lkSfAccArm64AllCode, lkSfAccArm64AllBnds))
-      (lkSfAccArm64AllBnds.map Prod.fst) [] [] 4096 = true :=
-  checkCompileGenResult_of_parts _ _ _ _ 4096
+      (lkSfAccArm64AllBnds.map Prod.fst) [] [] 8704 = true :=
+  checkCompileGenResult_of_parts _ _ _ _ 8704
     (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) lkSfAccArm64All_bnds_all_true
+
+theorem lkSfAccArm64Plain_checkCompileGenResult :
+    checkCompileGenResult armTarget.frame.label armLayout.progSmall
+      (.ok (lkSfAccArm64PlainAllCode, lkSfAccArm64PlainAllBnds))
+      (lkSfAccArm64PlainAllBnds.map Prod.fst) [] [] 1536 = true :=
+  checkCompileGenResult_of_parts _ _ _ _ 1536
+    (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) lkSfAccArm64PlainAll_bnds_all_true
+
+theorem lkSfAccArm64PlainCert_code_eq_acc :
+    lkSfAccArm64PlainCert.code = lkSfAccArm64Cert.code := by
+  rw [lkSfAccArm64PlainCert_code_eq, lkSfAccArm64Cert_code_eq]
+  rfl
+
+private theorem lkSfRtArm64Cert_bound_eq (nm : Sym) :
+    lkSfRtArm64Cert.bound nm = (lookupFnBound lkSfRtArm64AllBnds nm).getD 0 := by
+  change (lookupFnBound (lkSfRtArm64AllBnds ++ []) nm).getD 0 = _
+  rw [List.append_nil]
+
+theorem lkSfCoreVmArm64_bound_le_indMv :
+    lkSfRtArm64Cert.bound "lk_sf_corevm_exec_cb" ≤ 1024 := by
+  have hle : ∀ (bs : List (Sym × Nat)) (nm : Sym) (k : Nat),
+      Nat.ble ((lookupFnBound bs nm).getD 0) k = true → (lookupFnBound bs nm).getD 0 ≤ k :=
+    fun _ _ _ h => Nat.le_of_ble_eq_true h
+  rw [lkSfRtArm64Cert_bound_eq]
+  exact hle lkSfRtArm64AllBnds "lk_sf_corevm_exec_cb" 1024 (by t_kernel_rfl)
 
 private theorem noLitAddrProgRo_nil :
     Arm64.Native.noLitAddrProgRo ([] : _root_.Program) = true := rfl

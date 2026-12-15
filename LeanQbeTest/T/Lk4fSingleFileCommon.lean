@@ -21,6 +21,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 
 /-!
@@ -29,11 +30,14 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 100% architecture-free (`0` `Amd64` / `0` `Arm64` / `0` `Kraken.{X64,AArch64}` imports, `<= std3`,
 `0` `sorry`, `0` custom axioms) shared layer for `Lk4fSingleFile{X64,Arm64}*`:
 1. SingleFile 3-object ELF64 `ET_REL` descriptors (`lkSfObj1Spec`, `lkSfObj1SwarSpec`,
-   `lkSfObj2Spec`, `lkSfObj3Spec`) bundling the 5-stage zero-`UpstreamEnv` DAG.
-2. `targetNoPostPair` & `ro.mem = ∅` & identity-`legalSig` `Target.FnSpecGen` bridges.
-3. Arch-free 5-stage `RealizationRoAt` builder (`lkSf_realize5Stage_roAt`) composing all 5
-   certified stages (`L1` -> `L1b` -> `L2` Tarjan SCC -> `L3a` -> `L3b`) on the SAME assembled
-   `RoCodeImage` host family (`x64RoHostOfBuild` / `arm64RoHostOfBuild`) onto REAL
+   `lkSfObj2Spec`, `lkSfObj3Spec`) and Pass-1 sub-modules (`lkSfSyncMod`, `lkSfModeVMod`).
+2. `targetNoPostPair`, `ro.mem = ∅`, infix-split, prefix/suffix `DirectCertGen` split, and
+   constructive singleton/union `CodeSpecOk` discharge lemmas (`lkSf_codeSpecOk_plain`,
+   `lkSf_codeSpecOk_modeV`, `0` extra assumptions!).
+3. Arch-free 2-pass non-reentrant dual-budget 5-stage `RealizationRoAt` builder
+   (`lkSf_realize5Stage_roAt`) composing Pass 1 (`Plain`, `hooks == NULL`: `L1` -> `L1bPlain` ->
+   `L2Plain` -> `SyncPlain` -> `ModeV` -> `hMv ≤ 8192`) and Pass 2 (`Mode-V`: `L1` -> `L1b` ->
+   `L2` -> `L3a` -> `L3b`) on the SAME assembled `RoCodeImage` host family onto REAL
    `Amd64.Native.byteSemRoRel` and `Arm64.Native.byteSemRoRel`!
 4. Pure-Lean `LKSF` (`ins[0]`) and separate caller-owned `LKMV` (`ins[1]`) byte-stream witnesses
    and negative soundness attacks for live native host x86-64 ELF64 execution.
@@ -50,7 +54,12 @@ open LeanQbe.T.AsmV2
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Cert
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
+open LeanQbe.T.Examples.LeanKernel.Env.AddDecl
+open LeanQbe.T.Examples.LeanKernel.Env.Inductive
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
 
@@ -104,6 +113,95 @@ public section
 @[expose] def mkSfExtBoundsBy (lt : LegalTarget) (exts : List Extern) (boundOf : Sym → Nat) :
     List (SigEntry × Nat) :=
   exts.map fun e => ((e.name, lt.legalSig e.as, lt.legalSig e.rs), boundOf e.name)
+
+/-- Exact external callees of `lkSfSyncMod` (`[lk_sf_sync_ctx_env]`, Pass 1 Plain). -/
+@[expose] def lkSfSyncExterns : List Extern :=
+  by_elab
+    return mkSfExternListExpr
+      (collectUsedExterns [lk_sf_sync_ctx_env]
+        (lkSfRtCoreEnv_fns ++ lkSfAccHook_fns ++ lkSfTcEngine_fns))
+
+/-- 1-function Pass-1 Plain sub-module (`lk_sf_sync_ctx_env`, index `3` of `lkSfIndLayer_fns`). -/
+@[expose] def lkSfSyncMod : LeanQbe.T.Module :=
+  { fns := [lk_sf_sync_ctx_env], externs := lkSfSyncExterns, exits := [] }
+
+theorem lkSfSync_fns_wf : ∀ f ∈ lkSfSyncMod.fns, f.Wf := by
+  intro f hf
+  simp only [lkSfSyncMod, List.mem_cons, List.not_mem_nil, or_false] at hf
+  subst hf
+  exact lk_sf_sync_ctx_env_wf
+
+theorem lk_sf_sync_ctx_env_mem_syncMod : lk_sf_sync_ctx_env ∈ lkSfSyncMod.fns :=
+  List.mem_cons_self
+
+/-- Exact external callees of `lkSfModeVMod` (`lkSfModeVSrc_fns`, Pass 1 Plain + `SyncPlain`). -/
+@[expose] def lkSfModeVExterns : List Extern :=
+  by_elab
+    return mkSfExternListExpr
+      (collectUsedExterns lkSfModeVSrc_fns
+        (lkSfRtCoreEnv_fns ++ lkSfAccHook_fns ++ lkSfTcEngine_fns ++ [lk_sf_sync_ctx_env]))
+
+/-- 7-function Pass-1 Mode-V callback sub-module (`lkSfModeVSrc_fns`, contiguous indices `33..39`
+of `lkSfAdLayer_fns`, non-reentrant `hooks == NULL` on Layer 2 + `callInd` to
+`lk_sf_corevm_exec_cb` under `indBudget := 1024`). -/
+@[expose] def lkSfModeVMod : LeanQbe.T.Module :=
+  { fns := lkSfModeVSrc_fns, externs := lkSfModeVExterns, exits := [] }
+
+theorem lkSfModeV_fns_wf : ∀ f ∈ lkSfModeVMod.fns, f.Wf :=
+  lkSfModeVSrc_fns_wf
+
+theorem lk_sf_mode_v_cb_mem_modeVMod : lk_sf_mode_v_cb ∈ lkSfModeVMod.fns := by
+  dsimp only [lkSfModeVMod, lkSfModeVSrc_fns]
+  repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+/-- The 6 `LkIndTcOps` callback functions defined in `lkSfIndHelperSrc_fns` (Layer 3a prefix). -/
+@[expose] def lkSfIndCbFns : List Fn :=
+  [ lk_sf_ind_whnf, lk_sf_ind_infer, lk_sf_ind_check
+  , lk_sf_ind_ensure_sort, lk_sf_ind_ensure_type, lk_sf_ind_is_def_eq ]
+
+theorem lkSfIndCbFns_sub_helpers : ∀ f ∈ lkSfIndCbFns, f ∈ lkSfIndHelperSrc_fns := by
+  intro f hf
+  simp only [lkSfIndCbFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (dsimp only [lkSfIndHelperSrc_fns]
+     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+
+theorem lk_sf_ad_add_inductive_mem_indLayer :
+    lk_sf_ad_add_inductive ∈ lkSfIndLayerMod.fns := by
+  dsimp only [lkSfIndLayerMod, lkSfIndLayer_fns]
+  refine List.mem_append_right _ ?_
+  dsimp only [lkSfAddIndSrc_fns]
+  exact List.mem_cons_of_mem _ List.mem_cons_self
+
+theorem lk_sf_corevm_exec_cb_mem_rtLive :
+    lk_sf_corevm_exec_cb ∈ lkSfRtLiveMod.fns := by
+  dsimp only [lkSfRtLiveMod, lkSfRtLive_fns]
+  refine List.mem_filter.mpr ⟨?_, ?_⟩
+  · dsimp only [lkSfRtCoreEnv_fns]
+    refine List.mem_append_right _ ?_
+    dsimp only [lkSfDecodeLayer1_fns]
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ ?_)))
+    dsimp only [lkSfGateSrc_fns]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+  · change lkSfRtLiveNames.contains "lk_sf_corevm_exec_cb" = true
+    t_kernel_rfl
+
+theorem lk_sf_corevm_exec_cb_mem_rtLiveSwar :
+    lk_sf_corevm_exec_cb ∈ lkSfRtLiveSwarMod.fns := by
+  dsimp only [lkSfRtLiveSwarMod, lkSfRtLiveSwar_fns]
+  refine List.mem_cons_of_mem _ (List.mem_map.mpr ⟨lk_sf_corevm_exec_cb, ?_, ?_⟩)
+  · exact lk_sf_corevm_exec_cb_mem_rtLive
+  · rfl
+
+theorem lkSfAccHookMod_fns_nodup : (lkSfAccHookMod.fns.map Fn.name).Nodup :=
+  listNodup_nodup (by t_kernel_rfl : listNodup (lkSfAccHookMod.fns.map Fn.name) = true)
+
+theorem lkSfSyncMod_fns_nodup : (lkSfSyncMod.fns.map Fn.name).Nodup :=
+  List.nodup_cons.mpr ⟨by simp, List.nodup_nil⟩
+
+theorem lkSfModeVMod_fns_nodup : (lkSfModeVMod.fns.map Fn.name).Nodup :=
+  listNodup_nodup (by t_kernel_rfl : listNodup (lkSfModeVMod.fns.map Fn.name) = true)
 
 /-! ## 2. `targetNoPostPair`, `ro.mem = ∅`, Infix & `legalEnv` Soundness Lemmas (`<= std3`) -/
 
@@ -287,25 +385,530 @@ theorem findFn_of_sig_mem {fns : List Fn} {e : SigEntry}
   cases hsig
   exact ⟨f, hf, rfl, rfl, rfl⟩
 
-/-! ## 3. Master Arch-Free 5-Stage `RealizationRoAt` Lifter (`lkSf_realize5Stage_roAt`) -/
+theorem list_isInfixAt_of_split {α : Type _} {xs ys zs pre suf : List α} {k : Nat}
+    (hsplit : ys = pre ++ xs ++ suf) (hinf : ys.IsInfixAt zs k) :
+    xs.IsInfixAt zs (k + pre.length) := by
+  rcases hinf with ⟨rest, hrest⟩
+  refine ⟨suf ++ rest, ?_⟩
+  rw [← List.drop_drop, ← hrest, hsplit]
+  simp only [List.append_assoc, List.drop_left]
 
-/-- Pure semantic WP plug-in bundle for the 5-stage `SingleFile` kernel (`<= std3`):
-carries ONLY the architecture-independent IR WP obligations (`ModuleOkRoInd` on L1/L1b/L3a/L3b,
-L2 semantic refinement, `CodeSpec.Conforms`, and exported-body closure). ALL compilation, stack
-bound (`≤ 32768 = maxNativeStack`), relocation, ELF64, infix, and `RoHostBuildOk` obligations
-are discharged unconditionally by `Lk4fSingleFile{X64,Arm64}Emit`! -/
-structure LkSf5StageWpHyp (L1Mod L2Mod : Module) (Γ : RoState → Env)
-    (Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv) (semL2 : Env → Env) : Prop where
+/-! ## 2b. Constructive `CodeSpecEnv` & `DirectCertGen` Split Lifters (`<= std3`) -/
+
+/-- Empty indirect-call code-spec (`⊥`, Plain mode: no indirect call can fire). -/
+@[expose] def lkSfBotCodeSpec : CodeSpecEnv :=
+  fun _ _ _ _ _ _ _ => False
+
+/-- Singleton code-spec binding `ro.codeAddr sym` at exact signature `(as0, bs0)` to `S`. -/
+@[expose] def lkSfSingletonCodeSpec (ro : RoState) (sym : Sym) (as0 bs0 : List Ty)
+    (S : Spec as0 bs0) : CodeSpecEnv :=
+  fun p as bs xs m Q X =>
+    ∃ (ha : as = as0) (hb : bs = bs0),
+      ro.codeAddr sym = some p ∧ S (ha ▸ xs) m (hb ▸ Q) X
+
+/-- Union of two indirect-call code-spec environments. -/
+@[expose] def lkSfUnionCodeSpec (Ψ₁ Ψ₂ : CodeSpecEnv) : CodeSpecEnv :=
+  fun p as bs xs m Q X => Ψ₁ p as bs xs m Q X ∨ Ψ₂ p as bs xs m Q X
+
+/-- Code-spec binding `ro.codeAddr f.name` for every `f ∈ fns` to `Γ f.name f.as f.rs`. -/
+@[expose] def lkSfFnsCodeSpec (ro : RoState) (Γ : Env) (fns : List Fn) : CodeSpecEnv :=
+  fun p as bs xs m Q X =>
+    ∃ f ∈ fns, ∃ (ha : as = f.as) (hb : bs = f.rs),
+      ro.codeAddr f.name = some p ∧ Γ f.name f.as f.rs (ha ▸ xs) m (hb ▸ Q) X
+
+/-- Canonical Mode-V JIT-exec singleton code-spec (`"lk_sf_corevm_exec_cb"`, `Γplain`). -/
+@[expose] def lkSfCoreVmCodeSpec (Γplain : RoState → Env) : RoState → CodeSpecEnv :=
+  fun ro => lkSfSingletonCodeSpec ro "lk_sf_corevm_exec_cb"
+    [i64, i64, i64, i64, i64, i64] [i32]
+    (Γplain ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32])
+
+/-- Canonical Layer-1b Mode-V callback singleton code-spec (`"lk_sf_mode_v_cb"`, `Γplain`). -/
+@[expose] def lkSfModeVCodeSpec (Γplain : RoState → Env) : RoState → CodeSpecEnv :=
+  fun ro => lkSfSingletonCodeSpec ro "lk_sf_mode_v_cb"
+    [i64, i64, i64, i64] [i64]
+    (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64])
+
+/-- Canonical Layer-3a indirect-call code-spec (all 6 `lk_sf_ind_*` callbacks under `Γ`). -/
+@[expose] def lkSfIndCodeSpec (Γ : RoState → Env) : RoState → CodeSpecEnv :=
+  fun ro => lkSfFnsCodeSpec ro (Γ ro) lkSfIndCbFns
+
+/-- Canonical Layer-3b indirect-call code-spec (4 `lk_sf_ad_*` + `lk_sf_ad_add_inductive` +
+`lk_sf_corevm_exec_cb` under `Γ`, plus `lk_sf_mode_v_cb` under `Γplain`). -/
+@[expose] def lkSfAdCodeSpec (Γplain Γ : RoState → Env) : RoState → CodeSpecEnv :=
+  fun ro =>
+    lkSfUnionCodeSpec
+      (lkSfFnsCodeSpec ro (Γ ro) lkSfAdCbSrc_fns)
+      (lkSfUnionCodeSpec
+        (lkSfSingletonCodeSpec ro "lk_sf_ad_add_inductive"
+          lk_sf_ad_add_inductive.as lk_sf_ad_add_inductive.rs
+          (Γ ro "lk_sf_ad_add_inductive"
+            lk_sf_ad_add_inductive.as lk_sf_ad_add_inductive.rs))
+        (lkSfUnionCodeSpec
+          (lkSfSingletonCodeSpec ro "lk_sf_corevm_exec_cb"
+            [i64, i64, i64, i64, i64, i64] [i32]
+            (Γ ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]))
+          (lkSfModeVCodeSpec Γplain ro)))
+
+/-- Unconditional `CodeSpecOk` for `⊥` (`lkSfBotCodeSpec`, Plain mode, `0` assumptions). -/
+theorem codeSpecOk_lkSfBot {T : Target} {h : T.mach.Host} {ro : RoState} {bound nX : Nat} :
+    T.CodeSpecOk h ro lkSfBotCodeSpec bound nX :=
+  fun _ _ _ _ _ _ _ hF => False.elim hF
+
+/-- Constructive `CodeSpecOk` for a singleton symbol contract from `CodeAddrOk` + `FnSpecRo`. -/
+theorem codeSpecOk_lkSfSingleton {T : Target} {h : T.mach.Host} {ro : RoState}
+    {sym : Sym} {as0 bs0 : List Ty} {S : Spec as0 bs0} {bound nX : Nat}
+    (hca : T.CodeAddrOk h ro) (hf : T.FnSpecRo h ro sym S bound nX) :
+    T.CodeSpecOk h ro (lkSfSingletonCodeSpec ro sym as0 bs0 S) bound nX := by
+  intro p as bs xs m Q X ⟨ha, hb, haddr, hS⟩ s ra R
+  subst ha; subst hb
+  have hpc : T.mach.ofBits p = T.mach.labelAddr h sym := by
+    rw [← hca sym p haddr, T.mach.ofBits_addrBits (T.mach.addrValid_labelAddr h sym)]
+  rw [hpc]
+  exact hf xs m Q X hS s ra R
+
+/-- Constructive `CodeSpecOk` for the union of two code-spec environments. -/
+theorem codeSpecOk_lkSfUnion {T : Target} {h : T.mach.Host} {ro : RoState}
+    {Ψ₁ Ψ₂ : CodeSpecEnv} {bound nX : Nat}
+    (h1 : T.CodeSpecOk h ro Ψ₁ bound nX) (h2 : T.CodeSpecOk h ro Ψ₂ bound nX) :
+    T.CodeSpecOk h ro (lkSfUnionCodeSpec Ψ₁ Ψ₂) bound nX := by
+  intro p as bs xs m Q X hsp s ra R
+  rcases hsp with hsp1 | hsp2
+  · exact h1 p as bs xs m Q X hsp1 s ra R
+  · exact h2 p as bs xs m Q X hsp2 s ra R
+
+/-- Constructive `CodeSpecOk` for a list of internal callback functions. -/
+theorem codeSpecOk_lkSfFns {T : Target} {h : T.mach.Host} {ro : RoState} {Γ : Env}
+    {fns : List Fn} {bound nX : Nat}
+    (hca : T.CodeAddrOk h ro)
+    (hfns : ∀ f ∈ fns, T.FnSpecRo h ro f.name (Γ f.name f.as f.rs) bound nX) :
+    T.CodeSpecOk h ro (lkSfFnsCodeSpec ro Γ fns) bound nX := by
+  intro p as bs xs m Q X ⟨f, hf, ha, hb, haddr, hΓ⟩ s ra R
+  subst ha; subst hb
+  have hpc : T.mach.ofBits p = T.mach.labelAddr h f.name := by
+    rw [← hca f.name p haddr, T.mach.ofBits_addrBits (T.mach.addrValid_labelAddr h f.name)]
+  rw [hpc]
+  exact hfns f hf xs m Q X hΓ s ra R
+
+/-- Mechanical discharge of `csMv` (`lkSfCoreVmCodeSpec Γplain`) from `hca` + `hCoreVm`. -/
+theorem lkSf_csMv_of_singleton {T : Target} {h : T.mach.Host} {ro : RoState}
+    {Γplain : RoState → Env} {indMv : Nat}
+    (hca : T.CodeAddrOk h ro)
+    (hCoreVm : T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+      (Γplain ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) indMv 0) :
+    T.CodeSpecOk h ro (lkSfCoreVmCodeSpec Γplain ro) indMv 0 :=
+  codeSpecOk_lkSfSingleton hca hCoreVm
+
+/-- Mechanical discharge of `cs1b` in Plain mode (`⊥`, `0` assumptions). -/
+theorem lkSf_cs1b_of_bot {T : Target} {h : T.mach.Host} {ro : RoState} {ind1b : Nat} :
+    T.CodeSpecOk h ro lkSfBotCodeSpec ind1b 0 :=
+  codeSpecOk_lkSfBot
+
+/-- Mechanical discharge of `cs1b` in Mode-V (`lkSfModeVCodeSpec Γplain`) from `hca` + `hMv`. -/
+theorem lkSf_cs1b_of_singleton {T : Target} {h : T.mach.Host} {ro : RoState}
+    {Γplain : RoState → Env} {ind1b : Nat}
+    (hca : T.CodeAddrOk h ro)
+    (hMv : T.FnSpecRo h ro "lk_sf_mode_v_cb"
+      (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind1b 0) :
+    T.CodeSpecOk h ro (lkSfModeVCodeSpec Γplain ro) ind1b 0 :=
+  codeSpecOk_lkSfSingleton hca hMv
+
+/-- Mechanical discharge of `cs3a` (`lkSfIndCodeSpec Γ`) from `hca` + `hIndCbs`. -/
+theorem lkSf_cs3a_of_indCbs {T : Target} {h : T.mach.Host} {ro : RoState}
+    {Γ : RoState → Env} {ind3a : Nat}
+    (hca : T.CodeAddrOk h ro)
+    (hIndCbs : ∀ f ∈ lkSfIndCbFns, T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) ind3a 0) :
+    T.CodeSpecOk h ro (lkSfIndCodeSpec Γ ro) ind3a 0 :=
+  codeSpecOk_lkSfFns hca hIndCbs
+
+/-- Mechanical discharge of `cs3b` (`lkSfAdCodeSpec Γplain Γ`) from `hca` + Layer-3b callbacks. -/
+theorem lkSf_cs3b_of_adCbs {T : Target} {h : T.mach.Host} {ro : RoState}
+    {Γplain Γ : RoState → Env} {ind3b : Nat}
+    (hca : T.CodeAddrOk h ro)
+    (hAdCbs : ∀ f ∈ lkSfAdCbSrc_fns, T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) ind3b 0)
+    (hAddInd : T.FnSpecRo h ro "lk_sf_ad_add_inductive"
+      (Γ ro "lk_sf_ad_add_inductive" lk_sf_ad_add_inductive.as lk_sf_ad_add_inductive.rs) ind3b 0)
+    (hCoreVm3b : T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+      (Γ ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) ind3b 0)
+    (hMv3b : T.FnSpecRo h ro "lk_sf_mode_v_cb"
+      (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind3b 0) :
+    T.CodeSpecOk h ro (lkSfAdCodeSpec Γplain Γ ro) ind3b 0 :=
+  codeSpecOk_lkSfUnion
+    (codeSpecOk_lkSfFns hca hAdCbs)
+    (codeSpecOk_lkSfUnion
+      (codeSpecOk_lkSfSingleton hca hAddInd)
+      (codeSpecOk_lkSfUnion
+        (codeSpecOk_lkSfSingleton hca hCoreVm3b)
+        (codeSpecOk_lkSfSingleton hca hMv3b)))
+
+private theorem sf_bound_mem_of_fn_mem {fs : List Fn} {bs : List (Sym × Nat)}
+    (hnames : bs.map Prod.fst = fs.map Fn.name) (hnd : (fs.map Fn.name).Nodup)
+    {f : Fn} (hf : f ∈ fs) : (f.name, (lookupFnBound bs f.name).getD 0) ∈ bs := by
+  induction fs generalizing bs with
+  | nil => cases hf
+  | cons g gs ih =>
+    cases bs with
+    | nil => cases hnames
+    | cons b bs' =>
+      simp only [List.map_cons, List.cons.injEq] at hnames
+      rcases hnames with ⟨hb1, htl⟩
+      rcases List.nodup_cons.mp hnd with ⟨hgn, hnd'⟩
+      rcases List.mem_cons.mp hf with rfl | hf'
+      · cases b; dsimp only at hb1; subst hb1; simp [lookupFnBound]
+      · have hne : (b.1 == f.name) = false :=
+          beq_false_of_ne (fun heq => hgn (hb1 ▸ heq ▸ List.mem_map_of_mem hf'))
+        simp only [lookupFnBound, List.find?_cons, hne]
+        exact List.mem_cons_of_mem _ (ih htl hnd' hf')
+
+private theorem sf_fn_eq_of_name_eq :
+    ∀ {fs : List Fn}, (fs.map Fn.name).Nodup →
+      ∀ {f f' : Fn}, f ∈ fs → f' ∈ fs → f.name = f'.name → f = f'
+  | [], _, _, _, hf, _, _ => nomatch hf
+  | g :: gs, hnd, f, f', hf, hf', hnm => by
+    rw [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp hf with rfl | hfR <;> rcases List.mem_cons.mp hf' with rfl | hf'R
+    · rfl
+    · exact absurd (hnm ▸ List.mem_map_of_mem hf'R) hnd.1
+    · exact absurd (hnm.symm ▸ List.mem_map_of_mem hfR) hnd.1
+    · exact sf_fn_eq_of_name_eq hnd.2 hfR hf'R hnm
+
+private theorem sf_compileDirect_bounds_names {ctx : CompileCtx} {I : Isa} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} :
+    ∀ {fs : List Fn} {hs : List I.Hints} {ext₀ : List (SigEntry × Nat)}
+      {code : List I.Directive} {bounds : List (Sym × Nat)},
+      compileModuleGenDirectAux ctx I raBytes ext₀ exits nX fs hs = .ok (code, bounds) →
+      bounds.map Prod.fst = fs.map Fn.name
+  | [], [], _, _, _, hcm => by dsimp only [compileModuleGenDirectAux] at hcm; cases hcm; rfl
+  | [], _ :: _, _, _, _, hcm | _ :: _, [], _, _, _, hcm => by
+      dsimp only [compileModuleGenDirectAux] at hcm; cases hcm
+  | f :: fs, h :: hs, ext₀, _, _, hcm => by
+      dsimp only [compileModuleGenDirectAux] at hcm
+      split at hcm; · cases hcm
+      split at hcm; · cases hcm
+      split at hcm
+      · cases hl : Rega.lowerFn I h f.ext f f.tables with
+        | error _ => simp [hl] at hcm
+        | ok c =>
+          cases hchk : checkAndBoundExtGen I raBytes exits nX ctx.indBudget ext₀ h f.ext f.tables
+            with
+          | none => simp [hl, hchk] at hcm
+          | some b =>
+            simp only [hl, hchk] at hcm
+            cases hrest : compileModuleGenDirectAux ctx I raBytes ((f.sig, b) :: ext₀) exits nX
+                fs hs with
+            | error _ => simp [hrest] at hcm
+            | ok res =>
+              rcases res with ⟨cs, bs⟩
+              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at hcm
+              rcases hcm with ⟨rfl, rfl⟩
+              simp only [List.map_cons, sf_compileDirect_bounds_names hrest]
+      · cases hcm
+
+theorem compileModuleGenDirectAux_append_split {ctx : CompileCtx} {I : Isa} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} :
+    ∀ {xs ys : List Fn} {hs : List I.Hints} {ext₀ : List (SigEntry × Nat)}
+      {code : List I.Directive} {bounds : List (Sym × Nat)},
+      compileModuleGenDirectAux ctx I raBytes ext₀ exits nX (xs ++ ys) hs = .ok (code, bounds) →
+      ∃ (hxs hys : List I.Hints) (cxs cys : List I.Directive)
+        (bxs bys : List (Sym × Nat)),
+        hs = hxs ++ hys ∧
+        code = cxs ++ cys ∧
+        bounds = bxs ++ bys ∧
+        compileModuleGenDirectAux ctx I raBytes ext₀ exits nX xs hxs = .ok (cxs, bxs) ∧
+        compileModuleGenDirectAux ctx I raBytes
+          ((xs.zipWith (fun f p => (f.sig, p.2)) bxs).reverse ++ ext₀) exits nX ys hys =
+            .ok (cys, bys)
+  | [], ys, hs, ext₀, code, bounds, hcm =>
+      ⟨[], hs, [], code, [], bounds, rfl, rfl, rfl, rfl, hcm⟩
+  | f :: xs', ys, [], _, _, _, hcm => by
+      dsimp only [List.cons_append, compileModuleGenDirectAux] at hcm; cases hcm
+  | f :: xs', ys, h :: hs', ext₀, code, bounds, hcm => by
+      dsimp only [List.cons_append, compileModuleGenDirectAux] at hcm
+      split at hcm; · cases hcm
+      rename_i hci
+      split at hcm; · cases hcm
+      rename_i htbl
+      cases htin : checkTablesIn f.tables ctx.tables with
+      | false => simp [htin] at hcm
+      | true =>
+        simp only [htin, ↓reduceIte] at hcm
+        cases hl : Rega.lowerFn I h f.ext f f.tables with
+        | error _ => simp [hl] at hcm
+        | ok c =>
+          cases hchk : checkAndBoundExtGen I raBytes exits nX ctx.indBudget ext₀ h f.ext f.tables
+            with
+          | none => simp [hl, hchk] at hcm
+          | some b =>
+            simp only [hl, hchk] at hcm
+            cases hrest : compileModuleGenDirectAux ctx I raBytes ((f.sig, b) :: ext₀) exits nX
+                (xs' ++ ys) hs' with
+            | error _ => simp [hrest] at hcm
+            | ok res =>
+              rcases res with ⟨cs, bs⟩
+              simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at hcm
+              rcases hcm with ⟨rfl, rfl⟩
+              obtain ⟨hxs', hys, cxs', cys, bxs', bys, rfl, rfl, rfl, hpre, hpost⟩ :=
+                compileModuleGenDirectAux_append_split hrest
+              refine ⟨h :: hxs', hys, I.postPair c ++ cxs', cys, (f.name, b) :: bxs', bys,
+                rfl, (List.append_assoc _ _ _).symm, rfl, ?_, ?_⟩
+              · dsimp only [compileModuleGenDirectAux]
+                simp only [hci, htbl, htin, Bool.false_eq_true, ↓reduceIte, hl, hchk, hpre]
+              · simpa [List.zipWith_cons_cons, List.reverse_cons, List.append_assoc] using hpost
+
+/-- Lift `DirectCertGen` from per-function `wpRoInd` obligations without requiring global
+`CodeSpec.Conforms` (enabling tight singleton and `⊥` code-spec environments). -/
+theorem directCertGen_fnSpecGen_of_fnsOk {T : Target} [PostPairOkGen T]
+    {ctx : CompileCtx} {mod : Module} {ext₀ : List (SigEntry × Nat)}
+    {maxBound : Nat}
+    (cert : DirectCertGen T ctx mod ext₀ [] 0 maxBound)
+    {host : T.mach.Host} {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv} {k₀ : Nat}
+    (hndFns : (mod.fns.map Fn.name).Nodup)
+    (hfnsOk : ∀ g ∈ mod.fns, g.Wf ∧
+      ∀ xs m P E, Γ g.name g.as g.rs xs m P E → Func.wpRoInd ro Γ Ψ g.body xs m P E)
+    (hc : cert.code.IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host)
+    (htables : T.TablesOk host ctx.tables)
+    (hro : T.RoAddrOk host ro) (hca : T.CodeAddrOk host ro)
+    (hcs : ctx.caps.allowCallInd = true → T.CodeSpecOk host ro Ψ ctx.indBudget 0)
+    (hext : ∀ p ∈ ext₀, T.FnSpecRo host ro p.1.1 (Γ p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    (hext_eq : ∀ p ∈ ext₀, ∀ q ∈ ext₀, p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ ext₀, p.1.1 ∉ mod.fns.map Fn.name)
+    {f : Fn} (hf : f ∈ mod.fns) :
+    T.Defined host f.name ∧
+      T.FnSpecGen host (some ro) (T.mach.labelAddr host f.name)
+        (Γ f.name f.as f.rs) (cert.bound f.name) 0 := by
+  have hfnCode_inf : cert.fnCode.IsInfixAt (T.mach.prog host) k₀ := by
+    dsimp only [DirectCertGen.code, CompiledGen.code] at hc
+    cases hts : ctx.tables with
+    | nil => rw [hts] at hc; exact hc
+    | cons _ _ => rw [hts] at hc; exact (List.IsInfixAt.append hc).1
+  have hdir : compileModuleGenDirectAux ctx T.toIsa T.frame.raBytes ext₀ [] 0 mod.fns
+      (cert.chunks.flatMap (·.hints)) = .ok (cert.fnCode, cert.bounds) := by
+    rw [cert.fns_eq]; exact cert.compiled.direct_eq
+  have hpMem : (f.name, cert.bound f.name) ∈ cert.bounds :=
+    sf_bound_mem_of_fn_mem cert.bounds_names hndFns hf
+  obtain ⟨f', hf', hnm, hdef, hspec⟩ :=
+    compileGenDirectAux_sound ctx host ro Γ Ψ [] 0 (fun _ hx => nomatch hx) htables hro hca hcs
+      hdir hfnCode_inf hu hndFns hfnsOk hext hext_eq hext_disj (f.name, cert.bound f.name) hpMem
+  have hfeq : f' = f := sf_fn_eq_of_name_eq hndFns hf' hf hnm.symm
+  subst hfeq
+  exact ⟨hdef, hspec⟩
+
+private theorem sf_zipWith_mem {xs : List Fn} {bs : List (Sym × Nat)}
+    (hnames : bs.map Prod.fst = xs.map Fn.name) {q : SigEntry × Nat}
+    (hq : q ∈ xs.zipWith (fun f p => (f.sig, p.2)) bs) :
+    ∃ g ∈ xs, q = (g.sig, q.2) ∧ (g.name, q.2) ∈ bs := by
+  induction xs generalizing bs with
+  | nil => cases hq
+  | cons f fs ih =>
+    cases bs with
+    | nil => cases hnames
+    | cons b bs' =>
+      simp only [List.map_cons, List.cons.injEq] at hnames
+      simp only [List.zipWith_cons_cons, List.mem_cons] at hq
+      rcases hq with rfl | hq'
+      · exact ⟨f, List.mem_cons_self, rfl, hnames.1 ▸ List.mem_cons_self⟩
+      · obtain ⟨g, hg, heq, hbm⟩ := ih hnames.2 hq'
+        exact ⟨g, List.mem_cons_of_mem _ hg, heq, List.mem_cons_of_mem _ hbm⟩
+
+private theorem sf_zipWith_map_name {xs : List Fn} {bs : List (Sym × Nat)}
+    (hnames : bs.map Prod.fst = xs.map Fn.name) :
+    (xs.zipWith (fun f p => (f.sig, p.2)) bs).map (fun q => q.1.1) = xs.map Fn.name := by
+  induction xs generalizing bs with
+  | nil => rfl
+  | cons f fs ih =>
+    cases bs with
+    | nil => cases hnames
+    | cons b bs' =>
+      simp only [List.map_cons, List.cons.injEq] at hnames
+      simp only [List.zipWith_cons_cons, List.map_cons, ih hnames.2]; rfl
+
+private theorem sf_bound_eq_of_mem_nodup {bs : List (Sym × Nat)} (hnd : (bs.map Prod.fst).Nodup)
+    {nm : Sym} {b : Nat} (hm : (nm, b) ∈ bs) : (lookupFnBound bs nm).getD 0 = b := by
+  induction bs with
+  | nil => cases hm
+  | cons p ps ih =>
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp hm with rfl | hm'
+    · simp [lookupFnBound]
+    · have hne : (p.1 == nm) = false :=
+        beq_false_of_ne (fun h => hnd.1 (h ▸ List.mem_map_of_mem (f := Prod.fst) hm'))
+      simp only [lookupFnBound, List.find?_cons, hne]
+      exact ih hnd.2 hm'
+
+/-- Prefix/suffix stratified lifter for `DirectCertGen`: compiles prefix `xs` (callback defs with
+`Ψ = ⊥`) first, hands every `g ∈ xs`'s proved `FnSpecRo` to `hcsPost` to discharge `CodeSpecOk`
+for `Ψ_post`, then compiles suffix `ys` under `Ψ_post` — ZERO circularity! -/
+theorem directCertGen_split_fnSpecGen {T : Target} [PostPairOkGen T]
+    {ctx : CompileCtx} {mod : Module} {ext₀ : List (SigEntry × Nat)} {maxBound : Nat}
+    (cert : DirectCertGen T ctx mod ext₀ [] 0 maxBound)
+    {xs ys : List Fn} (hsplit : mod.fns = xs ++ ys)
+    {host : T.mach.Host} {ro : RoState} {Γ : Env} {Ψ_post : CodeSpecEnv} {k₀ : Nat}
+    (hndFns : (mod.fns.map Fn.name).Nodup)
+    (hfnsPre : ∀ g ∈ xs, g.Wf ∧
+      ∀ a m P E, Γ g.name g.as g.rs a m P E →
+        Func.wpRoInd ro Γ lkSfBotCodeSpec g.body a m P E)
+    (hfnsPost : ∀ g ∈ ys, g.Wf ∧
+      ∀ a m P E, Γ g.name g.as g.rs a m P E → Func.wpRoInd ro Γ Ψ_post g.body a m P E)
+    (hc : cert.code.IsInfixAt (T.mach.prog host) k₀)
+    (hu : T.LabelsUnique host)
+    (htables : T.TablesOk host ctx.tables)
+    (hro : T.RoAddrOk host ro) (hca : T.CodeAddrOk host ro)
+    (hcsPost : (∀ g ∈ xs, T.FnSpecRo host ro g.name (Γ g.name g.as g.rs) (cert.bound g.name) 0) →
+      ctx.caps.allowCallInd = true → T.CodeSpecOk host ro Ψ_post ctx.indBudget 0)
+    (hext : ∀ p ∈ ext₀, T.FnSpecRo host ro p.1.1 (Γ p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    (hext_eq : ∀ p ∈ ext₀, ∀ q ∈ ext₀, p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ ext₀, p.1.1 ∉ mod.fns.map Fn.name)
+    {f : Fn} (hf : f ∈ mod.fns) :
+    T.Defined host f.name ∧
+      T.FnSpecGen host (some ro) (T.mach.labelAddr host f.name)
+        (Γ f.name f.as f.rs) (cert.bound f.name) 0 := by
+  have hfnCode_inf : cert.fnCode.IsInfixAt (T.mach.prog host) k₀ := by
+    dsimp only [DirectCertGen.code, CompiledGen.code] at hc
+    cases hts : ctx.tables with
+    | nil => rw [hts] at hc; exact hc
+    | cons _ _ => rw [hts] at hc; exact (List.IsInfixAt.append hc).1
+  have hdir : compileModuleGenDirectAux ctx T.toIsa T.frame.raBytes ext₀ [] 0 (xs ++ ys)
+      (cert.chunks.flatMap (·.hints)) = .ok (cert.fnCode, cert.bounds) := by
+    rw [← hsplit, cert.fns_eq]; exact cert.compiled.direct_eq
+  obtain ⟨hxs, hys, cxs, cys, bxs, bys, _, hcEq, hbEq, hdirPre, hdirPost⟩ :=
+    compileModuleGenDirectAux_append_split hdir
+  have hnamesPre : bxs.map Prod.fst = xs.map Fn.name := sf_compileDirect_bounds_names hdirPre
+  have hnamesPost : bys.map Prod.fst = ys.map Fn.name := sf_compileDirect_bounds_names hdirPost
+  have hndSplit : (xs.map Fn.name ++ ys.map Fn.name).Nodup := by
+    simpa [hsplit, List.map_append] using hndFns
+  obtain ⟨hndXs, hndYs, hdisjXY⟩ := List.nodup_append.mp hndSplit
+  have hndBnds : (cert.bounds.map Prod.fst).Nodup := by
+    rw [cert.bounds_names]; exact hndFns
+  have hcInfSplit : (cxs ++ cys).IsInfixAt (T.mach.prog host) k₀ := hcEq ▸ hfnCode_inf
+  obtain ⟨hcxs_inf, hcys_inf⟩ := List.IsInfixAt.append hcInfSplit
+  have hext_disj_xs : ∀ p ∈ ext₀, p.1.1 ∉ xs.map Fn.name := fun p hp hm =>
+    hext_disj p hp (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hm)
+  have hPreAll := compileGenDirectAux_sound ctx host ro Γ lkSfBotCodeSpec [] 0
+    (fun _ hx => nomatch hx) htables hro hca (fun _ => codeSpecOk_lkSfBot)
+    hdirPre hcxs_inf hu hndXs hfnsPre hext hext_eq hext_disj_xs
+  have hPreOfMem : ∀ {g : Fn} {b : Nat}, g ∈ xs → (g.name, b) ∈ bxs →
+      T.Defined host g.name ∧
+      T.FnSpecRo host ro g.name (Γ g.name g.as g.rs) b 0 := by
+    intro g b hg hbm
+    obtain ⟨g', hg', hnm, hdef, hsp⟩ := hPreAll (g.name, b) hbm
+    have hge : g' = g := sf_fn_eq_of_name_eq hndXs hg' hg hnm.symm
+    subst hge; exact ⟨hdef, hsp⟩
+  have hPreCert : ∀ g ∈ xs, T.Defined host g.name ∧
+      T.FnSpecRo host ro g.name (Γ g.name g.as g.rs) (cert.bound g.name) 0 := by
+    intro g hg
+    have hmPre : (g.name, (lookupFnBound bxs g.name).getD 0) ∈ bxs :=
+      sf_bound_mem_of_fn_mem hnamesPre hndXs hg
+    have hbeq : cert.bound g.name = (lookupFnBound bxs g.name).getD 0 := by
+      have hmFull : (g.name, (lookupFnBound bxs g.name).getD 0) ∈ cert.bounds := by
+        rw [hbEq]; exact List.mem_append_left _ hmPre
+      exact sf_bound_eq_of_mem_nodup hndBnds hmFull
+    rw [hbeq]; exact hPreOfMem hg hmPre
+  let extMid := (xs.zipWith (fun g p => (g.sig, p.2)) bxs).reverse ++ ext₀
+  have hextPost : ∀ p ∈ extMid, T.FnSpecRo host ro p.1.1 (Γ p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+    intro p hp
+    rcases List.mem_append.mp hp with hpZip | hp0
+    · obtain ⟨g, hg, hq, hbm⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hpZip)
+      have hp1 : p.1 = g.sig := congrArg Prod.fst hq
+      have h1 : p.1.1 = g.name := congrArg Prod.fst hp1
+      have h2 : p.1.2.1 = g.as := congrArg (fun s => s.2.1) hp1
+      have h3 : p.1.2.2 = g.rs := congrArg (fun s => s.2.2) hp1
+      rw [h1, h2, h3]; exact (hPreOfMem hg hbm).2
+    · exact hext p hp0
+  have hextPost_eq : ∀ p ∈ extMid, ∀ q ∈ extMid, p.1.1 = q.1.1 → p.2 = q.2 := by
+    intro p hp q hq hnm
+    rcases List.mem_append.mp hp with hpZ | hp0 <;> rcases List.mem_append.mp hq with hqZ | hq0
+    · obtain ⟨gp, hgp, hqp, hbp⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hpZ)
+      obtain ⟨gq, hgq, hqq, hbq⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hqZ)
+      have hgnm : gp.name = gq.name := by
+        have h1 : p.1.1 = gp.name := congrArg (fun x => x.1.1) hqp
+        have h2 : q.1.1 = gq.name := congrArg (fun x => x.1.1) hqq
+        exact h1.symm.trans (hnm.trans h2)
+      have hndBxs : (bxs.map Prod.fst).Nodup := by rw [hnamesPre]; exact hndXs
+      have hp2 := sf_bound_eq_of_mem_nodup hndBxs hbp
+      have hq2 := sf_bound_eq_of_mem_nodup hndBxs (hgnm ▸ hbq)
+      exact hp2.symm.trans hq2
+    · obtain ⟨gp, hgp, hqp, _⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hpZ)
+      have h1 : p.1.1 = gp.name := congrArg (fun x => x.1.1) hqp
+      exact absurd (hnm ▸ h1 ▸ List.mem_map_of_mem hgp) (hext_disj_xs q hq0)
+    · obtain ⟨gq, hgq, hqq, _⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hqZ)
+      have h2 : q.1.1 = gq.name := congrArg (fun x => x.1.1) hqq
+      exact absurd (hnm.symm ▸ h2 ▸ List.mem_map_of_mem hgq) (hext_disj_xs p hp0)
+    · exact hext_eq p hp0 q hq0 hnm
+  have hextPost_disj : ∀ p ∈ extMid, p.1.1 ∉ ys.map Fn.name := by
+    intro p hp hmem
+    rcases List.mem_append.mp hp with hpZ | hp0
+    · obtain ⟨gp, hgp, hqp, _⟩ := sf_zipWith_mem hnamesPre (List.mem_reverse.mp hpZ)
+      have h1 : p.1.1 = gp.name := congrArg (fun x => x.1.1) hqp
+      exact hdisjXY gp.name (List.mem_map_of_mem hgp) p.1.1 hmem h1.symm
+    · exact hext_disj p hp0 (by rw [hsplit, List.map_append]; exact List.mem_append_right _ hmem)
+  have hPostAll := compileGenDirectAux_sound ctx host ro Γ Ψ_post [] 0
+    (fun _ hx => nomatch hx) htables hro hca (hcsPost (fun g hg => (hPreCert g hg).2))
+    hdirPost hcys_inf hu hndYs hfnsPost hextPost hextPost_eq hextPost_disj
+  have hfSplit : f ∈ xs ++ ys := hsplit ▸ hf
+  rcases List.mem_append.mp hfSplit with hfX | hfY
+  · exact hPreCert f hfX
+  · have hmPost : (f.name, (lookupFnBound bys f.name).getD 0) ∈ bys :=
+      sf_bound_mem_of_fn_mem hnamesPost hndYs hfY
+    have hbeq : cert.bound f.name = (lookupFnBound bys f.name).getD 0 := by
+      have hmFull : (f.name, (lookupFnBound bys f.name).getD 0) ∈ cert.bounds := by
+        rw [hbEq]; exact List.mem_append_right _ hmPost
+      exact sf_bound_eq_of_mem_nodup hndBnds hmFull
+    obtain ⟨f', hf', hnm, hdef, hsp⟩ := hPostAll (f.name, (lookupFnBound bys f.name).getD 0) hmPost
+    have hfe : f' = f := sf_fn_eq_of_name_eq hndYs hf' hfY hnm.symm
+    subst hfe; rw [hbeq]; exact ⟨hdef, hsp⟩
+
+/-! ## 3. Master Arch-Free 2-Pass Non-Reentrant 5-Stage `RealizationRoAt` Lifter -/
+
+/-- Pure semantic WP plug-in bundle for the 2-pass non-reentrant dual-budget 5-stage `SingleFile`
+kernel (`<= std3`):
+- **Pass 1 (`Γplain`, `hooks == NULL`)**: L1 (`⊥`) -> L1bPlain (`⊥`) -> L2Plain -> SyncPlain (`⊥`)
+  -> ModeV (`Ψmv`, non-reentrant `lk_sf_mode_v_cb ≤ 8192`).
+- **Pass 2 (`Γ`, `hooks` may point to `lk_sf_mode_v_cb`)**: L1 (`⊥`) -> L1b (`Ψ1b`) -> L2 ->
+  L3a (`lkSfIndHelperSrc_fns` with `⊥`, then rest with `Ψ3a`) -> L3b (`lkSfAdCbSrc_fns` with `⊥`,
+  then rest with `Ψ3b`), with ZERO unsatisfiable `CodeSpec.Conforms` and ZERO circularity! -/
+structure LkSf5StageWpHyp (L1Mod L2PlainMod L2Mod : Module)
+    (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
+    (semL2Plain semL2 : Env → Env) : Prop where
+  hnoexPlain : ∀ ro g as bs xs m P E E',
+    Γplain ro g as bs xs m P E → Γplain ro g as bs xs m P E'
   hnoex : ∀ ro g as bs xs m P E E', Γ ro g as bs xs m P E → Γ ro g as bs xs m P E'
-  hmodL1 : ModuleOkRoInd Γ Ψ3b L1Mod
-  hmodL1b : ModuleOkRoInd Γ Ψ1b lkSfAccHookMod
+  hL1Plain : ∀ ro, RoConformsAt L1Mod ro → ∀ f ∈ L1Mod.fns, f.Wf ∧
+    ∀ xs m P E, Γplain ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γplain ro) lkSfBotCodeSpec f.body xs m P E
+  hL1bPlain : ∀ ro, RoConformsAt lkSfAccHookMod ro → ∀ f ∈ lkSfAccHookMod.fns, f.Wf ∧
+    ∀ xs m P E, Γplain ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γplain ro) lkSfBotCodeSpec f.body xs m P E
+  hL2PlainRef : ∀ ro, RoConformsAt lkSfAdLayerMod ro → ∀ f ∈ L2PlainMod.fns,
+    ∀ xs m P E, Γplain ro f.name f.as f.rs xs m P E →
+      semL2Plain (Γplain ro) f.name f.as f.rs xs m P E
+  hSyncPlain : ∀ ro, RoConformsAt lkSfSyncMod ro → ∀ f ∈ lkSfSyncMod.fns, f.Wf ∧
+    ∀ xs m P E, Γplain ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γplain ro) lkSfBotCodeSpec f.body xs m P E
+  hModeV : ∀ ro, RoConformsAt lkSfModeVMod ro → ∀ f ∈ lkSfModeVMod.fns, f.Wf ∧
+    ∀ xs m P E, Γplain ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γplain ro) (Ψmv ro) f.body xs m P E
+  hL1 : ∀ ro, RoConformsAt L1Mod ro → ∀ f ∈ L1Mod.fns, f.Wf ∧
+    ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γ ro) lkSfBotCodeSpec f.body xs m P E
+  hL1b : ∀ ro, RoConformsAt lkSfAccHookMod ro → ∀ f ∈ lkSfAccHookMod.fns, f.Wf ∧
+    ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γ ro) (Ψ1b ro) f.body xs m P E
   hL2Ref : ∀ ro, RoConformsAt lkSfAdLayerMod ro → ∀ f ∈ L2Mod.fns,
     ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E → semL2 (Γ ro) f.name f.as f.rs xs m P E
-  hmodL3a : ModuleOkRoInd Γ Ψ3a lkSfIndLayerMod
-  hmodL3b : ModuleOkRoInd Γ Ψ3b lkSfAdLayerMod
-  hcodeConf1 : ∀ ro, RoConformsAt lkSfAdLayerMod ro → CodeSpec.Conforms ro (Γ ro) (Ψ3b ro)
-  hcodeConf1b : ∀ ro, RoConformsAt lkSfAdLayerMod ro → CodeSpec.Conforms ro (Γ ro) (Ψ1b ro)
-  hcodeConf3a : ∀ ro, RoConformsAt lkSfAdLayerMod ro → CodeSpec.Conforms ro (Γ ro) (Ψ3a ro)
+  hL3aPre : ∀ ro, RoConformsAt lkSfIndLayerMod ro → ∀ f ∈ lkSfIndHelperSrc_fns, f.Wf ∧
+    ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γ ro) lkSfBotCodeSpec f.body xs m P E
+  hL3aPost : ∀ ro, RoConformsAt lkSfIndLayerMod ro →
+    ∀ f ∈ lkInd_fns ++ lkIndNested_fns ++ lkSfAddIndSrc_fns, f.Wf ∧
+      ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+        Func.wpRoInd ro (Γ ro) (Ψ3a ro) f.body xs m P E
+  hL3bPre : ∀ ro, RoConformsAt lkSfAdLayerMod ro → ∀ f ∈ lkSfAdCbSrc_fns, f.Wf ∧
+    ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+      Func.wpRoInd ro (Γ ro) lkSfBotCodeSpec f.body xs m P E
+  hL3bPost : ∀ ro, RoConformsAt lkSfAdLayerMod ro →
+    ∀ f ∈ lkAddDecl_fns ++ lkSfModeVSrc_fns ++ lkSfEntrySrc_fns, f.Wf ∧
+      ∀ xs m P E, Γ ro f.name f.as f.rs xs m P E →
+        Func.wpRoInd ro (Γ ro) (Ψ3b ro) f.body xs m P E
   hbody : ∀ {fn : Sym} {as : List Ty} {body : Func as [i64]},
     (⟨fn, as, [i64], body⟩ : Fn) ∈ lkSfAdLayerMod.fns →
     ∀ ro, RoConformsAt lkSfAdLayerMod ro →
@@ -313,52 +916,150 @@ structure LkSf5StageWpHyp (L1Mod L2Mod : Module) (Γ : RoState → Env)
         Func.wpRoInd ro (Γ ro) (Ψ3b ro) body xs m Q (fun _ _ _ _ => False) →
         Γ ro fn as [i64] xs m Q (fun _ _ _ _ => False)
 
-/-- Per-layer indirect-call `CodeSpecOk` plug-in on the assembled host family `hostOf`. -/
+/-- Stratified per-layer indirect-call `CodeSpecOk` plug-in on the assembled host family `hostOf`:
+every layer receives the ALREADY-PROVED `FnSpecRo` witnesses of its indirect-call targets from
+earlier stages/passes (ZERO circularity, mechanically discharged by `lkSf_codeSpecOk_plain` and
+`lkSf_codeSpecOk_modeV` with `0` extra assumptions!). -/
 structure LkSf5StageCodeSpecOk (T : Target) (img : RoCodeImage) (hostOf : Int64 → T.mach.Host)
-    (Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv) (ind1b ind3a ind3b : Nat) : Prop where
+    (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
+    (indMv ind1b ind3a ind3b : Nat) : Prop where
+  csMv : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
+    baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
+    let h := hostOf baseAddr
+    let ro := img.roStateAtWith baseAddr (fun _ => none)
+    T.CodeAddrOk h ro →
+    T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+      (Γplain ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) indMv 0 →
+    T.CodeSpecOk h ro (Ψmv ro) indMv 0
   cs1b : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
     baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
     let h := hostOf baseAddr
     let ro := img.roStateAtWith baseAddr (fun _ => none)
+    T.CodeAddrOk h ro →
+    T.FnSpecRo h ro "lk_sf_mode_v_cb"
+      (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind1b 0 →
     T.CodeSpecOk h ro (Ψ1b ro) ind1b 0
   cs3a : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
     baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
     let h := hostOf baseAddr
     let ro := img.roStateAtWith baseAddr (fun _ => none)
+    T.CodeAddrOk h ro →
+    (∀ f ∈ lkSfIndCbFns, T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) ind3a 0) →
     T.CodeSpecOk h ro (Ψ3a ro) ind3a 0
   cs3b : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat % 4096 = 0 →
     baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
     let h := hostOf baseAddr
     let ro := img.roStateAtWith baseAddr (fun _ => none)
+    T.CodeAddrOk h ro →
+    (∀ f ∈ lkSfAdCbSrc_fns, T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) ind3b 0) →
+    T.FnSpecRo h ro "lk_sf_ad_add_inductive"
+      (Γ ro "lk_sf_ad_add_inductive" lk_sf_ad_add_inductive.as lk_sf_ad_add_inductive.rs) ind3b 0 →
+    T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+      (Γ ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) ind3b 0 →
+    T.FnSpecRo h ro "lk_sf_mode_v_cb"
+      (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind3b 0 →
     T.CodeSpecOk h ro (Ψ3b ro) ind3b 0
 
-/-- Compiled 5-stage structural certificate bundle (100% discharged unconditionally `<= std3` per
-architecture in `Lk4fSingleFile{X64,Arm64}Emit`!). -/
+/-- **Constructive Plain-Mode `LkSf5StageCodeSpecOk` Witness (`<= std3`, `0` extra assumptions!)**:
+mechanically discharges `csMv`, `cs1b` (`⊥`), `cs3a`, and `cs3b` directly from `hCoreVm`, `hMv`,
+`hIndCbs`, and `hAdCbs`! -/
+theorem lkSf_codeSpecOk_plain {T : Target} {img : RoCodeImage} {hostOf : Int64 → T.mach.Host}
+    {Γplain Γ : RoState → Env} {indMv ind1b ind3a ind3b : Nat} :
+    LkSf5StageCodeSpecOk T img hostOf Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (fun _ => lkSfBotCodeSpec)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      indMv ind1b ind3a ind3b where
+  csMv _ _ _ hca hCoreVm := lkSf_csMv_of_singleton hca hCoreVm
+  cs1b _ _ _ _ _ := lkSf_cs1b_of_bot
+  cs3a _ _ _ hca hIndCbs := lkSf_cs3a_of_indCbs hca hIndCbs
+  cs3b _ _ _ hca hAdCbs hAddInd hCoreVm3b hMv3b :=
+    lkSf_cs3b_of_adCbs hca hAdCbs hAddInd hCoreVm3b hMv3b
+
+/-- **Constructive Mode-V `LkSf5StageCodeSpecOk` Witness (`<= std3`, `0` extra assumptions!)**:
+mechanically discharges `csMv` (`lk_sf_corevm_exec_cb ≤ 1024`), `cs1b` (`lk_sf_mode_v_cb ≤ 8192`),
+`cs3a` (6 `lk_sf_ind_* ≤ 19456`), and `cs3b` (all Layer-3b callbacks `≤ 24576`)! -/
+theorem lkSf_codeSpecOk_modeV {T : Target} {img : RoCodeImage} {hostOf : Int64 → T.mach.Host}
+    {Γplain Γ : RoState → Env} {indMv ind1b ind3a ind3b : Nat} :
+    LkSf5StageCodeSpecOk T img hostOf Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (lkSfModeVCodeSpec Γplain)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      indMv ind1b ind3a ind3b where
+  csMv _ _ _ hca hCoreVm := lkSf_csMv_of_singleton hca hCoreVm
+  cs1b _ _ _ hca hMv := lkSf_cs1b_of_singleton hca hMv
+  cs3a _ _ _ hca hIndCbs := lkSf_cs3a_of_indCbs hca hIndCbs
+  cs3b _ _ _ hca hAdCbs hAddInd hCoreVm3b hMv3b :=
+    lkSf_cs3b_of_adCbs hca hAdCbs hAddInd hCoreVm3b hMv3b
+
+/-- Compiled 2-pass non-reentrant dual-budget 5-stage structural certificate bundle (100%
+discharged unconditionally `<= std3` per architecture in `Lk4fSingleFile{X64,Arm64}Emit` on a
+SINGLE machine-code stream with ZERO code duplication!). -/
 structure LkSf5StageCompiled (N : NativeMachine) (L2Lay : TargetLayout (targetNoPostPair N.abi.T))
     (lt : LegalTarget) (hcl : Rega.LabelClean (targetNoPostPair N.abi.T).toIsa)
-    (L1Mod L2Mod : Module) (ctx1 ctx1b ctx3a ctx3b : CompileCtx)
-    (ext1b ext2 ext3a ext3b : List (SigEntry × Nat)) (extSigs2 : List SigEntry)
-    (b1 b1b b2 b3a b3b : Nat) where
+    (L1Mod L2PlainMod L2Mod : Module)
+    (ctx1 ctx1bPlain ctxSyncPlain ctxModeV ctx1b ctx3a ctx3b : CompileCtx)
+    (ext1b ext2Plain extSyncPlain extModeV ext2 ext3a ext3b : List (SigEntry × Nat))
+    (extSigs2 : List SigEntry)
+    (b1 b1bPlain b2Plain bSyncPlain bModeV b1b b2 b3a b3b : Nat)
+    (indMv ind1b ind3a ind3b : Nat) where
   hL1Ro : L1Mod.rodata = []
+  hL1Nodup : (L1Mod.fns.map Fn.name).Nodup
+  hL3aNodup : (lkSfIndLayerMod.fns.map Fn.name).Nodup
+  hL3bNodup : (lkSfAdLayerMod.fns.map Fn.name).Nodup
+  hCoreVmMem : lk_sf_corevm_exec_cb ∈ L1Mod.fns
   hTbl1 : ctx1.tables = []
+  hTbl1bPlain : ctx1bPlain.tables = []
+  hTblSyncPlain : ctxSyncPlain.tables = []
+  hTblModeV : ctxModeV.tables = []
   hTbl1b : ctx1b.tables = []
   hTbl3a : ctx3a.tables = []
   hTbl3b : ctx3b.tables = []
   hNoInd1 : ctx1.caps.allowCallInd = false
-  hInd1b : ctx1b.indBudget = 2048
-  hInd3a : ctx3a.indBudget = 18432
-  hInd3b : ctx3b.indBudget = 24576
+  hNoIndSync : ctxSyncPlain.caps.allowCallInd = false
+  hInd1bPlain : ctx1bPlain.indBudget = 0
+  hIndMv : ctxModeV.indBudget = indMv
+  hInd1b : ctx1b.indBudget = ind1b
+  hInd3a : ctx3a.indBudget = ind3a
+  hInd3b : ctx3b.indBudget = ind3b
   hb1 : b1 + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hb1bPlain : b1bPlain + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hb2Plain : b2Plain + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hbSyncPlain : bSyncPlain + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hbModeV : bModeV + N.abi.T.frame.raBytes ≤ 2 ^ 64
   hb1b : b1b + N.abi.T.frame.raBytes ≤ 2 ^ 64
   hb2 : b2 + N.abi.T.frame.raBytes ≤ 2 ^ 64
   hb3a : b3a + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hindMvFit : indMv + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hind1bFit : ind1b + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hind3aFit : ind3a + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hind3bFit : ind3b + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hb1Le3b : b1 ≤ ind3b
+  hind1bLe3b : ind1b ≤ ind3b
+  hb3aLe3b : b3a ≤ ind3b
   hb3bMax : b3b ≤ maxNativeStack
   certL1 : DirectCertGen (targetNoPostPair N.abi.T) ctx1 L1Mod [] [] 0 b1
+  certL1bPlain : DirectCertGen (targetNoPostPair N.abi.T) ctx1bPlain lkSfAccHookMod ext1b [] 0
+    b1bPlain
+  certL2Plain : LinkedCertSccTables (targetNoPostPair N.abi.T) L2Lay lt hcl L2PlainMod []
+    ext2Plain [] 0 b2Plain extSigs2
+  certSyncPlain : DirectCertGen (targetNoPostPair N.abi.T) ctxSyncPlain lkSfSyncMod extSyncPlain
+    [] 0 bSyncPlain
+  certModeV : DirectCertGen (targetNoPostPair N.abi.T) ctxModeV lkSfModeVMod extModeV [] 0 bModeV
   certL1b : DirectCertGen (targetNoPostPair N.abi.T) ctx1b lkSfAccHookMod ext1b [] 0 b1b
   certL2 : LinkedCertSccTables (targetNoPostPair N.abi.T) L2Lay lt hcl L2Mod [] ext2 [] 0 b2
     extSigs2
   certL3a : DirectCertGen (targetNoPostPair N.abi.T) ctx3a lkSfIndLayerMod ext3a [] 0 b3a
   certL3b : DirectCertGen (targetNoPostPair N.abi.T) ctx3b lkSfAdLayerMod ext3b [] 0 b3b
+  hCode1bPlain : certL1bPlain.code = certL1b.code
+  hCode2Plain : certL2Plain.code = certL2.code
+  hSyncSub : ∃ pre suf, certL3a.code = pre ++ certSyncPlain.code ++ suf
+  hModeVSub : ∃ pre suf, certL3b.code = pre ++ certModeV.code ++ suf
+  hCoreVmBound : certL1.bound "lk_sf_corevm_exec_cb" ≤ indMv
+  hModeVBound : certModeV.bound "lk_sf_mode_v_cb" ≤ ind1b
+  hIndCbBounds : ∀ f ∈ lkSfIndCbFns, certL3a.bound f.name ≤ ind3a
+  hAdCbBounds : ∀ f ∈ lkSfAdCbSrc_fns, certL3b.bound f.name ≤ ind3b
+  hL2PlainWf : ∀ f ∈ L2PlainMod.fns, f.Wf
+  hL2PlainLeg : ∀ f ∈ L2PlainMod.fns, lt.legalSig f.as = f.as ∧ lt.legalSig f.rs = f.rs
+  hL2PlainDisjExt : ∀ nm ∈ L2PlainMod.fns.map Fn.name, nm ∉ extSigs2.map Prod.fst
   hL2Wf : ∀ f ∈ L2Mod.fns, f.Wf
   hL2Leg : ∀ f ∈ L2Mod.fns, lt.legalSig f.as = f.as ∧ lt.legalSig f.rs = f.rs
   hExtSigs2Nodup : (extSigs2.map Prod.fst).Nodup
@@ -367,6 +1068,29 @@ structure LkSf5StageCompiled (N : NativeMachine) (L2Lay : TargetLayout (targetNo
     b1 ≤ p.2 ∧ p.2 + N.abi.T.frame.raBytes ≤ 2 ^ 64
   hExt1bEq : ∀ p ∈ ext1b, ∀ q ∈ ext1b, p.1.1 = q.1.1 → p.2 = q.2
   hExt1bDisj : ∀ p ∈ ext1b, p.1.1 ∉ lkSfAccHookMod.fns.map Fn.name
+  hExt2PlainMem : ∀ p ∈ ext2Plain,
+    ((∃ f ∈ L1Mod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1 ≤ p.2) ∨
+     (∃ f ∈ lkSfAccHookMod.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1bPlain ≤ p.2)) ∧
+    lt.legalSig p.1.2.1 = p.1.2.1 ∧ lt.legalSig p.1.2.2 = p.1.2.2 ∧
+    (∀ e ∈ extSigs2, e.1 = p.1.1 → e.2.1 = p.1.2.1 ∧ e.2.2 = p.1.2.2) ∧
+    p.2 + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hExt2PlainEq : ∀ p ∈ ext2Plain, ∀ q ∈ ext2Plain, p.1.1 = q.1.1 → p.2 = q.2
+  hExtSyncMem : ∀ p ∈ extSyncPlain,
+    (∃ f ∈ L2PlainMod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b2Plain ≤ p.2) ∧
+    p.2 + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hExtSyncEq : ∀ p ∈ extSyncPlain, ∀ q ∈ extSyncPlain, p.1.1 = q.1.1 → p.2 = q.2
+  hExtSyncDisj : ∀ p ∈ extSyncPlain, p.1.1 ∉ lkSfSyncMod.fns.map Fn.name
+  hExtModeVMem : ∀ p ∈ extModeV,
+    ((∃ f ∈ L1Mod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1 ≤ p.2) ∨
+     (∃ f ∈ lkSfAccHookMod.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1bPlain ≤ p.2) ∨
+     (∃ f ∈ L2PlainMod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b2Plain ≤ p.2) ∨
+     (∃ f ∈ lkSfSyncMod.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ bSyncPlain ≤ p.2)) ∧
+    p.2 + N.abi.T.frame.raBytes ≤ 2 ^ 64
+  hExtModeVEq : ∀ p ∈ extModeV, ∀ q ∈ extModeV, p.1.1 = q.1.1 → p.2 = q.2
+  hExtModeVDisj : ∀ p ∈ extModeV, p.1.1 ∉ lkSfModeVMod.fns.map Fn.name
   hExt2Mem : ∀ p ∈ ext2,
     ((∃ f ∈ L1Mod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1 ≤ p.2) ∨
      (∃ f ∈ lkSfAccHookMod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ b1b ≤ p.2)) ∧
@@ -390,10 +1114,153 @@ structure LkSf5StageCompiled (N : NativeMachine) (L2Lay : TargetLayout (targetNo
   hExt3bEq : ∀ p ∈ ext3b, ∀ q ∈ ext3b, p.1.1 = q.1.1 → p.2 = q.2
   hExt3bDisj : ∀ p ∈ ext3b, p.1.1 ∉ lkSfAdLayerMod.fns.map Fn.name
 
-/-- **Master Arch-Free 5-Stage `RealizationRoAt` Theorem (`<= std3`):**
-composes all 5 compiled stages (`L1` -> `L1b` -> `L2` Tarjan SCC -> `L3a` -> `L3b`) on the SAME
-assembled `RoCodeImage` host family (`x64RoHostOfBuild` / `arm64RoHostOfBuild`) directly onto
-REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `NativeSem`!). -/
+/-- Pass 1 (`Plain`, `hooks == NULL`): proves `hMv : FnSpecRo h ro "lk_sf_mode_v_cb" ... ind1b 0`
+on the SAME `RoCodeImage` before Pass 2 (`certL1b` -> `certL2` -> `certL3a` -> `certL3b`)! -/
+private theorem lkSf_pass1_modeV_fnSpec
+    {N : NativeMachine} {L2Lay : TargetLayout (targetNoPostPair N.abi.T)}
+    {lt : LegalTarget} {hcl : Rega.LabelClean (targetNoPostPair N.abi.T).toIsa}
+    [PostPairOkTables (targetNoPostPair N.abi.T)]
+    {L1Mod L2PlainMod L2Mod : Module}
+    {ctx1 ctx1bPlain ctxSyncPlain ctxModeV ctx1b ctx3a ctx3b : CompileCtx}
+    {ext1b ext2Plain extSyncPlain extModeV ext2 ext3a ext3b : List (SigEntry × Nat)}
+    {extSigs2 : List SigEntry}
+    {b1 b1bPlain b2Plain bSyncPlain bModeV b1b b2 b3a b3b indMv ind1b ind3a ind3b : Nat}
+    (dag : LkSf5StageCompiled N L2Lay lt hcl L1Mod L2PlainMod L2Mod
+      ctx1 ctx1bPlain ctxSyncPlain ctxModeV ctx1b ctx3a ctx3b
+      ext1b ext2Plain extSyncPlain extModeV ext2 ext3a ext3b extSigs2
+      b1 b1bPlain b2Plain bSyncPlain bModeV b1b b2 b3a b3b indMv ind1b ind3a ind3b)
+    {h : N.abi.T.mach.Host} {ro : RoState}
+    {Γplain Γ : RoState → Env} {Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv}
+    (hwp : LkSf5StageWpHyp L1Mod L2PlainMod L2Mod Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
+      (fun Γ₀ => dag.certL2Plain.sem Γ₀) (fun Γ₀ => dag.certL2.sem Γ₀))
+    (hmemEmpty : ro.mem = ∅)
+    (hlblUniq : N.abi.T.LabelsUnique h)
+    (hroOk : N.abi.T.RoAddrOk h ro) (hcaOk : N.abi.T.CodeAddrOk h ro)
+    {k1 k1b k2 k3a k3b : Nat}
+    (hinf1 : dag.certL1.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k1)
+    (hinf1b : dag.certL1b.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k1b)
+    (hinf2 : dag.certL2.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k2)
+    (hinf3a : dag.certL3a.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k3a)
+    (hinf3b : dag.certL3b.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k3b)
+    (hcsMv : N.abi.T.CodeAddrOk h ro →
+      N.abi.T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+        (Γplain ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) indMv 0 →
+      N.abi.T.CodeSpecOk h ro (Ψmv ro) indMv 0) :
+    N.abi.T.FnSpecRo h ro "lk_sf_mode_v_cb"
+      (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind1b 0 := by
+  letI : PostPairOkGen (targetNoPostPair N.abi.T) := postPairOkGen_noPostPair N.abi.T
+  have hconf1 : RoConformsAt L1Mod ro := roConformsAt_of_rodata_nil dag.hL1Ro ro
+  have hconf1b : RoConformsAt lkSfAccHookMod ro := roConformsAt_of_rodata_nil rfl ro
+  have hconfSync : RoConformsAt lkSfSyncMod ro := roConformsAt_of_rodata_nil rfl ro
+  have hconfMv : RoConformsAt lkSfModeVMod ro := roConformsAt_of_rodata_nil rfl ro
+  have hconfAd : RoConformsAt lkSfAdLayerMod ro := roConformsAt_of_rodata_nil rfl ro
+  have hL1PlainExact : ∀ f ∈ L1Mod.fns,
+      N.abi.T.FnSpecRo h ro f.name (Γplain ro f.name f.as f.rs) (dag.certL1.bound f.name) 0 :=
+    fun f hf => targetNoPostPair_fnSpecRo_iff.mp
+      (directCertGen_fnSpecGen_of_fnsOk dag.certL1 dag.hL1Nodup (hwp.hL1Plain ro hconf1)
+        hinf1 hlblUniq (dag.hTbl1 ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
+        hroOk hcaOk (fun hci => by rw [dag.hNoInd1] at hci; cases hci)
+        (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) hf).2
+  have hL1PlainSpec : ∀ f ∈ L1Mod.fns,
+      N.abi.T.FnSpecRo h ro f.name (Γplain ro f.name f.as f.rs) b1 0 := fun f hf =>
+    (hL1PlainExact f hf).mono_bound (dag.certL1.bound_le_max f.name) dag.hb1
+  have hCoreVm : N.abi.T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+      (Γplain ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) indMv 0 :=
+    (hL1PlainExact lk_sf_corevm_exec_cb dag.hCoreVmMem).mono_bound dag.hCoreVmBound dag.hindMvFit
+  have hL1bPlainExt : ∀ p ∈ ext1b,
+      (targetNoPostPair N.abi.T).FnSpecRo h ro p.1.1 (Γplain ro p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+    intro p hp
+    obtain ⟨⟨f, hf, hnm, has, hrs⟩, hble, hfitB⟩ := dag.hExt1bMem p hp
+    rw [← hnm, ← has, ← hrs]
+    exact targetNoPostPair_fnSpecRo_iff.mpr ((hL1PlainSpec f hf).mono_bound hble hfitB)
+  have hinf1bPlain : dag.certL1bPlain.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k1b :=
+    dag.hCode1bPlain ▸ hinf1b
+  have hL1bPlainSpec : ∀ f ∈ lkSfAccHookMod.fns,
+      N.abi.T.FnSpecRo h ro f.name (Γplain ro f.name f.as f.rs) b1bPlain 0 := fun f hf => by
+    have h1bp := (directCertGen_fnSpecGen_of_fnsOk dag.certL1bPlain lkSfAccHookMod_fns_nodup
+      (hwp.hL1bPlain ro hconf1b) hinf1bPlain hlblUniq
+      (dag.hTbl1bPlain ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
+      hroOk hcaOk (fun _ => codeSpecOk_lkSfBot)
+      hL1bPlainExt dag.hExt1bEq dag.hExt1bDisj hf).2
+    exact (targetNoPostPair_fnSpecRo_iff.mp h1bp).mono_bound
+      (dag.certL1bPlain.bound_le_max f.name) dag.hb1bPlain
+  have hL2PlainExt : ∀ p ∈ ext2Plain,
+      (targetNoPostPair N.abi.T).FnSpec h p.1.1
+        (legalEnv lt (Env.restrict (Γplain ro) extSigs2) p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+    intro p hp
+    obtain ⟨hsrc, has, hrs, huniq, hfitB⟩ := dag.hExt2PlainMem p hp
+    have hbase : N.abi.T.FnSpecRo h ro p.1.1 (Γplain ro p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+      rcases hsrc with ⟨f, hf, hnm, ha, hr, hble⟩ | ⟨f, hf, hnm, ha, hr, hble⟩
+      · rw [← hnm, ← ha, ← hr]; exact (hL1PlainSpec f hf).mono_bound hble hfitB
+      · rw [← hnm, ← ha, ← hr]; exact (hL1bPlainSpec f hf).mono_bound hble hfitB
+    have hfn := fnSpec_of_fnSpecRo_mem_empty hmemEmpty hbase
+    exact targetNoPostPair_fnSpecGen_iff.mpr
+      (fnSpec_legalEnv_restrict_of_id (hwp.hnoexPlain ro) huniq has hrs hfn)
+  have hinf2Plain : dag.certL2Plain.code.IsInfixAt ((targetNoPostPair N.abi.T).mach.prog h) k2 :=
+    dag.hCode2Plain ▸ hinf2
+  have hL2PlainSpec : ∀ f ∈ L2PlainMod.fns,
+      N.abi.T.FnSpecRo h ro f.name (Γplain ro f.name f.as f.rs) b2Plain 0 := fun f hf => by
+    have h2raw := (dag.certL2Plain.fnSpec h (Γplain ro) _ hinf2Plain hlblUniq dag.hExtSigs2Nodup
+      dag.hL2PlainDisjExt dag.hL2PlainWf hL2PlainExt dag.hExt2PlainEq (fun _ hx => nomatch hx)
+      (Target.TablesOk_nil (targetNoPostPair N.abi.T) h) hf).2
+    have h2 := targetNoPostPair_fnSpecGen_iff.mp h2raw
+    obtain ⟨has, hrs⟩ := dag.hL2PlainLeg f hf
+    have h2src := fnSpec_of_legalEnv_onlyFn has hrs h2
+    have h2Γ : N.abi.T.FnSpec h f.name (Γplain ro f.name f.as f.rs)
+        (dag.certL2Plain.bound f.name) 0 :=
+      Target.FnSpec.of_spec N.abi.T h2src fun xs m Q X hΓ =>
+        hwp.hL2PlainRef ro hconfAd f hf xs m Q _ (hwp.hnoexPlain ro _ _ _ _ _ _ _ _ hΓ)
+    exact (Target.FnSpecRo.of_fnSpec N.abi.T h2Γ).mono_bound
+      (dag.certL2Plain.bound_le_max f.name) dag.hb2Plain
+  obtain ⟨preS, sufS, hSyncEq⟩ := dag.hSyncSub
+  have hinfSync : dag.certSyncPlain.code.IsInfixAt
+      ((targetNoPostPair N.abi.T).mach.prog h) (k3a + preS.length) :=
+    list_isInfixAt_of_split hSyncEq hinf3a
+  have hSyncExt : ∀ p ∈ extSyncPlain,
+      (targetNoPostPair N.abi.T).FnSpecRo h ro p.1.1 (Γplain ro p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+    intro p hp
+    obtain ⟨⟨f, hf, hnm, ha, hr, hble⟩, hfitB⟩ := dag.hExtSyncMem p hp
+    rw [← hnm, ← ha, ← hr]
+    exact targetNoPostPair_fnSpecRo_iff.mpr ((hL2PlainSpec f hf).mono_bound hble hfitB)
+  have hSyncSpec : ∀ f ∈ lkSfSyncMod.fns,
+      N.abi.T.FnSpecRo h ro f.name (Γplain ro f.name f.as f.rs) bSyncPlain 0 := fun f hf => by
+    have hsy := (directCertGen_fnSpecGen_of_fnsOk dag.certSyncPlain lkSfSyncMod_fns_nodup
+      (hwp.hSyncPlain ro hconfSync) hinfSync hlblUniq
+      (dag.hTblSyncPlain ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
+      hroOk hcaOk (fun hci => by rw [dag.hNoIndSync] at hci; cases hci)
+      hSyncExt dag.hExtSyncEq dag.hExtSyncDisj hf).2
+    exact (targetNoPostPair_fnSpecRo_iff.mp hsy).mono_bound
+      (dag.certSyncPlain.bound_le_max f.name) dag.hbSyncPlain
+  obtain ⟨preM, sufM, hMvEq⟩ := dag.hModeVSub
+  have hinfMv : dag.certModeV.code.IsInfixAt
+      ((targetNoPostPair N.abi.T).mach.prog h) (k3b + preM.length) :=
+    list_isInfixAt_of_split hMvEq hinf3b
+  have hMvExt : ∀ p ∈ extModeV,
+      (targetNoPostPair N.abi.T).FnSpecRo h ro p.1.1 (Γplain ro p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
+    intro p hp
+    obtain ⟨hsrc, hfitB⟩ := dag.hExtModeVMem p hp
+    apply targetNoPostPair_fnSpecRo_iff.mpr
+    rcases hsrc with ⟨f, hf, hnm, ha, hr, hble⟩ | ⟨f, hf, hnm, ha, hr, hble⟩ |
+        ⟨f, hf, hnm, ha, hr, hble⟩ | ⟨f, hf, hnm, ha, hr, hble⟩
+    · rw [← hnm, ← ha, ← hr]; exact (hL1PlainSpec f hf).mono_bound hble hfitB
+    · rw [← hnm, ← ha, ← hr]; exact (hL1bPlainSpec f hf).mono_bound hble hfitB
+    · rw [← hnm, ← ha, ← hr]; exact (hL2PlainSpec f hf).mono_bound hble hfitB
+    · rw [← hnm, ← ha, ← hr]; exact (hSyncSpec f hf).mono_bound hble hfitB
+  have hcsMv' : (targetNoPostPair N.abi.T).CodeSpecOk h ro (Ψmv ro) ctxModeV.indBudget 0 := by
+    rw [dag.hIndMv]
+    exact targetNoPostPair_codeSpecOk_iff.mpr (hcsMv hcaOk hCoreVm)
+  have hmvRaw := (directCertGen_fnSpecGen_of_fnsOk dag.certModeV lkSfModeVMod_fns_nodup
+    (hwp.hModeV ro hconfMv) hinfMv hlblUniq
+    (dag.hTblModeV ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
+    hroOk hcaOk (fun _ => hcsMv')
+    hMvExt dag.hExtModeVEq dag.hExtModeVDisj lk_sf_mode_v_cb_mem_modeVMod).2
+  exact (targetNoPostPair_fnSpecRo_iff.mp hmvRaw).mono_bound dag.hModeVBound dag.hind1bFit
+
+/-- **Master Arch-Free 2-Pass Non-Reentrant Dual-Budget 5-Stage `RealizationRoAt` Theorem
+(`<= std3`):** composes Pass 1 (`Plain`, `hooks == NULL` -> `hMv ≤ 8192`) and Pass 2 (`Mode-V`:
+`L1` -> `L1b` -> `L2` Tarjan SCC -> `L3a` -> `L3b`) on the SAME assembled `RoCodeImage` host
+family (`x64RoHostOfBuild` / `arm64RoHostOfBuild`) directly onto REAL `Amd64.Native.byteSemRoRel`
+or `Arm64.Native.byteSemRoRel` (`0` mock `NativeSem`, `0` duplicated code, `0` circularity!). -/
 @[expose] noncomputable def lkSf_realize5Stage_roAt
     {N : NativeMachine} {L : LowInitStateOps N.abi}
     (hBaseEq : L.arenaBase = N.arenaBase) (hL : LowInitStateOk N.addrEq L)
@@ -401,11 +1268,15 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
     {L2Lay : TargetLayout (targetNoPostPair N.abi.T)}
     {lt : LegalTarget} {hcl : Rega.LabelClean (targetNoPostPair N.abi.T).toIsa}
     [PostPairOkTables (targetNoPostPair N.abi.T)]
-    {L1Mod L2Mod : Module} {ctx1 ctx1b ctx3a ctx3b : CompileCtx}
-    {ext1b ext2 ext3a ext3b : List (SigEntry × Nat)} {extSigs2 : List SigEntry}
-    {b1 b1b b2 b3a b3b : Nat}
-    (dag : LkSf5StageCompiled N L2Lay lt hcl L1Mod L2Mod ctx1 ctx1b ctx3a ctx3b
-      ext1b ext2 ext3a ext3b extSigs2 b1 b1b b2 b3a b3b)
+    {L1Mod L2PlainMod L2Mod : Module}
+    {ctx1 ctx1bPlain ctxSyncPlain ctxModeV ctx1b ctx3a ctx3b : CompileCtx}
+    {ext1b ext2Plain extSyncPlain extModeV ext2 ext3a ext3b : List (SigEntry × Nat)}
+    {extSigs2 : List SigEntry}
+    {b1 b1bPlain b2Plain bSyncPlain bModeV b1b b2 b3a b3b indMv ind1b ind3a ind3b : Nat}
+    (dag : LkSf5StageCompiled N L2Lay lt hcl L1Mod L2PlainMod L2Mod
+      ctx1 ctx1bPlain ctxSyncPlain ctxModeV ctx1b ctx3a ctx3b
+      ext1b ext2Plain extSyncPlain extModeV ext2 ext3a ext3b extSigs2
+      b1 b1bPlain b2Plain bSyncPlain bModeV b1b b2 b3a b3b indMv ind1b ind3a ind3b)
     (exports : List Sym) (allCode : List N.abi.T.Directive)
     (hCodeEq : allCode =
       dag.certL1.code ++ dag.certL1b.code ++ dag.certL2.code ++
@@ -413,9 +1284,11 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
     (img : RoCodeImage) (hroEmpty : img.rodataOff = img.text.size)
     (hostOf : Int64 → N.abi.T.mach.Host)
     (hbuildOk : RoHostBuildOk N semRo semRoRel exports allCode img hostOf)
-    (Γ : RoState → Env) (Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
-    (hwp : LkSf5StageWpHyp L1Mod L2Mod Γ Ψ1b Ψ3a Ψ3b (fun Γ₀ => dag.certL2.sem Γ₀))
-    (hcs : LkSf5StageCodeSpecOk N.abi.T img hostOf Ψ1b Ψ3a Ψ3b 2048 18432 24576) :
+    (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
+    (hwp : LkSf5StageWpHyp L1Mod L2PlainMod L2Mod Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
+      (fun Γ₀ => dag.certL2Plain.sem Γ₀) (fun Γ₀ => dag.certL2.sem Γ₀))
+    (hcs : LkSf5StageCodeSpecOk N.abi.T img hostOf Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
+      indMv ind1b ind3a ind3b) :
     RealizationRoAt semRoRel lkSfAdLayerMod Γ Ψ3b where
   image := img
   exports := exports
@@ -435,6 +1308,9 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
     let h := hostOf baseAddr
     let ro := img.roStateAtWith baseAddr (fun _ => none)
     have hmemEmpty : ro.mem = ∅ := roStateAtWith_mem_empty baseAddr (fun _ => none) hroEmpty
+    have hconf1 : RoConformsAt L1Mod ro := roConformsAt_of_rodata_nil dag.hL1Ro ro
+    have hconf1b : RoConformsAt lkSfAccHookMod ro := roConformsAt_of_rodata_nil rfl ro
+    have hconf3a : RoConformsAt lkSfIndLayerMod ro := roConformsAt_of_rodata_nil rfl ro
     have hconfAd : RoConformsAt lkSfAdLayerMod ro := roConformsAt_of_rodata_nil rfl ro
     let c1 : List N.abi.T.Directive := dag.certL1.code
     let c1b : List N.abi.T.Directive := dag.certL1b.code
@@ -473,12 +1349,14 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
       exact list_isInfixAt_append_right (list_isInfixAt_append_right
         (list_isInfixAt_append_right (list_isInfixAt_append_right
           (list_isInfixAt_self_prefix _ _))))
+    have hMv : N.abi.T.FnSpecRo h ro "lk_sf_mode_v_cb"
+        (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind1b 0 :=
+      lkSf_pass1_modeV_fnSpec dag hwp hmemEmpty hlblUniq hroOk hcaOk
+        hinf1 hinf1b hinf2 hinf3a hinf3b (hcs.csMv baseAddr halign hfit)
     have hL1Spec : ∀ f ∈ L1Mod.fns,
         N.abi.T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) b1 0 := fun f hf => by
-      have h1 := (dag.certL1.fnSpecGen_of_moduleOkRoInd hwp.hmodL1
-        (roState_conformsAt_of_rodata_nil dag.hL1Ro ro) (hwp.hcodeConf1 ro hconfAd)
-        hinf1 hlblUniq (fun _ hx => nomatch hx)
-        (dag.hTbl1 ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
+      have h1 := (directCertGen_fnSpecGen_of_fnsOk dag.certL1 dag.hL1Nodup (hwp.hL1 ro hconf1)
+        hinf1 hlblUniq (dag.hTbl1 ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
         hroOk hcaOk (fun hci => by rw [dag.hNoInd1] at hci; cases hci)
         (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) hf).2
       exact (targetNoPostPair_fnSpecRo_iff.mp h1).mono_bound (dag.certL1.bound_le_max f.name)
@@ -493,10 +1371,9 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
         N.abi.T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) b1b 0 := fun f hf => by
       have hcs1b' : (targetNoPostPair N.abi.T).CodeSpecOk h ro (Ψ1b ro) ctx1b.indBudget 0 := by
         rw [dag.hInd1b]
-        exact targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs1b baseAddr halign hfit)
-      have h1b := (dag.certL1b.fnSpecGen_of_moduleOkRoInd hwp.hmodL1b
-        (roState_conformsAt_of_rodata_nil rfl ro) (hwp.hcodeConf1b ro hconfAd)
-        hinf1b hlblUniq (fun _ hx => nomatch hx)
+        exact targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs1b baseAddr halign hfit hcaOk hMv)
+      have h1b := (directCertGen_fnSpecGen_of_fnsOk dag.certL1b lkSfAccHookMod_fns_nodup
+        (hwp.hL1b ro hconf1b) hinf1b hlblUniq
         (dag.hTbl1b ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
         hroOk hcaOk (fun _ => hcs1b') hL1bExt dag.hExt1bEq dag.hExt1bDisj hf).2
       exact (targetNoPostPair_fnSpecRo_iff.mp h1b).mono_bound (dag.certL1b.bound_le_max f.name)
@@ -537,16 +1414,21 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
       · rw [← hnm, ← ha, ← hr]; exact (hL1Spec f hf).mono_bound hble hfitB
       · rw [← hnm, ← ha, ← hr]; exact (hL1bSpec f hf).mono_bound hble hfitB
       · rw [← hnm, ← ha, ← hr]; exact (hL2Spec f hf).mono_bound hble hfitB
+    have hSplit3a : lkSfIndLayerMod.fns =
+        lkSfIndHelperSrc_fns ++ (lkInd_fns ++ lkIndNested_fns ++ lkSfAddIndSrc_fns) := by
+      dsimp only [lkSfIndLayerMod, lkSfIndLayer_fns]; simp only [List.append_assoc]
     have hL3aSpec : ∀ f ∈ lkSfIndLayerMod.fns,
         N.abi.T.FnSpecRo h ro f.name (Γ ro f.name f.as f.rs) b3a 0 := fun f hf => by
-      have hcs3a' : (targetNoPostPair N.abi.T).CodeSpecOk h ro (Ψ3a ro) ctx3a.indBudget 0 := by
-        rw [dag.hInd3a]
-        exact targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs3a baseAddr halign hfit)
-      have h3a := (dag.certL3a.fnSpecGen_of_moduleOkRoInd hwp.hmodL3a
-        (roState_conformsAt_of_rodata_nil rfl ro) (hwp.hcodeConf3a ro hconfAd)
-        hinf3a hlblUniq (fun _ hx => nomatch hx)
-        (dag.hTbl3a ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
-        hroOk hcaOk (fun _ => hcs3a') hL3aExt dag.hExt3aEq dag.hExt3aDisj hf).2
+      have h3a := (directCertGen_split_fnSpecGen dag.certL3a hSplit3a dag.hL3aNodup
+        (hwp.hL3aPre ro hconf3a) (hwp.hL3aPost ro hconf3a) hinf3a hlblUniq
+        (dag.hTbl3a ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h) hroOk hcaOk
+        (fun hPre _ => by
+          rw [dag.hInd3a]
+          refine targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs3a baseAddr halign hfit hcaOk
+            fun g hg => (targetNoPostPair_fnSpecRo_iff.mp
+              (hPre g (lkSfIndCbFns_sub_helpers g hg))).mono_bound
+              (dag.hIndCbBounds g hg) dag.hind3aFit))
+        hL3aExt dag.hExt3aEq dag.hExt3aDisj hf).2
       exact (targetNoPostPair_fnSpecRo_iff.mp h3a).mono_bound (dag.certL3a.bound_le_max f.name)
         dag.hb3a
     have hL3bExt : ∀ p ∈ ext3b,
@@ -560,14 +1442,30 @@ REAL `Amd64.Native.byteSemRoRel` or `Arm64.Native.byteSemRoRel` (`0` mock `Nativ
       · rw [← hnm, ← ha, ← hr]; exact (hL1bSpec f hf).mono_bound hble hfitB
       · rw [← hnm, ← ha, ← hr]; exact (hL2Spec f hf).mono_bound hble hfitB
       · rw [← hnm, ← ha, ← hr]; exact (hL3aSpec f hf).mono_bound hble hfitB
-    have hcs3b' : (targetNoPostPair N.abi.T).CodeSpecOk h ro (Ψ3b ro) ctx3b.indBudget 0 := by
-      rw [dag.hInd3b]
-      exact targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs3b baseAddr halign hfit)
-    have hfnSpecNp := (dag.certL3b.fnSpecGen_of_moduleOkRoInd hwp.hmodL3b
-      (roState_conformsAt_of_rodata_nil rfl ro) (hwp.hcodeConf1 ro hconfAd)
-      hinf3b hlblUniq (fun _ hx => nomatch hx)
-      (dag.hTbl3b ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h)
-      hroOk hcaOk (fun _ => hcs3b') hL3bExt dag.hExt3bEq dag.hExt3bDisj hmemFn).2
+    have hSplit3b : lkSfAdLayerMod.fns =
+        lkSfAdCbSrc_fns ++ (lkAddDecl_fns ++ lkSfModeVSrc_fns ++ lkSfEntrySrc_fns) := by
+      dsimp only [lkSfAdLayerMod, lkSfAdLayer_fns]; simp only [List.append_assoc]
+    have hAddInd3b : N.abi.T.FnSpecRo h ro "lk_sf_ad_add_inductive"
+        (Γ ro "lk_sf_ad_add_inductive" lk_sf_ad_add_inductive.as lk_sf_ad_add_inductive.rs)
+        ind3b 0 :=
+      (hL3aSpec lk_sf_ad_add_inductive lk_sf_ad_add_inductive_mem_indLayer).mono_bound
+        dag.hb3aLe3b dag.hind3bFit
+    have hCoreVm3b : N.abi.T.FnSpecRo h ro "lk_sf_corevm_exec_cb"
+        (Γ ro "lk_sf_corevm_exec_cb" [i64, i64, i64, i64, i64, i64] [i32]) ind3b 0 :=
+      (hL1Spec lk_sf_corevm_exec_cb dag.hCoreVmMem).mono_bound dag.hb1Le3b dag.hind3bFit
+    have hMv3b : N.abi.T.FnSpecRo h ro "lk_sf_mode_v_cb"
+        (Γplain ro "lk_sf_mode_v_cb" [i64, i64, i64, i64] [i64]) ind3b 0 :=
+      hMv.mono_bound dag.hind1bLe3b dag.hind3bFit
+    have hfnSpecNp := (directCertGen_split_fnSpecGen dag.certL3b hSplit3b dag.hL3bNodup
+      (hwp.hL3bPre ro hconfAd) (hwp.hL3bPost ro hconfAd) hinf3b hlblUniq
+      (dag.hTbl3b ▸ Target.TablesOk_nil (targetNoPostPair N.abi.T) h) hroOk hcaOk
+      (fun hPre _ => by
+        rw [dag.hInd3b]
+        refine targetNoPostPair_codeSpecOk_iff.mpr (hcs.cs3b baseAddr halign hfit hcaOk
+          (fun g hg => (targetNoPostPair_fnSpecRo_iff.mp (hPre g hg)).mono_bound
+            (dag.hAdCbBounds g hg) dag.hind3bFit)
+          hAddInd3b hCoreVm3b hMv3b))
+      hL3bExt dag.hExt3bEq dag.hExt3bDisj hmemFn).2
     have hfnSpec := targetNoPostPair_fnSpecGen_iff.mp hfnSpecNp
     exact ⟨_, hfnSpec, fun ins hdom inB scrB hin hscr hnwi hnws m hm hdisj =>
       hwp.hbody hmemFn ro hconfAd _ m _
@@ -897,6 +1795,16 @@ end
 #guard lkSfObj3Spec.fnNames.length == 158
 
 private theorem lkSfCommon_std3_bundle : True := by
+  let _ := @lkSfSync_fns_wf
+  let _ := @lkSfModeV_fns_wf
+  let _ := @lk_sf_mode_v_cb_mem_modeVMod
+  let _ := @lkSfIndCbFns_sub_helpers
+  let _ := @lk_sf_ad_add_inductive_mem_indLayer
+  let _ := @lk_sf_corevm_exec_cb_mem_rtLive
+  let _ := @lk_sf_corevm_exec_cb_mem_rtLiveSwar
+  let _ := @lkSfAccHookMod_fns_nodup
+  let _ := @lkSfSyncMod_fns_nodup
+  let _ := @lkSfModeVMod_fns_nodup
   let _ := @targetNoPostPair_assignSig
   let _ := @targetNoPostPair_fnSpecGen_iff
   let _ := @targetNoPostPair_fnSpecRo_iff
@@ -907,6 +1815,21 @@ private theorem lkSfCommon_std3_bundle : True := by
   let _ := @roState_conformsAt_of_rodata_nil
   let _ := @fnSpec_legalEnv_restrict_of_id
   let _ := @mem_of_mem_flatten_sccOrder_sf
+  let _ := @list_isInfixAt_of_split.{0}
+  let _ := @codeSpecOk_lkSfBot
+  let _ := @codeSpecOk_lkSfSingleton
+  let _ := @codeSpecOk_lkSfUnion
+  let _ := @codeSpecOk_lkSfFns
+  let _ := @lkSf_csMv_of_singleton
+  let _ := @lkSf_cs1b_of_bot
+  let _ := @lkSf_cs1b_of_singleton
+  let _ := @lkSf_cs3a_of_indCbs
+  let _ := @lkSf_cs3b_of_adCbs
+  let _ := @lkSf_codeSpecOk_plain
+  let _ := @lkSf_codeSpecOk_modeV
+  let _ := @compileModuleGenDirectAux_append_split
+  let _ := @directCertGen_fnSpecGen_of_fnsOk
+  let _ := @directCertGen_split_fnSpecGen
   let _ := @lkSf_realize5Stage_roAt
   let _ := @lkSf_nativeCertRoAt_of_realize
   trivial

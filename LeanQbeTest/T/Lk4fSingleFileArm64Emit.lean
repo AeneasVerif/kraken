@@ -38,23 +38,24 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arm64 SingleFile Verified Certificates, `byteSemRoRel` Realization & ELF64 Emitter
+# Arm64 SingleFile 2-Pass 5-Stage `byteSemRoRel` Realization & ELF64 Emitter
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`, **ZERO runtime `Spill`**,
-**ZERO re-lowering**, **ZERO `UpstreamEnv`**, **ZERO mock `NativeSem`**:
-1. Combines all 5 strictly stratified SingleFile DAG certificates directly on the REAL Lean 4.38.0
-   source modules (`555 + 13 + 136 + 108 + 50 = 862` fns, `maxBound <= 32768 = maxNativeStack`):
-   - Layer 1: `lkSfRtArm64Cert` (`lkSfRtLiveSwarMod`, `555` fns, `allowCallInd := false`, `<= 2048`)
-   - Layer 1b: `lkSfAccArm64Cert` (`lkSfAccHookMod`, `13` fns, `indBudget := 2048`, `<= 4096`)
-   - Layer 2: `lkSfTcArm64SccCert` (`lkSfTcArm64BudgetMod`, `136` fns, Tarjan SCC, `<= 16384`)
-   - Layer 3a: `lkSfIndArm64Cert` (`lkSfIndLayerMod`, `108` fns, `indBudget := 18432`, `<= 22528`)
-   - Layer 3b: `lkSfAdArm64Cert` (`lkSfAdLayerMod`, `50` fns, `indBudget := 24576`, `<= 32768`)
-2. Constructs `lkSfArm64CompiledDag`, `lkSfArm64RealizationRoAt` onto REAL
-   `Arm64.Native.byteSemRoRel`, and `lkSfArm64_byteSemRoRel_sound` paired with REAL
-   `JitWpA64.jitWpA64Backend`.
+**ZERO re-lowering**, **ZERO `UpstreamEnv`**, **ZERO mock `NativeSem`**, **ZERO duplicated code**:
+1. Combines all 2-pass non-reentrant dual-budget SingleFile DAG certificates (`862` fns) on ONE
+   single machine-code stream:
+   - Pass 1 (`Plain`, `hooks == NULL`): `L1` SWAR (`≤ 1280`, `lk_sf_corevm_exec_cb ≤ 1024`) ->
+     `L1bPlain` (`indBudget := 0`, `≤ 1536`, same `AllCode`) -> `L2Plain` (`sccB := 6144`,
+     `≤ 7168`, same `AllCode`) -> `SyncPlain` (`≤ 7424`, infix of `L3a`) -> `ModeV`
+     (`indBudget := 1024`, `≤ 8192`, infix of `L3b`) => `lk_sf_mode_v_cb ≤ 8192`!
+   - Pass 2 (`Mode-V`): `L1` SWAR (`≤ 1280`) -> `L1b` (`indBudget := 8192`, `≤ 8704`) ->
+     `L2` (`sccB := 16384`, `≤ 18432`) -> `L3a` (`indBudget := 19456`, `≤ 22528`) ->
+     `L3b` (`indBudget := 24576`, `≤ 32768 = maxNativeStack`).
+2. Constructs `lkSfArm64CompiledDag`, constructive `lkSfArm64_codeSpecOk_{plain,modeV}`,
+   `lkSfArm64RealizationRoAt{,_plain,_modeV}` onto REAL `Arm64.Native.byteSemRoRel`, and
+   `lkSfArm64_byteSemRoRel_sound` paired with REAL `JitWpA64.jitWpA64Backend`.
 3. Proves `lkSfObj{1,2,3}Arm64_elf_sound` directly on certified `Cert.code` and defines
-   `emitArm64SingleFileObjs` writing `lk_sf_rt_core_env.o`, `lk_sf_tc_engine.o`, and
-   `lk_sf_add_decl_ind.o`.
+   `emitArm64SingleFileObjs`.
 -/
 
 set_option autoImplicit false
@@ -74,6 +75,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Cert
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Wp
 open LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
@@ -97,15 +99,23 @@ local instance : PostPairOkTables (targetNoPostPair armTarget) :=
 
 public section
 
-/-! ## 1. Layer 2 (`Tc`) Tarjan-SCC Certificate (`SccCert.code = AllCode`) -/
+/-! ## 1. Layer 2 (`Tc` & `TcPlain`) Dual-Budget Tarjan-SCC Certificates (Same `AllCode`) -/
 
 run_cmd do
   let tcShard (fi : Nat) : Lean.Name :=
     `LeanQbeTest.T ++ Lean.Name.mkSimple s!"Lk4fSingleFileArm64TcS{sfTcShardOf fi}"
-  emitSccAssemble `LeanQbeTest.T.Lk4fSingleFileArm64TcPlan "lkSfTcArm64" tcShard
-    ``lkSfTcArm64Target ``lkSfTcArm64Isa ``lkSfTcArm64Layout ``armLegalTarget
+  emitSfSccAssembleDual `LeanQbeTest.T.Lk4fSingleFileArm64TcPlan "lkSfTcArm64" "lkSfTcArm64"
+    tcShard ``lkSfTcArm64Target ``lkSfTcArm64Isa ``lkSfTcArm64Layout ``armLegalTarget
     ``lkSfTcArm64LabelClean ``lkSfTcArm64ExtBounds ``lkSfTcArm64ExtSigs
-    ``lkSfTcArm64ExportBounds 0 16384 lkSfTcArm64PlanMeta
+    ``lkSfTcArm64ExportBounds 0 18432 lkSfTcArm64PlanMeta
+  emitSfSccAssembleDual `LeanQbeTest.T.Lk4fSingleFileArm64TcPlan "lkSfTcArm64" "lkSfTcArm64Plain"
+    tcShard ``lkSfTcArm64Target ``lkSfTcArm64Isa ``lkSfTcArm64Layout ``armLegalTarget
+    ``lkSfTcArm64LabelClean ``lkSfTcArm64PlainExtBounds ``lkSfTcArm64ExtSigs
+    ``lkSfTcArm64PlainExportBounds 0 7168 lkSfTcArm64PlanMeta
+
+theorem lkSfTcArm64PlainSccCert_code_eq_tc :
+    lkSfTcArm64PlainSccCert.code = lkSfTcArm64SccCert.code :=
+  lkSfTcArm64PlainSccCert_code_eq.trans lkSfTcArm64SccCert_code_eq.symm
 
 /-! ## 2. Layer Cardinalities, Ceilings, Cross-Layer & `indBudget` Bounds (`<= std3`) -/
 
@@ -125,6 +135,14 @@ private theorem lkSfAdArm64Mod_fns_eq :
     lkSfAdLayerMod.fns = lkSfAdArm64AllFlat.map TFlatFn.toFn :=
   lkSfAdArm64MatMod_fns_eq.symm.trans lkSfAdArm64MatMod_fns_flat_eq
 
+private theorem lkSfSyncArm64Mod_fns_eq :
+    lkSfSyncMod.fns = lkSfSyncArm64PlainAllFlat.map TFlatFn.toFn :=
+  lkSfSyncArm64PlainMatMod_fns_eq.symm.trans lkSfSyncArm64PlainMatMod_fns_flat_eq
+
+private theorem lkSfModeVArm64Mod_fns_eq :
+    lkSfModeVMod.fns = lkSfModeVArm64AllFlat.map TFlatFn.toFn :=
+  lkSfModeVArm64MatMod_fns_eq.symm.trans lkSfModeVArm64MatMod_fns_flat_eq
+
 theorem lkSfRtArm64_len : lkSfRtLiveSwarMod.fns.length = 555 := by
   rw [lkSfRtArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
 
@@ -133,19 +151,39 @@ theorem lkSfAccArm64_len : lkSfAccHookMod.fns.length = 13 := by
 
 theorem lkSfTcArm64_len : lkSfTcArm64BudgetMod.fns.length = 136 := by t_kernel_rfl
 
+theorem lkSfTcArm64Plain_len : lkSfTcArm64PlainBudgetMod.fns.length = 136 := by t_kernel_rfl
+
 theorem lkSfIndArm64_len : lkSfIndLayerMod.fns.length = 108 := by
   rw [lkSfIndArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
 
 theorem lkSfAdArm64_len : lkSfAdLayerMod.fns.length = 50 := by
   rw [lkSfAdArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
 
-theorem lkSfRtArm64_bound_le (nm : Sym) : lkSfRtArm64Cert.bound nm ≤ 2048 :=
+theorem lkSfSyncArm64Plain_len : lkSfSyncMod.fns.length = 1 := by
+  rw [lkSfSyncArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
+
+theorem lkSfModeVArm64_len : lkSfModeVMod.fns.length = 7 := by
+  rw [lkSfModeVArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
+
+theorem lkSfRtArm64_bound_le (nm : Sym) : lkSfRtArm64Cert.bound nm ≤ 1280 :=
   lkSfRtArm64Cert.bound_le_max nm
 
-theorem lkSfAccArm64_bound_le (nm : Sym) : lkSfAccArm64Cert.bound nm ≤ 4096 :=
+theorem lkSfAccArm64Plain_bound_le (nm : Sym) : lkSfAccArm64PlainCert.bound nm ≤ 1536 :=
+  lkSfAccArm64PlainCert.bound_le_max nm
+
+theorem lkSfTcArm64Plain_bound_le (nm : Sym) : lkSfTcArm64PlainSccCert.bound nm ≤ 7168 :=
+  lkSfTcArm64PlainSccCert.bound_le_max nm
+
+theorem lkSfSyncArm64Plain_bound_le (nm : Sym) : lkSfSyncArm64PlainCert.bound nm ≤ 7424 :=
+  lkSfSyncArm64PlainCert.bound_le_max nm
+
+theorem lkSfModeVArm64_bound_le (nm : Sym) : lkSfModeVArm64Cert.bound nm ≤ 8192 :=
+  lkSfModeVArm64Cert.bound_le_max nm
+
+theorem lkSfAccArm64_bound_le (nm : Sym) : lkSfAccArm64Cert.bound nm ≤ 8704 :=
   lkSfAccArm64Cert.bound_le_max nm
 
-theorem lkSfTcArm64_bound_le (nm : Sym) : lkSfTcArm64SccCert.bound nm ≤ 16384 :=
+theorem lkSfTcArm64_bound_le (nm : Sym) : lkSfTcArm64SccCert.bound nm ≤ 18432 :=
   lkSfTcArm64SccCert.bound_le_max nm
 
 theorem lkSfIndArm64_bound_le (nm : Sym) : lkSfIndArm64Cert.bound nm ≤ 22528 :=
@@ -154,17 +192,62 @@ theorem lkSfIndArm64_bound_le (nm : Sym) : lkSfIndArm64Cert.bound nm ≤ 22528 :
 theorem lkSfAdArm64_bound_le (nm : Sym) : lkSfAdArm64Cert.bound nm ≤ 32768 :=
   lkSfAdArm64Cert.bound_le_max nm
 
-/-- Cross-layer bound compatibility: every Layer 1b extern bound (`2048`) dominates Layer 1's
-proved compiled stack bound (`<= std3`). -/
 theorem lkSfAccArm64_ext_bounds_sound :
     ∀ p ∈ lkSfAccArm64Ext0, lkSfRtArm64Cert.bound p.1.1 ≤ p.2 := by
   intro p hp
-  have hge : lkSfAccArm64Ext0.all (fun q => Nat.ble 2048 q.2) = true := by t_kernel_rfl
+  have hge : lkSfAccArm64Ext0.all (fun q => Nat.ble 1280 q.2) = true := by t_kernel_rfl
   exact Nat.le_trans (lkSfRtArm64_bound_le p.1.1)
     (Nat.le_of_ble_eq_true (List.all_eq_true.mp hge p hp))
 
-/-- Cross-layer bound compatibility: every Layer 2 extern bound (`2048` for Layer 1, `4096` for
-Layer 1b) dominates its defining layer's proved stack bound (`<= std3`). -/
+theorem lkSfTcArm64Plain_ext_bounds_sound :
+    ∀ p ∈ lkSfTcArm64PlainExtBounds,
+      (if lkSfRtLiveNames.contains p.1.1
+       then lkSfRtArm64Cert.bound p.1.1
+       else lkSfAccArm64PlainCert.bound p.1.1) ≤ p.2 := by
+  intro p hp
+  have hchk : lkSfTcArm64PlainExtBounds.all
+      (fun q => Nat.ble (if lkSfRtLiveNames.contains q.1.1 then 1280 else 1536) q.2) = true := by
+    t_kernel_rfl
+  have hle := Nat.le_of_ble_eq_true (List.all_eq_true.mp hchk p hp)
+  by_cases h1 : lkSfRtLiveNames.contains p.1.1
+  · simp only [h1, ↓reduceIte] at hle ⊢
+    exact Nat.le_trans (lkSfRtArm64_bound_le p.1.1) hle
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hle ⊢
+    exact Nat.le_trans (lkSfAccArm64Plain_bound_le p.1.1) hle
+
+theorem lkSfSyncArm64Plain_ext_bounds_sound :
+    ∀ p ∈ lkSfSyncArm64PlainExt0, lkSfTcArm64PlainSccCert.bound p.1.1 ≤ p.2 := by
+  intro p hp
+  have hge : lkSfSyncArm64PlainExt0.all (fun q => Nat.ble 7168 q.2) = true := by t_kernel_rfl
+  exact Nat.le_trans (lkSfTcArm64Plain_bound_le p.1.1)
+    (Nat.le_of_ble_eq_true (List.all_eq_true.mp hge p hp))
+
+theorem lkSfModeVArm64_ext_bounds_sound :
+    ∀ p ∈ lkSfModeVArm64Ext0,
+      (if lkSfRtLiveNames.contains p.1.1 then lkSfRtArm64Cert.bound p.1.1
+       else if (lkSfAccHook_fns.map Fn.name).contains p.1.1 then lkSfAccArm64PlainCert.bound p.1.1
+       else if (lkSfTcEngine_fns.map Fn.name).contains p.1.1 then
+         lkSfTcArm64PlainSccCert.bound p.1.1
+       else lkSfSyncArm64PlainCert.bound p.1.1) ≤ p.2 := by
+  intro p hp
+  have hchk : lkSfModeVArm64Ext0.all
+      (fun q => Nat.ble (lkSfModeVArm64BoundOf q.1.1) q.2) = true := by t_kernel_rfl
+  have hle := Nat.le_of_ble_eq_true (List.all_eq_true.mp hchk p hp)
+  dsimp only [lkSfModeVArm64BoundOf] at hle
+  by_cases h1 : lkSfRtLiveNames.contains p.1.1
+  · simp only [h1, ↓reduceIte] at hle ⊢
+    exact Nat.le_trans (lkSfRtArm64_bound_le p.1.1) hle
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hle ⊢
+    by_cases h2 : (lkSfAccHook_fns.map Fn.name).contains p.1.1
+    · simp only [h2, ↓reduceIte] at hle ⊢
+      exact Nat.le_trans (lkSfAccArm64Plain_bound_le p.1.1) hle
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hle ⊢
+      by_cases h3 : (lkSfTcEngine_fns.map Fn.name).contains p.1.1
+      · simp only [h3, ↓reduceIte] at hle ⊢
+        exact Nat.le_trans (lkSfTcArm64Plain_bound_le p.1.1) hle
+      · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hle ⊢
+        exact Nat.le_trans (lkSfSyncArm64Plain_bound_le p.1.1) hle
+
 theorem lkSfTcArm64_ext_bounds_sound :
     ∀ p ∈ lkSfTcArm64ExtBounds,
       (if lkSfRtLiveNames.contains p.1.1
@@ -172,7 +255,7 @@ theorem lkSfTcArm64_ext_bounds_sound :
        else lkSfAccArm64Cert.bound p.1.1) ≤ p.2 := by
   intro p hp
   have hchk : lkSfTcArm64ExtBounds.all
-      (fun q => Nat.ble (if lkSfRtLiveNames.contains q.1.1 then 2048 else 4096) q.2) = true := by
+      (fun q => Nat.ble (if lkSfRtLiveNames.contains q.1.1 then 1280 else 8704) q.2) = true := by
     t_kernel_rfl
   have hle := Nat.le_of_ble_eq_true (List.all_eq_true.mp hchk p hp)
   by_cases h1 : lkSfRtLiveNames.contains p.1.1
@@ -181,8 +264,6 @@ theorem lkSfTcArm64_ext_bounds_sound :
   · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hle ⊢
     exact Nat.le_trans (lkSfAccArm64_bound_le p.1.1) hle
 
-/-- Cross-layer bound compatibility: every Layer 3a extern bound (`2048`/`4096`/`16384`) dominates
-its defining layer's proved stack bound (`<= std3`). -/
 theorem lkSfIndArm64_ext_bounds_sound :
     ∀ p ∈ lkSfIndArm64Ext0,
       (if lkSfRtLiveNames.contains p.1.1 then lkSfRtArm64Cert.bound p.1.1
@@ -203,8 +284,6 @@ theorem lkSfIndArm64_ext_bounds_sound :
     · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hle ⊢
       exact Nat.le_trans (lkSfTcArm64_bound_le p.1.1) hle
 
-/-- Cross-layer bound compatibility: every Layer 3b extern bound (`2048`/`4096`/`16384`/`22528`)
-dominates its defining layer's proved stack bound (`<= std3`). -/
 theorem lkSfAdArm64_ext_bounds_sound :
     ∀ p ∈ lkSfAdArm64Ext0,
       (if lkSfRtLiveNames.contains p.1.1 then lkSfRtArm64Cert.bound p.1.1
@@ -230,8 +309,7 @@ theorem lkSfAdArm64_ext_bounds_sound :
       · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hle ⊢
         exact Nat.le_trans (lkSfIndArm64_bound_le p.1.1) hle
 
-/-- `callInd` `fnAddrSyms` budget soundness for Layer 3a (`Ind`): every `lk_sf_ind_*` callback has
-proved compiled stack bound `<= lkSfIndArm64Ctx.indBudget = 18432` (`<= std3`). -/
+/-- Exhaustive Layer-3a `fnAddrSyms` budget soundness (all 6 `lk_sf_ind_*` `≤ 19456`). -/
 theorem lkSfIndArm64_fnAddr_bounds_sound :
     ∀ s ∈ lkSfIndArm64Ctx.fnAddrSyms,
       lkSfIndArm64Cert.bound s ≤ lkSfIndArm64Ctx.indBudget := by
@@ -245,44 +323,93 @@ theorem lkSfIndArm64_fnAddr_bounds_sound :
     rw [List.append_nil]
   rw [hbeq]; exact hle
 
-/-- Indirect-call target set invoked inside Layer 3b (`Ad`) under `indBudget = 24576`. -/
-@[expose] def lkSfAdArm64CallIndTargets : List Sym :=
-  [ "lk_sf_ad_check", "lk_sf_ad_ensure_sort", "lk_sf_ad_is_prop"
-  , "lk_sf_ad_is_def_eq", "lk_sf_ad_add_inductive", "lk_sf_corevm_exec_cb" ]
-
-/-- `callInd` budget soundness for Layer 3b (`Ad`): every callback target invoked indirectly from
-Layer 3b has proved compiled stack bound `<= lkSfAdArm64Ctx.indBudget = 24576` (`<= std3`). -/
+/-- Exhaustive Layer-3b `fnAddrSyms` budget soundness (ALL 7 symbols including `"lk_sf_mode_v_cb"`
+via Pass-1 `lkSfModeVArm64Cert ≤ 8192` and `"lk_sf_corevm_exec_cb"` via `lkSfRtArm64Cert ≤ 1024`,
+plus every symbol `≤ 24576` — ZERO silent omissions!). -/
 theorem lkSfAdArm64_fnAddr_bounds_sound :
-    ∀ s ∈ lkSfAdArm64CallIndTargets,
-      (if s == "lk_sf_ad_add_inductive" then lkSfIndArm64Cert.bound s
+    ∀ s ∈ lkSfAdArm64Ctx.fnAddrSyms,
+      (if s == "lk_sf_mode_v_cb" then lkSfModeVArm64Cert.bound s
        else if s == "lk_sf_corevm_exec_cb" then lkSfRtArm64Cert.bound s
+       else if s == "lk_sf_ad_add_inductive" then lkSfIndArm64Cert.bound s
+       else lkSfAdArm64Cert.bound s) ≤
+      (if s == "lk_sf_mode_v_cb" then lkSfAccArm64Ctx.indBudget
+       else if s == "lk_sf_corevm_exec_cb" then lkSfModeVArm64Ctx.indBudget
+       else lkSfAdArm64Ctx.indBudget) ∧
+      (if s == "lk_sf_mode_v_cb" then lkSfModeVArm64Cert.bound s
+       else if s == "lk_sf_corevm_exec_cb" then lkSfRtArm64Cert.bound s
+       else if s == "lk_sf_ad_add_inductive" then lkSfIndArm64Cert.bound s
        else lkSfAdArm64Cert.bound s) ≤ lkSfAdArm64Ctx.indBudget := by
-  have hchk : lkSfAdArm64CallIndTargets.all
-      (fun s => Nat.ble
-        (if s == "lk_sf_ad_add_inductive" then 22528
-         else if s == "lk_sf_corevm_exec_cb" then 2048
-         else (lookupFnBound lkSfAdArm64AllBnds s).getD 0)
-        lkSfAdArm64Ctx.indBudget) = true := by t_kernel_rfl
+  have hchk : lkSfAdArm64Ctx.fnAddrSyms.all
+      (fun s =>
+        let b :=
+          if s == "lk_sf_mode_v_cb" then (lookupFnBound lkSfModeVArm64AllBnds s).getD 0
+          else if s == "lk_sf_corevm_exec_cb" then (lookupFnBound lkSfRtArm64AllBnds s).getD 0
+          else if s == "lk_sf_ad_add_inductive" then (lookupFnBound lkSfIndArm64AllBnds s).getD 0
+          else (lookupFnBound lkSfAdArm64AllBnds s).getD 0
+        let cap :=
+          if s == "lk_sf_mode_v_cb" then lkSfAccArm64Ctx.indBudget
+          else if s == "lk_sf_corevm_exec_cb" then lkSfModeVArm64Ctx.indBudget
+          else lkSfAdArm64Ctx.indBudget
+        Nat.ble b cap && Nat.ble b lkSfAdArm64Ctx.indBudget) = true := by t_kernel_rfl
   intro s hs
-  have hle := Nat.le_of_ble_eq_true (List.all_eq_true.mp hchk s hs)
-  by_cases h1 : (s == "lk_sf_ad_add_inductive") = true
-  · simp only [h1, ↓reduceIte] at hle ⊢
-    exact Nat.le_trans (lkSfIndArm64_bound_le s) hle
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-    by_cases h2 : (s == "lk_sf_corevm_exec_cb") = true
-    · simp only [h2, ↓reduceIte] at hle ⊢
-      exact Nat.le_trans (lkSfRtArm64_bound_le s) hle
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-      have hbeq : lkSfAdArm64Cert.bound s = (lookupFnBound lkSfAdArm64AllBnds s).getD 0 := by
-        change (lookupFnBound (lkSfAdArm64AllBnds ++ []) s).getD 0 = _
-        rw [List.append_nil]
-      rw [hbeq]; exact hle
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp hchk s hs)
+  have hle1 := Nat.le_of_ble_eq_true h1
+  have hle2 := Nat.le_of_ble_eq_true h2
+  by_cases hm : (s == "lk_sf_mode_v_cb") = true
+  · simp only [hm, ↓reduceIte] at hle1 hle2 ⊢
+    have hbeq : lkSfModeVArm64Cert.bound s = (lookupFnBound lkSfModeVArm64AllBnds s).getD 0 := by
+      change (lookupFnBound (lkSfModeVArm64AllBnds ++ []) s).getD 0 = _; rw [List.append_nil]
+    rw [hbeq]; exact ⟨hle1, hle2⟩
+  · simp only [hm, Bool.false_eq_true, ↓reduceIte] at hle1 hle2 ⊢
+    by_cases hc : (s == "lk_sf_corevm_exec_cb") = true
+    · simp only [hc, ↓reduceIte] at hle1 hle2 ⊢
+      have hbeq : lkSfRtArm64Cert.bound s = (lookupFnBound lkSfRtArm64AllBnds s).getD 0 := by
+        change (lookupFnBound (lkSfRtArm64AllBnds ++ []) s).getD 0 = _; rw [List.append_nil]
+      rw [hbeq]; exact ⟨hle1, hle2⟩
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hle1 hle2 ⊢
+      by_cases hi : (s == "lk_sf_ad_add_inductive") = true
+      · simp only [hi, ↓reduceIte] at hle1 hle2 ⊢
+        have hbeq : lkSfIndArm64Cert.bound s = (lookupFnBound lkSfIndArm64AllBnds s).getD 0 := by
+          change (lookupFnBound (lkSfIndArm64AllBnds ++ []) s).getD 0 = _; rw [List.append_nil]
+        rw [hbeq]; exact ⟨hle1, hle2⟩
+      · simp only [hi, Bool.false_eq_true, ↓reduceIte] at hle1 hle2 ⊢
+        have hbeq : lkSfAdArm64Cert.bound s = (lookupFnBound lkSfAdArm64AllBnds s).getD 0 := by
+          change (lookupFnBound (lkSfAdArm64AllBnds ++ []) s).getD 0 = _; rw [List.append_nil]
+        rw [hbeq]; exact ⟨hle1, hle2⟩
+
+theorem lkSfIndCbArm64_bounds :
+    ∀ f ∈ lkSfIndCbFns, lkSfIndArm64Cert.bound f.name ≤ 19456 := by
+  intro f hf
+  simp only [lkSfIndCbFns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact lkSfIndArm64_fnAddr_bounds_sound _ (by decide)
+
+theorem lkSfAdCbArm64_bounds :
+    ∀ f ∈ lkSfAdCbSrc_fns, lkSfAdArm64Cert.bound f.name ≤ 24576 := by
+  intro f hf
+  simp only [lkSfAdCbSrc_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl
+  · change lkSfAdArm64Cert.bound "lk_sf_ad_check" ≤ lkSfAdArm64Ctx.indBudget
+    simpa using (lkSfAdArm64_fnAddr_bounds_sound "lk_sf_ad_check" (by decide)).2
+  · change lkSfAdArm64Cert.bound "lk_sf_ad_ensure_sort" ≤ lkSfAdArm64Ctx.indBudget
+    simpa using (lkSfAdArm64_fnAddr_bounds_sound "lk_sf_ad_ensure_sort" (by decide)).2
+  · change lkSfAdArm64Cert.bound "lk_sf_ad_is_prop" ≤ lkSfAdArm64Ctx.indBudget
+    simpa using (lkSfAdArm64_fnAddr_bounds_sound "lk_sf_ad_is_prop" (by decide)).2
+  · change lkSfAdArm64Cert.bound "lk_sf_ad_is_def_eq" ≤ lkSfAdArm64Ctx.indBudget
+    simpa using (lkSfAdArm64_fnAddr_bounds_sound "lk_sf_ad_is_def_eq" (by decide)).2
 
 /-! ## 3. End-to-End `FnSpecGen` & `FnSpec` Layer Theorems (`<= std3`) -/
 
 private theorem lkSfTcArm64BudgetMod_wf : ∀ f ∈ lkSfTcArm64BudgetMod.toModule.fns, f.Wf := by
   intro f hf
   rw [lkSfTcArm64BudgetMod_fns_flat_eq] at hf
+  obtain ⟨tf, _, rfl⟩ := List.mem_map.mp hf
+  exact Func.wf_of_denote tf.body rfl
+
+private theorem lkSfTcArm64PlainBudgetMod_wf :
+    ∀ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns, f.Wf := by
+  intro f hf
+  rw [lkSfTcArm64PlainBudgetMod_fns_flat_eq] at hf
   obtain ⟨tf, _, rfl⟩ := List.mem_map.mp hf
   exact Func.wf_of_denote tf.body rfl
 
@@ -299,6 +426,13 @@ private theorem lkSfTcArm64BudgetMod_leg :
   simp only [Bool.and_eq_true, beq_iff_eq] at h1
   exact h1
 
+private theorem lkSfTcArm64PlainBudgetMod_leg :
+    ∀ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns,
+      armLegalTarget.legalSig f.as = f.as ∧ armLegalTarget.legalSig f.rs = f.rs := by
+  intro f hf
+  rw [lkSfTcArm64PlainBudgetMod_fns_flat_eq, ← lkSfTcArm64BudgetMod_fns_flat_eq] at hf
+  exact lkSfTcArm64BudgetMod_leg f hf
+
 private def lkSfTcArm64ExtNamesBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfTcArm64ExtSigs.map Prod.fst)
 
@@ -307,6 +441,10 @@ private theorem lkSfTcArm64ExtSigs_nodup : (lkSfTcArm64ExtSigs.map Prod.fst).Nod
 
 private theorem lkSfTcArm64ExtBounds_map_fst :
     lkSfTcArm64ExtBounds.map Prod.fst = lkSfTcArm64ExtSigs := by
+  t_kernel_rfl
+
+private theorem lkSfTcArm64PlainExtBounds_map_fst :
+    lkSfTcArm64PlainExtBounds.map Prod.fst = lkSfTcArm64ExtSigs := by
   t_kernel_rfl
 
 private theorem eq_of_fst_eq_of_nodup_map_fst {α β : Type _} {xs : List (α × β)}
@@ -343,6 +481,14 @@ private theorem lkSfTcArm64ExtBounds_uniq :
     rw [← lkSfTcArm64ExtBounds_map_fst, List.map_map] at h
     exact h)
 
+private theorem lkSfTcArm64PlainExtBounds_uniq :
+    ∀ p ∈ lkSfTcArm64PlainExtBounds, ∀ q ∈ lkSfTcArm64PlainExtBounds,
+      p.1.1 = q.1.1 → p.2 = q.2 :=
+  ext_eq_of_nodup (by
+    have h := lkSfTcArm64ExtSigs_nodup
+    rw [← lkSfTcArm64PlainExtBounds_map_fst, List.map_map] at h
+    exact h)
+
 private theorem lkSfTcArm64_disj_ext :
     ∀ nm ∈ lkSfTcArm64BudgetMod.toModule.fns.map Fn.name,
       nm ∉ lkSfTcArm64ExtSigs.map Prod.fst := by
@@ -355,6 +501,12 @@ private theorem lkSfTcArm64_disj_ext :
   have h2 : (lkSfTcArm64ExtSigs.map Prod.fst).contains nm = true := List.contains_iff_mem.mpr hmem
   rw [h2] at h1
   cases h1
+
+private theorem lkSfTcArm64Plain_disj_ext :
+    ∀ nm ∈ lkSfTcArm64PlainBudgetMod.toModule.fns.map Fn.name,
+      nm ∉ lkSfTcArm64ExtSigs.map Prod.fst := by
+  rw [lkSfTcArm64PlainBudgetMod_fns_flat_eq, ← lkSfTcArm64BudgetMod_fns_flat_eq]
+  exact lkSfTcArm64_disj_ext
 
 theorem lkSfTcArm64_all_fnSpec (Γ₀ : Env)
     (hext : ∀ p ∈ lkSfTcArm64ExtBounds,
@@ -378,6 +530,28 @@ theorem lkSfTcArm64_all_fnSpec (Γ₀ : Env)
     (Target.TablesOk_nil lkSfTcArm64Target _) hf
   exact ⟨hres.1, targetNoPostPair_fnSpecGen_iff.mp hres.2⟩
 
+theorem lkSfTcArm64Plain_all_fnSpec (Γ₀ : Env)
+    (hext : ∀ p ∈ lkSfTcArm64PlainExtBounds,
+      armTarget.FnSpec lkSfTcArm64PlainSccCert.host p.1.1
+        (legalEnv armLegalTarget
+          (Env.restrict Γ₀ lkSfTcArm64ExtSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    {f : Fn} (hf : f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns) :
+    armTarget.Defined lkSfTcArm64PlainSccCert.host f.name ∧
+    armTarget.FnSpec lkSfTcArm64PlainSccCert.host f.name
+      (legalEnv armLegalTarget
+        (Env.onlyFn f (lkSfTcArm64PlainSccCert.sem Γ₀))
+        f.name (armLegalTarget.legalSig f.as) (armLegalTarget.legalSig f.rs))
+      (lkSfTcArm64PlainSccCert.bound f.name) 0 := by
+  have hext' : ∀ p ∈ lkSfTcArm64PlainExtBounds,
+      lkSfTcArm64Target.FnSpec lkSfTcArm64PlainSccCert.host p.1.1
+        (legalEnv armLegalTarget
+          (Env.restrict Γ₀ lkSfTcArm64ExtSigs) p.1.1 p.1.2.1 p.1.2.2) p.2 0 :=
+    fun p hp => targetNoPostPair_fnSpecGen_iff.mpr (hext p hp)
+  have hres := lkSfTcArm64PlainSccCert.fnSpec_linked Γ₀ lkSfTcArm64ExtSigs_nodup
+    lkSfTcArm64Plain_disj_ext lkSfTcArm64PlainBudgetMod_wf hext' lkSfTcArm64PlainExtBounds_uniq
+    (Target.TablesOk_nil lkSfTcArm64Target _) hf
+  exact ⟨hres.1, targetNoPostPair_fnSpecGen_iff.mp hres.2⟩
+
 theorem lkSfRtArm64_all_fnSpecGen
     {host : lkSfRtArm64Targ.mach.Host} {ro : RoState}
     {Γ : RoState → Env} {Ψ : RoState → CodeSpecEnv} {k₀ : Nat}
@@ -395,6 +569,71 @@ theorem lkSfRtArm64_all_fnSpecGen
     (fun _ h => nomatch h) (Target.TablesOk_nil lkSfRtArm64Targ host) hro hca
     (fun h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h) (fun _ h => nomatch h) hf
 
+theorem lkSfAccArm64Plain_all_fnSpecGen
+    {host : lkSfRtArm64Targ.mach.Host} {ro : RoState}
+    {Γ : RoState → Env} {k₀ : Nat}
+    (hfns : ∀ g ∈ lkSfAccHookMod.fns, g.Wf ∧
+      ∀ xs m P E, Γ ro g.name g.as g.rs xs m P E →
+        Func.wpRoInd ro (Γ ro) lkSfBotCodeSpec g.body xs m P E)
+    (hc : lkSfAccArm64PlainCert.code.IsInfixAt (lkSfRtArm64Targ.mach.prog host) k₀)
+    (hu : lkSfRtArm64Targ.LabelsUnique host)
+    (hro : lkSfRtArm64Targ.RoAddrOk host ro) (hca : lkSfRtArm64Targ.CodeAddrOk host ro)
+    (hext : ∀ p ∈ lkSfAccArm64Ext0,
+      lkSfRtArm64Targ.FnSpecRo host ro p.1.1 (Γ ro p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    (hext_eq : ∀ p ∈ lkSfAccArm64Ext0, ∀ q ∈ lkSfAccArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ lkSfAccArm64Ext0, p.1.1 ∉ lkSfAccHookMod.fns.map Fn.name)
+    {f : Fn} (hf : f ∈ lkSfAccHookMod.fns) :
+    lkSfRtArm64Targ.Defined host f.name ∧
+      lkSfRtArm64Targ.FnSpecGen host (some ro) (lkSfRtArm64Targ.mach.labelAddr host f.name)
+        (Γ ro f.name f.as f.rs) (lkSfAccArm64PlainCert.bound f.name) 0 :=
+  directCertGen_fnSpecGen_of_fnsOk lkSfAccArm64PlainCert lkSfAccHookMod_fns_nodup hfns hc hu
+    (Target.TablesOk_nil lkSfRtArm64Targ host) hro hca (fun _ => codeSpecOk_lkSfBot)
+    hext hext_eq hext_disj hf
+
+theorem lkSfSyncArm64Plain_all_fnSpecGen
+    {host : lkSfAdArm64Targ.mach.Host} {ro : RoState}
+    {Γ : RoState → Env} {k₀ : Nat}
+    (hfns : ∀ g ∈ lkSfSyncMod.fns, g.Wf ∧
+      ∀ xs m P E, Γ ro g.name g.as g.rs xs m P E →
+        Func.wpRoInd ro (Γ ro) lkSfBotCodeSpec g.body xs m P E)
+    (hc : lkSfSyncArm64PlainCert.code.IsInfixAt (lkSfAdArm64Targ.mach.prog host) k₀)
+    (hu : lkSfAdArm64Targ.LabelsUnique host)
+    (hro : lkSfAdArm64Targ.RoAddrOk host ro) (hca : lkSfAdArm64Targ.CodeAddrOk host ro)
+    (hext : ∀ p ∈ lkSfSyncArm64PlainExt0,
+      lkSfAdArm64Targ.FnSpecRo host ro p.1.1 (Γ ro p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    (hext_eq : ∀ p ∈ lkSfSyncArm64PlainExt0, ∀ q ∈ lkSfSyncArm64PlainExt0,
+      p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ lkSfSyncArm64PlainExt0, p.1.1 ∉ lkSfSyncMod.fns.map Fn.name)
+    {f : Fn} (hf : f ∈ lkSfSyncMod.fns) :
+    lkSfAdArm64Targ.Defined host f.name ∧
+      lkSfAdArm64Targ.FnSpecGen host (some ro) (lkSfAdArm64Targ.mach.labelAddr host f.name)
+        (Γ ro f.name f.as f.rs) (lkSfSyncArm64PlainCert.bound f.name) 0 :=
+  directCertGen_fnSpecGen_of_fnsOk lkSfSyncArm64PlainCert lkSfSyncMod_fns_nodup hfns hc hu
+    (Target.TablesOk_nil lkSfAdArm64Targ host) hro hca (fun h => nomatch h)
+    hext hext_eq hext_disj hf
+
+theorem lkSfModeVArm64_all_fnSpecGen
+    {host : lkSfAdArm64Targ.mach.Host} {ro : RoState}
+    {Γ : RoState → Env} {Ψ : RoState → CodeSpecEnv} {k₀ : Nat}
+    (hfns : ∀ g ∈ lkSfModeVMod.fns, g.Wf ∧
+      ∀ xs m P E, Γ ro g.name g.as g.rs xs m P E →
+        Func.wpRoInd ro (Γ ro) (Ψ ro) g.body xs m P E)
+    (hc : lkSfModeVArm64Cert.code.IsInfixAt (lkSfAdArm64Targ.mach.prog host) k₀)
+    (hu : lkSfAdArm64Targ.LabelsUnique host)
+    (hro : lkSfAdArm64Targ.RoAddrOk host ro) (hca : lkSfAdArm64Targ.CodeAddrOk host ro)
+    (hcs : lkSfAdArm64Targ.CodeSpecOk host ro (Ψ ro) 1024 0)
+    (hext : ∀ p ∈ lkSfModeVArm64Ext0,
+      lkSfAdArm64Targ.FnSpecRo host ro p.1.1 (Γ ro p.1.1 p.1.2.1 p.1.2.2) p.2 0)
+    (hext_eq : ∀ p ∈ lkSfModeVArm64Ext0, ∀ q ∈ lkSfModeVArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2)
+    (hext_disj : ∀ p ∈ lkSfModeVArm64Ext0, p.1.1 ∉ lkSfModeVMod.fns.map Fn.name)
+    {f : Fn} (hf : f ∈ lkSfModeVMod.fns) :
+    lkSfAdArm64Targ.Defined host f.name ∧
+      lkSfAdArm64Targ.FnSpecGen host (some ro) (lkSfAdArm64Targ.mach.labelAddr host f.name)
+        (Γ ro f.name f.as f.rs) (lkSfModeVArm64Cert.bound f.name) 0 :=
+  directCertGen_fnSpecGen_of_fnsOk lkSfModeVArm64Cert lkSfModeVMod_fns_nodup hfns hc hu
+    (Target.TablesOk_nil lkSfAdArm64Targ host) hro hca (fun _ => hcs)
+    hext hext_eq hext_disj hf
+
 theorem lkSfAccArm64_all_fnSpecGen
     {host : lkSfRtArm64Targ.mach.Host} {ro : RoState}
     {Γ : RoState → Env} {Ψ : RoState → CodeSpecEnv} {k₀ : Nat}
@@ -404,7 +643,7 @@ theorem lkSfAccArm64_all_fnSpecGen
     (hc : lkSfAccArm64Cert.code.IsInfixAt (lkSfRtArm64Targ.mach.prog host) k₀)
     (hu : lkSfRtArm64Targ.LabelsUnique host)
     (hro : lkSfRtArm64Targ.RoAddrOk host ro) (hca : lkSfRtArm64Targ.CodeAddrOk host ro)
-    (hcs : lkSfRtArm64Targ.CodeSpecOk host ro (Ψ ro) 2048 0)
+    (hcs : lkSfRtArm64Targ.CodeSpecOk host ro (Ψ ro) 8192 0)
     (hext : ∀ p ∈ lkSfAccArm64Ext0,
       lkSfRtArm64Targ.FnSpecRo host ro p.1.1 (Γ ro p.1.1 p.1.2.1 p.1.2.2) p.2 0)
     (hext_eq : ∀ p ∈ lkSfAccArm64Ext0, ∀ q ∈ lkSfAccArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2)
@@ -426,7 +665,7 @@ theorem lkSfIndArm64_all_fnSpecGen
     (hc : lkSfIndArm64Cert.code.IsInfixAt (lkSfAdArm64Targ.mach.prog host) k₀)
     (hu : lkSfAdArm64Targ.LabelsUnique host)
     (hro : lkSfAdArm64Targ.RoAddrOk host ro) (hca : lkSfAdArm64Targ.CodeAddrOk host ro)
-    (hcs : lkSfAdArm64Targ.CodeSpecOk host ro (Ψ ro) 18432 0)
+    (hcs : lkSfAdArm64Targ.CodeSpecOk host ro (Ψ ro) 19456 0)
     (hext : ∀ p ∈ lkSfIndArm64Ext0,
       lkSfAdArm64Targ.FnSpecRo host ro p.1.1 (Γ ro p.1.1 p.1.2.1 p.1.2.2) p.2 0)
     (hext_eq : ∀ p ∈ lkSfIndArm64Ext0, ∀ q ∈ lkSfIndArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2)
@@ -592,17 +831,29 @@ private def lkSfTcArm64SigTree : SigTree := by_elab
 private def lkSfIndArm64SigTree : SigTree := by_elab
   return mkSigTreeExpr (lkSfIndLayer_fns.map Fn.sig).toArray
 
+private def lkSfSyncArm64SigTree : SigTree := by_elab
+  return mkSigTreeExpr (lkSfSyncMod.fns.map Fn.sig).toArray
+
 private def lkSfAccArm64IdxBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfAccHook_fns.map Fn.name)
 
 private def lkSfTcArm64IdxBst : FastStrBst := by_elab
   return mkFastStrBstExpr ((sccOrder lkSfTcEngine_fns).flatten.map Fn.name)
 
+private def lkSfSyncArm64IdxBst : FastStrBst := by_elab
+  return mkFastStrBstExpr (lkSfSyncMod.fns.map Fn.name)
+
+private def lkSfModeVArm64ExtNamesBst : FastStrBst := by_elab
+  return mkFastStrBstExpr (lkSfModeVArm64Ext0.map (fun p => p.1.1))
+
 private def lkSfIndArm64ExtNamesBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfIndArm64Ext0.map (fun p => p.1.1))
 
 private def lkSfAdArm64ExtNamesBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfAdArm64Ext0.map (fun p => p.1.1))
+
+private def lkSfAdArm64NamesBst : FastStrBst := by_elab
+  return mkFastStrBstExpr (lkSfAdLayer_fns.map Fn.name)
 
 private theorem lkSfRtArm64SigTree_eq :
     lkSfRtArm64SigTree.toListAcc [] =
@@ -624,24 +875,41 @@ private theorem lkSfIndArm64SigTree_eq :
       lkSfIndArm64AllFlat.map (fun tf => (tf.name, tf.as, tf.rs)) := by
   t_kernel_rfl
 
+private theorem lkSfSyncArm64SigTree_eq :
+    lkSfSyncArm64SigTree.toListAcc [] =
+      lkSfSyncArm64PlainAllFlat.map (fun tf => (tf.name, tf.as, tf.rs)) := by
+  t_kernel_rfl
+
+theorem lkSfRtArm64_fns_nodup : (lkSfRtLiveSwarMod.fns.map Fn.name).Nodup := by
+  rw [lkSfRtArm64Mod_fns_eq, List.map_map]
+  exact nodup_of_left_inv (fun s => lkSfRtArm64NamesBst.lookup s) _ 0 (by t_kernel_rfl)
+
+theorem lkSfIndArm64_fns_nodup : (lkSfIndLayerMod.fns.map Fn.name).Nodup := by
+  rw [lkSfIndArm64Mod_fns_eq, List.map_map]
+  exact nodup_of_left_inv (fun s => lkSfIndArm64NamesBst.lookup s) _ 0 (by t_kernel_rfl)
+
+theorem lkSfAdArm64_fns_nodup : (lkSfAdLayerMod.fns.map Fn.name).Nodup := by
+  rw [lkSfAdArm64Mod_fns_eq, List.map_map]
+  exact nodup_of_left_inv (fun s => lkSfAdArm64NamesBst.lookup s) _ 0 (by t_kernel_rfl)
+
 theorem lkSfArm64_ext1b_mem :
     ∀ p ∈ lkSfAccArm64Ext0,
       (∃ f ∈ lkSfRtLiveSwarMod.fns, f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2) ∧
-      2048 ≤ p.2 ∧ p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
+      1280 ≤ p.2 ∧ p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
   have hchk : lkSfAccArm64Ext0.all (fun p =>
       sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
-      Nat.ble 2048 p.2 && Nat.ble p.2 32768) = true := by t_kernel_rfl
+      Nat.ble 1280 p.2 && Nat.ble p.2 32768) = true := by t_kernel_rfl
   intro p hp
   have h := List.all_eq_true.mp hchk p hp
   simp only [Bool.and_eq_true] at h
-  have hle1 : 2048 ≤ p.2 := Nat.le_of_ble_eq_true h.1.2
+  have hle1 : 1280 ≤ p.2 := Nat.le_of_ble_eq_true h.1.2
   have hle2 : p.2 ≤ 32768 := Nat.le_of_ble_eq_true h.2
   refine ⟨findFn_of_sigTree lkSfRtArm64Mod_fns_eq lkSfRtArm64SigTree_eq h.1.1, hle1, ?_⟩
   change p.2 + 0 ≤ 2 ^ 64; omega
 
 theorem lkSfArm64_ext1b_eq :
     ∀ p ∈ lkSfAccArm64Ext0, ∀ q ∈ lkSfAccArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2 := by
-  have hchk : lkSfAccArm64Ext0.all (fun r => r.2 == 2048) = true := by t_kernel_rfl
+  have hchk : lkSfAccArm64Ext0.all (fun r => r.2 == 1280) = true := by t_kernel_rfl
   intro p hp q hq _
   have hp2 := beq_iff_eq.mp (List.all_eq_true.mp hchk p hp)
   have hq2 := beq_iff_eq.mp (List.all_eq_true.mp hchk q hq)
@@ -659,21 +927,21 @@ theorem lkSfArm64_ext1b_disj :
     List.contains_iff_mem.mpr hmem
   rw [h2] at h1; cases h1
 
-theorem lkSfArm64_ext2_mem :
-    ∀ p ∈ lkSfTcArm64ExtBounds,
+theorem lkSfArm64_ext2Plain_mem :
+    ∀ p ∈ lkSfTcArm64PlainExtBounds,
       ((∃ f ∈ lkSfRtLiveSwarMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 2048 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
        (∃ f ∈ lkSfAccHookMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 4096 ≤ p.2)) ∧
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1536 ≤ p.2)) ∧
       armLegalTarget.legalSig p.1.2.1 = p.1.2.1 ∧
       armLegalTarget.legalSig p.1.2.2 = p.1.2.2 ∧
       (∀ e ∈ lkSfTcArm64ExtSigs, e.1 = p.1.1 → e.2.1 = p.1.2.1 ∧ e.2.2 = p.1.2.2) ∧
       p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
-  have hchk : lkSfTcArm64ExtBounds.all (fun p =>
+  have hchk : lkSfTcArm64PlainExtBounds.all (fun p =>
       ((sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
-          Nat.ble 2048 p.2) ||
+          Nat.ble 1280 p.2) ||
        (sigTreeMatches lkSfAccArm64SigTree (lkSfAccArm64IdxBst.lookup p.1.1) p.1 &&
-          Nat.ble 4096 p.2)) &&
+          Nat.ble 1536 p.2)) &&
       (armLegalTarget.legalSig p.1.2.1 == p.1.2.1) &&
       (armLegalTarget.legalSig p.1.2.2 == p.1.2.2) &&
       Nat.ble p.2 32768) = true := by t_kernel_rfl
@@ -683,9 +951,143 @@ theorem lkSfArm64_ext2_mem :
   have hleMax : p.2 ≤ 32768 := Nat.le_of_ble_eq_true h.2
   have hsrc :
       (∃ f ∈ lkSfRtLiveSwarMod.fns,
-        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 2048 ≤ p.2) ∨
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
       (∃ f ∈ lkSfAccHookMod.fns,
-        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 4096 ≤ p.2) := by
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1536 ≤ p.2) := by
+    rcases h.1.1.1 with ⟨hm, hb⟩ | ⟨hm, hb⟩
+    · obtain ⟨f, hf, h1, h2, h3⟩ := findFn_of_sigTree lkSfRtArm64Mod_fns_eq lkSfRtArm64SigTree_eq hm
+      exact Or.inl ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩
+    · obtain ⟨f, hf, h1, h2, h3⟩ :=
+        findFn_of_sigTree lkSfAccArm64Mod_fns_eq lkSfAccArm64SigTree_eq hm
+      exact Or.inr ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩
+  have huniq : ∀ e ∈ lkSfTcArm64ExtSigs, e.1 = p.1.1 → e.2.1 = p.1.2.1 ∧ e.2.2 = p.1.2.2 := by
+    intro e he hnm
+    have hpMem : p.1 ∈ lkSfTcArm64ExtSigs :=
+      lkSfTcArm64PlainExtBounds_map_fst ▸ List.mem_map_of_mem hp
+    have heq := eq_of_fst_eq_of_nodup_map_fst lkSfTcArm64ExtSigs_nodup he hpMem hnm
+    rw [heq]; exact ⟨rfl, rfl⟩
+  refine ⟨hsrc, h.1.1.2, h.1.2, huniq, ?_⟩
+  change p.2 + 0 ≤ 2 ^ 64; omega
+
+theorem lkSfArm64_extSync_mem :
+    ∀ p ∈ lkSfSyncArm64PlainExt0,
+      (∃ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 7168 ≤ p.2) ∧
+      p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
+  have hchk : lkSfSyncArm64PlainExt0.all (fun p =>
+      sigTreeMatches lkSfTcArm64SigTree (lkSfTcArm64IdxBst.lookup p.1.1) p.1 &&
+      Nat.ble 7168 p.2 && Nat.ble p.2 32768) = true := by t_kernel_rfl
+  intro p hp
+  have h := List.all_eq_true.mp hchk p hp
+  simp only [Bool.and_eq_true] at h
+  have hleMax : p.2 ≤ 32768 := Nat.le_of_ble_eq_true h.2
+  obtain ⟨f, hf, h1, h2, h3⟩ :=
+    findFn_of_sigTree lkSfTcArm64PlainBudgetMod_fns_flat_eq lkSfTcArm64SigTree_eq h.1.1
+  exact ⟨⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true h.1.2⟩, by change p.2 + 0 ≤ 2 ^ 64; omega⟩
+
+theorem lkSfArm64_extSync_eq :
+    ∀ p ∈ lkSfSyncArm64PlainExt0, ∀ q ∈ lkSfSyncArm64PlainExt0, p.1.1 = q.1.1 → p.2 = q.2 := by
+  have hchk : lkSfSyncArm64PlainExt0.all (fun r => r.2 == 7168) = true := by t_kernel_rfl
+  intro p hp q hq _
+  have hp2 := beq_iff_eq.mp (List.all_eq_true.mp hchk p hp)
+  have hq2 := beq_iff_eq.mp (List.all_eq_true.mp hchk q hq)
+  rw [hp2, hq2]
+
+theorem lkSfArm64_extSync_disj :
+    ∀ p ∈ lkSfSyncArm64PlainExt0, p.1.1 ∉ lkSfSyncMod.fns.map Fn.name := by
+  rw [lkSfSyncArm64Mod_fns_eq, List.map_map]
+  have hchk : lkSfSyncArm64PlainExt0.all
+      (fun p => !(lkSfSyncArm64PlainAllFlat.map TFlatFn.name).contains p.1.1) = true := by
+    t_kernel_rfl
+  intro p hp hmem
+  have h1 := List.all_eq_true.mp hchk p hp
+  have h2 : (lkSfSyncArm64PlainAllFlat.map TFlatFn.name).contains p.1.1 = true :=
+    List.contains_iff_mem.mpr hmem
+  rw [h2] at h1; cases h1
+
+theorem lkSfArm64_extModeV_mem :
+    ∀ p ∈ lkSfModeVArm64Ext0,
+      ((∃ f ∈ lkSfRtLiveSwarMod.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
+       (∃ f ∈ lkSfAccHookMod.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1536 ≤ p.2) ∨
+       (∃ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 7168 ≤ p.2) ∨
+       (∃ f ∈ lkSfSyncMod.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 7424 ≤ p.2)) ∧
+      p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
+  have hchk : lkSfModeVArm64Ext0.all (fun p =>
+      ((sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
+          Nat.ble 1280 p.2) ||
+       (sigTreeMatches lkSfAccArm64SigTree (lkSfAccArm64IdxBst.lookup p.1.1) p.1 &&
+          Nat.ble 1536 p.2) ||
+       (sigTreeMatches lkSfTcArm64SigTree (lkSfTcArm64IdxBst.lookup p.1.1) p.1 &&
+          Nat.ble 7168 p.2) ||
+       (sigTreeMatches lkSfSyncArm64SigTree (lkSfSyncArm64IdxBst.lookup p.1.1) p.1 &&
+          Nat.ble 7424 p.2)) &&
+      Nat.ble p.2 32768) = true := by t_kernel_rfl
+  intro p hp
+  have h := List.all_eq_true.mp hchk p hp
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+  have hleMax : p.2 ≤ 32768 := Nat.le_of_ble_eq_true h.2
+  refine ⟨?_, by change p.2 + 0 ≤ 2 ^ 64; omega⟩
+  rcases h.1 with ((⟨hm, hb⟩ | ⟨hm, hb⟩) | ⟨hm, hb⟩) | ⟨hm, hb⟩
+  · obtain ⟨f, hf, h1, h2, h3⟩ := findFn_of_sigTree lkSfRtArm64Mod_fns_eq lkSfRtArm64SigTree_eq hm
+    exact Or.inl ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩
+  · obtain ⟨f, hf, h1, h2, h3⟩ :=
+      findFn_of_sigTree lkSfAccArm64Mod_fns_eq lkSfAccArm64SigTree_eq hm
+    exact Or.inr (Or.inl ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩)
+  · obtain ⟨f, hf, h1, h2, h3⟩ :=
+      findFn_of_sigTree lkSfTcArm64PlainBudgetMod_fns_flat_eq lkSfTcArm64SigTree_eq hm
+    exact Or.inr (Or.inr (Or.inl ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩))
+  · obtain ⟨f, hf, h1, h2, h3⟩ :=
+      findFn_of_sigTree lkSfSyncArm64Mod_fns_eq lkSfSyncArm64SigTree_eq hm
+    exact Or.inr (Or.inr (Or.inr ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩))
+
+theorem lkSfArm64_extModeV_eq :
+    ∀ p ∈ lkSfModeVArm64Ext0, ∀ q ∈ lkSfModeVArm64Ext0, p.1.1 = q.1.1 → p.2 = q.2 :=
+  ext_eq_of_nodup (nodup_of_left_inv (fun s => lkSfModeVArm64ExtNamesBst.lookup s) _ 0
+    (by t_kernel_rfl))
+
+theorem lkSfArm64_extModeV_disj :
+    ∀ p ∈ lkSfModeVArm64Ext0, p.1.1 ∉ lkSfModeVMod.fns.map Fn.name := by
+  rw [lkSfModeVArm64Mod_fns_eq, List.map_map]
+  have hchk : lkSfModeVArm64Ext0.all
+      (fun p => !(lkSfModeVArm64AllFlat.map TFlatFn.name).contains p.1.1) = true := by
+    t_kernel_rfl
+  intro p hp hmem
+  have h1 := List.all_eq_true.mp hchk p hp
+  have h2 : (lkSfModeVArm64AllFlat.map TFlatFn.name).contains p.1.1 = true :=
+    List.contains_iff_mem.mpr hmem
+  rw [h2] at h1; cases h1
+
+theorem lkSfArm64_ext2_mem :
+    ∀ p ∈ lkSfTcArm64ExtBounds,
+      ((∃ f ∈ lkSfRtLiveSwarMod.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
+       (∃ f ∈ lkSfAccHookMod.fns,
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 8704 ≤ p.2)) ∧
+      armLegalTarget.legalSig p.1.2.1 = p.1.2.1 ∧
+      armLegalTarget.legalSig p.1.2.2 = p.1.2.2 ∧
+      (∀ e ∈ lkSfTcArm64ExtSigs, e.1 = p.1.1 → e.2.1 = p.1.2.1 ∧ e.2.2 = p.1.2.2) ∧
+      p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
+  have hchk : lkSfTcArm64ExtBounds.all (fun p =>
+      ((sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
+          Nat.ble 1280 p.2) ||
+       (sigTreeMatches lkSfAccArm64SigTree (lkSfAccArm64IdxBst.lookup p.1.1) p.1 &&
+          Nat.ble 8704 p.2)) &&
+      (armLegalTarget.legalSig p.1.2.1 == p.1.2.1) &&
+      (armLegalTarget.legalSig p.1.2.2 == p.1.2.2) &&
+      Nat.ble p.2 32768) = true := by t_kernel_rfl
+  intro p hp
+  have h := List.all_eq_true.mp hchk p hp
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+  have hleMax : p.2 ≤ 32768 := Nat.le_of_ble_eq_true h.2
+  have hsrc :
+      (∃ f ∈ lkSfRtLiveSwarMod.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
+      (∃ f ∈ lkSfAccHookMod.fns,
+        f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 8704 ≤ p.2) := by
     rcases h.1.1.1 with ⟨hm, hb⟩ | ⟨hm, hb⟩
     · obtain ⟨f, hf, h1, h2, h3⟩ := findFn_of_sigTree lkSfRtArm64Mod_fns_eq lkSfRtArm64SigTree_eq hm
       exact Or.inl ⟨f, hf, h1, h2, h3, Nat.le_of_ble_eq_true hb⟩
@@ -704,19 +1106,19 @@ theorem lkSfArm64_ext2_mem :
 theorem lkSfArm64_ext3a_mem :
     ∀ p ∈ lkSfIndArm64Ext0,
       ((∃ f ∈ lkSfRtLiveSwarMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 2048 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
        (∃ f ∈ lkSfAccHookMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 4096 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 8704 ≤ p.2) ∨
        (∃ f ∈ lkSfTcArm64BudgetMod.toModule.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 16384 ≤ p.2)) ∧
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 18432 ≤ p.2)) ∧
       p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
   have hchk : lkSfIndArm64Ext0.all (fun p =>
       ((sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
-          Nat.ble 2048 p.2) ||
+          Nat.ble 1280 p.2) ||
        (sigTreeMatches lkSfAccArm64SigTree (lkSfAccArm64IdxBst.lookup p.1.1) p.1 &&
-          Nat.ble 4096 p.2) ||
+          Nat.ble 8704 p.2) ||
        (sigTreeMatches lkSfTcArm64SigTree (lkSfTcArm64IdxBst.lookup p.1.1) p.1 &&
-          Nat.ble 16384 p.2)) &&
+          Nat.ble 18432 p.2)) &&
       Nat.ble p.2 32768) = true := by t_kernel_rfl
   intro p hp
   have h := List.all_eq_true.mp hchk p hp
@@ -753,21 +1155,21 @@ theorem lkSfArm64_ext3a_disj :
 theorem lkSfArm64_ext3b_mem :
     ∀ p ∈ lkSfAdArm64Ext0,
       ((∃ f ∈ lkSfRtLiveSwarMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 2048 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 1280 ≤ p.2) ∨
        (∃ f ∈ lkSfAccHookMod.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 4096 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 8704 ≤ p.2) ∨
        (∃ f ∈ lkSfTcArm64BudgetMod.toModule.fns,
-          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 16384 ≤ p.2) ∨
+          f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 18432 ≤ p.2) ∨
        (∃ f ∈ lkSfIndLayerMod.fns,
           f.name = p.1.1 ∧ f.as = p.1.2.1 ∧ f.rs = p.1.2.2 ∧ 22528 ≤ p.2)) ∧
       p.2 + arm64Machine.abi.T.frame.raBytes ≤ 2 ^ 64 := by
   have hchk : lkSfAdArm64Ext0.all (fun p =>
       ((sigTreeMatches lkSfRtArm64SigTree (lkSfRtArm64NamesBst.lookup p.1.1) p.1 &&
-          Nat.ble 2048 p.2) ||
+          Nat.ble 1280 p.2) ||
        (sigTreeMatches lkSfAccArm64SigTree (lkSfAccArm64IdxBst.lookup p.1.1) p.1 &&
-          Nat.ble 4096 p.2) ||
+          Nat.ble 8704 p.2) ||
        (sigTreeMatches lkSfTcArm64SigTree (lkSfTcArm64IdxBst.lookup p.1.1) p.1 &&
-          Nat.ble 16384 p.2) ||
+          Nat.ble 18432 p.2) ||
        (sigTreeMatches lkSfIndArm64SigTree (lkSfIndArm64NamesBst.lookup p.1.1) p.1 &&
           Nat.ble 22528 p.2)) &&
       Nat.ble p.2 32768) = true := by t_kernel_rfl
@@ -809,10 +1211,18 @@ theorem lkSfArm64_ext3b_disj :
 theorem lkSfArm64_L2_wf : ∀ f ∈ lkSfTcArm64BudgetMod.toModule.fns, f.Wf :=
   lkSfTcArm64BudgetMod_wf
 
+theorem lkSfArm64_L2Plain_wf : ∀ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns, f.Wf :=
+  lkSfTcArm64PlainBudgetMod_wf
+
 theorem lkSfArm64_L2_leg :
     ∀ f ∈ lkSfTcArm64BudgetMod.toModule.fns,
       armLegalTarget.legalSig f.as = f.as ∧ armLegalTarget.legalSig f.rs = f.rs :=
   lkSfTcArm64BudgetMod_leg
+
+theorem lkSfArm64_L2Plain_leg :
+    ∀ f ∈ lkSfTcArm64PlainBudgetMod.toModule.fns,
+      armLegalTarget.legalSig f.as = f.as ∧ armLegalTarget.legalSig f.rs = f.rs :=
+  lkSfTcArm64PlainBudgetMod_leg
 
 theorem lkSfArm64_extSigs2_nodup : (lkSfTcArm64ExtSigs.map Prod.fst).Nodup :=
   lkSfTcArm64ExtSigs_nodup
@@ -822,36 +1232,85 @@ theorem lkSfArm64_L2_disj_ext :
       nm ∉ lkSfTcArm64ExtSigs.map Prod.fst :=
   lkSfTcArm64_disj_ext
 
+theorem lkSfArm64_L2Plain_disj_ext :
+    ∀ nm ∈ lkSfTcArm64PlainBudgetMod.toModule.fns.map Fn.name,
+      nm ∉ lkSfTcArm64ExtSigs.map Prod.fst :=
+  lkSfTcArm64Plain_disj_ext
+
 theorem lkSfArm64_ext2_eq :
     ∀ p ∈ lkSfTcArm64ExtBounds, ∀ q ∈ lkSfTcArm64ExtBounds, p.1.1 = q.1.1 → p.2 = q.2 :=
   lkSfTcArm64ExtBounds_uniq
 
-/-- Unconditional 5-stage compiled AArch64 SingleFile DAG (`<= std3`, `<= maxNativeStack`). -/
+theorem lkSfArm64_ext2Plain_eq :
+    ∀ p ∈ lkSfTcArm64PlainExtBounds, ∀ q ∈ lkSfTcArm64PlainExtBounds,
+      p.1.1 = q.1.1 → p.2 = q.2 :=
+  lkSfTcArm64PlainExtBounds_uniq
+
+/-- Unconditional 2-pass non-reentrant dual-budget 5-stage compiled AArch64 DAG (`<= std3`). -/
 @[expose] noncomputable def lkSfArm64CompiledDag :
     LkSf5StageCompiled arm64Machine lkSfTcArm64Layout armLegalTarget lkSfTcArm64LabelClean
-      lkSfRtLiveSwarMod lkSfTcArm64BudgetMod.toModule
-      lkSfRtArm64Ctx lkSfAccArm64Ctx lkSfIndArm64Ctx lkSfAdArm64Ctx
-      lkSfAccArm64Ext0 lkSfTcArm64ExtBounds lkSfIndArm64Ext0 lkSfAdArm64Ext0
-      lkSfTcArm64ExtSigs 2048 4096 16384 22528 32768 where
+      lkSfRtLiveSwarMod lkSfTcArm64PlainBudgetMod.toModule lkSfTcArm64BudgetMod.toModule
+      lkSfRtArm64Ctx lkSfAccArm64PlainCtx lkSfSyncArm64PlainCtx lkSfModeVArm64Ctx
+      lkSfAccArm64Ctx lkSfIndArm64Ctx lkSfAdArm64Ctx
+      lkSfAccArm64Ext0 lkSfTcArm64PlainExtBounds lkSfSyncArm64PlainExt0 lkSfModeVArm64Ext0
+      lkSfTcArm64ExtBounds lkSfIndArm64Ext0 lkSfAdArm64Ext0 lkSfTcArm64ExtSigs
+      1280 1536 7168 7424 8192 8704 18432 22528 32768
+      1024 8192 19456 24576 where
   hL1Ro := rfl
+  hL1Nodup := lkSfRtArm64_fns_nodup
+  hL3aNodup := lkSfIndArm64_fns_nodup
+  hL3bNodup := lkSfAdArm64_fns_nodup
+  hCoreVmMem := lk_sf_corevm_exec_cb_mem_rtLiveSwar
   hTbl1 := rfl
+  hTbl1bPlain := rfl
+  hTblSyncPlain := rfl
+  hTblModeV := rfl
   hTbl1b := rfl
   hTbl3a := rfl
   hTbl3b := rfl
   hNoInd1 := rfl
+  hNoIndSync := rfl
+  hInd1bPlain := rfl
+  hIndMv := rfl
   hInd1b := rfl
   hInd3a := rfl
   hInd3b := rfl
   hb1 := by decide
+  hb1bPlain := by decide
+  hb2Plain := by decide
+  hbSyncPlain := by decide
+  hbModeV := by decide
   hb1b := by decide
   hb2 := by decide
   hb3a := by decide
+  hindMvFit := by decide
+  hind1bFit := by decide
+  hind3aFit := by decide
+  hind3bFit := by decide
+  hb1Le3b := by decide
+  hind1bLe3b := by decide
+  hb3aLe3b := by decide
   hb3bMax := by unfold maxNativeStack; decide
   certL1 := lkSfRtArm64Cert
+  certL1bPlain := lkSfAccArm64PlainCert
+  certL2Plain := lkSfTcArm64PlainSccCert
+  certSyncPlain := lkSfSyncArm64PlainCert
+  certModeV := lkSfModeVArm64Cert
   certL1b := lkSfAccArm64Cert
   certL2 := lkSfTcArm64SccCert
   certL3a := lkSfIndArm64Cert
   certL3b := lkSfAdArm64Cert
+  hCode1bPlain := lkSfAccArm64PlainCert_code_eq_acc
+  hCode2Plain := lkSfTcArm64PlainSccCert_code_eq_tc
+  hSyncSub := lkSfSyncArm64PlainCert_sub
+  hModeVSub := lkSfModeVArm64Cert_sub
+  hCoreVmBound := lkSfCoreVmArm64_bound_le_indMv
+  hModeVBound := lkSfModeVArm64_bound_le_ind1b
+  hIndCbBounds := lkSfIndCbArm64_bounds
+  hAdCbBounds := lkSfAdCbArm64_bounds
+  hL2PlainWf := lkSfArm64_L2Plain_wf
+  hL2PlainLeg := lkSfArm64_L2Plain_leg
+  hL2PlainDisjExt := lkSfArm64_L2Plain_disj_ext
   hL2Wf := lkSfArm64_L2_wf
   hL2Leg := lkSfArm64_L2_leg
   hExtSigs2Nodup := lkSfArm64_extSigs2_nodup
@@ -859,6 +1318,14 @@ theorem lkSfArm64_ext2_eq :
   hExt1bMem := lkSfArm64_ext1b_mem
   hExt1bEq := lkSfArm64_ext1b_eq
   hExt1bDisj := lkSfArm64_ext1b_disj
+  hExt2PlainMem := lkSfArm64_ext2Plain_mem
+  hExt2PlainEq := lkSfArm64_ext2Plain_eq
+  hExtSyncMem := lkSfArm64_extSync_mem
+  hExtSyncEq := lkSfArm64_extSync_eq
+  hExtSyncDisj := lkSfArm64_extSync_disj
+  hExtModeVMem := lkSfArm64_extModeV_mem
+  hExtModeVEq := lkSfArm64_extModeV_eq
+  hExtModeVDisj := lkSfArm64_extModeV_disj
   hExt2Mem := lkSfArm64_ext2_mem
   hExt2Eq := lkSfArm64_ext2_eq
   hExt3aMem := lkSfArm64_ext3a_mem
@@ -874,18 +1341,38 @@ directive stream (`862` fns, empty `.rodata`). -/
   Arm64.Native.assembleArm64RoCodeImage lkSfPublicSyms lkSfArm64AllCode [] = .ok (img, ablob) ∧
   img.rodataOff = img.text.size
 
-/-- **Master AArch64 SingleFile `RealizationRoAt Arm64.Native.byteSemRoRel` Builder (`<= std3`)**:
-realizes all 5 certified stages (`862` fns) onto REAL `Arm64.Native.byteSemRoRel` (`0` mock
-`NativeSem`, `0` `UpstreamEnv`)! -/
+/-- Constructive Plain-mode `LkSf5StageCodeSpecOk` on `arm64RoHostOfBuild` (`0` extra assumptions!).
+-/
+theorem lkSfArm64_codeSpecOk_plain {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
+    (hbuilt : lkSfArm64Built img ablob) (Γplain Γ : RoState → Env) :
+    LkSf5StageCodeSpecOk armTarget img
+      (Arm64.Native.arm64RoHostOfBuild lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1)
+      Γplain Γ (lkSfCoreVmCodeSpec Γplain) (fun _ => lkSfBotCodeSpec)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ) 1024 8192 19456 24576 :=
+  lkSf_codeSpecOk_plain
+
+/-- Constructive Mode-V `LkSf5StageCodeSpecOk` on `arm64RoHostOfBuild` (`0` extra assumptions!). -/
+theorem lkSfArm64_codeSpecOk_modeV {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
+    (hbuilt : lkSfArm64Built img ablob) (Γplain Γ : RoState → Env) :
+    LkSf5StageCodeSpecOk armTarget img
+      (Arm64.Native.arm64RoHostOfBuild lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1)
+      Γplain Γ (lkSfCoreVmCodeSpec Γplain) (lkSfModeVCodeSpec Γplain)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ) 1024 8192 19456 24576 :=
+  lkSf_codeSpecOk_modeV
+
+/-- **Master AArch64 2-Pass 5-Stage `RealizationRoAt Arm64.Native.byteSemRoRel` Builder**:
+realizes Pass 1 (`Plain`) + Pass 2 (`Mode-V`) on the SAME assembled `RoCodeImage` (`862` fns) onto
+REAL `Arm64.Native.byteSemRoRel` (`<= std3`, `0` mock `NativeSem`, `0` `UpstreamEnv`)! -/
 @[expose] noncomputable def lkSfArm64RealizationRoAt
     {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
     (hbuilt : lkSfArm64Built img ablob)
-    (Γ : RoState → Env) (Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
-    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64BudgetMod.toModule
-      Γ Ψ1b Ψ3a Ψ3b (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀))
+    (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
+    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64PlainBudgetMod.toModule
+      lkSfTcArm64BudgetMod.toModule Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
+      (fun Γ₀ => lkSfTcArm64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀))
     (hcs : LkSf5StageCodeSpecOk armTarget img
       (Arm64.Native.arm64RoHostOfBuild lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1)
-      Ψ1b Ψ3a Ψ3b 2048 18432 24576) :
+      Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b 1024 8192 19456 24576) :
     RealizationRoAt Arm64.Native.byteSemRoRel lkSfAdLayerMod Γ Ψ3b :=
   letI : PostPairOkTables (targetNoPostPair arm64Machine.abi.T) :=
     postPairOkTables_id (targetNoPostPair arm64Machine.abi.T)
@@ -895,7 +1382,33 @@ realizes all 5 certified stages (`862` fns) onto REAL `Arm64.Native.byteSemRoRel
     (Arm64.Native.arm64RoHostOfBuild lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1)
     (Arm64.Native.arm64_roHostBuildOk lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1
       lkSfArm64AllCode_noLit)
-    Γ Ψ1b Ψ3a Ψ3b hwp hcs
+    Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b hwp hcs
+
+/-- Closed Plain-mode AArch64 `RealizationRoAt` with `0` `CodeSpecOk` hypotheses! -/
+@[expose] noncomputable def lkSfArm64RealizationRoAt_plain
+    {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
+    (hbuilt : lkSfArm64Built img ablob) (Γplain Γ : RoState → Env)
+    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64PlainBudgetMod.toModule
+      lkSfTcArm64BudgetMod.toModule Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (fun _ => lkSfBotCodeSpec)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      (fun Γ₀ => lkSfTcArm64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀)) :
+    RealizationRoAt Arm64.Native.byteSemRoRel lkSfAdLayerMod Γ (lkSfAdCodeSpec Γplain Γ) :=
+  lkSfArm64RealizationRoAt hbuilt Γplain Γ _ _ _ _ hwp
+    (lkSfArm64_codeSpecOk_plain hbuilt Γplain Γ)
+
+/-- Closed Mode-V AArch64 `RealizationRoAt` with `0` `CodeSpecOk` hypotheses! -/
+@[expose] noncomputable def lkSfArm64RealizationRoAt_modeV
+    {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
+    (hbuilt : lkSfArm64Built img ablob) (Γplain Γ : RoState → Env)
+    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64PlainBudgetMod.toModule
+      lkSfTcArm64BudgetMod.toModule Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (lkSfModeVCodeSpec Γplain)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      (fun Γ₀ => lkSfTcArm64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀)) :
+    RealizationRoAt Arm64.Native.byteSemRoRel lkSfAdLayerMod Γ (lkSfAdCodeSpec Γplain Γ) :=
+  lkSfArm64RealizationRoAt hbuilt Γplain Γ _ _ _ _ hwp
+    (lkSfArm64_codeSpecOk_modeV hbuilt Γplain Γ)
 
 private theorem lkSf_nativeCertRoAt_dom {sem : RoNativeSem}
     (C : LkSingleFileWpCertBundleRoAt) (hMod : C.mod = lkSfAdLayerMod)
@@ -915,14 +1428,15 @@ theorem lkSfArm64_byteSemRoRel_sound
     (hbuilt : lkSfArm64Built img ablob)
     (C : LkSingleFileWpCertBundleRoAt) (hMod : C.mod = lkSfAdLayerMod)
     (hEntry : C.entry ∈ lkSfPublicSyms)
-    (Ψ1b Ψ3a : RoState → CodeSpecEnv)
-    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64BudgetMod.toModule
-      C.env Ψ1b Ψ3a C.codeSpec (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀))
+    (Γplain : RoState → Env) (Ψmv Ψ1b Ψ3a : RoState → CodeSpecEnv)
+    (hwp : LkSf5StageWpHyp lkSfRtLiveSwarMod lkSfTcArm64PlainBudgetMod.toModule
+      lkSfTcArm64BudgetMod.toModule Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec
+      (fun Γ₀ => lkSfTcArm64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcArm64SccCert.sem Γ₀))
     (hcs : LkSf5StageCodeSpecOk armTarget img
       (Arm64.Native.arm64RoHostOfBuild lkSfPublicSyms lkSfArm64AllCode [] img ablob hbuilt.1)
-      Ψ1b Ψ3a C.codeSpec 2048 18432 24576)
+      Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec 1024 8192 19456 24576)
     {ins : NativeInputs} (hdom : C.dom ins = true) :
-    let R := lkSfArm64RealizationRoAt hbuilt C.env Ψ1b Ψ3a C.codeSpec hwp hcs
+    let R := lkSfArm64RealizationRoAt hbuilt Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec hwp hcs
     let N := lkSf_nativeCertRoAt_of_realize C hMod R hEntry
     N.image.arch = .aarch64 ∧
     JitWpA64.jitWpA64Backend.arch = .aarch64 ∧
@@ -947,7 +1461,7 @@ theorem lkSfArm64_byteSemRoRel_sound
       evalFuelFree prog inBuf scrLen
         ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         JitWpA64.jitWpA64Backend.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
-  let R := lkSfArm64RealizationRoAt hbuilt C.env Ψ1b Ψ3a C.codeSpec hwp hcs
+  let R := lkSfArm64RealizationRoAt hbuilt Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec hwp hcs
   let N := lkSf_nativeCertRoAt_of_realize C hMod R hEntry
   have hdomN : N.dom ins = true :=
     (congrFun (lkSf_nativeCertRoAt_dom C hMod R hEntry) ins).trans hdom

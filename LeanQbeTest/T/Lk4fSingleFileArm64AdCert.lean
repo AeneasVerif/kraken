@@ -15,16 +15,18 @@ public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
 meta import Lean
 meta import LeanQbeTest.T.Lk3cFullKernelMeta
 meta import LeanQbeTest.T.Lk3cFullKernelAssemble
+meta import LeanQbeTest.T.Lk4fSingleFileSccElab
 meta import LeanQbeTest.T.Lk4fSingleFileArm64AdPlan
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arm64 SingleFile Layer 3a (`Ind`) + Layer 3b (`Ad`) Assembled Certificates
+# Arm64 SingleFile Layer 3a (`Ind`), Layer 3b (`Ad`), `SyncPlain` & `ModeV` Certificates
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: assembles
-`lkSfIndArm64Cert` (`22528` B) on `lkSfIndLayerMod` and `lkSfAdArm64Cert`
-(`32768 = maxNativeStack` B) on `lkSfAdLayerMod`, proves `checkCompileGenResult`, and proves
-chunked `noLitAddrProgRo` for both layers.
+`lkSfIndArm64Cert` (`22528` B), `lkSfAdArm64Cert` (`32768 = maxNativeStack` B),
+`lkSfSyncArm64PlainCert` (`7424` B, exact infix of `lkSfIndArm64Cert.code`), and
+`lkSfModeVArm64Cert` (`8192` B, exact infix of `lkSfAdArm64Cert.code`), proving
+`checkCompileGenResult`, `lkSfModeVArm64_bound_le_ind1b`, and chunked `noLitAddrProgRo`.
 -/
 
 set_option autoImplicit false
@@ -34,6 +36,8 @@ namespace LeanQbeTest.T.Lk4fSingleFileArm64AdCert
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbeTest.T.Lk4fSingleFileCommon
+open LeanQbeTest.T.Lk4fSingleFileSccElab
 open LeanQbeTest.T.Lk4fSingleFileArm64AdPlan
 open LeanQbeTest.T.Lk3cFullKernelMeta
 open LeanQbeTest.T.Lk3cFullKernelAssemble
@@ -53,6 +57,14 @@ run_cmd do
   emitDirectAssemble `LeanQbeTest.T.Lk4fSingleFileArm64AdPlan "lkSfAdArm64" adShard
     ``lkSfAdArm64Targ ``lkSfAdArm64Ctx ``lkSfAdArm64Isa ``lkSfAdArm64Ext0
     ``lkSfAdLayerMod ``lkSfAdLayer_fns_wf 0 32768 lkSfAdArm64PlanGroups
+  emitDirectSubAssemble `LeanQbeTest.T.Lk4fSingleFileArm64AdPlan "lkSfIndArm64"
+    "lkSfSyncArm64Plain" `LeanQbeTest.T.Lk4fSingleFileArm64AdS2
+    ``lkSfAdArm64Targ ``lkSfSyncArm64PlainCtx ``lkSfAdArm64Isa ``lkSfSyncArm64PlainExt0
+    ``lkSfSyncMod ``lkSfSync_fns_wf 0 7424 lkSfSyncArm64PlainSrcIdxs
+  emitDirectSubAssemble `LeanQbeTest.T.Lk4fSingleFileArm64AdPlan "lkSfAdArm64"
+    "lkSfModeVArm64" `LeanQbeTest.T.Lk4fSingleFileArm64AdS3
+    ``lkSfAdArm64Targ ``lkSfModeVArm64Ctx ``lkSfAdArm64Isa ``lkSfModeVArm64Ext0
+    ``lkSfModeVMod ``lkSfModeV_fns_wf 0 8192 lkSfModeVArm64SrcIdxs
 
 @[expose] def lkSfIndArm64NamesBst : FastStrBst := by_elab
   return mkFastStrBstExpr (lkSfIndArm64AllBnds.map Prod.fst)
@@ -73,6 +85,56 @@ theorem lkSfAdArm64_checkCompileGenResult :
       (lkSfAdArm64AllBnds.map Prod.fst) [] [] 32768 = true :=
   checkCompileGenResult_of_parts _ _ _ _ 32768
     (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) lkSfAdArm64All_bnds_all_true
+
+theorem lkSfSyncArm64Plain_checkCompileGenResult :
+    checkCompileGenResult armTarget.frame.label armLayout.progSmall
+      (.ok (lkSfSyncArm64PlainAllCode, lkSfSyncArm64PlainAllBnds))
+      (lkSfSyncArm64PlainAllBnds.map Prod.fst) [] [] 7424 = true :=
+  checkCompileGenResult_of_parts _ _ _ _ 7424
+    (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) lkSfSyncArm64PlainAll_bnds_all_true
+
+theorem lkSfModeVArm64_checkCompileGenResult :
+    checkCompileGenResult armTarget.frame.label armLayout.progSmall
+      (.ok (lkSfModeVArm64AllCode, lkSfModeVArm64AllBnds))
+      (lkSfModeVArm64AllBnds.map Prod.fst) [] [] 8192 = true :=
+  checkCompileGenResult_of_parts _ _ _ _ 8192
+    (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) lkSfModeVArm64All_bnds_all_true
+
+theorem lkSfModeVArm64_bound_le_ind1b :
+    lkSfModeVArm64Cert.bound "lk_sf_mode_v_cb" ≤ 8192 :=
+  lkSfModeVArm64Cert.bound_le_max "lk_sf_mode_v_cb"
+
+private theorem sf_list_append_eq {α : Type _} (a b : List α) : List.append a b = a ++ b := rfl
+
+theorem lkSfSyncArm64PlainCert_sub :
+    ∃ pre suf, lkSfIndArm64Cert.code = pre ++ lkSfSyncArm64PlainCert.code ++ suf := by
+  have hsub : ∃ pre suf : List lkSfAdArm64Isa.Directive,
+      lkSfIndArm64AllCode = pre ++ lkSfSyncArm64PlainAllCode ++ suf := by
+    refine ⟨lkSfIndArm64_c0 ++ lkSfIndArm64_c1 ++ lkSfIndArm64_c2,
+      (lkSfIndArm64_c4 ++ lkSfIndArm64_c5 ++ lkSfIndArm64_c6 ++ lkSfIndArm64_c7 ++
+       lkSfIndArm64_c8 ++ lkSfIndArm64_c9 ++ lkSfIndArm64_c10 ++ lkSfIndArm64_c11 ++
+       lkSfIndArm64_c12 ++ lkSfIndArm64_c13 ++ lkSfIndArm64_c14 ++ lkSfIndArm64_c15 ++
+       lkSfIndArm64_c16 ++ lkSfIndArm64_c17 ++ lkSfIndArm64_c18 ++ lkSfIndArm64_c19 ++ []) ++
+      (lkSfIndArm64_g1_code ++ lkSfIndArm64_g2_code ++ lkSfIndArm64_g3_code ++
+       lkSfIndArm64_g4_code ++ lkSfIndArm64_g5_code), ?_⟩
+    dsimp only [lkSfIndArm64AllCode, lkSfIndArm64_g0_code,
+      lkSfSyncArm64PlainAllCode, lkSfSyncArm64Plain_g0_code]
+    simp only [sf_list_append_eq, List.append_assoc, List.append_nil]
+  rw [lkSfIndArm64Cert_code_eq, lkSfSyncArm64PlainCert_code_eq]
+  exact hsub
+
+theorem lkSfModeVArm64Cert_sub :
+    ∃ pre suf, lkSfAdArm64Cert.code = pre ++ lkSfModeVArm64Cert.code ++ suf := by
+  have hsub : ∃ pre suf : List lkSfAdArm64Isa.Directive,
+      lkSfAdArm64AllCode = pre ++ lkSfModeVArm64AllCode ++ suf := by
+    refine ⟨lkSfAdArm64_g0_code ++ lkSfAdArm64_g1_code ++
+      (lkSfAdArm64_c28 ++ lkSfAdArm64_c29 ++ lkSfAdArm64_c30 ++ lkSfAdArm64_c31 ++ lkSfAdArm64_c32),
+      (lkSfAdArm64_c40 ++ lkSfAdArm64_c41 ++ []) ++ lkSfAdArm64_g3_code, ?_⟩
+    dsimp only [lkSfAdArm64AllCode, lkSfAdArm64_g2_code,
+      lkSfModeVArm64AllCode, lkSfModeVArm64_g0_code]
+    simp only [sf_list_append_eq, List.append_assoc, List.append_nil]
+  rw [lkSfAdArm64Cert_code_eq, lkSfModeVArm64Cert_code_eq]
+  exact hsub
 
 private theorem noLitAddrProgRo_nil :
     Arm64.Native.noLitAddrProgRo ([] : _root_.Program) = true := rfl
