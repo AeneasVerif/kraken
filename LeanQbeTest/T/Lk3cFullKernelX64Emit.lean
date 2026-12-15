@@ -6,6 +6,7 @@ module
 
 public import LeanQbeTest.T.Lk3cFullKernelX64RtCert
 public import LeanQbeTest.T.Lk3cFullKernelX64TcPlan
+public import LeanQbeTest.T.Lk3cFullKernelX64TcFlat
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS0
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS1
 public import LeanQbeTest.T.Lk3cFullKernelX64TcS2
@@ -33,10 +34,11 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 /-!
 # X64 Verified Full-Kernel Certificates & ELF64 Object Emitter (`Lk3cFullKernelX64Emit`)
 
-Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`, **ZERO `Spill` import**,
-**ZERO re-lowering**:
+Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`, **ZERO runtime `Spill`**
+(`Spill` is imported only transitively via `meta import` for elaboration), **ZERO re-lowering**:
 1. Combines all 5 strictly stratified DAG certificates directly on the REAL Lean 4.38.0 (`c0++1`)
-   source modules (`MatMod = SourceMod` proved via `map_toFn_eq_of_reify_eq`):
+   source modules (`MatMod = SourceMod` and `BudgetMod.toModule.fns = (sccOrder
+   lkFkTcEngine_fns).flatten` proved via `map_toFn_eq_of_reify_eq`):
    - Layer 1: `lkFkRtX64Cert` (`lkFkRtLiveMod`, `460` fns, `maxBound ≤ 4096`)
    - Layer 1b: `lkFkAccX64Cert` (`lkFkAccHookMod`, `13` fns, `indBudget := 2048`, `≤ 8192`)
    - Layer 2: `lkFkTcX64SccCert` (`lkFkTcX64BudgetMod`, `135` fns, `maxBound ≤ 131072`)
@@ -59,6 +61,7 @@ open LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk3cFullKernelX64RtPlan
 open LeanQbeTest.T.Lk3cFullKernelX64RtCert
 open LeanQbeTest.T.Lk3cFullKernelX64TcPlan
+open LeanQbeTest.T.Lk3cFullKernelX64TcFlat
 open LeanQbeTest.T.Lk3cFullKernelX64AdPlan
 open LeanQbeTest.T.Lk3cFullKernelX64AdCert
 open LeanQbeTest.T.Lk3cFullKernelMeta

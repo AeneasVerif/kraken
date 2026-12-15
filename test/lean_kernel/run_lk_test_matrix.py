@@ -1423,7 +1423,7 @@ theorem t2_badax_oob_stuck :
     rc_s2i, _, err_s2i, _, st_s2i = run_leanchecker(
         swap_tc / "bin" / "leanchecker", "T2HostileIllTypedH", work_lp
     )
-    assert rc_s2i != 0 and st_s2i.get("wp_jit_hits", 0) == 0, (
+    assert rc_s2i > 0 and st_s2i.get("wp_jit_hits", 0) == 0, (
         f"T2-2b ill-typed h check failed! rc={rc_s2i} stats={st_s2i}\n{err_s2i}"
     )
 
@@ -1586,7 +1586,7 @@ theorem t2_false_ctx_oob_stuck (h_false : False) :
     rc_s3f, _, err_s3f, _, st_s3f = run_leanchecker(
         swap_tc / "bin" / "leanchecker", "T2HostileFalseCtxForged", work_lp
     )
-    assert rc_s3f != 0 and st_s3f.get("wp_jit_hits", 0) == 0, (
+    assert rc_s3f > 0 and st_s3f.get("wp_jit_hits", 0) == 0, (
         f"T2-3 contradictory lctx forged OOB failed! rc={rc_s3f} stats={st_s3f}\n{err_s3f}"
     )
     results.append({

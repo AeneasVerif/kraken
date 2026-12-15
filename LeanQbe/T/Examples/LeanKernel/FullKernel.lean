@@ -73,7 +73,7 @@ packaged into three verified ELF64 `.o` objects + unified 8-byte-aligned C ABI
    - **Layer 1b (`lkFkAccHookMod`, `13` fns, `maxBound ≤ 8192`)**: `lk_tc_set_err` +
      `TypeChecker/AccelHook` + live `lk_tc_accel_dispatch`, calling only Layer 1 (`≤ 4096`) +
      host-supplied `accel_cb` under `indBudget := 2048` (runtime `ScopedAccelGuard` prevents
-     re-entry on the host callback).
+     re-entry; host trampoline stays `<= 2048 B` caller stack & uses an 8 MB worker thread).
 2. **Object 2 (`lk_tc_engine.o` = Layer 2)**:
    - **Layer 2 (`lkFkTcEngineSccMod`, `135` fns, `115` externs, `0` `callInd`, `0` `fnAddr`,
      Tarjan SCC, `maxBound ≤ 131072`)**: full cyclic Lean 4.38.0 `TypeChecker` with Mode-V-aware

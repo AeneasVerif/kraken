@@ -35,6 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk3cFullKernelArm64RtCert
+open LeanQbeTest.T.Lk3cFullKernelArm64TcFlat
 open LeanQbeTest.T.Lk3cFullKernelArm64AdCert
 open LeanQbeTest.T.Lk3cFullKernelArm64Emit
 
@@ -108,6 +109,7 @@ private def resolveLld : IO String := do
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkFkRtArm64MatMod_eq
   , ``lkFkAccArm64MatMod_eq
+  , ``lkFkTcArm64BudgetMod_fns_scc_eq
   , ``lkFkIndArm64MatMod_eq
   , ``lkFkAdArm64MatMod_eq
   , ``lkFkRtArm64Cert_code_eq

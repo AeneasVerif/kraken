@@ -35,6 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
 open LeanQbeTest.T.Lk3cFullKernelX64RtCert
+open LeanQbeTest.T.Lk3cFullKernelX64TcFlat
 open LeanQbeTest.T.Lk3cFullKernelX64AdCert
 open LeanQbeTest.T.Lk3cFullKernelX64Emit
 
@@ -163,6 +164,7 @@ private def lkFkX64SmokeC : String :=
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkFkRtX64MatMod_eq
   , ``lkFkAccX64MatMod_eq
+  , ``lkFkTcX64BudgetMod_fns_scc_eq
   , ``lkFkIndX64MatMod_eq
   , ``lkFkAdX64MatMod_eq
   , ``lkFkRtX64Cert_code_eq

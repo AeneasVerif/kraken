@@ -574,10 +574,6 @@ static bool lk_verify_quot_initialized(lean_object* env, LkFkEnvBuf* lk_env) {
   if (!env || lean_is_scalar(env)) return false;
   uint8_t qi = lean_ctor_get_uint8(env, lean_ctor_num_objs(env) * sizeof(void*));
   if (qi == 0u) return false;
-  if (lk_env != nullptr) {
-    LkFkEnv* le = (LkFkEnv*)lk_env;
-    if (le->quot_init == 0u && qi == 0u) return false;
-  }
   u64 pbuf[64];
   for (uint32_t k = 0u; k < 4u; k++) {
     lean_object* nm = g_nm_Quots[k];
@@ -869,61 +865,12 @@ struct LkFkAccelCtx {
   LkTlsBuffers* tls;
 };
 
-/* Mode-V + CoreVM native callback wired directly into verified ELF64 `lk_tc_whnf` and
- * `lk_tc_unfold_definition` via `LkFkAccelHooks`! Uses OUR OWN verified ELF64 `lk_fk_check` +
- * `lk_fk_is_def_eq` (NEVER upstream `LkFreshTypeChecker`) for the empty-lctx proof typecheck! */
-static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb_ctx_raw) {
-  (void)wctx;
-  if (!rt || !cb_ctx_raw || lk_ro_is_ptr(e) == 0u) return 0ULL;
-  LkFkAccelCtx* actx = (LkFkAccelCtx*)cb_ctx_raw;
+/* Heavy Mode-V + CoreVM body executed on a dedicated persistent helper thread with an
+ * explicit 8 MB OS stack (isolated from Layer 1b's `indBudget := 2048` caller stack). */
+static uint64_t lk_fk_mode_v_accel_worker_body(
+    void* rt, uint64_t e, LkFkAccelCtx* actx, LkTlsBuffers& tls,
+    bool is_wp, uint64_t fn_e, const uint64_t raw_args[4], uint64_t proof_arg) {
   lean_object* env = actx->upstream_env;
-  if (!env || !actx->lk_env || !actx->tls) return 0ULL;
-  LkTlsBuffers& tls = *actx->tls;
-
-  /* O(1) structural pre-filter for 4-arg runSafeLqb0 and 5-arg runSafeLqb0Wp. */
-  uint64_t e4 = lk_fk_strip_mdata_u64(e);
-  if (lk_ro_is_ptr(e4) == 0u || lk_ro_obj_tag(e4) != LK_H_EXPR_APP) return 0ULL;
-  uint64_t e3 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e4, 0u));
-  if (lk_ro_is_ptr(e3) == 0u || lk_ro_obj_tag(e3) != LK_H_EXPR_APP) return 0ULL;
-  uint64_t e2 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e3, 0u));
-  if (lk_ro_is_ptr(e2) == 0u || lk_ro_obj_tag(e2) != LK_H_EXPR_APP) return 0ULL;
-  uint64_t e1 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e2, 0u));
-  if (lk_ro_is_ptr(e1) == 0u || lk_ro_obj_tag(e1) != LK_H_EXPR_APP) return 0ULL;
-  uint64_t head4 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e1, 0u));
-  if (lk_ro_is_ptr(head4) == 0u) return 0ULL;
-
-  u32 h4_tag = lk_ro_obj_tag(head4);
-  bool is_wp = false;
-  uint64_t fn_e = 0ULL;
-  uint64_t raw_args[4] = { 0ULL, 0ULL, 0ULL, 0ULL };
-  uint64_t proof_arg = 0ULL;
-
-  if (h4_tag == LK_H_EXPR_CONST) {
-    if (lk_ro_ctor_get(head4, 1u) != LK_H_LIST_NIL) return 0ULL;
-    if (lk_ro_name_eq(lk_ro_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) == 0u) return 0ULL;
-    fn_e = head4;
-    raw_args[0] = lk_ro_ctor_get(e1, 1u);
-    raw_args[1] = lk_ro_ctor_get(e2, 1u);
-    raw_args[2] = lk_ro_ctor_get(e3, 1u);
-    raw_args[3] = lk_ro_ctor_get(e4, 1u);
-  } else if (h4_tag == LK_H_EXPR_APP) {
-    uint64_t fn5 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(head4, 0u));
-    if (lk_ro_is_ptr(fn5) == 0u || lk_ro_obj_tag(fn5) != LK_H_EXPR_CONST) return 0ULL;
-    if (lk_ro_ctor_get(fn5, 1u) != LK_H_LIST_NIL) return 0ULL;
-    if (lk_ro_name_eq(lk_ro_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) == 0u) return 0ULL;
-    is_wp = true;
-    fn_e = fn5;
-    raw_args[0] = lk_ro_ctor_get(head4, 1u);
-    raw_args[1] = lk_ro_ctor_get(e1, 1u);
-    raw_args[2] = lk_ro_ctor_get(e2, 1u);
-    raw_args[3] = lk_ro_ctor_get(e3, 1u);
-    proof_arg = lk_ro_ctor_get(e4, 1u);
-  } else {
-    return 0ULL;
-  }
-
-  if (lk_ro_expr_is_ground(e) == 0u) return 0ULL;
-  if (is_wp && lk_ro_expr_is_ground(proof_arg) == 0u) return 0ULL;
 
   if (!tls.wl_pairs.data() || tls.wl_pairs.size() < 128u) return 0ULL;
   LkHookWorklist wl;
@@ -977,6 +924,7 @@ static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb
     lk_fk_tc_state_destroy(&fresh_st);
     return 0ULL;
   }
+  (void)e;
 
   uint64_t result_expr = 0ULL;
 
@@ -1173,6 +1121,153 @@ static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb
   for (int i = 0; i < 4; i++) lk_fk_dec(rt, norm_args[i]);
   lk_fk_tc_state_destroy(&fresh_st);
   return result_expr;
+}
+
+/* Dedicated persistent 1-worker helper thread (8 MB OS stack) satisfying Layer 1b's
+ * `indBudget := 2048` caller-stack contract (`CodeSpecOk host ro (Ψ ro) 2048 0`):
+ * `lk_fk_mode_v_accel_cb` runs only the O(1) structural pre-filter + mutex/condvar handoff
+ * on the LeanQbe caller stack (`< 512 B <= 2048 B`), while all Layer 3b `lk_fk_{whnf,check,is_def_eq}`,
+ * `LkWpTrigger`/`LkLqb0Scratch` buffers, and native JIT calls execute on the isolated 8 MB worker stack. */
+struct LkModeVWorker {
+  pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+  pthread_cond_t req_cv = PTHREAD_COND_INITIALIZER;
+  pthread_cond_t done_cv = PTHREAD_COND_INITIALIZER;
+  pthread_t tid{};
+  bool started = false;
+  bool shutdown = false;
+  bool has_req = false;
+  bool done = false;
+  void* req_rt = nullptr;
+  uint64_t req_e = 0ULL;
+  LkFkAccelCtx* req_actx = nullptr;
+  bool req_is_wp = false;
+  uint64_t req_fn_e = 0ULL;
+  uint64_t req_raw_args[4] = { 0ULL, 0ULL, 0ULL, 0ULL };
+  uint64_t req_proof_arg = 0ULL;
+  uint64_t res = 0ULL;
+  LkTlsBuffers worker_tls;
+
+  static void* thread_main(void* arg) {
+    LkModeVWorker* w = (LkModeVWorker*)arg;
+    pthread_mutex_lock(&w->mtx);
+    for (;;) {
+      while (!w->has_req && !w->shutdown) {
+        pthread_cond_wait(&w->req_cv, &w->mtx);
+      }
+      if (w->shutdown && !w->has_req) break;
+      w->res = lk_fk_mode_v_accel_worker_body(
+          w->req_rt, w->req_e, w->req_actx, w->worker_tls,
+          w->req_is_wp, w->req_fn_e, w->req_raw_args, w->req_proof_arg);
+      w->has_req = false;
+      w->done = true;
+      pthread_cond_signal(&w->done_cv);
+    }
+    pthread_mutex_unlock(&w->mtx);
+    return nullptr;
+  }
+
+  bool ensure_started() noexcept {
+    if (started) return true;
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) return false;
+    (void)pthread_attr_setstacksize(&attr, 8u * 1024u * 1024u);
+    int rc = pthread_create(&tid, &attr, &LkModeVWorker::thread_main, this);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) return false;
+    started = true;
+    return true;
+  }
+
+  ~LkModeVWorker() noexcept {
+    pthread_mutex_lock(&mtx);
+    if (started) {
+      shutdown = true;
+      pthread_cond_signal(&req_cv);
+      pthread_mutex_unlock(&mtx);
+      pthread_join(tid, nullptr);
+      started = false;
+    } else {
+      pthread_mutex_unlock(&mtx);
+    }
+  }
+};
+
+static LkModeVWorker g_mode_v_worker;
+
+[[gnu::noinline]] static uint64_t lk_fk_mode_v_dispatch_to_worker(
+    void* rt, uint64_t e, LkFkAccelCtx* actx, bool is_wp, uint64_t fn_e,
+    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t proof_arg) {
+  pthread_mutex_lock(&g_mode_v_worker.mtx);
+  if (!g_mode_v_worker.ensure_started()) {
+    pthread_mutex_unlock(&g_mode_v_worker.mtx);
+    return 0ULL;
+  }
+  g_mode_v_worker.req_rt = rt;
+  g_mode_v_worker.req_e = e;
+  g_mode_v_worker.req_actx = actx;
+  g_mode_v_worker.req_is_wp = is_wp;
+  g_mode_v_worker.req_fn_e = fn_e;
+  g_mode_v_worker.req_raw_args[0] = a0;
+  g_mode_v_worker.req_raw_args[1] = a1;
+  g_mode_v_worker.req_raw_args[2] = a2;
+  g_mode_v_worker.req_raw_args[3] = a3;
+  g_mode_v_worker.req_proof_arg = proof_arg;
+  g_mode_v_worker.res = 0ULL;
+  g_mode_v_worker.done = false;
+  g_mode_v_worker.has_req = true;
+  pthread_cond_signal(&g_mode_v_worker.req_cv);
+  while (!g_mode_v_worker.done) {
+    pthread_cond_wait(&g_mode_v_worker.done_cv, &g_mode_v_worker.mtx);
+  }
+  uint64_t out = g_mode_v_worker.res;
+  g_mode_v_worker.done = false;
+  pthread_mutex_unlock(&g_mode_v_worker.mtx);
+  return out;
+}
+
+/* Tiny caller-stack trampoline (`< 512 B <= 2048 B` Layer 1b `indBudget`) wired into verified
+ * ELF64 `lk_tc_accel_dispatch`: performs only an O(1) structural pre-filter on the caller stack
+ * and dispatches genuine `runSafeLqb0`/`runSafeLqb0Wp` triggers to `g_mode_v_worker` (8 MB stack). */
+static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb_ctx_raw) {
+  (void)wctx;
+  if (!rt || !cb_ctx_raw || lk_ro_is_ptr(e) == 0u) return 0ULL;
+  LkFkAccelCtx* actx = (LkFkAccelCtx*)cb_ctx_raw;
+  if (!actx->upstream_env || !actx->lk_env || !actx->tls) return 0ULL;
+
+  uint64_t e4 = lk_fk_strip_mdata_u64(e);
+  if (lk_ro_is_ptr(e4) == 0u || lk_ro_obj_tag(e4) != LK_H_EXPR_APP) return 0ULL;
+  uint64_t e3 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e4, 0u));
+  if (lk_ro_is_ptr(e3) == 0u || lk_ro_obj_tag(e3) != LK_H_EXPR_APP) return 0ULL;
+  uint64_t e2 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e3, 0u));
+  if (lk_ro_is_ptr(e2) == 0u || lk_ro_obj_tag(e2) != LK_H_EXPR_APP) return 0ULL;
+  uint64_t e1 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e2, 0u));
+  if (lk_ro_is_ptr(e1) == 0u || lk_ro_obj_tag(e1) != LK_H_EXPR_APP) return 0ULL;
+  uint64_t head4 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e1, 0u));
+  if (lk_ro_is_ptr(head4) == 0u) return 0ULL;
+
+  u32 h4_tag = lk_ro_obj_tag(head4);
+  if (h4_tag == LK_H_EXPR_CONST) {
+    if (lk_ro_ctor_get(head4, 1u) != LK_H_LIST_NIL) return 0ULL;
+    if (lk_ro_name_eq(lk_ro_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) == 0u) return 0ULL;
+    if (lk_ro_expr_is_ground(e) == 0u) return 0ULL;
+    return lk_fk_mode_v_dispatch_to_worker(
+        rt, e, actx, false, head4,
+        lk_ro_ctor_get(e1, 1u), lk_ro_ctor_get(e2, 1u),
+        lk_ro_ctor_get(e3, 1u), lk_ro_ctor_get(e4, 1u), 0ULL);
+  }
+  if (h4_tag == LK_H_EXPR_APP) {
+    uint64_t fn5 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(head4, 0u));
+    if (lk_ro_is_ptr(fn5) == 0u || lk_ro_obj_tag(fn5) != LK_H_EXPR_CONST) return 0ULL;
+    if (lk_ro_ctor_get(fn5, 1u) != LK_H_LIST_NIL) return 0ULL;
+    if (lk_ro_name_eq(lk_ro_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) == 0u) return 0ULL;
+    uint64_t proof_arg = lk_ro_ctor_get(e4, 1u);
+    if (lk_ro_expr_is_ground(e) == 0u || lk_ro_expr_is_ground(proof_arg) == 0u) return 0ULL;
+    return lk_fk_mode_v_dispatch_to_worker(
+        rt, e, actx, true, fn5,
+        lk_ro_ctor_get(head4, 1u), lk_ro_ctor_get(e1, 1u),
+        lk_ro_ctor_get(e2, 1u), lk_ro_ctor_get(e3, 1u), proof_arg);
+  }
+  return 0ULL;
 }
 
 /* ---- C0MultiHeap -> Lean Persistent Object Deep Exporter (for full-swap & env lookup) ---- */
