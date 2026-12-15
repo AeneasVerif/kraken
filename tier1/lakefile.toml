@@ -411,11 +411,41 @@ name = "oss_bus_netlist_test"
 root = "Bao1xOssBusNetlist.OssBusNetlistTest"
 
 [[lean_lib]]
-name = "Bao1xOssBusLiveChanCec"
+name = "Bao1xOssBusZeroGapCore"
 roots = [
   "Bao1xOssBusNetlist.OssBusChanCommon",
+  "Bao1xOssBusNetlist.OssBusWordPkgsChan",
+  "Bao1xOssBusNetlist.OssBusWordPkgsPx1x9",
+  "Bao1xOssBusNetlist.OssBusWordPkgsPx2x9",
+  "Bao1xOssBusNetlist.OssBusWordPkgsPx2x15",
+  "Bao1xOssBusNetlist.OssBusWordPkgs",
+  "Bao1xOssBusNetlist.OssBusRefinesBridge",
+  "Bao1xOssBusNetlist.OssBusZeroGap",
+  "Bao1xOssBusNetlist.OssBusProjHelpers",
+]
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveChanCec"
+roots = [
   "Bao1xOssBusNetlist.OssBusLiveLeafCec",
   "Bao1xOssBusNetlist.OssBusLiveAxi2AhbCec",
   "Bao1xOssBusNetlist.OssBusLiveBioChanCec",
   "Bao1xOssBusNetlist.OssBusLiveChanCec",
 ]
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveDaricCec"
+roots = ["Bao1xOssBusNetlist.OssBusLiveDaricCec"]
+
+[[lean_lib]]
+name = "Bao1xOssBusLivePxbarCec"
+roots = [
+  "Bao1xOssBusNetlist.OssBusLivePxbar1x9Cec",
+  "Bao1xOssBusNetlist.OssBusLivePxbar2x9Cec",
+  "Bao1xOssBusNetlist.OssBusLivePxbar2x15Cec",
+  "Bao1xOssBusNetlist.OssBusLivePxbarCec",
+]
+
+[[lean_lib]]
+name = "Bao1xOssBusLiveRefinesAmbaBus"
+roots = ["Bao1xOssBusNetlist.OssBusLiveRefinesAmbaBus"]

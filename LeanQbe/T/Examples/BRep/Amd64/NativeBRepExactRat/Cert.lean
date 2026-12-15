@@ -7,23 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg00
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg01
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg02
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg03
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg04
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg05
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg06
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg07
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg08
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Seg09
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepExactRat.Cert`)
 
 Assembles `brepExactRatX64Cert : LinkedCert x64Target ... brepExactRatMod [] [] 0 2048`
-over all `47` functions from `10` parallel `Seg*` shards via
+over all `47` functions from `10` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 

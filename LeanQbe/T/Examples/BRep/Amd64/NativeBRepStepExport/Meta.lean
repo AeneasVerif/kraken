@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk1
+import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Sk1
+meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeBRepStepExport`, `4` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeBRepStepExport`, `4` Shards)
 -/
 
 set_option autoImplicit false
@@ -24,11 +22,16 @@ namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+
 x64_img_meta brepStepExportMeta := [sk0, sk1, sk2, sk3]
   exports
     ["brep_step_validate_verts_edges", "brep_step_validate_topo", "brep_step_validate_loops",
       "brep_step_emit_header", "brep_step_emit_footer", "brep_step_emit_verts",
       "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops", "brep_step_emit_faces",
-      "brep_step_emit_shells", "brep_step_export_canonical"] deferSorted
+      "brep_step_emit_shells", "brep_step_export_canonical"] (sortSlices := 4)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport

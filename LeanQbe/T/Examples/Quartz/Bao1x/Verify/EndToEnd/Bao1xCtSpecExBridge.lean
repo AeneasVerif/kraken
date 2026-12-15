@@ -26,8 +26,6 @@ Internal bridge module for `Bao1xCtEndToEndBridge.lean`:
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-public section
-
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
 open Kraken.RISCV
@@ -44,6 +42,80 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants
   Rv32IsaSpec CoreInv CoreBridge CoreInvConcrete Baochip1xRefinesRv32 Baochip1xChipRams18
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
+
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
+private structure QuartzSpecInvK
+    (img : ByteArray) (baseAddr : BitVec 32) (ra64 : Int64) (pubLeak : LeakTrace 32)
+    (Post₁ Post₂ : MachineState 32 → Prop)
+    (Extra₁ Extra₂ : CoreBridge.CoreWithRams → Bao1xBusEnvState → PipeGhost → Prop)
+    (PairInv : CoreBridge.CoreWithRams → CoreBridge.CoreWithRams → PipeGhost → PipeGhost → Prop)
+    (q0₁ q0₂ : Baochip1xState.interp) (eff₁ eff₂ : Nat → Baochip1xSiliconWrapIn.interp)
+    (ramTrace₁ ramTrace₂ : Nat → ChipRams18)
+    (envTrace₁ envTrace₂ coreEnv₁ coreEnv₂ : Nat → Bao1xBusEnvState)
+    (t₁ t₂ k : Nat) where
+  g₁      : PipeGhost
+  g₂      : PipeGhost
+  ks₁     : MachineState 32
+  ks₂     : MachineState 32
+  kPref   : LeakTrace 32
+  id₁     : DebugAclkIdle qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.debugAclk)
+  id₂     : DebugAclkIdle qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.debugAclk)
+  sy₁     : qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .soc.csrSubsys.debugResetSync) =
+              (0#1, 0#1, ())
+  sy₂     : qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .soc.csrSubsys.debugResetSync) =
+              (0#1, 0#1, ())
+  f₁      : FullCoreInv (img ++ nopPad16) baseAddr
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+      (coreEnv₁ k) g₁
+  f₂      : FullCoreInv (img ++ nopPad16) baseAddr
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache)
+      (coreEnv₂ k) g₂
+  lk₁     : FetchPcLockstepInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+  lk₂     : FetchPcLockstepInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache)
+  sp₁     : SpecDecodeBoundInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache) g₁
+  sp₂     : SpecDecodeBoundInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache) g₂
+  ext₁    : k < t₁ → Extra₁
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+      (coreEnv₁ k) g₁
+  ext₂    : k < t₂ → Extra₂
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache)
+      (coreEnv₂ k) g₂
+  pairK   : PairInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache)
+      g₁ g₂
+  exB₁    : ExBareInv
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+  rsp0    :
+      qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk.mmu.ptw.rsp.valid) = 0#1
+  cb₁     : CrossbarChipInv
+      qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk.dbusAxi)
+      qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .soc.crossbar)
+  pubK    : ChipPubStateEqNS (qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k, ramTrace₁ k)
+      (envTrace₁ k) (coreEnv₁ k)
+      (qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k, ramTrace₂ k)
+      (envTrace₂ k) (coreEnv₂ k)
+  rel₁    : Bao1xKrakenRel
+      (qget((qBaochip1xSiliconWrap.stateAt q0₁ eff₁ k) .vexCore.cpuAclk), (ramTrace₁ k).cache)
+      (coreEnv₁ k) g₁ ks₁
+  rel₂    : Bao1xKrakenRel
+      (qget((qBaochip1xSiliconWrap.stateAt q0₂ eff₂ k) .vexCore.cpuAclk), (ramTrace₂ k).cache)
+      (coreEnv₂ k) g₂ ks₂
+  dom₁    : KrakenDmemInM2 ks₁
+  dom₂    : KrakenDmemInM2 ks₂
+  ev₁     : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+              (fun st => st.ms.pc = ra64 ∧ Post₁ st.ms ∧ st.leak = pubLeak) ⟨ks₁, kPref⟩
+  ev₂     : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+              (fun st => st.ms.pc = ra64 ∧ Post₂ st.ms ∧ st.leak = pubLeak) ⟨ks₂, kPref⟩
+  obsPrev : ∀ j < k,
+              chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₁ eff₁ j) =
+              chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₂ eff₂ j)
+
+public section
 
 /-! ## 1. `StageIn408`, `CtMemPairSpecInv` & Unconditional `SpecExLeakAgree` for `ctMemEqual32` -/
 
@@ -690,6 +762,104 @@ private theorem debugAclkPubEq_of_vexStep
   rcases hTap' with ⟨rfl, rfl⟩
   exact stepDebugAclk_pubEq hDbgPub hIdle₁ 0#1 qget(inp₁.debugReset) _ f1 p1 w1 w2 _ _ _ _
 
+private theorem ct_pair_kraken_step_dmem
+    {img : ByteArray} {baseAddr ra : BitVec 32} {pubLeak : LeakTrace 32}
+    {Post₁ Post₂ : MachineState 32 → Prop}
+    {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams} {env₁ env₁' env₂ env₂' : Bao1xBusEnvState}
+    {inp₁ inp₂ : Core.CpuAclkIn.interp} {g₁ g₁' g₂ g₂' : PipeGhost}
+    {ks₁ ks₂ : MachineState 32} {kPref : LeakTrace 32}
+    (hM2 : InM2Aperture baseAddr img.size)
+    (hP₁ : PipeGhostInv img baseAddr s₁ env₁ g₁) (hP₁' : PipeGhostInv img baseAddr s₁' env₁' g₁')
+    (hP₂ : PipeGhostInv img baseAddr s₂ env₂ g₂) (hP₂' : PipeGhostInv img baseAddr s₂' env₂' g₂')
+    (hStep₁ : CoreBusStep s₁ env₁ inp₁ s₁' env₁') (hStep₂ : CoreBusStep s₂ env₂ inp₂ s₂' env₂')
+    (hRst₁ : qget(inp₁.rst) = 0#1) (hRst₂ : qget(inp₂.rst) = 0#1)
+    (hDbg₁ : DebugMooreQuiescent qget(inp₁.dbgMoore))
+    (hDbg₂ : DebugMooreQuiescent qget(inp₂.dbgMoore))
+    (hDec₁ : (Fetch.FetchStateRec.ofQ (cpuFetch s₁.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s₁.1)) .hitValid) = 1#1 →
+      IsBareMModeRv32imInst qget((icDecode (cpuICache s₁.1)) .fetchData))
+    (hDec₂ : (Fetch.FetchStateRec.ofQ (cpuFetch s₂.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s₂.1)) .hitValid) = 1#1 →
+      IsBareMModeRv32imInst qget((icDecode (cpuICache s₂.1)) .fetchData))
+    (hFireEq : qget((coreWbCommit s₁.1) .fire) = qget((coreWbCommit s₂.1) .fire))
+    (hBefore₁ : absPc s₁.1 ≠ ra) (hBefore₂ : absPc s₂.1 ≠ ra)
+    (hR₁ : Bao1xKrakenRel s₁ env₁ g₁ ks₁) (hR₂ : Bao1xKrakenRel s₂ env₂ g₂ ks₂)
+    (hD₁ : KrakenDmemInM2 ks₁) (hD₂ : KrakenDmemInM2 ks₂)
+    (hev₁ : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+      (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post₁ st.ms ∧ st.leak = pubLeak)
+      ⟨ks₁, kPref⟩)
+    (hev₂ : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+      (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post₂ st.ms ∧ st.leak = pubLeak)
+      ⟨ks₂, kPref⟩) :
+    ∃ ks₁' ks₂' kPref',
+      Bao1xKrakenRel s₁' env₁' g₁' ks₁' ∧ Bao1xKrakenRel s₂' env₂' g₂' ks₂' ∧
+      KrakenDmemInM2 ks₁' ∧ KrakenDmemInM2 ks₂' ∧
+      Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+        (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post₁ st.ms ∧ st.leak = pubLeak)
+        ⟨ks₁', kPref'⟩ ∧
+      Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+        (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post₂ st.ms ∧ st.leak = pubLeak)
+        ⟨ks₂', kPref'⟩ := by
+  rcases bv1_cases qget((coreWbCommit s₁.1) .fire) with hF0 | hF1
+  · exact ⟨ks₁, ks₂, kPref,
+      coreBusStep_stutter_preserves_kraken_rel img baseAddr s₁ s₁' env₁ env₁' inp₁ g₁ g₁' ks₁
+        hP₁ hP₁' hStep₁ hRst₁ hDbg₁ hF0 hDec₁ hP₁'.bareMMode.hadExcZero
+        hP₁'.bareMMode.excValidsZero hR₁,
+      coreBusStep_stutter_preserves_kraken_rel img baseAddr s₂ s₂' env₂ env₂' inp₂ g₂ g₂' ks₂
+        hP₂ hP₂' hStep₂ hRst₂ hDbg₂ (hFireEq.symm.trans hF0) hDec₂ hP₂'.bareMMode.hadExcZero
+        hP₂'.bareMMode.excValidsZero hR₂,
+      hD₁, hD₂, hev₁, hev₂⟩
+  · have hKs₁Ne : ks₁.pc ≠ Int64.ofBitVec (ra.zeroExtend 64) :=
+      hR₁.pcEq ▸ int64_zeroExtend_ne_ct hBefore₁
+    have hKs₂Ne : ks₂.pc ≠ Int64.ofBitVec (ra.zeroExtend 64) :=
+      hR₂.pcEq ▸ int64_zeroExtend_ne_ct hBefore₂
+    have hRng₁ : AddrInRange baseAddr img.size (absPc s₁.1) :=
+      addrInRange_of_pcInImage_ct (hR₁.pcEq ▸ pcInImage_of_eventually_ct_ne hev₁ hKs₁Ne)
+    have hRng₂ : AddrInRange baseAddr img.size (absPc s₂.1) :=
+      addrInRange_of_pcInImage_ct (hR₂.pcEq ▸ pcInImage_of_eventually_ct_ne hev₂ hKs₂Ne)
+    have hΔ := byteStepDelta_eq_of_eventually_ct hev₁ hev₂ hKs₁Ne
+    obtain ⟨mid₁, hSt₁CT, hCont₁⟩ := step_of_eventually_ct_ne hev₁ hKs₁Ne
+    obtain ⟨mid₂, hSt₂CT, hCont₂⟩ := step_of_eventually_ct_ne hev₂ hKs₂Ne
+    obtain ⟨ks₁', ⟨hMid₁, hD₁'⟩, hR₁'⟩ := coreBusStep_commit_refines_kraken_byteStep1 img baseAddr
+      s₁ s₁' env₁ env₁' inp₁ g₁ g₁' ks₁
+      (fun ms' => mid₁ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁⟩ ∧
+        KrakenDmemInM2 ms')
+      hM2 hP₁ hP₁' hStep₁ hRst₁ hDbg₁ hF1 hDec₁ hP₁'.bareMMode.hadExcZero
+      hP₁'.bareMMode.excValidsZero hRng₁ hR₁
+      (byteStep1_preserves_dmemInM2 hD₁
+        ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₁, kPref⟩ mid₁).mp hSt₁CT))
+    obtain ⟨ks₂', ⟨hMid₂, hD₂'⟩, hR₂'⟩ := coreBusStep_commit_refines_kraken_byteStep1 img baseAddr
+      s₂ s₂' env₂ env₂' inp₂ g₂ g₂' ks₂
+      (fun ms' => mid₂ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₂⟩ ∧
+        KrakenDmemInM2 ms')
+      hM2 hP₂ hP₂' hStep₂ hRst₂ hDbg₂ (hFireEq.symm.trans hF1) hDec₂ hP₂'.bareMMode.hadExcZero
+      hP₂'.bareMMode.excValidsZero hRng₂ hR₂
+      (byteStep1_preserves_dmemInM2 hD₂
+        ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₂, kPref⟩ mid₂).mp hSt₂CT))
+    have hev₂' := hCont₂ _ hMid₂
+    rw [← hΔ] at hev₂'
+    exact ⟨ks₁', ks₂', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁,
+      hR₁', hR₂', hD₁', hD₂', hCont₁ _ hMid₁, hev₂'⟩
+
+private theorem ct_vexBusStep_of_chip
+    {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
+    {ramTrace : Nat → ChipRams18} {envTrace coreEnv : Nat → Bao1xBusEnvState} {t : Nat}
+    (hRun : QuartzChipClosedRun q0 inputs ramTrace envTrace t)
+    (hPins : Bao1xCleanPinSchedule inputs t)
+    (hCoup : ChipM2FabricCoupled q0 inputs ramTrace envTrace coreEnv t)
+    {k : Nat} (hk : k < t) :
+    let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+    let st := fun j => qBaochip1xSiliconWrap.stateAt q0 eff j
+    VexCoreBusStep (qget((st k) .vexCore), (ramTrace k).cache) (coreEnv k)
+      (vexInOfBaochip1x (st k) (eff k))
+      (qget((st (k + 1)) .vexCore), (ramTrace (k + 1)).cache) (coreEnv (k + 1)) := by
+  extract_lets eff st
+  have hEx := quartzChipClosedRun_extract_vexStep q0 inputs ramTrace envTrace t hRun hPins k hk
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · change qget((st (k + 1)) .vexCore) = _; rw [hCoup.coreStepEquiv k hk]; exact hEx.2.1
+  · change CacheRams16Step _ _ _; rw [hCoup.coreStepEquiv k hk]; exact hEx.2.2.1
+  · change Bao1xBusEnvStep _ _ _; rw [hCoup.coreStepEquiv k hk]; exact hCoup.coreEnvStep k hk
+
 /-- **3-Clock-Domain `VexCoreBusStep` Joint-Induction CT Lockstep with Inductive `PairInv`:** -/
 theorem bao1xVexCore_ct_joint_lockstep_specInv
     {Pub Sec : Type} {prof : CtProfile} (hRef : prof.Refines .bao1x)
@@ -1003,65 +1173,17 @@ theorem bao1xVexCore_ct_joint_lockstep_specInv
         rw [hDec₁.2.2.2]; exact hCode₁
       have hCode₂' : (env₂ (k + 1)).codeMem = (env₂ 0).codeMem := by
         rw [hDec₂.2.2.2]; exact hCode₂
-      have hDecNoExc₁ : (Fetch.FetchStateRec.ofQ (cpuFetch (s₁ k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s₁ k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s₁ k).1)) .fetchData) :=
-        fun h1 h2 => (hG₁.decInImg h1 h2).2.2
-      have hDecNoExc₂ : (Fetch.FetchStateRec.ofQ (cpuFetch (s₂ k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s₂ k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s₂ k).1)) .fetchData) :=
-        fun h1 h2 => (hG₂.decInImg h1 h2).2.2
-      rcases bv1_cases qget((coreWbCommit (s₁ k).1) .fire) with hF0 | hF1
-      · have hR₁' := coreBusStep_stutter_preserves_kraken_rel img baseAddr (s₁ k) (s₁ (k + 1))
-          (env₁ k) (env₁ (k + 1)) (cpuInps₁ k) g₁ g₁' ks₁
+      obtain ⟨ks₁', ks₂', kPref', hR₁', hR₂', hD₁', hD₂', hev₁', hev₂'⟩ :=
+        ct_pair_kraken_step_dmem hM2
           (pipeGhostInv_append_left hF₁.pipe) (pipeGhostInv_append_left hF₁'.pipe)
-          hDec₁.2.2 (hNoRst₁ k hlt₁) hDec₁.2.1 hF0 hDecNoExc₁
-          hF₁'.pipe.bareMMode.hadExcZero hF₁'.pipe.bareMMode.excValidsZero hR₁
-        have hR₂' := coreBusStep_stutter_preserves_kraken_rel img baseAddr (s₂ k) (s₂ (k + 1))
-          (env₂ k) (env₂ (k + 1)) (cpuInps₂ k) g₂ g₂' ks₂
           (pipeGhostInv_append_left hF₂.pipe) (pipeGhostInv_append_left hF₂'.pipe)
-          hDec₂.2.2 (hNoRst₂ k hlt₂) hDec₂.2.1 (hFireEq.symm.trans hF0) hDecNoExc₂
-          hF₂'.pipe.bareMMode.hadExcZero hF₂'.pipe.bareMMode.excValidsZero hR₂
-        exact ⟨g₁', g₂', ks₁, ks₂, kPref, hDec₁.1, hDec₂.1, hDbgPubNext, hJtpNext,
-          hCode₁', hCode₂', hF₁', hF₂', hLS₁.1, hLS₂.1, hLS₁.2.1, hLS₂.2.1,
-          hExt₁', hExt₂', hPairNext, hExB₁', hRsp0', hPubNext,
-          hR₁', hR₂', hD₁, hD₂, hev₁K, hev₂K, hObsAll⟩
-      · have hKs₁Ne : ks₁.pc ≠ ra64 := hR₁.pcEq ▸ int64_zeroExtend_ne_ct (hBefore₁ k hlt₁)
-        have hKs₂Ne : ks₂.pc ≠ ra64 := hR₂.pcEq ▸ int64_zeroExtend_ne_ct (hBefore₂ k hlt₂)
-        have hRng₁ : AddrInRange baseAddr img.size (absPc (s₁ k).1) :=
-          addrInRange_of_pcInImage_ct (hR₁.pcEq ▸ pcInImage_of_eventually_ct_ne hev₁K hKs₁Ne)
-        have hRng₂ : AddrInRange baseAddr img.size (absPc (s₂ k).1) :=
-          addrInRange_of_pcInImage_ct (hR₂.pcEq ▸ pcInImage_of_eventually_ct_ne hev₂K hKs₂Ne)
-        have hΔ := byteStepDelta_eq_of_eventually_ct hev₁K hev₂K hKs₁Ne
-        obtain ⟨mid₁, hSt₁CT, hCont₁⟩ := step_of_eventually_ct_ne hev₁K hKs₁Ne
-        obtain ⟨mid₂, hSt₂CT, hCont₂⟩ := step_of_eventually_ct_ne hev₂K hKs₂Ne
-        obtain ⟨ks₁', ⟨hMid₁, hD₁'⟩, hR₁'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s₁ k) (s₁ (k + 1)) (env₁ k) (env₁ (k + 1)) (cpuInps₁ k) g₁ g₁' ks₁
-          (fun ms' => mid₁ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁⟩ ∧
-            KrakenDmemInM2 ms')
-          hM2 (pipeGhostInv_append_left hF₁.pipe) (pipeGhostInv_append_left hF₁'.pipe)
-          hDec₁.2.2 (hNoRst₁ k hlt₁) hDec₁.2.1 hF1 hDecNoExc₁
-          hF₁'.pipe.bareMMode.hadExcZero hF₁'.pipe.bareMMode.excValidsZero hRng₁ hR₁
-          (byteStep1_preserves_dmemInM2 hD₁
-            ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₁, kPref⟩ mid₁).mp
-              hSt₁CT))
-        obtain ⟨ks₂', ⟨hMid₂, hD₂'⟩, hR₂'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s₂ k) (s₂ (k + 1)) (env₂ k) (env₂ (k + 1)) (cpuInps₂ k) g₂ g₂' ks₂
-          (fun ms' => mid₂ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₂⟩ ∧
-            KrakenDmemInM2 ms')
-          hM2 (pipeGhostInv_append_left hF₂.pipe) (pipeGhostInv_append_left hF₂'.pipe)
-          hDec₂.2.2 (hNoRst₂ k hlt₂) hDec₂.2.1 (hFireEq.symm.trans hF1) hDecNoExc₂
-          hF₂'.pipe.bareMMode.hadExcZero hF₂'.pipe.bareMMode.excValidsZero hRng₂ hR₂
-          (byteStep1_preserves_dmemInM2 hD₂
-            ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₂, kPref⟩ mid₂).mp
-              hSt₂CT))
-        have hev₂' := hCont₂ _ hMid₂
-        rw [← hΔ] at hev₂'
-        exact ⟨g₁', g₂', ks₁', ks₂', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁,
-          hDec₁.1, hDec₂.1, hDbgPubNext, hJtpNext, hCode₁', hCode₂',
-          hF₁', hF₂', hLS₁.1, hLS₂.1, hLS₁.2.1, hLS₂.2.1,
-          hExt₁', hExt₂', hPairNext, hExB₁', hRsp0', hPubNext,
-          hR₁', hR₂', hD₁', hD₂', hCont₁ _ hMid₁, hev₂', hObsAll⟩
+          hDec₁.2.2 hDec₂.2.2 (hNoRst₁ k hlt₁) (hNoRst₂ k hlt₂) hDec₁.2.1 hDec₂.2.1
+          (fun h1 h2 => (hG₁.decInImg h1 h2).2.2) (fun h1 h2 => (hG₂.decInImg h1 h2).2.2)
+          hFireEq (hBefore₁ k hlt₁) (hBefore₂ k hlt₂) hR₁ hR₂ hD₁ hD₂ hev₁K hev₂K
+      exact ⟨g₁', g₂', ks₁', ks₂', kPref', hDec₁.1, hDec₂.1, hDbgPubNext, hJtpNext,
+        hCode₁', hCode₂', hF₁', hF₂', hLS₁.1, hLS₂.1, hLS₁.2.1, hLS₂.2.1,
+        hExt₁', hExt₂', hPairNext, hExB₁', hRsp0', hPubNext,
+        hR₁', hR₂', hD₁', hD₂', hev₁', hev₂', hObsAll⟩
   have hTeq : t₁ = t₂ :=
     Classical.byContradiction fun hne => by
       rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
@@ -1091,7 +1213,106 @@ theorem bao1xVexCore_ct_joint_lockstep_specInv
      hF₁T.pipe.archReg0Eq ▸ hR₁T.regsEq, hF₁T.pipe.archMem0Eq ▸ hR₁T.memEq, hPc₁F,
      hF₂T.pipe.archReg0Eq ▸ hR₂T.regsEq, hF₂T.pipe.archMem0Eq ▸ hR₂T.memEq, hPc₂F⟩⟩
 
-set_option maxHeartbeats 600000 in
+private theorem quartzSpec_advance_one
+    {img : ByteArray} {baseAddr pc0 ra : BitVec 32} {mkInit : MachineState 32}
+    {Post : MachineState 32 → Prop} {pubLeak kPref : LeakTrace 32}
+    {pol : Bao1xProgGuardPolicy img baseAddr pc0 ra mkInit Post}
+    {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
+    {ramTrace : Nat → ChipRams18} {envTrace coreEnv : Nat → Bao1xBusEnvState} {t k : Nat}
+    {g : PipeGhost} {ks : MachineState 32}
+    (hk : k < t)
+    (hRun : QuartzChipClosedRun q0 inputs ramTrace envTrace t)
+    (hPins : Bao1xCleanPinSchedule inputs t)
+    (hCoup : ChipM2FabricCoupled q0 inputs ramTrace envTrace coreEnv t)
+    (hFcc :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      let _st := qBaochip1xSiliconWrap.stateAt q0 eff k
+      qget(_st.vexCore.jtagTckPos.flowCcSrc.target) =
+        qget(_st.vexCore.debugAclk.jtagAclk.flowCcDst.buf0))
+    (hBefore : ∀ j < t,
+      let eff := fun i => feedChipRams18 (ramTrace i) (feedChipBusEnv (envTrace i) (inputs i))
+      absPc qget((qBaochip1xSiliconWrap.stateAt q0 eff j) .vexCore.cpuAclk) ≠ ra)
+    (hId :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      DebugAclkIdle qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.debugAclk))
+    (hSy :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .soc.csrSubsys.debugResetSync) = (0#1, 0#1, ()))
+    (hF :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      FullCoreInv (img ++ nopPad16) baseAddr
+        (qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.cpuAclk), (ramTrace k).cache)
+        (coreEnv k) g)
+    (hLk :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      FetchPcLockstepInv
+        (qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.cpuAclk), (ramTrace k).cache))
+    (hSp :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      SpecDecodeBoundInv
+        (qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.cpuAclk), (ramTrace k).cache) g)
+    (hExt :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      pol.ExtraInv
+        (qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.cpuAclk), (ramTrace k).cache)
+        (coreEnv k) g)
+    (hR :
+      let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+      Bao1xKrakenRel
+        (qget((qBaochip1xSiliconWrap.stateAt q0 eff k) .vexCore.cpuAclk), (ramTrace k).cache)
+        (coreEnv k) g ks)
+    (hD : KrakenDmemInM2 ks)
+    (hev : Eventually (byteStepCT .rv32im .bao1x img baseAddr)
+      (fun st => st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post st.ms ∧ st.leak = pubLeak)
+      ⟨ks, kPref⟩) :
+    let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+    let st := fun j => qBaochip1xSiliconWrap.stateAt q0 eff j
+    let s := fun j => (qget((st j) .vexCore.cpuAclk), (ramTrace j).cache)
+    let vexIn := vexInOfBaochip1x (st k) (eff k)
+    let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget((st k) .vexCore.debugAclk)
+    let cpuInp : Core.CpuAclkIn.interp :=
+      let (_t, rst, _dr, rv, irq, _j, ib, db, sr, ()) := vexIn
+      (rst, rv, irq, ib, db, sr, dbgMoore, qget((st k) .vexCore.jtagTckNeg.tdoReg), ())
+    ∃ g',
+      CoreBusStep (s k) (coreEnv k) cpuInp (s (k + 1)) (coreEnv (k + 1)) ∧
+      qget(cpuInp.rst) = 0#1 ∧
+      DebugMooreQuiescent qget(cpuInp.dbgMoore) ∧
+      CoreStepGuard (img ++ nopPad16) baseAddr (s k) (coreEnv k) g ∧
+      Eventually (byteStep1 .rv32im img baseAddr)
+        (fun st => st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post st) ks ∧
+      FullCoreInv (img ++ nopPad16) baseAddr (s (k + 1)) (coreEnv (k + 1)) g' ∧
+      FetchPcLockstepInv (s (k + 1)) ∧
+      SpecDecodeBoundInv (s (k + 1)) g' ∧
+      (k + 1 < t → pol.ExtraInv (s (k + 1)) (coreEnv (k + 1)) g') ∧
+      (qget((coreWbCommit (s k).1) .fire) = 1#1 →
+        ∃ w, g.wbG = some w ∧ g'.archReg0 = w.applyRegs g.archReg0 ∧
+          g'.archMem0 = w.applyMem g.archMem0 ∧ absPc (s (k + 1)).1 = w.nextPc) ∧
+      (qget((coreWbCommit (s k).1) .fire) = 0#1 →
+        g'.archReg0 = g.archReg0 ∧ g'.archMem0 = g.archMem0 ∧
+          absPc (s (k + 1)).1 = absPc (s k).1) := by
+  extract_lets eff st s vexIn dbgMoore cpuInp
+  have hEx := quartzChipClosedRun_extract_vexStep q0 inputs ramTrace envTrace t hRun hPins k hk
+  obtain ⟨hRstK, _⟩ := hEx.2.2.2.2.2.2.2.2 hSy hId
+  have hVexStep := ct_vexBusStep_of_chip hRun hPins hCoup hk
+  have hDec := vexCoreBusStep_to_coreBusStep_noEbOn (qget((st k) .vexCore), (ramTrace k).cache)
+    (qget((st (k + 1)) .vexCore), (ramTrace (k + 1)).cache) (coreEnv k) (coreEnv (k + 1)) vexIn
+    hId hEx.2.2.2.2.1 hFcc hF.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 hVexStep
+  have hev1 : Eventually (byteStep1 .rv32im img baseAddr)
+      (fun st => st.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧ Post st) ks := by
+    rw [← eventually_byteStepCT_erasure_iff .rv32im .bao1x img baseAddr ks kPref]
+    exact eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1⟩) hev
+  have hG := pol.guard_of_inv (s k) (coreEnv k) g ks hF hLk hSp hExt hR hD hev1 (hBefore k hk)
+  obtain ⟨g', hF', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
+    (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) cpuInp g hF hDec.2.2
+    hRstK hDec.2.1 hG.decInImg hG.decAccessOk hG.fullWord hG.btfnAligned
+  have hLS := fetchLockstep_and_specBound_preserve hF hF' hLk hDec.2.2
+    hRstK hDec.2.1 hG.decInImg hG.btfnAligned
+  exact ⟨g', hDec.2.2, hRstK, hDec.2.1, hG, hev1, hF', hLS.1, hLS.2.1,
+    fun hlt' => pol.preserve_extra (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) cpuInp g g' ks
+      hF hF' hLk hLS.1 hSp hLS.2.1 hExt hR hD hev1 hDec.2.2 hRstK hDec.2.1 hG
+      (hBefore k hk) (hBefore (k + 1) hlt') hCm hSt,
+    hCm, hSt⟩
+
 /-- **Whole-Chip `11,548`-FF `QuartzChipClosedRun` Joint-Induction CT Lockstep with `PairInv`:** -/
 theorem baochip1xQuartz_ct_joint_lockstep_specInv
     {Pub Sec : Type} {prof : CtProfile} (hRef : prof.Refines .bao1x)
@@ -1251,71 +1472,15 @@ theorem baochip1xQuartz_ct_joint_lockstep_specInv
   simp only [List.nil_append] at hev₁₀ hev₂₀
   let st₁ : Nat → Baochip1xState.interp := fun j => qBaochip1xSiliconWrap.stateAt q0₁ eff₁ j
   let st₂ : Nat → Baochip1xState.interp := fun j => qBaochip1xSiliconWrap.stateAt q0₂ eff₂ j
-  let vs₁ : Nat → CoreInv.CoreWithRams Core.VexCoreState.interp :=
-    fun j => (qget((st₁ j) .vexCore), (ramTrace₁ j).cache)
-  let vs₂ : Nat → CoreInv.CoreWithRams Core.VexCoreState.interp :=
-    fun j => (qget((st₂ j) .vexCore), (ramTrace₂ j).cache)
-  let s₁ : Nat → CoreBridge.CoreWithRams := fun j => (qget((vs₁ j).1 .cpuAclk), (vs₁ j).2)
-  let s₂ : Nat → CoreBridge.CoreWithRams := fun j => (qget((vs₂ j).1 .cpuAclk), (vs₂ j).2)
-  let vexIn₁ : Nat → Core.VexCoreIn.interp := fun j => vexInOfBaochip1x (st₁ j) (eff₁ j)
-  let vexIn₂ : Nat → Core.VexCoreIn.interp := fun j => vexInOfBaochip1x (st₂ j) (eff₂ j)
-  let cpuInps₁ : Nat → Core.CpuAclkIn.interp := fun k =>
-    let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget((vs₁ k).1 .debugAclk)
-    let (_t, rst, _dr, rv, irq, _j, ib, db, sr, ()) := vexIn₁ k
-    (rst, rv, irq, ib, db, sr, dbgMoore, qget((vs₁ k).1 .jtagTckNeg.tdoReg), ())
-  let cpuInps₂ : Nat → Core.CpuAclkIn.interp := fun k =>
-    let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget((vs₂ k).1 .debugAclk)
-    let (_t, rst, _dr, rv, irq, _j, ib, db, sr, ()) := vexIn₂ k
-    (rst, rv, irq, ib, db, sr, dbgMoore, qget((vs₂ k).1 .jtagTckNeg.tdoReg), ())
-  have hVexStep₁ : ∀ k < t₁,
-      VexCoreBusStep (vs₁ k) (coreEnv₁ k) (vexIn₁ k) (vs₁ (k + 1)) (coreEnv₁ (k + 1)) := by
-    intro k hk
-    have hEx := quartzChipClosedRun_extract_vexStep q0₁ inputs₁ ramTrace₁ envTrace₁ t₁
-      hRun₁ hPins₁ k hk
-    refine ⟨⟨?_, ?_⟩, ?_⟩
-    · change qget((st₁ (k + 1)) .vexCore) = _; rw [hCoup₁.coreStepEquiv k hk]; exact hEx.2.1
-    · change CacheRams16Step _ _ _; rw [hCoup₁.coreStepEquiv k hk]; exact hEx.2.2.1
-    · change Bao1xBusEnvStep _ _ _; rw [hCoup₁.coreStepEquiv k hk]; exact hCoup₁.coreEnvStep k hk
-  have hVexStep₂ : ∀ k < t₂,
-      VexCoreBusStep (vs₂ k) (coreEnv₂ k) (vexIn₂ k) (vs₂ (k + 1)) (coreEnv₂ (k + 1)) := by
-    intro k hk
-    have hEx := quartzChipClosedRun_extract_vexStep q0₂ inputs₂ ramTrace₂ envTrace₂ t₂
-      hRun₂ hPins₂ k hk
-    refine ⟨⟨?_, ?_⟩, ?_⟩
-    · change qget((st₂ (k + 1)) .vexCore) = _; rw [hCoup₂.coreStepEquiv k hk]; exact hEx.2.1
-    · change CacheRams16Step _ _ _; rw [hCoup₂.coreStepEquiv k hk]; exact hEx.2.2.1
-    · change Bao1xBusEnvStep _ _ _; rw [hCoup₂.coreStepEquiv k hk]; exact hCoup₂.coreEnvStep k hk
+  let s₁ : Nat → CoreBridge.CoreWithRams :=
+    fun j => (qget((st₁ j) .vexCore.cpuAclk), (ramTrace₁ j).cache)
+  let s₂ : Nat → CoreBridge.CoreWithRams :=
+    fun j => (qget((st₂ j) .vexCore.cpuAclk), (ramTrace₂ j).cache)
   let m := min t₁ t₂
   have hInv : ∀ k ≤ m,
-      ∃ g₁ g₂ ks₁ ks₂ kPref,
-        DebugAclkIdle qget((st₁ k) .vexCore.debugAclk) ∧
-        DebugAclkIdle qget((st₂ k) .vexCore.debugAclk) ∧
-        qget((st₁ k) .soc.csrSubsys.debugResetSync) = (0#1, 0#1, ()) ∧
-        qget((st₂ k) .soc.csrSubsys.debugResetSync) = (0#1, 0#1, ()) ∧
-        FullCoreInv (img ++ nopPad16) baseAddr (s₁ k) (coreEnv₁ k) g₁ ∧
-        FullCoreInv (img ++ nopPad16) baseAddr (s₂ k) (coreEnv₂ k) g₂ ∧
-        FetchPcLockstepInv (s₁ k) ∧ FetchPcLockstepInv (s₂ k) ∧
-        SpecDecodeBoundInv (s₁ k) g₁ ∧ SpecDecodeBoundInv (s₂ k) g₂ ∧
-        (k < t₁ → pol₁.ExtraInv (s₁ k) (coreEnv₁ k) g₁) ∧
-        (k < t₂ → pol₂.ExtraInv (s₂ k) (coreEnv₂ k) g₂) ∧
-        PairInv (s₁ k) (s₂ k) g₁ g₂ ∧
-        ExBareInv (s₁ k) ∧
-        qget((st₁ k) .vexCore.cpuAclk.mmu.ptw.rsp.valid) = 0#1 ∧
-        CrossbarChipInv qget((st₁ k) .vexCore.cpuAclk.dbusAxi) qget((st₁ k) .soc.crossbar) ∧
-        ChipPubStateEqNS (st₁ k, ramTrace₁ k) (envTrace₁ k) (coreEnv₁ k)
-                         (st₂ k, ramTrace₂ k) (envTrace₂ k) (coreEnv₂ k) ∧
-        Bao1xKrakenRel (s₁ k) (coreEnv₁ k) g₁ ks₁ ∧
-        Bao1xKrakenRel (s₂ k) (coreEnv₂ k) g₂ ks₂ ∧
-        KrakenDmemInM2 ks₁ ∧ KrakenDmemInM2 ks₂ ∧
-        Eventually (byteStepCT .rv32im .bao1x img baseAddr)
-          (fun st => st.ms.pc = ra64 ∧ funcPost pub sec₁ st.ms ∧ st.leak = pubLeak pub)
-          ⟨ks₁, kPref⟩ ∧
-        Eventually (byteStepCT .rv32im .bao1x img baseAddr)
-          (fun st => st.ms.pc = ra64 ∧ funcPost pub sec₂ st.ms ∧ st.leak = pubLeak pub)
-          ⟨ks₂, kPref⟩ ∧
-        (∀ j < k,
-          chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₁ eff₁ j) =
-          chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₂ eff₂ j)) := by
+      Nonempty (QuartzSpecInvK img baseAddr ra64 (pubLeak pub)
+        (funcPost pub sec₁) (funcPost pub sec₂) pol₁.ExtraInv pol₂.ExtraInv PairInv
+        q0₁ q0₂ eff₁ eff₂ ramTrace₁ ramTrace₂ envTrace₁ envTrace₂ coreEnv₁ coreEnv₂ t₁ t₂ k) := by
     intro k
     induction k with
     | zero =>
@@ -1351,191 +1516,111 @@ theorem baochip1xQuartz_ct_joint_lockstep_specInv
       have hPub0NS : ChipPubStateEqNS (st₁ 0, ramTrace₁ 0) (envTrace₁ 0) (coreEnv₁ 0)
                                       (st₂ 0, ramTrace₂ 0) (envTrace₂ 0) (coreEnv₂ 0) := by
         rw [hCoup₁.initEq, hCoup₂.initEq]; exact hPub0.toNS
-      exact ⟨g₁₀, g₂₀, mkInit pub sec₁, mkInit pub sec₂, [],
-        hClean₁.vexClean.debugIdle, hClean₂.vexClean.debugIdle,
-        hClean₁.debugResetSyncIdle, hClean₂.debugResetSyncIdle, hF₁₀, hF₂₀,
-        fetchPcLockstepInv_of_cleanEntry hCleanCore₁ hInc₁,
-        fetchPcLockstepInv_of_cleanEntry hCleanCore₂ hInc₂,
-        specDecodeBoundInv_of_cleanEntry hMm₁, specDecodeBoundInv_of_cleanEntry hMm₂,
-        fun _ => pol₁.init_extra (s₁ 0) (coreEnv₁ 0) g₁₀ hCleanCore₁ hInc₁ hF₁₀
-          hWb₁ hMm₁ hEx₁ hA₁₀ hR₁₀,
-        fun _ => pol₂.init_extra (s₂ 0) (coreEnv₂ 0) g₂₀ hCleanCore₂ hInc₂ hF₂₀
-          hWb₂ hMm₂ hEx₂ hA₂₀ hR₂₀,
-        hPairInit (s₁ 0) (s₂ 0) (coreEnv₁ 0) (coreEnv₂ 0) g₁₀ g₂₀ hCleanCore₁ hCleanCore₂
-          hF₁₀ hF₂₀ hWb₁ hMm₁ hEx₁ hWb₂ hMm₂ hEx₂ hRegs₁ hRegs₂,
-        exBareInv_of_cleanEntry hCleanCore₁, hPub0.ptwRsp0, hPub0.cbInv₁, hPub0NS, hR₁₀, hR₂₀,
-        hDom₁, hDom₂, hev₁₀, hev₂₀, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
+      exact ⟨{
+        g₁ := g₁₀, g₂ := g₂₀, ks₁ := mkInit pub sec₁, ks₂ := mkInit pub sec₂, kPref := []
+        id₁ := hClean₁.vexClean.debugIdle, id₂ := hClean₂.vexClean.debugIdle
+        sy₁ := hClean₁.debugResetSyncIdle, sy₂ := hClean₂.debugResetSyncIdle
+        f₁ := hF₁₀, f₂ := hF₂₀
+        lk₁ := fetchPcLockstepInv_of_cleanEntry hCleanCore₁ hInc₁
+        lk₂ := fetchPcLockstepInv_of_cleanEntry hCleanCore₂ hInc₂
+        sp₁ := specDecodeBoundInv_of_cleanEntry hMm₁
+        sp₂ := specDecodeBoundInv_of_cleanEntry hMm₂
+        ext₁ := fun _ => pol₁.init_extra (s₁ 0) (coreEnv₁ 0) g₁₀ hCleanCore₁ hInc₁ hF₁₀
+          hWb₁ hMm₁ hEx₁ hA₁₀ hR₁₀
+        ext₂ := fun _ => pol₂.init_extra (s₂ 0) (coreEnv₂ 0) g₂₀ hCleanCore₂ hInc₂ hF₂₀
+          hWb₂ hMm₂ hEx₂ hA₂₀ hR₂₀
+        pairK := hPairInit (s₁ 0) (s₂ 0) (coreEnv₁ 0) (coreEnv₂ 0) g₁₀ g₂₀ hCleanCore₁ hCleanCore₂
+          hF₁₀ hF₂₀ hWb₁ hMm₁ hEx₁ hWb₂ hMm₂ hEx₂ hRegs₁ hRegs₂
+        exB₁ := exBareInv_of_cleanEntry hCleanCore₁
+        rsp0 := hPub0.ptwRsp0, cb₁ := hPub0.cbInv₁, pubK := hPub0NS
+        rel₁ := hR₁₀, rel₂ := hR₂₀, dom₁ := hDom₁, dom₂ := hDom₂
+        ev₁ := hev₁₀, ev₂ := hev₂₀, obsPrev := fun _ hj => absurd hj (Nat.not_lt_zero _)
+      }⟩
     | succ k ih =>
       intro hle
       have hlt : k < m := Nat.lt_of_succ_le hle
       have hlt₁ : k < t₁ := Nat.lt_of_lt_of_le hlt (Nat.min_le_left _ _)
       have hlt₂ : k < t₂ := Nat.lt_of_lt_of_le hlt (Nat.min_le_right _ _)
-      obtain ⟨g₁, g₂, ks₁, ks₂, kPref, hId₁, hId₂, hSy₁, hSy₂, hF₁, hF₂, hLk₁, hLk₂, hSp₁, hSp₂,
-        hExt₁, hExt₂, hPairK, hExB₁, hRsp0, hCb₁, hPubK, hR₁, hR₂, hD₁, hD₂,
-        hev₁K, hev₂K, hObsPrev⟩ := ih (Nat.le_of_lt hlt)
-      have hEx₁ := quartzChipClosedRun_extract_vexStep q0₁ inputs₁ ramTrace₁ envTrace₁ t₁
-        hRun₁ hPins₁ k hlt₁
-      have hEx₂ := quartzChipClosedRun_extract_vexStep q0₂ inputs₂ ramTrace₂ envTrace₂ t₂
-        hRun₂ hPins₂ k hlt₂
-      obtain ⟨hRst₁K, _⟩ := hEx₁.2.2.2.2.2.2.2.2 hSy₁ hId₁
-      obtain ⟨hRst₂K, _⟩ := hEx₂.2.2.2.2.2.2.2.2 hSy₂ hId₂
-      have hDec₁ := vexCoreBusStep_to_coreBusStep_noEbOn (vs₁ k) (vs₁ (k + 1)) (coreEnv₁ k)
-        (coreEnv₁ (k + 1)) (vexIn₁ k) hId₁ hEx₁.2.2.2.2.1 (hFcc₁ k hlt₁)
-        hF₁.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hVexStep₁ k hlt₁)
-      have hDec₂ := vexCoreBusStep_to_coreBusStep_noEbOn (vs₂ k) (vs₂ (k + 1)) (coreEnv₂ k)
-        (coreEnv₂ (k + 1)) (vexIn₂ k) hId₂ hEx₂.2.2.2.2.1 (hFcc₂ k hlt₂)
-        hF₂.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hVexStep₂ k hlt₂)
-      have hev1₁ : Eventually (byteStep1 .rv32im img baseAddr)
-          (fun st => st.pc = ra64 ∧ funcPost pub sec₁ st) ks₁ := by
-        rw [← eventually_byteStepCT_erasure_iff .rv32im .bao1x img baseAddr ks₁ kPref]
-        exact eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1⟩) hev₁K
-      have hev1₂ : Eventually (byteStep1 .rv32im img baseAddr)
-          (fun st => st.pc = ra64 ∧ funcPost pub sec₂ st) ks₂ := by
-        rw [← eventually_byteStepCT_erasure_iff .rv32im .bao1x img baseAddr ks₂ kPref]
-        exact eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1⟩) hev₂K
-      have hG₁ := pol₁.guard_of_inv (s₁ k) (coreEnv₁ k) g₁ ks₁ hF₁ hLk₁ hSp₁ (hExt₁ hlt₁)
-        hR₁ hD₁ hev1₁ (hBefore₁ k hlt₁)
-      have hG₂ := pol₂.guard_of_inv (s₂ k) (coreEnv₂ k) g₂ ks₂ hF₂ hLk₂ hSp₂ (hExt₂ hlt₂)
-        hR₂ hD₂ hev1₂ (hBefore₂ k hlt₂)
-      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
-        (s₁ k) (s₁ (k + 1)) (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ hF₁ hDec₁.2.2
-        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.fullWord hG₁.btfnAligned
-      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
-        (s₂ k) (s₂ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ hF₂ hDec₂.2.2
-        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.fullWord hG₂.btfnAligned
-      have hLS₁ := fetchLockstep_and_specBound_preserve hF₁ hF₁' hLk₁ hDec₁.2.2
-        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.btfnAligned
-      have hLS₂ := fetchLockstep_and_specBound_preserve hF₂ hF₂' hLk₂ hDec₂.2.2
-        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.btfnAligned
-      have hExB₁' := exBareInv_preserve hExB₁ hF₁.pipe.bareMMode hDec₁.2.2 hRst₁K hDec₁.2.1
+      obtain ⟨c⟩ := ih (Nat.le_of_lt hlt)
+      obtain ⟨g₁', hStep₁, hRst₁K, hDbg₁, hG₁, hev1₁, hF₁', hLk₁', hSp₁', hExt₁', hCm₁, hSt₁⟩ :=
+        quartzSpec_advance_one hlt₁ hRun₁ hPins₁ hCoup₁ (hFcc₁ k hlt₁) hBefore₁
+          c.id₁ c.sy₁ c.f₁ c.lk₁ c.sp₁ (c.ext₁ hlt₁) c.rel₁ c.dom₁ c.ev₁
+      obtain ⟨g₂', hStep₂, hRst₂K, hDbg₂, hG₂, hev1₂, hF₂', hLk₂', hSp₂', hExt₂', hCm₂, hSt₂⟩ :=
+        quartzSpec_advance_one hlt₂ hRun₂ hPins₂ hCoup₂ (hFcc₂ k hlt₂) hBefore₂
+          c.id₂ c.sy₂ c.f₂ c.lk₂ c.sp₂ (c.ext₂ hlt₂) c.rel₂ c.dom₂ c.ev₂
+      have hExB₁' := exBareInv_preserve c.exB₁ c.f₁.pipe.bareMMode hStep₁ hRst₁K hDbg₁
         (fun h1 h2 => (hG₁.decInImg h1 h2).2.2)
-      have hSpecExK := hSpecExOf (s₁ k) (s₂ k) (coreEnv₁ k) g₁ g₂
-        hPubK.vexPub.corePub.stagesEq hF₁ hSp₁ (hExt₁ hlt₁) hPairK
-      have hExLeakNS := exLeakNS_of_ct_pipeline hM2 hRaOut hPubK.vexPub.corePub
-        (pipeGhostInv_append_left hF₁.pipe) (pipeGhostInv_append_left hF₂.pipe)
-        hR₁ hR₂ hev₁K hev₂K (hBefore₁ k hlt₁) hSpecExK
+      have hSpecExK := hSpecExOf (s₁ k) (s₂ k) (coreEnv₁ k) c.g₁ c.g₂
+        c.pubK.vexPub.corePub.stagesEq c.f₁ c.sp₁ (c.ext₁ hlt₁) c.pairK
+      have hExLeakNS := exLeakNS_of_ct_pipeline hM2 hRaOut c.pubK.vexPub.corePub
+        (pipeGhostInv_append_left c.f₁.pipe) (pipeGhostInv_append_left c.f₂.pipe)
+        c.rel₁ c.rel₂ c.ev₁ c.ev₂ (hBefore₁ k hlt₁) hSpecExK
       obtain ⟨hPubNext, hCbNext, hId₁', hId₂', hSy₁', hSy₂', hRsp0', hObsK, hFireEq⟩ :=
         quartzChipStep_pubStateEq_lockstep_2k hlt₁ hlt₂ hRun₁ hRun₂ hPins₁ hPins₂ hCoup₁ hCoup₂
-          hPubK hCb₁ hId₁ hSy₁ hSy₂ hF₁.pipe.bareMMode hF₂.pipe.bareMMode hRsp0
+          c.pubK c.cb₁ c.id₁ c.sy₁ c.sy₂ c.f₁.pipe.bareMMode c.f₂.pipe.bareMMode c.rsp0
           (hPubIn.pinsEq k hlt) (hPubIn.rdwEq k hlt) (hFcc₁ k hlt₁)
-          hF₁.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (awInM2_of_fullCoreInv hF₁)
-          hExB₁ (memBare_of_fullCoreInv hF₁) hExLeakNS
-      have hObsAll : ∀ j < k + 1,
-          chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₁ eff₁ j) =
-          chipTimingObsOfChipOut (qBaochip1xSiliconWrap.outAt q0₂ eff₂ j) := fun j hj => by
-        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hjlt | rfl
-        · exact hObsPrev j hjlt
-        · exact hObsK
-      have hExt₁' : k + 1 < t₁ → pol₁.ExtraInv (s₁ (k + 1)) (coreEnv₁ (k + 1)) g₁' := fun hlt' =>
-        pol₁.preserve_extra (s₁ k) (s₁ (k + 1)) (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k)
-          g₁ g₁' ks₁ hF₁ hF₁' hLk₁ hLS₁.1 hSp₁ hLS₁.2.1 (hExt₁ hlt₁) hR₁ hD₁ hev1₁ hDec₁.2.2
-          hRst₁K hDec₁.2.1 hG₁ (hBefore₁ k hlt₁) (hBefore₁ (k + 1) hlt') hCm₁ hSt₁
-      have hExt₂' : k + 1 < t₂ → pol₂.ExtraInv (s₂ (k + 1)) (coreEnv₂ (k + 1)) g₂' := fun hlt' =>
-        pol₂.preserve_extra (s₂ k) (s₂ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k)
-          g₂ g₂' ks₂ hF₂ hF₂' hLk₂ hLS₂.1 hSp₂ hLS₂.2.1 (hExt₂ hlt₂) hR₂ hD₂ hev1₂ hDec₂.2.2
-          hRst₂K hDec₂.2.1 hG₂ (hBefore₂ k hlt₂) (hBefore₂ (k + 1) hlt') hCm₂ hSt₂
-      have hPairNext := hPairPres (s₁ k) (s₁ (k + 1)) (s₂ k) (s₂ (k + 1)) (coreEnv₁ k)
-        (coreEnv₁ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₁ k) (cpuInps₂ k)
-        g₁ g₁' g₂ g₂' ks₁ ks₂
-        hPubK.vexPub.corePub.stagesEq hPubNext.vexPub.corePub.stagesEq hFireEq
-        hF₁ hF₁' hF₂ hF₂' hLk₁ hLk₂ hSp₁ hSp₂ hLS₁.2.1 hPairK hR₁ hR₂ hev1₁ hev1₂
-        hDec₁.2.2 hDec₂.2.2 hRst₁K hRst₂K hDec₁.2.1 hDec₂.2.1 hG₁ hG₂
-        (hBefore₁ k hlt₁) (hBefore₂ k hlt₂) hCm₁ hSt₁ hCm₂ hSt₂
-      have hDecNoExc₁ : (Fetch.FetchStateRec.ofQ (cpuFetch (s₁ k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s₁ k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s₁ k).1)) .fetchData) :=
-        fun h1 h2 => (hG₁.decInImg h1 h2).2.2
-      have hDecNoExc₂ : (Fetch.FetchStateRec.ofQ (cpuFetch (s₂ k).1)).s2Valid = 1#1 →
-          qget((icDecode (cpuICache (s₂ k).1)) .hitValid) = 1#1 →
-          IsBareMModeRv32imInst qget((icDecode (cpuICache (s₂ k).1)) .fetchData) :=
-        fun h1 h2 => (hG₂.decInImg h1 h2).2.2
-      rcases bv1_cases qget((coreWbCommit (s₁ k).1) .fire) with hF0 | hF1
-      · have hR₁' := coreBusStep_stutter_preserves_kraken_rel img baseAddr (s₁ k) (s₁ (k + 1))
-          (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ g₁' ks₁
-          (pipeGhostInv_append_left hF₁.pipe) (pipeGhostInv_append_left hF₁'.pipe)
-          hDec₁.2.2 hRst₁K hDec₁.2.1 hF0 hDecNoExc₁ hF₁'.pipe.bareMMode.hadExcZero
-          hF₁'.pipe.bareMMode.excValidsZero hR₁
-        have hR₂' := coreBusStep_stutter_preserves_kraken_rel img baseAddr (s₂ k) (s₂ (k + 1))
-          (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ g₂' ks₂
-          (pipeGhostInv_append_left hF₂.pipe) (pipeGhostInv_append_left hF₂'.pipe)
-          hDec₂.2.2 hRst₂K hDec₂.2.1 (hFireEq.symm.trans hF0) hDecNoExc₂
-          hF₂'.pipe.bareMMode.hadExcZero hF₂'.pipe.bareMMode.excValidsZero hR₂
-        exact ⟨g₁', g₂', ks₁, ks₂, kPref, hId₁', hId₂', hSy₁', hSy₂', hF₁', hF₂',
-          hLS₁.1, hLS₂.1, hLS₁.2.1, hLS₂.2.1, hExt₁', hExt₂', hPairNext,
-          hExB₁', hRsp0', hCbNext, hPubNext, hR₁', hR₂', hD₁, hD₂, hev₁K, hev₂K, hObsAll⟩
-      · have hKs₁Ne : ks₁.pc ≠ ra64 := hR₁.pcEq ▸ int64_zeroExtend_ne_ct (hBefore₁ k hlt₁)
-        have hKs₂Ne : ks₂.pc ≠ ra64 := hR₂.pcEq ▸ int64_zeroExtend_ne_ct (hBefore₂ k hlt₂)
-        have hRng₁ : AddrInRange baseAddr img.size (absPc (s₁ k).1) :=
-          addrInRange_of_pcInImage_ct (hR₁.pcEq ▸ pcInImage_of_eventually_ct_ne hev₁K hKs₁Ne)
-        have hRng₂ : AddrInRange baseAddr img.size (absPc (s₂ k).1) :=
-          addrInRange_of_pcInImage_ct (hR₂.pcEq ▸ pcInImage_of_eventually_ct_ne hev₂K hKs₂Ne)
-        have hΔ := byteStepDelta_eq_of_eventually_ct hev₁K hev₂K hKs₁Ne
-        obtain ⟨mid₁, hSt₁CT, hCont₁⟩ := step_of_eventually_ct_ne hev₁K hKs₁Ne
-        obtain ⟨mid₂, hSt₂CT, hCont₂⟩ := step_of_eventually_ct_ne hev₂K hKs₂Ne
-        obtain ⟨ks₁', ⟨hMid₁, hD₁'⟩, hR₁'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s₁ k) (s₁ (k + 1)) (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ g₁' ks₁
-          (fun ms' => mid₁ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁⟩ ∧
-            KrakenDmemInM2 ms')
-          hM2 (pipeGhostInv_append_left hF₁.pipe) (pipeGhostInv_append_left hF₁'.pipe)
-          hDec₁.2.2 hRst₁K hDec₁.2.1 hF1 hDecNoExc₁ hF₁'.pipe.bareMMode.hadExcZero
-          hF₁'.pipe.bareMMode.excValidsZero hRng₁ hR₁
-          (byteStep1_preserves_dmemInM2 hD₁
-            ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₁, kPref⟩ mid₁).mp
-              hSt₁CT))
-        obtain ⟨ks₂', ⟨hMid₂, hD₂'⟩, hR₂'⟩ := coreBusStep_commit_refines_kraken_byteStep1
-          img baseAddr (s₂ k) (s₂ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ g₂' ks₂
-          (fun ms' => mid₂ ⟨ms', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₂⟩ ∧
-            KrakenDmemInM2 ms')
-          hM2 (pipeGhostInv_append_left hF₂.pipe) (pipeGhostInv_append_left hF₂'.pipe)
-          hDec₂.2.2 hRst₂K hDec₂.2.1 (hFireEq.symm.trans hF1) hDecNoExc₂
-          hF₂'.pipe.bareMMode.hadExcZero hF₂'.pipe.bareMMode.excValidsZero hRng₂ hR₂
-          (byteStep1_preserves_dmemInM2 hD₂
-            ((byteStepCT_iff_byteStep1_delta .rv32im .bao1x img baseAddr ⟨ks₂, kPref⟩ mid₂).mp
-              hSt₂CT))
-        have hev₂' := hCont₂ _ hMid₂
-        rw [← hΔ] at hev₂'
-        exact ⟨g₁', g₂', ks₁', ks₂', kPref ++ byteStepDelta .rv32im .bao1x img baseAddr ks₁,
-          hId₁', hId₂', hSy₁', hSy₂', hF₁', hF₂', hLS₁.1, hLS₂.1, hLS₁.2.1, hLS₂.2.1,
-          hExt₁', hExt₂', hPairNext, hExB₁', hRsp0', hCbNext, hPubNext,
-          hR₁', hR₂', hD₁', hD₂', hCont₁ _ hMid₁, hev₂', hObsAll⟩
+          c.f₁.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (awInM2_of_fullCoreInv c.f₁)
+          c.exB₁ (memBare_of_fullCoreInv c.f₁) hExLeakNS
+      obtain ⟨ks₁', ks₂', kPref', hR₁', hR₂', hD₁', hD₂', hev₁', hev₂'⟩ :=
+        ct_pair_kraken_step_dmem hM2
+          (pipeGhostInv_append_left c.f₁.pipe) (pipeGhostInv_append_left hF₁'.pipe)
+          (pipeGhostInv_append_left c.f₂.pipe) (pipeGhostInv_append_left hF₂'.pipe)
+          hStep₁ hStep₂ hRst₁K hRst₂K hDbg₁ hDbg₂
+          (fun h1 h2 => (hG₁.decInImg h1 h2).2.2) (fun h1 h2 => (hG₂.decInImg h1 h2).2.2)
+          hFireEq (hBefore₁ k hlt₁) (hBefore₂ k hlt₂) c.rel₁ c.rel₂ c.dom₁ c.dom₂ c.ev₁ c.ev₂
+      exact ⟨{
+        g₁ := g₁', g₂ := g₂', ks₁ := ks₁', ks₂ := ks₂', kPref := kPref'
+        id₁ := hId₁', id₂ := hId₂', sy₁ := hSy₁', sy₂ := hSy₂'
+        f₁ := hF₁', f₂ := hF₂', lk₁ := hLk₁', lk₂ := hLk₂', sp₁ := hSp₁', sp₂ := hSp₂'
+        ext₁ := hExt₁', ext₂ := hExt₂'
+        pairK := hPairPres (s₁ k) (s₁ (k + 1)) (s₂ k) (s₂ (k + 1)) (coreEnv₁ k)
+          (coreEnv₁ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) _ _
+          c.g₁ g₁' c.g₂ g₂' c.ks₁ c.ks₂
+          c.pubK.vexPub.corePub.stagesEq hPubNext.vexPub.corePub.stagesEq hFireEq
+          c.f₁ hF₁' c.f₂ hF₂' c.lk₁ c.lk₂ c.sp₁ c.sp₂ hSp₁' c.pairK c.rel₁ c.rel₂ hev1₁ hev1₂
+          hStep₁ hStep₂ hRst₁K hRst₂K hDbg₁ hDbg₂ hG₁ hG₂
+          (hBefore₁ k hlt₁) (hBefore₂ k hlt₂) hCm₁ hSt₁ hCm₂ hSt₂
+        exB₁ := hExB₁', rsp0 := hRsp0', cb₁ := hCbNext, pubK := hPubNext
+        rel₁ := hR₁', rel₂ := hR₂', dom₁ := hD₁', dom₂ := hD₂', ev₁ := hev₁', ev₂ := hev₂'
+        obsPrev := fun j hj => by
+          rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hjlt | rfl
+          · exact c.obsPrev j hjlt
+          · exact hObsK
+      }⟩
   have hTeq : t₁ = t₂ :=
     Classical.byContradiction fun hne => by
       rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPubM, _⟩ :=
-          hInv t₁ (by omega)
-        exact hBefore₂ t₁ hlt (hPubM.vexPub.corePub.absPc_eq.symm.trans hat₁)
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPubM, _⟩ :=
-          hInv t₂ (by omega)
-        exact hBefore₁ t₂ hgt (hPubM.vexPub.corePub.absPc_eq.trans hat₂)
+      · obtain ⟨c⟩ := hInv t₁ (by omega)
+        exact hBefore₂ t₁ hlt (c.pubK.vexPub.corePub.absPc_eq.symm.trans hat₁)
+      · obtain ⟨c⟩ := hInv t₂ (by omega)
+        exact hBefore₁ t₂ hgt (c.pubK.vexPub.corePub.absPc_eq.trans hat₂)
   subst hTeq
-  obtain ⟨g₁T, g₂T, ks₁F, ks₂F, kPrefT, hId₁T, hId₂T, hSy₁T, hSy₂T, hF₁T, hF₂T,
-    _, _, _, _, _, _, _, _, _, _, _, hR₁T, hR₂T, _, _, hev₁T, hev₂T, hObsT⟩ :=
-    hInv t₁ (by omega)
+  obtain ⟨cT⟩ := hInv t₁ (by omega)
   have hat₁S : absPc (s₁ t₁).1 = ra pub := hat₁
   have hat₂S : absPc (s₂ t₁).1 = ra pub := hat₂
-  have hPc₁F : ks₁F.pc = ra64 := by rw [hR₁T.pcEq, hat₁S]
-  have hPc₂F : ks₂F.pc = ra64 := by rw [hR₂T.pcEq, hat₂S]
+  have hPc₁F : cT.ks₁.pc = ra64 := by rw [cT.rel₁.pcEq, hat₁S]
+  have hPc₂F : cT.ks₂.pc = ra64 := by rw [cT.rel₂.pcEq, hat₂S]
   have hOut := not_pcInImage_of_raOutside32_ct hRaOut
-  have hPost₁ : funcPost pub sec₁ ks₁F :=
+  have hPost₁ : funcPost pub sec₁ cT.ks₁ :=
     (byte_eventually_ct_sound_at_ra (cfg := .rv32im)
       (P := fun st => funcPost pub sec₁ st.ms ∧ st.leak = pubLeak pub)
-      hOut hev₁T (.refl _) hPc₁F).1
-  have hPost₂ : funcPost pub sec₂ ks₂F :=
+      hOut cT.ev₁ (.refl _) hPc₁F).1
+  have hPost₂ : funcPost pub sec₂ cT.ks₂ :=
     (byte_eventually_ct_sound_at_ra (cfg := .rv32im)
       (P := fun st => funcPost pub sec₂ st.ms ∧ st.leak = pubLeak pub)
-      hOut hev₂T (.refl _) hPc₂F).1
+      hOut cT.ev₂ (.refl _) hPc₂F).1
   have hMemChip₁ : memAgrees32
       (applyPendingDbusWrites (cpuDbusAxi qget(_st₁T.vexCore.cpuAclk)) (envTrace₁ t₁).extMem)
-      ks₁F.data.dmem := by
-    rw [← hCoup₁.finalMemEq]; exact hF₁T.pipe.archMem0Eq ▸ hR₁T.memEq
+      cT.ks₁.data.dmem := by
+    rw [← hCoup₁.finalMemEq]; exact cT.f₁.pipe.archMem0Eq ▸ cT.rel₁.memEq
   have hMemChip₂ : memAgrees32
       (applyPendingDbusWrites (cpuDbusAxi qget(_st₂T.vexCore.cpuAclk)) (envTrace₂ t₁).extMem)
-      ks₂F.data.dmem := by
-    rw [← hCoup₂.finalMemEq]; exact hF₂T.pipe.archMem0Eq ▸ hR₂T.memEq
-  exact ⟨rfl, hId₁T, hId₂T, hSy₁T, hSy₂T, quartzChipTimingTrace_eq_of_pointwise hObsT,
-    ⟨ks₁F, ks₂F, hPost₁, hPost₂,
-     hF₁T.pipe.archReg0Eq ▸ hR₁T.regsEq, hMemChip₁, hPc₁F,
-     hF₂T.pipe.archReg0Eq ▸ hR₂T.regsEq, hMemChip₂, hPc₂F⟩⟩
+      cT.ks₂.data.dmem := by
+    rw [← hCoup₂.finalMemEq]; exact cT.f₂.pipe.archMem0Eq ▸ cT.rel₂.memEq
+  exact ⟨rfl, cT.id₁, cT.id₂, cT.sy₁, cT.sy₂, quartzChipTimingTrace_eq_of_pointwise cT.obsPrev,
+    ⟨cT.ks₁, cT.ks₂, hPost₁, hPost₂,
+     cT.f₁.pipe.archReg0Eq ▸ cT.rel₁.regsEq, hMemChip₁, hPc₁F,
+     cT.f₂.pipe.archReg0Eq ▸ cT.rel₂.regsEq, hMemChip₂, hPc₂F⟩⟩
 
 /-- **Gate-Level `11,548`-FF Silicon Netlist Joint-Induction CT Lockstep with `PairInv`:** -/
 theorem baochip1xSilicon_ct_joint_lockstep_specInv
@@ -1736,5 +1821,7 @@ theorem baochip1xSilicon_ct_joint_lockstep_specInv
     siliconChipTimingTrace_eq_quartz hStep (statesRelated_unpackSiliconState hBij invBit a0₂)
       inputs₂ ramTrace₂ envTrace₂ t₂ (fun j hj => (hPins₂ j hj).1)]
   exact ⟨htEq, hId₁, hId₂, hSy₁, hSy₂, hTrEq, hFin⟩
+
+end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd

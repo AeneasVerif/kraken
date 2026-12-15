@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk1
+import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk1
+meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeBRepPureGprFull`, `6` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeBRepPureGprFull`, `6` Shards)
 -/
 
 set_option autoImplicit false
@@ -23,6 +21,13 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
+
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
 
 x64_img_meta brepPureGprFullMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
   exports
@@ -39,6 +44,6 @@ x64_img_meta brepPureGprFullMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
       "brep_i64_mul_eq_i128", "brep_uv_dcel_check_twins", "brep_uv_can_merge_collinear",
       "brep_uv_cw_hole_probe_edge", "brep_uv_check_face_nesting", "brep_coplanar_faces_mergeable",
       "brep_check_export_loops", "brep_check_mesh_watertight",
-      "brep_check_uv_tris_jacobian"] deferSorted
+      "brep_check_uv_tris_jacobian"] (sortSlices := 6)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull

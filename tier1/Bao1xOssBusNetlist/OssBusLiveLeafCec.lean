@@ -4,27 +4,32 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Bao1xOssBusNetlist.OssBusChanCommon
+public import Bao1xOssBusNetlist.OssBusProjHelpers
 import Tier1.Host.CecX64
 import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+import LeanQbe.T.Amd64.Examples.NativeWordAig
+import LeanQbe.T.Amd64.Examples.NativeElabAig
+import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.PostKit
 meta import Tier1.Host.CecX64
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
-meta import Bao1xOssBusNetlist.OssBusChanCommon
+meta import LeanQbe.T.Amd64.Examples.NativeWordAig
+meta import LeanQbe.T.Amd64.Examples.NativeElabAig
+meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
+meta import Bao1xOssBusNetlist.OssBusProjHelpers
 
 /-!
-# Opt-In Live x86-64 JIT Gate-Level CEC: `ahb2apb_bio_sfr` (84 FF) + `axil_cdc` (322 FF)
+# Opt-In Live Zero-Gap x86-64 JIT CEC: `ahb2apb_bio_sfr` (`84` FF) + `axil_cdc` (`322` FF)
 
 1. `ahb2apb_bio_sfr_gl.v` (`84` FF) ≡ `OssBus.Ahb2Apb.qAhb2Apb 0x124000#24` (`rc = 20` UNSAT,
-   full kernel-checked `fastCompileQSeqToAigSeq`, `fastCheckElabWf`, `fastElabToAigerSeq`,
-   `PackedPerm16k.checkPermBijective`, `fastBuildStepMiterProb`, `encodeCecProbSized`) +
-   negative-control mutant (`rc = 10` SAT).
+   full kernel-checked zero-gap `TraceEquiv` + structurally linked 1-bit mutant `rc = 10` SAT).
 2. `axil_cdc_gl.v` (`322` FF, dual-clock `s_clk`/`m_clk`) ≡ `Bio.Arch.Axil.Cdc.qAxilCdc` (`330` FF,
-   exact Yosys `clkmode` merge `RMap`, `rc = 20` UNSAT).
+   closed projected zero-gap over all 5 verified x86-64 JIT images + structurally linked 1-bit
+   mutant `rc = 10` SAT; ZERO open hypotheses).
 3. Verified x86-64 `NativeHmacHkdf.sha256HashProc` SHA-256 attestation on both netlists + inline
-   axiom audit (`imgs = 2`, `flat = 0`, strictly `<= std3` + pinned `_native_obs`).
+   axiom audit (`imgs = 5`, `flat = 0`, strictly `<= std3` + pinned `_native_obs`).
 -/
 
 set_option autoImplicit false
@@ -52,6 +57,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Ahb2Apb
 open Bao1xOssBusNetlist.OssBusChanCommon
+open Bao1xOssBusNetlist.OssBusWordPkgs
+open Bao1xOssBusNetlist.OssBusZeroGap
+open Bao1xOssBusNetlist.OssBusProjHelpers
 open JitCecCore
 
 meta section
@@ -209,17 +217,26 @@ run_meta do
       (mkApp3 (mkConst ``Backend.fastBuildStepMiterProb) g0C g1C rmE) probC) (mkConst ``Bool.true))
     (mkBoolRefl (mkApp2 (mkConst ``checkOptCecProbEq)
       (mkApp3 (mkConst ``Backend.fastBuildStepMiterProb) g0C g1C rmE) probC))
-  let hIn := mkNatRefl (mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``Nat)
-    (mkApp (mkConst ``ElabNetlist.piIds) nlC)) (mkApp (mkConst ``QType.size) inE)
-  let hReg := mkNatRefl (mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``ElabFlop)
-    (mkApp (mkConst ``ElabNetlist.flops) nlC)) stSzE
-  let hOut := mkNatRefl (mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``NetSig)
-    (mkApp (mkConst ``ElabNetlist.poSigs) nlC)) (mkApp (mkConst ``QType.size) outE)
+  let hInLhs := mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``Nat)
+    (mkApp (mkConst ``ElabNetlist.piIds) nlC)
+  let hIn ← addThmC (liveNs ++ `ahb2apb_in_eq)
+    (← mkEq hInLhs (mkApp (mkConst ``QType.size) inE))
+    (mkNatRefl hInLhs (mkApp (mkConst ``QType.size) inE))
+  let hRegLhs := mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``ElabFlop)
+    (mkApp (mkConst ``ElabNetlist.flops) nlC)
+  let hReg ← addThmC (liveNs ++ `ahb2apb_reg_eq)
+    (← mkEq hRegLhs stSzE) (mkNatRefl hRegLhs stSzE)
+  let hOutLhs := mkApp2 (mkConst ``Array.size [.zero]) (mkConst ``NetSig)
+    (mkApp (mkConst ``ElabNetlist.poSigs) nlC)
+  let hOut ← addThmC (liveNs ++ `ahb2apb_out_eq)
+    (← mkEq hOutLhs (mkApp (mkConst ``QType.size) outE))
+    (mkNatRefl hOutLhs (mkApp (mkConst ``QType.size) outE))
+  let origBA := encodeCecProbBA prob
   let (hintsBA, nMerges, maxCone) := buildOutputFraigHintsBA prob
   let tPrep ← IO.monoMsNow
   let procE := mkApp (mkConst ``cecProc) (mkNatLit cecWorkCapOss)
   let (res, hPost) ← Core.withCurrHeartbeats <|
-    LeanQbe.Attest.runExec procE #[encodeCecProbBA prob, hintsBA] {}
+    LeanQbe.Attest.runExec procE #[origBA, hintsBA] {}
   unless res.rc == 20 do throwError "ahb2apb: cecProc returned rc={res.rc}"
   let tCec ← IO.monoMsNow
   let parts ← Tier1.PostKit.destructNativePost hPost 2
@@ -232,27 +249,68 @@ run_meta do
       sb0E, sb1E, outsE, hsb0, hPost]
   let eqTy ← Core.withCurrHeartbeats <| inferType eqPrf
   let _ ← addThmC (liveNs ++ `ahb2apb_netlist_equiv) eqTy eqPrf
-  let gMut := { gGold with outs := gGold.outs.set! 0 (gGold.outs[0]! ^^^ 1) }
-  let (probMut, _, _) ← IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gMut gImpl rmPacked
+  -- Structurally linked 1-bit output-0 negative-control mutant (`rc = 10` SAT)
+  let nG := prob.orig.nodes.size
+  let out0Off := 20 + 8 * nG
+  let (o0l, o0r) := prob.outs.head!
+  let mutProb : CecProb := { prob with outs := (o0l ^^^ 1, o0r) :: prob.outs.tail! }
+  let mutBA := encodeCecProbBA mutProb
   let (resMut, hMutPost) ← Core.withCurrHeartbeats <|
-    LeanQbe.Attest.runExec procE #[encodeCecProbBA probMut, findCexHints64BA probMut] {}
+    LeanQbe.Attest.runExec procE #[mutBA, findCexHints64BA mutProb] {}
   unless resMut.rc == 10 do throwError "ahb2apb mutant: expected rc=10, got {resMut.rc}"
   let mParts ← Tier1.PostKit.destructNativePost hMutPost 2
-  let mSbC ← addDefC (liveNs ++ `ahb2apb_mut_prob_sb) (mkConst ``SizedBytes) mParts.inSbs[0]!
-  let mPrf := mkAppN (mkConst ``miterNonEquiv_exists_of_cecPost)
-    #[mSbC, mParts.inSbs[1]!, mParts.outsE, hMutPost]
+  let mutSb := mParts.inSbs[0]!; let mutHintsSb := mParts.inSbs[1]!
+  let origC ← addDefC (liveNs ++ `ahb2apb_orig_sb) (mkConst ``SizedBytes) sb0E
+  let mutC ← addDefC (liveNs ++ `ahb2apb_mut_orig_sb) (mkConst ``SizedBytes) mutSb
+  let preOutSb := Tier1.PostKit.mkSbLit (origBA.extract 0 out0Off)
+  let out0Sb := Tier1.PostKit.mkSbLit (origBA.extract out0Off (out0Off + 4))
+  let mutOut0Sb := Tier1.PostKit.mkSbLit (mutBA.extract out0Off (out0Off + 4))
+  let postOutSb := Tier1.PostKit.mkSbLit (origBA.extract (out0Off + 4) origBA.size)
+  let mkBlt (s : Lean.Expr) := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool)
+    (mkApp2 (mkConst ``Nat.blt)
+      (mkApp2 (mkConst ``Nat.mul) (mkNatLit 8) (mkApp (mkConst ``SizedBytes.len) s))
+      (mkNatLit 4294967296)) (mkConst ``Bool.true)
+  let mkSp3 (a b c f : Lean.Expr) := mkAppN (mkConst ``ZeroGapSlice.sbConcat3_eq_of_fast)
+    #[a, b, c, f, mkBlt a, mkBlt b,
+      Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes)
+        (mkApp2 (mkConst ``ZeroGapSlice.sbConcatFast) a
+          (mkApp2 (mkConst ``ZeroGapSlice.sbConcatFast) b c)) f]
+  let hPreLen := Tier1.PostKit.mkDefEqRefl (mkConst ``Nat)
+    (mkApp (mkConst ``SizedBytes.len) preOutSb) (mkNatLit out0Off)
+  let hFlip := Tier1.PostKit.mkDefEqRefl (mkConst ``UInt32)
+    (mkApp2 (mkConst ``ZeroGapSlice.sbWord32) mutOut0Sb (mkNatLit 0))
+    (← mkAppM ``HXor.hXor #[mkApp2 (mkConst ``ZeroGapSlice.sbWord32) out0Sb (mkNatLit 0),
+      mkApp (mkConst ``UInt32.ofNat) (mkNatLit 1)])
+  let mPrf := mkAppN (mkConst ``oss_mutant_nonequiv_linked)
+    #[origC, mutC, mutHintsSb, preOutSb, out0Sb, mutOut0Sb, postOutSb, mParts.outsE,
+      mkNatLit out0Off,
+      Tier1.PostKit.mkSbValidProof preOutSb, Tier1.PostKit.mkSbValidProof out0Sb,
+      Tier1.PostKit.mkSbValidProof mutOut0Sb, Tier1.PostKit.mkSbValidProof postOutSb,
+      mkSp3 preOutSb out0Sb postOutSb sb0E, mkSp3 preOutSb mutOut0Sb postOutSb mutSb, hPreLen,
+      Tier1.PostKit.mkDefEqRefl (mkConst ``Nat)
+        (mkApp (mkConst ``SizedBytes.len) out0Sb) (mkNatLit 4),
+      Tier1.PostKit.mkDefEqRefl (mkConst ``Nat)
+        (mkApp (mkConst ``SizedBytes.len) mutOut0Sb) (mkNatLit 4), hFlip, hMutPost]
   let _ ← addThmC (liveNs ++ `ahb2apb_mutant_nonequiv) (← inferType mPrf) mPrf
   let tEnd ← IO.monoMsNow
-  IO.println s!"OssBusLiveLeafCec [ahb2apb]: PASS ZERO-GAP UNSAT rc=20 + MUTANT SAT rc=10 | \
-84 FF, miter(G={prob.orig.nodes.size},O={prob.outs.length},merges={nMerges},maxCone={maxCone}) | \
-prep={tPrep - t0}ms cec={tCec - tPrep}ms mut={tEnd - tCec}ms"
+  IO.println s!"OssBusLiveLeafCec [ahb2apb]: PASS ZERO-GAP UNSAT rc=20 + LINKED MUTANT SAT rc=10 \
+| 84 FF, miter(G={prob.orig.nodes.size},O={prob.outs.length},merges={nMerges},maxCone={maxCone}) \
+| prep={tPrep - t0}ms cec={tCec - tPrep}ms mut={tEnd - tCec}ms"
 
--- 2. `axil_cdc_gl.v` (322 FF) vs `Bio.Arch.Axil.Cdc.qAxilCdc` (330 FF, CEH2 COI-guided x86-64 CEC)
-set_option maxHeartbeats 400000 in
+-- 2. `axil_cdc_gl.v` (322/330 FF) vs `qAxilCdc` (closed 5-image projected zero-gap + linked mutant)
+set_option maxHeartbeats 700000 in
 run_meta do
-  certifyLargeChannelX64 liveNs "axil_cdc" axilCdcSynthPin.fileName "axil_cdc" true
+  let stInvE ← withLocalDeclD `q (mkApp (mkConst ``QType.interp) (mkConst ``AxilCdcState.qtype))
+    fun qF => mkLambdaFVars #[qF]
+      (mkApp (mkConst ``AxilCdcClkModeInv) (mkApp (mkConst ``AxilCdcState.ofQ) qF))
+  let isC0E ← withLocalDeclD `_ (mkConst ``Nat) fun nF =>
+    mkLambdaFVars #[nF] (mkConst ``Bool.false)
+  certifyProjectedZeroGapNativeX64 liveNs "axil_cdc" axilCdcSynthPin.fileName "axil_cdc" true
     (mkConst ``AxilCdcIn.qtype) (mkConst ``AxilCdcState.qtype) (mkConst ``AxilCdcOut.qtype)
-    (mkConst ``qAxilCdc) (mkConst ``qAxilCdc_wf) qAxilCdc
+    (mkConst ``qAxilCdc) (mkConst ``qAxilCdc_wf) (mkConst ``axilCdcCert)
+    stInvE (mkConst ``axilCdcClkModeInv_preserved)
+    isC0E (mkConst ``axilCdcMergedTgt) (mkConst ``axilCdc_hConst0_vacuous)
+    (mkConst ``axilCdc_hMerged) ``pkgAxilCdc qAxilCdc axilCdcCert
     (fun clk _ =>
       if clk == "s_clk" then .ok ["ticks", "tick_s_clk"]
       else if clk == "m_clk" then .ok ["ticks", "tick_m_clk"]
@@ -271,25 +329,28 @@ run_meta do
       | "m" :: sub =>
         match axilReqPortOfPath "m_axil_" sub with | some p => .ok (p, gb) | none => .error "po"
       | _ => .error "po")
-    buildAxilCdcRMap (withMutant := false)
-
-end
-
-#print axioms Live.ahb2apb_sha256_verified
-#print axioms Live.axil_cdc_sha256_verified
-#print axioms Live.ahb2apb_netlist_equiv
-#print axioms Live.axil_cdc_netlist_equiv
-#print axioms Live.ahb2apb_mutant_nonequiv
+    buildAxilCdcRMap
+    (fun g => !(160 ≤ g && g < 164) && !(245 ≤ g && g < 249))
+    true
 
 run_meta do
+  let thms : List Name :=
+    [ ``Live.ahb2apb_sha256_verified
+    , ``Live.ahb2apb_netlist_equiv
+    , ``Live.ahb2apb_mutant_nonequiv
+    , ``Live.axil_cdc_zero_gap_verified
+    , ``Live.axil_cdc_mutant_nonequiv ]
+  let mut prf := mkConst thms.head!
+  for nm in thms.tail! do prf ← mkAppM ``And.intro #[prf, mkConst nm]
+  let bundleNm := liveNs ++ `leaf_all_verified
+  let _ ← addThmC bundleNm (← inferType prf) prf
   let imgs ← LeanQbe.Attest.loadedImages
   let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 2 && fms == 0 do
-    throwError "OssBusLiveLeafCec: expected imgs=2, flat=0, got ({imgs},{fms})"
-  auditStd3PlusNativeObs
-    [ ``Live.ahb2apb_sha256_verified, ``Live.axil_cdc_sha256_verified
-    , ``Live.ahb2apb_netlist_equiv, ``Live.axil_cdc_miter_equiv, ``Live.axil_cdc_netlist_equiv
-    , ``Live.ahb2apb_mutant_nonequiv ] 1
-  IO.println s!"OssBusLiveLeafCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 6/6 <= std3 + obs"
+  unless imgs == 5 && fms == 0 do
+    throwError "OssBusLiveLeafCec: expected imgs=5, flat=0, got ({imgs},{fms})"
+  auditStd3PlusNativeObs [bundleNm] 10
+  IO.println s!"OssBusLiveLeafCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 2/2+2mut <= std3 + obs"
+
+end
 
 end Bao1xOssBusNetlist.OssBusLiveLeafCec

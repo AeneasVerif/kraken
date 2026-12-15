@@ -49,7 +49,7 @@ Host-image-free shared core for live Tier-1 gate-level CEC of the open-source Ba
 channel netlists (`OssBusLiveLeafCec`, `OssBusLiveAxi2AhbCec`, `OssBusLiveBioChanCec`):
 - Pure `<= std3` lifting theorems (`ossSha256Digest_eq_of_runExecPost`,
   `miterEquiv_exists_of_cecPost`, `miterNonEquiv_exists_of_cecPost`,
-  `elabNetlist_traceEquiv_quartzSeq_of_cecPost`, `elabNetlist_traceEquiv_quartzSeq_of_probSb`).
+  `elabNetlist_traceEquiv_quartzSeq_of_cecPost`).
 - Yosys `0.65` `.Q(...)` net-name alignment helpers for `ahb2apb_bio_sfr`, `axil_cdc`, `axi2ahb`,
   and `oss_bio_chan`.
 - Chunked `MetaM` quoters & reusable verified x86-64 `sha256HashProc` / `cecProc` drivers.
@@ -177,46 +177,6 @@ theorem elabNetlist_traceEquiv_quartzSeq_of_cecPost {In State Out : QType}
   rcases gImpl with ⟨iI, iL, iO, iA, iLN, iLR, iOuts, iAnds⟩
   rcases gGold with ⟨gI, gL, gO, gA, gLN, gLR, gOuts, gAnds⟩
   dsimp only at hII hLI hOI hIG hLG hOG hrm0 hrm'
-  subst hII hLI hOI hIG hLG hOG
-  intro _ _ hR; exact hR
-
-theorem elabNetlist_traceEquiv_quartzSeq_of_probSb {In State Out : QType}
-    (m : QSeqModule In State Out) (hwf : m.Wf)
-    (probSb : SizedBytes)
-    (hEquiv : ∃ p : CecProb, parseCecProb probSb.toList = some p ∧ MiterEquiv p.toMiter)
-    {nl : ElabNetlist} {gImpl gGold : AigerSeq} {rm : RMap} {p : CecProb}
-    (hnlWf : Backend.fastCheckElabWf nl = true)
-    (hgImpl : fastElabToAigerSeq nl = some gImpl)
-    (hgGold : fastCompileQSeqToAigSeq m = some gGold)
-    (hrm : rm.Wf gImpl.I gImpl.L gGold.L)
-    (hp : buildStepMiterProb gImpl gGold rm = some p)
-    (hParse : parseCecProb probSb.toList = some p) :
-    ∃ (hIn : [In.size].sum = nl.piIds.size)
-      (hOut : [Out.size].sum = nl.poSigs.size)
-      (hrm' : rm.Wf nl.piIds.size nl.flops.size [State.size].sum),
-      LeanQbe.T.Examples.Cec.Seq.TraceEquiv
-        (elabToSeqCircuit nl rm.piConsts)
-        ((flattenQSeq m).toSeqCircuit rm.piConsts)
-        hIn hOut
-        (rm.toRegCorr nl.flops.size [State.size].sum hrm').Rel := by
-  obtain ⟨p', hParse', hMiter'⟩ := hEquiv
-  rw [hParse] at hParse'
-  cases hParse'
-  obtain ⟨hWfI, hII, hLI, hOI, hCircI⟩ := fastElabToAigerSeq_toSeqCircuit_eq hnlWf hgImpl
-  have hc : compileWordToAigSeq (flattenQSeq m) = some gGold :=
-    fastCompileQSeqToAigSeq_eq m hgGold
-  obtain ⟨hWfG, hIG, hLG, hOG, _, hCircG⟩ :=
-    compileWordToAigSeq_sound (flattenQSeq m) (flattenQSeq_checkWf m hwf) hc
-  obtain ⟨hIM, hOM⟩ := buildStepMiterProb_io hp
-  have hTeAig := aigPair_stepMiter_implies_traceEquiv hWfI hWfG hrm hp hIM.symm hOM.symm hMiter'
-  have hIn : [In.size].sum = nl.piIds.size := hIG.symm.trans (hIM.symm.trans hII)
-  have hOut : [Out.size].sum = nl.poSigs.size := hOG.symm.trans (hOM.symm.trans hOI)
-  have hrm' : rm.Wf nl.piIds.size nl.flops.size [State.size].sum := by
-    rwa [hII, hLI, hLG] at hrm
-  refine ⟨hIn, hOut, hrm', traceEquiv_congr_oss (hCircI rm.piConsts) (hCircG rm.piConsts) ?_ hTeAig⟩
-  rcases gImpl with ⟨iI, iL, iO, iA, iLN, iLR, iOuts, iAnds⟩
-  rcases gGold with ⟨gI, gL, gO, gA, gLN, gLR, gOuts, gAnds⟩
-  dsimp only at hII hLI hOI hIG hLG hOG hrm hrm'
   subst hII hLI hOI hIG hLG hOG
   intro _ _ hR; exact hR
 
@@ -671,81 +631,6 @@ def readAndAttestSha256 (ns : Name) (pfx fileName : String) :
       (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) bytesC)) expectedE
     let _ ← addThmC (ns ++ Name.mkSimple s!"{pfx}_sha256_verified") shaTy shaPrf
   return (bytes, pin)
-
-/-- Run verified x86-64 `cecProc` on a large `SizedBytes` step miter (`rc = 20` UNSAT) and a
-1-bit flipped negative-control mutant (`rc = 10` SAT), declaring `<ns>.<pfx>_miter_equiv`,
-`<ns>.<pfx>_netlist_equiv`, and `<ns>.<pfx>_mutant_nonequiv`. -/
-def certifyLargeChannelX64 {In State Out : QType}
-    (ns : Name) (pfx fileName top : String) (multiClk : Bool)
-    (inE stE outE modE modWfE : Lean.Expr) (qMod : QSeqModule In State Out)
-    (mapTick : String → ClockPolarity → Except String (List String))
-    (mapPi : String → Nat → Except String (Option (List String × Nat)))
-    (mapPo : List String → Nat → Except String (String × Nat))
-    (buildRMap : Std.HashMap (String × Nat) Nat → Array (List String × Nat) →
-      Except String RMap)
-    (withMutant : Bool := true) : MetaM Unit := do
-  let t0 ← IO.monoMsNow
-  let (bytes, _) ← readAndAttestSha256 ns pfx fileName
-  let d ← IO.ofExcept <| parseDesign (String.fromUTF8! bytes)
-  let some m := d.modules.find? (·.name == top) | throwError "missing module {top}"
-  let (piKeys, poKeys) ← IO.ofExcept <| collectPortBitKeys m
-  let (nlRaw, rpt) ← IO.ofExcept <|
-    if multiClk then elaborateModuleMultiClock m genericCellLib
-    else elaborateModule m genericCellLib
-  let domains := if multiClk then nlRaw.clockDomains else #[]
-  let nl ← IO.ofExcept <|
-    reorderElabGeneric In Out nlRaw piKeys poKeys domains multiClk mapTick mapPi mapPo
-  unless Backend.fastCheckElabWf nl do throwError "{pfx}: fastCheckElabWf failed"
-  let some gImpl := fastElabToAigerSeq nl | throwError "{pfx}: fastElabToAigerSeq failed"
-  let some gGold := fastCompileQSeqToAigSeq qMod
-    | throwError "{pfx}: fastCompileQSeqToAigSeq failed"
-  let rm ← IO.ofExcept <| buildRMap (buildQBitMap rpt) (flattenLeafBitPathsArr State)
-  unless checkRMapWf rm gImpl.I gImpl.L gGold.L do throwError "{pfx}: checkRMapWf failed"
-  let (prob, _, _) ← IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gImpl gGold rm
-  let probBA := encodeCecProbBA prob
-  let (hintsBA, nMerges, maxCone) := buildOutputFraigHintsBA prob
-  let tPrep ← IO.monoMsNow
-  let procE := mkApp (mkConst ``cecProc) (mkNatLit cecWorkCapOss)
-  let (res, hPost) ← Core.withCurrHeartbeats <|
-    LeanQbe.Attest.runExec procE #[probBA, hintsBA] {}
-  unless res.rc == 20 do
-    throwError "OssBusChanCommon [{pfx}]: cecProc returned rc={res.rc} \
-(expected 20, merges={nMerges}, maxCone={maxCone})"
-  let tCec ← IO.monoMsNow
-  Core.withCurrHeartbeats do
-    let parts ← Tier1.PostKit.destructNativePost hPost 2
-    let sb0E := parts.inSbs[0]!
-    let sb1E := parts.inSbs[1]!
-    let outsE := parts.outsE
-    let probSbC ← addDefC (ns ++ Name.mkSimple s!"{pfx}_prob_sb") (mkConst ``SizedBytes) sb0E
-    let miterPrf := mkAppN (mkConst ``miterEquiv_exists_of_cecPost) #[probSbC, sb1E, outsE, hPost]
-    let miterC ← addThmC (ns ++ Name.mkSimple s!"{pfx}_miter_equiv")
-      (← inferType miterPrf) miterPrf
-    let eqPrf := mkAppN (mkConst ``elabNetlist_traceEquiv_quartzSeq_of_probSb)
-      #[inE, stE, outE, modE, modWfE, probSbC, miterC]
-    let _ ← addThmC (ns ++ Name.mkSimple s!"{pfx}_netlist_equiv") (← inferType eqPrf) eqPrf
-  let mut mutMsg := ""
-  if withMutant then
-    let gMut := { gGold with outs := gGold.outs.set! 0 (gGold.outs[0]! ^^^ 1) }
-    let (probMut, _, _) ← IO.ofExcept <| NativeWitnessEmit.fastBuildStepMiterProb gImpl gMut rm
-    let mutHintsBA := findCexHints64BA probMut
-    let (resMut, hMutPost) ← Core.withCurrHeartbeats <|
-      LeanQbe.Attest.runExec procE #[encodeCecProbBA probMut, mutHintsBA] {}
-    unless resMut.rc == 10 do
-      throwError "OssBusChanCommon [{pfx}]: mutant cecProc returned rc={resMut.rc} (expected 10)"
-    Core.withCurrHeartbeats do
-      let mParts ← Tier1.PostKit.destructNativePost hMutPost 2
-      let mSbC ← addDefC (ns ++ Name.mkSimple s!"{pfx}_mut_prob_sb") (mkConst ``SizedBytes)
-        mParts.inSbs[0]!
-      let mPrf := mkAppN (mkConst ``miterNonEquiv_exists_of_cecPost)
-        #[mSbC, mParts.inSbs[1]!, mParts.outsE, hMutPost]
-      let _ ← addThmC (ns ++ Name.mkSimple s!"{pfx}_mutant_nonequiv") (← inferType mPrf) mPrf
-    mutMsg := " + MUTANT SAT rc=10"
-  let tEnd ← IO.monoMsNow
-  IO.println s!"OssBusLiveChan [{pfx}]: PASS UNSAT rc=20{mutMsg} | \
-impl(L={gImpl.L},A={gImpl.A}) gold(L={gGold.L},A={gGold.A}) \
-miter(G={prob.orig.nodes.size},O={prob.outs.length},merges={nMerges},maxCone={maxCone}) | \
-prep={tPrep - t0}ms cec={tCec - tPrep}ms mut={tEnd - tCec}ms"
 
 end
 

@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Sk0
-import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Sk1
+import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Sk0
-meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Sk1
+meta import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeConstraintsSolve`, `6` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeConstraintsSolve`, `6` Shards)
 -/
 
 set_option autoImplicit false
@@ -24,6 +22,13 @@ namespace LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
+
 x64_img_meta bqSolveMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
   exports
     ["bi_pool_init", "bi_from_i64", "bi_is_neg", "bi_limb_len", "bi_unpack_mag", "bi_add", "bi_sub",
@@ -31,6 +36,6 @@ x64_img_meta bqSolveMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
       "br_mul", "br_div", "br_cmp", "bq_quad_sgn_rat", "bq_solve_line_line_rat",
       "bq_solve_line_circle_rat", "bq_solve_circle_circle_rat", "bq_eval_line_sgn_quad_rat",
       "bq_poly_eval_rat", "bq_poly_neg_rem_rat", "bq_sturm_variations_rat",
-      "bq_iso_bisect_step_rat"] deferSorted
+      "bq_iso_bisect_step_rat"] (sortSlices := 6)
 
 end LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve

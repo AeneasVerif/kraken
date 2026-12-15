@@ -1014,7 +1014,7 @@ private def stepOomJnzDeadBranch (g0 : MVarId) : TacticM MVarId := do
     let s ← saveState
     try
       let (hFv, gd1) ← gd.intro1
-      if ← gd1.contradictionCore {} then return true
+      if ← FC.HeadCore.tryCloseFVarContra gd1 hFv then return true
       let okDec ← gd1.withContext do
         try
           let hTy ← instantiateMVars (← hFv.getType)

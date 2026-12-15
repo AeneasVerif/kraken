@@ -17,16 +17,16 @@ public import LeanQbe.T.Examples.LeanKernelPrep.ProofsWhnfDefEq
 public import LeanQbe.T.Examples.LeanKernelPrep.ProofsInfer
 import LeanQbe.T.LinkRecLemmas
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.BytesLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # End-to-End Mutually-Recursive SCC & `LinkedCertScc` Soundness (`Examples/LeanKernelPrep/Proofs`)
 
-Target-generic (`0` arch imports, `<= std3`, `0` `sorry`) soundness proofs tying together the
-3-chunk C0++ miniature Lean 4 kernel (`tc_mod` / `tcBudgetMod`):
+Target-generic (`0` arch imports, `<= std3`, `0` `sorry`, default `200k` heartbeats) soundness
+proofs tying together the 3-chunk C0++ miniature Lean 4 kernel (`tc_mod` / `tcBudgetMod`):
 1. **3-way mutually recursive SCC `{whnf, is_def_eq, infer_type}`:**
    * `tcSccMod_moduleRecOk` (`LinkRec.ModuleRecOk`) + `tcSccMod_sound_rec` (`LinkRec.Env.sound_rec`)
      + `tcSccMod_sound_rec_unfold` (`LinkRec.Env.sound_rec_unfold`).
@@ -47,7 +47,6 @@ Target-generic (`0` arch imports, `<= std3`, `0` `sorry`) soundness proofs tying
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option maxHeartbeats 600000
 
 namespace LeanQbe.T.Examples.LeanKernelPrep.Proofs
 
@@ -255,88 +254,37 @@ public theorem tcScc_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
         fun ys m₁ Q₁ X₁ h =>
           hext "lean__LocalCtx__find_type" [i64, i64] [Ty.bool, i64] ys m₁ Q₁ X₁
             ⟨hExtLctx, hLctxExt ys m₁ Q₁ X₁ h⟩
-      dsimp only [BM] at hbfn
-      rw [tcSccBfs_eq] at hbfn
+      have hbfnFrame : bfn.maxFrame = tcSccMaxFrame := by
+        dsimp only [BM] at hbfn; rw [tcSccBfs_eq] at hbfn
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hbfn
+        rcases hbfn with rfl | rfl | rfl <;> rfl
+      have hmax : tcSccMaxFrame ≤ sb' := by
+        dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
+      have hmin : tcSccMinEntry ≤ sb' := by
+        dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
+      have hWhnfC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, WhnfSpec j ys m₁ Q₁ X₁ →
+          Γcall "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ :=
+        fun j hlt ys m₁ Q₁ X₁ hsp =>
+          hcall j hlt (hbfnFrame ▸ tcReqBudget_step hlt hsb') "lean__whnf"
+            [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigW, hsigW, hsp⟩
+      have hDefEqC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, IsDefEqSpec j ys m₁ Q₁ X₁ →
+          Γcall "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
+            ys m₁ Q₁ X₁ :=
+        fun j hlt ys m₁ Q₁ X₁ hsp =>
+          hcall j hlt (hbfnFrame ▸ tcReqBudget_step hlt hsb') "lean__is_def_eq"
+            [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigD, hsigD, hsp⟩
+      have hInferC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, InferTypeSpec j ys m₁ Q₁ X₁ →
+          Γcall "lean__infer_type" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ :=
+        fun j hlt ys m₁ Q₁ X₁ hsp =>
+          hcall j hlt (hbfnFrame ▸ tcReqBudget_step hlt hsb') "lean__infer_type"
+            [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigI, hsigI, hsp⟩
+      dsimp only [BM] at hbfn; rw [tcSccBfs_eq] at hbfn
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hbfn
       rcases hbfn with rfl | rfl | rfl
-      · have hmax : tcSccMaxFrame ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        have hmin : tcSccMinEntry ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        refine ⟨hmax, hmin, ?_⟩
-        have hWhnfC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, WhnfSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-            ys m₁ Q₁ X₁ ⟨hsigW, hsigW, hsp⟩
-        have hDefEqC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, IsDefEqSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__is_def_eq" [i64, i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigD, hsigD, hsp⟩
-        have hInferC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, InferTypeSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__infer_type" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__infer_type" [i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigI, hsigI, hsp⟩
-        exact whnf_step_wp Γcall idx hFindC hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2
-      · have hmax : tcSccMaxFrame ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        have hmin : tcSccMinEntry ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        refine ⟨hmax, hmin, ?_⟩
-        have hWhnfC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, WhnfSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-            ys m₁ Q₁ X₁ ⟨hsigW, hsigW, hsp⟩
-        have hDefEqC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, IsDefEqSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__is_def_eq" [i64, i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigD, hsigD, hsp⟩
-        have hInferC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, InferTypeSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__infer_type" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__infer_type" [i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigI, hsigI, hsp⟩
-        exact is_def_eq_step_wp Γcall idx hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2
-      · have hmax : tcSccMaxFrame ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        have hmin : tcSccMinEntry ≤ sb' := by
-          dsimp only [tcReqBudget, tcSccMaxFrame, tcSccMinEntry] at hsb' ⊢; omega
-        refine ⟨hmax, hmin, ?_⟩
-        have hWhnfC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, WhnfSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32] ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-            ys m₁ Q₁ X₁ ⟨hsigW, hsigW, hsp⟩
-        have hDefEqC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, IsDefEqSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__is_def_eq" [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__is_def_eq" [i64, i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigD, hsigD, hsp⟩
-        have hInferC : ∀ j < idx, ∀ ys m₁ Q₁ X₁, InferTypeSpec j ys m₁ Q₁ X₁ →
-            Γcall "lean__infer_type" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
-              ys m₁ Q₁ X₁ := by
-          intro j hlt ys m₁ Q₁ X₁ hsp
-          have hreqj : tcReqBudget j ≤ sb' - tcSccMaxFrame := tcReqBudget_step hlt hsb'
-          exact hcall j hlt hreqj "lean__infer_type" [i64, i64, i64, i64, i64]
-            [Ty.bool, i64, i32] ys m₁ Q₁ X₁ ⟨hsigI, hsigI, hsp⟩
-        exact infer_type_step_wp Γcall idx hFindC hLctxC hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2)
+      · exact ⟨hmax, hmin, whnf_step_wp Γcall idx hFindC hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2⟩
+      · exact ⟨hmax, hmin, is_def_eq_step_wp Γcall idx hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2⟩
+      · exact ⟨hmax, hmin,
+          infer_type_step_wp Γcall idx hFindC hLctxC hWhnfC hDefEqC hInferC xs' m' Q' X' hS.2⟩)
     k sb hsb
   exact ⟨fun xs m Q X hsp => hLfp "lean__whnf" [i64, i64, i64, i64, i64] [Ty.bool, i64, i32]
            xs m Q X ⟨hsigW, hsigW, hsp⟩,
@@ -347,11 +295,6 @@ public theorem tcScc_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
 
 /-! ## 3. Chunk-2 Wrapper & Entrypoint WP Proofs -/
 
-private def HideP (P : Prop) : Prop := P
-attribute [irreducible] HideP
-private theorem hideP_intro {P : Prop} (h : P) : HideP P := by unfold HideP; exact h
-private theorem hideP_elim {P : Prop} (h : HideP P) : P := by unfold HideP at h; exact h
-
 private def RaiiPostP (pEnv : BitVec 64) (env : lean__Environment)
     (cs : List lean__ConstEntry) (nodes : List lean__ExprNode)
     (pLctx : BitVec 64) (lctx : lean__LocalCtx) (ls : List lean__LocalEntry)
@@ -361,24 +304,132 @@ private def RaiiPostP (pEnv : BitVec 64) (env : lean__Environment)
     r.1 = res1.1.1 ∧ r.2.1 = res1.1.2.1 ∧ r.2.2.1 = res1.1.2.2 ∧
     KernelMem pEnv env cs nodes pLctx lctx ls pDiag { res1.2 with enabled := origEn } R m'
 
-private theorem kernelMem_unpackP {pEnv pLctx pDiag : BitVec 64}
+private theorem load_field0_of_bytesP {n k : Nat} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec n} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes a bs ⋆ R) m) (hn : (Ty.bits n).bytes = k) (hw : k ≤ 2 ^ 64)
+    (hlen : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hslice : bs.take k = Int.toBytes k x.toInt) :
+    loadVal m (.bits n) a = some x := by
+  rw [bytes_prefix a bs k hlen hfit, hslice, sep_assoc] at hm
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_bytes (hn ▸ hm) (hn ▸ hw)
+
+private theorem wp_store_field0_of_bytesP {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
+    {n k : Nat} {a : BitVec 64} {bs bs' : List UInt8} {v : Arg Val (.bits n)}
+    {cont : Expr Val Cont rs} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes a bs ⋆ R) m) (hn : n = 8 * k) (hw : k ≤ 2 ^ 64)
+    (hlen : k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hrep : Int.toBytes k v.val.toInt ++ bs.drop k = bs')
+    (hk : ∀ m', (bytes a bs' ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store v (Arg.var a) cont) m := by
+  rw [bytes_prefix a bs k hlen hfit, sep_assoc] at hm
+  refine FC.C0Stepper.wp_store_bits_sep_of Γ Q X n k v (Arg.var a) cont m
+    _ _ hn hw hm (List.length_take_of_le hlen) fun hm' => ?_
+  change (bytes a (Int.toBytes k v.val.toInt) ⋆
+    (bytes (a + BitVec.ofNat 64 k) (bs.drop k) ⋆ R)) _ at hm'
+  rw [← sep_assoc, ← bytes_prefix_replace a bs _ k hlen (Int.toBytes_length k _) hfit, hrep] at hm'
+  exact hk _ hm'
+
+private theorem wp_store_field_of_bytesP {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
+    {n k off : Nat} {a : BitVec 64} {bs bs' : List UInt8} {v : Arg Val (.bits n)}
+    {cont : Expr Val Cont rs} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes a bs ⋆ R) m) (hn : n = 8 * k) (hw : k ≤ 2 ^ 64)
+    (hlen : off + k ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hrep : bs.take off ++ Int.toBytes k v.val.toInt ++ bs.drop (off + k) = bs')
+    (hk : ∀ m', (bytes a bs' ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store v (Arg.var (a + BitVec.ofNat 64 off)) cont) m := by
+  rw [bytes_slice a bs off k hlen hfit, sep_assoc] at hm
+  refine FC.C0Stepper.wp_store_bits_sep_of Γ Q X n k v (Arg.var (a + BitVec.ofNat 64 off)) cont m
+    _ _ hn hw hm (List.length_take_of_le (by simp only [List.length_drop]; omega)) fun hm' => ?_
+  change (bytes (a + BitVec.ofNat 64 off) (Int.toBytes k v.val.toInt) ⋆
+    ((bytes a (bs.take off) ⋆
+      bytes (a + BitVec.ofNat 64 (off + k)) (bs.drop (off + k))) ⋆ R)) _ at hm'
+  rw [← sep_assoc, ← bytes_slice_replace a bs _ off k hlen (Int.toBytes_length k _) hfit, hrep]
+    at hm'
+  exact hk _ hm'
+
+private theorem kernelMem_to_diagP {pEnv pLctx pDiag : BitVec 64}
     {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
     {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
-    {diag : lean__Diagnostics} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : KernelMem pEnv env cs nodes pLctx lctx ls pDiag diag R m) :
-    (Eq (env.At pEnv) ⋆ Eq (diag.At pDiag) ⋆
-      (ConstTableAt env.m_consts cs ⋆ ExprDagAt env.m_nodes nodes ⋆
-        LocalCtxAt pLctx lctx ls ⋆ R)) m := by
-  unfold KernelMem EnvAt DiagAt at hm; framecalc
+    {d : lean__Diagnostics} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d R m) :
+    (bytes pDiag d.toBytes ⋆ (EnvAt pEnv env cs nodes ⋆ LocalCtxAt pLctx lctx ls ⋆ R)) m := by
+  unfold KernelMem DiagAt lean__Diagnostics.At at hm; exact fperm% hm
+
+private theorem kernelMem_of_diagP {pEnv pLctx pDiag : BitVec 64}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {d : lean__Diagnostics} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes pDiag d.toBytes ⋆ (EnvAt pEnv env cs nodes ⋆ LocalCtxAt pLctx lctx ls ⋆ R)) m) :
+    KernelMem pEnv env cs nodes pLctx lctx ls pDiag d R m := by
+  unfold KernelMem DiagAt lean__Diagnostics.At; exact fperm% hm
+
+private theorem wp_raii_enterP {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {pEnv pLctx pDiag : BitVec 64} {env : lean__Environment}
+    {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {d : lean__Diagnostics} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Val i32 → Expr Val Cont rs}
+    (hm : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d R m)
+    (hk : ∀ m1, KernelMem pEnv env cs nodes pLctx lctx ls pDiag { d with enabled := 1#32 } R m1 →
+      wp Γ Q X (k d.enabled) m1) :
+    wp Γ Q X (.load i32 (Arg.var pDiag) fun ld =>
+      .store (t := i32) (Arg.imm 1#32) (Arg.var pDiag) (k ld)) m := by
+  have hd := kernelMem_to_diagP hm
+  have hl := load_field0_of_bytesP hd (k := 4) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide) d.slice_enabled
+  refine ⟨d.enabled, hl, ?_⟩
+  exact wp_store_field0_of_bytesP hd (k := 4) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (d.set_enabled_toBytes 1#32) (fun m1 hm1 => hk m1 (kernelMem_of_diagP hm1))
+
+private theorem wp_raii_store_retP {Γ : Env} {X : XPost}
+    {pEnv pLctx pDiag : BitVec 64} {origEn : BitVec 32}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {d : lean__Diagnostics} {R : Mem 64 → Prop} {resSpec : KRes} {m : Mem 64}
+    {a1 : Arg Val Ty.bool} {a2 : Arg Val i64} {a3 : Arg Val i32}
+    (hm : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d R m)
+    (h1 : a1.val = resSpec.1.1) (h2 : a2.val = resSpec.1.2.1) (h3 : a3.val = resSpec.1.2.2)
+    (hdEq : d = resSpec.2) :
+    wp Γ (RaiiPostP pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec) X
+      (.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+        (.ret (a1, a2, a3, PUnit.unit))) m := by
+  refine wp_store_field0_of_bytesP (kernelMem_to_diagP hm) (k := 4) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (d.set_enabled_toBytes origEn) fun m1 hm1 => ?_
+  rw [wp]; dsimp only [vals]
+  exact ⟨h1, h2, h3, hdEq ▸ kernelMem_of_diagP hm1⟩
+
+private theorem wp_raii_errP {Γ : Env} {X : XPost}
+    {pEnv pLctx pDiag : BitVec 64} {origEn errCode : BitVec 32}
+    {env : lean__Environment} {cs : List lean__ConstEntry} {nodes : List lean__ExprNode}
+    {lctx : lean__LocalCtx} {ls : List lean__LocalEntry}
+    {d : lean__Diagnostics} {R : Mem 64 → Prop} {resSpec : KRes} {m : Mem 64}
+    (hm : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d R m)
+    (hEq : errRes errCode d = resSpec) :
+    wp Γ (RaiiPostP pEnv env cs nodes pLctx lctx ls pDiag origEn R resSpec) X
+      (.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm errCode, ()) } fun p1 =>
+       .let_ (op2 (OpCode.add i64) (Arg.var pDiag) (Arg.imm 8#64)) fun p2 =>
+       .store (t := i64) (Arg.var p1.1) (Arg.var p2.1)
+         (.store (t := i32) (Arg.var origEn) (Arg.var pDiag)
+           (.ret (Arg.imm false, Arg.imm 0#64, Arg.imm errCode, PUnit.unit)))) m := by
+  fsteps_straight
+  refine wp_store_field_of_bytesP (kernelMem_to_diagP hm) (k := 8) (off := 8) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (d.set_last_err_toBytes (BitVec.setWidth 64 errCode)) fun m1 hm1 => ?_
+  exact wp_raii_store_retP (kernelMem_of_diagP hm1)
+    (by rw [← hEq]; rfl) (by rw [← hEq]; rfl) (by rw [← hEq]; rfl) (by rw [← hEq]; rfl)
 
 private theorem tryKRes_falseP {r : KRes} {k : BitVec 64 → lean__Diagnostics → KRes}
-    (hf : r.1.1 = false) :
-    tryKRes r k = propErr r.1.2.2 r.2 := by
+    (hf : r.1.1 = false) : tryKRes r k = propErr r.1.2.2 r.2 := by
   unfold tryKRes; rw [hf]; rfl
 
 private theorem tryKRes_trueP {r : KRes} {k : BitVec 64 → lean__Diagnostics → KRes}
-    (ht : r.1.1 = true) :
-    tryKRes r k = k r.1.2.1 r.2 := by
+    (ht : r.1.1 = true) : tryKRes r k = k r.1.2.1 r.2 := by
   unfold tryKRes; rw [ht]; rfl
 
 private theorem wp_env_find_callP {Γ : Env} {X : XPost} {bs : List Ty} {Q : Post bs}
@@ -406,10 +457,8 @@ private theorem wp_env_find_callP {Γ : Env} {X : XPost} {bs : List Ty} {Q : Pos
        | none => r.1 = false ∧ r.2.1 = 0#64) ∧ m' = m,
     X, hFind (pEnv, key, ()) m _ X
       ⟨env, cs, nodes, LocalCtxAt pLctx lctx ls ⋆ DiagAt pDiag diag ⋆ R,
-       hEnvWf, by unfold KernelMem at hm; framecalc,
-       fun r hr => ⟨hr, rfl⟩⟩,
-    fun r m' ⟨hr, hmEq⟩ => hmEq ▸ hCont r hr,
-    fun _ _ _ _ h => h⟩
+       hEnvWf, by unfold KernelMem at hm; exact fperm% hm, fun r hr => ⟨hr, rfl⟩⟩,
+    fun r m' ⟨hr, hmEq⟩ => hmEq ▸ hCont r hr, fun _ _ _ _ h => h⟩
 
 /-- FrameCalc WP proof for `lean__check_decl`, preserving `EnvAt` / `LocalCtxAt` and restoring
 `Diagnostics.enabled` via RAII `ScopedDiagnostics` across ALL normal, recursive, and `TRY`-error
@@ -431,171 +480,98 @@ public theorem check_decl_wp (Γ : Env) (k : Nat)
       RaiiPostP pEnv env cs nodes pLctx lctx ls pDiag diag.enabled R
         (checkDecl cs nodes ls declName e dOn fuel.toNat) r m' → Q r m' :=
     fun r m' ⟨hr1, hr2, hr3, hm'⟩ => hQ r m' (kResPost_of_shift hShift hr1 hr2 hr3 hm')
-  clear hQ hShift
-  generalize hResEq : checkDecl cs nodes ls declName e dOn fuel.toNat = resSpec at hQ'
-  have hRes : HideP (checkDecl cs nodes ls declName e dOn fuel.toNat = resSpec) :=
-    hideP_intro hResEq
-  clear hResEq
+  generalize hRes : checkDecl cs nodes ls declName e dOn fuel.toNat = resSpec at hQ'
   refine wp_mono hQ' (fun _ _ _ _ h => h) _ m ?_
-  clear hQ'
-  have hmUnpack := kernelMem_unpackP hm
-  clear hm
   dsimp only [Func.wp, TypeChecker.lean__check_decl_body]
-  sym =>
-    fsteps
-    tactic =>
-      refine wp_env_find_callP hFind hEnvWf (diag := dOn) (R := R)
-        (by dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc) fun rF hrF => ?_
-      have hm1 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag dOn R
-          (Mem.storeInt m pDiag 4 (1#32).toInt) := by
-        dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
-      cases hfc : findConst cs declName with
-      | some idx =>
-        rw [hfc] at hrF
-        have hRes1 := hideP_elim hRes; clear hRes
-        unfold checkDecl at hRes1
-        simp only [hfc, errRes] at hRes1
-        have hResH := hideP_intro hRes1; clear hRes1 hm1
-        sym =>
-          fsteps
-          tactic =>
-            rw [← hideP_elim hResH]
-            refine ⟨rfl, rfl, rfl, ?_⟩
-            dsimp only [dOn]; unfold KernelMem EnvAt DiagAt; framecalc
-      | none =>
-        rw [hfc] at hrF
-        have hRes1 := hideP_elim hRes; clear hRes
-        unfold checkDecl at hRes1
-        simp only [hfc] at hRes1
-        have hResH := hideP_intro hRes1; clear hRes1
-        sym =>
-          fsteps
-          tactic =>
-            have hRes1 := hideP_elim hResH; clear hResH
-            rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-            refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                (inferType cs nodes ls e dOn fuel.toNat),
-              X, hInfer (pEnv, pLctx, e, fuel, pDiag, ()) _ _ X
-                ⟨hfuel, env, cs, nodes, lctx, ls, dOn, R, hEnvWf, hLctxWf, hm1,
-                 fun _ _ h => h⟩,
-              ?_, fun _ _ _ _ h => h⟩
-            intro rTy m1 hrTy
-            have hm1U := kernelMem_unpackP hrTy.2.2.2
-            cases hok1 : rTy.1 with
-            | false =>
-              have hrf : (inferType cs nodes ls e dOn fuel.toNat).1.1 = false := by
-                rw [← hrTy.1, hok1]
-              rw [tryKRes_falseP hrf] at hRes1
-              have hResH := hideP_intro hRes1; clear hRes1 hm1
-              sym =>
-                fsteps
-                tactic =>
-                  rw [← hideP_elim hResH]
-                  refine ⟨rfl, rfl, hrTy.2.2.1, ?_⟩
-                  unfold KernelMem EnvAt DiagAt propErr; framecalc
-            | true =>
-              have hrt : (inferType cs nodes ls e dOn fuel.toNat).1.1 = true := by
-                rw [← hrTy.1, hok1]
-              rw [tryKRes_trueP hrt, ← hrTy.2.1] at hRes1
-              let d1 := (inferType cs nodes ls e dOn fuel.toNat).2
-              have hm2 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d1 R m1 :=
-                hrTy.2.2.2
-              have hResH := hideP_intro hRes1; clear hRes1 hm1
-              sym =>
-                fsteps
-                tactic =>
-                  have hRes1 := hideP_elim hResH; clear hResH
-                  rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                  refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                      (inferType cs nodes ls rTy.2.1 d1 fuel.toNat),
-                    X, hInfer (pEnv, pLctx, rTy.2.1, fuel, pDiag, ()) m1 _ X
-                      ⟨hfuel, env, cs, nodes, lctx, ls, d1, R, hEnvWf, hLctxWf, hm2,
-                       fun _ _ h => by simpa only [d1] using h⟩,
-                    ?_, fun _ _ _ _ h => h⟩
-                  intro rTyS m2 hrTyS
-                  have hm2U := kernelMem_unpackP hrTyS.2.2.2
-                  cases hok2 : rTyS.1 with
-                  | false =>
-                    have hrf : (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).1.1 = false := by
-                      rw [← hrTyS.1, hok2]
-                    rw [tryKRes_falseP hrf] at hRes1
-                    have hResH := hideP_intro hRes1; clear hRes1 hm2 hm1U
-                    sym =>
-                      fsteps
-                      tactic =>
-                        rw [← hideP_elim hResH]
-                        refine ⟨rfl, rfl, hrTyS.2.2.1, ?_⟩
-                        unfold KernelMem EnvAt DiagAt propErr; framecalc
-                  | true =>
-                    have hrt : (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).1.1 = true := by
-                      rw [← hrTyS.1, hok2]
-                    rw [tryKRes_trueP hrt, ← hrTyS.2.1] at hRes1
-                    let d2 := (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).2
-                    have hm3 : KernelMem pEnv env cs nodes pLctx lctx ls pDiag d2 R m2 :=
-                      hrTyS.2.2.2
-                    have hResH := hideP_intro hRes1; clear hRes1 hm2 hm1U
-                    sym =>
-                      fsteps
-                      tactic =>
-                        have hRes1 := hideP_elim hResH; clear hResH
-                        rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-                        refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
-                            (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat),
-                          X, hWhnf (pEnv, pLctx, rTyS.2.1, fuel, pDiag, ()) m2 _ X
-                            ⟨hfuel, env, cs, nodes, lctx, ls, d2, R, hEnvWf, hLctxWf, hm3,
-                             fun _ _ h => by simpa only [d2] using h⟩,
-                          ?_, fun _ _ _ _ h => h⟩
-                        intro rSw m3 hrSw
-                        have hm3U := kernelMem_unpackP hrSw.2.2.2
-                        cases hok3 : rSw.1 with
-                        | false =>
-                          have hrf : (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat).1.1 = false := by
-                            rw [← hrSw.1, hok3]
-                          rw [tryKRes_falseP hrf] at hRes1
-                          have hResH := hideP_intro hRes1; clear hRes1 hm3 hm2U
-                          sym =>
-                            fsteps
-                            tactic =>
-                              rw [← hideP_elim hResH]
-                              refine ⟨rfl, rfl, hrSw.2.2.1, ?_⟩
-                              unfold KernelMem EnvAt DiagAt propErr; framecalc
-                        | true =>
-                          have hrt : (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat).1.1 = true := by
-                            rw [← hrSw.1, hok3]
-                          rw [tryKRes_trueP hrt, ← hrSw.2.1] at hRes1
-                          let d3 := (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat).2
-                          have hResH := hideP_intro hRes1; clear hRes1 hm3 hm2U
-                          sym =>
-                            fsteps
-                            · tactic =>
-                                have hns : isSort rSw.2.1 = false := by
-                                  rw [Bool.eq_false_iff]; intro hs
-                                  have := (isSort_true_iff rSw.2.1).mp hs
-                                  exact absurd this.2 (by assumption)
-                                have hRes1 := hideP_elim hResH
-                                simp only [hns, Bool.not_false, ↓reduceIte, errRes] at hRes1
-                                rw [← hRes1]
-                                refine ⟨rfl, rfl, rfl, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
-                            · tactic =>
-                                have hs : isSort rSw.2.1 = true :=
-                                  (isSort_true_iff rSw.2.1).mpr ⟨by assumption, by assumption⟩
-                                have hRes1 := hideP_elim hResH
-                                simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-                                  okRes] at hRes1
-                                rw [← hRes1]
-                                refine ⟨rfl, rfl, rfl, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
-                            · tactic =>
-                                have hns : isSort rSw.2.1 = false := by
-                                  rw [Bool.eq_false_iff]; intro hs
-                                  have := (isSort_true_iff rSw.2.1).mp hs
-                                  exact this.1 (by assumption)
-                                have hRes1 := hideP_elim hResH
-                                simp only [hns, Bool.not_false, ↓reduceIte, errRes] at hRes1
-                                rw [← hRes1]
-                                refine ⟨rfl, rfl, rfl, ?_⟩
-                                unfold KernelMem EnvAt DiagAt; framecalc
+  refine wp_raii_enterP hm fun m0 hm0 => ?_
+  refine wp_env_find_callP hFind hEnvWf hm0 fun rF hrF => ?_
+  cases hfc : findConst cs declName with
+  | some idx =>
+    rw [hfc] at hrF; unfold checkDecl at hRes; simp only [hfc] at hRes
+    rw [wp]; dsimp only [Arg.val]
+    refine ⟨fun _ => wp_raii_errP hm0 hRes, fun h => by rw [hrF.1] at h; exact absurd h (by decide)⟩
+  | none =>
+    rw [hfc] at hrF; unfold checkDecl at hRes; simp only [hfc] at hRes
+    rw [wp]; dsimp only [Arg.val]
+    refine ⟨fun h => by rw [hrF.1] at h; exact absurd h (by decide), fun _ => ?_⟩
+    rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
+    refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+        (inferType cs nodes ls e dOn fuel.toNat),
+      X, hInfer (pEnv, pLctx, e, fuel, pDiag, ()) m0 _ X
+        ⟨hfuel, env, cs, nodes, lctx, ls, dOn, R, hEnvWf, hLctxWf, hm0, fun _ _ h => h⟩,
+      ?_, fun _ _ _ _ h => h⟩
+    intro rTy m1 hrTy
+    cases hok1 : rTy.1 with
+    | false =>
+      have hrf : (inferType cs nodes ls e dOn fuel.toNat).1.1 = false := by rw [← hrTy.1, hok1]
+      rw [tryKRes_falseP hrf] at hRes
+      rw [wp]; dsimp only [Arg.val]; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      exact wp_raii_store_retP hrTy.2.2.2 (by rw [← hRes]; rfl) (by rw [← hRes]; rfl)
+        (by rw [← hRes]; exact hrTy.2.2.1) (by rw [← hRes]; rfl)
+    | true =>
+      have hrt : (inferType cs nodes ls e dOn fuel.toNat).1.1 = true := by rw [← hrTy.1, hok1]
+      rw [tryKRes_trueP hrt, ← hrTy.2.1] at hRes
+      let d1 := (inferType cs nodes ls e dOn fuel.toNat).2
+      rw [wp]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
+      refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+          (inferType cs nodes ls rTy.2.1 d1 fuel.toNat),
+        X, hInfer (pEnv, pLctx, rTy.2.1, fuel, pDiag, ()) m1 _ X
+          ⟨hfuel, env, cs, nodes, lctx, ls, d1, R, hEnvWf, hLctxWf, hrTy.2.2.2,
+           fun _ _ h => h⟩,
+        ?_, fun _ _ _ _ h => h⟩
+      intro rTyS m2 hrTyS
+      cases hok2 : rTyS.1 with
+      | false =>
+        have hrf : (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).1.1 = false := by
+          rw [← hrTyS.1, hok2]
+        rw [tryKRes_falseP hrf] at hRes
+        rw [wp]; dsimp only [Arg.val]; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+        exact wp_raii_store_retP hrTyS.2.2.2 (by rw [← hRes]; rfl) (by rw [← hRes]; rfl)
+          (by rw [← hRes]; exact hrTyS.2.2.1) (by rw [← hRes]; rfl)
+      | true =>
+        have hrt : (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).1.1 = true := by
+          rw [← hrTyS.1, hok2]
+        rw [tryKRes_trueP hrt, ← hrTyS.2.1] at hRes
+        let d2 := (inferType cs nodes ls rTy.2.1 d1 fuel.toNat).2
+        rw [wp]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+        rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
+        refine ⟨KResPost pEnv env cs nodes pLctx lctx ls pDiag R
+            (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat),
+          X, hWhnf (pEnv, pLctx, rTyS.2.1, fuel, pDiag, ()) m2 _ X
+            ⟨hfuel, env, cs, nodes, lctx, ls, d2, R, hEnvWf, hLctxWf, hrTyS.2.2.2,
+             fun _ _ h => h⟩,
+          ?_, fun _ _ _ _ h => h⟩
+        intro rSw m3 hrSw
+        cases hok3 : rSw.1 with
+        | false =>
+          have hrf : (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat).1.1 = false := by
+            rw [← hrSw.1, hok3]
+          rw [tryKRes_falseP hrf] at hRes
+          rw [wp]; dsimp only [Arg.val]; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+          exact wp_raii_store_retP hrSw.2.2.2 (by rw [← hRes]; rfl) (by rw [← hRes]; rfl)
+            (by rw [← hRes]; exact hrSw.2.2.1) (by rw [← hRes]; rfl)
+        | true =>
+          have hrt : (whnf cs nodes ls rTyS.2.1 d2 fuel.toNat).1.1 = true := by
+            rw [← hrSw.1, hok3]
+          rw [tryKRes_trueP hrt, ← hrSw.2.1] at hRes
+          rw [wp]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+          rw [wp]; intro ⟨JErr, ⟨⟩⟩ ⟨hJErr, _⟩
+          have hSortErr : isSort rSw.2.1 = false → JErr () m3 := fun hns => by
+            simp only [hns, Bool.not_false, ↓reduceIte] at hRes
+            exact hJErr () m3 (wp_raii_errP hrSw.2.2.2 hRes)
+          fguard_split hsc hns
+          · fguard_split hne heq
+            · fsteps_straight
+              exact hSortErr (by
+                rw [Bool.eq_false_iff]; intro hs; exact hne ((isSort_true_iff _).mp hs).2)
+            · have hs := (isSort_true_iff rSw.2.1).mpr ⟨hsc, heq⟩
+              simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hRes
+              exact wp_raii_store_retP hrSw.2.2.2 (by rw [← hRes]; rfl) (by rw [← hRes]; rfl)
+                (by rw [← hRes]; rfl) (by rw [← hRes]; rfl)
+          · fsteps_straight
+            exact hSortErr (by
+              rw [Bool.eq_false_iff]; intro hs; exact ((isSort_true_iff _).mp hs).1 hns)
 
 /-- FrameCalc WP proof for `extern "C" lean_kernel_check_decl_entry`, guaranteeing both exact
 functional equivalence to `Spec.checkDeclEntry` and exact `diag'.enabled = diag.enabled` RAII
@@ -621,28 +597,22 @@ public theorem check_decl_entry_wp (Γ : Env) (k : Nat)
   | true =>
     have hSpec : (checkDecl cs nodes ls declName e diag fuel.toNat).1.1 = true := by
       rw [← hr1, hok]
-    sym =>
-      fsteps
-      tactic =>
-        have hret : r.2.1 = (checkDeclEntry cs nodes ls declName e diag fuel.toNat).1 := by
-          unfold checkDeclEntry packEntryRet
-          simp only [hSpec, ↓reduceIte, hr2]
-        rw [hret]
-        exact hQ m' ⟨hEnEq, hm'⟩
+    rw [wp]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+    fsteps_straight
+    have hret : r.2.1 = (checkDeclEntry cs nodes ls declName e diag fuel.toNat).1 := by
+      unfold checkDeclEntry packEntryRet; simp only [hSpec, ↓reduceIte, hr2]
+    rw [hret]; exact hQ m' ⟨hEnEq, hm'⟩
   | false =>
     have hSpec : (checkDecl cs nodes ls declName e diag fuel.toNat).1.1 = false := by
       rw [← hr1, hok]
-    sym =>
-      fsteps
-      tactic =>
-        have hret :
-            (0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1) =
-              (checkDeclEntry cs nodes ls declName e diag fuel.toNat).1 := by
-          unfold checkDeclEntry packEntryRet
-          simp only [hSpec, Bool.false_eq_true, ↓reduceIte, hr3]
-        change Q ((0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1), ()) m'
-        rw [hret]
-        exact hQ m' ⟨hEnEq, hm'⟩
+    rw [wp]; dsimp only [Arg.val]; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    fsteps_straight
+    have hret : (0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1) =
+        (checkDeclEntry cs nodes ls declName e diag fuel.toNat).1 := by
+      unfold checkDeclEntry packEntryRet
+      simp only [hSpec, Bool.false_eq_true, ↓reduceIte, hr3]
+    change Q ((0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1), ()) m'
+    rw [hret]; exact hQ m' ⟨hEnEq, hm'⟩
 
 /-- FrameCalc WP proof for `extern "C" lean_kernel_is_def_eq_entry`. -/
 public theorem is_def_eq_entry_wp (Γ : Env) (k : Nat)
@@ -664,82 +634,60 @@ public theorem is_def_eq_entry_wp (Γ : Env) (k : Nat)
   intro r m' ⟨hr1, hr2, hr3, hm'⟩
   cases hok : r.1 with
   | true =>
-    have hSpec : (isDefEq cs nodes ls a b diag fuel.toNat).1.1 = true := by
-      rw [← hr1, hok]
-    sym =>
-      fsteps
-      tactic =>
-        have hret : r.2.1 = (isDefEqEntry cs nodes ls a b diag fuel.toNat).1 := by
-          unfold isDefEqEntry packEntryRet
-          simp only [hSpec, ↓reduceIte, hr2]
-        rw [hret]
-        exact hQ m' ⟨hEnEq, hm'⟩
+    have hSpec : (isDefEq cs nodes ls a b diag fuel.toNat).1.1 = true := by rw [← hr1, hok]
+    rw [wp]; dsimp only [Arg.val]; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+    fsteps_straight
+    have hret : r.2.1 = (isDefEqEntry cs nodes ls a b diag fuel.toNat).1 := by
+      unfold isDefEqEntry packEntryRet; simp only [hSpec, ↓reduceIte, hr2]
+    rw [hret]; exact hQ m' ⟨hEnEq, hm'⟩
   | false =>
-    have hSpec : (isDefEq cs nodes ls a b diag fuel.toNat).1.1 = false := by
-      rw [← hr1, hok]
-    sym =>
-      fsteps
-      tactic =>
-        have hret :
-            (0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1) =
-              (isDefEqEntry cs nodes ls a b diag fuel.toNat).1 := by
-          unfold isDefEqEntry packEntryRet
-          simp only [hSpec, Bool.false_eq_true, ↓reduceIte, hr3]
-        change Q ((0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1), ()) m'
-        rw [hret]
-        exact hQ m' ⟨hEnEq, hm'⟩
+    have hSpec : (isDefEq cs nodes ls a b diag fuel.toNat).1.1 = false := by rw [← hr1, hok]
+    rw [wp]; dsimp only [Arg.val]; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    fsteps_straight
+    have hret : (0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1) =
+        (isDefEqEntry cs nodes ls a b diag fuel.toNat).1 := by
+      unfold isDefEqEntry packEntryRet
+      simp only [hSpec, Bool.false_eq_true, ↓reduceIte, hr3]
+    change Q ((0xFFFF000000000000#64 ||| BitVec.setWidth 64 r.2.2.1), ()) m'
+    rw [hret]; exact hQ m' ⟨hEnEq, hm'⟩
 
 private theorem work64_materialize (pWork : BitVec 64) (F : Mem 64 → Prop) (m : Mem 64)
     (hm : (region pWork 64 ⋆ F) m) :
     ∃ (env0 : lean__Environment) (lctx0 : lean__LocalCtx) (diag0 : lean__Diagnostics),
-      (Eq (env0.At pWork) ⋆ Eq (lctx0.At (pWork + 32#64)) ⋆
-        Eq (diag0.At (pWork + 48#64)) ⋆ F) m := by
-  have h1 : (region pWork 32 ⋆ (region (pWork + 32#64) 32 ⋆ F)) m := by
-    have hs : region pWork (32 + 32) = (region pWork 32 ⋆ region (pWork + 32#64) 32) :=
-      region_split (by decide)
-    change (region pWork (32 + 32) ⋆ F) m at hm
-    rw [hs] at hm
-    framecalc
-  obtain ⟨bsE, hlenE, hmE⟩ := region_sep_elim h1
-  have hAtE : (lean__Environment.fromBytes bsE).At pWork = bsE.At pWork := by
-    unfold lean__Environment.At; rw [lean__Environment.toBytes_fromBytes bsE hlenE]
-  rw [← hAtE] at hmE
-  have h2 : (region (pWork + 32#64) 16 ⋆
-      (region (pWork + 48#64) 16 ⋆ Eq ((lean__Environment.fromBytes bsE).At pWork) ⋆ F)) m := by
-    have hs : region (pWork + 32#64) (16 + 16) =
-        (region (pWork + 32#64) 16 ⋆ region ((pWork + 32#64) + 16#64) 16) :=
-      region_split (by decide)
-    have h48 : (pWork + 32#64) + 16#64 = pWork + 48#64 := by bv_omega
-    rw [h48] at hs
-    change (Eq ((lean__Environment.fromBytes bsE).At pWork) ⋆
-      (region (pWork + 32#64) (16 + 16) ⋆ F)) m at hmE
-    rw [hs] at hmE
-    framecalc
-  obtain ⟨bsL, hlenL, hmL⟩ := region_sep_elim h2
-  have hAtL : (lean__LocalCtx.fromBytes bsL).At (pWork + 32#64) = bsL.At (pWork + 32#64) := by
-    unfold lean__LocalCtx.At; rw [lean__LocalCtx.toBytes_fromBytes bsL hlenL]
-  rw [← hAtL] at hmL
-  have h3 : (region (pWork + 48#64) 16 ⋆
-      (Eq ((lean__Environment.fromBytes bsE).At pWork) ⋆
-        Eq ((lean__LocalCtx.fromBytes bsL).At (pWork + 32#64)) ⋆ F)) m := by
-    framecalc
-  obtain ⟨bsD, hlenD, hmD⟩ := region_sep_elim h3
-  have hAtD : (lean__Diagnostics.fromBytes bsD).At (pWork + 48#64) = bsD.At (pWork + 48#64) := by
-    unfold lean__Diagnostics.At; rw [lean__Diagnostics.toBytes_fromBytes bsD hlenD]
-  rw [← hAtD] at hmD
+      (bytes pWork env0.toBytes ⋆ bytes (pWork + 32#64) lctx0.toBytes ⋆
+        bytes (pWork + 48#64) diag0.toBytes ⋆ F) m := by
+  have hs64 : region pWork (32 + 32) = (region pWork 32 ⋆ region (pWork + 32#64) 32) :=
+    region_split (by decide)
+  change (region pWork (32 + 32) ⋆ F) m at hm
+  rw [hs64] at hm
+  obtain ⟨bsE, hlenE, hmE⟩ := region_sep_elim (fperm% hm :
+    (region pWork 32 ⋆ (region (pWork + 32#64) 32 ⋆ F)) m)
+  have hAtE : (lean__Environment.fromBytes bsE).toBytes = bsE :=
+    lean__Environment.toBytes_fromBytes bsE hlenE
+  have hs32 : region (pWork + 32#64) (16 + 16) =
+      (region (pWork + 32#64) 16 ⋆ region (pWork + 48#64) 16) := by
+    have h48 : (pWork + 32#64) + 16#64 = pWork + 48#64 := by rw [BitVec.add_assoc]; rfl
+    rw [← h48]; exact region_split (by decide)
+  change (bytes pWork bsE ⋆ (region (pWork + 32#64) (16 + 16) ⋆ F)) m at hmE
+  rw [hs32] at hmE
+  obtain ⟨bsL, hlenL, hmL⟩ := region_sep_elim (fperm% hmE :
+    (region (pWork + 32#64) 16 ⋆ (region (pWork + 48#64) 16 ⋆ bytes pWork bsE ⋆ F)) m)
+  have hAtL : (lean__LocalCtx.fromBytes bsL).toBytes = bsL :=
+    lean__LocalCtx.toBytes_fromBytes bsL hlenL
+  obtain ⟨bsD, hlenD, hmD⟩ := region_sep_elim (fperm% hmL :
+    (region (pWork + 48#64) 16 ⋆ (bytes pWork bsE ⋆ bytes (pWork + 32#64) bsL ⋆ F)) m)
+  have hAtD : (lean__Diagnostics.fromBytes bsD).toBytes = bsD :=
+    lean__Diagnostics.toBytes_fromBytes bsD hlenD
   refine ⟨lean__Environment.fromBytes bsE, lean__LocalCtx.fromBytes bsL,
     lean__Diagnostics.fromBytes bsD, ?_⟩
-  framecalc
+  rw [hAtE, hAtL, hAtD]; exact fperm% hmD
 
 private theorem localEntriesAt_nil (p : BitVec 64) : LocalEntriesAt p [] = emp := by
-  unfold LocalEntriesAt
-  simp [List.flatMap_nil, bytes_nil]
+  unfold LocalEntriesAt; simp [List.flatMap_nil, bytes_nil]
 
 private theorem bv64_ushr5_of_mul32 {b : BitVec 64} {n : Nat} (hb : b.toNat = 32 * n) :
-    (b >>> (5#64 : BitVec 64)).toNat = n := by
-  have hs : (b >>> (5#64 : BitVec 64)) = b >>> 5 := by simp
-  rw [hs, BitVec.toNat_ushiftRight, hb, Nat.shiftRight_eq_div_pow]
-  omega
+    (b >>> 5).toNat = n := by
+  rw [BitVec.toNat_ushiftRight, hb, Nat.shiftRight_eq_div_pow]; omega
 
 /-- FrameCalc WP proof for position-independent `extern "C" lean_kernel_check_native`:
 initializes `Environment`, empty `LocalCtx`, and `Diagnostics` in the 64 B scratch region
@@ -752,46 +700,84 @@ public theorem check_native_wp (Γ : Env) (k : Nat)
       Func.wp Γ TypeChecker.lean_kernel_check_native_body xs m Q X := by
   rintro ⟨pConsts, cBytes, pNodes, nBytes, pWork, packedReq, ⟨⟩⟩ m Q X
     ⟨hfuel, cs, nodes, R, hcB, hnB, hfitC, hfitN, hm, hQ⟩
-  have hm0 : (region pWork 64 ⋆ (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ R)) m := by
-    framecalc
-  obtain ⟨env0, lctx0, diag0, hmW⟩ := work64_materialize pWork _ m hm0
-  clear hm hm0
+  obtain ⟨env0, lctx0, diag0, hmW⟩ := work64_materialize pWork _ m (fperm% hm :
+    (region pWork 64 ⋆ (ConstTableAt pConsts cs ⋆ ExprDagAt pNodes nodes ⋆ R)) m)
   dsimp only [Func.wp, TypeChecker.lean_kernel_check_native_body]
-  sym =>
-    fsteps
-    tactic =>
-      let env1 : lean__Environment :=
-        { m_consts := pConsts
-          m_num_consts := cBytes >>> (5#64 : BitVec 64)
-          m_nodes := pNodes
-          m_num_nodes := nBytes >>> (5#64 : BitVec 64) }
-      let lctx1 : lean__LocalCtx := { m_entries := 0#64, m_len := 0#64 }
-      let diag1 : lean__Diagnostics :=
-        { enabled := BitVec.setWidth 32 ((packedReq >>> (24#64 : BitVec 64)) &&& 0xFF#64)
-          checks := 0#32
-          last_err := 0#64 }
-      have hEnvWf : EnvWf env1 cs nodes :=
-        ⟨bv64_ushr5_of_mul32 hcB, bv64_ushr5_of_mul32 hnB, hfitC, hfitN⟩
-      have hLctxWf : LocalCtxWf lctx1 [] := ⟨rfl, by decide⟩
-      rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
-      refine ⟨Q, X, hEntry
-          (pWork, pWork + 32#64, packedReq &&& 0xFFFF#64,
-           packedReq >>> (32#64 : BitVec 64),
-           (packedReq >>> (16#64 : BitVec 64)) &&& 0xFF#64,
-           pWork + 48#64, ()) _ Q X
-          ⟨hfuel, env1, cs, nodes, lctx1, [], diag1, R, hEnvWf, hLctxWf, ?_, ?_⟩,
-        fun r m' h => by rw [wp]; exact h,
-        fun _ _ _ _ h => h⟩
-      · unfold KernelMem EnvAt LocalCtxAt DiagAt
-        rw [localEntriesAt_nil]
-        dsimp only [env1, lctx1, diag1]
-        framecalc
-      · intro m' ⟨hEnEq, hm'⟩
-        refine hQ env1 lctx1 m' ⟨hEnEq, ?_⟩
-        unfold KernelMem EnvAt LocalCtxAt at hm'
-        rw [localEntriesAt_nil] at hm'
-        dsimp only [env1] at hm'
-        framecalc
+  fsteps_straight
+  -- 4 stores into `Environment` at `pWork`
+  refine wp_store_field0_of_bytesP (fperm% hmW : (bytes pWork env0.toBytes ⋆ _) m) (k := 8) rfl
+    (by decide) (by rw [lean__Environment.toBytes_length]; decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (env0.set_m_consts_toBytes pConsts) fun m1 hm1 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm1 (k := 8) (off := 8) rfl (by decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (lean__Environment.set_m_num_consts_toBytes _ (cBytes >>> 5)) fun m2 hm2 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm2 (k := 8) (off := 16) rfl (by decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (lean__Environment.set_m_nodes_toBytes _ pNodes) fun m3 hm3 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm3 (k := 8) (off := 24) rfl (by decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (by rw [lean__Environment.toBytes_length]; decide)
+    (lean__Environment.set_m_num_nodes_toBytes _ (nBytes >>> 5)) fun m4 hm4 => ?_
+  -- 2 stores into `LocalCtx` at `pWork + 32`
+  fsteps_straight
+  refine wp_store_field0_of_bytesP (fperm% hm4 :
+      (bytes (pWork + 32#64) lctx0.toBytes ⋆ _) m4) (k := 8) rfl (by decide)
+    (by rw [lean__LocalCtx.toBytes_length]; decide)
+    (by rw [lean__LocalCtx.toBytes_length]; decide)
+    (lctx0.set_m_entries_toBytes 0#64) fun m5 hm5 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm5 (k := 8) (off := 8) rfl (by decide)
+    (by rw [lean__LocalCtx.toBytes_length]; decide)
+    (by rw [lean__LocalCtx.toBytes_length]; decide)
+    (lean__LocalCtx.set_m_len_toBytes _ 0#64) fun m6 hm6 => ?_
+  -- 3 stores into `Diagnostics` at `pWork + 48`
+  fsteps_straight
+  refine wp_store_field0_of_bytesP (fperm% hm6 :
+      (bytes (pWork + 48#64) diag0.toBytes ⋆ _) m6) (k := 4) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (diag0.set_enabled_toBytes (BitVec.setWidth 32 ((packedReq >>> 24) &&& 0xFF#64)))
+    fun m7 hm7 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm7 (k := 4) (off := 4) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (lean__Diagnostics.set_checks_toBytes _ 0#32) fun m8 hm8 => ?_
+  fsteps_straight
+  refine wp_store_field_of_bytesP hm8 (k := 8) (off := 8) rfl (by decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (by rw [lean__Diagnostics.toBytes_length]; decide)
+    (lean__Diagnostics.set_last_err_toBytes _ 0#64) fun m9 hm9 => ?_
+  let env1 : lean__Environment :=
+    { m_consts := pConsts, m_num_consts := cBytes >>> 5,
+      m_nodes := pNodes, m_num_nodes := nBytes >>> 5 }
+  let lctx1 : lean__LocalCtx := { m_entries := 0#64, m_len := 0#64 }
+  let diag1 : lean__Diagnostics :=
+    { enabled := BitVec.setWidth 32 ((packedReq >>> 24) &&& 0xFF#64),
+      checks := 0#32, last_err := 0#64 }
+  have hEnvWf : EnvWf env1 cs nodes :=
+    ⟨bv64_ushr5_of_mul32 hcB, bv64_ushr5_of_mul32 hnB, hfitC, hfitN⟩
+  have hLctxWf : LocalCtxWf lctx1 [] := ⟨rfl, by decide⟩
+  rw [wp]; dsimp only [vals, Arg.val, Prod.fst]
+  refine ⟨Q, X, hEntry
+      (pWork, pWork + 32#64, packedReq &&& 0xFFFF#64,
+       packedReq >>> 32, (packedReq >>> 16) &&& 0xFF#64, pWork + 48#64, ()) m9 Q X
+      ⟨hfuel, env1, cs, nodes, lctx1, [], diag1, R, hEnvWf, hLctxWf, ?_, ?_⟩,
+    fun r m' h => by rw [wp]; exact h, fun _ _ _ _ h => h⟩
+  · unfold KernelMem EnvAt LocalCtxAt DiagAt
+    rw [localEntriesAt_nil]
+    exact fperm% hm9
+  · intro m' ⟨hEnEq, hm'⟩
+    refine hQ env1 lctx1 m' ⟨hEnEq, ?_⟩
+    unfold KernelMem EnvAt LocalCtxAt at hm'
+    rw [localEntriesAt_nil] at hm'
+    exact fperm% hm'
 
 /-! ## 4. Target-Generic `LinkedCertScc` 3-Chunk Semantic Bridge -/
 
@@ -825,10 +811,8 @@ private theorem tcChunk0_sem {T : Target} {lt : LegalTarget} {nX : Nat}
       (Chunk.acyc cc0).sem [] Γ₀ "lean__LocalCtx__find_type"
         [i64, i64] [Ty.bool, i64] xs m Q X) := by
   let M0 : Module := { fns := cc0.fs, externs := externsOfSigs [], exits := [] }
-  have hmemFind : TypeChecker.lean__Environment__find ∈ cc0.fs := by
-    rw [h0, tcLeafFns_eq]; simp
-  have hmemLctx : TypeChecker.lean__LocalCtx__find_type ∈ cc0.fs := by
-    rw [h0, tcLeafFns_eq]; simp
+  have hmemFind : TypeChecker.lean__Environment__find ∈ cc0.fs := by rw [h0, tcLeafFns_eq]; simp
+  have hmemLctx : TypeChecker.lean__LocalCtx__find_type ∈ cc0.fs := by rw [h0, tcLeafFns_eq]; simp
   constructor
   · intro xs m Q X hsp
     refine LinkedCertScc.acycChunk_sem_of_semScc cc0 hmemFind ?_
@@ -919,8 +903,7 @@ private theorem tcCert_chunk2_sem {T : Target} {L : TargetLayout T} {lt : LegalT
   let extSigs2 := c1.fns.map Fn.sig ++ extSigs1
   let Γ2 := c1.sem extSigs1 Γ1
   let M2 : Module := { fns := cc2.fs, externs := externsOfSigs extSigs2, exits := [] }
-  have hΓEq : Γ = c2.sem extSigs2 Γ2 := by
-    dsimp only [Γ, LinkedCertScc.sem]; rw [hceq]; rfl
+  have hΓEq : Γ = c2.sem extSigs2 Γ2 := by dsimp only [Γ, LinkedCertScc.sem]; rw [hceq]; rfl
   obtain ⟨hFind2, hW2, hD2, hI2⟩ := tcChunk1_sem cc0 h0 cbr1 Γ₀ k hk
   have hExtFind2 : ("lean__Environment__find", [i64, i64], [Ty.bool, i64]) ∈
       M2.externs.map Extern.sig := by
@@ -944,8 +927,7 @@ private theorem tcCert_chunk2_sem {T : Target} {L : TargetLayout T} {lt : LegalT
     rw [h2, tcWrapFns_eq]; simp
   have hmemIDE : TypeChecker.lean_kernel_is_def_eq_entry ∈ cc2.fs := by
     rw [h2, tcWrapFns_eq]; simp
-  have hmemCN : TypeChecker.lean_kernel_check_native ∈ cc2.fs := by
-    rw [h2, tcWrapFns_eq]; simp
+  have hmemCN : TypeChecker.lean_kernel_check_native ∈ cc2.fs := by rw [h2, tcWrapFns_eq]; simp
   have hCD : ∀ xs m Q X, CheckDeclSpec k xs m Q X →
       Env.semScc M2 Γ2 "lean__check_decl"
         [i64, i64, i64, i64, i64, i64] [Ty.bool, i64, i32] xs m Q X := by

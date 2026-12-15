@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Sk0
-import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Sk1
+import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Cert
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Sk0
-meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Sk1
+meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Cert
 
 /-!
-# Image Metadata & Label Table (Arm64 `NativeBRepStepExport`, `4` Shards)
+# Pass-1 Meta & Global Label Table (Arm64 `NativeBRepStepExport`, `4` Shards)
 -/
 
 set_option autoImplicit false
@@ -23,6 +21,11 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
+
+arm64_meta_shard sk0 := ds0
+arm64_meta_shard sk1 := ds1
+arm64_meta_shard sk2 := ds2
+arm64_meta_shard sk3 := ds3
 
 arm64_img_meta brepStepExportMeta := [sk0, sk1, sk2, sk3]
   exports

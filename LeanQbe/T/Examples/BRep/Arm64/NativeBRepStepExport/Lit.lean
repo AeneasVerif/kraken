@@ -9,12 +9,10 @@ public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Meta
 import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Enc0
-import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Enc1
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Meta
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Enc0
-meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Enc1
 
 /-!
 # Pass-2 `ImageLit` Assembly (Arm64 `NativeBRepStepExport`)

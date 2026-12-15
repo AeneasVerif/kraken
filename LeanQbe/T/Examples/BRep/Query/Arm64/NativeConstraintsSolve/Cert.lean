@@ -7,25 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve.Flat
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg00
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg01
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg02
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg03
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg04
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg05
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg06
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg07
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg08
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg09
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg10
-public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.Seg11
+public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.SBatch00
+public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeConstraintsSolve.Cert`)
 
 Assembles `bqSolveArm64Cert : LinkedCert armTarget ... bqConstraintsSolveMod [] [] 0 2048`
-over all `49` functions from `12` parallel `Seg*` shards via
+over all `49` functions from `12` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 

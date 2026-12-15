@@ -7,15 +7,13 @@ module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk1
+import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Cert
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk1
+meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Cert
 
 /-!
-# Image Metadata & Label Table (Amd64 `NativeBRepExactRat`, `6` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeBRepExactRat`, `6` Shards)
 -/
 
 set_option autoImplicit false
@@ -24,11 +22,18 @@ namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
+x64_sketch_shard sk0 := ds0
+x64_sketch_shard sk1 := ds1
+x64_sketch_shard sk2 := ds2
+x64_sketch_shard sk3 := ds3
+x64_sketch_shard sk4 := ds4
+x64_sketch_shard sk5 := ds5
+
 x64_img_meta brepExactRatMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
   exports
     ["bi_pool_init", "bi_from_i64", "bi_add", "bi_sub", "bi_mul", "bi_gcd", "br_normalize",
       "br_from_i64", "br_from_i64_pair", "br_add", "br_sub", "br_mul", "br_div", "br_cmp",
       "brep_bi_transfer", "brep_br_transfer", "brep_scr_reset", "brep_stereo_arc90_eval_rat",
-      "brep_plane_eval_rat", "brep_torus_inv_rho_rat", "brep_ray_plane_exact"] deferSorted
+      "brep_plane_eval_rat", "brep_torus_inv_rho_rat", "brep_ray_plane_exact"] (sortSlices := 6)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat

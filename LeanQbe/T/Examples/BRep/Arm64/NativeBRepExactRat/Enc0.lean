@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Cert
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Arm64 `NativeBRepExactRat`)
+# Pass-2 Encode Shard 0/1 (Arm64 `NativeBRepExactRat`)
 -/
 
 set_option autoImplicit false
@@ -27,5 +27,8 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck
 arm64_encode_shard enc0 := ds0 from brepExactRatMeta at 0
 arm64_encode_shard enc1 := ds1 from brepExactRatMeta at 1
 arm64_encode_shard enc2 := ds2 from brepExactRatMeta at 2
+arm64_encode_shard enc3 := ds3 from brepExactRatMeta at 3
+arm64_encode_shard enc4 := ds4 from brepExactRatMeta at 4
+arm64_encode_shard enc5 := ds5 from brepExactRatMeta at 5
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat

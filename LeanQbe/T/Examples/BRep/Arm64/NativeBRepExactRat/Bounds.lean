@@ -15,12 +15,12 @@ meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.Examples.BRep.Src.ExactRat
 
 /-!
-# Sharded Live Hints & Stack Bounds for `brepExactRatMod` (AAPCS64 Arm64)
+# Sharded Callee Stack Bounds for `brepExactRatMod` (AAPCS64 Arm64)
 
-Computes live register-allocation hints (`hints0..hints9`) and
-reverse-accumulated callee stack bounds (`ext0..ext9`) across all
-`10` slices of `brepExactRatMod` (`47` functions,
-`maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports.
+Computes reverse-accumulated callee stack bounds (`ext0..ext9`)
+across all `10` slices of `brepExactRatMod` (`47` functions,
+`maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports; hints are synthesized
+live via `(hints := live)` so zero `Hints` literals are serialized into `.olean.private`.
 -/
 
 set_option autoImplicit false
@@ -50,7 +50,6 @@ run_cmd do
     (mf.sig, h, TFlat.ext mf.body)
   let stage1 := tasks.map Task.get
   let mut acc : List (SigEntry × Nat) := []
-  let mut allHints : Array armIsa.Hints := #[]
   let mut allPairs : Array (SigEntry × Nat) := #[]
   let mut i := 0
   for (sig, h, ext) in stage1 do
@@ -60,24 +59,19 @@ run_cmd do
       if b > 2048 then
         throwError "Bounds (Arm64): bound {b} > 2048 at {sig.1}"
       acc := (sig, b) :: acc
-      allHints := allHints.push h
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
     #[(0, 8), (8, 9), (9, 10), (10, 20), (20, 24), (24, 25), (25, 31), (31, 43), (43, 46), (46, 47)]
-  let listHintsTy := Lean.toTypeExpr (List armIsa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes
   liftCoreM do
     let mut prevExtE := mkApp (Lean.mkConst ``List.nil [.zero]) extElemTy
     for idx in [:slices.size] do
       let (a, b) := slices[idx]!
-      let hs : List armIsa.Hints := (allHints.extract a b).toList
       let psRev : List (SigEntry × Nat) := (allPairs.extract a b).toList.reverse
-      let hNm := ns ++ Name.mkSimple s!"hints{idx}"
       let cNm := ns ++ Name.mkSimple s!"extChunk{idx}"
       let eNm := ns ++ Name.mkSimple s!"ext{idx}"
-      addCertDef hNm listHintsTy (Lean.toExpr hs) true
       addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
       addCertDef eNm tys.listExtTy prevExtE true
       prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
