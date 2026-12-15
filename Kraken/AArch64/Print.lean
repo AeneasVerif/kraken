@@ -210,7 +210,7 @@ def dataWordDirective : Nat → String
   | 1 => ".byte" | 2 => ".hword" | 4 => ".word" | 8 => ".xword"
   | n => s!".{n}byte"
 
-def directive : _root_.Directive → String
+def directive : Directive → String
   | .instr i => instr i
   | .label l => s!"{l}:"
   | .byteArray bs => ".byte " ++ ", ".intercalate (bs.toList.map toString)
@@ -218,9 +218,13 @@ def directive : _root_.Directive → String
 
 end Kraken.AArch64.Print
 
-instance : ToString Instr := ⟨Kraken.AArch64.Print.instr⟩
-instance : ToString Directive := ⟨Kraken.AArch64.Print.directive⟩
+namespace Kraken.AArch64
+
+instance : ToString Instr := ⟨Print.instr⟩
+instance : ToString Directive := ⟨Print.directive⟩
 
 /-- Print a program in AArch64 assembly syntax, one directive per line. -/
-def Kraken.AArch64.print (p : _root_.Program) : String :=
+def print (p : Program) : String :=
   "\n".intercalate (p.map Print.directive)
+
+end Kraken.AArch64

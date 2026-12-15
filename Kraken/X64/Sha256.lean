@@ -4,6 +4,8 @@ public import Kraken.X64.SIMD
 
 @[expose] public section
 
+namespace Kraken.X64
+
 namespace Sha256
 
 /-- The round mixing of the first working word. -/
@@ -76,3 +78,5 @@ def msg2 (sums w : BitVec 128) : BitVec 128 :=
   .ofBitVec32x4 (w16, w17, w18, w19)
 
 end Sha256
+
+end Kraken.X64

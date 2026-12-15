@@ -1106,8 +1106,8 @@ def sizedUnexpander : Unexpander
 def delabProgram : Delab := do
   if ← getPPOption getPPExplicit then failure
   match ← getExpr with
-  | mkApp3 (.const ``List.cons _) (.const ``_root_.Directive _) _ _
-  | mkApp3 (.const ``List.cons _) (mkApp2 (.const ``Kraken.Directive _) (.const ``_root_.Instr _) _) _ _ =>
+  | mkApp3 (.const ``List.cons _) (.const ``Directive _) _ _
+  | mkApp3 (.const ``List.cons _) (mkApp2 (.const ``Kraken.Directive _) (.const ``Instr _) _) _ _ =>
     let (dirs, tail?) ← delabDirectiveListSpine
     let prog ← `(x64_prog| $dirs:x64_directive*)
     let listing ← annotateTermInfo (← `(⸨prog| $prog:x64_prog⸩))

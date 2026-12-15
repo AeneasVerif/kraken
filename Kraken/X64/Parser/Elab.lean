@@ -1111,7 +1111,7 @@ def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx
   | `(x64_directive| .long $c:x64_const $[;]?) => word 4 c
   | `(x64_directive| .quad $c:x64_const $[;]?) => word 8 c
   | `(x64_directive| ❰ $t ❱ $[;]?) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
 
 /-- Elaborate an `x64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
@@ -1119,7 +1119,7 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_prog| $dirs:x64_directive*) =>
     let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    mkListLit (mkConst ``Directive) dirExprs.toList
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
@@ -1150,13 +1150,13 @@ def elabEmbedding (W : Type) [ToExpr W] (body : X64ElabM Expr) (expectedType? : 
 
 end
 
-private unsafe def parseMetaImpl (input : String) : MetaM _root_.Program := do
+private unsafe def parseMetaImpl (input : String) : MetaM Program := do
   let expr ← (elabX64 input).run'
-  evalExpr _root_.Program (mkConst ``_root_.Program) expr
+  evalExpr Program (mkConst ``Program) expr
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program` in `MetaM`. -/
 @[implemented_by parseMetaImpl]
-public protected opaque Meta.parse (input : String) : MetaM _root_.Program
+public protected opaque Meta.parse (input : String) : MetaM Program
 
 /--
   Parse a Kraken X64 `Program` from a `String`.
@@ -1166,14 +1166,14 @@ public protected opaque Meta.parse (input : String) : MetaM _root_.Program
      · Function is not called concurrently.
      · Kraken.X64.Parser.Elab is ABI compatible with the current Lean runtime
    · Those of `evalExpr`
-     · `(mkConst ``_root_.Program) : Expr` reflects to `_root_.Program : Type`.
+     · `(mkConst ``Program) : Expr` reflects to `Program : Type`.
 -/
-private unsafe def parseImpl (input : String) : IO _root_.Program := do
+private unsafe def parseImpl (input : String) : IO Program := do
   let env ← getEnvironmentForElabModule `Kraken.X64.Parser.Elab
   (Meta.parse input).run'.toIO' { fileName := "<input>", fileMap := default } { env }
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program`. -/
 @[implemented_by parseImpl]
-public opaque parse (input : String) : IO _root_.Program
+public opaque parse (input : String) : IO Program
 
 end Kraken.X64.Parser

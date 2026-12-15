@@ -6,8 +6,8 @@ meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
-public import Kraken.X64.BitVec
-meta import Kraken.X64.BitVec
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
@@ -17,22 +17,20 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.X64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-namespace BitVec
-def unsigned {w} (x : BitVec w) : Int := x.toNat
-def signed {w} (x : BitVec w) : Int := x.toInt
-end BitVec
 attribute [kstep]
   BitVec.extractLsb'
   BitVec.ofInt_add
   BitVec.ofInt_toInt
   BitVec.signed
   BitVec.truncate
-def BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
+def _root_.BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
   (BitVec.append (old.drop n) new).setWidth _
 
 namespace Reg
@@ -188,13 +186,13 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
 
 @[kstep]
-def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
+def _root_.BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
-def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
+def _root_.BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
 
-def Float32.toBitVec (f : Float32) : BitVec 32 :=
+def _root_.Float32.toBitVec (f : Float32) : BitVec 32 :=
   UInt32.toBitVec (Float32.toBits f)
 
 /-- An SSE single-precision operation on one lane: a NaN operand propagates (quieted, the first
@@ -1117,3 +1115,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x100 8 0x1337, regs := {rsp := 0x100} }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = 0x1337)).bind (fun s => .ok s.1.regs.rax)
+
+end Kraken.X64

@@ -4,6 +4,7 @@ import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 
 open Kraken (Labels)
+open Kraken.AArch64
 
 /-! `interp!` and `B_cond` resolve labels through the `Labels` instance. -/
 

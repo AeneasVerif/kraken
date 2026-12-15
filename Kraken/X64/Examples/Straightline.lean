@@ -7,7 +7,7 @@ import Kraken.X64.Parser
 import Std.Tactic.BVDecide
 
 open Kraken (WellFormedLayout)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 

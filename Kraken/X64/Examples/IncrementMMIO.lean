@@ -2,6 +2,8 @@ module
 
 import Kraken.X64.Semantics
 
+open Kraken.X64
+
 
 /-
 A dummy device that can be accessed via MMIO and can only

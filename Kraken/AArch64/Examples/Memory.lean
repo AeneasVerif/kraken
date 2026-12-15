@@ -7,7 +7,7 @@ import Kraken.SeparationTactics
 import Kraken.Tactics
 
 open Kraken (WellFormedLayout)
-open Kraken.AArch64.Parser
+open Kraken.AArch64 Kraken.AArch64.Parser
 
 public section
 
