@@ -29,7 +29,7 @@ Leaf test module (`0` ISA imports, `<= std3`, `0` `sorry`, `0` custom axioms) au
      `InductiveWp2Sound`/`InductiveWp3` (`nv_lk_ind_check_large_elim_sound`,
      `nv_lk_ind_wp_objvec_destroy`, `nv_lk_ind_init_k_target_sound`,
      `nv_lk_ind_state_destroy_nonzero_infos`, `nv_lk_ind_state_destroy_rollback`),
-   - all `3` formal Mode-V gate refutations (`TypeChecker/MutationTest`) and `Elf64Sound`
+   - all `10` formal Mode-V gate refutations (`TypeChecker/MutationTest`) and `Elf64Sound`
      embedding corollaries (`Accel/Hook/ElfEmit`),
 3. Architecture-isolation audit (`0` X64 / `Amd64` / `Arm64` / `AArch64` imports) and exact
    machine-checked module function-count summary.
@@ -55,6 +55,8 @@ open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp4
+open LeanQbe.T.Examples.LeanKernel.Env.InductiveNestedWp
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
@@ -68,6 +70,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
@@ -167,6 +170,35 @@ open LeanQbe.T.Examples.LeanKernel.SoundnessCert
 #assert_std3 nv_lk_ind_state_destroy_nonzero_infos
 #assert_std3 nv_lk_ind_state_destroy_rollback
 
+-- Wave 4b InductiveWp4 (204-fn) & InductiveNestedWp (212-fn) QbeUnit certificates
+#assert_std3 lkIndWp4CertMod_checkAcyclicTrie
+#assert_std3 lkIndWp4CertMod_fns_length
+#assert_std3 lkIndWp4CertMod_moduleOk
+#assert_std3 lkIndWp4CertUnit
+#assert_std3 lkIndWp4Cert
+#assert_std3 lkIndNestedWpCertMod_checkAcyclicTrie
+#assert_std3 lkIndNestedWpCertMod_fns_length
+#assert_std3 lkIndNestedWpCertMod_moduleOk
+#assert_std3 lkIndNestedWpCertUnit
+#assert_std3 lkIndNestedWpCert
+
+-- Wave 4d TCB hardening: gated whnf_accel soundness + ALL 10 formal mutation refutations
+#assert_std3 lk_cpp0_whnf_accel_sound
+#assert_std3 lk_cpp0_whnf_accel_sound_with_jitWpBackend
+#assert_std3 mutation_axioms_only_refuted_concrete
+#assert_std3 mutation_closed_no_std3_refuted_concrete
+#assert_std3 mutation_no_env_pin_refuted
+#assert_std3 mutation_wp_only_no_det_refuted
+#assert_std3 mutation_det_from_contra_ctx_refuted
+#assert_std3 mutation_wrong_program_proof_refuted
+#assert_std3 mutation_open_term_dispatch_refuted
+#assert_std3 mutation_whnf_core_delta_off_refuted
+#assert_std3 mutation_spoofed_std3_axiom_refuted
+#assert_std3 mutation_unpinned_quot_refuted
+#assert_std3 spoofed_propext_not_closedStd3
+#assert_std3 shadowed_defn_quot_not_closedStd3_and_not_pinned
+#assert_std3 envShadowedResIsOk_not_pinned
+
 /-! ## 2. Non-Vacuity & End-to-End Composition Checks -/
 
 /-- Positive + negative non-vacuity: `envPreludeFullStd3` is `WFStd3` (with `propext` +
@@ -228,16 +260,20 @@ private theorem test_zero_hadeq_modeV_cert.{u} (ns : LkAccelNames) (B : JitWpBac
      lkKernel_master_cert_bundle.{u}.modeV_topSpec_unbounded H ns B envOfU hwfU hfaithU⟩
 
 /-- Master bundle projection check covering `Core.FullCert`, `EngineWpState2`, `EngineWpCore2`,
-and `InductiveWp3`! -/
+`InductiveWp3`, `InductiveWp4`, and `InductiveNestedWp`! -/
 private theorem test_master_bundle_projections :
     lkCoreFullCertMod.fns.length = 246 ∧
     lkCoreFullCertMod.checkAcyclicTrie = true ∧
     lkTcStateFullCertMod.fns.length = 333 ∧
     lkTcCoreRecMod.fns.length = 54 ∧
     lkIndWpCertMod.fns.length = 199 ∧
+    lkIndWp4CertMod.fns.length = 204 ∧
+    lkIndNestedWpCertMod.fns.length = 212 ∧
     lkTcStateFullCertMod.checkAcyclicTrie = true ∧
     LinkRec.checkCyclic lkTcCoreRecMod = true ∧
-    lkIndWpCertMod.checkAcyclicTrie = true := by
+    lkIndWpCertMod.checkAcyclicTrie = true ∧
+    lkIndWp4CertMod.checkAcyclicTrie = true ∧
+    lkIndNestedWpCertMod.checkAcyclicTrie = true := by
   have hCoreLen : lkCoreCertMod.fns.length = 164 := by
     have h := lkIndCoreCertMod_fns_length
     simp only [lkIndCoreCertMod, lkIndCoreOwn_fns, List.length_append, List.length_cons,
@@ -251,9 +287,13 @@ private theorem test_master_bundle_projections :
    lkKernel_master_cert_bundle.{0}.tc_state_full_wpCert.fn_count,
    lkKernel_master_cert_bundle.{0}.tc_core_wpCert.rec_fns_count,
    lkKernel_master_cert_bundle.{0}.inductive_wp_cert.fnCount,
+   lkKernel_master_cert_bundle.{0}.inductive_wp4_cert.fnCount,
+   lkKernel_master_cert_bundle.{0}.inductive_nested_cert.fnCount,
    lkKernel_master_cert_bundle.{0}.tc_state_full_wpCert.acyclic,
    lkKernel_master_cert_bundle.{0}.tc_core_wpCert.cyclic_check,
-   lkKernel_master_cert_bundle.{0}.inductive_wp_cert.acyclic⟩
+   lkKernel_master_cert_bundle.{0}.inductive_wp_cert.acyclic,
+   lkKernel_master_cert_bundle.{0}.inductive_wp4_cert.acyclic,
+   lkKernel_master_cert_bundle.{0}.inductive_nested_cert.acyclic⟩
 
 /-- Concrete `Mem 64` non-vacuity bundle tying together `Core.FullCert`, `EngineWpState2`,
 `EngineWpCore2` (including non-zero fuel `whnf` and `unit_like`), and `InductiveWp3` (including
@@ -455,6 +495,8 @@ private theorem test_envModel_addQuot438_unbounded (H : OmegaInaccessible) :
   IO.println s!"  Env.AddDeclProofs (ModuleOk)      : {lkAddDeclChecksCertMod.fns.length} (+8)"
   IO.println s!"  Env.InductiveProofs (ModuleOk)    : {lkIndCoreCertMod.fns.length} fns"
   IO.println s!"  Env.InductiveWp3 (ModuleOk)       : {lkIndWpCertMod.fns.length} fns (+7 poly)"
+  IO.println s!"  Env.InductiveWp4 (ModuleOk)       : {lkIndWp4CertMod.fns.length} (+6 TC wpRoInd)"
+  IO.println s!"  Env.InductiveNestedWp (ModuleOk)  : {lkIndNestedWpCertMod.fns.length} fns"
   IO.println s!"  TypeChecker.LocalCtx (ModuleOk)   : {lkLocalCtxCertMod.fns.length} fns"
   IO.println s!"  TypeChecker.Cert (ModuleOk)       : {lkTcHelpersMod.fns.length} fns (+Mode-V)"
   IO.println s!"  TypeChecker.EngineCert (ModuleOk) : {lkTcStateCertMod.fns.length} fns"

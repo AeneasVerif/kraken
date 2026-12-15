@@ -55,7 +55,7 @@ private def roConstInfoTag : RoConstInfoVal → BitVec 32
   | .defnInfo _ _ _ _ _ => 1#32
   | .thmInfo _ => 2#32
   | .opaqueInfo _ => 3#32
-  | .quotInfo _ => 4#32
+  | .quotInfo _ _ => 4#32
   | .inductInfo _ _ _ _ _ _ _ _ _ => 5#32
   | .ctorInfo _ _ _ _ _ _ => 6#32
   | .recInfo _ _ _ _ _ _ _ _ _ => 7#32
@@ -78,7 +78,7 @@ private theorem roConstInfo_hdr {m_ro : Mem 64} {o : BitVec 64} {ci : RoConstInf
   | opaqueInfo _ =>
     rcases h with ⟨hdr, v, _, h0, he, ht, v0, ve, hc0, hcv, _⟩
     exact ⟨hdr, v, h0, he, ht, v0, ve, hc0, hcv⟩
-  | quotInfo _ =>
+  | quotInfo _ _ =>
     rcases h with ⟨hdr, v, _, h0, he, ht, v0, ve, hc0, hcv, _⟩
     exact ⟨hdr, v, h0, he, ht, v0, ve, hc0, hcv⟩
   | inductInfo _ _ _ _ _ _ _ _ _ =>
@@ -194,6 +194,17 @@ private theorem roConstInfo_ctor_unpack {m_ro : Mem 64} {o v : BitVec 64} {ci : 
   rw [roCell64_det hcv hcv']
   exact ⟨_, _, _, _, _, _, cvP, indP, cidxP, npP, nfP, rfl,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+
+private theorem roConstInfo_quot_unpack {m_ro : Mem 64} {o v : BitVec 64} {ci : RoConstInfoVal}
+    (h : RoConstInfo m_ro o ci) (hcv : RoCell64 m_ro (o + 8#64) v) (ht : roConstInfoTag ci = 4#32) :
+    ∃ (cv : RoConstVal) (qk : BitVec 8) (cvP : BitVec 64),
+      ci = .quotInfo cv qk ∧
+      RoCell64 m_ro (v + 8#64) cvP ∧ RoCell8 m_ro (v + 16#64) qk ∧
+      RoConstValRep m_ro cvP cv := by
+  cases ci <;> simp [roConstInfoTag] at ht
+  rcases h with ⟨_, v', cvP, _, _, _, _, _, _, hcv', h1, h2, h3⟩
+  rw [roCell64_det hcv hcv']
+  exact ⟨_, _, cvP, rfl, h1, h2, h3⟩
 
 private theorem roConstInfo_rec_unpack {m_ro : Mem 64} {o v : BitVec 64} {ci : RoConstInfoVal}
     (h : RoConstInfo m_ro o ci) (hcv : RoCell64 m_ro (o + 8#64) v) (ht : roConstInfoTag ci = 7#32) :
@@ -991,49 +1002,70 @@ theorem lk_ro_check_pin_entry_wp (Γ : Env)
                 (hFail0 ws1 m1 hws1L hm1) rfl fun hnfEq => ?_
               refine hQ 1#32 ws1 m1 hws1L (fun _ => ?_) (Or.inr rfl) hm1
               simp [roCheckPinEntryPure, hk3, hgu0, heu0, hcvEq, hindEq, hcidxEq, hnpEq, hnfEq]
-            · refine wp_cmp_eq_jnz (fun hk4 => ?_) (fun _ => hFail0 ws m rfl hm)
-              refine wp_cmp_ne_jnz (fun _ => hFail0 ws m rfl hm) (fun ht7 => ?_)
-              obtain ⟨gcv, gall, gnp, gni, gnmo, gnmi, grules, gk, gu,
-                gcvP, gallP, gnpP, gniP, gnmoP, gnmiP, grP, rfl, hgcv, hgall, hgnp, hgni,
-                hgnmo, hgnmi, hgr, hgk, hgu, hgcvR, hgallR, hgnpR, hgniR, hgnmoR, hgnmiR,
-                hgrR⟩ := roConstInfo_rec_unpack hgot hgcV ht7
-              obtain ⟨ecv, eall, enp, eni, enmo, enmi, erules, ek, eu,
-                ecvP, eallP, enpP, eniP, enmoP, enmiP, erP, rfl, hecv, heall, henp, heni,
-                henmo, henmi, her, hek, heu, hecvR, heallR, henpR, heniR, henmoR, henmiR,
-                herR⟩ := roConstInfo_rec_unpack hexp hecV (hteq.symm.trans ht7)
-              refine wp_check_u8_ne_imm hGet8 57#32 0#8 hgu hmR (hFail0 ws m rfl hm) rfl
-                fun hgu0 => ?_
-              refine wp_check_u8_ne_imm hGet8 57#32 0#8 heu hmR (hFail0 ws m rfl hm) rfl
-                fun heu0 => ?_
-              refine wp_check_u8_ne_pair hGet8 56#32 hgk hek hmR (hFail0 ws m rfl hm) rfl
-                fun hkEq => ?_
-              refine wp_call_ro_ctor_get hGet (by simpa using hgcv) hmR ?_
-              refine wp_call_ro_ctor_get hGet (by simpa using hecv) hmR ?_
-              refine wp_call_ro_check_cval hCval hgcvR hecvR hwl hwsL hcap hm ?_
-              intro r1 ws1 m1 hws1L hr1 hr101 hm1
-              refine wp_cmp_eq_jnz (fun _ => hFail0 ws1 m1 hws1L hm1) (fun hne1 => ?_)
-              have hcvEq : gcv = ecv :=
-                hr1 (by rcases hr101 with rfl | rfl; exact absurd rfl hne1; rfl)
-              have hm1R :
-                  (Eq m_ro ⋆ (worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R)) m1 := by
-                sep_ac hm1
-              refine wp_check_list_name_field hGet hListNm 1#32 hgall heall hgallR heallR hm1R
-                (hFail0 ws1 m1 hws1L hm1) rfl fun hallEq => ?_
-              refine wp_check_nat_field hGet hNatEq 2#32 hgnp henp hgnpR henpR hm1R
-                (hFail0 ws1 m1 hws1L hm1) rfl fun hnpEq => ?_
-              refine wp_check_nat_field hGet hNatEq 3#32 hgni heni hgniR heniR hm1R
-                (hFail0 ws1 m1 hws1L hm1) rfl fun hniEq => ?_
-              refine wp_check_nat_field hGet hNatEq 4#32 hgnmo henmo hgnmoR henmoR hm1R
-                (hFail0 ws1 m1 hws1L hm1) rfl fun hnmoEq => ?_
-              refine wp_check_nat_field hGet hNatEq 5#32 hgnmi henmi hgnmiR henmiR hm1R
-                (hFail0 ws1 m1 hws1L hm1) rfl fun hnmiEq => ?_
-              refine wp_call_ro_ctor_get hGet (roCell64_off hgr) hm1R ?_
-              refine wp_call_ro_ctor_get hGet (roCell64_off her) hm1R ?_
-              refine wp_call_ro_check_rec_rules hRecR hgrR herR hwl (by omega) hcap hm1 ?_
-              intro r3 ws2 m2 hws2L hr3 hr301 hm2
-              refine hQ r3 ws2 m2 (hws2L.trans hws1L) (fun h1 => ?_) hr301 hm2
-              simp [roCheckPinEntryPure, hk4, hgu0, heu0, hkEq, hcvEq, hallEq,
-                hnpEq, hniEq, hnmoEq, hnmiEq, hr3 h1]
+            · refine wp_cmp_eq_jnz (fun hk4 => ?_) (fun hkNe4 => ?_)
+              · refine wp_cmp_ne_jnz (fun _ => hFail0 ws m rfl hm) (fun ht7 => ?_)
+                obtain ⟨gcv, gall, gnp, gni, gnmo, gnmi, grules, gk, gu,
+                  gcvP, gallP, gnpP, gniP, gnmoP, gnmiP, grP, rfl, hgcv, hgall, hgnp, hgni,
+                  hgnmo, hgnmi, hgr, hgk, hgu, hgcvR, hgallR, hgnpR, hgniR, hgnmoR, hgnmiR,
+                  hgrR⟩ := roConstInfo_rec_unpack hgot hgcV ht7
+                obtain ⟨ecv, eall, enp, eni, enmo, enmi, erules, ek, eu,
+                  ecvP, eallP, enpP, eniP, enmoP, enmiP, erP, rfl, hecv, heall, henp, heni,
+                  henmo, henmi, her, hek, heu, hecvR, heallR, henpR, heniR, henmoR, henmiR,
+                  herR⟩ := roConstInfo_rec_unpack hexp hecV (hteq.symm.trans ht7)
+                refine wp_check_u8_ne_imm hGet8 57#32 0#8 hgu hmR (hFail0 ws m rfl hm) rfl
+                  fun hgu0 => ?_
+                refine wp_check_u8_ne_imm hGet8 57#32 0#8 heu hmR (hFail0 ws m rfl hm) rfl
+                  fun heu0 => ?_
+                refine wp_check_u8_ne_pair hGet8 56#32 hgk hek hmR (hFail0 ws m rfl hm) rfl
+                  fun hkEq => ?_
+                refine wp_call_ro_ctor_get hGet (by simpa using hgcv) hmR ?_
+                refine wp_call_ro_ctor_get hGet (by simpa using hecv) hmR ?_
+                refine wp_call_ro_check_cval hCval hgcvR hecvR hwl hwsL hcap hm ?_
+                intro r1 ws1 m1 hws1L hr1 hr101 hm1
+                refine wp_cmp_eq_jnz (fun _ => hFail0 ws1 m1 hws1L hm1) (fun hne1 => ?_)
+                have hcvEq : gcv = ecv :=
+                  hr1 (by rcases hr101 with rfl | rfl; exact absurd rfl hne1; rfl)
+                have hm1R :
+                    (Eq m_ro ⋆ (worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R)) m1 := by
+                  framecalc using hm1
+                refine wp_check_list_name_field hGet hListNm 1#32 hgall heall hgallR heallR hm1R
+                  (hFail0 ws1 m1 hws1L hm1) rfl fun hallEq => ?_
+                refine wp_check_nat_field hGet hNatEq 2#32 hgnp henp hgnpR henpR hm1R
+                  (hFail0 ws1 m1 hws1L hm1) rfl fun hnpEq => ?_
+                refine wp_check_nat_field hGet hNatEq 3#32 hgni heni hgniR heniR hm1R
+                  (hFail0 ws1 m1 hws1L hm1) rfl fun hniEq => ?_
+                refine wp_check_nat_field hGet hNatEq 4#32 hgnmo henmo hgnmoR henmoR hm1R
+                  (hFail0 ws1 m1 hws1L hm1) rfl fun hnmoEq => ?_
+                refine wp_check_nat_field hGet hNatEq 5#32 hgnmi henmi hgnmiR henmiR hm1R
+                  (hFail0 ws1 m1 hws1L hm1) rfl fun hnmiEq => ?_
+                refine wp_call_ro_ctor_get hGet (roCell64_off hgr) hm1R ?_
+                refine wp_call_ro_ctor_get hGet (roCell64_off her) hm1R ?_
+                refine wp_call_ro_check_rec_rules hRecR hgrR herR hwl (by omega) hcap hm1 ?_
+                intro r3 ws2 m2 hws2L hr3 hr301 hm2
+                refine hQ r3 ws2 m2 (hws2L.trans hws1L) (fun h1 => ?_) hr301 hm2
+                simp [roCheckPinEntryPure, hk4, hgu0, heu0, hkEq, hcvEq, hallEq,
+                  hnpEq, hniEq, hnmoEq, hnmiEq, hr3 h1]
+              · refine wp_cmp_eq_jnz (fun hk5 => ?_) (fun _ => hFail0 ws m rfl hm)
+                refine wp_cmp_ne_jnz (fun _ => hFail0 ws m rfl hm) (fun ht4 => ?_)
+                obtain ⟨gcv, gqk, gcvP, rfl, hgcv, hgqk, hgcvR⟩ :=
+                  roConstInfo_quot_unpack hgot hgcV ht4
+                obtain ⟨ecv, eqk, ecvP, rfl, hecv, heqk, hecvR⟩ :=
+                  roConstInfo_quot_unpack hexp hecV (hteq.symm.trans ht4)
+                refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off hgqk) hmR ?_
+                refine wp_call_ro_ctor_get_u8 hGet8 (roCell8_off heqk) hmR ?_
+                refine wp_cmp_ne_vv_jnz (fun _ => hFail0 ws m rfl hm) (fun hqkEq32 => ?_)
+                have hqkEq : gqk = eqk := by bv_omega
+                refine wp_cmp_ugt_jnz (fun _ => hFail0 ws m rfl hm) (fun hqkLe3 => ?_)
+                have hqkLe : gqk.toNat ≤ 3 := by
+                  dsimp only at hqkLe3
+                  bv_omega
+                refine wp_call_ro_ctor_get hGet (by simpa using hgcv) hmR ?_
+                refine wp_call_ro_ctor_get hGet (by simpa using hecv) hmR ?_
+                refine wp_call_ro_check_cval hCval hgcvR hecvR hwl hwsL hcap hm ?_
+                intro r1 ws1 m1 hws1L hr1 hr101 hm1
+                refine hQ r1 ws1 m1 hws1L (fun h1 => ?_) hr101 hm1
+                simp [roCheckPinEntryPure, hk5, hqkEq, hr1 h1]
+                exact hqkEq ▸ hqkLe
 
 /-! ## 4. `lk_ro_verify_env_pinned` -/
 
@@ -1065,123 +1097,126 @@ theorem lk_ro_verify_env_pinned_wp (Γ : Env)
     fsteps_nogrp
     · tactic => exact hFail0 ws m rfl hm
     · tactic => exact hFail0 ws m rfl hm
+    · tactic => exact hFail0 ws m rfl hm
     · ftactic =>
         have hcap64 : 64 ≤ capPairs.toNat := by
           have : (64 : BitVec 64).toNat = 64 := rfl
           omega
-        refine wp_join_group (fun () mJ => mJ = m) (fun _ () mJ hmJ => ?_) (fun _ hJ0 => ?_)
-        · subst mJ
+        have hpinsPos : 0 < pins.length := by
+          have hnz : numPins ≠ 0#64 := by assumption
+          have hto : numPins.toNat ≠ 0 := fun h => hnz (BitVec.eq_of_toNat_eq h)
+          omega
+        let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
+          i.toNat ≤ pins.length ∧
+          ∃ ws' : List (BitVec 64),
+            ws'.length = ws.length ∧
+            (Eq m_ro ⋆ worklistMem wlPtr pairsPtr capPairs maxSteps ws' ⋆ R) m' ∧
+            ∀ k (hk : k < pins.length), k < i.toNat →
+              let p := pins[k]'hk
+              match roEnvFindPure em p.name with
+              | none => False
+              | some got => roCheckPinEntryPure got p.expected p.kind = true
+        refine wp_loop_inv Inv (fun (i, ()) _ => pins.length - i.toNat)
+          (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
+        · exact hJ (0#64, ()) m
+            ⟨Nat.zero_le _, ws, rfl, hm, fun _ _ hk => absurd hk (by simp)⟩
+        rcases hInv with ⟨hiLe, ws', hws'L, hm', hpreOk⟩
+        clear hm hmU
+        by_cases hiGe : pins.length ≤ i.toNat
+        · have hultI : i.ult numPins = false := by
+            unfold BitVec.ult; rw [← hpinsL]; simp; omega
+          have hneEmpty : (!pins.isEmpty) = true := by
+            cases pins with
+            | nil => simp at hpinsPos
+            | cons _ _ => rfl
+          have hallPin : roVerifyEnvPinnedPure em pins = true := by
+            unfold roVerifyEnvPinnedPure
+            rw [hneEmpty, Bool.true_and]
+            apply list_all_of_forall_getElem; intro k hk
+            have h := hpreOk k hk (by omega)
+            dsimp only at h
+            cases hf : roEnvFindPure em pins[k].name with
+            | none => rw [hf] at h; exact False.elim h
+            | some got => rw [hf] at h; exact h
           sym =>
-            fsteps_nogrp
-            ftactic =>
-              let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
-                i.toNat ≤ pins.length ∧
-                ∃ ws' : List (BitVec 64),
-                  ws'.length = ws.length ∧
-                  (Eq m_ro ⋆ worklistMem wlPtr pairsPtr capPairs maxSteps ws' ⋆ R) m' ∧
-                  ∀ k (hk : k < pins.length), k < i.toNat →
-                    let p := pins[k]'hk
-                    match roEnvFindPure em p.name with
-                    | none => False
-                    | some got => roCheckPinEntryPure got p.expected p.kind = true
-              refine wp_loop_inv Inv (fun (i, ()) _ => pins.length - i.toNat)
-                (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
-              · exact hJ (0#64, ()) m
-                  ⟨Nat.zero_le _, ws, rfl, hm, fun _ _ hk => absurd hk (by simp)⟩
-              rcases hInv with ⟨hiLe, ws', hws'L, hm', hpreOk⟩
-              clear hm hmU
-              by_cases hiGe : pins.length ≤ i.toNat
-              · have hultI : i.ult numPins = false := by
-                  unfold BitVec.ult; rw [← hpinsL]; simp; omega
-                have hallPin : roVerifyEnvPinnedPure em pins = true := by
-                  unfold roVerifyEnvPinnedPure; apply list_all_of_forall_getElem; intro k hk
-                  have h := hpreOk k hk (by omega)
-                  dsimp only at h
-                  cases hf : roEnvFindPure em pins[k].name with
-                  | none => rw [hf] at h; exact False.elim h
-                  | some got => rw [hf] at h; exact h
+            fsteps
+            tactic =>
+              exact hQ 1#32 ws' m' hws'L (fun _ => hallPin) (Or.inr rfl) hm'
+        have hiLt : i.toNat < pins.length := by omega
+        have hultI : i.ult numPins = true := by
+          unfold BitVec.ult; rw [← hpinsL]; simpa using hiLt
+        rcases hpins with ⟨hpFit, hpAt⟩
+        obtain ⟨nmPtr, expPtr, hcNm, hcExp, hcKind, hnmRo, hnmD, hexpRo⟩ :=
+          hpAt i.toNat hiLt
+        have hmul32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_mul, show (32#64 : BitVec 64).toNat = 32 from rfl,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hcNm' : RoCell64 m_ro (pinsPtr + i * 32#64) nmPtr := by
+          rw [hmul32]; exact hcNm
+        have hcExp' : RoCell64 m_ro (pinsPtr + i * 32#64 + 8#64) expPtr := by
+          rw [hmul32]; exact hcExp
+        have hcKind' :
+            RoCell32 m_ro (pinsPtr + i * 32#64 + 16#64) (pins[i.toNat]'hiLt).kind := by
+          rw [hmul32]; exact hcKind
+        have hm'U : (Eq m_ro ⋆ (cell64 wlPtr pairsPtr ⋆ cell64 (wlPtr + 8#64) capPairs ⋆
+            cell64 (wlPtr + 16#64) maxSteps ⋆ array64 pairsPtr ws' ⋆ R)) m' := by
+          unfold worklistMem at hm'; framecalc using hm'
+        sym =>
+          fsteps_nogrp
+          ftactic => refine wp_load_ro64 hcNm' hm'U ?_
+          fsteps_nogrp
+          ftactic =>
+            unfold worklistMem at hm'
+            have hsplit : array64 pairsPtr ws' =
+                (array64 pairsPtr (ws'.take 64) ⋆
+                  array64 (pairsPtr + BitVec.ofNat 64 (8 * 64)) (ws'.drop 64)) :=
+              array64_split_at (by omega)
+            rw [hsplit] at hm'
+            apply wp_call_of_spec; apply hEnvFind
+            refine ⟨m_ro, em, (pins[i.toNat]'hiLt).name, ws'.take 64,
+              (array64 (pairsPtr + BitVec.ofNat 64 (8 * 64)) (ws'.drop 64) ⋆
+                cell64 wlPtr pairsPtr ⋆ cell64 (wlPtr + 8#64) capPairs ⋆
+                cell64 (wlPtr + 16#64) maxSteps ⋆ R),
+              henv, hnmRo, hnmD, by rw [List.length_take_of_le (by omega)]; rfl,
+              by rw [List.length_take_of_le (by omega)]; decide, by framecalc using hm', ?_⟩
+            intro gotCi pathWs1 m1 hp1L hgotFind hm1
+            let ws1 := pathWs1 ++ ws'.drop 64
+            have hws1L : ws1.length = ws.length := by
+              simp [ws1, hp1L]; omega
+            have hm1W :
+                (Eq m_ro ⋆ worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R) m1 := by
+              unfold worklistMem
+              rw [array64_append, hp1L, List.length_take_of_le (by omega)]; framecalc using hm1
+            by_cases hgot0 : gotCi = 0#64
+            · subst hgot0; sym => fsteps; tactic => exact hFail0 ws1 m1 hws1L hm1W
+            obtain ⟨gotVal, hfindEq, hgotCiRo⟩ := hgotFind hgot0
+            have hm1R :
+                (Eq m_ro ⋆ (worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R)) m1 := by
+              framecalc using hm1W
+            sym =>
+              fsteps_nogrp
+              ftactic => refine wp_load_ro64 hcExp' hm1R ?_
+              fsteps_nogrp
+              ftactic => refine wp_load_ro32 hcKind' hm1R ?_
+              fsteps_nogrp
+              ftactic =>
+                apply wp_call_of_spec; apply hCheckPin
+                refine ⟨m_ro, gotVal, (pins[i.toNat]'hiLt).expected,
+                  pairsPtr, capPairs, maxSteps,
+                  ws1, R, hgotCiRo, hexpRo, hwl, by omega, hcap16, hm1W, ?_⟩
+                intro r ws2 m2 hws2L hr hr01 hm2; rcases hr01 with rfl | rfl
+                · sym => fsteps; tactic => exact hFail0 ws2 m2 (hws2L.trans hws1L) hm2
+                have hpinOk := hr rfl
+                have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
                 sym =>
-                  fsteps
-                  tactic =>
-                    exact hQ 1#32 ws' m' hws'L (fun _ => hallPin) (Or.inr rfl) hm'
-              have hiLt : i.toNat < pins.length := by omega
-              have hultI : i.ult numPins = true := by
-                unfold BitVec.ult; rw [← hpinsL]; simpa using hiLt
-              rcases hpins with ⟨hpFit, hpAt⟩
-              obtain ⟨nmPtr, expPtr, hcNm, hcExp, hcKind, hnmRo, hnmD, hexpRo⟩ :=
-                hpAt i.toNat hiLt
-              have hmul32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, show (32#64 : BitVec 64).toNat = 32 from rfl,
-                  BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-              have hcNm' : RoCell64 m_ro (pinsPtr + i * 32#64) nmPtr := by
-                rw [hmul32]; exact hcNm
-              have hcExp' : RoCell64 m_ro (pinsPtr + i * 32#64 + 8#64) expPtr := by
-                rw [hmul32]; exact hcExp
-              have hcKind' :
-                  RoCell32 m_ro (pinsPtr + i * 32#64 + 16#64) (pins[i.toNat]'hiLt).kind := by
-                rw [hmul32]; exact hcKind
-              have hm'U : (Eq m_ro ⋆ (cell64 wlPtr pairsPtr ⋆ cell64 (wlPtr + 8#64) capPairs ⋆
-                  cell64 (wlPtr + 16#64) maxSteps ⋆ array64 pairsPtr ws' ⋆ R)) m' := by
-                unfold worklistMem at hm'; sep_ac hm'
-              sym =>
-                fsteps_nogrp
-                ftactic => refine wp_load_ro64 hcNm' hm'U ?_
-                fsteps_nogrp
-                ftactic =>
-                  unfold worklistMem at hm'
-                  have hsplit : array64 pairsPtr ws' =
-                      (array64 pairsPtr (ws'.take 64) ⋆
-                        array64 (pairsPtr + BitVec.ofNat 64 (8 * 64)) (ws'.drop 64)) :=
-                    array64_split_at (by omega)
-                  rw [hsplit] at hm'
-                  apply wp_call_of_spec; apply hEnvFind
-                  refine ⟨m_ro, em, (pins[i.toNat]'hiLt).name, ws'.take 64,
-                    (array64 (pairsPtr + BitVec.ofNat 64 (8 * 64)) (ws'.drop 64) ⋆
-                      cell64 wlPtr pairsPtr ⋆ cell64 (wlPtr + 8#64) capPairs ⋆
-                      cell64 (wlPtr + 16#64) maxSteps ⋆ R),
-                    henv, hnmRo, hnmD, by rw [List.length_take_of_le (by omega)]; rfl,
-                    by rw [List.length_take_of_le (by omega)]; decide, by sep_ac hm', ?_⟩
-                  intro gotCi pathWs1 m1 hp1L hgotFind hm1
-                  let ws1 := pathWs1 ++ ws'.drop 64
-                  have hws1L : ws1.length = ws.length := by
-                    simp [ws1, hp1L]; omega
-                  have hm1W :
-                      (Eq m_ro ⋆ worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R) m1 := by
-                    unfold worklistMem
-                    rw [array64_append, hp1L, List.length_take_of_le (by omega)]; sep_ac hm1
-                  by_cases hgot0 : gotCi = 0#64
-                  · subst hgot0; sym => fsteps; tactic => exact hFail0 ws1 m1 hws1L hm1W
-                  obtain ⟨gotVal, hfindEq, hgotCiRo⟩ := hgotFind hgot0
-                  have hm1R :
-                      (Eq m_ro ⋆ (worklistMem wlPtr pairsPtr capPairs maxSteps ws1 ⋆ R)) m1 := by
-                    sep_ac hm1W
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => refine wp_load_ro64 hcExp' hm1R ?_
-                    fsteps_nogrp
-                    ftactic => refine wp_load_ro32 hcKind' hm1R ?_
-                    fsteps_nogrp
-                    ftactic =>
-                      apply wp_call_of_spec; apply hCheckPin
-                      refine ⟨m_ro, gotVal, (pins[i.toNat]'hiLt).expected,
-                        pairsPtr, capPairs, maxSteps,
-                        ws1, R, hgotCiRo, hexpRo, hwl, by omega, hcap16, hm1W, ?_⟩
-                      intro r ws2 m2 hws2L hr hr01 hm2; rcases hr01 with rfl | rfl
-                      · sym => fsteps; tactic => exact hFail0 ws2 m2 (hws2L.trans hws1L) hm2
-                      have hpinOk := hr rfl
-                      have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                      sym =>
-                        fsteps_nogrp
-                        · tactic => bv_omega
-                        · tactic =>
-                            refine ⟨by omega, ws2, hws2L.trans hws1L, hm2, fun k hk hkiLt => ?_⟩
-                            by_cases hki : k = i.toNat
-                            · subst k; dsimp only; rw [hfindEq]; exact hpinOk
-                            · exact hpreOk k hk (by omega)
-        · refine wp_cmp_ugt_jnz (fun hpos => ?_) (fun _ => hJ0 () m rfl)
-          exact wp_cmp_eq_jnz (fun hp0 => absurd hp0 (hpinsPtrNe (by omega)))
-            (fun _ => hJ0 () m rfl)
+                  fsteps_nogrp
+                  · tactic => bv_omega
+                  · tactic =>
+                      refine ⟨by omega, ws2, hws2L.trans hws1L, hm2, fun k hk hkiLt => ?_⟩
+                      by_cases hki : k = i.toNat
+                      · subst k; dsimp only; rw [hfindEq]; exact hpinOk
+                      · exact hpreOk k hk (by omega)
 
 end
 

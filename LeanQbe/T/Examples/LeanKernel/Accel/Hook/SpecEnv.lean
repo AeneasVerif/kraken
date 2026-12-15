@@ -144,7 +144,7 @@ inductive RoConstInfoVal where
       (safety : BitVec 8) (all : List RoNameVal)
   | thmInfo (cval : RoConstVal)
   | opaqueInfo (cval : RoConstVal)
-  | quotInfo (cval : RoConstVal)
+  | quotInfo (cval : RoConstVal) (kind : BitVec 8 := 0#8)
   | inductInfo (cval : RoConstVal) (numParams numIndices numNested : Nat)
       (all ctors : List RoNameVal) (isRec isUnsafe flags5 : BitVec 8)
   | ctorInfo (cval : RoConstVal) (induct : RoNameVal) (cidx numParams numFields : Nat)
@@ -182,7 +182,9 @@ def roEnvFindPure (env : RoEnvModel) (nm : RoNameVal) : Option RoConstInfoVal :=
     | .missing => none
     | .unforcedThunk => none
 
-/-- Exact `EnvPinned` entry predicate matching `lk_ro_check_pin_entry` (`pin_kind ∈ 0..4`). -/
+/-- Exact `EnvPinned` entry predicate matching `lk_ro_check_pin_entry` (`pin_kind ∈ 0..5`,
+including `LK_PIN_KIND_QUOT = 5` verifying `.quotInfo` tag, `QuotVal.kind ≤ 3`, and exact
+`ConstantVal`). -/
 def roCheckPinEntryPure (got exp : RoConstInfoVal) (kind : BitVec 32) : Bool :=
   if kind == 0#32 then
     match got, exp with
@@ -215,11 +217,18 @@ def roCheckPinEntryPure (got exp : RoConstInfoVal) (kind : BitVec 32) : Bool :=
       gcv == ecv && gall == eall && gp == ep && gi == ei &&
       gm == em && gmin == emin && gr == er && gk == ek
     | _, _ => false
+  else if kind == 5#32 then
+    match got, exp with
+    | .quotInfo gcv gqk, .quotInfo ecv eqk =>
+      gcv == ecv && gqk == eqk && gqk.toNat ≤ 3
+    | _, _ => false
   else
     false
 
-/-- Exact whole-table `EnvPinned` check matching `lk_ro_verify_env_pinned`. -/
+/-- Exact whole-table `EnvPinned` check matching `lk_ro_verify_env_pinned` (fail-closed on
+empty `pins = []`!). -/
 def roVerifyEnvPinnedPure (env : RoEnvModel) (pins : List RoPinSpec) : Bool :=
+  !pins.isEmpty &&
   pins.all fun p =>
     match roEnvFindPure env p.name with
     | none => false
@@ -471,12 +480,13 @@ def RoConstInfo (m_ro : Mem 64) (o : BitVec 64) : RoConstInfoVal → Prop
       v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 ∧
       RoCell64 m_ro o hdr ∧ RoCell64 m_ro (o + 8#64) v ∧
       RoCell64 m_ro (v + 8#64) cvP ∧ RoConstValRep m_ro cvP cv
-  | .quotInfo cv =>
+  | .quotInfo cv qk =>
     ∃ (hdr v cvP : BitVec 64),
       o ≠ 0#64 ∧ (o &&& 1#64) = 0#64 ∧ hdrTag hdr = 4#32 ∧
       v ≠ 0#64 ∧ (v &&& 1#64) = 0#64 ∧
       RoCell64 m_ro o hdr ∧ RoCell64 m_ro (o + 8#64) v ∧
-      RoCell64 m_ro (v + 8#64) cvP ∧ RoConstValRep m_ro cvP cv
+      RoCell64 m_ro (v + 8#64) cvP ∧ RoCell8 m_ro (v + 16#64) qk ∧
+      RoConstValRep m_ro cvP cv
   | .inductInfo cv np ni nn all ct isRec isU fl =>
     ∃ (hdr v cvP npP niP allP ctP nnP : BitVec 64),
       o ≠ 0#64 ∧ (o &&& 1#64) = 0#64 ∧ hdrTag hdr = 5#32 ∧

@@ -911,6 +911,20 @@ u32 lk_ro_check_pin_entry(u64 got_ci, u64 exp_ci, u32 pin_kind, LkHookWorklist *
     }
     return lk_ro_check_rec_rules(lk_ro_ctor_get(gv, 6u), lk_ro_ctor_get(ev, 6u), wl);
   }
+  if (pin_kind == LK_PIN_KIND_QUOT) {
+    if (gt != LK_CINFO_QUOT) {
+      return 0u;
+    }
+    u32 gqk = lk_ro_ctor_get_u8(gv, LK_QUOTVAL_KIND_OFF);
+    u32 eqk = lk_ro_ctor_get_u8(ev, LK_QUOTVAL_KIND_OFF);
+    if (gqk != eqk) {
+      return 0u;
+    }
+    if (gqk > 3u) {
+      return 0u;
+    }
+    return lk_ro_check_cval(lk_ro_ctor_get(gv, 0u), lk_ro_ctor_get(ev, 0u), wl);
+  }
   return 0u;
 }
 
@@ -921,7 +935,10 @@ u32 lk_ro_verify_env_pinned(u64 env, LkPinEntry *pins, u64 num_pins, LkHookWorkl
   if (wl->cap_pairs < 64ULL) {
     return 0u;
   }
-  if (num_pins > 0ULL && (u64)pins == 0ULL) {
+  if (num_pins == 0ULL) {
+    return 0u;
+  }
+  if ((u64)pins == 0ULL) {
     return 0u;
   }
   u64 i = 0ULL;

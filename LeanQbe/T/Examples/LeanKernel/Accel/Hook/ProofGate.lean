@@ -76,7 +76,9 @@ c0_header! "lk_proof_gate.h" "
 #define LK_HOOK_ERR_PROOF_GATE    8u
 
 /* QuotVal.kind scalar byte offset from m_objs (1 obj field = toConstantVal) */
+#ifndef LK_QUOTVAL_KIND_OFF
 #define LK_QUOTVAL_KIND_OFF       8u
+#endif
 #define LK_QUOT_KIND_TYPE         0u
 #define LK_QUOT_KIND_CTOR         1u
 #define LK_QUOT_KIND_LIFT         2u
@@ -263,11 +265,12 @@ u32 lk_ro_name_is_std_quot(u64 nm_o) {
 }
 
 /* Fail-closed ConstantInfo safety check (tags 0..7):
+ * - quotInfo (4): cval.name in {Quot, Quot.mk, Quot.lift, Quot.ind} matching QuotVal.kind (0..3)
+ * - ALL non-quotInfo tags: MUST NOT shadow {Quot, Quot.mk, Quot.lift, Quot.ind} (TCB-P0-1)!
  * - axInfo (0): isUnsafe == 0 && lk_ro_name_is_std3_axiom(cval.name) == 1
  * - defnInfo (1): safety == LK_DEF_SAFETY_SAFE (1; rejects unsafe=0 and partial=2)
  * - thmInfo (2): safe (type + value traversed by caller)
  * - opaqueInfo (3): fail-closed reject (0)
- * - quotInfo (4): cval.name in {Quot, Quot.mk, Quot.lift, Quot.ind} matching QuotVal.kind (0..3)
  * - inductInfo (5) / ctorInfo (6) / recInfo (7): isUnsafe == 0 */
 u32 lk_ro_cinfo_is_safe_decl(u64 ci_o) {
   if (lk_ro_is_ptr(ci_o) == 0u) {
@@ -285,11 +288,26 @@ u32 lk_ro_cinfo_is_safe_decl(u64 ci_o) {
   if (lk_ro_is_ptr(cval) == 0u) {
     return 0u;
   }
+  u64 nm_o = lk_ro_ctor_get(cval, 0u);
+  u32 qtag = lk_ro_std_quot_tag(nm_o);
+  if (tag == LK_CINFO_QUOT) {
+    u32 qkind = lk_ro_ctor_get_u8(v, LK_QUOTVAL_KIND_OFF);
+    if (qtag == 0u) {
+      return 0u;
+    }
+    if (qtag != qkind + 1u) {
+      return 0u;
+    }
+    return 1u;
+  }
+  if (qtag != 0u) {
+    return 0u;
+  }
   if (tag == LK_CINFO_AXIOM) {
     if (lk_ro_ctor_get_u8(v, LK_AXIOM_IS_UNSAFE_OFF) != 0u) {
       return 0u;
     }
-    return lk_ro_name_is_std3_axiom(lk_ro_ctor_get(cval, 0u));
+    return lk_ro_name_is_std3_axiom(nm_o);
   }
   if (tag == LK_CINFO_DEFN) {
     if (lk_ro_ctor_get_u8(v, LK_DEFN_SAFETY_OFF) == LK_DEF_SAFETY_SAFE) {
@@ -302,17 +320,6 @@ u32 lk_ro_cinfo_is_safe_decl(u64 ci_o) {
   }
   if (tag == LK_CINFO_OPAQUE) {
     return 0u;
-  }
-  if (tag == LK_CINFO_QUOT) {
-    u32 qkind = lk_ro_ctor_get_u8(v, LK_QUOTVAL_KIND_OFF);
-    u32 qtag = lk_ro_std_quot_tag(lk_ro_ctor_get(cval, 0u));
-    if (qtag == 0u) {
-      return 0u;
-    }
-    if (qtag != qkind + 1u) {
-      return 0u;
-    }
-    return 1u;
   }
   if (tag == LK_CINFO_INDUCT) {
     if (lk_ro_ctor_get_u8(v, LK_INDUCT_IS_UNSAFE_OFF) == 0u) {
@@ -527,9 +534,14 @@ u32 lk_ro_push_cinfo_exprs(u64 ci_o, u64 *stk, u64 cap, u64 *sp_out) {
   return 1u;
 }
 
-/* Drain `sc->expr_stk[0..sc->expr_sp-1]`, verifying every popped node is a non-fvar/non-mvar
- * `Expr` with `(lk_ro_expr_data(e) & data_mask) == 0ULL` and enqueuing all referenced constant
- * names (`Expr.const.declName` and `Expr.proj.typeName`) into `sc->vis_buf`.
+/* Drain `sc->expr_stk[0..sc->expr_sp-1]`, structurally verifying every popped node:
+ * - tracks binder depth (`depth` + tagged pop marker `1ULL` on `expr_stk`) so loose `bvar`s are
+ *   rejected even with forged `Expr.Data = 0` (TCB-P0-2 / P1-1),
+ * - structurally walks `Level`s in `Sort` and `Const` (using `sc->wl.pairs`), rejecting
+ *   `Level.mvar` unconditionally (and `Level.param` when bit 43 of `data_mask` is set) without
+ *   trusting cached `Level.Data = 0`,
+ * - rejects `fvar`/`mvar` and dirty `Expr.Data` flags, and enqueues all referenced constant
+ *   names (`Expr.const.declName` and `Expr.proj.typeName`) into `sc->vis_buf`.
  * Signals success via `sc->expr_sp == 0ULL` (failure via `1ULL`) and returns updated `steps`. */
 u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
   u64 *stk = sc->expr_stk;
@@ -538,7 +550,16 @@ u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
   u64 *vis = sc->vis_buf;
   u64 vis_cap = sc->vis_cap;
   u64 max_steps = sc->max_steps;
+  u64 *lvl_stk = sc->wl.pairs;
+  u64 lvl_cap = sc->wl.cap_pairs;
+  u64 depth = 0ULL;
   sc->expr_sp = 1ULL;
+  if ((u64)lvl_stk == 0ULL) {
+    return steps;
+  }
+  if (lvl_cap == 0ULL) {
+    return steps;
+  }
   while (sp > 0ULL) {
     if (steps >= max_steps) {
       return steps;
@@ -546,6 +567,13 @@ u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
     steps = steps + 1ULL;
     sp = sp - 1ULL;
     u64 e = stk[sp];
+    if (e == 1ULL) {
+      if (depth == 0ULL) {
+        return steps;
+      }
+      depth = depth - 1ULL;
+      continue;
+    }
     if (lk_ro_is_ptr(e) == 0u) {
       return steps;
     }
@@ -557,9 +585,13 @@ u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
       return steps;
     }
     if (tag == LK_H_EXPR_BVAR) {
-      continue;
-    }
-    if (tag == LK_H_EXPR_SORT) {
+      u64 idx_o = lk_ro_ctor_get(e, 0u);
+      if ((idx_o & 1ULL) == 0ULL) {
+        return steps;
+      }
+      if ((idx_o >> 1ULL) >= depth) {
+        return steps;
+      }
       continue;
     }
     if (tag == LK_H_EXPR_LIT) {
@@ -571,8 +603,84 @@ u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
     if (tag == LK_H_EXPR_MVAR) {
       return steps;
     }
-    if (tag == LK_H_EXPR_CONST) {
-      if (lk_ro_vis_enqueue(vis, vis_cap, &sc->vis_len, lk_ro_ctor_get(e, 0u)) == 0u) {
+    if (tag == LK_H_EXPR_SORT || tag == LK_H_EXPR_CONST) {
+      u64 lsp = 0ULL;
+      if (tag == LK_H_EXPR_SORT) {
+        lvl_stk[0ULL] = lk_ro_ctor_get(e, 0u);
+        lsp = 1ULL;
+      } else {
+        if (lk_ro_vis_enqueue(vis, vis_cap, &sc->vis_len, lk_ro_ctor_get(e, 0u)) == 0u) {
+          return steps;
+        }
+        u64 us = lk_ro_ctor_get(e, 1u);
+        while (us != LK_H_LIST_NIL) {
+          if (steps >= max_steps) {
+            return steps;
+          }
+          steps = steps + 1ULL;
+          if (lk_ro_is_ptr(us) == 0u) {
+            return steps;
+          }
+          if (lk_ro_obj_tag(us) != LK_H_LIST_CONS) {
+            return steps;
+          }
+          if (lsp >= lvl_cap) {
+            return steps;
+          }
+          lvl_stk[lsp] = lk_ro_ctor_get(us, 0u);
+          lsp = lsp + 1ULL;
+          us = lk_ro_ctor_get(us, 1u);
+        }
+      }
+      while (lsp > 0ULL) {
+        if (steps >= max_steps) {
+          return steps;
+        }
+        steps = steps + 1ULL;
+        lsp = lsp - 1ULL;
+        u64 lv = lvl_stk[lsp];
+        if (lv == 1ULL) {
+          continue;
+        }
+        if (lk_ro_is_ptr(lv) == 0u) {
+          return steps;
+        }
+        u32 lt = lk_ro_obj_tag(lv);
+        if (lt == LK_H_LVL_ZERO) {
+          continue;
+        }
+        if (lt == LK_H_LVL_PARAM) {
+          if ((data_mask & 0x0000080000000000ULL) != 0ULL) {
+            return steps;
+          }
+          continue;
+        }
+        if (lt == LK_H_LVL_SUCC) {
+          if (lsp >= lvl_cap) {
+            return steps;
+          }
+          lvl_stk[lsp] = lk_ro_ctor_get(lv, 0u);
+          lsp = lsp + 1ULL;
+          continue;
+        }
+        if (lt == LK_H_LVL_MAX) {
+          if (lvl_cap - lsp < 2ULL) {
+            return steps;
+          }
+          lvl_stk[lsp] = lk_ro_ctor_get(lv, 0u);
+          lvl_stk[lsp + 1ULL] = lk_ro_ctor_get(lv, 1u);
+          lsp = lsp + 2ULL;
+          continue;
+        }
+        if (lt == LK_H_LVL_IMAX) {
+          if (lvl_cap - lsp < 2ULL) {
+            return steps;
+          }
+          lvl_stk[lsp] = lk_ro_ctor_get(lv, 0u);
+          lvl_stk[lsp + 1ULL] = lk_ro_ctor_get(lv, 1u);
+          lsp = lsp + 2ULL;
+          continue;
+        }
         return steps;
       }
       continue;
@@ -587,31 +695,46 @@ u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps) {
       continue;
     }
     if (tag == LK_H_EXPR_LAM) {
-      if (expr_cap - sp < 2ULL) {
-        return steps;
-      }
-      stk[sp] = lk_ro_ctor_get(e, 1u);
-      stk[sp + 1ULL] = lk_ro_ctor_get(e, 2u);
-      sp = sp + 2ULL;
-      continue;
-    }
-    if (tag == LK_H_EXPR_FORALLE) {
-      if (expr_cap - sp < 2ULL) {
-        return steps;
-      }
-      stk[sp] = lk_ro_ctor_get(e, 1u);
-      stk[sp + 1ULL] = lk_ro_ctor_get(e, 2u);
-      sp = sp + 2ULL;
-      continue;
-    }
-    if (tag == LK_H_EXPR_LETE) {
       if (expr_cap - sp < 3ULL) {
         return steps;
       }
+      if (depth == 0xFFFFFFFFFFFFFFFFULL) {
+        return steps;
+      }
+      stk[sp] = lk_ro_ctor_get(e, 1u);
+      stk[sp + 1ULL] = 1ULL;
+      stk[sp + 2ULL] = lk_ro_ctor_get(e, 2u);
+      sp = sp + 3ULL;
+      depth = depth + 1ULL;
+      continue;
+    }
+    if (tag == LK_H_EXPR_FORALLE) {
+      if (expr_cap - sp < 3ULL) {
+        return steps;
+      }
+      if (depth == 0xFFFFFFFFFFFFFFFFULL) {
+        return steps;
+      }
+      stk[sp] = lk_ro_ctor_get(e, 1u);
+      stk[sp + 1ULL] = 1ULL;
+      stk[sp + 2ULL] = lk_ro_ctor_get(e, 2u);
+      sp = sp + 3ULL;
+      depth = depth + 1ULL;
+      continue;
+    }
+    if (tag == LK_H_EXPR_LETE) {
+      if (expr_cap - sp < 4ULL) {
+        return steps;
+      }
+      if (depth == 0xFFFFFFFFFFFFFFFFULL) {
+        return steps;
+      }
       stk[sp] = lk_ro_ctor_get(e, 1u);
       stk[sp + 1ULL] = lk_ro_ctor_get(e, 2u);
-      stk[sp + 2ULL] = lk_ro_ctor_get(e, 3u);
-      sp = sp + 3ULL;
+      stk[sp + 2ULL] = 1ULL;
+      stk[sp + 3ULL] = lk_ro_ctor_get(e, 3u);
+      sp = sp + 4ULL;
+      depth = depth + 1ULL;
       continue;
     }
     if (tag == LK_H_EXPR_MDATA) {
@@ -712,6 +835,10 @@ u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc) {
       }
     } else if (ci_tag == LK_CINFO_QUOT) {
       if (lk_ro_name_is_std_quot(nm) == 0u) {
+        return 0u;
+      }
+    } else {
+      if (lk_ro_name_is_std_quot(nm) != 0u) {
         return 0u;
       }
     }

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbeTest.T.LkTypeCheckerAccelCommon
+import LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 import LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.Cert
 import LeanQbe.T.Arm64.Native.RealizeRo
 import LeanQbe.T.Arm64.AsmV2.ElfLower
@@ -67,6 +68,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Proofs
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 open LeanQbeTest.T.LkTypeCheckerAccelCommon
 open scoped LeanQbe.T.FC
 
@@ -438,6 +440,135 @@ theorem arm64_lk_cpp0_whnf_core_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (�
     hpin hsound jitWpA64Backend htz hinv heNe heNs hreal hbv hjitCb
     hfbSound hfbMem0 hfbMemH hctx hhooks hputSafe
 
+/-- **End-to-End AAPCS64 AArch64 `LK_WHNF_FLAG_DELTA`-Gated `lk_cpp0_whnf_accel` × `JitWpA64`
+Instantiation (`<= std3`):**
+Instantiates `TypeChecker.ProofsAccelExt.lk_cpp0_whnf_accel_sound_with_jitWpBackend` with the real
+`JitWpA64.jitWpA64Backend` (zero SFI checks, zero per-op fuel checks, `Arm64.Native.byteSem`)! -/
+theorem arm64_lk_cpp0_whnf_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
+    (hSynced : Γ.Has "lk_cpp0_whnf_ctx_is_synced" lkCpp0WhnfCtxIsSyncedSpec)
+    (hLookup : Γ.Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec)
+    (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
+    (hTryGated : Γ.Has "lk_cpp0_try_reduce_accel_gated" (lkCpp0TryReduceAccelGatedSpec Ψ))
+    (hPutAlloc : Γ.Has "lk_cpp0_whnf_cache_put_ground_alloc" lkCpp0WhnfCachePutGroundAllocSpec)
+    {ns : LkAccelNames} {env : LkEnv} (lctx : LkLocalCtx)
+    {gate : LkExpr → LkExpr → Prop}
+    (hpin : LkEnvPinnedForLqb0 ns env)
+    (hsound : LkKernelStd3Sound ns env gate)
+    {H_in H_cache : LkHeapMap} {P : LkPersistMap}
+    {CbMem FbMem : BitVec 64 → BitVec 64 → LkHeapMap → Mem 64 → Prop}
+    {rt ctx hooks ePtr cb cbCtx fbCb fbCtx : BitVec 64}
+    {es cap len : BitVec 64} {slots : List LkWhnfEntryVal}
+    {inHook wpMode useCache : BitVec 32} {hits misses rej : BitVec 64}
+    {e : LkExpr} {eHdr : LeanObjHdr}
+    {Rc Rwc Rh Re : Mem 64 → Prop} {m m_in : Mem 64}
+    (htz : LkTwoZoneInv rt H_in P m_in)
+    (hinv : WhnfCacheInv env H_in H_cache P slots)
+    (heNe : ePtr ≠ 0#64) (heNs : isTaggedScalar ePtr = false)
+    (hreal : e.Realizes H_in P ePtr) (hbv : e.BVarRangeBounded)
+    (hjitCb : cb ≠ 0#64 →
+      ∀ (rt' ctx' hooks' ePtr' : BitVec 64) (H0 : LkHeapMap) (e0 : LkExpr)
+        (wpM' : BitVec 32) (h0 m0 r0 : BitVec 64)
+        (F : Mem 64 → Prop) (mS : Mem 64) (Q : Post [i64]),
+        lkExprIsGround e0 = true →
+        e0.Realizes H0 P ePtr' →
+        (lkAccelHooksMem hooks' cb cbCtx 1#32 wpM' h0 m0 r0 ⋆ CbMem rt' ctx' H0 ⋆ F) mS →
+        (∀ rawR m',
+          ((rawR = 0#64 ∧
+            (lkAccelHooksMem hooks' cb cbCtx 1#32 wpM' h0 m0 r0 ⋆ CbMem rt' ctx' H0 ⋆ F) m') ∨
+           (rawR ≠ 0#64 ∧ isTaggedScalar rawR = false ∧
+            ∃ (prog : Nat) (mod0 : FlatMod0) (inBs : List UInt8) (scrLen fuel : Nat)
+              (h : LkExpr) (img : CodeImage) (obs : NativeObs)
+              (H_out : LkHeapMap) (rHdr : LeanObjHdr),
+              e0 = lkMkRunSafeLqb0WpApp ns prog (encodeBytesU8 inBs) scrLen fuel h ∧
+              decodeMod0 prog = some mod0 ∧
+              jitWpCompileMod mod0 = .ok img ∧
+              gate h (lkMkCallSafeWithinType ns prog (encodeBytesU8 inBs) scrLen fuel) ∧
+              img.Returns Arm64.Native.byteSem jitWpEntrySym
+                (jitWpAbi inBs.length mod0.outLen scrLen mod0.maxDepth) #[inBs] obs ∧
+              LkHeapMono H0 H_out ∧
+              (lkAccelHooksMem hooks' cb cbCtx 1#32 wpM' h0 m0 r0 ⋆
+                CbMem rt' ctx' H_out ⋆ F) m' ∧
+              let res := decodeJitWpOk inBs.length mod0.outLen obs
+              (lkMkResOkPairExpr ns res.1 res.2).Realizes H_out P rawR ∧
+              lkExprObjDataAt rawR rHdr (lkMkResOkPairExpr ns res.1 res.2).data m')) →
+          Q (rawR, ()) m') →
+        Ψ cb [i64, i64, i64, i64] [i64] (rt', ctx', ePtr', cbCtx, ()) mS Q (fun _ _ _ _ => False))
+    (hfbSound : fbCb ≠ 0#64 → LkFallbackWhnfSound env P Ψ fbCb fbCtx FbMem)
+    (hfbMem0 : hooks = 0#64 → fbCb ≠ 0#64 → ∃ F0, (FbMem rt ctx H_in ⋆ F0) m)
+    (hfbMemH : hooks ≠ 0#64 → fbCb ≠ 0#64 →
+      ∀ mC, CbMem rt ctx H_in mC → ∃ F1, (FbMem rt ctx H_in ⋆ F1) mC)
+    (hctx : ctx = 0#64 ∨
+      ((cell (t := i32) (ctx + 68#64) useCache ⋆ Rc) m ∧
+       (hooks = 0#64 → ∃ err0 Re0, (cell (t := i32) (ctx + 64#64) err0 ⋆ Re0) m) ∧
+       (hooks ≠ 0#64 → ∀ mB, (CbMem rt ctx H_in ⋆ Rh) mB →
+         ∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB) ∧
+       (useCache ≠ 0#32 →
+         ∃ synced : Bool,
+           lkWhnfCtxSyncAt ctx synced m ∧
+           (synced = true →
+             lkExprObjDataAt ePtr eHdr e.data m ∧
+             cap.toNat = slots.length ∧ slots.length < 2 ^ 64 ∧
+             (lkWhnfCacheMem (ctx + 8#64) es cap len ⋆ lkWhnfEntriesMem es slots ⋆ Rwc) m ∧
+             (∀ hit, hit ≠ 0#64 → hit = lkWhnfProbeLookup slots (cap - 1#64).toNat ePtr
+               (lkHashU64 ePtr &&& (cap - 1#64)).toNat slots.length →
+               ∃ (hHdr : LeanObjHdr) (Rinc : Mem 64 → Prop),
+                 (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆ Rinc) m ∧
+                 (hooks ≠ 0#64 → inHook = 0#32 →
+                   ∃ Rinc',
+                     (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆
+                      lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rinc') m))))))
+    (hhooks : hooks = 0#64 ∨
+      ((lkAccelHooksMem hooks cb cbCtx inHook wpMode hits misses rej ⋆
+        CbMem rt ctx H_in ⋆ Rh) m ∧
+       (cb ≠ 0#64 → wpMode ≠ 0#32 → inHook = 0#32 →
+         (LeanObjHdr.bytesRep.atPtr ePtr eHdr ⋆ Re) m ∧
+         (eHdr.tag = 5#8 → lkExprObjDataAt ePtr eHdr e.data m) ∧
+         (eHdr.tag = 5#8 → lkDataIsGround e.data = true →
+           ∃ (f a : LkExpr) (argPtr : BitVec 64) (aHdr : LeanObjHdr) (Ra : Mem 64 → Prop),
+             e = .app f a ∧ argPtr ≠ 0#64 ∧ isTaggedScalar argPtr = false ∧
+             (cell64 (ePtr + 16#64) argPtr ⋆ Ra) m ∧
+             lkExprObjDataAt argPtr aHdr a.data m))))
+    (hputSafe : ∀ (r : BitVec 64) (H_out : LkHeapMap) (e' : LkExpr) (mB : Mem 64),
+      ctx ≠ 0#64 → r ≠ 0#64 → isTaggedScalar r = false →
+      LkHeapMono H_in H_out → lkExprIsGround e' = true → e'.Realizes H_out P r →
+      LkWhnfRel env e e' → LkDefEqRel env e e' →
+      (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode (hits + 1#64) misses rej ⋆
+        CbMem rt ctx H_out ⋆ Rh) mB →
+      (∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+        (errB ≠ 0#32 →
+          lkDecCoreSpec (rt, r, ()) mB
+            (fun _ mC =>
+              (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+              (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+            (fun _ _ _ _ => False)) ∧
+        (errB = 0#32 →
+          ∃ ucB RcB, (cell (t := i32) (ctx + 68#64) ucB ⋆ RcB) mB ∧
+          (ucB ≠ 0#32 →
+            lkCpp0WhnfCachePutGroundAllocSpec (rt, ctx + 8#64, ePtr, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode
+                  (hits + 1#64) misses rej ⋆ Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env H_in H_c P slots'))
+              (fun _ _ _ _ => False))))) :
+    Func.wpRoInd ro Γ Ψ lk_cpp0_whnf_accel.body (rt, ctx, hooks, ePtr, fbCb, fbCtx, ()) m
+      (fun (r, ()) m' =>
+        (r = 0#64 ∨
+         ∃ (H_out : LkHeapMap) (e' : LkExpr),
+           e'.Realizes H_out P r ∧
+           LkWhnfRel env e e' ∧
+           LkDefEqRel env e e') ∧
+        (hooks ≠ 0#64 → inHook = 0#32 →
+          ∃ (h' mi' rj' : BitVec 64) (Fh : Mem 64 → Prop),
+            (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode h' mi' rj' ⋆ Fh) m') ∧
+        (∃ (H_c : LkHeapMap) (slots' : List LkWhnfEntryVal),
+          WhnfCacheInv env H_in H_c P slots'))
+      (fun _ _ _ _ => False) :=
+  lk_cpp0_whnf_accel_sound_with_jitWpBackend ro Γ Ψ hSynced hLookup hInc hDec hTryGated hPutAlloc
+    lctx hpin hsound jitWpA64Backend htz hinv heNe heNs hreal hbv hjitCb
+    hfbSound hfbMem0 hfbMemH hctx hhooks hputSafe
+
 /-! ## 5. `<= std3` Axiom Hygiene Verification -/
 
 private theorem arm64_lk_tc_accel_std3_bundle : True := by
@@ -447,6 +578,7 @@ private theorem arm64_lk_tc_accel_std3_bundle : True := by
   let _ := @arm64_lk_tc_accel_exists_run
   let _ := @arm64_lk_tc_accel_consistent
   let _ := @arm64_lk_cpp0_whnf_core_accel_with_jitWpA64
+  let _ := @arm64_lk_cpp0_whnf_accel_with_jitWpA64
   trivial
 
 #assert_std3 arm64_lk_tc_accel_std3_bundle

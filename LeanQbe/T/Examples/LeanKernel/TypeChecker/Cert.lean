@@ -28,21 +28,21 @@ import Kraken.Separation
 
 Architecture-free (`0` `Amd64`/`Arm64`/`Kraken.{X64,AArch64}` imports, `XPost := False`,
 `<= std3`, `0` `sorry`) closed certificate assembling:
-1. **Closed 138-function `ModuleOk` & `QbeUnit` (`lkTcHelpersMod`, `lkTcHelpersUnit`)**:
-   `128` certified `LK-2b` Core/Runtime functions (`lkCoreCert`) + `3` certified `LK-2c`
+1. **Closed 174-function `ModuleOk` & `QbeUnit` (`lkTcHelpersMod`, `lkTcHelpersUnit`)**:
+   `164` certified `LK-2b` Core/Runtime functions (`lkCoreCert`) + `3` certified `LK-2c`
    WHNF-cache functions (`lk_hash_u64`, `lk_expr_is_ground`, `lk_whnf_cache_lookup`) + `7`
    pure C++0 TypeChecker helpers (`lk_cpp0_accel_hooks_init`, `lk_cpp0_whnf_ctx_is_synced`,
    `lk_cpp0_whnf_cache_put_ground`, `lk_cpp0_whnf_cache_put_ground_alloc`,
    `lk_cpp0_mk_nat_lit_expr`, `lk_cpp0_mk_prod_nat_nat_expr`, `lk_cpp0_mk_res_ok_pair_expr`).
-2. **Closed 142-function `wpRoInd` Soundness (`lkTcFullMod`, `lkTcFullMod_wpRoInd_ok`)**:
+2. **Closed 178-function `wpRoInd` Soundness (`lkTcFullMod`, `lkTcFullMod_wpRoInd_ok`)**:
    Extends `lkTcHelpersMod` with the real 8-byte function-pointer `callInd` C++0 entrypoints
    `lk_cpp0_try_reduce_accel`, `lk_cpp0_try_reduce_accel_gated`, `lk_cpp0_whnf_core_accel`,
    and `lk_cpp0_whnf_accel`, parametric over ANY open-world callback environment `Ψ : CodeSpecEnv`.
 3. **Closed End-to-End `LkTypeCheckerAccelCert` Bundle**:
    Combines `ModuleOk`, `wpRoInd`, arbitrary-`lctx` `LkWhnfAccelTopSpec`, `JitWpBackend`
-   composition (`lk_cpp0_whnf_core_accel_with_jitWpBackend`), and all `3` formal mutation
-   refutations (`mutation_axioms_only_refuted_concrete`, `mutation_closed_no_std3_refuted_concrete`,
-   `mutation_no_env_pin_refuted`).
+   composition (`lk_cpp0_whnf_accel_sound_with_jitWpBackend` &
+   `lk_cpp0_whnf_core_accel_with_jitWpBackend`), and ALL `10` formal `¬ LkWhnfAccelTopSpec`
+   mutation refutations (`MutationTest`).
 4. **Concrete `Mem 64` Non-Vacuity Witness (`nv_lk_tc_accel_end_to_end`, `XPost := False`)**:
    Exercises `lk_cpp0_accel_hooks_init`, contradictory-`lctx` non-ground rejection (`0` callback
    invocation!), Mode-V callback hit + `ScopedAccelGuard` restore + ground cache store, and
@@ -117,7 +117,7 @@ public section
 @[expose] def lkTcHelpersSpecs : List SpecEntry :=
   lkCoreCertSpecs ++ lkTcWhnfBridgeSpecs ++ lkTcHelpersOwnSpecs
 
-/-- Closed acyclic `138`-function helper module (`0` `callInd`, `0` externs, `0` exits). -/
+/-- Closed acyclic `174`-function helper module (`0` `callInd`, `0` externs, `0` exits). -/
 @[expose] def lkTcHelpersMod : LeanQbe.T.Module :=
   { fns := lkCoreCertMod.fns ++ lkTcWhnfBridge_fns ++ lkTcAccelHelpers_fns
     externs := []
@@ -142,7 +142,7 @@ abbrev lkTcHelpersEnv : Env :=
 @[expose] def lkTcFullSpecs (Ψ : CodeSpecEnv) : List SpecEntry :=
   lkTcHelpersSpecs ++ lkTcEntrySpecs Ψ
 
-/-- Full `142`-function acyclic C++0 TypeChecker + Core/Runtime module with real 8-byte
+/-- Full `178`-function acyclic C++0 TypeChecker + Core/Runtime module with real 8-byte
 function pointer `.callInd` dispatch (`0` externs, `0` exits). -/
 @[expose] def lkTcFullMod : LeanQbe.T.Module :=
   { fns := lkTcHelpersMod.fns ++ lkTcEntry_fns
@@ -302,7 +302,7 @@ theorem lkTcHelpersOwnSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_mk_res_ok_pair_expr_wp Γ hProd hInc hApp⟩,
     trivial⟩
 
-/-- Whole-module segment certificate for all `135` certified acyclic functions of `lkTcHelpersMod`.
+/-- Whole-module segment certificate for all `174` certified acyclic functions of `lkTcHelpersMod`.
 -/
 theorem lkTcHelpersCert : SegCert [] lkTcHelpersMod.fns lkTcHelpersSpecs := by
   intro Γ _ hOwn
@@ -337,14 +337,14 @@ theorem lkTcHelpersMod_allFns_wf : AllFns Fn.Wf lkTcHelpersMod.fns := by
       lk_cpp0_mk_res_ok_pair_expr_wf, trivial⟩
   exact allFns_append (allFns_append lkCoreCertMod_allFns_wf hBrWf) hHlpWf
 
-/-- Closed whole-module soundness proof for `lkTcHelpersMod` (`138` acyclic fns). -/
+/-- Closed whole-module soundness proof for `lkTcHelpersMod` (`174` acyclic fns). -/
 theorem lkTcHelpersMod_moduleOk : ModuleOk lkTcHelpersEnv lkTcHelpersMod :=
   ModuleOk.ofCanonicalTrie lkTcHelpersMod_checkAcyclicTrie lkTcHelpersMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkTcHelpersSpecs_sigs
         simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h)
     (fun Γ hOwn => lkTcHelpersCert Γ (Env.Sat.nil Γ) hOwn)
 
-/-- Closed `QbeUnit` for the `138`-function helper subset. -/
+/-- Closed `QbeUnit` for the `174`-function helper subset. -/
 @[expose] def lkTcHelpersUnit : QbeUnit :=
   ⟨lkTcHelpersMod, lkTcHelpersEnv, lkTcHelpersMod_moduleOk⟩
 
@@ -408,9 +408,10 @@ private theorem ofTable_append_right {tbl1 tbl2 : List SpecEntry}
     · exact absurd heq.symm hnot.1
     · exact ih hnot.2 hr
 
-/-- Closed `wpRoInd` soundness for EVERY function `f ∈ lkTcFullMod.fns` (`137` fns, including
-real 8-byte function pointer `.callInd` in `lk_cpp0_try_reduce_accel` and
-`lk_cpp0_whnf_core_accel`) under ANY Harvard `(ro, Ψ)`! -/
+/-- Closed `wpRoInd` soundness for EVERY function `f ∈ lkTcFullMod.fns` (`178` fns, including
+real 8-byte function pointer `.callInd` in `lk_cpp0_try_reduce_accel`,
+`lk_cpp0_try_reduce_accel_gated`, `lk_cpp0_whnf_core_accel`, and `lk_cpp0_whnf_accel`) under ANY
+Harvard `(ro, Ψ)`! -/
 theorem lkTcFullMod_wpRoInd_ok (ro : RoState) (Ψ : CodeSpecEnv) :
     ∀ f ∈ lkTcFullMod.fns,
       f.Wf ∧
@@ -1808,7 +1809,7 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
 /-! ## 4. Closed End-to-End Certificate Bundle (`LkTypeCheckerAccelCert`) & `#assert_std3` -/
 
 /-- Closed certificate bundle aggregating all C++0 TypeChecker acceleration proofs, arbitrary-`lctx`
-top-level soundness, Mode-V `JitWpBackend` composition, and all `3` formal mutation refutations. -/
+top-level soundness, Mode-V `JitWpBackend` composition, and ALL `10` formal mutation refutations. -/
 structure LkTypeCheckerAccelCert : Prop where
   helpers_moduleOk : ModuleOk lkTcHelpersEnv lkTcHelpersMod
   full_wpRoInd_ok : ∀ (ro : RoState) (Ψ : CodeSpecEnv),
@@ -1827,6 +1828,13 @@ structure LkTypeCheckerAccelCert : Prop where
         (mutatedClosedNoStd3Kernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext)
   mutation3_refuted : ∀ ext,
     ¬ LkWhnfAccelTopSpec (mutatedNoEnvPinKernel {} ext)
+  mutation4_wp_only_no_det_refuted : ¬ LkWhnfAccelTopSpec (mutatedWpOnlyNoDetKernel {})
+  mutation5_det_contra_ctx_refuted : ∀ ext, ¬ LkWhnfAccelTopSpec (mutatedDetContraCtxKernel {} ext)
+  mutation6_wrong_prog_refuted : ¬ LkWhnfAccelTopSpec (mutatedWrongProgramProofKernel {})
+  mutation7_open_term_refuted : ¬ LkWhnfAccelTopSpec (mutatedOpenTermDispatchKernel {})
+  mutation8_whnf_core_delta_off_refuted : ¬ LkWhnfAccelTopSpec (mutatedWhnfCoreDeltaOffKernel {})
+  mutation9_spoofed_std3_refuted : ¬ LkWhnfAccelTopSpec (mutatedSpoofedStd3AxiomKernel {})
+  mutation10_unpinned_quot_refuted : ¬ LkWhnfAccelTopSpec (mutatedUnpinnedQuotKernel {})
 
 theorem lkTypeCheckerAccelCert : LkTypeCheckerAccelCert where
   helpers_moduleOk := lkTcHelpersMod_moduleOk
@@ -1835,6 +1843,13 @@ theorem lkTypeCheckerAccelCert : LkTypeCheckerAccelCert where
   mutation1_refuted := mutation_axioms_only_refuted_concrete
   mutation2_refuted := mutation_closed_no_std3_refuted_concrete
   mutation3_refuted := mutation_no_env_pin_refuted
+  mutation4_wp_only_no_det_refuted := mutation_wp_only_no_det_refuted
+  mutation5_det_contra_ctx_refuted := mutation_det_from_contra_ctx_refuted
+  mutation6_wrong_prog_refuted := mutation_wrong_program_proof_refuted
+  mutation7_open_term_refuted := mutation_open_term_dispatch_refuted
+  mutation8_whnf_core_delta_off_refuted := mutation_whnf_core_delta_off_refuted
+  mutation9_spoofed_std3_refuted := mutation_spoofed_std3_axiom_refuted
+  mutation10_unpinned_quot_refuted := mutation_unpinned_quot_refuted
 
 end
 
@@ -1852,6 +1867,8 @@ private theorem lkTypeCheckerCert_std3_bundle : True := by
   let _ := @lk_cpp0_try_reduce_accel_passthrough
   let _ := @lk_cpp0_try_reduce_accel_sound
   let _ := @lk_cpp0_whnf_core_accel_sound
+  let _ := @lk_cpp0_whnf_accel_sound
+  let _ := @lk_cpp0_whnf_accel_sound_with_jitWpBackend
   let _ := @lkWp_callbackSound_of_jitWpBackend
   let _ := @lkWp_callbackSound_of_topSpecKernel
   let _ := @lk_cpp0_whnf_core_accel_with_jitWpBackend
@@ -1864,6 +1881,16 @@ private theorem lkTypeCheckerCert_std3_bundle : True := by
   let _ := @mutation_axioms_only_refuted_concrete
   let _ := @mutation_closed_no_std3_refuted_concrete
   let _ := @mutation_no_env_pin_refuted
+  let _ := @mutation_wp_only_no_det_refuted
+  let _ := @mutation_det_from_contra_ctx_refuted
+  let _ := @mutation_wrong_program_proof_refuted
+  let _ := @mutation_open_term_dispatch_refuted
+  let _ := @mutation_whnf_core_delta_off_refuted
+  let _ := @mutation_spoofed_std3_axiom_refuted
+  let _ := @mutation_unpinned_quot_refuted
+  let _ := @spoofed_propext_not_closedStd3
+  let _ := @shadowed_defn_quot_not_closedStd3_and_not_pinned
+  let _ := @envShadowedResIsOk_not_pinned
   let _ := @envShadowedCallSafe_not_pinned
   let _ := @thm_using_sorryAx_not_closedStd3
   let _ := @opaque_const_not_closedStd3

@@ -101,7 +101,7 @@ abbrev lkWpHookFullEnv : Env :=
 
 end
 
-/-! ## 2. Segment Certificates & Closed 64-Function `ModuleOk` -/
+/-! ## 2. Segment Certificates & Closed 71-Function `ModuleOk` -/
 
 private theorem has_of_sat_mem {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
     {nm : Sym} {as bs : List Ty} {S : Spec as bs}
@@ -323,8 +323,8 @@ theorem lk_ro_cinfo_is_safe_decl_sound :
 theorem lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound
     {m_ro m : Mem 64} {R : Mem 64 → Prop} {ciPtr h : BitVec 64}
     {lps : List RoNameVal} {ty : RoExprVal} {qk : BitVec 8}
-    (hci : RoConstInfo m_ro ciPtr (.quotInfo ⟨badQuotName h, lps, ty⟩))
-    (hqk : RoQuotKindAt m_ro ciPtr qk) (hm : (Eq m_ro ⋆ R) m) :
+    (hci : RoConstInfo m_ro ciPtr (.quotInfo ⟨badQuotName h, lps, ty⟩ qk))
+    (hm : (Eq m_ro ⋆ R) m) :
     Func.wp lkWpHookFullEnv lk_ro_cinfo_is_safe_decl.body (ciPtr, ()) m
       (fun r m' => r = (0#32, ()) ∧ m' = m) (fun _ _ _ _ => False) :=
   lk_ro_cinfo_is_safe_decl_rejects_badQuot_wp lkWpHookFullEnv
@@ -334,7 +334,7 @@ theorem lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
-    hci hqk hm
+    hci hm
 
 theorem lk_ro_check_expr_std3_sound :
     ∀ xs m Q X, lkRoCheckExprStd3Spec xs m Q X →
@@ -833,16 +833,20 @@ private theorem nvWpRo_trig : RoExpr nvWpRoMem (nvWpWord 105) nvWpTrigExpr := by
     nvWpRo_wa 106 rfl (by decide), nvWpRo_wa 107 rfl (by decide), ha3, nvWpRo_evalExpr⟩
 
 private theorem nvWp_closed_std3 : RoExprClosedStd3 nvWpProofEnv nvWpEvalExpr := by
-  refine ⟨(by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64), fun nm hreach => ?_⟩
+  refine ⟨⟨(by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64), fun _ hm => nomatch hm⟩,
+    fun nm hreach => ?_⟩
   rcases hreach with ⟨nm0, hnm0, hr⟩
   change nm0 ∈ [nvWpEvalNm] at hnm0; rw [List.mem_singleton] at hnm0; subst hnm0
   cases hr with
   | refl =>
-    exact ⟨nvWpEvalCi, by decide, rfl, (fun _ _ h => by cases h), (fun _ h => by cases h),
+    exact ⟨nvWpEvalCi, by decide, by decide, (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+      (fun _ => by decide),
       fun e he => by
         change e ∈ [nvWpTy, nvWpPropextExpr] at he
         simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> exact (by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64)⟩
+        rcases he with rfl | rfl
+        · exact ⟨by decide, trivial⟩
+        · exact ⟨by decide, fun _ hm => nomatch hm⟩⟩
   | step hstep hr2 =>
     rcases hstep with ⟨ci, hf, hdep⟩
     have hci : ci = nvWpEvalCi := by
@@ -859,9 +863,9 @@ private theorem nvWp_closed_std3 : RoExprClosedStd3 nvWpProofEnv nvWpEvalExpr :=
         cases hr2 with
         | refl =>
           exact ⟨nvWpPropextCi, by decide, by decide, (fun _ _ _ => by decide),
-            (fun _ h => by cases h), fun e' he' => by
+            (fun _ _ h => by cases h), (fun _ => by decide), fun e' he' => by
               change e' ∈ [nvWpTy] at he'; rw [List.mem_singleton] at he'; subst he'
-              exact (by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64)⟩
+              exact ⟨by decide, trivial⟩⟩
         | step hstep2 _ =>
           rcases hstep2 with ⟨ci2, hf2, hdep2⟩
           have hci2 : ci2 = nvWpPropextCi := by
@@ -1080,6 +1084,9 @@ end
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_unsafe_or_partial_def
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_opaque
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_unforced_thunk
+#assert_std3 ProofGateProofs.loose_bvar_forged_data_rejected_by_dfs
+#assert_std3 ProofGateProofs.level_mvar_forged_data_rejected_by_dfs
+#assert_std3 ProofGateProofs.shadowed_defn_quot_rejected_by_safe_decl
 #assert_std3 ProofGateProofs.exprDataIsGround_false_of_flags
 #assert_std3 ProofGateProofs.not_callSafe_progOobLoad
 #assert_std3 ProofGateProofs.axiomsOnly_accepts_falseElim_fvar

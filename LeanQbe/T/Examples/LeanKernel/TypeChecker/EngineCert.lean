@@ -37,15 +37,12 @@ closed whole-module and declarative CIC soundness certificate for `LK-3a.3`:
    - `lkTcEngineNoAccel_fns_wf` (all `137` zero-`stackalloc` functions well-formed) +
      `lkTcEngineSccMod_checkSccOrder` (`81` acyclic singleton SCCs + `1` `56`-fn cyclic
      `whnf ↔ recursor ↔ infer ↔ defeq` SCC).
-3. **End-to-End Mode-V `AccelHook` + `TrExpr` Arbitrary-`lctx` Soundness
-   (`lkTcEngine_modeV_topSpec_of_trExpr`)**:
-   - Discharges `TypeChecker.Spec.LkKernelStd3Sound` via `lkTrSpecGate` (`TrExprS` +
-     `VEnv.HasType` + `TrEnvStd3`), composing directly into `LkWhnfAccelTopSpec` for ALL local
-     contexts `lctx` (including contradictory `lctx = [(x, False)]`)!
-4. **Concrete Non-Vacuity Witnesses (`<= std3`)**:
+3. **Concrete Non-Vacuity Witnesses (`<= std3`)**:
    - `nv_tc_sort_check`, `nv_tc_eq_k_sound`, `nv_tc_quot_lift_sound`, `nv_tc_mvar_rejected`,
      and `nv_tc_to_proj_idx_exact`!
-5. **`#assert_std3` Axiom Hygiene Guards** on every exported certificate and theorem.
+   (Note: non-vacuous zero-`hadeq` Mode-V top-spec theorems live in `Spec/CallSafeAdequacy.lean`
+   and `SoundnessCert.lean`, superseding the removed vacuous `TrEnvStd3`-quantified wrapper.)
+4. **`#assert_std3` Axiom Hygiene Guards** on every exported certificate and theorem.
 -/
 
 set_option autoImplicit false
@@ -235,25 +232,7 @@ theorem lkTcStateCertMod_moduleOk : ModuleOk lkTcStateCertEnv lkTcStateCertMod :
 @[expose] def lkTcStateCertUnit : QbeUnit :=
   ⟨lkTcStateCertMod, lkTcStateCertEnv, lkTcStateCertMod_moduleOk⟩
 
-/-! ## 2. End-to-End Mode-V `AccelHook` + `TrExpr` Arbitrary-`lctx` Soundness -/
-
-/-- **End-to-End Mode-V `AccelHook` Top-Level Soundness via `LeanKernel/Spec/` (`<= std3`):**
-Given any `SoundInterp` `I` (in particular `JitWpX64` or `JitWpA64`) and any family of
-declarative `TrEnvStd3` environments satisfying `LkVEnvCallSafeAdequate`, the accelerated
-`whnf` kernel model `lkVerifiedAccelKernel ns I (fun env => ...)` satisfies
-`LkWhnfAccelTopSpec` universally across ALL `lkenv` and ALL local contexts `lctx` (including
-contradictory `lctx = [(x, False)]`)! -/
-theorem lkTcEngine_modeV_topSpec_of_trExpr (ns : LkAccelNames) (I : SoundInterp)
-    (envOf : LkEnv → SpecVEnv)
-    (htrenv : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv → TrEnvStd3 lkenv (envOf lkenv))
-    (hadeq : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      LkVEnvCallSafeAdequate ns lkenv (envOf lkenv)) :
-    LkWhnfAccelTopSpec
-      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv) I) :=
-  lkVerifiedAccelKernel_satisfies_topSpec ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
-    (fun lkenv hpin => lkKernelStd3Sound_of_trExpr (htrenv lkenv hpin) (hadeq lkenv hpin)) I
-
-/-! ## 3. Master `LK-3a.3` TypeChecker Certificate & Non-Vacuity Witnesses -/
+/-! ## 2. Master `LK-3a.3` TypeChecker Certificate & Non-Vacuity Witnesses -/
 
 /-- Closed architecture-free master certificate bundling:
 1. `160`-fn `ModuleOk` for `TypeChecker/State` + `LocalCtx` + `Core` + `Runtime`,
@@ -346,7 +325,6 @@ private theorem lkTcEngineCert_std3_bundle : True := by
   let _ := @lkTcStateCertMod_checkAcyclicTrie
   let _ := @lkTcStateCertMod_moduleOk
   let _ := @lkTcStateCertUnit
-  let _ := @lkTcEngine_modeV_topSpec_of_trExpr
   let _ := @lkTypeCheckerEngineCert
   let _ := @nv_tc_sort_check
   let _ := @nv_tc_eq_k_sound

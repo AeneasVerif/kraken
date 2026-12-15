@@ -108,24 +108,27 @@ def roStdQuotTagPure : RoNameVal → BitVec 32
 def roNameIsStdQuotPure (nm : RoNameVal) : Bool :=
   roStdQuotTagPure nm != 0#32
 
-/-- Pure single-declaration safety predicate matching `lk_ro_cinfo_is_safe_decl` (`tags 0..7`).
-For `quotInfo`, requires `cval.name ∈ {Quot, Quot.mk, Quot.lift, Quot.ind}` matching
-`QuotVal.kind` (`0 = Quot`, `1 = Quot.mk`, `2 = Quot.lift`, `3 = Quot.ind`). -/
+/-- Pure single-declaration safety predicate matching `lk_ro_cinfo_is_safe_decl` (`tags 0..7`):
+- `quotInfo`: requires `cval.name ∈ {Quot, Quot.mk, Quot.lift, Quot.ind}` matching `QuotVal.kind`,
+- ALL non-`quotInfo` declarations: MUST NOT shadow `{Quot, Quot.mk, Quot.lift, Quot.ind}`! -/
 def roConstInfoIsSafeDecl (ci : RoConstInfoVal) (quotKindOpt : Option (BitVec 8) := none) : Bool :=
   match ci with
-  | .axInfo cv isU => isU == 0#8 && roNameIsStd3AxiomPure cv.name
-  | .defnInfo _ _ _ saf _ => saf == 1#8
-  | .thmInfo _ => true
+  | .axInfo cv isU =>
+      !roNameIsStdQuotPure cv.name && isU == 0#8 && roNameIsStd3AxiomPure cv.name
+  | .defnInfo cv _ _ saf _ => !roNameIsStdQuotPure cv.name && saf == 1#8
+  | .thmInfo cv => !roNameIsStdQuotPure cv.name
   | .opaqueInfo _ => false
-  | .quotInfo cv =>
+  | .quotInfo cv qk =>
     match quotKindOpt with
-    | some qk =>
+    | some qk' =>
+      let qt := roStdQuotTagPure cv.name
+      qt != 0#32 && qt == qk'.setWidth 32 + 1#32
+    | none =>
       let qt := roStdQuotTagPure cv.name
       qt != 0#32 && qt == qk.setWidth 32 + 1#32
-    | none => false
-  | .inductInfo _ _ _ _ _ _ _ isU _ => isU == 0#8
-  | .ctorInfo _ _ _ _ _ isU => isU == 0#8
-  | .recInfo _ _ _ _ _ _ _ _ isU => isU == 0#8
+  | .inductInfo cv _ _ _ _ _ _ isU _ => !roNameIsStdQuotPure cv.name && isU == 0#8
+  | .ctorInfo cv _ _ _ _ isU => !roNameIsStdQuotPure cv.name && isU == 0#8
+  | .recInfo cv _ _ _ _ _ _ _ isU => !roNameIsStdQuotPure cv.name && isU == 0#8
 
 /-! ## 2. Transitive Proof-Term Closure Model (`RoProofEnv`, `RoExprClosedStd3`) -/
 
@@ -139,7 +142,7 @@ def roConstInfoDeclExprs (ci : RoConstInfoVal) (thmValOpt : Option RoExprVal) : 
     | some val => [cv.type, val]
     | none => [cv.type]
   | .opaqueInfo cv => [cv.type]
-  | .quotInfo cv => [cv.type]
+  | .quotInfo cv _ => [cv.type]
   | .inductInfo cv _ _ _ _ _ _ _ _ => [cv.type]
   | .ctorInfo cv _ _ _ _ _ => [cv.type]
   | .recInfo cv _ _ _ _ _ rules _ _ => cv.type :: rules.map RoRecRuleVal.rhs
@@ -156,7 +159,7 @@ def roConstInfoDeclNames : RoConstInfoVal → List RoNameVal
 monomorphic declarations (`levelParams = []`), bits `40..42` for universe-polymorphic ones. -/
 def roDeclDataMask : RoConstInfoVal → BitVec 64
   | .axInfo cv _ | .defnInfo cv _ _ _ _ | .thmInfo cv | .opaqueInfo cv
-  | .quotInfo cv | .inductInfo cv _ _ _ _ _ _ _ _ | .ctorInfo cv _ _ _ _ _
+  | .quotInfo cv _ | .inductInfo cv _ _ _ _ _ _ _ _ | .ctorInfo cv _ _ _ _ _
   | .recInfo cv _ _ _ _ _ _ _ _ =>
     if cv.levelParams.isEmpty then lkNoFVarMVarLParamMask else lkNoFVarMVarMask
 
@@ -171,21 +174,45 @@ def roExprNoFVarMVar : RoExprVal → Prop
   | .mdata _ inner => roExprNoFVarMVar inner
   | .proj _ _ _ st => roExprNoFVarMVar st
 
-/-- Pure syntactic non-`fvar`/`mvar` AND per-node `Expr.Data` mask check across every
-subexpression of `e` (excluding `looseBVarRange[44..63]`, so bound variables inside binders pass
-while forged root-only `Expr.Data = 0` with dirty child flags is caught!). -/
-def roExprNodesSafe (mask : BitVec 64) : RoExprVal → Prop
-  | .bvar d _ | .sort d _ | .const d _ _ | .lit d _ => (d &&& mask) = 0#64
+/-- Pure structural `Level` safety: unconditionally rejects `Level.mvar`, and rejects
+`Level.param` whenever `allowLParam = false` (bit 43 of `data_mask` set). -/
+def roLevelSafe (allowLParam : Bool) : RoLevelVal → Prop
+  | .zero => True
+  | .succ u => roLevelSafe allowLParam u
+  | .max u v | .imax u v => roLevelSafe allowLParam u ∧ roLevelSafe allowLParam v
+  | .param _ => allowLParam = true
+  | .mvar _ => False
+
+/-- Pure structural expression safety at binder depth `depth`:
+- rejects `fvar`/`mvar` structurally,
+- rejects loose `bvar`s (`idx ≥ depth`) even with forged `Expr.Data = 0`,
+- rejects `Level.mvar` inside `Sort`/`Const` (and `Level.param` when bit 43 of `mask` is set)
+  without trusting cached `Level.Data = 0`,
+- checks per-node `Expr.Data` mask bits `40..42`/`40..43`! -/
+def roExprNodesSafeAt (mask : BitVec 64) (depth : Nat) : RoExprVal → Prop
+  | .bvar d idx => (d &&& mask) = 0#64 ∧ idx < depth
   | .fvar _ _ | .mvar _ _ => False
-  | .app d fn arg => (d &&& mask) = 0#64 ∧ roExprNodesSafe mask fn ∧ roExprNodesSafe mask arg
-  | .lam d _ _ ty bd => (d &&& mask) = 0#64 ∧ roExprNodesSafe mask ty ∧ roExprNodesSafe mask bd
+  | .sort d u =>
+      (d &&& mask) = 0#64 ∧ roLevelSafe ((mask &&& 0x0000080000000000#64) == 0#64) u
+  | .const d _ us =>
+      (d &&& mask) = 0#64 ∧
+      ∀ u ∈ us, roLevelSafe ((mask &&& 0x0000080000000000#64) == 0#64) u
+  | .lit d _ => (d &&& mask) = 0#64
+  | .app d fn arg =>
+      (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth fn ∧ roExprNodesSafeAt mask depth arg
+  | .lam d _ _ ty bd =>
+      (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth ty ∧ roExprNodesSafeAt mask (depth + 1) bd
   | .forallE d _ _ ty bd =>
-    (d &&& mask) = 0#64 ∧ roExprNodesSafe mask ty ∧ roExprNodesSafe mask bd
+      (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth ty ∧ roExprNodesSafeAt mask (depth + 1) bd
   | .letE d _ _ ty val bd =>
-    (d &&& mask) = 0#64 ∧ roExprNodesSafe mask ty ∧ roExprNodesSafe mask val ∧
-      roExprNodesSafe mask bd
-  | .mdata d inner => (d &&& mask) = 0#64 ∧ roExprNodesSafe mask inner
-  | .proj d _ _ st => (d &&& mask) = 0#64 ∧ roExprNodesSafe mask st
+      (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth ty ∧ roExprNodesSafeAt mask depth val ∧
+      roExprNodesSafeAt mask (depth + 1) bd
+  | .mdata d inner => (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth inner
+  | .proj d _ _ st => (d &&& mask) = 0#64 ∧ roExprNodesSafeAt mask depth st
+
+/-- Top-level (`depth = 0`) structural node safety (`roExprNodesSafe mask e`). -/
+def roExprNodesSafe (mask : BitVec 64) (e : RoExprVal) : Prop :=
+  roExprNodesSafeAt mask 0 e
 
 /-- All constant names syntactically occurring in `e` (including `Expr.proj.typeName`). -/
 def roExprConsts : RoExprVal → List RoNameVal
@@ -237,7 +264,8 @@ def RoConstSafeStd3 (pe : RoProofEnv) (nm : RoNameVal) : Prop :=
     roEnvFindPure pe.base nm = some ci ∧
     roConstInfoIsSafeDecl ci (pe.quotKind nm) = true ∧
     (∀ cv isU, ci = .axInfo cv isU → roNameIsStd3AxiomPure nm = true) ∧
-    (∀ cv, ci = .quotInfo cv → roNameIsStdQuotPure nm = true) ∧
+    (∀ cv qk, ci = .quotInfo cv qk → roNameIsStdQuotPure nm = true) ∧
+    ((∀ cv qk, ci ≠ .quotInfo cv qk) → roNameIsStdQuotPure nm = false) ∧
     (∀ e ∈ roProofEnvDeclExprs pe nm ci, roExprNodesSafe (roDeclDataMask ci) e)
 
 /-- **Master Pure Proof-Gate Soundness Predicate (`RoExprClosedStd3`)**:
@@ -287,10 +315,11 @@ def RoProofEnvRep (m_ro : Mem 64) (env : BitVec 64) (pe : RoProofEnv) : Prop :=
         pe.thmVal nm = some val ∧
         ∀ (ciPtr : BitVec 64), RoConstInfo m_ro ciPtr (.thmInfo cv) →
           RoThmValAt m_ro ciPtr val
-    | .quotInfo cv =>
+    | .quotInfo cv qk0 =>
       ∃ (qk : BitVec 8),
         pe.quotKind nm = some qk ∧
-        ∀ (ciPtr : BitVec 64), RoConstInfo m_ro ciPtr (.quotInfo cv) →
+        qk = qk0 ∧
+        ∀ (ciPtr : BitVec 64), RoConstInfo m_ro ciPtr (.quotInfo cv qk0) →
           RoQuotKindAt m_ro ciPtr qk
     | _ => True)
 
@@ -421,7 +450,7 @@ def lkRoCinfoIsSafeDeclSpec : Spec [i64] [i32] :=
     ∃ (m_ro : Mem 64) (ci : RoConstInfoVal) (quotKindOpt : Option (BitVec 8))
       (R : Mem 64 → Prop),
       RoConstInfo m_ro ciPtr ci ∧
-      (∀ cv, ci = .quotInfo cv → ∃ qk, quotKindOpt = some qk ∧ RoQuotKindAt m_ro ciPtr qk) ∧
+      (∀ cv qk, ci = .quotInfo cv qk → quotKindOpt = some qk) ∧
       (Eq m_ro ⋆ R) m ∧
       Q (if roConstInfoIsSafeDecl ci quotKindOpt then 1#32 else 0#32, ()) m
 
@@ -568,21 +597,24 @@ def lkRoPushCinfoExprsSpec : Spec [i64, i64, i64, i64] [i32] :=
 def lkRoScanExprStkSpec : Spec [i64, i64, i64] [i64] :=
   fun (scPtr, dataMask, steps0, ()) m Q _ =>
     ∃ (m_ro : Mem 64)
-      (exprStk exprCap exprSp0 visBuf visCap visLen0 maxSteps : BitVec 64)
-      (stkWs visWs : List (BitVec 64))
+      (exprStk exprCap exprSp0 visBuf visCap visLen0 maxSteps
+        pairsPtr capPairs wlMaxSteps : BitVec 64)
+      (stkWs visWs wlWs : List (BitVec 64))
       (stkExprs0 : List RoExprVal) (visNms0 : List RoNameVal) (R : Mem 64 → Prop),
       stkWs.length = exprCap.toNat ∧ exprCap.toNat * 8 < 2 ^ 64 ∧
       visWs.length = visCap.toNat ∧ visCap.toNat * 8 < 2 ^ 64 ∧
+      wlWs.length = 2 * capPairs.toNat ∧ 16 * capPairs.toNat < 2 ^ 64 ∧
       steps0.toNat ≤ maxSteps.toNat ∧
       PgExprStkOk m_ro stkWs exprSp0.toNat stkExprs0 ∧
       PgVisOk m_ro visWs visLen0.toNat visNms0 ∧
       (Eq m_ro ⋆
-        proofGateScratchHdrMem scPtr exprStk exprCap exprSp0 visBuf visCap visLen0 maxSteps ⋆
-        array64 exprStk stkWs ⋆ array64 visBuf visWs ⋆ R) m ∧
+        proofGateScratchMem scPtr exprStk exprCap exprSp0 visBuf visCap visLen0 maxSteps
+          pairsPtr capPairs wlMaxSteps stkWs visWs wlWs ⋆ R) m ∧
       ∀ (steps1 exprSp1 visLen1 : BitVec 64)
-        (stkWs' visWs' : List (BitVec 64)) (visNms1 : List RoNameVal) (m' : Mem 64),
+        (stkWs' visWs' wlWs' : List (BitVec 64)) (visNms1 : List RoNameVal) (m' : Mem 64),
         stkWs'.length = stkWs.length →
         visWs'.length = visWs.length →
+        wlWs'.length = wlWs.length →
         steps0.toNat ≤ steps1.toNat →
         steps1.toNat ≤ maxSteps.toNat →
         PgVisOk m_ro visWs' visLen1.toNat visNms1 →
@@ -591,8 +623,8 @@ def lkRoScanExprStkSpec : Spec [i64, i64, i64] [i64] :=
           ∀ e ∈ stkExprs0,
             roExprNodesSafe dataMask e ∧ ∀ nm ∈ roExprConsts e, nm ∈ visNms1) →
         (Eq m_ro ⋆
-          proofGateScratchHdrMem scPtr exprStk exprCap exprSp1 visBuf visCap visLen1 maxSteps ⋆
-          array64 exprStk stkWs' ⋆ array64 visBuf visWs' ⋆ R) m' →
+          proofGateScratchMem scPtr exprStk exprCap exprSp1 visBuf visCap visLen1 maxSteps
+            pairsPtr capPairs wlMaxSteps stkWs' visWs' wlWs' ⋆ R) m' →
         Q (steps1, ()) m'
 
 def lkRoCheckExprStd3Spec : Spec [i64, i64, i64] [i32] :=
@@ -717,6 +749,262 @@ def lkHookPrepareWpRoSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
             pairsPtr capPairs wlMaxSteps stkWs' visWs' wlWs' ⋆
           triggerMem trigPtr tK' tP tPr' tIn' tSc' tFu' tPf' ⋆ R) m' →
         Q (rc, ()) m'
+
+/-! ## 6. Binder-Depth & Level-Stack Invariants for `lk_ro_scan_expr_stk` -/
+
+/-- Worklist item on `LkProofGateScratch.expr_stk`: either an `Expr` pointer or the odd sentinel
+`1#64` marking a binder-depth pop (`depth := depth - 1`). -/
+inductive PgStkItem where
+  | expr (e : RoExprVal)
+  | popDepth
+
+def pgStkItemAt (m_ro : Mem 64) (p : BitVec 64) : PgStkItem → Prop
+  | .popDepth => p = 1#64
+  | .expr e => RoExpr m_ro p e ∧ roExprNamesDepthOk e
+
+def PgStkItemsOk (m_ro : Mem 64) (stkWs : List (BitVec 64)) (sp : Nat)
+    (items : List PgStkItem) : Prop :=
+  sp ≤ stkWs.length ∧
+  items.length = sp ∧
+  ∀ (k : Nat) (p : BitVec 64) (it : PgStkItem),
+    k < sp → stkWs[k]? = some p → items[k]? = some it → pgStkItemAt m_ro p it
+
+/-- Top-first safety check over reversed stack items starting at binder depth `d`. -/
+def pgScanItemsOk (mask : BitVec 64) (S : List RoNameVal) :
+    Nat → List PgStkItem → Prop
+  | _, [] => True
+  | d, .popDepth :: rest => 0 < d ∧ pgScanItemsOk mask S (d - 1) rest
+  | d, .expr e :: rest =>
+    roExprNodesSafeAt mask d e ∧
+    (∀ nm ∈ roExprConsts e, nm ∈ S) ∧
+    pgScanItemsOk mask S d rest
+
+def pgScanInv (mask : BitVec 64) (initExprs : List RoExprVal)
+    (depth : Nat) (stkItems : List PgStkItem) (visNms : List RoNameVal) : Prop :=
+  ∀ (S : List RoNameVal),
+    (∀ nm ∈ visNms, nm ∈ S) →
+    pgScanItemsOk mask S depth stkItems.reverse →
+    ∀ e ∈ initExprs, roExprNodesSafe mask e ∧ ∀ nm ∈ roExprConsts e, nm ∈ S
+
+theorem pgScanItemsOk_of_exprs_rev {mask : BitVec 64} {S : List RoNameVal}
+    {ys : List RoExprVal}
+    (h : pgScanItemsOk mask S 0 (ys.map .expr)) :
+    ∀ e ∈ ys, roExprNodesSafe mask e ∧ ∀ nm ∈ roExprConsts e, nm ∈ S := by
+  induction ys with
+  | nil => intro _ hm; nomatch hm
+  | cons e rest ih =>
+    rcases h with ⟨he, hce, hrest⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hxr
+    · exact ⟨he, hce⟩
+    · exact ih hrest x hxr
+
+theorem pgScanItemsOk_of_exprs {mask : BitVec 64} {S : List RoNameVal}
+    {xs : List RoExprVal}
+    (h : pgScanItemsOk mask S 0 (xs.map .expr).reverse) :
+    ∀ e ∈ xs, roExprNodesSafe mask e ∧ ∀ nm ∈ roExprConsts e, nm ∈ S := by
+  rw [← List.map_reverse] at h
+  exact fun e he => pgScanItemsOk_of_exprs_rev h e (List.mem_reverse.mpr he)
+
+theorem pgStkItemsOk_of_exprStkOk {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp : Nat}
+    {xs : List RoExprVal} (h : PgExprStkOk m_ro stkWs sp xs) :
+    PgStkItemsOk m_ro stkWs sp (xs.map .expr) := by
+  refine ⟨h.1, by simp [h.2.1], fun k p it hk hp hit => ?_⟩
+  rw [List.getElem?_map] at hit
+  cases hx : xs[k]? with
+  | none => rw [hx] at hit; cases hit
+  | some e => rw [hx] at hit; cases Option.some.inj hit; exact h.2.2 k p e hk hp hx
+
+theorem pgScanInv_popDepth {mask : BitVec 64} {initExprs : List RoExprVal}
+    {rest : List PgStkItem} {visNms : List RoNameVal} {depth : Nat}
+    (hdPos : 0 < depth)
+    (h : pgScanInv mask initExprs depth (rest ++ [.popDepth]) visNms) :
+    pgScanInv mask initExprs (depth - 1) rest visNms := by
+  intro S hsub hrest; apply h S hsub
+  simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append, pgScanItemsOk]
+  exact ⟨hdPos, hrest⟩
+
+theorem pgScanInv_pop {mask : BitVec 64} {initExprs : List RoExprVal}
+    {rest : List PgStkItem} {visNms visNms' : List RoNameVal} {depth : Nat} {e : RoExprVal}
+    (h : pgScanInv mask initExprs depth (rest ++ [.expr e]) visNms)
+    (hext : ∃ extra, visNms' = visNms ++ extra)
+    (hok : ∀ (S : List RoNameVal), (∀ nm ∈ visNms', nm ∈ S) →
+      roExprNodesSafeAt mask depth e ∧ ∀ nm ∈ roExprConsts e, nm ∈ S) :
+    pgScanInv mask initExprs depth rest visNms' := by
+  intro S hsub hrest
+  have hsub0 : ∀ nm ∈ visNms, nm ∈ S := by
+    rcases hext with ⟨extra, rfl⟩; exact fun nm hx => hsub nm (List.mem_append_left extra hx)
+  apply h S hsub0
+  simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append, pgScanItemsOk]
+  obtain ⟨he, hce⟩ := hok S hsub; exact ⟨he, hce, hrest⟩
+
+theorem pgScanInv_replace {mask : BitVec 64} {initExprs : List RoExprVal}
+    {rest children : List PgStkItem} {visNms visNms' : List RoNameVal}
+    {depth depth' : Nat} {e : RoExprVal}
+    (h : pgScanInv mask initExprs depth (rest ++ [.expr e]) visNms)
+    (hext : ∃ extra, visNms' = visNms ++ extra)
+    (hstep : ∀ (S : List RoNameVal), (∀ nm ∈ visNms', nm ∈ S) →
+      pgScanItemsOk mask S depth' (children.reverse ++ rest.reverse) →
+      roExprNodesSafeAt mask depth e ∧ (∀ nm ∈ roExprConsts e, nm ∈ S) ∧
+        pgScanItemsOk mask S depth rest.reverse) :
+    pgScanInv mask initExprs depth' (rest ++ children) visNms' := by
+  intro S hsub hstk
+  have hsub0 : ∀ nm ∈ visNms, nm ∈ S := by
+    rcases hext with ⟨extra, rfl⟩; exact fun nm hx => hsub nm (List.mem_append_left extra hx)
+  rw [List.reverse_append] at hstk
+  obtain ⟨he, hce, hrest⟩ := hstep S hsub hstk
+  apply h S hsub0
+  simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append, pgScanItemsOk]
+  exact ⟨he, hce, hrest⟩
+
+private theorem pgList_dropLast_append_getLast {α : Type} :
+    ∀ (xs : List α) (hne : xs ≠ []), xs.dropLast ++ [xs.getLast hne] = xs
+  | [], h => absurd rfl h
+  | [_], _ => rfl
+  | _ :: b :: rest, _ => by
+    have ih := pgList_dropLast_append_getLast (b :: rest) (by simp)
+    simpa [List.dropLast, List.getLast] using ih
+
+theorem pgStkItemsOk_top {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items : List PgStkItem} (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items) :
+    ∃ (rest : List PgStkItem) (it : PgStkItem),
+      items = rest ++ [it] ∧ rest.length = sp1 ∧
+      pgStkItemAt m_ro (stkWs[sp1]'(by have := h.1; omega)) it := by
+  have hne : items ≠ [] := by intro hn; have := h.2.1; simp [hn] at this
+  let rest := items.dropLast; let it := items.getLast hne
+  have hsp : items = rest ++ [it] := (pgList_dropLast_append_getLast items hne).symm
+  have hrLen : rest.length = sp1 := by simp [rest, h.2.1]
+  have hitAt : items[sp1]? = some it := by
+    rw [hsp, List.getElem?_append_right (by omega), hrLen, Nat.sub_self]; rfl
+  have hpAt : stkWs[sp1]? = some (stkWs[sp1]'(by have := h.1; omega)) :=
+    List.getElem?_eq_getElem (by have := h.1; omega)
+  exact ⟨rest, it, hsp, hrLen, h.2.2 sp1 _ it (by omega) hpAt hitAt⟩
+
+theorem pgStkItemsOk_pop {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items rest : List PgStkItem} {it : PgStkItem}
+    (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items)
+    (hsplit : items = rest ++ [it]) (hrLen : rest.length = sp1) :
+    PgStkItemsOk m_ro stkWs sp1 rest :=
+  ⟨by have := h.1; omega, hrLen, fun k p x hk hp hx => by
+    have hx' : items[k]? = some x := by rw [hsplit, List.getElem?_append_left (by omega)]; exact hx
+    exact h.2.2 k p x (by omega) hp hx'⟩
+
+theorem pgStkItemsOk_push {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp : Nat}
+    {items : List PgStkItem} {it : PgStkItem} {p : BitVec 64}
+    (h : PgStkItemsOk m_ro stkWs sp items) (hcap : sp + 1 ≤ stkWs.length)
+    (hit : pgStkItemAt m_ro p it) :
+    PgStkItemsOk m_ro (stkWs.set sp p) (sp + 1) (items ++ [it]) := by
+  refine ⟨by simp; omega, by simp [h.2.1], fun k q x hk hq hx => ?_⟩
+  have hlen := h.2.1
+  by_cases hkl : k < sp
+  · rw [List.getElem?_set_ne (by omega)] at hq; rw [List.getElem?_append_left (by omega)] at hx
+    exact h.2.2 k q x hkl hq hx
+  · have hke : k = sp := by omega
+    subst k; rw [List.getElem?_set_self (by omega)] at hq; cases Option.some.inj hq
+    rw [List.getElem?_append_right (by omega), hlen, Nat.sub_self] at hx
+    cases Option.some.inj hx; exact hit
+
+theorem pgStkItemsOk_replace_one {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items rest : List PgStkItem} {it c1 : PgStkItem} {p1 : BitVec 64}
+    (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items)
+    (hsplit : items = rest ++ [it]) (hrLen : rest.length = sp1)
+    (hc1 : pgStkItemAt m_ro p1 c1) :
+    PgStkItemsOk m_ro (stkWs.set sp1 p1) (sp1 + 1) (rest ++ [c1]) :=
+  pgStkItemsOk_push (pgStkItemsOk_pop h hsplit hrLen) h.1 hc1
+
+theorem pgStkItemsOk_replace_two {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items rest : List PgStkItem} {it c1 c2 : PgStkItem} {p1 p2 : BitVec 64}
+    (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items)
+    (hcap : sp1 + 2 ≤ stkWs.length) (hsplit : items = rest ++ [it]) (hrLen : rest.length = sp1)
+    (hc1 : pgStkItemAt m_ro p1 c1) (hc2 : pgStkItemAt m_ro p2 c2) :
+    PgStkItemsOk m_ro ((stkWs.set sp1 p1).set (sp1 + 1) p2) (sp1 + 2) (rest ++ [c1, c2]) := by
+  have h1 := pgStkItemsOk_replace_one h hsplit hrLen hc1
+  simpa [List.append_assoc] using pgStkItemsOk_push h1 (by simp; omega) hc2
+
+theorem pgStkItemsOk_replace_three {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items rest : List PgStkItem} {it c1 c2 c3 : PgStkItem} {p1 p2 p3 : BitVec 64}
+    (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items)
+    (hcap : sp1 + 3 ≤ stkWs.length) (hsplit : items = rest ++ [it]) (hrLen : rest.length = sp1)
+    (hc1 : pgStkItemAt m_ro p1 c1) (hc2 : pgStkItemAt m_ro p2 c2) (hc3 : pgStkItemAt m_ro p3 c3) :
+    PgStkItemsOk m_ro (((stkWs.set sp1 p1).set (sp1 + 1) p2).set (sp1 + 2) p3)
+      (sp1 + 3) (rest ++ [c1, c2, c3]) := by
+  have h2 := pgStkItemsOk_replace_two h (by omega) hsplit hrLen hc1 hc2
+  simpa [List.append_assoc] using pgStkItemsOk_push h2 (by simp; omega) hc3
+
+theorem pgStkItemsOk_replace_four {m_ro : Mem 64} {stkWs : List (BitVec 64)} {sp1 : Nat}
+    {items rest : List PgStkItem} {it c1 c2 c3 c4 : PgStkItem} {p1 p2 p3 p4 : BitVec 64}
+    (h : PgStkItemsOk m_ro stkWs (sp1 + 1) items)
+    (hcap : sp1 + 4 ≤ stkWs.length) (hsplit : items = rest ++ [it]) (hrLen : rest.length = sp1)
+    (hc1 : pgStkItemAt m_ro p1 c1) (hc2 : pgStkItemAt m_ro p2 c2)
+    (hc3 : pgStkItemAt m_ro p3 c3) (hc4 : pgStkItemAt m_ro p4 c4) :
+    PgStkItemsOk m_ro ((((stkWs.set sp1 p1).set (sp1 + 1) p2).set (sp1 + 2) p3).set (sp1 + 3) p4)
+      (sp1 + 4) (rest ++ [c1, c2, c3, c4]) := by
+  have h3 := pgStkItemsOk_replace_three h (by omega) hsplit hrLen hc1 hc2 hc3
+  simpa [List.append_assoc] using pgStkItemsOk_push h3 (by simp; omega) hc4
+
+def PgLvlStkOk (m_ro : Mem 64) (wlWs : List (BitVec 64)) (lsp : Nat)
+    (lvls : List RoLevelVal) : Prop :=
+  lsp ≤ wlWs.length ∧
+  lvls.length = lsp ∧
+  ∀ (k : Nat) (p : BitVec 64) (lv : RoLevelVal),
+    k < lsp → wlWs[k]? = some p → lvls[k]? = some lv → RoLevel m_ro p lv
+
+theorem pgLvlStkOk_top {m_ro : Mem 64} {wlWs : List (BitVec 64)} {lsp1 : Nat}
+    {lvls : List RoLevelVal} (h : PgLvlStkOk m_ro wlWs (lsp1 + 1) lvls) :
+    ∃ (rest : List RoLevelVal) (lv : RoLevelVal),
+      lvls = rest ++ [lv] ∧ rest.length = lsp1 ∧
+      RoLevel m_ro (wlWs[lsp1]'(by have := h.1; omega)) lv := by
+  have hne : lvls ≠ [] := by intro hn; have := h.2.1; simp [hn] at this
+  let rest := lvls.dropLast; let lv := lvls.getLast hne
+  have hsp : lvls = rest ++ [lv] := (pgList_dropLast_append_getLast lvls hne).symm
+  have hrLen : rest.length = lsp1 := by simp [rest, h.2.1]
+  have hlvAt : lvls[lsp1]? = some lv := by
+    rw [hsp, List.getElem?_append_right (by omega), hrLen, Nat.sub_self]; rfl
+  have hpAt : wlWs[lsp1]? = some (wlWs[lsp1]'(by have := h.1; omega)) :=
+    List.getElem?_eq_getElem (by have := h.1; omega)
+  exact ⟨rest, lv, hsp, hrLen, h.2.2 lsp1 _ lv (by omega) hpAt hlvAt⟩
+
+theorem pgLvlStkOk_pop {m_ro : Mem 64} {wlWs : List (BitVec 64)} {lsp1 : Nat}
+    {lvls rest : List RoLevelVal} {lv : RoLevelVal}
+    (h : PgLvlStkOk m_ro wlWs (lsp1 + 1) lvls)
+    (hsplit : lvls = rest ++ [lv]) (hrLen : rest.length = lsp1) :
+    PgLvlStkOk m_ro wlWs lsp1 rest :=
+  ⟨by have := h.1; omega, hrLen, fun k p x hk hp hx => by
+    have hx' : lvls[k]? = some x := by rw [hsplit, List.getElem?_append_left (by omega)]; exact hx
+    exact h.2.2 k p x (by omega) hp hx'⟩
+
+theorem pgLvlStkOk_push_one {m_ro : Mem 64} {wlWs : List (BitVec 64)} {lsp : Nat}
+    {lvls : List RoLevelVal} {lv : RoLevelVal} {p : BitVec 64}
+    (h : PgLvlStkOk m_ro wlWs lsp lvls) (hcap : lsp + 1 ≤ wlWs.length) (hlv : RoLevel m_ro p lv) :
+    PgLvlStkOk m_ro (wlWs.set lsp p) (lsp + 1) (lvls ++ [lv]) := by
+  refine ⟨by simp; omega, by simp [h.2.1], fun k q x hk hq hx => ?_⟩
+  have hlen := h.2.1
+  by_cases hkl : k < lsp
+  · rw [List.getElem?_set_ne (by omega)] at hq; rw [List.getElem?_append_left (by omega)] at hx
+    exact h.2.2 k q x hkl hq hx
+  · have hke : k = lsp := by omega
+    subst k; rw [List.getElem?_set_self (by omega)] at hq; cases Option.some.inj hq
+    rw [List.getElem?_append_right (by omega), hlen, Nat.sub_self] at hx
+    cases Option.some.inj hx; exact hlv
+
+theorem pgLvlStkOk_replace_one {m_ro : Mem 64} {wlWs : List (BitVec 64)} {lsp1 : Nat}
+    {lvls rest : List RoLevelVal} {lv u : RoLevelVal} {p1 : BitVec 64}
+    (h : PgLvlStkOk m_ro wlWs (lsp1 + 1) lvls)
+    (hsplit : lvls = rest ++ [lv]) (hrLen : rest.length = lsp1) (hu : RoLevel m_ro p1 u) :
+    PgLvlStkOk m_ro (wlWs.set lsp1 p1) (lsp1 + 1) (rest ++ [u]) :=
+  pgLvlStkOk_push_one (pgLvlStkOk_pop h hsplit hrLen) h.1 hu
+
+theorem pgLvlStkOk_replace_two {m_ro : Mem 64} {wlWs : List (BitVec 64)} {lsp1 : Nat}
+    {lvls rest : List RoLevelVal} {lv u v : RoLevelVal} {p1 p2 : BitVec 64}
+    (h : PgLvlStkOk m_ro wlWs (lsp1 + 1) lvls) (hcap : lsp1 + 2 ≤ wlWs.length)
+    (hsplit : lvls = rest ++ [lv]) (hrLen : rest.length = lsp1)
+    (hu : RoLevel m_ro p1 u) (hv : RoLevel m_ro p2 v) :
+    PgLvlStkOk m_ro ((wlWs.set lsp1 p1).set (lsp1 + 1) p2) (lsp1 + 2) (rest ++ [u, v]) := by
+  have h1 := pgLvlStkOk_replace_one h hsplit hrLen hu
+  simpa [List.append_assoc] using pgLvlStkOk_push_one h1 (by simp; omega) hv
 
 end
 
