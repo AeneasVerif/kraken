@@ -165,7 +165,36 @@ it). -/
   let h3 := (h2 ^^^ (h2 >>> 47)) * m
   h3 ^^^ (h3 >>> 47)
 
-@[expose] def lkNatHash (n : Nat) : BitVec 64 := BitVec.ofNat 64 n
+/-- Folds remaining 64-bit limbs into `h` via `lkMixHash` (`mpz.cpp:22-34`). -/
+@[expose] def lkHashLimbsAcc (h : BitVec 64) : List (BitVec 64) → BitVec 64
+  | [] => h
+  | w :: ws => lkHashLimbsAcc (lkMixHash h w) ws
+
+/-- Strips trailing zero 64-bit limbs (`mpz.cpp:25`). -/
+@[expose] def lkTrimZeroLimbs : List (BitVec 64) → List (BitVec 64)
+  | [] => []
+  | w :: ws =>
+    match lkTrimZeroLimbs ws with
+    | [] => if w = 0#64 then [] else [w]
+    | ws' => w :: ws'
+
+/-- Multi-limb `mpz::hash64()` (`mpz.cpp:22-34, 254-257`). -/
+@[expose] def lkHashLimbs (limbs : List (BitVec 64)) : BitVec 64 :=
+  match lkTrimZeroLimbs limbs with
+  | [] => 0#64
+  | w :: ws => lkHashLimbsAcc w ws
+
+/-- Little-endian 64-bit limbs of `n : Nat` (no trailing zeros). -/
+@[expose] def lkNatLimbs (n : Nat) : List (BitVec 64) :=
+  if h : n = 0 then []
+  else BitVec.ofNat 64 n :: lkNatLimbs (n / 2 ^ 64)
+termination_by n
+decreasing_by
+  exact Nat.div_lt_self (Nat.pos_of_ne_zero h) (by decide)
+
+/-- Upstream `lean_nat_hash` / `Literal.natHash` (`lean.h:1893-1895`, `mpz.cpp:22-34`). -/
+@[expose] def lkNatHash (n : Nat) : BitVec 64 :=
+  lkHashLimbs (lkNatLimbs n)
 
 @[expose] def lkNameNumHashPart (n : Nat) : BitVec 64 :=
   if n < 2 ^ 64 then BitVec.ofNat 64 n else 17#64
@@ -562,9 +591,18 @@ inductive LkLevel where
 @[expose] def LkLevel.mkIMax (u v : LkLevel) : LkLevel :=
   if v.isNeverZero then LkLevel.mkMax u v
   else if v == .zero then .zero
-  else if u == .zero then v
+  else if u == .zero || u == .succ .zero then v
   else if u == v then u
   else .imax u v
+
+/-- A level whose every `max`/`imax` node is already in `mkMax`/`mkIMax` normal form (upheld by
+all levels built via smart constructors; needed for pointer-sharing `update_max` in
+`lk_level_instantiate`, `level.cpp:270-277`). -/
+@[expose] def LkLevel.IsReduced : LkLevel → Prop
+  | .zero | .param _ | .mvar _ => True
+  | .succ v => v.IsReduced
+  | .max v1 v2 => v1.IsReduced ∧ v2.IsReduced ∧ LkLevel.mkMax v1 v2 = .max v1 v2
+  | .imax v1 v2 => v1.IsReduced ∧ v2.IsReduced ∧ LkLevel.mkIMax v1 v2 = .imax v1 v2
 
 /-- Add `k` nested `.succ` constructors onto `u`. -/
 @[expose] def LkLevel.addOffset : LkLevel → Nat → LkLevel
@@ -711,14 +749,88 @@ decreasing_by
       (u.getLevelOffset == v' || v' == .zero) && u.getOffset ≥ v.getOffset
 termination_by sizeOf u + sizeOf v
 
-/-- Normalized universe comparison matching upstream `Lean.Level.geq` (`Lean/Level.lean:626`). -/
-@[expose] def LkLevel.isGeq (u v : LkLevel) : Bool :=
-  u.normalize.geqCore v.normalize
+/-- Atomic sublevel produced by Lean `4.38.0` `Lean.Level.Canonical.normalizeAux`
+(`Lean/Level.lean:483-501`): either a constant `C(path, k)` (`var = none`) or a variable
+`V(path, v, k)` (`var = some v`). -/
+structure LkCanonAtom where
+  var  : Option LkName
+  k    : Nat
+  path : List LkName
+  deriving DecidableEq, Repr
 
-/-- Normalized universe equivalence matching upstream `Lean.Level.isEquiv` (`Lean/Level.lean:409`)
-and `Core/Level.lean:lk_level_is_equivalent`. -/
+/-- Condition-set inclusion `p2 ⊆ p1` over `LkName` lists. -/
+@[expose] def lkCanonPathSubset (p2 p1 : List LkName) : Bool :=
+  p2.all (fun n => p1.contains n)
+
+/-- Atomic sublevel dominance matching Theorem 39 of Géran / `Lean.Level.Canonical.NormLevel.le`
+(`Lean/Level.lean:542-561`):
+`C(E, L) ≤ C(F, K) ↔ F ⊆ E ∧ L ≤ K`, `C(E, L) ≤ V(F, x, K) ↔ F ⊆ E ∧ L ≤ K + 1`,
+`V(E, x, L) ≤ V(F, y, K) ↔ F ⊆ E ∧ x = y ∧ L ≤ K`. -/
+@[expose] def LkCanonAtom.le (a1 a2 : LkCanonAtom) : Bool :=
+  match a1.var, a2.var with
+  | none, none => decide (a1.k ≤ a2.k) && lkCanonPathSubset a2.path a1.path
+  | none, some _ => decide (a1.k ≤ a2.k + 1) && lkCanonPathSubset a2.path a1.path
+  | some v1, some v2 => v1 == v2 && decide (a1.k ≤ a2.k) && lkCanonPathSubset a2.path a1.path
+  | some _, none => false
+
+@[expose] def lkCanonAddConst (k : Nat) (path : List LkName)
+    (acc : List LkCanonAtom) : List LkCanonAtom :=
+  if k = 0 || (k = 1 && !path.isEmpty) then acc
+  else acc ++ [⟨none, k, path⟩]
+
+@[expose] def lkCanonEmitVar (v : LkName) (k : Nat) (path : List LkName)
+    (acc : List LkCanonAtom) : List LkCanonAtom :=
+  if path.contains v then
+    if k = 0 then acc else acc ++ [⟨some v, k, path⟩]
+  else
+    let acc1 := lkCanonAddConst k path acc
+    acc1 ++ [⟨some v, k, path ++ [v]⟩]
+
+mutual
+/-- Flat-atom expansion of Lean `4.38.0` `Lean.Level.Canonical.normalizeAux`
+(`Lean/Level.lean:483-501`). -/
+@[expose] def lkCanonExpand (l : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) : List LkCanonAtom :=
+  match l with
+  | .zero => lkCanonAddConst k path acc
+  | .succ u => lkCanonExpand u path (k + 1) acc
+  | .max u v => lkCanonExpand v path k (lkCanonExpand u path k acc)
+  | .param v | .mvar v => lkCanonEmitVar v k path acc
+  | .imax u v => lkCanonExpandIMax u v path k acc
+termination_by 2 * sizeOf l
+
+/-- Flat-atom expansion of `imax u v` matching `Lean.Level.Canonical.normalizeAux`
+(`Lean/Level.lean:485,488-496`). -/
+@[expose] def lkCanonExpandIMax (u v : LkLevel) (path : List LkName) (k : Nat)
+    (acc : List LkCanonAtom) : List LkCanonAtom :=
+  match v with
+  | .zero => lkCanonAddConst k path acc
+  | .succ v' => lkCanonExpand v' path (k + 1) (lkCanonExpand u path k acc)
+  | .max v1 v2 => lkCanonExpandIMax u v2 path k (lkCanonExpandIMax u v1 path k acc)
+  | .imax v1 v2 => lkCanonExpandIMax v1 v2 path k (lkCanonExpandIMax u v2 path k acc)
+  | .param nm | .mvar nm =>
+    let acc1 := lkCanonEmitVar nm k path acc
+    let path' := if path.contains nm then path else path ++ [nm]
+    lkCanonExpand u path' k acc1
+termination_by 2 * (sizeOf u + sizeOf v) + 1
+end
+
+/-- Flat-atom Lean `4.38.0` `Canonical.NormLevel.le`: every atomic sublevel of `l1` is dominated
+by some atomic sublevel of `l2` (`Lean/Level.lean:542-561`). -/
+@[expose] def LkLevel.canonLe (l1 l2 : LkLevel) : Bool :=
+  let a1 := lkCanonExpand l1 [] 0 []
+  let a2 := lkCanonExpand l2 [] 0 []
+  a1.all (fun x => a2.any (fun y => x.le y))
+
+/-- Normalized universe comparison matching upstream Lean `4.38.0` `Lean.Level.geq`
+(`Lean/Level.lean:797-817`) with `Level.Canonical` fallback. -/
+@[expose] def LkLevel.isGeq (u v : LkLevel) : Bool :=
+  u == v || u.normalize.geqCore v.normalize || v.normalize.canonLe u.normalize
+
+/-- Normalized universe equivalence matching upstream Lean `4.38.0` `Lean.Level.isEquiv`
+(`Lean/Level.lean:568-581`) and `Core/Level.lean:lk_level_is_equivalent`. -/
 @[expose] def LkLevel.isEquivalent (u v : LkLevel) : Bool :=
-  u == v || u.normalize == v.normalize
+  u == v || u.normalize == v.normalize || (u.isGeq v && v.isGeq u)
 
 /-- First undefined universe parameter in `u` not listed in `ps` (`level.cpp:249-259`). -/
 @[expose] def LkLevel.getUndefParam (u : LkLevel) (ps : List LkName) : Option LkName :=
@@ -1012,7 +1124,8 @@ and `lk_level_mk_*` (matching live Lean `4.37.0` `lean_expr_mk_data` / `lean_lev
 /-- Exact 64-bit cached `Expr.Data` computed bottom-up from children (mirroring `lk_expr_mk_*`). -/
 @[expose] def LkExpr.data : LkExpr → BitVec 64
   | .bvar i =>
-    lkExprMkData ((lkMixHash 7#64 (lkNatHash i)).setWidth 32) (i + 1) 0 false false false false
+    lkExprMkData ((lkMixHash 7#64 (BitVec.ofNat 64 i)).setWidth 32)
+      (i + 1) 0 false false false false
   | .fvar id =>
     lkExprMkData ((lkMixHash 13#64 (lkMixHash 0#64 id.hash)).setWidth 32) 0 0 true false false false
   | .mvar id =>
@@ -1068,7 +1181,7 @@ and `lk_level_mk_*` (matching live Lean `4.37.0` `lean_expr_mk_data` / `lean_lev
       (lkDataHasFVar ed) (lkDataHasExprMVar ed) (lkDataHasLevelMVar ed) (lkDataHasLevelParam ed)
   | .proj s i e =>
     let ed := e.data
-    let pfxH := (lkMixHash 23#64 (lkMixHash s.hash (lkNatHash i))).setWidth 32
+    let pfxH := (lkMixHash 23#64 (lkMixHash s.hash (BitVec.ofNat 64 i))).setWidth 32
     lkExprMkData (lkMixHash32 pfxH (lkDataHash ed))
       (lkDataLooseBVarRange ed) (lkDataApproxDepth ed + 1)
       (lkDataHasFVar ed) (lkDataHasExprMVar ed) (lkDataHasLevelMVar ed) (lkDataHasLevelParam ed)
@@ -1602,13 +1715,14 @@ pointer pair `(a, b)` denotes structurally equal expressions under `(H, P)`! -/
     if isTaggedScalar o = true then
       Q (lkUnbox o, ()) m
     else
-      ∃ (mpSize : BitVec 32) (mpD : BitVec 64) (R : Mem 64 → Prop),
-        if mpSize = 0#32 then
+      ∃ (mpSize : BitVec 32) (mpD : BitVec 64) (limbs : List (BitVec 64)) (R : Mem 64 → Prop),
+        if mpSize.sle 0#32 = true then
           (cell (t := i32) (o + 12#64) mpSize ⋆ R) m ∧ Q (0#64, ()) m
         else
-          ∃ (l0 : BitVec 64),
-            (cell (t := i32) (o + 12#64) mpSize ⋆ cell64 (o + 16#64) mpD ⋆ cell64 mpD l0 ⋆ R) m ∧
-            Q (l0, ()) m
+          mpSize.toNat = limbs.length ∧ limbs.length < 2 ^ 31 ∧
+          (cell (t := i32) (o + 12#64) mpSize ⋆ cell64 (o + 16#64) mpD ⋆
+            array64 mpD limbs ⋆ R) m ∧
+          Q (lkHashLimbs limbs, ()) m
 
 @[expose] def lkNameNumHashPartSpec : Spec [i64] [i64] :=
   fun (o, ()) m Q _ =>

@@ -1043,9 +1043,9 @@ theorem lk_tc_whnf_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     cGet Γc e 1#32 (fun ls =>
     mRd64 tc (fun st2 => mRd64 (st2 + 16#64) (fun env m0 =>
       if env ≠ 0#64 then
-        mRd64 (st2 + 8#64) (fun pool2 =>
-          cCall1 Γc "lk_env_find" t3 i64 (pool2, env, nm, ())
-            (fun ci => leanTcInferConstAfterCi Γc rt tc pool e nm ls ci io Q)) m0
+        mRd64 st2 (fun rt2 => mRd64 (st2 + 8#64) (fun pool2 =>
+          cCall1 Γc "lk_env_find_rt" t4 i64 (rt2, pool2, env, nm, ())
+            (fun ci => leanTcInferConstAfterCi Γc rt tc pool e nm ls ci io Q))) m0
       else leanTcInferConstAfterCi Γc rt tc pool e nm ls 0#64 io Q m0))))) m
 
 /-- Cache + 11-way tag dispatch body of `lean__tc_infer_type_core`. -/
@@ -1301,8 +1301,8 @@ theorem lean__tc_infer_constant_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
       · intro J hJ; rcases h with ⟨st2, R3, hm3, env, R4, hm4, h⟩
         by_cases henv : env ≠ 0#64
         · rw [ite_eq_left henv] at h; sym => fsteps; ftactic =>
-            clear hm3 hm4; rcases h with ⟨pool2, R5, hm5, h⟩; dsimp only at h
-            sym => fsteps; ftactic => clear hm5; cstep1 hsub h ci; exact hJ (ci, ()) _ h
+            clear hm4; rcases h with ⟨rt2, Rrt, hmrt, pool2, R5, hm5, h⟩; dsimp only at h
+            sym => fsteps; ftactic => clear hm3 hmrt hm5; cstep1 hsub h ci; exact hJ (ci, ()) _ h
         · rw [ite_eq_right henv] at h; cnot henv; sym => fsteps; ftactic =>
             clear hm3 hm4; exact h
 

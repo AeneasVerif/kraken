@@ -895,7 +895,7 @@ theorem lk_env_destroy_wp (Γ : Env)
 
 @[expose] def lkEnvEraseSpec : Spec [i64, i64, i64, i64] [i32] :=
   fun (rt, _pool, env, name, ()) m Q _ =>
-    if name = 0#64 then Q (0#32, ()) m
+    if env = 0#64 ∨ name = 0#64 then Q (0#32, ()) m
     else
       ∃ (es cap len tombs : BitVec 64) (qi tl : BitVec 32) (ver upEnv upGen : BitVec 64)
         (R : Mem 64 → Prop),
@@ -928,9 +928,16 @@ theorem lk_env_erase_wp (Γ : Env)
     ∀ xs m Q X, lkEnvEraseSpec xs m Q X → Func.wp Γ lk_env_erase.body xs m Q X := by
   dsimp [lk_env_erase]; rintro ⟨rt, pool, env, name, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_env_erase_body; dsimp only [lkEnvEraseSpec] at hspec
-  by_cases hn0 : name = 0#64
-  · rw [ite_eq_left hn0] at hspec; subst hn0; sym => fsteps
-  · rw [ite_eq_right hn0] at hspec
+  by_cases hbad : env = 0#64 ∨ name = 0#64
+  · rw [ite_eq_left hbad] at hspec
+    rcases hbad with rfl | rfl
+    · sym => fsteps
+    · by_cases he0 : env = 0#64
+      · subst he0; sym => fsteps
+      · sym => fsteps
+  · rw [ite_eq_right hbad] at hspec
+    have ⟨he0, hn0⟩ := not_or.mp hbad
+    clear hbad
     rcases hspec with ⟨es, cap, len, tombs, qi, tl, ver, upEnv, upGen, R, hbr⟩
     by_cases hemp : cap = 0#64 ∨ es = 0#64
     · rw [ite_eq_left hemp] at hbr; rcases hbr with ⟨hm, hQ⟩
@@ -942,9 +949,11 @@ theorem lk_env_erase_wp (Γ : Env)
         · sym => fsteps
     · rw [ite_eq_right hemp] at hbr
       have ⟨hcap0, hes0⟩ := not_or.mp hemp
+      clear hemp
       rcases hbr with ⟨slots, kns, qnm, hpow, hclt, hslen, hm, hQnm, hMeta, hRes⟩
       have hmUnf := hm; unfold lkEnvFullMem lkEnvStructMem at hmUnf
       sym => fsteps_nogrp; ftactic =>
+        clear hmUnf he0 hn0
         apply wp_call_of_spec; apply hHash; dsimp only [vals, Arg.val]
         refine lkNameHashSpec_of_upName hQnm ?_
         let mask := cap - 1#64
@@ -976,6 +985,7 @@ theorem lk_env_erase_wp (Γ : Env)
                  lkEnvSlots (es + BitVec.ofNat 64 ((idx.toNat + 1) * 32))
                    (slots.drop (idx.toNat + 1)) ⋆ R)) m := by
               rw [hm32]; rw [hsp] at hm; framecalc using hm
+            clear hsp
             unfold LkEnvSlot.atPtr lkEnvFullMem lkEnvStructMem at hmSlot
             let curS := slots[idx.toNat]'(by omega)
             rw [hrem] at hpr; conv at hpr => lhs; unfold lkEnvFindSlot

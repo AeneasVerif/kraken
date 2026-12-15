@@ -80,32 +80,28 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LeanKernel.Env.InductiveWp4
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep LeanQbe.T.Native
-open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
-open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
+  LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
+  LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+  LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.Spec
-open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
-open LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.Level
-open LeanQbe.T.Examples.LeanKernel.Core.Expr LeanQbe.T.Examples.LeanKernel.Core.Spec
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
-open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
-open LeanQbe.T.Examples.LeanKernel.Core.Cert
+  LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
+  LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.Level
+  LeanQbe.T.Examples.LeanKernel.Core.Expr LeanQbe.T.Examples.LeanKernel.Core.Spec
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
+  LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2 LeanQbe.T.Examples.LeanKernel.Core.Cert
 open LeanQbe.T.Examples.LeanKernel.Env.Decl LeanQbe.T.Examples.LeanKernel.Env.Environment
-open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
-open LeanQbe.T.Examples.LeanKernel.Env.Spec LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
-open LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclExtra LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
-open LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
-open LeanQbe.T.Examples.LeanKernel.Env.Inductive LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
-open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
-open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound
-open LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
-open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
-open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
-open LeanQbe.T.Examples.LeanKernel.Spec
+  LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude LeanQbe.T.Examples.LeanKernel.Env.Spec
+  LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsDeclExtra
+  LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
+  LeanQbe.T.Examples.LeanKernel.Env.Inductive LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
+  LeanQbe.T.Examples.LeanKernel.Env.InductiveWp LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2
+  LeanQbe.T.Examples.LeanKernel.Env.InductiveWp2Sound LeanQbe.T.Examples.LeanKernel.Env.InductiveWp3
+  LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
+  LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs LeanQbe.T.Examples.LeanKernel.Spec
 open scoped LeanQbe.T.FC
 
 -- Architecture & Accel isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 / Accel imports!
@@ -248,8 +244,9 @@ theorem lk_env_erase_vec_rollback_sound (Γ : Env)
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
       intro l t v sl ce m0 Qrb Qend
-        ⟨hK, hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
-      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]; rw [ite_eq_right hnm0]
+        ⟨hK, henv0', hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
+      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
+      rw [ite_eq_right (not_or.mpr ⟨henv0', hnm0⟩)]
       refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
@@ -824,68 +821,52 @@ theorem lean__add_inductive_fn__whnf_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpec
   unfold Func.wpRoInd lean__add_inductive_fn__whnf_body; rw [BitVec.add_zero] at hm
   sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
-    · rw [ite_eq_right hr0] at h1; sym => fsteps
-
+    by_cases hr0 : r = 0#64; · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
+    rw [ite_eq_right hr0] at h1; sym => fsteps
 theorem lean__add_inductive_fn__infer_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 8#64 14#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__infer_type.body xs m Q X := by
   dsimp [lean__add_inductive_fn__infer_type]
   rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
-  unfold Func.wpRoInd lean__add_inductive_fn__infer_type_body
-  sym => fsteps; ftactic =>
+  unfold Func.wpRoInd lean__add_inductive_fn__infer_type_body; sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
-    · rw [ite_eq_right hr0] at h1; sym => fsteps
-
+    by_cases hr0 : r = 0#64; · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
+    rw [ite_eq_right hr0] at h1; sym => fsteps
 theorem lean__add_inductive_fn__tc_check_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcCheckSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__tc_check.body xs m Q X := by
   dsimp [lean__add_inductive_fn__tc_check]
   rintro ⟨rt, st, t, lps, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
-  unfold Func.wpRoInd lean__add_inductive_fn__tc_check_body
-  sym => fsteps; ftactic =>
+  unfold Func.wpRoInd lean__add_inductive_fn__tc_check_body; sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
-    · rw [ite_eq_right hr0] at h1; sym => fsteps
-
+    by_cases hr0 : r = 0#64; · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
+    rw [ite_eq_right hr0] at h1; sym => fsteps
 theorem lean__add_inductive_fn__ensure_sort_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 24#64 9#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__ensure_sort.body xs m Q X := by
   dsimp [lean__add_inductive_fn__ensure_sort]
   rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
-  unfold Func.wpRoInd lean__add_inductive_fn__ensure_sort_body
-  sym => fsteps; ftactic =>
+  unfold Func.wpRoInd lean__add_inductive_fn__ensure_sort_body; sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
-    · rw [ite_eq_right hr0] at h1; sym => fsteps
-
+    by_cases hr0 : r = 0#64; · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
+    rw [ite_eq_right hr0] at h1; sym => fsteps
 theorem lean__add_inductive_fn__ensure_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcExpr5Spec Ψ 32#64 9#32 xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__ensure_type.body xs m Q X := by
   dsimp [lean__add_inductive_fn__ensure_type]
   rintro ⟨rt, st, t, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
-  unfold Func.wpRoInd lean__add_inductive_fn__ensure_type_body
-  sym => fsteps; ftactic =>
+  unfold Func.wpRoInd lean__add_inductive_fn__ensure_type_body; sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr0 : r = 0#64
-    · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
-    · rw [ite_eq_right hr0] at h1; sym => fsteps
-
+    by_cases hr0 : r = 0#64; · rw [ite_eq_left hr0] at h1; subst hr0; sym => fsteps
+    rw [ite_eq_right hr0] at h1; sym => fsteps
 theorem lean__add_inductive_fn__is_def_eq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkIndTcIsDefEqSpec Ψ xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__add_inductive_fn__is_def_eq.body xs m Q X := by
   dsimp [lean__add_inductive_fn__is_def_eq]
   rintro ⟨rt, st, t1, t2, ⟨⟩⟩ m Q X ⟨ops, fnPtr, tcCtx, env, safety, R, hm, hCall⟩
-  unfold Func.wpRoInd lean__add_inductive_fn__is_def_eq_body
-  sym => fsteps; ftactic =>
+  unfold Func.wpRoInd lean__add_inductive_fn__is_def_eq_body; sym => fsteps; ftactic =>
     refine wpRoInd_callInd4 hCall ?_; rintro ⟨r, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hr2 : r = 2#32
-    · rw [ite_eq_left hr2] at h1; subst hr2; sym => fsteps
+    by_cases hr2 : r = 2#32; · rw [ite_eq_left hr2] at h1; subst hr2; sym => fsteps
     rw [ite_eq_right hr2] at h1; sym => fsteps
 
 /-! ## 5. Higher-Level `c0++1` `add_inductive_fn` & Pre-Check WPs (`9` Functions + Soundness) -/
@@ -1077,35 +1058,33 @@ theorem lk_ind_precheck_decl_wp (Γ : Env)
 
 private theorem lkListHeadSpec_mono4 : SpecMono lkListHeadSpec :=
   fun _ _ _ _ _ _ ⟨v, R, hm, hq⟩ hi => ⟨v, R, hm, hi _ _ hq⟩
-
 private theorem lkListTailSpec_mono4 : SpecMono lkListTailSpec :=
   fun _ _ _ _ _ _ ⟨v, R, hm, hq⟩ hi => ⟨v, R, hm, hi _ _ hq⟩
-
 private theorem lkScalarU8GetSpec_mono4 (off : Nat) : SpecMono (lkScalarU8GetSpec off) :=
   fun _ _ _ _ _ _ ⟨v, R, hm, hq⟩ hi => ⟨v, R, hm, hi _ _ hq⟩
-
 private theorem lkExprDataSpec_mono4 : SpecMono lkExprDataSpec := by
-  rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ ⟨hns, hdr, R, hm, hq⟩ hi
-  exact ⟨hns, hdr, R, hm, hi _ _ hq⟩
-
+  rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ ⟨hns, hdr, R, hm, hq⟩ hi; exact ⟨hns, hdr, R, hm, hi _ _ hq⟩
 private theorem lkExprHasLooseBVarsSpec_mono4 : SpecMono lkExprHasLooseBVarsSpec := by
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkExprHasLooseBVarsSpec] at h ⊢
   exact lkExprDataSpec_mono4 (e, ()) m _ _ _ _ h fun ⟨d, ⟨⟩⟩ m' hq => hi _ _ hq
-
 private theorem lkIndCheckNoMVarFVarSpec_mono4 : SpecMono lkIndCheckNoMVarFVarSpec := by
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkIndCheckNoMVarFVarSpec] at h ⊢
-  exact lkExprDataSpec_mono4 (e, ()) m _ _ _ _ h fun ⟨d, ⟨⟩⟩ m' hq => hi _ _ hq
-
-private theorem lkIsScalarSpec_mono4 : SpecMono lkIsScalarSpec :=
-  fun _ _ _ _ _ _ h hi => hi _ _ h
-
+  by_cases hb : e = 0#64 ∨ isTaggedScalar e = true; · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
+  rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
+  by_cases ht : hdr.tag.setWidth 32 = 2#32 ∨ hdr.tag.setWidth 32 = 1#32
+  · rw [ite_eq_left ht] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht] at hbr ⊢
+  by_cases hgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
+  · rw [ite_eq_left hgt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hgt] at hbr ⊢
+  by_cases hlt : hdr.csSz.toNat < 16 + hdr.other.toNat * 8
+  · rw [ite_eq_left hlt] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right hlt] at hbr ⊢; rcases hbr with ⟨d, Rd, hmD, hq⟩; exact ⟨d, Rd, hmD, hi _ _ hq⟩
+private theorem lkIsScalarSpec_mono4 : SpecMono lkIsScalarSpec := fun _ _ _ _ _ _ h hi => hi _ _ h
 private theorem bv64_and1_ne_of_scalar {x : BitVec 64} (h : isTaggedScalar x = true) :
-    x &&& 1#64 ≠ 0#64 := by
-  intro he; simp [isTaggedScalar, he] at h
-
+    x &&& 1#64 ≠ 0#64 := fun he => by simp [isTaggedScalar, he] at h
 private theorem bv64_and1_eq_of_not_scalar {x : BitVec 64} (h : isTaggedScalar x = false) :
-    x &&& 1#64 = 0#64 :=
-  Classical.byContradiction fun hne => by simp [isTaggedScalar, hne] at h
+    x &&& 1#64 = 0#64 := Classical.byContradiction fun hne => by simp [isTaggedScalar, hne] at h
 
 theorem lean__add_inductive_fn__is_rec_wp (Γ : Env)
     (S_hasOcc : Spec [i64, i64] [i32]) (hOccM : SpecMono S_hasOcc)
@@ -1549,53 +1528,62 @@ theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundPro
   exact ⟨indD, indSz, nindP, projP, etaP, isImpred, rows, hLenR, hFitR,
     hStep 0 rows m Q _ hChain fun ok err m' hq hok => ⟨hq, by simpa using hok⟩⟩
 
-/-- Ctor-list precheck loop for `lean::precheck_decl`. -/
-@[expose] def lkPrecheckCtorLoop (S_noNest : Spec [i64, i64, i64] [i32])
+@[expose] def lkIndMapStructRc (r : BitVec 32) : BitVec 32 :=
+  if r = 15#32 then 1#32 else if r = 4#32 ∨ r = 5#32 then 5#32 else 2#32
+
+@[expose] def lkPrecheckCtorLoop (S_st : Spec [i64, i64] [i32])
+    (S_noNest : Spec [i64, i64, i64] [i32])
     (rt pool : BitVec 64) : Nat → BitVec 64 → Mem 64 → Post [.bool, i32] → (Mem 64 → Prop) → Prop
   | 0, cs, m, _, Knext => (cs = 0#64 ∨ isTaggedScalar cs = true) ∧ Knext m
   | n + 1, cs, m, Q, Knext =>
     cs ≠ 0#64 ∧ isTaggedScalar cs = false ∧
     lkCps lkListHeadSpec (cs, ()) (fun (cd, ()) =>
     lkCps (lkFieldGetSpec 1) (cd, ()) (fun (cty, ()) =>
-    lkCps lkIndCheckNoMVarFVarSpec (cty, ()) (fun (rc1, ()) m1 =>
-      if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
-      else lkCps lkExprHasLooseBVarsSpec (cty, ()) (fun (lb, ()) m2 =>
-        if lb ≠ 0#32 then Q (false, 19#32, ()) m2
-        else lkCps S_noNest (rt, pool, cty, ()) (fun (rc2, ()) m3 =>
-          if rc2 ≠ 0#32 then Q (false, rc2, ()) m3
-          else lkCps lkListTailSpec (cs, ()) (fun (nxt, ()) m4 =>
-            lkPrecheckCtorLoop S_noNest rt pool n nxt m4 Q Knext) m3) m2) m1))) m
+    lkCps S_st (rt, cty, ()) (fun (rs, ()) m1s =>
+      if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+      else lkCps lkIndCheckNoMVarFVarSpec (cty, ()) (fun (rc1, ()) m1 =>
+        if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
+        else lkCps lkExprHasLooseBVarsSpec (cty, ()) (fun (lb, ()) m2 =>
+          if lb ≠ 0#32 then Q (false, 19#32, ()) m2
+          else lkCps S_noNest (rt, pool, cty, ()) (fun (rc2, ()) m3 =>
+            if rc2 ≠ 0#32 then Q (false, rc2, ()) m3
+            else lkCps lkListTailSpec (cs, ()) (fun (nxt, ()) m4 =>
+              lkPrecheckCtorLoop S_st S_noNest rt pool n nxt m4 Q Knext) m3) m2) m1) m1s))) m
 
-/-- Inductive-type list precheck loop for `lean::precheck_decl`. -/
-@[expose] def lkPrecheckTypesLoop (S_noNest : Spec [i64, i64, i64] [i32])
+@[expose] def lkPrecheckTypesLoop (S_st : Spec [i64, i64] [i32])
+    (S_noNest : Spec [i64, i64, i64] [i32])
     (rt pool : BitVec 64) : Nat → BitVec 64 → Mem 64 → Post [.bool, i32] → (Mem 64 → Prop) → Prop
   | 0, ts, m, _, Knext => (ts = 0#64 ∨ isTaggedScalar ts = true) ∧ Knext m
   | n + 1, ts, m, Q, Knext =>
     ts ≠ 0#64 ∧ isTaggedScalar ts = false ∧
     lkCps lkListHeadSpec (ts, ()) (fun (it, ()) =>
     lkCps (lkFieldGetSpec 1) (it, ()) (fun (ity, ()) =>
-    lkCps lkIndCheckNoMVarFVarSpec (ity, ()) (fun (rc1, ()) m1 =>
-      if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
-      else lkCps lkExprHasLooseBVarsSpec (ity, ()) (fun (lb, ()) m2 =>
-        if lb ≠ 0#32 then Q (false, 19#32, ()) m2
-        else lkCps S_noNest (rt, pool, ity, ()) (fun (rc2, ()) m3 =>
-          if rc2 ≠ 0#32 then Q (false, rc2, ()) m3
-          else lkCps (lkFieldGetSpec 2) (it, ()) (fun (cs, ()) m4 =>
-            ∃ nc : Nat, lkPrecheckCtorLoop S_noNest rt pool nc cs m4 Q fun m5 =>
-              lkCps lkListTailSpec (ts, ()) (fun (nxt, ()) m6 =>
-                lkPrecheckTypesLoop S_noNest rt pool n nxt m6 Q Knext) m5) m3) m2) m1))) m
+    lkCps S_st (rt, ity, ()) (fun (rs, ()) m1s =>
+      if rs ≠ 0#32 then Q (false, lkIndMapStructRc rs, ()) m1s
+      else lkCps lkIndCheckNoMVarFVarSpec (ity, ()) (fun (rc1, ()) m1 =>
+        if rc1 ≠ 0#32 then Q (false, rc1, ()) m1
+        else lkCps lkExprHasLooseBVarsSpec (ity, ()) (fun (lb, ()) m2 =>
+          if lb ≠ 0#32 then Q (false, 19#32, ()) m2
+          else lkCps S_noNest (rt, pool, ity, ()) (fun (rc2, ()) m3 =>
+            if rc2 ≠ 0#32 then Q (false, rc2, ()) m3
+            else lkCps (lkFieldGetSpec 2) (it, ()) (fun (cs, ()) m4 =>
+              ∃ nc : Nat, lkPrecheckCtorLoop S_st S_noNest rt pool nc cs m4 Q fun m5 =>
+                lkCps lkListTailSpec (ts, ()) (fun (nxt, ()) m6 =>
+                  lkPrecheckTypesLoop S_st S_noNest rt pool n nxt m6 Q Knext) m5) m3) m2) m1)
+        m1s))) m
 
-/-- Exact WP contract for `lean::precheck_decl` (`inductive.cpp:1236-1250`, `P0-B13`). -/
-@[expose] def lkPrecheckDeclSpec (S_noNest : Spec [i64, i64, i64] [i32])
+@[expose] def lkPrecheckDeclSpec (S_st : Spec [i64, i64] [i32])
+    (S_noNest : Spec [i64, i64, i64] [i32])
     (S_unif : Spec [i64, i64, i64] [.bool, i32]) : Spec [i64, i64, i64] [.bool, i32] :=
   fun (rt, pool, decl, ()) m Q _ =>
     lkCps lkObjTagSpec (decl, ()) (fun (k, ()) m1 =>
       if k ≠ 6#32 then Q (false, 2#32, ()) m1
       else lkCps (lkFieldGetSpec 2) (decl, ()) (fun (ts, ()) m2 =>
-        ∃ nt : Nat, lkPrecheckTypesLoop S_noNest rt pool nt ts m2 Q fun m3 =>
+        ∃ nt : Nat, lkPrecheckTypesLoop S_st S_noNest rt pool nt ts m2 Q fun m3 =>
           lkCps S_unif (rt, pool, decl, ()) Q m3) m1) m
 
 theorem lean__precheck_decl_wp (Γ : Env)
+    (S_st : Spec [i64, i64] [i32]) (hStM : SpecMono S_st)
     (S_noNest : Spec [i64, i64, i64] [i32]) (hNestM : SpecMono S_noNest)
     (S_unif : Spec [i64, i64, i64] [.bool, i32]) (hUnifM : SpecMono S_unif)
     (hKind : Γ.Has "lk_decl_kind" lkObjTagSpec)
@@ -1603,13 +1591,14 @@ theorem lean__precheck_decl_wp (Γ : Env)
     (hHead : Γ.Has "lk_list_head" lkListHeadSpec)
     (hItTy : Γ.Has "lk_indtype_type" (lkFieldGetSpec 1))
     (hNoMv : Γ.Has "lk_ind_check_no_mvar_fvar" lkIndCheckNoMVarFVarSpec)
+    (hStruct : Γ.Has "lk_expr_check_structural" S_st)
     (hLoose : Γ.Has "lk_expr_has_loose_bvars" lkExprHasLooseBVarsSpec)
     (hNoNest : Γ.Has "lk_ind_check_no_nested_aux" S_noNest)
     (hCtors : Γ.Has "lk_indtype_ctors" (lkFieldGetSpec 2))
     (hCtorTy : Γ.Has "lk_ctor_decl_type" (lkFieldGetSpec 1))
     (hTail : Γ.Has "lk_list_tail" lkListTailSpec)
     (hUnif : Γ.Has "lean__check_uniform_ind_occs" S_unif) :
-    ∀ xs m Q X, lkPrecheckDeclSpec S_noNest S_unif xs m Q X →
+    ∀ xs m Q X, lkPrecheckDeclSpec S_st S_noNest S_unif xs m Q X →
       Func.wp Γ lean__precheck_decl.body xs m Q X := by
   dsimp [lean__precheck_decl]; rintro ⟨rt, pool, decl, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lean__precheck_decl_body; dsimp only [lkPrecheckDeclSpec] at hspec
@@ -1621,7 +1610,7 @@ theorem lean__precheck_decl_wp (Γ : Env)
     refine wp_call_m hTypes (lkFieldGetSpec_mono 2) h1 ?_; rintro ⟨ts0, ⟨⟩⟩ m2 ⟨nt0, hLoop0⟩
     refine wp_while_record (ts := [i64]) (α := Nat × BitVec 64)
       (fun s => (s.2, ())) (fun s => s.1) (fun _ => True)
-      (fun s m3 => lkPrecheckTypesLoop S_noNest rt pool s.1 s.2 m3 Q fun m4 =>
+      (fun s m3 => lkPrecheckTypesLoop S_st S_noNest rt pool s.1 s.2 m3 Q fun m4 =>
         @lkCps [i64, i64, i64] [.bool, i32] S_unif (rt, pool, decl, ()) Q m4)
       emp (fun _LT hLT => hLT (nt0, ts0) m2 trivial (by simpa [sep_emp] using hLoop0))
       fun _LT ⟨nt, ts⟩ m3 _ hInvT ihT => ?_
@@ -1640,85 +1629,104 @@ theorem lean__precheck_decl_wp (Γ : Env)
       sym => fsteps; ftactic =>
         refine wp_call_m hHead lkListHeadSpec_mono4 hHdS ?_; rintro ⟨it, ⟨⟩⟩ _ hTyS
         dsimp only at hTyS
-        refine wp_call_m hItTy (lkFieldGetSpec_mono 1) hTyS ?_; rintro ⟨ity, ⟨⟩⟩ _ hMvS
-        dsimp only at hMvS
-        refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 hMvS ?_; rintro ⟨rc1, ⟨⟩⟩ m4 h4
-        dsimp only at h4
-        by_cases hrc1 : rc1 ≠ 0#32
-        · rw [ite_eq_left hrc1] at h4; clear ihT; sym => fsteps
-        rw [ite_eq_right hrc1] at h4; have h1z : rc1 = 0#32 := Decidable.of_not_not hrc1; subst h1z
-        sym => fsteps; ftactic =>
-          refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h4 ?_; rintro ⟨lb, ⟨⟩⟩ m5 h5
-          dsimp only at h5
-          by_cases hlb : lb ≠ 0#32
-          · rw [ite_eq_left hlb] at h5; clear ihT; sym => fsteps
-          rw [ite_eq_right hlb] at h5; have hlb0 : lb = 0#32 := Decidable.of_not_not hlb; subst hlb0
-          sym => fsteps; ftactic =>
-            refine wp_call_m hNoNest hNestM h5 ?_; rintro ⟨rc2, ⟨⟩⟩ m6 h6; dsimp only at h6
-            by_cases hrc2 : rc2 ≠ 0#32
-            · rw [ite_eq_left hrc2] at h6; clear ihT; sym => fsteps
-            rw [ite_eq_right hrc2] at h6
-            have h2z : rc2 = 0#32 := Decidable.of_not_not hrc2; subst h2z
-            sym => fsteps; ftactic =>
-              refine wp_call_m hCtors (lkFieldGetSpec_mono 2) h6 ?_
-              rintro ⟨cs0, ⟨⟩⟩ m7 ⟨nc0, hCtor0⟩
-              refine wp_while_record (ts := [i64]) (α := Nat × BitVec 64)
-                (fun s => (s.2, ())) (fun s => s.1) (fun _ => True)
-                (fun s m8 => lkPrecheckCtorLoop S_noNest rt pool s.1 s.2 m8 Q fun m9 =>
-                  lkCps lkListTailSpec (ts, ()) (fun (nxt, ()) m10 =>
-                    lkPrecheckTypesLoop S_noNest rt pool kt nxt m10 Q fun m11 =>
-                      @lkCps [i64, i64, i64] [.bool, i32] S_unif (rt, pool, decl, ()) Q m11) m9)
-                emp (fun _LC hLC => hLC (nc0, cs0) m7 trivial (by simpa [sep_emp] using hCtor0))
-                fun _LC ⟨nc, cs⟩ m8 _ hInvC ihC => ?_
-              rw [sep_emp] at hInvC; dsimp only [Blocks.get] at hInvC ⊢
-              cases nc with
-              | zero =>
-                rcases hInvC with ⟨hNilC, hTailS⟩; clear ihC
-                rcases hNilC with rfl | hscC
-                · sym => fsteps; ftactic =>
-                    refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
-                    rintro ⟨nxt, ⟨⟩⟩ m9 hNextT
-                    exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
-                      (by rw [sep_emp]; exact hNextT)
-                · have handC := bv64_and1_ne_of_scalar hscC
+        refine wp_call_m hItTy (lkFieldGetSpec_mono 1) hTyS ?_; rintro ⟨ity, ⟨⟩⟩ _ hStS
+        dsimp only at hStS; sym => fsteps; ftactic =>
+        refine wp_call_m hStruct hStM hStS ?_; rintro ⟨rs1, ⟨⟩⟩ m4s h4s; dsimp only at h4s
+        by_cases hrs1 : rs1 ≠ 0#32
+        · rw [ite_eq_left hrs1] at h4s; clear ihT; unfold lkIndMapStructRc at h4s
+          by_cases h15 : rs1 = 15#32; · rw [ite_eq_left h15] at h4s; subst h15; sym => fsteps
+          rw [ite_eq_right h15] at h4s
+          by_cases h45 : rs1 = 4#32 ∨ rs1 = 5#32
+          · rw [ite_eq_left h45] at h4s; rcases h45 with rfl | rfl <;> sym => fsteps
+          rw [ite_eq_right h45] at h4s; have h4n : rs1 ≠ 4#32 := fun h => h45 (Or.inl h)
+          have h5n : rs1 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+        rw [ite_eq_right hrs1] at h4s; have hrs1z : rs1 = 0#32 := Decidable.of_not_not hrs1
+        subst hrs1z; sym => fsteps; ftactic =>
+          refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 h4s ?_; rintro ⟨rc1, ⟨⟩⟩ m4 h4
+          dsimp only at h4
+          by_cases hrc1 : rc1 ≠ 0#32; · rw [ite_eq_left hrc1] at h4; clear ihT; sym => fsteps
+          rw [ite_eq_right hrc1] at h4; have h1z : rc1 = 0#32 := Decidable.of_not_not hrc1
+          subst h1z; sym => fsteps; ftactic =>
+            refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h4 ?_; rintro ⟨lb, ⟨⟩⟩ m5 h5
+            dsimp only at h5; by_cases hlb : lb ≠ 0#32
+            · rw [ite_eq_left hlb] at h5; clear ihT; sym => fsteps
+            rw [ite_eq_right hlb] at h5; have hlb0 : lb = 0#32 := Decidable.of_not_not hlb
+            subst hlb0; sym => fsteps; ftactic =>
+              refine wp_call_m hNoNest hNestM h5 ?_; rintro ⟨rc2, ⟨⟩⟩ m6 h6; dsimp only at h6
+              by_cases hrc2 : rc2 ≠ 0#32; · rw [ite_eq_left hrc2] at h6; clear ihT; sym => fsteps
+              rw [ite_eq_right hrc2] at h6; have h2z : rc2 = 0#32 := Decidable.of_not_not hrc2
+              subst h2z; sym => fsteps; ftactic =>
+                refine wp_call_m hCtors (lkFieldGetSpec_mono 2) h6 ?_
+                rintro ⟨cs0, ⟨⟩⟩ m7 ⟨nc0, hCtor0⟩
+                refine wp_while_record (ts := [i64]) (α := Nat × BitVec 64)
+                  (fun s => (s.2, ())) (fun s => s.1) (fun _ => True)
+                  (fun s m8 => lkPrecheckCtorLoop S_st S_noNest rt pool s.1 s.2 m8 Q fun m9 =>
+                    lkCps lkListTailSpec (ts, ()) (fun (nxt, ()) m10 =>
+                      lkPrecheckTypesLoop S_st S_noNest rt pool kt nxt m10 Q fun m11 =>
+                        @lkCps [i64, i64, i64] [.bool, i32] S_unif (rt, pool, decl, ()) Q m11) m9)
+                  emp (fun _LC hLC => hLC (nc0, cs0) m7 trivial (by simpa [sep_emp] using hCtor0))
+                  fun _LC ⟨nc, cs⟩ m8 _ hInvC ihC => ?_
+                rw [sep_emp] at hInvC; dsimp only [Blocks.get] at hInvC ⊢
+                cases nc with
+                | zero =>
+                  rcases hInvC with ⟨hNilC, hTailS⟩; clear ihC; rcases hNilC with rfl | hscC
+                  · sym => fsteps; ftactic =>
+                      refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
+                      rintro ⟨nxt, ⟨⟩⟩ m9 hNT
+                      exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
+                        (by rw [sep_emp]; exact hNT)
+                  · have handC := bv64_and1_ne_of_scalar hscC; sym => fsteps; ftactic =>
+                      refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
+                      rintro ⟨nxt, ⟨⟩⟩ m9 hNT
+                      exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
+                        (by rw [sep_emp]; exact hNT)
+                | succ kc =>
+                  rcases hInvC with ⟨hcsNe, hcsNs, hHdC⟩
+                  have handC0 := bv64_and1_eq_of_not_scalar hcsNs
                   sym => fsteps; ftactic =>
-                    refine wp_call_m hTail lkListTailSpec_mono4 hTailS ?_
-                    rintro ⟨nxt, ⟨⟩⟩ m9 hNextT
-                    exact ihT (kt, nxt) m9 (Nat.lt_succ_self kt) trivial
-                      (by rw [sep_emp]; exact hNextT)
-              | succ kc =>
-                rcases hInvC with ⟨hcsNe, hcsNs, hHdC⟩
-                have handC0 := bv64_and1_eq_of_not_scalar hcsNs
-                sym => fsteps; ftactic =>
-                  refine wp_call_m hHead lkListHeadSpec_mono4 hHdC ?_; rintro ⟨cd, ⟨⟩⟩ _ hCTyS
-                  dsimp only at hCTyS
-                  refine wp_call_m hCtorTy (lkFieldGetSpec_mono 1) hCTyS ?_; rintro ⟨cty, ⟨⟩⟩ _ hCMv
-                  dsimp only at hCMv
-                  refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 hCMv ?_
-                  rintro ⟨rc3, ⟨⟩⟩ m9 h9; dsimp only at h9
-                  by_cases hrc3 : rc3 ≠ 0#32
-                  · rw [ite_eq_left hrc3] at h9; clear ihT ihC; sym => fsteps
-                  rw [ite_eq_right hrc3] at h9
-                  have h3z : rc3 = 0#32 := Decidable.of_not_not hrc3; subst h3z
-                  sym => fsteps; ftactic =>
-                    refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h9 ?_
-                    rintro ⟨lbc, ⟨⟩⟩ m10 h10; dsimp only at h10
-                    by_cases hlbc : lbc ≠ 0#32
-                    · rw [ite_eq_left hlbc] at h10; clear ihT ihC; sym => fsteps
-                    rw [ite_eq_right hlbc] at h10
-                    have hlbc0 : lbc = 0#32 := Decidable.of_not_not hlbc; subst hlbc0
-                    sym => fsteps; ftactic =>
-                      refine wp_call_m hNoNest hNestM h10 ?_; rintro ⟨rc4, ⟨⟩⟩ m11 h11
-                      dsimp only at h11
-                      by_cases hrc4 : rc4 ≠ 0#32
-                      · rw [ite_eq_left hrc4] at h11; clear ihT ihC; sym => fsteps
-                      rw [ite_eq_right hrc4] at h11
-                      have h4z : rc4 = 0#32 := Decidable.of_not_not hrc4; subst h4z
-                      sym => fsteps; ftactic =>
-                        refine wp_call_m hTail lkListTailSpec_mono4 h11 ?_
-                        rintro ⟨nxtC, ⟨⟩⟩ m12 hNextC
-                        exact ihC (kc, nxtC) m12 (Nat.lt_succ_self kc) trivial
-                          (by rw [sep_emp]; exact hNextC)
+                    refine wp_call_m hHead lkListHeadSpec_mono4 hHdC ?_; rintro ⟨cd, ⟨⟩⟩ _ hCTyS
+                    dsimp only at hCTyS
+                    refine wp_call_m hCtorTy (lkFieldGetSpec_mono 1) hCTyS ?_
+                    rintro ⟨cty, ⟨⟩⟩ _ hCSt; dsimp only at hCSt; sym => fsteps; ftactic =>
+                    refine wp_call_m hStruct hStM hCSt ?_; rintro ⟨rs3, ⟨⟩⟩ m9s h9s
+                    dsimp only at h9s
+                    by_cases hrs3 : rs3 ≠ 0#32
+                    · rw [ite_eq_left hrs3] at h9s; clear ihT ihC; unfold lkIndMapStructRc at h9s
+                      by_cases h15 : rs3 = 15#32
+                      · rw [ite_eq_left h15] at h9s; subst h15; sym => fsteps
+                      rw [ite_eq_right h15] at h9s
+                      by_cases h45 : rs3 = 4#32 ∨ rs3 = 5#32
+                      · rw [ite_eq_left h45] at h9s; rcases h45 with rfl | rfl <;> sym => fsteps
+                      rw [ite_eq_right h45] at h9s; have h4n : rs3 ≠ 4#32 := fun h => h45 (Or.inl h)
+                      have h5n : rs3 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+                    rw [ite_eq_right hrs3] at h9s
+                    have hrs3z : rs3 = 0#32 := Decidable.of_not_not hrs3
+                    subst hrs3z; sym => fsteps; ftactic =>
+                      refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 h9s ?_
+                      rintro ⟨rc3, ⟨⟩⟩ m9 h9; dsimp only at h9
+                      by_cases hrc3 : rc3 ≠ 0#32
+                      · rw [ite_eq_left hrc3] at h9; clear ihT ihC; sym => fsteps
+                      rw [ite_eq_right hrc3] at h9
+                      have h3z : rc3 = 0#32 := Decidable.of_not_not hrc3
+                      subst h3z; sym => fsteps; ftactic =>
+                        refine wp_call_m hLoose lkExprHasLooseBVarsSpec_mono4 h9 ?_
+                        rintro ⟨lbc, ⟨⟩⟩ m10 h10; dsimp only at h10
+                        by_cases hlbc : lbc ≠ 0#32
+                        · rw [ite_eq_left hlbc] at h10; clear ihT ihC; sym => fsteps
+                        rw [ite_eq_right hlbc] at h10
+                        have hlbc0 : lbc = 0#32 := Decidable.of_not_not hlbc; subst hlbc0
+                        sym => fsteps; ftactic =>
+                          refine wp_call_m hNoNest hNestM h10 ?_; rintro ⟨rc4, ⟨⟩⟩ m11 h11
+                          dsimp only at h11
+                          by_cases hrc4 : rc4 ≠ 0#32
+                          · rw [ite_eq_left hrc4] at h11; clear ihT ihC; sym => fsteps
+                          rw [ite_eq_right hrc4] at h11
+                          have h4z : rc4 = 0#32 := Decidable.of_not_not hrc4; subst h4z
+                          sym => fsteps; ftactic =>
+                            refine wp_call_m hTail lkListTailSpec_mono4 h11 ?_
+                            rintro ⟨nxtC, ⟨⟩⟩ m12 hNextC
+                            exact ihC (kc, nxtC) m12 (Nat.lt_succ_self kc) trivial
+                              (by rw [sep_emp]; exact hNextC)
 
 /-- Exact WP contract for `lean::add_inductive_core` (guards + `IndStateBox` RAII). -/
 @[expose] def lkAddInductiveCoreSpec
@@ -1728,17 +1736,19 @@ theorem lean__precheck_decl_wp (Γ : Env)
   fun (rt, pool, env, decl, nnested, ops, ()) m Q _ =>
     if env = 0#64 ∨ ops = 0#64 ∨ decl = 0#64 then Q (false, 2#32, ()) m
     else
-      lkCps lkObjTagSpec (decl, ()) (fun (k, ()) m1 =>
-        if k ≠ 6#32 then Q (false, 2#32, ()) m1
-        else lkCps (lkFieldGetSpec 1) (decl, ()) (fun (np, ()) =>
-          lkCps lkIsScalarSpec (np, ()) (fun (sc, ()) m2 =>
-            if sc = 0#32 then Q (false, 2#32, ()) m2
-            else lkCps S_new (rt, pool, env, decl, nnested, ops, ()) (fun (st, ()) m3 =>
-              if st = 0#64 then Q (false, 1#32, ()) m3
-              else lkCps S_run (rt, st, ()) (fun (ok, err, ()) m4 =>
-                lkCps lkIndStateDestroySpec (st, 0#32, ())
-                  (fun () m5 => Q (if ok then (true, 0#32, ()) else (false, err, ())) m5) m4) m3)
-              m2)) m1) m
+      lkCps lkIsScalarSpec (decl, ()) (fun (dsc, ()) m0 =>
+        if dsc ≠ 0#32 then Q (false, 2#32, ()) m0
+        else lkCps lkObjTagSpec (decl, ()) (fun (k, ()) m1 =>
+          if k ≠ 6#32 then Q (false, 2#32, ()) m1
+          else lkCps (lkFieldGetSpec 1) (decl, ()) (fun (np, ()) =>
+            lkCps lkIsScalarSpec (np, ()) (fun (sc, ()) m2 =>
+              if sc = 0#32 then Q (false, 2#32, ()) m2
+              else lkCps S_new (rt, pool, env, decl, nnested, ops, ()) (fun (st, ()) m3 =>
+                if st = 0#64 then Q (false, 1#32, ()) m3
+                else lkCps S_run (rt, st, ()) (fun (ok, err, ()) m4 =>
+                  lkCps lkIndStateDestroySpec (st, 0#32, ())
+                    (fun () m5 => Q (if ok then (true, 0#32, ()) else (false, err, ())) m5) m4) m3)
+                m2)) m1) m0) m
 
 private theorem lkIndStateDestroySpec_mono4 : SpecMono lkIndStateDestroySpec := by
   have hErCh : ∀ rt pool env K xs m (Q1 Q2 : Mem 64 → Prop),
@@ -1829,29 +1839,31 @@ theorem lean__add_inductive_core_wp (Γ : Env)
   have hops : ops ≠ 0#64 := fun h => hb (Or.inr (Or.inl h))
   have hdecl : decl ≠ 0#64 := fun h => hb (Or.inr (Or.inr h))
   sym => fsteps_nogrp; ftactic =>
-    refine wp_call_m hKind lkObjTagSpec_mono hspec ?_; rintro ⟨k, ⟨⟩⟩ m1 h1; dsimp only at h1
-    by_cases hk : k ≠ 6#32
-    · rw [ite_eq_left hk] at h1; sym => fsteps
-    rw [ite_eq_right hk] at h1; have hk6 : k = 6#32 := Decidable.of_not_not hk; subst hk6
+    refine wp_call_m hIsSc lkIsScalarSpec_mono4 hspec ?_; rintro ⟨dsc, ⟨⟩⟩ m0 h0; dsimp only at h0
+    by_cases hdsc : dsc ≠ 0#32; · rw [ite_eq_left hdsc] at h0; sym => fsteps
+    rw [ite_eq_right hdsc] at h0; have hdsc0 : dsc = 0#32 := Decidable.of_not_not hdsc; subst hdsc0
     sym => fsteps_nogrp; ftactic =>
-      refine wp_call_m hNparams (lkFieldGetSpec_mono 1) h1 ?_; rintro ⟨np, ⟨⟩⟩ _ hScS
-      dsimp only at hScS
-      refine wp_call_m hIsSc lkIsScalarSpec_mono4 hScS ?_; rintro ⟨sc, ⟨⟩⟩ m2 h2; dsimp only at h2
-      by_cases hsc0 : sc = 0#32
-      · rw [ite_eq_left hsc0] at h2; subst hsc0; sym => fsteps
-      rw [ite_eq_right hsc0] at h2; sym => fsteps_nogrp; ftactic =>
-        refine wp_call_m hNew hNewM h2 ?_; rintro ⟨st, ⟨⟩⟩ m3 h3; dsimp only at h3
-        by_cases hst0 : st = 0#64
-        · rw [ite_eq_left hst0] at h3; subst hst0; sym => fsteps
-        rw [ite_eq_right hst0] at h3; sym => fsteps_nogrp; ftactic =>
-          refine wp_call_m hRun hRunM h3 ?_; rintro ⟨ok, err, ⟨⟩⟩ m4 h4; dsimp only at h4
-          cases ok
-          · simp only [Bool.false_eq_true, ↓reduceIte] at h4
-            sym => fsteps_nogrp; ftactic =>
-              exact wp_call_m hDest lkIndStateDestroySpec_mono4 h4 fun () _ _ => by sym => fsteps
-          · simp only [↓reduceIte] at h4
-            sym => fsteps_nogrp; ftactic =>
-              exact wp_call_m hDest lkIndStateDestroySpec_mono4 h4 fun () _ _ => by sym => fsteps
+      refine wp_call_m hKind lkObjTagSpec_mono h0 ?_; rintro ⟨k, ⟨⟩⟩ m1 h1; dsimp only at h1
+      by_cases hk : k ≠ 6#32
+      · rw [ite_eq_left hk] at h1; sym => fsteps
+      rw [ite_eq_right hk] at h1; have hk6 : k = 6#32 := Decidable.of_not_not hk; subst hk6
+      sym => fsteps_nogrp; ftactic =>
+        refine wp_call_m hNparams (lkFieldGetSpec_mono 1) h1 ?_; rintro ⟨np, ⟨⟩⟩ _ hScS
+        dsimp only at hScS
+        refine wp_call_m hIsSc lkIsScalarSpec_mono4 hScS ?_; rintro ⟨sc, ⟨⟩⟩ m2 h2; dsimp only at h2
+        by_cases hsc0 : sc = 0#32
+        · rw [ite_eq_left hsc0] at h2; subst hsc0; sym => fsteps
+        rw [ite_eq_right hsc0] at h2; sym => fsteps_nogrp; ftactic =>
+          refine wp_call_m hNew hNewM h2 ?_; rintro ⟨st, ⟨⟩⟩ m3 h3; dsimp only at h3
+          by_cases hst0 : st = 0#64
+          · rw [ite_eq_left hst0] at h3; subst hst0; sym => fsteps
+          rw [ite_eq_right hst0] at h3; sym => fsteps_nogrp; ftactic =>
+            refine wp_call_m hRun hRunM h3 ?_; rintro ⟨ok, err, ⟨⟩⟩ m4 h4; dsimp only at h4
+            cases ok
+            · simp only [Bool.false_eq_true, ↓reduceIte] at h4; sym => fsteps_nogrp; ftactic =>
+                exact wp_call_m hDest lkIndStateDestroySpec_mono4 h4 fun () _ _ => by sym => fsteps
+            · simp only [↓reduceIte] at h4; sym => fsteps_nogrp; ftactic =>
+                exact wp_call_m hDest lkIndStateDestroySpec_mono4 h4 fun () _ _ => by sym => fsteps
 
 /-- Exact WP contract for top-level Phase 1 C ABI entrypoint `lk_ind_add_core`. -/
 @[expose] def lkIndAddCoreSpec (S_core : Spec [i64, i64, i64, i64, i64, i64] [.bool, i32]) :
@@ -2155,7 +2167,7 @@ theorem nv_lk_env_erase_vec_rollback : NvEraseVecRollbackProp := by
   · exact fwp_mono4 hWP fun () mEnd ⟨slF, ⟨R', hm⟩, hRef, hLk⟩ => ⟨slF, R', hm, hRef, hLk⟩
   · dsimp only [List.map, List.zip, List.reverse]; rw [hCiName]
     refine ⟨⟨_, by framecalc using hmEnv⟩,
-      by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
+      by decide, by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
       ⟨fun _ _ _ _ h => False.elim h, fun _ _ _ h => False.elim h⟩,
       lkNameMemDet_of_nat_det (fun _ _ _ h => False.elim h),
       rfl, fun i hi hst => ?_, _, by framecalc using hmEnv, ?_⟩
@@ -2469,15 +2481,14 @@ private theorem lkIndWp4_std3_bundle : True := by
   let _ := @lkIndWp4CertMod_moduleOk; let _ := @lkIndWp4CertUnit; let _ := @lkIndWp4Cert
   let _ := @wpRoInd_call_m4; let _ := @lkIndObjVecDeleteSpec_mono
   let _ := @lk_env_erase_vec_rollback_sound; let _ := @lk_ind_check_positivity_wpRoInd
-  let _ := @lean__add_inductive_fn__add_const_tracked_wp
-  let _ := @lk_ind_is_valid_ind_app_i_wp; let _ := @lk_ind_check_uniform_ind_occs_wp
-  let _ := @lk_ind_precheck_decl_wp; let _ := @lean__add_inductive_fn__is_rec_wp
-  let _ := @lean__add_inductive_fn__init_projs_eta_wp
+  let _ := @lean__add_inductive_fn__add_const_tracked_wp; let _ := @lk_ind_is_valid_ind_app_i_wp
+  let _ := @lk_ind_check_uniform_ind_occs_wp; let _ := @lk_ind_precheck_decl_wp
+  let _ := @lean__add_inductive_fn__is_rec_wp; let _ := @lean__add_inductive_fn__init_projs_eta_wp
   let _ := @lkProjsEtaStepOk_sound; let _ := @lean__add_inductive_fn__init_projs_eta_wp_sound
   let _ := @lean__precheck_decl_wp; let _ := @lean__add_inductive_core_wp
   let _ := @lk_ind_add_core_wp; let _ := @nv_lk_env_erase_vec_rollback
-  let _ := @nv_lk_ind_collect_Cs_and_delete; let _ := @nv_lean__add_inductive_fn__whnf_wpRoInd
-  trivial
+  let _ := @nv_lk_ind_collect_Cs_and_delete
+  let _ := @nv_lean__add_inductive_fn__whnf_wpRoInd; trivial
 
 #assert_std3 lkIndWp4_std3_bundle
 

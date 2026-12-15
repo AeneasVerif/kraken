@@ -94,25 +94,16 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LeanKernel.Env.Inductive
 
-open LeanQbe.T
-open LeanQbe.T.Frontend.C0
-open LeanQbe.T.Frontend.C0.Cpp
-open LeanQbe.T.Examples.LeanKernel.Runtime
-open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
-open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
-open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
-open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
-open LeanQbe.T.Examples.LeanKernel.Core.Name
-open LeanQbe.T.Examples.LeanKernel.Core.Level
-open LeanQbe.T.Examples.LeanKernel.Core.Expr
-open LeanQbe.T.Examples.LeanKernel.Core.ExprEq
-open LeanQbe.T.Examples.LeanKernel.Core.Replace
-open LeanQbe.T.Examples.LeanKernel.Core.Instantiate
-open LeanQbe.T.Examples.LeanKernel.Core.Abstract
-open LeanQbe.T.Examples.LeanKernel.Core.ForEach
-open LeanQbe.T.Examples.LeanKernel.Env.Decl
-open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
-open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
+open LeanQbe.T.Examples.LeanKernel.Runtime LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+  LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+  LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
+open LeanQbe.T.Examples.LeanKernel.Core.Name LeanQbe.T.Examples.LeanKernel.Core.Level
+  LeanQbe.T.Examples.LeanKernel.Core.Expr LeanQbe.T.Examples.LeanKernel.Core.ExprEq
+  LeanQbe.T.Examples.LeanKernel.Core.Replace LeanQbe.T.Examples.LeanKernel.Core.Instantiate
+  LeanQbe.T.Examples.LeanKernel.Core.Abstract LeanQbe.T.Examples.LeanKernel.Core.ForEach
+open LeanQbe.T.Examples.LeanKernel.Env.Decl LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
+  LeanQbe.T.Examples.LeanKernel.Env.Environment
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 
@@ -254,6 +245,7 @@ static_assert(offsetof(LkIndState, m_has_eta) == 280ULL, \"LkIndState.m_has_eta\
 
 extern \"C\" {
   u64 lk_name_append(LkRuntime *rt, u64 a, u64 b);
+  u64 lk_name_append_core(LkRuntime *rt, u64 a, u64 b);
   u32 lk_name_is_prefix_of(BiPool *pool, u64 p, u64 n);
   u64 lk_name_append_after(LkRuntime *rt, u64 n, u64 suffix_str);
   u64 lk_name_append_index_after(LkRuntime *rt, u64 n, u64 idx);
@@ -299,7 +291,8 @@ extern \"C\" {
   u64 lk_mk_rec_name(LkRuntime *rt, u64 decl_name);
   void lk_env_init(LkEnv *env, u32 trust_level);
   void lk_env_destroy(LkRuntime *rt, LkEnv *env);
-  u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
+  u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name);
+  u32 lk_expr_check_structural(LkRuntime *rt, u64 e);
   u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name);
   u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
   void lk_ngen_init(LkNameGen *ng, u64 prefix);
@@ -501,21 +494,27 @@ public:
 };
 static_assert(sizeof(IndStateBox) == 8ULL, \"IndStateBox must be 8B .regHandle\");
 
-/* Checked `lctx.mk_pi` / `lctx.mk_lambda` separating unknown-fvar (`P1-9`) from OOM (`P1-14`). */
+/* Checked `lctx.mk_pi` / `lctx.mk_lambda` (`P2-08`: `remove_dead_let = 0u` matches upstream). */
 static inline expected<expr, KernelErr> ind_lctx_mk_pi(
     LkLocalCtx *lctx, u64 num, u64 *fvars, bexpr body) {
   if (lk_lctx_validate_fvars(lctx, num, fvars) == 0u) {
     return expected<expr, KernelErr>::err(LK_IND_ERR_INVALID);
   }
-  return adopt_ind_expr(lk_lctx_mk_pi(__lk_rt, lctx, num, fvars, body.raw(), 1u));
+  return adopt_ind_expr(lk_lctx_mk_pi(__lk_rt, lctx, num, fvars, body.raw(), 0u));
 }
-
 static inline expected<expr, KernelErr> ind_lctx_mk_lambda(
     LkLocalCtx *lctx, u64 num, u64 *fvars, bexpr body) {
   if (lk_lctx_validate_fvars(lctx, num, fvars) == 0u) {
     return expected<expr, KernelErr>::err(LK_IND_ERR_INVALID);
   }
-  return adopt_ind_expr(lk_lctx_mk_lambda(__lk_rt, lctx, num, fvars, body.raw(), 1u));
+  return adopt_ind_expr(lk_lctx_mk_lambda(__lk_rt, lctx, num, fvars, body.raw(), 0u));
+}
+static inline expected<void, KernelErr> ind_check_struct(u64 e) {
+  u32 r = lk_expr_check_structural(__lk_rt, e);
+  if (r == 0u) { return expected<void, KernelErr>::ok(); }
+  u32 err = (r == 15u) ? LK_IND_ERR_OOM
+    : ((r == 4u || r == 5u) ? LK_IND_ERR_HAS_MVAR_FVAR : LK_IND_ERR_INVALID);
+  return expected<void, KernelErr>::err(err);
 }
 
 /* Pre-checks (`inductive.cpp:119-149, 1222-1250`). */
@@ -823,11 +822,20 @@ extern \"C\" u32 lk_ind_check_dup_lparams(BiPool *pool, u64 lparams) {
   return LK_IND_OK;
 }
 
-/* Upstream: src/kernel/environment.cpp:96-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN]. */
+/* Upstream: src/kernel/environment.cpp:96-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN].
+   P1-2: null/scalar/tag/cs_sz header guards before `Expr.Data` load. */
 extern \"C\" u32 lk_ind_check_no_mvar_fvar(u64 e) {
-  if (lk_expr_has_mvar(e) != 0u || lk_expr_has_fvar(e) != 0u) {
-    return LK_IND_ERR_HAS_MVAR_FVAR;
-  }
+  if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) { return LK_IND_ERR_INVALID; }
+  u64 hdr = *(u64 *)e;
+  u32 tag = (u32)(hdr >> 56ULL);
+  if (tag == LK_EXPR_MVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (tag == LK_EXPR_FVAR) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (tag > LK_EXPR_PROJ) { return LK_IND_ERR_INVALID; }
+  u64 cs = (hdr >> 32ULL) & 0xFFFFULL;
+  u64 no = (hdr >> 48ULL) & 255ULL;
+  if (cs < 16ULL + (no << 3ULL)) { return LK_IND_ERR_INVALID; }
+  if (lk_expr_has_mvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
+  if (lk_expr_has_fvar(e) != 0u) { return LK_IND_ERR_HAS_MVAR_FVAR; }
   return LK_IND_OK;
 }
 
@@ -836,9 +844,7 @@ extern \"C\" u64 lk_ind_get_app_args(LkRuntime *rt, u64 e, LkIndObjVec *out) {
   u64 base = out->size;
   u64 cur = e;
   while (lk_obj_tag(cur) == LK_EXPR_APP) {
-    if (lk_ind_objvec_push_borrowed(rt, out, lk_ctor_get(cur, 1u)) == 0u) {
-      return 0ULL;
-    }
+    if (lk_ind_objvec_push_borrowed(rt, out, lk_ctor_get(cur, 1u)) == 0u) { return 0ULL; }
     cur = lk_ctor_get(cur, 0u);
   }
   u64 lo = base;
@@ -855,18 +861,14 @@ extern \"C\" u64 lk_ind_get_app_args(LkRuntime *rt, u64 e, LkIndObjVec *out) {
 
 /* Build `mk_app(fn_owned, args[0..n-1])`; consumes `fn_owned`, borrows `args`, `0` on OOM. */
 extern \"C\" u64 lk_ind_mk_app_n(LkRuntime *rt, u64 fn_owned, u64 n, u64 *args) {
-  if (fn_owned == 0ULL) {
-    return 0ULL;
-  }
+  if (fn_owned == 0ULL) { return 0ULL; }
   u64 acc = fn_owned;
   u64 i = 0ULL;
   while (i < n) {
     u64 a = args[i];
     lk_inc(a);
     acc = lk_expr_mk_app(rt, acc, a);
-    if (acc == 0ULL) {
-      return 0ULL;
-    }
+    if (acc == 0ULL) { return 0ULL; }
     i = i + 1ULL;
   }
   return acc;
@@ -1036,6 +1038,7 @@ expected<void, KernelErr> precheck_decl(BiPool *pool, bdecl decl) {
   while (it_list.is_cons()) {
     bind_type it(it_list.head_raw());
     bexpr ity = it.type();
+    TRY_VOID(ind_check_struct(ity.raw()));
     TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(ity.raw())));
     if (ity.has_loose_bvars()) {
       return expected<void, KernelErr>::err(LK_IND_ERR_LOOSE_BVAR);
@@ -1044,6 +1047,7 @@ expected<void, KernelErr> precheck_decl(BiPool *pool, bdecl decl) {
     blist cs = it.ctors();
     while (cs.is_cons()) {
       bexpr cty(lk_ctor_decl_type(cs.head_raw()));
+      TRY_VOID(ind_check_struct(cty.raw()));
       TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(cty.raw())));
       if (cty.has_loose_bvars()) {
         return expected<void, KernelErr>::err(LK_IND_ERR_LOOSE_BVAR);
@@ -1459,6 +1463,7 @@ expected<void, KernelErr> add_inductive_fn::check_inductive_types(void) {
     if (lk_env_contains(m_s.pool, m_s.env, rec_nm.raw()) != 0u) {
       return expected<void, KernelErr>::err(LK_IND_ERR_DUP_NAME);
     }
+    TRY_VOID(ind_check_struct(orig_ty.raw()));
     TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(orig_ty.raw())));
     TRY(expr chk, tc_check(orig_ty, blist(m_s.lparams)));
     (void)chk.raw();
@@ -1646,6 +1651,7 @@ expected<void, KernelErr> add_inductive_fn::check_constructors(void) {
       if (lk_env_contains(m_s.pool, m_s.env, nm.raw()) != 0u) {
         return expected<void, KernelErr>::err(LK_IND_ERR_DUP_NAME);
       }
+      TRY_VOID(ind_check_struct(t0.raw()));
       TRY_VOID(wrap_ind_rc(lk_ind_check_no_mvar_fvar(t0.raw())));
       TRY(expr chk, tc_check(t0, blist(m_s.lparams)));
       (void)chk.raw();
@@ -2305,7 +2311,7 @@ expected<void, KernelErr> add_inductive_fn::check_recursors(void) {
   while (d_idx < m_s.ind_types.size) {
     bind_type ind_type(m_s.ind_types.data[d_idx]);
     TRY(name rnm, adopt_ind_name(lk_mk_rec_name(__lk_rt, ind_type.name().raw())));
-    bcinfo rec_ci(lk_env_find(m_s.pool, m_s.env, rnm.raw()));
+    bcinfo rec_ci(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, rnm.raw()));
     if (rec_ci.is_null()) {
       return expected<void, KernelErr>::err(LK_IND_ERR_REC_CHECK);
     }
@@ -2404,7 +2410,7 @@ expected<void, KernelErr> add_inductive_fn::run(void) {
 
 expected<void, KernelErr> add_inductive_core(
     BiPool *pool, LkEnv *env, bdecl decl, u64 nnested, LkIndTcOps *ops) {
-  if (env == nullptr || ops == nullptr || decl.is_null()) {
+  if (env == nullptr || ops == nullptr || decl.is_null() || lk_is_scalar(decl.raw()) != 0u) {
     return expected<void, KernelErr>::err(LK_IND_ERR_INVALID);
   }
   if (decl.kind() != LK_DECL_INDUCT || lk_is_scalar(decl.induct_nparams_raw()) == 0u) {
@@ -2447,7 +2453,7 @@ extern \"C\" u32 lk_ind_add_core(
 /-- Closed acyclic module combining `lkLocalCtxFullMod`, `Decl`/`UpstreamEnv`/`Environment`,
 `lkC0pp1Util_fns` (`lk_env_erase_vec`), and Phase 1 `Inductive` (`lkInd_fns`). -/
 @[expose] def lkIndMod : LeanQbe.T.Module :=
-  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++
+  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkEnvRt_fns ++
       lkC0pp1Util_fns ++ lkInd_fns
     externs := []
     exits := [] }

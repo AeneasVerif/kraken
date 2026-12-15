@@ -23,13 +23,14 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 
 /-!
-# Generic C++0 RAII `lean::rb_map` Wrapper (`Examples/LeanKernel/Runtime/ContainersCpp`)
+# C++0 RAII `lean::u64_rb_map` Wrapper (`Examples/LeanKernel/Runtime/ContainersCpp`)
 
 Registers `cpp0_header! "lk_rb_map_cpp.hpp"` providing a lightweight, move-only owning C++0
-`lean::rb_map<Cmp>` wrapper over `RbMap` (`LkCtor` persistent red-black trees) with:
+`lean::u64_rb_map` wrapper (aliased as `lean::rb_map`) over `RbMap` (`LkCtor` persistent red-black
+trees keyed by unsigned `u64` via `lean::u64_cmp`) with:
 - Automatic `lk_dec` reclamation on scope exit and O(1) persistent `.clone()` snapshots.
-- Custom comparator-parameterized `find_cmp` / `contains_cmp` (with default `lean::u64_cmp`).
-- FBIP `insert_owned` and persistent `erase` wrappers over `lk_rb_insert_owned` / `lk_rb_erase`.
+- Consistent unsigned `u64_cmp` ordering across `find` / `find_cmp` / `contains` and FBIP
+  `insert_owned` / persistent `erase` wrappers over `lk_rb_insert_owned` / `lk_rb_erase`.
 -/
 
 set_option autoImplicit false
@@ -78,22 +79,22 @@ struct u64_cmp {
   }
 };
 
-/* Move-only owning RAII persistent red-black map (`16B` `.sroa`) with custom comparator lookup,
-   O(1) `.clone()` snapshots, FBIP `insert_owned`, and persistent `erase`. */
-template <typename Cmp>
-class rb_map {
+/* Move-only owning RAII persistent red-black map (`16B` `.sroa`) fixed to unsigned `u64_cmp`
+   ordering (matching `lk_rb_insert_owned` / `lk_rb_erase`), with O(1) `.clone()` snapshots,
+   FBIP `insert_owned`, and persistent `erase`. Non-template to prevent comparator mismatch. */
+class u64_rb_map {
 private:
   LkRuntime * m_rt;
   u64         m_root;
 public:
-  inline rb_map(LkRuntime * rt) : m_rt(rt), m_root(LK_RB_EMPTY) {}
-  inline rb_map(LkRuntime * rt, u64 root_owned) : m_rt(rt), m_root(root_owned) {}
-  rb_map(const rb_map &) = delete;
-  rb_map & operator=(const rb_map &) = delete;
-  inline rb_map(rb_map && o) : m_rt(o.m_rt), m_root(o.m_root) {
+  inline u64_rb_map(LkRuntime * rt) : m_rt(rt), m_root(LK_RB_EMPTY) {}
+  inline u64_rb_map(LkRuntime * rt, u64 root_owned) : m_rt(rt), m_root(root_owned) {}
+  u64_rb_map(const u64_rb_map &) = delete;
+  u64_rb_map & operator=(const u64_rb_map &) = delete;
+  inline u64_rb_map(u64_rb_map && o) : m_rt(o.m_rt), m_root(o.m_root) {
     o.m_root = LK_RB_EMPTY;
   }
-  inline rb_map & operator=(rb_map && o) {
+  inline u64_rb_map & operator=(u64_rb_map && o) {
     if (this != &o) {
       if (m_rt != nullptr) {
         lk_dec(m_rt, m_root);
@@ -104,23 +105,23 @@ public:
     }
     return *this;
   }
-  inline ~rb_map() {
+  inline ~u64_rb_map() {
     if (m_rt != nullptr) {
       lk_dec(m_rt, m_root);
     }
   }
   inline bool empty(void) const { return lk_rb_is_empty(m_root) != 0u; }
   inline u64 raw(void) const { return m_root; }
-  inline rb_map clone(void) const {
+  inline u64_rb_map clone(void) const {
     lk_inc(m_root);
-    rb_map r(m_rt, m_root);
+    u64_rb_map r(m_rt, m_root);
     return r;
   }
   inline bool find_cmp(u64 key, u64 * out_val) const {
     u64 cur = m_root;
     while (cur != 0ULL && (cur & LK_SCALAR_MASK) == 0ULL) {
       u64 ck = lk_ctor_get_uint64(cur, LK_RB_KEY_OFF);
-      i32 c = Cmp::cmp(key, ck);
+      i32 c = u64_cmp::cmp(key, ck);
       if (c == 0) {
         if (out_val != nullptr) {
           *out_val = lk_ctor_get(cur, 2u);
@@ -134,6 +135,9 @@ public:
       }
     }
     return false;
+  }
+  inline bool find(u64 key, u64 * out_val) const {
+    return find_cmp(key, out_val);
   }
   inline bool contains(u64 key) const {
     return find_cmp(key, nullptr);
@@ -161,7 +165,9 @@ public:
   }
 };
 
-static_assert(sizeof(rb_map<u64_cmp>) == 16ULL, \"rb_map must be 16B\");
+using rb_map = u64_rb_map;
+
+static_assert(sizeof(u64_rb_map) == 16ULL, \"u64_rb_map must be 16B\");
 
 } // namespace lean
 
@@ -175,7 +181,7 @@ lk_cpp0! lkRbMapCppSrc "
 extern \"C\" u64 lk_cpp_rb_map_test(LkRuntime * rt) {
   u64 live0 = rt->live_objs;
   {
-    lean::rb_map<lean::u64_cmp> m(rt);
+    lean::u64_rb_map m(rt);
     if (!m.empty()) {
       return 1ULL;
     }
@@ -190,7 +196,7 @@ extern \"C\" u64 lk_cpp_rb_map_test(LkRuntime * rt) {
     if (!m.check_inv() || !m.contains(5ULL)) {
       return 3ULL;
     }
-    lean::rb_map<lean::u64_cmp> snap = m.clone();
+    lean::u64_rb_map snap = m.clone();
     if (!m.erase(5ULL) || m.contains(5ULL) || !snap.contains(5ULL) || !m.check_inv()) {
       return 4ULL;
     }

@@ -810,6 +810,10 @@ structure LkLevelWorldOps {rt pool : BitVec 64} {σ : Type} (W : LkBaseWorld rt 
     W.RealL s u p → (W.Inv s ext ⋆ F) m →
     Q (if u.structHasParam then 1#32 else 0#32, ()) m →
     lkLevelHasParamSpec (p, ()) m Q X
+  level_is_one_ok : ∀ {s ext u p F m Q X},
+    W.RealL s u p → (W.Inv s ext ⋆ F) m →
+    Q (if u == .succ .zero then 1#32 else 0#32, ()) m →
+    lkLevelIsOneSpec (p, ()) m Q X
   level_is_already_norm_cheap_ok : ∀ {s ext u p F m Q X},
     W.RealL s u p → (W.Inv s ext ⋆ F) m →
     Q (if lkLevelIsAlreadyNormCheap u then 1#32 else 0#32, ()) m →

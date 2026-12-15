@@ -450,7 +450,7 @@ extern \"C\" {
   u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
   u64 lk_level_mk_param(LkRuntime *rt, u64 n);
   u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-  u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
+  u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name);
   u32 lk_env_contains(BiPool *pool, LkEnv *env, u64 name);
   u32 lk_env_is_quot_init(LkEnv *env);
   void lk_env_mark_quot_init(LkEnv *env);
@@ -534,7 +534,7 @@ expected<void, KernelErr> check_eq_type(BiPool *pool, LkEnv *env) {
     return expected<void, KernelErr>::err(LK_ERR_OTHER);
   }
   TRY(name nm_eq, quot_mk_name_exp(bname(LK_NAME_ANON), LK_QNM_EQ));
-  bcinfo eq_info(lk_env_find(pool, env, nm_eq.raw()));
+  bcinfo eq_info(lk_env_find_rt(__lk_rt, pool, env, nm_eq.raw()));
   if (eq_info.is_null()) {
     return expected<void, KernelErr>::err(LK_ERR_UNKNOWN_CONSTANT);
   }
@@ -564,7 +564,7 @@ expected<void, KernelErr> check_eq_type(BiPool *pool, LkEnv *env) {
     }
   }
   {
-    bcinfo eq_refl_info(lk_env_find(pool, env, eq_ctors.head_raw()));
+    bcinfo eq_refl_info(lk_env_find_rt(__lk_rt, pool, env, eq_ctors.head_raw()));
     if (eq_refl_info.is_null()) {
       return expected<void, KernelErr>::err(LK_ERR_UNKNOWN_CONSTANT);
     }

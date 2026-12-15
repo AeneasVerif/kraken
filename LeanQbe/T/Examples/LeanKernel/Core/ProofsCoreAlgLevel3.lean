@@ -247,6 +247,7 @@ theorem lk_level_mk_max_wp (Γ : Env)
       (r = 0#64 ∨ (r ≠ 0#64 ∧ W.RealL s' (LkLevel.mkIMax lu lv) r)) → Q (r, ()) m'
 
 theorem lk_level_mk_imax_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec)
+    (hIsOne : Γ.Has "lk_level_is_one" lkLevelIsOneSpec)
     (hNZ : Γ.Has "lk_level_is_never_zero" lkLevelIsNeverZeroSpec)
     (hMkMax : Γ.Has "lk_level_mk_max" lkLevelMkMaxSpec) (hEq : Γ.Has "lk_level_eq" lkLevelEqSpec)
     (hMkIMax : Γ.Has "lk_level_mk_imax_raw" lkLevelMkIMaxRawSpec) :
@@ -267,20 +268,34 @@ theorem lk_level_mk_imax_wp (Γ : Env) (hInc : Γ.Has "lk_inc" lkIncSpec)
   · have hlvNZ : (lv == .zero) = false :=
       beq_false_of_ne fun h => hvZ ((ops.level_zero_iff hv).1.mpr h)
     fsimp [wpS]; refine ⟨fun h => absurd h hvZ, fun _ => ?_⟩
+    refine wp_join_state0 (α := Unit)
+      (fun _ m' => m' = m1 ∧ (lu == .zero || lu == .succ .zero) = true)
+      (fun _ _ _ ⟨hmEq, hu01⟩ => by
+        subst hmEq
+        exact lkIncRet_wp hInc hm1 hv (by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hu01]) hQ0)
+      fun Jret hJret => ?_
     by_cases huZ : u = 1#64
     · have hluZ := (ops.level_zero_iff hu).1.mp huZ; subst huZ
-      exact ⟨fun _ => lkIncRet_wp hInc hm1 hv
-        (by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hluZ]) hQ0, fun h => absurd rfl h⟩
+      fsimp [wpS]
+      exact ⟨fun _ => hJret () m1 ⟨rfl, by simp [hluZ]⟩, fun h => absurd rfl h⟩
     · have hluNZ : (lu == .zero) = false :=
         beq_false_of_ne fun h => huZ ((ops.level_zero_iff hu).1.mpr h)
-      refine ⟨fun h => absurd h huZ, fun _ => wpCall hEq <| ops.level_eq_ok hu hv hm1
-        fun _ m2 hm2 heq => lkBoolOrOom_wp heq hm2 hQ0
-          (fun h1 => lkIncRet_wp hInc hm2 hu
-            (by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hluNZ, h1]) hQ0)
-          fun h1 => lkInc2Mk_wp hInc hMkIMax hm2 hu hv
-            (fun hu' hv' hm' => ops.level_mk_imax_raw_ok hu' hv' hm')
-            ((by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hluNZ, h1] :
-              LkLevel.mkIMax lu lv = .imax lu lv) ▸ hQ0)⟩
+      fsimp [wpS]; refine ⟨fun h => absurd h huZ, fun _ => ?_⟩
+      refine wpCall hIsOne <| ops.level_is_one_ok hu hm1 ?_
+      cases h1u : (lu == .succ .zero) with
+      | true =>
+        simp only [↓reduceIte]; fsimp [wpS]
+        exact ⟨fun _ => hJret () m1 ⟨rfl, by simp [h1u]⟩, fun h => absurd h (by decide)⟩
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]; fsimp [wpS]
+        refine ⟨fun h => absurd h (by decide), fun _ => wpCall hEq <| ops.level_eq_ok hu hv hm1
+          fun _ m2 hm2 heq => lkBoolOrOom_wp heq hm2 hQ0
+            (fun h1 => lkIncRet_wp hInc hm2 hu
+              (by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hluNZ, h1u, h1]) hQ0)
+            fun h1 => lkInc2Mk_wp hInc hMkIMax hm2 hu hv
+              (fun hu' hv' hm' => ops.level_mk_imax_raw_ok hu' hv' hm')
+              ((by unfold LkLevel.mkIMax; simp [hnzv, hlvNZ, hluNZ, h1u, h1] :
+                LkLevel.mkIMax lu lv = .imax lu lv) ▸ hQ0)⟩
 
 @[expose] def lkLevelMkIMaxAuxSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (rt, pool, u1, u2, ()) m Q _ => ∃ (σ : Type) (W : LkBaseWorld rt pool σ)

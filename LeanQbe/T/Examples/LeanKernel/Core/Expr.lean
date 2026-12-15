@@ -33,10 +33,10 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Name
 meta import LeanQbe.T.Examples.LeanKernel.Core.Level
 
 /-!
-# Upstream-Faithful Lean `4.37.0` 12-Kind `Expr` & `Expr.Data` (`Examples/LeanKernel/Core/Expr`)
+# Upstream-Faithful Lean `4.38.0` 12-Kind `Expr` & `Expr.Data` (`Examples/LeanKernel/Core/Expr`)
 
-100% LP64 byte-for-byte faithful port of Lean `4.37.0-nightly-2026-11-08` `Expr`, `Literal`,
-`BinderInfo`, and 64-bit `Expr.Data` (`Lean/Expr.lean:20-516`, `src/kernel/expr.{h,cpp}`,
+100% LP64 byte-for-byte faithful port of Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09`) `Expr`,
+`Literal`, `BinderInfo`, and 64-bit `Expr.Data` (`Lean/Expr.lean:20-523`, `src/kernel/expr.{h,cpp}`,
 `libleancpp.a:expr.cpp.o`):
 - All **12** `Expr` constructors (`0..11`): `bvar`, `fvar`, `mvar`, `sort`, `const`, `app`,
   `lam`, `forallE`, `letE`, `lit`, `mdata`, `proj`.
@@ -141,6 +141,8 @@ extern u64 lk_level_hash(u64 u);
 extern u32 lk_level_has_mvar(u64 u);
 extern u32 lk_level_has_param(u64 u);
 
+/* [DIV-EXN] Clamps `bvr > LK_EXPR_MAX_BVR` defensively (callers such as `lk_expr_mk_bvar`
+   validate upfront rather than calling `lean_internal_panic`). */
 u64 lk_expr_mk_data(u32 h, u64 bvr, u32 approx_depth, u32 flags) {
   u32 d = (approx_depth > LK_EXPR_MAX_DEPTH) ? LK_EXPR_MAX_DEPTH : approx_depth;
   u64 b = (bvr > LK_EXPR_MAX_BVR) ? LK_EXPR_MAX_BVR : bvr;
@@ -303,7 +305,6 @@ extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_expr_data(u64 o);
 extern u64 lk_mix_hash(u64 h, u64 k);
 extern u32 lk_mix_hash32(u32 h, u32 k);
-extern u64 lk_nat_hash(u64 n);
 extern u64 lk_name_hash(u64 n);
 extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
 extern u64 lk_level_hash(u64 u);
@@ -538,7 +539,17 @@ u64 lk_expr_mk_mdata(LkRuntime *rt, u64 md, u64 e) {
 
 u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e) {
   u64 ed = lk_expr_data(e);
-  u32 pfx_h = (u32)lk_mix_hash(23ULL, lk_mix_hash(lk_name_hash(sname), lk_nat_hash(idx)));
+  /* Match `Lean/Expr.lean:492` (`Hashable Nat = UInt64.ofNat`, i.e. `lk_nat_to_u64_mod(idx)`). */
+  u64 idx_h = 0ULL;
+  if ((idx & LK_SCALAR_MASK) != 0ULL) {
+    idx_h = idx >> 1ULL;
+  } else {
+    LkMpz *z = (LkMpz *)idx;
+    if (z->mp_size != 0) {
+      idx_h = z->mp_d[0ULL];
+    }
+  }
+  u32 pfx_h = (u32)lk_mix_hash(23ULL, lk_mix_hash(lk_name_hash(sname), idx_h));
   u32 h = lk_mix_hash32(pfx_h, (u32)ed);
   u64 bvr = ed >> 44ULL;
   u32 dp = ((u32)((ed >> 32ULL) & 255ULL)) + 1u;
@@ -558,7 +569,7 @@ u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e) {
   return o;
 }
 
-/* Upstream `lean_lit_type` / `Literal.type` (`expr.cpp:69-70`, `Lean/Expr.lean:624-629`):
+/* Upstream `lean_lit_type` / `Literal.type` (`expr.cpp:69-70`, `Lean/Expr.lean:631-636`):
    borrows `lit`, returns owned `Expr.const `Nat []` or `Expr.const `String []` (`0` on OOM). */
 u64 lk_lit_type(LkRuntime *rt, u64 lit) {
   u64 s = 0ULL;
@@ -634,7 +645,7 @@ u64 lk_expr_get_app_num_args(u64 e) {
   return n;
 }
 
-/* Upstream `Expr.consumeTypeAnnotations` (`Lean/Expr.lean:1773-1780`, `expr.cpp:320`):
+/* Upstream `Expr.consumeTypeAnnotations` (`Lean/Expr.lean:1780-1787`, `expr.cpp:320`):
    strips `outParam`/`semiOutParam` (1-arg) and `optParam`/`autoParam` (2-arg) wrappers.
    Returns borrowed `Expr` (zero-alloc, cannot OOM). */
 u64 lk_expr_consume_type_annotations(u64 e) {

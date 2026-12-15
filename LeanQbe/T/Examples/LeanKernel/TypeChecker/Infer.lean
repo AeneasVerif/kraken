@@ -431,6 +431,11 @@ expected<expr, KernelErr> tc_infer_proj(
     return expected<expr, KernelErr>::err(
       tc_fail(tc, LK_ERR_UNKNOWN_CONSTANT, e.raw(), 0ULL, ctor_nm.raw()));
   }
+  /* P1-03: upstream `instantiate_type_lparams` rejects lparam arity mismatch (tc.cpp:262). */
+  if (c_info.lparams().length() != ind.const_levels().length()) {
+    return expected<expr, KernelErr>::err(
+      tc_fail(tc, LK_ERR_INVALID_PROJ, e.raw(), 0ULL, sname.raw()));
+  }
   TRY(expr r, adopt_tc_expr(tc, lk_expr_instantiate_lparams(
     __lk_rt, pool, c_info.type().raw(), c_info.lparams().raw(), ind.const_levels().raw())));
   u64 i = 0ULL;

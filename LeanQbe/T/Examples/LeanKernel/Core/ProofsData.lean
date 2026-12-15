@@ -1133,11 +1133,17 @@ theorem lkLevel_mkIMax_sem (ρ : LkName → Nat) (u v : LkLevel) :
     by_cases hv0 : (v == .zero) = true
     · simp only [hv0, ↓reduceIte]; rw [beq_iff_eq.mp hv0]; simp [LkLevel.eval, lkNatIMax]
     · simp only [hv0, Bool.false_eq_true, ↓reduceIte]
-      by_cases hu0 : (u == .zero) = true
-      · simp only [hu0, ↓reduceIte]; rw [beq_iff_eq.mp hu0]
-        simp only [LkLevel.eval, lkNatIMax]
-        by_cases h : v.eval ρ = 0 <;> simp [h]
-      · simp only [hu0, Bool.false_eq_true, ↓reduceIte]
+      by_cases hu01 : (u == .zero || u == .succ .zero) = true
+      · simp only [hu01, ↓reduceIte]
+        simp only [Bool.or_eq_true, beq_iff_eq] at hu01
+        rcases hu01 with rfl | rfl
+        · simp only [LkLevel.eval, lkNatIMax]
+          by_cases h : v.eval ρ = 0 <;> simp [h]
+        · simp only [LkLevel.eval, lkNatIMax]
+          by_cases h : v.eval ρ = 0
+          · simp [h]
+          · simp only [h, ↓reduceIte, Nat.max]; omega
+      · simp only [hu01, Bool.false_eq_true, ↓reduceIte]
         by_cases heq : (u == v) = true
         · simp only [heq, ↓reduceIte]; rw [beq_iff_eq.mp heq]
           simp only [lkNatIMax]

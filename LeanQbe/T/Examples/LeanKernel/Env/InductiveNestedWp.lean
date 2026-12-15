@@ -420,8 +420,9 @@ theorem lk_nested_state_destroy_rollback_sound (Γ : Env)
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
       intro l t v sl ce m0 Qrb Qend
-        ⟨hK, hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
-      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]; rw [ite_eq_right hnm0]
+        ⟨hK, henv0', hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
+      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
+      rw [ite_eq_right (not_or.mpr ⟨henv0', hnm0⟩)]
       refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
@@ -1485,13 +1486,13 @@ theorem lean__elim_nested_inductive_result__add_const_tracked_wp (Γ : Env)
 /-- Exact WP contract for `elim_nested_inductive_result::restore_constructor_name`
 (`InductiveNested.lean:830`, `inductive.cpp:910-919`). -/
 @[expose] def lkNestedRestoreCtorNameSpec
-    (S_find : Spec [i64, i64, i64] [i64])
+    (S_find : Spec [i64, i64, i64, i64] [i64])
     (S_appFn : Spec [i64] [i64])
     (S_repPfx : Spec [i64, i64, i64, i64, i64] [i64]) :
     Spec [i64, i64, i64, i64] [.bool, i64, i32] :=
   fun (rt, st, auxEnv, cnstrNm, ()) m Q _ =>
     ∃ (pool : BitVec 64) (R0 : Mem 64 → Prop), (cell64 (st + 8#64) pool ⋆ R0) m ∧
-      lkCps S_find (pool, auxEnv, cnstrNm, ()) (fun (ci, ()) m1 =>
+      lkCps S_find (rt, pool, auxEnv, cnstrNm, ()) (fun (ci, ()) m1 =>
         if ci = 0#64 then Q (false, 0#64, 17#32, ()) m1
         else
           lkCps (lkCinfoIsKindSpec 6#32) (ci, ()) (fun (isC, ()) m2 =>
@@ -1516,10 +1517,10 @@ theorem lean__elim_nested_inductive_result__add_const_tracked_wp (Γ : Env)
                             else Q (true, res, 0#32, ()) m5)) m4)) m3))) m2) m1) m
 
 theorem lean__elim_nested_inductive_result__restore_constructor_name_wp (Γ : Env)
-    (S_find : Spec [i64, i64, i64] [i64]) (hFindM : SpecMono S_find)
+    (S_find : Spec [i64, i64, i64, i64] [i64]) (hFindM : SpecMono S_find)
     (S_appFn : Spec [i64] [i64]) (hAppFnM : SpecMono S_appFn)
     (S_repPfx : Spec [i64, i64, i64, i64, i64] [i64]) (hRepM : SpecMono S_repPfx)
-    (hFind : Γ.Has "lk_env_find" S_find)
+    (hFind : Γ.Has "lk_env_find_rt" S_find)
     (hIsCtor : Γ.Has "lk_cinfo_is_ctor" (lkCinfoIsKindSpec 6#32))
     (hVal : Γ.Has "lk_cinfo_val" (lkFieldGetSpec 0))
     (hInd : Γ.Has "lk_ctor_val_induct" (lkFieldGetSpec 1))
@@ -2128,7 +2129,7 @@ theorem nv_lk_nested_state_destroy_rollback : NvNestedRollbackProp := by
       ⟨slF, regsF, R', hm, hRef, hLk⟩
   · dsimp only [List.map, List.zip, List.reverse]; rw [hCiName]
     refine ⟨⟨_, by framecalc using hmEnvUnf⟩,
-      by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
+      by decide, by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
       ⟨fun _ _ _ _ h => False.elim h, fun _ _ _ h => False.elim h⟩,
       lkNameMemDet_of_nat_det (fun _ _ _ h => False.elim h),
       rfl, fun i hi hst => ?_, _, by framecalc using hmEnv, ?_⟩

@@ -46,8 +46,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Upstream-Faithful `LocalCtx` & `NameGenerator` (`TypeChecker/LocalCtx`, `LK-3a.2`)
 
 100% architecture-free (`0` ISA imports, `0` `stackalloc`, acyclic, `<= 6` args, `<= std3`) C++0
-port of upstream Lean `4.37.0` `src/kernel/local_ctx.{h,cpp}` and `src/util/name_generator.{h,cpp}`
-registering `cpp0_header! "lk_local_ctx.hpp"`:
+port of upstream Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/local_ctx.{h,cpp}` and
+`src/util/name_generator.{h,cpp}` registering `cpp0_header! "lk_local_ctx.hpp"`:
 
 1. **`LkNameGen` (`sizeof == 16`)**:
    - `{ u64 prefix; u64 next_idx; }` with `lk_ngen_init`, `lk_ngen_init_kernel_fresh` (allocating
@@ -508,7 +508,7 @@ extern \"C\" {
 }
 
 /* Allocate `_kernel_fresh` prefix string without `.rodata` or `stackalloc`
-   (upstream `type_checker.cpp:1294`). Returns `1u` on success, `0u` on OOM. */
+   (upstream `type_checker.cpp:1333 @ 6cb9bf8b09`). Returns `1u` on success, `0u` on OOM. */
 extern \"C\" u32 lk_ngen_init_kernel_fresh(LkRuntime *rt, LkNameGen *ng) {
   u64 s = lk_alloc_string(rt, 14ULL, 14ULL, 13ULL);
   if (s == 0ULL) {
@@ -595,7 +595,7 @@ extern \"C\" u64 lk_lctx_get_let_value(LkLocalCtx *lctx, u64 e) {
   return lk_ctor_get(d, 4u);
 }
 
-/* Single ζ-reduction step for `whnf_fvar` (`type_checker.cpp:445-452`):
+/* Single ζ-reduction step for `whnf_fvar` (`type_checker.cpp:399-407,446-453 @ 6cb9bf8b09`):
    returns an owned `lk_inc`-ed let value if `e` is a let-bound `Expr.fvar`, else `0ULL`. */
 extern \"C\" u64 lk_lctx_whnf_fvar(LkLocalCtx *lctx, u64 e) {
   u64 v = lk_lctx_get_let_value(lctx, e);

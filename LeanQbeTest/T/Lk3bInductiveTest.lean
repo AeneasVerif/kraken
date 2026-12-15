@@ -194,8 +194,10 @@ extern \"C\" {
   u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
   void lk_rt_destroy(LkRuntime *rt);
   u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
+  u64 lk_expr_mk_fvar(LkRuntime *rt, u64 id);
   u64 lk_expr_mk_forall(LkRuntime *rt, u64 name, u64 ty, u64 body, u32 bi);
   u64 lk_expr_mk_proj(LkRuntime *rt, u64 sn, u64 idx, u64 e);
+  void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 }
 
 static u64 mk_nm1(LkRuntime *rt, u32 ch) {
@@ -285,6 +287,19 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
     return 6ULL;
   }
   lk_dec(rt, badDecl);
+  /* 5. TCB-P0-2: forged `Expr.fvar` with `Expr.Data = 0` inside inductive type rejected! */
+  lk_inc(nA);
+  u64 fFv = lk_expr_mk_fvar(rt, nA);
+  lk_ctor_set_uint64(fFv, 8u, 0ULL);
+  lk_inc(s0);
+  u64 fItTy = lk_expr_mk_app(rt, s0, fFv);
+  lk_inc(nA);
+  u64 fDecl = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),
+    lk_list_cons(rt, lk_indtype_mk(rt, nA, fItTy, lk_list_nil()), lk_list_nil()), 0u);
+  if (lk_ind_precheck_decl(rt, pool, fDecl) != LK_IND_ERR_HAS_MVAR_FVAR) {
+    return 7ULL;
+  }
+  lk_dec(rt, fDecl);
   lk_dec(rt, s0); lk_dec(rt, nXB); lk_dec(rt, nX);
   lk_dec(rt, nAB); lk_dec(rt, nB); lk_dec(rt, nA);
   if (rt->live_objs != 0ULL) {
@@ -296,7 +311,7 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
 "
 
 private def lk3bHelpersMod : LeanQbe.T.Module :=
-  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++
+  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkEnvRt_fns ++
       lkIndBase_fns ++ lkIndPreCheckSrc_fns ++ lk3bDrvSrc_fns
     externs := []
     exits := [] }
@@ -451,6 +466,20 @@ private def lk3bAsanDriver : String :=
   "  if (rt_live(rt) != live_before) {\n" ++
   "    fprintf(stderr, \"leak on rollback\\n\"); return 5;\n" ++
   "  }\n" ++
+  "  /* P1-2 / P2-1 ASan regressions: scalar decl + truncated Expr before Expr.Data */\n" ++
+  "  if (lk_env_add_inductive(rt, 0ULL, env, 1ULL, ops) != 2u) return 14;\n" ++
+  "  if (lk_ind_check_no_mvar_fvar(0ULL) != 2u || lk_ind_check_no_mvar_fvar(1ULL) != 2u)\n" ++
+  "    return 15;\n" ++
+  "  uint64_t trunc_e = lk_alloc_ctor(rt, 3u, 1u, 0u);\n" ++
+  "  lk_ctor_set(trunc_e, 0u, lk_level_zero());\n" ++
+  "  if (lk_ind_check_no_mvar_fvar(trunc_e) != 2u) return 16;\n" ++
+  "  uint64_t nTr = mk_n1(rt, \"TruncInd\");\n" ++
+  "  uint64_t dTr = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),\n" ++
+  "    lk_list_cons(rt, lk_indtype_mk_flags(rt, nTr, trunc_e, lk_list_nil(), 0x10u),\n" ++
+  "      lk_list_nil()), 0u);\n" ++
+  "  if (lk_env_add_inductive(rt, 0ULL, env, dTr, ops) != 2u) return 17;\n" ++
+  "  lk_dec(rt, dTr);\n" ++
+  "  if (rt_live(rt) != live_before) return 18;\n" ++
   "  lk_dec(rt, s0); lk_dec(rt, nFalse);\n" ++
   "  lk_env_destroy(rt, env);\n" ++
   "  if (rt_live(rt) != 0ULL) {\n" ++

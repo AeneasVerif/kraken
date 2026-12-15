@@ -20,7 +20,7 @@ Strictly X64-isolated (`checkEnvNoArm`) leaf test (`0` `public import`, `<= std3
 2. Emits all 3 verified ELF64 `.o` objects directly from computable certified `Cert.code` streams
    (`0` `PrintC`, `0` host `cc`, `0` re-lowering!).
 3. Verifies `readelf -h -S -s` (`Advanced Micro Devices X86-64`, `ET_REL`, NX `.note.GNU-stack`),
-   `ld.lld -r` combined relocatable link (`771` `T`, `0` `U` undefined symbols!), and
+   `ld.lld -r` combined relocatable link (`776` `T`, `0` `U` undefined symbols!), and
    every public C ABI + shim helper symbol.
 4. Audits `<= std3` axioms across ALL exported `MatMod_eq`, `Cert_code_eq`, cross-layer bound,
    `indBudget`, `FnSpecGen`, `FnSpec`, `checkCompileGenResult`, and `Obj{1,2,3}_elf_sound`
@@ -134,8 +134,8 @@ private def lkFkX64SmokeC : String :=
     let lines := nmOut.splitOn "\n"
     let defCount := (lines.filter fun l => hasSubstr l " T ").length
     let undefLines := lines.filter fun l => hasSubstr l " U "
-    if defCount != 771 then
-      throw (IO.userError s!"expected 771 defined T syms, got {defCount}")
+    if defCount != 776 then
+      throw (IO.userError s!"expected 776 defined T syms, got {defCount}")
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
     for sym in lkFullKernelPublicSyms ++ lkFkShimL1Seeds do
