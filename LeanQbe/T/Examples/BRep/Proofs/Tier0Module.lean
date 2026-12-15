@@ -15,7 +15,6 @@ import LeanQbe.T.Examples.BRep.Proofs.Tier0Fb64AddMulWp
 import LeanQbe.T.Examples.BRep.Proofs.Tier0Fb64ArithWp
 import LeanQbe.T.Examples.BRep.Proofs.Tier0Math
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -104,17 +103,69 @@ private theorem fb64WordAt_reads {p : BitVec 64} {w : Fb64Word} {R : Mem 64 → 
 private theorem fb64Reads_congr {m : Mem 64} {a b : BitVec 64} {w : Fb64Word}
     (hab : a = b) (h : Fb64Reads m a w) : Fb64Reads m b w := hab ▸ h
 
+private theorem sep_mono_r {P Q Q' : Mem 64 → Prop} {m : Mem 64}
+    (f : ∀ m', Q m' → Q' m') (h : (P ⋆ Q) m) : (P ⋆ Q') m := by
+  rw [sep_comm] at h ⊢; exact sep_mono f h
+
+private theorem sep_mono2 {P P' Q Q' : Mem 64 → Prop} {m : Mem 64}
+    (fp : ∀ m', P m' → P' m') (fq : ∀ m', Q m' → Q' m') (h : (P ⋆ Q) m) : (P' ⋆ Q') m :=
+  sep_mono fp (sep_mono_r fq h)
+
+private theorem sep_shift_r {L A R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((L ⋆ A) ⋆ R) m) : (L ⋆ (A ⋆ R)) m := by
+  rwa [sep_assoc] at h
+
+private theorem sep_pop_mid {L A R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((L ⋆ A) ⋆ R) m) : (A ⋆ (L ⋆ R)) m := by
+  rw [sep_comm L A, sep_assoc] at h; exact h
+
+private theorem flat4_fix {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ H) m) : (H ⋆ (A ⋆ B ⋆ C)) m := by
+  rwa [sep_comm] at h
+
+private theorem flat4_to_sep3 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ H) m) : (A ⋆ (B ⋆ C ⋆ H)) m := by
+  rwa [sep_assoc, sep_assoc, ← sep_assoc B C H] at h
+
+private theorem sep3_to_flat4 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C ⋆ H)) m) : (A ⋆ B ⋆ C ⋆ H) m := by
+  rwa [← sep_assoc, ← sep_assoc] at h
+
+private theorem sep3_fix {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C ⋆ H)) m) : (H ⋆ (A ⋆ B ⋆ C)) m :=
+  flat4_fix (sep3_to_flat4 h)
+
+private theorem flat4_to_slot4 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ H) m) : (B ⋆ (A ⋆ C ⋆ H)) m := by
+  rw [sep_comm A B] at h; exact flat4_to_sep3 h
+
+private theorem flat4_to_slot5 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ H) m) : (C ⋆ (A ⋆ B ⋆ H)) m := by
+  rw [sep_comm (A ⋆ B) C, sep_assoc] at h; exact h
+
+private theorem sep3_swap01 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C ⋆ H)) m) : (B ⋆ (A ⋆ C ⋆ H)) m :=
+  flat4_to_slot4 (sep3_to_flat4 h)
+
+private theorem sep3_swap02 {A B C H : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C ⋆ H)) m) : (C ⋆ (A ⋆ B ⋆ H)) m :=
+  flat4_to_slot5 (sep3_to_flat4 h)
+
 private theorem reads_of_sep3_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 → Prop} {m : Mem 64}
     (hwf : w.Wf) (h : (Fb64WordAt p w ⋆ (B ⋆ C ⋆ D)) m) : Fb64Reads m p w :=
   fb64WordAt_reads hwf h
 
 private theorem reads_of_sep3_1 {p : BitVec 64} {w : Fb64Word} {A C D : Mem 64 → Prop} {m : Mem 64}
     (hwf : w.Wf) (h : (A ⋆ (Fb64WordAt p w ⋆ C ⋆ D)) m) : Fb64Reads m p w :=
-  fb64WordAt_reads hwf (show (Fb64WordAt p w ⋆ (A ⋆ C ⋆ D)) m by fperm h)
+  fb64WordAt_reads hwf (sep3_swap01 h)
+
+private theorem reads_of_sep3_2 {p : BitVec 64} {w : Fb64Word} {A B D : Mem 64 → Prop} {m : Mem 64}
+    (hwf : w.Wf) (h : (A ⋆ (B ⋆ Fb64WordAt p w ⋆ D)) m) : Fb64Reads m p w :=
+  fb64WordAt_reads hwf (sep3_swap02 h)
 
 private theorem reads_of_flat4_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 → Prop} {m : Mem 64}
     (hwf : w.Wf) (h : (Fb64WordAt p w ⋆ B ⋆ C ⋆ D) m) : Fb64Reads m p w :=
-  fb64WordAt_reads hwf (show (Fb64WordAt p w ⋆ (B ⋆ C ⋆ D)) m by fperm h)
+  fb64WordAt_reads hwf (flat4_to_sep3 h)
 
 private theorem slot_of_sep3_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64WordAt p w ⋆ (B ⋆ C ⋆ D)) m) : (Fb64Slot p ⋆ (B ⋆ C ⋆ D)) m :=
@@ -122,15 +173,15 @@ private theorem slot_of_sep3_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 �
 
 private theorem slot_of_sep3_1 {p : BitVec 64} {w : Fb64Word} {A C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (Fb64WordAt p w ⋆ C ⋆ D)) m) : (Fb64Slot p ⋆ (A ⋆ C ⋆ D)) m :=
-  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (show (Fb64WordAt p w ⋆ (A ⋆ C ⋆ D)) m by fperm h)
+  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (sep3_swap01 h)
 
 private theorem slot_of_sep3_2 {p : BitVec 64} {w : Fb64Word} {A B D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ Fb64WordAt p w ⋆ D)) m) : (Fb64Slot p ⋆ (A ⋆ B ⋆ D)) m :=
-  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (show (Fb64WordAt p w ⋆ (A ⋆ B ⋆ D)) m by fperm h)
+  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (sep3_swap02 h)
 
 private theorem slot_of_flat4_0 {p : BitVec 64} {w : Fb64Word} {B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64WordAt p w ⋆ B ⋆ C ⋆ D) m) : (Fb64Slot p ⋆ (B ⋆ C ⋆ D)) m :=
-  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (show (Fb64WordAt p w ⋆ (B ⋆ C ⋆ D)) m by fperm h)
+  sep_mono (fun _ hx => fb64WordAt_to_slot hx) (flat4_to_sep3 h)
 
 private theorem fb64_zero_word_eq_zero {w : Fb64Word} {c : CReal}
     (henc : w.Encloses c) (hm0 : w.mid_m = 0#64) (hr0 : w.rad_m = 0#32) :
@@ -233,101 +284,29 @@ private theorem surfProxy_unpack {p : BitVec 64} {F : Pt3 → CReal} {R : Mem 64
     (h : (SurfProxyAt p F ⋆ R) m) : SurfUnpacked p F R m := by
   obtain ⟨mS, ⟨kind, flags, cx, cy, cz, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9,
     hPlane, hQuad, hmS⟩, hEq⟩ := sep_extract_eq2 h
-  have h0 : (Fb64At (p + 16#64) cx ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm hmS
-  obtain ⟨wcx, hwfCx, hencCx, h0⟩ := fb64At_unpack h0
-  have h1 : (Fb64At (p + 32#64) cy ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h0
-  obtain ⟨wcy, hwfCy, hencCy, h1⟩ := fb64At_unpack h1
-  have h2 : (Fb64At (p + 48#64) cz ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h1
-  obtain ⟨wcz, hwfCz, hencCz, h2⟩ := fb64At_unpack h2
-  have h3 : (Fb64At (p + 64#64) c0 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h2
-  obtain ⟨wc0, hwfC0, hencC0, h3⟩ := fb64At_unpack h3
-  have h4 : (Fb64At (p + 80#64) c1 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h3
-  obtain ⟨wc1, hwfC1, hencC1, h4⟩ := fb64At_unpack h4
-  have h5 : (Fb64At (p + 96#64) c2 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h4
-  obtain ⟨wc2, hwfC2, hencC2, h5⟩ := fb64At_unpack h5
-  have h6 : (Fb64At (p + 112#64) c3 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h5
-  obtain ⟨wc3, hwfC3, hencC3, h6⟩ := fb64At_unpack h6
-  have h7 : (Fb64At (p + 128#64) c4 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h6
-  obtain ⟨wc4, hwfC4, hencC4, h7⟩ := fb64At_unpack h7
-  have h8 : (Fb64At (p + 144#64) c5 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h7
-  obtain ⟨wc5, hwfC5, hencC5, h8⟩ := fb64At_unpack h8
-  have h9 : (Fb64At (p + 160#64) c6 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h8
-  obtain ⟨wc6, hwfC6, hencC6, h9⟩ := fb64At_unpack h9
-  have h10 : (Fb64At (p + 176#64) c7 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64At (p + 192#64) c8 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h9
-  obtain ⟨wc7, hwfC7, hencC7, h10⟩ := fb64At_unpack h10
-  have h11 : (Fb64At (p + 192#64) c8 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆
-      Fb64At (p + 208#64) c9)) mS := by fperm h10
-  obtain ⟨wc8, hwfC8, hencC8, h11⟩ := fb64At_unpack h11
-  have h12 : (Fb64At (p + 208#64) c9 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆
-      Fb64WordAt (p + 192#64) wc8)) mS := by
-    fperm h11
-  obtain ⟨wc9, hwfC9, hencC9, h12⟩ := fb64At_unpack h12
+  rcases sep_iff.mp hmS with ⟨m12, m_9, hu9, hd9, h12, ⟨wc9, hwfC9, hencC9, hc9⟩⟩
+  rcases sep_iff.mp h12 with ⟨m11, m_8, hu8, hd8, h11, ⟨wc8, hwfC8, hencC8, hc8⟩⟩
+  rcases sep_iff.mp h11 with ⟨m10, m_7, hu7, hd7, h10, ⟨wc7, hwfC7, hencC7, hc7⟩⟩
+  rcases sep_iff.mp h10 with ⟨m9, m_6, hu6, hd6, h9, ⟨wc6, hwfC6, hencC6, hc6⟩⟩
+  rcases sep_iff.mp h9 with ⟨m8, m_5, hu5, hd5, h8, ⟨wc5, hwfC5, hencC5, hc5⟩⟩
+  rcases sep_iff.mp h8 with ⟨m7, m_4, hu4, hd4, h7, ⟨wc4, hwfC4, hencC4, hc4⟩⟩
+  rcases sep_iff.mp h7 with ⟨m6, m_3, hu3, hd3, h6, ⟨wc3, hwfC3, hencC3, hc3⟩⟩
+  rcases sep_iff.mp h6 with ⟨m5, m_2, hu2, hd2, h5, ⟨wc2, hwfC2, hencC2, hc2⟩⟩
+  rcases sep_iff.mp h5 with ⟨m4, m_1, hu1, hd1, h4, ⟨wc1, hwfC1, hencC1, hc1⟩⟩
+  rcases sep_iff.mp h4 with ⟨m3, m_0, hu0, hd0, h3, ⟨wc0, hwfC0, hencC0, hc0⟩⟩
+  rcases sep_iff.mp h3 with ⟨m2, mz, huz, hdz, h2, ⟨wcz, hwfCz, hencCz, hz⟩⟩
+  rcases sep_iff.mp h2 with ⟨m1, my, huy, hdy, h1, ⟨wcy, hwfCy, hencCy, hy⟩⟩
+  rcases sep_iff.mp h1 with ⟨m0, mx, hux, hdx, h0, ⟨wcx, hwfCx, hencCx, hx⟩⟩
   have hWords :
-      SurfWordsAt p kind flags wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 mS := by
-    unfold SurfWordsAt; fperm h12
+      SurfWordsAt p kind flags wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 mS :=
+    sep_iff.mpr ⟨m12, m_9, hu9, hd9, sep_iff.mpr ⟨m11, m_8, hu8, hd8,
+    sep_iff.mpr ⟨m10, m_7, hu7, hd7, sep_iff.mpr ⟨m9, m_6, hu6, hd6,
+    sep_iff.mpr ⟨m8, m_5, hu5, hd5, sep_iff.mpr ⟨m7, m_4, hu4, hd4,
+    sep_iff.mpr ⟨m6, m_3, hu3, hd3, sep_iff.mpr ⟨m5, m_2, hu2, hd2,
+    sep_iff.mpr ⟨m4, m_1, hu1, hd1, sep_iff.mpr ⟨m3, m_0, hu0, hd0,
+    sep_iff.mpr ⟨m2, mz, huz, hdz, sep_iff.mpr ⟨m1, my, huy, hdy,
+    sep_iff.mpr ⟨m0, mx, hux, hdx, h0, hx⟩, hy⟩, hz⟩, hc0⟩, hc1⟩, hc2⟩,
+      hc3⟩, hc4⟩, hc5⟩, hc6⟩, hc7⟩, hc8⟩, hc9⟩
   exact .mk kind flags cx cy cz c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 hPlane hQuad
     wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9
     hwfCx hwfCy hwfCz hwfC0 hwfC1 hwfC2 hwfC3 hwfC4 hwfC5 hwfC6 hwfC7 hwfC8 hwfC9
@@ -343,104 +322,33 @@ private theorem surfWordsAt_reads {p kind flags : BitVec 64}
     (h : (SurfWordsAt p kind flags wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 ⋆ R) m) :
     SurfReads m p kind wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 := by
   unfold SurfWordsAt at h
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · exact loadVal_cell64 (show (cell64 p kind ⋆ (cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfCx (show (Fb64WordAt (p + 16#64) wcx ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfCy (show (Fb64WordAt (p + 32#64) wcy ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfCz (show (Fb64WordAt (p + 48#64) wcz ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC0 (show (Fb64WordAt (p + 64#64) wc0 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC1 (show (Fb64WordAt (p + 80#64) wc1 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC2 (show (Fb64WordAt (p + 96#64) wc2 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC3 (show (Fb64WordAt (p + 112#64) wc3 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC4 (show (Fb64WordAt (p + 128#64) wc4 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC5 (show (Fb64WordAt (p + 144#64) wc5 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC6 (show (Fb64WordAt (p + 160#64) wc6 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC7 (show (Fb64WordAt (p + 176#64) wc7 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC8 (show (Fb64WordAt (p + 192#64) wc8 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆
-      Fb64WordAt (p + 208#64) wc9 ⋆ R)) m by fperm h)
-  · exact fb64WordAt_reads hwfC9 (show (Fb64WordAt (p + 208#64) wc9 ⋆
-      (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 16#64) wcx ⋆ Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆
-      Fb64WordAt (p + 192#64) wc8 ⋆ R)) m by fperm h)
+  have h12 := sep_shift_r h
+  have h11 := sep_shift_r h12
+  have h10 := sep_shift_r h11
+  have h9  := sep_shift_r h10
+  have h8  := sep_shift_r h9
+  have h7  := sep_shift_r h8
+  have h6  := sep_shift_r h7
+  have h5  := sep_shift_r h6
+  have h4  := sep_shift_r h5
+  have h3  := sep_shift_r h4
+  have h2  := sep_shift_r h3
+  have h1  := sep_shift_r h2
+  have h0  := sep_shift_r h1
+  exact ⟨loadVal_cell64 (sep_shift_r h0),
+    fb64WordAt_reads hwfCx (sep_pop_mid h1),
+    fb64WordAt_reads hwfCy (sep_pop_mid h2),
+    fb64WordAt_reads hwfCz (sep_pop_mid h3),
+    fb64WordAt_reads hwfC0 (sep_pop_mid h4),
+    fb64WordAt_reads hwfC1 (sep_pop_mid h5),
+    fb64WordAt_reads hwfC2 (sep_pop_mid h6),
+    fb64WordAt_reads hwfC3 (sep_pop_mid h7),
+    fb64WordAt_reads hwfC4 (sep_pop_mid h8),
+    fb64WordAt_reads hwfC5 (sep_pop_mid h9),
+    fb64WordAt_reads hwfC6 (sep_pop_mid h10),
+    fb64WordAt_reads hwfC7 (sep_pop_mid h11),
+    fb64WordAt_reads hwfC8 (sep_pop_mid h12),
+    fb64WordAt_reads hwfC9 (sep_pop_mid h)⟩
 
 private theorem surfWordsAt_to_proxy {p kind flags : BitVec 64} {F : Pt3 → CReal}
     {cx cy cz c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 : CReal}
@@ -458,101 +366,18 @@ private theorem surfWordsAt_to_proxy {p kind flags : BitVec 64} {F : Pt3 → CRe
     (hencC9 : wc9.Encloses c9)
     {m : Mem 64}
     (h : SurfWordsAt p kind flags wcx wcy wcz wc0 wc1 wc2 wc3 wc4 wc5 wc6 wc7 wc8 wc9 m) :
-    SurfProxyAt p F m := by
-  unfold SurfWordsAt at h
-  have h0' : (Fb64WordAt (p + 16#64) wcx ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64WordAt (p + 32#64) wcy ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h
-  have h0 := sep_mono (fun _ hx => fb64WordAt_to_at hwfCx hencCx hx) h0'
-  have h1' : (Fb64WordAt (p + 32#64) wcy ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64WordAt (p + 48#64) wcz ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h0
-  have h1 := sep_mono (fun _ hx => fb64WordAt_to_at hwfCy hencCy hx) h1'
-  have h2' : (Fb64WordAt (p + 48#64) wcz ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆
-      Fb64WordAt (p + 64#64) wc0 ⋆ Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h1
-  have h2 := sep_mono (fun _ hx => fb64WordAt_to_at hwfCz hencCz hx) h2'
-  have h3' : (Fb64WordAt (p + 64#64) wc0 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64WordAt (p + 80#64) wc1 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h2
-  have h3 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC0 hencC0 hx) h3'
-  have h4' : (Fb64WordAt (p + 80#64) wc1 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64WordAt (p + 96#64) wc2 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h3
-  have h4 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC1 hencC1 hx) h4'
-  have h5' : (Fb64WordAt (p + 96#64) wc2 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆
-      Fb64WordAt (p + 112#64) wc3 ⋆ Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h4
-  have h5 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC2 hencC2 hx) h5'
-  have h6' : (Fb64WordAt (p + 112#64) wc3 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64WordAt (p + 128#64) wc4 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h5
-  have h6 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC3 hencC3 hx) h6'
-  have h7' : (Fb64WordAt (p + 128#64) wc4 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64WordAt (p + 144#64) wc5 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h6
-  have h7 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC4 hencC4 hx) h7'
-  have h8' : (Fb64WordAt (p + 144#64) wc5 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆
-      Fb64WordAt (p + 160#64) wc6 ⋆ Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h7
-  have h8 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC5 hencC5 hx) h8'
-  have h9' : (Fb64WordAt (p + 160#64) wc6 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64WordAt (p + 176#64) wc7 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h8
-  have h9 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC6 hencC6 hx) h9'
-  have h10' : (Fb64WordAt (p + 176#64) wc7 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64WordAt (p + 192#64) wc8 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h9
-  have h10 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC7 hencC7 hx) h10'
-  have h11' : (Fb64WordAt (p + 192#64) wc8 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆
-      Fb64WordAt (p + 208#64) wc9)) m := by fperm h10
-  have h11 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC8 hencC8 hx) h11'
-  have h12' : (Fb64WordAt (p + 208#64) wc9 ⋆ (cell64 p kind ⋆ cell64 (p + 8#64) flags ⋆
-      Fb64At (p + 16#64) cx ⋆ Fb64At (p + 32#64) cy ⋆ Fb64At (p + 48#64) cz ⋆
-      Fb64At (p + 64#64) c0 ⋆ Fb64At (p + 80#64) c1 ⋆ Fb64At (p + 96#64) c2 ⋆
-      Fb64At (p + 112#64) c3 ⋆ Fb64At (p + 128#64) c4 ⋆ Fb64At (p + 144#64) c5 ⋆
-      Fb64At (p + 160#64) c6 ⋆ Fb64At (p + 176#64) c7 ⋆ Fb64At (p + 192#64) c8)) m := by
-    fperm h11
-  have h12 := sep_mono (fun _ hx => fb64WordAt_to_at hwfC9 hencC9 hx) h12'
-  exact ⟨kind, flags, cx, cy, cz, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, hPlane, hQuad,
-    by fperm h12⟩
+    SurfProxyAt p F m :=
+  ⟨kind, flags, cx, cy, cz, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, hPlane, hQuad,
+    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
+    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
+    sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ => sep_mono2 (fun _ =>
+    sep_mono_r (fun _ => fb64WordAt_to_at hwfCx hencCx))
+      (fun _ => fb64WordAt_to_at hwfCy hencCy)) (fun _ => fb64WordAt_to_at hwfCz hencCz))
+      (fun _ => fb64WordAt_to_at hwfC0 hencC0)) (fun _ => fb64WordAt_to_at hwfC1 hencC1))
+      (fun _ => fb64WordAt_to_at hwfC2 hencC2)) (fun _ => fb64WordAt_to_at hwfC3 hencC3))
+      (fun _ => fb64WordAt_to_at hwfC4 hencC4)) (fun _ => fb64WordAt_to_at hwfC5 hencC5))
+      (fun _ => fb64WordAt_to_at hwfC6 hencC6)) (fun _ => fb64WordAt_to_at hwfC7 hencC7))
+      (fun _ => fb64WordAt_to_at hwfC8 hencC8)) (fun _ => fb64WordAt_to_at hwfC9 hencC9) h⟩
 
 private theorem ivBox3At_loads {p : BitVec 64} {b : IvBox3Keys} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (IvBox3At p b ⋆ R) m) : BoxLoads m p b := by
@@ -573,61 +398,46 @@ private theorem ivBox3At_loads {p : BitVec 64} {b : IvBox3Keys} {R : Mem 64 → 
     have := loadVal_array64 (i := 5) (by simp) ha; simpa using this
   exact ⟨hwf, h0, h1, h2, h3, h4, h5⟩
 
+private theorem fb64ArraySlot10_eq (p : BitVec 64) :
+    Fb64ArraySlot p 10 =
+      (Fb64Slot p ⋆ (Fb64Slot (p + 16#64) ⋆ (Fb64Slot (p + 32#64) ⋆
+       (Fb64Slot (p + 48#64) ⋆ (Fb64Slot (p + 64#64) ⋆ (Fb64Slot (p + 80#64) ⋆
+        Fb64ArraySlot (p + 96#64) 4)))))) := by
+  have h32 : p + 16#64 + 16#64 = p + 32#64 := bv64_add2_eq (by decide)
+  have h48 : p + 32#64 + 16#64 = p + 48#64 := bv64_add2_eq (by decide)
+  have h64 : p + 48#64 + 16#64 = p + 64#64 := bv64_add2_eq (by decide)
+  have h80 : p + 64#64 + 16#64 = p + 80#64 := bv64_add2_eq (by decide)
+  have h96 : p + 80#64 + 16#64 = p + 96#64 := bv64_add2_eq (by decide)
+  change (Fb64Slot p ⋆ (Fb64Slot (p + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64) ⋆
+    (Fb64Slot (p + 16#64 + 16#64 + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64) ⋆
+    (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) ⋆
+      Fb64ArraySlot (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 4)))))) = _
+  rw [h32, h48, h64, h80, h96]
+
 private theorem fb64ArraySlot10_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64ArraySlot p 10 ⋆ R) m) :
     (Fb64Slot p ⋆ Fb64Slot (p + 16#64) ⋆ Fb64Slot (p + 32#64) ⋆
       Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
       Fb64ArraySlot (p + 96#64) 4 ⋆ R) m := by
-  have h32 : p + 16#64 + 16#64 = p + 32#64 := by bv_omega
-  have h48 : p + 16#64 + 16#64 + 16#64 = p + 48#64 := by bv_omega
-  have h64 : p + 16#64 + 16#64 + 16#64 + 16#64 = p + 64#64 := by bv_omega
-  have h80 : p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 = p + 80#64 := by bv_omega
-  have h96 : p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 = p + 96#64 := by bv_omega
-  unfold Fb64ArraySlot at h
-  unfold Fb64ArraySlot at h
-  unfold Fb64ArraySlot at h
-  unfold Fb64ArraySlot at h
-  unfold Fb64ArraySlot at h
-  unfold Fb64ArraySlot at h
-  rw [h96, h80, h64, h48, h32] at h
-  fperm h
+  rw [fb64ArraySlot10_eq] at h; fperm h
 
 private theorem fb64ArraySlot10_repack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64Slot p ⋆ Fb64Slot (p + 16#64) ⋆ Fb64Slot (p + 32#64) ⋆
       Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
       Fb64ArraySlot (p + 96#64) 4 ⋆ R) m) :
     (Fb64ArraySlot p 10 ⋆ R) m := by
-  have h32 : p + 16#64 + 16#64 = p + 32#64 := by bv_omega
-  have h48 : p + 16#64 + 16#64 + 16#64 = p + 48#64 := by bv_omega
-  have h64 : p + 16#64 + 16#64 + 16#64 + 16#64 = p + 64#64 := by bv_omega
-  have h80 : p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 = p + 80#64 := by bv_omega
-  have h96 : p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 = p + 96#64 := by bv_omega
-  change ((Fb64Slot p ⋆ (Fb64Slot (p + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64) ⋆
-    (Fb64Slot (p + 16#64 + 16#64 + 16#64) ⋆ (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64) ⋆
-    (Fb64Slot (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) ⋆
-      Fb64ArraySlot (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 4)))))) ⋆ R) m
-  rw [h96, h80, h64, h48, h32]
-  fperm h
+  rw [fb64ArraySlot10_eq]; fperm h
 
 private theorem fb64Words3_to_slot10 {p : BitVec 64} {w0 w1 w2 : Fb64Word}
     {R : Mem 64 → Prop} {m : Mem 64}
     (h : (Fb64WordAt p w0 ⋆ Fb64WordAt (p + 16#64) w1 ⋆ Fb64WordAt (p + 32#64) w2 ⋆
       Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
       Fb64ArraySlot (p + 96#64) 4 ⋆ R) m) :
-    (Fb64ArraySlot p 10 ⋆ R) m := by
-  have h0' : (Fb64WordAt p w0 ⋆ (Fb64WordAt (p + 16#64) w1 ⋆ Fb64WordAt (p + 32#64) w2 ⋆
-      Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
-      Fb64ArraySlot (p + 96#64) 4 ⋆ R)) m := by fperm h
-  have h0 := sep_mono (fun _ hx => fb64WordAt_to_slot hx) h0'
-  have h1' : (Fb64WordAt (p + 16#64) w1 ⋆ (Fb64Slot p ⋆ Fb64WordAt (p + 32#64) w2 ⋆
-      Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
-      Fb64ArraySlot (p + 96#64) 4 ⋆ R)) m := by fperm h0
-  have h1 := sep_mono (fun _ hx => fb64WordAt_to_slot hx) h1'
-  have h2' : (Fb64WordAt (p + 32#64) w2 ⋆ (Fb64Slot p ⋆ Fb64Slot (p + 16#64) ⋆
-      Fb64Slot (p + 48#64) ⋆ Fb64Slot (p + 64#64) ⋆ Fb64Slot (p + 80#64) ⋆
-      Fb64ArraySlot (p + 96#64) 4 ⋆ R)) m := by fperm h1
-  have h2 := sep_mono (fun _ hx => fb64WordAt_to_slot hx) h2'
-  exact fb64ArraySlot10_repack (by fperm h2)
+    (Fb64ArraySlot p 10 ⋆ R) m :=
+  fb64ArraySlot10_repack (sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ =>
+    sep_mono (fun _ => sep_mono (fun _ => sep_mono2 (fun _ =>
+      sep_mono2 (fun _ => fb64WordAt_to_slot) (fun _ => fb64WordAt_to_slot))
+      (fun _ => fb64WordAt_to_slot)))))) h)
 
 private def FixFrame (scrPtr : BitVec 64) (wdx wdy wdz : Fb64Word) (HStatic : Mem 64 → Prop) :
     Mem 64 → Prop :=
@@ -924,8 +734,8 @@ private theorem wp_quad_opt_guard {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       have hr0 : wc.rad_m = 0#32 := hc
       have hc0 : c = (0 : CReal) := fb64_zero_word_eq_zero hencC hm0 hr0
       exact hJq wq m ⟨hwfQ, fun p hp => by
-        have hEq : fPrev p + c * fArg p = fPrev p := by rw [hc0]; grind
-        rw [hEq]; exact hencQ p hp, hm⟩
+        rw [hc0, LeanQbe.T.Examples.Flint.Proofs.CReal.zero_mul, CReal.add_zero]
+        exact hencQ p hp, hm⟩
 
 private theorem wp_call_sgn_disjoint {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {F : Pt3 → CReal} {box : IvBox3Keys} {wfin : Fb64Word}
@@ -973,7 +783,6 @@ private theorem wp_call_sgn_disjoint {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 2. `brep_fb64_implicit_disjoint_wp` (fn 17) -/
 
-set_option maxHeartbeats 800000 in
 public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
     (hFromKey : Γ.Has "brep_fb64_from_key_interval" brepFb64FromKeyIntervalSpec)
     (hAdd : Γ.Has "brep_fb64_add" brepFb64AddSpec)
@@ -1127,18 +936,18 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
     · -- Branch `kind == 1` (`BREP_PROXY_PLANE`)
       ftactic =>
         have hKind1 : kind = 1#64 := hc
-        have hR6 := hFixReads (show (HFix ⋆ _) m6 by fperm hm6Fix)
+        have hR6 := hFixReads (flat4_fix hm6Fix)
         refine wp_call_fb64_mul hMul hR6.c0 hR6.dx (dst := scrPtr + 48#64)
           (R := Fb64Slot (scrPtr + 64#64) ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-          (by fperm hm6Fix) (bv64_add_eq (by decide)) fun wt0 m7 hwfT0 hencT0 hm7 => ?_
-        have hR7 := hFixReads (show (HFix ⋆ _) m7 by fperm hm7)
+          (flat4_to_sep3 hm6Fix) (bv64_add_eq (by decide)) fun wt0 m7 hwfT0 hencT0 hm7 => ?_
+        have hR7 := hFixReads (sep3_fix hm7)
       fsteps_nogrp
       ftactic =>
         refine wp_call_fb64_mul hMul
           (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR7.c1)
           (fb64Reads_congr (bv64_add_eq (by decide)) hR7.dy) (dst := scrPtr + 64#64)
           (R := Fb64WordAt (scrPtr + 48#64) wt0 ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-          (by fperm hm7) (bv64_add_eq (by decide)) fun wt1 m8 hwfT1 hencT1 hm8 => ?_
+          (sep3_swap01 hm7) (bv64_add_eq (by decide)) fun wt1 m8 hwfT1 hencT1 hm8 => ?_
         have hRd3 := reads_of_sep3_1 hwfT0 hm8
         have hRd4 := reads_of_sep3_0 hwfT1 hm8
         have hm8s := slot_of_sep3_1 hm8
@@ -1148,7 +957,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd3)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd4) hm8s (bv64_add_eq (by decide))
           fun ws1 m9 hwfS1 hencS1 hm9 => ?_
-        have hR9 := hFixReads (show (HFix ⋆ _) m9 by fperm hm9)
+        have hR9 := hFixReads (sep3_fix hm9)
         have hm9s := slot_of_sep3_1 hm9
       fsteps_nogrp
       ftactic =>
@@ -1165,7 +974,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd3)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd4) hm10s (bv64_add_eq (by decide))
           fun ws2 m11 hwfS2 hencS2 hm11 => ?_
-        have hR11 := hFixReads (show (HFix ⋆ _) m11 by fperm hm11)
+        have hR11 := hFixReads (sep3_fix hm11)
         have hRd3 := reads_of_sep3_0 hwfS2 hm11
         have hm11s := slot_of_sep3_0 hm11
       fsteps_nogrp
@@ -1175,7 +984,8 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR11.c3) hm11s (bv64_add_eq (by decide))
           fun wfin m12 hwfFin hencFin hm12 => ?_
         have hRdFin := reads_of_sep3_0 hwfFin hm12
-        have hm12Final := hRepackFix (by fperm (slot_of_sep3_1 (slot_of_sep3_0 hm12)))
+        have hm12Final :=
+          hRepackFix (sep3_to_flat4 (sep3_swap01 (slot_of_sep3_1 (slot_of_sep3_0 hm12))))
       tactic =>
         exact wp_call_sgn_disjoint hSgn hRdFin
           (fun p hp => by
@@ -1186,26 +996,26 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
     · -- Branch `kind == 2` (`BREP_PROXY_QUADRIC`)
       ftactic =>
         have hKind2 : kind = 2#64 := hc
-        have hR6 := hFixReads (show (HFix ⋆ _) m6 by fperm hm6Fix)
+        have hR6 := hFixReads (flat4_fix hm6Fix)
         refine wp_call_fb64_sqr hSqr hR6.dx (dst := scrPtr + 64#64)
           (R := Fb64Slot (scrPtr + 48#64) ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-          (by fperm hm6Fix) (bv64_add_eq (by decide)) fun wdx2 m7 hwfDx2 hencDx2 hm7 => ?_
-        have hR7 := hFixReads (show (HFix ⋆ _) m7 by fperm hm7)
+          (flat4_to_slot4 hm6Fix) (bv64_add_eq (by decide)) fun wdx2 m7 hwfDx2 hencDx2 hm7 => ?_
+        have hR7 := hFixReads (sep3_fix hm7)
         have hRdDx2 := reads_of_sep3_0 hwfDx2 hm7
       fsteps_nogrp
       ftactic =>
         refine wp_call_fb64_mul hMul hR7.c0
           (fb64Reads_congr (bv64_add_eq (by decide)) hRdDx2) (dst := scrPtr + 48#64)
           (R := Fb64WordAt (scrPtr + 64#64) wdx2 ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-          (by fperm hm7) (bv64_add_eq (by decide)) fun wa0 m8 hwfA0 hencA0 hm8 => ?_
-        have hR8 := hFixReads (show (HFix ⋆ _) m8 by fperm hm8)
+          (sep3_swap01 hm7) (bv64_add_eq (by decide)) fun wa0 m8 hwfA0 hencA0 hm8 => ?_
+        have hR8 := hFixReads (sep3_fix hm8)
         have hm8s := slot_of_sep3_1 hm8
       fsteps_nogrp
       ftactic =>
         refine wp_call_fb64_sqr hSqr
           (fb64Reads_congr (bv64_add_eq (by decide)) hR8.dy) hm8s (bv64_add_eq (by decide))
           fun wdy2 m9 hwfDy2 hencDy2 hm9 => ?_
-        have hR9 := hFixReads (show (HFix ⋆ _) m9 by fperm hm9)
+        have hR9 := hFixReads (sep3_fix hm9)
         have hRdDy2 := reads_of_sep3_0 hwfDy2 hm9
       fsteps_nogrp
       ftactic =>
@@ -1213,7 +1023,8 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR9.c1)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRdDy2) (dst := scrPtr + 80#64)
           (R := Fb64WordAt (scrPtr + 48#64) wa0 ⋆ Fb64WordAt (scrPtr + 64#64) wdy2 ⋆ HFix)
-          (by fperm hm9) (bv64_add_eq (by decide)) fun wt1 m10 hwfT1 hencT1 hm10 => ?_
+          (sep3_swap02 (sep3_swap01 hm9)) (bv64_add_eq (by decide))
+          fun wt1 m10 hwfT1 hencT1 hm10 => ?_
         have hRd3 := reads_of_sep3_1 hwfA0 hm10
         have hRd5 := reads_of_sep3_0 hwfT1 hm10
         have hm10s := slot_of_sep3_1 hm10
@@ -1223,14 +1034,14 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd3)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd5) hm10s (bv64_add_eq (by decide))
           fun wa1 m11 hwfA1 hencA1 hm11 => ?_
-        have hR11 := hFixReads (show (HFix ⋆ _) m11 by fperm hm11)
+        have hR11 := hFixReads (sep3_fix hm11)
         have hm11s := slot_of_sep3_2 hm11
       fsteps_nogrp
       ftactic =>
         refine wp_call_fb64_sqr hSqr
           (fb64Reads_congr (bv64_add_eq (by decide)) hR11.dz) hm11s (bv64_add_eq (by decide))
           fun wdz2 m12 hwfDz2 hencDz2 hm12 => ?_
-        have hR12 := hFixReads (show (HFix ⋆ _) m12 by fperm hm12)
+        have hR12 := hFixReads (sep3_fix hm12)
         have hRdDz2 := reads_of_sep3_0 hwfDz2 hm12
         have hm12s := slot_of_sep3_2 hm12
       fsteps_nogrp
@@ -1239,8 +1050,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR12.c2)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRdDz2) hm12s (bv64_add_eq (by decide))
           fun wt2 m13 hwfT2 hencT2 hm13 => ?_
-        have hRd3 := fb64WordAt_reads hwfA1
-          (show (Fb64WordAt (scrPtr + 48#64) wa1 ⋆ _) m13 by fperm hm13)
+        have hRd3 := reads_of_sep3_2 hwfA1 hm13
         have hRd5 := reads_of_sep3_0 hwfT2 hm13
         have hm13s := slot_of_sep3_2 hm13
       fsteps_nogrp
@@ -1250,8 +1060,8 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add_eq (by decide)) hRd5) hm13s (bv64_add_eq (by decide))
           fun wq2 m14 hwfQ2 hencQ2Add hm14 => ?_
         have hm14Base : (Fb64WordAt (scrPtr + 48#64) wq2 ⋆ Fb64Slot (scrPtr + 64#64) ⋆
-            Fb64Slot (scrPtr + 80#64) ⋆ HFix) m14 := by
-          fperm (slot_of_sep3_2 (slot_of_sep3_1 hm14))
+            Fb64Slot (scrPtr + 80#64) ⋆ HFix) m14 :=
+          sep3_to_flat4 (sep3_swap02 (slot_of_sep3_2 (slot_of_sep3_1 hm14)))
         let f2 : Pt3 → CReal := fun p =>
           c0 * ((p.1 - cx) * (p.1 - cx)) + c1 * ((p.2.1 - cy) * (p.2.1 - cy)) +
           c2 * ((p.2.2 - cz) * (p.2.2 - cz))
@@ -1269,7 +1079,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f3) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq3 hJq3
-          have hR14 := hFixReads (show (HFix ⋆ _) m14 by fperm hm14Base)
+          have hR14 := hFixReads (flat4_fix hm14Base)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
@@ -1278,9 +1088,9 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
                 refine wp_call_fb64_mul hMul hR14.dx
                   (fb64Reads_congr (bv64_add_eq (by decide)) hR14.dy) (dst := scrPtr + 64#64)
                   (R := Fb64WordAt (scrPtr + 48#64) wq2 ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-                  (by fperm hm14Base) (bv64_add_eq (by decide))
+                  (flat4_to_slot4 hm14Base) (bv64_add_eq (by decide))
                   fun wxy ma hwfXY hencXY hma => ?_
-                have hRa := hFixReads (show (HFix ⋆ _) ma by fperm hma)
+                have hRa := hFixReads (sep3_fix hma)
               fsteps_nogrp
               tactic =>
                 exact wp_quad_opt_bilin_tail (k := 3#32) hMul hAdd hJq3 hwfQ2 hwfXY hencQ2 hencC3
@@ -1295,7 +1105,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f4) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq4 hJq4
-          have hR15 := hFixReads (show (HFix ⋆ _) m15 by fperm hm15)
+          have hR15 := hFixReads (flat4_fix hm15)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
@@ -1304,9 +1114,9 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
                 refine wp_call_fb64_mul hMul hR15.dx
                   (fb64Reads_congr (bv64_add_eq (by decide)) hR15.dz) (dst := scrPtr + 64#64)
                   (R := Fb64WordAt (scrPtr + 48#64) wq3 ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-                  (by fperm hm15) (bv64_add_eq (by decide))
+                  (flat4_to_slot4 hm15) (bv64_add_eq (by decide))
                   fun wxz ma hwfXZ hencXZ hma => ?_
-                have hRa := hFixReads (show (HFix ⋆ _) ma by fperm hma)
+                have hRa := hFixReads (sep3_fix hma)
               fsteps_nogrp
               tactic =>
                 exact wp_quad_opt_bilin_tail (k := 4#32) hMul hAdd hJq4 hwfQ3 hwfXZ hencQ3 hencC4
@@ -1321,7 +1131,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f5) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq5 hJq5
-          have hR16 := hFixReads (show (HFix ⋆ _) m16 by fperm hm16)
+          have hR16 := hFixReads (flat4_fix hm16)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
@@ -1331,9 +1141,9 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
                   (fb64Reads_congr (bv64_add_eq (by decide)) hR16.dy)
                   (fb64Reads_congr (bv64_add_eq (by decide)) hR16.dz) (dst := scrPtr + 64#64)
                   (R := Fb64WordAt (scrPtr + 48#64) wq4 ⋆ Fb64Slot (scrPtr + 80#64) ⋆ HFix)
-                  (by fperm hm16) (bv64_add_eq (by decide))
+                  (flat4_to_slot4 hm16) (bv64_add_eq (by decide))
                   fun wyz ma hwfYZ hencYZ hma => ?_
-                have hRa := hFixReads (show (HFix ⋆ _) ma by fperm hma)
+                have hRa := hFixReads (sep3_fix hma)
               fsteps_nogrp
               tactic =>
                 exact wp_quad_opt_bilin_tail (k := 5#32) hMul hAdd hJq5 hwfQ4 hwfYZ hencQ4 hencC5
@@ -1348,14 +1158,15 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f6) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq6 hJq6
-          have hR17 := hFixReads (show (HFix ⋆ _) m17 by fperm hm17)
+          have hR17 := hFixReads (flat4_fix hm17)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
               fsteps_nogrp
               tactic =>
                 exact wp_quad_opt_step (k := 6#32) hMul hAdd hJq6 hwfQ5 hencQ5 hencC6 hencDx
-                  (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR17.c6) hR17.dx (by fperm hm17)
+                  (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR17.c6) hR17.dx
+                  (flat4_to_slot5 hm17)
           · intro Jth6 hJth6
             exact wp_quad_opt_guard (k := 6#32) (by decide) hJth6 hJq6 hwfQ5 hencQ5 hencC6
               hR17.c6 hm17
@@ -1365,7 +1176,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f7) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq7 hJq7
-          have hR18 := hFixReads (show (HFix ⋆ _) m18 by fperm hm18)
+          have hR18 := hFixReads (flat4_fix hm18)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
@@ -1373,7 +1184,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
               tactic =>
                 exact wp_quad_opt_step (k := 7#32) hMul hAdd hJq7 hwfQ6 hencQ6 hencC7 hencDy
                   (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR18.c7)
-                  (fb64Reads_congr (bv64_add_eq (by decide)) hR18.dy) (by fperm hm18)
+                  (fb64Reads_congr (bv64_add_eq (by decide)) hR18.dy) (flat4_to_slot5 hm18)
           · intro Jth7 hJth7
             exact wp_quad_opt_guard (k := 7#32) (by decide) hJth7 hJq7 hwfQ6 hencQ6 hencC7
               hR18.c7 hm18
@@ -1383,7 +1194,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
         refine wp_join_state0 (α := Fb64Word) (QuadAccPost scrPtr box HFix f8) ?_ ?_; rotate_left
       · ftactic =>
           intro Jq8 hJq8
-          have hR19 := hFixReads (show (HFix ⋆ _) m19 by fperm hm19)
+          have hR19 := hFixReads (flat4_fix hm19)
           refine FC.Ext.wp_join0_same True ?_ ?_
           · intro _ _
             sym =>
@@ -1391,13 +1202,13 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
               tactic =>
                 exact wp_quad_opt_step (k := 8#32) hMul hAdd hJq8 hwfQ7 hencQ7 hencC8 hencDz
                   (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR19.c8)
-                  (fb64Reads_congr (bv64_add_eq (by decide)) hR19.dz) (by fperm hm19)
+                  (fb64Reads_congr (bv64_add_eq (by decide)) hR19.dz) (flat4_to_slot5 hm19)
           · intro Jth8 hJth8
             exact wp_quad_opt_guard (k := 8#32) (by decide) hJth8 hJq8 hwfQ7 hencQ7 hencC8
               hR19.c8 hm19
       ftactic =>
         intro _ wq8 m20 ⟨hwfQ8, hencQ8, hm20⟩
-        have hR20 := hFixReads (show (HFix ⋆ _) m20 by fperm hm20)
+        have hR20 := hFixReads (flat4_fix hm20)
         have hRd3 := reads_of_flat4_0 hwfQ8 hm20
         have hm20s := slot_of_flat4_0 hm20
       fsteps_nogrp
@@ -1407,7 +1218,7 @@ public theorem brep_fb64_implicit_disjoint_wp (Γ : Env)
           (fb64Reads_congr (bv64_add2_eq_symm (by decide)) hR20.c9) hm20s (bv64_add_eq (by decide))
           fun wfin m21 hwfFin hencFin hm21 => ?_
         have hRdFin := reads_of_sep3_0 hwfFin hm21
-        have hm21Final := hRepackFix (by fperm (slot_of_sep3_0 hm21))
+        have hm21Final := hRepackFix (sep3_to_flat4 (slot_of_sep3_0 hm21))
       tactic =>
         exact wp_call_sgn_disjoint hSgn hRdFin
           (fun p hp => by
@@ -1442,35 +1253,35 @@ public theorem brepTier0SegCert :
   intro Γ _ hOwn
   have hKeyToF64 : Γ.Has "brep_key_to_f64_bits" brepKeyToF64BitsSpec :=
     hOwn.has (e := ⟨"brep_key_to_f64_bits", [i64], [i64], brepKeyToF64BitsSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 1) rfl) (by xfree)
   have hIndet : Γ.Has "brep_fb64_set_indet" brepFb64SetIndetSpec :=
     hOwn.has (e := ⟨"brep_fb64_set_indet", [i64], [], brepFb64SetIndetSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 5) rfl) (by xfree)
   have hPack : Γ.Has "brep_fb64_pack" brepFb64PackSpec :=
     hOwn.has (e := ⟨"brep_fb64_pack", [i64, i64, i64, i64, i64], [], brepFb64PackSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 6) rfl) (by xfree)
   have hFromF64 : Γ.Has "brep_fb64_from_f64_bits" brepFb64FromF64BitsSpec :=
     hOwn.has (e := ⟨"brep_fb64_from_f64_bits", [i64, i64], [], brepFb64FromF64BitsSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 8) rfl) (by xfree)
   have hSgn : Γ.Has "brep_fb64_sgn" brepFb64SgnSpec :=
     hOwn.has (e := ⟨"brep_fb64_sgn", [i64], [i64], brepFb64SgnSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 10) rfl) (by xfree)
   have hAdd : Γ.Has "brep_fb64_add" brepFb64AddSpec :=
     hOwn.has (e := ⟨"brep_fb64_add", [i64, i64, i64], [], brepFb64AddSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 11) rfl) (by xfree)
   have hSub : Γ.Has "brep_fb64_sub" brepFb64SubSpec :=
     hOwn.has (e := ⟨"brep_fb64_sub", [i64, i64, i64], [], brepFb64SubSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 12) rfl) (by xfree)
   have hMul : Γ.Has "brep_fb64_mul" brepFb64MulSpec :=
     hOwn.has (e := ⟨"brep_fb64_mul", [i64, i64, i64], [], brepFb64MulSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 13) rfl) (by xfree)
   have hSqr : Γ.Has "brep_fb64_sqr" brepFb64SqrSpec :=
     hOwn.has (e := ⟨"brep_fb64_sqr", [i64, i64], [], brepFb64SqrSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 14) rfl) (by xfree)
   have hFromKey : Γ.Has "brep_fb64_from_key_interval" brepFb64FromKeyIntervalSpec :=
     hOwn.has (e := ⟨"brep_fb64_from_key_interval", [i64, i64, i64, i64], [],
       brepFb64FromKeyIntervalSpec, false⟩)
-      (by simp [brepTier0Specs]) (by xfree)
+      (List.mem_of_getElem? (i := 15) rfl) (by xfree)
   exact ⟨⟨⟨rfl, rfl, rfl⟩, brep_f64_bits_to_key_wp Γ⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_key_to_f64_bits_wp Γ⟩,
          ⟨⟨rfl, rfl, rfl⟩, brep_ivbox3_overlaps_wp Γ⟩,
