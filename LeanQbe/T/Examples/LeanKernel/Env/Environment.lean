@@ -998,7 +998,8 @@ u32 lk_expr_check_structural(LkRuntime *rt, u64 e) {
             LkMpz *zm = (LkMpz *)lval;
             if (zm->mp_size <= 0 || zm->mp_size > 0x0FFFFFFF ||
                 zm->mp_alloc < zm->mp_size || (u64)zm->mp_d == 0ULL ||
-                zm->mp_d[(u64)(u32)zm->mp_size - 1ULL] == 0ULL) {
+                zm->mp_d[(u64)(u32)zm->mp_size - 1ULL] == 0ULL ||
+                (zm->mp_size == 1 && zm->mp_d[0ULL] <= LK_MAX_SMALL_NAT)) {
               err = 13u; break;
             }
           }
@@ -1102,9 +1103,23 @@ u32 lk_expr_check_structural(LkRuntime *rt, u64 e) {
         if (nobjs != want_o || cs_sz < min_sz) { err = 13u; break; }
         if ((tag == LK_EXPR_LAM || tag == LK_EXPR_FORALLE || tag == LK_EXPR_LETE) &&
             lk_ctor_get(cur, 0u) == 0ULL) { err = 13u; break; }
-        if (tag == LK_EXPR_PROJ &&
-            (lk_ctor_get(cur, 0u) == 0ULL || lk_ctor_get(cur, 1u) == 0ULL)) {
-          err = 13u; break;
+        if (tag == LK_EXPR_PROJ) {
+          if (lk_ctor_get(cur, 0u) == 0ULL) { err = 13u; break; }
+          u64 pidx = lk_ctor_get(cur, 1u);
+          if ((pidx & LK_SCALAR_MASK) == 0ULL) {
+            if (pidx == 0ULL) { err = 13u; break; }
+            u64 phdr = *(u64 *)pidx;
+            if ((u32)(phdr >> 56ULL) != LK_TAG_MPZ || ((phdr >> 48ULL) & 255ULL) != 0ULL) {
+              err = 13u; break;
+            }
+            LkMpz *zp = (LkMpz *)pidx;
+            if (zp->mp_size <= 0 || zp->mp_size > 0x0FFFFFFF ||
+                zp->mp_alloc < zp->mp_size || (u64)zp->mp_d == 0ULL ||
+                zp->mp_d[(u64)(u32)zp->mp_size - 1ULL] == 0ULL ||
+                (zp->mp_size == 1 && zp->mp_d[0ULL] <= LK_MAX_SMALL_NAT)) {
+              err = 13u; break;
+            }
+          }
         }
         if (lk_hmap_insert(&rt->mh, vis, cur, 0x4000000000000000ULL) == 0ULL) {
           err = 15u;

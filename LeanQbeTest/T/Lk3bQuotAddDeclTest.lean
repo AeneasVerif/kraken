@@ -198,6 +198,7 @@ extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u32 lk_obj_tag(u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
@@ -213,6 +214,9 @@ extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
 extern u64 lk_expr_mk_app(LkRuntime *rt, u64 f, u64 a);
 extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 nm, u64 ty, u64 body, u32 bi);
 extern u64 lk_expr_mk_let(LkRuntime *rt, u64 nm, u64 ty, u64 val, u64 body, u32 nd);
+extern u64 lk_lit_mk_nat(LkRuntime *rt, u64 n);
+extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
+extern u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e);
 extern u32 lk_expr_binder_info(u64 e);
 extern u64 lk_cval_mk(LkRuntime *rt, u64 nm, u64 lps, u64 ty);
 extern u64 lk_ax_val_mk(LkRuntime *rt, u64 cv, u32 iu);
@@ -636,6 +640,58 @@ u64 lk3b_test_add_decl(u64 arena, u64 arena_len) {
   (void)lk_dec(rt, lp_u);
   if (lk_level_check_with_vis((LkRuntime *)0, (BiPool *)0, (LkHashMap *)0, LK_LEVEL_ZERO, 0ULL) !=
       LK_LEVEL_STRUCT_OOM) { return 280ULL; }
+  /* 1d. R169-P1-1: non-canonical 1-limb Literal.natVal MPZs rejected; large MPZ accepted! */
+  u64 mpz_nc1 = lk_alloc_mpz_u64(rt, 1ULL);
+  u64 e_lit_nc1 = lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, mpz_nc1));
+  if (lk_expr_check_structural(rt, e_lit_nc1) != LK_ERR_OTHER) { return 281ULL; }
+  (void)lk_dec(rt, e_lit_nc1);
+  u64 mpz_ncmax = lk_alloc_mpz_u64(rt, LK_MAX_SMALL_NAT);
+  u64 e_lit_ncmax = lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, mpz_ncmax));
+  if (lk_expr_check_structural(rt, e_lit_ncmax) != LK_ERR_OTHER) { return 282ULL; }
+  (void)lk_dec(rt, e_lit_ncmax);
+  u64 mpz_big = lk_alloc_mpz_u64(rt, 0x8000000000000000ULL);
+  u64 e_lit_big = lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, mpz_big));
+  if (lk_expr_check_structural(rt, e_lit_big) != LK_ERR_OK) { return 283ULL; }
+  (void)lk_dec(rt, e_lit_big);
+  /* 1e. R169-P1-2: forged Expr.proj idx (non-MPZ / non-canonical MPZ / null) rejected; valid ok! */
+  u64 bad_pidx = lk_alloc_ctor(rt, 0u, 1u, 0u);
+  lk_ctor_set(bad_pidx, 0u, lk_box(0ULL));
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_bproj1 = lk_alloc_ctor(rt, LK_EXPR_PROJ, 3u, 8u);
+  lk_ctor_set(e_bproj1, 0u, nm_a);
+  lk_ctor_set(e_bproj1, 1u, bad_pidx);
+  lk_ctor_set(e_bproj1, 2u, e_bv0);
+  lk_ctor_set_uint64(e_bproj1, 24u, 1ULL << 44ULL);
+  if (lk_expr_check_structural(rt, e_bproj1) != LK_ERR_OTHER) { return 284ULL; }
+  (void)lk_dec(rt, e_bproj1);
+  u64 mpz_p0 = lk_alloc_mpz_u64(rt, 0ULL);
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_bproj2 = lk_expr_mk_proj(rt, nm_a, mpz_p0, e_bv0);
+  if (lk_expr_check_structural(rt, e_bproj2) != LK_ERR_OTHER) { return 285ULL; }
+  (void)lk_dec(rt, e_bproj2);
+  u64 mpz_p1 = lk_alloc_mpz_u64(rt, 1ULL);
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_bproj3 = lk_expr_mk_proj(rt, nm_a, mpz_p1, e_bv0);
+  if (lk_expr_check_structural(rt, e_bproj3) != LK_ERR_OTHER) { return 286ULL; }
+  (void)lk_dec(rt, e_bproj3);
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_bproj4 = lk_alloc_ctor(rt, LK_EXPR_PROJ, 3u, 8u);
+  lk_ctor_set(e_bproj4, 0u, nm_a);
+  lk_ctor_set(e_bproj4, 1u, 0ULL);
+  lk_ctor_set(e_bproj4, 2u, e_bv0);
+  lk_ctor_set_uint64(e_bproj4, 24u, 1ULL << 44ULL);
+  if (lk_expr_check_structural(rt, e_bproj4) != LK_ERR_OTHER) { return 287ULL; }
+  lk_ctor_set(e_bproj4, 1u, lk_box(0ULL));
+  (void)lk_dec(rt, e_bproj4);
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_proj_ok = lk_expr_mk_proj(rt, nm_a, lk_box(0ULL), e_bv0);
+  if (lk_expr_check_structural(rt, e_proj_ok) != LK_ERR_OK) { return 288ULL; }
+  (void)lk_dec(rt, e_proj_ok);
+  u64 mpz_pbig = lk_alloc_mpz_u64(rt, 0x8000000000000000ULL);
+  lk_inc(nm_a); lk_inc(e_bv0);
+  u64 e_proj_big = lk_expr_mk_proj(rt, nm_a, mpz_pbig, e_bv0);
+  if (lk_expr_check_structural(rt, e_proj_big) != LK_ERR_OK) { return 289ULL; }
+  (void)lk_dec(rt, e_proj_big);
   /* 2. add_axiom (safe -> safety=1, dup rejected) */
   lk_inc(nm_a); lk_inc(prop);
   u64 d_ax = lk_decl_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, prop), 0u));
@@ -844,6 +900,7 @@ private def lk3bEntryNames : List Sym :=
 private def lk3bAsanDriver : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++
+  "#include <stdlib.h>\n" ++
   "#include <string.h>\n" ++
   "#include \"lk3b_test.h\"\n\n" ++
   "#define CHECK(call) do { \\\n" ++
@@ -860,6 +917,25 @@ private def lk3bAsanDriver : String :=
   "  memset(arena_words, 0, sizeof(arena_words)); CHECK(lk3b_test_add_decl(base, len));\n" ++
   "  memset(arena_words, 0, sizeof(arena_words));\n" ++
   "  CHECK(lk3b_test_mutual_and_trust(base, len));\n" ++
+  "  /* R169-P1-2 exact-16B ASan check: forged Expr.proj idx must not OOB-read mp_d */\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  lk_rt_init(base);\n" ++
+  "  if (lk_rt_add_region(base, base + 8192ULL, len - 8192ULL) == 0ULL) return 2;\n" ++
+  "  uint64_t *forged_non_mpz = (uint64_t *)malloc(16);\n" ++
+  "  if (!forged_non_mpz) return 3;\n" ++
+  "  forged_non_mpz[0] = (16ULL << 32ULL) | (1ULL << 48ULL);\n" ++
+  "  forged_non_mpz[1] = 1ULL;\n" ++
+  "  uint64_t bv0 = lk_expr_mk_bvar(base, 1ULL);\n" ++
+  "  uint64_t e_proj = lk_alloc_ctor(base, 11u, 3u, 8u);\n" ++
+  "  lk_ctor_set(e_proj, 0u, 1ULL);\n" ++
+  "  lk_ctor_set(e_proj, 1u, (uint64_t)(uintptr_t)forged_non_mpz);\n" ++
+  "  lk_ctor_set(e_proj, 2u, bv0);\n" ++
+  "  lk_ctor_set_uint64(e_proj, 24u, 1ULL << 44ULL);\n" ++
+  "  if (lk_expr_check_structural(base, e_proj) != 13u) return 4;\n" ++
+  "  lk_ctor_set(e_proj, 1u, 1ULL);\n" ++
+  "  (void)lk_dec(base, e_proj);\n" ++
+  "  free(forged_non_mpz);\n" ++
+  "  lk_rt_destroy(base);\n" ++
   "  printf(\"LK3B_C0_ASAN_UBSAN_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
