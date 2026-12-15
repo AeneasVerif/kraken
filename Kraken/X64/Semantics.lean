@@ -17,6 +17,8 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.X64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
@@ -28,7 +30,7 @@ attribute [kstep]
   BitVec.ofInt_toInt
   BitVec.signed
   BitVec.truncate
-def BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
+def _root_.BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
   (BitVec.append (old.drop n) new).setWidth _
 
 namespace Reg
@@ -184,13 +186,13 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
 
 @[kstep]
-def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
+def _root_.BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
-def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
+def _root_.BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
 
-def Float32.toBitVec (f : Float32) : BitVec 32 :=
+def _root_.Float32.toBitVec (f : Float32) : BitVec 32 :=
   UInt32.toBitVec (Float32.toBits f)
 
 /-- An SSE single-precision operation on one lane: a NaN operand propagates (quieted, the first
@@ -1113,3 +1115,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x100 8 0x1337, regs := {rsp := 0x100} }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = 0x1337)).bind (fun s => .ok s.1.regs.rax)
+
+end Kraken.X64

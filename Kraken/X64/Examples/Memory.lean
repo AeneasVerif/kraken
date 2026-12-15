@@ -7,7 +7,7 @@ import Kraken.X64.Parser
 public import Kraken.X64.Sep
 
 open Kraken (WellFormedLayout)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 

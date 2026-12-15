@@ -11,6 +11,8 @@ public import Kraken.X64.Semantics
 
 @[expose] public section
 
+namespace Kraken.X64
+
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 
@@ -88,8 +90,8 @@ theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
       (Kraken.Program.directivesAtAddress_addrOf p hd (by grind only))]
     simpa [Directives.interp, hsucc, hsize] using h
 
-@[ksimp] theorem Int64.add_sub_cancel_left (a b : Int64) : a + (b - a) = b := by grind
-@[ksimp] theorem Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
+@[ksimp] theorem _root_.Int64.add_sub_cancel_left (a b : Int64) : a + (b - a) = b := by grind
+@[ksimp] theorem _root_.Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
   Int64.ofBitVec_toBitVec a
 
 theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
@@ -151,3 +153,5 @@ theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellForme
   letI := layout.drop p₁
   Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
     (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
+
+end Kraken.X64

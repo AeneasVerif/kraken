@@ -14,7 +14,7 @@ Reproducer for **KB-01b** (kraken_bugs_ledger.md):
 import Kraken.X64.Parser
 meta import Kraken.X64.Parser
 
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 -- Expected: `010` is octal 8 and `033` is octal 27 (matching GNU as).
 #guard

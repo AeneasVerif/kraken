@@ -9,7 +9,7 @@ import Kraken.X64.Parser
 meta import Kraken.X64.Parser
 
 section Tests
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 open Instr Operand Reg Kraken
 

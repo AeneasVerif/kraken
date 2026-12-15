@@ -4,21 +4,26 @@ import Kraken
 import KrakenAArch64
 
 /-!
-The x86-64 and AArch64 libraries can be imported together: the AArch64 declarations live in the
-`Kraken.AArch64` namespace, so they do not clash with the x86-64 ones in the root namespace.
+The x86-64 and AArch64 libraries can be imported together: their declarations live in the
+`Kraken.X64` and `Kraken.AArch64` namespaces, so they do not clash.
 -/
 
 open Kraken (WellFormedLayout)
 open Kraken.X64.Parser Kraken.AArch64.Parser
 
-def x64Prog : Program := ⸨prog| mov $42, %rax ⸩
+def x64Prog : Kraken.X64.Program := ⸨prog| mov $42, %rax ⸩
+
+section
+open Kraken.X64
 
 example [WellFormedLayout x64Prog] :
-    FragmentSpec x64Prog (fun _ => True) fun _ s' => s'.regs.rax = 42 := by
+    Kraken.X64.FragmentSpec x64Prog (fun _ => True) fun _ s' => s'.regs.rax = 42 := by
   intro s _
   kprologue x64Prog with s
   sym => kstep; tactic =>
   exact .done _ ⟨rfl, rfl⟩
+
+end
 
 def aarch64Prog : Kraken.AArch64.Program := ⸨prog| mov x0, #42 ⸩
 
