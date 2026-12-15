@@ -97,7 +97,7 @@ Caught **8/8** injected defects (`pass=true`):
 
 | ID | Section | Status | Checklist Item & Mechanical Evidence |
 |---|---|---|---|
-| `LAY-01` | General | `PASS` | [Schematic review](schematic-checklist.md) complete and signed off, including pin swaps done during layout<br>**Evidence:** 60/60 SCH clean (0 FAIL); 100% BOM/net/pad parity (Carrier 255/141, Combo 97/63; pad_err=0). |
+| `LAY-01` | General | `PASS` | [Schematic review](https://github.com/azonenberg/pcb-checklist/blob/master/schematic-checklist.md) complete and signed off, including pin swaps done during layout<br>**Evidence:** 60/60 SCH clean (0 FAIL); 100% BOM/net/pad parity (Carrier 255/141, Combo 97/63; pad_err=0). |
 | `LAY-02` | General | `PASS` | Layout DRC 100% clean<br>**Evidence:** Mode=live_full_pcb; 25/25 Carrier & 32/32 Combo DRC checks pass, CCW pad_rot/offboard=0, NC=0/0, U14_under=0, no_FCu_GND_crutch=True (m4_caught), max_decap=8.27mm<=10mm. |
 | `LAY-03` | Decoupling | `PASS` | Decoupling caps as close to power pins as possible<br>**Evidence:** Critical decaps <=10mm on both boards: Carrier max=8.27mm (24 pairs); Combo U23 max=9.78mm. |
 | `LAY-04` | Decoupling | `PASS` | Low inductance mounting used for decoupling (prefer ViP if available, otherwise "[]8" shaped side vias)<br>**Evidence:** Low-ESL GND vias verified on both boards: Carrier 129 GND vias (>=120); Combo 10 dual-GND '[]8' vias (>=10). |
