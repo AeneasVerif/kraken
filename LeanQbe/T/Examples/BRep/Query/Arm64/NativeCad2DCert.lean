@@ -30,7 +30,33 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert
 
 open LeanQbe.T.Examples.BRep.Query.Proofs
+open LeanQbe.T.Native
 open LeanQbe.T.Arm64.Native
+
+public abbrev bqCad2DCertExports : List String :=
+  [ "bq_cad2d_div_floor_2s"
+  , "bq_cad2d_div_ceil_2s"
+  , "bq_cad2d_pow_nonneg_lo"
+  , "bq_cad2d_pow_nonneg_hi"
+  , "bq_cad2d_pow_lo"
+  , "bq_cad2d_pow_hi"
+  , "bq_cad2d_iv_mul_lo"
+  , "bq_cad2d_iv_mul_hi"
+  , "bq_cad2d_acc_lo_step"
+  , "bq_cad2d_acc_hi_step"
+  , "bq_cad2d_eval_biv_iv_core"
+  , "bq_cad2d_eval_biv_iv"
+  , "bq_cad2d_check_barriers"
+  , "bq_cad2d_check_box_sign_inv"
+  , "bq_cad2d_check_one_barrier_nz"
+  , "bq_cad2d_check_root_span"
+  , "bq_cad2d_check_one_fiber_span"
+  , "bq_cad2d_check_fiber_lift"
+  , "bq_cad2d_check_leaves_disjoint"
+  , "bq_cad2d_check_invalid_leaf"
+  , "bq_cad2d_check_quadtree_cover"
+  , "bq_cad2d_check_all"
+  ]
 
 qbe_realize bqCad2DCertUnit exports
   [ "bq_cad2d_div_floor_2s"
@@ -57,6 +83,17 @@ qbe_realize bqCad2DCertUnit exports
   , "bq_cad2d_check_all"
   ] (name := bqCad2DCert)
 
+private theorem bqCad2DCertImg_valid :
+    CodeImage.checkValidNat bqCad2DCertImg.textNat bqCad2DCertImg.textLen
+      bqCad2DCertImg.entries bqCad2DCertExports = true := by
+  decide +kernel
+
+/-- Closed AAPCS64 Arm64 `ImageOk` theorem exporting all `22` pure-GPR `Cad2DCert` symbols. -/
+public theorem bqCad2DCertImg_ok :
+    ImageOk bqCad2DCertImg.image bqCad2DCertExports :=
+  ImageOk.of_checkValidNat bqCad2DCertImg_valid
+
+#assert_std3 bqCad2DCertImg_ok
 #assert_std3 bqCad2DCertReal
 
 end LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert

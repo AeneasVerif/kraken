@@ -32,8 +32,9 @@ Box-Exclusion Certifier:
    * `Cad2DBarriersOk`: barrier-set pool slice, degree, coefficient, and sign-tag integrity.
    * `Cad2DBoxSignInvOk`: every barrier strictly sign-invariant (`±1`, respecting `reqSign`).
    * `Cad2DFiberLiftOk`: 1D vertical McCallum/Collins fiber stack with contiguous alternating
-     `SECTOR` spans (all barriers nonzero) and isolated `ROOT` brackets (strict sign flip +
-     all other barriers nonzero).
+     `SECTOR` spans (all barriers strictly nonzero / sign-invariant) and odd-crossing `ROOT`
+     brackets (strict opposite endpoint signs certifying `∃ r ∈ (yLo, yHi)` root existence by IVT,
+     plus all other barriers nonzero; `expectedRoots` is a certified lower bound on real roots).
    * `Cad2DQuadCoverOk`: complete 2D quadtree/grid partition of `[X0, X1] × [Y0, Y1]` (boundary
      containment, pairwise interior non-overlap, exact area-sum, `VALID` leaves sign-invariant,
      `INVALID` / `ALL_INVALID` leaves with certified violating witness point).
@@ -505,7 +506,10 @@ def Cad2DQuadCoverOk (pool : List Cad2DTermModel) (barriers : List Cad2DBarrierM
   ∀ (i : Nat) (hi : i < leaves.length),
     Cad2DQuadLeafOk pool barriers hdr.target hdr.scaleShift (leaves[i]'hi)
 
-/-- Top-level composite 2D CAD certificate predicate (`bq_cad2d_check_all`). -/
+/-- Top-level composite 2D CAD certificate predicate (`bq_cad2d_check_all`).
+When `modeFlags = cad2dModeAll (3)`, cross-links the vertical fiber domain directly to
+`quadHdr.target`: `target.xLo ≤ fiberHdr.xSample ≤ target.xHi`, `fiberHdr.yDomLo = target.yLo`,
+and `fiberHdr.yDomHi = target.yHi`. -/
 def Cad2DAllOk (cert : Cad2DCertHdrModel) (pool : List Cad2DTermModel)
     (barriers : List Cad2DBarrierModel)
     (spans : List Cad2DFiberSpanModel) (leaves : List Cad2DQuadLeafModel) : Prop :=
@@ -518,7 +522,12 @@ def Cad2DAllOk (cert : Cad2DCertHdrModel) (pool : List Cad2DTermModel)
     Cad2DFiberLiftOk pool barriers cert.fiberHdr spans) ∧
   (cert.modeFlags / 2 = 1 →
     cert.quadHdr.scaleShift = cert.scaleShift ∧
-    Cad2DQuadCoverOk pool barriers cert.quadHdr leaves)
+    Cad2DQuadCoverOk pool barriers cert.quadHdr leaves) ∧
+  (cert.modeFlags = cad2dModeAll →
+    cert.quadHdr.target.xLo ≤ cert.fiberHdr.xSample ∧
+    cert.fiberHdr.xSample ≤ cert.quadHdr.target.xHi ∧
+    cert.fiberHdr.yDomLo = cert.quadHdr.target.yLo ∧
+    cert.fiberHdr.yDomHi = cert.quadHdr.target.yHi)
 
 end
 

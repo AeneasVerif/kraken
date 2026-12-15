@@ -1098,9 +1098,11 @@ private theorem fiberSpans_cover_creal {spans : List Cad2DFiberSpanModel}
 from `Cad2DFiberLiftOk pool barriers hdr spans`:
 1. Exact contiguous vertical coverage of `[yDomLo/2^s, yDomHi/2^s]`,
 2. Every `SECTOR` span is barrier-free & sign-invariant for ALL barriers across the entire span,
-3. Every `ROOT` bracket isolates a real root `ξ ∈ (yLo/2^s, yHi/2^s)` of its designated barrier
-   via IVT AND every OTHER barrier is strictly nonzero across the bracket,
-4. Distinct `ROOT` brackets isolate strictly ascending real roots `ξ_1 < ξ_2`! -/
+3. Every `ROOT` bracket certifies odd-crossing root *existence* `∃ ξ ∈ (yLo/2^s, yHi/2^s)` of
+   its designated barrier via IVT (strict opposite endpoint signs; not unique root isolation, so
+   `expectedRoots` is a certified lower bound on real roots along the fiber) AND every OTHER
+   barrier is strictly nonzero across the bracket,
+4. Distinct `ROOT` brackets certify strictly ascending witness roots `ξ_1 < ξ_2`! -/
 public theorem fiberLift_sector_sign_invariant
     {pool : List Cad2DTermModel} {barriers : List Cad2DBarrierModel}
     {hdr : Cad2DFiberHdrModel} {spans : List Cad2DFiberSpanModel}
@@ -1903,7 +1905,10 @@ public theorem quadtreeCover_exact_partition
           have h1 : -(barriers[(leaves[i]'hi).witBarrier]'hb).reqSign = 1 := by omega
           rw [h1] at hBoxEv; exact (evalBivIv_sound hIn).1 hBoxEv
 
-/-- **Top-Level Composite 2D CAD Soundness (`cad2d_all_sound`)**. -/
+/-- **Top-Level Composite 2D CAD Soundness (`cad2d_all_sound`)**:
+combines barrier integrity, vertical fiber coverage, exact 2D quadtree coverage, and
+(when `modeFlags = cad2dModeAll = 3`) cross-linked fiber-to-quadtree domain alignment
+(`target.xLo ≤ fiberHdr.xSample ≤ target.xHi`, `fiberHdr.yDom = target.y`). -/
 public theorem cad2d_all_sound
     {cert : Cad2DCertHdrModel} {pool : List Cad2DTermModel}
     {barriers : List Cad2DBarrierModel}
@@ -1919,9 +1924,14 @@ public theorem cad2d_all_sound
           y ≤ cad2dDyadicReal (spans[i]'hi).yHi cert.scaleShift) ∧
     (cert.modeFlags / 2 = 1 →
       ∀ x y : CReal, cert.quadHdr.target.ContainsReal cert.scaleShift x y →
-        ∃ lf ∈ leaves, lf.box.ContainsReal cert.scaleShift x y) := by
-  obtain ⟨_, _, _, _, _, hBar, hFib, hQuad⟩ := hAll
-  refine ⟨hBar, fun hm1 y hy0 hy1 => ?_, fun hm2 x y hIn => ?_⟩
+        ∃ lf ∈ leaves, lf.box.ContainsReal cert.scaleShift x y) ∧
+    (cert.modeFlags = cad2dModeAll →
+      cert.quadHdr.target.xLo ≤ cert.fiberHdr.xSample ∧
+      cert.fiberHdr.xSample ≤ cert.quadHdr.target.xHi ∧
+      cert.fiberHdr.yDomLo = cert.quadHdr.target.yLo ∧
+      cert.fiberHdr.yDomHi = cert.quadHdr.target.yHi) := by
+  obtain ⟨_, _, _, _, _, hBar, hFib, hQuad, hLink⟩ := hAll
+  refine ⟨hBar, fun hm1 y hy0 hy1 => ?_, fun hm2 x y hIn => ?_, hLink⟩
   · obtain ⟨hEqS, hF⟩ := hFib hm1
     rw [← hEqS] at hy0 hy1 ⊢
     exact (fiberLift_sector_sign_invariant hF).1 y hy0 hy1

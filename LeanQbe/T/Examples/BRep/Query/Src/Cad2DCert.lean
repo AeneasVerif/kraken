@@ -18,22 +18,29 @@ meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `malloc`, zero externs,
 zero exits, zero floats, zero recursion, zero heap writes (`ml = m` read-only!), `<= 6` GPR
-args/fn Extended C0 kernel (`17` functions):
-1–8. Outward-rounded pure-GPR fixed-point dyadic interval helpers (`div_floor_2s`, `div_ceil_2s`,
-     `pow_nonneg_lo`, `pow_nonneg_hi`, `pow_lo`, `pow_hi`, `iv_mul_lo`, `iv_mul_hi`).
+args/fn Extended C0 kernel (`22` functions):
+1–8c. Outward-rounded pure-GPR fixed-point dyadic interval helpers (`div_floor_2s`, `div_ceil_2s`,
+      `pow_nonneg_lo`, `pow_nonneg_hi`, `pow_lo`, `pow_hi`, `iv_mul_lo`, `iv_mul_hi`,
+      `acc_lo_step`, `acc_hi_step`).
 9–10. `bq_cad2d_eval_biv_iv_core` & `bq_cad2d_eval_biv_iv`: certified outward-rounded interval
       evaluation of degree `<= 8` bivariate integer polynomials `P(x, y)` on a dyadic box,
       returning `STRICT_POS (+1)`, `STRICT_NEG (-1)`, or `INDET (0)` with zero false positives.
 11. `bq_cad2d_check_barriers`: barrier-set pool slice, degree, coefficient, and sign-tag check.
 12. `bq_cad2d_check_box_sign_inv`: certifies every barrier is strictly sign-invariant (`±1`,
     matching `req_sign`) across a 2D box cell (zero barrier crossings inside the box).
-13–14. `bq_cad2d_check_one_fiber_span` & `bq_cad2d_check_fiber_lift`: 1D vertical McCallum/Collins
-       fiber-lift verifier over contiguous alternating `SECTOR` spans and isolated `ROOT` brackets.
-15–16. `bq_cad2d_check_leaves_disjoint` & `bq_cad2d_check_quadtree_cover`: exact 2D quadtree/grid
-       partition verifier (containment + pairwise non-overlap + exact area sum + `VALID` sign-inv
-       + `INVALID`/`ALL_INVALID` violating witness point).
+12b–14. `bq_cad2d_check_one_barrier_nz`, `bq_cad2d_check_root_span`,
+        `bq_cad2d_check_one_fiber_span`, & `bq_cad2d_check_fiber_lift`: 1D vertical
+        McCallum/Collins fiber-lift verifier over contiguous alternating `SECTOR` spans
+        (strictly zero-free) and odd-crossing `ROOT` brackets (strict opposite endpoint signs
+        certifying `∃ r ∈ (y_lo, y_hi)` root existence by IVT; `expected_roots` is a certified
+        lower bound on real roots along the fiber).
+15–16. `bq_cad2d_check_leaves_disjoint`, `bq_cad2d_check_invalid_leaf`, &
+       `bq_cad2d_check_quadtree_cover`: exact 2D quadtree/grid partition verifier (containment +
+       pairwise non-overlap + exact area sum + `VALID` sign-inv + `INVALID`/`ALL_INVALID`
+       violating witness point).
 17. `bq_cad2d_check_all`: composite top-level entry point combining barrier-set validation,
-    fiber-lift certification, and quadtree cover certification.
+    fiber-lift certification, quadtree cover certification, and (in `CAD2D_MODE_ALL`) exact
+    cross-linking of `fiber_hdr` (`x_sample`, `y_dom_lo`, `y_dom_hi`) to `quad_hdr.target`.
 -/
 
 set_option autoImplicit false
@@ -130,7 +137,7 @@ typedef struct {
   i64 y_dom_hi;       /* offset 16: vertical domain upper bound (> y_dom_lo) */
   u64 scale_shift;    /* offset 24: dyadic shift s in [0, 16] */
   u64 n_spans;        /* offset 32: number of contiguous fiber spans (1..256) */
-  u64 expected_roots; /* offset 40: exact number of ROOT brackets on this fiber */
+  u64 expected_roots; /* offset 40: exact number of odd-crossing ROOT brackets (lower bound) */
   u64 pad0;           /* offset 48 */
   u64 pad1;           /* offset 56 */
 } Cad2DFiberHdr;
@@ -594,7 +601,8 @@ u64 bq_cad2d_check_root_span(const Cad2DTerm *term_pool, u64 n_pool_terms,
   u64 bidx = sp->barrier_idx;
   i64 lo_sgn = sp->lo_sign;
   i64 hi_sgn = sp->hi_sign;
-  if (shift > CAD2D_MAX_SHIFT || n_barriers > CAD2D_MAX_BARRIERS || bidx >= n_barriers) {
+  if (n_pool_terms > CAD2D_MAX_POOL || shift > CAD2D_MAX_SHIFT ||
+      n_barriers > CAD2D_MAX_BARRIERS || bidx >= n_barriers || y_lo >= y_hi) {
     return BREP_ERR_CERT_FAIL;
   }
   if ((lo_sgn != 1LL && lo_sgn != -1LL) || hi_sgn != -lo_sgn) {
@@ -764,7 +772,8 @@ u64 bq_cad2d_check_invalid_leaf(const Cad2DTerm *term_pool, u64 n_pool_terms,
   i64 wy = lf->wit_y;
   u64 st = lf->status;
   u64 wb = lf->wit_barrier;
-  if (shift > CAD2D_MAX_SHIFT ||
+  if (n_pool_terms > CAD2D_MAX_POOL || n_barriers > CAD2D_MAX_BARRIERS ||
+      shift > CAD2D_MAX_SHIFT ||
       (st != CAD2D_LEAF_INVALID && st != CAD2D_LEAF_ALL_INVALID) ||
       wx < lx0 || wx > lx1 || wy < ly0 || wy > ly1 || wb >= n_barriers) {
     return BREP_ERR_CERT_FAIL;
@@ -887,6 +896,18 @@ u64 bq_cad2d_check_all(const Cad2DCertHdr *cert,
     }
     if (bq_cad2d_check_quadtree_cover(term_pool, n_pool, barriers, n_bar,
                                       &cert->quad_hdr, leaves) != BREP_OK) {
+      return BREP_ERR_CERT_FAIL;
+    }
+  }
+  if (mode == CAD2D_MODE_ALL) {
+    i64 fx = cert->fiber_hdr.x_sample;
+    i64 fy0 = cert->fiber_hdr.y_dom_lo;
+    i64 fy1 = cert->fiber_hdr.y_dom_hi;
+    i64 tx0 = cert->quad_hdr.target.x_lo;
+    i64 tx1 = cert->quad_hdr.target.x_hi;
+    i64 ty0 = cert->quad_hdr.target.y_lo;
+    i64 ty1 = cert->quad_hdr.target.y_hi;
+    if (fx < tx0 || fx > tx1 || fy0 != ty0 || fy1 != ty1) {
       return BREP_ERR_CERT_FAIL;
     }
   }

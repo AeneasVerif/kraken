@@ -55,6 +55,17 @@ soundness proofs for `Cad2DCertAutoBarrier.lean`, composing with `BarrierTheory.
      counterexample proving hand-written discriminant-only barriers are UNSOUND!)
    * `pocket2D_autoBarriers2D_exact`, `pocket2D_autoBarriers2D_proj_exact`, and
      `pocket2D_autoBarriers2D_barrierOk2D` (zero manual 2D barriers!).
+5. **Honest Scope & Trust Boundary**:
+   * `autoBarrier_nonzero_implies_topologically_invariant`,
+     `autoBarrier2D_nonzero_implies_topologically_invariant`, `autoBarrier_sound_set3`, and
+     `autoBarrier1D_sound_set3` prove **well-posedness & non-empty 3D interior equivalence**
+     (`ValidAt prog p ↔ ValidAt prog q`, NOT 3D homeomorphism or shell-count invariance) for the
+     explicit `synthGuardBarriers1D`/`synthGuardBarriers2D` combinator given a characterization
+     `hChar : ∀ p, ValidAt prog p ↔ autoGuard1DHolds g p`.
+   * The general PHOAS `walkGExpr` symbolic walker (`autoBarriers1D`/`autoBarriers2D`) is an
+     unverified symbolic barrier generator (e.g., `includeContacts` uses conservative proxy-box
+     distance guards for non-analytic primitives); its extracted polynomials are formally certified
+     per-program via `BarrierOk`/`BarrierOk2D` or checked fail-closed at runtime by `Cad2DCert`.
 -/
 
 set_option autoImplicit false
@@ -1266,9 +1277,11 @@ public theorem pocket2D_autoBarriers2D_barrierOk2D :
 
 /-! ## 5b. Tier-A Completeness & `Set3` Soundness (`AutoBarrier` + Track 2 Curved Flange) -/
 
-/-- **1D AutoBarrier Completeness Theorem**: whenever every barrier in `synthGuardBarriers1D g`
-is nonzero across `[u, v]` (`u ≤ v`), both `autoGuard1DHolds g` and `ValidAt prog` are
-topologically invariant across every parameter pair `p, q ∈ [u, v]`. -/
+/-- **1D AutoBarrier Well-Posedness Invariance Theorem**: for the explicit `synthGuardBarriers1D`
+combinator given `hChar`, whenever every barrier in `synthGuardBarriers1D g` is nonzero across
+`[u, v]` (`u ≤ v`), both `autoGuard1DHolds g` and `ValidAt prog` (existence of a valid 3D `Set3`
+solid with non-empty interior — NOT 3D homeomorphism / shell-count invariance) are invariant
+across every parameter pair `p, q ∈ [u, v]`. -/
 public theorem autoBarrier_nonzero_implies_topologically_invariant
     (g : AutoGuard1D) (prog : CReal → GExpr GTy.denote .set)
     (hWf : autoGuard1DWf g)
@@ -1289,9 +1302,11 @@ public theorem autoBarrier_nonzero_implies_topologically_invariant
   · exact hStep hup hpv huq hqv hle
   · exact (hStep huq hqv hup hpv hge).symm
 
-/-- **2D AutoBarrier Completeness Theorem**: whenever every bivariate barrier in
-`synthGuardBarriers2D g` is nonzero across `[u0, u1] × [v0, v1]`, `ValidAt2D prog` is
-topologically invariant across every parameter pair `(u, v), (u', v')` in the box. -/
+/-- **2D AutoBarrier Well-Posedness Invariance Theorem**: for the explicit `synthGuardBarriers2D`
+combinator given `hChar`, whenever every bivariate barrier in `synthGuardBarriers2D g` is nonzero
+across `[u0, u1] × [v0, v1]`, `ValidAt2D prog` (valid 3D `Set3` solid with non-empty interior —
+NOT 3D homeomorphism / shell-count invariance) is invariant across every `(u, v), (u', v')` in
+the box. -/
 public theorem autoBarrier2D_nonzero_implies_topologically_invariant
     (g : AutoGuard2D) (prog : CReal → CReal → GExpr GTy.denote .set)
     (hChar : ∀ u v : CReal, ValidAt2D prog u v ↔ autoGuard2DHolds g u v)
@@ -1305,10 +1320,11 @@ public theorem autoBarrier2D_nonzero_implies_topologically_invariant
   synthGuardBarriers2D_barrierOk2D g prog hChar u0 u1 v0 v1 hu01 hv01 hno
     u v u' v' hu hu' hv hv' hu2 hu2' hv2 hv2'
 
-/-- **End-to-End 2D `Set3` AutoBarrier Soundness**: if `synthGuardBarriers2D g` has no zero on
-`[u0, u1] × [v0, v1]` and a sample `(uS, vS)` in the box evaluates to a valid 3D `Set3` solid
-with non-empty 3D interior, then EVERY `(u, v) ∈ [u0, u1] × [v0, v1]` evaluates to a valid 3D
-`Set3` solid with non-empty 3D interior! -/
+/-- **End-to-End 2D `Set3` AutoBarrier Soundness**: given `hChar` for `synthGuardBarriers2D g`,
+if every barrier in `synthGuardBarriers2D g` is nonzero on `[u0, u1] × [v0, v1]` and a sample
+`(uS, vS)` in the box satisfies `ValidAt2D prog uS vS` (non-empty 3D interior), then EVERY
+`(u, v) ∈ [u0, u1] × [v0, v1]` satisfies `ValidAt2D prog u v` (well-posedness & non-empty 3D
+interior invariance, not 3D homeomorphism). -/
 public theorem autoBarrier_sound_set3
     (g : AutoGuard2D) (prog : CReal → CReal → GExpr GTy.denote .set)
     (hChar : ∀ u v : CReal, ValidAt2D prog u v ↔ autoGuard2DHolds g u v)
@@ -1323,9 +1339,10 @@ public theorem autoBarrier_sound_set3
   exact (autoBarrier2D_nonzero_implies_topologically_invariant g prog hChar
     hu01 hv01 hno hu hu' hv hv' huS huS' hvS hvS').mpr hSamp
 
-/-- **End-to-End 1D `Set3` AutoBarrier Soundness**: if `synthGuardBarriers1D g` is nonzero on
-`[u, v]` and sample `pS ∈ [u, v]` yields a valid 3D `Set3` solid with non-empty interior,
-then EVERY `p ∈ [u, v]` yields a valid 3D `Set3` solid with non-empty interior! -/
+/-- **End-to-End 1D `Set3` AutoBarrier Soundness**: given `hChar` for `synthGuardBarriers1D g`,
+if every barrier in `synthGuardBarriers1D g` is nonzero on `[u, v]` and sample `pS ∈ [u, v]`
+satisfies `ValidAt prog pS` (non-empty 3D interior), then EVERY `p ∈ [u, v]` satisfies
+`ValidAt prog p` (well-posedness & non-empty 3D interior invariance, not 3D homeomorphism). -/
 public theorem autoBarrier1D_sound_set3
     (g : AutoGuard1D) (prog : CReal → GExpr GTy.denote .set)
     (hWf : autoGuard1DWf g)
@@ -1721,6 +1738,24 @@ public theorem flange2D_fiber_u16_root_bracket :
     · exact hnot ⟨hge, fun heq => by rw [← heq, hroot] at hhi_neg; exact hhi_neg.2 rfl⟩
   exact ⟨r, hlo_lt, hr_lt, hroot⟩
 
+/-- **P0-1 Regression Theorem**: `bivSplitContent` on `(u - 1)(2v - 3) = [[3, -3], [-2, 2]]`
+factors out `u - 1` (`[-1, 1]`) and preserves exact relative coefficient signs/magnitudes to
+return `2v - 3` (`some [[-3], [2]]`), NOT corrupted `v + 1`. -/
+public theorem bivSplitContent_preserves_rel_coeff_signs :
+    bivSplitContent [[3, -3], [-2, 2]] = ([[-1, 1]], some [[-3], [2]]) := by
+  decide +kernel
+
+/-- **P0-2 Regression Theorem**: high-degree (`m + n = 7 > 6`) PRS elimination in `symPolyResIn`
+computes the exact resultant `Res_v(v^4 - p, v^3 - 2) = p^3 - 16` (`[-16, 0, 0, 1]`),
+preserving relative signs/contents across all PRS steps. -/
+public theorem symPolyResIn_high_deg_prs_exact :
+    symPolyToFmpzPoly1D
+      (symPolyResIn 1
+        (symPolySub (symPolyPow (symPolyVar 1) 4) (symPolyVar 0))
+        (symPolySub (symPolyPow (symPolyVar 1) 3) (symPolyConst 2))) =
+      [-16, 0, 0, 1] := by
+  decide +kernel
+
 /-! ## 6. `<= std3` Compile-Time Axiom Guards -/
 
 #assert_std3 barrierOk_of_polyZeros_imp
@@ -1768,5 +1803,7 @@ public theorem flange2D_fiber_u16_root_bracket :
 #assert_std3 flange2D_circle_pos_root_exists_unique
 #assert_std3 flange2D_curved_fiber_sign_split
 #assert_std3 flange2D_fiber_u16_root_bracket
+#assert_std3 bivSplitContent_preserves_rel_coeff_signs
+#assert_std3 symPolyResIn_high_deg_prs_exact
 
 end LeanQbe.T.Examples.BRep.Query.Proofs

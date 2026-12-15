@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.BRep.Query.Ref.Cad2DCert
 # Arch-Free `Spec.XFree` Contracts for Phase 3d 2D Algebraic CAD Certifier
   (`BRep/Query/Spec/Cad2DCert.lean`)
 
-Exit-insensitive (`Spec.XFree`) read-only separation-logic contracts for all `17` pure-GPR
+Exit-insensitive (`Spec.XFree`) read-only separation-logic contracts for all `22` pure-GPR
 dual-arch functions in `BRep/Query/Src/Cad2DCert.lean`:
 * 1–8: Outward-rounded pure-GPR fixed-point dyadic interval helpers (`div_floor_2s`, `div_ceil_2s`,
   `pow_nonneg_lo`, `pow_nonneg_hi`, `pow_lo`, `pow_hi`, `iv_mul_lo`, `iv_mul_hi`).
@@ -161,7 +161,7 @@ open LeanQbe.T.Examples.BRep.Query.Ref
   Cad2DFiberHdrAt (p + 32#64) c.fiberHdr m ∧
   Cad2DQuadHdrAt (p + 96#64) c.quadHdr m
 
-/-! ## 2. Phase 3d `Cad2DCert` `Spec.XFree` Contracts (`17` Functions) -/
+/-! ## 2. Phase 3d `Cad2DCert` `Spec.XFree` Contracts (`22` Functions) -/
 
 /-- 1. `bq_cad2d_div_floor_2s(p, shift)` returns exact `cad2dDivFloor2s p.toInt shift.toNat`. -/
 @[expose] public def bqCad2dDivFloor2sSpec : Spec [i64, i64] [i64] :=
@@ -290,8 +290,10 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 @[expose] public def Cad2DRootSpanOk (pool : List Cad2DTermModel)
     (barriers : List Cad2DBarrierModel) (hdr : Cad2DFiberHdrModel)
     (sp : Cad2DFiberSpanModel) : Prop :=
+  pool.length ≤ cad2dMaxPool ∧
   hdr.scaleShift ≤ cad2dMaxShift ∧
   barriers.length ≤ cad2dMaxBarriers ∧
+  sp.yLo < sp.yHi ∧
   ∃ (hb : sp.barrierIdx < barriers.length),
     let rb := barriers[sp.barrierIdx]'hb
     1 ≤ rb.termLen ∧ rb.termLen ≤ cad2dMaxTerms ∧
@@ -371,6 +373,8 @@ open LeanQbe.T.Examples.BRep.Query.Ref
 @[expose] public def Cad2DInvalidLeafOk (pool : List Cad2DTermModel)
     (barriers : List Cad2DBarrierModel) (hdr : Cad2DQuadHdrModel)
     (lf : Cad2DQuadLeafModel) : Prop :=
+  pool.length ≤ cad2dMaxPool ∧
+  barriers.length ≤ cad2dMaxBarriers ∧
   hdr.scaleShift ≤ cad2dMaxShift ∧
   (lf.status = cad2dLeafInvalid ∨ lf.status = cad2dLeafAllInvalid) ∧
   lf.box.xLo ≤ lf.witX ∧ lf.witX ≤ lf.box.xHi ∧

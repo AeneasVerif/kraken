@@ -2,7 +2,7 @@
  * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
- * Live SysV x86-64 Silicon Unit Test for ALL 21 Kernel-Verified Phase-3d 2D Algebraic CAD &
+ * Live SysV x86-64 Silicon Unit Test for ALL 22 Kernel-Verified Phase-3d 2D Algebraic CAD &
  * AutoBarrier Certifier Functions emitted by scripts/EmitBRepCertsAsm.lean
  * (--target cad2d_cert, from Query.Amd64.NativeCad2DCert.bqCad2DCertReal):
  *   1.  leanqbe_bq_cad2d_div_floor_2s
@@ -401,7 +401,7 @@ static void test_mccallum_conic_fiber_lift(void) {
      *   b0: circle  P0(x, y) = x^2 + y^2 - 25   (at x=2: y = +/-sqrt(21) ~ +/-4.5826)
      *   b1: ellipse P1(x, y) = x^2 + 4*y^2 - 36 (at x=2: y = +/-2*sqrt(2) ~ +/-2.8284)
      * Scale shift = 4 (1.0 = 16): x_sample = 32 (2.0), y in [-96, 96] ([-6, 6]).
-     * 4 isolated roots -> 9 alternating spans (5 SECTOR + 4 ROOT).
+     * 4 odd-crossing root brackets -> 9 alternating spans (5 SECTOR + 4 ROOT).
      */
     const Cad2DTerm pool[6] = {
         { 1, 2, 0, 0 }, { 1, 0, 2, 0 }, { -25, 0, 0, 0 },
@@ -580,8 +580,8 @@ static void test_validmap2d_quadtree_and_check_all(void) {
                  BREP_OK);
 
     /* Build a matching vertical fiber at x = 15 (scale_shift = 0), y in [0, 32]:
-     *   b1(15, y) = y - 4: root at y = 4 -> isolate in [3, 5] (lo=-1, hi=+1; b0 > 0 on [3,5]!)
-     *   b0(15, y) = 400 - y^2: root at y = 20 -> isolate in [19, 21] (lo=+1, hi=-1; b1 > 0!)
+     *   b1(15, y) = y - 4: root at y = 4 -> bracket in [3, 5] (lo=-1, hi=+1; b0 > 0 on [3,5]!)
+     *   b0(15, y) = 400 - y^2: root at y = 20 -> bracket in [19, 21] (lo=+1, hi=-1; b1 > 0!)
      *   5 spans: SECTOR[0,3], ROOT[3,5](b1), SECTOR[5,19], ROOT[19,21](b0), SECTOR[21,32].
      */
     const Cad2DFiberSpan fspans[5] = {
@@ -685,6 +685,39 @@ static void test_validmap2d_quadtree_and_check_all(void) {
     CHECK_EQ_U64("all_adv_mode_oob",
                  leanqbe_bq_cad2d_check_all(&bad_cert, pool, bars, fspans, leaves),
                  BREP_ERR_CERT_FAIL);
+
+    /* Adversarial check_all (P1-1): CAD2D_MODE_ALL cross-link fiber_hdr <-> quad_hdr.target */
+    bad_cert = cert;
+    bad_cert.fiber_hdr.x_sample = -1; /* < target.x_lo = 0 (fiber itself valid at x=-1!) */
+    CHECK_EQ_U64("all_adv_fiber_x_below_target",
+                 leanqbe_bq_cad2d_check_all(&bad_cert, pool, bars, fspans, leaves),
+                 BREP_ERR_CERT_FAIL);
+
+    bad_cert = cert;
+    bad_cert.fiber_hdr.x_sample = 999999; /* >> target.x_hi = 32 */
+    CHECK_EQ_U64("all_adv_fiber_x_above_target",
+                 leanqbe_bq_cad2d_check_all(&bad_cert, pool, bars, fspans, leaves),
+                 BREP_ERR_CERT_FAIL);
+
+    /* Fiber with y_dom = [1, 32] (valid fiber on its own, but y_dom_lo != target.y_lo = 0!) */
+    Cad2DFiberSpan shifted_lo_spans[5];
+    memcpy(shifted_lo_spans, fspans, sizeof(fspans));
+    shifted_lo_spans[0].y_lo = 1;
+    bad_cert = cert;
+    bad_cert.fiber_hdr.y_dom_lo = 1;
+    CHECK_EQ_U64("all_adv_fiber_ydom_lo_mismatch",
+                 leanqbe_bq_cad2d_check_all(&bad_cert, pool, bars, shifted_lo_spans, leaves),
+                 BREP_ERR_CERT_FAIL);
+
+    /* Fiber with y_dom = [0, 31] (valid fiber on its own, but y_dom_hi != target.y_hi = 32!) */
+    Cad2DFiberSpan shifted_hi_spans[5];
+    memcpy(shifted_hi_spans, fspans, sizeof(fspans));
+    shifted_hi_spans[4].y_hi = 31;
+    bad_cert = cert;
+    bad_cert.fiber_hdr.y_dom_hi = 31;
+    CHECK_EQ_U64("all_adv_fiber_ydom_hi_mismatch",
+                 leanqbe_bq_cad2d_check_all(&bad_cert, pool, bars, shifted_hi_spans, leaves),
+                 BREP_ERR_CERT_FAIL);
 }
 
 static void test_overflow_and_degenerate_bounds(void) {
@@ -718,6 +751,35 @@ static void test_overflow_and_degenerate_bounds(void) {
                  leanqbe_bq_cad2d_check_leaves_disjoint(NULL, 0), BREP_ERR_CERT_FAIL);
     CHECK_EQ_U64("bounds_n_leaves_uint64_max",
                  leanqbe_bq_cad2d_check_leaves_disjoint(NULL, UINT64_MAX), BREP_ERR_CERT_FAIL);
+
+    /* Direct C ABI hardened checks (P2-3): check_root_span & check_invalid_leaf */
+    const Cad2DTerm lin_pool[2] = { { 1, 0, 1, 0 }, { -4, 0, 0, 0 } };
+    const Cad2DBarrier lin_bar[1] = { { 0, 2, 1, 0 } };
+    const Cad2DFiberHdr fhdr = { 0, 0, 10, 0, 1, 1, 0, 0 };
+    const Cad2DFiberSpan eq_span = { 4, 4, CAD2D_SPAN_ROOT, 0, -1, 1, 0, 0 };
+    const Cad2DFiberSpan rev_span = { 5, 3, CAD2D_SPAN_ROOT, 0, 1, -1, 0, 0 };
+    const Cad2DFiberSpan ok_rspan = { 3, 5, CAD2D_SPAN_ROOT, 0, -1, 1, 0, 0 };
+    CHECK_EQ_U64("direct_root_span_ylo_eq_yhi",
+                 leanqbe_bq_cad2d_check_root_span(lin_pool, 2, lin_bar, 1, &fhdr, &eq_span),
+                 BREP_ERR_CERT_FAIL);
+    CHECK_EQ_U64("direct_root_span_ylo_gt_yhi",
+                 leanqbe_bq_cad2d_check_root_span(lin_pool, 2, lin_bar, 1, &fhdr, &rev_span),
+                 BREP_ERR_CERT_FAIL);
+    CHECK_EQ_U64("direct_root_span_n_pool_oob",
+                 leanqbe_bq_cad2d_check_root_span(lin_pool, CAD2D_MAX_POOL + 1,
+                                                  lin_bar, 1, &fhdr, &ok_rspan),
+                 BREP_ERR_CERT_FAIL);
+
+    const Cad2DQuadHdr qhdr = { { 0, 10, 0, 10 }, 0, 1, 0, 0 };
+    const Cad2DQuadLeaf inv_lf = { { 0, 10, 0, 5 }, 0, 1, CAD2D_LEAF_INVALID, 0 };
+    CHECK_EQ_U64("direct_invalid_leaf_n_pool_oob",
+                 leanqbe_bq_cad2d_check_invalid_leaf(lin_pool, CAD2D_MAX_POOL + 1,
+                                                     lin_bar, 1, &qhdr, &inv_lf),
+                 BREP_ERR_CERT_FAIL);
+    CHECK_EQ_U64("direct_invalid_leaf_n_bar_oob",
+                 leanqbe_bq_cad2d_check_invalid_leaf(lin_pool, 2, lin_bar,
+                                                     CAD2D_MAX_BARRIERS + 1, &qhdr, &inv_lf),
+                 BREP_ERR_CERT_FAIL);
 }
 
 int main(void) {

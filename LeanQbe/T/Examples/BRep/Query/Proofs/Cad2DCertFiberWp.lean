@@ -29,9 +29,10 @@ import Init.Omega
 # FrameCalc V2.10 Vertical Fiber-Lift WP Proofs (`BRep/Query/Proofs/Cad2DCertFiberWp.lean`)
 
 `Γ`-parametric FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`,
-`0 sorry`, `0` `maxHeartbeats`, `100%` `#assert_std3`) WP proofs for the vertical McCallum/Collins
-CAD fiber-lift functions of `BRep/Query/Src/Cad2DCert.lean`:
+`0 sorry`, `0` `maxHeartbeats`, `100%` `#assert_std3`) WP proofs for the `4` vertical
+McCallum/Collins CAD fiber-lift functions (out of `22` total) of `BRep/Query/Src/Cad2DCert.lean`:
 * `bq_cad2d_check_one_barrier_nz_wp` (`12b`)
+* `bq_cad2d_check_root_span_wp` (`13a`)
 * `bq_cad2d_check_one_fiber_span_wp` (`13`)
 * `bq_cad2d_check_fiber_lift_wp` (`14`)
 -/
@@ -344,6 +345,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
     ⟨pool, barriers, hdr, sp, rfl, rfl, hArrP, hArrB, hHdr, hSp, hQ⟩
   have hLenP := bv64_ofNat_toNat_cf (n := pool.length) (by have := hArrP.1; omega)
   have hLenB := bv64_ofNat_toNat_cf (n := barriers.length) (by have := hArrB.1; omega)
+  have hMaxP : (4096 : BitVec 64).toNat = cad2dMaxPool := rfl
   have hMaxB : (256 : BitVec 64).toNat = cad2dMaxBarriers := rfl
   have hMaxS : (16 : BitVec 64).toNat = cad2dMaxShift := rfl
   have hMaxT : (64 : BitVec 64).toNat = cad2dMaxTerms := rfl
@@ -375,11 +377,24 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
     · ftactic => exact Or.inr rfl
     · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.1; omega
     · ftactic => exact Or.inr rfl
-    · ftactic => exact fail6_iff_cf fun hOk => by rcases hOk.2.2 with ⟨hb, _⟩; omega
+    · ftactic => exact fail6_iff_cf fun hOk => by have := hOk.2.2.1; omega
+    · ftactic => exact Or.inr rfl
+    · ftactic => exact fail6_iff_cf fun hOk => by rcases hOk.2.2.2.2 with ⟨hb, _⟩; omega
+    · ftactic => exact Or.inr rfl
+    · ftactic =>
+        have h := bv64_sle_true_cf (a := BitVec.ofInt 64 sp.yHi)
+          (b := BitVec.ofInt 64 sp.yLo) (by assumption)
+        rw [hY0I, hY1I] at h
+        exact fail6_iff_cf fun hOk => by have := hOk.2.2.2.1; omega
     ftactic =>
+      have hPle : pool.length ≤ cad2dMaxPool := by omega
       have hShLe : hdr.scaleShift ≤ cad2dMaxShift := by omega
       have hBle : barriers.length ≤ cad2dMaxBarriers := by omega
       have hBidxLt : sp.barrierIdx < barriers.length := by omega
+      have hYlt : sp.yLo < sp.yHi := by
+        have h := bv64_sle_false_cf (a := BitVec.ofInt 64 sp.yHi)
+          (b := BitVec.ofInt 64 sp.yLo) (by assumption)
+        rw [hY0I, hY1I] at h; omega
       apply wp_join_group (ts := [])
         (P := fun _ ml => ml = m ∧ (sp.loSign = 1 ∨ sp.loSign = -1))
       rotate_left
@@ -395,7 +410,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                 (by assumption : BitVec.ofInt 64 sp.loSign ≠ -(1 : BitVec 64))
                   ((bv64_ofInt_eq_iff_cf hSp.2.2.2.2.1 hm1R).mpr hm1)
               exact fail6_iff_cf fun hOk => by
-                rcases hOk.2.2 with ⟨_, _, _, _, _, hOr, _⟩
+                rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, hOr, _⟩
                 rcases hOr with h | h <;> contradiction
           · ftactic =>
               have hm1 : sp.loSign = -1 :=
@@ -424,7 +439,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
               rw [bv64_neg_ofInt_cf]
               exact (bv64_ofInt_eq_iff_cf hSp.2.2.2.2.2.1 hNloR).mpr hEq
             exact fail6_iff_cf fun hOk => by
-              rcases hOk.2.2 with ⟨_, _, _, _, _, _, hHi, _⟩; exact hNe hHi
+              rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, hHi, _⟩; exact hNe hHi
         ftactic => apply wp_load64_cf hRB.2.2.2.2.1
         fsteps_nogrp
         ftactic => apply wp_load64_cf hRB.2.2.2.2.2.1
@@ -435,15 +450,15 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
               have hn := congrArg BitVec.toNat (by assumption : BitVec.ofNat 64 rb.termLen = 0)
               rwa [hRLenN] at hn
             exact fail6_iff_cf fun hOk => by
-              rcases hOk.2.2 with ⟨_, h1, _⟩; have : 1 ≤ rb.termLen := h1; omega
+              rcases hOk.2.2.2.2 with ⟨_, h1, _⟩; have : 1 ≤ rb.termLen := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             exact fail6_iff_cf fun hOk => by
-              rcases hOk.2.2 with ⟨_, _, h1, _⟩; have : rb.termLen ≤ cad2dMaxTerms := h1; omega
+              rcases hOk.2.2.2.2 with ⟨_, _, h1, _⟩; have : rb.termLen ≤ cad2dMaxTerms := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             exact fail6_iff_cf fun hOk => by
-              rcases hOk.2.2 with ⟨_, _, _, h1, _⟩; have : rb.termOff ≤ pool.length := h1; omega
+              rcases hOk.2.2.2.2 with ⟨_, _, _, h1, _⟩; have : rb.termOff ≤ pool.length := h1; omega
         · ftactic => exact Or.inr rfl
         · ftactic =>
             have hROffLe : rb.termOff ≤ pool.length := by omega
@@ -452,7 +467,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
               rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
                   (by rw [hLenP, hROffN]; exact hROffLe)), hLenP, hROffN]
             exact fail6_iff_cf fun hOk => by
-              rcases hOk.2.2 with ⟨_, _, _, _, h1, _⟩
+              rcases hOk.2.2.2.2 with ⟨_, _, _, _, h1, _⟩
               have : rb.termLen ≤ pool.length - rb.termOff := h1; omega
         ftactic =>
           have hHiEq : sp.hiSign = -sp.loSign := by
@@ -490,7 +505,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                   fun hEq => (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
                     ((bv64_ofInt_eq_iff_cf hEvLoR hSp.2.2.2.2.1).mpr hEq)
                 exact fail6_iff_cf fun hOk => by
-                  rcases hOk.2.2 with ⟨_, _, _, _, _, _, _, hLo, _⟩; exact hNe hLo
+                  rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, hLo, _⟩; exact hNe hLo
             ftactic =>
               have hEvLoOk : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                   hdr.scaleShift hdr.xSample hdr.xSample sp.yLo sp.yLo = sp.loSign :=
@@ -511,7 +526,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                       fun hEq => (by assumption : BitVec.ofInt 64 _ ≠ BitVec.ofInt 64 _)
                         ((bv64_ofInt_eq_iff_cf hEvHiR hSp.2.2.2.2.2.1).mpr hEq)
                     exact fail6_iff_cf fun hOk => by
-                      rcases hOk.2.2 with ⟨_, _, _, _, _, _, _, _, hHi, _⟩; exact hNe hHi
+                      rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, _, hHi, _⟩; exact hNe hHi
                 ftactic =>
                   have hEvHiOk : cad2dEvalBivIvRaw (cad2dSliceTerms pool rb.termOff rb.termLen)
                       hdr.scaleShift hdr.xSample hdr.xSample sp.yHi sp.yHi = sp.hiSign :=
@@ -568,7 +583,7 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                                     · ftactic => exact Or.inr rfl
                                     · ftactic =>
                                         exact fail6_iff_cf fun hOk => by
-                                          rcases hOk.2.2 with ⟨_, _, _, _, _, _, _, _, _, hO⟩
+                                          rcases hOk.2.2.2.2 with ⟨_, _, _, _, _, _, _, _, _, hO⟩
                                           have hJ := hO j.toNat hjLt hjNe
                                           exact (by assumption : rb' ≠ 1#64)
                                             (hiffb.mpr ⟨hJ.1, hJ.2.1, hShLe, hJ.2.2.1,
@@ -584,8 +599,8 @@ public theorem bq_cad2d_check_root_span_wp (Γ : Env)
                       · ftactic => exact Or.inl rfl
                       · ftactic =>
                           have hjEq : j.toNat = barriers.length := by omega
-                          exact ⟨fun _ => ⟨hShLe, hBle, hBidxLt, hRTLpos, hRTLle, hROffLe,
-                            hRLenRem, hLoOr, hHiEq, hEvLoOk, hEvHiOk,
+                          exact ⟨fun _ => ⟨hPle, hShLe, hBle, hYlt, hBidxLt, hRTLpos, hRTLle,
+                            hROffLe, hRLenRem, hLoOr, hHiEq, hEvLoOk, hEvHiOk,
                             fun k hk hkne => by
                               have hK := hPrevO k hk (by omega) hkne
                               exact ⟨hK.1, hK.2.1, hK.2.2.2.1, hK.2.2.2.2.1, hK.2.2.2.2.2⟩⟩,
@@ -830,13 +845,14 @@ public theorem bq_cad2d_check_one_fiber_span_wp (Γ : Env)
                     exact fail6_iff_cf fun hOk => by
                       rcases hOk.2.2.2.2.2.2.2.2.2.2.2.2.2 with ⟨h0, _⟩ | ⟨_, hPay⟩
                       · rw [hKind1] at h0; cases h0
-                      · exact (by assumption : rr ≠ 1#64) (hiffr.mpr ⟨hShLe, hBle, hPay⟩)
+                      · exact (by assumption : rr ≠ 1#64)
+                          (hiffr.mpr ⟨hPle, hShLe, hBle, hSpB.2.1, hPay⟩)
                 · ftactic => exact Or.inl rfl
                 · ftactic =>
                     have hROk := hiffr.mp (by assumption)
                     exact ⟨fun _ => ⟨hPpos, hPle, hBpos, hBle, hShLe,
                       hHdrB.1, hHdrB.2.1, hHdrB.2.2.1, hHdrB.2.2.2.1, hHdrB.2.2.2.2,
-                      hSpB.1, hSpB.2.1, hSpB.2.2, Or.inr ⟨hKind1, hROk.2.2⟩⟩, fun _ => rfl⟩
+                      hSpB.1, hSpB.2.1, hSpB.2.2, Or.inr ⟨hKind1, hROk.2.2.2.2⟩⟩, fun _ => rfl⟩
 
 #assert_std3 bq_cad2d_check_one_fiber_span_wp
 

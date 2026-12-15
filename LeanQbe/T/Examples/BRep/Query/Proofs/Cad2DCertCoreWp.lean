@@ -28,8 +28,8 @@ import Init.Omega
   (`BRep/Query/Proofs/Cad2DCertCoreWp.lean`)
 
 `Γ`-parametric FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`,
-`0 sorry`, `0` `maxHeartbeats`, `100%` `#assert_std3`) WP proofs for functions `1`–`8` of
-`BRep/Query/Src/Cad2DCert.lean`:
+`0 sorry`, `0` `maxHeartbeats`, `100%` `#assert_std3`) WP proofs for the `10` core dyadic
+interval helper functions (`1`–`8c`, out of `22` total) of `BRep/Query/Src/Cad2DCert.lean`:
 1. `bq_cad2d_div_floor_2s_wp`
 2. `bq_cad2d_div_ceil_2s_wp`
 3. `bq_cad2d_pow_nonneg_lo_wp`
@@ -38,6 +38,8 @@ import Init.Omega
 6. `bq_cad2d_pow_hi_wp`
 7. `bq_cad2d_iv_mul_lo_wp`
 8. `bq_cad2d_iv_mul_hi_wp`
+9. `bq_cad2d_acc_lo_step_wp`
+10. `bq_cad2d_acc_hi_step_wp`
 -/
 
 set_option autoImplicit false

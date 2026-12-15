@@ -495,9 +495,8 @@ def symUnivarPremStep (r b : List SymPoly) : List SymPoly :=
     let lcB := polyLastD b' []
     let bShifted := List.replicate shift [] ++ b'
     let rec subScaled : List SymPoly → List SymPoly → List SymPoly
-      | [], [] => []
+      | [], ys => ys.map fun y => symPolyNeg (symPolyMul lcR y)
       | x :: xs, [] => symPolyMul lcB x :: subScaled xs []
-      | [], y :: ys => symPolyNeg (symPolyMul lcR y) :: subScaled [] ys
       | x :: xs, y :: ys =>
         symPolySub (symPolyMul lcB x) (symPolyMul lcR y) :: subScaled xs ys
     symUnivarTrim (subScaled r' bShifted)
@@ -511,7 +510,9 @@ def symUnivarPremAux : Nat → List SymPoly → List SymPoly → List SymPoly
     if b' = [] || r'.length < b'.length then r'
     else symUnivarPremAux fuel (symUnivarPremStep r' b') b'
 
-/-- Fuel-bounded PRS elimination fallback for high-degree resultant (`m + n > 6`). -/
+/-- Fuel-bounded PRS elimination fallback for high-degree resultant (`m + n > 6`).
+Divides out ONE shared positive integer content across ALL `v^k`-coefficients simultaneously
+so relative signs and magnitudes across coefficients are strictly preserved! -/
 def symUnivarPrsElimAux : Nat → List SymPoly → List SymPoly → SymPoly
   | 0, a, _ => polyLastD a []
   | fuel + 1, a, b =>
@@ -522,7 +523,12 @@ def symUnivarPrsElimAux : Nat → List SymPoly → List SymPoly → SymPoly
     | [b0] => symPolyPrimitivePart b0
     | _ =>
       let r := symUnivarPremAux (a'.length + 1) a' b'
-      let rPrim := r.map symPolyPrimitivePart
+      let g := r.foldl (fun acc c => Nat.gcd acc (symPolyContent c)) 0
+      let rPrim :=
+        if g ≤ 1 then r
+        else
+          let gi : Int := (g : Int)
+          r.map fun c => c.map fun (coef, mon) => (coef.tdiv gi, mon)
       symUnivarPrsElimAux fuel b' rPrim
 
 /-- Exact Sylvester/Bézout resultant `Res_v(P, Q)` over `SymPoly` (primitive-normalized).
@@ -1429,10 +1435,17 @@ def bivSplitContent (P : BivZPoly) (splitRatQuad : Bool := true) :
   | _ =>
     let uCont := P'.foldl (fun g a => if a = [] then g else zPolyGcd g a) []
     let uFactors := zPolySplitFactors1D uCont splitRatQuad
-    let Pdiv :=
+    let Pdiv : BivZPoly :=
       if uCont.length ≤ 1 then P'
-      else P'.map fun a => if a = [] then [] else zPolyExactDiv a uCont
-    -- Divide out overall integer content & canonicalize sign of leading term
+      else
+        let uContQ := zPolyToQPoly uCont
+        let qCoeffs : List FmpqPoly :=
+          P'.map fun a => if a = [] then [] else (qPolyDivRem (zPolyToQPoly a) uContQ).1
+        let lcmDen : Nat :=
+          qCoeffs.foldl (fun acc qp => qp.foldl (fun acc2 q => natLcmPos acc2 q.den) acc) 1
+        qCoeffs.map fun qp =>
+          zPolyNormalise (qp.map fun q => q.num * ((lcmDen / q.den : Nat) : Int))
+    -- Divide out overall positive integer content & canonicalize sign of `bivLeadU` ONLY
     let intCont := Pdiv.foldl (fun g a => Nat.gcd g (zPolyContent a)) 0
     let leadA := bivLeadU Pdiv
     let signNeg := zPolyLead leadA < 0
