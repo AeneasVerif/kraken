@@ -1388,8 +1388,11 @@ public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineCert
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore2
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpInfer
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpRecursor
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpWhnf
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Infer
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
