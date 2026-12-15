@@ -98,18 +98,18 @@ private theorem slsLoopInv_of {hp memBase memBytes lim pos : BitVec 64}
 
 local fc_grind_recipe! sls_inv := "
   ftactic =>
-    exact slsLoopInv_of (by first | fperm [SlsExpMem] | framecalc) (by omega) (by c0_grind)
+    exact slsLoopInv_of (by fperm [SlsExpMem]) (by omega) (by c0_grind)
 "
 
 local fc_grind_recipe! sls_retF :=
-  "ftactic => exact hretF _ _ (by first | fperm [SlsExpMem] | framecalc) (by omega)"
+  "ftactic => exact hretF _ _ (by fperm [SlsExpMem]) (by omega)"
 
 local fc_grind_recipe! sls_wstep := "
-  ftactic => refine ⟨_, ?_, by c0_grind, by first | fperm [SlsExpMem] | framecalc⟩; omega
+  ftactic => refine ⟨_, ?_, by c0_grind, by fperm [SlsExpMem]⟩; omega
 "
 
 local fc_grind_recipe! sls_winit := "
-  ftactic => refine ⟨_, ?_, Nat.zero_le _, by first | fperm [SlsExpMem] | framecalc⟩; omega
+  ftactic => refine ⟨_, ?_, Nat.zero_le _, by fperm [SlsExpMem]⟩; omega
 "
 
 /-! ## 1. Sub-Expression Split & Phase WP Proofs -/
@@ -153,7 +153,7 @@ private theorem sls_exp_epilogue_wp {Γ : Env}
       · frecipe sls_retF
       · ftactic =>
           refine hQ true _ 4096#32 _ _ ?_
-            (slsExpMem_to_arrSet (by first | fperm [SlsExpMem] | framecalc))
+            (slsExpMem_to_arrSet (by fperm [SlsExpMem]))
           omega
     · fsteps_nogrp
       · ftactic => exact hretF w5 m5 hm5 hw5

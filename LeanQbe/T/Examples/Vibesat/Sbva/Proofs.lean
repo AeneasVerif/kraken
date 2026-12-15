@@ -221,7 +221,7 @@ fc_unfold FlagMem
 local fc_simp_set! flagArrSimp := [ArrSet.cons, ArrSet.nil, sep_emp]
 
 local fc_grind_recipe! flag_keep :=
-  "ftactic => exact ⟨_, ‹_›, by first | fperm [FlagMem] | framecalc⟩"
+  "ftactic => exact ⟨_, ‹_›, by fperm [FlagMem]⟩"
 
 private theorem probeDenseInv_set_flags {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
     {fl' : List (BitVec 32)} (hdn : ProbeDenseInv F0 h vs) :
@@ -305,10 +305,10 @@ public theorem vibesat_sbva_preprocess_wp (Γ : Env)
                 ∃ fl3, fl3.length = vs1.flags.length ∧ FlagMem hp h1 ext1 vs1 R fl3 m3)
               · fsteps_nogrp
                 · ftactic => c0_grind
-                · ftactic => exact ⟨by c0_grind, _, ‹_›, by first | fperm [FlagMem] | framecalc⟩
+                · ftactic => exact ⟨by c0_grind, _, ‹_›, by fperm [FlagMem]⟩
               · fsteps_nogrp
                 · ftactic =>
-                    refine ⟨_, ?_, by first | fperm [FlagMem] | framecalc⟩; c0_grind
+                    refine ⟨_, ?_, by fperm [FlagMem]⟩; c0_grind
                 all_goals frecipe flag_keep
             · funbox_ctx hctx => [hdn1, hb1, hlen1]; ftactic =>
                 refine bind_wp_mem fun m2 hm2_eq => ?_; subst hm2_eq

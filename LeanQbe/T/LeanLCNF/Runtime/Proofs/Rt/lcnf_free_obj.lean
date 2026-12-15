@@ -90,40 +90,63 @@ private theorem freeObjLayout_to_cell_body {o : BitVec 64} {bytes : Nat} {hdr : 
   split at hm
   · rename_i ht; simp only [ht, ↓reduceIte]
     rcases hm with ⟨w, hw1, hw2, hmem⟩
-    exact wrap ⟨w, hw1, hw2, by framecalc using hmem⟩
+    exact wrap ⟨w, hw1, hw2, fperm!% hmem⟩
   · rename_i ht; simp only [ht, ↓reduceIte]
     split at hm
     · rename_i ht2; simp only [ht2, ↓reduceIte]
       rcases hm with ⟨w, hw1, hw2, hmem⟩
-      exact wrap ⟨w, hw1, hw2, by framecalc using hmem⟩
+      exact wrap ⟨w, hw1, hw2, fperm!% hmem⟩
     · rename_i ht2; simp only [ht2, ↓reduceIte]
       split at hm
       · rename_i ht3; simp only [ht3, ↓reduceIte]
         rcases hm with ⟨w, hw1, hw2, hmem⟩
-        exact wrap ⟨w, hw1, hw2, by framecalc using hmem⟩
+        exact wrap ⟨w, hw1, hw2, fperm!% hmem⟩
       · rename_i ht3; simp only [ht3, ↓reduceIte]
         split at hm
         · rename_i ht4; simp only [ht4, ↓reduceIte]
           rcases hm with ⟨w, hw1, hw2, hmem⟩
-          exact wrap ⟨w, hw1, hw2, by framecalc using hmem⟩
+          exact wrap ⟨w, hw1, hw2, fperm!% hmem⟩
         · rename_i ht4; simp only [ht4, ↓reduceIte]
           have h' : ((fun m0 => (hdr >>> 32 &&& 65535#64).toNat = bytes ∧
               region (o + 8#64) (bytes - 8) m0) ⋆ cell64 o hdr) m := by
             sep_frame hm.2; exact fun _ hb => ⟨hm.1, hb⟩
           fperm h'
 
+private theorem region_pop8_cell {a : BitVec 64} {n : Nat} (h8 : 8 ≤ n) (hfit : n ≤ 2 ^ 64)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a n ⋆ R) m) :
+    ∃ v : BitVec 64, (cell64 a v ⋆ region (a + 8#64) (n - 8) ⋆ R) m := by
+  rw [← region_merge_eq (a := a) (n1 := 8) (n2 := n - 8) (Nat.add_sub_of_le h8) hfit] at hm
+  obtain ⟨m1, mR, rfl, hdR, h1, hR⟩ := sep_iff.mp hm
+  obtain ⟨m1a, m1b, rfl, hd1, h1a, h1b⟩ := sep_iff.mp h1
+  obtain ⟨v, hv⟩ := region_to_cell64 h1a
+  exact ⟨v, sep_iff.mpr ⟨_, mR, rfl, hdR, sep_iff.mpr ⟨_, _, rfl, hd1, hv, h1b⟩, hR⟩⟩
+
 private theorem free_obj_tri_split_small {o w16 : BitVec 64} {bytes : Nat} {m : Mem 64}
     (hmax : bytes < rtMaxObjBytes)
     (hm : (region (o + 8#64) 8 ⋆ cell64 (o + 16#64) w16 ⋆ region (o + 24#64) (bytes - 24)) m)
     (h24 : 24 ≤ bytes) :
     ∃ v8 : BitVec 64, (cell64 (o + 8#64) v8 ⋆ region (o + 16#64) (bytes - 16)) m := by
-  unfold rtMaxObjBytes at hmax; framecalc
+  unfold rtMaxObjBytes at hmax
+  rw [sep_assoc] at hm
+  obtain ⟨m1, m23, rfl, hd, h1, h23⟩ := sep_iff.mp hm
+  obtain ⟨v8, hv8⟩ := region_to_cell64 h1
+  have h23' := sep_mono (fun _ hc => cell64_to_region hc) h23
+  have hsub24 : 8 + (bytes - 24) = bytes - 16 := by
+    rw [show (24 : Nat) = 16 + 8 from rfl, ← Nat.sub_sub,
+      Nat.add_sub_of_le (Nat.le_sub_of_add_le h24)]
+  rw [show o + 24#64 = o + 16#64 + 8#64 by rw [BitVec.add_assoc]; rfl,
+    region_merge_eq (a := o + 16#64) (n1 := 8) (n2 := bytes - 24) (n := bytes - 16)
+      hsub24 (Nat.le_trans (Nat.sub_le _ _) (Nat.le_trans (Nat.le_of_lt hmax) (by decide)))] at h23'
+  exact ⟨v8, sep_iff.mpr ⟨m1, m23, rfl, hd, hv8, h23'⟩⟩
 
 private theorem free_obj_tri_split_large {o w16 : BitVec 64} {bytes : Nat} {m : Mem 64}
     (hm : (region (o + 8#64) 8 ⋆ cell64 (o + 16#64) w16 ⋆ region (o + 24#64) (bytes - 24)) m) :
     ∃ v8 v16 : BitVec 64,
       ((cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16) ⋆ region (o + 24#64) (bytes - 24)) m := by
-  framecalc
+  obtain ⟨m12, m3, rfl, hd3, h12, h3⟩ := sep_iff.mp hm
+  obtain ⟨m1, m2, rfl, hd12, h1, h2⟩ := sep_iff.mp h12
+  obtain ⟨v8, hv8⟩ := region_to_cell64 h1
+  exact ⟨v8, w16, sep_iff.mpr ⟨_, m3, rfl, hd3, sep_iff.mpr ⟨_, _, rfl, hd12, hv8, h2⟩, h3⟩⟩
 
 private theorem freeObjBody_split_small {o hdr : BitVec 64} {bytes : Nat} {m : Mem 64}
     (hmin : rtMinObjBytes ≤ bytes) (hmax : bytes < rtMaxObjBytes)
@@ -140,10 +163,14 @@ private theorem freeObjBody_split_small {o hdr : BitVec 64} {bytes : Nat} {m : M
         exact free_obj_tri_split_small hmax hm (by unfold align8 at hby; omega)
       · split at hm
         · rcases hm with ⟨w8, _, _, hm⟩; exact ⟨w8, hm⟩
-        · rcases hm with ⟨_, hm⟩; framecalc
+        · rcases hm with ⟨_, hm⟩
+          obtain ⟨v8, hm1⟩ := region_pop8_cell (Nat.le_sub_of_add_le hmin)
+            (Nat.le_trans (Nat.sub_le _ _) (Nat.le_trans (Nat.le_of_lt hmax) (by decide)))
+            (fperm!% hm : (_ ⋆ emp) m)
+          exact ⟨v8, fperm!% hm1⟩
 
 private theorem freeObjBody_split_large {o hdr : BitVec 64} {bytes : Nat} {m : Mem 64}
-    (h24 : 24 ≤ bytes) (hm : freeObjBody o bytes hdr m) :
+    (h24 : 24 ≤ bytes) (hmax : bytes ≤ 2 ^ 64) (hm : freeObjBody o bytes hdr m) :
     ∃ v8 v16 : BitVec 64,
       ((cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16) ⋆ region (o + 24#64) (bytes - 24)) m := by
   unfold freeObjBody at hm
@@ -154,8 +181,19 @@ private theorem freeObjBody_split_large {o hdr : BitVec 64} {bytes : Nat} {m : M
     · split at hm
       · rcases hm with ⟨_, _, _, hm⟩; exact free_obj_tri_split_large hm
       · split at hm
-        · rcases hm with ⟨w8, _, _, hm⟩; framecalc
-        · rcases hm with ⟨_, hm⟩; framecalc
+        · rcases hm with ⟨w8, _, _, hm⟩
+          obtain ⟨v16, hm1⟩ := region_pop8_cell (Nat.le_sub_of_add_le h24)
+            (Nat.le_trans (Nat.sub_le _ _) hmax)
+            (fperm!% hm : (region (o + 16#64) (bytes - 16) ⋆ _) m)
+          exact ⟨w8, v16, fperm!% hm1⟩
+        · rcases hm with ⟨_, hm⟩
+          obtain ⟨v8, hm0⟩ := region_pop8_cell
+            (Nat.le_sub_of_add_le (Nat.le_trans (by decide) h24))
+            (Nat.le_trans (Nat.sub_le _ _) hmax) (fperm!% hm : (_ ⋆ emp) m)
+          obtain ⟨v16, hm1⟩ := region_pop8_cell (Nat.le_sub_of_add_le h24)
+            (Nat.le_trans (Nat.sub_le _ _) hmax)
+            (fperm!% hm0 : (region (o + 16#64) (bytes - 16) ⋆ _) m)
+          exact ⟨v8, v16, fperm!% hm1⟩
 
 private theorem bv64_shr3_eq {bytes : Nat} (hb : bytes < 2 ^ 64) :
     BitVec.ofNat 64 bytes >>> (3 : BitVec 64) = BitVec.ofNat 64 (bytes / 8) := by
@@ -163,13 +201,11 @@ private theorem bv64_shr3_eq {bytes : Nat} (hb : bytes < 2 ^ 64) :
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
 
 private theorem tag_bv_eq {hdr : BitVec 64} {n : Nat}
-    (ht : (hdr >>> 56).toNat = n) (hn : n < 2 ^ 64) : hdr >>> 56 = BitVec.ofNat 64 n := by
-  wnf_omega
+    (ht : (hdr >>> 56).toNat = n) (hn : n < 2 ^ 64) : hdr >>> 56 = BitVec.ofNat 64 n := by wnf_omega
 
 private theorem tag_ne_of_bv_eq {hdr : BitVec 64} {n : Nat}
     (hne : (hdr >>> 56).toNat ≠ n) (hn : n < 2 ^ 64)
-    (heq : hdr >>> 56 = BitVec.ofNat 64 n) : False := by
-  wnf_omega
+    (heq : hdr >>> 56 = BitVec.ofNat 64 n) : False := by wnf_omega
 
 private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
     (hw : w16.toNat ≤ 268435455)
@@ -193,8 +229,7 @@ private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
 
 private theorem free_mpz_szEq {w8 : BitVec 64} {bytes : Nat} (_hlt : bytes < 2 ^ 64)
     (hby : bytes = 16 + 8 * (w8 &&& 4294967295#64).toNat) :
-    16#64 + 8#64 * (w8 &&& 4294967295#64) = BitVec.ofNat 64 bytes := by
-  wnf_omega
+    16#64 + 8#64 * (w8 &&& 4294967295#64) = BitVec.ofNat 64 bytes := by wnf_omega
 
 /-! ## 2. `lcnf_free_obj_wp` -/
 
@@ -280,8 +315,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                     region st.hdr.s_cur st.rem ⋆ cell64 o 0#64 ⋆
                     region (o + 16#64) (bytes - 16) ⋆ R
                   have hmSm : (cell64 (o + 8#64) v8 ⋆ array64 (rt + 33024#64) st.freeList ⋆
-                      R_sm) mZero := by
-                    dsimp only [R_sm]; unfold rtC0Inv at hmSm0; fperm hmSm0
+                      R_sm) mZero := by dsimp only [R_sm]; unfold rtC0Inv at hmSm0; fperm hmSm0
                   clear hBody hmSm0
                   have hcls2 : 2 ≤ bytes / 8 := by unfold rtMinObjBytes at hmin; omega
                   have hflLen : st.freeList.length = rtNumClasses := st.freeListLen
@@ -332,9 +366,8 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               largeFreeList st.hdr.s_large_free st.largeNodes ⋆
                               region st.hdr.s_cur st.rem ⋆ R)) mSmEnd := by
                           sep_frame h0
-                          exact fun _ hx => by framecalc using hx
-                        rw [align8_div8_mul8 hmod]
-                        fperm h1
+                          exact fun _ hx => cell64_to_region hx
+                        rw [align8_div8_mul8 hmod]; fperm h1
                       have hre := smallPoolsAt_push_head (pools' :=
                           (rtWithFreeSmall st (bytes / 8) o).smallPools)
                         hflLen hclsLtN hcls2 hoNz hoAl hgetOld
@@ -346,7 +379,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                       fperm [rtCore] hre
                 · have h512 : 512 ≤ bytes := by omega
                   obtain ⟨v8, hspLg0⟩ :=
-                    sep_extract_ex (fun _ => freeObjBody_split_large (by omega)) hBody
+                    sep_extract_ex (fun _ => freeObjBody_split_large (by omega) (by omega)) hBody
                   obtain ⟨v16, hspLg⟩ := sep_ex_l.mp hspLg0
                   change (((cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16) ⋆
                     region (o + 24#64) (bytes - 24)) ⋆
@@ -359,7 +392,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                           region st.hdr.s_cur st.rem ⋆ cell64 o 0#64 ⋆
                           cell64 (o + 8#64) v8 ⋆ cell64 (o + 16#64) v16 ⋆
                           region (o + 24#64) (bytes - 24) ⋆ R)) mZero := by
-                      unfold rtCore; framecalc using hspLg
+                      fperm! [rtC0Inv, rtCore] hspLg
                     exact sep_extract_pure (fun _ => largeSeg_hd_eq_next) hlg0
                   let R_lgBase : Mem 64 → Prop :=
                     rtNonHdrRest rt st ⋆ cell64 o 0#64 ⋆ region (o + 24#64) (bytes - 24) ⋆ R
@@ -404,7 +437,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               region (o + 24#64) (bytes - 24) ⋆
                               largeFreeList st.hdr.s_large_free st.largeNodes ⋆ R_lg)) mLgEnd := by
                           sep_frame h0
-                          exact fun _ hx => by framecalc using hx
+                          exact fun _ hx => cell64_to_region hx
                         unfold largeFreeNode; fperm h1
                       have hlg : (largeFreeList o ((o, bytes) :: st.largeNodes) ⋆ R_lg) mLgEnd := by
                         sep_frame hmNode
@@ -430,8 +463,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
             unfold freeObjLayout at hm; rw [ite_eq_left ht246] at hm
             obtain ⟨w16, _, hby, h1⟩ := sep_mid_exists_pure hm
             have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
-                region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m := by
-              fperm h1
+                region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m := by fperm h1
             clear hm h1
             sym =>
               fsteps_nogrp
@@ -455,8 +487,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                   rw [ite_eq_right ht246, ite_eq_left ht248] at hm
                   obtain ⟨w16, hw1, hby, h1⟩ := sep_mid_exists_pure hm
                   have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
-                      region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m := by
-                    fperm h1
+                      region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m := by fperm h1
                   clear hm h1
                   sym =>
                     fsteps_nogrp
@@ -513,8 +544,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                                 ite_eq_left ht250] at hm
                               obtain ⟨w8, _, hby, h1⟩ := sep_mid_exists_pure hm
                               have hm1 : (cell64 (o + 8#64) w8 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
-                                  region (o + 16#64) (bytes - 16) ⋆ R)) m := by
-                                fperm h1
+                                  region (o + 16#64) (bytes - 16) ⋆ R)) m := by fperm h1
                               clear hm h1
                               sym =>
                                 fsteps_nogrp

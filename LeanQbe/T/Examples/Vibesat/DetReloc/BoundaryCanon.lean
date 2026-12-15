@@ -519,7 +519,7 @@ private theorem vibesat_scalar_fail_sub2_eq
     refine ⟨ma, hma, ?_⟩
     have hm' : (Eq ma ⋆ (bytes inPtr cnfBytes ⋆ Eq (tail.At (hdr_addr + 1152#64)))) m :=
       sep_iff.mpr ⟨ma, mb, hu, hdj_ab, rfl, hmb⟩
-    framecalc using hm'
+    fperm! hm'
   obtain ⟨m_h1, hmh1_sep, hm1_re⟩ := pack_hdr hm1
   obtain ⟨m_h2, hmh2_sep, hm2_re⟩ := pack_hdr hm2
   have hfit_h1152_le : hdr_addr.toNat + 1152 ≤ 2 ^ 64 := Nat.le_of_lt hfit_h1152
@@ -582,8 +582,7 @@ private theorem vibesat_scalar_fail_sub2_eq
           Nat.mod_eq_of_lt (by omega)]
       rwa [ha_eq] at hsep
     have hm_re : (bytes inPtr cnfBytes ⋆ ((bytes workPtr ext ⋆ bytes hdr_addr hd.toBytes) ⋆
-        bytes (hdr_addr + 1152#64) tail)) (m_tail.union (ext.At workPtr)) := by
-      framecalc using hm_all
+        bytes (hdr_addr + 1152#64) tail)) (m_tail.union (ext.At workPtr)) := fperm!% hm_all
     rw [← happ1, ← happ2] at hm_re; exact hm_re
   let wOut₁ := ext ++ hd1.toBytes ++ tail
   let wOut₂ := ext ++ hd2.toBytes ++ tail
@@ -911,8 +910,7 @@ public theorem vibesat_wasmMemInv_recombine {carve : Bool} {inPtr workPtr memLen
             cell64 (vm + 16#64) (BitVec.ofNat 64 wbytes)) ⋆ region b2 wbytes ⋆
           (solveBytesMem inPtr workPtr cnfBytes off_w ⋆
             (region b3 gap1 ⋆ region (vm + 24#64) tailRem))) m := hm_cells
-      dsimp only [Solver.solveBytesMem] at hm_c0
-      framecalc using hm_c0
+      dsimp only [Solver.solveBytesMem] at hm_c0; fperm! hm_c0
     have hm_r24 : (region vm 24 ⋆
         (region b2 wbytes ⋆ bytes inPtr cnfBytes ⋆ region workPtr off_w ⋆
           region b3 gap1 ⋆ region (vm + 24#64) tailRem)) m :=
@@ -944,8 +942,7 @@ public theorem vibesat_wasmMemInv_recombine {carve : Bool} {inPtr workPtr memLen
         show off_w + (wbytes + (off_v - (off_w + wbytes))) = off_v by omega]
     have ht : (bytes inPtr cnfBytes ⋆
         (region workPtr off_w ⋆ (region b2 wbytes ⋆
-          (region b3 gap1 ⋆ (region vm 24 ⋆ region (vm + 24#64) tailRem))))) m := by
-      framecalc using hm_r24
+          (region b3 gap1 ⋆ (region vm 24 ⋆ region (vm + 24#64) tailRem))))) m := fperm!% hm_r24
     rw [← h1, ← hvm_eq, ← h2, ← show b2 + BitVec.ofNat 64 wbytes = b3 from rfl, ← h3,
       ← show workPtr + BitVec.ofNat 64 off_w = b2 from rfl, ← h4, hsum] at ht
     have hrev : (region workPtr wlen ⋆ bytes inPtr cnfBytes) m := by rw [sep_comm]; exact ht
@@ -1007,7 +1004,7 @@ private theorem vibesat_recombine_34 {inPtr workPtr : BitVec 64} {cnfBytes wDrop
     (by rw [hwl, hwdl]; have := hbuf.work_fit; omega)
   have hm_re : (bytes inPtr cnfBytes ⋆
       (bytes workPtr wa ⋆ bytes (workPtr + BitVec.ofNat 64 ka) wDrop))
-      (m_iw.union (wDrop.At (workPtr + BitVec.ofNat 64 ka))) := by framecalc using hm_all
+      (m_iw.union (wDrop.At (workPtr + BitVec.ofNat 64 ka))) := fperm!% hm_all
   rwa [← happ] at hm_re
 
 private theorem vibesat_wasmMemInv_post_m2 {wm : WModule} {topoMod : Module} {wf : WFunc}

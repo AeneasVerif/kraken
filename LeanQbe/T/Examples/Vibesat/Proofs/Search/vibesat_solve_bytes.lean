@@ -132,8 +132,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
     have hreg := region_split (a := work_ptr) (n1 := alignPad work_ptr)
       (n2 := wlen - alignPad work_ptr) (by omega)
     rw [hsum] at hreg
-    rw [hreg] at hm0
-    framecalc using hm0
+    rw [hreg] at hm0; fperm! hm0
   rw [wp_let_add_eq]
   dsimp only [Ty.hasFloat, ite_false, vals, Arg.val, lift2]
   rw [wp_let_sub_eq]
@@ -158,8 +157,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
           ⟨rfl, rfl, hfit_cnf, hbase_fit⟩, ?_, ?_⟩)
       · rw [hb_false]; dsimp only [WasmMemInv]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [Solver.solveBytesMem]
-        framecalc using hm'
+        dsimp only [Solver.solveBytesMem]; fperm! hm'
       · intro r memLen' m'' _ hpost hm''
         rw [hb_false] at hm''; dsimp only [WasmMemInv] at hm''
         simp only [Bool.false_eq_true, ↓reduceIte] at hm''
@@ -169,9 +167,8 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
           have h1 : ((region work_ptr (alignPad work_ptr) ⋆
               region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr))
                 (wlen - alignPad work_ptr)) ⋆
-              (bytes cnf_ptr cnfBytes ⋆ R)) m'' := by framecalc using hm''
-          rw [region_merge_eq hsum hwlen] at h1
-          framecalc using h1
+              (bytes cnf_ptr cnfBytes ⋆ R)) m'' := fperm!% hm''
+          rw [region_merge_eq hsum hwlen] at h1; fperm! h1
         rcases hpost with ⟨hr, h20, h10, huf⟩
         refine hk_done r m''
           ⟨⟨hr, h20, fun ⟨mv, nc, i0, hcn, hwn, hfn, ⟨hneed, hnc⟩, hi0, hph, hut⟩ => ?_⟩, h10⟩
@@ -227,8 +224,7 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
               region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) avail'.toNat ⋆
               region work_ptr (alignPad work_ptr) ⋆ region (memBase + memLen) gap1 ⋆
               region ((memBase + memLen + BitVec.ofNat 64 gap1) + 24#64) tailRem ⋆ R))
-            m'' := by
-          framecalc using hm_cells0
+            m'' := fperm!% hm_cells0
         have hm_r24 : (region (memBase + memLen + BitVec.ofNat 64 gap1) 24 ⋆
             (region memBase memLen.toNat ⋆ bytes cnf_ptr cnfBytes ⋆
               region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) avail'.toNat ⋆
@@ -263,12 +259,10 @@ public theorem vibesat_solve_bytes_wp (Γ : Env)
                   (region b2 memLen.toNat ⋆
                     (region b3 gap1 ⋆
                       (region vm 24 ⋆ region (vm + 24#64) tailRem))))) ⋆ R) m'' := by
-            dsimp only [b1, b2, b3, vm]
-            framecalc using hm_r24
+            dsimp only [b1, b2, b3, vm]; fperm! hm_r24
           rw [← h1, ← h2, ← hb3_eq, ← h3, ← hb2_eq, ← h4, ← hwp_eq] at ht
           dsimp only [b1] at ht
-          rw [← h5, ← hw_eq] at ht
-          framecalc using ht
+          rw [← h5, ← hw_eq] at ht; fperm! ht
         have hfit_pad : work_ptr.toNat + alignPad work_ptr < 2 ^ 64 := by omega
         exact hk_done r m'' (solve_bytes_dual_satisfies_post hfit_pad hbm8 hhdr_ok hpost)
           hm_out

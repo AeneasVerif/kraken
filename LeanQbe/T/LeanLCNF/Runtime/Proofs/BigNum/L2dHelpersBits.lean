@@ -95,8 +95,7 @@ public theorem lcnfNatBits_tonat_helper (Γ : Env) (rt op a b : Val i64) (m : Me
             rcases ha with ⟨_, obj, hmem, haddr, hcanon⟩
             rcases hcanon with ⟨hwf, htag, _, hszEq, h1le, _, hlast, hval, _⟩
             have hszPos : 0 < obj.arrSize := by omega
-            have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by
-              framecalc using hm
+            have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := fperm!% hm
             obtain ⟨idx, _, _, _, hltSz, hmeta, hmF⟩ :=
               mpz_focus_meta hmem haddr hwf htag hszEq.symm hszPos hlast hval hmHeap
             sym =>
@@ -117,8 +116,7 @@ public theorem lcnfNatBits_tonat_helper (Γ : Env) (rt op a b : Val i64) (m : Me
                             (lcnfHeap (List.take idx objs) ⋆
                               lcnfHeap (List.drop (idx + 1) objs) ⋆
                               (bigNumRtInv rt st scr scrLimbs ⋆ R))) m := by
-                          rw [hlimbs] at hmF
-                          framecalc using hmF
+                          rw [hlimbs, array64] at hmF; fperm! hmF
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
@@ -207,8 +205,7 @@ public theorem lcnfNatBits_ofnat_helper (Γ : Env)
                   lcnfObjMem_mpz_eq (rfl : newObj.tag = mpzTag)]
                 have hhdr : newObj.header = obj0.header := rfl
                 have hmeta : newObj.mpzMeta = obj0.mpzMeta := rfl
-                rw [hhdr, hmeta]
-                framecalc using hmStore
+                rw [hhdr, hmeta]; fperm! hmStore
 
 private theorem list_drop_len_sub_one {α : Type} (xs : List α) (hne : xs ≠ []) :
     xs.drop (xs.length - 1) = [xs.getLast hne] := by
@@ -270,9 +267,7 @@ private theorem log2_boxed_core (Γ : Env)
           array64 (a + 16#64 + BitVec.ofNat 64 (8 * (obj.limbs.length - 1)))
             [obj.limbs.getLast hne] ⋆
           (lcnfHeap (List.take idx objs) ⋆ lcnfHeap (List.drop (idx + 1) objs) ⋆
-            (bigNumRtInv rt st scr scrLimbs ⋆ R))) m := by
-        rw [hsplit] at hmF
-        framecalc using hmF
+            (bigNumRtInv rt st scr scrLimbs ⋆ R))) m := by rw [hsplit] at hmF; fperm! hmF
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -288,12 +283,9 @@ private theorem log2_boxed_core (Γ : Env)
           have hmF0 : (cell64 obj.addr obj.header ⋆ cell64 (obj.addr + 8#64) obj.mpzMeta ⋆
               array64 (obj.addr + 16#64) obj.limbs ⋆
               (lcnfHeap (List.take idx objs) ⋆ lcnfHeap (List.drop (idx + 1) objs) ⋆
-                (bigNumRtInv rt st scr scrLimbs ⋆ R))) m := by
-            rw [haddr, hsplit]
-            framecalc using hmF
+                (bigNumRtInv rt st scr scrLimbs ⋆ R))) m := by rw [haddr, hsplit]; fperm! hmF
           have hmR := lcnfHeap_mpz_restore hlt hobj htag hmF0
-          have hmOrig : (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m := by
-            framecalc using hmR
+          have hmOrig : (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m := fperm!% hmR
           have hres : natRep
               (((BitVec.ofNat 64 obj.limbs.length * 64 - 1) -
                   (obj.limbs.getLast hne).clz) <<< OfNat.ofNat 1 ||| 1)
@@ -330,8 +322,7 @@ public theorem lcnfNatBits_log2_helper (Γ : Env)
     rcases ha with ⟨_, obj, hmem, haddr, hcanon⟩
     rcases hcanon with ⟨hwf, htag, _, hszEq, h1le, hmax, hlast, hval, _⟩
     have hszPos : 0 < obj.arrSize := by omega
-    have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := by
-      framecalc using hm
+    have hmHeap : (lcnfHeap objs ⋆ (bigNumRtInv rt st scr scrLimbs ⋆ R)) m := fperm!% hm
     obtain ⟨idx, hlt, hobj, _, hltSz, hmeta, hmF⟩ :=
       mpz_focus_meta hmem haddr hwf htag hszEq.symm hszPos hlast hval hmHeap
     exact log2_boxed_core Γ hTrim rt op a b m Q X st scr scrLimbs objs obj idx aVal R
@@ -347,8 +338,7 @@ public theorem lcnfNatBits_log2_helper (Γ : Env)
           have ha0 : aVal = 0 := by
             have h0 : a >>> (1 : BitVec 64) = 0#64 := by assumption
             rw [ha1] at h0; wnf_omega
-          have hrep : natRep 1#64 aVal.log2 objs := by
-            rw [ha0]; dsimp only [natRep]; simp
+          have hrep : natRep 1#64 aVal.log2 objs := by rw [ha0]; dsimp only [natRep]; simp
           exact hPost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hWf
             ⟨hrep, rfl⟩ hm
       · ftactic =>
@@ -435,8 +425,7 @@ private theorem bits_shift_from_limbs_tail {Γ : Env}
         intro o ho; rw [hcons]; exact List.mem_cons_of_mem _ ho
     refine hPost res st' (xs1' ++ xs2') objs' m' hPres hRem
       (bigNumRtWf_of_len hWf hBnd' hlenJoin) hsubObjs hrepRes ?_
-    rw [bigNumRtInv_eq, hlenJoin, ← hjoin, h8]
-    framecalc using hm'
+    rw [bigNumRtInv_eq, hlenJoin, ← hjoin, h8]; fperm! hm'
 
 private theorem shr_boxed_core (Γ : Env)
     (hRequireScratch : Γ.Has "bn_require_scratch" bnRequireScratchSpec)
@@ -506,7 +495,7 @@ private theorem shr_boxed_core (Γ : Env)
                 array64_length_le_pow61 (a := scr) (xs := scrLimbs) (m := m)
                   (R := lcnfHeap objs ⋆ rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                     cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)
-                  (by framecalc using hm)
+                  (fperm!% hm)
               have hneedEq : (2#64 * BitVec.ofNat 64 (limbLenNat aVal) -
                   BitVec.ofNat 64 (bVal / 64)).toNat = 2 * limbLenNat aVal - bVal / 64 := by
                 wnf_omega
@@ -525,15 +514,13 @@ private theorem shr_boxed_core (Γ : Env)
                   have hsplit := array64_split2 scr scrLimbs (limbLenNat aVal) (by omega)
                   let xs1 := scrLimbs.take (limbLenNat aVal)
                   let xs2 := scrLimbs.drop (limbLenNat aVal)
-                  have hlen1 : xs1.length = limbLenNat aVal := by
-                    simp [xs1]; omega
+                  have hlen1 : xs1.length = limbLenNat aVal := by simp [xs1]; omega
                   have hlen2 : xs2.length = scrLimbs.length - limbLenNat aVal := by simp [xs2]
                   replace hm : (lcnfHeap objs ⋆ array64 scr xs1 ⋆
                       (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                         array64 (scr + BitVec.ofNat 64 (8 * limbLenNat aVal)) xs2 ⋆ R)) m := by
-                    rw [hsplit] at hm
-                    framecalc using hm
+                    rw [hsplit] at hm; fperm! hm
                   sym =>
                     fcall hLoadNat
                     fsteps_nogrp
@@ -546,8 +533,7 @@ private theorem shr_boxed_core (Γ : Env)
                           array64 (scr + 8#64 * BitVec.ofNat 64 (limbLenNat aVal)) xs2 ⋆
                           (lcnfHeap objs ⋆ rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                             cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m1 := by
-                        rw [hptr]
-                        framecalc using hm
+                        rw [hptr]; fperm! hm
                       sym =>
                         fcall hShr
                         fsteps_nogrp
@@ -568,7 +554,7 @@ private theorem shr_boxed_core (Γ : Env)
                           rw [hvalShr] at htnLe hshrVal ⊢
                           exact bits_shift_from_limbs_tail hNatFromLimbs hWf (by omega)
                             (hxs1Len.trans hlen1) (hxs2Len.trans hlen2) (hxs2Len.symm ▸ htnLe)
-                            htnMax hshrVal hOkCase.2 (by framecalc using hm)
+                            htnMax hshrVal hOkCase.2 (fperm!% hm)
                             fun res st' scrLimbs' objs' m' h1 h2 h3 hsub hrep =>
                               hPost res st' scrLimbs' objs' m' h1 h2 h3 ⟨bVal, hb, hsub, hrep⟩
 
@@ -600,8 +586,7 @@ public theorem lcnfNatBits_shr_helper (Γ : Env)
       (sym =>
         fsteps_nogrp
         ftactic =>
-          have hrep : natRep 1#64 (aVal >>> bVal) objs := by
-            rw [hzero]; dsimp only [natRep]; simp
+          have hrep : natRep 1#64 (aVal >>> bVal) objs := by rw [hzero]; dsimp only [natRep]; simp
           exact hPost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hWf
             ⟨bVal, hb, fun _ ho => ho, hrep⟩ hm)
   · have hSmallB := natRep_small_of_odd hb hbEven
@@ -623,8 +608,7 @@ public theorem lcnfNatBits_shr_helper (Γ : Env)
               Nat.lt_of_lt_of_le hSmallA.1 (Nat.pow_le_pow_right (by omega) (by omega))
             have hzero : aVal >>> bVal = 0 := by
               rw [Nat.shiftRight_eq_div_pow]; exact Nat.div_eq_of_lt hltPow
-            have hrep : natRep 1#64 (aVal >>> bVal) objs := by
-              rw [hzero]; dsimp only [natRep]; simp
+            have hrep : natRep 1#64 (aVal >>> bVal) objs := by rw [hzero]; dsimp only [natRep]; simp
             exact hPost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hWf
               ⟨bVal, hb, fun _ ho => ho, hrep⟩ hm
         · ftactic =>
@@ -716,7 +700,7 @@ private theorem shl_boxed_core (Γ : Env)
                 have := array64_length_le_pow61 (a := scr) (xs := scrLimbs) (m := m)
                   (R := lcnfHeap objs ⋆ rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                     cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)
-                  (by framecalc using hm)
+                  (fperm!% hm)
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               sym =>
                 fcall hRequireScratch
@@ -732,8 +716,7 @@ private theorem shl_boxed_core (Γ : Env)
                       (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                         array64 (scr + BitVec.ofNat 64 (8 * limbLenNat aVal)) xs2 ⋆ R)) m := by
-                    rw [hsplit] at hm
-                    framecalc using hm
+                    rw [hsplit] at hm; fperm! hm
                   sym =>
                     fcall hLoadNat
                     fsteps_nogrp
@@ -746,9 +729,7 @@ private theorem shl_boxed_core (Γ : Env)
                           array64 (scr + 8#64 * BitVec.ofNat 64 (limbLenNat aVal)) xs2 ⋆
                           (lcnfHeap objs ⋆ rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
                             cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                            R)) m1 := by
-                        rw [hptr]
-                        framecalc using hm
+                            R)) m1 := by rw [hptr]; fperm! hm
                       sym =>
                         fcall hShl
                         fsteps_nogrp
@@ -768,7 +749,7 @@ private theorem shl_boxed_core (Γ : Env)
                           rw [hvalShl] at htnLe hshlVal ⊢
                           exact bits_shift_from_limbs_tail hNatFromLimbs hWf (by omega)
                             (hxs1Len.trans hlen1) (hxs2Len.trans hlen2) (hxs2Len.symm ▸ htnLe)
-                            htnMax hshlVal hcanAlloc (by framecalc using hm)
+                            htnMax hshlVal hcanAlloc (fperm!% hm)
                             fun res st' scrLimbs' objs' m' h1 h2 h3 hsub hrep =>
                               hPost res st' scrLimbs' objs' m' h1 h2 h3 ⟨bVal, hb, hsub, hrep⟩
 
@@ -801,8 +782,7 @@ public theorem lcnfNatBits_shl_helper (Γ : Env)
       fsteps_nogrp
       ftactic =>
         have hshl0 : aVal <<< bVal = 0 := by rw [ha0]; simp
-        have hrep : natRep 1#64 (aVal <<< bVal) objs := by
-          rw [hshl0]; dsimp only [natRep]; simp
+        have hrep : natRep 1#64 (aVal <<< bVal) objs := by rw [hshl0]; dsimp only [natRep]; simp
         exact hPost 1#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _) hWf
           ⟨bVal, hb, fun _ ho => ho, hrep⟩ hm
   · have haPos : 0 < aVal := Nat.pos_of_ne_zero ha0

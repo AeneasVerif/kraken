@@ -96,7 +96,7 @@ public theorem vibesat_card_uf_find_wp (Γ : Env) :
                   fjump (st := (par[rc.toNat], d'))
                   · ftactic => omega
                   · ftactic => dsimp only [Inv1]; rw [hy_toNat]; exact hrest
-                  · ftactic => framecalc
+                  · ftactic => fperm
           · ftactic =>
               have heq_r : par[rc.toNat] = rc := by assumption
               have hrc_eq_r : rc = rBv := by
@@ -125,7 +125,7 @@ public theorem vibesat_card_uf_find_wp (Γ : Env) :
                   · ftactic =>
                       exact ⟨rfl, fun _ _ => rfl, hForest, fun _ _ => Iff.rfl,
                         fun _ _ _ => Iff.rfl, fun _ _ _ _ h _ => h, hReach0, .inl rfl⟩
-                  · ftactic => framecalc
+                  · ftactic => fperm
                 · tactic =>
                     rename BitVec 32 × List (BitVec 32) × Nat => st2
                     rename Mem 64 => ml2
@@ -202,14 +202,15 @@ public theorem vibesat_card_uf_find_wp (Γ : Env) :
                             sym =>
                               fsteps_nogrp
                               fjump (st := (parC[xc.toNat], parC.set xc.toNat rBv, d'))
-                              · ftactic => omega
+                              · ftactic => exact Nat.lt_succ_self d'
                               · ftactic =>
                                   refine ⟨by simp [hLenC], hTailN, hForN,
                                     fun u hu => (hSentN u hu).trans (hSentC u hu),
                                     fun u r' hu => (hRootN u r' hu).trans (hRootC u r' hu),
                                     hFlatN,
                                     by rw [hy_toNat]; exact hReachN, .inr hX0N⟩
-                              · ftactic => framecalc
+                              · ftactic =>
+                                  rw [← ‹_ = parC.set xc.toNat rBv›]; fperm
                       · ftactic =>
                           have heq2 : parC[xc.toNat] = rBv := by assumption
                           have hx0_done : parC[x0.toNat]? = some rBv := by

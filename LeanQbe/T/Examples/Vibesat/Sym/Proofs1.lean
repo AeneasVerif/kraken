@@ -65,7 +65,7 @@ public theorem vsb1_reset_perm_wp (Γ : Env) :
               rename_i hc m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem
               have hv1 : (v + 1).toNat = v.toNat + 1 := by wnf_omega
               refine ⟨pkS, pkP, by wnf_omega, by wnf_omega, by wnf_omega, fun u hu => ?_,
-                by framecalc⟩
+                by fperm⟩
               rw [hv1] at hu; rw [hpkeqS, hpkeqP]
               by_cases huv : u = v.toNat
               · subst huv
@@ -94,14 +94,14 @@ public theorem vsb1_check_ord_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32" vsb1
             array (t := i32) seen sn' ⋆ R) ml)
         (fun (i, ()) _ => nOrd.toNat - i.toNat) (fun J hJ => ?_) (fun J (i, ()) ml hi _ => ?_)
       · sym => fsteps; tactic =>
-          exact ⟨oa, sn0, rfl, hsn0Len, Nat.zero_le _, fun _ hq => by wnf_omega, by framecalc⟩
+          exact ⟨oa, sn0, rfl, hsn0Len, Nat.zero_le _, fun _ hq => by wnf_omega, by fperm⟩
       · rcases hi with ⟨oa', sn', hoal, hsnl, hle, hordBnd, hml⟩
         have ret0 : wp (rs := [i64]) Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "vsb1_zero_u32"
             (Arg.var seen, Arg.var nv, ()) fun _ => .ret (Arg.imm 0, ())) ml := by
           sym =>
             fcall hZero using hml; rename_i snZ mZ hsnZLen _; fsteps; tactic =>
               exact hQ 0#64 oa' snZ mZ hoal (hsnZLen.trans hsnl) (Or.inl rfl)
-                (by framecalc) (fun h => absurd h (by decide))
+                (by fperm) (fun h => absurd h (by decide))
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -116,7 +116,7 @@ public theorem vsb1_check_ord_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32" vsb1
                     rw [bv32_toNat_mod64] at hvLt
                     have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
                     refine ⟨pkOa, pkSn, by wnf_omega, by wnf_omega, by wnf_omega, fun q hq => ?_,
-                      by framecalc⟩
+                      by fperm⟩
                     rw [hi1] at hq; rw [hpkeqOa]
                     by_cases hqi : q = i.toNat
                     · subst hqi
@@ -127,7 +127,7 @@ public theorem vsb1_check_ord_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32" vsb1
               sym =>
                 fcall hZero using hml; rename_i snZ mZ hsnZLen _; fsteps; tactic =>
                   exact hQ 1#64 oa' snZ mZ hoal (hsnZLen.trans hsnl) (Or.inr rfl)
-                    (by framecalc) (fun _ => hiEq ▸ hordBnd)
+                    (by fperm) (fun _ => hiEq ▸ hordBnd)
 
 public theorem vsb1_load_gen_perm_wp (Γ : Env) :
     ∀ xs m Q X, vsb1LoadGenPermSpec xs m Q X → Func.wp Γ vsb1_load_gen_perm_body xs m Q X := by
@@ -200,13 +200,13 @@ public theorem vsb1_load_gen_perm_wp (Γ : Env) :
             · tactic => wnf_omega
             · tactic =>
                 rename_i m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem2
-                exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by framecalc)
+                exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by fperm)
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
             · tactic => exact fail0 ss' ps' ml hsl hpl hml
             · tactic => wnf_omega
             · tactic =>
                 rename_i m1 pkS hpkeqS hlenS hsep1 m2 pkP hpkeqP hlenP hmem2
-                exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by framecalc)
+                exact hstore_inv pkS pkP m2 ‹_› ‹_› hpkeqS hlenS hpkeqP hlenP (by fperm)
         · sym => fsteps; tactic =>
             exact hQ 1#64 ss' ps' ml hsl hpl (Or.inr rfl) hml (fun _ => ⟨hpsBnd, hidInv⟩)
 
@@ -225,7 +225,7 @@ public theorem vsb1_check_bijective_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32
             array (t := i32) seen sn' ⋆ R) ml)
         (fun (_, i, ()) _ => nSupp.toNat - i.toNat)
         (fun J hJ => ?_) (fun J (ok, i, ()) ml hi _ => ?_)
-      · sym => fsteps; tactic => exact ⟨sn0, hsn0Len, Or.inr rfl, Nat.zero_le _, by framecalc⟩
+      · sym => fsteps; tactic => exact ⟨sn0, hsn0Len, Or.inr rfl, Nat.zero_le _, by fperm⟩
       · rcases hi with ⟨sn', hsnl, hok, hle, hml⟩
         sym =>
           fsteps_nogrp
@@ -246,11 +246,11 @@ public theorem vsb1_check_bijective_wp (Γ : Env) (hZero : Γ.Has "vsb1_zero_u32
                 · tactic => exact ⟨sn', hsnl, Or.inl rfl, by wnf_omega, hml⟩
                 · tactic => wnf_omega
                 · tactic => rename_i m1 pkSn hpkeqSn hlenSn hmem2
-                            exact ⟨pkSn, by wnf_omega, hok, by wnf_omega, by framecalc⟩
+                            exact ⟨pkSn, by wnf_omega, hok, by wnf_omega, by fperm⟩
           · ftactic =>
               sym =>
                 fcall hZero using hml; rename_i snZ mZ hsnZLen _; fsteps; tactic =>
-                  exact hQ ok snZ mZ (hsnZLen.trans hsnl) hok (by framecalc)
+                  exact hQ ok snZ mZ (hsnZLen.trans hsnl) hok (by fperm)
 
 /-! ## 4. `vsb1_check_untouched` & `vsb1_check_subsumed` -/
 
@@ -396,7 +396,7 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
                 · tactic =>
                     rename_i pkLm hpkeqLm hlenLm hmem1
                     rw [himgEq] at hpkeqLm
-                    refine ⟨pkLm, by wnf_omega, by wnf_omega, fun x hx hne => ?_, by framecalc⟩
+                    refine ⟨pkLm, by wnf_omega, by wnf_omega, fun x hx hne => ?_, by fperm⟩
                     rw [hj1, slice32_snoc cs (cOff.toNat + 1) j.toNat hjIn,
                       List.map_append, List.map_append, List.mem_append]
                     rw [hpkeqLm] at hne
@@ -490,7 +490,7 @@ public theorem vsb1_check_subsumed_wp (Γ : Env) :
                                       rename_i pkLm2 hpkeqLm2 hlenLm2 hmem3
                                       rw [himgEq] at hpkeqLm2
                                       refine ⟨pkLm2, by wnf_omega, by wnf_omega, fun x hx hne => ?_,
-                                        by framecalc⟩
+                                        by fperm⟩
                                       rw [hm1]; rw [hpkeqLm2] at hne
                                       by_cases hxi :
                                           x = evalPerm permFn

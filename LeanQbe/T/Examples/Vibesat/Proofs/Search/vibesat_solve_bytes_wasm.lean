@@ -88,13 +88,11 @@ private theorem fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → P
   have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
   have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
   rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  rw [hsep] at hm
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m := by
-    framecalc using hm
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
-    framecalc using hm_d
-  obtain ⟨_, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hsepD := Mem.At_append_sep (h.d.toBytes.take 8) (h.d.toBytes.drop 8) hp
+    (by simp [KissatDimacs.toBytes_length])
+  rw [List.take_append_drop, KissatDimacs.slice_mv h.d] at hsepD
+  rw [hsep, hsepD] at hm
+  exact loadVal_cell64 (fperm!% [cell64] hm : (cell64 hp h.d.mv ⋆ _) m)
 
 private theorem vibesatWasmL30_wp {Γ : Env}
     (hExtend : Γ.Has "kissat_extend" extendSpec)
@@ -178,7 +176,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
           dsimp only [hp]
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
           simp only [arrset_simp] at hm
-          framecalc using hm
+          fperm! hm
         refine wp_call_of_spec _ _ (hExtend (hp, ()) m _ X
           ⟨h1, vs1.values, vs1.flags, vs1.extend_stk,
             bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
@@ -211,15 +209,16 @@ private theorem vibesatWasmL30_wp {Γ : Env}
           have hf : vs2.flags = vs1.flags := rfl
           have he : vs2.extend_stk = vs1.extend_stk := rfl
           rw [hv, hf, he]
-          dsimp only [hp]
-          framecalc using hm2
+          dsimp only [hp]; fperm! hm2
         clear hm2
         have hvl2 : vs2.values.length = expectedArrLen h1 .values :=
           hl2 .values (ArrayFieldTag.mem_all _)
         let h_mv := (h1.set_d_mv h0.d.mv).set_bva_cap (h1.max_vars - h0.d.mv)
+        ffocus [Eq (h1.At hp)] at hm2_all as F_mv
         sym =>
           fsteps_nogrp
           ftactic =>
+            funfocus F_mv
             have hvals_raw_le : vs2.values.length ≤ 2 ^ 64 := by
               have hmx := hb1.dense.max_vars_lt
               unfold dimacsBound at hmx
@@ -281,21 +280,20 @@ private theorem vibesatWasmL30_wp {Γ : Env}
                       swpSchedRegion h0 ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
                       wasmOptFrame vmCtx memBase memLen1 memCap R))) m_x :=
                   sep_mono2 hhdr_split (fun _ hv => sep_mono hval_b hv) m_x hm_x
-                framecalc using hm'
+                fperm! hm'
               refine hconv _ ?_
-              dsimp only [hp, h_mv]
-              framecalc
+              dsimp only [hp, h_mv]; fperm!
             intro rchk d' m_chk hrchk hm_chk
             dsimp only [hp] at hm_chk
             have hm_opt : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
                 wasmOptFrame vmCtx memBase memLen1 memCap R) m_chk :=
               restore_work_region_from_vals (Pad := swpSchedRegion h0 ⋆ Pad)
                 (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
-                hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 (fun mb hmb => hreg mb (by framecalc using hmb))
-                (by framecalc using hm_chk)
+                hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 (fun mb hmb => hreg mb (fperm!% hmb))
+                (fperm!% hm_chk)
             have hm_wasm : WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen1 memCap
                 (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m_chk :=
-              wasmMemInv_unpack hcap1 (by framecalc using hm_opt)
+              wasmMemInv_unpack hcap1 (fperm!% hm_opt)
             refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
               (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ (rv = 10#64 ∧ rchk = 1#64))) ?_ ?_
             · intro _ rv m'' ⟨hm'', hrv⟩
@@ -329,11 +327,11 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             wasmOptFrame vmCtx memBase memLen1 memCap R) m :=
           restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
             (R := wasmOptFrame vmCtx memBase memLen1 memCap R)
-            hwlen hfit_w hmd0 hm61 hc1 hb1 hl1 (fun mb hmb => hreg mb (by framecalc using hmb))
-            (by framecalc using hm)
+            hwlen hfit_w hmd0 hm61 hc1 hb1 hl1 (fun mb hmb => hreg mb (fperm!% hmb))
+            (fperm!% hm)
         have hm_wasm : WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen1 memCap
             (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m :=
-          wasmMemInv_unpack hcap1 (by framecalc using hm_opt)
+          wasmMemInv_unpack hcap1 (fperm!% hm_opt)
         exact hk_done.1 r memLen1 m hml1 hr
           (fun eq20 =>
             ⟨cnf, hparse, Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20 eq20)⟩)
@@ -393,7 +391,7 @@ private theorem wasmPostPrep_wp {Γ : Env}
         have heq10 : pp = 10#64 := by assumption
         exact ⟨h2, ext2, vs2, memLen2, hm62, hcomp2, hb2, hl2, hml2, hcap2,
           .inr (.inl rfl), fun h => absurd h (by decide), fun _ => h10_2 heq10,
-          by framecalc using hm2⟩
+          fperm!% hm2⟩
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (WasmL30Inv cnf_ptr work_ptr vmCtx memBase memLen memCap cnfBytes h0 cnf Pad R) ?_ ?_
@@ -441,22 +439,22 @@ private theorem wasmPostPrep_wp {Γ : Env}
                         ← sep_assoc (ArrSet h2 searchArrs vs2),
                         ← ArrSet.carve searchArrs (by decide) ArrayFieldTag.all_nodup
                           searchArrs_nodup]
-                      framecalc
+                      fperm!
                     · obtain ⟨hl3', hm3'⟩ := searchAll_merge
                         (hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
                           BitVec.ofNat 64 fullM6ExtBytes)
                         (ext' := ext3) (m' := m3) hcomp3 hl2r hl3
-                        (by unfold SearchMem at hm3 ⊢; framecalc using hm3)
+                        (by unfold SearchMem at hm3 ⊢; fperm! hm3)
                       rw [(hcr.trans hcomp3).swpSchedRegion_eq] at hm3'
                       sym =>
                         fsteps_nogrp
                         ftactic =>
                           exact ⟨h3, ext3, _, memLen2, hm63, hcr.trans hcomp3, hb3, hl3',
-                            hml2, hcap2, hrs, h20_3, h10_3, by framecalc using hm3'⟩
+                            hml2, hcap2, hrs, h20_3, h10_3, fperm% hm3'⟩
             · ftactic =>
                 exact ⟨h2, ext2, vs2, memLen2, hm62, hcomp2, hb2, hl2, hml2, hcap2,
                   .inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
-                  by framecalc using hm2⟩
+                  fperm% hm2⟩
 
 private theorem wasmPostParse_wp {Γ : Env}
     (hPrep : Γ.Has "vibesat_preprocess_m6" vibesatPreprocessSpec)
@@ -518,7 +516,7 @@ private theorem wasmPostParse_wp {Γ : Env}
   clear hk
   rw [wp_load]
   dsimp only [Arg.val]
-  refine ⟨h1.d.mv, fullHdr_load_mv (by framecalc using hm1), ?_⟩
+  refine ⟨h1.d.mv, fullHdr_load_mv (fperm% hm1), ?_⟩
   let R_prep := ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs1 ⋆
     bytes cnf_ptr cnfBytes ⋆ Pad ⋆ region work_ptr (alignPad work_ptr)
   have hm_carve := prepAll_carve
@@ -526,15 +524,14 @@ private theorem wasmPostParse_wp {Γ : Env}
     (R := bytes cnf_ptr cnfBytes ⋆ Pad ⋆
       region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen memCap R)
     (h := h1) (ext := ext1) (vs := vs1) (m := m1) (by
-      rw [← hcomp1.swpSchedRegion_eq] at hm1
-      framecalc using hm1)
+      rw [← hcomp1.swpSchedRegion_eq] at hm1; fperm hm1)
   have hm_prep_opt : (SearchPrepMem (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes) h1 ext1 vs1 ⋆
       wasmOptFrame vmCtx memBase memLen memCap (R_prep ⋆ R)) m1 := by
     rw [wasmOptFrame_pull]
     dsimp only [R_prep]
     unfold SearchPrepMem at hm_carve ⊢
-    framecalc using hm_carve
+    fperm hm_carve
   refine wp_call_of_spec _ _ (hPrep (hp, vmCtx, ()) m1 _ X
     ⟨Ref.shiftDownCnf cnf, h1, ext1, vs1, memBase, memLen, memCap, R_prep ⋆ R,
       hm61, hb1, arrLensOk_subset (by decide) hl1, hsp1, hlvl1, wasmMemInv_unpack hcap0 hm_prep_opt,
@@ -549,7 +546,7 @@ private theorem wasmPostParse_wp {Γ : Env}
     (by
       dsimp only [R_prep] at hm2_opt
       unfold SearchPrepMem at hm2_opt ⊢
-      framecalc using hm2_opt)
+      fperm hm2_opt)
   rw [(hcomp1.trans hcomp2).swpSchedRegion_eq] at hm2'
   sym =>
     fsteps_nogrp
@@ -558,12 +555,12 @@ private theorem wasmPostParse_wp {Γ : Env}
         have hm_opt := restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
           (m := m2) (R := wasmOptFrame vmCtx memBase memLen2 memCap R)
           hwlen hfit_w hmd0 hm62 (hcomp1.trans hcomp2) hb2 hl2'
-          (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm2')
+          (fun mb hmb => hreg mb (fperm% hmb)) (fperm% hm2')
         exact hk_done.1 20#64 memLen2 m2 hml2 (.inr (.inr rfl))
           (fun _ => ⟨cnf, hparse,
             Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩)
           (fun h => absurd h (by decide))
-          (wasmMemInv_unpack hcap2 (by framecalc using hm_opt))
+          (wasmMemInv_unpack hcap2 (fperm% hm_opt))
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (WasmL30Inv cnf_ptr work_ptr vmCtx memBase memLen memCap cnfBytes h0 cnf Pad R) ?_ ?_
@@ -571,12 +568,12 @@ private theorem wasmPostParse_wp {Γ : Env}
               hrv, h20_3, h10_3, hm_j⟩
           rw [hmv_eq]
           exact vibesatWasmL30_wp hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0 hparse
-            hml3 hcap3 hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3 hreg (by framecalc using hm_j)
+            hml3 hcap3 hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3 hreg (fperm% hm_j)
             hk_done.1
         · intro J hJ
           exact wasmPostPrep_wp hSearch hm62 (hcomp1.trans hcomp2) hb2 hl2' hml2 hcap2 hpp
             (by assumption) (fun eq1 => ⟨searchSparseInv_congr_prep heq_in2 (h1_2 eq1).1,
-              (h1_2 eq1).2⟩) h10_2 (by framecalc using hm2') hJ
+              (h1_2 eq1).2⟩) h10_2 (fperm% hm2') hJ
 
 private theorem wasmAfterInit_wp {Γ : Env}
     (hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec)
@@ -656,7 +653,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
     (hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
     (R := bytes cnf_ptr cnfBytes ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆
       wasmOptFrame vmCtx memBase memLen memCap R)
-    (h := h0) (vs := vs0) (m := m') (by framecalc using hm')
+    (h := h0) (vs := vs0) (m := m') (fperm% hm')
   refine wp_call_of_spec _ _
     (hParseBody (hp, cnf_ptr + BitVec.ofNat 64 cnfBytes.length, ()) m' _ X
       ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j,
@@ -664,7 +661,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
           region work_ptr (alignPad work_ptr) ⋆ wasmOptFrame vmCtx memBase memLen memCap R,
         rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
         hprob0, hinc0, hvals0, hwvec0, hm60, hb0, arrLensOk_subset (by decide) hl0, hsp0,
-        by unfold SearchPrepMem at hm_pb ⊢; framecalc using hm_pb,
+        by unfold SearchPrepMem at hm_pb ⊢; fperm! hm_pb,
         fun pb h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hpb hfl1 hoom1 hprob1 h20_1 h1_1 hunit_1
           hm1 => ?_⟩)
   have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
@@ -675,7 +672,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
       wasmOptFrame vmCtx memBase memLen memCap R)
     (by
       unfold SearchPrepMem at hm1 ⊢
-      framecalc using hm1)
+      fperm! hm1)
   rw [hcomp1.swpSchedRegion_eq] at hm1_all
   have hunit_force : vibesatUnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen →
       pb = 20#64 := by
@@ -704,8 +701,8 @@ private theorem wasmAfterInit_wp {Γ : Env}
       · exact .inr (.inr rfl)
     have hm_opt := restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad)
       (m := m1) (R := wasmOptFrame vmCtx memBase memLen memCap R)
-      hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (by framecalc using hmb))
-      (by framecalc using hm1_all)
+      hwlen hfit_w hmd0 hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (fperm% hmb))
+      (fperm% hm1_all)
     refine hk_done.1 pb memLen m1 (Nat.le_refl _) hpb' h20_1 hunit_force
       (fun h10 => by
         exfalso
@@ -713,7 +710,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
         · cases h10
         · exact absurd rfl hne1
         · cases h10)
-      (wasmMemInv_unpack hcap0 (by framecalc using hm_opt))
+      (wasmMemInv_unpack hcap0 (fperm% hm_opt))
   · change (pb != 1#64) = false at hc
     have heq1 : pb = 1#64 := bne_eq_false_iff_eq.mp hc
     have hno_unit : vibesatUnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False :=
@@ -737,7 +734,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
     have hmv_eq : h1.d.mv = h0.d.mv := by simpa using congrArg FullHdrCfg.mv hce1
     exact wasmPostParse_wp hPrep hSearch hExtend hCheck hfit_cnf hfit_w hwlen hmd0 hb0
       hparse hmv_eq hcap0 hm61 hcomp1 hb1 hl1' hsp1' hlvl1 hreg
-      (by framecalc using hm1_all)
+      (fperm% hm1_all)
       hk_nu.1
 
 /-- FrameCalc WP soundness proof for `vibesat_solve_bytes_wasm` against
@@ -760,7 +757,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
     hk 0#64 memLen m (Nat.le_refl _)
       ⟨.inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
         fun h => False.elim (hno h)⟩
-      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; framecalc using hm0))
+      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; fperm! hm0))
   have hwlen : wlen ≤ 2 ^ 64 := by omega
   have hw_lt : wlen < 2 ^ 64 := by omega
   have hc_lt : cnfBytes.length < 2 ^ 64 := by omega
@@ -831,8 +828,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
     have heq : alignPad work_ptr + (wlen - alignPad work_ptr) = wlen := by omega
     rw [heq] at hsp
     rw [hsp, ← hav_eq] at hm0
-    dsimp only [work_base]
-    framecalc using hm0
+    dsimp only [work_base]; fperm! hm0
   refine wp_call_of_spec _ _ (hInit
     (cnf_ptr, cnf_ptr + BitVec.ofNat 64 cnfBytes.length, work_base, avail, fuel, ()) m _ X
     ⟨cnfBytes, region work_ptr (alignPad work_ptr) ⋆
@@ -845,12 +841,10 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
         wasmOptFrame vmCtx memBase memLen memCap R) m' := by
       have hr1 : ((region work_ptr (alignPad work_ptr) ⋆ region work_base avail.toNat) ⋆
-          (bytes cnf_ptr cnfBytes ⋆ wasmOptFrame vmCtx memBase memLen memCap R)) m' := by
-        framecalc using hm'
+          (bytes cnf_ptr cnfBytes ⋆ wasmOptFrame vmCtx memBase memLen memCap R)) m' := fperm!% hm'
       rw [hav_eq] at hr1
       dsimp only [work_base] at hr1
-      rw [region_merge_eq (by omega) hwlen] at hr1
-      framecalc using hr1
+      rw [region_merge_eq (by omega) hwlen] at hr1; fperm! hr1
     refine hk 0#64 memLen m' (Nat.le_refl _)
       ⟨.inl rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
         by
@@ -866,7 +860,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
             have hal : alignPad work_ptr = (8 - work_ptr.toNat % 8) % 8 := rfl
             exact not_fullInitAvailInsufficient_of_le (by omega) hnc
               (hshort mv nc (cnfBytes.drop i0) hhdr)⟩
-      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; framecalc using hm_reg))
+      (wasmMemInv_unpack hcap0 (by dsimp only [solveBytesMem]; fperm! hm_reg))
   intro h0 ext0 vs0 j rest Pad m' hp hne0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop
     hcv0 hdcur0 halen0 hwlen0 hte0 hpr0 hlvl0 hfl0 hoom0 hinc0 hprob0 hvals0 hwvec0
     hreg_raw hm'
@@ -884,7 +878,7 @@ public theorem vibesat_solve_bytes_wasm_wp (Γ : Env)
   dsimp only [hp, work_base] at hne0 hm60 hm' ⊢
   exact wasmAfterInit_wp hParseBody hPrep hSearch hExtend hCheck hfit_cnf hfit_w' hwlen hcap0
     hne0 hm60 hb0 hmd0 hl0 hsp0 hph0 hj hdrop hcv0 hdcur0 halen0 hte0 hpr0 hlvl0 hoom0 hinc0
-    hprob0 hvals0 hwvec0 hreg (by framecalc using hm')
+    hprob0 hvals0 hwvec0 hreg (fperm!% hm')
     (fun r' memLen' m'' hml' hr' h20' hunit' h10' hm'' =>
       hk r' memLen' m'' hml' ⟨hr', h20', h10', hunit'⟩ hm'')
 

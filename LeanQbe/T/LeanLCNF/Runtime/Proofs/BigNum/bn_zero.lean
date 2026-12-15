@@ -44,7 +44,7 @@ public theorem bn_zero_wp (Γ : Env) :
   · intro Js hJs
     sym =>
       fsteps
-      ftactic => exact hJs (0, xsArr) m ⟨Nat.zero_le _, rfl, rfl⟩ (by framecalc)
+      ftactic => exact hJs (0, xsArr) m ⟨Nat.zero_le _, rfl, rfl⟩ hm
   · rintro Js ⟨idx, xs⟩ mL ⟨hidxLe, hlenEq, hxsEq⟩ hmL hRec
     dsimp only at hidxLe hlenEq hxsEq hmL ⊢
     have hlt64 : idx < 2 ^ 64 := Nat.lt_of_le_of_lt hidxLe n.isLt
@@ -52,9 +52,9 @@ public theorem bn_zero_wp (Γ : Env) :
       fsteps_nogrp
       · ftactic =>
           have hiLt : idx < n.toNat := by wnf_omega
-          have hlt61 : idx < 2 ^ 61 := by omega
+          have hlt61 : idx < 2 ^ 61 := Nat.lt_of_lt_of_le hiLt (Nat.le_trans hnle hlenArr)
           have hdst : (BitVec.ofNat 64 idx).toNat < xs.length := by
-            rw [bv_toNat_ofNat_lt hlt64]; omega
+            rw [bv_toNat_ofNat_lt hlt64, hlenEq]; exact Nat.lt_of_lt_of_le hiLt hnle
           sym =>
             fsteps
             ftactic =>
@@ -65,11 +65,11 @@ public theorem bn_zero_wp (Γ : Env) :
               refine hRec (idx + 1, xs.set idx 0#64) _ (by omega)
                 ⟨hiLt, by simp [hlenEq],
                   by dsimp only; rw [hxsEq, zeroPrefix_set (by omega)]⟩
-                (by framecalc using hmPost)
+                (fperm!% hmPost)
       · ftactic =>
           have hDone : idx = n.toNat := by wnf_omega
           rw [hDone] at hxsEq
           rw [hxsEq] at hmL
-          framecalc
+          exact hmL
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

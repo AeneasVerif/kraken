@@ -109,8 +109,7 @@ private theorem int_from_limbs_copy_ret (Γ : Env)
         have hdl : List.drop tn obj1.limbs = [] :=
           List.drop_eq_nil_of_le (Nat.le_of_eq hLimbsLen)
         simp [hdl, newLimbs]
-      have hOth256 : newObj.other < 256 := by
-        dsimp [newObj]; rw [hOth]; split <;> decide
+      have hOth256 : newObj.other < 256 := by dsimp [newObj]; rw [hOth]; split <;> decide
       have hNewWf : newObj.Wf := mpz_wf_of_limbs hObj1Wf hObj1Tag rfl hAddr.symm rfl rfl
         hOth256 hCap.symm hArrSz.symm hNewLen
       have hLastNz : newObj.limbs.getLast! ≠ 0#64 :=
@@ -147,8 +146,7 @@ private theorem int_from_limbs_copy_ret (Γ : Env)
         exact ⟨hpEven, newObj, List.mem_cons_self, rfl, hCanon⟩
       have hmOut :
           (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap (newObj :: objs) ⋆ R) mCopy := by
-        have hhEq : newObj.header = obj1.header := by
-          simp only [LcnfObj.header, newObj, hObj1Tag]
+        have hhEq : newObj.header = obj1.header := by simp only [LcnfObj.header, newObj, hObj1Tag]
         have hmEq : newObj.mpzMeta = obj1.mpzMeta := by
           simp only [LcnfObj.mpzMeta, newObj, hCap, hArrSz]; rfl
         have hmObj : (lcnfObjMem newObj ⋆
@@ -157,10 +155,8 @@ private theorem int_from_limbs_copy_ret (Γ : Env)
           rw [hhEq, hmEq]
           change (cell64 p obj1.header ⋆ cell64 (p + 8#64) obj1.mpzMeta ⋆
             array64 (p + 16#64) newLimbs ⋆ _) mCopy
-          rw [← hLimbsEq, ← htnMod]
-          framecalc using hm
-        rw [lcnfHeap_cons_eq]
-        framecalc using hmObj
+          rw [← hLimbsEq, ← htnMod]; fperm! hm
+        rw [lcnfHeap_cons_eq]; fperm! hmObj
       exact hQ p st' (newObj :: objs) mCopy hMeta hRem hb48' hIntRep
         (fun hIn => absurd hIn hNotIn)
         (fun _ => ⟨newObj, rfl, hCanon, rfl⟩) hmOut
@@ -267,10 +263,9 @@ private theorem int_from_limbs_mpz (Γ : Env)
           cell64 (p + 8#64) allocObj.mpzMeta ⋆ array64 (p + 16#64) allocObj.limbs ⋆
           array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m' := by
         have hmPre : (lcnfObjMem allocObj ⋆
-            (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R)) m' := by
-          framecalc using hm
+            (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R)) m' := fperm!% hm
         have hmL := lcnfObjMem_mpz_elim (o := allocObj) rfl hmPre
-        framecalc using hmL
+        fperm! hmL
     fstep
     fsteps_nogrp
     · ftactic =>
@@ -294,9 +289,7 @@ private theorem int_from_limbs_mpz (Γ : Env)
           simp only [LcnfObj.mpzMeta, allocObj, obj1, htnMod, hmax1]
         replace hm : (rtC0Inv rt st' ⋆ cell64 p obj1.header ⋆
             cell64 (p + 8#64) obj1.mpzMeta ⋆ array64 (p + 16#64) obj1.limbs ⋆
-            array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) mStore := by
-          rw [← hHdr, ← hmEq]
-          framecalc using hmS
+            array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) mStore := by rw [← hHdr, ← hmEq]; fperm! hmS
         exact int_from_limbs_copy_ret Γ hCopy rt neg buf n p st st' bufXs objs obj1 R Q X mStore
           hnLen hnMax htnPos hpEven hMeta hRem hb48' hObj1Wf rfl rfl
           (by simp [obj1, hnegNz]) rfl rfl
@@ -313,15 +306,12 @@ private theorem int_from_limbs_mpz (Γ : Env)
           (by dsimp [obj1, allocObj]; rw [htnMod, hmax1])
           (by dsimp [obj1, allocObj]; rw [htnMod, hmax1])
           (by dsimp [obj1, allocObj]; rw [List.length_replicate, htnMod, hmax1])
-        have hHdr : allocObj.header = obj1.header := by
-          simp only [LcnfObj.header, allocObj, obj1]
+        have hHdr : allocObj.header = obj1.header := by simp only [LcnfObj.header, allocObj, obj1]
         have hmEq : allocObj.mpzMeta = obj1.mpzMeta := by
           simp only [LcnfObj.mpzMeta, allocObj, obj1, htnMod, hmax1]
         replace hm : (rtC0Inv rt st' ⋆ cell64 p obj1.header ⋆
             cell64 (p + 8#64) obj1.mpzMeta ⋆ array64 (p + 16#64) obj1.limbs ⋆
-            array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m' := by
-          rw [← hHdr, ← hmEq]
-          framecalc using hm
+            array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m' := by rw [← hHdr, ← hmEq]; fperm! hm
         exact int_from_limbs_copy_ret Γ hCopy rt neg buf n p st st' bufXs objs obj1 R Q X m'
           hnLen hnMax htnPos hpEven hMeta hRem hb48' hObj1Wf rfl rfl
           (by simp [obj1, hnegZ]) rfl rfl
@@ -453,8 +443,7 @@ public theorem bn_int_from_limbs_wp (Γ : Env)
                   else if neg = 0#64 then (limbsVal (List.take n.toNat bufXs) : Int)
                   else -(limbsVal (List.take n.toNat bufXs) : Int)) = -↑x0.toNat := by
                 simp [htn1, hnegNz, hValEq]
-              have hInRange : -(2 ^ 62 : Int) ≤ -↑x0.toNat ∧ (-↑x0.toNat : Int) < 2 ^ 62 := by
-                omega
+              have hInRange : -(2 ^ 62 : Int) ≤ -↑x0.toNat ∧ (-↑x0.toNat : Int) < 2 ^ 62 := by omega
               have hSmall : ((0#64 - x0) <<< 1 ||| 1#64) = BitVec.ofInt 64 (2 * -↑x0.toNat + 1) :=
                 bv64_ofInt_neg_enc hleX0
               have hIntRep : intRep ((0#64 - x0) <<< 1 ||| 1#64)

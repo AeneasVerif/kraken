@@ -240,8 +240,7 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool, Arg.val_var, Arg.val_imm]
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hrcNe0B => ?_, fun hrcIs0B => ?_⟩
-  · have hrcNe0 : (o.header &&& 4294967295#64) ≠ 0#64 := by
-      simpa [bne_iff_ne] using hrcNe0B
+  · have hrcNe0 : (o.header &&& 4294967295#64) ≠ 0#64 := by simpa [bne_iff_ne] using hrcNe0B
     rw [lcnfObjHeader_and_mask] at hrcNe0
     have hoRcNe : o.rc ≠ 0#32 := fun h0 => hrcNe0 (by simp [h0])
     refine LeanQbe.T.wp_unroll_group fun Js1 hJs1 => ?_
@@ -286,13 +285,13 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (storeMem m1 i64 v
             (o.withRc (o.rc + BitVec.ofNat 32 (cntBv.toNat - 1))).header) := by
         apply lcnfHeap_set_focus hiO
-        framecalc using hmSt1 [-FC.cell64_eq_bytes, -FC.region_open]
+        fperm! hmSt1
       have haddEq := addRcObjList_eq_set hnodup hiO (heqO ▸ hoRcNe) (cntBv.toNat - 1)
       rw [heqO, hoa] at haddEq; rw [← haddEq] at hmHeapSet
       exact hP st1 (addRcObjList v (cntBv.toNat - 1) objs) _
         (RtC0State.PreservesMeta.refl st1) (Nat.le_refl _)
         ⟨o, ho, hoa, by rw [ite_eq_left (Or.inr hleAdd)]⟩
-        (by framecalc using hmHeapSet [-FC.cell64_eq_bytes, -FC.region_open])
+        (fperm!% hmHeapSet)
     · rw [BitVec.ule, decide_eq_false_iff_not, hmask, h1k, hmaxk, lcnfObjHeader_and_mask,
         hdeltaVal, hslackVal] at huleF
       have hgtOverflow : 2147483647 - o.rc.toNat < cntBv.toNat - 1 := by omega
@@ -317,7 +316,7 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             · exact hoRcNe h0
             · omega)]
           exact hmark⟩
-        (by framecalc using hm2 [-FC.cell64_eq_bytes, -FC.region_open])
+        (fperm!% hm2)
   · have hrcIs0 : (o.header &&& 4294967295#64) = 0#64 := by
       have h1 : (o.header &&& 4294967295#64 != 0#64) = false := by simpa using hrcIs0B
       simpa [bne_iff_ne] using h1
@@ -468,8 +467,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                           lcnfHeap (objs.drop (iO + 1)) ⋆ rtC0Inv rt st1 ⋆
                           cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
                           cell64 (arr + 16#64) cntBv ⋆ region (arr + 24#64) (8 * cnt) ⋆ R)) m1 := by
-                        rw [hfocusO] at hm1
-                        fperm hm1
+                        rw [hfocusO] at hm1; fperm hm1
                       have hldHdr := lcnfObjMem_load_header hmLdHdr
                       rw [hoa] at hldHdr
                       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ o.header ?_ ?_
@@ -502,8 +500,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                   · tactic =>
                       have hcnt1 : cnt = 1 := by
                         change (n >>> (1 : BitVec 64)).toNat = 1
-                        have h1 : ¬ 1 < (n >>> (1 : BitVec 64)).toNat := by
-                          simpa using hc
+                        have h1 : ¬ 1 < (n >>> (1 : BitVec 64)).toNat := by simpa using hc
                         have h2 : (n >>> (1 : BitVec 64)) ≠ 0#64 := by assumption
                         have h2' : (n >>> (1 : BitVec 64)).toNat ≠ 0 :=
                           fun h0 => h2 (BitVec.eq_of_toNat_eq h0)
