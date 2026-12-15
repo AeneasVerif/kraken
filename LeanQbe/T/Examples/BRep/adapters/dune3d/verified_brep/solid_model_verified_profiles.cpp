@@ -305,6 +305,12 @@ struct OwnedProfLoop {
     BrepProfLoop2D cloop{};
     bool cloop_inited = false;
 
+    OwnedProfLoop() = default;
+    OwnedProfLoop(const OwnedProfLoop &) = delete;
+    OwnedProfLoop &operator=(const OwnedProfLoop &) = delete;
+    OwnedProfLoop(OwnedProfLoop &&) = delete;
+    OwnedProfLoop &operator=(OwnedProfLoop &&) = delete;
+
     ~OwnedProfLoop()
     {
         for (auto &s : segs)
@@ -1133,12 +1139,6 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_linear_array(
         return nullptr;
     }
 
-    const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
-    (void)last_solid;
-    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
-     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
-     * commutation or analytical TopoDS_Shape re-ingestion! */
-
     BrepCtx ctx{};
     brep_ctx_init(&ctx, 0);
 
@@ -1348,12 +1348,6 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_mirror(
         fallback_reason = "mirror group has no workplane";
         return nullptr;
     }
-
-    const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
-    (void)last_solid;
-    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
-     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
-     * commutation or analytical TopoDS_Shape re-ingestion! */
 
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
     glm::dvec3 vn = glm::rotate(wrkpl.m_normal, group.get_n_vector());

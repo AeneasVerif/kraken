@@ -158,6 +158,12 @@ struct OwnedExtrudeLoop {
     BrepBigRat cu{}, cv{}, radius{};
     u64 circle_ent = 0ULL;
 
+    OwnedExtrudeLoop() = default;
+    OwnedExtrudeLoop(const OwnedExtrudeLoop &) = delete;
+    OwnedExtrudeLoop &operator=(const OwnedExtrudeLoop &) = delete;
+    OwnedExtrudeLoop(OwnedExtrudeLoop &&) = delete;
+    OwnedExtrudeLoop &operator=(OwnedExtrudeLoop &&) = delete;
+
     ~OwnedExtrudeLoop()
     {
         for (auto &r : u)
@@ -348,8 +354,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_extrude(
 {
     auto t0 = std::chrono::steady_clock::now();
 
-    if (glm::length(dvec) < 1e-6) {
-        fallback_reason = "zero length extrusion vector";
+    if (!std::isfinite(dvec.x) || !std::isfinite(dvec.y) || !std::isfinite(dvec.z) || glm::length(dvec) < 1e-6) {
+        fallback_reason = "degenerate or non-finite extrusion vector";
         return nullptr;
     }
 

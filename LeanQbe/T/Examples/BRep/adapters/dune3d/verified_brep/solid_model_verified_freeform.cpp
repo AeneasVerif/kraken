@@ -105,6 +105,16 @@ struct FfLoopData {
     int parent = -1;
 };
 
+inline bool is_finite_vec2(const glm::dvec2 &v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y);
+}
+
+inline bool is_finite_vec3(const glm::dvec3 &v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
 glm::dvec2 eval_cubic2d(const glm::dvec2 &p0, const glm::dvec2 &c1, const glm::dvec2 &c2, const glm::dvec2 &p1,
                         double t)
 {
@@ -283,6 +293,10 @@ bool extract_ff_loops(const paths::Paths &paths, u32 grp_tag, MapFn &&map_pt, bo
                 glm::dvec2 p1 = map_pt(edge.transform(pt0 == 1u ? bez->m_p2 : bez->m_p1));
                 glm::dvec2 c1 = map_pt(edge.transform(pt0 == 1u ? bez->m_c1 : bez->m_c2));
                 glm::dvec2 c2 = map_pt(edge.transform(pt0 == 1u ? bez->m_c2 : bez->m_c1));
+                if (!is_finite_vec2(p0) || !is_finite_vec2(p1) || !is_finite_vec2(c1) || !is_finite_vec2(c2)) {
+                    error_reason = "non-finite bezier2d control point";
+                    return false;
+                }
                 FfSegData s{};
                 s.kind = BREP_FF_SEG_BEZIER2D;
                 s.p0 = p0;
@@ -296,9 +310,14 @@ bool extract_ff_loops(const paths::Paths &paths, u32 grp_tag, MapFn &&map_pt, bo
                 glm::dvec2 p0 = map_pt(paths::Paths::get_pt(edge.entity, pt0, edge.transform_fn));
                 glm::dvec2 p1 = map_pt(paths::Paths::get_pt(edge.entity, pt1, edge.transform_fn));
                 glm::dvec2 c = map_pt(edge.transform(arc->m_center));
+                if (!is_finite_vec2(p0) || !is_finite_vec2(p1) || !is_finite_vec2(c)) {
+                    error_reason = "non-finite circular arc endpoint or center";
+                    return false;
+                }
                 double r0 = glm::length(p0 - c);
                 double r1 = glm::length(p1 - c);
-                if (r0 < 1e-6 || r1 < 1e-6 || std::abs(r0 - r1) > 1e-2 * std::max(1.0, r0)) {
+                if (!std::isfinite(r0) || !std::isfinite(r1) || r0 < 1e-6 || r1 < 1e-6
+                    || std::abs(r0 - r1) > 1e-2 * std::max(1.0, r0)) {
                     error_reason = "degenerate circular arc";
                     return false;
                 }
@@ -346,8 +365,8 @@ bool extract_ff_loops(const paths::Paths &paths, u32 grp_tag, MapFn &&map_pt, bo
         }
         build_ff_sample_poly(lp);
         double area = poly_area2d(lp.sample_poly);
-        if (std::abs(area) < 1e-9) {
-            error_reason = "degenerate zero-area profile";
+        if (!std::isfinite(area) || std::abs(area) < 1e-9) {
+            error_reason = "degenerate or non-finite profile area";
             return false;
         }
         if (area < 0.0)
@@ -464,7 +483,11 @@ bool build_edge_selections(const SolidModelVerified &src, const std::set<unsigne
 bool selections_match_all_concave_notch_edges(const BrepShell &sh, const std::vector<BrepFfEdgeSel> &sels)
 {
     auto face_nrm = [&](u32 fi) -> glm::dvec3 {
+        if (fi >= sh.n_faces)
+            return {0, 0, 1};
         const BrepFace &f = sh.faces[fi];
+        if (f.surf_id >= sh.n_surfs)
+            return {0, 0, 1};
         const BrepSurf &s = sh.surfs[f.surf_id];
         glm::dvec3 ax = verified_detail::nfv3_to_dvec3(sh.nf, s.axis);
         double l = glm::length(ax);
@@ -519,6 +542,8 @@ bool selections_match_all_concave_notch_edges(const BrepShell &sh, const std::ve
         u32 fa = he0.face_id, fb = he1.face_id;
         if (fa >= sh.n_faces || fb >= sh.n_faces || fa == fb)
             continue;
+        if (sh.faces[fa].surf_id >= sh.n_surfs || sh.faces[fb].surf_id >= sh.n_surfs)
+            continue;
         if (sh.surfs[sh.faces[fa].surf_id].kind != BREP_SURF_PLANE
             || sh.surfs[sh.faces[fb].surf_id].kind != BREP_SURF_PLANE)
             continue;
@@ -560,7 +585,21 @@ bool get_spine_endpoints(const Entity &e, const Document &doc, glm::dvec3 &p1, g
                   Entity::Type::BEZIER_3D)) {
         p1 = e.get_point(1, doc);
         p2 = e.get_point(2, doc);
-        return std::isfinite(p1.x) && std::isfinite(p2.x);
+        if (!is_finite_vec3(p1) || !is_finite_vec3(p2))
+            return false;
+        if (auto a2 = dynamic_cast<const EntityArc2D *>(&e)) {
+            if (!is_finite_vec2(a2->m_center))
+                return false;
+        }
+        else if (auto b2 = dynamic_cast<const EntityBezier2D *>(&e)) {
+            if (!is_finite_vec2(b2->m_c1) || !is_finite_vec2(b2->m_c2))
+                return false;
+        }
+        else if (auto b3 = dynamic_cast<const EntityBezier3D *>(&e)) {
+            if (!is_finite_vec3(b3->m_c1) || !is_finite_vec3(b3->m_c2))
+                return false;
+        }
+        return true;
     }
     return false;
 }
@@ -665,9 +704,15 @@ bool export_hlr_dxf(const BrepHlrResult &res, const std::filesystem::path &path)
                     << "\n30\n0.0\n40\n" << c.rx << "\n";
             }
             else {
+                auto norm_deg = [](double deg) -> double {
+                    double r = std::fmod(deg, 360.0);
+                    if (r < 0.0)
+                        r += 360.0;
+                    return r;
+                };
                 const double rot = std::atan2(c.major_dir[1], c.major_dir[0]);
-                double deg0 = (rot + std::min(c.a0, c.a1)) * (180.0 / M_PI);
-                double deg1 = (rot + std::max(c.a0, c.a1)) * (180.0 / M_PI);
+                double deg0 = norm_deg((rot + std::min(c.a0, c.a1)) * (180.0 / M_PI));
+                double deg1 = norm_deg((rot + std::max(c.a0, c.a1)) * (180.0 / M_PI));
                 out << "0\nARC\n8\n" << layer << "\n10\n" << c.center[0] << "\n20\n" << c.center[1]
                     << "\n30\n0.0\n40\n" << c.rx << "\n50\n" << deg0 << "\n51\n" << deg1 << "\n";
             }
@@ -711,6 +756,7 @@ std::shared_ptr<SolidModelVerified> try_create_extrude_bezier(
         double z0, double z1, const paths::Paths &paths, u32 grp_tag, u32 user_color,
         std::chrono::steady_clock::time_point t0, std::string &error_reason)
 {
+    (void)wn;
     (void)user_color;
     std::vector<FfLoopData> loops;
     auto map_uv = [off_u, off_v](const glm::dvec2 &p) { return p + glm::dvec2(off_u, off_v); };
@@ -1133,11 +1179,13 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_pipe(
     BrepCtx ctx{};
     brep_ctx_init(&ctx, 0);
 
-    /* 3a. Single cubic Bezier rail (EntityBezier2D or EntityBezier3D) -> exact Bishop RMF sweep! */
+    /* 3a. Single cubic Bezier rail (EntityBezier2D or EntityBezier3D) -> exact Bishop RMF sweep!
+     *     Standalone single cubic rail fails closed rather than silently degrading to a faceted polyline. */
     if (chain.size() == 1 && !last_solid
         && (chain.front().entity->of_type(Entity::Type::BEZIER_2D, Entity::Type::BEZIER_3D))) {
         double rail[4][3]{};
         const auto &seg = chain.front();
+        bool rail_finite = true;
         if (auto b2 = dynamic_cast<const EntityBezier2D *>(seg.entity)) {
             const auto &bwp = doc.get_entity<EntityWorkplane>(b2->m_wrkpl);
             glm::dvec3 pts[4] = {
@@ -1147,6 +1195,8 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_pipe(
                     bwp.transform(seg.reversed ? b2->m_p1 : b2->m_p2),
             };
             for (int k = 0; k < 4; k++) {
+                if (!is_finite_vec3(pts[k]))
+                    rail_finite = false;
                 rail[k][0] = pts[k].x;
                 rail[k][1] = pts[k].y;
                 rail[k][2] = pts[k].z;
@@ -1160,41 +1210,54 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_pipe(
                     seg.reversed ? b3->m_p1 : b3->m_p2,
             };
             for (int k = 0; k < 4; k++) {
+                if (!is_finite_vec3(pts[k]))
+                    rail_finite = false;
                 rail[k][0] = pts[k].x;
                 rail[k][1] = pts[k].y;
                 rail[k][2] = pts[k].z;
             }
         }
+        if (!rail_finite) {
+            error_reason = "non-finite cubic Bezier pipe rail control points";
+            return nullptr;
+        }
 
         glm::dvec3 d0(rail[1][0] - rail[0][0], rail[1][1] - rail[0][1], rail[1][2] - rail[0][2]);
-        if (glm::length(d0) > 1e-8) {
-            glm::dvec3 rT = glm::normalize(d0);
-            glm::dvec3 ref = (std::abs(rT.y) < 0.9) ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0);
-            glm::dvec3 rN = glm::normalize(ref - glm::dot(ref, rT) * rT);
-            glm::dvec3 rB = glm::normalize(glm::cross(rT, rN));
-
-            OwnedFfLoop owned_prof{};
-            if (project_profile_into_basis(rN, rB, owned_prof)) {
-                BrepFreeformSolid ff_sol{};
-                BrepFfReport ff_rep{};
-                u64 frc = brep_pipe_sweep_cubic_rail(&ctx, &ff_sol, rail, &owned_prof.cloop, 4u, &ff_rep);
-                if (frc == BREP_OK && ff_sol.n_faces > 0) {
-                    auto mod = std::make_shared<SolidModelVerified>();
-                    mod->m_freeform = ff_sol;
-                    mod->m_has_freeform = true;
-                    auto t1 = std::chrono::steady_clock::now();
-                    mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-                    mod->finish_freeform(doc, group, ctx, ff_rep);
-                    if (mod->m_stats.cert_rc == (int)BREP_OK && mod->m_stats.x64_watertight_ok
-                        && mod->m_stats.naked_edges == 0) {
-                        return mod;
-                    }
-                }
-                else {
-                    brep_freeform_solid_free(&ff_sol);
-                }
-            }
+        if (glm::length(d0) <= 1e-8) {
+            error_reason = "degenerate initial tangent on cubic Bezier pipe rail";
+            return nullptr;
         }
+        glm::dvec3 rT = glm::normalize(d0);
+        glm::dvec3 ref = (std::abs(rT.y) < 0.9) ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0);
+        glm::dvec3 rN = glm::normalize(ref - glm::dot(ref, rT) * rT);
+        glm::dvec3 rB = glm::normalize(glm::cross(rT, rN));
+
+        OwnedFfLoop owned_prof{};
+        if (!project_profile_into_basis(rN, rB, owned_prof)) {
+            if (error_reason.empty())
+                error_reason = "cubic Bezier pipe profile projection failed";
+            return nullptr;
+        }
+
+        BrepFreeformSolid ff_sol{};
+        BrepFfReport ff_rep{};
+        u64 frc = brep_pipe_sweep_cubic_rail(&ctx, &ff_sol, rail, &owned_prof.cloop, 4u, &ff_rep);
+        if (frc != BREP_OK || ff_sol.n_faces == 0) {
+            brep_freeform_solid_free(&ff_sol);
+            error_reason = ff_rep.detail[0] ? ff_rep.detail : "cubic Bezier pipe sweep failed";
+            return nullptr;
+        }
+        auto mod = std::make_shared<SolidModelVerified>();
+        mod->m_freeform = ff_sol;
+        mod->m_has_freeform = true;
+        auto t1 = std::chrono::steady_clock::now();
+        mod->m_stats.elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        mod->finish_freeform(doc, group, ctx, ff_rep);
+        if (mod->m_stats.cert_rc != (int)BREP_OK || !mod->m_stats.x64_watertight_ok || mod->m_stats.naked_edges != 0) {
+            error_reason = ff_rep.detail[0] ? ff_rep.detail : "cubic Bezier pipe certification/watertightness failed";
+            return nullptr;
+        }
+        return mod;
     }
 
     /* 3b. General planar / non-planar 3D polyline / closed mitered pipe sweep -> certified BrepShell! */
@@ -1375,6 +1438,7 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_loft(
 void SolidModel::export_projections(const std::filesystem::path &path, std::vector<const SolidModel *> models,
                                     const glm::dvec3 &origin, const glm::dquat &normal)
 {
+    brep_common::ScopedCLocaleNumeric loc_guard{};
     std::vector<const BrepShell *> shells;
     shells.reserve(models.size());
     for (const SolidModel *m : models) {
@@ -1773,12 +1837,24 @@ static std::string renumber_step_refs(const std::string &rhs, u32 offset)
 
 void STEPExporter::write(const std::filesystem::path &path) const
 {
+    brep_common::ScopedCLocaleNumeric loc_guard{};
     if (m_impl->entries.empty())
         throw std::runtime_error("STEPExporter::write: no valid solid models to export");
     if (m_impl->entries.size() == 1) {
         m_impl->entries.front().model->export_step(path);
         return;
     }
+
+    struct ScopedTempFile {
+        std::filesystem::path p;
+        ~ScopedTempFile()
+        {
+            if (!p.empty()) {
+                std::error_code ec;
+                std::filesystem::remove(p, ec);
+            }
+        }
+    };
 
     /* Multi-body AP214 assembly: export each body individually, strip boilerplate root entities,
      * renumber #IDs disjointly, and reference EVERY MANIFOLD_SOLID_BREP / BREP_WITH_VOIDS in
@@ -1818,16 +1894,13 @@ void STEPExporter::write(const std::filesystem::path &path) const
 
     for (size_t idx = 0; idx < m_impl->entries.size(); idx++) {
         const auto &ent = m_impl->entries[idx];
-        std::filesystem::path tmp = path;
-        tmp += ".part" + std::to_string(idx) + ".tmp.step";
-        ent.model->export_step(tmp);
+        ScopedTempFile tmp_guard{path};
+        tmp_guard.p += ".part" + std::to_string(idx) + ".tmp.step";
+        ent.model->export_step(tmp_guard.p);
 
-        std::ifstream in(tmp);
-        if (!in) {
-            std::error_code ec;
-            std::filesystem::remove(tmp, ec);
+        std::ifstream in(tmp_guard.p);
+        if (!in)
             throw std::runtime_error("STEPExporter::write: failed reading intermediate part STEP");
-        }
 
         u32 max_local = 0;
         bool in_data = false;
@@ -1867,8 +1940,6 @@ void STEPExporter::write(const std::filesystem::path &path) const
             body_lines.push_back("#" + std::to_string(new_id) + "=" + renumber_step_refs(rhs, id_offset));
         }
         in.close();
-        std::error_code ec;
-        std::filesystem::remove(tmp, ec);
         id_offset += max_local + 32u;
     }
 

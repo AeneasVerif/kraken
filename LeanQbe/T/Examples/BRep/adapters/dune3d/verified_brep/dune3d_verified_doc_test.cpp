@@ -71,6 +71,7 @@ namespace {
 
 int g_passes = 0;
 int g_failures = 0;
+std::string g_last_import_warning;
 
 struct StepManifestEntry {
     std::string name;
@@ -268,6 +269,9 @@ int main(int argc, char **argv)
     Logger::get().set_log_handler([](const Logger::Item &it) {
         if (it.level == Logger::Level::INFO && it.domain == Logger::Domain::DOCUMENT) {
             std::cout << "    [LOG] " << it.message << "\n";
+        }
+        else if (it.level == Logger::Level::WARNING && it.domain == Logger::Domain::IMPORT) {
+            g_last_import_warning = it.message;
         }
         else if (it.level == Logger::Level::CRITICAL) {
             std::cerr << "    [CRIT] " << it.message << " " << it.detail << "\n";
@@ -1052,9 +1056,9 @@ int main(int argc, char **argv)
     }
 
     /* =====================================================================
-     * TEST 10-13f: LinearArray, MirrorHV, Arbitrary-n PolarArray, Wrap Arc
+     * TEST 10-13f: LinearArray, MirrorHV, PolarArray (n=7), Wrap Arc
      * ===================================================================== */
-    std::cout << "\n=== TEST 10-13f: LinearArray, MirrorHV, PolarArray (n=5,7,9 + MixedNF), Wrap Arc ===\n";
+    std::cout << "\n=== TEST 10-13f: LinearArray, MirrorHV, PolarArray (n=7 Hub), Wrap Arc ===\n";
     {
         /* TEST 10: LinearArray */
         Document doc;
@@ -1132,7 +1136,7 @@ int main(int argc, char **argv)
         }
     }
     {
-        /* TEST 12 + 12d: Arbitrary-n GroupPolarArray (n=5, n=7 hub, n=9, + mixed Q(sqrt2)xQ(sqrt3)) */
+        /* TEST 12: Arbitrary-n GroupPolarArray (n=7 overlapping spoke hub, BREP_NF_PRIMITIVE deg=6) */
         const double exp_hub7 = 3.0 * 7.0 * (14.0 - 1.0 / std::tan(M_PI / 7.0));
         Document doc;
         auto &ref = doc.get_reference_group();

@@ -309,6 +309,37 @@
             const fs::path sp = out_dir / "test16c_pipe_cubic_rail.step";
             sv_cb->export_step(sp);
             record_step_manifest("T16c_pipe_cubic_bishop", sp, sv_cb->m_stats.exact_volume, 2e-2, 1);
+
+            /* P1-2 regression: export_stl must throw on unwritable path */
+            bool stl_threw = false;
+            try {
+                sv_cb->export_stl(out_dir / "nonexistent_subdir_phase4b" / "fail.stl");
+            }
+            catch (const std::runtime_error &) {
+                stl_threw = true;
+            }
+            check(stl_threw, "Test16c export_stl throws fail-closed on unwritable output path");
+        }
+
+        /* P1-3 regression: degenerate standalone cubic Bezier rail must fail closed (never degrade to polyline) */
+        {
+            Document bad_doc;
+            auto &bref = bad_doc.get_reference_group();
+            UUID byz = bref.get_workplane_yz_uuid();
+            UUID bsk = bad_doc.get_groups_sorted().back()->m_uuid;
+            bad_doc.get_group<GroupSketch>(bsk).m_active_wrkpl = byz;
+            add_rect_lines(bad_doc, bsk, byz, -1.5, -1.0, 1.5, 1.0);
+            auto &bsp = bad_doc.insert_group<GroupSketch>(UUID::random(), bsk);
+            UUID bbad = add_bezier3d(bad_doc, bsp.m_uuid, {0, 0, 0}, {0, 0, 0}, {10, 0, 0}, {20, 0, 0});
+            auto &bpipe = bad_doc.insert_group<GroupPipe>(UUID::random(), bsp.m_uuid);
+            bpipe.m_wrkpl = byz;
+            bpipe.m_source_group = bsk;
+            bpipe.m_spine_entities = {bbad};
+            bpipe.m_start_point = {bbad, 1};
+            bad_doc.set_group_generate_pending(bref.m_uuid);
+            bad_doc.update_pending();
+            check(bpipe.get_solid_model() == nullptr && !bpipe.m_sweep_messages.empty(),
+                  "Test16d degenerate standalone cubic Bezier pipe rail fails closed (no silent polyline fallback)");
         }
     }
 
@@ -370,6 +401,7 @@
                       && sv_lr->m_stats.naked_edges == 0 && sv_lr->m_stats.exact_volume > 3500.0,
               "Test17a GroupLoft ruled square->circle BrepShell watertight (vol="
                       + std::to_string(sv_lr ? sv_lr->m_stats.exact_volume : 0.0) + ")");
+        check(sv_cut != nullptr, "Test17a downstream Boolean cylindrical bore through GroupLoft produced solid");
         if (sv_lr && sv_cut) {
             const double exp_cut = sv_lr->m_stats.exact_volume - M_PI * 9.0 * 16.0;
             check(sv_cut->m_stats.cert_rc == (int)BREP_OK && sv_cut->m_stats.x64_watertight_ok
@@ -585,10 +617,19 @@
         const auto *m_col = dynamic_cast<const SolidModelVerified *>(lathe_col.get_solid_model());
         const auto *m_wdg = dynamic_cast<const SolidModelVerified *>(ex_wdg.get_solid_model());
         const auto *m_sh = dynamic_cast<const SolidModelVerified *>(ex_sh.get_solid_model());
-        check(m_bp && m_col && m_wdg && m_sh && m_bp->has_valid_solid() && m_col->has_valid_solid()
-                      && m_wdg->has_valid_solid() && m_sh->has_valid_solid(),
-              "Test19 all 4 assembly parts (BasePlate, Collet, Wedge, ShowerHolder) built zero-OCCT");
+        const double exp_bp = (40.0 * 30.0 - 2.0 * M_PI * 9.0) * 6.0;
+        const double exp_col = M_PI * ((100.0 - 16.0) * 6.0 + (49.0 - 16.0) * 8.0);
+        const double exp_wdg = (24.0 * 16.0 - 0.5 * 14.0 * 10.0) * 10.0;
+        const double exp_sh = (20.0 * 16.0 - (4.0 - M_PI) * 4.0 - M_PI * 16.0) * 12.0;
 
+        auto part_ok = [](const SolidModelVerified *m, double exp_v) {
+            return m && m->has_valid_solid() && m->m_stats.cert_rc == (int)BREP_OK && m->m_stats.x64_watertight_ok
+                   && m->m_stats.naked_edges == 0 && std::abs(m->m_stats.exact_volume - exp_v) < 0.05;
+        };
+        check(part_ok(m_bp, exp_bp) && part_ok(m_col, exp_col) && part_ok(m_wdg, exp_wdg) && part_ok(m_sh, exp_sh),
+              "Test19 all 4 assembly parts CERT OK, watertight, 0 naked, exact analytic volumes");
+
+        const fs::path assy_step = out_dir / "test19_assembly4_multi.step";
         if (m_bp && m_col && m_wdg && m_sh) {
             /* Multi-body HLR SVG & DXF export */
             const fs::path assy_svg = out_dir / "test19_assembly4_hlr.svg";
@@ -612,21 +653,21 @@
                           + std::to_string(dxf_s.size()) + " bytes)");
 
             /* Multi-body AP214 STEPExporter (4 distinct bodies in one STEP file!) */
-            const fs::path assy_step = out_dir / "test19_assembly4_multi.step";
             STEPExporter exporter("Assembly4_ZeroOCCT");
             m_bp->add_to_step_exporter(exporter, "BasePlate");
             m_col->add_to_step_exporter(exporter, "Collet");
             m_wdg->add_to_step_exporter(exporter, "Wedge");
             m_sh->add_to_step_exporter(exporter, "ShowerHolder");
             exporter.write(assy_step);
-            const double total_vol = m_bp->m_stats.exact_volume + m_col->m_stats.exact_volume
-                                     + m_wdg->m_stats.exact_volume + m_sh->m_stats.exact_volume;
+            const double total_vol = exp_bp + exp_col + exp_wdg + exp_sh;
             record_step_manifest("T19_assembly4_multibody", assy_step, total_vol, 3e-3, 4);
         }
 
-        /* Honest fail-closed STEPImporter check (zero OCCT!) */
-        auto imp_res = STEPImporter::import(out_dir / "nonexistent.step");
-        auto imp_sh = STEPImporter::import_shapes(out_dir / "nonexistent.step");
-        check(imp_res.faces.empty() && imp_sh == nullptr,
-              "Test19 STEPImporter fails closed honestly in zero-OCCT mode");
+        /* Honest fail-closed STEPImporter check on an existing STEP file (zero OCCT!) */
+        g_last_import_warning.clear();
+        auto imp_res = STEPImporter::import(assy_step);
+        auto imp_sh = STEPImporter::import_shapes(assy_step);
+        check(fs::exists(assy_step) && imp_res.faces.empty() && imp_sh == nullptr
+                      && g_last_import_warning.find("zero-OCCT mode") != std::string::npos,
+              "Test19 STEPImporter fails closed with zero-OCCT diagnostic on existing STEP file");
     }

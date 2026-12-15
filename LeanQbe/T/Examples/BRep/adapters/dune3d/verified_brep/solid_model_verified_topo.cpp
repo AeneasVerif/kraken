@@ -28,6 +28,7 @@ extern "C" {
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <locale>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -155,6 +156,12 @@ namespace {
 struct Vec3NfOwned {
     BrepVec3Nf v{};
     bool active = false;
+
+    Vec3NfOwned() = default;
+    Vec3NfOwned(const Vec3NfOwned &) = delete;
+    Vec3NfOwned &operator=(const Vec3NfOwned &) = delete;
+    Vec3NfOwned(Vec3NfOwned &&) = delete;
+    Vec3NfOwned &operator=(Vec3NfOwned &&) = delete;
 
     void init(u32 deg)
     {
@@ -1158,6 +1165,7 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
     brep_mesh_free(&mesh);
 
     std::ostringstream oss;
+    oss.imbue(std::locale::classic());
     oss << "VERIFIED (ZERO-OCCT · CERT OK · " << m_stats.verified_x64_calls << " x64)";
     m_status_string = oss.str();
 }
@@ -1276,6 +1284,7 @@ void SolidModelVerified::triangulate_and_find_edges_freeform(BrepCtx &ctx, const
     brep_mesh_free(&mesh);
 
     std::ostringstream oss;
+    oss.imbue(std::locale::classic());
     oss << "VERIFIED (ZERO-OCCT · FREEFORM · " << m_stats.verified_x64_calls << " x64";
     if (m_stats.n_bezier_checks > 0)
         oss << " · BezierCert=" << m_stats.n_bezier_checks;
@@ -1313,7 +1322,9 @@ void SolidModelVerified::finish_freeform(const Document &doc, const Group &group
 
 void SolidModelVerified::export_stl(const std::filesystem::path &path) const
 {
-    std::ofstream out(path, std::ios::binary);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        throw std::runtime_error("SolidModelVerified::export_stl: cannot open output STL file");
     char header[80] = "SolidModelVerified - Exact Algebraic B-Rep Kernel (Dune3D)";
     out.write(header, 80);
     uint32_t total_tris = 0;
@@ -1322,8 +1333,12 @@ void SolidModelVerified::export_stl(const std::filesystem::path &path) const
     out.write(reinterpret_cast<const char *>(&total_tris), 4);
     uint16_t attr = 0;
     for (const auto &f : m_faces) {
+        const size_t nv = f.vertices.size();
+        const size_t nn = f.normals.size();
         for (const auto &tri : f.triangle_indices) {
             auto [i0, i1, i2] = tri;
+            if (i0 >= nv || i1 >= nv || i2 >= nv || i0 >= nn)
+                throw std::runtime_error("SolidModelVerified::export_stl: face triangle index out of bounds");
             float rec[12] = {
                     f.normals[i0].x,  f.normals[i0].y,  f.normals[i0].z,  f.vertices[i0].x,
                     f.vertices[i0].y, f.vertices[i0].z, f.vertices[i1].x, f.vertices[i1].y,
@@ -1333,10 +1348,14 @@ void SolidModelVerified::export_stl(const std::filesystem::path &path) const
             out.write(reinterpret_cast<const char *>(&attr), 2);
         }
     }
+    out.flush();
+    if (!out.good())
+        throw std::runtime_error("SolidModelVerified::export_stl: write error");
 }
 
 void SolidModelVerified::export_step(const std::filesystem::path &path) const
 {
+    brep_common::ScopedCLocaleNumeric loc_guard{};
     const std::string stem = path.stem().string();
     const char *pname = stem.empty() ? "SolidModelVerified" : stem.c_str();
     if (m_has_freeform && m_freeform.n_faces > 0) {

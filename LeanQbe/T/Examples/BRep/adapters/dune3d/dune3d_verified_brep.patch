@@ -117,36 +117,25 @@ index 8d25e52..519c27a 100644
 -class SolidModelOcc;
  class IGroupSolidModel {
 diff --git a/src/document/solid_model/solid_model.cpp b/src/document/solid_model/solid_model.cpp
-index 21ca5d5..182d206 100644
+index 21ca5d5..9548e97 100644
 --- a/src/document/solid_model/solid_model.cpp
 +++ b/src/document/solid_model/solid_model.cpp
-@@ -1,3 +1,3 @@
+@@ -1,3 +1,2 @@
  #include "solid_model.hpp"
 -#include "solid_model_occ.hpp"
-+#include "util/step_exporter.hpp"
  #include "document/document.hpp"
-@@ -10,2 +10,9 @@ SolidModel::~SolidModel() = default;
-
-+void SolidModel::export_step(const std::filesystem::path &path) const
-+{
-+    STEPExporter exporter("Body");
-+    add_to_step_exporter(exporter, "Body");
-+    exporter.write(path);
-+}
-+
- const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &doc, const Group &group,
-@@ -21,3 +28,3 @@ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &d
+@@ -21,3 +20,3 @@ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &d
          if (auto gr_solid = dynamic_cast<const IGroupSolidModel *>(gr)) {
 -            if (auto solid_model = dynamic_cast<const SolidModelOcc *>(gr_solid->get_solid_model())) {
 +            if (auto solid_model = gr_solid->get_solid_model()) {
                  auto body = &gr->find_body(doc).body;
-@@ -25,3 +32,3 @@ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &d
+@@ -25,3 +24,3 @@ const IGroupSolidModel *SolidModel::get_last_solid_model_group(const Document &d
                      continue;
 -                if (!solid_model->m_shape_acc.IsNull())
 +                if (solid_model->has_valid_solid())
                      last_solid_model_group = gr_solid;
 diff --git a/src/document/solid_model/solid_model.hpp b/src/document/solid_model/solid_model.hpp
-index 631c13c..247d4be 100644
+index 631c13c..ebe45b0 100644
 --- a/src/document/solid_model/solid_model.hpp
 +++ b/src/document/solid_model/solid_model.hpp
 @@ -4,2 +4,3 @@
@@ -159,7 +148,7 @@ index 631c13c..247d4be 100644
  class Group;
 @@ -35,4 +35,15 @@ public:
      virtual void export_stl(const std::filesystem::path &path) const = 0;
-+    virtual void export_step(const std::filesystem::path &path) const;
++    virtual void export_step(const std::filesystem::path &path) const = 0;
      virtual void add_to_step_exporter(STEPExporter &exporter, const char *name) const = 0;
 
 +    virtual bool has_valid_solid() const = 0;
