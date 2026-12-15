@@ -24,18 +24,18 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 
 public section
 
-@[expose] def shard4Args : List Nat :=
+@[expose] noncomputable def shard4Args : List Nat :=
   [6488, 100]
 
-@[expose] def shard4Rets : List Nat := [8810]
+@[expose] noncomputable def shard4Rets : List Nat := [8810]
 
-@[expose] def shard4In : WSlab :=
+@[expose] noncomputable def shard4In : WSlab :=
 shard3Out
 
-@[expose] def shard4Out : WSlab :=
+@[expose] noncomputable def shard4Out : WSlab :=
 shard4In
 
-@[expose] def shard4Memo : UCallMemo :=
+@[expose] noncomputable def shard4Memo : UCallMemo :=
   { fnId := 28, args := shard4Args, memIn := shard4In,
     rets := shard4Rets, memOut := shard4Out }
 

@@ -26,12 +26,12 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard3Args : List Nat :=
+@[expose] noncomputable def shard3Args : List Nat :=
   [6584]
 
-@[expose] def shard3Rets : List Nat := []
+@[expose] noncomputable def shard3Rets : List Nat := []
 
-@[expose] def shard3In : WSlab :=
+@[expose] noncomputable def shard3In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -114,7 +114,7 @@ public section
   734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero
   .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard3Out : WSlab :=
+@[expose] noncomputable def shard3Out : WSlab :=
   (shard3In.patchWords [(318, 49), (369, 0), (581, 34359738389), (582, 34359738369), (583,
   34359738405), (584, 34359738377), (589, 17179869201), (590, 17179869213), (595, 17179869217),
   (596, 17179869229), (615, 21474836483), (616, 8589934602), (617, 68719476747), (618,
@@ -125,7 +125,7 @@ public section
   17179869232), (932, 12884901954), (933, 8589934592), (934, 73014444050), (935, 68719476796),
   (936, 21474836546), (937, 17179869238), (938, 73014444092)])
 
-@[expose] def shard3Memo : UCallMemo :=
+@[expose] noncomputable def shard3Memo : UCallMemo :=
   { fnId := 49, args := shard3Args, memIn := shard3In,
     rets := shard3Rets, memOut := shard3Out }
 
@@ -142,18 +142,18 @@ theorem shard3_run :
   USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 49)
     (by t_kernel_rfl) (by t_kernel_rfl) shard3_eval
 
-@[expose] def shard4Args : List Nat :=
+@[expose] noncomputable def shard4Args : List Nat :=
   [6584, 12472]
 
-@[expose] def shard4Rets : List Nat := [1]
+@[expose] noncomputable def shard4Rets : List Nat := [1]
 
-@[expose] def shard4In : WSlab :=
+@[expose] noncomputable def shard4In : WSlab :=
 shard1In
 
-@[expose] def shard4Out : WSlab :=
+@[expose] noncomputable def shard4Out : WSlab :=
 shard3Out
 
-@[expose] def shard4Memo : UCallMemo :=
+@[expose] noncomputable def shard4Memo : UCallMemo :=
   { fnId := 129, args := shard4Args, memIn := shard4In,
     rets := shard4Rets, memOut := shard4Out }
 

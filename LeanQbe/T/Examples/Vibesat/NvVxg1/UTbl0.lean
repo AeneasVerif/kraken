@@ -21,7 +21,7 @@ open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.Examples.Vibesat.Src.Full
 
 public section
 
-@[expose] def vibesatSigs0 : List SigEntry :=
+@[expose] noncomputable def vibesatSigs0 : List SigEntry :=
   [("f64u_msb64", [i64], [i64]), ("f64u_round_pack", [i64, i64], [i64]), ("f64u_add_slow", [i64,
   i64], [i64]), ("f64u_add", [i64, i64], [i64]), ("f64u_sub", [i64, i64], [i64]), ("f64u_mul",
   [i64, i64], [i64]), ("f64u_div", [i64, i64], [i64]), ("f64u_inv_u64", [i64], [i64]),
@@ -138,7 +138,7 @@ public section
   [i32]), ("kissat_vivify_best_implied", [i64, i32], [i32]), ("kissat_vivify_reestablish", [i64,
   i32], []), ("kissat_vivify_instantiate", [i64, i32, i32], [i64])]
 
-@[expose] def vibesatSigs1 : List SigEntry :=
+@[expose] noncomputable def vibesatSigs1 : List SigEntry :=
   [("kissat_vivify_finish", [i64, i32, i32, .bool, i32, .bool], [i64]),
   ("kissat_vivify_sift_counts", [i64, i64, i64], []), ("kissat_vivify_sort_by_counts", [i64, i32],
   []), ("kissat_vivify_clause", [i64, i32], [i64]), ("kissat_vivify_tier_match", [i64, i32, i64],
@@ -274,7 +274,7 @@ public section
   [i64]), ("vibesat_search_m6", [i64], [i64]), ("vibesat_solve_bytes_wasm", [i64, i64, i64, i64,
   i64, i64], [i64]), ("vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64])]
 
-@[expose] def vibesatSigs : List SigEntry := vibesatSigs0 ++ vibesatSigs1
+@[expose] noncomputable def vibesatSigs : List SigEntry := vibesatSigs0 ++ vibesatSigs1
 
 theorem okLeaf_of_get (base : Nat) (uf : UFlat)
     (h : match vibesatHostModule.fns[base]? with
@@ -290,7 +290,7 @@ theorem okLeaf_of_get (base : Nat) (uf : UFlat)
     have hmem : fn ∈ vibesatHostModule.fns := List.mem_of_getElem? hget
     exact .leaf hmem h.1 (vibesatHostModule_wf fn hmem) h.2
 
-@[expose] def uf_0 : UFlat :=
+@[expose] noncomputable def uf_0 : UFlat :=
   (.group [(.group [(.group [(.group [(.group [(.group [(.ret [(.var 0)])] (.let2 (.cmp .uge .w64)
   (.var 1) (.imm 2) (.jnz (.var 0) (.let2 (.add .w64) (.var 1) (.imm 1) (.jump 0 [(.var 0)]))
   (.jump 0 [(.var 1)]))))] (.let1 (.sext .w32 .w64) (.imm 2) (.let2 (.shl .w64) (.imm 1) (.var 0)
@@ -313,7 +313,7 @@ theorem okLeaf_of_get (base : Nat) (uf : UFlat)
 theorem okLeaf_0 : UTblOkAt vibesatHostModule vibesatSigs 0 0 (.leaf uf_0) :=
   okLeaf_of_get 0 uf_0 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_1 : UFlat :=
+@[expose] noncomputable def uf_1 : UFlat :=
   (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.group [(.group
   [(.let2 (.cmp .uge .w64) (.var 1) (.imm 2047) (.jnz (.var 0) (.ret [(.imm 9218868437227405312)])
   (.let2 .and (.var 1) (.imm 7) (.let1 (.sext .w32 .w64) (.imm 3) (.let2 (.lshr .w64) (.var 3)
@@ -354,7 +354,7 @@ theorem okLeaf_0 : UTblOkAt vibesatHostModule vibesatSigs 0 0 (.leaf uf_0) :=
 theorem okLeaf_1 : UTblOkAt vibesatHostModule vibesatSigs 0 1 (.leaf uf_1) :=
   okLeaf_of_get 1 uf_1 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_4 : UFlat :=
+@[expose] noncomputable def uf_4 : UFlat :=
   (.let2 (.cmp .ule .w64) (.var 1) (.var 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .eq
   .w64) (.var 1) (.imm 0) (.jnz (.var 0) (.ret [(.var 3)]) (.let1 (.sext .w32 .w64) (.imm 52)
   (.let2 (.lshr .w64) (.var 4) (.var 0) (.let1 (.sext .w32 .w64) (.imm 52) (.let2 (.lshr .w64)
@@ -398,7 +398,7 @@ theorem okLeaf_1 : UTblOkAt vibesatHostModule vibesatSigs 0 1 (.leaf uf_1) :=
 theorem okLeaf_4 : UTblOkAt vibesatHostModule vibesatSigs 0 4 (.leaf uf_4) :=
   okLeaf_of_get 4 uf_4 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_7 : UFlat :=
+@[expose] noncomputable def uf_7 : UFlat :=
   (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret [(.imm 9218868437227405312)])
   (.let2 (.cmp .eq .w64) (.var 1) (.imm 1) (.jnz (.var 0) (.ret [(.imm 4607182418800017408)])
   (.call 0 [(.var 2)] (.let2 (.sub .w64) (.var 3) (.imm 1) (.let2 .and (.var 4) (.var 0) (.let2
@@ -442,7 +442,7 @@ theorem okLeaf_4 : UTblOkAt vibesatHostModule vibesatSigs 0 4 (.leaf uf_4) :=
 theorem okLeaf_7 : UTblOkAt vibesatHostModule vibesatSigs 0 7 (.leaf uf_7) :=
   okLeaf_of_get 7 uf_7 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_16 : UFlat :=
+@[expose] noncomputable def uf_16 : UFlat :=
   (.group [(.ret [(.var 0)])] (.let2 (.cmp .eq .w64) (.var 0) (.imm 32) (.jnz (.var 0) (.jump 0
   [(.imm 1)]) (.let2 (.cmp .uge .w64) (.var 1) (.imm 9) (.jnz (.var 0) (.let2 (.cmp .ule .w64)
   (.var 2) (.imm 13) (.jnz (.var 0) (.jump 0 [(.imm 1)]) (.jump 0 [(.imm 0)]))) (.jump 0 [(.imm
@@ -450,14 +450,14 @@ theorem okLeaf_7 : UTblOkAt vibesatHostModule vibesatSigs 0 7 (.leaf uf_7) :=
 theorem okLeaf_16 : UTblOkAt vibesatHostModule vibesatSigs 0 16 (.leaf uf_16) :=
   okLeaf_of_get 16 uf_16 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_17 : UFlat :=
+@[expose] noncomputable def uf_17 : UFlat :=
   (.group [(.ret [(.var 0)])] (.let2 (.cmp .uge .w64) (.var 0) (.imm 48) (.jnz (.var 0) (.let2
   (.cmp .ule .w64) (.var 1) (.imm 57) (.jnz (.var 0) (.jump 0 [(.imm 1)]) (.jump 0 [(.imm 0)])))
   (.jump 0 [(.imm 0)]))))
 theorem okLeaf_17 : UTblOkAt vibesatHostModule vibesatSigs 0 17 (.leaf uf_17) :=
   okLeaf_of_get 17 uf_17 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_18 : UFlat :=
+@[expose] noncomputable def uf_18 : UFlat :=
   (.group [(.ret [(.var 0)])] (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 1) (.jnz (.var 0)
   (.load 1 (.var 1) (.let1 .id (.var 0) (.group [(.jump 1 [(.var 0)])] (.call 16 [(.var 0)] (.jnz
   (.var 0) (.let2 (.add .w64) (.var 4) (.imm 1) (.jump 0 [(.var 0)])) (.let2 (.cmp .eq .w64) (.var
@@ -469,7 +469,7 @@ theorem okLeaf_17 : UTblOkAt vibesatHostModule vibesatSigs 0 17 (.leaf uf_17) :=
 theorem okLeaf_18 : UTblOkAt vibesatHostModule vibesatSigs 0 18 (.leaf uf_18) :=
   okLeaf_of_get 18 uf_18 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_19 : UFlat :=
+@[expose] noncomputable def uf_19 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 16) (.load 8 (.var 0) (.let2 (.cmp .uge .w64) (.var 0) (.var
   3) (.jnz (.var 0) (.ret [(.imm 0)]) (.load 1 (.var 1) (.let1 .id (.var 0) (.call 16 [(.var 0)]
   (.jnz (.var 0) (.let2 (.add .w64) (.var 4) (.imm 1) (.group [(.let2 (.add .w64) (.var 8) (.imm
@@ -480,7 +480,7 @@ theorem okLeaf_18 : UTblOkAt vibesatHostModule vibesatSigs 0 18 (.leaf uf_18) :=
 theorem okLeaf_19 : UTblOkAt vibesatHostModule vibesatSigs 0 19 (.leaf uf_19) :=
   okLeaf_of_get 19 uf_19 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_20 : UFlat :=
+@[expose] noncomputable def uf_20 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 16) (.load 8 (.var 0) (.let2 (.cmp .uge .w64) (.var 0) (.var
   3) (.jnz (.var 0) (.ret [(.imm 0)]) (.load 1 (.var 1) (.let1 .id (.var 0) (.call 17 [(.var 0)]
   (.jnz (.var 0) (.let2 (.sub .w64) (.var 1) (.imm 48) (.let2 (.add .w64) (.var 5) (.imm 1)
@@ -496,7 +496,7 @@ theorem okLeaf_19 : UTblOkAt vibesatHostModule vibesatSigs 0 19 (.leaf uf_19) :=
 theorem okLeaf_20 : UTblOkAt vibesatHostModule vibesatSigs 0 20 (.leaf uf_20) :=
   okLeaf_of_get 20 uf_20 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_21 : UFlat :=
+@[expose] noncomputable def uf_21 : UFlat :=
   (.call 18 [(.var 2), (.var 1)] (.let2 (.cmp .uge .w64) (.var 0) (.var 2) (.jnz (.var 0) (.ret
   [(.imm 0)]) (.load 1 (.var 1) (.let1 (.trunc .w8) (.imm 112) (.let1 .id (.var 1) (.let1 .id
   (.var 1) (.let2 (.cmp .ne .w32) (.var 1) (.var 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.add
@@ -521,7 +521,7 @@ theorem okLeaf_20 : UTblOkAt vibesatHostModule vibesatSigs 0 20 (.leaf uf_20) :=
 theorem okLeaf_21 : UTblOkAt vibesatHostModule vibesatSigs 0 21 (.leaf uf_21) :=
   okLeaf_of_get 21 uf_21 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_22 : UFlat :=
+@[expose] noncomputable def uf_22 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 16) (.load 8 (.var 0) (.call 18 [(.var 0), (.var 3)] (.let2
   (.cmp .uge .w64) (.var 0) (.var 4) (.jnz (.var 0) (.ret [(.imm 0)]) (.load 1 (.var 1) (.let1 .id
   (.var 0) (.let2 (.cmp .eq .w64) (.var 0) (.imm 45) (.jnz (.var 0) (.let2 (.add .w64) (.var 4)
@@ -541,7 +541,7 @@ theorem okLeaf_21 : UTblOkAt vibesatHostModule vibesatSigs 0 21 (.leaf uf_21) :=
 theorem okLeaf_22 : UTblOkAt vibesatHostModule vibesatSigs 0 22 (.leaf uf_22) :=
   okLeaf_of_get 22 uf_22 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_36 : UFlat :=
+@[expose] noncomputable def uf_36 : UFlat :=
   (.let2 (.cmp .uge .w64) (.var 0) (.imm 63) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.add .w64)
   (.var 2) (.imm 432) (.load 8 (.var 0) (.let2 (.mul .w64) (.var 3) (.imm 4) (.let2 (.add .w64)
   (.var 1) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.add .w64) (.var 7) (.imm 1)
@@ -551,7 +551,7 @@ theorem okLeaf_22 : UTblOkAt vibesatHostModule vibesatSigs 0 22 (.leaf uf_22) :=
 theorem okLeaf_36 : UTblOkAt vibesatHostModule vibesatSigs 0 36 (.leaf uf_36) :=
   okLeaf_of_get 36 uf_36 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_37 : UFlat :=
+@[expose] noncomputable def uf_37 : UFlat :=
   (.let2 (.cmp .uge .w64) (.var 1) (.imm 63) (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 3)
   (.imm 432) (.load 8 (.var 0) (.let2 (.mul .w64) (.var 4) (.imm 4) (.let2 (.add .w64) (.var 1)
   (.var 0) (.let1 (.trunc .w32) (.var 5) (.store 4 (.var 0) (.var 1) (.let2 (.add .w64) (.var 7)
@@ -561,7 +561,7 @@ theorem okLeaf_36 : UTblOkAt vibesatHostModule vibesatSigs 0 36 (.leaf uf_36) :=
 theorem okLeaf_37 : UTblOkAt vibesatHostModule vibesatSigs 0 37 (.leaf uf_37) :=
   okLeaf_of_get 37 uf_37 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_39 : UFlat :=
+@[expose] noncomputable def uf_39 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 776) (.load 8 (.var 0) (.let2 (.lshr .w32) (.var 2) (.imm 1)
   (.let1 .id (.var 0) (.let2 (.cmp .uge .w64) (.var 0) (.var 2) (.jnz (.var 0) (.ret []) (.let2
   (.add .w64) (.var 6) (.imm 800) (.load 8 (.var 0) (.let1 .id (.var 4) (.let2 (.mul .w64) (.var
@@ -575,7 +575,7 @@ theorem okLeaf_37 : UTblOkAt vibesatHostModule vibesatSigs 0 37 (.leaf uf_37) :=
 theorem okLeaf_39 : UTblOkAt vibesatHostModule vibesatSigs 0 39 (.leaf uf_39) :=
   okLeaf_of_get 39 uf_39 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_42 : UFlat :=
+@[expose] noncomputable def uf_42 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 112) (.load 8 (.var 0) (.let2 (.add .w64) (.var 3) (.imm 48)
   (.load 8 (.var 0) (.let1 .id (.var 4) (.let2 (.add .w64) (.var 0) (.imm 3) (.let2 (.cmp .ugt
   .w64) (.var 0) (.var 2) (.jnz (.var 0) (.let1 (.trunc .w32) (.var 3) (.ret [(.var 0)])) (.let1
@@ -595,7 +595,7 @@ theorem okLeaf_39 : UTblOkAt vibesatHostModule vibesatSigs 0 39 (.leaf uf_39) :=
 theorem okLeaf_42 : UTblOkAt vibesatHostModule vibesatSigs 0 42 (.leaf uf_42) :=
   okLeaf_of_get 42 uf_42 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_43 : UFlat :=
+@[expose] noncomputable def uf_43 : UFlat :=
   (.let1 .id (.var 2) (.let2 (.add .w64) (.imm 3) (.var 0) (.let2 (.add .w64) (.var 5) (.imm 32)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 7) (.imm 48) (.load 8 (.var 0) (.let2 (.sub .w64)
   (.var 2) (.var 0) (.let2 (.cmp .ugt .w64) (.var 5) (.var 0) (.jnz (.var 0) (.ret [(.imm
@@ -612,7 +612,7 @@ theorem okLeaf_42 : UTblOkAt vibesatHostModule vibesatSigs 0 42 (.leaf uf_42) :=
 theorem okLeaf_43 : UTblOkAt vibesatHostModule vibesatSigs 0 43 (.leaf uf_43) :=
   okLeaf_of_get 43 uf_43 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_44 : UFlat :=
+@[expose] noncomputable def uf_44 : UFlat :=
   (.group [(.ret [])] (.group [(.jnz (.imm 1) (.let1 (.sext .w32 .w64) (.imm 1) (.let2 (.shl .w64)
   (.var 1) (.var 0) (.let2 (.add .w64) (.var 0) (.imm 1) (.let2 (.cmp .uge .w64) (.var 0) (.var 4)
   (.jnz (.var 0) (.jump 1 [(.var 4)]) (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64)
@@ -637,7 +637,7 @@ theorem okLeaf_43 : UTblOkAt vibesatHostModule vibesatSigs 0 43 (.leaf uf_43) :=
 theorem okLeaf_44 : UTblOkAt vibesatHostModule vibesatSigs 0 44 (.leaf uf_44) :=
   okLeaf_of_get 44 uf_44 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_46 : UFlat :=
+@[expose] noncomputable def uf_46 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 56) (.load 8 (.var 0) (.let2 (.cmp .ule .w64) (.var 0) (.imm
   1) (.jnz (.var 0) (.let2 (.add .w64) (.var 3) (.imm 464) (.store 8 (.imm 0) (.var 0) (.ret [])))
   (.let2 (.add .w64) (.var 3) (.imm 776) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 1)
@@ -709,7 +709,7 @@ theorem okLeaf_44 : UTblOkAt vibesatHostModule vibesatSigs 0 44 (.leaf uf_44) :=
 theorem okLeaf_46 : UTblOkAt vibesatHostModule vibesatSigs 0 46 (.leaf uf_46) :=
   okLeaf_of_get 46 uf_46 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_47 : UFlat :=
+@[expose] noncomputable def uf_47 : UFlat :=
   (.let1 .id (.var 3) (.let2 (.add .w64) (.var 5) (.imm 776) (.load 8 (.var 0) (.let1 (.sext .w32
   .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.cmp .uge .w64) (.var 4) (.var 0)
   (.jnz (.var 0) (.ret [(.imm 0)]) (.group [(.group [(.group [(.let2 (.add .w64) (.var 12) (.imm
@@ -830,7 +830,7 @@ theorem okLeaf_46 : UTblOkAt vibesatHostModule vibesatSigs 0 46 (.leaf uf_46) :=
 theorem okLeaf_47 : UTblOkAt vibesatHostModule vibesatSigs 0 47 (.leaf uf_47) :=
   okLeaf_of_get 47 uf_47 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_48 : UFlat :=
+@[expose] noncomputable def uf_48 : UFlat :=
   (.let1 .id (.var 3) (.let2 (.add .w64) (.var 5) (.imm 776) (.load 8 (.var 0) (.let1 (.sext .w32
   .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.cmp .uge .w64) (.var 4) (.var 0)
   (.jnz (.var 0) (.ret [(.imm 0)]) (.group [(.let1 .id (.var 6) (.let2 (.add .w64) (.var 11) (.imm
@@ -889,17 +889,17 @@ theorem okLeaf_47 : UTblOkAt vibesatHostModule vibesatSigs 0 47 (.leaf uf_47) :=
 theorem okLeaf_48 : UTblOkAt vibesatHostModule vibesatSigs 0 48 (.leaf uf_48) :=
   okLeaf_of_get 48 uf_48 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_49 : UFlat :=
+@[expose] noncomputable def uf_49 : UFlat :=
   (.call 46 [(.var 0)] (.ret []))
 theorem okLeaf_49 : UTblOkAt vibesatHostModule vibesatSigs 0 49 (.leaf uf_49) :=
   okLeaf_of_get 49 uf_49 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_50 : UFlat :=
+@[expose] noncomputable def uf_50 : UFlat :=
   (.call 48 [(.var 4), (.var 3), (.var 2), (.var 1), (.var 0)] (.ret [(.var 0)]))
 theorem okLeaf_50 : UTblOkAt vibesatHostModule vibesatSigs 0 50 (.leaf uf_50) :=
   okLeaf_of_get 50 uf_50 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_72 : UFlat :=
+@[expose] noncomputable def uf_72 : UFlat :=
   (.let2 (.add .w64) (.var 3) (.imm 136) (.load 8 (.var 0) (.let2 (.cmp .eq .w32) (.var 4) (.imm
   2) (.jnz (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2
   (.add .w64) (.var 3) (.var 0) (.load 4 (.var 0) (.let2 .and (.var 0) (.imm 2147483647) (.let2
@@ -952,7 +952,7 @@ theorem okLeaf_50 : UTblOkAt vibesatHostModule vibesatSigs 0 50 (.leaf uf_50) :=
 theorem okLeaf_72 : UTblOkAt vibesatHostModule vibesatSigs 0 72 (.leaf uf_72) :=
   okLeaf_of_get 72 uf_72 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_77 : UFlat :=
+@[expose] noncomputable def uf_77 : UFlat :=
   (.let2 (.sub .w64) (.var 0) (.imm 2304) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.imm 288)
   (.jnz (.var 0) (.let2 (.mul .w64) (.var 1) (.imm 8) (.let2 (.add .w64) (.var 3) (.var 0) (.store
   8 (.imm 0) (.var 0) (.let2 (.add .w64) (.var 3) (.imm 1) (.jump 0 [(.var 0)]))))) (.let2 (.add
@@ -977,7 +977,7 @@ theorem okLeaf_72 : UTblOkAt vibesatHostModule vibesatSigs 0 72 (.leaf uf_72) :=
 theorem okLeaf_77 : UTblOkAt vibesatHostModule vibesatSigs 0 77 (.leaf uf_77) :=
   okLeaf_of_get 77 uf_77 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_104 : UFlat :=
+@[expose] noncomputable def uf_104 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 768) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 1)
   (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var 4) (.imm 64) (.load 8 (.var 0)
   (.let2 (.add .w64) (.var 6) (.imm 880) (.load 8 (.var 0) (.let2 (.add .w64) (.var 8) (.imm 808)
@@ -1015,7 +1015,7 @@ theorem okLeaf_77 : UTblOkAt vibesatHostModule vibesatSigs 0 77 (.leaf uf_77) :=
 theorem okLeaf_104 : UTblOkAt vibesatHostModule vibesatSigs 0 104 (.leaf uf_104) :=
   okLeaf_of_get 104 uf_104 ⟨rfl, by t_kernel_rfl⟩
 
-@[expose] def uf_105 : UFlat :=
+@[expose] noncomputable def uf_105 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 768) (.load 8 (.var 0) (.let2 (.add .w64) (.var 2) (.imm 72)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 224) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 6) (.imm 392) (.load 8 (.var 0) (.let2 (.add .w64) (.var 8) (.imm 400) (.load 8 (.var 0)

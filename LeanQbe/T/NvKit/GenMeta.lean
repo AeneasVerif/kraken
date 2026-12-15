@@ -582,12 +582,12 @@ def renderShardModule (modName tblImport modExpr sigsExpr utblExpr : String)
     "",
     "public section",
     "",
-    s!"@[expose] def shard{sp.id}Args : List Nat := {renderNatList sp.args}",
-    s!"@[expose] def shard{sp.id}Rets : List Nat := {renderNatList sp.rets}",
-    s!"@[expose] def shard{sp.id}In : WSlab := {renderWSlab sp.memIn}",
-    s!"@[expose] def shard{sp.id}Out : WSlab := " ++
+    s!"@[expose] noncomputable def shard{sp.id}Args : List Nat := {renderNatList sp.args}",
+    s!"@[expose] noncomputable def shard{sp.id}Rets : List Nat := {renderNatList sp.rets}",
+    s!"@[expose] noncomputable def shard{sp.id}In : WSlab := {renderWSlab sp.memIn}",
+    s!"@[expose] noncomputable def shard{sp.id}Out : WSlab := " ++
       renderDeltaWSlab s!"shard{sp.id}In" sp.memIn sp.memOut,
-    s!"@[expose] def shard{sp.id}Memo : UCallMemo :=",
+    s!"@[expose] noncomputable def shard{sp.id}Memo : UCallMemo :=",
     s!"  \{ fnId := {sp.fnId}, args := shard{sp.id}Args, memIn := shard{sp.id}In,",
     s!"    rets := shard{sp.id}Rets, memOut := shard{sp.id}Out }",
     "",
@@ -864,7 +864,7 @@ def renderSuiteLeafEntry (cfg : NvSuiteCfg) (loc : FnLoc) (uf : UFlat) : String 
   String.intercalate "\n"
     [ s!"/-- `UFlat` for `{loc.fn.name}` (id {loc.fnId}, " ++
         s!"`{cfg.srcPrefix}{loc.modName}[{loc.localIdx}]`). -/"
-    , s!"@[expose] def uf_{loc.fnId} : UFlat :="
+    , s!"@[expose] noncomputable def uf_{loc.fnId} : UFlat :="
     , body
     , ""
     , s!"theorem ok_{loc.fnId} : UTblOkAt {cfg.modExpr} {cfg.sigsName} 0 {loc.fnId} " ++
@@ -951,7 +951,7 @@ def renderSuiteUTblFile (cfg : NvSuiteCfg) (sigsImport leafModPrefix : String)
     , "public section"
     , ""
     , s!"/-- Depth-{tblD} 8-way `UTbl` covering all {numUsed} {lblMid}{runTail}. -/"
-    , s!"@[expose] def {cfg.utblName} : UTbl :="
+    , s!"@[expose] noncomputable def {cfg.utblName} : UTbl :="
     , utblBody
     , ""
     , s!"/-- Structural `UTblOkAt` proof assembling all {numUsed} certified leaves. -/"
@@ -1034,18 +1034,18 @@ def renderSuiteShardFile (cfg : NvSuiteCfg) (utblImport shardModPrefix : String)
     [ ""
     , "public section"
     , ""
-    , s!"@[expose] def shard{sp.id}Args : List Nat :="
+    , s!"@[expose] noncomputable def shard{sp.id}Args : List Nat :="
     , s!"  {renderNatList sp.args}"
     , ""
-    , s!"@[expose] def shard{sp.id}Rets : List Nat := {renderNatList sp.rets}"
+    , s!"@[expose] noncomputable def shard{sp.id}Rets : List Nat := {renderNatList sp.rets}"
     , ""
-    , s!"@[expose] def shard{sp.id}In : WSlab :="
+    , s!"@[expose] noncomputable def shard{sp.id}In : WSlab :="
     , inExpr
     , ""
-    , s!"@[expose] def shard{sp.id}Out : WSlab :="
+    , s!"@[expose] noncomputable def shard{sp.id}Out : WSlab :="
     , outExpr
     , ""
-    , s!"@[expose] def shard{sp.id}Memo : UCallMemo :="
+    , s!"@[expose] noncomputable def shard{sp.id}Memo : UCallMemo :="
     , s!"  \{ fnId := {sp.fnId}, args := shard{sp.id}Args, memIn := shard{sp.id}In,"
     , s!"    rets := shard{sp.id}Rets, memOut := shard{sp.id}Out }"
     , ""
@@ -1143,17 +1143,17 @@ def renderFullNvCdclFile (tblD numUsed numShards totalSteps maxShardSteps : Nat)
     , ""
     , "/-- Typed `kissat_solve_bytes` entry arguments for `3v8c` (`6,144 B` workspace," ++
         " `fuel = 1024`). -/"
-    , "@[expose] def cdclArgs : Tup Val [i64, i64, i64, i64, i64] :="
+    , "@[expose] noncomputable def cdclArgs : Tup Val [i64, i64, i64, i64, i64] :="
     , "  (nvM6CnfPtr, BitVec.ofNat 64 cdclBytes.length, cdclWorkPtr, BitVec.ofNat 64 m6NvWorkLen,"
     , "    1024#64, ())"
     , ""
     , "/-- Untyped `Nat` arguments matching `cdclArgs` (`TupValRep`). -/"
-    , "@[expose] def cdclUArgs : List Nat :="
+    , "@[expose] noncomputable def cdclUArgs : List Nat :="
     , "  [nvM6CnfPtr.toNat, cdclBytes.length, cdclWorkPtr.toNat, m6NvWorkLen, 1024]"
     , ""
     , s!"/-- Final post-state `WSlab` of `kissat_solve_bytes` on `3v8c` " ++
         s!"(identical to `shard{lastShardId}Out`). -/"
-    , s!"@[expose] def cdclOutSlab : WSlab := shard{lastShardId}Out"
+    , s!"@[expose] noncomputable def cdclOutSlab : WSlab := shard{lastShardId}Out"
     , ""
     , s!"private theorem shard{lastShardId + 1}_eval :"
     , s!"    interpUMemo {tblD} cdclUTbl [shard{lastShardId}Memo] {rootFuel} [] " ++
@@ -1247,7 +1247,7 @@ def renderFullNvCdclFile (tblD numUsed numShards totalSteps maxShardSteps : Nat)
     , "  ⟨rfl, rfl⟩"
     , ""
     , "/-- Canonical `Fn` entry for `\"kissat_solve_bytes\"` in `Src.Full.kissatModule`. -/"
-    , "@[expose] def cdclSolveBytesFn : Fn :="
+    , "@[expose] noncomputable def cdclSolveBytesFn : Fn :="
     , "  ⟨\"kissat_solve_bytes\", [i64, i64, i64, i64, i64], [i64]," ++
         " Src.Search.kissat_solve_bytes_body⟩"
     , ""
@@ -1361,13 +1361,13 @@ def renderInlineShardBlock (cfg : NvSuiteCfg) (runPfx : String) (tblD : Nat)
       , "  simp only [List.mem_cons, List.not_mem_nil, or_false] at he"
       , s!"  rcases he with {pats}" ] ++ tactics
   let lines : List String :=
-    [ s!"private def {sfx}Args : List Nat := {renderNatList sp.args}"
-    , s!"private def {sfx}Rets : List Nat := {renderNatList sp.rets}"
-    , s!"private def {sfx}In : WSlab :="
+    [ s!"private noncomputable def {sfx}Args : List Nat := {renderNatList sp.args}"
+    , s!"private noncomputable def {sfx}Rets : List Nat := {renderNatList sp.rets}"
+    , s!"private noncomputable def {sfx}In : WSlab :="
     , inExpr
-    , s!"private def {sfx}Out : WSlab :="
+    , s!"private noncomputable def {sfx}Out : WSlab :="
     , outExpr
-    , s!"private def {sfx}Memo : UCallMemo :="
+    , s!"private noncomputable def {sfx}Memo : UCallMemo :="
     , s!"  \{ fnId := {sp.fnId}, args := {sfx}Args, memIn := {sfx}In,"
     , s!"    rets := {sfx}Rets, memOut := {sfx}Out }"
     , s!"private theorem {sfx}_eval :"
@@ -1428,7 +1428,7 @@ def renderCompactMultiRunCert (cfg : NvSuiteCfg) (extraImports : List String)
           , s!"  let fn := {fnRef}"
           , s!"  (compileU {cfg.sigsName} [] (pushTypes fn.as []) fn.body).getD .hlt" ]
         | none =>
-          [ s!"private def uf_{loc.fnId} : UFlat :="
+          [ s!"private noncomputable def uf_{loc.fnId} : UFlat :="
           , wrapExpr "  " 99 (renderUFlat uf) ]
       some <| String.intercalate "\n"
         (defLines ++
@@ -1439,7 +1439,7 @@ def renderCompactMultiRunCert (cfg : NvSuiteCfg) (extraImports : List String)
     | _, _ => none
   let utblBody := wrapExpr "  " 99 (renderUTblRef "uf_" sub.tblD 0 sub.utbl)
   let okBody := wrapExpr "  " 99 (renderUTblOkAtProof "ok_" sub.tblD 0 sub.utbl)
-  let utblKw := if cfg.flatFnPrefix?.isSome then "private noncomputable def" else "private def"
+  let utblKw := "private noncomputable def"
   let mut runSections : List String := []
   for (rs, plans) in runs do
     match plans.getLast? with
@@ -1472,7 +1472,7 @@ def renderCompactMultiRunCert (cfg : NvSuiteCfg) (extraImports : List String)
           , s!"      some ({roBytesExpr}) := by"
           , "  t_kernel_rfl" ]
       let pubBlock := String.intercalate "\n"
-        ([ s!"public def {rs.runName}OutSlab : WSlab := {lastSfx}Out"
+        ([ s!"public noncomputable def {rs.runName}OutSlab : WSlab := {lastSfx}Out"
          , ""
          , s!"public theorem {rs.runName}_run :"
          , s!"    USlabRun {cfg.modExpr} \"{lastSp.fnName}\" {asStr} {rsStr}"
@@ -1509,7 +1509,7 @@ def renderCompactMultiRunCert (cfg : NvSuiteCfg) (extraImports : List String)
     , "open LeanQbe.T"
     , "open LeanQbe.T.NvKit" ] ++ openLines ++
     [ ""
-    , s!"private def {cfg.sigsName} : List SigEntry :="
+    , s!"private noncomputable def {cfg.sigsName} : List SigEntry :="
     , sigBody
     , "" ] ++ pfxLines ++
     [ ""

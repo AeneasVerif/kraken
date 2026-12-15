@@ -25,12 +25,12 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard9Args : List Nat :=
+@[expose] noncomputable def shard9Args : List Nat :=
   [6584, 100]
 
-@[expose] def shard9Rets : List Nat := [8657]
+@[expose] noncomputable def shard9Rets : List Nat := [8657]
 
-@[expose] def shard9In : WSlab :=
+@[expose] noncomputable def shard9In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -132,10 +132,10 @@ public section
   .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } :
   WSlab)
 
-@[expose] def shard9Out : WSlab :=
+@[expose] noncomputable def shard9Out : WSlab :=
 shard9In
 
-@[expose] def shard9Memo : UCallMemo :=
+@[expose] noncomputable def shard9Memo : UCallMemo :=
   { fnId := 28, args := shard9Args, memIn := shard9In,
     rets := shard9Rets, memOut := shard9Out }
 
@@ -152,12 +152,12 @@ theorem shard9_run :
   USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 28)
     (by t_kernel_rfl) (by t_kernel_rfl) shard9_eval
 
-@[expose] def shard10Args : List Nat :=
+@[expose] noncomputable def shard10Args : List Nat :=
   [6584]
 
-@[expose] def shard10Rets : List Nat := [1]
+@[expose] noncomputable def shard10Rets : List Nat := [1]
 
-@[expose] def shard10In : WSlab :=
+@[expose] noncomputable def shard10In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -263,7 +263,7 @@ theorem shard9_run :
   3616721592175833866) (.leaf 734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero
   .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard10Out : WSlab :=
+@[expose] noncomputable def shard10Out : WSlab :=
   (shard10In.patchWords [(318, 50), (369, 13), (438, 0), (581, 34359738404), (582, 34359738379),
   (583, 4294967298), (584, 4294967297), (589, 25769803781), (590, 25769803804), (595, 21474836524),
   (596, 4294967300), (615, 17179869189), (616, 73014444048), (914, 9223372109869219840), (915,
@@ -273,7 +273,7 @@ theorem shard9_run :
   51539607562), (933, 77309411339), (934, 154618822672), (935, 180388626442), (936, 15032385540),
   (937, 8589934616), (938, 18446744069414584356)])
 
-@[expose] def shard10Memo : UCallMemo :=
+@[expose] noncomputable def shard10Memo : UCallMemo :=
   { fnId := 252, args := shard10Args, memIn := shard10In,
     rets := shard10Rets, memOut := shard10Out }
 

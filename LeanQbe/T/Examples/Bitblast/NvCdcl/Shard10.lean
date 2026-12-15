@@ -24,12 +24,12 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard18Args : List Nat :=
+@[expose] noncomputable def shard18Args : List Nat :=
   [6584]
 
-@[expose] def shard18Rets : List Nat := [1]
+@[expose] noncomputable def shard18Rets : List Nat := [1]
 
-@[expose] def shard18In : WSlab :=
+@[expose] noncomputable def shard18In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -138,7 +138,7 @@ public section
   .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } :
   WSlab)
 
-@[expose] def shard18Out : WSlab :=
+@[expose] noncomputable def shard18Out : WSlab :=
   (shard18In.patchWords [(25, 2), (27, 4536524183238306033), (29, 4607182328728024861), (329, 3),
   (330, 2), (331, 1), (335, 2), (353, 1), (354, 2), (355, 1), (369, 57), (374, 3), (389, 1), (390,
   6), (391, 9), (402, 4584391475231203080), (403, 4606909473368055560), (404, 4532020583610935537),
@@ -151,7 +151,7 @@ public section
   34359738373), (629, 47244640264), (639, 8589934603), (931, 18446744071562067985), (948,
   9223372086246899717)])
 
-@[expose] def shard18Memo : UCallMemo :=
+@[expose] noncomputable def shard18Memo : UCallMemo :=
   { fnId := 189, args := shard18Args, memIn := shard18In,
     rets := shard18Rets, memOut := shard18Out }
 

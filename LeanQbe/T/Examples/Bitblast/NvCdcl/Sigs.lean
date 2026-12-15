@@ -29,11 +29,11 @@ open LeanQbe.T.Examples.Kissat.NvCdcl
 open LeanQbe.T.Examples.Bitblast
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
-@[expose] public def kbRawMod : Module :=
+@[expose] public noncomputable def kbRawMod : Module :=
   { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }
 
 /-- Literal `64`-entry signature table matching `Bitblast.Src.Full.bitblastModule.fns` 1-to-1. -/
-@[expose] public def bitblastSigs : List SigEntry :=
+@[expose] public noncomputable def bitblastSigs : List SigEntry :=
   [("bv_read_u32", [i64, i64], [i32]), ("bv_count_atoms", [i64, i32], [i64]), ("bv_validate_node",
   [i64, i64, i32, i32, i32], [.bool]), ("bv_validate", [i64, i64], [.bool]), ("bv_hash_pair", [i32,
   i32], [i32]), ("bv_aig_init", [i64, i64, i32, i64, i32, i32], []), ("bv_mk_and", [i64, i32, i32],
@@ -68,7 +68,7 @@ open LeanQbe.T.Examples.Bitblast.Src.Full
   ("bv_solve_bytes", [i64, i64, i64, i64, i64], [i64])]
 
 /-- Combined `482`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
-@[expose] public def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
+@[expose] public noncomputable def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
 
 private abbrev bpfx_0 := Src.Validate.fns
 private abbrev bpfx_1 := bpfx_0 ++ Src.Aig.fns
@@ -124,7 +124,7 @@ public theorem bb_names_disj_kissat :
   fn_names_disj_of_all (by t_kernel_rfl)
 
 /-- Canonical `Fn` entry for `"bv_solve_bytes"` in `Bitblast.Src.Full.bitblastModule`. -/
-@[expose] public def bvCdclSolveBytesFn : Fn :=
+@[expose] public noncomputable def bvCdclSolveBytesFn : Fn :=
   ⟨"bv_solve_bytes", [i64, i64, i64, i64, i64], [i64], Src.Driver.bv_solve_bytes_body⟩
 
 public theorem bvCdclSolveBytesFn_mem_bb : bvCdclSolveBytesFn ∈ bitblastModule.fns :=

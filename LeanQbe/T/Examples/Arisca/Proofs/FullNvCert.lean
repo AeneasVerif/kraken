@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Proofs.Full
 open LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
-private def ariscaNvSigs : List SigEntry :=
+private noncomputable def ariscaNvSigs : List SigEntry :=
   [("ar_rd32", [i64], [i32]), ("ar_next_word", [i64], [.bool, i32]), ("ar_aalloc", [i64, i64],
   [i64]), ("u64_mul128", [i64, i64], [i64, i64]), ("ar_cmul", [i64, i64, i64, i64, i64], [i64,
   i64]), ("ar_cadd", [i64, i64, i64, i64, i64], [i64, i64]), ("ar_csub", [i64, i64, i64, i64, i64],
@@ -344,11 +344,11 @@ private theorem ariscaNvUTbl_compiles : UTblCompiles ariscaModule 2 ariscaNvSigs
 
 /-! ## Run `nvReject` (`1` shard(s)) -/
 
-private def nvReject_s1Args : List Nat := [4096, 18, 4114, 4, 4118, 4096]
-private def nvReject_s1Rets : List Nat := [0]
-private def nvReject_s1In : WSlab :=
+private noncomputable def nvReject_s1Args : List Nat := [4096, 18, 4114, 4, 4118, 4096]
+private noncomputable def nvReject_s1Rets : List Nat := [0]
+private noncomputable def nvReject_s1In : WSlab :=
   nvRejectInitSlab
-private def nvReject_s1Out : WSlab :=
+private noncomputable def nvReject_s1Out : WSlab :=
   ({ base := 4096, depth := 4, len := 4118, tree := (.node (.node (.node (.node (.leaf
   2319952162008295777) (.leaf 735786795231420464) (.leaf 2) (.leaf 4120) (.leaf 4094) (.leaf 812)
   .zero .zero) (.node (.leaf 4896) .zero (.leaf 4928) (.leaf 4114) (.leaf 1) (.leaf 1) .zero .zero)
@@ -357,7 +357,7 @@ private def nvReject_s1Out : WSlab :=
   .zero .zero (.leaf 17179869188)) (.node (.leaf 6) .zero .zero .zero .zero .zero .zero .zero)
   .zero .zero) .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) } :
   WSlab)
-private def nvReject_s1Memo : UCallMemo :=
+private noncomputable def nvReject_s1Memo : UCallMemo :=
   { fnId := 44, args := nvReject_s1Args, memIn := nvReject_s1In,
     rets := nvReject_s1Rets, memOut := nvReject_s1Out }
 private theorem nvReject_s1_eval :
@@ -371,7 +371,7 @@ private theorem nvReject_s1_run :
   USlabRun.of_interpUMemo_nil ariscaNvUTbl_compiles (fnId := 44)
     rfl rfl nvReject_s1_eval
 
-public def nvRejectOutSlab : WSlab := nvReject_s1Out
+public noncomputable def nvRejectOutSlab : WSlab := nvReject_s1Out
 
 public theorem nvReject_run :
     USlabRun ariscaModule "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
@@ -391,9 +391,9 @@ public theorem nvReject_out_ro :
 
 /-! ## Run `nvMul2` (`7` shard(s)) -/
 
-private def nvMul2_s1Args : List Nat := [65832]
-private def nvMul2_s1Rets : List Nat := [1]
-private def nvMul2_s1In : WSlab :=
+private noncomputable def nvMul2_s1Args : List Nat := [65832]
+private noncomputable def nvMul2_s1Rets : List Nat := [1]
+private noncomputable def nvMul2_s1In : WSlab :=
   ({ base := 65536, depth := 4, len := 16296, tree := (.node (.node (.node (.node (.leaf
   3756059474828683617) (.leaf 734140753644630048) (.leaf 4049310225663668273) (.leaf
   433475879531983370) (.leaf 145524779230167560) (.leaf 144398892174541313) (.leaf 5122576961)
@@ -427,12 +427,12 @@ private def nvMul2_s1In : WSlab :=
   18446744073709551615) (.leaf 18446744073709551615) .zero) (.node .zero (.leaf 4294967296) (.leaf
   12884901890) (.leaf 77309411336) (.leaf 85899345942) .zero .zero .zero) .zero) .zero .zero .zero
   .zero .zero) .zero .zero .zero .zero .zero .zero .zero) } : WSlab)
-private def nvMul2_s1Out : WSlab :=
+private noncomputable def nvMul2_s1Out : WSlab :=
   (nvMul2_s1In.patchWords [(47, 34), (63, 10), (64, 12), (69, 10), (70, 12), (72, 8), (78, 3),
   (119, 4294967302), (124, 17179869184), (126, 2), (128, 4294967296), (129, 3), (132, 4), (133, 8),
   (165, 18446744069414584321), (181, 4294967301), (182, 3), (261, 1), (341, 5), (373, 8), (438, 1),
   (455, 1), (536, 1), (565, 2), (566, 4), (608, 1), (649, 1), (683, 2), (684, 4)])
-private def nvMul2_s1Memo : UCallMemo :=
+private noncomputable def nvMul2_s1Memo : UCallMemo :=
   { fnId := 39, args := nvMul2_s1Args, memIn := nvMul2_s1In,
     rets := nvMul2_s1Rets, memOut := nvMul2_s1Out }
 private theorem nvMul2_s1_eval :
@@ -446,9 +446,9 @@ private theorem nvMul2_s1_run :
   USlabRun.of_interpUMemo_nil ariscaNvUTbl_compiles (fnId := 39)
     rfl rfl nvMul2_s1_eval
 
-private def nvMul2_s2Args : List Nat := [65832]
-private def nvMul2_s2Rets : List Nat := [1]
-private def nvMul2_s2In : WSlab :=
+private noncomputable def nvMul2_s2Args : List Nat := [65832]
+private noncomputable def nvMul2_s2Rets : List Nat := [1]
+private noncomputable def nvMul2_s2In : WSlab :=
   ({ base := 65536, depth := 4, len := 16296, tree := (.node (.node (.node (.node (.leaf
   3756059474828683617) (.leaf 734140753644630048) (.leaf 4049310225663668273) (.leaf
   433475879531983370) (.leaf 145524779230167560) (.leaf 144398892174541313) (.leaf 5122576961)
@@ -497,7 +497,7 @@ private def nvMul2_s2In : WSlab :=
   8589934596) (.leaf 25769803776) (.leaf 8589934594) (.leaf 8589934596)) (.node (.leaf 25769803778)
   .zero .zero .zero .zero .zero .zero .zero) .zero) .zero .zero .zero .zero .zero) .zero .zero
   .zero .zero .zero .zero) } : WSlab)
-private def nvMul2_s2Out : WSlab :=
+private noncomputable def nvMul2_s2Out : WSlab :=
   (nvMul2_s2In.patchWords [(47, 51), (73, 6), (78, 21), (119, 34359738374), (124, 34359738368),
   (125, 21474836489), (126, 6), (128, 25769803776), (129, 7), (131, 42949672960), (132, 12), (133,
   16), (161, 21474836484), (167, 12884901889), (173, 34359738377), (181, 38654705675), (182,
@@ -506,7 +506,7 @@ private def nvMul2_s2Out : WSlab :=
   4294967296), (568, 12), (570, 68719476737), (605, 68719476737), (609, 1), (610, 14), (642,
   64424509452), (643, 81604378641), (653, 1), (654, 1), (655, 1), (656, 14), (689, 42949672962),
   (690, 4294967308), (691, 4294967306), (692, 4294967308), (693, 16)])
-private def nvMul2_s2Memo : UCallMemo :=
+private noncomputable def nvMul2_s2Memo : UCallMemo :=
   { fnId := 39, args := nvMul2_s2Args, memIn := nvMul2_s2In,
     rets := nvMul2_s2Rets, memOut := nvMul2_s2Out }
 private theorem nvMul2_s2_eval :
@@ -520,11 +520,11 @@ private theorem nvMul2_s2_run :
   USlabRun.of_interpUMemo_nil ariscaNvUTbl_compiles (fnId := 39)
     rfl rfl nvMul2_s2_eval
 
-private def nvMul2_s3Args : List Nat := [65832]
-private def nvMul2_s3Rets : List Nat := [1]
-private def nvMul2_s3In : WSlab :=
+private noncomputable def nvMul2_s3Args : List Nat := [65832]
+private noncomputable def nvMul2_s3Rets : List Nat := [1]
+private noncomputable def nvMul2_s3In : WSlab :=
   nvMul2_s2Out
-private def nvMul2_s3Out : WSlab :=
+private noncomputable def nvMul2_s3Out : WSlab :=
   (nvMul2_s3In.patchWords [(47, 56), (78, 30), (119, 51539607558), (124, 42949672960), (125,
   30064771083), (126, 8), (128, 34359738368), (129, 9), (131, 60129542144), (132, 16), (133, 20),
   (162, 38654705672), (168, 12884901889), (174, 42949672971), (181, 51539607566), (182,
@@ -532,7 +532,7 @@ private def nvMul2_s3Out : WSlab :=
   (570, 85899345921), (605, 85899345921), (644, 103079215125), (645, 120259084314), (657, 1), (658,
   1), (659, 1), (660, 14), (693, 8589934608), (694, 68719476750), (695, 60129542145), (696,
   68719476737), (697, 85899345921)])
-private def nvMul2_s3Memo : UCallMemo :=
+private noncomputable def nvMul2_s3Memo : UCallMemo :=
   { fnId := 39, args := nvMul2_s3Args, memIn := nvMul2_s3In,
     rets := nvMul2_s3Rets, memOut := nvMul2_s3Out }
 private theorem nvMul2_s3_eval :
@@ -546,11 +546,11 @@ private theorem nvMul2_s3_run :
   USlabRun.of_interpUMemo_nil ariscaNvUTbl_compiles (fnId := 39)
     rfl rfl nvMul2_s3_eval
 
-private def nvMul2_s4Args : List Nat := [65832]
-private def nvMul2_s4Rets : List Nat := [1]
-private def nvMul2_s4In : WSlab :=
+private noncomputable def nvMul2_s4Args : List Nat := [65832]
+private noncomputable def nvMul2_s4Rets : List Nat := [1]
+private noncomputable def nvMul2_s4In : WSlab :=
   nvMul2_s3Out
-private def nvMul2_s4Out : WSlab :=
+private noncomputable def nvMul2_s4Out : WSlab :=
   (nvMul2_s4In.patchWords [(90, 20), (120, 4294967313), (121, 73014444040), (122, 34359738368),
   (845, 8589934592), (846, 17179869190), (847, 47244640264), (848, 73014444046), (854,
   1152921504606846976), (855, 128), (856, 8388608), (857, 274877906944), (858, 1073741825), (859,
@@ -563,7 +563,7 @@ private def nvMul2_s4Out : WSlab :=
   (1125, 35184372121600), (1135, 1), (1136, 2), (1137, 4), (1138, 8), (1139, 15), (1140, 14),
   (1141, 14), (1142, 12), (1169, 4294967296), (1170, 8589934595), (1171, 21474836484), (1172,
   30064771078)])
-private def nvMul2_s4Memo : UCallMemo :=
+private noncomputable def nvMul2_s4Memo : UCallMemo :=
   { fnId := 27, args := nvMul2_s4Args, memIn := nvMul2_s4In,
     rets := nvMul2_s4Rets, memOut := nvMul2_s4Out }
 private theorem nvMul2_s4_eval :
@@ -577,9 +577,9 @@ private theorem nvMul2_s4_run :
   USlabRun.of_interpUMemo_nil ariscaNvUTbl_compiles (fnId := 27)
     rfl rfl nvMul2_s4_eval
 
-private def nvMul2_s5Args : List Nat := [65832, 65584, 248]
-private def nvMul2_s5Rets : List Nat := [1]
-private def nvMul2_s5In : WSlab :=
+private noncomputable def nvMul2_s5Args : List Nat := [65832, 65584, 248]
+private noncomputable def nvMul2_s5Rets : List Nat := [1]
+private noncomputable def nvMul2_s5In : WSlab :=
   ({ base := 65536, depth := 4, len := 16296, tree := (.node (.node (.node (.node (.leaf
   3756059474828683617) (.leaf 734140753644630048) (.leaf 4049310225663668273) (.leaf
   433475879531983370) (.leaf 145524779230167560) (.leaf 144398892174541313) (.leaf 5122576961)
@@ -597,7 +597,7 @@ private def nvMul2_s5In : WSlab :=
   (.node (.leaf 64424509453) (.leaf 90194313235) (.leaf 77309411344) (.leaf 81604378641) (.leaf
   115964117017) (.leaf 94489280522) (.leaf 103079215132) .zero) .zero .zero .zero .zero .zero)
   .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) } : WSlab)
-private def nvMul2_s5Out : WSlab :=
+private noncomputable def nvMul2_s5Out : WSlab :=
   ({ base := 65536, depth := 4, len := 16296, tree := (.node (.node (.node (.node (.leaf
   3756059474828683617) (.leaf 734140753644630048) (.leaf 4049310225663668273) (.leaf
   433475879531983370) (.leaf 145524779230167560) (.leaf 144398892174541313) (.leaf 5122576961)
@@ -678,7 +678,7 @@ private def nvMul2_s5Out : WSlab :=
   4294967296) (.leaf 8589934594) (.leaf 21474836484) (.leaf 30064771078) .zero .zero .zero) .zero
   .zero .zero (.node .zero .zero .zero .zero .zero (.leaf 18) .zero .zero) .zero) .zero .zero .zero
   .zero .zero) .zero .zero .zero .zero .zero) } : WSlab)
-private def nvMul2_s5Memo : UCallMemo :=
+private noncomputable def nvMul2_s5Memo : UCallMemo :=
   { fnId := 42, args := nvMul2_s5Args, memIn := nvMul2_s5In,
     rets := nvMul2_s5Rets, memOut := nvMul2_s5Out }
 private theorem nvMul2_s5_eval :
@@ -701,9 +701,9 @@ by
   · cases hsig; exact nvMul2_s3_run
   · cases hsig; exact nvMul2_s4_run
 
-private def nvMul2_s6Args : List Nat := [65832, 65536, 48, 65584, 248]
-private def nvMul2_s6Rets : List Nat := [1]
-private def nvMul2_s6In : WSlab :=
+private noncomputable def nvMul2_s6Args : List Nat := [65832, 65536, 48, 65584, 248]
+private noncomputable def nvMul2_s6Rets : List Nat := [1]
+private noncomputable def nvMul2_s6In : WSlab :=
   ({ base := 65536, depth := 4, len := 16296, tree := (.node (.node (.node (.node (.leaf
   3756059474828683617) (.leaf 734140753644630048) (.leaf 4049310225663668273) (.leaf
   433475879531983370) (.leaf 145524779230167560) (.leaf 144398892174541313) (.leaf 5122576961)
@@ -716,9 +716,9 @@ private def nvMul2_s6In : WSlab :=
   68719476750) (.leaf 77309411350) (.leaf 51539607566) (.leaf 34359738378) (.leaf 65832) (.leaf
   16000) (.leaf 776)) .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero
   .zero .zero .zero .zero .zero) } : WSlab)
-private def nvMul2_s6Out : WSlab :=
+private noncomputable def nvMul2_s6Out : WSlab :=
   nvMul2_s5Out
-private def nvMul2_s6Memo : UCallMemo :=
+private noncomputable def nvMul2_s6Memo : UCallMemo :=
   { fnId := 43, args := nvMul2_s6Args, memIn := nvMul2_s6In,
     rets := nvMul2_s6Rets, memOut := nvMul2_s6Out }
 private theorem nvMul2_s6_eval :
@@ -732,13 +732,13 @@ private theorem nvMul2_s6_run :
   USlabRun.of_interpUMemo_singleton ariscaNvUTbl_compiles (e := nvMul2_s5Memo)
     rfl nvMul2_s5_run (fnId := 43) rfl rfl nvMul2_s6_eval
 
-private def nvMul2_s7Args : List Nat := [65536, 48, 65584, 248, 65832, 16000]
-private def nvMul2_s7Rets : List Nat := [20]
-private def nvMul2_s7In : WSlab :=
+private noncomputable def nvMul2_s7Args : List Nat := [65536, 48, 65584, 248, 65832, 16000]
+private noncomputable def nvMul2_s7Rets : List Nat := [20]
+private noncomputable def nvMul2_s7In : WSlab :=
   nvMul2InitSlab
-private def nvMul2_s7Out : WSlab :=
+private noncomputable def nvMul2_s7Out : WSlab :=
   nvMul2_s5Out
-private def nvMul2_s7Memo : UCallMemo :=
+private noncomputable def nvMul2_s7Memo : UCallMemo :=
   { fnId := 44, args := nvMul2_s7Args, memIn := nvMul2_s7In,
     rets := nvMul2_s7Rets, memOut := nvMul2_s7Out }
 private theorem nvMul2_s7_eval :
@@ -752,7 +752,7 @@ private theorem nvMul2_s7_run :
   USlabRun.of_interpUMemo_singleton ariscaNvUTbl_compiles (e := nvMul2_s6Memo)
     rfl nvMul2_s6_run (fnId := 44) rfl rfl nvMul2_s7_eval
 
-public def nvMul2OutSlab : WSlab := nvMul2_s7Out
+public noncomputable def nvMul2OutSlab : WSlab := nvMul2_s7Out
 
 public theorem nvMul2_run :
     USlabRun ariscaModule "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]

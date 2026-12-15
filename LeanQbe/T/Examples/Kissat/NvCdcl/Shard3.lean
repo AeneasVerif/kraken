@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard2
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 3: `kissat_lucky` (`11435` IR steps)
+# `3v8c` CDCL Checkpointed Shard 3: `kissat_lucky` (`11881` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `177`, deps `[2]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -25,15 +25,15 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 
 public section
 
-@[expose] def shard3Args : List Nat :=
+@[expose] noncomputable def shard3Args : List Nat :=
   [6488]
 
-@[expose] def shard3Rets : List Nat := [0]
+@[expose] noncomputable def shard3Rets : List Nat := [0]
 
-@[expose] def shard3In : WSlab :=
+@[expose] noncomputable def shard3In : WSlab :=
 shard1Out
 
-@[expose] def shard3Out : WSlab :=
+@[expose] noncomputable def shard3Out : WSlab :=
   (shard3In.patchWords [(40, 88), (306, 93), (320, 1000), (321, 30), (357, 60), (365, 2), (457,
   12884901892), (459, 4294967298), (478, 1), (479, 21474836479), (480, 18446744069414584323), (481,
   34359738437), (482, 34359738445), (483, 17179869193), (484, 17179869209), (485, 34359738453),
@@ -55,7 +55,7 @@ shard1Out
   42), (725, 4294967308), (726, 36), (727, 4294967296), (728, 24), (745, 4), (746, 17179869184),
   (747, 103079215105), (748, 8589934593), (749, 4294967326), (750, 180388626435)])
 
-@[expose] def shard3Memo : UCallMemo :=
+@[expose] noncomputable def shard3Memo : UCallMemo :=
   { fnId := 206, args := shard3Args, memIn := shard3In,
     rets := shard3Rets, memOut := shard3Out }
 
@@ -65,7 +65,7 @@ private theorem shard3_eval :
       some (shard3Rets, shard3Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_lucky` (shard 3, `11435` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_lucky` (shard 3, `11881` IR steps). -/
 theorem shard3_run :
     USlabRun kissatModule "kissat_lucky" [i64] [i64]
       shard3Args shard3In shard3Rets shard3Out :=

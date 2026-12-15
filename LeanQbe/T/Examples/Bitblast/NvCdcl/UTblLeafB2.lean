@@ -24,7 +24,7 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
 /-- `UFlat` for `bv_slice_ok` (id 441, `Src.OpsCore[0]`). -/
-@[expose] public def uf_441 : UFlat :=
+@[expose] public noncomputable def uf_441 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 112) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.add .w64)
   (.var 5) (.imm 116) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.cmp .ugt .w64) (.var 3) (.var
   0) (.jnz (.var 0) (.ret [(.imm 0)]) (.group [(.group [(.ret [(.var 0)])] (.let1 .id (.var 8)
@@ -40,7 +40,7 @@ public theorem ok_441 : UTblOkAt kbRawMod kbSigs 0 441 (.leaf uf_441) :=
     mem_of_OpsCore rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_blast_bin_bitwise` (id 445, `Src.OpsCore[4]`). -/
-@[expose] public def uf_445 : UFlat :=
+@[expose] public noncomputable def uf_445 : UFlat :=
   (.group [(.group [(.let2 (.add .w64) (.var 4) (.imm 120) (.store 4 (.imm 1) (.var 0) (.ret [(.imm
   4294967295)])))] (.let2 (.add .w64) (.var 4) (.imm 120) (.load 4 (.var 0) (.let2 (.cmp .ne .w32)
   (.var 0) (.imm 0) (.jnz (.var 0) (.jump 0 []) (.call 441 [(.var 7), (.var 6), (.var 4)] (.jnz
@@ -69,7 +69,7 @@ public theorem ok_445 : UTblOkAt kbRawMod kbSigs 0 445 (.leaf uf_445) :=
     mem_of_OpsCore rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_blast_xor` (id 448, `Src.OpsCore[7]`). -/
-@[expose] public def uf_448 : UFlat :=
+@[expose] public noncomputable def uf_448 : UFlat :=
   (.call 445 [(.var 3), (.var 2), (.var 1), (.var 0), (.imm 5)] (.ret [(.var 0)]))
 
 public theorem ok_448 : UTblOkAt kbRawMod kbSigs 0 448 (.leaf uf_448) :=
@@ -77,7 +77,7 @@ public theorem ok_448 : UTblOkAt kbRawMod kbSigs 0 448 (.leaf uf_448) :=
     mem_of_OpsCore rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_blast_eq` (id 451, `Src.OpsCore[10]`). -/
-@[expose] public def uf_451 : UFlat :=
+@[expose] public noncomputable def uf_451 : UFlat :=
   (.group [(.let2 (.add .w64) (.var 3) (.imm 120) (.store 4 (.imm 1) (.var 0) (.ret [(.imm 0)])))]
   (.let2 (.add .w64) (.var 3) (.imm 120) (.load 4 (.var 0) (.let2 (.cmp .ne .w32) (.var 0) (.imm 0)
   (.jnz (.var 0) (.jump 0 []) (.call 441 [(.var 6), (.var 5), (.var 3)] (.jnz (.var 0) (.call 441
@@ -98,7 +98,7 @@ public theorem ok_451 : UTblOkAt kbRawMod kbSigs 0 451 (.leaf uf_451) :=
     mem_of_OpsCore rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_copy_lits` (id 454, `Src.OpsShiftMul[0]`). -/
-@[expose] public def uf_454 : UFlat :=
+@[expose] public noncomputable def uf_454 : UFlat :=
   (.let2 (.add .w64) (.var 3) (.imm 56) (.load 8 (.var 0) (.group [(.let2 (.cmp .ult .w32) (.var 0)
   (.var 3) (.jnz (.var 0) (.let2 (.add .w32) (.var 6) (.var 1) (.let1 .id (.var 0) (.let2 (.mul
   .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 5) (.var 0) (.let2 (.add .w32) (.var 9) (.var 5)
@@ -111,7 +111,7 @@ public theorem ok_454 : UTblOkAt kbRawMod kbSigs 0 454 (.leaf uf_454) :=
     mem_of_OpsShiftMul rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_blast_shift_var` (id 460, `Src.OpsShiftMul[6]`). -/
-@[expose] public def uf_460 : UFlat :=
+@[expose] public noncomputable def uf_460 : UFlat :=
   (.group [(.group [(.let2 (.add .w64) (.var 5) (.imm 120) (.store 4 (.imm 1) (.var 0) (.ret [(.imm
   4294967295)])))] (.let2 (.add .w64) (.var 5) (.imm 120) (.load 4 (.var 0) (.let2 (.cmp .ne .w32)
   (.var 0) (.imm 0) (.jnz (.var 0) (.jump 0 []) (.call 441 [(.var 8), (.var 7), (.var 6)] (.jnz
@@ -184,7 +184,7 @@ public theorem ok_460 : UTblOkAt kbRawMod kbSigs 0 460 (.leaf uf_460) :=
     mem_of_OpsShiftMul rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_blast_shl` (id 461, `Src.OpsShiftMul[7]`). -/
-@[expose] public def uf_461 : UFlat :=
+@[expose] public noncomputable def uf_461 : UFlat :=
   (.call 460 [(.var 4), (.var 3), (.var 2), (.var 1), (.var 0), (.imm 19)] (.ret [(.var 0)]))
 
 public theorem ok_461 : UTblOkAt kbRawMod kbSigs 0 461 (.leaf uf_461) :=
@@ -192,7 +192,7 @@ public theorem ok_461 : UTblOkAt kbRawMod kbSigs 0 461 (.leaf uf_461) :=
     mem_of_OpsShiftMul rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_eval_ops_core` (id 475, `Src.Driver[0]`). -/
-@[expose] public def uf_475 : UFlat :=
+@[expose] public noncomputable def uf_475 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 80) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1 (.sext .w32
   .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.imm 8) (.var 0) (.let2
   (.add .w64) (.var 7) (.imm 88) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.add .w64) (.var 3)
@@ -312,7 +312,7 @@ public theorem ok_475 : UTblOkAt kbRawMod kbSigs 0 475 (.leaf uf_475) :=
     mem_of_Driver rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_eval_ops_shift_mul` (id 476, `Src.Driver[1]`). -/
-@[expose] public def uf_476 : UFlat :=
+@[expose] public noncomputable def uf_476 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 80) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1 (.sext .w32
   .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.imm 8) (.var 0) (.let2
   (.add .w64) (.var 7) (.imm 88) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.add .w64) (.var 3)
@@ -398,7 +398,7 @@ public theorem ok_476 : UTblOkAt kbRawMod kbSigs 0 476 (.leaf uf_476) :=
     mem_of_Driver rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_eval_node` (id 478, `Src.Driver[3]`). -/
-@[expose] public def uf_478 : UFlat :=
+@[expose] public noncomputable def uf_478 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 80) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1 (.sext .w32
   .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.imm 8) (.var 0) (.let2
   (.add .w64) (.var 7) (.imm 88) (.load 4 (.var 0) (.let1 .id (.var 0) (.let2 (.add .w64) (.var 3)
@@ -464,7 +464,7 @@ public theorem ok_478 : UTblOkAt kbRawMod kbSigs 0 478 (.leaf uf_478) :=
     mem_of_Driver rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_eval_program` (id 479, `Src.Driver[4]`). -/
-@[expose] public def uf_479 : UFlat :=
+@[expose] public noncomputable def uf_479 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 84) (.load 4 (.var 0) (.group [(.let2 (.cmp .ult .w32) (.var 0)
   (.var 1) (.jnz (.var 0) (.call 478 [(.var 4), (.var 1)] (.jnz (.var 0) (.let2 (.add .w32) (.var
   2) (.imm 1) (.jump 0 [(.var 0)])) (.ret [(.imm 0)]))) (.ret [(.imm 1)])))] (.jump 0 [(.imm
@@ -475,7 +475,7 @@ public theorem ok_479 : UTblOkAt kbRawMod kbSigs 0 479 (.leaf uf_479) :=
     mem_of_Driver rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_init_workspace` (id 480, `Src.Driver[5]`). -/
-@[expose] public def uf_480 : UFlat :=
+@[expose] public noncomputable def uf_480 : UFlat :=
   (.let2 (.cmp .ult .w64) (.var 1) (.imm 128) (.jnz (.var 0) (.ret [(.imm 0)]) (.call 418 [(.var
   1), (.imm 2)] (.call 418 [(.var 2), (.imm 3)] (.call 418 [(.var 3), (.imm 4)] (.call 418 [(.var
   4), (.imm 5)] (.call 419 [(.var 5), (.var 3)] (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz
@@ -530,7 +530,7 @@ public theorem ok_480 : UTblOkAt kbRawMod kbSigs 0 480 (.leaf uf_480) :=
     mem_of_Driver rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_solve_bytes` (id 481, `Src.Driver[6]`). -/
-@[expose] public def uf_481 : UFlat :=
+@[expose] public noncomputable def uf_481 : UFlat :=
   (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .eq .w64)
   (.var 5) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .eq .w64) (.var 4) (.imm 0) (.jnz
   (.var 0) (.ret [(.imm 0)]) (.let2 (.sub .w64) (.imm 18446744073709551615) (.var 5) (.let2 (.cmp

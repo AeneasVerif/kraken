@@ -25,12 +25,12 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard11Args : List Nat :=
+@[expose] noncomputable def shard11Args : List Nat :=
   [6584]
 
-@[expose] def shard11Rets : List Nat := [1]
+@[expose] noncomputable def shard11Rets : List Nat := [1]
 
-@[expose] def shard11In : WSlab :=
+@[expose] noncomputable def shard11In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -136,7 +136,7 @@ public section
   .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } :
   WSlab)
 
-@[expose] def shard11Out : WSlab :=
+@[expose] noncomputable def shard11Out : WSlab :=
   (shard11In.patchWords [(318, 115), (369, 62), (438, 1), (581, 34359738475), (582, 34359738463),
   (583, 21474836534), (584, 21474836545), (589, 34359738447), (590, 34359738455), (596,
   21474836484), (914, 18446744069414584320), (915, 18446744073709551615), (917, 12884901918), (918,
@@ -151,7 +151,7 @@ public section
   12884901888), (963, 12884901894), (964, 12884901912), (965, 18446744069414584350), (967,
   17179869183), (968, 12884901900), (969, 12884901906), (970, 12884901924), (971, 42)])
 
-@[expose] def shard11Memo : UCallMemo :=
+@[expose] noncomputable def shard11Memo : UCallMemo :=
   { fnId := 251, args := shard11Args, memIn := shard11In,
     rets := shard11Rets, memOut := shard11Out }
 
@@ -168,12 +168,12 @@ theorem shard11_run :
   USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 251)
     (by t_kernel_rfl) (by t_kernel_rfl) shard11_eval
 
-@[expose] def shard12Args : List Nat :=
+@[expose] noncomputable def shard12Args : List Nat :=
   [6584]
 
-@[expose] def shard12Rets : List Nat := [1]
+@[expose] noncomputable def shard12Rets : List Nat := [1]
 
-@[expose] def shard12In : WSlab :=
+@[expose] noncomputable def shard12In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -278,7 +278,7 @@ theorem shard11_run :
   3616721592175833866) (.leaf 734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero
   .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard12Out : WSlab :=
+@[expose] noncomputable def shard12Out : WSlab :=
   (shard12In.patchWords [(318, 50), (369, 13), (438, 0), (581, 34359738404), (582, 34359738379),
   (583, 4294967299), (584, 4294967300), (589, 25769803781), (590, 25769803804), (596, 4294967297),
   (615, 68719476753), (616, 21474836484), (914, 9223372058329612288), (915, 9223372109869219839),
@@ -294,7 +294,7 @@ theorem shard11_run :
   18446744073709551615), (967, 18446744073709551615), (968, 18446744073709551615), (969,
   18446744073709551615), (970, 18446744073709551615), (971, 4294967295)])
 
-@[expose] def shard12Memo : UCallMemo :=
+@[expose] noncomputable def shard12Memo : UCallMemo :=
   { fnId := 252, args := shard12Args, memIn := shard12In,
     rets := shard12Rets, memOut := shard12Out }
 

@@ -26,18 +26,18 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard21Args : List Nat :=
+@[expose] noncomputable def shard21Args : List Nat :=
   [12337, 135, 4280, 8057, 1024]
 
-@[expose] def shard21Rets : List Nat := [20]
+@[expose] noncomputable def shard21Rets : List Nat := [20]
 
-@[expose] def shard21In : WSlab :=
+@[expose] noncomputable def shard21In : WSlab :=
 shard20In
 
-@[expose] def shard21Out : WSlab :=
+@[expose] noncomputable def shard21Out : WSlab :=
 shard19Out
 
-@[expose] def shard21Memo : UCallMemo :=
+@[expose] noncomputable def shard21Memo : UCallMemo :=
   { fnId := 417, args := shard21Args, memIn := shard21In,
     rets := shard21Rets, memOut := shard21Out }
 
