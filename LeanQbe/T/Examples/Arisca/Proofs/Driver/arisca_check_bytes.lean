@@ -95,11 +95,16 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
   let workBase := workPtr + BitVec.ofNat 64 padNat
   let avail := workLen.toNat - padNat
   let padR := region workPtr padNat ⋆ R
+  have hsp_work : region workPtr workLen.toNat =
+      (region workPtr padNat ⋆ region workBase 776 ⋆ region (workBase + 776#64) (avail - 776)) := by
+    have h1 := region_merge_eq (a := workBase) (n1 := 776) (n2 := avail - 776) (n := avail)
+      (by omega) (by omega)
+    have h2 := region_merge_eq (a := workPtr) (n1 := padNat) (n2 := avail) (n := workLen.toNat)
+      (by omega) (by omega)
+    rw [← h2, ← h1]; fperm
   have hm_sp2 : (region workBase 776 ⋆ (region (workBase + 776#64) (avail - 776) ⋆
       bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)) m := by
-    have : workLen.toNat ≤ 2 ^ 64 := by omega
-    have : padNat + (776 + (avail - 776)) = workLen.toNat := by omega
-    dsimp only [workBase, padR]; framecalc using hm
+    rw [hsp_work] at hm; dsimp only [padR]; fperm hm
   obtain ⟨zs0, hzs0, hm_arr⟩ := region776_to_array_u8 (a := workBase)
     (R := region (workBase + 776#64) (avail - 776) ⋆
       bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ padR)
@@ -114,17 +119,14 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
         (∀ k < zi.toNat, zs.getD k 0#8 = 0#8) ∧
         (array (t := i8) workBase zs ⋆ Rloop) mL) ?_ ?_
   · intro J rem ⟨zi, ⟨⟩⟩ mL hrec ⟨hzi_le, _, zs, hzs_len, hzs0_k, hmL⟩
-    dsimp only [Blocks.get]
-    apply check_bytes_ult64_branch (va := zi) (vb := 776#64) rfl rfl
+    dsimp only [Blocks.get]; apply check_bytes_ult64_branch (va := zi) (vb := 776#64) rfl rfl
     · intro hc
       rw [show (776#64 : BitVec 64).toNat = 776 from rfl] at hc
       have hzi_lt : zi.toNat < zs.length := by rw [hzs_len]; exact hc
       have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega)]
-      sym =>
-        fsteps
-        ftactic =>
+      sym => fsteps; ftactic =>
           exact hrec (776 - (zi + 1#64).toNat) (zi + 1#64, ⟨⟩) _ (by omega)
             ⟨by omega, by rw [hzi1], zs.set zi.toNat 0#8, by simp [hzs_len],
              fun k hk => by
@@ -138,7 +140,7 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
                · rw [getD_eq_getElem (zs.set zi.toNat 0#8) 0#8
                    (by rw [List.length_set, hzs_len]; omega),
                    List.getElem_set_self (by rw [List.length_set, hzs_len]; exact hc)],
-             by dsimp only [workBase] at *; framecalc⟩
+             by rename_i hm_s; fold_pk at hm_s; dsimp only [workBase] at *; fperm hm_s⟩
     · intro hc_nlt
       rw [show (776#64 : BitVec 64).toNat = 776 from rfl] at hc_nlt
       have hzi_eq : zi.toNat = 776 := by omega
@@ -150,10 +152,8 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
           simp only [List.getElem_replicate]
           have hk' := hzs0_k k (by omega)
           rwa [getD_eq_getElem zs 0#8 (by omega)] at hk'
-        rw [hzs_rep] at hmL
-        dsimp only [workBase] at hmL
-        unfold hiddenZeroState
-        exact array_zero776_to_arCtxMem hmL
+        rw [hzs_rep] at hmL; dsimp only [workBase] at hmL
+        unfold hiddenZeroState; exact array_zero776_to_arCtxMem hmL
       clear hmL hzs0_k hzs_len zs hrec
       have hlen_z : ArCtxLengthsOk hiddenZeroState := hiddenZeroState_lengths
       have hwb_toNat : workBase.toNat = workPtr.toNat + padNat := by
@@ -164,9 +164,7 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
       have hwb_pos : 0 < workBase.toNat := by omega
       have hav64 : (BitVec.ofNat 64 avail).toNat = avail := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : avail < 2 ^ 64)]
-      sym =>
-        fsteps
-        ftactic =>
+      sym => fsteps; ftactic =>
           let s0 : ArCtxState :=
             { zeroArCtxState with
               w := workBase, wlen := BitVec.ofNat 64 avail, top := 776#64 }
@@ -191,21 +189,16 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
               rw [← hRloop] at hm_ctx2
               have hs0_w : s0.w = workBase := rfl
               have hs0_wl : s0.wlen.toNat = avail := hav64
-              rw [hs0_w, hs0_wl]
-              dsimp only [Arg.val, workBase] at hm_ctx2 ⊢
-              framecalc using hm_ctx2
-                [-fc_arCtxMem_fwd, -fc_arCtxMem_bwd, -fc_arCtxMem_to_region,
-                 -FC.region_open]),
+              rw [hs0_w, hs0_wl]; dsimp only [Arg.val, workBase] at hm_ctx2 ⊢
+              fperm hm_ctx2),
             fun ok m' hok ⟨s', hm'⟩ => ?_⟩
           have hm'_reg : (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
               region workPtr workLen.toNat ⋆ R) m' := by
             have hs0_w : s0.w = workBase := rfl
             have hs0_wl : s0.wlen.toNat = avail := hav64
-            rw [hs0_w, hs0_wl] at hm'
-            dsimp only [Arg.val, padR, workBase] at hm' ⊢
-            have : workLen.toNat ≤ 2 ^ 64 := by omega
-            have : padNat + (776 + (avail - 776)) = workLen.toNat := by omega
-            framecalc using hm' [-fc_arCtxMem_fwd, -fc_arCtxMem_bwd]
+            rw [hs0_w, hs0_wl] at hm'; dsimp only [Arg.val, padR, workBase] at hm' ⊢
+            rw [hsp_work]; dsimp only [workBase]
+            fsep_apply [arCtxMem_to_region] at hm'; fperm hm'
           cases ok
           · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
             exact FC.Head.head_wp_ret rfl
@@ -216,7 +209,7 @@ private theorem check_bytes_loop_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl
       (hJ 776 (0#64, ⟨⟩) m ⟨Nat.zero_le _, Nat.sub_zero _, zs0, hzs0,
-        fun k hk => absurd hk (Nat.not_lt_zero k), by framecalc using hm_arr⟩)
+        fun k hk => absurd hk (Nat.not_lt_zero k), by fperm hm_arr⟩)
 
 /-- Circuit-predicate-parameterized `arisca_check_bytes` contract (`P = ariscaCircuitProp` is
 definitionally `ariscaCheckBytesSpec`). -/
@@ -254,8 +247,7 @@ public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : 
       Q (ret, ⟨⟩) m') :
     Func.wp Γ arisca_check_bytes_body
       (aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩) m Q X := by
-  have hFail0 : Q (0#64, ⟨⟩) m :=
-    hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
+  have hFail0 : Q (0#64, ⟨⟩) m := hQ 0#64 m (Or.inl rfl) (fun h => absurd h (by decide)) hm
   change wp Γ Q X (arisca_check_bytes_body Val Cont
     (aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩)) m
   cut_wp_jnzf_groups 1
@@ -279,15 +271,13 @@ public theorem arisca_check_bytes_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : 
             refine wp_ugt64_ret rfl rfl hFail0 fun hc_w => ?_
             have hartFit : artPtr.toNat + artBytes.length < 2 ^ 64 :=
               bv64_sub_max_fit hartLen hc_art
-            have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 :=
-              bv64_sub_max_fit rfl hc_w
+            have hw_fit : workPtr.toNat + workLen.toNat < 2 ^ 64 := bv64_sub_max_fit rfl hc_w
             clear hc_art hc_w
             sym =>
               fsteps_nogrp
               · ftactic => exact hFail0
               · ftactic =>
-                  have hpad_lt8 : (8 - workPtr.toNat % 8) % 8 < 8 :=
-                    Nat.mod_lt _ (by decide)
+                  have hpad_lt8 : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
                   have hlen_ge : (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat :=
                     pad_ge_of_not_lt_mod (by assumption)
                   rw [bv64_pad8_bv workPtr, bv64_avail_sub_eq hpad_lt8 hlen_ge]

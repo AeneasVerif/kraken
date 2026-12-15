@@ -47,8 +47,7 @@ public theorem isValidLit_ofNat {mv v : Nat} (hv1 : 1 ≤ v) (hvm : v ≤ mv) (h
   have hv : v < 2 ^ 28 := Nat.lt_of_le_of_lt hvm hmv
   have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 64)
   have hslt : (BitVec.ofNat 64 v).slt 0 = false := bv64_ofNat_slt_zero hv
-  have habs : bvAbs (BitVec.ofNat 64 v) = BitVec.ofNat 64 v := by
-    unfold bvAbs; rw [hslt]; rfl
+  have habs : bvAbs (BitVec.ofNat 64 v) = BitVec.ofNat 64 v := by unfold bvAbs; rw [hslt]; rfl
   refine ⟨isInt32_of_toNat_lt (by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]
       exact Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 31)),
@@ -108,8 +107,7 @@ public theorem pcur_ne_zero (c : WorkCfg) {off : Nat} (hoff : off ≤ 4 * c.pool
   have hcb := c.toNat_cb; have hpb := c.toNat_pbase; unfold activeBytes at hfa
   intro h0
   have ht := congrArg BitVec.toNat h0
-  rw [bv_add_ofNat_toNat (by wnf_omega), show (0 : BitVec 64).toNat = 0 from rfl] at ht
-  wnf_omega
+  rw [bv_add_ofNat_toNat (by wnf_omega), show (0 : BitVec 64).toNat = 0 from rfl] at ht; wnf_omega
 
 public theorem pcur_eq_plim_iff (c : WorkCfg) {rem : Nat} (hrem : rem ≤ c.poolInts) :
     c.pbase + BitVec.ofNat 64 (4 * (c.poolInts - rem)) = c.plim ↔ rem = 0 := by
@@ -119,8 +117,7 @@ public theorem pcur_eq_plim_iff (c : WorkCfg) {rem : Nat} (hrem : rem ≤ c.pool
   constructor
   · intro heq
     have ht := congrArg BitVec.toNat heq
-    rw [bv_add_ofNat_toNat (by wnf_omega), hpl] at ht
-    wnf_omega
+    rw [bv_add_ofNat_toNat (by wnf_omega), hpl] at ht; wnf_omega
   · rintro rfl; rw [Nat.sub_zero]; rfl
 
 end WorkCfg
@@ -170,7 +167,6 @@ public theorem loadl_hdr {c : WorkCfg} {pcur cur : BitVec 64} {R : Mem 64 → Pr
     (c.hdrWords pcur cur).length = 10 := rfl
 
 attribute [scoped grind hom] length_assignBytes
-attribute [local framecalc] int4Array_nil
 
 @[scoped framecalc →] public theorem fc_word8Array_to_region (a : BitVec 64)
     (xs : List (BitVec 64)) (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64)
@@ -211,8 +207,7 @@ public theorem workCfg_regions_to_activeBytes (c : WorkCfg) {poolUsedInts poolRe
   have hcon : Contig c.hdr rs :=
     ⟨rfl, rfl, rfl, (bv_add_sub (by unfold WorkCfg.vBytes; wnf_omega)).symm,
      rfl, (bv_add_sub (by unfold WorkCfg.tBytes WorkCfg.tRaw; wnf_omega)).symm, rfl, rfl, trivial⟩
-  rw [← regionSeq_eq_region hcon hsum' (by wnf_omega)]
-  dsimp only [rs, regionSeq]; framecalc [-FC.region_open]
+  rw [← regionSeq_eq_region hcon hsum' (by wnf_omega)]; dsimp only [rs, regionSeq]; fperm hm
 
 private theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
     {poolUsed accLen rem : Nat} {ptrs lits : List (BitVec 64)} {PoolUsed : Mem 64 → Prop}
@@ -237,12 +232,19 @@ private theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
       region c.pbase (4 * poolUsed) ⋆
       (region (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (4 * accLen) ⋆
         region (c.pbase + BitVec.ofNat 64 (4 * poolUsed) + BitVec.ofNat 64 (4 * accLen))
-          (4 * rem))) m := by
-    sep_frame [wsFixed] hm using [hpu, hlit_reg]
+          (4 * rem))) m := by sep_frame [wsFixed] hm using [hpu, hlit_reg]
   rw [region_merge_eq rfl (by wnf_omega), ← Nat.mul_add] at hm0
   refine workCfg_regions_to_activeBytes c (poolUsedInts := poolUsed) (poolRemInts := accLen + rem)
     (by wnf_omega) ?_
-  framecalc [-FC.region_open]
+  have hhdr_r : ∀ f, word8Array c.hdr (c.hdrWords pcur0 cur0) f → region c.hdr 80 f :=
+    fun _ g => word8Array_to_region (by rw [hdrWords_length]; decide) g
+  have hvb_r : ∀ f, byte1Array c.vb (assignBytes c.mv Assignment.empty) f →
+      region c.vb (c.mv + 1) f :=
+    fun _ g => length_assignBytes c.mv Assignment.empty ▸
+      byte1Array_to_region (by rw [length_assignBytes]; wnf_omega) g
+  have hcb_r : ∀ f, word8Array c.cb ptrs f → region c.cb (8 * c.cap) f :=
+    fun _ g => hplen ▸ word8Array_to_region (by rw [hplen]; wnf_omega) g
+  sep_frame hm0 using [hhdr_r, hvb_r, hcb_r]
 
 /-- Any `WorkState` collapses back into `region c.hdr c.activeBytes`. -/
 public theorem WorkState.to_region {c : WorkCfg} {poolUsedInts poolRemInts : Nat} {cur : BitVec 64}
@@ -254,7 +256,7 @@ public theorem WorkState.to_region {c : WorkCfg} {poolUsedInts poolRemInts : Nat
   refine wsFixed_to_region c (pcur0 := c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) (cur0 := cur)
     (accLen := 0) (rem := poolRemInts) hplen (lits := []) rfl
     (by rw [Nat.add_zero]; exact hsum) hpu ?_
-  dsimp only at hm; unfold wsFixed; framecalc [-FC.region_open]
+  dsimp only at hm; unfold wsFixed; rw [int4Array_nil]; fperm! hm
 
 public theorem wsFixed_fail_collapse (c : WorkCfg) {base pcur0 cur0 : BitVec 64} {bs : List UInt8}
     {poolUsed rem : Nat} {ptrs acc : List (BitVec 64)} {PoolUsed R : Mem 64 → Prop} {m : Mem 64}
@@ -292,11 +294,15 @@ public theorem wsFixed_push_lit {c : WorkCfg} {base pcur0 cur0 : BitVec 64} {bs 
       (storeMem m i32 wcur (lit.setWidth 32)) := by
   intro wcur
   obtain ⟨ok_sw, hm1⟩ := region_pop_store_int4_64 lit hrem hfit (wcur := wcur) (R := _) (m := m)
-    (by framecalc [-FC.region_open])
+    (by fperm hm)
   refine ⟨ok_sw, ?_⟩
   rw [List.reverse_cons, int4Array_append, List.length_reverse]
-  simp only [int4Array_cons, int4Array_nil, sep_emp]
-  framecalc [-FC.region_open]
+  simp only [int4Array_cons, int4Array_nil, sep_emp, List.length_cons]
+  have hw4 : wcur + 4 = c.pbase + BitVec.ofNat 64 (4 * poolUsed) +
+      BitVec.ofNat 64 (4 * (acc.length + 1)) := by
+    dsimp only [wcur]; rw [BitVec.add_assoc, show (4 : BitVec 64) = BitVec.ofNat 64 4 from rfl,
+      ← BitVec.ofNat_add]; congr 2
+  rw [hw4] at hm1; fperm hm1
 
 public theorem wsFixed_finish_clause {c : WorkCfg} {base pcur0 cur0 : BitVec 64} {bs : List UInt8}
     {poolUsed rem : Nat} {ptrs acc : List (BitVec 64)} {PoolUsed R : Mem 64 → Prop} {m : Mem 64}
@@ -320,7 +326,7 @@ public theorem wsFixed_finish_clause {c : WorkCfg} {base pcur0 cur0 : BitVec 64}
   intro pcur wcur poolUsed'
   have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
   obtain ⟨ok_z, hm1⟩ := region_pop_store_int4_64 0#64 hrem (by wnf_omega) (wcur := wcur) (R := _)
-    (m := m) (by framecalc [-FC.region_open])
+    (m := m) (by fperm hm)
   refine ⟨ok_z, fun f hf => ?_, ?_⟩
   · rw [show 4 * poolUsed' = 4 * poolUsed + 4 * (acc.reverse.length + 1) by
       dsimp only [poolUsed']; rw [List.length_reverse]; wnf_omega,
@@ -330,6 +336,10 @@ public theorem wsFixed_finish_clause {c : WorkCfg} {base pcur0 cur0 : BitVec 64}
     sep_frame hf using [hpu, hz]
   · unfold wsFixed at hm1 ⊢
     rw [zeroTermInts_eq_append, List.length_reverse]
-    framecalc [-FC.region_open]
+    have hw4 : wcur + 4 = c.pbase + BitVec.ofNat 64 (4 * poolUsed') := by
+      dsimp only [wcur, pcur, poolUsed']
+      rw [show (4 : BitVec 64) = BitVec.ofNat 64 4 from rfl, BitVec.add_assoc, BitVec.add_assoc,
+        ← BitVec.ofNat_add, ← BitVec.ofNat_add]; congr 2; wnf_omega
+    rw [hw4, show BitVec.setWidth 32 0#64 = 0#32 from rfl] at hm1; fperm hm1
 
 end LeanQbe.T.Examples.LratBytes

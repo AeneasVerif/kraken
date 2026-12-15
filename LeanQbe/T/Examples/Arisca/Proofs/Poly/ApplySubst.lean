@@ -65,8 +65,7 @@ public theorem apply_bv32_of_pt {pt : BitVec 64} (hpt : pt.toNat < 2 ^ 32) :
     ((pt.setWidth 32 : BitVec 32)).toNat = pt.toNat := by
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hpt]
 
-public theorem apply_cmul_zero {nOut : Nat} : coeff128 nOut 0#64 0#64 = 0#nOut := by
-  simp [coeff128]
+public theorem apply_cmul_zero {nOut : Nat} : coeff128 nOut 0#64 0#64 = 0#nOut := by simp [coeff128]
 
 private theorem monoTotalWords_congr_prefix {p1 p2 m1 m2 : List (BitVec 32)} {n bd : Nat}
     (hsl : ∀ k < n, MonoSliceOk p1 (m1.getD k 0#32).toNat bd)
@@ -136,8 +135,7 @@ public theorem apply_emit_step_inv
   have hpt_toNat : (BitVec.ofNat 32 pt).toNat = pt := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpt32]
   have hsym_new : symListAt pool' pt = symListAt out' 0 := by
-    simp only [symListAt, hlen0, Nat.zero_add]
-    apply List.map_congr_left
+    simp only [symListAt, hlen0, Nat.zero_add]; apply List.map_congr_left
     intro r hr
     have hrlt := List.mem_range.mp hr
     rw [show pt + 1 + r = pt + (1 + r) by omega, hcopied (1 + r) (by omega)]
@@ -154,23 +152,19 @@ public theorem apply_emit_step_inv
       exact ⟨⟨by dsimp only [pt']; omega, by dsimp only [pt']; omega⟩, by omega⟩
     · have hi' : i < qn := by omega
       obtain ⟨hsl, h32⟩ := hqm_sl i hi'
-      dsimp only [qm']
-      rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq]
+      dsimp only [qm']; rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq]
       have hlen_keep : pool'.getD (qmL.getD i 0#32).toNat 0#32 =
           poolL.getD (qmL.getD i 0#32).toNat 0#32 := hpre _ hsl.1
       have hsl1 := hsl.1; have hsl2 := hsl.2
-      dsimp only [pt']
-      exact ⟨⟨by omega, by rw [hlen_keep]; omega⟩, by rw [hlen_keep]; exact h32⟩
+      dsimp only [pt']; exact ⟨⟨by omega, by rw [hlen_keep]; omega⟩, by rw [hlen_keep]; exact h32⟩
   have hsorted_all : ∀ i < qn + 1, MonoSorted pool' (qm'.getD i 0#32).toNat := by
     intro i hi
     by_cases heq : i = qn
     · subst heq
-      dsimp only [qm']
-      rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_left rfl, hpt_toNat]
+      dsimp only [qm']; rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_left rfl, hpt_toNat]
       simpa only [MonoSorted, hsym_new] using hout_sorted
     · have hi' : i < qn := by omega
-      dsimp only [qm']
-      rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq]
+      dsimp only [qm']; rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq]
       have heq_sym : symListAt pool' (qmL.getD i 0#32).toNat =
           symListAt poolL (qmL.getD i 0#32).toNat :=
         symListAt_congr_take (hqm_sl i hi').1 hpre
@@ -181,14 +175,11 @@ public theorem apply_emit_step_inv
     · subst heq
       dsimp only [qm', qs']
       rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_left rfl, hpt_toNat, hsym_new] at hx
-      rw [getD_set_eq qsL 0#64 _ hqn_qs, ite_eq_left rfl]
-      exact hsig x hx
+      rw [getD_set_eq qsL 0#64 _ hqn_qs, ite_eq_left rfl]; exact hsig x hx
     · have hi' : i < qn := by omega
-      dsimp only [qm', qs']
-      rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq] at hx
+      dsimp only [qm', qs']; rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right heq] at hx
       rw [symListAt_congr_take (hqm_sl i hi').1 hpre] at hx
-      rw [getD_set_eq qsL 0#64 _ hqn_qs, ite_eq_right heq]
-      exact hqm_sig i hi' x hx
+      rw [getD_set_eq qsL 0#64 _ hqn_qs, ite_eq_right heq]; exact hqm_sig i hi' x hx
   have hwords_new : sPt + monoTotalWords pool' qm' (qn + 1) ≤ pt' := by
     have hwords_old : monoTotalWords pool' qmL qn = monoTotalWords poolL qmL qn :=
       monoTotalWords_congr_prefix (fun k hk => (hqm_sl k hk).1) hpre (fun _ _ => rfl)
@@ -197,10 +188,8 @@ public theorem apply_emit_step_inv
         by rw [hpre _ (hqm_sl k hk).1.1]; exact (hqm_sl k hk).1.2⟩) (fun _ _ => rfl)
         (fun k hk => by
           dsimp only [qm']; rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_right (by omega)])
-    rw [monoTotalWords_succ, hpref_qm, hwords_old]
-    dsimp only [qm']
-    rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_left rfl, hpt_toNat, hlen0]
-    dsimp only [pt']; omega
+    rw [monoTotalWords_succ, hpref_qm, hwords_old]; dsimp only [qm']
+    rw [getD_set_eq qmL 0#32 _ hqn_qm, ite_eq_left rfl, hpt_toNat, hlen0]; dsimp only [pt']; omega
   exact ⟨hplen, hpre_dst, hpre, hcopied, hslice_all, hsorted_all, hsig_all, hwords_new⟩
 
 public theorem apply_emit_step_eval
@@ -235,15 +224,13 @@ public theorem apply_emit_step_eval
   have hpt_toNat : (BitVec.ofNat 32 pt).toNat = pt := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpt32]
   have hsym_new : symListAt pool' pt = symListAt out' 0 := by
-    simp only [symListAt, hlen0, Nat.zero_add]
-    apply List.map_congr_left
+    simp only [symListAt, hlen0, Nat.zero_add]; apply List.map_congr_left
     intro r hr
     have hrlt := List.mem_range.mp hr
     rw [show pt + 1 + r = pt + (1 + r) by omega, hcopied (1 + r) (by omega)]
   have hpref_eval : polyEval nOut σ pool' qm' ql' qh' qn =
       polyEval nOut σ poolL qmL qlL qhL qn := by
-    simp only [polyEval]
-    apply polyEval_range_congr
+    simp only [polyEval]; apply polyEval_range_congr
     intro k hk
     have hlo0 : 0 + k = k := Nat.zero_add k
     have hk' : k < qn := by omega
@@ -278,8 +265,7 @@ public theorem apply_van_step_true {nNets sym : Nat}
     (hvqRow.2 hsk0).2.2 qq.toNat hq0_qq hqq_q1
   obtain ⟨idx, h1, h2, heq⟩ := hmem
   have hvq_mem : (vq.getD qq.toNat 0#32).toNat ∈ symListAt dstPool mOff := by
-    rw [mem_symListAt_iff]
-    exact ⟨idx, h1, h2, congrArg BitVec.toNat heq⟩
+    rw [mem_symListAt_iff]; exact ⟨idx, h1, h2, congrArg BitVec.toNat heq⟩
   exact monoValL_partner_conflict (hPart σ hV) hw_mem hw_even hw_lt hp_ne hvq_eq hvq_ne hvq_mem
 
 public theorem apply_van_zero_prod {nOut : Nat} {σ : Nat → Bool}
@@ -523,8 +509,7 @@ public theorem apply_inner_row_done {cx : BitVec 64} {sym : BitVec 32} {s : ArCt
   · intro σ hV
     rw [hbp1, bxTermSum_succ, ← hOuterEval σ hV, hEv σ hV]
     congr 1
-    rw [apply_row_sum_eq hbxMem (hCurR σ hV).2.2.2.2]
-    simp only [termEval, ← hmOff, hcl, hch]
+    rw [apply_row_sum_eq hbxMem (hCurR σ hV).2.2.2.2]; simp only [termEval, ← hmOff, hcl, hch]
 
 public theorem apply_inner_skip_step {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState}
     {pool0 pool1 qm : List (BitVec 32)} {qs ql qh : List (BitVec 64)}
@@ -715,12 +700,9 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
   have hpt_cap' := hCtx.hpt_cap
   rw [hCtx.hslR, hCtx.hslB] at hpt_cap'
   have hnr_eq : s.cur_nr.toNat = s0.cur_nr.toNat := congrArg BitVec.toNat hs_nr
-  have hpt_max : pt.toNat ≤ s0.pcap.toNat := by
-    rw [hnr_eq] at hpt_le
-    omega
+  have hpt_max : pt.toNat ≤ s0.pcap.toNat := by rw [hnr_eq] at hpt_le; omega
   have hqn_le' : qn.toNat ≤ nb.toNat * s0.cur_nr.toNat := hnr_eq ▸ hqn_le
-  have hqn_max : qn.toNat ≤ s0.qcap.toNat :=
-    le_trans hqn_le' hCtx.hnb_nr_q
+  have hqn_max : qn.toNat ≤ s0.qcap.toNat := le_trans hqn_le' hCtx.hnb_nr_q
   have hSlt : ∀ i < s0.tn.toNat,
       MonoSliceOk poolL (dstTm1.getD i 0#32).toNat pt.toNat ∧
       (poolL.getD (dstTm1.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32 := by
@@ -737,8 +719,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
     dsimp only [dstTm1]
     simpa only [MonoSorted, heq] using hCtx.hSo1 i hi
   have hSit : SigOk poolL dstTm1 dstTs1 s0.tn.toNat := fun i hi x hx => by
-    rw [symListAt_congr_take (hCtx.hSl1 i hi).1 hpre] at hx
-    exact hCtx.hSi1 i hi x hx
+    rw [symListAt_congr_take (hCtx.hSl1 i hi).1 hpre] at hx; exact hCtx.hSi1 i hi x hx
   refine FC.Head.head_wp_call rfl (hMerge ⟨cx, nb, ⟨⟩⟩ mA _ X
     ⟨sA, tm0_1, tm1_1, ts0, tl0, th0, ts1, tl1, th1, pool0A, pool1A,
       qmL, qsL, qlL, qhL, ix, ix2, bx, vqOff, vq, vqSkip,
@@ -775,9 +756,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
       fun s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 ql_2 qh_2 ix_2 ix2_2 m2
         htc2 htn2 htn_cap2 hs2 htm0_2 htm1_2 hts0_2 htl0_2 hth0_2 hts1_2 htl1_2 hth1_2
         hql_2 hqh_2 hix_cases _ _ _ hSl2 hSo2 hSi2 hW2 hSy2 hEv2 hm2 => by
-        sym =>
-          fsteps
-          ftactic =>
+        sym => fsteps; ftactic =>
             have hs2_eq : s2 = { s0 with
                 tc := s2.tc, tn := s2.tn, pc := s2.pc, ptop := s2.ptop,
                 qn := s2.qn, ix := s2.ix, ix2 := s2.ix2 } := by
@@ -797,20 +776,16 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
               rw [hsA_tc]; have := hCtx.htc; omega
             have htc_sw_m : (if s2.tc.toNat = 0 then tm0_2 else tm1_2) =
                 (if sA.tc.toNat = 0 then tm1_2 else tm0_2) := by
-              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-              simp [h1]
+              rw [htc2]; rcases htc_1 with h | h <;> simp [h]
             have htc_sw_s : (if s2.tc.toNat = 0 then ts0_2 else ts1_2) =
                 (if sA.tc.toNat = 0 then ts1_2 else ts0_2) := by
-              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-              simp [h1]
+              rw [htc2]; rcases htc_1 with h | h <;> simp [h]
             have htc_sw_l : (if s2.tc.toNat = 0 then tl0_2 else tl1_2) =
                 (if sA.tc.toNat = 0 then tl1_2 else tl0_2) := by
-              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-              simp [h1]
+              rw [htc2]; rcases htc_1 with h | h <;> simp [h]
             have htc_sw_h : (if s2.tc.toNat = 0 then th0_2 else th1_2) =
                 (if sA.tc.toNat = 0 then th1_2 else th0_2) := by
-              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-              simp [h1]
+              rw [htc2]; rcases htc_1 with h | h <;> simp [h]
             refine hOk s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 pool0A pool1A
               qmL qsL ql_2 qh_2 ix_2 ix2_2 bx vqOff vq vqSkip m2
               hpc2 htc2' hpt2 htn_cap2' hs2_eq
@@ -836,14 +811,11 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
               have hSb1 :
                   SymsBound (if s.pc.toNat = 0 then pool0_1 else pool1_1) dstTm1 s0.tn.toNat bd :=
                 fun t ht x hx => by
-                  rw [hCtx.hSym1 t ht] at hx
-                  exact hSb0 t ht x hx
+                  rw [hCtx.hSym1 t ht] at hx; exact hSb0 t ht x hx
               have hSbT : SymsBound poolL dstTm1 s0.tn.toNat bd := fun t ht x hx => by
-                rw [symListAt_congr_take (hCtx.hSl1 t ht).1 hpre] at hx
-                exact hSb1 t ht x hx
+                rw [symListAt_congr_take (hCtx.hSl1 t ht).1 hpre] at hx; exact hSb1 t ht x hx
               have hSbQ : SymsBound poolL qmL qn.toNat bd := by
-                rw [← hs_tn] at hSb1
-                exact hSyq bd hSb1 (by rw [hnr_eq]; exact hSbR)
+                rw [← hs_tn] at hSb1; exact hSyq bd hSb1 (by rw [hnr_eq]; exact hSbR)
               have hres := hSy2 bd (by rwa [hpoolA_sel, hsA_tn, hsA_tc])
                 (by rwa [hpoolA_sel, hsA_qn])
               rw [hp_sel2, htc_sw_m]; simpa only [hpoolA_sel] using hres
@@ -852,8 +824,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
               have hev := hEv2 σ
               rw [hpoolA_sel, hsA_nout, hsA_tc, hsA_tn, hsA_qn] at hev
               have hEvq' := hEvq σ hV
-              rw [hs_nout] at hEvq'
-              rw [hev, hEvq']
+              rw [hs_nout] at hEvq'; rw [hev, hEvq']
               have hnbx_eq :
                   nonBxTermSum s0.modW σ poolL dstTm1 dstTl1 dstTh1 bx nb.toNat s0.tn.toNat =
                   nonBxTermSum s0.modW σ (if s0.pc.toNat = 0 then pool0 else pool1)
@@ -872,8 +843,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
                 apply bxTermSum_congr (fun _ _ => rfl)
                 · intro b hb; exact hCtx.hSym1 (bx.getD b 0#32).toNat (hCtx.hinc.1 b hb)
                 · intro b _; dsimp only [dstTl1, dstTh1]; rw [hs_tc]; exact ⟨rfl, rfl⟩
-              dsimp only [dstTm1, dstTl1, dstTh1] at hnbx_eq hbx_eq
-              rw [hnbx_eq, hbx_eq]
+              dsimp only [dstTm1, dstTl1, dstTh1] at hnbx_eq hbx_eq; rw [hnbx_eq, hbx_eq]
               exact (polyEval_eq_nonBxTermSum_add_bxTermSum s0.modW σ
                 (if s0.pc.toNat = 0 then pool0 else pool1) (if s0.tc.toNat = 0 then tm0 else tm1)
                 (if s0.tc.toNat = 0 then tl0 else tl1) (if s0.tc.toNat = 0 then th0 else th1)
@@ -883,7 +853,6 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
               have hrl : s2.cur_rl = s.cur_rl := by rw [hs2]
               have hrh : s2.cur_rh = s.cur_rh := by rw [hs2]
               have hrp : s2.cur_rp = s.cur_rp := by rw [hs2]
-              rw [hsp, hrm, hrl, hrh, hrp]
-              framecalc using hm2⟩)
+              rw [hsp, hrm, hrl, hrh, hrp]; fperm hm2⟩)
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

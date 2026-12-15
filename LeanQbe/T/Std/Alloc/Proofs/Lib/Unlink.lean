@@ -418,8 +418,7 @@ theorem dllFamily_push_full {N M : Nat} (dataBase : BitVec 64) {pages : List C0P
       rw [hpidx_ofNat] at hp_nil; rwa [hl0]
     · obtain ⟨old, rest, hold_lt0, hl_eq, hhdeq, _, _⟩ :=
         PageDll.hd_ne_nil (hfam1.1 idxFin).1 (helem ▸ hnil)
-      have hto : oldHead.toNat = old := by
-        rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
+      have hto : oldHead.toNat = old := by rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
       have hold_lt1 : old < pages1.length := by simp [pages1, hold_lt0]
       have hold_ne : old ≠ pidx.toNat := fun h => by subst h; exact hp_not1 idxFin (hl_eq ▸ .head _)
       let pmOld' : C0PageMeta := { pages1.getD old default with prev_page := pidx }
@@ -531,22 +530,20 @@ private theorem wp_setMetaLink (Γ : Env) (Q : Post []) (X : XPost) (J : Cont []
       m := by
   have hmul : BitVec.setWidth 64 cellIdx * 48#64 = BitVec.ofNat 64 (48 * cellIdx.toNat) :=
     bv32_sw64_mul48 cellIdx
-  rw [pageMetaArray_split_mul metaAddr pages cellIdx.toNat hlt] at hm
-  unfold pageMetaCell at hm
+  rw [pageMetaArray_split_mul metaAddr pages cellIdx.toNat hlt] at hm; unfold pageMetaCell at hm
   have hm_cell :
       (bytes (metaAddr + BitVec.setWidth 64 cellIdx * 48#64) (pages[cellIdx.toNat]'hlt).toBytes ⋆
        (pageMetaArray metaAddr (pages.take cellIdx.toNat) ⋆
         pageMetaArray (metaAddr + BitVec.ofNat 64 (48 * cellIdx.toNat + 48))
-          (pages.drop (cellIdx.toNat + 1)) ⋆ Rfix)) m := by rw [hmul]; framecalc using hm
-  clear hm
-  dsimp only [setMetaLinkExpr]
+          (pages.drop (cellIdx.toNat + 1)) ⋆ Rfix)) m := by rw [hmul]; fperm hm
+  clear hm; dsimp only [setMetaLinkExpr]
   cases isPrevField <;> try simp only [Bool.false_eq_true, ↓reduceIte]
   all_goals
     sym => fsteps; tactic =>
       rename_i m' hm'
       refine hJ () m' ?_
       rw [pageMetaArray_split_replace_mul metaAddr pages _ cellIdx.toNat hlt]
-      rw [hmul] at hm'; unfold pageMetaCell; framecalc using hm'
+      rw [hmul] at hm'; unfold pageMetaCell; fperm hm'
 
 private theorem wp_unlink_next_branch (Γ : Env) (Q : Post []) (X : XPost) (J : Cont [])
     {metaAddr : BitVec 64} {prev next : BitVec 32} {pages1 : List C0PageMeta}
@@ -605,12 +602,12 @@ private theorem wp_unlink_prev_branch (Γ : Env) (Q : Post []) (X : XPost) (J : 
             refine hJ_in () m_ne (hJ () m_ne ?_)
             rw [hp1_eq, hheads1_eq]
             simp only [unlinkHdr, hpn, hnn, ↓reduceIte, and_self, Bool.false_eq_true]
-            rw [pk_h, bv64_shl_small_eq (by omega)] at hm_ne; framecalc using hm_ne
+            rw [pk_h, hnn, bv64_shl_small_eq (by omega)] at hm_ne; fperm hm_ne
         · have hnn_bv : next ≠ 0xFFFFFFFF#32 := hnn
           sym => fsteps; tactic =>
             refine hJ_in () m_hd (hJ () m_hd ?_)
             simp only [unlinkHdr, hnn, and_false, ↓reduceIte, hp1_eq, hheads1_eq]
-            rw [pk_h] at hm_hd; framecalc using hm_hd
+            rw [pk_h] at hm_hd; fperm hm_hd
   · have hp_lt_prev : prev.toNat < pages.length := hprev_lt hpn
     have hpn_bv : prev ≠ 0xFFFFFFFF#32 := hpn
     sym => fsteps_nogrp; ftactic =>
@@ -621,8 +618,7 @@ private theorem wp_unlink_prev_branch (Γ : Env) (Q : Post []) (X : XPost) (J : 
       have hp1_eq : unlinkPages1 pages prev next =
           pages.set prev.toNat { pages[prev.toNat]'hp_lt_prev with next_page := next } := by
         dsimp only [unlinkPages1]; rw [ite_eq_left hpn, getD_eq_getElem_pm pages hp_lt_prev]
-      rw [hp1_eq]; simp only [unlinkHdr, hpn, false_and, ↓reduceIte, not_false_eq_true]
-      framecalc using hm1
+      rw [hp1_eq]; simp only [unlinkHdr, hpn, false_and, ↓reduceIte, not_false_eq_true]; fperm hm1
 
 /-- Shared frame remainder outside `hdr` and `meta[pidx]` during DLL unlink. -/
 @[expose] def unlinkRest (st : HeapState) (h : BitVec 64) (pidx : BitVec 32)
@@ -664,8 +660,7 @@ theorem heapMem_unlink_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bo
       let prev := (st.pages[pidx.toNat]'hp_lt).prev_page
       let next := (st.pages[pidx.toNat]'hp_lt).next_page
       let pages2 := unlinkPages2 st.pages prev next
-      let hp_lt2 : pidx.toNat < pages2.length := by
-        simpa [pages2, unlinkPages2_len] using hp_lt
+      let hp_lt2 : pidx.toNat < pages2.length := by simpa [pages2, unlinkPages2_len] using hp_lt
       (bytes (st.hdr.meta_ptr + BitVec.setWidth 64 pidx * 48#64)
          (pages2[pidx.toNat]'hp_lt2).toBytes ⋆
        bytes h hdr'.toBytes ⋆ unlinkRest st h pidx pages2 bh' sh' R) m2 →
@@ -711,7 +706,7 @@ theorem heapMem_unlink_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bo
     rw [pageMetaArray_split_mul st.hdr.meta_ptr st.pages pidx.toNat hp_lt]
     unfold pageMetaCell; unfold unlinkRest HeapState.metaAddr at hm_init
     cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte, headOff, otherOff, heads,
-      otherHeads, Rrest] <;> framecalc using hm_init
+      otherHeads, Rrest] <;> fperm hm_init
   refine wp_join_state0 (α := Unit)
     (fun () m1 => (bytes h hdr'.toBytes ⋆ array (t := i32) (h + headOff) heads' ⋆
       pageMetaArray st.hdr.meta_ptr pages1 ⋆ Rrest) m1) ?_ ?_
@@ -725,7 +720,7 @@ theorem heapMem_unlink_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bo
       unfold unlinkRest HeapState.metaAddr
       cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] at hbh' hsh' <;>
         simp only [Bool.false_eq_true, ↓reduceIte, headOff, otherOff, heads,
-          otherHeads, heads', hbh', hsh', Rrest] at hm2 ⊢ <;> framecalc using hm2
+          otherHeads, heads', hbh', hsh', Rrest] at hm2 ⊢ <;> fperm hm2
     · intro J2 hJ2
       refine wp_unlink_next_branch Γ Q X J2
         (Rfix := bytes h hdr'.toBytes ⋆ array (t := i32) (h + headOff) heads' ⋆ Rrest)
@@ -755,14 +750,11 @@ theorem heapMem_finish_unlink {st st' : HeapState} {h : BitVec 64} {pidx : BitVe
       (bytes h st'.hdr.toBytes ⋆ unlinkRest st h pidx pages2 bh' sh' Rrest)) m3) :
     (heapMem st' ⋆ Rdata ⋆ Rrest) m3 := by
   have hts' : st'.tailSlack = st.tailSlack := by
-    unfold HeapState.tailSlack HeapState.numPages HeapState.prefixPad
-    rw [hpb', hpc', hnp_hdr]
+    unfold HeapState.tailSlack HeapState.numPages HeapState.prefixPad; rw [hpb', hpc', hnp_hdr]
   unfold heapMem; unfold unlinkRest HeapState.metaAddr at hm3
   rw [hha', hma', hdb', hde', hpp', hts', hpb', hfl', hbh', hsh', hlen', hp',
     pageMetaArray_split_replace_mul st.hdr.meta_ptr pages2 pmClr pidx.toNat hp_lt2]
-  rw [bv32_sw64_mul48 pidx, hdata_eq, hp'] at hm3
-  unfold pageMetaCell
-  framecalc using hm3
+  rw [bv32_sw64_mul48 pidx, hdata_eq, hp'] at hm3; unfold pageMetaCell; fperm hm3
 
 /-- Split `(heapMem st ⋆ P) m` for `c0_{buddy,slab}_push` entry (`hdr`, `heads`, `meta[pidx]`). -/
 theorem heapMem_split_push (isSlab : Bool) {st : HeapState} {h : BitVec 64} {pidx : BitVec 32}
@@ -785,7 +777,7 @@ theorem heapMem_split_push (isSlab : Bool) {st : HeapState} {h : BitVec 64} {pid
       region st.dataEnd st.tailSlack ⋆ P)) m := by
   have h0 := heapMem_split_pageMeta hha hp_lt hm
   rw [bv32_sw64_mul48 pidx] at h0
-  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> framecalc using h0
+  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> fperm h0
 
 /-- Combined WP driver for `pushTailExpr` (`if (old_head != NIL)` + head/bitmask store + pack). -/
 theorem heapMem_push_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bool)
@@ -835,8 +827,7 @@ theorem heapMem_push_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bool
     have helem : oldHead = heads.getD idx.toNat nilPage := by
       simp [oldHead, heads, List.getD_eq_getElem?_getD, hidx_heads]
     obtain ⟨old, _, hlt0, _, hhdeq, _, _⟩ := PageDll.hd_ne_nil hdll (helem ▸ hne)
-    have hto : oldHead.toNat = old := by
-      rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
+    have hto : oldHead.toNat = old := by rw [helem, hhdeq]; exact ofNat32_toNat_of_le (by omega)
     simp [pages1, hto, hlt0]
   have hdata2 : dataPagesMem st.dataBase pages2 st.pages.length =
       dataPagesMem st.dataBase pages1 st.pages.length := by
@@ -853,18 +844,15 @@ theorem heapMem_push_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bool
       (bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆
        pageMetaArray st.hdr.meta_ptr pages2 ⋆ Rtail) m2) ?_ ?_
   · intro _J () m2 hm2
-    dsimp only [Rtail] at hm2
-    rw [← hdata2] at hm2
+    dsimp only [Rtail] at hm2; rw [← hdata2] at hm2
     cases isSlab <;>
       simp only [Bool.false_eq_true, ↓reduceIte, heads, otherHeads, headOff, otherOff]
         at hidx_heads hidx_lt hm2 hQ ⊢
     all_goals
       sym => fsteps; tactic =>
-        rename_i _ pk pk_h _ _ _ hm3
-        dsimp only [pushHdr]
+        rename_i _ pk pk_h _ _ _ hm3; dsimp only [pushHdr]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [pk_h, bv64_shl_small_eq (by omega)] at hm3
-        framecalc using hm3
+        rw [pk_h, bv64_shl_small_eq (by omega)] at hm3; fperm hm3
   · intro J hJ
     refine wp_unlink_next_branch Γ Q X J (prev := pidx) (next := oldHead) (pages1 := pages1)
       (Rfix := bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆ Rtail)
@@ -872,8 +860,7 @@ theorem heapMem_push_wp_core (Γ : Env) (Q : Post []) (X : XPost) (isSlab : Bool
       fun () m2 hm2 => hJ () m2 ?_
     change (bytes h st.hdr.toBytes ⋆ array (t := i32) (h + headOff) heads ⋆
       pageMetaArray st.hdr.meta_ptr pages2 ⋆ Rtail) m2
-    dsimp only [pages2, pushPages2]
-    fperm hm2
+    dsimp only [pages2, pushPages2]; fperm hm2
 
 /-- Pack `heapMem_push_wp_core` post-memory directly into `(heapMem st' ⋆ R) m3`. -/
 theorem heapMem_finish_push (isSlab : Bool) {st st' : HeapState} {h : BitVec 64}
@@ -899,9 +886,8 @@ theorem heapMem_finish_push (isSlab : Bool) {st st' : HeapState} {h : BitVec 64}
        dataPagesMem st.dataBase pages2 st.pages.length ⋆
        region st.dataEnd st.tailSlack ⋆ R)) m3) :
     (heapMem st' ⋆ R) m3 := by
-  unfold heapMem
-  rw [hha', hma', hdb', hde', hpp', hts', hpb', hfl', hhdr', hbh', hsh', hp', hlen2]
-  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm3 ⊢ <;> framecalc using hm3
+  unfold heapMem; rw [hha', hma', hdb', hde', hpp', hts', hpb', hfl', hhdr', hbh', hsh', hp', hlen2]
+  cases isSlab <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm3 ⊢ <;> fperm hm3
 
 
 /-! ## 3. Shared `BuddyMetaWf`, `NoFreeBuddies`, `CoveredOutside`, & State Helpers -/
@@ -993,8 +979,7 @@ theorem NoFreeBuddies.of_nonfree_change {pages pages' : List C0PageMeta} {pidx :
       rw [shiftLeft_one_eq_pow]; exact Nat.two_pow_pos _
     omega
   have ⟨bs, bo⟩ := hother _ hb_lt hbne
-  rw [bs] at hbf; rw [bo] at hbo
-  exact hnob i hi hfr ho hb ⟨hbf, hbo⟩
+  rw [bs] at hbf; rw [bo] at hbo; exact hnob i hi hfr ho hb ⟨hbf, hbo⟩
 
 /-- Unclaiming a block `[pidx, pidx + span)` from `AllPagesCovered` yields `CoveredOutside`
 for that exact span. -/
@@ -1035,8 +1020,7 @@ theorem freePagesCount_set_nonfree {pages : List C0PageMeta} {pidx : Nat}
     (hold_nf : (pages.getD pidx default).state ≠ pageFree) (hnew_nf : pm.state ≠ pageFree) :
     freePagesCount (pages.set pidx pm) = freePagesCount pages := by
   have h := freePagesCount_set pages hp_lt pm
-  simp only [ite_eq_right hold_nf, ite_eq_right hnew_nf, Nat.add_zero] at h
-  exact h
+  simp only [ite_eq_right hold_nf, ite_eq_right hnew_nf, Nat.add_zero] at h; exact h
 
 /-- Exhaustive 4-state `C0PageMeta.state` classification (`≤ 3`) without `bv_omega`. -/
 theorem pageState_cases {s : BitVec 8} (hle : s.toNat ≤ 3) :

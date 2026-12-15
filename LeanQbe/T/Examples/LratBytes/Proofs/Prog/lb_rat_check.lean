@@ -147,14 +147,14 @@ public theorem lb_rat_exhaustive_wp (Γ : Env) :
                       have hu0 : u = 0 := (bv_eq_zero_iff hu64).mp huz
                       subst hu0; rw [wp_jump]
                       exact hJfail m ⟨rfl, by
-                        rw [hintHasNegPure_of_read_zero hleb] at hh; simpa [hh] using hexh⟩)
+                        rw [hintHasNegPure_of_read_zero hleb] at hh; rwa [hh] at hexh⟩)
                     fun hnuz => ?_
                   have hu0 : u ≠ 0 := fun h => hnuz ((bv_eq_zero_iff hu64).mpr h)
                   refine wp_ceql_jnz
                     (fun hhit => by
                       obtain rfl := hu_eq_iff.mp hhit; rw [wp_jump]
                       exact hJnext m ⟨rfl, by
-                        rw [hintHasNegPure_head hleb hu0] at hh; simpa [hh] using hexh⟩)
+                        rw [hintHasNegPure_head hleb hu0] at hh; rwa [hh] at hexh⟩)
                     (fun hmiss => by
                       have hne : u ≠ 2 * k + 1 := fun heq => hmiss (hu_eq_iff.mpr heq)
                       have hh' := hh.trans (hintHasNegPure_step hleb hu0 hne)
@@ -191,7 +191,7 @@ public theorem lb_rat_exhaustive_wp (Γ : Env) :
                     frecipe wpLetB; rw [ptr4]; frecipe wpJump
                     exact ihl (i + 1) m (by wnf_omega) ⟨hlt, rfl, hcc⟩)
               · subst heq; rw [List.drop_length, clauseContainsPure] at hcc; rw [wp_jump]
-                exact hJnext m ⟨rfl, by simpa [hcc] using hexh⟩
+                exact hJnext m ⟨rfl, by rwa [hcc] at hexh⟩
       · obtain rfl : k = c.cap := by wnf_omega
         rw [ratExhaustiveAux_done] at hexh; frecipe wpRet; exact hQ 1 (by rw [hexh]; rfl)
 
@@ -330,8 +330,7 @@ public theorem lb_rat_check_wp (Γ : Env)
   refine wp_ws_hdr_load 6 c.cb (by decide) rfl rfl hm_hdr ?_
   clear hm_hdr
   frecipe wpLetB; frecipe wpLetB
-  let RatTail : Mem 64 → Prop :=
-    wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
+  let RatTail : Mem 64 → Prop := wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
   refine wp_join0 (fun m' =>
       ratCheckPure c.mv c.cap pivot table (assignBytes c.mv baseAssign) baseTrail.length
         (prfBytes.drop idx_rs) = none ∧
@@ -363,7 +362,7 @@ public theorem lb_rat_check_wp (Γ : Env)
     fun Jrl ⟨idx, fuel⟩ m' ⟨tf, hfuel_gt, hidx, hpure, hm'⟩ ih => by
       dsimp only at hfuel_gt hidx hpure; dsimp only [Blocks.get_here]
       obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by wnf_omega⟩
-      rw [show (0 : BitVec 64) - pivot = -pivot by simp]
+      rw [show (0 : BitVec 64) - pivot = -pivot from BitVec.zero_sub pivot]
       dsimp only [ratLoopAux] at hpure
       refine ratLoopStep hprf_fit hcap64 htbl hidx hm'
         (fun hnone => goFail (by rw [hnone] at hpure; exact hpure) hm')
@@ -414,8 +413,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                 (c.mv + 1) ⋆ (PoolUsed ⋆ RatTail)) m_w)
             (fun Jsub hJsub => by
               have hm'_d : (PState c.mv c.vb c.tb te_base baseAssign baseTrail tf (c.mv + 1) ⋆
-                  (ZeroTermInts dls dlits ⋆ (R_d ⋆ RatTail))) m' := by
-                rw [hpu_d] at hm'; fperm hm'
+                  (ZeroTermInts dls dlits ⋆ (R_d ⋆ RatTail))) m' := by rw [hpu_d] at hm'; fperm hm'
               have h32 : ∀ x ∈ dlits, IsInt32 x := fun x hx => (hval_d x hx).1
               have hne0 : ∀ x ∈ dlits, x ≠ 0 := fun x hx => (hval_d x hx).2.1
               refine wp_while_state (fun st : RatRextSt =>
@@ -437,7 +435,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                 fun Jrext ⟨i, te_r, assign_r, extTrail_r, tf_r⟩ m_r
                     ⟨hi_r, hclean_r, hm_r, hext_pure⟩ ihr => by
                   dsimp only at hi_r hclean_r hm_r hext_pure; dsimp only [Blocks.get_here]
-                  refine wp_zeroTerm_jnz hi_r h32 hne0 (by framecalc using hm_r)
+                  refine wp_zeroTerm_jnz hi_r h32 hne0 (by fperm hm_r)
                     (fun hlt => ?_) fun heq => ?_
                   · have hlit := hval_d dlits[i] (List.getElem_mem hlt)
                     rw [List.drop_eq_getElem_cons hlt] at hext_pure
@@ -474,7 +472,8 @@ public theorem lb_rat_check_wp (Γ : Env)
                               by rwa [← hbs'], by rw [hpu_d]; fperm hm_bt⟩)
                         fun hnpos => ?_
                       dsimp only [Arg.val] at hnpos
-                      frecipe wpLetB; rw [show (0 : BitVec 64) - dlits[i] = -dlits[i] by simp]
+                      frecipe wpLetB
+                      rw [show (0 : BitVec 64) - dlits[i] = -dlits[i] from BitVec.zero_sub dlits[i]]
                       have hcases := evalAssignedLit_cases assign_r hlit
                       have hun : assign_r.get? (toLiteral (-dlits[i])).1 = none := by
                         simpa [toLiteral_neg hlit] using (hcases.2.2 ⟨hnneg, hnpos⟩).1
@@ -482,8 +481,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                       refine assignLitChecked_spec (isValidLit_neg hlit) (bvAbs_neg hlit).symm
                         rfl htfit hm_r (fun hfull => ?_) fun m_r' tf_r' hne_len hm_r' => ?_
                       · fsimp [lbCond, hnneg, hnpos, beq_iff_eq.mpr hfull] at hext_pure
-                        rw [hext_pure] at hpure
-                        exact goFail hpure (by rw [hpu_d]; fperm hm_r)
+                        rw [hext_pure] at hpure; exact goFail hpure (by rw [hpu_d]; fperm hm_r)
                       · fsimp [lbCond, hnneg, hnpos, beq_eq_false_iff_ne.mpr hne_len] at hext_pure
                         rw [show (bvAbs dlits[i]).toNat = (toLiteral (-dlits[i])).1 by
                               simp [toLiteral, bvAbs_neg hlit],

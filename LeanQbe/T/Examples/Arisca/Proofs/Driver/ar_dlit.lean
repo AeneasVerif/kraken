@@ -58,8 +58,7 @@ public theorem ar_dlit_wp (Γ : LeanQbe.T.Env)
                 d_getD_set_eq d1 0#64 1#64 h0_lt]
             have h1_eq : d2.getD (2 ^ j.toNat) 0#64 = -1#64 := by
               dsimp only [d2]
-              rw [← hshl_toNat, d_getD_set_eq (d1.set 0 1#64) 0#64 _ hshl_d2]
-              decide
+              rw [← hshl_toNat, d_getD_set_eq (d1.set 0 1#64) 0#64 _ hshl_d2]; decide
             have hrest : ∀ k < 16, k ≠ 0 → k ≠ 2 ^ j.toNat → d2.getD k 0#64 = 0#64 := by
               intro k hk h0 h1
               dsimp only [d2]
@@ -70,7 +69,8 @@ public theorem ar_dlit_wp (Γ : LeanQbe.T.Env)
               rw [List.drop_set_of_lt hshl_lt, List.drop_set_of_lt (by decide), hdrop1]
             · rw [ite_eq_left (fun h => ‹neg ≠ 0#32› (by simpa using h))]
               exact denseEval64_lit_neg σ4 d2 hj4 h0_eq h1_eq hrest
-            · framecalc
+            · rename_i hm_s; (iterate 2 fold_pk at hm_s)
+              dsimp only [d2]; rw [hshl_toNat]; fperm hm_s
         · tactic =>
             let d2 := d1.set ((1 : BitVec 32) <<< (j.toNat % 32)).toNat 1#64
             have h1_eq : d2.getD (2 ^ j.toNat) 0#64 = 1#64 := by
@@ -83,6 +83,6 @@ public theorem ar_dlit_wp (Γ : LeanQbe.T.Env)
             · dsimp only [d2]; rw [List.drop_set_of_lt hshl_lt, hdrop1]
             · rw [ite_eq_right (fun h => h ‹neg = 0#32›)]
               exact denseEval64_lit_pos σ4 d2 hj4 h1_eq hrest
-            · framecalc
+            · rename_i hm_s; fold_pk at hm_s; dsimp only [d2]; rw [hshl_toNat]; fperm hm_s
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

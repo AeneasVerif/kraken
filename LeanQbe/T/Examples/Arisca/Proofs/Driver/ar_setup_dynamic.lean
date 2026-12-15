@@ -146,8 +146,7 @@ private theorem alloc_chain {w p tp : BitVec 64} {prevTop : Nat} {nbytes : BitVe
     p = w + BitVec.ofNat 64 A ∧ tp.toNat = A + delta ∧ align8 tp.toNat = A + alDelta := by
   obtain ⟨h1, h2⟩ := hp hne
   have hmod : A % 8 = 0 := hprev ▸ align8_mod prevTop
-  rw [hprev] at h1
-  rw [hprev, hnb] at h2
+  rw [hprev] at h1; rw [hprev, hnb] at h2
   refine ⟨h1, h2, ?_⟩
   rw [h2, align8_add_of_mod8 hmod, hal]
 
@@ -549,11 +548,9 @@ private theorem dyn_allocs_q5 (Γ : T.Env)
             try simp only [toArCtx_toArCtxState]
             dsimp only [ArCtxState.toArCtx, ArCtx.set_top, ArCtx.set_rpool])
           (lengths_upd hlens31)
-      clear hm32 hm31
-      rw [← hrpcap] at hp31
+      clear hm32 hm31; rw [← hrpcap] at hp31
       kernel_wp_change (dynChecksExpr cx)
-      unfold Q5Cont at hCont
-      exact hCont p31 tp31 m32 hb31 ht31 hp31 hm32'
+      unfold Q5Cont at hCont; exact hCont p31 tp31 m32 hb31 ht31 hp31 hm32'
 
 @[irreducible] private def Q4bCont (Γ : T.Env) (cx cap : BitVec 64) (s27 : ArCtxState)
     (baseTop : Nat) (R : Mem 64 → Prop) (Q : Post [.bool]) (X : XPost) : Prop :=
@@ -836,8 +833,7 @@ private theorem dyn_end_top_eq (top0 capn : Nat) :
       a4 + a8 + a8 + a8 + a4 + a4 + a4 + avo + ap + avs +
       a4 + a8 + a8 + a4 + a8 + a8 + ap = dynEndTop top0 capn := by
   intro t0 a4 a8 ap avo avs
-  dsimp only [dynEndTop, t0, a4, a8, ap, avo, avs]
-  omega
+  dsimp only [dynEndTop, t0, a4, a8, ap, avo, avs]; omega
 
 private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
     {cx cap : BitVec 64} {s0 s1 : ArCtxState} {baseTop : Nat} {R : Mem 64 → Prop}
@@ -907,16 +903,13 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
       tm := (s1.tm.set 0 p5).set 1 p9, ts := (s1.ts.set 0 p6).set 1 p10,
       tl := (s1.tl.set 0 p7).set 1 p11, th := (s1.th.set 0 p8).set 1 p12,
       pcap := cap * 12, pool := (s1.pool.set 0 p13).set 1 p14,
-      qcap := cap.setWidth 32 } : ArCtxState) = s15 := by
-    unfold InitDynEq at hs1; subst hs1; rfl
+      qcap := cap.setWidth 32 } : ArCtxState) = s15 := by unfold InitDynEq at hs1; subst hs1; rfl
   rw [hs15_eq]; clear hs15_eq
   have hs1_w : s1.w = s0.w := by unfold InitDynEq at hs1; subst hs1; rfl
   have hs1_wl : s1.wlen = s0.wlen := by unfold InitDynEq at hs1; subst hs1; rfl
   have hs1_top : s1.top = s0.top := by unfold InitDynEq at hs1; subst hs1; rfl
-  rw [hs1_w, hs1_wl] at hfit
-  rw [hs1_top] at hbase0 ht0_le
-  rw [hs1_w, hs1_top] at hp1
-  rw [hs1_w] at hp2 hp3 hp4 hp5 hp6 hp7 hp8 hp9 hp10 hp11 hp12 hp13 hp14
+  rw [hs1_w, hs1_wl] at hfit; rw [hs1_top] at hbase0 ht0_le
+  rw [hs1_w, hs1_top] at hp1; rw [hs1_w] at hp2 hp3 hp4 hp5 hp6 hp7 hp8 hp9 hp10 hp11 hp12 hp13 hp14
   clear hs1 hs1_w hs1_wl hs1_top s1
   unfold Half2Cont DynPost at *
   intro p15 tp15 p16 tp16 p17 tp17 p18 tp18 p19 tp19 p20 tp20 p21 tp21 p22 tp22
@@ -943,8 +936,7 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
   have hs15_w : s15.w = s0.w := rfl
   have hs15_wl : s15.wlen = s0.wlen := rfl
   have hs15_top : s15.top = tp14 := rfl
-  rw [hs32_eq, hs15_w, hs15_wl] at hm32'
-  rw [hs15_wl] at ht31
+  rw [hs32_eq, hs15_w, hs15_wl] at hm32'; rw [hs15_wl] at ht31
   rw [hs15_w, hs15_top] at hp15
   rw [hs15_w] at hp16 hp17 hp18 hp19 hp20 hp21 hp22 hp23 hp24 hp25 hp26 hp27 hp28 hp29 hp30 hp31
   clear hs32_eq hs15_w hs15_wl hs15_top s15
@@ -1084,8 +1076,7 @@ private theorem dyn_allocs_q2 (Γ : T.Env)
                 ← mkC0Arr_set 2 0#64 (s9.pool.set 0 p13) 1 p14 (by simp [hlens9.pool])]
             try rfl)
           (lengths_upd hlens9)
-      clear hm14 hm9
-      unfold Q2Cont at hCont
+      clear hm14 hm9; unfold Q2Cont at hCont
       exact hCont p9 tp9 p10 tp10 p11 tp11 p12 tp12 p13 tp13 p14 tp14
         m14 hb14 ht14 hp9 hp10 hp11 hp12 hp13 hp14 hm15
 
@@ -1147,8 +1138,7 @@ private theorem dyn_allocs_q1b (Γ : T.Env)
                 ← mkC0Arr_set 2 0#64 s5.tl 0 p7 hlens5.tl,
                 ← mkC0Arr_set 2 0#64 s5.th 0 p8 hlens5.th])
           (lengths_upd hlens5)
-      clear hm8 hm5
-      unfold Q1bCont at hCont
+      clear hm8 hm5; unfold Q1bCont at hCont
       exact hCont p5 tp5 p6 tp6 p7 tp7 p8 tp8 m8 hb8 ht8 hp5 hp6 hp7 hp8 hm9
 
 @[irreducible] private def Q1aCont (Γ : T.Env) (cx cap : BitVec 64) (s1 : ArCtxState)
@@ -1205,8 +1195,7 @@ private theorem dyn_allocs_q1a (Γ : T.Env)
               ArCtx.set_tcap]
             try rfl)
           (lengths_upd hlens1)
-      clear hm4 hm
-      unfold Q1aCont at hCont
+      clear hm4 hm; unfold Q1aCont at hCont
       exact hCont p1 tp1 p2 tp2 p3 tp3 p4 tp4 m4 hb4 ht4 hp1 hp2 hp3 hp4 hm5
 
 private theorem dyn_allocs_sound (Γ : T.Env)
@@ -1282,7 +1271,9 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
         exact dyn_allocs_sound Γ hAlloc
           (s1 := { s0 with rs_cap := (300000000#64).setWidth 32, rs_pcap := 300000000#64 * 12 })
           hlens (lengths_upd hlens) hwpos hfit hbase0 htop0 (by decide) (by decide)
-          (by framecalc) (by unfold InitDynEq; rfl) hQp
+          (by rw [arCtxMem_eq_bytes (lengths_upd hlens)]
+              simp only [toArCtx_set_top, toArCtx_set_rs_cap, toArCtx_set_rs_pcap] at *; fperm)
+          (by unfold InitDynEq; rfl) hQp
     · ftactic => exact hFail0
     · ftactic =>
         kernel_wp_change (dynAllocsExpr cx ((s0.wlen - s0.top - 4096#64) /
@@ -1298,6 +1289,8 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
         exact dyn_allocs_sound Γ hAlloc
           (s1 := { s0 with rs_cap := capV.setWidth 32, rs_pcap := capV * 12 })
           hlens (lengths_upd hlens) hwpos hfit hbase0 htop0 hcap16 hcapMax
-          (by dsimp only [capV]; framecalc) (by unfold InitDynEq; rfl) hQp
+          (by rw [arCtxMem_eq_bytes (lengths_upd hlens)]
+              simp only [toArCtx_set_top, toArCtx_set_rs_cap, toArCtx_set_rs_pcap] at *
+              dsimp only [capV]; fperm) (by unfold InitDynEq; rfl) hQp
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

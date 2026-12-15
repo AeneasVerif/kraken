@@ -179,8 +179,7 @@ private theorem ar_install_rule_step_inv
       monoTotalWords_congr_lt (fun k hk => (hSl k hk).1)
         (fun idx hidx => (hpj_pre idx hidx).symm)
         (fun k _ => (getD_set_ne rsMCur 0#32 _ (by omega)).symm)
-    rw [hprev, hm_last, h0_eq]
-    dsimp only [newPtop]; omega
+    rw [hprev, hm_last, h0_eq]; dsimp only [newPtop]; omega
   · rw [polyEvalRange_succ, polyEval, polyEvalRange_succ, Nat.zero_add]
     have hpe_pre : polyEvalRange s.modW σ rsPoolJ rsM1 rsL1 rsH1 s.rs_n.toNat cnt.toNat =
         polyEvalRange s.modW σ rsPoolCur rsMCur rsLCur rsHCur s.rs_n.toNat cnt.toNat := by
@@ -276,8 +275,7 @@ private theorem ar_install_rule_step_pack
     by simpa only [sNext, hrsn_p1, hpt_new_eq] using hTot_next,
     fun k hk hge => ?_,
     by simpa only [hcnt_p1, hip1] using hPoly_next, hmDone⟩
-  have hk' : k < sCur.rs_n.toNat + 1 := by
-    dsimp only [sNext] at hk; rw [hrsn_p1] at hk; exact hk
+  have hk' : k < sCur.rs_n.toNat + 1 := by dsimp only [sNext] at hk; rw [hrsn_p1] at hk; exact hk
   rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hk') with rfl | hklt
   · have hsym_last := symListAt_copy_slice (mlen := mlen.toNat)
       (by rw [← hmlen_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq]) mlen.isLt
@@ -456,16 +454,13 @@ private theorem ar_install_rule_exit_post
         have h0 : rsPoolCur.getD (rsMCur.getD k 0#32).toNat 0#32 =
             rsPool.getD (rsM.getD k 0#32).toNat 0#32 := by
           rw [hm_eq]; exact hpreP (rsM.getD k 0#32).toNat (hRsOk k hk_lt).1.1
-        simp only [symListAt, h0]
-        apply List.map_congr_left
+        simp only [symListAt, h0]; apply List.map_congr_left
         intro r hr; rw [List.mem_range] at hr; rw [hm_eq]
         exact congrArg BitVec.toNat (hpreP ((rsM.getD k 0#32).toNat + 1 + r)
           (by have := (hRsOk k hk_lt).1.2; omega))
-      rw [hpool_eq] at hx
-      exact hSbRs k hk_lt x hx
+      rw [hpool_eq] at hx; exact hSbRs k hk_lt x hx
     · obtain ⟨idx, hidx, heq⟩ := hGsyMapCur k hk (Nat.le_of_not_lt hk_lt)
-      rw [heq] at hx
-      exact hSbGsy idx hidx x hx
+      rw [heq] at hx; exact hSbGsy idx hidx x hx
   · have hnout_c : sCur.modW = s.modW := by rw [hsCur]; rfl
     rw [hnout_c]
     refine rulesRep_install_done hsCur ho_lt hn16 (List.length_set)
@@ -542,8 +537,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
             have hi_lt : i.toNat < n.toNat := by wnf_omega
             have hip1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
             have h5i_sw : (BitVec.setWidth 64 (5 * i) * 4) =
-                BitVec.ofNat 64 (4 * (5 * i.toNat)) := by
-              apply BitVec.eq_of_toNat_eq; wnf_omega
+                BitVec.ofNat 64 (4 * (5 * i.toNat)) := by apply BitVec.eq_of_toNat_eq; wnf_omega
             have h5i_ok := hGsyOk i.toNat hi_lt
             have h5i_1 : 5 * i.toNat < 80 := h5i_ok.1.1
             have h5i_len : MonoSliceOk gsy (5 * i.toNat) gsy.length :=
@@ -557,8 +551,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                 array (t := i32) s.gsy gsy ⋆
                 (array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
                  array64 s.gcl gcl ⋆ array64 s.gch gch ⋆
-                 rsMem s rsMCur rsLCur rsHCur rsPoolCur ⋆ R)) m' := by
-              rw [hrs_part_c]; framecalc using hmCur
+                 rsMem s rsMCur rsLCur rsHCur rsPoolCur ⋆ R)) m' := by rw [hrs_part_c]; fperm hmCur
             refine wp_join_group (ts := [i32]) (fun pj m'' =>
                 pj.1.toNat ≤ i.toNat + 1 ∧
                 InstallInv cx s ruleOff ruleN partnerArr rsM rsPool gsy rsL rsH gcl gch R
@@ -723,10 +716,13 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                                           · rw [getD_set_ne rsPoolJ 0#32 _ (by wnf_omega)]
                                             exact hpj_cp r hrlt
                                         · dsimp only [rsPoolNext]
-                                          rw [← set_eq_of_eq (xs := rsPoolJ)
-                                            (i := (sCur.rs_ptop + BitVec.setWidth 64 jV).toNat)
-                                            hdst_eq rfl]
-                                          framecalc
+                                          rename_i hm_s; fold_pk at hm_s
+                                          unfold arrayPad; dsimp only [Ty.bytes, Ty.size]
+                                          rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sCur ∧ _›).1,
+                                            List.length_set]
+                                          simp only [toArCtx_set_rs_pool,
+                                            Nat.add_comm jV.toNat (5 * i.toNat)] at hm_s
+                                          fperm hm_s
                                   · ftactic =>
                                       have hnc : ¬ jV.toNat ≤ mlen.toNat := by
                                         dsimp only [mlen]
@@ -750,13 +746,21 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                                         exact hFinishCopy rsPoolJ _ hpj_l hpj_pre
                                           (fun r hr => hpj_cp r (hj_eq.symm ▸ hr))
                                           hrsn_p1 hcnt_p1 hpt_new_eq
-                                          (by dsimp only [mlen]; framecalc)
+                                          (by dsimp only [mlen]
+                                              rw [arCtxMem_eq_bytes (by
+                                                have := (‹ArCtxLengthsOk sCur ∧ _›).1
+                                                ar_ctx_lengths)]
+                                              simp only [toArCtx_set_rs_ptop,
+                                                toArCtx_set_rs_n] at *; fperm)
                               · intro Jj hJj; sym => fsteps; ftactic =>
                                   refine hJj (mlen.toNat + 1) (0#32, ⟨⟩) _
                                     ⟨Nat.zero_le _, rfl, rsPoolCur, hp_l, fun _ _ => rfl,
                                       fun _ hr => absurd hr (Nat.not_lt_zero _), ?_⟩
                                   apply hInitCopy
-                                  framecalc)
+                                  rename_i hm_s; (iterate 3 fold_pk at hm_s)
+                                  rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sCur ∧ _›).1]
+                                  unfold rsMem; rw [arrayPad_u32_unfold, List.length_set]
+                                  simp only [toArCtx_set_rs_n] at hm_s; fperm [u32PadTail] hm_s)
         · ftactic =>
             have hmCur := hmCur_s (); clear hmCur_s
             have hi_eq : i.toNat = n.toNat := by wnf_omega
@@ -776,7 +780,9 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                 (fun k hk hge => by rw [← hi_eq]; exact hGsyMapCur k hk hge)
                 (fun σ hPart => by rw [← hi_eq]; exact hPoly σ hPart) hQ ?_
               rw [← hro_c, ← hrn_c, ← bv64_sw_toNat (v := o)]
-              framecalc
+              rename_i hm_s; (iterate 2 fold_pk at hm_s)
+              rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sCur ∧ _›).1]
+              simp only [toArCtx_set_rule_off] at hm_s; fperm hm_s
     · intro J hJ; sym => fsteps; tactic =>
         refine hJ n.toNat (0#32, 0#32, ⟨⟩) m
           ⟨Nat.zero_le _, Nat.le_refl _, Nat.sub_zero _, s, rsM, rsPool, rsL, rsH,

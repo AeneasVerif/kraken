@@ -113,8 +113,7 @@ private theorem tailRWords_split_one (rpool rm aArr : List (BitVec 32)) (lo len 
         tailRWords rpool rm aArr (lo + 1) len := by
   have h := tailRWords_add rpool rm aArr lo 1 len
   rw [Nat.add_comm 1 len] at h
-  rw [h, tailRWords_succ, tailRWords_zero, Nat.zero_add]
-  simp only [Nat.add_zero]
+  rw [h, tailRWords_succ, tailRWords_zero, Nat.zero_add]; simp only [Nat.add_zero]
 
 private theorem foldl_add_nat_init {α : Type} (f : α → Nat) :
     ∀ (l : List α) (init : Nat),
@@ -145,8 +144,7 @@ private theorem tailRWords_init_perm {rpool rm aArr : List (BitVec 32)} {n : Nat
   have h2 : monoTotalWords rpool rm n =
       (List.range n).foldl (fun acc idx =>
         acc + ((rpool.getD (rm.getD idx 0#32).toNat 0#32).toNat + 1)) 0 := rfl
-  rw [h1, h2]
-  exact foldl_add_nat_perm _ hp
+  rw [h1, h2]; exact foldl_add_nat_perm _ hp
 
 private def CombineRAllInv (nOut : Nat) (Valid : (Nat → Bool) → Prop)
     (rpool rm : List (BitVec 32)) (rl rh : List (BitVec 64)) (aArr : List (BitVec 32))
@@ -203,13 +201,11 @@ private theorem combineR_cadd_step {nOut n i : Nat} {Valid : (Nat → Bool) → 
   refine ⟨rfl, by omega, by omega, rfl, ?_, fun σ hσ => ?_⟩
   · rw [hjp1]
     have hsp : n - j.toNat = (n - (j.toNat + 1)) + 1 := by omega
-    rw [hsp, tailRWords_split_one] at hwJ
-    omega
+    rw [hsp, tailRWords_split_one] at hwJ; omega
   · rw [hjp1]
     have hsp : n - j.toNat = (n - (j.toNat + 1)) + 1 := by omega
     have hcur := hsumJ σ hσ
-    rw [hsp, polyEvalIdxOf_split_one] at hcur
-    rw [← hcur]; clear hcur
+    rw [hsp, polyEvalIdxOf_split_one] at hcur; rw [← hcur]; clear hcur
     simp only [termEval, hsym]
     cases monoValL σ (symListAt rpool (rm.getD h0.toNat 0#32).toNat)
     · simp [BitVec.zero_add]
@@ -302,13 +298,13 @@ private theorem array32_sep_ne {p q : BitVec 64} {xs ys : List (BitVec 32)} {R :
   let Rrest := array (t := i32) (p + BitVec.ofNat 64 i32.bytes) xs' ⋆
     array (t := i32) (p + BitVec.ofNat 64 i32.bytes) ys' ⋆ R
   have hm' : (cell (t := i32) p x ⋆ (cell (t := i32) p y ⋆ Rrest)) m :=
-    by dsimp only [Rrest]; framecalc using hm
+    by dsimp only [Rrest]; fperm hm
   obtain ⟨_, hst⟩ := store_cell (t := i32) (a := p) (v0 := x) (R := cell (t := i32) p y ⋆ Rrest)
     (y + 1#32) (by decide) hm'
   have h1 := loadVal_cell (t := i32) (a := p) (v := y + 1#32)
     (R := cell (t := i32) p y ⋆ Rrest) (by decide) hst
   have hst' : (cell (t := i32) p y ⋆ (cell (t := i32) p (y + 1#32) ⋆ Rrest))
-      (storeMem m i32 p (y + 1#32)) := by framecalc using hst
+      (storeMem m i32 p (y + 1#32)) := by fperm hst
   have h2 := loadVal_cell (t := i32) (a := p) (v := y)
     (R := cell (t := i32) p (y + 1#32) ⋆ Rrest) (by decide) hst'
   rw [h1] at h2; injection h2 with heq; wnf_omega
@@ -388,8 +384,9 @@ public theorem buildR_combine_wp (Γ : T.Env)
     arCtxMem cx s ⋆ array (t := i32) s.rm rm ⋆ array64 s.rl rl ⋆ array64 s.rh rh ⋆
     array (t := i32) s.rpool rpool ⋆ array (t := i32) aPtr aArr ⋆
     array (t := i32) bPtr bArr ⋆ Rro
+  have hls : ArCtxLengthsOk s := arCtxMem_lengths (by fperm hm : (arCtxMem cx s ⋆ _) _)
   have hm0 : (array (t := i32) s.rm2 rm2 ⋆ array64 s.rl2 rl2 ⋆
-      array64 s.rh2 rh2 ⋆ Rcmb) m := by dsimp only [Rcmb, Rro]; framecalc using hm
+      array64 s.rh2 rh2 ⋆ Rcmb) m := by dsimp only [Rcmb, Rro]; fperm hm
   clear hm; dsimp only [buildRPass4Expr]
   refine wp_loop_group (CombineRAllInv s.modW Valid rpool rm rl rh aArr n.toNat
       s.rcap.toNat s.rm2 s.rl2 s.rh2 rm2 rl2 rh2 Rcmb) ?_ ?_
@@ -412,13 +409,10 @@ public theorem buildR_combine_wp (Γ : T.Env)
           have hmC0 : (arCtxMem cx s ⋆ array (t := i32) aPtr aArr ⋆ array64 s.rl rl ⋆
               array64 s.rh rh ⋆ array (t := i32) s.rm rm ⋆ array (t := i32) s.rpool rpool ⋆
               array (t := i32) s.rm2 rm2C ⋆ array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆
-              array (t := i32) bPtr bArr ⋆ Rro) mC := by
-            dsimp only [Rcmb] at hmC; framecalc using hmC
+              array (t := i32) bPtr bArr ⋆ Rro) mC := by dsimp only [Rcmb] at hmC; fperm hmC
           let l0 := rl[h0.toNat]'hh0_rl
           let h_init := rh[h0.toNat]'hh0_rh
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               refine wp_loop_group (CombineRJInv s.modW n.toNat i.toNat Valid
                   rpool rm rl rh aArr h0 mC) ?_ ?_
               · rintro JJ jrem ⟨l, h, j, ⟨⟩⟩ mJ hrecJ ⟨hmJ, hj_lo, hj_le, hjrem, hwJ, hsumJ⟩
@@ -445,13 +439,13 @@ public theorem buildR_combine_wp (Γ : T.Env)
                           Nat.mod_eq_of_lt (by omega : k2.toNat + 1 < 2 ^ 32)]
                       have hm_elem : rm[h0.toNat]'hh0_rm = rm.getD h0.toNat 0#32 :=
                         (getD_eq_getElem rm 0#32 hh0_rm).symm
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
+                      sym => fsteps_nogrp; ftactic =>
                           refine combineR_emit_step hrm2C_len hrl2C_len hrh2C_len
                             hrm2C_rc hrl2C_rc hrh2C_rc hn_rcap hk2_le_i hj_lo hj_le hkp1 hh0_lt
                             hSl hpref hwJ hwC hsumJ hevC ?_
-                          rw [← hm_elem]; dsimp only [Rcmb]; framecalc
+                          rw [← hm_elem]; dsimp only [Rcmb]; rw [arCtxMem_eq_bytes hls]
+                          rename_i hm_s; (iterate 3 fold_pk at hm_s)
+                          simp only [toArCtx_set_rl] at hm_s; fperm hm_s
                     · intro JD hJD
                       sym =>
                         fsteps_nogrp
@@ -493,9 +487,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                           dsimp only [rm_aj]; rw [← getD_eq_getElem rm 0#32 haj_rm, haj_eq]
                         have hrm_h0_eq : rm_h0 = rm.getD h0.toNat 0#32 :=
                           (getD_eq_getElem rm 0#32 hh0_rm).symm
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
+                        sym => fsteps_nogrp; ftactic =>
                             refine FC.Head.head_wp_call rfl (hMcmp _ _ _ _
                               ⟨s.rpool, rpool, rm_aj.toNat, rm_h0.toNat,
                                 arCtxMem cx s ⋆ array (t := i32) aPtr aArr ⋆ array64 s.rl rl ⋆
@@ -529,9 +521,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                                   have hrhj_eq :
                                       rhj = rh.getD (aArr.getD j.toNat 0#32).toNat 0#64 := by
                                     dsimp only [rhj]; rw [← getD_eq_getElem rh 0#64 haj_rh, haj_eq]
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
+                                  sym => fsteps_nogrp; ftactic =>
                                       refine FC.Head.head_wp_call rfl (hCadd _ _ _ _
                                         ⟨s, array (t := i32) aPtr aArr ⋆ array64 s.rl rl ⋆
                                           array64 s.rh rh ⋆ array (t := i32) s.rm rm ⋆
@@ -547,9 +537,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                                         rw [BitVec.toNat_add,
                                           show (1#32 : BitVec 32).toNat = 1 from rfl,
                                           Nat.mod_eq_of_lt (by omega : j.toNat + 1 < 2 ^ 32)]
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic =>
+                                      sym => fsteps_nogrp; ftactic =>
                                           exact hrecJ (n.toNat - (j + 1#32).toNat)
                                             (nl, nh, j + 1#32, ⟨⟩) mC (by omega)
                                             (combineR_cadd_step hj_lt hj_lo hjp1 hsym
@@ -588,12 +576,9 @@ public theorem buildR_combine_wp (Γ : T.Env)
                 array64 s.rl rl ⋆ array64 s.rh rh ⋆ array (t := i32) s.rm2 rm2C ⋆
                 array64 s.rl2 rl2C ⋆ array64 s.rh2 rh2C ⋆ array (t := i32) s.rpool rpool ⋆
                 u32PadTail s.rm rm.length ⋆ u32PadTail s.rm2 rm2.length ⋆
-                u32PadTail s.rpool rpool.length ⋆ R)) mC := by
-              rw [ha, hb] at hmC; framecalc using hmC
+                u32PadTail s.rpool rpool.length ⋆ R)) mC := by rw [ha, hb] at hmC; fperm hmC
             exact array32_sep_ne ha_pos hb_pos hsep
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               let s' : ArCtxState := { s with
                 cur_rm := s.rm2, cur_rl := s.rl2, cur_rh := s.rh2,
                 cur_rp := s.rpool, cur_nr := k2 }
@@ -607,14 +592,16 @@ public theorem buildR_combine_wp (Γ : T.Env)
               · obtain ⟨idx, hidx, heq⟩ := hpref r hr; rw [heq]; exact hSorted idx hidx
               · obtain ⟨idx, hidx, heq⟩ := hpref r hr; rw [heq] at hx; exact hSyms idx hidx x hx
               · rw [rMem_unfold]; dsimp only [s']
+                have hls' : ArCtxLengthsOk s' := by dsimp only [s']; have := hls; ar_ctx_lengths
+                rw [arCtxMem_eq_bytes hls']; dsimp only [s']
+                simp only [toArCtx_set_rm2, toArCtx_set_cur_rm, toArCtx_set_cur_rl,
+                  toArCtx_set_cur_rh, toArCtx_set_cur_rp, toArCtx_set_cur_nr] at *
                 rcases hptrs with ⟨ha, hb, hal, hbl⟩ | ⟨ha, hb, hal, hbl⟩
-                · subst ha hb; simp only [↓reduceIte, hrm2C_len]; framecalc
+                · subst ha hb; simp only [↓reduceIte, hrm2C_len]; fperm [rsMem]
                 · have hne := hne_ix ha hb
-                  subst ha hb; simp only [hne, ↓reduceIte, hrm2C_len]; framecalc
+                  subst ha hb; simp only [hne, ↓reduceIte, hrm2C_len]; fperm [rsMem]
   · intro JI hJI
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         refine hJI n.toNat (0#32, 0#32, ⟨⟩) m ⟨rm2, rl2, rh2, rfl, rfl, rfl, hrm2_len, hrl2_len,
           hrh2_len, Nat.zero_le _, Nat.zero_le _, rfl, fun _ hp => by simp at hp, ?_, ?_, hm0⟩
         · simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.sub_zero, monoTotalWords_zero,

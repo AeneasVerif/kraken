@@ -267,11 +267,9 @@ private theorem bx_strictInc_snoc {bx : List (BitVec 32)} {nb i : Nat} {i32v : B
     rw [getD_set_eq bx 0#32 i32v hnblt, getD_set_eq bx 0#32 i32v hnblt]
     by_cases hp1 : p + 1 = nb
     · have hpn : p ≠ nb := by omega
-      simp only [hpn, hp1, ↓reduceIte, hi]
-      exact hinc.1 p (by omega)
+      simp only [hpn, hp1, ↓reduceIte, hi]; exact hinc.1 p (by omega)
     · have hpn : p ≠ nb := by omega
-      simp only [hpn, hp1, ↓reduceIte]
-      exact hinc.2 p (by omega)
+      simp only [hpn, hp1, ↓reduceIte]; exact hinc.2 p (by omega)
 
 private theorem bxSymLenSum_set_nb {pool tm bx : List (BitVec 32)} {nb : Nat} {v : BitVec 32}
     (hnb : nb < bx.length) :
@@ -300,8 +298,7 @@ public theorem apply_step_budget_le {pool tm rp rm bx : List (BitVec 32)} {nR b 
       b * rSymLenSum rp rm nR + nR * bxSymLenSum pool tm bx b +
         (r + 1) * mLen + rSymLenSum rp rm (r + 1) := by
   dsimp only
-  rw [rSymLenSum_succ, Nat.add_mul, Nat.one_mul]
-  omega
+  rw [rSymLenSum_succ, Nat.add_mul, Nat.one_mul]; omega
 
 public theorem apply_row_budget_le {pool tm rp rm bx : List (BitVec 32)} {nR b : Nat} :
     let mOff := (tm.getD (bx.getD b 0#32).toNat 0#32).toNat
@@ -309,8 +306,7 @@ public theorem apply_row_budget_le {pool tm rp rm bx : List (BitVec 32)} {nR b :
     b * rSymLenSum rp rm nR + nR * bxSymLenSum pool tm bx b +
       nR * mLen + rSymLenSum rp rm nR =
       (b + 1) * rSymLenSum rp rm nR + nR * bxSymLenSum pool tm bx (b + 1) := by
-  rw [bxSymLenSum_succ, Nat.mul_add, Nat.succ_mul]
-  omega
+  rw [bxSymLenSum_succ, Nat.mul_add, Nat.succ_mul]; omega
 
 public theorem apply_outer_budget_le {pool tm rp rm bx : List (BitVec 32)} {nb nR b : Nat}
     (hb : b ≤ nb) :
@@ -344,8 +340,7 @@ public theorem vqRowPreOk_to_ok {nNets sym : Nat}
     ite_eq_right (by omega)]
   by_cases hlast : idx + 1 = nR
   · simp only [hlast, ↓reduceIte] at h ⊢
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hq32]
-    exact ⟨h.1, le_refl _, h.2.2⟩
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hq32]; exact ⟨h.1, le_refl _, h.2.2⟩
   · simp only [hlast, ↓reduceIte] at h ⊢
     exact h
 
@@ -434,7 +429,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
               array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆
               array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
               array (t := i32) s.bx bxL ⋆ arCtxMem cx s ⋆ restBx ⋆ R) mL := by
-            dsimp only [R1] at hmL; framecalc
+            dsimp only [R1] at hmL; fperm
           refine wp_join_group (fun (v : Tup Val [i32, i64]) mK =>
               ∃ bxK : List (BitVec 32),
                 bxK.length = bx.length ∧ v.1.toNat ≤ i.toNat + 1 ∧
@@ -537,13 +532,12 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
                   refine ⟨bxL', by simp [bxL', hbx_len],
                     by rw [hnbp1]; omega, by rw [hnbp1]; exact hinc',
                     by rw [hnbp1]; exact hslB', ?_,
-                    by dsimp only [R1, bxL']; framecalc⟩
+                    by dsimp only [R1, bxL']; rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
                   intro b hb
                   rw [hnbp1] at hb
                   by_cases hbn : b = nb.toNat
                   · subst hbn
-                    rw [getD_set_eq bxL 0#32 i hnb_bx, ite_eq_left rfl, ← hmOff_eq]
-                    exact hsym_mem
+                    rw [getD_set_eq bxL 0#32 i hnb_bx, ite_eq_left rfl, ← hmOff_eq]; exact hsym_mem
                   · rw [getD_set_eq bxL 0#32 i hnb_bx, ite_eq_right hbn]
                     exact hmem b (by omega)
               · fsteps_nogrp
@@ -704,8 +698,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
           have hm_rp : (array (t := i32) s.cur_rp curRp ⋆
               (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
                array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
-               array64 s.cur_rh curRh ⋆ Rtq0 ⋆ R)) m0 := by
-            fperm hm0_rtq
+               array64 s.cur_rh curRh ⋆ Rtq0 ⋆ R)) m0 := by fperm hm0_rtq
           refine wp_load_arr32_idx (base := s.cur_rp) (off := 0) (xs := curRp) (i := mrOff)
             (by simp [BitVec.add_zero]; rfl) (by have := hmr_sl.1; omega) hm_rp ?_
         fsteps_nogrp
@@ -732,8 +725,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
               rSymLenSum curRp curRm (r.toNat + 1) := by
             simp only [Nat.zero_add]
             have hlt64 : slR.toNat + (curRp[mrOff.toNat]'hmr_sl.1).toNat < 2 ^ 64 := by
-              rw [hslR, ← getD_eq_getElem curRp 0#32 hmr_sl.1, hmr_eq, ← rSymLenSum_succ]
-              omega
+              rw [hslR, ← getD_eq_getElem curRp 0#32 hmr_sl.1, hmr_eq, ← rSymLenSum_succ]; omega
             rw [← getD_eq_getElem curRp 0#32 hmr_sl.1] at hlt64 ⊢
             rw [BitVec.toNat_add, BitVec.toNat_setWidth,
               Nat.mod_eq_of_lt (a := (curRp.getD mrOff.toNat 0#32).toNat)

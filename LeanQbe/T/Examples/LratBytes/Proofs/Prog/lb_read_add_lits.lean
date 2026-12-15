@@ -55,8 +55,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
   have hcptr_ne0 : c_ptr ≠ 0 := c.pcur_ne_zero (by wnf_omega)
   have hm_hdr : (word8Array c.hdr (c.hdrWords c_ptr cur0) ⋆
       (wsFixed c ptrs PoolUsed ⋆ region c_ptr (4 * poolRem) ⋆
-        Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
-    unfold wsFixed; dsimp only [c_ptr, cur0]; fperm hm_u
+        Eq (prfBytes.At prf_ptr) ⋆ R)) m := by unfold wsFixed; dsimp only [c_ptr, cur0]; fperm hm_u
   clear hm hm_u
   frecipe wpLoad (loadl_hdr 0 (by decide) hm_hdr (by simp))
   refine wp_ws_hdr_load 7 c.plim (by decide) rfl rfl hm_hdr ?_
@@ -112,7 +111,7 @@ public theorem lb_read_add_lits_wp (Γ : Env) :
           hwcur_eq]
         exact (c.pcur_eq_plim_iff (by wnf_omega)).mpr h0)
       have hrem_b : (rem == 0) = false := beq_false_of_ne (Nat.ne_of_gt hrem_pos)
-      refine readLeb128_spec hprf_fit hidx rfl rfl (by framecalc using hm')
+      refine readLeb128_spec hprf_fit hidx rfl rfl (by fperm hm')
         (fun hleb_none => by
           dsimp only [readAddLitsAux] at hpure; rw [hleb_none] at hpure
           fsimp [lbCond, hrem_b] at hpure

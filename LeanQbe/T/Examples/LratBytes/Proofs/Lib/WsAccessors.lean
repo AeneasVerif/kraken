@@ -87,8 +87,7 @@ typedef struct {
 
 public theorem word8Array_wsState_eq_At (a : BitVec 64) (s : WsState) :
     word8Array a s.toWords = Eq (s.At a) := by
-  rw [← array64_eq_word8Array]
-  unfold WsState.toWords WsState.At WsState.toBytes
+  rw [← array64_eq_word8Array]; unfold WsState.toWords WsState.At WsState.toBytes
   simp only [array64_cons, array64_nil, sep_emp, cell64]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
@@ -182,7 +181,7 @@ public theorem load_ws_pcur {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRe
     (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
     loadVal m i64 (c.hdr + 64) = some (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) :=
   loadl_hdr (pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (cur := cur) 8 (by decide)
-    (by have hwm := (workState_sep.mp hm).2.2.2; framecalc using hwm) rfl
+    (by have hwm := (workState_sep.mp hm).2.2.2; fperm hwm) rfl
 
 public theorem load_ws_cur {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
@@ -190,7 +189,7 @@ public theorem load_ws_cur {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem
     (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
     loadVal m i64 (c.hdr + 72) = some cur :=
   loadl_hdr (pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)) (cur := cur) 9 (by decide)
-    (by have hwm := (workState_sep.mp hm).2.2.2; framecalc using hwm) rfl
+    (by have hwm := (workState_sep.mp hm).2.2.2; fperm hwm) rfl
 
 public theorem store_ws_cur
     {F c poolUsed poolRem cur cur' ptrs table PoolUsed m}
@@ -202,11 +201,10 @@ public theorem store_ws_cur
   rw [show c.hdr + (72 : BitVec 64) = c.hdr + BitVec.ofNat 64 (8 * 9) from rfl]
   obtain ⟨hok, hm1⟩ := store_word8Array (m := m)
     (xs := c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur)
-    (i := 9) cur' (by rw [hdrWords_length]; decide) (by framecalc using hwm)
+    (i := 9) cur' (by rw [hdrWords_length]; decide) (by fperm hwm)
   have hset : (c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur).set 9 cur' =
       c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur' := rfl
-  rw [hset] at hm1
-  exact ⟨hok, workState_sep.mpr ⟨hsum, htr, hpu, by fperm hm1⟩⟩
+  rw [hset] at hm1; exact ⟨hok, workState_sep.mpr ⟨hsum, htr, hpu, by fperm hm1⟩⟩
 
 public theorem ws_cb_lookup {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
@@ -215,7 +213,7 @@ public theorem ws_cb_lookup {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed pool
     ∃ v, loadVal m i64 (c.cb + BitVec.ofNat 64 (8 * i)) = some v ∧
       ((v ≠ 0 → ∃ lits, table[i]? = some (some lits)) ∧ (v = 0 → table[i]? = some none)) := by
   obtain ⟨_, ⟨hplen, htlen, hrel⟩, _, hwm⟩ := (workState_sep (F := B ⋆ R)).mp (by fperm hm)
-  refine ⟨_, load_word8Array (hplen ▸ hi) (R := _) (by framecalc using hwm), ?_⟩
+  refine ⟨_, load_word8Array (hplen ▸ hi) (R := _) (by fperm hwm), ?_⟩
   have hri := hrel i hi
   have hget : table[i]? = some (table[i]'(htlen ▸ hi)) := List.getElem?_eq_getElem _
   cases hti : table[i]'(htlen ▸ hi) <;> rw [hti] at hri hget
@@ -231,7 +229,7 @@ public theorem workState_store_cb {B R : Mem 64 → Prop} {c : WorkCfg} {poolUse
       (B ⋆ WorkState c poolUsed poolRem cur (ptrs.set i v) table' PoolUsed ⋆ R)
         (storeMem m i64 (c.cb + BitVec.ofNat 64 (8 * i)) v) := by
   obtain ⟨hsum, ⟨hplen, _, _⟩, hpu, hwm⟩ := (workState_sep (F := B ⋆ R)).mp (by fperm hm)
-  obtain ⟨hok, hm1⟩ := store_word8Array (m := m) v (hplen ▸ hi) (R := _) (by framecalc using hwm)
+  obtain ⟨hok, hm1⟩ := store_word8Array (m := m) v (hplen ▸ hi) (R := _) (by fperm hwm)
   have hws' : (WorkState c poolUsed poolRem cur (ptrs.set i v) table' PoolUsed ⋆ (B ⋆ R))
       (storeMem m i64 (c.cb + BitVec.ofNat 64 (8 * i)) v) :=
     workState_sep.mpr ⟨hsum, htr', hpu, by fperm hm1⟩

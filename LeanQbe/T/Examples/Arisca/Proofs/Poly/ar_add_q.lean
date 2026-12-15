@@ -54,8 +54,7 @@ public theorem polyEval_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     have hsn := hSl n (Nat.lt_succ_self n)
     have hsy : symListAt pool2 (mOff2.getD n 0#32).toNat =
         symListAt pool1 (mOff1.getD n 0#32).toNat := by
-      rw [hmn.1]
-      simp only [symListAt, hP _ hsn.1]
+      rw [hmn.1]; simp only [symListAt, hP _ hsn.1]
       exact List.map_congr_left fun i hi =>
         by have := List.mem_range.mp hi; have := hsn.2; rw [hP _ (by omega)]
     simp only [termEval, hsy, hmn.2.1, hmn.2.2]
@@ -308,8 +307,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
       Valid, R, hpc, htc, hqn_le, hqcap32, hpt_le, hpcap32, hnn_le, hnn2, hp0_len, hp1_len,
       hqm_len, hqs_len, hql_len, hqh_len, hMasks, hNonEmpty, hPart,
       hQmOk, hQmSorted, hQmSig, hs01_lt, hQwords, hm, hQ⟩
-  obtain ⟨restT, htEq, htBack⟩ :=
-    tMem_focus_pool s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 hpc
+  obtain ⟨restT, htEq, htBack⟩ := tMem_focus_pool s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 hpc
   let srcPool := if s.pc.toNat = 0 then pool0 else pool1
   have hpool_len : s.pcap.toNat ≤ srcPool.length := by dsimp only [srcPool]; split <;> assumption
   have hl_s : ArCtxLengthsOk s := by ar_ctx_lengths
@@ -318,8 +316,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
       s.pool.getD s.pc.toNat 0#64 :=
     (getD_eq_getElem s.pool 0#64 (by rw [hl_s.pool]; exact hpc)).symm
   have houtPtr0 : s.pool.getD s.pc.toNat 0#64 + s.ptop * 4 =
-      s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * s.ptop.toNat) := by
-    congr 1; wnf_omega
+      s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * s.ptop.toNat) := by congr 1; wnf_omega
   have hfail : Q (false, ⟨⟩) m :=
     hQ false s pool0 pool1 qm qs ql qh m hqn_le hpt_le rfl rfl rfl rfl rfl rfl rfl
       (by split <;> rfl) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩) (by simp) hm
@@ -372,7 +369,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
               array64 s.qh qh ⋆ Rtail
             refine wp_call_of_spec _ _ (arMvanish_forall_of_spec Γ hMvan (R := Rvan)
               houtPtr0 hmo2 (by rw [hp2_0]; omega) (by omega) hNonEmpty hPart
-              (by dsimp only [vals, Arg.val, Rvan]; framecalc) ?_)
+              (by dsimp only [vals, Arg.val, Rvan]; fperm) ?_)
             intro ok hvan
           fsteps_nogrp
           · ftactic =>
@@ -394,7 +391,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
                   rw [hdst_eq]
                   exact addQ_vanish_ok hlen_le2 hpref2 hp2_0 hp2_1 hp2_2
                     hQmOk hQmSorted hQmSig hQwords (hvan hok))
-                (by rw [htP]; rw [hRtail] at *; framecalc)
+                (by rw [htP]; rw [hRtail] at *; fperm)
           · ftactic =>
               have hqm_lt : s.qn.toNat < qm.length := by omega
               have hqs_lt : s.qn.toNat < qs.length := by omega
@@ -408,7 +405,10 @@ public theorem ar_add_q_wp (Γ : T.Env)
               refine wp_call_of_spec _ _ (hMsig _ _ _ _
                 ⟨s.pool.getD s.pc.toNat 0#64, pB, s.ptop.toNat, Rsig,
                   houtPtr0, hmo2, by rw [hp2_0]; omega,
-                  by dsimp only [vals, Arg.val, Rsig, qm']; framecalc, ?_⟩)
+                  by rename_i hm_s; fold_pk at hm_s
+                     dsimp only [vals, Arg.val, Rsig, qm']
+                     rw [arCtxMem_eq_bytes hl_s]; simp only [toArCtx_set_qm] at hm_s
+                     fperm hm_s, ?_⟩)
               intro sig hsig
             fsteps_nogrp
             ftactic =>
@@ -449,12 +449,14 @@ public theorem ar_add_q_wp (Γ : T.Env)
                    by
                     dsimp only [qh']
                     rw [getD_set_eq qh 0#64 _ (by omega), ite_eq_right (by omega)]⟩)
-                (fun _ => by
-                  rw [hdst_eq]; dsimp only [s']; rw [hqn_add, hpt_add]; exact hdone)
+                (fun _ => by rw [hdst_eq]; dsimp only [s']; rw [hqn_add, hpt_add]; exact hdone)
                 (by rw [htP]; rw [hRtail] at *; dsimp only [s', qm', qs', ql', qh']
                     try rw [BitVec.add_assoc s.ptop (BitVec.setWidth 64 len) 1] at *
                     try rw [BitVec.add_comm 1#64 (BitVec.setWidth 64 len)] at *
-                    framecalc)
+                    rename_i hm_s; (iterate 4 fold_pk at hm_s)
+                    rw [arCtxMem_eq_bytes (by have := hl_s; ar_ctx_lengths)]
+                    simp only [toArCtx_set_qm, toArCtx_set_qn, toArCtx_set_ptop] at hm_s
+                    fperm hm_s)
         · fsteps_nogrp
           · ftactic =>
               have h2le : 2 ≤ len.toNat := by wnf_omega
@@ -463,11 +465,12 @@ public theorem ar_add_q_wp (Γ : T.Env)
                 dsimp only [pA, p0]; split <;> simp <;> omega
             fsteps
             ftactic =>
-              dsimp only [pB]; simp only [h2le, ↓reduceIte, ← hpt2]; framecalc
+              dsimp only [pB]; simp only [h2le, ↓reduceIte]
+              rename_i hm_s; fold_pk at hm_s; fperm hm_s
           · fsteps
             ftactic =>
               have hn2 : ¬ 2 ≤ len.toNat := by wnf_omega
-              dsimp only [pB]; simp only [hn2, ↓reduceIte]; framecalc
+              dsimp only [pB]; simp only [hn2, ↓reduceIte]; fperm
       · fsteps_nogrp
         · ftactic =>
             have h1le : 1 ≤ len.toNat := by wnf_omega
@@ -475,11 +478,13 @@ public theorem ar_add_q_wp (Γ : T.Env)
             have : (s.ptop + 1#64).toNat < p0.length := by dsimp only [p0]; simp; omega
           fsteps
           ftactic =>
-            dsimp only [pA, p0]; simp only [h1le, ↓reduceIte, ← hpt1]; framecalc
+            dsimp only [pA, p0]; simp only [h1le, ↓reduceIte]
+            rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s
         · fsteps
           ftactic =>
             have hn1 : ¬ 1 ≤ len.toNat := by wnf_omega
-            dsimp only [pA, p0]; simp only [hn1, ↓reduceIte]; framecalc
+            dsimp only [pA, p0]; simp only [hn1, ↓reduceIte]
+            rename_i hm_s; fold_pk at hm_s; fperm hm_s
   · intro Js hJs
     clear hm mkHmU hfail htEq hQ
     sym =>

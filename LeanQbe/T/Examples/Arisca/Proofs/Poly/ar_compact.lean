@@ -58,8 +58,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
   have hpc_xor : (s.pc ^^^ 1#32).toNat = 1 - s.pc.toNat := by
     rcases bv32_lt2_cases hpc with h | h <;> rw [h] <;> decide
   have hsrcTm_len : s.tcap.toNat ≤ srcTm.length := by dsimp only [srcTm]; split <;> assumption
-  have hsrcPool_len : s.pcap.toNat ≤ srcPool.length := by
-    dsimp only [srcPool]; split <;> assumption
+  have hsrcPool_len : s.pcap.toNat ≤ srcPool.length := by dsimp only [srcPool]; split <;> assumption
   have hdstPool_len : s.pcap.toNat ≤ dstPool0.length := by
     dsimp only [dstPool0]; split <;> assumption
   obtain ⟨restT, hm_split, hfoc_all⟩ := tMem_focus_eq s hpc htc tm0 tm1
@@ -68,8 +67,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
       array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstPool0 ⋆
       array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆ restT ⋆ R)) m := by
     rw [hm_split] at hm; fperm hm
-  clear hm
-  rw [arCtxMem_iff_tables] at hm_arr
+  clear hm; rw [arCtxMem_iff_tables] at hm_arr
   obtain ⟨hl_s, hm_tbl⟩ := hm_arr
   dsimp only [ArCtxState.u32Blk, arCtxTablesMem, arCtxNonTablesEval] at hm_tbl
   have hpool_pc : s.pool[s.pc.toNat]'(by rw [hl_s.pool]; exact hpc) =
@@ -91,7 +89,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
            array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) dstPool0 ⋆
            array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆ restT ⋆ R)) m :=
         arCtxMem_iff_tables.mpr ⟨hl_s, by
-          dsimp only [ArCtxState.u32Blk, arCtxTablesMem, arCtxNonTablesEval]; framecalc⟩
+          dsimp only [ArCtxState.u32Blk, arCtxTablesMem, arCtxNonTablesEval]; fperm⟩
       clear hm_tbl
     floop_inv
       (inv := fun (k, i, ()) m' =>
@@ -146,8 +144,7 @@ public theorem ar_compact_wp (Γ : T.Env) :
         ftactic =>
           let len := srcPool[(tmCur[i.toNat]'hi_tm).toNat]'htm_cur_lt
           have hlen_eq : len.toNat = (srcPool.getD mOff 0#32).toNat := by
-            dsimp only [len, mOff]
-            rw [← getD_eq_getElem srcPool 0#32 htm_cur_lt, hsrcTm_i]
+            dsimp only [len, mOff]; rw [← getD_eq_getElem srcPool 0#32 htm_cur_lt, hsrcTm_i]
         floop_inv
           (inv := fun (j, ()) m'' =>
             ∃ dstIn : List (BitVec 32),
@@ -161,15 +158,14 @@ public theorem ar_compact_wp (Γ : T.Env) :
         · fjump
           ftactic =>
             exact ⟨dstCur, rfl, Nat.zero_le _, fun _ _ => rfl,
-              fun _ ht => by simp at ht, by framecalc⟩
+              fun _ ht => by simp at ht, by fperm⟩
         · ftactic =>
             rename_i J2 m'' hrec2 dstIn hdstIn_len hj_le hOld hCopied hm''
           fstep; fstep
           · ftactic =>
               have hj_le_len : j.toNat ≤ len.toNat := BitVec.le_def.mp ‹j ≤ _›
               have hm_j : mOff + j.toNat < srcPool.length := by
-                have hm2 : mOff + 1 + (srcPool.getD mOff 0#32).toNat ≤ srcPool.length :=
-                  hmSlice.2
+                have hm2 : mOff + 1 + (srcPool.getD mOff 0#32).toNat ≤ srcPool.length := hmSlice.2
                 rw [← hlen_eq] at hm2; omega
               have htm_j : (tmCur[i.toNat]'hi_tm).toNat + j.toNat < srcPool.length := by
                 rw [← hsrcTm_i]; exact hm_j
@@ -185,10 +181,11 @@ public theorem ar_compact_wp (Γ : T.Env) :
                 refine ⟨dstIn.set (k.toNat + j.toNat)
                   (srcPool[(tmCur[i.toNat]'hi_tm).toNat + j.toNat]'htm_j),
                   by simp [hdstIn_len], by erw [hjp1]; omega, fun q hq => ?_,
-                  fun t ht => ?_, by framecalc⟩
+                  fun t ht => ?_,
+                  by rename_i hm_s; fold_pk at hm_s
+                     simp only [Nat.add_comm j.toNat] at hm_s; fperm hm_s⟩
                 · rw [getD_set_eq dstIn 0#32 _ hd_kj]
-                  simp only [show q ≠ k.toNat + j.toNat by omega, ↓reduceIte]
-                  exact hOld q hq
+                  simp only [show q ≠ k.toNat + j.toNat by omega, ↓reduceIte]; exact hOld q hq
                 · rw [getD_set_eq dstIn 0#32 _ hd_kj]
                   by_cases htj : t = j.toNat
                   · subst htj; simp only [↓reduceIte, ← hsrcTm_i]
@@ -226,14 +223,16 @@ public theorem ar_compact_wp (Γ : T.Env) :
                   hdstIn_len.trans hdstL, by erw [hip1]; omega,
                   by erw [hip1, hkn_add]; rw [monoTotalWords_succ, hk_eq, ← hlen_eq, Nat.add_assoc],
                   by erw [hkn_add]; have hkl := hk_len_cap; rw [← hlen_eq] at hkl; omega,
-                  fun p hp => ?_, fun p hp => ?_, by framecalc⟩
+                  fun p hp => ?_, fun p hp => ?_,
+                  by rename_i hm_s; fold_pk at hm_s
+                     rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk s ∧ _›).1]
+                     simp only [toArCtx_set_tn] at hm_s; fperm hm_s⟩
                 · rw [getD_set_eq tmCur 0#32 (k.setWidth 32) hi_tm]
                   by_cases hpi : p = i.toNat
                   · subst hpi; simp only [↓reduceIte, hk32]
                     have hdst_k : dstIn.getD k.toNat 0#32 = len := by
                       have h0 := hCopied 0 (by omega)
-                      simp only [Nat.add_zero] at h0
-                      rw [h0, getD_eq_getElem srcPool 0#32 hm0_lt]
+                      simp only [Nat.add_zero] at h0; rw [h0, getD_eq_getElem srcPool 0#32 hm0_lt]
                       dsimp only [len, mOff]; simp only [← hsrcTm_i]
                     refine ⟨?_, ⟨by erw [hkn_add]; omega, by rw [hdst_k]; erw [hkn_add]; omega⟩,
                       by rw [hdst_k, hlen_eq]⟩
@@ -300,6 +299,9 @@ public theorem ar_compact_wp (Γ : T.Env) :
             exact polyEval_congr_symListAt s.modW σ dstCur tmCur srcPool srcTm _ _
               s.tn.toNat (fun p hp => (hPref p (by omega)).1)
           · dsimp only [tm0', tm1', pool0', pool1']
-            rw [hfoc2]; dsimp only [s']; framecalc
+            rw [hfoc2, arCtxMem_eq_bytes (by
+              dsimp only [s']; have := (‹ArCtxLengthsOk s ∧ _›).1; ar_ctx_lengths)]
+            dsimp only [s']; simp only [toArCtx_set_tn, toArCtx_set_pc, toArCtx_set_ptop] at *
+            fperm
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

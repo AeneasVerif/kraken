@@ -161,18 +161,15 @@ public theorem moduleOk_append2 {t t1 : List SpecEntry} {m1 M : T.Module}
   simp only [cell64, cell, toBits, show i32.bytes = 4 from rfl]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
-  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc]
-  fperm
+  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc]; fperm
 
 @[scoped framecalc] public theorem arBytesDescMem_eq_At (p aigPtr aigLen spec : BitVec 64) :
     arBytesDescMem p aigPtr aigLen spec =
       Eq (({ aig := aigPtr, aig_len := aigLen, spec := spec : ArBytesDesc }).At p) := by
-  unfold arBytesDescMem ArBytesDesc.At ArBytesDesc.toBytes
-  simp only [cell64]
+  unfold arBytesDescMem ArBytesDesc.At ArBytesDesc.toBytes; simp only [cell64]
   repeat rw [Mem.At_append_sep _ _ _
     (by simp only [List.length_append, Int.toBytes_length]; decide)]
-  simp only [Int.toBytes_length, BitVec.add_assoc]
-  fperm
+  simp only [Int.toBytes_length, BitVec.add_assoc]; fperm
 
 private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64}
     (hb : t.bytes ≤ 2 ^ 64) (h : m =*> cell (t := t) addr v) : loadVal m t addr = some v :=
@@ -180,7 +177,7 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
 
 public theorem load_bdesc_aig {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 p = some a :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arBytesDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_bdesc_aig_off0 {p a l s : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 0) = some a := by
@@ -188,46 +185,45 @@ public theorem load_bdesc_aig_off0 {p a l s : BitVec 64} {R : Mem 64 → Prop}
 
 public theorem load_bdesc_len {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 8) = some l :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arBytesDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_bdesc_spec {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 16) = some s :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arBytesDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i64 p = some a :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_aig_off0 {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
-    loadVal m i64 (p + 0) = some a := by
-  simpa using load_desc_aig hm
+    loadVal m i64 (p + 0) = some a := by simpa using load_desc_aig hm
 
 public theorem load_desc_olit {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i64 (p + 8) = some o :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_M {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 16) = some M :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_I {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 20) = some I :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_A {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 24) = some A :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem load_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 28) = some O :=
-  load_cell_fc (by decide) (by framecalc)
+  load_cell_fc (by decide) (by simp only [arAigDescMem, cell64_eq_cell] at hm; fperm hm)
 
 public theorem store_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -298,7 +294,8 @@ public theorem store_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
 
 public theorem arAigDescMem_to_region {p aigPtr olitPtr : BitVec 64} {M I A O : BitVec 32}
     {m : Mem 64} (h : arAigDescMem p aigPtr olitPtr M I A O m) : region p 32 m := by
-  framecalc
+  rw [arAigDescMem_eq_At] at h
+  exact ⟨_, by simp only [ArAigDesc.toBytes, List.length_append, Int.toBytes_length], h.symm⟩
 
 public theorem region32_to_arAigDescMem {p : BitVec 64} {m : Mem 64} (hm : region p 32 m) :
     ∃ aigPtr olitPtr M I A O, arAigDescMem p aigPtr olitPtr M I A O m := by
@@ -313,13 +310,11 @@ public theorem region_split3 (a p2 p3 : BitVec 64) {n n1 n2 n3 : Nat}
   have h1 := region_merge_eq (a := a + BitVec.ofNat 64 n1) (n1 := n2) (n2 := n3)
     (n := n2 + n3) rfl (by omega)
   have h2 := region_merge_eq (a := a) (n1 := n1) (n2 := n2 + n3) (n := n) (by omega) hn
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add] at h1
-  rw [← h2, ← h1]; fperm
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add] at h1; rw [← h2, ← h1]; fperm
 
 public theorem bv64_ult_sub_max_toNat (p cap : BitVec 64)
     (h : ((0xFFFFFFFFFFFFFFFF#64 - p).ult cap) = false) :
-    p.toNat + cap.toNat < 2 ^ 64 := by
-  wnf_omega
+    p.toNat + cap.toNat < 2 ^ 64 := by wnf_omega
 
 public theorem bv64_pad8_eq (p : BitVec 64) :
     (((8 : BitVec 64) - (p &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =
@@ -339,8 +334,7 @@ public theorem wasmMemInv_store32_at {vmCtx memBase memLen memCap : BitVec 64}
       WasmMemInv true vmCtx memBase memLen memCap R (storeMem m i32 (memBase + off) v) := by
   have hbv : off = BitVec.ofNat 64 off.toNat :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt off.isLt])
-  rw [hbv]
-  exact hm.store_w .w32 hoff v
+  rw [hbv]; exact hm.store_w .w32 hoff v
 
 public theorem wasmMemInv_store64_at {vmCtx memBase memLen memCap : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -350,8 +344,7 @@ public theorem wasmMemInv_store64_at {vmCtx memBase memLen memCap : BitVec 64}
       WasmMemInv true vmCtx memBase memLen memCap R (storeMem m i64 (memBase + off) v) := by
   have hbv : off = BitVec.ofNat 64 off.toNat :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt off.isLt])
-  rw [hbv]
-  exact hm.store_w .w64 hoff v
+  rw [hbv]; exact hm.store_w .w64 hoff v
 
 /-! ## 3. Factored Loop WP Helpers -/
 
@@ -409,7 +402,7 @@ public theorem zero_arctx_loop {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
             (by rw [List.length_replicate]; omega) hzs_take (List.getElem_replicate ..).symm
         refine hrec (zi + 1#64, zs.set (zi.toNat / 1) 0#8) _ (by dsimp only; wnf_omega)
           ⟨by wnf_omega, by simp only [List.length_set, hzs_len], htake1, ?_⟩
-        clear hm hm_arr hmL; framecalc
+        rename_i hm_s; fold_pk at hm_s; rw [Nat.div_one]; fperm hm_s
     · ftactic =>
         have hzi_eq : zi.toNat = 776 := by wnf_omega
         have hzs_rep : zs = List.replicate 776 0#8 := by
@@ -470,9 +463,7 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
           (fun Js => .jump Js.1 (Arg.imm 0#64, ()))) m := by
   let aigW := M.toNat + 1
   have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by wnf_omega
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_while_record_mem (fun ki : BitVec 64 => (ki, ())) (fun ki => aigW - ki.toNat)
         (fun ki mL => ki.toNat ≤ aigW ∧ WasmMemInv true vmCtx memBase memLen memCap
           (array64 hostAigPtr aig ⋆ array (t := i32) hostOlitPtr olit ⋆ R) mL)
@@ -482,13 +473,12 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
         fsteps_nogrp
         · ftactic =>
             have hki_lt : ki.toNat < M.toNat + 1 := by wnf_omega
-            have hmA : mL =*> array64 hostAigPtr aig := by have := hmL.2; framecalc
+            have hmA : mL =*> array64 hostAigPtr aig := by fperm hmL.2
           fsteps_nogrp
           ftactic =>
             have hea : (aigOffBv + ki * 8#64).toNat + 8 ≤ memCap.toNat := by wnf_omega
             have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by wnf_omega
-            have hmL_st :=
-              wasmMemInv_store64_at hmL hea (aig[ki.toNat]'(by omega))
+            have hmL_st := wasmMemInv_store64_at hmL hea (aig[ki.toNat]'(by omega))
             rw [← BitVec.add_assoc] at hmL_st
             refine FC.C0Stepper.wp_store_of Γ Q X i64 _ _ _ _ hmL_st.1 ?_
             sym =>
@@ -506,13 +496,11 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
               fsteps_nogrp
               · ftactic =>
                   have hkj_lt : kj.toNat < O.toNat := by wnf_omega
-                  have hmO : mL2 =*> array (t := i32) hostOlitPtr olit := by
-                    have := hmL2.2; framecalc
+                  have hmO : mL2 =*> array (t := i32) hostOlitPtr olit := by fperm hmL2.2
                 fsteps_nogrp
                 ftactic =>
                   let off2 : BitVec 64 := olitOffBv + kj.setWidth 64 * 4#64
-                  have hea2 : off2.toNat + 4 ≤ memCap.toNat := by
-                    dsimp only [off2]; wnf_omega
+                  have hea2 : off2.toNat + 4 ≤ memCap.toNat := by dsimp only [off2]; wnf_omega
                   have hmL2_st :=
                     wasmMemInv_store32_at hmL2 (off := off2) hea2 (olit[kj.toNat]'(by omega))
                   rw [show memBase + off2 = memBase + olitOffBv + kj.setWidth 64 * 4#64 by
@@ -602,7 +590,8 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
           ⟨by wnf_omega, by simp only [List.length_set, hlenCA], ?_, ?_⟩
         · rw [hki1, ← hdiv]
           exact take_set_succ (hlenCA.trans hLenA.symm) (by omega) (hdiv ▸ hpreA) rfl
-        · clear hm hmL; framecalc
+        · rename_i hm_s; fold_pk at hm_s; simp only [toArCtx_set_aig] at hm_s
+          rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk s ∧ _›).1]; simp only [vSet, hdiv]; fperm hm_s
     · ftactic =>
         have hki_eq : ki.toNat = aigW := by wnf_omega
         have hcur_eq : curA = aig := by
@@ -629,14 +618,14 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
                 ⟨by wnf_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
               · rw [hkj1]
                 exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) hpreO rfl
-              · clear hm hmL hmL2; framecalc
+              · rename_i hm_s; fold_pk at hm_s; simp only [toArCtx_set_olit] at hm_s
+                rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk s ∧ _›).1]; fperm hm_s
           · ftactic =>
               have hkj_eq : kj.toNat = O.toNat := by wnf_omega
               have hcurO_eq : curO = olit := by
                 rw [← List.take_of_length_le (Nat.le_of_eq hlenCO'), ← hkj_eq, hpreO, hkj_eq,
                   List.take_of_length_le (by omega)]
-              rw [hcurO_eq] at hmL2
-              exact hk mL2 hmL2
+              rw [hcurO_eq] at hmL2; exact hk mL2 hmL2
 
 /-! ## 4. Miter & Bit-Slice Soundness Lemmas -/
 

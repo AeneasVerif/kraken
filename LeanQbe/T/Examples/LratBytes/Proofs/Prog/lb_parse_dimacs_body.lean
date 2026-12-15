@@ -30,8 +30,6 @@ open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.LratBytes
 
-attribute [local framecalc] int4Array_nil
-
 /-! ## 1. `lb_parse_dimacs_header_wp` -/
 
 /-- Canonical WP proof for `lb_parse_dimacs_header` against `lbParseDimacsHeaderSpec`. -/
@@ -40,8 +38,7 @@ public theorem lb_parse_dimacs_header_wp (Γ : Env) :
       Func.wp Γ lbParseDimacsHeader args m Q X := by
   rintro _ m Q X ⟨cnf_ptr, hdr, cnfBytes, R, rfl, hcnf, _, hm, hpost⟩
   unfold lbParseDimacsHeader Func.wp
-  have hm_cnf : (Eq (cnfBytes.At cnf_ptr) ⋆ (region hdr 80 ⋆ R)) m := by
-    framecalc [-FC.region_open]
+  have hm_cnf : (Eq (cnfBytes.At cnf_ptr) ⋆ (region hdr 80 ⋆ R)) m := by fperm hm
   refine wp_join0 (fun m' => m' = m ∧ parseHeader cnfBytes = none)
     (fun _ m' ⟨hm', hnone⟩ => by
       subst m'; dsimp only [Blocks.get_here]; rw [wp_ret]
@@ -102,9 +99,7 @@ public theorem lb_parse_dimacs_header_wp (Γ : Env) :
   have hm80 : (region hdr WsState.sizeof ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by
     change (region hdr 80 ⋆ (Eq (cnfBytes.At cnf_ptr) ⋆ R)) m; fperm hm
   obtain ⟨ws, hm_ws⟩ := WsState.of_region_frame hm80; clear hm hm_cnf hm80
-  sym =>
-    fsteps
-    ftactic =>
+  sym => fsteps; ftactic =>
       rw [hph_ok]
       have hi6_eq : cnfBytes.length - bs7.length = i6 := by
         rw [← hd6, List.length_drop, Nat.sub_sub_self hi6]
@@ -117,7 +112,7 @@ public theorem lb_parse_dimacs_header_wp (Γ : Env) :
       rw [hi6_eq, show [BitVec.ofNat 64 mv, BitVec.ofNat 64 nc, ws.cap, ws.vb, ws.tb,
         ws.tlim, ws.cb, ws.plim, ws.pcur, cnf_ptr + BitVec.ofNat 64 i6] = ws'.toWords from rfl,
         word8Array_wsState_eq_At]
-      framecalc
+      fperm!
 
 /-! ## 2. `lb_parse_dimacs_body_wp` -/
 
@@ -192,7 +187,7 @@ private theorem body_clause_finish {c : WorkCfg} {cnf_ptr cur0 : BitVec 64} {cnf
   obtain ⟨ok_z, hpu', hm_z⟩ := wsFixed_finish_clause hrem_pos hpsum hpu hm
   obtain ⟨ok_slot, hm_slot⟩ := store_word8Array (m := storeMem m i32 wcur 0#32) pcur
     (by rw [htr.1]; exact hcid_lt)
-    (by unfold wsFixed at hm_z; framecalc using hm_z [-FC.region_open])
+    (by unfold wsFixed at hm_z; fperm hm_z)
   refine ⟨ok_z, ok_slot, ?_, hpu', by unfold wsFixed; fperm [bytes] hm_slot⟩
   have hcid_eq_len : cidNat = revClauses.reverse.length + 1 := by
     rw [List.length_reverse, hrev]; wnf_omega
@@ -222,8 +217,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
   let cur0 := cnf_ptr + BitVec.ofNat 64 idx0
   have hm_hdr : (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆
       (wsFixed c (List.replicate c.cap 0) emp ⋆ region c.pbase (4 * c.poolInts) ⋆
-        Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by
-    unfold wsFixed; dsimp only [cur0]; fperm hm_u
+        Eq (cnfBytes.At cnf_ptr) ⋆ R)) m := by unfold wsFixed; dsimp only [cur0]; fperm hm_u
   clear hm hm_u
   frecipe wpLoad (loadl_hdr 0 (by decide) hm_hdr (by simp))
   refine wp_ws_hdr_load 1 (BitVec.ofNat 64 c.nc) (by decide) rfl rfl hm_hdr ?_
@@ -275,7 +269,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
       refine wp_cultl_nat_jnz rfl rfl hnc64 hcid64 (fun hdone => ?_) fun hndone => ?_
       · obtain rfl : cidNat = c.nc + 1 := by wnf_omega
         simp only [Nat.sub_self] at hbody_inv
-        refine skipWsCommentsQbe_spec hcnf hidx (by framecalc using hm_cl) fun j _ hj hsw => ?_
+        refine skipWsCommentsQbe_spec hcnf hidx (by fperm hm_cl) fun j _ hj hsw => ?_
         refine wp_ceql_jnz
           (fun heof => by
             have hj_eq : j = cnfBytes.length :=
@@ -347,7 +341,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                 Jfail () m' := fun m' hcl_none hm' =>
               hJfail m' ⟨by rw [← hbody_inv, parseBodyPure_succ, ← hcl_inv, hcl_none]; rfl,
                 wsFixed_fail_collapse c htr.1 hlsum hpu hm'⟩
-            refine skipWsCommentsQbe_spec hcnf hlidx2 (by framecalc using hm_lit)
+            refine skipWsCommentsQbe_spec hcnf hlidx2 (by fperm hm_lit)
               fun idx1 hidx1_lo hidx1 hsw1 => ?_
             refine wp_ceql_jnz
               (fun heof => by
@@ -395,14 +389,14 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                       by simp only [List.length_cons]; wnf_omega,
                       fun x hx => (List.mem_cons.mp hx).elim (· ▸ hlit_val) (hacc_val x),
                       hinv', hm_sw⟩
-            frecipe wpLoad (loadu8_At hlt1 (Nat.le_of_lt hcnb64) (by framecalc using hm_lit))
+            frecipe wpLoad (loadu8_At hlt1 (Nat.le_of_lt hcnb64) (by fperm hm_lit))
             frecipe wpLetC; rw [setWidth64_ofNat8]
             refine wp_ceql_jnz (fun h45 => ?_) fun hn45 => ?_
             · have hb45 : cnfBytes[idx1] = 45 := bv64_u8_eq.mp h45
               have hsw45 : skipWsComments (cnfBytes.drop lidx) =
                   45 :: cnfBytes.drop (idx1 + 1) := by rwa [hb45] at hsw1'
               frecipe wpLetB; rw [ptr_step_1]
-              refine readDimacsNat_spec hcnf hlt1 (by framecalc using hm_lit)
+              refine readDimacsNat_spec hcnf hlt1 (by fperm hm_lit)
                 (fun hnone => hfail_lit m_lit
                   (by rw [parseClausePure_succ_45 hsw45, hrem_b, hnone]; rfl) hm_lit)
                 fun v idx2 rest' hp_v hv_lt hidx2_gt hidx2 hd2 => ?_
@@ -432,7 +426,7 @@ public theorem lb_parse_dimacs_body_wp (Γ : Env) :
                     (by simp only [List.length_drop]; wnf_omega)
                     (by simp only [List.length_drop]; wnf_omega))
             · have hb_ne45 : cnfBytes[idx1] ≠ 45 := fun h => hn45 (bv64_u8_eq.mpr h)
-              refine readDimacsNat_spec hcnf hidx1 (by framecalc using hm_lit)
+              refine readDimacsNat_spec hcnf hidx1 (by fperm hm_lit)
                 (fun hnone => hfail_lit m_lit
                   (by rw [parseClausePure_succ_pos hsw1' hb_ne45, hrem_b, ← hd1, hnone]; rfl)
                   hm_lit)
