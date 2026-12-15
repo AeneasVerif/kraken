@@ -59,6 +59,20 @@ LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bez
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.lathe_pinch_guard_sound
 LeanQbe.T.Examples.BRep.Proofs.BezierCertWp LeanQbe.T.Examples.BRep.Proofs.brepBezierCertUnit
 
+# Phase 3a Universal Arb-Filtered Qqbar Geometry & Knife-Edge Curvature-Jet Sector Ordering
+# (all 23 fns + 349-fn brepQqbarGeomUnit carry in-file #assert_std3; headlines below are audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_vec2_eq_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_vec3_eq_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_dot2d_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_dot3d_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_cross3d_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomPredWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_cross2d_sgn_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomPredWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_orient2d_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_det3_sgn_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_orient3d_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_radial_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_sector_jet_cmp_wp
+
 # B-Rep Query PHOAS v0.2 wp/Wp, DecomposeSound, & BarrierTheory
 LeanQbe.T.Examples.BRep.Query.Proofs.QueryExamples LeanQbe.T.Examples.BRep.Query.Proofs.wp_iff_Wp
 LeanQbe.T.Examples.BRep.Query.Proofs.DecomposeSound LeanQbe.T.Examples.BRep.Query.Proofs.wp_theSolve_decompose_iff
