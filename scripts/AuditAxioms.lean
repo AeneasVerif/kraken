@@ -1540,9 +1540,12 @@ private def verifyUnsafeRecWF (env : Environment) (trustedStd : Std.HashSet Name
           if ← verifyPrf (← Meta.mkEqRefl rhs) then return true
       let pushArgRec (e : Expr) : Meta.Simp.SimpM Meta.Simp.Step := do
         let some mApp ← Meta.matchMatcherApp? (alsoCasesOn := true) e | return .continue
-        if mApp.remaining.isEmpty then return .continue
+        if mApp.remaining.isEmpty || !mApp.params.all (!hasAnyFVar fSet ·) ||
+            !mApp.discrs.all (!hasAnyFVar fSet ·) ||
+            !mApp.remaining[1:].all (!hasAnyFVar fSet ·) then return .continue
         let p? ← Meta.lambdaBoundedTelescope mApp.remaining[0]! 2 fun fys fBody => do
-          if fys.size != 2 then return none else return some (← Meta.inferType fys[0]!,
+          if fys.size != 2 || fBody.containsFVar fys[1]!.fvarId! then return none
+          return some (← Meta.inferType fys[0]!,
             ← Meta.mkLambdaFVars #[fys[0]!] (← Meta.inferType fBody),
             ← Meta.mkLambdaFVars #[fys[0]!] fBody)
         let some (alpha, beta, fPure) := p? | return .continue
@@ -1558,35 +1561,42 @@ private def verifyUnsafeRecWF (env : Environment) (trustedStd : Std.HashSet Name
         let mn := mApp.matcherName; let pub := mn ++ `_arg_pusher
         let privOf m := let n := ((Name.mkSimple "_private" ++ m).num 0) ++ pub
           if env.contains n then some n else none
-        let ap? := (if env.contains pub then some pub else none) <|>
+        let some argPusher := (if env.contains pub then some pub else none) <|>
           (getModuleName? env c).bind privOf <|> (getModuleName? env mn).bind privOf
-        let some argPusher := ap? | return .continue
+          | return .continue
         let pArgs := mApp.params ++ #[motive', alpha, beta, fPure, rel] ++ mApp.discrs ++ mApp.alts
         let prf ← Meta.withTransparency .all <| Meta.mkAppOptM argPusher (pArgs.map some)
         let some (_, _, prfRhs) := (← Meta.inferType prf).eq? | return .continue
+        let some rApp ← Meta.matchMatcherApp? (alsoCasesOn := true) prfRhs | return .continue
+        if rApp.matcherName != mn || rApp.params != mApp.params || rApp.motive != motive' ||
+            rApp.discrs != mApp.discrs || !rApp.remaining.isEmpty ||
+            rApp.alts.size != mApp.alts.size || rApp.altNumParams != mApp.altNumParams then
+          return .continue
+        let okAlts ← ((List.range mApp.alts.size).allM fun i =>
+          Meta.lambdaBoundedTelescope rApp.alts[i]! mApp.altNumParams[i]! fun bs bR =>
+            if bs.size != mApp.altNumParams[i]! then pure false
+            else wfEqStrict env fSet 1024 (mkApp (mkAppN mApp.alts[i]! bs) mApp.remaining[0]!) bR
+          : MetaM Bool)
+        if !okAlts then return .continue
         let res0 : Meta.Simp.Result := { expr := prfRhs, proof? := some prf }
         return .continue (some (← res0.addExtraArgs mApp.remaining[1:]))
-      let r ← Meta.withConfig (fun cfg => { cfg with etaStruct := .none }) <|
-        Meta.withTransparency .all do
-          let cfg : Meta.Simp.Config :=
-            { dsimp := false, etaStruct := .none, letToHave := false, singlePass := true }
-          let (r, _) ← Meta.Simp.main lhsStep (← Meta.Simp.mkContext (config := cfg))
-            (methods := { pre := pushArgRec })
-          return r
+      let r ← Meta.withConfig ({ · with etaStruct := .none }) <| Meta.withTransparency .all do
+        let cfg : Meta.Simp.Config :=
+          { dsimp := false, etaStruct := .none, letToHave := false, singlePass := true }
+        return (← Meta.Simp.main lhsStep (← Meta.Simp.mkContext (config := cfg))
+          (methods := { pre := pushArgRec })).1
       if !(← wfEqStrict env fSet 1024 r.expr rhs) then return false
-      if !(← Meta.withConfig (fun cfg => { cfg with etaStruct := .none })
+      if !(← Meta.withConfig ({ · with etaStruct := .none })
           (Meta.withTransparency .all (Meta.isDefEq r.expr rhs))) then return false
       verifyPrf (← r.getProof)
 private def verifyUnsafeRecOne (env : Environment) (trustedStd : Std.HashSet Name)
     (kEnv? : Option Kernel.Environment) (c : Name) (dv uv : DefinitionVal) :
     IO (Except String Bool) := do
-  if !uv.value.getUsedConstants.all fun n =>
-      (Lean.Compiler.isUnsafeRecName? n).all dv.all.contains then
-    return .ok false
+  if !uv.value.getUsedConstants.all (fun n => (Lean.Compiler.isUnsafeRecName? n).all
+      dv.all.contains) then return .ok false
   let uSubst := uv.value.replace fun
     | .const n us => (Lean.Compiler.isUnsafeRecName? n).bind fun b =>
-        if dv.all.contains b then some (mkConst b us) else none
-    | _ => none
+        if dv.all.contains b then some (mkConst b us) else none | _ => none
   let ctx : Core.Context := { fileName := "<audit-ur>", fileMap := default, maxHeartbeats := 0 }
   try
     let (ok, _) ← (Core.CoreM.toIO (ctx := ctx) (s := { env })) <| withAtLeastMaxRecDepth 8192 <|
@@ -1596,42 +1606,35 @@ private def verifyUnsafeRecOne (env : Environment) (trustedStd : Std.HashSet Nam
         let some si := Lean.Elab.Structural.eqnInfoExt.find? env c | return false
         if !dv.value.getUsedConstants.any fun n =>
             Lean.isBRecOnRecursor env n || (env.find? n matches some (.recInfo _)) then return false
-        let mut recPos : Std.HashMap Name Nat := {}
-        for g in dv.all do
-          let some gsi := Lean.Elab.Structural.eqnInfoExt.find? env g | return false
-          recPos := (recPos.insert (Lean.Compiler.mkUnsafeRecName g) gsi.recArgPos).insert
-            g gsi.recArgPos
-        let structOk ← Meta.lambdaTelescope uv.value fun xs body =>
-          if h : si.recArgPos < xs.size then
+        let some recPos := dv.all.foldlM (init := ({} : Std.HashMap Name Nat)) fun m g =>
+          (Lean.Elab.Structural.eqnInfoExt.find? env g).map fun gsi =>
+            (m.insert (Lean.Compiler.mkUnsafeRecName g) gsi.recArgPos).insert g gsi.recArgPos
+          | return false
+        if !(← Meta.lambdaTelescope uv.value fun xs body => if h : si.recArgPos < xs.size then
             let oS := ({} : Std.HashSet FVarId).insert xs[si.recArgPos].fvarId!
-            checkStructDecrease env recPos oS {} #[] 2048 body
-          else pure false
-        if !structOk then return false
+            checkStructDecrease env recPos oS {} #[] 2048 body else pure false) then return false
         let cConst := mkConst c (dv.levelParams.map Level.param)
         let checkEqThm (curEnv : Environment) (eqNm : Name) : MetaM Bool := do
           let some (.thmInfo tv) := curEnv.find? eqNm | return false
           if tv.levelParams != dv.levelParams then return false
-          let targetTy? ← Meta.forallTelescope tv.type fun xs eqBody => match eqBody.eq? with
+          let some targetTy ← (Meta.forallTelescope tv.type fun xs eqBody => match eqBody.eq? with
             | some (_, lhs, _) => if lhs != mkAppN cConst xs then pure none else do
                 some <$> Meta.mkForallFVars xs (← Meta.mkEq lhs (mkAppN uSubst xs))
-            | none => pure none
-          let some targetTy := targetTy? | return false
+            | none => pure none) | return false
           verifyProofInKEnv env curEnv trustedStd kEnv? tv.value targetTy
         if let some eqNm := findEqDefName? env c then if ← checkEqThm env eqNm then return true
         if let some eqNm ← Meta.getUnfoldEqnFor? (nonRec := false) c then
           return ← checkEqThm (← getEnv) eqNm
         return false
-    return .ok ok
-  catch e => return .error (toString e)
+    return .ok ok catch e => return .error (toString e)
 private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd initMods : Std.HashSet Name)
     (dv : DefinitionVal) (c : Name) : IO (Except String Bool) := do
   let allDecls := normAllDecls c dv
   let recompDecls := allDecls.filter fun a => (isRecompilableDef env trustedStd initMods a).isSome
   let workEnv := (env.getModuleIdxFor? c).elim cleanEnv fun mIdx =>
-    stripExtModAux Lean.Compiler.LCNF.baseExt (·.name)
-      (stripExtModAux Lean.Compiler.LCNF.monoExt (·.name)
-        (stripExtModAux Lean.Compiler.LCNF.impureSigExt (·.name) cleanEnv mIdx allDecls)
-        mIdx allDecls) mIdx allDecls
+    stripExtModAux Lean.Compiler.LCNF.baseExt (·.name) (stripExtModAux Lean.Compiler.LCNF.monoExt
+      (·.name) (stripExtModAux Lean.Compiler.LCNF.impureSigExt (·.name) cleanEnv mIdx allDecls)
+      mIdx allDecls) mIdx allDecls
   let runIn (e : Environment) (opts : Options) :
       IO (Option (Std.HashMap Name IR.Decl × Environment)) := do
     let ctx : Core.Context := { fileName := "<audit-ir>", fileMap := default, options := opts }
@@ -1654,10 +1657,8 @@ private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd initMods
     let some (m1, e1) ← runIn workEnv {} | return .ok false
     if ← checkMap m1 e1 {} then return .ok true
     let opts2 := Lean.Compiler.LCNF.compiler.small.set {} 0
-    if let some (m2, e2) ← runIn workEnv opts2 then
-      if ← checkMap m2 e2 opts2 then return .ok true
-    return .ok false
-  catch e => return .error (toString e)
+    if let some (m2, e2) ← runIn workEnv opts2 then if ← checkMap m2 e2 opts2 then return .ok true
+    return .ok false catch e => return .error (toString e)
 @[noinline] private def verifyIRRecompileIO (env : Environment)
     (trustedStd initMods : Std.HashSet Name) (kEnv? : Option Kernel.Environment)
     (irRoots : Array Name) (root : Name) (irVerified : Std.HashSet Name) :
@@ -1700,13 +1701,9 @@ private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd initMods
     return (errs, added, urBad)
   let numW := min 4 (max todo.size urTodo.size)
   let (errs, added0, urBad) ← if numW <= 1 then runSlice 0 1 else do
-    let mut tasks := #[]
-    for w in [:numW] do tasks := tasks.push (← IO.asTask (runSlice w numW))
-    let mut (es, ad, ub) : Array String × Array Name × Std.HashSet Name := (#[], #[], {})
-    for tk in tasks do
-      let (e1, a1, u1) ← IO.ofExcept tk.get
-      es := es ++ e1; ad := ad ++ a1; ub := u1.fold (·.insert ·) ub
-    pure (es, ad, ub)
+    let tasks ← (Array.range numW).mapM fun w => IO.asTask (runSlice w numW)
+    tasks.foldlM (init := (#[], #[], ({} : Std.HashSet Name))) fun (es, ad, ub) tk => do
+      let (e1, a1, u1) ← IO.ofExcept tk.get; pure (es ++ e1, ad ++ a1, u1.fold (·.insert ·) ub)
   return (errs, added0.filter (!urBad.contains ·))
 private partial def purityDfsGo (env : Environment) (trustedStd initMods : Std.HashSet Name)
     (kernelVerified : Std.HashSet Name) (csimpMap : AuditCSimpMap) (isPriv : Bool) (root : Name)

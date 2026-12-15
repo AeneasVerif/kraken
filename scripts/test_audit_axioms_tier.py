@@ -2238,14 +2238,18 @@ end R2P05UnsafeRec
             d = Path(td)
             env = {**self._lean_env, "LEAN_PATH": f"{d}:{self._lean_env['LEAN_PATH']}"}
             self._r157_compile(d, env, "R3P0", fx.R3_P0_1_2_SRC)
-            ok = self._r157_audit(d, env, "GROUP r3_ok\nR3P0 R3P0.goodMutA_two\n")
-            self.assertEqual(ok.returncode, 0, f"goodMutA failed!\n{ok.stdout}{ok.stderr}")
+            ok = self._r157_audit(
+                d, env, "GROUP r3_ok\nR3P0 R3P0.goodMutA_two\nR3P0 R3P0.goodMatchWF_ex\n"
+            )
+            self.assertEqual(ok.returncode, 0, f"goodWF failed!\n{ok.stdout}{ok.stderr}")
             for tag, const in [
                 ("r3_p0_1_mut_wf", "R3P0.mutA_one"),
                 ("r3_p0_1b_vary_f", "R3P0.badVaryF_one"),
                 ("r3_p0_2a_let_hoist", "R3P0.letHoist_zero"),
                 ("r3_p0_2b_beta_hoist", "R3P0.betaHoist_zero"),
                 ("r3_p0_2c_punit_drop", "R3P0.punitDrop_zero"),
+                ("r4_p0_1a_ap_outer", "R3P0.evilAP1_zero"),
+                ("r4_p0_1b_ap_alt", "R3P0.evilAP2_zero"),
             ]:
                 with self.subTest(r157_r3=tag):
                     res = self._r157_audit(d, env, f"GROUP {tag}\nR3P0 {const}\n")

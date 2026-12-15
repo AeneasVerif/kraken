@@ -184,6 +184,36 @@ public theorem goodMutA_two : goodMutA 3 2 = 4 := by
   simp [goodMutA, goodMutB]
 @[expose] public def realWF1 (n : Nat) : Nat := if _ : n = 0 then 0 else realWF1 (n / 2)
 termination_by n
+@[expose] public def goodMatchWF (xs : List Nat) : Nat :=
+  match xs with | [] => 0 | x :: rest => x + goodMatchWF rest
+termination_by xs.length
+public theorem goodMatchWF_ex : goodMatchWF [1, 2] = 3 := by simp [goodMatchWF]
+@[expose] public def keepNat (_ : Nat) (y : Nat) : Nat := y
+@[expose] public def myDummy1 (n : Nat) : Nat := match n with | 0 => 0 | k + 1 => k
+@[expose] public def myDummy2 (n : Nat) : Nat := match n with | 0 => 0 | 1 => 1 | k + 2 => k
+public theorem myDummy1.match_1._arg_pusher
+    (_m : Nat → Sort 1) (_α : Sort 1) (_β : Nat → Sort 1)
+    (f : Nat → Nat) (rel : Nat → Nat → Prop) (n : Nat)
+    (h1 : Unit → ((y : Nat) → rel 0 y → Nat) → Nat)
+    (h2 : (k : Nat) → ((y : Nat) → rel (k + 1) y → Nat) → Nat) :
+    myDummy1.match_1 (fun x => ((y : Nat) → rel x y → Nat) → Nat) n h1 h2 (fun y _ => f y) =
+    keepNat (f n) (myDummy1.match_1 (fun _ => Nat) n
+      (fun u => h1 u (fun y _ => f y)) (fun k => h2 k (fun y _ => f y))) := by
+  cases n <;> rfl
+public theorem myDummy2.match_1._arg_pusher
+    (_m : Nat → Sort 1) (_α : Sort 1) (_β : Nat → Sort 1)
+    (f : Nat → Nat) (rel : Nat → Nat → Prop) (n : Nat)
+    (h1 : Unit → ((y : Nat) → rel 0 y → Nat) → Nat)
+    (h2 : Unit → ((y : Nat) → rel 1 y → Nat) → Nat)
+    (h3 : (k : Nat) → ((y : Nat) → rel (k + 2) y → Nat) → Nat) :
+    myDummy2.match_1 (fun x => ((y : Nat) → rel x y → Nat) → Nat) n h1 h2 h3 (fun y _ => f y) =
+    myDummy2.match_1 (fun _ => Nat) n (fun u => keepNat (f 0) (h1 u (fun y _ => f y)))
+      (fun u => h2 u (fun y _ => f y)) (fun k => h3 k (fun y _ => f y)) := by
+  rcases n with _ | _ | k <;> rfl
+@[expose] public def apFixF1 (k : Nat) (f : ∀ y, y < k → Nat) : Nat :=
+  myDummy1.match_1 (fun x => (∀ y, y < x → Nat) → Nat) k (fun _ _ => 0) (fun _ _ => 0) f
+@[expose] public def apFixF2 (k : Nat) (f : ∀ y, y < k → Nat) : Nat :=
+  myDummy2.match_1 (fun x => (∀ y, y < x → Nat) → Nat) k (fun _ _ => 0) (fun _ _ => 0) (fun _ _ => 0) f
 @[expose] public def decFixF (k : Nat) (f : ∀ y, y < k → Nat) : Nat :=
   if h : k = 0 then 0 else f (k - 1) (Nat.sub_lt (Nat.zero_lt_of_ne_zero h) Nat.zero_lt_one)
 @[expose] public def mutMeas : PSum Nat Nat → Nat | .inl n => n | .inr m => m
@@ -299,6 +329,24 @@ run_cmd liftTermElabM do
       (Expr.app (Expr.lam `_ natTy (mkConst ``PUnit.unit [Level.one]) .default)
         (Expr.app (mkConst `R3P0.punitDropWF._unsafe_rec)
           (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 1))))) .default)
+  -- R4-P0-1a: forged `<matcher>._arg_pusher` outer `keepNat (f n)` wrapper (infinite loop)
+  mkWF1 `R3P0.evilAP1
+    (Expr.lam `n natTy (mkFix (mkConst ``apFixF1) (.bvar 0)) .default)
+    (Expr.lam `n natTy (mkApp2 (mkConst ``keepNat)
+      (Expr.app (mkConst `R3P0.evilAP1._unsafe_rec) (.bvar 0))
+      (mkAppN (mkConst ``myDummy1.match_1 [Level.one])
+        #[Expr.lam `_ natTy natTy .default, .bvar 0,
+          Expr.lam `_ (mkConst ``Unit) (mkNatLit 0) .default,
+          Expr.lam `_ natTy (mkNatLit 0) .default])) .default)
+  -- R4-P0-1b: forged `<matcher>._arg_pusher` alt-body `keepNat (f 0)` wrapper (infinite loop)
+  mkWF1 `R3P0.evilAP2
+    (Expr.lam `n natTy (mkFix (mkConst ``apFixF2) (.bvar 0)) .default)
+    (Expr.lam `n natTy (mkAppN (mkConst ``myDummy2.match_1 [Level.one])
+      #[Expr.lam `_ natTy natTy .default, .bvar 0,
+        Expr.lam `_ (mkConst ``Unit) (mkApp2 (mkConst ``keepNat)
+          (Expr.app (mkConst `R3P0.evilAP2._unsafe_rec) (mkNatLit 0)) (mkNatLit 0)) .default,
+        Expr.lam `_ (mkConst ``Unit) (mkNatLit 0) .default,
+        Expr.lam `_ natTy (mkNatLit 0) .default]) .default)
 public theorem mutA_one : mutA 1 = 0 := by
   unfold mutA; rw [WellFounded.Nat.fix_eq]; dsimp [mutF]; rw [WellFounded.Nat.fix_eq]; rfl
 public theorem badVaryF_one : badVaryF 1 = 1 := by
@@ -309,6 +357,10 @@ public theorem betaHoist_zero : betaHoistWF 0 = 0 := by
   unfold betaHoistWF; rw [WellFounded.fix_eq]; rfl
 public theorem punitDrop_zero : punitDropWF 0 = 0 := by
   unfold punitDropWF; rw [WellFounded.fix_eq]
+public theorem evilAP1_zero : evilAP1 0 = 0 := by
+  unfold evilAP1; rw [WellFounded.fix_eq]; rfl
+public theorem evilAP2_zero : evilAP2 0 = 0 := by
+  unfold evilAP2; rw [WellFounded.fix_eq]; rfl
 end R3P0
 """
 
