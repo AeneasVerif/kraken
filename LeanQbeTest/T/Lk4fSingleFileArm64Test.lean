@@ -37,6 +37,7 @@ namespace LeanQbeTest.T.Lk4fSingleFileArm64Test
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbeTest.T.Lk4fSingleFileCommon
+open LeanQbeTest.T.Lk4fSingleFileRoSpec
 open LeanQbeTest.T.Lk4fSingleFileArm64RtCert
 open LeanQbeTest.T.Lk4fSingleFileArm64TcFlat
 open LeanQbeTest.T.Lk4fSingleFileArm64AdCert
@@ -45,10 +46,17 @@ open LeanQbeTest.T.Lk4fSingleFileArm64Emit
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk4fSingleFileArm64Test"
 
 #guard lkSfPublicSyms.length == 20
+#guard lkSfRoExports.length == 31
+#guard lkSfAllFnAddrSyms.length == 13
 
-#guard match Arm64.Native.assembleArm64RoCodeImage lkSfPublicSyms lkSfArm64AllCode [] with
+#guard match Arm64.Native.assembleArm64RoCodeImage lkSfRoExports lkSfArm64AllCode [] with
   | .ok (img, _) =>
-    img.nxValid lkSfPublicSyms && img.rodataOff == img.text.size && img.text.size > 0
+    img.nxValid lkSfRoExports && img.rodataOff == img.text.size && img.text.size > 0 &&
+    checkSfCbOffsetsPos img &&
+    lkSfAllFnAddrSyms.all fun s =>
+      match img.entry? s with
+      | some off => 0 < off && off < img.codeSize
+      | none => false
   | .error _ => false
 
 private def hasSubstr (hay needle : String) : Bool :=
@@ -200,9 +208,18 @@ theorem lkSfArm64_std3_bundle : True := by
   let _ := @lkSfArm64_codeSpecOk_plain
   let _ := @lkSfArm64_codeSpecOk_modeV
   let _ := @lkSfArm64CompiledDag
+  let _ := @lkSfPublicSyms_sub_roExports
+  let _ := @lkSfAllFnAddrSyms_sub_roExports
+  let _ := @lkSfRoExports_nodup
+  let _ := @ro_codeAddr_ne_zero_of_checkSfCbOffsetsPos
+  let _ := @lkSf5StageWpHyp_toWithAddrs
+  let _ := @lkSf_realize5Stage_spec_of_entries
   let _ := @lkSfArm64RealizationRoAt
   let _ := @lkSfArm64RealizationRoAt_plain
   let _ := @lkSfArm64RealizationRoAt_modeV
+  let _ := @lkSfArm64_spec_of_entries
+  let _ := @lkSfArm64_spec_of_entries_plain
+  let _ := @lkSfArm64_spec_of_entries_modeV
   let _ := @lkSfArm64_byteSemRoRel_sound.{0}
   let _ := @lkSfObj1Arm64_elf_sound
   let _ := @lkSfObj2Arm64_elf_sound
@@ -215,6 +232,12 @@ theorem lkSfArm64_std3_bundle : True := by
   , ``lkSfModeVArm64_bound_le_ind1b
   , ``lkSfIndArm64_fnAddr_bounds_sound
   , ``lkSfAdArm64_fnAddr_bounds_sound
+  , ``lkSfPublicSyms_sub_roExports
+  , ``lkSfAllFnAddrSyms_sub_roExports
+  , ``lkSfRoExports_nodup
+  , ``ro_codeAddr_ne_zero_of_checkSfCbOffsetsPos
+  , ``lkSf5StageWpHyp_toWithAddrs
+  , ``lkSf_realize5Stage_spec_of_entries
   , ``lkSf_csMv_of_singleton
   , ``lkSf_cs1b_of_bot
   , ``lkSf_cs1b_of_singleton

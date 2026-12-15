@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.Lk4fSingleFileCommon
+public import LeanQbeTest.T.Lk4fSingleFileRoSpec
 public import LeanQbeTest.T.Lk4fSingleFileX64RtCert
 public import LeanQbeTest.T.Lk4fSingleFileX64TcPlan
 public import LeanQbeTest.T.Lk4fSingleFileX64TcFlat
@@ -80,6 +81,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs (TcCheckRule)
 open LeanQbe.T.Examples.LeanKernel.Accel (CallSafe evalFuelFree callSafe_iff_exists_pow2_ok)
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64 (jitWpX64Backend)
 open LeanQbeTest.T.Lk4fSingleFileCommon
+open LeanQbeTest.T.Lk4fSingleFileRoSpec
 open LeanQbeTest.T.Lk4fSingleFileX64RtPlan
 open LeanQbeTest.T.Lk4fSingleFileX64RtCert
 open LeanQbeTest.T.Lk4fSingleFileX64TcPlan
@@ -1231,17 +1233,20 @@ theorem lkSfX64AllCode_noBareRel :
   hExt3bEq := lkSfX64_hExt3bEq
   hExt3bDisj := lkSfX64_hExt3bDisj
 
-/-- Assembled NX x86-64 `RoCodeImage` build witness for `lkSfX64AllCode` with empty `.rodata`. -/
+/-- Assembled NX x86-64 `RoCodeImage` build witness for `lkSfX64AllCode` exporting all `31`
+`lkSfRoExports` (`20` public entrypoints + all `13` `.fnAddr` callbacks), empty `.rodata`, and
+verified strictly-positive in-bounds callback offsets (`checkSfCbOffsetsPos img = true`). -/
 @[expose] def lkSfX64Built (img : RoCodeImage) : Prop :=
-  Amd64.Native.assembleX64RoCodeImage {} lkSfPublicSyms lkSfX64AllCode [] = .ok img ∧
-  img.rodataOff = img.text.size
+  Amd64.Native.assembleX64RoCodeImage {} lkSfRoExports lkSfX64AllCode [] = .ok img ∧
+  img.rodataOff = img.text.size ∧
+  checkSfCbOffsetsPos img = true
 
 /-- Constructive Plain-mode `LkSf5StageCodeSpecOk` on `x64RoHostOfBuild` (`0` extra assumptions!).
 -/
 theorem lkSfX64_codeSpecOk_plain (img : RoCodeImage) (hbuilt : lkSfX64Built img)
     (Γplain Γ : RoState → Env) :
     LkSf5StageCodeSpecOk x64Target img
-      (Amd64.Native.x64RoHostOfBuild {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1)
+      (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
       Γplain Γ (lkSfCoreVmCodeSpec Γplain) (fun _ => lkSfBotCodeSpec)
       (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ) 1024 8192 19456 24576 :=
   lkSf_codeSpecOk_plain
@@ -1250,14 +1255,15 @@ theorem lkSfX64_codeSpecOk_plain (img : RoCodeImage) (hbuilt : lkSfX64Built img)
 theorem lkSfX64_codeSpecOk_modeV (img : RoCodeImage) (hbuilt : lkSfX64Built img)
     (Γplain Γ : RoState → Env) :
     LkSf5StageCodeSpecOk x64Target img
-      (Amd64.Native.x64RoHostOfBuild {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1)
+      (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
       Γplain Γ (lkSfCoreVmCodeSpec Γplain) (lkSfModeVCodeSpec Γplain)
       (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ) 1024 8192 19456 24576 :=
   lkSf_codeSpecOk_modeV
 
 /-- **Master X64 2-Pass 5-Stage `RealizationRoAt Amd64.Native.byteSemRoRel` Builder
 (`<= std3`, `0` mock `NativeSem`):** composes Pass 1 (`Plain`) + Pass 2 (`Mode-V`) on the SAME
-assembled `RoCodeImage` host family `x64RoHostOfBuild` onto REAL `Amd64.Native.byteSemRoRel`. -/
+assembled `RoCodeImage` host family `x64RoHostOfBuild` (`lkSfRoExports`, all `13` `.fnAddr`
+callbacks exported!) onto REAL `Amd64.Native.byteSemRoRel`. -/
 @[expose] noncomputable def lkSfX64RealizationRoAt
     (img : RoCodeImage) (hbuilt : lkSfX64Built img)
     (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
@@ -1265,17 +1271,17 @@ assembled `RoCodeImage` host family `x64RoHostOfBuild` onto REAL `Amd64.Native.b
       lkSfTcX64BudgetMod.toModule Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
     (hcs : LkSf5StageCodeSpecOk x64Target img
-      (Amd64.Native.x64RoHostOfBuild {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1)
+      (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
       Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b 1024 8192 19456 24576) :
     RealizationRoAt Amd64.Native.byteSemRoRel lkSfAdLayerMod Γ Ψ3b :=
   letI : PostPairOkTables (targetNoPostPair x64Machine.abi.T) :=
     postPairOkTables_id (targetNoPostPair x64Machine.abi.T)
   lkSf_realize5Stage_roAt
     (N := x64Machine) (L := x64LowInitOps) rfl x64LowInitOk
-    lkSfX64CompiledDag lkSfPublicSyms lkSfX64AllCode lkSfX64AllCode_eq
-    img hbuilt.2
-    (Amd64.Native.x64RoHostOfBuild {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1)
-    (Amd64.Native.x64_roHostBuildOk {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1
+    lkSfX64CompiledDag lkSfRoExports lkSfX64AllCode lkSfX64AllCode_eq
+    img hbuilt.2.1
+    (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
+    (Amd64.Native.x64_roHostBuildOk {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1
       lkSfX64AllCode_noBareRel)
     Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b hwp hcs
 
@@ -1305,6 +1311,102 @@ assembled `RoCodeImage` host family `x64RoHostOfBuild` onto REAL `Amd64.Native.b
   lkSfX64RealizationRoAt img hbuilt Γplain Γ _ _ _ _ hwp
     (lkSfX64_codeSpecOk_modeV img hbuilt Γplain Γ)
 
+/-- Direct X64 `img.Spec` lifter threading `LkSfCodeAddrsNonNull ro` (all 13 `.fnAddr` callbacks
+resolved to non-null code addresses!) into BOTH `hwp` AND `hbodySpec` (`<= std3`). -/
+theorem lkSfX64_spec_of_entries
+    (img : RoCodeImage) (hbuilt : lkSfX64Built img)
+    (Γplain Γ : RoState → Env) (Ψmv Ψ1b Ψ3a Ψ3b : RoState → CodeSpecEnv)
+    (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
+      lkSfTcX64BudgetMod.toModule Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b
+      (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
+    (hcs : LkSf5StageCodeSpecOk x64Target img
+      (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
+      Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b 1024 8192 19456 24576)
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
+    (hfn : fn ∈ lkSfRoExports)
+    (body : Func (nativeSig abi.args.toList) [i64])
+    (hmemFn : (⟨fn, nativeSig abi.args.toList, [i64], body⟩ : Fn) ∈ lkSfAdLayerMod.fns)
+    (hsw : abi.scratchWellFormed = true)
+    (hdomArena : ∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true)
+    (hbodySpec : ∀ ro, RoConformsAt lkSfAdLayerMod ro → LkSfCodeAddrsNonNull ro →
+      ∀ ins, dom ins = true → ∀ inBufs scrBufs,
+        ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
+        ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
+        ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m → ro.mem.inter m = ∅ →
+          Func.wpRoInd ro (Γ ro) (Ψ3b ro) body (nativeArgs inBufs scrBufs abi.args.toList) m
+            (fun rets m' => ∃ outs : NativeOutputs,
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+            (fun _ _ _ _ => False)) :
+    img.Spec Amd64.Native.byteSemRoRel dom fn abi post :=
+  letI : PostPairOkTables (targetNoPostPair x64Machine.abi.T) :=
+    postPairOkTables_id (targetNoPostPair x64Machine.abi.T)
+  lkSf_realize5Stage_spec_of_entries
+    (N := x64Machine) (L := x64LowInitOps) rfl x64LowInitOk
+    lkSfX64CompiledDag lkSfRoExports lkSfX64AllCode lkSfX64AllCode_eq
+    img hbuilt.2.1 hbuilt.2.2
+    (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
+    (Amd64.Native.x64_roHostBuildOk {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1
+      lkSfX64AllCode_noBareRel)
+    Γplain Γ Ψmv Ψ1b Ψ3a Ψ3b hwp hcs hfn body hmemFn hsw hdomArena hbodySpec
+
+/-- Closed Plain-mode X64 `img.Spec` lifter (`0` `CodeSpecOk` hypotheses, `LkSfCodeAddrsNonNull`
+threaded directly into `hwp` and `hbodySpec`!). -/
+theorem lkSfX64_spec_of_entries_plain
+    (img : RoCodeImage) (hbuilt : lkSfX64Built img) (Γplain Γ : RoState → Env)
+    (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
+      lkSfTcX64BudgetMod.toModule Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (fun _ => lkSfBotCodeSpec)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
+    (hfn : fn ∈ lkSfRoExports)
+    (body : Func (nativeSig abi.args.toList) [i64])
+    (hmemFn : (⟨fn, nativeSig abi.args.toList, [i64], body⟩ : Fn) ∈ lkSfAdLayerMod.fns)
+    (hsw : abi.scratchWellFormed = true)
+    (hdomArena : ∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true)
+    (hbodySpec : ∀ ro, RoConformsAt lkSfAdLayerMod ro → LkSfCodeAddrsNonNull ro →
+      ∀ ins, dom ins = true → ∀ inBufs scrBufs,
+        ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
+        ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
+        ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m → ro.mem.inter m = ∅ →
+          Func.wpRoInd ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) body
+            (nativeArgs inBufs scrBufs abi.args.toList) m
+            (fun rets m' => ∃ outs : NativeOutputs,
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+            (fun _ _ _ _ => False)) :
+    img.Spec Amd64.Native.byteSemRoRel dom fn abi post :=
+  lkSfX64_spec_of_entries img hbuilt Γplain Γ _ _ _ _ hwp
+    (lkSfX64_codeSpecOk_plain img hbuilt Γplain Γ) hfn body hmemFn hsw hdomArena hbodySpec
+
+/-- Closed Mode-V X64 `img.Spec` lifter (`0` `CodeSpecOk` hypotheses, `LkSfCodeAddrsNonNull`
+threaded directly into `hwp` and `hbodySpec`!). -/
+theorem lkSfX64_spec_of_entries_modeV
+    (img : RoCodeImage) (hbuilt : lkSfX64Built img) (Γplain Γ : RoState → Env)
+    (hwp : LkSf5StageWpHypWithAddrs lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule
+      lkSfTcX64BudgetMod.toModule Γplain Γ
+      (lkSfCoreVmCodeSpec Γplain) (lkSfModeVCodeSpec Γplain)
+      (lkSfIndCodeSpec Γ) (lkSfAdCodeSpec Γplain Γ)
+      (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
+    {fn : Sym} {abi : NativeAbi} {dom : NativeDom} {post : NativePost}
+    (hfn : fn ∈ lkSfRoExports)
+    (body : Func (nativeSig abi.args.toList) [i64])
+    (hmemFn : (⟨fn, nativeSig abi.args.toList, [i64], body⟩ : Fn) ∈ lkSfAdLayerMod.fns)
+    (hsw : abi.scratchWellFormed = true)
+    (hdomArena : ∀ ins, dom ins = true → nativeArenaDom abi maxNativeArenaBytes ins = true)
+    (hbodySpec : ∀ ro, RoConformsAt lkSfAdLayerMod ro → LkSfCodeAddrsNonNull ro →
+      ∀ ins, dom ins = true → ∀ inBufs scrBufs,
+        ArenaMatchesInputs inBufs ins → ArenaMatchesScratch scrBufs abi.scratch →
+        ArenaNoWrap inBufs → ArenaNoWrap scrBufs →
+        ∀ m, (arenaMem inBufs ⋆ arenaMem scrBufs) m → ro.mem.inter m = ∅ →
+          Func.wpRoInd ro (Γ ro) (lkSfAdCodeSpec Γplain Γ ro) body
+            (nativeArgs inBufs scrBufs abi.args.toList) m
+            (fun rets m' => ∃ outs : NativeOutputs,
+              ArenaReadsOuts m' scrBufs abi.outs outs ∧ post ins ⟨rets.1, outs⟩)
+            (fun _ _ _ _ => False)) :
+    img.Spec Amd64.Native.byteSemRoRel dom fn abi post :=
+  lkSfX64_spec_of_entries img hbuilt Γplain Γ _ _ _ _ hwp
+    (lkSfX64_codeSpecOk_modeV img hbuilt Γplain Γ) hfn body hmemFn hsw hdomArena hbodySpec
+
 private theorem lkSf_nativeCertRoAt_dom {sem : RoNativeSem}
     (C : LkSingleFileWpCertBundleRoAt) (hMod : C.mod = lkSfAdLayerMod)
     (R : RealizationRoAt sem lkSfAdLayerMod C.env C.codeSpec)
@@ -1328,11 +1430,11 @@ theorem lkSfX64_byteSemRoRel_sound
       lkSfTcX64BudgetMod.toModule Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀))
     (hcs : LkSf5StageCodeSpecOk x64Target img
-      (Amd64.Native.x64RoHostOfBuild {} lkSfPublicSyms lkSfX64AllCode [] img hbuilt.1)
+      (Amd64.Native.x64RoHostOfBuild {} lkSfRoExports lkSfX64AllCode [] img hbuilt.1)
       Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec 1024 8192 19456 24576)
     {ins : NativeInputs} (hdom : C.dom ins = true) :
     let R := lkSfX64RealizationRoAt img hbuilt Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec hwp hcs
-    let N := lkSf_nativeCertRoAt_of_realize C hMod R hEntry
+    let N := lkSf_nativeCertRoAt_of_realize C hMod R (lkSfPublicSyms_sub_roExports C.entry hEntry)
     N.image.arch = .x86_64 ∧
     jitWpX64Backend.arch = .x86_64 ∧
     N.image.Spec Amd64.Native.byteSemRoRel N.dom N.entry N.abi
@@ -1356,9 +1458,10 @@ theorem lkSfX64_byteSemRoRel_sound
           ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         jitWpX64Backend.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
   let R := lkSfX64RealizationRoAt img hbuilt Γplain C.env Ψmv Ψ1b Ψ3a C.codeSpec hwp hcs
-  let N := lkSf_nativeCertRoAt_of_realize C hMod R hEntry
+  let hEntryRo : C.entry ∈ R.exports := lkSfPublicSyms_sub_roExports C.entry hEntry
+  let N := lkSf_nativeCertRoAt_of_realize C hMod R hEntryRo
   have hdomN : N.dom ins = true :=
-    (congrFun (lkSf_nativeCertRoAt_dom C hMod R hEntry) ins).trans hdom
+    (congrFun (lkSf_nativeCertRoAt_dom C hMod R hEntryRo) ins).trans hdom
   exact lkSingleFile_x64_byteSemRoRel_of_certs Amd64.Native.byteSemRoRel_arch
     jitWpX64Backend rfl N hdomN
 

@@ -38,6 +38,7 @@ open LeanQbe.T
 open LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbeTest.T.Lk4fSingleFileCommon
+open LeanQbeTest.T.Lk4fSingleFileRoSpec
 open LeanQbeTest.T.Lk4fSingleFileX64RtCert
 open LeanQbeTest.T.Lk4fSingleFileX64TcFlat
 open LeanQbeTest.T.Lk4fSingleFileX64AdCert
@@ -45,9 +46,14 @@ open LeanQbeTest.T.Lk4fSingleFileX64Emit
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk4fSingleFileX64Test"
 
-#guard match assembleX64RoCodeImage {} lkSfPublicSyms lkSfX64AllCode [] with
+#guard match assembleX64RoCodeImage {} lkSfRoExports lkSfX64AllCode [] with
   | .ok img =>
-    img.nxValid lkSfPublicSyms && img.rodataOff == img.text.size && img.text.size > 0
+    img.nxValid lkSfRoExports && img.rodataOff == img.text.size && img.text.size > 0 &&
+    checkSfCbOffsetsPos img &&
+    lkSfAllFnAddrSyms.all fun s =>
+      match img.entry? s with
+      | some off => 0 < off && off < img.codeSize
+      | none => false
   | .error _ => false
 
 private def hasSubstr (hay needle : String) : Bool :=
@@ -222,9 +228,18 @@ theorem lkSfX64Test_std3_bundle : True := by
   let _ := @lkSfX64_codeSpecOk_plain
   let _ := @lkSfX64_codeSpecOk_modeV
   let _ := @lkSfX64CompiledDag
+  let _ := @lkSfPublicSyms_sub_roExports
+  let _ := @lkSfAllFnAddrSyms_sub_roExports
+  let _ := @lkSfRoExports_nodup
+  let _ := @ro_codeAddr_ne_zero_of_checkSfCbOffsetsPos
+  let _ := @lkSf5StageWpHyp_toWithAddrs
+  let _ := @lkSf_realize5Stage_spec_of_entries
   let _ := @lkSfX64RealizationRoAt
   let _ := @lkSfX64RealizationRoAt_plain
   let _ := @lkSfX64RealizationRoAt_modeV
+  let _ := @lkSfX64_spec_of_entries
+  let _ := @lkSfX64_spec_of_entries_plain
+  let _ := @lkSfX64_spec_of_entries_modeV
   let _ := @lkSfX64_byteSemRoRel_sound.{0}
   let _ := @lkSfObj1X64_elf_sound
   let _ := @lkSfObj2X64_elf_sound
@@ -237,6 +252,12 @@ theorem lkSfX64Test_std3_bundle : True := by
   , ``lkSfModeVX64_bound_le_ind1b
   , ``lkSfIndX64_fnAddr_bounds_sound
   , ``lkSfAdX64_fnAddr_bounds_sound
+  , ``lkSfPublicSyms_sub_roExports
+  , ``lkSfAllFnAddrSyms_sub_roExports
+  , ``lkSfRoExports_nodup
+  , ``ro_codeAddr_ne_zero_of_checkSfCbOffsetsPos
+  , ``lkSf5StageWpHyp_toWithAddrs
+  , ``lkSf_realize5Stage_spec_of_entries
   , ``lkSf_csMv_of_singleton
   , ``lkSf_cs1b_of_bot
   , ``lkSf_cs1b_of_singleton
